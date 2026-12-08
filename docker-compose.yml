@@ -1,0 +1,10 @@
+services:
+  cozy-nest:
+    # 本地构建：docker compose up -d --build
+    # 服务器上用镜像：把 build 段注释掉，改 image 为下面的 ghcr 地址
+    build: .
+    # image: ghcr.io/<你的用户名>/<仓库名>:latest
+    container_name: cozy-nest
+    ports:
+      - "8080:80"
+    restart: unless-stopped

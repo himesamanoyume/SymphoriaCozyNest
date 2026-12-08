@@ -1,0 +1,24 @@
+{
+  "name": "symphoria-cozy-nest",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "姫様の夢与西芙莉雅的爱巢 — 星原家园工种与牧场配装，外加抓取进度记录",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.2"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.3",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10"
+  }
+}

@@ -1,0 +1,296 @@
+[
+ {
+  "id": "20041",
+  "name": "熔炉",
+  "cat": "production",
+  "size": 2,
+  "want": "satiety",
+  "prefer": null,
+  "limit": 2,
+  "labor": "1",
+  "slots": null
+ },
+ {
+  "id": "100011",
+  "name": "烹饪锅",
+  "cat": "production",
+  "size": 2,
+  "want": "satiety",
+  "prefer": null,
+  "limit": 2,
+  "labor": "1",
+  "slots": null
+ },
+ {
+  "id": "20201",
+  "name": "熔炼铺",
+  "cat": "production",
+  "size": 4,
+  "want": "satiety",
+  "prefer": null,
+  "limit": 1,
+  "labor": "1",
+  "slots": null
+ },
+ {
+  "id": "20271",
+  "name": "料理铺",
+  "cat": "production",
+  "size": 4,
+  "want": "satiety",
+  "prefer": null,
+  "limit": 1,
+  "labor": "1",
+  "slots": null
+ },
+ {
+  "id": "20241",
+  "name": "锻造铺",
+  "cat": "production",
+  "size": 4,
+  "want": "satiety",
+  "prefer": null,
+  "limit": 1,
+  "labor": "11",
+  "slots": null
+ },
+ {
+  "id": "10000",
+  "name": "工作台",
+  "cat": "production",
+  "size": 2,
+  "want": "return",
+  "prefer": "制革",
+  "limit": 2,
+  "labor": "2",
+  "slots": null
+ },
+ {
+  "id": "20071",
+  "name": "制革台",
+  "cat": "production",
+  "size": 2,
+  "want": "return",
+  "prefer": "制革",
+  "limit": 2,
+  "labor": "2",
+  "slots": null
+ },
+ {
+  "id": "20081",
+  "name": "纺车",
+  "cat": "production",
+  "size": 2,
+  "want": "return",
+  "prefer": "纺织",
+  "limit": 2,
+  "labor": "2",
+  "slots": null
+ },
+ {
+  "id": "20141",
+  "name": "磨坊",
+  "cat": "production",
+  "size": 2,
+  "want": "duration",
+  "prefer": "磨制",
+  "limit": 1,
+  "labor": "2",
+  "slots": null
+ },
+ {
+  "id": "20211",
+  "name": "制革铺",
+  "cat": "production",
+  "size": 4,
+  "want": "return",
+  "prefer": "制革",
+  "limit": 1,
+  "labor": "2",
+  "slots": null
+ },
+ {
+  "id": "20221",
+  "name": "纺织铺",
+  "cat": "production",
+  "size": 4,
+  "want": "return",
+  "prefer": "纺织",
+  "limit": 1,
+  "labor": "2",
+  "slots": null
+ },
+ {
+  "id": "20231",
+  "name": "工作室",
+  "cat": "production",
+  "size": 4,
+  "want": "return",
+  "prefer": "纺织",
+  "limit": 1,
+  "labor": "2",
+  "slots": null
+ },
+ {
+  "id": "20091",
+  "name": "元素石炉",
+  "cat": "production",
+  "size": 2,
+  "want": "return",
+  "prefer": null,
+  "limit": 1,
+  "labor": "4",
+  "slots": null
+ },
+ {
+  "id": "90011",
+  "name": "炼金台",
+  "cat": "production",
+  "size": 2,
+  "want": "return",
+  "prefer": null,
+  "limit": 1,
+  "labor": "4",
+  "slots": null
+ },
+ {
+  "id": "110011",
+  "name": "共鸣石台",
+  "cat": "production",
+  "size": 2,
+  "want": "return",
+  "prefer": null,
+  "limit": 1,
+  "labor": "4",
+  "slots": null
+ },
+ {
+  "id": "130041",
+  "name": "元素祭坛",
+  "cat": "collection",
+  "size": 4,
+  "want": "double",
+  "prefer": null,
+  "limit": 1,
+  "labor": "4",
+  "slots": null
+ },
+ {
+  "id": "130011",
+  "name": "林果园",
+  "cat": "collection",
+  "size": 4,
+  "want": "interval",
+  "prefer": null,
+  "limit": 1,
+  "labor": "3",
+  "slots": null
+ },
+ {
+  "id": "130021",
+  "name": "风铜矿场",
+  "cat": "collection",
+  "size": 4,
+  "want": "interval",
+  "prefer": null,
+  "limit": 1,
+  "labor": "7",
+  "slots": null
+ },
+ {
+  "id": "130031",
+  "name": "星辉矿场",
+  "cat": "collection",
+  "size": 4,
+  "want": "interval",
+  "prefer": null,
+  "limit": 1,
+  "labor": "7",
+  "slots": null
+ },
+ {
+  "id": "130111",
+  "name": "闪锡矿场",
+  "cat": "collection",
+  "size": 4,
+  "want": "interval",
+  "prefer": null,
+  "limit": 1,
+  "labor": "7",
+  "slots": null
+ },
+ {
+  "id": "130121",
+  "name": "镜铁矿场",
+  "cat": "collection",
+  "size": 4,
+  "want": "interval",
+  "prefer": null,
+  "limit": 1,
+  "labor": "7",
+  "slots": null
+ },
+ {
+  "id": "130131",
+  "name": "空铁矿场",
+  "cat": "collection",
+  "size": 4,
+  "want": "interval",
+  "prefer": null,
+  "limit": 1,
+  "labor": "7",
+  "slots": null
+ },
+ {
+  "id": "130051",
+  "name": "投食点",
+  "cat": "collection",
+  "size": 4,
+  "want": "interval",
+  "prefer": null,
+  "limit": 1,
+  "labor": "9",
+  "slots": null
+ },
+ {
+  "id": "30231",
+  "name": "孵化桩",
+  "cat": "hatch",
+  "size": 2,
+  "want": "hatch",
+  "prefer": null,
+  "limit": 3,
+  "labor": "9",
+  "slots": null
+ },
+ {
+  "id": "20171",
+  "name": "耕作小屋",
+  "cat": "farm",
+  "size": 4,
+  "want": "duration",
+  "prefer": null,
+  "limit": 1,
+  "labor": null,
+  "slots": [
+   {
+    "key": "plant",
+    "label": "播种",
+    "labor": "5",
+    "want": "duration"
+   },
+   {
+    "key": "water",
+    "label": "浇水",
+    "labor": "6",
+    "want": "duration"
+   },
+   {
+    "key": "harvest",
+    "label": "收获",
+    "labor": "5",
+    "want": "duration"
+   }
+  ]
+ }
+]
