@@ -154,7 +154,11 @@ export function pickCandidates(list: EvaluatedPet[], cat: Facility["cat"]): Eval
   if (!list.length) return [];
 
   if (cat === "hatch") {
-    const sorted = [...list].sort((a, b) => a.pet.avail - b.pet.avail);
+    // 孵化桩所有人的减秒相同，不看资质；但仍需一个确定的次级排序，
+    // 否则同来源的奇波顺序取决于数据顺序（曾因此错误地选到苗鸡）。
+    const sorted = [...list].sort(
+      (a, b) => a.pet.avail - b.pet.avail || b.baseScore - a.baseScore
+    );
     return sorted.length ? [sorted[0]] : [];
   }
 
