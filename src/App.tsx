@@ -4,7 +4,7 @@ import Overview from "./pages/Overview";
 import Progress from "./pages/Progress";
 import { useEffect, useState } from "react";
 
-const LEVELS = [1, 2, 3, 4];
+const LEVELS = [1, 2, 3, 4, 5, 6, 7];
 
 export default function App() {
   const world = useWorld();
@@ -23,7 +23,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark">✦</span>
+          <img className="brand-avatar" src="/symphoria.webp" alt="西芙莉雅" />
           <div className="brand-text">
             <h1>姫様の夢与西芙莉雅的爱巢</h1>
             <p>星原家园 · 工种上界 / 牧场期望 / 抓取进度</p>

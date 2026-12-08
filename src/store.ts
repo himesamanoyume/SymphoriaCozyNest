@@ -2,7 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import type { TrackedFacility } from "./types";
 
 // wiki 的资质上界是「世界 1」基准；世界 2 +3、世界 3 再 +8、世界 4 再 +7（累增）
-export const WORLD_DEFAULT_CUMULATIVE: Record<number, number> = { 1: 0, 2: 3, 3: 11, 4: 18 };
+// 世界 5~7 目前未知，先留 0
+export const WORLD_DEFAULT_CUMULATIVE: Record<number, number> = {
+  1: 0,
+  2: 3,
+  3: 11,
+  4: 18,
+  5: 0,
+  6: 0,
+  7: 0,
+};
 
 const WK = "symphoria.world.v1";
 const PK = "symphoria.progress.v1";

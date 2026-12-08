@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { buildOverview, LABOR_ORDER, ranch, WANT_HINT, WANT_LABEL, petImage } from "../logic";
+import { buildOverview, ranch, WANT_HINT, WANT_LABEL, petImage } from "../logic";
 import PetRow from "../components/PetRow";
 
 interface Props {
@@ -8,15 +8,6 @@ interface Props {
 
 export default function Overview({ world }: Props) {
   const cards = useMemo(() => buildOverview(world.bonus), [world.bonus]);
-  const byLabor = useMemo(() => {
-    const map = new Map<string, typeof cards>();
-    for (const c of cards) {
-      const list = map.get(c.labor) ?? [];
-      list.push(c);
-      map.set(c.labor, list);
-    }
-    return map;
-  }, [cards]);
 
   return (
     <>
@@ -25,35 +16,23 @@ export default function Overview({ world }: Props) {
         Boss / 孵蛋）都标出来。资质上界已按<b>世界等级 {world.level}（+{world.bonus}）</b>换算。
       </p>
 
-      {LABOR_ORDER.map((labor) => {
-        const list = byLabor.get(labor);
-        if (!list?.length) return null;
-        return (
-          <section key={labor} className="section">
-            <h2>
-              {labor}
-              <span className="h2-hint">{list.length} 组设施</span>
-            </h2>
-            <div className="grid">
-              {list.map((card) => (
-                <article key={card.key} className="card">
-                  <header className="card-head">
-                    <h3>{labor}</h3>
-                    <span className="card-where">{card.names.join(" / ")}</span>
-                  </header>
-                  <div className="card-rule">
-                    天赋建议装 <b>{WANT_LABEL[card.want]}</b>
-                    {WANT_HINT[card.want] ? `（${WANT_HINT[card.want]}）` : ""}
-                  </div>
-                  {card.candidates.map((e) => (
-                    <PetRow key={e.pet.id} e={e} />
-                  ))}
-                </article>
-              ))}
+      <div className="grid grid-top">
+        {cards.map((card) => (
+          <article key={card.key} className="card">
+            <header className="card-head">
+              <h3>{card.labor}</h3>
+              <span className="card-where">{card.names.join(" / ")}</span>
+            </header>
+            <div className="card-rule">
+              天赋建议装 <b>{WANT_LABEL[card.want]}</b>
+              {WANT_HINT[card.want] ? `（${WANT_HINT[card.want]}）` : ""}
             </div>
-          </section>
-        );
-      })}
+            {card.candidates.map((e) => (
+              <PetRow key={e.pet.id} e={e} />
+            ))}
+          </article>
+        ))}
+      </div>
 
       <section className="section">
         <h2>

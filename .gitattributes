@@ -1,2 +1,13 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# 统一按 CRLF 检出（Windows 本地开发）
+* text=auto eol=crlf
+
+# 二进制文件，不做任何换行处理
+*.webp binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
