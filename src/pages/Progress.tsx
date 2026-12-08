@@ -125,7 +125,7 @@ export default function Progress({ world }: Props) {
     <>
       <p className="lede">
         按你<b>实际建好的设施</b>逐个记录。选奇波、填资质与天赋，达到该世界等级的理论上界即显示「毕业」。
-        记录只存在本浏览器，可用「导出」备份或发给作者看。
+        记录只存在本浏览器，可用「导出」备份。
       </p>
 
       <div className="stats">
