@@ -40,6 +40,9 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "镜像版本号：$VERSION"
 
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -74,8 +77,8 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          # 如果你的服务器是 ARM，改成 linux/amd64,linux/arm64（构建会慢一倍）
-          platforms: linux/amd64
+          # 同时构建 amd64（云服务器常见）与 arm64（树莓派 / ARM VPS）
+          platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
