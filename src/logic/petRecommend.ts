@@ -1,0 +1,84 @@
+import { CATEGORY_ATTR, ELEMENT_ATTR } from './damage';
+import { petSkillEffects } from './petEffects';
+import { computePetPanel, defaultPetBuild, factorFamily, factorIndex, mutableFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
+import { petTeamBuffs, type BuffParseOptions, type PetSkillData } from './team';
+import type { DamageComponent } from './skills';
+
+export function trainingAxes(pet: PetSkillData, profile: PetProfile): string[] {
+  const scalingAxes = pet.skills.flatMap(s => petSkillEffects.get(s.id)?.effects.flatMap(e =>
+    e.kind === 'attribute' && typeof e.amount !== 'number' ? [e.amount.scale.attribute] : []) ?? []);
+  return [...new Set([...scalingAxes, ...profile.recommended])];
+}
+
+function relevance(d: DamageComponent, id: string): number {
+  const basis = d.basis === 'ATK' ? '1' : d.basis === 'DEF' ? '3' : '5';
+  if (id === `100${basis}` || id === '21' || id === '29' || id === ELEMENT_ATTR[d.element] || id === CATEGORY_ATTR[d.category]) return d.type === 'true' && id !== `100${basis}` ? 0 : 1;
+  if (id === `200${basis}`) return 7;
+  if (id === '1229' || id === '2229') return d.type === 'overload' ? 1 : 0.15;
+  if (id === '231') return d.type === 'overload' ? 1 : 0;
+  if (id === '7' || id === '8') return d.type === 'normal' && d.canCrit ? 0.5 : 0;
+  return 0;
+}
+
+/**
+ * 一次填满整只奇波：满级、六维潜能全 9、决定闪光、8 个因子一次选齐。
+ * 先按可作用于主控的收益排序，再用 Wiki 该物种推荐池补位，避免拿无关因子凑数。
+ */
+export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: PetSkillData, objective: DamageComponent, opts: BuffParseOptions, _current = defaultPetBuild(profile), supportsOnly = false): PetBuild {
+  const index = factorIndex(data);
+  const build: PetBuild = {
+    ...defaultPetBuild(profile),
+    level: profile.maxLevel ?? 100,
+    potentials: Object.fromEntries(profile.axes.map((a) => [a.id, 9])),
+    learned: [],
+    shiny: true,
+    shinyFactor: null,
+  };
+  const baseline = computePetPanel(data, profile, build, []).base;
+  const priorities = trainingAxes(pet, profile);
+  const rank = (id: string) => {
+    const factor = index.get(id);
+    if (!factor) return 0;
+    const trial = { ...build, innate: null, learned: [id], shiny: false, shinyFactor: null };
+    const team = petTeamBuffs(pet, opts, { data, profile, build: trial }).find((b) => b.title === `因子 · ${factor.name}`);
+    const direct = Object.entries(team?.attributes ?? {}).reduce((n, [a, v]) => n + relevance(objective, a) * v, 0);
+    if (supportsOnly) return Math.max(0, direct);
+    const { total } = computePetPanel(data, profile, trial, [factor]);
+    const personal = priorities.reduce((n, a, i) => n + Math.max(0, (total[a] ?? 0) - (baseline[a] ?? 0)) / Math.max(1, baseline[a] ?? 0) / (i + 1), 0);
+    return Math.max(0, direct) + Math.min(0.99, personal / (1 + personal));
+  };
+  const pick = (factors: typeof data.factors) =>
+    factors
+      .map((f) => ({ factor: f, value: rank(f.id), rarity: f.rarity }))
+      .sort((a, b) => b.value - a.value || b.rarity - a.rarity || a.factor.id.localeCompare(b.factor.id))[0]?.factor ?? null;
+
+  const innate = pick(profile.innate.flatMap((id) => index.has(id) ? [index.get(id)!] : []));
+  build.innate = innate?.id ?? null;
+  const families = new Set(innate ? [factorFamily(innate)] : []);
+
+  // 闪光个体按毕业口径默认带上；没有专属因子时退回非闪光。
+  const shiny = pick(data.factors.filter((f) => f.rarity === 6 && !families.has(factorFamily(f))));
+  build.shinyFactor = shiny?.id ?? null;
+  build.shiny = Boolean(shiny);
+  if (shiny) families.add(factorFamily(shiny));
+
+  const suggested = new Set(profile.suggested);
+  const petElements = String(pet.element || "").split(/[、,，/]/).map((s) => s.trim()).filter(Boolean);
+  const wrongElement = (description: string) => {
+    const m = /([火风地木冰水雷光暗])属性伤害/.exec(description);
+    return !!m && !petElements.includes(m[1]);
+  };
+  const candidates = mutableFactors(data, profile)
+    .filter((f) => f.rarity >= 3 && !wrongElement(f.description))
+    .map((f) => ({ id: f.id, value: rank(f.id), rarity: f.rarity, suggested: suggested.has(f.id) ? 1 : 0 }))
+    .sort((a, b) => b.value - a.value || b.suggested - a.suggested || b.rarity - a.rarity || a.id.localeCompare(b.id));
+  const slots = 7 - Number(build.shiny);
+  for (const entry of candidates) {
+    if (build.learned.length >= slots) break;
+    const family = factorFamily(index.get(entry.id)!);
+    if (families.has(family)) continue;
+    families.add(family);
+    build.learned.push(entry.id);
+  }
+  return build;
+}

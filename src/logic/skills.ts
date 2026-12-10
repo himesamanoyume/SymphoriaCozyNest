@@ -1,0 +1,186 @@
+// 技能描述解析：把文本里的伤害/治疗拆成可计算的段
+// 参考 wiki 伤害计算器的正则思路，但做了归并，便于展示
+
+import { parseMarks } from "./team";
+
+export type DamageBasis = "ATK" | "DEF" | "MAXHP";
+export type DamageType = "normal" | "overload" | "true";
+
+export interface DamageComponent {
+  key: string;
+  /** 游戏内的段名：绽放、露米、印记超限等；取不到时退回类别。 */
+  name: string;
+  label: string;
+  basis: DamageBasis;
+  ratio: number;
+  hits: number;
+  element: string;
+  type: DamageType;
+  category: string;
+  canCrit: boolean;
+  sourceText: string;
+  requiredMarks?: Record<string, number>;
+}
+
+export interface HealComponent {
+  key: string;
+  label: string;
+  basis: DamageBasis;
+  ratio: number;
+  sourceText: string;
+}
+
+export interface ParsedSkill {
+  id: string;
+  kind: string;
+  title: string;
+  level: number;
+  description: string;
+  damage: DamageComponent[];
+  heal: HealComponent[];
+}
+
+const ELEMENT_RE = /([火风地木冰水雷光暗])(?:属性|与|和)/g;
+const DAMAGE_RE =
+  /(\d+(?:\.\d+)?)\s*%\s*(攻击力|防御力|防御|生命值上限|生命上限)(?:的)?([^。；\n]*?伤害)/g;
+const HEAL_RE =
+  /(?:恢复|回复|治疗)\s*(?:自身|全体|我方|队伍|友方)?[^。；\n]*?(\d+(?:\.\d+)?)\s*%\s*(攻击力|生命值上限|生命上限)/g;
+
+/** 取匹配所在的句子，用游戏专有名词给伤害段命名。 */
+function segmentName(desc: string, index: number, category: string): string {
+  const start = Math.max(desc.lastIndexOf("。", index), desc.lastIndexOf("\n", index), 0);
+  const end = desc.indexOf("。", index);
+  const sentence = desc.slice(start + 1, end < 0 ? desc.length : end);
+  if (sentence.includes("绽放")) return "绽放";
+  if (sentence.includes("露米")) return "露米";
+  if (/派生/.test(sentence)) return "派生攻击";
+  if (/追击/.test(sentence)) return "追击";
+  if (/连携|合击/.test(sentence)) return "连携";
+  if (/引爆/.test(sentence)) return "引爆";
+  if (/蓄力/.test(sentence)) return "蓄力攻击";
+  return category;
+}
+
+function elementsIn(text: string): string[] {
+  const set = new Set<string>();
+  let m: RegExpExecArray | null;
+  ELEMENT_RE.lastIndex = 0;
+  while ((m = ELEMENT_RE.exec(text))) set.add(m[1]);
+  return [...set];
+}
+
+const KNOWN_CATEGORIES = new Set(["普攻", "重击", "闪击", "跃击", "星鸣技", "星决技", "星携技", "天赋技"]);
+
+/** 取匹配位置前最近的【标签】作为真实类别（重击常写在普攻技能里） */
+function categoryAt(desc: string, index: number, fallback: string): string {
+  const head = desc.slice(0, index);
+  const all = [...head.matchAll(/【([^】]+)】/g)];
+  const last = all.length ? all[all.length - 1][1] : "";
+  return KNOWN_CATEGORIES.has(last) ? last : fallback;
+}
+
+function basisOf(word: string): DamageBasis {
+  if (word.startsWith("防御")) return "DEF";
+  if (word.startsWith("生命")) return "MAXHP";
+  return "ATK";
+}
+
+/** 从一段伤害描述里推断段数 */
+function hitsOf(prefix: string, tail: string): number {
+  const m1 = /(?:至多|最多)?\s*([1-9]\d*)\s*次\s*$/.exec(prefix);
+  if (m1) return Number(m1[1]);
+  const m2 = /([1-9]\d*)\s*段/.exec(prefix);
+  if (m2) return Number(m2[1]);
+  const m3 = /共\s*([1-9]\d*)\s*击/.exec(tail);
+  if (m3) return Number(m3[1]);
+  return 1;
+}
+
+/**
+ * 解析单个技能（指定等级）的描述
+ */
+export function parseSkill(
+  skill: { id: string; kind: string; title: string },
+  levelDescription: string,
+  level: number
+): ParsedSkill {
+  const desc = levelDescription || "";
+  const damage: DamageComponent[] = [];
+  const heal: HealComponent[] = [];
+
+  let m: RegExpExecArray | null;
+  DAMAGE_RE.lastIndex = 0;
+  let idx = 0;
+  while ((m = DAMAGE_RE.exec(desc))) {
+    const ratio = Number(m[1]);
+    const basisWord = m[2];
+    const tail = m[3] || "";
+    const prefix = desc.slice(Math.max(0, m.index - 40), m.index);
+    const els = elementsIn(tail);
+    const isTrue = /真实伤害/.test(tail);
+    const isOverload = /超限伤害/.test(tail);
+    const hits = hitsOf(prefix, tail);
+    const category = categoryAt(desc, m.index, skill.kind);
+    damage.push({
+      key: `${skill.id}:${idx}`,
+      name: isOverload ? `${els[0] ?? "无"}印记超限` : segmentName(desc, m.index, category),
+      label: `${category} · ${ratio}%`,
+      basis: basisOf(basisWord),
+      ratio,
+      hits,
+      element: els.length ? els.join("/") : "无",
+      type: isTrue ? "true" : isOverload ? "overload" : "normal",
+      category: categoryAt(desc, m.index, skill.kind),
+      canCrit: !isTrue,
+      sourceText: desc.slice(m.index, m.index + m[0].length),
+    });
+    idx++;
+  }
+
+  HEAL_RE.lastIndex = 0;
+  let hidx = 0;
+  while ((m = HEAL_RE.exec(desc))) {
+    const ratio = Number(m[1]);
+    heal.push({
+      key: `${skill.id}:heal:${hidx}`,
+      label: `${skill.title} · 治疗 ${ratio}%`,
+      basis: basisOf(m[2]),
+      ratio,
+      sourceText: desc.slice(m.index, m.index + m[0].length),
+    });
+    hidx++;
+  }
+
+  // 印记超限：描述里没有百分比，游戏内固定每枚 40% 攻击力
+  if (!damage.some((d) => d.type === "overload")) {
+    const trigger = /消耗[^。；\n]*印记[^。；\n]*超限伤害/.exec(desc);
+    if (trigger) {
+      for (const [element, count] of Object.entries(parseMarks(trigger[0]).consumes)) {
+        damage.push({
+          key: `${skill.id}:mark:${element}`,
+          name: `${element}印记超限`,
+          label: `${skill.title} · ${element}印记超限（${count}枚）`,
+          basis: "ATK",
+          ratio: 40 * count,
+          hits: 1,
+          element,
+          type: "overload",
+          category: categoryAt(desc, trigger.index, skill.kind),
+          canCrit: true,
+          sourceText: trigger[0],
+          requiredMarks: { [element]: count },
+        });
+      }
+    }
+  }
+
+  return {
+    id: skill.id,
+    kind: skill.kind,
+    title: skill.title,
+    level,
+    description: desc,
+    damage,
+    heal,
+  };
+}

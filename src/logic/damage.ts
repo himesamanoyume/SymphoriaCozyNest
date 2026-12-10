@@ -1,0 +1,279 @@
+// 伤害计算：公式移植自 promilia.wiki 伤害计算器
+// 伤害 = 基础 × 防御 × 属性增伤 × 通用增伤 × 强度 × 暴击 × 等级压制 × 属性克制 × 破架势 × 趁胜追击
+
+import type { DamageBasis, DamageComponent, HealComponent } from "./skills";
+
+/** 元素 → 对应「属性伤害增幅」属性 id */
+export const ELEMENT_ATTR: Record<string, string> = {
+  无: "51",
+  火: "52",
+  风: "53",
+  地: "54",
+  木: "55",
+  冰: "56",
+  水: "57",
+  雷: "58",
+  光: "59",
+  暗: "60",
+};
+
+/** 技能类别 → 对应增伤属性 id */
+export const CATEGORY_ATTR: Record<string, string> = {
+  普攻: "125",
+  重击: "127",
+  星鸣技: "129",
+  跃击: "131",
+  星决技: "133",
+};
+
+export const ATTR_IDS = {
+  atk: "1",
+  def: "3",
+  hp: "5",
+  critRate: "7",
+  critDmg: "8",
+  damageBonus: "21",
+  penPct: "29",
+  penFlat: "107",
+  overload: "229",
+  overloadPct: "1229",
+  overloadFlat: "2229",
+  overloadCritRate: "231",
+  healBonus: "23",
+  shield: "111",
+} as const;
+
+/** 元素克制：每个属性克制两个，也被两个克制；光暗互克；无属性无关系 */
+export const ELEMENT_COUNTERS: Record<string, string[]> = {
+  火: ["冰", "木"],
+  水: ["火", "地"],
+  冰: ["木", "雷"],
+  风: ["冰", "地"],
+  木: ["水", "风"],
+  地: ["火", "雷"],
+  雷: ["水", "风"],
+  光: ["暗"],
+  暗: ["光"],
+  无: [],
+};
+
+/**
+ * 计算攻击方对目标属性组合的克制层数：
+ * +1 表示克制一层、-1 表示被克制一层，双属性可叠加。
+ */
+export function elementAdvantage(attacker: string, targetElements: string[]): number {
+  const mine = ELEMENT_COUNTERS[attacker] ?? [];
+  let adv = 0;
+  for (const el of targetElements) {
+    if (!el || el === "无" || el === attacker) continue;
+    if (mine.includes(el)) adv += 1;
+    else if ((ELEMENT_COUNTERS[el] ?? []).includes(attacker)) adv -= 1;
+  }
+  return adv;
+}
+
+export interface TargetProfile {
+  level: number;
+  defense: number;
+  elementResistance: number;
+  resistance: number;
+  /** true 时启用等级压制 0.96^Δ */
+  suppression: boolean;
+  /** -1 被克制 / 0 无 / +1 克制 */
+  advantage: number;
+}
+
+export const DEFAULT_TARGET: TargetProfile = {
+  level: 1,
+  defense: 505,
+  elementResistance: 0,
+  resistance: 0,
+  suppression: true,
+  advantage: 0,
+};
+
+/** 元素克制层数 → 乘区（1 + 0.25 × 层数） */
+export function advantageMultiplier(adv: number): number {
+  return Math.max(0, 1 + 0.25 * adv);
+}
+
+export interface DamageBreakdown {
+  base: number;
+  defense: number;
+  element: number;
+  generic: number;
+  strength: number;
+  crit: number;
+  levelSuppression: number;
+  advantage: number;
+  other: number;
+}
+
+export interface TeamMods {
+  /** 全队造成的伤害提高 % */
+  damage?: number;
+  /** 全队超限伤害提高 % */
+  overloadDamage?: number;
+  /** 全队全属性伤害提高 % */
+  allElement?: number;
+}
+
+export const EMPTY_MODS: TeamMods = {};
+
+export interface DamageResult {
+  component: DamageComponent;
+  normal: number;
+  critical: number;
+  expected: number;
+  critRate: number;
+  critMultiplier: number;
+  breakdown: DamageBreakdown;
+  strengthMode: "normal" | "overload" | "true";
+}
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const roundHalfUp = (v: number) => {
+  const f = Math.floor(v);
+  return v - f > 0.5 || (v - f === 0.5 && f % 2 !== 0) ? f + 1 : f;
+};
+
+/** 基础值：攻击 / 防御 / 生命上限（totals 已含固定值与百分比换算） */
+function basisValue(totals: Record<string, number>, basis: DamageBasis): number {
+  const id = basis === "DEF" ? ATTR_IDS.def : basis === "MAXHP" ? ATTR_IDS.hp : ATTR_IDS.atk;
+  return Math.max(0, totals[id] || 0);
+}
+
+export function computeDamage(
+  component: DamageComponent,
+  totals: Record<string, number>,
+  heroLevel: number,
+  target: TargetProfile = DEFAULT_TARGET,
+  mods: TeamMods = EMPTY_MODS
+): DamageResult {
+  const base = basisValue(totals, component.basis);
+  const hits = Math.max(1, component.hits);
+  // 单段基础伤害（先乘倍率，不除段数）
+  const perHitBase = (base * component.ratio) / 100;
+
+  // 暴击
+  const critRate = clamp01((totals[ATTR_IDS.critRate] || 0) / 100 / 100);
+  const critMultiplier = Math.max(1, (totals[ATTR_IDS.critDmg] || 0) / 100 / 100);
+
+  // 穿透与防御
+  const penPct = clamp01((totals[ATTR_IDS.penPct] || 0) / 1e4);
+  const effectiveDef =
+    Math.max(
+      0,
+      target.defense * 1 - (totals[ATTR_IDS.penFlat] || 0)
+    ) * (1 - penPct);
+  const S = 500 + 5 * target.level;
+  const defenseMul = S / (S + effectiveDef);
+
+  // 属性增伤
+  const elemAttrId = ELEMENT_ATTR[component.element.split("/")[0]] || ELEMENT_ATTR["无"];
+  const elemAttr = totals[elemAttrId] || 0;
+  const elementMul = Math.max(
+    0,
+    1 +
+      elemAttr / 1e4 +
+      (mods.allElement || 0) / 100 -
+      target.elementResistance / 1e4
+  );
+
+  // 通用增伤（含类别增伤）
+  const catId = CATEGORY_ATTR[component.category];
+  const catAttr = catId ? totals[catId] || 0 : 0;
+  const genericAttr =
+    (totals[ATTR_IDS.damageBonus] || 0) +
+    catAttr +
+    (mods.damage || 0) * 100 +
+    (component.type === "overload" ? (mods.overloadDamage || 0) * 100 : 0);
+  const genericMul = Math.max(0, 1 + genericAttr / 1e4 - target.resistance / 1e4);
+
+  // 超限强度
+  // computeStats 已把百分比与固定点数折算进总超限强度。
+  const overloadValue = totals[ATTR_IDS.overload] || 0;
+  const normalStrength = 1 + overloadValue / 4000;
+  const overloadStrength = Math.max(1, 1 + overloadValue / 100);
+
+  // 等级压制：目标等级高于你时才有惩罚（0.96^Δ）
+  const levelSuppression = target.suppression
+    ? Math.pow(0.96, Math.max(0, target.level - heroLevel))
+    : 1;
+  const advantageMul = advantageMultiplier(target.advantage);
+
+  let dmg = perHitBase;
+  const breakdown: DamageBreakdown = {
+    base: perHitBase,
+    defense: defenseMul,
+    element: elementMul,
+    generic: genericMul,
+    strength: 1,
+    crit: 1,
+    levelSuppression,
+    advantage: advantageMul,
+    other: 1,
+  };
+
+  let strengthMode: "normal" | "overload" | "true" = "normal";
+  let critChance = 0;
+  let critMul = 1;
+
+  if (component.type === "true") {
+    // 真实伤害：不吃防御/属性/通用增伤，但吃常规强度
+    strengthMode = "true";
+    dmg *= normalStrength;
+    dmg = Math.max(0, dmg);
+  } else {
+    dmg *= defenseMul;
+    dmg *= elementMul;
+    dmg *= genericMul;
+
+    if (component.type === "overload") {
+      strengthMode = "overload";
+      dmg *= overloadStrength;
+      breakdown.strength = overloadStrength;
+      // 超限伤害固定 2.0 倍起步，用超限会心率
+      critChance = clamp01((totals[ATTR_IDS.overloadCritRate] || 0) / 1e4);
+      critMul = 2;
+    } else {
+      dmg *= normalStrength;
+      breakdown.strength = normalStrength;
+      critChance = component.canCrit ? critRate : 0;
+      critMul = component.canCrit ? critMultiplier : 1;
+    }
+
+    dmg *= levelSuppression;
+    dmg *= advantageMul;
+    dmg = Math.max(1, dmg);
+  }
+
+  const normalPerHit = dmg;
+  const critPerHit = dmg * critMul;
+
+  const normal = roundHalfUp(normalPerHit) * hits;
+  const critical = roundHalfUp(critPerHit) * hits;
+  const expected = normal * (1 - critChance) + critical * critChance;
+
+  breakdown.crit = critMul;
+  return {
+    component,
+    normal,
+    critical,
+    expected: Math.round(expected),
+    critRate: critChance,
+    critMultiplier: critMul,
+    breakdown,
+    strengthMode,
+  };
+}
+
+/** 治疗量：基础值 × 倍率 × (1 + 治疗加成) */
+export function computeHeal(
+  component: HealComponent,
+  totals: Record<string, number>
+): number {
+  const base = basisValue(totals, component.basis);
+  const bonus = 1 + (totals[ATTR_IDS.healBonus] || 0) / 1e4;
+  return Math.round((base * component.ratio * bonus) / 100);
+}

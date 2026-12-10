@@ -27,3 +27,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# 敌人图标旧的全尺寸 PNG（已改用 webp 缩略图）
+public/enemies/*.png
+public/enemies/*.jpg

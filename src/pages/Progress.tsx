@@ -12,6 +12,7 @@ import {
 } from "../logic";
 import { useProgress } from "../store";
 import type { TrackedFacility } from "../types";
+import Combobox from "../components/Combobox";
 
 const CAT_ORDER = ["production", "collection", "farm", "hatch"] as const;
 const CAT_NAME: Record<string, string> = {
@@ -289,22 +290,21 @@ function TrackedCard({
 
         <div className="t-pet">
           {cand && <img src={petImage(cand.pet.id)} alt={cand.pet.name} loading="lazy" />}
-          <select
+          <Combobox
+            className="t-pet-combo"
             value={cand?.pet.id ?? ""}
-            onChange={(e) => {
-              const next = cands.find((c) => c.pet.id === e.target.value);
-              onPatch(key, {
-                pet: e.target.value,
-                talent: next?.talent?.id ?? "",
-              });
+            options={cands.map((c) => ({
+              value: c.pet.id,
+              label: c.pet.name,
+              icon: petImage(c.pet.id),
+              hint: `${AVAL_LABEL[c.pet.avail]} · 资质 ${c.score}`,
+            }))}
+            onChange={(v) => {
+              const next = cands.find((c) => c.pet.id === v);
+              onPatch(key, { pet: v, talent: next?.talent?.id ?? "" });
             }}
-          >
-            {cands.map((c) => (
-              <option key={c.pet.id} value={c.pet.id}>
-                {c.pet.name}（{AVAL_LABEL[c.pet.avail]} · 资质 {c.score}）
-              </option>
-            ))}
-          </select>
+            placeholder="选择奇波"
+          />
         </div>
 
         <div className="t-target">
@@ -326,25 +326,31 @@ function TrackedCard({
           </label>
           <label>
             天赋
-            <select
+            <Combobox
+              className="t-talent-combo"
               value={slot.talent}
-              onChange={(e) => onPatch(key, { talent: e.target.value })}
-            >
-              <option value="">未选</option>
-              {talentOptions.map((t) => (
-                <option key={t!.id} value={t!.id}>
-                  {t!.name}
-                </option>
-              ))}
-            </select>
+              options={talentOptions.map((t) => ({
+                value: t!.id,
+                label: t!.name,
+                hint: `${t!.pct[2]}%`,
+              }))}
+              onChange={(v) => onPatch(key, { talent: v })}
+              emptyLabel="未选"
+              placeholder="选择天赋"
+            />
           </label>
           <label>
             等级
-            <select value={slot.lv} onChange={(e) => onPatch(key, { lv: Number(e.target.value) })}>
-              <option value={1}>1 蓝</option>
-              <option value={2}>2 紫</option>
-              <option value={3}>3 金</option>
-            </select>
+            <Combobox
+              className="t-lv-combo"
+              value={String(slot.lv)}
+              options={[
+                { value: "1", label: "1 蓝" },
+                { value: "2", label: "2 紫" },
+                { value: "3", label: "3 金" },
+              ]}
+              onChange={(v) => onPatch(key, { lv: Number(v) })}
+            />
           </label>
         </div>
 

@@ -1,0 +1,263 @@
+// 旧资料的文本适配器；已迁移的奇波效果优先走结构化组件。
+import { resolvedAttributes, type EffectContext } from './effects';
+import { petExtraEffects, petSkillEffects } from './petEffects';
+import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
+
+export interface PetFactor {
+  id: string;
+  name: string;
+  rarity: number;
+  type: string;
+  description: string;
+}
+
+export interface PetSkill {
+  id: string;
+  title: string;
+  slot: number | null;
+  category: number | null;
+  cooldown: number | null;
+  descriptions: string[][];
+}
+
+export interface PetSkillData {
+  name: string;
+  element: string;
+  factors: PetFactor[];
+  specialFactors: { name: string; description: string }[];
+  skills: PetSkill[];
+}
+
+export type PetSkillsMap = Record<string, PetSkillData>;
+
+let promise: Promise<PetSkillsMap> | null = null;
+export function loadPetSkills(): Promise<PetSkillsMap> {
+  if (!promise) promise = fetch("/data/pet-skills.json?v=4").then((r) => r.json());
+  return promise;
+}
+
+export interface TeamBuff {
+  source: string;
+  title: string;
+  text: string;
+  attributes: Record<string, number>;
+  structured?: boolean;
+}
+
+export const TEAM_SCOPE = /友方|队伍|全队|全体|主控|搭档|出击角色/;
+
+/** 明确限定元素的对象：「火属性搭档」「水属性友方」等 */
+const ELEMENT_SCOPE = /([火风地木冰水雷光暗])属性(?:搭档|友方|队友|角色|成员)/;
+
+const ELEMENTS = ["火", "风", "地", "木", "冰", "水", "雷", "光", "暗", "无"] as const;
+
+/** 从角色 tags 里取出元素（tags 形如 ["弓","4星","猛攻","风","木","木精灵族"]） */
+export function elementsFromTags(tags?: string[] | null): string[] {
+  return (tags || []).filter((t) => (ELEMENTS as readonly string[]).includes(t));
+}
+
+export interface BuffParseOptions {
+  /** 受益者（主控）的元素；句子里限定了「X属性搭档/友方」时只有匹配才生效 */
+  elements?: string[];
+  /** 奇波的搭档就是携带它的角色，不是全队。 */
+  isPartner?: boolean;
+}
+
+/** 这句话是否适用于当前受益者 */
+export function appliesTo(sentence: string, opts?: BuffParseOptions): boolean {
+  if (/友方奇波/.test(sentence) && !/友方全体|友方角色|搭档|主控/.test(sentence)) return false;
+  if (/搭档/.test(sentence) && !/友方|队伍|全队|主控|出击角色/.test(sentence) && opts?.isPartner === false) return false;
+  const m = ELEMENT_SCOPE.exec(sentence);
+  if (!m) return true;
+  return !!opts?.elements?.includes(m[1]);
+}
+
+const ELEMENT_ATTR: Record<string, string> = {
+  火: "52",
+  风: "53",
+  地: "54",
+  木: "55",
+  冰: "56",
+  水: "57",
+  雷: "58",
+  光: "59",
+  暗: "60",
+  无: "51",
+};
+
+/** 百分比类属性：存的是「万分之一」 */
+const PERMIL: Record<string, string> = {
+  攻击力: "1001",
+  防御力: "1003",
+  生命值上限: "1005",
+  生命上限: "1005",
+  暴击率: "7",
+  暴击伤害: "8",
+  超限会心率: "231",
+  防御穿透: "29",
+  伤害: "21",
+};
+
+/** 点数类属性：原样累加 */
+const FLAT: Record<string, string> = {
+  攻击力: "2001",
+  防御力: "2003",
+  生命值上限: "2005",
+  生命上限: "2005",
+  超限强度: "2229",
+};
+
+function add(map: Record<string, number>, id: string | undefined, value: number) {
+  if (!id) return;
+  map[id] = (map[id] || 0) + value;
+}
+
+/** 解析一段文本里的团队增益（结果按「文本 + 受益者元素」缓存，求解时会被调用上万次） */
+const buffCache = new Map<string, { attributes: Record<string, number>; notes: string[] }>();
+
+export function parseBuffText(
+  text: string,
+  opts?: BuffParseOptions
+): { attributes: Record<string, number>; notes: string[] } {
+  if (!text) return { attributes: {}, notes: [] };
+  const key = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}|${text}`;
+  const hit = buffCache.get(key);
+  if (hit) return hit;
+
+  const attributes: Record<string, number> = {};
+  const notes: string[] = [];
+
+  const sentences = text.split(/[。；\n]/).map((s) => s.trim()).filter(Boolean);
+
+  for (const s of sentences) {
+    if (!TEAM_SCOPE.test(s)) continue;
+    if (!appliesTo(s, opts)) continue;
+
+    // 「上限不超过 X%」时取上限（满层假设）
+    const capMatch = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
+    const stackMatch = /(?:至多)?可?叠加\s*(\d+)\s*层/.exec(s);
+    const stacks = stackMatch ? Number(stackMatch[1]) : 1;
+
+    // 同一条句子里同一个属性只取一次（「每 100 点额外提高」和「上限」都是同一条属性的修饰）
+    const local: Record<string, number> = {};
+    const put = (id: string, value: number) => {
+      local[id] = Math.max(local[id] || 0, value);
+    };
+
+    let m: RegExpExecArray | null;
+    const elemRe = /([火风地木冰水雷光暗]属性伤害(?:(?:和|与|、)[火风地木冰水雷光暗]属性伤害)*)提高\s*([\d.]+)\s*%/g;
+    while ((m = elemRe.exec(s))) {
+      const value = (capMatch ? Number(capMatch[1]) : Number(m[2])) * stacks * 100;
+      for (const el of m[1].matchAll(/([火风地木冰水雷光暗])属性伤害/g)) {
+        put(ELEMENT_ATTR[el[1]], value);
+      }
+    }
+
+    const dmgRe = /造成的?伤害提高\s*([\d.]+)\s*%/g;
+    while ((m = dmgRe.exec(s))) {
+      put("21", (capMatch ? Number(capMatch[1]) : Number(m[1])) * stacks * 100);
+    }
+
+    const statRe =
+      /(攻击力|防御力|生命值上限|生命上限|暴击率|暴击伤害|超限会心率|防御穿透|超限强度)提高\s*([\d.]+)\s*(%|点)?/g;
+    while ((m = statRe.exec(s))) {
+      const name = m[1];
+      const raw = Number(m[2]);
+      const unit = m[3] || "";
+      const v = (capMatch ? Number(capMatch[1]) : raw) * stacks;
+
+      if (name === "超限强度") {
+        // 「超限强度提高 X%」是百分比加成（1229），「提高 X 点」才是固定值（2229）
+        if (unit === "%") put("1229", v * 100);
+        else put(FLAT["超限强度"], v);
+        continue;
+      }
+      if (unit === "%" || !unit) put(PERMIL[name], v * 100);
+      else put(FLAT[name], v);
+    }
+
+    for (const [id, v] of Object.entries(local)) {
+      attributes[id] = Math.max(attributes[id] || 0, v);
+      notes.push(`${id} +${v}`);
+    }
+  }
+
+  const result = { attributes, notes };
+  buffCache.set(key, result);
+  return result;
+}
+
+/** 解析文本里的印记产出与消耗 */
+const markCache = new Map<string, { produces: Record<string, number>; consumes: Record<string, number> }>();
+
+export function parseMarks(text: string): { produces: Record<string, number>; consumes: Record<string, number> } {
+  if (!text) return { produces: {}, consumes: {} };
+  const hit = markCache.get(text);
+  if (hit) return hit;
+  const produces: Record<string, number> = {};
+  const consumes: Record<string, number> = {};
+
+  let m: RegExpExecArray | null;
+  const gainRe = /(?:添加|获得)\s*(\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记(?:(?:与|和|、)\s*\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记)*)/g;
+  while ((m = gainRe.exec(text))) {
+    for (const [, count, element] of m[1].matchAll(/(\d+)\s*枚\s*([火风地木冰水雷光暗])\s*印记/g)) {
+      produces[element] = (produces[element] || 0) + Number(count);
+    }
+  }
+  const useRe = /(?:消耗\s*(?:至多)?|或\s*|与\s*(?:至多)?)(\d+)\s*枚\s*([火风地木冰水雷光暗])\s*印记/g;
+  while ((m = useRe.exec(text))) {
+    const n = Number(m[1]);
+    consumes[m[2]] = (consumes[m[2]] || 0) + n;
+  }
+  const result = { produces, consumes };
+  markCache.set(text, result);
+  return result;
+}
+
+/** 汇总一只奇波能提供的团队增益 */
+const petBuffCache = new WeakMap<PetSkillData, Map<string, TeamBuff[]>>();
+
+export function petTeamBuffs(
+  pet: PetSkillData | undefined,
+  opts?: BuffParseOptions,
+  setup?: { data: PetBuildData; profile: PetProfile; build?: PetBuild }
+): TeamBuff[] {
+  if (!pet) return [];
+  let cache = petBuffCache.get(pet);
+  if (!cache) petBuffCache.set(pet, cache = new Map());
+  const cacheKey = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${setup ? JSON.stringify([setup.data.version, setup.build ?? null]) : 'legacy'}`;
+  const hit = cache.get(cacheKey);
+  if (hit) return hit;
+  const out: TeamBuff[] = [];
+  const build = setup ? setup.build ?? defaultPetBuild(setup.profile) : null;
+  const factors = setup && build ? selectedFactors(setup.data, setup.profile, build) : null;
+  const panel = setup && build && factors ? computePetPanel(setup.data, setup.profile, build, factors) : null;
+  const effectContext: EffectContext = {
+    targetKind: 'hero', targetElements: opts?.elements ?? [], isPartner: opts?.isPartner !== false, isMain: true,
+    sourceBase: panel?.base ?? {}, sourceTotal: panel?.total ?? {},
+  };
+  const addSource = (title: string, text: string, id: string, trait = false) => {
+    const explicit = petSkillEffects.get(id) ?? petExtraEffects.get(id);
+    // 未迁移的六维缩放不再按上限冒充实际数值。
+    const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
+    const attributes = structured && explicit ? resolvedAttributes(explicit, effectContext)
+      : trait || (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts).attributes;
+    if (Object.keys(attributes).length) out.push({ source: pet.name, title, text, attributes, structured });
+  };
+
+  // 同一「家族」的因子（普通/优良/卓越）只取最高稀有度那一档
+  const family = new Map<string, PetFactor>();
+  for (const f of pet.factors || []) {
+    const base = (f.name || "").split("·")[0];
+    const cur = family.get(base);
+    if (!cur || (f.rarity ?? 0) > (cur.rarity ?? 0)) family.set(base, f);
+  }
+
+  for (const f of factors ?? family.values()) addSource(`因子 · ${f.name}`, f.description, f.id);
+  for (const t of setup?.profile.traits ?? []) addSource(`固有特性 · ${t.title}`, t.body, t.id, true);
+  for (const s of pet.skills || []) addSource(s.title, petSkillText(s), s.id);
+
+  if (cache.size >= 128) cache.clear();
+  cache.set(cacheKey, out);
+  return out;
+}

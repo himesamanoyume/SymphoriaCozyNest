@@ -1,0 +1,67 @@
+import type { EffectSource, Recipient } from './effects';
+
+const wiki = 'https://promilia.wiki/pet/';
+const party: Recipient = { scope: 'party', kind: 'hero' };
+const partner: Recipient = { scope: 'partner', kind: 'hero' };
+
+function scaling(id: string, label: string, attribute: string, target: Recipient, base: number, stat: string, per: number, gain: number, cap: number, duration: number, maxStacks = 1): EffectSource {
+  return { id, label, text: '', reference: wiki + id.slice(0, 6), effects: [{
+    kind: 'attribute', attribute, target, duration, maxStacks,
+    // 技能写「基础超限强度」时，实际吃的是奇波面板（含潜能/源脉/因子）的永久总值，
+    // 不是等级表裸值；用 sourceTotal 才能对上森彩灵蝶 1500 点≈26.7% 的常见毕业线。
+    amount: { base, scale: { basis: 'sourceTotal', attribute: stat, per, gain }, cap },
+  }] };
+}
+
+// 数值为技能最高等级；百分比统一用基点。按技能 ID 明确覆盖旧文本解析。
+function group(rows: readonly (readonly [string, string])[], ...effect: Parameters<typeof scaling> extends [string, string, ...infer Rest] ? Rest : never) {
+  return rows.map(([id, label]) => scaling(id, label, ...effect));
+}
+
+const mixed = scaling('50053701', '丰收领域', '1001', party, 150, '5', 1000, 40, 1500, 7.5);
+mixed.effects = [...mixed.effects, ...scaling('50053701', '丰收领域', '1003', party, 360, '5', 1000, 90, 3600, 7.5).effects];
+const aqua = scaling('50036401', '辉光甘泉', '57', party, 270, '5', 1000, 70, 2700, 16);
+aqua.effects = [...aqua.effects, ...scaling('50036401', '辉光甘泉', '59', party, 270, '5', 1000, 70, 2700, 16).effects];
+
+export const petSkillEffects = new Map([
+  ...group([['50000602','灵偶火环'], ['50000702','灼焰火环']], '52', party, 150, '229', 100, 90, 1500, 16),
+  ...group([['50002504','拉加冲锋'], ['50005701','猪突猛进'], ['50009101','猪突猛进'], ['50023101','霸主奔袭']], '58', party, 210, '229', 100, 130, 2100, 16),
+  scaling('50004202','角斗重锤','1001',{...partner,elements:['地']},150,'1',100,50,1500,16),
+  ...group([['50005102','岩甲突击'], ['50005202','穿甲突击'], ['50005302','钻山猛击']], '1003', party, 360, '5', 1000, 90, 3600, 16),
+  ...group([['50006901','稚气回旋'], ['50007001','雷暴旋风']], '231', {...partner,elements:['雷']}, 150, '229', 100, 110, 1800, 16),
+  ...group([['50008303','火热跃击'], ['50008403','炎火跃击'], ['50008503','炽火陨星']], '1003', party, 360, '3', 100, 410, 3600, 16),
+  ...group([['50009701','水波冲击'], ['50009801','水波奔涌']], '1003', {...party,elements:['水']}, 360, '3', 100, 410, 3600, 16),
+  ...group([['50013302','援护之助'], ['50013402','援护之域']], '1003', party, 360, '3', 100, 410, 3600, 15),
+  ...group([['50013801','宝石飞射'], ['50013901','赤晶飞射'], ['50014001','炎晶爆袭']], '1229', {...party,elements:['火']}, 150, '5', 1000, 40, 1500, 16),
+  ...group([['50016402','雷灵旋律'], ['50016502','雷鸣协奏'], ['50016602','雷音乐章']], '58', party, 150, '229', 100, 90, 1500, 16),
+  ...group([['50017901','音波'], ['50018001','喧哗音波'], ['50018101','汹涌音波']], '1001', {...party,elements:['暗']}, 90, '1', 100, 30, 900, 16),
+  scaling('50020601','震地回响','1001',party,90,'5',1000,20,900,8),
+  scaling('50022001','星云连射','1001',{...party,elements:['暗']},150,'1',100,50,1500,16),
+  ...group([['50024401','焰哞冲击'], ['50024501','焰牛冲击'], ['50024601','烈焰冲击']], '1001', partner, 90, '1', 100, 30, 900, 16),
+  scaling('50036001','暗影爪袭','7',{...partner,elements:['暗']},150,'1',100,50,1500,16),
+  scaling('50037101','摩空速运','1229',party,150,'229',100,90,1500,16),
+  scaling('50075101','森境祝福','55',party,150,'229',100,90,1500,16),
+  mixed, aqua,
+  scaling('50012302', '飞绒风苞', '53', party, 150, '229', 100, 90, 1500, 10),
+  scaling('50012402', '飞绒风域', '53', party, 50, '229', 100, 30, 500, 4, 3),
+  scaling('50012502', '飞绒漫舞', '53', party, 50, '229', 100, 30, 500, 4, 3),
+  scaling('50018502', '幻惑之风', '1229', { ...partner, elements: ['风'] }, 270, '229', 100, 160, 2700, 16),
+  ...[['50025801', '芽之息'], ['50025901', '蓬尾之息'], ['50026001', '萝冠之息']].map(([id, name]) => scaling(id, name, '7', party, 90, '7', 1000, 120, 900, 16)),
+  ...[['50020701', '林木之力'], ['50020801', '松野囚笼'], ['50020901', '森境束缚']].map(([id, name]) => scaling(id, name, '1001', { ...party, elements: ['木'] }, 90, '1', 100, 30, 900, 8)),
+  scaling('50055701', '恶灵吸取', '8', party, 150, '7', 1000, 190, 1500, 12),
+  scaling('50055801', '摄灵领域', '8', party, 150, '7', 1000, 190, 1500, 16),
+].map(e => [e.id, e]));
+
+export const petExtraEffects = new Map<string, EffectSource>([
+  ['50076601', { id:'50076601', label:'龙炎降世', text:'使自身及火属性搭档获得「燎焰」效果，暴击率提高16%，暴击伤害提高30%，持续16秒。', reference: wiki + '500766', effects:[
+    { kind:'attribute', target:{...partner,elements:['火']}, attribute:'7', amount:1600, duration:16 },
+    { kind:'attribute', target:{...partner,elements:['火']}, attribute:'8', amount:3000, duration:16 },
+  ] }],
+  ['5101318', { id:'5101318', label:'花灵', text:'自身造成的暴击伤害降低10%，自身与搭档的超限强度提高13%。', reference: wiki + '500123', effects:[
+    { kind:'attribute', target:partner, attribute:'1229', amount:1300 },
+  ] }],
+  ['5101111', { id:'5101111', label:'华贵皮毛', text:'施放奇波特技后友方全体造成的暴击伤害与超限会心率提高6.5%，持续15秒。', reference: wiki + '500258', effects:['8','231'].map(attribute=>({kind:'attribute', target:party, attribute, amount:650, duration:15, condition:'施放奇波特技后'})) }],
+  ['533820', { id:'533820', label:'越战越勇', text:'自身施放技能时，使搭档造成的暴击伤害提高10%，至多可叠加5层，持续10秒。', reference:'https://promilia.wiki/pet/factors', effects:[
+    { kind:'attribute', target:partner, attribute:'8', amount:1000, maxStacks:5, duration:10, condition:'施放技能' },
+  ] }],
+]);

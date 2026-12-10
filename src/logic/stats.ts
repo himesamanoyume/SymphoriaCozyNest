@@ -1,0 +1,336 @@
+// 属性引擎：装备/词条/套装 → 最终面板
+// 逻辑严格移植自 promilia.wiki 伤害计算器（page chunk 的 d() / r() / w()）
+
+import type {
+  AffixEntry,
+  Equipment,
+  EquipSet,
+  HeroData,
+  LoadoutData,
+  SetEffect,
+} from "./loadout";
+
+export interface EquipChoice {
+  id: string;
+  level: number;
+  star: number;
+  quality: number;
+}
+
+export interface BuildSelection {
+  level: number;
+  favorability: number;
+  grade: number;
+  equipment: (EquipChoice | null)[];
+}
+
+export interface StatBundle {
+  name: string;
+  attributes: Record<string, number>;
+  white: boolean;
+  /** 原始描述（用于界面说明这条增益从哪来） */
+  detail?: string;
+}
+
+export interface ActiveEffect {
+  name: string;
+  description: string;
+  attributes: Record<string, number>;
+  source: string;
+  combinedLevel?: number;
+  active: boolean;
+}
+
+export interface MainStatValue {
+  id: string;
+  name: string;
+  battleInfo: string;
+  ratio: boolean;
+  base: number;
+  qualityValue: number;
+  matchBonus: number;
+  total: number;
+  matched: boolean;
+}
+
+export interface EquipResult {
+  id: string;
+  name: string;
+  slot: number;
+  image: string | null;
+  main: MainStatValue[];
+  star: number;
+  quality: number;
+  level: number;
+  set: string | null;
+}
+
+export interface SetResult {
+  id: string;
+  name: string;
+  count: number;
+  effects: (SetEffect & { active: boolean })[];
+}
+
+export interface StatsResult {
+  bundles: StatBundle[];
+  totals: Record<string, number>;
+  whiteTotals: Record<string, number>;
+  effects: ActiveEffect[];
+  equipment: EquipResult[];
+  sets: SetResult[];
+  affixLevels: Record<string, number>;
+}
+
+const clamp = (v: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, Number(v) || min));
+
+/** 词条按 id 建索引，避免在循环里反复过滤 654 条 */
+const entryIndexCache = new WeakMap<LoadoutData, Map<string, AffixEntry[]>>();
+function entryIndex(data: LoadoutData): Map<string, AffixEntry[]> {
+  let idx = entryIndexCache.get(data);
+  if (!idx) {
+    idx = new Map();
+    for (const e of data.entries) {
+      const list = idx.get(e.id);
+      if (list) list.push(e);
+      else idx.set(e.id, [e]);
+    }
+    for (const list of idx.values()) list.sort((a, b) => a.level - b.level);
+    entryIndexCache.set(data, idx);
+  }
+  return idx;
+}
+
+const addInto = (target: Record<string, number>, src?: Record<string, number>) => {
+  if (!src) return;
+  for (const [k, v] of Object.entries(src)) {
+    target[k] = (target[k] || 0) + Number(v || 0);
+  }
+};
+
+/** 单件装备主属性：基础值(按强化等级) × 品阶倍率 [+ 职业匹配加成] */
+export function computeMainStats(
+  equip: Equipment,
+  choice: EquipChoice,
+  heroProfession: string
+): MainStatValue[] {
+  const level = clamp(choice.level, 0, equip.maxLevel);
+  const quality =
+    equip.quality.find((q) => q.grade === choice.quality) || equip.quality[0];
+  const matched = !!equip.professionMatch && equip.professionMatch.id === heroProfession;
+
+  return equip.main.map((m) => {
+    let base = 0;
+    for (const lv of m.levels) if (lv.level <= level) base = lv.value;
+    const qualityValue = base * (quality?.multiplier ?? 1);
+    const matchBonus = matched ? qualityValue * (equip.professionMatch!.bonus ?? 0) : 0;
+    return {
+      id: m.battleInfo,
+      name: m.name,
+      battleInfo: m.battleInfo,
+      ratio: m.ratio,
+      base,
+      qualityValue,
+      matchBonus,
+      total: qualityValue + matchBonus,
+      matched,
+    };
+  });
+}
+
+/** 把原始累加值解析成最终属性（区分固定值 / 百分比 / 固定附加）
+ *  百分比/固定附加的兄弟 id 预先建表，避免在 193 个属性 × 上千次评估里反复 filter。 */
+type SiblingEntry = { pct?: string; fixed?: string };
+const siblingCache = new WeakMap<LoadoutData["attributes"], Map<string, SiblingEntry>>();
+
+function siblingMap(allAttrs: LoadoutData["attributes"]): Map<string, SiblingEntry> {
+  let map = siblingCache.get(allAttrs);
+  if (!map) {
+    map = new Map();
+    for (const a of allAttrs) {
+      if (!a.baseId) continue;
+      const cur = map.get(a.baseId) || {};
+      if (a.groupType === 2) cur.pct ??= a.id;
+      else if (a.groupType === 3) cur.fixed ??= a.id;
+      map.set(a.baseId, cur);
+    }
+    siblingCache.set(allAttrs, map);
+  }
+  return map;
+}
+
+function resolveAttr(
+  raw: Record<string, number>,
+  attr: { id: string; groupType: number; baseId: string | null },
+  siblings: Map<string, SiblingEntry>
+): number {
+  if (attr.groupType === 1) {
+    const sib = siblings.get(attr.id);
+    const base = raw[attr.id] || 0;
+    const pctVal = sib?.pct ? raw[sib.pct] || 0 : 0;
+    const fixedVal = sib?.fixed ? raw[sib.fixed] || 0 : 0;
+    return Math.fround(Math.fround(base * Math.fround(1 + pctVal / 1e4)) + fixedVal);
+  }
+  return raw[attr.id] || 0;
+}
+
+export function computeStats(
+  data: LoadoutData,
+  hero: HeroData,
+  sel: BuildSelection,
+  extra: StatBundle[] = []
+): StatsResult {
+  const level = Math.floor(clamp(sel.level, 1, hero.base.length || 100));
+  const bundles: StatBundle[] = [];
+  const effects: ActiveEffect[] = [];
+  const equipResults: EquipResult[] = [];
+  const affixLevels: Record<string, number> = {};
+  const setCounts = new Map<string, { set: EquipSet; count: number }>();
+
+  const pushBundle = (name: string, attributes: Record<string, number>, white: boolean) => {
+    if (Object.values(attributes || {}).some((v) => v !== 0)) {
+      bundles.push({ name, attributes, white });
+    }
+  };
+
+  // 1. 角色等级基础属性
+  pushBundle("角色等级", hero.base[level - 1] || {}, true);
+
+  // 2. 好感度
+  const fav: Record<string, number> = {};
+  for (const f of hero.favorability) if (f.level <= sel.favorability) addInto(fav, f.attributes);
+  pushBundle("好感度", fav, true);
+
+  // 3. 定弦（星赐）
+  for (const g of hero.grades) {
+    if (g.grade <= sel.grade) {
+      pushBundle(`定弦 ${g.grade} · ${g.name}`, g.attributes, true);
+      effects.push({
+        name: g.name,
+        description: g.description,
+        attributes: g.attributes,
+        source: `定弦 ${g.grade}`,
+        active: true,
+      });
+    }
+  }
+
+  // 4. 五件装备
+  for (let i = 0; i < 5; i++) {
+    const choice = sel.equipment?.[i];
+    if (!choice?.id) continue;
+    const equip = data.equipment.find((e) => e.id === choice.id && e.slot === i + 1);
+    if (!equip) continue;
+
+    const star = clamp(choice.star, 0, equip.maxStar);
+    const mains = computeMainStats(equip, choice, hero.profession);
+
+    const mainAttrs: Record<string, number> = {};
+    for (const m of mains) mainAttrs[m.id] = (mainAttrs[m.id] || 0) + m.total;
+    pushBundle(`装备 · ${equip.name}`, mainAttrs, false);
+
+    equipResults.push({
+      id: equip.id,
+      name: equip.name,
+      slot: equip.slot,
+      image: equip.image,
+      main: mains,
+      star,
+      quality: choice.quality,
+      level: clamp(choice.level, 0, equip.maxLevel),
+      set: equip.set?.name ?? null,
+    });
+
+    // 词条：只取星级已解锁的，同一词条 id 取最高等级
+    const idx = entryIndex(data);
+    const perEquip = new Map<string, AffixEntry>();
+    for (const ref of equip.entries) {
+      if (ref.star > star) continue;
+      const list = idx.get(ref.id);
+      const entry = list?.find((e) => e.level === ref.level);
+      if (entry) perEquip.set(ref.id, entry);
+    }
+    for (const entry of perEquip.values()) {
+      affixLevels[entry.id] = (affixLevels[entry.id] || 0) + entry.level;
+    }
+
+    if (equip.set) {
+      const cur = setCounts.get(equip.set.id);
+      if (cur) cur.count += 1;
+      else setCounts.set(equip.set.id, { set: equip.set, count: 1 });
+    }
+  }
+
+  // 5. 词条等级累加 → 查表
+  const affixIdx = entryIndex(data);
+  for (const [id, totalLevel] of Object.entries(affixLevels)) {
+    const list = affixIdx.get(id);
+    if (!list?.length) continue;
+    let picked = list[0];
+    for (const e of list) if (e.level <= totalLevel) picked = e;
+    effects.push({
+      name: picked.name,
+      description: picked.description,
+      attributes: picked.attributes,
+      source: "装备词条",
+      combinedLevel: totalLevel,
+      active: true,
+    });
+    pushBundle(`装备词条 · ${picked.name}`, picked.attributes, false);
+  }
+
+  // 6. 套装
+  const sets: SetResult[] = [];
+  for (const { set, count } of setCounts.values()) {
+    const s: EquipSet = set;
+    const withActive = s.effects.map((e) => ({ ...e, active: count >= e.pieces }));
+    sets.push({ id: s.id, name: s.name, count, effects: withActive });
+    for (const e of withActive) {
+      if (!e.active) continue;
+      effects.push({
+        name: e.name,
+        description: e.description,
+        attributes: e.attributes,
+        source: `套装 · ${s.name} ${e.pieces}件`,
+        active: true,
+      });
+      pushBundle(`套装 · ${s.name} ${e.pieces}件`, e.attributes, false);
+    }
+  }
+
+  // 7. 外部增益（奇波 / 队友 / 临时效果）
+  for (const e of extra) {
+    if (e.attributes && Object.values(e.attributes).some((v) => v !== 0)) {
+      bundles.push({ name: e.name, attributes: e.attributes, white: false });
+    }
+  }
+
+  // 8. 汇总与解析
+  const raw: Record<string, number> = {};
+  const whiteRaw: Record<string, number> = {};
+  for (const b of bundles) {
+    addInto(raw, b.attributes);
+    if (b.white) addInto(whiteRaw, b.attributes);
+  }
+
+  const totals: Record<string, number> = {};
+  const whiteTotals: Record<string, number> = {};
+  const sib = siblingMap(data.attributes);
+  for (const a of data.attributes) {
+    totals[a.id] = resolveAttr(raw, a, sib);
+    whiteTotals[a.id] = resolveAttr(whiteRaw, a, sib);
+  }
+
+  return { bundles, totals, whiteTotals, effects, equipment: equipResults, sets, affixLevels };
+}
+
+/** 生成一套「空配装」 */
+export function emptyBuild(): BuildSelection {
+  return {
+    level: 100,
+    favorability: 1,
+    grade: 0,
+    equipment: [null, null, null, null, null],
+  };
+}
