@@ -6,10 +6,11 @@ import {
   type FactorDef, type PetBuild, type PetBuildData,
 } from '../logic/petBuild';
 import { trainingAxes } from '../logic/petRecommend';
-import { attrIcon } from '../logic/icons';
+import { attrIcon, MARK_ICON } from '../logic/icons';
 import { petSkillText } from '../logic/petBuild';
 import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
-import type { BuffParseOptions, PetSkillData, TeamBuff } from '../logic/team';
+import { appliesTo, parseBuffText, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
+import { parseTeamMods } from '../logic/teamSolve';
 import type { DamageComponent } from '../logic/skills';
 
 interface Props {
@@ -62,6 +63,23 @@ export default function PetBuildCard({ role, hero, petId, pet, options, data, bu
     return list;
   })();
 
+  const traitStatus = (t: { id: string; title: string; body: string }) => {
+    if (buffs.some(b => b.title === `固有特性 · ${t.title}`)) return '已计入';
+    if (!TEAM_SCOPE.test(t.body)) return '自身效果';
+    if (!appliesTo(t.body, target)) {
+      if (/搭档/.test(t.body) && !/友方|队伍|全队|主控/.test(t.body)) return '只对搭档';
+      return '其他元素限定';
+    }
+    if (petExtraEffects.has(t.id)) return '仅对特定元素';
+    if (Object.keys(parseBuffText(t.body, target).attributes).length) return '已计入';
+    const mods = parseTeamMods(t.body, target);
+    if (Object.values(mods).some(v => typeof v === 'number' && v) || mods.overloadElement) return '已计入';
+    if (/治疗|恢复[^。；\n]*生命/.test(t.body)) return '治疗未计入';
+    if (/能量/.test(t.body)) return '能量未计入';
+    if (/免疫|移除|控制|重整|复活/.test(t.body)) return '机制未计入';
+    return '条件未计入';
+  };
+
   const applySlot = (key: string, id: string) => {
     if (!current) return;
     if (key === "innate") return onBuild({ ...current, innate: id || null });
@@ -89,7 +107,14 @@ export default function PetBuildCard({ role, hero, petId, pet, options, data, bu
     {pet && profile && current && data && index && panel && <>
       <div className="pet-build-controls">
         <label>等级 <input type="number" min={1} max={profile.maxLevel ?? 100} value={current.level} onChange={(e) => onBuild({ ...current, level: Number(e.target.value) })} /></label>
-        <label><input type="checkbox" checked={current.shiny} onChange={(e) => onBuild({ ...current, shiny: e.target.checked, shinyFactor: e.target.checked ? current.shinyFactor : null })} /> 闪光个体</label>
+        <button
+          type="button"
+          className="pet-shiny-toggle"
+          aria-pressed={current.shiny}
+          onClick={() => onBuild({ ...current, shiny: !current.shiny, shinyFactor: current.shiny ? null : current.shinyFactor })}
+        >
+          闪光个体
+        </button>
         {profile.alternate && <span className="muted">有异色外观（与闪光独立）</span>}
       </div>
       <p className="pet-note"><b>优先培养：</b>{priorities.map((id) => data.axes.find((a) => a.id === id)?.name).join(" → ") || "未收录"}</p>
@@ -143,14 +168,39 @@ export default function PetBuildCard({ role, hero, petId, pet, options, data, bu
 
       <details className="pet-build-details">
         <summary>技能、印记与固有特性</summary>
-        <ul>
-          {buffs.map((b) => <li key={b.title}>作用于主控：{b.title}</li>)}
-          {profile.traits.map((t) => <li key={t.id}><b>{t.title}</b> · 固有特性{petExtraEffects.has(t.id) ? "" : "（未建模）"}：{t.body}</li>)}
-          {pet.skills.map((s) => <li key={s.id}><b>{s.title}</b>{s.cooldown ? ` · 冷却 ${s.cooldown} 秒` : ""}{/本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) ? " · 六维缩放待核，未计入" : ""}：{petSkillText(s)}</li>)}
-        </ul>
-        {profile.marks.length > 0 && <p>{[...new Set(profile.marks.map((m) => `${m.action}${m.element}印记 ×${m.count}`))].join(" · ")}</p>}
-        {profile.unresolved.length > 0 && <p className="muted">Wiki 未解析的因子引用：{profile.unresolved.join("、")}</p>}
-        <a href={`https://promilia.wiki/pet/${petId}`} target="_blank" rel="noreferrer">Wiki 原始数据</a>
+        <div className="pet-combat-content">
+          {buffs.length > 0 && <div className="pet-combat-tags">
+            <b>可作用于主控</b>
+            {buffs.map(b => <span key={b.title} className="combat-label">{b.title}</span>)}
+          </div>}
+          {profile.traits.map(t => {
+            const status = traitStatus(t);
+            return <div key={t.id} className="pet-combat-item">
+              <header>
+                <b>{t.title}</b>
+                <span className="combat-label">固有特性</span>
+                <span className={`combat-label ${status === '已计入' ? 'ok' : status.includes('未计入') ? 'warn' : ''}`}>{status}</span>
+              </header>
+              <p>{t.body}</p>
+            </div>;
+          })}
+          {pet.skills.map(s => <div key={s.id} className="pet-combat-item">
+            <header>
+              <b>{s.title}</b>
+              {s.category && <span className="combat-label">{s.category}</span>}
+              {s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
+              {/本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
+              {profile.marks.filter(m => m.skillId === s.id && m.levels.includes(s.descriptions[0]?.length ?? 0)).map((m, i) => (
+                <span key={`${m.element}:${i}`} className="mark-chip">
+                  {MARK_ICON[m.element] && <img className="mark-icon" src={MARK_ICON[m.element]} alt="" />}
+                  {m.action}{m.element}印记 <b>×{m.count}</b>
+                </span>
+              ))}
+            </header>
+            <p>{petSkillText(s)}</p>
+          </div>)}
+          <a href={`https://promilia.wiki/pet/${petId}`} target="_blank" rel="noreferrer">Wiki 原始数据</a>
+        </div>
       </details>
     </>}
     {pet && !data && <p className="muted">奇波培养资料暂不可用。</p>}

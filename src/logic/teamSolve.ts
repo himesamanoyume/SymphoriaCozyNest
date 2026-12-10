@@ -4,9 +4,14 @@
 
 import type { Equipment, HeroData, LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type StatBundle, type StatsResult } from "./stats";
-import { computeDamage, type TeamMods, type TargetProfile } from "./damage";
+import { computeDamage, mergeTeamMods, type TeamMods, type TargetProfile } from "./damage";
 import type { DamageComponent } from "./skills";
 import type { PetBuild, PetBuildData } from "./petBuild";
+import { elementAdvantage } from "./damage";
+import { markCoverage, type OutputAction } from "./outputObjective";
+import { petOutputPanel, petTechniqueDamage } from "./petOutput";
+import type { SoulessenceData, SoulChoice, SoulItem } from "./soulessence";
+import { soulDynamicTeam, soulSkillText, soulTeamContribution } from "./soulessence";
 import {
   appliesTo,
   elementsFromTags,
@@ -26,11 +31,14 @@ export interface TeamMemberState {
   pet: string | null;
   petBuild?: PetBuild;
   equipment: (BuildSelection["equipment"][number])[];
+  /** 每个角色各带 1 件灵子 */
+  soul?: SoulChoice | null;
 }
 
 export interface ModEntry {
   label: string;
-  kind: "damage" | "overloadDamage" | "allElement";
+  kind: "damage" | "overloadDamage" | "allElement" | "overloadElement";
+  element?: string;
   value: number;
   detail: string;
 }
@@ -39,6 +47,7 @@ interface MarkSource {
   label: string;
   produces: Record<string, number>;
   cooldown?: number | null;
+  detail: string;
 }
 
 export interface TeamContext {
@@ -70,6 +79,13 @@ export function parseTeamMods(text: string, opts?: BuffParseOptions): TeamMods {
     const pick = (m: RegExpMatchArray | null) =>
       (cap ? Number(cap[1]) : Number(m?.[1] ?? 0)) * n;
 
+    const elementOver = /([火风地木冰水雷光暗])超限伤害提高\s*([\d.]+)\s*%/.exec(s);
+    if (elementOver) {
+      const map = mods.overloadElement ?? {};
+      map[elementOver[1]] = (map[elementOver[1]] || 0) + Number(elementOver[2]);
+      mods.overloadElement = map;
+      continue;
+    }
     if (/超限伤害提高/.test(s)) {
       const v = pick(/超限伤害提高\s*([\d.]+)\s*%/.exec(s));
       mods.overloadDamage = (mods.overloadDamage || 0) + v;
@@ -107,7 +123,8 @@ export function collectTeamContext(
     { name: string; tags?: string[]; skills: { id?: string; title: string; levels: { description: string; cooldownSeconds?: number | null }[] }[] }
   >,
   mainIndex: number,
-  petBuildData?: PetBuildData
+  petBuildData?: PetBuildData,
+  soulData?: SoulessenceData | null
 ): TeamContext {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -129,12 +146,17 @@ export function collectTeamContext(
       mods[kind] = (mods[kind] ?? 0) + value;
       modEntries.push({ label, kind, value, detail });
     }
+    for (const [element, value] of Object.entries(m.overloadElement ?? {})) {
+      mods.overloadElement ??= {};
+      mods.overloadElement[element] = (mods.overloadElement[element] || 0) + value;
+      modEntries.push({ label, kind: "overloadElement", element, value, detail });
+    }
   };
-  const mergeMarks = (text: string | Record<string, number>, label: string, cooldown?: number | null) => {
-    const produces = typeof text === 'string' ? parseMarks(text).produces : text;
+  const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>) => {
+    const produces = explicit ?? parseMarks(detail).produces;
     if (!Object.keys(produces).length) return;
     for (const [el, n] of Object.entries(produces)) marks[el] = (marks[el] || 0) + n;
-    markSources.push({ label, produces, cooldown });
+    markSources.push({ label, produces, cooldown, detail });
   };
 
   for (const [mi, m] of team.entries()) {
@@ -151,7 +173,8 @@ export function collectTeamContext(
         const marks = profile?.marks.filter(mark => mark.action === '获得' && mark.skillId === s.id && mark.levels.includes(lastLevel));
         const produces: Record<string, number> = {};
         for (const mark of marks ?? []) produces[mark.element] = (produces[mark.element] ?? 0) + mark.count;
-        mergeMarks(marks?.length ? produces : s.descriptions?.[0]?.slice(-1)[0] ?? '', `${tag} · ${pet.name} · ${s.title}`, s.cooldown);
+        const detail = s.descriptions?.[0]?.slice(-1)[0] || marks?.map(mark => mark.sentence).filter(Boolean).join('\n') || '';
+        mergeMarks(detail, `${tag} · ${pet.name} · ${s.title}`, s.cooldown, marks?.length ? produces : undefined);
       }
       const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild } : undefined;
       for (const b of petTeamBuffs(pet, petOpts, setup)) {
@@ -201,10 +224,12 @@ export function collectTeamContext(
     for (const { set, count } of setCount.values()) {
       for (const eff of set.effects) {
         if (count < eff.pieces) continue;
+        // 「受治疗角色」是治疗者套装给被治疗者的增益；按主控会吃到处理。
+        const teamText = eff.description.replace(/受治疗角色/g, "友方全体");
         // 只认「友方/全队」类描述；「自身」类套装效果不作用于主控
-        if (!TEAM_SCOPE.test(eff.description)) continue;
-        if (!appliesTo(eff.description, opts)) continue;
-        const attributes = { ...parseBuffText(eff.description, opts).attributes, ...eff.attributes };
+        if (!TEAM_SCOPE.test(teamText)) continue;
+        if (!appliesTo(teamText, opts)) continue;
+        const attributes = { ...parseBuffText(teamText, opts).attributes, ...eff.attributes };
         if (mi === mainIndex) for (const id of Object.keys(eff.attributes)) delete attributes[id];
         if (Object.keys(attributes).length) {
           bundles.push({
@@ -215,9 +240,34 @@ export function collectTeamContext(
           });
         }
         const label = `${tag} · 套装 ${set.name} ${eff.pieces}件`;
-        mergeMods(parseTeamMods(eff.description, opts), label, eff.description);
+        mergeMods(parseTeamMods(teamText, opts), label, eff.description);
         mergeMarks(eff.description, label);
       }
+    }
+  }
+
+  // 灵子技能：印记门槛与「热火朝天」的印记种类要等全队印记汇总后才成立。
+  if (soulData) {
+    for (const [mi, m] of team.entries()) {
+      if (!m.heroId || !m.soul) continue;
+      const item = soulData.items[m.soul.id];
+      if (!item) continue;
+      const tag = mi === mainIndex ? "主控" : `队友${mi}`;
+      const label = `${tag} · 灵子 ${item.name}`;
+      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks);
+      const merged = { ...attributes };
+      for (const [id, value] of Object.entries(soulDynamicTeam(item, marks))) {
+        merged[id] = (merged[id] || 0) + value;
+      }
+      if (Object.keys(merged).length) {
+        bundles.push({
+          name: label,
+          attributes: merged,
+          white: false,
+          detail: soulSkillText(item, m.soul.star),
+        });
+      }
+      mergeMods(soulMods, label, soulSkillText(item, m.soul.star));
     }
   }
 
@@ -240,12 +290,30 @@ function maxChoice(e: Equipment) {
   return { id: e.id, level: e.maxLevel, star: e.maxStar, quality: e.quality[e.quality.length - 1]?.grade ?? 1 };
 }
 
-/** 队友武器不参与主控伤害，但毕业配装仍应给出一把；优先职业匹配，再按稀有度。 */
-function teammateWeapon(data: LoadoutData, hero: HeroData): Equipment | undefined {
+/** 队友武器不影响主控面板；按职业、自身元素、能量回复与攻击主属性挑一把。
+ *  能量回复会加快队友自己的星绝循环，但当前没有轮转/覆盖率模型，只作为选装偏好。 */
+function teammateWeapon(data: LoadoutData, hero: HeroData, tags: string[], support: boolean): Equipment | undefined {
   const prof = PROF[hero.profession];
+  const own = elementsFromTags(tags);
   const rarity = (e: Equipment) => Number((e.rarityLabel || "").replace(/[^\d]/g, "")) || 0;
-  const score = (e: Equipment) =>
-    e.professionName === prof ? 2 : !e.professionName || e.professionName === "全职业通用" ? 1 : 0;
+  const score = (e: Equipment) => {
+    let s = e.professionName === prof ? 4 : !e.professionName || e.professionName === "全职业通用" ? 2 : 0;
+    const energy = e.main.some((m) => m.battleInfo === "105");
+    const attack = e.main.some((m) => m.battleInfo === "1001");
+    const elemMain = e.main.find((m) => /属性伤害增幅/.test(m.name));
+    const el = elemMain ? /^([火风地木冰水雷光暗])/.exec(elemMain.name)?.[1] : undefined;
+    if (support) {
+      if (energy) s += 4;
+      if (attack) s += 2;
+      if (el && own.includes(el)) s += 1;
+      else if (el) s -= 1;
+    } else {
+      if (el && own.includes(el)) s += 3;
+      else if (el) s -= 2;
+      if (attack) s += 1;
+    }
+    return s;
+  };
   return data.equipment
     .filter((e) => e.slot === 1)
     .sort((a, b) => score(b) - score(a) || rarity(b) - rarity(a) || b.maxLevel - a.maxLevel || a.name.localeCompare(b.name))[0];
@@ -295,6 +363,7 @@ export interface TeamSolveInput {
   data: LoadoutData;
   petMap: PetSkillsMap;
   petBuildData?: PetBuildData;
+  soulData?: SoulessenceData;
   petSuggestions?: readonly Record<string, PetBuild>[];
   currentTeam?: TeamMemberState[];
   heroSkills: Record<
@@ -305,6 +374,9 @@ export interface TeamSolveInput {
   mainIndex: number;
   component: DamageComponent;
   target: TargetProfile;
+  /** 默认界面的综合基准；缺省时维持单段对照。 */
+  output?: { actions: OutputAction[]; enemyElements: string[] };
+  refinePets?: number;
   onlyMatched: boolean;
   /** 目标技能段需要的印记（元素 → 数量） */
   requiredMarks?: Record<string, number>;
@@ -317,8 +389,10 @@ export interface TeamSolveInput {
 
 export interface TeamSolveOutput {
   team: TeamMemberState[];
-  /** 所选技能段触发时的单段期望伤害，不乘印记覆盖率。 */
+  /** 单段期望或综合比较分；综合分不等于 DPS。 */
   score: number;
+  heroScore: number;
+  petScore: number;
   stats: StatsResult;
   mods: TeamMods;
   marks: Record<string, number>;
@@ -329,7 +403,7 @@ export interface TeamSolveOutput {
 export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
   const { data, petMap, heroSkills, hero, mainIndex, component, target, onlyMatched, level, grade } = input;
   const beamWidth = input.beamWidth ?? 32;
-  const passes = input.passes ?? 2;
+  const passes = Math.max(1, input.passes ?? 2);
   const report = input.onProgress ?? (() => {});
   let evaluated = 0;
 
@@ -346,49 +420,110 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
   team[mainIndex] = emptyMember(hero.id);
 
   const support = supportSetFor(data);
+  const output = input.output?.actions.length ? input.output : undefined;
+  const targetCache = new Map<string, TargetProfile>();
+  const targetFor = (element: string) => {
+    if (!output) return target;
+    let profile = targetCache.get(element);
+    if (!profile) {
+      profile = { ...target, advantage: elementAdvantage(element.split('/')[0], output.enemyElements) };
+      targetCache.set(element, profile);
+    }
+    return profile;
+  };
+  const petScores = new Map<string, number>();
+  const buildFor = (index: number, id: string | null) => id ? input.petSuggestions?.[index]?.[id] : undefined;
+  const techniqueScore = (id: string, index: number) => {
+    if (!output || !input.petBuildData) return 0;
+    const key = `${index}:${id}`;
+    const known = petScores.get(key);
+    if (known !== undefined) return known;
+    const panel = petOutputPanel(input.petBuildData, id, buildFor(index, id));
+    const score = panel ? petTechniqueDamage(petMap[id]).reduce((sum, d) =>
+      sum + computeDamage(d, panel.totals, panel.level, targetFor(d.element)).expected, 0) : 0;
+    petScores.set(key, score);
+    return score;
+  };
+  const petIds = Object.keys(petMap).filter((id) => {
+    const stage = input.petBuildData?.pets[id]?.stage;
+    return !stage || stage === "成熟期" || stage === "超限体";
+  });
+
+  // 灵子候选：职业匹配或全职业通用；队友只保留有团队增益的，按静态价值取前 8 件。
+  const soulData = input.soulData;
+  const soulChoiceOf = (id: string): SoulChoice => {
+    const item = soulData!.items[id];
+    return { id, level: item.maxLevel, star: soulData!.maxStar };
+  };
+  const soulOptionsFor = (h: HeroData): SoulChoice[] => {
+    if (!soulData) return [];
+    const prof = PROF[h.profession];
+    return Object.entries(soulData.items)
+      .filter(([, s]) => !s.profession || s.profession === "全职业通用" || s.profession === prof)
+      .map(([id]) => soulChoiceOf(id));
+  };
+  const soulTeamValue = (item: SoulItem) => {
+    const attributes = soulTeamContribution(item, { id: "", level: item.maxLevel, star: soulData?.maxStar ?? 5 }, {}).attributes;
+    let value = 0;
+    for (const [id, v] of Object.entries(attributes)) {
+      value += id === "2001" ? v / 10 : id === "2229" ? v / 100 : v / 100;
+    }
+    return value;
+  };
+  const supportSoulsFor = (h: HeroData): (SoulChoice | null)[] => {
+    if (!soulData) return [null];
+    const ranked = soulOptionsFor(h)
+      .map((c) => ({ c, v: soulTeamValue(soulData.items[c.id]) }))
+      .filter((x) => x.v > 0)
+      .sort((a, b) => b.v - a.v)
+      .slice(0, 8)
+      .map((x) => x.c);
+    return ranked.length ? ranked : [null];
+  };
+  const actionScore = (damage: (d: DamageComponent) => number, marks?: Record<string, number>) =>
+    output?.actions.reduce((score, action) => score + action.weight * action.parts.reduce((sum, alternatives) => {
+      let best = 0;
+      for (const d of alternatives) best = Math.max(best, damage(d) * (marks ? markCoverage(d.requiredMarks, marks) : 1));
+      return sum + best;
+    }, 0), 0) ?? 0;
+  // 两项各自用固定参考值归一；首轮无奇波装备搜索结束后锁定主控参考值。
+  let heroReference = 1;
+  const techniques = output ? petIds.map(id => techniqueScore(id, mainIndex)).filter(n => n > 0).sort((a, b) => a - b) : [];
+  const petReference = techniques[Math.floor(techniques.length / 2)] ?? 1;
 
   const evalTeam = (t: TeamMemberState[]) => {
-    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData);
+    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData);
     const m = t[mainIndex];
     const stats = computeStats(
       data,
       hero,
-      { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment },
-      ctx.bundles
+      { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul },
+      ctx.bundles,
+      input.soulData
     );
-    const dmg = computeDamage(component, stats.totals, m.level, target, ctx.mods);
-
-    // 印记适配：目标技能需要的印记，队伍能否产出
-    let coverage = 1;
-    for (const [el, need] of Object.entries(input.requiredMarks || {})) {
-      if (!need) continue;
-      const have = ctx.marks[el] || 0;
-      coverage = Math.min(coverage, Math.min(1, have / need));
-    }
-
+    const damage = (d: DamageComponent) => computeDamage(d, stats.totals, m.level, targetFor(d.element), mergeTeamMods(ctx.mods, stats.selfMods)).expected;
+    const heroScore = output ? 80 * actionScore(damage, ctx.marks) / heroReference : damage(component);
+    // 奇波分只算主控自己的奇波：队友的奇波按「对主控的增益/印记」参与，不靠自身伤害抢位置。
+    const mainPet = t[mainIndex];
+    const petScore = output && mainPet.heroId && mainPet.pet ? 20 * techniqueScore(mainPet.pet, mainIndex) / petReference : 0;
+    const coverage = output ? 1 : markCoverage(input.requiredMarks, ctx.marks);
     evaluated++;
     return {
       stats,
       mods: ctx.mods,
       marks: ctx.marks,
       coverage,
-      score: dmg.expected,
+      score: heroScore + petScore,
+      heroScore,
+      petScore,
     };
   };
 
   const compare = (a: { coverage: number; score: number }, b: { coverage: number; score: number }) =>
     a.coverage - b.coverage || a.score - b.score;
-  // 毕业口径只看成熟期与超限体：幼年/成长期技能组不同，不能拿它们的低阶效果当毕业答案。
-  const petIds = Object.keys(petMap).filter((id) => {
-    const stage = input.petBuildData?.pets[id]?.stage;
-    return !stage || stage === "成熟期" || stage === "超限体";
-  });
-
-  for (let pass = 0; pass < passes; pass++) {
-    // 1. 主控装备 beam
-    report(`第 ${pass + 1} 轮 · 主控装备`);
-    const perSlot = [1, 2, 3, 4, 5].map((s) => candidates(data, s, hero, onlyMatched));
-    type Candidate = { equipment: TeamMemberState["equipment"]; score: number; coverage: number };
+  const perSlot = [1, 2, 3, 4, 5].map((s) => candidates(data, s, hero, onlyMatched));
+  type Candidate = { equipment: TeamMemberState["equipment"]; score: number; coverage: number };
+  const gearSearch = (base: TeamMemberState[], width: number) => {
     let beam: Candidate[] = [{ equipment: [null, null, null, null, null], score: 0, coverage: 0 }];
     for (let slot = 0; slot < 5; slot++) {
       const next: Candidate[] = [];
@@ -396,44 +531,123 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
         for (const eq of perSlot[slot]) {
           const equipment = [...partial.equipment];
           equipment[slot] = maxChoice(eq);
-          const trial = team.map((x, i) => (i === mainIndex ? { ...x, equipment } : x));
+          const trial = base.map((x, i) => (i === mainIndex ? { ...x, equipment } : x));
           const { score, coverage } = evalTeam(trial);
           next.push({ equipment, score, coverage });
         }
       }
       if (!next.length) continue;
       next.sort((a, b) => compare(b, a));
-      beam = next.slice(0, beamWidth);
+      beam = next.slice(0, Math.max(1, width));
     }
-    team[mainIndex] = { ...team[mainIndex], equipment: beam[0].equipment };
+    return base.map((m, i) => i === mainIndex ? { ...m, equipment: beam[0].equipment } : m);
+  };
+
+  /** 主控装备的补强：所有整套 4 件 + 逐部位局部最优。
+   *  beam 会漏掉「4 件套」这类需要前几件一起成立才强的组合，所以单独穷举；
+   *  局部搜索保证任何单部位替换都不能再提高，避免束搜索早剪。 */
+  const exactMainGear = (base: TeamMemberState[]) => {
+    let teamBest = base;
+    let best = evalTeam(base);
+    const bySet = new Map<string, Equipment[]>();
+    for (const e of data.equipment) {
+      if (e.slot < 2 || !e.set) continue;
+      const list = bySet.get(e.set.id) ?? [];
+      list.push(e);
+      bySet.set(e.set.id, list);
+    }
+    for (const list of bySet.values()) {
+      const bySlot = [2, 3, 4, 5].map((slot) => list.filter((e) => e.slot === slot));
+      if (bySlot.some((x) => !x.length)) continue;
+      for (const a of bySlot[0]) for (const b of bySlot[1]) for (const c of bySlot[2]) for (const d of bySlot[3]) {
+        const equipment = [...base[mainIndex].equipment];
+        equipment[1] = maxChoice(a);
+        equipment[2] = maxChoice(b);
+        equipment[3] = maxChoice(c);
+        equipment[4] = maxChoice(d);
+        const trial = base.map((m, i) => (i === mainIndex ? { ...m, equipment } : m));
+        const result = evalTeam(trial);
+        if (compare(result, best) > 0) {
+          best = result;
+          teamBest = trial;
+        }
+      }
+    }
+    for (let round = 0; round < 3; round++) {
+      let changed = false;
+      for (let slot = 0; slot < 5; slot++) {
+        for (const eq of perSlot[slot]) {
+          const equipment = [...teamBest[mainIndex].equipment];
+          equipment[slot] = maxChoice(eq);
+          const trial = teamBest.map((m, i) => (i === mainIndex ? { ...m, equipment } : m));
+          const result = evalTeam(trial);
+          if (compare(result, best) > 0) {
+            best = result;
+            teamBest = trial;
+            changed = true;
+          }
+        }
+      }
+      if (!changed) break;
+    }
+    return teamBest;
+  };
+
+  for (let pass = 0; pass < passes; pass++) {
+    report(`第 ${pass + 1} 轮 · 主控装备`);
+    team[mainIndex] = gearSearch(team, beamWidth)[mainIndex];
+
+    // 1.5 主控灵子：与装备分开搜，避免候选维度相乘；每个候选都按当前整队重算。
+    if (soulData) {
+      report(`第 ${pass + 1} 轮 · 主控灵子`);
+      const current = evalTeam(team);
+      let bestSoul = team[mainIndex].soul ?? null;
+      let bestResult = current;
+      for (const soul of soulOptionsFor(hero)) {
+        const trial = team.map((x, i) => (i === mainIndex ? { ...x, soul } : x));
+        const result = evalTeam(trial);
+        if (compare(result, bestResult) > 0) {
+          bestSoul = soul;
+          bestResult = result;
+        }
+      }
+      team[mainIndex] = { ...team[mainIndex], soul: bestSoul };
+    }
+
+    if (output && pass === 0) {
+      const own = evalTeam(team);
+      heroReference = Math.max(1, actionScore(d => computeDamage(d, own.stats.totals, level, targetFor(d.element), own.stats.selfMods).expected));
+    }
 
     // 2. 队友：逐个试角色 + 辅助套装（不能与已有角色重复）
     report(`第 ${pass + 1} 轮 · 队友`);
     for (const mi of [0, 1, 2].filter((i) => i !== mainIndex)) {
       const used = new Set(team.filter((_, i) => i !== mi).map((x) => x.heroId).filter(Boolean));
-      let best: (Candidate & { heroId: string }) | null = null;
+      let best: (Candidate & { heroId: string; soul?: SoulChoice | null }) | null = null;
       for (const cand of data.heroes) {
         if (used.has(cand.id)) continue;
         const eq: TeamMemberState["equipment"] = [null, null, null, null, null];
-        const weapon = teammateWeapon(data, cand);
+        const candTags = heroSkills[cand.id]?.tags ?? [];
+        const supportRole = candTags.some((t) => ["赋予", "增幅", "破坏"].includes(t)) || ["1", "2", "4"].includes(cand.profession);
+        const weapon = teammateWeapon(data, cand, candTags, supportRole);
         if (weapon) eq[0] = maxChoice(weapon);
         if (support) for (const slot of [2, 3, 4, 5]) eq[slot - 1] = maxChoice(support.items[slot]);
-        const trial = team.map((x, i) => (i === mi ? { ...x, heroId: cand.id, equipment: eq } : x));
-        const result = evalTeam(trial);
-        if (!best || compare(result, best) > 0) {
-          best = { heroId: cand.id, equipment: eq, score: result.score, coverage: result.coverage };
+        for (const soul of soulData ? supportSoulsFor(cand) : [null]) {
+          const trial = team.map((x, i) => (i === mi ? { ...x, heroId: cand.id, equipment: eq, soul } : x));
+          const result = evalTeam(trial);
+          if (!best || compare(result, best) > 0) {
+            best = { heroId: cand.id, equipment: eq, soul, score: result.score, coverage: result.coverage };
+          }
         }
       }
-      if (best) team[mi] = { ...team[mi], heroId: best.heroId, equipment: best.equipment };
+      if (best) team[mi] = { ...team[mi], heroId: best.heroId, equipment: best.equipment, soul: best.soul };
     }
 
     // 3. 奇波可重复。与空位相比没有提高当前目标，就不推荐。
     report(`第 ${pass + 1} 轮 · 奇波`);
     for (let mi = 0; mi < team.length; mi++) {
       if (!team[mi].heroId) continue;
-      // 求解即填满：不再沿用用户手改的残局，统一采用本次推荐的完整奇波配置。
-      const buildFor = (pid: string | null) => (pid ? input.petSuggestions?.[mi]?.[pid] : undefined);
-      const withPet = (pid: string | null) => team.map((x, i) => (i === mi ? { ...x, pet: pid, petBuild: buildFor(pid) } : x));
+      const withPet = (pid: string | null) => team.map((x, i) => (i === mi ? { ...x, pet: pid, petBuild: buildFor(mi, pid) } : x));
       let bestId: string | null = null;
       let best = evalTeam(withPet(null));
       for (const pid of petIds) {
@@ -443,15 +657,45 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
           bestId = pid;
         }
       }
-      team[mi] = { ...team[mi], pet: bestId, petBuild: buildFor(bestId) };
+      team[mi] = { ...team[mi], pet: bestId, petBuild: buildFor(mi, bestId) };
     }
+
+    report(`第 ${pass + 1} 轮 · 主控整套 4 件与局部最优`);
+    team[mainIndex] = exactMainGear(team)[mainIndex];
   }
 
+  const refine = input.refinePets ?? (output ? 8 : 0);
+  if (refine > 0) {
+    report(`逐只检查主控奇波与装备（${petIds.length} 只）`);
+    const shortlist = petIds.map(id => {
+      const trial = team.map((m, i) => i === mainIndex ? { ...m, pet: id, petBuild: buildFor(i, id) } : m);
+      const result = evalTeam(trial);
+      const coarse = gearSearch(trial, 1);
+      const coarseResult = evalTeam(coarse);
+      return compare(coarseResult, result) > 0 ? { trial: coarse, result: coarseResult } : { trial, result };
+    }).sort((a, b) => compare(b.result, a.result)).slice(0, refine);
+    let best = evalTeam(team);
+    for (const [i, { trial, result }] of shortlist.entries()) {
+      report(`奇波与装备联合复搜 ${i + 1}/${shortlist.length}`);
+      // 同一奇波在旧装备上的分数也是有效候选；复搜不能让结果变差。
+      const searched = gearSearch(trial, beamWidth);
+      const searchedResult = evalTeam(searched);
+      const improved = compare(searchedResult, result) > 0;
+      const candidate = improved ? searchedResult : result;
+      if (compare(candidate, best) > 0) {
+        best = candidate;
+        team[mainIndex] = (improved ? searched : trial)[mainIndex];
+      }
+    }
+  }
   report("汇总");
+  team[mainIndex] = exactMainGear(team)[mainIndex];
   const final = evalTeam(team);
   return {
     team,
     score: final.score,
+    heroScore: final.heroScore,
+    petScore: final.petScore,
     stats: final.stats,
     mods: final.mods,
     marks: final.marks,

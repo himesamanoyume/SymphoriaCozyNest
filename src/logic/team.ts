@@ -2,6 +2,7 @@
 import { resolvedAttributes, type EffectContext } from './effects';
 import { petExtraEffects, petSkillEffects } from './petEffects';
 import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
+import { CATEGORY_ATTR, type TeamMods } from './damage';
 
 export interface PetFactor {
   id: string;
@@ -214,6 +215,85 @@ export function parseMarks(text: string): { produces: Record<string, number>; co
   return result;
 }
 
+const SELF_STAT_ATTR: Record<string, string> = {
+  攻击力: "1001",
+  防御力: "1003",
+  生命值上限: "1005",
+  生命上限: "1005",
+  暴击率: "7",
+  暴击伤害: "8",
+  超限会心率: "231",
+  防御穿透: "29",
+};
+
+const SELF_FLAT_ATTR: Record<string, string> = {
+  攻击力: "2001",
+  防御力: "2003",
+  生命值上限: "2005",
+  生命上限: "2005",
+  超限强度: "2229",
+};
+
+const selfBuffCache = new Map<string, { attributes: Record<string, number>; mods: TeamMods }>();
+
+/** 「自身 / 携带者」面板效果：灵子技能、套装 4 件等。团队句交给 parseBuffText。 */
+export function parseSelfBuffText(text: string): { attributes: Record<string, number>; mods: TeamMods } {
+  if (!text) return { attributes: {}, mods: {} };
+  const hit = selfBuffCache.get(text);
+  if (hit) return hit;
+  const attributes: Record<string, number> = {};
+  const mods: TeamMods = {};
+  const addAttr = (id: string | undefined, value: number) => {
+    if (id && value) attributes[id] = (attributes[id] || 0) + value;
+  };
+
+  for (const raw of text.split(/[。；\n]/)) {
+    const s = raw.trim();
+    if (!s) continue;
+    if (!/自身|携带者/.test(s)) continue;
+    if (/全队|友方全体|队友|队伍/.test(s)) continue;
+    // 「奇波搭档」「受治疗角色」只作用于别人，不算到携带者身上。
+    if (/奇波搭档|奇波造成|受治疗角色/.test(s)) continue;
+
+    const cap = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
+    const stack = /(?:至多)?可?叠加\s*(\d+)\s*层/.exec(s);
+    const n = stack ? Number(stack[1]) : 1;
+    const scaled = (x: number) => (cap ? Number(cap[1]) : x) * n;
+
+    let m: RegExpExecArray | null;
+    const elemRe = /([火风地木冰水雷光暗])属性伤害提高\s*([\d.]+)\s*%/g;
+    while ((m = elemRe.exec(s))) addAttr(ELEMENT_ATTR[m[1]], scaled(Number(m[2])));
+    const catRe = /(普攻|重击|星鸣技|跃击|星决技)伤害提高\s*([\d.]+)\s*%/g;
+    while ((m = catRe.exec(s))) addAttr(CATEGORY_ATTR[m[1]] ?? "21", scaled(Number(m[2])));
+    const dmgRe = /造成的?伤害提高\s*([\d.]+)\s*%/g;
+    while ((m = dmgRe.exec(s))) addAttr("21", scaled(Number(m[1])));
+    if (/超限伤害提高/.test(s)) {
+      const v = scaled(Number(/超限伤害提高\s*([\d.]+)\s*%/.exec(s)?.[1] ?? 0));
+      mods.overloadDamage = (mods.overloadDamage || 0) + v;
+    }
+    if (/全属性伤害提高/.test(s)) {
+      const v = scaled(Number(/全属性伤害提高\s*([\d.]+)\s*%/.exec(s)?.[1] ?? 0));
+      mods.allElement = (mods.allElement || 0) + v;
+    }
+    const statRe = /(攻击力|防御力|生命值上限|生命上限|暴击率|暴击伤害|超限会心率|防御穿透|超限强度)提高\s*([\d.]+)\s*(%|点)?/g;
+    while ((m = statRe.exec(s))) {
+      const name = m[1];
+      const unit = m[3] || "";
+      const v = scaled(Number(m[2]));
+      if (name === "超限强度") {
+        if (unit === "%") addAttr("1229", v * 100);
+        else addAttr(SELF_FLAT_ATTR[name], v);
+        continue;
+      }
+      if (unit === "%" || !unit) addAttr(SELF_STAT_ATTR[name], v * 100);
+      else addAttr(SELF_FLAT_ATTR[name], v);
+    }
+  }
+  const result = { attributes, mods };
+  selfBuffCache.set(text, result);
+  return result;
+}
+
 /** 汇总一只奇波能提供的团队增益 */
 const petBuffCache = new WeakMap<PetSkillData, Map<string, TeamBuff[]>>();
 
@@ -236,13 +316,17 @@ export function petTeamBuffs(
     targetKind: 'hero', targetElements: opts?.elements ?? [], isPartner: opts?.isPartner !== false, isMain: true,
     sourceBase: panel?.base ?? {}, sourceTotal: panel?.total ?? {},
   };
-  const addSource = (title: string, text: string, id: string, trait = false) => {
+  const addSource = (title: string, text: string, id: string) => {
     const explicit = petSkillEffects.get(id) ?? petExtraEffects.get(id);
     // 未迁移的六维缩放不再按上限冒充实际数值。
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
     const attributes = structured && explicit ? resolvedAttributes(explicit, effectContext)
-      : trait || (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts).attributes;
-    if (Object.keys(attributes).length) out.push({ source: pet.name, title, text, attributes, structured });
+      : (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts).attributes;
+    // 只给独立乘区（如「光超限伤害提高」）而不落面板属性的效果也要列出来，
+    // 否则它们既进不了增益列表，也永远不会被 mergeMods 计入。
+    const scalarMod = !structured && TEAM_SCOPE.test(text) && appliesTo(text, opts) &&
+      /超限伤害提高|全属性伤害提高/.test(text);
+    if (Object.keys(attributes).length || scalarMod) out.push({ source: pet.name, title, text, attributes, structured });
   };
 
   // 同一「家族」的因子（普通/优良/卓越）只取最高稀有度那一档
@@ -254,7 +338,7 @@ export function petTeamBuffs(
   }
 
   for (const f of factors ?? family.values()) addSource(`因子 · ${f.name}`, f.description, f.id);
-  for (const t of setup?.profile.traits ?? []) addSource(`固有特性 · ${t.title}`, t.body, t.id, true);
+  for (const t of setup?.profile.traits ?? []) addSource(`固有特性 · ${t.title}`, t.body, t.id);
   for (const s of pet.skills || []) addSource(s.title, petSkillText(s), s.id);
 
   if (cache.size >= 128) cache.clear();

@@ -101,6 +101,10 @@ export default function Overview({ world }: Props) {
             <li>
               <b>孵化桩</b>：按秒直减
             </li>
+            <li>
+              天赋等级：<b className="lv-1">1 蓝</b> / <b className="lv-2">2 紫</b> /{" "}
+              <b className="lv-3">3 金</b>；本页按 3 级展示，悬停可看数值与描述
+            </li>
           </ul>
         </article>
         <article>

@@ -116,9 +116,29 @@ export interface TeamMods {
   overloadDamage?: number;
   /** 全队全属性伤害提高 % */
   allElement?: number;
+  /** 只作用于某一元素超限伤害的增伤 % */
+  overloadElement?: Record<string, number>;
 }
 
 export const EMPTY_MODS: TeamMods = {};
+
+/** 合并「队伍增益」与「携带者自身」的独立乘区。 */
+export function mergeTeamMods(team?: TeamMods, self?: TeamMods): TeamMods {
+  if (!self) return team ?? {};
+  if (!team) return self;
+  const out: TeamMods = { ...team };
+  for (const kind of ["damage", "overloadDamage", "allElement"] as const) {
+    const value = self[kind];
+    if (value) out[kind] = (out[kind] || 0) + value;
+  }
+  if (self.overloadElement) {
+    out.overloadElement = { ...(team.overloadElement ?? {}) };
+    for (const [element, value] of Object.entries(self.overloadElement)) {
+      out.overloadElement[element] = (out.overloadElement[element] || 0) + value;
+    }
+  }
+  return out;
+}
 
 export interface DamageResult {
   component: DamageComponent;
@@ -166,7 +186,8 @@ export function computeDamage(
       0,
       target.defense * 1 - (totals[ATTR_IDS.penFlat] || 0)
     ) * (1 - penPct);
-  const S = 500 + 5 * target.level;
+  // Wiki 公式：G = 500 + 5 × 攻击方等级（不是目标等级）。
+  const S = 500 + 5 * heroLevel;
   const defenseMul = S / (S + effectiveDef);
 
   // 属性增伤
@@ -187,7 +208,8 @@ export function computeDamage(
     (totals[ATTR_IDS.damageBonus] || 0) +
     catAttr +
     (mods.damage || 0) * 100 +
-    (component.type === "overload" ? (mods.overloadDamage || 0) * 100 : 0);
+    (component.type === "overload" ? (mods.overloadDamage || 0) * 100 : 0) +
+    (component.type === "overload" ? (mods.overloadElement?.[component.element.split("/")[0]] || 0) * 100 : 0);
   const genericMul = Math.max(0, 1 + genericAttr / 1e4 - target.resistance / 1e4);
 
   // 超限强度

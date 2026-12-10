@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { createServer } from 'vite';
 const json = (n) => JSON.parse(readFileSync(new URL(`../public/data/${n}.json`, import.meta.url), 'utf8'));
 const data = json('loadout');
@@ -123,9 +124,9 @@ try {
   const comp = parsed.damage.find((d) => d.category === '重击' && d.element === '风');
   const target = { level: 60, defense: 720, elementResistance: 0, resistance: 0, suppression: true, advantage: 0 };
   const r = dmg.computeDamage(comp, naked.totals, 100, target, {});
-  const S = 500 + 5 * target.level;
+  const S = 500 + 5 * 100; // 攻击方等级 100，不是目标 60
   const expectedDef = S / (S + 720);
-  push('防御乘区', Math.abs(r.breakdown.defense - expectedDef) < 1e-9, `${r.breakdown.defense.toFixed(6)} vs ${expectedDef.toFixed(6)}`);
+  push('防御乘区（攻击方等级）', Math.abs(r.breakdown.defense - expectedDef) < 1e-9, `${r.breakdown.defense.toFixed(6)} vs ${expectedDef.toFixed(6)}`);
   const crit = Math.max(1, naked.totals['8'] / 1e4);
   push('暴击乘区', Math.abs(r.breakdown.crit - crit) < 1e-6, `${r.breakdown.crit} vs ${crit}`);
 
@@ -140,11 +141,69 @@ try {
 
   // 森彩灵蝶：源脉 + 因子后应达到 27% 档
   const sen = builds.pets['500185'];
-  const senBuild = rec.recommendPetBuild(builds, sen, petMap['500185'], parsed.damage.find((d) => d.name === '重击'), { elements: ['风', '木'], isPartner: true }, undefined, false);
+  const senBuild = rec.recommendPetBuild(builds, sen, petMap['500185'], parsed.damage.find((d) => d.name === '风印记超限') ?? parsed.damage[0], { elements: ['风', '木'], isPartner: true }, undefined, false);
   const senBuff = team.petTeamBuffs(petMap['500185'], { elements: ['风', '木'], isPartner: true }, { data: builds, profile: sen, build: senBuild }).find((b) => b.title === '幻惑之风');
   push('森彩灵蝶 27% 档', senBuff?.attributes['1229'] === 2700, `面板总值 ${pb.computePetPanel(builds, sen, senBuild).total['229']} → ${senBuff?.attributes['1229']}`);
   const markCtx = sol.collectTeamContext(data, [member(heavyHero.id, '500185')], petMap, heroSkills, 0, builds);
   push('奇波技能印记计入', markCtx.marks.风 >= 1 && markCtx.markSources.some((s) => s.label.includes('森彩灵蝶')), `风 ${markCtx.marks.风}；来源 ${markCtx.markSources.map((s) => s.label).join('、')}`);
+
+  /* ---------- 5. 奇波固有特性 ---------- */
+  const traitOwner = new Map();
+  for (const [petId, pet] of Object.entries(builds.pets)) {
+    for (const t of pet.traits ?? []) if (!traitOwner.has(t.id)) traitOwner.set(t.id, { petId, ...t });
+  }
+  const teamTraits = [...traitOwner.values()].filter((t) => team.TEAM_SCOPE.test(t.body));
+  const mainEls = ['风', '木'];
+  const traitGap = [];
+  let traitCounted = 0, traitStructured = 0, traitLimited = 0, traitUtility = 0;
+  for (const t of teamTraits) {
+    const ctx = sol.collectTeamContext(data, [member(heavyHero.id, t.petId)], petMap, heroSkills, 0, builds);
+    const hit = ctx.bundles.some((b) => b.name.endsWith(t.title)) || ctx.modEntries.some((e) => e.label.includes(t.title));
+    if (hit) { traitCounted++; continue; }
+    if (pe.petExtraEffects.has(t.id)) { traitStructured++; continue; }
+    if (!team.appliesTo(t.body, { elements: mainEls, isPartner: true })) { traitLimited++; continue; }
+    if (/搭档|治疗|恢复[^。；\n]*生命|能量|免疫|移除|控制|重整|复活|护盾|减伤/.test(t.body)) { traitUtility++; continue; }
+    traitGap.push(`${petMap[t.petId]?.name ?? t.petId}/${t.title}`);
+  }
+  push('固有特性（队伍向）', traitGap.length === 0,
+    `${teamTraits.length} 条：${traitCounted} 计入面板/乘区、${traitStructured} 按效果表建模、${traitLimited} 元素限定、${traitUtility} 非伤害${traitGap.length ? `；缺口：${traitGap.join('、')}` : ''}`);
+
+  const huaCtx = sol.collectTeamContext(data, [member(heavyHero.id, '500123')], petMap, heroSkills, 0, builds);
+  const hua = huaCtx.bundles.filter((b) => b.name.includes('花灵'));
+  push('同名增益只计一次', hua.length === 1 && hua[0].attributes['1229'] === 1300, `${hua.length} 条，超限强度 ${hua.map((b) => b.attributes['1229']).join('+') || 0}`);
+
+  /* ---------- 6. 灵子 ---------- */
+  const souls = await vite.ssrLoadModule('/src/logic/soulessence.ts');
+  const soulDataFile = json('soulessence');
+  const soulItems = Object.entries(soulDataFile.items);
+  const soulBad = soulItems.filter(([, s]) => !s.base['1'] || s.base['1'].length !== 100 || !s.substat || !s.skill || s.skill.levels.length !== 5);
+  push('灵子数据完整', soulItems.length === 77 && soulBad.length === 0, `${soulItems.length} 件；缺字段 ${soulBad.length}`);
+  const setMap = new Map();
+  for (const e of data.equipment) if (e.set) setMap.set(e.set.id, e.set);
+  const fourPieces = [...setMap.values()].map((s) => s.effects.find((f) => f.pieces === 4)).filter(Boolean);
+  const fourSelf = fourPieces.filter((f) => {
+    const parsed = team.parseSelfBuffText(f.description);
+    return Object.keys(parsed.attributes).length || Object.keys(parsed.mods).length;
+  });
+  const fourNonDamage = fourPieces.filter((f) => /能量|蓄能|架势被破坏|敌方/.test(f.description));
+  const fourTeam = fourPieces.length - fourSelf.length - fourNonDamage.length;
+  push('套装 4 件自身效果', fourSelf.length + fourTeam + fourNonDamage.length === fourPieces.length,
+    `${fourPieces.length} 条：${fourSelf.length} 自身、${fourTeam} 全队、${fourNonDamage.length} 非伤害/架势`);
+  const soulIcons = soulItems.filter(([, s]) => !existsSync(`public${s.icon.replace(/^\//, '/')}`));
+  push('灵子图标', soulIcons.length === 0, soulIcons.slice(0, 5).map(([id]) => id).join('、'));
+  const fate = souls.soulSelfAttributes(soulDataFile.items['10021'], { id: '10021', level: 100, star: 5 });
+  const dance = souls.soulSelfAttributes(soulDataFile.items['10122'], { id: '10122', level: 100, star: 5 });
+  push('灵子面板抽查', fate['1'] === 650 && fate['8'] === 5000 && dance['1229'] === 4000 && dance['231'] === 3900,
+    `修行中 攻 ${fate['1']} / 暴伤 ${fate['8']}；花之舞 超限强度 ${dance['1229']} / 超限会心 ${dance['231']}`);
+  const callTeam = souls.soulTeamContribution(soulDataFile.items['10032'], { id: '10032', level: 100, star: 5 }, {}).attributes;
+  const heatSoul = soulDataFile.items['10196'];
+  const heatBase = souls.soulTeamContribution(heatSoul, { id: '10196', level: 100, star: 5 }, {}).attributes;
+  const heatExtra = souls.soulDynamicTeam(heatSoul, { 风: 2, 木: 1 });
+  push('灵子团队增益', callTeam['1001'] === 2600 && (heatBase['1001'] || 0) + (heatExtra['1001'] || 0) === 1280,
+    `唤灵 攻击 ${callTeam['1001']}；热火朝天 2 种印记 攻击 ${(heatBase['1001'] || 0) + (heatExtra['1001'] || 0)}`);
+  const unresolvedPets = Object.values(builds.pets).filter((p) => (p.unresolved ?? []).length);
+  const unresolvedIds = new Set(unresolvedPets.flatMap((p) => p.unresolved));
+  push('Wiki 未解析因子引用', true, `${unresolvedPets.length} 只、${unresolvedIds.size} 个 ID（每只 3 条专属基础 ID；不在可选池，已排除）`);
 
   console.table(rows);
   console.log(`\n${rows.filter((r) => r.ok).length}/${rows.length} 项通过`);

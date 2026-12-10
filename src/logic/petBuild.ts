@@ -118,6 +118,7 @@ export function computePetPanel(data: PetBuildData, profile: PetProfile, build: 
   for (const [id, value] of Object.entries(profile.pulse ?? {})) {
     const axis = pulseAxis[id];
     if (axis && axis in base) base[axis] += value;
+    else if (id === '231') base[id] = value * 100;
   }
   const total = { ...base };
   const attrs = new Map(data.attributes.map(a => [a.id, a]));

@@ -15,7 +15,7 @@ import {
 } from "../logic/loadout";
 import { computeMainStats, computeStats, type BuildSelection, type StatBundle } from "../logic/stats";
 import { parseSkill, type ParsedSkill } from "../logic/skills";
-import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, type TargetProfile } from "../logic/damage";
+import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, mergeTeamMods, type TargetProfile } from "../logic/damage";
 import {
   elementsFromTags,
   loadPetSkills,
@@ -27,7 +27,9 @@ import Combobox from "../components/Combobox";
 import Term from "../components/Term";
 import PetBuildCard from "../components/PetBuildCard";
 import { loadPetBuildData, type PetBuild, type PetBuildData } from "../logic/petBuild";
+import { loadSoulessence, soulSkillText, soulSubstatValue, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { recommendPetBuild } from "../logic/petRecommend";
+import { buildOutputActions } from "../logic/outputObjective";
 import { attrIcon, MARK_ICON } from "../logic/icons";
 
 const ATTR_ROWS: { id: string; label: string; pct?: boolean }[] = [
@@ -38,6 +40,7 @@ const ATTR_ROWS: { id: string; label: string; pct?: boolean }[] = [
   { id: "8", label: "暴击伤害", pct: true },
   { id: "229", label: "超限强度" },
   { id: "231", label: "超限会心", pct: true },
+  { id: "230", label: "破韧值" },
   { id: "21", label: "伤害增幅", pct: true },
   { id: "29", label: "防御穿透", pct: true },
   { id: "107", label: "固定穿透" },
@@ -50,6 +53,7 @@ interface Member {
   pet: string | null;
   petBuild?: PetBuild;
   equipment: (BuildSelection["equipment"][number])[];
+  soul?: SoulChoice | null;
 }
 
 function newMember(heroId: string): Member {
@@ -73,6 +77,7 @@ export default function Builds() {
   const [skillsMap, setSkillsMap] = useState<HeroSkillsMap | null>(null);
   const [petMap, setPetMap] = useState<PetSkillsMap | null>(null);
   const [petBuildData, setPetBuildData] = useState<PetBuildData | null>(null);
+  const [soulData, setSoulData] = useState<SoulessenceData | null>(null);
   const [enemies, setEnemies] = useState<Enemy[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
@@ -82,19 +87,20 @@ export default function Builds() {
   const [target, setTarget] = useState<TargetProfile>(DEFAULT_TARGET);
   const [enemyId, setEnemyId] = useState("");
   const [enemyLevel, setEnemyLevel] = useState(60);
-  const [objectiveKey, setObjectiveKey] = useState("");
+  const [objectiveKey, setObjectiveKey] = useState("overall");
   const [solving, setSolving] = useState(false);
   const [solveMsg, setSolveMsg] = useState("");
-  const [teamResult, setTeamResult] = useState<{ score: number; coverage: number; team: Member[]; objective: unknown; targetKey: string } | null>(null);
+  const [teamResult, setTeamResult] = useState<{ score: number; heroScore: number; petScore: number; coverage: number; team: Member[]; objectiveKey: string; parsed: ParsedSkill[]; targetKey: string } | null>(null);
   const [solveError, setSolveError] = useState("");
 
   useEffect(() => {
-    Promise.all([loadLoadout(), loadHeroSkills(), loadPetSkills(), loadEnemies(), loadPetBuildData()])
-      .then(([l, s, p, e, builds]) => {
+    Promise.all([loadLoadout(), loadHeroSkills(), loadPetSkills(), loadEnemies(), loadPetBuildData(), loadSoulessence()])
+      .then(([l, s, p, e, builds, souls]) => {
         setData(l);
         setSkillsMap(s);
         setPetMap(p);
         setPetBuildData(builds);
+        setSoulData(souls);
         setEnemies(e);
         const first = l.heroes.find((h) => h.id === "107001")?.id ?? l.heroes[0]?.id ?? "";
         setTeam([newMember(first), newMember(""), newMember("")]);
@@ -122,11 +128,10 @@ export default function Builds() {
         markSources: [],
       };
     }
-    return collectTeamContext(data, team, petMap, skillsMap, active, petBuildData ?? undefined);
-  }, [petMap, team, data, skillsMap, active, petBuildData]);
+    return collectTeamContext(data, team, petMap, skillsMap, active, petBuildData ?? undefined, soulData);
+  }, [petMap, team, data, skillsMap, active, petBuildData, soulData]);
 
   const extraBundles: StatBundle[] = ctx.bundles;
-  const teamMods = ctx.mods;
 
   /** 属性 id → 名称与单位（百分比 / 固定值） */
   const attrIndex = useMemo(() => {
@@ -165,11 +170,13 @@ export default function Builds() {
               favorability: 1,
               grade: team[active].grade,
               equipment: team[active].equipment,
+              soul: team[active].soul,
             },
-            extraBundles
+            extraBundles,
+            soulData
           )
         : null,
-    [data, hero, team, active, extraBundles]
+    [data, hero, team, active, extraBundles, soulData]
   );
 
   /** 每名角色各自的套装与词条（只算自己的装备，不叠队友增益） */
@@ -177,13 +184,15 @@ export default function Builds() {
     () => (team && data ? team.map((m) => {
       const h = data.heroes.find((x) => x.id === m.heroId);
       return h
-        ? computeStats(data, h, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment }, [])
+        ? computeStats(data, h, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul }, [], soulData)
         : null;
     }) : []),
-    [data, team]
+    [data, team, soulData]
   );
   const affixEffect = (ms: (typeof memberStats)[number]) =>
     ms?.effects.filter((e) => e.source === "装备词条") ?? [];
+
+  const teamMods = mergeTeamMods(ctx.mods, stats?.selfMods);
 
   const heroSkills = skillsMap?.[team?.[active]?.heroId ?? ""];
 
@@ -225,11 +234,13 @@ export default function Builds() {
   const enemyEls = enemy ? enemyElements(enemy) : [];
   const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
   const targetKey = JSON.stringify([enemyId, enemyLevel, target]);
-  const displayedResult = teamResult?.team === team && teamResult.objective === activeObjective && teamResult.targetKey === targetKey
+  const overall = objectiveKey === "overall";
+  const outputActions = useMemo(() => buildOutputActions(parsed), [parsed]);
+  const displayedResult = teamResult?.team === team && teamResult.objectiveKey === objectiveKey && teamResult.parsed === parsed && teamResult.targetKey === targetKey
     ? teamResult : null;
 
   /** 只看当前伤害段本身的消耗，普通重击不继承超限段的印记需求。 */
-  const requiredMarks = activeObjective?.component.requiredMarks ?? {};
+  const requiredMarks = overall ? {} : activeObjective?.component.requiredMarks ?? {};
 
   /** 按当前敌人 + 该技能段的元素，生成目标参数（含克制层数） */
   function targetFor(component: { element: string }): TargetProfile {
@@ -256,7 +267,7 @@ export default function Builds() {
         if (!profile) return [];
         const stage = profile.stage;
         if (stage && stage !== "成熟期" && stage !== "超限体") return [];
-        return [[id, recommendPetBuild(petBuildData, profile, pet, objective, { elements: mainElements, isPartner }, undefined, true)]];
+        return [[id, recommendPetBuild(petBuildData, profile, pet, objective, { elements: mainElements, isPartner }, undefined, !overall, overall ? outputActions : undefined)]];
       })) : {};
       const partnerSuggestions = suggestionsFor(true);
       const teammateSuggestions = suggestionsFor(false);
@@ -264,6 +275,7 @@ export default function Builds() {
         data,
         petMap,
         petBuildData: petBuildData ?? undefined,
+        soulData: soulData ?? undefined,
         currentTeam: team,
         petSuggestions: team.map((_, i) => i === active ? partnerSuggestions : teammateSuggestions),
         heroSkills: skillsMap,
@@ -271,6 +283,8 @@ export default function Builds() {
         mainIndex: active,
         component: activeObjective.component,
         target: targetFor(activeObjective.component),
+        output: overall ? { actions: outputActions, enemyElements: enemyEls } : undefined,
+        refinePets: 8,
         requiredMarks,
         onlyMatched: false,
         level: team[active].level,
@@ -280,7 +294,7 @@ export default function Builds() {
         onProgress: (m) => setSolveMsg(m),
       });
       setTeam(out.team);
-      setTeamResult({ score: out.score, coverage: out.coverage, team: out.team, objective: activeObjective, targetKey });
+      setTeamResult({ score: out.score, heroScore: out.heroScore, petScore: out.petScore, coverage: out.coverage, team: out.team, objectiveKey, parsed, targetKey });
     } catch (error) {
       setSolveError(String(error));
     } finally {
@@ -321,6 +335,28 @@ export default function Builds() {
     });
   }
 
+  function setSoul(mi: number, id: string, patch?: Partial<SoulChoice>) {
+    setTeam((t) => {
+      if (!t) return t;
+      const item = id ? soulData?.items[id] : null;
+      const current = t[mi].soul;
+      const soul = id && item
+        ? {
+            id,
+            level: Math.min(item.maxLevel, current?.level ?? item.maxLevel),
+            star: Math.min(SOUL_MAX_STAR, current?.star ?? soulData?.maxStar ?? SOUL_MAX_STAR),
+            ...patch,
+          }
+        : undefined;
+      return t.map((x, i) => (i === mi ? { ...x, soul } : x));
+    });
+  }
+
+  function h2prof(heroId: string): string {
+    const hero = data?.heroes.find((h) => h.id === heroId);
+    return (hero && PROFESSION_NAMES[hero.profession]) || "";
+  }
+
   function equipOptions(slot: number): Equipment[] {
     if (!data) return [];
     const list = data.equipment.filter((e) => e.slot === slot);
@@ -329,19 +365,19 @@ export default function Builds() {
   }
 
   if (err) return <div className="empty">数据加载失败：{err}</div>;
-  if (!data || !skillsMap || !petMap || !team) return <div className="empty">正在加载装备、角色与奇波数据…</div>;
+  if (!data || !skillsMap || !petMap || !team || !soulData) return <div className="empty">正在加载装备、角色、奇波与灵子数据…</div>;
 
   const heroName = (id: string) => skillsMap[id]?.name || data.heroes.find((h) => h.id === id)?.name || "—";
 
   const petDamageDeltas = team.map((m, mi) => {
-    if (!m.heroId || !m.pet || !hero || !stats || !activeObjective) return null;
+    if (overall || !m.heroId || !m.pet || !hero || !stats || !activeObjective) return null;
     const without = team.map((member, i) => i === mi ? { ...member, pet: null } : member);
-    const context = collectTeamContext(data, without, petMap, skillsMap, active, petBuildData ?? undefined);
+    const context = collectTeamContext(data, without, petMap, skillsMap, active, petBuildData ?? undefined, soulData);
     const main = team[active];
-    const baseline = computeStats(data, hero, { ...main, favorability: 1 }, context.bundles);
+    const baseline = computeStats(data, hero, { ...main, favorability: 1, soul: main.soul }, context.bundles, soulData);
     const component = activeObjective.component;
     const t = targetFor(component);
-    const before = computeDamage(component, baseline.totals, main.level, t, context.mods).expected;
+    const before = computeDamage(component, baseline.totals, main.level, t, mergeTeamMods(context.mods, baseline.selfMods)).expected;
     const after = computeDamage(component, stats.totals, main.level, t, teamMods).expected;
     return after - before;
   });
@@ -369,7 +405,7 @@ export default function Builds() {
                       hint: PROFESSION_NAMES[h.profession] ?? "",
                       keywords: PROFESSION_NAMES[h.profession] ?? "",
                     }))}
-                    onChange={(v) => patchMember(mi, { heroId: v, equipment: [null, null, null, null, null] })}
+                    onChange={(v) => patchMember(mi, { heroId: v, equipment: [null, null, null, null, null], soul: undefined })}
                     emptyLabel="— 未选择 —"
                     placeholder="选择角色"
                   />}
@@ -392,6 +428,58 @@ export default function Builds() {
                       </button>
                     ))}
                   </div>
+                </div>
+
+                <div className="soul-row">
+                  <div className="soul-main">
+                    <span className="eq-slot">灵子</span>
+                    <Combobox
+                      className="eq-combo"
+                      value={m.soul?.id ?? ""}
+                      options={(() => {
+                        const prof = h2prof(m.heroId);
+                        return Object.entries(soulData?.items ?? {})
+                          .filter(([, s]) => !s.profession || s.profession === "全职业通用" || s.profession === prof)
+                          .sort((a, b) => b[1].rarity - a[1].rarity || a[1].name.localeCompare(b[1].name, "zh-CN"))
+                          .map(([id, s]) => ({
+                            value: id,
+                            label: s.name,
+                            icon: s.icon,
+                            hint: `${s.rarity}星 · ${s.substat?.name ?? ""}`,
+                            keywords: `${s.rarity}星 ${s.profession ?? ""} ${s.substat?.name ?? ""}`,
+                          }));
+                      })()}
+                      onChange={(v) => setSoul(mi, v)}
+                      emptyLabel="未携带"
+                      placeholder="选择灵子"
+                    />
+                  </div>
+                  {m.soul && soulData?.items[m.soul.id] && (() => {
+                    const soul = soulData.items[m.soul.id];
+                    const sub = soulSubstatValue(soul, m.soul.level);
+                    return (
+                      <div className="soul-meta">
+                        {sub && <span className="soul-chip">{sub.name} {sub.text}</span>}
+                        {soul.skill && (
+                          <Term tip={soulSkillText(soul, m.soul.star)}>
+                            <span className="soul-chip skill">{soul.skill.title} · {m.soul.star} 星</span>
+                          </Term>
+                        )}
+                        <label className="soul-level">等级<input type="number" min={1} max={soul.maxLevel} value={m.soul.level} onChange={(e) => setSoul(mi, m.soul!.id, { level: Number(e.target.value) })} /></label>
+                        <div className="soul-stars" role="group" aria-label="灵子技能星级">
+                          {Array.from({ length: SOUL_MAX_STAR }, (_, i) => i + 1).map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              aria-pressed={m.soul!.star >= star}
+                              className={m.soul!.star >= star ? "on" : ""}
+                              onClick={() => setSoul(mi, m.soul!.id, { star })}
+                            >{star}</button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="eq-grid">
@@ -425,6 +513,10 @@ export default function Builds() {
                         <div className="eq-detail">
                           {choice && eq && mh ? (() => {
                             const mains = computeMainStats(eq, choice, mh.profession);
+                            const offElement = mains.filter((m) => {
+                              const hit = /^([火风地木冰水雷光暗])属性伤害增幅$/.exec(m.name);
+                              return hit && !mainElements.includes(hit[1]);
+                            });
                             type Tier = { star: number; level: number; desc: string };
                             const grouped = new Map<string, { name: string; active?: Tier; next?: Tier }>();
                             for (const ref of eq.entries) {
@@ -445,6 +537,11 @@ export default function Builds() {
                                   {mains.map((m) => `${m.name.replace(/%$/, "")} ${m.ratio ? `${(m.total / 100).toFixed(1)}%` : Math.round(m.total).toLocaleString("zh-CN")}`).join(" · ")}
                                   {eq.set ? ` · 套装 ${eq.set.name}` : ""}
                                 </div>
+                                {offElement.length > 0 && (
+                                  <div className="eq-warn">
+                                    属性不符：{offElement.map((m) => m.name).join("、")} 对当前主控（{mainElements.join(" / ")}）无效，只作为超限强度等载体；会放弃该属性的其他段。
+                                  </div>
+                                )}
                                 <div className="eq-affixes">
                                   {tiers.map((g) => {
                                     const shown = g.active ?? g.next;
@@ -512,11 +609,18 @@ export default function Builds() {
             );
   };
 
+  const shownBundles = ctx.bundles.filter((b) => Object.keys(b.attributes).length > 0);
+  const selfModCount = stats
+    ? (["damage", "overloadDamage", "allElement"] as const).filter((k) => stats.selfMods[k]).length +
+      Object.keys(stats.selfMods.overloadElement ?? {}).length
+    : 0;
+
   return (
     <>
       <p className="lede">
-        左侧是主控与目标，右侧先显示三名角色的装备，下一行是各自的奇波与培养方案，再往下是主控面板和技能段伤害。
-        奇波、队友技能与套装中真正作用于<b>友方 / 队伍 / 主控</b>的增益才会计入，且在界面标出来源。
+        左侧是主控与目标，右侧先显示三名角色的装备与灵子，下一行是各自的奇波与培养方案，再往下是主控面板和技能段伤害。
+        奇波、灵子、队友技能与套装中真正作用于<b>友方 / 队伍 / 主控</b>的增益才会计入，且在界面标出来源。
+        改动右侧任一装备、灵子、星级、奇波或等级，下方面板与技能段伤害都会立即重算；「搜索最优解」只是先填一套方案。
       </p>
 
       <div className="build-toolbar">
@@ -531,10 +635,11 @@ export default function Builds() {
         </button>
       </div>
 
+      <div className="build-controls-shortcut">
+        <a href="#build-controls">回到求解设置 ↑</a>
+      </div>
+
       <div className="build-layout">
-        <div className="build-controls-shortcut">
-          <a href="#build-controls">回到求解设置 ↑</a>
-        </div>
         <section className="build-left" id="build-controls" aria-label="求解设置">
           {renderMember(team[active], active, true)}
 
@@ -573,11 +678,12 @@ export default function Builds() {
                 <span>属性 {enemy.element}</span>
                 <span>防御 {Math.round(enemyDef)}</span>
                 <span>
-                  克制{" "}
+                  {overall ? "克制按各段元素分别计算" : "克制 "}
                   {(() => {
-                    const adv = activeObjective
+                    const adv = !overall && activeObjective
                       ? elementAdvantage(activeObjective.component.element, enemyEls)
                       : 0;
+                    if (overall) return null;
                     if (adv === 0) return "无";
                     return `${adv > 0 ? "+" : ""}${adv} 层（×${(1 + 0.25 * adv).toFixed(2)}）`;
                   })()}
@@ -617,13 +723,13 @@ export default function Builds() {
                 评价基准
                 <Combobox
                   className="objective-combo"
-                  value={activeObjective?.key ?? ""}
-                  options={objectives.map((o) => ({
+                  value={overall ? "overall" : activeObjective?.key ?? ""}
+                  options={[{ value: "overall", label: "综合输出", hint: "主控＋奇波", icon: attrIcon("1") }, ...objectives.map((o) => ({
                     value: o.key,
                     label: o.label,
                     icon: skillsMap[team[active].heroId]?.skills.find((s) => s.id === o.key.split("|")[0])?.icon ?? null,
                     hint: o.hint,
-                  }))}
+                  }))]}
                   onChange={setObjectiveKey}
                   placeholder="选择技能段"
                 />
@@ -633,17 +739,25 @@ export default function Builds() {
               </button>
             </div>
             <div className="muted" style={{ marginTop: 6 }}>
-              {hero ? "比较所选技能段的期望伤害；有印记需求时优先满足同元素供给。装备按满强化、满星、最高品阶搜索；奇波只从成熟期与超限体里选。" : "请先选择主控角色。"}
+              {!hero ? "请先选择主控角色。" : overall
+                ? "主控 80%，主控自己的奇波 20%（分别按参考值换算）；队友奇波只按对主控的增益与印记参与，不靠自身伤害抢位置。主控各类动作等权，缺印记会降分；奇波按一次特技直伤估算，不是实战 DPS。"
+                : "仅比较所选技能段的期望伤害；有印记需求时优先满足对应元素。"}
+            </div>
+            <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
+              求解保证：主控装备先束搜索，再穷举所有整 4 件套并对每个部位做替换直到不再提高；队友、奇波、灵子为分阶段贪心，不保证全局最优。
+              未纳入：敌方易伤、治疗与护盾、能量循环、队友自身输出。
             </div>
 
             {solveError && <p role="alert">求解失败：{solveError}</p>}
-            {(solveMsg || displayedResult) && (
+            {(solveMsg || teamResult) && (
               <div className="solve-summary" role="status">
                 {solving && <span className="solve-msg">{solveMsg}</span>}
-                {!solving && displayedResult && (
+                {!solving && teamResult && (
                   <span className="solve-score">
-                    {displayedResult.coverage < 1 ? "印记不足 · 触发时单段期望" : "本次搜索单段期望"}{" "}
-                    <b>{displayedResult.score.toLocaleString("zh-CN")}</b> · 已填入队伍配装
+                    {overall ? "综合评分" : teamResult.coverage < 1 ? "印记不足 · 触发时单段期望" : "本次搜索单段期望"}{" "}
+                    <b>{Math.round(teamResult.score).toLocaleString("zh-CN")}</b>
+                    {overall && `（主控 ${Math.round(teamResult.heroScore).toLocaleString("zh-CN")} ＋ 奇波 ${Math.round(teamResult.petScore).toLocaleString("zh-CN")}）`}
+                    {displayedResult ? " · 已填入队伍配装" : " · 这是求解快照，右侧改动后请以下方面板与技能段伤害为准"}
                   </span>
                 )}
               </div>
@@ -671,7 +785,7 @@ export default function Builds() {
                   const petSkill = id ? petMap[id] : undefined;
                   const profile = id ? petBuildData?.pets[id] : undefined;
                   const next = id && petSkill && profile && petBuildData && activeObjective
-                    ? recommendPetBuild(petBuildData, profile, petSkill, activeObjective.component, opts, undefined, i !== active)
+                    ? recommendPetBuild(petBuildData, profile, petSkill, activeObjective.component, opts, undefined, !overall && i !== active, overall ? outputActions : undefined)
                     : undefined;
                   patchMember(i, { pet: id || null, petBuild: next });
                 }}
@@ -719,21 +833,34 @@ export default function Builds() {
               </div>
             )}
             {ctx.markSources.length > 0 && (
-              <details className="buff-detail">
-                <summary>查看产出来源与技能冷却</summary>
-                <ul>
-                  {ctx.markSources.map(({ label, produces, cooldown }, i) => (
-                    <li key={i}>{label}：{Object.entries(produces).map(([el, count]) => `${el}印记 ×${count}`).join(" / ")}
-                      {cooldown && cooldown > 0 ? `（冷却 ${cooldown} 秒）` : ""}</li>
-                  ))}
-                </ul>
-              </details>
+              <ul className="mark-sources" aria-label="印记来源与冷却">
+                {ctx.markSources.map(({ label, produces, cooldown, detail }, i) => {
+                  const [seat, owner, ...skill] = label.split(" · ");
+                  return (
+                    <li key={`${label}:${i}`}>
+                      <span className="mark-source-name">
+                        <small>{seat} · {owner}</small>
+                        <Term tip={detail.trim()}><b>{skill.join(" · ") || owner}</b></Term>
+                      </span>
+                      <span className="mark-source-values">
+                        {Object.entries(produces).map(([el, count]) => (
+                          <span key={el} className="mark-chip">
+                            {MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}
+                            {el} <b>×{count}</b>
+                          </span>
+                        ))}
+                        <span className="combat-label">{cooldown && cooldown > 0 ? `冷却 ${cooldown} 秒` : "未列冷却"}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
           </div>
 
           <div className="panel">
-            <h3>技能段伤害</h3>
+            <h3>技能段伤害 <span className="muted" style={{ fontWeight: 400, fontSize: 10 }}>· 随右侧配置实时重算</span></h3>
             {parsed.map((p) => (
               <div key={p.id} className="skill-block">
                 <div className="skill-head">
@@ -795,15 +922,15 @@ export default function Builds() {
           </div>
 
           <div className="panel">
-            <h3>主控生效增益 · {ctx.bundles.length + ctx.modEntries.length} 条</h3>
+            <h3>主控生效增益 · {shownBundles.length + ctx.modEntries.length + selfModCount} 条</h3>
             <div className="muted" style={{ marginBottom: 6 }}>
               列出模型计入的来源、属性和单位。条件按满层常驻估算；未确认可叠加的奇波同名增益只算一次。悬停来源可看原文。
             </div>
             <div className="buff-list">
-              {ctx.bundles.length === 0 && ctx.modEntries.length === 0 && (
+              {shownBundles.length === 0 && ctx.modEntries.length === 0 && selfModCount === 0 && (
                 <div className="muted">当前队伍没有能给主控的团队增益</div>
               )}
-              {ctx.bundles.map((b, i) => (
+              {shownBundles.map((b, i) => (
                 <div key={i} className="buff-row">
                   <div className="buff-top">
                     <Term tip={b.detail ?? ""}><span className="buff-src">{b.name}</span></Term>
@@ -832,10 +959,38 @@ export default function Builds() {
                               ? "造成伤害"
                               : m.kind === "overloadDamage"
                                 ? "超限伤害"
-                                : "全属性伤害"}{" "}
+                                : m.kind === "overloadElement"
+                                  ? `${m.element}超限伤害`
+                                  : "全属性伤害"}{" "}
                             +{m.value}%
                           </em>
                         </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {stats && (stats.selfMods.damage || stats.selfMods.overloadDamage || stats.selfMods.allElement || stats.selfMods.overloadElement) && (
+                <div className="buff-group">
+                  <div className="buff-group-title">携带者自身乘区（套装 / 灵子）</div>
+                  {([
+                    ["造成伤害", stats.selfMods.damage],
+                    ["超限伤害", stats.selfMods.overloadDamage],
+                    ["全属性伤害", stats.selfMods.allElement],
+                  ] as const).map(([label, value]) => value ? (
+                    <div key={label} className="buff-row">
+                      <div className="buff-top">
+                        <span className="buff-src">{label}</span>
+                        <span className="buff-vals"><em>+{value}%</em></span>
+                      </div>
+                    </div>
+                  ) : null)}
+                  {Object.entries(stats.selfMods.overloadElement ?? {}).map(([element, value]) => (
+                    <div key={element} className="buff-row">
+                      <div className="buff-top">
+                        <span className="buff-src">{element}超限伤害</span>
+                        <span className="buff-vals"><em>+{value}%</em></span>
                       </div>
                     </div>
                   ))}

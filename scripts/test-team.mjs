@@ -84,6 +84,7 @@ try {
 
   /* 奇波培养：基础与盖因子分开、上限按源脉后的基础计算、因子建议可复核 */
   const buildData = json('pet-builds');
+  const soulData = json('soulessence');
   const pb = await vite.ssrLoadModule('/src/logic/petBuild.ts');
   const rec = await vite.ssrLoadModule('/src/logic/petRecommend.ts');
   const petBuffs = (id, el, build) => petTeamBuffs(petMap[id], { elements: [el], isPartner: true }, { data: buildData, profile: buildData.pets[id], build });
@@ -117,7 +118,87 @@ try {
   assert.equal(new Set(picked.map((f) => f.name.split('·')[0])).size, picked.length, '同家族不能出现两次');
   assert.ok(picked.every((f) => f.rarity >= 3), '不应推荐负面因子');
   assert.ok(picked.some((f) => /风|超限|攻击|暴击/.test(f.description)), suggestion);
-  console.log(`组队回归通过 · 风重击期望 ${out.score} · 奇波建议 ${picked.map((f) => f.name).join('、')}`);
+  const { buildOutputActions } = await vite.ssrLoadModule('/src/logic/outputObjective.ts');
+  const { petTechniqueDamage, petOutputPanel } = await vite.ssrLoadModule('/src/logic/petOutput.ts');
+  const actions = buildOutputActions([parseSkill(skill, level.description, level.level)]);
+  assert.ok(Math.abs(actions.reduce((sum, action) => sum + action.weight, 0) - 1) < 1e-9);
+  const alternatives = actions.flatMap(a => a.parts).find(parts => parts.length === 2);
+  assert.deepEqual(alternatives.map(d => d.element), ['风', '木']);
+  assert.deepEqual(petTechniqueDamage(petMap['500185']).map(d => [d.ratio, d.hits, d.element]), [[3723.2, 1, '风']]);
+  assert.equal(petTechniqueDamage(petMap['500751']).length, 0);
+  assert.ok(petOutputPanel(buildData, '500185').totals['1'] > 0);
+
+  const markDetails = collectTeamContext(data, [member(hero.id, '500185')], petMap, heroSkills, 0, buildData).markSources;
+  const butterflyMark = markDetails.find(s => s.label.endsWith('森彩灵蝶 · 幻惑之风'));
+  assert.equal(butterflyMark?.produces['风'], 1);
+  assert.match(butterflyMark?.detail ?? '', /为队伍添加1枚风印记/);
+  assert.match(markDetails.find(s => s.label.endsWith('西芙莉雅 · 余音之痕'))?.detail ?? '', /获得1枚木印记/);
+
+  /* 灵子：面板、自身技能、团队技能 */
+  const souls = await vite.ssrLoadModule('/src/logic/soulessence.ts');
+  const fate = soulData.items['10021']; // 修行中：暴伤副属性
+  const fateAttrs = souls.soulSelfAttributes(fate, { id: '10021', level: 100, star: 5 });
+  assert.equal(fateAttrs['1'], 650, '灵子 100 级基础攻击');
+  assert.equal(fateAttrs['8'], 5000, '灵子 100 级暴击伤害副属性');
+  const dance = soulData.items['10122']; // 花之舞：自身超限强度 +40%、超限会心 +13%×3
+  const danceAttrs = souls.soulSelfAttributes(dance, { id: '10122', level: 100, star: 5 });
+  assert.equal(danceAttrs['1229'], 4000);
+  assert.equal(danceAttrs['231'], 3900);
+  const call = soulData.items['10032']; // 唤灵：全队攻击 +26%
+  assert.equal(souls.soulTeamContribution(call, { id: '10032', level: 100, star: 5 }, {}).attributes['1001'], 2600);
+  const heat = soulData.items['10196']; // 热火朝天：每种印记 +6.4%
+  assert.equal(souls.soulTeamContribution(heat, { id: '10196', level: 100, star: 5 }, {}).attributes['1001'], 640);
+  assert.deepEqual(souls.soulDynamicTeam(heat, { 风: 2, 木: 1 }), { '1001': 640 }, '热火朝天：基础 6.4% + 第二种印记再 6.4%');
+  const soulCtx = collectTeamContext(data, [{ ...member(hero.id), soul: { id: '10032', level: 100, star: 5 } }], petMap, heroSkills, 0, buildData, soulData);
+  const soulBuff = soulCtx.bundles.find((b) => b.name.includes('灵子 唤灵'));
+  assert.equal(soulBuff?.attributes['1001'], 2600);
+  const withSoul = computeStats(data, hero, { ...member(hero.id), favorability: 1, soul: { id: '10021', level: 100, star: 5 } }, [], soulData);
+  const noSoul = computeStats(data, hero, { ...member(hero.id), favorability: 1 }, [], soulData);
+  assert.ok(withSoul.totals['1'] > noSoul.totals['1'], '灵子基础攻击进入面板');
+
+  /* 套装 4 件的「自身」描述也要进面板/乘区（此前只读结构化 2 件属性） */
+  const longkong = data.equipment.filter((e) => e.slot >= 2 && e.set?.name === '长空协奏');
+  const lcEquip = [null, null, null, null, null];
+  for (const e of longkong) lcEquip[e.slot - 1] = { id: e.id, level: e.maxLevel, star: e.maxStar, quality: e.quality.length };
+  const lcStats = computeStats(data, hero, { level: 100, favorability: 1, grade: 0, equipment: lcEquip }, [], soulData);
+  assert.equal(lcStats.selfMods.overloadDamage, 24, '长空协奏 4 件：超限伤害 +8%×3');
+  assert.ok(lcStats.bundles.some((b) => b.name.includes('长空协奏 2件') && b.attributes['2229'] === 120));
+
+  const profileScope = { elements: ['风', '木'], isPartner: true };
+  const samplePets = Object.fromEntries(['500185', '500751', '500537', '500260', '500125'].map(id => [id, petMap[id]]));
+  const suggestions = (isPartner) => Object.fromEntries(Object.entries(samplePets).map(([id, pet]) => [id,
+    rec.recommendPetBuild(buildData, buildData.pets[id], pet, heavy, { ...profileScope, isPartner }, undefined, false, actions),
+  ]));
+  const partner = suggestions(true), teammate = suggestions(false);
+  const combinedInput = {
+    data: limitedData, petMap: samplePets, petBuildData: buildData, petSuggestions: [partner, teammate, teammate],
+    heroSkills, hero, mainIndex: 0, target, component: heavy, output: { actions, enemyElements: ['风'] },
+    onlyMatched: false, level: 100, grade: 0, beamWidth: 5,
+  };
+  const beforeRefine = solveTeam({ ...combinedInput, refinePets: 0 });
+  const afterRefine = solveTeam({ ...combinedInput, refinePets: 3 });
+  assert.ok(afterRefine.score >= beforeRefine.score, '联合复搜不应让结果变差');
+  assert.ok(afterRefine.evaluated > beforeRefine.evaluated);
+  assert.equal(afterRefine.score, afterRefine.heroScore + afterRefine.petScore);
+  const butterfly = solveTeam({ ...combinedInput, petMap: { '500185': petMap['500185'] }, refinePets: 0 });
+  assert.ok(butterfly.petScore > 0, '森彩灵蝶的特技直伤参与综合评分');
+  const single = solveTeam({ ...combinedInput, petMap: { '500185': petMap['500185'] }, output: undefined, refinePets: 0 });
+  assert.equal(single.petScore, 0, '单段对照不混入奇波自己的输出');
+  const soulTeamOut = solveTeam({ ...combinedInput, soulData, refinePets: 0 });
+  assert.ok(soulTeamOut.team[0].soul?.id, '主控会带一件灵子');
+  for (const m of soulTeamOut.team) {
+    const weapon = m.equipment[0] && data.equipment.find((e) => e.id === m.equipment[0].id);
+    if (!weapon) continue;
+    const heroData = data.heroes.find((h) => h.id === m.heroId);
+    if (!heroData || !["3", "5"].includes(heroData.profession)) continue; // 辅助优先能量/攻击，不强求元素
+    const elemMain = weapon.main.find((x) => /属性伤害增幅/.test(x.name));
+    if (!elemMain) continue;
+    const el = /^([火风地木冰水雷光暗])/.exec(elemMain.name)?.[1];
+    const own = heroSkills[m.heroId]?.tags ?? [];
+    assert.ok(!el || own.includes(el), `${heroSkills[m.heroId]?.name} 的武器元素应与自身一致`);
+  }
+  assert.ok(afterRefine.team.every(m => m.pet && m.petBuild && m.equipment.every(Boolean)));
+  console.log(`组队回归通过 · 单段 ${out.score} · 综合 ${afterRefine.score.toFixed(2)}（主控 ${afterRefine.heroScore.toFixed(2)} + 奇波 ${afterRefine.petScore.toFixed(2)}）`);
 } finally {
   await vite.close();
 }

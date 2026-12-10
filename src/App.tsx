@@ -47,7 +47,7 @@ export default function App() {
 
         <nav className="nav">
           <NavLink to="/" end className={({ isActive }) => (isActive ? "active" : "")}>
-            总览
+            毕业牛马
           </NavLink>
           <NavLink to="/progress" className={({ isActive }) => (isActive ? "active" : "")}>
             抓取进度

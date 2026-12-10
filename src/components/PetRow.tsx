@@ -1,8 +1,17 @@
 import type { EvaluatedPet } from "../types";
 import { AVAL_LABEL, petImage, SIZE_NAME } from "../logic";
+import Term from "./Term";
+
+/** 天赋等级：色彩与 Progress 页一致 1 蓝、2 紫、3 金。毕业牛马是最优解，按 3 级展示。 */
+const TALENT_LEVEL = 3;
 
 export default function PetRow({ e }: { e: EvaluatedPet }) {
   const t = e.talent;
+  const levels = t
+    ? [0, 1, 2]
+        .map((i) => `${i + 1} 级 ${t.kind === "hatch" ? `-${t.sec[i]}秒` : `${t.pct[i]}%`}`)
+        .join(" · ")
+    : "";
   return (
     <div className="pet-row">
       <img src={petImage(e.pet.id)} alt={e.pet.name} loading="lazy" />
@@ -17,9 +26,11 @@ export default function PetRow({ e }: { e: EvaluatedPet }) {
         </div>
         <div className="chips">
           {t ? (
-            <span className={`chip k-${t.kind}`}>
-              {t.name} <b>{t.kind === "hatch" ? `-${t.sec[2]}秒` : `${t.pct[2]}%`}</b>
-            </span>
+            <Term tip={`${t.name} · ${TALENT_LEVEL} 级\n${t.desc}\n等级数值：${levels}`}>
+              <span className={`chip lv-${TALENT_LEVEL}`}>
+                {t.name} <b>{TALENT_LEVEL} 级</b>
+              </span>
+            </Term>
           ) : (
             <span className="chip k-none">无天赋加成</span>
           )}

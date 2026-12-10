@@ -6,7 +6,7 @@ export default function Term({ children, tip }: { children: ReactNode; tip: stri
   const ref = useRef<HTMLSpanElement>(null);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number; above: boolean } | null>(null);
-  if (!tip) return <>{children}</>;
+  if (!tip.trim()) return <>{children}</>;
 
   const place = () => {
     const el = ref.current;

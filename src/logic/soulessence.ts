@@ -1,0 +1,190 @@
+// 灵子（Soul Essence）：角色携带的第三类装备。
+// 数据来自 promilia.wiki 内容接口：基础生命/攻击/防御、一条副属性、一个技能（1–5 星）。
+import { parseBuffText, parseSelfBuffText } from "./team";
+import type { TeamMods } from "./damage";
+
+export interface SoulSubstat {
+  id: string;
+  name: string;
+  ratio: boolean;
+  values: number[];
+}
+
+export interface SoulSkill {
+  id: string;
+  title: string;
+  levels: { level: number; description: string }[];
+}
+
+export interface SoulItem {
+  name: string;
+  rarity: number;
+  profession: string | null;
+  icon: string | null;
+  maxLevel: number;
+  base: Record<string, number[]>;
+  substat: SoulSubstat | null;
+  skill: SoulSkill | null;
+}
+
+export interface SoulessenceData {
+  version: string;
+  maxStar: number;
+  items: Record<string, SoulItem>;
+}
+
+export interface SoulChoice {
+  id: string;
+  level: number;
+  star: number;
+}
+
+let cache: SoulessenceData | null = null;
+
+export async function loadSoulessence(): Promise<SoulessenceData> {
+  if (!cache) {
+    const response = await fetch("/data/soulessence.json?v=1");
+    const data: SoulessenceData = await response.json();
+    cache = data;
+    return data;
+  }
+  return cache;
+}
+
+export const SOUL_MAX_STAR = 5;
+
+const clampLevel = (item: SoulItem, level: number) =>
+  Math.floor(Math.min(item.maxLevel || 100, Math.max(1, Number(level) || 1)));
+const clampStar = (star: number) => Math.floor(Math.min(SOUL_MAX_STAR, Math.max(1, Number(star) || 1)));
+
+/** 第 N 星对应的技能文本（满星 = 5） */
+export function soulSkillText(item: SoulItem | undefined, star: number): string {
+  if (!item?.skill) return "";
+  const levels = item.skill.levels;
+  return levels[clampStar(star) - 1]?.description ?? levels[levels.length - 1]?.description ?? "";
+}
+
+/** 灵子自带的副属性名称与当前数值（用于界面展示） */
+export function soulSubstatValue(item: SoulItem, level: number): { name: string; text: string } | null {
+  const sub = item.substat;
+  if (!sub) return null;
+  const value = sub.values[clampLevel(item, level) - 1] ?? 0;
+  if (sub.ratio) return { name: sub.name, text: `${(value / 100).toFixed(1)}%` };
+  return { name: sub.name, text: `${Math.round(value).toLocaleString("zh-CN")}` };
+}
+
+function add(map: Record<string, number>, id: string, value: number) {
+  map[id] = (map[id] || 0) + value;
+}
+
+/** 部分技能把层数写在上一句，或需要按印记种类/数量判断；这里按满层常驻修正。 */
+const TEAM_OVERRIDES: Record<string, Record<string, number>> = {
+  夜栖鸮语: { "231": 3000 },
+  热火朝天: { "1001": 640 },
+  暗中观察: { "1001": 1800 },
+  一点都不痛: { "1001": 2000 },
+  药草大丰收: { "8": 2400 },
+};
+
+const SELF_OVERRIDES: Record<string, Record<string, number>> = {
+  折纸寄情: { "53": 4000 },
+};
+
+/** 需要队里有对应印记才成立的团队增益：条件不满足就不计入。 */
+const TEAM_MARK_GATES: Record<string, { any?: string[]; atLeast?: { element: string; count: number }[] }> = {
+  碧空之下: { any: ["风"] },
+  充能时间: { any: ["水", "木"] },
+  "彻底清理！": { any: ["雷", "暗"] },
+  甜点时光: { any: ["风"] },
+  新生: { any: ["木", "风"] },
+  失控飞行: { any: ["火"] },
+  来者何人: { any: ["冰"] },
+  "功夫是这样的！": { atLeast: [{ element: "地", count: 2 }] },
+  飞行试验: { atLeast: [{ element: "雷", count: 2 }] },
+};
+
+function gateOpen(title: string, marks: Record<string, number>): boolean {
+  const gate = TEAM_MARK_GATES[title];
+  if (!gate) return true;
+  if (gate.any && !gate.any.some((el) => (marks[el] || 0) > 0)) return false;
+  if (gate.atLeast && !gate.atLeast.every((g) => (marks[g.element] || 0) >= g.count)) return false;
+  return true;
+}
+
+/** 携带者自己的面板加成：基础 + 副属性 + 自身技能 */
+export function soulSelfAttributes(item: SoulItem, choice: SoulChoice): Record<string, number> {
+  const out: Record<string, number> = {};
+  const level = clampLevel(item, choice.level);
+  for (const [id, values] of Object.entries(item.base)) {
+    const value = values[level - 1];
+    if (value) add(out, id, value);
+  }
+  const sub = item.substat;
+  if (sub) {
+    const value = sub.values[level - 1];
+    if (value) add(out, sub.id, value);
+  }
+  if (item.skill) {
+    const text = soulSkillText(item, choice.star);
+    const { attributes } = parseSelfBuffText(text);
+    for (const [id, value] of Object.entries(attributes)) add(out, id, value);
+    const override = SELF_OVERRIDES[item.skill.title];
+    if (override) for (const [id, value] of Object.entries(override)) out[id] = value;
+  }
+  return out;
+}
+
+/** 灵子技能能给队伍的部分（含印记门槛、独立乘区） */
+export function soulTeamContribution(
+  item: SoulItem,
+  choice: SoulChoice,
+  marks: Record<string, number> = {}
+): { attributes: Record<string, number>; mods: TeamMods } {
+  const text = soulSkillText(item, choice.star);
+  if (!text) return { attributes: {}, mods: {} };
+  if (!gateOpen(item.skill?.title ?? "", marks)) return { attributes: {}, mods: {} };
+  // 「奇波搭档」类效果只作用于携带者的奇波，不能当作主控增伤。
+  const teamText = text.split(/[。；\n]/).filter((s) => !/奇波搭档|奇波造成/.test(s)).join("。");
+  const attributes = { ...parseBuffText(teamText).attributes };
+  const override = item.skill ? TEAM_OVERRIDES[item.skill.title] : undefined;
+  if (override) for (const [id, value] of Object.entries(override)) attributes[id] = value;
+  return { attributes, mods: parseSelfMods(teamText) };
+}
+
+/** 与 teamSolve 的独立乘区口径一致；这里单独实现避免循环依赖。 */
+function parseSelfMods(text: string): TeamMods {
+  const mods: TeamMods = {};
+  for (const raw of text.split(/[。；\n]/)) {
+    const s = raw.trim();
+    if (!s || !/友方|队伍|全队|全体|搭档|主控|出击角色/.test(s)) continue;
+    const cap = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
+    const stack = /(?:至多)?可?叠加\s*(\d+)\s*层/.exec(s);
+    const n = stack ? Number(stack[1]) : 1;
+    const scaled = (x: number) => (cap ? Number(cap[1]) : x) * n;
+    const elementOver = /([火风地木冰水雷光暗])超限伤害提高\s*([\d.]+)\s*%/.exec(s);
+    if (elementOver) {
+      const map = mods.overloadElement ?? {};
+      map[elementOver[1]] = (map[elementOver[1]] || 0) + Number(elementOver[2]);
+      mods.overloadElement = map;
+      continue;
+    }
+    if (/超限伤害提高/.test(s)) {
+      mods.overloadDamage = (mods.overloadDamage || 0) + scaled(Number(/超限伤害提高\s*([\d.]+)\s*%/.exec(s)?.[1] ?? 0));
+      continue;
+    }
+    if (/全属性伤害提高/.test(s)) {
+      mods.allElement = (mods.allElement || 0) + scaled(Number(/全属性伤害提高\s*([\d.]+)\s*%/.exec(s)?.[1] ?? 0));
+    }
+  }
+  return mods;
+}
+
+/** 热火朝天按「获得的印记种类」生效，需要队伍印记汇总后才知道层数。 */
+export function soulDynamicTeam(
+  item: SoulItem,
+  marks: Record<string, number>
+): Record<string, number> {
+  if (item.skill?.title !== "热火朝天") return {};
+  const kinds = Object.keys(marks).filter((el) => (marks[el] || 0) > 0).length;
+  return kinds > 1 ? { "1001": 640 * (kinds - 1) } : {};
+}

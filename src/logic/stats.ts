@@ -9,6 +9,10 @@ import type {
   LoadoutData,
   SetEffect,
 } from "./loadout";
+import type { SoulessenceData, SoulChoice } from "./soulessence";
+import { soulSelfAttributes } from "./soulessence";
+import { parseSelfBuffText } from "./team";
+import type { TeamMods } from "./damage";
 
 export interface EquipChoice {
   id: string;
@@ -22,6 +26,8 @@ export interface BuildSelection {
   favorability: number;
   grade: number;
   equipment: (EquipChoice | null)[];
+  /** 灵子：一件，等级 1–100，技能星级 1–5 */
+  soul?: SoulChoice | null;
 }
 
 export interface StatBundle {
@@ -80,6 +86,8 @@ export interface StatsResult {
   equipment: EquipResult[];
   sets: SetResult[];
   affixLevels: Record<string, number>;
+  /** 只作用于携带者自己的独立乘区（如套装 4 件的「自身超限伤害提高」）。 */
+  selfMods: TeamMods;
 }
 
 const clamp = (v: number, min: number, max: number) =>
@@ -179,7 +187,8 @@ export function computeStats(
   data: LoadoutData,
   hero: HeroData,
   sel: BuildSelection,
-  extra: StatBundle[] = []
+  extra: StatBundle[] = [],
+  soulData?: SoulessenceData | null
 ): StatsResult {
   const level = Math.floor(clamp(sel.level, 1, hero.base.length || 100));
   const bundles: StatBundle[] = [];
@@ -187,6 +196,7 @@ export function computeStats(
   const equipResults: EquipResult[] = [];
   const affixLevels: Record<string, number> = {};
   const setCounts = new Map<string, { set: EquipSet; count: number }>();
+  const selfMods: TeamMods = {};
 
   const pushBundle = (name: string, attributes: Record<string, number>, white: boolean) => {
     if (Object.values(attributes || {}).some((v) => v !== 0)) {
@@ -262,7 +272,21 @@ export function computeStats(
     }
   }
 
-  // 5. 词条等级累加 → 查表
+  // 5. 灵子（基础 + 副属性 + 自身技能）
+  const soul = sel.soul && soulData ? soulData.items[sel.soul.id] : undefined;
+  if (soul && sel.soul) {
+    const attrs = soulSelfAttributes(soul, sel.soul);
+    pushBundle(`灵子 · ${soul.name}`, attrs, false);
+    effects.push({
+      name: soul.name,
+      description: soul.skill?.levels[Math.max(0, Math.min(4, sel.soul.star - 1))]?.description ?? "",
+      attributes: attrs,
+      source: `灵子 · ${sel.soul.star} 星`,
+      active: true,
+    });
+  }
+
+  // 6. 词条等级累加 → 查表
   const affixIdx = entryIndex(data);
   for (const [id, totalLevel] of Object.entries(affixLevels)) {
     const list = affixIdx.get(id);
@@ -295,7 +319,18 @@ export function computeStats(
         source: `套装 · ${s.name} ${e.pieces}件`,
         active: true,
       });
-      pushBundle(`套装 · ${s.name} ${e.pieces}件`, e.attributes, false);
+      // 2 件效果有结构化属性；4 件常只有描述，需要按「自身 / 携带者」解析。
+      const self = parseSelfBuffText(e.description);
+      const attributes = { ...self.attributes, ...e.attributes };
+      for (const [kind, value] of Object.entries(self.mods) as [keyof TeamMods, number][]) {
+        if (kind === "overloadElement" || !value) continue;
+        selfMods[kind] = (selfMods[kind] || 0) + value;
+      }
+      for (const [element, value] of Object.entries(self.mods.overloadElement ?? {})) {
+        selfMods.overloadElement ??= {};
+        selfMods.overloadElement[element] = (selfMods.overloadElement[element] || 0) + value;
+      }
+      pushBundle(`套装 · ${s.name} ${e.pieces}件`, attributes, false);
     }
   }
 
@@ -322,7 +357,7 @@ export function computeStats(
     whiteTotals[a.id] = resolveAttr(whiteRaw, a, sib);
   }
 
-  return { bundles, totals, whiteTotals, effects, equipment: equipResults, sets, affixLevels };
+  return { bundles, totals, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };
 }
 
 /** 生成一套「空配装」 */

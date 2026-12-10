@@ -52,16 +52,31 @@ export const petSkillEffects = new Map([
   scaling('50055801', '摄灵领域', '8', party, 150, '7', 1000, 190, 1500, 16),
 ].map(e => [e.id, e]));
 
-export const petExtraEffects = new Map<string, EffectSource>([
-  ['50076601', { id:'50076601', label:'龙炎降世', text:'使自身及火属性搭档获得「燎焰」效果，暴击率提高16%，暴击伤害提高30%，持续16秒。', reference: wiki + '500766', effects:[
+const extraEffects: Record<string, EffectSource> = {
+  '5101309': { id:'5101309', label:'磐岩护甲', text:'提高地属性友方攻击力，增幅为30%本奇波基础防御力。', reference: wiki + '500083', effects:[
+    { kind:'attribute', target:{scope:'party', elements:['地']}, attribute:'2001', amount:{ base:0, scale:{ basis:'sourceTotal', attribute:'3', per:100, gain:30 } } },
+  ] },
+  '5101607': { id:'5101607', label:'层浪', text:'自身每次造成伤害，使水与光属性友方造成的伤害提高0.7%，至多提高7%，持续5秒。', reference: wiki + '500097', effects:[
+    { kind:'attribute', target:{scope:'party', elements:['水']}, attribute:'21', amount:700 },
+    { kind:'attribute', target:{scope:'party', elements:['光']}, attribute:'21', amount:700 },
+  ] },
+  '50076601': { id:'50076601', label:'龙炎降世', text:'使自身及火属性搭档获得「燎焰」效果，暴击率提高16%，暴击伤害提高30%，持续16秒。', reference: wiki + '500766', effects:[
     { kind:'attribute', target:{...partner,elements:['火']}, attribute:'7', amount:1600, duration:16 },
     { kind:'attribute', target:{...partner,elements:['火']}, attribute:'8', amount:3000, duration:16 },
-  ] }],
-  ['5101318', { id:'5101318', label:'花灵', text:'自身造成的暴击伤害降低10%，自身与搭档的超限强度提高13%。', reference: wiki + '500123', effects:[
+  ] },
+  '5101318': { id:'5101318', label:'花灵', text:'自身造成的暴击伤害降低10%，自身与搭档的超限强度提高13%。', reference: wiki + '500123', effects:[
     { kind:'attribute', target:partner, attribute:'1229', amount:1300 },
-  ] }],
-  ['5101111', { id:'5101111', label:'华贵皮毛', text:'施放奇波特技后友方全体造成的暴击伤害与超限会心率提高6.5%，持续15秒。', reference: wiki + '500258', effects:['8','231'].map(attribute=>({kind:'attribute', target:party, attribute, amount:650, duration:15, condition:'施放奇波特技后'})) }],
-  ['533820', { id:'533820', label:'越战越勇', text:'自身施放技能时，使搭档造成的暴击伤害提高10%，至多可叠加5层，持续10秒。', reference:'https://promilia.wiki/pet/factors', effects:[
+  ] },
+  '5101111': { id:'5101111', label:'华贵皮毛', text:'施放奇波特技后友方全体造成的暴击伤害与超限会心率提高6.5%，持续15秒。', reference: wiki + '500258', effects:['8','231'].map(attribute=>({kind:'attribute', target:party, attribute, amount:650, duration:15, condition:'施放奇波特技后'})) },
+  '533820': { id:'533820', label:'越战越勇', text:'自身施放技能时，使搭档造成的暴击伤害提高10%，至多可叠加5层，持续10秒。', reference:'https://promilia.wiki/pet/factors', effects:[
     { kind:'attribute', target:partner, attribute:'8', amount:1000, maxStacks:5, duration:10, condition:'施放技能' },
-  ] }],
-]);
+  ] },
+};
+
+for (const id of ['520190', '520189', '520174']) {
+  extraEffects[id] = { id, label:'缘聚', text:'每次施放技能，使友方全体获得「缘」效果，提高造成的火属性伤害；叠满后额外提高5%。', reference: wiki + '500820', effects:[
+    { kind:'attribute', target:{scope:'party', elements:['火']}, attribute:'52', amount:800 },
+  ] };
+}
+
+export const petExtraEffects = new Map(Object.entries(extraEffects));

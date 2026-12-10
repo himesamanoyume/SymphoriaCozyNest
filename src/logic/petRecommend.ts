@@ -3,6 +3,7 @@ import { petSkillEffects } from './petEffects';
 import { computePetPanel, defaultPetBuild, factorFamily, factorIndex, mutableFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { petTeamBuffs, type BuffParseOptions, type PetSkillData } from './team';
 import type { DamageComponent } from './skills';
+import type { OutputAction } from './outputObjective';
 
 export function trainingAxes(pet: PetSkillData, profile: PetProfile): string[] {
   const scalingAxes = pet.skills.flatMap(s => petSkillEffects.get(s.id)?.effects.flatMap(e =>
@@ -24,7 +25,7 @@ function relevance(d: DamageComponent, id: string): number {
  * 一次填满整只奇波：满级、六维潜能全 9、决定闪光、8 个因子一次选齐。
  * 先按可作用于主控的收益排序，再用 Wiki 该物种推荐池补位，避免拿无关因子凑数。
  */
-export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: PetSkillData, objective: DamageComponent, opts: BuffParseOptions, _current = defaultPetBuild(profile), supportsOnly = false): PetBuild {
+export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: PetSkillData, objective: DamageComponent, opts: BuffParseOptions, _current = defaultPetBuild(profile), supportsOnly = false, actions?: OutputAction[]): PetBuild {
   const index = factorIndex(data);
   const build: PetBuild = {
     ...defaultPetBuild(profile),
@@ -36,12 +37,24 @@ export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: 
   };
   const baseline = computePetPanel(data, profile, build, []).base;
   const priorities = trainingAxes(pet, profile);
+  const weights = new Map<string, number>();
+  const weightFor = (attribute: string) => {
+    const cached = weights.get(attribute);
+    if (cached !== undefined) return cached;
+    const value = actions?.length ? actions.reduce((sum, action) => sum + action.weight * (
+      action.parts.reduce((partSum, alternatives) => partSum + Math.max(...alternatives.map(d => relevance(d, attribute))), 0) / action.parts.length
+    ), 0) : relevance(objective, attribute);
+    weights.set(attribute, value);
+    return value;
+  };
   const rank = (id: string) => {
     const factor = index.get(id);
     if (!factor) return 0;
-    const trial = { ...build, innate: null, learned: [id], shiny: false, shinyFactor: null };
+    const innate = profile.innate.includes(id);
+    const shiny = factor.rarity === 6;
+    const trial = { ...build, innate: innate ? id : null, learned: innate || shiny ? [] : [id], shiny, shinyFactor: shiny ? id : null };
     const team = petTeamBuffs(pet, opts, { data, profile, build: trial }).find((b) => b.title === `因子 · ${factor.name}`);
-    const direct = Object.entries(team?.attributes ?? {}).reduce((n, [a, v]) => n + relevance(objective, a) * v, 0);
+    const direct = Object.entries(team?.attributes ?? {}).reduce((n, [a, v]) => n + weightFor(a) * v, 0);
     if (supportsOnly) return Math.max(0, direct);
     const { total } = computePetPanel(data, profile, trial, [factor]);
     const personal = priorities.reduce((n, a, i) => n + Math.max(0, (total[a] ?? 0) - (baseline[a] ?? 0)) / Math.max(1, baseline[a] ?? 0) / (i + 1), 0);
