@@ -31,6 +31,18 @@ test("输出轴：添加伤害段、彩色吐司与 Worker 求解", async ({ pag
   await expect(page.locator(".solve-summary")).toContainText("输出轴总伤", { timeout: 45_000 });
 });
 
+test("导出笔记使用压缩 JSON，与导出输出轴一致", async ({ page }) => {
+  await page.goto("/progress");
+  await page.getByRole("button", { name: "孵蛋记录" }).click();
+  await page.getByRole("button", { name: "导出笔记" }).click();
+  const text = await page.locator(".io-panel textarea").inputValue();
+  expect(text).not.toContain("\n");
+  expect(text.startsWith('{"version":1,"facilities":')).toBe(true);
+  const parsed = JSON.parse(text) as { notes: unknown[]; facilities: unknown[] };
+  expect(parsed.notes).toHaveLength(1);
+  expect(parsed.facilities).toEqual([]);
+});
+
 test("新笔记插在最前，奇波卡六维独占一行且潜能因子展开", async ({ page }) => {
   await page.goto("/progress");
   await page.getByRole("button", { name: "孵蛋记录" }).click();
@@ -163,4 +175,58 @@ test("设施加入精灵笔记使用站内确认框与吐司", async ({ page }) 
   await expect(page.locator(".modal-card")).toBeVisible();
   await page.getByRole("button", { name: "新建" }).click();
   await expect(page.locator(".feedback-toast")).toContainText("加入精灵笔记");
+});
+
+/** 每列当前的卡片数。 */
+const columnLoads = (page: import("@playwright/test").Page) =>
+  page.locator(".tracker-column").evaluateAll((columns) =>
+    columns.map((column) => column.querySelectorAll(".note-sortable").length),
+  );
+
+test("瀑布流卡片摊满各列，改宽度时不会空出整列", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 900 });
+  await page.goto("/progress");
+  const picker = page.locator(".picker");
+  for (let i = 0; i < 3; i += 1) await picker.getByRole("button", { name: /孵蛋记录/ }).click();
+  for (const name of [/熔炉/, /烹饪锅/, /纺车/, /磨坊/]) await picker.getByRole("button", { name }).click();
+  await expect(page.locator(".note-sortable")).toHaveCount(7);
+
+  for (const width of [800, 1400, 1918, 800, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect
+      .poll(async () => {
+        const loads = await columnLoads(page);
+        return loads.length > 1 && loads.every((count) => count > 0);
+      }, { timeout: 5_000 })
+      .toBe(true);
+    const loads = await columnLoads(page);
+    expect(loads.reduce((sum, count) => sum + count, 0)).toBe(7);
+  }
+});
+
+test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {
+  await page.setViewportSize({ width: 1918, height: 1000 });
+  await page.goto("/progress");
+  const picker = page.locator(".picker");
+  for (let i = 0; i < 3; i += 1) await picker.getByRole("button", { name: /孵蛋记录/ }).click();
+  for (const name of [/熔炉/, /烹饪锅/, /纺车/, /磨坊/]) await picker.getByRole("button", { name }).click();
+
+  // 还原用户现场：v2 时代把笔记写进首列、设施写进末列，中间三列空着。
+  await page.evaluate(() => {
+    const read = (key: string) => JSON.parse(localStorage.getItem(key) ?? "null");
+    const envelope = read("symphoria.noteLayout.v1");
+    const notes = (read("symphoria.notes.v1")?.value as { id: string }[]).map((note) => `note:${note.id}`);
+    const facilities = (read("symphoria.progress.v1")?.value as { uid: string }[]).map((item) => `fac:${item.uid}`);
+    envelope.__symphoria = 2;
+    envelope.value = { "5": [notes, [], [], [], facilities] };
+    localStorage.setItem("symphoria.noteLayout.v1", JSON.stringify(envelope));
+  });
+  await page.reload();
+
+  await expect
+    .poll(async () => {
+      const loads = await columnLoads(page);
+      return loads.length === 5 && loads.every((count) => count > 0);
+    }, { timeout: 5_000 })
+    .toBe(true);
 });

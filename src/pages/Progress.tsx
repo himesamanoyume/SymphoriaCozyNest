@@ -12,7 +12,7 @@ import { loadSoulessence } from "../logic/soulessence";
 import { confirmAction } from "../ui/feedback";
 import { useStoreValue } from "../stores/persist";
 import { facilityKey, noteKey } from "../stores/notebookOrder";
-import { distributeColumns, ensureLayout, moveLayout, noteLayoutStore } from "../stores/notebookLayout";
+import { columnsFor, ensureLayout, moveLayout, noteLayoutStore } from "../stores/notebookLayout";
 
 const CAT_ORDER = ["production", "collection", "farm", "hatch"] as const;
 const CAT_NAME: Record<string, string> = {
@@ -44,6 +44,7 @@ export default function Progress({ world }: Props) {
   const [ioHint, setIoHint] = useState("—");
   const layout = useStoreValue(noteLayoutStore);
   const [columnCount, setColumnCount] = useState(1);
+  const [columnsReady, setColumnsReady] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ key: string; before: boolean } | null>(null);
@@ -103,14 +104,16 @@ export default function Progress({ world }: Props) {
       setColumnCount(Math.max(1, Math.min(6, Math.floor((width + 10) / 310))));
     };
     update();
+    setColumnsReady(true);
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
+    if (!columnsReady) return;
     ensureLayout(notebook.map((note) => note.id), progressItems.map((item) => item.uid), columnCount);
-  }, [notebook, progressItems, columnCount]);
+  }, [columnsReady, notebook, progressItems, columnCount]);
 
   const dragHandleFor = useCallback((key: string) => ({
     onDragStart: (event: DragEvent<HTMLSpanElement>) => {
@@ -187,7 +190,7 @@ export default function Progress({ world }: Props) {
   }, [notebook, noteData]);
 
   const exportJSON = () => {
-    const txt = JSON.stringify({ version: 1, facilities: prog.items, notes: notebook }, null, 1);
+    const txt = JSON.stringify({ version: 1, facilities: prog.items, notes: notebook });
     setIoText(txt);
     setIoOpen(true);
     setIoHint(`已生成 ${txt.length} 字符，下方全选复制即可`);
@@ -249,30 +252,16 @@ export default function Progress({ world }: Props) {
     return cards;
   }, [notebook, noteData, progressItems, world, dragHandleFor, removeFacility, updateFacility]);
 
-  const displayColumns = useMemo(() => {
-    const noteKeys = notebook.map((note) => noteKey(note.id));
-    const facilityKeys = progressItems.map((item) => facilityKey(item.uid));
-    const valid = new Set([...noteKeys, ...facilityKeys]);
-    const current = layout[String(columnCount)];
-
-    if (current) {
-      const seen = new Set<string>();
-      const columns = current.map((column) =>
-        column.filter((key) => {
-          if (!valid.has(key) || seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        }),
-      );
-      const missingNotes = noteKeys.filter((key) => !seen.has(key));
-      const missingFacilities = facilityKeys.filter((key) => !seen.has(key));
-      if (missingNotes.length) columns[0] = [...missingNotes, ...columns[0]];
-      if (missingFacilities.length) columns[columns.length - 1].push(...missingFacilities);
-      return columns;
-    }
-
-    return distributeColumns([...noteKeys, ...facilityKeys], columnCount);
-  }, [layout, columnCount, notebook, progressItems]);
+  const displayColumns = useMemo(
+    () =>
+      columnsFor(
+        layout,
+        notebook.map((note) => noteKey(note.id)),
+        progressItems.map((item) => facilityKey(item.uid)),
+        columnCount,
+      ),
+    [layout, columnCount, notebook, progressItems],
+  );
 
   return (
     <>
