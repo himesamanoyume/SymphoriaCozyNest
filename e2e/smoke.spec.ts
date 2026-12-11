@@ -95,6 +95,43 @@ test("宽屏使用瀑布流：多列且卡片保持自然高度", async ({ page 
   await expect(columns.nth(1).locator(".note-sortable").first()).toHaveAttribute("data-key", sourceKey!);
 });
 
+test("刷新后首次输出轴操作不播放过期的 FLIP", async ({ page }) => {
+  await page.goto("/builds");
+  const addSegment = async () => {
+    await page.locator(".axis-add-tab .cbx-display").last().click();
+    await page.locator(".cbx-input").fill("星决技");
+    await page.locator(".cbx-panel .cbx-option").first().click();
+  };
+  for (let i = 0; i < 3; i += 1) await addSegment();
+
+  await page.reload();
+  await page.waitForSelector(".axis-seg");
+  await page.evaluate(() => window.scrollBy(0, 400));
+  await page.waitForTimeout(120);
+
+  await page.evaluate(() => {
+    const records: string[] = [];
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        const element = mutation.target as HTMLElement;
+        if (mutation.attributeName === "style" && element.style.transform) records.push(element.style.transform);
+      }
+    });
+    document.querySelectorAll(".axis-seg").forEach((element) =>
+      observer.observe(element, { attributes: true, attributeFilter: ["style"] }),
+    );
+    (window as unknown as { __flip: string[]; __flipObserver: MutationObserver }).__flip = records;
+    (window as unknown as { __flip: string[]; __flipObserver: MutationObserver }).__flipObserver = observer;
+  });
+
+  await addSegment();
+  await page.waitForTimeout(300);
+  const transforms = await page.evaluate(
+    () => (window as unknown as { __flip: string[] }).__flip,
+  );
+  expect(transforms).toEqual([]);
+});
+
 test("拖动卡片到边缘区域会自动滚动页面", async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 600 });
   await page.goto("/progress");

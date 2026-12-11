@@ -253,10 +253,11 @@ export default function Progress({ world }: Props) {
     const noteKeys = notebook.map((note) => noteKey(note.id));
     const facilityKeys = progressItems.map((item) => facilityKey(item.uid));
     const valid = new Set([...noteKeys, ...facilityKeys]);
+    const current = layout[String(columnCount)];
 
-    if (layout.length === columnCount) {
+    if (current) {
       const seen = new Set<string>();
-      const columns = layout.map((column) =>
+      const columns = current.map((column) =>
         column.filter((key) => {
           if (!valid.has(key) || seen.has(key)) return false;
           seen.add(key);
@@ -270,9 +271,7 @@ export default function Progress({ world }: Props) {
       return columns;
     }
 
-    const keys = (layout.length ? layout.flat() : []).filter((key) => valid.has(key));
-    for (const key of [...noteKeys, ...facilityKeys]) if (!keys.includes(key)) keys.push(key);
-    return distributeColumns(keys, columnCount);
+    return distributeColumns([...noteKeys, ...facilityKeys], columnCount);
   }, [layout, columnCount, notebook, progressItems]);
 
   return (
@@ -491,7 +490,7 @@ export default function Progress({ world }: Props) {
                           return;
                         }
                         const before = dropTarget?.key === key ? dropTarget.before : true;
-                        moveLayout(dragKey, key, before);
+                        moveLayout(columnCount, dragKey, key, before);
                         setDragKey(null);
                         setDropTarget(null);
                         setZoneRect(null);

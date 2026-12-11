@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDismiss } from '../hooks/useDismiss';
 import Combobox from './Combobox';
 import Term from './Term';
@@ -76,7 +76,34 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
   const suppressClick = useRef(false);
   const lastSwap = useRef({ x: 0, y: 0, at: 0 });
   const rectsRef = useRef<Map<string, DOMRect>>(new Map());
+  const idsRef = useRef<string[]>([]);
   const flipTimer = useRef<number | null>(null);
+
+  const captureRects = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    rectsRef.current = new Map(Array.from(list.querySelectorAll<HTMLElement>('[data-seg-id]')).flatMap(el => {
+      const id = el.dataset.segId;
+      return id ? [[id, el.getBoundingClientRect()] as [string, DOMRect]] : [];
+    }));
+  }, []);
+
+  // 页面滚动、列表滚动、布局变化和任何一次按下都刷新旧位置，
+  // 避免首次操作时拿刷新前的坐标做 FLIP，把段整体推到视野外。
+  useEffect(() => {
+    document.addEventListener('pointerdown', captureRects, true);
+    window.addEventListener('scroll', captureRects, true);
+    window.addEventListener('resize', captureRects);
+    const list = listRef.current;
+    const observer = list ? new ResizeObserver(captureRects) : null;
+    if (list) observer?.observe(list);
+    return () => {
+      document.removeEventListener('pointerdown', captureRects, true);
+      window.removeEventListener('scroll', captureRects, true);
+      window.removeEventListener('resize', captureRects);
+      observer?.disconnect();
+    };
+  }, [captureRects]);
 
   useDismiss(!!pending, () => [menuRef.current], () => setPending(null), { event: 'mousedown' });
 
@@ -153,12 +180,28 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     const list = listRef.current;
     if (!list) return;
     const next = new Map<string, DOMRect>();
-    let moved = false;
+    const ids: string[] = [];
     list.querySelectorAll<HTMLElement>('[data-seg-id]').forEach(el => {
       const id = el.dataset.segId;
       if (!id) return;
-      const rect = el.getBoundingClientRect();
-      next.set(id, rect);
+      ids.push(id);
+      next.set(id, el.getBoundingClientRect());
+    });
+
+    const previous = idsRef.current;
+    idsRef.current = ids;
+    // 新增/删除/导入会改变段集合，此时没有可比的旧位置，不播放 FLIP；
+    // 否则刷新后第一次操作会拿过期坐标把整列推到视野外再滑回来。
+    const sameSet = ids.length === previous.length && ids.every(id => previous.includes(id));
+    if (!sameSet) {
+      rectsRef.current = next;
+      return;
+    }
+
+    let moved = false;
+    next.forEach((rect, id) => {
+      const el = list.querySelector<HTMLElement>(`[data-seg-id="${CSS.escape(id)}"]`);
+      if (!el) return;
       const before = rectsRef.current.get(id);
       if (!before) return;
       const dy = before.top - rect.top;
@@ -392,12 +435,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
               el.style.transition = '';
               el.style.transform = '';
             });
-            if (listRef.current) {
-              rectsRef.current = new Map(Array.from(listRef.current.querySelectorAll<HTMLElement>('[data-seg-id]')).flatMap(el => {
-                const id = el.dataset.segId;
-                return id ? [[id, el.getBoundingClientRect()] as [string, DOMRect]] : [];
-              }));
-            }
+            captureRects();
             e.dataTransfer.effectAllowed = 'move';
             e.dataTransfer.setData('text/plain', ids.join(','));
           },

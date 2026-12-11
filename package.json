@@ -1,7 +1,8 @@
 {
   "name": "symphoria-cozy-nest",
   "private": true,
-  "version": "1.0.3",
+  "version": "1.0.4",
+  "license": "MIT",
   "type": "module",
   "description": "姫様の夢与西芙莉雅的爱巢 — 星原家园工种与牧场配装，外加精灵笔记",
   "engines": {
