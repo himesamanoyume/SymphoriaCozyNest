@@ -3,6 +3,7 @@ import { resolvedAttributes, type EffectContext } from './effects';
 import { petExtraEffects, petSkillEffects } from './petEffects';
 import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { CATEGORY_ATTR, type TeamMods } from './damage';
+import { DATA_VERSIONS, dataUrl, fetchJSON } from '../data/client';
 
 export interface PetFactor {
   id: string;
@@ -33,7 +34,7 @@ export type PetSkillsMap = Record<string, PetSkillData>;
 
 let promise: Promise<PetSkillsMap> | null = null;
 export function loadPetSkills(): Promise<PetSkillsMap> {
-  if (!promise) promise = fetch("/data/pet-skills.json?v=4").then((r) => r.json());
+  if (!promise) promise = fetchJSON<PetSkillsMap>(dataUrl("pet-skills", DATA_VERSIONS.pets));
   return promise;
 }
 
@@ -107,11 +108,6 @@ const FLAT: Record<string, string> = {
   生命上限: "2005",
   超限强度: "2229",
 };
-
-function add(map: Record<string, number>, id: string | undefined, value: number) {
-  if (!id) return;
-  map[id] = (map[id] || 0) + value;
-}
 
 /** 解析一段文本里的团队增益（结果按「文本 + 受益者元素」缓存，求解时会被调用上万次） */
 const buffCache = new Map<string, { attributes: Record<string, number>; notes: string[] }>();

@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useRef, useState } from "react";
 import {
   loadHeroSkills,
   selectedSkillLevel,
@@ -7,14 +7,13 @@ import {
   enemyDefense,
   enemyElements,
   PROFESSION_NAMES,
-  SLOT_NAMES,
   type Enemy,
   type Equipment,
   type HeroData,
   type HeroSkillsMap,
   type LoadoutData,
 } from "../logic/loadout";
-import { computeMainStats, computeStats, type BuildSelection, type StatBundle } from "../logic/stats";
+import { computeStats, type StatBundle } from "../logic/stats";
 import { parseSkill, type ParsedSkill } from "../logic/skills";
 import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, mergeTeamMods, type TargetProfile } from "../logic/damage";
 import {
@@ -23,16 +22,27 @@ import {
   petTeamBuffs,
   type PetSkillsMap,
 } from "../logic/team";
-import { collectTeamContext, solveTeam, type HeroSkillSelections } from "../logic/teamSolve";
+import {
+  collectTeamContext,
+  type HeroSkillSelections,
+  type TeamMemberState,
+  type TeamSolveInput,
+  type TeamSolveOutput,
+} from "../logic/teamSolve";
+import { SolverCancelledError, solveTeamInWorker, type SolverRun } from "../logic/solveWorker";
 import Combobox from "../components/Combobox";
 import SkillText from "../components/SkillText";
 import Term from "../components/Term";
 import PetBuildCard from "../components/PetBuildCard";
-import { loadPetBuildData, type PetBuild, type PetBuildData } from "../logic/petBuild";
-import { loadSoulessence, soulSkillText, soulSubstatValue, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
+import MemberCard from "../components/MemberCard";
+import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
+import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { recommendPetBuild } from "../logic/petRecommend";
 import AxisPanel from "../components/AxisPanel";
-import { evaluateAxis, openingMarks, parseAxisShare, readAxisShare, saveAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
+import { evaluateAxis, openingMarks, parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
+import { readAxisShare, saveAxisShare } from "../stores/axis";
+import { Panel } from "../ui/Panel";
+import { confirmAction, toast } from "../ui/feedback";
 import { attrIcon, MARK_ICON } from "../logic/icons";
 import { computePetPanel, defaultPetBuild, selectedFactors } from "../logic/petBuild";
 import { appendNotes, blankHeroGoal, blankPetGoal, petGoalFromBuild, noteId } from "../notebook";
@@ -53,15 +63,14 @@ const ATTR_ROWS: { id: string; label: string; pct?: boolean }[] = [
   { id: "107", label: "固定穿透" },
 ];
 
-interface Member {
-  heroId: string;
-  level: number;
-  grade: number;
-  pet: string | null;
-  petBuild?: PetBuild;
-  equipment: (BuildSelection["equipment"][number])[];
-  soul?: SoulChoice | null;
-}
+type Member = TeamMemberState;
+
+type AxisSolveSnapshot = Pick<TeamSolveOutput, "score" | "heroScore" | "petScore" | "coverage" | "team"> & {
+  axisKey: string;
+  parsed: ParsedSkill[];
+  targetKey: string;
+  skillSelections: HeroSkillSelections;
+};
 
 function newMember(heroId: string): Member {
   return {
@@ -105,8 +114,9 @@ export default function Builds() {
   const [axisIoText, setAxisIoText] = useState("");
   const [axisIoHint, setAxisIoHint] = useState("—");
   const [solving, setSolving] = useState(false);
+  const solveRunRef = useRef<SolverRun | null>(null);
   const [solveMsg, setSolveMsg] = useState("");
-  const [teamResult, setTeamResult] = useState<{ score: number; heroScore: number; petScore: number; coverage: number; team: Member[]; axisKey: string; parsed: ParsedSkill[]; targetKey: string; skillSelections: HeroSkillSelections } | null>(null);
+  const [teamResult, setTeamResult] = useState<AxisSolveSnapshot | null>(null);
   const [solveError, setSolveError] = useState("");
 
   useEffect(() => {
@@ -133,7 +143,7 @@ export default function Builds() {
         if (def) setEnemyId(def.id);
       })
       .catch((e) => setErr(String(e)));
-  }, []);
+  }, [savedAxis]);
 
   const savedHeroId = team?.[active]?.heroId ?? "";
   useEffect(() => {
@@ -227,9 +237,6 @@ export default function Builds() {
     }) : []),
     [data, team, soulData]
   );
-  const affixEffect = (ms: (typeof memberStats)[number]) =>
-    ms?.effects.filter((e) => e.source === "装备词条") ?? [];
-
   const teamMods = mergeTeamMods(ctx.mods, stats?.selfMods);
 
   const mainHeroId = team?.[active]?.heroId ?? "";
@@ -258,7 +265,6 @@ export default function Builds() {
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.consume, e.produce]));
 
   const enemy = enemies.find((e) => e.id === enemyId) ?? null;
-  const enemyEls = enemy ? enemyElements(enemy) : [];
   const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
   const targetKey = JSON.stringify([enemyId, enemyLevel, target]);
   const displayedResult = teamResult?.team === team && teamResult.axisKey === axisKey && teamResult.parsed === parsed && teamResult.targetKey === targetKey && teamResult.skillSelections === skillSelections
@@ -294,7 +300,7 @@ export default function Builds() {
       })) : {};
       const partnerSuggestions = suggestionsFor(true);
       const teammateSuggestions = suggestionsFor(false);
-      const out = solveTeam({
+      const input: Omit<TeamSolveInput, "onProgress"> = {
         data,
         petMap,
         petBuildData: petBuildData ?? undefined,
@@ -315,13 +321,20 @@ export default function Builds() {
         grade: team[active].grade,
         beamWidth: 28,
         passes: 2,
-        onProgress: (m) => setSolveMsg(m),
-      });
+      };
+      const run = solveTeamInWorker(input, (message) => setSolveMsg(message));
+      solveRunRef.current = run;
+      const out = await run.promise;
       setTeam(out.team);
       setTeamResult({ score: out.score, heroScore: out.heroScore, petScore: out.petScore, coverage: out.coverage, team: out.team, axisKey, parsed, targetKey, skillSelections });
     } catch (error) {
+      if (error instanceof SolverCancelledError) {
+        toast("已取消计算", "info");
+        return;
+      }
       setSolveError(String(error));
     } finally {
+      solveRunRef.current = null;
       setSolving(false);
       setSolveMsg("");
     }
@@ -376,7 +389,7 @@ export default function Builds() {
     });
   }
 
-  function importTeamToNotes(currentTeam: Member[], currentSkills: HeroSkillsMap, builds: PetBuildData) {
+  async function importTeamToNotes(currentTeam: Member[], currentSkills: HeroSkillsMap, builds: PetBuildData) {
     const team = currentTeam;
     const skillsMap = currentSkills;
     const petBuildData = builds;
@@ -403,10 +416,14 @@ export default function Builds() {
     });
     const notes = [...heroNotes, ...petNotes];
     if (!notes.length) return;
-    if (confirm(`把当前队伍的 ${heroNotes.length} 个角色与 ${petNotes.length} 只奇波作为目标加入精灵笔记？已有笔记不会删除。`)) {
-      appendNotes(notes);
-      alert('已导入精灵笔记。');
-    }
+    const ok = await confirmAction({
+      title: '导入精灵笔记？',
+      message: `把当前队伍的 ${heroNotes.length} 个角色与 ${petNotes.length} 只奇波作为目标加入精灵笔记，已有笔记不会删除。`,
+      confirmLabel: '导入',
+    });
+    if (!ok) return;
+    appendNotes(notes);
+    toast('已导入精灵笔记');
   }
 
   function exportAxis() {
@@ -494,266 +511,37 @@ export default function Builds() {
     return after.total - before.total;
   });
 
-  const renderMember = (m: Member, mi: number, selectionOnly = false) => {
-    const ms = memberStats[mi];
-    const mh = data.heroes.find((h) => h.id === m.heroId);
-            return (
-              <div key={mi} className={`member-card ${mi === active ? "active" : ""}`}>
-                <div className="member-head">
-                  <span className="member-role">{mi === 0 ? "主控" : `队友 ${mi}`}</span>
-                  {!selectionOnly && mi === active && (
-                    <>
-                      {skillsMap[m.heroId]?.avatar && <img className="member-avatar" src={skillsMap[m.heroId].avatar!} alt="" />}
-                      <b>{heroName(m.heroId)}</b>
-                    </>
-                  )}
-                  {(selectionOnly || mi !== active) && <Combobox
-                    className="member-hero"
-                    value={m.heroId}
-                    options={data.heroes.filter((h) => !team.some((other, i) => i !== mi && other.heroId === h.id)).map((h) => ({
-                      value: h.id,
-                      label: heroName(h.id),
-                      icon: skillsMap[h.id]?.avatar ?? null,
-                      hint: PROFESSION_NAMES[h.profession] ?? "",
-                      keywords: PROFESSION_NAMES[h.profession] ?? "",
-                    }))}
-                    onChange={(v) => {
-                      patchMember(mi, { heroId: v, equipment: [null, null, null, null, null], soul: undefined });
-                      if (mi === active) { setAxis([]); setAxisGroups([]); }
-                    }}
-                    emptyLabel="— 未选择 —"
-                    placeholder="选择角色"
-                  />}
-                  {selectionOnly && mainElements.length > 0 && <span className="member-badge">{mainElements.join(" / ")}</span>}
-                </div>
-
-                {!selectionOnly && <>
-                <div className="member-meta">
-                  <label>等级<input type="number" min={1} max={100} value={m.level} onChange={(e) => patchMember(mi, { level: Number(e.target.value) })} /></label>
-                  <span className="grade-label">定弦</span>
-                  <div className="grade-grid">
-                    {(mh?.grades ?? []).map((g) => (
-                      <button
-                        key={g.grade}
-                        type="button"
-                        className={`grade-btn ${m.grade >= g.grade ? "on" : ""}`}
-                        onClick={() => patchMember(mi, { grade: m.grade === g.grade ? 0 : g.grade })}
-                      >
-                        <Term tip={`${g.name}\n${g.description}`}>{g.grade}</Term>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="member-skill-row" role="group" aria-label={`${heroName(m.heroId)}的技能等级`}>
-                  {SKILL_KINDS.map((kind) => {
-                    const skill = skillsMap[m.heroId]?.skills.find((s) => s.kind === kind && !/^被动技能\d+$/.test(s.title));
-                    const rec = skill && selectedSkillLevel(skill, skillSelections[m.heroId]);
-                    return (
-                      <div className="member-skill" key={kind}>
-                        <Term
-                          tip={skill && rec ? `${skill.title} · Lv${rec.level}\n${rec.description}` : skill?.title ?? kind}
-                          content={skill && rec ? <>
-                            <span className="term-title">{skill.title} · Lv{rec.level}</span>
-                            <SkillText text={rec.description} />
-                          </> : undefined}
-                        >
-                          <span className="muted">{kind}</span>
-                        </Term>
-                        <Combobox
-                          className="member-skill-combo"
-                          ariaLabel={`${heroName(m.heroId)} ${kind}${skill ? ` · ${skill.title}` : ""}`}
-                          value={rec ? String(rec.level) : ""}
-                          options={skill?.levels.map((l) => ({
-                            value: String(l.level), label: `Lv${l.level}`, icon: skill.icon,
-                          })) ?? []}
-                          onChange={(v) => skill && changeSkillLevel(m.heroId, skill.id, v)}
-                          placeholder="—"
-                          disabled={!rec || (skill?.levels.length ?? 0) <= 1}
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="soul-row">
-                  <div className="soul-main">
-                    <span className="eq-slot">灵子</span>
-                    <Combobox
-                      className="eq-combo"
-                      value={m.soul?.id ?? ""}
-                      options={(() => {
-                        const prof = h2prof(m.heroId);
-                        return Object.entries(soulData?.items ?? {})
-                          .filter(([, s]) => !s.profession || s.profession === "全职业通用" || s.profession === prof)
-                          .sort((a, b) => b[1].rarity - a[1].rarity || a[1].name.localeCompare(b[1].name, "zh-CN"))
-                          .map(([id, s]) => ({
-                            value: id,
-                            label: s.name,
-                            icon: s.icon,
-                            hint: `${s.rarity}星 · ${s.substat?.name ?? ""}`,
-                            keywords: `${s.rarity}星 ${s.profession ?? ""} ${s.substat?.name ?? ""}`,
-                          }));
-                      })()}
-                      onChange={(v) => setSoul(mi, v)}
-                      emptyLabel="未携带"
-                      placeholder="选择灵子"
-                    />
-                  </div>
-                  {m.soul && soulData?.items[m.soul.id] && (() => {
-                    const soul = soulData.items[m.soul.id];
-                    const sub = soulSubstatValue(soul, m.soul.level);
-                    return (
-                      <div className="soul-meta">
-                        {sub && <span className="soul-chip">{sub.name} {sub.text}</span>}
-                        {soul.skill && (
-                          <Term tip={soulSkillText(soul, m.soul.star)}>
-                            <span className="soul-chip skill">{soul.skill.title} · {m.soul.star} 星</span>
-                          </Term>
-                        )}
-                        <label className="soul-level">等级<input type="number" min={1} max={soul.maxLevel} value={m.soul.level} onChange={(e) => setSoul(mi, m.soul!.id, { level: Number(e.target.value) })} /></label>
-                        <div className="soul-stars" role="group" aria-label="灵子技能星级">
-                          {Array.from({ length: SOUL_MAX_STAR }, (_, i) => i + 1).map((star) => (
-                            <button
-                              key={star}
-                              type="button"
-                              aria-pressed={m.soul!.star >= star}
-                              className={m.soul!.star >= star ? "on" : ""}
-                              onClick={() => setSoul(mi, m.soul!.id, { star })}
-                            >{star}</button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-
-                <div className="eq-grid">
-                  {[1, 2, 3, 4, 5].map((slot) => {
-                    const choice = m.equipment[slot - 1];
-                    const eq = choice ? data.equipment.find((e) => e.id === choice.id) : null;
-                    return (
-                      <div key={slot} className="eq-line">
-                        <div className="eq-main">
-                          <span className="eq-slot">{SLOT_NAMES[slot]}</span>
-                          <Combobox
-                            className="eq-combo"
-                            value={choice?.id ?? ""}
-                            options={equipOptions(slot).map((o) => ({
-                              value: o.id,
-                              label: o.name,
-                              icon: o.icon ?? null,
-                              hint: o.rarityLabel,
-                              keywords: o.attributeNames?.join(" ") ?? "",
-                            }))}
-                            onChange={(v) => setEquip(mi, slot, v)}
-                            emptyLabel="未装备"
-                            placeholder="选择装备"
-                          />
-                        </div>
-                        <div className="eq-sliders">
-                          <label>强化<input type="range" min={0} max={eq?.maxLevel ?? 15} value={choice?.level ?? 0} disabled={!choice} onChange={(e) => patchEquip(mi, slot, { level: Number(e.target.value) })} /><b>{choice?.level ?? 0}</b></label>
-                          <label>品阶<input type="range" min={choice ? 1 : 0} max={eq?.quality.length ?? 5} value={choice?.quality ?? 0} disabled={!choice} onChange={(e) => patchEquip(mi, slot, { quality: Number(e.target.value) })} /><b>{choice?.quality ?? 0}</b></label>
-                          <label>升星<input type="range" min={0} max={eq?.maxStar ?? 6} value={choice?.star ?? 0} disabled={!choice} onChange={(e) => patchEquip(mi, slot, { star: Number(e.target.value) })} /><b>{choice?.star ?? 0}</b></label>
-                        </div>
-                        <div className="eq-detail">
-                          {choice && eq && mh ? (() => {
-                            const mains = computeMainStats(eq, choice, mh.profession);
-                            const offElement = mains.filter((m) => {
-                              const hit = /^([火风地木冰水雷光暗])属性伤害增幅$/.exec(m.name);
-                              return hit && !mainElements.includes(hit[1]);
-                            });
-                            type Tier = { star: number; level: number; desc: string };
-                            const grouped = new Map<string, { name: string; active?: Tier; next?: Tier }>();
-                            for (const ref of eq.entries) {
-                              const def = data.entries.find((x) => x.id === ref.id && x.level === ref.level);
-                              const g = grouped.get(ref.id) ?? { name: def?.name ?? ref.id };
-                              const tier: Tier = { star: ref.star, level: ref.level, desc: def?.description ?? "" };
-                              if (choice.star >= ref.star) {
-                                if (!g.active || ref.star > g.active.star) g.active = tier;
-                              } else if (!g.next || ref.star < g.next.star) {
-                                g.next = tier;
-                              }
-                              grouped.set(ref.id, g);
-                            }
-                            const tiers = [...grouped.values()];
-                            return (
-                              <>
-                                <div className="eq-main-stats">
-                                  {mains.map((m) => `${m.name.replace(/%$/, "")} ${m.ratio ? `${(m.total / 100).toFixed(1)}%` : Math.round(m.total).toLocaleString("zh-CN")}`).join(" · ")}
-                                  {eq.set ? ` · 套装 ${eq.set.name}` : ""}
-                                </div>
-                                {offElement.length > 0 && (
-                                  <div className="eq-warn">
-                                    属性不符：{offElement.map((m) => m.name).join("、")} 对当前主控（{mainElements.join(" / ")}）无效，只作为超限强度等载体；会放弃该属性的其他段。
-                                  </div>
-                                )}
-                                <div className="eq-affixes">
-                                  {tiers.map((g) => {
-                                    const shown = g.active ?? g.next;
-                                    if (!shown) return null;
-                                    const tip = g.active
-                                      ? `当前 Lv${g.active.level}${g.next ? `；升星 ★${g.next.star} → Lv${g.next.level}` : ""}\n${g.active.desc}`
-                                      : `★${g.next!.star} 解锁 Lv${g.next!.level}\n${g.next!.desc}`;
-                                    return (
-                                      <Term key={g.name} tip={tip}>
-                                        <span className={`eq-affix ${g.active ? "on" : "off"}`}>
-                                          {g.name} Lv{shown.level}{g.active ? "" : <small>★{shown.star}</small>}
-                                        </span>
-                                      </Term>
-                                    );
-                                  })}
-                                  {tiers.length === 0 && <span className="muted">无词条</span>}
-                                </div>
-                              </>
-                            );
-                          })() : <span className="muted">未装备 · 选择后显示主属性、升星词条与套装</span>}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="member-footer">
-                  {m.heroId && ms ? (
-                    <>
-                      <div className="member-sets">
-                        {ms.sets.length === 0 && <span className="muted">未装备套装</span>}
-                        {ms.sets.map((s) => (
-                          <div key={s.id} className="member-set">
-                            <Term tip={s.effects.map((e) => `${e.pieces}件：${e.description}`).join("\n")}>
-                              <b>{s.name}</b>
-                            </Term>
-                            {s.effects.map((e) => (
-                              <Term key={e.id} tip={`${s.name} ${e.pieces}件：${e.description}`}>
-                                <span className={`set-piece ${e.active ? "on" : ""}`}>
-                                  {e.pieces}件{e.active ? " ✓" : ""}
-                                </span>
-                              </Term>
-                            ))}
-                          </div>
-                        ))}
-                      </div>
-                      <div className="affix-list">
-                        {affixEffect(ms).length === 0 && <span className="muted">没有装备词条</span>}
-                        {affixEffect(ms).map((e) => (
-                          <Term key={e.name + e.combinedLevel} tip={e.description}>
-                            <span className="affix-chip">
-                              {e.name} <b>Lv{e.combinedLevel}</b>
-                            </span>
-                          </Term>
-                        ))}
-                      </div>
-                    </>
-                  ) : (
-                    <span className="muted">未选择角色</span>
-                  )}
-                </div>
-
-                </>}
-              </div>
-            );
-  };
+  const renderMember = (member: Member, index: number, selectionOnly = false) => (
+    <MemberCard
+      key={index}
+      member={member}
+      index={index}
+      active={index === active}
+      selectionOnly={selectionOnly}
+      data={data}
+      team={team}
+      skillsMap={skillsMap}
+      soulData={soulData}
+      memberStat={memberStats[index] ?? null}
+      mainElements={mainElements}
+      skillSelections={skillSelections}
+      heroName={heroName}
+      h2prof={h2prof}
+      equipOptions={equipOptions}
+      onPatch={patchMember}
+      onHeroChange={(mi, heroId) => {
+        patchMember(mi, { heroId, equipment: [null, null, null, null, null], soul: undefined });
+        if (mi === active) {
+          setAxis([]);
+          setAxisGroups([]);
+        }
+      }}
+      onEquip={setEquip}
+      onEquipPatch={patchEquip}
+      onSoul={setSoul}
+      onSkillLevel={changeSkillLevel}
+    />
+  );
 
   const shownBundles = ctx.bundles.filter((b) => Object.keys(b.attributes).length > 0);
   const selfModCount = stats
@@ -779,7 +567,9 @@ export default function Builds() {
         >
           清空配装
         </button>
-        <button type="button" onClick={() => team && petBuildData && skillsMap && data && importTeamToNotes(team, skillsMap, petBuildData)} disabled={!team?.some(m => m.heroId) || !petBuildData || !skillsMap || !data}>
+        <button type="button" onClick={() => {
+          if (team && petBuildData && skillsMap && data) void importTeamToNotes(team, skillsMap, petBuildData);
+        }} disabled={!team?.some(m => m.heroId) || !petBuildData || !skillsMap || !data}>
           导入精灵笔记
         </button>
       </div>
@@ -792,8 +582,7 @@ export default function Builds() {
         <section className="build-left" id="build-controls" aria-label="求解设置">
           {renderMember(team[active], active, true)}
 
-          <div className="panel">
-            <h3>目标敌人</h3>
+          <Panel title="目标敌人">
             <div className="enemy-row">
               <Combobox
                 className="enemy-combo"
@@ -853,10 +642,9 @@ export default function Builds() {
                 <label>特殊<input type="number" value={target.resistance} onChange={(e) => setTarget((t) => ({ ...t, resistance: Number(e.target.value) }))} /></label>
               </div>
             )}
-          </div>
+          </Panel>
 
-          <div className="panel">
-            <h3>输出轴 · 求最优解</h3>
+          <Panel title="输出轴 · 求最优解">
             <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} heroSkills={heroSkills}
               onChange={setAxis} onGroups={setAxisGroups}
               onExport={exportAxis} onImport={openAxisImport} />
@@ -882,6 +670,11 @@ export default function Builds() {
               <button type="button" onClick={runSolve} disabled={solving || !axisEntries.length}>
                 {solving ? "计算中…" : "搜索最优解"}
               </button>
+              {solving && (
+                <button type="button" onClick={() => solveRunRef.current?.cancel()}>
+                  取消计算
+                </button>
+              )}
             </div>
             <div className="muted" style={{ marginTop: 6 }}>
               {!hero ? "请先选择主控角色。" : axisEntries.length
@@ -906,7 +699,7 @@ export default function Builds() {
                 )}
               </div>
             )}
-          </div>
+          </Panel>
 
         </section>
 
@@ -922,7 +715,7 @@ export default function Builds() {
               const opts = { elements: mainElements, isPartner: i === active };
               const buffs = member.heroId && profile && petBuildData
                 ? petTeamBuffs(pet, opts, { data: petBuildData, profile, build: member.petBuild }) : [];
-              return <PetBuildCard key={i} role={i === active ? "主控" : `队友 ${i}`} hero={heroName(member.heroId)}
+              return <PetBuildCard key={i} role={i === active ? "主控" : `队友 ${i}`}
                 petId={member.pet} pet={pet} options={petOptions} data={petBuildData} build={member.petBuild}
                 objective={sampleComponent} target={opts} buffs={buffs} delta={petDamageDeltas[i]}
                 onPet={(id) => {
@@ -938,8 +731,7 @@ export default function Builds() {
           </div>
 
           <div className="build-summary-row">
-          <div className="panel">
-            <h3>最终面板 · {heroName(team[active].heroId)}</h3>
+          <Panel title={`最终面板 · ${heroName(team[active].heroId)}`}>
             <div className="stat-grid">
               {ATTR_ROWS.map((a) => (
                 <div key={a.id} className="stat-cell">
@@ -954,10 +746,9 @@ export default function Builds() {
             <p className="muted stat-note">
               数值是<b>最终面板</b>：角色等级、好感基础、定弦、装备主属性与词条/套装、灵子和当前生效的队伍增益一起汇总后的总值，不是装备与灵子单独的加成。
             </p>
-          </div>
+          </Panel>
 
-          <div className="panel">
-            <h3>印记供给</h3>
+          <Panel title="印记供给">
             <p className="muted">队友与奇波来源按开场可用计入；主控技能产出请在输出轴里填写。轴按顺序结算，不借未来印记。</p>
             {axisResult && (
               <div className="axis-mark-summary">
@@ -1006,12 +797,11 @@ export default function Builds() {
                 })}
               </ul>
             )}
-          </div>
+          </Panel>
           </div>
 
           {axisResult && axisEntries.length > 0 && (
-            <div className="panel">
-              <h3>输出轴结算 · {Math.round(axisResult.total).toLocaleString("zh-CN")}</h3>
+            <Panel title={`输出轴结算 · ${Math.round(axisResult.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算；失败时标出该段缺哪种印记。总伤只是这套轴的期望，不代表可循环的实战 DPS。</p>
               <div className="axis-result">
                 {axisResult.rows.map((row, i) => <div key={`${row.component.key}:${i}`} className={`axis-result-row ${row.ok ? "" : "bad"}`}>
@@ -1027,11 +817,13 @@ export default function Builds() {
                   </span>
                 </div>)}
               </div>
-            </div>
+            </Panel>
           )}
 
-          <div className="panel">
-            <h3>技能段伤害 <span className="muted" style={{ fontWeight: 400, fontSize: 10 }}>· 随右侧配置实时重算</span></h3>
+          <Panel
+            title="技能段伤害"
+            extra={<span className="muted" style={{ fontWeight: 400, fontSize: 10 }}>· 随右侧配置实时重算</span>}
+          >
             {parsed.map((p) => (
               <div key={p.id} className="skill-block">
                 <div className="skill-head">
@@ -1078,10 +870,9 @@ export default function Builds() {
                 </div>
               </div>
             ))}
-          </div>
+          </Panel>
 
-          <div className="panel">
-            <h3>主控生效增益 · {shownBundles.length + ctx.modEntries.length + selfModCount} 条</h3>
+          <Panel title={`主控生效增益 · ${shownBundles.length + ctx.modEntries.length + selfModCount} 条`}>
             <div className="muted" style={{ marginBottom: 6 }}>
               列出模型计入的来源、属性和单位。条件按满层常驻估算；未确认可叠加的奇波同名增益只算一次。悬停来源可看原文。
             </div>
@@ -1156,7 +947,7 @@ export default function Builds() {
                 </div>
               )}
             </div>
-          </div>
+          </Panel>
         </section>
       </div>
     </>

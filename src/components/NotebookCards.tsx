@@ -2,28 +2,31 @@ import type { ReactNode } from 'react';
 import Combobox from './Combobox';
 import FactorSelect from './FactorSelect';
 import PetCompareHexagon from './PetCompareHexagon';
-import TrackedCardFrame, { type TrackedStatus } from './TrackedCard';
+import TrackedCardFrame, { type CardDragHandle, type TrackedStatus } from './TrackedCard';
 import eggs from '../data/pity-eggs.json';
-import { TALENT_BY_ID, petImage, talents } from '../logic';
-import { PROFESSION_NAMES, SLOT_NAMES, type HeroSkillsMap, type LoadoutData } from '../logic/loadout';
-import { factorFamily, factorIndex, mutableFactors, type FactorDef, type PetBuildData } from '../logic/petBuild';
-import type { SoulessenceData } from '../logic/soulessence';
-import type { PetSkillsMap } from '../logic/team';
-import { blankHeroGoal, blankPetGoal, changeNote, numericGap, removeNote, type HeroGoal, type Note, type PetGoal } from '../notebook';
+import { petImage, talents, TALENT_BY_ID } from '../logic';
+import { PROFESSION_NAMES, SLOT_NAMES } from '../logic/loadout';
+import { factorFamily, factorIndex, mutableFactors, type FactorDef } from '../logic/petBuild';
+import {
+  blankHeroGoal,
+  blankPetGoal,
+  changeNote,
+  removeNote,
+  type HeroGoal,
+  type Note,
+  type PetGoal,
+} from '../notebook';
+import {
+  heroGoalGaps,
+  heroGoalSkills,
+  petGoalGaps,
+  type NotebookData,
+} from '../logic/notebookGoals';
 
-export interface NotebookData {
-  loadout: LoadoutData;
-  heroes: HeroSkillsMap;
-  pets: PetSkillsMap;
-  cultivation: PetBuildData;
-  souls: SoulessenceData;
-}
+export type { NotebookData };
 
-const GRADES = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS'] as const;
-const gradeRank = (grade: string) => GRADES.indexOf(grade as typeof GRADES[number]);
-
-function NoteCard({ id, title, status, children }: { id: string; title: string; status: TrackedStatus; children: ReactNode }) {
-  return <TrackedCardFrame title={title} status={status} onRemove={() => removeNote(id)} className="notebook-card">
+function NoteCard({ id, title, status, children, dragHandle }: { id: string; title: string; status: TrackedStatus; children: ReactNode; dragHandle?: CardDragHandle }) {
+  return <TrackedCardFrame title={title} status={status} onRemove={() => removeNote(id)} className="notebook-card" dragHandle={dragHandle}>
     {children}
   </TrackedCardFrame>;
 }
@@ -57,80 +60,15 @@ function Gap({ rows, hasTarget }: { rows: (string | null)[]; hasTarget: boolean 
   </div>;
 }
 
-/**
- * 奇波目标与当前的差距。卡片状态和顶部「已毕业奇波」统计共用这一份判断，
- * 保证两边对「已达成」的口径一致。
- */
-export function petGoalGaps(
-  note: Extract<Note, { kind: 'pet' }>,
-  { cultivation, pets }: NotebookData
-) {
-  const index = factorIndex(cultivation);
-  const gradesOf = (goal: PetGoal) => goal.grades ?? {};
-  const gradeGaps = cultivation.axes.flatMap(a => {
-    const current = gradesOf(note.current)[a.id] ?? '';
-    const target = gradesOf(note.target)[a.id] ?? '';
-    if (!target) return [];
-    if (!current) return [`${a.name}评级待填写（目标 ${target}）`];
-    return gradeRank(target) > gradeRank(current) ? [`${a.name}评级差 ${gradeRank(target) - gradeRank(current)} 档`] : [];
-  });
-  const rows = [
-    numericGap('等级', note.current.level, note.target.level),
-    ...(note.target.shiny && note.target.shiny !== note.current.shiny ? [note.target.shiny === 'yes' ? '需要闪光个体' : '需确认非闪光'] : []),
-    ...gradeGaps,
-    ...cultivation.axes.flatMap(a => [numericGap(a.name, note.current.stats[a.id] ?? '', note.target.stats[a.id] ?? ''), numericGap(`${a.name}潜能`, note.current.potentials[a.id] ?? '', note.target.potentials[a.id] ?? '')]),
-    ...note.target.factors.flatMap((id, i) => id && !note.current.factors.includes(id) ? [`缺因子 ${index.get(id)?.name ?? `#${i + 1}`}`] : []),
-    ...(note.target.work ? [
-      numericGap('家园资质', note.current.work?.score ?? '', note.target.work.score),
-      note.target.work.talent && note.current.work?.talent !== note.target.work.talent ? `缺天赋 ${TALENT_BY_ID.get(note.target.work.talent)?.name ?? note.target.work.talent}` : numericGap('家园天赋等级', note.current.work?.level ?? '', note.target.work.level),
-    ] : []),
-  ];
-  const hasTarget = !!(note.target.level || note.target.shiny || cultivation.axes.some(({ id }) => gradesOf(note.target)[id] || note.target.stats[id] || note.target.potentials[id]) || note.target.factors.some(Boolean) || note.target.work?.score || note.target.work?.talent || note.target.work?.level);
-  return { gaps: rows.filter((x): x is string => !!x), hasTarget: !!pets[note.petId] && hasTarget };
-}
-
-const HERO_SKILL_KINDS = /^(普攻|星鸣技|星决技|星携技|天赋技)$/;
-
-export function heroGoalSkills(heroId: string, data: Pick<NotebookData, 'heroes'>) {
-  return data.heroes[heroId]?.skills.filter(s => HERO_SKILL_KINDS.test(s.kind) && !/^被动技能\d+$/.test(s.title)) ?? [];
-}
-
-/** 角色目标与当前的差距；与「已毕业角色」统计共用。 */
-export function heroGoalGaps(
-  note: Extract<Note, { kind: 'hero' }>,
-  data: NotebookData
-) {
-  const { loadout, souls } = data;
-  const skills = heroGoalSkills(note.heroId, data);
-  const gearGap = note.target.equipment.flatMap((goal, i) => {
-    if (!goal) return [];
-    const current = note.current.equipment[i];
-    const name = loadout.equipment.find(x => x.id === goal.id)?.name ?? SLOT_NAMES[i + 1];
-    return current?.id === goal.id ? [numericGap(`${name}强化`, String(current.level), String(goal.level)), numericGap(`${name}升星`, String(current.star), String(goal.star)), numericGap(`${name}品阶`, String(current.quality), String(goal.quality))] : [`缺装备 ${name}`];
-  });
-  const soul = note.target.soul;
-  const soulName = soul ? souls.items[soul.id]?.name ?? '灵子' : '';
-  const currSoul = note.current.soul;
-  const rows = [
-    numericGap('角色等级', note.current.level, note.target.level),
-    numericGap('定弦', note.current.grade, note.target.grade),
-    ...Object.entries(note.target.skills).map(([id, level]) => numericGap(skills.find(s => s.id === id)?.kind ?? `技能 ${id}`, note.current.skills[id] ?? '', level)),
-    ...gearGap,
-    ...(soul ? currSoul?.id === soul.id ? [numericGap(`${soulName}等级`, String(currSoul.level), String(soul.level)), numericGap(`${soulName}升星`, String(currSoul.star), String(soul.star))] : [`缺灵子 ${soulName}`] : []),
-  ];
-  const hasTarget = !!(note.target.level || note.target.grade || Object.values(note.target.skills).some(Boolean) || soul || note.target.equipment.some(Boolean));
-  return { gaps: rows.filter((x): x is string => !!x), hasTarget: loadout.heroes.some(h => h.id === note.heroId) && hasTarget };
-}
-
 export const pityEggs = eggs;
 
-export function EggNote({ note }: { note: Extract<Note, { kind: 'egg' }> }) {
+export function EggNote({ note, dragHandle }: { note: Extract<Note, { kind: 'egg' }>; dragHandle?: CardDragHandle }) {
   const egg = eggs.find(e => e.id === note.eggId);
   // 第 6 次必定出，所以记录到 5 次就已经是保底状态。
   const cap = egg ? Math.max(0, egg.limit - 1) : 0;
   const atPity = !!egg && note.attempts >= cap;
   const setAttempts = (attempts: number) => changeNote({ ...note, attempts: Math.max(0, Math.min(cap, Math.trunc(attempts) || 0)) });
-  return <NoteCard id={note.id} title="孵蛋记录" status={{ label: !egg ? '未选择' : atPity ? '已保底' : '未保底', ok: atPity, idle: !egg }}>
+  return <NoteCard id={note.id} title="孵蛋记录" status={{ label: !egg ? '未选择' : atPity ? '已保底' : '未保底', ok: atPity, idle: !egg }} dragHandle={dragHandle}>
     <Combobox ariaLabel="保底蛋" value={note.eggId} placeholder="选择保底蛋" emptyLabel="未选择" options={eggs.map(e => ({ value: e.id, label: e.name, hint: e.target, icon: petImage(e.petId) }))}
       onChange={eggId => changeNote({ ...note, eggId, attempts: 0 })} />
     {egg && <>
@@ -147,7 +85,7 @@ export function EggNote({ note }: { note: Extract<Note, { kind: 'egg' }> }) {
   </NoteCard>;
 }
 
-export function PetNote({ note, data }: { note: Extract<Note, { kind: 'pet' }>; data: NotebookData }) {
+export function PetNote({ note, data, dragHandle }: { note: Extract<Note, { kind: 'pet' }>; data: NotebookData; dragHandle?: CardDragHandle }) {
   const { cultivation, pets } = data;
   const profile = cultivation.pets[note.petId];
   const index = factorIndex(cultivation);
@@ -156,14 +94,10 @@ export function PetNote({ note, data }: { note: Extract<Note, { kind: 'pet' }>; 
   const special = cultivation.factors.filter(f => f.rarity === 6);
   const poolFor = (goal: PetGoal, i: number): FactorDef[] => i === 0 ? innate : i === 1 && goal.shiny === 'yes' ? special : learned;
   const patch = (phase: typeof phases[number], next: Partial<PetGoal>) => changeNote({ ...note, [phase]: { ...note[phase], ...next } });
-  const gradesOf = (goal: PetGoal) => goal.grades ?? {};
   const { gaps: changes, hasTarget } = petGoalGaps(note, data);
   const status: TrackedStatus = { label: hasTarget ? (changes.length ? '未达成' : '已达成') : '未设定', ok: hasTarget && !changes.length, idle: !hasTarget };
   const values = (goal: PetGoal) => Object.fromEntries(Object.entries(goal.stats).filter(([, v]) => v !== '').map(([id, v]) => [id, Number(v)]));
-  const gradeSelect = (phase: typeof phases[number], id: string, label: string) => <Combobox ariaLabel={label} value={gradesOf(note[phase])[id] ?? ''} emptyLabel="未选择"
-    options={GRADES.map(g => ({ value: g, label: g }))}
-    onChange={v => patch(phase, { grades: { ...gradesOf(note[phase]), [id]: v } })} />;
-  return <NoteCard id={note.id} title="奇波培养目标" status={status}>
+  return <NoteCard id={note.id} title="奇波培养目标" status={status} dragHandle={dragHandle}>
     <Combobox ariaLabel="目标奇波" value={note.petId} placeholder="选择奇波" emptyLabel="未选择" options={Object.entries(pets).map(([id, p]) => ({ value: id, label: p.name, hint: p.element, icon: petImage(id) }))}
       onChange={petId => changeNote({ ...note, petId, current: blankPetGoal(), target: blankPetGoal() })} />
     {note.petId && <>
@@ -182,25 +116,21 @@ export function PetNote({ note, data }: { note: Extract<Note, { kind: 'pet' }>; 
       </Compare>
       <div className="note-six">
         <PetCompareHexagon axes={cultivation.axes} current={values(note.current)} target={values(note.target)} />
-        <div className="note-grades" aria-label="六维评级">
-          <div className="note-grade-head"><span>维度</span><span>当前评级</span><span>目标评级</span></div>
-          {cultivation.axes.map(a => <div className="note-grade-row" key={a.id}>
-            <span>{a.name}</span>
-            {gradeSelect('current', a.id, `当前${a.name}评级`)}
-            {gradeSelect('target', a.id, `目标${a.name}评级`)}
-          </div>)}
-        </div>
       </div>
-      <p className="muted note-grade-hint">评级是游戏内潜能训练的 F–SSS 档位，面板数值本身无法反推出评级。</p>
       <Compare title="六维数值">
         {cultivation.axes.map(({ id, name }) => <CompareRow key={id} label={name}
           current={<Numeric label={`当前${name}`} value={note.current.stats[id] ?? ''} step={id === '7' ? .01 : 1} onChange={v => patch('current', { stats: { ...note.current.stats, [id]: v } })} />}
           target={<Numeric label={`目标${name}`} value={note.target.stats[id] ?? ''} step={id === '7' ? .01 : 1} onChange={v => patch('target', { stats: { ...note.target.stats, [id]: v } })} />} />)}
       </Compare>
-      <details><summary>潜能（1–9）</summary><Compare title="维度">{cultivation.axes.map(({ id, name }) => <CompareRow key={id} label={name}
-        current={<Numeric label={`当前${name}潜能`} min={1} max={9} value={note.current.potentials[id] ?? ''} onChange={v => patch('current', { potentials: { ...note.current.potentials, [id]: v } })} />}
-        target={<Numeric label={`目标${name}潜能`} min={1} max={9} value={note.target.potentials[id] ?? ''} onChange={v => patch('target', { potentials: { ...note.target.potentials, [id]: v } })} />} />)}</Compare></details>
-      <details><summary>8 个因子 · 当前 / 目标</summary><Compare title="因子槽">{Array.from({ length: 8 }, (_, i) => {
+      <div className="note-block">
+        <h4>潜能（1–9）</h4>
+        <Compare title="维度">{cultivation.axes.map(({ id, name }) => <CompareRow key={id} label={name}
+          current={<Numeric label={`当前${name}潜能`} min={1} max={9} value={note.current.potentials[id] ?? ''} onChange={v => patch('current', { potentials: { ...note.current.potentials, [id]: v } })} />}
+          target={<Numeric label={`目标${name}潜能`} min={1} max={9} value={note.target.potentials[id] ?? ''} onChange={v => patch('target', { potentials: { ...note.target.potentials, [id]: v } })} />} />)}</Compare>
+      </div>
+      <div className="note-block">
+        <h4>8 个因子 · 当前 / 目标</h4>
+        <Compare title="因子槽">{Array.from({ length: 8 }, (_, i) => {
         const control = (phase: typeof phases[number]) => {
           const goal = note[phase];
           return <FactorSelect value={goal.factors[i]} factors={poolFor(goal, i)} placeholder={i === 0 ? '先天' : i === 1 && goal.shiny === 'yes' ? '闪光' : '后天'} title={`${phaseLabel[phase]}因子 ${i + 1}`}
@@ -211,7 +141,8 @@ export function PetNote({ note, data }: { note: Extract<Note, { kind: 'pet' }>; 
             })} onChange={v => patch(phase, { factors: goal.factors.map((id, j) => j === i ? v : id) })} />;
         };
         return <CompareRow key={i} label={`槽 ${i + 1}`} current={control('current')} target={control('target')} />;
-      })}</Compare></details>
+      })}</Compare>
+      </div>
       {note.target.work && <Compare title="家园目标">
         {(['score', 'talent', 'level'] as const).map((key, i) => {
           const label = ['资质', '天赋', '天赋等级'][i];
@@ -224,16 +155,15 @@ export function PetNote({ note, data }: { note: Extract<Note, { kind: 'pet' }>; 
   </NoteCard>;
 }
 
-export function HeroNote({ note, data }: { note: Extract<Note, { kind: 'hero' }>; data: NotebookData }) {
+export function HeroNote({ note, data, dragHandle }: { note: Extract<Note, { kind: 'hero' }>; data: NotebookData; dragHandle?: CardDragHandle }) {
   const { heroes, loadout, souls } = data;
   const hero = loadout.heroes.find(h => h.id === note.heroId);
-  const soul = note.target.soul;
   const skills = heroGoalSkills(note.heroId, data);
   const patch = (phase: typeof phases[number], next: Partial<HeroGoal>) => changeNote({ ...note, [phase]: { ...note[phase], ...next } });
   const { gaps, hasTarget } = heroGoalGaps(note, data);
   const status: TrackedStatus = { label: hasTarget ? (gaps.length ? '未达成' : '已达成') : '未设定', ok: hasTarget && !gaps.length, idle: !hasTarget };
   const levelControl = (phase: typeof phases[number], key: 'level' | 'grade', label: string, min: number, max: number) => <Numeric label={`${phaseLabel[phase]}${label}`} min={min} max={max} value={note[phase][key]} onChange={v => patch(phase, { [key]: v })} />;
-  return <NoteCard id={note.id} title="角色培养目标" status={status}>
+  return <NoteCard id={note.id} title="角色培养目标" status={status} dragHandle={dragHandle}>
     <Combobox ariaLabel="目标角色" value={note.heroId} placeholder="选择角色" emptyLabel="未选择" options={loadout.heroes.map(h => ({ value: h.id, label: h.name, icon: heroes[h.id]?.avatar, hint: PROFESSION_NAMES[h.profession] }))}
       onChange={heroId => changeNote({ ...note, heroId, current: blankHeroGoal(), target: blankHeroGoal() })} />
     {hero && <>
@@ -246,7 +176,9 @@ export function HeroNote({ note, data }: { note: Extract<Note, { kind: 'hero' }>
           return <CompareRow key={s.id} label={s.kind} current={control('current')} target={control('target')} />;
         })}
       </Compare>
-      <details open={!!soul || note.target.equipment.some(Boolean) || undefined}><summary>灵子与装备 · 当前 / 目标</summary><Compare title="配置">
+      <div className="note-block">
+        <h4>灵子与装备 · 当前 / 目标</h4>
+        <Compare title="配置">
         {Array.from({ length: 6 }, (_, slot) => {
           const control = (phase: typeof phases[number]) => {
             const goal = note[phase];
@@ -277,7 +209,8 @@ export function HeroNote({ note, data }: { note: Extract<Note, { kind: 'hero' }>
           };
           return <CompareRow key={slot} label={slot ? SLOT_NAMES[slot] : '灵子'} current={control('current')} target={control('target')} />;
         })}
-      </Compare></details>
+        </Compare>
+      </div>
       <Gap rows={gaps} hasTarget={hasTarget} />
     </>}
   </NoteCard>;

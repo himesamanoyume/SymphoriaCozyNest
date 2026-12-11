@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFloatingMenu } from './useFloatingMenu';
+import { useDismiss } from '../hooks/useDismiss';
 import { factorFamily, type FactorDef } from '../logic/petBuild';
 
 const stars = (rarity: number) => Math.max(1, Math.min(4, rarity - 2));
@@ -38,18 +39,15 @@ export default function FactorSelect({ value, factors, onChange, placeholder, ca
   useFloatingMenu(open, ref, panelRef);
   const selected = factors.find((f) => f.id === value) ?? null;
 
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (!ref.current?.contains(target) && !panelRef.current?.contains(target)) {
-        setOpen(false);
-        setQuery('');
-      }
-    };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, [open]);
+  useDismiss(
+    open,
+    () => [ref.current, panelRef.current],
+    () => {
+      setOpen(false);
+      setQuery('');
+    },
+    { event: 'mousedown' },
+  );
 
   useEffect(() => {
     if (!open) return;

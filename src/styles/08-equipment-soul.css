@@ -1,0 +1,69 @@
+/* ---------- 装备详情 ---------- */
+.eq-detail { display: grid; gap: 3px; padding: 1px 0 1px 33px; font-size: 9.5px; color: var(--fg-faint); }
+.eq-main-stats { color: var(--fg-soft); line-height: 1.4; }
+.eq-affixes { display: flex; flex-wrap: wrap; gap: 4px; }
+.eq-affix { display: inline-flex; align-items: baseline; gap: 3px; padding: 0 5px; border: 1px solid var(--border); border-radius: 99px; font-size: 9px; }
+.eq-affix.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.eq-affix.off { opacity: .45; }
+.eq-affix small { color: var(--fg-faint); font-size: 8px; }
+.term-title { display: block; margin-bottom: 3px; color: var(--accent); font-weight: 700; }
+.term-tip-fixed { position: fixed; right: auto; bottom: auto; z-index: 9999; max-height: 240px; overflow: auto; transform: none; }
+.term-tip-fixed.is-pinned { pointer-events: auto; user-select: text; cursor: auto; border-color: var(--accent); box-shadow: var(--shadow), 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+.auto-term-tip { pointer-events: none; }
+::highlight(auto-term) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.term.is-pinned { color: var(--accent); }
+.term-tip-fixed.is-above { transform: translateY(-100%); }
+.skill-text-fire { color: #c44937; }
+.skill-text-wind { color: #20845f; }
+.skill-text-earth { color: #946327; }
+.skill-text-wood { color: #568027; }
+.skill-text-ice { color: #217a8e; }
+.skill-text-water { color: #3069b6; }
+.skill-text-thunder { color: #804ac1; }
+.skill-text-light { color: #8b650c; }
+.skill-text-dark { color: #8f4582; }
+.skill-text-neutral { color: var(--fg-soft); }
+[data-theme="dark"] .skill-text-fire { color: #ff8e7c; }
+[data-theme="dark"] .skill-text-wind { color: #68dbab; }
+[data-theme="dark"] .skill-text-earth { color: #e6b67e; }
+[data-theme="dark"] .skill-text-wood { color: #afd573; }
+[data-theme="dark"] .skill-text-ice { color: #80dfec; }
+[data-theme="dark"] .skill-text-water { color: #83b7ff; }
+[data-theme="dark"] .skill-text-thunder { color: #ca9cff; }
+[data-theme="dark"] .skill-text-light { color: #f6d578; }
+[data-theme="dark"] .skill-text-dark { color: #eaa1d7; }
+@media (max-width: 560px) { .term-tip-fixed { left: 8px !important; width: calc(100vw - 16px) !important; max-width: none; right: auto; } }
+.eq-warn { color: var(--warning); font-size: 9px; line-height: 1.45; }
+.combat-label.ok { color: var(--ok); border-color: var(--ok); }
+.combat-label.warn { color: var(--warn); border-color: var(--warn); }
+.chip.lv-1 { background: var(--info-soft); color: var(--info); }
+.chip.lv-2 { background: var(--violet-soft); color: var(--violet); }
+.chip.lv-3 { background: var(--accent-soft); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent); }
+.lv-1 { color: var(--info); }
+.lv-2 { color: var(--violet); }
+.lv-3 { color: var(--accent); }
+
+/* ---------- 灵子 ---------- */
+.soul-row { display: grid; gap: 4px; padding-top: 4px; }
+.soul-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding-left: 33px; font-size: 9.5px; color: var(--fg-faint); }
+.soul-chip { background: var(--bg-soft); border: 1px solid var(--border-soft); border-radius: 6px; padding: 1px 6px; color: var(--fg-soft); white-space: nowrap; }
+.soul-chip.skill { border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--accent); }
+.soul-level { display: flex; align-items: center; gap: 3px; }
+.soul-level input { width: 48px; }
+.soul-stars { display: flex; gap: 2px; }
+.soul-stars button { width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--border); background: transparent; color: var(--fg-faint); font-size: 9.5px; padding: 0; cursor: pointer; }
+.soul-stars button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.soul-main { display: flex; align-items: center; gap: 6px; }
+.soul-row .eq-combo { flex: 1 1 auto; min-width: 0; }
+.soul-level input {
+  width: 52px; padding: 2px 5px; border: 1px solid var(--border); border-radius: 5px;
+  background: var(--bg-soft); color: var(--fg); font-size: 11px; text-align: right;
+}
+.soul-level input:focus { outline: none; border-color: var(--accent); }
+.soul-level input::-webkit-outer-spin-button, .soul-level input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.soul-level input { -moz-appearance: textfield; appearance: textfield; }
+.picker-add { color: var(--accent); font-weight: 700; font-size: 13px; line-height: 1; }

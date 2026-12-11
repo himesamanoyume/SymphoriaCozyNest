@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFloatingMenu } from "./useFloatingMenu";
+import { useDismiss } from "../hooks/useDismiss";
 
 export interface ComboOption {
   value: string;
@@ -62,18 +63,10 @@ export default function Combobox({
     return !q && emptyLabel ? [{ value: "", label: emptyLabel, icon: null, hint: "" }, ...base] : base;
   }, [options, query, emptyLabel]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (!wrapRef.current?.contains(target) && !panelRef.current?.contains(target)) {
-        setOpen(false);
-        setQuery("");
-      }
-    };
-    document.addEventListener("pointerdown", onDoc);
-    return () => document.removeEventListener("pointerdown", onDoc);
-  }, [open]);
+  useDismiss(open, () => [wrapRef.current, panelRef.current], () => {
+    setOpen(false);
+    setQuery("");
+  });
 
   useEffect(() => {
     setActiveIndex(0);

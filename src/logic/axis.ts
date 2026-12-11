@@ -58,7 +58,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     if (typeof g.id !== 'string' || typeof g.name !== 'string') continue;
     groups.push({
       id: g.id,
-      name: g.name,
+      name: g.name.trim() || '伤害组',
       description: typeof g.description === 'string' ? g.description : '',
       color: typeof g.color === 'string' && g.color ? g.color : AXIS_GROUP_COLORS[groups.length % AXIS_GROUP_COLORS.length],
     });
@@ -69,23 +69,124 @@ export function parseAxisShare(value: unknown): AxisShare | null {
   return { version: 1, heroId: data.heroId, heroName: typeof data.heroName === 'string' ? data.heroName : undefined, skillLevels, segments, groups };
 }
 
-const AXIS_STORAGE_KEY = 'symphoria.axis.v1';
-
-export function readAxisShare(): AxisShare | null {
-  try {
-    const raw = localStorage.getItem(AXIS_STORAGE_KEY);
-    return raw ? parseAxisShare(JSON.parse(raw)) : null;
-  } catch {
-    return null;
-  }
+/** 把选中的段收进组；组落在最早被选中的那一段原来的位置。 */
+export function groupSegmentsAtEarliest(
+  segments: AxisSegmentState[],
+  ids: Iterable<string>,
+  groupId: string
+): AxisSegmentState[] | null {
+  const set = new Set(ids);
+  const first = segments.findIndex(s => set.has(s.id));
+  if (first < 0) return null;
+  const before = segments.slice(0, first).filter(s => !set.has(s.id)).length;
+  const block = segments.filter(s => set.has(s.id)).map(s => ({ ...s, groupId }));
+  const next = segments.filter(s => !set.has(s.id));
+  next.splice(before, 0, ...block);
+  return next;
 }
 
-export function saveAxisShare(share: AxisShare): void {
-  try {
-    localStorage.setItem(AXIS_STORAGE_KEY, JSON.stringify(share));
-  } catch {
-    /* 存储被禁用时不影响页面 */
-  }
+/** 整组换位；目标是另一个组或某个未分组段。目标是组内段时按整组边界落位，不劈开目标组。 */
+export function moveGroupRun(
+  segments: AxisSegmentState[],
+  groupId: string,
+  targetGroupId: string | null,
+  targetSegmentId: string | null,
+  before: boolean
+): AxisSegmentState[] | null {
+  const ids = new Set(segments.filter(s => s.groupId === groupId).map(s => s.id));
+  if (!ids.size) return null;
+  const block = segments.filter(s => ids.has(s.id));
+  const rest = segments.filter(s => !ids.has(s.id));
+  const anchor = targetGroupId
+    ? new Set(segments.filter(s => s.groupId === targetGroupId).map(s => s.id))
+    : new Set(targetSegmentId ? [targetSegmentId] : []);
+  if (!anchor.size) return null;
+  const hits = rest.map((s, i) => anchor.has(s.id) ? i : -1).filter(i => i >= 0);
+  if (!hits.length) return null;
+  const insert = before ? hits[0] : hits[hits.length - 1] + 1;
+  const next = [...rest];
+  next.splice(insert, 0, ...block);
+  return next;
+}
+
+/** 把一组伤害段移动到目标段前/后，可同时指定新的组归属。 */
+export function moveSegments(
+  segments: AxisSegmentState[],
+  ids: Iterable<string>,
+  targetId: string,
+  before: boolean,
+  groupId: string | null
+): AxisSegmentState[] | null {
+  const set = new Set(ids);
+  if (set.has(targetId)) return null;
+  const block = segments.filter(s => set.has(s.id)).map(s => ({ ...s, groupId }));
+  if (!block.length) return null;
+  const rest = segments.filter(s => !set.has(s.id));
+  const target = rest.findIndex(s => s.id === targetId);
+  if (target < 0) return null;
+  const next = [...rest];
+  next.splice(before ? target : target + 1, 0, ...block);
+  return next;
+}
+
+/** 把伤害段移到最上/最下；groupOf 为 null 表示顺带移出组。 */
+export function moveSegmentsToEdge(
+  segments: AxisSegmentState[],
+  ids: Iterable<string>,
+  where: 'top' | 'end',
+  groupOf: string | null = null
+): AxisSegmentState[] | null {
+  const set = new Set(ids);
+  const block = segments.filter(s => set.has(s.id)).map(s => ({ ...s, groupId: groupOf }));
+  if (!block.length) return null;
+  const rest = segments.filter(s => !set.has(s.id));
+  return where === 'top' ? [...block, ...rest] : [...rest, ...block];
+}
+
+/** 把伤害段加入现有组，放在该组最后一段之后。 */
+export function joinSegmentsToGroup(
+  segments: AxisSegmentState[],
+  ids: Iterable<string>,
+  groupId: string
+): AxisSegmentState[] | null {
+  const set = new Set(ids);
+  const block = segments.filter(s => set.has(s.id)).map(s => ({ ...s, groupId }));
+  if (!block.length) return null;
+  const rest = segments.filter(s => !set.has(s.id));
+  const indices = rest.map((s, i) => s.groupId === groupId ? i : -1).filter(i => i >= 0);
+  const insert = indices.length ? indices[indices.length - 1] + 1 : rest.length;
+  const next = [...rest];
+  next.splice(insert, 0, ...block);
+  return next;
+}
+
+/** 拖到某个未分组段旁边并新建组：目标段一起收进新组。 */
+export function mergeSegmentsIntoNewGroup(
+  segments: AxisSegmentState[],
+  ids: Iterable<string>,
+  targetId: string,
+  before: boolean,
+  groupId: string
+): AxisSegmentState[] | null {
+  const set = new Set(ids);
+  const block = segments.filter(s => set.has(s.id)).map(s => ({ ...s, groupId }));
+  const rest = segments.filter(s => !set.has(s.id)).map(s => s.id === targetId ? { ...s, groupId } : s);
+  const target = rest.findIndex(s => s.id === targetId);
+  if (target < 0) return null;
+  rest.splice(before ? target : target + 1, 0, ...block);
+  return rest;
+}
+
+export function moveGroupRunToEdge(
+  segments: AxisSegmentState[],
+  groupId: string,
+  where: 'top' | 'end'
+): AxisSegmentState[] | null {
+  const ids = new Set(segments.filter(s => s.groupId === groupId).map(s => s.id));
+  if (!ids.size) return null;
+  const block = segments.filter(s => ids.has(s.id));
+  const rest = segments.filter(s => !ids.has(s.id));
+  return where === 'top' ? [...block, ...rest] : [...rest, ...block];
 }
 
 export interface AxisEntry {

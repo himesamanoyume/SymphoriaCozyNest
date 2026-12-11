@@ -11,11 +11,11 @@ import { petSkillText } from '../logic/petBuild';
 import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
 import { appliesTo, parseBuffText, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
 import { parseTeamMods } from '../logic/teamSolve';
+import { NumberField } from '../ui/NumberField';
 import type { DamageComponent } from '../logic/skills';
 
 interface Props {
   role: string;
-  hero: string;
   petId: string | null;
   pet?: PetSkillData;
   options: ComboOption[];
@@ -34,7 +34,7 @@ const fmtDelta = (id: string, value: number) =>
     ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2, signDisplay: "exceptZero" })}%`
     : Math.round(value).toLocaleString("zh-CN", { signDisplay: "exceptZero" });
 
-export default function PetBuildCard({ role, hero, petId, pet, options, data, build, target, buffs, delta, onPet, onBuild }: Props) {
+export default function PetBuildCard({ role, petId, pet, options, data, build, target, buffs, delta, onPet, onBuild }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
@@ -106,7 +106,14 @@ export default function PetBuildCard({ role, hero, petId, pet, options, data, bu
     {pet && delta !== null && <p className="pet-note">当前输出轴期望：{delta === 0 ? "无直接增伤" : `${delta.toLocaleString("zh-CN", { signDisplay: "exceptZero" })}（比不带该奇波）`}</p>}
     {pet && profile && current && data && index && panel && <>
       <div className="pet-build-controls">
-        <label>等级 <input type="number" min={1} max={profile.maxLevel ?? 100} value={current.level} onChange={(e) => onBuild({ ...current, level: Number(e.target.value) })} /></label>
+        <NumberField
+          label="等级"
+          ariaLabel="奇波等级"
+          min={1}
+          max={profile.maxLevel ?? 100}
+          value={current.level}
+          onChange={(v) => onBuild({ ...current, level: Number(v) })}
+        />
         <button
           type="button"
           className="pet-shiny-toggle"

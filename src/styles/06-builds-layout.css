@@ -1,0 +1,86 @@
+/* ---------- 目标敌人 ---------- */
+.enemy-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.enemy-combo { flex: 1 1 200px; min-width: 0; }
+.enemy-level { display: flex; flex-direction: column; gap: 3px; font-size: 10px; color: var(--fg-faint); }
+.enemy-level input {
+  width: 78px; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--bg-soft); font-size: 12px; text-align: right;
+}
+.enemy-meta {
+  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center;
+  margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border-soft);
+  font-size: 10.5px; color: var(--fg-soft);
+}
+.enemy-presets { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+.enemy-presets button {
+  font: inherit; font-size: 9.5px; padding: 1px 6px; border-radius: 99px;
+  border: 1px solid var(--border); background: var(--bg-soft); color: var(--fg-faint); cursor: pointer;
+}
+.enemy-presets button.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* ---------- 布局：右侧顶部三人行 ---------- */
+.team-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; align-items: stretch; }
+.pet-cards-row { align-items: stretch; }
+.pet-build-card { display: flex; flex-direction: column; gap: 7px; }
+.pet-build-card p { margin: 0; }
+.pet-build-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; font-size: 12px; }
+.pet-build-controls input[type="number"] { width: 5em; height: 26px; padding: 0 5px; }
+.pet-build-controls input[type="number"], .pet-six-row input { max-width: 100%; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-soft); color: var(--fg); }
+.pet-six { display: grid; grid-template-columns: 46% minmax(0, 1fr); gap: 5px; align-items: center; }
+.pet-six-chart { min-width: 0; }
+.pet-hexagon { width: 100%; height: auto; display: block; }
+.pet-six-rows { display: grid; gap: 2px; min-width: 0; }
+.pet-six-head, .pet-six-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 30px; gap: 2px; align-items: center; padding: 2px 3px; border-radius: 4px; font-size: 10px; }
+.pet-six-head { font-size: 8.5px; color: var(--fg-faint); padding-bottom: 0; }
+.pet-six-head span:nth-child(2), .pet-six-head span:nth-child(3) { text-align: right; }
+.pet-six-row.on { background: var(--accent-soft); }
+.pet-six-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-soft); }
+.pet-six-row > b { font-family: var(--mono); color: var(--accent); font-size: 10.5px; text-align: right; }
+.pet-six-row > label { display: flex; justify-content: flex-end; }
+.pet-six-row input { width: 100%; padding: 1px 2px; font-size: 9px; text-align: right; }
+
+/* 因子选择器：固定高度，点开是带完整效果的候选列表 */
+.fx-select { position: relative; min-width: 0; }
+.fx-tile {
+  display: flex; align-items: center; gap: 5px; width: 100%; height: 31px;
+  padding: 2px 6px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--bg-soft); color: var(--fg); font-size: 10.5px; cursor: pointer; text-align: left;
+}
+.fx-tile:hover, .fx-tile.is-open { border-color: var(--accent); }
+.fx-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-caret { flex: 0 0 auto; color: var(--fg-faint); font-size: 9px; }
+.fx-icon {
+  width: 20px; height: 20px; flex: 0 0 20px; border-radius: 5px;
+  display: grid; place-items: center; font-size: 7px; letter-spacing: -1px;
+  background: var(--border-soft); color: var(--fg);
+}
+.fx-icon.r1, .fx-icon.r2 { background: #3b3b44; color: #b6b6c0; }
+.fx-icon.r3 { background: #33415c; color: #a8ccff; }
+.fx-icon.r4 { background: #463a5c; color: #d9bcff; }
+.fx-icon.r5 { background: #5c4526; color: #ffd89e; }
+.fx-icon.r6 { background: linear-gradient(135deg, #3d6b6c, #5a4a7a); color: #c9f6ff; }
+.fx-icon.is-empty { color: var(--fg-faint); }
+.fx-pop {
+  display: flex; flex-direction: column; width: 340px;
+  padding: 6px; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--card); box-shadow: var(--shadow);
+}
+.fx-search { width: 100%; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-soft); color: var(--fg); font-size: 11px; }
+.fx-options { margin-top: 5px; max-height: 270px; overflow: auto; display: grid; gap: 3px; }
+.fx-option {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 7px; align-items: start;
+  width: 100%; padding: 5px 6px; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--fg); text-align: left; cursor: pointer;
+}
+.fx-option:hover { background: var(--bg-soft); border-color: var(--border); }
+.fx-option.is-selected { background: var(--accent-soft); border-color: var(--accent); }
+.fx-option.is-clear { border-color: var(--border-soft); }
+.fx-option-text { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
+.fx-option-text b { font-size: 11px; }
+.fx-option-text small { font-size: 9.5px; color: var(--fg-soft); line-height: 1.45; }
+.pet-factor-suggestion { display: grid; justify-items: start; gap: 4px; background: var(--bg-soft); padding: 6px; border-radius: 6px; font-size: 11px; }
+.pet-factor-suggestion button { border: 1px solid var(--border); background: var(--card); color: var(--fg); border-radius: 5px; cursor: pointer; }
+.pet-build-details { font-size: 11px; overflow-wrap: anywhere; }
+.pet-build-details summary { cursor: pointer; }
+.pet-build-details ul { padding-inline-start: 1.2em; }
+.pet-factor-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }

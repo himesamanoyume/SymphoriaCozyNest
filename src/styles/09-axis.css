@@ -1,0 +1,141 @@
+/* ---------- 输出轴 ---------- */
+.axis-panel { display: grid; gap: 6px; }
+.axis-empty { margin: 0; font-size: 10px; line-height: 1.5; }
+.axis-list { display: grid; gap: 6px; max-height: 48vh; overflow: auto; padding-right: 2px; }
+.axis-seg { display: grid; gap: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-soft); padding: 6px; }
+.axis-seg-main { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10.5px; min-width: 0; }
+.axis-seg-main b { font-size: 10.5px; }
+.axis-order { width: 18px; height: 18px; flex: 0 0 18px; display: grid; place-items: center; border-radius: 5px; background: var(--accent-soft); color: var(--accent); font-size: 9px; font-weight: 700; }
+.axis-seg-actions { margin-left: auto; display: flex; gap: 2px; }
+.axis-seg-actions button { width: 20px; height: 20px; padding: 0; border: 1px solid var(--border); border-radius: 5px; background: var(--card); color: var(--fg-faint); font-size: 10px; cursor: pointer; }
+.axis-seg-actions button:hover { border-color: var(--accent); color: var(--accent); }
+.axis-seg-actions button:disabled { opacity: .35; cursor: default; }
+.axis-seg-marks { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.axis-marks { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; font-size: 9px; }
+.axis-marks-label { color: var(--fg-faint); }
+.axis-mark { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px; border: 1px solid var(--border); border-radius: 99px; color: var(--fg-soft); }
+.axis-mark img { width: 12px; height: 12px; border-radius: 3px; }
+.axis-mark input { width: 28px; height: 18px; padding: 0 2px; border: 1px solid var(--border); border-radius: 4px; background: var(--card); color: var(--fg); font-size: 9px; text-align: right; }
+.axis-mark button { border: 0; background: transparent; color: var(--fg-faint); padding: 0 1px; cursor: pointer; }
+.axis-select { height: 24px; max-width: 110px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-soft); color: var(--fg); font-size: 10px; }
+.axis-group-select { margin-left: auto; }
+.axis-group-head { display: flex; align-items: center; gap: 5px; padding: 2px 0; }
+.axis-group-name { flex: 1 1 auto; min-width: 0; height: 24px; padding: 1px 5px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-soft); color: var(--fg); font-size: 10px; font-weight: 700; }
+.axis-group-name:focus, .axis-group-desc:focus { outline: none; border-color: var(--accent); }
+.axis-group-desc { width: 100%; height: 24px; padding: 1px 5px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-soft); color: var(--fg); font-size: 10px; }
+.axis-help { display: inline-grid; place-items: center; width: 16px; height: 16px; flex: 0 0 16px; border: 1px solid var(--border); border-radius: 50%; color: var(--fg-faint); font-size: 9px; cursor: pointer; }
+.axis-mini { height: 22px; padding: 0 5px; border: 1px solid var(--border); border-radius: 5px; background: var(--card); color: var(--fg-soft); font-size: 9px; cursor: pointer; }
+.axis-mini:hover { border-color: var(--accent); color: var(--accent); }
+.axis-solve-row { margin-top: 8px; }
+.axis-solve-row button { width: 100%; }
+.axis-mark-summary { display: grid; gap: 3px; margin-top: 6px; }
+.axis-mark-line { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 9.5px; }
+.axis-result { display: grid; gap: 3px; margin-top: 6px; }
+.axis-result-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 5px; align-items: center; padding: 3px 5px; border-radius: 5px; background: var(--bg-soft); font-size: 10px; }
+.axis-result-row.bad { outline: 1px solid var(--bad); }
+.axis-result-order { color: var(--fg-faint); font-size: 9px; text-align: center; }
+.axis-result-name { justify-self: start; width: max-content; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.axis-result-damage { font-family: var(--mono); text-align: right; }
+.axis-result-marks { grid-column: 2 / -1; color: var(--fg-faint); font-size: 9px; text-align: right; }
+.axis-add-combo .cbx-display .cbx-letter { display: none; }
+
+/* Edge 风格标签组 */
+.axis-group-block { position: relative; display: grid; gap: 4px; padding-left: 7px; border-left: 3px solid var(--axis-group-color); border-radius: 8px; }
+.axis-group-head { display: flex; align-items: center; gap: 4px; padding: 1px 0 3px; min-width: 0; cursor: grab; }
+.axis-group-head.is-over { background: color-mix(in srgb, var(--axis-group-color) 16%, transparent); border-radius: 6px; }
+.axis-group-block.is-dragging { opacity: .55; }
+.axis-group-block.is-drop-before::after,
+.axis-group-block.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.axis-group-block.is-drop-before::after { top: -3px; }
+.axis-group-block.is-drop-after::after { bottom: -3px; }
+.axis-group-pill { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; height: 24px; padding: 1px 9px; border: 1px solid color-mix(in srgb, var(--axis-group-color) 50%, var(--border)); border-radius: 7px; background: color-mix(in srgb, var(--axis-group-color) 16%, var(--card)); color: var(--fg); font-size: 10px; font-weight: 700; cursor: grab; user-select: none; }
+.axis-group-caret { font-size: 8px; line-height: 1; color: var(--axis-group-color); }
+.axis-group-pill small { color: var(--fg-faint); font-weight: 400; }
+.axis-group-actions { margin-left: auto; display: flex; gap: 2px; }
+.axis-group-actions .axis-mini { width: 24px; height: 24px; padding: 0; }
+.axis-edit-icon { display: inline-block; transform: scaleX(-1); }
+.axis-group-body { display: grid; gap: 5px; }
+.axis-colors { display: flex; gap: 4px; flex-wrap: wrap; }
+.axis-colors button { width: 16px; height: 16px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
+.axis-colors button.on { border-color: var(--fg); }
+.axis-drop-menu { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 5px 6px; border: 1px solid var(--accent); border-radius: 7px; background: var(--accent-soft); font-size: 9.5px; color: var(--fg-soft); }
+.axis-drop-menu .axis-mini { background: var(--card); }
+.axis-seg { cursor: grab; position: relative; }
+.axis-seg.is-dragging { opacity: .45; }
+.axis-seg.drop-before::before, .axis-seg.drop-after::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); border-radius: 2px; }
+.axis-seg.drop-before::before { top: -4px; }
+.axis-seg.drop-after::after { bottom: -4px; }
+
+/* Edge 标签组细化 */
+.axis-group-block { border-left: 0; padding-left: 10px; position: relative; }
+.axis-group-block::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 4px; border-radius: 99px; background: var(--axis-group-color); }
+.axis-seg.is-selected { outline: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--card)); }
+.axis-mark-combo { width: 34px; flex: 0 0 34px; }
+.axis-mark-combo .cbx-display, .axis-mark-combo .cbx-input { height: 22px; padding: 0 4px; font-size: 10px; gap: 2px; }
+.axis-mark-combo .cbx-display .cbx-letter, .axis-mark-combo .cbx-display .cbx-caret { display: none; }
+.axis-mark-combo .cbx-label { text-align: center; }
+.axis-dropzone { min-height: 8px; border-radius: 5px; color: transparent; font-size: 9px; text-align: center; transition: background .12s, color .12s; }
+.axis-dropzone.is-over { min-height: 22px; background: var(--accent-soft); color: var(--accent); line-height: 22px; }
+.axis-context-menu { position: fixed; z-index: 10000; min-width: 190px; max-width: 240px; padding: 5px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); color: var(--fg); box-shadow: 0 12px 32px rgba(0,0,0,.32); font-size: 10px; }
+.axis-context-title { padding: 4px 7px 5px; color: var(--fg-faint); font-size: 9.5px; line-height: 1.45; border-bottom: 1px solid var(--border-soft); margin-bottom: 3px; }
+.axis-context-menu > button { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--fg); font-size: 10.5px; text-align: left; cursor: pointer; }
+.axis-context-menu > button:hover { background: var(--accent-soft); color: var(--accent); }
+.axis-tools { display: flex; align-items: center; gap: 5px; }
+.axis-tools .cbx { flex: 1 1 auto; }
+.axis-tools .axis-mini { height: 30px; padding: 0 8px; }
+
+.axis-group-selected { flex: 0 0 auto; }
+.axis-group-selected:disabled { opacity: .45; cursor: default; }
+.axis-dropzone.is-active { min-height: 18px; color: var(--fg-faint); line-height: 18px; background: var(--bg-soft); }
+.axis-dropzone.is-active.is-over { min-height: 24px; color: var(--accent); background: var(--accent-soft); }
+.axis-group-block::before { top: 0; bottom: 0; }
+.axis-group-menu { display: grid; gap: 6px; min-width: 210px; padding: 7px; }
+.axis-group-menu .axis-group-name { width: 100%; height: 28px; padding: 0 7px; font-size: 11px; }
+.axis-group-menu .axis-group-desc { height: 28px; padding: 0 7px; font-size: 11px; }
+.axis-group-menu .axis-colors { gap: 5px; padding: 1px 2px; }
+.axis-group-menu .axis-colors button { width: 17px; height: 17px; }
+.axis-group-menu-actions { display: flex; justify-content: flex-end; padding-top: 5px; border-top: 1px solid var(--border-soft); }
+.axis-group-menu-actions button { padding: 5px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-soft); font-size: 10.5px; cursor: pointer; }
+.axis-group-menu-actions button:hover { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.axis-clear:disabled { opacity: .45; cursor: default; }
+/* 选中/悬停改用背景，不加边框高亮 */
+.axis-seg { transition: background .12s ease; }
+.axis-seg:hover, .axis-group-body .axis-seg:hover { background: color-mix(in srgb, var(--fg) 8%, var(--bg-soft)); }
+.axis-seg.is-selected, .axis-group-body .axis-seg.is-selected { background: color-mix(in srgb, var(--fg) 14%, var(--bg-soft)); outline: none; }
+.axis-seg { padding-right: 30px; }
+.axis-tab-close { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--fg-faint); font-size: 13px; line-height: 1; cursor: pointer; }
+.axis-tab-close:hover { background: var(--bg-soft); color: var(--fg); }
+.axis-list.is-dragging { scrollbar-width: none; }
+.axis-list.is-dragging::-webkit-scrollbar { display: none; }
+.axis-seg.is-merge { box-shadow: inset 0 0 0 1px var(--accent); }
+.axis-add-tab { padding: 2px 0; }
+.axis-add-tab .cbx-display, .axis-add-tab .cbx-input { height: 30px; border-style: dashed; background: transparent; color: var(--fg-faint); }
+.axis-add-tab .cbx-display:hover { border-color: var(--accent); color: var(--accent); }
+.axis-add-tab .cbx-display .cbx-letter, .axis-add-tab .cbx-display .cbx-caret { display: none; }
+.axis-add-tab .cbx-label { text-align: left; }
+.axis-add-tab.is-group { padding-left: 4px; }
+.axis-add-tab .cbx-display, .axis-add-tab .cbx-input { height: 30px; border: 0; background: transparent; color: var(--fg-faint); }
+.axis-add-tab .cbx-display { padding-left: 4px; }
+.axis-add-tab .cbx-display:hover { background: var(--bg-soft); color: var(--accent); }
+.axis-add-tab .cbx-input:focus { border: 1px solid var(--accent); }
+.note-egg-reset { margin-left: auto; }
+.axis-list.is-animating { scrollbar-width: none; }
+.axis-list.is-animating::-webkit-scrollbar { display: none; }
+.labor-icon { width: 18px; height: 18px; flex: 0 0 18px; object-fit: contain; border-radius: 4px; }
+.card-head .labor-icon { width: 20px; height: 20px; flex-basis: 20px; }
+.t-slot-label { display: flex; align-items: center; gap: 4px; }
+.t-slot-label .labor-icon { width: 14px; height: 14px; flex-basis: 14px; }
+.footer-github { display: inline-flex; align-items: center; color: var(--fg-faint); }
+.footer-github:hover { color: var(--accent); }
+.axis-tools { flex-wrap: wrap; }
+.axis-io { margin-top: 8px; }
+.axis-io textarea { height: 180px; }

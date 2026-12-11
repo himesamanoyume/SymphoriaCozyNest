@@ -1,6 +1,9 @@
 // 装备/属性数据加载与类型定义
 // 数据来源：promilia.wiki /content/v2/hero-loadout.json（已精简到 public/data）
 
+import { registerGlossary } from '../glossary';
+import { dataUrl, fetchJSON } from '../data/client';
+
 export interface AttrDef {
   id: string;
   name: string;
@@ -154,7 +157,14 @@ export interface Enemy {
 let enemyPromise: Promise<Enemy[]> | null = null;
 export function loadEnemies(): Promise<Enemy[]> {
   // Wiki 有 3 条只有名字、没有等级表的占位敌人；选中它们会得到 0 防御，直接排除。
-  if (!enemyPromise) enemyPromise = fetchJSON<Enemy[]>("/data/enemies.json").then((list) => list.filter((e) => e.levels.length > 0));
+  if (!enemyPromise) enemyPromise = fetchJSON<Enemy[]>(dataUrl("enemies")).then((list) => {
+    const enemies = list.filter((e) => e.levels.length > 0);
+    registerGlossary(enemies.map((e) => [e.name, {
+      title: `敌人 · ${e.name}`,
+      body: `【${e.category}】${e.element}属性\n最高等级 ${e.maxLevel}`,
+    }] as const));
+    return enemies;
+  });
   return enemyPromise;
 }
 
@@ -179,15 +189,6 @@ export function enemyElements(enemy: Enemy): string[] {
 
 let loadoutPromise: Promise<LoadoutData> | null = null;
 let skillsPromise: Promise<HeroSkillsMap> | null = null;
-
-/** 数据版本：改动 public/data 下的文件后递增，避免浏览器用旧缓存 */
-const DATA_VERSION = "4";
-
-async function fetchJSON<T>(url: string): Promise<T> {
-  const r = await fetch(`${url}?v=${DATA_VERSION}`);
-  if (!r.ok) throw new Error(`${url} ${r.status}`);
-  return (await r.json()) as T;
-}
 
 // Wiki separates the two appearances. Their combat stats and skill levels are identical.
 const STAR_TRAVELER = "199001";
@@ -214,12 +215,49 @@ export function normalizeHeroSkills(skills: HeroSkillsMap): HeroSkillsMap {
 }
 
 export function loadLoadout(): Promise<LoadoutData> {
-  if (!loadoutPromise) loadoutPromise = fetchJSON<LoadoutData>("/data/loadout.json").then(normalizeHeroRoster);
+  if (!loadoutPromise) {
+    loadoutPromise = fetchJSON<LoadoutData>(dataUrl("loadout")).then(normalizeHeroRoster).then((data) => {
+      const items: (readonly [string, { title: string; body: string }])[] = [];
+      for (const hero of data.heroes) {
+        items.push([hero.name, {
+          title: hero.name,
+          body: `角色 · ${PROFESSION_NAMES[hero.profession] ?? "未知职业"}`,
+        }]);
+      }
+      for (const eq of data.equipment) {
+        const set = eq.set ? `\n套装：${eq.set.name}` : "";
+        items.push([eq.name, {
+          title: `装备 · ${eq.name}`,
+          body: `【${SLOT_NAMES[eq.slot] ?? "装备"}】${eq.rarityLabel}${eq.professionName ? ` · ${eq.professionName}` : ""}${set}`,
+        }]);
+      }
+      registerGlossary(items);
+      return data;
+    });
+  }
   return loadoutPromise;
 }
 
 export function loadHeroSkills(): Promise<HeroSkillsMap> {
-  if (!skillsPromise) skillsPromise = fetchJSON<HeroSkillsMap>("/data/hero-skills.json").then(normalizeHeroSkills);
+  if (!skillsPromise) {
+    skillsPromise = fetchJSON<HeroSkillsMap>(dataUrl("hero-skills")).then(normalizeHeroSkills).then((map) => {
+      const items: (readonly [string, { title: string; body: string }])[] = [];
+      for (const hero of Object.values(map)) {
+        for (const skill of hero.skills) {
+          const last = skill.levels[skill.levels.length - 1];
+          const text = (last?.description ?? skill.body ?? '').trim();
+          if (!skill.title || !text) continue;
+          const level = last ? `满级 Lv${last.level}\n` : '';
+          items.push([skill.title, {
+            title: `${skill.title} · ${skill.kind}`,
+            body: `${level}${text}`,
+          }]);
+        }
+      }
+      registerGlossary(items);
+      return map;
+    });
+  }
   return skillsPromise;
 }
 

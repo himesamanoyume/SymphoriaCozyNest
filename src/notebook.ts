@@ -1,9 +1,11 @@
-import { useSyncExternalStore } from 'react';
 import type { PetBuild } from './logic/petBuild';
 import type { EquipChoice } from './logic/stats';
 import type { SoulChoice } from './logic/soulessence';
-import { FACILITY_BY_ID } from './logic';
 import type { TrackedFacility } from './types';
+import { isTrackedFacility } from './stores/progress';
+import { createPersistentStore, useStoreValue } from './stores/persist';
+import { noteKey } from './stores/notebookOrder';
+import { prependLayout, removeLayout } from './stores/notebookLayout';
 
 export type Fields = Record<string, string>;
 export interface PetGoal {
@@ -66,36 +68,33 @@ function isNote(x: unknown): x is Note {
   return x.kind === 'hero' && typeof x.heroId === 'string' && heroGoal(x.current) && heroGoal(x.target);
 }
 
-function readNotes(): Note[] {
-  try {
-    const value = JSON.parse(localStorage.getItem('symphoria.notes.v1') ?? '[]');
-    return Array.isArray(value) ? value.filter(isNote) : [];
-  } catch { return []; }
-}
-let notes = readNotes();
-const listeners = new Set<() => void>();
-const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
-const snapshot = () => notes;
-export const useNotes = () => useSyncExternalStore(subscribe, snapshot);
+const notesStore = createPersistentStore<Note[]>({
+  key: 'symphoria.notes.v1',
+  version: 1,
+  fallback: () => [],
+  migrate: (raw) => (Array.isArray(raw) ? raw.filter(isNote) : null),
+  validate: (value): value is Note[] => Array.isArray(value) && value.every(isNote),
+});
+
+export const useNotes = () => useStoreValue(notesStore);
 
 export function replaceNotes(next: Note[]) {
-  try { localStorage.setItem('symphoria.notes.v1', JSON.stringify(next)); } catch { /* 存储满或被禁用时仍保持当前页面可用 */ }
-  notes = next;
-  listeners.forEach(fn => fn());
+  notesStore.set(next);
 }
-export const appendNotes = (items: Note[]) => replaceNotes([...notes, ...items]);
-export const changeNote = (item: Note) => replaceNotes(notes.map(n => n.id === item.id ? item : n));
-export const removeNote = (id: string) => replaceNotes(notes.filter(n => n.id !== id));
-
-function isFacility(value: unknown): value is TrackedFacility {
-  return object(value) && typeof value.uid === 'string' && typeof value.fac === 'string' && FACILITY_BY_ID.has(value.fac) &&
-    Array.isArray(value.slots) && value.slots.every(slot => object(slot) && (slot.key === null || typeof slot.key === 'string') &&
-      (slot.pet === null || typeof slot.pet === 'string') && typeof slot.score === 'string' && typeof slot.talent === 'string' && typeof slot.lv === 'number');
-}
+/** 新笔记默认放在最前面，方便刚添加的卡片出现在视野里。 */
+export const appendNotes = (items: Note[]) => {
+  prependLayout(items.map((item) => noteKey(item.id)));
+  notesStore.set((prev) => [...items, ...prev]);
+};
+export const changeNote = (item: Note) => notesStore.set((prev) => prev.map(n => n.id === item.id ? item : n));
+export const removeNote = (id: string) => {
+  removeLayout([noteKey(id)]);
+  notesStore.set((prev) => prev.filter(n => n.id !== id));
+};
 
 export function decodeNotebook(value: unknown): { facilities: TrackedFacility[]; notes?: Note[] } {
-  if (Array.isArray(value) && value.every(isFacility)) return { facilities: value };
-  if (object(value) && value.version === 1 && Array.isArray(value.facilities) && value.facilities.every(isFacility) &&
+  if (Array.isArray(value) && value.every(isTrackedFacility)) return { facilities: value };
+  if (object(value) && value.version === 1 && Array.isArray(value.facilities) && value.facilities.every(isTrackedFacility) &&
     Array.isArray(value.notes) && value.notes.every(isNote) && new Set(value.notes.map(n => n.id)).size === value.notes.length) {
     return { facilities: value.facilities, notes: value.notes };
   }

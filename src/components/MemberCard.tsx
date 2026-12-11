@@ -1,0 +1,404 @@
+import Combobox from "./Combobox";
+import SkillText from "./SkillText";
+import Term from "./Term";
+import { NumberField } from "../ui/NumberField";
+import { type Equipment, type HeroSkillsMap, type LoadoutData } from "../logic/loadout";
+import { PROFESSION_NAMES, SLOT_NAMES, selectedSkillLevel } from "../logic/loadout";
+import { computeMainStats, type StatsResult } from "../logic/stats";
+import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
+import { SOUL_MAX_STAR, soulSkillText, soulSubstatValue, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
+
+const SKILL_KINDS = ["普攻", "星鸣技", "星决技", "星携技", "天赋技"] as const;
+
+interface Props {
+  member: TeamMemberState;
+  index: number;
+  active: boolean;
+  selectionOnly?: boolean;
+  data: LoadoutData;
+  team: TeamMemberState[];
+  skillsMap: HeroSkillsMap;
+  soulData: SoulessenceData;
+  memberStat: StatsResult | null;
+  mainElements: string[];
+  skillSelections: HeroSkillSelections;
+  heroName: (heroId: string) => string;
+  h2prof: (heroId: string) => string;
+  equipOptions: (slot: number) => Equipment[];
+  onPatch: (index: number, patch: Partial<TeamMemberState>) => void;
+  onHeroChange: (index: number, heroId: string) => void;
+  onEquip: (index: number, slot: number, id: string) => void;
+  onEquipPatch: (index: number, slot: number, patch: { level?: number; star?: number; quality?: number }) => void;
+  onSoul: (index: number, id: string, patch?: Partial<SoulChoice>) => void;
+  onSkillLevel: (heroId: string, skillId: string, level: string) => void;
+}
+
+/** 毕业搭配左/右栏共用的角色卡：等级、定弦、技能、灵子、五件装备与套装词条。 */
+export default function MemberCard({
+  member,
+  index,
+  active,
+  selectionOnly = false,
+  data,
+  team,
+  skillsMap,
+  soulData,
+  memberStat,
+  mainElements,
+  skillSelections,
+  heroName,
+  h2prof,
+  equipOptions,
+  onPatch,
+  onHeroChange,
+  onEquip,
+  onEquipPatch,
+  onSoul,
+  onSkillLevel,
+}: Props) {
+  const mh = data.heroes.find((h) => h.id === member.heroId);
+  const affixEffects = memberStat?.effects.filter((e) => e.source === "装备词条") ?? [];
+
+  return (
+    <div className={`member-card ${active ? "active" : ""}`}>
+      <div className="member-head">
+        <span className="member-role">{index === 0 ? "主控" : `队友 ${index}`}</span>
+        {!selectionOnly && active && (
+          <>
+            {skillsMap[member.heroId]?.avatar && (
+              <img className="member-avatar" src={skillsMap[member.heroId].avatar!} alt="" />
+            )}
+            <b>{heroName(member.heroId)}</b>
+          </>
+        )}
+        {(selectionOnly || !active) && (
+          <Combobox
+            className="member-hero"
+            value={member.heroId}
+            options={data.heroes
+              .filter((h) => !team.some((other, i) => i !== index && other.heroId === h.id))
+              .map((h) => ({
+                value: h.id,
+                label: heroName(h.id),
+                icon: skillsMap[h.id]?.avatar ?? null,
+                hint: PROFESSION_NAMES[h.profession] ?? "",
+                keywords: PROFESSION_NAMES[h.profession] ?? "",
+              }))}
+            onChange={(v) => onHeroChange(index, v)}
+            emptyLabel="— 未选择 —"
+            placeholder="选择角色"
+          />
+        )}
+        {selectionOnly && mainElements.length > 0 && (
+          <span className="member-badge">{mainElements.join(" / ")}</span>
+        )}
+      </div>
+
+      {!selectionOnly && (
+        <>
+          <div className="member-meta">
+            <NumberField
+              label="等级"
+              ariaLabel="角色等级"
+              value={member.level}
+              min={1}
+              max={100}
+              onChange={(v) => onPatch(index, { level: Number(v) })}
+            />
+            <span className="grade-label">定弦</span>
+            <div className="grade-grid">
+              {(mh?.grades ?? []).map((g) => (
+                <button
+                  key={g.grade}
+                  type="button"
+                  className={`grade-btn ${member.grade >= g.grade ? "on" : ""}`}
+                  onClick={() => onPatch(index, { grade: member.grade === g.grade ? 0 : g.grade })}
+                >
+                  <Term tip={`${g.name}\n${g.description}`}>{g.grade}</Term>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="member-skill-row" role="group" aria-label={`${heroName(member.heroId)}的技能等级`}>
+            {SKILL_KINDS.map((kind) => {
+              const skill = skillsMap[member.heroId]?.skills.find(
+                (s) => s.kind === kind && !/^被动技能\d+$/.test(s.title),
+              );
+              const rec = skill && selectedSkillLevel(skill, skillSelections[member.heroId]);
+              return (
+                <div className="member-skill" key={kind}>
+                  <Term
+                    tip={skill && rec ? `${skill.title} · Lv${rec.level}\n${rec.description}` : skill?.title ?? kind}
+                    content={
+                      skill && rec ? (
+                        <>
+                          <span className="term-title">
+                            {skill.title} · Lv{rec.level}
+                          </span>
+                          <SkillText text={rec.description} />
+                        </>
+                      ) : undefined
+                    }
+                  >
+                    <span className="muted">{kind}</span>
+                  </Term>
+                  <Combobox
+                    className="member-skill-combo"
+                    ariaLabel={`${heroName(member.heroId)} ${kind}${skill ? ` · ${skill.title}` : ""}`}
+                    value={rec ? String(rec.level) : ""}
+                    options={
+                      skill?.levels.map((l) => ({
+                        value: String(l.level),
+                        label: `Lv${l.level}`,
+                        icon: skill.icon,
+                      })) ?? []
+                    }
+                    onChange={(v) => skill && onSkillLevel(member.heroId, skill.id, v)}
+                    placeholder="—"
+                    disabled={!rec || (skill?.levels.length ?? 0) <= 1}
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="soul-row">
+            <div className="soul-main">
+              <span className="eq-slot">灵子</span>
+              <Combobox
+                className="eq-combo"
+                value={member.soul?.id ?? ""}
+                options={(() => {
+                  const prof = h2prof(member.heroId);
+                  return Object.entries(soulData?.items ?? {})
+                    .filter(([, s]) => !s.profession || s.profession === "全职业通用" || s.profession === prof)
+                    .sort((a, b) => b[1].rarity - a[1].rarity || a[1].name.localeCompare(b[1].name, "zh-CN"))
+                    .map(([id, s]) => ({
+                      value: id,
+                      label: s.name,
+                      icon: s.icon,
+                      hint: `${s.rarity}星 · ${s.substat?.name ?? ""}`,
+                      keywords: `${s.rarity}星 ${s.profession ?? ""} ${s.substat?.name ?? ""}`,
+                    }));
+                })()}
+                onChange={(v) => onSoul(index, v)}
+                emptyLabel="未携带"
+                placeholder="选择灵子"
+              />
+            </div>
+            {member.soul && soulData?.items[member.soul.id] && (() => {
+              const soul = soulData.items[member.soul.id];
+              const sub = soulSubstatValue(soul, member.soul.level);
+              return (
+                <div className="soul-meta">
+                  {sub && (
+                    <span className="soul-chip">
+                      {sub.name} {sub.text}
+                    </span>
+                  )}
+                  {soul.skill && (
+                    <Term tip={soulSkillText(soul, member.soul.star)}>
+                      <span className="soul-chip skill">
+                        {soul.skill.title} · {member.soul.star} 星
+                      </span>
+                    </Term>
+                  )}
+                  <label className="soul-level">
+                    等级
+                    <input
+                      type="number"
+                      min={1}
+                      max={soul.maxLevel}
+                      value={member.soul.level}
+                      onChange={(e) => onSoul(index, member.soul!.id, { level: Number(e.target.value) })}
+                    />
+                  </label>
+                  <div className="soul-stars" role="group" aria-label="灵子技能星级">
+                    {Array.from({ length: SOUL_MAX_STAR }, (_, i) => i + 1).map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        aria-pressed={member.soul!.star >= star}
+                        className={member.soul!.star >= star ? "on" : ""}
+                        onClick={() => onSoul(index, member.soul!.id, { star })}
+                      >
+                        {star}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          <div className="eq-grid">
+            {[1, 2, 3, 4, 5].map((slot) => {
+              const choice = member.equipment[slot - 1];
+              const eq = choice ? data.equipment.find((e) => e.id === choice.id) : null;
+              return (
+                <div key={slot} className="eq-line">
+                  <div className="eq-main">
+                    <span className="eq-slot">{SLOT_NAMES[slot]}</span>
+                    <Combobox
+                      className="eq-combo"
+                      value={choice?.id ?? ""}
+                      options={equipOptions(slot).map((o) => ({
+                        value: o.id,
+                        label: o.name,
+                        icon: o.icon ?? null,
+                        hint: o.rarityLabel,
+                        keywords: o.attributeNames?.join(" ") ?? "",
+                      }))}
+                      onChange={(v) => onEquip(index, slot, v)}
+                      emptyLabel="未装备"
+                      placeholder="选择装备"
+                    />
+                  </div>
+                  <div className="eq-sliders">
+                    <label>
+                      强化
+                      <input
+                        type="range"
+                        min={0}
+                        max={eq?.maxLevel ?? 15}
+                        value={choice?.level ?? 0}
+                        disabled={!choice}
+                        onChange={(e) => onEquipPatch(index, slot, { level: Number(e.target.value) })}
+                      />
+                      <b>{choice?.level ?? 0}</b>
+                    </label>
+                    <label>
+                      品阶
+                      <input
+                        type="range"
+                        min={choice ? 1 : 0}
+                        max={eq?.quality.length ?? 5}
+                        value={choice?.quality ?? 0}
+                        disabled={!choice}
+                        onChange={(e) => onEquipPatch(index, slot, { quality: Number(e.target.value) })}
+                      />
+                      <b>{choice?.quality ?? 0}</b>
+                    </label>
+                    <label>
+                      升星
+                      <input
+                        type="range"
+                        min={0}
+                        max={eq?.maxStar ?? 6}
+                        value={choice?.star ?? 0}
+                        disabled={!choice}
+                        onChange={(e) => onEquipPatch(index, slot, { star: Number(e.target.value) })}
+                      />
+                      <b>{choice?.star ?? 0}</b>
+                    </label>
+                  </div>
+                  <div className="eq-detail">
+                    {choice && eq && mh ? (
+                      (() => {
+                        const mains = computeMainStats(eq, choice, mh.profession);
+                        const offElement = mains.filter((m) => {
+                          const hit = /^([火风地木冰水雷光暗])属性伤害增幅$/.exec(m.name);
+                          return hit && !mainElements.includes(hit[1]);
+                        });
+                        type Tier = { star: number; level: number; desc: string };
+                        const grouped = new Map<string, { name: string; active?: Tier; next?: Tier }>();
+                        for (const ref of eq.entries) {
+                          const def = data.entries.find((x) => x.id === ref.id && x.level === ref.level);
+                          const g = grouped.get(ref.id) ?? { name: def?.name ?? ref.id };
+                          const tier: Tier = { star: ref.star, level: ref.level, desc: def?.description ?? "" };
+                          if (choice.star >= ref.star) {
+                            if (!g.active || ref.star > g.active.star) g.active = tier;
+                          } else if (!g.next || ref.star < g.next.star) {
+                            g.next = tier;
+                          }
+                          grouped.set(ref.id, g);
+                        }
+                        const tiers = [...grouped.values()];
+                        return (
+                          <>
+                            <div className="eq-main-stats">
+                              {mains
+                                .map(
+                                  (m) =>
+                                    `${m.name.replace(/%$/, "")} ${m.ratio ? `${(m.total / 100).toFixed(1)}%` : Math.round(m.total).toLocaleString("zh-CN")}`,
+                                )
+                                .join(" · ")}
+                              {eq.set ? ` · 套装 ${eq.set.name}` : ""}
+                            </div>
+                            {offElement.length > 0 && (
+                              <div className="eq-warn">
+                                属性不符：{offElement.map((m) => m.name).join("、")} 对当前主控（
+                                {mainElements.join(" / ")}）无效，只作为超限强度等载体；会放弃该属性的其他段。
+                              </div>
+                            )}
+                            <div className="eq-affixes">
+                              {tiers.map((g) => {
+                                const shown = g.active ?? g.next;
+                                if (!shown) return null;
+                                const tip = g.active
+                                  ? `当前 Lv${g.active.level}${g.next ? `；升星 ★${g.next.star} → Lv${g.next.level}` : ""}\n${g.active.desc}`
+                                  : `★${g.next!.star} 解锁 Lv${g.next!.level}\n${g.next!.desc}`;
+                                return (
+                                  <Term key={g.name} tip={tip}>
+                                    <span className={`eq-affix ${g.active ? "on" : "off"}`}>
+                                      {g.name} Lv{shown.level}
+                                      {g.active ? "" : <small>★{shown.star}</small>}
+                                    </span>
+                                  </Term>
+                                );
+                              })}
+                              {tiers.length === 0 && <span className="muted">无词条</span>}
+                            </div>
+                          </>
+                        );
+                      })()
+                    ) : (
+                      <span className="muted">未装备 · 选择后显示主属性、升星词条与套装</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="member-footer">
+            {member.heroId && memberStat ? (
+              <>
+                <div className="member-sets">
+                  {memberStat.sets.length === 0 && <span className="muted">未装备套装</span>}
+                  {memberStat.sets.map((s) => (
+                    <div key={s.id} className="member-set">
+                      <Term tip={s.effects.map((e) => `${e.pieces}件：${e.description}`).join("\n")}>
+                        <b>{s.name}</b>
+                      </Term>
+                      {s.effects.map((e) => (
+                        <Term key={e.id} tip={`${s.name} ${e.pieces}件：${e.description}`}>
+                          <span className={`set-piece ${e.active ? "on" : ""}`}>
+                            {e.pieces}件{e.active ? " ✓" : ""}
+                          </span>
+                        </Term>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+                <div className="affix-list">
+                  {affixEffects.length === 0 && <span className="muted">没有装备词条</span>}
+                  {affixEffects.map((e) => (
+                    <Term key={e.name + e.combinedLevel} tip={e.description}>
+                      <span className="affix-chip">
+                        {e.name} <b>Lv{e.combinedLevel}</b>
+                      </span>
+                    </Term>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <span className="muted">未选择角色</span>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

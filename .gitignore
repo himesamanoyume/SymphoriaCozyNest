@@ -6,6 +6,10 @@ dist/
 dist-ssr/
 *.tsbuildinfo
 
+# playwright
+test-results/
+playwright-report/
+
 # logs
 npm-debug.log*
 yarn-debug.log*

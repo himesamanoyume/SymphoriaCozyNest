@@ -1,13 +1,26 @@
 {
   "name": "symphoria-cozy-nest",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
-  "description": "姫様の夢与西芙莉雅的爱巢 — 星原家园工种与牧场配装，外加抓取进度记录",
+  "description": "姫様の夢与西芙莉雅的爱巢 — 星原家园工种与牧场配装，外加精灵笔记",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "typecheck": "tsc -b --pretty false",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
     "test:team": "node scripts/test-team.mjs",
+    "test:axis": "node scripts/test-axis.mjs",
+    "test:all": "npm run typecheck && npm run test && npm run test:team && npm run test:axis && npm run audit",
     "audit": "node scripts/audit.mjs",
     "import:pets": "node scripts/import-pet-build-data.mjs",
     "preview": "vite preview",
@@ -20,10 +33,18 @@
     "react-router-dom": "^6.26.2"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.3",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
     "typescript": "^5.6.3",
-    "vite": "^5.4.10"
+    "typescript-eslint": "^8.75.0",
+    "vite": "^5.4.10",
+    "vitest": "^2.1.9"
   }
 }

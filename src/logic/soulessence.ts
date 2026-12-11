@@ -3,6 +3,9 @@
 import { parseBuffText, parseSelfBuffText } from "./team";
 import type { TeamMods } from "./damage";
 
+import { registerGlossary } from "../glossary";
+import { DATA_VERSIONS, dataUrl, fetchJSON } from "../data/client";
+
 export interface SoulSubstat {
   id: string;
   name: string;
@@ -43,9 +46,17 @@ let cache: SoulessenceData | null = null;
 
 export async function loadSoulessence(): Promise<SoulessenceData> {
   if (!cache) {
-    const response = await fetch("/data/soulessence.json?v=1");
-    const data: SoulessenceData = await response.json();
+    const data = await fetchJSON<SoulessenceData>(dataUrl("soulessence", DATA_VERSIONS.soulessence));
     cache = data;
+    const items = Object.values(data.items).map((item) => {
+      const last = item.skill?.levels[item.skill.levels.length - 1];
+      const skill = last?.description ? `\n${last.description}` : "";
+      return [item.name, {
+        title: `灵子 · ${item.name}`,
+        body: `${item.rarity}星 · ${item.profession ?? "通用"}${skill}`,
+      }] as const;
+    });
+    registerGlossary(items);
     return data;
   }
   return cache;

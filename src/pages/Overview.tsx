@@ -1,7 +1,9 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo } from "react";
 import { buildOverview, FACILITY_BY_ID, LABOR_ICON, ranch, WANT_HINT, WANT_LABEL, petImage } from "../logic";
 import PetRow from "../components/PetRow";
 import { useProgress } from "../store";
+import { Card, CardHead } from "../ui/Card";
+import { confirmAction, toast } from "../ui/feedback";
 
 interface Props {
   world: { level: number; bonus: number };
@@ -10,27 +12,25 @@ interface Props {
 export default function Overview({ world }: Props) {
   const cards = useMemo(() => buildOverview(world.bonus), [world.bonus]);
   const prog = useProgress();
-  const [notice, setNotice] = useState("");
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(""), 3600);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
 
   /** 点卡片右上角的设施名：在精灵笔记里为这个设施新建一张进度记录卡。 */
-  const addFacility = (facilityId: string) => {
+  const addFacility = async (facilityId: string) => {
     const fac = FACILITY_BY_ID.get(facilityId);
     if (!fac) return;
     const used = prog.items.filter((it) => it.fac === facilityId).length;
     if (used >= fac.limit) {
-      setNotice(`「${fac.name}」已有 ${used} 张记录卡（上限 ${fac.limit} 张）`);
+      toast(`「${fac.name}」已有 ${used} 张记录卡（上限 ${fac.limit} 张）`, "info");
       return;
     }
     const slots = fac.slots ? `（包含${fac.slots.map(slot => slot.label).join('、')}）` : '';
-    if (!confirm(`在精灵笔记里为「${fac.name}」新建一张设施进度卡${slots}？`)) return;
+    const ok = await confirmAction({
+      title: '加入精灵笔记？',
+      message: `为「${fac.name}」新建一张设施进度卡${slots}。`,
+      confirmLabel: '新建',
+    });
+    if (!ok) return;
     prog.add(facilityId, fac.slots ? fac.slots.map((s) => s.key) : [null], fac.limit);
-    setNotice(`已把「${fac.name}」加入精灵笔记`);
+    toast(`已把「${fac.name}」加入精灵笔记`);
   };
 
   return (
@@ -40,12 +40,11 @@ export default function Overview({ world }: Props) {
         Boss / 孵蛋）都标出来。资质上界已按<b>世界等级 {world.level}（+{world.bonus}）</b>换算。
         点卡片右上角的设施名，可以在<b>精灵笔记</b>里新建对应的培养进度记录卡。
       </p>
-      <div className="muted overview-notice" role="status">{notice}</div>
 
       <div className="grid grid-top">
         {cards.map((card) => (
-          <article key={card.key} className="card">
-            <header className="card-head">
+          <Card key={card.key}>
+            <CardHead>
               {LABOR_ICON[card.laborId] && <img className="labor-icon" src={LABOR_ICON[card.laborId]} alt="" loading="lazy" />}
               <h3>{card.labor}</h3>
               <span className="card-where">
@@ -56,14 +55,14 @@ export default function Overview({ world }: Props) {
                       type="button"
                       className="card-where-item"
                       title="加入精灵笔记，记录这个设施的培养进度"
-                      onClick={() => addFacility(id)}
+                      onClick={() => { void addFacility(id); }}
                     >
                       {name}
                     </button>
                   </Fragment>
                 ))}
               </span>
-            </header>
+            </CardHead>
             <div className="card-rule">
               天赋建议装 <b>{WANT_LABEL[card.want]}</b>
               {WANT_HINT[card.want] ? `（${WANT_HINT[card.want]}）` : ""}
@@ -71,7 +70,7 @@ export default function Overview({ world }: Props) {
             {card.candidates.map((e) => (
               <PetRow key={e.pet.id} e={e} />
             ))}
-          </article>
+          </Card>
         ))}
       </div>
 
@@ -84,7 +83,7 @@ export default function Overview({ world }: Props) {
         </h2>
         <div className="grid">
           {ranch.roster.map((r) => (
-            <article key={r.id} className="card">
+            <Card key={r.id}>
               <div className="pet-row">
                 <img src={petImage(r.id)} alt={r.name} loading="lazy" />
                 <div className="pet-info">
@@ -106,7 +105,7 @@ export default function Overview({ world }: Props) {
                   </span>
                 ))}
               </div>
-            </article>
+            </Card>
           ))}
         </div>
       </section>

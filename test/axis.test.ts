@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import {
+  groupSegmentsAtEarliest,
+  joinSegmentsToGroup,
+  mergeSegmentsIntoNewGroup,
+  moveGroupRun,
+  moveGroupRunToEdge,
+  moveSegments,
+  moveSegmentsToEdge,
+  parseAxisShare,
+  type AxisSegmentState,
+} from "../src/logic/axis";
+
+const seg = (id: string, groupId: string | null = null): AxisSegmentState => ({
+  id,
+  componentKey: "k",
+  consume: {},
+  produce: {},
+  groupId,
+});
+
+const ids = (list: AxisSegmentState[]) => list.map((s) => s.id).join(",");
+
+describe("输出轴顺序", () => {
+  it("新组落在最靠前的选中段位置", () => {
+    const flat = ["1", "2", "3", "4", "5", "6", "7", "8"].map((id) => seg(id));
+    const grouped = groupSegmentsAtEarliest(flat, ["2", "3", "7"], "g1");
+    expect(grouped).not.toBeNull();
+    expect(ids(grouped!)).toBe("1,2,3,7,4,5,6,8");
+    expect(grouped!.filter((s) => s.groupId === "g1").map((s) => s.id)).toEqual(["2", "3", "7"]);
+    expect(groupSegmentsAtEarliest(flat, ["nope"], "g1")).toBeNull();
+  });
+
+  it("整组换位到未分组段前/后", () => {
+    const list = [seg("1"), seg("2", "g1"), seg("3", "g1"), seg("4"), seg("5"), seg("6")];
+    expect(ids(moveGroupRun(list, "g1", null, "5", true)!)).toBe("1,4,2,3,5,6");
+    expect(ids(moveGroupRun(list, "g1", null, "5", false)!)).toBe("1,4,5,2,3,6");
+  });
+
+  it("目标是另一个组时按整组边界落位", () => {
+    const list = [seg("1"), seg("2", "g1"), seg("3", "g1"), seg("4", "g2"), seg("5", "g2"), seg("6")];
+    expect(ids(moveGroupRun(list, "g2", "g1", null, true)!)).toBe("1,4,5,2,3,6");
+    expect(ids(moveGroupRun(list, "g2", "g1", null, false)!)).toBe("1,2,3,4,5,6");
+  });
+
+  it("单段/多段换位、加入组、拖入新建组", () => {
+    const list = [seg("1"), seg("2", "g1"), seg("3", "g1"), seg("4"), seg("5")];
+    expect(ids(moveSegments(list, ["5"], "2", true, null)!)).toBe("1,5,2,3,4");
+    expect(ids(moveSegmentsToEdge(list, ["4"], "top")!)).toBe("4,1,2,3,5");
+    expect(joinSegmentsToGroup(list, ["4"], "g1").map((s) => `${s.id}:${s.groupId}`)).toEqual([
+      "1:null", "2:g1", "3:g1", "4:g1", "5:null",
+    ]);
+    expect(ids(mergeSegmentsIntoNewGroup(list, ["5"], "4", true, "g2")!)).toBe("1,2,3,5,4");
+  });
+
+  it("首尾落点保持整组", () => {
+    const list = [seg("1"), seg("2", "g1"), seg("3", "g1"), seg("4", "g2"), seg("5", "g2"), seg("6")];
+    expect(ids(moveGroupRunToEdge(list, "g1", "top")!)).toBe("2,3,1,4,5,6");
+    expect(ids(moveGroupRunToEdge(list, "g1", "end")!)).toBe("1,4,5,6,2,3");
+  });
+});
+
+describe("输出轴存档", () => {
+  it("空组名读回时恢复默认", () => {
+    const parsed = parseAxisShare({
+      version: 1,
+      heroId: "107001",
+      segments: [],
+      groups: [{ id: "g1", name: "  ", description: "", color: "#d94f8a" }],
+    });
+    expect(parsed?.groups[0].name).toBe("伤害组");
+  });
+});

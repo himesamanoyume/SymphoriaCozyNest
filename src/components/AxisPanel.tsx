@@ -1,12 +1,26 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useDismiss } from '../hooks/useDismiss';
 import Combobox from './Combobox';
 import Term from './Term';
-import { MARK_ICON } from '../logic/icons';
+import AxisSegmentRow from './AxisSegmentRow';
+import AxisToolbar from './AxisToolbar';
+import { AxisGroupMenu, AxisPendingMenu, AxisTabMenu } from './AxisMenus';
+import { confirmAction } from '../ui/feedback';
 import { parseMarks } from '../logic/team';
 import type { ParsedSkill } from '../logic/skills';
 import type { HeroSkillsMap } from '../logic/loadout';
-import { AXIS_GROUP_COLORS, MARK_ELEMENTS, type AxisGroup, type AxisSegmentState } from '../logic/axis';
+import {
+  AXIS_GROUP_COLORS,
+  groupSegmentsAtEarliest,
+  joinSegmentsToGroup,
+  mergeSegmentsIntoNewGroup,
+  moveGroupRun,
+  moveGroupRunToEdge,
+  moveSegments,
+  moveSegmentsToEdge,
+  type AxisGroup,
+  type AxisSegmentState,
+} from '../logic/axis';
 
 const newId = () => `axis-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const typeName = (type: string) => type === 'overload' ? '超限' : type === 'true' ? '真伤' : '常规';
@@ -21,26 +35,6 @@ interface Props {
   onGroups: (groups: AxisGroup[]) => void;
   onExport?: () => void;
   onImport?: () => void;
-}
-
-function MarkEditor({ label, value, onChange }: { label: string; value: Record<string, number>; onChange: (next: Record<string, number>) => void }) {
-  const entries = Object.entries(value).filter(([, n]) => n > 0);
-  const add = (element: string) => {
-    if (!element) return;
-    onChange({ ...value, [element]: Math.min(5, (value[element] ?? 0) + 1) });
-  };
-  return <div className="axis-marks">
-    <span className="axis-marks-label">{label}</span>
-    {entries.map(([el, count]) => <span className="axis-mark" key={el}>
-      {MARK_ICON[el] && <img src={MARK_ICON[el]} alt="" loading="lazy" />}
-      {el}
-      <input aria-label={`${label}${el}印记数量`} type="number" min={1} max={5} value={count}
-        onChange={e => onChange({ ...value, [el]: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })} />
-      <button type="button" aria-label={`移除${label}${el}印记`} onClick={() => { const next = { ...value }; delete next[el]; onChange(next); }}>×</button>
-    </span>)}
-    <Combobox ariaLabel={`${label}添加印记`} value="" className="axis-mark-combo" placeholder="＋"
-      options={MARK_ELEMENTS.map(el => ({ value: el, label: `${el}印记`, icon: MARK_ICON[el] ?? null }))} onChange={add} />
-  </div>;
 }
 
 interface Pending {
@@ -60,47 +54,41 @@ interface TabMenu {
 
 export default function AxisPanel({ segments, groups, parsed, heroSkills, onChange, onGroups, onExport, onImport }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [editing, setEditing] = useState<string | null>(null);
+  const [groupMenu, setGroupMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dragIds, setDragIds] = useState<string[]>([]);
   const dragIdsRef = useRef<string[]>([]);
   useEffect(() => { dragIdsRef.current = dragIds; }, [dragIds]);
+  const [dragGroupId, setDragGroupId] = useState<string | null>(null);
   const [overTarget, setOverTarget] = useState<{ id: string; before: boolean } | null>(null);
   const [mergePair, setMergePair] = useState<{ sourceId: string; targetId: string } | null>(null);
   const [overGroup, setOverGroup] = useState<string | null>(null);
+  const [overGroupPos, setOverGroupPos] = useState<{ id: string; before: boolean } | null>(null);
   const [overZone, setOverZone] = useState<'top' | 'end' | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [tabMenu, setTabMenu] = useState<TabMenu | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const tabMenuRef = useRef<HTMLDivElement>(null);
+  const groupMenuRef = useRef<HTMLDivElement>(null);
   const longPress = useRef<number | null>(null);
+  const groupLongPress = useRef<number | null>(null);
   const suppressClick = useRef(false);
   const lastSwap = useRef({ x: 0, y: 0, at: 0 });
   const rectsRef = useRef<Map<string, DOMRect>>(new Map());
   const flipTimer = useRef<number | null>(null);
 
-  useEffect(() => {
-    if (!pending) return;
-    const close = (event: MouseEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setPending(null);
-    };
-    const esc = (event: KeyboardEvent) => { if (event.key === 'Escape') setPending(null); };
-    document.addEventListener('mousedown', close, true);
-    window.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', close, true);
-      window.removeEventListener('keydown', esc);
-    };
-  }, [pending]);
+  useDismiss(!!pending, () => [menuRef.current], () => setPending(null), { event: 'mousedown' });
 
   // 拖放被重排/重渲染打断时，浏览器有时不发 dragend；统一兜底清理拖动与提示。
   useEffect(() => {
     const cleanup = () => {
       setDragIds([]);
+      setDragGroupId(null);
       setOverTarget(null);
       setMergePair(null);
       setOverGroup(null);
+      setOverGroupPos(null);
       setOverZone(null);
       setSelected(new Set());
     };
@@ -119,32 +107,27 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
   }, []);
 
   // 点击输出轴以外的页面区域，取消多选。
-  useEffect(() => {
-    if (!selected.size) return;
-    const onDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (!target?.closest('.axis-panel')) setSelected(new Set());
-    };
-    document.addEventListener('mousedown', onDown, true);
-    return () => document.removeEventListener('mousedown', onDown, true);
-  }, [selected.size]);
+  useDismiss(
+    selected.size > 0,
+    () => [document.querySelector<HTMLElement>('.axis-panel')],
+    () => setSelected(new Set()),
+    { event: 'mousedown' },
+  );
 
+  useDismiss(!!tabMenu, () => [tabMenuRef.current], () => setTabMenu(null), { event: 'mousedown' });
+
+  useDismiss(!!groupMenu, () => [groupMenuRef.current], () => setGroupMenu(null), { event: 'mousedown' });
+
+  // 编辑时可以暂时清空组名；菜单关闭后仍为空才恢复默认名。
   useEffect(() => {
-    if (!tabMenu) return;
-    const close = (event: MouseEvent) => {
-      if (!tabMenuRef.current?.contains(event.target as Node)) setTabMenu(null);
-    };
-    const esc = (event: KeyboardEvent) => { if (event.key === 'Escape') setTabMenu(null); };
-    document.addEventListener('mousedown', close, true);
-    window.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', close, true);
-      window.removeEventListener('keydown', esc);
-    };
-  }, [tabMenu]);
+    if (groupMenu) return;
+    if (!groups.some(g => !g.name.trim())) return;
+    onGroups(groups.map(g => g.name.trim() ? g : { ...g, name: '伤害组' }));
+  }, [groupMenu, groups, onGroups]);
 
   useEffect(() => () => {
     if (longPress.current !== null) window.clearTimeout(longPress.current);
+    if (groupLongPress.current !== null) window.clearTimeout(groupLongPress.current);
     if (flipTimer.current !== null) window.clearTimeout(flipTimer.current);
   }, []);
 
@@ -263,53 +246,54 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
   };
 
   const moveBlock = (ids: string[], targetId: string, before: boolean, groupId: string | null) => {
-    const set = new Set(ids);
-    if (set.has(targetId)) return;
-    const block = segments.filter(s => set.has(s.id)).map(s => ({ ...s, groupId }));
-    if (!block.length) return;
-    const rest = segments.filter(s => !set.has(s.id));
-    const target = rest.findIndex(s => s.id === targetId);
-    if (target < 0) return;
-    const next = [...rest];
-    next.splice(before ? target : target + 1, 0, ...block);
+    const next = moveSegments(segments, ids, targetId, before, groupId);
+    if (!next) return;
     onChange(next);
     onGroups(groups.filter(g => next.some(s => s.groupId === g.id)));
   };
   const moveToEdge = (where: 'top' | 'end', ids = dragIds) => {
-    const set = new Set(ids);
-    const block = segments.filter(s => set.has(s.id)).map(s => ({ ...s, groupId: null }));
-    if (!block.length) return;
-    const rest = segments.filter(s => !set.has(s.id));
-    const next = where === 'top' ? [...block, ...rest] : [...rest, ...block];
+    const next = moveSegmentsToEdge(segments, ids, where, null);
+    if (!next) return;
     onChange(next);
     onGroups(groups.filter(g => next.some(s => s.groupId === g.id)));
   };
   const joinGroup = (ids: string[], groupId: string) => {
-    const set = new Set(ids);
-    const block = segments.filter(s => set.has(s.id)).map(s => ({ ...s, groupId }));
-    if (!block.length) return;
-    const rest = segments.filter(s => !set.has(s.id));
-    const indices = rest.map((s, i) => s.groupId === groupId ? i : -1).filter(i => i >= 0);
-    const insert = indices.length ? indices[indices.length - 1] + 1 : rest.length;
-    const next = [...rest];
-    next.splice(insert, 0, ...block);
-    onChange(next);
+    const next = joinSegmentsToGroup(segments, ids, groupId);
+    if (next) onChange(next);
   };
+  const createGroup = (ids: string[]): AxisGroup | null => {
+    const group: AxisGroup = { id: newId(), name: '伤害组', description: '', color: defaultColor(groups.length) };
+    const next = groupSegmentsAtEarliest(segments, ids, group.id);
+    if (!next) return null;
+    onChange(next);
+    onGroups([...groups, group].filter(g => next.some(s => s.groupId === g.id)));
+    return group;
+  };
+
+  const moveGroupTo = (groupId: string, targetGroupId: string | null, targetSegmentId: string | null, before: boolean) => {
+    const next = moveGroupRun(segments, groupId, targetGroupId, targetSegmentId, before);
+    if (next) onChange(next);
+  };
+  const moveGroupEdge = (where: 'top' | 'end') => {
+    if (!dragGroupId) return;
+    const next = moveGroupRunToEdge(segments, dragGroupId, where);
+    if (next) onChange(next);
+  };
+  const clearDragState = () => {
+    setDragIds([]); setDragGroupId(null); setSelected(new Set());
+    setOverTarget(null); setMergePair(null); setOverGroup(null); setOverGroupPos(null); setOverZone(null);
+  };
+
   const mergeIntoNewGroup = (ids: string[], targetId: string, before: boolean, groupId: string) => {
-    const set = new Set(ids);
-    const block = segments.filter(s => set.has(s.id)).map(s => ({ ...s, groupId }));
-    const rest = segments.filter(s => !set.has(s.id)).map(s => s.id === targetId ? { ...s, groupId } : s);
-    const target = rest.findIndex(s => s.id === targetId);
-    if (target < 0) return;
-    rest.splice(before ? target : target + 1, 0, ...block);
-    onChange(rest);
+    const next = mergeSegmentsIntoNewGroup(segments, ids, targetId, before, groupId);
+    if (next) onChange(next);
   };
   const openPending = (target: AxisSegmentState, before: boolean, x: number, y: number) => {
     if (!dragIds.length) return;
     setPending({ sourceIds: dragIds, targetId: target.id, before, groupId: target.groupId ?? '', x, y });
   };
   const dropOnSegment = (target: AxisSegmentState, before: boolean, x: number, y: number, middle: boolean) => {
-    if (!dragIds.length) return;
+    if (dragGroupId || !dragIds.length) return;
     const source = segments.find(s => s.id === dragIds[0]);
     if (!source) return;
     setMergePair(null);
@@ -333,7 +317,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     setDragIds([]); setSelected(new Set()); setOverTarget(null);
   };
   const liveSwap = (target: AxisSegmentState, before: boolean, x: number, y: number) => {
-    if (dragIds.length !== 1) return;
+    if (dragGroupId || dragIds.length !== 1) return;
     const source = segments.find(s => s.id === dragIds[0]);
     if (!source || source.id === target.id || source.groupId !== target.groupId) return;
     const si = segments.findIndex(s => s.id === source.id);
@@ -350,12 +334,11 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
   };
 
   const setGroupColor = (id: string, color: string) => onGroups(groups.map(g => g.id === id ? { ...g, color } : g));
-  const setGroupName = (id: string, name: string) => onGroups(groups.map(g => g.id === id ? { ...g, name: name || '伤害组' } : g));
+  const setGroupName = (id: string, name: string) => onGroups(groups.map(g => g.id === id ? { ...g, name } : g));
   const setGroupDescription = (id: string, description: string) => onGroups(groups.map(g => g.id === id ? { ...g, description } : g));
   const ungroup = (id: string) => {
     onChange(segments.map(s => s.groupId === id ? { ...s, groupId: null } : s));
     onGroups(groups.filter(g => g.id !== id));
-    setEditing(null);
   };
 
   const rows = segments.map((segment, index) => ({ segment, index }));
@@ -374,161 +357,257 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     const found = componentOf(segment.componentKey);
     if (!found) return null;
     const dropping = overTarget?.id === segment.id;
-    return <div key={segment.id}
-      data-seg-id={segment.id}
-      className={`axis-seg ${selected.has(segment.id) ? 'is-selected' : ''} ${dragIds.includes(segment.id) ? 'is-dragging' : ''} ${mergePair?.sourceId === segment.id || mergePair?.targetId === segment.id ? 'is-merge' : ''} ${dropping ? overTarget.before ? 'drop-before' : 'drop-after' : ''}`}
-      draggable
-      onClick={e => {
-        if (suppressClick.current) { suppressClick.current = false; return; }
-        if ((e.target as HTMLElement).closest('button,input,select,.cbx')) return;
-        if (e.ctrlKey || e.metaKey) {
-          setSelected(prev => {
-            const next = new Set(prev);
-            if (next.has(segment.id)) next.delete(segment.id); else next.add(segment.id);
-            return next;
-          });
-        } else {
-          setSelected(new Set());
-        }
-      }}
-      onDragStart={e => {
-        const ids = selected.has(segment.id) && selected.size > 1 ? [...selected] : [segment.id];
-        setDragIds(ids);
-        if (!selected.has(segment.id)) setSelected(new Set([segment.id]));
-        lastSwap.current = { x: e.clientX, y: e.clientY, at: 0 };
-        // 清掉上一次动画残留，避免首次拖动把旧位移当成新换位。
-        listRef.current?.querySelectorAll<HTMLElement>('[data-seg-id]').forEach(el => {
-          el.style.transition = '';
-          el.style.transform = '';
-        });
-        if (listRef.current) {
-          rectsRef.current = new Map(Array.from(listRef.current.querySelectorAll<HTMLElement>('[data-seg-id]')).flatMap(el => {
-            const id = el.dataset.segId;
-            return id ? [[id, el.getBoundingClientRect()] as [string, DOMRect]] : [];
-          }));
-        }
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', ids.join(','));
-      }}
-      onDragEnd={() => { setDragIds([]); setSelected(new Set()); setOverTarget(null); setMergePair(null); setOverGroup(null); setOverZone(null); }}
-      onContextMenu={e => {
-        if ((e.target as HTMLElement).closest('button,input,select,.cbx')) return;
-        e.preventDefault();
-        const ids = selected.has(segment.id) ? [...selected] : [segment.id];
-        if (!selected.has(segment.id)) setSelected(new Set([segment.id]));
-        setTabMenu({ ids, x: e.clientX, y: e.clientY });
-      }}
-      onPointerDown={e => {
-        if (e.pointerType !== 'touch' || (e.target as HTMLElement).closest('button,input,select,.cbx')) return;
-        const ids = selected.has(segment.id) ? [...selected] : [segment.id];
-        if (longPress.current !== null) window.clearTimeout(longPress.current);
-        longPress.current = window.setTimeout(() => {
-          suppressClick.current = true;
-          if (!selected.has(segment.id)) setSelected(new Set([segment.id]));
-          setTabMenu({ ids, x: e.clientX, y: e.clientY });
-        }, 500);
-      }}
-      onPointerUp={() => { if (longPress.current !== null) { window.clearTimeout(longPress.current); longPress.current = null; } }}
-      onPointerMove={() => { if (longPress.current !== null) { window.clearTimeout(longPress.current); longPress.current = null; } }}
-      onPointerCancel={() => { if (longPress.current !== null) { window.clearTimeout(longPress.current); longPress.current = null; } }}
-      onDragOver={e => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        const rect = e.currentTarget.getBoundingClientRect();
-        const ratio = (e.clientY - rect.top) / Math.max(1, rect.height);
-        const before = e.clientY < rect.top + rect.height / 2;
-        setOverTarget({ id: segment.id, before });
-        const source = segments.find(s => s.id === dragIds[0]);
-        const mergeable = dragIds.length > 0 && segment.id !== dragIds[0] && ratio > 0.25 && ratio < 0.75 &&
-          !!source && (segment.groupId !== source.groupId || (!segment.groupId && !source.groupId));
-        setMergePair(mergeable ? { sourceId: dragIds[0], targetId: segment.id } : null);
-        liveSwap(segment, before, e.clientX, e.clientY);
-      }}
-      onDragLeave={() => {
-        setOverTarget(t => t?.id === segment.id ? null : t);
-        setMergePair(p => p?.targetId === segment.id ? null : p);
-      }}
-      onDrop={e => {
-        e.preventDefault(); e.stopPropagation();
-        const rect = e.currentTarget.getBoundingClientRect();
-        const ratio = (e.clientY - rect.top) / Math.max(1, rect.height);
-        dropOnSegment(segment, e.clientY < rect.top + rect.height / 2, e.clientX, e.clientY, ratio > 0.25 && ratio < 0.75);
-      }}
-    >
-      <div className="axis-seg-main">
-        <span className="axis-order">{index + 1}</span>
-        <b>{found.skill.title} · {found.component.name}</b>
-        <span className="muted">{found.component.ratio}% · {typeName(found.component.type)} · {found.component.element}</span>
-      </div>
-      <button type="button" className="axis-tab-close" aria-label="关闭" onClick={() => { remove(segment.id); setSelected(prev => { const next = new Set(prev); next.delete(segment.id); return next; }); }}>×</button>
-      <div className="axis-seg-marks">
-        <MarkEditor label="消耗" value={segment.consume} onChange={consume => update(segment.id, { consume })} />
-        <MarkEditor label="产出" value={segment.produce} onChange={produce => update(segment.id, { produce })} />
-      </div>
-    </div>;
+    return (
+      <AxisSegmentRow
+        key={segment.id}
+        segment={segment}
+        index={index}
+        found={found}
+        typeLabel={typeName(found.component.type)}
+        selected={selected.has(segment.id)}
+        dragging={dragIds.includes(segment.id)}
+        merge={mergePair?.sourceId === segment.id || mergePair?.targetId === segment.id}
+        drop={dropping && overTarget ? (overTarget.before ? 'before' : 'after') : null}
+        handlers={{
+          onClick: e => {
+            if (suppressClick.current) { suppressClick.current = false; return; }
+            if ((e.target as HTMLElement).closest('button,input,select,.cbx')) return;
+            if (e.ctrlKey || e.metaKey) {
+              setSelected(prev => {
+                const next = new Set(prev);
+                if (next.has(segment.id)) next.delete(segment.id); else next.add(segment.id);
+                return next;
+              });
+            } else {
+              setSelected(new Set([segment.id]));
+            }
+          },
+          onDragStart: e => {
+            const ids = selected.has(segment.id) && selected.size > 1 ? [...selected] : [segment.id];
+            setDragGroupId(null);
+            setDragIds(ids);
+            if (!selected.has(segment.id)) setSelected(new Set([segment.id]));
+            lastSwap.current = { x: e.clientX, y: e.clientY, at: 0 };
+            listRef.current?.querySelectorAll<HTMLElement>('[data-seg-id]').forEach(el => {
+              el.style.transition = '';
+              el.style.transform = '';
+            });
+            if (listRef.current) {
+              rectsRef.current = new Map(Array.from(listRef.current.querySelectorAll<HTMLElement>('[data-seg-id]')).flatMap(el => {
+                const id = el.dataset.segId;
+                return id ? [[id, el.getBoundingClientRect()] as [string, DOMRect]] : [];
+              }));
+            }
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData('text/plain', ids.join(','));
+          },
+          onDragEnd: () => clearDragState(),
+          onContextMenu: e => {
+            if ((e.target as HTMLElement).closest('button,input,select,.cbx')) return;
+            e.preventDefault();
+            const ids = selected.has(segment.id) ? [...selected] : [segment.id];
+            if (!selected.has(segment.id)) setSelected(new Set([segment.id]));
+            setTabMenu({ ids, x: e.clientX, y: e.clientY });
+          },
+          onPointerDown: e => {
+            if (e.pointerType !== 'touch' || (e.target as HTMLElement).closest('button,input,select,.cbx')) return;
+            const ids = selected.has(segment.id) ? [...selected] : [segment.id];
+            if (longPress.current !== null) window.clearTimeout(longPress.current);
+            longPress.current = window.setTimeout(() => {
+              suppressClick.current = true;
+              if (!selected.has(segment.id)) setSelected(new Set([segment.id]));
+              setTabMenu({ ids, x: e.clientX, y: e.clientY });
+            }, 500);
+          },
+          onPointerUp: () => { if (longPress.current !== null) { window.clearTimeout(longPress.current); longPress.current = null; } },
+          onPointerMove: () => { if (longPress.current !== null) { window.clearTimeout(longPress.current); longPress.current = null; } },
+          onPointerCancel: () => { if (longPress.current !== null) { window.clearTimeout(longPress.current); longPress.current = null; } },
+          onDragOver: e => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            const rect = e.currentTarget.getBoundingClientRect();
+            const ratio = (e.clientY - rect.top) / Math.max(1, rect.height);
+            const before = e.clientY < rect.top + rect.height / 2;
+            if (dragGroupId) {
+              setMergePair(null);
+              if (segment.groupId) {
+                if (segment.groupId !== dragGroupId) {
+                  setOverGroup(segment.groupId);
+                  setOverGroupPos({ id: segment.groupId, before });
+                }
+                setOverTarget(null);
+              } else {
+                setOverGroup(null); setOverGroupPos(null);
+                setOverTarget({ id: segment.id, before });
+              }
+              return;
+            }
+            setOverTarget({ id: segment.id, before });
+            const source = segments.find(s => s.id === dragIds[0]);
+            const mergeable = dragIds.length > 0 && segment.id !== dragIds[0] && ratio > 0.25 && ratio < 0.75 &&
+              !!source && (segment.groupId !== source.groupId || (!segment.groupId && !source.groupId));
+            setMergePair(mergeable ? { sourceId: dragIds[0], targetId: segment.id } : null);
+            liveSwap(segment, before, e.clientX, e.clientY);
+          },
+          onDragLeave: () => {
+            setOverTarget(t => t?.id === segment.id ? null : t);
+            setMergePair(p => p?.targetId === segment.id ? null : p);
+          },
+          onDrop: e => {
+            e.preventDefault(); e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            const before = e.clientY < rect.top + rect.height / 2;
+            if (dragGroupId) {
+              if (segment.groupId) {
+                if (segment.groupId !== dragGroupId) moveGroupTo(dragGroupId, segment.groupId, null, before);
+              } else {
+                moveGroupTo(dragGroupId, null, segment.id, before);
+              }
+              clearDragState();
+              return;
+            }
+            const ratio = (e.clientY - rect.top) / Math.max(1, rect.height);
+            dropOnSegment(segment, before, e.clientX, e.clientY, ratio > 0.25 && ratio < 0.75);
+          },
+          onClose: () => {
+            remove(segment.id);
+            setSelected(prev => { const next = new Set(prev); next.delete(segment.id); return next; });
+          },
+          onConsume: consume => update(segment.id, { consume }),
+          onProduce: produce => update(segment.id, { produce }),
+        }}
+      />
+    );
   };
 
   return <div className="axis-panel">
-    <div className="axis-tools">
-      <button type="button" className="axis-mini axis-group-selected" disabled={!selected.size}
-        title="先 Ctrl/⌘ 点击选择伤害段，再把所选编成一组"
-        onClick={() => {
-          const group = { id: newId(), name: '伤害组', description: '', color: defaultColor(groups.length) };
-          onGroups([...groups, group]);
-          joinGroup([...selected], group.id);
+    <AxisToolbar
+      selectedCount={selected.size}
+      segmentCount={segments.length}
+      onGroupSelected={() => {
+        if (!createGroup([...selected])) return;
+        setSelected(new Set());
+      }}
+      onClear={() => {
+        if (!segments.length) return;
+        void confirmAction({
+          title: '清空整个输出轴？',
+          message: '段和组的设置都会移除。',
+          confirmLabel: '清空',
+          danger: true,
+        }).then((ok) => {
+          if (!ok) return;
+          onChange([]);
+          onGroups([]);
           setSelected(new Set());
-          setEditing(group.id);
-        }}>编组所选</button>
-      <button type="button" className="axis-mini axis-clear" disabled={!segments.length}
-        onClick={() => {
-          if (segments.length && confirm('清空整个输出轴？段和组的设置都会移除。')) {
-            onChange([]); onGroups([]); setSelected(new Set()); setEditing(null); setPending(null);
-          }
-        }}>清空轴</button>
-      {onExport && <button type="button" className="axis-mini" disabled={!segments.length} onClick={onExport}>导出输出轴</button>}
-      {onImport && <button type="button" className="axis-mini" onClick={onImport}>导入输出轴</button>}
-    </div>
+          setPending(null);
+          setGroupMenu(null);
+        });
+      }}
+      onExport={onExport}
+      onImport={onImport}
+    />
     {!segments.length && <p className="muted axis-empty">从下面的「添加伤害段」里选一段加入输出轴。拖动排序；拖到组标题上加入组；Ctrl/⌘ 点击可多选。</p>}
     <div className={`axis-dropzone ${dragIds.length ? 'is-active' : ''} ${overZone === 'top' ? 'is-over' : ''}`}
       onDragOver={e => { e.preventDefault(); setOverZone('top'); setMergePair(null); setOverTarget(null); }}
       onDragLeave={() => setOverZone(z => z === 'top' ? null : z)}
-      onDrop={e => { e.preventDefault(); moveToEdge('top'); setDragIds([]); setSelected(new Set()); setOverZone(null); }}>拖到最顶端</div>
+      onDrop={e => { e.preventDefault(); if (dragGroupId) moveGroupEdge('top'); else moveToEdge('top'); clearDragState(); }}>拖到最顶端</div>
     <div className={`axis-list ${dragIds.length ? 'is-dragging' : ''}`} ref={listRef}>
       {runs.map((run, runIndex) => {
         if (!run.groupId) return <div key={run.items[0].segment.id}>{run.items.map(segmentRow)}</div>;
         const group = groupById(run.groupId);
         if (!group) return <div key={`orphan-${runIndex}`}>{run.items.map(segmentRow)}</div>;
         const isCollapsed = collapsed.has(group.id);
-        return <div key={`${group.id}-${runIndex}`} className="axis-group-block" style={{ ['--axis-group-color' as string]: colorOf(group) }}>
-          <div className={`axis-group-head ${overGroup === group.id ? 'is-over' : ''}`}
-            onDragOver={e => { e.preventDefault(); setOverGroup(group.id); setMergePair(null); setOverTarget(null); e.dataTransfer.dropEffect = 'move'; }}
-            onDragLeave={() => setOverGroup(g => g === group.id ? null : g)}
+        return <div key={`${group.id}-${runIndex}`}
+          className={`axis-group-block ${dragGroupId === group.id ? 'is-dragging' : ''} ${overGroupPos?.id === group.id ? (overGroupPos.before ? 'is-drop-before' : 'is-drop-after') : ''}`}
+          style={{ ['--axis-group-color' as string]: colorOf(group) }}
+          onDragLeave={e => {
+            if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+            setOverGroup(g => g === group.id ? null : g);
+            setOverGroupPos(p => p?.id === group.id ? null : p);
+          }}
+        >
+          <div className={`axis-group-head ${overGroup === group.id && !overGroupPos ? 'is-over' : ''}`}
+            draggable
+            title="右键编辑组；拖动整组调整顺序"
+            onContextMenu={e => {
+              e.preventDefault();
+              e.stopPropagation();
+              setGroupMenu({ id: group.id, x: e.clientX, y: e.clientY });
+            }}
+            onPointerDown={e => {
+              if (e.pointerType !== 'touch') return;
+              if ((e.target as HTMLElement).closest('.axis-help')) return;
+              if (groupLongPress.current !== null) window.clearTimeout(groupLongPress.current);
+              groupLongPress.current = window.setTimeout(() => {
+                setGroupMenu({ id: group.id, x: e.clientX, y: e.clientY });
+              }, 500);
+            }}
+            onPointerUp={() => { if (groupLongPress.current !== null) { window.clearTimeout(groupLongPress.current); groupLongPress.current = null; } }}
+            onPointerMove={() => { if (groupLongPress.current !== null) { window.clearTimeout(groupLongPress.current); groupLongPress.current = null; } }}
+            onPointerCancel={() => { if (groupLongPress.current !== null) { window.clearTimeout(groupLongPress.current); groupLongPress.current = null; } }}
+            onDragStart={e => {
+              if ((e.target as HTMLElement).closest('.axis-group-actions, .axis-help, input, select, .cbx, a')) {
+                e.preventDefault();
+                return;
+              }
+              const ids = segments.filter(s => s.groupId === group.id).map(s => s.id);
+              setDragGroupId(group.id);
+              setDragIds(ids);
+              setSelected(new Set());
+              setOverTarget(null); setMergePair(null); setOverGroup(null); setOverGroupPos(null); setOverZone(null);
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', `group:${group.id}`);
+            }}
+            onDragEnd={() => clearDragState()}
+            onDragOver={e => {
+              if (dragGroupId === group.id) return;
+              if (!dragGroupId && !dragIds.length) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              if (dragGroupId) {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const before = e.clientY < rect.top + rect.height / 2;
+                setOverGroup(group.id);
+                setOverGroupPos({ id: group.id, before });
+                setOverTarget(null); setMergePair(null);
+              } else {
+                setOverGroup(group.id); setMergePair(null); setOverTarget(null);
+              }
+            }}
+            onDragLeave={e => {
+              if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+              setOverGroup(g => g === group.id ? null : g);
+            }}
             onDrop={e => {
               e.preventDefault(); e.stopPropagation();
+              if (dragGroupId) {
+                if (dragGroupId !== group.id) {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  moveGroupTo(dragGroupId, group.id, null, e.clientY < rect.top + rect.height / 2);
+                }
+                clearDragState();
+                return;
+              }
               if (dragIds.length) { joinGroup(dragIds, group.id); setDragIds([]); setSelected(new Set()); setOverGroup(null); }
             }}
           >
-            <button type="button" className="axis-collapse" aria-label={isCollapsed ? '展开组' : '折叠组'} onClick={() => setCollapsed(prev => { const next = new Set(prev); if (next.has(group.id)) next.delete(group.id); else next.add(group.id); return next; })}>{isCollapsed ? '▶' : '▼'}</button>
-            <button type="button" className="axis-group-pill" onClick={() => setCollapsed(prev => { const next = new Set(prev); if (next.has(group.id)) next.delete(group.id); else next.add(group.id); return next; })}>
-              <i style={{ background: colorOf(group) }} />
+            <button type="button" className="axis-group-pill" title="点击折叠或展开；按住拖动可整组换位"
+              aria-expanded={!isCollapsed}
+              onClick={() => setCollapsed(prev => { const next = new Set(prev); if (next.has(group.id)) next.delete(group.id); else next.add(group.id); return next; })}>
+              <span className="axis-group-caret" aria-hidden="true">{isCollapsed ? '▶' : '▼'}</span>
               <span>{group.name}</span>
               <small>{run.items.length}</small>
             </button>
             <Term tip={group.description || '暂无说明'}><span className="axis-help" aria-label="伤害组说明">?</span></Term>
             <span className="axis-group-actions">
-              <button type="button" className="axis-mini" aria-label="编辑伤害组" onClick={() => setEditing(editing === group.id ? null : group.id)}><span className="axis-edit-icon">✎</span></button>
+              <button type="button" className="axis-mini" aria-label="编辑伤害组"
+                onClick={e => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setGroupMenu({ id: group.id, x: Math.max(8, rect.right - 210), y: rect.bottom + 4 });
+                }}><span className="axis-edit-icon">✎</span></button>
             </span>
           </div>
-          {editing === group.id && <div className="axis-group-edit">
-            <input className="axis-group-name" aria-label="伤害组名称" value={group.name} onChange={e => setGroupName(group.id, e.target.value)} />
-            <div className="axis-colors" role="group" aria-label="伤害组颜色">
-              {AXIS_GROUP_COLORS.map(color => <button key={color} type="button" className={colorOf(group) === color ? 'on' : ''} style={{ background: color }} aria-label={`颜色 ${color}`} onClick={() => setGroupColor(group.id, color)} />)}
-            </div>
-            <input className="axis-group-desc" aria-label="伤害组详细说明" placeholder="写这一段动作的说明" value={group.description} onChange={e => setGroupDescription(group.id, e.target.value)} />
-            <div className="axis-group-edit-actions">
-              <button type="button" className="axis-mini" onClick={() => ungroup(group.id)}>取消组合</button>
-            </div>
-          </div>}
           {!isCollapsed && <div className="axis-group-body">
             {run.items.map(segmentRow)}
             <div className="axis-add-tab is-group">
@@ -541,41 +620,56 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     <div className={`axis-dropzone ${dragIds.length ? 'is-active' : ''} ${overZone === 'end' ? 'is-over' : ''}`}
       onDragOver={e => { e.preventDefault(); setOverZone('end'); setMergePair(null); setOverTarget(null); }}
       onDragLeave={() => setOverZone(z => z === 'end' ? null : z)}
-      onDrop={e => { e.preventDefault(); moveToEdge('end'); setDragIds([]); setSelected(new Set()); setOverZone(null); }}>拖到这里移出组 / 放到末尾</div>
+      onDrop={e => { e.preventDefault(); if (dragGroupId) moveGroupEdge('end'); else moveToEdge('end'); clearDragState(); }}>拖到这里移出组 / 放到末尾</div>
     <div className="axis-add-tab">
       <Combobox ariaLabel="添加伤害段" value="" options={options} onChange={key => add(key)} placeholder="＋ 添加伤害段" className="axis-add-combo" />
     </div>
-    {segments.length > 0 && <p className="muted axis-empty">共 {segments.length} 段；拖动排序，拖到组标题上加入组；Ctrl/⌘ 点击多选，选中后可一起拖动或按 Delete 删除。</p>}
-    {tabMenu && createPortal(
-      <div ref={tabMenuRef} className="axis-context-menu" role="menu" style={{ left: Math.max(8, Math.min(tabMenu.x, window.innerWidth - 220)), top: Math.max(8, Math.min(tabMenu.y, window.innerHeight - 230)) }}>
-        <div className="axis-context-title">已选 {tabMenu.ids.length} 个伤害段</div>
-        <button type="button" role="menuitem" onClick={() => { duplicateMany(tabMenu.ids); setTabMenu(null); }}>复制</button>
-        <button type="button" role="menuitem" onClick={() => { closeMany(tabMenu.ids); setTabMenu(null); }}>关闭</button>
-        <button type="button" role="menuitem" onClick={() => {
-          const group = { id: newId(), name: '伤害组', description: '', color: defaultColor(groups.length) };
-          onGroups([...groups, group]);
-          joinGroup(tabMenu.ids, group.id);
-          setTabMenu(null); setSelected(new Set()); setEditing(group.id);
-        }}>新建组</button>
-        {tabMenu.ids.some(id => segments.find(s => s.id === id)?.groupId) && <button type="button" role="menuitem" onClick={() => { ungroupMany(tabMenu.ids); setTabMenu(null); }}>移出组</button>}
-        <button type="button" role="menuitem" onClick={() => setTabMenu(null)}>取消</button>
-      </div>,
-      document.body
+    {segments.length > 0 && <p className="muted axis-empty">共 {segments.length} 段；拖动排序，拖到组标题上加入组，拖动组标题可整组换位，右键组标题可改名称、颜色和说明；Ctrl/⌘ 点击多选，选中后可一起拖动或按 Delete 删除。</p>}
+    {tabMenu && (
+      <AxisTabMenu
+        menu={tabMenu}
+        menuRef={tabMenuRef}
+        canUngroup={tabMenu.ids.some(id => segments.find(s => s.id === id)?.groupId)}
+        onDuplicate={() => { duplicateMany(tabMenu.ids); setTabMenu(null); }}
+        onCloseMany={() => { closeMany(tabMenu.ids); setTabMenu(null); }}
+        onCreateGroup={() => { createGroup(tabMenu.ids); setTabMenu(null); setSelected(new Set()); }}
+        onUngroupMany={() => { ungroupMany(tabMenu.ids); setTabMenu(null); }}
+        onCancel={() => setTabMenu(null)}
+      />
     )}
-    {pending && pendingSource?.length && pendingTarget && createPortal(
-      <div ref={menuRef} className="axis-context-menu" role="menu" style={{ left: Math.max(8, Math.min(pending.x, window.innerWidth - 210)), top: Math.max(8, Math.min(pending.y, window.innerHeight - 190)) }}>
-        <div className="axis-context-title">把 {pendingSource.length > 1 ? `${pendingSource.length} 个伤害段` : `「${componentOf(pendingSource[0].componentKey)?.component.name}」`} 放到「{componentOf(pendingTarget.componentKey)?.component.name}」旁</div>
-        {pending.groupId && <button type="button" role="menuitem" onClick={() => { joinGroup(pending.sourceIds, pending.groupId); setPending(null); setDragIds([]); setSelected(new Set()); }}>加入「{groupById(pending.groupId)?.name}」</button>}
-        <button type="button" role="menuitem" onClick={() => {
+    {groupMenu && (() => {
+      const group = groupById(groupMenu.id);
+      if (!group) return null;
+      return (
+        <AxisGroupMenu
+          menu={groupMenu}
+          menuRef={groupMenuRef}
+          group={group}
+          color={colorOf(group)}
+          onName={(name) => setGroupName(group.id, name)}
+          onColor={(color) => setGroupColor(group.id, color)}
+          onDescription={(description) => setGroupDescription(group.id, description)}
+          onUngroup={() => { ungroup(group.id); setGroupMenu(null); }}
+        />
+      );
+    })()}
+    {pending && pendingSource?.length && pendingTarget && (
+      <AxisPendingMenu
+        menu={pending}
+        menuRef={menuRef}
+        title={`把 ${pendingSource.length > 1 ? `${pendingSource.length} 个伤害段` : `「${componentOf(pendingSource[0].componentKey)?.component.name}」`} 放到「${componentOf(pendingTarget.componentKey)?.component.name}」旁`}
+        groupName={pending.groupId ? groupById(pending.groupId)?.name : undefined}
+        canMoveOnly={!pending.groupId}
+        onJoin={() => { joinGroup(pending.sourceIds, pending.groupId); setPending(null); setDragIds([]); setSelected(new Set()); }}
+        onCreateGroup={() => {
           const group = { id: newId(), name: '伤害组', description: '', color: defaultColor(groups.length) };
           onGroups([...groups, group]);
           mergeIntoNewGroup(pending.sourceIds, pending.targetId, pending.before, group.id);
           setPending(null); setDragIds([]); setSelected(new Set());
-        }}>新建组</button>
-        {!pending.groupId && <button type="button" role="menuitem" onClick={() => { moveBlock(pending.sourceIds, pending.targetId, pending.before, null); setPending(null); setDragIds([]); setSelected(new Set()); }}>仅移动</button>}
-        <button type="button" role="menuitem" onClick={() => setPending(null)}>取消</button>
-      </div>,
-      document.body
+        }}
+        onMoveOnly={() => { moveBlock(pending.sourceIds, pending.targetId, pending.before, null); setPending(null); setDragIds([]); setSelected(new Set()); }}
+        onCancel={() => setPending(null)}
+      />
     )}
   </div>;
 }

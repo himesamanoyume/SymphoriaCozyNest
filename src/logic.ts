@@ -10,6 +10,7 @@ import type {
   Talent,
   TalentKind,
 } from "./types";
+import { registerGlossary } from "./glossary";
 
 export const pets = petsJson as unknown as Pet[];
 export const talents = talentsJson as unknown as Talent[];
@@ -19,6 +20,13 @@ export const ranch = ranchJson as unknown as RanchData;
 export const PET_BY_ID = new Map(pets.map((p) => [p.id, p]));
 export const TALENT_BY_ID = new Map(talents.map((t) => [t.id, t]));
 export const FACILITY_BY_ID = new Map(facilities.map((f) => [f.id, f]));
+
+registerGlossary(talents.map((t) => {
+  const levels = t.sec.some((n) => n > 0)
+    ? t.sec.map((n, i) => `${i + 1}级 -${n}秒`).join(" · ")
+    : t.pct.map((n, i) => `${i + 1}级 ${n}%`).join(" · ");
+  return [t.name, { title: `天赋 · ${t.name}`, body: `${t.desc}\n${levels}` }] as const;
+}));
 
 export const LABOR_NAME: Record<string, string> = {
   "1": "燃火",

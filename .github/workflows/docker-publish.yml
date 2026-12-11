@@ -17,8 +17,37 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  verify:
+    name: Verify before publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Regression tests
+        run: npm run test:team && npm run test:axis
+
   build:
     name: Build & push image
+    needs: verify
     runs-on: ubuntu-latest
 
     steps:

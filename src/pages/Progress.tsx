@@ -1,26 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  AVAL_LABEL,
-  candidatesFor,
-  LABOR_ICON,
-  FACILITY_BY_ID,
-  facilities,
-  gradeSlot,
-  LABOR_NAME,
-  petImage,
-  TALENT_BY_ID,
-  WANT_LABEL,
-} from "../logic";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { candidatesFor, FACILITY_BY_ID, facilities, gradeSlot } from "../logic";
 import { useProgress } from "../store";
-import type { TrackedFacility } from "../types";
-import Combobox from "../components/Combobox";
-import TrackedCardFrame from "../components/TrackedCard";
-import { EggNote, HeroNote, PetNote, heroGoalGaps, petGoalGaps, pityEggs, type NotebookData } from "../components/NotebookCards";
+import FacilityCard from "../components/FacilityCard";
+import { EggNote, HeroNote, PetNote, pityEggs, type NotebookData } from "../components/NotebookCards";
+import { heroGoalGaps, petGoalGaps } from "../logic/notebookGoals";
 import { appendNotes, blankHeroGoal, blankPetGoal, decodeNotebook, noteId, replaceNotes, useNotes } from "../notebook";
 import { loadHeroSkills, loadLoadout } from "../logic/loadout";
 import { loadPetBuildData } from "../logic/petBuild";
 import { loadPetSkills } from "../logic/team";
 import { loadSoulessence } from "../logic/soulessence";
+import { confirmAction } from "../ui/feedback";
+import { useStoreValue } from "../stores/persist";
+import { facilityKey, noteKey } from "../stores/notebookOrder";
+import { distributeColumns, ensureLayout, moveLayout, noteLayoutStore } from "../stores/notebookLayout";
 
 const CAT_ORDER = ["production", "collection", "farm", "hatch"] as const;
 const CAT_NAME: Record<string, string> = {
@@ -36,6 +28,7 @@ interface Props {
 
 export default function Progress({ world }: Props) {
   const prog = useProgress();
+  const { items: progressItems, remove: removeFacility, updateSlot: updateFacility } = prog;
   const notebook = useNotes();
   const [noteData, setNoteData] = useState<NotebookData>();
   const [noteError, setNoteError] = useState("");
@@ -49,6 +42,93 @@ export default function Progress({ world }: Props) {
   const [ioOpen, setIoOpen] = useState(false);
   const [ioText, setIoText] = useState("");
   const [ioHint, setIoHint] = useState("—");
+  const layout = useStoreValue(noteLayoutStore);
+  const [columnCount, setColumnCount] = useState(1);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ key: string; before: boolean } | null>(null);
+  const [zoneRect, setZoneRect] = useState<{ left: number; width: number; top: number } | null>(null);
+  const [activeZone, setActiveZone] = useState<"up" | "down" | null>(null);
+  const scrollRaf = useRef<number | null>(null);
+  const scrollSpeed = useRef(8);
+  const scrollDirection = useRef<1 | -1>(1);
+
+  const stopScroll = useCallback(() => {
+    if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    scrollRaf.current = null;
+  }, []);
+
+  const startScroll = useCallback((direction: 1 | -1) => {
+    scrollDirection.current = direction;
+    if (scrollRaf.current !== null) return;
+    const step = () => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const next = Math.max(0, Math.min(max, window.scrollY + scrollDirection.current * scrollSpeed.current));
+      if (Math.abs(next - window.scrollY) < 1) {
+        scrollRaf.current = null;
+        return;
+      }
+      window.scrollTo(0, next);
+      scrollRaf.current = requestAnimationFrame(step);
+    };
+    scrollRaf.current = requestAnimationFrame(step);
+  }, []);
+
+  useEffect(() => () => stopScroll(), [stopScroll]);
+
+  const scrollFromZone = (zone: "up" | "down") => (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const depth =
+      zone === "up"
+        ? (rect.bottom - event.clientY) / Math.max(1, rect.height)
+        : (event.clientY - rect.top) / Math.max(1, rect.height);
+    scrollSpeed.current = 4 + Math.min(1, Math.max(0, depth)) * 22;
+    setActiveZone(zone);
+    setDropTarget(null);
+    startScroll(zone === "up" ? -1 : 1);
+  };
+
+  const leaveZone = (event: DragEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+    stopScroll();
+    setActiveZone(null);
+  };
+
+  useLayoutEffect(() => {
+    const element = gridRef.current;
+    if (!element) return;
+    const update = () => {
+      const width = element.clientWidth;
+      setColumnCount(Math.max(1, Math.min(6, Math.floor((width + 10) / 310))));
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    ensureLayout(notebook.map((note) => note.id), progressItems.map((item) => item.uid), columnCount);
+  }, [notebook, progressItems, columnCount]);
+
+  const dragHandleFor = useCallback((key: string) => ({
+    onDragStart: (event: DragEvent<HTMLSpanElement>) => {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", key);
+      const rect = gridRef.current?.getBoundingClientRect();
+      const topbarBottom = document.querySelector<HTMLElement>(".topbar")?.getBoundingClientRect().bottom ?? 0;
+      setZoneRect(rect ? { left: rect.left, width: rect.width, top: topbarBottom } : null);
+      setDragKey(key);
+    },
+    onDragEnd: () => {
+      setDragKey(null);
+      setDropTarget(null);
+      setZoneRect(null);
+      setActiveZone(null);
+      stopScroll();
+    },
+  }), [stopScroll]);
 
   const counts = useMemo(() => {
     const m: Record<string, number> = {};
@@ -134,6 +214,67 @@ export default function Progress({ world }: Props) {
     }
   };
 
+  const cardByKey = useMemo(() => {
+    const cards = new Map<string, ReactNode>();
+
+    for (const note of notebook) {
+      const key = noteKey(note.id);
+      if (note.kind === "egg") {
+        cards.set(key, <EggNote note={note} dragHandle={dragHandleFor(key)} />);
+      } else if (noteData) {
+        cards.set(
+          key,
+          note.kind === "pet"
+            ? <PetNote note={note} data={noteData} dragHandle={dragHandleFor(key)} />
+            : <HeroNote note={note} data={noteData} dragHandle={dragHandleFor(key)} />,
+        );
+      }
+    }
+
+    for (const item of progressItems) {
+      const key = facilityKey(item.uid);
+      cards.set(
+        key,
+        <FacilityCard
+          item={item}
+          index={progressItems.filter((x) => x.fac === item.fac).indexOf(item) + 1}
+          world={world}
+          onRemove={() => removeFacility(item.uid)}
+          onPatch={(slotKey, patch) => updateFacility(item.uid, slotKey, patch)}
+          dragHandle={dragHandleFor(key)}
+        />,
+      );
+    }
+
+    return cards;
+  }, [notebook, noteData, progressItems, world, dragHandleFor, removeFacility, updateFacility]);
+
+  const displayColumns = useMemo(() => {
+    const noteKeys = notebook.map((note) => noteKey(note.id));
+    const facilityKeys = progressItems.map((item) => facilityKey(item.uid));
+    const valid = new Set([...noteKeys, ...facilityKeys]);
+
+    if (layout.length === columnCount) {
+      const seen = new Set<string>();
+      const columns = layout.map((column) =>
+        column.filter((key) => {
+          if (!valid.has(key) || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }),
+      );
+      const missingNotes = noteKeys.filter((key) => !seen.has(key));
+      const missingFacilities = facilityKeys.filter((key) => !seen.has(key));
+      if (missingNotes.length) columns[0] = [...missingNotes, ...columns[0]];
+      if (missingFacilities.length) columns[columns.length - 1].push(...missingFacilities);
+      return columns;
+    }
+
+    const keys = (layout.length ? layout.flat() : []).filter((key) => valid.has(key));
+    for (const key of [...noteKeys, ...facilityKeys]) if (!keys.includes(key)) keys.push(key);
+    return distributeColumns(keys, columnCount);
+  }, [layout, columnCount, notebook, progressItems]);
+
   return (
     <>
       <p className="lede">
@@ -184,7 +325,18 @@ export default function Progress({ world }: Props) {
         <div className="stats-actions">
           <button type="button" onClick={exportJSON}>导出笔记</button>
           <button type="button" onClick={importJSON}>导入笔记</button>
-          <button type="button" className="danger" onClick={() => confirm("清空设施、孵蛋与培养记录？") && (replaceNotes([]), prog.clear())}>
+          <button type="button" className="danger" onClick={() => {
+            void confirmAction({
+              title: "清空精灵笔记？",
+              message: "设施、孵蛋与培养记录都会移除。",
+              confirmLabel: "清空",
+              danger: true,
+            }).then((ok) => {
+              if (!ok) return;
+              replaceNotes([]);
+              prog.clear();
+            });
+          }}>
             清空
           </button>
         </div>
@@ -262,168 +414,100 @@ export default function Progress({ world }: Props) {
           })}
         </aside>
 
-        <div className="tracker-cards">
+        <div className="tracker-cards" ref={gridRef}>
           {!prog.items.length && !notebook.length && (
             <div className="empty">从左侧添加孵蛋、培养目标或设施，也可以从毕业搭配与毕业牛马导入。</div>
           )}
           {!noteData && notebook.some(n => n.kind !== 'egg') && (
             <div className="empty">{noteError ? `培养数据加载失败：${noteError}` : '正在加载培养资料…'}</div>
           )}
-          {notebook.map(note => note.kind === 'egg' ? <EggNote key={note.id} note={note} /> : noteData && (
-            note.kind === 'pet' ? <PetNote key={note.id} note={note} data={noteData} /> : <HeroNote key={note.id} note={note} data={noteData} />
-          ))}
-          {prog.items.map((it) => (
-            <TrackedCard
-              key={it.uid}
-              item={it}
-              index={prog.items.filter((x) => x.fac === it.fac).indexOf(it) + 1}
-              world={world}
-              onRemove={() => prog.remove(it.uid)}
-              onPatch={(slotKey, patch) => prog.updateSlot(it.uid, slotKey, patch)}
-            />
-          ))}
+          {dragKey && zoneRect && (
+            <>
+              <div
+                className={`drag-scroll-zone up ${activeZone === "up" ? "is-active" : ""}`}
+                style={{ left: zoneRect.left, width: zoneRect.width, top: zoneRect.top }}
+                onDragEnter={scrollFromZone("up")}
+                onDragOver={scrollFromZone("up")}
+                onDragLeave={leaveZone}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  stopScroll();
+                  setActiveZone(null);
+                  setDragKey(null);
+                  setZoneRect(null);
+                }}
+              >
+                <span>↑ 悬停向上滚动</span>
+              </div>
+              <div
+                className={`drag-scroll-zone down ${activeZone === "down" ? "is-active" : ""}`}
+                style={{ left: zoneRect.left, width: zoneRect.width, bottom: 0 }}
+                onDragEnter={scrollFromZone("down")}
+                onDragOver={scrollFromZone("down")}
+                onDragLeave={leaveZone}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  stopScroll();
+                  setActiveZone(null);
+                  setDragKey(null);
+                  setZoneRect(null);
+                }}
+              >
+                <span>↓ 悬停向下滚动</span>
+              </div>
+            </>
+          )}
+          <div className="tracker-columns">
+            {displayColumns.map((column, columnIndex) => (
+              <div className="tracker-column" key={columnIndex}>
+                {column.map((key) => {
+                  const drop = dropTarget?.key === key ? (dropTarget.before ? "drop-before" : "drop-after") : "";
+                  return (
+                    <div
+                      key={key}
+                      data-key={key}
+                      className={`note-sortable ${dragKey === key ? "is-dragging" : ""} ${drop}`}
+                      onDragEnter={(event) => {
+                        if (!dragKey || dragKey === key) return;
+                        event.preventDefault();
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        setDropTarget({ key, before: event.clientY < rect.top + rect.height / 2 });
+                      }}
+                      onDragOver={(event) => {
+                        if (!dragKey || dragKey === key) return;
+                        event.preventDefault();
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        setDropTarget({ key, before: event.clientY < rect.top + rect.height / 2 });
+                      }}
+                      onDragLeave={(event) => {
+                        if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+                        setDropTarget((target) => (target?.key === key ? null : target));
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        if (!dragKey || dragKey === key) {
+                          setDragKey(null);
+                          setDropTarget(null);
+                          return;
+                        }
+                        const before = dropTarget?.key === key ? dropTarget.before : true;
+                        moveLayout(dragKey, key, before);
+                        setDragKey(null);
+                        setDropTarget(null);
+                        setZoneRect(null);
+                        setActiveZone(null);
+                        stopScroll();
+                      }}
+                    >
+                      {cardByKey.get(key)}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </>
-  );
-}
-
-function TrackedCard({
-  item,
-  index,
-  world,
-  onRemove,
-  onPatch,
-}: {
-  item: TrackedFacility;
-  index: number;
-  world: { level: number; bonus: number };
-  onRemove: () => void;
-  onPatch: (slotKey: string | null, patch: Record<string, unknown>) => void;
-}) {
-  const fac = FACILITY_BY_ID.get(item.fac);
-  if (!fac) return null;
-
-  const slotKeys = fac.slots ? fac.slots.map((s) => s.key) : [null];
-  const laborOf = (key: string | null) =>
-    fac.slots ? fac.slots.find((s) => s.key === key)?.labor ?? fac.labor! : fac.labor!;
-  const wantOf = (key: string | null) =>
-    fac.slots ? fac.slots.find((s) => s.key === key)?.want ?? fac.want : fac.want;
-
-  let allOk = true;
-  const rendered = slotKeys.map((key) => {
-    const labor = laborOf(key);
-    const want = wantOf(key);
-    const cands = candidatesFor(fac, labor, want, fac.prefer, world.bonus);
-    const slot =
-      item.slots.find((s) => (s.key ?? "") === (key ?? "")) ??
-      { key, pet: null, score: "", talent: "", lv: 3 };
-    const g = gradeSlot(cands, slot, world.bonus);
-    if (!g.ok) allOk = false;
-
-    const cand = g.cand;
-    const talentOptions = cand
-      ? cand.pet.talents
-          .map((id) => TALENT_BY_ID.get(id))
-          .filter((t) => !!t && t.laborId === labor && (t!.kind === want || cand.talent?.id === t!.id))
-      : [];
-
-    const label = fac.slots?.find((s) => s.key === key);
-
-    return (
-      <div key={key ?? "single"} className="t-slot">
-        {label && (
-          <div className="t-slot-label">
-            {LABOR_ICON[labor] && <img className="labor-icon" src={LABOR_ICON[labor]} alt="" loading="lazy" />}
-            {label.label}
-            <span>{cands.length} 种候选</span>
-          </div>
-        )}
-
-        <div className="t-pet">
-          <Combobox
-            ariaLabel="奇波"
-            className="t-pet-combo"
-            value={cand?.pet.id ?? ""}
-            options={cands.map((c) => ({
-              value: c.pet.id,
-              label: c.pet.name,
-              icon: petImage(c.pet.id),
-              hint: `${AVAL_LABEL[c.pet.avail]} · 资质 ${c.score}`,
-            }))}
-            emptyLabel="未选择"
-            onChange={(v) => {
-              const next = cands.find((c) => c.pet.id === v);
-              onPatch(key, { pet: v || null, talent: next?.talent?.id ?? "" });
-            }}
-            placeholder="选择奇波"
-          />
-        </div>
-
-        <div className="t-inputs">
-          <label className="t-field">
-            资质
-            <input
-              type="number"
-              min={0}
-              max={999}
-              value={slot.score}
-              placeholder="可超上限"
-              onChange={(e) => onPatch(key, { score: e.target.value })}
-            />
-          </label>
-          <div className="t-field">
-            <span>天赋</span>
-            <Combobox
-              className="t-talent-combo"
-              ariaLabel="天赋"
-              value={slot.talent}
-              options={talentOptions.map((t) => ({
-                value: t!.id,
-                label: t!.name,
-                hint: t!.kind === "hatch" ? `-${t!.sec[2]} 秒` : `${t!.pct[2]}%`,
-              }))}
-              onChange={(v) => onPatch(key, { talent: v })}
-              emptyLabel="未选择"
-              placeholder="选择天赋"
-            />
-          </div>
-          <div className="t-field">
-            <span>等级</span>
-            <Combobox
-              className="t-lv-combo"
-              ariaLabel="天赋等级"
-              value={slot.lv ? String(slot.lv) : ""}
-              options={[
-                { value: "1", label: "1 蓝" },
-                { value: "2", label: "2 紫" },
-                { value: "3", label: "3 金" },
-              ]}
-              emptyLabel="未选择"
-              onChange={(v) => onPatch(key, { lv: v ? Number(v) : 0 })}
-            />
-          </div>
-        </div>
-
-        {cand && (
-          <div className="t-target">
-            毕业目标：资质 <b>{g.need}</b> · 天赋 <b>{cand.talent?.name ?? "无需天赋"}</b>
-          </div>
-        )}
-
-        {g.ok ? (
-          <div className="t-gap ok">✓ 这一位已毕业</div>
-        ) : (
-          g.reasons.length > 0 && <div className="t-gap">未毕业：{g.reasons.join("；")}</div>
-        )}
-      </div>
-    );
-  });
-
-  return (
-    <TrackedCardFrame title={fac.name} icon={!fac.slots && fac.labor ? LABOR_ICON[fac.labor] : undefined}
-      index={index} status={{ label: allOk ? "已毕业" : "未毕业", ok: allOk }} onRemove={onRemove}>
-      {rendered}
-    </TrackedCardFrame>
   );
 }

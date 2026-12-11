@@ -1,44 +1,33 @@
-import { NavLink, Route, Routes } from "react-router-dom";
+import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { useWorld } from "./store";
 import { APP_VERSION } from "./version";
-import Overview from "./pages/Overview";
-import Progress from "./pages/Progress";
-import Builds from "./pages/Builds";
 import Combobox from "./components/Combobox";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import ErrorBoundary from "./components/ErrorBoundary";
+import { useStoreValue } from "./stores/persist";
+import { themeStore } from "./stores/theme";
+import { useDismiss } from "./hooks/useDismiss";
+import { ConfirmHost, Toaster } from "./ui/feedback";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+const Overview = lazy(() => import("./pages/Overview"));
+const Progress = lazy(() => import("./pages/Progress"));
+const Builds = lazy(() => import("./pages/Builds"));
 
 const LEVELS = [1, 2, 3, 4, 5, 6, 7];
 
 export default function App() {
+  const location = useLocation();
   const world = useWorld();
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    const saved = localStorage.getItem("symphoria.theme");
-    if (saved === "dark" || saved === "light") return saved;
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-  });
+  const theme = useStoreValue(themeStore);
+  const setTheme = themeStore.set;
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    localStorage.setItem("symphoria.theme", theme);
   }, [theme]);
 
   const [cfgOpen, setCfgOpen] = useState(false);
   const cfgRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!cfgOpen) return;
-    const onDoc = (event: PointerEvent) => {
-      if (!cfgRef.current?.contains(event.target as Node)) setCfgOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setCfgOpen(false);
-    };
-    document.addEventListener("pointerdown", onDoc);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDoc);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [cfgOpen]);
+  useDismiss(cfgOpen, () => [cfgRef.current], () => setCfgOpen(false));
 
   const appRef = useRef<HTMLDivElement>(null);
   const topbarRef = useRef<HTMLElement>(null);
@@ -131,11 +120,15 @@ export default function App() {
       </header>
 
       <main className="main">
-        <Routes>
-          <Route path="/" element={<Overview world={world} />} />
-          <Route path="/progress" element={<Progress world={world} />} />
-          <Route path="/builds" element={<Builds />} />
-        </Routes>
+        <Suspense fallback={<div className="empty">正在加载页面…</div>}>
+          <ErrorBoundary key={location.pathname}>
+            <Routes>
+              <Route path="/" element={<Overview world={world} />} />
+              <Route path="/progress" element={<Progress world={world} />} />
+              <Route path="/builds" element={<Builds />} />
+            </Routes>
+          </ErrorBoundary>
+        </Suspense>
       </main>
 
       <footer className="footer">
@@ -154,6 +147,9 @@ export default function App() {
           <span className="ver-badge">v{APP_VERSION}</span>
         </div>
       </footer>
+
+      <Toaster />
+      <ConfirmHost />
     </div>
   );
 }

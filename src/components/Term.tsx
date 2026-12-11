@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useDismiss } from "../hooks/useDismiss";
+import RichText from "./RichText";
 
 /** 专有名词：悬停预览，点击固定；固定后可滚动、选择并复制，点其他位置或再次点击关闭。 */
 export default function Term({ children, tip, content }: { children: ReactNode; tip: string; content?: ReactNode }) {
@@ -58,18 +60,16 @@ export default function Term({ children, tip, content }: { children: ReactNode; 
   }, [open, pinned]);
 
   // 点击其他位置关闭。点击吐司内部不算“其他位置”，否则无法选择/复制。
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (ref.current?.contains(target) || tipRef.current?.contains(target)) return;
+  useDismiss(
+    open,
+    () => [ref.current, tipRef.current],
+    () => {
       cancelClose();
       setPinned(false);
       setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown, true);
-    return () => document.removeEventListener("mousedown", onDown, true);
-  }, [open]);
+    },
+    { event: "mousedown" },
+  );
 
   if (!tip.trim() && content == null) return <>{children}</>;
 
@@ -120,7 +120,7 @@ export default function Term({ children, tip, content }: { children: ReactNode; 
           }}
           style={{ left: pos.left, top: pos.top, width: Math.min(320, window.innerWidth - 16), maxHeight: pos.maxHeight }}
         >
-          {content ?? tip}
+          {content ?? <RichText text={tip} />}
         </span>,
         document.body
       )}

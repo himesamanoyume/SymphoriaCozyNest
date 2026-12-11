@@ -1,4 +1,5 @@
 import type { PetSkillData } from './team';
+import { DATA_VERSIONS, dataUrl, fetchJSON } from '../data/client';
 
 export interface FactorDef {
   id: string;
@@ -52,10 +53,7 @@ export interface PetBuild {
 
 let request: Promise<PetBuildData> | undefined;
 export function loadPetBuildData() {
-  return request ??= fetch('/data/pet-builds.json?v=3217420-2').then((r) => {
-    if (!r.ok) throw Error(`奇波培养数据：HTTP ${r.status}`);
-    return r.json() as Promise<PetBuildData>;
-  });
+  return (request ??= fetchJSON<PetBuildData>(dataUrl('pet-builds', DATA_VERSIONS.petBuilds)));
 }
 
 const indexCache = new WeakMap<PetBuildData, Map<string, FactorDef>>();
