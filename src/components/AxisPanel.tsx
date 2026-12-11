@@ -79,6 +79,8 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
   const [mergePair, setMergePair] = useState<{ sourceId: string; targetId: string } | null>(null);
   const [overGroup, setOverGroup] = useState<string | null>(null);
   const [overGroupPos, setOverGroupPos] = useState<{ id: string; before: boolean } | null>(null);
+  /** 悬停在组的"组上/组下"落点：格式 `${groupId}:top|bottom`，用来把段落到组外。 */
+  const [overGroupSlot, setOverGroupSlot] = useState<string | null>(null);
   const [overZone, setOverZone] = useState<'top' | 'end' | null>(null);
   /** 拖动时贴住视口顶/底部的滚动带：位置取自轴列表，顶部从落点条下面开始，底部止于浮动底栏上方。 */
   const [zoneRect, setZoneRect] = useState<{ left: number; width: number; top: number; bottom: number } | null>(null);
@@ -257,6 +259,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
       setActiveZone(null);
       setZoneRect(null);
       setCanScroll({ up: false, down: false });
+      setOverGroupSlot(null);
       stopAxisScroll();
     };
     const afterDrop = () => window.setTimeout(cleanup, 0);
@@ -493,7 +496,27 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
   const clearDragState = () => {
     setDragIds([]); setDragGroupId(null); setSelected(new Set());
     setOverTarget(null); setMergePair(null); setOverGroup(null); setOverGroupPos(null); setOverZone(null);
+    setOverGroupSlot(null);
     stopAxisScroll(); setActiveZone(null); setZoneRect(null); setCanScroll({ up: false, down: false });
+  };
+
+  /**
+   * 两个伤害组挨着时，组的上下边界原本没有任何可落点，段只能先塞进组再移出组。
+   * 这两个窄条把「放到这个组之前 / 之后（且不入组）」变成可以拖上去的位置。
+   */
+  const dropGroupSlot = (group: AxisGroup, where: 'top' | 'bottom') => (event: ReactDragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const own = segments.filter(s => s.groupId === group.id);
+    if (!own.length) return;
+    const anchor = where === 'top' ? own[0].id : own[own.length - 1].id;
+    const before = where === 'top';
+    if (dragGroupId) {
+      if (dragGroupId !== group.id) moveGroupTo(dragGroupId, null, anchor, before);
+    } else if (dragIds.length) {
+      moveBlock(dragIds, anchor, before, null);
+    }
+    clearDragState();
   };
 
   const mergeIntoNewGroup = (ids: string[], targetId: string, before: boolean, groupId: string) => {
@@ -799,6 +822,9 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
         const group = groupById(run.groupId);
         if (!group) return <div key={`orphan-${runIndex}`}>{run.items.map(segmentRow)}</div>;
         const isCollapsed = collapsed.has(group.id);
+        // 只有紧挨着的另一边也是组时，这条边界才是"组间"（显示「放到组间」）；否则只留细线。
+        const betweenTop = !!runs[runIndex - 1]?.groupId;
+        const betweenBottom = !!runs[runIndex + 1]?.groupId;
         return <div key={`${group.id}-${runIndex}`}
           className={`axis-group-block ${dragGroupId === group.id ? 'is-dragging' : ''} ${overGroupPos?.id === group.id ? (overGroupPos.before ? 'is-drop-before' : 'is-drop-after') : ''}`}
           style={{ ['--axis-group-color' as string]: colorOf(group) }}
@@ -806,8 +832,33 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
             if (e.currentTarget.contains(e.relatedTarget as Node)) return;
             setOverGroup(g => g === group.id ? null : g);
             setOverGroupPos(p => p?.id === group.id ? null : p);
+            setOverGroupSlot(s => (s?.startsWith(`${group.id}:`) ? null : s));
+          }}
+          onDragOver={e => {
+            if (!dragIds.length && !dragGroupId) return;
+            // 组上/组下的落点由指针位置判定，不用 dragenter/leave 存状态，避免在边界上反复闪烁。
+            const rect = e.currentTarget.getBoundingClientRect();
+            const band = 8;
+            const where = e.clientY <= rect.top + band ? 'top' : e.clientY >= rect.bottom - band ? 'bottom' : null;
+            setOverGroupSlot(where ? `${group.id}:${where}` : null);
+            if (where) {
+              setOverGroup(null);
+              setOverGroupPos(null);
+              setOverTarget(null);
+              setMergePair(null);
+            }
           }}
         >
+          {(dragIds.length > 0 || dragGroupId) && (
+            <div
+              className={`axis-group-gap top ${overGroupSlot === `${group.id}:top` ? (betweenTop ? 'is-over' : 'is-hover') : ''}`}
+              role="presentation"
+              onDragOver={e => e.preventDefault()}
+              onDrop={dropGroupSlot(group, 'top')}
+            >
+              {betweenTop && <span>放到组间</span>}
+            </div>
+          )}
           <div className={`axis-group-head ${overGroup === group.id && !overGroupPos ? 'is-over' : ''}`}
             draggable
             title="右键编辑组；拖动整组调整顺序"
@@ -908,6 +959,16 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
               <Combobox ariaLabel="在组中添加伤害段" value="" options={options} onChange={key => add(key, group.id)} placeholder="＋ 添加伤害段" className="axis-add-combo" />
             </div>
           </div>}
+          {(dragIds.length > 0 || dragGroupId) && (
+            <div
+              className={`axis-group-gap bottom ${overGroupSlot === `${group.id}:bottom` ? (betweenBottom ? 'is-over' : 'is-hover') : ''}`}
+              role="presentation"
+              onDragOver={e => e.preventDefault()}
+              onDrop={dropGroupSlot(group, 'bottom')}
+            >
+              {betweenBottom && <span>放到组间</span>}
+            </div>
+          )}
         </div>;
       })}
     </div>
@@ -915,7 +976,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
       onDragOver={e => { e.preventDefault(); setOverZone('end'); setMergePair(null); setOverTarget(null); }}
       onDragLeave={() => setOverZone(z => z === 'end' ? null : z)}
       onDrop={e => { e.preventDefault(); if (dragGroupId) moveGroupEdge('end'); else moveToEdge('end'); clearDragState(); }}>拖到这里移出组 / 放到末尾</div>
-    {segments.length > 0 && <p className="muted axis-empty">共 {segments.length} 段；拖动排序，拖到组标题上加入组，拖动组标题可整组换位，右键组标题可改名称、颜色、说明，也可以复制、删除或取消组；Ctrl/⌘ 点击多选，选中后可一起拖动或按 Delete 删除。</p>}
+    {segments.length > 0 && <p className="muted axis-empty">共 {segments.length} 段；拖动排序，拖到组标题上加入组、拖到组的上下边缘放到组外（两个组挨着时就是中间），拖动组标题可整组换位，右键组标题可改名称、颜色、说明，也可以复制、删除或取消组；Ctrl/⌘ 点击多选，选中后可一起拖动或按 Delete 删除。</p>}
     {/* 添加伤害段与搜索最优解一起贴在视口底部：轴再长也不用滚到最下面才点得到。 */}
     <div className="axis-dock">
       <div className="axis-add-tab">

@@ -450,6 +450,82 @@ test("输出轴拖动时贴住视口顶/底部的滚动带", async ({ page }) =>
   await page.mouse.up();
 });
 
+test("两个伤害组挨着时，可以直接把段落在它们中间", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const addTab = page.locator(".axis-dock .axis-add-tab .cbx-display");
+  for (let i = 0; i < 4; i += 1) {
+    await addTab.click();
+    await page.locator(".cbx-panel .cbx-option").nth(i % 2).click();
+  }
+  const segs = page.locator(".axis-seg");
+  const group = async (indexes: number[]) => {
+    for (const i of indexes) await segs.nth(i).click({ modifiers: ["Control"] });
+    await page.getByRole("button", { name: "编组所选" }).click();
+  };
+  await group([0, 1]);
+  await group([2, 3]);
+  await expect(page.locator(".axis-group-block")).toHaveCount(2);
+
+  await addTab.click();
+  await page.locator(".cbx-panel .cbx-option").nth(2).click();
+  await expect(segs).toHaveCount(5);
+  const order = () => segs.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.segId ?? ""));
+  const before = await order();
+  const moving = before[4];
+
+  // 组边界只有拖动时才出现。
+  await expect(page.locator(".axis-group-gap")).toHaveCount(0);
+  await page.evaluate(({ x, y }) => {
+    const source = document.querySelectorAll<HTMLElement>(".axis-seg")[4];
+    source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: new DataTransfer(), clientX: x, clientY: y }));
+  }, { x: 80, y: 400 });
+  await expect(page.locator(".axis-group-gap.top")).toHaveCount(2);
+
+  const hoverGap = (selector: string, index: number, dy = 0) => page.evaluate(({ selector, index, dy }) => {
+    const gaps = document.querySelectorAll<HTMLElement>(selector);
+    const gap = gaps[index];
+    const rect = gap.getBoundingClientRect();
+    const at = { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 + dy };
+    gap.dispatchEvent(new DragEvent("dragover", { bubbles: true, dataTransfer: new DataTransfer(), ...at }));
+  }, { selector, index, dy });
+
+  // 第一组的上边界上面没有组，只有细线，不出现「放到组间」。
+  await hoverGap(".axis-group-gap.top", 0);
+  await expect(page.locator(".axis-group-gap.is-hover")).toHaveCount(1);
+  await expect(page.locator(".axis-group-gap.is-over")).toHaveCount(0);
+  await expect(page.locator(".axis-group-gap.is-hover")).not.toContainText("放到组间");
+
+  // 两个组之间：第二组的上边界、第一组的下边界都算组间。
+  await hoverGap(".axis-group-gap.top", 1);
+  await expect(page.locator(".axis-group-gap.is-over")).toHaveCount(1);
+  await expect(page.locator(".axis-group-gap.is-over")).toContainText("放到组间");
+  await hoverGap(".axis-group-gap.bottom", 0);
+  await expect(page.locator(".axis-group-gap.is-over")).toHaveCount(1);
+
+  // 最后一组下面是一个普通伤害段，同样只留细线。
+  await hoverGap(".axis-group-gap.bottom", 1);
+  await expect(page.locator(".axis-group-gap.is-hover")).toHaveCount(1);
+  await expect(page.locator(".axis-group-gap.is-over")).toHaveCount(0);
+
+  // 命中区由指针位置判定：连续几次 dragover 不会出现「亮了又灭」。
+  for (let i = 0; i < 4; i += 1) await hoverGap(".axis-group-gap.top", 1);
+  await expect(page.locator(".axis-group-gap.is-over")).toHaveCount(1);
+  // 落在组标题中部则不算组间落点。
+  await hoverGap(".axis-group-gap.top", 1, 24);
+  await expect(page.locator(".axis-group-gap.is-over")).toHaveCount(0);
+  await hoverGap(".axis-group-gap.top", 1);
+  await page.evaluate(() => {
+    const gap = document.querySelectorAll<HTMLElement>(".axis-group-gap.top")[1];
+    const rect = gap.getBoundingClientRect();
+    const at = { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
+    gap.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: new DataTransfer(), ...at }));
+  });
+  await expect.poll(async () => (await order()).join()).toBe([before[0], before[1], moving, before[2], before[3]].join());
+  expect(await segs.nth(2).evaluate((el) => !!el.closest(".axis-group-block"))).toBe(false);
+});
+
 test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {
   await page.setViewportSize({ width: 1918, height: 1000 });
   await page.goto("/progress");

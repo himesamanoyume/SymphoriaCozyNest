@@ -39,6 +39,47 @@
 .axis-result-marks { grid-column: 2 / -1; color: var(--fg-faint); font-size: 9px; text-align: right; }
 .axis-add-combo .cbx-display .cbx-letter { display: none; }
 
+/* 组的上下边界：把段放到组外（两个组挨着时就是中间那个位置）。 */
+.axis-group-gap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 16px;
+  z-index: 3;
+  border-radius: 4px;
+  transition: background .12s, box-shadow .12s;
+}
+.axis-group-gap.top { top: -9px; }
+.axis-group-gap.bottom { bottom: -9px; }
+/* 拖动时先露出一条淡线，告诉用户这里可以落。 */
+.axis-group-gap::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 50%;
+  height: 2px;
+  border-radius: 2px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.axis-group-gap.is-over {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+/* 不是组与组之间的边界：只有细线，悬停时变亮，不出现「放到组间」。 */
+.axis-group-gap.is-hover::after { background: var(--accent); }
+.axis-group-gap span {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  font-size: 9px;
+  color: var(--accent);
+  pointer-events: none;
+}
+.axis-group-gap.is-over span { display: grid; }
+
 /* Edge 风格标签组 */
 .axis-group-block { position: relative; display: grid; gap: 4px; padding-left: 7px; border-left: 3px solid var(--axis-group-color); border-radius: 8px; }
 .axis-group-head { display: flex; align-items: center; gap: 4px; padding: 1px 0 3px; min-width: 0; cursor: grab; }
