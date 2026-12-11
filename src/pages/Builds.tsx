@@ -30,6 +30,7 @@ import {
   type TeamSolveOutput,
 } from "../logic/teamSolve";
 import { SolverCancelledError, solveTeamInWorker, type SolverRun } from "../logic/solveWorker";
+import { copyText } from "../ui/clipboard";
 import Combobox from "../components/Combobox";
 import SkillText from "../components/SkillText";
 import Term from "../components/Term";
@@ -65,7 +66,7 @@ const ATTR_ROWS: { id: string; label: string; pct?: boolean }[] = [
 
 type Member = TeamMemberState;
 
-type AxisSolveSnapshot = Pick<TeamSolveOutput, "score" | "heroScore" | "petScore" | "coverage" | "team"> & {
+type AxisSolveSnapshot = Pick<TeamSolveOutput, "score" | "heroScore" | "petScore" | "coverage" | "missingMarks" | "team"> & {
   axisKey: string;
   parsed: ParsedSkill[];
   targetKey: string;
@@ -326,7 +327,7 @@ export default function Builds() {
       solveRunRef.current = run;
       const out = await run.promise;
       setTeam(out.team);
-      setTeamResult({ score: out.score, heroScore: out.heroScore, petScore: out.petScore, coverage: out.coverage, team: out.team, axisKey, parsed, targetKey, skillSelections });
+      setTeamResult({ score: out.score, heroScore: out.heroScore, petScore: out.petScore, coverage: out.coverage, missingMarks: out.missingMarks, team: out.team, axisKey, parsed, targetKey, skillSelections });
     } catch (error) {
       if (error instanceof SolverCancelledError) {
         toast("已取消计算", "info");
@@ -440,10 +441,20 @@ export default function Builds() {
     const txt = JSON.stringify(share);
     setAxisIoText(txt);
     setAxisIoOpen(true);
-    setAxisIoHint(`已生成 ${txt.length} 字符，下方全选复制即可`);
-    navigator.clipboard?.writeText(txt).then(
-      () => setAxisIoHint(`已复制到剪贴板（${txt.length} 字符）`),
-      () => setAxisIoHint("自动复制失败，请手动全选复制")
+    setAxisIoHint(`已生成 ${txt.length} 字符，正在复制…`);
+    void copyText(txt).then(
+      (ok) => setAxisIoHint(ok ? `已复制到剪贴板（${txt.length} 字符）` : "自动复制失败，可点「复制」或手动全选")
+    );
+  }
+
+  /** 手动复制文本框里的内容（自动复制失败的兜底）。 */
+  function copyIoText(label: string) {
+    if (!axisIoText) {
+      setAxisIoHint("还没有可复制的内容");
+      return;
+    }
+    void copyText(axisIoText).then(
+      (ok) => setAxisIoHint(ok ? `已复制${label}（${axisIoText.length} 字符）` : "复制失败，请手动全选复制")
     );
   }
 
@@ -548,6 +559,8 @@ export default function Builds() {
     ? (["damage", "overloadDamage", "allElement"] as const).filter((k) => stats.selfMods[k]).length +
       Object.keys(stats.selfMods.overloadElement ?? {}).length
     : 0;
+  /** 只要当前这套配队供不上输出轴的印记需求，就把「印记供给」面板描红。 */
+  const markShort = !!axisResult && axisResult.failures.length > 0;
 
   return (
     <>
@@ -647,35 +660,41 @@ export default function Builds() {
           <Panel title="输出轴 · 求最优解">
             <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} heroSkills={heroSkills}
               onChange={setAxis} onGroups={setAxisGroups}
-              onExport={exportAxis} onImport={openAxisImport} />
-            {axisIoOpen && (
-              <div className="io-panel axis-io">
-                <div className="io-head">
-                  <span>输出轴数据（JSON）</span>
-                  <button type="button" onClick={() => setAxisIoOpen(false)}>关闭</button>
+              onExport={exportAxis} onImport={openAxisImport}
+              ioPanel={axisIoOpen && (
+                <div className="io-panel axis-io">
+                  <div className="io-head">
+                    <span>输出轴数据（JSON）</span>
+                    <span className="io-actions">
+                      <button type="button" onClick={() => copyIoText("输出轴")}>复制</button>
+                      <button type="button" className="primary" onClick={confirmAxisImport}>确认导入</button>
+                      <button type="button" onClick={() => setAxisIoOpen(false)}>关闭</button>
+                    </span>
+                  </div>
+                  <textarea
+                    value={axisIoText}
+                    onChange={(e) => setAxisIoText(e.target.value)}
+                    spellCheck={false}
+                    placeholder="在这里粘贴导出的输出轴 JSON"
+                  />
+                  <div className="io-foot">
+                    <span>{axisIoHint}</span>
+                  </div>
                 </div>
-                <textarea
-                  value={axisIoText}
-                  onChange={(e) => setAxisIoText(e.target.value)}
-                  spellCheck={false}
-                  placeholder="在这里粘贴导出的输出轴 JSON"
-                />
-                <div className="io-foot">
-                  <span>{axisIoHint}</span>
-                  <button type="button" onClick={confirmAxisImport}>确认导入</button>
-                </div>
-              </div>
-            )}
-            <div className="solve-row axis-solve-row">
-              <button type="button" onClick={runSolve} disabled={solving || !axisEntries.length}>
-                {solving ? "计算中…" : "搜索最优解"}
-              </button>
-              {solving && (
-                <button type="button" onClick={() => solveRunRef.current?.cancel()}>
-                  取消计算
-                </button>
               )}
-            </div>
+              actions={(
+                <div className="solve-row axis-solve-row">
+                  <button type="button" onClick={runSolve} disabled={solving || !axisEntries.length}>
+                    {solving ? "计算中…" : "搜索最优解"}
+                  </button>
+                  {solving && (
+                    <button type="button" onClick={() => solveRunRef.current?.cancel()}>
+                      取消计算
+                    </button>
+                  )}
+                </div>
+              )}
+            />
             <div className="muted" style={{ marginTop: 6 }}>
               {!hero ? "请先选择主控角色。" : axisEntries.length
                 ? "按这套轴的总期望伤害求最优；每段按自己的元素计算克制；印记按轴顺序结算，前面的段不能用后面才产出的印记。"
@@ -692,7 +711,9 @@ export default function Builds() {
                 {solving && <span className="solve-msg">{solveMsg}</span>}
                 {!solving && teamResult && (
                   <span className="solve-score">
-                    {teamResult.coverage < 1 ? "印记不足 · 轴总伤" : "输出轴总伤"}{" "}
+                    {teamResult.coverage < 1
+                      ? `印记缺口 ${Object.entries(teamResult.missingMarks ?? {}).map(([el, n]) => `${el}×${n}`).join("、") || `${Math.round((1 - teamResult.coverage) * 100)}%`} · 轴总伤`
+                      : "输出轴总伤"}{" "}
                     <b>{Math.round(teamResult.score).toLocaleString("zh-CN")}</b>
                     {displayedResult ? " · 已填入队伍配装" : " · 这是求解快照，右侧改动后请以下方面板与轴结算为准"}
                   </span>
@@ -748,7 +769,7 @@ export default function Builds() {
             </p>
           </Panel>
 
-          <Panel title="印记供给">
+          <Panel title="印记供给" className={markShort ? "panel-danger" : ""}>
             <p className="muted">队友与奇波来源按开场可用计入；主控技能产出请在输出轴里填写。轴按顺序结算，不借未来印记。</p>
             {axisResult && (
               <div className="axis-mark-summary">

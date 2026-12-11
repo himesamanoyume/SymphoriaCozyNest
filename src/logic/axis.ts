@@ -225,6 +225,13 @@ export interface AxisResult {
   consumption: Record<string, number>;
   production: Record<string, number>;
   failures: { component: DamageComponent; missing: string[] }[];
+  /**
+   * 轴内印记需求的满足比例（0–1）：按每段真正要消耗的枚数算，不看伤害。
+   * 求解时它排在伤害前面——先把配队选到能供上印记，再比轴总伤。
+   */
+  coverage: number;
+  /** 缺口：还差多少枚各元素印记。 */
+  missing: Record<string, number>;
 }
 
 /** 只把队友与奇波的来源当作开场库存；主控英雄技能由输出轴自己记录产能。 */
@@ -261,6 +268,9 @@ export function evaluateAxis(
   for (const [el, n] of Object.entries(opening)) available[el] = Math.min(MARK_CAP, n);
   const rows: AxisLedgerRow[] = [];
   const failures: AxisResult['failures'] = [];
+  const missing: Record<string, number> = {};
+  let needMarks = 0;
+  let metMarks = 0;
   let total = 0;
   for (const entry of entries) {
     const damage = computeDamage(entry.component, totals, level, targetFor(entry.component.element), mods).expected;
@@ -270,7 +280,12 @@ export function evaluateAxis(
     for (const [el, n] of Object.entries(entry.consume)) {
       if (n <= 0) continue;
       const have = available[el] ?? 0;
-      if (have < n) failed.push(`${el}印记 ${have}/${n}`);
+      needMarks += n;
+      metMarks += Math.min(have, n);
+      if (have < n) {
+        missing[el] = (missing[el] ?? 0) + (n - have);
+        failed.push(`${el}印记 ${have}/${n}`);
+      }
       available[el] = Math.max(0, have - n);
     }
     for (const [el, n] of Object.entries(entry.produce)) {
@@ -286,5 +301,7 @@ export function evaluateAxis(
     consumption: axisTotals(entries, 'consume'),
     production: axisTotals(entries, 'produce'),
     failures,
+    coverage: needMarks ? metMarks / needMarks : 1,
+    missing,
   };
 }

@@ -31,6 +31,31 @@ test("输出轴：添加伤害段、彩色吐司与 Worker 求解", async ({ pag
   await expect(page.locator(".solve-summary")).toContainText("输出轴总伤", { timeout: 45_000 });
 });
 
+test("印记有缺口时「印记供给」面板描红", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const supply = page.locator(".panel", { hasText: "印记供给" });
+  await expect(supply).not.toHaveClass(/panel-danger/);
+
+  const addTab = page.locator(".axis-dock .axis-add-tab .cbx-display");
+  for (let i = 0; i < 2; i += 1) {
+    await addTab.click();
+    await page.locator(".cbx-panel .cbx-option").first().click();
+  }
+  // 两段各消耗 风5：合计 10 枚，超过开场库存上限（5），供不上就要描红。
+  const segs = page.locator(".axis-seg");
+  for (let i = 0; i < 2; i += 1) {
+    const consume = segs.nth(i).locator(".axis-marks").first();
+    await consume.locator(".axis-mark-combo .cbx-display").click();
+    await page.locator(".cbx-panel .cbx-option").filter({ hasText: "风印记" }).first().click();
+    await consume.locator('.axis-mark input[type="number"]').first().fill("5");
+  }
+
+  await expect(supply).toHaveClass(/panel-danger/);
+  await expect(supply).toContainText("印记不足");
+});
+
 test("导出笔记使用压缩 JSON，与导出输出轴一致", async ({ page }) => {
   await page.goto("/progress");
   await page.getByRole("button", { name: "孵蛋记录" }).click();
@@ -191,17 +216,238 @@ test("瀑布流卡片摊满各列，改宽度时不会空出整列", async ({ pa
   for (const name of [/熔炉/, /烹饪锅/, /纺车/, /磨坊/]) await picker.getByRole("button", { name }).click();
   await expect(page.locator(".note-sortable")).toHaveCount(7);
 
-  for (const width of [800, 1400, 1918, 800, 360]) {
+  for (const width of [800, 1400, 1918, 800]) {
     await page.setViewportSize({ width, height: 900 });
     await expect
       .poll(async () => {
         const loads = await columnLoads(page);
-        return loads.length > 1 && loads.every((count) => count > 0);
+        return loads.length > 1 && loads.every((count) => count > 0) && loads.reduce((sum, count) => sum + count, 0) === 7;
       }, { timeout: 5_000 })
       .toBe(true);
-    const loads = await columnLoads(page);
-    expect(loads.reduce((sum, count) => sum + count, 0)).toBe(7);
   }
+
+  await page.setViewportSize({ width: 360, height: 900 });
+  await expect.poll(async () => (await columnLoads(page)).join()).toBe("7");
+});
+
+test("左栏的输出轴再长，添加伤害段与搜索最优解也贴在视口底部", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const addTab = page.locator(".axis-dock .axis-add-tab .cbx-display");
+  for (let i = 0; i < 4; i += 1) {
+    await addTab.click();
+    await page.locator(".cbx-panel .cbx-option").first().click();
+  }
+  await expect(page.locator(".axis-seg")).toHaveCount(4);
+
+  const box = await page.locator(".axis-dock").boundingBox();
+  expect(box).not.toBeNull();
+  // 页面停在顶部时，按钮已经在视口内，不需要滚动到左栏末尾。
+  expect(box!.y).toBeGreaterThan(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(801);
+  await expect(page.locator(".axis-dock").getByRole("button", { name: "搜索最优解" })).toBeVisible();
+});
+
+test("导入导出面板紧跟工具栏，导出即复制", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/progress");
+  await page.locator(".picker").getByRole("button", { name: /孵蛋记录/ }).click();
+  await page.getByRole("button", { name: "导出笔记" }).click();
+
+  const panel = page.locator(".io-panel");
+  await expect(panel.getByRole("button", { name: "复制" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "确认导入" })).toBeVisible();
+  await expect(panel.locator(".io-foot")).toContainText("已复制");
+
+  const text = await page.locator(".io-panel textarea").inputValue();
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+  expect(clipboard).toBe(text);
+});
+
+test("长按打开的菜单在真正拖动后收起，长按立刻松开则保留", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const addTab = page.locator(".axis-dock .axis-add-tab .cbx-display");
+  for (let i = 0; i < 2; i += 1) {
+    await addTab.click();
+    await page.locator(".cbx-panel .cbx-option").first().click();
+  }
+
+  const seg = page.locator(".axis-seg").first();
+  const box = (await seg.boundingBox())!;
+  const press = { pointerType: "touch", clientX: box.x + 40, clientY: box.y + 12 };
+
+  await seg.dispatchEvent("pointerdown", press);
+  await expect(page.locator(".axis-context-menu")).toBeVisible({ timeout: 2_000 });
+  await page.evaluate((start) => {
+    window.dispatchEvent(new DragEvent("dragover", { clientX: start.x, clientY: start.y + 90 }));
+  }, { x: press.clientX, y: press.clientY });
+  await expect(page.locator(".axis-context-menu")).toHaveCount(0);
+  await seg.dispatchEvent("pointerup", press);
+
+  await page.waitForTimeout(200);
+  await seg.dispatchEvent("pointerdown", press);
+  await expect(page.locator(".axis-context-menu")).toBeVisible({ timeout: 2_000 });
+  await seg.dispatchEvent("pointerup", press);
+  await expect(page.locator(".axis-context-menu")).toHaveCount(1);
+});
+
+test("安卓长按（contextmenu）后真的换了顺序，菜单同样收起", async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const addTab = page.locator(".axis-dock .axis-add-tab .cbx-display");
+  for (let i = 0; i < 2; i += 1) {
+    await addTab.click();
+    await page.locator(".cbx-panel .cbx-option").first().click();
+  }
+  await expect(page.locator(".axis-seg")).toHaveCount(2);
+
+  const seg = page.locator(".axis-seg").nth(1);
+  const box = (await seg.boundingBox())!;
+  const press = { pointerType: "touch", clientX: box.x + 40, clientY: box.y + 12 };
+  const order = () => page.locator(".axis-seg").evaluateAll((els) => els.map((el) => el.dataset.segId ?? ""));
+
+  // 触屏长按：pointerdown → 浏览器补发的 contextmenu
+  await seg.dispatchEvent("pointerdown", press);
+  await seg.dispatchEvent("contextmenu", { bubbles: true, clientX: press.clientX, clientY: press.clientY, button: 0 });
+  await expect(page.locator(".axis-context-menu")).toBeVisible();
+
+  // 第二段拖到第一段上方：两个伤害段互换
+  const before = await order();
+  await page.evaluate(({ x, y }) => {
+    const source = document.querySelectorAll<HTMLElement>(".axis-seg")[1];
+    source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: new DataTransfer(), clientX: x, clientY: y }));
+  }, { x: press.clientX, y: press.clientY });
+  await page.waitForTimeout(80);
+  await page.evaluate(() => {
+    const target = document.querySelectorAll<HTMLElement>(".axis-seg")[0];
+    const rect = target.getBoundingClientRect();
+    const at = { clientX: rect.left + 20, clientY: rect.top + 4 };
+    target.dispatchEvent(new DragEvent("dragover", { bubbles: true, dataTransfer: new DataTransfer(), ...at }));
+    target.dispatchEvent(new DragEvent("drop", { bubbles: true, dataTransfer: new DataTransfer(), ...at }));
+  });
+  await expect.poll(async () => (await order()).join()).not.toBe(before.join());
+  await expect(page.locator(".axis-context-menu")).toHaveCount(0);
+});
+
+test("笔记卡片整条标题栏可拖动，标题文字仍能选中复制", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.goto("/progress");
+  const picker = page.locator(".picker");
+  await picker.getByRole("button", { name: /熔炉/ }).click();
+  await picker.getByRole("button", { name: /纺织铺/ }).click();
+
+  const header = page.locator(".note-sortable .t-head").first();
+  const name = page.locator(".note-sortable .t-name").first();
+  await name.dispatchEvent("pointerdown", { pointerType: "mouse" });
+  expect(await header.evaluate((el) => (el as HTMLElement).draggable)).toBe(false);
+  await header.dispatchEvent("pointerdown", { pointerType: "mouse" });
+  expect(await header.evaluate((el) => (el as HTMLElement).draggable)).toBe(true);
+
+  // 文字可以选中（不被拖动吃掉）
+  const nameBox = (await name.boundingBox())!;
+  await page.mouse.move(nameBox.x + 2, nameBox.y + nameBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(nameBox.x + nameBox.width - 2, nameBox.y + nameBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).not.toBe("");
+
+  // 从标题栏空白处拖仍能换位
+  const cards = page.locator(".note-sortable");
+  const before = await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-key")));
+  const headerBox = (await cards.nth(0).locator(".t-head").boundingBox())!;
+  await cards.nth(1).locator(".t-head").dragTo(cards.nth(0), {
+    sourcePosition: { x: headerBox.width / 2, y: headerBox.height - 4 },
+    targetPosition: { x: 20, y: 6 },
+  });
+  await expect
+    .poll(async () => (await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-key")))).join())
+    .not.toBe(before.join());
+});
+
+test("笔记卡片可多选，选中后整组一起拖动", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.goto("/progress");
+  const picker = page.locator(".picker");
+  for (const name of [/熔炉/, /烹饪锅/, /纺车/]) await picker.getByRole("button", { name }).click();
+  const cards = page.locator(".note-sortable");
+  await expect(cards).toHaveCount(3);
+  const keys = () => cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-key") ?? ""));
+
+  await cards.nth(1).click();
+  await expect(page.locator(".note-sortable.is-selected")).toHaveCount(1);
+  await cards.nth(2).click({ modifiers: ["Control"] });
+  await expect(page.locator(".note-sortable.is-selected")).toHaveCount(2);
+
+  const selected = await page.locator(".note-sortable.is-selected").evaluateAll((els) => els.map((el) => el.getAttribute("data-key") ?? ""));
+  const before = await keys();
+  const title = (await cards.nth(1).locator(".t-head").boundingBox())!;
+  await cards.nth(1).locator(".t-head").dragTo(cards.nth(0), {
+    sourcePosition: { x: title.width / 2, y: title.height - 4 },
+    targetPosition: { x: 20, y: 6 },
+  });
+  // 两张都是选中项，整块落到最前面（列内顺序按阅读顺序，可能和点击顺序相反）。
+  await expect.poll(async () => (await keys()).slice(0, 2).sort().join()).toBe(selected.sort().join());
+  expect(await keys()).not.toEqual(before);
+  expect(new Set(await keys()).size).toBe(3);
+});
+
+test("输出轴拖动时贴住视口顶/底部的滚动带", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const addTab = page.locator(".axis-dock .axis-add-tab .cbx-display");
+  for (let i = 0; i < 12; i += 1) {
+    await addTab.click();
+    await page.locator(".cbx-panel .cbx-option").nth(i % 3).click();
+  }
+  await expect(page.locator(".axis-seg")).toHaveCount(12);
+
+  const grip = page.locator(".axis-seg").first();
+  const box = (await grip.boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 45, box.y + 25, { steps: 4 });
+
+  const up = page.locator(".drag-scroll-zone.up");
+  const down = page.locator(".drag-scroll-zone.down");
+  const scrollTop = () => page.locator(".axis-list").evaluate((el) => el.scrollTop);
+  const scrollMax = () => page.locator(".axis-list").evaluate((el) => el.scrollHeight - el.clientHeight);
+
+  // 已经在最顶上：向上的滚动带不该出现，挡住「拖到最顶端」。
+  await expect(up).toHaveCount(0);
+  await expect(down).toBeVisible();
+
+  // 底部带停在浮动底栏上方。
+  const downBox = (await down.boundingBox())!;
+  const dock = (await page.locator(".axis-dock").boundingBox())!;
+  expect(downBox.y + downBox.height).toBeLessThanOrEqual(dock.y + 1);
+
+  // 悬停到底部带：列表自己滚起来，同时向上带出现，且从落点条下面开始。
+  const start = await scrollTop();
+  await page.mouse.move(downBox.x + downBox.width / 2, downBox.y + downBox.height / 2, { steps: 6 });
+  await expect.poll(scrollTop, { timeout: 4_000 }).toBeGreaterThan(start + 40);
+  await expect(up).toBeVisible();
+  const upBox = (await up.boundingBox())!;
+  const strip = (await page.locator(".axis-dropzone").first().boundingBox())!;
+  expect(upBox.y).toBeGreaterThanOrEqual(strip.y + strip.height - 1);
+
+  // 滚回顶部：向上带自动消失。
+  await page.mouse.move(upBox.x + upBox.width / 2, upBox.y + upBox.height / 2, { steps: 6 });
+  await expect.poll(scrollTop, { timeout: 4_000 }).toBeLessThan(2);
+  await expect(up).toHaveCount(0);
+
+  // 再滚到最底部：向下带也自动消失，不再挡落点。
+  const max = await scrollMax();
+  const downBox2 = (await down.boundingBox())!;
+  await page.mouse.move(downBox2.x + downBox2.width / 2, downBox2.y + downBox2.height - 6, { steps: 6 });
+  await expect.poll(async () => { const top = await scrollTop(); return max > 0 && top > max - 2; }, { timeout: 8_000 }).toBe(true);
+  await expect(down).toHaveCount(0);
+  await page.mouse.up();
 });
 
 test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {

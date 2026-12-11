@@ -185,6 +185,8 @@
   color: var(--accent);
   font-weight: 700;
 }
+/* 印记有缺口时，把「印记供给」面板描成红色边框（和轴结算里失败的段一致）。 */
+.panel.panel-danger { border-color: var(--bad); }
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
@@ -293,6 +295,24 @@
 .el { margin-left: 4px; font-size: 9.5px; color: var(--fg-faint); }
 
 /* 求解器 */
+/* ---------- 求解按钮：左栏很长时贴在视口底部 ---------- */
+.axis-dock {
+  position: sticky;
+  bottom: 8px;
+  z-index: 12;
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .3);
+  backdrop-filter: blur(6px);
+}
+.axis-dock .axis-add-tab { padding: 0; }
+.axis-dock .axis-solve-row { margin-top: 0; }
+
 .solve-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
 .solve-row .objective-label .cbx-display, .solve-row .objective-label .cbx-input { height: 34px; }
 .solve-row > button { height: 34px; padding-block: 0; }

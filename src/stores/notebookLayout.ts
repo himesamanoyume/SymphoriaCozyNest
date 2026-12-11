@@ -213,29 +213,37 @@ export function removeLayout(keys: string[]) {
   noteLayoutStore.set(next);
 }
 
-export function moveLayout(count: number, key: string, targetKey: string, before: boolean) {
-  if (key === targetKey) return;
+/** 把一张或多张卡片整块搬到目标卡前/后；多张时保持它们在屏幕上的阅读顺序。 */
+export function moveLayoutMany(count: number, keys: Iterable<string>, targetKey: string, before: boolean) {
+  const set = new Set(keys);
+  if (!set.size || set.has(targetKey)) return;
   const columnCount = columnKey(count);
   const layouts = noteLayoutStore.get();
   const current = layouts[columnCount];
   if (!current) return;
   const columns = current.map((column) => [...column]);
-  let source: { column: number; index: number } | null = null;
-  for (let c = 0; c < columns.length; c += 1) {
-    const index = columns[c].indexOf(key);
-    if (index >= 0) {
-      source = { column: c, index };
-      break;
+  const block = roundRobinInverse(columns).filter((key) => set.has(key));
+  if (!block.length) return;
+  for (const column of columns) {
+    for (const key of set) {
+      const index = column.indexOf(key);
+      if (index >= 0) column.splice(index, 1);
     }
   }
-  if (!source) return;
-  columns[source.column].splice(source.index, 1);
   for (let c = 0; c < columns.length; c += 1) {
     const index = columns[c].indexOf(targetKey);
     if (index < 0) continue;
-    columns[c].splice(before ? index : index + 1, 0, key);
+    columns[c].splice(before ? index : index + 1, 0, ...block);
     noteLayoutStore.set({ ...layouts, [columnCount]: columns });
     noteOrderStore.set(columns.flat());
     return;
   }
+  // 目标不在这份布局里（例如拖到空白处）：整块落到最后一列末尾，至少不丢卡。
+  columns[columns.length - 1].push(...block);
+  noteLayoutStore.set({ ...layouts, [columnCount]: columns });
+  noteOrderStore.set(columns.flat());
+}
+
+export function moveLayout(count: number, key: string, targetKey: string, before: boolean) {
+  moveLayoutMany(count, [key], targetKey, before);
 }

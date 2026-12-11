@@ -155,6 +155,12 @@
   min-width: 0;
 }
 .note-sortable.is-dragging { opacity: .55; }
+/* 多选：Ctrl/⌘ 点击后整组一起拖。 */
+.note-sortable.is-selected {
+  border-radius: 12px;
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
 .note-sortable.drop-before::before,
 .note-sortable.drop-after::after {
   content: "";
@@ -170,3 +176,8 @@
 .note-sortable.drop-after::after { bottom: 0; }
 .t-grip { flex: 0 0 auto; color: var(--fg-faint); font-size: 11px; letter-spacing: -1px; cursor: grab; user-select: none; }
 .t-grip:hover { color: var(--accent); }
+/* 整条标题栏都能拖动（触屏不必瞄准小滑块）；文字部分保留选中复制。 */
+.t-head { cursor: grab; }
+.t-head .t-name,
+.t-head .t-index,
+.t-head .t-status { cursor: text; }

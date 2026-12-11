@@ -10,9 +10,11 @@ import { loadPetBuildData } from "../logic/petBuild";
 import { loadPetSkills } from "../logic/team";
 import { loadSoulessence } from "../logic/soulessence";
 import { confirmAction } from "../ui/feedback";
+import { useDismiss } from "../hooks/useDismiss";
 import { useStoreValue } from "../stores/persist";
 import { facilityKey, noteKey } from "../stores/notebookOrder";
-import { columnsFor, ensureLayout, moveLayout, noteLayoutStore } from "../stores/notebookLayout";
+import { columnsFor, ensureLayout, moveLayoutMany, noteLayoutStore, roundRobinInverse } from "../stores/notebookLayout";
+import { copyText } from "../ui/clipboard";
 
 const CAT_ORDER = ["production", "collection", "farm", "hatch"] as const;
 const CAT_NAME: Record<string, string> = {
@@ -46,13 +48,17 @@ export default function Progress({ world }: Props) {
   const [columnCount, setColumnCount] = useState(1);
   const [columnsReady, setColumnsReady] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
-  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [dragKeys, setDragKeys] = useState<string[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dropTarget, setDropTarget] = useState<{ key: string; before: boolean } | null>(null);
   const [zoneRect, setZoneRect] = useState<{ left: number; width: number; top: number } | null>(null);
   const [activeZone, setActiveZone] = useState<"up" | "down" | null>(null);
   const scrollRaf = useRef<number | null>(null);
   const scrollSpeed = useRef(8);
   const scrollDirection = useRef<1 | -1>(1);
+
+  // 点卡片选中、Ctrl/⌘ 点击多选；多选后拖任意一张，整组一起换位。
+  useDismiss(selected.size > 0, () => [gridRef.current], () => setSelected(new Set()), { event: "mousedown" });
 
   const stopScroll = useCallback(() => {
     if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
@@ -115,23 +121,38 @@ export default function Progress({ world }: Props) {
     ensureLayout(notebook.map((note) => note.id), progressItems.map((item) => item.uid), columnCount);
   }, [columnsReady, notebook, progressItems, columnCount]);
 
+  /** 这次拖动要带走的卡片：多选时按屏幕上的阅读顺序把选中项一起带上。 */
+  const dragPayload = useCallback((key: string) => {
+    if (!selected.has(key) || selected.size < 2) return [key];
+    const grid = gridRef.current;
+    if (!grid) return [key];
+    const columns = Array.from(grid.querySelectorAll<HTMLElement>(".tracker-column")).map((column) =>
+      Array.from(column.querySelectorAll<HTMLElement>(".note-sortable")).map((card) => card.dataset.key ?? ""),
+    );
+    const ordered = roundRobinInverse(columns).filter((item) => selected.has(item));
+    return ordered.includes(key) ? ordered : [key];
+  }, [selected]);
+
   const dragHandleFor = useCallback((key: string) => ({
-    onDragStart: (event: DragEvent<HTMLSpanElement>) => {
+    onDragStart: (event: DragEvent<HTMLElement>) => {
+      const keys = dragPayload(key);
       event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", key);
+      event.dataTransfer.setData("text/plain", keys.join(","));
+      if (!selected.has(key)) setSelected(new Set([key]));
       const rect = gridRef.current?.getBoundingClientRect();
       const topbarBottom = document.querySelector<HTMLElement>(".topbar")?.getBoundingClientRect().bottom ?? 0;
       setZoneRect(rect ? { left: rect.left, width: rect.width, top: topbarBottom } : null);
-      setDragKey(key);
+      setDragKeys(keys);
     },
     onDragEnd: () => {
-      setDragKey(null);
+      setDragKeys([]);
+      setSelected(new Set());
       setDropTarget(null);
       setZoneRect(null);
       setActiveZone(null);
       stopScroll();
     },
-  }), [stopScroll]);
+  }), [stopScroll, dragPayload, selected]);
 
   const counts = useMemo(() => {
     const m: Record<string, number> = {};
@@ -193,10 +214,20 @@ export default function Progress({ world }: Props) {
     const txt = JSON.stringify({ version: 1, facilities: prog.items, notes: notebook });
     setIoText(txt);
     setIoOpen(true);
-    setIoHint(`已生成 ${txt.length} 字符，下方全选复制即可`);
-    navigator.clipboard?.writeText(txt).then(
-      () => setIoHint(`已复制到剪贴板（${txt.length} 字符）`),
-      () => setIoHint("自动复制失败，请手动全选复制")
+    setIoHint(`已生成 ${txt.length} 字符，正在复制…`);
+    void copyText(txt).then(
+      (ok) => setIoHint(ok ? `已复制到剪贴板（${txt.length} 字符）` : "自动复制失败，可点「复制」或手动全选")
+    );
+  };
+
+  /** 手动复制文本框里的内容（自动复制失败的兜底）。 */
+  const copyIoText = () => {
+    if (!ioText) {
+      setIoHint("还没有可复制的内容");
+      return;
+    }
+    void copyText(ioText).then(
+      (ok) => setIoHint(ok ? `已复制笔记（${ioText.length} 字符）` : "复制失败，请手动全选复制")
     );
   };
 
@@ -267,7 +298,7 @@ export default function Progress({ world }: Props) {
     <>
       <p className="lede">
         记录孵蛋保底、奇波与角色培养目标，以及<b>实际建好的设施</b>。设施资质与天赋达到理论上界即显示「毕业」。
-        所有记录只存在本浏览器，可用「导出笔记」备份。
+        点卡片可选中，Ctrl/⌘ 点击多选后拖动任意一张即可整组换位；拖动还能用顶/底的滚动带。所有记录只存在本浏览器，可用「导出笔记」备份。
       </p>
 
       <div className="stats">
@@ -334,7 +365,11 @@ export default function Progress({ world }: Props) {
         <div className="io-panel">
           <div className="io-head">
             <span>进度数据（JSON）</span>
-            <button type="button" onClick={() => setIoOpen(false)}>关闭</button>
+            <span className="io-actions">
+              <button type="button" onClick={copyIoText}>复制</button>
+              <button type="button" className="primary" onClick={confirmImport}>确认导入</button>
+              <button type="button" onClick={() => setIoOpen(false)}>关闭</button>
+            </span>
           </div>
           <textarea
             value={ioText}
@@ -344,7 +379,6 @@ export default function Progress({ world }: Props) {
           />
           <div className="io-foot">
             <span>{ioHint}</span>
-            <button type="button" onClick={confirmImport}>确认导入</button>
           </div>
         </div>
       )}
@@ -409,7 +443,7 @@ export default function Progress({ world }: Props) {
           {!noteData && notebook.some(n => n.kind !== 'egg') && (
             <div className="empty">{noteError ? `培养数据加载失败：${noteError}` : '正在加载培养资料…'}</div>
           )}
-          {dragKey && zoneRect && (
+          {dragKeys.length > 0 && zoneRect && (
             <>
               <div
                 className={`drag-scroll-zone up ${activeZone === "up" ? "is-active" : ""}`}
@@ -421,7 +455,7 @@ export default function Progress({ world }: Props) {
                   event.preventDefault();
                   stopScroll();
                   setActiveZone(null);
-                  setDragKey(null);
+                  setDragKeys([]);
                   setZoneRect(null);
                 }}
               >
@@ -437,7 +471,7 @@ export default function Progress({ world }: Props) {
                   event.preventDefault();
                   stopScroll();
                   setActiveZone(null);
-                  setDragKey(null);
+                  setDragKeys([]);
                   setZoneRect(null);
                 }}
               >
@@ -454,15 +488,28 @@ export default function Progress({ world }: Props) {
                     <div
                       key={key}
                       data-key={key}
-                      className={`note-sortable ${dragKey === key ? "is-dragging" : ""} ${drop}`}
+                      className={`note-sortable ${dragKeys.includes(key) ? "is-dragging" : ""} ${selected.has(key) ? "is-selected" : ""} ${drop}`}
+                      onClick={(event) => {
+                        const target = event.target as HTMLElement;
+                        if (target.closest("button,input,select,textarea,.cbx,a,summary")) return;
+                        if (event.ctrlKey || event.metaKey) {
+                          setSelected((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(key)) next.delete(key); else next.add(key);
+                            return next;
+                          });
+                        } else {
+                          setSelected(new Set([key]));
+                        }
+                      }}
                       onDragEnter={(event) => {
-                        if (!dragKey || dragKey === key) return;
+                        if (!dragKeys.length || dragKeys.includes(key)) return;
                         event.preventDefault();
                         const rect = event.currentTarget.getBoundingClientRect();
                         setDropTarget({ key, before: event.clientY < rect.top + rect.height / 2 });
                       }}
                       onDragOver={(event) => {
-                        if (!dragKey || dragKey === key) return;
+                        if (!dragKeys.length || dragKeys.includes(key)) return;
                         event.preventDefault();
                         const rect = event.currentTarget.getBoundingClientRect();
                         setDropTarget({ key, before: event.clientY < rect.top + rect.height / 2 });
@@ -473,14 +520,15 @@ export default function Progress({ world }: Props) {
                       }}
                       onDrop={(event) => {
                         event.preventDefault();
-                        if (!dragKey || dragKey === key) {
-                          setDragKey(null);
+                        if (!dragKeys.length || dragKeys.includes(key)) {
+                          setDragKeys([]);
                           setDropTarget(null);
                           return;
                         }
                         const before = dropTarget?.key === key ? dropTarget.before : true;
-                        moveLayout(columnCount, dragKey, key, before);
-                        setDragKey(null);
+                        moveLayoutMany(columnCount, dragKeys, key, before);
+                        setDragKeys([]);
+                        setSelected(new Set());
                         setDropTarget(null);
                         setZoneRect(null);
                         setActiveZone(null);

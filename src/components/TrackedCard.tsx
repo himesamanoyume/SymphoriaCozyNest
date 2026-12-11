@@ -1,4 +1,4 @@
-import type { DragEvent, ReactNode } from 'react';
+import type { DragEvent, PointerEvent, ReactNode } from 'react';
 import { Card, CardHead } from '../ui/Card';
 
 export interface TrackedStatus {
@@ -9,9 +9,15 @@ export interface TrackedStatus {
 }
 
 export type CardDragHandle = {
-  onDragStart: (event: DragEvent<HTMLSpanElement>) => void;
+  onDragStart: (event: DragEvent<HTMLElement>) => void;
   onDragEnd: () => void;
 };
+
+/**
+ * 按在这些地方不开始拖动：标题、序号、状态标签里的文字要能选中复制，
+ * 按钮与输入控件也照旧点按。标题栏的其余部分（滑块、图标、空隙）都是拖动区。
+ */
+const DRAG_BLOCKERS = '.t-name,.t-status,.t-index,button,a,input,select,textarea,.cbx';
 
 /** 设施与笔记共用的卡片外壳：标题、序号、右上状态、最右侧关闭。 */
 export default function TrackedCard({ title, icon, index, status, onRemove, className, children, dragHandle }: {
@@ -24,17 +30,26 @@ export default function TrackedCard({ title, icon, index, status, onRemove, clas
   children: ReactNode;
   dragHandle?: CardDragHandle;
 }) {
+  /**
+   * 按下时决定这一按是不是拖动：整条标题栏都能拖（触屏长按不再需要瞄准小滑块），
+   * 但按在文字上时让位给文本选择，这样名字和状态仍然能复制。
+   */
+  const armDrag = (event: PointerEvent<HTMLElement>) => {
+    if (!dragHandle) return;
+    const target = event.target as HTMLElement;
+    event.currentTarget.draggable = !target.closest(DRAG_BLOCKERS);
+  };
+
   return <Card variant="tracked" className={`${status.ok ? 'done' : ''} ${className ?? ''}`}>
-    <CardHead variant="tracked">
+    <CardHead
+      variant="tracked"
+      draggable={!!dragHandle}
+      onPointerDown={armDrag}
+      onDragStart={dragHandle?.onDragStart}
+      onDragEnd={dragHandle?.onDragEnd}
+    >
       {dragHandle && (
-        <span
-          className="t-grip"
-          draggable
-          title="拖动调整顺序"
-          onDragStart={dragHandle.onDragStart}
-          onDragEnd={dragHandle.onDragEnd}
-          onClick={(event) => event.preventDefault()}
-        >
+        <span className="t-grip" title="按住任意标题区域拖动调整顺序">
           ⠿
         </span>
       )}

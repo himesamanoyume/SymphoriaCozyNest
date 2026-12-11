@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   duplicateGroupRun,
+  evaluateAxis,
   groupSegmentsAtEarliest,
   joinSegmentsToGroup,
   mergeSegmentsIntoNewGroup,
@@ -81,5 +82,39 @@ describe("输出轴存档", () => {
       groups: [{ id: "g1", name: "  ", description: "", color: "#d94f8a" }],
     });
     expect(parsed?.groups[0].name).toBe("伤害组");
+  });
+});
+
+describe("输出轴的印记需求", () => {
+  const comp = (element: string, key = "k") => ({ key, name: "段", element, ratio: 100, type: "normal" }) as never;
+  const entry = (consume: Record<string, number>, produce: Record<string, number> = {}, key = "k") =>
+    ({ component: comp("风", key), consume, produce });
+  const totals = { "1": 1000 } as never;
+  const target = { defense: 0, elementResistance: 0, resistance: 0, level: 60, advantage: 1 } as never;
+
+  it("供不上时按缺口打分，供得上才算满足", () => {
+    const entries = [entry({ 风: 3 }, {}, "a"), entry({ 木: 2 }, {}, "b"), entry({ 风: 2, 木: 1 }, {}, "c")];
+    const none = evaluateAxis(entries, totals, 60, () => target, {}, {});
+    expect(none.valid).toBe(false);
+    expect(none.coverage).toBe(0);
+    expect(none.missing).toEqual({ 风: 5, 木: 3 });
+
+    const partial = evaluateAxis(entries, totals, 60, () => target, {}, { 风: 4, 木: 1 });
+    expect(partial.valid).toBe(false);
+    expect(partial.coverage).toBeCloseTo(5 / 8, 5);
+    expect(partial.missing).toEqual({ 风: 1, 木: 2 });
+
+    const enough = evaluateAxis(entries, totals, 60, () => target, {}, { 风: 5, 木: 3 });
+    expect(enough.valid).toBe(true);
+    expect(enough.coverage).toBe(1);
+    expect(enough.missing).toEqual({});
+  });
+
+  it("轴内产出能补上后续消耗；开场库存仍按上限封顶", () => {
+    const entries = [entry({ 风: 3 }, { 风: 1 }, "a"), entry({ 风: 3 }, {}, "b")];
+    expect(evaluateAxis(entries, totals, 60, () => target, {}, { 风: 4 }).valid).toBe(false);
+    expect(evaluateAxis(entries, totals, 60, () => target, {}, { 风: 5 }).valid).toBe(true);
+    // 开场按 MARK_CAP 封顶，多给的也不算
+    expect(evaluateAxis([entry({ 风: 6 })], totals, 60, () => target, {}, { 风: 99 }).valid).toBe(false);
   });
 });

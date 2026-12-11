@@ -101,6 +101,13 @@
   color: var(--fg-soft);
 }
 
+/* 复制 / 确认导入 / 关闭都放在标题行：JSON 面板再长也不会被浮动的底栏挡住。 */
+.io-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.io-head .io-actions button.primary {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .io-panel textarea {
   width: 100%;
   height: 100px;

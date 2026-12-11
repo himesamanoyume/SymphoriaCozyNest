@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { DragEvent as ReactDragEvent, ReactNode } from 'react';
 import { useDismiss } from '../hooks/useDismiss';
 import Combobox from './Combobox';
 import Term from './Term';
@@ -36,6 +37,10 @@ interface Props {
   onGroups: (groups: AxisGroup[]) => void;
   onExport?: () => void;
   onImport?: () => void;
+  /** 紧贴工具栏下方：导入/导出 JSON 的文本框，避免按钮在上面、结果在最下面。 */
+  ioPanel?: ReactNode;
+  /** 浮动底栏里跟「添加伤害段」并排的操作，例如搜索最优解。 */
+  actions?: ReactNode;
 }
 
 interface Pending {
@@ -51,11 +56,20 @@ interface TabMenu {
   ids: string[];
   x: number;
   y: number;
+  /** 触屏长按打开的菜单；一旦这次拖动真的换了顺序就收起来。 */
+  touch?: boolean;
 }
 
-export default function AxisPanel({ segments, groups, parsed, heroSkills, onChange, onGroups, onExport, onImport }: Props) {
+interface GroupMenuState {
+  id: string;
+  x: number;
+  y: number;
+  touch?: boolean;
+}
+
+export default function AxisPanel({ segments, groups, parsed, heroSkills, onChange, onGroups, onExport, onImport, ioPanel, actions }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [groupMenu, setGroupMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [dragIds, setDragIds] = useState<string[]>([]);
   const dragIdsRef = useRef<string[]>([]);
@@ -66,6 +80,14 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
   const [overGroup, setOverGroup] = useState<string | null>(null);
   const [overGroupPos, setOverGroupPos] = useState<{ id: string; before: boolean } | null>(null);
   const [overZone, setOverZone] = useState<'top' | 'end' | null>(null);
+  /** 拖动时贴住视口顶/底部的滚动带：位置取自轴列表，顶部从落点条下面开始，底部止于浮动底栏上方。 */
+  const [zoneRect, setZoneRect] = useState<{ left: number; width: number; top: number; bottom: number } | null>(null);
+  /** 列表还能不能往某一边滚：已经到头的那一侧不显示滚动带，别挡住落点。 */
+  const [canScroll, setCanScroll] = useState<{ up: boolean; down: boolean }>({ up: false, down: false });
+  const [activeZone, setActiveZone] = useState<'up' | 'down' | null>(null);
+  const scrollRaf = useRef<number | null>(null);
+  const scrollSpeed = useRef(8);
+  const scrollDirection = useRef<1 | -1>(1);
   const [pending, setPending] = useState<Pending | null>(null);
   const [tabMenu, setTabMenu] = useState<TabMenu | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -74,6 +96,13 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
   const groupMenuRef = useRef<HTMLDivElement>(null);
   const longPress = useRef<number | null>(null);
   const groupLongPress = useRef<number | null>(null);
+  /** 触屏长按菜单弹出的位置：拖动一旦离开这里就说明用户是在拖，不是在点菜单。 */
+  const touchMenuAt = useRef<{ x: number; y: number } | null>(null);
+  /** 最近一次按下的指针类型：安卓长按是浏览器发 contextmenu，只能靠这个区分鼠标右键。 */
+  const lastPointerType = useRef<string>("");
+  /** 拖动开始时的顺序快照：拖动结束后顺序变了，就说明这次手势是排序而不是开菜单。 */
+  const orderAtDragStart = useRef("");
+  const wasDragging = useRef(false);
   const suppressClick = useRef(false);
   const lastSwap = useRef({ x: 0, y: 0, at: 0 });
   const rectsRef = useRef<Map<string, DOMRect>>(new Map());
@@ -92,6 +121,8 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
   // 页面滚动、列表滚动、布局变化和任何一次按下都刷新旧位置，
   // 避免首次操作时拿刷新前的坐标做 FLIP，把段整体推到视野外。
   useEffect(() => {
+    const rememberPointer = (event: PointerEvent) => { lastPointerType.current = event.pointerType; };
+    document.addEventListener('pointerdown', rememberPointer, true);
     document.addEventListener('pointerdown', captureRects, true);
     window.addEventListener('scroll', captureRects, true);
     window.addEventListener('resize', captureRects);
@@ -99,6 +130,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     const observer = list ? new ResizeObserver(captureRects) : null;
     if (list) observer?.observe(list);
     return () => {
+      document.removeEventListener('pointerdown', rememberPointer, true);
       document.removeEventListener('pointerdown', captureRects, true);
       window.removeEventListener('scroll', captureRects, true);
       window.removeEventListener('resize', captureRects);
@@ -106,7 +138,110 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     };
   }, [captureRects]);
 
+  // 触屏长按开出来的菜单会盖住拖动经过的行：拖动一离开长按点就收起来，
+  // 这样「长按后立刻松开」才是菜单，长按后拖动就是纯拖动。
+  useEffect(() => {
+    const fromTouch = () => lastPointerType.current === 'touch';
+    const onDragOver = (event: DragEvent) => {
+      const origin = touchMenuAt.current;
+      if (!origin) return;
+      if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 12) return;
+      touchMenuAt.current = null;
+      if (!fromTouch()) return;
+      setTabMenu(null);
+      setGroupMenu(null);
+    };
+    window.addEventListener('dragover', onDragOver, true);
+    return () => window.removeEventListener('dragover', onDragOver, true);
+  }, []);
+
+  // 兜底：拖动手势结束后顺序真的变了，就把这次手势期间弹出的菜单收掉。
+  // 不依赖具体走了哪条换位分支（直接换位、落点菜单、整组移动都算）。
+  useEffect(() => {
+    const dragging = dragIds.length > 0 || !!dragGroupId;
+    if (dragging) {
+      wasDragging.current = true;
+      return;
+    }
+    if (!wasDragging.current) return;
+    wasDragging.current = false;
+    if (lastPointerType.current !== 'touch') return;
+    if (segments.map(s => s.id).join('|') === orderAtDragStart.current) return;
+    closeLongPressMenus();
+  }, [dragIds, dragGroupId, segments]);
+
   useDismiss(!!pending, () => [menuRef.current], () => setPending(null), { event: 'mousedown' });
+
+  /* ---------- 拖动时贴住视口顶/底部的滚动带 ---------- */
+  const stopAxisScroll = () => {
+    if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    scrollRaf.current = null;
+  };
+
+  /** 悬停时滚动的是输出轴自己的列表，不是整页。 */
+  const startAxisScroll = (direction: 1 | -1) => {
+    scrollDirection.current = direction;
+    if (scrollRaf.current !== null) return;
+    const step = () => {
+      const list = listRef.current;
+      if (!list) { scrollRaf.current = null; return; }
+      const max = list.scrollHeight - list.clientHeight;
+      const next = Math.max(0, Math.min(max, list.scrollTop + scrollDirection.current * scrollSpeed.current));
+      if (Math.abs(next - list.scrollTop) < 1) {
+        scrollRaf.current = null;
+        // 已经滚到头，滚动带会隐藏；顺手清掉高亮。
+        setActiveZone(null);
+        return;
+      }
+      list.scrollTop = next;
+      scrollRaf.current = requestAnimationFrame(step);
+    };
+    scrollRaf.current = requestAnimationFrame(step);
+  };
+
+  /** 列表滚到顶/底时对应的滚动带不再有用，直接藏起来给落点腾位置。 */
+  const updateScrollEdges = () => {
+    const list = listRef.current;
+    if (!list) {
+      setCanScroll({ up: false, down: false });
+      return;
+    }
+    setCanScroll({
+      up: list.scrollTop > 1,
+      down: list.scrollTop + list.clientHeight < list.scrollHeight - 1,
+    });
+  };
+
+  /** 顶部从落点条下面开始（不挡「拖到最顶端」），底部止于浮动底栏上方。 */
+  const measureScrollZones = () => {
+    const rect = listRef.current?.getBoundingClientRect();
+    const dock = document.querySelector<HTMLElement>('.axis-dock')?.getBoundingClientRect();
+    const bottom = dock && dock.top < window.innerHeight
+      ? Math.max(8, Math.round(window.innerHeight - dock.top) + 4)
+      : 8;
+    setZoneRect(rect ? { left: rect.left, width: rect.width, top: Math.max(0, rect.top), bottom } : null);
+  };
+
+  const scrollFromZone = (zone: 'up' | 'down') => (event: ReactDragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const depth = zone === 'up'
+      ? (rect.bottom - event.clientY) / Math.max(1, rect.height)
+      : (event.clientY - rect.top) / Math.max(1, rect.height);
+    scrollSpeed.current = 4 + Math.min(1, Math.max(0, depth)) * 22;
+    setActiveZone(zone);
+    setOverTarget(null);
+    setMergePair(null);
+    setOverGroup(null);
+    setOverGroupPos(null);
+    startAxisScroll(zone === 'up' ? -1 : 1);
+  };
+
+  const leaveScrollZone = (event: ReactDragEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+    stopAxisScroll();
+    setActiveZone(null);
+  };
 
   // 拖放被重排/重渲染打断时，浏览器有时不发 dragend；统一兜底清理拖动与提示。
   useEffect(() => {
@@ -119,6 +254,10 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
       setOverGroupPos(null);
       setOverZone(null);
       setSelected(new Set());
+      setActiveZone(null);
+      setZoneRect(null);
+      setCanScroll({ up: false, down: false });
+      stopAxisScroll();
     };
     const afterDrop = () => window.setTimeout(cleanup, 0);
     const afterMouseUp = () => {
@@ -158,6 +297,8 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     if (groupLongPress.current !== null) window.clearTimeout(groupLongPress.current);
     if (flipTimer.current !== null) window.clearTimeout(flipTimer.current);
   }, []);
+
+  useEffect(() => () => stopAxisScroll(), []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -289,21 +430,41 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     onGroups(groups.filter(g => next.some(s => s.groupId === g.id)));
   };
 
+  /** 触屏长按会同时开菜单和开始拖动。只要这次拖动真的改了顺序，用户要的就是排序，
+   * 长按弹出的菜单要跟着收起；长按后没移动（立刻松开）才算想要菜单。
+   * 鼠标右键开的菜单不走这里，保持原样。
+   */
+  const closeLongPressMenus = () => {
+    touchMenuAt.current = null;
+    if (lastPointerType.current !== 'touch') {
+      setTabMenu(menu => (menu?.touch ? null : menu));
+      setGroupMenu(menu => (menu?.touch ? null : menu));
+      return;
+    }
+    setTabMenu(null);
+    setGroupMenu(null);
+  };
+
   const moveBlock = (ids: string[], targetId: string, before: boolean, groupId: string | null) => {
     const next = moveSegments(segments, ids, targetId, before, groupId);
     if (!next) return;
     onChange(next);
     onGroups(groups.filter(g => next.some(s => s.groupId === g.id)));
+    closeLongPressMenus();
   };
   const moveToEdge = (where: 'top' | 'end', ids = dragIds) => {
     const next = moveSegmentsToEdge(segments, ids, where, null);
     if (!next) return;
     onChange(next);
     onGroups(groups.filter(g => next.some(s => s.groupId === g.id)));
+    closeLongPressMenus();
   };
   const joinGroup = (ids: string[], groupId: string) => {
     const next = joinSegmentsToGroup(segments, ids, groupId);
-    if (next) onChange(next);
+    if (next) {
+      onChange(next);
+      closeLongPressMenus();
+    }
   };
   const createGroup = (ids: string[]): AxisGroup | null => {
     const group: AxisGroup = { id: newId(), name: '伤害组', description: '', color: defaultColor(groups.length) };
@@ -316,24 +477,36 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
 
   const moveGroupTo = (groupId: string, targetGroupId: string | null, targetSegmentId: string | null, before: boolean) => {
     const next = moveGroupRun(segments, groupId, targetGroupId, targetSegmentId, before);
-    if (next) onChange(next);
+    if (next) {
+      onChange(next);
+      closeLongPressMenus();
+    }
   };
   const moveGroupEdge = (where: 'top' | 'end') => {
     if (!dragGroupId) return;
     const next = moveGroupRunToEdge(segments, dragGroupId, where);
-    if (next) onChange(next);
+    if (next) {
+      onChange(next);
+      closeLongPressMenus();
+    }
   };
   const clearDragState = () => {
     setDragIds([]); setDragGroupId(null); setSelected(new Set());
     setOverTarget(null); setMergePair(null); setOverGroup(null); setOverGroupPos(null); setOverZone(null);
+    stopAxisScroll(); setActiveZone(null); setZoneRect(null); setCanScroll({ up: false, down: false });
   };
 
   const mergeIntoNewGroup = (ids: string[], targetId: string, before: boolean, groupId: string) => {
     const next = mergeSegmentsIntoNewGroup(segments, ids, targetId, before, groupId);
-    if (next) onChange(next);
+    if (next) {
+      onChange(next);
+      closeLongPressMenus();
+    }
   };
   const openPending = (target: AxisSegmentState, before: boolean, x: number, y: number) => {
     if (!dragIds.length) return;
+    // 拖出来的落点菜单会取代长按菜单，别让两个菜单叠在一起。
+    closeLongPressMenus();
     setPending({ sourceIds: dragIds, targetId: target.id, before, groupId: target.groupId ?? '', x, y });
   };
   const dropOnSegment = (target: AxisSegmentState, before: boolean, x: number, y: number, middle: boolean) => {
@@ -454,6 +627,14 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
           },
           onDragStart: e => {
             const ids = selected.has(segment.id) && selected.size > 1 ? [...selected] : [segment.id];
+            // 进入了拖动，就不该再按“长按”补开菜单（安卓会在长按时同时发 contextmenu 和 dragstart）。
+            if (longPress.current !== null) { window.clearTimeout(longPress.current); longPress.current = null; }
+            measureScrollZones();
+            updateScrollEdges();
+            orderAtDragStart.current = segments.map(s => s.id).join('|');
+            if (lastPointerType.current === 'touch' && !touchMenuAt.current) {
+              touchMenuAt.current = { x: e.clientX, y: e.clientY };
+            }
             setDragGroupId(null);
             setDragIds(ids);
             if (!selected.has(segment.id)) setSelected(new Set([segment.id]));
@@ -470,18 +651,24 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
           onContextMenu: e => {
             if ((e.target as HTMLElement).closest('button,input,select,.cbx')) return;
             e.preventDefault();
+            // 安卓的长按会由浏览器补发 contextmenu：算作触屏菜单，拖动真的换了顺序时会一起收起。
+            const touch = lastPointerType.current === 'touch';
             const ids = selected.has(segment.id) ? [...selected] : [segment.id];
             if (!selected.has(segment.id)) setSelected(new Set([segment.id]));
-            setTabMenu({ ids, x: e.clientX, y: e.clientY });
+            if (touch) touchMenuAt.current = { x: e.clientX, y: e.clientY };
+            setTabMenu({ ids, x: e.clientX, y: e.clientY, touch });
           },
           onPointerDown: e => {
             if (e.pointerType !== 'touch' || (e.target as HTMLElement).closest('button,input,select,.cbx')) return;
             const ids = selected.has(segment.id) ? [...selected] : [segment.id];
             if (longPress.current !== null) window.clearTimeout(longPress.current);
             longPress.current = window.setTimeout(() => {
+              // 已经开拖（安卓长按会直接开始拖动）就不再补开菜单。
+              if (dragIdsRef.current.length) return;
               suppressClick.current = true;
               if (!selected.has(segment.id)) setSelected(new Set([segment.id]));
-              setTabMenu({ ids, x: e.clientX, y: e.clientY });
+              touchMenuAt.current = { x: e.clientX, y: e.clientY };
+              setTabMenu({ ids, x: e.clientX, y: e.clientY, touch: true });
             }, 500);
           },
           onPointerUp: () => { if (longPress.current !== null) { window.clearTimeout(longPress.current); longPress.current = null; } },
@@ -572,12 +759,41 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
       onExport={onExport}
       onImport={onImport}
     />
+    {ioPanel}
     {!segments.length && <p className="muted axis-empty">从下面的「添加伤害段」里选一段加入输出轴。拖动排序；拖到组标题上加入组；Ctrl/⌘ 点击可多选。</p>}
     <div className={`axis-dropzone ${dragIds.length ? 'is-active' : ''} ${overZone === 'top' ? 'is-over' : ''}`}
       onDragOver={e => { e.preventDefault(); setOverZone('top'); setMergePair(null); setOverTarget(null); }}
       onDragLeave={() => setOverZone(z => z === 'top' ? null : z)}
       onDrop={e => { e.preventDefault(); if (dragGroupId) moveGroupEdge('top'); else moveToEdge('top'); clearDragState(); }}>拖到最顶端</div>
-    <div className={`axis-list ${dragIds.length ? 'is-dragging' : ''}`} ref={listRef}>
+    {(dragIds.length > 0 || dragGroupId) && zoneRect && (
+      <>
+        {canScroll.up && (
+          <div
+            className={`drag-scroll-zone up ${activeZone === 'up' ? 'is-active' : ''}`}
+            style={{ left: zoneRect.left, width: zoneRect.width, top: zoneRect.top }}
+            onDragEnter={scrollFromZone('up')}
+            onDragOver={scrollFromZone('up')}
+            onDragLeave={leaveScrollZone}
+            onDrop={e => { e.preventDefault(); stopAxisScroll(); setActiveZone(null); setZoneRect(null); }}
+          >
+            <span>↑ 悬停向上滚动</span>
+          </div>
+        )}
+        {canScroll.down && (
+          <div
+            className={`drag-scroll-zone down ${activeZone === 'down' ? 'is-active' : ''}`}
+            style={{ left: zoneRect.left, width: zoneRect.width, bottom: zoneRect.bottom }}
+            onDragEnter={scrollFromZone('down')}
+            onDragOver={scrollFromZone('down')}
+            onDragLeave={leaveScrollZone}
+            onDrop={e => { e.preventDefault(); stopAxisScroll(); setActiveZone(null); setZoneRect(null); }}
+          >
+            <span>↓ 悬停向下滚动</span>
+          </div>
+        )}
+      </>
+    )}
+    <div className={`axis-list ${dragIds.length ? 'is-dragging' : ''}`} ref={listRef} onScroll={updateScrollEdges}>
       {runs.map((run, runIndex) => {
         if (!run.groupId) return <div key={run.items[0].segment.id}>{run.items.map(segmentRow)}</div>;
         const group = groupById(run.groupId);
@@ -598,14 +814,19 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
             onContextMenu={e => {
               e.preventDefault();
               e.stopPropagation();
-              setGroupMenu({ id: group.id, x: e.clientX, y: e.clientY });
+              // 安卓长按同样会补发 contextmenu：算作触屏菜单。
+              const touch = lastPointerType.current === 'touch';
+              if (touch) touchMenuAt.current = { x: e.clientX, y: e.clientY };
+              setGroupMenu({ id: group.id, x: e.clientX, y: e.clientY, touch });
             }}
             onPointerDown={e => {
               if (e.pointerType !== 'touch') return;
               if ((e.target as HTMLElement).closest('.axis-help')) return;
               if (groupLongPress.current !== null) window.clearTimeout(groupLongPress.current);
               groupLongPress.current = window.setTimeout(() => {
-                setGroupMenu({ id: group.id, x: e.clientX, y: e.clientY });
+                if (dragIdsRef.current.length) return;
+                touchMenuAt.current = { x: e.clientX, y: e.clientY };
+                setGroupMenu({ id: group.id, x: e.clientX, y: e.clientY, touch: true });
               }, 500);
             }}
             onPointerUp={() => { if (groupLongPress.current !== null) { window.clearTimeout(groupLongPress.current); groupLongPress.current = null; } }}
@@ -617,6 +838,14 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
                 return;
               }
               const ids = segments.filter(s => s.groupId === group.id).map(s => s.id);
+              // 整组已经开拖，长按定时器不该再补开菜单。
+              if (groupLongPress.current !== null) { window.clearTimeout(groupLongPress.current); groupLongPress.current = null; }
+              measureScrollZones();
+              updateScrollEdges();
+              orderAtDragStart.current = segments.map(s => s.id).join('|');
+              if (lastPointerType.current === 'touch' && !touchMenuAt.current) {
+                touchMenuAt.current = { x: e.clientX, y: e.clientY };
+              }
               setDragGroupId(group.id);
               setDragIds(ids);
               setSelected(new Set());
@@ -686,10 +915,14 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
       onDragOver={e => { e.preventDefault(); setOverZone('end'); setMergePair(null); setOverTarget(null); }}
       onDragLeave={() => setOverZone(z => z === 'end' ? null : z)}
       onDrop={e => { e.preventDefault(); if (dragGroupId) moveGroupEdge('end'); else moveToEdge('end'); clearDragState(); }}>拖到这里移出组 / 放到末尾</div>
-    <div className="axis-add-tab">
-      <Combobox ariaLabel="添加伤害段" value="" options={options} onChange={key => add(key)} placeholder="＋ 添加伤害段" className="axis-add-combo" />
-    </div>
     {segments.length > 0 && <p className="muted axis-empty">共 {segments.length} 段；拖动排序，拖到组标题上加入组，拖动组标题可整组换位，右键组标题可改名称、颜色、说明，也可以复制、删除或取消组；Ctrl/⌘ 点击多选，选中后可一起拖动或按 Delete 删除。</p>}
+    {/* 添加伤害段与搜索最优解一起贴在视口底部：轴再长也不用滚到最下面才点得到。 */}
+    <div className="axis-dock">
+      <div className="axis-add-tab">
+        <Combobox ariaLabel="添加伤害段" value="" options={options} onChange={key => add(key)} placeholder="＋ 添加伤害段" className="axis-add-combo" />
+      </div>
+      {actions}
+    </div>
     {tabMenu && (
       <AxisTabMenu
         menu={tabMenu}

@@ -405,7 +405,10 @@ export interface TeamSolveOutput {
   stats: StatsResult;
   mods: TeamMods;
   marks: Record<string, number>;
+  /** 印记需求满足比例：1 = 输出轴的消耗全部供上；否则按缺口优先，伤害只是次级目标。 */
   coverage: number;
+  /** 还差的印记（元素 → 枚数）。 */
+  missingMarks: Record<string, number>;
   evaluated: number;
 }
 
@@ -521,13 +524,16 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
     // 奇波分只算主控自己的奇波：队友的奇波按「对主控的增益/印记」参与，不靠自身伤害抢位置。
     const mainPet = t[mainIndex];
     const petScore = axisResult ? 0 : output && mainPet.heroId && mainPet.pet ? 20 * techniqueScore(mainPet.pet, mainIndex) / petReference : 0;
-    const coverage = axisResult ? (axisResult.valid ? 1 : 0) : output ? 1 : markCoverage(input.requiredMarks, ctx.marks);
+    // 输出轴的印记消耗是硬需求：先按它评分，供不上时伤害只用来排序同一缺口下的方案。
+    const coverage = axisResult ? axisResult.coverage : output ? 1 : markCoverage(input.requiredMarks, ctx.marks);
+    const missingMarks = axisResult ? axisResult.missing : {};
     evaluated++;
     return {
       stats,
       mods: ctx.mods,
       marks: ctx.marks,
       coverage,
+      missingMarks,
       score: heroScore + petScore,
       heroScore,
       petScore,
@@ -715,6 +721,7 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
     mods: final.mods,
     marks: final.marks,
     coverage: final.coverage,
+    missingMarks: final.missingMarks,
     evaluated,
   };
 }

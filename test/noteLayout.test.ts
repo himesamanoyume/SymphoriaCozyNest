@@ -6,6 +6,7 @@ import {
   ensureLayout,
   migrateLayouts,
   moveLayout,
+  moveLayoutMany,
   noteLayoutStore,
   prependLayout,
   remapColumns,
@@ -35,6 +36,25 @@ describe("笔记的列布局", () => {
     noteLayoutStore.set({ "3": [["a", "b", "c"], ["d"], []] });
     moveLayout(3, "a", "b", false);
     expect(noteLayoutStore.get()["3"]).toEqual([["b", "a", "c"], ["d"], []]);
+  });
+
+  it("多选时整组搬走，块内保持阅读顺序", () => {
+    noteLayoutStore.set({ "3": [["a", "b"], ["c", "d"], ["e"]] });
+    // 阅读顺序 = a,c,b,d,e；选 {b,c} 时块顺序应是 c,b。
+    moveLayoutMany(3, ["b", "c"], "e", true);
+    expect(noteLayoutStore.get()["3"]).toEqual([["a"], ["d"], ["c", "b", "e"]]);
+    expect(noteLayoutStore.get()["3"].flat()).toEqual(["a", "d", "c", "b", "e"]);
+  });
+
+  it("多选里包含目标卡时不移动，目标不存在时不丢卡", () => {
+    const original = [["a", "b"], ["c", "d"], ["e"]];
+    noteLayoutStore.set({ "3": original });
+    moveLayoutMany(3, ["b", "c"], "c", true);
+    expect(noteLayoutStore.get()["3"]).toEqual(original);
+
+    moveLayoutMany(3, ["a", "e"], "nope", false);
+    expect(noteLayoutStore.get()["3"].flat().sort()).toEqual(["a", "b", "c", "d", "e"]);
+    expect(new Set(noteLayoutStore.get()["3"].flat()).size).toBe(5);
   });
 
   it("5 列变 2 列再变回 5 列时恢复原来的摆放", () => {
