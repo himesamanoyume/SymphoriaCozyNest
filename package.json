@@ -1,7 +1,7 @@
 {
   "name": "symphoria-cozy-nest",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "description": "姫様の夢与西芙莉雅的爱巢 — 星原家园工种与牧场配装，外加抓取进度记录",
   "scripts": {

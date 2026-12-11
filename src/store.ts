@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import type { TrackedFacility } from "./types";
 
-// wiki 的资质上界是「世界 1」基准；世界 2 +3、世界 3 再 +8、世界 4 再 +7（累增）
-// 世界 5~7 目前未知，先留 0
+// wiki 的资质上界是「世界 1」基准：世界 2 +3、世界 3 +11、世界 4–7 +18（累增）。
+// 世界 4–7 同档，来自 Wiki 全工种资质区间表（如鹰嘴兽照料 50–75 / 52–78 / 59–86 / 65–93）。
 export const WORLD_DEFAULT_CUMULATIVE: Record<number, number> = {
   1: 0,
   2: 3,
   3: 11,
   4: 18,
-  5: 0,
-  6: 0,
-  7: 0,
+  5: 18,
+  6: 18,
+  7: 18,
 };
 
 const WK = "symphoria.world.v1";
@@ -31,10 +31,20 @@ function readJSON<T>(key: string, fallback: T): T {
   }
 }
 
+function loadWorld(): WorldState {
+  const saved = readJSON<WorldState | null>(WK, null);
+  if (!saved) return { level: 1, bonus: { ...WORLD_DEFAULT_CUMULATIVE } };
+  const bonus = { ...WORLD_DEFAULT_CUMULATIVE, ...(saved.bonus ?? {}) };
+  // 旧版本把世界 5–7 留成 0；如果 1–4 仍是旧默认，说明没改过表，直接把 5–7 升到 18。
+  const legacy = [0, 3, 11, 18, 0, 0, 0];
+  if ([1, 2, 3, 4, 5, 6, 7].every((level) => bonus[level] === legacy[level - 1])) {
+    for (const level of [5, 6, 7]) bonus[level] = 18;
+  }
+  return { level: saved.level ?? 1, bonus };
+}
+
 export function useWorld() {
-  const [state, setState] = useState<WorldState>(() =>
-    readJSON<WorldState>(WK, { level: 1, bonus: WORLD_DEFAULT_CUMULATIVE })
-  );
+  const [state, setState] = useState<WorldState>(loadWorld);
 
   useEffect(() => {
     try {

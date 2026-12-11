@@ -112,6 +112,14 @@ export interface HeroSkill {
   levels: HeroSkillLevel[];
 }
 
+export function selectedSkillLevel<T extends { level: number }>(
+  skill: { id?: string; levels: T[] },
+  levels: Readonly<Record<string, number>> = {},
+): T | undefined {
+  const selected = skill.id ? levels[skill.id] : undefined;
+  return skill.levels.find((level) => level.level === selected) ?? skill.levels[skill.levels.length - 1];
+}
+
 export interface HeroSkillData {
   name: string;
   category: string;

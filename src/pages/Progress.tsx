@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AVAL_LABEL,
   candidatesFor,
+  LABOR_ICON,
   FACILITY_BY_ID,
   facilities,
   gradeSlot,
@@ -13,6 +14,13 @@ import {
 import { useProgress } from "../store";
 import type { TrackedFacility } from "../types";
 import Combobox from "../components/Combobox";
+import TrackedCardFrame from "../components/TrackedCard";
+import { EggNote, HeroNote, PetNote, heroGoalGaps, petGoalGaps, pityEggs, type NotebookData } from "../components/NotebookCards";
+import { appendNotes, blankHeroGoal, blankPetGoal, decodeNotebook, noteId, replaceNotes, useNotes } from "../notebook";
+import { loadHeroSkills, loadLoadout } from "../logic/loadout";
+import { loadPetBuildData } from "../logic/petBuild";
+import { loadPetSkills } from "../logic/team";
+import { loadSoulessence } from "../logic/soulessence";
 
 const CAT_ORDER = ["production", "collection", "farm", "hatch"] as const;
 const CAT_NAME: Record<string, string> = {
@@ -28,6 +36,16 @@ interface Props {
 
 export default function Progress({ world }: Props) {
   const prog = useProgress();
+  const notebook = useNotes();
+  const [noteData, setNoteData] = useState<NotebookData>();
+  const [noteError, setNoteError] = useState("");
+  useEffect(() => {
+    let active = true;
+    Promise.all([loadLoadout(), loadHeroSkills(), loadPetSkills(), loadPetBuildData(), loadSoulessence()])
+      .then(([loadout, heroes, pets, cultivation, souls]) => { if (active) setNoteData({ loadout, heroes, pets, cultivation, souls }); })
+      .catch(error => { if (active) setNoteError(String(error)); });
+    return () => { active = false; };
+  }, []);
   const [ioOpen, setIoOpen] = useState(false);
   const [ioText, setIoText] = useState("");
   const [ioHint, setIoHint] = useState("—");
@@ -68,8 +86,28 @@ export default function Progress({ world }: Props) {
 
   const pct = stats.petSlots ? Math.round((stats.doneSlots / stats.petSlots) * 100) : 0;
 
+  const noteStats = useMemo(() => {
+    const result = { eggs: 0, atPity: 0, petGoals: 0, heroGoals: 0, donePets: 0, doneHeroes: 0 };
+    for (const note of notebook) {
+      if (note.kind === 'egg') {
+        result.eggs++;
+        const egg = pityEggs.find(e => e.id === note.eggId);
+        if (egg && note.attempts >= egg.limit - 1) result.atPity++;
+      } else {
+        if (note.kind === 'pet') result.petGoals++;
+        else result.heroGoals++;
+        if (!noteData) continue;
+        const { gaps, hasTarget } = note.kind === 'pet' ? petGoalGaps(note, noteData) : heroGoalGaps(note, noteData);
+        if (!hasTarget || gaps.length) continue;
+        if (note.kind === 'pet') result.donePets++;
+        else result.doneHeroes++;
+      }
+    }
+    return result;
+  }, [notebook, noteData]);
+
   const exportJSON = () => {
-    const txt = JSON.stringify(prog.items, null, 1);
+    const txt = JSON.stringify({ version: 1, facilities: prog.items, notes: notebook }, null, 1);
     setIoText(txt);
     setIoOpen(true);
     setIoHint(`已生成 ${txt.length} 字符，下方全选复制即可`);
@@ -87,46 +125,20 @@ export default function Progress({ world }: Props) {
 
   const confirmImport = () => {
     try {
-      const v = JSON.parse(ioText);
-      if (!Array.isArray(v)) throw new Error("顶层不是数组");
-      const ok = v.every(
-        (e: unknown) =>
-          !!e &&
-          typeof e === "object" &&
-          typeof (e as TrackedFacility).fac === "string" &&
-          FACILITY_BY_ID.has((e as TrackedFacility).fac) &&
-          Array.isArray((e as TrackedFacility).slots)
-      );
-      if (!ok) throw new Error("有未知设施或结构不符");
-      prog.replaceAll(v as TrackedFacility[]);
-      setIoHint(`导入成功：共 ${v.length} 个设施`);
+      const v = decodeNotebook(JSON.parse(ioText));
+      if (v.notes !== undefined) replaceNotes(v.notes);
+      prog.replaceAll(v.facilities);
+      setIoHint(`导入成功：${v.facilities.length} 个设施${v.notes ? `、${v.notes.length} 条笔记` : '；保留现有笔记'}`);
     } catch (e) {
       setIoHint(`导入失败：${e instanceof Error ? e.message : String(e)}`);
     }
   };
 
-  const loadDemo = () => {
-    prog.replaceAll([
-      { uid: "d1", fac: "20201", slots: [{ key: null, pet: "500214", score: "66", talent: "300303", lv: 3 }] },
-      { uid: "d2", fac: "130031", slots: [{ key: null, pet: "500713", score: "", talent: "200301", lv: 3 }] },
-      { uid: "d3", fac: "30231", slots: [{ key: null, pet: "500117", score: "75", talent: "500102", lv: 3 }] },
-      {
-        uid: "d4",
-        fac: "20171",
-        slots: [
-          { key: "plant", pet: "500516", score: "65", talent: "100103", lv: 3 },
-          { key: "water", pet: "500097", score: "70", talent: "100203", lv: 3 },
-          { key: "harvest", pet: "500516", score: "60", talent: "100103", lv: 3 },
-        ],
-      },
-    ]);
-  };
-
   return (
     <>
       <p className="lede">
-        按你<b>实际建好的设施</b>逐个记录。选奇波、填资质与天赋，达到该世界等级的理论上界即显示「毕业」。
-        记录只存在本浏览器，可用「导出」备份。
+        记录孵蛋保底、奇波与角色培养目标，以及<b>实际建好的设施</b>。设施资质与天赋达到理论上界即显示「毕业」。
+        所有记录只存在本浏览器，可用「导出笔记」备份。
       </p>
 
       <div className="stats">
@@ -142,14 +154,37 @@ export default function Progress({ world }: Props) {
           <span className="stat-value">{stats.petSlots}</span>
           <span className="stat-label">奇波位</span>
         </div>
+        <div className="stat">
+          <span className="stat-value">{noteStats.eggs}</span>
+          <span className="stat-label">孵蛋记录</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{noteStats.atPity}</span>
+          <span className="stat-label">已保底</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{noteStats.petGoals}</span>
+          <span className="stat-label">奇波目标</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{noteStats.donePets}</span>
+          <span className="stat-label">已毕业奇波</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{noteStats.heroGoals}</span>
+          <span className="stat-label">角色目标</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{noteStats.doneHeroes}</span>
+          <span className="stat-label">已毕业角色</span>
+        </div>
         <div className="bar">
           <i style={{ width: `${pct}%` }} />
         </div>
         <div className="stats-actions">
-          <button type="button" onClick={loadDemo}>载入示例</button>
-          <button type="button" onClick={exportJSON}>导出进度</button>
-          <button type="button" onClick={importJSON}>导入进度</button>
-          <button type="button" className="danger" onClick={() => confirm("清空所有记录？") && prog.clear()}>
+          <button type="button" onClick={exportJSON}>导出笔记</button>
+          <button type="button" onClick={importJSON}>导入笔记</button>
+          <button type="button" className="danger" onClick={() => confirm("清空设施、孵蛋与培养记录？") && (replaceNotes([]), prog.clear())}>
             清空
           </button>
         </div>
@@ -176,6 +211,20 @@ export default function Progress({ world }: Props) {
 
       <div className="tracker-layout">
         <aside className="picker">
+          <div className="picker-group">
+            <div className="picker-head">笔记</div>
+            <div className="picker-list">
+              <button type="button" className="picker-item" onClick={() => appendNotes([{ id: noteId(), kind: 'egg', eggId: '', attempts: 0, obtained: false }])}>
+                <span>孵蛋记录</span><span className="picker-add">＋</span>
+              </button>
+              <button type="button" className="picker-item" onClick={() => appendNotes([{ id: noteId(), kind: 'pet', petId: '', current: blankPetGoal(), target: blankPetGoal() }])}>
+                <span>奇波培养目标</span><span className="picker-add">＋</span>
+              </button>
+              <button type="button" className="picker-item" onClick={() => appendNotes([{ id: noteId(), kind: 'hero', heroId: '', current: blankHeroGoal(), target: blankHeroGoal() }])}>
+                <span>角色培养目标</span><span className="picker-add">＋</span>
+              </button>
+            </div>
+          </div>
           {CAT_ORDER.map((cat) => {
             const list = facilities.filter((f) => f.cat === cat);
             if (!list.length) return null;
@@ -214,13 +263,15 @@ export default function Progress({ world }: Props) {
         </aside>
 
         <div className="tracker-cards">
-          {!prog.items.length && (
-            <div className="empty">
-              左侧点一个设施即可添加卡片。
-              <br />
-              选好奇波、填入资质与天赋，达到理论上限就显示「毕业」。
-            </div>
+          {!prog.items.length && !notebook.length && (
+            <div className="empty">从左侧添加孵蛋、培养目标或设施，也可以从毕业搭配与毕业牛马导入。</div>
           )}
+          {!noteData && notebook.some(n => n.kind !== 'egg') && (
+            <div className="empty">{noteError ? `培养数据加载失败：${noteError}` : '正在加载培养资料…'}</div>
+          )}
+          {notebook.map(note => note.kind === 'egg' ? <EggNote key={note.id} note={note} /> : noteData && (
+            note.kind === 'pet' ? <PetNote key={note.id} note={note} data={noteData} /> : <HeroNote key={note.id} note={note} data={noteData} />
+          ))}
           {prog.items.map((it) => (
             <TrackedCard
               key={it.uid}
@@ -283,14 +334,15 @@ function TrackedCard({
       <div key={key ?? "single"} className="t-slot">
         {label && (
           <div className="t-slot-label">
+            {LABOR_ICON[labor] && <img className="labor-icon" src={LABOR_ICON[labor]} alt="" loading="lazy" />}
             {label.label}
             <span>{cands.length} 种候选</span>
           </div>
         )}
 
         <div className="t-pet">
-          {cand && <img src={petImage(cand.pet.id)} alt={cand.pet.name} loading="lazy" />}
           <Combobox
+            ariaLabel="奇波"
             className="t-pet-combo"
             value={cand?.pet.id ?? ""}
             options={cands.map((c) => ({
@@ -299,21 +351,17 @@ function TrackedCard({
               icon: petImage(c.pet.id),
               hint: `${AVAL_LABEL[c.pet.avail]} · 资质 ${c.score}`,
             }))}
+            emptyLabel="未选择"
             onChange={(v) => {
               const next = cands.find((c) => c.pet.id === v);
-              onPatch(key, { pet: v, talent: next?.talent?.id ?? "" });
+              onPatch(key, { pet: v || null, talent: next?.talent?.id ?? "" });
             }}
             placeholder="选择奇波"
           />
         </div>
 
-        <div className="t-target">
-          理论：<b>{cand?.pet.name ?? "—"}</b> · 资质上界 <b>{g.need}</b> · 天赋{" "}
-          <b>{cand?.talent?.name ?? "—"}</b>
-        </div>
-
         <div className="t-inputs">
-          <label>
+          <label className="t-field">
             资质
             <input
               type="number"
@@ -324,35 +372,44 @@ function TrackedCard({
               onChange={(e) => onPatch(key, { score: e.target.value })}
             />
           </label>
-          <label>
-            天赋
+          <div className="t-field">
+            <span>天赋</span>
             <Combobox
               className="t-talent-combo"
+              ariaLabel="天赋"
               value={slot.talent}
               options={talentOptions.map((t) => ({
                 value: t!.id,
                 label: t!.name,
-                hint: `${t!.pct[2]}%`,
+                hint: t!.kind === "hatch" ? `-${t!.sec[2]} 秒` : `${t!.pct[2]}%`,
               }))}
               onChange={(v) => onPatch(key, { talent: v })}
-              emptyLabel="未选"
+              emptyLabel="未选择"
               placeholder="选择天赋"
             />
-          </label>
-          <label>
-            等级
+          </div>
+          <div className="t-field">
+            <span>等级</span>
             <Combobox
               className="t-lv-combo"
-              value={String(slot.lv)}
+              ariaLabel="天赋等级"
+              value={slot.lv ? String(slot.lv) : ""}
               options={[
                 { value: "1", label: "1 蓝" },
                 { value: "2", label: "2 紫" },
                 { value: "3", label: "3 金" },
               ]}
-              onChange={(v) => onPatch(key, { lv: Number(v) })}
+              emptyLabel="未选择"
+              onChange={(v) => onPatch(key, { lv: v ? Number(v) : 0 })}
             />
-          </label>
+          </div>
         </div>
+
+        {cand && (
+          <div className="t-target">
+            毕业目标：资质 <b>{g.need}</b> · 天赋 <b>{cand.talent?.name ?? "无需天赋"}</b>
+          </div>
+        )}
 
         {g.ok ? (
           <div className="t-gap ok">✓ 这一位已毕业</div>
@@ -364,16 +421,9 @@ function TrackedCard({
   });
 
   return (
-    <article className={`t-card ${allOk ? "done" : ""}`}>
-      <header className="t-head">
-        <span className="t-name">{fac.name}</span>
-        <span className="t-index">#{index}</span>
-        <span className={`t-status ${allOk ? "ok" : "no"}`}>{allOk ? "已毕业" : "未毕业"}</span>
-        <button type="button" className="t-close" onClick={onRemove} title="移除">
-          ×
-        </button>
-      </header>
-      <div className="t-body">{rendered}</div>
-    </article>
+    <TrackedCardFrame title={fac.name} icon={!fac.slots && fac.labor ? LABOR_ICON[fac.labor] : undefined}
+      index={index} status={{ label: allOk ? "已毕业" : "未毕业", ok: allOk }} onRemove={onRemove}>
+      {rendered}
+    </TrackedCardFrame>
   );
 }

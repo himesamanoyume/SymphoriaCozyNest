@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useFloatingMenu } from "./useFloatingMenu";
 
 export interface ComboOption {
   value: string;
@@ -19,6 +21,9 @@ interface Props {
   emptyLabel?: string;
   disabled?: boolean;
   className?: string;
+  ariaLabel?: string;
+  /** 简短的纯文本选项不需要搜索框和占位图标。 */
+  compact?: boolean;
 }
 
 function normalize(s: string) {
@@ -33,34 +38,41 @@ export default function Combobox({
   emptyLabel,
   disabled,
   className,
+  ariaLabel,
+  compact = false,
 }: Props) {
+  const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useFloatingMenu(open, wrapRef, panelRef, compact ? 0 : undefined);
 
-  const selected = options.find((o) => o.value === value) ?? null;
+  const selected = options.find((o) => o.value === value)
+    ?? (emptyLabel && value === "" ? { value: "", label: emptyLabel, icon: null, hint: "" } : null);
 
   const list = useMemo(() => {
     const q = normalize(query);
     const base = q
       ? options.filter((o) => normalize(o.label + (o.hint ?? "") + (o.keywords ?? "")).includes(q))
       : options;
-    return emptyLabel ? [{ value: "", label: emptyLabel, icon: null, hint: "" }, ...base] : base;
+    return !q && emptyLabel ? [{ value: "", label: emptyLabel, icon: null, hint: "" }, ...base] : base;
   }, [options, query, emptyLabel]);
 
   useEffect(() => {
     if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+    const onDoc = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (!wrapRef.current?.contains(target) && !panelRef.current?.contains(target)) {
         setOpen(false);
         setQuery("");
       }
     };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
+    document.addEventListener("pointerdown", onDoc);
+    return () => document.removeEventListener("pointerdown", onDoc);
   }, [open]);
 
   useEffect(() => {
@@ -73,7 +85,14 @@ export default function Combobox({
     const index = list.findIndex((o) => o.value === value);
     if (index >= 0) setActiveIndex(index);
     requestAnimationFrame(() => {
-      panelRef.current?.querySelector<HTMLElement>(".is-selected")?.scrollIntoView({ block: "nearest" });
+      const panel = panelRef.current;
+      const option = panel?.querySelector<HTMLElement>(".is-selected");
+      if (!panel || !option) return;
+      // 只滚菜单。scrollIntoView 也可能滚动页面，把卡片顶到固定顶栏下。
+      const view = panel.getBoundingClientRect();
+      const row = option.getBoundingClientRect();
+      if (row.top < view.top) panel.scrollTop += row.top - view.top;
+      else if (row.bottom > view.bottom) panel.scrollTop += row.bottom - view.bottom;
     });
     // list 故意不放进依赖：输入搜索时不应再次跳到旧选项。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -83,16 +102,33 @@ export default function Combobox({
     if (disabled) return;
     setOpen(true);
     setQuery("");
-    requestAnimationFrame(() => inputRef.current?.focus());
+    if (compact) buttonRef.current?.focus({ preventScroll: true });
+    else requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   };
 
   const commit = (v: string) => {
     onChange(v);
     setOpen(false);
     setQuery("");
+    if (compact) buttonRef.current?.focus({ preventScroll: true });
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (compact && (e.key === "Tab" || e.key === "Escape")) {
+      if (open && e.key === "Escape") e.preventDefault();
+      setOpen(false);
+      return;
+    }
+    if (compact && !open && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      openList();
+      return;
+    }
+    if (compact && open && e.key === " ") {
+      e.preventDefault();
+      if (list[activeIndex]) commit(list[activeIndex].value);
+      return;
+    }
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (!open) openList();
@@ -109,12 +145,41 @@ export default function Combobox({
     }
   };
 
+  const renderPanel = () => (
+    <div className={`cbx-panel floating-menu${compact ? " cbx-panel-compact" : ""}`} role="listbox" id={listId} aria-label={ariaLabel} ref={panelRef}>
+      {list.length === 0 && <div className="cbx-empty">没有匹配项</div>}
+      {list.map((o, i) => (
+        <button
+          type="button"
+          key={o.value || "__empty"}
+          id={`${listId}-${i}`}
+          tabIndex={compact ? -1 : undefined}
+          onMouseDown={compact ? (event) => event.preventDefault() : undefined}
+          className={`cbx-option ${i === activeIndex ? "is-active" : ""} ${o.value === value ? "is-selected" : ""}`}
+          onMouseEnter={() => setActiveIndex(i)}
+          onClick={() => commit(o.value)}
+          role="option"
+          aria-selected={o.value === value}
+        >
+          {o.icon ? (
+            <img className="cbx-icon" src={o.icon} alt="" loading="lazy" />
+          ) : (
+            !compact && <span className="cbx-letter">{o.label.slice(0, 1)}</span>
+          )}
+          <span className="cbx-label">{o.label}</span>
+          {o.hint && <span className="cbx-hint">{o.hint}</span>}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div className={`cbx ${className ?? ""} ${disabled ? "is-disabled" : ""}`} ref={wrapRef}>
-      {open ? (
+      {open && !compact ? (
         <input
           ref={inputRef}
           className="cbx-input"
+          aria-label={ariaLabel}
           value={query}
           placeholder={selected?.label ?? placeholder}
           onChange={(e) => setQuery(e.target.value)}
@@ -124,13 +189,20 @@ export default function Combobox({
         <button
           type="button"
           className="cbx-display"
-          onClick={openList}
+          ref={buttonRef}
+          onClick={() => (open ? setOpen(false) : openList())}
           onKeyDown={onKeyDown}
           disabled={disabled}
+          aria-label={ariaLabel ? `${ariaLabel}：${selected?.label ?? placeholder}` : undefined}
           title={selected?.label ?? placeholder}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
         >
-          {selected?.icon ? (
+          {compact ? null : selected?.icon ? (
             <img className="cbx-icon" src={selected.icon} alt="" loading="lazy" />
+          ) : value === "" && selected ? (
+            <span className="cbx-letter is-none">—</span>
           ) : (
             <span className="cbx-letter">{(selected?.label ?? "?").slice(0, 1)}</span>
           )}
@@ -140,30 +212,7 @@ export default function Combobox({
         </button>
       )}
 
-      {open && (
-        <div className="cbx-panel" role="listbox" ref={panelRef}>
-          {list.length === 0 && <div className="cbx-empty">没有匹配项</div>}
-          {list.map((o, i) => (
-            <button
-              type="button"
-              key={o.value || "__empty"}
-              className={`cbx-option ${i === activeIndex ? "is-active" : ""} ${o.value === value ? "is-selected" : ""}`}
-              onMouseEnter={() => setActiveIndex(i)}
-              onClick={() => commit(o.value)}
-              role="option"
-              aria-selected={o.value === value}
-            >
-              {o.icon ? (
-                <img className="cbx-icon" src={o.icon} alt="" loading="lazy" />
-              ) : (
-                <span className="cbx-letter">{o.label.slice(0, 1)}</span>
-              )}
-              <span className="cbx-label">{o.label}</span>
-              {o.hint && <span className="cbx-hint">{o.hint}</span>}
-            </button>
-          ))}
-        </div>
-      )}
+      {open && createPortal(renderPanel(), document.body)}
     </div>
   );
 }

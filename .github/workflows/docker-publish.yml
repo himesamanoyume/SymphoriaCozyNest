@@ -3,10 +3,7 @@ name: Docker Publish
 on:
   push:
     branches: [main]
-    tags: ["v*"]
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
+    paths: [package.json]
 
 permissions:
   contents: read
@@ -14,7 +11,7 @@ permissions:
 
 concurrency:
   group: docker-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
@@ -27,59 +24,53 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      # ghcr 要求镜像名全小写
+      - name: Check package version bump
+        id: pkg
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: node scripts/release-version.mjs
+
       - name: Normalize image name
+        if: steps.pkg.outputs.publish == 'true'
         run: echo "IMAGE_NAME=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
-      # 版本号取自 package.json，例如 "1.0.0"
-      - name: Read version from package.json
-        id: pkg
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "镜像版本号：$VERSION"
-
       - name: Set up QEMU
+        if: steps.pkg.outputs.publish == 'true'
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
+        if: steps.pkg.outputs.publish == 'true'
         uses: docker/setup-buildx-action@v3
 
-      # PR 只构建不推送，避免产生无意义镜像
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
+        if: steps.pkg.outputs.publish == 'true'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # 标签规则：
-      #   push 到 main        -> 1.0.0 + 1.0 + 1 + latest
-      #   打 v1.2.3 的 git tag -> 1.2.3 + 1.2 + 1 + latest（以 tag 为准）
-      #   PR                  -> 只构建，不推送
       - name: Extract metadata
+        if: steps.pkg.outputs.publish == 'true'
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
-            type=raw,value=${{ steps.pkg.outputs.version }},enable={{is_default_branch}}
-            type=raw,value=${{ steps.pkg.outputs.version }}-{{sha}},enable={{is_default_branch}}
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=${{ steps.pkg.outputs.version }}
+            type=raw,value=latest
 
       - name: Build and push
+        if: steps.pkg.outputs.publish == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
-          # 同时构建 amd64（云服务器常见）与 arm64（树莓派 / ARM VPS）
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

@@ -201,6 +201,9 @@ try {
   const heatExtra = souls.soulDynamicTeam(heatSoul, { 风: 2, 木: 1 });
   push('灵子团队增益', callTeam['1001'] === 2600 && (heatBase['1001'] || 0) + (heatExtra['1001'] || 0) === 1280,
     `唤灵 攻击 ${callTeam['1001']}；热火朝天 2 种印记 攻击 ${(heatBase['1001'] || 0) + (heatExtra['1001'] || 0)}`);
+  const pityEggs = JSON.parse(readFileSync(new URL('../src/data/pity-eggs.json', import.meta.url), 'utf8'));
+  const pityBad = pityEggs.filter((e) => e.limit !== 6 || !e.petId || !petMap[e.petId] || !builds.pets[e.petId]);
+  push('保底蛋清单', pityEggs.length === 7 && pityBad.length === 0, `${pityEggs.length} 种；异常 ${pityBad.length}；每只都要求六次保底且有对应奇波`);
   const unresolvedPets = Object.values(builds.pets).filter((p) => (p.unresolved ?? []).length);
   const unresolvedIds = new Set(unresolvedPets.flatMap((p) => p.unresolved));
   push('Wiki 未解析因子引用', true, `${unresolvedPets.length} 只、${unresolvedIds.size} 个 ID（每只 3 条专属基础 ID；不在可选池，已排除）`);

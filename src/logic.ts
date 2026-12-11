@@ -32,6 +32,19 @@ export const LABOR_NAME: Record<string, string> = {
   "11": "锻造",
 };
 
+/** 工种图标，来自 promilia.wiki 的家园工种原生图标。 */
+export const LABOR_ICON: Record<string, string> = {
+  "1": "/labor/1.png",
+  "2": "/labor/2.png",
+  "3": "/labor/3.png",
+  "4": "/labor/4.png",
+  "5": "/labor/5.png",
+  "6": "/labor/6.png",
+  "7": "/labor/7.png",
+  "9": "/labor/9.png",
+  "11": "/labor/11.png",
+};
+
 export const SIZE_NAME: Record<number, string> = {
   1: "小",
   2: "中",
@@ -219,7 +232,7 @@ export function candidatesFor(
 
 export interface OverviewCard {
   key: string;
-  names: string[];
+  facilities: { id: string; name: string }[];
   laborId: string;
   labor: string;
   cat: Facility["cat"];
@@ -244,7 +257,7 @@ export function buildOverview(bonus: number): OverviewCard[] {
         const cands = candidatesFor(fac, slot.labor, slot.want, null, bonus);
         const label = slot.label;
         raw.push({
-          names: [`耕作小屋·${label}`],
+          facilities: [{ id: fac.id, name: `${fac.name}·${label}` }],
           laborId: slot.labor,
           labor: LABOR_NAME[slot.labor] ?? slot.labor,
           cat: fac.cat,
@@ -258,7 +271,7 @@ export function buildOverview(bonus: number): OverviewCard[] {
       if (water) {
         const cands = candidatesFor(fac, water.labor, water.want, null, bonus);
         raw.push({
-          names: ["耕作小屋·浇水"],
+          facilities: [{ id: fac.id, name: `${fac.name}·${water.label}` }],
           laborId: water.labor,
           labor: LABOR_NAME[water.labor] ?? water.labor,
           cat: fac.cat,
@@ -274,7 +287,7 @@ export function buildOverview(bonus: number): OverviewCard[] {
     const laborId = fac.labor as string;
     const cands = candidatesFor(fac, laborId, fac.want, fac.prefer, bonus);
     raw.push({
-      names: [fac.name],
+      facilities: [{ id: fac.id, name: fac.name }],
       laborId,
       labor: LABOR_NAME[laborId] ?? laborId,
       cat: fac.cat,
@@ -285,16 +298,16 @@ export function buildOverview(bonus: number): OverviewCard[] {
     });
   }
 
-  const grouped = new Map<string, Raw & { names: string[] }>();
+  const grouped = new Map<string, Raw>();
   for (const r of raw) {
     const hit = grouped.get(r.sig);
-    if (hit) hit.names.push(...r.names);
-    else grouped.set(r.sig, { ...r, names: [...r.names] });
+    if (hit) hit.facilities.push(...r.facilities);
+    else grouped.set(r.sig, r);
   }
 
   return [...grouped.values()].map((r) => ({
     key: r.sig,
-    names: r.names,
+    facilities: r.facilities,
     laborId: r.laborId,
     labor: r.labor,
     cat: r.cat,
@@ -304,7 +317,7 @@ export function buildOverview(bonus: number): OverviewCard[] {
     candidates: candidatesFor(
       {
         id: "virtual",
-        name: r.names[0],
+        name: r.facilities[0].name,
         cat: r.cat,
         size: r.size as 2 | 4,
         want: r.want,
@@ -338,7 +351,8 @@ export function gradeSlot(
   slot: { pet: string | null; score: string; talent: string; lv: number },
   bonus: number
 ): SlotGrade {
-  const cand = cands.find((c) => c.pet.id === slot.pet) || cands[0] || null;
+  // 未选择奇波时不要偷偷套用第一个候选；只有明确选过才给出毕业目标。
+  const cand = slot.pet ? cands.find((c) => c.pet.id === slot.pet) ?? null : null;
   if (!cand) {
     return {
       ok: false,
@@ -347,7 +361,7 @@ export function gradeSlot(
       okLv: false,
       need: 0,
       cand: null,
-      reasons: ["该设施没有可用候选"],
+      reasons: [slot.pet ? "所选奇波不在该设施的候选里" : "未选择奇波"],
     };
   }
   const need = cand.baseScore + bonus;

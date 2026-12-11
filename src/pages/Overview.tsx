@@ -1,6 +1,7 @@
-import { useMemo } from "react";
-import { buildOverview, ranch, WANT_HINT, WANT_LABEL, petImage } from "../logic";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { buildOverview, FACILITY_BY_ID, LABOR_ICON, ranch, WANT_HINT, WANT_LABEL, petImage } from "../logic";
 import PetRow from "../components/PetRow";
+import { useProgress } from "../store";
 
 interface Props {
   world: { level: number; bonus: number };
@@ -8,20 +9,60 @@ interface Props {
 
 export default function Overview({ world }: Props) {
   const cards = useMemo(() => buildOverview(world.bonus), [world.bonus]);
+  const prog = useProgress();
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 3600);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  /** 点卡片右上角的设施名：在精灵笔记里为这个设施新建一张进度记录卡。 */
+  const addFacility = (facilityId: string) => {
+    const fac = FACILITY_BY_ID.get(facilityId);
+    if (!fac) return;
+    const used = prog.items.filter((it) => it.fac === facilityId).length;
+    if (used >= fac.limit) {
+      setNotice(`「${fac.name}」已有 ${used} 张记录卡（上限 ${fac.limit} 张）`);
+      return;
+    }
+    const slots = fac.slots ? `（包含${fac.slots.map(slot => slot.label).join('、')}）` : '';
+    if (!confirm(`在精灵笔记里为「${fac.name}」新建一张设施进度卡${slots}？`)) return;
+    prog.add(facilityId, fac.slots ? fac.slots.map((s) => s.key) : [null], fac.limit);
+    setNotice(`已把「${fac.name}」加入精灵笔记`);
+  };
 
   return (
     <>
       <p className="lede">
         每个工种只列出<b>有不可替代之处</b>的奇波：资质达到「野外可抓最高值」以上的全部候选，来源（野外 /
         Boss / 孵蛋）都标出来。资质上界已按<b>世界等级 {world.level}（+{world.bonus}）</b>换算。
+        点卡片右上角的设施名，可以在<b>精灵笔记</b>里新建对应的培养进度记录卡。
       </p>
+      <div className="muted overview-notice" role="status">{notice}</div>
 
       <div className="grid grid-top">
         {cards.map((card) => (
           <article key={card.key} className="card">
             <header className="card-head">
+              {LABOR_ICON[card.laborId] && <img className="labor-icon" src={LABOR_ICON[card.laborId]} alt="" loading="lazy" />}
               <h3>{card.labor}</h3>
-              <span className="card-where">{card.names.join(" / ")}</span>
+              <span className="card-where">
+                {card.facilities.map(({ id, name }, i) => (
+                  <Fragment key={`${id}-${name}`}>
+                    {i > 0 && <span className="card-where-sep" aria-hidden="true">/</span>}
+                    <button
+                      type="button"
+                      className="card-where-item"
+                      title="加入精灵笔记，记录这个设施的培养进度"
+                      onClick={() => addFacility(id)}
+                    >
+                      {name}
+                    </button>
+                  </Fragment>
+                ))}
+              </span>
             </header>
             <div className="card-rule">
               天赋建议装 <b>{WANT_LABEL[card.want]}</b>

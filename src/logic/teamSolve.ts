@@ -2,7 +2,7 @@
 // 策略：分阶段贪心（装备 beam → 队友逐个 → 奇波逐位）。
 // 目标是主控某个技能段的期望伤害。
 
-import type { Equipment, HeroData, LoadoutData } from "./loadout";
+import { selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type StatBundle, type StatsResult } from "./stats";
 import { computeDamage, mergeTeamMods, type TeamMods, type TargetProfile } from "./damage";
 import type { DamageComponent } from "./skills";
@@ -10,6 +10,7 @@ import type { PetBuild, PetBuildData } from "./petBuild";
 import { elementAdvantage } from "./damage";
 import { markCoverage, type OutputAction } from "./outputObjective";
 import { petOutputPanel, petTechniqueDamage } from "./petOutput";
+import { evaluateAxis, openingMarks, type AxisEntry } from "./axis";
 import type { SoulessenceData, SoulChoice, SoulItem } from "./soulessence";
 import { soulDynamicTeam, soulSkillText, soulTeamContribution } from "./soulessence";
 import {
@@ -43,10 +44,19 @@ export interface ModEntry {
   detail: string;
 }
 
+export type HeroSkillSelections = Readonly<Record<string, Readonly<Record<string, number>>>>;
+
+type TeamHeroSkills = Record<string, {
+  name: string;
+  tags?: string[];
+  skills: { id?: string; title: string; levels: { level: number; description: string; cooldownSeconds?: number | null }[] }[];
+}>;
+
 interface MarkSource {
   label: string;
   produces: Record<string, number>;
   cooldown?: number | null;
+  skillLevel?: number;
   detail: string;
 }
 
@@ -118,13 +128,11 @@ export function collectTeamContext(
   data: LoadoutData,
   team: TeamMemberState[],
   petMap: PetSkillsMap,
-  heroSkills: Record<
-    string,
-    { name: string; tags?: string[]; skills: { id?: string; title: string; levels: { description: string; cooldownSeconds?: number | null }[] }[] }
-  >,
+  heroSkills: TeamHeroSkills,
   mainIndex: number,
   petBuildData?: PetBuildData,
-  soulData?: SoulessenceData | null
+  soulData?: SoulessenceData | null,
+  skillSelections: HeroSkillSelections = {},
 ): TeamContext {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -152,11 +160,11 @@ export function collectTeamContext(
       modEntries.push({ label, kind: "overloadElement", element, value, detail });
     }
   };
-  const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>) => {
+  const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>, skillLevel?: number) => {
     const produces = explicit ?? parseMarks(detail).produces;
     if (!Object.keys(produces).length) return;
     for (const [el, n] of Object.entries(produces)) marks[el] = (marks[el] || 0) + n;
-    markSources.push({ label, produces, cooldown, detail });
+    markSources.push({ label, produces, cooldown, detail, skillLevel });
   };
 
   for (const [mi, m] of team.entries()) {
@@ -191,13 +199,14 @@ export function collectTeamContext(
     }
 
     const hs = heroSkills[m.heroId];
-    const namedDescriptions = new Set(hs?.skills.filter((s) => !/^被动技能\d+$/.test(s.title)).map((s) => s.levels[s.levels.length - 1]?.description));
+    const levels = skillSelections[m.heroId];
+    const namedDescriptions = new Set(hs?.skills.filter((s) => !/^被动技能\d+$/.test(s.title)).map((s) => selectedSkillLevel(s, levels)?.description));
     for (const s of hs?.skills || []) {
-      const skillLevel = s.levels[s.levels.length - 1];
+      const skillLevel = selectedSkillLevel(s, levels);
       const desc = skillLevel?.description ?? "";
       // 璐璐卡的占位副本与具名天赋只差上限；其他占位技能只在原文完全一致时去重。
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
-      mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds);
+      mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level);
       if (mi === mainIndex || !TEAM_SCOPE.test(desc)) continue;
       const { attributes } = parseBuffText(desc, opts);
       if (Object.keys(attributes).length) {
@@ -366,16 +375,16 @@ export interface TeamSolveInput {
   soulData?: SoulessenceData;
   petSuggestions?: readonly Record<string, PetBuild>[];
   currentTeam?: TeamMemberState[];
-  heroSkills: Record<
-    string,
-    { name: string; tags?: string[]; skills: { id?: string; title: string; levels: { description: string; cooldownSeconds?: number | null }[] }[] }
-  >;
+  heroSkills: TeamHeroSkills;
+  skillSelections?: HeroSkillSelections;
   hero: HeroData;
   mainIndex: number;
   component: DamageComponent;
   target: TargetProfile;
   /** 默认界面的综合基准；缺省时维持单段对照。 */
   output?: { actions: OutputAction[]; enemyElements: string[] };
+  /** 玩家排好的输出轴：顺序、逐段印记收支；有它就优先于 output/单段。 */
+  axis?: AxisEntry[];
   refinePets?: number;
   onlyMatched: boolean;
   /** 目标技能段需要的印记（元素 → 数量） */
@@ -492,7 +501,7 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
   const petReference = techniques[Math.floor(techniques.length / 2)] ?? 1;
 
   const evalTeam = (t: TeamMemberState[]) => {
-    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData);
+    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections);
     const m = t[mainIndex];
     const stats = computeStats(
       data,
@@ -502,11 +511,17 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
       input.soulData
     );
     const damage = (d: DamageComponent) => computeDamage(d, stats.totals, m.level, targetFor(d.element), mergeTeamMods(ctx.mods, stats.selfMods)).expected;
-    const heroScore = output ? 80 * actionScore(damage, ctx.marks) / heroReference : damage(component);
+    const axis = input.axis?.length ? input.axis : null;
+    const axisResult = axis
+      ? evaluateAxis(axis, stats.totals, m.level, targetFor, mergeTeamMods(ctx.mods, stats.selfMods), openingMarks(ctx.markSources, heroSkills[hero.id]?.name ?? ''))
+      : null;
+    const heroScore = axisResult
+      ? axisResult.total
+      : output ? 80 * actionScore(damage, ctx.marks) / heroReference : damage(component);
     // 奇波分只算主控自己的奇波：队友的奇波按「对主控的增益/印记」参与，不靠自身伤害抢位置。
     const mainPet = t[mainIndex];
-    const petScore = output && mainPet.heroId && mainPet.pet ? 20 * techniqueScore(mainPet.pet, mainIndex) / petReference : 0;
-    const coverage = output ? 1 : markCoverage(input.requiredMarks, ctx.marks);
+    const petScore = axisResult ? 0 : output && mainPet.heroId && mainPet.pet ? 20 * techniqueScore(mainPet.pet, mainIndex) / petReference : 0;
+    const coverage = axisResult ? (axisResult.valid ? 1 : 0) : output ? 1 : markCoverage(input.requiredMarks, ctx.marks);
     evaluated++;
     return {
       stats,

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useFloatingMenu } from './useFloatingMenu';
 import { factorFamily, type FactorDef } from '../logic/petBuild';
 
 const stars = (rarity: number) => Math.max(1, Math.min(4, rarity - 2));
@@ -31,12 +33,16 @@ export default function FactorSelect({ value, factors, onChange, placeholder, ca
   const [query, setQuery] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  useFloatingMenu(open, ref, panelRef);
   const selected = factors.find((f) => f.id === value) ?? null;
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (!ref.current?.contains(target) && !panelRef.current?.contains(target)) {
         setOpen(false);
         setQuery('');
       }
@@ -48,7 +54,10 @@ export default function FactorSelect({ value, factors, onChange, placeholder, ca
   useEffect(() => {
     if (!open) return;
     requestAnimationFrame(() => {
-      listRef.current?.querySelector<HTMLElement>(".is-selected")?.scrollIntoView({ block: "nearest" });
+      searchRef.current?.focus({ preventScroll: true });
+      const list = listRef.current;
+      const row = list?.querySelector<HTMLElement>(".is-selected");
+      if (list && row) list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
     });
   }, [open]);
 
@@ -67,9 +76,9 @@ export default function FactorSelect({ value, factors, onChange, placeholder, ca
         <span className="fx-name">{selected?.name ?? placeholder}</span>
         <span className="fx-caret">▾</span>
       </button>
-      {open && (
-        <div className="fx-pop" role="dialog" aria-label={title ?? "选择因子"}>
-          <input className="fx-search" autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索因子名称或效果" />
+      {open && createPortal(
+        <div className="fx-pop floating-menu" ref={panelRef} role="dialog" aria-label={title ?? "选择因子"}>
+          <input className="fx-search" ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }} placeholder="搜索因子名称或效果" />
           <div className="fx-options" ref={listRef}>
             <button type="button" className="fx-option is-clear" onClick={() => { onChange(""); setOpen(false); }}>
               <span className="fx-icon is-empty">—</span>
@@ -92,7 +101,7 @@ export default function FactorSelect({ value, factors, onChange, placeholder, ca
               </button>
             ))}
           </div>
-        </div>
+        </div>, document.body
       )}
     </div>
   );

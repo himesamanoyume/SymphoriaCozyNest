@@ -45,7 +45,15 @@ try {
     return { ctx, damage: computeDamage(heavy, stats.totals, 100, target, ctx.mods).expected };
   };
   const baseline = resultFor(null);
-  assert.equal(resultFor(dragon).damage, baseline.damage);
+  const axis = await vite.ssrLoadModule('/src/logic/axis.ts');
+  const axisStats = computeStats(data, hero, { ...member(hero.id), favorability: 1 }, []);
+  const axisEntry = { component: heavy, consume: { 风: 1 }, produce: {} };
+  const axisReverse = [axisEntry, { component: heavy, consume: {}, produce: { 风: 1 } }];
+  assert.equal(axis.evaluateAxis(axisReverse, axisStats.totals, 100, () => target, {}, {}).valid, false, '前段不能使用后段才产出的印记');
+  assert.equal(axis.evaluateAxis([...axisReverse].reverse(), axisStats.totals, 100, () => target, {}, {}).valid, true);
+  assert.equal(axis.evaluateAxis([...axisReverse].reverse(), axisStats.totals, 100, () => target, {}, {}).total,
+    2 * computeDamage(heavy, axisStats.totals, 100, target, {}).expected);
+  assert.equal(resultFor(dragon).damage, baseline.damage, '火属性搭档不作用于风属性主控');
   assert.deepEqual(resultFor(dragon).ctx.marks, baseline.ctx.marks);
   const windField = resultFor('500123');
   assert.ok(windField.damage > baseline.damage);
@@ -132,7 +140,20 @@ try {
   const butterflyMark = markDetails.find(s => s.label.endsWith('森彩灵蝶 · 幻惑之风'));
   assert.equal(butterflyMark?.produces['风'], 1);
   assert.match(butterflyMark?.detail ?? '', /为队伍添加1枚风印记/);
-  assert.match(markDetails.find(s => s.label.endsWith('西芙莉雅 · 余音之痕'))?.detail ?? '', /获得1枚木印记/);
+  const maxEcho = markDetails.find(s => s.label.endsWith('西芙莉雅 · 余音之痕'));
+  assert.match(maxEcho?.detail ?? '', /31\.5%攻击力的风属性伤害/);
+  assert.equal(maxEcho?.skillLevel, 12);
+  const lowCtx = collectTeamContext(data, [member(hero.id), member('102001')], petMap, heroSkills, 0, buildData, undefined, {
+    [hero.id]: { '10700121': 1 }, '102001': { '10200112': 1 },
+  });
+  const lowEcho = lowCtx.markSources.find(s => s.label.endsWith('西芙莉雅 · 余音之痕'));
+  assert.equal(lowEcho?.skillLevel, 1);
+  assert.match(lowEcho?.detail ?? '', /15%攻击力的风属性伤害/);
+  assert.deepEqual(lowEcho?.produces, { 木: 1 });
+  const lowLily = lowCtx.markSources.find(s => s.label.endsWith('莉莉 · 不屈之心'));
+  assert.equal(lowLily?.skillLevel, 1);
+  assert.match(lowLily?.detail ?? '', /200%攻击力的风属性伤害/);
+  assert.equal(lowCtx.bundles.find(b => b.name.endsWith('莉莉 · 不屈之心'))?.attributes['53'], 2000);
 
   /* 灵子：面板、自身技能、团队技能 */
   const souls = await vite.ssrLoadModule('/src/logic/soulessence.ts');

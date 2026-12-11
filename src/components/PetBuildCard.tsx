@@ -103,7 +103,7 @@ export default function PetBuildCard({ role, hero, petId, pet, options, data, bu
       </p>
     )}
     <Combobox value={petId ?? ""} options={options} onChange={onPet} emptyLabel="未携带" placeholder="选择奇波" />
-    {pet && delta !== null && <p className="pet-note">当前技能段期望：{delta === 0 ? "无直接增伤" : `${delta.toLocaleString("zh-CN", { signDisplay: "exceptZero" })}（比不带该奇波）`}</p>}
+    {pet && delta !== null && <p className="pet-note">当前输出轴期望：{delta === 0 ? "无直接增伤" : `${delta.toLocaleString("zh-CN", { signDisplay: "exceptZero" })}（比不带该奇波）`}</p>}
     {pet && profile && current && data && index && panel && <>
       <div className="pet-build-controls">
         <label>等级 <input type="number" min={1} max={profile.maxLevel ?? 100} value={current.level} onChange={(e) => onBuild({ ...current, level: Number(e.target.value) })} /></label>
