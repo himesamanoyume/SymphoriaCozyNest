@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  duplicateGroupRun,
   groupSegmentsAtEarliest,
   joinSegmentsToGroup,
   mergeSegmentsIntoNewGroup,
@@ -57,6 +58,17 @@ describe("输出轴顺序", () => {
     const list = [seg("1"), seg("2", "g1"), seg("3", "g1"), seg("4", "g2"), seg("5", "g2"), seg("6")];
     expect(ids(moveGroupRunToEdge(list, "g1", "top")!)).toBe("2,3,1,4,5,6");
     expect(ids(moveGroupRunToEdge(list, "g1", "end")!)).toBe("1,4,5,6,2,3");
+  });
+
+  it("复制整组时副本紧跟原组，且归属新组", () => {
+    const list = [seg("1"), seg("2", "g1"), seg("3", "g1"), seg("4", "g2"), seg("5")];
+    let n = 0;
+    const result = duplicateGroupRun(list, "g1", "g3", () => `c${++n}`);
+    expect(result).not.toBeNull();
+    expect(ids(result!.segments)).toBe("1,2,3,c1,c2,4,5");
+    expect(result!.segments.filter((s) => s.groupId === "g3").map((s) => s.id)).toEqual(["c1", "c2"]);
+    expect(result!.segments.find((s) => s.id === "2")!.groupId).toBe("g1");
+    expect(duplicateGroupRun(list, "nope", "g3", () => "c")).toBeNull();
   });
 });
 

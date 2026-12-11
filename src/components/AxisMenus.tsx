@@ -69,7 +69,7 @@ interface TabMenuProps {
   onCancel: () => void;
 }
 
-/** 伤害段右键菜单：复制 / 关闭 / 新建组 / 移出组。 */
+/** 伤害段右键菜单：复制 / 删除 / 新建组 / 移出组。 */
 export function AxisTabMenu({
   menu,
   menuRef,
@@ -87,7 +87,7 @@ export function AxisTabMenu({
         复制
       </button>
       <button type="button" role="menuitem" onClick={onCloseMany}>
-        关闭
+        删除
       </button>
       <button type="button" role="menuitem" onClick={onCreateGroup}>
         新建组
@@ -112,10 +112,13 @@ interface GroupMenuProps {
   onName: (name: string) => void;
   onColor: (color: string) => void;
   onDescription: (description: string) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
   onUngroup: () => void;
+  onCancel: () => void;
 }
 
-/** 伤害组右键菜单：名称、颜色、说明与取消组合。 */
+/** 伤害组右键菜单：名称、颜色、说明，以及复制 / 删除 / 取消组。 */
 export function AxisGroupMenu({
   menu,
   menuRef,
@@ -124,7 +127,10 @@ export function AxisGroupMenu({
   onName,
   onColor,
   onDescription,
+  onDuplicate,
+  onDelete,
   onUngroup,
+  onCancel,
 }: GroupMenuProps) {
   if (!group) return null;
   return (
@@ -133,7 +139,7 @@ export function AxisGroupMenu({
       x={menu.x}
       y={menu.y}
       width={240}
-      height={200}
+      height={260}
       role="dialog"
       className="axis-group-menu"
       label="编辑伤害组"
@@ -165,11 +171,19 @@ export function AxisGroupMenu({
         value={group.description}
         onChange={(e) => onDescription(e.target.value)}
       />
-      <div className="axis-group-menu-actions">
-        <button type="button" onClick={onUngroup}>
-          取消组合
-        </button>
-      </div>
+      <div className="axis-menu-sep" role="separator" />
+      <button type="button" onClick={onDuplicate}>
+        复制
+      </button>
+      <button type="button" className="is-danger" onClick={onDelete}>
+        删除
+      </button>
+      <button type="button" onClick={onUngroup}>
+        取消组
+      </button>
+      <button type="button" onClick={onCancel}>
+        取消
+      </button>
     </MenuShell>
   );
 }

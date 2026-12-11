@@ -177,8 +177,24 @@ export function mergeSegmentsIntoNewGroup(
   return rest;
 }
 
-export function moveGroupRunToEdge(
+/** 复制整组：段副本紧跟原组末尾，组名、颜色、说明沿用原组。 */
+export function duplicateGroupRun(
   segments: AxisSegmentState[],
+  groupId: string,
+  newGroupId: string,
+  makeSegmentId: () => string
+): { segments: AxisSegmentState[]; ids: string[] } | null {
+  const source = segments.filter(s => s.groupId === groupId);
+  if (!source.length) return null;
+  const copies = source.map(s => ({ ...s, id: makeSegmentId(), groupId: newGroupId }));
+  const last = segments.map((s, i) => s.groupId === groupId ? i : -1).filter(i => i >= 0).pop();
+  if (last === undefined) return null;
+  const next = [...segments];
+  next.splice(last + 1, 0, ...copies);
+  return { segments: next, ids: copies.map(s => s.id) };
+}
+
+export function moveGroupRunToEdge(  segments: AxisSegmentState[],
   groupId: string,
   where: 'top' | 'end'
 ): AxisSegmentState[] | null {

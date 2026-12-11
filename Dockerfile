@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # ---------- 构建 ----------
-FROM node:24-alpine AS build
+# 前端产物与架构无关：构建阶段固定在构建机架构（amd64）上执行，
+# 避免 Buildx 在 QEMU 模拟的 arm64 里跑 Node/npm（会极慢甚至 SIGILL）。
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
@@ -12,17 +14,15 @@ COPY scripts/sync-version.mjs ./scripts/sync-version.mjs
 COPY public ./public
 COPY src ./src
 
-RUN npm run build
+RUN npm run build && printf 'server_tokens off;\n' > /app/00-tokens.conf
 
 # ---------- 运行 ----------
 FROM nginx:1.27-alpine AS runtime
 
 # 只替换 server 配置，保留官方镜像的 mime.types 等
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist /usr/share/nginx/html
-
-RUN printf 'server_tokens off;\n' > /etc/nginx/conf.d/00-tokens.conf \
-    && chown -R nginx:nginx /usr/share/nginx/html
+COPY --chown=nginx:nginx --from=build /app/dist /usr/share/nginx/html
+COPY --from=build /app/00-tokens.conf /etc/nginx/conf.d/00-tokens.conf
 
 EXPOSE 80
 

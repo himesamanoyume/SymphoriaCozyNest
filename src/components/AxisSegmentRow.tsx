@@ -32,7 +32,7 @@ interface Props {
   handlers: Handlers;
 }
 
-/** 输出轴里的单条伤害段：标题、倍率、关闭与消耗/产出印记。 */
+/** 输出轴里的单条伤害段：标题、倍率、删除与消耗/产出印记。 */
 export default function AxisSegmentRow({
   segment,
   index,
@@ -76,7 +76,7 @@ export default function AxisSegmentRow({
         <b>{found.skill.title} · {found.component.name}</b>
         <span className="muted">{found.component.ratio}% · {typeLabel} · {found.component.element}</span>
       </div>
-      <button type="button" className="axis-tab-close" aria-label="关闭" onClick={handlers.onClose}>×</button>
+      <button type="button" className="axis-tab-close" aria-label="删除伤害段" title="删除伤害段" onClick={handlers.onClose}>×</button>
       <div className="axis-seg-marks">
         <AxisMarkEditor label="消耗" value={segment.consume} onChange={handlers.onConsume} />
         <AxisMarkEditor label="产出" value={segment.produce} onChange={handlers.onProduce} />

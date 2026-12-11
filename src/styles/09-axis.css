@@ -98,14 +98,14 @@
 .axis-dropzone.is-active { min-height: 18px; color: var(--fg-faint); line-height: 18px; background: var(--bg-soft); }
 .axis-dropzone.is-active.is-over { min-height: 24px; color: var(--accent); background: var(--accent-soft); }
 .axis-group-block::before { top: 0; bottom: 0; }
-.axis-group-menu { display: grid; gap: 6px; min-width: 210px; padding: 7px; }
-.axis-group-menu .axis-group-name { width: 100%; height: 28px; padding: 0 7px; font-size: 11px; }
-.axis-group-menu .axis-group-desc { height: 28px; padding: 0 7px; font-size: 11px; }
-.axis-group-menu .axis-colors { gap: 5px; padding: 1px 2px; }
+.axis-group-menu { display: flex; flex-direction: column; min-width: 210px; padding: 7px; }
+.axis-group-menu .axis-group-name { width: 100%; height: 28px; margin-bottom: 6px; padding: 0 7px; font-size: 11px; }
+.axis-group-menu .axis-group-desc { height: 28px; margin-bottom: 4px; padding: 0 7px; font-size: 11px; }
+.axis-group-menu .axis-colors { gap: 5px; margin-bottom: 6px; padding: 1px 2px; }
 .axis-group-menu .axis-colors button { width: 17px; height: 17px; }
-.axis-group-menu-actions { display: flex; justify-content: flex-end; padding-top: 5px; border-top: 1px solid var(--border-soft); }
-.axis-group-menu-actions button { padding: 5px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-soft); font-size: 10.5px; cursor: pointer; }
-.axis-group-menu-actions button:hover { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.axis-menu-sep { border-top: 1px solid var(--border-soft); margin: 0 0 2px; }
+.axis-group-menu > button.is-danger:not(:hover) { color: var(--bad); }
+.axis-group-menu > button.is-danger:hover { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
 .axis-clear:disabled { opacity: .45; cursor: default; }
 /* 选中/悬停改用背景，不加边框高亮 */
 .axis-seg { transition: background .12s ease; }

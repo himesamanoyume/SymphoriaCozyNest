@@ -11,6 +11,7 @@ import type { ParsedSkill } from '../logic/skills';
 import type { HeroSkillsMap } from '../logic/loadout';
 import {
   AXIS_GROUP_COLORS,
+  duplicateGroupRun,
   groupSegmentsAtEarliest,
   joinSegmentsToGroup,
   mergeSegmentsIntoNewGroup,
@@ -392,6 +393,32 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     else runs.push({ groupId: row.segment.groupId, items: [row] });
   }
   const groupById = (id: string) => groups.find(g => g.id === id);
+  const duplicateGroup = (id: string) => {
+    const group = groupById(id);
+    if (!group) return;
+    const copyId = newId();
+    const result = duplicateGroupRun(segments, id, copyId, newId);
+    if (!result) return;
+    onChange(result.segments);
+    onGroups([...groups, { ...group, id: copyId }]);
+    setSelected(new Set());
+  };
+  const deleteGroup = (id: string) => {
+    const group = groupById(id);
+    if (!group) return;
+    const ids = new Set(segments.filter(s => s.groupId === id).map(s => s.id));
+    void confirmAction({
+      title: `删除伤害组「${group.name}」？`,
+      message: `组内 ${ids.size} 个伤害段会一起删除。`,
+      confirmLabel: '删除',
+      danger: true,
+    }).then(ok => {
+      if (!ok) return;
+      onChange(segments.filter(s => !ids.has(s.id)));
+      onGroups(groups.filter(g => g.id !== id));
+      setSelected(new Set());
+    });
+  };
   const colorOf = (group: AxisGroup) => group.color || defaultColor(groups.indexOf(group));
   const pendingSource = pending?.sourceIds.map(id => segments.find(s => s.id === id)).filter(Boolean) as AxisSegmentState[] | undefined;
   const pendingTarget = pending ? segments.find(s => s.id === pending.targetId) : undefined;
@@ -662,7 +689,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     <div className="axis-add-tab">
       <Combobox ariaLabel="添加伤害段" value="" options={options} onChange={key => add(key)} placeholder="＋ 添加伤害段" className="axis-add-combo" />
     </div>
-    {segments.length > 0 && <p className="muted axis-empty">共 {segments.length} 段；拖动排序，拖到组标题上加入组，拖动组标题可整组换位，右键组标题可改名称、颜色和说明；Ctrl/⌘ 点击多选，选中后可一起拖动或按 Delete 删除。</p>}
+    {segments.length > 0 && <p className="muted axis-empty">共 {segments.length} 段；拖动排序，拖到组标题上加入组，拖动组标题可整组换位，右键组标题可改名称、颜色、说明，也可以复制、删除或取消组；Ctrl/⌘ 点击多选，选中后可一起拖动或按 Delete 删除。</p>}
     {tabMenu && (
       <AxisTabMenu
         menu={tabMenu}
@@ -687,7 +714,10 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
           onName={(name) => setGroupName(group.id, name)}
           onColor={(color) => setGroupColor(group.id, color)}
           onDescription={(description) => setGroupDescription(group.id, description)}
+          onDuplicate={() => { duplicateGroup(group.id); setGroupMenu(null); }}
+          onDelete={() => { setGroupMenu(null); deleteGroup(group.id); }}
           onUngroup={() => { ungroup(group.id); setGroupMenu(null); }}
+          onCancel={() => setGroupMenu(null)}
         />
       );
     })()}
