@@ -20,7 +20,6 @@ try {
   const pb = await vite.ssrLoadModule('/src/logic/petBuild.ts');
   const rec = await vite.ssrLoadModule('/src/logic/petRecommend.ts');
   const pe = await vite.ssrLoadModule('/src/logic/petEffects.ts');
-  const opts = { elements: ['风'], isPartner: true };
 
   /* ---------- 1. 奇波成长阶段 ---------- */
   const stages = {};
@@ -59,7 +58,7 @@ try {
   push('先天因子引用', missingInnate.length === 0, missingInnate.slice(0, 6).join(', '));
 
   const scaling = [];
-  for (const [id, pet] of Object.entries(petMap)) for (const s of pet.skills) {
+  for (const [, pet] of Object.entries(petMap)) for (const s of pet.skills) {
     const text = s.descriptions?.[0]?.slice(-1)[0] ?? '';
     if (/本奇波每有/.test(text)) scaling.push({ id: s.id, pet: pet.name, text });
   }
@@ -74,7 +73,7 @@ try {
   push('未建模效果分类', false, JSON.stringify(kinds));
 
   const badMarks = [];
-  for (const [id, p] of Object.entries(petMap)) for (const s of p.skills) {
+  for (const [, p] of Object.entries(petMap)) for (const s of p.skills) {
     const text = s.descriptions?.[0]?.slice(-1)[0] ?? '';
     if (/获得\d+枚.*印记/.test(text)) {
       const got = team.parseMarks(text).produces;
