@@ -7,11 +7,22 @@ import { readFileSync } from "node:fs";
 const UA = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36" };
 const loadout = JSON.parse(readFileSync("public/data/loadout.json", "utf8"));
 const heroSkills = JSON.parse(readFileSync("public/data/hero-skills.json", "utf8"));
+const heroDamage = JSON.parse(readFileSync("public/data/hero-damage.json", "utf8"));
 const souls = JSON.parse(readFileSync("public/data/soulessence.json", "utf8"));
 const meta = JSON.parse(readFileSync("public/data/meta.json", "utf8"));
 
 const problems = [];
 const notes = [];
+
+// 逐动作伤害精度表必须与当前 meta 同版本，避免把不同客户端版本的精确值混进来。
+if (heroDamage.gameVersion !== meta.gameVersion || heroDamage.resourceVersion !== meta.resourceVersion) {
+  problems.push(
+    `hero-damage.json 版本是 ${heroDamage.gameVersion}（资源 ${heroDamage.resourceVersion}），` +
+      `public/data/meta.json 是 ${meta.gameVersion}（资源 ${meta.resourceVersion}），请重新抓取。`,
+  );
+} else {
+  notes.push(`hero-damage.json 版本一致（${meta.gameVersion}，资源 ${meta.resourceVersion}）。`);
+}
 
 /** 维基详情里的 sourceVersion 形如 CN_PC_1.0.0.30_3217420_NATIVE_CHS：校验国服公测版本号与资源号。 */
 const checkedVersions = new Set();

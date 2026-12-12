@@ -1,4 +1,6 @@
-// 角色维度：loadout.json 的 attributes + heroes，以及 hero-skills.json。
+// 角色维度：loadout.json 的 attributes + heroes，hero-skills.json，以及按动作拆分的 hero-damage.json。
+// hero-damage.json 保留维基的逐动作 damagePercent（2 位）与命中窗口；正文只有 1 位小数，
+// 精确值通常落在正文没写的隐藏子组里，暂不改变现有单段解析，先作为本地精度基线。
 // 单独运行：node scripts/wiki/heroes.mjs [--accept-version]
 
 import { readFile } from 'node:fs/promises';
@@ -9,11 +11,46 @@ import {
 } from './common.mjs';
 
 const flags = parseFlags();
-await guardVersion({ acceptVersion: flags.acceptVersion });
+const version = await guardVersion({ acceptVersion: flags.acceptVersion });
 
 const aggregate = await fetchJson('/content/v2/hero-loadout.json');
 const catalog = await fetchCatalog('hero');
 const catalogById = new Map(catalog.items.map((item) => [item.id, item]));
+
+/** 把维基的逐动作伤害组压成适合本地计算/对照的紧凑表（保留精确 damagePercent 与命中窗口）。 */
+function compactDamageGroups(level) {
+  const details = level?.breakInfo?.damageDetails;
+  const groups = details?.groups ?? [];
+  if (!groups.length) return null;
+  return {
+    notice: details.notice ?? '',
+    groups: groups.map((group) => {
+      const windows = (group.nativeEvidence?.formWindows ?? []).map((window) => [
+        window.startFrame,
+        window.frameCount,
+        window.hitFrame,
+        window.hitCount,
+        window.condition,
+      ]);
+      const windowHitCount = windows.reduce((sum, window) => sum + (window[3] ?? 0), 0);
+      const confirmedHits = (group.hits ?? []).reduce((sum, hit) => sum + (hit.count ?? 0), 0);
+      return {
+        i: group.index,
+        n: (group.names ?? []).join('|') || group.actionLabel || '',
+        a: group.actionLabel,
+        s: group.actionSkillId,
+        r: typeof group.damagePercent === 'number' ? group.damagePercent : null,
+        t: group.damageText ?? '',
+        y: group.damageType,
+        e: group.damageElementalType,
+        b: group.basis,
+        st: group.nativeEvidence?.state ?? '',
+        h: windowHitCount || confirmedHits,
+        w: windows,
+      };
+    }),
+  };
+}
 
 /* ---------- loadout.json：attributes + heroes ---------- */
 const attributes = aggregate.attributes.map(({ id, name, baseId, groupType, section, order }) => ({
@@ -22,6 +59,7 @@ const attributes = aggregate.attributes.map(({ id, name, baseId, groupType, sect
 
 const heroes = [];
 const heroSkills = {};
+const heroDamage = {};
 const sourceVersions = new Set();
 for (const [id, hero] of Object.entries(aggregate.heroes)) {
   const item = catalogById.get(id);
@@ -44,6 +82,7 @@ for (const [id, hero] of Object.entries(aggregate.heroes)) {
   });
 
   const skills = [];
+  const damageSkills = {};
   for (const skill of detail.skills ?? []) {
     const icon = skill.image?.url
       ? await downloadMedia(skill.image.url, 'skills', skill.id, { ext: '.png' })
@@ -57,6 +96,15 @@ for (const [id, hero] of Object.entries(aggregate.heroes)) {
     };
     if (icon) entry.icon = icon;
     skills.push(entry);
+
+    const damageLevels = {};
+    for (const level of skill.levels ?? []) {
+      const compact = compactDamageGroups(level);
+      if (compact) damageLevels[String(level.level)] = compact;
+    }
+    if (Object.keys(damageLevels).length) {
+      damageSkills[skill.id] = { title: skill.title, kind: skill.kind, levels: damageLevels };
+    }
   }
   heroSkills[id] = {
     name: detail.title,
@@ -66,6 +114,7 @@ for (const [id, hero] of Object.entries(aggregate.heroes)) {
     skills,
     avatar,
   };
+  heroDamage[id] = { name: detail.title, skills: damageSkills };
 }
 
 const loadoutFile = path.join(DATA_DIR, 'loadout.json');
@@ -74,7 +123,16 @@ const beforeHeroIds = existing.heroes.map((h) => h.id);
 const nextLoadout = { attributes, heroes, equipment: existing.equipment, entries: existing.entries };
 await writeJson(loadoutFile, nextLoadout);
 await writeJson(path.join(DATA_DIR, 'hero-skills.json'), heroSkills);
+await writeJson(path.join(DATA_DIR, 'hero-damage.json'), {
+  schema: 1,
+  source: 'https://promilia.wiki',
+  gameVersion: version.gameVersion,
+  resourceVersion: version.resourceVersion,
+  note: 'r=damagePercent(%); st=confirmed/raw; h=hit count; w=[startFrame,frameCount,hitFrame,hitCount,condition]',
+  heroes: heroDamage,
+});
 
 printSummary('角色', beforeHeroIds, heroes.map((h) => h.id));
 console.log(`[角色技能] ${Object.keys(heroSkills).length} 名角色`);
+console.log(`[角色伤害配置] ${Object.keys(heroDamage).length} 名角色`);
 console.log(`版本：${[...sourceVersions].join(', ') || '(详情未提供 growthSources)'}`);
