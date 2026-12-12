@@ -13,7 +13,7 @@ try {
   const heroSkills = normalizeHeroSkills(rawHeroSkills);
   assert.deepEqual(data.heroes.filter((h) => h.name.startsWith('星临者')).map((h) => [h.id, h.name]), [['199001', '星临者']]);
   assert.equal(heroSkills['199002'], undefined);
-  assert.equal(heroSkills['199001'].avatar, '/heroes/star-traveler.webp');
+  assert.equal(heroSkills['199001'].avatar, '/data/media/heroes/star-traveler.webp');
   assert.deepEqual(heroSkills['199001'].skills, rawHeroSkills['199001'].skills);
   const { collectTeamContext, solveTeam } = await vite.ssrLoadModule('/src/logic/teamSolve.ts');
   const { computeDamage, DEFAULT_TARGET } = await vite.ssrLoadModule('/src/logic/damage.ts');
@@ -67,14 +67,14 @@ try {
   assert.ok(!misa.bundles.some((b) => b.name.endsWith('被动技能2')));
   assert.ok(misa.bundles.some((b) => b.name.endsWith('育树之风') && b.attributes['53'] === 3200 && b.attributes['55'] === 3200));
 
-  const solve = (pets, component = heavy) => solveTeam({
+  const solve = async (pets, component = heavy) => solveTeam({
     data, petMap: pets, heroSkills, hero, mainIndex: 0, target,
     component, requiredMarks: component.requiredMarks, onlyMatched: false, level: 100, grade: 0, beamWidth: 8,
   });
-  const out = solve(petMap);
+  const out = await solve(petMap);
   assert.equal(new Set(out.team.map((m) => m.heroId)).size, 3);
   assert.ok(out.team.every((m) => m.pet !== dragon));
-  const onlyDragon = solve({ [dragon]: petMap[dragon] });
+  const onlyDragon = await solve({ [dragon]: petMap[dragon] });
   assert.ok(onlyDragon.team.every((m) => m.pet === null));
   const sameBuff = collectTeamContext(data, [member(hero.id, '500123'), member('108002', '500123')], petMap, heroSkills, 0);
   assert.equal(sameBuff.bundles.filter((b) => b.name.includes('飞绒风苞')).length, 1);
@@ -83,7 +83,7 @@ try {
   // 单独约束三名角色，防止另一个有更多产印记技能的队友替代测试中的奇波。
   const limitedData = { ...data, heroes: data.heroes.filter((h) => ['107001', '108002', '111001'].includes(h.id)) };
   const requiredMarks = { 风: 4 }; // 西芙莉雅 1 + 法兰塔 2；还差 1 枚。
-  const markNeed = solveTeam({
+  const markNeed = await solveTeam({
     data: limitedData, petMap: { '500126': petMap['500126'] }, heroSkills, hero, mainIndex: 0, target,
     component: { ...heavy, requiredMarks }, requiredMarks, onlyMatched: false, level: 100, grade: 0, beamWidth: 4,
   });
@@ -207,16 +207,16 @@ try {
     heroSkills, hero, mainIndex: 0, target, component: heavy, output: { actions, enemyElements: ['风'] },
     onlyMatched: false, level: 100, grade: 0, beamWidth: 5,
   };
-  const beforeRefine = solveTeam({ ...combinedInput, refinePets: 0 });
-  const afterRefine = solveTeam({ ...combinedInput, refinePets: 3 });
+  const beforeRefine = await solveTeam({ ...combinedInput, refinePets: 0 });
+  const afterRefine = await solveTeam({ ...combinedInput, refinePets: 3 });
   assert.ok(afterRefine.score >= beforeRefine.score, '联合复搜不应让结果变差');
   assert.ok(afterRefine.evaluated > beforeRefine.evaluated);
   assert.equal(afterRefine.score, afterRefine.heroScore + afterRefine.petScore);
-  const butterfly = solveTeam({ ...combinedInput, petMap: { '500185': petMap['500185'] }, refinePets: 0 });
+  const butterfly = await solveTeam({ ...combinedInput, petMap: { '500185': petMap['500185'] }, refinePets: 0 });
   assert.ok(butterfly.petScore > 0, '森彩灵蝶的特技直伤参与综合评分');
-  const single = solveTeam({ ...combinedInput, petMap: { '500185': petMap['500185'] }, output: undefined, refinePets: 0 });
+  const single = await solveTeam({ ...combinedInput, petMap: { '500185': petMap['500185'] }, output: undefined, refinePets: 0 });
   assert.equal(single.petScore, 0, '单段对照不混入奇波自己的输出');
-  const soulTeamOut = solveTeam({ ...combinedInput, soulData, refinePets: 0 });
+  const soulTeamOut = await solveTeam({ ...combinedInput, soulData, refinePets: 0 });
   assert.ok(soulTeamOut.team[0].soul?.id, '主控会带一件灵子');
   for (const m of soulTeamOut.team) {
     const weapon = m.equipment[0] && data.equipment.find((e) => e.id === m.equipment[0].id);

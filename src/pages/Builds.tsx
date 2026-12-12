@@ -172,7 +172,7 @@ export default function Builds() {
   const petOptions = useMemo(() => {
     if (!petMap) return [];
     return Object.entries(petMap)
-      .map(([id, p]) => ({ value: id, label: p.name, hint: p.element, icon: `/pets/${id}.webp` }))
+      .map(([id, p]) => ({ value: id, label: p.name, hint: p.element, icon: `/data/media/pets/${id}.webp` }))
       .sort((a, b) => a.label.localeCompare(b.label, "zh-CN"));
   }, [petMap]);
 

@@ -42,15 +42,15 @@ export const LABOR_NAME: Record<string, string> = {
 
 /** 工种图标，来自 promilia.wiki 的家园工种原生图标。 */
 export const LABOR_ICON: Record<string, string> = {
-  "1": "/labor/1.png",
-  "2": "/labor/2.png",
-  "3": "/labor/3.png",
-  "4": "/labor/4.png",
-  "5": "/labor/5.png",
-  "6": "/labor/6.png",
-  "7": "/labor/7.png",
-  "9": "/labor/9.png",
-  "11": "/labor/11.png",
+  "1": "/data/media/labor/1.png",
+  "2": "/data/media/labor/2.png",
+  "3": "/data/media/labor/3.png",
+  "4": "/data/media/labor/4.png",
+  "5": "/data/media/labor/5.png",
+  "6": "/data/media/labor/6.png",
+  "7": "/data/media/labor/7.png",
+  "9": "/data/media/labor/9.png",
+  "11": "/data/media/labor/11.png",
 };
 
 export const SIZE_NAME: Record<number, string> = {
@@ -87,7 +87,7 @@ export const WANT_HINT: Record<TalentKind, string> = {
 };
 
 export function petImage(id: string): string {
-  return `/pets/${id}.webp`;
+  return `/data/media/pets/${id}.webp`;
 }
 
 /** 该奇波在指定工种下、符合设施要求的天赋 */

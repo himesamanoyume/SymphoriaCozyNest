@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const base = 'https://promilia.wiki/content/v2';
-const outDir = new URL('../public/soulessence/', import.meta.url);
+const outDir = new URL('../public/data/media/soulessence/', import.meta.url);
 await mkdir(outDir, { recursive: true });
 
 async function get(path, asJson = true) {
@@ -46,8 +46,8 @@ for (let i = 0; i < ids.length; i += 6) {
     const substat = d.numeric?.attributes.find((a) => !['1', '3', '5'].includes(a.id));
     const facets = item.facets ?? {};
     const iconUrl = item.image?.url;
-    const iconPath = `/soulessence/${id}.webp`;
-    if (iconUrl) await writeFile(new URL(`../public/soulessence/${id}.webp`, import.meta.url), await getImage(iconUrl));
+    const iconPath = `/data/media/soulessence/${id}.webp`;
+    if (iconUrl) await writeFile(new URL(`../public/data/media/soulessence/${id}.webp`, import.meta.url), await getImage(iconUrl));
     items[id] = {
       name: d.title ?? item.title,
       rarity: Number(String(facets['稀有度']?.[0] ?? '5星').replace(/[^\d]/g, '')) || 5,

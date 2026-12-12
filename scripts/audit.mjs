@@ -41,7 +41,7 @@ try {
       const p = sk.parseSkill({ id: s.id, kind: s.kind, title: s.title }, lv.description, lv.level);
       const comp = p?.damage?.[0];
       if (!comp) continue;
-      const out = sol.solveTeam({
+      const out = await sol.solveTeam({
         data, petMap, petBuildData: builds, heroSkills, hero, mainIndex: 0, component: comp,
         target: { level: 60, defense: 720, elementResistance: 0, resistance: 0, suppression: true, advantage: 0 },
         onlyMatched: false, requiredMarks: comp.requiredMarks, level: 100, grade: 6, beamWidth: 8, passes: 1,

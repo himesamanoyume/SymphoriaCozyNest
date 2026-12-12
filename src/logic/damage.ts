@@ -160,25 +160,66 @@ export interface DamageResult {
   strengthMode: "normal" | "overload" | "true";
 }
 
+/**
+ * 伤害公式的标量结果（不含 breakdown / steps 这类展示对象）。
+ * 批量路径（CPU 批量与 GPU 着色器）必须与这里逐项一致：
+ * 着色器只算 `dmg`（取整前的单段伤害），取整、暴击与期望仍在 JS 侧按同一顺序完成。
+ */
+export interface DamageScalars {
+  base: number;
+  hits: number;
+  ratio: number;
+  /** 单段基础伤害（乘倍率、未除段数） */
+  perHitBase: number;
+  /** 取整前的单段伤害 */
+  dmg: number;
+  critChance: number;
+  critMultiplier: number;
+  normal: number;
+  critical: number;
+  /** 取整前的期望 */
+  expected: number;
+  strengthMode: "normal" | "overload" | "true";
+  /** 以下为公式中间量，用于渲染计算过程与打包 GPU 参数。 */
+  S: number;
+  effectiveDef: number;
+  defenseMul: number;
+  elemAttr: number;
+  elementMul: number;
+  catAttr: number;
+  genericAttr: number;
+  genericMul: number;
+  overloadValue: number;
+  normalStrength: number;
+  overloadStrength: number;
+  levelSuppression: number;
+  advantageMul: number;
+}
+
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-const roundHalfUp = (v: number) => {
+/** 单段取整：四舍六入五取偶（与 GPU 的 roundEven 对齐） */
+export const roundHalfUp = (v: number) => {
   const f = Math.floor(v);
   return v - f > 0.5 || (v - f === 0.5 && f % 2 !== 0) ? f + 1 : f;
 };
 
 /** 基础值：攻击 / 防御 / 生命上限（totals 已含固定值与百分比换算） */
-function basisValue(totals: Record<string, number>, basis: DamageBasis): number {
+export function basisValue(totals: Record<string, number>, basis: DamageBasis): number {
   const id = basis === "DEF" ? ATTR_IDS.def : basis === "MAXHP" ? ATTR_IDS.hp : ATTR_IDS.atk;
   return Math.max(0, totals[id] || 0);
 }
 
-export function computeDamage(
+/**
+ * 伤害公式的标量核心。computeDamage、CPU 批量与 GPU 批量都以它为准；
+ * 取整顺序（先按单段取整再乘段数）不能改动，否则会与既有结果产生偏差。
+ */
+export function damageScalars(
   component: DamageComponent,
   totals: Record<string, number>,
   heroLevel: number,
   target: TargetProfile = DEFAULT_TARGET,
   mods: TeamMods = EMPTY_MODS
-): DamageResult {
+): DamageScalars {
   const base = basisValue(totals, component.basis);
   const hits = Math.max(1, component.hits);
   // 单段基础伤害（先乘倍率，不除段数）
@@ -234,18 +275,6 @@ export function computeDamage(
   const advantageMul = advantageMultiplier(target.advantage);
 
   let dmg = perHitBase;
-  const breakdown: DamageBreakdown = {
-    base: perHitBase,
-    defense: defenseMul,
-    element: elementMul,
-    generic: genericMul,
-    strength: 1,
-    crit: 1,
-    levelSuppression,
-    advantage: advantageMul,
-    other: 1,
-  };
-
   let strengthMode: "normal" | "overload" | "true" = "normal";
   let critChance = 0;
   let critMul = 1;
@@ -263,13 +292,11 @@ export function computeDamage(
     if (component.type === "overload") {
       strengthMode = "overload";
       dmg *= overloadStrength;
-      breakdown.strength = overloadStrength;
       // 超限伤害固定 2.0 倍起步，用超限会心率
       critChance = clamp01((totals[ATTR_IDS.overloadCritRate] || 0) / 1e4);
       critMul = 2;
     } else {
       dmg *= normalStrength;
-      breakdown.strength = normalStrength;
       critChance = component.canCrit ? critRate : 0;
       critMul = component.canCrit ? critMultiplier : 1;
     }
@@ -279,14 +306,65 @@ export function computeDamage(
     dmg = Math.max(1, dmg);
   }
 
-  const normalPerHit = dmg;
-  const critPerHit = dmg * critMul;
-
-  const normal = roundHalfUp(normalPerHit) * hits;
-  const critical = roundHalfUp(critPerHit) * hits;
+  const normal = roundHalfUp(dmg) * hits;
+  const critical = roundHalfUp(dmg * critMul) * hits;
   const expected = normal * (1 - critChance) + critical * critChance;
 
-  breakdown.crit = critMul;
+  return {
+    base,
+    hits,
+    ratio: component.ratio,
+    perHitBase,
+    dmg,
+    critChance,
+    critMultiplier: critMul,
+    normal,
+    critical,
+    expected,
+    strengthMode,
+    S,
+    effectiveDef,
+    defenseMul,
+    elemAttr,
+    elementMul,
+    catAttr,
+    genericAttr,
+    genericMul,
+    overloadValue,
+    normalStrength,
+    overloadStrength,
+    levelSuppression,
+    advantageMul,
+  };
+}
+
+export function computeDamage(
+  component: DamageComponent,
+  totals: Record<string, number>,
+  heroLevel: number,
+  target: TargetProfile = DEFAULT_TARGET,
+  mods: TeamMods = EMPTY_MODS
+): DamageResult {
+  const sc = damageScalars(component, totals, heroLevel, target, mods);
+  const {
+    base, perHitBase, normal, critical, critMultiplier, critChance,
+    strengthMode, S, effectiveDef, defenseMul, elemAttr, elementMul, catAttr,
+    genericMul, overloadValue, normalStrength, overloadStrength,
+    levelSuppression, advantageMul,
+  } = sc;
+  const expected = sc.expected;
+
+  const breakdown: DamageBreakdown = {
+    base: perHitBase,
+    defense: defenseMul,
+    element: elementMul,
+    generic: genericMul,
+    strength: strengthMode === "overload" ? overloadStrength : strengthMode === "normal" ? normalStrength : 1,
+    crit: critMultiplier,
+    levelSuppression,
+    advantage: advantageMul,
+    other: 1,
+  };
 
   // 计算过程：把每一步代入的数字写出来，前端直接按算式展示。
   const pct = (value: number) => `${Math.round(value * 10000) / 100}%`;
@@ -341,7 +419,7 @@ export function computeDamage(
     critical,
     expected: Math.round(expected),
     critRate: critChance,
-    critMultiplier: critMul,
+    critMultiplier,
     breakdown,
     steps,
     strengthMode,

@@ -1,14 +1,14 @@
 /** Wiki 图标：印记按元素，属性按 id。找不到就返回 null，界面退回纯文字。 */
 export const MARK_ICON: Record<string, string> = {
-  火: "/marks/fire.png",
-  水: "/marks/water.png",
-  雷: "/marks/thunder.png",
-  地: "/marks/earth.png",
-  风: "/marks/wind.png",
-  木: "/marks/wood.png",
-  冰: "/marks/ice.png",
-  光: "/marks/light.png",
-  暗: "/marks/dark.png",
+  火: "/data/media/marks/fire.png",
+  水: "/data/media/marks/water.png",
+  雷: "/data/media/marks/thunder.png",
+  地: "/data/media/marks/earth.png",
+  风: "/data/media/marks/wind.png",
+  木: "/data/media/marks/wood.png",
+  冰: "/data/media/marks/ice.png",
+  光: "/data/media/marks/light.png",
+  暗: "/data/media/marks/dark.png",
 };
 
 const ATTR_ICON: Record<string, string> = {
@@ -28,5 +28,5 @@ const ATTR_ICON: Record<string, string> = {
 
 export function attrIcon(id: string): string | null {
   const name = ATTR_ICON[id];
-  return name ? `/icons/${name}.webp` : null;
+  return name ? `/data/media/icons/${name}.webp` : null;
 }

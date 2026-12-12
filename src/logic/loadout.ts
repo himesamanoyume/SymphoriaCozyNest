@@ -194,7 +194,7 @@ let skillsPromise: Promise<HeroSkillsMap> | null = null;
 const STAR_TRAVELER = "199001";
 const STAR_TRAVELER_ALTERNATE = "199002";
 const STAR_TRAVELER_NAME = "星临者";
-const STAR_TRAVELER_AVATAR = "/heroes/star-traveler.webp";
+const STAR_TRAVELER_AVATAR = "/data/media/heroes/star-traveler.webp";
 
 export function normalizeHeroRoster(data: LoadoutData): LoadoutData {
   const hasPrimary = data.heroes.some(({ id }) => id === STAR_TRAVELER);

@@ -13,7 +13,7 @@ const icons = {
   "11": "/api/media/v1/3de600b0b5645662c5464427bbafb5b2ce64a897c10711565ead47323c61c1f5",
 };
 
-const outDir = new URL("../public/labor/", import.meta.url);
+const outDir = new URL("../public/data/media/labor/", import.meta.url);
 await mkdir(outDir, { recursive: true });
 for (const [id, path] of Object.entries(icons)) {
   const response = await fetch(base + path, { signal: AbortSignal.timeout(60000) });

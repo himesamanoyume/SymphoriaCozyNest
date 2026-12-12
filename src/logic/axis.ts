@@ -255,7 +255,9 @@ export function axisTotals(entries: AxisEntry[], sign: 'consume' | 'produce'): R
   return out;
 }
 
-/** 顺序记账：每段只能消耗它之前已经到账的印记。 */
+/** 顺序记账：每段只能消耗它之前已经到账的印记。
+ *  `damageOf` 允许调用方预先批量算好每段伤害（求解器把一批段送到 GPU），
+ *  不传时退回逐段 computeDamage，行为一致。 */
 export function evaluateAxis(
   entries: AxisEntry[],
   totals: Record<string, number>,
@@ -263,6 +265,7 @@ export function evaluateAxis(
   targetFor: (element: string) => TargetProfile,
   mods: TeamMods,
   opening: Record<string, number>,
+  damageOf?: (entry: AxisEntry, index: number) => number,
 ): AxisResult {
   const available: Record<string, number> = {};
   for (const [el, n] of Object.entries(opening)) available[el] = Math.min(MARK_CAP, n);
@@ -272,8 +275,10 @@ export function evaluateAxis(
   let needMarks = 0;
   let metMarks = 0;
   let total = 0;
-  for (const entry of entries) {
-    const damage = computeDamage(entry.component, totals, level, targetFor(entry.component.element), mods).expected;
+  for (const [index, entry] of entries.entries()) {
+    const damage = damageOf
+      ? damageOf(entry, index)
+      : computeDamage(entry.component, totals, level, targetFor(entry.component.element), mods).expected;
     total += damage;
     const before = { ...available };
     const failed: string[] = [];

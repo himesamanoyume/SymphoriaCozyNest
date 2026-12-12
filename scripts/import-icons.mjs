@@ -15,7 +15,7 @@ const attrs = {
 };
 
 const model = await (await fetch(`${base}/content/v2/pet-attribute-model.json`)).json();
-const dirs = { marks: path.join(root, 'public', 'marks'), icons: path.join(root, 'public', 'icons') };
+const dirs = { marks: path.join(root, 'public', 'data', 'media', 'marks'), icons: path.join(root, 'public', 'data', 'media', 'icons') };
 await mkdir(dirs.marks, { recursive: true });
 await mkdir(dirs.icons, { recursive: true });
 
