@@ -25,6 +25,17 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
+  // 数据版本以 public/data/meta.json 为准：抓取脚本更新数据时一起更新，页脚显示的就是这份数据。
+  const [dataset, setDataset] = useState<{ gameVersion: string; resourceVersion: string } | null>(null);
+  useEffect(() => {
+    void fetch("/data/meta.json")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((meta: { gameVersion?: string; resourceVersion?: string } | null) => {
+        if (meta?.gameVersion) setDataset({ gameVersion: meta.gameVersion, resourceVersion: meta.resourceVersion ?? "" });
+      })
+      .catch(() => undefined);
+  }, []);
+
   const [cfgOpen, setCfgOpen] = useState(false);
   const cfgRef = useRef<HTMLDivElement>(null);
   useDismiss(cfgOpen, () => [cfgRef.current], () => setCfgOpen(false));
@@ -133,7 +144,7 @@ export default function App() {
 
       <footer className="footer">
         <div>
-          数据来源 promilia.wiki · 国服公测 1.0.0.30（资源 3217420）
+          数据来源 promilia.wiki · 国服公测 {dataset?.gameVersion ?? "—"}（资源 {dataset?.resourceVersion ?? "—"}）
         </div>
         <div className="footer-credit">
           由 姫様の夢 和 西芙莉雅老婆 制作

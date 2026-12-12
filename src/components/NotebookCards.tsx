@@ -5,6 +5,7 @@ import PetCompareHexagon from './PetCompareHexagon';
 import TrackedCardFrame, { type CardDragHandle, type TrackedStatus } from './TrackedCard';
 import eggs from '../data/pity-eggs.json';
 import { petImage, talents, TALENT_BY_ID } from '../logic';
+import { soulProfessionMatches } from '../logic/soulessence';
 import { PROFESSION_NAMES, SLOT_NAMES } from '../logic/loadout';
 import { factorFamily, factorIndex, mutableFactors, type FactorDef } from '../logic/petBuild';
 import {
@@ -194,8 +195,7 @@ export function HeroNote({ note, data, dragHandle }: { note: Extract<Note, { kin
             const label = `${phaseLabel[phase]}${slot ? SLOT_NAMES[slot] : '灵子'}`;
             return <div className="note-gear">
               <Combobox ariaLabel={label} value={selected?.id ?? ''} emptyLabel="未选择" options={slot === 0 ? Object.entries(souls.items)
-                .filter(([, s]) => !s.profession || s.profession === '全职业通用' || s.profession === PROFESSION_NAMES[hero.profession])
-                .map(([value, s]) => ({ value, label: s.name, icon: s.icon })) : loadout.equipment.filter(e => e.slot === slot).map(e => ({ value: e.id, label: e.name, icon: e.icon }))}
+                .map(([value, s]) => ({ value, label: s.name, icon: s.icon, hint: soulProfessionMatches(s, PROFESSION_NAMES[hero.profession]) ? `${s.rarity}星` : `${s.rarity}星 · 仅数值` })) : loadout.equipment.filter(e => e.slot === slot).map(e => ({ value: e.id, label: e.name, icon: e.icon }))}
                 onChange={id => {
                   if (slot === 0) patch(phase, { soul: id ? { id, level: 1, star: 1 } : null });
                   else patch(phase, { equipment: goal.equipment.map((e, i) => i === slot - 1 ? (id ? { id, level: 0, star: 0, quality: 1 } : null) : e) });

@@ -40,6 +40,7 @@ import PetBuildCard from "../components/PetBuildCard";
 import MemberCard from "../components/MemberCard";
 import HeroGradesPanel from "../components/HeroGradesPanel";
 import AxisResultList from "../components/AxisResultList";
+import DamageSteps from "../components/DamageSteps";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { recommendPetBuild } from "../logic/petRecommend";
@@ -848,6 +849,10 @@ export default function Builds() {
                   .map((element) => ({ element, from: row.before[element] ?? 0, to: row.after[element] ?? 0 }))
                   .filter((change) => change.from !== change.to);
                 const tone = elementTone(row.component.element);
+                // 与结算同源：这里重算一次只为拿到代入数字的过程。
+                const rowDamage = stats
+                  ? computeDamage(row.component, stats.totals, team[active].level, targetFor({ element: row.component.element }), teamMods)
+                  : null;
                 return (
                   <div key={`${row.component.key}:${i}`} className={`axis-result-row ${row.ok ? "" : "bad"}`}>
                     <span className="axis-result-order">{i + 1}</span>
@@ -881,6 +886,11 @@ export default function Builds() {
                           </span>
                         );
                       })}
+                      {rowDamage && (
+                        <Term tip="" content={<DamageSteps result={rowDamage} />}>
+                          <button type="button" className="axis-result-calc">查看计算过程</button>
+                        </Term>
+                      )}
                     </span>
                   </div>
                 );

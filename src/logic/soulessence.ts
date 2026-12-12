@@ -64,6 +64,15 @@ export async function loadSoulessence(): Promise<SoulessenceData> {
 
 export const SOUL_MAX_STAR = 5;
 
+/**
+ * 灵子的特殊效果（技能）只对**同职业**角色生效；「全职业通用」例外。
+ * 职业不符时仍可携带，但只有基础属性与副属性这些纯数值加成。
+ */
+export function soulProfessionMatches(item: SoulItem, heroProfession?: string | null): boolean {
+  if (!item.profession || item.profession === "全职业通用") return true;
+  return !!heroProfession && item.profession === heroProfession;
+}
+
 const clampLevel = (item: SoulItem, level: number) =>
   Math.floor(Math.min(item.maxLevel || 100, Math.max(1, Number(level) || 1)));
 const clampStar = (star: number) => Math.floor(Math.min(SOUL_MAX_STAR, Math.max(1, Number(star) || 1)));
@@ -122,8 +131,8 @@ function gateOpen(title: string, marks: Record<string, number>): boolean {
   return true;
 }
 
-/** 携带者自己的面板加成：基础 + 副属性 + 自身技能 */
-export function soulSelfAttributes(item: SoulItem, choice: SoulChoice): Record<string, number> {
+/** 携带者自己的面板加成：基础 + 副属性 + 自身技能（职业不符时只有前两项）。 */
+export function soulSelfAttributes(item: SoulItem, choice: SoulChoice, professionMatched = true): Record<string, number> {
   const out: Record<string, number> = {};
   const level = clampLevel(item, choice.level);
   for (const [id, values] of Object.entries(item.base)) {
@@ -135,7 +144,7 @@ export function soulSelfAttributes(item: SoulItem, choice: SoulChoice): Record<s
     const value = sub.values[level - 1];
     if (value) add(out, sub.id, value);
   }
-  if (item.skill) {
+  if (professionMatched && item.skill) {
     const text = soulSkillText(item, choice.star);
     const { attributes } = parseSelfBuffText(text);
     for (const [id, value] of Object.entries(attributes)) add(out, id, value);
@@ -145,12 +154,14 @@ export function soulSelfAttributes(item: SoulItem, choice: SoulChoice): Record<s
   return out;
 }
 
-/** 灵子技能能给队伍的部分（含印记门槛、独立乘区） */
+/** 灵子技能能给队伍的部分（含印记门槛、独立乘区）；职业不符时整段不生效。 */
 export function soulTeamContribution(
   item: SoulItem,
   choice: SoulChoice,
-  marks: Record<string, number> = {}
+  marks: Record<string, number> = {},
+  professionMatched = true,
 ): { attributes: Record<string, number>; mods: TeamMods } {
+  if (!professionMatched) return { attributes: {}, mods: {} };
   const text = soulSkillText(item, choice.star);
   if (!text) return { attributes: {}, mods: {} };
   if (!gateOpen(item.skill?.title ?? "", marks)) return { attributes: {}, mods: {} };
@@ -193,8 +204,10 @@ function parseSelfMods(text: string): TeamMods {
 /** 热火朝天按「获得的印记种类」生效，需要队伍印记汇总后才知道层数。 */
 export function soulDynamicTeam(
   item: SoulItem,
-  marks: Record<string, number>
+  marks: Record<string, number>,
+  professionMatched = true,
 ): Record<string, number> {
+  if (!professionMatched) return {};
   if (item.skill?.title !== "热火朝天") return {};
   const kinds = Object.keys(marks).filter((el) => (marks[el] || 0) > 0).length;
   return kinds > 1 ? { "1001": 640 * (kinds - 1) } : {};

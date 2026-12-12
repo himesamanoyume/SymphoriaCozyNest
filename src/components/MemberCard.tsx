@@ -7,7 +7,7 @@ import { type Equipment, type HeroSkillsMap, type LoadoutData } from "../logic/l
 import { PROFESSION_NAMES, SLOT_NAMES, selectedSkillLevel } from "../logic/loadout";
 import { computeMainStats, type StatsResult } from "../logic/stats";
 import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
-import { SOUL_MAX_STAR, soulSkillText, soulSubstatValue, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
+import { SOUL_MAX_STAR, soulProfessionMatches, soulSkillText, soulSubstatValue, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 
 const SKILL_KINDS = ["普攻", "星鸣技", "星决技", "星携技", "天赋技"] as const;
 
@@ -166,15 +166,19 @@ export default function MemberCard({
                 options={(() => {
                   const prof = h2prof(member.heroId);
                   return Object.entries(soulData?.items ?? {})
-                    .filter(([, s]) => !s.profession || s.profession === "全职业通用" || s.profession === prof)
                     .sort((a, b) => b[1].rarity - a[1].rarity || a[1].name.localeCompare(b[1].name, "zh-CN"))
-                    .map(([id, s]) => ({
-                      value: id,
-                      label: s.name,
-                      icon: s.icon,
-                      hint: `${s.rarity}星 · ${s.substat?.name ?? ""}`,
-                      keywords: `${s.rarity}星 ${s.profession ?? ""} ${s.substat?.name ?? ""}`,
-                    }));
+                    .map(([id, s]) => {
+                      const matched = soulProfessionMatches(s, prof);
+                      return {
+                        value: id,
+                        label: s.name,
+                        icon: s.icon,
+                        hint: matched
+                          ? `${s.rarity}星 · ${s.substat?.name ?? ""}`
+                          : `${s.rarity}星 · 仅数值（${s.profession}）`,
+                        keywords: `${s.rarity}星 ${s.profession ?? ""} ${s.substat?.name ?? ""}`,
+                      };
+                    });
                 })()}
                 onChange={(v) => onSoul(index, v)}
                 emptyLabel="未携带"
@@ -184,6 +188,7 @@ export default function MemberCard({
             {member.soul && soulData?.items[member.soul.id] && (() => {
               const soul = soulData.items[member.soul.id];
               const sub = soulSubstatValue(soul, member.soul.level);
+              const matched = soulProfessionMatches(soul, h2prof(member.heroId));
               return (
                 <div className="soul-meta">
                   {sub && (
@@ -192,9 +197,16 @@ export default function MemberCard({
                     </span>
                   )}
                   {soul.skill && (
-                    <Term tip={soulSkillText(soul, member.soul.star)}>
-                      <span className="soul-chip skill">
+                    <Term
+                      tip={
+                        matched
+                          ? soulSkillText(soul, member.soul.star)
+                          : `职业不符（灵子 ${soul.profession}）：特殊效果不生效，只计入基础与副属性。\n\n${soulSkillText(soul, member.soul.star)}`
+                      }
+                    >
+                      <span className={`soul-chip skill ${matched ? "" : "is-mismatch"}`}>
                         {soul.skill.title} · {member.soul.star} 星
+                        {matched ? "" : " · 仅数值"}
                       </span>
                     </Term>
                   )}

@@ -52,6 +52,8 @@
 .soul-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding-left: 33px; font-size: 9.5px; color: var(--fg-faint); }
 .soul-chip { background: var(--bg-soft); border: 1px solid var(--border-soft); border-radius: 6px; padding: 1px 6px; color: var(--fg-soft); white-space: nowrap; }
 .soul-chip.skill { border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--accent); }
+/* 职业不符的灵子：只有基础与副属性生效。 */
+.soul-chip.skill.is-mismatch { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); color: var(--warn); }
 .soul-level { display: flex; align-items: center; gap: 3px; }
 .soul-level input { width: 48px; }
 .soul-stars { display: flex; gap: 2px; }

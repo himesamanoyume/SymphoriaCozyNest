@@ -12,7 +12,7 @@ import { markCoverage, type OutputAction } from "./outputObjective";
 import { petOutputPanel, petTechniqueDamage } from "./petOutput";
 import { evaluateAxis, openingMarks, type AxisEntry } from "./axis";
 import type { SoulessenceData, SoulChoice, SoulItem } from "./soulessence";
-import { soulDynamicTeam, soulSkillText, soulTeamContribution } from "./soulessence";
+import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import {
   appliesTo,
   elementsFromTags,
@@ -256,16 +256,23 @@ export function collectTeamContext(
   }
 
   // 灵子技能：印记门槛与「热火朝天」的印记种类要等全队印记汇总后才成立。
+  // 只有职业相符（或全职业通用）才吃特殊效果；不符时只保留基础/副属性（在 stats.ts 里计入）。
   if (soulData) {
+    const professionOf = (heroId: string) => {
+      const hero = data.heroes.find((h) => h.id === heroId);
+      return hero ? PROF[hero.profession] ?? null : null;
+    };
     for (const [mi, m] of team.entries()) {
       if (!m.heroId || !m.soul) continue;
       const item = soulData.items[m.soul.id];
       if (!item) continue;
       const tag = mi === mainIndex ? "主控" : `队友${mi}`;
       const label = `${tag} · 灵子 ${item.name}`;
-      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks);
+      const matched = soulProfessionMatches(item, professionOf(m.heroId));
+      if (!matched) continue;
+      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks, matched);
       const merged = { ...attributes };
-      for (const [id, value] of Object.entries(soulDynamicTeam(item, marks))) {
+      for (const [id, value] of Object.entries(soulDynamicTeam(item, marks, matched))) {
         merged[id] = (merged[id] || 0) + value;
       }
       if (Object.keys(merged).length) {
@@ -463,21 +470,19 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
     return !stage || stage === "成熟期" || stage === "超限体";
   });
 
-  // 灵子候选：职业匹配或全职业通用；队友只保留有团队增益的，按静态价值取前 8 件。
+  // 灵子候选：所有灵子都能携带，只有同职业才有特殊效果（数值部分人人可用）。
   const soulData = input.soulData;
   const soulChoiceOf = (id: string): SoulChoice => {
     const item = soulData!.items[id];
     return { id, level: item.maxLevel, star: soulData!.maxStar };
   };
-  const soulOptionsFor = (h: HeroData): SoulChoice[] => {
+  const soulOptionsFor = (_h: HeroData): SoulChoice[] => {
     if (!soulData) return [];
-    const prof = PROF[h.profession];
-    return Object.entries(soulData.items)
-      .filter(([, s]) => !s.profession || s.profession === "全职业通用" || s.profession === prof)
-      .map(([id]) => soulChoiceOf(id));
+    return Object.keys(soulData.items).map((id) => soulChoiceOf(id));
   };
-  const soulTeamValue = (item: SoulItem) => {
-    const attributes = soulTeamContribution(item, { id: "", level: item.maxLevel, star: soulData?.maxStar ?? 5 }, {}).attributes;
+  const soulTeamValue = (item: SoulItem, h: HeroData) => {
+    const matched = soulProfessionMatches(item, PROF[h.profession] ?? null);
+    const attributes = soulTeamContribution(item, { id: "", level: item.maxLevel, star: soulData?.maxStar ?? 5 }, {}, matched).attributes;
     let value = 0;
     for (const [id, v] of Object.entries(attributes)) {
       value += id === "2001" ? v / 10 : id === "2229" ? v / 100 : v / 100;
@@ -487,7 +492,7 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
   const supportSoulsFor = (h: HeroData): (SoulChoice | null)[] => {
     if (!soulData) return [null];
     const ranked = soulOptionsFor(h)
-      .map((c) => ({ c, v: soulTeamValue(soulData.items[c.id]) }))
+      .map((c) => ({ c, v: soulTeamValue(soulData.items[c.id], h) }))
       .filter((x) => x.v > 0)
       .sort((a, b) => b.v - a.v)
       .slice(0, 8)

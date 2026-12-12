@@ -64,6 +64,30 @@
 .axis-mark-chip.gain b { color: var(--ok); }
 .axis-mark-chip.lack { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
 .axis-mark-chip.lack b { color: var(--bad); }
+/* 每段右下角的「查看计算过程」：展开代入数字的算式。 */
+.axis-result-marks > .term { margin-left: auto; }
+.axis-result-marks .axis-result-calc {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--fg-faint);
+  font-size: 9px;
+  line-height: 14px;
+  cursor: pointer;
+}
+.axis-result-marks .axis-result-calc:hover { border-color: var(--accent); color: var(--accent); }
+
+/* 计算过程吐司：标签 / 算式 / 结果三列。 */
+.dmg-steps { display: grid; gap: 4px; font-size: 10px; }
+.dmg-steps-note { color: var(--warn); font-size: 9.5px; }
+.dmg-steps ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.dmg-steps li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 6px; align-items: baseline; }
+.dmg-steps li > span { color: var(--fg-faint); }
+.dmg-steps li code { font-family: var(--mono); font-size: 9.5px; color: var(--fg-soft); overflow-wrap: anywhere; }
+.dmg-steps li b { font-family: var(--mono); color: var(--fg); text-align: right; }
+.dmg-steps li.sum { margin-top: 3px; padding-top: 5px; border-top: 1px dashed var(--border); }
+.dmg-steps li.sum b { color: var(--accent); font-size: 11px; }
 .axis-add-combo .cbx-display .cbx-letter { display: none; }
 
 /* 组的上下边界：把段放到组外（两个组挨着时就是中间那个位置）。 */

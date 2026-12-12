@@ -109,6 +109,13 @@ export interface DamageBreakdown {
   other: number;
 }
 
+/** 计算过程的一步：标签 + 代入数字的算式 + 结果。 */
+export interface DamageStep {
+  label: string;
+  expr: string;
+  value: number;
+}
+
 export interface TeamMods {
   /** 全队造成的伤害提高 % */
   damage?: number;
@@ -148,6 +155,8 @@ export interface DamageResult {
   critRate: number;
   critMultiplier: number;
   breakdown: DamageBreakdown;
+  /** 代入数字的计算过程，用于「查看计算过程」。 */
+  steps: DamageStep[];
   strengthMode: "normal" | "overload" | "true";
 }
 
@@ -278,6 +287,54 @@ export function computeDamage(
   const expected = normal * (1 - critChance) + critical * critChance;
 
   breakdown.crit = critMul;
+
+  // 计算过程：把每一步代入的数字写出来，前端直接按算式展示。
+  const pct = (value: number) => `${Math.round(value * 10000) / 100}%`;
+  const basisLabel = component.basis === "DEF" ? "防御" : component.basis === "MAXHP" ? "生命上限" : "攻击";
+  const elementName = component.element.split("/")[0];
+  const steps: DamageStep[] = [
+    {
+      label: "基础值",
+      expr: `${basisLabel} ${Math.round(base)} × ${component.ratio}%`,
+      value: perHitBase,
+    },
+  ];
+  if (component.type !== "true") {
+    steps.push({
+      label: "防御",
+      expr: `500 + 5 × ${heroLevel} = ${S}；有效防御 ${Math.round(effectiveDef)} → ${S} / (${S} + ${Math.round(effectiveDef)})`,
+      value: defenseMul,
+    });
+    steps.push({
+      label: "属性增伤",
+      expr: `1 + ${elementName}属性增幅 ${pct(elemAttr / 1e4)} + 全属性伤害 ${pct((mods.allElement || 0) / 100)} − 元素抗性 ${pct(target.elementResistance / 1e4)}`,
+      value: elementMul,
+    });
+    const catLabel = component.category ? `${component.category}增伤 ` : "";
+    steps.push({
+      label: "通用增伤",
+      expr: `1 + 伤害增幅 ${pct((totals[ATTR_IDS.damageBonus] || 0) / 1e4)} + ${catLabel}${pct(catAttr / 1e4)} + 全队增伤 ${pct((mods.damage || 0) / 100)}${component.type === "overload" ? ` + 全队超限 ${pct((mods.overloadDamage || 0) / 100)} + ${elementName}超限 ${pct((mods.overloadElement?.[elementName] || 0) / 100)}` : ""} − 抗性 ${pct(target.resistance / 1e4)}`,
+      value: genericMul,
+    });
+  }
+  steps.push({
+    label: "强度",
+    expr: strengthMode === "overload"
+      ? `1 + 超限强度 ${Math.round(overloadValue)} / 100`
+      : `1 + 超限强度 ${Math.round(overloadValue)} / 4000`,
+    value: strengthMode === "overload" ? overloadStrength : normalStrength,
+  });
+  if (component.type !== "true" && levelSuppression !== 1) {
+    steps.push({ label: "等级压制", expr: `0.96 ^ (${target.level} − ${heroLevel})`, value: levelSuppression });
+  }
+  if (component.type !== "true" && advantageMul !== 1) {
+    steps.push({
+      label: "属性克制",
+      expr: `${target.advantage > 0 ? "克制" : "被克制"} ${Math.abs(target.advantage)} 层 → 1 + 0.25 × ${target.advantage}`,
+      value: advantageMul,
+    });
+  }
+
   return {
     component,
     normal,
@@ -286,6 +343,7 @@ export function computeDamage(
     critRate: critChance,
     critMultiplier: critMul,
     breakdown,
+    steps,
     strengthMode,
   };
 }

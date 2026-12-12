@@ -8,9 +8,27 @@ const UA = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKi
 const loadout = JSON.parse(readFileSync("public/data/loadout.json", "utf8"));
 const heroSkills = JSON.parse(readFileSync("public/data/hero-skills.json", "utf8"));
 const souls = JSON.parse(readFileSync("public/data/soulessence.json", "utf8"));
+const meta = JSON.parse(readFileSync("public/data/meta.json", "utf8"));
 
 const problems = [];
 const notes = [];
+
+/** 维基详情里的 sourceVersion 形如 CN_PC_1.0.0.30_3217420_NATIVE_CHS：校验国服公测版本号与资源号。 */
+const checkedVersions = new Set();
+function checkDataset(detail, where) {
+  const raw = detail.growthSources?.sourceVersion;
+  const match = /CN_PC_([\d.]+)_(\d+)/.exec(raw ?? "");
+  if (!match || checkedVersions.has(raw)) return;
+  checkedVersions.add(raw);
+  const [, version, resource] = match;
+  if (version !== meta.gameVersion || resource !== meta.resourceVersion) {
+    problems.push(
+      `${where}：维基已是 ${version}（资源 ${resource}），public/data/meta.json 还是 ${meta.gameVersion}（资源 ${meta.resourceVersion}）；更新数据前先改 meta。`,
+    );
+  } else {
+    notes.push(`数据版本一致：国服公测 ${version}（资源 ${resource}）`);
+  }
+}
 
 async function detail(module, id) {
   const res = await fetch(`https://promilia.wiki/content/v2/details/${module}/${id}.json`, { headers: UA });
@@ -22,6 +40,7 @@ async function detail(module, id) {
 const roleById = new Map(); // 我们的职业 id → 维基 category
 for (const hero of loadout.heroes) {
   const wiki = await detail("hero", hero.id);
+  checkDataset(wiki, `角色 ${hero.name}`);
   if (wiki.title !== hero.name) problems.push(`角色 ${hero.id}：名称「${hero.name}」vs 维基「${wiki.title}」`);
 
   const seen = roleById.get(hero.profession);
@@ -54,6 +73,7 @@ notes.push(`职业 id → 名称（维基）：${JSON.stringify(Object.fromEntri
 const equipProfessions = {};
 for (const item of loadout.equipment) {
   const wiki = await detail("equipment", item.id);
+  checkDataset(wiki, `装备 ${item.name}`);
   if (wiki.title !== item.name) problems.push(`装备 ${item.id}：名称「${item.name}」vs「${wiki.title}」`);
   const profession = (wiki.attributes ?? []).find((a) => a.label === "适用职业")?.value ?? "(无)";
   equipProfessions[profession] = (equipProfessions[profession] ?? 0) + 1;

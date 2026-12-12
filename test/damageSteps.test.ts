@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { computeDamage, DEFAULT_TARGET, type TargetProfile } from "../src/logic/damage";
+
+const component = {
+  key: "k",
+  name: "普攻",
+  label: "普攻",
+  basis: "ATK" as const,
+  ratio: 233,
+  hits: 1,
+  element: "风",
+  type: "normal" as const,
+  category: "普攻",
+  canCrit: true,
+  sourceText: "233%攻击力的风属性伤害",
+};
+
+const totals = {
+  "1": 1000, // 攻击
+  "7": 500, // 暴击率 5%
+  "8": 5000, // 暴击伤害 50%
+  "53": 1500, // 风属性增伤 15%
+  "21": 1000, // 伤害增幅 10%
+  "229": 4000, // 超限强度
+};
+
+describe("伤害计算过程", () => {
+  it("每一步相乘得到单段伤害，最终与结算一致", () => {
+    const result = computeDamage(component, totals, 100, { ...DEFAULT_TARGET, defense: 0 } as TargetProfile, {});
+    expect(result.steps.map((step) => step.label)).toEqual(["基础值", "防御", "属性增伤", "通用增伤", "强度"]);
+    const product = result.steps.reduce((value, step) => value * step.value, 1);
+    expect(product).toBeCloseTo(result.normal / component.hits, 0);
+
+    // 基础值 = 攻击 × 倍率
+    expect(result.steps[0].value).toBeCloseTo(1000 * 2.33, 5);
+    // 属性增伤 = 1 + 15%
+    expect(result.steps[2].value).toBeCloseTo(1.15, 5);
+    // 通用增伤 = 1 + 10%
+    expect(result.steps[3].value).toBeCloseTo(1.1, 5);
+    // 强度 = 1 + 4000 / 4000
+    expect(result.steps[4].value).toBeCloseTo(2, 5);
+  });
+
+  it("超限段用超限强度与 2 倍暴击，真伤不吃防御", () => {
+    const overload = computeDamage({ ...component, type: "overload" }, totals, 100, { ...DEFAULT_TARGET, defense: 0 } as TargetProfile, {});
+    expect(overload.strengthMode).toBe("overload");
+    expect(overload.critMultiplier).toBe(2);
+    expect(overload.steps[4].expr).toContain("/ 100");
+
+    const trueDmg = computeDamage({ ...component, type: "true" }, totals, 100, { ...DEFAULT_TARGET, defense: 500 } as TargetProfile, {});
+    expect(trueDmg.steps.map((step) => step.label)).toEqual(["基础值", "强度"]);
+    expect(trueDmg.normal).toBeGreaterThan(0);
+  });
+
+  it("等级压制与属性克制只在实际生效时出现在过程里", () => {
+    const suppressed = computeDamage(component, totals, 60, { ...DEFAULT_TARGET, defense: 0, level: 80 } as TargetProfile, {});
+    expect(suppressed.steps.some((step) => step.label === "等级压制")).toBe(true);
+    const advantage = computeDamage(component, totals, 60, { ...DEFAULT_TARGET, defense: 0, advantage: 1 } as TargetProfile, {});
+    expect(advantage.steps.find((step) => step.label === "属性克制")?.value).toBeCloseTo(1.25, 5);
+    const neutral = computeDamage(component, totals, 60, { ...DEFAULT_TARGET, defense: 0 } as TargetProfile, {});
+    expect(neutral.steps.some((step) => step.label === "属性克制")).toBe(false);
+  });
+});

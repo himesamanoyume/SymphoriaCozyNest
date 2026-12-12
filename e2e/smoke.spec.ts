@@ -724,7 +724,7 @@ test("输出轴结算：行高统一，印记变化用图标写在左下角", as
   expect(offsets.right).toBeGreaterThan(100);
 });
 
-test("职业按维基：璐璐卡是赋予，灵子只列赋予与通用", async ({ page }) => {
+test("职业按维基：璐璐卡是赋予，异职业灵子标注仅数值", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/builds");
   await expect(page.locator(".member-card").first()).toBeVisible();
@@ -738,17 +738,60 @@ test("职业按维基：璐璐卡是赋予，灵子只列赋予与通用", async
   await pickHero("璐璐卡");
   await expect(page.locator(".build-left .member-card .cbx-display .cbx-hint")).toHaveText("赋予");
 
-  // 灵子下拉：只出现「赋予」与「全职业通用」的灵子
+  // 灵子：所有灵子都能选，但不同职业的只给数值，选项上标注出来
   const soul = page.locator(".team-row .member-card").first().locator(".eq-combo").first();
   await soul.click();
-  const labels = await page.locator(".cbx-panel .cbx-option .cbx-label").allTextContents();
-  expect(labels).toContain("唤灵"); // 赋予
-  expect(labels).not.toContain("修行中"); // 爆发
-  expect(labels).not.toContain("厨房的秘密"); // 猛攻
+  const options = await page.locator(".cbx-panel .cbx-option").evaluateAll((els) =>
+    els.map((el) => ({
+      label: el.querySelector(".cbx-label")?.textContent ?? "",
+      hint: el.querySelector(".cbx-hint")?.textContent ?? "",
+    })),
+  );
+  expect(options.find((o) => o.label === "唤灵")?.hint ?? "").not.toContain("仅数值"); // 赋予
+  expect(options.find((o) => o.label === "修行中")?.hint ?? "").toContain("仅数值"); // 爆发
+  expect(options.find((o) => o.label === "厨房的秘密")?.hint ?? "").toContain("仅数值"); // 猛攻
   await page.keyboard.press("Escape");
 
   await pickHero("佩佩");
   await expect(page.locator(".build-left .member-card .cbx-display .cbx-hint")).toHaveText("爆发");
+});
+
+test("查看计算过程：展开算式，最终值与结算一致", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  await page.locator(".axis-dock .axis-add-tab .cbx-display").click();
+  await page.locator(".cbx-panel .cbx-option").first().click();
+  await expect(page.locator(".axis-result-row")).toHaveCount(1);
+
+  const damage = (await page.locator(".axis-result-damage").first().innerText()).trim();
+  await page.locator(".axis-result-calc").first().click();
+  const tip = page.locator(".term-tip:not([hidden])");
+  await expect(tip).toBeVisible();
+  for (const label of ["基础值", "防御", "属性增伤", "通用增伤", "强度", "单段", "暴击期望", "期望伤害"]) {
+    await expect(tip).toContainText(label);
+  }
+  // 「查看计算过程」的最终值与行内结算值一致
+  await expect(tip).toContainText(damage);
+});
+
+test("灵子职业不符：只有数值，特效标注不生效", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const card = page.locator(".team-row .member-card").first();
+  const combo = card.locator(".eq-combo").first();
+  await combo.click();
+  await card.locator(".cbx-input").fill("唤灵"); // 赋予
+  await page.locator(".cbx-panel .cbx-option").first().click();
+  await expect(card.locator(".soul-chip.skill")).toContainText("仅数值");
+  await expect(card.locator(".eq-combo .cbx-hint")).toContainText("仅数值（赋予）");
+
+  // 同职业（猛攻）时正常生效
+  await combo.click();
+  await card.locator(".cbx-input").fill("花之舞"); // 猛攻
+  await page.locator(".cbx-panel .cbx-option").first().click();
+  await expect(card.locator(".soul-chip.skill")).not.toContainText("仅数值");
 });
 
 test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {

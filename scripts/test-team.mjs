@@ -170,9 +170,20 @@ try {
   const heat = soulData.items['10196']; // 热火朝天：每种印记 +6.4%
   assert.equal(souls.soulTeamContribution(heat, { id: '10196', level: 100, star: 5 }, {}).attributes['1001'], 640);
   assert.deepEqual(souls.soulDynamicTeam(heat, { 风: 2, 木: 1 }), { '1001': 640 }, '热火朝天：基础 6.4% + 第二种印记再 6.4%');
-  const soulCtx = collectTeamContext(data, [{ ...member(hero.id), soul: { id: '10032', level: 100, star: 5 } }], petMap, heroSkills, 0, buildData, soulData);
+
+  // 职业不符：自身技能与团队效果都不生效，只剩基础 + 副属性
+  const danceMismatched = souls.soulSelfAttributes(dance, { id: '10122', level: 100, star: 5 }, false);
+  assert.equal(danceMismatched['1229'], undefined, '职业不符：自身技能不生效');
+  assert.equal(danceMismatched['231'], undefined, '职业不符：自身技能不生效');
+  assert.ok(danceMismatched['5'] > 0, '职业不符：基础生命仍生效');
+  assert.equal(souls.soulTeamContribution(call, { id: '10032', level: 100, star: 5 }, {}, false).attributes['1001'], undefined);
+
+  // 唤灵是赋予，只对赋予角色生效（108002 璐璐卡）
+  const soulCtx = collectTeamContext(data, [{ ...member('108002'), soul: { id: '10032', level: 100, star: 5 } }], petMap, heroSkills, 0, buildData, soulData);
   const soulBuff = soulCtx.bundles.find((b) => b.name.includes('灵子 唤灵'));
   assert.equal(soulBuff?.attributes['1001'], 2600);
+  const soulWrong = collectTeamContext(data, [{ ...member(hero.id), soul: { id: '10032', level: 100, star: 5 } }], petMap, heroSkills, 0, buildData, soulData);
+  assert.ok(!soulWrong.bundles.some((b) => b.name.includes('灵子 唤灵')), '职业不符的灵子不提供团队效果');
   const withSoul = computeStats(data, hero, { ...member(hero.id), favorability: 1, soul: { id: '10021', level: 100, star: 5 } }, [], soulData);
   const noSoul = computeStats(data, hero, { ...member(hero.id), favorability: 1 }, [], soulData);
   assert.ok(withSoul.totals['1'] > noSoul.totals['1'], '灵子基础攻击进入面板');

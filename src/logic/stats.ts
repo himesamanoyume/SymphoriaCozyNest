@@ -10,7 +10,8 @@ import type {
   SetEffect,
 } from "./loadout";
 import type { SoulessenceData, SoulChoice } from "./soulessence";
-import { soulSelfAttributes } from "./soulessence";
+import { soulProfessionMatches, soulSelfAttributes } from "./soulessence";
+import { PROFESSION_NAMES } from "./loadout";
 import { parseSelfBuffText } from "./team";
 import type { TeamMods } from "./damage";
 
@@ -272,17 +273,21 @@ export function computeStats(
     }
   }
 
-  // 5. 灵子（基础 + 副属性 + 自身技能）
+  // 5. 灵子（基础 + 副属性 + 自身技能；技能只对同职业生效）
   const soul = sel.soul && soulData ? soulData.items[sel.soul.id] : undefined;
   if (soul && sel.soul) {
-    const attrs = soulSelfAttributes(soul, sel.soul);
+    const matched = soulProfessionMatches(soul, PROFESSION_NAMES[hero.profession]);
+    const attrs = soulSelfAttributes(soul, sel.soul, matched);
     pushBundle(`灵子 · ${soul.name}`, attrs, false);
+    const skillText = soul.skill?.levels[Math.max(0, Math.min(4, sel.soul.star - 1))]?.description ?? "";
     effects.push({
       name: soul.name,
-      description: soul.skill?.levels[Math.max(0, Math.min(4, sel.soul.star - 1))]?.description ?? "",
+      description: matched
+        ? skillText
+        : `${skillText}\n职业不符（${soul.profession}）：特殊效果不生效，只计入基础与副属性。`,
       attributes: attrs,
-      source: `灵子 · ${sel.soul.star} 星`,
-      active: true,
+      source: `灵子 · ${sel.soul.star} 星${matched ? "" : " · 职业不符"}`,
+      active: matched,
     });
   }
 
