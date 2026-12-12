@@ -20,6 +20,11 @@ export interface DamageComponent {
   canCrit: boolean;
   sourceText: string;
   requiredMarks?: Record<string, number>;
+  /** true = Wiki 已核对的逐命中段；false/undefined = 正文合计段。 */
+  native?: boolean;
+  /** 原生段的动作标签（普攻/重击/…）与动作技能 id，供展示和校验。 */
+  nativeAction?: string;
+  nativeSkillId?: string;
 }
 
 export interface HealComponent {

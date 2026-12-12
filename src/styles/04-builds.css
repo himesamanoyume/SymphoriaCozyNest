@@ -327,6 +327,9 @@
 .ty-heal { background: var(--ok-soft); color: var(--ok); }
 .el { margin-left: 4px; font-size: 9.5px; color: var(--fg-faint); }
 
+/* 技能段伤害表：Wiki 已核对的原生命中段 */
+.skill-dmg-note { margin: 0 0 4px; font-size: 9.5px; }
+
 /* 求解器 */
 /* ---------- 求解按钮：左栏很长时贴在视口底部 ---------- */
 .axis-dock {

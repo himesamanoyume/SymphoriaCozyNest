@@ -951,6 +951,44 @@ test("闪光因子的 4 颗星不会撑出因子图标", async ({ page }) => {
   expect(await fits(noteIcon)).toBe(true);
 });
 
+test("精确单段：莉莉普攻拆成 confirmed 命中，西芙莉雅 233% 仍是正文合计", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+
+  // 西芙莉雅：233% 正文合计保留；confirmed 的下落攻击作为原生单段出现
+  const sif = page.locator(".skill-block").filter({ hasText: "疾风之箭" });
+  await expect(sif).toContainText("233%");
+  await expect(sif).toContainText("原生");
+  await expect(sif).toContainText("下落攻击");
+
+  const star = page.locator(".skill-block").filter({ hasText: "穿流之舞" });
+  await expect(star).toContainText("第一段 第一击");
+  await expect(star).toContainText("第二段 第一击");
+  await expect(star).not.toContainText("E技能");
+
+  const pickHero = async (name: string) => {
+    await page.locator(".build-left .member-card .cbx-display").first().click();
+    await page.locator(".build-left .member-card .cbx-input").fill(name);
+    await page.locator(".cbx-panel .cbx-option").first().click();
+    await page.waitForTimeout(300);
+  };
+
+  // 莉莉：五段普攻的 confirmed 组带命中次数，可以直接加入输出轴
+  await pickHero("莉莉");
+  const lily = page.locator(".skill-block").filter({ hasText: "皇家枪术" });
+  await expect(lily).toContainText("原生");
+  await expect(lily).toContainText("×5");
+
+  await page.locator(".axis-dock .axis-add-tab .cbx-display").click();
+  await page.locator(".axis-dock .axis-add-tab .cbx-input").fill("原生");
+  const fiveHits = page.locator(".cbx-panel .cbx-option").filter({ hasText: "×5" }).first();
+  await expect(fiveHits).toBeVisible();
+  await fiveHits.click();
+  await expect(page.locator(".axis-result-row")).toHaveCount(1);
+  await expect(page.locator(".axis-result-row").first()).toContainText("原生");
+});
+
 test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {
   await page.setViewportSize({ width: 1918, height: 1000 });
   await page.goto("/progress");

@@ -45,6 +45,7 @@ import AxisResultList from "../components/AxisResultList";
 import DamageSteps from "../components/DamageSteps";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
+import { loadHeroDamage, nativeHitComponents, type HeroDamageData } from "../logic/heroDamage";
 import { recommendPetBuild } from "../logic/petRecommend";
 import AxisPanel from "../components/AxisPanel";
 import AxisShareSummary from "../components/AxisShareSummary";
@@ -103,6 +104,7 @@ export default function Builds() {
   const [petMap, setPetMap] = useState<PetSkillsMap | null>(null);
   const [petBuildData, setPetBuildData] = useState<PetBuildData | null>(null);
   const [soulData, setSoulData] = useState<SoulessenceData | null>(null);
+  const [heroDamage, setHeroDamage] = useState<HeroDamageData | null>(null);
   const [enemies, setEnemies] = useState<Enemy[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
@@ -158,6 +160,14 @@ export default function Builds() {
       })
       .catch((e) => setErr(String(e)));
   }, [savedAxis]);
+
+  useEffect(() => {
+    let alive = true;
+    loadHeroDamage()
+      .then((damage) => { if (alive) setHeroDamage(damage); })
+      .catch(() => { if (alive) setHeroDamage(null); });
+    return () => { alive = false; };
+  }, []);
 
   const savedHeroId = team?.[active]?.heroId ?? "";
   useEffect(() => {
@@ -264,10 +274,12 @@ export default function Builds() {
       .map((skill) => {
         const rec = selectedSkillLevel(skill, mainSkillLevels);
         if (!rec) return null;
-        return parseSkill(skill, rec.description, rec.level);
+        const text = parseSkill(skill, rec.description, rec.level);
+        const native = nativeHitComponents(text, heroDamage, mainHeroId);
+        return native.length ? { ...text, damage: [...text.damage, ...native] } : text;
       })
       .filter((x): x is ParsedSkill => !!x && (x.damage.length > 0 || x.heal.length > 0));
-  }, [heroSkills, mainSkillLevels]);
+  }, [heroSkills, mainSkillLevels, heroDamage, mainHeroId]);
 
   const resolvedAxis = useMemo(() => axis.flatMap(segment => {
     for (const skill of parsed) {
@@ -948,6 +960,9 @@ export default function Builds() {
                   <Term tip={p.description} content={<SkillText text={p.description} />}><b>{p.title}</b></Term>
                   <span className="muted">{p.kind} · Lv{p.level}</span>
                 </div>
+                <p className="muted skill-dmg-note">
+                  「原生」行是 Wiki 已核对的逐命中段（2 位倍率）；同一技能里的正文段仍是整招合计，按整段计算。
+                </p>
                 <div className="table-wrap">
                 <table className="dmg-table">
                   <thead>
@@ -958,7 +973,9 @@ export default function Builds() {
                       const r = computeDamage(d, stats?.totals ?? {}, team[active].level, targetFor(d), teamMods);
                       return (
                         <tr key={d.key}>
-                          <td><Term tip={d.sourceText}>{d.name}</Term></td>
+                          <td>
+                            <Term tip={d.sourceText}>{d.name}</Term>
+                          </td>
                           <td>{d.ratio}%{d.hits > 1 ? ` ×${d.hits}` : ""}</td>
                           <td>
                             <span className={`ty ty-${d.type}`}>{d.type === "normal" ? "常规" : d.type === "overload" ? "超限" : "真伤"}</span>
