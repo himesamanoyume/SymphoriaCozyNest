@@ -94,7 +94,7 @@ export default function HeroGradesPanel({ heroes, skillsMap, heroName }: Props) 
         {heroes.map((hero) => (
           <div key={hero.id} className="hero-grade-row">
             {skillsMap[hero.id]?.avatar && <img src={skillsMap[hero.id].avatar!} alt="" loading="lazy" />}
-            <b title={heroName(hero.id)}>{heroName(hero.id)}</b>
+            <b><span title={heroName(hero.id)}>{heroName(hero.id)}</span></b>
             <span className="grade-label">定弦</span>
             <GradePicker
               grades={hero.grades ?? []}

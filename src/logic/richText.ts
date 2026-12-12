@@ -22,6 +22,11 @@ const DAMAGE_TEXT =
 
 const MARK_TEXT = /([火风地木冰水雷光暗])印记/g;
 
+/** 元素对应的着色类名（`skill-text-*`）；不是元素时返回 undefined。 */
+export function elementTone(element: string): string | undefined {
+  return ELEMENT_TONES[element];
+}
+
 /**
  * 不带倍率、单独出现的元素词也要上色：
  * 「火属性伤害提高12%」「地属性伤害增幅提高8%」「造成风属性超限伤害」，

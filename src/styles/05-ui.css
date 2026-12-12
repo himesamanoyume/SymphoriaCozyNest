@@ -31,6 +31,8 @@
   font-size: 10px; font-weight: 700;
 }
 .cbx-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 提示只覆盖文字本身，不跟着拉长的容器一起变大。 */
+.cbx-label-text { display: inline; }
 .cbx-hint { flex: 0 0 auto; font-size: 9.5px; color: var(--fg-faint); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cbx-caret { flex: 0 0 auto; font-size: 9px; color: var(--fg-faint); }
 

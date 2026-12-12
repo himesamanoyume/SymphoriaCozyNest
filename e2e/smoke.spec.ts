@@ -642,6 +642,88 @@ test("手机宽度下清空配装与导入精灵笔记并排显示", async ({ pa
   expect(layout.inside).toBe(true);
 });
 
+test("专有名词吐司只在文字上触发，旁边空白不弹", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  await page.waitForTimeout(300);
+  const visibleTip = () => page.locator(".term-tip:not([hidden])").count();
+
+  const card = page.locator(".team-row .member-card").first();
+  const name = (await card.locator(".member-head b").boundingBox())!;
+  const head = (await card.locator(".member-head").boundingBox())!;
+  await page.mouse.move(name.x + name.width / 2, name.y + name.height / 2);
+  await expect.poll(visibleTip, { timeout: 2_000 }).toBe(1);
+  // 文字右侧的空白处：同一块区域，但不在字形上，不该弹
+  await page.mouse.move(name.x + name.width + 60, name.y + name.height / 2);
+  await expect.poll(visibleTip, { timeout: 2_000 }).toBe(0);
+  await page.mouse.move(head.x + head.width - 8, name.y + name.height / 2);
+  await expect.poll(visibleTip, { timeout: 2_000 }).toBe(0);
+
+  // 「调整角色定弦」的角色名同理
+  const row = page.locator(".hero-grade-row").first();
+  const b = (await row.locator("b").boundingBox())!;
+  await page.mouse.move(b.x + 6, b.y + b.height / 2);
+  await expect.poll(visibleTip, { timeout: 2_000 }).toBe(1);
+  await page.mouse.move(b.x + b.width - 10, b.y + b.height / 2);
+  await expect.poll(visibleTip, { timeout: 2_000 }).toBe(0);
+
+  // 下拉的原生提示也只挂在文字上
+  expect(await page.locator(".cbx-display").first().getAttribute("title")).toBeNull();
+  expect(await page.locator(".cbx-label-text").first().getAttribute("title")).not.toBeNull();
+});
+
+test("输出轴结算：行高统一，印记变化用图标写在左下角", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  await page.locator(".axis-dock .axis-add-tab .cbx-display").click();
+  await page.locator(".cbx-panel .cbx-option").first().click();
+  await page.getByRole("button", { name: "导出输出轴" }).click();
+  const share = JSON.parse(await page.locator(".io-panel textarea").inputValue()) as { segments: Record<string, unknown>[] };
+  const base = share.segments[0];
+  const segments = [
+    { ...base, id: "a" },
+    { ...base, id: "b" },
+    { ...base, id: "c" },
+    { ...base, id: "d", consume: { 风: 3 } },
+    { ...base, id: "e", produce: { 风: 2 } },
+    { ...base, id: "f", consume: { 木: 5 } },
+    { ...base, id: "g", consume: { 木: 2 }, produce: { 火: 1 } },
+  ];
+  await page.locator(".io-panel textarea").fill(JSON.stringify({ ...share, segments }));
+  await page.getByRole("button", { name: "确认导入" }).click();
+  await page.waitForTimeout(250);
+
+  const rows = page.locator(".axis-result-row");
+  await expect(rows).toHaveCount(7);
+  // 有没有印记变化，行高都一样（第二行始终保留）
+  const heights = await rows.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
+
+  // 没有变化的段：第二行为空
+  for (const i of [0, 1, 2]) {
+    await expect(rows.nth(i).locator(".axis-result-marks")).toHaveCount(1);
+    await expect(rows.nth(i).locator(".axis-mark-chip")).toHaveCount(0);
+  }
+  // 有变化的段：左下角的图标 + 增减，不是纯文本箭头
+  await expect(rows.nth(3).locator(".axis-mark-chip.lack")).toContainText("缺 0/3");
+  await expect(rows.nth(3).locator(".axis-mark-chip .mark-icon")).toHaveCount(1);
+  await expect(rows.nth(4).locator(".axis-mark-chip.gain")).toContainText("+2");
+  await expect(rows.nth(5).locator(".axis-mark-chip.lack")).toContainText("缺 0/5");
+  await expect(rows.nth(6).locator(".axis-mark-chip")).toHaveCount(2);
+
+  // 贴在行的左侧，不是右对齐
+  const offsets = await rows.nth(6).evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const marks = el.querySelector<HTMLElement>(".axis-result-marks")!;
+    const chip = marks.querySelector<HTMLElement>(".axis-mark-chip")!;
+    return { left: Math.round(chip.getBoundingClientRect().left - box.left), right: Math.round(box.right - chip.getBoundingClientRect().right) };
+  });
+  expect(offsets.left).toBeLessThan(12);
+  expect(offsets.right).toBeGreaterThan(100);
+});
+
 test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {
   await page.setViewportSize({ width: 1918, height: 1000 });
   await page.goto("/progress");

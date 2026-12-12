@@ -15,6 +15,7 @@ import {
 } from "../logic/loadout";
 import { computeStats, type StatBundle } from "../logic/stats";
 import { parseSkill, type ParsedSkill } from "../logic/skills";
+import { elementTone } from "../logic/richText";
 import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, mergeTeamMods, type TargetProfile } from "../logic/damage";
 import {
   elementsFromTags,
@@ -841,18 +842,49 @@ export default function Builds() {
           {axisResult && axisEntries.length > 0 && (
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算；失败时标出该段缺哪种印记。总伤只是这套轴的期望，不代表可循环的实战 DPS。</p>
-              <AxisResultList rows={axisResult.rows.map((row, i) => <div key={`${row.component.key}:${i}`} className={`axis-result-row ${row.ok ? "" : "bad"}`}>
-                <span className="axis-result-order">{i + 1}</span>
-                <span className="axis-result-name">{resolvedAxis[i]?.skillTitle} · {row.component.name}</span>
-                <span className="muted">{row.component.element}</span>
-                <span className="axis-result-damage">{Math.round(row.damage).toLocaleString("zh-CN")}</span>
-                <span className="axis-result-marks">
-                  {Object.entries(row.before).map(([el, n]) => `${el}${n}`).join(" ") || "—"}
-                  {" → "}
-                  {Object.entries(row.after).map(([el, n]) => `${el}${n}`).join(" ") || "—"}
-                  {!row.ok && <b> 缺 {row.failed.join("、")}</b>}
-                </span>
-              </div>)} />
+              <AxisResultList rows={axisResult.rows.map((row, i) => {
+                // 只列这一行真正变化了的印记；第二行始终保留，保证每段高度一致。
+                const changes = Array.from(new Set([...Object.keys(row.before), ...Object.keys(row.after)]))
+                  .map((element) => ({ element, from: row.before[element] ?? 0, to: row.after[element] ?? 0 }))
+                  .filter((change) => change.from !== change.to);
+                const tone = elementTone(row.component.element);
+                return (
+                  <div key={`${row.component.key}:${i}`} className={`axis-result-row ${row.ok ? "" : "bad"}`}>
+                    <span className="axis-result-order">{i + 1}</span>
+                    <span className="axis-result-name">{resolvedAxis[i]?.skillTitle} · {row.component.name}</span>
+                    <span className={`axis-result-element ${tone ? `skill-text-${tone}` : "muted"}`}>{row.component.element}</span>
+                    <span className="axis-result-damage">{Math.round(row.damage).toLocaleString("zh-CN")}</span>
+                    <span className="axis-result-marks">
+                      {changes.map((change) => {
+                        const spend = change.to < change.from;
+                        return (
+                          <span
+                            key={change.element}
+                            className={`mark-chip axis-mark-chip ${spend ? "spend" : "gain"}`}
+                            title={`${change.element}印记 ${change.from} → ${change.to}`}
+                          >
+                            {MARK_ICON[change.element] && (
+                              <img className="mark-icon" src={MARK_ICON[change.element]} alt="" loading="lazy" />
+                            )}
+                            {change.element}
+                            <b>{spend ? "−" : "+"}{Math.abs(change.to - change.from)}</b>
+                          </span>
+                        );
+                      })}
+                      {!row.ok && row.failed.map((failure) => {
+                        const element = failure.charAt(0);
+                        const amount = failure.split(/\s+/).pop() ?? failure;
+                        return (
+                          <span key={failure} className="mark-chip axis-mark-chip lack" title={`${failure}`}>
+                            {MARK_ICON[element] && <img className="mark-icon" src={MARK_ICON[element]} alt="" loading="lazy" />}
+                            {element} <b>缺 {amount}</b>
+                          </span>
+                        );
+                      })}
+                    </span>
+                  </div>
+                );
+              })} />
             </Panel>
           )}
 

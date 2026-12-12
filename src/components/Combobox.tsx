@@ -187,7 +187,6 @@ export default function Combobox({
           onKeyDown={onKeyDown}
           disabled={disabled}
           aria-label={ariaLabel ? `${ariaLabel}：${selected?.label ?? placeholder}` : undefined}
-          title={selected?.label ?? placeholder}
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
@@ -199,7 +198,12 @@ export default function Combobox({
           ) : (
             <span className="cbx-letter">{(selected?.label ?? "?").slice(0, 1)}</span>
           )}
-          <span className="cbx-label">{selected?.label ?? placeholder}</span>
+          {/* 悬停提示只挂在文字上：整块按钮都挂 title 会让指针路过空白处也弹原生提示。 */}
+          <span className="cbx-label">
+            <span className="cbx-label-text" title={selected?.label ?? placeholder}>
+              {selected?.label ?? placeholder}
+            </span>
+          </span>
           {selected?.hint && <span className="cbx-hint">{selected.hint}</span>}
           <span className="cbx-caret">▾</span>
         </button>

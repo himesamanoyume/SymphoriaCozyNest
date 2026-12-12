@@ -214,6 +214,16 @@ function install(): () => void {
     return range;
   };
 
+  /** 指针是不是真的落在名词的字形范围内：块里的空白处，caret 也会吸附到最近的文字。 */
+  const overRange = (range: Range, x: number, y: number) => {
+    const rects = range.getClientRects();
+    for (let i = 0; i < rects.length; i += 1) {
+      const rect = rects[i];
+      if (x >= rect.left - 1 && x <= rect.right + 1 && y >= rect.top - 1 && y <= rect.bottom + 1) return true;
+    }
+    return false;
+  };
+
   const writeEntry = (found: NonNullable<ReturnType<typeof matchAtPoint>>) => {
     if (showKey === found.match.key) return;
     titleEl.textContent = found.match.entry.title;
@@ -229,6 +239,8 @@ function install(): () => void {
       const range = rangeOf(found);
       const rect = range.getBoundingClientRect();
       if (!rect.width && !rect.height) return hide();
+      // 只认文字本身：指针在名词旁边的空白处不弹吐司。
+      if (!overRange(range, x, y)) return hide();
       writeEntry(found);
       place(rect);
       highlightRange(range);
@@ -237,11 +249,12 @@ function install(): () => void {
     }
   };
 
-  const pinAt = (found: NonNullable<ReturnType<typeof matchAtPoint>>) => {
+  const pinAt = (found: NonNullable<ReturnType<typeof matchAtPoint>>, x: number, y: number) => {
     try {
       const range = rangeOf(found);
       const rect = range.getBoundingClientRect();
       if (!rect.width && !rect.height) return;
+      if (!overRange(range, x, y)) return;
       pinned = true;
       activeRange = range;
       activeKey = found.match.key;
@@ -297,7 +310,7 @@ function install(): () => void {
     if (!found) return;
     // 名词在按钮、链接等控件里时让点击保持原义，不用来固定吐司。
     if (found.parent.closest("button, a, label, summary, [role='button'], [role='menuitem']")) return;
-    pinAt(found);
+    pinAt(found, event.clientX, event.clientY);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {

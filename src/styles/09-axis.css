@@ -31,12 +31,39 @@
 .axis-mark-summary { display: grid; gap: 3px; margin-top: 6px; }
 .axis-mark-line { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 9.5px; }
 .axis-result { display: grid; gap: 3px; margin-top: 6px; overflow-y: auto; padding: 2px; }
-.axis-result-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 5px; align-items: center; padding: 3px 5px; border-radius: 5px; background: var(--bg-soft); font-size: 10px; }
+.axis-result-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 4px 5px; align-items: center; padding: 3px 5px; border-radius: 5px; background: var(--bg-soft); font-size: 10px; }
 .axis-result-row.bad { outline: 1px solid var(--bad); }
 .axis-result-order { color: var(--fg-faint); font-size: 9px; text-align: center; }
 .axis-result-name { justify-self: start; width: max-content; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.axis-result-damage { font-family: var(--mono); text-align: right; }
-.axis-result-marks { grid-column: 2 / -1; color: var(--fg-faint); font-size: 9px; text-align: right; }
+.axis-result-element { font-size: 9.5px; }
+.axis-result-damage { font-family: var(--mono); font-weight: 600; text-align: right; }
+/* 印记变化写在左下角；第二行始终保留高度，避免有的段高、有的段矮。 */
+.axis-result-marks {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px 5px;
+  min-height: 18px;
+}
+.axis-mark-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px 1px 4px;
+  border-radius: 99px;
+  font-size: 9px;
+  line-height: 14px;
+}
+.axis-mark-chip .mark-icon { width: 12px; height: 12px; margin: 0; vertical-align: 0; }
+.axis-mark-chip b { font-family: var(--mono); }
+.axis-mark-chip.spend { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
+.axis-mark-chip.spend b { color: var(--bad); }
+.axis-mark-chip.gain { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
+.axis-mark-chip.gain b { color: var(--ok); }
+.axis-mark-chip.lack { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.axis-mark-chip.lack b { color: var(--bad); }
 .axis-add-combo .cbx-display .cbx-letter { display: none; }
 
 /* 组的上下边界：把段放到组外（两个组挨着时就是中间那个位置）。 */
