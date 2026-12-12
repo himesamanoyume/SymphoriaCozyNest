@@ -2,7 +2,7 @@
 // 策略：分阶段贪心（装备 beam → 队友逐个 → 奇波逐位）。
 // 目标是主控某个技能段的期望伤害。
 
-import { selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
+import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type StatBundle, type StatsResult } from "./stats";
 import { computeDamage, mergeTeamMods, type TeamMods, type TargetProfile } from "./damage";
 import type { DamageComponent } from "./skills";
@@ -285,7 +285,7 @@ export function collectTeamContext(
 
 /* ---------------- 求解 ---------------- */
 
-const PROF: Record<string, string> = { "1": "增幅", "2": "破坏", "3": "猛攻", "4": "赋予", "5": "爆发" };
+const PROF = PROFESSION_NAMES;
 
 function candidates(data: LoadoutData, slot: number, hero: HeroData, onlyMatched: boolean): Equipment[] {
   return data.equipment.filter((e) => {
@@ -651,7 +651,8 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
         if (used.has(cand.id)) continue;
         const eq: TeamMemberState["equipment"] = [null, null, null, null, null];
         const candTags = heroSkills[cand.id]?.tags ?? [];
-        const supportRole = candTags.some((t) => ["赋予", "增幅", "破坏"].includes(t)) || ["1", "2", "4"].includes(cand.profession);
+        // 辅助定位：赋予(5) / 增幅(4) / 破坏(2)；职业 id 的对应表见上面的 PROF。
+        const supportRole = candTags.some((t) => ["赋予", "增幅", "破坏"].includes(t)) || ["2", "4", "5"].includes(cand.profession);
         const weapon = teammateWeapon(data, cand, candTags, supportRole);
         if (weapon) eq[0] = maxChoice(weapon);
         if (support) for (const slot of [2, 3, 4, 5]) eq[slot - 1] = maxChoice(support.items[slot]);

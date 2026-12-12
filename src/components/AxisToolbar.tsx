@@ -14,7 +14,7 @@ export default function AxisToolbar({ selectedCount, segmentCount, onGroupSelect
         type="button"
         className="axis-mini axis-group-selected"
         disabled={!selectedCount}
-        title="先 Ctrl/⌘ 点击选择伤害段，再把所选编成一组；新组落在最靠前的那一段的位置"
+        title="先 Ctrl / ⌘ 点击选择伤害段，再把所选编成一组；新组落在最靠前的那一段的位置"
         onClick={onGroupSelected}
       >
         编组所选

@@ -155,7 +155,7 @@
   min-width: 0;
 }
 .note-sortable.is-dragging { opacity: .55; }
-/* 多选：Ctrl/⌘ 点击后整组一起拖。 */
+/* 多选：Ctrl / ⌘ 点击后整组一起拖。 */
 .note-sortable.is-selected {
   border-radius: 12px;
   outline: 1px solid var(--accent);

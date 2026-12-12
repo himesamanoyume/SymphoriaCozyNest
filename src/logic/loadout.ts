@@ -269,11 +269,15 @@ export const SLOT_NAMES: Record<number, string> = {
   5: "戒指",
 };
 
-/** 角色职业 id → 名称 */
+/**
+ * 角色职业 id → 名称。
+ * 核对过 promilia.wiki 的角色详情（category / 职业）：id 与名称的对应是
+ * 1=爆发、2=破坏、3=猛攻、4=增幅、5=赋予，别按顺序去猜。
+ */
 export const PROFESSION_NAMES: Record<string, string> = {
-  "1": "增幅",
+  "1": "爆发",
   "2": "破坏",
   "3": "猛攻",
-  "4": "赋予",
-  "5": "爆发",
+  "4": "增幅",
+  "5": "赋予",
 };

@@ -783,7 +783,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
       onImport={onImport}
     />
     {ioPanel}
-    {!segments.length && <p className="muted axis-empty">从下面的「添加伤害段」里选一段加入输出轴。拖动排序；拖到组标题上加入组；Ctrl/⌘ 点击可多选。</p>}
+    {!segments.length && <p className="muted axis-empty">从下面的「添加伤害段」里选一段加入输出轴。拖动排序；拖到组标题上加入组；Ctrl / ⌘ 点击可多选。</p>}
     <div className={`axis-dropzone ${dragIds.length ? 'is-active' : ''} ${overZone === 'top' ? 'is-over' : ''}`}
       onDragOver={e => { e.preventDefault(); setOverZone('top'); setMergePair(null); setOverTarget(null); }}
       onDragLeave={() => setOverZone(z => z === 'top' ? null : z)}
@@ -976,7 +976,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
       onDragOver={e => { e.preventDefault(); setOverZone('end'); setMergePair(null); setOverTarget(null); }}
       onDragLeave={() => setOverZone(z => z === 'end' ? null : z)}
       onDrop={e => { e.preventDefault(); if (dragGroupId) moveGroupEdge('end'); else moveToEdge('end'); clearDragState(); }}>拖到这里移出组 / 放到末尾</div>
-    {segments.length > 0 && <p className="muted axis-empty">共 {segments.length} 段；拖动排序，拖到组标题上加入组、拖到组的上下边缘放到组外（两个组挨着时就是中间），拖动组标题可整组换位，右键组标题可改名称、颜色、说明，也可以复制、删除或取消组；Ctrl/⌘ 点击多选，选中后可一起拖动或按 Delete 删除。</p>}
+    {segments.length > 0 && <p className="muted axis-empty">共 {segments.length} 段；拖动排序，拖到组标题上加入组、拖到组的上下边缘放到组外（两个组挨着时就是中间），拖动组标题可整组换位，右键组标题可改名称、颜色、说明，也可以复制、删除或取消组；Ctrl / ⌘ 点击多选，选中后可一起拖动或按 Delete 删除。</p>}
     {/* 添加伤害段与搜索最优解一起贴在视口底部：轴再长也不用滚到最下面才点得到。 */}
     <div className="axis-dock">
       <div className="axis-add-tab">

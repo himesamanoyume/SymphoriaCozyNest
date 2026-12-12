@@ -57,7 +57,7 @@ export default function Progress({ world }: Props) {
   const scrollSpeed = useRef(8);
   const scrollDirection = useRef<1 | -1>(1);
 
-  // 点卡片选中、Ctrl/⌘ 点击多选；多选后拖任意一张，整组一起换位。
+  // 点卡片选中、Ctrl / ⌘ 点击多选；多选后拖任意一张，整组一起换位。
   useDismiss(selected.size > 0, () => [gridRef.current], () => setSelected(new Set()), { event: "mousedown" });
 
   const stopScroll = useCallback(() => {
@@ -298,7 +298,7 @@ export default function Progress({ world }: Props) {
     <>
       <p className="lede">
         记录孵蛋保底、奇波与角色培养目标，以及<b>实际建好的设施</b>。设施资质与天赋达到理论上界即显示「毕业」。
-        点卡片可选中，Ctrl/⌘ 点击多选后拖动任意一张即可整组换位；拖动还能用顶/底的滚动带。所有记录只存在本浏览器，可用「导出笔记」备份。
+        点卡片可选中，Ctrl / ⌘ 点击多选后拖动任意一张即可整组换位；拖动还能用顶/底的滚动带。所有记录只存在本浏览器，可用「导出笔记」备份。
       </p>
 
       <div className="stats">

@@ -23,6 +23,7 @@
     "test:axis": "node scripts/test-axis.mjs",
     "test:all": "npm run typecheck && npm run test && npm run test:team && npm run test:axis && npm run audit",
     "audit": "node scripts/audit.mjs",
+    "check:wiki": "node scripts/check-wiki.mjs",
     "import:pets": "node scripts/import-pet-build-data.mjs",
     "preview": "vite preview",
     "predev": "node scripts/sync-version.mjs",

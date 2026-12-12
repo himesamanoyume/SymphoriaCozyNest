@@ -3,6 +3,7 @@
 // 用真实伤害公式评估（不是启发式加权），所以词条联动、套装件数都会被正确计入。
 
 import type { Equipment, HeroData, LoadoutData } from "./loadout";
+import { PROFESSION_NAMES } from "./loadout";
 import { computeStats, type BuildSelection, type StatsResult } from "./stats";
 import { computeDamage, type DamageResult, type TargetProfile } from "./damage";
 import type { DamageComponent } from "./skills";
@@ -35,13 +36,7 @@ export interface SolveOutput {
   candidatesPerSlot: number[];
 }
 
-const PROF: Record<string, string> = {
-  "1": "增幅",
-  "2": "破坏",
-  "3": "猛攻",
-  "4": "赋予",
-  "5": "爆发",
-};
+const PROF = PROFESSION_NAMES;
 
 function slotCandidates(
   data: LoadoutData,

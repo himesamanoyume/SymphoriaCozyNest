@@ -724,6 +724,33 @@ test("输出轴结算：行高统一，印记变化用图标写在左下角", as
   expect(offsets.right).toBeGreaterThan(100);
 });
 
+test("职业按维基：璐璐卡是赋予，灵子只列赋予与通用", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const pickHero = async (name: string) => {
+    await page.locator(".build-left .member-card .cbx-display").first().click();
+    await page.locator(".build-left .member-card .cbx-input").fill(name);
+    await page.locator(".cbx-panel .cbx-option").first().click();
+    await page.waitForTimeout(200);
+  };
+
+  await pickHero("璐璐卡");
+  await expect(page.locator(".build-left .member-card .cbx-display .cbx-hint")).toHaveText("赋予");
+
+  // 灵子下拉：只出现「赋予」与「全职业通用」的灵子
+  const soul = page.locator(".team-row .member-card").first().locator(".eq-combo").first();
+  await soul.click();
+  const labels = await page.locator(".cbx-panel .cbx-option .cbx-label").allTextContents();
+  expect(labels).toContain("唤灵"); // 赋予
+  expect(labels).not.toContain("修行中"); // 爆发
+  expect(labels).not.toContain("厨房的秘密"); // 猛攻
+  await page.keyboard.press("Escape");
+
+  await pickHero("佩佩");
+  await expect(page.locator(".build-left .member-card .cbx-display .cbx-hint")).toHaveText("爆发");
+});
+
 test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {
   await page.setViewportSize({ width: 1918, height: 1000 });
   await page.goto("/progress");
