@@ -47,6 +47,7 @@ import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { recommendPetBuild } from "../logic/petRecommend";
 import AxisPanel from "../components/AxisPanel";
+import AxisShareSummary from "../components/AxisShareSummary";
 import { evaluateAxis, openingMarks, parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import { readAxisShare, saveAxisShare } from "../stores/axis";
 import { Panel } from "../ui/Panel";
@@ -847,6 +848,15 @@ export default function Builds() {
           {axisResult && axisEntries.length > 0 && (
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算；失败时标出该段缺哪种印记。总伤只是这套轴的期望，不代表可循环的实战 DPS。</p>
+              <AxisShareSummary
+                entries={resolvedAxis.map((segment) => ({
+                  component: segment.component,
+                  groupId: segment.groupId,
+                  skillTitle: segment.skillTitle,
+                }))}
+                rows={axisResult.rows}
+                groups={axisGroups}
+              />
               <AxisResultList rows={axisResult.rows.map((row, i) => {
                 // 只列这一行真正变化了的印记；第二行始终保留，保证每段高度一致。
                 const changes = Array.from(new Set([...Object.keys(row.before), ...Object.keys(row.after)]))

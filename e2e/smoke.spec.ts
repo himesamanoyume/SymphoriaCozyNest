@@ -624,6 +624,63 @@ test("输出轴结算最多 20 行，超出的行滚动、边框不被裁、滚�
   }
 });
 
+test("输出轴顶部按组 / 技能 / 类型 / 元素 / 每一段看伤害占比", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+
+  const share = {
+    version: 1,
+    heroId: "107001",
+    heroName: "西芙莉雅",
+    segments: [
+      { id: "s1", componentKey: "10700101:0", consume: {}, produce: {}, groupId: "g1" },
+      { id: "s2", componentKey: "10700112:0", consume: {}, produce: {}, groupId: "g2" },
+      { id: "s3", componentKey: "10700113:mark:风", consume: { 风: 2 }, produce: {}, groupId: "g2" },
+      { id: "s4", componentKey: "10700101:3", consume: {}, produce: {}, groupId: "g2" },
+    ],
+    groups: [
+      { id: "g1", name: "进场", description: "", color: "#4fb8c9" },
+      { id: "g2", name: "循环", description: "", color: "#a06bd9" },
+    ],
+  };
+  await page.getByRole("button", { name: "导入输出轴" }).click();
+  await page.locator(".io-panel textarea").fill(JSON.stringify(share));
+  await page.getByRole("button", { name: "确认导入" }).click();
+
+  const panel = page.locator(".panel", { hasText: "输出轴结算" });
+  const legend = panel.locator(".axis-share-legend");
+  const bar = panel.locator(".axis-share-bar .axis-share-seg");
+  const percentages = async () => {
+    const texts = await legend.locator("li > b").allInnerTexts();
+    return texts.map((text) => Number(text.replace("%", "").replace("<", "")));
+  };
+
+  // 有分组时默认按组，宽条与图例一一对应
+  await expect(panel.locator(".axis-share")).toBeVisible();
+  await expect(panel.getByRole("tab", { name: "伤害组" })).toHaveAttribute("aria-selected", "true");
+  await expect(legend).toContainText("循环");
+  await expect(legend).toContainText("进场");
+  expect(await bar.count()).toBe(2);
+  expect((await percentages()).reduce((sum, value) => sum + value, 0)).toBeCloseTo(100, 0);
+
+  const dimensions: [string, string[]][] = [
+    ["技能", ["疾风之箭", "穿流之舞", "烈风回旋曲"]],
+    ["类型", ["常规伤害", "超限伤害"]],
+    ["元素", ["风", "木"]],
+    ["每一段", ["1. 疾风之箭 · 普攻", "2. 穿流之舞 · 星鸣技", "3. 烈风回旋曲 · 风印记超限", "4. 疾风之箭 · 重击"]],
+  ];
+  for (const [tab, labels] of dimensions) {
+    await panel.getByRole("tab", { name: tab }).click();
+    await expect(panel.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+    for (const label of labels) await expect(legend).toContainText(label);
+    // 堆叠条段数与图例项数一致，占比合计仍是 100%
+    expect(await bar.count()).toBe(labels.length);
+    expect(await legend.locator("li").count()).toBe(labels.length);
+    expect((await percentages()).reduce((sum, value) => sum + value, 0)).toBeCloseTo(100, 0);
+  }
+});
+
 test("手机宽度下清空配装与导入精灵笔记并排显示", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/builds");
