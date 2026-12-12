@@ -8,12 +8,24 @@ const stars = (rarity: number) => Math.max(1, Math.min(4, rarity - 2));
 export const factorRarity = (rarity: number) =>
   ({ 1: '负面', 2: '负面', 3: '普通', 4: '优良', 5: '卓越', 6: '闪光' } as Record<number, string>)[rarity] ?? '未知';
 
+/** 四角星：用固定尺寸的 SVG，避免 ✦ 字形在不同字体下把 20px 图标撑破。 */
+const STAR_PATH = "M5 0C5.55 3.2 6.8 4.45 10 5C6.8 5.55 5.55 6.8 5 10C4.45 6.8 3.2 5.55 0 5C3.2 4.45 4.45 3.2 5 0Z";
+const starSize = (count: number) => (count >= 4 ? 4.5 : count === 3 ? 5 : count === 2 ? 5.5 : 6);
+
 /** 因子图标：按品质给星数，普通 1★ … 卓越 3★，闪光另色。 */
 export function FactorIcon({ factor }: { factor: FactorDef | null }) {
   if (!factor) return <span className="fx-icon is-empty">?</span>;
+  const count = stars(factor.rarity);
+  const size = starSize(count);
   return (
     <span className={`fx-icon r${factor.rarity}`} title={factorRarity(factor.rarity)}>
-      <span aria-hidden>{"✦".repeat(stars(factor.rarity))}</span>
+      <span className="fx-stars" aria-hidden>
+        {Array.from({ length: count }, (_, i) => (
+          <svg key={i} viewBox="0 0 10 10" width={size} height={size}>
+            <path d={STAR_PATH} fill="currentColor" />
+          </svg>
+        ))}
+      </span>
     </span>
   );
 }

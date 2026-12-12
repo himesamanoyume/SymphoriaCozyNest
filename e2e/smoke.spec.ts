@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 test("三个页面能加载且没有页面错误", async ({ page }) => {
   const errors: string[] = [];
@@ -787,8 +787,25 @@ test("查看计算过程：展开算式，最终值与结算一致", async ({ pa
   await expect(tip.locator(".dmg-parts").first()).toBeVisible();
   await expect(tip).toContainText("角色等级");
   await expect(tip).toContainText("好感度");
+  // 常规伤害写明用的是暴击率/暴击伤害，并给出期望倍率
+  await expect(tip).toContainText("暴击率");
+  await expect(tip).toContainText("暴击伤害");
+  await expect(tip).toContainText("期望 ×");
   // 「查看计算过程」的最终值与行内结算值一致
   await expect(tip).toContainText(damage);
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+
+  // 超限伤害段必须写明用超限会心、固定 2 倍，而不是暴击率/暴击伤害
+  await page.locator(".axis-dock .axis-add-tab .cbx-display").click();
+  await page.locator(".axis-dock .axis-add-tab .cbx-input").fill("超限");
+  await page.locator(".cbx-panel .cbx-option").first().click();
+  await expect(page.locator(".axis-result-row")).toHaveCount(2);
+  await page.locator(".axis-result-row").nth(1).locator(".axis-result-calc").click();
+  const overloadTip = page.locator(".term-tip:not([hidden])");
+  await expect(overloadTip).toContainText("超限会心");
+  await expect(overloadTip).toContainText("固定 2");
+  await expect(overloadTip).toContainText("不吃暴击率/暴击伤害");
 });
 
 test("灵子职业不符：只有数值，特效标注不生效", async ({ page }) => {
@@ -839,6 +856,42 @@ test("灵子条件触发：莉莉打不出暗伤害，一梦千约标注无法�
   await pickHero("兰香子");
   const shannonChip = await pickSoul("一梦千约");
   await expect(shannonChip).not.toContainText("无法触发");
+});
+
+test("闪光因子的 4 颗星不会撑出因子图标", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const fits = (icon: Locator) =>
+    icon.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return [...el.querySelectorAll("svg")].every((svg) => {
+        const r = svg.getBoundingClientRect();
+        return r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
+      });
+    });
+
+  await page.goto("/builds");
+  const petCard = page.locator(".pet-cards-row .pet-build-card").first();
+  await petCard.locator(".cbx-display").first().click();
+  await petCard.locator(".cbx-input").fill("小芽狐");
+  await page.locator(".cbx-panel .cbx-option").first().click();
+  const cardIcon = page.locator(".pet-factor-slots .fx-tile").nth(1).locator(".fx-icon.r6");
+  await expect(cardIcon.locator("svg")).toHaveCount(4);
+  expect(await fits(cardIcon)).toBe(true);
+
+  // 精灵笔记的奇波培养目标卡片用的是同一个因子图标
+  await page.goto("/progress");
+  await page.getByRole("button", { name: "奇波培养目标" }).click();
+  const note = page.locator(".tracker-cards .t-card").first();
+  await note.locator(".cbx-display").first().click();
+  await page.locator(".cbx-panel .cbx-option").nth(1).click();
+  await note.getByRole("button", { name: "当前闪光状态" }).click();
+  await page.locator(".cbx-panel .cbx-option").nth(1).click();
+  const slot2 = note.locator(".note-compare-row").filter({ hasText: "槽 2" });
+  await slot2.locator(".fx-tile").first().click();
+  await page.locator(".fx-pop .fx-option:not(.is-clear)").first().click();
+  const noteIcon = slot2.locator(".fx-icon.r6").first();
+  await expect(noteIcon.locator("svg")).toHaveCount(4);
+  expect(await fits(noteIcon)).toBe(true);
 });
 
 test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {

@@ -54,6 +54,8 @@
   display: grid; place-items: center; font-size: 7px; letter-spacing: -1px;
   background: var(--border-soft); color: var(--fg);
 }
+.fx-stars { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+.fx-stars svg { display: block; flex: 0 0 auto; }
 .fx-icon.r1, .fx-icon.r2 { background: #3b3b44; color: #b6b6c0; }
 .fx-icon.r3 { background: #33415c; color: #a8ccff; }
 .fx-icon.r4 { background: #463a5c; color: #d9bcff; }

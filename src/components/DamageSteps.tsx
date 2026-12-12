@@ -9,10 +9,20 @@ const pct = (value: number) => `${fmt(value * 100, 1)}%`;
  * 「查看计算过程」：把 damage.ts 里每一步代入的数字按算式列出来，
  * 再给出每个乘区“谁提供了多少”，最后是单段 / 暴击期望 / 段数三层结果。
  */
-export default function DamageSteps({ result, explanation }: { result: DamageResult; explanation?: DamageExplain }) {
+export default function DamageSteps({ result, explanation, overloadCritRate = 0 }: { result: DamageResult; explanation?: DamageExplain; overloadCritRate?: number }) {
   const { component, steps, normal, critical, expected, critRate, critMultiplier, strengthMode } = result;
   const hits = Math.max(1, component.hits);
   const perHit = normal / hits;
+
+  // 两套暴击互不相干：常规伤害看暴击率/暴击伤害，超限伤害只看超限会心且固定 2 倍。
+  const isOverload = component.type === "overload";
+  const canCrit = component.type !== "true" && component.canCrit;
+  const expectedMul = 1 - critRate + critMultiplier * critRate;
+  const critExpr = !canCrit
+    ? component.type === "true" ? "真实伤害不暴击" : "本段不暴击"
+    : isOverload
+      ? `超限会心 ${pct(critRate)} · 固定 ${fmt(critMultiplier, 2)} 倍（不吃暴击率/暴击伤害）`
+      : `暴击率 ${pct(critRate)} · 暴击伤害 ${pct(critMultiplier)}`;
   const partsOf = (label: string) => {
     switch (label) {
       case "基础值":
@@ -33,6 +43,11 @@ export default function DamageSteps({ result, explanation }: { result: DamageRes
   return (
     <span className="dmg-steps">
       {strengthMode === "true" && <b className="dmg-steps-note">真实伤害：不吃防御、属性增伤与通用增伤，只乘强度。</b>}
+      {!isOverload && component.type !== "true" && overloadCritRate > 0 && (
+        <b className="dmg-steps-hint">
+          常规伤害：不吃超限会心（{pct(overloadCritRate)}），超限会心只作用于印记超限段。
+        </b>
+      )}
       <ol>
         {steps.map((step) => {
           const parts = partsOf(step.label)?.filter((part) => part.value);
@@ -60,6 +75,11 @@ export default function DamageSteps({ result, explanation }: { result: DamageRes
           <span>单段</span>
           <code>{steps.map((step) => fmt(step.value, 3)).join(" × ")}</code>
           <b>{fmt(perHit)}</b>
+        </li>
+        <li>
+          <span>暴击</span>
+          <code>{critExpr}</code>
+          <b>{canCrit ? `期望 ×${fmt(expectedMul, 3)}` : "—"}</b>
         </li>
         <li>
           <span>暴击期望</span>

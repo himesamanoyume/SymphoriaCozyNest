@@ -57,14 +57,14 @@ import { appendNotes, blankHeroGoal, blankPetGoal, petGoalFromBuild, noteId } fr
 
 const SKILL_KINDS = ["普攻", "星鸣技", "星决技", "星携技", "天赋技"] as const;
 
-const ATTR_ROWS: { id: string; label: string; pct?: boolean }[] = [
+const ATTR_ROWS: { id: string; label: string; pct?: boolean; tip?: string }[] = [
   { id: "1", label: "攻击" },
   { id: "3", label: "防御" },
   { id: "5", label: "生命" },
-  { id: "7", label: "暴击率", pct: true },
-  { id: "8", label: "暴击伤害", pct: true },
-  { id: "229", label: "超限强度" },
-  { id: "231", label: "超限会心", pct: true },
+  { id: "7", label: "暴击率", pct: true, tip: "常规伤害的暴击概率。超限伤害不看暴击率，只看超限会心。" },
+  { id: "8", label: "暴击伤害", pct: true, tip: "常规伤害暴击时的倍率（150% 即 ×1.5）。超限伤害固定 ×2，不吃暴击伤害。" },
+  { id: "229", label: "超限强度", tip: "常规伤害按 1 + 超限强度 / 4000 加成；超限伤害（印记超限）按 1 + 超限强度 / 100 加成。" },
+  { id: "231", label: "超限会心", pct: true, tip: "超限伤害（印记超限）的暴击概率，超限伤害固定 ×2。只作用于超限伤害段，不作用于常规伤害。" },
   { id: "230", label: "破韧值" },
   { id: "21", label: "伤害增幅", pct: true },
   { id: "29", label: "防御穿透", pct: true },
@@ -780,14 +780,15 @@ export default function Builds() {
                 <div key={a.id} className="stat-cell">
                   <span>
                     {attrIcon(a.id) && <img className="stat-icon" src={attrIcon(a.id)!} alt="" loading="lazy" />}
-                    {a.label}
+                    {a.tip ? <Term tip={a.tip}>{a.label}</Term> : a.label}
                   </span>
                   <b>{fmt(stats?.totals[a.id] ?? 0, a.pct)}</b>
                 </div>
               ))}
             </div>
             <p className="muted stat-note">
-              数值是<b>最终面板</b>：角色等级、好感基础、定弦、装备主属性与词条/套装、灵子和当前生效的队伍增益一起汇总后的总值，不是装备与灵子单独的加成。
+              数值是<b>最终面板</b>：角色等级、好感基础、定弦、装备主属性与词条/套装、灵子和当前生效的队伍增益一起汇总后的总值，不是装备与灵子单独的加成。<br />
+              <b>暴击率 / 暴击伤害</b>只作用于常规伤害；<b>超限会心</b>只作用于超限伤害（印记超限），按固定 2 倍暴击结算、不吃暴击伤害。
             </p>
           </Panel>
 
@@ -903,7 +904,16 @@ export default function Builds() {
                         )) : <span className="axis-result-held-empty">—</span>}
                       </span>
                       {rowDamage && (
-                        <Term tip="" content={<DamageSteps result={rowDamage} explanation={rowExplain} />}>
+                        <Term
+                          tip=""
+                          content={
+                            <DamageSteps
+                              result={rowDamage}
+                              explanation={rowExplain}
+                              overloadCritRate={(stats?.totals["231"] ?? 0) / 1e4}
+                            />
+                          }
+                        >
                           <button type="button" className="axis-result-calc">查看计算过程</button>
                         </Term>
                       )}

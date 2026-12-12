@@ -95,6 +95,7 @@
 /* 计算过程吐司：标签 / 算式 / 结果三列。 */
 .dmg-steps { display: grid; gap: 4px; font-size: 10px; }
 .dmg-steps-note { color: var(--warn); font-size: 9.5px; }
+.dmg-steps-hint { color: var(--fg-faint); font-size: 9.5px; font-weight: 400; }
 .dmg-steps ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
 .dmg-steps li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 6px; align-items: baseline; }
 .dmg-steps li > span { color: var(--fg-faint); }

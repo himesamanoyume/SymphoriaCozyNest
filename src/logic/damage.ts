@@ -292,9 +292,9 @@ export function damageScalars(
     if (component.type === "overload") {
       strengthMode = "overload";
       dmg *= overloadStrength;
-      // 超限伤害固定 2.0 倍起步，用超限会心率
-      critChance = clamp01((totals[ATTR_IDS.overloadCritRate] || 0) / 1e4);
-      critMul = 2;
+      // 超限伤害固定 2.0 倍起步，用超限会心率（不吃暴击率/暴击伤害）
+      critChance = component.canCrit ? clamp01((totals[ATTR_IDS.overloadCritRate] || 0) / 1e4) : 0;
+      critMul = component.canCrit ? 2 : 1;
     } else {
       dmg *= normalStrength;
       critChance = component.canCrit ? critRate : 0;

@@ -58,10 +58,10 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** 暴击参数：与 computeDamage 一致（超限固定 2 倍、true 伤害不暴击）。 */
 export function critInfo(component: DamageComponent, panel: Record<string, number>): { chance: number; mul: number } {
+  if (component.type === "true" || !component.canCrit) return { chance: 0, mul: 1 };
   if (component.type === "overload") {
     return { chance: clamp01((panel[ATTR_IDS.overloadCritRate] || 0) / 1e4), mul: 2 };
   }
-  if (component.type === "true" || !component.canCrit) return { chance: 0, mul: 1 };
   return {
     chance: clamp01((panel[ATTR_IDS.critRate] || 0) / 1e4),
     mul: Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4),
