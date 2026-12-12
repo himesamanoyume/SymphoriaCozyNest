@@ -13,6 +13,7 @@ import type { SoulessenceData, SoulChoice } from "./soulessence";
 import { soulProfessionMatches, soulSelfAttributes } from "./soulessence";
 import { PROFESSION_NAMES } from "./loadout";
 import { parseSelfBuffText } from "./team";
+import { filterTriggerableText } from "./team";
 import type { TeamMods } from "./damage";
 
 export interface EquipChoice {
@@ -189,7 +190,9 @@ export function computeStats(
   hero: HeroData,
   sel: BuildSelection,
   extra: StatBundle[] = [],
-  soulData?: SoulessenceData | null
+  soulData?: SoulessenceData | null,
+  /** 角色自己能打出的伤害元素；传入后「携带者造成X属性伤害后」这类条件会按它过滤。 */
+  carrierElements?: Iterable<string>,
 ): StatsResult {
   const level = Math.floor(clamp(sel.level, 1, hero.base.length || 100));
   const bundles: StatBundle[] = [];
@@ -273,21 +276,24 @@ export function computeStats(
     }
   }
 
-  // 5. 灵子（基础 + 副属性 + 自身技能；技能只对同职业生效）
+  // 5. 灵子（基础 + 副属性 + 自身技能；技能只对同职业生效，「携带者造成X属性伤害后」还要求角色真能触发）
   const soul = sel.soul && soulData ? soulData.items[sel.soul.id] : undefined;
   if (soul && sel.soul) {
     const matched = soulProfessionMatches(soul, PROFESSION_NAMES[hero.profession]);
-    const attrs = soulSelfAttributes(soul, sel.soul, matched);
-    pushBundle(`灵子 · ${soul.name}`, attrs, false);
     const skillText = soul.skill?.levels[Math.max(0, Math.min(4, sel.soul.star - 1))]?.description ?? "";
+    const triggerText = filterTriggerableText(skillText, carrierElements);
+    const triggerable = !carrierElements || triggerText.trim().length > 0;
+    const attrs = soulSelfAttributes(soul, sel.soul, matched, carrierElements);
+    pushBundle(`灵子 · ${soul.name}`, attrs, false);
+    const note = matched
+      ? triggerable ? "" : "\n无法触发：角色打不出技能要求的属性伤害，特殊效果不生效，只计入基础与副属性。"
+      : `\n职业不符（${soul.profession}）：特殊效果不生效，只计入基础与副属性。`;
     effects.push({
       name: soul.name,
-      description: matched
-        ? skillText
-        : `${skillText}\n职业不符（${soul.profession}）：特殊效果不生效，只计入基础与副属性。`,
+      description: `${skillText}${note}`,
       attributes: attrs,
-      source: `灵子 · ${sel.soul.star} 星${matched ? "" : " · 职业不符"}`,
-      active: matched,
+      source: `灵子 · ${sel.soul.star} 星${matched ? (triggerable ? "" : " · 无法触发") : " · 职业不符"}`,
+      active: matched && triggerable,
     });
   }
 

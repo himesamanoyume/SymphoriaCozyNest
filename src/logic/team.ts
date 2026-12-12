@@ -48,6 +48,45 @@ export interface TeamBuff {
 
 export const TEAM_SCOPE = /友方|队伍|全队|全体|主控|搭档|出击角色/;
 
+/** 「造成X属性伤害」这种伤害描述里的元素（要求前面有倍率百分比，避免把增益文本里的“X属性伤害提高”算进来）。 */
+export function damageElementsOfText(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const match of text.matchAll(/\d+(?:\.\d+)?%[^。；\n]{0,24}?([火风地木冰水雷光暗])属性(?:超限)?伤害/g)) {
+    out.add(match[1]);
+  }
+  return out;
+}
+
+/** 角色靠自己技能能打出的伤害元素（含超限）。 */
+export function heroDamageElements(skills?: { skills?: { levels?: { description?: string }[] }[] } | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const skill of skills?.skills ?? []) {
+    for (const level of skill.levels ?? []) {
+      for (const element of damageElementsOfText(level.description ?? "")) out.add(element);
+    }
+  }
+  return out;
+}
+
+/** 「携带者/自身造成 X 属性伤害后…」这类条件：携带者得真能打出该属性。 */
+const CARRIER_TRIGGER = /(携带者|自身|该角色)[^。；\n]{0,24}?(?:造成|引发|施加)([火风地木冰水雷光暗])属性(?:超限)?伤害/;
+
+/**
+ * 去掉携带者满足不了的条件句（例如莉莉没有任何「暗属性伤害」，一梦千约的暗属性触发就不该计）。
+ * 传 undefined 表示不做过滤（保持旧行为，供没有角色信息的调用方使用）。
+ */
+export function filterTriggerableText(text: string, carrierElements?: Iterable<string>): string {
+  if (!text || !carrierElements) return text;
+  const set = carrierElements instanceof Set ? carrierElements : new Set(carrierElements);
+  const kept: string[] = [];
+  for (const sentence of text.split(/[。；\n]/)) {
+    const hit = CARRIER_TRIGGER.exec(sentence);
+    if (hit && !set.has(hit[2])) continue;
+    kept.push(sentence);
+  }
+  return kept.join("。");
+}
+
 /** 明确限定元素的对象：「火属性搭档」「水属性友方」等 */
 const ELEMENT_SCOPE = /([火风地木冰水雷光暗])属性(?:搭档|友方|队友|角色|成员)/;
 

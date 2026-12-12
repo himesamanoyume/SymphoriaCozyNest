@@ -18,6 +18,8 @@ import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type Comput
 import {
   appliesTo,
   elementsFromTags,
+  filterTriggerableText,
+  heroDamageElements,
   parseBuffText,
   parseMarks,
   petTeamBuffs,
@@ -144,6 +146,17 @@ export function collectTeamContext(
   // 未确认同名效果可叠加时，只计一次；重复奇波仍能分别放技能、产印记。
   const seenPetBuffs = new Set<string>();
 
+  // 每个角色自己能打出的伤害元素：「携带者造成X属性伤害后」这类条件要靠它判定。
+  const damageElementCache = new Map<string, Set<string>>();
+  const damageElementsOf = (heroId: string): Set<string> => {
+    let hit = damageElementCache.get(heroId);
+    if (!hit) {
+      hit = heroDamageElements(heroSkills[heroId]);
+      damageElementCache.set(heroId, hit);
+    }
+    return hit;
+  };
+
   // 主控元素：用于「X属性搭档 / X属性友方」这类限定
   const mainTags = heroSkills[team[mainIndex]?.heroId]?.tags ?? [];
   const mainElements = elementsFromTags(mainTags);
@@ -210,16 +223,19 @@ export function collectTeamContext(
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
       mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level);
       if (mi === mainIndex || !TEAM_SCOPE.test(desc)) continue;
-      const { attributes } = parseBuffText(desc, opts);
+      // 队友技能里的「携带者造成X属性伤害后…」也要这个队友自己能触发才算。
+      const teamDesc = filterTriggerableText(desc, damageElementsOf(m.heroId));
+      if (!teamDesc.trim()) continue;
+      const { attributes } = parseBuffText(teamDesc, opts);
       if (Object.keys(attributes).length) {
         bundles.push({
           name: `${tag} · ${hs.name} · ${s.title}`,
           attributes,
           white: false,
-          detail: desc,
+          detail: teamDesc,
         });
       }
-      mergeMods(parseTeamMods(desc, opts), `${tag} · ${hs.name} · ${s.title}`, desc);
+      mergeMods(parseTeamMods(teamDesc, opts), `${tag} · ${hs.name} · ${s.title}`, teamDesc);
     }
 
     // 套装的全队文字效果也包括主控自己触发的；已有结构化属性不重复加。
@@ -272,7 +288,7 @@ export function collectTeamContext(
       const label = `${tag} · 灵子 ${item.name}`;
       const matched = soulProfessionMatches(item, professionOf(m.heroId));
       if (!matched) continue;
-      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks, matched);
+      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks, matched, damageElementsOf(m.heroId));
       const merged = { ...attributes };
       for (const [id, value] of Object.entries(soulDynamicTeam(item, marks, matched))) {
         merged[id] = (merged[id] || 0) + value;
@@ -533,7 +549,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   };
   const soulTeamValue = (item: SoulItem, h: HeroData) => {
     const matched = soulProfessionMatches(item, PROF[h.profession] ?? null);
-    const attributes = soulTeamContribution(item, { id: "", level: item.maxLevel, star: soulData?.maxStar ?? 5 }, {}, matched).attributes;
+    const attributes = soulTeamContribution(item, { id: "", level: item.maxLevel, star: soulData?.maxStar ?? 5 }, {}, matched, heroDamageElements(heroSkills[h.id])).attributes;
     let value = 0;
     for (const [id, v] of Object.entries(attributes)) {
       value += id === "2001" ? v / 10 : id === "2229" ? v / 100 : v / 100;
@@ -570,7 +586,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       hero,
       { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul },
       ctx.bundles,
-      input.soulData
+      input.soulData,
+      heroDamageElements(heroSkills[m.heroId]),
     );
     const mods = mergeTeamMods(ctx.mods, stats.selfMods);
     const requests: DamageRequest[] = [];

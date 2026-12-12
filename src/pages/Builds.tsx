@@ -20,6 +20,7 @@ import { explainDamage } from "../logic/damageExplain";
 import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, mergeTeamMods, type TargetProfile } from "../logic/damage";
 import {
   elementsFromTags,
+  heroDamageElements,
   loadPetSkills,
   petTeamBuffs,
   type PetSkillsMap,
@@ -233,10 +234,11 @@ export default function Builds() {
               soul: team[active].soul,
             },
             extraBundles,
-            soulData
+            soulData,
+            heroDamageElements(skillsMap?.[team[active].heroId]),
           )
         : null,
-    [data, hero, team, active, extraBundles, soulData]
+    [data, hero, team, active, extraBundles, soulData, skillsMap]
   );
 
   /** 每名角色各自的套装与词条（只算自己的装备，不叠队友增益） */
@@ -244,10 +246,10 @@ export default function Builds() {
     () => (team && data ? team.map((m) => {
       const h = data.heroes.find((x) => x.id === m.heroId);
       return h
-        ? computeStats(data, h, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul }, [], soulData)
+        ? computeStats(data, h, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul }, [], soulData, heroDamageElements(skillsMap?.[m.heroId]))
         : null;
     }) : []),
-    [data, team, soulData]
+    [data, team, soulData, skillsMap]
   );
   const teamMods = mergeTeamMods(ctx.mods, stats?.selfMods);
 

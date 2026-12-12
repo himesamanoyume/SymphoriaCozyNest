@@ -810,6 +810,37 @@ test("灵子职业不符：只有数值，特效标注不生效", async ({ page 
   await expect(card.locator(".soul-chip.skill")).not.toContainText("仅数值");
 });
 
+test("灵子条件触发：莉莉打不出暗伤害，一梦千约标注无法触发", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const pickHero = async (name: string) => {
+    await page.locator(".build-left .member-card .cbx-display").first().click();
+    await page.locator(".build-left .member-card .cbx-input").fill(name);
+    await page.locator(".cbx-panel .cbx-option").first().click();
+    await page.waitForTimeout(200);
+  };
+  const pickSoul = async (name: string) => {
+    const card = page.locator(".team-row .member-card").first();
+    await card.locator(".eq-combo").first().click();
+    await card.locator(".cbx-input").fill(name);
+    await page.locator(".cbx-panel .cbx-option").first().click();
+    await page.waitForTimeout(200);
+    return card.locator(".soul-chip.skill");
+  };
+
+  // 莉莉只有风属性伤害；一梦千约要求携带者造成暗属性伤害 → 特殊效果不生效
+  await pickHero("莉莉");
+  const lilyChip = await pickSoul("一梦千约");
+  await expect(lilyChip).toContainText("无法触发");
+  await expect(lilyChip).toHaveClass(/is-mismatch/);
+
+  // 兰香子（冰、暗）能触发
+  await pickHero("兰香子");
+  const shannonChip = await pickSoul("一梦千约");
+  await expect(shannonChip).not.toContainText("无法触发");
+});
+
 test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {
   await page.setViewportSize({ width: 1918, height: 1000 });
   await page.goto("/progress");

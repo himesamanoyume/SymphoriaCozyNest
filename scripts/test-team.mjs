@@ -184,6 +184,12 @@ try {
   assert.equal(soulBuff?.attributes['1001'], 2600);
   const soulWrong = collectTeamContext(data, [{ ...member(hero.id), soul: { id: '10032', level: 100, star: 5 } }], petMap, heroSkills, 0, buildData, soulData);
   assert.ok(!soulWrong.bundles.some((b) => b.name.includes('灵子 唤灵')), '职业不符的灵子不提供团队效果');
+
+  /* 条件触发可行性：一梦千约要求携带者造成暗属性伤害，莉莉（只有风）触发不了，兰香子（冰、暗）可以 */
+  const mood = (heroId) => collectTeamContext(data, [{ ...member(heroId), soul: { id: '10083', level: 100, star: 5 } }], petMap, heroSkills, 0, buildData, soulData);
+  assert.ok(!mood('102001').bundles.some((b) => b.name.includes('灵子 一梦千约')), '莉莉打不出暗属性伤害，一梦千约不该计入');
+  const shannonMood = mood('101014').bundles.find((b) => b.name.includes('灵子 一梦千约'));
+  assert.ok(shannonMood && shannonMood.attributes['1001'] > 0, '兰香子能触发暗属性，一梦千约应该计入');
   const withSoul = computeStats(data, hero, { ...member(hero.id), favorability: 1, soul: { id: '10021', level: 100, star: 5 } }, [], soulData);
   const noSoul = computeStats(data, hero, { ...member(hero.id), favorability: 1 }, [], soulData);
   assert.ok(withSoul.totals['1'] > noSoul.totals['1'], '灵子基础攻击进入面板');

@@ -8,6 +8,7 @@ import { PROFESSION_NAMES, SLOT_NAMES, selectedSkillLevel } from "../logic/loado
 import { computeMainStats, type StatsResult } from "../logic/stats";
 import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
 import { SOUL_MAX_STAR, soulProfessionMatches, soulSkillText, soulSubstatValue, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
+import { filterTriggerableText, heroDamageElements } from "../logic/team";
 
 const SKILL_KINDS = ["普攻", "星鸣技", "星决技", "星携技", "天赋技"] as const;
 
@@ -196,20 +197,22 @@ export default function MemberCard({
                       {sub.name} {sub.text}
                     </span>
                   )}
-                  {soul.skill && (
-                    <Term
-                      tip={
-                        matched
-                          ? soulSkillText(soul, member.soul.star)
-                          : `职业不符（灵子 ${soul.profession}）：特殊效果不生效，只计入基础与副属性。\n\n${soulSkillText(soul, member.soul.star)}`
-                      }
-                    >
-                      <span className={`soul-chip skill ${matched ? "" : "is-mismatch"}`}>
-                        {soul.skill.title} · {member.soul.star} 星
-                        {matched ? "" : " · 仅数值"}
-                      </span>
-                    </Term>
-                  )}
+                  {soul.skill && (() => {
+                    const skillText = soulSkillText(soul, member.soul.star);
+                    // 技能要求「携带者造成X属性伤害后」时，角色得真能打出该属性。
+                    const triggerable = filterTriggerableText(skillText, heroDamageElements(skillsMap[member.heroId])).trim().length > 0;
+                    const note = matched
+                      ? triggerable ? "" : "无法触发：角色打不出技能要求的属性伤害，特殊效果不生效，只计入基础与副属性。"
+                      : `职业不符（灵子 ${soul.profession}）：特殊效果不生效，只计入基础与副属性。`;
+                    return (
+                      <Term tip={note ? `${note}\n\n${skillText}` : skillText}>
+                        <span className={`soul-chip skill ${matched && triggerable ? "" : "is-mismatch"}`}>
+                          {soul.skill.title} · {member.soul.star} 星
+                          {matched ? (triggerable ? "" : " · 无法触发") : " · 仅数值"}
+                        </span>
+                      </Term>
+                    );
+                  })()}
                   <label className="soul-level">
                     等级
                     <input

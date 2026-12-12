@@ -1,6 +1,6 @@
 // 灵子（Soul Essence）：角色携带的第三类装备。
 // 数据来自 promilia.wiki 内容接口：基础生命/攻击/防御、一条副属性、一个技能（1–5 星）。
-import { parseBuffText, parseSelfBuffText } from "./team";
+import { filterTriggerableText, parseBuffText, parseSelfBuffText } from "./team";
 import type { TeamMods } from "./damage";
 
 import { registerGlossary } from "../glossary";
@@ -131,8 +131,13 @@ function gateOpen(title: string, marks: Record<string, number>): boolean {
   return true;
 }
 
-/** 携带者自己的面板加成：基础 + 副属性 + 自身技能（职业不符时只有前两项）。 */
-export function soulSelfAttributes(item: SoulItem, choice: SoulChoice, professionMatched = true): Record<string, number> {
+/** 携带者自己的面板加成：基础 + 副属性 + 自身技能（职业不符 / 触发不了时只有前两项）。 */
+export function soulSelfAttributes(
+  item: SoulItem,
+  choice: SoulChoice,
+  professionMatched = true,
+  carrierElements?: Iterable<string>,
+): Record<string, number> {
   const out: Record<string, number> = {};
   const level = clampLevel(item, choice.level);
   for (const [id, values] of Object.entries(item.base)) {
@@ -145,7 +150,7 @@ export function soulSelfAttributes(item: SoulItem, choice: SoulChoice, professio
     if (value) add(out, sub.id, value);
   }
   if (professionMatched && item.skill) {
-    const text = soulSkillText(item, choice.star);
+    const text = filterTriggerableText(soulSkillText(item, choice.star), carrierElements);
     const { attributes } = parseSelfBuffText(text);
     for (const [id, value] of Object.entries(attributes)) add(out, id, value);
     const override = SELF_OVERRIDES[item.skill.title];
@@ -154,15 +159,16 @@ export function soulSelfAttributes(item: SoulItem, choice: SoulChoice, professio
   return out;
 }
 
-/** 灵子技能能给队伍的部分（含印记门槛、独立乘区）；职业不符时整段不生效。 */
+/** 灵子技能能给队伍的部分（含印记门槛、独立乘区）；职业不符或触发不了时整段不生效。 */
 export function soulTeamContribution(
   item: SoulItem,
   choice: SoulChoice,
   marks: Record<string, number> = {},
   professionMatched = true,
+  carrierElements?: Iterable<string>,
 ): { attributes: Record<string, number>; mods: TeamMods } {
   if (!professionMatched) return { attributes: {}, mods: {} };
-  const text = soulSkillText(item, choice.star);
+  const text = filterTriggerableText(soulSkillText(item, choice.star), carrierElements);
   if (!text) return { attributes: {}, mods: {} };
   if (!gateOpen(item.skill?.title ?? "", marks)) return { attributes: {}, mods: {} };
   // 「奇波搭档」类效果只作用于携带者的奇波，不能当作主控增伤。
