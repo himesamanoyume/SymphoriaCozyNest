@@ -31,11 +31,14 @@ import {
 } from "../logic/teamSolve";
 import { SolverCancelledError, solveTeamInWorker, type SolverRun } from "../logic/solveWorker";
 import { copyText } from "../ui/clipboard";
+import { gradeFor, setHeroGrade, useHeroGrades } from "../stores/heroGrades";
 import Combobox from "../components/Combobox";
 import SkillText from "../components/SkillText";
 import Term from "../components/Term";
 import PetBuildCard from "../components/PetBuildCard";
 import MemberCard from "../components/MemberCard";
+import HeroGradesPanel from "../components/HeroGradesPanel";
+import AxisResultList from "../components/AxisResultList";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { recommendPetBuild } from "../logic/petRecommend";
@@ -77,7 +80,7 @@ function newMember(heroId: string): Member {
   return {
     heroId,
     level: 100,
-    grade: 0,
+    grade: gradeFor(heroId),
     pet: null,
     equipment: [null, null, null, null, null],
   };
@@ -114,6 +117,11 @@ export default function Builds() {
   const [axisIoOpen, setAxisIoOpen] = useState(false);
   const [axisIoText, setAxisIoText] = useState("");
   const [axisIoHint, setAxisIoHint] = useState("—");
+  const heroGrades = useHeroGrades();
+  // 「调整角色定弦」里改了档位，已经在场上的同角色也跟着变。
+  useEffect(() => {
+    setTeam((t) => (t ? t.map((m) => (m.heroId && (heroGrades[m.heroId] ?? 0) !== m.grade ? { ...m, grade: heroGrades[m.heroId] ?? 0 } : m)) : t));
+  }, [heroGrades]);
   const [solving, setSolving] = useState(false);
   const solveRunRef = useRef<SolverRun | null>(null);
   const [solveMsg, setSolveMsg] = useState("");
@@ -317,6 +325,7 @@ export default function Builds() {
         axis: axisEntries,
         refinePets: 4,
         requiredMarks: {},
+        heroGrades,
         onlyMatched: false,
         level: team[active].level,
         grade: team[active].grade,
@@ -342,9 +351,14 @@ export default function Builds() {
   }
 
   function patchMember(index: number, patch: Partial<Member>) {
+    const current = team?.[index];
+    // 角色卡上点了定弦也写回预设，两张卡片始终是同一份数据。
+    if (patch.grade !== undefined && current?.heroId) setHeroGrade(current.heroId, patch.grade);
+    // 换人时套用这个角色预设的定弦。
+    const next = patch.heroId ? { ...patch, grade: gradeFor(patch.heroId) } : patch;
     setTeam((t) => {
-      if (!t || (patch.heroId && t.some((m, i) => i !== index && m.heroId === patch.heroId))) return t;
-      return t.map((m, i) => (i === index ? { ...m, ...patch } : m));
+      if (!t || (next.heroId && t.some((m, i) => i !== index && m.heroId === next.heroId))) return t;
+      return t.map((m, i) => (i === index ? { ...m, ...next } : m));
     });
   }
 
@@ -567,6 +581,7 @@ export default function Builds() {
       <p className="lede">
         左侧是主控与目标，右侧先显示三名角色的装备与灵子，下一行是各自的奇波与培养方案，再往下是主控面板和技能段伤害。
         奇波、灵子、队友技能与套装中真正作用于<b>友方 / 队伍 / 主控</b>的增益才会计入，且在界面标出来源。
+        「调整角色定弦」用来预设每个角色拥有的定弦档位，换人或求解都会按它套用。
         改动右侧任一装备、灵子、星级、奇波或等级，下方面板与技能段伤害都会立即重算；「搜索最优解」只是先填一套方案。
       </p>
 
@@ -590,6 +605,8 @@ export default function Builds() {
       <div className="build-controls-shortcut">
         <a href="#build-controls">回到求解设置 ↑</a>
       </div>
+
+      {data && skillsMap && <HeroGradesPanel heroes={data.heroes} skillsMap={skillsMap} heroName={heroName} />}
 
       <div className="build-layout">
         <section className="build-left" id="build-controls" aria-label="求解设置">
@@ -824,20 +841,18 @@ export default function Builds() {
           {axisResult && axisEntries.length > 0 && (
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算；失败时标出该段缺哪种印记。总伤只是这套轴的期望，不代表可循环的实战 DPS。</p>
-              <div className="axis-result">
-                {axisResult.rows.map((row, i) => <div key={`${row.component.key}:${i}`} className={`axis-result-row ${row.ok ? "" : "bad"}`}>
-                  <span className="axis-result-order">{i + 1}</span>
-                  <span className="axis-result-name">{resolvedAxis[i]?.skillTitle} · {row.component.name}</span>
-                  <span className="muted">{row.component.element}</span>
-                  <span className="axis-result-damage">{Math.round(row.damage).toLocaleString("zh-CN")}</span>
-                  <span className="axis-result-marks">
-                    {Object.entries(row.before).map(([el, n]) => `${el}${n}`).join(" ") || "—"}
-                    {" → "}
-                    {Object.entries(row.after).map(([el, n]) => `${el}${n}`).join(" ") || "—"}
-                    {!row.ok && <b> 缺 {row.failed.join("、")}</b>}
-                  </span>
-                </div>)}
-              </div>
+              <AxisResultList rows={axisResult.rows.map((row, i) => <div key={`${row.component.key}:${i}`} className={`axis-result-row ${row.ok ? "" : "bad"}`}>
+                <span className="axis-result-order">{i + 1}</span>
+                <span className="axis-result-name">{resolvedAxis[i]?.skillTitle} · {row.component.name}</span>
+                <span className="muted">{row.component.element}</span>
+                <span className="axis-result-damage">{Math.round(row.damage).toLocaleString("zh-CN")}</span>
+                <span className="axis-result-marks">
+                  {Object.entries(row.before).map(([el, n]) => `${el}${n}`).join(" ") || "—"}
+                  {" → "}
+                  {Object.entries(row.after).map(([el, n]) => `${el}${n}`).join(" ") || "—"}
+                  {!row.ok && <b> 缺 {row.failed.join("、")}</b>}
+                </span>
+              </div>)} />
             </Panel>
           )}
 

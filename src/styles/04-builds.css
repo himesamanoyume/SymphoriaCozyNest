@@ -44,6 +44,39 @@
 }
 .build-toolbar button:hover { border-color: var(--accent); color: var(--accent); }
 
+/* ---------- 调整角色定弦 ---------- */
+.hero-grades-panel { margin: 0 0 14px; }
+.hero-grade-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 10.5px;
+}
+.hero-grade-actions button {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-soft);
+  color: var(--fg-soft);
+  font-size: 11px;
+  cursor: pointer;
+}
+.hero-grade-actions button:hover { border-color: var(--accent); color: var(--accent); }
+.hero-grades {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 5px 18px;
+  max-height: 264px;
+  overflow: auto;
+  padding-right: 4px;
+}
+.hero-grade-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hero-grade-row img { width: 20px; height: 20px; flex: 0 0 20px; border-radius: 50%; object-fit: cover; }
+.hero-grade-row b { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+.hero-grade-row .grade-grid { flex: 0 0 168px; }
+
 .build-layout {
   display: grid;
   grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);

@@ -1,4 +1,5 @@
 import Combobox from "./Combobox";
+import GradePicker from "./GradePicker";
 import SkillText from "./SkillText";
 import Term from "./Term";
 import { NumberField } from "../ui/NumberField";
@@ -106,18 +107,11 @@ export default function MemberCard({
               onChange={(v) => onPatch(index, { level: Number(v) })}
             />
             <span className="grade-label">定弦</span>
-            <div className="grade-grid">
-              {(mh?.grades ?? []).map((g) => (
-                <button
-                  key={g.grade}
-                  type="button"
-                  className={`grade-btn ${member.grade >= g.grade ? "on" : ""}`}
-                  onClick={() => onPatch(index, { grade: member.grade === g.grade ? 0 : g.grade })}
-                >
-                  <Term tip={`${g.name}\n${g.description}`}>{g.grade}</Term>
-                </button>
-              ))}
-            </div>
+            <GradePicker
+              grades={mh?.grades ?? []}
+              value={member.grade}
+              onChange={(g) => onPatch(index, { grade: g })}
+            />
           </div>
 
           <div className="member-skill-row" role="group" aria-label={`${heroName(member.heroId)}的技能等级`}>

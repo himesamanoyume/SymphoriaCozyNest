@@ -23,6 +23,18 @@ const DAMAGE_TEXT =
 const MARK_TEXT = /([火风地木冰水雷光暗])印记/g;
 
 /**
+ * 不带倍率、单独出现的元素词也要上色：
+ * 「火属性伤害提高12%」「地属性伤害增幅提高8%」「造成风属性超限伤害」，
+ * 以及并列写法里的前一个元素（「全队火属性与地属性伤害提高8%」）。
+ * 与 DAMAGE_TEXT 有重叠时以第一遍为准（带倍率的那段已被着色，这里只处理剩下的普通文字）。
+ */
+const ELEMENT_TEXT =
+  /([火风地木冰水雷光暗无])属性(?:(?:超限)?伤害(?:增幅)?|(?=(?:与|和|、)[火风地木冰水雷光暗]属性(?:超限)?伤害))/g;
+
+/** 印记与单独出现的元素词一起扫：先匹配到的先上色，互不吞并。 */
+const PLAIN_TONE = new RegExp(`${ELEMENT_TEXT.source}|${MARK_TEXT.source}`, "g");
+
+/**
  * 只给明确对应某元素伤害的倍率与「X属性伤害」着色，
  * 治疗、增益、冷却等百分比保持普通颜色。
  */
@@ -44,7 +56,7 @@ export function richTextTokens(text: string): RichToken[] {
   }
   if (start < text.length) tokens.push({ text: text.slice(start) });
 
-  // 第二遍：把普通文字里的「火印记 / 木印记」按元素上色；已着色的伤害词不重复处理。
+  // 第二遍：把普通文字里的「火印记 / 木印记」与单独出现的「火属性伤害」按元素上色；已着色的伤害词不重复处理。
   const result: RichToken[] = [];
   for (const token of tokens) {
     if (token.tone) {
@@ -52,10 +64,11 @@ export function richTextTokens(text: string): RichToken[] {
       continue;
     }
     let cursor = 0;
-    for (const match of token.text.matchAll(MARK_TEXT)) {
+    for (const match of token.text.matchAll(PLAIN_TONE)) {
       const index = match.index ?? 0;
       if (index > cursor) result.push({ text: token.text.slice(cursor, index) });
-      result.push({ text: match[0], tone: ELEMENT_TONES[match[1]] ?? "neutral" });
+      const element = match[1] ?? match[2] ?? "";
+      result.push({ text: match[0], tone: ELEMENT_TONES[element] ?? "neutral" });
       cursor = index + match[0].length;
     }
     if (cursor < token.text.length) result.push({ text: token.text.slice(cursor) });

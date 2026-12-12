@@ -106,7 +106,8 @@ html, body { max-width: 100%; overflow-x: clip; }
   .main { padding: 14px 12px 48px; }
   .build-toolbar { padding: 8px 10px; gap: 8px; }
   .build-toolbar > label { flex: 1 1 100%; }
-  .build-toolbar > button { flex: 1 1 100%; }
+  /* 两个按钮并排就够宽时不要各占一行，只有真的放不下才换行。 */
+  .build-toolbar > button { flex: 1 1 auto; }
   .target-row label { flex: 1 1 100%; }
   .target-row input { width: 100%; }
 

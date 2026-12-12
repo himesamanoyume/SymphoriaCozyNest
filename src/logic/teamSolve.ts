@@ -389,6 +389,8 @@ export interface TeamSolveInput {
   onlyMatched: boolean;
   /** 目标技能段需要的印记（元素 → 数量） */
   requiredMarks?: Record<string, number>;
+  /** 每个角色预设的定弦；队友某个角色有更高档位时照样套用。 */
+  heroGrades?: Record<string, number>;
   level: number;
   grade: number;
   beamWidth?: number;
@@ -422,7 +424,7 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
   const emptyMember = (heroId: string): TeamMemberState => ({
     heroId,
     level,
-    grade,
+    grade: input.heroGrades?.[heroId] ?? grade,
     pet: null,
     equipment: [null, null, null, null, null],
   });
@@ -644,7 +646,7 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
     report(`第 ${pass + 1} 轮 · 队友`);
     for (const mi of [0, 1, 2].filter((i) => i !== mainIndex)) {
       const used = new Set(team.filter((_, i) => i !== mi).map((x) => x.heroId).filter(Boolean));
-      let best: (Candidate & { heroId: string; soul?: SoulChoice | null }) | null = null;
+      let best: (Candidate & { heroId: string; grade: number; soul?: SoulChoice | null }) | null = null;
       for (const cand of data.heroes) {
         if (used.has(cand.id)) continue;
         const eq: TeamMemberState["equipment"] = [null, null, null, null, null];
@@ -654,14 +656,14 @@ export function solveTeam(input: TeamSolveInput): TeamSolveOutput {
         if (weapon) eq[0] = maxChoice(weapon);
         if (support) for (const slot of [2, 3, 4, 5]) eq[slot - 1] = maxChoice(support.items[slot]);
         for (const soul of soulData ? supportSoulsFor(cand) : [null]) {
-          const trial = team.map((x, i) => (i === mi ? { ...x, heroId: cand.id, equipment: eq, soul } : x));
+          const trial = team.map((x, i) => (i === mi ? { ...x, heroId: cand.id, grade: input.heroGrades?.[cand.id] ?? grade, equipment: eq, soul } : x));
           const result = evalTeam(trial);
           if (!best || compare(result, best) > 0) {
-            best = { heroId: cand.id, equipment: eq, soul, score: result.score, coverage: result.coverage };
+            best = { heroId: cand.id, grade: input.heroGrades?.[cand.id] ?? grade, equipment: eq, soul, score: result.score, coverage: result.coverage };
           }
         }
       }
-      if (best) team[mi] = { ...team[mi], heroId: best.heroId, equipment: best.equipment, soul: best.soul };
+      if (best) team[mi] = { ...team[mi], heroId: best.heroId, grade: best.grade, equipment: best.equipment, soul: best.soul };
     }
 
     // 3. 奇波可重复。与空位相比没有提高当前目标，就不推荐。

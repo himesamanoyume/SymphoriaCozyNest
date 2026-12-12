@@ -526,6 +526,122 @@ test("两个伤害组挨着时，可以直接把段落在它们中间", async ({
   expect(await segs.nth(2).evaluate((el) => !!el.closest(".axis-group-block"))).toBe(false);
 });
 
+test("调整角色定弦：预设套到角色卡，并能导入导出", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const panel = page.locator(".hero-grades-panel");
+
+  // 全部角色各一行，每行是和角色卡一样的 6 个定弦按钮。
+  await expect(panel.locator(".hero-grade-row")).toHaveCount(22);
+  await expect(panel.locator(".hero-grade-row").first().locator(".grade-btn")).toHaveCount(6);
+
+  const mainRow = panel.locator(".hero-grade-row", { hasText: "西芙莉雅" });
+  await mainRow.locator(".grade-btn").nth(5).click();
+  await expect(page.locator(".member-card.active .grade-btn.on")).toHaveCount(6);
+
+  await panel.getByRole("button", { name: "导出定弦" }).click();
+  const clip = await page.evaluate(() => navigator.clipboard.readText());
+  expect(JSON.parse(clip)).toEqual({ version: 1, grades: { "107001": 6 } });
+
+  await panel.locator(".io-panel textarea").fill(JSON.stringify({ version: 1, grades: { "107001": 4 } }));
+  await panel.getByRole("button", { name: "确认导入" }).click();
+  await expect(page.locator(".member-card.active .grade-btn.on")).toHaveCount(4);
+  await expect(panel.locator("h3")).toContainText("已设 1");
+});
+
+test("定弦提示里的「X属性伤害」也按元素上色", async ({ page }) => {
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const row = page.locator(".hero-grades-panel .hero-grade-row", { hasText: "寒悠悠" });
+  await row.locator(".grade-btn").first().click();
+  const tip = page.locator(".term-tip:not([hidden])");
+  await expect(tip).toBeVisible();
+  // 描述里的「受到的火属性伤害提高12%」：单独出现的属性伤害也要着色。
+  await expect(tip.locator(".skill-text-fire")).toContainText("火属性伤害");
+});
+
+test("输出轴结算最多 20 行，超出的行滚动、边框不被裁、滚到底后页面继续滚", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  await page.locator(".axis-dock .axis-add-tab .cbx-display").click();
+  await page.locator(".cbx-panel .cbx-option").first().click();
+  await page.getByRole("button", { name: "导出输出轴" }).click();
+  const share = JSON.parse(await page.locator(".io-panel textarea").inputValue()) as { segments: Record<string, unknown>[] };
+
+  const importSegments = async (count: number, consume: Record<string, number> = {}) => {
+    const segments = Array.from({ length: count }, (_, i) => ({ ...share.segments[0], id: `seg-${i}`, consume }));
+    await page.getByRole("button", { name: "导入输出轴" }).click();
+    await page.locator(".io-panel textarea").fill(JSON.stringify({ ...share, segments }));
+    await page.getByRole("button", { name: "确认导入" }).click();
+    await page.waitForTimeout(250);
+    return page.locator(".axis-result").evaluate((el) => {
+      const rows = Array.from(el.querySelectorAll(".axis-result-row")) as HTMLElement[];
+      const box = el.getBoundingClientRect();
+      const bad = el.querySelector<HTMLElement>(".axis-result-row.bad");
+      const r = bad?.getBoundingClientRect();
+      return {
+        rows: rows.length,
+        client: el.clientHeight,
+        scroll: el.scrollHeight,
+        // 第 20 行完整可见，第 21 行在可视区外
+        lastVisible: rows[19] ? Math.round(rows[19].getBoundingClientRect().bottom - box.top) <= el.clientHeight + 1 : null,
+        hidden21: rows[20] ? Math.round(rows[20].getBoundingClientRect().top - box.top) >= el.clientHeight - 1 : null,
+        // 失败行的高亮边框画在框外，左右都要有缝，不能被滚动区裁掉
+        gapLeft: r ? Math.round((r.left - box.left) * 100) / 100 : null,
+        gapRight: r ? Math.round((box.right - r.right) * 100) / 100 : null,
+      };
+    });
+  };
+
+  // 消耗 风5 让所有段都失败，行会有红色高亮边框
+  const many = await importSegments(30, { 风: 5 });
+  expect(many.rows).toBe(30);
+  expect(many.scroll).toBeGreaterThan(many.client);
+  expect(many.lastVisible).toBe(true);
+  expect(many.hidden21).toBe(true);
+  expect(many.gapLeft).toBeGreaterThanOrEqual(1);
+  expect(many.gapRight).toBeGreaterThanOrEqual(1);
+
+  // 内层滚到底后继续在同一位置往下滚，页面要跟着滚（不把滚动吞掉）
+  const panel = page.locator(".panel", { hasText: "输出轴结算" });
+  await panel.scrollIntoViewIfNeeded();
+  const inner = (await page.locator(".axis-result").boundingBox())!;
+  await page.mouse.move(inner.x + inner.width / 2, inner.y + inner.height / 2);
+  await page.mouse.wheel(0, 4000);
+  await page.waitForTimeout(300);
+  const pageBefore = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(pageBefore + 100);
+
+  // 正好 20 行与更少时不出滚动条
+  for (const count of [20, 5]) {
+    const few = await importSegments(count);
+    expect(few.rows).toBe(count);
+    expect(few.scroll).toBe(few.client);
+  }
+});
+
+test("手机宽度下清空配装与导入精灵笔记并排显示", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/builds");
+  await expect(page.locator(".member-card").first()).toBeVisible();
+  const layout = await page.evaluate(() => {
+    const bar = document.querySelector<HTMLElement>(".build-toolbar")!.getBoundingClientRect();
+    const buttons = Array.from(document.querySelectorAll<HTMLElement>(".build-toolbar > button"));
+    return {
+      tops: buttons.map((b) => Math.round(b.getBoundingClientRect().top)),
+      inside: buttons.every((b) => b.getBoundingClientRect().right <= bar.right + 1),
+      labels: buttons.map((b) => b.textContent?.trim()),
+    };
+  });
+  expect(layout.labels).toEqual(["清空配装", "导入精灵笔记"]);
+  expect(new Set(layout.tops).size).toBe(1);
+  expect(layout.inside).toBe(true);
+});
+
 test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {
   await page.setViewportSize({ width: 1918, height: 1000 });
   await page.goto("/progress");

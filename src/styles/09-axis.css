@@ -30,7 +30,7 @@
 .axis-solve-row button { width: 100%; }
 .axis-mark-summary { display: grid; gap: 3px; margin-top: 6px; }
 .axis-mark-line { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 9.5px; }
-.axis-result { display: grid; gap: 3px; margin-top: 6px; }
+.axis-result { display: grid; gap: 3px; margin-top: 6px; overflow-y: auto; padding: 2px; }
 .axis-result-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 5px; align-items: center; padding: 3px 5px; border-radius: 5px; background: var(--bg-soft); font-size: 10px; }
 .axis-result-row.bad { outline: 1px solid var(--bad); }
 .axis-result-order { color: var(--fg-faint); font-size: 9px; text-align: center; }

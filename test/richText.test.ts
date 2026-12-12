@@ -45,4 +45,25 @@ describe("效果文本着色", () => {
       { text: "风印记", tone: "wind" },
     ]);
   });
+
+  it("不带倍率、单独出现的属性伤害也上色", () => {
+    expect(richTextTokens("受到的火属性伤害提高12%，持续24秒。")).toEqual([
+      { text: "受到的" },
+      { text: "火属性伤害", tone: "fire" },
+      { text: "提高12%，持续24秒。" },
+    ]);
+    expect(richTextTokens("全队火属性与地属性伤害提高8%").filter((token) => token.tone)).toEqual([
+      { text: "火属性", tone: "fire" },
+      { text: "地属性伤害", tone: "earth" },
+    ]);
+    expect(richTextTokens("冰属性伤害增幅提高8%")).toEqual([
+      { text: "冰属性伤害增幅", tone: "ice" },
+      { text: "提高8%" },
+    ]);
+    expect(richTextTokens("造成风属性超限伤害")).toEqual([{ text: "造成" }, { text: "风属性超限伤害", tone: "wind" }]);
+  });
+
+  it("只出现元素名（不带属性伤害/印记）时保持普通颜色", () => {
+    expect(richTextTokens("攻击风、木属性的敌方时伤害提高10%。").every((token) => !token.tone)).toBe(true);
+  });
 });
