@@ -64,6 +64,20 @@
 .axis-mark-chip.gain b { color: var(--ok); }
 .axis-mark-chip.lack { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
 .axis-mark-chip.lack b { color: var(--bad); }
+/* 结算后的持有量：和「变化量」分开，用弱化样式，不抢红绿 chip 的注意力。 */
+.axis-result-held {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px 5px;
+  padding-left: 7px;
+  border-left: 1px solid var(--border);
+  color: var(--fg-faint);
+  font-size: 9px;
+}
+.axis-held-chip { display: inline-flex; align-items: center; gap: 2px; color: var(--fg-soft); }
+.axis-held-chip .mark-icon { width: 11px; height: 11px; margin: 0; }
+.axis-held-chip b { font-family: var(--mono); color: var(--fg); font-weight: 600; }
+.axis-result-held-empty { color: var(--fg-faint); }
 /* 每段右下角的「查看计算过程」：展开代入数字的算式。 */
 .axis-result-marks > .term { margin-left: auto; }
 .axis-result-marks .axis-result-calc {
@@ -88,6 +102,18 @@
 .dmg-steps li b { font-family: var(--mono); color: var(--fg); text-align: right; }
 .dmg-steps li.sum { margin-top: 3px; padding-top: 5px; border-top: 1px dashed var(--border); }
 .dmg-steps li.sum b { color: var(--accent); font-size: 11px; }
+/* 「谁提供了多少」：挂在对应乘区下面，弱化显示 */
+.dmg-parts {
+  grid-column: 1 / -1;
+  list-style: none;
+  margin: 2px 0 1px;
+  padding: 0 0 0 52px;
+  display: grid;
+  gap: 1px;
+}
+.dmg-parts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: baseline; }
+.dmg-parts li > span { color: var(--fg-faint); font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dmg-parts li > b { color: var(--fg-soft); font-family: var(--mono); font-size: 9px; text-align: right; }
 .axis-add-combo .cbx-display .cbx-letter { display: none; }
 
 /* 组的上下边界：把段放到组外（两个组挨着时就是中间那个位置）。 */

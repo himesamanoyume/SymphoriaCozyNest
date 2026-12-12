@@ -713,6 +713,18 @@ test("输出轴结算：行高统一，印记变化用图标写在左下角", as
   await expect(rows.nth(5).locator(".axis-mark-chip.lack")).toContainText("缺 0/5");
   await expect(rows.nth(6).locator(".axis-mark-chip")).toHaveCount(2);
 
+  // 结算后的持有量也写在左下角：没有就显示「—」，有就带图标与数量
+  for (const i of [0, 1, 2, 3]) {
+    await expect(rows.nth(i).locator(".axis-result-held")).toHaveText(/持有\s*—/);
+  }
+  await expect(rows.nth(4).locator(".axis-result-held")).toContainText("持有");
+  await expect(rows.nth(4).locator(".axis-held-chip")).toContainText("风2");
+  await expect(rows.nth(4).locator(".axis-held-chip .mark-icon")).toHaveCount(1);
+  // 持有量是逐段结转的：第 5 段没花也没有风印记，所以仍持有 风2
+  await expect(rows.nth(5).locator(".axis-held-chip")).toContainText("风2");
+  await expect(rows.nth(6).locator(".axis-held-chip")).toHaveCount(2);
+  await expect(rows.nth(6).locator(".axis-result-held")).toContainText("火1");
+
   // 贴在行的左侧，不是右对齐
   const offsets = await rows.nth(6).evaluate((el) => {
     const box = el.getBoundingClientRect();
@@ -771,6 +783,10 @@ test("查看计算过程：展开算式，最终值与结算一致", async ({ pa
   for (const label of ["基础值", "防御", "属性增伤", "通用增伤", "强度", "单段", "暴击期望", "期望伤害"]) {
     await expect(tip).toContainText(label);
   }
+  // 每个乘区下面能看到“谁提供了多少”：基础值/强度分别列出角色等级、好感度等来源
+  await expect(tip.locator(".dmg-parts").first()).toBeVisible();
+  await expect(tip).toContainText("角色等级");
+  await expect(tip).toContainText("好感度");
   // 「查看计算过程」的最终值与行内结算值一致
   await expect(tip).toContainText(damage);
 });

@@ -16,6 +16,7 @@ import {
 import { computeStats, type StatBundle } from "../logic/stats";
 import { parseSkill, type ParsedSkill } from "../logic/skills";
 import { elementTone } from "../logic/richText";
+import { explainDamage } from "../logic/damageExplain";
 import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, mergeTeamMods, type TargetProfile } from "../logic/damage";
 import {
   elementsFromTags,
@@ -848,11 +849,14 @@ export default function Builds() {
                 const changes = Array.from(new Set([...Object.keys(row.before), ...Object.keys(row.after)]))
                   .map((element) => ({ element, from: row.before[element] ?? 0, to: row.after[element] ?? 0 }))
                   .filter((change) => change.from !== change.to);
+                // 这一段结算完还捏在手里的印记（轴按顺序记账，后面的段只能用这些）。
+                const held = Object.entries(row.after).filter(([, count]) => count > 0);
                 const tone = elementTone(row.component.element);
                 // 与结算同源：这里重算一次只为拿到代入数字的过程。
                 const rowDamage = stats
                   ? computeDamage(row.component, stats.totals, team[active].level, targetFor({ element: row.component.element }), teamMods)
                   : null;
+                const rowExplain = stats && data ? explainDamage(data.attributes, stats, row.component, ctx.modEntries) : undefined;
                 return (
                   <div key={`${row.component.key}:${i}`} className={`axis-result-row ${row.ok ? "" : "bad"}`}>
                     <span className="axis-result-order">{i + 1}</span>
@@ -886,8 +890,18 @@ export default function Builds() {
                           </span>
                         );
                       })}
+                      {/* 结算后的当前持有量：轴按顺序记账，这就是下一段能用的库存。 */}
+                      <span className="axis-result-held" title="这一段结算后当前持有的印记">
+                        <span className="axis-result-held-label">持有</span>
+                        {held.length ? held.map(([element, count]) => (
+                          <span key={element} className="axis-held-chip">
+                            {MARK_ICON[element] && <img className="mark-icon" src={MARK_ICON[element]} alt="" loading="lazy" />}
+                            {element}<b>{count}</b>
+                          </span>
+                        )) : <span className="axis-result-held-empty">—</span>}
+                      </span>
                       {rowDamage && (
-                        <Term tip="" content={<DamageSteps result={rowDamage} />}>
+                        <Term tip="" content={<DamageSteps result={rowDamage} explanation={rowExplain} />}>
                           <button type="button" className="axis-result-calc">查看计算过程</button>
                         </Term>
                       )}
