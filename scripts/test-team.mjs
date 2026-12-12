@@ -76,6 +76,15 @@ try {
   assert.ok(out.team.every((m) => m.pet !== dragon));
   const onlyDragon = await solve({ [dragon]: petMap[dragon] });
   assert.ok(onlyDragon.team.every((m) => m.pet === null));
+
+  /* 定弦：没预设的角色必须是 0 档，不能拿主控档位兜底 */
+  const graded = await solveTeam({
+    data, petMap, heroSkills, hero, mainIndex: 0, target,
+    component: heavy, requiredMarks: heavy.requiredMarks, onlyMatched: false,
+    level: 100, grade: 5, heroGrades: { '107001': 5 }, beamWidth: 4, passes: 1,
+  });
+  assert.equal(graded.team[0].grade, 5, '主控按预设 5 档');
+  assert.ok(graded.team.every((m, i) => i === 0 || m.grade === 0), '没有预设的队友必须是 0 定弦');
   const sameBuff = collectTeamContext(data, [member(hero.id, '500123'), member('108002', '500123')], petMap, heroSkills, 0);
   assert.equal(sameBuff.bundles.filter((b) => b.name.includes('飞绒风苞')).length, 1);
   const sameMark = collectTeamContext(data, [member(hero.id, '500126'), member('108002', '500126')], petMap, heroSkills, 0);

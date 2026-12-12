@@ -494,10 +494,16 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   });
   report(`算力后端：${BACKEND_LABEL[batcher.backend]}`);
 
+  /**
+   * 角色的定弦：以「调整角色定弦」的预设为准；没有预设就是 0（未点亮），
+   * 不能拿主控的档位兜底——否则给一个 0 定弦的队友塞进队伍时会凭空变成主控的档位。
+   */
+  const gradeOf = (heroId: string): number => input.heroGrades?.[heroId] ?? (heroId === hero.id ? grade : 0);
+
   const emptyMember = (heroId: string): TeamMemberState => ({
     heroId,
     level,
-    grade: input.heroGrades?.[heroId] ?? grade,
+    grade: gradeOf(heroId),
     pet: null,
     equipment: [null, null, null, null, null],
   });
@@ -846,8 +852,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         if (weapon) eq[0] = maxChoice(weapon);
         if (support) for (const slot of [2, 3, 4, 5]) eq[slot - 1] = maxChoice(support.items[slot]);
         for (const soul of soulData ? supportSoulsFor(cand) : [null]) {
-          jobs.push({ heroId: cand.id, grade: input.heroGrades?.[cand.id] ?? grade, equipment: eq, soul });
-          trials.push(team.map((x, i) => (i === mi ? { ...x, heroId: cand.id, grade: input.heroGrades?.[cand.id] ?? grade, equipment: eq, soul } : x)));
+          jobs.push({ heroId: cand.id, grade: gradeOf(cand.id), equipment: eq, soul });
+          trials.push(team.map((x, i) => (i === mi ? { ...x, heroId: cand.id, grade: gradeOf(cand.id), equipment: eq, soul } : x)));
         }
       }
       const results = await evalMany(trials);
