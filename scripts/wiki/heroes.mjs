@@ -39,6 +39,7 @@ function compactDamageGroups(level) {
         n: (group.names ?? []).join('|') || group.actionLabel || '',
         a: group.actionLabel,
         s: group.actionSkillId,
+        el: group.sourceIds?.[0] ? Number(group.sourceIds[0]) : null,
         r: typeof group.damagePercent === 'number' ? group.damagePercent : null,
         t: group.damageText ?? '',
         y: group.damageType,
@@ -123,13 +124,22 @@ const beforeHeroIds = existing.heroes.map((h) => h.id);
 const nextLoadout = { attributes, heroes, equipment: existing.equipment, entries: existing.entries };
 await writeJson(loadoutFile, nextLoadout);
 await writeJson(path.join(DATA_DIR, 'hero-skills.json'), heroSkills);
-await writeJson(path.join(DATA_DIR, 'hero-damage.json'), {
+// 维基逐段数值运行时已不读取：转储写到 data-wiki/ 供对照与属性结构生成，public/data 只留 schema。
+await writeJson(path.join(DATA_DIR, '..', '..', 'data-wiki', 'hero-damage.json'), {
   schema: 1,
   source: 'https://promilia.wiki',
   gameVersion: version.gameVersion,
   resourceVersion: version.resourceVersion,
   note: 'r=damagePercent(%); st=confirmed/raw; h=hit count; w=[startFrame,frameCount,hitFrame,hitCount,condition]',
   heroes: heroDamage,
+});
+await writeJson(path.join(DATA_DIR, 'hero-damage.json'), {
+  schema: 2,
+  source: 'https://promilia.wiki',
+  gameVersion: version.gameVersion,
+  resourceVersion: version.resourceVersion,
+  note: '只保留 schema 与版本信息；逐段数值、段名与分组来自本地客户端导出（hero-damage-local / hero-element-names / hero-skill-tree / hero-element-attrs）。',
+  heroes: {},
 });
 
 printSummary('角色', beforeHeroIds, heroes.map((h) => h.id));

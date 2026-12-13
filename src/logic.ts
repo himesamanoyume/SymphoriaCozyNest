@@ -138,7 +138,9 @@ export function evaluatePet(
   }
 
   if (cat === "collection" || cat === "farm") {
-    const speed = Math.ceil(score / 3); // 每 3 点资质 = 1% 速度
+    // 采集每 3 点资质 = 1% 速度；浇水 / 种植每 6 点 = 1%（朋友的勘误，原实现两者都按 3）。
+    const divisor = cat === "farm" ? 6 : 3;
+    const speed = Math.ceil(score / divisor);
     let v = speed;
     if (talent) {
       if (talent.kind === "double" || talent.kind === "return") {

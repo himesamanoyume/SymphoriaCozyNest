@@ -951,42 +951,42 @@ test("闪光因子的 4 颗星不会撑出因子图标", async ({ page }) => {
   expect(await fits(noteIcon)).toBe(true);
 });
 
-test("精确单段：莉莉普攻拆成 confirmed 命中，西芙莉雅 233% 仍是正文合计", async ({ page }) => {
+test("本地段：西芙莉雅 233% 拆成三段，条件变体不混入", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/builds");
   await expect(page.locator(".member-card").first()).toBeVisible();
 
-  // 西芙莉雅：233% 正文合计保留；confirmed 的下落攻击作为原生单段出现
+  // 疾风之箭：正文 233% 作参考父行，紧跟本地三段；重击拆成 50.4%×2。
   const sif = page.locator(".skill-block").filter({ hasText: "疾风之箭" });
   await expect(sif).toContainText("233%");
-  await expect(sif).toContainText("原生");
-  await expect(sif).toContainText("下落攻击");
+  await expect(sif).toContainText("普攻 第一段");
+  await expect(sif).toContainText("普攻 第三段");
+  await expect(sif).toContainText("重击 第一/二击");
 
+  // 穿流之舞：取基础段 4×42%，不混入 60 层变体。
   const star = page.locator(".skill-block").filter({ hasText: "穿流之舞" });
-  await expect(star).toContainText("第一段 第一击");
-  await expect(star).toContainText("第二段 第一击");
-  await expect(star).not.toContainText("E技能");
+  await expect(star).toContainText("星鸣技 第一击");
+  await expect(star).toContainText("星鸣技 第四击");
+  await expect(star).not.toContainText("68.25%");
 
-  const pickHero = async (name: string) => {
-    await page.locator(".build-left .member-card .cbx-display").first().click();
-    await page.locator(".build-left .member-card .cbx-input").fill(name);
-    await page.locator(".cbx-panel .cbx-option").first().click();
-    await page.waitForTimeout(300);
-  };
+  // 烈风回旋斩：420% 拆成 6 击，4200% / 1680% 这类条件变体不出现。
+  const ultimate = page.locator(".skill-block").filter({ hasText: "烈风回旋" });
+  await expect(ultimate).toContainText("星决技 第六击");
+  await expect(ultimate).not.toContainText("4200%");
 
-  // 莉莉：五段普攻的 confirmed 组带命中次数，可以直接加入输出轴
-  await pickHero("莉莉");
-  const lily = page.locator(".skill-block").filter({ hasText: "皇家枪术" });
-  await expect(lily).toContainText("原生");
-  await expect(lily).toContainText("×5");
+  // 余音之痕：极限反击 16.8% 不再丢失。
+  const echo = page.locator(".skill-block").filter({ hasText: "余音之痕" });
+  await expect(echo).toContainText("极限反击");
+  await expect(echo).toContainText("16.8%");
 
+  // 本地段同样可以加进输出轴。
   await page.locator(".axis-dock .axis-add-tab .cbx-display").click();
-  await page.locator(".axis-dock .axis-add-tab .cbx-input").fill("原生");
-  const fiveHits = page.locator(".cbx-panel .cbx-option").filter({ hasText: "×5" }).first();
-  await expect(fiveHits).toBeVisible();
-  await fiveHits.click();
+  await page.locator(".axis-dock .axis-add-tab .cbx-input").fill("普攻 第一段");
+  const option = page.locator(".cbx-panel .cbx-option").filter({ hasText: "普攻 第一段" }).first();
+  await expect(option).toBeVisible();
+  await option.click();
   await expect(page.locator(".axis-result-row")).toHaveCount(1);
-  await expect(page.locator(".axis-result-row").first()).toContainText("原生");
+  await expect(page.locator(".axis-result-row").first()).toContainText("普攻 第一段");
 });
 
 test("旧版存下的「首列 + 末列」布局读回后自动摊平", async ({ page }) => {

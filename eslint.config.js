@@ -4,7 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 
 export default tseslint.config(
-  { ignores: ["dist", "node_modules", "public", "coverage", ".agent-trash"] },
+  { ignores: ["dist", "node_modules", "public", "coverage", ".agent-trash", "tmp"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

@@ -154,7 +154,7 @@ export default function Overview({ world }: Props) {
               加工：<code>资质 ÷ (1 − 资质/100)</code>
             </li>
             <li>
-              采集 / 耕作：<code>ceil(资质 ÷ 3) % 速度</code>
+              采集：<code>ceil(资质 ÷ 3) % 速度</code>；浇水 / 种植：<code>ceil(资质 ÷ 6) % 速度</code>
             </li>
             <li>
               孵化：<code>直接减秒</code>

@@ -1,0 +1,757 @@
+-- One read-only exporter for the data the site needs: skills, equipment, 濂囨尝.
+-- Every table is listed in TABLES with a row kind; adding a table on a game
+-- update means adding one line here. No scene objects, no setters.
+local mod = { manages_status = true }
+local VERSION = "3.0.0"
+local NS = "Azur.Gameplay.Table"
+local EMPTY = {}
+local TABLES = {
+  { name = "TDSkillsubEleValueTable", stem = "skill-element-values", kind = "element-values",
+    header = "rowId\tskillId\telementId\tlevel\toverrideDuration\tparameterStatus\tparameters\telementName\tdescribe\tdamageElementalType\ttypes" },
+  { name = "TDSkillTable", stem = "skill", kind = "flat" },
+  { name = "TDSkillLevelTable", stem = "skill-levels", kind = "skill-levels",
+    header = "rowId\tskillId\tsubSkillId\tlevel\tcoolDown\tspCost\tdisplayStatus\tdisplayValues..." },
+  -- 鍏冪礌閰嶇疆瀵硅薄鐨勫叏閮ㄥ瓧娈碉紙鍙嶅皠鏋氫妇 getter锛夈€傚厓绱犺〃琛屾湰韬病鏈夊睘鎬?鍒嗙粍淇℃伅锛?
+  -- 涓€娆℃€ф妸閰嶇疆瀵硅薄 dump 骞插噣锛岄伩鍏嶄互鍚庝负浜嗘煇涓瓧娈靛啀璺戜竴杞鍑恒€?
+  { name = "TDSkillsubEleValueTable", stem = "element-config", kind = "element-config",
+    header = "rowId\telementId\tfields" },
+  { name = "TDAccessoryLevelTable", stem = "accessory-level", kind = "flat" },
+  { name = "TDAccessorySkillEntryTable", stem = "accessory-entry", kind = "flat" },
+  { name = "TDWeaponLevelTable", stem = "weapon-level", kind = "flat" },
+  { name = "TDWeaponValueTable", stem = "weapon-value", kind = "flat" },
+  { name = "TDHeroClothingTable", stem = "hero-clothing", kind = "flat" },
+  { name = "TDIconographyLevelTable", stem = "iconography-level", kind = "flat" },
+  { name = "TDSoulessenceLevelTable", stem = "soulessence-level", kind = "flat" },
+  { name = "TDSoulessenceValueTable", stem = "soulessence-value", kind = "flat" },
+  { name = "TDTemplateValueTable", stem = "template-value", kind = "flat" },
+  { name = "TDTemplateHeroTable", stem = "template-hero", kind = "flat" },
+  { name = "TDTemplateHerolevelTable", stem = "template-hero-level", kind = "flat" },
+  { name = "TDHeroLevelTable", stem = "hero-level", kind = "flat" },
+  { name = "TDHeroGradeTable", stem = "hero-grade", kind = "flat" },
+  { name = "TDHeroRankTable", stem = "hero-rank", kind = "flat" },
+  { name = "TDPetSkillTable", stem = "pet-skill", kind = "flat" },
+  { name = "TDPetLevelTable", stem = "pet-level", kind = "flat" },
+  { name = "TDPetAttrlevelTable", stem = "pet-attr-level", kind = "flat" },
+  { name = "TDPetSkillTypeTable", stem = "pet-skill-type", kind = "flat" },
+  { name = "TDPetLevelDecayTable", stem = "pet-level-decay", kind = "flat" },
+  { name = "TDPetAttributeinheritanceTable", stem = "pet-attr-inherit", kind = "flat" },
+  { name = "TDHeropetInterimGroupTable", stem = "heropet-group", kind = "flat" },
+  { name = "TDKiboDuelAreaLevelTable", stem = "kibo-area-level", kind = "flat" },
+  { name = "TDKiboDuelNpcLevelGroupTable", stem = "kibo-npc-group", kind = "flat" },
+  -- 2.2.1 鑷姩鍙戠幇纭瀛樺湪鐨勮澶囧畾涔夎〃锛涘啓杩涙竻鍗曞悗涓嬫杩愯涓嶅啀渚濊禆鍙戠幇椤哄簭銆?
+  { name = "TDAccessoryTable", stem = "accessory", kind = "flat" },
+  { name = "TDAccessoryMainTable", stem = "accessoryMain", kind = "flat" },
+  { name = "TDAccessorySubTable", stem = "accessorySub", kind = "flat" },
+  { name = "TDAccessorySubParameterTable", stem = "accessorySubParameter", kind = "flat" },
+  { name = "TDAccessorySetTable", stem = "accessorySet", kind = "flat" },
+  { name = "TDAccessoryQualityTable", stem = "accessoryQuality", kind = "flat" },
+  { name = "TDAccessoryUpgradeTable", stem = "accessoryUpgrade", kind = "flat" },
+}
+
+-- 鎸夊悕瀛楀彂鐜伴澶栫殑琛細瑁呭/濂囨尝鐨勫畾涔夎〃锛堢墿鍝併€佽瘝鏉°€佸睘鎬э級涓嶅湪涓婇潰鐨勫浐瀹氭竻鍗曢噷锛?
+-- 闈犺繖缁勫叧閿瘝浠庡叏閮ㄨ〃绠＄悊鍣ㄩ噷鎸戯紝閬垮厤姣忔鐚滆〃鍚嶃€?
+local DISCOVER_TOKENS = { "Item", "Accessory", "Weapon", "Equip", "Clothing", "Soul", "Kibo", "Pet" }
+local DISCOVER_SKIP = { "Enumerator", "BaseTable", "MetaData", "TableKey", "TableData", "Level", "Skill" }
+local DISCOVER_MAX = 40
+
+local PAGE_ROWS = 256
+local ROWS_PER_TICK = 6
+local MAX_ITEMS = 40
+local MAX_ERRORS_SHOWN = 24
+local MAX_PAGE_BYTES = 1024 * 1024
+
+local function invoke(g, target, name, signature, ...)
+  return g.invoke(target, name, signature, ...)
+end
+
+local function read(g, target, name)
+  return invoke(g, target, name, EMPTY)
+end
+
+local function integer(value)
+  assert(math.type(value) == "integer", "expected integer, got " .. type(value))
+  return value
+end
+
+local function escape(text)
+  return (tostring(text):gsub("[\\\t\r\n]", { ["\\"] = "\\\\", ["\t"] = "\\t", ["\r"] = "\\r", ["\n"] = "\\n" }))
+end
+
+local function add(out, text)
+  out[#out + 1] = tostring(text)
+end
+
+local function count(g, object)
+  local ok, value = pcall(read, g, object, "get_Length")
+  if not ok then value = read(g, object, "get_Count") end
+  local n = integer(value)
+  assert(n >= 0, "negative count")
+  return n
+end
+
+local methodCache, fieldCache = {}, {}
+
+local function classOf(g, value)
+  local ok, class = pcall(g.typeof, value)
+  if ok then return class end
+  return nil
+end
+
+local function methodsOf(g, value)
+  local class = classOf(g, value)
+  if not class then return nil end
+  local key = tostring(class)
+  if methodCache[key] ~= nil then return methodCache[key] or nil end
+  local ok, list = pcall(g.methods, class)
+  if ok and type(list) == "table" then
+    methodCache[key] = list
+    return list
+  end
+  methodCache[key] = false
+  return nil
+end
+
+local function fieldsOf(g, value)
+  local class = classOf(g, value)
+  if not class then return nil end
+  local key = tostring(class)
+  if fieldCache[key] ~= nil then return fieldCache[key] or nil end
+  local ok, list = pcall(g.fields, class)
+  if ok and type(list) == "table" then
+    fieldCache[key] = list
+    return list
+  end
+  fieldCache[key] = false
+  return nil
+end
+
+local function hasMethod(g, object, name, nargs)
+  local list = methodsOf(g, object)
+  if not list then return false end
+  for _, m in ipairs(list) do
+    if m.name == name and #m.params == nargs then return true end
+  end
+  return false
+end
+
+-- Dictionaries carry their real keys; never treat them as positional arrays.
+local function dictPairs(g, dict, size)
+  local entries = assert(read(g, dict, "GetEnumerator"), "dictionary enumerator missing")
+  local keys, values = {}, {}
+  for _ = 1, size do
+    assert(read(g, entries, "MoveNext") == true, "dictionary ended before Count")
+    local item = assert(read(g, entries, "get_Current"), "dictionary entry missing")
+    local key = integer(read(g, item, "get_Key"))
+    assert(values[key] == nil, "duplicate dictionary key: " .. key)
+    keys[#keys + 1] = key
+    values[key] = read(g, item, "get_Value")
+  end
+  assert(read(g, entries, "MoveNext") == false, "dictionary exceeded Count")
+  return keys, values
+end
+
+local function dictPairsByKeys(g, dict, size)
+  local collection = assert(read(g, dict, "get_Keys"), "dictionary keys missing")
+  local entries = assert(read(g, collection, "GetEnumerator"), "dictionary key enumerator missing")
+  local keys, values = {}, {}
+  for _ = 1, size do
+    assert(read(g, entries, "MoveNext") == true, "dictionary keys ended before Count")
+    local key = integer(read(g, entries, "get_Current"))
+    assert(values[key] == nil, "duplicate dictionary key: " .. key)
+    keys[#keys + 1] = key
+    values[key] = invoke(g, dict, "get_Item", { "System.Int32" }, key)
+  end
+  assert(read(g, entries, "MoveNext") == false, "dictionary keys exceeded Count")
+  return keys, values
+end
+
+local function parameterText(g, row)
+  local dict = read(g, row, "get_valueParam")
+  if dict == nil then return "NULL", "" end
+  local size = count(g, dict)
+  assert(size <= MAX_ITEMS, "parameter count exceeds limit: " .. size)
+  if size == 0 then return "EMPTY", "" end
+  local ok, keys, values = pcall(dictPairs, g, dict, size)
+  if not ok then
+    local first = tostring(keys)
+    ok, keys, values = pcall(dictPairsByKeys, g, dict, size)
+    if not ok then error(tostring(dict) .. " pairs: " .. first .. "; keys: " .. tostring(keys)) end
+  end
+  table.sort(keys)
+  for i, key in ipairs(keys) do keys[i] = tostring(key) .. "=" .. escape(values[key]) end
+  return "OK", table.concat(keys, ";")
+end
+
+local function displayText(g, row)
+  local values = read(g, row, "get_value")
+  if values == nil then return "NULL", "" end
+  local size = count(g, values)
+  assert(size <= MAX_ITEMS, "display count exceeds limit: " .. size)
+  local out = {}
+  for i = 0, size - 1 do out[i + 1] = escape(invoke(g, values, "get_Item", { "System.Int32" }, i)) end
+  return (size == 0 and "EMPTY" or "OK"), table.concat(out, "\t")
+end
+
+-- Numbers, strings, bools, scalar lists and scalar dictionaries become text;
+-- anything deeper is recorded by class name so a later pass can decide.
+local function flatten(g, value, depth)
+  local kind = type(value)
+  if kind == "string" then return escape(value) end
+  if kind == "number" or kind == "boolean" then return tostring(value) end
+  if kind ~= "userdata" and kind ~= "table" then return "<" .. kind .. ">" end
+
+  local okValue, text = pcall(read, g, value, "get_value")
+  if okValue and type(text) == "string" then return escape(text) end
+
+  local okCount, size = pcall(count, g, value)
+  if okCount and size <= MAX_ITEMS then
+    if hasMethod(g, value, "ContainsKey", 1) then
+      local ok, keys, values = pcall(dictPairs, g, value, size)
+      if ok then
+        local parts = {}
+        for i, key in ipairs(keys) do parts[i] = tostring(key) .. "=" .. escape(values[key]) end
+        return "{" .. table.concat(parts, ",") .. "}"
+      end
+    elseif hasMethod(g, value, "get_Item", 1) then
+      local items = {}
+      for i = 0, size - 1 do
+        local okItem, item = pcall(invoke, g, value, "get_Item", { "System.Int32" }, i)
+        if not okItem then item = invoke(g, value, "get_Item", { "System.Int32" }, i) end
+        items[#items + 1] = depth >= 2 and "<item>" or flatten(g, item, depth + 1)
+      end
+      return "[" .. table.concat(items, "|") .. "]"
+    end
+  elseif okCount then
+    return "<" .. tostring(value) .. ":" .. tostring(size) .. ">"
+  end
+  return "<" .. tostring(value) .. ">"
+end
+
+-- 鍙€夊垪锛氬瓧娈典笉瀛樺湪鏃惰繑鍥炵┖涓诧紝鑰屼笉鏄鏁磋澶辫触锛堣〃琛屽瓧娈甸殢鐗堟湰鍙樺寲锛夈€?
+local function optional(g, row, name)
+  local ok, value = pcall(read, g, row, name)
+  if not ok or value == nil then return "" end
+  return flatten(g, value, 1)
+end
+
+local function flatRow(g, row, label)
+  -- 涓嶆槸姣忓紶琛ㄧ殑琛岄兘鏈?get_id锛坵eapon-level銆乭ero-clothing 灏辨病鏈夛級锛?
+  -- flat 琛屼竴寰嬬敤鏋氫妇鍒扮殑閿綋 rowId锛屼笉鍐嶅己姹?get_id銆?
+  local parts, seen = {}, {}
+  local fields = fieldsOf(g, row)
+  if fields then
+    for _, field in ipairs(fields) do
+      if not field.static and not seen[field.name] then
+        seen[field.name] = true
+        local ok, value = pcall(g.get, row, field.name)
+        if ok then parts[#parts + 1] = field.name .. "=" .. flatten(g, value, 1) end
+      end
+    end
+  end
+  local list = methodsOf(g, row)
+  if list then
+    local taken = 0
+    for _, m in ipairs(list) do
+      if #m.params == 0 and not m.static and m.name:sub(1, 4) == "get_" and not seen[m.name] then
+        taken = taken + 1
+        if taken > 80 then break end
+        local ok, value = pcall(read, g, row, m.name)
+        if ok then parts[#parts + 1] = m.name .. "=" .. flatten(g, value, 1) end
+      end
+    end
+  end
+  return escape(label) .. "\t" .. table.concat(parts, "\t")
+end
+
+local skillManagerClass = nil
+
+local function skillManager(g)
+  if skillManagerClass ~= nil then return skillManagerClass or nil end
+  local ok, class = pcall(g.find, "Lens.Gameplay.Modules.BigWorld", "SkillConfigManager")
+  if ok and class ~= nil then skillManagerClass = class; return class end
+  skillManagerClass = false
+  return nil
+end
+
+-- 鍏冪礌琛屾湰韬病鏈夊悕瀛楋紱鍚嶅瓧鍦ㄥ厓绱犻厤缃璞′笂锛岀敤 SkillConfigManager.GetElement 鍙栥€?
+local elementView = nil
+
+local function elementViewClass(g)
+  if elementView ~= nil then return elementView or nil end
+  local ok, class = pcall(g.find, "Azur.Core.MMap", "ConfigTDamageElementParams")
+  if ok and class ~= nil then elementView = class; return class end
+  elementView = false
+  return nil
+end
+
+-- 鍏冪礌閰嶇疆瀵硅薄鐨勫叏閮ㄥ瓧娈碉細鍙嶅皠鏋氫妇 getter锛屽€间竴寰?flatten銆?
+local function viewFields(g, view)
+  local parts, seen = {}, {}
+  local fields = fieldsOf(g, view)
+  if fields then
+    for _, field in ipairs(fields) do
+      if not field.static and not seen[field.name] then
+        seen[field.name] = true
+        local ok, value = pcall(g.get, view, field.name)
+        if ok then parts[#parts + 1] = field.name .. "=" .. flatten(g, value, 1) end
+      end
+    end
+  end
+  local list = methodsOf(g, view)
+  if list then
+    local taken = 0
+    for _, method in ipairs(list) do
+      if #method.params == 0 and not method.static and method.name:sub(1, 4) == "get_" and not seen[method.name] then
+        seen[method.name] = true
+        taken = taken + 1
+        if taken > 80 then break end
+        local ok, value = pcall(read, g, view, method.name)
+        if ok then parts[#parts + 1] = method.name .. "=" .. flatten(g, value, 1) end
+      end
+    end
+  end
+  return table.concat(parts, "\t")
+end
+
+local elementConfigCache = {}
+
+local function elementConfigRow(g, row, label)
+  local elementId = tostring(integer(read(g, row, "get_elementId")))
+  local cached = elementConfigCache[elementId]
+  if cached == nil then
+    cached = ""
+    local class = skillManager(g)
+    local viewClass = elementViewClass(g)
+    if class ~= nil and viewClass ~= nil then
+      local ok, wrapper = pcall(invoke, g, class, "GetElement", { "System.Int32" }, tonumber(elementId))
+      if ok and wrapper ~= nil then
+        local okOffset, offset = pcall(g.get, wrapper, "pointerOffset")
+        if okOffset and type(offset) == "number" then
+          local okNew, view = pcall(g.new, viewClass, {})
+          if okNew and view ~= nil and pcall(invoke, g, view, "set_pointerOffset", { "System.Int32" }, offset) then
+            cached = viewFields(g, view)
+          end
+        end
+      end
+    end
+    elementConfigCache[elementId] = cached
+  end
+  return escape(label) .. "\t" .. elementId .. "\t" .. cached
+end
+
+local function elementRow(g, row, label)
+  local ok, status, detail = pcall(parameterText, g, row)
+  if not ok then status, detail = "ERROR", ""; error(status) end
+  return table.concat({
+    escape(label),
+    tostring(integer(read(g, row, "get_skillId"))),
+    tostring(integer(read(g, row, "get_elementId"))),
+    tostring(integer(read(g, row, "get_level"))),
+    tostring(integer(read(g, row, "get_overrideDuration"))),
+    status,
+    detail,
+    optional(g, row, "get_elementName"),
+    optional(g, row, "get_describe"),
+    optional(g, row, "get_damageElementalType"),
+    optional(g, row, "get_types"),
+  }, "\t")
+end
+
+local function skillLevelRow(g, row, label)
+  local ok, status, detail = pcall(displayText, g, row)
+  if not ok then status, detail = "ERROR", ""; error(status) end
+  return table.concat({
+    escape(label),
+    tostring(integer(read(g, row, "get_skillId"))),
+    tostring(integer(read(g, row, "get_subSkillId"))),
+    tostring(integer(read(g, row, "get_level"))),
+    escape(read(g, row, "get_coolDown")),
+    escape(read(g, row, "get_spCost")),
+    status,
+    detail,
+  }, "\t")
+end
+
+local function rowText(g, job, rawKey, label)
+  local row = assert(invoke(g, job.class, "GetData", { job.key }, rawKey), "row missing")
+  if job.spec.kind == "element-config" then return elementConfigRow(g, row, label) end
+  if job.spec.kind == "element-values" then
+    assert(tostring(read(g, row, "get_id")) == tostring(label), "enumerated key does not match get_id")
+    return elementRow(g, row, label)
+  end
+  if job.spec.kind == "skill-levels" then
+    assert(tostring(read(g, row, "get_id")) == tostring(label), "enumerated key does not match get_id")
+    return skillLevelRow(g, row, label)
+  end
+  return flatRow(g, row, label)
+end
+
+local function problem(job, label, message)
+  job.errors = job.errors + 1
+  if #job.details < MAX_ERRORS_SHOWN then
+    job.details[#job.details + 1] = job.spec.stem .. " " .. tostring(label) .. ": "
+      .. tostring(message):gsub("[\r\n]", " "):sub(1, 480)
+  end
+end
+
+local function keyKind(g, instance)
+  for _, flag in ipairs({ { "m_KeyIsInt", "System.Int32" }, { "m_KeyIsLong", "System.Int64" },
+    { "m_KeyIsVString", "Azur.Core.MMap.VString" } }) do
+    local ok, value = pcall(g.get, instance, flag[1])
+    if ok and value == true then return flag[2] end
+  end
+  error("unknown key kind")
+end
+
+local function open(g, job)
+  job.class = assert(g.find(job.spec.ns or NS, job.spec.name), "class not found")
+  -- 琛ㄦ槸鎯版€цВ鏋愮殑锛歴_Instance 鍙兘杩樻病寤猴紝鍐嶇敤 GetInstance 鎷匡紙蹇呰鏃惰瀹冭В鏋愶級銆?
+  local instance = select(2, pcall(g.get, job.class, "s_Instance"))
+  if instance == nil then
+    for _, flag in ipairs({ false, true }) do
+      local ok, value = pcall(invoke, g, job.class, "GetInstance", { "System.Boolean" }, flag)
+      if ok and value ~= nil then instance = value; break end
+    end
+  end
+  job.instance = assert(instance, "table instance is not loaded")
+  job.key = keyKind(g, instance)
+  job.expected = integer(read(g, instance, "get_count"))
+  if job.expected == 0 then
+    -- 绌鸿〃鏄悎娉曠姸鎬侊紙鏈増鏌愪簺琛ㄥ氨鏄?0 琛岋級锛屼笉褰撲綔澶辫触銆?
+    job.empty = true
+    job.exhausted = true
+    return
+  end
+  job.enum = assert(read(g, instance, "GetKeysEnumerator"), "key enumerator missing")
+end
+
+local function page(ctx, job)
+  if #job.lines == 0 then return true end
+  local name = string.format("v%s-%s-%04d.tsv", VERSION, job.spec.stem, job.pages + 1)
+  local text = (job.spec.header or "rowId\tfields") .. "\n" .. table.concat(job.lines, "\n") .. "\n"
+  local ok, result = pcall(ctx.write_state, name, text)
+  if not ok or result == false then
+    problem(job, name, ok and "write_state returned false" or result)
+    return false
+  end
+  job.pages = job.pages + 1
+  job.written = job.written + #job.lines
+  job.lines, job.bytes = {}, 1
+  return true
+end
+
+local function keyLabel(g, job, key)
+  if job.key == "Azur.Core.MMap.VString" then
+    local label = read(g, key, "get_value")
+    assert(type(label) == "string" and label ~= "", "invalid VString key")
+    return label, key
+  end
+  return integer(key), key
+end
+
+local function collect(g, job)
+  local moved = read(g, job.enum, "MoveNext")
+  assert(type(moved) == "boolean", "MoveNext did not return a boolean")
+  if not moved then job.exhausted = true; return end
+  assert(job.seen < job.expected, "enumerator exceeded count")
+  job.seen = job.seen + 1
+  local label, key = keyLabel(g, job, read(g, job.enum, "get_Current"))
+  assert(not job.keys[label], "duplicate key: " .. tostring(label))
+  job.keys[label] = true
+  local ok, text = pcall(rowText, g, job, key, label)
+  if not ok then problem(job, label, text); return end
+  job.lines[#job.lines + 1] = text
+  job.bytes = job.bytes + #text + 1
+  job.decoded = job.decoded + 1
+end
+
+local function status(ctx, s, kind)
+  local out = { "SYM DATA EXPORT " .. VERSION, "SCOPE " .. tostring(s.scope or "all"), "STATUS " .. kind }
+  for _, line in ipairs(s.summary or {}) do
+    if line:find("PRELOAD") or line:find("INFO") then out[#out + 1] = line end
+  end
+  if s.discoverNote then out[#out + 1] = s.discoverNote end
+  if s.partialReason then out[#out + 1] = "PARTIAL_REASON " .. s.partialReason end
+  for _, job in ipairs(s.jobs) do
+    local result
+    if job.empty then
+      result = "EMPTY"
+    elseif job.exhausted and job.errors == 0 and job.written == job.expected then
+      result = "COMPLETE"
+    elseif job.spec.discovered then
+      -- 鑷姩鍙戠幇鐨勮〃鏄敖鍔涜€屼负锛氭病鍔犺浇/璇讳笉鍑烘潵涓嶇畻鏁磋疆澶辫触銆?
+      result = "SKIPPED"
+    else
+      result = "PARTIAL"
+    end
+    out[#out + 1] = string.format("TABLE %s %s expected=%d seen=%d written=%d pages=%d errors=%d",
+      job.spec.stem, result, job.expected or 0, job.seen, job.written, job.pages, job.errors)
+    for _, line in ipairs(job.details) do out[#out + 1] = "ERROR " .. line end
+  end
+  local ok, result = pcall(ctx.write_state, "export-" .. VERSION .. ".txt", table.concat(out, "\n") .. "\n")
+  return ok and result ~= false
+end
+
+local function newJob(spec)
+  return { spec = spec, seen = 0, written = 0, decoded = 0, pages = 0, errors = 0,
+    details = {}, keys = {}, lines = {}, bytes = 1 }
+end
+
+local function progress(ctx, s, job, suffix)
+  -- host.report 鍙啓鍐呭瓨锛坰tatus.json 鏈€澶氭瘡 500 ms 钀戒竴娆＄洏锛夛紝鎵€浠ユ瘡涓?tick 閮借兘鍒枫€?
+  local total = #s.jobs
+  local index = math.min(s.index, total)
+  ctx.report("running", string.format("%d/%d %s %d/%d%s", index, total,
+    job.spec.stem, job.seen, job.expected or 0, suffix or ""))
+end
+
+-- 鍚嶅瓧鍙戠幇锛氬厛鍒楀嚭鍏ㄩ儴琛ㄧ被鍚嶏紙涓€娆¤皟鐢級锛屽啀鎶婂懡涓殑绫婚€愪釜纭鏄笉鏄〃绠＄悊鍣ㄣ€?
+local function stemOf(name)
+  local stem = name:gsub("^TD", ""):gsub("Table$", "")
+  return stem:sub(1, 1):lower() .. stem:sub(2)
+end
+
+-- tostring(class) 鏄€屽懡鍚嶇┖闂?绫诲悕銆嶏紱g.find 瑕佸垎寮€浼犮€?
+local function splitName(full)
+  local ns, name = full:match("^(.*)%.([^%.]+)$")
+  if ns and name then return ns, name end
+  return NS, full
+end
+
+local function skippedName(name)
+  for _, token in ipairs(DISCOVER_SKIP) do
+    if name:find(token, 1, true) then return true end
+  end
+  return false
+end
+
+local function nameMatches(name)
+  for _, token in ipairs(DISCOVER_TOKENS) do
+    if name:find(token, 1, true) then return not skippedName(name) end
+  end
+  return false
+end
+
+local function taskDiscoverNames(g, s)
+  add(s.summary, "===== DISCOVER")
+  local ok, list = pcall(g.find_classes, "Table")
+  if not ok or type(list) ~= "table" then
+    add(s.summary, "  FIND_CLASSES_ERROR " .. tostring(list))
+    add(s.summary, "DISCOVER ERROR " .. tostring(list))
+    s.partial = true
+    s.partialReason = "discover: " .. tostring(list)
+    return
+  end
+  local known = {}
+  for _, job in ipairs(s.jobs) do known[job.spec.name] = true end
+  -- 鍙亶鍘嗕竴娆＄被鍚嶏紱鍐嶆寜鍏抽敭璇嶄紭鍏堢骇鎺掗槦锛岄伩鍏嶆妸 40 涓悕棰濈粰鍒版棤鍏崇殑琛ㄣ€?
+  local buckets = {}
+  for _, token in ipairs(DISCOVER_TOKENS) do buckets[token] = {} end
+  for _, class in ipairs(list) do
+    local full = tostring(class)
+    local ns, name = splitName(full)
+    if not known[name] and not skippedName(name) then
+      for _, token in ipairs(DISCOVER_TOKENS) do
+        if name:find(token, 1, true) then
+          buckets[token][#buckets[token] + 1] = { full = full, ns = ns, name = name, class = class }
+          break
+        end
+      end
+    end
+  end
+  s.pending = {}
+  for _, token in ipairs(DISCOVER_TOKENS) do
+    for _, entry in ipairs(buckets[token]) do s.pending[#s.pending + 1] = entry end
+  end
+  add(s.summary, "  classes=" .. tostring(#list) .. " candidates=" .. tostring(#s.pending))
+  add(s.summary, string.format("DISCOVER classes=%d candidates=%d", #list, #s.pending))
+  s.discoverNote = string.format("DISCOVER classes=%d candidates=%d", #list, #s.pending)
+  s.tasks[#s.tasks + 1] = { kind = "discoverCheck" }
+end
+
+local function taskDiscoverCheck(g, s)
+  local budget = 4
+  local added = 0
+  while budget > 0 and #s.pending > 0 do
+    local entry = table.remove(s.pending, 1)
+    budget = budget - 1
+    if #s.jobs >= #TABLES + DISCOVER_MAX then break end
+    if hasMethod(g, entry.class, "GetData", 1) and hasMethod(g, entry.class, "HasKey", 1) then
+      s.jobs[#s.jobs + 1] = newJob({
+        name = entry.name, ns = entry.ns, stem = stemOf(entry.name), kind = "flat", discovered = true,
+      })
+      added = added + 1
+      add(s.summary, "  + " .. entry.full)
+    end
+  end
+  if added > 0 then add(s.summary, "DISCOVER added " .. tostring(added)) end
+  if #s.pending > 0 and #s.jobs < #TABLES + DISCOVER_MAX then
+    s.tasks[#s.tasks + 1] = { kind = "discoverCheck" }
+  end
+end
+
+local function step(ctx, s)
+  local task = s.tasks and s.tasks[s.taskIndex]
+  if task then
+    s.taskIndex = s.taskIndex + 1
+    local ok, err = pcall(function()
+      if task.kind == "discoverNames" then taskDiscoverNames(ctx.game, s)
+      elseif task.kind == "discoverCheck" then taskDiscoverCheck(ctx.game, s) end
+    end)
+    if not ok then
+      s.partial = true
+      s.partialReason = "discover " .. tostring(err)
+      add(s.summary, "DISCOVER TASK_ERROR " .. tostring(err))
+    end
+    ctx.report("running", string.format("discovering tables (pending %d, added %d)",
+      #(s.pending or {}), math.max(0, #s.jobs - #TABLES)))
+    return
+  end
+
+  local job = s.jobs[s.index]
+  if not job then
+    local outcome = s.partial and "PARTIAL" or "COMPLETE"
+    status(ctx, s, outcome)
+    local complete, empty, partial, skipped = 0, 0, 0, 0
+    for _, job in ipairs(s.jobs) do
+      if job.empty then empty = empty + 1
+      elseif job.exhausted and job.errors == 0 and job.written == job.expected then complete = complete + 1
+      elseif job.spec.discovered then skipped = skipped + 1
+      else partial = partial + 1 end
+    end
+    ctx.report(outcome == "COMPLETE" and "active" or "failed",
+      string.format("%s: %d complete, %d empty, %d partially skipped, %d partial",
+        outcome, complete, empty, skipped, partial))
+    s.done = true
+    return
+  end
+  if not job.opened then
+    job.opened = true
+    local ok, err = pcall(open, ctx.game, job)
+    if not ok then problem(job, "open", err); job.stopped = true end
+    progress(ctx, s, job, job.stopped and " open failed" or "")
+    return
+  end
+  if #job.lines >= PAGE_ROWS or job.exhausted or job.stopped then
+    local flushed = page(ctx, job)
+    if not flushed or job.exhausted or job.stopped then
+      if not job.exhausted or job.seen ~= job.expected or job.written ~= job.expected or job.errors > 0 then
+        if job.spec.discovered then
+          add(s.summary, "SKIP discovered " .. job.spec.stem)
+        else
+          s.partial = true
+          s.partialReason = string.format("%s exhausted=%s seen=%d/%d written=%d/%d errors=%d",
+            job.spec.stem, tostring(job.exhausted), job.seen, job.expected or 0,
+            job.written, job.expected or 0, job.errors)
+        end
+      end
+      s.index = s.index + 1
+      status(ctx, s, "RUNNING")
+      if s.index <= #s.jobs then progress(ctx, s, s.jobs[s.index], "") end
+    end
+    return
+  end
+  local rowsBudget = (job.spec.kind == "element-config" or job.spec.kind == "element-values") and 20 or ROWS_PER_TICK
+  for _ = 1, rowsBudget do
+    local ok, err = pcall(collect, ctx.game, job)
+    if not ok then problem(job, "enumeration", err); job.stopped = true end
+    if job.stopped or job.exhausted or #job.lines >= PAGE_ROWS then break end
+  end
+  progress(ctx, s, job, job.errors > 0 and (" errors=" .. job.errors) or "")
+end
+
+local state
+local waitTicks = 0
+
+-- 鍙緷璧栬璁¤〃锛氳〃宸茶В鏋愬氨寮€宸ワ紝涓嶅啀瑕佹眰鐜╁绔欏湪寮€鏀句笘鐣岄噷銆?
+local READY_TABLE = "TDSkillLevelTable"
+
+local function tablesReady(g)
+  local okClass, class = pcall(g.find, NS, READY_TABLE)
+  if not okClass or class == nil then return false, "table class missing" end
+  local okInstance, instance = pcall(g.get, class, "s_Instance")
+  if not okInstance or instance == nil then return false, "table instance not loaded" end
+  local okCount, rows = pcall(read, g, instance, "get_count")
+  if not okCount then return false, "get_count failed: " .. tostring(rows) end
+  if math.type(rows) ~= "integer" or rows <= 0 then return false, "rows=" .. tostring(rows) end
+  return true, "rows=" .. tostring(rows)
+end
+
+-- 鍗′綇鏃剁敤锛氭妸 loader 鐨?world_ready 鏉′欢閫愭潯璇讳竴閬嶏紝鎸囧嚭鍝竴鏉′笉鎴愮珛銆?
+local function worldProbe(g)
+  local steps = {}
+  local function step(name, fn)
+    local ok, value = pcall(fn)
+    if ok then
+      steps[#steps + 1] = name .. "=" .. tostring(value)
+      return value
+    end
+    steps[#steps + 1] = name .. "=ERR(" .. tostring(value):gsub("[\r\n]", " "):sub(1, 80) .. ")"
+    return nil
+  end
+  local world = step("findAzurWorld", function() return g.find("Lens.Gameplay.Modules.Azur", "AzurWorld") end)
+  if world == nil then return table.concat(steps, " ") end
+  step("WorldCreated", function() return read(g, world, "get_WorldCreated") end)
+  local instance = step("Instance", function() return read(g, world, "get_Instance") end)
+  if instance ~= nil then step("inGame", function() return read(g, instance, "get_inGame") end) end
+  local manager = step("playerMgr", function() return read(g, world, "get_playerMgr") end)
+  if manager ~= nil then
+    step("myPlayerUnit", function() return read(g, manager, "get_myPlayerUnit") end)
+    local player = step("myPlayerData", function() return read(g, manager, "get_myPlayerData") end)
+    if player ~= nil then
+      step("mainControlEntityId", function() return read(g, player, "get_mainControlEntityId") end)
+    end
+  end
+  return table.concat(steps, " ")
+end
+
+function mod.on_start(ctx)
+  state = nil
+  waitTicks = 0
+  ctx.report("running", "waiting for design tables")
+end
+
+function mod.on_tick(ctx)
+  if state and state.done then return end
+  if not state then
+    local ready, how = tablesReady(ctx.game)
+    if not ready then
+      waitTicks = waitTicks + 1
+      if waitTicks % 10 == 0 then
+        local world = worldProbe(ctx.game)
+        pcall(ctx.write_state, "waiting.txt",
+          "STATUS WAITING\nTABLES " .. tostring(how) .. "\nWORLD " .. world .. "\n")
+        ctx.report("running", "waiting " .. tostring(waitTicks) .. " ticks: " .. tostring(how))
+      end
+      return
+    end
+    local scope = "all"
+    if type(ctx.setting) == "function" then
+      local ok, value = pcall(ctx.setting, "scope", "all")
+      if ok and type(value) == "string" and value ~= "" then scope = value end
+    end
+    local s = { jobs = {}, index = 1, summary = {}, scope = scope,
+      tasks = scope == "all" and { { kind = "discoverNames" } } or {}, taskIndex = 1 }
+    for _, spec in ipairs(TABLES) do
+      local wanted
+      if scope == "skills" then
+        wanted = spec.kind == "element-config" or spec.kind == "element-values"
+          or spec.kind == "skill-levels" or spec.stem == "skill"
+      else
+        wanted = true
+      end
+      if wanted then s.jobs[#s.jobs + 1] = newJob(spec) end
+    end
+    state = s
+    status(ctx, s, "RUNNING")
+    return
+  end
+  step(ctx, state)
+end
+
+function mod.on_stop()
+  state = nil
+  return true
+end
+
+return mod

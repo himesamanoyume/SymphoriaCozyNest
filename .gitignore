@@ -19,6 +19,7 @@ pnpm-debug.log*
 
 # local temp
 .tmp-*
+tmp
 
 # editor / os
 .vscode/*

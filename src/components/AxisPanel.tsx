@@ -379,12 +379,12 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     }
     return null;
   };
-  const options = useMemo(() => parsed.flatMap(skill => skill.damage.map(component => ({
+  const options = useMemo(() => parsed.flatMap(skill => skill.damage.filter(component => !component.reference).map(component => ({
     value: component.key,
     label: `${skill.title} · ${component.name} ${component.ratio}%${component.hits > 1 ? ` ×${component.hits}` : ""}`,
     icon: heroSkills?.skills.find(s => s.id === skill.id)?.icon ?? null,
-    hint: `${typeName(component.type)} · ${component.element} · ${component.native ? "原生单段" : "正文合计"}`,
-    keywords: `${skill.title} ${component.name} ${component.category} ${component.element}${component.native ? " 原生 精确 hit" : ""}`,
+    hint: `${typeName(component.type)} · ${component.element}`,
+    keywords: `${skill.title} ${component.name} ${component.category} ${component.element}`,
   }))), [parsed, heroSkills]);
 
   const makeSegment = (key: string, groupId: string | null): AxisSegmentState | null => {

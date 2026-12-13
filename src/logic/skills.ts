@@ -20,8 +20,14 @@ export interface DamageComponent {
   canCrit: boolean;
   sourceText: string;
   requiredMarks?: Record<string, number>;
-  /** true = Wiki 已核对的逐命中段；false/undefined = 正文合计段。 */
+  /** true = 已经拆成逐命中段；false/undefined = 正文合计段。 */
   native?: boolean;
+  /** true = 该类别已有原生逐段时，正文合计只作参考，不计入输出轴。 */
+  reference?: boolean;
+  /** 正文里最近的【标签】，用于把段挂回子动作（极限反击、精准防御…）。 */
+  tag?: string;
+  /** 本地段所属的参考父行 key（同一块内的子段合计等于父行倍率）。 */
+  block?: string;
   /** 原生段的动作标签（普攻/重击/…）与动作技能 id，供展示和校验。 */
   nativeAction?: string;
   nativeSkillId?: string;
@@ -66,6 +72,13 @@ function segmentName(desc: string, index: number, category: string): string {
   return category;
 }
 
+/** 伤害匹配所在的整句，用作悬停说明（只截一段百分比太没信息量）。 */
+function sentenceAt(desc: string, index: number): string {
+  const start = Math.max(desc.lastIndexOf("。", index), desc.lastIndexOf("\n", index));
+  const end = desc.indexOf("。", index);
+  return desc.slice(start < 0 ? 0 : start + 1, end < 0 ? desc.length : end).trim();
+}
+
 function elementsIn(text: string): string[] {
   const set = new Set<string>();
   let m: RegExpExecArray | null;
@@ -82,6 +95,13 @@ function categoryAt(desc: string, index: number, fallback: string): string {
   const all = [...head.matchAll(/【([^】]+)】/g)];
   const last = all.length ? all[all.length - 1][1] : "";
   return KNOWN_CATEGORIES.has(last) ? last : fallback;
+}
+
+/** 匹配位置前最近的【标签】（不限已知类别），用来把段挂回「极限反击」「精准防御」这类子动作。 */
+function tagAt(desc: string, index: number): string | undefined {
+  const head = desc.slice(0, index);
+  const all = [...head.matchAll(/【([^】]+)】/g)];
+  return all.length ? all[all.length - 1][1] : undefined;
 }
 
 function basisOf(word: string): DamageBasis {
@@ -136,8 +156,9 @@ export function parseSkill(
       element: els.length ? els.join("/") : "无",
       type: isTrue ? "true" : isOverload ? "overload" : "normal",
       category: categoryAt(desc, m.index, skill.kind),
+      tag: tagAt(desc, m.index),
       canCrit: !isTrue,
-      sourceText: desc.slice(m.index, m.index + m[0].length),
+      sourceText: sentenceAt(desc, m.index),
     });
     idx++;
   }

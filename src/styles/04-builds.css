@@ -283,6 +283,9 @@
 }
 
 .skill-block { margin-bottom: 12px; }
+.skill-block tr.is-reference td { opacity: 0.55; }
+.skill-block .ref-tag { margin-left: 6px; padding: 0 4px; border-radius: 3px; background: var(--border-soft); color: var(--fg-faint); font-size: 11px; }
+
 .skill-block:last-child { margin-bottom: 0; }
 .skill-head {
   display: flex;

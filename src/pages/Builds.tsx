@@ -45,7 +45,7 @@ import AxisResultList from "../components/AxisResultList";
 import DamageSteps from "../components/DamageSteps";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
-import { loadHeroDamage, nativeHitComponents, type HeroDamageData } from "../logic/heroDamage";
+import { buildSegments, loadHeroSegments, mergeSegments, type HeroSegmentBundle } from "../logic/heroSegments";
 import { recommendPetBuild } from "../logic/petRecommend";
 import AxisPanel from "../components/AxisPanel";
 import AxisShareSummary from "../components/AxisShareSummary";
@@ -104,7 +104,7 @@ export default function Builds() {
   const [petMap, setPetMap] = useState<PetSkillsMap | null>(null);
   const [petBuildData, setPetBuildData] = useState<PetBuildData | null>(null);
   const [soulData, setSoulData] = useState<SoulessenceData | null>(null);
-  const [heroDamage, setHeroDamage] = useState<HeroDamageData | null>(null);
+  const [heroSegments, setHeroSegments] = useState<HeroSegmentBundle | null>(null);
   const [enemies, setEnemies] = useState<Enemy[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
@@ -163,9 +163,9 @@ export default function Builds() {
 
   useEffect(() => {
     let alive = true;
-    loadHeroDamage()
-      .then((damage) => { if (alive) setHeroDamage(damage); })
-      .catch(() => { if (alive) setHeroDamage(null); });
+    loadHeroSegments()
+      .then((bundle) => { if (alive) setHeroSegments(bundle); })
+      .catch(() => { if (alive) setHeroSegments(null); });
     return () => { alive = false; };
   }, []);
 
@@ -270,16 +270,21 @@ export default function Builds() {
 
   const parsed: ParsedSkill[] = useMemo(() => {
     if (!heroSkills) return [];
+    const heroName = skillsMap?.[mainHeroId]?.name ?? "";
     return heroSkills.skills
       .map((skill) => {
         const rec = selectedSkillLevel(skill, mainSkillLevels);
         if (!rec) return null;
         const text = parseSkill(skill, rec.description, rec.level);
-        const native = nativeHitComponents(text, heroDamage, mainHeroId);
-        return native.length ? { ...text, damage: [...text.damage, ...native] } : text;
+        if (!heroSegments) return text;
+        // 逐段数值、段名与分组全部来自本地客户端元素表；
+        // 正文里的合计行标「参考」，紧跟它在这个技能里的真实段。
+        const segments = buildSegments(mainHeroId, skill.id, rec.level, text, heroSegments, heroName);
+        if (!segments.length) return text;
+        return { ...text, damage: mergeSegments(text, segments, heroSegments.attrs) };
       })
       .filter((x): x is ParsedSkill => !!x && (x.damage.length > 0 || x.heal.length > 0));
-  }, [heroSkills, mainSkillLevels, heroDamage, mainHeroId]);
+  }, [heroSkills, mainSkillLevels, heroSegments, mainHeroId, skillsMap]);
 
   const resolvedAxis = useMemo(() => axis.flatMap(segment => {
     for (const skill of parsed) {
@@ -961,7 +966,7 @@ export default function Builds() {
                   <span className="muted">{p.kind} · Lv{p.level}</span>
                 </div>
                 <p className="muted skill-dmg-note">
-                  「原生」行是 Wiki 已核对的逐命中段（2 位倍率）；同一技能里的正文段仍是整招合计，按整段计算。
+    
                 </p>
                 <div className="table-wrap">
                 <table className="dmg-table">
@@ -972,9 +977,10 @@ export default function Builds() {
                     {p.damage.map((d) => {
                       const r = computeDamage(d, stats?.totals ?? {}, team[active].level, targetFor(d), teamMods);
                       return (
-                        <tr key={d.key}>
+                        <tr key={d.key} className={d.reference ? "is-reference" : undefined}>
                           <td>
                             <Term tip={d.sourceText}>{d.name}</Term>
+                            {d.reference ? <span className="ref-tag">参考</span> : null}
                           </td>
                           <td>{d.ratio}%{d.hits > 1 ? ` ×${d.hits}` : ""}</td>
                           <td>
