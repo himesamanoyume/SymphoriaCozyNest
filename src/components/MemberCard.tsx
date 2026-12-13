@@ -330,7 +330,7 @@ export default function MemberCard({
                               {mains
                                 .map(
                                   (m) =>
-                                    `${m.name.replace(/%$/, "")} ${m.ratio ? `${(m.total / 100).toFixed(1)}%` : Math.round(m.total).toLocaleString("zh-CN")}`,
+                                    `${m.name.replace(/%$/, "")} ${m.ratio ? `${(m.total / 100).toFixed(2)}%` : Math.round(m.total).toLocaleString("zh-CN")}`,
                                 )
                                 .join(" · ")}
                               {eq.set ? ` · 套装 ${eq.set.name}` : ""}

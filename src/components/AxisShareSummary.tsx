@@ -11,7 +11,7 @@ const DIMENSIONS: { id: AxisShareDimension; label: string }[] = [
 ];
 
 const pct = (share: number) =>
-  share > 0 && share < 0.001 ? "<0.1%" : `${(share * 100).toFixed(1)}%`;
+  share > 0 && share < 0.0001 ? "<0.01%" : `${(share * 100).toFixed(2)}%`;
 
 interface Props {
   entries: AxisShareEntry[];

@@ -89,7 +89,7 @@ export function soulSubstatValue(item: SoulItem, level: number): { name: string;
   const sub = item.substat;
   if (!sub) return null;
   const value = sub.values[clampLevel(item, level) - 1] ?? 0;
-  if (sub.ratio) return { name: sub.name, text: `${(value / 100).toFixed(1)}%` };
+  if (sub.ratio) return { name: sub.name, text: `${(value / 100).toFixed(2)}%` };
   return { name: sub.name, text: `${Math.round(value).toLocaleString("zh-CN")}` };
 }
 

@@ -3,7 +3,7 @@ import type { DamageExplain } from "../logic/damageExplain";
 
 const fmt = (value: number, digits = 2) =>
   Number(value.toFixed(digits)).toLocaleString("zh-CN", { maximumFractionDigits: digits });
-const pct = (value: number) => `${fmt(value * 100, 1)}%`;
+const pct = (value: number) => `${fmt(value * 100, 2)}%`;
 
 /**
  * 「查看计算过程」：把 damage.ts 里每一步代入的数字按算式列出来，
