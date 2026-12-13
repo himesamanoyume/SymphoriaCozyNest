@@ -771,7 +771,7 @@ export default function Builds() {
           </Panel>
 
           <Panel title="输出轴 · 求最优解">
-            <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} heroSkills={heroSkills}
+            <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} heroSkills={heroSkills} heroId={team[active].heroId}
               onChange={setAxis} onGroups={setAxisGroups}
               onExport={exportAxis} onImport={openAxisImport}
               ioPanel={axisIoOpen && (
@@ -852,11 +852,6 @@ export default function Builds() {
                     type="button"
                     className={`solution-card${sol.rank === solutionRank ? " on" : ""}`}
                     onClick={() => applySolution(sol)}
-                    title={sol.team.map((m) => {
-                      const weapon = m.equipment[0] ? data?.equipment.find((e) => e.id === m.equipment[0]!.id)?.name : "";
-                      const soul = m.soul ? soulData?.items[m.soul.id]?.name : "";
-                      return `${heroName(m.heroId)}｜奇波 ${m.pet ? petMap[m.pet]?.name ?? m.pet : "无"}｜武器 ${weapon || "无"}｜灵子 ${soul || "无"}`;
-                    }).join("\n")}
                   >
                     <span className="solution-rank">#{sol.rank}</span>
                     <b>{Math.round(sol.score).toLocaleString("zh-CN")}</b>

@@ -17,6 +17,14 @@
 .axis-seg-hits { display: inline-flex; align-items: center; gap: 3px; font-size: 9px; color: var(--fg-faint); }
 .axis-seg-hits input { width: 34px; height: 18px; padding: 0 2px; border: 1px solid var(--border); border-radius: 4px; background: var(--card); color: var(--fg); font-size: 9px; text-align: right; }
 .axis-seg-hits-unit { color: var(--fg-faint); }
+/* 输出轴预设：保存时在原地弹一个名称输入，读取用紧凑下拉 */
+.axis-preset-save { display: inline-flex; align-items: center; gap: 4px; }
+.axis-preset-save input {
+  width: 120px; height: 22px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--card); color: var(--fg); font-size: 10.5px;
+}
+.axis-preset-pick { width: 132px; }
+.axis-preset-pick .cbx-label-text { font-size: 10.5px; }
 /* 结算行里的 ×N：单段伤害乘以命中人数 */
 .axis-result-hits { margin-left: 4px; font-size: 0.85em; font-style: normal; color: var(--accent); }
 .axis-mark { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px; border: 1px solid var(--border); border-radius: 99px; color: var(--fg-soft); }

@@ -463,7 +463,9 @@ test("两个伤害组挨着时，可以直接把段落在它们中间", async ({
   const group = async (indexes: number[]) => {
     // 行中间现在是命中输入框，点标题区选中这一段（点输入框会被当成操作控件）。
     for (const i of indexes) await segs.nth(i).locator(".axis-seg-main").click({ modifiers: ["Control"] });
-    await page.getByRole("button", { name: "编组所选" }).click();
+    // 工具栏不再有「编组所选」，改用右键菜单里的「新建组」。
+    await segs.nth(indexes[0]).locator(".axis-seg-main").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "新建组" }).click();
   };
   await group([0, 1]);
   await group([2, 3]);

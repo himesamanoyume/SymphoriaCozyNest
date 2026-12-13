@@ -5,6 +5,7 @@ import Combobox from './Combobox';
 import Term from './Term';
 import AxisSegmentRow from './AxisSegmentRow';
 import AxisToolbar from './AxisToolbar';
+import { findAxisPreset, listAxisPresets, saveAxisPreset } from '../stores/axisPresets';
 import { AxisGroupMenu, AxisPendingMenu, AxisTabMenu } from './AxisMenus';
 import { confirmAction } from '../ui/feedback';
 import { parseMarks } from '../logic/team';
@@ -33,6 +34,8 @@ interface Props {
   groups: AxisGroup[];
   parsed: ParsedSkill[];
   heroSkills?: HeroSkillsMap[string];
+  /** 当前主控角色：预设按角色存，换角色时只列本角色的。 */
+  heroId?: string;
   onChange: (segments: AxisSegmentState[]) => void;
   onGroups: (groups: AxisGroup[]) => void;
   onExport?: () => void;
@@ -67,7 +70,7 @@ interface GroupMenuState {
   touch?: boolean;
 }
 
-export default function AxisPanel({ segments, groups, parsed, heroSkills, onChange, onGroups, onExport, onImport, ioPanel, actions }: Props) {
+export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId, onChange, onGroups, onExport, onImport, ioPanel, actions }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -470,6 +473,26 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
       closeLongPressMenus();
     }
   };
+  // 输出轴预设：按角色存，保存后出现在工具栏的下拉里。
+  const [presets, setPresets] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    setPresets(heroId ? listAxisPresets(heroId).map((p) => ({ id: p.id, name: p.name })) : []);
+  }, [heroId, segments, groups]);
+
+  const savePreset = (name: string) => {
+    if (!heroId) return;
+    saveAxisPreset({ name, heroId, segments, groups });
+    setPresets(listAxisPresets(heroId).map((p) => ({ id: p.id, name: p.name })));
+  };
+
+  const loadPreset = (id: string) => {
+    const preset = findAxisPreset(id);
+    if (!preset) return;
+    onChange(preset.segments.map((segment) => ({ ...segment })));
+    onGroups(preset.groups.map((group) => ({ ...group })));
+    setSelected(new Set());
+  };
+
   const createGroup = (ids: string[]): AxisGroup | null => {
     const group: AxisGroup = { id: newId(), name: '伤害组', description: '', color: defaultColor(groups.length) };
     const next = groupSegmentsAtEarliest(segments, ids, group.id);
@@ -771,12 +794,10 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
 
   return <div className="axis-panel">
     <AxisToolbar
-      selectedCount={selected.size}
       segmentCount={segments.length}
-      onGroupSelected={() => {
-        if (!createGroup([...selected])) return;
-        setSelected(new Set());
-      }}
+      presets={presets}
+      onSavePreset={savePreset}
+      onLoadPreset={loadPreset}
       onClear={() => {
         if (!segments.length) return;
         void confirmAction({

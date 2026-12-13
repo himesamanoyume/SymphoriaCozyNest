@@ -92,9 +92,9 @@ export const DEFAULT_TARGET: TargetProfile = {
   resistance: 0,
   suppression: true,
   advantage: 0,
-  // 默认按「敌人全程处于破架势」计算：客户端只给了架势条长度，没有每段削韧值，
-  // 中间状态（破多久、几秒破一次）没法算。这给出的是伤害上限，界面上可以关掉。
-  broken: true,
+  // 默认不按破架势算；需要看「全程破架势」的上限时，在敌人栏打开那个开关。
+  // （客户端只给了架势条长度、没有每段削韧值，中间状态没法算。）
+  broken: false,
 };
 
 /** 元素克制层数 → 乘区（1 + 0.25 × 层数） */

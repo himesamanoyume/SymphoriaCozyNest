@@ -1,0 +1,49 @@
+import { createPersistentStore } from "./persist";
+import type { AxisGroup, AxisSegmentState } from "../logic/axis";
+
+/** 输出轴预设：按角色存档，切回来时直接套用段与组。 */
+export interface AxisPreset {
+  id: string;
+  name: string;
+  heroId: string;
+  segments: AxisSegmentState[];
+  groups: AxisGroup[];
+  savedAt: number;
+}
+
+export const axisPresetStore = createPersistentStore<AxisPreset[]>({
+  key: "symphoria.axis.presets.v1",
+  version: 1,
+  fallback: () => [],
+  validate: (value): value is AxisPreset[] => Array.isArray(value),
+});
+
+export function listAxisPresets(heroId: string): AxisPreset[] {
+  return axisPresetStore
+    .get()
+    .filter((preset) => preset.heroId === heroId)
+    .sort((a, b) => b.savedAt - a.savedAt);
+}
+
+/** 保存（同名同角色直接覆盖），返回这条预设。 */
+export function saveAxisPreset(preset: Omit<AxisPreset, "id" | "savedAt">): AxisPreset {
+  const name = preset.name.trim();
+  const now = Date.now();
+  const next: AxisPreset = {
+    ...preset,
+    name,
+    segments: preset.segments.map((segment) => ({ ...segment, consume: { ...segment.consume }, produce: { ...segment.produce } })),
+    groups: preset.groups.map((group) => ({ ...group })),
+    id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
+    savedAt: now,
+  };
+  axisPresetStore.set((prev) => {
+    const kept = prev.filter((item) => !(item.heroId === preset.heroId && item.name === name));
+    return [...kept, next];
+  });
+  return next;
+}
+
+export function findAxisPreset(id: string): AxisPreset | null {
+  return axisPresetStore.get().find((preset) => preset.id === id) ?? null;
+}

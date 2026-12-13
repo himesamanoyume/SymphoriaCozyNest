@@ -1,24 +1,69 @@
+import { useState } from "react";
+import Combobox from "./Combobox";
+
 interface Props {
-  selectedCount: number;
   segmentCount: number;
-  onGroupSelected: () => void;
+  presets: { id: string; name: string }[];
+  onSavePreset?: (name: string) => void;
+  onLoadPreset?: (id: string) => void;
   onClear: () => void;
   onExport?: () => void;
   onImport?: () => void;
 }
 
-export default function AxisToolbar({ selectedCount, segmentCount, onGroupSelected, onClear, onExport, onImport }: Props) {
+/** 输出轴工具栏：保存/读取预设、清空、导入导出。 */
+export default function AxisToolbar({ segmentCount, presets, onSavePreset, onLoadPreset, onClear, onExport, onImport }: Props) {
+  const [saving, setSaving] = useState(false);
+  const [name, setName] = useState("");
+
+  const commit = () => {
+    const trimmed = name.trim();
+    if (!trimmed || !onSavePreset) return;
+    onSavePreset(trimmed);
+    setName("");
+    setSaving(false);
+  };
+
   return (
     <div className="axis-tools">
-      <button
-        type="button"
-        className="axis-mini axis-group-selected"
-        disabled={!selectedCount}
-        title="先 Ctrl / ⌘ 点击选择伤害段，再把所选编成一组；新组落在最靠前的那一段的位置"
-        onClick={onGroupSelected}
-      >
-        编组所选
-      </button>
+      {saving ? (
+        <span className="axis-preset-save">
+          <input
+            autoFocus
+            value={name}
+            aria-label="预设名称"
+            placeholder="预设名称"
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commit();
+              if (e.key === "Escape") { setName(""); setSaving(false); }
+            }}
+          />
+          <button type="button" className="axis-mini" disabled={!name.trim()} onClick={commit}>保存</button>
+          <button type="button" className="axis-mini" onClick={() => { setName(""); setSaving(false); }}>取消</button>
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="axis-mini axis-preset-save-open"
+          disabled={!segmentCount || !onSavePreset}
+          title="把当前输出轴的段与组存成一个预设，之后可以一键读回"
+          onClick={() => setSaving(true)}
+        >
+          保存轴预设
+        </button>
+      )}
+      {presets.length > 0 && onLoadPreset && (
+        <Combobox
+          className="axis-preset-pick"
+          compact
+          value=""
+          ariaLabel="读取轴预设"
+          placeholder="读取预设"
+          options={presets.map((preset) => ({ value: preset.id, label: preset.name }))}
+          onChange={(id) => { if (id) onLoadPreset(id); }}
+        />
+      )}
       <button type="button" className="axis-mini axis-clear" disabled={!segmentCount} onClick={onClear}>
         清空轴
       </button>
