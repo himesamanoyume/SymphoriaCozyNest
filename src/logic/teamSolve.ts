@@ -5,6 +5,7 @@
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type StatBundle, type StatsResult } from "./stats";
 import { computeDamage, mergeTeamMods, type TeamMods, type TargetProfile } from "./damage";
+import { buffNameOf, grantedLayers } from "./stackPolicy";
 import type { DamageComponent } from "./skills";
 import type { PetBuild, PetBuildData } from "./petBuild";
 import { elementAdvantage } from "./damage";
@@ -86,8 +87,8 @@ export function parseBreakBonus(text: string): { damage: number; nonOverload: nu
     if (!s || !/架势|Break|破韧/.test(s)) continue;
     const hit = /受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s);
     if (!hit) continue;
-    const stack = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
-    const value = Number(hit[1]) * (stack ? Number(stack[1]) : 1);
+    // 只算一次触发给的层数（多数是 1 层），不按「至多 N 层」的上限乘。
+    const value = Number(hit[1]) * grantedLayers(s);
     if (/非超限/.test(s)) out.nonOverload += value;
     else out.damage += value;
   }
@@ -107,8 +108,8 @@ export function parseVulnerability(text: string): number {
     const hit = /(?:使|令|对)[^。]{0,12}(?:敌方|目标|敌人)[^。]{0,12}受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s)
       || /(?:敌方|目标|敌人)[^。]{0,12}受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s);
     if (!hit) continue;
-    const stack = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
-    total += Number(hit[1]) * (stack ? Number(stack[1]) : 1);
+    // 同上：只算一次触发给的层数。
+    total += Number(hit[1]) * grantedLayers(s);
   }
   return total;
 }
@@ -184,6 +185,15 @@ export function collectTeamContext(
   const markSources: MarkSource[] = [];
   // 未确认同名效果可叠加时，只计一次；重复奇波仍能分别放技能、产印记。
   const seenPetBuffs = new Set<string>();
+  // 具名增益（「获得「X」效果」）在配队里只生效一份：游戏里是刷新而不是叠加。
+  const appliedBuffNames = new Set<string>();
+  const claimBuff = (text: string): boolean => {
+    const name = buffNameOf(text);
+    if (!name) return true;
+    if (appliedBuffNames.has(name)) return false;
+    appliedBuffNames.add(name);
+    return true;
+  };
 
   // 每个角色自己能打出的伤害元素：「携带者造成X属性伤害后」这类条件要靠它判定。
   const damageElementCache = new Map<string, Set<string>>();
@@ -212,6 +222,11 @@ export function collectTeamContext(
       mods.overloadElement ??= {};
       mods.overloadElement[element] = (mods.overloadElement[element] || 0) + value;
       modEntries.push({ label, kind: "overloadElement", element, value, detail });
+    }
+    for (const [element, value] of Object.entries(m.vulnerabilityElement ?? {})) {
+      mods.vulnerabilityElement ??= {};
+      mods.vulnerabilityElement[element] = (mods.vulnerabilityElement[element] || 0) + value;
+      modEntries.push({ label, kind: "vulnerability", element, value, detail });
     }
   };
   const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>, skillLevel?: number) => {
@@ -242,12 +257,25 @@ export function collectTeamContext(
       for (const b of petTeamBuffs(pet, petOpts, setup)) {
         if (seenPetBuffs.has(b.title)) continue;
         seenPetBuffs.add(b.title);
+        if (!claimBuff(b.text)) continue;
         bundles.push({
           name: `${tag} · 奇波 ${b.source} · ${b.title}`,
           attributes: b.attributes,
           white: false,
           detail: b.text,
         });
+        if (b.vulnerability) {
+          const label = `${tag} · 奇波 ${b.source} · ${b.title}`;
+          if (b.vulnerability.all) {
+            mods.vulnerability = (mods.vulnerability ?? 0) + b.vulnerability.all;
+            modEntries.push({ label, kind: "vulnerability", value: b.vulnerability.all, detail: b.text });
+          }
+          for (const [element, value] of Object.entries(b.vulnerability.elements)) {
+            mods.vulnerabilityElement ??= {};
+            mods.vulnerabilityElement[element] = (mods.vulnerabilityElement[element] || 0) + value;
+            modEntries.push({ label, kind: "vulnerability", element, value, detail: b.text });
+          }
+        }
         if (!b.structured) mergeMods(parseTeamMods(b.text, petOpts), `${tag} · 奇波 ${b.source} · ${b.title}`, b.text);
       }
     }
@@ -261,8 +289,10 @@ export function collectTeamContext(
       // 璐璐卡的占位副本与具名天赋只差上限；其他占位技能只在原文完全一致时去重。
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
       mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level);
+      // 具名增益在配队里只生效一份：后来的同名来源不再计入属性/乘区（印记不受影响）。
+      const claim = claimBuff(desc);
       // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。
-      const breakBonus = parseBreakBonus(desc);
+      const breakBonus = claim ? parseBreakBonus(desc) : { damage: 0, nonOverload: 0 };
       if (breakBonus.damage) {
         mods.breakDamage = (mods.breakDamage ?? 0) + breakBonus.damage;
         modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakDamage", value: breakBonus.damage, detail: desc });
@@ -271,13 +301,14 @@ export function collectTeamContext(
         mods.breakNonOverload = (mods.breakNonOverload ?? 0) + breakBonus.nonOverload;
         modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakNonOverload", value: breakBonus.nonOverload, detail: desc });
       }
-      const vulnerability = parseVulnerability(desc);
+      const vulnerability = claim ? parseVulnerability(desc) : 0;
       if (vulnerability) {
         mods.vulnerability = (mods.vulnerability ?? 0) + vulnerability;
         modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "vulnerability", value: vulnerability, detail: desc });
       }
       if (mi === mainIndex || !TEAM_SCOPE.test(desc)) continue;
       // 队友技能里的「携带者造成X属性伤害后…」也要这个队友自己能触发才算。
+      if (!claim) continue;
       const teamDesc = filterTriggerableText(desc, damageElementsOf(m.heroId));
       if (!teamDesc.trim()) continue;
       const { attributes } = parseBuffText(teamDesc, opts);
@@ -310,6 +341,7 @@ export function collectTeamContext(
         // 只认「友方/全队」类描述；「自身」类套装效果不作用于主控
         if (!TEAM_SCOPE.test(teamText)) continue;
         if (!appliesTo(teamText, opts)) continue;
+        if (!claimBuff(eff.description)) continue;
         const attributes = { ...parseBuffText(teamText, opts).attributes, ...eff.attributes };
         if (mi === mainIndex) for (const id of Object.keys(eff.attributes)) delete attributes[id];
         if (Object.keys(attributes).length) {

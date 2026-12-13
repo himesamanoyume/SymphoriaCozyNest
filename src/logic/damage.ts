@@ -92,6 +92,9 @@ export const DEFAULT_TARGET: TargetProfile = {
   resistance: 0,
   suppression: true,
   advantage: 0,
+  // 默认按「敌人全程处于破架势」计算：客户端只给了架势条长度，没有每段削韧值，
+  // 中间状态（破多久、几秒破一次）没法算。这给出的是伤害上限，界面上可以关掉。
+  broken: true,
 };
 
 /** 元素克制层数 → 乘区（1 + 0.25 × 层数） */
@@ -127,6 +130,8 @@ export interface TeamMods {
   allElement?: number;
   /** 目标易伤：敌方受到的伤害提高 %（独立乘区，只有非真实伤害吃） */
   vulnerability?: number;
+  /** 目标易伤（按元素）：敌方「受到的火属性伤害提高 %」，与 vulnerability 相加 */
+  vulnerabilityElement?: Record<string, number>;
   /** Break：架势被破坏期间受到的伤害提高 %（所有伤害类型） */
   breakDamage?: number;
   /** Break：架势被破坏期间受到的非超限伤害提高 %（超限段不吃） */
@@ -150,6 +155,12 @@ export function mergeTeamMods(team?: TeamMods, self?: TeamMods): TeamMods {
     out.overloadElement = { ...(team.overloadElement ?? {}) };
     for (const [element, value] of Object.entries(self.overloadElement)) {
       out.overloadElement[element] = (out.overloadElement[element] || 0) + value;
+    }
+  }
+  if (self.vulnerabilityElement) {
+    out.vulnerabilityElement = { ...(team.vulnerabilityElement ?? {}) };
+    for (const [element, value] of Object.entries(self.vulnerabilityElement)) {
+      out.vulnerabilityElement[element] = (out.vulnerabilityElement[element] || 0) + value;
     }
   }
   return out;
@@ -279,8 +290,10 @@ export function damageScalars(
   const overloadValue = totals[ATTR_IDS.overload] || 0;
   const normalStrength = 1 + overloadValue / 4000;
   const overloadStrength = Math.max(1, 1 + overloadValue / 100);
-  // 目标易伤：敌方「受到的伤害提高 X%」，独立乘区（真实伤害不吃，与批量/着色器一致）
-  const vulnerabilityMul = Math.max(0, 1 + (mods.vulnerability || 0) / 100);
+  // 目标易伤：敌方「受到的伤害提高 X%」，独立乘区（真实伤害不吃，与批量/着色器一致）。
+  // 分元素的易伤（「受到的暗属性伤害提高」）只对该元素的段生效，与全属性易伤相加。
+  const vulnerabilityBase = (mods.vulnerability || 0) + (mods.vulnerabilityElement?.[component.element] || 0);
+  const vulnerabilityMul = Math.max(0, 1 + vulnerabilityBase / 100);
   // Break：架势被破坏期间。221（全伤害）来自面板与队伍，234（非超限）另有队伍来源。
   const broken = target.broken === true;
   const panelBreak = (totals["221"] || 0) / 100;

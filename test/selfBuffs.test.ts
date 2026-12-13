@@ -10,9 +10,10 @@ describe("主控自身技能增益", () => {
     expect(parseSelfBuffText("自身普攻伤害提高12%").attributes["125"]).toBe(1200);
   });
 
-  it("「可叠 N 层」也按层数放大", () => {
-    expect(parseSelfBuffText("自身造成的伤害提高1%，可叠9层").attributes["21"]).toBe(900);
-    expect(parseSelfBuffText("自身造成的伤害提高1%，至多可叠9层").attributes["21"]).toBe(900);
+  it("叠层默认只吃第一层", () => {
+    // 「可叠 N 层」要时间/条件才能叠满，配装口径按一次触发算。
+    expect(parseSelfBuffText("自身造成的伤害提高1%，可叠9层").attributes["21"]).toBe(100);
+    expect(parseSelfBuffText("自身造成的伤害提高1%，至多可叠9层").attributes["21"]).toBe(100);
   });
 
   it("红宝石的自身技能给暴击率与普攻增伤，且同名描述只算一次", () => {

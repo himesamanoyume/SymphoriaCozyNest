@@ -2,11 +2,13 @@
 // 只写结构（元素 id + 每级倍率），标签/窗口由 hero-damage.json 按元素 id 关联。
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pickVersion } from './pick-version.mjs';
 
 const dir = process.argv[2] ?? 'tmp/runtime-dump-2.3.2';
 const out = process.argv[3] ?? 'public/data/hero-damage-local.json';
 
-const files = readdirSync(dir).filter((f) => /skill-element-values-\d+\.tsv$/.test(f));
+const version = pickVersion(dir, process.argv[4]); // 默认取目录里最高的一批导出
+const files = readdirSync(dir).filter((f) => new RegExp(`^v${version}-skill-element-values-\\d+\\.tsv$`).test(f));
 if (!files.length) throw new Error(`no element rows in ${dir}`);
 
 const rows = [];

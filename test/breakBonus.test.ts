@@ -10,8 +10,8 @@ const overload = { ...normal, key: "o", name: "", label: "", sourceText: "", typ
 const truth = { ...normal, key: "t", name: "", label: "", sourceText: "", type: "true" as const };
 
 describe("Break 增伤", () => {
-  it("解析架势破坏期间的增伤与叠层", () => {
-    expect(parseBreakBonus("使敌方架势被破坏期间受到的非超限伤害提高10%，至多可叠加6层")).toEqual({ damage: 0, nonOverload: 60 });
+  it("解析架势破坏期间的增伤（叠层只算第一层）", () => {
+    expect(parseBreakBonus("使敌方架势被破坏期间受到的非超限伤害提高10%，至多可叠加6层")).toEqual({ damage: 0, nonOverload: 10 });
     expect(parseBreakBonus("目标架势被破坏期间受到的伤害提高15%")).toEqual({ damage: 15, nonOverload: 0 });
     expect(parseBreakBonus("命中敌方时造成100%攻击力伤害")).toEqual({ damage: 0, nonOverload: 0 });
   });

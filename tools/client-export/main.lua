@@ -2,7 +2,10 @@
 -- Every table is listed in TABLES with a row kind; adding a table on a game
 -- update means adding one line here. No scene objects, no setters.
 local mod = { manages_status = true }
-local VERSION = "3.0.0"
+-- 4.0.0：元素配置里 4 个嵌套键（baseEffectParams / formulaParams / baseIntParams /
+-- collectionDamageConfigs1）展开成「字段=值」，其余键仍按 3.0.0 的方式取标量；
+-- 表发现增加 Enemy / Monster / Hit 关键词，把敌人（弱点、架势）和命中相关的表一起推出来。
+local VERSION = "4.0.0"
 local NS = "Azur.Gameplay.Table"
 local EMPTY = {}
 local TABLES = {
@@ -50,7 +53,7 @@ local TABLES = {
 
 -- 鎸夊悕瀛楀彂鐜伴澶栫殑琛細瑁呭/濂囨尝鐨勫畾涔夎〃锛堢墿鍝併€佽瘝鏉°€佸睘鎬э級涓嶅湪涓婇潰鐨勫浐瀹氭竻鍗曢噷锛?
 -- 闈犺繖缁勫叧閿瘝浠庡叏閮ㄨ〃绠＄悊鍣ㄩ噷鎸戯紝閬垮厤姣忔鐚滆〃鍚嶃€?
-local DISCOVER_TOKENS = { "Item", "Accessory", "Weapon", "Equip", "Clothing", "Soul", "Kibo", "Pet" }
+local DISCOVER_TOKENS = { "Enemy", "Monster", "Hit", "Item", "Accessory", "Weapon", "Equip", "Clothing", "Soul", "Kibo", "Pet" }
 local DISCOVER_SKIP = { "Enumerator", "BaseTable", "MetaData", "TableKey", "TableData", "Level", "Skill" }
 local DISCOVER_MAX = 40
 
@@ -228,6 +231,108 @@ local function flatten(g, value, depth)
 end
 
 -- 鍙€夊垪锛氬瓧娈典笉瀛樺湪鏃惰繑鍥炵┖涓诧紝鑰屼笉鏄鏁磋澶辫触锛堣〃琛屽瓧娈甸殢鐗堟湰鍙樺寲锛夈€?
+-- v4：嵌套结构展开器。3.0.0 遇到对象只写 <类名>，等于没导出；
+-- 这里按「字段=值」展开到两层，并且展开过程有硬预算（最多读多少次），
+-- 免得某个大对象把一帧吃光。任何读取失败都退化成 <类名>，不影响整行。
+-- 键名不带 get_ 前缀：字段循环拿到的是 baseEffectParams，getter 循环拿到的是
+-- get_baseEffectParams，两种写法都要认。
+local DEEP_KEYS = {
+  baseEffectParams = true,
+  formulaParams = true,
+  baseIntParams = true,
+  collectionDamageConfigs1 = true,
+}
+
+local function deepKey(name)
+  local bare = name:sub(1, 4) == "get_" and name:sub(5) or name
+  return DEEP_KEYS[bare] == true
+end
+local DEEP_DEPTH = 2
+local DEEP_BUDGET = 40
+local DEEP_MEMBERS = 16
+
+-- 单个对象再奇怪也不能让整行失败：展开抛错就退回 <类名>。
+local detail
+
+local function deepText(g, name, value)
+  if not deepKey(name) then return flatten(g, value, 1) end
+  local ok, text = pcall(detail, g, value, DEEP_DEPTH, { left = DEEP_BUDGET })
+  if ok and type(text) == "string" then return text end
+  return "<" .. tostring(value) .. ">"
+end
+
+detail = function(g, value, depth, budget)
+  local kind = type(value)
+  if kind == "string" then return escape(value) end
+  if kind == "number" or kind == "boolean" then return tostring(value) end
+  if kind ~= "userdata" and kind ~= "table" then return "<" .. kind .. ">" end
+  if depth <= 0 or budget.left <= 0 then return "<" .. tostring(value) .. ">" end
+
+  local okValue, text = pcall(read, g, value, "get_value")
+  if okValue and type(text) == "string" then return escape(text) end
+
+  local okCount, size = pcall(count, g, value)
+  if okCount and size <= MAX_ITEMS then
+    if hasMethod(g, value, "ContainsKey", 1) then
+      local ok, keys, values = pcall(dictPairs, g, value, size)
+      if ok then
+        local parts = {}
+        for i, key in ipairs(keys) do
+          if budget.left <= 0 then break end
+          budget.left = budget.left - 1
+          parts[i] = tostring(key) .. "=" .. detail(g, values[key], depth - 1, budget)
+        end
+        return "{" .. table.concat(parts, ",") .. "}"
+      end
+    elseif hasMethod(g, value, "get_Item", 1) then
+      local items = {}
+      for i = 0, size - 1 do
+        if budget.left <= 0 then break end
+        budget.left = budget.left - 1
+        local okItem, item = pcall(invoke, g, value, "get_Item", { "System.Int32" }, i)
+        if not okItem then break end
+        items[#items + 1] = detail(g, item, depth - 1, budget)
+      end
+      return "[" .. table.concat(items, "|") .. "]"
+    end
+  end
+
+  local parts, seen, shown = {}, {}, 0
+  local fields = fieldsOf(g, value)
+  if fields then
+    for _, field in ipairs(fields) do
+      if shown >= DEEP_MEMBERS or budget.left <= 0 then break end
+      if not field.static and not seen[field.name] then
+        seen[field.name] = true
+        local ok, member = pcall(g.get, value, field.name)
+        if ok then
+          shown = shown + 1
+          budget.left = budget.left - 1
+          parts[#parts + 1] = field.name .. "=" .. detail(g, member, depth - 1, budget)
+        end
+      end
+    end
+  end
+  local list = methodsOf(g, value)
+  if list then
+    for _, method in ipairs(list) do
+      if shown >= DEEP_MEMBERS or budget.left <= 0 then break end
+      if #method.params == 0 and not method.static and method.name:sub(1, 4) == "get_"
+        and not seen[method.name] and not seen[method.name:sub(5)] then
+        seen[method.name] = true
+        local ok, member = pcall(read, g, value, method.name)
+        if ok then
+          shown = shown + 1
+          budget.left = budget.left - 1
+          parts[#parts + 1] = method.name .. "=" .. detail(g, member, depth - 1, budget)
+        end
+      end
+    end
+  end
+  if #parts == 0 then return "<" .. tostring(value) .. ">" end
+  return "(" .. table.concat(parts, ",") .. ")"
+end
+
 local function optional(g, row, name)
   local ok, value = pcall(read, g, row, name)
   if not ok or value == nil then return "" end
@@ -293,7 +398,9 @@ local function viewFields(g, view)
       if not field.static and not seen[field.name] then
         seen[field.name] = true
         local ok, value = pcall(g.get, view, field.name)
-        if ok then parts[#parts + 1] = field.name .. "=" .. flatten(g, value, 1) end
+        if ok then
+          parts[#parts + 1] = field.name .. "=" .. deepText(g, field.name, value)
+        end
       end
     end
   end
@@ -306,7 +413,9 @@ local function viewFields(g, view)
         taken = taken + 1
         if taken > 80 then break end
         local ok, value = pcall(read, g, view, method.name)
-        if ok then parts[#parts + 1] = method.name .. "=" .. flatten(g, value, 1) end
+        if ok then
+          parts[#parts + 1] = method.name .. "=" .. deepText(g, method.name, value)
+        end
       end
     end
   end
@@ -651,7 +760,7 @@ local function step(ctx, s)
     end
     return
   end
-  local rowsBudget = (job.spec.kind == "element-config" or job.spec.kind == "element-values") and 20 or ROWS_PER_TICK
+  local rowsBudget = (job.spec.kind == "element-config" or job.spec.kind == "element-values") and 6 or ROWS_PER_TICK
   for _ = 1, rowsBudget do
     local ok, err = pcall(collect, ctx.game, job)
     if not ok then problem(job, "enumeration", err); job.stopped = true end

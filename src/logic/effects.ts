@@ -1,4 +1,5 @@
 // 计算层只解释结构化效果；描述和出处属于数据，不用于推断效果。
+import { layersOf } from './stackPolicy';
 export type Recipient = {
   scope: 'self' | 'partner' | 'party' | 'main' | 'enemy';
   kind?: 'hero' | 'pet';
@@ -19,6 +20,7 @@ export type CombatEffect = {
   stackGroup?: string;
 } & (
   | { kind: 'attribute'; attribute: string; amount: EffectAmount }
+  | { kind: 'vulnerability'; amount: EffectAmount; element?: string }
   | { kind: 'damage' | 'heal' | 'shield'; basis: string; ratio: number; element?: string; hits?: number }
   | { kind: 'mark'; action: 'gain' | 'consume'; element: string; count: number }
 );
@@ -41,6 +43,15 @@ export interface EffectContext {
   sourceTotal: Record<string, number>;
 }
 
+/** 把 EffectAmount 落成具体数值；缩放属性缺数据时返回 null。 */
+function resolveAmount(amount: EffectAmount, ctx: EffectContext): number | null {
+  if (typeof amount === 'number') return amount;
+  const { base, cap, scale } = amount;
+  const stat = ctx[scale.basis][scale.attribute];
+  if (!Number.isFinite(stat)) return null;
+  return Math.min(cap ?? Infinity, base + stat / scale.per * scale.gain);
+}
+
 export function resolvedAttributes(source: EffectSource, ctx: EffectContext): Record<string, number> {
   const result: Record<string, number> = {};
   for (const e of source.effects) {
@@ -50,14 +61,27 @@ export function resolvedAttributes(source: EffectSource, ctx: EffectContext): Re
     if (scope === 'self' && !ctx.isSelf || scope === 'partner' && !ctx.isPartner || scope === 'main' && !ctx.isMain) continue;
     if (kind && kind !== ctx.targetKind) continue;
     if (elements && !elements.some(el => ctx.targetElements.includes(el))) continue;
-    let value = e.amount;
-    if (typeof value !== 'number') {
-      const { base, cap, scale } = value;
-      const stat = ctx[scale.basis][scale.attribute];
-      if (!Number.isFinite(stat)) continue;
-      value = Math.min(cap ?? Infinity, base + stat / scale.per * scale.gain);
-    }
-    result[e.attribute] = (result[e.attribute] ?? 0) + value * (e.maxStacks ?? 1);
+    const value = resolveAmount(e.amount, ctx);
+    if (value === null) continue;
+    result[e.attribute] = (result[e.attribute] ?? 0) + value * layersOf(e.maxStacks);
   }
   return result;
+}
+
+/**
+ * 敌方易伤：目标受到的伤害提高。
+ * 不分元素的进 all，写了元素的进 elements（按元素名），两者在伤害公式里相加。
+ */
+export function resolvedVulnerability(source: EffectSource, ctx: EffectContext): { all: number; elements: Record<string, number> } {
+  const out = { all: 0, elements: {} as Record<string, number> };
+  for (const e of source.effects) {
+    if (e.kind !== 'vulnerability') continue;
+    if (e.target.scope !== 'enemy') continue;
+    const value = resolveAmount(e.amount, ctx);
+    if (value === null) continue;
+    const total = value * layersOf(e.maxStacks);
+    if (e.element) out.elements[e.element] = (out.elements[e.element] ?? 0) + total;
+    else out.all += total;
+  }
+  return out;
 }

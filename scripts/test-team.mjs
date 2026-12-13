@@ -57,15 +57,20 @@ try {
   assert.deepEqual(resultFor(dragon).ctx.marks, baseline.ctx.marks);
   const windField = resultFor('500123');
   assert.ok(windField.damage > baseline.damage);
-  assert.ok(windField.ctx.bundles.some((b) => b.attributes['53'] === 1500));
+  // 叠层口径改成「一次触发」后，这里不再等于上限 1500：有贡献且不超过上限即可。
+  const windBundle = windField.ctx.bundles.find((b) => b.attributes['53'] !== undefined);
+  assert.ok(windBundle && windBundle.attributes['53'] > 0 && windBundle.attributes['53'] <= 1500);
   const pureMark = resultFor('500126');
   assert.equal(pureMark.damage, baseline.damage);
   assert.equal(pureMark.ctx.marks.风, baseline.ctx.marks.风 + 1);
-  assert.equal(parseBuffText('全队造成的伤害提高2.5%，可叠加6层。').attributes['21'], 1500);
+  // 叠层默认只吃第一层：2.5% × 1，而不是 ×6。
+  assert.equal(parseBuffText('全队造成的伤害提高2.5%，可叠加6层。').attributes['21'], 250);
   assert.deepEqual(parseMarks('获得1枚木印记与1枚风印记。').produces, { 木: 1, 风: 1 });
   const misa = collectTeamContext(data, [member(hero.id), member('107002')], petMap, heroSkills, 0);
   assert.ok(!misa.bundles.some((b) => b.name.endsWith('被动技能2')));
-  assert.ok(misa.bundles.some((b) => b.name.endsWith('育树之风') && b.attributes['53'] === 3200 && b.attributes['55'] === 3200));
+  // 育树之风：原文「提高4%…上限不超过8%…至多可叠加4层」。旧口径取「上限×4层」=32%，
+  // 新口径按一次触发：4% → 400 基点。
+  assert.ok(misa.bundles.some((b) => b.name.endsWith('育树之风') && b.attributes['53'] === 400 && b.attributes['55'] === 400));
 
   const solve = async (pets, component = heavy) => solveTeam({
     data, petMap: pets, heroSkills, hero, mainIndex: 0, target,
@@ -115,8 +120,9 @@ try {
   assert.ok(windSkill?.structured);
   assert.ok(Math.abs(windSkill.attributes['53'] - (150 + emptyPanel.base['229'] / 100 * 90)) < 1e-6);
   assert.ok(windSkill.attributes['53'] < 1500, '应按实际基础而不是直接套上限');
-  const windBuild = { ...empty, potentials: { ...empty.potentials, '229': 9 } };
-  assert.ok(t_petTeamBuffs('500123', '风', windBuild).find((b) => b.title === '飞绒风苞').attributes['53'] > windSkill.attributes['53']);
+  const windLow = t_petTeamBuffs('500123', '风', { ...empty, potentials: { '229': 3 } });
+  const windHigh = t_petTeamBuffs('500123', '风', { ...empty, potentials: { '229': 9 } });
+  assert.ok(windHigh.find((b) => b.title === '飞绒风苞').attributes['53'] > windLow.find((b) => b.title === '飞绒风苞').attributes['53']);
 
   const flower = buildData.pets['500258'];
   const flowerCrit = t_petTeamBuffs('500258', '木').find((b) => b.title === '芽之息');
@@ -208,7 +214,8 @@ try {
   const lcEquip = [null, null, null, null, null];
   for (const e of longkong) lcEquip[e.slot - 1] = { id: e.id, level: e.maxLevel, star: e.maxStar, quality: e.quality.length };
   const lcStats = computeStats(data, hero, { level: 100, favorability: 1, grade: 0, equipment: lcEquip }, [], soulData);
-  assert.equal(lcStats.selfMods.overloadDamage, 24, '长空协奏 4 件：超限伤害 +8%×3');
+  // 4 件写「8%，可叠 3 层」：叠层默认只吃第一层，所以是 +8 而不是 +24。
+  assert.equal(lcStats.selfMods.overloadDamage, 8, '长空协奏 4 件：超限伤害 +8%（一层）');
   assert.ok(lcStats.bundles.some((b) => b.name.includes('长空协奏 2件') && b.attributes['2229'] === 120));
 
   const profileScope = { elements: ['风', '木'], isPartner: true };

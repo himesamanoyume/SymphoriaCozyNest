@@ -1,4 +1,4 @@
-import type { PetBuild } from './logic/petBuild';
+import { DEFAULT_POTENTIAL_RANK, type PetBuild } from './logic/petBuild';
 import type { EquipChoice } from './logic/stats';
 import type { SoulChoice } from './logic/soulessence';
 import type { TrackedFacility } from './types';
@@ -40,7 +40,7 @@ export function petGoalFromBuild(build: PetBuild, totals: Record<string, number>
     level: String(build.level), shiny: build.shiny ? 'yes' : 'no', grades: {},
     stats: Object.fromEntries(statIds.filter(id => Number.isFinite(totals[id])).map(id => [id, String(id === '7' ? Number((totals[id] / 100).toFixed(2)) : Math.round(totals[id]))])),
     factors: [...[build.innate ?? ''], ...(build.shiny ? [build.shinyFactor ?? ''] : []), ...build.learned, ...Array<string>(8).fill('')].slice(0, 8),
-    potentials: Object.fromEntries(statIds.map(id => [id, String(build.potentials[id] ?? 3)])),
+    potentials: Object.fromEntries(statIds.map(id => [id, String(build.potentials[id] ?? DEFAULT_POTENTIAL_RANK)])),
   };
 }
 

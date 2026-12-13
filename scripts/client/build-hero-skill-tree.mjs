@@ -2,6 +2,7 @@
 // 只保留本地元素表覆盖到的角色前缀，避免把整张技能表搬进前端。
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pickVersion } from './pick-version.mjs';
 
 const dir = process.argv[2] ?? 'D:/SymphoriaLuaModLoader/state/sym.data.export';
 const out = process.argv[3] ?? 'public/data/hero-skill-tree.json';
@@ -10,13 +11,14 @@ const localPath = process.argv[4] ?? 'public/data/hero-damage-local.json';
 const local = JSON.parse(readFileSync(localPath, 'utf8')).skills ?? {};
 const prefixes = new Set(Object.keys(local).map((id) => id.slice(0, 6)));
 
-const wanted = readdirSync(dir).filter((f) => /^v[\d.]+-skill-\d+\.tsv$/.test(f) && !/skill-(element|level)/.test(f));
+const version = pickVersion(dir, process.argv[5]); // 默认取目录里最高的一批导出
+const wanted = readdirSync(dir).filter((f) => new RegExp(`^v${version}-skill-\\d+\\.tsv$`).test(f) && !/skill-(element|level)/.test(f));
 if (!wanted.length) throw new Error(`no skill table pages in ${dir} (looked for v*-skill-####.tsv)`);
 console.log('pages', wanted.length);
 
 const skills = {};
 const withLevels = new Set();
-for (const file of readdirSync(dir).filter((f) => /^v[\d.]+-skill-levels-\d+\.tsv$/.test(f))) {
+for (const file of readdirSync(dir).filter((f) => new RegExp(`^v${version}-skill-levels-\\d+\\.tsv$`).test(f))) {
   for (const line of readFileSync(path.join(dir, file), 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).slice(1)) {
     if (!line) continue;
     const cells = line.split('\t');

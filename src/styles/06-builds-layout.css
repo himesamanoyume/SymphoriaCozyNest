@@ -17,6 +17,12 @@
   border: 1px solid var(--border); background: var(--bg-soft); color: var(--fg-faint); cursor: pointer;
 }
 .enemy-presets button.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+/* 单个胶囊开关（全程破架势这类二态）：和上面 W1-26 那排同一套外观，点亮＝开启 */
+.pill-toggle {
+  font: inherit; font-size: 11.5px; height: 30px; padding: 0 12px; border-radius: 99px;
+  border: 1px solid var(--border); background: var(--bg-soft); color: var(--fg-faint); cursor: pointer;
+}
+.pill-toggle.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 
 /* ---------- 布局：右侧顶部三人行 ---------- */
 .team-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; align-items: stretch; }

@@ -334,12 +334,16 @@ export function computeStats(
       const self = parseSelfBuffText(e.description);
       const attributes = { ...self.attributes, ...e.attributes };
       for (const [kind, value] of Object.entries(self.mods) as [keyof TeamMods, number][]) {
-        if (kind === "overloadElement" || !value) continue;
+        if (kind === "overloadElement" || kind === "vulnerabilityElement" || !value) continue;
         selfMods[kind] = (selfMods[kind] || 0) + value;
       }
       for (const [element, value] of Object.entries(self.mods.overloadElement ?? {})) {
         selfMods.overloadElement ??= {};
         selfMods.overloadElement[element] = (selfMods.overloadElement[element] || 0) + value;
+      }
+      for (const [element, value] of Object.entries(self.mods.vulnerabilityElement ?? {})) {
+        selfMods.vulnerabilityElement ??= {};
+        selfMods.vulnerabilityElement[element] = (selfMods.vulnerabilityElement[element] || 0) + value;
       }
       pushBundle(`套装 · ${s.name} ${e.pieces}件`, attributes, false);
     }

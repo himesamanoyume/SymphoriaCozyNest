@@ -80,6 +80,11 @@ export function mutableFactors(data: PetBuildData, profile: PetProfile): FactorD
 
 export const factorFamily = (f: FactorDef) => f.name.split('·')[0];
 export const slotCount = 8;
+/**
+ * 潜能默认按满级（9 级 = S）算：六维里只有一维驱动辅助技能时，
+ * 用中间档（3 级 = 100%）会把这类技能的收益算小。界面上仍可逐维改回 1–9。
+ */
+export const DEFAULT_POTENTIAL_RANK = 9;
 export function defaultPetBuild(profile: PetProfile): PetBuild {
   return { level: profile.maxLevel ?? 100, potentials: {}, innate: null, shiny: false, shinyFactor: null, learned: [] };
 }
@@ -108,7 +113,7 @@ export function computePetPanel(data: PetBuildData, profile: PetProfile, build: 
   for (const a of profile.axes) {
     const raw = a.levels[level - 1];
     if (!Number.isFinite(raw)) continue;
-    const potential = a.potentials.find(([rank]) => rank === (build.potentials[a.id] ?? 3))?.[1];
+    const potential = a.potentials.find(([rank]) => rank === (build.potentials[a.id] ?? DEFAULT_POTENTIAL_RANK))?.[1];
     base[a.id] = potential === undefined ? raw : a.id === '7' ? raw + potential : raw * potential / 100;
   }
   // 源脉是满级固定值，先加在潜能后的基础值上，再参与百分比因子的换算。

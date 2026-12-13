@@ -4,10 +4,12 @@ import {
   selectedSkillLevel,
   loadLoadout,
   loadEnemies,
+  loadEnemyBreak,
   enemyDefense,
   enemyElements,
   PROFESSION_NAMES,
   type Enemy,
+  type EnemyBreak,
   type Equipment,
   type HeroData,
   type HeroSkillsMap,
@@ -108,6 +110,7 @@ export default function Builds() {
   const [soulData, setSoulData] = useState<SoulessenceData | null>(null);
   const [heroSegments, setHeroSegments] = useState<HeroSegmentBundle | null>(null);
   const [enemies, setEnemies] = useState<Enemy[]>([]);
+  const [enemyBreak, setEnemyBreak] = useState<Record<string, EnemyBreak>>({});
   const [err, setErr] = useState<string | null>(null);
 
   const [team, setTeam] = useState<Member[] | null>(null);
@@ -170,6 +173,15 @@ export default function Builds() {
     loadHeroSegments()
       .then((bundle) => { if (alive) setHeroSegments(bundle); })
       .catch(() => { if (alive) setHeroSegments(null); });
+    return () => { alive = false; };
+  }, []);
+
+  // 敌人架势条：缺这个文件不影响页面，只是不显示条长。
+  useEffect(() => {
+    let alive = true;
+    loadEnemyBreak()
+      .then((map) => { if (alive) setEnemyBreak(map); })
+      .catch(() => { if (alive) setEnemyBreak({}); });
     return () => { alive = false; };
   }, []);
 
@@ -310,6 +322,7 @@ export default function Builds() {
 
   const enemy = enemies.find((e) => e.id === enemyId) ?? null;
   const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
+  const enemyBreakInfo = enemy ? enemyBreak[enemy.id] : undefined;
   const targetKey = JSON.stringify([enemyId, enemyLevel, target]);
   const displayedResult = teamResult?.team === team && teamResult.axisKey === axisKey && teamResult.parsed === parsed && teamResult.targetKey === targetKey && teamResult.skillSelections === skillSelections
     ? teamResult : null;
@@ -674,14 +687,15 @@ export default function Builds() {
                   onChange={(e) => setEnemyLevel(Number(e.target.value))}
                 />
               </label>
-              <label className="chk">
-                <input
-                  type="checkbox"
-                  checked={target.broken ?? false}
-                  onChange={(e) => setTarget((t) => ({ ...t, broken: e.target.checked }))}
-                />
-                架势已破
-              </label>
+              <button
+                type="button"
+                className={`pill-toggle${target.broken ? " on" : ""}`}
+                aria-pressed={target.broken ?? false}
+                title="点亮：按敌人全程处于破架势计算（吃 221/234，伤害上限）；不点亮：完全不算破架势。客户端只给了架势条长度、没有每段削韧值，中间状态算不出来。"
+                onClick={() => setTarget((t) => ({ ...t, broken: !(t.broken ?? false) }))}
+              >
+                全程破架势
+              </button>
             </div>
 
             {enemy ? (
@@ -689,6 +703,17 @@ export default function Builds() {
                 <span>{enemy.category}</span>
                 <span>属性 {enemy.element}</span>
                 <span>防御 {Math.round(enemyDef)}</span>
+                {enemyBreakInfo && (
+                  <span
+                    title={
+                      enemyBreakInfo.canBreak && enemyBreakInfo.break > 0
+                        ? `架势条 ${enemyBreakInfo.break}（本地 TDEnemyTable）。只有条长，没有每段削韧值，所以不算「几刀破一次」`
+                        : "这只敌人不能破架势（本地 TDEnemyTable）"
+                    }
+                  >
+                    架势 {enemyBreakInfo.canBreak && enemyBreakInfo.break > 0 ? enemyBreakInfo.break : "不可破"}
+                  </span>
+                )}
                 <span>克制按输出轴各段的元素分别计算</span>
                 {enemy.world.length > 0 && (
                   <div className="enemy-presets">

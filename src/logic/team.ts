@@ -1,5 +1,6 @@
 // 旧资料的文本适配器；已迁移的奇波效果优先走结构化组件。
-import { resolvedAttributes, type EffectContext } from './effects';
+import { resolvedAttributes, resolvedVulnerability, type EffectContext } from './effects';
+import { buffNameOf, grantedLayers, layersOf } from './stackPolicy';
 import { petExtraEffects, petSkillEffects } from './petEffects';
 import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { CATEGORY_ATTR, type TeamMods } from './damage';
@@ -43,6 +44,8 @@ export interface TeamBuff {
   title: string;
   text: string;
   attributes: Record<string, number>;
+  /** 结构化效果里的敌方易伤：all = 全属性，elements = 指定元素（都是基点） */
+  vulnerability?: { all: number; elements: Record<string, number> };
   structured?: boolean;
 }
 
@@ -169,10 +172,9 @@ export function parseBuffText(
     if (!TEAM_SCOPE.test(s)) continue;
     if (!appliesTo(s, opts)) continue;
 
-    // 「上限不超过 X%」时取上限（满层假设）
-    const capMatch = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
+    // 叠层默认只吃第一层；「上限不超过 X%」是满层天花板，不再当实际值。
     const stackMatch = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
-    const stacks = stackMatch ? Number(stackMatch[1]) : 1;
+    const stacks = layersOf(stackMatch ? Number(stackMatch[1]) : undefined, grantedLayers(text, buffNameOf(s)));
 
     // 同一条句子里同一个属性只取一次（「每 100 点额外提高」和「上限」都是同一条属性的修饰）
     const local: Record<string, number> = {};
@@ -183,7 +185,7 @@ export function parseBuffText(
     let m: RegExpExecArray | null;
     const elemRe = /([火风地木冰水雷光暗]属性伤害(?:(?:和|与|、)[火风地木冰水雷光暗]属性伤害)*)提高\s*([\d.]+)\s*%/g;
     while ((m = elemRe.exec(s))) {
-      const value = (capMatch ? Number(capMatch[1]) : Number(m[2])) * stacks * 100;
+      const value = Number(m[2]) * stacks * 100;
       for (const el of m[1].matchAll(/([火风地木冰水雷光暗])属性伤害/g)) {
         put(ELEMENT_ATTR[el[1]], value);
       }
@@ -191,7 +193,7 @@ export function parseBuffText(
 
     const dmgRe = /造成的?伤害提高\s*([\d.]+)\s*%/g;
     while ((m = dmgRe.exec(s))) {
-      put("21", (capMatch ? Number(capMatch[1]) : Number(m[1])) * stacks * 100);
+      put("21", Number(m[1]) * stacks * 100);
     }
 
     const statRe =
@@ -200,7 +202,7 @@ export function parseBuffText(
       const name = m[1];
       const raw = Number(m[2]);
       const unit = m[3] || "";
-      const v = (capMatch ? Number(capMatch[1]) : raw) * stacks;
+      const v = raw * stacks;
 
       if (name === "超限强度") {
         // 「超限强度提高 X%」是百分比加成（1229），「提高 X 点」才是固定值（2229）
@@ -290,10 +292,9 @@ export function parseSelfBuffText(text: string): { attributes: Record<string, nu
     // 「奇波搭档」「受治疗角色」只作用于别人，不算到携带者身上。
     if (/奇波搭档|奇波造成|受治疗角色/.test(s)) continue;
 
-    const cap = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
     const stack = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
-    const n = stack ? Number(stack[1]) : 1;
-    const scaled = (x: number) => (cap ? Number(cap[1]) : x) * n;
+    const n = layersOf(stack ? Number(stack[1]) : undefined, grantedLayers(text, buffNameOf(s)));
+    const scaled = (x: number) => x * n;
 
     let m: RegExpExecArray | null;
     // 面板里的比率属性统一是「百分比 ×100」（与 parseBuffText / 装备同单位），
@@ -359,11 +360,19 @@ export function petTeamBuffs(
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
     const attributes = structured && explicit ? resolvedAttributes(explicit, effectContext)
       : (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts).attributes;
+    // 结构化效果里的「敌方受到 X 伤害提高」要走易伤通道，属性通道装不下。
+    const vulnerability = structured && explicit ? resolvedVulnerability(explicit, effectContext) : { all: 0, elements: {} };
+    const hasVulnerability = vulnerability.all !== 0 || Object.keys(vulnerability.elements).length > 0;
     // 只给独立乘区（如「光超限伤害提高」）而不落面板属性的效果也要列出来，
     // 否则它们既进不了增益列表，也永远不会被 mergeMods 计入。
     const scalarMod = !structured && TEAM_SCOPE.test(text) && appliesTo(text, opts) &&
       /超限伤害提高|全属性伤害提高/.test(text);
-    if (Object.keys(attributes).length || scalarMod) out.push({ source: pet.name, title, text, attributes, structured });
+    if (Object.keys(attributes).length || scalarMod || hasVulnerability) {
+      out.push({
+        source: pet.name, title, text, attributes, structured,
+        ...(hasVulnerability ? { vulnerability } : {}),
+      });
+    }
   };
 
   // 同一「家族」的因子（普通/优良/卓越）只取最高稀有度那一档

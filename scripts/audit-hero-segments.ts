@@ -56,6 +56,8 @@ for (const [heroId, hero] of Object.entries(skills)) {
     const merged = mergeSegments(text, found, bundle.attrs);
     for (const row of merged) {
       if (row.native || row.reference) continue;
+      // 印记超限 / 灼烧 / 真伤 是自成一体的机制行，本来就是正文数值，不算缺口。
+      if (row.type !== "normal" || /印记|灼烧|真伤|超限/.test(row.name)) continue;
       const key = `${row.category} · ${row.name}`;
       unmapped.set(key, (unmapped.get(key) ?? 0) + 1);
     }

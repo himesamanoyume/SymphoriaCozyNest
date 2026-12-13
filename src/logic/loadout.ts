@@ -168,6 +168,26 @@ export function loadEnemies(): Promise<Enemy[]> {
   return enemyPromise;
 }
 
+/** 本地 TDEnemyTable 的架势数据：只有条长，没有每段削韧值。 */
+export interface EnemyBreak {
+  /** 架势条上限；0 = 不能破架势 */
+  break: number;
+  canBreak: boolean;
+  /** get_kinsAtkPoint 原值（单位未确认，暂不参与计算） */
+  kins: number[];
+  /** 抗性表 id（对应 enemyPropertyskill） */
+  property: string;
+}
+
+let enemyBreakPromise: Promise<Record<string, EnemyBreak>> | null = null;
+export function loadEnemyBreak(): Promise<Record<string, EnemyBreak>> {
+  if (!enemyBreakPromise) {
+    enemyBreakPromise = fetchJSON<{ enemies?: Record<string, EnemyBreak> }>(dataUrl("enemy-break"))
+      .then((payload) => payload.enemies ?? {});
+  }
+  return enemyBreakPromise;
+}
+
 /** 取某个等级的防御值 */
 export function enemyDefense(enemy: Enemy, level: number): number {
   if (!enemy.levels.length) return 0;

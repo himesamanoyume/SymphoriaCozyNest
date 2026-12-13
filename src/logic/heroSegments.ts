@@ -83,7 +83,7 @@ const ACTIONS: { test: RegExp; name: string; category: string }[] = [
   { test: /重击开花/, name: "重击开花", category: "重击" },
   { test: /重击/, name: "重击", category: "重击" },
   { test: /闪A|闪击/, name: "闪击", category: "闪击" },
-  { test: /下落攻击|跃击/, name: "跃击", category: "跃击" },
+  { test: /下落攻击|下落砸地|跃击|下落/, name: "跃击", category: "跃击" },
   { test: /E技能|小技能|小技/, name: "星鸣技", category: "星鸣技" },
   { test: /必杀技|大招/, name: "星决技", category: "星决技" },
   { test: /入场技/, name: "星携技", category: "星携技" },
@@ -158,6 +158,12 @@ export function parseElementLabel(raw: string, heroName: string): Omit<Segment, 
   if (explicit) {
     stage = parseCn(explicit[1]);
     text = text.replace(explicit[0], " ");
+  } else {
+    const numbered = /段数\s*(\d+)/.exec(text);
+    if (numbered) {
+      stage = Number(numbered[1]);
+      text = text.replace(numbered[0], " ");
+    }
   }
 
   // 「重击-连击」这类：破折号前是动作，后面是表现描述。
@@ -192,15 +198,20 @@ export function parseElementLabel(raw: string, heroName: string): Omit<Segment, 
   }
 
   const known = ACTIONS.find((entry) => entry.test.test(text));
-  const action = known?.name ?? text ?? "";
+  // 纯拉丁/数字片段（S、S6、Skill6）是客户端占位名，不是动作：动作留给元素配置的动作码。
+  const placeholder = !known && /^[A-Za-z0-9\s._-]*$/.test(text);
+  const action = known?.name ?? (placeholder ? "" : text ?? "");
   const category = known?.category ?? "";
-  return { action, category, stage, hitFrom, hitTo, variant, name: "" };
+  return { action, category, stage: placeholder ? 0 : stage, hitFrom, hitTo, variant, name: "" };
 }
 
-/** 命中次数：名字里的 hit 区间优先，其次 describe 里的「N颗子弹」。 */
+/** 命中次数：名字里的 hit 区间 > describe 的「NHit」 > 「N颗子弹」。 */
 function hitsOf(label: { hitFrom: number; hitTo: number }, describe: string): number {
   if (label.hitFrom > 0 && label.hitTo >= label.hitFrom) return label.hitTo - label.hitFrom + 1;
-  const bullets = /(\d+)\s*颗/.exec(describe ?? "");
+  const text = describe ?? "";
+  const hitCount = /(\d+)\s*Hit/i.exec(text);
+  if (hitCount) return Math.max(1, Number(hitCount[1]));
+  const bullets = /(\d+)\s*颗/.exec(text);
   if (bullets) return Number(bullets[1]);
   return 1;
 }
@@ -302,8 +313,9 @@ export function buildSegments(
     if (!list) continue;
     const meta = data.tree.skills[sid];
     const name = meta?.[0] ?? "";
-    // 生活技能 / 备用技能 / 被动 不是战斗段。
-    if (/生活技能|备用技能|被动|定弦/.test(name)) continue;
+    // 生活技能 / 备用技能 / 被动 不是战斗段。但客户端会把「下落攻击」的行塞进
+    // 名为生活技能 / Skill6 的子技能里（19900811、10200111…），这类行单独放行。
+    const lifeSkill = /生活技能|备用技能|被动|定弦/.test(name);
     const inTree = owned.has(sid);
     const template = meta?.[2] === 0 && sid.slice(0, 6) === prefix;
     // 召唤物（露米/小精灵）：技能名是「小精灵普攻/重击/技能」，正文里以「露米」出现。
@@ -322,8 +334,8 @@ export function buildSegments(
       const fromAttr = attrAction ? ACTIONS.find((action) => action.name === attrAction) : undefined;
       const kindAction = ACTIONS.find((action) => action.category === parsed.kind);
       const ownRow = sid === skillId;
-      let action = named?.name ?? label.action ?? fromAttr?.name ?? "";
-      let category = named?.category ?? label.category ?? fromAttr?.category ?? "";
+      let action = named?.name || label.action || fromAttr?.name || "";
+      let category = named?.category || label.category || fromAttr?.category || "";
       if (!action) {
         // 元素名里没有任何动作词（「物理标准1 65%」「S2 hit 2~3」）：自己的行按技能类型归位。
         action = ownRow ? kindAction?.name ?? "" : "";
@@ -339,7 +351,10 @@ export function buildSegments(
         category = summonKind;
       }
       if (!action) continue;
-      if (!inTree && !summon && !(template && category === parsed.kind)) continue;
+      // 下落攻击是全角色通用动作：不受「生活技能」和子树归属的限制。
+      const heroFall = attrAction === "跃击" && sid.slice(0, 6) === prefix;
+      if (lifeSkill && !heroFall) continue;
+      if (!inTree && !summon && !heroFall && !(template && category === parsed.kind)) continue;
       if (!mentioned(action, category, parsed.description, parsed.kind)) continue;
       // 条件变体（4200% / 1680% 这类）超出正文最大倍率，不是这个等级的常规段。
       if (Number.isFinite(maxRatio) && ratio > maxRatio * 1.001) continue;
@@ -484,8 +499,13 @@ const near = (value: number, target: number) => Math.abs(value - target) <= Math
 function bestSubset(children: DamageComponent[], indexes: number[], target: number): number[] {
   if (!indexes.length) return [];
   const pool = indexes.slice(0, 8);
+  const sumTolerance = Math.max(0.5, target * 0.01);
+  // 单段按倍数还原的容差更紧：233% 不能被 46.2%×5=231（差 2）抢走，但 113% = 37.8%×3（差 0.4）成立。
+  const scaleTolerance = Math.max(0.5, target * 0.005);
   let best: number[] = [];
   let bestScore = Infinity;
+  let scaled: number[] = [];
+  let scaledScore = Infinity;
   for (let mask = 1; mask < 1 << pool.length; mask += 1) {
     const pick = pool.filter((_, bit) => mask & (1 << bit));
     const total = pick.reduce((sum, index) => sum + children[index].ratio * children[index].hits, 0);
@@ -494,8 +514,20 @@ function bestSubset(children: DamageComponent[], indexes: number[], target: numb
       bestScore = score;
       best = pick;
     }
+    if (pick.length === 1) {
+      const ratio = children[pick[0]].ratio;
+      if (ratio > 0) {
+        const hits = Math.round(target / ratio);
+        const error = Math.abs(hits * ratio - target);
+        if (hits >= 1 && error <= scaleTolerance && error < scaledScore) {
+          scaledScore = error;
+          scaled = pick;
+        }
+      }
+    }
   }
-  return bestScore <= Math.max(0.5, target * 0.01) ? best : [];
+  if (bestScore <= sumTolerance) return best;
+  return scaled;
 }
 
 /**
@@ -531,15 +563,27 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
 
   // 第一遍：正文行与单段相等（比较每次命中的倍率，不是合计）。
   parsed.damage.forEach((text, row) => {
-    const exact = children.findIndex((child, index) => !used.has(index) && near(child.ratio, text.ratio));
-    if (exact < 0) return;
+    const matches = children
+      .map((child, index) => ({ child, index }))
+      .filter(({ child, index }) => !used.has(index) && near(child.ratio, text.ratio));
+    if (!matches.length) return;
+    // 同倍率可能有多个段（普攻 42% 与闪击 42%、普攻 84% 与跃击 84%）：
+    // 先只在同类别里挑，同类别没有才跨类别，避免普攻把跃击段吃掉。
+    const sameCategory = matches.filter(({ child }) => child.category === text.category);
+    // 跨类别只能借用非「跃击」的段：下落攻击必须挂在自己的正文行上，
+    // 否则「跃击 84%」会先被「普攻 84%」抢走。
+    const pool = sameCategory.length ? sameCategory
+      : matches.filter(({ child }) => child.category !== "跃击");
+    if (!pool.length) return;
+    const exact = (pool.find(({ child }) => child.nativeAction === text.name)
+      ?? pool[0]).index;
     const child = children[exact];
     used.add(exact);
     rowFor.set(
       row,
       text.tag === child.nativeAction
-        ? { ...child, key: text.key, sourceText: text.sourceText }
-        : { ...text, ratio: child.ratio, hits: child.hits, element: child.element, type: child.type, canCrit: child.canCrit, category: child.category },
+        ? { ...child, key: text.key, sourceText: text.sourceText, native: true }
+        : { ...text, ratio: child.ratio, hits: child.hits, element: child.element, type: child.type, canCrit: child.canCrit, category: child.category, native: true },
     );
   });
 
@@ -553,24 +597,32 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
     if (text.type === "overload") return;
     // 正文行本身就是动作名（普攻/露米/重击…）时，只挂同名动作的段，
     // 避免「普攻 233%」把「露米 8.4%」也算进去。
+    // 正文行的名字是动作时（闪击 / 重击 / 跃击 / 露米…），先按动作名找段：
+    // 正文的类别标签来自段落，可能和动作本身不一致（「普攻」段落里的闪击）。
     const locked = text.name;
     const actionLocked = locked === "露米" || ACTIONS.some((action) => action.name === locked);
-    let candidates = children
-      .map((child, index) => ({ child, index }))
-      .filter(({ child, index }) => !used.has(index) && child.category === text.category)
-      .map(({ index }) => index);
-    if (actionLocked) {
-      // 有同名动作的段时只挂同名（普攻 233% 不吸收露米）；没有就退回整类（星携技 行吸收极限反击）。
-      const same = candidates.filter((index) => children[index].nativeAction === locked);
-      if (same.length) candidates = same;
-    }
+    const unused = children.map((_, index) => index).filter((index) => !used.has(index));
+    const byCategory = unused.filter((index) => children[index].category === text.category);
+    let candidates: number[] = [];
+    if (actionLocked) candidates = unused.filter((index) => children[index].nativeAction === locked);
+    if (!candidates.length) candidates = byCategory;
     if (!candidates.length) return;
-    const subset = bestSubset(children, candidates, text.ratio);
+    let subset = bestSubset(children, candidates, text.ratio);
+    // 同名动作凑不出合计时，允许跨动作按整类再试一次（星携技 273% = 入场 210% + 极限反击 63%）。
+    if (!subset.length && actionLocked && byCategory.length > candidates.length) {
+      const wider = bestSubset(children, byCategory, text.ratio);
+      if (wider.length) {
+        candidates = byCategory;
+        subset = wider;
+      }
+    }
     let pick: number[];
     if (subset.length) {
       pick = subset;
     } else if (!grouped.has(`${text.category}|${text.name}`)) {
-      pick = candidates;
+      // 整体挂靠时不要把明显大于这一行的段也吞掉（59% 不该吸收 315% 的段）。
+      const fitting = candidates.filter((index) => children[index].ratio <= text.ratio * 1.5);
+      pick = fitting.length ? fitting : candidates;
     } else {
       return;
     }

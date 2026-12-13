@@ -70,7 +70,7 @@ try {
     else if (/治疗/.test(s.text)) kinds['治疗']++;
     else kinds['架势']++;
   }
-  push('未建模效果分类', false, JSON.stringify(kinds));
+  push('未建模效果分类', unmapped.length === 0, JSON.stringify(kinds));
 
   const badMarks = [];
   for (const [, p] of Object.entries(petMap)) for (const s of p.skills) {
@@ -131,11 +131,13 @@ try {
 
   /* ---------- 4. 奇波面板抽查 ---------- */
   const profile = builds.pets['500123'];
-  const panel = pb.computePetPanel(builds, profile, pb.defaultPetBuild(profile), []);
+  // 这一项只验「等级表 + 源脉」，潜能固定 3 级（100%），不受界面默认 S 级影响。
+  const neutralPotentials = Object.fromEntries((builds.axes ?? []).map((axis) => [axis.id, 3]));
+  const panel = pb.computePetPanel(builds, profile, { ...pb.defaultPetBuild(profile), potentials: neutralPotentials }, []);
   const pulseHp = profile.pulse?.['2005'] ?? 0;
   push('奇波六维等级表 + 源脉', Math.abs(panel.base['5'] - 9750.3693 - pulseHp) < 0.01, `${panel.base['5']} = 9750.3693 + 源脉 ${pulseHp}`);
   const factor = builds.factors.find((f) => f.name === '执著·卓越');
-  const withFactor = pb.computePetPanel(builds, profile, pb.defaultPetBuild(profile), [factor]);
+  const withFactor = pb.computePetPanel(builds, profile, { ...pb.defaultPetBuild(profile), potentials: neutralPotentials }, [factor]);
   push('静态因子作用到面板', Math.abs(withFactor.total['229'] - panel.base['229'] - 300) < 1e-6, `${withFactor.total['229']} vs ${panel.base['229']}+300`);
 
   // 森彩灵蝶：源脉 + 因子后应达到 27% 档

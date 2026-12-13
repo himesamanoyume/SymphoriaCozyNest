@@ -2,7 +2,7 @@ import Combobox, { type ComboOption } from './Combobox';
 import FactorSelect from './FactorSelect';
 import PetHexagon from './PetHexagon';
 import {
-  computePetPanel, defaultPetBuild, factorFamily, factorIndex, mutableFactors, selectedFactors,
+  computePetPanel, defaultPetBuild, DEFAULT_POTENTIAL_RANK, factorFamily, factorIndex, mutableFactors, selectedFactors,
   type FactorDef, type PetBuild, type PetBuildData,
 } from '../logic/petBuild';
 import { trainingAxes } from '../logic/petRecommend';
@@ -145,7 +145,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                   <input
                     aria-label={`${axis.name}潜能等级`}
                     type="number" min={1} max={9}
-                    value={current.potentials[axis.id] ?? 3}
+                    value={current.potentials[axis.id] ?? DEFAULT_POTENTIAL_RANK}
                     onChange={(e) => onBuild({ ...current, potentials: { ...current.potentials, [axis.id]: Math.max(1, Math.min(9, Number(e.target.value) || 1)) } })}
                   />
                 </label>

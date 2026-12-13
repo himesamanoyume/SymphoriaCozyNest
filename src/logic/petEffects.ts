@@ -3,6 +3,8 @@ import type { EffectSource, Recipient } from './effects';
 const wiki = 'https://promilia.wiki/pet/';
 const party: Recipient = { scope: 'party', kind: 'hero' };
 const partner: Recipient = { scope: 'partner', kind: 'hero' };
+const enemy: Recipient = { scope: 'enemy' };
+const petSelf: Recipient = { scope: 'self', kind: 'pet' };
 
 function scaling(id: string, label: string, attribute: string, target: Recipient, base: number, stat: string, per: number, gain: number, cap: number, duration: number, maxStacks = 1): EffectSource {
   return { id, label, text: '', reference: wiki + id.slice(0, 6), effects: [{
@@ -17,6 +19,53 @@ function scaling(id: string, label: string, attribute: string, target: Recipient
 function group(rows: readonly (readonly [string, string])[], ...effect: Parameters<typeof scaling> extends [string, string, ...infer Rest] ? Rest : never) {
   return rows.map(([id, label]) => scaling(id, label, ...effect));
 }
+
+/**
+ * 敌方易伤：「使敌方受到的<元素>伤害提高 base，本奇波每有 per 点 <stat> 追加 gain」。
+ * element 省略 = 全属性易伤。
+ * 注意单位：TeamMods 的易伤用百分数（1.5 = 1.5%），与属性效果的基点不同。
+ */
+function vuln(
+  id: string, label: string, element: string | undefined,
+  base: number, stat: string, per: number, gain: number, cap: number, duration?: number,
+): EffectSource {
+  return {
+    id, label, text: '', reference: wiki + id.slice(0, 6),
+    effects: [{
+      kind: 'vulnerability', target: enemy,
+      ...(element ? { element } : {}),
+      ...(duration ? { duration } : {}),
+      amount: { base, scale: { basis: 'sourceTotal', attribute: stat, per, gain }, cap },
+    }],
+  };
+}
+
+/** 刺激性烟雾：敌方全属性易伤 + 友方架势破坏效率 + 自身按破韧值缩放。 */
+function smoke(id: string, label: string): EffectSource {
+  return {
+    id, label, text: '', reference: wiki + id.slice(0, 6),
+    effects: [
+      { kind: 'vulnerability', target: enemy, amount: 2 },
+      { kind: 'attribute', target: party, attribute: '222', amount: 750 },
+      {
+        kind: 'attribute', target: petSelf, attribute: '222',
+        amount: { base: 560, scale: { basis: 'sourceTotal', attribute: '230', per: 100, gain: 560 }, cap: 7500 },
+      },
+    ],
+  };
+}
+
+/** 彩虹之雨：领域内友方防御力（按奇波基础防御缩放）+ 受治疗效果。 */
+const gaia: EffectSource = {
+  id: '50075201', label: '彩虹之雨', text: '', reference: wiki + '500752',
+  effects: [
+    {
+      kind: 'attribute', target: party, attribute: '1003', duration: 10,
+      amount: { base: 360, scale: { basis: 'sourceTotal', attribute: '3', per: 100, gain: 410 }, cap: 3600 },
+    },
+    { kind: 'attribute', target: party, attribute: '24', amount: 400, duration: 10 },
+  ],
+};
 
 const mixed = scaling('50053701', '丰收领域', '1001', party, 150, '5', 1000, 40, 1500, 7.5);
 mixed.effects = [...mixed.effects, ...scaling('50053701', '丰收领域', '1003', party, 360, '5', 1000, 90, 3600, 7.5).effects];
@@ -50,6 +99,18 @@ export const petSkillEffects = new Map([
   ...[['50020701', '林木之力'], ['50020801', '松野囚笼'], ['50020901', '森境束缚']].map(([id, name]) => scaling(id, name, '1001', { ...party, elements: ['木'] }, 90, '1', 100, 30, 900, 8)),
   scaling('50055701', '恶灵吸取', '8', party, 150, '7', 1000, 190, 1500, 12),
   scaling('50055801', '摄灵领域', '8', party, 150, '7', 1000, 190, 1500, 16),
+  // 敌方易伤（分元素）：1.5% 起，每 100 点基础攻击力/超限强度再加 0.5%/0.9%，上限 15%。
+  vuln('50009501', '烟雾毒舌', '暗', 1.5, '1', 100, 0.5, 15, 16),
+  vuln('50009601', '雾球毒舌', '暗', 1.5, '1', 100, 0.5, 15, 16),
+  vuln('50021301', '菇噜噜噜', '暗', 1.5, '1', 100, 0.5, 15, 16),
+  vuln('50035401', '下压', '暗', 1.5, '229', 100, 0.9, 15, 16),
+  vuln('50060201', '幽幽雾气', '暗', 1.5, '1', 100, 0.5, 15),
+  vuln('50081801', '燃尽了', '火', 1.5, '229', 100, 0.9, 15, 16),
+  vuln('50081901', '噼啪种子', '雷', 1.5, '1', 100, 0.5, 15, 16),
+  vuln('50082001', '雷云种子', '雷', 1.5, '1', 100, 0.5, 15, 16),
+  smoke('50089601', '蒜香四溢'),
+  smoke('50089701', '充分入味'),
+  gaia,
 ].map(e => [e.id, e]));
 
 const extraEffects: Record<string, EffectSource> = {

@@ -144,7 +144,8 @@ export function packPanel(req: DamageRequest): PackedPanel {
     levelSupp: target.suppression ? Math.pow(0.96, Math.max(0, target.level - heroLevel)) : 1,
     // 目标易伤折进 advMul：两者都是「目标侧乘区」，且 true 伤害两条路径都不乘，
     // 这样 CPU 批量与 GPU 着色器不用改布局就能保持一致。
-    advMul: Math.max(0, 1 + 0.25 * target.advantage) * Math.max(0, 1 + (mods.vulnerability || 0) / 100),
+    advMul: Math.max(0, 1 + 0.25 * target.advantage)
+      * Math.max(0, 1 + ((mods.vulnerability || 0) + (mods.vulnerabilityElement?.[elementName] || 0)) / 100),
     mode: component.type === "overload" ? 1 : component.type === "true" ? 2 : 0,
     critMul: critInfo(component, panel).mul,
   };
