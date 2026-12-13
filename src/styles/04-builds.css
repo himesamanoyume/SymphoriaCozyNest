@@ -102,6 +102,9 @@
 .mark-source-values, .pet-combat-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .combat-label { border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
 .pet-combat-content { display: grid; gap: 6px; padding-top: 5px; }
+/* 增益列表（奇波 / 角色共用）：标题与第一条之间的间距只在这里定 */
+.combat-list { font-size: 11px; overflow-wrap: anywhere; }
+.combat-list-title { margin: 0; font-size: 10.5px; color: var(--fg); }
 /* 角色卡片底部的增益列表：字号与奇波卡片的条目一致 */
 .member-buffs { font-size: 11px; overflow-wrap: anywhere; }
 .member-buffs .pet-note { font-size: 10.5px; }
@@ -223,31 +226,6 @@
 }
 /* 印记有缺口时，把「印记供给」面板描成红色边框（和轴结算里失败的段一致）。 */
 .panel.panel-danger { border-color: var(--bad); }
-/* 输出轴标题右侧的「战斗时长」：与面板标题同高、同一行 */
-.panel h3 .fight-seconds {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: 10px;
-  font-size: 10.5px;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--fg-faint);
-}
-.panel h3 .fight-seconds input {
-  width: 52px;
-  padding: 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-soft);
-  font-size: 11px;
-  text-align: right;
-}
-.stat-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: 7px;
-}
 .stat-cell {
   display: flex;
   flex-direction: column;

@@ -28,18 +28,9 @@ export interface DamageComponent {
   tag?: string;
   /** 本地段所属的参考父行 key（同一块内的子段合计等于父行倍率）。 */
   block?: string;
-  /** 周期性伤害：每跳间隔（秒）。有值时可按战斗时长截断跳数。 */
-  period?: number;
   /** 原生段的动作标签（普攻/重击/…）与动作技能 id，供展示和校验。 */
   nativeAction?: string;
   nativeSkillId?: string;
-}
-
-/** 按战斗时长截断周期伤害的跳数（0 = 不限）。 */
-export function proratePeriodic<T extends { hits: number; period?: number }>(component: T, fightSeconds: number): T {
-  if (!component.period || fightSeconds <= 0) return component;
-  const ticks = Math.max(0, Math.floor(fightSeconds / component.period));
-  return ticks >= component.hits ? component : { ...component, hits: ticks };
 }
 
 export interface HealComponent {
@@ -95,7 +86,6 @@ function markExtras(skillId: string, element: string, count: number): DamageComp
       basis: "ATK",
       ratio: 10 * count,
       hits: 6,
-      period: 1,
       element: "火",
       type: "overload",
       category: "印记",

@@ -13,6 +13,10 @@
 .axis-seg-marks { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
 .axis-marks { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; font-size: 9px; }
 .axis-marks-label { color: var(--fg-faint); }
+/* 命中：这一段同时打几名敌人（范围伤害），始终显示，不给关 */
+.axis-seg-hits { display: inline-flex; align-items: center; gap: 3px; font-size: 9px; color: var(--fg-faint); }
+.axis-seg-hits input { width: 34px; height: 18px; padding: 0 2px; border: 1px solid var(--border); border-radius: 4px; background: var(--card); color: var(--fg); font-size: 9px; text-align: right; }
+.axis-seg-hits-unit { color: var(--fg-faint); }
 .axis-mark { display: inline-flex; align-items: center; gap: 2px; padding: 1px 4px; border: 1px solid var(--border); border-radius: 99px; color: var(--fg-soft); }
 .axis-mark img { width: 12px; height: 12px; border-radius: 3px; }
 .axis-mark input { width: 28px; height: 18px; padding: 0 2px; border: 1px solid var(--border); border-radius: 4px; background: var(--card); color: var(--fg); font-size: 9px; text-align: right; }

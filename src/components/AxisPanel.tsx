@@ -393,6 +393,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     const sameSkill = segments.some(s => s.componentKey.startsWith(`${found.skill.id}:`));
     return {
       id: newId(), componentKey: key,
+      hits: 1,
       consume: { ...(found.component.requiredMarks ?? {}) },
       produce: sameSkill ? {} : parseMarks(found.skill.description).produces,
       groupId,
@@ -748,6 +749,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
             remove(segment.id);
             setSelected(prev => { const next = new Set(prev); next.delete(segment.id); return next; });
           },
+          onHits: hits => update(segment.id, { hits: Math.min(20, Math.max(1, Math.round(hits))) }),
           onConsume: consume => update(segment.id, { consume }),
           onProduce: produce => update(segment.id, { produce }),
         }}

@@ -49,7 +49,6 @@ import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { buildSegments, loadHeroSegments, mergeSegments, type HeroSegmentBundle } from "../logic/heroSegments";
 import { collectSelfSkillBuffs } from "../logic/selfBuffs";
-import { proratePeriodic } from "../logic/skills";
 import { recommendPetBuild } from "../logic/petRecommend";
 import AxisPanel from "../components/AxisPanel";
 import AxisShareSummary from "../components/AxisShareSummary";
@@ -127,7 +126,6 @@ export default function Builds() {
   const [axisGroups, setAxisGroups] = useState<AxisGroup[]>(() => savedAxis?.groups ?? []);
   const [axisReady, setAxisReady] = useState(false);
   /** 战斗时长（秒）：0 = 不限，周期伤害按它截断跳数 */
-  const [fightSeconds, setFightSeconds] = useState(0);
   const [axisIoOpen, setAxisIoOpen] = useState(false);
   const [axisIoText, setAxisIoText] = useState("");
   const [axisIoHint, setAxisIoHint] = useState("—");
@@ -313,12 +311,14 @@ export default function Builds() {
   const resolvedAxis = useMemo(() => axis.flatMap(segment => {
     for (const skill of parsed) {
       const found = skill.damage.find(d => d.key === segment.componentKey);
-      if (found) return [{ ...segment, component: proratePeriodic(found, fightSeconds), skillTitle: skill.title }];
+      if (found) return [{ ...segment, component: found, skillTitle: skill.title }];
     }
     return [];
-  }), [axis, parsed, fightSeconds]);
-  const axisEntries = useMemo(() => resolvedAxis.map(s => ({ component: s.component, consume: s.consume, produce: s.produce })), [resolvedAxis]);
-  const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.consume, e.produce]));
+  }), [axis, parsed]);
+  const axisEntries = useMemo(
+    () => resolvedAxis.map(s => ({ component: s.component, hits: s.hits ?? 1, consume: s.consume, produce: s.produce })),
+    [resolvedAxis]);
+  const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce]));
 
   const enemy = enemies.find((e) => e.id === enemyId) ?? null;
   const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
@@ -743,21 +743,7 @@ export default function Builds() {
             )}
           </Panel>
 
-          <Panel
-            title="输出轴 · 求最优解"
-            extra={
-              <label className="fight-seconds" title="周期伤害只算这么多秒内的跳数；0 表示按完整跳数">
-                战斗时长
-                <input
-                  type="number"
-                  min={0}
-                  value={fightSeconds}
-                  onChange={(e) => setFightSeconds(Math.max(0, Number(e.target.value) || 0))}
-                />
-                秒
-              </label>
-            }
-          >
+          <Panel title="输出轴 · 求最优解">
             <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} heroSkills={heroSkills}
               onChange={setAxis} onGroups={setAxisGroups}
               onExport={exportAxis} onImport={openAxisImport}

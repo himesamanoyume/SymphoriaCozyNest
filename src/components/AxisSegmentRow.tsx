@@ -16,6 +16,7 @@ interface Handlers {
   onDragLeave: () => void;
   onDrop: (event: DragEvent<HTMLDivElement>) => void;
   onClose: () => void;
+  onHits: (value: number) => void;
   onConsume: (value: Record<string, number>) => void;
   onProduce: (value: Record<string, number>) => void;
 }
@@ -78,6 +79,17 @@ export default function AxisSegmentRow({
       </div>
       <button type="button" className="axis-tab-close" aria-label="删除伤害段" title="删除伤害段" onClick={handlers.onClose}>×</button>
       <div className="axis-seg-marks">
+        <label className="axis-seg-hits" title="这一段同时对几名敌人造成伤害：范围伤害填敌人数，伤害按这个倍数累计（1–20）">
+          命中
+          <input
+            type="number"
+            min={1}
+            max={20}
+            value={segment.hits ?? 1}
+            onChange={(e) => handlers.onHits(Number(e.target.value) || 1)}
+          />
+          <span className="axis-seg-hits-unit">次</span>
+        </label>
         <AxisMarkEditor label="消耗" value={segment.consume} onChange={handlers.onConsume} />
         <AxisMarkEditor label="产出" value={segment.produce} onChange={handlers.onProduce} />
       </div>

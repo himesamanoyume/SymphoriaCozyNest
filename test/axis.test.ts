@@ -16,6 +16,7 @@ import {
 const seg = (id: string, groupId: string | null = null): AxisSegmentState => ({
   id,
   componentKey: "k",
+  hits: 1,
   consume: {},
   produce: {},
   groupId,
@@ -116,5 +117,49 @@ describe("输出轴的印记需求", () => {
     expect(evaluateAxis(entries, totals, 60, () => target, {}, { 风: 5 }).valid).toBe(true);
     // 开场按 MARK_CAP 封顶，多给的也不算
     expect(evaluateAxis([entry({ 风: 6 })], totals, 60, () => target, {}, { 风: 99 }).valid).toBe(false);
+  });
+});
+
+describe("命中人数", () => {
+  const component = {
+    key: "c1", name: "", label: "", sourceText: "", basis: "ATK" as const,
+    ratio: 100, hits: 1, element: "火", type: "normal" as const, category: "普攻", canCrit: false,
+  };
+  const target = { level: 60, defense: 0, elementResistance: 0, resistance: 0, suppression: false, advantage: 0 };
+  const totals = { "1": 1000 };
+
+  it("命中 N 名敌人就是把这一段的伤害乘 N", () => {
+    const run = (hits: number) => evaluateAxis(
+      [{ component, hits, consume: {}, produce: {} }],
+      totals, 60, () => target, {}, {},
+    ).total;
+    const one = run(1);
+    expect(one).toBeGreaterThan(0);
+    expect(run(5)).toBeCloseTo(one * 5, 6);
+    expect(run(20)).toBeCloseTo(one * 20, 6);
+  });
+
+  it("缺省或越界都收敛到 1–20", () => {
+    const run = (hits: number | undefined) => evaluateAxis(
+      [{ component, hits, consume: {}, produce: {} }],
+      totals, 60, () => target, {}, {},
+    ).total;
+    const one = run(1);
+    expect(run(undefined)).toBeCloseTo(one, 6);
+    expect(run(0)).toBeCloseTo(one, 6);
+    expect(run(99)).toBeCloseTo(one * 20, 6);
+  });
+
+  it("存档里的命中会被保留并夹到 1–20", () => {
+    const parsed = parseAxisShare({
+      version: 1, heroId: "107001", groups: [],
+      segments: [
+        { id: "a", componentKey: "k", hits: 7, consume: {}, produce: {} },
+        { id: "b", componentKey: "k", hits: 0, consume: {}, produce: {} },
+        { id: "c", componentKey: "k", hits: 99, consume: {}, produce: {} },
+        { id: "d", componentKey: "k", consume: {}, produce: {} },
+      ],
+    });
+    expect(parsed?.segments.map((s) => s.hits)).toEqual([7, 1, 20, 1]);
   });
 });

@@ -2,12 +2,16 @@ import { computeDamage, type TeamMods } from './damage';
 import type { DamageComponent } from './skills';
 import type { TargetProfile } from './damage';
 
+/** 单段最多按命中几名敌人算（范围伤害模拟）。 */
+export const AXIS_HITS_MAX = 20;
 export const MARK_ELEMENTS = ['火', '风', '地', '木', '冰', '水', '雷', '光', '暗'] as const;
 export const MARK_CAP = 5;
 
 export interface AxisSegmentState {
   id: string;
   componentKey: string;
+  /** 这一段同时命中几名敌人（范围伤害用），1–20，默认 1。 */
+  hits: number;
   /** 每段自己的印记收支；元素 → 枚数。 */
   consume: Record<string, number>;
   produce: Record<string, number>;
@@ -43,9 +47,13 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const s = raw as Record<string, unknown>;
     if (typeof s.id !== 'string' || typeof s.componentKey !== 'string' || !isRecordOfNumbers(s.consume) || !isRecordOfNumbers(s.produce)) return null;
+    const hits = typeof s.hits === 'number' && Number.isFinite(s.hits)
+      ? Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(s.hits)))
+      : 1;
     segments.push({
       id: s.id,
       componentKey: s.componentKey,
+      hits,
       consume: s.consume,
       produce: s.produce,
       groupId: typeof s.groupId === 'string' || s.groupId === null ? s.groupId : null,
@@ -207,6 +215,8 @@ export function moveGroupRunToEdge(  segments: AxisSegmentState[],
 
 export interface AxisEntry {
   component: DamageComponent;
+  /** 同时命中的敌人数，1–20；伤害按此倍数累加。 */
+  hits?: number;
   consume: Record<string, number>;
   produce: Record<string, number>;
 }
@@ -276,9 +286,11 @@ export function evaluateAxis(
   let metMarks = 0;
   let total = 0;
   for (const [index, entry] of entries.entries()) {
-    const damage = damageOf
+    const perHit = damageOf
       ? damageOf(entry, index)
       : computeDamage(entry.component, totals, level, targetFor(entry.component.element), mods).expected;
+    // 命中 5 名敌人就是 5 份同样的伤害。
+    const damage = perHit * Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(entry.hits ?? 1)));
     total += damage;
     const before = { ...available };
     const failed: string[] = [];

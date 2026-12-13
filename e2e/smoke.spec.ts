@@ -461,7 +461,8 @@ test("两个伤害组挨着时，可以直接把段落在它们中间", async ({
   }
   const segs = page.locator(".axis-seg");
   const group = async (indexes: number[]) => {
-    for (const i of indexes) await segs.nth(i).click({ modifiers: ["Control"] });
+    // 行中间现在是命中输入框，点标题区选中这一段（点输入框会被当成操作控件）。
+    for (const i of indexes) await segs.nth(i).locator(".axis-seg-main").click({ modifiers: ["Control"] });
     await page.getByRole("button", { name: "编组所选" }).click();
   };
   await group([0, 1]);

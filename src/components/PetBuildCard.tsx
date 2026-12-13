@@ -11,6 +11,7 @@ import { attrIcon, MARK_ICON } from '../logic/icons';
 import { petSkillText } from '../logic/petBuild';
 import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
 import CombatItem from './CombatItem';
+import CombatList from './CombatList';
 import { buffNameOf, grantedLayers, layersOf } from '../logic/stackPolicy';
 import { appliesTo, parseBuffText, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
 import { parseTeamMods } from '../logic/teamSolve';
@@ -207,9 +208,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
       </div>
 
       {/* 常开，不再折叠：只列固有特性、特技与所选因子给的增益。 */}
-      <div className="pet-build-details">
-        <p className="pet-note"><b>固有特性、特技与因子</b></p>
-        <div className="pet-combat-content">
+      <CombatList title="固有特性、特技与因子">
           {profile.traits.map(t => {
             const status = traitStatus(t);
             return <CombatItem
@@ -258,8 +257,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               </>}
             />;
           })}
-        </div>
-      </div>
+      </CombatList>
     </>}
     {pet && !data && <p className="muted">奇波培养资料暂不可用。</p>}
   </div>;
