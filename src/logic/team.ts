@@ -171,7 +171,7 @@ export function parseBuffText(
 
     // 「上限不超过 X%」时取上限（满层假设）
     const capMatch = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
-    const stackMatch = /(?:至多)?可?叠加\s*(\d+)\s*层/.exec(s);
+    const stackMatch = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
     const stacks = stackMatch ? Number(stackMatch[1]) : 1;
 
     // 同一条句子里同一个属性只取一次（「每 100 点额外提高」和「上限」都是同一条属性的修饰）
@@ -291,17 +291,19 @@ export function parseSelfBuffText(text: string): { attributes: Record<string, nu
     if (/奇波搭档|奇波造成|受治疗角色/.test(s)) continue;
 
     const cap = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
-    const stack = /(?:至多)?可?叠加\s*(\d+)\s*层/.exec(s);
+    const stack = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
     const n = stack ? Number(stack[1]) : 1;
     const scaled = (x: number) => (cap ? Number(cap[1]) : x) * n;
 
     let m: RegExpExecArray | null;
+    // 面板里的比率属性统一是「百分比 ×100」（与 parseBuffText / 装备同单位），
+    // 少了这个 ×100 会让「自身造成的伤害提高 10%」只算 0.1%。
     const elemRe = /([火风地木冰水雷光暗])属性伤害提高\s*([\d.]+)\s*%/g;
-    while ((m = elemRe.exec(s))) addAttr(ELEMENT_ATTR[m[1]], scaled(Number(m[2])));
+    while ((m = elemRe.exec(s))) addAttr(ELEMENT_ATTR[m[1]], scaled(Number(m[2])) * 100);
     const catRe = /(普攻|重击|星鸣技|跃击|星决技)伤害提高\s*([\d.]+)\s*%/g;
-    while ((m = catRe.exec(s))) addAttr(CATEGORY_ATTR[m[1]] ?? "21", scaled(Number(m[2])));
+    while ((m = catRe.exec(s))) addAttr(CATEGORY_ATTR[m[1]] ?? "21", scaled(Number(m[2])) * 100);
     const dmgRe = /造成的?伤害提高\s*([\d.]+)\s*%/g;
-    while ((m = dmgRe.exec(s))) addAttr("21", scaled(Number(m[1])));
+    while ((m = dmgRe.exec(s))) addAttr("21", scaled(Number(m[1])) * 100);
     if (/超限伤害提高/.test(s)) {
       const v = scaled(Number(/超限伤害提高\s*([\d.]+)\s*%/.exec(s)?.[1] ?? 0));
       mods.overloadDamage = (mods.overloadDamage || 0) + v;

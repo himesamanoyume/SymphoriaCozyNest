@@ -296,7 +296,8 @@ export function buildSegments(
   const seen = new Set<number>();
   const segments: Segment[] = [];
   for (const [sid, levels] of Object.entries(data.local.skills)) {
-    if (sid.slice(0, 6) !== prefix) continue;
+    // 召唤物技能（4800xxxx）的元素归属主角色，前缀与主角色不同，交给下面的 summon 判定。
+    if (sid.slice(0, 6) !== prefix && !/^48/.test(sid)) continue;
     const list = levels[String(level)];
     if (!list) continue;
     const meta = data.tree.skills[sid];
@@ -304,11 +305,16 @@ export function buildSegments(
     // 生活技能 / 备用技能 / 被动 不是战斗段。
     if (/生活技能|备用技能|被动|定弦/.test(name)) continue;
     const inTree = owned.has(sid);
-    const template = meta?.[2] === 0;
+    const template = meta?.[2] === 0 && sid.slice(0, 6) === prefix;
+    // 召唤物（露米/小精灵）：技能名是「小精灵普攻/重击/技能」，正文里以「露米」出现。
+    const summon = /^小精灵/.test(name) && parsed.description.includes("露米");
+    const summonKind = summon ? (/普攻/.test(name) ? "普攻" : /重击/.test(name) ? "重击" : /技能/.test(name) ? "星鸣技" : "") : "";
     for (const [el, ratio] of list) {
       if (seen.has(el)) continue;
       const entry = data.names.elements[String(el)];
       if (!entry) continue;
+      // 风残响是叠层变体，不是基础段。
+      if (/风残响/.test(entry[0])) continue;
       const label = parseElementLabel(entry[0], heroName ?? "");
       // 动作来源优先级：技能名（重击、闪A…）> 元素名 > 元素配置的动作码（types）> 自己的行按技能类型。
       const named = ACTIONS.find((action) => action.test.test(name));
@@ -327,8 +333,13 @@ export function buildSegments(
         action = kindAction.name;
         category = kindAction.category;
       }
+      if (summon) {
+        if (!summonKind) continue;
+        action = "露米";
+        category = summonKind;
+      }
       if (!action) continue;
-      if (!inTree && !(template && category === parsed.kind)) continue;
+      if (!inTree && !summon && !(template && category === parsed.kind)) continue;
       if (!mentioned(action, category, parsed.description, parsed.kind)) continue;
       // 条件变体（4200% / 1680% 这类）超出正文最大倍率，不是这个等级的常规段。
       if (Number.isFinite(maxRatio) && ratio > maxRatio * 1.001) continue;
@@ -538,18 +549,32 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
   const grouped = new Set<string>();
   parsed.damage.forEach((text, row) => {
     if (rowFor.has(row)) return;
-    const candidates = children.map((child, index) => ({ child, index })).filter(({ child, index }) => !used.has(index) && child.category === text.category).map(({ index }) => index);
+    // 印记超限是自成一体的机制段，不吸收任何动作段。
+    if (text.type === "overload") return;
+    // 正文行本身就是动作名（普攻/露米/重击…）时，只挂同名动作的段，
+    // 避免「普攻 233%」把「露米 8.4%」也算进去。
+    const locked = text.name;
+    const actionLocked = locked === "露米" || ACTIONS.some((action) => action.name === locked);
+    let candidates = children
+      .map((child, index) => ({ child, index }))
+      .filter(({ child, index }) => !used.has(index) && child.category === text.category)
+      .map(({ index }) => index);
+    if (actionLocked) {
+      // 有同名动作的段时只挂同名（普攻 233% 不吸收露米）；没有就退回整类（星携技 行吸收极限反击）。
+      const same = candidates.filter((index) => children[index].nativeAction === locked);
+      if (same.length) candidates = same;
+    }
     if (!candidates.length) return;
     const subset = bestSubset(children, candidates, text.ratio);
     let pick: number[];
     if (subset.length) {
       pick = subset;
-    } else if (!grouped.has(text.category)) {
+    } else if (!grouped.has(`${text.category}|${text.name}`)) {
       pick = candidates;
     } else {
       return;
     }
-    grouped.add(text.category);
+    grouped.add(`${text.category}|${text.name}`);
     pick.forEach((index) => used.add(index));
     groups.set(row, pick);
   });

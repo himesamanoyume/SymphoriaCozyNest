@@ -726,7 +726,11 @@ export class DamageBatcher {
   /** 阈值、校准未通过或 GPU 出错时一律走 CPU 批量。 */
   private async evaluateChunk(requests: DamageRequest[]): Promise<number[]> {
     if (requests.length > this.maxBatch) this.maxBatch = requests.length;
-    if (!this.usesGpu || requests.length < this.minGpuPanels) {
+    // Break 增伤只在 JS 里算（着色器没有这条通道），命中时整批回退 CPU。
+    const needsCpu = requests.some(
+      (r) => r.target.broken === true && Boolean(r.mods.breakDamage || r.mods.breakNonOverload || r.panel["221"] || r.panel["234"]),
+    );
+    if (!this.usesGpu || requests.length < this.minGpuPanels || needsCpu) {
       this.cpuBatches += 1;
       this.cpuPanels += requests.length;
       return expectedDamageCpu(requests);

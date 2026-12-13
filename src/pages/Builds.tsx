@@ -46,6 +46,8 @@ import DamageSteps from "../components/DamageSteps";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { buildSegments, loadHeroSegments, mergeSegments, type HeroSegmentBundle } from "../logic/heroSegments";
+import { collectSelfSkillBuffs } from "../logic/selfBuffs";
+import { proratePeriodic } from "../logic/skills";
 import { recommendPetBuild } from "../logic/petRecommend";
 import AxisPanel from "../components/AxisPanel";
 import AxisShareSummary from "../components/AxisShareSummary";
@@ -121,6 +123,8 @@ export default function Builds() {
   const [axis, setAxis] = useState<AxisSegmentState[]>(() => savedAxis?.segments ?? []);
   const [axisGroups, setAxisGroups] = useState<AxisGroup[]>(() => savedAxis?.groups ?? []);
   const [axisReady, setAxisReady] = useState(false);
+  /** 战斗时长（秒）：0 = 不限，周期伤害按它截断跳数 */
+  const [fightSeconds, setFightSeconds] = useState(0);
   const [axisIoOpen, setAxisIoOpen] = useState(false);
   const [axisIoText, setAxisIoText] = useState("");
   const [axisIoHint, setAxisIoHint] = useState("—");
@@ -203,7 +207,15 @@ export default function Builds() {
     return collectTeamContext(data, team, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections);
   }, [petMap, team, data, skillsMap, active, petBuildData, soulData, skillSelections]);
 
-  const extraBundles: StatBundle[] = ctx.bundles;
+  // 主控自己技能里的「自身」面板效果（条件按满层常驻估算）
+  const selfSkillBuffs = useMemo(
+    () => collectSelfSkillBuffs(skillsMap?.[team?.[active]?.heroId ?? ""], skillSelections[team?.[active]?.heroId ?? ""]),
+    [skillsMap, team, active, skillSelections],
+  );
+  const extraBundles = useMemo(
+    () => [...ctx.bundles, ...selfSkillBuffs.bundles],
+    [ctx.bundles, selfSkillBuffs],
+  );
 
   /** 属性 id → 名称与单位（百分比 / 固定值） */
   const attrIndex = useMemo(() => {
@@ -262,7 +274,7 @@ export default function Builds() {
     }) : []),
     [data, team, soulData, skillsMap]
   );
-  const teamMods = mergeTeamMods(ctx.mods, stats?.selfMods);
+  const teamMods = mergeTeamMods(mergeTeamMods(ctx.mods, stats?.selfMods), selfSkillBuffs.mods);
 
   const mainHeroId = team?.[active]?.heroId ?? "";
   const heroSkills = skillsMap?.[mainHeroId];
@@ -288,11 +300,11 @@ export default function Builds() {
 
   const resolvedAxis = useMemo(() => axis.flatMap(segment => {
     for (const skill of parsed) {
-      const component = skill.damage.find(d => d.key === segment.componentKey);
-      if (component) return [{ ...segment, component, skillTitle: skill.title }];
+      const found = skill.damage.find(d => d.key === segment.componentKey);
+      if (found) return [{ ...segment, component: proratePeriodic(found, fightSeconds), skillTitle: skill.title }];
     }
     return [];
-  }), [axis, parsed]);
+  }), [axis, parsed, fightSeconds]);
   const axisEntries = useMemo(() => resolvedAxis.map(s => ({ component: s.component, consume: s.consume, produce: s.produce })), [resolvedAxis]);
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.consume, e.produce]));
 
@@ -591,7 +603,8 @@ export default function Builds() {
     />
   );
 
-  const shownBundles = ctx.bundles.filter((b) => Object.keys(b.attributes).length > 0);
+  // 展示层：队伍增益 + 主控自己技能的「自身」增益（后者已并入面板，这里只做说明）
+  const shownBundles = [...ctx.bundles, ...selfSkillBuffs.bundles].filter((b) => Object.keys(b.attributes).length > 0);
   const selfModCount = stats
     ? (["damage", "overloadDamage", "allElement"] as const).filter((k) => stats.selfMods[k]).length +
       Object.keys(stats.selfMods.overloadElement ?? {}).length
@@ -661,6 +674,14 @@ export default function Builds() {
                   onChange={(e) => setEnemyLevel(Number(e.target.value))}
                 />
               </label>
+              <label className="chk">
+                <input
+                  type="checkbox"
+                  checked={target.broken ?? false}
+                  onChange={(e) => setTarget((t) => ({ ...t, broken: e.target.checked }))}
+                />
+                架势已破
+              </label>
             </div>
 
             {enemy ? (
@@ -697,7 +718,21 @@ export default function Builds() {
             )}
           </Panel>
 
-          <Panel title="输出轴 · 求最优解">
+          <Panel
+            title="输出轴 · 求最优解"
+            extra={
+              <label className="fight-seconds" title="周期伤害只算这么多秒内的跳数；0 表示按完整跳数">
+                战斗时长
+                <input
+                  type="number"
+                  min={0}
+                  value={fightSeconds}
+                  onChange={(e) => setFightSeconds(Math.max(0, Number(e.target.value) || 0))}
+                />
+                秒
+              </label>
+            }
+          >
             <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} heroSkills={heroSkills}
               onChange={setAxis} onGroups={setAxisGroups}
               onExport={exportAxis} onImport={openAxisImport}
@@ -1050,7 +1085,11 @@ export default function Builds() {
                                   ? `${m.element}超限伤害`
                                   : m.kind === "vulnerability"
                                     ? "敌方易伤"
-                                    : "全属性伤害"}{" "}
+                                    : m.kind === "breakDamage"
+                                      ? "架势破坏增伤"
+                                      : m.kind === "breakNonOverload"
+                                        ? "架势破坏·非超限增伤"
+                                        : "全属性伤害"}{" "}
                             +{m.value}%
                           </em>
                         </span>
@@ -1068,6 +1107,8 @@ export default function Builds() {
                     ["超限伤害", stats.selfMods.overloadDamage],
                     ["全属性伤害", stats.selfMods.allElement],
                     ["敌方易伤", stats.selfMods.vulnerability],
+                    ["架势破坏增伤", stats.selfMods.breakDamage],
+                    ["架势破坏·非超限", stats.selfMods.breakNonOverload],
                   ] as const).map(([label, value]) => value ? (
                     <div key={label} className="buff-row">
                       <div className="buff-top">

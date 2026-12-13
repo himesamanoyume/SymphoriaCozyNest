@@ -81,6 +81,8 @@ export interface TargetProfile {
   suppression: boolean;
   /** -1 被克制 / 0 无 / +1 克制 */
   advantage: number;
+  /** 架势已被破坏（Break）：吃 Break 增伤 */
+  broken?: boolean;
 }
 
 export const DEFAULT_TARGET: TargetProfile = {
@@ -125,6 +127,10 @@ export interface TeamMods {
   allElement?: number;
   /** 目标易伤：敌方受到的伤害提高 %（独立乘区，只有非真实伤害吃） */
   vulnerability?: number;
+  /** Break：架势被破坏期间受到的伤害提高 %（所有伤害类型） */
+  breakDamage?: number;
+  /** Break：架势被破坏期间受到的非超限伤害提高 %（超限段不吃） */
+  breakNonOverload?: number;
   /** 只作用于某一元素超限伤害的增伤 % */
   overloadElement?: Record<string, number>;
 }
@@ -136,7 +142,7 @@ export function mergeTeamMods(team?: TeamMods, self?: TeamMods): TeamMods {
   if (!self) return team ?? {};
   if (!team) return self;
   const out: TeamMods = { ...team };
-  for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability"] as const) {
+  for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
     const value = self[kind];
     if (value) out[kind] = (out[kind] || 0) + value;
   }
@@ -196,6 +202,8 @@ export interface DamageScalars {
   overloadStrength: number;
   /** 目标易伤乘区（1 + 易伤/100） */
   vulnerabilityMul: number;
+  /** Break 乘区（架势未破坏时为 1） */
+  breakMul: number;
   levelSuppression: number;
   advantageMul: number;
 }
@@ -273,6 +281,14 @@ export function damageScalars(
   const overloadStrength = Math.max(1, 1 + overloadValue / 100);
   // 目标易伤：敌方「受到的伤害提高 X%」，独立乘区（真实伤害不吃，与批量/着色器一致）
   const vulnerabilityMul = Math.max(0, 1 + (mods.vulnerability || 0) / 100);
+  // Break：架势被破坏期间。221（全伤害）来自面板与队伍，234（非超限）另有队伍来源。
+  const broken = target.broken === true;
+  const panelBreak = (totals["221"] || 0) / 100;
+  const panelBreakNonOverload = (totals["234"] || 0) / 100;
+  const breakMul = broken
+    ? Math.max(0, 1 + (panelBreak + (mods.breakDamage || 0)) / 100)
+      * (component.type === "overload" ? 1 : Math.max(0, 1 + (panelBreakNonOverload + (mods.breakNonOverload || 0)) / 100))
+    : 1;
 
   // 等级压制：目标等级高于你时才有惩罚（0.96^Δ）
   const levelSuppression = target.suppression
@@ -289,12 +305,14 @@ export function damageScalars(
     // 真实伤害：不吃防御/属性/通用增伤，但吃常规强度
     strengthMode = "true";
     dmg *= normalStrength;
+    dmg *= breakMul;
     dmg = Math.max(0, dmg);
   } else {
     dmg *= defenseMul;
     dmg *= elementMul;
     dmg *= genericMul;
     dmg *= vulnerabilityMul;
+    dmg *= breakMul;
 
     if (component.type === "overload") {
       strengthMode = "overload";
@@ -341,6 +359,7 @@ export function damageScalars(
     normalStrength,
     overloadStrength,
     vulnerabilityMul,
+    breakMul,
     levelSuppression,
     advantageMul,
   };
@@ -358,7 +377,7 @@ export function computeDamage(
     base, perHitBase, normal, critical, critMultiplier, critChance,
     strengthMode, S, effectiveDef, defenseMul, elemAttr, elementMul, catAttr,
     genericMul, overloadValue, normalStrength, overloadStrength,
-    vulnerabilityMul, levelSuppression, advantageMul,
+    vulnerabilityMul, breakMul, levelSuppression, advantageMul,
   } = sc;
   const expected = sc.expected;
 
@@ -410,6 +429,13 @@ export function computeDamage(
       : `1 + 超限强度 ${Math.round(overloadValue)} / 4000`,
     value: strengthMode === "overload" ? overloadStrength : normalStrength,
   });
+  if (breakMul !== 1) {
+    steps.push({
+      label: "架势破坏",
+      expr: `敌方架势已破坏 → ×${Math.round(breakMul * 10000) / 10000}${component.type === "overload" ? "（超限段只吃 221）" : ""}`,
+      value: breakMul,
+    });
+  }
   if (component.type !== "true" && vulnerabilityMul !== 1) {
     steps.push({
       label: "目标易伤",

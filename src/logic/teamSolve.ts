@@ -42,7 +42,7 @@ export interface TeamMemberState {
 
 export interface ModEntry {
   label: string;
-  kind: "damage" | "overloadDamage" | "allElement" | "overloadElement" | "vulnerability";
+  kind: "damage" | "overloadDamage" | "allElement" | "overloadElement" | "vulnerability" | "breakDamage" | "breakNonOverload";
   element?: string;
   value: number;
   detail: string;
@@ -75,6 +75,26 @@ export interface TeamContext {
 }
 
 /**
+ * Break 条件增伤：架势被破坏期间。
+ * 「非超限伤害提高」进 breakNonOverload；不带「非超限」的进 breakDamage。
+ */
+export function parseBreakBonus(text: string): { damage: number; nonOverload: number } {
+  const out = { damage: 0, nonOverload: 0 };
+  if (!text) return out;
+  for (const raw of text.split(/[。；\n]/)) {
+    const s = raw.trim();
+    if (!s || !/架势|Break|破韧/.test(s)) continue;
+    const hit = /受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s);
+    if (!hit) continue;
+    const stack = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
+    const value = Number(hit[1]) * (stack ? Number(stack[1]) : 1);
+    if (/非超限/.test(s)) out.nonOverload += value;
+    else out.damage += value;
+  }
+  return out;
+}
+
+/**
  * 目标易伤：敌方「受到的伤害提高 X%」。只认明确指向敌方的写法，
  * 排除「架势被破坏期间受到的非超限伤害」这类 Break 条件（那是另一条通道）。
  */
@@ -87,7 +107,7 @@ export function parseVulnerability(text: string): number {
     const hit = /(?:使|令|对)[^。]{0,12}(?:敌方|目标|敌人)[^。]{0,12}受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s)
       || /(?:敌方|目标|敌人)[^。]{0,12}受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s);
     if (!hit) continue;
-    const stack = /(?:至多)?可?叠加\s*(\d+)\s*层/.exec(s);
+    const stack = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
     total += Number(hit[1]) * (stack ? Number(stack[1]) : 1);
   }
   return total;
@@ -107,7 +127,7 @@ export function parseTeamMods(text: string, opts?: BuffParseOptions): TeamMods {
     if (!s || !TEAM_SCOPE.test(s)) continue;
     if (!appliesTo(s, opts)) continue;
     const cap = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
-    const stack = /(?:至多)?可?叠加\s*(\d+)\s*层/.exec(s);
+    const stack = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
     const n = stack ? Number(stack[1]) : 1;
     const pick = (m: RegExpMatchArray | null) =>
       (cap ? Number(cap[1]) : Number(m?.[1] ?? 0)) * n;
@@ -182,7 +202,7 @@ export function collectTeamContext(
   const opts: BuffParseOptions = { elements: mainElements };
 
   const mergeMods = (m: TeamMods, label: string, detail: string) => {
-    for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability"] as const) {
+    for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
       const value = m[kind];
       if (!value) continue;
       mods[kind] = (mods[kind] ?? 0) + value;
@@ -242,6 +262,15 @@ export function collectTeamContext(
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
       mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level);
       // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。
+      const breakBonus = parseBreakBonus(desc);
+      if (breakBonus.damage) {
+        mods.breakDamage = (mods.breakDamage ?? 0) + breakBonus.damage;
+        modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakDamage", value: breakBonus.damage, detail: desc });
+      }
+      if (breakBonus.nonOverload) {
+        mods.breakNonOverload = (mods.breakNonOverload ?? 0) + breakBonus.nonOverload;
+        modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakNonOverload", value: breakBonus.nonOverload, detail: desc });
+      }
       const vulnerability = parseVulnerability(desc);
       if (vulnerability) {
         mods.vulnerability = (mods.vulnerability ?? 0) + vulnerability;
