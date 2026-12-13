@@ -538,6 +538,21 @@ export interface TeamSolveOutput {
   evaluated: number;
   /** 本次求解的算力后端与批量统计（GPU 批次 / 面板数 / 耗时 / 回退原因）。 */
   compute: TeamSolveComputeReport;
+  /** 结算后保留的前若干个不同搭配（按印记满足率、伤害排序），第一个等于 team。 */
+  solutions: TeamSolveSolution[];
+}
+
+/** 保留多少个候选搭配：池里本来就有几百个完整队伍，多留不增加求解耗时，只占一点内存。 */
+export const SOLUTION_KEEP = 50;
+
+export interface TeamSolveSolution {
+  rank: number;
+  team: TeamMemberState[];
+  score: number;
+  heroScore: number;
+  petScore: number;
+  coverage: number;
+  missingMarks: Record<string, number>;
 }
 
 /** 一次候选评估的结果 */
@@ -613,6 +628,22 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   };
   const petScores = new Map<string, number>();
   const buildFor = (index: number, id: string | null) => id ? input.petSuggestions?.[index]?.[id] : undefined;
+
+  // 保留多个不同搭配：按「角色 / 定弦 / 奇波 / 灵子 / 装备」签名去重。
+  const pool = new Map<string, { team: TeamMemberState[]; result: EvalResult }>();
+  const signature = (members: TeamMemberState[]) => JSON.stringify(members.map((m) => [
+    m.heroId,
+    m.grade,
+    m.pet,
+    m.soul ? [m.soul.id, m.soul.level, m.soul.star] : null,
+    m.equipment.map((e) => (e ? [e.id, e.level, e.star, e.quality] : null)),
+  ]));
+  const remember = (members: TeamMemberState[], result: EvalResult) => {
+    if (!members.every((m) => m.heroId)) return;
+    const key = signature(members);
+    const prev = pool.get(key);
+    if (!prev || compare(result, prev.result) > 0) pool.set(key, { team: members.map((m) => ({ ...m })), result });
+  };
   const techniqueScore = (id: string, index: number) => {
     if (!output || !input.petBuildData) return 0;
     const key = `${index}:${id}`;
@@ -959,7 +990,10 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       if (!team[mi].heroId) continue;
       const withPet = (pid: string | null) => team.map((x, i) => (i === mi ? { ...x, pet: pid, petBuild: buildFor(mi, pid) } : x));
       const petChoices: (string | null)[] = [null, ...petIds];
-      const results = await evalMany(petChoices.map(withPet));
+      const trials = petChoices.map(withPet);
+      const results = await evalMany(trials);
+      // 主控的每只奇波试配都留档：这就是「换一只奇波」那类候选。
+      if (mi === mainIndex) trials.forEach((trial, k) => remember(trial, results[k]));
       let bestId: string | null = null;
       let best = results[0];
       for (let k = 1; k < petChoices.length; k++) {
@@ -973,6 +1007,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
     report(`第 ${pass + 1} 轮 · 主控整套 4 件与局部最优`);
     team[mainIndex] = (await exactMainGear(team))[mainIndex];
+    remember(team, await evalOne(team));
   }
 
   const refine = input.refinePets ?? (output ? 8 : 0);
@@ -998,6 +1033,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       const searchedResult = await evalOne(searched);
       const improved = compare(searchedResult, result) > 0;
       const candidate = improved ? searchedResult : result;
+      remember(improved ? searched : trial, candidate);
       if (compare(candidate, best) > 0) {
         best = candidate;
         team[mainIndex] = (improved ? searched : trial)[mainIndex];
@@ -1007,6 +1043,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   report("汇总");
   team[mainIndex] = (await exactMainGear(team))[mainIndex];
   const final = await evalOne(team);
+  remember(team, final);
   const compute: TeamSolveComputeReport = { ...batcher.report(), reason: detected.reason };
   const summary = batcher.summary();
   batcher.dispose();
@@ -1024,5 +1061,17 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     missingMarks: final.missingMarks,
     evaluated,
     compute,
+    solutions: [...pool.values()]
+      .sort((a, b) => compare(b.result, a.result))
+      .slice(0, SOLUTION_KEEP)
+      .map((entry, i) => ({
+        rank: i + 1,
+        team: entry.team,
+        score: entry.result.score,
+        heroScore: entry.result.heroScore,
+        petScore: entry.result.petScore,
+        coverage: entry.result.coverage,
+        missingMarks: entry.result.missingMarks,
+      })),
   };
 }

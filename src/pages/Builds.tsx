@@ -35,6 +35,7 @@ import {
   type TeamSolveOutput,
 } from "../logic/teamSolve";
 import { SolverCancelledError, solveTeamInWorker, type SolverRun } from "../logic/solveWorker";
+import type { TeamSolveSolution } from "../logic/teamSolve";
 import { copyText } from "../ui/clipboard";
 import { gradeFor, setHeroGrade, useHeroGrades } from "../stores/heroGrades";
 import Combobox from "../components/Combobox";
@@ -135,6 +136,9 @@ export default function Builds() {
     setTeam((t) => (t ? t.map((m) => (m.heroId && (heroGrades[m.heroId] ?? 0) !== m.grade ? { ...m, grade: heroGrades[m.heroId] ?? 0 } : m)) : t));
   }, [heroGrades]);
   const [solving, setSolving] = useState(false);
+  /** 求解保留的前 10 个搭配；rank 是当前显示的那一个（0 = 手动改过，不对应任何候选）。 */
+  const [solutions, setSolutions] = useState<TeamSolveSolution[]>([]);
+  const [solutionRank, setSolutionRank] = useState(0);
   const solveRunRef = useRef<SolverRun | null>(null);
   const [solveMsg, setSolveMsg] = useState("");
   const [teamResult, setTeamResult] = useState<AxisSolveSnapshot | null>(null);
@@ -384,6 +388,8 @@ export default function Builds() {
       solveRunRef.current = run;
       const out = await run.promise;
       setTeam(out.team);
+      setSolutions(out.solutions ?? []);
+      setSolutionRank(1);
       setTeamResult({ score: out.score, heroScore: out.heroScore, petScore: out.petScore, coverage: out.coverage, missingMarks: out.missingMarks, team: out.team, axisKey, parsed, targetKey, skillSelections });
     } catch (error) {
       if (error instanceof SolverCancelledError) {
@@ -398,7 +404,26 @@ export default function Builds() {
     }
   }
 
+  /** 切换到求解保留的某个搭配：整队一起换，下面的面板/奇波/增益都会按新队伍重算。 */
+  function applySolution(solution: TeamSolveSolution) {
+    setTeam(solution.team);
+    setSolutionRank(solution.rank);
+    setTeamResult({
+      score: solution.score,
+      heroScore: solution.heroScore,
+      petScore: solution.petScore,
+      coverage: solution.coverage,
+      missingMarks: solution.missingMarks,
+      team: solution.team,
+      axisKey,
+      parsed,
+      targetKey,
+      skillSelections,
+    });
+  }
+
   function patchMember(index: number, patch: Partial<Member>) {
+    setSolutionRank(0);
     const current = team?.[index];
     // 角色卡上点了定弦也写回预设，两张卡片始终是同一份数据。
     if (patch.grade !== undefined && current?.heroId) setHeroGrade(current.heroId, patch.grade);
@@ -640,6 +665,8 @@ export default function Builds() {
           onClick={() => {
             setTeam([newMember(team[0].heroId), newMember(""), newMember("")]);
             setTeamResult(null);
+            setSolutions([]);
+            setSolutionRank(0);
           }}
         >
           清空配装
@@ -812,6 +839,34 @@ export default function Builds() {
 
         {/* ================= 右：伤害 ================= */}
         <section className="build-right">
+          {solutions.length > 1 && (
+            <div className="solution-row" aria-label="求解结果候选">
+              <div className="solution-row-head">
+                <b>求解结果</b>
+                <span className="muted">保留前 {solutions.length} 个搭配（按印记满足率与伤害排序），点一个切换整套队伍</span>
+              </div>
+              <div className="solution-cards">
+                {solutions.map((sol) => (
+                  <button
+                    key={sol.rank}
+                    type="button"
+                    className={`solution-card${sol.rank === solutionRank ? " on" : ""}`}
+                    onClick={() => applySolution(sol)}
+                    title={sol.team.map((m) => {
+                      const weapon = m.equipment[0] ? data?.equipment.find((e) => e.id === m.equipment[0]!.id)?.name : "";
+                      const soul = m.soul ? soulData?.items[m.soul.id]?.name : "";
+                      return `${heroName(m.heroId)}｜奇波 ${m.pet ? petMap[m.pet]?.name ?? m.pet : "无"}｜武器 ${weapon || "无"}｜灵子 ${soul || "无"}`;
+                    }).join("\n")}
+                  >
+                    <span className="solution-rank">#{sol.rank}</span>
+                    <b>{Math.round(sol.score).toLocaleString("zh-CN")}</b>
+                    <span className="solution-team">{sol.team.map((m) => heroName(m.heroId)).join(" · ")}</span>
+                    <span className="solution-pets">{sol.team.map((m) => (m.pet ? petMap[m.pet]?.name ?? m.pet : "无奇波")).join(" / ")}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="team-row">
             {team.map((member, i) => renderMember(member, i))}
           </div>
