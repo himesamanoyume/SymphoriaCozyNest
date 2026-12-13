@@ -42,7 +42,7 @@ export interface TeamMemberState {
 
 export interface ModEntry {
   label: string;
-  kind: "damage" | "overloadDamage" | "allElement" | "overloadElement";
+  kind: "damage" | "overloadDamage" | "allElement" | "overloadElement" | "vulnerability";
   element?: string;
   value: number;
   detail: string;
@@ -72,6 +72,25 @@ export interface TeamContext {
   /** 各技能按一次触发汇总的印记产量（不代表输出轮转）。 */
   marks: Record<string, number>;
   markSources: MarkSource[];
+}
+
+/**
+ * 目标易伤：敌方「受到的伤害提高 X%」。只认明确指向敌方的写法，
+ * 排除「架势被破坏期间受到的非超限伤害」这类 Break 条件（那是另一条通道）。
+ */
+export function parseVulnerability(text: string): number {
+  if (!text) return 0;
+  let total = 0;
+  for (const raw of text.split(/[。；\n]/)) {
+    const s = raw.trim();
+    if (!s || /架势|Break|破韧|非超限/.test(s)) continue;
+    const hit = /(?:使|令|对)[^。]{0,12}(?:敌方|目标|敌人)[^。]{0,12}受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s)
+      || /(?:敌方|目标|敌人)[^。]{0,12}受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s);
+    if (!hit) continue;
+    const stack = /(?:至多)?可?叠加\s*(\d+)\s*层/.exec(s);
+    total += Number(hit[1]) * (stack ? Number(stack[1]) : 1);
+  }
+  return total;
 }
 
 /** 从文本里抽「全队伤害 / 全队超限伤害 / 全队全属性伤害」这类独立乘区 */
@@ -163,7 +182,7 @@ export function collectTeamContext(
   const opts: BuffParseOptions = { elements: mainElements };
 
   const mergeMods = (m: TeamMods, label: string, detail: string) => {
-    for (const kind of ["damage", "overloadDamage", "allElement"] as const) {
+    for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability"] as const) {
       const value = m[kind];
       if (!value) continue;
       mods[kind] = (mods[kind] ?? 0) + value;
@@ -222,6 +241,12 @@ export function collectTeamContext(
       // 璐璐卡的占位副本与具名天赋只差上限；其他占位技能只在原文完全一致时去重。
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
       mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level);
+      // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。
+      const vulnerability = parseVulnerability(desc);
+      if (vulnerability) {
+        mods.vulnerability = (mods.vulnerability ?? 0) + vulnerability;
+        modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "vulnerability", value: vulnerability, detail: desc });
+      }
       if (mi === mainIndex || !TEAM_SCOPE.test(desc)) continue;
       // 队友技能里的「携带者造成X属性伤害后…」也要这个队友自己能触发才算。
       const teamDesc = filterTriggerableText(desc, damageElementsOf(m.heroId));

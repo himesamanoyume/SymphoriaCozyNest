@@ -1048,7 +1048,9 @@ export default function Builds() {
                                 ? "超限伤害"
                                 : m.kind === "overloadElement"
                                   ? `${m.element}超限伤害`
-                                  : "全属性伤害"}{" "}
+                                  : m.kind === "vulnerability"
+                                    ? "敌方易伤"
+                                    : "全属性伤害"}{" "}
                             +{m.value}%
                           </em>
                         </span>
@@ -1065,6 +1067,7 @@ export default function Builds() {
                     ["造成伤害", stats.selfMods.damage],
                     ["超限伤害", stats.selfMods.overloadDamage],
                     ["全属性伤害", stats.selfMods.allElement],
+                    ["敌方易伤", stats.selfMods.vulnerability],
                   ] as const).map(([label, value]) => value ? (
                     <div key={label} className="buff-row">
                       <div className="buff-top">

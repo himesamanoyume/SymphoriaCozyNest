@@ -123,6 +123,8 @@ export interface TeamMods {
   overloadDamage?: number;
   /** 全队全属性伤害提高 % */
   allElement?: number;
+  /** 目标易伤：敌方受到的伤害提高 %（独立乘区，只有非真实伤害吃） */
+  vulnerability?: number;
   /** 只作用于某一元素超限伤害的增伤 % */
   overloadElement?: Record<string, number>;
 }
@@ -134,7 +136,7 @@ export function mergeTeamMods(team?: TeamMods, self?: TeamMods): TeamMods {
   if (!self) return team ?? {};
   if (!team) return self;
   const out: TeamMods = { ...team };
-  for (const kind of ["damage", "overloadDamage", "allElement"] as const) {
+  for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability"] as const) {
     const value = self[kind];
     if (value) out[kind] = (out[kind] || 0) + value;
   }
@@ -192,6 +194,8 @@ export interface DamageScalars {
   overloadValue: number;
   normalStrength: number;
   overloadStrength: number;
+  /** 目标易伤乘区（1 + 易伤/100） */
+  vulnerabilityMul: number;
   levelSuppression: number;
   advantageMul: number;
 }
@@ -267,6 +271,8 @@ export function damageScalars(
   const overloadValue = totals[ATTR_IDS.overload] || 0;
   const normalStrength = 1 + overloadValue / 4000;
   const overloadStrength = Math.max(1, 1 + overloadValue / 100);
+  // 目标易伤：敌方「受到的伤害提高 X%」，独立乘区（真实伤害不吃，与批量/着色器一致）
+  const vulnerabilityMul = Math.max(0, 1 + (mods.vulnerability || 0) / 100);
 
   // 等级压制：目标等级高于你时才有惩罚（0.96^Δ）
   const levelSuppression = target.suppression
@@ -288,6 +294,7 @@ export function damageScalars(
     dmg *= defenseMul;
     dmg *= elementMul;
     dmg *= genericMul;
+    dmg *= vulnerabilityMul;
 
     if (component.type === "overload") {
       strengthMode = "overload";
@@ -333,6 +340,7 @@ export function damageScalars(
     overloadValue,
     normalStrength,
     overloadStrength,
+    vulnerabilityMul,
     levelSuppression,
     advantageMul,
   };
@@ -350,7 +358,7 @@ export function computeDamage(
     base, perHitBase, normal, critical, critMultiplier, critChance,
     strengthMode, S, effectiveDef, defenseMul, elemAttr, elementMul, catAttr,
     genericMul, overloadValue, normalStrength, overloadStrength,
-    levelSuppression, advantageMul,
+    vulnerabilityMul, levelSuppression, advantageMul,
   } = sc;
   const expected = sc.expected;
 
@@ -363,7 +371,7 @@ export function computeDamage(
     crit: critMultiplier,
     levelSuppression,
     advantage: advantageMul,
-    other: 1,
+    other: vulnerabilityMul,
   };
 
   // 计算过程：把每一步代入的数字写出来，前端直接按算式展示。
@@ -402,6 +410,13 @@ export function computeDamage(
       : `1 + 超限强度 ${Math.round(overloadValue)} / 4000`,
     value: strengthMode === "overload" ? overloadStrength : normalStrength,
   });
+  if (component.type !== "true" && vulnerabilityMul !== 1) {
+    steps.push({
+      label: "目标易伤",
+      expr: `敌方受到的伤害 +${Math.round((vulnerabilityMul - 1) * 10000) / 100}%`,
+      value: vulnerabilityMul,
+    });
+  }
   if (component.type !== "true" && levelSuppression !== 1) {
     steps.push({ label: "等级压制", expr: `0.96 ^ (${target.level} − ${heroLevel})`, value: levelSuppression });
   }

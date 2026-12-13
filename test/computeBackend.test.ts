@@ -76,6 +76,9 @@ function sampleRequests(): DamageRequest[] {
   const modsList: TeamMods[] = [
     {},
     { damage: 12.5, allElement: 8, overloadDamage: 24, overloadElement: { 木: 6, 风: 3 } },
+    // 目标易伤（独立乘区；真实伤害不吃，批量与单条必须一致）
+    { vulnerability: 32 },
+    { damage: 10, vulnerability: 17.5, overloadDamage: 8 },
   ];
   const requests: DamageRequest[] = [];
   let seed = 12345;

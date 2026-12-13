@@ -72,6 +72,45 @@ function segmentName(desc: string, index: number, category: string): string {
   return category;
 }
 
+/**
+ * 消耗印记的附加伤害（印记表）：
+ * 火 → 每秒 10% 火超限，6 跳合计 60%；光 → 额外 30% 攻击力的真实伤害（吃超限强度 /4000，不参与会心）。
+ * 其余元素的附加效果是减益/功能，不进伤害段。
+ */
+function markExtras(skillId: string, element: string, count: number): DamageComponent[] {
+  if (element === "火") {
+    return [{
+      key: `${skillId}:mark:${element}:burn`,
+      name: "火印记灼烧 第一/二/三/四/五/六跳",
+      label: `火印记附加 · 每秒 10% 火超限 ×6（共 ${60 * count}%）`,
+      basis: "ATK",
+      ratio: 10 * count,
+      hits: 6,
+      element: "火",
+      type: "overload",
+      category: "印记",
+      canCrit: true,
+      sourceText: "印记表：火 · 消耗 1 枚 → 每秒 10% 火超限，6 跳合计 60%",
+    }];
+  }
+  if (element === "光") {
+    return [{
+      key: `${skillId}:mark:${element}:true`,
+      name: "光印记真伤",
+      label: `光印记附加 · ${30 * count}% 攻击力真实伤害`,
+      basis: "ATK",
+      ratio: 30 * count,
+      hits: 1,
+      element: "光",
+      type: "true",
+      category: "印记",
+      canCrit: false,
+      sourceText: "印记表：光 · 消耗 1 枚 → 额外 30% 攻击力的真实伤害（受超限强度修正，不参与会心）",
+    }];
+  }
+  return [];
+}
+
 /** 伤害匹配所在的整句，用作悬停说明（只截一段百分比太没信息量）。 */
 function sentenceAt(desc: string, index: number): string {
   const start = Math.max(desc.lastIndexOf("。", index), desc.lastIndexOf("\n", index));
@@ -196,6 +235,7 @@ export function parseSkill(
           sourceText: trigger[0],
           requiredMarks: { [element]: count },
         });
+        for (const extra of markExtras(skill.id, element, count)) damage.push(extra);
       }
     }
   }
