@@ -10,6 +10,7 @@ import { trainingAxes } from '../logic/petRecommend';
 import { attrIcon, MARK_ICON } from '../logic/icons';
 import { petSkillText } from '../logic/petBuild';
 import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
+import CombatItem from './CombatItem';
 import { buffNameOf, grantedLayers, layersOf } from '../logic/stackPolicy';
 import { appliesTo, parseBuffText, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
 import { parseTeamMods } from '../logic/teamSolve';
@@ -190,9 +191,6 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
           })}
         </div>
       </div>
-      <p className="pet-note muted">
-        右侧只列所选因子给六维加了多少；六维图上标的是加总后达到的档位（S 档基础 = 当前等级原值 ×140%，7 档 S、8 档 SS、9 档 SSS，暴击率这类绝对值档位表暂不判档）。潜能 1–9 抬高该维的基础倍率；源脉满级加成已计入原值，星临图志与牵绊未计，触发类因子不落在面板上。
-      </p>
 
       <div className="pet-factor-slots" aria-label="因子槽">
         {slots.map((slot) => (
@@ -207,48 +205,49 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
           />
         ))}
       </div>
-      <p className="pet-note muted">同一家族只能留一档；闪光个体的特殊因子无法后天刷出，需手动填。点开任一格可看候选的完整效果。</p>
 
       {/* 常开，不再折叠：只列固有特性、特技与所选因子给的增益。 */}
       <div className="pet-build-details">
         <p className="pet-note"><b>固有特性、特技与因子</b></p>
         <div className="pet-combat-content">
-          {buffs.length > 0 && <div className="pet-combat-tags">
-            <b>可作用于主控</b>
-            {buffs.map(b => <span key={b.title} className="combat-label">{b.title}</span>)}
-          </div>}
           {profile.traits.map(t => {
             const status = traitStatus(t);
-            return <div key={t.id} className="pet-combat-item">
-              <header>
-                <b>{t.title}</b>
+            return <CombatItem
+              key={t.id}
+              title={t.title}
+              text={t.body}
+              tags={<>
                 <span className="combat-label">固有特性</span>
                 <span className={`combat-label ${status === '对主控生效' ? 'ok' : status.includes('未计入') ? 'warn' : ''}`}>{status}</span>
-              </header>
-              <p>{t.body}</p>
-            </div>;
+              </>}
+            />;
           })}
-          {pet.skills.filter(s => String(s.category) === '特技').map(s => <div key={s.id} className="pet-combat-item">
-            <header>
-              <b>{s.title}</b>
-              {s.category && <span className="combat-label">{s.category}</span>}
-              {buffs.some(b => b.title === s.title) && <span className="combat-label ok">对主控生效</span>}
-              {s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
-              {/本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
-              {profile.marks.filter(m => m.skillId === s.id && m.levels.includes(s.descriptions[0]?.length ?? 0)).map((m, i) => (
-                <span key={`${m.element}:${i}`} className="mark-chip">
-                  {MARK_ICON[m.element] && <img className="mark-icon" src={MARK_ICON[m.element]} alt="" />}
-                  {m.action}{m.element}印记 <b>×{m.count}</b>
-                </span>
-              ))}
-            </header>
-            <p>{petSkillText(s)}</p>
-          </div>)}
+          {pet.skills.filter(s => String(s.category) === '特技').map(s => (
+            <CombatItem
+              key={s.id}
+              title={s.title}
+              text={petSkillText(s)}
+              tags={<>
+                {s.category && <span className="combat-label">{s.category}</span>}
+                {buffs.some(b => b.title === s.title) && <span className="combat-label ok">对主控生效</span>}
+                {s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
+                {/本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
+                {profile.marks.filter(m => m.skillId === s.id && m.levels.includes(s.descriptions[0]?.length ?? 0)).map((m, i) => (
+                  <span key={`${m.element}:${i}`} className="mark-chip">
+                    {MARK_ICON[m.element] && <img className="mark-icon" src={MARK_ICON[m.element]} alt="" />}
+                    {m.action}{m.element}印记 <b>×{m.count}</b>
+                  </span>
+                ))}
+              </>}
+            />
+          ))}
           {selected.map(f => {
             const stack = factorStack(f.description);
-            return <div key={f.id} className="pet-combat-item">
-              <header>
-                <b>{f.name}</b>
+            return <CombatItem
+              key={f.id}
+              title={f.name}
+              text={f.description}
+              tags={<>
                 <span className="combat-label">因子</span>
                 {buffs.some(b => b.title === `因子 · ${f.name}`) && <span className="combat-label ok">对主控生效</span>}
                 {stack && (
@@ -256,9 +255,8 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                     生效 {stack.layers} 层
                   </span>
                 )}
-              </header>
-              <p>{f.description}</p>
-            </div>;
+              </>}
+            />;
           })}
         </div>
       </div>

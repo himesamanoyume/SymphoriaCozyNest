@@ -1,6 +1,7 @@
 import Combobox from "./Combobox";
 import GradePicker from "./GradePicker";
 import SkillText from "./SkillText";
+import CombatItem from "./CombatItem";
 import Term from "./Term";
 import { NumberField } from "../ui/NumberField";
 import { type Equipment, type HeroSkillsMap, type LoadoutData } from "../logic/loadout";
@@ -426,26 +427,26 @@ export default function MemberCard({
             )}
           </div>
 
-          <div className="member-buffs">
-            <p className="pet-note"><b>增益</b></p>
-            {buffItems.length === 0 && <p className="pet-note muted">该角色没有作用于队伍或自身的增益。</p>}
-            {buffItems.length > 0 && (
+          {buffItems.length > 0 && (
+            <div className="member-buffs">
+              <p className="pet-note"><b>增益</b></p>
               <div className="pet-combat-content">
                 {buffItems.map((b) => (
-                  <div key={b.id} className="pet-combat-item">
-                    <header>
-                      <b>{b.title}</b>
+                  <CombatItem
+                    key={b.id}
+                    title={b.title}
+                    text={b.desc}
+                    tags={<>
                       <span className="combat-label">{b.kind}</span>
                       <span className={`combat-label ${b.toTeam ? "ok" : ""}`}>
                         {b.toTeam ? "对主控生效" : "自身"}
                       </span>
-                    </header>
-                    <p>{b.desc}</p>
-                  </div>
+                    </>}
+                  />
                 ))}
-                </div>
-            )}
-          </div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

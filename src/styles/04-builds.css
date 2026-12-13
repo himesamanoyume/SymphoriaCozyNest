@@ -105,9 +105,9 @@
 /* 角色卡片底部的增益列表：字号与奇波卡片的条目一致 */
 .member-buffs { font-size: 11px; overflow-wrap: anywhere; }
 .member-buffs .pet-note { font-size: 10.5px; }
-.pet-combat-item { padding: 6px; background: var(--bg-soft); border-radius: 6px; }
-.pet-combat-item header { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-bottom: 3px; }
-.pet-combat-item p { color: var(--fg-soft); white-space: pre-line; }
+.combat-item { padding: 6px; background: var(--bg-soft); border-radius: 6px; }
+.combat-item header { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-bottom: 3px; }
+.combat-item p { margin: 0; color: var(--fg-soft); white-space: pre-line; }
 
 @media (min-width: 981px) and (max-height: 640px) {
   .build-left {
