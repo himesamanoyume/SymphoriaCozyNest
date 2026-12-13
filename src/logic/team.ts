@@ -18,7 +18,8 @@ export interface PetSkill {
   id: string;
   title: string;
   slot: number | null;
-  category: number | null;
+  /** 「特技 / 技能 / 合击」这类分类文案（数据里是字符串） */
+  category: string | number | null;
   cooldown: number | null;
   descriptions: string[][];
 }

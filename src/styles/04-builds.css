@@ -102,6 +102,9 @@
 .mark-source-values, .pet-combat-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .combat-label { border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
 .pet-combat-content { display: grid; gap: 6px; padding-top: 5px; }
+/* 角色卡片底部的增益列表：字号与奇波卡片的条目一致 */
+.member-buffs { font-size: 11px; overflow-wrap: anywhere; }
+.member-buffs .pet-note { font-size: 10.5px; }
 .pet-combat-item { padding: 6px; background: var(--bg-soft); border-radius: 6px; }
 .pet-combat-item header { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-bottom: 3px; }
 .pet-combat-item p { color: var(--fg-soft); white-space: pre-line; }

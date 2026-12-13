@@ -2,13 +2,15 @@ import Combobox, { type ComboOption } from './Combobox';
 import FactorSelect from './FactorSelect';
 import PetHexagon from './PetHexagon';
 import {
-  computePetPanel, defaultPetBuild, DEFAULT_POTENTIAL_RANK, factorFamily, factorIndex, mutableFactors, selectedFactors,
+  axisBaseline, axisGrade, computePetPanel, isPercentageAxis, defaultPetBuild, DEFAULT_POTENTIAL_RANK, factorFamily, factorIndex,
+  mutableFactors, selectedFactors,
   type FactorDef, type PetBuild, type PetBuildData,
 } from '../logic/petBuild';
 import { trainingAxes } from '../logic/petRecommend';
 import { attrIcon, MARK_ICON } from '../logic/icons';
 import { petSkillText } from '../logic/petBuild';
 import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
+import { buffNameOf, grantedLayers, layersOf } from '../logic/stackPolicy';
 import { appliesTo, parseBuffText, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
 import { parseTeamMods } from '../logic/teamSolve';
 import { NumberField } from '../ui/NumberField';
@@ -29,10 +31,19 @@ interface Props {
   onBuild: (build: PetBuild) => void;
 }
 
-const fmtDelta = (id: string, value: number) =>
+const fmtAxisValue = (id: string, value: number) =>
   id === "7"
-    ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2, signDisplay: "exceptZero" })}%`
-    : Math.round(value).toLocaleString("zh-CN", { signDisplay: "exceptZero" });
+    ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
+    : Math.round(value).toLocaleString("zh-CN");
+
+/** 因子文字里的叠层：生效层数（一次触发）/ 上限层数；不叠层的返回 null。 */
+function factorStack(text: string): { layers: number; max: number } | null {
+  const hit = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(text);
+  if (!hit) return null;
+  const max = Number(hit[1]);
+  const layers = layersOf(max, grantedLayers(text, buffNameOf(text)));
+  return { layers, max };
+}
 
 export default function PetBuildCard({ role, petId, pet, options, data, build, target, buffs, delta, onPet, onBuild }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
@@ -40,6 +51,24 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   const index = data && factorIndex(data);
   const panel = data && profile && current && computePetPanel(data, profile, current);
   const priorities = pet && profile ? trainingAxes(pet, profile) : [];
+  // 六维：右侧只写因子加成，图上写总值（S 档基础 + 加成）并标档位。
+  const axisDeltas: Record<string, number> = {};
+  const axisTotals: Record<string, number> = {};
+  const axisGrades: Record<string, string | null> = {};
+  for (const axis of data?.axes ?? []) {
+    const bonus = panel ? (panel.total[axis.id] ?? 0) - (panel.base[axis.id] ?? 0) : 0;
+    const axisProfile = profile?.axes.find((item) => item.id === axis.id);
+    const percentage = axisProfile ? isPercentageAxis(axisProfile.potentials) : false;
+    const base = axisProfile && percentage
+      ? axisBaseline(axisProfile.levels, panel?.level ?? 1)
+      : (panel?.base[axis.id] ?? 0);
+    axisDeltas[axis.id] = bonus;
+    axisTotals[axis.id] = base + bonus;
+    // 百分比型按「总值 / 原值」判档，绝对值型（暴击率）按数值门槛判档。
+    axisGrades[axis.id] = axisProfile
+      ? axisGrade(axisProfile, panel?.level ?? 1, base + bonus)
+      : null;
+  }
   const selected = data && profile && current ? selectedFactors(data, profile, current) : [];
   /** 当前格可以换同家族的其他档，只排除别的格已经占用的家族。 */
   const canSelect = (f: FactorDef, currentId: string) => {
@@ -64,16 +93,16 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   })();
 
   const traitStatus = (t: { id: string; title: string; body: string }) => {
-    if (buffs.some(b => b.title === `固有特性 · ${t.title}`)) return '已计入';
+    if (buffs.some(b => b.title === `固有特性 · ${t.title}`)) return '对主控生效';
     if (!TEAM_SCOPE.test(t.body)) return '自身效果';
     if (!appliesTo(t.body, target)) {
       if (/搭档/.test(t.body) && !/友方|队伍|全队|主控/.test(t.body)) return '只对搭档';
       return '其他元素限定';
     }
     if (petExtraEffects.has(t.id)) return '仅对特定元素';
-    if (Object.keys(parseBuffText(t.body, target).attributes).length) return '已计入';
+    if (Object.keys(parseBuffText(t.body, target).attributes).length) return '对主控生效';
     const mods = parseTeamMods(t.body, target);
-    if (Object.values(mods).some(v => typeof v === 'number' && v) || mods.overloadElement) return '已计入';
+    if (Object.values(mods).some(v => typeof v === 'number' && v) || mods.overloadElement) return '对主控生效';
     if (/治疗|恢复[^。；\n]*生命/.test(t.body)) return '治疗未计入';
     if (/能量/.test(t.body)) return '能量未计入';
     if (/免疫|移除|控制|重整|复活/.test(t.body)) return '机制未计入';
@@ -128,7 +157,12 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
 
       <div className="pet-six">
         <div className="pet-six-chart">
-          <PetHexagon axes={data.axes} deltas={Object.fromEntries(data.axes.map((a) => [a.id, (panel.total[a.id] ?? 0) - (panel.base[a.id] ?? 0)]))} />
+          <PetHexagon
+            axes={data.axes}
+            deltas={axisDeltas}
+            totals={axisTotals}
+            grades={axisGrades}
+          />
         </div>
         <div className="pet-six-rows">
           <div className="pet-six-head"><span>维度</span><span>因子加成</span><span>潜能</span></div>
@@ -140,8 +174,10 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                   {attrIcon(axis.id) && <img className="attr-icon" src={attrIcon(axis.id)!} alt="" loading="lazy" />}
                   {axis.name}
                 </span>
-                <b>{value === 0 ? "—" : fmtDelta(axis.id, value)}</b>
-                <label title="潜能 1–9：先抬高该维的基础值；百分比类因子按潜能后的基础换算">
+                <b className="pet-six-value" title="所选因子给这一维加了多少">
+                  {value === 0 ? "—" : `${value > 0 ? "+" : ""}${fmtAxisValue(axis.id, value)}`}
+                </b>
+                <label title="潜能 1–9：抬高该维的基础倍率（第 7 档 = S，140%）；百分比类因子按潜能后的基础换算">
                   <input
                     aria-label={`${axis.name}潜能等级`}
                     type="number" min={1} max={9}
@@ -155,7 +191,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
         </div>
       </div>
       <p className="pet-note muted">
-        六维是奇波自身的面板属性。这里只显示所选因子给它加了多少，不展示奇波本体数值；潜能 1–9 抬高该维的基础值，百分比类因子按潜能后的基础换算。源脉满级加成已计入基础值，星临图志与牵绊未计；触发类因子不落在面板上。
+        右侧只列所选因子给六维加了多少；六维图上标的是加总后达到的档位（S 档基础 = 当前等级原值 ×140%，7 档 S、8 档 SS、9 档 SSS，暴击率这类绝对值档位表暂不判档）。潜能 1–9 抬高该维的基础倍率；源脉满级加成已计入原值，星临图志与牵绊未计，触发类因子不落在面板上。
       </p>
 
       <div className="pet-factor-slots" aria-label="因子槽">
@@ -173,8 +209,9 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
       </div>
       <p className="pet-note muted">同一家族只能留一档；闪光个体的特殊因子无法后天刷出，需手动填。点开任一格可看候选的完整效果。</p>
 
-      <details className="pet-build-details">
-        <summary>技能、印记与固有特性</summary>
+      {/* 常开，不再折叠：只列固有特性、特技与所选因子给的增益。 */}
+      <div className="pet-build-details">
+        <p className="pet-note"><b>固有特性、特技与因子</b></p>
         <div className="pet-combat-content">
           {buffs.length > 0 && <div className="pet-combat-tags">
             <b>可作用于主控</b>
@@ -186,15 +223,16 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               <header>
                 <b>{t.title}</b>
                 <span className="combat-label">固有特性</span>
-                <span className={`combat-label ${status === '已计入' ? 'ok' : status.includes('未计入') ? 'warn' : ''}`}>{status}</span>
+                <span className={`combat-label ${status === '对主控生效' ? 'ok' : status.includes('未计入') ? 'warn' : ''}`}>{status}</span>
               </header>
               <p>{t.body}</p>
             </div>;
           })}
-          {pet.skills.map(s => <div key={s.id} className="pet-combat-item">
+          {pet.skills.filter(s => String(s.category) === '特技').map(s => <div key={s.id} className="pet-combat-item">
             <header>
               <b>{s.title}</b>
               {s.category && <span className="combat-label">{s.category}</span>}
+              {buffs.some(b => b.title === s.title) && <span className="combat-label ok">对主控生效</span>}
               {s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
               {/本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
               {profile.marks.filter(m => m.skillId === s.id && m.levels.includes(s.descriptions[0]?.length ?? 0)).map((m, i) => (
@@ -206,9 +244,24 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             </header>
             <p>{petSkillText(s)}</p>
           </div>)}
-          <a href={`https://promilia.wiki/pet/${petId}`} target="_blank" rel="noreferrer">Wiki 原始数据</a>
+          {selected.map(f => {
+            const stack = factorStack(f.description);
+            return <div key={f.id} className="pet-combat-item">
+              <header>
+                <b>{f.name}</b>
+                <span className="combat-label">因子</span>
+                {buffs.some(b => b.title === `因子 · ${f.name}`) && <span className="combat-label ok">对主控生效</span>}
+                {stack && (
+                  <span className="combat-label ok" title={`至多 ${stack.max} 层；按一次触发计`}>
+                    生效 {stack.layers} 层
+                  </span>
+                )}
+              </header>
+              <p>{f.description}</p>
+            </div>;
+          })}
         </div>
-      </details>
+      </div>
     </>}
     {pet && !data && <p className="muted">奇波培养资料暂不可用。</p>}
   </div>;

@@ -851,6 +851,92 @@ export default function Builds() {
             })}
           </div>
 
+          <Panel title={`主控生效增益 · ${shownBundles.length + ctx.modEntries.length + selfModCount} 条`}>
+            <div className="muted" style={{ marginBottom: 6 }}>
+              列出模型计入的来源、属性和单位。叠层按一次触发计（默认 1 层，写明「获得 N 层」的按原文）；同名的具名增益只算一次。悬停来源可看原文。
+            </div>
+            <div className="buff-list">
+              {shownBundles.length === 0 && ctx.modEntries.length === 0 && selfModCount === 0 && (
+                <div className="muted">当前队伍没有能给主控的团队增益</div>
+              )}
+              {shownBundles.map((b, i) => (
+                <div key={i} className="buff-row">
+                  <div className="buff-top">
+                    <Term tip={b.detail ?? ""}><span className="buff-src">{b.name}</span></Term>
+                    <span className="buff-vals">
+                      {Object.entries(b.attributes).map(([k, v]) => (
+                        <em key={k}>
+                          {attrIcon(k) && <img className="attr-icon" src={attrIcon(k)!} alt="" loading="lazy" />}
+                          {fmtAttr(k, v)}
+                        </em>
+                      ))}
+                    </span>
+                  </div>
+                </div>
+              ))}
+
+              {ctx.modEntries.length > 0 && (
+                <div className="buff-group">
+                  <div className="buff-group-title">伤害公式修正</div>
+                  {ctx.modEntries.map((m, i) => (
+                    <div key={i} className="buff-row">
+                      <div className="buff-top">
+                        <Term tip={m.detail}><span className="buff-src">{m.label}</span></Term>
+                        <span className="buff-vals">
+                          <em>
+                            {m.kind === "damage"
+                              ? "造成伤害"
+                              : m.kind === "overloadDamage"
+                                ? "超限伤害"
+                                : m.kind === "overloadElement"
+                                  ? `${m.element}超限伤害`
+                                  : m.kind === "vulnerability"
+                                    ? "敌方易伤"
+                                    : m.kind === "breakDamage"
+                                      ? "架势破坏增伤"
+                                      : m.kind === "breakNonOverload"
+                                        ? "架势破坏·非超限增伤"
+                                        : "全属性伤害"}{" "}
+                            +{m.value}%
+                          </em>
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {stats && (stats.selfMods.damage || stats.selfMods.overloadDamage || stats.selfMods.allElement || stats.selfMods.overloadElement) && (
+                <div className="buff-group">
+                  <div className="buff-group-title">携带者自身乘区（套装 / 灵子）</div>
+                  {([
+                    ["造成伤害", stats.selfMods.damage],
+                    ["超限伤害", stats.selfMods.overloadDamage],
+                    ["全属性伤害", stats.selfMods.allElement],
+                    ["敌方易伤", stats.selfMods.vulnerability],
+                    ["架势破坏增伤", stats.selfMods.breakDamage],
+                    ["架势破坏·非超限", stats.selfMods.breakNonOverload],
+                  ] as const).map(([label, value]) => value ? (
+                    <div key={label} className="buff-row">
+                      <div className="buff-top">
+                        <span className="buff-src">{label}</span>
+                        <span className="buff-vals"><em>+{value}%</em></span>
+                      </div>
+                    </div>
+                  ) : null)}
+                  {Object.entries(stats.selfMods.overloadElement ?? {}).map(([element, value]) => (
+                    <div key={element} className="buff-row">
+                      <div className="buff-top">
+                        <span className="buff-src">{element}超限伤害</span>
+                        <span className="buff-vals"><em>+{value}%</em></span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Panel>
+
           <div className="build-summary-row">
           <Panel title={`最终面板 · ${heroName(team[active].heroId)}`}>
             <div className="stat-grid">
@@ -1069,91 +1155,6 @@ export default function Builds() {
             ))}
           </Panel>
 
-          <Panel title={`主控生效增益 · ${shownBundles.length + ctx.modEntries.length + selfModCount} 条`}>
-            <div className="muted" style={{ marginBottom: 6 }}>
-              列出模型计入的来源、属性和单位。条件按满层常驻估算；未确认可叠加的奇波同名增益只算一次。悬停来源可看原文。
-            </div>
-            <div className="buff-list">
-              {shownBundles.length === 0 && ctx.modEntries.length === 0 && selfModCount === 0 && (
-                <div className="muted">当前队伍没有能给主控的团队增益</div>
-              )}
-              {shownBundles.map((b, i) => (
-                <div key={i} className="buff-row">
-                  <div className="buff-top">
-                    <Term tip={b.detail ?? ""}><span className="buff-src">{b.name}</span></Term>
-                    <span className="buff-vals">
-                      {Object.entries(b.attributes).map(([k, v]) => (
-                        <em key={k}>
-                          {attrIcon(k) && <img className="attr-icon" src={attrIcon(k)!} alt="" loading="lazy" />}
-                          {fmtAttr(k, v)}
-                        </em>
-                      ))}
-                    </span>
-                  </div>
-                </div>
-              ))}
-
-              {ctx.modEntries.length > 0 && (
-                <div className="buff-group">
-                  <div className="buff-group-title">伤害公式修正</div>
-                  {ctx.modEntries.map((m, i) => (
-                    <div key={i} className="buff-row">
-                      <div className="buff-top">
-                        <Term tip={m.detail}><span className="buff-src">{m.label}</span></Term>
-                        <span className="buff-vals">
-                          <em>
-                            {m.kind === "damage"
-                              ? "造成伤害"
-                              : m.kind === "overloadDamage"
-                                ? "超限伤害"
-                                : m.kind === "overloadElement"
-                                  ? `${m.element}超限伤害`
-                                  : m.kind === "vulnerability"
-                                    ? "敌方易伤"
-                                    : m.kind === "breakDamage"
-                                      ? "架势破坏增伤"
-                                      : m.kind === "breakNonOverload"
-                                        ? "架势破坏·非超限增伤"
-                                        : "全属性伤害"}{" "}
-                            +{m.value}%
-                          </em>
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {stats && (stats.selfMods.damage || stats.selfMods.overloadDamage || stats.selfMods.allElement || stats.selfMods.overloadElement) && (
-                <div className="buff-group">
-                  <div className="buff-group-title">携带者自身乘区（套装 / 灵子）</div>
-                  {([
-                    ["造成伤害", stats.selfMods.damage],
-                    ["超限伤害", stats.selfMods.overloadDamage],
-                    ["全属性伤害", stats.selfMods.allElement],
-                    ["敌方易伤", stats.selfMods.vulnerability],
-                    ["架势破坏增伤", stats.selfMods.breakDamage],
-                    ["架势破坏·非超限", stats.selfMods.breakNonOverload],
-                  ] as const).map(([label, value]) => value ? (
-                    <div key={label} className="buff-row">
-                      <div className="buff-top">
-                        <span className="buff-src">{label}</span>
-                        <span className="buff-vals"><em>+{value}%</em></span>
-                      </div>
-                    </div>
-                  ) : null)}
-                  {Object.entries(stats.selfMods.overloadElement ?? {}).map(([element, value]) => (
-                    <div key={element} className="buff-row">
-                      <div className="buff-top">
-                        <span className="buff-src">{element}超限伤害</span>
-                        <span className="buff-vals"><em>+{value}%</em></span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </Panel>
         </section>
       </div>
     </>

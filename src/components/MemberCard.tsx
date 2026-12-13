@@ -8,7 +8,8 @@ import { PROFESSION_NAMES, SLOT_NAMES, selectedSkillLevel } from "../logic/loado
 import { computeMainStats, type StatsResult } from "../logic/stats";
 import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
 import { SOUL_MAX_STAR, soulProfessionMatches, soulSkillText, soulSubstatValue, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
-import { filterTriggerableText, heroDamageElements } from "../logic/team";
+import { filterTriggerableText, heroDamageElements, parseBuffText, parseSelfBuffText } from "../logic/team";
+import { parseTeamMods } from "../logic/teamSolve";
 
 const SKILL_KINDS = ["普攻", "星鸣技", "星决技", "星携技", "天赋技"] as const;
 
@@ -60,6 +61,24 @@ export default function MemberCard({
 }: Props) {
   const mh = data.heroes.find((h) => h.id === member.heroId);
   const affixEffects = memberStat?.effects.filter((e) => e.source === "装备词条") ?? [];
+
+  // 卡片底部的增益列表：只列真正产出生效增益的技能（自身 / 队伍）。
+  const seenBuffText = new Set<string>();
+  const buffItems = (skillsMap[member.heroId]?.skills ?? []).flatMap((skill) => {
+    const rec = selectedSkillLevel(skill, skillSelections[member.heroId]);
+    const desc = rec?.description ?? "";
+    if (!desc) return [];
+    const self = parseSelfBuffText(desc);
+    const team = parseBuffText(desc, { elements: mainElements });
+    const teamMods = parseTeamMods(desc, { elements: mainElements });
+    const toTeam = Object.keys(team.attributes).length > 0 || Object.keys(teamMods).length > 0;
+    const toSelf = Object.keys(self.attributes).length > 0 || Object.keys(self.mods).length > 0;
+    if (!toTeam && !toSelf) return [];
+    // 同一段描述常被天赋与被动重复抄一份（红宝石的「被动技能2」），只列一次。
+    if (seenBuffText.has(desc)) return [];
+    seenBuffText.add(desc);
+    return [{ id: skill.id, title: skill.title, kind: skill.kind, desc, toTeam }];
+  });
 
   return (
     <div className={`member-card ${active ? "active" : ""}`}>
@@ -404,6 +423,27 @@ export default function MemberCard({
               </>
             ) : (
               <span className="muted">未选择角色</span>
+            )}
+          </div>
+
+          <div className="member-buffs">
+            <p className="pet-note"><b>增益</b></p>
+            {buffItems.length === 0 && <p className="pet-note muted">该角色没有作用于队伍或自身的增益。</p>}
+            {buffItems.length > 0 && (
+              <div className="pet-combat-content">
+                {buffItems.map((b) => (
+                  <div key={b.id} className="pet-combat-item">
+                    <header>
+                      <b>{b.title}</b>
+                      <span className="combat-label">{b.kind}</span>
+                      <span className={`combat-label ${b.toTeam ? "ok" : ""}`}>
+                        {b.toTeam ? "对主控生效" : "自身"}
+                      </span>
+                    </header>
+                    <p>{b.desc}</p>
+                  </div>
+                ))}
+                </div>
             )}
           </div>
         </>

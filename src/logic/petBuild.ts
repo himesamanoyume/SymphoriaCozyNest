@@ -89,6 +89,52 @@ export function defaultPetBuild(profile: PetProfile): PetBuild {
   return { level: profile.maxLevel ?? 100, potentials: {}, innate: null, shiny: false, shinyFactor: null, learned: [] };
 }
 
+/**
+ * 六维档位：潜能档位表就是游戏里的评分档（1–9 → 80%…165%），
+ * 第 7 档 140% 记作 S，第 8 档 150% 记作 SS，第 9 档 165% 记作 SSS。
+ */
+export const AXIS_GRADE_LETTERS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS'] as const;
+
+/**
+ * 潜能表是不是「百分比倍率」型：多数维度是 80…165（%），
+ * 但暴击率这类维度的档位是绝对值（0/50/…/1820），单位还没对上，先不参与档位判定。
+ */
+export function isPercentageAxis(potentials: readonly (readonly [number, number])[]): boolean {
+  const last = potentials[potentials.length - 1]?.[1] ?? 0;
+  return last > 0 && last <= 300;
+}
+
+/** S 档基础值：该维在当前等级的原值 × 140%（只对百分比型档位表有意义）。 */
+export function axisBaseline(levels: readonly number[], level: number): number {
+  const raw = levels[Math.max(0, Math.min(levels.length - 1, level - 1))] ?? 0;
+  return raw * 1.4;
+}
+
+/** 由「基础 + 加成」的总值反查达到的档位；低于第一档时返回 null。 */
+export function axisGrade(
+  axis: { levels: readonly number[]; potentials: readonly (readonly [number, number])[] },
+  level: number,
+  total: number,
+): string | null {
+  if (!Number.isFinite(total)) return null;
+  // 绝对值档位表（暴击率）：档位本身就是数值门槛，直接比大小。
+  if (!isPercentageAxis(axis.potentials)) {
+    let absolute: string | null = null;
+    for (const [rank, threshold] of axis.potentials) {
+      if (total + 1e-6 >= threshold) absolute = AXIS_GRADE_LETTERS[rank - 1] ?? null;
+    }
+    return absolute;
+  }
+  const raw = axis.levels[Math.max(0, Math.min(axis.levels.length - 1, level - 1))] ?? 0;
+  if (!raw) return null;
+  const ratio = (total / raw) * 100;
+  let grade: string | null = null;
+  for (const [rank, multiplier] of axis.potentials) {
+    if (ratio + 1e-6 >= multiplier) grade = AXIS_GRADE_LETTERS[rank - 1] ?? null;
+  }
+  return grade;
+}
+
 export function selectedFactors(data: PetBuildData, profile: PetProfile, build: PetBuild): FactorDef[] {
   const index = factorIndex(data);
   const usable = new Set(mutableFactors(data, profile).map(f => f.id));
