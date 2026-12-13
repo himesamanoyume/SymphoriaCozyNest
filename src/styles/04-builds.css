@@ -226,6 +226,8 @@
 }
 /* 印记有缺口时，把「印记供给」面板描成红色边框（和轴结算里失败的段一致）。 */
 .panel.panel-danger { border-color: var(--bad); }
+/* 最终面板的属性格：自动铺多列；窄屏媒体查询里另有更小的最小宽度 */
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; }
 .stat-cell {
   display: flex;
   flex-direction: column;

@@ -1019,12 +1019,18 @@ export default function Builds() {
                   ? computeDamage(row.component, stats.totals, team[active].level, targetFor({ element: row.component.element }), teamMods)
                   : null;
                 const rowExplain = stats && data ? explainDamage(data.attributes, stats, row.component, ctx.modEntries) : undefined;
+                // 命中多名敌人时，显示「单段伤害 ×N」，而不是把倍数揉进一个数字里。
+                const rowHits = Math.max(1, Math.round(resolvedAxis[i]?.hits ?? 1));
+                const perHit = rowHits > 1 ? row.damage / rowHits : row.damage;
                 return (
                   <div key={`${row.component.key}:${i}`} className={`axis-result-row ${row.ok ? "" : "bad"}`}>
                     <span className="axis-result-order">{i + 1}</span>
                     <span className="axis-result-name">{resolvedAxis[i]?.skillTitle} · {row.component.name}</span>
                     <span className={`axis-result-element ${tone ? `skill-text-${tone}` : "muted"}`}>{row.component.element}</span>
-                    <span className="axis-result-damage">{Math.round(row.damage).toLocaleString("zh-CN")}</span>
+                    <span className="axis-result-damage">
+                      {Math.round(perHit).toLocaleString("zh-CN")}
+                      {rowHits > 1 && <em className="axis-result-hits">×{rowHits}</em>}
+                    </span>
                     <span className="axis-result-marks">
                       {changes.map((change) => {
                         const spend = change.to < change.from;

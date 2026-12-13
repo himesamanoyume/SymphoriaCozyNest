@@ -617,6 +617,8 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
     });
   };
   const colorOf = (group: AxisGroup) => group.color || defaultColor(groups.indexOf(group));
+  // 拖动从哪儿开始的：从输入框里起拖（框选数字）不该拖动整段。
+  const downTarget = useRef<EventTarget | null>(null);
   const pendingSource = pending?.sourceIds.map(id => segments.find(s => s.id === id)).filter(Boolean) as AxisSegmentState[] | undefined;
   const pendingTarget = pending ? segments.find(s => s.id === pending.targetId) : undefined;
 
@@ -650,6 +652,15 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
             }
           },
           onDragStart: e => {
+            // 从输入框里起拖（框选数字）不该拖动整段：dragstart 的 target 是整行，
+            // 所以看按下时的真实目标，另外兜一层「当前焦点在输入框里」。
+            const start = downTarget.current as HTMLElement | null;
+            const active = document.activeElement as HTMLElement | null;
+            if (start?.closest?.("input,textarea,select")
+              || (active && active.closest("input,textarea,select") && e.currentTarget.contains(active))) {
+              e.preventDefault();
+              return;
+            }
             const ids = selected.has(segment.id) && selected.size > 1 ? [...selected] : [segment.id];
             // 进入了拖动，就不该再按“长按”补开菜单（安卓会在长按时同时发 contextmenu 和 dragstart）。
             if (longPress.current !== null) { window.clearTimeout(longPress.current); longPress.current = null; }
@@ -683,6 +694,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, onChan
             setTabMenu({ ids, x: e.clientX, y: e.clientY, touch });
           },
           onPointerDown: e => {
+            downTarget.current = e.target;
             if (e.pointerType !== 'touch' || (e.target as HTMLElement).closest('button,input,select,.cbx')) return;
             const ids = selected.has(segment.id) ? [...selected] : [segment.id];
             if (longPress.current !== null) window.clearTimeout(longPress.current);
