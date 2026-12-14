@@ -408,6 +408,13 @@ export function plannedCastCount(kind: string, text: string): number {
 const scaledMarks = (marks: Record<string, number>, times: number) =>
   Object.fromEntries(Object.entries(marks).map(([element, count]) => [element, count * times]));
 
+/** 只有完整星决按全中取得正文上限估算；缺少逐击产印时点，不按目标数或单个元素行发放。 */
+export function cappedUltimate(id: string | undefined, text: string) {
+  if (id !== '10100313' && id !== '10200113') return;
+  const element = id === '10100313' ? '火' : '风';
+  if (text.includes(`命中敌方后，至多获得3枚${element}印记`)) return { element, count: 3 };
+}
+
 /** 仅本体可直接获得的印记。编辑器与准备计划共用；勇气之灵降临的产出另排在星决支付后。 */
 export function directMarks(id: string | undefined, text: string) {
   const body = text.split(/【(?:星结合击|极限反击|精准防御|完美招架)】/)[0];
@@ -431,7 +438,11 @@ export function teammateCasts(skills: readonly { id?: string; title: string; kin
 
 /** 准备阶段假设每位队友上场一次再离场。仅加入星携本体，不连带极限反击、格挡或合击。 */
 export function supportCasts(skills: Parameters<typeof teammateCasts>[0], levels?: Parameters<typeof teammateCasts>[1]) {
-  const plan = teammateCasts(skills, levels).map(c => ({ ...c, text: c.text.split('【星结合击】')[0] }));
+  const plan = teammateCasts(skills, levels).map(c => {
+    const text = c.text.split('【星结合击】')[0];
+    const capped = cappedUltimate(c.id, text);
+    return { ...c, text, produces: capped ? { [capped.element]: capped.count } : c.produces };
+  });
   const skill = skills.find(s => s.kind === '星携技');
   const rec = skill && selectedSkillLevel(skill, levels);
   if (!skill || !rec) return plan;

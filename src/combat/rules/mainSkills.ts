@@ -96,6 +96,7 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         break;
       }
       case '10200112': grant({ ...hit, action: '星鸣技' }, { attributes: { 53: 2000 } }, 24); break;
+      case '10200122': if (grade >= 2) grant({ ...cast, action: '星携技' }, { attributes: { 53: 1500 } }, 15); break;
       case '10300261': {
         const max = grade >= 4 ? 9 : 6;
         const bonus = { attributes: { 7: 400, 125: 400, ...(grade >= 4 ? { 21: 200 } : {}) } };

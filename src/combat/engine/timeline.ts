@@ -2,13 +2,14 @@ import type { prepareAxis } from '../../logic/axis';
 import type { TeamMods } from '../../logic/damage';
 import { applyBonuses, type EffectOrigin, type StatsResult, type StatBundle } from '../../logic/stats';
 import type { DamageComponent } from '../../logic/skills';
-import { isSummonHit } from '../formulas/summons';
+import { actionOf, castSequence, isChase } from './casts';
 import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
 import { createBattle, type Trace } from './events';
 import { criticalBranches, type HitGroup } from './critical';
 import { criticalRules } from '../rules/gear';
 import { strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/supportGear';
 import { healsAfterHit } from '../formulas/healing';
+import { willProgram } from '../rules/will';
 
 export interface Snapshot {
   panel: Record<string, number>;
@@ -31,44 +32,17 @@ export interface TimelineOptions {
   trace?: (entry: Trace) => void;
 }
 
-const subActions = new Set(['极限反击', '精准防御', '完美招架', '星结合击', '魔女闪反击', '追击']);
-export function actionOf(component: DamageComponent) {
-  if (component.nativeElementId === 107001285) return '绽放';
-  if (component.tag && subActions.has(component.tag)) return component.tag;
-  if (component.nativeAction && subActions.has(component.nativeAction)) return component.nativeAction;
-  return component.category;
-}
-export function isChase(component: DamageComponent) {
-  return (component.key.startsWith('11100121:') && actionOf(component) === '星携技') || actionOf(component) === '追击'
-    || component.name === '追击' || component.nativeLabel?.startsWith('追击');
-}
-
-/** v1 没有施放 ID。连续同块的不同命中段归为一次施放，重复段开启下一次；召唤物与印记不能冒充主控施放。 */
-export function castSequence(components: readonly DamageComponent[]) {
-  let cast = 0, previous = '';
-  const parts = new Set<string>();
-  return components.map(component => {
-    const summon = isSummonHit(component);
-    if (component.inactiveVariant || (summon && !component.summonCast) || component.secondary || component.mark || component.markParent || component.name === '绽放') {
-      return { cast, start: false, summon };
-    }
-    const kind = actionOf(component);
-    // 同一次星鸣/星决/星携可以有不同元素的多条正文行，按技能和动作合并，不能按父行重复施放。
-    const group = component.castGroup ?? (['星鸣技', '星决技', '星携技', '极限反击', '精准防御', '完美招架'].includes(kind)
-      ? `${component.key.split(':')[0]}:${kind}` : component.block ?? component.key);
-    const start = previous !== group || parts.has(component.key) || (kind === '普攻' && !component.castGroup);
-    if (start) { cast++; parts.clear(); }
-    parts.add(component.key);
-    previous = group;
-    return { cast, start, summon };
-  });
-}
+export { actionOf, castSequence, isChase } from './casts';
 
 /** 一条轴的事件顺序与装备无关；求解器可复用同一个消费计划和规则集的增量。 */
 export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: EffectProgram, options: TimelineOptions = {}, prepared?: PreparedGear) {
   if (options.skills) program = {
     triggers: [...program.triggers, ...options.skills.triggers], bonuses: [...program.bonuses, ...options.skills.bonuses],
   };
+  if (plan.will && plan.will.grade >= 1) {
+    const will = willProgram(plan.will);
+    program = { triggers: [...program.triggers, ...will.triggers], bonuses: [...program.bonuses, ...will.bonuses] };
+  }
   const battle = createBattle(program.triggers, options.trace);
   const casts = castSequence(plan.rows.map(r => r.component));
   const actor = 'main';
@@ -145,6 +119,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const signal = row.skipped ? undefined : row.signal;
     if (start && !row.skipped) {
       const target = action === '星携技' ? (skill.endsWith('22') ? 'leave' : 'enter') : undefined;
+      if (row.triggeredWill) battle.dispatch({ kind: 'will', actor, cast, action, skill: '10200161' });
       battle.dispatch({ kind: 'cast', actor, cast, action, skill, target, inventory: resources.before });
       if (skill === '11200212' && action === '星鸣技') battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
       // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。

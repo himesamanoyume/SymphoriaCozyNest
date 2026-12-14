@@ -143,6 +143,7 @@ export function pickupFacts(steps: readonly SupportStep[]) {
 /** 当前目标不计队友直伤，未赋予额外时间成本。把推荐所需的操作说清楚，而非称为自动触发。 */
 export function preparationNotes(plan: SupportPlan): string[] {
   const notes: string[] = [];
+  if (plan.will) notes.push('继承莉莉的意志，仅在主控轴首次精准防御或完美招架时触发，按未过期估算。');
   if (plan.petPrior) notes.push(`队友奇波先放特技，主控奇波再出手，按${plan.petPrior.label}生效估算。`);
   const pet = plan.petPaid;
   if (pet) notes.push(`先施放产印的队友奇波，再由主控奇波消耗1枚${pet.element}印记${pet.criticalBonus ? `提高${pet.criticalBonus / 100}%暴击伤害` : '触发超限'}。`);
@@ -152,6 +153,10 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.copy) {
       const label = step.skill === '19900112' ? '星鸣首击' : step.skill === '19900113' ? '星决末击' : '离场';
       notes.push(`星临者${label}：${step.copy === 'confirmed' ? `复制1枚${Object.keys(step.gained)[0]}印记` : step.copy === 'random' ? '库存已满，随机属性不计入保证供给' : '上次到账属性未知，不预付印记'}。`);
+    }
+    if (step.skill === '10100313' || step.skill === '10200113') {
+      const fire = step.skill === '10100313', element = fire ? '火' : '风';
+      notes.push(`${fire ? '寒悠悠' : '莉莉'}星决按全中取得上限3枚${element}印记估算，实际入账${step.gained[element] ?? 0}枚。`);
     }
     if (step.skill === '10800512' && previous?.skill === '10800513') notes.push('卡塔露先星决获得护盾，再星鸣，最后一击后才获得星鸣的地印记。');
     if (step.skill === '10800522') notes.push('卡塔露离场时按星决护盾仍存在估算。');

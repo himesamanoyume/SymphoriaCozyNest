@@ -7,7 +7,7 @@ import { compileCourage } from './rules/courage';
 import { compileElectric } from './rules/electric';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
 import { parseSkill, type DamageComponent, type ParsedSkill } from '../logic/skills';
-import { directMarks } from '../logic/team';
+import { cappedUltimate, directMarks } from '../logic/team';
 import { actionOf, castSequence } from './engine/timeline';
 import type { AxisSegmentState } from '../logic/axis';
 
@@ -66,6 +66,11 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
         label: '重击 · 补充1发并获得红温', castOnly: true, ratio: 0, hits: 0, category: '重击', type: 'normal', canCrit: false,
         basis: 'ATK', element: '无', sourceText: parsed.description.split('【重击】')[1].split('【闪击】')[0].trim() });
     }
+    if (skill.id === '10200122' && parsed.description.includes('离场时触发')) {
+      parsed.damage.unshift({ key: '10200122:cast', name: '离场星携（仅施放）', label: '星携 · 赋予守护', castOnly: true,
+        ratio: 0, hits: 0, category: '星携技', type: 'normal', canCrit: false, basis: 'ATK', element: '无',
+        sourceText: parsed.description.split('【极限反击】')[0].trim() });
+    }
     if (skill.id === '19900122' && parsed.description.includes('再次获得1枚全队上次获得的印记')) {
       parsed.damage.unshift({ key: '19900122:cast', name: '离场星携（仅施放）', label: '星携 · 复制印记', castOnly: true,
         ratio: 0, hits: 0, category: '星携技', type: 'normal', canCrit: false, basis: 'ATK', element: '无',
@@ -93,6 +98,13 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
 /** 仅在编辑器新增时建议产出，不修写手填数据。子动作不能借用同页其他招式的印记。 */
 export function suggestedProduction(skill: ParsedSkill, component: DamageComponent, previous: DamageComponent[]) {
   if (component.mark || component.markParent || component.secondary) return {};
+  const capped = cappedUltimate(skill.id, skill.description);
+  if (capped) {
+    const body = skill.damage.filter(d => d.block === `${skill.id}:0`);
+    if (!body.length) return component.key === `${skill.id}:0` ? { [capped.element]: capped.count } : {};
+    const full = [...previous, component].slice(-body.length);
+    return body.every((d, i) => full[i]?.key === d.key) ? { [capped.element]: capped.count } : {};
+  }
   if (skill.id === '19900812') return actionOf(component) === '星鸣技' ? { 光: 1 } : {};
   // 星鸣末击先付费，随后产地，由角色规则处理，不能在第一组预付。
   if (skill.id === '10800512') return {};

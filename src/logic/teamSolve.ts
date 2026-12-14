@@ -30,6 +30,7 @@ import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
+import { inheritedWill } from '../combat/rules/will';
 import { coffinBonus, scaleSupport, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
@@ -648,10 +649,12 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       prefixes.flatMap(prefix => options.map(option => [...prefix, ...option])), [[]]);
     const payment = main.pet && policy.petSpend !== false
       ? petPayment(petTechniques(petMap[main.pet])[0], builds?.pets[main.pet], allies) : undefined;
-    const plans = reserveForMain(combinations.flatMap(route => supportPlans(initial, route, payment)), (opening, lastMark) => {
-      const id = `${main.heroId}:${main.grade}:${main.heroId === '199001' ? lastMark ?? '' : ''}:${JSON.stringify(opening)}`;
+    const branches = combinations.flatMap(route => supportPlans(initial, route, payment));
+    if (team.some(m => m.heroId === '102001')) for (const branch of branches) branch.will = inheritedWill(branch, team);
+    const plans = reserveForMain(branches, (opening, lastMark, will) => {
+      const id = `${main.heroId}:${main.grade}:${will ? 'will' : ''}:${main.heroId === '199001' ? lastMark ?? '' : ''}:${JSON.stringify(opening)}`;
       if (!coverage.has(id)) {
-        coverage.set(id, mainLedger(axis, opening, main.heroId, main.grade, lastMark).coverage);
+        coverage.set(id, mainLedger(axis, opening, main.heroId, main.grade, lastMark, will).coverage);
       }
       return coverage.get(id)!;
     });
@@ -908,8 +911,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const axis = input.axis?.length ? input.axis : null;
   const battleState: LayerInput = { broken: target.broken === true && target.canBreak !== false, breakable: target.canBreak, ...input.battleStates };
   const mainLayers: LayerInput = axisFacts(axis ?? []);
-  const prepareMain = (entries: AxisEntry[], opening: Record<string, number>, lastMark?: string) => {
-    const axisResult = mainLedger(entries, opening, hero.id, gradeOf(hero.id), lastMark);
+  const prepareMain = (entries: AxisEntry[], { opening, lastMark, will }: SupportPlan) => {
+    const axisResult = mainLedger(entries, opening, hero.id, gradeOf(hero.id), lastMark, will);
     const facts = withReceipts(mainLayers, axisResult);
     const mainBuffs = collectSelfSkillBuffs(heroSkills[hero.id], input.skillSelections?.[hero.id], { ...facts, ...battleState });
     return { axisResult, facts, mainBuffs };
@@ -1021,11 +1024,12 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   // 一个求解任务内输出轴不变，按开场库存复用消费结果，不为每套装备分配完整账本。
   const resourcePlans = new Map<string, ReturnType<typeof prepareMain>>();
   const mainFor = (entries: AxisEntry[], support: SupportPlan) => {
-    const { opening, lastMark } = support;
-    const key = (hero.id === '199001' ? `${lastMark ?? ''}:` : '') + JSON.stringify(opening);
+    const { opening, lastMark, will } = support;
+    const key = (hero.id === '199001' ? `${lastMark ?? ''}:` : '')
+      + (will ? `will:${will.member}:${will.grade}:` : '') + JSON.stringify(opening);
     const known = resourcePlans.get(key);
     if (known) return known;
-    const result = prepareMain(entries, opening, lastMark);
+    const result = prepareMain(entries, support);
     if (resourcePlans.size >= 96) resourcePlans.clear();
     resourcePlans.set(key, result);
     return result;

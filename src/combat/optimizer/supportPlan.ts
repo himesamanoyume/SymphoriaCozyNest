@@ -46,6 +46,7 @@ export interface SupportStep extends SupportCast {
 export interface SupportPlan {
   opening: Quantities;
   lastMark?: string;
+  will?: import('../rules/will').WillSource;
   petPaid?: PetPayment;
   petPrior?: PriorTechnique;
   petSupply?: PriorSupply;
@@ -106,9 +107,9 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
 }
 
 /** 不能为了队友增伤破坏本可执行的主控轴；剩余分支由同一伤害引擎比较。 */
-export function reserveForMain(plans: SupportPlan[], coverage: (opening: Quantities, lastMark?: string) => number): SupportPlan[] {
+export function reserveForMain(plans: SupportPlan[], coverage: (opening: Quantities, lastMark?: string, will?: SupportPlan['will']) => number): SupportPlan[] {
   if (plans.length <= 1) return plans;
-  const scores = plans.map(p => coverage(p.opening, p.lastMark));
+  const scores = plans.map(p => coverage(p.opening, p.lastMark, p.will));
   const best = scores.reduce((max, score) => Math.max(max, score), -Infinity);
   return plans.filter((_, i) => scores[i] === best);
 }

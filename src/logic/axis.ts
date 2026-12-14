@@ -5,6 +5,7 @@ import { transact, type ResourceChange } from '../combat/engine/resources';
 import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
 import type { StatsResult } from './stats';
 import { extraWood } from '../combat/rules/symphoria';
+import { willTriggers, type WillSource } from '../combat/rules/will';
 import { expandHeroActions, type ActionSignal } from '../combat/engine/heroActions';
 import { MARK_CAP, MARK_ELEMENTS, markAttack, markCost } from '../combat/rules/marks';
 export { MARK_CAP, MARK_ELEMENTS };
@@ -325,10 +326,13 @@ export function evaluateAxis(
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */
-export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources' | 'axisActor'>, lastMark?: string) {
+export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources' | 'axisActor'>, lastMark?: string, inherited?: WillSource) {
   const symphoria = stats?.axisSources.find(s => s.id === '10700161');
   const hero = stats?.axisActor?.heroId ?? (symphoria ? '107001' : entries[0]?.component.key.slice(0, 6) ?? '');
-  const { actions, form } = expandHeroActions(entries, hero, stats?.axisActor?.grade ?? symphoria?.level ?? 0, lastMark);
+  const grade = stats?.axisActor?.grade ?? symphoria?.level ?? 0;
+  const { actions, form } = expandHeroActions(entries, hero, grade, lastMark);
+  const will = hero === '102001' ? { grade } : inherited;
+  const defenses = will && willTriggers(entries, will);
   let available = transact({}, {}, opening, MARK_CAP).after;
   const failures: AxisResult['failures'] = [];
   const consumption: Record<string, number> = {}, paid: Record<string, number> = {};
@@ -351,11 +355,18 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     const { row: entry, parent, derived, windGained, blocked } = action;
     let component = entry.component;
     const { mark, markParent } = component;
+    const triggeredWill = !blocked && !derived && defenses?.has(parent);
     const cost = markParent || blocked ? {} : markCost(component, entry.consume);
     const extra = symphoria && symphoria.level >= 4 && mark?.skillId === '10700113' && cost['风'] && available['风'] > 0;
     // 同一星决的风木费用先结清，再派生四定弦。不能因编辑顺序先风后木就让新木印记溢出。
     // v1 仅将紧邻的另一属性星决段视为同一次施放；不跨越中间动作借用库存。
     let gains = blocked ? {} : entry.produce;
+    if (triggeredWill) {
+      const automatic = defenses!.get(parent);
+      if (automatic) gains = { ...gains, 风: 2 };
+      const note = `按意志未过期、受击触发防御估算，移除意志。${automatic ? '获得2枚风印记。' : '风印记沿用本次反击手填值。'}`;
+      action.note = (action.note ?? '') + note;
+    }
     if (extra) {
       const next = actions[step + 1];
       const previous = rows[rows.length - 1];
@@ -413,13 +424,13 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     if (failed.length) failures.push({ component, missing: failed });
     const targets = Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(entry.hits ?? 1)));
     if (!skipped) form?.after?.(action, resources);
-    rows.push({ component, targets, resources, parent, derived, windGained, blocked, signal: action.signal, note: action.note,
+    rows.push({ component, targets, resources, parent, derived, windGained, triggeredWill, blocked, signal: action.signal, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {
     blockedRows: failures.length ? rows.flatMap(r => r.blocked || (r.skipped && r.component.markParent)
       ? [{ line: r.parent + 1, key: r.component.key, reason: r.skipped! }] : []) : [],
-    rows, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
+    rows, will: defenses?.size ? will : undefined, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
     production, coverage: need ? met / need : 1, missing,
   };
 }
