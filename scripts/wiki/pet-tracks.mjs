@@ -10,7 +10,7 @@ export function collectPetTracks(records, detail, version) {
   const rows = {};
   for (const level of skill.variants[0].levels) {
     const groups = level.breakInfo?.damageDetails?.groups ?? [];
-    rows[level.level] = groups.filter(g => g.damagePercent > 0 && [1, 2, 6, 7].includes(g.damageType)).map(g => {
+    rows[level.level] = groups.filter(g => g.damagePercent > 0 && [1, 2, 5, 6, 7].includes(g.damageType)).map(g => {
       const e = g.nativeEvidence;
       if (e?.sourceVersion !== version || g.sourceIds.length !== 1) throw Error(`奇波版本或元素引用变化 ${skill.id}/${level.level}`);
       return { owner: g.actionSkillId, level: g.parameterLevel, el: Number(g.sourceIds[0]), ratio: g.damagePercent,

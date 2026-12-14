@@ -79,6 +79,13 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       const pet = pets.get(id)!;
       if (pet.category !== '特技') return record('明确不适用', '非轴首特技，未自动排入本次模拟');
       if (Number(level) !== pet.descriptions[0].length) return record('明确不适用', '当前按最高档特技估算');
+      const recovery = batch.windows.petRecovery[id];
+      if (recovery && /恢复|护盾/.test(clause) && !/能量|恢复自身/.test(clause)) {
+        const shields = clause.includes('护盾');
+        const rows = recovery.filter(r => (r.kind === 'shield') === shields);
+        if (rows.length) return record('操作假设', shields ? '按来源奇波常驻面板估算护盾，不假定携带者在场'
+          : '按来源奇波常驻面板与全程覆盖估算，非实际治疗量，不触发角色治疗装备', rows.map(r => String(r.el)));
+      }
       if (clause.includes('敌方接触护盾时')) return record('待确认', '砸地按正文合计，尚无目标接触护盾的事件，不预付反击爆炸');
       if (id === '50075301' && /烬灭|降低1.6%/.test(clause)) return record('操作假设', '六枚星光弹逐击叠减防，末发只受益', ['contactLayers']);
       if (id === '50022001' && /黑暗星云/.test(clause)) return record('操作假设', '漩涡合计按一次命中，之后爆炸受益，不计随机异常', ['contactLayers']);
@@ -91,6 +98,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (fields[2]) return record('待确认', '因子归属或属性未解析');
       if (['533803', '533817', '533824'].includes(id)) return record('交叉核对', '仅效果数值与同级客户端参数一致，不代表触发、持续时间或概率已实测', [`hero-damage-local:${id}:1`]);
       if (['533040', '533041', '533042', '533809', '533823'].includes(id)) return record('明确不适用', '冷却与能量效率不增加轴首一次特技的伤害，不预付下一次施放');
+      if (['532086', '532087', '532088'].includes(id)) return record('推导', '只作用于奇波特技的治疗，不提高护盾或主控伤害', ['petRecovery']);
       if (techniqueFactorIds.has(id)) return record('操作假设', '按轴首特技、此前到账及有效命中数估算，不放大永久六维', ['techniqueFactor']);
       if (id === '533801') return record('待确认', '满生命条件未确认，正文40%与静态21.1%冲突，轴首不预付');
       if (id === '533819') return record('待确认', '暴击率正文17%与静态24%冲突，暂按属性表24%');

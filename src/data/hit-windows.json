@@ -2489,5 +2489,397 @@
         }
       ]
     }
+  },
+  "petRecovery": {
+    "50000202": [
+      {
+        "el": 500002002,
+        "ratio": 6.8,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          27
+        ]
+      }
+    ],
+    "50000302": [
+      {
+        "el": 500003002,
+        "ratio": 10.2,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          24
+        ]
+      }
+    ],
+    "50000404": [
+      {
+        "el": 500004023,
+        "ratio": 6.8,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          22
+        ]
+      }
+    ],
+    "50004604": [
+      {
+        "el": 500046008,
+        "ratio": 1.4,
+        "ticks": 5,
+        "target": "范围",
+        "interval": 2,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": []
+      }
+    ],
+    "50004705": [
+      {
+        "el": 500047006,
+        "ratio": 2.2,
+        "ticks": 5,
+        "target": "范围",
+        "interval": 2,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": []
+      }
+    ],
+    "50004805": [
+      {
+        "el": 500048003,
+        "ratio": 2.3,
+        "ticks": 5,
+        "target": "范围",
+        "interval": 2,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": []
+      },
+      {
+        "el": 500048019,
+        "ratio": 26.1,
+        "ticks": 1,
+        "target": "范围",
+        "interval": 0,
+        "kind": "shield",
+        "basis": "MAXHP"
+      }
+    ],
+    "50009305": [
+      {
+        "el": 500093006,
+        "ratio": 32.6,
+        "ticks": 5,
+        "target": "全队",
+        "interval": 1,
+        "kind": "heal",
+        "basis": "ATK",
+        "formula": 101,
+        "frames": []
+      }
+    ],
+    "50035701": [
+      {
+        "el": 500357002,
+        "ratio": 10.9,
+        "ticks": 1,
+        "target": "范围",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          39
+        ]
+      }
+    ],
+    "50035801": [
+      {
+        "el": 500358004,
+        "ratio": 4.7,
+        "ticks": 3,
+        "target": "范围",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          40,
+          130,
+          220
+        ]
+      }
+    ],
+    "50036401": [
+      {
+        "el": 500364016,
+        "ratio": 7,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": []
+      }
+    ],
+    "50036503": [
+      {
+        "el": 500365003,
+        "ratio": 5,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "shield",
+        "basis": "MAXHP"
+      },
+      {
+        "el": 500365001,
+        "ratio": 0.7,
+        "ticks": 4,
+        "target": "全队",
+        "interval": 1,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          31,
+          91,
+          151,
+          211
+        ]
+      },
+      {
+        "el": 500365002,
+        "ratio": 1.1,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          272
+        ]
+      }
+    ],
+    "50036603": [
+      {
+        "el": 500366003,
+        "ratio": 5,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "shield",
+        "basis": "MAXHP"
+      },
+      {
+        "el": 500366001,
+        "ratio": 0.6,
+        "ticks": 4,
+        "target": "全队",
+        "interval": 1,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          29,
+          89,
+          149,
+          209
+        ]
+      },
+      {
+        "el": 500366002,
+        "ratio": 1.1,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          265
+        ]
+      }
+    ],
+    "50036703": [
+      {
+        "el": 500367006,
+        "ratio": 5,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "shield",
+        "basis": "MAXHP"
+      },
+      {
+        "el": 500367001,
+        "ratio": 0.6,
+        "ticks": 4,
+        "target": "全队",
+        "interval": 1,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          17,
+          77,
+          137,
+          197
+        ]
+      },
+      {
+        "el": 500367002,
+        "ratio": 1,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          266
+        ]
+      }
+    ],
+    "50036801": [
+      {
+        "el": 500368007,
+        "ratio": 1.8,
+        "ticks": 2,
+        "target": "全队",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          37,
+          153
+        ]
+      }
+    ],
+    "50036901": [
+      {
+        "el": 500369007,
+        "ratio": 0.5,
+        "ticks": 7,
+        "target": "全队",
+        "interval": 1,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          34,
+          94,
+          154,
+          214,
+          274,
+          334,
+          426
+        ]
+      }
+    ],
+    "50037001": [
+      {
+        "el": 500370017,
+        "ratio": 0.5,
+        "ticks": 5,
+        "target": "全队",
+        "interval": 1,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          14,
+          74,
+          134,
+          194,
+          254
+        ]
+      },
+      {
+        "el": 500370018,
+        "ratio": 1,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          336
+        ]
+      }
+    ],
+    "50037101": [
+      {
+        "el": 500371015,
+        "ratio": 8.4,
+        "ticks": 1,
+        "target": "全队",
+        "interval": 0,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": [
+          74
+        ]
+      }
+    ],
+    "50039901": [
+      {
+        "el": 500399001,
+        "ratio": 0.9,
+        "ticks": 5,
+        "target": "范围",
+        "interval": 2,
+        "kind": "heal",
+        "basis": "MAXHP",
+        "formula": 104,
+        "frames": []
+      }
+    ],
+    "50053701": [
+      {
+        "el": 500537002,
+        "ratio": 1.1,
+        "ticks": 15,
+        "target": "范围",
+        "interval": 0.5,
+        "kind": "estimate",
+        "basis": "MAXHP"
+      }
+    ],
+    "50075401": [
+      {
+        "el": 500754001,
+        "ratio": 488.6,
+        "ticks": 1,
+        "target": "范围",
+        "interval": 0,
+        "kind": "shield",
+        "basis": "DEF"
+      }
+    ]
   }
 }

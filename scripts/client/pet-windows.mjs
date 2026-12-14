@@ -23,6 +23,7 @@ export function compilePetWindows(source, pets, local, version) {
     const levels = source.skills[id];
     if (!levels || Object.keys(levels).length !== skill.descriptions[0].length) throw Error(`奇波特技证据缺级 ${id}`);
     for (const [lv, groups] of Object.entries(levels)) for (const g of groups) {
+      if (g.type === 5) continue;
       const row = local[g.owner]?.[lv]?.find(([el]) => el === g.el);
       if (!row && !g.rows.length) { missing++; continue; }
       if (!row || !g.rows.length || g.level !== +lv || g.ratio !== row[1]) throw Error(`奇波同级元素冲突 ${id}/${lv}/${g.el}`);
@@ -35,7 +36,7 @@ export function compilePetWindows(source, pets, local, version) {
     let order;
     for (const [i, text] of descriptions.entries()) {
       const level = i + 1, key = `${id}@${level}`, groups = source.skills[id][level];
-      const windows = groups.flatMap(g => g.frames.filter(w => w[0] === 0).map(w => ({ g, w })));
+      const windows = groups.filter(g => g.type !== 5).flatMap(g => g.frames.filter(w => w[0] === 0).map(w => ({ g, w })));
       windows.sort((a, b) => a.w[3] - b.w[3]);
       const numbers = [...text.split(/「[^」]+」[：:]/)[0].matchAll(/([\d.]+)%(?:自身)?攻击力的(?:范围)?([无火风地木冰水雷光暗])属性伤害/g)];
       const stages = contacts[skill] ?? [windows.length];
