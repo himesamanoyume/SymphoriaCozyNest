@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createServer } from 'vite';
+import { offlineVite } from './offline-vite.mjs';
 
 const json = (name) => JSON.parse(readFileSync(new URL(`../public/data/${name}.json`, import.meta.url), 'utf8'));
 const rawData = json('loadout');
 const rawHeroSkills = json('hero-skills');
 const petMap = json('pet-skills');
-const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false } });
+const vite = await offlineVite();
 try {
   const { normalizeHeroRoster, normalizeHeroSkills } = await vite.ssrLoadModule('/src/logic/loadout.ts');
   const data = normalizeHeroRoster(rawData);

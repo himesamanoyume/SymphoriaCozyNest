@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createServer } from 'vite';
+import { offlineVite } from './offline-vite.mjs';
 
-const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false } });
+const vite = await offlineVite();
 try {
   const { groupSegmentsAtEarliest, moveGroupRun, moveGroupRunToEdge, parseAxisShare } = await vite.ssrLoadModule('/src/logic/axis.ts');
   const seg = (id, groupId = null) => ({ id, componentKey: 'k', consume: {}, produce: {}, groupId });

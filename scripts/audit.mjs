@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { existsSync } from 'node:fs';
-import { createServer } from 'vite';
+import { offlineVite } from './offline-vite.mjs';
 const json = (n) => JSON.parse(readFileSync(new URL(`../public/data/${n}.json`, import.meta.url), 'utf8'));
 const data = json('loadout');
 const heroSkills = json('hero-skills');
 const petMap = json('pet-skills');
 const builds = json('pet-builds');
 const enemies = json('enemies');
-const vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false } });
+const vite = await offlineVite();
 const rows = [];
 const push = (area, ok, detail) => rows.push({ area, ok, detail });
 const member = (heroId, pet = null) => ({ heroId, pet, level: 100, grade: 0, equipment: Array(5).fill(null) });
