@@ -369,7 +369,8 @@ export function buildSegments(
       if (!inTree && !summon && !heroFall && !(template && category === parsed.kind)) continue;
       if (!mentioned(action, category, parsed.description, parsed.kind)) continue;
       // 条件变体（4200% / 1680% 这类）超出正文最大倍率，不是这个等级的常规段。
-      if (Number.isFinite(maxRatio) && ratio > maxRatio * 1.001) continue;
+      // 正文百分比按整数取整。仅本技能自己的单段允许半个百分点误差；后续仍须核对动作与公式。
+      if (Number.isFinite(maxRatio) && ratio > maxRatio * 1.001 && !(ownRow && ratio - maxRatio <= 0.501)) continue;
       seen.add(el);
       const hits = hitsOf(label, entry[1]);
       segments.push({
@@ -389,11 +390,14 @@ export function buildSegments(
 
   const { kept } = pickVariants(segments, textRatios);
   const attacks: Segment[] = [];
-  for (const [legacyIndex, segment] of kept.sort(compareSegments).entries()) {
+  // v1 键在取整修复前已经分配。恢复的单段使用正文键，不挤占旧反击的 seg 序号。
+  let legacyIndex = 0, extraIndex = kept.length;
+  for (const segment of kept.sort(compareSegments)) {
+    const index = segment.ratio > maxRatio * 1.001 ? extraIndex++ : legacyIndex++;
     const { el, owner, ratio } = segment;
     const type = data.attrs.elements[el]?.[1];
     if (ratio <= 0 || ![1, 2, 6, 7].includes(type) || data.names.elements[el]?.[0] === '<nil>') continue;
-    segment.legacyIndex = legacyIndex;
+    segment.legacyIndex = index;
     // 条件轨道与基础轨道同挂在一个星决下，不能把两套命中混为一次施放。
     if (skillId === '10101013' && /风共鸣足够|层数足够/.test(segment.nativeLabel ?? '')) continue;
     // 旧轴序号已锁定，此后才按原生动作和形态纠正归属。不能把正文提及的后续普攻当成本体。
@@ -564,7 +568,7 @@ const actionNames: Record<string, string> = {
   '10700301:2': '重击第二型', '10101001:3': '强化重击',
   '10800101:2': '炽腾派生重击', '10900201:3': '勇毅 · 重击第二型',
   '10101001:1': '结缘普攻', '10101001:4': '特殊重击', '10101001:5': '强化特殊重击',
-  '11200101:2': '重击第二型 · 满蓄力', '11200101:3': '重击第二型 · 提前释放',
+  '11200101:1': '普通重击', '11200101:2': '重击第二型 · 满蓄力', '11200101:3': '重击第二型 · 提前释放',
   '11200101:4': '重击第三型 · 满蓄力', '11200101:5': '重击第三型 · 提前释放',
 };
 
@@ -650,9 +654,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     // 第三型前两段存在长接触区、末段有并列形态。未确认每击次数前只用各段正文，不拆成猜测的命中。
     if (parsed.id === '10700301' && text.name.startsWith('重击第三型')) return false;
     if (parsed.id === '11200101' && text.category === '重击') {
-      // 普通重击 61% 与未强化轨道并不吻合，不把普通重击和蓄力的元素强行拼接。
-      if (text.key.endsWith(':1')) return false;
-      // 两个满蓄形态、未引爆和引爆元素不能相加。暂用正文，两条提前释放另按轨道核对。
+      // 普通重击仅使用形态0，不能把形态3和4的并列轨道加到普通重击上。
+      if (text.key.endsWith(':1')) return [112001151, 112001262, 112001154].includes(child.nativeElementId!);
+      // 第二型两种终结元素倍率相同，只计一次。第三型欠缺完整的轨道，仍保留正文。
+      if (text.key.endsWith(':2')) return [112001207, 112001263, 112001161].includes(child.nativeElementId!);
       return text.key.endsWith(':3') ? child.nativeElementId === 112001163
         : text.key.endsWith(':5') && child.nativeElementId === 112001186;
     }
@@ -693,6 +698,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     const contact = contactHits(parsed, text, children, available);
     if (contact) {
       contact.block.forEach((index, i) => {
+        if (contact.groupedByOwner) children[index].castGroup = children[index].nativeSkillId;
         children[index].hits = contact.counts[i];
         children[index].hitEvidence = 'contacts';
         used.add(index);

@@ -5,6 +5,20 @@ const wiki = read('data-wiki/hero-damage.json');
 const local = read('public/data/hero-formulas.json');
 const meta = read('public/data/meta.json');
 if (wiki.resourceVersion !== meta.resourceVersion || wiki.gameVersion !== meta.gameVersion) throw Error('动作证据和当前 Wiki 版本不匹配');
+const forms = read('data-wiki/form-tracks.json');
+if (forms.wiki !== wiki.resourceVersion) throw Error('形态轨道和动作证据版本不匹配');
+const usedForms = new Map();
+function formFrames(skill, level, group) {
+  const key = `${skill}:${group.s}:${group.el}`;
+  const track = forms.tracks[key];
+  if (!track || !(track.levels & (1 << level)) || track.frames.length !== group.w.length
+    || track.frames.some(([start, form, player, channel], i) => start !== group.w[i][0]
+      || !Number.isInteger(form) || !/^\d+$/.test(player) || !Number.isInteger(channel))) {
+    throw Error(`形态与命中窗不匹配 ${key}@${level}`);
+  }
+  usedForms.set(key, (usedForms.get(key) ?? 0) | (1 << level));
+  return track.frames;
+}
 const rows = {};
 // 正文键 → 子动作归属、按动作顺序列出的元素。接触窗不是命中记录，运行时仍须逐级核对合计。
 // hitOnly 只用明确的命中帧，排除同一技能里并列的未确认轨道，不将两种形态相加。
@@ -30,6 +44,32 @@ const actionWindows = {
   109001328: [10900104, 3], 109001313: [10900105, 3], 109001285: [10900105, 2], 109001117: [10900105, 5],
 };
 const observed = {};
+// 普攻子动作各自从第 0 帧起算。按明确的形态选取，组序由该子动作首次接触决定。
+const basicChains = { '10700301': 4, '11200101': 5 };
+function basicTrack(skill, level, groups, size) {
+  const sequence = [];
+  for (let i = 0; i < size; i++) {
+    const owner = String(Number(skill) + i), parts = [], frames = new Set();
+    for (const g of groups.filter(g => g.s === owner && g.r > 0)) {
+      const config = local.elements[g.el], row = local.overrides[`${owner}:${level}:${g.el}`];
+      if (!config || config.unresolved || !row || ![1, 2].includes(config.type) || g.y !== config.type
+        || g.e !== config.element || Math.round(g.r * 100) !== row.params[1]) throw Error(`普攻公式变化 ${owner}/${level}/${g.el}`);
+      const form = formFrames(skill, level, g);
+      const selected = g.w.filter((_, index) => form[index][1] === 0);
+      if (!selected.length || selected.some(([start, width, frame, hits]) => {
+        if (frames.has(start)) return true;
+        frames.add(start);
+        return width !== 1 || !((frame === start && hits === 1) || (frame === null && hits === null));
+      })) throw Error(`普攻形态窗口变化 ${owner}/${level}/${g.el}`);
+      parts.push([g.el, selected.length, Number(owner), Math.min(...selected.map(w => w[0]))]);
+    }
+    if (!parts.length) throw Error(`缺少普攻第${i + 1}段 ${skill}@${level}`);
+    sequence.push(...parts.sort((a, b) => a[3] - b[3]).map(part => part.slice(0, 3)));
+  }
+  const track = contacts[`${skill}:0`] ??= { owner: skill, sequence, levels: 0 };
+  if (JSON.stringify(track.sequence) !== JSON.stringify(sequence)) throw Error(`普攻形态跨级冲突 ${skill}@${level}`);
+  track.levels |= 1 << Number(level);
+}
 const tracks = {
   '10100801:1': [10100810, [101008050, 101008051]],
   '10100801:2': [10100843, [101008102, 101008106, 101008110, 101008111, 101008116, 101008117, 101008118]],
@@ -61,6 +101,8 @@ const tracks = {
   '10700301:2': [10700310, [107003047, 107003212]],
   '10700313:0': [10700313, [107003084, 107003150]],
   '10700201:1': [10700210, [107002224]],
+  '11200101:1': [11200110, [112001151, 112001262, 112001154]],
+  '11200101:2': [11200141, [112001207, 112001263, 112001161]],
   '11200101:3': [11200141, [112001163]],
   '11200101:5': [11200141, [112001186]],
   '11200113:0': [11200113, [112001241, 112001245, 112001265, 112001261]],
@@ -69,7 +111,7 @@ const tracks = {
   '11100101:1': [11100105, [111001505, 111001222]],
 };
 // 未带窗口的单次元素只在明确指定的组合中使用。只认配置本身，不生成虚构的命中帧。
-const singletons = new Set([107003150, 112001265, 112001261, 111001502, 111001505, 109002377, 199003151, 101008102, 101008106, 101008111, 101008118]);
+const singletons = new Set([112001263, 107003150, 112001265, 112001261, 111001502, 111001505, 109002377, 199003151, 101008102, 101008106, 101008111, 101008118]);
 const mirrored = new Set([111001028, 111001025, 111001221, 111001280, 111001222, 107002224, 108001020, 108001024, 101010004, 199003148, 199003213]);
 // 并列形态不能混算。忒拉拉按完整长按的左右戳刺、收招与终击；夏儿仅取基础轨道，不加定弦连击。
 const selectedFrames = {
@@ -107,6 +149,21 @@ const healing = {};
 const conflicts = new Set();
 for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Object.entries(hero.skills)) {
   for (const [level, entry] of Object.entries(record.levels)) {
+    for (const g of entry.groups) if (g.r && g.w.length) formFrames(skill, level, g);
+    if (basicChains[skill]) basicTrack(skill, level, entry.groups, basicChains[skill]);
+    if (skill === '11200101') {
+      const expected = { 112001151: 0, 112001262: 0, 112001154: 0, 112001163: 0,
+        112001207: 1, 112001161: 1, 112001186: 2 };
+      for (const g of entry.groups) if (expected[g.el] !== undefined) {
+        if (formFrames(skill, level, g).some(([, form, , channel]) => form !== expected[g.el] || channel !== 1)) {
+          throw Error(`姬瑟贝露重击形态变化 ${g.el}@${level}`);
+        }
+      }
+      // 未超限和已超限为互斥的同倍率终结，伤害相同；不视为破韧值也相同。
+      const normal = local.overrides[`11200141:${level}:112001263`];
+      const triggered = local.overrides[`11200141:${level}:112001304`];
+      if (!normal || !triggered || normal.params[1] !== triggered.params[1]) throw Error(`姬瑟贝露第二型终结倍率分化 Lv${level}`);
+    }
     if (skill === '11200213') {
       // 艾妮丝星决正文省略「超限伤害」，但同级地、光超限和光真伤均在星决下，不可当作三次独立费用。
       for (const [el, type, element, pct] of [[697, 10, 3, 40], [997, 10, 8, 40], [996, 6, 0, 30]]) {
@@ -187,6 +244,9 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
       row.levels |= 1 << Number(level);
     }
   }
+}
+for (const [key, track] of Object.entries(forms.tracks)) {
+  if (usedForms.get(key) !== track.levels) throw Error(`形态窗口残留或缺级 ${key}`);
 }
 for (const key of conflicts) delete rows[key];
 for (const el of Object.keys(actionWindows)) if (observed[el]?.levels !== 0x1ffe) throw Error(`缺少单动作等级窗口 ${el}`);

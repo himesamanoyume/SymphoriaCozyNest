@@ -20,7 +20,10 @@ for (const name of ['meta', 'hero-damage', 'hero-skills', 'loadout', 'pet-builds
   const path = `public/data/${name}.json`;
   copyFileSync(path, join(stage, path));
 }
-copyFileSync('data-wiki/hero-damage.json', join(stage, 'data-wiki/hero-damage.json'));
+for (const name of ['hero-damage', 'form-tracks']) {
+  const path = `data-wiki/${name}.json`;
+  copyFileSync(path, join(stage, path));
+}
 function run(script, ...args) {
   execFileSync(process.execPath, [resolve('scripts/client', `${script}.mjs`), ...args], { cwd: stage, env, stdio: ['ignore', 'ignore', 'inherit'] });
 }

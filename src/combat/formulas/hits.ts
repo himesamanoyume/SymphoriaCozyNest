@@ -52,12 +52,13 @@ const tracks: Record<string, { owner: string; sequence: number[][]; levels: numb
 export function contactHits(skill: ParsedSkill, text: DamageComponent, children: DamageComponent[], indexes: number[]) {
   const track = tracks[text.key];
   if (!track || !(track.levels & (1 << skill.level)) || text.hits !== 1 || text.mark || text.markParent) return;
-  const block = track.sequence.map(([el]) => indexes.find(i => children[i].nativeSkillId === track.owner && children[i].nativeElementId === el) ?? -1);
+  const block = track.sequence.map(([el, , owner]) => indexes.find(i => children[i].nativeSkillId === String(owner ?? track.owner)
+    && children[i].nativeElementId === el) ?? -1);
   if (block.includes(-1)) return;
   const counts = track.sequence.map(([, count]) => count);
   const total = block.reduce((sum, index, i) => sum + counts[i] * children[index].ratio, 0);
   if (Math.abs(total - text.ratio) > 0.501) return;
-  return { block, counts };
+  return { block, counts, groupedByOwner: track.sequence.every(part => part.length === 3) };
 }
 
 /** 窗口只作次数证据。必须完整覆盖同一种动作的候选且与本级正文吻合，拒绝随意拼接不同形态。 */

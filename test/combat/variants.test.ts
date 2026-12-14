@@ -18,7 +18,8 @@ it('阿比、姬瑟贝露、米砂和涂山小玉各级按动作轨道核对，�
     ['19900301', { 'charge:1': [1, 3], 'charge:2': [1, 1, 3], 'charge:3': [1, 1, 3] }],
     ['10800101', { 1: [4, 1], 2: [6, 6, 3, 1] }], ['10900201', { 3: [1, 4, 1] }],
     ['10700313', { 0: [11, 1] }], ['11200113', { 0: [3, 3, 1, 1] }], ['10700201', { 1: [7] }],
-    ['10700301', { 1: [1, 3], 2: [1, 3] }], ['11200101', { 3: [3], 5: [3] }], ['10101001', { 3: [1, 4] }],
+    ['10700301', { 0: [1, 2, 4, 2, 2, 1, 1, 1], 1: [1, 3], 2: [1, 3] }],
+    ['11200101', { 0: [1, 1, 1, 2, 1, 2, 1, 4, 1, 1, 2], 1: [2, 1, 2], 2: [2, 1, 2], 3: [3], 5: [3] }], ['10101001', { 3: [1, 4] }],
   ] as const) {
     const rows = compile(id, level).damage;
     for (const [suffix, hits] of Object.entries(groups)) {
@@ -28,6 +29,30 @@ it('阿比、姬瑟贝露、米砂和涂山小玉各级按动作轨道核对，�
       expect(parts.map(d => d.hits), `${key}@${level}`).toEqual(hits);
       expect(Math.abs(parts.reduce((n, d) => n + d.ratio * d.hits, 0) - parent.ratio)).toBeLessThanOrEqual(0.501);
     }
+  }
+});
+
+it('同一段的多组交替命中共用施放，形态0以外的接触不叠加', () => {
+  for (const [id, casts, hits] of [['10700301', 4, 14], ['11200101', 5, 17]] as const) {
+    const basic = compile(id).damage.filter(d => d.block === `${id}:0`);
+    expect(axisFacts(basic.map(entry))).toMatchObject({ castsByKind: { 普攻: casts }, hits });
+    expect(basic.every(d => d.hitEvidence === 'contacts')).toBe(true);
+    expect(basic.find(d => d.nativeElementId === (casts === 4 ? 107003132 : 112001000))?.hits).toBe(1);
+  }
+  const heavy = compile('11200101').damage.filter(d => d.block === '11200101:2');
+  expect(heavy.map(d => d.nativeElementId)).toEqual([112001207, 112001263, 112001161]);
+  expect(axisFacts(heavy.map(entry))).toMatchObject({ castsByKind: { 重击: 1 }, hits: 5 });
+});
+
+it('兰香子离场技小数不因正文取整而丢失，恢复后不挤占低等级旧反击键', () => {
+  for (let level = 1; level <= 12; level++) {
+    const rows = compile('10101422', level).damage;
+    const leave = rows.find(d => d.key === '10101422:0')!;
+    expect(leave.nativeElementId).toBe(101014097);
+    expect(leave.ratio).toBeCloseTo(81 * (level + 9) / 10);
+    const first = level >= 2 && level <= 5 ? 0 : 1;
+    expect(rows.find(d => d.key === `10101422:seg:${first}`)?.nativeElementId).toBe(101014055);
+    expect(rows.find(d => d.key === `10101422:seg:${first + 3}`)?.nativeElementId).toBe(101014133);
   }
 });
 

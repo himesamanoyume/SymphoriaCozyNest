@@ -4,6 +4,7 @@
 // 单独运行：node scripts/wiki/heroes.mjs [--accept-version]
 
 import { readFile } from 'node:fs/promises';
+import { collectFormTracks, writeFormTracks } from './form-tracks.mjs';
 import path from 'node:path';
 import {
   DATA_DIR, guardVersion, fetchJson, fetchCatalog, fetchDetail, downloadMedia,
@@ -61,10 +62,12 @@ const attributes = aggregate.attributes.map(({ id, name, baseId, groupType, sect
 const heroes = [];
 const heroSkills = {};
 const heroDamage = {};
+const formTracks = {};
 const sourceVersions = new Set();
 for (const [id, hero] of Object.entries(aggregate.heroes)) {
   const item = catalogById.get(id);
   const detail = await fetchDetail('hero', id);
+  collectFormTracks(formTracks, detail, version.resourceVersion);
   const parsed = parseSourceVersion(detail.growthSources?.sourceVersion);
   if (parsed) sourceVersions.add(detail.growthSources.sourceVersion);
 
@@ -133,6 +136,7 @@ await writeJson(path.join(DATA_DIR, '..', '..', 'data-wiki', 'hero-damage.json')
   note: 'r=damagePercent(%); st=confirmed/raw; h=hit count; w=[startFrame,frameCount,hitFrame,hitCount,condition]',
   heroes: heroDamage,
 });
+writeFormTracks(formTracks, version.resourceVersion);
 await writeJson(path.join(DATA_DIR, 'hero-damage.json'), {
   schema: 2,
   source: 'https://promilia.wiki',
