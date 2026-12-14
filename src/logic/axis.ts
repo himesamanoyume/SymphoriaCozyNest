@@ -235,7 +235,7 @@ export interface AxisLedgerRow {
   resources?: ResourceChange;
   skipped?: string;
   snapshot?: Snapshot;
-  parts?: { result: DamageResult; snapshot: Snapshot }[];
+  parts?: { result: DamageResult; snapshot: Snapshot; probability: number }[];
   parent?: number;
   derived?: string;
   targets?: number;
@@ -304,10 +304,10 @@ export function evaluateAxis(
   let total = 0;
   const rows = plan.rows.map((row, index) => {
     const { component } = row;
-    const parts = timeline?.rows[index].map(({ component: part, snapshot }) => ({
-      snapshot, result: computeDamage(part, snapshot.panel, level, targetFor(part.element), snapshot.mods),
+    const parts = timeline?.rows[index].map(({ component: part, snapshot, probability }) => ({
+      snapshot, probability, result: computeDamage(part, snapshot.panel, level, targetFor(part.element), snapshot.mods),
     }));
-    const perTarget = row.skipped ? 0 : parts ? parts.reduce((sum, part) => sum + part.result.expected, 0)
+    const perTarget = row.skipped ? 0 : parts ? Math.round(parts.reduce((sum, part) => sum + part.result.expected * part.probability, 0))
       : damageOf ? damageOf({ ...entries[row.parent], component, hits: row.targets }, index)
       : computeDamage(component, totals, level, targetFor(component.element), mods).expected;
     const damage = perTarget * row.targets;

@@ -1014,7 +1014,8 @@ export default function Builds() {
             </div>
             <p className="muted stat-note">
               数值是<b>最终面板</b>：{end ? '面板和单段预览取轴末状态，各行伤害使用该行实际状态。' : '未配置输出轴时按静态预览。'}
-              {!!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}<br />
+              {!!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}
+              {axisResult.uncertain.includes('critical') && '暴击叠层按每击独立概率计算，面板不展示未确定的层数。'}<br />
               <b>暴击率 / 暴击伤害</b>只作用于常规伤害；<b>超限会心</b>只作用于超限伤害（印记超限），按固定 2 倍暴击结算、不吃暴击伤害。
             </p>
           </Panel>
@@ -1199,10 +1200,10 @@ export default function Builds() {
                         <Term
                           tip=""
                           content={<>
-                            {parts.map(({ result, snapshot }, partIndex) => {
+                            {parts.map(({ result, snapshot, probability }, partIndex) => {
                               const rowStats = { ...stats, totals: snapshot.panel, bundles: [...stats.bundles, ...snapshot.bonuses] };
                               return <span key={partIndex}>
-                                {parts.length > 1 && <b>第 {partIndex + 1} 组 · {result.component.hits} 击</b>}
+                                {parts.length > 1 && <b>第 {partIndex + 1} 组 · {result.component.hits} 击{probability < 1 && ` · 状态概率 ${(100 * probability).toFixed(2)}%`}</b>}
                                 <DamageSteps result={result} explanation={explainDamage(data.attributes, rowStats, result.component, [...ctx.modEntries, ...snapshot.modifiers])}
                                   overloadCritRate={(snapshot.panel['231'] ?? 0) / 1e4} />
                               </span>;

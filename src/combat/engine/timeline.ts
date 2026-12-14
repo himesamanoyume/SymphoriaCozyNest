@@ -4,6 +4,8 @@ import { applyBonuses, type StatsResult, type StatBundle } from '../../logic/sta
 import type { DamageComponent } from '../../logic/skills';
 import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
 import { createBattle, type Trace } from './events';
+import { criticalBranches, type HitGroup } from './critical';
+import { criticalRules } from '../rules/gear';
 
 export interface Snapshot {
   panel: Record<string, number>;
@@ -150,7 +152,14 @@ export function timelineCache(options: TimelineOptions = {}) {
       snapshots.set(state, result);
       return result;
     }
-    const rows = timeline.rows.map(parts => parts.map(({ component, state }) => ({ component, snapshot: resolve(state) })));
-    return { rows, final: resolve(timeline.final), uncertain: timeline.uncertain };
+    const critical = stats.axisSources.filter(s => criticalRules[s.id]);
+    const distribution = critical.length ? criticalBranches(stats, critical) : null;
+    const rows = timeline.rows.map(parts => {
+      const group: HitGroup[] = parts.map(({ component, state }) => ({ component, snapshot: resolve(state), probability: 1 }));
+      return distribution ? group.flatMap(distribution.split) : group;
+    });
+    const final = resolve(timeline.final);
+    return { rows, final: distribution?.final(final) ?? final,
+      uncertain: distribution ? [...timeline.uncertain, 'critical'] : timeline.uncertain };
   };
 }

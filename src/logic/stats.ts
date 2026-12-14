@@ -18,7 +18,7 @@ import type { TeamMods } from "./damage";
 import type { LayerInput } from "./layers";
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 import { valuesFor } from '../combat/rules/values';
-import { staticSouls } from '../combat/rules/gear';
+import { staticSouls, criticalRules } from '../combat/rules/gear';
 
 export interface EquipChoice {
   id: string;
@@ -310,7 +310,7 @@ export function computeStats(
     const triggerText = filterTriggerableText(skillText, carrierElements);
     const triggerable = !carrierElements || triggerText.trim().length > 0;
     const staticAttr = matched && soul.skill ? staticSouls[soul.skill.id] : undefined;
-    const dynamic = layers.eventAxis && matched && soul.skill && AXIS_SOULS.has(soul.skill.id);
+    const dynamic = layers.eventAxis && matched && soul.skill && (AXIS_SOULS.has(soul.skill.id) || criticalRules[soul.skill.id]);
     if (dynamic && soul.skill) axisSources.push({ id: soul.skill.id, label: `灵子 · ${soul.name}`, level: sel.soul.star, text: skillText });
     const attrs = soulSelfAttributes(soul, sel.soul, matched && !dynamic && !staticAttr, carrierElements, layers);
     if (staticAttr && soul.skill) attrs[staticAttr] = (attrs[staticAttr] ?? 0) + valuesFor(soul.skill.id, sel.soul.star)[0];
@@ -348,7 +348,7 @@ export function computeStats(
       const [bp] = valuesFor(id, picked.level);
       pushBundle(label, picked.id === '1014' ? { '125': bp, '127': bp } : { '129': bp, '133': bp }, false);
     }
-    if (layers.eventAxis && picked.conditional && AXIS_AFFIXES.has(id)) {
+    if (layers.eventAxis && picked.conditional && (AXIS_AFFIXES.has(id) || criticalRules[id])) {
       axisSources.push({ id, level: picked.level, text: picked.description, label });
     }
   }
@@ -369,7 +369,7 @@ export function computeStats(
         active: true,
       });
       // 2 件效果有结构化属性；4 件常只有描述，需要按「自身 / 携带者」解析。
-      if (layers.eventAxis && AXIS_SETS.has(e.id)) {
+      if (layers.eventAxis && (AXIS_SETS.has(e.id) || criticalRules[e.id])) {
         axisSources.push({ id: e.id, label: `套装 · ${s.name} ${e.pieces}件`, level: e.pieces, text: e.description });
         pushBundle(`套装 · ${s.name} ${e.pieces}件`, e.attributes, false);
         continue;

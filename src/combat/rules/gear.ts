@@ -32,6 +32,11 @@ const castBonus = (action: string, attribute: string, seconds: number, max = 1):
 const held = (marks: string): Condition => ({ marks, atLeast: 2 });
 const waterOrLight: Condition = { any: [held('水'), held('光')] };
 const previous = (event: Query, within: number): Condition => ({ previous: event, within });
+export const criticalRules: Record<string, { maximum: number; attrs: string[]; action?: string }> = {
+  '19998205': { maximum: 10, attrs: ['8'] },
+  '1025': { maximum: 5, attrs: ['1001', '8'], action: '普攻' },
+  '1901050': { maximum: 3, attrs: ['21'] },
+};
 const timed: Record<string, TimedBonus[]> = {
   '1900480': [castBonus('重击', '222', 10)],
   '1900120': [{ on: [spend('水', '重击'), spend('木', '重击')], attribute: '222', seconds: 12 }],

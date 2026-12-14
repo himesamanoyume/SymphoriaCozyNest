@@ -1,0 +1,28 @@
+import { expect, it } from 'vitest';
+import { evaluateAxis } from '../../src/logic/axis';
+import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { computeStats } from '../../src/logic/stats';
+import { data, entries } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
+
+const hero = data.heroes[0];
+const base = computeStats(data, hero, { level: 100, grade: 0, favorability: 1, equipment: [] });
+const source = (id: string, level: number) => ({ id, level, label: id, text: '' });
+const basic = entries(corrected)[2];
+function run(crit: number, hits: number, sources = [source('1901050', 5)]) {
+  const stats = { ...base, axisSources: sources, totals: { 1: 1000, 7: crit, 8: 20000 }, raw: { 1: 1000 } };
+  return evaluateAxis([{ ...basic, component: { ...basic.component, ratio: 100, hits } }], stats.totals, 100,
+    () => ({ ...DEFAULT_TARGET, defense: 0 }), {}, {}, undefined, { stats });
+}
+
+it('暴击后叠层不提前生效，0%、50%、100% 与手算一致', () => {
+  expect(run(0, 2).total).toBe(2000);
+  expect(run(10000, 2).total).toBe(4200);
+  expect(run(5000, 2).total).toBe(1500 + (1500 + 1650) / 2);
+  expect(run(10000, 5).total).toBe(2000 + 2200 + 2400 + 2600 + 2600);
+});
+it('同一普攻暴击同时触发词条和套装，不产生互斥的半套增益', () => {
+  const result = run(5000, 2, [source('19998205', 4), source('1025', 1)]);
+  const states = result.rows[0].parts!.map(p => [p.probability, p.snapshot.panel['1'], p.snapshot.panel['8']]);
+  expect(states).toEqual([[1, 1000, 20000], [0.5, 1000, 20000], [0.5, 1010, 20500]]);
+});

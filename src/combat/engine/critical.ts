@@ -1,0 +1,69 @@
+import type { DamageComponent } from '../../logic/skills';
+import { applyBonuses, type StatBundle, type StatsResult } from '../../logic/stats';
+import type { Snapshot } from './timeline';
+import type { AxisSource } from '../rules/axisEffects';
+import { valuesFor } from '../rules/values';
+import { criticalRules } from '../rules/gear';
+
+export interface HitGroup { component: DamageComponent; snapshot: Snapshot; probability: number }
+
+interface Branch { counts: number[]; probability: number }
+
+/** 普通暴击触发效果：用同一个暴击事件更新所有关联状态，不将多个效果独立掷骰。
+ * 无时间戳时延续未过期假设。目标数不额外产生施放或独立的暴击抽样。
+ * 这三种奖励均不改变自身暴击率；装备、状态带来的基础暴击率仍取逐击快照。 */
+export function criticalBranches(stats: StatsResult, sources: AxisSource[]) {
+  const rules = sources.map(source => ({ ...criticalRules[source.id], source, values: valuesFor(source.id, source.level) }));
+  let branches: Branch[] = [{ counts: rules.map(() => 0), probability: 1 }];
+  const panels = new WeakMap<Snapshot, Map<string, Snapshot>>();
+  function snapshotFor(base: Snapshot, counts: number[]) {
+    if (!counts.some(Boolean)) return base;
+    const cache = panels.get(base) ?? new Map<string, Snapshot>();
+    panels.set(base, cache);
+    const key = counts.join(':');
+    const known = cache.get(key);
+    if (known) return known;
+    const bonuses: StatBundle[] = [...base.bonuses];
+    for (const [i, rule] of rules.entries()) {
+      if (!counts[i]) continue;
+      bonuses.push({ name: `${rule.source.label} · ${counts[i]}层`, detail: rule.source.text, white: false,
+        attributes: Object.fromEntries(rule.attrs.map((attr, slot) => [attr, rule.values[slot] * counts[i]])) });
+    }
+    const result = { ...base, bonuses, panel: applyBonuses(stats, bonuses) };
+    cache.set(key, result);
+    return result;
+  }
+  function advance(chance: number, active: boolean[]) {
+    const next = new Map<string, Branch>();
+    const accumulate = (counts: number[], probability: number) => {
+      if (!probability) return;
+      const key = counts.join(':');
+      const branch = next.get(key);
+      if (branch) branch.probability += probability;
+      else next.set(key, { counts, probability });
+    };
+    for (const { counts, probability } of branches) {
+      accumulate(counts, probability * (1 - chance));
+      accumulate(counts.map((n, i) => Math.min(rules[i].maximum, n + Number(active[i]))), probability * chance);
+    }
+    branches = [...next.values()];
+  }
+  function split({ component, snapshot }: HitGroup): HitGroup[] {
+    const summon = component.nativeSkillId?.startsWith('48') || component.name === '露米';
+    const active = rules.map(r => !r.action || component.category === r.action);
+    const chance = !summon && component.canCrit && component.type === 'normal' && active.some(Boolean)
+      ? Math.max(0, Math.min(1, (snapshot.panel['7'] ?? 0) / 1e4)) : 0;
+    const result: HitGroup[] = [];
+    for (let i = 0; i < component.hits; i++) {
+      const changes = chance > 0 && branches.some(b => b.counts.some((n, j) => active[j] && n < rules[j].maximum));
+      const hits = changes ? 1 : component.hits - i;
+      const part = hits === component.hits ? component : { ...component, hits };
+      for (const branch of branches) result.push({ component: part, probability: branch.probability,
+        snapshot: snapshotFor(snapshot, branch.counts) });
+      if (!changes) break;
+      advance(chance, active);
+    }
+    return result;
+  }
+  return { split, final: (base: Snapshot) => branches.length === 1 ? snapshotFor(base, branches[0].counts) : base };
+}

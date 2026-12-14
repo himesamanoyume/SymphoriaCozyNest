@@ -9,7 +9,7 @@ import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../src/log
 import { parseSkill } from '../src/logic/skills';
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, compileAxisEffects } from '../src/combat/rules/axisEffects';
 import { petExtraEffects, petSkillEffects } from '../src/logic/petEffects';
-import { staticSouls } from '../src/combat/rules/gear';
+import { criticalRules, staticSouls } from '../src/combat/rules/gear';
 import type { PetBuildData } from '../src/logic/petBuild';
 import type { PetSkillsMap } from '../src/logic/team';
 import type { SoulessenceData } from '../src/logic/soulessence';
@@ -85,7 +85,8 @@ report('四件套进入事件引擎', new Set([...sets.values()].filter(e => e.p
 const soulIds = new Set(Object.values(souls.items).flatMap(item => item.skill ? [item.skill.id] : []));
 report('主控灵子动态规则', soulIds, id => AXIS_SOULS.has(id));
 console.log('静态灵子', [...soulIds].filter(id => staticSouls[id]).length);
-console.log('其他灵子', Object.values(souls.items).filter(item => item.skill && !AXIS_SOULS.has(item.skill.id) && !staticSouls[item.skill.id]).map(item => item.name));
+console.log('暴击概率分支（套装、词条、灵子）', Object.keys(criticalRules));
+console.log('其他灵子', Object.values(souls.items).filter(item => item.skill && !AXIS_SOULS.has(item.skill.id) && !staticSouls[item.skill.id] && !criticalRules[item.skill.id]).map(item => item.name));
 report('奇波特技有结构化效果', techniques, structured);
 report('固有特性有结构化效果', traits, structured);
 console.log('未关联词条', [...new Set(loadout.entries.filter(e => !knownIds.has(e.id)).map(e => e.id))]);

@@ -840,7 +840,9 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         finish: (values) => {
           let total = 0, index = 0;
           for (const [i, group] of timeline.rows.entries()) {
-            for (let j = 0; j < group.length; j++) total += values[index++] * axisResult.rows[i].targets;
+            let expected = 0;
+            for (const part of group) expected += values[index++] * part.probability;
+            total += Math.round(expected) * axisResult.rows[i].targets;
           }
           return {
             stats,
