@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { computeStats } from '../../src/logic/stats';
 import { evaluateAxis } from '../../src/logic/axis';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
-import { data, entries } from './fixtures/data';
+import { data, entries, heroes, bundle } from './fixtures/data';
+import { compileSkills } from '../../src/combat/axisCompiler';
 import { corrected } from './fixtures/symphoria';
 
 const hero = data.heroes.find(h => h.id === '107001')!;
@@ -46,4 +47,49 @@ it('定弦 1、2、4、6 分别修正超限、风息、额外木超限和重击�
   expect(run(4, swapped).paid).toEqual(four.paid);
   expect(run(4, axis.slice(12, 17), 0).rows.some(r => r.derived === '光隙透影')).toBe(false);
   expect(run(6).final?.panel['231']).toBe(2000);
+});
+
+function component(key: string, basicLevel = 12) {
+  const skill = compileSkills(hero.id, heroes[hero.id], { '10700101': basicLevel }, bundle, 0);
+  return { component: skill.flatMap(s => s.damage).find(d => d.key === key)!, consume: {}, produce: {} };
+}
+
+it('一定弦星鸣按施放归并，夹在中间的超限和露米不重置；连续重新起手仍能再产风', () => {
+  const first = component('10700112:seg:0'), second = component('10700112:seg:1');
+  const extra = component('10700112:mark:木'), lumi = component('10700112:seg:6');
+  expect(run(1, [first, extra, lumi, second, first], 0).production).toEqual({ 风: 2 });
+  const manual = run(1, [first, extra, { ...second, produce: { 风: 1 } }], 0);
+  expect(manual.production).toEqual({ 风: 1 });
+  expect(manual.rows[0].after['风'] ?? 0).toBe(0);
+  expect(run(1, [lumi, component('10700112:3')], 0).production).toEqual({});
+});
+
+it('移动射击从二定弦才叠风语，三和五定弦白值各加一次，六定弦排除露米与绽放', () => {
+  const moving = component('10700101:1');
+  const arrows = Array(10).fill(moving);
+  expect(run(1, arrows, 0).production).toEqual({});
+  expect(run(2, arrows, 0).production).toEqual({ 风: 1 });
+  for (const grade of [3, 5]) {
+    const before = run(grade - 1, [moving]).final!.panel, after = run(grade, [moving]).final!.panel;
+    expect(after['53'] - before['53']).toBe(600);
+    expect(after['229'] - before['229']).toBeCloseTo(40, 3);
+  }
+  expect(run(6, [axis[18], component('10700101:4')]).final!.panel['231']).toBe(0);
+  expect(run(6, [axis[17], axis[18]]).final!.panel['231']).toBe(1000);
+});
+
+it('精准防御可完成绽放，衍生木伤使用普攻所选等级而不是星携等级', () => {
+  const counter = component('10700121:seg:4', 1);
+  const result = run(0, [...axis.slice(0, 12), axis[17], counter]);
+  const bloom = result.rows.filter(r => r.derived === '绽放');
+  expect(bloom).toHaveLength(1);
+  expect(bloom[0].component).toMatchObject({ nativeElementId: 107001285, element: '木', ratio: 80 });
+});
+
+it('四定弦木段在前且已手填木产出，不重复发放或放大目标费用', () => {
+  const wood = { ...axis[16], produce: { 木: 1 } };
+  const r = run(4, [wood, axis[15]]);
+  expect(r.production).toEqual({ 木: 1 });
+  expect(r.paid).toEqual({ 木: 3, 风: 2 });
+  expect(r.rows.at(-1)?.after).toEqual({ 木: 2, 风: 2 });
 });

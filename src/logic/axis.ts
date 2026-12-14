@@ -344,11 +344,13 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     let gains = entry.produce;
     if (extra) {
       const next = actions[step + 1];
+      const previous = actions[step - 1]?.row;
       const combined = next?.row.component.key === '10700113:mark:木';
+      const alreadyProduced = previous?.component.key === '10700113:mark:木' && previous.produce['木'] > 0;
       if (combined) {
         if (!next.row.produce['木']) next.row = { ...next.row, produce: { ...next.row.produce, 木: 1 } };
         if (gains['木']) gains = { ...gains, 木: gains['木'] - 1 };
-      } else if (!gains['木']) gains = { ...gains, 木: 1 };
+      } else if (!alreadyProduced && !gains['木']) gains = { ...gains, 木: 1 };
       actions.splice(step + (combined ? 2 : 1), 0, {
         parent, derived: '光隙透影', row: { component: extraWood(component), hits: entry.hits, consume: { 木: 1 }, produce: {} },
       });

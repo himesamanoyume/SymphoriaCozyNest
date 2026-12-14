@@ -9,7 +9,7 @@ import type { AxisSegmentState } from '../logic/axis';
 export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
   levels: Readonly<Record<string, number>> | undefined, bundle: HeroSegmentBundle | null, grade: number): ParsedSkill[] {
   if (!hero) return [];
-  return hero.skills.flatMap(skill => {
+  const compiled = hero.skills.flatMap(skill => {
     const rec = selectedSkillLevel(skill, levels);
     if (!rec) return [];
     const parsed = parseSkill(skill, rec.description, rec.level);
@@ -28,6 +28,14 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     }
     return parsed.damage.length || parsed.heal.length ? [parsed] : [];
   });
+  // 精准防御反击也能叠绽放。跨技能引用普攻所选等级的木伤本体，不能拿星携等级代替。
+  if (heroId === '107001') {
+    const bloom = compiled.find(s => s.id === '10700101')?.damage.find(d => d.nativeElementId === 107001285);
+    if (bloom) for (const skill of compiled) for (const d of skill.damage) {
+      if (d.nativeElementId === 107001000 || d.nativeElementId === 107001081) d.bloom = bloom;
+    }
+  }
+  return compiled;
 }
 
 /** 仅在编辑器新增时建议产出，不修写手填数据。子动作不能借用同页其他招式的印记。 */

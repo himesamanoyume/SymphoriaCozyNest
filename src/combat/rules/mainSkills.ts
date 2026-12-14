@@ -118,4 +118,4 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
 }
 
 /** 已由事件接管的自身效果不能再由预览文本预付。 */
-export const dynamicSelfSkills = new Set(['10100861', '10101061', '10300261', '10800113', '10800313', '10800361']);
+export const dynamicSelfSkills = new Set(['10100861', '10101061', '10300261', '10700161', '10800113', '10800313', '10800361']);

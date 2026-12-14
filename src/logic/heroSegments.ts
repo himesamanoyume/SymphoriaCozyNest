@@ -794,8 +794,6 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     if (at < 0) out.push(child);
     else out.splice(at, 0, child);
   });
-  const bloom = out.find(d => d.nativeElementId === 107001285);
-  if (bloom) for (const d of out) if (d.nativeElementId === 107001081) d.bloom = bloom;
   // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
   return out.map(row => {
     if (row.hitEvidence === 'contacts') row.sourceText += ' · 按动作接触窗口全部命中估算；无帧窗的配套元素暂计一次，组序非逐击实测。';

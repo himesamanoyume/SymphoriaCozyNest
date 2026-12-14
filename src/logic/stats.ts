@@ -246,7 +246,8 @@ export function computeStats(
     if (g.grade > sel.grade) continue;
     pushBundle(`定弦 ${g.grade} · ${g.name}`, g.attributes, true);
     // 红温层数、消耗印记后的暴伤和与君结缘由主控时间线处理，不能再从定弦正文预付。
-    const eventGrade = layers.eventAxis && ((hero.id === '103002' && [1, 2, 4, 6].includes(g.grade))
+    const eventGrade = layers.eventAxis && ((hero.id === '107001' && [1, 2, 4, 6].includes(g.grade))
+      || (hero.id === '103002' && [1, 2, 4, 6].includes(g.grade))
       || (hero.id === '101010' && [1, 2, 6].includes(g.grade)));
     const fromText = eventGrade || Object.keys(g.attributes ?? {}).length || !g.description
       ? { attributes: {}, mods: {} }

@@ -1,5 +1,7 @@
 import type { AxisEntry } from '../../logic/axis';
 import type { DamageComponent } from '../../logic/skills';
+import { castSequence } from '../engine/timeline';
+import { isSummonHit } from '../formulas/summons';
 
 export const SYMPHORIA = '107001';
 export interface HeroAction {
@@ -12,7 +14,12 @@ export interface HeroAction {
 /** v1 轴保留玩家手填行为，仅推导正文明确规定的联动。每次模拟使用自己的资源状态。 */
 export function symphoriaActions(entries: AxisEntry[], grade: number): HeroAction[] {
   let whispers = 0, wind = false, bloom = 0;
-  let echo = false;
+  // v1 未单独标记施放 ID，沿用事件时间线的边界；每次星鸣按首次本体命中产一次风。
+  const casts = grade >= 1 ? castSequence(entries.map(e => e.component)) : undefined;
+  const markedEchoes = new Set<number>();
+  for (const [index, entry] of entries.entries()) {
+    if (casts && entry.produce['风'] && entry.component.key.startsWith('10700112:')) markedEchoes.add(casts[index].cast);
+  }
   const result: HeroAction[] = [];
   for (const [parent, original] of entries.entries()) {
     const d = original.component;
@@ -20,15 +27,17 @@ export function symphoriaActions(entries: AxisEntry[], grade: number): HeroActio
     const basic = id === 107001001 || id === 107001010 || id === 107001009;
     const arrow = id === 107001187 || id === 107001147 || basic || (id === 107001186 && grade >= 2);
     const heavy = id === 107001081;
-    const echoHit = d.key.startsWith('10700112:') && d.category === '星鸣技' && !d.mark && !d.nativeSkillId?.startsWith('48');
-    if (!echoHit) echo = false;
+    const echoHit = d.key.startsWith('10700112:') && d.category === '星鸣技' && !d.mark && !isSummonHit(d);
     let gain = 0;
     const hadWind = wind;
     if (!wind && arrow) {
       whispers += d.hits;
       if (whispers >= 10) { wind = true; gain++; }
     }
-    if (echoHit && !echo && grade >= 1) { echo = true; gain++; }
+    if (echoHit && casts && !markedEchoes.has(casts[parent].cast)) {
+      markedEchoes.add(casts[parent].cast);
+      gain++;
+    }
     const row = gain && !original.produce['风'] ? { ...original, produce: { ...original.produce, 风: gain } } : original;
     result.push({ row, parent, windGained: !hadWind && wind });
     if (wind && (heavy || id === 107001000)) {
