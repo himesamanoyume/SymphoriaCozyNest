@@ -59,15 +59,41 @@ export function preparation(member: number, grade: number, policy: PreparationPo
 }
 
 /** 每个队友保留常规顺序；只允许一次入场内有正文支持的额外操作。行动与支付一起参与比较。 */
-export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, grade = 0): SupportAction[][] {
+export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, grade = 0, basic = ''): SupportAction[][] {
   const routes = [base];
   if (policy.alternate === false) return routes;
   const echo = base.findIndex(a => a.cast?.skill.endsWith('12'));
   const ultimate = base.findIndex(a => a.cast?.skill.endsWith('13'));
-  if (echo < 0 || ultimate !== echo + 1) return routes;
+  if (echo < 0 || ultimate <= echo) return routes;
   const { member, skill } = base[echo].cast!;
   const prefix = base.slice(0, echo), tail = base.slice(ultimate + 1);
   const before = base[echo], ult = base[ultimate];
+  const echoes = base.slice(echo, ultimate);
+  if (echoes.some(a => a.cast?.skill !== skill)) return routes;
+  // 连续充能之间没有其他动作，从最后一次起逐个加上派生。每次只能接一轮，不能囤积窗口。
+  const followEchoes = (follow: SupportAction) => {
+    for (let count = 1; count <= echoes.length; count++) {
+      const actions = echoes.flatMap((a, i) => i < echoes.length - count ? [a] : [a, follow]);
+      routes.push([...prefix, ...actions, ult, ...tail]);
+    }
+  };
+  if (skill === '10800212' && ult.cast?.skill === '10800213') {
+    followEchoes({ cast: { member, skill: '10800201', extension: 'waterCharge' }, gains: { 水: 1 } });
+    // 四定弦的第三段蓄力在星决之后，不能拿这枚水印记付款，也不叠加二段的产出。
+    if (grade >= 4 && basic.includes('第五段命中敌方时，自身获得1枚水印记')) {
+      for (const route of [...routes]) {
+        const i = route.indexOf(ult) + 1;
+        routes.push([...route.slice(0, i), { cast: { member, skill: '10800201', extension: 'waterFinal' }, gains: { 水: 1 } }, ...tail]);
+      }
+    }
+  }
+  if (skill === '10100312' && ult.cast?.skill === '10100313' && basic.includes('在星鸣技施放后首次施放，可获得1枚火印记')) {
+    followEchoes({ cast: { member, skill: '10100301', extension: 'fireworkChain' }, gains: { 火: 1 } });
+  }
+  if (echoes.length !== 1) return routes;
+  if (skill === '10300212' && ult.cast?.skill === '10300213' && basic.includes('施放重击后，获得1枚火印记')) {
+    routes.push([...prefix, { cast: { member, skill: '10300201', extension: 'reload' }, gains: { 火: 1 } }, before, ult, ...tail]);
+  }
   if (skill === '10800512' && ult.cast?.skill === '10800513') {
     // 星决先取得护盾与地印记；星鸣最后一击可支付，星鸣自己的地印记在其后到账。
     routes.push([...prefix, ult, { ...before, gains: {}, after: before.gains,
@@ -86,10 +112,6 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
   }
   if (grade >= 2 && skill === '11200212' && ult.cast?.skill === '11200213') {
     routes.push([...prefix, before, { cast: { member, skill: '11200201', extension: 'lightHeavy' }, gains: {} }, ult, ...tail]);
-  }
-  if (skill === '10800212' && ult.cast?.skill === '10800213') {
-    // 星鸣后接一次二段蓄力，水在星决付款前到账，勇气之灵的冰仍在其后。
-    routes.push([...prefix, before, { cast: { member, skill: '10800201', extension: 'waterCharge' }, gains: { 水: 1 } }, ult, ...tail]);
   }
   if (skill === '10800312' && ult.cast?.skill === '10800313') {
     const shot: SupportAction = { cast: { member, skill: '10800301', extension: 'electricCharge' }, gains: { 雷: 1 } };
@@ -130,7 +152,13 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
       text: '消耗蓄电，获得1枚雷印记，按三箭全中赋予3层追猎。', produces: { 雷: 1 } }];
     if (step.extension === 'charged') return [{ id: step.skill, kind: '重击', title: '咻咻嘿咻 · 第三段蓄力', times: 1,
       text: '施放重击第三段蓄力，命中消耗1枚地印记，造成1次超限伤害。', produces: {} }];
-    const found = base.find(c => c.id === step.skill);
+    if (step.extension === 'waterFinal') return [{ id: step.skill, kind: '重击', title: '涟漪之舞 · 三段蓄力', times: 1,
+      text: '四定弦星决后直接施放三段蓄力，第五段命中获得1枚水印记，赋予流水之灵。', produces: { 水: 1 } }];
+    if (step.extension === 'fireworkChain') return [{ id: step.skill, kind: '重击', title: '鸢回影 · 两段重击', times: 2,
+      text: '星鸣后蓄力重击两段，命中引爆焰火，第二段获得1枚火印记。', produces: { 火: 1 } }];
+    if (step.extension === 'reload') return [{ id: step.skill, kind: '重击', title: '灵感的火花 · 重击', times: 1,
+      text: '首次重击补充1发弹药，获得1枚火印记。', produces: { 火: 1 } }];
+    const found = base.find(c => c.id === step.skill && (!step.charge || c.charge === step.charge));
     if (!found) return [];
     if (step.ultimateMarks !== undefined) {
       const element = step.skill === '10100313' ? '火' : '风';
@@ -183,7 +211,15 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.skill === '10800222') notes.push('璐璐卡离场后，按主控在活力之灵范围内等到首次治疗估算，不预付后续跳数。');
     if (step.skill === '11200213') notes.push('艾妮丝星决后，按主控等到首次周期治疗估算，不预付后续跳数。');
     if (step.extension === 'lightHeavy') notes.push('艾妮丝星鸣后长按派生重击第二型，命中施加光易伤。');
-    if (step.extension === 'waterCharge') notes.push('璐璐卡星鸣后接二段蓄力，命中获得水印记并减防。');
+    if (step.charge === 1) {
+      const name = step.skill === '10100312' ? '寒悠悠' : step.skill === '10800212' ? '璐璐卡' : '末音';
+      notes.push(`${name}按星鸣两次充能均可用估算，不等冷却刷新。`);
+    }
+    const echo = previous?.charge ? `第${previous.charge}次星鸣` : '星鸣';
+    if (step.extension === 'waterCharge') notes.push(`璐璐卡${echo}后接二段蓄力，命中获得水印记并减防。`);
+    if (step.extension === 'waterFinal') notes.push('璐璐卡四定弦星决后直接施放三段蓄力，第五段命中产水并减防。');
+    if (step.extension === 'fireworkChain') notes.push(`寒悠悠${echo}命中后在10秒内蓄力重击两段，引爆焰火，第二段产火。`);
+    if (step.extension === 'reload') notes.push('红宝石入场后、星鸣前重击补充弹药，只按首次产火估算。');
     if (step.extension === 'electricCharge') notes.push(`米蒂${previous?.skill === '10800312' ? '星鸣' : '星决'}后满蓄力，按三箭全中估算。`);
     if (step.extension === 'enhanceEcho') notes.push('芃芃普攻至第四段后长按派生重击，再施放强化星鸣。');
     if (step.extension === 'charged') notes.push(`诺诺${previous?.skill === '19900312' ? '星鸣' : '星决'}后接第三段蓄力重击。`);

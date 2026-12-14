@@ -389,6 +389,12 @@ export function collectTeamContext(
           }
         }
       }
+      if (m.heroId === '101003' && from('10100301') > from('10100312') && from('10100312') >= 0) {
+        // 星决本身已经授予两层灼灼。引爆重复刷新同一状态，天赋仅继承一次。
+        granted('10100361', '来点好玩的！', { 52: 1000 }, '重击引爆焰火，切换主控继承火属性伤害提高10%，持续24秒。');
+        if (m.grade >= 1) mergeMods({ vulnerabilityElement: { 火: 12 } }, `${tag} · 寒悠悠 · 一定弦`,
+          '被引爆焰火的目标受到的火属性伤害提高12%，持续24秒。', { member: mi, sourceId: '10100301' });
+      }
       if (m.heroId === '108002' && from('10800201') >= 0) {
         const skill = hs.skills.find(s => s.id === '10800201');
         const text = skill && selectedSkillLevel(skill, levels)?.description;
@@ -638,13 +644,14 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
         const options = Object.fromEntries(Object.entries(candidates).filter(([el]) =>
           new RegExp(`消耗[^。；，\\n]{0,20}${el}印记`).test(cast.text)));
         return prepare(cast, {
-          cast: { member: index, skill: id }, gains: later ? {} : cast.produces, after: later ? cast.produces : undefined,
+          cast: { member: index, skill: id, charge: cast.charge }, gains: later ? {} : cast.produces, after: later ? cast.produces : undefined,
           choice: Object.keys(options).length ? { member: index, skill: id, options,
             partial: /消耗至多/.test(cast.text), variable: /消耗至多/.test(cast.text) && !cast.text.includes('单属性的全部'),
             independent: /消耗[^。；，\n]*印记与/.test(cast.text) } : undefined,
         });
       });
-      return [actionRoutes(actions, policy, member.grade)];
+      const basic = skills.find(s => s.id === `${member.heroId}01`);
+      return [actionRoutes(actions, policy, member.grade, basic && selectedSkillLevel(basic, selected)?.description)];
     });
     const combinations = routes.reduce<typeof routes[number]>((prefixes, options) =>
       prefixes.flatMap(prefix => options.map(option => [...prefix, ...option])), [[]]);

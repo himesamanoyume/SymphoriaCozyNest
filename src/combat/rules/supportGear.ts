@@ -52,7 +52,8 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         }
         continue;
       }
-      const action = casts[member].find(c => c.id === step.skill && (step.extension !== 'enhanceEcho' || c.kind === '重击')
+      const action = casts[member].find(c => c.id === step.skill && (!step.charge || step.charge === c.charge)
+        && (step.extension !== 'enhanceEcho' || c.kind === '重击')
         && (step.extension !== 'basicChain' || c.kind === '普攻'));
       if (!action) continue;
       const skill = step.skill;

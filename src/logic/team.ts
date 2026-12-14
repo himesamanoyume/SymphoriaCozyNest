@@ -394,6 +394,8 @@ export interface PlannedCast {
   kind: string;
   text: string;
   times: number;
+  /** 准备期按次拆开的充能施放序号，从 1 开始。 */
+  charge?: number;
   produces: Record<string, number>;
   cooldown?: number | null;
   level?: number;
