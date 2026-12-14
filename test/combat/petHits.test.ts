@@ -29,6 +29,16 @@ it('火环正文总额不再乘三，四次撞击取单击值；并列形态和�
   expect(petTechniqueDamage(pets['500751'])).toEqual([]);
 });
 
+it('夜猫鸮前两砸已经是合计，火岩反击必须由接触护盾触发，不能随砸地一起预付', () => {
+  const owl = petTechniqueDamage(pets['500355']);
+  expect(owl.map(d => [d.ratio, d.hits])).toEqual([[378.8, 4], [378.8, 1], [420.9, 3]]);
+  expect(owl.reduce((n, d) => n + d.ratio * d.hits, 0)).toBeCloseTo(1515.2 + 1641.5);
+  for (const [id, ratio] of [['500211', 437.7], ['500212', 583.5]] as const) {
+    expect(petTechniqueDamage(pets[id]).map(d => d.ratio)).toEqual([ratio]);
+    expect(evaluate(id, '533817').parts).toHaveLength(1);
+  }
+});
+
 it('灵巧聪慧在第一击之后才给易伤，纯辅助不能触发，重复来源不叠加', () => {
   const support = member('500751', '533817'), hit = member('500209', '533817');
   expect(ctx(support).mods.vulnerability).toBeUndefined();

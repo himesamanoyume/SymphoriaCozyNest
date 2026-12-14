@@ -2287,6 +2287,33 @@
         }
       ]
     },
+    "50035501": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500355001,
+          "hits": 4,
+          "ratio": 378.8,
+          "element": "暗"
+        },
+        {
+          "stage": 1,
+          "el": 500355001,
+          "hits": 1,
+          "ratio": 378.8,
+          "element": "暗"
+        },
+        {
+          "stage": 1,
+          "el": 500355003,
+          "hits": 3,
+          "ratio": 420.9,
+          "element": "暗"
+        }
+      ]
+    },
     "50036001": {
       "level": 5,
       "evidence": "contacts",
