@@ -78,7 +78,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       const skill = step.skill;
       const target = action.kind === '星携技' ? (action.text.includes('离场时触发') ? 'leave' : 'enter') : undefined;
       for (let i = 0; i < action.times; i++) {
-        const event = { actor, cast: ++cast, action: action.kind, inventory: step.before };
+        const event = { actor, cast: ++cast, skill, action: action.kind, inventory: step.before };
         const events = battle.dispatch({ ...event, kind: 'cast', target });
         if (target && events.some(e => e.kind === 'shield' && e.skill === '1900780')) {
           const index = steps.indexOf(step), next = steps[index + 1]?.member ?? 'main';
@@ -101,7 +101,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         if (skill === '10101422' || skill === '10101413') battle.dispatch({ ...event, kind: 'hit',
           damageType: 'normal', element: skill === '10101422' ? '冰' : '暗' });
       }
-      const event = { actor, cast, action: action.kind };
+      const event = { actor, cast, skill, action: action.kind };
       for (const [element, count] of Object.entries(step.gained)) battle.dispatch({ ...event, kind: 'gain', element, count });
       for (const { element, count } of step.paid) {
         battle.dispatch({ ...event, kind: 'spend', element, count });

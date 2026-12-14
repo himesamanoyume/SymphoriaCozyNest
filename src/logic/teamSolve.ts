@@ -38,6 +38,7 @@ import { inheritedWill } from '../combat/rules/will';
 import { inheritedCombo } from '../combat/rules/maple';
 import { inheritedShield, shieldAmount, shieldBenefits } from '../combat/rules/katalu';
 import { directSupportChoice } from '../combat/rules/paymentWindow';
+import { isDerivedHeavy } from '../combat/rules/derivedHeavy';
 import { coffinBonus, scaleSupport, sharesPanel, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
@@ -456,10 +457,9 @@ export function collectTeamContext(
       }
       if (m.heroId === '199003' && from('19900301') >= 0) {
         granted('19900361', '铛铛铛', { 1001: 1500 }, '第三段蓄力重击命中，全队攻击力提高15%，重复命中只刷新。');
-        const count = support.payments.filter(p => p.member === mi && p.skill === '19900301').length;
-        const value = Math.min(count * 10, Math.max(0, 60 - (mods.breakNonOverload ?? 0)));
-        if (value) mergeMods({ breakNonOverload: value }, `${tag} · 诺诺 · 蓄力重击`, '每实付一枚地印记叠一层趁胜追击。',
-          { member: mi, sourceId: '19900301', stacks: value / 10 });
+      }
+      if (m.heroId === '112001' && support.steps.some(s => s.member === mi && isDerivedHeavy(s))) {
+        granted('11200101', '怪力', { 222: 3000 }, '派生重击满蓄命中，按12秒内未过期估算。全队架势破坏效率提高30%，重复刷新，不等于易伤。');
       }
     }
     if (supportHero && m.grade > 0) {
@@ -477,11 +477,12 @@ export function collectTeamContext(
       const raw = planned && s.kind !== '天赋技' ? plans[mi].find(c => c.id === s.id)?.text ?? '' : skillLevel?.description ?? '';
       const payment = support?.payments.find(p => p.member === mi && p.skill === s.id);
       if (planned && s.kind === '普攻') {
-        // 只读取追击已支付的趁胜追击，不让技能页的普通攻击、重击等未安排动作一起生效。
-        if (s.id === '11100101' && payment) {
-          const count = support.payments.filter(p => p.member === mi && p.skill === s.id).length;
+        // 同一技能页可能包含多个独立派生窗口。趁胜追击按实付枚数叠加，不按付款次数或重复的正文句数。
+        if (payment && skillLevel?.description.includes('「趁胜追击」')) {
+          const count = support.payments.reduce((n, p) => n + (p.member === mi && p.skill === s.id ? p.count : 0), 0);
           const value = Math.min(10 * count, Math.max(0, 60 - (mods.breakNonOverload ?? 0)));
-          if (value) mergeMods({ breakNonOverload: value }, `${tag} · ${hs.name} · 追击`, skillLevel?.description ?? '',
+          const label = s.id === '11100101' ? '追击' : s.id === '19900301' ? '蓄力重击' : '派生重击';
+          if (value) mergeMods({ breakNonOverload: value }, `${tag} · ${hs.name} · ${label}`, '每实付一枚印记叠一层趁胜追击，全队共用六层上限。',
             { sourceId: s.id, member: mi, stacks: value / 10 });
         }
         continue;

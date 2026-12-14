@@ -81,6 +81,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         if (heals.every(h => h.evidence)) return record('交叉核对', '治疗倍率、基准及窗口；生效顺序仍按估算', heals.map(h => h.key));
         return record('待确认', '按正文与实际动作估算治疗；首跳假设可关闭，缺完整同级帧窗证据', [...heals.map(h => h.key), 'healingReport']);
       }
+      if (['10700312', '10700321', '11200112', '11200113', '11200121'].includes(id) && /派生(?:特殊)?重击第[二三]型/.test(clause)) {
+        return record('操作假设', '主控和支援共享派生窗口；支援只在入场、星鸣或星决对应动作后接一次，满蓄实付与星决分账', ['heavyRoutes', 'derivedHeavy']);
+      }
       if (['19900101', '19900112'].includes(id) && clause.includes('可派生突刺')) {
         return record('待确认', '仅紧接对应派生重击或星鸣本体命中，独立动作，不重复施放、复制或回能；缺独立原生元素', [...links, 'traveler']);
       }

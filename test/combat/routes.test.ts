@@ -134,7 +134,7 @@ it('全程已破架势不能证明姬瑟贝露星决之后十二秒内发生了�
   for (const plan of options) {
     const ctx = collectTeamContext(data, team, {}, heroes, 0, undefined, null, {}, { eventAxis: true }, { broken: true }, plan);
     expect(ctx.bundles.some(b => b.sourceId === '11200113' && b.attributes['1001'])).toBe(false);
-    expect(ctx.mods.breakNonOverload ?? 0).toBe(10 * (plan.payments[0]?.count ?? 0));
+    expect(ctx.mods.breakNonOverload ?? 0).toBe(10 * plan.payments.reduce((sum, p) => sum + p.count, 0));
   }
 });
 

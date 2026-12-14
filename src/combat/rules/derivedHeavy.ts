@@ -1,12 +1,15 @@
 import type { FormRule } from '../engine/heroActions';
 import { actionOf, type castSequence } from '../engine/casts';
 import type { DamageComponent } from '../../logic/skills';
+import type { SupportAction, SupportStep } from '../optimizer/supportPlan';
+import { paymentClauses } from './marks';
+import { supportChoice } from './paymentWindow';
 
 type Form = 2 | 3;
 type Casts = ReturnType<typeof castSequence>;
 interface Chain {
   hero: string;
-  next: (d: DamageComponent, grade: number) => readonly Form[];
+  next: (kind: string, grade: number, owner?: string) => readonly Form[];
   stage: (d: DamageComponent) => Form | undefined;
   payment: (d: DamageComponent) => Form;
   payable: (d: DamageComponent) => boolean;
@@ -14,10 +17,9 @@ interface Chain {
 
 const abby: Chain = {
   hero: '107003',
-  next(d) {
-    const kind = actionOf(d);
-    if (kind === '星鸣技' || d.nativeSkillId === '10700302') return [2];
-    if (kind === '星携技' || kind === '完美招架' || ['10700303', '10700304'].includes(d.nativeSkillId ?? '')) return [3];
+  next(kind, _, owner) {
+    if (kind === '星鸣技' || owner === '10700302') return [2];
+    if (kind === '星携技' || kind === '完美招架' || ['10700303', '10700304'].includes(owner ?? '')) return [3];
     return [];
   },
   stage(d) {
@@ -33,11 +35,10 @@ export function jessieFullHit(d: DamageComponent) {
 }
 const jessie: Chain = {
   hero: '112001',
-  next(d, grade) {
-    const kind = actionOf(d);
+  next(kind, grade, owner) {
     if (kind === '星鸣技') return grade >= 1 ? [2, 3] : [2];
-    if (kind === '星携技' || kind === '极限反击' || ['11200102', '11200103'].includes(d.nativeSkillId ?? '')) return [2];
-    if (kind === '星决技' || kind === '完美招架' || ['11200104', '11200105'].includes(d.nativeSkillId ?? '')) return [3];
+    if (kind === '星携技' || kind === '极限反击' || ['11200102', '11200103'].includes(owner ?? '')) return [2];
+    if (kind === '星决技' || kind === '完美招架' || ['11200104', '11200105'].includes(owner ?? '')) return [3];
     return [];
   },
   stage(d) {
@@ -48,6 +49,34 @@ const jessie: Chain = {
   payment: d => d.key.includes(':cost:2:') ? 3 : 2,
   payable: jessieFullHit,
 };
+
+export function isDerivedHeavy(step: SupportStep) {
+  return step.extension === 'heavyII' || step.extension === 'heavyIII';
+}
+
+/** 一次准备限入场、星鸣、星决各一个窗口。先保留不接的选择，不能把后续产印借给入场。 */
+export function heavyRoutes(base: SupportAction[], hero: string, grade: number, basic: string) {
+  const chain = hero === abby.hero ? abby : hero === jessie.hero ? jessie : undefined;
+  if (!chain || !basic) return [base];
+  const skill = `${hero}01`, clauses = paymentClauses(skill, basic);
+  if (clauses.length !== (chain === abby ? 1 : 2)) throw Error(`派生重击费用变化 ${skill}`);
+  let routes: SupportAction[][] = [[]];
+  for (const action of base) {
+    const origin = action.cast;
+    const kind = origin?.skill === `${hero}21` ? '星携技' : origin?.skill === `${hero}12` ? '星鸣技'
+      : origin?.skill === `${hero}13` ? '星决技' : undefined;
+    routes = routes.map(route => [...route, action]);
+    if (!origin || !kind) continue;
+    const without = routes.slice();
+    for (const stage of chain.next(kind, grade)) {
+      const mark = chain === abby ? (stage === 3 ? clauses[0].mark : undefined) : clauses[stage - 2].mark;
+      const heavy: SupportAction = { cast: { member: origin.member, skill, extension: stage === 2 ? 'heavyII' : 'heavyIII' },
+        gains: {}, choice: mark && supportChoice(origin.member, mark) };
+      for (const route of without) routes.push([...route, heavy]);
+    }
+  }
+  return routes;
+}
 
 /** v1 可以单独记录某一命中组。只要求对应的前置动作，不把没填的连段补成伤害。 */
 function derivedHeavy(chain: Chain) {
@@ -71,7 +100,7 @@ function derivedHeavy(chain: Chain) {
           payable = undefined;
         }
         if (!stage) {
-          next = chain.next(d, grade);
+          next = chain.next(actionOf(d), grade, d.nativeSkillId);
           return;
         }
         if (allowed !== cast) {

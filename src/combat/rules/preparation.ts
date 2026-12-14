@@ -1,4 +1,5 @@
 import type { PlannedCast } from '../../logic/team';
+import { heavyRoutes, isDerivedHeavy } from './derivedHeavy';
 import type { SupportAction, SupportPlan, SupportStep } from '../optimizer/supportPlan';
 
 /** 只描述实际排入准备期的操作。未指定时按一次星鸣后的连按窗口、育树之风所需的最少拾取数推荐。
@@ -100,6 +101,7 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
     followEchoes({ cast: { member, skill: '10100301', extension: 'fireworkChain' }, gains: { 火: 1 } });
   }
   if (echoes.length !== 1) return routes;
+  if (skill === '10700312' || skill === '11200112') return heavyRoutes(base, skill.slice(0, 6), grade, basic);
   if (skill === '10300212' && ult.cast?.skill === '10300213' && basic.includes('施放重击后，获得1枚火印记')) {
     routes.push([...prefix, { cast: { member, skill: '10300201', extension: 'reload' }, gains: { 火: 1 } }, before, ult, ...tail]);
   }
@@ -147,6 +149,8 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
 export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): PlannedCast[] {
   if (!steps?.some(s => s.extension || s.copy || s.ultimateMarks !== undefined || s.skill === '10800512' || s.skill === '19900812')) return base;
   return steps.flatMap<PlannedCast>((step, index) => {
+    if (isDerivedHeavy(step)) return [{ id: step.skill, kind: '重击', title: `派生重击第${step.extension === 'heavyII' ? '二' : '三'}型`,
+      times: 1, text: '派生重击完整命中，按实付印记触发超限伤害。', produces: {} }];
     if (step.extension === 'basicChain') return [{ id: step.skill, kind: '普攻', title: '芃式截拳 · 四段', times: 4,
       text: '施放四段普攻，第四段命中后长按派生重击。', produces: {} }];
     if (step.extension === 'enhanceEcho') return [{ id: step.skill, kind: '重击', title: '芃式截拳 · 派生重击', times: 1,
@@ -239,6 +243,13 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.extension === 'electricCharge') notes.push(`米蒂${previous?.skill === '10800312' ? '星鸣' : '星决'}后满蓄力，按三箭全中估算。`);
     if (step.extension === 'enhanceEcho') notes.push('芃芃普攻至第四段后长按派生重击，再施放强化星鸣。');
     if (step.extension === 'charged') notes.push(`诺诺${previous?.skill === '19900312' ? '星鸣' : '星决'}后接第三段蓄力重击。`);
+    if (isDerivedHeavy(step)) {
+      const owner = step.skill === '10700301' ? '阿比' : '姬瑟贝露';
+      const after = previous?.skill.endsWith('21') ? '入场' : previous?.skill.endsWith('12') ? '星鸣' : '星决';
+      const paid = step.paid[0];
+      const payment = paid ? `，消耗${paid.count}枚${paid.element}印记` : '，不消耗印记';
+      notes.push(`${owner}${after}后长按派生重击第${step.extension === 'heavyII' ? '二' : '三'}型，按完整命中估算${payment}。`);
+    }
     for (const seed of step.seeds ?? []) if (seed.picked) {
       const source = step.skill === '10700212' ? '星鸣命中' : '星决施放';
       notes.push(`米砂${source}后拾取${seed.picked}颗${seed.item}。`);

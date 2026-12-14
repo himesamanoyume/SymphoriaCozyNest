@@ -83,6 +83,11 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     if (step.extension === 'enhanceEcho') party(0, skill, 2, '芃芃派生重击');
     if (step.extension === 'electricCharge' && actor.grade >= 1) a.record(0, skill, 6, '蓄电满蓄力三箭全中估算');
     if (skill === '10700312') a.record(0, skill, 5, '星鸣全中估算');
+    if (skill === '10700301' && step.extension === 'heavyII') a.record(0, skill, 3, '星鸣后派生重击第二型');
+    if (skill === '10700321' && actor.grade >= 4) {
+      a.record(0, '10700361', 15, '四定弦入场攻击首次命中');
+      a.uncertain.add('阿比四定弦20秒冷却');
+    }
     if (['10800121', '10800112', '10800113'].includes(skill)) a.record(0, skill, 3, '获得炽腾');
     if (skill === '19900112' && actor.grade >= 1) a.record(0, skill, 9, '星鸣九击全中估算');
     if (skill === '19900113' && actor.grade >= 6) a.record(0, skill, 5, '星决首击命中');

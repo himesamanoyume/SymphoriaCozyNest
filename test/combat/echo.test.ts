@@ -104,7 +104,7 @@ it('阿比星决未付款无减秒，两枚水造成一次超限；支援使用�
   expect(run(body).echo.changes).toMatchObject([{ change: 3, targets: [0], lockout: 15 }]);
   const main = setup('107001'), team = [member('107001'), member('107003', 2)], axis = entries(corrected);
   const r = main.run(axis, team), panels = partyPanels(main.input, team, r.stats);
-  const branches = planSupports(axis, 0, heroes, {})(team);
+  const branches = planSupports(axis, 0, heroes, {}, undefined, {}, { alternate: false })(team);
   expect(branches.map(p => echoReport(main.input, panels, p, r.axisResult).changes.length)).toEqual([0, 1]);
 });
 

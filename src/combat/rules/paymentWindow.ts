@@ -1,7 +1,7 @@
 import type { AxisEntry } from '../../logic/axis';
 import type { HeroAction } from '../engine/heroActions';
 import type { SupportChoice } from '../optimizer/supportPlan';
-import { paymentClauses } from './marks';
+import { paymentClauses, type MarkRule } from './marks';
 import { actionOf, castSequence } from '../engine/casts';
 
 // 仅接管直接由本体触发的付款。追击、持盾末击、派生重击和绽放各有独立的动作前置。
@@ -14,8 +14,11 @@ export function directSupportChoice(member: number, skill: string, kind: string,
   if (kind !== direct[skill] && !(kind === '星决技' && skill.endsWith('13'))) return;
   const clauses = paymentClauses(skill, text);
   if (clauses.length !== 1) return;
-  const { mark } = clauses[0];
-  return { member, skill, options: mark.options, partial: mark.partial, variable: mark.partial && !mark.allOfElement,
+  return supportChoice(member, clauses[0].mark);
+}
+
+export function supportChoice(member: number, mark: MarkRule): SupportChoice {
+  return { member, skill: mark.skillId, options: mark.options, partial: mark.partial, variable: mark.partial && !mark.allOfElement,
     independent: !mark.choice && Object.keys(mark.options).length > 1 };
 }
 

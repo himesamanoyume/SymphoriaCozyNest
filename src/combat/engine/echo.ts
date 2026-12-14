@@ -2,7 +2,7 @@ import type { AxisLedgerRow } from '../../logic/axis';
 import { selectedSkillLevel } from '../../logic/loadout';
 import type { TeamSolveInput } from '../../logic/teamSolve';
 import type { SupportPlan } from '../optimizer/supportPlan';
-import { jessieFullHit } from '../rules/derivedHeavy';
+import { isDerivedHeavy, jessieFullHit } from '../rules/derivedHeavy';
 import { echoCharges } from '../rules/support';
 import { actionOf, castSequence } from './casts';
 import type { PartyPanels } from './partyPanels';
@@ -73,6 +73,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
   const shield = (member: number, row: number) => change(member, row, '卡塔露技能获盾 · 全队', 1, 10, true);
   const refresh = (member: number, row: number) => change(member, row, '末音星决', 'refresh');
   const overload = (member: number, row: number) => change(member, row, '阿比二定弦超限命中', 3, 15);
+  const fullHit = (member: number, row: number) => change(member, row, '姬瑟贝露满蓄命中', 3);
   const charged = (member: number, row: number) => change(member, row, '诺诺四定弦第三段蓄力', 1);
   const heavy = (member: number, row: number) => change(member, row, '芃芃派生重击命中（每次施放暂计一次）', 1);
   for (const step of plan?.steps ?? []) {
@@ -80,7 +81,8 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     if (skill === `${team[member].heroId}12`) cast(member, 0, extension === 'mapleFollow');
     if (skill === '10800513') shield(member, 0);
     if (skill === '10900113') refresh(member, 0);
-    if (skill === '10700313' && step.paid.length && team[member].grade >= 2) overload(member, 0);
+    if ((skill === '10700313' || skill === '10700301') && step.paid.length && team[member].grade >= 2) overload(member, 0);
+    if (skill === '11200101' && isDerivedHeavy(step)) fullHit(member, 0);
     if (extension === 'charged' && team[member].grade >= 4) charged(member, 0);
     if (extension === 'enhanceEcho') heavy(member, 0);
   }
@@ -98,7 +100,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     if (start && heroId === '199003' && grade >= 4 && entry.signal?.kind === 'fullCharge') charged(main, row);
     if (start && d.block === '10100701:2' && d.hits) heavy(main, row);
     if (start && d.block === '10900201:3' && grade >= 4) change(main, row, '夏儿四定弦重击第二型', 1, 10);
-    if (heroId === '112001' && jessieFullHit(d)) change(main, row, '姬瑟贝露满蓄命中', 3);
+    if (heroId === '112001' && jessieFullHit(d)) fullHit(main, row);
   }
   return { skills, changes };
 }

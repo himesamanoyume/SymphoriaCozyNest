@@ -14,7 +14,8 @@ interface SupportCast {
   /** 施放成功时的预计产印，区别于受库存上限限制的实际到账。 */
   ultimateMarks?: number;
   /** 有限准备路径上的附加动作，不改变原技能 ID 和施放次数。 */
-  extension?: 'mapleFollow' | 'charged' | 'waterCharge' | 'waterFinal' | 'fireworkChain' | 'reload' | 'electricCharge' | 'basicChain' | 'enhanceEcho' | 'thorns' | 'lightHeavy';
+  extension?: 'mapleFollow' | 'charged' | 'waterCharge' | 'waterFinal' | 'fireworkChain' | 'reload' | 'electricCharge' | 'basicChain' | 'enhanceEcho' | 'thorns' | 'lightHeavy'
+    | 'heavyII' | 'heavyIII';
 }
 export interface SupportAction {
   cast?: SupportCast;
