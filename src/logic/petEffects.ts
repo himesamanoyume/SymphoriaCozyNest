@@ -118,8 +118,7 @@ const extraEffects: Record<string, EffectSource> = {
     { kind:'attribute', target:{scope:'party', elements:['地']}, attribute:'2001', amount:{ base:0, scale:{ basis:'sourceTotal', attribute:'3', per:100, gain:30 } } },
   ] },
   '5101607': { id:'5101607', label:'层浪', text:'自身每次造成伤害，使水与光属性友方造成的伤害提高0.7%，至多提高7%，持续5秒。', reference: wiki + '500097', effects:[
-    { kind:'attribute', target:{scope:'party', elements:['水']}, attribute:'21', amount:700 },
-    { kind:'attribute', target:{scope:'party', elements:['光']}, attribute:'21', amount:700 },
+    { kind:'attribute', target:{scope:'party', elements:['水','光']}, attribute:'21', amount:70, maxStacks:10, duration:5 },
   ] },
   '50076601': { id:'50076601', label:'龙炎降世', text:'使自身及火属性搭档获得「燎焰」效果，暴击率提高16%，暴击伤害提高30%，持续16秒。', reference: wiki + '500766', effects:[
     { kind:'attribute', target:{...partner,elements:['火']}, attribute:'7', amount:1600, duration:16 },
@@ -136,9 +135,29 @@ const extraEffects: Record<string, EffectSource> = {
   ] },
 };
 
+const traits: [string, string, Recipient, Record<string, number>, number?][] = [
+  ['5101302', '能量体', partner, { 105: 1200 }],
+  ['5101601', '活性磷粉', partner, { 1001: 170 }, 30],
+  ['5101322', '风压', partner, { 53: 900 }, 8],
+  ['5101303', '导电体', { ...party, elements: ['雷'] }, { 58: 1400 }],
+  ['5101402', '暖绒绒', party, { 24: 1400 }],
+  ['5101304', '蓄能结晶', party, { 1229: 130 }, 30],
+  ['5101308', '水花四溅', party, { 57: 290 }],
+  ['5101307', '森林祝福', { ...party, elements: ['木'] }, { 231: 700 }, 20],
+  ['5101312', '幽暗氛围', partner, { 60: 1400 }, 15],
+  ['5101313', '演奏家', party, { 1001: 200 }, 24],
+  ['5101405', '振奋谷粒', partner, { 7: 400 }, 5],
+  ['5101317', '幽火', party, { 7: 950 }],
+  ['5101516', '蓄变电芯', { ...party, elements: ['雷'] }, { 8: 2200 }, 16],
+];
+for (const [id, label, target, attributes, duration] of traits) {
+  extraEffects[id] = { id, label, reference: `pet-builds:traits:${id}`, text: '',
+    effects: Object.entries(attributes).map(([attribute, amount]) => ({ kind: 'attribute', target, attribute, amount, duration })) };
+}
 for (const id of ['520190', '520189', '520174']) {
   extraEffects[id] = { id, label:'缘聚', text:'每次施放技能，使友方全体获得「缘」效果，提高造成的火属性伤害；叠满后额外提高5%。', reference: wiki + '500820', effects:[
-    { kind:'attribute', target:{scope:'party', elements:['火']}, attribute:'52', amount:800 },
+    { kind:'attribute', target:party, attribute:'52', duration:16, maxStacks:9,
+      amount:{ base:30, scale:{ basis:'sourceTotal', attribute:'229', per:100, gain:20 }, cap:300 } },
   ] };
 }
 

@@ -4,6 +4,7 @@ import { petTechniques, plannedCastCount, type PetSkillData } from './team';
 import { computeDamage, type DamageResult, type TargetProfile } from './damage';
 import { resolvedAttributes } from './effects';
 import { petExtraEffects, petSkillEffects } from './petEffects';
+import { applyOpening, type PetOpening } from '../combat/rules/petOpening';
 
 /** 一次特技内的多次命中只放大该段伤害，不能增加施放类增益层数。 */
 function periodicHits(line: string): number {
@@ -17,19 +18,28 @@ function periodicHits(line: string): number {
   return Math.floor(Number(duration[1]) / Number(interval[1] ?? 1)) * Number(projectiles?.[1] ?? 1);
 }
 
+// 各段按全部投射物命中的理论上限。总计倍率不再乘枚数，第二段只有明确逐枚时才乘。
+const projectiles: Record<string, number[]> = {
+  '50005401': [6], '50005504': [6], '50005601': [9, 9], '50005801': [7],
+  '50006701': [6, 1], '50006801': [8, 1], '50011701': [3, 1], '50011801': [6, 1],
+  '50013801': [3], '50013901': [6], '50014001': [12], '50022001': [10, 1, 1],
+  '50024901': [1, 5], '50051601': [8], '50051701': [8, 1], '50051801': [15, 1],
+  '50054401': [6], '50060901': [1], '50061001': [3], '50061101': [9], '50075301': [6, 1],
+};
 export function petTechniqueDamage(pet: PetSkillData): DamageComponent[] {
   const skill = petTechniques(pet)[0];
   if (!skill) return [];
   const parts: DamageComponent[] = [];
   for (const line of petSkillText(skill).split(/[。；\n]/)) {
     if (/^\s*「[^」]+」[：:]/.test(line)) continue;
+    if (/若已获得「缘聚」/.test(line)) continue; // 轴首没有九层「缘」的前置行动
     const ticks = periodicHits(line);
     if (!ticks) continue;
     for (const m of line.matchAll(/(?:(\d+)次\s*)?(\d+(?:\.\d+)?)\s*%\s*(攻击力|防御力|生命值上限)的?([火风地木冰水雷光暗无])属性伤害/g)) {
       parts.push({
         key: `${skill.id}:technique:${parts.length}`, name: skill.title, label: skill.title,
         basis: m[3] === '攻击力' ? 'ATK' : m[3] === '防御力' ? 'DEF' : 'MAXHP',
-        ratio: Number(m[2]), hits: Number(m[1] ?? 1) * ticks, element: m[4],
+        ratio: Number(m[2]), hits: Number(m[1] ?? 1) * ticks * (projectiles[skill.id]?.[parts.length] ?? 1), element: m[4],
         type: 'normal', category: '奇波特技', canCrit: true, sourceText: line,
       });
     }
@@ -52,7 +62,7 @@ export function petOutputPanel(data: PetBuildData, id: string, input?: PetBuild)
       }
     }
   }
-  return { level: panel.level, totals };
+  return { level: panel.level, totals, base: panel.base, factors };
 }
 
 /** 轴首的奇波特技用奇波自身的面板及已建模的特技自身增益，不借用角色面板。 */
@@ -62,6 +72,7 @@ export function evaluatePetTechnique(
   pet: PetSkillData | undefined,
   build: PetBuild | undefined,
   targetFor: (element: string) => TargetProfile,
+  opening: PetOpening = { attributes: {}, allElement: 0 },
 ) {
   const parts: { component: DamageComponent; damage: number; result: DamageResult }[] = [];
   if (data && id && pet) {
@@ -76,9 +87,10 @@ export function evaluatePetTechnique(
         });
         for (const [attr, value] of Object.entries(bonus)) panel.totals[attr] = (panel.totals[attr] ?? 0) + value;
       }
+      const mods = applyOpening(panel.totals, panel.base, data.pets[id].traits, panel.factors, opening);
       const times = plannedCastCount('特技', petSkillText(skill));
       for (const component of petTechniqueDamage(pet)) {
-        const result = computeDamage(component, panel.totals, panel.level, targetFor(component.element));
+        const result = computeDamage(component, panel.totals, panel.level, targetFor(component.element), mods);
         parts.push({ component, damage: result.expected * times, result });
       }
     }

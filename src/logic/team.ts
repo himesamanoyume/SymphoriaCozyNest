@@ -479,10 +479,17 @@ export function petTeamBuffs(
     sourceBase: panel?.base ?? {}, sourceTotal: panel?.total ?? {},
   };
   const addSource = (title: string, text: string, id: string) => {
+    if (['50060901', '50061001', '50061101'].includes(id)) return; // 「缘」由固有特性统一结算
     const explicit = petSkillEffects.get(id) ?? petExtraEffects.get(id);
     // 未迁移的六维缩放不再按上限冒充实际数值。
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
-    const layers = estimateLayers(text ?? '', petLayers).layers;
+    // 辉光甘泉只有治疗和增益，不是造成伤害，不能触发「层浪」。
+    if (id === '5101607' && !petTechniques(pet).some(s => /造成[\d.]+%攻击力的/.test(petSkillText(s)))) return;
+    if (id === '5101307' && !petTechniqueCasts(pet, setup?.profile).some(c => c.produces['木'])) return;
+    if (id === '5101304') return; // 普通奇波技能不在当前特技计划内
+    const fate = ['520190', '520189', '520174'].includes(id);
+    // 特技授予三层，固有特性在施放时授予一层；未达到九层不获得额外 5%。
+    const layers = fate ? Math.min(9, (petLayers.casts ?? 0) * 4) : estimateLayers(text ?? '', petLayers).layers;
     const context: EffectContext = { ...effectContext, layers };
     const attributes = structured && explicit ? resolvedAttributes(explicit, context)
       : (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts, petLayers).attributes;

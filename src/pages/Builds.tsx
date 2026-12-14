@@ -50,6 +50,7 @@ import AxisResultList from "../components/AxisResultList";
 import { BATTLE_STATES, type BattleState } from "../logic/conditions";
 import { showHint } from "../ui/Hint";
 import { evaluatePetTechnique } from "../logic/petOutput";
+import { openingBonuses } from '../combat/rules/petOpening';
 import { axisFacts } from '../combat/engine/axisFacts';
 import DamageSteps from "../components/DamageSteps";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
@@ -590,7 +591,8 @@ export default function Builds() {
   const mainPet = team[active];
   const mainPetSkill = mainPet.pet ? petMap[mainPet.pet] : undefined;
   const technique = axisEntries.length
-    ? evaluatePetTechnique(petBuildData ?? undefined, mainPet.pet, mainPetSkill, mainPet.petBuild, axisTarget)
+    ? evaluatePetTechnique(petBuildData ?? undefined, mainPet.pet, mainPetSkill, mainPet.petBuild, axisTarget,
+      openingBonuses(team, active, petBuildData ?? undefined, soulData))
     : { total: 0, parts: [] };
   const techniqueTitle = `${mainPetSkill?.name} · ${technique.parts[0]?.component.name}`;
 
@@ -598,7 +600,9 @@ export default function Builds() {
     if (!m.heroId || !m.pet || !hero || !stats || !axisEntries.length) return null;
     const without = team.map((member, i) => i === mi ? { ...member, pet: null } : member);
     const before = evaluateTeam(without).axisResult;
-    return axisResult.total - before.total + (mi === active ? technique.total : 0);
+    const petBefore = mi === active ? 0 : evaluatePetTechnique(petBuildData ?? undefined, mainPet.pet, mainPetSkill,
+      mainPet.petBuild, axisTarget, openingBonuses(without, active, petBuildData ?? undefined, soulData)).total;
+    return axisResult.total + technique.total - before.total - petBefore;
   });
 
   const renderMember = (member: Member, index: number, selectionOnly = false) => (
@@ -1076,7 +1080,7 @@ export default function Builds() {
 
           {axisResult && axisEntries.length > 0 && (
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
-              <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
+              <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技，明确逐枚计伤的特技按全部命中估算。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
               <AxisShareSummary
                 entries={[
                   ...technique.parts.map(({ component }) => ({ component, groupId: 'main-pet-technique', skillTitle: techniqueTitle, rowNumber: 0 })),

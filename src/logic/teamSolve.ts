@@ -13,6 +13,7 @@ import type { PetBuild, PetBuildData } from "./petBuild";
 import { elementAdvantage } from "./damage";
 import { markCoverage, type OutputAction } from "./outputObjective";
 import { evaluatePetTechnique } from "./petOutput";
+import { openingBonuses, type PetOpening } from '../combat/rules/petOpening';
 import { axisTotals, prepareAxis, openingMarks, type AxisEntry } from "./axis";
 import type { SoulessenceData, SoulChoice } from "./soulessence";
 import { conditionMet, detectCondition } from './conditions';
@@ -765,12 +766,12 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       for (const [drop] of ordered.slice(SOLUTION_KEEP)) pool.delete(drop);
     }
   };
-  const techniqueScore = (id: string, build: PetBuild | undefined) => {
+  const techniqueScore = (id: string, build: PetBuild | undefined, opening?: PetOpening) => {
     if (!input.petBuildData) return 0;
-    const key = `${id}:${JSON.stringify(build ?? null)}`;
+    const key = `${id}:${JSON.stringify([build, opening])}`;
     const known = petScores.get(key);
     if (known !== undefined) return known;
-    const score = evaluatePetTechnique(input.petBuildData, id, petMap[id], build, targetFor).total;
+    const score = evaluatePetTechnique(input.petBuildData, id, petMap[id], build, targetFor, opening).total;
     petScores.set(key, score);
     return score;
   };
@@ -830,7 +831,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     // 1. 输出轴：每段一次伤害，轴内记账仍在 JS（按批内顺序取回期望伤害）。
     if (axis) {
       const opening = support?.opening ?? openingMarks(ctx.markSources, heroSkills[hero.id]?.name ?? '');
-      const petDamage = m.pet ? techniqueScore(m.pet, m.petBuild) : 0;
+      const petDamage = m.pet ? techniqueScore(m.pet, m.petBuild, openingBonuses(t, mainIndex, input.petBuildData, input.soulData)) : 0;
       const key = JSON.stringify(opening);
       const axisResult = resourcePlans.get(key) ?? prepareAxis(axis, opening, stats);
       if (resourcePlans.size >= 128 && !resourcePlans.has(key)) resourcePlans.clear();
