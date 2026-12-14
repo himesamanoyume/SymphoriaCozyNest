@@ -5,6 +5,7 @@ import { transact, type ResourceChange } from '../combat/engine/resources';
 import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
 import type { StatsResult } from './stats';
 import { extraWood } from '../combat/rules/symphoria';
+import { paymentWindow } from '../combat/rules/paymentWindow';
 import { willTriggers, type WillSource } from '../combat/rules/will';
 import { expandHeroActions, type ActionSignal } from '../combat/engine/heroActions';
 import { MARK_CAP, MARK_ELEMENTS, markAttack, markCost } from '../combat/rules/marks';
@@ -331,6 +332,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   const hero = stats?.axisActor?.heroId ?? (symphoria ? '107001' : entries[0]?.component.key.slice(0, 6) ?? '');
   const grade = stats?.axisActor?.grade ?? symphoria?.level ?? 0;
   const { actions, form } = expandHeroActions(entries, hero, grade, lastMark);
+  const payments = paymentWindow(entries);
   const will = hero === '102001' ? { grade } : inherited;
   const defenses = will && willTriggers(entries, will);
   let available = transact({}, {}, opening, MARK_CAP).after;
@@ -349,6 +351,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     const follow = action.row.component.followHits;
     if (action.row.component.inactiveVariant) action.blocked = '旧版并列轨道不单独结算，请使用对应本体或派生动作';
     else form?.before(action, available);
+    payments?.before(action);
     if (follow && !action.blocked) actions.splice(step + 1, 0, ...follow.map(component => ({
       parent: action.parent, derived: '投枪连击' as const, row: { component, hits: action.row.hits, consume: {}, produce: {} },
     })));
@@ -423,7 +426,10 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     }
     if (failed.length) failures.push({ component, missing: failed });
     const targets = Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(entry.hits ?? 1)));
-    if (!skipped) form?.after?.(action, resources);
+    if (!skipped) {
+      form?.after?.(action, resources);
+      if (component.mark || Object.keys(entry.consume).length) payments?.after(action, resources.paid);
+    }
     rows.push({ component, targets, resources, parent, derived, windGained, triggeredWill, blocked, signal: action.signal, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }

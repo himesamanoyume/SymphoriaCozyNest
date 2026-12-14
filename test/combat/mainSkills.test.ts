@@ -169,9 +169,10 @@ it('米砂只在星决付款后给风木增幅，未付与其他招式都不解�
   const { action, run } = setup('107002');
   const spend = action('13', 'mark:木'), basic = action('01');
   expect(run([spend, basic]).final.panel['55'] ?? 0).toBe(0);
-  const paid = run([spend, basic], { 木: 1 });
-  expect(paid.rows[0][0].snapshot.panel['55'] ?? 0).toBe(0);
-  expect(paid.rows[1][0].snapshot.panel['55']).toBeCloseTo(1997.548);
+  expect(run([spend, basic], { 木: 1 }).final.panel['55'] ?? 0).toBe(0);
+  const paid = run([action('13'), spend, basic], { 木: 1 });
+  expect(paid.rows[1][0].snapshot.panel['55'] ?? 0).toBe(0);
+  expect(paid.rows[2][0].snapshot.panel['55']).toBeCloseTo(1997.548);
   expect(run([{ ...basic, consume: { 木: 1 } }], { 木: 1 }).final.panel['55'] ?? 0).toBe(0);
 });
 it('星结合击不是星鸣，精准防御不是入场；法兰塔入场只发起一次追击', () => {

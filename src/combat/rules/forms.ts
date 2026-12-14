@@ -236,13 +236,11 @@ const charged: RuleFactory = (grade, casts) => {
 };
 
 const healingOverload: RuleFactory = (grade, casts) => {
-  let ready = -1, next: 'echo' | 'basic' | 'counter' | undefined;
+  let next: 'echo' | 'basic' | 'counter' | undefined;
   return {
     before(action) {
-      const d = action.row.component, { cast, start } = casts[action.parent];
-      if (d.nativeElementId === 112002105 || d.key === '11200213:0') ready = cast;
-      if (d.mark?.skillId === '11200213' && ready !== cast) action.blocked = '每次星决只可消费一枚光或地印记';
-      if (!start) return;
+      if (!casts[action.parent].start) return;
+      const d = action.row.component;
       const previous = next, kind = actionOf(d);
       next = d.nativeElementId === 112002008 ? 'basic' : kind === '精准防御' ? 'counter'
         : grade >= 2 && kind === '星鸣技' ? 'echo' : undefined;
@@ -255,10 +253,6 @@ const healingOverload: RuleFactory = (grade, casts) => {
         action.signal = { kind: 'derivedHeavy', afterHit: 1 };
         action.note = '星鸣后长按派生，按首击后施加光易伤、整段结束治疗一次估算。';
       }
-    },
-    after(action, receipt) {
-      const d = action.row.component;
-      if (d.mark?.skillId === '11200213' || (d.nativeElementId === 112002105 && (receipt.paid['光'] || receipt.paid['地']))) ready = -1;
     },
   };
 };
@@ -368,13 +362,12 @@ const boxing: RuleFactory = (grade, casts, entries) => {
 
 // 入场本身是一次追击，但不等于后续按键的第一段。星鸣/普攻/完美招架各开启一次三段窗口。
 const wing: RuleFactory = (grade, casts) => {
-  let next = 0, valid = -1, payable = -1, ultimate = -1, paid = -1;
+  let next = 0, valid = -1, payable = -1, paid = -1;
   return {
     before(action) {
       const d = action.row.component, { start, cast, summon } = casts[action.parent];
       if (d.mark) {
         if (d.mark.skillId === '11100101' && (payable !== cast || paid === cast)) action.blocked = '追击第二段或第三段命中后才可支付，每段限一次';
-        if (d.mark.skillId === '11100113' && (ultimate !== cast || paid === cast)) action.blocked = '需要先施放星决技，每次只能选择一种属性支付';
         return;
       }
       if (d.markParent || d.secondary || summon) return;
@@ -392,7 +385,6 @@ const wing: RuleFactory = (grade, casts) => {
         return;
       }
       if (!start) return;
-      if (kind === '星决技') ultimate = cast;
       next = ['普攻', '星鸣技', '星携技', '完美招架'].includes(kind) || (kind === '星决技' && grade >= 1) ? 1 : 0;
     },
     after(action, receipt) {

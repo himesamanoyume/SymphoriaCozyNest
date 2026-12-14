@@ -44,7 +44,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         if (heals.every(h => h.evidence)) return record('交叉核对', '治疗倍率、基准及窗口；生效顺序仍按估算', heals.map(h => h.key));
         return record('待确认', '正文治疗，缺完整同级帧窗证据', heals.map(h => h.key));
       }
-      if (rows.some(d => d.mark)) return record('操作假设', '可选消费需编辑轴选择，按实付结算', links);
+      if (rows.some(d => d.mark)) return record('操作假设', '动作前置及同次施放各属性费用受限，按实付结算；固定费用不足不扣部分', links);
+      if (['10100313', '10200113'].includes(id) && clause.includes('至多获得3枚')) return record('操作假设', '支援按全中上限估算并对照0至3枚；编辑轴只在完整动作末段建议产印', ['cappedUltimate']);
       if (rows.length) {
         for (const d of rows) if (d.reference) {
           const sum = skill!.damage.filter(c => c.block === d.key).reduce((s, c) => s + c.hits * c.ratio, 0);

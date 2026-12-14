@@ -33,6 +33,20 @@ it('自动产风与手填产风不重复；手填绽放不再派生第二次', (
   expect(result.production).toEqual({ 风: 1, 木: 1 });
   expect(result.rows.filter(r => r.component.nativeElementId === 107001285)).toHaveLength(6);
 });
+it('手填绽放与消费必须对应风息后的四次命中，每轮一份，露米响应不抢占窗口', () => {
+  const bloom = component('10700101:4'), wind = axis[21], wood = axis.at(-1)!;
+  const invalid = run(0, [bloom, wind, ...axis.slice(0, 12), axis[17], axis[18], bloom, wood]);
+  expect(invalid.blockedRows.map(r => r.line)).toEqual([1, 2, 17, 18]);
+  expect(invalid.paid).toEqual({});
+  const full = run(0, [...axis.slice(0, 12), ...axis.slice(17, 21), bloom, wind, wood]);
+  expect(full.paid).toEqual({ 风: 1 });
+  expect(full.blockedRows.map(r => r.line)).toEqual([19]);
+  expect(full.rows.filter(r => r.derived)).toHaveLength(0);
+  const echo = component('10700112:mark:木');
+  expect(run(0, [component('10700112:seg:1'), echo]).paid).toEqual({});
+  expect(run(0, [component('10700112:seg:0'), echo, echo]).paid).toEqual({ 木: 1 });
+});
+
 it('定弦 1、2、4、6 分别修正超限、风息、额外木超限和重击会心', () => {
   expect(run(1).rows[0].snapshot?.overloadDamage).toBe(12);
   const two = run(2);
@@ -90,7 +104,7 @@ it('四定弦原星决缺木时仍可用已付风触发光隙透影，不能预�
   const stats = computeStats(data, hero, { level: 100, grade: 4, favorability: 1, equipment: [] }, [], null, [], { eventAxis: true });
   const wind = axis[15], wood = axis[16];
   for (const pair of [[wind, wood], [wood, wind], [wind, { ...wood, produce: { 木: 1 } }], [{ ...wood, produce: { 木: 1 } }, wind]]) {
-    const result = evaluateAxis(pair, stats.totals, 100, () => DEFAULT_TARGET, {}, { 风: 2 }, undefined, { stats });
+    const result = evaluateAxis([axis[12], ...pair], stats.totals, 100, () => DEFAULT_TARGET, {}, { 风: 2 }, undefined, { stats });
     expect(result.rows.find(r => r.component.key === wood.component.key)?.damage).toBe(0);
     expect(result.production).toEqual({ 木: 1 });
     expect(result.paid).toEqual({ 风: 2, 木: 1 });
@@ -102,7 +116,7 @@ it('四定弦原星决缺木时仍可用已付风触发光隙透影，不能预�
 
 it('四定弦木段在前且已手填木产出，不重复发放或放大目标费用', () => {
   const wood = { ...axis[16], produce: { 木: 1 } };
-  const r = run(4, [wood, axis[15]]);
+  const r = run(4, [axis[12], wood, axis[15]]);
   expect(r.production).toEqual({ 木: 1 });
   expect(r.paid).toEqual({ 木: 3, 风: 2 });
   expect(r.rows.at(-1)?.after).toEqual({ 木: 2, 风: 2 });

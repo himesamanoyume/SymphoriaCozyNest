@@ -50,14 +50,13 @@ const jessie: Chain = {
 function derivedHeavy(chain: Chain) {
   return (grade: number, casts: Casts): FormRule => {
     let next: readonly Form[] = [], allowed = -1, payable: Form | undefined;
-    let ultimate = -1, paid = -1;
+    let paid = -1;
     return {
       before(action) {
         const d = action.row.component, { cast, start, summon } = casts[action.parent];
         if (d.mark) {
-          const ult = d.mark.skillId === `${chain.hero}13`;
-          if (paid === cast || (ult ? ultimate !== cast : allowed !== cast || payable !== chain.payment(d))) {
-            action.blocked = ult ? '需要先命中星决技，每次只能选一种属性支付' : '需要对应派生重击满蓄力终结命中，每次限一次';
+          if (d.mark.skillId === `${chain.hero}01` && (paid === cast || allowed !== cast || payable !== chain.payment(d))) {
+            action.blocked = '需要对应派生重击满蓄力终结命中，每次限一次';
           }
           return;
         }
@@ -69,7 +68,6 @@ function derivedHeavy(chain: Chain) {
           payable = undefined;
         }
         if (!stage) {
-          if (actionOf(d) === '星决技') ultimate = cast;
           next = chain.next(d, grade);
           return;
         }

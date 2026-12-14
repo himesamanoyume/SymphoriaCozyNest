@@ -9,6 +9,7 @@ export const SYMPHORIA = '107001';
 /** v1 轴保留玩家手填行为，仅推导正文明确规定的联动。每次模拟使用自己的资源状态。 */
 export function symphoriaActions(entries: AxisEntry[], grade: number): HeroAction[] {
   let whispers = 0, wind = false, bloom = 0;
+  let manualBloom = -1, payable = false;
   // v1 未单独标记施放 ID，沿用事件时间线的边界；每次星鸣按首次本体命中产一次风。
   const casts = grade >= 1 ? castSequence(entries.map(e => e.component)) : undefined;
   const markedEchoes = new Set<number>();
@@ -19,6 +20,18 @@ export function symphoriaActions(entries: AxisEntry[], grade: number): HeroActio
   for (const [parent, original] of entries.entries()) {
     const d = original.component;
     const id = d.nativeElementId;
+    if (id === 107001285 || d.key === '10700101:4') {
+      const valid = parent === manualBloom;
+      result.push({ row: original, parent, blocked: valid ? undefined : '需要风息期间累计四次有效命中，不能重复录入绽放' });
+      if (valid) payable = true;
+      continue;
+    }
+    if (d.mark?.skillId === '10700101') {
+      result.push({ row: original, parent, blocked: payable ? undefined : '本次绽放尚未触发或已经选择过印记' });
+      payable = false;
+      continue;
+    }
+    if (!isSummonHit(d) && !d.secondary && !d.markParent) payable = false;
     const basic = id === 107001001 || id === 107001010 || id === 107001009;
     const arrow = id === 107001187 || id === 107001147 || basic || (id === 107001186 && grade >= 2);
     const heavy = id === 107001081;
@@ -44,7 +57,9 @@ export function symphoriaActions(entries: AxisEntry[], grade: number): HeroActio
         while (entries[next]?.component.nativeSkillId?.startsWith('48') || entries[next]?.component.name === '露米') next++;
         const follow = entries[next];
         const explicit = follow?.component.nativeElementId === 107001285 || follow?.component.key === '10700101:4';
-        if (!explicit && d.bloom) {
+        if (explicit) manualBloom = next;
+        else if (d.bloom) {
+          payable = true;
           const hits = follow?.component.mark?.skillId === '10700101' ? follow.hits : original.hits;
           result.push({ row: { component: d.bloom, hits, consume: {}, produce: {} }, parent, derived: '绽放' });
         }
