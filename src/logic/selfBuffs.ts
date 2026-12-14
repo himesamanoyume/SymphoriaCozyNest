@@ -1,6 +1,7 @@
 import type { StatBundle } from "./stats";
 import type { TeamMods } from "./damage";
 import { parseSelfBuffText } from "./team";
+import type { LayerInput } from "./layers";
 
 interface SkillLike {
   id?: string;
@@ -25,6 +26,7 @@ export interface SelfBuffResult {
 export function collectSelfSkillBuffs(
   hero: HeroSkillsLike | undefined,
   levels: Readonly<Record<string, number>> = {},
+  layers: LayerInput = {},
 ): SelfBuffResult {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -36,7 +38,7 @@ export function collectSelfSkillBuffs(
     const text = level?.description ?? "";
     if (!text || seen.has(text)) continue;
     seen.add(text);
-    const parsed = parseSelfBuffText(text);
+    const parsed = parseSelfBuffText(text, layers);
     if (Object.keys(parsed.attributes).length) {
       bundles.push({ name: `主控 · ${hero.name} · ${skill.title}`, attributes: parsed.attributes, white: false, detail: text });
     }

@@ -15,11 +15,13 @@ import { markCoverage, type OutputAction } from "./outputObjective";
 import { evaluatePetTechnique } from "./petOutput";
 import { axisTotals, evaluateAxis, openingMarks, type AxisEntry } from "./axis";
 import type { SoulessenceData, SoulChoice, SoulItem } from "./soulessence";
+import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./damageBatch";
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
   appliesTo,
+  axisCastLayers,
   elementsFromTags,
   filterTriggerableText,
   heroDamageElements,
@@ -174,11 +176,16 @@ function equipIndex(data: LoadoutData): Map<string, Equipment> {
   return idx;
 }
 
+const axisSpend = (entries: AxisEntry[]) =>
+  Object.values(axisTotals(entries, "consume")).reduce((sum, n) => sum + n, 0);
+
+const axisProduce = (entries: AxisEntry[]) =>
+  Object.values(axisTotals(entries, "produce")).reduce((sum, n) => sum + n, 0);
+
 /** 输出轴里主控明确消耗掉的印记总数：这是唯一可数的消耗来源。 */
 export function axisSpendLayers(entries?: AxisEntry[]): LayerInput {
   if (!entries?.length) return {};
-  const spent = Object.values(axisTotals(entries, "consume")).reduce((sum, n) => sum + n, 0);
-  return { marksSpent: spent };
+  return { marksSpent: axisSpend(entries) };
 }
 
 /** 汇总整队能给主控的增益（奇波因子/技能 + 队友技能 + 队友套装） */
@@ -192,6 +199,7 @@ export function collectTeamContext(
   soulData?: SoulessenceData | null,
   skillSelections: HeroSkillSelections = {},
   mainLayers: LayerInput = {},
+  battle: { broken?: boolean; breakable?: boolean } = {},
 ): TeamContext {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -227,8 +235,8 @@ export function collectTeamContext(
   const opts: BuffParseOptions = { elements: mainElements };
 
   const plans = team.map((member, i) => i === mainIndex ? [] : teammateCasts(heroSkills[member.heroId]?.skills ?? [], skillSelections[member.heroId]));
-  // 主控的消耗由输出轴记账，队友没有轴，只能按施放次数算。
-  const memberLayerInputs: LayerInput[] = plans.map((plan, i) => i === mainIndex ? mainLayers : layersFromCasts(plan));
+  // 主控的消耗由输出轴记账，队友没有轴，只能按施放次数算；两边都带上战斗事实。
+  const memberLayerInputs: LayerInput[] = plans.map((plan, i) => i === mainIndex ? { ...mainLayers, ...battle } : { ...layersFromCasts(plan), ...battle });
 
   const mergeMods = (m: TeamMods, label: string, detail: string) => {
     for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
@@ -269,7 +277,7 @@ export function collectTeamContext(
         mergeMarks(cast.text, `${tag} · ${pet.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
       }
       const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild } : undefined;
-      for (const b of petTeamBuffs(pet, petOpts, setup)) {
+      for (const b of petTeamBuffs(pet, petOpts, setup, battle)) {
         if (seenPetBuffs.has(b.title)) continue;
         seenPetBuffs.add(b.title);
         if (!claimBuff(b.text)) continue;
@@ -516,6 +524,8 @@ export interface TeamSolveInput {
   output?: { actions: OutputAction[]; enemyElements: string[] };
   /** 玩家排好的输出轴：顺序、逐段印记收支；有它就优先于 output/单段。 */
   axis?: AxisEntry[];
+  /** 目标敌人卡片上点亮的战斗状态（受击/闪避/击杀/生命值高低）。 */
+  battleStates?: BattleState;
   axisEnemyElements?: string[];
   refinePets?: number;
   onlyMatched: boolean;
@@ -637,7 +647,13 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const support = supportSetFor(data);
   const output = input.output?.actions.length ? input.output : undefined;
   const axis = input.axis?.length ? input.axis : null;
-  const mainBuffs = axis ? collectSelfSkillBuffs(heroSkills[hero.id], input.skillSelections?.[hero.id]) : undefined;
+  const battleState: LayerInput = { broken: target.broken === true, ...input.battleStates };
+  const mainLayers: LayerInput = axis?.length
+    ? axisCastLayers(heroSkills[hero.id]?.skills ?? [], input.skillSelections?.[hero.id],
+      axis.map((entry) => entry.component.category),
+      { gained: axisProduce(axis), spent: axisSpend(axis) })
+    : {};
+  const mainBuffs = axis ? collectSelfSkillBuffs(heroSkills[hero.id], input.skillSelections?.[hero.id], { ...mainLayers, ...battleState }) : undefined;
   const targetCache = new Map<string, TargetProfile>();
   const targetFor = (element: string) => {
     const elements = axis ? input.axisEnemyElements : output?.enemyElements;
@@ -724,7 +740,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
   const prepareEval = (t: TeamMemberState[]): EvalPlan => {
-    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, axisSpendLayers(input.axis));
+    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, mainLayers, battleState);
     const m = t[mainIndex];
     const stats = computeStats(
       data,
@@ -733,6 +749,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       mainBuffs ? [...ctx.bundles, ...mainBuffs.bundles] : ctx.bundles,
       input.soulData,
       heroDamageElements(heroSkills[m.heroId]),
+      { ...mainLayers, ...battleState },
     );
     const mods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), mainBuffs?.mods);
     const requests: DamageRequest[] = [];

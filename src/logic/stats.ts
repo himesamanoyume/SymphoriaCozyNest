@@ -15,6 +15,7 @@ import { PROFESSION_NAMES } from "./loadout";
 import { parseSelfBuffText } from "./team";
 import { filterTriggerableText } from "./team";
 import type { TeamMods } from "./damage";
+import type { LayerInput } from "./layers";
 
 export interface EquipChoice {
   id: string;
@@ -193,6 +194,8 @@ export function computeStats(
   soulData?: SoulessenceData | null,
   /** 角色自己能打出的伤害元素；传入后「携带者造成X属性伤害后」这类条件会按它过滤。 */
   carrierElements?: Iterable<string>,
+  /** 战斗状态与轮转事实：灵子自身技能里的条件增益也按它判。 */
+  layers: LayerInput = {},
 ): StatsResult {
   const level = Math.floor(clamp(sel.level, 1, hero.base.length || 100));
   const bundles: StatBundle[] = [];
@@ -216,18 +219,28 @@ export function computeStats(
   for (const f of hero.favorability) if (f.level <= sel.favorability) addInto(fav, f.attributes);
   pushBundle("好感度", fav, true);
 
-  // 3. 定弦（星赐）
+  // 3. 定弦（星赐）：结构化属性之外，只有文字（生命值门槛、施放某技能后…）的条目
+  //    按当前战斗状态解析，条件不成立就不计入。
   for (const g of hero.grades) {
-    if (g.grade <= sel.grade) {
-      pushBundle(`定弦 ${g.grade} · ${g.name}`, g.attributes, true);
-      effects.push({
-        name: g.name,
-        description: g.description,
-        attributes: g.attributes,
-        source: `定弦 ${g.grade}`,
-        active: true,
-      });
+    if (g.grade > sel.grade) continue;
+    pushBundle(`定弦 ${g.grade} · ${g.name}`, g.attributes, true);
+    const fromText = Object.keys(g.attributes ?? {}).length || !g.description
+      ? { attributes: {}, mods: {} }
+      : parseSelfBuffText(g.description, layers);
+    if (Object.keys(fromText.attributes).length) {
+      pushBundle(`定弦 ${g.grade} · ${g.name} · 文字`, fromText.attributes, false);
     }
+    for (const [kind, value] of Object.entries(fromText.mods) as [keyof TeamMods, number][]) {
+      if (kind === "overloadElement" || kind === "vulnerabilityElement" || !value) continue;
+      selfMods[kind] = (selfMods[kind] || 0) + value;
+    }
+    effects.push({
+      name: g.name,
+      description: g.description,
+      attributes: { ...g.attributes, ...fromText.attributes },
+      source: `定弦 ${g.grade}`,
+      active: true,
+    });
   }
 
   // 4. 五件装备
@@ -283,7 +296,7 @@ export function computeStats(
     const skillText = soul.skill?.levels[Math.max(0, Math.min(4, sel.soul.star - 1))]?.description ?? "";
     const triggerText = filterTriggerableText(skillText, carrierElements);
     const triggerable = !carrierElements || triggerText.trim().length > 0;
-    const attrs = soulSelfAttributes(soul, sel.soul, matched, carrierElements);
+    const attrs = soulSelfAttributes(soul, sel.soul, matched, carrierElements, layers);
     pushBundle(`灵子 · ${soul.name}`, attrs, false);
     const note = matched
       ? triggerable ? "" : "\n无法触发：角色打不出技能要求的属性伤害，特殊效果不生效，只计入基础与副属性。"
@@ -331,7 +344,7 @@ export function computeStats(
         active: true,
       });
       // 2 件效果有结构化属性；4 件常只有描述，需要按「自身 / 携带者」解析。
-      const self = parseSelfBuffText(e.description);
+      const self = parseSelfBuffText(e.description, layers);
       const attributes = { ...self.attributes, ...e.attributes };
       for (const [kind, value] of Object.entries(self.mods) as [keyof TeamMods, number][]) {
         if (kind === "overloadElement" || kind === "vulnerabilityElement" || !value) continue;

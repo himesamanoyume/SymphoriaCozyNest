@@ -137,6 +137,7 @@ export function soulSelfAttributes(
   choice: SoulChoice,
   professionMatched = true,
   carrierElements?: Iterable<string>,
+  layers: LayerInput = {},
 ): Record<string, number> {
   const out: Record<string, number> = {};
   const level = clampLevel(item, choice.level);
@@ -151,7 +152,7 @@ export function soulSelfAttributes(
   }
   if (professionMatched && item.skill) {
     const text = filterTriggerableText(soulSkillText(item, choice.star), carrierElements);
-    const { attributes } = parseSelfBuffText(text);
+    const { attributes } = parseSelfBuffText(text, layers);
     for (const [id, value] of Object.entries(attributes)) add(out, id, value);
     const override = SELF_OVERRIDES[item.skill.title];
     if (override) for (const [id, value] of Object.entries(override)) out[id] = value;

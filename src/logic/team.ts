@@ -1,10 +1,11 @@
 // 旧资料的文本适配器；已迁移的奇波效果优先走结构化组件。
 import { resolvedAttributes, resolvedVulnerability, type EffectContext } from './effects';
-import { estimateLayers, type LayerInput } from './layers';
+import { estimateLayers, type KitFacts, type LayerInput } from './layers';
 import { petExtraEffects, petSkillEffects } from './petEffects';
 import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { CATEGORY_ATTR, type TeamMods } from './damage';
 import { selectedSkillLevel } from './loadout';
+import { detectCondition, conditionMet, scanKit } from './conditions';
 import { DATA_VERSIONS, dataUrl, fetchJSON } from '../data/client';
 
 export interface PetFactor {
@@ -164,26 +165,36 @@ function grantIn(text: string): number {
   return best;
 }
 
-const buffCache = new Map<string, { attributes: Record<string, number>; notes: string[] }>();
+const buffCache = new Map<string, { attributes: Record<string, number>; notes: string[]; blocked: { label: string; reason: string }[] }>();
 
 export function parseBuffText(
   text: string,
   opts?: BuffParseOptions,
   layers: LayerInput = {},
-): { attributes: Record<string, number>; notes: string[] } {
-  if (!text) return { attributes: {}, notes: [] };
+): { attributes: Record<string, number>; notes: string[]; blocked: { label: string; reason: string }[] } {
+  if (!text) return { attributes: {}, notes: [], blocked: [] };
   const key = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}|${JSON.stringify(layers)}|${text}`;
   const hit = buffCache.get(key);
   if (hit) return hit;
 
   const attributes: Record<string, number> = {};
   const notes: string[] = [];
+  // 条件不成立时整句不计入，并把原因带回界面，不再默认生效。
+  const blocked: { label: string; reason: string }[] = [];
 
   const sentences = text.split(/[。；\n]/).map((s) => s.trim()).filter(Boolean);
 
   for (const s of sentences) {
     if (!TEAM_SCOPE.test(s)) continue;
     if (!appliesTo(s, opts)) continue;
+    const condition = detectCondition(s);
+    if (condition) {
+      const result = conditionMet(condition.id, layers, s);
+      if (!result.met) {
+        blocked.push({ label: condition.label, reason: result.reason });
+        continue;
+      }
+    }
 
     // 叠层默认只吃第一层；「上限不超过 X%」是满层天花板，不再当实际值。
     const stacks = estimateLayers(s, { ...layers, grant: Math.max(layers.grant ?? 1, grantIn(text)) }).layers;
@@ -233,7 +244,7 @@ export function parseBuffText(
     }
   }
 
-  const result = { attributes, notes };
+  const result = { attributes, notes, blocked };
   buffCache.set(key, result);
   return result;
 }
@@ -284,16 +295,17 @@ const SELF_FLAT_ATTR: Record<string, string> = {
   超限强度: "2229",
 };
 
-const selfBuffCache = new Map<string, { attributes: Record<string, number>; mods: TeamMods }>();
+const selfBuffCache = new Map<string, { attributes: Record<string, number>; mods: TeamMods; blocked: { label: string; reason: string }[] }>();
 
 /** 「自身 / 携带者」面板效果：灵子技能、套装 4 件等。团队句交给 parseBuffText。 */
-export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attributes: Record<string, number>; mods: TeamMods } {
-  if (!text) return { attributes: {}, mods: {} };
+export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attributes: Record<string, number>; mods: TeamMods; blocked: { label: string; reason: string }[] } {
+  if (!text) return { attributes: {}, mods: {}, blocked: [] };
   const cacheKey = `${JSON.stringify(layers)}|${text}`;
   const hit = selfBuffCache.get(cacheKey);
   if (hit) return hit;
   const attributes: Record<string, number> = {};
   const mods: TeamMods = {};
+  const blocked: { label: string; reason: string }[] = [];
   const addAttr = (id: string | undefined, value: number) => {
     if (id && value) attributes[id] = (attributes[id] || 0) + value;
   };
@@ -305,6 +317,14 @@ export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attr
     if (/全队|友方全体|队友|队伍/.test(s)) continue;
     // 「奇波搭档」「受治疗角色」只作用于别人，不算到携带者身上。
     if (/奇波搭档|奇波造成|受治疗角色/.test(s)) continue;
+    const condition = detectCondition(s);
+    if (condition) {
+      const met = conditionMet(condition.id, layers, s);
+      if (!met.met) {
+        blocked.push({ label: condition.label, reason: met.reason });
+        continue;
+      }
+    }
 
     const n = estimateLayers(s, { ...layers, grant: Math.max(layers.grant ?? 1, grantIn(text)) }).layers;
     if (!n) continue;
@@ -341,7 +361,7 @@ export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attr
       else addAttr(SELF_FLAT_ATTR[name], v);
     }
   }
-  const result = { attributes, mods };
+  const result = { attributes, mods, blocked };
   selfBuffCache.set(cacheKey, result);
   return result;
 }
@@ -405,6 +425,41 @@ export function layersFromCasts(plan: readonly PlannedCast[]): LayerInput {
     marksGained: plan.reduce((sum, cast) => sum + marks(cast), 0),
     marksBeforeUltimate: plan.filter(cast => cast.kind === '星鸣技').reduce((sum, cast) => sum + marks(cast), 0),
     // 有产出不代表实际花掉；这里没有主控轴的消耗记录。
+    ...kitOf(plan.map(cast => cast.text)),
+  };
+}
+
+/** 计划里的技能文字决定能触发哪些状态（追击/护盾/治疗…）。 */
+function kitOf(texts: readonly string[]): { chase: number; kit: KitFacts } {
+  const facts = scanKit(texts);
+  return { chase: facts.chase, kit: facts };
+}
+
+/**
+ * 主控：轴里出现过的技能各算一次施放（不是每段算一次），
+ * 印记收支与追击次数都按轴和技能原文给。
+ */
+export function axisCastLayers(
+  skills: readonly { id?: string; title: string; kind?: string; levels: { level: number; description: string }[] }[],
+  levels: Readonly<Record<string, number>> | undefined,
+  kinds: Iterable<string>,
+  marks: { gained?: number; spent?: number },
+): LayerInput {
+  const used = new Set(kinds);
+  const chosen = skills.filter(s => s.kind && used.has(s.kind));
+  const castsByKind: Record<string, number> = {};
+  const texts: string[] = [];
+  for (const skill of chosen) {
+    castsByKind[skill.kind!] = (castsByKind[skill.kind!] ?? 0) + 1;
+    texts.push(selectedSkillLevel(skill, levels)?.description ?? "");
+  }
+  return {
+    casts: chosen.length,
+    castsByKind,
+    castReason: chosen.map(s => s.kind).join("、"),
+    marksGained: marks.gained,
+    marksSpent: marks.spent,
+    ...kitOf(texts),
   };
 }
 
@@ -414,19 +469,20 @@ const petBuffCache = new WeakMap<PetSkillData, Map<string, TeamBuff[]>>();
 export function petTeamBuffs(
   pet: PetSkillData | undefined,
   opts?: BuffParseOptions,
-  setup?: { data: PetBuildData; profile: PetProfile; build?: PetBuild }
+  setup?: { data: PetBuildData; profile: PetProfile; build?: PetBuild },
+  battle?: { broken?: boolean; breakable?: boolean },
 ): TeamBuff[] {
   if (!pet) return [];
   let cache = petBuffCache.get(pet);
   if (!cache) petBuffCache.set(pet, cache = new Map());
-  const cacheKey = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${setup ? JSON.stringify([setup.data.version, setup.build ?? null]) : 'legacy'}`;
+  const cacheKey = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([setup.data.version, setup.build ?? null]) : 'legacy'}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
   const out: TeamBuff[] = [];
   const build = setup ? setup.build ?? defaultPetBuild(setup.profile) : null;
   const factors = setup && build ? selectedFactors(setup.data, setup.profile, build) : null;
   const panel = setup && build && factors ? computePetPanel(setup.data, setup.profile, build, factors) : null;
-  const petLayers = layersFromCasts(petTechniqueCasts(pet, setup?.profile));
+  const petLayers: LayerInput = { ...layersFromCasts(petTechniqueCasts(pet, setup?.profile)), ...battle };
   const effectContext: EffectContext = {
     targetKind: 'hero', targetElements: opts?.elements ?? [], isPartner: opts?.isPartner !== false, isMain: true,
     sourceBase: panel?.base ?? {}, sourceTotal: panel?.total ?? {},

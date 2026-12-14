@@ -6,6 +6,18 @@
  *   - 技能：本循环里该角色 / 该奇波施放了几个技能
  * 已知没有该触发就返回 0；未建模的触发保留一次触发的估算，并标注原因。
  */
+/** 这套技能/奇波能提供的触发来源，由 conditions.scanKit 扫描文字得出。 */
+export interface KitFacts {
+  /** 本轮能触发追击的次数（0 = 这套技能里没有来源） */
+  chase: number;
+  shield: boolean;
+  heal: boolean;
+  summon: boolean;
+  pickup: boolean;
+  /** 这套技能会生成、可以被拾取的东西（按原文名字） */
+  pickupItems: string[];
+}
+
 export interface LayerInput {
   /** 本循环该角色获得的印记枚数 */
   marksGained?: number;
@@ -19,6 +31,20 @@ export interface LayerInput {
   marksBeforeUltimate?: number;
   /** 一次技能里的命中次数 */
   hits?: number;
+  /** 本轮能触发追击的次数 */
+  chase?: number;
+  /** 目标此刻是否处于架势被破坏状态（来自「全程破架势」开关） */
+  broken?: boolean;
+  /** 敌人有没有可破坏的架势条 */
+  breakable?: boolean;
+  /** 玩家战斗状态（由目标敌人卡片上的开关决定） */
+  hurt?: boolean;
+  dodge?: boolean;
+  kill?: boolean;
+  highHp?: boolean;
+  lowHp?: boolean;
+  /** 这套配置能提供的触发来源 */
+  kit?: KitFacts;
   /** 整段文字里明确写过的一次触发层数（「获得 3 层」），跨句子取最大。 */
   grant?: number;
 }
@@ -71,6 +97,7 @@ export function estimateLayers(text: string, input: LayerInput = {}): LayerResul
     }
     return counted(input.castReason ?? "施放技能", input.casts);
   }
+  if (/(?:触发|发起)追击/.test(text)) return counted("触发追击", input.chase);
   if (/命中|造成伤害/.test(text)) return counted("命中", input.hits);
   return counted("触发", 1);
 }

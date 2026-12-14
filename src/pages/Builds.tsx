@@ -45,7 +45,9 @@ import PetBuildCard from "../components/PetBuildCard";
 import MemberCard from "../components/MemberCard";
 import HeroGradesPanel from "../components/HeroGradesPanel";
 import AxisResultList from "../components/AxisResultList";
+import { BATTLE_STATES, type BattleState } from "../logic/conditions";
 import { evaluatePetTechnique } from "../logic/petOutput";
+import { axisCastLayers } from "../logic/team";
 import DamageSteps from "../components/DamageSteps";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
@@ -127,6 +129,7 @@ export default function Builds() {
   const [axis, setAxis] = useState<AxisSegmentState[]>(() => savedAxis?.segments ?? []);
   const [axisGroups, setAxisGroups] = useState<AxisGroup[]>(() => savedAxis?.groups ?? []);
   const [axisReady, setAxisReady] = useState(false);
+  const [battleStates, setBattleStates] = useState<BattleState>({});
   /** 战斗时长（秒）：0 = 不限，周期伤害按它截断跳数 */
   const [axisIoOpen, setAxisIoOpen] = useState(false);
   const [axisIoText, setAxisIoText] = useState("");
@@ -208,6 +211,23 @@ export default function Builds() {
       .sort((a, b) => a.label.localeCompare(b.label, "zh-CN"));
   }, [petMap]);
 
+  /** 战斗事实：破架势 + 敌人卡片上点亮的战斗状态。 */
+  const battle = useMemo(() => ({
+    broken: target.broken === true,
+    breakable: enemyBreak[enemyId]?.canBreak,
+    ...battleStates,
+  }), [target.broken, enemyBreak, enemyId, battleStates]);
+
+  /** 主控的施放/印记/追击都从输出轴来；没有轴就什么都不知道。 */
+  const mainLayers = useMemo(() => {
+    if (!axis.length || !skillsMap || !team) return {};
+    const hero = skillsMap[team[active]?.heroId ?? ""];
+    const gained = axis.reduce((sum, segment) => sum + Object.values(segment.produce).reduce((a, b) => a + b, 0), 0);
+    const spent = axis.reduce((sum, segment) => sum + Object.values(segment.consume).reduce((a, b) => a + b, 0), 0);
+    const usedKinds = new Set(axis.map((segment) => hero?.skills.find((s) => s.id === segment.componentKey.split(":")[0])?.kind ?? ""));
+    return axisCastLayers(hero?.skills ?? [], skillSelections[team[active]?.heroId ?? ""], usedKinds, { gained, spent });
+  }, [axis, skillsMap, team, active, skillSelections]);
+
   /* ---------- 团队增益 ---------- */
   const ctx = useMemo(() => {
     if (!petMap || !team || !data || !skillsMap) {
@@ -219,15 +239,17 @@ export default function Builds() {
         markSources: [],
       };
     }
-    // 主控消耗印记的次数只看输出轴：轴里没写消耗，就按 0 次算。
-    const spent = axis.reduce((sum, segment) => sum + Object.values(segment.consume).reduce((a, b) => a + b, 0), 0);
-    return collectTeamContext(data, team, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections, axis.length ? { marksSpent: spent } : {});
-  }, [petMap, team, data, skillsMap, active, petBuildData, soulData, skillSelections, axis]);
+    return collectTeamContext(data, team, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections, mainLayers, battle);
+  }, [petMap, team, data, skillsMap, active, petBuildData, soulData, skillSelections, mainLayers, battle]);
 
   // 主控自己技能里的「自身」面板效果
   const selfSkillBuffs = useMemo(
-    () => collectSelfSkillBuffs(skillsMap?.[team?.[active]?.heroId ?? ""], skillSelections[team?.[active]?.heroId ?? ""]),
-    [skillsMap, team, active, skillSelections],
+    () => collectSelfSkillBuffs(
+      skillsMap?.[team?.[active]?.heroId ?? ""],
+      skillSelections[team?.[active]?.heroId ?? ""],
+      { ...mainLayers, ...battle },
+    ),
+    [skillsMap, team, active, skillSelections, mainLayers, battle],
   );
   const extraBundles = useMemo(
     () => [...ctx.bundles, ...selfSkillBuffs.bundles],
@@ -276,9 +298,10 @@ export default function Builds() {
             extraBundles,
             soulData,
             heroDamageElements(skillsMap?.[team[active].heroId]),
+            { ...mainLayers, ...battle },
           )
         : null,
-    [data, hero, team, active, extraBundles, soulData, skillsMap]
+    [data, hero, team, active, extraBundles, soulData, skillsMap, mainLayers, battle]
   );
 
   /** 每名角色各自的套装与词条（只算自己的装备，不叠队友增益） */
@@ -286,10 +309,10 @@ export default function Builds() {
     () => (team && data ? team.map((m) => {
       const h = data.heroes.find((x) => x.id === m.heroId);
       return h
-        ? computeStats(data, h, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul }, [], soulData, heroDamageElements(skillsMap?.[m.heroId]))
+        ? computeStats(data, h, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul }, [], soulData, heroDamageElements(skillsMap?.[m.heroId]), battle)
         : null;
     }) : []),
-    [data, team, soulData, skillsMap]
+    [data, team, soulData, skillsMap, battle]
   );
   const teamMods = mergeTeamMods(mergeTeamMods(ctx.mods, stats?.selfMods), selfSkillBuffs.mods);
 
@@ -379,6 +402,7 @@ export default function Builds() {
         target: targetFor(objective),
         axis: axisEntries,
         axisEnemyElements: enemy ? enemyElements(enemy) : [],
+        battleStates,
         refinePets: 4,
         requiredMarks: {},
         heroGrades,
@@ -614,7 +638,7 @@ export default function Builds() {
     const without = team.map((member, i) => i === mi ? { ...member, pet: null } : member);
     const context = collectTeamContext(data, without, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections);
     const main = team[active];
-    const baseline = computeStats(data, hero, { ...main, favorability: 1, soul: main.soul }, [...context.bundles, ...selfSkillBuffs.bundles], soulData, heroDamageElements(skillsMap[main.heroId]));
+    const baseline = computeStats(data, hero, { ...main, favorability: 1, soul: main.soul }, [...context.bundles, ...selfSkillBuffs.bundles], soulData, heroDamageElements(skillsMap[main.heroId]), { ...mainLayers, ...battle });
     const before = evaluateAxis(axisEntries, baseline.totals, main.level, axisTarget, mergeTeamMods(mergeTeamMods(context.mods, baseline.selfMods), selfSkillBuffs.mods), openingMarks(context.markSources, heroName(main.heroId)));
     const after = evaluateAxis(axisEntries, stats.totals, main.level, axisTarget, teamMods, openingMarks(ctx.markSources, heroName(main.heroId)));
     return after.total - before.total + (mi === active ? technique.total : 0);
@@ -633,6 +657,7 @@ export default function Builds() {
       soulData={soulData}
       memberStat={memberStats[index] ?? null}
       mainElements={mainElements}
+      battle={battle}
       skillSelections={skillSelections}
       heroName={heroName}
       h2prof={h2prof}
@@ -725,15 +750,32 @@ export default function Builds() {
                   onChange={(e) => setEnemyLevel(Number(e.target.value))}
                 />
               </label>
+            </div>
+
+            {/* 条件增益的战斗状态：点亮后，这一类条件全部按成立计入。 */}
+            <div className="battle-states" role="group" aria-label="战斗状态">
+              <span className="battle-states-label">战斗状态</span>
               <button
                 type="button"
                 className={`pill-toggle${target.broken ? " on" : ""}`}
                 aria-pressed={target.broken ?? false}
-                title="点亮：按敌人全程处于破架势计算（吃 221/234，伤害上限）；不点亮：完全不算破架势。客户端只给了架势条长度、没有每段削韧值，中间状态算不出来。"
+                title="点亮：按敌人全程处于破架势计算（吃 221/234，伤害上限，并让「破坏架势后」类增益成立）；不点亮：完全不算破架势。客户端只给了架势条长度、没有每段削韧值，中间状态算不出来。"
                 onClick={() => setTarget((t) => ({ ...t, broken: !(t.broken ?? false) }))}
               >
                 全程破架势
               </button>
+              {BATTLE_STATES.map((state) => (
+                <button
+                  key={state.id}
+                  type="button"
+                  className={`pill-toggle${battleStates[state.id] ? " on" : ""}`}
+                  aria-pressed={battleStates[state.id] ?? false}
+                  title={state.title}
+                  onClick={() => setBattleStates((prev) => ({ ...prev, [state.id]: !prev[state.id] }))}
+                >
+                  {state.label}
+                </button>
+              ))}
             </div>
 
             {enemy ? (
@@ -882,10 +924,10 @@ export default function Builds() {
               const profile = member.pet ? petBuildData?.pets[member.pet] : undefined;
               const opts = { elements: mainElements, isPartner: i === active };
               const buffs = member.heroId && profile && petBuildData
-                ? petTeamBuffs(pet, opts, { data: petBuildData, profile, build: member.petBuild }) : [];
+                ? petTeamBuffs(pet, opts, { data: petBuildData, profile, build: member.petBuild }, battle) : [];
               return <PetBuildCard key={i} role={i === active ? "主控" : `队友 ${i}`}
                 petId={member.pet} pet={pet} options={petOptions} data={petBuildData} build={member.petBuild}
-                objective={sampleComponent} target={opts} buffs={buffs} delta={petDamageDeltas[i]}
+                objective={sampleComponent} target={opts} battle={battle} buffs={buffs} delta={petDamageDeltas[i]}
                 onPet={(id) => {
                   const petSkill = id ? petMap[id] : undefined;
                   const profile = id ? petBuildData?.pets[id] : undefined;

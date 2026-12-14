@@ -23,6 +23,9 @@
   border: 1px solid var(--border); background: var(--bg-soft); color: var(--fg-faint); cursor: pointer;
 }
 .pill-toggle.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+/* 战斗状态一排：和破架势胶囊同一套外观，靠左标签说明这排是什么 */
+.battle-states { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.battle-states-label { font-size: 10px; color: var(--fg-faint); }
 
 /* ---------- 布局：右侧顶部三人行 ---------- */
 .team-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; align-items: stretch; }

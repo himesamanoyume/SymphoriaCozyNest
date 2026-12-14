@@ -11,8 +11,10 @@ import { computeMainStats, type StatsResult } from "../logic/stats";
 import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
 import { SOUL_MAX_STAR, owlLayers, soulProfessionMatches, soulSkillText, soulSubstatValue, soulTeamContribution, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { filterTriggerableText, heroDamageElements, layersFromCasts, parseBuffText, parseSelfBuffText, teammateCasts } from "../logic/team";
+import { scanKit } from "../logic/conditions";
 import { estimateLayers } from "../logic/layers";
 import { parseTeamMods } from "../logic/teamSolve";
+import { unmetCondition } from "../logic/conditions";
 
 const SKILL_KINDS = ["普攻", "星鸣技", "星决技", "星携技", "天赋技"] as const;
 
@@ -27,6 +29,8 @@ interface Props {
   soulData: SoulessenceData;
   memberStat: StatsResult | null;
   mainElements: string[];
+  /** 战斗事实：破架势开关、敌人能不能破架势。 */
+  battle?: { broken?: boolean; breakable?: boolean };
   skillSelections: HeroSkillSelections;
   heroName: (heroId: string) => string;
   h2prof: (heroId: string) => string;
@@ -51,6 +55,7 @@ export default function MemberCard({
   soulData,
   memberStat,
   mainElements,
+  battle,
   skillSelections,
   heroName,
   h2prof,
@@ -66,23 +71,28 @@ export default function MemberCard({
   const affixEffects = memberStat?.effects.filter((e) => e.source === "装备词条") ?? [];
 
   // 卡片底部的增益列表：只列真正产出生效增益的技能（自身 / 队伍）。
-  const memberLayers = active ? {} : layersFromCasts(teammateCasts(skillsMap[member.heroId]?.skills ?? [], skillSelections[member.heroId]));
+  const soulText = member.soul ? soulSkillText(soulData?.items[member.soul.id] ?? null, member.soul.star) : "";
+  const plan = active ? [] : teammateCasts(skillsMap[member.heroId]?.skills ?? [], skillSelections[member.heroId]);
+  const planLayers = layersFromCasts(plan);
+  const facts = scanKit([...plan.map((cast) => cast.text), soulText]);
+  const memberLayers = { ...planLayers, ...battle, chase: facts.chase, kit: { ...planLayers.kit, ...facts } };
 
   const seenBuffText = new Set<string>();
   const buffItems = (skillsMap[member.heroId]?.skills ?? []).flatMap((skill) => {
     const rec = selectedSkillLevel(skill, skillSelections[member.heroId]);
     const desc = rec?.description ?? "";
     if (!desc) return [];
-    const self = parseSelfBuffText(desc, memberLayers);
     const team = parseBuffText(desc, { elements: mainElements }, memberLayers);
+    const self = parseSelfBuffText(desc, memberLayers);
     const teamMods = parseTeamMods(desc, { elements: mainElements }, memberLayers);
     const toTeam = Object.keys(team.attributes).length > 0 || Object.keys(teamMods).length > 0;
+    const blocked = team.blocked[0] ?? self.blocked[0];
     const toSelf = Object.keys(self.attributes).length > 0 || Object.keys(self.mods).length > 0;
     if (!toTeam && !toSelf) return [];
     // 同一段描述常被天赋与被动重复抄一份（红宝石的「被动技能2」），只列一次。
     if (seenBuffText.has(desc)) return [];
     seenBuffText.add(desc);
-    return [{ id: skill.id, title: skill.title, kind: skill.kind, desc, toTeam, layers: estimateLayers(desc, memberLayers) }];
+    return [{ id: skill.id, title: skill.title, kind: skill.kind, desc, toTeam, blocked, layers: estimateLayers(desc, memberLayers) }];
   });
 
   // 灵子：技能特殊效果也算这名角色的增益（职业不符时只吃数值）。
@@ -106,6 +116,7 @@ export default function MemberCard({
         kind: "灵子",
         desc: `${text}\n（${matched ? "未找到可计入的增益" : "职业不符，只计入基础与副属性"}）`,
         toTeam: false,
+        blocked: matched ? unmetCondition(text, memberLayers) : null,
         layers: owl && matched ? owlLayers(text, memberLayers) : { layers: 1, max: 1, reason: "不叠层" },
       };
     }
@@ -116,6 +127,7 @@ export default function MemberCard({
       kind: "灵子",
       desc: matched ? text : `${text}\n（职业不符，只计入基础与副属性）`,
       toTeam,
+      blocked: matched ? unmetCondition(text, memberLayers) : null,
       layers: owl ? owlLayers(text, memberLayers) : estimateLayers(text, memberLayers),
     };
   })();
@@ -476,7 +488,10 @@ export default function MemberCard({
                     <span className={`combat-label ${b.toTeam ? "ok" : ""}`}>
                       {b.toTeam ? "对主控生效" : "自身"}
                     </span>
-                    {b.layers.max > 1 && (
+                    {b.blocked && (
+                      <span className="combat-label warn" title={b.blocked.reason}>未计入 · {b.blocked.label}</span>
+                    )}
+                    {b.layers.max > 1 && !b.blocked && (
                       <span className="combat-label ok" title={b.layers.reason}>生效 {b.layers.layers} 层</span>
                     )}
                   </>}

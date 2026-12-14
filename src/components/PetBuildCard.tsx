@@ -15,6 +15,7 @@ import CombatList from './CombatList';
 import { estimateLayers } from '../logic/layers';
 import { appliesTo, layersFromCasts, parseBuffText, petTechniqueCasts, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
 import { parseTeamMods } from '../logic/teamSolve';
+import { unmetCondition } from '../logic/conditions';
 import { NumberField } from '../ui/NumberField';
 import type { DamageComponent } from '../logic/skills';
 
@@ -27,6 +28,8 @@ interface Props {
   build?: PetBuild;
   objective?: DamageComponent;
   target: BuffParseOptions;
+  /** 战斗事实：破架势开关、敌人能不能破架势。 */
+  battle?: { broken?: boolean; breakable?: boolean };
   buffs: TeamBuff[];
   delta: number | null;
   onPet: (id: string) => void;
@@ -38,13 +41,14 @@ const fmtAxisValue = (id: string, value: number) =>
     ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
     : Math.round(value).toLocaleString("zh-CN");
 
-export default function PetBuildCard({ role, petId, pet, options, data, build, target, buffs, delta, onPet, onBuild }: Props) {
+export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, delta, onPet, onBuild }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
   const panel = data && profile && current && computePetPanel(data, profile, current);
   const priorities = pet && profile ? trainingAxes(pet, profile) : [];
-  const petLayers = layersFromCasts(petTechniqueCasts(pet, profile));
+  const planned = layersFromCasts(petTechniqueCasts(pet, profile));
+  const petLayers = { ...planned, ...battle, chase: planned.chase, kit: planned.kit };
   // 六维：右侧只写因子加成，图上写总值（S 档基础 + 加成）并标档位。
   const axisDeltas: Record<string, number> = {};
   const axisTotals: Record<string, number> = {};
@@ -87,6 +91,8 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   })();
 
   const traitStatus = (t: { id: string; title: string; body: string }) => {
+    const unmet = unmetCondition(t.body, petLayers);
+    if (unmet) return `未计入 · ${unmet.label}`;
     if (buffs.some(b => b.title === `固有特性 · ${t.title}`)) return '对主控生效';
     if (!TEAM_SCOPE.test(t.body)) return '自身效果';
     if (!appliesTo(t.body, target)) {
@@ -209,7 +215,10 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               text={t.body}
               tags={<>
                 <span className="combat-label">固有特性</span>
-                <span className={`combat-label ${status === '对主控生效' ? 'ok' : status.includes('未计入') ? 'warn' : ''}`}>{status}</span>
+                <span
+                  className={`combat-label ${status === '对主控生效' ? 'ok' : status.includes('未计入') ? 'warn' : ''}`}
+                  title={unmetCondition(t.body, petLayers)?.reason}
+                >{status}</span>
               </>}
             />;
           })}
