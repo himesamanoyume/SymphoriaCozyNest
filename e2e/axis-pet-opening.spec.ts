@@ -12,6 +12,33 @@ test('晶晶萤的独立治疗与特技护盾分开列示，不产生轴首伤�
   await expect(page.locator('.axis-result-row')).toHaveCount(1);
 });
 
+test('六维图随当前潜能改变，含满源脉和因子的实算值与导入精灵笔记一致', async ({ page }) => {
+  await page.goto('/builds');
+  const pet = page.locator('.pet-build-card').first();
+  await pet.locator('.cbx-display').first().click();
+  await page.getByRole('option', { name: /炎灼角羊/ }).click();
+  const axes = pet.locator('.pet-hexagon g');
+  await expect(axes).toHaveCount(6);
+  const attack = axes.filter({ hasText: '攻击' });
+  const critical = axes.filter({ hasText: '暴击' });
+  const value = (axis: typeof axes) => axis.locator('text').nth(1).textContent();
+  const before = await value(attack);
+  await pet.getByLabel('攻击潜能等级').fill('3');
+  await pet.getByLabel('暴击率潜能等级').fill('1');
+  await expect(attack.locator('text').last()).toHaveText('D');
+  await expect(critical.locator('text').last()).toHaveText('F');
+  expect(await value(attack)).not.toBe(before);
+  const values = await axes.evaluateAll(groups => groups.map(g => g.querySelectorAll('text')[1].textContent!.replace(/[,％%]/g, '')));
+  expect(Number(values[4])).toBeGreaterThanOrEqual(74.47);
+  await page.getByRole('button', { name: '导入精灵笔记' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '导入', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const notes = JSON.parse(localStorage.getItem('symphoria.notes.v1') ?? 'null')?.value ?? [];
+    const goal = notes.find((n: { petId?: string }) => n.petId === '500039')?.target;
+    return goal && ['5', '1', '3', '230', '7', '229'].map(k => goal.stats[k]);
+  })).toEqual(values);
+});
+
 test('主控奇波第 0 条计入轴总伤及占比，移除后角色段编号不变', async ({ page }) => {
   await page.goto('/builds');
   await page.locator('.axis-add-tab .cbx-display').click();

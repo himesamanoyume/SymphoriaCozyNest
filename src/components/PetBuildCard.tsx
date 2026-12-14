@@ -2,7 +2,7 @@ import Combobox, { type ComboOption } from './Combobox';
 import FactorSelect from './FactorSelect';
 import PetHexagon from './PetHexagon';
 import {
-  axisBaseline, axisGrade, computePetPanel, isPercentageAxis, defaultPetBuild, DEFAULT_POTENTIAL_RANK, factorFamily, factorIndex,
+  AXIS_GRADE_LETTERS, computePetPanel, defaultPetBuild, DEFAULT_POTENTIAL_RANK, factorFamily, factorIndex,
   mutableFactors, selectedFactors,
   type FactorDef, type PetBuild, type PetBuildData,
 } from '../logic/petBuild';
@@ -51,23 +51,13 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   const priorities = pet && profile ? trainingAxes(pet, profile) : [];
   const planned = layersFromCasts(petTechniqueCasts(pet, profile));
   const petLayers = { ...planned, ...battle, chase: planned.chase, kit: planned.kit };
-  // 六维：右侧只写因子加成，图上写总值（S 档基础 + 加成）并标档位。
+  // 数值和笔记均取结算面板。字母只标所选潜能，源脉和因子不能抬高训练档位。
   const axisDeltas: Record<string, number> = {};
-  const axisTotals: Record<string, number> = {};
   const axisGrades: Record<string, string | null> = {};
-  for (const axis of data?.axes ?? []) {
-    const bonus = panel ? (panel.total[axis.id] ?? 0) - (panel.base[axis.id] ?? 0) : 0;
-    const axisProfile = profile?.axes.find((item) => item.id === axis.id);
-    const percentage = axisProfile ? isPercentageAxis(axisProfile.potentials) : false;
-    const base = axisProfile && percentage
-      ? axisBaseline(axisProfile.levels, panel?.level ?? 1)
-      : (panel?.base[axis.id] ?? 0);
-    axisDeltas[axis.id] = bonus;
-    axisTotals[axis.id] = base + bonus;
-    // 百分比型按「总值 / 原值」判档，绝对值型（暴击率）按数值门槛判档。
-    axisGrades[axis.id] = axisProfile
-      ? axisGrade(axisProfile, panel?.level ?? 1, base + bonus)
-      : null;
+  for (const { id } of data?.axes ?? []) {
+    axisDeltas[id] = panel ? (panel.total[id] ?? 0) - (panel.base[id] ?? 0) : 0;
+    const rank = current?.potentials[id] ?? DEFAULT_POTENTIAL_RANK;
+    axisGrades[id] = AXIS_GRADE_LETTERS[rank - 1] ?? null;
   }
   const selected = data && profile && current ? selectedFactors(data, profile, current) : [];
   /** 当前格可以换同家族的其他档，只排除别的格已经占用的家族。 */
@@ -159,7 +149,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
           <PetHexagon
             axes={data.axes}
             deltas={axisDeltas}
-            totals={axisTotals}
+            totals={panel.total}
             grades={axisGrades}
           />
         </div>
@@ -176,13 +166,13 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                 <b className="pet-six-value" role="note" onClick={(event) => showHint("所选因子给这一维加了多少", event.currentTarget)}>
                   {value === 0 ? "—" : `${value > 0 ? "+" : ""}${fmtAxisValue(axis.id, value)}`}
                 </b>
-                <label aria-label="潜能 1–9：抬高该维的基础倍率（第 7 档 = S，140%）；百分比类因子按潜能后的基础换算">
+                <label aria-label="潜能 1–9 对应图中 F–SSS。图上数值含当前潜能、满源脉与常驻因子。暴击率潜能直接加百分点，其他维度按倍率计算。">
                   <input
                     aria-label={`${axis.name}潜能等级`}
                     type="number" min={1} max={9}
                     value={current.potentials[axis.id] ?? DEFAULT_POTENTIAL_RANK}
                     onChange={(e) => onBuild({ ...current, potentials: { ...current.potentials, [axis.id]: Math.max(1, Math.min(9, Number(e.target.value) || 1)) } })}
-                    onFocus={(event) => showHint("潜能 1–9：抬高该维的基础倍率（第 7 档 = S，140%）；百分比类因子按潜能后的基础换算", event.currentTarget)}
+                    onFocus={(event) => showHint("潜能 1–9 对应图中 F–SSS。图上数值含当前潜能、满源脉与常驻因子。暴击率潜能直接加百分点，其他维度按倍率计算。", event.currentTarget)}
                   />
                 </label>
               </div>

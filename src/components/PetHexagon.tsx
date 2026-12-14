@@ -2,13 +2,13 @@ import { hexGeometry, shortAxisName, type HexAxis } from "./hexGeometry";
 
 type Axis = HexAxis;
 
-/** 六维因子影响图：只画所选因子带来的增量，不暴露奇波本体面板。 */
+/** 多边形表示因子增量，文字可另列常驻总值和潜能档位。 */
 export default function PetHexagon({ axes, deltas, goals, grades, totals }: {
   axes: Axis[];
   deltas: Record<string, number>;
   goals?: Record<string, number>;
   grades?: Record<string, string | null>;
-  /** 有值时图上写总值（S 档基础 + 加成），否则写因子加成 */
+  /** 有值时图上写当前培养的常驻总值，否则写因子加成 */
   totals?: Record<string, number>;
 }) {
   const cx = 100;
