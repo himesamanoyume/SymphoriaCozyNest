@@ -205,7 +205,17 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
       case '10800512': grant(spend, { vulnerability: grade >= 6 ? 20 : 10 }, 24, 1, 1, { previous: { kind: 'shield', actor: 'main', action: '卡塔露护盾' } }); break;
       case '10800561': if (grade >= 2) grant({ kind: 'shield', action: '卡塔露护盾' }, { attributes: { 21: 1000 } }, undefined); break;
       case '11100112': grant({ ...hit, action: '星鸣技' }, { breakDamage: 15 }, 15); break;
-      case '11100113': if (grade >= 4) grant(hit, { vulnerability: 15 }, 24); break;
+      case '11100113': {
+        grant(spend, { attributes: { 222: pct(/自身架势破坏效率提高([\d.]+)%/) * 100 } }, 15);
+        if (grade >= 4) grant(hit, { vulnerability: 15 }, 24);
+        if (grade >= 6) for (const element of ['风', '雷']) {
+          const status = `hero:${id}:overload:${element}`;
+          program.bonuses.push({ source, status, vulnerabilityElement: { [element]: 4 } });
+          program.triggers.push({ id: status, on: { actor: 'main', kind: 'hit', damageType: 'overload', element },
+            actions: [{ grant: { id: status, max: 5, seconds: 20, mode: 'add', independent: true }, amount: 1 }] });
+        }
+        break;
+      }
       case '11100161': grant({ kind: 'chase' }, { attributes: { 8: 800 } }, 24, 6); break;
       case '11200121':
         if (grade >= 1) grant({ ...cast, action: '星携技' }, { attributes: { 222: 2000 } }, 15);

@@ -93,7 +93,7 @@ it('姬瑟贝露第二型固定付一枚，第三型可以逐枚付两枚，换�
 });
 
 it('旧轴仍能读取条件轨道，新建轴不重复列出相同终结段', () => {
-  for (const [id, key, el] of [['10700313', 'seg:3', 107003424], ['11100101', 'seg:16', 111001250], ['11200101', 'seg:16', 112001304]] as const) {
+  for (const [id, key, el] of [['10700313', 'seg:3', 107003424], ['11100101', 'seg:16', 111001250], ['11100113', 'seg:3', 111001334], ['11200101', 'seg:16', 112001304]] as const) {
     const skill = compile(id);
     expect(skill.damage.some(d => d.nativeElementId === el)).toBe(false);
     const old = { id: 'old', componentKey: `${id}:${key}`, groupId: null, consume: {}, produce: {}, hits: 1 };

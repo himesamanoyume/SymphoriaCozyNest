@@ -92,6 +92,40 @@ it('芃芃第四段持续连按只进入一次，逐击易伤最多八层；派�
   expect(last.axisResult.gained).toEqual({ 地: 1 });
 });
 
+it('法兰塔入场独立触发扬翼，三次追击按顺序授权，第二第三段分别只付一次', () => {
+  const { run, row, group } = setup('111001', 6);
+  const carry = { ...row('21:seg:0'), produce: { 风: 4, 雷: 2 } };
+  const first = group('01:chase:1'), second = group('01:chase:2'), third = group('01:1');
+  const wind = row('01:mark:风'), thunder = row('01:mark:雷');
+  const wrong = run([carry, ...second, wind, ...third, thunder]);
+  expect(wrong.axisResult.paid).toEqual({});
+  expect(wrong.blockedRows).toHaveLength(second.length + third.length + 2);
+  expect(wrong.axisResult.final!.bonuses.find(b => b.sourceId === '11100161')?.stacks).toBe(1);
+  const rows = [carry, ...first, wind, ...second, wind, wind, ...third, thunder, ...first];
+  const ok = run(rows);
+  expect(ok.axisResult.paid).toEqual({ 风: 1, 雷: 1 });
+  expect(ok.blockedRows.map(x => x.line)).toEqual([4, 9, 13, 14]);
+  expect(ok.axisResult.final!.bonuses.find(b => b.sourceId === '11100161')?.stacks).toBe(4);
+  expect(ok.axisResult.final!.mods.vulnerabilityElement).toEqual({ 风: 4, 雷: 4 });
+  expect(ok.axisResult.final!.mods.breakNonOverload).toBe(20);
+  expect(ok.axisResult.rows[7].snapshot!.mods.vulnerabilityElement).toBeUndefined();
+  expect(ok.axisResult.rows[9].snapshot!.mods.vulnerabilityElement).toEqual({ 风: 4 });
+});
+
+it('法兰塔星决两枚合一击，只叠一层六定弦；一定弦允许星决后重新开始追击', () => {
+  const { run, row, group } = setup('111001', 6);
+  const ult = { ...row('13:seg:0'), produce: { 风: 2, 雷: 2 } };
+  const first = group('01:chase:1');
+  const ok = run([ult, row('13:mark:风'), row('13:mark:雷'), ...first]);
+  expect(ok.axisResult.paid).toEqual({ 风: 2 });
+  expect(ok.blockedRows.map(x => x.line)).toEqual([3]);
+  expect(ok.axisResult.final!.mods.vulnerabilityElement).toEqual({ 风: 4 });
+  expect(ok.axisResult.final!.mods.breakNonOverload).toBe(20);
+  expect(ok.axisResult.final!.panel['222']).toBe(5000);
+  expect(setup('111001').run([ult, ...first]).blockedRows).toHaveLength(2);
+  expect(run([row('12:1'), ...first]).blockedRows).toHaveLength(2);
+});
+
 it('炽腾只授权一次派生，只有实际执行的连续戳刺回能，末段后才有穿透', () => {
   const { run, group, row } = setup('108001', 6);
   const heavy = group('01:2'), echo = group('12:0');

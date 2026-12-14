@@ -25,9 +25,9 @@ it('记录实际支付、到账与溢出，同一行不得先借用后续产出'
 });
 
 it('固定费用不足不能扣半份或产生伤害；至多消费按实付枚数计算', () => {
-  const fixed = run([mark('11100113:mark:风')], { 风: 1 });
-  expect(fixed.total).toBe(0);
-  expect(fixed.rows[0].after).toEqual({ 风: 1 });
+  const fixed = run([mark('11100113:0'), mark('11100113:mark:风')], { 风: 1 });
+  expect(fixed.rows[1].damage).toBe(0);
+  expect(fixed.rows[1].after).toEqual({ 风: 1 });
   expect(fixed.missing).toEqual({ 风: 1 });
   const partial = run([mark('10700113:mark:风', { 风: 2 })], { 风: 1 });
   expect(partial.coverage).toBe(0.5);

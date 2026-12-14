@@ -357,8 +357,47 @@ const boxing: RuleFactory = (grade, casts, entries) => {
   };
 };
 
+// 入场本身是一次追击，但不等于后续按键的第一段。星鸣/普攻/完美招架各开启一次三段窗口。
+const wing: RuleFactory = (grade, casts) => {
+  let next = 0, valid = -1, payable = -1, ultimate = -1, paid = -1;
+  return {
+    before(action) {
+      const d = action.row.component, { start, cast, summon } = casts[action.parent];
+      if (d.mark) {
+        if (d.mark.skillId === '11100101' && (payable !== cast || paid === cast)) action.blocked = '追击第二段或第三段命中后才可支付，每段限一次';
+        if (d.mark.skillId === '11100113' && (ultimate !== cast || paid === cast)) action.blocked = '需要先施放星决技，每次只能选择一种属性支付';
+        return;
+      }
+      if (d.markParent || d.secondary || summon) return;
+      const kind = actionOf(d);
+      if (d.nativeElementId === 111001334 || (d.nativeSkillId === '11100105' && !d.block)) {
+        action.blocked = '旧版引爆分支已由对应的同倍率命中覆盖';
+        return;
+      }
+      if (kind === '追击') {
+        const key = d.block ?? d.key;
+        const stage = key === '11100101:chase:1' ? 1 : key === '11100101:chase:2' ? 2 : key === '11100101:1' ? 3 : 0;
+        if (start && stage && next === stage) {
+          valid = cast;
+          next = stage < 3 ? stage + 1 : 0;
+          if (stage >= 2) payable = cast;
+          action.note = `按按键时机正确估算追击第${stage}段。`;
+        }
+        if (valid !== cast) action.blocked = stage === 1 ? '需要先发起攻击或开启追击窗口' : '缺少前一段追击或已超出三段连按上限';
+        return;
+      }
+      if (!start) return;
+      if (kind === '星决技') ultimate = cast;
+      next = ['普攻', '星鸣技', '星携技', '完美招架'].includes(kind) || (kind === '星决技' && grade >= 1) ? 1 : 0;
+    },
+    after(action, receipt) {
+      if (Object.values(receipt.paid).some(n => n > 0)) paid = casts[action.parent].cast;
+    },
+  };
+};
+
 const rules: Record<string, RuleFactory> = {
-  ...heavyRules, '101007': boxing,
+  ...heavyRules, '101007': boxing, '111001': wing,
   '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
   '112002': healingOverload, '101008': balance, '103002': ruby,
   '199001': (_, casts, _entries, lastMark) => ({
