@@ -97,7 +97,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('待确认', '仅紧接对应派生重击或星鸣本体命中，独立动作，不重复施放、复制或回能；缺独立原生元素', [...links, 'traveler']);
       }
       if (id === '19900101' && clause.includes('第四/五段普攻后')) {
-        return record('操作假设', '紧接普攻四或五的已录入攻击组，派生重击按同次施放共用许可', ['traveler', '199001151', '199001152']);
+        return record('操作假设', '紧接普攻四或五，支援仅排一轮，派生重击按九击全中；辉映与星鸣刷新不叠加', ['traveler', 'travelerHeavy', '199001151', '199001152']);
       }
       if (rows.some(d => d.mark)) return record('操作假设', '动作前置及同次施放各属性费用受限，按实付结算；固定费用不足不扣部分', links);
       if (['10100313', '10200113'].includes(id) && clause.includes('至多获得3枚')) return record('操作假设', '支援按全中上限估算并对照0至3枚；编辑轴只在完整动作末段建议产印', ['cappedUltimate']);
@@ -148,6 +148,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'entry' || kind === 'set') {
       if (owners[0] === 'unlinked') return record('明确不适用', '未被装备或灵子引用');
       if (id === '1901100') return record('待确认', '缺少实际秒数');
+      if (id === '1900400') return record('操作假设', '按重击直接命中前至少两雷结算，寒悠悠两段、芃芃派生、星临者派生和米蒂三箭分别按全中估算；不计引爆和闪电球', ['supportHeavyHits', 'prepareSupportGear']);
       if (id === '1901060') return record('待确认', '需要携带者本人破坏目标架势；已破架势状态或架势效率不证明归属', ['break', 'broken']);
       if (id === '1901070') return record('操作假设', '库存首次跌破3枚后连续不足8秒才失效，重新达标取消倒计时；无时间戳按未到期', ['expireAfter']);
       if (id === '1901120') return record('操作假设', '受伤后暂停2秒，再受伤按刷新暂停估算；缺时间戳不预付恢复', ['blockedBy']);

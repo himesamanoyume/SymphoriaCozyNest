@@ -4,6 +4,7 @@ import type { TeamMemberState, TeamSolveInput } from '../../logic/teamSolve';
 import type { AxisResult } from '../../logic/axis';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
+import { supportHeavyHits } from '../rules/preparation';
 import { actionOf, castSequence } from './timeline';
 
 export interface EnergyEntry {
@@ -90,6 +91,8 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     }
     if (['10800121', '10800112', '10800113'].includes(skill)) a.record(0, skill, 3, '获得炽腾');
     if (skill === '19900112' && actor.grade >= 1) a.record(0, skill, 9, '星鸣九击全中估算');
+    if (step.extension === 'travelerHeavy' && actor.grade >= 1) a.record(0, skill, supportHeavyHits.travelerHeavy.hits[0], '派生重击九击全中估算');
+    if (skill === '19900112' && actor.grade >= 2) a.uncertain.add('星临者每5秒恢复2点，经过秒数未知');
     if (skill === '19900113' && actor.grade >= 6) a.record(0, skill, 5, '星决首击命中');
     if (actor.heroId === '109001' && actor.grade >= 2 && (skill === '10900113' || step.chase || step.extension === 'radiantFourth')) {
       a.record(0, skill, 3 * step.paid.length, '二定弦按超限事件恢复');

@@ -79,7 +79,7 @@ it('末音换位不借用后手供给，星临者复制实际最后到账；未�
   expect(after[0].steps?.filter(s => s.member === 2).map(s => s.copy)).toEqual(['confirmed', 'confirmed', 'confirmed']);
   const before = pick([main, copy, actor]);
   expect(before.every(p => p.opening.雷 === 3)).toBe(true);
-  expect(before[0].steps?.filter(s => s.member === 1).every(s => s.copy === 'unknown')).toBe(true);
+  expect(before.every(p => p.steps?.filter(s => s.member === 1 && s.skill !== '19900101').every(s => s.copy === 'unknown'))).toBe(true);
   const future = { ...soulData.items['10225'], skill: { id: 'future', levels: [{ description: '每次追击时全队攻击力提高8%。' }] } };
   const plans = planSupports([], 0, heroes, {}, undefined, {}, {}, { data, soulData: { ...soulData, items: { future } } });
   expect(plans([main, actor]).length).toBeLessThan(201);

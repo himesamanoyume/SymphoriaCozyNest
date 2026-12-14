@@ -15,7 +15,7 @@ interface SupportCast {
   ultimateMarks?: number;
   /** 有限准备路径上的附加动作，不改变原技能 ID 和施放次数。 */
   extension?: 'mapleFollow' | 'charged' | 'waterCharge' | 'waterFinal' | 'fireworkChain' | 'reload' | 'electricCharge' | 'basicChain' | 'enhanceEcho' | 'thorns' | 'lightHeavy'
-    | 'heavyII' | 'heavyIII' | 'radiantFourth' | 'radiantFifth';
+    | 'heavyII' | 'heavyIII' | 'radiantFourth' | 'radiantFifth' | 'travelerFourth' | 'travelerFifth' | 'travelerHeavy';
 }
 export interface SupportAction {
   cast?: SupportCast;

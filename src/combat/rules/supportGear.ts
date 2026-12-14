@@ -1,6 +1,7 @@
 import { createBattle } from '../engine/events';
 import { supportHealCount } from '../formulas/healing';
 import type { SupportPlan } from '../optimizer/supportPlan';
+import { heavyContacts } from './preparation';
 import { compileAxisEffects, type AxisSource, type Bonus } from './axisEffects';
 import type { PlannedCast } from '../../logic/team';
 import { partyTimedIds } from './gear';
@@ -72,7 +73,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         continue;
       }
       const action = casts[member].find(c => c.id === step.skill && (!step.charge || step.charge === c.charge)
-        && (step.extension !== 'enhanceEcho' || c.kind === '重击')
+        && ((step.extension !== 'enhanceEcho' && step.extension !== 'travelerHeavy') || c.kind === '重击')
         && (step.extension !== 'basicChain' || c.kind === '普攻'));
       if (!action) continue;
       const skill = step.skill;
@@ -94,8 +95,12 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
           battle.dispatch({ ...event, skill, kind: 'heal', target: actor });
         }
         if (skill === '10800513') battle.dispatch({ ...event, kind: 'shield', target: actor });
-        if (step.extension === 'electricCharge') for (let shot = 0; shot < 3; shot++) {
-          battle.dispatch({ ...event, kind: 'hit', damageType: 'normal', element: '雷' });
+        // 飞行试验读每次重击命中前的雷库存。直击与施放次数分开，焰火引爆和闪电球不算新的重击。
+        if (action.kind === '重击' && program.triggers.some(rule => rule.on.kind === 'hit')) {
+          const contact = heavyContacts(step.extension);
+          if (contact) for (let hit = 1; hit <= contact.hits[i]; hit++) {
+            battle.dispatch({ ...event, kind: 'hit', hit, damageType: 'normal', element: contact.element });
+          }
         }
         // 兰香子星鸣的砸地由木棺命中；星决暗伤和离场冰伤才有角色本体的同级记录。
         if (skill === '10101422' || skill === '10101413') battle.dispatch({ ...event, kind: 'hit',

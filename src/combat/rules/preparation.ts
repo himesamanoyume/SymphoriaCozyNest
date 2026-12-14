@@ -20,6 +20,17 @@ export interface PreparationPolicy {
   /** 仅离线对照。默认准备期等待首次周期治疗，不代表主控轴施放帧已治疗。 */
   waitForHeal?: boolean;
 }
+// 增幅职业的支援重击直击数，供逐击装备和回能共用；不包含持续伤害、焰火引爆与闪电球。
+export const supportHeavyHits = {
+  fireworkChain: { element: '火', hits: [4, 6] },
+  enhanceEcho: { element: '火', hits: [5] },
+  travelerHeavy: { element: '无', hits: [9] },
+  electricCharge: { element: '雷', hits: [3] },
+} as const;
+export function heavyContacts(extension: SupportStep['extension']) {
+  if (extension && extension in supportHeavyHits) return supportHeavyHits[extension as keyof typeof supportHeavyHits];
+}
+
 export interface SeedReceipt {
   item: '灵木之种' | '蝶生之种';
   generated: number;
@@ -135,6 +146,13 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
       { cast: { member, skill: '10100701', extension: 'enhanceEcho' }, gains: {} },
       { ...before, gains: { 地: 2 } }, ult, ...tail]);
   }
+  if (skill === '19900112' && ult.cast?.skill === '19900113' && basic.includes('第四/五段普攻后长按攻击键，可派生重击')) {
+    // 每次入场最多安排一轮普攻。星鸣已有辉映，派生重击只刷新，不叠第二份穿透。
+    for (const extension of ['travelerFourth', 'travelerFifth'] as const) {
+      routes.push([...prefix, before, { cast: { member, skill: '19900101', extension }, gains: {} },
+        { cast: { member, skill: '19900101', extension: 'travelerHeavy' }, gains: {} }, ult, ...tail]);
+    }
+  }
   if (skill === '19900312' && ult.cast?.skill === '19900313') {
     // 诺诺星鸣与星决各有一个派生窗口。命中必付一地，不能无印记刷被动。
     const charged: SupportAction = { cast: { member, skill: '19900301', extension: 'charged' }, gains: {},
@@ -156,6 +174,12 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
       text: '普攻第五段命中，获得1枚雷印记。', produces: { 雷: 1 } }];
     if (isDerivedHeavy(step)) return [{ id: step.skill, kind: '重击', title: `派生重击第${step.extension === 'heavyII' ? '二' : '三'}型`,
       times: 1, text: '派生重击完整命中，按实付印记触发超限伤害。', produces: {} }];
+    if (step.extension === 'travelerFourth' || step.extension === 'travelerFifth') {
+      const times = step.extension === 'travelerFourth' ? 4 : 5;
+      return [{ id: step.skill, kind: '普攻', title: `普攻至第${times}段`, times, text: `施放${times}段普攻。`, produces: {} }];
+    }
+    if (step.extension === 'travelerHeavy') return [{ id: step.skill, kind: '重击', title: '星临者 · 派生重击', times: 1,
+      text: '普攻后长按派生重击，刷新辉映。', produces: {} }];
     if (step.extension === 'basicChain') return [{ id: step.skill, kind: '普攻', title: '芃式截拳 · 四段', times: 4,
       text: '施放四段普攻，第四段命中后长按派生重击。', produces: {} }];
     if (step.extension === 'enhanceEcho') return [{ id: step.skill, kind: '重击', title: '芃式截拳 · 派生重击', times: 1,
@@ -247,6 +271,7 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.extension === 'reload') notes.push('红宝石入场后、星鸣前重击补充弹药，只按首次产火估算。');
     if (step.extension === 'electricCharge') notes.push(`米蒂${previous?.skill === '10800312' ? '星鸣' : '星决'}后满蓄力，按三箭全中估算。`);
     if (step.extension === 'enhanceEcho') notes.push('芃芃普攻至第四段后长按派生重击，再施放强化星鸣。');
+    if (step.extension === 'travelerHeavy') notes.push(`星临者星鸣后普攻至第${previous.extension === 'travelerFourth' ? '四' : '五'}段，长按派生重击，按九击全中估算，辉映只刷新一次。`);
     if (step.extension === 'charged') notes.push(`诺诺${previous?.skill === '19900312' ? '星鸣' : '星决'}后接第三段蓄力重击。`);
     if (isDerivedHeavy(step)) {
       const owner = step.skill === '10700301' ? '阿比' : '姬瑟贝露';
