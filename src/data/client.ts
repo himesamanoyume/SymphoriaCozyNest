@@ -1,16 +1,17 @@
-/**
- * 统一的数据加载入口：所有 public/data 下的静态 JSON 都从这里取，
- * 版本号集中在 DATA_VERSIONS，错误信息带 URL 与 HTTP 状态。
- */
+import manifest from './combat-manifest.json';
 
-export const DATA_VERSIONS = {
-  pets: "4",
-  petBuilds: "3217420-2",
-  soulessence: "1",
-} as const;
+// JSON 内容指纹随数据变化，不依赖站点版本号或手填递增号。
+const hashes: Readonly<Record<string, string>> = manifest.hashes;
+export function dataUrl(name: string): string {
+  const fingerprint = hashes[name];
+  return `/data/${name}.json${fingerprint ? `?v=${fingerprint.slice(0, 16)}` : ''}`;
+}
 
-export function dataUrl(name: string, version?: string): string {
-  return `/data/${name}.json${version ? `?v=${version}` : ""}`;
+export class DataVersionError extends Error {
+  constructor(name: string) {
+    super(`战斗数据版本不一致：${name}，请刷新页面后重试。`);
+    this.name = 'DataVersionError';
+  }
 }
 
 export class DataError extends Error {
@@ -28,5 +29,18 @@ export class DataError extends Error {
 export async function fetchJSON<T>(url: string): Promise<T> {
   const response = await fetch(url);
   if (!response.ok) throw new DataError(url, response.status);
-  return (await response.json()) as T;
+  const data = await response.json();
+  const name = /^\/data\/([\w-]+)\.json(?:\?|$)/.exec(url)?.[1];
+  if (name && hashes[name]) {
+    // 非安全 HTTP 上没有 SubtleCrypto；此时仍核对可用的来源版本字段。
+    if (name === 'hero-formulas' && data?.source?.sha256 !== manifest.client.sha256) throw new DataVersionError(name);
+    if ((name === 'pet-builds' || name === 'soulessence') && data?.version !== manifest.wiki.resourceVersion) throw new DataVersionError(name);
+    if (globalThis.crypto?.subtle) {
+      const bytes = new TextEncoder().encode(JSON.stringify(data));
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+      if (actual !== hashes[name]) throw new DataVersionError(name);
+    }
+  }
+  return data as T;
 }

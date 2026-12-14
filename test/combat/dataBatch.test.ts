@@ -1,0 +1,62 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { readBatch, inspectBatch, diffBatch } from '../../scripts/client/combat-data.mjs';
+import manifest from '../../src/data/combat-manifest.json';
+import { dataUrl, DataVersionError, fetchJSON } from '../../src/data/client';
+import { resolveHeroFormula } from '../../src/combat/formulas/hero';
+
+const batch = readBatch();
+afterEach(() => vi.unstubAllGlobals());
+
+it('来源版本独立且运行数据指纹可复现，未归属与未解释的元素不冒充伤害', () => {
+  expect(inspectBatch(batch)).toEqual({ manifest, errors: [] });
+  expect(manifest.review).toContain('108002071: 公式 2053 未建模，不作伤害');
+  expect(manifest.review).toContain('101003229: 无可用技能等级引用');
+  expect(diffBatch(batch, readBatch())).toEqual([]);
+});
+
+it('模拟定弦参数更新：只改对应来源和档位，差异定位到具体技能、等级、元素和参数槽', () => {
+  const updated = structuredClone(batch);
+  const key = '10100312:12:101003033';
+  updated['hero-formulas'].overrides[key].params[18] = 1000;
+  const next = inspectBatch(updated);
+  expect(next.errors).toEqual([]);
+  expect(next.manifest.batch).not.toBe(manifest.batch);
+  expect(diffBatch(batch, updated)).toEqual([{ path: `hero-formulas/overrides/${key}/params/18`, kind: 'changed', before: 800, after: 1000 }]);
+  const ref = { skillId: '10100312', level: 12, elementId: 101003033 };
+  expect(resolveHeroFormula(updated['hero-formulas'], ref, 1)?.ratio).toBe(31.5);
+  expect(resolveHeroFormula(updated['hero-formulas'], ref, 2)?.ratio).toBe(34.65);
+  expect(resolveHeroFormula(batch['hero-formulas'], ref, 2)?.ratio).toBe(34.02);
+});
+
+it('混批、跨表错位、孤儿、来源行冲突和未支持公式均能定位，不改生产文件', () => {
+  const next = structuredClone(batch);
+  next['hero-element-names'].source = 'AzurPromilia 9.0.0 · 测试';
+  next['pet-builds'].version = 'other';
+  next.effects.levels['1900790:5'][0] += 1;
+  next.loadout.equipment[0].entries.push({ id: '999999', level: 1 });
+  next['hero-skill-tree'].skills['10700110'][1] = '10700110';
+  next['hero-formulas'].elements['107001081'].formulas[1] = 99999;
+  next['hero-formulas'].overrides['10100312:12:101003033'].params[1] = 100;
+  next['hero-formulas'].overrides['10100312:12:101003033'].rows.push(next['hero-formulas'].overrides['10100312:12:101003033'].rows[0]);
+  delete next['hero-formulas'].overrides['10700213:12:107002290'];
+  const { errors } = inspectBatch(next);
+  for (const hint of ['hero-element-names', 'pet-builds', '缺少词条 999999:1', '1900790:5: 效果参数', '技能树缺失或循环 10700110', '107001081: 未映射', '10100312:12:101003033: 参数 1', '来源行号重复', '10700213:12:107002290: 缺少等级公式']) {
+    expect(errors.join('\n')).toContain(hint);
+  }
+});
+
+it('技能按 ID、等级对齐，插入新技能不会把原有技能判成改动', () => {
+  const a = { id: 'a', levels: [{ level: 2, description: '原文' }] };
+  const b = { id: 'b', levels: [] };
+  expect(diffBatch([a], [b, a])).toEqual([{ path: 'b', kind: 'added', after: b, before: undefined }]);
+  expect(diffBatch([a], [{ ...a, levels: [{ level: 2, description: '新值' }] }])[0].path).toBe('a/levels/2/description');
+});
+
+it('请求带对应资源指纹，旧 CDN 即便返回 200 也不能让错误版本进入战斗', async () => {
+  const url = dataUrl('hero-formulas');
+  expect(url).toContain(manifest.hashes['hero-formulas'].slice(0, 16));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(batch['hero-formulas']))
+    .mockResolvedValueOnce(Response.json({ source: manifest.client, overrides: {} })));
+  await expect(fetchJSON(url)).resolves.toMatchObject({ source: manifest.client });
+  await expect(fetchJSON(url)).rejects.toBeInstanceOf(DataVersionError);
+});

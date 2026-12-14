@@ -22,14 +22,15 @@
     "test:team": "node scripts/test-team.mjs",
     "test:axis": "node scripts/test-axis.mjs",
     "test:all": "npm run typecheck && npm run test && npm run test:team && npm run test:axis && npm run audit && npm run audit:combat",
-    "audit:combat": "node scripts/client/compile-effect-values.mjs --check && node scripts/client/compile-hit-windows.mjs --check && vite-node scripts/audit-combat.ts",
+    "audit:data": "node scripts/client/check-combat-data.mjs",
+    "audit:combat": "node scripts/client/check-combat-data.mjs && node scripts/client/compile-effect-values.mjs --check && node scripts/client/compile-hit-windows.mjs --check && vite-node scripts/audit-combat.ts",
     "bench:axis": "vite-node scripts/bench-axis.ts",
     "audit": "node scripts/audit.mjs",
     "check:wiki": "node scripts/check-wiki.mjs",
     "import:pets": "node scripts/import-pet-build-data.mjs",
     "preview": "vite preview",
     "predev": "node scripts/sync-version.mjs",
-    "prebuild": "node scripts/sync-version.mjs"
+    "prebuild": "node scripts/client/check-combat-data.mjs && node scripts/sync-version.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

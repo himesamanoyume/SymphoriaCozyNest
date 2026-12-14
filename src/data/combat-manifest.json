@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "wiki": {
+    "gameVersion": "1.0.0.30",
+    "resourceVersion": "3217420"
+  },
+  "client": {
+    "gameVersion": "1.0.1.1",
+    "exportVersion": "4.0.0",
+    "sha256": "748cf4df6240dec703b143c809a90ce28284910a96d7e94d6d2bc1a4c91fc328",
+    "rows": 9492
+  },
+  "batch": "080b5c9e0f0cab7c1fd8c67d6fc96099ed7647b36d815ec974193cad5814e3f9",
+  "hashes": {
+    "meta": "e158ffd15750cf8aa4e1f79bed3201f540a6ab4059dfb78c4cc7a49f8e95ff48",
+    "hero-damage": "649143114fa382c1f1e39e1e9d36dce58f09b93f6c16707fd87fa16ae9a2d02f",
+    "hero-skills": "17a0dc8cd683f8dc88a5ace186d2322efe0b029b25fa3c6299451a2244b3f4f3",
+    "hero-formulas": "f5f6a2400db43752c7a192dc5269ce0925d9f674ca8461f8ed1d8c32b7b78fdc",
+    "hero-damage-local": "6274963302f95d023eda30030ba659b0c80f6ee0a360af81f77de1ec1d72e8c0",
+    "hero-skill-tree": "3926a1c718c68ec824b6d15ebdff405bce8250c8461d4ba51bf53695bfcc694b",
+    "hero-element-attrs": "c08f96783e8f823062b42fe56646906adb9a9718c99d18df55304796fcb7ab00",
+    "hero-element-names": "42a1515abba7d0c13563e72ca2121e7bc3f29069614d6fb636fd15ca24ee38f2",
+    "loadout": "64841667113b2b0e385ba197a6acc72fc9e95c50a90f274448e3e3293b4c0a94",
+    "pet-builds": "e8160dc8dc7e442c8754f015562ad83ead3a4680a04f2ec32a083b31dc129f45",
+    "pet-skills": "b5b1e75899a8bf45168f79d953320f8eb8dce7accff024b079458007961c93fb",
+    "soulessence": "c7411faeddd492283209c401c26203c754d8398a5e616b9ef7e5f5ba0af3cf60",
+    "enemies": "c8cafa64cc11733758ddf1e68cc2e29e81c72b7085f1564f71bf378efc3242d7",
+    "enemy-break": "15e22a2a9468e50eac9d316bbe523ceb69b0493d7e198d990cb6d6458e1459cf",
+    "windows": "f47e88b278cf9d79e1662d1882c3f7e9c1999a28d10715c164021291881cccb2",
+    "effects": "24a28b2753528abbfa720e37a8790a8821c8b04850ea3e1428fac31c9b174377"
+  },
+  "review": [
+    "101003229: 无可用技能等级引用",
+    "101014142: 未解析，禁止按攻击计入",
+    "101014153: 未解析，禁止按攻击计入",
+    "101014154: 未解析，禁止按攻击计入",
+    "107002266: 未解析，禁止按攻击计入",
+    "107002267: 未解析，禁止按攻击计入",
+    "107002284: 未解析，禁止按攻击计入",
+    "107002285: 未解析，禁止按攻击计入",
+    "107002294: 未解析，禁止按攻击计入",
+    "107002297: 未解析，禁止按攻击计入",
+    "107003263: 未解析，禁止按攻击计入",
+    "108002012: 未解析，禁止按攻击计入",
+    "108002071: 公式 2053 未建模，不作伤害",
+    "108002118: 未解析，禁止按攻击计入",
+    "108002158: 未解析，禁止按攻击计入",
+    "108002235: 未解析，禁止按攻击计入",
+    "111001577: 未解析，禁止按攻击计入",
+    "112001272: 未解析，禁止按攻击计入",
+    "199001049: 未解析，禁止按攻击计入",
+    "199002266: 未解析，禁止按攻击计入",
+    "480066002: 未解析，禁止按攻击计入",
+    "480122004: 未解析，禁止按攻击计入"
+  ]
+}

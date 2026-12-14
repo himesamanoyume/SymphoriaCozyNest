@@ -5,7 +5,7 @@ import { estimateLayers, type LayerInput, type LayerResult } from "./layers";
 import type { TeamMods } from "./damage";
 
 import { registerGlossary } from "../glossary";
-import { DATA_VERSIONS, dataUrl, fetchJSON } from "../data/client";
+import { dataUrl, fetchJSON } from "../data/client";
 
 export interface SoulSubstat {
   id: string;
@@ -47,7 +47,7 @@ let cache: SoulessenceData | null = null;
 
 export async function loadSoulessence(): Promise<SoulessenceData> {
   if (!cache) {
-    const data = await fetchJSON<SoulessenceData>(dataUrl("soulessence", DATA_VERSIONS.soulessence));
+    const data = await fetchJSON<SoulessenceData>(dataUrl("soulessence"));
     cache = data;
     const items = Object.values(data.items).map((item) => {
       const last = item.skill?.levels[item.skill.levels.length - 1];

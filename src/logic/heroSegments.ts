@@ -10,7 +10,7 @@
  * 命名规范：有分段标「第N段」，段内有多次命中标「第M击」，中间带空格；
  * 只有一击不写「击」，没有分段不写「段」。
  */
-import { dataUrl, fetchJSON } from "../data/client";
+import { DataVersionError, dataUrl, fetchJSON } from "../data/client";
 import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
 import { compileSummons } from '../combat/formulas/summons';
 import { arrowHits, contactHits, hitSequence, projectileHits, verifiedHits } from '../combat/formulas/hits';
@@ -816,7 +816,10 @@ export function loadHeroSegments() {
       fetchJSON<HeroFormulas>(dataUrl('hero-formulas')),
     ])
       .then(([local, names, tree, attrs, formulas]) => ({ local, names, tree, attrs, formulas }))
-      .catch(() => null);
+      .catch(error => {
+        if (error instanceof DataVersionError) throw error;
+        return null;
+      });
   }
   return bundlePromise;
 }

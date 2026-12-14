@@ -61,12 +61,16 @@ for (const [row, el, ...cells] of rows('element-config')) {
     if (!elements[el]) issues.push({ el, reason: 'missingNameOrFormula' });
   }
   insert(elements, el, record);
+  if (config.has(row)) throw Error(`重复元素来源行 ${row}: ${config.get(row)} / ${el}`);
   config.set(row, el);
 }
 let count = 0;
 const imported = new Set();
+const sourceRows = new Set();
 for (const [row, skill, el, lv, duration, status, text] of rows('skill-element-values')) {
   if (!relevant(skill)) continue;
+  if (sourceRows.has(row)) throw Error(`重复技能来源行 ${row}: ${skill}/${lv}/${el}`);
+  sourceRows.add(row);
   if (config.get(row) !== el || status !== 'OK') throw Error(`无法关联 ${row}: ${skill}/${lv}/${el} ${status}`);
   const params = {};
   for (const pair of text.split(';').filter(Boolean)) {

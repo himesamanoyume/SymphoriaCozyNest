@@ -16,6 +16,7 @@ import {
   type LoadoutData,
 } from "../logic/loadout";
 import { computeStats } from '../logic/stats';
+import { DataVersionError } from '../data/client';
 import type { ParsedSkill } from '../logic/skills';
 import { compileSkills, resolveAxis } from '../combat/axisCompiler';
 import { preparationNotes } from '../combat/rules/preparation';
@@ -149,8 +150,15 @@ export default function Builds() {
   const [solveError, setSolveError] = useState("");
 
   useEffect(() => {
-    Promise.all([loadLoadout(), loadHeroSkills(), loadPetSkills(), loadEnemies(), loadPetBuildData(), loadSoulessence()])
-      .then(([l, s, p, e, builds, souls]) => {
+    // 所有批次检查通过后再恢复队伍，避免临时用正文回退求解或覆盖旧存档。
+    const enemyData = loadEnemyBreak().catch(error => {
+      if (error instanceof DataVersionError) throw error;
+      return {};
+    });
+    Promise.all([loadLoadout(), loadHeroSkills(), loadPetSkills(), loadEnemies(), loadPetBuildData(), loadSoulessence(), loadHeroSegments(), enemyData])
+      .then(([l, s, p, e, builds, souls, segments, breaks]) => {
+        setHeroSegments(segments);
+        setEnemyBreak(breaks);
         setData(l);
         setSkillsMap(s);
         setPetMap(p);
@@ -173,23 +181,6 @@ export default function Builds() {
       })
       .catch((e) => setErr(String(e)));
   }, [savedAxis]);
-
-  useEffect(() => {
-    let alive = true;
-    loadHeroSegments()
-      .then((bundle) => { if (alive) setHeroSegments(bundle); })
-      .catch(() => { if (alive) setHeroSegments(null); });
-    return () => { alive = false; };
-  }, []);
-
-  // 敌人架势条：缺这个文件不影响页面，只是不显示条长。
-  useEffect(() => {
-    let alive = true;
-    loadEnemyBreak()
-      .then((map) => { if (alive) setEnemyBreak(map); })
-      .catch(() => { if (alive) setEnemyBreak({}); });
-    return () => { alive = false; };
-  }, []);
 
   const savedHeroId = team?.[active]?.heroId ?? "";
   useEffect(() => {

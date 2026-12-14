@@ -7,7 +7,7 @@ import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type P
 import { CATEGORY_ATTR, type TeamMods } from './damage';
 import { selectedSkillLevel } from './loadout';
 import { conditionMet, detectCondition, namedLayerCounts, scanKit } from './conditions';
-import { DATA_VERSIONS, dataUrl, fetchJSON } from '../data/client';
+import { dataUrl, fetchJSON } from '../data/client';
 
 export interface PetFactor {
   id: string;
@@ -39,7 +39,7 @@ export type PetSkillsMap = Record<string, PetSkillData>;
 
 let promise: Promise<PetSkillsMap> | null = null;
 export function loadPetSkills(): Promise<PetSkillsMap> {
-  if (!promise) promise = fetchJSON<PetSkillsMap>(dataUrl("pet-skills", DATA_VERSIONS.pets));
+  if (!promise) promise = fetchJSON<PetSkillsMap>(dataUrl("pet-skills"));
   return promise;
 }
 

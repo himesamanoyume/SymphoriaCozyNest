@@ -42,6 +42,15 @@ test('计算中取消或修改战斗条件后终止旧任务，不应用旧队�
   }
 });
 
+test('缓存返回不同批次的技能公式时显示具体文件，不把正文回退当成完整结果', async ({ page }) => {
+  await page.addInitScript(share => localStorage.setItem('symphoria.axis.v1', JSON.stringify(share)), corrected);
+  await page.route('**/data/hero-formulas.json?*', route => route.fulfill({ json: { source: { sha256: 'stale' } } }));
+  await page.goto('/builds');
+  await expect(page.getByText(/战斗数据版本不一致：hero-formulas/)).toBeVisible();
+  await expect(page.getByRole('button', { name: '搜索最优解' })).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('symphoria.axis.v1')!).segments)).toEqual(corrected.segments);
+});
+
 test('失效组件键保留原行且不能静默求解，移除失效行后恢复', async ({ page }) => {
   const share = structuredClone(corrected);
   share.segments[0].componentKey = '10700121:seg:unknown';
