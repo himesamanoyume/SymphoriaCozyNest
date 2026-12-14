@@ -132,7 +132,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       for (let i = 0; i < heals; i++) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
       // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。
       if ((skill === '11200213' && action === '星决技') || (skill === '10800222' && action === '星携技')) battle.uncertain.add(`${skill}:healTime`);
-      if (skill === '10800513') battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
+      if (row.shield === 'ultimate') battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
       if (action === '普攻' && (component.nativeAction === '强化普攻' || component.nativeLabel?.includes('爆发普攻'))) {
         battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
@@ -177,7 +177,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (component.nativeElementId === 108003125 || component.nativeElementId === 108003126) {
         battle.dispatch({ kind: 'chargeRelease', actor, skill, cast, action });
       }
-      if (component.nativeElementId === 108005104 || component.nativeElementId === 108005157) {
+      if (row.shield === 'heavy' || row.shield === 'guard') {
         battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
       }
       if (component.nativeElementId === 101003110 || component.nativeElementId === 101003111) {

@@ -251,7 +251,7 @@ export function computeStats(
       || (hero.id === '103002' && [1, 2, 4, 6].includes(g.grade))
       || (hero.id === '101010' && [1, 2, 6].includes(g.grade))
       || (hero.id === '108001' && [2, 4, 6].includes(g.grade))
-      || (hero.id === '108005' && [2, 6].includes(g.grade))
+      || (hero.id === '108005' && [1, 2, 4, 6].includes(g.grade))
       || (['101007', '101008', '101014', '102001', '107002', '107003', '108003', '109001', '109002', '111001', '112001', '112002', '199001', '199003', '199008'].includes(hero.id) && [1, 2, 4, 6].includes(g.grade)));
     const fromText = eventGrade || Object.keys(g.attributes ?? {}).length || !g.description
       ? { attributes: {}, mods: {} }

@@ -2,6 +2,7 @@ import { selectedSkillLevel, type HeroData } from '../../logic/loadout';
 import type { EffectProgram, Bonus } from './axisEffects';
 import type { Query, Trigger } from '../engine/events';
 import { coffinBonus, scaleSupport, thornReduction } from './support';
+import { shieldBenefits } from './katalu';
 
 interface Skill {
   id?: string;
@@ -203,7 +204,16 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
       case '10800322': if (grade >= 2) grant({ ...hit, action: '星携技' }, { vulnerabilityElement: { 雷: 15 } }, 24); break;
       case '10800361': grant({ kind: 'cast', skill: '10800312', action: '星鸣技' }, { attributes: { 1001: 1000 } }, 24); break;
       case '10800512': grant(spend, { vulnerability: grade >= 6 ? 20 : 10 }, 24, 1, 1, { previous: { kind: 'shield', actor: 'main', action: '卡塔露护盾' } }); break;
-      case '10800561': if (grade >= 2) grant({ kind: 'shield', action: '卡塔露护盾' }, { attributes: { 21: 1000 } }, undefined); break;
+      case '10800561': {
+        if (grade < 1) break;
+        const grades = hero.grades.filter(g => g.grade <= grade && [1, 2, 4].includes(g.grade));
+        const status = '108005:protected';
+        program.triggers.push({ id: status, on: { kind: 'shield', actor: 'main', action: '卡塔露护盾', target: 'main' },
+          actions: [{ grant: { id: status, mode: 'replace', max: 1 }, amount: 1 }] });
+        program.bonuses.push({ status, attributes: shieldBenefits(grade), source: { id: status, level: grade,
+          label: `主控 · ${hero.name} · 持盾定弦`, text: grades.map(g => g.description).join('\n') } });
+        break;
+      }
       case '11100112': grant({ ...hit, action: '星鸣技' }, { breakDamage: 15 }, 15); break;
       case '11100113': {
         grant(spend, { attributes: { 222: pct(/自身架势破坏效率提高([\d.]+)%/) * 100 } }, 15);

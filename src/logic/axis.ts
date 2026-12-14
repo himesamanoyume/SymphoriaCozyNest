@@ -6,6 +6,7 @@ import { transact, type ResourceChange } from '../combat/engine/resources';
 import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
 import type { StatsResult } from './stats';
 import { extraWood } from '../combat/rules/symphoria';
+import { shieldAmount, type ShieldKind } from '../combat/rules/katalu';
 import { paymentWindow } from '../combat/rules/paymentWindow';
 import { willTriggers, type WillSource } from '../combat/rules/will';
 import { expandHeroActions, type ActionSignal } from '../combat/engine/heroActions';
@@ -240,6 +241,7 @@ export interface AxisLedgerRow {
   skipped?: string;
   blocked?: string;
   signal?: ActionSignal;
+  shield?: ShieldKind;
   note?: string;
   snapshot?: Snapshot;
   parts?: { result: DamageResult; snapshot: Snapshot; probability: number }[];
@@ -315,7 +317,13 @@ export function evaluateAxis(
       : computeDamage(component, totals, level, targetFor(component.element), mods).expected;
     const damage = perTarget * row.targets;
     total += damage;
-    return { ...row, damage, snapshot: parts?.[0]?.snapshot, parts };
+    let note = row.note;
+    if (row.shield && !row.skipped && options) {
+      const defense = row.shield === 'guard' ? '基础防御力' : '常驻面板防御力';
+      const duration = (options.stats.axisActor?.grade ?? 0) >= 1 ? '永久' : '24秒';
+      note = `${note}按${defense}的${row.shield === 'ultimate' ? 400 : 200}%估算，理论盾量 ${shieldAmount(row.shield, options.stats)}，持续${duration}，未模拟破盾。`;
+    }
+    return { ...row, note, damage, snapshot: parts?.[0]?.snapshot, parts };
   });
   return { ...plan, rows, total, final: timeline?.final, uncertain: timeline?.uncertain ?? [] };
 }
@@ -424,7 +432,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
       form?.after?.(action, resources);
       if (component.mark || Object.keys(entry.consume).length) payments?.after(action, resources.paid);
     }
-    rows.push({ component, targets, resources, parent, derived, windGained, triggeredWill, blocked, signal: action.signal, note: action.note,
+    rows.push({ component, targets, resources, parent, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {

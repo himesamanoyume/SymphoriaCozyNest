@@ -6,6 +6,7 @@ import { mapleActions } from '../rules/maple';
 import { electricActions } from '../rules/electric';
 import { createFormRule } from '../rules/forms';
 import { coffinActions } from '../rules/coffin';
+import type { ShieldKind } from '../rules/katalu';
 
 export interface ActionSignal {
   kind: 'ignite' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'derivedHeavy' | 'enhancedEcho' | 'coffinSummon' | 'coffinUpgrade';
@@ -20,6 +21,7 @@ export interface HeroAction {
   /** 由已实付的父事件提供，不从库存或编辑器默认倍率反推。 */
   paidExtra?: number;
   windGained?: boolean;
+  shield?: ShieldKind;
   /** 本体完成后的无条件产出，后接可选消费时仍然生效。 */
   afterCast?: Record<string, number>;
   signal?: ActionSignal;

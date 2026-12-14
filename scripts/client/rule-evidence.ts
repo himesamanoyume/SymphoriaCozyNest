@@ -40,6 +40,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if ((kind === 'skill' && ['10800212', '10900112'].includes(id) || kind === 'grade' && id === '101003' && level === '2')
       && clause.includes('星鸣技可充能2次')) return record('操作假设', '支援按两次充能均可用分次施放，不追加冷却刷新次数', ['gradedCasts']);
+    if (kind === 'grade' && id === '108005' && ['1', '2', '4'].includes(level) && clause.includes('护盾')) {
+      return record('操作假设', '只按卡塔露技能盾生效，持盾增益不因多盾共存翻倍；不模拟破盾时间', ['skillShield', 'shieldBenefits', 'inheritedShield']);
+    }
     if (kind === 'grade' && id === '199008' && level === '1' && clause.includes('「喵喵连击」')) {
       return record('操作假设', '支援星决后离场，按24秒内主控本体每击追加3%主控攻击力真伤，不含召唤和附伤', ['inheritedCombo', 'applyInheritedCombo', '199008403']);
     }
@@ -70,6 +73,12 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '10100312' && clause.includes('赋予敌方「焰火」') || id === '10100301' && clause.includes('蓄力可对敌方造成两段重击')
         || id === '10100361' && /引爆「焰火」后|切换主控角色时可继承/.test(clause)) {
         return record('操作假设', '只在同目标星鸣命中后引爆，按未过期且切换时可继承火增伤估算', ['fireworkActions', 'actionRoutes:fireworkChain']);
+      }
+      if (['10800501', '10800513', '10800522'].includes(id) && /获得自身(?:基础)?防御力\d+%的护盾|可互相刷新|可与其他护盾并存/.test(clause)) {
+        return record('操作假设', '重击及精准防御的反击盾共享持盾增益，星决可并存；理论值按正文取对应防御，无破裂时间', ['skillShield', 'shieldAmount']);
+      }
+      if (id === '10800513' && clause.includes('继承该护盾') || id === '10800522' && /主控角色获得卡塔露防御力|可继承该效果/.test(clause)) {
+        return record('操作假设', '支援星决持盾离场后继承，星携按来源常驻防御20%、六定弦基础防御40%加攻，不重复触发获得护盾', ['inheritedShield']);
       }
       if (id === '10100322' && clause.includes('命中敌方后，获得1枚火印记')) return record('操作假设', '离场星携本体命中产火，不借反击', ['supportCasts']);
       if (id === '10300201' && /补充1发弹药，获得1层「红温」|10秒内不可重复/.test(clause)) {

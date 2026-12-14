@@ -39,7 +39,7 @@ export function applyInheritedCombo(ledger: ReturnType<typeof prepareAxis>) {
     const resources = { before: row.after, after: row.after, requested: {}, paid: {}, gained: {}, missing: {}, overflow: {} };
     rows.push({ parent: row.parent, targets: row.targets, derived: '继承连击', component, resources, note,
       before: row.after, after: row.after, failed: [], ok: true, skipped: undefined, blocked: undefined,
-      windGained: undefined, triggeredWill: false, signal: undefined });
+      windGained: undefined, triggeredWill: false, signal: undefined, shield: undefined });
   }
   return { ...ledger, rows };
 }

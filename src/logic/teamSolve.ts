@@ -35,6 +35,7 @@ import { energyReport, type EnergyReport } from '../combat/engine/energy';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { inheritedWill } from '../combat/rules/will';
 import { inheritedCombo } from '../combat/rules/maple';
+import { inheritedShield, shieldAmount, shieldBenefits } from '../combat/rules/katalu';
 import { directSupportChoice } from '../combat/rules/paymentWindow';
 import { coffinBonus, scaleSupport, sharesPanel, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
@@ -387,13 +388,16 @@ export function collectTeamContext(
       const from = (skill: string) => casts.findIndex(c => c.id === skill);
       const granted = (skill: string, label: string, attributes: Record<string, number>, detail: string, stacks = 1) =>
         bundles.push({ name: `${tag} · ${hs.name} · ${label}`, sourceId: skill, member: mi, stacks, attributes, white: false, detail });
-      if (m.heroId === '108005' && from('10800513') >= 0 && from('10800522') > from('10800513')) {
+      if (m.heroId === '108005' && inheritedShield(support, mi)) {
         // 星携读取来源面板；六定弦改为基础防御。仅计来源常驻面板，不将受益者或后手队友的增益倒灌。
         const carrier = computeStats(data, supportHero, { ...m, favorability: 1 }, [], soulData, damageElementsOf(m.heroId), { eventAxis: true });
         const upgraded = m.grade >= 6;
         const defense = (upgraded ? carrier.whiteTotals : carrier.totals)['3'];
         granted('10800522', '不屈者', { 2001: defense * (upgraded ? 0.4 : 0.2) },
-          `星决护盾存在时离场。按卡塔露${upgraded ? '基础' : '常驻面板'}防御力 ${defense.toFixed(2)} × ${upgraded ? 40 : 20}% 估算，持续24秒。`);
+          `星决护盾存在时离场。按卡塔露${upgraded ? '基础' : '常驻面板'}防御力 ${defense.toFixed(2)} × ${upgraded ? 40 : 20}% 估算，持续24秒。`
+          + `星决理论盾量 ${shieldAmount('ultimate', carrier)}，仍取常驻防御力的400%，不计破盾和实际吸收。`);
+        if (m.grade >= 1) granted('10800513', '继承星决护盾', shieldBenefits(m.grade),
+          '一定弦后护盾持续时间永久，按护盾未破裂估算。架势破坏效率与减伤不折算成伤害。');
       }
       if (support.maple?.member === mi && support.maple.grade >= 2) {
         const carrier = computeStats(data, supportHero, { ...m, favorability: 1 }, [], soulData, damageElementsOf(m.heroId), { eventAxis: true });

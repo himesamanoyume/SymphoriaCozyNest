@@ -212,7 +212,9 @@ export function preparationNotes(plan: SupportPlan): string[] {
     }
     if (step.derived?.skill === '10700104') notes.push(`西芙莉雅星决实付风印记后触发光隙透影，${step.derived.overflow.木 ? '新增1枚木印记溢出，仍从库存消耗1枚木印记' : '先获得再消耗1枚木印记'}。`);
     if (step.skill === '10800512' && previous?.skill === '10800513') notes.push('卡塔露先星决获得护盾，再星鸣，最后一击后才获得星鸣的地印记。');
-    if (step.skill === '10800522') notes.push('卡塔露离场时按星决护盾仍存在估算。');
+    if (step.skill === '10800522' && steps.slice(0, i).some(s => s.member === step.member && s.skill === '10800513')) {
+      notes.push('卡塔露离场时按星决护盾未破裂、未过期估算。主控继承已有护盾，不视为再次施放或新获得护盾。');
+    }
     if (step.skill === '19900812' && previous?.skill === '19900813') notes.push('枫糖先星决获得喵喵连击，再施放星鸣第一段。');
     if (step.extension === 'mapleFollow') notes.push('枫糖在10秒内接星鸣第二段。');
     if (step.extension === 'thorns') notes.push(`米砂${previous?.skill === '10700212' ? '星鸣' : '星决'}后接一次重击，命中施加一层荆棘，按24秒内未过期估算。`);

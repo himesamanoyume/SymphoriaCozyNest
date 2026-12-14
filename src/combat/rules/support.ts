@@ -100,7 +100,7 @@ interface SupportBonus {
   grade: number;
   attributes?: Record<string, number>;
   mods?: TeamMods;
-  needs?: 'heal' | 'summon' | 'shield' | 'payment';
+  needs?: 'heal' | 'summon' | 'payment';
 }
 
 // 仅处理默认支援计划实际包含的施放。改写既有技能的「提高至」不能作为加算项再次加入。
@@ -122,7 +122,6 @@ const rules: SupportBonus[] = [
   { skill: '11100113', grade: 4, mods: { vulnerability: 15 } },
   { skill: '11200201', grade: 2, mods: { vulnerabilityElement: { 光: 8 } } },
   { skill: '11200212', grade: 4, needs: 'heal', attributes: { '127': 1000 } },
-  { skill: '10800513', grade: 2, needs: 'shield', attributes: { '21': 1000 } },
   { skill: '19900113', grade: 6, mods: { allElement: 15 } },
   { skill: '19900812', grade: 6, attributes: { '1229': 600 } },
 ];

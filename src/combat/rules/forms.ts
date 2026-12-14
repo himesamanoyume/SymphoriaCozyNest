@@ -2,6 +2,7 @@ import type { AxisEntry } from '../../logic/axis';
 import type { FormRule, HeroAction } from '../engine/heroActions';
 import { actionOf, castSequence } from '../engine/timeline';
 import { heavyRules } from './derivedHeavy';
+import { skillShield } from './katalu';
 import { copiedMark, lastReceipt, markCost } from './marks';
 
 type Casts = ReturnType<typeof castSequence>;
@@ -205,9 +206,12 @@ const shield: RuleFactory = (_, casts, entries) => {
         return;
       }
       if (d.nativeElementId === 108005129) lastHit = cast;
-      if (d.nativeElementId === 108005104 || d.nativeElementId === 108005157 || (d.key.startsWith('10800513:') && casts[action.parent].start)) {
+      const shield = skillShield(d, casts[action.parent].start);
+      if (shield) {
         protectedBySkill = true;
-        action.note = '获得卡塔露技能护盾，按未破裂且未过期估算。';
+        action.shield = shield;
+        action.note = shield === 'ultimate' ? '星决施放时获得独立护盾，可与反击盾并存。'
+          : '反击末组命中后获得护盾，重击与精准防御共用一层，重复获得按刷新估算。';
       }
     },
   };
