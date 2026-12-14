@@ -44,6 +44,7 @@ import {
   petTechniqueCasts,
   TEAM_SCOPE,
   type BuffParseOptions,
+  type TeamBuff,
   type PetSkillsMap,
 } from "./team";
 
@@ -95,6 +96,7 @@ export interface TeamContext {
   support?: SupportPlan;
   preparedGear?: PreparedGear;
   memberLayerInputs: LayerInput[];
+  petBuffs: TeamBuff[][];
 }
 
 /**
@@ -219,8 +221,12 @@ export function collectTeamContext(
   const modEntries: ModEntry[] = [];
   const marks: Record<string, number> = {};
   const markSources: MarkSource[] = [];
-  // 未确认同名效果可叠加时，只计一次；重复奇波仍能分别放技能、产印记。
-  const seenPetBuffs = new Set<string>();
+  // 同一效果组暂取已触发的最高档。仅在组内比较同一属性，不按名称或成员顺序抢占。
+  const petBuffs: TeamBuff[][] = team.map(() => []);
+  const selected = new Map<string, { member: number; buff: TeamBuff; layers: LayerInput }>();
+  const strength = (buff: TeamBuff) => (buff.vulnerability?.all ?? 0)
+    + Object.values(buff.vulnerability?.elements ?? {}).reduce((a, b) => a + b, 0)
+    + Object.values(buff.attributes).reduce((a, b) => a + b, 0) / 100;
   // 具名增益（「获得「X」效果」）在配队里只生效一份：游戏里是刷新而不是叠加。
   const appliedBuffNames = new Set<string>();
   const claimBuff = (text: string): boolean => {
@@ -307,34 +313,15 @@ export function collectTeamContext(
     if (m.pet && pet) {
       const petOpts = { ...opts, isPartner: mi === mainIndex };
       const profile = petBuildData?.pets[m.pet];
-      const petLayerInput = layersFromCasts(petTechniqueCasts(pet, profile));
-      for (const cast of petTechniqueCasts(pet, profile)) {
+      const casts = petTechniqueCasts(pet, profile);
+      const petLayerInput = layersFromCasts(casts);
+      for (const cast of casts) {
         mergeMarks(cast.text, `${tag} · ${pet.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
       }
       const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild } : undefined;
-      for (const b of petTeamBuffs(pet, petOpts, setup, battle)) {
-        if (seenPetBuffs.has(b.title)) continue;
-        seenPetBuffs.add(b.title);
-        if (!claimBuff(b.text)) continue;
-        bundles.push({
-          name: `${tag} · 奇波 ${b.source} · ${b.title}`,
-          attributes: b.attributes,
-          white: false,
-          detail: b.text,
-        });
-        if (b.vulnerability) {
-          const label = `${tag} · 奇波 ${b.source} · ${b.title}`;
-          if (b.vulnerability.all) {
-            mods.vulnerability = (mods.vulnerability ?? 0) + b.vulnerability.all;
-            modEntries.push({ label, kind: "vulnerability", value: b.vulnerability.all, detail: b.text });
-          }
-          for (const [element, value] of Object.entries(b.vulnerability.elements)) {
-            mods.vulnerabilityElement ??= {};
-            mods.vulnerabilityElement[element] = (mods.vulnerabilityElement[element] || 0) + value;
-            modEntries.push({ label, kind: "vulnerability", element, value, detail: b.text });
-          }
-        }
-        if (!b.structured) mergeMods(parseTeamMods(b.text, petOpts, petLayerInput), `${tag} · 奇波 ${b.source} · ${b.title}`, b.text);
+      for (const buff of petTeamBuffs(pet, petOpts, setup, battle)) {
+        const prior = selected.get(buff.group);
+        if (!prior || strength(buff) > strength(prior.buff)) selected.set(buff.group, { member: mi, buff, layers: petLayerInput });
       }
     }
 
@@ -496,8 +483,16 @@ export function collectTeamContext(
     }
   }
 
+  for (const { member, buff, layers } of selected.values()) {
+    const partner = member === mainIndex;
+    const label = `${partner ? '主控' : `队友${member}`} · 奇波 ${buff.source} · ${buff.title}`;
+    petBuffs[member].push(buff);
+    if (Object.keys(buff.attributes).length) bundles.push({ name: label, attributes: buff.attributes, white: false, detail: buff.text });
+    if (buff.vulnerability) mergeMods({ vulnerability: buff.vulnerability.all, vulnerabilityElement: buff.vulnerability.elements }, label, buff.text);
+    if (!buff.structured) mergeMods(parseTeamMods(buff.text, { ...opts, isPartner: partner }, layers), label, buff.text);
+  }
   const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear) : undefined;
-  return { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs };
+  return { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs };
 }
 
 /** 为同一条主控轴生成可行的共享库存分支。装备搜索期间复用，不缓存伤害或面板。 */

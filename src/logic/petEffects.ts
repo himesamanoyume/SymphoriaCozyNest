@@ -72,7 +72,26 @@ mixed.effects = [...mixed.effects, ...scaling('50053701', '丰收领域', '1003'
 const aqua = scaling('50036401', '辉光甘泉', '57', party, 270, '5', 1000, 70, 2700, 16);
 aqua.effects = [...aqua.effects, ...scaling('50036401', '辉光甘泉', '59', party, 270, '5', 1000, 70, 2700, 16).effects];
 
+function fixedVulnerability(id: string, label: string, amount: number, element?: string): EffectSource {
+  return { id, label, reference: wiki + id.slice(0, 6), text: '', effects: [
+    { kind: 'vulnerability', target: enemy, amount, element, duration: 16 },
+  ] };
+}
+function partnerBonus(id: string, label: string, attributes: Record<string, number>, before = false): EffectSource {
+  return { id, label, reference: wiki + id.slice(0, 6), text: '', effects: Object.entries(attributes).flatMap(([attribute, amount]) =>
+    (before ? [partner, petSelf] : [partner]).map(target => ({ kind: 'attribute' as const, target, attribute, amount }))) };
+}
+
 export const petSkillEffects = new Map([
+  ...group([['50004401', '浮蝶磷粉'], ['50004501', '幻蝶磷粉']], '1229', { ...partner, elements: ['风'] }, 210, '229', 100, 130, 2100, 16),
+  partnerBonus('50005504', '暴风翎羽', { 7: 250 }), partnerBonus('50005601', '疾风圣羽', { 7: 500 }),
+  partnerBonus('50035601', '冰锥风暴', { 56: 450 }, true),
+  partnerBonus('50093201', '耶罗冲刺', { 59: 1500, 8: 1500 }), partnerBonus('50093301', '睿智勾拳', { 59: 1500, 8: 1500 }),
+  fixedVulnerability('50011502', '冰灵寒气', 4.5, '冰'), fixedVulnerability('50011602', '霜灵寒域', 4.5, '冰'),
+  fixedVulnerability('50016701', '引雷', 2), fixedVulnerability('50016801', '雷霆闪击', 4),
+  fixedVulnerability('50047001', '镰舞风暴', 4.5, '地'), fixedVulnerability('50074801', '呼朋引伴', 4.5, '火'),
+  vuln('50035501', '暗影下压', '暗', 1.5, '229', 100, 0.9, 15, 16),
+  vuln('50081701', '太燃了', '火', 1.5, '229', 100, 0.9, 15, 16),
   ...group([['50000602','灵偶火环'], ['50000702','灼焰火环']], '52', party, 150, '229', 100, 90, 1500, 16),
   ...group([['50002504','拉加冲锋'], ['50005701','猪突猛进'], ['50009101','猪突猛进'], ['50023101','霸主奔袭']], '58', party, 210, '229', 100, 130, 2100, 16),
   scaling('50004202','角斗重锤','1001',{...partner,elements:['地']},150,'1',100,50,1500,16),
@@ -114,6 +133,23 @@ export const petSkillEffects = new Map([
 ].map(e => [e.id, e]));
 
 const extraEffects: Record<string, EffectSource> = {
+  '533817': { id: '533817', label: '灵巧聪慧', reference: 'pet-builds:factors:533817', text: '', effects: [
+    { kind: 'vulnerability', target: enemy, amount: 25, duration: 10 },
+  ] },
+  '520171': { id: '520171', label: '神圣惩戒', reference: wiki + '500309', text: '', effects: [
+    { kind: 'vulnerability', target: enemy, element: '光', amount: 1.4, maxStacks: 10, duration: 24 },
+  ] },
+  '5101609': { id: '5101609', label: '暗焰侵蚀', reference: wiki + '500321', text: '', effects: [
+    { kind: 'attribute', target: petSelf, attribute: '1001', amount: 50, maxStacks: 10, duration: 10 },
+    ...['暗', '火'].map(element => ({ kind: 'vulnerability' as const, target: enemy, element, amount: 0.4, maxStacks: 10, duration: 10 })),
+  ] },
+  '520201': { id: '520201', label: '弹跳甜心', reference: wiki + '500313', text: '', effects: [
+    { kind: 'attribute', target: petSelf, attribute: '1001', amount: 80, maxStacks: 20, duration: 16 },
+  ] },
+  '5101643': { id: '5101643', label: '极寒王威', reference: wiki + '500871', text: '', effects: [
+    { kind: 'vulnerability', target: enemy, element: '冰', maxStacks: 5, duration: 16,
+      amount: { base: 0.5, scale: { basis: 'sourceTotal', attribute: '229', per: 100, gain: 0.2 }, cap: 2.7 } },
+  ] },
   '5101309': { id:'5101309', label:'磐岩护甲', text:'提高地属性友方攻击力，增幅为30%本奇波基础防御力。', reference: wiki + '500083', effects:[
     { kind:'attribute', target:{scope:'party', elements:['地']}, attribute:'2001', amount:{ base:0, scale:{ basis:'sourceTotal', attribute:'3', per:100, gain:30 } } },
   ] },
@@ -162,3 +198,12 @@ for (const id of ['520190', '520189', '520174']) {
 }
 
 export const petExtraEffects = new Map(Object.entries(extraEffects));
+
+// 只合并相同 ID 与已核过的同效果组。普通、优良、卓越不是三种独立团队增益。
+const effectGroups = [
+  ['532065','532066','532067'], ['532071','532072','532073'], ['532074','532075','532076'],
+  ['532080','532081','532082'], ['532083','532084','532085'], ['532092','532093','532094'],
+  ['520174','520189','520190'], ['50011502','50011602'], ['50093201','50093301'], ['50005701','50009101'],
+];
+const groupById = new Map(effectGroups.flatMap(group => group.map(id => [id, group[0]] as const)));
+export const petEffectGroup = (id: string) => groupById.get(id) ?? id;

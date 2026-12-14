@@ -146,7 +146,7 @@ export function selectedFactors(data: PetBuildData, profile: PetProfile, build: 
   const seen = new Set<string>();
   return candidateIds.flatMap(id => {
     const f = index.get(id);
-    if (!f || seen.has(factorFamily(f))) return [];
+    if (!f || f.unresolved || seen.has(factorFamily(f))) return [];
     seen.add(factorFamily(f));
     return [f];
   }).slice(0, slotCount);

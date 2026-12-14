@@ -1,13 +1,14 @@
 import { CATEGORY_ATTR, ELEMENT_ATTR } from './damage';
-import { petSkillEffects } from './petEffects';
+import { petExtraEffects, petSkillEffects } from './petEffects';
 import { computePetPanel, defaultPetBuild, factorFamily, factorIndex, mutableFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { petTeamBuffs, type BuffParseOptions, type PetSkillData } from './team';
 import type { DamageComponent } from './skills';
 import type { OutputAction } from './outputObjective';
 
 export function trainingAxes(pet: PetSkillData, profile: PetProfile): string[] {
-  const scalingAxes = pet.skills.flatMap(s => petSkillEffects.get(s.id)?.effects.flatMap(e =>
-    e.kind === 'attribute' && typeof e.amount !== 'number' ? [e.amount.scale.attribute] : []) ?? []);
+  const scalingAxes = [...pet.skills.filter(s => s.category === '特技'), ...profile.traits].flatMap(s =>
+    (petSkillEffects.get(s.id) ?? petExtraEffects.get(s.id))?.effects.flatMap(e =>
+      'amount' in e && typeof e.amount !== 'number' ? [e.amount.scale.attribute] : []) ?? []);
   return [...new Set([...scalingAxes, ...profile.recommended])];
 }
 
@@ -53,8 +54,9 @@ export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: 
     const innate = profile.innate.includes(id);
     const shiny = factor.rarity === 6;
     const trial = { ...build, innate: innate ? id : null, learned: innate || shiny ? [] : [id], shiny, shinyFactor: shiny ? id : null };
-    const team = petTeamBuffs(pet, opts, { data, profile, build: trial }).find((b) => b.title === `因子 · ${factor.name}`);
-    const direct = Object.entries(team?.attributes ?? {}).reduce((n, [a, v]) => n + weightFor(a) * v, 0);
+    const team = petTeamBuffs(pet, opts, { data, profile, build: trial }).find(b => b.id === id);
+    const direct = Object.entries(team?.attributes ?? {}).reduce((n, [a, v]) => n + weightFor(a) * v, 0)
+      + (team?.vulnerability?.all ?? 0) * 100;
     if (supportsOnly) return Math.max(0, direct);
     const { total } = computePetPanel(data, profile, trial, [factor]);
     const personal = priorities.reduce((n, a, i) => n + Math.max(0, (total[a] ?? 0) - (baseline[a] ?? 0)) / Math.max(1, baseline[a] ?? 0) / (i + 1), 0);

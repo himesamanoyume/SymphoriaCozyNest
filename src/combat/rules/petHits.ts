@@ -1,0 +1,52 @@
+import type { DamageComponent } from '../../logic/skills';
+import type { PetSkill } from '../../logic/team';
+import { petSkillText } from '../../logic/petBuild';
+
+/** 一次特技内的多次命中只放大该段伤害，不能增加施放类增益层数。 */
+function periodicHits(line: string): number {
+  const interval = /每(?:隔)?([\d.]+)?秒/.exec(line);
+  if (!interval) return 1;
+  const limit = /最多(\d+)次/.exec(line);
+  if (limit) return Number(limit[1]);
+  const duration = /持续([\d.]+)秒/.exec(line);
+  if (!duration || Number(interval[1]) === 0) return 0;
+  const projectiles = /放出(\d+)枚[^，]+，攻击同一敌方，每枚/.exec(line);
+  return Math.floor(Number(duration[1]) / Number(interval[1] ?? 1)) * Number(projectiles?.[1] ?? 1);
+}
+
+// 按正文逐枚、逐轮的理论全中上限。未明示次数的「至多造成」只保留一个合计伤害事件。
+const projectiles: Record<string, number[]> = {
+  '50005401': [6], '50005504': [6], '50005601': [9, 9], '50005801': [7],
+  '50006701': [6, 1], '50006801': [8, 1], '50011701': [3, 1], '50011801': [6, 1],
+  '50007903': [4], '50008003': [4], '50008102': [7], '50009101': [3], '50016801': [3, 1],
+  '50013801': [3], '50013901': [6], '50014001': [12], '50022001': [10, 1, 1],
+  '50024901': [1, 5], '50051601': [8], '50051701': [8, 1], '50051801': [15, 1],
+  '50035401': [3], '50035501': [2, 1], '50035601': [27, 1, 1], '50081601': [1, 2, 1],
+  '50054401': [6], '50060901': [1], '50061001': [3], '50061101': [9], '50075301': [6, 1],
+  '50087101': [1, 13, 1],
+};
+
+export function techniqueParts(skill?: PetSkill): DamageComponent[] {
+  if (!skill) return [];
+  const parts: DamageComponent[] = [];
+  for (const line of petSkillText(skill).split(/[。；\n]/)) {
+    if (/^\s*「[^」]+」[：:]/.test(line) || /若已获得「缘聚」/.test(line)) continue;
+    const ticks = periodicHits(line);
+    if (!ticks) continue;
+    for (const m of line.matchAll(/(?:(\d+)次\s*)?(\d+(?:\.\d+)?)\s*%\s*(?:自身)?(攻击力|防御力|生命值上限)的?(?:大范围|范围|直线)?([火风地木冰水雷光暗无])属性伤害/g)) {
+      parts.push({
+        key: `${skill.id}:technique:${parts.length}`, name: skill.title, label: skill.title,
+        basis: m[3] === '攻击力' ? 'ATK' : m[3] === '防御力' ? 'DEF' : 'MAXHP',
+        ratio: Number(m[2]), hits: Number(m[1] ?? 1) * ticks * (projectiles[skill.id]?.[parts.length] ?? 1), element: m[4],
+        type: 'normal', category: '奇波特技', canCrit: true, sourceText: line,
+      });
+    }
+  }
+  return parts;
+}
+
+/** 按已建模的伤害事件触发，不能给无伤害的特技套用命中类易伤。 */
+export const petContactRules = new Set(['5101607', '5101609', '5101643', '520171', '520201', '533817', '50047001', '50081701']);
+export function techniqueHits(skill?: PetSkill) {
+  return techniqueParts(skill).reduce((sum, part) => sum + part.hits, 0);
+}

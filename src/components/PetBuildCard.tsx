@@ -13,8 +13,7 @@ import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
 import CombatItem from './CombatItem';
 import CombatList from './CombatList';
 import { estimateLayers } from '../logic/layers';
-import { appliesTo, layersFromCasts, parseBuffText, petTechniqueCasts, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
-import { parseTeamMods } from '../logic/teamSolve';
+import { appliesTo, layersFromCasts, petTechniqueCasts, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
 import { unmetCondition } from '../logic/conditions';
 import { showHint } from '../ui/Hint';
 import { NumberField } from '../ui/NumberField';
@@ -92,18 +91,15 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   })();
 
   const traitStatus = (t: { id: string; title: string; body: string }) => {
+    if (buffs.some(b => b.id === t.id)) return '对主控生效';
     const unmet = unmetCondition(t.body, petLayers);
     if (unmet) return `未计入 · ${unmet.label}`;
-    if (buffs.some(b => b.title === `固有特性 · ${t.title}`)) return '对主控生效';
     if (!TEAM_SCOPE.test(t.body)) return '自身效果';
     if (!appliesTo(t.body, target)) {
       if (/搭档/.test(t.body) && !/友方|队伍|全队|主控/.test(t.body)) return '只对搭档';
       return '其他元素限定';
     }
-    if (petExtraEffects.has(t.id)) return '仅对特定元素';
-    if (Object.keys(parseBuffText(t.body, target).attributes).length) return '对主控生效';
-    const mods = parseTeamMods(t.body, target, petLayers);
-    if (Object.values(mods).some(v => typeof v === 'number' && v) || mods.overloadElement) return '对主控生效';
+    if (petExtraEffects.has(t.id)) return '本轮未计入';
     if (/治疗|恢复[^。；\n]*生命/.test(t.body)) return '治疗未计入';
     if (/能量/.test(t.body)) return '能量未计入';
     if (/免疫|移除|控制|重整|复活/.test(t.body)) return '机制未计入';
@@ -231,7 +227,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               text={petSkillText(s)}
               tags={<>
                 {s.category && <span className="combat-label">{s.category}</span>}
-                {buffs.some(b => b.title === s.title) && <span className="combat-label ok">对主控生效</span>}
+                {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}
                 {s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
                 {/本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
                 {profile.marks.filter(m => m.skillId === s.id && m.levels.includes(s.descriptions[0]?.length ?? 0)).map((m, i) => (
@@ -251,7 +247,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               text={f.description}
               tags={<>
                 <span className="combat-label">因子</span>
-                {buffs.some(b => b.title === `因子 · ${f.name}`) && <span className="combat-label ok">对主控生效</span>}
+                {buffs.some(b => b.id === f.id) && <span className="combat-label ok">对主控生效</span>}
                 {stack.max > 1 && (
                   <span className="combat-label ok" onClick={(event) => showHint(stack.reason, event.currentTarget)}>
                     生效 {stack.layers} 层

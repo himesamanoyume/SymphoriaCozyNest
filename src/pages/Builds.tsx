@@ -25,7 +25,6 @@ import {
   elementsFromTags,
   heroDamageElements,
   loadPetSkills,
-  petTeamBuffs,
   type PetSkillsMap,
 } from "../logic/team";
 import {
@@ -888,10 +887,8 @@ export default function Builds() {
           <div className="team-row pet-cards-row" aria-label="奇波培养">
             {team.map((member, i) => {
               const pet = member.pet ? petMap[member.pet] : undefined;
-              const profile = member.pet ? petBuildData?.pets[member.pet] : undefined;
               const opts = { elements: mainElements, isPartner: i === active };
-              const buffs = member.heroId && profile && petBuildData
-                ? petTeamBuffs(pet, opts, { data: petBuildData, profile, build: member.petBuild }, battle) : [];
+              const buffs = ctx.petBuffs[i];
               return <PetBuildCard key={i} role={i === active ? "主控" : `队友 ${i}`}
                 petId={member.pet} pet={pet} options={petOptions} data={petBuildData} build={member.petBuild}
                 objective={sampleComponent} target={opts} battle={battle} buffs={buffs} delta={petDamageDeltas[i]}
