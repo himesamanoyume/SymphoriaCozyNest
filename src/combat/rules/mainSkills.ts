@@ -150,7 +150,27 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         grant(['水', '冰'].map(element => ({ ...spend, element })), { attributes: { 7: pct(/全队暴击率提高([\d.]+)%/) * 100 } }, 24);
         if (grade >= 6) grant({ kind: 'hit', actor: 'summon', skill: id, damageType: 'normal' }, { defenseReduction: 20 }, 6);
         break;
-      case '10800313': grant(cast, { attributes: { 58: 2000 } }, 24); break;
+      case '10800301': {
+        const hunt = grant({ kind: 'arrow' }, { vulnerabilityElement: { 雷: 6 } }, 24, 3);
+        program.triggers.push({ id: `${id}:three`, on: { actor: 'main', kind: 'chargedArrow' },
+          actions: [{ grant: { id: hunt, max: 3, mode: 'add', seconds: 24 }, amount: 3 }] });
+        if (grade >= 6) {
+          const charge = grant([{ kind: 'cast', action: '星鸣技', skill: '10800312' }, { kind: 'cast', action: '星决技', skill: '10800313' }],
+            { attributes: { 58: 2000 } }, 24);
+          program.triggers.push({ id: `${id}:consume`, on: { actor: 'main', kind: 'chargedArrow' }, actions: [{ remove: charge }] });
+        }
+        break;
+      }
+      case '10800313': {
+        grant(cast, { attributes: { 58: 2000 } }, 24);
+        if (grade >= 4) {
+          const pending = grant(cast, {}, 24);
+          grant({ kind: 'chargeRelease' }, { attributes: { 1229: 1500 } }, 24, 1, 1, { status: pending, atLeast: 1 });
+          program.triggers.push({ id: `${id}:consume`, on: { actor: 'main', kind: 'chargeRelease' }, actions: [{ remove: pending }] });
+        }
+        break;
+      }
+      case '10800322': if (grade >= 2) grant({ ...hit, action: '星携技' }, { vulnerabilityElement: { 雷: 15 } }, 24); break;
       case '10800361': grant({ kind: 'cast', skill: '10800312', action: '星鸣技' }, { attributes: { 1001: 1000 } }, 24); break;
       case '10800512': grant(spend, { vulnerability: grade >= 6 ? 20 : 10 }, 24, 1, 1, { previous: { kind: 'shield', actor: 'main', action: '卡塔露护盾' } }); break;
       case '10800561': if (grade >= 2) grant({ kind: 'shield', action: '卡塔露护盾' }, { attributes: { 21: 1000 } }, undefined); break;
@@ -201,4 +221,4 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
 }
 
 /** 已由事件接管的自身效果不能再由预览文本预付。 */
-export const dynamicSelfSkills = new Set(['10100361', '10100801', '10100812', '10100813', '10100861', '10101061', '10300261', '10700161', '10800113', '10800161', '10800313', '10800361', '10800512', '10800561', '10900161', '10900261', '19900112', '19900161', '19900361', '19900812', '19900813', '19900861']);
+export const dynamicSelfSkills = new Set(['10100361', '10100801', '10100812', '10100813', '10100861', '10101061', '10300261', '10700161', '10800113', '10800161', '10800301', '10800313', '10800361', '10800512', '10800561', '10900161', '10900261', '19900112', '19900161', '19900361', '19900812', '19900813', '19900861']);

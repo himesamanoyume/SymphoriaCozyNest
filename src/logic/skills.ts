@@ -57,6 +57,7 @@ export interface DamageComponent {
   /** 佩佩和夏儿持印时替换对应伤害，不重复命中。 */
   chargedVariant?: DamageComponent;
   followHits?: DamageComponent[];
+  discharge?: DamageComponent;
   /** 元素行改挂正文键后仍可读取旧版 seg 键，不额外创建可选行。 */
   legacyKey?: string;
   hitEvidence?: 'windows' | 'contacts' | 'label' | 'ratio' | 'description';

@@ -4,6 +4,7 @@ import { compileHealing } from './formulas/healing';
 import { compileMaple } from './rules/maple';
 import { compileBalance } from './rules/balance';
 import { compileCourage } from './rules/courage';
+import { compileElectric } from './rules/electric';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
 import { parseSkill, type DamageComponent, type ParsedSkill } from '../logic/skills';
 import { directMarks } from '../logic/team';
@@ -47,6 +48,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       const summons = compileSummons(parsed, undefined, grade, new Map());
       parsed.damage = parsed.damage.flatMap(d => summons.get(d.key) ?? [d]);
     }
+    if (heroId === '108003') compileElectric(parsed);
     if (skill.id === '10300201' && parsed.description.includes('【重击】补充1发弹药')) {
       const index = parsed.damage.findIndex(d => d.category === '闪击');
       parsed.damage.splice(index < 0 ? parsed.damage.length : index, 0, { key: '10300201:reload', name: '重击补充（仅施放）',

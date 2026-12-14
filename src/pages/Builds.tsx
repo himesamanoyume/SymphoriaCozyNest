@@ -1054,6 +1054,7 @@ export default function Builds() {
                   ...energy.uncertain.map(note => `待确认：${note}`),
                 ].join('\n')}>主控星决蓄能</Term>：施放 {energy.casts} 次，消耗 {energy.cost} 点，已知恢复 {energy.knownRecovery} 点。印记满足不代表蓄能充足。</p>
               )}
+              {mainHeroId === '108003' && <p className="muted">米蒂按闪电球完整放电估算，弱球6跳、强球12跳。蓄电满蓄力按3箭全中生成3个球，额外两箭没有独立倍率，暂不计其直伤。</p>}
               {mainHeroId === '103002' && <p className="muted">红宝石初始弹药按0估算，按每次强化普攻扣1发。连段和无限弹药按窗口内操作估算，重击产火只自动计首次，已手填的后续产出按玩家操作保留。</p>}
               {mainHeroId === '109002' && <p className="muted">夏儿投枪按勇毅未过期、星鸣或星决后8秒内施放估算；满足持印条件时只替换引爆段。一定弦按普攻等级对应的连击轨道计算。</p>}
               {mainHeroId === '101008' && <p className="muted">佩佩按施放时持有的地、光印记判断引爆，替换对应地伤，不重复追加。星决第一段缺少完整次数依据，暂只计一次。</p>}

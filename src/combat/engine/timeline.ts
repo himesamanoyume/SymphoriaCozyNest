@@ -181,6 +181,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     // 只认有原生标识的末击。玩家把轴截在中间段，不能据此判定最后一击命中。
     if (!row.skipped && component.type === 'normal' && !summon) {
+      if (component.nativeElementId === 108003125 || component.nativeElementId === 108003126) {
+        battle.dispatch({ kind: 'chargeRelease', actor, skill, cast, action });
+      }
       if (component.nativeElementId === 108005104 || component.nativeElementId === 108005157) {
         battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
       }
