@@ -53,7 +53,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   const sequence = castSequence(ledger.rows.map(r => r.component));
   const completed = new Set<number>();
   const echoParts = new Map<number, Set<number>>();
-  let healSoulUsed = false;
+  let healSoulUsed = false, glow = false;
   for (const [index, row] of ledger.rows.entries()) {
     const d = row.component, action = actionOf(d), { start, cast, summon } = sequence[index];
     const skill = d.key.split(':')[0], line = (row.parent ?? index) + 1;
@@ -72,6 +72,10 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     }
     if (!row.skipped && !summon && d.type === 'normal') {
       const id = d.nativeElementId;
+      if (main.heroId === '101003' && main.grade >= 4) {
+        if (glow && (d.nativeSkillId === '48006001' || action === '精准防御')) record(line, skill, 5 * d.hits, '灼灼期间普攻第五段或精准防御命中');
+        if (action === '星鸣技' || action === '星决技' || action === '精准防御' || id === 101003110 || id === 101003111) glow = true;
+      }
       if (skill === '10700312' && action === '星鸣技' && id) {
         const seen = echoParts.get(cast) ?? new Set<number>();
         echoParts.set(cast, seen);

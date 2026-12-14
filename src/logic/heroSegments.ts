@@ -13,6 +13,7 @@
 import { DataVersionError, dataUrl, fetchJSON } from "../data/client";
 import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
 import { compileSummons } from '../combat/formulas/summons';
+import { compileFireworks } from '../combat/rules/fireworks';
 import { arrowHits, contactHits, hitSequence, projectileHits, verifiedHits } from '../combat/formulas/hits';
 import type { DamageComponent, DamageType, ParsedSkill } from "./skills";
 
@@ -401,6 +402,8 @@ export function buildSegments(
     if (owner === '10900143' && el === 109001302) segment.action = '追击';
     // 法兰塔正文普攻只有四段；原生第五组属于按键派生，不能放进普攻或按每击触发扬翼。
     if (owner === '11100105') segment.action = '追击';
+    // 寒悠悠第四、五段由球体和炸弹命中组成，48 前缀在此不是召唤物。
+    if (owner === '48005901' || owner === '48006001') segment.stage = owner === '48005901' ? 4 : 5;
     if (owner === '11200110') segment.action = segment.category = '重击';
     if (owner === '10900112' && segment.nativeLabel?.includes('雷残响60层')) continue;
     if (owner === '10900121' && segment.nativeLabel?.includes('调谐足够')) continue;
@@ -424,6 +427,7 @@ export function buildSegments(
     attacks.push(segment);
   }
   // 只调展示顺序，不移动 seg 键。芃芃前两组同倍率交替命中，最后才是终结段。
+  if (skillId === '10100301') attacks.sort(compareSegments);
   if (skillId === '10100713') attacks.sort((a, b) => Number(a.el === 101007120) - Number(b.el === 101007120));
   if (skillId === '10900121') attacks.sort((a, b) => a.owner.localeCompare(b.owner) || a.el - b.el);
   return scoreNames(attacks, parsed.description);
@@ -536,6 +540,8 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
     basis: segment.basis ?? 'ATK',
     formula: segment.formula,
     nativeElementId: segment.el,
+    ...(skillId === '10100301' && ['48005901','48006001'].includes(segment.owner)
+      ? { summon: false, castGroup: `${skillId}:basic:${segment.stage}` } : {}),
     nativeLabel: segment.nativeLabel,
     ratio: segment.ratio,
     hits: segment.hits,
@@ -606,6 +612,11 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   }
   const used = new Set<number>();
   const rowFor = new Map<number, DamageComponent>();
+  const fireworks = parsed.id === '10100301' ? compileFireworks(parsed, children, 'attrs' in data ? data.formulas : undefined) : undefined;
+  if (fireworks) {
+    children.forEach((d, i) => { if (fireworks.heavy.includes(d)) used.add(i); });
+    parsed.legacyDamage = fireworks.legacy;
+  }
 
   const compatible = (text: DamageComponent, child: DamageComponent) => {
     if (summons.has(text.key) || text.type !== child.type || text.element !== child.element || (child.formula && text.basis !== child.basis)) return false;
@@ -734,6 +745,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   const out: DamageComponent[] = [];
   const staged = stagedActions(segments, parsed.description);
   parsed.damage.forEach((text, row) => {
+    if (fireworks && text.category === '重击') {
+      if (text.key === '10100301:1') out.push(...fireworks.actions);
+      return;
+    }
     const summon = summons.get(text.key);
     if (summon) { out.push(...summon); return; }
     const rowChildren = groups.get(row);

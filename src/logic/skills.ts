@@ -25,6 +25,8 @@ export interface DamageComponent {
   markParent?: string;
   /** 由对应技能等级原生元素行提供，不从重击倍率反推。 */
   bloom?: DamageComponent;
+  /** 寒悠悠两段重击使用各自的引爆元素，不作为独立施放。 */
+  firework?: DamageComponent;
   /** true = 已经拆成逐命中段；false/undefined = 正文合计段。 */
   native?: boolean;
   /** true = 该类别已有原生逐段时，正文合计只作参考，不计入输出轴。 */

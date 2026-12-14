@@ -36,9 +36,20 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
       return status;
     }
     switch (id) {
-      case '10100313':
+      case '10100313': {
         grant(cast, { attributes: { 1229: 2400 } }, 15);
-        grant(cast, { attributes: { 1229: 800 } }, 24, 2, 2);
+        const status = grant(cast, { attributes: { 1229: 800 } }, 24, 2, 2);
+        const gains: Query[] = [{ kind: 'detonate' }, { kind: 'cast', skill: '10100322', action: '精准防御' }];
+        if (grade >= 4) gains.push({ kind: 'cast', skill: '10100312', action: '星鸣技' });
+        for (const [i, event] of gains.entries()) program.triggers.push({ id: `101003:glow:${i}`, on: { actor: 'main', ...event },
+          actions: [{ grant: { id: status, max: 2, seconds: 24, mode: 'add' }, amount: 1 }] });
+        if (grade >= 6) grant(hit, { attributes: { 52: 1600 } }, 24, 1, 1,
+          { previous: { kind: 'hit', actor: 'main', skill: '10100312', action: '星鸣技', damageType: 'normal' } });
+        break;
+      }
+      case '10100361':
+        grant({ kind: 'detonate' }, { attributes: { 52: 1000 } }, 24);
+        if (grade >= 1) grant({ kind: 'detonate' }, { vulnerabilityElement: { 火: 12 } }, 24);
         break;
       case '10100713': grant(hit, { attributes: { 52: 2000, 54: 2000 } }, 24); break;
       case '10100861': grant({ kind: 'enhancedHeavy' }, { attributes: { 29: 800 } }, 15, 3); break;
@@ -123,4 +134,4 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
 }
 
 /** 已由事件接管的自身效果不能再由预览文本预付。 */
-export const dynamicSelfSkills = new Set(['10100861', '10101061', '10300261', '10700161', '10800113', '10800313', '10800361']);
+export const dynamicSelfSkills = new Set(['10100361', '10100861', '10101061', '10300261', '10700161', '10800113', '10800313', '10800361']);

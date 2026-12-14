@@ -66,7 +66,7 @@ export function gradedCasts(plan: PlannedCast[], grade: number): PlannedCast[] {
 
 /** 默认准备不包含普攻、派生重击和可选的第二段星鸣。条件消耗仅解锁本次技能的条款。 */
 export function supportSkillText(id: string, text: string, paid: boolean, casts: readonly PlannedCast[]) {
-  if (['10100761', '19900361', '19900861'].includes(id)) return '';
+  if (['10100361', '10100761', '19900361', '19900861'].includes(id)) return '';
   if (id === '10800261' && !casts.some(c => c.id === '10800222')) return '';
   if (id === '19900161' && !casts.some(c => c.id === '19900112')) return '';
   if (id === '10800361' && !casts.some(c => c.id === '10800312')) return '';

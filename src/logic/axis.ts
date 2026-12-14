@@ -5,6 +5,7 @@ import { transact, type ResourceChange } from '../combat/engine/resources';
 import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
 import type { StatsResult } from './stats';
 import { extraWood, symphoriaActions, type HeroAction } from '../combat/rules/symphoria';
+import { fireworkActions } from '../combat/rules/fireworks';
 import { MARK_CAP, MARK_ELEMENTS, markAttack, markCost } from '../combat/rules/marks';
 export { MARK_CAP, MARK_ELEMENTS };
 
@@ -321,7 +322,8 @@ export function evaluateAxis(
 export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources'>) {
   const symphoria = stats?.axisSources.find(s => s.id === '10700161');
   const actions: HeroAction[] = symphoria ? symphoriaActions(entries, symphoria.level)
-    : entries.map((row, parent) => ({ row, parent }));
+    : entries.some(e => e.component.key.startsWith('10100301:')) ? fireworkActions(entries)
+      : entries.map((row, parent) => ({ row, parent }));
   let available = transact({}, {}, opening, MARK_CAP).after;
   const failures: AxisResult['failures'] = [];
   const consumption: Record<string, number> = {}, paid: Record<string, number> = {};
@@ -334,14 +336,14 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   const production: Record<string, number> = {};
   const rows = [];
   for (let step = 0; step < actions.length; step++) {
-    const { row: entry, parent, derived, windGained } = actions[step];
+    const { row: entry, parent, derived, windGained, blocked } = actions[step];
     let component = entry.component;
     const { mark, markParent } = component;
-    const cost = markParent ? {} : markCost(component, entry.consume);
+    const cost = markParent || blocked ? {} : markCost(component, entry.consume);
     const extra = symphoria && symphoria.level >= 4 && mark?.skillId === '10700113' && cost['风'] && available['风'] > 0;
     // 同一星决的风木费用先结清，再派生四定弦。不能因编辑顺序先风后木就让新木印记溢出。
     // v1 仅将紧邻的另一属性星决段视为同一次施放；不跨越中间动作借用库存。
-    let gains = entry.produce;
+    let gains = blocked ? {} : entry.produce;
     if (extra) {
       const next = actions[step + 1];
       const previous = actions[step - 1]?.row;
@@ -363,8 +365,8 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     add(gained, resources.gained);
     add(overflow, resources.overflow);
     add(missing, resources.missing);
-    const failed: string[] = [];
-    let skipped: string | undefined;
+    const failed: string[] = blocked ? [blocked] : [];
+    let skipped: string | undefined = blocked;
     for (const [el, count] of Object.entries(cost)) {
       if (!count) continue;
       const actual = resources.paid[el] ?? 0;

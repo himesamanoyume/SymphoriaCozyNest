@@ -369,6 +369,11 @@ export function collectTeamContext(
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
       if (mi === mainIndex && mainLayers.eventAxis) continue; // 产出、易伤和破架势只依照主控轴事件
       if (mi === mainIndex) mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level, true);
+      if (planned && s.id === '10100313') {
+        // 星决明确授予两层灼灼，不能只读独立的 24%，也不能无引爆预付天赋。
+        bundles.push({ name: `${tag} · ${hs.name} · 灼灼`, sourceId: s.id, member: mi, stacks: 2,
+          attributes: { 1229: 1600 }, white: false, detail: '星决技获得2层灼灼，每层全队超限强度提高8%。' });
+      }
       if (planned && s.id === '10101461' && supportHero) {
         const stacks = Math.min(3, plans[mi].filter(c => c.id === '10101412' || c.id === '10101413').length);
         mergeMods({ allElement: stacks * coffinBonus(supportHero, m.level, m.grade) }, `${tag} · ${hs.name} · ${s.title} · ${stacks}层`,

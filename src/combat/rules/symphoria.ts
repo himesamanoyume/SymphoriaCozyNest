@@ -7,7 +7,8 @@ export const SYMPHORIA = '107001';
 export interface HeroAction {
   row: AxisEntry;
   parent: number;
-  derived?: '绽放' | '光隙透影';
+  derived?: '绽放' | '光隙透影' | '焰火引爆';
+  blocked?: string;
   windGained?: boolean;
 }
 

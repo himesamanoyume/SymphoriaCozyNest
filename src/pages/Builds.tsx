@@ -992,7 +992,7 @@ export default function Builds() {
                 <div className="axis-mark-line"><span className="muted">轴内到账</span>{Object.entries(axisResult.gained).length ? Object.entries(axisResult.gained).map(([el, n]) => <span key={el} className="mark-chip">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>
                 {Object.keys(axisResult.overflow).length > 0 && <div className="muted">轴内溢出：{Object.entries(axisResult.overflow).map(([el, n]) => `${el} ×${n}`).join('、')}，不算获得。</div>}
                 {axisResult.failures.length > 0
-                  ? <div className="t-gap">印记不足：{axisResult.failures.map(f => `${f.component.name}（${f.missing.join("、")}）`).join("；")}</div>
+                  ? <div className="t-gap">{axisResult.failures.some(f => f.missing.some(m => !m.includes('印记'))) ? '未满足条件' : '印记不足'}：{axisResult.failures.map(f => `${f.component.name}（${f.missing.join("、")}）`).join("；")}</div>
                   : <div className="t-gap ok">✓ 按顺序结算通过</div>}
               </div>
             )}
@@ -1047,6 +1047,7 @@ export default function Builds() {
                   ...energy.uncertain.map(note => `待确认：${note}`),
                 ].join('\n')}>主控星决蓄能</Term>：施放 {energy.casts} 次，消耗 {energy.cost} 点，已知恢复 {energy.knownRecovery} 点。印记满足不代表蓄能充足。</p>
               )}
+              {axisResult.rows.some(r => r.derived === '焰火引爆') && <p className="muted">焰火按星鸣命中后未过期、两段重击均可引爆估算。按目标重合估算引爆人数，引爆后的增益从后续攻击开始生效。</p>}
               {axisResult.rows.some(r => r.component.hitEvidence === 'contacts' || r.component.hitEvidence === 'ratio') && (
                 <p className="muted">部分命中数按动作接触窗口或投射物总倍率估算，详情见对应伤害段说明。</p>
               )}

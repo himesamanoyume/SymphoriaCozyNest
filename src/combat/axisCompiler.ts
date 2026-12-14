@@ -22,7 +22,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       const legacy = damage.filter(d => !d.block && d.native && (
         d.nativeElementId === 107003424 || d.nativeSkillId === '11100105'
         || d.nativeSkillId === '10700310' || d.nativeSkillId === '11200141' || d.nativeSkillId === '11200110'));
-      if (legacy.length) parsed.legacyDamage = legacy;
+      if (legacy.length) parsed.legacyDamage = [...(parsed.legacyDamage ?? []), ...legacy];
       parsed.damage = legacy.length ? damage.filter(d => !legacy.includes(d)) : damage;
     } else {
       const summons = compileSummons(parsed, undefined, grade, new Map());

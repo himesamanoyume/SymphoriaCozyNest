@@ -16,7 +16,7 @@ export interface Snapshot {
   bonuses: StatBundle[];
   overloadDamage: number;
   allElement: number;
-  modifiers: (EffectOrigin & { label: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
+  modifiers: (EffectOrigin & { label: string; element?: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
 }
 
 export interface TimelineOptions {
@@ -56,7 +56,7 @@ export function castSequence(components: readonly DamageComponent[]) {
     // 同一次星鸣/星决/星携可以有不同元素的多条正文行，按技能和动作合并，不能按父行重复施放。
     const group = ['星鸣技', '星决技', '星携技', '极限反击', '精准防御', '完美招架'].includes(kind)
       ? `${component.key.split(':')[0]}:${kind}` : component.castGroup ?? component.block ?? component.key;
-    const start = previous !== group || parts.has(component.key) || kind === '普攻';
+    const start = previous !== group || parts.has(component.key) || (kind === '普攻' && !component.castGroup);
     if (start) { cast++; parts.clear(); }
     parts.add(component.key);
     previous = group;
@@ -115,6 +115,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         const value = effect[kind];
         if (value) modifiers.push({ ...origin, label: `${effect.source.label} · ${count}层`, kind, value: value * multiplier, detail: effect.source.text });
       }
+      if (effect.vulnerabilityElement) for (const [element, value] of Object.entries(effect.vulnerabilityElement)) {
+        modifiers.push({ ...origin, label: effect.source.label, kind: 'vulnerability', element, value: value * multiplier, detail: effect.source.text });
+      }
       if (effect.attributes) {
         let levels = scaled.get(effect);
         if (!levels) scaled.set(effect, levels = new Map());
@@ -172,6 +175,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     // 只认有原生标识的末击。玩家把轴截在中间段，不能据此判定最后一击命中。
     if (!row.skipped && component.type === 'normal' && !summon) {
+      if (component.nativeElementId === 101003110 || component.nativeElementId === 101003111) {
+        battle.dispatch({ kind: 'detonate', actor, cast, skill, action });
+      }
       const enhanced = action === '普攻' && component.nativeLabel?.includes('爆发普攻');
       if (enhanced || component.nativeElementId === 103002185) {
         battle.dispatch({ kind: 'finishHit', actor, cast, skill, action: enhanced ? '强化普攻' : action });
@@ -222,6 +228,11 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
       let modifiers = state.modifiers;
       for (const entry of state.modifiers) {
         const { kind, value } = entry;
+        if (kind === 'vulnerability' && entry.element) {
+          const map = combined.vulnerabilityElement;
+          combined.vulnerabilityElement = { ...map, [entry.element]: (map?.[entry.element] ?? 0) + value };
+          continue;
+        }
         const current = combined[kind] ?? 0;
         const applied = kind === 'breakNonOverload' ? Math.min(value, Math.max(0, 60 - current)) : value;
         if (applied !== value) modifiers = modifiers.flatMap(m => m !== entry ? [m] : applied ? [{ ...m, value: applied }] : []);

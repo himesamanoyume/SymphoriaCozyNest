@@ -1,7 +1,8 @@
 export type Verdict = 'yes' | 'no' | 'unknown';
 export interface Event {
   kind: 'enter' | 'cast' | 'hit' | 'spend' | 'gain' | 'heal' | 'break' | 'dodge' | 'hurt'
-    | 'shield' | 'lowHp' | 'inventory' | 'critical' | 'petCast' | 'brokenHit' | 'wind' | 'kill' | 'second' | 'chase' | 'enhancedBasic' | 'enhancedHeavy' | 'finishHit';
+    | 'shield' | 'lowHp' | 'inventory' | 'critical' | 'petCast' | 'brokenHit' | 'wind' | 'kill' | 'second' | 'chase' | 'enhancedBasic' | 'enhancedHeavy' | 'finishHit'
+    | 'detonate';
   inventory?: Readonly<Record<string, number>>;
   actor: string;
   target?: string;
