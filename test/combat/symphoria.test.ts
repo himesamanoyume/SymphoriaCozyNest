@@ -86,6 +86,20 @@ it('精准防御可完成绽放，衍生木伤使用普攻所选等级而不是�
   expect(bloom[0].component).toMatchObject({ nativeElementId: 107001285, element: '木', ratio: 80 });
 });
 
+it('四定弦原星决缺木时仍可用已付风触发光隙透影，不能预借给原木段或被失败清空', () => {
+  const stats = computeStats(data, hero, { level: 100, grade: 4, favorability: 1, equipment: [] }, [], null, [], { eventAxis: true });
+  const wind = axis[15], wood = axis[16];
+  for (const pair of [[wind, wood], [wood, wind], [wind, { ...wood, produce: { 木: 1 } }], [{ ...wood, produce: { 木: 1 } }, wind]]) {
+    const result = evaluateAxis(pair, stats.totals, 100, () => DEFAULT_TARGET, {}, { 风: 2 }, undefined, { stats });
+    expect(result.rows.find(r => r.component.key === wood.component.key)?.damage).toBe(0);
+    expect(result.production).toEqual({ 木: 1 });
+    expect(result.paid).toEqual({ 风: 2, 木: 1 });
+    expect(result.rows.at(-1)?.damage).toBeGreaterThan(0);
+    expect(result.rows.at(-1)?.derived).toBe('光隙透影');
+    expect(result.missing).toEqual({ 木: 2 });
+  }
+});
+
 it('四定弦木段在前且已手填木产出，不重复发放或放大目标费用', () => {
   const wood = { ...axis[16], produce: { 木: 1 } };
   const r = run(4, [wood, axis[15]]);

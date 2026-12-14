@@ -2,7 +2,6 @@ import type { AxisEntry } from '../../logic/axis';
 import type { DamageComponent } from '../../logic/skills';
 import { castSequence } from '../engine/timeline';
 import { isSummonHit } from '../formulas/summons';
-
 import type { HeroAction } from '../engine/heroActions';
 
 export const SYMPHORIA = '107001';

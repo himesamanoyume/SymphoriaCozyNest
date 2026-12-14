@@ -353,11 +353,12 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     let gains = blocked ? {} : entry.produce;
     if (extra) {
       const next = actions[step + 1];
-      const previous = actions[step - 1]?.row;
+      const previous = rows[rows.length - 1];
       const combined = next?.row.component.key === '10700113:mark:木';
-      const alreadyProduced = previous?.component.key === '10700113:mark:木' && previous.produce['木'] > 0;
+      const alreadyProduced = previous?.component.key === '10700113:mark:木' && previous.resources.gained['木'] > 0;
       if (combined) {
-        if (!next.row.produce['木']) next.row = { ...next.row, produce: { ...next.row.produce, 木: 1 } };
+        // 这枚木来自上一行已成功支付的风。即使本行木费用为零实付，也不应撤销。
+        next.afterCast = { 木: Math.max(1, next.row.produce['木'] ?? 0) };
         if (gains['木']) gains = { ...gains, 木: gains['木'] - 1 };
       } else if (!alreadyProduced && !gains['木']) gains = { ...gains, 木: 1 };
       actions.splice(step + (combined ? 2 : 1), 0, {
