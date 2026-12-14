@@ -172,7 +172,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   return { rows, final: current(), uncertain: [...battle.uncertain] };
 }
 
-export function timelineCache(options: TimelineOptions = {}) {
+export function timelineCache(options: TimelineOptions = {}, damageOnly = false) {
   const cache = new WeakMap<ReturnType<typeof prepareAxis>, Map<string, ReturnType<typeof compileTimeline>>>();
   return (plan: ReturnType<typeof prepareAxis>, stats: StatsResult, mods: TeamMods) => {
     const byProgram = cache.get(plan) ?? new Map<string, ReturnType<typeof compileTimeline>>();
@@ -197,12 +197,12 @@ export function timelineCache(options: TimelineOptions = {}) {
         if (applied !== value) modifiers = modifiers.flatMap(m => m !== entry ? [m] : applied ? [{ ...m, value: applied }] : []);
         combined[kind] = current + applied;
       }
-      const result = { ...state, modifiers, panel: applyBonuses(stats, state.bonuses), mods: combined };
+      const result = { ...state, modifiers, panel: applyBonuses(stats, state.bonuses, damageOnly), mods: combined };
       snapshots.set(state, result);
       return result;
     }
     const critical = stats.axisSources.filter(s => criticalRules[s.id]);
-    const distribution = critical.length ? criticalBranches(stats, critical) : null;
+    const distribution = critical.length ? criticalBranches(stats, critical, damageOnly) : null;
     const rows = timeline.rows.map(parts => {
       const group: HitGroup[] = parts.map(({ component, state }) => ({ component, snapshot: resolve(state), probability: 1 }));
       return distribution ? group.flatMap(distribution.split) : group;

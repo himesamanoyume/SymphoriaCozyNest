@@ -13,7 +13,7 @@ interface Branch { counts: number[]; probability: number }
 /** 普通暴击触发效果：用同一个暴击事件更新所有关联状态，不将多个效果独立掷骰。
  * 无时间戳时延续未过期假设。目标数不额外产生施放或独立的暴击抽样。
  * 这三种奖励均不改变自身暴击率；装备、状态带来的基础暴击率仍取逐击快照。 */
-export function criticalBranches(stats: StatsResult, sources: AxisSource[]) {
+export function criticalBranches(stats: StatsResult, sources: AxisSource[], damageOnly = false) {
   const rules = sources.map(source => ({ ...criticalRules[source.id], source, values: valuesFor(source.id, source.level) }));
   let branches: Branch[] = [{ counts: rules.map(() => 0), probability: 1 }];
   const panels = new WeakMap<Snapshot, Map<string, Snapshot>>();
@@ -30,7 +30,7 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[]) {
       bonuses.push({ name: `${rule.source.label} · ${counts[i]}层`, detail: rule.source.text, white: false, sourceId: rule.source.id, stacks: counts[i],
         attributes: Object.fromEntries(rule.attrs.map((attr, slot) => [attr, rule.values[slot] * counts[i]])) });
     }
-    const result = { ...base, bonuses, panel: applyBonuses(stats, bonuses) };
+    const result = { ...base, bonuses, panel: applyBonuses(stats, bonuses, damageOnly) };
     cache.set(key, result);
     return result;
   }

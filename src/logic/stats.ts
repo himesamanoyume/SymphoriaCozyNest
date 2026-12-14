@@ -14,7 +14,7 @@ import { soulProfessionMatches, soulSelfAttributes } from "./soulessence";
 import { PROFESSION_NAMES } from "./loadout";
 import { parseSelfBuffText } from "./team";
 import { filterTriggerableText } from "./team";
-import type { TeamMods } from "./damage";
+import { ATTR_IDS, CATEGORY_ATTR, ELEMENT_ATTR, type TeamMods } from "./damage";
 import type { LayerInput } from "./layers";
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 import { valuesFor } from '../combat/rules/values';
@@ -434,14 +434,22 @@ export function computeStats(
   return { bundles, totals, raw, axisSources, preparedGear, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };
 }
 
+// 满面板 193 个属性。批量快照只复制伤害输入，不向每个分支写入 1001~2229 的稀疏索引。
+// 百分比/固定值用单独的局部累加器，完整面板和展示仍用原始属性键。
+const damageFields = [...new Set([...Object.values(ATTR_IDS), ...Object.values(ELEMENT_ATTR), ...Object.values(CATEGORY_ATTR),
+  '221', '234'])].filter(id => Number(id) < 1000);
+
 /** 动态增益与常驻属性共用同一公式，只重算被修改的属性和对应的基础值。 */
-export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[]): Record<string, number> {
+export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[], damageOnly = false): Record<string, number> {
   if (!bonuses.length) return base.totals;
-  const panel = { ...base.totals };
+  const panel: Record<string, number> = damageOnly ? {} : { ...base.totals };
+  if (damageOnly) for (const id of damageFields) panel[id] = base.totals[id] ?? 0;
   const affected = new Set<string>();
+  const adjustments = damageOnly ? new Map<string, number>() : undefined;
   for (const bonus of bonuses) {
     for (const [id, value] of Object.entries(bonus.attributes)) {
-      panel[id] = (panel[id] ?? 0) + value;
+      if (adjustments && Number(id) >= 1000) adjustments.set(id, (adjustments.get(id) ?? base.totals[id] ?? 0) + value);
+      else panel[id] = (panel[id] ?? 0) + value;
       if (id === '1001' || id === '2001') affected.add('1');
       if (id === '1003' || id === '2003') affected.add('3');
       if (id === '1005' || id === '2005') affected.add('5');
@@ -449,8 +457,9 @@ export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[]):
     }
   }
   for (const id of affected) {
-    const pct = panel[1000 + Number(id)] ?? 0;
-    const fixed = panel[2000 + Number(id)] ?? 0;
+    const pctId = String(1000 + Number(id)), fixedId = String(2000 + Number(id));
+    const pct = adjustments?.get(pctId) ?? panel[pctId] ?? base.totals[pctId] ?? 0;
+    const fixed = adjustments?.get(fixedId) ?? panel[fixedId] ?? base.totals[fixedId] ?? 0;
     panel[id] = scaledAttribute(base.raw[id] ?? 0, pct, fixed);
   }
   return panel;

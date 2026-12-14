@@ -880,8 +880,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     return result;
   };
   const skills = axis ? mainSkillProgram(hero, level, gradeOf(hero.id), heroSkills[hero.id]?.skills ?? [], input.skillSelections?.[hero.id]) : undefined;
-  const timelineFor = timelineCache({ ...battleState, skills });
-  const timelineWithPet = timelineCache({ ...battleState, skills, petCast: true });
+  const timelineFor = timelineCache({ ...battleState, skills }, true);
+  const timelineWithPet = timelineCache({ ...battleState, skills, petCast: true }, true);
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
   const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections);
   // 只在本次求解内复用；主控装备的自身数值仍逐候选计算。只有团队效果未迁移的套装
@@ -1028,29 +1028,31 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
   /** 一批候选：CPU 准备 → 一次批量伤害求值 → 逐个收尾 */
   const evalMany = async (trials: TeamMemberState[][]): Promise<EvalResult[]> => {
-    // 每段不再共用静态面板；限制同时存活的快照，避免四件套大批次撑爆长轴内存。
-    const batchSize = Math.max(1, Math.min(128, Math.floor(4096 / (axis?.length || 1))));
-    if (trials.length > batchSize) {
-      const results: EvalResult[] = [];
-      for (let i = 0; i < trials.length; i += batchSize) {
-        results.push(...await evalMany(trials.slice(i, i + batchSize)));
-      }
-      return results;
-    }
-    const plans = trials.map(t => axis ? supportFor(t).map(p => prepareEval(t, p)) : [prepareEval(t)]);
+    // 一条轴可能因支援消费、逐击变化和暴击分支展开成几千个请求。按实际请求分批，
+    // 同一候选跨批时仍保留此前最优分支，按原始枚举顺序处理同分。
+    const results: EvalResult[] = new Array(trials.length);
+    const plans: { index: number; plan: EvalPlan }[] = [];
     const requests: DamageRequest[] = [];
-    for (const group of plans) for (const plan of group) for (const request of plan.requests) requests.push(request);
-    const values = await batcher.evaluate(requests);
-    const results: EvalResult[] = new Array(plans.length);
-    let offset = 0;
-    for (const [i, group] of plans.entries()) {
-      for (const plan of group) {
+    const flush = async () => {
+      const values = await batcher.evaluate(requests);
+      let offset = 0;
+      for (const { index, plan } of plans) {
         const result = plan.finish(values.slice(offset, offset + plan.requests.length));
-        if (!results[i] || compare(result, results[i]) > 0) results[i] = result;
+        if (!results[index] || compare(result, results[index]) > 0) results[index] = result;
         offset += plan.requests.length;
         evaluated++;
       }
+      requests.length = plans.length = 0;
+    };
+    for (const [index, trial] of trials.entries()) {
+      for (const support of axis ? supportFor(trial) : [undefined]) {
+        const plan = prepareEval(trial, support);
+        plans.push({ index, plan });
+        for (const request of plan.requests) requests.push(request);
+        if (plans.length >= 96 || requests.length >= 3072) await flush();
+      }
     }
+    if (plans.length) await flush();
     return results;
   };
 
@@ -1068,13 +1070,16 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     supportEquipment.set(cand.id, equipment);
   }
   const tryTeams = async (trials: TeamMemberState[][]) => {
-    const results = await evalMany(trials);
-    let best = 0;
-    for (const [index, result] of results.entries()) {
-      remember(trials[index], result);
-      if (compare(result, results[best]) > 0) best = index;
+    let best: { team: TeamMemberState[]; result: EvalResult } | undefined;
+    for (let i = 0; i < trials.length; i += 96) {
+      const chunk = trials.slice(i, i + 96);
+      const results = await evalMany(chunk);
+      for (const [index, result] of results.entries()) {
+        remember(chunk[index], result);
+        if (!best || compare(result, best.result) > 0) best = { team: chunk[index], result };
+      }
     }
-    if (trials.length) for (const slot of slots) team[slot] = trials[best][slot];
+    if (best) for (const slot of slots) team[slot] = best.team[slot];
   };
   const perSlot = [1, 2, 3, 4, 5].map((s) => candidates(data, s, hero, onlyMatched));
   type Candidate = { equipment: TeamMemberState["equipment"]; score: number; coverage: number };
@@ -1091,8 +1096,12 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         }
       }
       if (!combos.length) continue;
-      const results = await evalMany(combos.map((c) => c.trial));
-      const next: Candidate[] = combos.map((c, i) => ({ equipment: c.equipment, score: results[i].score, coverage: results[i].coverage }));
+      const next: Candidate[] = [];
+      for (let i = 0; i < combos.length; i += 96) {
+        const chunk = combos.slice(i, i + 96);
+        const results = await evalMany(chunk.map(c => c.trial));
+        results.forEach(({ score, coverage }, j) => next.push({ equipment: chunk[j].equipment, score, coverage }));
+      }
       next.sort((a, b) => compare(b, a));
       beam = next.slice(0, Math.max(1, width));
     }
@@ -1112,7 +1121,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       list.push(e);
       bySet.set(e.set.id, list);
     }
-    // 4 件套的所有组合一次性求值（这是求解里最大的单批，常上千组面板）
+    // 穷举所有四件套组合，分批评分后只留当前最优值。
     const combos: { equipment: TeamMemberState["equipment"]; trial: TeamMemberState[] }[] = [];
     for (const list of bySet.values()) {
       const bySlot = [2, 3, 4, 5].map((slot) => list.filter((e) => e.slot === slot));
@@ -1126,12 +1135,13 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         combos.push({ equipment, trial: base.map((m, i) => (i === mainIndex ? { ...m, equipment } : m)) });
       }
     }
-    if (combos.length) {
-      const results = await evalMany(combos.map((c) => c.trial));
-      for (let i = 0; i < combos.length; i++) {
-        if (compare(results[i], best) > 0) {
-          best = results[i];
-          teamBest = combos[i].trial;
+    for (let i = 0; i < combos.length; i += 96) {
+      const chunk = combos.slice(i, i + 96);
+      const results = await evalMany(chunk.map(c => c.trial));
+      for (const [j, result] of results.entries()) {
+        if (compare(result, best) > 0) {
+          best = result;
+          teamBest = chunk[j].trial;
         }
       }
     }
