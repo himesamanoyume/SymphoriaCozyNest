@@ -32,6 +32,7 @@ import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts'
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { inheritedWill } from '../combat/rules/will';
+import { directSupportChoice } from '../combat/rules/paymentWindow';
 import { coffinBonus, scaleSupport, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
@@ -630,6 +631,8 @@ export function collectTeamContext(
 export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: TeamHeroSkills, petMap: PetSkillsMap,
   builds?: PetBuildData, levels: HeroSkillSelections = {}, policy: PreparationPolicy = {}) {
   const cache = new Map<string, SupportPlan[]>();
+  // 角色准备不依赖所带奇波，只有实际付款和到账分支依赖库存。每个档位和站位仅编译一次。
+  const routesByActor = new Map<string, ReturnType<typeof actionRoutes>>();
   // 切换奇波会生成新的支援分支和步骤树。按实际分支数限制存活量，不删减本轮评估。
   let retained = 0;
   const coverage = new Map<string, number>();
@@ -653,6 +656,9 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     }
     const routes = team.flatMap((member, index) => {
       if (!member.heroId || index === mainIndex) return [];
+      const actor = `${index}:${member.heroId}:${member.grade}`;
+      const cached = routesByActor.get(actor);
+      if (cached) return [cached];
       const skills = heroSkills[member.heroId]?.skills ?? [], selected = levels[member.heroId];
       const chase = skills.find(s => s.id === '11100101');
       const prepare = preparation(index, member.grade, policy, chase && selectedSkillLevel(chase, selected)?.description || '');
@@ -660,20 +666,15 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
         const id = cast.id ?? '';
         // 璐璐卡的冰印记在召唤物降临时才获得。卡塔露的星鸣在星决护盾之前，不预支护盾。
         const later = id === '10800213';
-        // 末音的非星决付款属于可选追击，卡塔露星鸣此时还没有自己的护盾。
-        const payable = cast.kind === '星决技' || ['10101012', '10101021', '10300212', '10300221', '10700112'].includes(id);
-        const candidates = payable ? parseMarks(cast.text).consumes : {};
-        const options = Object.fromEntries(Object.entries(candidates).filter(([el]) =>
-          new RegExp(`消耗[^。；，\\n]{0,20}${el}印记`).test(cast.text)));
         return prepare(cast, {
           cast: { member: index, skill: id, charge: cast.charge }, gains: later ? {} : cast.produces, after: later ? cast.produces : undefined,
-          choice: Object.keys(options).length ? { member: index, skill: id, options,
-            partial: /消耗至多/.test(cast.text), variable: /消耗至多/.test(cast.text) && !cast.text.includes('单属性的全部'),
-            independent: /消耗[^。；，\n]*印记与/.test(cast.text) } : undefined,
+          choice: directSupportChoice(index, id, cast.kind, cast.text),
         });
       });
       const basic = skills.find(s => s.id === `${member.heroId}01`);
-      return [actionRoutes(actions, policy, member.grade, basic && selectedSkillLevel(basic, selected)?.description)];
+      const variants = actionRoutes(actions, policy, member.grade, basic && selectedSkillLevel(basic, selected)?.description);
+      routesByActor.set(actor, variants);
+      return [variants];
     });
     const combinations = routes.reduce<typeof routes[number]>((prefixes, options) =>
       prefixes.flatMap(prefix => options.map(option => [...prefix, ...option])), [[]]);

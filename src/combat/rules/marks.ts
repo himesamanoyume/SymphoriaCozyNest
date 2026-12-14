@@ -25,6 +25,46 @@ export interface MarkRule {
   perMark: boolean;
 }
 
+/** 单句索引只提取数量。是否可花、如何花以及有几个动作窗口由调用方分别判断。 */
+const markCache = new Map<string, { produces: Quantities; consumes: Quantities }>();
+export function parseMarks(text: string) {
+  const cached = markCache.get(text);
+  if (cached) return cached;
+  const produces: Quantities = {}, consumes: Quantities = {};
+  const grant = /(?:添加|获得)\s*\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记(?:\s*(?:与|和|、)\s*\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记)*/g;
+  const spend = /消耗\s*(?:至多)?\s*\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记(?:\s*(?:或|与|和|、)\s*(?:至多)?\s*\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记)*/g;
+  for (const [pattern, amounts] of [[grant, produces], [spend, consumes]] as const) {
+    for (const [clause] of text.matchAll(pattern)) {
+      for (const [, count, element] of clause.matchAll(/(\d+)\s*枚\s*([火风地木冰水雷光暗])\s*印记/g)) {
+        amounts[element] = (amounts[element] ?? 0) + Number(count);
+      }
+    }
+  }
+  const result = { produces, consumes };
+  markCache.set(text, result);
+  return result;
+}
+
+/** 主控编辑器与支援计划共用。一次只读同一条超限语句，不能把另一动作的费用或返还拼进来。 */
+export function paymentClauses(skillId: string, description: string) {
+  // 艾妮丝正文只写支付，动作数据 697/997/996 和六定弦说明共同确认超限与光真伤。
+  const triggers = skillId === '11200213' ? description.matchAll(/消耗1枚光印记或1枚地印记/g)
+    : description.matchAll(/消耗[^。；\n]*印记[^。；\n]*超限伤害/g);
+  const clauses: { mark: MarkRule; index: number; text: string }[] = [];
+  const seen = new Set<string>();
+  for (const trigger of triggers) {
+    const text = trigger[0], options = parseMarks(text).consumes;
+    if (!Object.keys(options).length) continue;
+    const mark: MarkRule = { skillId, options, choice: /印记\s*或/.test(text), partial: /消耗\s*至多/.test(text),
+      ...(text.includes('单属性的全部印记') ? { allOfElement: true } : {}), perMark: /每消耗\s*1\s*枚印记/.test(text) };
+    const key = JSON.stringify(mark);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clauses.push({ mark, index: trigger.index, text });
+  }
+  return clauses;
+}
+
 /** TDElementFormulaTable 107205：只按本次真正支付的对应元素枚数计倍率。 */
 export function markAttack(base: DamageComponent, element: string, count: number): DamageComponent {
   const rule = base.mark!;

@@ -1,11 +1,23 @@
 import type { AxisEntry } from '../../logic/axis';
 import type { HeroAction } from '../engine/heroActions';
+import type { SupportChoice } from '../optimizer/supportPlan';
+import { paymentClauses } from './marks';
 import { actionOf, castSequence } from '../engine/casts';
 
 // 仅接管直接由本体触发的付款。追击、持盾末击、派生重击和绽放各有独立的动作前置。
 const direct: Record<string, string> = {
   '10101012': '星鸣技', '10101021': '星携技', '10300212': '星鸣技', '10300221': '星携技', '10700112': '星鸣技',
 };
+
+/** 准备期只开放正文对应的本体费用。多条不同机制须先绑定具体动作，不能相加或默认选第一条。 */
+export function directSupportChoice(member: number, skill: string, kind: string, text: string): SupportChoice | undefined {
+  if (kind !== direct[skill] && !(kind === '星决技' && skill.endsWith('13'))) return;
+  const clauses = paymentClauses(skill, text);
+  if (clauses.length !== 1) return;
+  const { mark } = clauses[0];
+  return { member, skill, options: mark.options, partial: mark.partial, variable: mark.partial && !mark.allOfElement,
+    independent: !mark.choice && Object.keys(mark.options).length > 1 };
+}
 
 /** 在原轴上绑定施放边界。双属性可分别申请一次，二选一只允许第一次有效支付。
  * 只读已执行的本体，附加伤害和召唤物不打开新窗口，换招后不能引用旧动作。 */

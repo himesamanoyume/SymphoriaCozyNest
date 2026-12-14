@@ -1,4 +1,6 @@
 // 旧资料的文本适配器；已迁移的奇波效果优先走结构化组件。
+import { parseMarks } from '../combat/rules/marks';
+export { parseMarks };
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext } from './effects';
 import { estimateLayers, type KitFacts, type LayerInput } from './layers';
 import { petEffectGroup, petExtraEffects, petSkillEffects } from './petEffects';
@@ -252,34 +254,6 @@ export function parseBuffText(
 
   const result = { attributes, notes, blocked };
   buffCache.set(key, result);
-  return result;
-}
-
-/** 解析文本里的印记产出与消耗 */
-const markCache = new Map<string, { produces: Record<string, number>; consumes: Record<string, number> }>();
-
-export function parseMarks(text: string): { produces: Record<string, number>; consumes: Record<string, number> } {
-  if (!text) return { produces: {}, consumes: {} };
-  const hit = markCache.get(text);
-  if (hit) return hit;
-  const produces: Record<string, number> = {};
-  const consumes: Record<string, number> = {};
-
-  let m: RegExpExecArray | null;
-  const gainRe = /(?:添加|获得)\s*(\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记(?:(?:与|和|、)\s*\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记)*)/g;
-  while ((m = gainRe.exec(text))) {
-    for (const [, count, element] of m[1].matchAll(/(\d+)\s*枚\s*([火风地木冰水雷光暗])\s*印记/g)) {
-      produces[element] = (produces[element] || 0) + Number(count);
-    }
-  }
-  // 这是可选段的费用索引，不表示所有分支同时付款；「获得木与风」不能识别为消耗风。
-  for (const clause of text.matchAll(/消耗\s*(?:至多)?\s*\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记(?:\s*(?:或|与|和|、)\s*(?:至多)?\s*\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记)*/g)) {
-    for (const [, count, element] of clause[0].matchAll(/(\d+)\s*枚\s*([火风地木冰水雷光暗])\s*印记/g)) {
-      consumes[element] = (consumes[element] || 0) + Number(count);
-    }
-  }
-  const result = { produces, consumes };
-  markCache.set(text, result);
   return result;
 }
 

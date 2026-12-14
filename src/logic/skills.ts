@@ -1,8 +1,7 @@
 // 技能描述解析：把文本里的伤害/治疗拆成可计算的段
 // 参考 wiki 伤害计算器的正则思路，但做了归并，便于展示
 
-import { parseMarks } from "./team";
-import type { MarkRule } from '../combat/rules/marks';
+import { paymentClauses, type MarkRule } from '../combat/rules/marks';
 import { markExtras } from '../combat/rules/markExtras';
 
 export type DamageBasis = "ATK" | "DEF" | "MAXHP";
@@ -254,24 +253,11 @@ export function parseSkill(
 
   // 印记超限：描述里没有百分比，游戏内固定每枚 40% 攻击力
   if (!damage.some((d) => d.type === "overload")) {
-    // 艾妮丝正文只写支付，动作数据 697/997/996 和六定弦说明共同确认超限与光真伤。
-    const triggers = skill.id === '11200213' ? desc.matchAll(/消耗1枚光印记或1枚地印记/g)
-      : desc.matchAll(/消耗[^。；\n]*印记[^。；\n]*超限伤害/g);
-    const seen = new Set<string>();
-    for (const trigger of triggers) {
-      const mark: MarkRule = {
-        skillId: skill.id, options: parseMarks(trigger[0]).consumes,
-        choice: /印记\s*或/.test(trigger[0]), partial: /消耗\s*至多/.test(trigger[0]),
-        ...(trigger[0].includes('单属性的全部印记') ? { allOfElement: true } : {}),
-        perMark: /每消耗\s*1\s*枚印记/.test(trigger[0]),
-      };
-      if (!Object.keys(mark.options).length) continue;
-      const signature = JSON.stringify(mark);
-      if (seen.has(signature)) continue;
+    for (const [index, trigger] of paymentClauses(skill.id, desc).entries()) {
+      const { mark } = trigger;
       // 同页第二种费用保留独立键，原键仍表示原先的消费，不能将两种上限相加。
-      const prefix = seen.size ? `${skill.id}:cost:${seen.size + 1}` : skill.id;
-      const form = skill.id === '11200101' ? (seen.size ? '重击第三型 · ' : '重击第二型 · ') : '';
-      seen.add(signature);
+      const prefix = index ? `${skill.id}:cost:${index + 1}` : skill.id;
+      const form = skill.id === '11200101' ? (index ? '重击第三型 · ' : '重击第二型 · ') : '';
       for (const [element, count] of Object.entries(mark.options)) {
         const key = `${prefix}:mark:${element}`;
         const name = `${form}${element}印记超限`;
@@ -286,7 +272,7 @@ export function parseSkill(
           type: "overload",
           category: categoryAt(desc, trigger.index, skill.kind),
           canCrit: true,
-          sourceText: trigger[0],
+          sourceText: trigger.text,
           requiredMarks: { [element]: count },
         });
         damage.push(...markExtras(prefix, element, count));
