@@ -29,7 +29,7 @@ export interface TimelineOptions {
   trace?: (entry: Trace) => void;
 }
 
-const subActions = new Set(['极限反击', '精准防御', '完美招架', '星结合击', '魔女闪反击']);
+const subActions = new Set(['极限反击', '精准防御', '完美招架', '星结合击', '魔女闪反击', '追击']);
 export function actionOf(component: DamageComponent) {
   if (component.nativeElementId === 107001285) return '绽放';
   if (component.tag && subActions.has(component.tag)) return component.tag;

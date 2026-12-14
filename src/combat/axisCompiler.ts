@@ -22,6 +22,10 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
 export function resolveAxis(axis: readonly AxisSegmentState[], skills: readonly ParsedSkill[]) {
   const byKey = new Map(skills.flatMap(skill => skill.damage.map(component =>
     [component.key, { component, skillTitle: skill.title }] as const)));
+  for (const entry of [...byKey.values()]) {
+    const alias = entry.component.legacyKey;
+    if (alias && !byKey.has(alias)) byKey.set(alias, entry);
+  }
   const unresolvedAxis: AxisSegmentState[] = [];
   const resolvedAxis = axis.flatMap(segment => {
     const found = byKey.get(segment.componentKey);

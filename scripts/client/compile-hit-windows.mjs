@@ -6,28 +6,44 @@ const local = read('public/data/hero-formulas.json');
 const meta = read('public/data/meta.json');
 if (wiki.resourceVersion !== meta.resourceVersion) throw Error('动作证据和当前 Wiki 资源版本不匹配');
 const rows = {};
-// 部分原生接触窗只有单帧起点，没有 hitCount。仅收录人工核过的同一动作、互不重叠的轨道，
-// 另存为候选而非 confirmed。运行时整组按同级正文复核，不把单个窗口当成已证实命中。
+// 正文键 → 子动作归属、按动作顺序列出的元素。接触窗不是命中记录，运行时仍须逐级核对合计。
+// hitOnly 只用明确的命中帧，排除同一技能里并列的未确认轨道，不将两种形态相加。
 const contacts = {};
 const tracks = {
-  '10800512': [108005065, 108005100, 108005129],
-  '10800513': [108005152, 108005154, 108005158],
-  '10800312': [108003155, 108003133, 108003134],
-  '19900112': [199001013, 199001218],
+  '10800512:0': [10800512, [108005065, 108005100, 108005129]],
+  '10800513:0': [10800513, [108005152, 108005154, 108005158]],
+  '10800312:0': [10800312, [108003155, 108003133, 108003134]],
+  '19900112:0': [19900112, [199001013, 199001218]],
+  '10100701:1': [10100710, [101007098, 101007029, 101007104], true],
+  '10100701:2': [10100705, [101007022, 101007188, 101007123]],
+  '10100701:3': [10100715, [101007130], true],
+  '10800121:1': [10800125, [108001209, 108001210]],
+  '10800121:2': [10800149, [108001233, 108001236]],
+  '10800501:3': [10800515, [108005082]],
+  '10800522:0': [10800522, [108005086]],
+  '10800522:1': [10800525, [108005119, 108005122, 108005130]],
+  '19900813:0': [19900813, [199008039, 199008040]],
+  '19900822:1': [19900825, [199008009]],
+  '19900101:2': [19900110, [199001151, 199001152]],
 };
 const conflicts = new Set();
 for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Object.entries(hero.skills)) {
   for (const [level, entry] of Object.entries(record.levels)) {
-    if (tracks[skill]) {
-      const groups = tracks[skill].map(el => entry.groups.find(g => g.s === skill && g.el === el));
+    for (const [key, [ownerId, ids, hitOnly]] of Object.entries(tracks)) {
+      if (!key.startsWith(`${skill}:`)) continue;
+      const owner = String(ownerId);
+      const groups = ids.map(el => entry.groups.find(g => g.s === owner && g.el === el));
+      const selected = g => hitOnly ? g.w.filter(w => w[3] === 1 && w[2] != null) : g.w;
       const frames = new Set();
       const valid = groups.every(g => {
         const config = local.elements[g?.el];
-        const row = local.overrides[`${skill}:${level}:${g?.el}`];
+        const row = local.overrides[`${owner}:${level}:${g?.el}`];
         if (!g?.w.length || !config || config.unresolved || !row || ![1, 2].includes(config.type)
           || g.y !== config.type || g.e !== config.element || Math.round(g.r * 100) !== row.params[1]) return false;
-        return g.w.every(([start, width, , hits]) => {
-          if (!Number.isInteger(start) || (hits !== 1 && !(width === 1 && hits === null))) return false;
+        const windows = selected(g);
+        if (!windows.length || (hitOnly && windows.length !== g.h)) return false;
+        return windows.every(([start, width, , hits]) => {
+          if (!Number.isInteger(start) || !Number.isInteger(width) || width < 1 || (hits !== 1 && !(width <= 2 && hits === null))) return false;
           for (let f = start; f < start + width; f++) {
             if (frames.has(f)) return false;
             frames.add(f);
@@ -35,10 +51,10 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
           return true;
         });
       });
-      if (!valid) throw Error(`候选接触窗证据已变化 ${skill} Lv${level}`);
-      const sequence = groups.map(g => [g.el, g.w.length]);
-      const track = contacts[skill] ??= { sequence, levels: 0 };
-      if (JSON.stringify(track.sequence) !== JSON.stringify(sequence)) throw Error(`接触窗跨级冲突 ${skill}`);
+      if (!valid) throw Error(`候选接触窗证据已变化 ${key} Lv${level}`);
+      const sequence = groups.map(g => [g.el, selected(g).length]);
+      const track = contacts[key] ??= { owner, sequence, levels: 0 };
+      if (JSON.stringify(track.sequence) !== JSON.stringify(sequence)) throw Error(`接触窗跨级冲突 ${key}`);
       track.levels |= 1 << Number(level);
     }
     for (const g of entry.groups) {

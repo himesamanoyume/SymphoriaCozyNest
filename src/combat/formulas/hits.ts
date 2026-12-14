@@ -27,12 +27,25 @@ export function hitSequence(text: string): number[] | undefined {
   return result;
 }
 
-const tracks: Record<string, { sequence: number[][]; levels: number }> = evidence.contacts;
+/** 米蒂正文直接写明三段箭矢数，每段同时核对所属技能、元素行及合计。 */
+export function arrowHits(text: DamageComponent, children: DamageComponent[], indexes: number[]) {
+  if (text.key !== '10800301:0') return;
+  const match = /分别射出(\d+)\/(\d+)\/(\d+)支箭矢/.exec(text.sourceText);
+  if (!match) return;
+  const block = [108003002, 108003123, 108003005].map((el, i) => indexes.find(index =>
+    children[index].nativeElementId === el && children[index].nativeSkillId === `1080030${i + 1}`) ?? -1);
+  const counts = match.slice(1).map(Number);
+  if (block.includes(-1) || counts.some(n => !n)) return;
+  const total = block.reduce((sum, index, i) => sum + counts[i] * children[index].ratio, 0);
+  if (Math.abs(total - text.ratio) <= 0.501) return { block, counts };
+}
+
+const tracks: Record<string, { owner: string; sequence: number[][]; levels: number }> = evidence.contacts;
 /** 原生轨道的接触窗口不等于一定命中；只在整套接触倍率吻合时按全部命中估算。 */
 export function contactHits(skill: ParsedSkill, text: DamageComponent, children: DamageComponent[], indexes: number[]) {
-  const track = tracks[skill.id];
-  if (!track || !(track.levels & (1 << skill.level)) || text.key !== `${skill.id}:0` || text.hits !== 1) return;
-  const block = track.sequence.map(([el]) => indexes.find(i => children[i].nativeSkillId === skill.id && children[i].nativeElementId === el) ?? -1);
+  const track = tracks[text.key];
+  if (!track || !(track.levels & (1 << skill.level)) || text.hits !== 1 || text.mark || text.markParent) return;
+  const block = track.sequence.map(([el]) => indexes.find(i => children[i].nativeSkillId === track.owner && children[i].nativeElementId === el) ?? -1);
   if (block.includes(-1)) return;
   const counts = track.sequence.map(([, count]) => count);
   const total = block.reduce((sum, index, i) => sum + counts[i] * children[index].ratio, 0);

@@ -28,8 +28,15 @@ const bundle: HeroSegmentBundle = {
 };
 const problems: string[] = [];
 const review: string[] = [];
+const byAction = new Map<string, number[]>();
+function track(kind: string, key: string, tag: string, level: number) {
+  const label = `${kind} ${key} ${tag}`;
+  const levels = byAction.get(label) ?? [];
+  levels.push(level);
+  byAction.set(label, levels);
+}
 let levels = 0, references = 0, marks = 0, fallback = 0;
-const hitEvidence = { windows: 0, contacts: 0, label: 0, ratio: 0 };
+const hitEvidence = { windows: 0, contacts: 0, label: 0, ratio: 0, description: 0 };
 for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills) for (const row of skill.levels) {
   levels++;
   const text = parseSkill(skill, row.description, row.level);
@@ -40,13 +47,19 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
   for (const d of damage) {
     if (d.native && (!d.formula || d.ratio <= 0 || !d.nativeElementId)) problems.push(`${key} ${d.key} 原生攻击缺少有效公式`);
     if (d.hitEvidence) hitEvidence[d.hitEvidence]++;
+    if (d.legacyKey && damage.some(other => other.key === d.legacyKey)) problems.push(`${key} 兼容键冲突 ${d.legacyKey}`);
+    if (d.block && d.tag === '星结合击' && d.nativeAction !== '星结合击') problems.push(`${key} 合击混入其他动作 ${d.key}`);
     if (d.native && d.hits > 1 && !d.hitEvidence) problems.push(`${key} ${d.key} 多击没有次数依据`);
     if (d.reference) {
       references++;
       const sum = damage.filter(child => child.block === d.key).reduce((n, child) => n + child.ratio * child.hits, 0);
-      if (Math.abs(sum - d.ratio) > Math.max(0.5, d.ratio * 0.01)) review.push(`${key} ${d.key} ${d.name} 正文 ${d.ratio} 子段 ${sum.toFixed(2)}`);
+      if (Math.abs(sum - d.ratio) > Math.max(0.5, d.ratio * 0.01)) {
+        review.push(`${key} ${d.key} ${d.name} 正文 ${d.ratio} 子段 ${sum.toFixed(2)}`);
+        track('合计差异', d.key, d.tag ?? d.category, row.level);
+      }
     } else if (!d.native && !d.mark && !d.markParent) {
       fallback++;
+      track('正文回退', d.key, d.tag ?? d.category, row.level);
       if (argv.includes('--details')) console.log(`正文回退 ${key} ${d.key} ${d.name}`);
     }
   }
@@ -116,6 +129,8 @@ report('奇波特技有结构化效果', techniques, structured);
 report('固有特性有结构化效果', traits, structured);
 console.log('未关联词条', [...new Set(loadout.entries.filter(e => !knownIds.has(e.id)).map(e => e.id))]);
 console.log('待核因子', builds.factors.filter(f => f.unresolved).map(f => f.id));
+console.log('待核动作分组（按正文键和问题类型）', byAction.size);
+if (argv.includes('--grouped')) for (const [key, levels] of byAction) console.log(`${key} Lv${levels.join(',')}`);
 if (argv.includes('--details')) console.log(review.join('\n'));
 console.log(`确定性错误 ${problems.length}，待复核倍率 ${review.length}；不把文本回退计为已验证。`);
 if (problems.length) { console.error(problems.slice(0, 30)); process.exitCode = 1; }

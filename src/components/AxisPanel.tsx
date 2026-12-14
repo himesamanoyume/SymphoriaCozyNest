@@ -377,7 +377,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
 
   const componentOf = (key: string) => {
     for (const skill of parsed) {
-      const component = skill.damage.find(d => d.key === key);
+      const component = skill.damage.find(d => d.key === key || d.legacyKey === key);
       if (component) return { skill, component };
     }
     return null;

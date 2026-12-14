@@ -31,7 +31,7 @@ export interface DamageComponent {
   reference?: boolean;
   /** 正文里最近的【标签】，用于把段挂回子动作（极限反击、精准防御…）。 */
   tag?: string;
-  /** 本地段所属的参考父行 key（同一块内的子段合计等于父行倍率）。 */
+  /** 本地段所属的参考父行 key，未核对齐的合计另列入战斗审计。 */
   block?: string;
   /** 原生段的动作标签（普攻/重击/…）与动作技能 id，供展示和校验。 */
   nativeAction?: string;
@@ -39,7 +39,9 @@ export interface DamageComponent {
   nativeElementId?: number;
   /** 原始元素名用于区分强化和追击变体，不能由同类技能描述推断。 */
   nativeLabel?: string;
-  hitEvidence?: 'windows' | 'contacts' | 'label' | 'ratio';
+  /** 元素行改挂正文键后仍可读取旧版 seg 键，不额外创建可选行。 */
+  legacyKey?: string;
+  hitEvidence?: 'windows' | 'contacts' | 'label' | 'ratio' | 'description';
   formula?: { id: number; rows: number[]; ratio: number; baseRatio: number; gradeBonusBp: number };
 }
 
@@ -163,7 +165,8 @@ function basisOf(word: string): DamageBasis {
 function hitsOf(prefix: string, tail: string): number {
   const m1 = /(?:至多|最多)?\s*([1-9]\d*)\s*次\s*$/.exec(prefix);
   if (m1) return Number(m1[1]);
-  const m2 = /([1-9]\d*)\s*段/.exec(prefix);
+  // 段号、连段上限和前一句的次数都不是每段命中数。倍率为「总计」时不得再乘。
+  const m2 = /([1-9]\d*)\s*段[，,]?每段(?:造成)?\s*$/.exec(prefix);
   if (m2) return Number(m2[1]);
   const m3 = /共\s*([1-9]\d*)\s*击/.exec(tail);
   if (m3) return Number(m3[1]);
