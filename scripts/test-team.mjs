@@ -183,7 +183,8 @@ try {
   const call = soulData.items['10032']; // 唤灵：全队攻击 +26%
   assert.equal(souls.soulTeamContribution(call, { id: '10032', level: 100, star: 5 }, {}).attributes['1001'], 2600);
   const heat = soulData.items['10196']; // 热火朝天：每种印记 +6.4%
-  assert.equal(souls.soulTeamContribution(heat, { id: '10196', level: 100, star: 5 }, {}).attributes['1001'], 640);
+  assert.deepEqual(souls.soulTeamContribution(heat, { id: '10196', level: 100, star: 5 }, {}).attributes, {}, '没有获得印记不触发热火朝天');
+  assert.equal(souls.soulTeamContribution(heat, { id: '10196', level: 100, star: 5 }, { 风: 1 }).attributes['1001'], 640);
   assert.deepEqual(souls.soulDynamicTeam(heat, { 风: 2, 木: 1 }), { '1001': 640 }, '热火朝天：基础 6.4% + 第二种印记再 6.4%');
 
   // 职业不符：自身技能与团队效果都不生效，只剩基础 + 副属性

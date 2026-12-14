@@ -215,9 +215,10 @@ export function parseBuffText(
       }
     }
 
-    const dmgRe = /造成的?伤害提高\s*([\d.]+)\s*%/g;
-    while ((m = dmgRe.exec(s))) {
-      put("21", Number(m[1]) * stacks * 100);
+    const dmgRe = /(?:造成的?|全队|友方全体|主控角色)伤害提高\s*([\d.]+)\s*%/g;
+    while ((m = dmgRe.exec(s))) put('21', Number(m[1]) * stacks * 100);
+    for (const bonus of s.matchAll(/((?:普攻|重击|星鸣技|跃击|星决技)(?:(?:与|和|、)(?:普攻|重击|星鸣技|跃击|星决技))*)伤害提高\s*([\d.]+)%/g)) {
+      for (const kind of bonus[1].split(/[与和、]/)) put(CATEGORY_ATTR[kind], Number(bonus[2]) * stacks * 100);
     }
 
     const statRe =
@@ -440,6 +441,7 @@ export function layersFromCasts(plan: readonly PlannedCast[]): LayerInput {
     castReason: plan.map(cast => `${cast.kind}「${cast.title}」×${cast.times}`).join('、'),
     marksGained: plan.reduce((sum, cast) => sum + marks(cast), 0),
     marksBeforeUltimate: plan.filter(cast => cast.kind === '星鸣技').reduce((sum, cast) => sum + marks(cast), 0),
+    ultimateHeal: plan.some(cast => cast.kind === '星决技' && scanKit([cast.text]).heal),
     // 有产出不代表实际花掉；这里没有主控轴的消耗记录。
     ...kitOf(plan.map(cast => cast.text)),
   };

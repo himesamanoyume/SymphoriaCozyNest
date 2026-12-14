@@ -83,6 +83,7 @@ export interface TargetProfile {
   advantage: number;
   /** 架势已被破坏（Break）：吃 Break 增伤 */
   broken?: boolean;
+  canBreak?: boolean;
 }
 
 export const DEFAULT_TARGET: TargetProfile = {
@@ -292,10 +293,10 @@ export function damageScalars(
   const overloadStrength = Math.max(1, 1 + overloadValue / 100);
   // 目标易伤：敌方「受到的伤害提高 X%」，独立乘区（真实伤害不吃，与批量/着色器一致）。
   // 分元素的易伤（「受到的暗属性伤害提高」）只对该元素的段生效，与全属性易伤相加。
-  const vulnerabilityBase = (mods.vulnerability || 0) + (mods.vulnerabilityElement?.[component.element] || 0);
+  const vulnerabilityBase = (mods.vulnerability || 0) + (mods.vulnerabilityElement?.[component.element.split('/')[0]] || 0);
   const vulnerabilityMul = Math.max(0, 1 + vulnerabilityBase / 100);
   // Break：架势被破坏期间。221（全伤害）来自面板与队伍，234（非超限）另有队伍来源。
-  const broken = target.broken === true;
+  const broken = target.broken === true && target.canBreak !== false;
   const panelBreak = (totals["221"] || 0) / 100;
   const panelBreakNonOverload = (totals["234"] || 0) / 100;
   const breakMul = broken

@@ -1,0 +1,42 @@
+import { expect, it } from 'vitest';
+import { soulDynamicTeam, soulTeamContribution } from '../../src/logic/soulessence';
+import { parseTeamMods } from '../../src/logic/teamSolve';
+import { layersFromCasts, parseBuffText, teammateCasts } from '../../src/logic/team';
+import { computeDamage, DEFAULT_TARGET } from '../../src/logic/damage';
+import { entries, heroes, read } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
+
+const souls = read('soulessence').items;
+const layers = (hero: string) => layersFromCasts(teammateCasts(heroes[hero].skills));
+it('热火朝天按星级和不同印记种类计算，空库存不能虚增一层', () => {
+  const id = '10196', item = souls[id];
+  for (const star of [1, 5]) {
+    const value = star === 1 ? 320 : 640;
+    const choice = { id, star, level: 100 };
+    expect(soulTeamContribution(item, choice, {}).attributes).toEqual({});
+    const marks = { 风: 3, 木: 2 };
+    expect(soulTeamContribution(item, choice, marks).attributes['1001']).toBe(value);
+    expect(soulDynamicTeam(item, marks, true, star)['1001']).toBe(value);
+  }
+});
+it('暗中观察、一点都不痛不能由护盾代替治疗触发', () => {
+  for (const id of ['10132','10175']) {
+    const choice = { id, level: 100, star: 1 };
+    const result = (hero: string) => soulTeamContribution(souls[id], choice, {}, true, [], layers(hero)).attributes;
+    expect(result('108005')).toEqual({});
+    expect(result('107002')['1001']).toBe(id === '10132' ? 900 : 1000);
+  }
+});
+it('类别团队增伤、全队伤害与限定星鸣施放的乘区分开判断', () => {
+  expect(parseBuffText('全队重击伤害提高15%').attributes).toEqual({ 127: 1500 });
+  expect(parseBuffText('全队伤害提高32%').attributes).toEqual({ 21: 3200 });
+  const text = '携带者施放星鸣技后，全队全属性伤害提高25%，持续30秒。';
+  expect(parseTeamMods(text, {}, { castsByKind: { 普攻: 1 } })).toEqual({});
+  expect(parseTeamMods(text, {}, { castsByKind: { 星鸣技: 1 } })).toEqual({ allElement: 25 });
+});
+it('不具备架势条的敌人不受强制破架势加成', () => {
+  const attack = entries(corrected)[0].component;
+  const target = { ...DEFAULT_TARGET, broken: true, canBreak: false };
+  const damage = (breakDamage: number) => computeDamage(attack, { 1: 1000 }, 100, target, { breakDamage }).expected;
+  expect(damage(100)).toBe(damage(0));
+});

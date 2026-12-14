@@ -98,17 +98,9 @@ function add(map: Record<string, number>, id: string, value: number) {
   map[id] = (map[id] || 0) + value;
 }
 
-/** 部分技能把层数写在上一句，或需要按印记种类/数量判断；这里按满层常驻修正。 */
-const TEAM_OVERRIDES: Record<string, Record<string, number>> = {
-  热火朝天: { "1001": 640 },
-  暗中观察: { "1001": 1800 },
-  一点都不痛: { "1001": 2000 },
-  药草大丰收: { "8": 2400 },
-};
-
-const SELF_OVERRIDES: Record<string, Record<string, number>> = {
-  折纸寄情: { "53": 4000 },
-};
+function attackBp(text: string) {
+  return Math.round(Number(/攻击力提高([\d.]+)%/.exec(text)?.[1] ?? 0) * 100);
+}
 
 /** 需要队里有对应印记才成立的团队增益：条件不满足就不计入。 */
 const TEAM_MARK_GATES: Record<string, { any?: string[]; atLeast?: { element: string; count: number }[] }> = {
@@ -118,7 +110,6 @@ const TEAM_MARK_GATES: Record<string, { any?: string[]; atLeast?: { element: str
   甜点时光: { any: ["风"] },
   新生: { any: ["木", "风"] },
   失控飞行: { any: ["火"] },
-  来者何人: { any: ["冰"] },
   "功夫是这样的！": { atLeast: [{ element: "地", count: 2 }] },
   飞行试验: { atLeast: [{ element: "雷", count: 2 }] },
 };
@@ -154,8 +145,12 @@ export function soulSelfAttributes(
     const text = filterTriggerableText(soulSkillText(item, choice.star), carrierElements);
     const { attributes } = parseSelfBuffText(text, layers);
     for (const [id, value] of Object.entries(attributes)) add(out, id, value);
-    const override = SELF_OVERRIDES[item.skill.title];
-    if (override) for (const [id, value] of Object.entries(override)) out[id] = value;
+    if (item.skill.id === '1900580') {
+      const kinds = ['普攻', '重击', '星鸣技', '星决技'].filter(kind => (layers.castsByKind?.[kind] ?? 0) > 0);
+      const value = Math.round(Number(/风属性伤害提高([\d.]+)%/.exec(text)?.[1] ?? 0) * 100);
+      // 该效果的四个种类独立，不能再叠加文本解析时的一份。
+      add(out, '53', kinds.length * value - (attributes['53'] ?? 0));
+    }
   }
   return out;
 }
@@ -191,8 +186,18 @@ export function soulTeamContribution(
   // 「奇波搭档」类效果只作用于携带者的奇波，不能当作主控增伤。
   const teamText = text.split(/[。；\n]/).filter((s) => !/奇波搭档|奇波造成/.test(s)).join("。");
   const attributes = { ...parseBuffText(teamText, undefined, layers).attributes };
-  const override = item.skill ? TEAM_OVERRIDES[item.skill.title] : undefined;
-  if (override) for (const [id, value] of Object.entries(override)) attributes[id] = value;
+  const id = item.skill?.id;
+  if (id === '1900790') {
+    if (Object.values(marks).some(count => count > 0)) attributes['1001'] = attackBp(text);
+    else delete attributes['1001'];
+  }
+  if (id === '1900430' || id === '1900140') {
+    const healed = id === '1900140' ? layers.ultimateHeal : layers.kit?.heal;
+    if (healed) attributes['1001'] = attackBp(text);
+  }
+  if (id === '1900350' && (layers.castsByKind?.['星鸣技'] ?? 0) > 0) {
+    attributes['8'] = Math.round(Number(/暴击伤害提高([\d.]+)%/.exec(text)?.[1] ?? 0) * 100);
+  }
   return { attributes, mods: parseSelfMods(teamText, layers) };
 }
 
@@ -230,9 +235,9 @@ export function soulDynamicTeam(
   item: SoulItem,
   marks: Record<string, number>,
   professionMatched = true,
+  star = SOUL_MAX_STAR,
 ): Record<string, number> {
-  if (!professionMatched) return {};
-  if (item.skill?.title !== "热火朝天") return {};
-  const kinds = Object.keys(marks).filter((el) => (marks[el] || 0) > 0).length;
-  return kinds > 1 ? { "1001": 640 * (kinds - 1) } : {};
+  if (!professionMatched || item.skill?.id !== '1900790') return {};
+  const kinds = Object.values(marks).filter(n => n > 0).length;
+  return kinds > 1 ? { '1001': attackBp(soulSkillText(item, star)) * (kinds - 1) } : {};
 }

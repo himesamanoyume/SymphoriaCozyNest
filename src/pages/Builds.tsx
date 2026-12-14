@@ -360,7 +360,15 @@ export default function Builds() {
   const enemy = enemies.find((e) => e.id === enemyId) ?? null;
   const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
   const enemyBreakInfo = enemy ? enemyBreak[enemy.id] : undefined;
-  const targetKey = JSON.stringify([enemyId, enemyLevel, target]);
+  const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level]);
+  const solveVersion = useRef(0);
+  useEffect(() => {
+    solveVersion.current++;
+    setSolutions([]);
+    setSolutionRank(0);
+    setTeamResult(null);
+    return () => solveRunRef.current?.cancel();
+  }, [axisKey, targetKey, parsed, skillSelections]);
   const displayedResult = teamResult?.team === team && teamResult.axisKey === axisKey && teamResult.parsed === parsed && teamResult.targetKey === targetKey && teamResult.skillSelections === skillSelections
     ? teamResult : null;
   const sampleComponent = resolvedAxis[0]?.component ?? parsed[0]?.damage[0];
@@ -372,18 +380,22 @@ export default function Builds() {
       ...target,
       level: enemyLevel,
       defense: enemyDefense(enemy, enemyLevel),
-      advantage: elementAdvantage(component.element, enemyElements(enemy)),
+      canBreak: enemyBreakInfo?.canBreak,
+      advantage: elementAdvantage(component.element.split('/')[0], enemyElements(enemy)),
     };
   }
 
   async function runSolve() {
     if (!axisEntries.length || !data || !hero || !team || !petMap || !skillsMap || !sampleComponent) return;
+    const version = ++solveVersion.current;
     setSolving(true);
+    setSolutions([]);
     setTeamResult(null);
     setSolveError("");
     setSolveMsg("准备中…");
     await new Promise((r) => setTimeout(r, 30));
     try {
+      if (version !== solveVersion.current) return;
       const objective = sampleComponent;
       const suggestionsFor = (isPartner: boolean) => petBuildData ? Object.fromEntries(Object.entries(petMap).flatMap(([id, pet]) => {
         const profile = petBuildData.pets[id];
@@ -422,6 +434,7 @@ export default function Builds() {
       const run = solveTeamInWorker(input, (message) => setSolveMsg(message));
       solveRunRef.current = run;
       const out = await run.promise;
+      if (version !== solveVersion.current) return;
       setTeam(out.team);
       setSolutions(out.solutions ?? []);
       setSolutionRank(1);
@@ -773,7 +786,7 @@ export default function Builds() {
                 onClick={(event) => {
                   const next = !(target.broken ?? false);
                   setTarget((t) => ({ ...t, broken: next }));
-                  if (next) showHint("全程破架势：按敌人全程处于破架势计算（吃 221/234、伤害上限，并让「破坏架势后」类增益成立）。客户端只给了架势条长度、没有每段削韧值，中间状态算不出来。", event.currentTarget);
+                  if (next) showHint(enemyBreakInfo?.canBreak === false ? "当前敌人不可破架势，不计入破架势增益。" : "全程破架势：按目标已破架势估算增伤，不模拟实际破架势时点。", event.currentTarget);
                 }}
               >
                 全程破架势

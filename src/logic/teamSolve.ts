@@ -14,7 +14,8 @@ import { elementAdvantage } from "./damage";
 import { markCoverage, type OutputAction } from "./outputObjective";
 import { evaluatePetTechnique } from "./petOutput";
 import { axisTotals, prepareAxis, openingMarks, type AxisEntry } from "./axis";
-import type { SoulessenceData, SoulChoice, SoulItem } from "./soulessence";
+import type { SoulessenceData, SoulChoice } from "./soulessence";
+import { conditionMet, detectCondition } from './conditions';
 import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./damageBatch";
@@ -135,13 +136,13 @@ export function parseTeamMods(text: string, opts?: BuffParseOptions, layers?: La
     const s = raw.trim();
     if (!s || !TEAM_SCOPE.test(s)) continue;
     if (!appliesTo(s, opts)) continue;
-    const cap = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
+    const condition = detectCondition(s);
+    if (layers && condition && !conditionMet(condition.id, layers, s).met) continue;
     const stack = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
     // 有可数触发时按实际层数；没有就沿用「至多 N 层」的独立乘区上界（只影响排序用的近似）。
     const n = layers ? estimateLayers(s, layers).layers : stack ? Number(stack[1]) : 1;
     if (!n) continue;
-    const pick = (m: RegExpMatchArray | null) =>
-      (cap ? Number(cap[1]) : Number(m?.[1] ?? 0)) * n;
+    const pick = (m: RegExpMatchArray | null) => Number(m?.[1] ?? 0) * n;
 
     const elementOver = /([火风地木冰水雷光暗])超限伤害提高\s*([\d.]+)\s*%/.exec(s);
     if (elementOver) {
@@ -405,7 +406,7 @@ export function collectTeamContext(
       if (!matched) continue;
       const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks, matched, damageElementsOf(m.heroId), memberLayerInputs[mi]);
       const merged = { ...attributes };
-      for (const [id, value] of Object.entries(soulDynamicTeam(item, marks, matched))) {
+      for (const [id, value] of Object.entries(soulDynamicTeam(item, marks, matched, m.soul.star))) {
         merged[id] = (merged[id] || 0) + value;
       }
       if (Object.keys(merged).length) {
@@ -648,7 +649,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const support = supportSetFor(data);
   const output = input.output?.actions.length ? input.output : undefined;
   const axis = input.axis?.length ? input.axis : null;
-  const battleState: LayerInput = { broken: target.broken === true, ...input.battleStates };
+  const battleState: LayerInput = { broken: target.broken === true && target.canBreak !== false, breakable: target.canBreak, ...input.battleStates };
   const mainLayers: LayerInput = axis?.length
     ? axisCastLayers(heroSkills[hero.id]?.skills ?? [], input.skillSelections?.[hero.id],
       axis.map((entry) => entry.component.category),
@@ -674,7 +675,9 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const signature = (members: TeamMemberState[]) => JSON.stringify(members.map((m) => [
     m.heroId,
     m.grade,
+    m.level,
     m.pet,
+    m.petBuild,
     m.soul ? [m.soul.id, m.soul.level, m.soul.star] : null,
     m.equipment.map((e) => (e ? [e.id, e.level, e.star, e.quality] : null)),
   ]));
@@ -708,25 +711,11 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     if (!soulData) return [];
     return Object.keys(soulData.items).map((id) => soulChoiceOf(id));
   };
-  const soulTeamValue = (item: SoulItem, h: HeroData) => {
-    const matched = soulProfessionMatches(item, PROF[h.profession] ?? null);
-    const layers = layersFromCasts(teammateCasts(heroSkills[h.id]?.skills ?? [], input.skillSelections?.[h.id]));
-    const attributes = soulTeamContribution(item, { id: "", level: item.maxLevel, star: soulData?.maxStar ?? 5 }, {}, matched, heroDamageElements(heroSkills[h.id]), layers).attributes;
-    let value = 0;
-    for (const [id, v] of Object.entries(attributes)) {
-      value += id === "2001" ? v / 10 : id === "2229" ? v / 100 : v / 100;
-    }
-    return value;
-  };
+  // 只按职业筛选队友特殊效果；印记与战斗条件必须在完整队伍中评估。
   const supportSoulsFor = (h: HeroData): (SoulChoice | null)[] => {
     if (!soulData) return [null];
-    const ranked = soulOptionsFor(h)
-      .map((c) => ({ c, v: soulTeamValue(soulData.items[c.id], h) }))
-      .filter((x) => x.v > 0)
-      .sort((a, b) => b.v - a.v)
-      .slice(0, 8)
-      .map((x) => x.c);
-    return ranked.length ? ranked : [null];
+    const choices = soulOptionsFor(h).filter(c => soulProfessionMatches(soulData.items[c.id], PROF[h.profession]));
+    return [...choices, null];
   };
   const actionScore = (damage: (d: DamageComponent) => number, marks?: Record<string, number>) =>
     output?.actions.reduce((score, action) => score + action.weight * action.parts.reduce((sum, alternatives) => {
