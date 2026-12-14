@@ -41,6 +41,7 @@ export interface DamageComponent {
   nativeAction?: string;
   nativeSkillId?: string;
   nativeElementId?: number;
+  recovery?: [number, number, number];
   /** 原始元素名用于区分强化和追击变体，不能由同类技能描述推断。 */
   nativeLabel?: string;
   /** 施放者与命中者可不同，如兰香子施放星鸣、木棺负责命中。 */

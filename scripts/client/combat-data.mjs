@@ -67,6 +67,7 @@ export function inspectBatch(batch) {
     if (!referenced.has(el)) review.push(`${el}: 无可用技能等级引用`);
     if (config.unresolved) {
       check(issues.has(el), `${el}: 未登记的未知元素`);
+      check(!config.recovery, `${el}: 未解析元素不可携带回能`);
       review.push(`${el}: 未解析，禁止按攻击计入`);
       continue;
     }
@@ -77,6 +78,8 @@ export function inspectBatch(batch) {
       : ['109002394', '109002422'].includes(el) ? 1008 : ['109002439', '109002440'].includes(el) ? 1007 : 1;
     check(gate === expectedGate && [0, 201].includes(tail), `${el}: 未映射前置或后置公式 ${gate}/${tail}`);
     check(config.params.length === 26 && config.params.every(Number.isSafeInteger), `${el}: 默认参数结构变化`);
+    check(Array.isArray(config.recovery) && config.recovery.length === 3 && config.recovery.every((n, i) =>
+      Number.isSafeInteger(n) && n >= 0 && n <= (i === 2 ? 9999 : 1000000)), `${el}: 回能三元组缺失或异常`);
     const p = config.params;
     if (gate === 101100) check(p[12] === 101003079 && p[8] === 0, `${el}: 焰火目标状态或阈值变化`);
     if (gate === 1007) check(p[9] === 109002438 && p[10] === 0, `${el}: 勇毅投枪正向条件变化`);

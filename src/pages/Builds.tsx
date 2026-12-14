@@ -1050,6 +1050,7 @@ export default function Builds() {
                 <p className="muted"><Term tip={[
                   ...energy.events.map(e => `${e.row ? `编辑轴第 ${e.row} 行` : '队友准备'} · ${e.reason} ${e.amount > 0 ? '+' : ''}${e.amount}`),
                   `按顺序尚需开场或其他来源补足 ${energy.uncovered} 点。未模拟初始值、容量、自然恢复与全部回能，不作为伤害或排名扣分。`,
+                  ...(energy.configured.beforeUltimate ? [`首次星决前的额外命中回能配置：同次施放每种元素行计一次为 ${energy.configured.beforeUltimate[0]} 点，逐击计为 ${energy.configured.beforeUltimate[1]} 点。触发间隔和恢复增幅未确认，两种估算都不计入已知到账。`] : []),
                   ...energy.uncertain.map(note => `待确认：${note}`),
                 ].join('\n')}>主控星决蓄能</Term>：施放 {energy.casts} 次，消耗 {energy.cost} 点，已知恢复 {energy.knownRecovery} 点。印记满足不代表蓄能充足。</p>
               )}
@@ -1196,6 +1197,9 @@ export default function Builds() {
                           tip=""
                           content={<>
                             {row.note && <b className="dmg-steps-note">{row.note}</b>}
+                            {row.component.recovery && !!(row.component.recovery[0] || row.component.recovery[1]) && (
+                              <p className="muted">元素 {row.component.nativeElementId} 回能配置：角色 {row.component.recovery[0] / 10000}，奇波 {row.component.recovery[1] / 10000}，间隔 {row.component.recovery[2]} 毫秒。非实测到账。</p>
+                            )}
                             {parts.map(({ result, snapshot, probability }, partIndex) => {
                               const rowStats = { ...stats, totals: snapshot.panel, bundles: [...stats.bundles, ...snapshot.bonuses] };
                               return <span key={partIndex}>

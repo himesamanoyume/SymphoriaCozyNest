@@ -85,11 +85,13 @@ it('前置公式、条件阈值、未知参数槽和星临者外观漂移必须�
   const formulas = next['hero-formulas'];
   formulas.elements['101003111'].params[12]++;
   formulas.elements['109002422'].params[12]++;
+  formulas.elements['107001147'].recovery[2] = -1;
+  formulas.elements['107003263'].recovery = [1, 2, 3];
   formulas.elements['107001081'].formulas[0] = 1007;
   formulas.overrides['10700110:12:107001081'].params[22] = 1;
   next['hero-skills']['199002'].skills[1].levels[0].description += '新增被动';
   const issues = inspectBatch(next).errors.join('\n');
-  for (const id of ['101003111', '109002422', '107001081', '未映射参数 22', '199001/199002']) expect(issues).toContain(id);
+  for (const id of ['101003111', '109002422', '107001081', '未映射参数 22', '199001/199002', '107001147: 回能三元组', '107003263: 未解析元素不可携带回能']) expect(issues).toContain(id);
 });
 
 it('请求带对应资源指纹，旧 CDN 即便返回 200 也不能让错误版本进入战斗', async () => {

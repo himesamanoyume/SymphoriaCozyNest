@@ -91,7 +91,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     const evidence = config.unresolved ? record('待确认', row.params[1] < 0 ? '未解析的负值，禁止按攻击套用' : '无有效名称或公式，隔离')
       : config.formulas[0] !== 1 || config.formulas[1] === 2053 ? record('待确认', '有条件前置或来源面板限制')
         : record('交叉核对', '仅同级倍率、元素类型与公式来源；不表示动作已接入');
-    return { key, rows: row.rows, formulas: config.formulas, ...evidence };
+    return { key, rows: row.rows, formulas: config.formulas, recovery: config.recovery, ...evidence };
   });
   return { sourceCount: sources.size, clauses, elements };
 }

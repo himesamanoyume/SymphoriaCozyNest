@@ -26,6 +26,21 @@ it('星决按完整施放扣一次，露米、附加印记和四定弦派生不�
   expect(run(axis.slice(15, 17))).toMatchObject({ cost: 0, casts: 0 });
 });
 
+it('原生角色与奇波SP分列，按两种触发假设展示，不冒充已到账或倒灌首次星决', () => {
+  const { run } = setup('107001');
+  const axis = entries(corrected);
+  const { configured, knownRecovery, uncovered } = run(axis, { 风: 4, 木: 4 });
+  expect(configured.entries[0]).toMatchObject({ row: 1, element: 107001209, role: 0.3499, pet: 1.3799, intervalMs: 9999 });
+  expect(configured.beforeUltimate).toEqual([3.9594, 6.279]);
+  expect(configured.oncePerElementCast).toBeCloseTo(3.9594 + 18 * 0.6299);
+  expect(configured.perHit).toBeCloseTo(6.279 + 30 * 0.6299);
+  expect(run(axis.map(r => ({ ...r, hits: 1 }))).configured).toEqual(configured);
+  expect(knownRecovery).toBe(0);
+  expect(uncovered).toBe(100);
+  const blocked = setup('108001');
+  expect(blocked.run(blocked.rows('01').filter(r => r.component.block === '10800101:2')).configured.entries).toEqual([]);
+});
+
 it('阿比全中才回能，合击不能补齐星鸣，星决之后的回能不倒贴此前的开销', () => {
   const { rows, run } = setup('107003');
   const echo = rows('12'), ult = rows('13');

@@ -38,6 +38,7 @@ export function compileMaple(skills: ParsedSkill[], grade: number, formulas?: He
       throw Error(`枫糖二定弦爆炸轨道不符 Lv${level}`);
     }
     burst = { ...hit, key: '19900801:combo:burst', native: true, nativeSkillId: owner, nativeElementId: burstId,
+      recovery: formulas.elements[burstId].recovery,
       name: '喵喵连击 · 二定弦爆炸', label: '二定弦爆炸 · 62.5% ×4', ratio: result.ratio, hits, hitEvidence: 'contacts',
       sourceText: '二定弦真伤按4个接触窗全中估算。无时间戳仅计首次，不预付10秒冷却后的触发。',
       formula: { id: result.evidence.formula, rows: result.evidence.rows, ratio: result.ratio, baseRatio: result.baseRatio, gradeBonusBp: result.gradeBonusBp } };

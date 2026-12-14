@@ -55,6 +55,11 @@ for (const [row, el, ...cells] of rows('element-config')) {
   if (!d.get_elementName || d.get_elementName === '<nil>' || d.get_isValidConfig !== 'true' || !ids[1]) {
     record.unresolved = true;
     if (!elements[el]) issues.push({ el, reason: 'missingNameOrFormula' });
+  } else {
+    // 无效 element-config 的其他偏移也可能无效，不能将占位行的异常整数解释为回能。
+    const sp = [integer(d.get_recoverSP), integer(d.get_petRecoverSP), integer(d.get_recoverInterval)];
+    if (sp.some(v => v < 0) || sp[0] > 1000000 || sp[1] > 1000000 || sp[2] > 9999) throw Error(`回能字段超出已知范围 ${el}: ${sp}`);
+    record.recovery = sp;
   }
   insert(elements, el, record);
   if (config.has(row)) throw Error(`重复元素来源行 ${row}: ${config.get(row)} / ${el}`);

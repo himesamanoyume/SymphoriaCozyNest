@@ -5,6 +5,8 @@ export interface ElementFormula {
   type: number;
   element: number;
   weakBreak: number;
+  /** TD 元素配置：角色SP/10000、奇波SP/10000、间隔毫秒。不等于实际到账。 */
+  recovery?: [number, number, number];
   unresolved?: boolean;
 }
 

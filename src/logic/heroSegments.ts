@@ -610,6 +610,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   const bondedChain = [101010124, 101010134, 101010125, 101010126, 101010127, 101010128];
   for (const child of children) {
     const el = child.nativeElementId!, owner = child.nativeSkillId!;
+    if ('attrs' in data && child.formula) child.recovery = data.formulas?.elements[el]?.recovery;
     const count = observedHits(owner, el, parsed.level);
     if (count) {
       child.hits = count;

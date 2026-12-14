@@ -58,7 +58,7 @@ export function compileSummons(skill: ParsedSkill, data: HeroSegmentBundle | und
       children.push({ ...fallback, key, name: partName, hits, native: true, nativeAction: name,
         label: `${partName} · ${formula.ratio}%${hits > 1 ? ` ×${hits}` : ''}`,
         legacyKey: moved ?? (oldKey && key !== oldKey ? oldKey : undefined), block: parts.length > 1 ? text.key : undefined,
-        nativeSkillId: owner, nativeElementId: elementId, nativeLabel: data.names.elements[elementId]?.[0],
+        nativeSkillId: owner, nativeElementId: elementId, recovery: config.recovery, nativeLabel: data.names.elements[elementId]?.[0],
         hitEvidence: rule.evidence ?? 'label', ratio: formula.ratio, formula: { id: formula.evidence.formula,
           rows: formula.evidence.rows, ratio: formula.ratio, baseRatio: formula.baseRatio, gradeBonusBp: formula.gradeBonusBp } });
     }

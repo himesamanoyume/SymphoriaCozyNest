@@ -13,7 +13,17 @@ export interface EnergyEntry {
   reason: string;
   amount: number;
 }
+interface ConfiguredRecovery {
+  row: number;
+  element: number;
+  hits: number;
+  role: number;
+  pet: number;
+  intervalMs: number;
+}
 export interface EnergyReport extends EnergyLedger {
+  /** 原生 SP 参数独立于正文收支。没有逐击时间时仅给出两个明示口径，不推断实际触发次数。 */
+  configured: { entries: ConfiguredRecovery[]; oncePerElementCast: number; perHit: number; beforeUltimate?: [number, number] };
   supports: (EnergyLedger & { member: number; heroId: string })[];
 }
 interface EnergyLedger {
@@ -93,6 +103,9 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     if (skill === '10800222' && actor.grade >= 2) uncertain.add('活力之灵首次治疗时点及当时主控归属');
   }
   const sequence = castSequence(ledger.rows.map(r => r.component));
+  const entries: ConfiguredRecovery[] = [];
+  const recovered = new Set<string>();
+  let once = 0, every = 0, beforeUltimate: [number, number] | undefined;
   const completed = new Set<number>();
   const echoParts = new Map<number, Set<number>>();
   let healSoulUsed = false, glow = false, abbyRecovered = false, summerRecovered = false;
@@ -107,9 +120,18 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       continue;
     }
     if (start && action === '星决技') {
+      beforeUltimate ??= [once / 10000, every / 10000];
       const source = skills.find(s => s.id === skill && s.kind === '星决技');
       const amount = source && selectedSkillLevel(source, levels)?.energyCost;
       ultimate(line, skill, amount);
+    }
+    if (!summon && d.nativeElementId && d.recovery && (d.recovery[0] || d.recovery[1])) {
+      const [role, pet, intervalMs] = d.recovery;
+      const key = `${cast}:${d.nativeElementId}`;
+      if (!recovered.has(key)) once += role;
+      recovered.add(key);
+      every += role * d.hits;
+      entries.push({ row: line, element: d.nativeElementId, hits: d.hits, role: role / 10000, pet: pet / 10000, intervalMs });
     }
     if (start && effect === '1901150' && main.soul && (
       (action === '星决技' && (skill === '10700213' || skill === '11200213')) || (action === '星鸣技' && skill === '11200212'))) {
@@ -166,5 +188,5 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   }
   const supports = team.flatMap(({ heroId }, member) => !heroId || member === mainIndex || !plan?.steps?.some(s => s.member === member)
     ? [] : [{ member, heroId, ...accounts[member].report() }]);
-  return { ...report(), supports };
+  return { ...report(), supports, configured: { entries, oncePerElementCast: once / 10000, perHit: every / 10000, beforeUltimate } };
 }
