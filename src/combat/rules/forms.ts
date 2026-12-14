@@ -4,7 +4,7 @@ import { actionOf, castSequence } from '../engine/timeline';
 import { markCost } from './marks';
 
 type Casts = ReturnType<typeof castSequence>;
-type RuleFactory = (grade: number, casts: Casts) => FormRule;
+type RuleFactory = (grade: number, casts: Casts, entries: readonly AxisEntry[]) => FormRule;
 
 function addMark(action: HeroAction, element: string, count: number) {
   const row = action.row;
@@ -174,7 +174,36 @@ const radiance: RuleFactory = (_, casts) => {
   };
 };
 
-const rules: Record<string, RuleFactory> = { '108001': ignite, '101010': bond, '109002': courage, '109001': radiance };
+const shield: RuleFactory = (_, casts, entries) => {
+  // 老轴通常把星鸣的产地手填在首段。移到最后一击（若紧跟付款则在扣费后），不改存档。
+  const later = new Set<number>();
+  for (const [i, e] of entries.entries()) if (e.component.nativeElementId === 108005129) {
+    later.add(entries[i + 1]?.component.mark?.skillId === '10800512' ? i + 1 : i);
+  }
+  let protectedBySkill = false, lastHit = -1;
+  return {
+    before(action) {
+      const d = action.row.component, { cast } = casts[action.parent];
+      if ((d.nativeSkillId === '10800512' || d.mark?.skillId === '10800512') && action.row.produce['地']) {
+        const produce = { ...action.row.produce };
+        delete produce['地'];
+        action.row = { ...action.row, produce };
+      }
+      if (later.has(action.parent)) action.afterCast = { 地: 1 };
+      if (d.mark?.skillId === '10800512') {
+        if (!protectedBySkill || lastHit !== cast || !later.has(action.parent)) action.blocked = '需要卡塔露技能护盾且紧跟星鸣最后一击，每次限一次';
+        return;
+      }
+      if (d.nativeElementId === 108005129) lastHit = cast;
+      if (d.nativeElementId === 108005104 || d.nativeElementId === 108005157 || (d.key.startsWith('10800513:') && casts[action.parent].start)) {
+        protectedBySkill = true;
+        action.note = '获得卡塔露技能护盾，按未破裂且未过期估算。';
+      }
+    },
+  };
+};
+
+const rules: Record<string, RuleFactory> = { '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield };
 export function createFormRule(hero: string, grade: number, entries: readonly AxisEntry[]): FormRule | undefined {
-  return rules[hero]?.(grade, castSequence(entries.map(e => e.component)));
+  return rules[hero]?.(grade, castSequence(entries.map(e => e.component)), entries);
 }

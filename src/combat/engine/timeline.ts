@@ -141,15 +141,15 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const action = actionOf(component);
     const scopedAction = component.type === 'normal' && !summon ? action : '';
     const skill = component.mark?.skillId ?? component.key.split(':')[0];
-    if (row.blocked) return [];
-    const signal = row.signal;
-    if (start) {
+    // 不能直接跳过整行：本体产出可能排在可选消费之后，即使没有付款也要到账。
+    const signal = row.skipped ? undefined : row.signal;
+    if (start && !row.skipped) {
       const target = action === '星携技' ? (skill.endsWith('22') ? 'leave' : 'enter') : undefined;
       battle.dispatch({ kind: 'cast', actor, cast, action, skill, target, inventory: resources.before });
       if (skill === '11200212' && action === '星鸣技') battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
       // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。
       if (skill === '11200213' && action === '星决技') battle.uncertain.add('11200213:healTime');
-      if (skill === '10800513') battle.dispatch({ kind: 'shield', actor, skill, cast, action, target: actor });
+      if (skill === '10800513') battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
       if (action === '普攻' && (component.nativeAction === '强化普攻' || component.nativeLabel?.includes('爆发普攻'))) {
         battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
@@ -181,6 +181,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     // 只认有原生标识的末击。玩家把轴截在中间段，不能据此判定最后一击命中。
     if (!row.skipped && component.type === 'normal' && !summon) {
+      if (component.nativeElementId === 108005104 || component.nativeElementId === 108005157) {
+        battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
+      }
       if (component.nativeElementId === 101003110 || component.nativeElementId === 101003111) {
         battle.dispatch({ kind: 'detonate', actor, cast, skill, action });
       }

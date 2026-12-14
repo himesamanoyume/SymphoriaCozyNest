@@ -58,6 +58,8 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
 export function suggestedProduction(skill: ParsedSkill, component: DamageComponent, previous: DamageComponent[]) {
   if (component.mark || component.markParent || component.secondary) return {};
   if (skill.id === '19900812') return actionOf(component) === '星鸣技' ? { 光: 1 } : {};
+  // 星鸣末击先付费，随后产地，由角色规则处理，不能在第一组预付。
+  if (skill.id === '10800512') return {};
   if (skill.id === '10800213') return component.key === '10800213:1' ? { 冰: 1 } : {};
   if (component.summon && !component.summonCast) return {};
   if (skill.kind === '普攻') {

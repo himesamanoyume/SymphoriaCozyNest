@@ -86,6 +86,28 @@ it('末音璀璨必须来自反击或对应追击，实付才恢复蓄能并加�
   expect(run([...group('21:0'), chase]).axisResult.rows.at(-1)?.blocked).toBeTruthy();
 });
 
+it('卡塔露星鸣末段有护盾才允许付款，自己的地印记后到账，空库存、失败或重复付款不触发易伤', () => {
+  const { run, group, row } = setup('108005', 6);
+  const echo = group('12:0'), mark = row('12:mark:地'), shield = group('13:0');
+  echo[0].produce = { 地: 1 };
+  const unshielded = run([...echo, mark]).axisResult;
+  expect(unshielded.paid).toEqual({});
+  expect(unshielded.gained).toEqual({ 地: 1 });
+  expect(unshielded.final!.mods.vulnerability).toBeUndefined();
+  const empty = run([...shield, ...echo, mark]).axisResult;
+  expect(empty.rows.at(-1)?.before['地'] ?? 0).toBe(0);
+  expect(empty.gained).toEqual({ 地: 1 });
+  expect(empty.paid).toEqual({});
+  shield[0].produce = { 地: 1 };
+  const good = run([...shield, ...echo, mark, mark]).axisResult;
+  expect(good.paid).toEqual({ 地: 1 });
+  expect(good.gained).toEqual({ 地: 2 });
+  expect(good.final!.mods.vulnerability).toBe(20);
+  expect(good.rows.at(-1)?.blocked).toBeTruthy();
+  expect(run([...shield, echo[0], mark]).axisResult.paid).toEqual({});
+  expect(echo[0].produce).toEqual({ 地: 1 });
+});
+
 it('夏儿星鸣末段后加攻，勇毅消耗一次，不因投枪分组或目标数重复恢复', () => {
   const { run, group, row } = setup('109002', 4);
   const echo = group('12:0'), spear = group('01:3');

@@ -6,6 +6,8 @@ import type { SupportAction, SupportPlan, SupportStep } from '../optimizer/suppo
 export interface PreparationPolicy {
   pickups?: number;
   chases?: number;
+  /** 常规顺序可作对照。默认比较一次入场内可执行的替代顺序，不循环刷新技能。 */
+  alternate?: boolean;
 }
 export interface SeedReceipt {
   item: '灵木之种' | '蝶生之种';
@@ -47,6 +49,50 @@ export function preparation(member: number, grade: number, policy: PreparationPo
   };
 }
 
+/** 每个队友保留常规顺序；只允许一次入场内有正文支持的额外操作。行动与支付一起参与比较。 */
+export function actionRoutes(base: SupportAction[], policy: PreparationPolicy): SupportAction[][] {
+  const routes = [base];
+  if (policy.alternate === false) return routes;
+  const echo = base.findIndex(a => a.cast?.skill.endsWith('12'));
+  const ultimate = base.findIndex(a => a.cast?.skill.endsWith('13'));
+  if (echo < 0 || ultimate !== echo + 1) return routes;
+  const { member, skill } = base[echo].cast!;
+  const prefix = base.slice(0, echo), tail = base.slice(ultimate + 1);
+  const before = base[echo], ult = base[ultimate];
+  if (skill === '10800512' && ult.cast?.skill === '10800513') {
+    // 星决先取得护盾与地印记；星鸣最后一击可支付，星鸣自己的地印记在其后到账。
+    routes.push([...prefix, ult, { ...before, gains: {}, after: before.gains,
+      choice: { member, skill, options: { 火: 1, 地: 1 } } }, ...tail]);
+  }
+  if (skill === '19900812' && ult.cast?.skill === '19900813') {
+    // 先星决取得连击，再星鸣首段。允许不接第二段，不能把首段再算成一次命中。
+    routes.push([...prefix, ult, before, ...tail], [...prefix, ult, before,
+      { cast: { member, skill, extension: 'mapleFollow' }, gains: { 光: 1 } }, ...tail]);
+  }
+  if (skill === '19900312' && ult.cast?.skill === '19900313') {
+    // 诺诺星鸣与星决各有一个派生窗口。命中必付一地，不能无印记刷被动。
+    const charged: SupportAction = { cast: { member, skill: '19900301', extension: 'charged' }, gains: {},
+      choice: { member, skill: '19900301', required: true, options: { 地: 1 } } };
+    routes.push([...prefix, before, charged, ult, ...tail], [...prefix, before, ult, charged, ...tail],
+      [...prefix, before, charged, ult, charged, ...tail]);
+  }
+  return routes;
+}
+
+/** 按获选步骤重建来源，避免面板、准备套装与印记账各自猜一个施放顺序。 */
+export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): PlannedCast[] {
+  if (!steps?.some(s => s.extension || s.skill === '10800512' || s.skill === '19900812')) return base;
+  return steps.flatMap<PlannedCast>(step => {
+    if (step.extension === 'charged') return [{ id: step.skill, kind: '重击', title: '咻咻嘿咻 · 第三段蓄力', times: 1,
+      text: '施放重击第三段蓄力，命中消耗1枚地印记，造成1次超限伤害。', produces: {} }];
+    const found = base.find(c => c.id === step.skill);
+    if (!found) return [];
+    if (step.extension === 'mapleFollow') return [{ ...found, title: `${found.title} · 第二段`, times: 1,
+      produces: { 光: 1 }, text: '星鸣技第二段攻击，全队伤害提高5%，获得1枚光印记。' }];
+    return [found];
+  });
+}
+
 export function pickupFacts(steps: readonly SupportStep[]) {
   const picked: Record<string, number> = {};
   let energy = 0, heals = 0;
@@ -62,7 +108,14 @@ export function pickupFacts(steps: readonly SupportStep[]) {
 /** 当前目标不计队友直伤，未赋予额外时间成本。把推荐所需的操作说清楚，而非称为自动触发。 */
 export function preparationNotes(plan: SupportPlan): string[] {
   const notes: string[] = [];
-  for (const step of plan.steps ?? []) {
+  const steps = plan.steps ?? [];
+  for (const [i, step] of steps.entries()) {
+    const previous = steps[i - 1];
+    if (step.skill === '10800512' && previous?.skill === '10800513') notes.push('卡塔露先星决获得护盾，再星鸣，最后一击后才获得星鸣的地印记。');
+    if (step.skill === '10800522') notes.push('卡塔露离场时按星决护盾仍存在估算。');
+    if (step.skill === '19900812' && previous?.skill === '19900813') notes.push('枫糖先星决获得喵喵连击，再施放星鸣第一段。');
+    if (step.extension === 'mapleFollow') notes.push('枫糖在10秒内接星鸣第二段。');
+    if (step.extension === 'charged') notes.push(`诺诺${previous?.skill === '19900312' ? '星鸣' : '星决'}后接第三段蓄力重击。`);
     for (const seed of step.seeds ?? []) if (seed.picked) {
       const source = step.skill === '10700212' ? '星鸣命中' : '星决施放';
       notes.push(`米砂${source}后拾取${seed.picked}颗${seed.item}。`);

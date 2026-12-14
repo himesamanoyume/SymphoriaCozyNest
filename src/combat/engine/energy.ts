@@ -57,7 +57,12 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   for (const [index, row] of ledger.rows.entries()) {
     const d = row.component, action = actionOf(d), { start, cast, summon } = sequence[index];
     const skill = d.key.split(':')[0], line = (row.parent ?? index) + 1;
-    if (row.skipped) continue;
+    if (row.skipped) {
+      if (effect === '1901020' && main.soul) for (const el of Object.keys(row.resources?.gained ?? {})) {
+        record(line, effect, valuesFor(effect, main.soul.star)[0], `本体获得${el}印记`);
+      }
+      continue;
+    }
     if (start && action === '星决技') {
       const source = skills.find(s => s.id === skill && s.kind === '星决技');
       const amount = source && selectedSkillLevel(source, levels)?.energyCost;

@@ -141,7 +141,8 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
       case '10800213': grant(['水', '冰'].map(element => ({ ...spend, element })), { attributes: { 7: pct(/全队暴击率提高([\d.]+)%/) * 100 } }, 24); break;
       case '10800313': grant(cast, { attributes: { 58: 2000 } }, 24); break;
       case '10800361': grant({ kind: 'cast', skill: '10800312', action: '星鸣技' }, { attributes: { 1001: 1000 } }, 24); break;
-      case '10800512': grant(spend, { vulnerability: 10 }, 24, 1, 1, { previous: { kind: 'shield', skill: '10800513' } }); break;
+      case '10800512': grant(spend, { vulnerability: grade >= 6 ? 20 : 10 }, 24, 1, 1, { previous: { kind: 'shield', actor: 'main', action: '卡塔露护盾' } }); break;
+      case '10800561': if (grade >= 2) grant({ kind: 'shield', action: '卡塔露护盾' }, { attributes: { 21: 1000 } }, undefined); break;
       case '11100112': grant({ ...hit, action: '星鸣技' }, { breakDamage: 15 }, 15); break;
       case '11100113': if (grade >= 4) grant(hit, { vulnerability: 15 }, 24); break;
       case '11100161': grant({ kind: 'chase' }, { attributes: { 8: 800 } }, 24, 6); break;
@@ -177,4 +178,4 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
 }
 
 /** 已由事件接管的自身效果不能再由预览文本预付。 */
-export const dynamicSelfSkills = new Set(['10100361', '10100861', '10101061', '10300261', '10700161', '10800113', '10800161', '10800313', '10800361', '10900161', '10900261', '19900812', '19900813', '19900861']);
+export const dynamicSelfSkills = new Set(['10100361', '10100861', '10101061', '10300261', '10700161', '10800113', '10800161', '10800313', '10800361', '10800512', '10800561', '10900161', '10900261', '19900812', '19900813', '19900861']);

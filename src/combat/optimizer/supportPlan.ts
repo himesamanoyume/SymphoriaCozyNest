@@ -7,6 +7,8 @@ interface SupportCast {
   skill: string;
   seeds?: SeedReceipt[];
   chase?: number;
+  /** 有限准备路径上的附加动作，不改变原技能 ID 和施放次数。 */
+  extension?: 'mapleFollow' | 'charged';
 }
 export interface SupportAction {
   cast?: SupportCast;
@@ -20,6 +22,9 @@ export interface SupportChoice {
   skill: string;
   options: Quantities;
   partial?: boolean;
+  /** 只有逐枚可选的消费允许主动少付；「消耗单属性的全部」仍按库存与上限取小。 */
+  variable?: boolean;
+  required?: boolean;
   independent?: boolean;
 }
 export interface SupportPayment {
@@ -49,15 +54,18 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
       const branches: SupportPlan[] = [{ opening, payments: plan.payments }];
       if (choice) for (const [element, maximum] of Object.entries(choice.options)) {
         const have = opening[element] ?? 0;
-        const count = choice.partial ? Math.min(have, maximum) : maximum;
-        if (count <= 0 || have < count) continue;
-        const payment = { member: choice.member, skill: choice.skill, element, count };
-        // 「与」在已有分支上继续展开；「或」始终只从未付款分支选择一种。
+        const limit = choice.partial ? Math.min(have, maximum) : maximum;
+        if (limit <= 0 || have < limit) continue;
+        // 同一种元素的档位都从相同起点展开，不可把花一枚和花两枚串起来。
         const bases = choice.independent ? [...branches] : [branches[0]];
-        for (const branch of bases) branches.push({
-          opening: { ...branch.opening, [element]: have - count }, payments: [...branch.payments, payment],
-        });
+        for (let count = choice.variable ? 1 : limit; count <= limit; count++) {
+          const payment = { member: choice.member, skill: choice.skill, element, count };
+          for (const branch of bases) branches.push({
+            opening: { ...branch.opening, [element]: have - count }, payments: [...branch.payments, payment],
+          });
+        }
       }
+      if (choice?.required) branches.shift();
       for (const branch of branches) {
         const late = after && transact(branch.opening, {}, after, MARK_CAP);
         if (late) branch.opening = late.after;

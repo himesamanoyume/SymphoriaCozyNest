@@ -66,7 +66,8 @@ export function gradedCasts(plan: PlannedCast[], grade: number): PlannedCast[] {
 
 /** 默认准备不包含普攻、派生重击和可选的第二段星鸣。条件消耗仅解锁本次技能的条款。 */
 export function supportSkillText(id: string, text: string, paid: boolean, casts: readonly PlannedCast[]) {
-  if (['10100361', '10100761', '19900361', '19900861'].includes(id)) return '';
+  if (['10100361', '10100761', '19900361', '19900861', '10800522'].includes(id)) return '';
+  if (id === '10800512' && !paid) return '';
   if (id === '10800261' && !casts.some(c => c.id === '10800222')) return '';
   if (id === '19900161' && !casts.some(c => c.id === '19900112')) return '';
   if (id === '10800361' && !casts.some(c => c.id === '10800312')) return '';
@@ -108,10 +109,13 @@ export function supportGrades(hero: HeroData, grade: number, casts: readonly { i
     if (rule.grade > grade || !casts.some(cast => cast.id === rule.skill)) continue;
     const source = hero.grades.find(g => g.grade === rule.grade);
     if (!source) continue;
-    const paid = payments.filter(p => p.skill === rule.skill || (rule.skill === '11100113' && p.skill === '11100101'));
+    const paid = payments.filter(p => p.skill === rule.skill || (rule.skill === '11100113' && p.skill === '11100101')
+      || (rule.skill === '19900313' && p.skill === '19900301'));
     if (rule.needs === 'payment' ? !paid.length : rule.needs && !facts.kit?.[rule.needs]) continue;
     if (rule.skill === '10100313' && !casts.some(c => c.id === '10100312')) continue;
     const bonus = { ...rule, source };
+    if (rule.skill === '19900313') bonus.attributes = { 1001: Math.min(3, paid.length) * 500 };
+    if (rule.skill === '19900812') bonus.attributes = { 1229: 600 * Math.min(2, casts.filter(c => c.id === rule.skill).length) };
     if (rule.skill === '11100113' && rule.grade === 6) {
       // 星决支付两枚只打一击；两次独立追击付费则各打一击，分元素计层。
       const vulnerabilityElement: Record<string, number> = {};

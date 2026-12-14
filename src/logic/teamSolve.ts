@@ -30,7 +30,7 @@ import { energyReport, type EnergyReport } from '../combat/engine/energy';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { coffinBonus, scaleSupport, supportGrades, gradedCasts, supportSkillText } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
-import { pickupFacts, preparation, type PreparationPolicy } from '../combat/rules/preparation';
+import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
   appliesTo,
@@ -258,7 +258,8 @@ export function collectTeamContext(
   const plans = team.map((member, i) => {
     if (i === mainIndex) return [];
     const skills = heroSkills[member.heroId]?.skills ?? [], levels = skillSelections[member.heroId];
-    return support ? gradedCasts(supportCasts(skills, levels), member.grade) : teammateCasts(skills, levels);
+    return support ? replayCasts(gradedCasts(supportCasts(skills, levels), member.grade), support.steps?.filter(step => step.member === i))
+      : teammateCasts(skills, levels);
   });
   const gear: AxisSource[][] = team.map(() => []);
   const memberLayerInputs: LayerInput[] = plans.map((plan, i) => {
@@ -338,6 +339,32 @@ export function collectTeamContext(
       mergeMarks(cast.text, `${tag} · ${hs.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
     }
     const supportHero = mi !== mainIndex ? data.heroes.find(h => h.id === m.heroId) : undefined;
+    if (supportHero && support?.steps) {
+      const casts = plans[mi];
+      const from = (skill: string) => casts.findIndex(c => c.id === skill);
+      const granted = (skill: string, label: string, attributes: Record<string, number>, detail: string, stacks = 1) =>
+        bundles.push({ name: `${tag} · ${hs.name} · ${label}`, sourceId: skill, member: mi, stacks, attributes, white: false, detail });
+      if (m.heroId === '108005' && from('10800513') >= 0 && from('10800522') > from('10800513')) {
+        // 星携读取来源面板；六定弦改为基础防御。仅计来源常驻面板，不将受益者或后手队友的增益倒灌。
+        const carrier = computeStats(data, supportHero, { ...m, favorability: 1 }, [], soulData, damageElementsOf(m.heroId), { eventAxis: true });
+        const upgraded = m.grade >= 6;
+        const defense = (upgraded ? carrier.whiteTotals : carrier.totals)['3'];
+        granted('10800522', '不屈者', { 2001: defense * (upgraded ? 0.4 : 0.2) },
+          `星决护盾存在时离场。按卡塔露${upgraded ? '基础' : '常驻面板'}防御力 ${defense.toFixed(2)} × ${upgraded ? 40 : 20}% 估算，持续24秒。`);
+      }
+      if (m.heroId === '199008' && from('19900813') >= 0 && from('19900812') > from('19900813')) {
+        const count = casts.filter(c => c.id === '19900812').length;
+        granted('19900861', '喵呜斗志', { 55: 600 * count, 59: 600 * count }, '星决后已有喵喵连击，按实际施放的星鸣段数各叠一次。', count);
+        if (count > 1) granted('19900812', '闪亮旋风 · 第二段', { 21: 500 }, '额外施放第二段，全队伤害提高5%。');
+      }
+      if (m.heroId === '199003' && from('19900301') >= 0) {
+        granted('19900361', '铛铛铛', { 1001: 1500 }, '第三段蓄力重击命中，全队攻击力提高15%，重复命中只刷新。');
+        const count = support.payments.filter(p => p.member === mi && p.skill === '19900301').length;
+        const value = Math.min(count * 10, Math.max(0, 60 - (mods.breakNonOverload ?? 0)));
+        if (value) mergeMods({ breakNonOverload: value }, `${tag} · 诺诺 · 蓄力重击`, '每实付一枚地印记叠一层趁胜追击。',
+          { member: mi, sourceId: '19900301', stacks: value / 10 });
+      }
+    }
     if (supportHero && m.grade > 0) {
       for (const bonus of supportGrades(supportHero, m.grade, plans[mi], memberLayers, support?.payments.filter(p => p.member === mi))) {
         const name = `${tag} · ${supportHero.name} · 定弦 ${bonus.grade} ${bonus.source.name}`;
@@ -398,6 +425,7 @@ export function collectTeamContext(
       }
       // 阿比的命中易伤与每枚印记的趁胜追击是两条独立规则。
       const vulnerability = planned && s.id === '19900161' && m.grade >= 4 ? 20
+        : planned && s.id === '10800512' && payment ? (m.grade >= 6 ? 20 : 10)
         : claim || pursuit ? parseVulnerability(desc, pursuit ? 1 : estimateLayers(desc, memberLayers).layers) : 0;
       if (vulnerability) {
         mods.vulnerability = (mods.vulnerability ?? 0) + vulnerability;
@@ -533,12 +561,12 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
         for (const [el, n] of Object.entries(cast.produces)) initial[el] = (initial[el] ?? 0) + n;
       }
     }
-    const actions = team.flatMap((member, index) => {
+    const routes = team.flatMap((member, index) => {
       if (!member.heroId || index === mainIndex) return [];
       const skills = heroSkills[member.heroId]?.skills ?? [], selected = levels[member.heroId];
       const chase = skills.find(s => s.id === '11100101');
       const prepare = preparation(index, member.grade, policy, chase && selectedSkillLevel(chase, selected)?.description || '');
-      return gradedCasts(supportCasts(skills, selected), member.grade).flatMap(cast => {
+      const actions = gradedCasts(supportCasts(skills, selected), member.grade).flatMap(cast => {
         const id = cast.id ?? '';
         // 璐璐卡的冰印记在召唤物降临时才获得。卡塔露的星鸣在星决护盾之前，不预支护盾。
         const later = id === '10800213';
@@ -550,11 +578,15 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
         return prepare(cast, {
           cast: { member: index, skill: id }, gains: later ? {} : cast.produces, after: later ? cast.produces : undefined,
           choice: Object.keys(options).length ? { member: index, skill: id, options,
-            partial: /消耗至多/.test(cast.text), independent: /消耗[^。；，\n]*印记与/.test(cast.text) } : undefined,
+            partial: /消耗至多/.test(cast.text), variable: /消耗至多/.test(cast.text) && !cast.text.includes('单属性的全部'),
+            independent: /消耗[^。；，\n]*印记与/.test(cast.text) } : undefined,
         });
       });
+      return [actionRoutes(actions, policy)];
     });
-    const plans = reserveForMain(supportPlans(initial, actions), opening => {
+    const combinations = routes.reduce<typeof routes[number]>((prefixes, options) =>
+      prefixes.flatMap(prefix => options.map(option => [...prefix, ...option])), [[]]);
+    const plans = reserveForMain(combinations.flatMap(route => supportPlans(initial, route)), opening => {
       const id = `${main.heroId}:${main.grade}:${JSON.stringify(opening)}`;
       if (!coverage.has(id)) {
         coverage.set(id, mainLedger(axis, opening, main.heroId, main.grade).coverage);

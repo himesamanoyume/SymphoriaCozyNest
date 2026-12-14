@@ -16,6 +16,8 @@ export interface HeroAction {
   derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '连击爆炸';
   blocked?: string;
   windGained?: boolean;
+  /** 本体完成后的无条件产出，后接可选消费时仍然生效。 */
+  afterCast?: Record<string, number>;
   signal?: ActionSignal;
   note?: string;
 }

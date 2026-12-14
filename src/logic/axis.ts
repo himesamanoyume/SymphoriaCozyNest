@@ -365,6 +365,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     const parentCount = markParent ? parents.get(markParent)?.shift() : undefined;
     if ((markParent && !parentCount) || (mark && !Object.entries(cost).some(([el, n]) =>
       n > 0 && (available[el] ?? 0) >= (mark.partial ? 1 : n)))) gains = {};
+    if (action.afterCast) gains = { ...gains, ...action.afterCast };
     add(production, gains);
     const resources = transact(available, cost, gains, MARK_CAP, !!mark && !mark.partial);
     available = resources.after;
