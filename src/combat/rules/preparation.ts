@@ -6,6 +6,8 @@ import type { SupportAction, SupportPlan, SupportStep } from '../optimizer/suppo
 export interface PreparationPolicy {
   pickups?: number;
   chases?: number;
+  /** 对照星决的「至多获得」窗口，未指定按全中上限。只影响支援，不改写玩家输出轴。 */
+  ultimateMarks?: number;
   /** 常规顺序可作对照。默认比较一次入场内可执行的替代顺序，不循环刷新技能。 */
   alternate?: boolean;
   /** false 仅作不让主控奇波付款的对照。 */
@@ -34,6 +36,11 @@ export function preparation(member: number, grade: number, policy: PreparationPo
   return (cast: PlannedCast, action: SupportAction): SupportAction[] => {
     const source = action.cast;
     if (!source) return [action];
+    if (cast.id === '10100313' || cast.id === '10200113') {
+      const element = cast.id === '10100313' ? '火' : '风';
+      const ultimateMarks = budget(policy.ultimateMarks, cast.produces[element] ?? 0);
+      return [{ ...action, cast: { ...source, ultimateMarks }, gains: ultimateMarks ? { [element]: ultimateMarks } : {} }];
+    }
     if (cast.id === '10700212' && cast.text.includes('生成4个「灵木之种」')) {
       return [{ ...action, cast: { ...source, seeds: [seeds('灵木之种', 4)] } }];
     }
@@ -104,7 +111,7 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
 
 /** 按获选步骤重建来源，避免面板、准备套装与印记账各自猜一个施放顺序。 */
 export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): PlannedCast[] {
-  if (!steps?.some(s => s.extension || s.copy || s.skill === '10800512' || s.skill === '19900812')) return base;
+  if (!steps?.some(s => s.extension || s.copy || s.ultimateMarks !== undefined || s.skill === '10800512' || s.skill === '19900812')) return base;
   return steps.flatMap<PlannedCast>((step, index) => {
     if (step.extension === 'basicChain') return [{ id: step.skill, kind: '普攻', title: '芃式截拳 · 四段', times: 4,
       text: '施放四段普攻，第四段命中后长按派生重击。', produces: {} }];
@@ -120,6 +127,10 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
       text: '施放重击第三段蓄力，命中消耗1枚地印记，造成1次超限伤害。', produces: {} }];
     const found = base.find(c => c.id === step.skill);
     if (!found) return [];
+    if (step.ultimateMarks !== undefined) {
+      const element = step.skill === '10100313' ? '火' : '风';
+      return [{ ...found, produces: step.ultimateMarks ? { [element]: step.ultimateMarks } : {} }];
+    }
     if (steps[index - 1]?.extension === 'enhanceEcho' && step.skill === '10100712') return [{ ...found, produces: { 地: 2 } }];
     if (step.copy) return [{ ...found, produces: step.gained }];
     if (step.extension === 'mapleFollow') return [{ ...found, title: `${found.title} · 第二段`, times: 1,
@@ -156,7 +167,8 @@ export function preparationNotes(plan: SupportPlan): string[] {
     }
     if (step.skill === '10100313' || step.skill === '10200113') {
       const fire = step.skill === '10100313', element = fire ? '火' : '风';
-      notes.push(`${fire ? '寒悠悠' : '莉莉'}星决按全中取得上限3枚${element}印记估算，实际入账${step.gained[element] ?? 0}枚。`);
+      const assumption = step.ultimateMarks === 3 ? '全中取得上限3' : `对照产出${step.ultimateMarks ?? 0}`;
+      notes.push(`${fire ? '寒悠悠' : '莉莉'}星决按${assumption}枚${element}印记估算，实际入账${step.gained[element] ?? 0}枚。`);
     }
     if (step.skill === '10800512' && previous?.skill === '10800513') notes.push('卡塔露先星决获得护盾，再星鸣，最后一击后才获得星鸣的地印记。');
     if (step.skill === '10800522') notes.push('卡塔露离场时按星决护盾仍存在估算。');

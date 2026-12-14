@@ -34,6 +34,20 @@ it('莉莉和寒悠悠完整星决按上限建议一次，截断不预支，支�
   }
 });
 
+it('星决产印对照只影响支援，0至3枚分别进入实际库存、供给明细与主控预选', () => {
+  const { input, group } = setup('111001');
+  const axis = [{ ...group('普攻')[0], consume: { 风: 4 } }];
+  const team = [member('111001'), member('102001')];
+  for (const ultimateMarks of [0, 1, 2, 3, 10]) {
+    const result = teamReplay({ ...input, axis, preparation: { ultimateMarks } })(team);
+    const expected = 1 + Math.min(3, ultimateMarks);
+    expect(result.ctx.marks).toEqual({ 风: expected });
+    expect(result.opening).toEqual({ 风: expected });
+    expect(result.coverage).toBe(expected / 4);
+    expect(preparationNotes(result.ctx.support!).join('')).toContain(`入账${expected - 1}枚`);
+  }
+});
+
 it('意志由星鸣或星决刷新，合击和极限反击不触发，定弦只在反击时给一份增益', () => {
   for (const grade of [0, 1, 2, 4, 6]) {
     const { group, replay } = setup('102001', grade);

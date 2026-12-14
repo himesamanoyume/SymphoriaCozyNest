@@ -5,6 +5,7 @@ import { data, entries, heroes, read } from '../test/combat/fixtures/data';
 import { corrected } from '../test/combat/fixtures/symphoria';
 import { DEFAULT_TARGET, elementAdvantage } from '../src/logic/damage';
 import { teamReplay } from '../src/combat/replayTeam';
+import { compareObjective } from '../src/combat/optimizer/pairs';
 import { preparationNotes } from '../src/combat/rules/preparation';
 import { enemyDefense, enemyElements, type Enemy } from '../src/logic/loadout';
 import { computeStats, emptyBuild } from '../src/logic/stats';
@@ -68,8 +69,17 @@ async function benchmark(axis: typeof sample) {
       const { score, coverage, ctx, opening } = teamReplay({ ...input, preparation })(out.team);
       return { ...preparation, score, coverage, opening, paid: ctx.support?.payments };
     });
+  // 莉莉与寒悠悠星决只明示上限；对已入榜的每个有序队伍重选支付路线，不冒充全池重新搜索。
+  const sensitivity = [0, 1, 2, 3].map(ultimateMarks => {
+    const check = teamReplay({ ...input, preparation: { ultimateMarks } });
+    const actual = check(out.team);
+    const best = out.search.lineups.map(record => ({ team: record.team.map(m => m.heroId), result: check(record.team) }))
+      .sort((a, b) => compareObjective(b.result, a.result))[0];
+    return { ultimateMarks, score: actual.score, coverage: actual.coverage, opening: actual.opening, paid: actual.ctx.support?.payments,
+      bestTeam: best.team, bestScore: best.result.score, bestCoverage: best.result.coverage };
+  });
   console.log(JSON.stringify({
-    axis: 'corrected', ms, peakMiB, evaluated: out.evaluated, replays: candidates.length,
+    axis: 'corrected', ms, peakMiB, evaluated: out.evaluated, replays: candidates.length, sensitivity,
     plan: preparationNotes(replay(out.team).ctx.support!), energy: out.energy && { ...out.energy,
       configured: { ...out.energy.configured, entries: out.energy.configured.entries.length } }, scenarios,
     score: out.score, hero: out.heroScore, pet: out.petScore, coverage: out.coverage,

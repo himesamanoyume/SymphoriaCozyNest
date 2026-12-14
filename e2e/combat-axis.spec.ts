@@ -15,7 +15,8 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   await expect(heading).toContainText(best);
   await expect(page.getByText(/米砂星鸣命中后拾取4颗灵木之种/)).toBeVisible();
   await expect(page.getByText(/消耗 100 点，已知恢复 4 点/)).toBeVisible();
-  await expect(page.getByText(/法兰塔星鸣命中后2秒内连按/)).toBeVisible();
+  await expect(page.getByText(/莉莉星决按全中取得上限3枚风印记估算/)).toBeVisible();
+  await expect(page.getByText(/米砂消耗1枚风印记/)).toBeVisible();
   const next = page.locator('.solution-card').last();
   const score = await next.locator('b').innerText();
   await next.click();
