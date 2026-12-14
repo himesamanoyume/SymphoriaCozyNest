@@ -62,6 +62,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   battle.dispatch({ kind: 'inventory', actor, inventory: initial });
   if (options.petCast) battle.dispatch({ kind: 'petCast', actor });
   const gearShields: { row: number; skill: string }[] = [];
+  let chaseShieldRow: number | undefined;
   if (options.lowHp) {
     const events = battle.dispatch({ kind: 'lowHp', actor });
     if (events.some(e => e.kind === 'shield' && e.skill === '1005')) gearShields.push({ row: 0, skill: '1005' });
@@ -172,7 +173,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       for (let hit = 1; hit <= component.hits; hit++) {
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
           damageType: component.type, element: component.element, inventory: resources.before };
-        battle.dispatch({ kind: 'hit', ...contact });
+        const events = battle.dispatch({ kind: 'hit', ...contact });
+        if (events.length > 1 && events.some(e => e.kind === 'shield' && e.skill === '11100132')) {
+          chaseShieldRow = row.parent + 1;
+        }
         if (thorns && start && hit === 1) battle.dispatch({ kind: 'thorns', ...contact, target: 'hit' });
         if (component.nativeSkillId === '10100704') battle.dispatch({ kind: 'fourthBasic', ...contact });
         if (component.block === '10101412:3' || component.nativeElementId === 101014097) {
@@ -225,7 +229,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     rows.push(parts);
   }
-  return { rows, final: current(), uncertain: [...battle.uncertain], gearShields, heals };
+  return { rows, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRow, heals };
 }
 
 export function timelineCache(options: TimelineOptions = {}, damageOnly = false) {
@@ -294,7 +298,7 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     // 批量评分只读命中快照。末击之后仍执行状态变化，但在展示请求前不构建末态面板。
     const end = timeline.final;
     let final: Snapshot | undefined;
-    return { rows, gearShields: timeline.gearShields, get heals() {
+    return { rows, gearShields: timeline.gearShields, chaseShieldRow: timeline.chaseShieldRow, get heals() {
       return timeline.heals.map(({ state, ...entry }) => ({ ...entry, snapshot: state && resolve(state) }));
     }, get final() {
       if (!final) {

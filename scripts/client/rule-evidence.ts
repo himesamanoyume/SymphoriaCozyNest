@@ -56,6 +56,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'grade' && id === '108001' && level === '1' && clause.includes('生命值上限80%')) {
       return record('操作假设', '已有生命值高开关按整轴满足80%门槛估算，攻击力提高12%，不并入基础值', ['computeStats:highHealth']);
     }
+    if (kind === 'grade' && id === '111001' && level === '2' && clause.includes('护盾')) {
+      return record('操作假设', '入场和连按追击共享10秒限制，仅首次有效命中得自身盾；以常驻生命上限10%估算，不代表当前生命或实际吸收', ['11100132', 'shieldReport']);
+    }
     if (kind === 'grade' && id === '108005' && ['1', '2', '4'].includes(level) && clause.includes('护盾')) {
       return record('操作假设', '只按卡塔露技能盾生效，持盾增益不因多盾共存翻倍；不模拟破盾时间', ['skillShield', 'shieldBenefits', 'inheritedShield']);
     }

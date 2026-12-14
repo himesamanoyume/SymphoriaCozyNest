@@ -260,6 +260,8 @@ export interface AxisResult {
   total: number;
   final?: Snapshot;
   gearShields?: { row: number; skill: string }[];
+  /** 法兰塔二定弦实际发盾的原始行，不由轴末状态反推。 */
+  chaseShieldRow?: number;
   heals?: { row: number; skill: string; count: number; element?: number; snapshot?: Snapshot }[];
   uncertain: string[];
   valid: boolean;
@@ -328,7 +330,7 @@ export function evaluateAxis(
     return { ...row, note, damage, snapshot: parts?.[0]?.snapshot, parts };
   });
   return { ...plan, rows, total, final: timeline?.final, uncertain: timeline?.uncertain ?? [],
-    gearShields: timeline?.gearShields, heals: timeline?.heals };
+    gearShields: timeline?.gearShields, chaseShieldRow: timeline?.chaseShieldRow, heals: timeline?.heals };
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */

@@ -10,7 +10,7 @@ interface ShieldReceipt {
   source: number;
   active: number;
   targets: number[];
-  kind: ShieldKind | '1900780' | '1005';
+  kind: ShieldKind | '1900780' | '1005' | '11100132';
   amount: number;
   detail: string;
 }
@@ -19,7 +19,12 @@ interface ShieldReceipt {
 export function shieldReport({ panel, party, team, main, stats }: PartyPanels, plan: SupportPlan | undefined, axis: AxisResult) {
   const receipts: ShieldReceipt[] = [];
   if (!axis.rows.length || (!axis.gearShields?.length && !stats.preparedGear?.shields?.length
-    && !team.some(m => m.heroId === '108005'))) return receipts;
+    && !team.some(m => m.heroId === '108005' || (m.heroId === '111001' && m.grade >= 2)))) return receipts;
+  function chaseShield(source: number, row: number) {
+    const hp = panel(source).totals['5'];
+    receipts.push({ source, row, active: source, targets: [source], kind: '11100132', amount: Math.round(hp * 0.1),
+      detail: `二定弦追击命中，按常驻生命上限 ${hp.toFixed(2)} × 10% 估算，当前生命未知。10秒内至多一次，无时间戳只计首次，不移交` });
+  }
   function fromHealth(source: number, active: number, row: number, kind: '1900780' | '1005', level: number, detail: string) {
     const ratio = valuesFor(kind, level)[kind === '1005' ? 2 : 0];
     const hp = panel(source).totals['5'];
@@ -32,6 +37,9 @@ export function shieldReport({ panel, party, team, main, stats }: PartyPanels, p
     receipts.push({ row, source, active: source, targets: [source], kind, amount: shieldAmount(kind, panel(source)),
       detail: `${label}，持续${duration}${inherited ? '，离场后交给主控，不算新获得' : ''}` });
   }
+  const firstChase = plan?.steps?.find(s => s.skill === '11100121' || (s.skill === '11100101' && s.chase));
+  if (firstChase && team[firstChase.member].grade >= 2) chaseShield(firstChase.member, 0);
+  if (axis.chaseShieldRow) chaseShield(main, axis.chaseShieldRow);
   if (plan) for (const [index, { member, skill: id }] of (plan.steps ?? []).entries()) {
     if (id === '10800513') skill(member, 0, 'ultimate', inheritedShield(plan, member));
     for (const shield of stats.preparedGear?.shields ?? []) {

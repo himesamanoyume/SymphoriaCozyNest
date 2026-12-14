@@ -34,6 +34,23 @@ it('反击盾末组之后才生效，精准防御读基础防御，重击读常�
   expect(run(0, ['108005152']).axisResult.rows[0].note).toContain('24秒');
 });
 
+it('法兰塔二定弦盾只给追击者，入场与连按共享首次，失败的追击、星鸣和完美招架不代触发', () => {
+  const wing = data.heroes.find(h => h.id === '111001')!;
+  const options = compileSkills(wing.id, heroes[wing.id], {}, bundle, 2).flatMap(s => s.damage);
+  const part = (key: string) => ({ component: options.find(d => d.key === wing.id + key)!, consume: {}, produce: {}, hits: 5 });
+  const chase = options.filter(d => d.block === '11100101:chase:1').map(d => part(d.key.slice(6)));
+  const enter = part('21:seg:0');
+  const show = teamReplay({ ...base, hero: wing, axis: [...chase, enter, ...chase, enter] });
+  const result = show([actor(wing.id, 2)]);
+  expect(result.shields).toMatchObject([{ kind: '11100132', row: chase.length + 1, targets: [0], amount: Math.round(result.stats.totals['5'] / 10) }]);
+  expect(show([actor(wing.id, 1)]).shields).toEqual([]);
+  const counter = options.filter(d => actionOf(d) === '完美招架' && !d.reference).map(d => part(d.key.slice(6)));
+  expect(counter.length).toBeGreaterThan(0);
+  expect(teamReplay({ ...base, hero: wing, axis: counter })([actor(wing.id, 2)]).shields).toEqual([]);
+  const support = teamReplay({ ...base, axis: [body('108005152')] })([actor(hero.id, 0), actor(wing.id, 2)]);
+  expect(support.shields).toMatchObject([{ source: 1, active: 1, targets: [1], row: 0, kind: '11100132' }, { source: 0, kind: 'ultimate' }]);
+});
+
 it('三类技能盾逐档复核，精准防御的基础防御不与重击混用', () => {
   const skills = heroes[hero.id].skills;
   for (const [skill, text] of [['10800501', '防御力200%'], ['10800522', '基础防御力200%'], ['10800513', '防御力400%']]) {
