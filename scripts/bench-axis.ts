@@ -55,6 +55,10 @@ async function benchmark(axis: typeof sample) {
   const input = { data, heroSkills: heroes, hero, mainIndex: 0, axis, petMap, petBuildData, soulData, battle: { broken: false },
     targetFor: (el: string) => ({ ...target, advantage: elementAdvantage(el.split('/')[0], elements) }) };
   const replay = teamReplay(input);
+  const winner = replay(out.team);
+  if (JSON.stringify(winner.echo) !== JSON.stringify(out.echo) || JSON.stringify(winner.energy) !== JSON.stringify(out.energy)) {
+    throw Error('首名星鸣冷却或星决蓄能与独立回放不一致');
+  }
   // 在相同配装上逐一核验前 50 和各有序队伍的最好记录，不能只比第一名。
   const candidates = [...out.solutions, ...out.search.lineups];
   const expectedOrders = (data.heroes.length - 1) * (data.heroes.length - 2);
@@ -90,7 +94,7 @@ async function benchmark(axis: typeof sample) {
   });
   console.log(JSON.stringify({
     axis: 'corrected', ms, peakMiB, evaluated: out.evaluated, replays: candidates.length, sensitivity,
-    plan: preparationNotes(replay(out.team).ctx.support!), energy: out.energy && { ...out.energy,
+    plan: preparationNotes(winner.ctx.support!), echo: out.echo, energy: out.energy && { ...out.energy,
       configured: { ...out.energy.configured, entries: out.energy.configured.entries.length } }, scenarios,
     score: out.score, hero: out.heroScore, pet: out.petScore, coverage: out.coverage,
     candidates: out.solutions.length, teams: new Set(out.solutions.map(x => x.team.map(m => m.heroId).join())).size,

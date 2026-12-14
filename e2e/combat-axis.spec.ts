@@ -17,6 +17,12 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   await expect(page.getByText(/消耗 100 点，已知恢复 4 点/)).toBeVisible();
   await expect(page.getByText(/莉莉星决按全中取得上限3枚风印记估算/)).toBeVisible();
   await expect(page.getByText(/米砂消耗1枚风印记/)).toBeVisible();
+  await page.getByText('星鸣冷却', { exact: true }).click();
+  const echo = page.locator('.term-tip:not([hidden])');
+  await expect(echo).toContainText('莉莉 · 星鸣 Lv12：基础 18 秒');
+  await expect(echo).toContainText('米砂 · 星鸣 Lv12：基础 24 秒');
+  await expect(echo).not.toContainText('西芙莉雅 · 星鸣');
+  await page.getByText('星鸣冷却', { exact: true }).click();
   await page.getByText('角色与装备治疗', { exact: true }).click();
   const healing = page.locator('.term-tip:not([hidden])');
   await expect(healing).toContainText(/米砂 · 森之祈愿.*共 5 次/);
