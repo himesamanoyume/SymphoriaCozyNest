@@ -58,6 +58,7 @@ import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice }
 import { loadHeroSegments, type HeroSegmentBundle } from '../logic/heroSegments';
 import { collectSelfSkillBuffs } from "../logic/selfBuffs";
 import { recommendPetBuild } from "../logic/petRecommend";
+import { axisWeights } from '../combat/optimizer/gearSearch';
 import AxisPanel from "../components/AxisPanel";
 import AxisShareSummary from "../components/AxisShareSummary";
 import { evaluateAxis, openingMarks, parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
@@ -343,15 +344,6 @@ export default function Builds() {
     try {
       if (version !== solveVersion.current) return;
       const objective = sampleComponent;
-      const suggestionsFor = (isPartner: boolean) => petBuildData ? Object.fromEntries(Object.entries(petMap).flatMap(([id, pet]) => {
-        const profile = petBuildData.pets[id];
-        if (!profile) return [];
-        const stage = profile.stage;
-        if (stage && stage !== "成熟期" && stage !== "超限体") return [];
-        return [[id, recommendPetBuild(petBuildData, profile, pet, objective, { elements: mainElements, isPartner }, undefined, false)]];
-      })) : {};
-      const partnerSuggestions = suggestionsFor(true);
-      const teammateSuggestions = suggestionsFor(false);
       const input: Omit<TeamSolveInput, "onProgress"> = {
         data,
         petMap,
@@ -359,7 +351,6 @@ export default function Builds() {
         soulData: soulData ?? undefined,
         currentTeam: team,
         skillSelections,
-        petSuggestions: team.map((_, i) => i === active ? partnerSuggestions : teammateSuggestions),
         heroSkills: skillsMap,
         hero,
         mainIndex: active,
@@ -909,7 +900,7 @@ export default function Builds() {
                   const petSkill = id ? petMap[id] : undefined;
                   const profile = id ? petBuildData?.pets[id] : undefined;
                   const next = id && petSkill && profile && petBuildData && sampleComponent
-                    ? recommendPetBuild(petBuildData, profile, petSkill, sampleComponent, opts, undefined, false)
+                    ? recommendPetBuild(petBuildData, profile, petSkill, sampleComponent, opts, undefined, false, axisWeights(axisEntries))
                     : undefined;
                   patchMember(i, { pet: id || null, petBuild: next });
                 }}

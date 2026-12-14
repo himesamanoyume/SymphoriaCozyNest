@@ -70,7 +70,7 @@ export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: 
   const families = new Set(innate ? [factorFamily(innate)] : []);
 
   // 闪光个体按毕业口径默认带上；没有专属因子时退回非闪光。
-  const shiny = pick(data.factors.filter((f) => f.rarity === 6 && !families.has(factorFamily(f))));
+  const shiny = pick(data.factors.filter((f) => !f.unresolved && f.rarity === 6 && !families.has(factorFamily(f))));
   build.shinyFactor = shiny?.id ?? null;
   build.shiny = Boolean(shiny);
   if (shiny) families.add(factorFamily(shiny));
@@ -82,7 +82,7 @@ export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: 
     return !!m && !petElements.includes(m[1]);
   };
   const candidates = mutableFactors(data, profile)
-    .filter((f) => f.rarity >= 3 && !wrongElement(f.description))
+    .filter((f) => f.rarity >= 3 && !f.unresolved && !wrongElement(f.description))
     .map((f) => ({ id: f.id, value: rank(f.id), rarity: f.rarity, suggested: suggested.has(f.id) ? 1 : 0 }))
     .sort((a, b) => b.value - a.value || b.suggested - a.suggested || b.rarity - a.rarity || a.id.localeCompare(b.id));
   const slots = 7 - Number(build.shiny);

@@ -1,6 +1,8 @@
 // 整队求解：主控装备 + 队友角色/装备 + 全部奇波
 // 每轮完整枚举队友有序对，随后分阶段优化配装；不保证全部配装的全局最优。
 import { compareObjective as compare, orderedPairs } from '../combat/optimizer/pairs';
+import { axisWeights, factorVariants, supportSets } from '../combat/optimizer/gearSearch';
+import { recommendPetBuild } from './petRecommend';
 
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type StatBundle, type StatsResult } from "./stats";
@@ -746,7 +748,23 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     return profile;
   };
   const petScores = new Map<string, number>();
-  const buildFor = (index: number, id: string | null) => id ? input.petSuggestions?.[index]?.[id] : undefined;
+  const suggested = new Map<string, PetBuild>();
+  const weights = axis ? axisWeights(axis) : undefined;
+  const buildFor = (index: number, id: string | null) => {
+    if (!id) return undefined;
+    const supplied = input.petSuggestions?.[index]?.[id];
+    const profile = input.petBuildData?.pets[id];
+    if (supplied || !axis || !input.petBuildData || !profile || !petMap[id]) return supplied;
+    const isPartner = index === mainIndex;
+    const key = `${isPartner}:${id}`;
+    let build = suggested.get(key);
+    if (!build) {
+      build = recommendPetBuild(input.petBuildData, profile, petMap[id], component,
+        { elements: elementsFromTags(heroSkills[hero.id]?.tags), isPartner }, undefined, false, weights);
+      suggested.set(key, build);
+    }
+    return build;
+  };
 
   // 保留多个不同搭配：按「角色 / 定弦 / 奇波 / 灵子 / 装备」签名去重。
   const pool = new Map<string, { team: TeamMemberState[]; result: EvalResult }>();
@@ -1176,6 +1194,38 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         best = candidate;
         team[mainIndex] = (improved ? searched : trial)[mainIndex];
       }
+    }
+  }
+  if (axis && team.every(m => m.heroId)) {
+    const prior = [...pool.values()].sort((a, b) => compare(b.result, a.result))[0];
+    if (prior) prior.team.forEach((member, i) => { team[i] = member; });
+    report('联合复核队友套装与奇波因子');
+    const sets = supportSets(data);
+    if (sets.length) {
+      const trials = [[...team]];
+      for (const a of sets) for (const b of sets) {
+        const trial = [...team];
+        [a, b].forEach((set, index) => {
+          const slot = slots[index];
+          trial[slot] = { ...team[slot], equipment: [team[slot].equipment[0], ...set.map(maxChoice)] };
+        });
+        trials.push(trial);
+      }
+      await tryTeams(trials);
+    }
+    // 初排只能估计收益。用完整轴逐槽复核，保留原配装，不能因复搜而降分。
+    if (input.petBuildData) for (let i = 0; i < team.length; i++) {
+      const member = team[i];
+      if (!member.pet || !member.petBuild) continue;
+      const candidates = factorVariants(input.petBuildData, member.pet, member.petBuild);
+      const trials = [member.petBuild, ...candidates].map(petBuild => team.map((m, j) => j === i ? { ...m, petBuild } : m));
+      const results = await evalMany(trials);
+      let best = 0;
+      for (const [k, result] of results.entries()) {
+        remember(trials[k], result);
+        if (compare(result, results[best]) > 0) best = k;
+      }
+      team[i] = trials[best][i];
     }
   }
   report("汇总");

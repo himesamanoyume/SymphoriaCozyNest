@@ -8,8 +8,7 @@ import { enemyDefense, enemyElements, type Enemy } from '../src/logic/loadout';
 import { computeStats, emptyBuild } from '../src/logic/stats';
 import { evaluateAxis } from '../src/logic/axis';
 import { solveTeam } from '../src/logic/teamSolve';
-import { elementsFromTags, type PetSkillsMap } from '../src/logic/team';
-import { recommendPetBuild } from '../src/logic/petRecommend';
+import type { PetSkillsMap } from '../src/logic/team';
 
 const hero = data.heroes.find(h => h.id === corrected.heroId)!;
 const enemy = read('enemies').find((e: Enemy) => e.id === '300032') as Enemy;
@@ -28,17 +27,9 @@ for (const share of [original, corrected]) {
   const start = performance.now();
   const axis = entries(share);
   const component = axis[0].component;
-  const suggestions = (isPartner: boolean) => Object.fromEntries(Object.entries(petMap).flatMap(([id, pet]) => {
-    const profile = petBuildData.pets[id];
-    if (!['成熟期', '超限体'].includes(profile.stage)) return [];
-    return [[id, recommendPetBuild(petBuildData, profile, pet, component, {
-      elements: elementsFromTags(heroes[hero.id].tags), isPartner,
-    })]];
-  }));
-  const main = suggestions(true), support = suggestions(false);
   const out = await solveTeam({
     data, heroSkills: heroes, hero, mainIndex: 0, level: 100, grade: 0, onlyMatched: false,
-    petMap, petBuildData, soulData, petSuggestions: [main, support, support],
+    petMap, petBuildData, soulData,
     component, axis, axisEnemyElements: enemyElements(enemy), target,
     backend: 'cpu', passes: 2, beamWidth: 28, refinePets: 4,
   });
