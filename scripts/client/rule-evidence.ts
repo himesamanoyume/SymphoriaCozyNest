@@ -71,6 +71,12 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         if (heals.every(h => h.evidence)) return record('交叉核对', '治疗倍率、基准及窗口；生效顺序仍按估算', heals.map(h => h.key));
         return record('待确认', '按正文与实际动作估算治疗；首跳假设可关闭，缺完整同级帧窗证据', [...heals.map(h => h.key), 'healingReport']);
       }
+      if (['19900101', '19900112'].includes(id) && clause.includes('可派生突刺')) {
+        return record('待确认', '仅紧接对应派生重击或星鸣本体命中，独立动作，不重复施放、复制或回能；缺独立原生元素', [...links, 'traveler']);
+      }
+      if (id === '19900101' && clause.includes('第四/五段普攻后')) {
+        return record('操作假设', '紧接普攻四或五的已录入攻击组，派生重击按同次施放共用许可', ['traveler', '199001151', '199001152']);
+      }
       if (rows.some(d => d.mark)) return record('操作假设', '动作前置及同次施放各属性费用受限，按实付结算；固定费用不足不扣部分', links);
       if (['10100313', '10200113'].includes(id) && clause.includes('至多获得3枚')) return record('操作假设', '支援按全中上限估算并对照0至3枚；编辑轴只在完整动作末段建议产印', ['cappedUltimate']);
       if (id === '10100312' && clause.includes('赋予敌方「焰火」') || id === '10100301' && clause.includes('蓄力可对敌方造成两段重击')

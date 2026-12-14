@@ -314,6 +314,32 @@ it('艾妮丝光地印记互斥，星决实付后六定弦覆盖至30%，真伤�
   expect(result.energy).toMatchObject({ knownRecovery: 8, uncovered: 100 });
 });
 
+it('星临者派生重击只接普攻四或五，两种突刺各认自己的前置，不允许反复施放和回能', () => {
+  const { row, group, run } = setup('199001', 4);
+  const heavy = group('01:2'), normal = group('01:1'), echo = group('12:0');
+  const thrust = row('01:3'), stab = row('12:1');
+  const invalid = run([...normal, ...heavy, thrust, stab]);
+  expect(invalid.blockedRows).toHaveLength(4);
+  expect(invalid.energy.knownRecovery).toBe(0);
+  expect(invalid.axisResult.final!.panel['29']).toBe(0);
+  expect(invalid.axisResult.final!.mods.vulnerability).toBeUndefined();
+  for (const stage of ['19900104', '19900105']) {
+    const start = group('01:0').filter(r => r.component.nativeSkillId === stage);
+    const valid = run([...start, ...heavy, thrust, thrust]);
+    expect(valid.blockedRows).toHaveLength(1);
+    expect(valid.energy.knownRecovery).toBe(9);
+    expect(valid.axisResult.rows[start.length].snapshot!.panel['29']).toBe(1500);
+    expect(valid.axisResult.rows.at(-2)?.damage).toBeGreaterThan(0);
+    expect(valid.axisResult.rows.at(-1)?.damage).toBe(0);
+    expect(run([...start, ...heavy, stab]).blockedRows).toHaveLength(1);
+    expect(run([...start, ...normal, ...heavy]).blockedRows).toHaveLength(heavy.length);
+  }
+  expect(run([...echo, thrust]).blockedRows).toHaveLength(1);
+  expect(run([...echo, stab, stab]).blockedRows).toHaveLength(1);
+  expect(axisFacts([...echo, stab]).castsByKind).toEqual({ 星鸣技: 1, 突刺: 1 });
+  expect(run([stab]).axisResult.final!.allElement).toBe(0);
+});
+
 it('星临者同库存不同到账历史不能复用；星鸣首击、星决末击与离场分别复制，同名星临时刻不翻倍', () => {
   const { row, group, run } = setup('199001', 6);
   const axis = [...group('12:0'), ...group('13:0'), row('22:cast')];

@@ -397,14 +397,31 @@ const wing: RuleFactory = (grade, casts) => {
   };
 };
 
-const rules: Record<string, RuleFactory> = {
-  ...heavyRules, '101007': boxing, '111001': wing,
-  '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
-  '112002': healingOverload, '101008': balance, '103002': ruby,
-  '199001': (_, casts, _entries, lastMark) => ({
+const traveler: RuleFactory = (_, casts, _entries, lastMark) => {
+  let heavyReady = false, heavyCast = -1, thrust = '';
+  return {
     before(action, inventory) {
-      const d = action.row.component;
-      if (casts[action.parent].start && d.block === '19900101:2') action.signal = { kind: 'fullCharge', afterHit: 0 };
+      const d = action.row.component, { start, cast } = casts[action.parent];
+      if (d.mark || d.markParent || d.secondary) return;
+      const block = d.block ?? d.key;
+      const previous = thrust;
+      if (start) {
+        thrust = '';
+        heavyCast = heavyReady && block === '19900101:2' ? cast : -1;
+        heavyReady = false;
+      }
+      if (d.key === '19900101:3' || d.key === '19900112:1') {
+        if (previous !== d.key) action.blocked = d.key === '19900101:3' ? '需要紧接派生重击命中' : '需要紧接星鸣本体命中';
+        else action.note = '按本次命中后接一次突刺估算，倍率取对应技能正文，不重复触发原技能施放。';
+        return;
+      }
+      if (block === '19900101:2') {
+        if (heavyCast !== cast) { action.blocked = '派生重击需要紧接普攻第四或第五段'; return; }
+        if (start) action.signal = { kind: 'fullCharge', afterHit: 0 };
+        thrust = '19900101:3';
+      }
+      if (d.nativeSkillId === '19900104' || d.nativeSkillId === '19900105') heavyReady = true;
+      if (block === '19900112:0') thrust = '19900112:1';
       if (d.nativeElementId !== 199001013 && d.nativeElementId !== 199001130 && d.key !== '19900122:cast') return;
       if (Object.values(action.row.produce).some(n => n > 0)) { action.note = '使用手填的印记结果，不再额外复制。'; return; }
       const element = copiedMark(lastMark, inventory);
@@ -417,7 +434,14 @@ const rules: Record<string, RuleFactory> = {
       }
     },
     after(_, receipt) { lastMark = lastReceipt(lastMark, receipt.gained); },
-  }),
+  };
+};
+
+const rules: Record<string, RuleFactory> = {
+  ...heavyRules, '101007': boxing, '111001': wing,
+  '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
+  '112002': healingOverload, '101008': balance, '103002': ruby,
+  '199001': traveler,
 };
 export function createFormRule(hero: string, grade: number, entries: readonly AxisEntry[], lastMark?: string): FormRule | undefined {
   return rules[hero]?.(grade, castSequence(entries.map(e => e.component)), entries, lastMark);

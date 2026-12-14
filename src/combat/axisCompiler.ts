@@ -74,6 +74,14 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
         label: '重击 · 补充1发并获得红温', castOnly: true, ratio: 0, hits: 0, category: '重击', type: 'normal', canCrit: false,
         basis: 'ATK', element: '无', sourceText: parsed.description.split('【重击】')[1].split('【闪击】')[0].trim() });
     }
+    if (heroId === '199001') for (const d of parsed.damage) {
+      if (d.key !== '19900101:3' && d.key !== '19900112:1') continue;
+      const origin = d.key.startsWith('19900112') ? '星鸣' : '派生重击';
+      if (!d.sourceText.includes('可派生突刺')) throw Error(`星临者突刺正文变化 ${d.key} Lv${rec.level}`);
+      d.tag = '突刺';
+      d.name = `${origin}后突刺`;
+      d.label = `${d.name} · ${d.ratio}%`;
+    }
     const leave = leaveCasts[skill.id];
     if (leave && parsed.description.includes('离场时触发')) {
       parsed.damage.unshift({ key: `${skill.id}:cast`, name: '离场星携（仅施放）', label: `星携 · ${leave}`, castOnly: true,
