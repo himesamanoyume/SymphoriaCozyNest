@@ -128,9 +128,7 @@ function entryIndex(data: LoadoutData): Map<string, AffixEntry[]> {
 
 const addInto = (target: Record<string, number>, src?: Record<string, number>) => {
   if (!src) return;
-  for (const [k, v] of Object.entries(src)) {
-    target[k] = (target[k] || 0) + Number(v || 0);
-  }
+  for (const k in src) if (Object.prototype.hasOwnProperty.call(src, k)) target[k] = (target[k] || 0) + Number(src[k] || 0);
 };
 
 /** 单件装备主属性：基础值(按强化等级) × 品阶倍率 [+ 职业匹配加成] */
@@ -214,6 +212,8 @@ export function computeStats(
   /** 战斗状态与轮转事实：灵子自身技能里的条件增益也按它判。 */
   layers: LayerInput = {},
   preparedGear?: PreparedGear,
+  /** 仅供输出轴批量评分。胜出后用同一分支再构建完整展示面板。 */
+  damageOnly = false,
 ): StatsResult {
   const level = Math.floor(clamp(sel.level, 1, hero.base.length || 100));
   const bundles: StatBundle[] = [];
@@ -420,15 +420,15 @@ export function computeStats(
   const whiteRaw: Record<string, number> = {};
   for (const b of bundles) {
     addInto(raw, b.attributes);
-    if (b.white) addInto(whiteRaw, b.attributes);
+    if (!damageOnly && b.white) addInto(whiteRaw, b.attributes);
   }
 
   const totals: Record<string, number> = {};
   const whiteTotals: Record<string, number> = {};
   const sib = siblingMap(data.attributes);
-  for (const a of data.attributes) {
+  for (const a of damageOnly ? scoringAttributes(data.attributes) : data.attributes) {
     totals[a.id] = resolveAttr(raw, a, sib);
-    whiteTotals[a.id] = resolveAttr(whiteRaw, a, sib);
+    if (!damageOnly) whiteTotals[a.id] = resolveAttr(whiteRaw, a, sib);
   }
 
   if (preparedGear?.shared) {
@@ -444,6 +444,17 @@ export function computeStats(
 // 百分比/固定值用单独的局部累加器，完整面板和展示仍用原始属性键。
 const damageFields = [...new Set([...Object.values(ATTR_IDS), ...Object.values(ELEMENT_ATTR), ...Object.values(CATEGORY_ATTR),
   '221', '234'])].filter(id => Number(id) < 1000);
+
+// 动态增益可能重算攻击、防御、生命、超限强度，必须同时保留百分比和固定值。
+const scoringCache = new WeakMap<LoadoutData['attributes'], LoadoutData['attributes']>();
+function scoringAttributes(attributes: LoadoutData['attributes']) {
+  let fields = scoringCache.get(attributes);
+  if (!fields) {
+    fields = attributes.filter(a => damageFields.includes(a.id) || (a.baseId && damageFields.includes(a.baseId)));
+    scoringCache.set(attributes, fields);
+  }
+  return fields;
+}
 
 /** 动态增益与常驻属性共用同一公式，只重算被修改的属性和对应的基础值。 */
 export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[], damageOnly = false): Record<string, number> {

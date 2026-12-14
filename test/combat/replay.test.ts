@@ -25,6 +25,9 @@ it('同一套配装按准备策略复算，CPU 逐段、奇波、批量求解与
     expect(actual.coverage).toBe(solution.coverage);
   }
   const first = replay(out.team);
+  expect(out.stats.totals).toEqual(first.stats.totals);
+  expect(out.stats.whiteTotals).toEqual(first.stats.whiteTotals);
+  expect(out.stats.effects).toEqual(first.stats.effects);
   const noHeavy = teamReplay({ ...input, preparation: { alternate: false } })(out.team);
   expect(noHeavy.ctx.mods.defenseReduction).toBeUndefined();
   expect(first.ctx.mods.defenseReduction).toBe(21);

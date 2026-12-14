@@ -22,7 +22,7 @@ import type { SoulessenceData, SoulChoice } from "./soulessence";
 import { conditionMet, detectCondition } from './conditions';
 import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
-import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./damageBatch";
+import { DamageBatcher, expectedDamageCpu, type DamageBatchReport, type DamageRequest } from "./damageBatch";
 import { timelineCache } from '../combat/engine/timeline';
 import { AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
@@ -219,6 +219,8 @@ export function collectTeamContext(
   mainLayers: LayerInput = {},
   battle: { broken?: boolean; breakable?: boolean } = {},
   support?: SupportPlan,
+  // 仅同一求解任务共享。技能数据和选级在任务内不可变，不跨 Worker 消息复用。
+  damageElementCache = new Map<string, Set<string>>(),
 ): TeamContext {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -242,7 +244,6 @@ export function collectTeamContext(
   };
 
   // 每个角色自己能打出的伤害元素：「携带者造成X属性伤害后」这类条件要靠它判定。
-  const damageElementCache = new Map<string, Set<string>>();
   const damageElementsOf = (heroId: string): Set<string> => {
     let hit = damageElementCache.get(heroId);
     if (!hit) {
@@ -1018,6 +1019,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   // 只在本次求解内复用；主控装备的自身数值仍逐候选计算。只有团队效果未迁移的套装
   // 需要在上下文键里包含件数。按引用区分队友、灵子、奇波培养方案和资源分支。
   const mainElements = heroDamageElements(heroSkills[hero.id]);
+  const damageElements = new Map([[hero.id, mainElements]]);
   const contextCache = new Map<string, TeamContext>();
   const refIds = new WeakMap<object, number>();
   let sequence = 0;
@@ -1028,7 +1030,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   };
   const teamSetIds = new Set(data.equipment.filter(eq => eq.set?.effects.some(effect =>
     !AXIS_SETS.has(effect.id) && /受治疗角色|友方|队伍|全队|全体|主控|搭档|出击角色/.test(effect.description))).map(eq => eq.id));
-  const prepareEval = (t: TeamMemberState[], support?: SupportPlan): EvalPlan => {
+  const prepareEval = (t: TeamMemberState[], support?: SupportPlan, full = false): EvalPlan => {
     const m = t[mainIndex];
     const cacheKey = axis ? [refId(support), m.pet, refId(m.petBuild), refId(m.soul),
       ...slots.map(i => refId(t[i])), ...m.equipment.filter(e => e && teamSetIds.has(e.id)).map(e => e!.id)].join('|') : '';
@@ -1037,7 +1039,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const mainBuffs = main?.mainBuffs;
     let ctx = contextCache.get(cacheKey);
     if (!ctx) {
-      ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, facts, battleState, support);
+      ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, facts, battleState, support, damageElements);
       if (contextCache.size >= 256) contextCache.clear();
       if (axis) contextCache.set(cacheKey, ctx);
     }
@@ -1050,6 +1052,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       mainElements,
       { ...facts, ...battleState, eventAxis: !!axis },
       ctx.preparedGear,
+      !!axis && !full,
     );
     const mods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), mainBuffs?.mods);
     const requests: DamageRequest[] = [];
@@ -1518,13 +1521,20 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     remember(reversed, await evalOne(reversed));
   }
   const ranked = [...pool.values()].sort((a, b) => compare(b.result, a.result));
-  const final = ranked[0]?.result ?? last;
+  let final = ranked[0]?.result ?? last;
+  const winner = ranked[0]?.team ?? team;
+  // 求解期间只算伤害所需属性；胜出方案再用同一回放构建完整面板、词条和增益列表。
+  if (axis && final.support) {
+    const full = prepareEval(winner, final.support, true);
+    const reference = full.finish(expectedDamageCpu(full.requests));
+    if (reference.score !== final.score) throw Error(`首名 CPU 复算不符：${reference.score} / ${final.score}`);
+    final = reference;
+  }
   const compute: TeamSolveComputeReport = { ...batcher.report(), reason: detected.reason };
   const summary = batcher.summary();
   batcher.dispose();
   console.info(`[求解] ${summary}`);
   report(summary);
-  const winner = ranked[0]?.team ?? team;
   const energy = axis && final.support ? energyReport(input, winner, final.support, mainFor(axis, final.support).axisResult) : undefined;
   return {
     team: winner,

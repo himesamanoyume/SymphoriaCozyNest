@@ -13,12 +13,16 @@ it('精简求解快照与完整面板的逐击概率、CPU 取整及 GPU 打包�
     { name: '对拍', attributes: { 1001: 1200, 1003: 1300, 2001: 321, 2003: 456, 1005: 2000, 2005: 41, 7: 3500,
       221: 900, 234: 1000, 107: 60, 29: 1000, 125: 100, 127: 700, 231: 1200, 2229: 140, 1229: 600 }, white: false },
   ], null, [], { eventAxis: true });
-  for (const [id, level] of [['1001', 10], ['1025', 1], ['1901050', 5], ['19998205', 4]] as const) stats.axisSources.push({ id, level, label: id, text: '' });
+  const scoring = computeStats(data, hero, { level: 100, equipment: [], favorability: 1, grade: 6 },
+    stats.bundles.filter(b => b.name === '对拍'), null, [], { eventAxis: true }, undefined, true);
+  for (const base of [stats, scoring]) for (const [id, level] of [['1001', 10], ['1025', 1], ['1901050', 5], ['19998205', 4]] as const) {
+    base.axisSources.push({ id, level, label: id, text: '' });
+  }
   const axis = entries(corrected).slice(0, 19);
   const plan = prepareAxis(axis, { 木: 4, 风: 4 }, stats);
   const target = { ...DEFAULT_TARGET, broken: true };
   function replay(compact: boolean) {
-    const timeline = timelineCache({}, compact)(plan, stats, { vulnerability: 12.5, breakDamage: 10 });
+    const timeline = timelineCache({}, compact)(plan, compact ? scoring : stats, { vulnerability: 12.5, breakDamage: 10 });
     return timeline.rows.flat().map(({ component, probability, snapshot: { panel, mods } }, index) => {
       const d = { ...component, basis: (['ATK', 'MAXHP', 'DEF'] as const)[index % 3] };
       return [probability, computeDamage(d, panel, 100, target, mods).expected, packPanel({ component: d, panel, target, mods, heroLevel: 100 })];
