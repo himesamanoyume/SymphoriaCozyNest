@@ -1,0 +1,107 @@
+import type { Condition, Query, Stack, Trigger } from '../engine/events';
+import type { AxisSource, EffectProgram } from './axisEffects';
+import { MARK_ELEMENTS } from './marks';
+import { valuesFor } from './values';
+
+// 规则引用技能 ID，不依赖名字。下标对应 effect-values 的描述槽，百分数均为基点。
+export const staticSouls: Record<string, string> = {
+  '1901270': '21', '1901260': '29', '1900890': '59', '1900810': '52', '1900840': '60',
+  '1900820': '53', '1900860': '55', '1900870': '54', '1900850': '58', '1900800': '56',
+  '1900830': '57', '1901220': '222', '1901230': '23', '1901190': '1229', '1901200': '231',
+  '1901210': '7', '1901240': '105', '1901250': '8',
+};
+
+interface TimedBonus {
+  on: Query | Query[];
+  attribute: string;
+  slot?: number;
+  seconds?: number;
+  max?: number;
+  only?: string;
+  when?: Condition;
+  limit?: Trigger['limit'];
+}
+const cast = (action: string): Query => ({ kind: 'cast', action });
+const hit = (action: string): Query => ({ kind: 'hit', action, damageType: 'normal' });
+const elemental = (element: string): Query => ({ kind: 'hit', element });
+const overload = (element: string): Query => ({ ...elemental(element), damageType: 'overload' });
+const spend = (element: string, action?: string): Query => ({ kind: 'spend', element, action });
+const gain = (element: string): Query => ({ kind: 'gain', element });
+const castBonus = (action: string, attribute: string, seconds: number, max = 1): TimedBonus =>
+  ({ on: cast(action), attribute, seconds, max });
+const held = (marks: string): Condition => ({ marks, atLeast: 2 });
+const waterOrLight: Condition = { any: [held('水'), held('光')] };
+const previous = (event: Query, within: number): Condition => ({ previous: event, within });
+const timed: Record<string, TimedBonus[]> = {
+  '1900480': [castBonus('重击', '222', 10)],
+  '1900120': [{ on: [spend('水', '重击'), spend('木', '重击')], attribute: '222', seconds: 12 }],
+  '1900530': [{ ...castBonus('星鸣技', '1001', 12), when: held('地') }],
+  '1900400': [{ on: hit('重击'), attribute: '58', seconds: 12, max: 5, when: held('雷') }],
+  '1901010': [{ on: elemental('地'), attribute: '59', seconds: 5 }, { on: elemental('光'), slot: 1, attribute: '127', seconds: 5 }],
+  '1900450': [castBonus('星鸣技', '1229', 20, 3)],
+  '1900550': [{ on: [overload('火'), overload('风')], attribute: '52', seconds: 16 }],
+  '1900920': [{ on: { kind: 'enter' }, attribute: '1001', seconds: 8 }],
+  '1900910': [{ on: { kind: 'gain' }, attribute: '23', seconds: 10 }],
+  '1900930': [castBonus('星决技', '1229', 20)],
+  '1900900': [castBonus('星鸣技', '125', 24)],
+  '1900650': [{ on: { kind: 'inventory' }, when: waterOrLight, attribute: '7', only: '重击' },
+    { on: { kind: 'inventory' }, when: waterOrLight, attribute: '127', slot: 1 }],
+  '1900460': ['129', '133'].map(attribute => ({ on: { kind: 'inventory' }, when: held('雷'), attribute })),
+  '1901000': [{ on: elemental('暗'), attribute: '1001', seconds: 20, max: 5, limit: { cooldown: 2.8 } }],
+  '1900600': [castBonus('重击', '1229', 6, 4)],
+  '1900660': [castBonus('星鸣技', '127', 15)],
+  '1900320': [{ on: gain('风'), when: previous({ kind: 'dodge' }, 5), attribute: '1001', seconds: 16 }],
+  '1900670': [{ on: hit('重击'), attribute: '127', seconds: 4, limit: { oncePer: 'cast' } }],
+  '1900200': [{ on: hit('普攻'), attribute: '222', only: '普攻', seconds: 4, max: 5 }],
+  '1900350': [{ ...castBonus('星鸣技', '8', 15), slot: 1 }],
+  '1900980': [{ on: elemental('冰'), attribute: '1229', seconds: 12 }],
+  '1900590': [{ on: overload('风'), attribute: '53', seconds: 12 }],
+  '1900280': [{ on: elemental('雷'), attribute: '127', seconds: 5 }],
+  '1900430': [{ on: { kind: 'heal', target: 'main' }, attribute: '1001', seconds: 8 }],
+  '1900420': [{ ...castBonus('重击', '1001', 20), when: { any: [previous(gain('风'), 6), previous(gain('木'), 6)] } }],
+  '1900110': [{ on: [spend('水'), spend('木')], attribute: '127', slot: 1, seconds: 24 }],
+  '1900220': [{ on: gain('火'), attribute: '1229', seconds: 24 }],
+  '1900240': [{ on: spend('火'), attribute: '7', only: '普攻', seconds: 20 },
+    { ...castBonus('普攻', '8', 5, 5), slot: 1, only: '普攻' }],
+  '1900250': [{ on: hit('普攻'), attribute: '52', seconds: 5, max: 5 }],
+  '1900740': [{ on: { kind: 'shield', target: 'main' }, attribute: '1001', seconds: 20 }],
+  '1900140': [{ on: { kind: 'heal', target: 'main', action: '星决技' }, attribute: '1001', seconds: 20 }],
+  '1900790': MARK_ELEMENTS.map(element => ({ on: gain(element), attribute: '1001', seconds: 24 })),
+  '1900760': [{ on: [cast('星鸣技'), { kind: 'petCast' }], attribute: '52', seconds: 8 }],
+  '1900960': [castBonus('星鸣技', '1001', 15, 2)],
+  '1901140': [{ on: { kind: 'hurt' }, attribute: '1003', seconds: 8 }, { on: { kind: 'hurt' }, attribute: '24', slot: 1, seconds: 8 }],
+  '1901180': [{ on: { kind: 'enter' }, attribute: '1001', seconds: 15, limit: { cooldown: 12 } }],
+  '1901170': [castBonus('星鸣技', '222', 16)],
+  '1901160': [{ on: { kind: 'spend' }, attribute: '1001', seconds: 24 }],
+  '1901060': [{ on: { kind: 'break' }, attribute: '1001', seconds: 24 }],
+  '1901080': [{ ...castBonus('星携技', '21', 24), slot: 1 }],
+  '1900940': [castBonus('重击', '54', 5, 4)],
+  '1901280': [castBonus('星鸣技', '1001', 15), { ...castBonus('星决技', '21', 15), slot: 1, when: { status: '1901280:0', atLeast: 1 } }],
+  '1901040': [{ on: [spend('雷', '星决技'), spend('暗', '星决技')], attribute: '7', slot: 1, seconds: 24 },
+    { on: [spend('雷', '重击'), spend('暗', '重击')], attribute: '222', seconds: 24 }],
+  '19998203': [{ on: { kind: 'enter' }, attribute: '1229', seconds: 30 }, { on: { kind: 'hit', damageType: 'overload' }, attribute: '29', slot: 1, seconds: 15 }],
+  '19998207': [{ on: { kind: 'enter' }, attribute: '1001', seconds: 30 }, { on: { kind: 'brokenHit' }, attribute: '1001', slot: 1, seconds: 15 }],
+  '19998213': [{ on: [cast('普攻'), cast('重击')], attribute: '21', seconds: 30, max: 6 }],
+  '19998215': [{ on: [hit('星鸣技'), hit('重击')], attribute: '222', seconds: 30 }],
+  '19998221': [{ on: { kind: 'heal', target: 'main' }, attribute: '1001', seconds: 30 }],
+  '19998225': [castBonus('星鸣技', '105', 30)],
+};
+
+export const timedIds = Object.keys(timed);
+export function addTimedRules(program: EffectProgram, source: AxisSource): boolean {
+  const specs = timed[source.id];
+  if (!specs) return false;
+  const values = valuesFor(source.id, source.level);
+  for (const [index, spec] of specs.entries()) {
+    const id = `${source.id}:${index}`;
+    const buff: Stack = { id, max: spec.max ?? 1, mode: 'add', seconds: spec.seconds };
+    for (const on of Array.isArray(spec.on) ? spec.on : [spec.on]) {
+      program.triggers.push({ id: `${id}:${program.triggers.length}`, on: { actor: 'main', ...on },
+        when: spec.when, limit: spec.limit, actions: [{ grant: buff, amount: 1 }] });
+      if (on.kind === 'inventory' && spec.when) program.triggers.push({ id: `${id}:clear`, on,
+        when: { not: spec.when }, actions: [{ remove: id }] });
+    }
+    program.bonuses.push({ source, status: id, only: spec.only, attributes: { [spec.attribute]: values[spec.slot ?? 0] } });
+  }
+  return true;
+}

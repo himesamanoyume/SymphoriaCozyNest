@@ -10,11 +10,17 @@ export interface Snapshot {
   mods: TeamMods;
   bonuses: StatBundle[];
   overloadDamage: number;
+  allElement: number;
+  modifiers: { label: string; kind: 'allElement' | 'overloadDamage'; value: number; detail: string }[];
 }
 
 export interface TimelineOptions {
   hurt?: boolean;
   dodge?: boolean;
+  broken?: boolean;
+  breakable?: boolean;
+  lowHp?: boolean;
+  petCast?: boolean;
   trace?: (entry: Trace) => void;
 }
 
@@ -39,27 +45,41 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   const battle = createBattle(program.triggers, options.trace);
   const casts = castSequence(plan.rows.map(r => r.component));
   const actor = 'main';
+  const initial = plan.rows[0]?.before ?? {};
   battle.dispatch({ kind: 'enter', actor });
+  battle.dispatch({ kind: 'inventory', actor, inventory: initial });
+  if (options.petCast) battle.dispatch({ kind: 'petCast', actor });
+  if (options.lowHp) battle.dispatch({ kind: 'lowHp', actor });
+  if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'break', actor });
   if (options.hurt) battle.dispatch({ kind: 'hurt', actor });
   if (options.dodge) battle.dispatch({ kind: 'dodge', actor });
-  let previous = -1;
-  let snapshot: Pick<Snapshot, 'bonuses' | 'overloadDamage'>;
-  function current() {
-    if (previous === battle.revision) return snapshot;
+  let previous = -1, previousAction = '';
+  let snapshot: Omit<Snapshot, 'panel' | 'mods'>;
+  const scoped = program.bonuses.some(b => b.only);
+  function current(action = '') {
+    if (previous === battle.revision && (!scoped || action === previousAction)) return snapshot;
     previous = battle.revision;
+    previousAction = action;
     const bonuses: StatBundle[] = [];
-    let overloadDamage = 0;
+    const modifiers: Snapshot['modifiers'] = [];
+    let overloadDamage = 0, allElement = 0;
     for (const effect of program.bonuses) {
+      if (effect.only && effect.only !== action) continue;
       const count = battle.stacks(effect.status);
       const multiplier = effect.threshold ? Number(count >= effect.threshold) : count;
       if (!multiplier) continue;
-      if (effect.overloadDamage) overloadDamage += multiplier * effect.overloadDamage;
+      overloadDamage += multiplier * (effect.overloadDamage ?? 0);
+      allElement += multiplier * (effect.allElement ?? 0);
+      for (const kind of ['overloadDamage', 'allElement'] as const) {
+        const value = effect[kind];
+        if (value) modifiers.push({ label: `${effect.source.label} · ${count}层`, kind, value: value * multiplier, detail: effect.source.text });
+      }
       if (effect.attributes) bonuses.push({
         name: `${effect.source.label} · ${count}层`, detail: effect.source.text, white: false,
         attributes: Object.fromEntries(Object.entries(effect.attributes).map(([id, amount]) => [id, amount * multiplier])),
       });
     }
-    snapshot = { bonuses, overloadDamage };
+    snapshot = { bonuses, overloadDamage, allElement, modifiers };
     return snapshot;
   }
   let hitId = 0;
@@ -67,15 +87,25 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const { cast, start, summon } = casts[index];
     const { component, resources } = row;
     const action = component.nativeElementId === 107001285 ? '绽放' : component.category;
-    if (start) battle.dispatch({ kind: 'cast', actor, cast, action });
+    const scopedAction = component.type === 'normal' && !summon ? action : '';
+    if (start) {
+      battle.dispatch({ kind: 'cast', actor, cast, action, inventory: resources.before });
+      const skill = component.key.split(':')[0];
+      if (['10700213', '10700222', '10800222', '11200212', '11200213'].includes(skill)) {
+        battle.dispatch({ kind: 'heal', actor, cast, action, target: actor });
+      }
+      if (skill === '10800513') battle.dispatch({ kind: 'shield', actor, cast, action, target: actor });
+    }
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
     const parts: { component: DamageComponent; state: ReturnType<typeof current> }[] = [];
     if (!row.skipped) {
-      let state = current(), first = 1;
+      let state = current(scopedAction), first = 1;
       for (let hit = 1; hit <= component.hits; hit++) {
-        battle.dispatch({ kind: 'hit', actor: summon ? 'summon' : actor, cast, hit: ++hitId, action,
-          damageType: component.type, element: component.element });
-        const next = current();
+        const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action,
+          damageType: component.type, element: component.element, inventory: resources.before };
+        battle.dispatch({ kind: 'hit', ...contact });
+        if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'brokenHit', ...contact });
+        const next = current(scopedAction);
         if (state !== next || hit === component.hits) {
           const hits = hit - first + 1;
           parts.push({ component: hits === component.hits ? component : { ...component, hits }, state });
@@ -85,8 +115,11 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       }
     }
     for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action });
-    if (row.windGained) battle.dispatch({ kind: 'gain', actor, action: '风息', cast });
+    if (row.windGained) battle.dispatch({ kind: 'wind', actor, cast });
     for (const [element, count] of Object.entries(resources.gained)) battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
+    if (Object.keys(resources.paid).length || Object.keys(resources.gained).length) {
+      battle.dispatch({ kind: 'inventory', actor, cast, inventory: resources.after });
+    }
     return parts;
   });
   return { rows, final: current(), uncertain: [...battle.uncertain] };
@@ -108,10 +141,11 @@ export function timelineCache(options: TimelineOptions = {}) {
     function resolve(state: NonNullable<typeof timeline>['final']) {
       const cached = snapshots.get(state);
       if (cached) return cached;
-      const { bonuses, overloadDamage } = state;
+      const { bonuses, overloadDamage, allElement } = state;
       const result = {
-        panel: applyBonuses(stats, bonuses), bonuses, overloadDamage,
-        mods: overloadDamage ? { ...mods, overloadDamage: (mods.overloadDamage ?? 0) + overloadDamage } : mods,
+        ...state, panel: applyBonuses(stats, bonuses),
+        mods: overloadDamage || allElement ? { ...mods, overloadDamage: (mods.overloadDamage ?? 0) + overloadDamage,
+          allElement: (mods.allElement ?? 0) + allElement } : mods,
       };
       snapshots.set(state, result);
       return result;

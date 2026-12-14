@@ -20,6 +20,7 @@ import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./damageBatch";
 import { timelineCache } from '../combat/engine/timeline';
+import { AXIS_SETS, AXIS_SOULS } from '../combat/rules/axisEffects';
 import { axisFacts } from '../combat/engine/axisFacts';
 import { scaleSupport, supportGrades } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
@@ -394,6 +395,7 @@ export function collectTeamContext(
     for (const { set, count } of setCount.values()) {
       for (const eff of set.effects) {
         if (count < eff.pieces) continue;
+        if (mi === mainIndex && mainLayers.eventAxis && AXIS_SETS.has(eff.id)) continue;
         // 「受治疗角色」是治疗者套装给被治疗者的增益；按主控会吃到处理。
         const teamText = eff.description.replace(/受治疗角色/g, "友方全体");
         // 只认「友方/全队」类描述；「自身」类套装效果不作用于主控
@@ -432,6 +434,7 @@ export function collectTeamContext(
       const label = `${tag} · 灵子 ${item.name}`;
       const matched = soulProfessionMatches(item, professionOf(m.heroId));
       if (!matched) continue;
+      if (mi === mainIndex && mainLayers.eventAxis && item.skill && AXIS_SOULS.has(item.skill.id)) continue;
       const available = support ? openingMarks(markSources, heroSkills[team[mainIndex].heroId]?.name ?? '') : marks;
       const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, available, matched, damageElementsOf(m.heroId), memberLayerInputs[mi]);
       const merged = { ...attributes };
@@ -800,7 +803,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
   // 一个求解任务内输出轴不变，按开场库存复用消费结果，不为每套装备分配完整账本。
   const resourcePlans = new Map<string, ReturnType<typeof prepareAxis>>();
-  const timelineFor = timelineCache(input.battleStates);
+  const timelineFor = timelineCache(battleState);
+  const timelineWithPet = timelineCache({ ...battleState, petCast: true });
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
   const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections);
   const prepareEval = (t: TeamMemberState[], support?: SupportPlan): EvalPlan => {
@@ -826,7 +830,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       const axisResult = resourcePlans.get(key) ?? prepareAxis(axis, opening, stats);
       if (resourcePlans.size >= 128 && !resourcePlans.has(key)) resourcePlans.clear();
       resourcePlans.set(key, axisResult);
-      const timeline = timelineFor(axisResult, stats, mods);
+      const timeline = (m.pet ? timelineWithPet : timelineFor)(axisResult, stats, mods);
       for (const group of timeline.rows) for (const { component, snapshot } of group) {
         requests.push({ component, panel: snapshot.panel, heroLevel: m.level,
           target: targetFor(component.element), mods: snapshot.mods });

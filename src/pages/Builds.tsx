@@ -287,7 +287,7 @@ export default function Builds() {
           soulData, heroDamageElements(skillsMap[main.heroId]), { ...mainLayers, ...battle });
         const teamMods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), selfSkillBuffs.mods);
         const opening = plan?.opening ?? openingMarks(ctx.markSources, hero.name);
-        const axisResult = evaluateAxis(axisEntries, stats.totals, main.level, axisTarget, teamMods, opening, undefined, { stats, ...battle });
+        const axisResult = evaluateAxis(axisEntries, stats.totals, main.level, axisTarget, teamMods, opening, undefined, { stats, ...battle, petCast: !!main.pet });
         return { ctx, stats, teamMods, opening, axisResult };
       }).sort((a, b) => b.axisResult.coverage - a.axisResult.coverage || b.axisResult.total - a.axisResult.total)[0];
     };
@@ -639,7 +639,8 @@ export default function Builds() {
   const shownBundles = [...ctx.bundles, ...selfSkillBuffs.bundles, ...(end?.bonuses ?? [])].filter((b) => Object.keys(b.attributes).length > 0);
   const previewPanel = end?.panel ?? stats?.totals ?? {};
   const previewMods = end?.mods ?? teamMods;
-  const selfMods = mergeTeamMods(stats?.selfMods, { overloadDamage: end?.overloadDamage });
+  const selfMods = stats.selfMods;
+  const shownMods = [...ctx.modEntries, ...(end?.modifiers ?? [])];
   const selfModCount = stats
     ? (["damage", "overloadDamage", "allElement"] as const).filter((k) => selfMods[k]).length +
       Object.keys(selfMods.overloadElement ?? {}).length
@@ -912,12 +913,12 @@ export default function Builds() {
             })}
           </div>
 
-          <Panel title={`主控生效增益 · ${shownBundles.length + ctx.modEntries.length + selfModCount} 条`}>
+          <Panel title={`主控生效增益 · ${shownBundles.length + shownMods.length + selfModCount} 条`}>
             <div className="muted" style={{ marginBottom: 6 }}>
               列出模型计入的增益。同名具名增益只算一次；奇波只放特技，队友默认放星鸣技和星决技，明确有多次充能的按原文计算。悬停来源可看原文。
             </div>
             <div className="buff-list">
-              {shownBundles.length === 0 && ctx.modEntries.length === 0 && selfModCount === 0 && (
+              {shownBundles.length === 0 && shownMods.length === 0 && selfModCount === 0 && (
                 <div className="muted">当前队伍没有能给主控的团队增益</div>
               )}
               {shownBundles.map((b, i) => (
@@ -936,10 +937,10 @@ export default function Builds() {
                 </div>
               ))}
 
-              {ctx.modEntries.length > 0 && (
+              {shownMods.length > 0 && (
                 <div className="buff-group">
                   <div className="buff-group-title">伤害公式修正</div>
-                  {ctx.modEntries.map((m, i) => (
+                  {shownMods.map((m, i) => (
                     <div key={i} className="buff-row">
                       <div className="buff-top">
                         <Term tip={m.detail}><span className="buff-src">{m.label}</span></Term>
@@ -952,7 +953,7 @@ export default function Builds() {
                                 : m.kind === "overloadElement"
                                   ? `${m.element}超限伤害`
                                   : m.kind === "vulnerability"
-                                    ? "敌方易伤"
+                                    ? `${'element' in m ? m.element ?? '' : ''}敌方易伤`
                                     : m.kind === "breakDamage"
                                       ? "架势破坏增伤"
                                       : m.kind === "breakNonOverload"
@@ -1199,11 +1200,10 @@ export default function Builds() {
                           tip=""
                           content={<>
                             {parts.map(({ result, snapshot }, partIndex) => {
-                              const rowStats = { ...stats, totals: snapshot.panel, bundles: [...stats.bundles, ...snapshot.bonuses],
-                                selfMods: mergeTeamMods(stats.selfMods, { overloadDamage: snapshot.overloadDamage }) };
+                              const rowStats = { ...stats, totals: snapshot.panel, bundles: [...stats.bundles, ...snapshot.bonuses] };
                               return <span key={partIndex}>
                                 {parts.length > 1 && <b>第 {partIndex + 1} 组 · {result.component.hits} 击</b>}
-                                <DamageSteps result={result} explanation={explainDamage(data.attributes, rowStats, result.component, ctx.modEntries)}
+                                <DamageSteps result={result} explanation={explainDamage(data.attributes, rowStats, result.component, [...ctx.modEntries, ...snapshot.modifiers])}
                                   overloadCritRate={(snapshot.panel['231'] ?? 0) / 1e4} />
                               </span>;
                             })}

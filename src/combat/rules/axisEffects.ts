@@ -1,5 +1,6 @@
 import type { Query, Stack, Trigger } from '../engine/events';
 import { valuesFor } from './values';
+import { addTimedRules, timedIds } from './gear';
 
 export interface AxisSource {
   id: string;
@@ -12,16 +13,20 @@ export interface Bonus {
   status: string;
   attributes?: Record<string, number>;
   overloadDamage?: number;
+  allElement?: number;
+  only?: string;
   threshold?: number;
 }
 export interface EffectProgram { triggers: Trigger[]; bonuses: Bonus[] }
 
 /** 只接管已有事件规则的来源；未迁移的部分继续使用旧的预览路径。 */
-export const AXIS_SETS = new Set(['19998201']);
-export const AXIS_SOULS = new Set(['1900570', '1900580']);
-export const AXIS_AFFIXES = new Set(['1001', '1003', '1007', '1020', '1022', '1023', '1024']);
+export const AXIS_SETS = new Set(['19998201', '19998209', '19998211', ...timedIds.filter(id => id.startsWith('199'))]);
+export const AXIS_SOULS = new Set(['1900570', '1900580', '1900190', '1901090', '1901110', '1901120', '1901130', '1900780',
+  ...timedIds.filter(id => id.startsWith('190'))]);
+export const AXIS_AFFIXES = new Set(['1001', '1003', '1005', '1007', '1020', '1022', '1023', '1024']);
 
 function define(program: EffectProgram, source: AxisSource) {
+  if (addTimedRules(program, source)) return;
   const { triggers, bonuses } = program;
   const stack = (id: string, max: number, seconds?: number): Stack => ({ id, mode: 'add', max, seconds });
   const on = (query: Query, state: Stack, amount: number | 'event' = 1) => {
@@ -34,7 +39,7 @@ function define(program: EffectProgram, source: AxisSource) {
   switch (key) {
     case '10700161': {
       const wind = stack('107001:wind', 1, 15);
-      on({ kind: 'gain', action: '风息' }, wind);
+      on({ kind: 'wind' }, wind);
       bonuses.push({ source, status: wind.id, overloadDamage: 18 });
       if (source.level >= 1) {
         const first = stack('107001:grade1', 1);
@@ -47,6 +52,67 @@ function define(program: EffectProgram, source: AxisSource) {
         on({ kind: 'hit', action: '重击', damageType: 'normal' }, sixth);
         add(sixth, { '231': 500 });
       }
+      break;
+    }
+    case '1005': case '1900780': {
+      const low = key === '1005';
+      triggers.push({ id: key, on: low ? { kind: 'lowHp', actor: 'main' } : { kind: 'cast', action: '星携技', actor: 'main' },
+        limit: low ? { cooldown: 20 } : undefined, actions: [{ emit: { kind: 'shield', target: 'main' } }] });
+      break;
+    }
+    case '19998209': case '19998211': {
+      const echo = key === '19998209';
+      const effect = stack(key, 1, 30);
+      on({ kind: 'cast', action: echo ? '星鸣技' : '星决技' }, effect);
+      bonuses.push({ source, status: key, [echo ? 'allElement' : 'overloadDamage']: numbers[0] / 100 });
+      break;
+    }
+    case '1900190': { // 碧空之下，先获得威势，再花风印记。
+      const might = stack(`${key}:might`, 2, 3);
+      const attack = stack(key, 1, 24);
+      on({ kind: 'cast', action: '普攻' }, might);
+      add(might, { '222': numbers[0] });
+      triggers.push({ id: key, on: { kind: 'spend', element: '风', actor: 'main' }, when: { status: might.id, atLeast: 2 },
+        actions: [{ remove: might.id }, { grant: attack, amount: 1 }] });
+      add(attack, { '1001': numbers[1] });
+      break;
+    }
+    case '1901090': {
+      const intuition = stack(`${key}:intuition`, 5);
+      const crit = { ...stack(key, 5, 24), mode: 'replace' as const };
+      on({ kind: 'gain' }, intuition, 'event');
+      triggers.push({ id: key, on: { kind: 'cast', actor: 'main', action: '星决技' }, when: { status: intuition.id, atLeast: 1 },
+        actions: [{ grant: crit, amount: { from: intuition.id } }, { remove: intuition.id }] });
+      add(crit, { '231': numbers[0] });
+      break;
+    }
+    case '1901110': {
+      const counter = stack(`${key}:spent`, 6);
+      const buff = stack(key, 1, 15);
+      on({ kind: 'spend' }, counter, 'event');
+      // 一次最多新增 5 枚，同一消费可跨越多次阈值，余数留给下一次。
+      for (let i = 0; i < 3; i++) triggers.push({ id: `${key}:pair${i}`, on: { kind: 'spend', actor: 'main' },
+        when: { status: counter.id, atLeast: 2 }, actions: [{ consume: counter.id, count: 2 }, { grant: buff, amount: 1 }] });
+      add(buff, { '1229': numbers[0] });
+      break;
+    }
+    case '1901120': { // 受伤后没有经过 2 秒的证据，不提前恢复。
+      const attack = stack(key, 1);
+      on({ kind: 'enter' }, attack);
+      triggers.push({ id: `${key}:lost`, on: { kind: 'hurt', actor: 'main' }, actions: [{ remove: key }] });
+      add(attack, { '1001': numbers[0] });
+      break;
+    }
+    case '1901130': {
+      const tags = ['普攻', '重击', '星鸣技', '星决技'].map(action => {
+        const tag = stack(`${key}:${action}`, 1);
+        on({ kind: 'cast', action }, tag);
+        return tag.id;
+      });
+      const buff = stack(key, 1, 24);
+      triggers.push({ id: key, on: { kind: 'cast', actor: 'main' }, when: { all: tags.map(status => ({ status, atLeast: 1 })) },
+        actions: [...tags.map(remove => ({ remove })), { grant: buff, amount: 1 }] });
+      add(buff, { '21': numbers[0] });
       break;
     }
     case '19998201': { // 长空协奏按消费事件叠层；本次伤害结算后获得。
@@ -98,8 +164,8 @@ function define(program: EffectProgram, source: AxisSource) {
 export function compileAxisEffects(sources: readonly AxisSource[]): EffectProgram {
   const program: EffectProgram = { triggers: [], bonuses: [] };
   for (const source of sources) define(program, source);
-  for (const { source, attributes, overloadDamage } of program.bonuses) {
-    if (![...Object.values(attributes ?? {}), overloadDamage ?? 0].every(Number.isFinite)) {
+  for (const { source, attributes, overloadDamage, allElement } of program.bonuses) {
+    if (![...Object.values(attributes ?? {}), overloadDamage ?? 0, allElement ?? 0].every(Number.isFinite)) {
       throw Error(`效果参数无法匹配：${source.id} Lv${source.level}`);
     }
   }

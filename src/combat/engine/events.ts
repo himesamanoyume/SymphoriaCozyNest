@@ -1,6 +1,8 @@
 export type Verdict = 'yes' | 'no' | 'unknown';
 export interface Event {
-  kind: 'enter' | 'cast' | 'hit' | 'spend' | 'gain' | 'heal' | 'break' | 'dodge' | 'hurt';
+  kind: 'enter' | 'cast' | 'hit' | 'spend' | 'gain' | 'heal' | 'break' | 'dodge' | 'hurt'
+    | 'shield' | 'lowHp' | 'inventory' | 'critical' | 'petCast' | 'brokenHit' | 'wind';
+  inventory?: Readonly<Record<string, number>>;
   actor: string;
   target?: string;
   action?: string;
@@ -15,6 +17,7 @@ export type Query = Partial<Pick<Event, 'kind' | 'actor' | 'target' | 'element' 
 export type Condition =
   | { all: Condition[] } | { any: Condition[] } | { not: Condition }
   | { status: string; atLeast: number }
+  | { marks: string | '*'; atLeast: number }
   | { previous: Query; within?: number }
   | { event: Query };
 export interface Trigger {
@@ -32,7 +35,8 @@ export interface Stack {
   independent?: boolean;
 }
 export type Action =
-  | { grant: Stack; amount: number | 'event' }
+  | { grant: Stack; amount: number | 'event' | { from: string } }
+  | { consume: string; count: number }
   | { remove: string }
   | { emit: Query & Pick<Event, 'kind'> };
 export interface Trace {
@@ -86,6 +90,12 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
       return value === 'unknown' ? value : value === 'yes' ? 'no' : 'yes';
     }
     if ('status' in condition) return stacks(condition.status) >= condition.atLeast ? 'yes' : 'no';
+    if ('marks' in condition) {
+      if (!event.inventory) return 'unknown';
+      const count = condition.marks === '*' ? Object.values(event.inventory).reduce((n, v) => n + v, 0)
+        : event.inventory[condition.marks] ?? 0;
+      return count >= condition.atLeast ? 'yes' : 'no';
+    }
     if ('event' in condition) return matches(event, condition.event) ? 'yes' : 'no';
     for (let i = history.length - 1; i >= 0; i--) {
       const prior = history[i];
@@ -154,8 +164,19 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
         state.count++;
         state.last = event.time;
         for (const action of rule.actions) {
-          if ('grant' in action) grant(action.grant, action.amount === 'event' ? event.count ?? 1 : action.amount, event.time);
-          else if ('remove' in action) { if (states.delete(action.remove)) revision++; }
+          if ('grant' in action) {
+            const amount = typeof action.amount === 'object' ? stacks(action.amount.from) : action.amount === 'event' ? event.count ?? 1 : action.amount;
+            if (amount > 0) grant(action.grant, amount, event.time);
+          } else if ('consume' in action) {
+            let left = action.count;
+            const next: Instance[] = [];
+            for (const item of states.get(action.consume) ?? []) {
+              const take = Math.min(item.amount, left);
+              left -= take;
+              if (item.amount > take) next.push({ ...item, amount: item.amount - take });
+            }
+            if (left !== action.count) { states.set(action.consume, next); revision++; }
+          } else if ('remove' in action) { if (states.delete(action.remove)) revision++; }
           else queue.push({ ...event, ...action.emit });
         }
       }

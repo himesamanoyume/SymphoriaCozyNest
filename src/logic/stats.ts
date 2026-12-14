@@ -18,6 +18,7 @@ import type { TeamMods } from "./damage";
 import type { LayerInput } from "./layers";
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 import { valuesFor } from '../combat/rules/values';
+import { staticSouls } from '../combat/rules/gear';
 
 export interface EquipChoice {
   id: string;
@@ -308,9 +309,11 @@ export function computeStats(
     const skillText = soul.skill?.levels[Math.max(0, Math.min(4, sel.soul.star - 1))]?.description ?? "";
     const triggerText = filterTriggerableText(skillText, carrierElements);
     const triggerable = !carrierElements || triggerText.trim().length > 0;
+    const staticAttr = matched && soul.skill ? staticSouls[soul.skill.id] : undefined;
     const dynamic = layers.eventAxis && matched && soul.skill && AXIS_SOULS.has(soul.skill.id);
     if (dynamic && soul.skill) axisSources.push({ id: soul.skill.id, label: `灵子 · ${soul.name}`, level: sel.soul.star, text: skillText });
-    const attrs = soulSelfAttributes(soul, sel.soul, matched && !dynamic, carrierElements, layers);
+    const attrs = soulSelfAttributes(soul, sel.soul, matched && !dynamic && !staticAttr, carrierElements, layers);
+    if (staticAttr && soul.skill) attrs[staticAttr] = (attrs[staticAttr] ?? 0) + valuesFor(soul.skill.id, sel.soul.star)[0];
     pushBundle(`灵子 · ${soul.name}`, attrs, false);
     const note = matched
       ? triggerable ? "" : "\n无法触发：角色打不出技能要求的属性伤害，特殊效果不生效，只计入基础与副属性。"
