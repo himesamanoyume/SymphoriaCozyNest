@@ -79,6 +79,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     const source = heroSkills[actor.heroId]?.skills.find(s => s.id === skill);
     if (source?.kind === '星决技') a.ultimate(0, skill, selectedSkillLevel(source, skillSelections?.[actor.heroId])?.energyCost);
     // 先付本次施放费用，再处理本体和可选操作。自己回能不能抵扣其他成员的星决。
+    if (skill === '10101412' && actor.grade >= 2) party(0, skill, 2, '召唤木棺触发二定弦冲击');
     if (step.extension === 'enhanceEcho') party(0, skill, 2, '芃芃派生重击');
     if (step.extension === 'electricCharge' && actor.grade >= 1) a.record(0, skill, 6, '蓄电满蓄力三箭全中估算');
     if (skill === '10700312') a.record(0, skill, 5, '星鸣全中估算');
@@ -147,7 +148,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       record(line, '10900161', 3 * d.hits, '二定弦超限伤害命中');
     }
     if (d.mark?.skillId === '11200213' && main.grade >= 6 && d.type === 'overload') party(line, skill, 8, '六定弦星决超限后全队恢复');
-    if (main.grade >= 1 && d.nativeElementId === 480141014) party(line, '10101412', 2, '木棺施放冲击');
+    if (main.grade >= 1 && (d.nativeElementId === 480141014 || d.nativeElementId === 480141031)) party(line, skill, 2, '木棺施放冲击');
     if (row.signal?.kind === 'ignite') record(line, '10800161', 3, '获得炽腾');
     if (row.signal?.kind === 'chargedArrow' && main.grade >= 1) record(line, '10800301', 6, '蓄电满蓄力三箭全中估算');
     if (row.signal?.kind === 'bond' && main.grade >= 4) uncertain.add('与君结缘每秒恢复3点，持续时点未知');

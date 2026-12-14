@@ -88,11 +88,10 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
       case '10101413': grant(cast, { attributes: { 21: pct(/全队伤害提高([\d.]+)%/) * 100 } }, 24); break;
       case '10101461': {
         // 每次召唤或升级算一次；星决提升两级不是两次独立升级。无时间戳不追加周期事件。
-        const summon: Query = { kind: 'cast', skill: '10101412', action: '星鸣技' };
-        const ultimate: Query = { kind: 'cast', skill: '10101413', action: '星决技' };
-        grant([summon, ultimate], { allElement: coffinBonus(hero, level, grade) }, 24, 3);
-        if (grade >= 2) grant([summon, ultimate], { attributes: { 231: 1500 } }, 24, 1, 1,
-          { not: { any: [{ previous: summon }, { previous: ultimate }] } });
+        const summon: Query = { kind: 'coffinSummon' };
+        grant([summon, { kind: 'coffinUpgrade' }], { allElement: coffinBonus(hero, level, grade) }, 24, 3);
+        if (grade >= 2) grant(summon, { attributes: { 231: 1500 } }, 24);
+        if (grade >= 6) grant({ kind: 'soulShadow', actor: 'summon' }, { defenseReduction: 4 }, 24, 3);
         break;
       }
       case '10200112': grant({ ...hit, action: '星鸣技' }, { attributes: { 53: 2000 } }, 24); break;

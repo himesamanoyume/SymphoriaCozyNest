@@ -144,6 +144,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         battle.dispatch({ kind: 'hit', ...contact });
         if (thorns && start && hit === 1) battle.dispatch({ kind: 'thorns', ...contact, target: 'hit' });
         if (component.nativeSkillId === '10100704') battle.dispatch({ kind: 'fourthBasic', ...contact });
+        if (component.block === '10101412:3' || component.nativeElementId === 101014097) {
+          battle.dispatch({ kind: 'soulShadow', ...contact, actor: 'summon' });
+        }
         if (signal?.afterHit === hit) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
         if (!summon && component.type === 'normal' && healsAfterHit(component, hit)) {
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });

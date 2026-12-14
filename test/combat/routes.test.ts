@@ -50,6 +50,19 @@ it('诺诺在两个窗口分别付费，实际命中才获得天赋，六定弦�
   expect(routes('199003', 0).every(c => c.support!.payments.length <= 1)).toBe(true);
 });
 
+it('兰香子准备期首次召唤冲击全队回能一次，离场魂影仅施加一层六定弦减防', () => {
+  const replay = teamReplay({ data, hero: data.heroes.find(h => h.id === '107001')!, mainIndex: 0,
+    axis: [base], petMap: {}, heroSkills: heroes, targetFor: () => DEFAULT_TARGET, battle: {} });
+  for (const grade of [0, 1, 2, 4, 6]) {
+    const result = replay([member('107001'), member('101014', grade)]);
+    const energy = grade >= 2 ? 2 : 0;
+    expect(result.energy.knownRecovery).toBe(energy);
+    expect(result.energy.supports[0]).toMatchObject({ knownRecovery: energy, uncovered: 100 - energy });
+    expect(result.ctx.mods.defenseReduction ?? 0).toBe(grade >= 6 ? 4 : 0);
+    expect(result.opening['冰']).toBe(grade >= 4 ? 3 : 2);
+  }
+});
+
 it('艾妮丝支援只在二定弦星鸣派生路线提供8%光易伤，星决付款与派生独立', () => {
   expect(routes('112002', 1)).toHaveLength(2);
   const plans = routes('112002', 2);

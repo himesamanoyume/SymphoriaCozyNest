@@ -40,6 +40,23 @@ it('兰香子只施放一次星鸣；木棺攻击不重复施放，星决子段�
   const summon = compileTimeline(prepareAxis(rows.map(entry), {}), program);
   expect(summon.final.allElement).toBeCloseTo(5 + 288.4 / 240);
 });
+it('兰香子四段普攻与七击重击分组不改旧键，二定弦冲击按召唤来源逐级读取', () => {
+  for (let level = 1; level <= 12; level++) {
+    const basic = get('10101401', level).damage.filter(d => !d.reference);
+    const chain = basic.filter(d => d.category === '普攻');
+    expect(chain.map(d => d.key.slice(-1))).toEqual(['0', '3', '4', '1', '2', '5']);
+    expect(axisFacts(chain.map(entry))).toMatchObject({ casts: 4, hits: 17 });
+    const heavy = basic.filter(d => d.category === '重击');
+    expect(axisFacts(heavy.map(entry))).toMatchObject({ casts: 1, hits: 7 });
+    expect(heavy.reduce((n, d) => n + d.ratio * d.hits, 0)).toBeCloseTo(60 + (level - 1) * 6);
+    for (const [id, owner] of [['10101412', '48014107'], ['10101413', '48014108']]) {
+      const parts = get(id, level, 2).damage.filter(d => !d.reference && d.coffinWave);
+      expect(parts).toHaveLength(id === '10101412' ? 2 : 3);
+      expect(parts[0].coffinWave).toMatchObject({ nativeSkillId: owner, nativeElementId: 480141031, hits: 2, ratio: 75 + (level - 1) * 7.5 });
+    }
+  }
+});
+
 it('法阵完整十跳不重复星决施放，重复的本体施放可以再次产印记', () => {
   const skill = get('19900813');
   const [a, b, field] = skill.damage.filter(d => !d.reference);

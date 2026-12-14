@@ -54,6 +54,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         if (rows.some(d => !d.reference && !d.native)) return record('待确认', '正文倍率，原生归属或命中待核', links);
         return record('推导', '有动作或公式绑定，触发和命中仍需验证', links);
       }
+      if (id.startsWith('101014') && /木棺|每两次施放冲击/.test(clause)) return record('操作假设', '仅首次召唤、实际升级和已录入的对应形态攻击，按木棺在场未过期估算', ['coffinActions']);
       if (id.startsWith('107001') && /「风语」|「风息」|「绽放」/.test(clause)) return record('操作假设', '风语按有效命中累计，绽放按第4击估算', ['symphoriaActions']);
       if (id.startsWith('107002') && /生成.*之种/.test(clause)) return record('操作假设', '支援默认拾取4颗灵木之种，不预付全部拾取', ['preparation']);
       if (mainSources.has(id)) return record('待确认', '同技能有事件条款，本句需单独核验', [id]);

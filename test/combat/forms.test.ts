@@ -258,6 +258,26 @@ it('诺诺第三段蓄力命中后消费一次，手填与自动不重扣，天�
   expect(run([...entry, ...group('01:charge:2'), mark]).axisResult.paid).toEqual({});
 });
 
+it('兰香子木棺只在召唤和实际升级时叠天赋，冲击每次回能、每两次产冰，魂影命中才减防', () => {
+  const { run, row, group } = setup('101014', 6);
+  const echo = group('12:0'), ult = group('13:0'), first = row('12:1'), second = row('12:2');
+  const soul = group('12:3'), wave = row('12:4'), fourth = group('01:0').filter(r => r.component.nativeSkillId === '10101404');
+  expect(run([first, second, ...soul, wave]).blockedRows).toHaveLength(5);
+  const rows = [{ ...echo[0], produce: { 冰: 1 } }, echo[1], first, second, ...fourth, ...soul, wave, wave, ...ult, ...group('13:1')];
+  const r = run(rows);
+  expect(r.blockedRows.map(b => b.line)).toEqual([3, 14, 15]);
+  expect(r.axisResult.rows.filter(x => x.derived === '木棺冲击')).toHaveLength(1);
+  expect(r.energy).toMatchObject({ casts: 1, cost: 100, knownRecovery: 6 });
+  expect(r.axisResult.gained).toEqual({ 冰: 3 });
+  expect(r.axisResult.rows.find(x => x.component === soul[0].component)!.parts!.map(p => p.snapshot.mods.defenseReduction ?? 0)).toEqual([0, 4, 8]);
+  expect(r.axisResult.final!.mods.defenseReduction).toBe(12);
+  expect(r.axisResult.final!.allElement).toBeCloseTo(2 * (15 + 288.4 / 240));
+  expect(run([row('22:0')]).axisResult.final!.mods.defenseReduction).toBe(4);
+  const spawn = run([...ult, ...group('13:1'), ...group('13:1')]);
+  expect(spawn.blockedRows.map(b => b.line)).toEqual([6, 7]);
+  expect(spawn.energy.knownRecovery).toBe(2);
+});
+
 it('艾妮丝三种合法派生只授权一次，只有二定弦星鸣派生的首击后获得光易伤', () => {
   const { run, row, group } = setup('112002', 4);
   const heavy = group('01:2'), echo = group('12:0');

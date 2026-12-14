@@ -83,7 +83,9 @@ it('阿比完美招架只恢复一次，四定弦首触发不预支未知冷却�
   const parry = abby.rows('21').filter(r => r.component.tag === '完美招架');
   expect(abby.run([...parry, ...parry])).toMatchObject({ knownRecovery: 21, uncertain: ['阿比四定弦20秒冷却'] });
   const coffin = setup('101014', undefined, 1);
-  expect(coffin.run(coffin.rows('12').filter(r => r.component.nativeElementId === 480141014)).knownRecovery).toBe(2);
+  const wave = coffin.rows('12').filter(r => r.component.nativeElementId === 480141014);
+  expect(coffin.run(wave).knownRecovery).toBe(0);
+  expect(coffin.run([...coffin.rows('13'), ...wave]).knownRecovery).toBe(2);
 });
 
 it('星临者星鸣和派生重击各九击，普通重击与突刺不混入，六定弦首击恢复在付款后', () => {

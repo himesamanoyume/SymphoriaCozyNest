@@ -47,6 +47,8 @@ export interface DamageComponent {
   /** 施放者与命中者可不同，如兰香子施放星鸣、木棺负责命中。 */
   summon?: boolean;
   summonCast?: boolean;
+  /** 兰香子二定弦，仅在首次召唤木棺时附加。 */
+  coffinWave?: DamageComponent;
   secondary?: boolean;
   /** 已由基础轨道覆盖的旧版并列分支，不参与施放分组。 */
   inactiveVariant?: boolean;

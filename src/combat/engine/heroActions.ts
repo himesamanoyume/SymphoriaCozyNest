@@ -5,16 +5,17 @@ import { fireworkActions } from '../rules/fireworks';
 import { mapleActions } from '../rules/maple';
 import { electricActions } from '../rules/electric';
 import { createFormRule } from '../rules/forms';
+import { coffinActions } from '../rules/coffin';
 
 export interface ActionSignal {
-  kind: 'ignite' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'derivedHeavy' | 'enhancedEcho';
+  kind: 'ignite' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'derivedHeavy' | 'enhancedEcho' | 'coffinSummon' | 'coffinUpgrade';
   /** 0 表示施放时，正数表示本行第几击结算后；未指定表示付费完毕。 */
   afterHit?: number;
 }
 export interface HeroAction {
   row: AxisEntry;
   parent: number;
-  derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '连击爆炸' | '满蓄力超限' | '投枪连击' | '闪电球';
+  derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '连击爆炸' | '满蓄力超限' | '投枪连击' | '闪电球' | '木棺冲击';
   blocked?: string;
   windGained?: boolean;
   /** 本体完成后的无条件产出，后接可选消费时仍然生效。 */
@@ -28,7 +29,7 @@ export interface FormRule {
 }
 
 const expanders: Record<string, (entries: AxisEntry[], grade: number) => HeroAction[]> = {
-  '107001': symphoriaActions, '101003': fireworkActions, '199008': mapleActions, '108003': electricActions,
+  '107001': symphoriaActions, '101003': fireworkActions, '199008': mapleActions, '108003': electricActions, '101014': coffinActions,
 };
 
 /** 派生伤害、形态与支付分离。每次重放新建状态，不能在角色配置或组件上保留跨候选库存。 */

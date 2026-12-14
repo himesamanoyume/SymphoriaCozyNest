@@ -435,7 +435,7 @@ export function buildSegments(
   }
   // 只调展示顺序，不移动 seg 键。芃芃前两组同倍率交替命中，最后才是终结段。
   if (skillId === '10100301') attacks.sort(compareSegments);
-  if (skillId === '19900301') attacks.sort((a, b) => actionRank(a.action) - actionRank(b.action) || a.owner.localeCompare(b.owner) || compareSegments(a, b));
+  if (skillId === '19900301' || skillId === '10101401') attacks.sort((a, b) => actionRank(a.action) - actionRank(b.action) || a.owner.localeCompare(b.owner) || compareSegments(a, b));
   if (skillId === '10100713') attacks.sort((a, b) => Number(a.el === 101007120) - Number(b.el === 101007120));
   if (skillId === '10900121') attacks.sort((a, b) => a.owner.localeCompare(b.owner) || a.el - b.el);
   return scoreNames(attacks, parsed.description);
@@ -625,6 +625,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     }
     if (['10900101', '19900801', '10800501', '19900301', '19900101', '10100801', '10700201', '11100101', '10200101'].includes(parsed.id)
       && child.category === '普攻' && child.nativeAction !== '追击') child.castGroup = owner;
+    if (parsed.id === '10101401' && (child.category === '普攻' || child.category === '重击')) child.castGroup = owner;
     if (parsed.id === '10101001' && child.category === '普攻') {
       const enhanced = bondedChain.includes(el);
       child.castGroup = `${owner}:${enhanced ? '结缘' : '普通'}`;

@@ -68,9 +68,9 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         if (step.extension === 'electricCharge') for (let shot = 0; shot < 3; shot++) {
           battle.dispatch({ ...event, kind: 'hit', damageType: 'normal', element: '雷' });
         }
-        // 兰香子的星鸣本体与星决本体；木棺、勇气之灵的伤害不算携带者直接命中。
-        if (skill === '10101412' || skill === '10101413') battle.dispatch({ ...event, kind: 'hit',
-          damageType: 'normal', element: skill === '10101412' ? '冰' : '暗' });
+        // 兰香子星鸣的砸地由木棺命中；星决暗伤和离场冰伤才有角色本体的同级记录。
+        if (skill === '10101422' || skill === '10101413') battle.dispatch({ ...event, kind: 'hit',
+          damageType: 'normal', element: skill === '10101422' ? '冰' : '暗' });
       }
       const event = { actor, cast, action: action.kind };
       for (const [element, count] of Object.entries(step.gained)) battle.dispatch({ ...event, kind: 'gain', element, count });

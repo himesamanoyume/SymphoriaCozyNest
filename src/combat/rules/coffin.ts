@@ -1,0 +1,82 @@
+import type { AxisEntry } from '../../logic/axis';
+import type { DamageComponent, ParsedSkill } from '../../logic/skills';
+import type { HeroSegmentBundle } from '../../logic/heroSegments';
+import { actionOf, castSequence } from '../engine/casts';
+import type { HeroAction } from '../engine/heroActions';
+import { resolveHeroFormula } from '../formulas/hero';
+
+/** 二定弦冲击有独立的客户端等级行。Wiki 仍列旧元素 480141014，不用它替代 031。 */
+export function compileCoffin(skill: ParsedSkill, data: HeroSegmentBundle | null, grade: number) {
+  if (grade < 2 || !data?.formulas || !['10101412', '10101413'].includes(skill.id)) return;
+  const echo = skill.id === '10101412';
+  const skillId = echo ? '48014107' : '48014108', elementId = 480141031, level = skill.level;
+  const rule = resolveHeroFormula(data.formulas, { skillId, elementId, level }, grade);
+  const config = data.formulas.elements[elementId];
+  if (data.tree.skills[skillId]?.[1] !== '10101412' || rule?.kind !== 'damage' || rule.basis !== 'ATK'
+    || config.type !== 2 || config.element !== 5 || !data.names.elements[elementId]?.[0].includes('定弦2 冲击波 hit1~2')
+    || rule.ratio * 2 !== 150 + (level - 1) * 15) throw Error(`木棺二定弦冲击来源变化 ${skillId}@${level}`);
+  const name = '木棺 · 二定弦冲击';
+  const wave: DamageComponent = { key: `${skill.id}:coffin:wave`, name, label: `${name} · ${rule.ratio}% ×2`,
+    ratio: rule.ratio, hits: 2, basis: 'ATK', element: '冰', category: skill.kind, type: 'normal', canCrit: true,
+    summon: true, secondary: true, native: true, nativeSkillId: skillId, nativeElementId: elementId, hitEvidence: 'label',
+    formula: { id: rule.evidence.formula, rows: rule.evidence.rows, ratio: rule.ratio, baseRatio: rule.baseRatio, gradeBonusBp: rule.gradeBonusBp },
+    sourceText: '按召唤木棺时施放一次冲击估算。采用客户端二定弦独立元素与对应技能等级，按角色面板计算。' };
+  for (const d of skill.damage) if (!d.reference && (echo ? d.summonCast : !d.summon && actionOf(d) === '星决技')) d.coffinWave = wave;
+}
+
+/** 只结算明确录入的周期攻击，不补每3秒的轮转。无时间戳时按木棺在场未过期估算。 */
+export function coffinActions(entries: AxisEntry[], grade: number) {
+  const casts = castSequence(entries.map(e => e.component));
+  const result: HeroAction[] = [];
+  let stage = 0, waves = 0, summonedBy = -1;
+  const seen = new Set<string>();
+  const written = new Map<number, number>();
+  for (const [i, e] of entries.entries()) if (e.component.summonCast) {
+    const { cast } = casts[i];
+    written.set(cast, (written.get(cast) ?? 0) + (e.produce['冰'] ?? 0));
+  }
+  const wave = (action: HeroAction) => {
+    waves++;
+    if (waves % 2 !== 0 || action.row.produce['冰']) return;
+    action.row = { ...action.row, produce: { ...action.row.produce, 冰: 1 } };
+  };
+  for (const [parent, row] of entries.entries()) {
+    const d = row.component, { cast, start } = casts[parent];
+    const action: HeroAction = { row, parent };
+    result.push(action);
+    const key = d.block ?? d.key;
+    if (key === '10101413:1') {
+      if (summonedBy !== cast || seen.has(d.key)) action.blocked = '仅首次星决召唤木棺时可用；已有木棺则只升级';
+      else seen.add(d.key);
+      continue;
+    }
+    if (d.summon && !d.summonCast) {
+      const required = key === '10101412:1' ? 1 : key === '10101412:2' ? 2 : 3;
+      if (stage !== required) action.blocked = `需要木棺第${required}型，${stage ? `当前第${stage}型` : '尚未召唤'}`;
+      else if (key === '10101412:4') wave(action);
+      continue;
+    }
+    if (!start) continue;
+    const kind = actionOf(d), echo = kind === '星鸣技', ultimate = kind === '星决技';
+    if (!echo && !ultimate && kind !== '星携技' && d.nativeSkillId !== '10101404') continue;
+    if (echo && grade >= 4 && (written.get(cast) ?? 0) < 2) {
+      action.row = { ...row, produce: { ...row.produce, 冰: (row.produce['冰'] ?? 0) + 1 } };
+    }
+    if (!stage && (echo || ultimate)) {
+      stage = ultimate ? 3 : grade >= 4 ? 2 : 1;
+      if (ultimate) summonedBy = cast;
+      action.signal = { kind: 'coffinSummon', afterHit: 0 };
+      action.note = `按首次召唤木棺第${stage}型估算，不自动追加周期攻击。`;
+      if (grade >= 2 && d.coffinWave) {
+        const extra: HeroAction = { parent, derived: '木棺冲击', row: { component: d.coffinWave, hits: row.hits, consume: {}, produce: {} } };
+        wave(extra);
+        result.push(extra);
+      }
+    } else if (stage && stage < 3) {
+      stage = Math.min(3, stage + (ultimate ? 2 : 1));
+      action.signal = { kind: 'coffinUpgrade', afterHit: 0 };
+      action.note = `木棺升级至第${stage}型，只计一次升级，不重复召唤。`;
+    }
+  }
+  return result;
+}

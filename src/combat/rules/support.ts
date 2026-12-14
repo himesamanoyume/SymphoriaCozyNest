@@ -98,6 +98,7 @@ const rules: SupportBonus[] = [
   { skill: '10100812', grade: 1, mods: { defenseReduction: 20 } },
   { skill: '10800213', grade: 6, needs: 'summon', mods: { defenseReduction: 20 } },
   { skill: '10101412', grade: 2, attributes: { '231': 1500 } },
+  { skill: '10101422', grade: 6, mods: { defenseReduction: 4 } },
   { skill: '10200122', grade: 2, attributes: { '53': 1500 } },
   { skill: '10700213', grade: 6, needs: 'heal', attributes: { '53': 400, '55': 400 } },
   { skill: '11100113', grade: 6, needs: 'payment' },
