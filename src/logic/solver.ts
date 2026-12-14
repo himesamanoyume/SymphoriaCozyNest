@@ -1,116 +1,35 @@
-// 求解器：在给定目标下搜索最优 5 件装备组合
-// 策略：按部位做 beam search —— 每轮保留当前得分最高的若干半成品，
-// 用真实伤害公式评估（不是启发式加权），所以词条联动、套装件数都会被正确计入。
+import type { Equipment } from './loadout';
+import type { BuildSelection } from './stats';
+import { maxChoice } from '../combat/optimizer/candidates';
+import { compareObjective, type Objective } from '../combat/optimizer/pairs';
 
-import type { HeroData, LoadoutData } from "./loadout";
-import { maxChoice, slotCandidates } from '../combat/optimizer/candidates';
-import { computeStats, type BuildSelection, type StatsResult } from "./stats";
-import { computeDamage, type DamageResult, type TargetProfile } from "./damage";
-import type { DamageComponent } from "./skills";
+type Outfit = BuildSelection['equipment'];
+type EvaluateOutfits = (outfits: Outfit[], complete: boolean) => Promise<readonly Objective[]>;
 
-export interface SolveInput {
-  data: LoadoutData;
-  hero: HeroData;
-  base: Pick<BuildSelection, "level" | "favorability" | "grade">;
-  component: DamageComponent;
-  target: TargetProfile;
-  /** 只看职业匹配装备 */
-  onlyMatched: boolean;
-  /** 每个部位进入下一轮的候选数 */
-  beamWidth?: number;
-  /** 返回结果数 */
-  topN?: number;
-}
-
-export interface SolveEntry {
-  selection: BuildSelection;
-  score: number;
-  stats: StatsResult;
-  damage: DamageResult;
-  mains: { slot: number; name: string; value: number }[];
-}
-
-export interface SolveOutput {
-  entries: SolveEntry[];
-  evaluated: number;
-  candidatesPerSlot: number[];
-}
-
-function scoreOf(
-  data: LoadoutData,
-  hero: HeroData,
-  base: SolveInput["base"],
-  equipment: (ReturnType<typeof maxChoice> | null)[],
-  component: DamageComponent,
-  target: TargetProfile
-) {
-  const selection: BuildSelection = { ...base, equipment };
-  const stats = computeStats(data, hero, selection);
-  const damage = computeDamage(component, stats.totals, selection.level, target);
-  return { selection, stats, damage, score: damage.expected };
-}
-
-export function solve(input: SolveInput): SolveOutput {
-  const { data, hero, base, component, target, onlyMatched } = input;
-  const beamWidth = input.beamWidth ?? 48;
-  const topN = input.topN ?? 10;
-
-  const perSlot = [1, 2, 3, 4, 5].map((slot) =>
-    slotCandidates(data, hero, slot, onlyMatched)
-  );
-
-  // 每轮：把上一轮的半成品 × 该部位所有候选，算真实得分
-  type Partial = {
-    equipment: (ReturnType<typeof maxChoice> | null)[];
-    score: number;
-    stats: StatsResult;
-    damage: DamageResult;
-  };
-
-  let beam: Partial[] = [
-    {
-      equipment: [null, null, null, null, null],
-      score: -Infinity,
-      stats: null as unknown as StatsResult,
-      damage: null as unknown as DamageResult,
-    },
-  ];
-  let evaluated = 0;
-
-  for (let slot = 0; slot < 5; slot++) {
-    const cands = perSlot[slot];
-    const next: Partial[] = [];
-    for (const partial of beam) {
-      for (const eq of cands) {
-        const equipment = [...partial.equipment];
-        equipment[slot] = maxChoice(eq);
-        const r = scoreOf(data, hero, base, equipment, component, target);
-        evaluated++;
-        next.push({
-          equipment,
-          score: r.score,
-          stats: r.stats,
-          damage: r.damage,
-        });
-      }
+/** 逐部位扩展候选，评分由调用方在实际队伍和资源分支中完成。不保留整份面板或假定满印记。
+ * 每次只建立一个批次的试穿数组；稳定排序保证同分时不因批次边界而改变入选顺序。 */
+export async function searchOutfits(perSlot: readonly Equipment[][], width: number, evaluate: EvaluateOutfits) {
+  const last = perSlot.reduce((index, items, i) => items.length ? i : index, -1);
+  let beam: Outfit[] = [Array(perSlot.length).fill(null)];
+  for (const [slot, items] of perSlot.entries()) {
+    if (!items.length) continue;
+    const next: (Objective & { equipment: Outfit })[] = [];
+    const batch: Outfit[] = [];
+    const flush = async () => {
+      const scores = await evaluate(batch, slot === last);
+      if (scores.length !== batch.length) throw Error(`第${slot + 1}部位试穿数量与评分不符`);
+      scores.forEach(({ score, coverage, blockedRows }, i) => next.push({ equipment: batch[i], score, coverage, blockedRows }));
+      batch.length = 0;
+    };
+    for (const partial of beam) for (const item of items) {
+      const equipment = [...partial];
+      equipment[slot] = maxChoice(item);
+      batch.push(equipment);
+      if (batch.length === 96) await flush();
     }
-    next.sort((a, b) => b.score - a.score);
-    beam = next.slice(0, beamWidth);
+    if (batch.length) await flush();
+    next.sort((a, b) => compareObjective(b, a));
+    beam = next.slice(0, Math.max(1, width)).map(candidate => candidate.equipment);
   }
-
-  const entries: SolveEntry[] = beam.slice(0, topN).map((p) => ({
-    selection: { ...base, equipment: p.equipment },
-    score: p.score,
-    stats: p.stats,
-    damage: p.damage,
-    mains: p.stats.equipment.flatMap((e) =>
-      e.main.map((m) => ({ slot: e.slot, name: m.name, value: Math.round(m.total) }))
-    ),
-  }));
-
-  return {
-    entries,
-    evaluated,
-    candidatesPerSlot: perSlot.map((l) => l.length),
-  };
+  return beam[0];
 }

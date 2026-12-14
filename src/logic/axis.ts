@@ -290,15 +290,8 @@ export function openingMarks(
   return out;
 }
 
-export function axisTotals(entries: AxisEntry[], sign: 'consume' | 'produce'): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const entry of entries) for (const [el, n] of Object.entries(entry[sign])) if (n > 0) out[el] = (out[el] ?? 0) + n;
-  return out;
-}
-
 /** 顺序记账：每段只能消耗它之前已经到账的印记。
- *  `damageOf` 允许调用方预先批量算好每段伤害（求解器把一批段送到 GPU），
- *  不传时退回逐段 computeDamage，行为一致。 */
+ *  有时间线时按各击快照结算。旧版单段回调只用于没有面板上下文的调用。 */
 export function evaluateAxis(
   entries: AxisEntry[],
   totals: Record<string, number>,

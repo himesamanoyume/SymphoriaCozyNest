@@ -4,6 +4,7 @@ import { compareObjective as compare, orderedPairs, reverseSupports } from '../c
 import { axisWeights, contactTransfers, factorVariants, learnedVariants, supportSets } from '../combat/optimizer/gearSearch';
 import { currentCandidate, matchesProfession, maxChoice, slotCandidates, teamSignatures, validPetBuild } from '../combat/optimizer/candidates';
 import { recommendPetBuild } from './petRecommend';
+import { searchOutfits } from './solver';
 
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type EffectOrigin, type StatBundle, type StatsResult } from "./stats";
@@ -19,7 +20,7 @@ import { evaluatePetTechnique, petTechniqueDamage } from "./petOutput";
 import { openingBonuses, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
 import { petPayment } from '../combat/rules/petPayment';
 import { petAilmentIds } from '../combat/rules/petSecondary';
-import { axisTotals, type AxisEntry, type AxisIssue } from "./axis";
+import type { AxisEntry, AxisIssue } from "./axis";
 import type { SoulessenceData, SoulChoice } from "./soulessence";
 import { conditionMet, detectCondition } from './conditions';
 import type { BattleState } from "./conditions";
@@ -222,15 +223,6 @@ function supportSetSource(member: number, name: string, effect: NonNullable<Equi
 
 function supportSoulSource(member: number, item: SoulessenceData['items'][string], star: number): AxisSource {
   return { member, id: item.skill!.id, label: `队友${member} · 灵子 ${item.name}`, level: star, text: soulSkillText(item, star) };
-}
-
-const axisSpend = (entries: AxisEntry[]) =>
-  Object.values(axisTotals(entries, "consume")).reduce((sum, n) => sum + n, 0);
-
-/** 输出轴里主控明确消耗掉的印记总数：这是唯一可数的消耗来源。 */
-export function axisSpendLayers(entries?: AxisEntry[]): LayerInput {
-  if (!entries?.length) return {};
-  return { marksSpent: axisSpend(entries) };
 }
 
 /** 汇总整队能给主控的增益（奇波因子/技能 + 队友技能 + 队友套装） */
@@ -1354,31 +1346,10 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     if (best) for (const slot of slots) team[slot] = best[slot];
   };
   const perSlot = [1, 2, 3, 4, 5].map(s => slotCandidates(data, hero, s, onlyMatched));
-  const lastSlot = perSlot.reduce((last, items, i) => items.length ? i : last, -1);
-  type Candidate = { equipment: TeamMemberState["equipment"]; score: number; coverage: number; blockedRows: AxisIssue[] };
   const gearSearch = async (base: TeamMemberState[], width: number) => {
-    let beam: Candidate[] = [{ equipment: [null, null, null, null, null], score: 0, coverage: 0, blockedRows: [] }];
-    for (let slot = 0; slot < 5; slot++) {
-      // 这一部位的全部「半成品 × 候选」一起求值：批量大小 = beam × 该部位候选数
-      const combos: { equipment: TeamMemberState["equipment"]; trial: TeamMemberState[] }[] = [];
-      for (const partial of beam) {
-        for (const eq of perSlot[slot]) {
-          const equipment = [...partial.equipment];
-          equipment[slot] = maxChoice(eq);
-          combos.push({ equipment, trial: base.map((x, i) => (i === mainIndex ? { ...x, equipment } : x)) });
-        }
-      }
-      if (!combos.length) continue;
-      const next: Candidate[] = [];
-      for (let i = 0; i < combos.length; i += 96) {
-        const chunk = combos.slice(i, i + 96);
-        const results = await evalMany(chunk.map(c => c.trial), slot === lastSlot);
-        results.forEach(({ score, coverage, blockedRows }, j) => next.push({ equipment: chunk[j].equipment, score, coverage, blockedRows }));
-      }
-      next.sort((a, b) => compare(b, a));
-      beam = next.slice(0, Math.max(1, width));
-    }
-    return base.map((m, i) => i === mainIndex ? { ...m, equipment: beam[0].equipment } : m);
+    const trial = (equipment: TeamMemberState['equipment']) => base.map((m, i) => i === mainIndex ? { ...m, equipment } : m);
+    const best = await searchOutfits(perSlot, width, (outfits, complete) => evalMany(outfits.map(trial), complete));
+    return trial(best);
   };
 
   /** 主控装备的补强：所有整套 4 件 + 逐部位局部最优。
