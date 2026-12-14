@@ -22,7 +22,7 @@
     "test:team": "node scripts/test-team.mjs",
     "test:axis": "node scripts/test-axis.mjs",
     "test:all": "npm run typecheck && npm run test && npm run test:team && npm run test:axis && npm run audit && npm run audit:combat",
-    "audit:combat": "vite-node scripts/audit-combat.ts",
+    "audit:combat": "node scripts/client/compile-effect-values.mjs --check && vite-node scripts/audit-combat.ts",
     "bench:axis": "vite-node scripts/bench-axis.ts",
     "audit": "node scripts/audit.mjs",
     "check:wiki": "node scripts/check-wiki.mjs",

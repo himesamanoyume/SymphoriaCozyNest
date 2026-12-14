@@ -1,4 +1,5 @@
 import type { Query, Stack, Trigger } from '../engine/events';
+import { valuesFor } from './values';
 
 export interface AxisSource {
   id: string;
@@ -29,8 +30,7 @@ function define(program: EffectProgram, source: AxisSource) {
   const add = (state: Stack, attributes: Record<string, number>, threshold?: number) =>
     bonuses.push({ source, status: state.id, attributes, threshold });
   const key = source.id;
-  const numbers = Array.from(source.text.matchAll(/提高\s*([\d.]+)(%|点)/g), m =>
-    m[2] === '%' ? Math.round(Number(m[1]) * 100) : Number(m[1]));
+  const numbers = key === '10700161' ? [] : valuesFor(key, source.level);
   switch (key) {
     case '10700161': {
       const wind = stack('107001:wind', 1, 15);

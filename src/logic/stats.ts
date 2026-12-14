@@ -17,6 +17,7 @@ import { filterTriggerableText } from "./team";
 import type { TeamMods } from "./damage";
 import type { LayerInput } from "./layers";
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
+import { valuesFor } from '../combat/rules/values';
 
 export interface EquipChoice {
   id: string;
@@ -341,7 +342,7 @@ export function computeStats(
     const label = `装备词条 · ${picked.name}`;
     pushBundle(label, picked.attributes, false);
     if (picked.id === '1014' || picked.id === '1015') {
-      const bp = Math.round(Number(/提高([\d.]+)%/.exec(picked.description)?.[1] ?? 0) * 100);
+      const [bp] = valuesFor(id, picked.level);
       pushBundle(label, picked.id === '1014' ? { '125': bp, '127': bp } : { '129': bp, '133': bp }, false);
     }
     if (layers.eventAxis && picked.conditional && AXIS_AFFIXES.has(id)) {
@@ -423,6 +424,8 @@ export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[]):
     for (const [id, value] of Object.entries(bonus.attributes)) {
       panel[id] = (panel[id] ?? 0) + value;
       if (id === '1001' || id === '2001') affected.add('1');
+      if (id === '1003' || id === '2003') affected.add('3');
+      if (id === '1005' || id === '2005') affected.add('5');
       if (id === '1229' || id === '2229') affected.add('229');
     }
   }
