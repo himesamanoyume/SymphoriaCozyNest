@@ -13,8 +13,7 @@ import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
 import CombatItem from './CombatItem';
 import CombatList from './CombatList';
 import { estimateLayers } from '../logic/layers';
-import { parseMarks } from '../logic/team';
-import { appliesTo, parseBuffText, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
+import { appliesTo, layersFromCasts, parseBuffText, petTechniqueCasts, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
 import { parseTeamMods } from '../logic/teamSolve';
 import { NumberField } from '../ui/NumberField';
 import type { DamageComponent } from '../logic/skills';
@@ -45,16 +44,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   const index = data && factorIndex(data);
   const panel = data && profile && current && computePetPanel(data, profile, current);
   const priorities = pet && profile ? trainingAxes(pet, profile) : [];
-  // 本循环这只奇波能触发几次：主动技能各放一次，印记按技能产出累计。
-  const petLayers = (() => {
-    const skills = pet?.skills ?? [];
-    const casts = skills.filter((s) => String(s.category) !== '被动').length || 1;
-    let marks = 0;
-    for (const s of skills) {
-      marks += Object.values(parseMarks(petSkillText(s)).produces).reduce((a, b) => a + b, 0);
-    }
-    return { casts, marksGained: marks, marksSpent: marks };
-  })();
+  const petLayers = layersFromCasts(petTechniqueCasts(pet, profile));
   // 六维：右侧只写因子加成，图上写总值（S 档基础 + 加成）并标档位。
   const axisDeltas: Record<string, number> = {};
   const axisTotals: Record<string, number> = {};
@@ -105,7 +95,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
     }
     if (petExtraEffects.has(t.id)) return '仅对特定元素';
     if (Object.keys(parseBuffText(t.body, target).attributes).length) return '对主控生效';
-    const mods = parseTeamMods(t.body, target);
+    const mods = parseTeamMods(t.body, target, petLayers);
     if (Object.values(mods).some(v => typeof v === 'number' && v) || mods.overloadElement) return '对主控生效';
     if (/治疗|恢复[^。；\n]*生命/.test(t.body)) return '治疗未计入';
     if (/能量/.test(t.body)) return '能量未计入';

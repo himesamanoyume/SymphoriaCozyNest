@@ -8,6 +8,8 @@ export interface AxisShareEntry {
   component: DamageComponent;
   groupId: string | null;
   skillTitle: string;
+  /** 轴首特技可有多段，但结算列表合为第 0 条。 */
+  rowNumber?: number;
 }
 
 export interface AxisSharePart {
@@ -112,7 +114,9 @@ export function axisShareParts(
       case "row": {
         const group = entry.groupId ? groupById.get(entry.groupId) : undefined;
         const element = elementOf(entry.component);
-        add(`row:${index}`, `${index + 1}. ${entry.skillTitle || "未命名技能"} · ${entry.component.name}`, damage, index, {
+        const number = entry.rowNumber ?? index + 1;
+        const label = entry.skillTitle || "未命名技能";
+        add(`row:${number}`, number === 0 ? `0. ${label}` : `${number}. ${label} · ${entry.component.name}`, damage, index, {
           color: group?.color,
           tone: group ? undefined : (elementTone(element) ?? "neutral"),
         });

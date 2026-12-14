@@ -124,6 +124,8 @@ const extraEffects: Record<string, EffectSource> = {
   '50076601': { id:'50076601', label:'龙炎降世', text:'使自身及火属性搭档获得「燎焰」效果，暴击率提高16%，暴击伤害提高30%，持续16秒。', reference: wiki + '500766', effects:[
     { kind:'attribute', target:{...partner,elements:['火']}, attribute:'7', amount:1600, duration:16 },
     { kind:'attribute', target:{...partner,elements:['火']}, attribute:'8', amount:3000, duration:16 },
+    { kind:'attribute', target:petSelf, attribute:'7', amount:1600, duration:16 },
+    { kind:'attribute', target:petSelf, attribute:'8', amount:3000, duration:16 },
   ] },
   '5101318': { id:'5101318', label:'花灵', text:'自身造成的暴击伤害降低10%，自身与搭档的超限强度提高13%。', reference: wiki + '500123', effects:[
     { kind:'attribute', target:partner, attribute:'1229', amount:1300 },

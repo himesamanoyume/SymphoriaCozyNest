@@ -81,7 +81,7 @@ function markExtras(skillId: string, element: string, count: number): DamageComp
   if (element === "火") {
     return [{
       key: `${skillId}:mark:${element}:burn`,
-      name: "火印记灼烧 第一/二/三/四/五/六跳",
+      name: "火印记灼烧 第一跳~第六跳",
       label: `火印记附加 · 每秒 10% 火超限 ×6（共 ${60 * count}%）`,
       basis: "ATK",
       ratio: 10 * count,

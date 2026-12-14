@@ -964,7 +964,7 @@ test("本地段：西芙莉雅 233% 拆成三段，条件变体不混入", async
   await expect(sif).toContainText("233%");
   await expect(sif).toContainText("普攻 第一段");
   await expect(sif).toContainText("普攻 第三段");
-  await expect(sif).toContainText("重击 第一/二击");
+  await expect(sif).toContainText("重击 第一击~第二击");
 
   // 穿流之舞：取基础段 4×42%，不混入 60 层变体。
   const star = page.locator(".skill-block").filter({ hasText: "穿流之舞" });

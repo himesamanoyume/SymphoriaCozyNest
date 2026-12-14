@@ -45,6 +45,7 @@ import PetBuildCard from "../components/PetBuildCard";
 import MemberCard from "../components/MemberCard";
 import HeroGradesPanel from "../components/HeroGradesPanel";
 import AxisResultList from "../components/AxisResultList";
+import { evaluatePetTechnique } from "../logic/petOutput";
 import DamageSteps from "../components/DamageSteps";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
@@ -218,10 +219,12 @@ export default function Builds() {
         markSources: [],
       };
     }
-    return collectTeamContext(data, team, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections);
-  }, [petMap, team, data, skillsMap, active, petBuildData, soulData, skillSelections]);
+    // 主控消耗印记的次数只看输出轴：轴里没写消耗，就按 0 次算。
+    const spent = axis.reduce((sum, segment) => sum + Object.values(segment.consume).reduce((a, b) => a + b, 0), 0);
+    return collectTeamContext(data, team, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections, axis.length ? { marksSpent: spent } : {});
+  }, [petMap, team, data, skillsMap, active, petBuildData, soulData, skillSelections, axis]);
 
-  // 主控自己技能里的「自身」面板效果（条件按满层常驻估算）
+  // 主控自己技能里的「自身」面板效果
   const selfSkillBuffs = useMemo(
     () => collectSelfSkillBuffs(skillsMap?.[team?.[active]?.heroId ?? ""], skillSelections[team?.[active]?.heroId ?? ""]),
     [skillsMap, team, active, skillSelections],
@@ -375,6 +378,7 @@ export default function Builds() {
         component: objective,
         target: targetFor(objective),
         axis: axisEntries,
+        axisEnemyElements: enemy ? enemyElements(enemy) : [],
         refinePets: 4,
         requiredMarks: {},
         heroGrades,
@@ -598,15 +602,22 @@ export default function Builds() {
     ? evaluateAxis(axisEntries, stats.totals, team[active].level, axisTarget, teamMods, opening)
     : null;
 
+  const mainPet = team[active];
+  const mainPetSkill = mainPet.pet ? petMap[mainPet.pet] : undefined;
+  const technique = axisEntries.length
+    ? evaluatePetTechnique(petBuildData ?? undefined, mainPet.pet, mainPetSkill, mainPet.petBuild, axisTarget)
+    : { total: 0, parts: [] };
+  const techniqueTitle = `${mainPetSkill?.name} · ${technique.parts[0]?.component.name}`;
+
   const petDamageDeltas = team.map((m, mi) => {
     if (!m.heroId || !m.pet || !hero || !stats || !axisEntries.length) return null;
     const without = team.map((member, i) => i === mi ? { ...member, pet: null } : member);
     const context = collectTeamContext(data, without, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections);
     const main = team[active];
-    const baseline = computeStats(data, hero, { ...main, favorability: 1, soul: main.soul }, context.bundles, soulData);
-    const before = evaluateAxis(axisEntries, baseline.totals, main.level, axisTarget, mergeTeamMods(context.mods, baseline.selfMods), openingMarks(context.markSources, heroName(main.heroId)));
+    const baseline = computeStats(data, hero, { ...main, favorability: 1, soul: main.soul }, [...context.bundles, ...selfSkillBuffs.bundles], soulData, heroDamageElements(skillsMap[main.heroId]));
+    const before = evaluateAxis(axisEntries, baseline.totals, main.level, axisTarget, mergeTeamMods(mergeTeamMods(context.mods, baseline.selfMods), selfSkillBuffs.mods), openingMarks(context.markSources, heroName(main.heroId)));
     const after = evaluateAxis(axisEntries, stats.totals, main.level, axisTarget, teamMods, openingMarks(ctx.markSources, heroName(main.heroId)));
-    return after.total - before.total;
+    return after.total - before.total + (mi === active ? technique.total : 0);
   });
 
   const renderMember = (member: Member, index: number, selectionOnly = false) => (
@@ -889,7 +900,7 @@ export default function Builds() {
 
           <Panel title={`主控生效增益 · ${shownBundles.length + ctx.modEntries.length + selfModCount} 条`}>
             <div className="muted" style={{ marginBottom: 6 }}>
-              列出模型计入的来源、属性和单位。叠层按一次触发计（默认 1 层，写明「获得 N 层」的按原文）；同名的具名增益只算一次。悬停来源可看原文。
+              列出模型计入的增益。同名具名增益只算一次；奇波只放特技，队友默认放星鸣技和星决技，明确有多次充能的按原文计算。悬停来源可看原文。
             </div>
             <div className="buff-list">
               {shownBundles.length === 0 && ctx.modEntries.length === 0 && selfModCount === 0 && (
@@ -1045,18 +1056,57 @@ export default function Builds() {
           </div>
 
           {axisResult && axisEntries.length > 0 && (
-            <Panel title={`输出轴结算 · ${Math.round(axisResult.total).toLocaleString("zh-CN")}`}>
-              <p className="muted">按轴顺序逐段结算；失败时标出该段缺哪种印记。总伤只是这套轴的期望，不代表可循环的实战 DPS。</p>
+            <Panel title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
+              <p className="muted">按轴顺序逐段结算；失败时标出该段缺哪种印记。第 0 条是主控奇波入场施放的特技，单独列出、不占用轴内印记。总伤只是这套轴的期望，不代表可循环的实战 DPS。</p>
               <AxisShareSummary
-                entries={resolvedAxis.map((segment) => ({
-                  component: segment.component,
-                  groupId: segment.groupId,
-                  skillTitle: segment.skillTitle,
-                }))}
-                rows={axisResult.rows}
-                groups={axisGroups}
+                entries={[
+                  ...technique.parts.map(({ component }) => ({ component, groupId: 'main-pet-technique', skillTitle: techniqueTitle, rowNumber: 0 })),
+                  ...resolvedAxis.map((segment, index) => ({
+                    component: segment.component, groupId: segment.groupId, skillTitle: segment.skillTitle, rowNumber: index + 1,
+                  })),
+                ]}
+                rows={[
+                  ...technique.parts.map(({ component, damage }) => ({ component, damage, before: {}, after: {}, failed: [], ok: true })),
+                  ...axisResult.rows,
+                ]}
+                groups={technique.parts.length ? [{ id: 'main-pet-technique', name: '主控奇波特技', description: '', color: 'var(--violet)' }, ...axisGroups] : axisGroups}
               />
-              <AxisResultList rows={axisResult.rows.map((row, i) => {
+              <AxisResultList rows={[
+                ...(technique.parts.length ? [
+                  <div key="main-pet-technique" className="axis-result-row">
+                    <span className="axis-result-order">0</span>
+                    <span className="axis-result-name">{techniqueTitle}（特技）</span>
+                    <span className={`axis-result-element skill-text-${elementTone(technique.parts[0].component.element) ?? 'neutral'}`}>
+                      {[...new Set(technique.parts.map(({ component }) => component.element))].join('/')}
+                    </span>
+                    <span className="axis-result-damage">{Math.round(technique.total).toLocaleString("zh-CN")}</span>
+                    <span className="axis-result-marks">
+                      <span className="axis-result-held" title="奇波特技不占用轴里的印记">
+                        <span className="axis-result-held-label">持有</span>
+                        <span className="axis-result-held-empty">—</span>
+                      </span>
+                      <Term
+                        tip=""
+                        content={
+                          <div className="pet-technique-steps">
+                            {technique.parts.map(({ component, result }) => (
+                              <div key={component.key}>
+                                <p className="muted">
+                                  {component.name} · {component.ratio}%
+                                  {component.hits > 1 ? ` ×${component.hits}` : ""} · {component.element}
+                                </p>
+                                <DamageSteps result={result} />
+                              </div>
+                            ))}
+                          </div>
+                        }
+                      >
+                        <button type="button" className="axis-result-calc">查看计算过程</button>
+                      </Term>
+                    </span>
+                  </div>,
+                ] : []),
+                ...axisResult.rows.map((row, i) => {
                 // 只列这一行真正变化了的印记；第二行始终保留，保证每段高度一致。
                 const changes = Array.from(new Set([...Object.keys(row.before), ...Object.keys(row.after)]))
                   .map((element) => ({ element, from: row.before[element] ?? 0, to: row.after[element] ?? 0 }))
@@ -1135,7 +1185,7 @@ export default function Builds() {
                     </span>
                   </div>
                 );
-              })} />
+              })]} />
             </Panel>
           )}
 

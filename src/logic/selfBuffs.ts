@@ -3,7 +3,7 @@ import type { TeamMods } from "./damage";
 import { parseSelfBuffText } from "./team";
 
 interface SkillLike {
-  id: string;
+  id?: string;
   title: string;
   levels: { level: number; description?: string }[];
 }
@@ -20,7 +20,7 @@ export interface SelfBuffResult {
 
 /**
  * 主控自己技能里的「自身 / 携带者」面板效果。
- * 条件效果按项目既有口径取满层常驻；同名描述只算一次（被动技能常与主动技重复）。
+ * 同名描述只算一次（被动技能常与主动技重复）。
  */
 export function collectSelfSkillBuffs(
   hero: HeroSkillsLike | undefined,
@@ -31,7 +31,7 @@ export function collectSelfSkillBuffs(
   if (!hero) return { bundles, mods };
   const seen = new Set<string>();
   for (const skill of hero.skills) {
-    const selected = levels[skill.id];
+    const selected = skill.id ? levels[skill.id] : undefined;
     const level = skill.levels.find((item) => item.level === selected) ?? skill.levels[skill.levels.length - 1];
     const text = level?.description ?? "";
     if (!text || seen.has(text)) continue;

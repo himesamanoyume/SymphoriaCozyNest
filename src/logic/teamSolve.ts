@@ -5,14 +5,15 @@
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type StatBundle, type StatsResult } from "./stats";
 import { computeDamage, mergeTeamMods, type TeamMods, type TargetProfile } from "./damage";
+import { collectSelfSkillBuffs } from "./selfBuffs";
 import { buffNameOf } from "./stackPolicy";
 import { estimateLayers, type LayerInput } from "./layers";
 import type { DamageComponent } from "./skills";
 import type { PetBuild, PetBuildData } from "./petBuild";
 import { elementAdvantage } from "./damage";
 import { markCoverage, type OutputAction } from "./outputObjective";
-import { petOutputPanel, petTechniqueDamage } from "./petOutput";
-import { evaluateAxis, openingMarks, type AxisEntry } from "./axis";
+import { evaluatePetTechnique } from "./petOutput";
+import { axisTotals, evaluateAxis, openingMarks, type AxisEntry } from "./axis";
 import type { SoulessenceData, SoulChoice, SoulItem } from "./soulessence";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./damageBatch";
@@ -25,6 +26,9 @@ import {
   parseBuffText,
   parseMarks,
   petTeamBuffs,
+  teammateCasts,
+  layersFromCasts,
+  petTechniqueCasts,
   TEAM_SCOPE,
   type BuffParseOptions,
   type PetSkillsMap,
@@ -55,7 +59,7 @@ export type HeroSkillSelections = Readonly<Record<string, Readonly<Record<string
 type TeamHeroSkills = Record<string, {
   name: string;
   tags?: string[];
-  skills: { id?: string; title: string; levels: { level: number; description: string; cooldownSeconds?: number | null }[] }[];
+  skills: { id?: string; title: string; kind?: string; levels: { level: number; description: string; cooldownSeconds?: number | null }[] }[];
 }>;
 
 interface MarkSource {
@@ -89,7 +93,7 @@ export function parseBreakBonus(text: string, layers = 1): { damage: number; non
     const hit = /受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s);
     if (!hit) continue;
     // 按调用方算出的实际层数，不按「至多 N 层」的上限乘。
-    const value = Number(hit[1]) * Math.max(1, layers);
+    const value = Number(hit[1]) * Math.max(0, layers);
     if (/非超限/.test(s)) out.nonOverload += value;
     else out.damage += value;
   }
@@ -110,7 +114,7 @@ export function parseVulnerability(text: string, layers = 1): number {
       || /(?:敌方|目标|敌人)[^。]{0,12}受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s);
     if (!hit) continue;
     // 同上：按实际层数。
-    total += Number(hit[1]) * Math.max(1, layers);
+    total += Number(hit[1]) * Math.max(0, layers);
   }
   return total;
 }
@@ -118,9 +122,9 @@ export function parseVulnerability(text: string, layers = 1): number {
 /** 从文本里抽「全队伤害 / 全队超限伤害 / 全队全属性伤害」这类独立乘区 */
 const modCache = new Map<string, TeamMods>();
 
-export function parseTeamMods(text: string, opts?: BuffParseOptions): TeamMods {
+export function parseTeamMods(text: string, opts?: BuffParseOptions, layers?: LayerInput): TeamMods {
   if (!text) return {};
-  const cacheKey = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}|${text}`;
+  const cacheKey = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}|${layers ? JSON.stringify(layers) : "-"}|${text}`;
   const hit = modCache.get(cacheKey);
   if (hit) return hit;
   const mods: TeamMods = {};
@@ -130,7 +134,9 @@ export function parseTeamMods(text: string, opts?: BuffParseOptions): TeamMods {
     if (!appliesTo(s, opts)) continue;
     const cap = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
     const stack = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
-    const n = stack ? Number(stack[1]) : 1;
+    // 有可数触发时按实际层数；没有就沿用「至多 N 层」的独立乘区上界（只影响排序用的近似）。
+    const n = layers ? estimateLayers(s, layers).layers : stack ? Number(stack[1]) : 1;
+    if (!n) continue;
     const pick = (m: RegExpMatchArray | null) =>
       (cap ? Number(cap[1]) : Number(m?.[1] ?? 0)) * n;
 
@@ -168,6 +174,13 @@ function equipIndex(data: LoadoutData): Map<string, Equipment> {
   return idx;
 }
 
+/** 输出轴里主控明确消耗掉的印记总数：这是唯一可数的消耗来源。 */
+export function axisSpendLayers(entries?: AxisEntry[]): LayerInput {
+  if (!entries?.length) return {};
+  const spent = Object.values(axisTotals(entries, "consume")).reduce((sum, n) => sum + n, 0);
+  return { marksSpent: spent };
+}
+
 /** 汇总整队能给主控的增益（奇波因子/技能 + 队友技能 + 队友套装） */
 export function collectTeamContext(
   data: LoadoutData,
@@ -178,6 +191,7 @@ export function collectTeamContext(
   petBuildData?: PetBuildData,
   soulData?: SoulessenceData | null,
   skillSelections: HeroSkillSelections = {},
+  mainLayers: LayerInput = {},
 ): TeamContext {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -212,18 +226,9 @@ export function collectTeamContext(
   const mainElements = elementsFromTags(mainTags);
   const opts: BuffParseOptions = { elements: mainElements };
 
-  /** 本循环该角色能触发几次：技能各放一次，印记按技能产出累计。 */
-  const layerInputFor = (heroId: string): LayerInput => {
-    const hs = heroSkills[heroId];
-    const levels = skillSelections[heroId];
-    const casts = (hs?.skills ?? []).filter((s) => !/^被动技能\d+$/.test(s.title)).length || 1;
-    let marks = 0;
-    for (const s of hs?.skills ?? []) {
-      const produces = parseMarks(selectedSkillLevel(s, levels)?.description ?? "").produces;
-      marks += Object.values(produces).reduce((a, b) => a + b, 0);
-    }
-    return { casts, marksGained: marks, marksSpent: marks };
-  };
+  const plans = team.map((member, i) => i === mainIndex ? [] : teammateCasts(heroSkills[member.heroId]?.skills ?? [], skillSelections[member.heroId]));
+  // 主控的消耗由输出轴记账，队友没有轴，只能按施放次数算。
+  const memberLayerInputs: LayerInput[] = plans.map((plan, i) => i === mainIndex ? mainLayers : layersFromCasts(plan));
 
   const mergeMods = (m: TeamMods, label: string, detail: string) => {
     for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
@@ -259,13 +264,9 @@ export function collectTeamContext(
     if (m.pet && pet) {
       const petOpts = { ...opts, isPartner: mi === mainIndex };
       const profile = petBuildData?.pets[m.pet];
-      for (const s of pet.skills) {
-        const lastLevel = s.descriptions?.[0]?.length ?? 0;
-        const marks = profile?.marks.filter(mark => mark.action === '获得' && mark.skillId === s.id && mark.levels.includes(lastLevel));
-        const produces: Record<string, number> = {};
-        for (const mark of marks ?? []) produces[mark.element] = (produces[mark.element] ?? 0) + mark.count;
-        const detail = s.descriptions?.[0]?.slice(-1)[0] || marks?.map(mark => mark.sentence).filter(Boolean).join('\n') || '';
-        mergeMarks(detail, `${tag} · ${pet.name} · ${s.title}`, s.cooldown, marks?.length ? produces : undefined);
+      const petLayerInput = layersFromCasts(petTechniqueCasts(pet, profile));
+      for (const cast of petTechniqueCasts(pet, profile)) {
+        mergeMarks(cast.text, `${tag} · ${pet.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
       }
       const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild } : undefined;
       for (const b of petTeamBuffs(pet, petOpts, setup)) {
@@ -290,20 +291,23 @@ export function collectTeamContext(
             modEntries.push({ label, kind: "vulnerability", element, value, detail: b.text });
           }
         }
-        if (!b.structured) mergeMods(parseTeamMods(b.text, petOpts), `${tag} · 奇波 ${b.source} · ${b.title}`, b.text);
+        if (!b.structured) mergeMods(parseTeamMods(b.text, petOpts, petLayerInput), `${tag} · 奇波 ${b.source} · ${b.title}`, b.text);
       }
     }
 
     const hs = heroSkills[m.heroId];
     const levels = skillSelections[m.heroId];
-    const memberLayers = layerInputFor(m.heroId);
+    const memberLayers = memberLayerInputs[mi];
+    for (const cast of plans[mi]) {
+      mergeMarks(cast.text, `${tag} · ${hs.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
+    }
     const namedDescriptions = new Set(hs?.skills.filter((s) => !/^被动技能\d+$/.test(s.title)).map((s) => selectedSkillLevel(s, levels)?.description));
     for (const s of hs?.skills || []) {
       const skillLevel = selectedSkillLevel(s, levels);
       const desc = skillLevel?.description ?? "";
       // 璐璐卡的占位副本与具名天赋只差上限；其他占位技能只在原文完全一致时去重。
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
-      mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level);
+      if (mi === mainIndex) mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level);
       // 具名增益在配队里只生效一份：后来的同名来源不再计入属性/乘区（印记不受影响）。
       const claim = claimBuff(desc);
       // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。
@@ -336,7 +340,7 @@ export function collectTeamContext(
           detail: teamDesc,
         });
       }
-      mergeMods(parseTeamMods(teamDesc, opts), `${tag} · ${hs.name} · ${s.title}`, teamDesc);
+      mergeMods(parseTeamMods(teamDesc, opts, memberLayers), `${tag} · ${hs.name} · ${s.title}`, teamDesc);
     }
 
     // 套装的全队文字效果也包括主控自己触发的；已有结构化属性不重复加。
@@ -369,7 +373,7 @@ export function collectTeamContext(
           });
         }
         const label = `${tag} · 套装 ${set.name} ${eff.pieces}件`;
-        mergeMods(parseTeamMods(teamText, opts), label, eff.description);
+        mergeMods(parseTeamMods(teamText, opts, memberLayers), label, eff.description);
         mergeMarks(eff.description, label);
       }
     }
@@ -390,7 +394,7 @@ export function collectTeamContext(
       const label = `${tag} · 灵子 ${item.name}`;
       const matched = soulProfessionMatches(item, professionOf(m.heroId));
       if (!matched) continue;
-      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks, matched, damageElementsOf(m.heroId), layerInputFor(m.heroId));
+      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks, matched, damageElementsOf(m.heroId), memberLayerInputs[mi]);
       const merged = { ...attributes };
       for (const [id, value] of Object.entries(soulDynamicTeam(item, marks, matched))) {
         merged[id] = (merged[id] || 0) + value;
@@ -512,6 +516,7 @@ export interface TeamSolveInput {
   output?: { actions: OutputAction[]; enemyElements: string[] };
   /** 玩家排好的输出轴：顺序、逐段印记收支；有它就优先于 output/单段。 */
   axis?: AxisEntry[];
+  axisEnemyElements?: string[];
   refinePets?: number;
   onlyMatched: boolean;
   /** 目标技能段需要的印记（元素 → 数量） */
@@ -632,12 +637,14 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const support = supportSetFor(data);
   const output = input.output?.actions.length ? input.output : undefined;
   const axis = input.axis?.length ? input.axis : null;
+  const mainBuffs = axis ? collectSelfSkillBuffs(heroSkills[hero.id], input.skillSelections?.[hero.id]) : undefined;
   const targetCache = new Map<string, TargetProfile>();
   const targetFor = (element: string) => {
-    if (!output) return target;
+    const elements = axis ? input.axisEnemyElements : output?.enemyElements;
+    if (!elements) return target;
     let profile = targetCache.get(element);
     if (!profile) {
-      profile = { ...target, advantage: elementAdvantage(element.split('/')[0], output.enemyElements) };
+      profile = { ...target, advantage: elementAdvantage(element.split('/')[0], elements) };
       targetCache.set(element, profile);
     }
     return profile;
@@ -660,14 +667,12 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const prev = pool.get(key);
     if (!prev || compare(result, prev.result) > 0) pool.set(key, { team: members.map((m) => ({ ...m })), result });
   };
-  const techniqueScore = (id: string, index: number) => {
-    if (!output || !input.petBuildData) return 0;
-    const key = `${index}:${id}`;
+  const techniqueScore = (id: string, build: PetBuild | undefined) => {
+    if (!input.petBuildData) return 0;
+    const key = `${id}:${JSON.stringify(build ?? null)}`;
     const known = petScores.get(key);
     if (known !== undefined) return known;
-    const panel = petOutputPanel(input.petBuildData, id, buildFor(index, id));
-    const score = panel ? petTechniqueDamage(petMap[id]).reduce((sum, d) =>
-      sum + computeDamage(d, panel.totals, panel.level, targetFor(d.element)).expected, 0) : 0;
+    const score = evaluatePetTechnique(input.petBuildData, id, petMap[id], build, targetFor).total;
     petScores.set(key, score);
     return score;
   };
@@ -688,7 +693,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   };
   const soulTeamValue = (item: SoulItem, h: HeroData) => {
     const matched = soulProfessionMatches(item, PROF[h.profession] ?? null);
-    const attributes = soulTeamContribution(item, { id: "", level: item.maxLevel, star: soulData?.maxStar ?? 5 }, {}, matched, heroDamageElements(heroSkills[h.id])).attributes;
+    const layers = layersFromCasts(teammateCasts(heroSkills[h.id]?.skills ?? [], input.skillSelections?.[h.id]));
+    const attributes = soulTeamContribution(item, { id: "", level: item.maxLevel, star: soulData?.maxStar ?? 5 }, {}, matched, heroDamageElements(heroSkills[h.id]), layers).attributes;
     let value = 0;
     for (const [id, v] of Object.entries(attributes)) {
       value += id === "2001" ? v / 10 : id === "2229" ? v / 100 : v / 100;
@@ -713,27 +719,28 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     }, 0), 0) ?? 0;
   // 两项各自用固定参考值归一；首轮无奇波装备搜索结束后锁定主控参考值。
   let heroReference = 1;
-  const techniques = output ? petIds.map(id => techniqueScore(id, mainIndex)).filter(n => n > 0).sort((a, b) => a - b) : [];
+  const techniques = output ? petIds.map(id => techniqueScore(id, buildFor(mainIndex, id))).filter(n => n > 0).sort((a, b) => a - b) : [];
   const petReference = techniques[Math.floor(techniques.length / 2)] ?? 1;
 
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
   const prepareEval = (t: TeamMemberState[]): EvalPlan => {
-    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections);
+    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, axisSpendLayers(input.axis));
     const m = t[mainIndex];
     const stats = computeStats(
       data,
       hero,
       { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul },
-      ctx.bundles,
+      mainBuffs ? [...ctx.bundles, ...mainBuffs.bundles] : ctx.bundles,
       input.soulData,
       heroDamageElements(heroSkills[m.heroId]),
     );
-    const mods = mergeTeamMods(ctx.mods, stats.selfMods);
+    const mods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), mainBuffs?.mods);
     const requests: DamageRequest[] = [];
 
     // 1. 输出轴：每段一次伤害，轴内记账仍在 JS（按批内顺序取回期望伤害）。
     if (axis) {
       const opening = openingMarks(ctx.markSources, heroSkills[hero.id]?.name ?? "");
+      const petDamage = m.pet ? techniqueScore(m.pet, m.petBuild) : 0;
       for (const entry of axis) {
         requests.push({
           component: entry.component,
@@ -762,8 +769,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
             coverage: axisResult.coverage,
             missingMarks: axisResult.missing,
             heroScore: axisResult.total,
-            petScore: 0,
-            score: axisResult.total,
+            petScore: petDamage,
+            score: axisResult.total + petDamage,
           };
         },
       };
@@ -802,7 +809,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
           }
           const heroScore = 80 * weight / heroReference;
           const mainPet = t[mainIndex];
-          const petScore = mainPet.heroId && mainPet.pet ? 20 * techniqueScore(mainPet.pet, mainIndex) / petReference : 0;
+          const petScore = mainPet.heroId && mainPet.pet ? 20 * techniqueScore(mainPet.pet, mainPet.petBuild) / petReference : 0;
           return {
             stats,
             mods,

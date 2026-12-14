@@ -4,7 +4,7 @@
  * 依据只有两类可数的东西：
  *   - 印记：本循环里该角色获得 / 消耗了几枚（输出轴 + 队友技能产出）
  *   - 技能：本循环里该角色 / 该奇波施放了几个技能
- * 找不到可数依据时回落到 1 层，并在理由里写明「未找到可数触发」。
+ * 已知没有该触发就返回 0；未建模的触发保留一次触发的估算，并标注原因。
  */
 export interface LayerInput {
   /** 本循环该角色获得的印记枚数 */
@@ -13,6 +13,10 @@ export interface LayerInput {
   marksSpent?: number;
   /** 本循环施放的技能次数 */
   casts?: number;
+  castsByKind?: Record<string, number>;
+  castReason?: string;
+  /** 携带者施放星决技前，已证实由自身星鸣技获得的印记。 */
+  marksBeforeUltimate?: number;
   /** 一次技能里的命中次数 */
   hits?: number;
   /** 整段文字里明确写过的一次触发层数（「获得 3 层」），跨句子取最大。 */
@@ -51,17 +55,21 @@ export function estimateLayers(text: string, input: LayerInput = {}): LayerResul
     const times = Math.max(0, Math.floor(value ?? 0));
     // 「获得 3 层」是一次触发就 3 层，哪怕没有可数的触发次数也按 3 层；
     // 有次数时按 次数 × 每次层数，且不超过上限。
-    const layers = Math.min(max, Math.max(grant, times * grant));
-    const reason = times >= 1
+    const layers = Math.min(max, value === undefined ? grant : times * grant);
+    const reason = value !== undefined
       ? `${label} ${times} 次${grant > 1 ? ` × 每次 ${grant} 层` : ""} → ${layers} 层（上限 ${max}）`
-      : `未找到可数的${label}，按 1 层（上限 ${max}）`;
+      : `没找到可数的${label}，保守按一次触发估算 ${layers} 层（上限 ${max}）`;
     return { layers, max, reason };
   };
 
   if (/获得[^。；\n]{0,8}印记/.test(text)) return counted("获得印记", input.marksGained);
   if (/消耗[^。；\n]{0,8}印记/.test(text)) return counted("消耗印记", input.marksSpent);
-  if (/施放[^。；\n]{0,10}(技能|星鸣技|星决技|星携技|普攻|重击|必杀技|大招)/.test(text) || /每次施放/.test(text)) {
-    return counted("施放技能", input.casts);
+  if (/(?:施放|释放)[^。；\n]{0,10}(技能|星鸣技|星决技|星携技|普攻|重击|特技|必杀技|大招)/.test(text) || /每次施放/.test(text)) {
+    const kinds = [...new Set(text.match(/星鸣技|星决技|星携技|普攻|重击|奇波特技/g) ?? [])];
+    if (kinds.length && input.castsByKind) {
+      return counted(`施放${kinds.join('或')}`, kinds.reduce((sum, kind) => sum + (input.castsByKind?.[kind] ?? 0), 0));
+    }
+    return counted(input.castReason ?? "施放技能", input.casts);
   }
   if (/命中|造成伤害/.test(text)) return counted("命中", input.hits);
   return counted("触发", 1);

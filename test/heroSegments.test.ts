@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { buildSegments, mergeSegments, parseElementLabel, type HeroSegmentBundle } from "../src/logic/heroSegments";
+import { buildSegments, hitLabel, mergeSegments, parseElementLabel, type HeroSegmentBundle } from "../src/logic/heroSegments";
 import { parseSkill } from "../src/logic/skills";
 
 const read = (name: string) => JSON.parse(readFileSync(`public/data/${name}.json`, "utf8"));
@@ -38,6 +38,18 @@ describe("元素名解析", () => {
   });
 });
 
+describe("命中序号", () => {
+  it("一击写单个序号，多击一律写区间，不再用斜杠逐个列", () => {
+    expect(hitLabel(1, 1)).toBe("第一击");
+    expect(hitLabel(5, 1)).toBe("第五击");
+    expect(hitLabel(1, 2)).toBe("第一击~第二击");
+    expect(hitLabel(1, 3)).toBe("第一击~第三击");
+    expect(hitLabel(2, 4)).toBe("第二击~第五击");
+    expect(hitLabel(1, 6)).toBe("第一击~第六击");
+    expect(hitLabel(2, 46)).toBe("第二击~第四十七击");
+  });
+});
+
 describe("本地段：西芙莉雅", () => {
   it("普攻 233% 作参考父行，紧跟第一/二/三段（不再凭空造命中数）", () => {
     const { merged } = parse("107001", "10700101", 12);
@@ -53,9 +65,9 @@ describe("本地段：西芙莉雅", () => {
   it("重击 100.8% 拆成 50.4%×2，闪击 113% 拆成 37.8%×3", () => {
     const { merged } = parse("107001", "10700101", 12);
     const heavy = merged.findIndex((row) => row.reference && row.ratio === 100.8);
-    expect(merged[heavy + 1]).toMatchObject({ name: "重击 第一/二击", ratio: 50.4, hits: 2 });
+    expect(merged[heavy + 1]).toMatchObject({ name: "重击 第一击~第二击", ratio: 50.4, hits: 2 });
     const quick = merged.findIndex((row) => row.reference && row.ratio === 113);
-    expect(merged[quick + 1]).toMatchObject({ name: "闪击 第一/二/三击", ratio: 37.8, hits: 3 });
+    expect(merged[quick + 1]).toMatchObject({ name: "闪击 第一击~第三击", ratio: 37.8, hits: 3 });
   });
 
   it("同一击不会出现两个倍率，也不重复同一段", () => {
@@ -73,6 +85,13 @@ describe("本地段：西芙莉雅", () => {
     expect(merged.slice(at + 1, at + 4).map((row) => row.ratio)).toEqual([15, 15, 22]);
   });
 
+  it("红宝石普攻 46 击写成「第一击~第四十六击」，不再逐个枚举", () => {
+    const { merged } = parse("103002", "10300201", 12);
+    const row = merged.find((item) => item.hits === 46);
+    expect(row?.name).toBe("普攻 第一击~第四十六击");
+    expect(row?.ratio).toBe(42);
+  });
+
   it("星鸣技取基础段（4×42%），不是 60 层变体（68.25%）", () => {
     const { merged } = parse("107001", "10700112", 12);
     const hits = merged.filter((row) => row.native && row.category === "星鸣技" && row.ratio === 42);
@@ -86,7 +105,7 @@ describe("本地段：西芙莉雅", () => {
     const at = merged.findIndex((row) => row.reference && row.ratio === 420);
     expect(merged.slice(at + 1, at + 4).map((row) => [row.name, row.ratio, row.hits])).toEqual([
       ["星决技 第一击", 157.5, 1],
-      ["星决技 第二/三/四/五击", 52.5, 4],
+      ["星决技 第二击~第五击", 52.5, 4],
       ["星决技 第六击", 52.5, 1],
     ]);
     expect(merged.some((row) => row.ratio >= 1000)).toBe(false);
@@ -97,7 +116,7 @@ describe("本地段：西芙莉雅", () => {
     const counter = merged.filter((row) => row.nativeAction === "极限反击");
     expect(counter.map((row) => row.ratio)).toEqual([52.5, 16.8]);
     expect(counter[1].hits).toBe(5);
-    expect(counter[1].name).toBe("极限反击 第一/二/三/四/五击");
+    expect(counter[1].name).toBe("极限反击 第一击~第五击");
     expect(merged.some((row) => row.nativeAction === "星携技" && row.ratio === 31.5)).toBe(true);
   });
 
@@ -109,10 +128,10 @@ describe("本地段：西芙莉雅", () => {
     expect(counter?.hits).toBe(2);
   });
 
-  it("段内命中写成第一/二/三…，悬停说明标出第几段", () => {
+  it("段内命中写成第一击~第 N 击，悬停说明标出第几段", () => {
     const { merged } = parse("107001", "10700101", 12);
     const quick = merged.find((row) => row.nativeAction === "闪击");
-    expect(quick?.name).toBe("闪击 第一/二/三击");
+    expect(quick?.name).toBe("闪击 第一击~第三击");
     const stage = merged.find((row) => row.name === "普攻 第二段");
     expect(stage?.sourceText).toContain("该攻击第 2 段");
     expect(stage?.sourceText).toContain("至多233%");

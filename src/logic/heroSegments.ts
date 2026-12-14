@@ -407,9 +407,12 @@ function compareSegments(a: Segment, b: Segment): number {
   );
 }
 
-/** 命中序号枚举：第一/二/三/四/五击（不是第一/五击）。 */
-export function enumerateHits(from: number, count: number): string {
-  return Array.from({ length: count }, (_, at) => cn(from + at)).join("/");
+/** 命中序号：只有一击写「第三击」，多击一律写区间「第一击~第四十六击」。
+ *  逐个列成第一/二/三…击时，46 击的普攻会把轴上一行撑成三行。 */
+export function hitLabel(from: number, count: number): string {
+  const start = from > 0 ? from : 1;
+  if (count <= 1) return `第${cn(start)}击`;
+  return `第${cn(start)}击~第${cn(start + count - 1)}击`;
 }
 
 /** 展示名：动作 + 第N段 + 第M击（可省略） + 变体。 */
@@ -417,8 +420,8 @@ function displayName(segment: Segment, hits: number, forceHit: boolean, action: 
   const parts = [action];
   if (staged && segment.stage > 0) parts.push(`第${cn(segment.stage)}段`);
   if (hits > 1) {
-    // 多段命中从 1 起编号（16.8% ×5 → 第一/二/三/四/五击）；名字里自带序号时按名字。
-    parts.push(`第${enumerateHits(segment.hitFrom > 0 ? segment.hitFrom : 1, hits)}击`);
+    // 多段命中从 1 起编号，写区间而不是逐个列。
+    parts.push(hitLabel(segment.hitFrom, hits));
   } else if (forceHit) {
     parts.push(`第${cn(segment.hitFrom > 0 ? segment.hitFrom : ordinal)}击`);
   }

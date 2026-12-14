@@ -238,6 +238,13 @@ try {
   assert.ok(butterfly.petScore > 0, '森彩灵蝶的特技直伤参与综合评分');
   const single = await solveTeam({ ...combinedInput, petMap: { '500185': petMap['500185'] }, output: undefined, refinePets: 0 });
   assert.equal(single.petScore, 0, '单段对照不混入奇波自己的输出');
+  const openingAxis = await solveTeam({ ...combinedInput,
+    output: undefined, axis: [{ component: heavy, consume: {}, produce: {} }], axisEnemyElements: ['风'],
+    petMap: { '500185': petMap['500185'] }, refinePets: 0,
+  });
+  assert.equal(openingAxis.team[0].pet, '500185', '有直伤的奇波可以凭轴首特技参与排名');
+  assert.ok(openingAxis.petScore > 0, '输出轴模式必须计入奇波特技');
+  assert.equal(openingAxis.score, openingAxis.heroScore + openingAxis.petScore);
   const soulTeamOut = await solveTeam({ ...combinedInput, soulData, refinePets: 0 });
   assert.ok(soulTeamOut.team[0].soul?.id, '主控会带一件灵子');
   for (const m of soulTeamOut.team) {

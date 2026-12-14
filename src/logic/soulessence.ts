@@ -1,7 +1,7 @@
 // 灵子（Soul Essence）：角色携带的第三类装备。
 // 数据来自 promilia.wiki 内容接口：基础生命/攻击/防御、一条副属性、一个技能（1–5 星）。
 import { filterTriggerableText, parseBuffText, parseSelfBuffText } from "./team";
-import type { LayerInput } from "./layers";
+import { estimateLayers, type LayerInput, type LayerResult } from "./layers";
 import type { TeamMods } from "./damage";
 
 import { registerGlossary } from "../glossary";
@@ -100,7 +100,6 @@ function add(map: Record<string, number>, id: string, value: number) {
 
 /** 部分技能把层数写在上一句，或需要按印记种类/数量判断；这里按满层常驻修正。 */
 const TEAM_OVERRIDES: Record<string, Record<string, number>> = {
-  夜栖鸮语: { "231": 3000 },
   热火朝天: { "1001": 640 },
   暗中观察: { "1001": 1800 },
   一点都不痛: { "1001": 2000 },
@@ -160,6 +159,16 @@ export function soulSelfAttributes(
   return out;
 }
 
+/** 直觉必须先获得，再由星决技消耗；星决技自己的产出不能倒算进去。 */
+export function owlLayers(text: string, input: LayerInput): LayerResult {
+  const count = input.marksBeforeUltimate ?? 0;
+  const canSpend = (input.castsByKind?.['星决技'] ?? 0) > 0;
+  const result = estimateLayers(text, { marksGained: canSpend ? count : 0 });
+  return { ...result, reason: canSpend
+    ? `星鸣技先获得 ${count} 枚印记，施放星决技消耗 ${result.layers} 层直觉（上限 ${result.max}）`
+    : '没有可确认的星决技施放，未计入直觉增益' };
+}
+
 /** 灵子技能能给队伍的部分（含印记门槛、独立乘区）；职业不符或触发不了时整段不生效。 */
 export function soulTeamContribution(
   item: SoulItem,
@@ -173,23 +182,29 @@ export function soulTeamContribution(
   const text = filterTriggerableText(soulSkillText(item, choice.star), carrierElements);
   if (!text) return { attributes: {}, mods: {} };
   if (!gateOpen(item.skill?.title ?? "", marks)) return { attributes: {}, mods: {} };
+  if (item.skill?.title === '夜栖鸮语') {
+    const { layers: count } = owlLayers(text, layers);
+    const rate = Number(/每层使全队超限会心率提高([\d.]+)%/.exec(text)?.[1] ?? 0);
+    return { attributes: count && rate ? { '231': Math.round(count * rate * 100) } : {}, mods: {} };
+  }
   // 「奇波搭档」类效果只作用于携带者的奇波，不能当作主控增伤。
   const teamText = text.split(/[。；\n]/).filter((s) => !/奇波搭档|奇波造成/.test(s)).join("。");
   const attributes = { ...parseBuffText(teamText, undefined, layers).attributes };
   const override = item.skill ? TEAM_OVERRIDES[item.skill.title] : undefined;
   if (override) for (const [id, value] of Object.entries(override)) attributes[id] = value;
-  return { attributes, mods: parseSelfMods(teamText) };
+  return { attributes, mods: parseSelfMods(teamText, layers) };
 }
 
 /** 与 teamSolve 的独立乘区口径一致；这里单独实现避免循环依赖。 */
-function parseSelfMods(text: string): TeamMods {
+function parseSelfMods(text: string, layers?: LayerInput): TeamMods {
   const mods: TeamMods = {};
   for (const raw of text.split(/[。；\n]/)) {
     const s = raw.trim();
     if (!s || !/友方|队伍|全队|全体|搭档|主控|出击角色/.test(s)) continue;
     const cap = /上限(?:不超过|为)\s*([\d.]+)\s*%/.exec(s);
     const stack = /(?:至多)?可?叠加\s*(\d+)\s*层/.exec(s);
-    const n = stack ? Number(stack[1]) : 1;
+    const n = layers ? estimateLayers(s, layers).layers : stack ? Number(stack[1]) : 1;
+    if (!n) continue;
     const scaled = (x: number) => (cap ? Number(cap[1]) : x) * n;
     const elementOver = /([火风地木冰水雷光暗])超限伤害提高\s*([\d.]+)\s*%/.exec(s);
     if (elementOver) {

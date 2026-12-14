@@ -4,6 +4,7 @@ import { estimateLayers, type LayerInput } from './layers';
 import { petExtraEffects, petSkillEffects } from './petEffects';
 import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { CATEGORY_ATTR, type TeamMods } from './damage';
+import { selectedSkillLevel } from './loadout';
 import { DATA_VERSIONS, dataUrl, fetchJSON } from '../data/client';
 
 export interface PetFactor {
@@ -186,6 +187,7 @@ export function parseBuffText(
 
     // 叠层默认只吃第一层；「上限不超过 X%」是满层天花板，不再当实际值。
     const stacks = estimateLayers(s, { ...layers, grant: Math.max(layers.grant ?? 1, grantIn(text)) }).layers;
+    if (!stacks) continue;
 
     // 同一条句子里同一个属性只取一次（「每 100 点额外提高」和「上限」都是同一条属性的修饰）
     const local: Record<string, number> = {};
@@ -287,7 +289,8 @@ const selfBuffCache = new Map<string, { attributes: Record<string, number>; mods
 /** 「自身 / 携带者」面板效果：灵子技能、套装 4 件等。团队句交给 parseBuffText。 */
 export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attributes: Record<string, number>; mods: TeamMods } {
   if (!text) return { attributes: {}, mods: {} };
-  const hit = selfBuffCache.get(text);
+  const cacheKey = `${JSON.stringify(layers)}|${text}`;
+  const hit = selfBuffCache.get(cacheKey);
   if (hit) return hit;
   const attributes: Record<string, number> = {};
   const mods: TeamMods = {};
@@ -304,6 +307,7 @@ export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attr
     if (/奇波搭档|奇波造成|受治疗角色/.test(s)) continue;
 
     const n = estimateLayers(s, { ...layers, grant: Math.max(layers.grant ?? 1, grantIn(text)) }).layers;
+    if (!n) continue;
     const scaled = (x: number) => x * n;
 
     let m: RegExpExecArray | null;
@@ -338,8 +342,70 @@ export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attr
     }
   }
   const result = { attributes, mods };
-  selfBuffCache.set(text, result);
+  selfBuffCache.set(cacheKey, result);
   return result;
+}
+
+interface PlannedCast {
+  title: string;
+  kind: string;
+  text: string;
+  times: number;
+  produces: Record<string, number>;
+  cooldown?: number | null;
+  level?: number;
+}
+
+/** 仅认施放/充能次数，不把多段伤害、派生或冷却重置当成额外施放。 */
+export function plannedCastCount(kind: string, text: string): number {
+  const count = new RegExp(`${kind}\\s*(?:可|最多可?|至多可?)\\s*(?:充能|连续施放|连续释放|施放|释放)\\s*([1-9]\\d*|[一二两三四五])\\s*次`).exec(text)?.[1];
+  return count ? ({ 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5 } as Record<string, number>)[count] ?? Number(count) : 1;
+}
+
+const scaledMarks = (marks: Record<string, number>, times: number) =>
+  Object.fromEntries(Object.entries(marks).map(([element, count]) => [element, count * times]));
+
+/** 星鸣技与星决技各用一次；已知充能次数按所选技能等级的原文。 */
+export function teammateCasts(skills: readonly { id?: string; title: string; kind?: string; levels: { level: number; description: string; cooldownSeconds?: number | null }[] }[], levels?: Readonly<Record<string, number>>): PlannedCast[] {
+  return ['星鸣技', '星决技'].flatMap(kind => {
+    const skill = skills.find(s => s.kind === kind && !/^被动技能\d+$/.test(s.title));
+    const rec = skill && selectedSkillLevel(skill, levels);
+    if (!skill || !rec) return [];
+    const text = rec.description;
+    const times = plannedCastCount(kind, text);
+    // 不从未施放的其他招式、不确定的条件变体中预支印记。
+    const markText = text.split(/[。；\n]/).filter(s =>
+      !/下次|每两次|每次|至多获得|若|蓄力段数|施放派生/.test(s)).join('。');
+    return [{ title: skill.title, kind, text, times, produces: scaledMarks(parseMarks(markText).produces, times), cooldown: rec.cooldownSeconds, level: rec.level }];
+  });
+}
+
+export const petTechniques = (pet: PetSkillData | undefined) => (pet?.skills ?? []).filter(s => s.category === '特技');
+
+export function petTechniqueCasts(pet: PetSkillData | undefined, profile?: PetProfile): PlannedCast[] {
+  return petTechniques(pet).slice(0, 1).map(s => {
+    const text = petSkillText(s);
+    const level = s.descriptions?.[0]?.length ?? 0;
+    const records = profile?.marks.filter(m => m.action === '获得' && m.skillId === s.id && m.levels.includes(level));
+    const produces = records?.length ? {} : parseMarks(text).produces;
+    for (const m of records ?? []) produces[m.element] = (produces[m.element] ?? 0) + m.count;
+    const times = plannedCastCount('特技', text);
+    return { title: s.title, kind: '奇波特技', text, times, produces: scaledMarks(produces, times), cooldown: s.cooldown, level };
+  });
+}
+
+export function layersFromCasts(plan: readonly PlannedCast[]): LayerInput {
+  const castsByKind: Record<string, number> = {};
+  const marks = (cast: PlannedCast) => Object.values(cast.produces).reduce((a, b) => a + b, 0);
+  for (const cast of plan) castsByKind[cast.kind] = (castsByKind[cast.kind] ?? 0) + cast.times;
+  return {
+    casts: plan.reduce((sum, cast) => sum + cast.times, 0),
+    castsByKind,
+    castReason: plan.map(cast => `${cast.kind}「${cast.title}」×${cast.times}`).join('、'),
+    marksGained: plan.reduce((sum, cast) => sum + marks(cast), 0),
+    marksBeforeUltimate: plan.filter(cast => cast.kind === '星鸣技').reduce((sum, cast) => sum + marks(cast), 0),
+    // 有产出不代表实际花掉；这里没有主控轴的消耗记录。
+  };
 }
 
 /** 汇总一只奇波能提供的团队增益 */
@@ -360,13 +426,7 @@ export function petTeamBuffs(
   const build = setup ? setup.build ?? defaultPetBuild(setup.profile) : null;
   const factors = setup && build ? selectedFactors(setup.data, setup.profile, build) : null;
   const panel = setup && build && factors ? computePetPanel(setup.data, setup.profile, build, factors) : null;
-  // 本循环能触发几次：奇波每个主动技能放一次；印记按技能产出累计。
-  const petCasts = (pet?.skills ?? []).filter((s) => String(s.category) !== '被动').length || 1;
-  const petMarks = (pet?.skills ?? []).reduce((sum, skill) => {
-    const produces = parseMarks(petSkillText(skill)).produces;
-    return sum + Object.values(produces).reduce((a, b) => a + b, 0);
-  }, 0);
-  const petLayers = { casts: petCasts, marksGained: petMarks, marksSpent: petMarks };
+  const petLayers = layersFromCasts(petTechniqueCasts(pet, setup?.profile));
   const effectContext: EffectContext = {
     targetKind: 'hero', targetElements: opts?.elements ?? [], isPartner: opts?.isPartner !== false, isMain: true,
     sourceBase: panel?.base ?? {}, sourceTotal: panel?.total ?? {},
@@ -404,7 +464,7 @@ export function petTeamBuffs(
 
   for (const f of factors ?? family.values()) addSource(`因子 · ${f.name}`, f.description, f.id);
   for (const t of setup?.profile.traits ?? []) addSource(`固有特性 · ${t.title}`, t.body, t.id);
-  for (const s of pet.skills || []) addSource(s.title, petSkillText(s), s.id);
+  for (const s of petTechniques(pet).slice(0, 1)) addSource(s.title, petSkillText(s), s.id);
 
   if (cache.size >= 128) cache.clear();
   cache.set(cacheKey, out);

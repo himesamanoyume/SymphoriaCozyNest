@@ -9,8 +9,8 @@ import { type Equipment, type HeroSkillsMap, type LoadoutData } from "../logic/l
 import { PROFESSION_NAMES, SLOT_NAMES, selectedSkillLevel } from "../logic/loadout";
 import { computeMainStats, type StatsResult } from "../logic/stats";
 import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
-import { SOUL_MAX_STAR, soulProfessionMatches, soulSkillText, soulSubstatValue, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
-import { filterTriggerableText, heroDamageElements, parseBuffText, parseMarks, parseSelfBuffText } from "../logic/team";
+import { SOUL_MAX_STAR, owlLayers, soulProfessionMatches, soulSkillText, soulSubstatValue, soulTeamContribution, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
+import { filterTriggerableText, heroDamageElements, layersFromCasts, parseBuffText, parseSelfBuffText, teammateCasts } from "../logic/team";
 import { estimateLayers } from "../logic/layers";
 import { parseTeamMods } from "../logic/teamSolve";
 
@@ -66,17 +66,7 @@ export default function MemberCard({
   const affixEffects = memberStat?.effects.filter((e) => e.source === "装备词条") ?? [];
 
   // 卡片底部的增益列表：只列真正产出生效增益的技能（自身 / 队伍）。
-  // 本循环这名角色能触发几次：技能各放一次，印记按技能产出累计。
-  const memberLayers = (() => {
-    const skills = skillsMap[member.heroId]?.skills ?? [];
-    const casts = skills.filter((s) => !/^被动技能\d+$/.test(s.title)).length || 1;
-    let marks = 0;
-    for (const s of skills) {
-      const rec = selectedSkillLevel(s, skillSelections[member.heroId]);
-      marks += Object.values(parseMarks(rec?.description ?? "").produces).reduce((a, b) => a + b, 0);
-    }
-    return { casts, marksGained: marks, marksSpent: marks };
-  })();
+  const memberLayers = active ? {} : layersFromCasts(teammateCasts(skillsMap[member.heroId]?.skills ?? [], skillSelections[member.heroId]));
 
   const seenBuffText = new Set<string>();
   const buffItems = (skillsMap[member.heroId]?.skills ?? []).flatMap((skill) => {
@@ -85,7 +75,7 @@ export default function MemberCard({
     if (!desc) return [];
     const self = parseSelfBuffText(desc, memberLayers);
     const team = parseBuffText(desc, { elements: mainElements }, memberLayers);
-    const teamMods = parseTeamMods(desc, { elements: mainElements });
+    const teamMods = parseTeamMods(desc, { elements: mainElements }, memberLayers);
     const toTeam = Object.keys(team.attributes).length > 0 || Object.keys(teamMods).length > 0;
     const toSelf = Object.keys(self.attributes).length > 0 || Object.keys(self.mods).length > 0;
     if (!toTeam && !toSelf) return [];
@@ -101,8 +91,10 @@ export default function MemberCard({
     const text = soul?.skill ? soulSkillText(soul, member.soul!.star) : "";
     if (!soul || !text.trim()) return null;
     const matched = soulProfessionMatches(soul, h2prof(member.heroId));
-    const team = parseBuffText(text, { elements: mainElements }, memberLayers);
-    const mods = parseTeamMods(text, { elements: mainElements });
+    const owl = soul.skill?.title === '夜栖鸮语';
+    const team = owl ? soulTeamContribution(soul, member.soul!, {}, matched, undefined, memberLayers)
+      : parseBuffText(text, { elements: mainElements }, memberLayers);
+    const mods = owl ? {} : parseTeamMods(text, { elements: mainElements }, memberLayers);
     const self = parseSelfBuffText(text, memberLayers);
     // 职业不符时技能本身不生效，但条目仍然列出来（写明只吃数值），方便核对。
     const toTeam = matched && (Object.keys(team.attributes).length > 0 || Object.keys(mods).length > 0);
@@ -114,7 +106,7 @@ export default function MemberCard({
         kind: "灵子",
         desc: `${text}\n（${matched ? "未找到可计入的增益" : "职业不符，只计入基础与副属性"}）`,
         toTeam: false,
-        layers: { layers: 1, max: 1, reason: "不叠层" },
+        layers: owl && matched ? owlLayers(text, memberLayers) : { layers: 1, max: 1, reason: "不叠层" },
       };
     }
     return {
@@ -124,7 +116,7 @@ export default function MemberCard({
       kind: "灵子",
       desc: matched ? text : `${text}\n（职业不符，只计入基础与副属性）`,
       toTeam,
-      layers: estimateLayers(text, memberLayers),
+      layers: owl ? owlLayers(text, memberLayers) : estimateLayers(text, memberLayers),
     };
   })();
 
