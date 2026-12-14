@@ -128,7 +128,14 @@ export function evaluatePetTechnique(
   }
   // 附伤读取特技结束时已触发的目标状态，不自己再触发易伤或产生新的概率抽样。
   let after = initial;
-  for (const effect of triggers) after = mergeTeamMods(after, onContact(effect, contactLayers(effect.id, contacts, segments)));
+  for (const effect of triggers) {
+    const layers = contactLayers(effect.id, contacts, segments);
+    after = mergeTeamMods(after, onContact(effect, layers));
+    // 特技结束即移除的绒心光线不传给额外伤害。其余持续状态按末次直伤后快照估算。
+    if (effect.id === '50075503') continue;
+    const attributes = resolvedAttributes(effect, { ...context, layers });
+    if (Object.keys(attributes).length) for (const branch of branches) addPetAttributes(branch.panel, panel.base, attributes);
+  }
   const finalAttack = factor?.attack(contacts);
   if (finalAttack && factor) for (const [i, branch] of branches.entries()) {
     addPetAttributes(branch.panel, panel.base, { 1001: finalAttack });

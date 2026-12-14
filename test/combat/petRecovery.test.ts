@@ -38,6 +38,7 @@ it('温柔和治疗加成只作用于治疗，不提高护盾，静态面板只�
   expect(petRecoveryText('50036703', totals, factors)).toContain('× 4 次');
   expect(petTechniqueDamage(pets['500367'])).toEqual([]);
   expect(petRecovery('50075401', panel, [])[0]).toMatchObject({ kind: 'shield', basis: 'DEF', unit: 1954 });
+  expect(petRecovery('50075401', panel, [factor('531053')])[0].unit).toBe(Math.round(355 * 4.886));
 });
 
 const pet = { base: { ...panel, 5: 8000 }, total: panel };

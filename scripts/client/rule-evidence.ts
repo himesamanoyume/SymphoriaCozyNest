@@ -82,6 +82,10 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'trait' && ['5101209', '5101615', '5101616', '5101620', '5101512', '5101639'].includes(id) && /印记|裂伤|持续伤害/.test(clause)) {
       return record('操作假设', '队友奇波先放，仅使用先前特技实际提供的印记或确定施加的持续伤害，不从本次攻击倒推', ['priorTechnique']);
     }
+    if (kind === 'trait' && ['520180', '520173', '520181'].includes(id)) return record('明确不适用', '轴首尚未经过20秒，不发放额外星光弹或消耗未来层数');
+    if (kind === 'trait' && ['5101404', '5101401', '520168'].includes(id)) return record('待确认', '没有经过对应秒数的证据，不预付定时效果');
+    if (kind === 'trait' && id === '5101213') return record('明确不适用', '奇波技能与奇波特技是两个技能分类；不把普通技能增伤加到轴首特技');
+    if (kind === 'trait' && id === '5101604') return record('待确认', '施放后20%触发，但四种异常各自概率未知，不按等概率分摊');
     if (kind === 'trait' && petProcIds.has(id)) return record('操作假设', '轴首按本体命中或暴击概率分支，不递归触发', [id]);
     if (kind === 'pet') {
       const pet = pets.get(id)!;
@@ -105,6 +109,11 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if (kind === 'factor') {
       if (fields[2]) return record('待确认', '因子归属或属性未解析');
+      if (['531019', '531053', '531123', '531124', '531159'].includes(id)) return record('操作假设',
+        '无名元素只用正文与等级参数确定的单位；常驻、进战和伤害后分开估算', [`hero-damage-local:${id}:1`]);
+      if (['531067', '531068', '531069'].includes(id)) return record('明确不适用', '特技结束后才降低属性，不倒灌已结算的轴首特技');
+      if (['531035', '532095', '532096', '532097', '536028'].includes(id)) return record('待确认', '缺奇波自身当前生命，不能借用主控生命开关');
+      if (['532062', '532063', '532064', '532077', '532078', '532079', '533802'].includes(id)) return record('待确认', '缺少经过秒数，不能预付周期性攻击、能量或随机减益');
       if (['532098', '532099', '532100'].includes(id)) return record('操作假设', '等级覆盖与正文吻合，原生配置无名；轴首施放按治疗前获得一层耐心估算，不按跳数叠加', ['petRecovery']);
       if (['533817', '533824'].includes(id)) return record('交叉核对', '仅效果数值与同级客户端参数一致，不代表触发、持续时间或概率已实测', [`hero-damage-local:${id}:1`]);
       if (['533040', '533041', '533042', '533809', '533823'].includes(id)) return record('明确不适用', '冷却与能量效率不增加轴首一次特技的伤害，不预付下一次施放');

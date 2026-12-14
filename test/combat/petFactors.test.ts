@@ -21,6 +21,27 @@ const partner = (id: string, innate: string, other: string | null, broken = fals
   ]).technique.parts;
 };
 
+it('负面因子按常驻、进战与命中后分别结算，心理阴影从第二击开始且燃烧不再叠层', () => {
+  const pet = '500216';
+  const fight = (learned: string[]) => evaluatePetTechnique(builds, pet, pets[pet], { ...build(pet, null), learned }, () => DEFAULT_TARGET);
+  const base = fight([]).parts[0].outcomes[0].result;
+  const result = fight(['531019', '531123', '531124']);
+  let contacts = 0;
+  for (const part of result.parts) {
+    const hit = part.outcomes[0].result;
+    expect(hit.breakdown.element).toBeCloseTo(base.breakdown.element - 0.025 - 0.005 * Math.min(5, contacts));
+    if (!contacts) expect(hit.breakdown.base / base.breakdown.base).toBeCloseTo(0.985);
+    if (!part.component.secondary) contacts += part.component.hits;
+  }
+  expect(contacts).toBe(7);
+  expect(result.parts.at(-1)!.component.name).toBe('燃烧');
+  expect(fight(['531067', '531068', '531069']).total).toBe(fight([]).total);
+  const panel = (learned: string[]) => petOutputPanel(builds, pet, { ...build(pet, null), learned })!;
+  expect(panel(['531159']).totals['3']).toBe(panel([]).totals['3'] - 45);
+  expect(panel(['531053']).totals['3']).toBe(panel([]).totals['3']);
+  expect(panel(['531123']).base).toEqual(panel([]).base);
+});
+
 it('先天勇敢、胆识与凌厉只作用于本物种的特技，不能借用别的先天因子或放大六维', () => {
   const plain = first('500321', null);
   expect(first('500321', '532040').critRate - plain.critRate).toBeCloseTo(0.2);

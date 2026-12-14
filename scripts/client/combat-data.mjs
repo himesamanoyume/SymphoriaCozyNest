@@ -169,6 +169,14 @@ export function inspectBatch(batch) {
         `${id}: 奇波治疗加成与客户端等级参数不符`);
     }
   }
+  // 负面学习因子是无名配置；单点数以原始整数核对，比例用百分数，不能把 -45 点当成 -0.45%。
+  for (const [id, value, count] of [['531019', -0.5, 10], ['531123', -1.5, 1], ['531124', -2.5, 10],
+    ['531053', -0.45, 1], ['531159', -0.45, 1]]) {
+    const rows = local[id]?.[1] ?? [];
+    const factor = builds.factors.find(f => f.id === id);
+    check(factor && !factor.static && !factor.unresolved && rows.length === count && rows.every(([, amount]) => amount === value),
+      `${id}: 负面学习因子等级覆盖变化`);
+  }
   // Wiki 会在资源号不变时更正因子正文。交叉核对已确认单位的参数，不把无名元素当攻击。
   for (const [id, pattern, elements, sign] of [
     ['533803', /各自生命值上限([\d.]+)%/, [533803002], 1],

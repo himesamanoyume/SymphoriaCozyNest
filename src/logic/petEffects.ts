@@ -168,6 +168,8 @@ const extraEffects: Record<string, EffectSource> = {
   '5101311': { id: '5101311', label: '折光表皮', reference: 'pet-builds:traits:5101311', text: '', effects: [
     { kind: 'overloadElement', target: party, element: '光', amount: 22 },
   ] },
+  '531019': { id: '531019', label: '心理阴影', reference: 'pet-builds:factors:531019', text: '', effects:
+    Array.from({ length: 10 }, (_, i) => ({ kind: 'attribute', target: petSelf, attribute: String(51 + i), amount: -50, maxStacks: 5, duration: 8 })) },
   '533817': { id: '533817', label: '灵巧聪慧', reference: 'pet-builds:factors:533817', text: '', effects: [
     { kind: 'vulnerability', target: enemy, amount: 15, duration: 10 },
   ] },

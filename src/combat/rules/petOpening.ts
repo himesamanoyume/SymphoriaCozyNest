@@ -96,8 +96,9 @@ const conditional: Record<string, ConditionalBonus> = {
   '5101222': { when: t => !!t.enemyElements?.includes('暗'), attributes: { 21: 1400 } },
   '533811': { when: boss, attributes: { 21: 2500 } },
 };
-const elements: Record<string, number> = { '5101221': 14, '5101103': 7 };
+const elements: Record<string, number> = { '5101221': 14, '5101103': 7, '531124': -2.5 };
 const ownFactors: Record<string, Panel> = {
+  '531053': { 3: -45 },
   '533812': { 21: 3750 }, '533814': { 21: -750 }, '533813': { 229: 59 },
   ...Object.fromEntries(['532065', '532066', '532067'].map(id => [id, { 7: -200, 231: -200 }])),
 };

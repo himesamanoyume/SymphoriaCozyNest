@@ -159,6 +159,9 @@ export function selectedFactors(data: PetBuildData, profile: PetProfile, build: 
   }).slice(0, slotCount);
 }
 
+const permanentPenalties: Record<string, Record<string, number>> = { '531123': { 1001: -150 }, '531159': { 2003: -45 } };
+export const permanentPenaltyIds = new Set(Object.keys(permanentPenalties));
+
 /** Wiki 培养面板：基础值先应用潜能；因子是额外值，不偷偷并入「基础」。 */
 export function computePetPanel(data: PetBuildData, profile: PetProfile, build: PetBuild, factors = selectedFactors(data, profile, build)) {
   const level = Math.max(1, Math.min(profile.maxLevel ?? 100, Math.trunc(build.level) || 1));
@@ -179,8 +182,11 @@ export function computePetPanel(data: PetBuildData, profile: PetProfile, build: 
   const total = { ...base };
   const attrs = new Map(data.attributes.map(a => [a.id, a]));
   for (const factor of factors) {
-    if (!factor.static || factor.unresolved) continue;
-    for (const [id, value] of Object.entries(factor.attributes)) {
+    if (factor.unresolved) continue;
+    // 负面学习因子没有静态属性表记录。按正文和等级覆盖使用常驻值，进战限时减防另计。
+    const attributes = factor.static ? factor.attributes : permanentPenalties[factor.id];
+    if (!attributes) continue;
+    for (const [id, value] of Object.entries(attributes)) {
       const meta = attrs.get(id);
       const axis = meta?.groupBaseId || id;
       if (!(axis in total)) continue;

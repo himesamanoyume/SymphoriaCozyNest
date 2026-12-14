@@ -21,7 +21,7 @@ import { petOpeningIds } from '../src/combat/rules/petOpening';
 import { techniqueParts } from '../src/combat/rules/petHits';
 import { petAilmentIds, petProcIds } from '../src/combat/rules/petSecondary';
 import { mainSkillProgram } from '../src/combat/rules/mainSkills';
-import type { PetBuildData } from '../src/logic/petBuild';
+import { permanentPenaltyIds, type PetBuildData } from '../src/logic/petBuild';
 import type { PetSkillsMap } from '../src/logic/team';
 import type { SoulessenceData } from '../src/logic/soulessence';
 
@@ -175,7 +175,7 @@ console.log('待核因子', builds.factors.filter(f => f.unresolved).map(f => f.
 for (const id of techniqueFactorIds) if (!builds.factors.some(f => f.id === id && !f.unresolved && f.talentDnaType === 1)
   || !Object.values(builds.pets).some(pet => pet.innate.includes(id))) problems.push(`轴首先天因子无对应物种 ${id}`);
 report('因子至少有一项静态或结构化规则（含未解冲突，不代表完整生效）', new Set(builds.factors.map(f => f.id)),
-  id => structured(id) || petOpeningIds.has(id) || techniqueFactorIds.has(id) || passiveHealIds.has(id)
+  id => structured(id) || petOpeningIds.has(id) || techniqueFactorIds.has(id) || permanentPenaltyIds.has(id) || passiveHealIds.has(id)
     || recoveryBoostIds.has(id) || builds.factors.some(f => f.id === id && f.static));
 console.log('待核动作分组（按正文键和问题类型）', byAction.size);
 if (argv.includes('--grouped')) for (const [key, levels] of byAction) console.log(`${key} Lv${levels.join(',')}`);

@@ -56,7 +56,8 @@ export function passiveHealText(result: ReturnType<typeof passiveHeal>) {
 export function petRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[]) {
   const effects = tracks[skill] ?? [];
   const bonus = factors.reduce((sum, f) => sum + (gentle[f.id] ?? patient[f.id] ?? 0), permanent(factors));
-  const totals = { ...panel, '23': bonus };
+  // 进战鲁莽仅作用于轴首防御力，不降低永久面板；常驻鲁莽已在 computePetPanel 计入。
+  const totals = { ...panel, '23': bonus, '3': (panel['3'] ?? 0) - (factors.some(f => f.id === '531053') ? 45 : 0) };
   return effects.map(effect => {
     const basis = effect.basis as DamageBasis;
     const unit = effect.kind === 'shield' ? Math.round(basisValue(totals, basis) * effect.ratio / 100)
