@@ -89,6 +89,21 @@ test('计算中取消或修改战斗条件后终止旧任务，不应用旧队�
   }
 });
 
+test('浏览器禁用 Worker 时可在主线程搜索中取消，结果不回填', async ({ page }) => {
+  await page.addInitScript(share => {
+    localStorage.setItem('symphoria.axis.v1', JSON.stringify(share));
+    Object.defineProperty(window, 'Worker', { value: undefined });
+  }, corrected);
+  await page.goto('/builds');
+  const search = page.getByRole('button', { name: '搜索最优解' });
+  await search.click();
+  await expect(page.locator('.solve-msg')).toContainText(/第 1 轮/);
+  await page.getByRole('button', { name: '取消计算' }).click();
+  await expect(search).toBeEnabled();
+  await expect(page.locator('.solve-summary, .solution-card')).toHaveCount(0);
+  await expect(page.locator('.axis-result-row')).toHaveCount(53);
+});
+
 test('缓存返回不同批次的技能公式时显示具体文件，不把正文回退当成完整结果', async ({ page }) => {
   await page.addInitScript(share => localStorage.setItem('symphoria.axis.v1', JSON.stringify(share)), corrected);
   await page.route('**/data/hero-formulas.json?*', route => route.fulfill({ json: { source: { sha256: 'stale' } } }));

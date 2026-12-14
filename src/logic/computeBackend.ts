@@ -68,10 +68,10 @@ export function backendLabel(): string {
 }
 
 /** 记录一次运行期回退（同 stage + reason 会合并计数）。 */
-export function noteBackendFallback(stage: string, reason: string): void {
-  const hit = status.fallbacks.find((f) => f.stage === stage && f.reason === reason);
+export function noteBackendFallback(stage: string, reason: string, records = status.fallbacks): void {
+  const hit = records.find((f) => f.stage === stage && f.reason === reason);
   if (hit) hit.count += 1;
-  else status.fallbacks.push({ stage, reason, count: 1 });
+  else records.push({ stage, reason, count: 1 });
 }
 
 function globalScope(): Record<string, unknown> {
@@ -107,8 +107,8 @@ export function defaultProbe(): BackendProbe {
       if (!gl) return { ok: false, reason: "getContext('webgl2') 返回 null" };
       // 批量路径要往 RGBA32F 渲染目标写结果，没有浮点色缓冲就用不了。
       const ext = gl.getExtension("EXT_color_buffer_float");
-      if (!ext) return { ok: false, reason: "WebGL2 缺少 EXT_color_buffer_float" };
       (gl.getExtension("WEBGL_lose_context") as { loseContext?(): void } | null)?.loseContext?.();
+      if (!ext) return { ok: false, reason: "WebGL2 缺少 EXT_color_buffer_float" };
       return { ok: true, reason: "可建 WebGL2 上下文且支持 EXT_color_buffer_float" };
     },
   };
@@ -126,7 +126,7 @@ export async function detectComputeBackend(probe?: BackendProbe): Promise<Comput
     reason: "",
     webgpu: "",
     webgl2: "",
-    fallbacks: write ? status.fallbacks : [],
+    fallbacks: [],
   };
 
   let adapter: GpuAdapterLike | null = null;
@@ -148,7 +148,6 @@ export async function detectComputeBackend(probe?: BackendProbe): Promise<Comput
   if (adapter) {
     out.backend = "webgpu";
     out.reason = "navigator.gpu.requestAdapter() 成功";
-    if (write) cachedAdapter = adapter;
   } else if (gl.ok) {
     out.backend = "webgl2";
     out.reason = "WebGPU 不可用，WebGL2 可用";
@@ -158,6 +157,8 @@ export async function detectComputeBackend(probe?: BackendProbe): Promise<Comput
   }
 
   if (write) {
+    cachedAdapter = adapter;
+    status.fallbacks = out.fallbacks;
     status.backend = out.backend;
     status.reason = out.reason;
     status.webgpu = out.webgpu;

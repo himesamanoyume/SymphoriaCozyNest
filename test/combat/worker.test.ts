@@ -1,8 +1,68 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { SolverCancelledError, solveTeamInWorker } from '../../src/logic/solveWorker';
-import type { TeamSolveInput } from '../../src/logic/teamSolve';
+import { solveTeam, type TeamSolveInput } from '../../src/logic/teamSolve';
+import { DamageBatcher } from '../../src/logic/damageBatch';
+import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { data, entries, heroes } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const axis = entries(corrected).slice(2, 4);
+const input: TeamSolveInput = { hero: data.heroes.find(h => h.id === corrected.heroId)!, mainIndex: 0,
+  data: { ...data, heroes: data.heroes.filter(h => ['107001', '102001', '107002'].includes(h.id)), equipment: [] },
+  onlyMatched: false, heroSkills: heroes, axis, component: axis[0].component, level: 100, grade: 0, target: DEFAULT_TARGET,
+  petMap: {}, passes: 1, beamWidth: 1, backend: 'cpu' };
+
+it.each(['missing', 'forbidden'])('主线程回退 %s 可从浏览器任务队列取消，后续不再评估也不汇总', async mode => {
+  vi.stubGlobal('Worker', mode === 'missing' ? undefined : class { constructor() { throw Error('Worker disabled'); } });
+  const dispose = vi.spyOn(DamageBatcher.prototype, 'dispose');
+  const evaluate = vi.spyOn(DamageBatcher.prototype, 'evaluate');
+  const progress: string[] = [];
+  const run = solveTeamInWorker(input, message => {
+    progress.push(message);
+    setTimeout(run.cancel, 0);
+  });
+  await expect(run.promise).rejects.toThrow(SolverCancelledError);
+  run.cancel();
+  expect(dispose).toHaveBeenCalledTimes(1);
+  expect(progress).toHaveLength(1);
+  expect(evaluate).not.toHaveBeenCalled();
+});
+
+it('批量求值期间取消，不接受已返回的旧批次，也不继续下一批', async () => {
+  vi.stubGlobal('Worker', undefined);
+  const dispose = vi.spyOn(DamageBatcher.prototype, 'dispose');
+  const evaluate = vi.spyOn(DamageBatcher.prototype, 'evaluate').mockImplementationOnce(async () => {
+    run.cancel();
+    return [];
+  });
+  const run = solveTeamInWorker(input);
+  await expect(run.promise).rejects.toThrow(SolverCancelledError);
+  expect(evaluate).toHaveBeenCalledTimes(1);
+  expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+it('初始化前取消不创建后端，后端异常与正常返回均仅释放一次', async () => {
+  vi.stubGlobal('Worker', undefined);
+  const dispose = vi.spyOn(DamageBatcher.prototype, 'dispose');
+  const early = solveTeamInWorker(input);
+  early.cancel();
+  await expect(early.promise).rejects.toThrow(SolverCancelledError);
+  expect(dispose).not.toHaveBeenCalled();
+  vi.spyOn(DamageBatcher.prototype, 'evaluate').mockRejectedValueOnce(Error('batch failed'));
+  await expect(solveTeam(input)).rejects.toThrow('batch failed');
+  expect(dispose).toHaveBeenCalledTimes(1);
+  const fallback = await solveTeamInWorker(input).promise;
+  expect(dispose).toHaveBeenCalledTimes(2);
+  const direct = await solveTeam(input);
+  expect(fallback.solutions).toEqual(direct.solutions);
+  expect(fallback.evaluated).toBe(direct.evaluated);
+  expect(dispose).toHaveBeenCalledTimes(3);
+});
 
 it.each(['cancel', 'clone', 'decode', 'error'])('Worker 在 %s 路径只终止一次，断开旧回调', async mode => {
   const terminate = vi.fn();

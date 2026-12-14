@@ -21,7 +21,7 @@ type WorkerMessage =
 
 /**
  * 在 Web Worker 里跑求解，主线程只接收进度和结果。
- * 浏览器不支持 Worker 时退回同步求解，行为一致但不具备取消能力。
+ * 无法创建 Worker 时在主线程分批让出执行权，沿用同一个求解器并支持取消。
  * 算力后端（WebGPU / WebGL2 / CPU）由 Worker 内的探测决定，
  * 探测结论会写进 window.__computeBackend，便于在控制台或 e2e 里确认。
  */
@@ -29,15 +29,17 @@ export function solveTeamInWorker(
   input: Omit<TeamSolveInput, "onProgress">,
   onProgress?: (message: string) => void,
 ): SolverRun {
-  // 无 Worker 环境：直接主线程跑（探测/回退逻辑完全一样，只是没有 Worker）。
-  if (typeof Worker === "undefined") {
+  let worker: Worker;
+  try {
+    // 即使有 Worker 构造器，浏览器策略也可能禁止创建模块线程。
+    worker = new Worker(new URL("./solver.worker.ts", import.meta.url), { type: "module" });
+  } catch {
+    const controller = new AbortController();
     return {
-      promise: solveTeam({ ...input, onProgress }),
-      cancel: () => undefined,
+      promise: solveTeam({ ...input, onProgress }, controller.signal),
+      cancel: () => controller.abort(new SolverCancelledError()),
     };
   }
-
-  const worker = new Worker(new URL("./solver.worker.ts", import.meta.url), { type: "module" });
   let settled = false;
   let rejectRun: ((error: Error) => void) | null = null;
 

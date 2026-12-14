@@ -903,23 +903,46 @@ interface EvalPlan {
   finish: (values: number[]) => EvalResult;
 }
 
-export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput> {
-  const { data, petMap, heroSkills, hero, mainIndex, component, target, onlyMatched, level, grade } = input;
-  const beamWidth = input.beamWidth ?? 32;
-  const passes = Math.max(1, input.passes ?? 2);
-  const report = input.onProgress ?? (() => {});
-  let evaluated = 0;
-
-  // 算力后端：探测一次、公布一次，然后建批量求值器（GPU 初始化失败会降级到 CPU）。
+export async function solveTeam(input: TeamSolveInput, signal?: AbortSignal): Promise<TeamSolveOutput> {
+  signal?.throwIfAborted();
   const detected = await detectComputeBackend();
+  signal?.throwIfAborted();
   publishComputeBackend(detected);
   input.onBackend?.(detected);
+  signal?.throwIfAborted();
   const batcher = await DamageBatcher.create(detected.backend, {
     backend: input.backend ?? "auto",
     minGpuPanels: input.minGpuPanels,
     calibrate: input.gpuCalibrate,
   });
+  try {
+    signal?.throwIfAborted();
+    return await searchTeam(input, detected, batcher, signal);
+  } finally {
+    batcher.dispose();
+  }
+}
+
+async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus, batcher: DamageBatcher, signal?: AbortSignal): Promise<TeamSolveOutput> {
+  const { data, petMap, heroSkills, hero, mainIndex, component, target, onlyMatched, level, grade } = input;
+  const beamWidth = input.beamWidth ?? 32;
+  const passes = Math.max(1, input.passes ?? 2);
+  const report = (message: string) => {
+    signal?.throwIfAborted();
+    input.onProgress?.(message);
+    signal?.throwIfAborted();
+  };
+  let evaluated = 0;
+  // 只有无 Worker 的主线程回退传入 signal。连续 await 已完成的 Promise 不会让浏览器处理取消点击。
+  let deadline = 0;
+  async function yieldToBrowser() {
+    signal?.throwIfAborted();
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    signal?.throwIfAborted();
+    deadline = performance.now() + 16;
+  }
   report(`算力后端：${BACKEND_LABEL[batcher.backend]}`);
+  if (signal) await yieldToBrowser();
 
   /**
    * 角色的定弦：以「调整角色定弦」的预设为准；没有预设就是 0（未点亮），
@@ -1297,6 +1320,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const requests: DamageRequest[] = [];
     const flush = async () => {
       const values = await batcher.evaluate(requests);
+      signal?.throwIfAborted();
       let offset = 0;
       for (const { index, plan } of plans) {
         const result = plan.finish(values.slice(offset, offset + plan.requests.length));
@@ -1308,6 +1332,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     };
     for (const [index, trial] of trials.entries()) {
       for (const support of axis ? supportFor(trial) : [undefined]) {
+        if (signal && performance.now() >= deadline) await yieldToBrowser();
         const plan = prepareEval(trial, support);
         plans.push({ index, plan });
         for (const request of plan.requests) requests.push(request);
@@ -1484,13 +1509,16 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       if (!team[mi].heroId) continue;
       const withPet = (pid: string | null) => team.map((x, i) => (i === mi ? { ...x, pet: pid, petBuild: buildFor(mi, pid) } : x));
       // 同时比较六维培养和全队易伤两种分工。不能让先选中的易伤因子锁死后续槽位。
-      const trials = [withPet(null), ...petIds.flatMap(id => {
+      const trials = [withPet(null)];
+      for (const id of petIds) {
+        if (signal && performance.now() >= deadline) await yieldToBrowser();
         const trial = withPet(id);
+        trials.push(trial);
         const build = trial[mi].petBuild;
-        if (!axis || !build?.shiny || !input.petBuildData || !petMap[id] || !petTechniqueDamage(petMap[id]).length) return [trial];
+        if (!axis || !build?.shiny || !input.petBuildData || !petMap[id] || !petTechniqueDamage(petMap[id]).length) continue;
         const contact = factorVariants(input.petBuildData, id, build).find(b => b.shinyFactor === '533817');
-        return contact ? [trial, trial.map((m, i) => i === mi ? { ...m, petBuild: contact } : m)] : [trial];
-      })];
+        if (contact) trials.push(trial.map((m, i) => i === mi ? { ...m, petBuild: contact } : m));
+      }
       const results = await evalMany(trials);
       let best = 0;
       for (const [k, result] of results.entries()) {
@@ -1655,7 +1683,6 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   }
   const compute: TeamSolveComputeReport = { ...batcher.report(), reason: detected.reason };
   const summary = batcher.summary();
-  batcher.dispose();
   console.info(`[求解] ${summary}`);
   report(summary);
   const energy = axis && final.support ? energyReport(input, winner, final.support, mainFor(axis, final.support).axisResult) : undefined;

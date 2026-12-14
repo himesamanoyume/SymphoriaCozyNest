@@ -174,6 +174,45 @@ describe("批量伤害与 computeDamage 对拍", () => {
     batcher.dispose();
   });
 
+  it('WebGPU 创建设备后编译失败也会销毁设备，回退原因不污染下一次求解', async () => {
+    const destroy = vi.fn();
+    const device = { destroy, createShaderModule() { throw Error('shader failed'); } };
+    vi.stubGlobal('navigator', { gpu: { requestAdapter: async () => ({ requestDevice: async () => device }) } });
+    try {
+      const detected = await detectComputeBackend();
+      const first = await DamageBatcher.create(detected.backend);
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(first.report().fallbacks).toEqual([{ stage: 'webgpu.init', reason: 'shader failed', count: 1 }]);
+      first.dispose();
+      expect(destroy).toHaveBeenCalledTimes(1);
+      const second = await DamageBatcher.create('cpu');
+      expect(second.report().fallbacks).toEqual([]);
+      second.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+      resetComputeBackendForTest();
+    }
+  });
+
+  it('WebGL2 缺少浮点支持时释放探测与实际初始化各自的上下文', async () => {
+    const loseContext = vi.fn();
+    vi.stubGlobal('OffscreenCanvas', class {
+      getContext() { return { getExtension: (id: string) => id === 'WEBGL_lose_context' ? { loseContext } : null }; }
+    });
+    vi.stubGlobal('navigator', {});
+    try {
+      expect((await detectComputeBackend()).backend).toBe('cpu');
+      const batch = await DamageBatcher.create('webgl2');
+      expect(batch.backend).toBe('cpu');
+      expect(loseContext).toHaveBeenCalledTimes(2);
+      batch.dispose();
+      expect(loseContext).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+      resetComputeBackendForTest();
+    }
+  });
+
   it.each([[NaN, 0], [0, 0], [100, NaN], [1, 0], [100]])('异常读回 %s 时整批重算，后续批次不再使用异常后端', async (...raw) => {
     resetComputeBackendForTest();
     const init = vi.spyOn(WebGl2BatchRunner.prototype, 'init').mockImplementation(() => {});

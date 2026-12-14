@@ -23,7 +23,6 @@ import {
 import type { DamageComponent } from "./skills";
 import {
   BACKEND_LABEL,
-  backendStatus,
   detectedGpuAdapter,
   noteBackendFallback,
   type BackendFallback,
@@ -283,12 +282,12 @@ export class WebGpuBatchRunner {
     const adapter = detectedGpuAdapter();
     if (!adapter?.requestDevice) throw new Error("没有可用的 WebGPU adapter");
     const device = (await adapter.requestDevice()) as unknown as GpuDeviceLike;
+    this.device = device;
     const module = device.createShaderModule({ code: WGSL });
     const pipeline = device.createComputePipeline({
       layout: "auto",
       compute: { module, entryPoint: "main" },
     });
-    this.device = device;
     this.pipeline = pipeline;
     this.paramsBuf = device.createBuffer({
       size: PARAMS_BYTES,
@@ -490,6 +489,7 @@ export class WebGl2BatchRunner {
       | null
       | undefined;
     if (!gl) throw new Error("无法创建 WebGL2 上下文");
+    this.gl = gl;
     if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("WebGL2 缺少 EXT_color_buffer_float");
 
     const program = this.compile(gl, GL_VERTEX_SRC, GL_FRAGMENT_SRC);
@@ -497,7 +497,6 @@ export class WebGl2BatchRunner {
     for (const name of ["planeA", "planeB", "planeC", "planeD", "texW", "count"]) {
       uniforms[name] = gl.getUniformLocation(program, name);
     }
-    this.gl = gl;
     this.info = { program, uniforms };
     this.vao = gl.createVertexArray();
   }
@@ -630,6 +629,7 @@ export class WebGl2BatchRunner {
     this.fbo = null;
     this.info = null;
     this.vao = null;
+    gl.getExtension('WEBGL_lose_context')?.loseContext?.();
     this.gl = null;
     this.texW = 0;
     this.texH = 0;
@@ -670,6 +670,16 @@ export class DamageBatcher {
   private cpuBatches = 0;
   private cpuPanels = 0;
 
+  private readonly fallbacks: BackendFallback[] = [];
+
+  /** 后端一旦失效，本次求解不再重试，立即释放尚未完成初始化或已分配的资源。 */
+  private fallback(stage: string, reason: string) {
+    noteBackendFallback(stage, reason, this.fallbacks);
+    noteBackendFallback(stage, reason);
+    this.dispose();
+    this.backend = 'cpu';
+  }
+
   private constructor(backend: ComputeBackend, opts: DamageBatcherOptions) {
     this.backend = backend;
     this.minGpuPanels = opts.minGpuPanels ?? DEFAULT_MIN_GPU_PANELS;
@@ -687,26 +697,16 @@ export class DamageBatcher {
   ): Promise<DamageBatcher> {
     const forced = opts.backend && opts.backend !== "auto" ? opts.backend : detected;
     const batcher = new DamageBatcher(forced, opts);
-    if (forced === "webgpu") {
-      try {
+    try {
+      if (forced === 'webgpu') {
         batcher.gpu = new WebGpuBatchRunner();
         await batcher.gpu.init();
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        noteBackendFallback("webgpu.init", reason);
-        batcher.gpu = null;
-        batcher.backend = "cpu";
-      }
-    } else if (forced === "webgl2") {
-      try {
+      } else if (forced === 'webgl2') {
         batcher.gl2 = new WebGl2BatchRunner();
         batcher.gl2.init();
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        noteBackendFallback("webgl2.init", reason);
-        batcher.gl2 = null;
-        batcher.backend = "cpu";
       }
+    } catch (error) {
+      batcher.fallback(`${forced}.init`, error instanceof Error ? error.message : String(error));
     }
     return batcher;
   }
@@ -741,12 +741,11 @@ export class DamageBatcher {
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      noteBackendFallback(`${this.backend}.run`, reason);
+      this.fallback(`${this.backend}.run`, reason);
       raw = null;
     }
     const gpuElapsed = performance.now() - started;
     if (!raw) {
-      this.backend = "cpu";
       this.cpuBatches += 1;
       this.cpuPanels += requests.length;
       return expectedDamageCpu(requests);
@@ -761,8 +760,7 @@ export class DamageBatcher {
       const cpuElapsed = performance.now() - cpuStarted;
       this.calibration = { panels: requests.length, gpuMs: gpuElapsed, cpuMs: cpuElapsed, accepted: false };
       if (gpuElapsed > cpuElapsed * 0.85) {
-        noteBackendFallback(`${this.backend}.calibrate`, `GPU ${gpuElapsed.toFixed(1)}ms 慢于 CPU 批量 ${cpuElapsed.toFixed(1)}ms`);
-        this.backend = "cpu";
+        this.fallback(`${this.backend}.calibrate`, `GPU ${gpuElapsed.toFixed(1)}ms 未达到 CPU 批量 ${cpuElapsed.toFixed(1)}ms 的加速门槛`);
         this.cpuBatches += 1;
         this.cpuPanels += requests.length;
         return cpuValues;
@@ -770,8 +768,7 @@ export class DamageBatcher {
       // 校准批的 CPU 结果正好用于对拍
       const out = this.assemble(requests, raw);
       if (!this.sameValues(out, cpuValues)) {
-        noteBackendFallback(`${this.backend}.calibrate`, "校准批 GPU/CPU 结果不一致");
-        this.backend = "cpu";
+        this.fallback(`${this.backend}.calibrate`, "校准批 GPU/CPU 结果不一致");
         this.cpuBatches += 1;
         this.cpuPanels += requests.length;
         return cpuValues;
@@ -799,8 +796,7 @@ export class DamageBatcher {
         }
       }
       if (bad >= 0) {
-        noteBackendFallback(`${this.backend}.verify`, `抽样 #${bad} 与 CPU 超差`);
-        this.backend = 'cpu';
+        this.fallback(`${this.backend}.verify`, `抽样 #${bad} 与 CPU 超差`);
         this.cpuBatches += 1;
         this.cpuPanels += requests.length;
         return expectedDamageCpu(requests);
@@ -858,7 +854,7 @@ export class DamageBatcher {
       minGpuPanels: this.minGpuPanels,
       maxBatch: this.maxBatch,
       calibration: this.calibration,
-      fallbacks: backendStatus().fallbacks.slice(),
+      fallbacks: this.fallbacks.map(entry => ({ ...entry })),
     };
   }
 
