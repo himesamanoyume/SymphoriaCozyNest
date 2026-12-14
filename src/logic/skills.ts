@@ -52,6 +52,8 @@ export interface DamageComponent {
   secondary?: boolean;
   /** 已由基础轨道覆盖的旧版并列分支，不参与施放分组。 */
   inactiveVariant?: boolean;
+  /** 红宝石强化普攻的连段序号；旧版独立攻击组无序号。 */
+  rubyStage?: number;
   /** 仅施放，不伪造命中或最低一点伤害。 */
   castOnly?: boolean;
   /** 枫糖连击：按普攻所选档和二定弦的独立子动作取值。 */

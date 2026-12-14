@@ -76,6 +76,22 @@ test('卡塔露离场盾展示来源、单次盾量和继承假设，不向轴�
   await expect(page.locator('.axis-result-row')).toHaveCount(3);
 });
 
+test('红宝石新连段拒绝跳段且保留旧强化普攻键，分享不改写', async ({ page }) => {
+  const share = { ...corrected, heroId: '103002', heroName: '红宝石',
+    segments: ['reload', 'burst:2', 'burst:1', 'reload', 'seg:1'].map((key, i) => ({ ...corrected.segments[i], componentKey: `10300201:${key}`, produce: {} })) };
+  await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
+  await page.goto('/builds');
+  const rows = page.locator('.axis-result-row');
+  await expect(rows).toHaveCount(5);
+  await expect(rows.nth(1).locator('.axis-result-damage')).toHaveText('0');
+  await rows.nth(1).locator('.axis-result-calc').click();
+  await expect(page.locator('.term-tip:not([hidden])')).toContainText('下一段应为第1段');
+  await expect(rows.nth(2).locator('.axis-result-damage')).not.toHaveText('0');
+  await expect(rows.last()).toContainText('强化普攻终结');
+  await page.getByRole('button', { name: '导出输出轴' }).click();
+  expect(JSON.parse(await page.locator('.io-panel textarea').inputValue()).segments).toEqual(share.segments);
+});
+
 test('末音支援三轮产雷的操作提示与星鸣冷却账一致', async ({ page }) => {
   const share = { ...corrected, segments: [{ ...corrected.segments[2], consume: { 雷: 3 } }] };
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);

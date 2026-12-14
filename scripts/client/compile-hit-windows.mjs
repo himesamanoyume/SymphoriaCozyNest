@@ -1,6 +1,7 @@
 // 只编译有逐级倍率、归属、元素及命中窗口交叉证据的候选。运行时仍须对齐正文总倍率。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { compilePetWindows } from './pet-windows.mjs';
+import { rubyWindows } from './ruby-windows.mjs';
 import { compileConditionalRecovery, compilePassiveHeals, compilePetRecovery } from './pet-recovery.mjs';
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const wiki = read('data-wiki/hero-damage.json');
@@ -161,10 +162,23 @@ function singleTrack(group, hitOnly) {
 // 米砂星决：同一动作下治疗与攻击窗口一一对应，只有实际命中时才按该轨道估算治疗。
 const healing = {};
 const conflicts = new Set();
+const ruby = { levels: 0, sequence: [] };
+const rubyText = read('public/data/hero-skills.json')['103002'].skills.find(s => s.id === '10300201');
 for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Object.entries(hero.skills)) {
   for (const [level, entry] of Object.entries(record.levels)) {
     for (const g of entry.groups) if (g.r && g.w.length) formFrames(skill, level, g);
     if (basicChains[skill]) basicTrack(skill, level, entry.groups, basicChains[skill]);
+    if (skill === '10300201') {
+      const sequence = rubyWindows(entry.groups, level, local, g => formFrames(skill, level, g));
+      const text = rubyText.levels.find(l => l.level === Number(level))?.description;
+      const expected = Number(/至多12连段，造成([\d.]+)%攻击力的火属性伤害/.exec(text)?.[1]);
+      const total = sequence.reduce((n, t) => n + local.overrides[`${t.owner}:${level}:${t.element}`].params[1] * t.frames.length, 0);
+      if (total !== Math.round(expected * 100) || (ruby.levels && JSON.stringify(sequence) !== JSON.stringify(ruby.sequence))) {
+        throw Error(`红宝石强化普攻逐级合计或形态变化 Lv${level}`);
+      }
+      ruby.levels |= 1 << level;
+      ruby.sequence = sequence;
+    }
     if (skill === '10100701' || skill === '10200101') {
       const [owner, el, frame] = skill === '10100701' ? ['10100711', 101007094, 35] : ['10200111', 102001048, 32];
       const g = entry.groups.find(g => g.s === owner && g.el === el);
@@ -331,7 +345,8 @@ const techniques = compilePetWindows(petSource, pets, values, wiki.resourceVersi
 const petRecovery = compilePetRecovery(petSource, pets, values);
 const passiveRecovery = compilePassiveHeals(local.passiveRecovery, read('public/data/pet-builds.json'), values);
 const conditionalRecovery = compileConditionalRecovery(petSource, pets, values);
-const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing, techniques, petRecovery, passiveRecovery, conditionalRecovery };
+if (ruby.levels !== 0x1ffe) throw Error('红宝石强化普攻缺少等级');
+const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing, techniques, petRecovery, passiveRecovery, conditionalRecovery, ruby };
 const dest = 'src/data/hit-windows.json';
 const output = JSON.stringify(result, null, 2).replace(/\{\s+"hits": (\d+),\s+"levels": (\d+)\s+\}/g, '{"hits": $1, "levels": $2}') + '\n';
 if (process.argv.includes('--check')) {

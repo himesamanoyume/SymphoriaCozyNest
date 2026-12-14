@@ -287,7 +287,8 @@ const balance: RuleFactory = (grade, casts) => {
 };
 
 const ruby: RuleFactory = (grade, casts) => {
-  let charges = 0, unlimited = false, supplied = false, next = 1, chain = false, fromSeven = false;
+  let charges = 0, unlimited = 0, supplied = false, next = 1, chain = false, fromSeven = false;
+  let ultimateCast = -1, ultimatePaid = 0;
   return {
     before(action) {
       const d = action.row.component, step = casts[action.parent];
@@ -305,9 +306,13 @@ const ruby: RuleFactory = (grade, casts) => {
       if (d.nativeElementId === 103002139 || d.nativeElementId === 103002140) {
         if (!chain || (!unlimited && charges <= 0)) { action.blocked = '强化普攻需要派生窗口与可用弹药，未知初始弹药按0估算'; return; }
         if (next > 12) { action.blocked = '强化普攻本轮连段已达12段'; return; }
+        if (d.rubyStage && d.rubyStage !== next) {
+          action.blocked = `强化普攻下一段应为第${next}段，不能直接施放第${d.rubyStage}段`;
+          return;
+        }
         if (!unlimited) charges--;
         const finish = d.nativeElementId === 103002140;
-        action.note = `强化普攻第${next}段${finish ? '（终结）' : ''}，${unlimited ? '按星决实付后仍在无限弹药窗口估算' : `消耗1发，剩余${charges}发`}。`;
+        action.note = `强化普攻第${next}段${finish ? '（终结）' : ''}，${unlimited ? `按星决实付后的${unlimited}秒无限弹药窗口未过期估算` : `消耗1发，剩余${charges}发`}。`;
         next++;
         if (finish) chain = false;
         return;
@@ -325,8 +330,18 @@ const ruby: RuleFactory = (grade, casts) => {
       charges += 12;
       fromSeven = grade >= 1;
       if (fromSeven) next = 7;
-      if (action.row.component.mark?.skillId === '10300213') unlimited = true;
-      action.note = `实际消费印记，补充12发。${fromSeven ? '按一定弦期间从第七段起算。' : ''}${unlimited ? '星决实付，进入无限弹药窗口。' : ''}`;
+      const d = action.row.component;
+      const paid = (receipt.paid.雷 ?? 0) + (receipt.paid.火 ?? 0);
+      const ultimate = d.mark?.skillId === '10300213' || (d.key.startsWith('10300213:') && actionOf(d) === '星决技');
+      if (ultimate && paid) {
+        const cast = casts[action.parent].cast;
+        if (cast !== ultimateCast) { ultimatePaid = 0; ultimateCast = cast; }
+        // 双属性同一次星决，二定弦按每枚额外2秒估算，不把上一次星决的时长带入本次。
+        ultimatePaid = Math.min(2, ultimatePaid + paid);
+        unlimited = ultimatePaid * (grade >= 2 ? 7 : 5);
+      }
+      action.note = (action.note ?? '') + `实际消费印记，补充12发。${fromSeven ? '按一定弦期间从第七段起算。' : ''}`
+        + (ultimate && paid ? `本次星决累计实付${ultimatePaid}枚，按${unlimited}秒无限弹药估算。` : '');
     },
   };
 };

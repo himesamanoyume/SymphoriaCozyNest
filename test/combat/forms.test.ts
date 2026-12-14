@@ -8,9 +8,10 @@ import type { AxisEntry } from '../../src/logic/axis';
 
 function setup(id: string, grade = 0) {
   const hero = data.heroes.find(h => h.id === id)!;
-  const all = compileSkills(id, heroes[id], {}, bundle, grade).flatMap(s => s.damage.filter(d => !d.reference));
+  const skills = compileSkills(id, heroes[id], {}, bundle, grade);
+  const all = skills.flatMap(s => s.damage.filter(d => !d.reference));
   const row = (key: string): AxisEntry => {
-    const component = all.find(d => d.key === id + key)!;
+    const component = all.find(d => d.key === id + key) ?? skills.flatMap(s => s.legacyDamage ?? []).find(d => d.key === id + key)!;
     expect(component, key).toBeDefined();
     return { component, hits: 5, consume: {}, produce: {} };
   };

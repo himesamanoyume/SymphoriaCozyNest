@@ -134,6 +134,15 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '支援星决持盾离场后继承，星携按来源常驻防御20%、六定弦基础防御40%加攻，不重复触发获得护盾', ['inheritedShield']);
       }
       if (id === '10100322' && clause.includes('命中敌方后，获得1枚火印记')) return record('操作假设', '离场星携本体命中产火，不借反击', ['supportCasts']);
+      if (id === '10300213' && clause.includes('无限弹药状态')) {
+        return record('操作假设', '只合计本次星决实付火雷，按每枚5秒、二定弦每枚7秒估算；轴上无时刻，不确认到期', ['ruby']);
+      }
+      if (id === '10300201' && clause.includes('至多12连段')) {
+        return record('操作假设', '四个子动作的十二组形态按顺序全中，前六段各三击、后六段各四击；逐级倍率合计吻合，连段顺序仍待实测', ['rubyWindows', 'compileRuby', '103002139', '103002140']);
+      }
+      if (id.startsWith('103002') && /派生强化普攻连段|闪击不会打断强化普攻连段/.test(clause)) {
+        return record('操作假设', '按派生窗口未过期估算，初始弹药未知按0，每次强化普攻消耗一发，闪击保留当前连段', ['ruby']);
+      }
       if (id === '10300201' && /补充1发弹药，获得1层「红温」|10秒内不可重复/.test(clause)) {
         return record('操作假设', '按首次重击补弹并产火，不提前重置10秒冷却', ['ruby', 'actionRoutes:reload']);
       }
