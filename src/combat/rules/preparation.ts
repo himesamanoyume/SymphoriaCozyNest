@@ -203,6 +203,8 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
       text: '四定弦星决后直接施放三段蓄力，第五段命中获得1枚水印记，赋予流水之灵。', produces: { 水: 1 } }];
     if (step.extension === 'fireworkChain') return [{ id: step.skill, kind: '重击', title: '鸢回影 · 两段重击', times: 2,
       text: '星鸣后蓄力重击两段，命中引爆焰火，第二段获得1枚火印记。', produces: { 火: 1 } }];
+    if (step.burst) return [{ id: step.skill, kind: '普攻', title: '灵感的火花 · 强化普攻',
+      times: step.burst.last - step.burst.first + 1, text: '星决后按现有弹药接一轮强化普攻。', produces: {} }];
     if (step.extension === 'reload') return [{ id: step.skill, kind: '重击', title: '灵感的火花 · 重击', times: 1,
       text: '首次重击补充1发弹药，获得1枚火印记。', produces: { 火: 1 } }];
     const found = base.find(c => c.id === step.skill && (!step.charge || c.charge === step.charge));
@@ -280,6 +282,12 @@ export function preparationNotes(plan: SupportPlan): string[] {
       notes.push(`涂山小玉${source}后接${step.extension === 'bondedHeavy' ? '强化' : ''}特殊重击，${spend}${step.later.风 ? '，六定弦返还1枚风印记' : ''}。`);
     }
     if (step.extension === 'reload') notes.push('红宝石入场后、星鸣前重击补充弹药，只按首次产火估算。');
+    if (step.burst) {
+      const { first, last } = step.burst;
+      const range = first === last ? `第${first}段` : `第${first}至${last}段`;
+      const source = plan.payments.some(p => p.member === step.member) ? '本人实付印记补弹' : '重击补充的1发弹药';
+      notes.push(`红宝石星决后长按普攻，凭${source}施放强化普攻${range}，按摧锋未过期估算。`);
+    }
     if (step.extension === 'electricCharge') notes.push(`米蒂${previous?.skill === '10800312' ? '星鸣' : '星决'}后满蓄力，按三箭全中估算。`);
     if (step.extension === 'enhanceEcho') notes.push('芃芃普攻至第四段后长按派生重击，再施放强化星鸣。');
     if (step.extension === 'travelerHeavy') notes.push(`星临者星鸣后普攻至第${previous.extension === 'travelerFourth' ? '四' : '五'}段，长按派生重击，按九击全中估算，辉映只刷新一次。`);

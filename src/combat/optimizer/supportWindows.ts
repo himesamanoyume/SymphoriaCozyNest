@@ -30,9 +30,29 @@ export function bondWindows(base: SupportAction[], basic: string, grade: number)
   });
 }
 
+/** 星决后只开一轮强化普攻。先核本人实付与补弹，再按摧锋上限安排最少施放；
+ * 不等待下一次产火，不按无限弹药持续秒数推算额外攻击。未分配到弹药的分支保留原动作。 */
+export function rubyFollow(plans: SupportPlan[], member: number, grade: number) {
+  const expanded = [...plans];
+  for (const plan of plans) {
+    const steps = plan.steps;
+    if (!steps?.length) continue;
+    const last = steps[steps.length - 1];
+    if (last.member !== member || last.skill !== '10300213') continue;
+    const paid = plan.payments.some(p => p.member === member && p.count > 0);
+    const reload = Number(steps.some(s => s.member === member && s.extension === 'reload'));
+    const first = paid && grade >= 1 ? 7 : 1;
+    const times = Math.min(6 - reload, paid ? 12 : reload, 13 - first);
+    if (!times) continue;
+    const burst = { first, last: first + times - 1 };
+    expanded.push(...extendSupport([plan], [{ cast: { member, skill: '10300201', extension: 'rubyBurst', burst }, gains: {} }]));
+  }
+  return expanded;
+}
+
 interface WindowEffects { basic: boolean; spend: boolean }
 
-// 末音、涂山小玉的个人状态不交接，当前合法团队装备只观察摧锋次数、是否实付和印记种类。
+// 末音、涂山小玉、红宝石的个人状态不交接，当前合法团队装备只观察摧锋次数、是否实付和印记种类。
 // 未经审核的新团队效果走完整展开，避免静默套用旧等价类。
 const independent = new Set(['19998209', '19998211', '19998221', '19998225',
   '1900930', '1900790', '1900770', '1900760', '1900780', '1901280']);

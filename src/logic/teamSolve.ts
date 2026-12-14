@@ -43,7 +43,7 @@ import { isDerivedHeavy } from '../combat/rules/derivedHeavy';
 import { coffinBonus, scaleSupport, sharesPanel, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
 import { extendSupport, reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { radianceWindows } from '../combat/optimizer/radiance';
-import { bondWindows, windowEffects, windowPlans } from '../combat/optimizer/supportWindows';
+import { bondWindows, rubyFollow, windowEffects, windowPlans } from '../combat/optimizer/supportWindows';
 import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
@@ -364,7 +364,7 @@ export function collectTeamContext(
     // 个人技能仅读取自己的动作、实际到账与支付。施放前库存只参与装备重放，不从这里继承。
     const key = `${member.heroId}:${member.grade}`;
     const routeKey = cache && `${key}:${member.level}:` + JSON.stringify(steps?.map(s => [s.skill, s.charge, s.chase,
-      s.extension, s.ultimateMarks, s.copy, s.gained, s.later, s.seeds, s.paid, s.derived]));
+      s.extension, s.burst, s.ultimateMarks, s.copy, s.gained, s.later, s.seeds, s.paid, s.derived]));
     const known = routeKey && cache?.routes.get(routeKey);
     if (known) return known;
     let base = cache?.baseCasts.get(key);
@@ -723,14 +723,15 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
   catalog?: Pick<TeamSolveInput, 'data' | 'soulData'>) {
   const cache = new Map<string, SupportPlan[]>();
   // 角色准备不依赖所带奇波，只有实际付款和到账分支依赖库存。每个档位和站位仅编译一次。
-  const routesByActor = new Map<string, { index: number; routes: ReturnType<typeof actionRoutes>; windows?: ReturnType<typeof radianceWindows> }>();
+  const routesByActor = new Map<string, { index: number; routes: ReturnType<typeof actionRoutes>;
+    windows?: ReturnType<typeof radianceWindows>; burst: boolean }>();
   // 切换奇波会生成新的支援分支和步骤树。按实际分支数限制存活量，不删减本轮评估。
   let retained = 0;
   const coverage = new Map<string, number>();
   return (team: TeamMemberState[]) => {
     const main = team[mainIndex];
     const effects = team.map((m, i) => {
-      if (!catalog || policy.alternate === false || i === mainIndex || (m.heroId !== '109001' && m.heroId !== '101010')) return;
+      if (!catalog || policy.alternate === false || i === mainIndex || !['109001', '101010', '103002'].includes(m.heroId)) return;
       if (catalog.data.heroes.find(h => h.id === m.heroId)?.profession !== '3') return;
       return windowEffects(m, equippedSets(catalog.data, m), catalog.soulData);
     });
@@ -776,7 +777,9 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       const windows = policy.alternate === false || !text ? undefined
         : member.heroId === '109001' ? radianceWindows(actions, casts, text)
         : member.heroId === '101010' ? bondWindows(actions, text, member.grade) : undefined;
-      const variants = { index, routes: windows ? [] : actionRoutes(actions, policy, member.grade, text), windows };
+      const burst = member.heroId === '103002' && policy.alternate !== false && !!text?.includes('每次强化普攻消耗1发弹药')
+        && casts.some(c => c.id === '10300213' && c.text.includes('可派生强化普攻连段'));
+      const variants = { index, routes: windows ? [] : actionRoutes(actions, policy, member.grade, text), windows, burst };
       routesByActor.set(actorKey, variants);
       return [variants];
     });
@@ -784,9 +787,11 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       ? petPayment(petTechniques(petMap[main.pet])[0], builds?.pets[main.pet], allies) : undefined;
     // 先保留各条动作路线的顺序，再保留路线内原有的付款顺序；不重放前手或重复发放奇波印记。
     let groups = [supportPlans(allies, [], payment, partner)];
-    for (const { index, routes, windows } of actors) {
+    for (const { index, routes, windows, burst } of actors) {
       groups = windows ? groups.map(group => group.flatMap(p => windowPlans(p, windows, effects[index])))
         : groups.flatMap(group => routes.map(actions => extendSupport(group, actions)));
+      // 一轮强化普攻无新印记收支；已审核且没有摧锋时，保留先到的不接招分支即可。
+      if (burst && effects[index]?.basic !== false) groups = groups.map(group => rubyFollow(group, index, team[index].grade));
     }
     const branches = groups.flat();
     if (team.some(m => m.heroId === '102001')) for (const branch of branches) branch.will = inheritedWill(branch, team);

@@ -36,6 +36,7 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('grade:101003:1', '韧性')?.status).toBe('待确认');
   expect(find('grade:101003:1', '被引爆')?.links).toContain('actionRoutes:fireworkChain');
   expect(find('skill:10300201:12', '10秒内不可重复')?.links).toContain('actionRoutes:reload');
+  expect(find('skill:10300213:12', '派生强化普攻连段')?.links).toContain('rubyFollow');
   expect(find('grade:108002:4', '第三段蓄力')?.links).toContain('actionRoutes:waterFinal');
   expect(find('grade:108002:4', '额外恢复')?.status).toBe('待确认');
   expect(find('grade:199008:1', '继承')?.links).toContain('199008403');

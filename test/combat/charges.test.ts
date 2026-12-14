@@ -57,7 +57,11 @@ it('璐璐卡每次星鸣各开一个蓄力窗口，四定弦追加第五击产�
 
 it('红宝石仅首次补弹供一火，星鸣与星决不得重复消费，主控可保留', () => {
   const all = plans('103002', 0);
-  expect(all.map(r => r.plan.payments.map(p => p.skill))).toEqual([[], [], ['10300213'], ['10300212']]);
+  const original = all.filter(r => !r.plan.steps?.at(-1)?.burst);
+  expect(original.map(r => r.plan.payments.map(p => p.skill))).toEqual([[], [], ['10300213'], ['10300212']]);
+  const bursts = all.filter(r => r.plan.steps?.at(-1)?.burst);
+  expect(bursts.map(r => r.facts.castsByKind?.普攻)).toEqual([1, 5, 5]);
+  expect(bursts.map(r => r.ctx.preparedGear!.active.find(b => b.effect.source.id === '19998213')?.count)).toEqual([2, 6, 6]);
   const [reserved] = plans('103002', 0, { 火: 1 });
   expect(reserved.plan.opening).toEqual({ 火: 1 });
   expect(reserved.plan.payments).toEqual([]);

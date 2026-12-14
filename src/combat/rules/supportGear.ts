@@ -59,7 +59,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     for (const shield of shields ?? []) if (shield.active === member) {
       battle.dispatch({ kind: 'shield', actor: 'party', skill: '1900780', target: actor });
     }
-    let cast = 0;
+    let cast = 0, indexInPlan = 0;
     for (const step of steps) {
       if (step.member !== member) continue;
       // 追击用独立的施放与支付事件，不能冒充星鸣或普通攻击。
@@ -72,9 +72,10 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         }
         continue;
       }
-      const action = casts[member].find(c => c.id === step.skill && (!step.charge || step.charge === c.charge)
-        && (!['enhanceEcho', 'travelerHeavy', 'specialHeavy', 'bondedHeavy'].includes(step.extension ?? '') || c.kind === '重击')
-        && (step.extension !== 'basicChain' || c.kind === '普攻'));
+      // replayCasts 按步骤排除追击后逐项重建。同一技能 ID 的补弹重击和强化普攻不能取首项冒充。
+      const sequence = casts[member], next = sequence[indexInPlan++];
+      const action = next?.id === step.skill && next.charge === step.charge ? next
+        : !step.extension && sequence.find(c => c.id === step.skill && c.charge === step.charge);
       if (!action) continue;
       const skill = step.skill;
       const target = action.kind === '星携技' ? (action.text.includes('离场时触发') ? 'leave' : 'enter') : undefined;
