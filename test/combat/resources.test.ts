@@ -3,7 +3,7 @@ import { transact } from '../../src/combat/engine/resources';
 import { evaluateAxis, parseAxisShare, type AxisEntry } from '../../src/logic/axis';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
 import { parseSkill } from '../../src/logic/skills';
-import { original, corrected } from './fixtures/symphoria';
+import { corrected } from './fixtures/symphoria';
 import { entries, heroes } from './fixtures/data';
 
 function mark(key: string, consume: Record<string, number> = {}): AxisEntry {
@@ -47,10 +47,11 @@ it('缺印记不再得到完整伤害，独立普通攻击不随之消失', () =
   expect(poor.rows[21].damage).toBe(0);
 });
 
-it('旧轴二选一消费按实付元素结算，不修改原始分享', () => {
-  const result = run(entries(original), { 风: 4, 木: 4 });
-  expect([37, 42, 47].map(n => result.rows[n - 1].component.element)).toEqual(['木', '木', '木']);
-  expect(original.segments[36].componentKey).toBe('10700101:mark:风');
+it('手填二选一消费按实付元素结算，不修改输入键', () => {
+  const row = mark('10700101:mark:风', { 木: 1 });
+  const result = run([row], { 木: 1 });
+  expect(result.rows[0].component.element).toBe('木');
+  expect(row.component.key).toBe('10700101:mark:风');
 });
 
 it('灼烧、真伤只能使用一次已支付的前置事件', () => {

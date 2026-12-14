@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { corrected, original } from '../test/combat/fixtures/symphoria';
+import { corrected } from '../test/combat/fixtures/symphoria';
 
 test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际结算一致', async ({ page }) => {
   test.setTimeout(150_000);
@@ -21,7 +21,7 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
 });
 
 test('失效组件键保留原行且不能静默求解，移除失效行后恢复', async ({ page }) => {
-  const share = structuredClone(original);
+  const share = structuredClone(corrected);
   share.segments[0].componentKey = '10700121:seg:unknown';
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
   await page.goto('/builds');

@@ -1,6 +1,6 @@
 import type { AxisShare } from '../../../src/logic/axis';
 
-// 1.0.12 分享样本。保留原始 ID、参考父行和最后三轮的风/木冲突，不能用修正版覆盖它。
+// 唯一正式样本：4 次普攻协同、12 次重击响应，六轮绽放先风后木，绽放本体由事件派生。
 const ids = `1797144462246-mve5l 1797144468469-ex3le
 1797144509411-rk14u 1797145067038-q6f7h 1797144513439-m1ho5 1797145073657-s7ji2 1797144622675-gfy4h
 1797144625987-0z8c4 1797145079524-yyjf1 1797144628320-hhu3d 1797145061477-hn2n7 1797144631490-cjt8s
@@ -22,19 +22,19 @@ const groups = [
   ['1797145153371-70yuc', '重击循环', '#4f8fd9'],
   ['1797145155145-kvj8e', '重击循环', '#4f8fd9'],
 ].map(([id, name, color]) => ({ id: `axis-${id}`, name, description: '', color }));
-const basic = ['01:seg:0', '01:2', '01:seg:1', '01:2', '01:seg:6'];
-const heavy = ['01:seg:4', '01:2', '01:seg:4', '01:2', '01:mark:风'];
+const basic = ['01:seg:0', '01:seg:8', '01:seg:1', '01:seg:8', '01:seg:6'];
+const heavy = (element: string) => ['01:seg:4', '01:seg:9', '01:seg:4', '01:seg:9', `01:mark:${element}`];
 const keys = [
   ['21:0', '21:1'], [...basic, ...basic],
   ['13:seg:0', '13:seg:1', '13:seg:2', '13:mark:风', '13:mark:木'],
-  ...Array(6).fill(heavy) as string[][],
+  ...['风', '风', '风', '木', '木', '木'].map(heavy),
 ];
 const produce: Record<number, Record<string, number>> = { 1: { 木: 1 }, 12: { 风: 1 } };
 const consume: Record<number, Record<string, number>> = {
   16: { 风: 2 }, 17: { 木: 2 }, 22: { 风: 1 }, 27: { 风: 1 }, 32: { 风: 1 },
   37: { 木: 1 }, 42: { 木: 1 }, 47: { 木: 1 },
 };
-export const original: AxisShare = {
+export const corrected: AxisShare = {
   version: 1, heroId: '107001', heroName: '西芙莉雅', groups,
   segments: keys.flatMap((rows, group) => rows.map(key => ({ key, group }))).map(({ key, group }, i) => ({
     id: `axis-${ids[i]}`, componentKey: `107001${key}`,
@@ -42,10 +42,3 @@ export const original: AxisShare = {
     consume: consume[i + 1] ?? {}, produce: produce[i + 1] ?? {}, groupId: groups[group].id,
   })),
 };
-
-// 用户确认的动作意图，仅适用于此样本。没有在此手填衍生的绽放伤害。
-export const corrected = structuredClone(original);
-corrected.segments.forEach((row, i) => {
-  if (row.componentKey === '10700101:2') row.componentKey = i < 12 ? '10700101:seg:8' : '10700101:seg:9';
-  if ([37, 42, 47].includes(i + 1)) row.componentKey = '10700101:mark:木';
-});

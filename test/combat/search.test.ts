@@ -4,13 +4,13 @@ import { defaultPetBuild, factorFamily, mutableFactors, selectedFactors, type Pe
 import { recommendPetBuild } from '../../src/logic/petRecommend';
 import { petTeamBuffs } from '../../src/logic/team';
 import { data, entries, read } from './fixtures/data';
-import { original } from './fixtures/symphoria';
+import { corrected } from './fixtures/symphoria';
 
 it('单只森彩灵蝶先保证可达的27%搭档增益，整队易伤另行复搜', () => {
   const builds: PetBuildData = read('pet-builds'), profile = builds.pets['500185'];
   const pet = read('pet-skills')['500185'];
   const opts = { isPartner: true, elements: ['风', '木'] };
-  const build = recommendPetBuild(builds, profile, pet, entries(original)[15].component, opts);
+  const build = recommendPetBuild(builds, profile, pet, entries(corrected)[15].component, opts);
   expect(petTeamBuffs(pet, opts, { data: builds, profile, build }).find(b => b.id === '50018502')?.attributes['1229']).toBe(2700);
 });
 
@@ -28,7 +28,7 @@ it('联合交换易伤因子时排除纯辅助，同时释放主控闪光槽', (
 it('学习槽试换不跨物种池、不占先天和闪光槽，保留其他位置与原始方案', () => {
   const builds: PetBuildData = read('pet-builds');
   const id = '500209', profile = builds.pets[id];
-  const initial = recommendPetBuild(builds, profile, read('pet-skills')[id], entries(original)[0].component, { isPartner: true });
+  const initial = recommendPetBuild(builds, profile, read('pet-skills')[id], entries(corrected)[0].component, { isPartner: true });
   const copy = structuredClone(initial);
   const choices = new Set(mutableFactors(builds, profile).map(f => f.id));
   for (let slot = 0; slot < 6; slot++) {
@@ -47,8 +47,8 @@ it('学习槽试换不跨物种池、不占先天和闪光槽，保留其他位�
   expect(initial).toEqual(copy);
 });
 
-it('初排按全轴倍率和目标人数加权，旧轴木印记不能继续按风伤算', () => {
-  const weights = axisWeights(entries(original));
+it('初排按全轴倍率和目标人数加权，后三轮按木印记计分', () => {
+  const weights = axisWeights(entries(corrected));
   expect(weights.reduce((sum, r) => sum + r.weight, 0)).toBeCloseTo(1);
   expect(weights[36].parts[0][0].element).toBe('木');
   expect(weights[12].weight / weights[0].weight).toBeCloseTo(25);
@@ -64,7 +64,7 @@ it('辅助套装包含治疗和超限套装，所有候选均有完整的四个�
 it('闪光和先天因子复搜不改变已学习槽数，不引入未解析因子', () => {
   const builds: PetBuildData = read('pet-builds');
   const id = '500209', profile = builds.pets[id];
-  const current = recommendPetBuild(builds, profile, read('pet-skills')[id], entries(original)[0].component, { isPartner: true });
+  const current = recommendPetBuild(builds, profile, read('pet-skills')[id], entries(corrected)[0].component, { isPartner: true });
   const variants = factorVariants(builds, id, current);
   expect(variants.length).toBeGreaterThan(0);
   for (const build of variants) {

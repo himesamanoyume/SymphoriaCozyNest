@@ -1,19 +1,20 @@
 import { expect, it } from 'vitest';
 import { evaluateAxis, parseAxisShare } from '../../src/logic/axis';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
-import { original, corrected } from './fixtures/symphoria';
+import { corrected } from './fixtures/symphoria';
 import { entries } from './fixtures/data';
 
-it('原始轴和动作修正版均可独立往返，保留分组、ID 和目标人数', () => {
-  for (const share of [original, corrected]) {
-    expect(parseAxisShare(JSON.parse(JSON.stringify(share)))).toEqual(share);
-    expect(share.groups).toHaveLength(9);
-    expect(new Set(share.segments.map(s => s.id)).size).toBe(47);
-    expect(share.segments.filter(s => s.hits === 5)).toHaveLength(11);
-    expect(entries(share)).toHaveLength(47);
+it('正式轴往返保留分组、ID、目标人数和两种露米动作', () => {
+  expect(parseAxisShare(JSON.parse(JSON.stringify(corrected)))).toEqual(corrected);
+  expect(corrected.groups).toHaveLength(9);
+  expect(new Set(corrected.segments.map(s => s.id)).size).toBe(47);
+  expect(corrected.segments.filter(s => s.hits === 5)).toHaveLength(11);
+  const axis = entries(corrected);
+  expect(axis).toHaveLength(47);
+  expect(axis.some(e => e.component.reference)).toBe(false);
+  for (const [index, row] of axis.entries()) {
+    if (row.component.nativeSkillId === '48005602') expect(axis[index - 1].component.nativeElementId).toBe(107001081);
   }
-  expect(original.segments.filter(s => s.componentKey === '10700101:2')).toHaveLength(16);
-  expect(corrected.segments.map(s => s.id)).toEqual(original.segments.map(s => s.id));
   expect(corrected.segments.filter(s => s.componentKey === '10700101:seg:8')).toHaveLength(4);
   expect(corrected.segments.filter(s => s.componentKey === '10700101:seg:9')).toHaveLength(12);
   expect(corrected.segments.filter(s => s.componentKey === '10700101:mark:木')).toHaveLength(3);

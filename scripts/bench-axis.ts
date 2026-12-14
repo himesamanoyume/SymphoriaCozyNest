@@ -2,7 +2,7 @@
 import { performance } from 'node:perf_hooks';
 import { resourceUsage } from 'node:process';
 import { data, entries, heroes, read } from '../test/combat/fixtures/data';
-import { corrected, original } from '../test/combat/fixtures/symphoria';
+import { corrected } from '../test/combat/fixtures/symphoria';
 import { DEFAULT_TARGET } from '../src/logic/damage';
 import { enemyDefense, enemyElements, type Enemy } from '../src/logic/loadout';
 import { computeStats, emptyBuild } from '../src/logic/stats';
@@ -34,10 +34,9 @@ function sampleMemory(phase: string) {
   const mib = (bytes: number) => Math.round(bytes / 1024 / 1024);
   console.log(phase, { beforeMiB: mib(before), heapMiB: mib(heapUsed), rssMiB: mib(rss), externalMiB: mib(external) });
 }
-for (const share of [original, corrected]) {
+async function benchmark(axis: typeof sample) {
   sampleMemory('开始');
   const start = performance.now();
-  const axis = entries(share);
   const component = axis[0].component;
   const out = await solveTeam({
     data, heroSkills: heroes, hero, mainIndex: 0, level: 100, grade: 0, onlyMatched: false,
@@ -48,7 +47,7 @@ for (const share of [original, corrected]) {
   });
   sampleMemory('返回结果后');
   console.log(JSON.stringify({
-    axis: share === original ? 'original' : 'corrected', ms: Math.round(performance.now() - start),
+    axis: 'corrected', ms: Math.round(performance.now() - start),
     peakMiB: Math.round(resourceUsage().maxRSS / 1024), evaluated: out.evaluated,
     score: out.score, hero: out.heroScore, pet: out.petScore, coverage: out.coverage,
     candidates: out.solutions.length, teams: new Set(out.solutions.map(x => x.team.map(m => m.heroId).join())).size,
@@ -57,3 +56,4 @@ for (const share of [original, corrected]) {
     factors: out.team.map(m => [m.petBuild?.innate, m.petBuild?.shinyFactor, m.petBuild?.learned]),
   }));
 }
+await benchmark(sample);
