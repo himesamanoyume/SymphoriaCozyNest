@@ -1,0 +1,51 @@
+import { transact, type Quantities } from '../engine/resources';
+import { MARK_CAP } from '../rules/marks';
+
+export interface SupportAction {
+  gains: Quantities;
+  choice?: SupportChoice;
+  /** 召唤物降临等发生在技能消费之后，不允许用于支付本次费用。 */
+  after?: Quantities;
+}
+export interface SupportChoice {
+  member: number;
+  skill: string;
+  options: Quantities;
+}
+export interface SupportPayment {
+  member: number;
+  skill: string;
+  element: string;
+  count: number;
+}
+export interface SupportPlan {
+  opening: Quantities;
+  payments: SupportPayment[];
+}
+
+/** 当前准备假设：奇波先放特技，随后按队友位置依次执行技能。每次费用只用此前到账的资源。 */
+export function supportPlans(initial: Quantities, actions: readonly SupportAction[]): SupportPlan[] {
+  let plans: SupportPlan[] = [{ opening: transact({}, {}, initial, MARK_CAP).after, payments: [] }];
+  for (const { gains, choice, after } of actions) {
+    plans = plans.flatMap(plan => {
+      const opening = transact(plan.opening, {}, gains, MARK_CAP).after;
+      const branches = [{ opening, payments: plan.payments }];
+      if (choice) for (const [element, count] of Object.entries(choice.options)) {
+        if ((opening[element] ?? 0) < count) continue;
+        const payment = { member: choice.member, skill: choice.skill, element, count };
+        branches.push({ opening: { ...opening, [element]: opening[element] - count }, payments: [...plan.payments, payment] });
+      }
+      if (after) for (const branch of branches) branch.opening = transact(branch.opening, {}, after, MARK_CAP).after;
+      return branches;
+    });
+  }
+  return plans;
+}
+
+/** 不能为了队友增伤破坏本可执行的主控轴；剩余分支由同一伤害引擎比较。 */
+export function reserveForMain(plans: SupportPlan[], coverage: (opening: Quantities) => number): SupportPlan[] {
+  if (plans.length <= 1) return plans;
+  const scores = plans.map(p => coverage(p.opening));
+  const best = Math.max(...scores);
+  return plans.filter((_, i) => scores[i] === best);
+}

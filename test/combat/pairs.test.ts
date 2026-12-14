@@ -25,7 +25,11 @@ it('小规模无配装问题与独立枚举一致，返回第一名就是实际�
   for (const a of roster) for (const b of roster) {
     if (a === b || a === hero || b === hero) continue;
     const team = [hero, a, b].map(h => ({ heroId: h.id, equipment: [], level: 100, grade: 0, pet: null }));
-    const ctx = collectTeamContext(limited, team, {}, heroes, 0);
+    // 风木全部留给主控。兰香子在璐璐卡之前时，璐璐卡还能用兰香子的冰印记换全队暴击率；
+    // 反过来则不能借用自己星决之后召唤物才发放的冰印记。
+    const payments = a.id === '101014' && b.id === '108002'
+      ? [{ member: 2, skill: '10800213', element: '冰', count: 1 }] : [];
+    const ctx = collectTeamContext(limited, team, {}, heroes, 0, undefined, null, {}, {}, {}, { opening: {}, payments });
     const stats = computeStats(limited, hero, { ...team[0], favorability: 1 }, ctx.bundles, null, [], { eventAxis: true });
     const r = evaluateAxis(axis, stats.totals, 100, () => DEFAULT_TARGET, mergeTeamMods(ctx.mods, stats.selfMods), openingMarks(ctx.markSources, hero.name), undefined, { stats });
     expected.push([r.coverage, r.total]);

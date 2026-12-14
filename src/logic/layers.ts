@@ -22,6 +22,7 @@ export interface LayerInput {
   /** 动态效果由逐事件结算接管，不在静态预览中再次预付。 */
   eventAxis?: boolean;
   ultimateHeal?: boolean;
+  spentElements?: Record<string, number>;
   /** 本循环该角色获得的印记枚数 */
   marksGained?: number;
   /** 本循环该角色消耗的印记枚数 */

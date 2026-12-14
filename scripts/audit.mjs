@@ -198,7 +198,7 @@ try {
     `修行中 攻 ${fate['1']} / 暴伤 ${fate['8']}；花之舞 超限强度 ${dance['1229']} / 超限会心 ${dance['231']}`);
   const callTeam = souls.soulTeamContribution(soulDataFile.items['10032'], { id: '10032', level: 100, star: 5 }, {}).attributes;
   const heatSoul = soulDataFile.items['10196'];
-  const heatBase = souls.soulTeamContribution(heatSoul, { id: '10196', level: 100, star: 5 }, {}).attributes;
+  const heatBase = souls.soulTeamContribution(heatSoul, { id: '10196', level: 100, star: 5 }, { 风: 2, 木: 1 }).attributes;
   const heatExtra = souls.soulDynamicTeam(heatSoul, { 风: 2, 木: 1 });
   push('灵子团队增益', callTeam['1001'] === 2600 && (heatBase['1001'] || 0) + (heatExtra['1001'] || 0) === 1280,
     `唤灵 攻击 ${callTeam['1001']}；热火朝天 2 种印记 攻击 ${(heatBase['1001'] || 0) + (heatExtra['1001'] || 0)}`);

@@ -1,0 +1,35 @@
+import { expect, it } from 'vitest';
+import { reserveForMain, supportPlans } from '../../src/combat/optimizer/supportPlan';
+import { prepareAxis } from '../../src/logic/axis';
+import { corrected } from './fixtures/symphoria';
+import { data, entries, heroes, read } from './fixtures/data';
+import { collectTeamContext, planSupports } from '../../src/logic/teamSolve';
+
+const axis = entries(corrected);
+it('实际推荐三只奇波仅够供应主控时米砂不能白拿增益，缩短轴后可以支付', () => {
+  const team = ['107001', '107002', '111001'].map((heroId, index) => ({ heroId, grade: 0, level: 100,
+    equipment: [], pet: ['500751', '500209', '500260'][index] }));
+  const pets = read('pet-skills'), builds = read('pet-builds');
+  const plans = planSupports(axis, 0, heroes, pets, builds)(team);
+  expect(plans).toEqual([{ opening: { 木: 4, 风: 4 }, payments: [] }]);
+  const get = (plan: typeof plans[number]) => collectTeamContext(data, team, pets, heroes, 0, builds, null, {}, {}, {}, plan);
+  expect(get(plans[0]).bundles.some(b => b.name.includes('森之祈愿'))).toBe(false);
+  const shorter = planSupports(axis.slice(0, 32), 0, heroes, pets, builds)(team);
+  const spent = shorter.find(p => p.payments.some(payment => payment.member === 1 && payment.element === '木'))!;
+  expect(spent.opening).toEqual({ 木: 3, 风: 4 });
+  expect(get(spent).bundles.some(b => b.name.includes('森之祈愿'))).toBe(true);
+});
+const misa = { gains: { 风: 1, 木: 1 }, choice: { member: 1, skill: '10700213', options: { 风: 1, 木: 1 } } };
+it('共用库存：米砂有不花、花风、花木三条互斥分支，必须留够主控轴', () => {
+  const plans = supportPlans({ 木: 3 }, [{ gains: { 风: 1 } }, misa, { gains: { 风: 2 } }]);
+  expect(plans.map(p => p.opening)).toEqual([{ 风: 4, 木: 4 }, { 风: 3, 木: 4 }, { 风: 4, 木: 3 }]);
+  expect(reserveForMain(plans, stock => prepareAxis(axis, stock).coverage)).toEqual([plans[0]]);
+  const spare = supportPlans({ 木: 4, 风: 3 }, [misa]);
+  expect(reserveForMain(spare, stock => prepareAxis(axis, stock).coverage).map(p => p.payments[0]?.element)).toEqual([undefined, '木']);
+});
+it('队友之间不能复用同一枚，也不能提前消费后续召唤产出', () => {
+  const cast = { gains: {}, choice: { member: 1, skill: '10800213', options: { 冰: 1 } }, after: { 冰: 1 } };
+  expect(supportPlans({}, [cast])).toEqual([{ opening: { 冰: 1 }, payments: [] }]);
+  const consume = { ...cast, after: {} };
+  expect(supportPlans({ 冰: 1 }, [consume, consume]).every(p => p.payments.length <= 1)).toBe(true);
+});

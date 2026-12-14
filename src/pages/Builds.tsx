@@ -15,7 +15,7 @@ import {
   type HeroSkillsMap,
   type LoadoutData,
 } from "../logic/loadout";
-import { computeStats, type StatBundle } from "../logic/stats";
+import { computeStats } from '../logic/stats';
 import type { ParsedSkill } from '../logic/skills';
 import { compileSkills, resolveAxis } from '../combat/axisCompiler';
 import { elementTone } from "../logic/richText";
@@ -30,6 +30,7 @@ import {
 } from "../logic/team";
 import {
   collectTeamContext,
+  planSupports,
   type HeroSkillSelections,
   type TeamMemberState,
   type TeamSolveInput,
@@ -230,19 +231,13 @@ export default function Builds() {
   const { resolvedAxis, unresolvedAxis, axisEntries } = useMemo(() => resolveAxis(axis, parsed), [axis, parsed]);
   const mainLayers = useMemo(() => axisFacts(axisEntries), [axisEntries]);
 
-  /* ---------- 团队增益 ---------- */
-  const ctx = useMemo(() => {
-    if (!petMap || !team || !data || !skillsMap) {
-      return {
-        bundles: [] as StatBundle[],
-        mods: {},
-        modEntries: [],
-        marks: {} as Record<string, number>,
-        markSources: [],
-      };
-    }
-    return collectTeamContext(data, team, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections, mainLayers, battle);
-  }, [petMap, team, data, skillsMap, active, petBuildData, soulData, skillSelections, mainLayers, battle]);
+  const enemy = enemies.find((e) => e.id === enemyId) ?? null;
+  const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
+  const enemyBreakInfo = enemy ? enemyBreak[enemy.id] : undefined;
+  const axisTarget = useMemo(() => (element: string): TargetProfile => enemy ? {
+    ...target, level: enemyLevel, defense: enemyDef, canBreak: enemyBreakInfo?.canBreak,
+    advantage: elementAdvantage(element.split('/')[0], enemyElements(enemy)),
+  } : { ...target, advantage: 0 }, [enemy, enemyLevel, enemyDef, enemyBreakInfo, target]);
 
   // 主控自己技能里的「自身」面板效果
   const selfSkillBuffs = useMemo(
@@ -252,10 +247,6 @@ export default function Builds() {
       { ...mainLayers, ...battle },
     ),
     [skillsMap, team, active, skillSelections, mainLayers, battle],
-  );
-  const extraBundles = useMemo(
-    () => [...ctx.bundles, ...selfSkillBuffs.bundles],
-    [ctx.bundles, selfSkillBuffs],
   );
 
   /** 属性 id → 名称与单位（百分比 / 固定值） */
@@ -284,27 +275,24 @@ export default function Builds() {
     return data.heroes.find((h) => h.id === team[active].heroId) ?? null;
   }, [data, team, active]);
 
-  const stats = useMemo(
-    () =>
-      data && hero && team
-        ? computeStats(
-            data,
-            hero,
-            {
-              level: team[active].level,
-              favorability: 1,
-              grade: team[active].grade,
-              equipment: team[active].equipment,
-              soul: team[active].soul,
-            },
-            extraBundles,
-            soulData,
-            heroDamageElements(skillsMap?.[team[active].heroId]),
-            { ...mainLayers, ...battle },
-          )
-        : null,
-    [data, hero, team, active, extraBundles, soulData, skillsMap, mainLayers, battle]
-  );
+  const evaluateTeam = useMemo(() => {
+    if (!data || !hero || !petMap || !skillsMap) return null;
+    const plans = planSupports(axisEntries, active, skillsMap, petMap, petBuildData ?? undefined, skillSelections);
+    return (members: Member[]) => {
+      const main = members[active];
+      const options = axisEntries.length ? plans(members) : [undefined];
+      return options.map(plan => {
+        const ctx = collectTeamContext(data, members, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections, mainLayers, battle, plan);
+        const stats = computeStats(data, hero, { ...main, favorability: 1 }, [...ctx.bundles, ...selfSkillBuffs.bundles],
+          soulData, heroDamageElements(skillsMap[main.heroId]), { ...mainLayers, ...battle });
+        const teamMods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), selfSkillBuffs.mods);
+        const opening = plan?.opening ?? openingMarks(ctx.markSources, hero.name);
+        const axisResult = evaluateAxis(axisEntries, stats.totals, main.level, axisTarget, teamMods, opening, undefined, { stats, ...battle });
+        return { ctx, stats, teamMods, opening, axisResult };
+      }).sort((a, b) => b.axisResult.coverage - a.axisResult.coverage || b.axisResult.total - a.axisResult.total)[0];
+    };
+  }, [data, hero, petMap, skillsMap, axisEntries, active, petBuildData, skillSelections, soulData, mainLayers, battle, selfSkillBuffs, axisTarget]);
+  const evaluation = useMemo(() => team && evaluateTeam?.(team), [team, evaluateTeam]);
 
   /** 每名角色各自的套装与词条（只算自己的装备，不叠队友增益） */
   const memberStats = useMemo(
@@ -316,13 +304,7 @@ export default function Builds() {
     }) : []),
     [data, team, soulData, skillsMap, battle]
   );
-  const teamMods = mergeTeamMods(mergeTeamMods(ctx.mods, stats?.selfMods), selfSkillBuffs.mods);
-
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce]));
-
-  const enemy = enemies.find((e) => e.id === enemyId) ?? null;
-  const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
-  const enemyBreakInfo = enemy ? enemyBreak[enemy.id] : undefined;
   const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level]);
   const solveVersion = useRef(0);
   useEffect(() => {
@@ -602,12 +584,8 @@ export default function Builds() {
   if (!data || !skillsMap || !petMap || !team || !soulData) return <div className="empty">正在加载装备、角色、奇波与灵子数据…</div>;
 
   const heroName = (id: string) => skillsMap[id]?.name || data.heroes.find((h) => h.id === id)?.name || "—";
-  const mainHeroName = heroName(team[active].heroId);
-  const opening = openingMarks(ctx.markSources, mainHeroName);
-  const axisTarget = (element: string) => targetFor({ element });
-  const axisResult = stats && team
-    ? evaluateAxis(axisEntries, stats.totals, team[active].level, axisTarget, teamMods, opening, undefined, { stats, ...battle })
-    : null;
+  if (!evaluation || !evaluateTeam) return <div className="empty">没有可用的主控角色数据</div>;
+  const { ctx, stats, teamMods, opening, axisResult } = evaluation;
 
   const mainPet = team[active];
   const mainPetSkill = mainPet.pet ? petMap[mainPet.pet] : undefined;
@@ -619,11 +597,8 @@ export default function Builds() {
   const petDamageDeltas = team.map((m, mi) => {
     if (!m.heroId || !m.pet || !hero || !stats || !axisEntries.length) return null;
     const without = team.map((member, i) => i === mi ? { ...member, pet: null } : member);
-    const context = collectTeamContext(data, without, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections, mainLayers, battle);
-    const main = team[active];
-    const baseline = computeStats(data, hero, { ...main, favorability: 1, soul: main.soul }, [...context.bundles, ...selfSkillBuffs.bundles], soulData, heroDamageElements(skillsMap[main.heroId]), { ...mainLayers, ...battle });
-    const before = evaluateAxis(axisEntries, baseline.totals, main.level, axisTarget, mergeTeamMods(mergeTeamMods(context.mods, baseline.selfMods), selfSkillBuffs.mods), openingMarks(context.markSources, heroName(main.heroId)), undefined, { stats: baseline, ...battle });
-    return (axisResult?.total ?? 0) - before.total + (mi === active ? technique.total : 0);
+    const before = evaluateTeam(without).axisResult;
+    return axisResult.total - before.total + (mi === active ? technique.total : 0);
   });
 
   const renderMember = (member: Member, index: number, selectionOnly = false) => (
@@ -1044,7 +1019,9 @@ export default function Builds() {
           </Panel>
 
           <Panel title="印记供给" className={markShort ? "panel-danger" : ""}>
-            <p className="muted">队友与奇波来源按开场可用计入；主控技能产出请在输出轴里填写。轴按顺序结算，不借未来印记。</p>
+            <p className="muted">印记全队共享。按奇波特技、队友星鸣与星决准备，优先保留主控所需印记。开场库存已扣除队友消费。
+              {ctx.support?.payments.map(p => `${heroName(team[p.member].heroId)}消耗${p.count}枚${p.element}印记。`)}
+            </p>
             {axisResult && (
               <div className="axis-mark-summary">
                 <div className="axis-mark-line"><span className="muted">开场库存</span>{Object.entries(opening).length ? Object.entries(opening).map(([el, n]) => <span key={el} className="mark-chip">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>

@@ -315,7 +315,7 @@ export function evaluateAxis(
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */
-export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: StatsResult) {
+export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources'>) {
   const symphoria = stats?.axisSources.find(s => s.id === '10700161');
   const actions: HeroAction[] = symphoria ? symphoriaActions(entries, symphoria.level)
     : entries.map((row, parent) => ({ row, parent }));

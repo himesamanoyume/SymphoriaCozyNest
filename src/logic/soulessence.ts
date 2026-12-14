@@ -177,7 +177,13 @@ export function soulTeamContribution(
   if (!professionMatched) return { attributes: {}, mods: {} };
   const text = filterTriggerableText(soulSkillText(item, choice.star), carrierElements);
   if (!text) return { attributes: {}, mods: {} };
-  if (!gateOpen(item.skill?.title ?? "", marks)) return { attributes: {}, mods: {} };
+  const spent = layers.spentElements;
+  const consumptionGate = /消耗[^。；\n]{0,12}印记/.test(text);
+  if (!gateOpen(item.skill?.title ?? '', consumptionGate && spent ? spent : marks)) return { attributes: {}, mods: {} };
+  if (spent && consumptionGate && !layers.marksSpent) return { attributes: {}, mods: {} };
+  if (spent && /施放重击|每次重击命中/.test(text) && !layers.castsByKind?.['重击'] && !consumptionGate) return { attributes: {}, mods: {} };
+  if (spent && /格挡成功/.test(text) && !layers.dodge) return { attributes: {}, mods: {} };
+  if (spent && /消耗2层「威势」/.test(text) && (layers.castsByKind?.['普攻'] ?? 0) < 2) return { attributes: {}, mods: {} };
   if (item.skill?.title === '夜栖鸮语') {
     const { layers: count } = owlLayers(text, layers);
     const rate = Number(/每层使全队超限会心率提高([\d.]+)%/.exec(text)?.[1] ?? 0);

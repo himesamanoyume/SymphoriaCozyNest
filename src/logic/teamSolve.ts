@@ -22,6 +22,7 @@ import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./dam
 import { timelineCache } from '../combat/engine/timeline';
 import { axisFacts } from '../combat/engine/axisFacts';
 import { supportGrades } from '../combat/rules/support';
+import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
   appliesTo,
@@ -84,6 +85,7 @@ export interface TeamContext {
   /** 各技能按一次触发汇总的印记产量（不代表输出轮转）。 */
   marks: Record<string, number>;
   markSources: MarkSource[];
+  support?: SupportPlan;
 }
 
 /**
@@ -201,6 +203,7 @@ export function collectTeamContext(
   skillSelections: HeroSkillSelections = {},
   mainLayers: LayerInput = {},
   battle: { broken?: boolean; breakable?: boolean } = {},
+  support?: SupportPlan,
 ): TeamContext {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -236,8 +239,17 @@ export function collectTeamContext(
   const opts: BuffParseOptions = { elements: mainElements };
 
   const plans = team.map((member, i) => i === mainIndex ? [] : teammateCasts(heroSkills[member.heroId]?.skills ?? [], skillSelections[member.heroId]));
-  // 主控的消耗由输出轴记账，队友没有轴，只能按施放次数算；两边都带上战斗事实。
-  const memberLayerInputs: LayerInput[] = plans.map((plan, i) => i === mainIndex ? { ...mainLayers, ...battle } : { ...layersFromCasts(plan), ...battle });
+  const memberLayerInputs: LayerInput[] = plans.map((plan, i) => {
+    if (i === mainIndex) return { ...mainLayers, ...battle };
+    const facts = { ...layersFromCasts(plan), ...battle };
+    if (!support) return facts;
+    const payments = support.payments.filter(p => p.member === i);
+    const spentElements: Record<string, number> = {};
+    for (const payment of payments) spentElements[payment.element] = (spentElements[payment.element] ?? 0) + payment.count;
+    return { ...facts, spentElements, marksSpent: payments.reduce((n, p) => n + p.count, 0),
+      // 默认支援计划没有手动拾取、连按追击等输入，不能将可用次数上限记为已执行。
+      chase: 0, kit: facts.kit && { ...facts.kit, pickupItems: [], chase: 0 } };
+  });
 
   const mergeMods = (m: TeamMods, label: string, detail: string) => {
     for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
@@ -322,7 +334,12 @@ export function collectTeamContext(
     const namedDescriptions = new Set(hs?.skills.filter((s) => !/^被动技能\d+$/.test(s.title)).map((s) => selectedSkillLevel(s, levels)?.description));
     for (const s of hs?.skills || []) {
       const skillLevel = selectedSkillLevel(s, levels);
-      const desc = skillLevel?.description ?? "";
+      const raw = skillLevel?.description ?? '';
+      const planned = support && mi !== mainIndex;
+      const payment = support?.payments.find(p => p.member === mi && p.skill === s.id);
+      if (planned && s.kind === '普攻') continue;
+      // 不允许另一招式的消费或主控的消费替本技能解锁效果。
+      const desc = planned && !payment ? raw.split(/[。；\n]/).filter(line => !/消耗[^。；\n]{0,14}印记/.test(line)).join('。') : raw;
       // 璐璐卡的占位副本与具名天赋只差上限；其他占位技能只在原文完全一致时去重。
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
       if (mi === mainIndex) mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level, true);
@@ -350,6 +367,9 @@ export function collectTeamContext(
       const teamDesc = filterTriggerableText(desc, damageElementsOf(m.heroId));
       if (!teamDesc.trim()) continue;
       const attributes = { ...parseBuffText(teamDesc, opts, memberLayers).attributes };
+      if (s.id === '10700213' && payment && m.grade >= 4) {
+        for (const id of ['53', '55']) if (attributes[id]) attributes[id] += 1600;
+      }
       if (s.id === '11200212' && m.grade >= 1 && attributes['1001']) attributes['1001'] = 1600;
       if (s.id === '19900112' && m.grade >= 4 && attributes['29']) attributes['29'] = 1500;
       if (Object.keys(attributes).length) {
@@ -414,9 +434,10 @@ export function collectTeamContext(
       const label = `${tag} · 灵子 ${item.name}`;
       const matched = soulProfessionMatches(item, professionOf(m.heroId));
       if (!matched) continue;
-      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks, matched, damageElementsOf(m.heroId), memberLayerInputs[mi]);
+      const available = support ? openingMarks(markSources, heroSkills[team[mainIndex].heroId]?.name ?? '') : marks;
+      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, available, matched, damageElementsOf(m.heroId), memberLayerInputs[mi]);
       const merged = { ...attributes };
-      for (const [id, value] of Object.entries(soulDynamicTeam(item, marks, matched, m.soul.star))) {
+      for (const [id, value] of Object.entries(soulDynamicTeam(item, available, matched, m.soul.star))) {
         merged[id] = (merged[id] || 0) + value;
       }
       if (Object.keys(merged).length) {
@@ -431,7 +452,52 @@ export function collectTeamContext(
     }
   }
 
-  return { bundles, mods, modEntries, marks, markSources };
+  return { bundles, mods, modEntries, marks, markSources, support };
+}
+
+/** 为同一条主控轴生成可行的共享库存分支。装备搜索期间复用，不缓存伤害或面板。 */
+export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: TeamHeroSkills, petMap: PetSkillsMap,
+  builds?: PetBuildData, levels: HeroSkillSelections = {}) {
+  const cache = new Map<string, SupportPlan[]>();
+  const coverage = new Map<string, number>();
+  return (team: TeamMemberState[]) => {
+    const main = team[mainIndex];
+    const key = team.map(m => `${m.heroId}:${m.grade}:${m.pet}`).join('|');
+    const known = cache.get(key);
+    if (known) return known;
+    const initial: Record<string, number> = {};
+    for (const member of team) {
+      if (!member.heroId || !member.pet) continue;
+      for (const cast of petTechniqueCasts(petMap[member.pet], builds?.pets[member.pet])) {
+        for (const [el, n] of Object.entries(cast.produces)) initial[el] = (initial[el] ?? 0) + n;
+      }
+    }
+    const actions = team.flatMap((member, index) => {
+      if (!member.heroId || index === mainIndex) return [];
+      return teammateCasts(heroSkills[member.heroId]?.skills ?? [], levels[member.heroId]).map(cast => {
+        const id = cast.id ?? '';
+        // 璐璐卡的冰印记在召唤物降临时才获得。卡塔露的星鸣在星决护盾之前，不预支护盾。
+        const later = id === '10800213';
+        const candidates = cast.kind === '星决技' ? parseMarks(cast.text).consumes : {};
+        const options = Object.fromEntries(Object.entries(candidates).filter(([el]) =>
+          new RegExp(`消耗[^。；，\\n]{0,20}${el}印记`).test(cast.text)));
+        return {
+          gains: later ? {} : cast.produces, after: later ? cast.produces : undefined,
+          choice: Object.keys(options).length ? { member: index, skill: id, options } : undefined,
+        };
+      });
+    });
+    const plans = reserveForMain(supportPlans(initial, actions), opening => {
+      const id = `${main.heroId}:${main.grade}:${JSON.stringify(opening)}`;
+      if (!coverage.has(id)) {
+        const axisSources = main.heroId === '107001' ? [{ id: '10700161', level: main.grade, text: '', label: '' }] : [];
+        coverage.set(id, prepareAxis(axis, opening, { axisSources }).coverage);
+      }
+      return coverage.get(id)!;
+    });
+    cache.set(key, plans);
+    return plans;
+  };
 }
 
 /* ---------------- 求解 ---------------- */
@@ -738,8 +804,9 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const resourcePlans = new Map<string, ReturnType<typeof prepareAxis>>();
   const timelineFor = timelineCache(input.battleStates);
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
-  const prepareEval = (t: TeamMemberState[]): EvalPlan => {
-    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, mainLayers, battleState);
+  const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections);
+  const prepareEval = (t: TeamMemberState[], support?: SupportPlan): EvalPlan => {
+    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, mainLayers, battleState, support);
     const m = t[mainIndex];
     const stats = computeStats(
       data,
@@ -755,7 +822,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
     // 1. 输出轴：每段一次伤害，轴内记账仍在 JS（按批内顺序取回期望伤害）。
     if (axis) {
-      const opening = openingMarks(ctx.markSources, heroSkills[hero.id]?.name ?? "");
+      const opening = support?.opening ?? openingMarks(ctx.markSources, heroSkills[hero.id]?.name ?? '');
       const petDamage = m.pet ? techniqueScore(m.pet, m.petBuild) : 0;
       const key = JSON.stringify(opening);
       const axisResult = resourcePlans.get(key) ?? prepareAxis(axis, opening, stats);
@@ -874,17 +941,19 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       }
       return results;
     }
-    const plans = trials.map(prepareEval);
+    const plans = trials.map(t => axis ? supportFor(t).map(p => prepareEval(t, p)) : [prepareEval(t)]);
     const requests: DamageRequest[] = [];
-    for (const plan of plans) for (const request of plan.requests) requests.push(request);
+    for (const group of plans) for (const plan of group) for (const request of plan.requests) requests.push(request);
     const values = await batcher.evaluate(requests);
     const results: EvalResult[] = new Array(plans.length);
     let offset = 0;
-    for (let i = 0; i < plans.length; i++) {
-      const plan = plans[i];
-      results[i] = plan.finish(values.slice(offset, offset + plan.requests.length));
-      offset += plan.requests.length;
-      evaluated++;
+    for (const [i, group] of plans.entries()) {
+      for (const plan of group) {
+        const result = plan.finish(values.slice(offset, offset + plan.requests.length));
+        if (!results[i] || compare(result, results[i]) > 0) results[i] = result;
+        offset += plan.requests.length;
+        evaluated++;
+      }
     }
     return results;
   };
