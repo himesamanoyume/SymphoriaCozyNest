@@ -147,7 +147,8 @@ export function selectedFactors(data: PetBuildData, profile: PetProfile, build: 
   const candidateIds = [
     ...(build.innate && profile.innate.includes(build.innate) ? [build.innate] : []),
     ...(build.shiny && build.shinyFactor && index.get(build.shinyFactor)?.rarity === 6 ? [build.shinyFactor] : []),
-    ...build.learned.filter(id => usable.has(id)).slice(0, 7 - Number(build.shiny)),
+    // 闪光切换后第七格不可见。先限定槽位，再过滤空格和非法因子，不能让隐藏格向前补位。
+    ...build.learned.slice(0, 7 - Number(build.shiny)).filter(id => usable.has(id)),
   ];
   const seen = new Set<string>();
   return candidateIds.flatMap(id => {

@@ -47,6 +47,16 @@ it('学习槽试换不跨物种池、不占先天和闪光槽，保留其他位�
   expect(initial).toEqual(copy);
 });
 
+it('闪光切换保留第七格内容，但不能经空格或试换将隐藏因子带入面板', () => {
+  const builds: PetBuildData = read('pet-builds'), profile = builds.pets['500209'];
+  const build = { ...defaultPetBuild(profile), learned: ['533087', '', '', '', '', '', '533012'] };
+  const shiny = { ...build, shiny: true };
+  expect(selectedFactors(builds, profile, build).map(f => f.id)).toEqual(['533087', '533012']);
+  expect(selectedFactors(builds, profile, shiny).map(f => f.id)).toEqual(['533087']);
+  expect(learnedVariants(builds, '500209', shiny, 0).some(v => v.learned[0] === '533012')).toBe(true);
+  expect(build.learned.at(-1)).toBe('533012');
+});
+
 it('初排按全轴倍率和目标人数加权，后三轮按木印记计分', () => {
   const weights = axisWeights(entries(corrected));
   expect(weights.reduce((sum, r) => sum + r.weight, 0)).toBeCloseTo(1);

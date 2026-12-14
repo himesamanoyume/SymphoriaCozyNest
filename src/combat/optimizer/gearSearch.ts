@@ -34,7 +34,7 @@ export function learnedVariants(data: PetBuildData, pet: string, build: PetBuild
   const profile = data.pets[pet];
   if (!profile || !Number.isInteger(slot) || slot < 0 || slot >= 7 - Number(build.shiny) || slot > build.learned.length) return [];
   const old = build.learned[slot];
-  const remaining = { ...build, learned: build.learned.filter((_, i) => i !== slot) };
+  const remaining = { ...build, learned: build.learned.map((id, i) => i === slot ? '' : id) };
   const occupied = new Set(selectedFactors(data, profile, remaining).map(factorFamily));
   const options = mutableFactors(data, profile).filter(f => f.rarity >= 3 && !occupied.has(factorFamily(f)));
   const result: PetBuild[] = [];
