@@ -32,7 +32,7 @@ export function inspectBatch(batch) {
     const item = batch[name];
     check(item.schema === schema, `${name}: 未支持的结构 ${item.schema}`);
     check(item.source.startsWith(`AzurPromilia ${source.gameVersion} ·`), `${name}: 客户端游戏版本漂移`);
-    if (schema === 2 || name === 'enemy-break') check(item.source.includes(`导出 ${source.exportVersion}）`), `${name}: 导出批次漂移`);
+    check(item.source.includes(`导出 ${source.exportVersion}）`), `${name}: 导出批次漂移`);
   }
   const relevant = id => !!skills[id.slice(0, 6)] || id.startsWith('48') || !!skills[tree[id]?.[1]?.slice(0, 6)];
   const sourceRows = new Set(), referenced = new Set();

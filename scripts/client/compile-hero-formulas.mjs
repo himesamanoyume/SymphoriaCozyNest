@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pickVersion } from './pick-version.mjs';
+import { pagesFor, pickVersion } from './pick-version.mjs';
 
 const args = process.argv.slice(2);
 const [dir, gameVersion, wanted] = args.filter(a => a !== '--check');
@@ -23,11 +23,7 @@ const relevant = id => roster.has(id.slice(0, 6)) || id.startsWith('48') || chil
 const elements = {}, overrides = {}, issues = [];
 
 function* rows(stem) {
-  const prefix = `v${version}-${stem}-`;
-  const pages = files.filter(f => f.startsWith(prefix) && /^\d+\.tsv$/.test(f.slice(prefix.length)));
-  if (!pages.length) throw Error(`缺少 ${prefix}*.tsv`);
-  for (const [i, file] of pages.entries()) {
-    if (parseInt(file.slice(prefix.length), 10) !== i + 1) throw Error(`缺页：${file}`);
+  for (const file of pagesFor(files, version, stem)) {
     const text = readFileSync(join(dir, file), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
     hash.update(file).update(text);
     for (const line of text.split('\n').slice(1)) if (line) yield line.split('\t');

@@ -4,12 +4,11 @@
 // 一次导出、一个来源；字段解释见 element-config 表头（反射枚举的全部 getter）。
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { pickVersion } from './pick-version.mjs';
+import { clientVersion, pagesFor, pickVersion } from './pick-version.mjs';
 
 const dir = process.argv[2] ?? 'D:/SymphoriaLuaModLoader/state/sym.data.export';
 const version = pickVersion(dir, process.argv[3]); // 默认取目录里最高的一批导出
-const files = readdirSync(dir).filter((f) => new RegExp(`^v${version}-element-config-\\d+\\.tsv$`).test(f));
-if (!files.length) throw new Error(`no element-config pages in ${dir}`);
+const files = pagesFor(readdirSync(dir), version, 'element-config');
 
 const ACTION_CODES = { 300: '普攻', 301: '重击', 302: '星鸣技', 303: '星决技', 304: '闪击', 305: '魔女闪反击', 306: '极限反击', 311: '星结合击', 314: '跃击', 315: '星携技', 316: '留场技' };
 
@@ -61,14 +60,14 @@ for (const file of files) {
 
 writeFileSync('public/data/hero-element-names.json', JSON.stringify({
   schema: 2,
-  source: `AzurPromilia 1.0.1.1 · ConfigTDamageElementParams.elementName / describe（本地只读导出 ${version}）`,
-  note: 'elements[elementId] = [elementName, describe]；本轮 18411 行全部有名字',
+  source: `AzurPromilia ${clientVersion(version)} · ConfigTDamageElementParams.elementName / describe（本地只读导出 ${version}）`,
+  note: `elements[elementId] = [elementName, describe]；本轮 ${rows} 行，${named} 个具名元素（含占位名）`,
   elements: names,
 }), 'utf8');
 
 writeFileSync('public/data/hero-element-attrs.json', JSON.stringify({
   schema: 2,
-  source: `AzurPromilia 1.0.1.1 · ConfigTDamageElementParams.damageElementalType / damageType / types（本地只读导出 ${version}）`,
+  source: `AzurPromilia ${clientVersion(version)} · ConfigTDamageElementParams.damageElementalType / damageType / types（本地只读导出 ${version}）`,
   note: 'elements[elementId] = [damageElementalType(0..9，-1=无效), damageType(0..7，-1=无效), 动作名]；动作取 types 第三位（300 普攻 / 301 重击 / 302 星鸣技 / 303 星决技 / 304 闪击 / 305 魔女闪反击 / 306 极限反击 / 311 星结合击 / 314 跃击 / 315 星携技 / 316 留场技）',
   elements: attrs,
 }), 'utf8');

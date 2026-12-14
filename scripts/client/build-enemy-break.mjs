@@ -3,14 +3,13 @@
 // 只写这一份运行时数据；其余敌人信息（名字/元素/等级血量）仍用 enemies.json。
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { pickVersion } from './pick-version.mjs';
+import { clientVersion, pagesFor, pickVersion } from './pick-version.mjs';
 
 const dir = process.argv[2] ?? 'D:/SymphoriaLuaModLoader/state/sym.data.export';
 const out = process.argv[3] ?? 'public/data/enemy-break.json';
 const version = pickVersion(dir, process.argv[4]);
 
-const files = readdirSync(dir).filter((f) => new RegExp(`^v${version}-enemy-\\d+\\.tsv$`).test(f));
-if (!files.length) throw new Error(`no enemy pages in ${dir} (version ${version})`);
+const files = pagesFor(readdirSync(dir), version, 'enemy');
 
 const enemies = {};
 const parseList = (text) => {
@@ -44,7 +43,7 @@ for (const file of files) {
 
 const payload = {
   schema: 1,
-  source: `AzurPromilia 1.0.1.1 · TDEnemyTable.get_breakPoint / get_isCanBreak / get_kinsAtkPoint / get_propertyId（本地只读导出 ${version}）`,
+  source: `AzurPromilia ${clientVersion(version)} · TDEnemyTable.get_breakPoint / get_isCanBreak / get_kinsAtkPoint / get_propertyId（本地只读导出 ${version}）`,
   note: 'enemies[id] = { break: 架势条上限（0 = 不能破）, canBreak: 能否破架势, kins: get_kinsAtkPoint 原值, property: 抗性表 id（对应 enemyPropertyskill） }',
   enemies,
 };

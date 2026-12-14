@@ -2,14 +2,13 @@
 // 只写结构（元素 id + 每级倍率），标签/窗口由 hero-damage.json 按元素 id 关联。
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { pickVersion } from './pick-version.mjs';
+import { clientVersion, pagesFor, pickVersion } from './pick-version.mjs';
 
 const dir = process.argv[2] ?? 'tmp/runtime-dump-2.3.2';
 const out = process.argv[3] ?? 'public/data/hero-damage-local.json';
 
 const version = pickVersion(dir, process.argv[4]); // 默认取目录里最高的一批导出
-const files = readdirSync(dir).filter((f) => new RegExp(`^v${version}-skill-element-values-\\d+\\.tsv$`).test(f));
-if (!files.length) throw new Error(`no element rows in ${dir}`);
+const files = pagesFor(readdirSync(dir), version, 'skill-element-values');
 
 const rows = [];
 for (const file of files) {
@@ -59,8 +58,8 @@ for (const skill of Object.values(skills)) {
 
 writeFileSync(out, JSON.stringify({
   schema: 1,
-  source: 'AzurPromilia 1.0.1.1 · TDSkillsubEleValueTable（本地只读导出）',
-  note: 'skills[skillId][level] = [[elementId, 百分比], ...]，顺序按客户端行号；一行 = 一次命中。段名见 hero-element-names.json，属性结构见 hero-element-attrs.json。',
+  source: `AzurPromilia ${clientVersion(version)} · TDSkillsubEleValueTable（本地只读导出 ${version}）`,
+  note: 'skills[skillId][level] = [[elementId, 百分比], ...]，顺序按客户端行号；元素行不等于实际命中次数。段名见 hero-element-names.json，属性结构见 hero-element-attrs.json。',
   skills,
 }), 'utf8');
 

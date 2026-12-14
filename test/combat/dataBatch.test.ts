@@ -1,8 +1,18 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readBatch, inspectBatch, diffBatch } from '../../scripts/client/combat-data.mjs';
+import { clientVersion, pagesFor } from '../../scripts/client/pick-version.mjs';
 import manifest from '../../src/data/combat-manifest.json';
 import { dataUrl, DataVersionError, fetchJSON } from '../../src/data/client';
 import { resolveHeroFormula } from '../../src/combat/formulas/hero';
+
+it('客户端分页按数字排序，拒绝跨批次补页、近似版本串和重复页', () => {
+  const files = ['v4.0.0-skill-2.tsv', 'v4.0.0-skill-1.tsv', 'v4x0x0-skill-3.tsv', 'v4.0.0-skill-levels-3.tsv'];
+  expect(pagesFor(files, '4.0.0', 'skill')).toEqual([files[1], files[0]]);
+  expect(() => pagesFor([files[0], 'v3.0.0-skill-1.tsv'], '4.0.0', 'skill')).toThrow(/缺页/);
+  expect(() => pagesFor([...files, 'v4.0.0-skill-0002.tsv'], '4.0.0', 'skill')).toThrow(/重复页/);
+  expect(() => clientVersion('5.1.0', '')).toThrow(/客户端版本/);
+  expect(clientVersion('5.1.0', '1.2.3.4')).toBe('1.2.3.4');
+});
 
 const batch = readBatch();
 afterEach(() => vi.unstubAllGlobals());

@@ -1,0 +1,40 @@
+// node scripts/client/stage-combat.mjs <导出目录> <游戏版本> [导出批次]
+// 仅在项目 tmp/ 内重编译并对照，不覆盖 public/ 或 src/。可用 audit:data -- --against=... 复核差异。
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { clientVersion, pickVersion } from './pick-version.mjs';
+import { readBatch, inspectBatch, diffBatch } from './combat-data.mjs';
+
+const [input, game, wanted] = process.argv.slice(2);
+if (!input || !game) throw Error('请指定导出目录、客户端游戏版本和可选的导出批次');
+const dir = resolve(input), version = pickVersion(dir, wanted);
+const env = { ...process.env, SYMPHORIA_CLIENT_VERSION: clientVersion(version, game) };
+const tmp = resolve('tmp');
+mkdirSync(tmp, { recursive: true });
+const stage = mkdtempSync(join(tmp, 'combat-batch-'));
+console.log(`临时批次：${stage}`);
+for (const folder of ['public/data', 'src/data', 'data-wiki']) mkdirSync(join(stage, folder), { recursive: true });
+for (const name of ['meta', 'hero-damage', 'hero-skills', 'loadout', 'pet-builds', 'pet-skills', 'soulessence', 'enemies']) {
+  const path = `public/data/${name}.json`;
+  copyFileSync(path, join(stage, path));
+}
+copyFileSync('data-wiki/hero-damage.json', join(stage, 'data-wiki/hero-damage.json'));
+function run(script, ...args) {
+  execFileSync(process.execPath, [resolve('scripts/client', `${script}.mjs`), ...args], { cwd: stage, env, stdio: ['ignore', 'ignore', 'inherit'] });
+}
+run('build-hero-damage-local', dir, 'public/data/hero-damage-local.json', version);
+run('build-hero-skill-tree', dir, 'public/data/hero-skill-tree.json', 'public/data/hero-damage-local.json', version);
+run('build-hero-element-config', dir, version);
+run('build-enemy-break', dir, 'public/data/enemy-break.json', version);
+run('compile-hero-formulas', dir, game, version);
+run('compile-effect-values');
+run('compile-hit-windows');
+const next = readBatch(stage);
+const { manifest, errors } = inspectBatch(next);
+const changes = diffBatch(readBatch(), next);
+writeFileSync(join(stage, 'review.json'), JSON.stringify({ manifest, errors, changes }, null, 2), 'utf8');
+console.log(`批次 ${version} · 游戏 ${game} · 交叉校验错误 ${errors.length} · 变更 ${changes.length} 项`);
+for (const error of errors.slice(0, 20)) console.error(error);
+for (const change of changes.slice(0, 20)) console.log(change.path, change.kind);
+if (errors.length) process.exitCode = 1;

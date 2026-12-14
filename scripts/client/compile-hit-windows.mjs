@@ -4,7 +4,7 @@ const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const wiki = read('data-wiki/hero-damage.json');
 const local = read('public/data/hero-formulas.json');
 const meta = read('public/data/meta.json');
-if (wiki.resourceVersion !== meta.resourceVersion) throw Error('动作证据和当前 Wiki 资源版本不匹配');
+if (wiki.resourceVersion !== meta.resourceVersion || wiki.gameVersion !== meta.gameVersion) throw Error('动作证据和当前 Wiki 版本不匹配');
 const rows = {};
 // 正文键 → 子动作归属、按动作顺序列出的元素。接触窗不是命中记录，运行时仍须逐级核对合计。
 // hitOnly 只用明确的命中帧，排除同一技能里并列的未确认轨道，不将两种形态相加。
