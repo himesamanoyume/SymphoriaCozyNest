@@ -235,13 +235,26 @@ const charged: RuleFactory = (grade, casts) => {
   };
 };
 
-const healingOverload: RuleFactory = (_, casts) => {
-  let ready = -1;
+const healingOverload: RuleFactory = (grade, casts) => {
+  let ready = -1, next: 'echo' | 'basic' | 'counter' | undefined;
   return {
     before(action) {
-      const d = action.row.component, { cast } = casts[action.parent];
+      const d = action.row.component, { cast, start } = casts[action.parent];
       if (d.nativeElementId === 112002105 || d.key === '11200213:0') ready = cast;
       if (d.mark?.skillId === '11200213' && ready !== cast) action.blocked = '每次星决只可消费一枚光或地印记';
+      if (!start) return;
+      const previous = next, kind = actionOf(d);
+      next = d.nativeElementId === 112002008 ? 'basic' : kind === '精准防御' ? 'counter'
+        : grade >= 2 && kind === '星鸣技' ? 'echo' : undefined;
+      if ((d.block ?? d.key) !== '11200201:2') return;
+      if (!previous) {
+        action.blocked = '重击第二型需要紧接普攻第三段、精准防御或二定弦星鸣技';
+        return;
+      }
+      if (previous === 'echo') {
+        action.signal = { kind: 'derivedHeavy', afterHit: 1 };
+        action.note = '星鸣后长按派生，按首击后施加光易伤、整段结束治疗一次估算。';
+      }
     },
     after(action, receipt) {
       const d = action.row.component;

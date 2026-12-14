@@ -50,6 +50,19 @@ it('诺诺在两个窗口分别付费，实际命中才获得天赋，六定弦�
   expect(routes('199003', 0).every(c => c.support!.payments.length <= 1)).toBe(true);
 });
 
+it('艾妮丝支援只在二定弦星鸣派生路线提供8%光易伤，星决付款与派生独立', () => {
+  expect(routes('112002', 1)).toHaveLength(2);
+  const plans = routes('112002', 2);
+  expect(plans).toHaveLength(4);
+  for (const ctx of plans) {
+    const heavy = ctx.support!.steps!.some(s => s.extension === 'lightHeavy');
+    expect(ctx.mods.vulnerabilityElement?.光 ?? 0).toBe(heavy ? 8 : 0);
+    expect(preparationNotes(ctx.support!).some(n => n.includes('重击第二型'))).toBe(heavy);
+    expect(ctx.memberLayerInputs[1].castsByKind?.['重击'] ?? 0).toBe(Number(heavy));
+    expect(ctx.support!.opening['光']).toBe(1 - ctx.support!.payments.length);
+  }
+});
+
 it('艾妮丝六定弦只在选中付款时提供30%重击并给全队回能，队友分账不可倒贴', () => {
   const plans = routes('112002', 6);
   expect(plans.find(c => c.support!.payments.length)!.bundles.find(b => b.sourceId === '11200213')?.attributes['127']).toBe(3000);

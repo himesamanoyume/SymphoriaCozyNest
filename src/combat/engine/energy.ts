@@ -93,7 +93,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       if (id === '1901020') for (const el of [...Object.keys(step.gained), ...Object.keys(step.later)]) {
         a.record(0, id, valuesFor(id, actor.soul.star)[0], `在场获得${el}印记`);
       }
-      if (id === '1901150' && ['10700213', '11200212', '11200213'].includes(skill)) {
+      if (id === '1901150' && (step.extension === 'lightHeavy' || ['10700213', '10700222', '10800222', '11200212', '11200213'].includes(skill))) {
         if (healingSouls.has(member)) a.uncertain.add('嘟噜的自我修养6秒冷却');
         else a.record(0, id, valuesFor(id, actor.soul.star)[0], '含治疗技能首次施放');
         healingSouls.add(member);
@@ -136,7 +136,9 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       entries.push({ row: line, element: d.nativeElementId, hits: d.hits, role: role / 10000, pet: pet / 10000, intervalMs });
     }
     if (start && effect === '1901150' && main.soul && (
-      (action === '星决技' && (skill === '10700213' || skill === '11200213')) || (action === '星鸣技' && skill === '11200212'))) {
+      (action === '星决技' && (skill === '10700213' || skill === '11200213')) || (action === '星鸣技' && skill === '11200212')
+      || (action === '星携技' && (skill === '10700222' || skill === '10800222'))
+      || d.nativeElementId === 112002008 || d.nativeElementId === 112002116 || d.block === '10800101:2')) {
       if (healSoulUsed) uncertain.add('嘟噜的自我修养 6 秒冷却');
       else record(line, effect, valuesFor(effect, main.soul.star)[0], '施放含治疗效果的技能');
       healSoulUsed = true;

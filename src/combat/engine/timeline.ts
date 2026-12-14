@@ -8,7 +8,7 @@ import { createBattle, type Trace } from './events';
 import { criticalBranches, type HitGroup } from './critical';
 import { criticalRules } from '../rules/gear';
 import { strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/supportGear';
-import { healsAfterHit } from '../formulas/healing';
+import { healsAfterHit, immediateHeals } from '../formulas/healing';
 import { willProgram } from '../rules/will';
 
 export interface Snapshot {
@@ -121,9 +121,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       const target = action === '星携技' ? (skill.endsWith('22') ? 'leave' : 'enter') : undefined;
       if (row.triggeredWill) battle.dispatch({ kind: 'will', actor, cast, action, skill: '10200161' });
       battle.dispatch({ kind: 'cast', actor, cast, action, skill, target, inventory: resources.before });
-      if (skill === '11200212' && action === '星鸣技') battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
+      const heals = immediateHeals(skill, action);
+      for (let i = 0; i < heals; i++) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
       // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。
-      if (skill === '11200213' && action === '星决技') battle.uncertain.add('11200213:healTime');
+      if ((skill === '11200213' && action === '星决技') || (skill === '10800222' && action === '星携技')) battle.uncertain.add(`${skill}:healTime`);
       if (skill === '10800513') battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
       if (action === '普攻' && (component.nativeAction === '强化普攻' || component.nativeLabel?.includes('爆发普攻'))) {

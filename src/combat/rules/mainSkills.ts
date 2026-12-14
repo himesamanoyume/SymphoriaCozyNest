@@ -242,6 +242,10 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
           { previous: { ...hit, actor: 'main' }, within: 12 });
         if (grade >= 6) grant(spend, { attributes: { 7: 800, 8: 1600 } }, 24);
         break;
+      case '11200201':
+        if (grade >= 2) grant({ kind: 'derivedHeavy', skill: id }, { vulnerabilityElement: { 光: 8 } }, 24);
+        break;
+      case '11200222': grant({ ...cast, action: '星携技' }, { attributes: { 1001: 800 } }, 24); break;
       case '11200212':
         grant({ ...cast, action: '星鸣技' }, { attributes: { 1001: grade >= 1 ? 1600 : 800 } }, 24);
         if (grade >= 4) grant(['11200201', id, '11200213'].map(skill => ({ kind: 'heal', skill })),

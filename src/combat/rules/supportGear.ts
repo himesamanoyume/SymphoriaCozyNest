@@ -60,7 +60,8 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       for (let i = 0; i < action.times; i++) {
         const event = { actor, cast: ++cast, action: action.kind, inventory: step.before };
         battle.dispatch({ ...event, kind: 'cast', target });
-        for (let heal = 0; heal < supportHealCount(skill); heal++) {
+        const healCount = step.extension === 'lightHeavy' ? 1 : supportHealCount(skill);
+        for (let heal = 0; heal < healCount; heal++) {
           battle.dispatch({ ...event, skill, kind: 'heal', target: actor });
         }
         if (skill === '10800513') battle.dispatch({ ...event, kind: 'shield', target: actor });

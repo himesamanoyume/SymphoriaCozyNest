@@ -84,6 +84,9 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
     // 一定弦才有第二层。每个窗口最多安排一次，不能按七个接触点反复叠加。
     if (grade >= 1) routes.push([...prefix, before, heavy, ult, heavy, ...tail]);
   }
+  if (grade >= 2 && skill === '11200212' && ult.cast?.skill === '11200213') {
+    routes.push([...prefix, before, { cast: { member, skill: '11200201', extension: 'lightHeavy' }, gains: {} }, ult, ...tail]);
+  }
   if (skill === '10800212' && ult.cast?.skill === '10800213') {
     // 星鸣后接一次二段蓄力，水在星决付款前到账，勇气之灵的冰仍在其后。
     routes.push([...prefix, before, { cast: { member, skill: '10800201', extension: 'waterCharge' }, gains: { 水: 1 } }, ult, ...tail]);
@@ -117,6 +120,8 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
       text: '施放四段普攻，第四段命中后长按派生重击。', produces: {} }];
     if (step.extension === 'enhanceEcho') return [{ id: step.skill, kind: '重击', title: '芃式截拳 · 派生重击', times: 1,
       text: '长按派生重击，强化下一次星鸣，全队恢复2点星决蓄能。', produces: {} }];
+    if (step.extension === 'lightHeavy') return [{ id: step.skill, kind: '重击', title: '派生重击第二型', times: 1,
+      text: '星鸣后派生重击第二型，命中后提高光属性易伤并治疗全队一次。', produces: {} }];
     if (step.extension === 'thorns') return [{ id: step.skill, kind: '重击', title: '轻语 · 重击', times: 1,
       text: '重击命中，赋予敌方荆棘。', produces: {} }];
     if (step.extension === 'waterCharge') return [{ id: step.skill, kind: '重击', title: '涟漪之舞 · 二段蓄力', times: 1,
@@ -175,6 +180,9 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.skill === '19900812' && previous?.skill === '19900813') notes.push('枫糖先星决获得喵喵连击，再施放星鸣第一段。');
     if (step.extension === 'mapleFollow') notes.push('枫糖在10秒内接星鸣第二段。');
     if (step.extension === 'thorns') notes.push(`米砂${previous?.skill === '10700212' ? '星鸣' : '星决'}后接一次重击，命中施加一层荆棘，按24秒内未过期估算。`);
+    if (step.skill === '10800222') notes.push('璐璐卡离场后，按主控在活力之灵范围内等到首次治疗估算，不预付后续跳数。');
+    if (step.skill === '11200213') notes.push('艾妮丝星决后，按主控等到首次周期治疗估算，不预付后续跳数。');
+    if (step.extension === 'lightHeavy') notes.push('艾妮丝星鸣后长按派生重击第二型，命中施加光易伤。');
     if (step.extension === 'waterCharge') notes.push('璐璐卡星鸣后接二段蓄力，命中获得水印记并减防。');
     if (step.extension === 'electricCharge') notes.push(`米蒂${previous?.skill === '10800312' ? '星鸣' : '星决'}后满蓄力，按三箭全中估算。`);
     if (step.extension === 'enhanceEcho') notes.push('芃芃普攻至第四段后长按派生重击，再施放强化星鸣。');

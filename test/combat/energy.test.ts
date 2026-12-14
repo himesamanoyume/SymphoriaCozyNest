@@ -64,6 +64,20 @@ it('实际到账才触发星之意志，职业不符或溢出都不恢复；嘟�
   expect(report.uncertain).toContain('嘟噜的自我修养 6 秒冷却');
 });
 
+it('嘟噜只看实际带治疗的动作，不借离场反击、普通重击或无效派生回能', () => {
+  for (const id of ['107002', '108002']) {
+    const { rows, run } = setup(id, '10223');
+    const carry = rows('22');
+    expect(run(carry.slice(1)).knownRecovery).toBe(0);
+    expect(run(carry).knownRecovery).toBe(3.2);
+  }
+  const { rows, run } = setup('112002', '10223');
+  const basic = rows('01'), heavy = basic.find(r => r.component.nativeElementId === 112002116)!;
+  expect(run([basic[0], basic[3], heavy]).knownRecovery).toBe(0);
+  expect(run([basic[2], heavy]).knownRecovery).toBe(3.2);
+  expect(run([rows('22').at(-1)!, heavy]).knownRecovery).toBe(3.2);
+});
+
 it('阿比完美招架只恢复一次，四定弦首触发不预支未知冷却；木棺冲击两击只回一次能量', () => {
   const abby = setup('107003', undefined, 4);
   const parry = abby.rows('21').filter(r => r.component.tag === '完美招架');

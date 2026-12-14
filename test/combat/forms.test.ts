@@ -258,6 +258,28 @@ it('诺诺第三段蓄力命中后消费一次，手填与自动不重扣，天�
   expect(run([...entry, ...group('01:charge:2'), mark]).axisResult.paid).toEqual({});
 });
 
+it('艾妮丝三种合法派生只授权一次，只有二定弦星鸣派生的首击后获得光易伤', () => {
+  const { run, row, group } = setup('112002', 4);
+  const heavy = group('01:2'), echo = group('12:0');
+  expect(heavy.map(r => r.component.hits)).toEqual([14]);
+  for (const start of [row('01:seg:0'), row('01:seg:1'), row('12:1'), row('22:seg:0')]) {
+    const result = run([start, ...heavy]);
+    expect(result.blockedRows).toHaveLength(1);
+    expect(result.axisResult.final!.panel['127'] ?? 0).toBe(0);
+  }
+  for (const start of [row('01:seg:2'), row('22:seg:1')]) {
+    const result = run([start, ...heavy, ...heavy]);
+    expect(result.blockedRows.map(b => b.line)).toEqual([3]);
+    expect(result.axisResult.final!.panel['127']).toBe(1000);
+    expect(result.axisResult.final!.mods.vulnerabilityElement).toBeUndefined();
+  }
+  expect(setup('112002', 1).run([...echo, ...heavy]).blockedRows).toHaveLength(1);
+  const good = run([...echo, ...heavy, ...heavy]);
+  expect(good.blockedRows.map(b => b.line)).toEqual([5]);
+  expect(good.axisResult.rows[3].parts!.map(p => [p.result.component.hits, p.snapshot.mods.vulnerabilityElement?.光 ?? 0]))
+    .toEqual([[1, 0], [13, 8]]);
+});
+
 it('艾妮丝光地印记互斥，星决实付后六定弦覆盖至30%，真伤不重复回能', () => {
   const { run, group, row } = setup('112002', 6);
   const ult = group('13:0'), light = row('13:mark:光'), earth = row('13:mark:地');

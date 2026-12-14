@@ -150,6 +150,21 @@ it('艾妮丝四定弦由实际治疗触发，星决周期不在施放时预支�
   expect(run([action('12', '1'), early]).final.panel['127'] ?? 0).toBe(0);
 });
 
+it('离场星携与反击分开，米砂四个治疗窗不伪造敌方命中，活力之灵不预付周期', () => {
+  const misa = setup('107002', 6);
+  const leave = misa.action('22', 'cast'), counter = misa.action('22', 'seg:1');
+  expect(axisFacts([leave])).toMatchObject({ hits: 0, casts: 1, castsByKind: { 星携技: 1 } });
+  const actual = misa.run([counter, leave, misa.action('01')]);
+  expect(actual.rows[0][0].snapshot.panel['53'] ?? 0).toBe(0);
+  expect(actual.rows[1]).toHaveLength(0);
+  expect(actual.rows[2][0].snapshot.panel['53']).toBe(1600);
+  const water = setup('108002', 6);
+  expect(water.run([water.action('22', 'cast')]).uncertain).toContain('10800222:healTime');
+  const light = setup('112002');
+  expect(light.run([light.action('22', 'seg:1')]).final.panel['1001'] ?? 0).toBe(0);
+  expect(light.run([light.action('22', 'cast')]).final.panel['1001']).toBe(800);
+});
+
 it('米砂只在星决付款后给风木增幅，未付与其他招式都不解锁', () => {
   const { action, run } = setup('107002');
   const spend = action('13', 'mark:木'), basic = action('01');

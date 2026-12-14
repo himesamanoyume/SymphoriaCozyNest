@@ -35,7 +35,14 @@ export function healsAfterHit(component: DamageComponent, hit: number): boolean 
   return false;
 }
 
-/** 准备期只重放有明确次数的即时治疗。无时间戳的周期治疗沿用首次生效估算，不预付全部跳数。 */
+/** 施放与逐击分账；米砂离场只有治疗窗，不伪造敌方命中。 */
+export function immediateHeals(skill: string, action: string) {
+  if (skill === '11200212' && action === '星鸣技') return 1;
+  if (skill === '10700222' && action === '星携技') return windows[skill].frames.length;
+  return 0;
+}
+
+/** 准备期假设已等到第一次周期治疗；不能在主控施放瞬间复用此假设。 */
 export function supportHealCount(skill: string) {
   if (windows[skill]) return windows[skill].frames.length;
   return ['10800222', '11200212', '11200213'].includes(skill) ? 1 : 0;

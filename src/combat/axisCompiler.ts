@@ -11,6 +11,12 @@ import { cappedUltimate, directMarks } from '../logic/team';
 import { actionOf, castSequence } from './engine/timeline';
 import type { AxisSegmentState } from '../logic/axis';
 
+// 无伤害的离场本体与反击是不同操作，不能拿第一条反击代替离场。
+const leaveCasts: Record<string, string> = {
+  '10200122': '赋予守护', '10700222': '治疗全队4次', '10800222': '召唤活力之灵',
+  '11200222': '提高主控攻击力', '19900122': '复制印记',
+};
+
 export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
   levels: Readonly<Record<string, number>> | undefined, bundle: HeroSegmentBundle | null, grade: number): ParsedSkill[] {
   if (!hero) return [];
@@ -66,13 +72,9 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
         label: '重击 · 补充1发并获得红温', castOnly: true, ratio: 0, hits: 0, category: '重击', type: 'normal', canCrit: false,
         basis: 'ATK', element: '无', sourceText: parsed.description.split('【重击】')[1].split('【闪击】')[0].trim() });
     }
-    if (skill.id === '10200122' && parsed.description.includes('离场时触发')) {
-      parsed.damage.unshift({ key: '10200122:cast', name: '离场星携（仅施放）', label: '星携 · 赋予守护', castOnly: true,
-        ratio: 0, hits: 0, category: '星携技', type: 'normal', canCrit: false, basis: 'ATK', element: '无',
-        sourceText: parsed.description.split('【极限反击】')[0].trim() });
-    }
-    if (skill.id === '19900122' && parsed.description.includes('再次获得1枚全队上次获得的印记')) {
-      parsed.damage.unshift({ key: '19900122:cast', name: '离场星携（仅施放）', label: '星携 · 复制印记', castOnly: true,
+    const leave = leaveCasts[skill.id];
+    if (leave && parsed.description.includes('离场时触发')) {
+      parsed.damage.unshift({ key: `${skill.id}:cast`, name: '离场星携（仅施放）', label: `星携 · ${leave}`, castOnly: true,
         ratio: 0, hits: 0, category: '星携技', type: 'normal', canCrit: false, basis: 'ATK', element: '无',
         sourceText: parsed.description.split('【极限反击】')[0].trim() });
     }

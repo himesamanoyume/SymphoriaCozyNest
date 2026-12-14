@@ -108,6 +108,7 @@ const rules: SupportBonus[] = [
   { skill: '10700313', grade: 6, attributes: { '127': 1800 } },
   { skill: '10800212', grade: 1, needs: 'summon', attributes: { '8': 2000 } },
   { skill: '11100113', grade: 4, mods: { vulnerability: 15 } },
+  { skill: '11200201', grade: 2, mods: { vulnerabilityElement: { 光: 8 } } },
   { skill: '11200212', grade: 4, needs: 'heal', attributes: { '127': 1000 } },
   { skill: '10800513', grade: 2, needs: 'shield', attributes: { '21': 1000 } },
   { skill: '19900113', grade: 6, mods: { allElement: 15 } },
@@ -124,6 +125,7 @@ export function supportGrades(hero: HeroData, grade: number, casts: readonly { i
       || (rule.skill === '19900313' && p.skill === '19900301'));
     if (rule.needs === 'payment' ? !paid.length : rule.needs && !facts.kit?.[rule.needs]) continue;
     if (rule.skill === '10100313' && !casts.some(c => c.id === '10100312')) continue;
+    if (rule.skill === '11200201' && !casts.some((c, i) => c.id === rule.skill && casts[i - 1]?.id === '11200212')) continue;
     const bonus = { ...rule, source };
     if (rule.skill === '19900313') bonus.attributes = { 1001: Math.min(3, paid.length) * 500 };
     if (rule.skill === '19900812') bonus.attributes = { 1229: 600 * Math.min(2, casts.filter(c => c.id === rule.skill).length) };
