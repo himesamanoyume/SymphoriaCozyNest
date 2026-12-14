@@ -39,9 +39,20 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     // 规则在携带者的局部视角下运行，main 指该携带者；仅导出全队或受治疗者的部分。
     const actor = 'main';
     let cast = 0;
-    for (const action of casts[member]) {
-      const step = steps.find(s => s.member === member && s.skill === action.id);
-      if (!step) continue;
+    for (const step of steps) {
+      if (step.member !== member) continue;
+      // 追击用独立的施放与支付事件，不能冒充星鸣或普通攻击。
+      if (step.chase) {
+        const event = { actor, cast: ++cast, action: '追击', skill: step.skill, inventory: step.before };
+        battle.dispatch({ ...event, kind: 'chase' });
+        for (const { element, count } of step.paid) {
+          battle.dispatch({ ...event, kind: 'spend', element, count });
+          battle.dispatch({ ...event, kind: 'hit', damageType: 'overload', element });
+        }
+        continue;
+      }
+      const action = casts[member].find(c => c.id === step.skill);
+      if (!action) continue;
       const skill = step.skill;
       const target = action.kind === '星携技' ? (action.text.includes('离场时触发') ? 'leave' : 'enter') : undefined;
       for (let i = 0; i < action.times; i++) {
@@ -60,6 +71,9 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         if (action.text.includes('超限伤害')) battle.dispatch({ ...event, kind: 'hit', damageType: 'overload', element });
       }
       for (const [element, count] of Object.entries(step.later)) battle.dispatch({ ...event, kind: 'gain', element, count });
+      for (const seed of step.seeds ?? []) for (let i = 0; i < seed.heals; i++) {
+        battle.dispatch({ actor, cast: ++cast, action: '拾取', kind: 'heal', target: actor });
+      }
     }
     for (const id of battle.uncertain) uncertain.add(id);
     for (const effect of program.bonuses) {

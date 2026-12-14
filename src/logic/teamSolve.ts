@@ -29,6 +29,7 @@ import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts'
 import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { coffinBonus, scaleSupport, supportGrades, gradedCasts, supportSkillText } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
+import { pickupFacts, preparation, type PreparationPolicy } from '../combat/rules/preparation';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
   appliesTo,
@@ -273,10 +274,14 @@ export function collectTeamContext(
     }
     const spentElements: Record<string, number> = {};
     for (const payment of payments) spentElements[payment.element] = (spentElements[payment.element] ?? 0) + payment.count;
-    // 只计明确发起的追击（法兰塔入场一次），不把连按上限当实际次数。
-    const chase = plan.filter(c => c.kind === '星携技' && /(?:^|[。\n])发起追击/.test(c.text)).length;
+    const extra = steps?.filter(s => s.chase).length ?? 0;
+    const chase = extra + plan.filter(c => c.kind === '星携技' && /(?:^|[。\n])发起追击/.test(c.text)).length;
+    const { picked, energy, heals } = pickupFacts(steps ?? []);
+    const pickupItems = Object.keys(picked);
     return { ...facts, spentElements, marksSpent: payments.reduce((n, p) => n + p.count, 0),
-      chase, kit: facts.kit && { ...facts.kit, pickupItems: [], chase } };
+      pickups: picked, pickupEnergy: energy, pickupHeals: heals, chase,
+      casts: (facts.casts ?? 0) + extra, castsByKind: extra ? { ...facts.castsByKind, 追击: extra } : facts.castsByKind,
+      kit: facts.kit && { ...facts.kit, pickup: !!pickupItems.length, pickupItems, chase } };
   });
 
   const mergeMods = (m: TeamMods, label: string, detail: string, origin?: EffectOrigin) => {
@@ -346,7 +351,16 @@ export function collectTeamContext(
       const planned = support && mi !== mainIndex;
       const raw = planned && s.kind !== '天赋技' ? plans[mi].find(c => c.id === s.id)?.text ?? '' : skillLevel?.description ?? '';
       const payment = support?.payments.find(p => p.member === mi && p.skill === s.id);
-      if (planned && s.kind === '普攻') continue;
+      if (planned && s.kind === '普攻') {
+        // 只读取追击已支付的趁胜追击，不让技能页的普通攻击、重击等未安排动作一起生效。
+        if (s.id === '11100101' && payment) {
+          const count = support.payments.filter(p => p.member === mi && p.skill === s.id).length;
+          const value = Math.min(10 * count, Math.max(0, 60 - (mods.breakNonOverload ?? 0)));
+          if (value) mergeMods({ breakNonOverload: value }, `${tag} · ${hs.name} · 追击`, skillLevel?.description ?? '',
+            { sourceId: s.id, member: mi, stacks: value / 10 });
+        }
+        continue;
+      }
       // 不允许另一招式的消费或主控的消费替本技能解锁效果。
       const desc = planned ? supportSkillText(s.id ?? '', raw, !!payment, plans[mi]) : raw;
       if (!desc) continue;
@@ -389,13 +403,14 @@ export function collectTeamContext(
       const teamDesc = filterTriggerableText(desc, damageElementsOf(m.heroId));
       if (!teamDesc.trim()) continue;
       const attributes = { ...parseBuffText(teamDesc, opts, memberLayers).attributes };
-      if (s.id && supportHero && support) scaleSupport(s.id, attributes, supportHero, m.level, m.grade);
+      const stacks = estimateLayers(teamDesc, memberLayers).layers;
+      if (s.id && supportHero && support) scaleSupport(s.id, attributes, supportHero, m.level, m.grade, s.id === '10700261' ? stacks : 1);
       if (s.id === '11200212' && m.grade >= 1 && attributes['1001']) attributes['1001'] = 1600;
       if (s.id === '19900112' && m.grade >= 4 && attributes['29']) attributes['29'] = 1500;
       if (Object.keys(attributes).length) {
         bundles.push({
           name: `${tag} · ${hs.name} · ${s.title}`,
-          sourceId: s.id, member: mi, stacks: estimateLayers(teamDesc, memberLayers).layers,
+          sourceId: s.id, member: mi, stacks,
           attributes,
           white: false,
           detail: teamDesc,
@@ -497,7 +512,7 @@ export function collectTeamContext(
 
 /** 为同一条主控轴生成可行的共享库存分支。装备搜索期间复用，不缓存伤害或面板。 */
 export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: TeamHeroSkills, petMap: PetSkillsMap,
-  builds?: PetBuildData, levels: HeroSkillSelections = {}) {
+  builds?: PetBuildData, levels: HeroSkillSelections = {}, policy: PreparationPolicy = {}) {
   const cache = new Map<string, SupportPlan[]>();
   const coverage = new Map<string, number>();
   return (team: TeamMemberState[]) => {
@@ -514,7 +529,10 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     }
     const actions = team.flatMap((member, index) => {
       if (!member.heroId || index === mainIndex) return [];
-      return gradedCasts(supportCasts(heroSkills[member.heroId]?.skills ?? [], levels[member.heroId]), member.grade).map(cast => {
+      const skills = heroSkills[member.heroId]?.skills ?? [], selected = levels[member.heroId];
+      const chase = skills.find(s => s.id === '11100101');
+      const prepare = preparation(index, member.grade, policy, chase && selectedSkillLevel(chase, selected)?.description || '');
+      return gradedCasts(supportCasts(skills, selected), member.grade).flatMap(cast => {
         const id = cast.id ?? '';
         // 璐璐卡的冰印记在召唤物降临时才获得。卡塔露的星鸣在星决护盾之前，不预支护盾。
         const later = id === '10800213';
@@ -523,11 +541,11 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
         const candidates = payable ? parseMarks(cast.text).consumes : {};
         const options = Object.fromEntries(Object.entries(candidates).filter(([el]) =>
           new RegExp(`消耗[^。；，\\n]{0,20}${el}印记`).test(cast.text)));
-        return {
+        return prepare(cast, {
           cast: { member: index, skill: id }, gains: later ? {} : cast.produces, after: later ? cast.produces : undefined,
           choice: Object.keys(options).length ? { member: index, skill: id, options,
             partial: /消耗至多/.test(cast.text), independent: /消耗[^。；，\n]*印记与/.test(cast.text) } : undefined,
-        };
+        });
       });
     });
     const plans = reserveForMain(supportPlans(initial, actions), opening => {
@@ -642,6 +660,8 @@ export interface TeamSolveInput {
   target: TargetProfile;
   /** 默认界面的综合基准；缺省时维持单段对照。 */
   output?: { actions: OutputAction[]; enemyElements: string[] };
+  /** 可复验的队友准备操作预算。未指定时使用与页面一致的推荐操作。 */
+  preparation?: PreparationPolicy;
   /** 玩家排好的输出轴：顺序、逐段印记收支；有它就优先于 output/单段。 */
   axis?: AxisEntry[];
   /** 目标敌人卡片上点亮的战斗状态（受击/闪避/击杀/生命值高低）。 */
@@ -899,7 +919,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const timelineFor = timelineCache({ ...battleState, skills }, true);
   const timelineWithPet = timelineCache({ ...battleState, skills, petCast: true }, true);
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
-  const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections);
+  const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections, input.preparation);
   // 只在本次求解内复用；主控装备的自身数值仍逐候选计算。只有团队效果未迁移的套装
   // 需要在上下文键里包含件数。按引用区分队友、灵子、奇波培养方案和资源分支。
   const mainElements = heroDamageElements(heroSkills[hero.id]);

@@ -48,11 +48,12 @@ it('定弦产出同时出现在印记来源和准备账本，枫糖不预支第�
 });
 it('趁胜追击按实付跨队友累计，阿比星决易伤始终只取一次', () => {
   const results = prepared('111001', 6, '107003');
-  expect(results).toHaveLength(4);
+  expect(results.some(ctx => ctx.support!.payments.filter(p => p.skill === '11100101').length === 2)).toBe(true);
   for (const ctx of results) {
+    const payments = ctx.support!.payments;
     expect(ctx.mods.vulnerability).toBe(47);
-    expect(ctx.mods.breakNonOverload ?? 0).toBe(ctx.support!.payments.length * 20);
-    expect(ctx.mods.vulnerabilityElement?.['风'] ?? 0).toBe(ctx.support!.payments.some(p => p.member === 1) ? 4 : 0);
+    expect(ctx.mods.breakNonOverload ?? 0).toBe(Math.min(60, payments.reduce((sum, p) => sum + p.count * 10, 0)));
+    expect(ctx.mods.vulnerabilityElement?.['风'] ?? 0).toBe(payments.filter(p => p.member === 1 && p.element === '风').length * 4);
   }
 });
 it('未执行的普攻、派生和满蓄力不能为主控增加属性', () => {

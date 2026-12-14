@@ -24,7 +24,7 @@ const scales: Record<string, SupportScale> = {
   '10800261': { attributes: ['8'], amount: healthScale(1500, 1000, 3000), upgrade: { grade: 6, extra: 3000 } },
 };
 
-export function scaleSupport(skillId: string, attributes: Record<string, number>, hero: HeroData, level: number, grade: number) {
+export function scaleSupport(skillId: string, attributes: Record<string, number>, hero: HeroData, level: number, grade: number, stacks = 1) {
   const rule = scales[skillId];
   if (!rule || !rule.attributes.some(id => attributes[id])) return;
   const base = hero.base[Math.min(hero.base.length, Math.max(1, level)) - 1]?.['5'];
@@ -33,7 +33,8 @@ export function scaleSupport(skillId: string, attributes: Record<string, number>
   const amount = resolveAmount(rule.amount, { sourceBase: { '5': hp }, sourceTotal: {} });
   if (amount === null) return;
   const extra = rule.upgrade && grade >= rule.upgrade.grade ? rule.upgrade.extra : 0;
-  for (const id of rule.attributes) if (attributes[id]) attributes[id] = amount + extra;
+  // 育树之风先对每层的来源缩放封顶，再乘已拾取层数。
+  for (const id of rule.attributes) if (attributes[id]) attributes[id] = (amount + extra) * stacks;
 }
 
 // 101014153/154 的 A=4167、B=1000/2000、H=500/1500 与正文的 1%/240 和六定弦吻合。
@@ -106,13 +107,15 @@ export function supportGrades(hero: HeroData, grade: number, casts: readonly { i
     if (rule.grade > grade || !casts.some(cast => cast.id === rule.skill)) continue;
     const source = hero.grades.find(g => g.grade === rule.grade);
     if (!source) continue;
-    const payment = payments.find(p => p.skill === rule.skill);
-    if (rule.needs === 'payment' ? !payment : rule.needs && !facts.kit?.[rule.needs]) continue;
+    const paid = payments.filter(p => p.skill === rule.skill || (rule.skill === '11100113' && p.skill === '11100101'));
+    if (rule.needs === 'payment' ? !paid.length : rule.needs && !facts.kit?.[rule.needs]) continue;
     if (rule.skill === '10100313' && !casts.some(c => c.id === '10100312')) continue;
     const bonus = { ...rule, source };
-    if (rule.skill === '11100113' && rule.grade === 6 && payment) {
-      // 两枚只产生一次对应属性的超限，而非每枚独立命中。
-      bonus.mods = { vulnerabilityElement: { [payment.element]: 4 } };
+    if (rule.skill === '11100113' && rule.grade === 6) {
+      // 星决支付两枚只打一击；两次独立追击付费则各打一击，分元素计层。
+      const vulnerabilityElement: Record<string, number> = {};
+      for (const { element } of paid) vulnerabilityElement[element] = Math.min(20, (vulnerabilityElement[element] ?? 0) + 4);
+      bonus.mods = { vulnerabilityElement };
     }
     if (rule.skill === '10700213') {
       // 星决「至多5次」只计一次可确认的治疗；离场星携明确4次。不乘以目标人数。

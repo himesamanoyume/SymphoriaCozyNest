@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { orderedPairs, reverseSupports } from '../../src/combat/optimizer/pairs';
+import type { SupportStep } from '../../src/combat/optimizer/supportPlan';
 import { solveTeam, collectTeamContext } from '../../src/logic/teamSolve';
 import { evaluateAxis, openingMarks } from '../../src/logic/axis';
 import { DEFAULT_TARGET, mergeTeamMods } from '../../src/logic/damage';
@@ -48,7 +49,24 @@ it('小规模无配装问题与独立枚举一致，返回第一名就是实际�
     // 反过来则不能借用自己星决之后召唤物才发放的冰印记。
     const payments = a.id === '101014' && b.id === '108002'
       ? [{ member: 2, skill: '10800213', element: '冰', count: 1 }] : [];
-    const ctx = collectTeamContext(limited, team, {}, heroes, 0, undefined, null, {}, {}, {}, { opening: {}, payments });
+    // 参照队伍显式列出星鸣后的操作，独立于求解器的派生和分支剪枝。
+    const steps = team.flatMap<SupportStep>(({ heroId }, member) => {
+      const step = { member, before: {}, gained: {}, paid: [], later: {} };
+      if (heroId === '107002') return [
+        { ...step, skill: '10700212', gained: { 风: 1 }, seeds: [{ item: '灵木之种', generated: 4, picked: 4, energy: 4, heals: 0 }] },
+        { ...step, skill: '10700213', gained: { 风: 1, 木: 1 } }, { ...step, skill: '10700222' },
+      ];
+      if (heroId === '111001') return [
+        { ...step, skill: '11100121' }, { ...step, skill: '11100112', gained: { 风: 2 } },
+        ...[1, 2, 3].map(chase => ({ ...step, skill: '11100101', chase })), { ...step, skill: '11100113' },
+      ];
+      if (heroId === '101014') return [
+        { ...step, skill: '10101412', gained: { 冰: 1 } }, { ...step, skill: '10101413', gained: { 暗: 2 } },
+        { ...step, skill: '10101422', gained: { 冰: 1 } },
+      ];
+      return [];
+    });
+    const ctx = collectTeamContext(limited, team, {}, heroes, 0, undefined, null, {}, {}, {}, { opening: {}, payments, steps });
     const stats = computeStats(limited, hero, { ...team[0], favorability: 1 }, ctx.bundles, null, [], { eventAxis: true });
     const r = evaluateAxis(axis, stats.totals, 100, () => DEFAULT_TARGET, mergeTeamMods(ctx.mods, stats.selfMods), openingMarks(ctx.markSources, hero.name), undefined, { stats });
     expected.push([r.coverage, r.total]);

@@ -11,13 +11,35 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   await expect(page.locator('.solve-summary')).toContainText('已填入队伍配装', { timeout: 115_000 });
   const best = await page.locator('.solution-card b').first().innerText();
   await expect(page.locator('.solve-score b')).toHaveText(best);
-  await expect(page.getByRole('heading', { name: /^输出轴结算/ })).toContainText(best);
+  const heading = page.getByRole('heading', { name: /^输出轴结算/ });
+  await expect(heading).toContainText(best);
+  await expect(page.getByText(/米砂星鸣命中后拾取4颗灵木之种/)).toBeVisible();
+  await expect(page.getByText(/法兰塔星鸣命中后2秒内连按/)).toBeVisible();
+  const next = page.locator('.solution-card').last();
+  const score = await next.locator('b').innerText();
+  await next.click();
+  await expect(page.locator('.solve-score b')).toHaveText(score);
+  await expect(heading).toContainText(score);
   await page.getByRole('button', { name: '导出输出轴' }).click();
   const share = JSON.parse(await page.locator('.io-panel textarea').inputValue());
   expect(share.segments).toEqual(corrected.segments);
   expect(share.groups).toEqual(corrected.groups);
   await page.getByRole('button', { name: '受击', exact: false }).first().click();
   await expect(page.locator('.solution-card')).toHaveCount(0);
+});
+
+test('计算中取消或修改战斗条件后终止旧任务，不应用旧队伍', async ({ page }) => {
+  await page.addInitScript(share => localStorage.setItem('symphoria.axis.v1', JSON.stringify(share)), corrected);
+  await page.goto('/builds');
+  const search = page.getByRole('button', { name: '搜索最优解' });
+  for (const button of [page.getByRole('button', { name: '取消计算' }), page.getByRole('button', { name: '受击', exact: false }).first()]) {
+    await search.click();
+    await expect(page.locator('.solve-msg')).toContainText(/第 1 轮/);
+    await button.click();
+    await expect(search).toBeEnabled();
+    await expect(page.locator('.solve-summary, .solution-card')).toHaveCount(0);
+    await expect(page.locator('.axis-result-row')).toHaveCount(53);
+  }
 });
 
 test('失效组件键保留原行且不能静默求解，移除失效行后恢复', async ({ page }) => {

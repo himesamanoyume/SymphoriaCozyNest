@@ -1,8 +1,15 @@
 import { transact, type Quantities } from '../engine/resources';
 import { MARK_CAP } from '../rules/marks';
+import type { SeedReceipt } from '../rules/preparation';
 
+interface SupportCast {
+  member: number;
+  skill: string;
+  seeds?: SeedReceipt[];
+  chase?: number;
+}
 export interface SupportAction {
-  cast?: { member: number; skill: string };
+  cast?: SupportCast;
   gains: Quantities;
   choice?: SupportChoice;
   /** 召唤物降临等发生在技能消费之后，不允许用于支付本次费用。 */
@@ -21,9 +28,7 @@ export interface SupportPayment {
   element: string;
   count: number;
 }
-export interface SupportStep {
-  member: number;
-  skill: string;
+export interface SupportStep extends SupportCast {
   before: Quantities;
   gained: Quantities;
   paid: SupportPayment[];

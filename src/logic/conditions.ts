@@ -121,8 +121,14 @@ export function conditionMet(id: ConditionId, input: LayerInput = {}, sentence =
         ? { met: true, reason: '这套技能里能产生治疗' }
         : { met: false, reason: '这套技能里没有治疗来源' };
     case 'pickup': {
-      // 拾取的是不是这套技能自己生成的东西：名字对得上就算成立。
-      const wanted = [...sentence.matchAll(/拾取「([^」]+)」/g)].map((m) => m[1]);
+      const clause = /拾取((?:「[^」]+」(?:或|与|、)?)+)/.exec(sentence)?.[1] ?? '';
+      const wanted = [...clause.matchAll(/「([^」]+)」/g)].map((m) => m[1]);
+      if (input.pickups) {
+        const picked = Object.entries(input.pickups).filter(([name, n]) => n > 0 && (!wanted.length || wanted.includes(name)));
+        return picked.length ? { met: true, reason: `计划拾取${picked.map(([name, n]) => `「${name}」×${n}`).join('、')}` }
+          : { met: false, reason: '本次准备没有拾取对应生成物' };
+      }
+      // 无行动记录的旧预览只能判断是否具备生成能力。
       const items = input.kit?.pickupItems ?? [];
       const hit = wanted.filter((name) => items.includes(name));
       if (wanted.length && hit.length) return { met: true, reason: `这套技能会生成「${hit.join("」「")}」` };

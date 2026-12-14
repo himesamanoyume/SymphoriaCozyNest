@@ -26,6 +26,10 @@ export interface LayerInput {
   ultimateHeal?: boolean;
   carryPhase?: 'enter' | 'leave';
   spentElements?: Record<string, number>;
+  /** 已执行的拾取，空记录表示明确未拾取，区别于旧预览的生成能力。 */
+  pickups?: Record<string, number>;
+  pickupEnergy?: number;
+  pickupHeals?: number;
   /** 本循环该角色获得的印记枚数 */
   marksGained?: number;
   /** 本循环该角色消耗的印记枚数 */
@@ -103,6 +107,10 @@ export function estimateLayers(text: string, input: LayerInput = {}): LayerResul
       return counted(`施放${kinds.join('或')}`, kinds.reduce((sum, kind) => sum + (input.castsByKind?.[kind] ?? 0), 0));
     }
     return counted(input.castReason ?? "施放技能", input.casts);
+  }
+  if (/每次拾取/.test(text) && input.pickups) {
+    const names = Object.keys(input.pickups).filter(name => text.includes(`「${name}」`));
+    return counted('拾取', names.reduce((n, name) => n + input.pickups![name], 0));
   }
   if (/(?:触发|发起)追击/.test(text)) return counted("触发追击", input.chase);
   if (/命中|造成伤害/.test(text)) return counted("命中", input.hits);
