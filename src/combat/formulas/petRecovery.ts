@@ -13,8 +13,11 @@ interface Recovery {
   target: string;
   formula?: number;
   frames?: number[];
+  energyPercent?: number;
 }
 const tracks: Readonly<Record<string, Recovery[]>> = evidence.petRecovery;
+interface Conditional { trigger: string; ticks: number; ratio: number; el?: number; estimate?: boolean; energyPercent?: number }
+const conditional: Readonly<Record<string, Conditional[]>> = evidence.conditionalRecovery;
 const gentle: Record<string, number> = { '532086': 1000, '532087': 1500, '532088': 2000 };
 // 耐心：无名配置只核对了正文和技能等级表。一次轴首施放暂按先获得一层，再结算特技治疗。
 const patient: Record<string, number> = { '532098': 260, '532099': 400, '532100': 530 };
@@ -52,10 +55,22 @@ export function passiveHealText(result: ReturnType<typeof passiveHeal>) {
   return `\n${when}，理论治疗：${amounts}。未计受疗加成与溢出，不计入伤害。`;
 }
 
+const techniqueBonus = (factors: readonly FactorDef[]) => factors.reduce((sum, f) => sum + (gentle[f.id] ?? patient[f.id] ?? 0), permanent(factors));
+
+/** 不推测拾取者、受击次数与接触时点。成熟前后是同一粒麦种的两种结果，不能合计。 */
+export function conditionalRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[]) {
+  const effects = conditional[skill] ?? [];
+  const totals = { ...panel, '23': techniqueBonus(factors) };
+  return effects.map(effect => {
+    const unit = computeHeal({ key: `${skill}:${effect.el ?? 'text'}`, label: effect.trigger, sourceText: '', basis: 'MAXHP', ratio: effect.ratio }, totals);
+    return { ...effect, unit, total: unit * effect.ticks };
+  });
+}
+
 /** 单个受益者的理论量，不是有效治疗或当前盾值。奇波不是携带者，不冒充角色的治疗或在场事件。 */
 export function petRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[]) {
   const effects = tracks[skill] ?? [];
-  const bonus = factors.reduce((sum, f) => sum + (gentle[f.id] ?? patient[f.id] ?? 0), permanent(factors));
+  const bonus = techniqueBonus(factors);
   // 进战鲁莽仅作用于轴首防御力，不降低永久面板；常驻鲁莽已在 computePetPanel 计入。
   const totals = { ...panel, '23': bonus, '3': (panel['3'] ?? 0) - (factors.some(f => f.id === '531053') ? 45 : 0) };
   return effects.map(effect => {
@@ -68,13 +83,24 @@ export function petRecovery(skill: string, panel: Readonly<Record<string, number
 
 export function petRecoveryText(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[]) {
   const rows = petRecovery(skill, panel, factors);
-  if (!rows.length) return '';
+  if (!rows.length) {
+    const options = conditionalRecovery(skill, panel, factors);
+    if (!options.length) return '';
+    const choices = options.map(r => {
+      const times = r.ticks > 1 ? ` × ${r.estimate ? '至多' : ''}${r.ticks}次` : '';
+      const energy = r.energyPercent ? `，每粒恢复${r.energyPercent}%能量` : '';
+      return `${r.trigger}：${r.unit}${times}${energy}`;
+    });
+    const note = options.length > 1 ? '每粒二选一' : options[0].estimate ? '按正文上限' : '仅在触发时';
+    return `\n理论治疗（${note}）：${choices.join('；')}。不预付治疗或星决蓄能。`;
+  }
   const parts = rows.map(row => {
     const target = row.target === '范围' ? '范围内每人' : '每人';
     if (row.kind === 'shield') return `${target}护盾 ${row.unit}`;
     const source = row.kind === 'estimate' ? '（按正文估算）' : '';
     const ticks = row.ticks > 1 ? ` × ${row.ticks} 次` : '';
-    return `${target}治疗 ${row.unit}${ticks}${source}`;
+    const energy = row.energyPercent ? `，风属性友方每次恢复${row.energyPercent}%能量（不折算为星决蓄能）` : '';
+    return `${target}治疗 ${row.unit}${ticks}${source}${energy}`;
   });
   const assumption = factors.some(f => patient[f.id]) ? '，耐心按施放时先叠1层' : '';
   return `\n按本奇波常驻面板估算${assumption}：${parts.join('；')}。未计受疗方加成与溢出，不计入输出伤害。`;

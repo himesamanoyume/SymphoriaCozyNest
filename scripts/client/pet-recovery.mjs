@@ -43,6 +43,53 @@ const plans = {
   50075401: [[500754001, 1, '范围', 0, 'shield', 'DEF']],
 };
 
+// 只展示满足额外条件后一次可获得的数值，不能默认把掉落物全部分给主控。
+const conditional = {
+  50003503: [[500035032, '受击自疗', /10秒内每次受到伤害后为自身恢复生命值，恢复量为([\d.]+)%自身生命值上限，恢复效果每0\.5秒可触发1次/]],
+  50041901: [[500419001, '拾取麦种', /发射1粒麦种，为拾取麦种的友方恢复([\d.]+)%能量，并恢复等同于本奇波生命值上限([\d.]+)%/, 500419000]],
+  50042001: [[500420001, '拾取麦种', /发射3粒麦种，为拾取麦种的友方恢复([\d.]+)%能量，并恢复等同于本奇波生命值上限([\d.]+)%/, 500420000]],
+  50042101: [[500421001, '拾取未成熟麦种', /发射5粒未成熟麦种，为拾取未成熟麦种的友方恢复([\d.]+)%能量，并恢复等同于本奇波生命值上限([\d.]+)%/, 500421000],
+    [500421003, '拾取成熟麦种', /5秒后麦种成熟，为拾取成熟麦种的友方恢复([\d.]+)%能量，并恢复等同于本奇波生命值上限([\d.]+)%/, 500421002]],
+  50060502: [[null, '附近友方', /附近友方单位生命值，最多3次，每次恢复本奇波生命值上限的([\d.]+)%/, null, 3]],
+  50060602: [[500606011, '搭档触碰医疗包', /搭档可触碰并自动使用医疗包，并每秒恢复生命值，持续5秒，恢复量为本奇波生命值上限的([\d.]+)%/, null, 5]],
+};
+const songs = { 50036801: 500368000, 50036901: 500369000, 50037001: 500370000 };
+
+// 能量配置为无名元素，按正文百分数与同级数值交叉核对，仅提供理论比例，不能换算为星决点数。
+function energy(local, id, level, el, percent) {
+  const raw = local[id]?.[level]?.find(([element]) => element === el)?.[1];
+  if (!(percent > 0) || raw !== Math.round(percent * 100)) throw Error(`奇波能量比例变化 ${id}@${level}/${el}`);
+  return { energyElement: el, energyPercent: percent };
+}
+
+export function compileConditionalRecovery(source, pets, local) {
+  const result = {};
+  let matched = 0;
+  for (const [id, entries] of Object.entries(conditional)) {
+    const levels = pets[id.slice(0, 6)].skills.find(s => s.id === id && s.category === '特技')?.descriptions[0];
+    if (!levels?.length) throw Error(`缺少奇波条件治疗技能 ${id}`);
+    for (const [i, text] of levels.entries()) {
+      const level = i + 1;
+      result[id] = entries.map(([el, trigger, pattern, energyEl, ticks = 1]) => {
+        const match = pattern.exec(text);
+        const ratio = Number(match?.[energyEl ? 2 : 1]);
+        if (!(ratio > 0)) throw Error(`奇波条件治疗正文变化 ${id}@${level}`);
+        if (!el) return { trigger, ratio, ticks, estimate: true };
+        const group = source.skills[id][level].find(g => g.el === el && g.type === 5);
+        if (!group || !group.rows.length || group.owner !== id || group.level !== level || group.basis !== 'MAXHP'
+          || group.ratio !== ratio || group.formulas[1] !== 104 || local[id]?.[level]?.find(([key]) => key === el)?.[1] !== ratio) {
+          throw Error(`奇波条件治疗来源变化 ${id}@${level}/${el}`);
+        }
+        matched++;
+        const bonus = energyEl ? energy(local, id, level, energyEl, Number(match[1])) : {};
+        return { el, trigger, ratio, ticks, formula: 104, ...bonus };
+      });
+    }
+  }
+  console.log(`奇波条件治疗 ${Object.keys(result).length} 种，公式与等级核对 ${matched} 行，未预付受击、触碰或拾取。`);
+  return result;
+}
+
 export function compilePetRecovery(source, pets, local) {
   const result = {};
   let matched = 0, framed = 0;
@@ -69,6 +116,12 @@ export function compilePetRecovery(source, pets, local) {
         if (frames.length) framed++;
         return { el, ratio, ticks, target, interval, kind, basis, formula: group.formulas[1], frames };
       });
+      if (songs[id]) {
+        const percentage = Number(/风属性友方恢复([\d.]+)%能量/.exec(text)?.[1]);
+        const times = Number(/演奏(\d+)(?:次|秒)乐曲/.exec(text)?.[1]);
+        if (times !== rows[0].ticks) throw Error(`奇波演奏次数变化 ${id}@${level}`);
+        Object.assign(rows[0], energy(local, id, level, songs[id], percentage));
+      }
       if (level === descriptions.length) result[id] = rows;
     }
   }

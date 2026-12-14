@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { compilePetRecovery } from '../../scripts/client/pet-recovery.mjs';
-import { passiveHeal, passiveHealText, petRecovery, petRecoveryText } from '../../src/combat/formulas/petRecovery';
+import { compileConditionalRecovery, compilePetRecovery } from '../../scripts/client/pet-recovery.mjs';
+import { conditionalRecovery, passiveHeal, passiveHealText, petRecovery, petRecoveryText } from '../../src/combat/formulas/petRecovery';
 import { computePetPanel, defaultPetBuild, selectedFactors, type PetBuildData } from '../../src/logic/petBuild';
 import { petTechniqueDamage } from '../../src/logic/petOutput';
 import { collectTeamContext } from '../../src/logic/teamSolve';
@@ -69,6 +69,31 @@ it('耐心只按一次施放估算，不按治疗次数叠满；低血、被击�
   expect(passiveHeal('520184', pet, [], members)?.recipients).toEqual([{ name: '乙', amount: 2400 }]);
   expect(passiveHeal('533803', pet, [], members)?.recipients.map(r => r.amount)).toEqual([400, 480]);
   expect(passiveHeal('532091', pet, [], members)?.recipients.map(r => r.amount)).toEqual([330, 792]);
+});
+
+it('麦种成熟前后只列单粒两种结果，医疗包五跳与条件自疗不当作直接治疗', () => {
+  expect(compileConditionalRecovery(source, pets, local)).toEqual(compiled.conditionalRecovery);
+  const seed = conditionalRecovery('50042101', panel, []);
+  expect(seed.map(row => [row.trigger, row.unit, row.energyPercent])).toEqual([['拾取未成熟麦种', 140, 2], ['拾取成熟麦种', 190, 4]]);
+  expect(petRecoveryText('50042101', panel, [])).toContain('二选一');
+  expect(conditionalRecovery('50060602', panel, [factor('533075')])[0]).toMatchObject({ ticks: 5, unit: 348, total: 1740 });
+  expect(conditionalRecovery('50003503', panel, [])[0]).toMatchObject({ unit: 650, ticks: 1, trigger: '受击自疗' });
+  expect(conditionalRecovery('50060502', panel, [])[0]).toMatchObject({ estimate: true, ticks: 3, total: 1080 });
+  const wrong = structuredClone(source);
+  wrong.skills['50042101'][1][0].formulas[1] = 108;
+  expect(() => compileConditionalRecovery(wrong, pets, local)).toThrow(/50042101@1/);
+});
+
+it('乐曲只给风属性友方恢复能量，结束额外治疗不多计一次能量', () => {
+  for (const [skill, ticks, energy] of [['50036801', 2, 1], ['50036901', 7, 1], ['50037001', 5, 1.6]] as const) {
+    const rows = petRecovery(skill, panel, []);
+    expect(rows[0]).toMatchObject({ ticks, energyPercent: energy });
+    expect(rows.slice(1).every(r => !r.energyPercent)).toBe(true);
+    expect(petRecoveryText(skill, panel, [])).toContain(`风属性友方每次恢复${energy}%能量`);
+  }
+  const stale = structuredClone(local);
+  stale['50037001'][2].find(([el]: number[]) => el === 500370000)[1] = 1;
+  expect(() => compilePetRecovery(source, pets, stale)).toThrow(/50037001@2/);
 });
 
 it('不把奇波自疗、受击、拾取或医疗包自动记给主控；涟漪受疗增幅要求水属性且同组取一次', () => {

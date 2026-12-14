@@ -109,7 +109,14 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['50030501', '50030601'].includes(id) && clause.includes('风舞')) return record('操作假设', '按风暴首段合计一次命中，仅消散段享受一层风舞', ['evaluatePetTechnique']);
       if (['50029301', '50029401', '50029501'].includes(id) && /低热|高热/.test(clause)) return record('明确不适用', '轴首未经过20或40秒，不提前进入对应形态');
       if (id === '50081401' && clause.includes('每0.2秒')) return record('待确认', '有间隔无同目标接触时长，滚动次数不明，不将整段帧窗当成命中时间');
+      const conditional = batch.windows.conditionalRecovery[id];
+      if (conditional && /恢复|治疗/.test(clause)) {
+        const relevant = conditional.filter(r => !r.energyElement || clause.includes(r.trigger));
+        return record('操作假设', '仅展示满足受击、拾取、触碰或范围条件后的理论量，未自动计入主控，能量比例不当作星决点数', relevant.map(r => String(r.el ?? 'description')));
+      }
       const recovery = batch.windows.petRecovery[id];
+      if (recovery?.[0].energyElement && clause.includes('风属性友方恢复')) return record('操作假设',
+        '治疗与风属性能量分开，按每次演奏估算，不把结束治疗当作额外能量', [String(recovery[0].el), String(recovery[0].energyElement)]);
       if (recovery && /恢复|护盾/.test(clause) && !/能量|恢复自身/.test(clause)) {
         const shields = clause.includes('护盾');
         const rows = recovery.filter(r => (r.kind === 'shield') === shields);

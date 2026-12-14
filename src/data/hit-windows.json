@@ -2940,7 +2940,9 @@
         "frames": [
           37,
           153
-        ]
+        ],
+        "energyElement": 500368000,
+        "energyPercent": 1
       }
     ],
     "50036901": [
@@ -2961,7 +2963,9 @@
           274,
           334,
           426
-        ]
+        ],
+        "energyElement": 500369000,
+        "energyPercent": 1
       }
     ],
     "50037001": [
@@ -2980,7 +2984,9 @@
           134,
           194,
           254
-        ]
+        ],
+        "energyElement": 500370000,
+        "energyPercent": 1.6
       },
       {
         "el": 500370018,
@@ -3136,5 +3142,75 @@
       "trigger": "cast",
       "row": 107675
     }
+  },
+  "conditionalRecovery": {
+    "50003503": [
+      {
+        "el": 500035032,
+        "trigger": "受击自疗",
+        "ratio": 6.5,
+        "ticks": 1,
+        "formula": 104
+      }
+    ],
+    "50041901": [
+      {
+        "el": 500419001,
+        "trigger": "拾取麦种",
+        "ratio": 4.5,
+        "ticks": 1,
+        "formula": 104,
+        "energyElement": 500419000,
+        "energyPercent": 2
+      }
+    ],
+    "50042001": [
+      {
+        "el": 500420001,
+        "trigger": "拾取麦种",
+        "ratio": 2.4,
+        "ticks": 1,
+        "formula": 104,
+        "energyElement": 500420000,
+        "energyPercent": 2
+      }
+    ],
+    "50042101": [
+      {
+        "el": 500421001,
+        "trigger": "拾取未成熟麦种",
+        "ratio": 1.4,
+        "ticks": 1,
+        "formula": 104,
+        "energyElement": 500421000,
+        "energyPercent": 2
+      },
+      {
+        "el": 500421003,
+        "trigger": "拾取成熟麦种",
+        "ratio": 1.9,
+        "ticks": 1,
+        "formula": 104,
+        "energyElement": 500421002,
+        "energyPercent": 4
+      }
+    ],
+    "50060502": [
+      {
+        "trigger": "附近友方",
+        "ratio": 3.6,
+        "ticks": 3,
+        "estimate": true
+      }
+    ],
+    "50060602": [
+      {
+        "el": 500606011,
+        "trigger": "搭档触碰医疗包",
+        "ratio": 2.9,
+        "ticks": 5,
+        "formula": 104
+      }
+    ]
   }
 }
