@@ -681,7 +681,7 @@ export default function Builds() {
                 type="button"
                 className={`pill-toggle${target.broken ? " on" : ""}`}
                 aria-pressed={target.broken ?? false}
-                aria-label="全程破架势：按敌人全程处于破架势计算，吃 221/234 与伤害上限，并让「破坏架势后」类增益成立"
+                aria-label="全程破架势：按目标已破架势估算增伤，不代表携带者主动破坏架势"
                 onClick={(event) => {
                   const next = !(target.broken ?? false);
                   setTarget((t) => ({ ...t, broken: next }));
@@ -718,7 +718,14 @@ export default function Builds() {
                     role="note"
                     onClick={(event) => showHint(
                       enemyBreakInfo.canBreak && enemyBreakInfo.break > 0
-                        ? `架势条 ${enemyBreakInfo.break}（本地 TDEnemyTable）。只有条长，没有每段削韧值，所以不算「几刀破一次」`
+                        ? [`架势条 ${enemyBreakInfo.break}（本地 TDEnemyTable）。缺少完整逐击削韧依据，不估算破坏时点。`,
+                          ...evaluation.stagger.map(s => {
+                            const rows = s.rows.map(row => row ? `第${row}行` : '准备期').join('、');
+                            const value = s.rows.length > 1 ? `${s.percent}% × ${s.rows.length}层` : `${s.percent}%`;
+                            return `${s.label}（${rows}）：敌方${s.element ? `${s.element}属性` : ''}架势被破坏效率提高${value}，持续${s.seconds}秒。`;
+                          }),
+                          ...(evaluation.stagger.length ? ['按命中同一目标、未过期估算；同组奇波取最高档，不合计跨来源增幅，不作为伤害易伤。'] : []),
+                        ].join('\n')
                         : "这只敌人不能破架势（本地 TDEnemyTable）",
                       event.currentTarget,
                     )}

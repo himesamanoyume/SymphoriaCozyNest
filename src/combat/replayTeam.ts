@@ -1,6 +1,7 @@
 import { axisFacts, mainLedger, withReceipts } from './engine/axisFacts';
 import { energyReport } from './engine/energy';
 import { echoReport } from './engine/echo';
+import { targetStagger } from './engine/targetStagger';
 import { shieldReport } from './engine/shields';
 import { partyPanels } from './engine/partyPanels';
 import { healingReport } from './engine/healing';
@@ -66,6 +67,7 @@ export function teamReplay(input: ReplayInput) {
     const panels = partyPanels(input, members, best.stats);
     return { ...best, energy: energyReport(input, members, best.ctx.support, best.axisResult),
       echo: echoReport(input, panels, best.ctx.support, best.axisResult),
+      stagger: targetStagger(input, members, best.ctx.support, best.axisResult, battle.breakable),
       shields: shieldReport(panels, best.ctx.support, best.axisResult),
       healing: healingReport(input, panels, best.ctx.support, best.axisResult) };
   };

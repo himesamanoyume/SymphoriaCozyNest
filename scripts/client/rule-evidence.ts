@@ -43,6 +43,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'skill' && id === '10700112' && clause.includes('冷却时间增加到18秒')) {
       return record('操作假设', '基础3秒，记录星鸣本体攻击才按18秒估算，露米、合击及实付超限不重复计施放', ['echoReport']);
     }
+    if ((kind === 'skill' && id === '10700361' || kind === 'grade' && id === '112001' && level === '4') && clause.includes('架势被破坏效率')) {
+      return record('操作假设', '阿比重击刷新，姬瑟贝露按同一目标实付超限命中至多3层；与自身效率、已破架势增伤分开', ['targetStagger']);
+    }
     if (kind === 'skill' && id === '11200101' && clause.includes('「怪力」')) {
       return record('操作假设', '第二型按满蓄终结元素、第三型按完整正文行命中后生效，提前释放无效；只提高架势破坏效率', ['jessieFullHit', 'mainSkillProgram']);
     }

@@ -76,6 +76,37 @@ test('卡塔露离场盾展示来源、单次盾量和继承假设，不向轴�
   await expect(page.locator('.axis-result-row')).toHaveCount(3);
 });
 
+test('末音支援三轮产雷的操作提示与星鸣冷却账一致', async ({ page }) => {
+  const share = { ...corrected, segments: [{ ...corrected.segments[2], consume: { 雷: 3 } }] };
+  await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
+  await page.goto('/builds');
+  const ally = page.locator('.build-right .member-card:not(.active):not(.pet-build-card)').first();
+  await ally.locator('.member-hero .cbx-display').click();
+  await page.getByRole('option', { name: /末音/ }).click();
+  const plan = page.locator('.panel', { hasText: '印记供给' }).first();
+  await expect(plan).toContainText('末音入场后按普攻派生追击');
+  await expect(plan).toContainText('末音第2次星鸣中按攻击键派生追击');
+  await expect(plan).not.toContainText('法兰塔星鸣');
+  await page.getByText('星鸣冷却', { exact: true }).click();
+  await expect(page.locator('.term-tip:not([hidden])')).toContainText('初始按 2 次充能估算，施放 2 次');
+});
+
+test('阿比重击只在可破架势目标说明中列出效率，不自动点亮破架势', async ({ page }) => {
+  const share = { ...corrected, heroId: '107003', heroName: '阿比',
+    segments: ['10700321:seg:0', '10700301:charge:1'].map((componentKey, i) => ({ ...corrected.segments[i], componentKey, produce: {} })) };
+  await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
+  await page.goto('/builds');
+  const stagger = page.locator('.enemy-meta [role=note]');
+  await expect(stagger).toHaveText('架势 不可破');
+  await page.locator('.enemy-combo .cbx-display').click();
+  await page.getByRole('option', { name: /霜刃狼/ }).first().click();
+  await expect(stagger).toHaveText('架势 2500');
+  await stagger.click();
+  const tip = page.locator('.term-tip:not([hidden])');
+  await expect(tip).toContainText('阿比 · 重击命中（第2行）：敌方架势被破坏效率提高30%');
+  await expect(page.getByRole('button', { name: /全程破架势/ })).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('已施放星决但没有风印记时报告库存不足，不误报缺少动作前置', async ({ page }) => {
   const share = { ...corrected, segments: corrected.segments.slice(12, 16) };
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);

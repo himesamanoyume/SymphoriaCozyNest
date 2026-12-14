@@ -76,6 +76,7 @@ it.each([0, 6])('大分支队伍逐一与不共享上下文的完整回放对拍
     if (i === 0) {
       expect(out.energy).toEqual(actual.energy);
       expect(out.echo).toEqual(actual.echo);
+      expect(out.stagger).toEqual(actual.stagger);
       expect(out.mods).toEqual(actual.teamMods);
       expect(out.stats.totals).toEqual(actual.stats.totals);
     }

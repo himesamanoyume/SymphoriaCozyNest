@@ -4,6 +4,7 @@ import { supportCasts } from '../../src/logic/team';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
 import { teamReplay } from '../../src/combat/replayTeam';
 import { heavyRoutes, isDerivedHeavy } from '../../src/combat/rules/derivedHeavy';
+import { targetStagger } from '../../src/combat/engine/targetStagger';
 import { supportPlans, type SupportAction, type SupportPlan } from '../../src/combat/optimizer/supportPlan';
 import { directSupportChoice } from '../../src/combat/rules/paymentWindow';
 import { preparationNotes } from '../../src/combat/rules/preparation';
@@ -88,6 +89,16 @@ it('阿比先花四枚，姬瑟贝露星决占最后两层，星决后的重击�
   expect(ctx.modEntries.filter(x => x.kind === 'breakNonOverload').map(x => [x.member, x.sourceId, x.stacks, x.value]))
     .toEqual([[0, '10700301', 2, 20], [0, '10700313', 2, 20], [2, '11200113', 2, 20]]);
   expect(ctx.mods).toMatchObject({ breakNonOverload: 60, vulnerability: 32 });
+  const input = { mainIndex: 1, petMap: read('pet-skills') };
+  const members = team.map((m, i) => ({ ...m, pet: ['500319', '500321', '500814'][i] }));
+  const ledger = { rows: axis };
+  expect(targetStagger(input, members, plan, ledger, false)).toEqual([]);
+  expect(targetStagger(input, members, plan, ledger, true)).toMatchObject([
+    { source: '50032101', element: '暗', percent: 25, member: 1 },
+    { source: '50081401', percent: 25, member: 2 },
+    { source: '10700361', percent: 30, rows: [0], member: 0 },
+    { source: '112001:4', percent: 6, rows: [0, 0, 0], member: 2 },
+  ]);
 });
 
 it('主控需要雷暗时支援主动留印，满蓄仍可触发摧锋；阿比先回能再星决且不把自身回能交给主控', () => {

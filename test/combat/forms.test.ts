@@ -40,6 +40,8 @@ it('阿比重击按相邻普攻段或星鸣入场派生，第二型与第三型�
   expect(run([last, third[0], water]).axisResult.paid).toEqual({});
   const enter = run([row('21:seg:0'), ...third]);
   expect(enter.blockedRows).toEqual([]);
+  expect(enter.stagger).toMatchObject([{ source: '10700361', percent: 30, rows: [2] }]);
+  expect(run(third).stagger).toEqual([]);
   expect(enter.axisResult.final!.panel['222']).toBe(2800);
   expect(enter.axisResult.final!.panel['22']).toBe(8000);
   expect(run([row('21:seg:4'), ...third]).blockedRows).toEqual([]);
@@ -58,6 +60,12 @@ it('姬瑟贝露提前释放不准付款，派生首击后叠一次雷伤；同�
   expect(ok.axisResult.rows[1].parts!.map(p => p.snapshot.panel['58'])).toEqual([900, 1800]);
   expect(ok.axisResult.rows[3].snapshot!.panel['58']).toBe(1800);
   expect(ok.axisResult.final!.panel['58']).toBe(2700);
+  expect(ok.stagger).toEqual([]);
+  const fourth = setup('112001', 4);
+  const burst = fourth.run([echo, third, full, full, echo, third, full]);
+  expect(burst.stagger).toMatchObject([{ source: '112001:4', percent: 6, seconds: 24, rows: [3, 3, 7] }]);
+  expect(burst.axisResult.final!.mods.vulnerability).toBeUndefined();
+  expect(fourth.run([echo, ...early, short]).stagger).toEqual([]);
   expect(setup('112001').run([echo, third]).blockedRows).toHaveLength(1);
   const ult = run([echo, ...group('13:0'), row('13:mark:雷'), row('13:mark:暗'), third, full]);
   expect(ult.blockedRows.map(b => b.line)).toEqual([7]);

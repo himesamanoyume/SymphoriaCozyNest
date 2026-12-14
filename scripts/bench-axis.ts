@@ -56,8 +56,9 @@ async function benchmark(axis: typeof sample) {
     targetFor: (el: string) => ({ ...target, advantage: elementAdvantage(el.split('/')[0], elements) }) };
   const replay = teamReplay(input);
   const winner = replay(out.team);
-  if (JSON.stringify(winner.echo) !== JSON.stringify(out.echo) || JSON.stringify(winner.energy) !== JSON.stringify(out.energy)) {
-    throw Error('首名星鸣冷却或星决蓄能与独立回放不一致');
+  if (JSON.stringify(winner.echo) !== JSON.stringify(out.echo) || JSON.stringify(winner.energy) !== JSON.stringify(out.energy)
+    || JSON.stringify(winner.stagger) !== JSON.stringify(out.stagger)) {
+    throw Error('首名星鸣冷却、星决蓄能或目标架势效果与独立回放不一致');
   }
   // 在相同配装上逐一核验前 50 和各有序队伍的最好记录，不能只比第一名。
   const candidates = [...out.solutions, ...out.search.lineups];

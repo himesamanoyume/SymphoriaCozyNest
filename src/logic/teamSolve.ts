@@ -32,6 +32,7 @@ import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
 import { echoReport, type EchoReport } from '../combat/engine/echo';
+import { targetStagger, type TargetStagger } from '../combat/engine/targetStagger';
 import { partyPanels } from '../combat/engine/partyPanels';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { inheritedWill } from '../combat/rules/will';
@@ -932,6 +933,8 @@ export interface TeamSolveOutput {
   energy?: EnergyReport;
   /** 只复核首名，不从估算冷却倒推额外施放。 */
   echo?: EchoReport;
+  /** 敌方架势被破坏效率只记录来源，不反推破坏时点或伤害。 */
+  stagger?: TargetStagger[];
   /** 单段期望或综合比较分；综合分不等于 DPS。 */
   score: number;
   heroScore: number;
@@ -1781,6 +1784,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     team: winner,
     energy: ledger && energyReport(input, winner, final.support, ledger),
     echo: ledger && echoReport(input, partyPanels(input, winner, final.stats), final.support, ledger),
+    stagger: ledger && targetStagger(input, winner, final.support, ledger, battleState.breakable),
     score: final.score,
     heroScore: final.heroScore,
     petScore: final.petScore,
