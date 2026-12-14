@@ -43,6 +43,19 @@ it('六档会心因子不要求源脉先有会心值，只加到付费超限和�
   }
 });
 
+it('资源版本相同而培养档案或因子表更新时，不沿用之前的团队增益', () => {
+  const id = '500260', profile = data.pets[id];
+  const noPulse = { ...profile, pulse: {} };
+  const build = { ...defaultPetBuild(profile), potentials: { 7: 1 }, learned: ['533003'] };
+  const updated = { ...data, factors: data.factors.map(f => f.id === '533003' ? { ...f, attributes: { 7: 100 } } : f) };
+  const rate = (table: PetBuildData, pet = profile) => petTeamBuffs(pets[id], {}, { data: table, profile: pet, build })
+    .find(b => b.id === '50026001')!.attributes['7'];
+  expect(rate(data)).toBe(900);
+  expect(rate(data, noPulse)).toBeCloseTo(90 + (3156 + 1340) * 0.12);
+  expect(rate(updated, noPulse)).toBeCloseTo(90 + (3156 + 100) * 0.12);
+  expect(rate(data)).toBe(900);
+});
+
 it('萝冠之息按实际来源暴击率封顶，不把源脉作为团队平加或重复计入', () => {
   const id = '500260', profile = data.pets[id];
   const rate = (rank: number) => petTeamBuffs(pets[id], {}, { data, profile,

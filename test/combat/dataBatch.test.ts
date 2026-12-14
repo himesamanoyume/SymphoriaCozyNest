@@ -3,6 +3,7 @@ import { readBatch, inspectBatch, diffBatch } from '../../scripts/client/combat-
 import { ruleChanges, ruleLock, ruleSources } from '../../scripts/client/rule-sources.mjs';
 import locked from '../../scripts/client/rules.lock.json';
 import { clientVersion, pagesFor } from '../../scripts/client/pick-version.mjs';
+import { pulseBonuses } from '../../scripts/wiki/pet-pulse.mjs';
 import manifest from '../../src/data/combat-manifest.json';
 import { dataUrl, DataVersionError, fetchJSON } from '../../src/data/client';
 import { resolveHeroFormula } from '../../src/combat/formulas/hero';
@@ -14,6 +15,21 @@ it('客户端分页按数字排序，拒绝跨批次补页、近似版本串和�
   expect(() => pagesFor([...files, 'v4.0.0-skill-0002.tsv'], '4.0.0', 'skill')).toThrow(/重复页/);
   expect(() => clientVersion('5.1.0', '')).toThrow(/客户端版本/);
   expect(clientVersion('5.1.0', '1.2.3.4')).toBe('1.2.3.4');
+});
+
+it('源脉必须逐节点核对增量和单位，末节点数值相同也不能掩盖中途漂移', () => {
+  const bonus = (value: number) => ({ id: '7', value, isRatio: true });
+  const nodes = [4.55, 4.55, 4.65].map((v, i) => ({ id: String(i + 1), bonuses: [bonus(v)], cumulativeBonuses: [bonus([4.55, 9.1, 13.75][i])] }));
+  const run = () => pulseBonuses({ id: 'x', petProgress: { pulse: { stages: [{ nodes }] } } });
+  expect(run()).toEqual({ 7: 13.75 });
+  nodes[1].cumulativeBonuses[0].value = 9;
+  expect(run).toThrow(/x\/2: 源脉累计差异/);
+  nodes[1].cumulativeBonuses[0].value = 9.1;
+  nodes[0].bonuses[0].isRatio = false;
+  expect(run).toThrow(/单位异常/);
+  nodes[0].bonuses[0].isRatio = true;
+  nodes[1].id = nodes[0].id;
+  expect(run).toThrow(/重复/);
 });
 
 const batch = readBatch();

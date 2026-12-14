@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { pagesFor } from './pick-version.mjs';
+import { pulseBonuses } from '../wiki/pet-pulse.mjs';
 
 const [wiki, client, root = '.'] = process.argv.slice(2);
 if (!wiki || !client) throw Error('请指定奇波详情目录和客户端导出目录');
@@ -29,15 +30,8 @@ for (const [id, profile] of Object.entries(builds.pets)) {
   const precise = detail.petAttributeModel.preciseBaseAttributes.find(a => a.id === '7').values;
   if (attrs[8] !== '15000' || attrs[231] !== '0' || !isDeepStrictEqual(axis.levels, precise)
     || !precise.length || precise.some(x => x !== Number(attrs[7]))) throw Error(`暴击模板与等级表差异 ${id}`);
-  const sum = {};
-  for (const node of detail.petProgress.pulse.stages.flatMap(s => s.nodes)) {
-    for (const b of node.bonuses) {
-      if (b.isRatio !== ['7', '231'].includes(b.id) || !Number.isFinite(b.value)) throw Error(`源脉单位异常 ${id}/${node.id}/${b.id}`);
-      sum[b.id] = Math.round(((sum[b.id] ?? 0) + b.value) * 100) / 100;
-    }
-    if (!isDeepStrictEqual(sum, Object.fromEntries(node.cumulativeBonuses.map(b => [b.id, b.value])))) throw Error(`源脉累计差异 ${id}/${node.id}`);
-    nodes++;
-  }
+  const sum = pulseBonuses(detail);
+  nodes += detail.petProgress.pulse.stages.reduce((count, stage) => count + stage.nodes.length, 0);
   if (!isDeepStrictEqual(sum, profile.pulse)) throw Error(`源脉产物差异 ${id}`);
   if (sum[7]) critical++;
   if (sum[231]) overload++;

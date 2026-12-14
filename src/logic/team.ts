@@ -495,7 +495,16 @@ function kitOf(texts: readonly string[]): { chase: number; kit: KitFacts } {
 }
 
 /** 汇总一只奇波能提供的团队增益 */
+// 相同 Wiki 版本也可能修订源脉或因子。让每份培养数据和物种档案各有自己的缓存，
+// 旧版无培养资料的预览不与实际面板共用。数据快照只读，切换后允许整批被回收。
 const petBuffCache = new WeakMap<PetSkillData, Map<string, TeamBuff[]>>();
+const petSourceIds = new WeakMap<PetBuildData | PetProfile, number>();
+let nextSourceId = 0;
+function petSourceId(source: PetBuildData | PetProfile) {
+  let id = petSourceIds.get(source);
+  if (id === undefined) petSourceIds.set(source, id = ++nextSourceId);
+  return id;
+}
 
 export function petTeamBuffs(
   pet: PetSkillData | undefined,
@@ -506,7 +515,7 @@ export function petTeamBuffs(
   if (!pet) return [];
   let cache = petBuffCache.get(pet);
   if (!cache) petBuffCache.set(pet, cache = new Map());
-  const cacheKey = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([setup.data.version, setup.build ?? null]) : 'legacy'}`;
+  const cacheKey = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([petSourceId(setup.data), petSourceId(setup.profile), setup.build ?? null]) : 'legacy'}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
   const out: TeamBuff[] = [];

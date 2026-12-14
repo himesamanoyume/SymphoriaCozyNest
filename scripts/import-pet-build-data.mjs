@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { dropPools } from './wiki/pet-drops.mjs';
+import { pulseBonuses } from './wiki/pet-pulse.mjs';
 
 const base = 'https://promilia.wiki/content/v2';
 async function get(path) {
@@ -40,7 +41,7 @@ for (let i = 0; i < catalog.items.length; i += 6) {
       maxLevel: d.numeric?.maxLevel ?? null,
       recommended: d.petAttributeModel?.recommended ?? [],
       axes,
-      pulse: Object.fromEntries((d.petProgress?.pulse?.stages?.at(-1)?.nodes?.at(-1)?.cumulativeBonuses ?? []).map((b) => [b.id, b.value])),
+      pulse: pulseBonuses(d),
       innate: (d.petFactors?.innate ?? []).map((f) => f.id),
       suggested: (d.petFactors?.recommended ?? []).map((f) => f.id),
       drops: dropPools(d.petFactors?.randomDrops, d.id),
