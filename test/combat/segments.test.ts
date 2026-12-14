@@ -50,7 +50,7 @@ function compile(id: string, level = 12, grade = 0) {
   const skill = hero.skills.find(s => s.id === id)!;
   const text = parseSkill(skill, skill.levels.find(l => l.level === level)!.description, level);
   const native = buildSegments(heroId, id, level, text, bundle, hero.name, grade);
-  return { text, rows: mergeSegments(text, native, bundle.attrs) };
+  return { text, rows: mergeSegments(text, native, bundle, grade) };
 }
 
 it('米砂的治疗不参与伤害匹配，星决技按五次攻击结算并应用一定弦', () => {

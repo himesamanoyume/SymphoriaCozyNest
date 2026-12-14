@@ -8,7 +8,7 @@ import AxisToolbar from './AxisToolbar';
 import { findAxisPreset, listAxisPresets, saveAxisPreset } from '../stores/axisPresets';
 import { AxisGroupMenu, AxisPendingMenu, AxisTabMenu } from './AxisMenus';
 import { confirmAction } from '../ui/feedback';
-import { parseMarks } from '../logic/team';
+import { suggestedProduction } from '../combat/axisCompiler';
 import type { ParsedSkill } from '../logic/skills';
 import type { HeroSkillsMap } from '../logic/loadout';
 import {
@@ -393,12 +393,14 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
   const makeSegment = (key: string, groupId: string | null): AxisSegmentState | null => {
     const found = componentOf(key);
     if (!found) return null;
-    const sameSkill = segments.some(s => s.componentKey.startsWith(`${found.skill.id}:`));
+    const at = groupId ? segments.map(s => s.groupId).lastIndexOf(groupId) : -1;
+    const before = at < 0 ? segments : segments.slice(0, at + 1);
+    const previous = before.flatMap(s => componentOf(s.componentKey)?.component ?? []);
     return {
       id: newId(), componentKey: key,
       hits: 1,
       consume: { ...(found.component.requiredMarks ?? {}) },
-      produce: sameSkill ? {} : parseMarks(found.skill.description).produces,
+      produce: suggestedProduction(found.skill, found.component, previous),
       groupId,
     };
   };

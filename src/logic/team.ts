@@ -403,6 +403,14 @@ export function plannedCastCount(kind: string, text: string): number {
 const scaledMarks = (marks: Record<string, number>, times: number) =>
   Object.fromEntries(Object.entries(marks).map(([element, count]) => [element, count * times]));
 
+/** 仅本体可直接获得的印记。编辑器与准备计划共用；勇气之灵降临的产出另排在星决支付后。 */
+export function directMarks(id: string | undefined, text: string) {
+  const body = text.split(/【(?:星结合击|极限反击|精准防御|完美招架)】/)[0];
+  const base = id === '19900812' ? body.split('在「喵喵连击」')[0] : body;
+  const source = base.split(/[。；\n]/).filter(s => !/下次|每两次|每次|至多获得|若|蓄力段数|施放派生/.test(s)).join('。');
+  return { ...parseMarks(source).produces };
+}
+
 /** 星鸣技与星决技各用一次；已知充能次数按所选技能等级的原文。 */
 export function teammateCasts(skills: readonly { id?: string; title: string; kind?: string; levels: { level: number; description: string; cooldownSeconds?: number | null }[] }[], levels?: Readonly<Record<string, number>>): PlannedCast[] {
   return ['星鸣技', '星决技'].flatMap(kind => {
@@ -412,10 +420,7 @@ export function teammateCasts(skills: readonly { id?: string; title: string; kin
     // 枫糖的星鸣第二段需要先获得喵喵连击，准备顺序中尚未放星决或重击。
     const text = skill.id === '19900812' ? rec.description.split('在「喵喵连击」')[0] : rec.description;
     const times = plannedCastCount(kind, text);
-    // 不从未施放的其他招式、不确定的条件变体中预支印记。
-    const markText = text.split(/[。；\n]/).filter(s =>
-      !/下次|每两次|每次|至多获得|若|蓄力段数|施放派生/.test(s)).join('。');
-    return [{ id: skill.id, title: skill.title, kind, text, times, produces: scaledMarks(parseMarks(markText).produces, times), cooldown: rec.cooldownSeconds, level: rec.level }];
+    return [{ id: skill.id, title: skill.title, kind, text, times, produces: scaledMarks(directMarks(skill.id, text), times), cooldown: rec.cooldownSeconds, level: rec.level }];
   });
 }
 

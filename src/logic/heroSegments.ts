@@ -12,6 +12,7 @@
  */
 import { dataUrl, fetchJSON } from "../data/client";
 import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
+import { compileSummons } from '../combat/formulas/summons';
 import { arrowHits, contactHits, hitSequence, projectileHits, verifiedHits } from '../combat/formulas/hits';
 import type { DamageComponent, DamageType, ParsedSkill } from "./skills";
 
@@ -575,7 +576,17 @@ function bestSubset(children: DamageComponent[], indexes: number[], target: numb
  * - 正文行是该动作的合计 → 标「参考」做父行，紧跟它的真实段；
  * - 正文行在本地没有对应 → 原样保留（露米、印记超限这类机制段）。
  */
-export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: ElementAttrs): DamageComponent[] {
+export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: ElementAttrs | HeroSegmentBundle, grade = 0): DamageComponent[] {
+  const attrs = 'attrs' in data ? data.attrs : data;
+  const legacy = new Map<number, string>();
+  if (parsed.id === '10101412') {
+    segments = segments.filter(s => {
+      if (!s.owner.startsWith('480141')) return true;
+      if (s.legacyIndex !== undefined) legacy.set(s.el, `${parsed.id}:seg:${s.legacyIndex}`);
+      return false;
+    });
+  }
+  const summons = compileSummons(parsed, 'attrs' in data ? data : undefined, grade, legacy);
   const children = segments.map((segment, index) => asComponent(parsed.id, segment, index, attrs));
   // 属性结构只覆盖维基出现过的元素；其余从正文同类段落取属性，避免显示成「无」。
   const textElement = new Map<string, string>();
@@ -588,7 +599,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
   const rowFor = new Map<number, DamageComponent>();
 
   const compatible = (text: DamageComponent, child: DamageComponent) => {
-    if (text.type !== child.type || text.element !== child.element || (child.formula && text.basis !== child.basis)) return false;
+    if (summons.has(text.key) || text.type !== child.type || text.element !== child.element || (child.formula && text.basis !== child.basis)) return false;
     // 同一技能页中的独立子动作不能因倍率接近抢占彼此的元素。
     if (text.tag === '星结合击' || child.nativeAction === '星结合击') return text.tag === child.nativeAction;
     if (text.tag === '极限反击' || child.nativeAction === '极限反击') return text.tag === child.nativeAction;
@@ -626,6 +637,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
       ?? pool[0]).index;
     const child = children[exact];
     if (child.nativeElementId === 112002053) child.legacyKey = child.key;
+    if (text.secondary) {
+      Object.assign(child, { secondary: true, name: text.name, hits: text.hits, hitEvidence: text.hitEvidence,
+        label: `${text.name} · ${child.ratio}% ×${text.hits}` });
+    }
     used.add(exact);
     rowFor.set(
       row,
@@ -700,6 +715,8 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
   const out: DamageComponent[] = [];
   const staged = stagedActions(segments, parsed.description);
   parsed.damage.forEach((text, row) => {
+    const summon = summons.get(text.key);
+    if (summon) { out.push(...summon); return; }
     const rowChildren = groups.get(row);
     if (rowChildren) {
       const hits = rowChildren.map((index) => children[index].hits);

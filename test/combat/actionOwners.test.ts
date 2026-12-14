@@ -11,7 +11,7 @@ function skill(id: string, level: number) {
   const skill = hero.skills.find(s => s.id === id)!;
   const parsed = parseSkill(skill, skill.levels[level - 1].description, level);
   const native = buildSegments(id.slice(0, 6), id, level, parsed, bundle, hero.name);
-  const rows = mergeSegments(parsed, native, bundle.attrs);
+  const rows = mergeSegments(parsed, native, bundle);
   return { rows, group: (i: number) => rows.filter(d => d.block === `${id}:${i}`) };
 }
 

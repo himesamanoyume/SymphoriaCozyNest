@@ -36,6 +36,13 @@ export function scaleSupport(skillId: string, attributes: Record<string, number>
   for (const id of rule.attributes) if (attributes[id]) attributes[id] = amount + extra;
 }
 
+// 101014153/154 的 A=4167、B=1000/2000、H=500/1500 与正文的 1%/240 和六定弦吻合。
+export function coffinBonus(hero: HeroData, level: number, grade: number) {
+  const base = hero.base[Math.min(hero.base.length, Math.max(1, level)) - 1]?.['229'] ?? 0;
+  const strength = hero.grades.reduce((n, g) => n + (g.grade <= grade ? g.attributes['229'] ?? 0 : 0), base);
+  return Math.min(10, 5 + strength / 240) + (grade >= 6 ? 10 : 0);
+}
+
 // 定弦额外产出必须同时进入准备账本和来源说明。只处理默认动作里确实存在的触发。
 const extraMarks: Record<string, [number, string, number]> = {
   '10100713': [6, '地', 1], '10101021': [2, '风', 1], '10101013': [4, '光', 1],

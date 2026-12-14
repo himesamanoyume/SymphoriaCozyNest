@@ -27,7 +27,7 @@ import { AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffe
 import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
-import { scaleSupport, supportGrades, gradedCasts, supportSkillText } from '../combat/rules/support';
+import { coffinBonus, scaleSupport, supportGrades, gradedCasts, supportSkillText } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
@@ -367,6 +367,12 @@ export function collectTeamContext(
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
       if (mi === mainIndex && mainLayers.eventAxis) continue; // 产出、易伤和破架势只依照主控轴事件
       if (mi === mainIndex) mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level, true);
+      if (planned && s.id === '10101461' && supportHero) {
+        const stacks = Math.min(3, plans[mi].filter(c => c.id === '10101412' || c.id === '10101413').length);
+        mergeMods({ allElement: stacks * coffinBonus(supportHero, m.level, m.grade) }, `${tag} · ${hs.name} · ${s.title} · ${stacks}层`,
+          desc, { member: mi, sourceId: s.id, stacks });
+        continue;
+      }
       // 具名增益在配队里只生效一份：后来的同名来源不再计入属性/乘区（印记不受影响）。
       const claim = claimBuff(desc);
       // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。

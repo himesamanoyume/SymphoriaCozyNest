@@ -41,7 +41,7 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
   levels++;
   const text = parseSkill(skill, row.description, row.level);
   const segments = buildSegments(id, skill.id, row.level, text, bundle, hero.name);
-  const damage = mergeSegments(text, segments, bundle.attrs);
+  const damage = mergeSegments(text, segments, bundle);
   const key = `${hero.name}/${skill.id}@${row.level}`;
   if (new Set(damage.map(d => d.key)).size !== damage.length) problems.push(`${key} 重复组件键`);
   for (const d of damage) {

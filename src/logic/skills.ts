@@ -39,6 +39,10 @@ export interface DamageComponent {
   nativeElementId?: number;
   /** 原始元素名用于区分强化和追击变体，不能由同类技能描述推断。 */
   nativeLabel?: string;
+  /** 施放者与命中者可不同，如兰香子施放星鸣、木棺负责命中。 */
+  summon?: boolean;
+  summonCast?: boolean;
+  secondary?: boolean;
   /** 元素行改挂正文键后仍可读取旧版 seg 键，不额外创建可选行。 */
   legacyKey?: string;
   hitEvidence?: 'windows' | 'contacts' | 'label' | 'ratio' | 'description';
@@ -196,11 +200,15 @@ export function parseSkill(
     const els = elementsIn(tail);
     const isTrue = /真实伤害/.test(tail);
     const isOverload = /超限伤害/.test(tail);
-    const hits = hitsOf(prefix, tail);
+    const sourceText = sentenceAt(desc, m.index);
+    const field = skill.id === '19900813' && sourceText.includes('每秒') && /法阵内敌方/.test(sourceText);
+    const ticks = field ? /持续(\d+)秒，\s*每秒/.exec(sourceText) : null;
+    const hits = hitsOf(prefix, tail) * Number(ticks?.[1] ?? 1);
     const category = categoryAt(desc, m.index, skill.kind);
     damage.push({
       key: `${skill.id}:${idx}`,
-      name: isOverload ? `${els[0] ?? "无"}印记超限` : segmentName(desc, m.index, category),
+      name: field ? '法阵持续伤害' : isOverload ? `${els[0] ?? "无"}印记超限` : segmentName(desc, m.index, category),
+      ...(field ? { secondary: true, hitEvidence: 'description' as const } : {}),
       label: `${category} · ${ratio}%`,
       basis: basisOf(basisWord),
       ratio,
@@ -210,7 +218,7 @@ export function parseSkill(
       category: categoryAt(desc, m.index, skill.kind),
       tag: tagAt(desc, m.index),
       canCrit: !isTrue,
-      sourceText: sentenceAt(desc, m.index),
+      sourceText,
     });
     idx++;
   }

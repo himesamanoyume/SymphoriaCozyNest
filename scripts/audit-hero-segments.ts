@@ -53,7 +53,7 @@ for (const [heroId, hero] of Object.entries(skills)) {
       }
       continue;
     }
-    const merged = mergeSegments(text, found, bundle.attrs);
+    const merged = mergeSegments(text, found, bundle);
     for (const row of merged) {
       if (row.native || row.reference) continue;
       // 印记超限 / 灼烧 / 真伤 是自成一体的机制行，本来就是正文数值，不算缺口。

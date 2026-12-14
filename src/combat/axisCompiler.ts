@@ -1,6 +1,9 @@
 import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../logic/heroSegments';
+import { compileSummons } from './formulas/summons';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
-import { parseSkill, type ParsedSkill } from '../logic/skills';
+import { parseSkill, type DamageComponent, type ParsedSkill } from '../logic/skills';
+import { directMarks } from '../logic/team';
+import { actionOf, castSequence } from './engine/timeline';
 import type { AxisSegmentState } from '../logic/axis';
 
 export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
@@ -12,10 +15,26 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     const parsed = parseSkill(skill, rec.description, rec.level);
     if (bundle) {
       const segments = buildSegments(heroId, skill.id, rec.level, parsed, bundle, hero.name, grade);
-      if (segments.length) parsed.damage = mergeSegments(parsed, segments, bundle.attrs);
+      parsed.damage = mergeSegments(parsed, segments, bundle, grade);
+    } else {
+      const summons = compileSummons(parsed, undefined, grade, new Map());
+      parsed.damage = parsed.damage.flatMap(d => summons.get(d.key) ?? [d]);
     }
     return parsed.damage.length || parsed.heal.length ? [parsed] : [];
   });
+}
+
+/** 仅在编辑器新增时建议产出，不修写手填数据。子动作不能借用同页其他招式的印记。 */
+export function suggestedProduction(skill: ParsedSkill, component: DamageComponent, previous: DamageComponent[]) {
+  if (component.mark || component.markParent || component.secondary) return {};
+  if (skill.id === '10800213') return component.key === '10800213:1' ? { 冰: 1 } : {};
+  if (component.summon && !component.summonCast) return {};
+  if (skill.kind === '普攻') {
+    if (component.nativeElementId === 108002253 || component.nativeElementId === 108002238) return { 水: 1 };
+    return {};
+  }
+  if (actionOf(component) !== skill.kind || !castSequence([...previous, component])[previous.length].start) return {};
+  return directMarks(skill.id, skill.description);
 }
 
 /** 未识别的旧轴键必须保留且阻止部分求解，不能从剩余段生成貌似完整的排名。 */

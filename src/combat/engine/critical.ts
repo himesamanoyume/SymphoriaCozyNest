@@ -1,4 +1,5 @@
 import type { DamageComponent } from '../../logic/skills';
+import { isSummonHit } from '../formulas/summons';
 import { applyBonuses, type StatBundle, type StatsResult } from '../../logic/stats';
 import type { Snapshot } from './timeline';
 import type { AxisSource } from '../rules/axisEffects';
@@ -49,7 +50,7 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[]) {
     branches = [...next.values()];
   }
   function split({ component, snapshot }: HitGroup): HitGroup[] {
-    const summon = component.nativeSkillId?.startsWith('48') || component.name === '露米';
+    const summon = isSummonHit(component);
     const active = rules.map(r => !r.action || component.category === r.action);
     const chance = !summon && component.canCrit && component.type === 'normal' && active.some(Boolean)
       ? Math.max(0, Math.min(1, (snapshot.panel['7'] ?? 0) / 1e4)) : 0;

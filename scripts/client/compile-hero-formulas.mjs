@@ -15,7 +15,11 @@ const data = name => JSON.parse(readFileSync(`public/data/${name}.json`, 'utf8')
 const roster = new Set(Object.keys(data('hero-skills')));
 const local = data('hero-damage-local');
 const output = 'public/data/hero-formulas.json';
-const relevant = id => roster.has(id.slice(0, 6)) || id.startsWith('48');
+// 勇气之灵等召唤物使用独立编号。只跟随可选角色的父子关系扩展，不能导入整个怪物表。
+const tree = data('hero-skill-tree').skills;
+const children = new Set(Object.keys(local.skills).filter(id => roster.has(tree[id]?.[1]?.slice(0, 6))));
+const childElements = new Set([...children].flatMap(id => Object.values(local.skills[id]).flatMap(list => list.map(([el]) => String(el)))));
+const relevant = id => roster.has(id.slice(0, 6)) || id.startsWith('48') || children.has(id);
 const elements = {}, overrides = {}, issues = [];
 
 function* rows(stem) {
@@ -40,7 +44,7 @@ function insert(table, key, value) {
 }
 const config = new Map();
 for (const [row, el, ...cells] of rows('element-config')) {
-  if (!relevant(el)) continue;
+  if (!relevant(el) && !childElements.has(el)) continue;
   const d = Object.fromEntries(cells.filter(c => c.includes('=')).map(c => {
     const at = c.indexOf('=');
     return [c.slice(0, at), c.slice(at + 1)];

@@ -2,6 +2,7 @@ import type { prepareAxis } from '../../logic/axis';
 import type { TeamMods } from '../../logic/damage';
 import { applyBonuses, type EffectOrigin, type StatsResult, type StatBundle } from '../../logic/stats';
 import type { DamageComponent } from '../../logic/skills';
+import { isSummonHit } from '../formulas/summons';
 import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
 import { createBattle, type Trace } from './events';
 import { criticalBranches, type HitGroup } from './critical';
@@ -46,14 +47,19 @@ export function castSequence(components: readonly DamageComponent[]) {
   let cast = 0, previous = '';
   const parts = new Set<string>();
   return components.map(component => {
-    const summon = component.nativeSkillId?.startsWith('48') || component.nativeAction === '露米' || component.name === '露米';
-    if (summon || component.mark || component.markParent || component.name === '绽放') return { cast, start: false, summon };
-    const group = component.block ?? component.key;
+    const summon = isSummonHit(component);
+    if ((summon && !component.summonCast) || component.secondary || component.mark || component.markParent || component.name === '绽放') {
+      return { cast, start: false, summon };
+    }
+    const kind = actionOf(component);
+    // 同一次星鸣/星决/星携可以有不同元素的多条正文行，按技能和动作合并，不能按父行重复施放。
+    const group = ['星鸣技', '星决技', '星携技', '极限反击', '精准防御', '完美招架'].includes(kind)
+      ? `${component.key.split(':')[0]}:${kind}` : component.block ?? component.key;
     const start = previous !== group || parts.has(component.key) || component.category === '普攻';
     if (start) { cast++; parts.clear(); }
     parts.add(component.key);
     previous = group;
-    return { cast, start, summon: false };
+    return { cast, start, summon };
   });
 }
 
