@@ -90,6 +90,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   let previous = -1, previousAction = '';
   let snapshot: Omit<Snapshot, 'panel' | 'mods'>;
   const scoped = program.bonuses.some(b => b.only);
+  // 同一层数的属性包在整条轴上只读。不要在每次其他状态刷新时重建高编号稀疏属性。
+  const scaled = new Map<ActiveBonus['effect'], Map<number, StatBundle>>();
   function current(action = '') {
     if (previous === battle.revision && (!scoped || action === previousAction)) return snapshot;
     previous = battle.revision;
@@ -112,10 +114,18 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         const value = effect[kind];
         if (value) modifiers.push({ ...origin, label: `${effect.source.label} · ${count}层`, kind, value: value * multiplier, detail: effect.source.text });
       }
-      if (effect.attributes) bonuses.push({
-        ...origin, name: `${effect.source.label} · ${count}层`, detail: effect.source.text, white: false,
-        attributes: Object.fromEntries(Object.entries(effect.attributes).map(([id, amount]) => [id, amount * multiplier])),
-      });
+      if (effect.attributes) {
+        let levels = scaled.get(effect);
+        if (!levels) scaled.set(effect, levels = new Map());
+        let bundle = levels.get(count);
+        if (!bundle) {
+          bundle = { ...origin, name: `${effect.source.label} · ${count}层`, detail: effect.source.text, white: false,
+            attributes: multiplier === 1 ? effect.attributes
+              : Object.fromEntries(Object.entries(effect.attributes).map(([id, amount]) => [id, amount * multiplier])) };
+          levels.set(count, bundle);
+        }
+        bonuses.push(bundle);
+      }
     }
     snapshot = { bonuses, overloadDamage, allElement, modifiers };
     return snapshot;
@@ -173,16 +183,30 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
 }
 
 export function timelineCache(options: TimelineOptions = {}, damageOnly = false) {
-  const cache = new WeakMap<ReturnType<typeof prepareAxis>, Map<string, ReturnType<typeof compileTimeline>>>();
+  // 所有库存分支共用一个按轴行数计费的缓存，避免每份账本各自保留几十条完整时间线。
+  const ids = new WeakMap<ReturnType<typeof prepareAxis>, number>();
+  let sequence = 0, rowsHeld = 0;
+  const cache = new Map<string, ReturnType<typeof compileTimeline>>();
+  const rowBudget = 4096;
   return (plan: ReturnType<typeof prepareAxis>, stats: StatsResult, mods: TeamMods) => {
-    const byProgram = cache.get(plan) ?? new Map<string, ReturnType<typeof compileTimeline>>();
-    cache.set(plan, byProgram);
-    const key = stats.axisSources.map(s => `${s.id}:${s.level}`).join('|') + (stats.preparedGear?.key ?? '');
-    let timeline = byProgram.get(key);
-    if (!timeline) {
+    if (!ids.has(plan)) ids.set(plan, ++sequence);
+    const key = `${ids.get(plan)}:` + stats.axisSources.map(s => `${s.id}:${s.level}`).join('|') + (stats.preparedGear?.key ?? '');
+    let timeline = cache.get(key);
+    if (timeline) {
+      cache.delete(key);
+      cache.set(key, timeline);
+    } else {
       timeline = compileTimeline(plan, compileAxisEffects(stats.axisSources), options, stats.preparedGear);
-      if (byProgram.size >= 48) byProgram.clear();
-      byProgram.set(key, timeline);
+      const cost = Math.max(1, timeline.rows.length);
+      if (cost <= rowBudget) {
+        while (rowsHeld + cost > rowBudget) {
+          const [oldest, entry] = cache.entries().next().value!;
+          rowsHeld -= Math.max(1, entry.rows.length);
+          cache.delete(oldest);
+        }
+        cache.set(key, timeline);
+        rowsHeld += cost;
+      }
     }
     const snapshots = new Map<typeof timeline.final, Snapshot>();
     function resolve(state: NonNullable<typeof timeline>['final']) {

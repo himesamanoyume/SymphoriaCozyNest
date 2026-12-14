@@ -26,3 +26,23 @@ it('精简求解快照与完整面板的逐击概率、CPU 取整及 GPU 打包�
   }
   expect(replay(true)).toEqual(replay(false));
 });
+
+it('跨库存轮换时间线后重新命中原账本，不复用其他队伍的跳过行、面板或易伤', () => {
+  const hero = data.heroes.find(h => h.id === corrected.heroId)!;
+  const stats = computeStats(data, hero, { level: 100, equipment: [], favorability: 1, grade: 0 }, [], null, [], { eventAxis: true });
+  const axis = entries(corrected);
+  const full = prepareAxis(axis, { 木: 4, 风: 4 }, stats);
+  const cached = timelineCache({}, true);
+  const before = cached(full, stats, {});
+  for (let i = 0; i < 100; i++) {
+    const plan = prepareAxis(axis, { 木: i % 4, 风: 0 }, stats);
+    const rows = cached(plan, stats, { vulnerability: 25 }).rows;
+    expect(rows.filter(r => !r.length).length).toBeGreaterThan(0);
+  }
+  const changed = { ...stats, totals: { ...stats.totals, '1': 1234 } };
+  const after = cached(full, changed, { vulnerability: 15 });
+  expect(after.rows.map(r => r.length)).toEqual(before.rows.map(r => r.length));
+  expect(after.rows[0][0].snapshot.panel['1']).toBe(1234);
+  expect(after.rows[0][0].snapshot.mods.vulnerability).toBe(15);
+  expect(cached(full, stats, {})).toEqual(before);
+});

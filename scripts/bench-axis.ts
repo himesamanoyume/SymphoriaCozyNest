@@ -23,7 +23,19 @@ for (const axis of [sample.slice(0, 2), sample, Array(10).fill(sample).flat()]) 
   for (let i = 0; i < 100; i++) evaluateAxis(axis, panel.totals, 100, () => target, {}, { 风: 4, 木: 4 });
   console.log('100 次裸轴', axis.length, '行', Math.round(performance.now() - start), 'ms');
 }
+// node --expose-gc ... scripts/bench-axis.ts --memory：在大阶段边界测回收后的存活堆，不能用该模式比较耗时。
+const memory = process.argv.includes('--memory');
+if (memory && !globalThis.gc) throw Error('分段测量存活堆需要用 node --expose-gc 启动');
+function sampleMemory(phase: string) {
+  if (!memory) return;
+  const before = process.memoryUsage().heapUsed;
+  globalThis.gc?.();
+  const { heapUsed, rss, external } = process.memoryUsage();
+  const mib = (bytes: number) => Math.round(bytes / 1024 / 1024);
+  console.log(phase, { beforeMiB: mib(before), heapMiB: mib(heapUsed), rssMiB: mib(rss), externalMiB: mib(external) });
+}
 for (const share of [original, corrected]) {
+  sampleMemory('开始');
   const start = performance.now();
   const axis = entries(share);
   const component = axis[0].component;
@@ -32,7 +44,9 @@ for (const share of [original, corrected]) {
     petMap, petBuildData, soulData,
     component, axis, axisEnemyElements: enemyElements(enemy), target,
     backend: 'cpu', passes: 2, beamWidth: 28, refinePets: 4,
+    onProgress: memory ? sampleMemory : undefined,
   });
+  sampleMemory('返回结果后');
   console.log(JSON.stringify({
     axis: share === original ? 'original' : 'corrected', ms: Math.round(performance.now() - start),
     peakMiB: Math.round(resourceUsage().maxRSS / 1024), evaluated: out.evaluated,
