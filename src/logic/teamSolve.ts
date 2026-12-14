@@ -759,6 +759,11 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const key = signature(members);
     const prev = pool.get(key);
     if (!prev || compare(result, prev.result) > 0) pool.set(key, { team: members.map((m) => ({ ...m })), result });
+    // 每条完整候选的评分不依赖后续候选；低于当前第 50 名的结果无需保留整份面板。
+    if (pool.size >= SOLUTION_KEEP * 2) {
+      const ordered = [...pool.entries()].sort((a, b) => compare(b[1].result, a[1].result));
+      for (const [drop] of ordered.slice(SOLUTION_KEEP)) pool.delete(drop);
+    }
   };
   const techniqueScore = (id: string, build: PetBuild | undefined) => {
     if (!input.petBuildData) return 0;
@@ -932,7 +937,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   /** 一批候选：CPU 准备 → 一次批量伤害求值 → 逐个收尾 */
   const evalMany = async (trials: TeamMemberState[][]): Promise<EvalResult[]> => {
     // 每段不再共用静态面板；限制同时存活的快照，避免四件套大批次撑爆长轴内存。
-    const batchSize = Math.max(1, Math.min(512, Math.floor(16384 / (axis?.length || 1))));
+    const batchSize = Math.max(1, Math.min(128, Math.floor(4096 / (axis?.length || 1))));
     if (trials.length > batchSize) {
       const results: EvalResult[] = [];
       for (let i = 0; i < trials.length; i += batchSize) {

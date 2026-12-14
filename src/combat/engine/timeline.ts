@@ -136,7 +136,7 @@ export function timelineCache(options: TimelineOptions = {}) {
     let timeline = byProgram.get(key);
     if (!timeline) {
       timeline = compileTimeline(plan, compileAxisEffects(stats.axisSources), options);
-      if (byProgram.size >= 256) byProgram.clear();
+      if (byProgram.size >= 48) byProgram.clear();
       byProgram.set(key, timeline);
     }
     const snapshots = new Map<typeof timeline.final, Snapshot>();
