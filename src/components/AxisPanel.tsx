@@ -385,7 +385,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
   };
   const options = useMemo(() => parsed.flatMap(skill => skill.damage.filter(component => !component.reference).map(component => ({
     value: component.key,
-    label: `${skill.title} · ${component.name} ${component.ratio}%${component.hits > 1 ? ` ×${component.hits}` : ""}`,
+    label: component.castOnly ? `${skill.title} · ${component.name}` : `${skill.title} · ${component.name} ${component.ratio}%${component.hits > 1 ? ` ×${component.hits}` : ""}`,
     icon: heroSkills?.skills.find(s => s.id === skill.id)?.icon ?? null,
     hint: `${typeName(component.type)} · ${component.element}`,
     keywords: `${skill.title} ${component.name} ${component.category} ${component.element}`,

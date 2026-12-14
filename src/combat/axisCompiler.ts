@@ -1,6 +1,7 @@
 import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../logic/heroSegments';
 import { compileSummons } from './formulas/summons';
 import { compileHealing } from './formulas/healing';
+import { compileMaple } from './rules/maple';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
 import { parseSkill, type DamageComponent, type ParsedSkill } from '../logic/skills';
 import { directMarks } from '../logic/team';
@@ -42,6 +43,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     }
     return parsed.damage.length || parsed.heal.length ? [parsed] : [];
   });
+  if (heroId === '199008') compileMaple(compiled, grade, bundle?.formulas);
   // 精准防御反击也能叠绽放。跨技能引用普攻所选等级的木伤本体，不能拿星携等级代替。
   if (heroId === '107001') {
     const bloom = compiled.find(s => s.id === '10700101')?.damage.find(d => d.nativeElementId === 107001285);
@@ -55,6 +57,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
 /** 仅在编辑器新增时建议产出，不修写手填数据。子动作不能借用同页其他招式的印记。 */
 export function suggestedProduction(skill: ParsedSkill, component: DamageComponent, previous: DamageComponent[]) {
   if (component.mark || component.markParent || component.secondary) return {};
+  if (skill.id === '19900812') return actionOf(component) === '星鸣技' ? { 光: 1 } : {};
   if (skill.id === '10800213') return component.key === '10800213:1' ? { 冰: 1 } : {};
   if (component.summon && !component.summonCast) return {};
   if (skill.kind === '普攻') {

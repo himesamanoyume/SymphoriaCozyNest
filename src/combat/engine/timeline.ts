@@ -54,8 +54,8 @@ export function castSequence(components: readonly DamageComponent[]) {
     }
     const kind = actionOf(component);
     // 同一次星鸣/星决/星携可以有不同元素的多条正文行，按技能和动作合并，不能按父行重复施放。
-    const group = ['星鸣技', '星决技', '星携技', '极限反击', '精准防御', '完美招架'].includes(kind)
-      ? `${component.key.split(':')[0]}:${kind}` : component.castGroup ?? component.block ?? component.key;
+    const group = component.castGroup ?? (['星鸣技', '星决技', '星携技', '极限反击', '精准防御', '完美招架'].includes(kind)
+      ? `${component.key.split(':')[0]}:${kind}` : component.block ?? component.key);
     const start = previous !== group || parts.has(component.key) || (kind === '普攻' && !component.castGroup);
     if (start) { cast++; parts.clear(); }
     parts.add(component.key);

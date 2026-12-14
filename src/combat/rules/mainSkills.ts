@@ -156,7 +156,18 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
       case '19900161': grant({ kind: 'hit', skill: '19900112', action: '星鸣技', damageType: 'normal' }, { vulnerability: grade >= 4 ? 20 : 10 }, 24); break;
       case '19900113': if (grade >= 6) grant(cast, { allElement: 15 }, 24); break;
       case '19900361': if (grade >= 6) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 1001: 500 } }, 24, 3); break;
+      case '19900812':
+        grant({ ...cast, action: '星鸣技' }, { attributes: { 1001: 500 } }, 24);
+        grant({ kind: 'comboFollow' }, { attributes: { 21: 500 } }, 24);
+        if (grade >= 6) grant({ ...cast, action: '星鸣技' }, { attributes: { 1229: 600 } }, 20, 2);
+        break;
       case '19900813': grant(cast, { attributes: { 1229: 600 } }, 10); break;
+      case '19900822': if (grade >= 4) grant({ ...hit, action: '星携技' }, { vulnerabilityElement: { 光: 8 } }, 24); break;
+      case '19900861':
+        grant([{ kind: 'comboCast' }, { kind: 'comboFollow' }], { attributes: { 59: 600, 55: 600 } }, 24, 3);
+        // 二定弦暂按枫糖自身基础攻击的8%估算，不递归放大加成。
+        if (grade >= 2) grant([{ kind: 'combo' }, { kind: 'comboCast' }], { attributes: { 1001: 800 } }, 24);
+        break;
     }
     if (id.endsWith('13') && row.description.includes('「趁胜追击」')) {
       grant([spend, { kind: 'spend', skill: `${hero.id}01` }], { breakNonOverload: 10 }, undefined, 6, 'event');
@@ -166,4 +177,4 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
 }
 
 /** 已由事件接管的自身效果不能再由预览文本预付。 */
-export const dynamicSelfSkills = new Set(['10100361', '10100861', '10101061', '10300261', '10700161', '10800113', '10800161', '10800313', '10800361', '10900161', '10900261']);
+export const dynamicSelfSkills = new Set(['10100361', '10100861', '10101061', '10300261', '10700161', '10800113', '10800161', '10800313', '10800361', '10900161', '10900261', '19900812', '19900813', '19900861']);

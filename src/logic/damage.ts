@@ -255,7 +255,7 @@ export function damageScalars(
   mods: TeamMods = EMPTY_MODS
 ): DamageScalars {
   const base = basisValue(totals, component.basis);
-  const hits = Math.max(1, component.hits);
+  const hits = component.castOnly ? 0 : Math.max(1, component.hits);
   // 单段基础伤害（先乘倍率，不除段数）
   const perHitBase = (base * component.ratio) / 100;
 

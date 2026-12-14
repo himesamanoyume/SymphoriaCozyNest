@@ -614,7 +614,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       child.hits = count;
       child.hitEvidence = 'contacts';
     }
-    if (parsed.id === '10900101' && child.category === '普攻') child.castGroup = owner;
+    if (['10900101', '19900801'].includes(parsed.id) && child.category === '普攻') child.castGroup = owner;
     if (parsed.id === '10101001' && child.category === '普攻') {
       const enhanced = bondedChain.includes(el);
       child.castGroup = `${owner}:${enhanced ? '结缘' : '普通'}`;
@@ -747,11 +747,12 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         return;
       }
     }
-    if (parsed.id === '10900101' && text.category === '普攻') {
-      // 末音五段各自有风、雷两条轨道。原生名称的 hit 编号并非完整窗口数。
+    if (['10900101', '19900801'].includes(parsed.id) && text.category === '普攻') {
+      // 末音风雷、枫糖不同动作的原生 hit 编号并非完整窗口数。
       const block = candidates.filter(i => children[i].hitEvidence === 'contacts');
+      if (parsed.id === '19900801') block.sort((a, b) => children[a].nativeElementId! - children[b].nativeElementId!);
       const sum = block.reduce((n, i) => n + children[i].ratio * children[i].hits, 0);
-      if (Math.abs(sum - text.ratio) > 0.501) throw Error(`末音普攻${text.element}轨道与正文不符 Lv${parsed.level}`);
+      if (Math.abs(sum - text.ratio) > 0.501) throw Error(`${parsed.id}普攻${text.element}轨道与正文不符 Lv${parsed.level}`);
       block.forEach(i => used.add(i));
       groups.set(row, block);
       return;

@@ -311,7 +311,7 @@ export function evaluateAxis(
     const parts = timeline?.rows[index].map(({ component: part, snapshot, probability }) => ({
       snapshot, probability, result: computeDamage(part, snapshot.panel, level, targetFor(part.element), snapshot.mods),
     }));
-    const perTarget = row.skipped ? 0 : parts ? Math.round(parts.reduce((sum, part) => sum + part.result.expected * part.probability, 0))
+    const perTarget = row.skipped || component.castOnly ? 0 : parts ? Math.round(parts.reduce((sum, part) => sum + part.result.expected * part.probability, 0))
       : damageOf ? damageOf({ ...entries[row.parent], component, hits: row.targets }, index)
       : computeDamage(component, totals, level, targetFor(component.element), mods).expected;
     const damage = perTarget * row.targets;

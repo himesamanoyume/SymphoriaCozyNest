@@ -59,6 +59,7 @@ export { critInfo };
 
 /** 把「取整前的单段伤害」收尾成 computeDamage().expected。 */
 export function expectedFromDmg(component: DamageComponent, panel: Record<string, number>, dmg: number): number {
+  if (component.castOnly) return 0;
   const hits = Math.max(1, component.hits);
   const { chance: critChance, mul: critMul } = critInfo(component, panel);
   const normal = roundHalfUp(dmg) * hits;

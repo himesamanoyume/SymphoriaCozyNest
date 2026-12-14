@@ -47,6 +47,10 @@ export interface DamageComponent {
   summon?: boolean;
   summonCast?: boolean;
   secondary?: boolean;
+  /** 仅施放，不伪造命中或最低一点伤害。 */
+  castOnly?: boolean;
+  /** 枫糖连击：按普攻所选档和二定弦的独立子动作取值。 */
+  combo?: { hit: DamageComponent; burst?: DamageComponent };
   /** 元素行改挂正文键后仍可读取旧版 seg 键，不额外创建可选行。 */
   legacyKey?: string;
   hitEvidence?: 'windows' | 'contacts' | 'label' | 'ratio' | 'description';
