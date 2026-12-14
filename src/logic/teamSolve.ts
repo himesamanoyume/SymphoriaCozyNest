@@ -1020,6 +1020,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   // 需要在上下文键里包含件数。按引用区分队友、灵子、奇波培养方案和资源分支。
   const mainElements = heroDamageElements(heroSkills[hero.id]);
   const damageElements = new Map([[hero.id, mainElements]]);
+  // 只换装备时常会遇到相同队伍、培养与资源分支。主控奇波不吃这部分装备属性。
+  const openingScores = new Map<string, number>();
   const contextCache = new Map<string, TeamContext>();
   const refIds = new WeakMap<object, number>();
   let sequence = 0;
@@ -1030,38 +1032,60 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   };
   const teamSetIds = new Set(data.equipment.filter(eq => eq.set?.effects.some(effect =>
     !AXIS_SETS.has(effect.id) && /受治疗角色|友方|队伍|全队|全体|主控|搭档|出击角色/.test(effect.description))).map(eq => eq.id));
-  const prepareEval = (t: TeamMemberState[], support?: SupportPlan, full = false): EvalPlan => {
+  const contextFor = (t: TeamMemberState[], support?: SupportPlan) => {
     const m = t[mainIndex];
     const cacheKey = axis ? [refId(support), m.pet, refId(m.petBuild), refId(m.soul),
       ...slots.map(i => refId(t[i])), ...m.equipment.filter(e => e && teamSetIds.has(e.id)).map(e => e!.id)].join('|') : '';
     const main = axis && support ? mainFor(axis, support) : undefined;
     const facts = main?.facts ?? mainLayers;
-    const mainBuffs = main?.mainBuffs;
     let ctx = contextCache.get(cacheKey);
     if (!ctx) {
       ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, facts, battleState, support, damageElements);
       if (contextCache.size >= 256) contextCache.clear();
       if (axis) contextCache.set(cacheKey, ctx);
     }
-    const stats = computeStats(
-      data,
-      hero,
-      { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul },
-      mainBuffs ? [...ctx.bundles, ...mainBuffs.bundles] : ctx.bundles,
-      input.soulData,
-      mainElements,
-      { ...facts, ...battleState, eventAxis: !!axis },
-      ctx.preparedGear,
-      !!axis && !full,
-    );
+    return { cacheKey, main, facts, ctx };
+  };
+  // 资源分支不同不等于常驻面板不同。只在本次求解内共享相同主控配装、行动事实和有序属性包。
+  // 装备事件仍按各自准备状态和库存重放，绝不缓存动作分数。
+  const statCache = new Map<string, StatsResult>();
+  const panelKeys = new WeakMap<TeamContext, string>();
+  const prepareEval = (t: TeamMemberState[], support?: SupportPlan, full = false): EvalPlan => {
+    const context = contextFor(t, support);
+    const m = t[mainIndex];
+    const { cacheKey, main, facts, ctx } = context;
+    const mainBuffs = main?.mainBuffs;
+    let key = '';
+    if (axis && !full) {
+      let panel = panelKeys.get(ctx);
+      if (!panel) {
+        const shared = ctx.preparedGear?.shared;
+        panel = JSON.stringify([facts, ctx.bundles.map(b => b.attributes), shared?.id, shared?.level]);
+        panelKeys.set(ctx, panel);
+      }
+      key = `${refId(m.equipment)}:${refId(m.soul)}:${panel}`;
+    }
+    let stats = statCache.get(key);
+    if (!stats) {
+      stats = computeStats(data, hero, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul },
+        mainBuffs ? [...ctx.bundles, ...mainBuffs.bundles] : ctx.bundles, input.soulData, mainElements,
+        { ...facts, ...battleState, eventAxis: !!axis }, ctx.preparedGear, !!axis && !full);
+      if (statCache.size >= 256) statCache.clear();
+      if (key) statCache.set(key, stats);
+    } else if (stats.preparedGear !== ctx.preparedGear) stats = { ...stats, preparedGear: ctx.preparedGear };
     const mods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), mainBuffs?.mods);
     const requests: DamageRequest[] = [];
 
     // 1. 输出轴：每段一次伤害，轴内记账仍在 JS（按批内顺序取回期望伤害）。
     if (main) {
       const { axisResult } = main;
-      const petDamage = m.pet ? techniqueScore(m.pet, m.petBuild,
-        { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid }) : 0;
+      let petDamage = openingScores.get(cacheKey);
+      if (petDamage === undefined) {
+        petDamage = m.pet ? techniqueScore(m.pet, m.petBuild,
+          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid }) : 0;
+        if (openingScores.size >= 512) openingScores.clear();
+        openingScores.set(cacheKey, petDamage);
+      }
       const timeline = (m.pet ? timelineWithPet : timelineFor)(axisResult, stats, mods);
       for (const group of timeline.rows) for (const { component, snapshot } of group) {
         requests.push({ component, panel: snapshot.panel, heroLevel: m.level,
