@@ -1,5 +1,5 @@
 import type { FormRule } from '../engine/heroActions';
-import { actionOf, type castSequence } from '../engine/timeline';
+import { actionOf, type castSequence } from '../engine/casts';
 import type { DamageComponent } from '../../logic/skills';
 
 type Form = 2 | 3;
@@ -27,6 +27,10 @@ const abby: Chain = {
   payment: () => 3,
   payable: d => d.key === '10700301:3',
 };
+/** 第二型两条互斥的75%轨道只保留一条，第三型缺少完整帧窗，沿用满蓄正文。 */
+export function jessieFullHit(d: DamageComponent) {
+  return d.hits > 0 && (d.nativeElementId === 112001263 || d.key === '11200101:2' || d.key === '11200101:4');
+}
 const jessie: Chain = {
   hero: '112001',
   next(d, grade) {
@@ -42,8 +46,7 @@ const jessie: Chain = {
     if (key === '11200101:4' || key === '11200101:5') return 3;
   },
   payment: d => d.key.includes(':cost:2:') ? 3 : 2,
-  // 第二型的75%终结有两种同倍率轨道，不以提前释放的命中替代。第三型暂按完整正文行。
-  payable: d => d.nativeElementId === 112001263 || d.key === '11200101:2' || d.key === '11200101:4',
+  payable: jessieFullHit,
 };
 
 /** v1 可以单独记录某一命中组。只要求对应的前置动作，不把没填的连段补成伤害。 */

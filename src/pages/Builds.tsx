@@ -549,7 +549,7 @@ export default function Builds() {
 
   const mainPet = team[active];
   const mainPetSkill = mainPet.pet ? petMap[mainPet.pet] : undefined;
-  const { technique, energy, shields, healing } = evaluation;
+  const { technique, energy, shields, healing, echo } = evaluation;
   const techniqueTitle = `${mainPetSkill?.name} · ${technique.parts[0]?.component.name}`;
 
   const petDamageDeltas = team.map((m, mi) => {
@@ -1014,8 +1014,10 @@ export default function Builds() {
             </div>
             {ctx.markSources.length > 0 && (
               <ul className="mark-sources" aria-label="印记来源与冷却">
-                {ctx.markSources.map(({ label, produces, cooldown, detail, skillLevel }, i) => {
+                {ctx.markSources.map(({ label, produces, cooldown, detail, skillLevel, echoMember }, i) => {
                   const [seat, owner, ...skill] = label.split(" · ");
+                  const timing = echoMember === undefined ? undefined : echo.skills.find(s => s.member === echoMember);
+                  const seconds = timing?.seconds ?? cooldown;
                   return (
                     <li key={`${label}:${i}`}>
                       <span className="mark-source-name">
@@ -1031,7 +1033,7 @@ export default function Builds() {
                             {el} <b>×{count}</b>
                           </span>
                         ))}
-                        <span className="combat-label">{cooldown && cooldown > 0 ? `冷却 ${cooldown} 秒` : "未列冷却"}</span>
+                        <span className="combat-label">{seconds && seconds > 0 ? `冷却 ${seconds} 秒` : "未列冷却"}</span>
                       </span>
                     </li>
                   );
@@ -1055,6 +1057,22 @@ export default function Builds() {
                 const targets = s.targets.map(i => heroName(team[i].heroId)).join('、');
                 return `${timing} · ${heroName(team[s.source].heroId)}：${s.detail}。${targets}各获得 ${s.amount} 点，按${heroName(team[s.active].heroId)}在场估算。`;
               }).join('\n')}>角色与装备护盾</Term>：记录 {shields.length} 次授予，按单次理论值展示，不累加为剩余盾量或伤害。</p>}
+              {(echo.skills.length > 0 || echo.changes.length > 0) && <p className="muted"><Term tip={[
+                ...echo.skills.map(s => {
+                  const base = s.base === s.duration ? `基础 ${s.base}` : `基础 ${s.base}，触发后续攻击改为 ${s.duration}`;
+                  const reductions = [s.panelBp && `面板 ${s.panelBp / 100}%`, s.gradeBp && `定弦 ${s.gradeBp / 100}%`].filter(Boolean);
+                  const follow = s.follows ? `，另接第二段 ${s.follows} 次` : '';
+                  const extra = s.unproven.length ? `第 ${s.unproven.join('、')} 行需要额外充能或等待，间隔待核。` : '';
+                  return `${heroName(team[s.member].heroId)} · 星鸣 Lv${s.level}：${base} 秒${reductions.length ? `，${reductions.join(' + ')} 缩减后约 ${s.seconds} 秒` : ''}。初始按 ${s.charges} 次充能估算，施放 ${s.casts} 次${follow}。${extra}`;
+                }),
+                ...echo.changes.map(c => {
+                  const targets = c.targets.map(i => heroName(team[i].heroId)).join('、');
+                  const effect = c.change === 'refresh' ? '刷新（恢复几次充能待核）' : `减少 ${c.change} 秒`;
+                  const limit = c.lockout ? `，${c.lockout} 秒内限一次` : '';
+                  return `${c.row ? `第 ${c.row} 行` : '准备期'} · ${c.reason}：${effect}${limit}。${c.uncertain ? '间隔未知，不重复计入。' : targets ? `此前已施放：${targets}，实际剩余时间未知。` : '此前无已记录的冷却，不留给后续施放。'}`;
+                }),
+                '百分比缩减暂按加算。没有时间戳，不能确认剩余冷却和充能恢复；不增删动作，不影响排名。',
+              ].join('\n')}>星鸣冷却</Term>：{echo.skills.some(s => s.unproven.length) ? '有施放超出初始充能，间隔待核。' : '按已录入动作核对，不额外补放。'}</p>}
               {energy.supports.length > 0 && <p className="muted"><Term tip={energy.supports.map(s =>
                 `${heroName(s.heroId)}：消耗 ${s.cost}，已知恢复 ${s.knownRecovery}，最大前缀缺口 ${s.uncovered}。\n${s.events.map(e => `${e.reason} ${e.amount > 0 ? '+' : ''}${e.amount}`).join('、')}${s.uncertain.length ? `。待确认：${s.uncertain.join('、')}` : ''}`
               ).join('\n')}>队友星决蓄能</Term>：准备按队友可施放星决估算，分角色记账，不与主控共用蓄能。</p>}

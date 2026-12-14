@@ -10,6 +10,7 @@ import { criticalRules } from '../rules/gear';
 import { strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/supportGear';
 import { healsAfterHit, immediateHeals } from '../formulas/healing';
 import { willProgram } from '../rules/will';
+import { jessieFullHit } from '../rules/derivedHeavy';
 
 export interface Snapshot {
   panel: Record<string, number>;
@@ -197,6 +198,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     // 只认有原生标识的末击。玩家把轴截在中间段，不能据此判定最后一击命中。
     if (!row.skipped && component.type === 'normal' && !summon) {
+      if (skill === '11200101' && jessieFullHit(component)) battle.dispatch({ kind: 'fullCharge', actor, skill, cast, action });
       if (component.nativeElementId === 108002238 || component.nativeElementId === 108002253) {
         battle.dispatch({ kind: 'waterSpirit', actor, skill, cast, action });
       }

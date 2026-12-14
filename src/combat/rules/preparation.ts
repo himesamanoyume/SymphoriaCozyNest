@@ -175,7 +175,7 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
     }
     if (steps[index - 1]?.extension === 'enhanceEcho' && step.skill === '10100712') return [{ ...found, produces: { 地: 2 } }];
     if (step.copy) return [{ ...found, produces: step.gained }];
-    if (step.extension === 'mapleFollow') return [{ ...found, title: `${found.title} · 第二段`, times: 1,
+    if (step.extension === 'mapleFollow') return [{ ...found, title: `${found.title} · 第二段`, times: 1, cooldown: null,
       produces: { 光: 1 }, text: '星鸣技第二段攻击，全队伤害提高5%，获得1枚光印记。' }];
     return [found];
   });

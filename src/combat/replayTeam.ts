@@ -1,5 +1,6 @@
 import { axisFacts, mainLedger, withReceipts } from './engine/axisFacts';
 import { energyReport } from './engine/energy';
+import { echoReport } from './engine/echo';
 import { shieldReport } from './engine/shields';
 import { partyPanels } from './engine/partyPanels';
 import { healingReport } from './engine/healing';
@@ -64,6 +65,7 @@ export function teamReplay(input: ReplayInput) {
     }
     const panels = partyPanels(input, members, best.stats);
     return { ...best, energy: energyReport(input, members, best.ctx.support, best.axisResult),
+      echo: echoReport(input, panels, best.ctx.support, best.axisResult),
       shields: shieldReport(panels, best.ctx.support, best.axisResult),
       healing: healingReport(input, panels, best.ctx.support, best.axisResult) };
   };

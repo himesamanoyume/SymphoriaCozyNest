@@ -241,6 +241,10 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
           label: `主控 · ${hero.name} · ${second.name}`, text: `${second.description} 按护盾尚未被打破估算。` } });
         break;
       }
+      case '11200101':
+        // 「怪力」来自满蓄命中，不要求超限实付。两种重击共享同一状态，不能提高伤害或替代破架势。
+        grant({ kind: 'fullCharge', skill: id }, { attributes: { 222: pct(/使全队架势破坏效率提高([\d.]+)%/) * 100 } }, 12);
+        break;
       case '11200121':
         if (grade >= 1) grant({ ...cast, action: '星携技' }, { attributes: { 222: 2000 } }, 15);
         if (grade >= 2) grant([{ kind: 'cast', action: '星携技' }, { kind: 'cast', action: '完美招架' },

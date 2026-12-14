@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { clientVersion, pickVersion } from './pick-version.mjs';
 import { readBatch, inspectBatch, diffBatch } from './combat-data.mjs';
 import { ruleSources, ruleLock, ruleChanges } from './rule-sources.mjs';
+import { checkSkillCosts, skillCostRows } from './skill-costs.mjs';
 
 const [input, game, wanted] = process.argv.slice(2);
 if (!input || !game) throw Error('请指定导出目录、客户端游戏版本和可选的导出批次');
@@ -25,7 +26,7 @@ for (const name of ['hero-damage', 'form-tracks', 'pet-tracks']) {
   copyFileSync(path, join(stage, path));
 }
 function run(script, ...args) {
-  execFileSync(process.execPath, [resolve('scripts/client', `${script}.mjs`), ...args], { cwd: stage, env, stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync(process.execPath, [resolve('scripts/client', `${script}.mjs`), ...args], { cwd: stage, env, windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });
 }
 run('build-hero-damage-local', dir, 'public/data/hero-damage-local.json', version);
 run('build-hero-skill-tree', dir, 'public/data/hero-skill-tree.json', 'public/data/hero-damage-local.json', version);
@@ -38,7 +39,10 @@ const next = readBatch(stage);
 const { manifest, errors } = inspectBatch(next);
 const changes = diffBatch(readBatch(), next);
 const rules = ruleChanges(JSON.parse(readFileSync('scripts/client/rules.lock.json', 'utf8')), ruleLock(ruleSources(next)));
-writeFileSync(join(stage, 'review.json'), JSON.stringify({ manifest, errors, changes, rules }, null, 2), 'utf8');
+const costs = checkSkillCosts(next['hero-skills'], skillCostRows(dir, version));
+errors.push(...costs.errors);
+writeFileSync(join(stage, 'review.json'), JSON.stringify({ manifest, errors, changes, rules, costs }, null, 2), 'utf8');
+console.log(`主动技能（含星临者双外观）：星鸣 ${costs.counts.echo}、星决 ${costs.counts.ultimate}、星携 ${costs.counts.carry} 档；星携冷却口径不同 ${costs.carryDifferences.length} 档，单列待核`);
 console.log(`需复核规则 ${rules.length} 档；候选指纹 ${manifest.batch}`);
 for (const rule of rules.slice(0, 20)) console.log(rule.key, rule.kind);
 console.log(`批次 ${version} · 游戏 ${game} · 交叉校验错误 ${errors.length} · 变更 ${changes.length} 项`);

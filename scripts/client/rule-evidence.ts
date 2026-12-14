@@ -40,6 +40,16 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if ((kind === 'skill' && ['10800212', '10900112'].includes(id) || kind === 'grade' && id === '101003' && level === '2')
       && clause.includes('星鸣技可充能2次')) return record('操作假设', '支援按两次充能均可用分次施放，不追加冷却刷新次数', ['gradedCasts']);
+    if (kind === 'skill' && id === '10700112' && clause.includes('冷却时间增加到18秒')) {
+      return record('操作假设', '基础3秒，记录星鸣本体攻击才按18秒估算，露米、合击及实付超限不重复计施放', ['echoReport']);
+    }
+    if (kind === 'skill' && id === '11200101' && clause.includes('「怪力」')) {
+      return record('操作假设', '第二型按满蓄终结元素、第三型按完整正文行命中后生效，提前释放无效；只提高架势破坏效率', ['jessieFullHit', 'mainSkillProgram']);
+    }
+    if ((kind === 'skill' && ['10100701', '10800561', '10900113', '11200161'].includes(id)
+      || kind === 'grade' && ['107003', '109002', '112002', '199003'].includes(id)) && clause.includes('星鸣技冷却时间')) {
+      return record('操作假设', '按已执行动作登记星鸣冷却调整，限次无时间戳只计首次，不推断额外充能或实际剩余时间', ['echoReport']);
+    }
     if (kind === 'grade' && id === '108001' && level === '1' && clause.includes('生命值上限80%')) {
       return record('操作假设', '已有生命值高开关按整轴满足80%门槛估算，攻击力提高12%，不并入基础值', ['computeStats:highHealth']);
     }

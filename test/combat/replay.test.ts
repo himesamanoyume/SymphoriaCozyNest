@@ -85,6 +85,8 @@ it('同一套配装按准备策略复算，CPU 逐段、奇波、批量求解与
   expect(first.technique.total).toBe(noHeavy.technique.total);
   expect(first.opening).toEqual(noHeavy.opening);
   expect(first.axisResult.rows).toHaveLength(53);
+  expect(out.echo).toEqual(first.echo);
+  expect(first.echo.skills.map(s => s.member)).toEqual([1, 2]);
   expect(out.energy).toEqual(first.energy);
   expect(first.energy).toMatchObject({ casts: 1, cost: 100, knownRecovery: 4, uncovered: 96 });
   expect(first.energy.supports).toHaveLength(2);

@@ -31,6 +31,8 @@ import { AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffe
 import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
+import { echoReport, type EchoReport } from '../combat/engine/echo';
+import { partyPanels } from '../combat/engine/partyPanels';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { inheritedWill } from '../combat/rules/will';
 import { inheritedCombo } from '../combat/rules/maple';
@@ -89,6 +91,8 @@ type TeamHeroSkills = Record<string, {
 
 interface MarkSource {
   fromMainSkill: boolean;
+  /** 展示同一支援角色的星鸣冷却，不从显示名反查角色。 */
+  echoMember?: number;
   label: string;
   produces: Record<string, number>;
   cooldown?: number | null;
@@ -339,11 +343,12 @@ export function collectTeamContext(
       modEntries.push({ ...origin, label, kind: "vulnerability", element, value, detail });
     }
   };
-  const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>, skillLevel?: number, fromMainSkill = false) => {
+  const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>, skillLevel?: number,
+    fromMainSkill = false, echoMember?: number) => {
     const produces = explicit ?? parseMarks(detail).produces;
     if (!Object.keys(produces).length) return;
     for (const [el, n] of Object.entries(produces)) marks[el] = (marks[el] || 0) + n;
-    markSources.push({ label, produces, cooldown, detail, skillLevel, fromMainSkill });
+    markSources.push({ label, produces, cooldown, detail, skillLevel, fromMainSkill, echoMember });
   };
 
   for (const [mi, m] of team.entries()) {
@@ -375,7 +380,8 @@ export function collectTeamContext(
     const levels = skillSelections[m.heroId];
     const memberLayers = memberLayerInputs[mi];
     for (const cast of plans[mi]) {
-      mergeMarks(cast.text, `${tag} · ${hs.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
+      mergeMarks(cast.text, `${tag} · ${hs.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level, false,
+        cast.kind === '星鸣技' && cast.cooldown ? mi : undefined);
     }
     for (const step of support?.steps ?? []) if (step.member === mi && step.derived?.skill === '10700104') {
       mergeMarks('四定弦：星决消耗风印记后获得1枚木印记，随后派生超限消耗1枚木印记。',
@@ -838,6 +844,8 @@ export interface TeamSolveOutput {
   team: TeamMemberState[];
   /** 仅对获选分支重放已知蓄能收支，独立于印记满足率。 */
   energy?: EnergyReport;
+  /** 只复核首名，不从估算冷却倒推额外施放。 */
+  echo?: EchoReport;
   /** 单段期望或综合比较分；综合分不等于 DPS。 */
   score: number;
   heroScore: number;
@@ -1686,10 +1694,11 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const summary = batcher.summary();
   console.info(`[求解] ${summary}`);
   report(summary);
-  const energy = axis && final.support ? energyReport(input, winner, final.support, mainFor(axis, final.support).axisResult) : undefined;
+  const ledger = axis && final.support ? mainFor(axis, final.support).axisResult : undefined;
   return {
     team: winner,
-    energy,
+    energy: ledger && energyReport(input, winner, final.support, ledger),
+    echo: ledger && echoReport(input, partyPanels(input, winner, final.stats), final.support, ledger),
     score: final.score,
     heroScore: final.heroScore,
     petScore: final.petScore,

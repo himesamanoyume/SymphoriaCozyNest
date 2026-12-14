@@ -1,0 +1,104 @@
+import type { AxisLedgerRow } from '../../logic/axis';
+import { selectedSkillLevel } from '../../logic/loadout';
+import type { TeamSolveInput } from '../../logic/teamSolve';
+import type { SupportPlan } from '../optimizer/supportPlan';
+import { jessieFullHit } from '../rules/derivedHeavy';
+import { echoCharges } from '../rules/support';
+import { actionOf, castSequence } from './casts';
+import type { PartyPanels } from './partyPanels';
+
+interface EchoTiming {
+  member: number;
+  skill: string;
+  level: number;
+  base: number;
+  /** 西芙莉雅后续攻击替换基础时间，先替换再按比例缩减。 */
+  duration: number;
+  seconds: number;
+  panelBp: number;
+  gradeBp: number;
+  charges: number;
+  casts: number;
+  follows: number;
+  unproven: number[];
+}
+interface EchoChange {
+  source: number;
+  row: number;
+  reason: string;
+  change: number | 'refresh';
+  /** 仅列本次触发前已经施放过、且没有刷新过的对象，不代表实际仍有剩余冷却。 */
+  targets: number[];
+  lockout?: number;
+  uncertain: boolean;
+}
+export interface EchoReport { skills: EchoTiming[]; changes: EchoChange[] }
+type Ledger = { rows: Pick<AxisLedgerRow, 'component' | 'parent' | 'skipped' | 'signal' | 'shield' | 'resources'>[] };
+
+/** 只复核已执行的施放。轴没有时刻，减秒不能当作多一次施放，更不能提前存给后手。 */
+export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSelections'>,
+  { team, party, main, panel }: PartyPanels, plan: SupportPlan | undefined, ledger: Ledger): EchoReport {
+  const skills: EchoTiming[] = [], changes: EchoChange[] = [];
+  if (!ledger.rows.length) return { skills, changes };
+  const pending = new Set<number>(), triggered = new Set<number>();
+  function cast(member: number, row: number, follow: boolean) {
+    const { heroId, grade } = team[member];
+    const id = `${heroId}12`;
+    let timing = skills.find(s => s.member === member);
+    if (!timing) {
+      const skill = input.heroSkills[heroId]?.skills.find(s => s.id === id && s.kind === '星鸣技');
+      const source = skill && selectedSkillLevel(skill, input.skillSelections?.[heroId]);
+      if (!source || source.cooldownSeconds == null || follow) return;
+      const base = source.cooldownSeconds;
+      // 支援按完整本体命中；主控只有本体攻击组才进入这里，不由露米、超限或合击反推施放。
+      const duration = id === '10700112' ? 18 : base;
+      const panelBp = panel(member).totals['118'] ?? 0;
+      const gradeBp = id === '11200212' && grade >= 1 ? 1600 : 0;
+      const seconds = Math.max(0, duration * (10000 - panelBp - gradeBp) / 10000);
+      timing = { member, skill: id, level: source.level, base, duration, seconds, panelBp, gradeBp,
+        charges: echoCharges(id, grade, source.description), casts: 0, follows: 0, unproven: [] };
+      skills.push(timing);
+    }
+    if (follow) { timing.follows++; return; }
+    if (++timing.casts > timing.charges) timing.unproven.push(row);
+    pending.add(member);
+  }
+  function change(source: number, row: number, reason: string, change: EchoChange['change'], lockout?: number, shared = false) {
+    const uncertain = !!lockout && triggered.has(source);
+    if (lockout) triggered.add(source);
+    const targets = uncertain ? [] : (shared ? party : [source]).filter(member => pending.has(member));
+    if (change === 'refresh') pending.delete(source);
+    changes.push({ source, row, reason, change, targets, lockout, uncertain });
+  }
+  const shield = (member: number, row: number) => change(member, row, '卡塔露技能获盾 · 全队', 1, 10, true);
+  const refresh = (member: number, row: number) => change(member, row, '末音星决', 'refresh');
+  const overload = (member: number, row: number) => change(member, row, '阿比二定弦超限命中', 3, 15);
+  const charged = (member: number, row: number) => change(member, row, '诺诺四定弦第三段蓄力', 1);
+  const heavy = (member: number, row: number) => change(member, row, '芃芃派生重击命中（每次施放暂计一次）', 1);
+  for (const step of plan?.steps ?? []) {
+    const { member, skill, extension } = step;
+    if (skill === `${team[member].heroId}12`) cast(member, 0, extension === 'mapleFollow');
+    if (skill === '10800513') shield(member, 0);
+    if (skill === '10900113') refresh(member, 0);
+    if (skill === '10700313' && step.paid.length && team[member].grade >= 2) overload(member, 0);
+    if (extension === 'charged' && team[member].grade >= 4) charged(member, 0);
+    if (extension === 'enhanceEcho') heavy(member, 0);
+  }
+  const sequence = castSequence(ledger.rows.map(r => r.component));
+  const { heroId, grade } = team[main];
+  for (const [i, entry] of ledger.rows.entries()) {
+    if (entry.skipped) continue;
+    const d = entry.component, row = (entry.parent ?? i) + 1, { start, summon } = sequence[i];
+    if (start && actionOf(d) === '星鸣技' && d.key.startsWith(`${heroId}12:`)) cast(main, row, entry.signal?.kind === 'comboFollow');
+    if (summon || d.secondary) continue;
+    if (heroId === '107003' && grade >= 2 && d.type === 'overload' && d.hits && entry.resources?.paid[d.element]) overload(main, row);
+    if (d.type !== 'normal') continue;
+    if (entry.shield) shield(main, row);
+    if (start && heroId === '109001' && actionOf(d) === '星决技') refresh(main, row);
+    if (start && heroId === '199003' && grade >= 4 && entry.signal?.kind === 'fullCharge') charged(main, row);
+    if (start && d.block === '10100701:2' && d.hits) heavy(main, row);
+    if (start && d.block === '10900201:3' && grade >= 4) change(main, row, '夏儿四定弦重击第二型', 1, 10);
+    if (heroId === '112001' && jessieFullHit(d)) change(main, row, '姬瑟贝露满蓄命中', 3);
+  }
+  return { skills, changes };
+}
