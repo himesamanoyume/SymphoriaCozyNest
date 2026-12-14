@@ -91,7 +91,9 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     if (['10800121', '10800112', '10800113'].includes(skill)) a.record(0, skill, 3, '获得炽腾');
     if (skill === '19900112' && actor.grade >= 1) a.record(0, skill, 9, '星鸣九击全中估算');
     if (skill === '19900113' && actor.grade >= 6) a.record(0, skill, 5, '星决首击命中');
-    if (skill === '10900113' && actor.grade >= 2) a.record(0, skill, 3 * step.paid.length, '按超限事件恢复');
+    if (actor.heroId === '109001' && actor.grade >= 2 && (skill === '10900113' || step.chase || step.extension === 'radiantFourth')) {
+      a.record(0, skill, 3 * step.paid.length, '二定弦按超限事件恢复');
+    }
     const item = actor.soul && soulData?.items[actor.soul.id];
     const carrier = input.data?.heroes.find(h => h.id === actor.heroId);
     if (actor.soul && item?.skill && carrier && soulProfessionMatches(item, PROFESSION_NAMES[carrier.profession])) {

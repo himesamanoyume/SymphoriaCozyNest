@@ -40,7 +40,8 @@ import { inheritedShield, shieldAmount, shieldBenefits } from '../combat/rules/k
 import { directSupportChoice } from '../combat/rules/paymentWindow';
 import { isDerivedHeavy } from '../combat/rules/derivedHeavy';
 import { coffinBonus, scaleSupport, sharesPanel, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
-import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
+import { extendSupport, reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
+import { radianceEffects, radiancePlans, radianceWindows } from '../combat/optimizer/radiance';
 import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
@@ -709,16 +710,21 @@ export function collectTeamContext(
 
 /** 为同一条主控轴生成可行的共享库存分支。装备搜索期间复用，不缓存伤害或面板。 */
 export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: TeamHeroSkills, petMap: PetSkillsMap,
-  builds?: PetBuildData, levels: HeroSkillSelections = {}, policy: PreparationPolicy = {}) {
+  builds?: PetBuildData, levels: HeroSkillSelections = {}, policy: PreparationPolicy = {},
+  catalog?: Pick<TeamSolveInput, 'data' | 'soulData'>) {
   const cache = new Map<string, SupportPlan[]>();
   // 角色准备不依赖所带奇波，只有实际付款和到账分支依赖库存。每个档位和站位仅编译一次。
-  const routesByActor = new Map<string, ReturnType<typeof actionRoutes>>();
+  const routesByActor = new Map<string, { routes: ReturnType<typeof actionRoutes>; windows?: ReturnType<typeof radianceWindows> }>();
   // 切换奇波会生成新的支援分支和步骤树。按实际分支数限制存活量，不删减本轮评估。
   let retained = 0;
   const coverage = new Map<string, number>();
   return (team: TeamMemberState[]) => {
     const main = team[mainIndex];
-    const key = team.map(m => `${m.heroId}:${m.grade}:${m.pet}`).join('|');
+    const radiant = policy.alternate === false ? -1 : team.findIndex((m, i) => i !== mainIndex && m.heroId === '109001');
+    const actor = team[radiant];
+    const effects = actor && catalog && catalog.data.heroes.find(h => h.id === actor.heroId)?.profession === '3'
+      ? radianceEffects(actor, equippedSets(catalog.data, actor), catalog.soulData) : undefined;
+    const key = team.map(m => `${m.heroId}:${m.grade}:${m.pet}`).join('|') + (effects ? `:${+effects.basic}:${+effects.spend}` : '');
     const known = cache.get(key);
     if (known) return known;
     const partner: Record<string, number> = {}, allies: Record<string, number> = {};
@@ -734,15 +740,16 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
         }
       }
     }
-    const routes = team.flatMap((member, index) => {
+    const actors = team.flatMap((member, index) => {
       if (!member.heroId || index === mainIndex) return [];
-      const actor = `${index}:${member.heroId}:${member.grade}`;
-      const cached = routesByActor.get(actor);
+      const actorKey = `${index}:${member.heroId}:${member.grade}`;
+      const cached = routesByActor.get(actorKey);
       if (cached) return [cached];
       const skills = heroSkills[member.heroId]?.skills ?? [], selected = levels[member.heroId];
       const chase = skills.find(s => s.id === '11100101');
       const prepare = preparation(index, member.grade, policy, chase && selectedSkillLevel(chase, selected)?.description || '');
-      const actions = gradedCasts(supportCasts(skills, selected), member.grade).flatMap(cast => {
+      const casts = gradedCasts(supportCasts(skills, selected), member.grade);
+      const actions = casts.flatMap(cast => {
         const id = cast.id ?? '';
         // 璐璐卡的冰印记在召唤物降临时才获得。卡塔露的星鸣在星决护盾之前，不预支护盾。
         const later = id === '10800213';
@@ -752,15 +759,21 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
         });
       });
       const basic = skills.find(s => s.id === `${member.heroId}01`);
-      const variants = actionRoutes(actions, policy, member.grade, basic && selectedSkillLevel(basic, selected)?.description);
-      routesByActor.set(actor, variants);
+      const text = basic && selectedSkillLevel(basic, selected)?.description;
+      const variants = { routes: actionRoutes(actions, policy, member.grade, text),
+        windows: index === radiant && text ? radianceWindows(actions, casts, text) : undefined };
+      routesByActor.set(actorKey, variants);
       return [variants];
     });
-    const combinations = routes.reduce<typeof routes[number]>((prefixes, options) =>
-      prefixes.flatMap(prefix => options.map(option => [...prefix, ...option])), [[]]);
     const payment = main.pet && policy.petSpend !== false
       ? petPayment(petTechniques(petMap[main.pet])[0], builds?.pets[main.pet], allies) : undefined;
-    const branches = combinations.flatMap(route => supportPlans(allies, route, payment, partner));
+    // 先保留各条动作路线的顺序，再保留路线内原有的付款顺序；不重放前手或重复发放奇波印记。
+    let groups = [supportPlans(allies, [], payment, partner)];
+    for (const { routes, windows } of actors) {
+      groups = windows ? groups.map(group => group.flatMap(p => radiancePlans(p, windows, effects)))
+        : groups.flatMap(group => routes.map(actions => extendSupport(group, actions)));
+    }
+    const branches = groups.flat();
     if (team.some(m => m.heroId === '102001')) for (const branch of branches) branch.will = inheritedWill(branch, team);
     if (policy.inheritCombo !== false && team.some(m => m.heroId === '199008' && m.grade >= 1)) {
       for (const branch of branches) branch.maple = inheritedCombo(branch, team);
@@ -1182,7 +1195,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const timelineFor = timelineCache({ ...battleState, skills }, true);
   const timelineWithPet = timelineCache({ ...battleState, skills, petCast: true }, true);
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
-  const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections, input.preparation);
+  const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections, input.preparation, input);
   // 只在本次求解内复用；主控装备的自身数值仍逐候选计算。只有团队效果未迁移的套装
   // 需要在上下文键里包含件数。按引用区分队友、灵子、奇波培养方案和资源分支。
   const mainElements = heroDamageElements(heroSkills[hero.id]);

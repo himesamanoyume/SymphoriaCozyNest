@@ -26,7 +26,7 @@ export type ReplayInput = Pick<TeamSolveInput, 'data' | 'hero' | 'heroSkills' | 
 /** 页面、换装贡献与离线基准共用完整 CPU 回放。每个候选重选准备分支，不沿用别人的消费结果。 */
 export function teamReplay(input: ReplayInput) {
   const { data, hero, heroSkills, petMap, mainIndex, petBuildData, soulData, skillSelections = {}, axis, battle, targetFor } = input;
-  const plans = planSupports(axis, mainIndex, heroSkills, petMap, petBuildData, skillSelections, input.preparation);
+  const plans = planSupports(axis, mainIndex, heroSkills, petMap, petBuildData, skillSelections, input.preparation, input);
   const mainLayers = axisFacts(axis);
   const elements = heroDamageElements(heroSkills[hero.id]);
   return (members: TeamMemberState[]) => {

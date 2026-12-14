@@ -31,6 +31,8 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   for (const key of ['grade:101003:2', 'skill:10800212:1', 'skill:10900112:12']) {
     expect(find(key, '充能2次')).toMatchObject({ status: '操作假设', links: ['gradedCasts'] });
   }
+  for (const skill of ['10900121', '10900112']) expect(find(`skill:${skill}:12`, '追击后可派生')?.links).toContain('radianceWindows');
+  expect(find('skill:10900101:1', '第五段攻击命中后')?.links).toContain('109001117');
   expect(find('grade:101003:1', '韧性')?.status).toBe('待确认');
   expect(find('grade:101003:1', '被引爆')?.links).toContain('actionRoutes:fireworkChain');
   expect(find('skill:10300201:12', '10秒内不可重复')?.links).toContain('actionRoutes:reload');

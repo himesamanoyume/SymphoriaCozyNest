@@ -149,6 +149,11 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
 export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): PlannedCast[] {
   if (!steps?.some(s => s.extension || s.copy || s.ultimateMarks !== undefined || s.skill === '10800512' || s.skill === '19900812')) return base;
   return steps.flatMap<PlannedCast>((step, index) => {
+    if (step.chase) return []; // 在动作事实与装备中独立计数，不能按同 ID 再次施放本体。
+    if (step.extension === 'radiantFourth') return [{ id: step.skill, kind: '普攻', title: '哈库茵剑舞 · 第四段', times: 1,
+      text: '追击获得璀璨后接普攻第四段，可消耗1枚雷印记触发超限伤害。', produces: {} }];
+    if (step.extension === 'radiantFifth') return [{ id: step.skill, kind: '普攻', title: '哈库茵剑舞 · 第五段', times: 1,
+      text: '普攻第五段命中，获得1枚雷印记。', produces: { 雷: 1 } }];
     if (isDerivedHeavy(step)) return [{ id: step.skill, kind: '重击', title: `派生重击第${step.extension === 'heavyII' ? '二' : '三'}型`,
       times: 1, text: '派生重击完整命中，按实付印记触发超限伤害。', produces: {} }];
     if (step.extension === 'basicChain') return [{ id: step.skill, kind: '普攻', title: '芃式截拳 · 四段', times: 4,
@@ -254,7 +259,15 @@ export function preparationNotes(plan: SupportPlan): string[] {
       const source = step.skill === '10700212' ? '星鸣命中' : '星决施放';
       notes.push(`米砂${source}后拾取${seed.picked}颗${seed.item}。`);
     }
-    if (step.chase === 1) {
+    if (step.chase && (step.skill === '10900121' || step.skill === '10900112')) {
+      const fourth = steps[i + 1], fifth = steps[i + 2];
+      const after = step.skill === '10900121' ? '入场后按普攻' : `第${previous.charge}次星鸣中按攻击键`;
+      const pay = (s: SupportStep) => s.paid.length ? '，消耗1枚雷印记' : '，不消费';
+      const follow = fourth?.extension === 'radiantFourth' ? `；8秒内接普攻第四段${pay(fourth)}` : '';
+      const gain = fifth?.extension === 'radiantFifth' ? `；第五段命中${fifth.gained.雷 ? '获得1枚雷印记' : '时雷印记已满'}` : '';
+      notes.push(`末音${after}派生追击获得璀璨${pay(step)}${follow}${gain}。`);
+    }
+    if (step.skill === '11100101' && step.chase === 1) {
       const count = plan.steps!.filter(s => s.member === step.member && s.chase).length;
       notes.push(`法兰塔星鸣命中后2秒内连按，接${count}段追击。`);
     }

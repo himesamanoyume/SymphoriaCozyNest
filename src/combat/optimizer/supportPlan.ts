@@ -15,7 +15,7 @@ interface SupportCast {
   ultimateMarks?: number;
   /** 有限准备路径上的附加动作，不改变原技能 ID 和施放次数。 */
   extension?: 'mapleFollow' | 'charged' | 'waterCharge' | 'waterFinal' | 'fireworkChain' | 'reload' | 'electricCharge' | 'basicChain' | 'enhanceEcho' | 'thorns' | 'lightHeavy'
-    | 'heavyII' | 'heavyIII';
+    | 'heavyII' | 'heavyIII' | 'radiantFourth' | 'radiantFifth';
 }
 export interface SupportAction {
   cast?: SupportCast;
@@ -72,7 +72,7 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
   const start: SupportPlan = { opening: first.after, payments: [] };
   const track = actions.some(a => a.cast) || actions.length === 0;
   if (track) start.lastMark = lastReceipt(undefined, first.gained);
-  let plans: SupportPlan[] = [start];
+  const plans: SupportPlan[] = [start];
   if (pet && pet.count === 1 && first.after[pet.element] >= pet.count) {
     const paid = transact(first.after, { [pet.element]: pet.count }, {}, MARK_CAP, true);
     plans.push({ ...start, opening: paid.after, petPaid: pet });
@@ -82,6 +82,12 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
     plan.opening = receipt.after;
     if (track) plan.lastMark = lastReceipt(plan.lastMark, receipt.gained);
   }
+  return extendSupport(plans, actions, track);
+}
+
+/** 从一个已结算的前缀继续。不能再次发放奇波印记或丢失实际最后到账属性。 */
+export function extendSupport(prefixes: SupportPlan[], actions: readonly SupportAction[], track = true): SupportPlan[] {
+  let plans = prefixes;
   for (const { cast, gains, choice, after, onSpend } of actions) {
     const copy = cast && ['19900112', '19900113', '19900122'].includes(cast.skill);
     plans = plans.flatMap(plan => {

@@ -84,6 +84,12 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['10700312', '10700321', '11200112', '11200113', '11200121'].includes(id) && /派生(?:特殊)?重击第[二三]型/.test(clause)) {
         return record('操作假设', '主控和支援共享派生窗口；支援只在入场、星鸣或星决对应动作后接一次，满蓄实付与星决分账', ['heavyRoutes', 'derivedHeavy']);
       }
+      if (['10900121', '10900112'].includes(id) && clause.includes('追击后可派生普攻第四段')) {
+        return record('操作假设', '入场与两次充能各有一个追击窗口；只在选择追击后接普攻第四段，不按追击重复施放本体', ['radianceWindows', 'replayCasts']);
+      }
+      if (id === '10900101' && clause.includes('第五段攻击命中后，获得1枚雷印记')) {
+        return record('操作假设', '完整第五段末组命中才获得雷印记，不为同轮追击或第四段预付', ['109001117', 'radianceWindows']);
+      }
       if (['19900101', '19900112'].includes(id) && clause.includes('可派生突刺')) {
         return record('待确认', '仅紧接对应派生重击或星鸣本体命中，独立动作，不重复施放、复制或回能；缺独立原生元素', [...links, 'traveler']);
       }

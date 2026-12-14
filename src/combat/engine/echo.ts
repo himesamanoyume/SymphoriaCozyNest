@@ -78,7 +78,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
   const heavy = (member: number, row: number) => change(member, row, '芃芃派生重击命中（每次施放暂计一次）', 1);
   for (const step of plan?.steps ?? []) {
     const { member, skill, extension } = step;
-    if (skill === `${team[member].heroId}12`) cast(member, 0, extension === 'mapleFollow');
+    if (!step.chase && skill === `${team[member].heroId}12`) cast(member, 0, extension === 'mapleFollow');
     if (skill === '10800513') shield(member, 0);
     if (skill === '10900113') refresh(member, 0);
     if ((skill === '10700313' || skill === '10700301') && step.paid.length && team[member].grade >= 2) overload(member, 0);
