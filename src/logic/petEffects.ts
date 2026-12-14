@@ -82,7 +82,27 @@ function partnerBonus(id: string, label: string, attributes: Record<string, numb
     (before ? [partner, petSelf] : [partner]).map(target => ({ kind: 'attribute' as const, target, attribute, amount }))) };
 }
 
+/** 先获得自身增益，随后才造成伤害。搭档的元素限制不影响奇波自身。 */
+function selfAndPartner(id: string, label: string, attribute: string, element: string) {
+  const source = scaling(id, label, attribute, { ...partner, elements: [element] }, 150, '1', 100, 50, 1500, 16);
+  return { ...source, effects: [...source.effects, { ...source.effects[0], target: petSelf }] };
+}
+function openingEffect(id: string, label: string, attribute: string, amount: number, target = petSelf): EffectSource {
+  return { id, label, reference: wiki + id.slice(0, 6), text: '', effects: [
+    { kind: 'attribute', target, attribute, amount, duration: 16 },
+  ] };
+}
+
 export const petSkillEffects = new Map([
+  openingEffect('50007201', '极寒冲刺', '29', 400),
+  openingEffect('50025401', '冰牙连刺', '7', 250), openingEffect('50025501', '冰牙爆袭', '7', 250),
+  openingEffect('50025601', '冰牙横扫', '7', 250),
+  openingEffect('50006501', '风锐翼展', '222', 1250), openingEffect('50013701', '护甲冲锋', '222', 2500),
+  openingEffect('50026102', '狸仔击', '222', 1250), openingEffect('50026202', '波波狸击', '222', 1250),
+  openingEffect('50026302', '大师狸击', '222', 2500),
+  openingEffect('50007903', '雪言', '222', 1250, { ...party, elements: ['冰'] }),
+  openingEffect('50008003', '雪咒', '222', 1250, { ...party, elements: ['冰'] }),
+  openingEffect('50008102', '雪律', '222', 2500, { ...party, elements: ['冰'] }),
   ...group([['50004401', '浮蝶磷粉'], ['50004501', '幻蝶磷粉']], '1229', { ...partner, elements: ['风'] }, 210, '229', 100, 130, 2100, 16),
   partnerBonus('50005504', '暴风翎羽', { 7: 250 }), partnerBonus('50005601', '疾风圣羽', { 7: 500 }),
   partnerBonus('50035601', '冰锥风暴', { 56: 450 }, true),
@@ -94,7 +114,7 @@ export const petSkillEffects = new Map([
   vuln('50081701', '太燃了', '火', 1.5, '229', 100, 0.9, 15, 16),
   ...group([['50000602','灵偶火环'], ['50000702','灼焰火环']], '52', party, 150, '229', 100, 90, 1500, 16),
   ...group([['50002504','拉加冲锋'], ['50005701','猪突猛进'], ['50009101','猪突猛进'], ['50023101','霸主奔袭']], '58', party, 210, '229', 100, 130, 2100, 16),
-  scaling('50004202','角斗重锤','1001',{...partner,elements:['地']},150,'1',100,50,1500,16),
+  selfAndPartner('50004202', '角斗重锤', '1001', '地'),
   ...group([['50005102','岩甲突击'], ['50005202','穿甲突击'], ['50005302','钻山猛击']], '1003', party, 360, '5', 1000, 90, 3600, 16),
   ...group([['50006901','稚气回旋'], ['50007001','雷暴旋风']], '231', {...partner,elements:['雷']}, 150, '229', 100, 110, 1800, 16),
   ...group([['50008303','火热跃击'], ['50008403','炎火跃击'], ['50008503','炽火陨星']], '1003', party, 360, '3', 100, 410, 3600, 16),
@@ -106,7 +126,7 @@ export const petSkillEffects = new Map([
   scaling('50020601','震地回响','1001',party,90,'5',1000,20,900,8),
   scaling('50022001','星云连射','1001',{...party,elements:['暗']},150,'1',100,50,1500,16),
   ...group([['50024401','焰哞冲击'], ['50024501','焰牛冲击'], ['50024601','烈焰冲击']], '1001', partner, 90, '1', 100, 30, 900, 16),
-  scaling('50036001','暗影爪袭','7',{...partner,elements:['暗']},150,'1',100,50,1500,16),
+  selfAndPartner('50036001', '暗影爪袭', '7', '暗'),
   scaling('50037101','摩空速运','1229',party,150,'229',100,90,1500,16),
   scaling('50075101','森境祝福','55',party,150,'229',100,90,1500,16),
   mixed, aqua,
@@ -203,6 +223,7 @@ export const petExtraEffects = new Map(Object.entries(extraEffects));
 const effectGroups = [
   ['532065','532066','532067'], ['532071','532072','532073'], ['532074','532075','532076'],
   ['532080','532081','532082'], ['532083','532084','532085'], ['532092','532093','532094'],
+  ['50007903','50008003','50008102'],
   ['520174','520189','520190'], ['50011502','50011602'], ['50093201','50093301'], ['50005701','50009101'],
 ];
 const groupById = new Map(effectGroups.flatMap(group => group.map(id => [id, group[0]] as const)));

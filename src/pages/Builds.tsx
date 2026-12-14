@@ -223,6 +223,7 @@ export default function Builds() {
   const enemyBreakInfo = enemy ? enemyBreak[enemy.id] : undefined;
   const axisTarget = useMemo(() => (element: string): TargetProfile => enemy ? {
     ...target, level: enemyLevel, defense: enemyDef, canBreak: enemyBreakInfo?.canBreak,
+    enemyCategory: enemy.category, enemyElements: enemyElements(enemy),
     advantage: elementAdvantage(element.split('/')[0], enemyElements(enemy)),
   } : { ...target, advantage: 0 }, [enemy, enemyLevel, enemyDef, enemyBreakInfo, target]);
 
@@ -296,14 +297,7 @@ export default function Builds() {
 
   /** 按当前敌人 + 该技能段的元素，生成目标参数（含克制层数） */
   function targetFor(component: { element: string }): TargetProfile {
-    if (!enemy) return { ...target, advantage: 0 };
-    return {
-      ...target,
-      level: enemyLevel,
-      defense: enemyDefense(enemy, enemyLevel),
-      canBreak: enemyBreakInfo?.canBreak,
-      advantage: elementAdvantage(component.element.split('/')[0], enemyElements(enemy)),
-    };
+    return axisTarget(component.element);
   }
 
   async function runSolve() {
@@ -1080,13 +1074,20 @@ export default function Builds() {
                         tip=""
                         content={
                           <div className="pet-technique-steps">
-                            {technique.parts.map(({ component, result }) => (
+                            {technique.parts.map(({ component, outcomes, damage }) => (
                               <div key={component.key}>
                                 <p className="muted">
                                   {component.name} · {component.ratio}%
                                   {component.hits > 1 ? ` ×${component.hits}` : ""} · {component.element}
+                                  {outcomes.length > 1 && ` · 加权期望 ${damage.toLocaleString('zh-CN')}`}
                                 </p>
-                                <DamageSteps result={result} />
+                                {outcomes.map(({ result, probability, labels }, i) => (
+                                  <div key={i}>
+                                    {outcomes.length > 1 && <p className="muted">分支概率 {Number((probability * 100).toFixed(2))}%</p>}
+                                    {!!labels.length && <p className="muted">轴首生效：{labels.join('、')}</p>}
+                                    <DamageSteps result={result} />
+                                  </div>
+                                ))}
                               </div>
                             ))}
                           </div>

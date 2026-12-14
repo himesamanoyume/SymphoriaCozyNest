@@ -14,7 +14,8 @@ import type { PetSkillsMap } from '../src/logic/team';
 
 const hero = data.heroes.find(h => h.id === corrected.heroId)!;
 const enemy = read('enemies').find((e: Enemy) => e.id === '300032') as Enemy;
-const target = { ...DEFAULT_TARGET, level: 60, defense: enemyDefense(enemy, 60) };
+const target = { ...DEFAULT_TARGET, level: 60, defense: enemyDefense(enemy, 60),
+  enemyCategory: enemy.category, enemyElements: enemyElements(enemy) };
 const panel = computeStats(data, hero, { ...emptyBuild(), grade: 0, level: 100, favorability: 1 });
 const petMap: PetSkillsMap = read('pet-skills');
 const petBuildData = read('pet-builds');

@@ -84,6 +84,9 @@ export interface TargetProfile {
   /** 架势已被破坏（Break）：吃 Break 增伤 */
   broken?: boolean;
   canBreak?: boolean;
+  /** 目标本身的类别和属性；不能由本次攻击的克制层数反推。 */
+  enemyCategory?: string;
+  enemyElements?: readonly string[];
 }
 
 export const DEFAULT_TARGET: TargetProfile = {

@@ -2,6 +2,7 @@ import type { TeamMemberState } from '../../logic/teamSolve';
 import type { PetBuildData } from '../../logic/petBuild';
 import type { SoulessenceData } from '../../logic/soulessence';
 import { valuesFor } from './values';
+import type { TargetProfile } from '../../logic/damage';
 
 /** 仅轴首施放前/施放时有效的奇波效果。施放后或命中后产生的效果不得倒灌本次特技。 */
 export interface PetOpening {
@@ -13,6 +14,8 @@ const partyFactors: Record<string, Record<string, number>> = {
   '533807': {}, '533808': { '1001': 900, '21': 1250 },
 };
 const ownTraits: Record<string, Record<string, number>> = {
+  '5101306': { '29': 4000 }, '5101208': { '29': 1200 }, '5101639': { '29': 500 },
+  '5101405': { '7': 400 },
   '5101316': { '8': 2200 }, '5101201': { '1001': 470, '1003': 470, '1005': 470 },
   '5101617': { '29': 1800 }, '5101220': { '7': 550, '222': 1300 }, '5101225': { '57': 1400 },
   '5101514': { '1001': 1400, '222': 1400 }, '5101102': { '1003': 1800 }, '5101107': { '1003': 2800 },
@@ -41,26 +44,61 @@ export function openingBonuses(team: readonly TeamMemberState[], mainIndex: numb
   return { attributes, allElement };
 }
 
-export function applyOpening(panel: Record<string, number>, base: Record<string, number>, traits: readonly { id: string }[],
-  factors: readonly { id: string }[], opening: PetOpening) {
+type Panel = Record<string, number>;
+export function addPetAttributes(panel: Panel, base: Panel, attributes: Panel) {
+  for (const [id, value] of Object.entries(attributes)) {
+    const axis = ['1001', '1003', '1005', '1229'].includes(id) ? String(Number(id) - 1000) : id;
+    panel[axis] = (panel[axis] ?? 0) + (axis === id ? value : (base[axis] ?? 0) * value / 10000);
+  }
+}
+
+interface ConditionalBonus {
+  when: (target: TargetProfile) => boolean;
+  attributes: Panel;
+}
+const broken = (target: TargetProfile) => target.broken === true && target.canBreak !== false;
+const boss = (target: TargetProfile) => target.enemyCategory === 'Boss';
+const conditional: Record<string, ConditionalBonus> = {
+  '5101305': { when: broken, attributes: { 1001: 1500 } },
+  '5101211': { when: broken, attributes: { 8: 3200 } },
+  '5101614': { when: boss, attributes: { 1001: 1000 } },
+  '5101222': { when: t => !!t.enemyElements?.includes('暗'), attributes: { 21: 1400 } },
+  '533811': { when: boss, attributes: { 21: 2500 } },
+};
+const elements: Record<string, number> = { '5101221': 14, '5101103': 7 };
+const ownFactors: Record<string, Panel> = {
+  '533812': { 21: 3750 }, '533814': { 21: -750 }, '533813': { 229: 59 },
+  ...Object.fromEntries(['532065', '532066', '532067'].map(id => [id, { 7: -200, 231: -200 }])),
+};
+
+// 同一次施放只抽一次，不能按命中次数重复抽取。独立来源暂按独立概率组合。
+const random: Record<string, { chance: number; attributes: Panel }> = {
+  '5101642': { chance: 0.2, attributes: { 21: 2000 } },
+  '533824': { chance: 0.3, attributes: { 1229: 5500, 8: 5500 } },
+};
+export const petOpeningIds = new Set([ownTraits, ownFactors, elements, conditional, random].flatMap(table => Object.keys(table)));
+
+export function openingBranches(panel: Panel, base: Panel, sources: readonly { id: string }[], opening: PetOpening, target: TargetProfile) {
+  const applied: string[] = [];
   let allElement = opening.allElement;
-  const add = (record: Record<string, number>) => {
-    for (const [id, value] of Object.entries(record)) {
-      const axis = ['1001', '1003', '1005', '1229'].includes(id) ? String(Number(id) - 1000) : id;
-      panel[axis] = (panel[axis] ?? 0) + (axis === id ? value : (base[axis] ?? 0) * value / 10000);
-    }
-  };
-  add(opening.attributes);
-  for (const { id } of traits) {
-    if (ownTraits[id]) add(ownTraits[id]);
-    if (id === '5101221') allElement += 14;
-    if (id === '5101103') allElement += 7;
+  addPetAttributes(panel, base, opening.attributes);
+  for (const { id } of sources) {
+    const rule = conditional[id];
+    const attrs = ownTraits[id] ?? ownFactors[id] ?? (rule?.when(target) ? rule.attributes : undefined);
+    if (attrs) addPetAttributes(panel, base, attrs);
+    if (elements[id]) allElement += elements[id];
+    if (attrs || elements[id]) applied.push(id);
   }
-  for (const { id } of factors) {
-    if (id === '533812') add({ 21: 3750 });
-    if (id === '533814') add({ 21: -750 });
-    if (id === '533813') add({ 229: 59 });
-    if (id === '532065' || id === '532066' || id === '532067') add({ 7: -200, 231: -200 });
+  let branches = [{ panel, probability: 1, applied }];
+  for (const { id } of sources) {
+    const rule = random[id];
+    if (!rule) continue;
+    branches = branches.flatMap(b => {
+      const buffed = { ...b.panel };
+      addPetAttributes(buffed, base, rule.attributes);
+      return [{ ...b, probability: b.probability * (1 - rule.chance) },
+        { panel: buffed, probability: b.probability * rule.chance, applied: [...b.applied, id] }];
+    });
   }
-  return { allElement };
+  return { allElement, branches };
 }

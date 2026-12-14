@@ -23,7 +23,7 @@ const projectiles: Record<string, number[]> = {
   '50024901': [1, 5], '50051601': [8], '50051701': [8, 1], '50051801': [15, 1],
   '50035401': [3], '50035501': [2, 1], '50035601': [27, 1, 1], '50081601': [1, 2, 1],
   '50054401': [6], '50060901': [1], '50061001': [3], '50061101': [9], '50075301': [6, 1],
-  '50087101': [1, 13, 1],
+  '50087101': [1, 13, 1], '50089701': [2, 1],
 };
 
 export function techniqueParts(skill?: PetSkill): DamageComponent[] {
@@ -31,6 +31,8 @@ export function techniqueParts(skill?: PetSkill): DamageComponent[] {
   const parts: DamageComponent[] = [];
   for (const line of petSkillText(skill).split(/[。；\n]/)) {
     if (/^\s*「[^」]+」[：:]/.test(line) || /若已获得「缘聚」/.test(line)) continue;
+    // 只结算轴首的一次特技，未经过 40 秒，不能把高热替换段额外加到水属性撞击上。
+    if (/当自身处于「高热」状态时.*替换为/.test(line)) continue;
     const ticks = periodicHits(line);
     if (!ticks) continue;
     for (const m of line.matchAll(/(?:(\d+)次\s*)?(\d+(?:\.\d+)?)\s*%\s*(?:自身)?(攻击力|防御力|生命值上限)的?(?:大范围|范围|直线)?([火风地木冰水雷光暗无])属性伤害/g)) {

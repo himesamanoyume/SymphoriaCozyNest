@@ -11,6 +11,8 @@ import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, compileAxisEffects } from '../src/
 import { petExtraEffects, petSkillEffects } from '../src/logic/petEffects';
 import { criticalRules, staticSouls } from '../src/combat/rules/gear';
 import { supportGearIds } from '../src/combat/rules/supportGear';
+import { petOpeningIds } from '../src/combat/rules/petOpening';
+import { techniqueParts } from '../src/combat/rules/petHits';
 import { mainSkillProgram } from '../src/combat/rules/mainSkills';
 import type { PetBuildData } from '../src/logic/petBuild';
 import type { PetSkillsMap } from '../src/logic/team';
@@ -126,7 +128,16 @@ for (const item of Object.values(souls.items)) if (item.skill && item.skill.leve
 report('队友全队套装与灵子已接入准备事件（非触发率）', partyGear, id => supportGearIds.has(id));
 for (const id of partyGear) if (!supportGearIds.has(id)) problems.push(`队友效果缺少准备规则 ${id}`);
 report('奇波特技有结构化效果', techniques, structured);
-report('固有特性有结构化效果', traits, structured);
+report('固有特性有结构化效果（含轴首自身条款）', traits, id => structured(id) || petOpeningIds.has(id));
+const techniquesWithDamage = new Set<string>();
+for (const [petId, pet] of Object.entries(pets)) for (const skill of pet.skills.filter(s => s.category === '特技')) {
+  const parts = techniqueParts(skill);
+  if (parts.length) techniquesWithDamage.add(skill.id);
+  if (parts.some(p => !Number.isInteger(p.hits) || p.hits < 1 || !(p.ratio > 0))) problems.push(`奇波特技伤害无效 ${petId}/${skill.id}`);
+  if (parts.some(p => p.sourceText.includes('替换为'))) problems.push(`奇波轴首混入替换形态 ${petId}/${skill.id}`);
+}
+console.log(`奇波特技解析出轴首直伤（与增益覆盖分开统计） ${techniquesWithDamage.size}/${techniques.size}`);
+for (const id of petOpeningIds) if (!traits.has(id) && !builds.factors.some(f => f.id === id)) problems.push(`未找到轴首规则对应特性或因子 ${id}`);
 console.log('未关联词条', [...new Set(loadout.entries.filter(e => !knownIds.has(e.id)).map(e => e.id))]);
 console.log('待核因子', builds.factors.filter(f => f.unresolved).map(f => f.id));
 console.log('待核动作分组（按正文键和问题类型）', byAction.size);

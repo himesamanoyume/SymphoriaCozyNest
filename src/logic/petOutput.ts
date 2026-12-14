@@ -4,7 +4,7 @@ import { petTechniques, plannedCastCount, type PetSkillData } from './team';
 import { computeDamage, mergeTeamMods, type DamageResult, type TargetProfile, type TeamMods } from './damage';
 import { resolvedAttributes, resolvedVulnerability, type EffectContext, type EffectSource } from './effects';
 import { petExtraEffects, petSkillEffects } from './petEffects';
-import { applyOpening, type PetOpening } from '../combat/rules/petOpening';
+import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
 import { petContactRules, techniqueParts } from '../combat/rules/petHits';
 
 export function petTechniqueDamage(pet: PetSkillData): DamageComponent[] {
@@ -19,7 +19,8 @@ export function petOutputPanel(data: PetBuildData, id: string, input?: PetBuild)
   const panel = computePetPanel(data, profile, build, factors);
   const totals: Record<string, number> = { '8': 15000, ...panel.total };
   for (const f of factors) {
-    if (!f.static || f.unresolved) continue;
+    // 满生命限定不等同于常驻；没有奇波当前生命值，不借用主控的高生命开关。
+    if (!f.static || f.unresolved || f.id === '533801') continue;
     for (const [id, value] of Object.entries(f.attributes)) {
       if (['8', '21', '29', '107', '51', '52', '53', '54', '55', '56', '57', '58', '59', '60'].includes(id)) {
         totals[id] = (totals[id] ?? 0) + value;
@@ -38,40 +39,55 @@ export function evaluatePetTechnique(
   targetFor: (element: string) => TargetProfile,
   opening: PetOpening = { attributes: {}, allElement: 0 },
 ) {
-  const parts: { component: DamageComponent; damage: number; result: DamageResult }[] = [];
+  type Outcome = { probability: number; labels: string[]; result: DamageResult };
+  const parts: { component: DamageComponent; damage: number; outcomes: Outcome[] }[] = [];
   const panel = data && id ? petOutputPanel(data, id, build) : null;
   const skill = pet && petTechniques(pet)[0];
   if (!panel || !skill || !pet || !id || !data) return { parts, total: 0 };
   const traits = data.pets[id].traits;
   const context: EffectContext = { targetKind: 'pet', targetElements: pet.element.split(/[、/]/), isSelf: true,
     sourceBase: panel.base, sourceTotal: { ...panel.totals } };
+  const segments = techniqueParts(skill);
+  if (!segments.length) return { parts, total: 0 };
   const source = petSkillEffects.get(skill.id) ?? petExtraEffects.get(skill.id);
-  if (source) for (const [attr, value] of Object.entries(resolvedAttributes(source, context))) {
-    panel.totals[attr] = (panel.totals[attr] ?? 0) + value;
-  }
-  const initial = applyOpening(panel.totals, panel.base, traits, panel.factors, opening);
+  const own = source ? resolvedAttributes(source, context) : {};
+  addPetAttributes(panel.totals, panel.base, own);
+  const sources = [...traits, ...panel.factors];
+  const labels = new Map(sources.map(s => [s.id, 'title' in s ? s.title : s.name]));
+  const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
+  const branchLabels = branches.map(b => [
+    ...b.applied.map(id => labels.get(id) ?? id), ...(Object.keys(own).length ? [skill.title] : []),
+  ]);
   const triggers = [...traits, ...panel.factors, skill].map(s => s.id).filter(id => petContactRules.has(id))
     .map(id => petExtraEffects.get(id) ?? petSkillEffects.get(id)).filter((e): e is EffectSource => !!e);
   const max = Math.max(0, ...triggers.flatMap(s => s.effects.map(e => e.maxStacks ?? 1)));
   const times = plannedCastCount('特技', petSkillText(skill));
   let contacts = 0;
-  for (const [index, segment] of techniqueParts(skill).entries()) {
+  for (const [index, segment] of segments.entries()) {
+    const target = targetFor(segment.element);
     // 疾风圣羽先发射再引爆，只有第二段享受本次特技的暴击率。
-    if (skill.id === '50005601' && index === 1) panel.totals['7'] = (panel.totals['7'] ?? 0) + 500;
+    if (skill.id === '50005601' && index === 1) for (const branch of branches) {
+      addPetAttributes(branch.panel, panel.base, { 7: 500 });
+    }
     for (let left = segment.hits; left > 0;) {
       const hits = contacts < max ? 1 : left;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
-      const totals = contacts && max ? { ...panel.totals } : panel.totals;
-      let mods: TeamMods = initial;
+      let mods: TeamMods = { allElement };
+      const contactAttributes: Record<string, number>[] = [];
       if (contacts) for (const effect of triggers) {
         const ctx = { ...context, layers: contacts };
-        const attack = resolvedAttributes(effect, ctx)['1001'];
-        if (attack) totals['1'] += panel.base['1'] * attack / 1e4;
+        contactAttributes.push(resolvedAttributes(effect, ctx));
         const { all, elements } = resolvedVulnerability(effect, ctx);
         mods = mergeTeamMods(mods, { vulnerability: all, vulnerabilityElement: elements });
       }
-      const result = computeDamage(component, totals, panel.level, targetFor(component.element), mods);
-      parts.push({ component, damage: result.expected * times, result });
+      const outcomes = branches.map((branch, i) => {
+        const totals = contactAttributes.length ? { ...branch.panel } : branch.panel;
+        for (const attrs of contactAttributes) addPetAttributes(totals, panel.base, attrs);
+        const result = computeDamage(component, totals, panel.level, target, mods);
+        return { result, labels: branchLabels[i], probability: branch.probability };
+      });
+      const damage = Math.round(outcomes.reduce((n, b) => n + b.result.expected * b.probability, 0)) * times;
+      parts.push({ component, damage, outcomes });
       contacts += hits;
       left -= hits;
     }

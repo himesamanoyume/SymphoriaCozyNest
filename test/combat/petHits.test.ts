@@ -23,11 +23,11 @@ it('灵巧聪慧在第一击之后才给易伤，纯辅助不能触发，重复�
   expect(ctx(support, hit, hit).mods.vulnerability).toBe(25);
   const result = evaluate('500209', '533817');
   expect(result.parts).toHaveLength(2);
-  const baseline = evaluate('500209').parts[0].result;
+  const baseline = evaluate('500209').parts[0].outcomes[0].result;
   // 期望值在每个状态组末取整，不能把已取整的两击期望直接除二。
-  expect(result.parts[0].result.normal).toBe(baseline.normal / 2);
-  expect(result.parts[0].result.critical).toBe(baseline.critical / 2);
-  expect(result.parts[0].result.critRate).toBe(baseline.critRate);
+  expect(result.parts[0].outcomes[0].result.normal).toBe(baseline.normal / 2);
+  expect(result.parts[0].outcomes[0].result.critical).toBe(baseline.critical / 2);
+  expect(result.parts[0].outcomes[0].result.critRate).toBe(baseline.critRate);
   expect(result.parts[1].damage).toBeGreaterThan(result.parts[0].damage);
 });
 it('暗焰侵蚀按两次直接伤害叠加，极寒王威五层封顶，光束不凭空给十层', () => {

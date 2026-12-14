@@ -808,7 +808,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     if (!elements) return target;
     let profile = targetCache.get(element);
     if (!profile) {
-      profile = { ...target, advantage: elementAdvantage(element.split('/')[0], elements) };
+      profile = { ...target, enemyElements: elements, advantage: elementAdvantage(element.split('/')[0], elements) };
       targetCache.set(element, profile);
     }
     return profile;
