@@ -109,6 +109,24 @@ it('并列轨道旧键只供定位，不能输出、获得印记或冒充施放�
   }
 });
 
+it('旧轴合计键保留行号，但不能冒充施放、付款、产印、命中或开启后续派生', () => {
+  for (const id of Object.keys(heroes)) {
+    const skills = compileSkills(id, heroes[id], {}, bundle, 6);
+    const refs = skills.flatMap(s => s.damage.filter(d => d.reference));
+    if (!refs.length) continue;
+    const saved = refs.map((d, i) => ({ id: `${i}`, componentKey: d.key, hits: 5, groupId: null, consume: { 地: 1 }, produce: { 风: 1 } }));
+    const { axisEntries, unresolvedAxis } = resolveAxis(saved, skills);
+    expect(unresolvedAxis).toEqual([]);
+    expect(axisFacts(axisEntries), id).toMatchObject({ casts: 0, hits: 0 });
+    const plan = prepareAxis(axisEntries, { 地: 5 }, { axisActor: { heroId: id, grade: 6 }, axisSources: [] });
+    expect(plan.rows, id).toHaveLength(refs.length);
+    expect(plan.blockedRows.map(r => r.line)).toEqual(refs.map((_, i) => i + 1));
+    expect(plan.paid).toEqual({});
+    expect(plan.gained).toEqual({});
+    expect(plan.rows.every(r => !r.signal && r.blocked?.includes('仅作参考'))).toBe(true);
+  }
+});
+
 it('旧轴仍能读取条件轨道，新建轴不重复列出相同终结段', () => {
   for (const [id, key, el] of [['10700313', 'seg:3', 107003424], ['11100101', 'seg:16', 111001250], ['11100113', 'seg:3', 111001334], ['11200101', 'seg:16', 112001304]] as const) {
     const skill = compile(id);

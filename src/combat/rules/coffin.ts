@@ -31,7 +31,7 @@ export function coffinActions(entries: AxisEntry[], grade: number) {
   let stage = 0, waves = 0, summonedBy = -1;
   const seen = new Set<string>();
   const written = new Map<number, number>();
-  for (const [i, e] of entries.entries()) if (e.component.summonCast) {
+  for (const [i, e] of entries.entries()) if (!e.component.reference && e.component.summonCast) {
     const { cast } = casts[i];
     written.set(cast, (written.get(cast) ?? 0) + (e.produce['冰'] ?? 0));
   }
@@ -44,6 +44,7 @@ export function coffinActions(entries: AxisEntry[], grade: number) {
     const d = row.component, { cast, start } = casts[parent];
     const action: HeroAction = { row, parent };
     result.push(action);
+    if (d.reference) continue;
     const key = d.block ?? d.key;
     if (key === '10101413:1') {
       if (summonedBy !== cast || seen.has(d.key)) action.blocked = '仅首次星决召唤木棺时可用；已有木棺则只升级';

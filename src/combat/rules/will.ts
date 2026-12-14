@@ -16,7 +16,8 @@ export function inheritedWill(plan: SupportPlan, team: readonly { heroId: string
 export function willTriggers(entries: readonly AxisEntry[], source: WillSource) {
   const casts = castSequence(entries.map(e => e.component));
   const written = new Set<number>();
-  for (const [i, row] of entries.entries()) if (row.produce['风'] && ['精准防御', '完美招架'].includes(actionOf(row.component))) written.add(casts[i].cast);
+  for (const [i, row] of entries.entries()) if (!row.component.reference && row.produce['风']
+    && ['精准防御', '完美招架'].includes(actionOf(row.component))) written.add(casts[i].cast);
   let ready = source.member !== undefined;
   const triggers = new Map<number, boolean>();
   for (const [i, { component: d }] of entries.entries()) {

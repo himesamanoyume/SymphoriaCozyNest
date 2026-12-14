@@ -19,7 +19,7 @@ export function castSequence(components: readonly DamageComponent[]) {
   const parts = new Set<string>();
   return components.map(component => {
     const summon = isSummonHit(component);
-    if (component.inactiveVariant || (summon && !component.summonCast) || component.secondary || component.mark || component.markParent || component.name === '绽放') {
+    if (component.reference || component.inactiveVariant || (summon && !component.summonCast) || component.secondary || component.mark || component.markParent || component.name === '绽放') {
       return { cast, start: false, summon };
     }
     const kind = actionOf(component);

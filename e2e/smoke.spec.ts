@@ -639,10 +639,10 @@ test("输出轴顶部按组 / 技能 / 类型 / 元素 / 每一段看伤害占�
     heroId: "107001",
     heroName: "西芙莉雅",
     segments: [
-      { id: "s1", componentKey: "10700101:0", consume: {}, produce: {}, groupId: "g1" },
-      { id: "s2", componentKey: "10700112:0", consume: {}, produce: {}, groupId: "g2" },
+      { id: "s1", componentKey: "10700101:seg:0", consume: {}, produce: {}, groupId: "g1" },
+      { id: "s2", componentKey: "10700112:seg:0", consume: {}, produce: {}, groupId: "g2" },
       { id: "s3", componentKey: "10700113:mark:风", consume: { 风: 2 }, produce: {}, groupId: "g2" },
-      { id: "s4", componentKey: "10700101:3", consume: {}, produce: {}, groupId: "g2" },
+      { id: "s4", componentKey: "10700101:seg:4", consume: {}, produce: {}, groupId: "g2" },
     ],
     groups: [
       { id: "g1", name: "进场", description: "", color: "#4fb8c9" },

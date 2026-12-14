@@ -98,6 +98,7 @@ export function mapleActions(entries: AxisEntry[]): HeroAction[] {
     const row = entries[parent], d = row.component, kind = actionOf(d), { start } = sequence[parent];
     const action: HeroAction = { parent, row };
     result.push(action);
+    if (d.reference) continue;
     if (d.key === explicit || d.nativeElementId === burstId) {
       action.blocked = '没有对应的连击命中，或二定弦未解锁、冷却未确认';
       continue;

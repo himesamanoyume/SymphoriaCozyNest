@@ -78,11 +78,14 @@ test('卡塔露离场盾展示来源、单次盾量和继承假设，不向轴�
 
 test('红宝石新连段拒绝跳段且保留旧强化普攻键，分享不改写', async ({ page }) => {
   const share = { ...corrected, heroId: '103002', heroName: '红宝石',
-    segments: ['reload', 'burst:2', 'burst:1', 'reload', 'seg:1'].map((key, i) => ({ ...corrected.segments[i], componentKey: `10300201:${key}`, produce: {} })) };
+    segments: ['reload', 'burst:2', 'burst:1', '1', 'reload', 'seg:1'].map((key, i) => ({ ...corrected.segments[i], componentKey: `10300201:${key}`, produce: {} })) };
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
   await page.goto('/builds');
   const rows = page.locator('.axis-result-row');
-  await expect(rows).toHaveCount(5);
+  await expect(rows).toHaveCount(6);
+  await expect(rows.nth(3).locator('.axis-result-damage')).toHaveText('0');
+  await rows.nth(3).locator('.axis-result-calc').click();
+  await expect(page.locator('.term-tip:not([hidden])')).toContainText('正文合计仅作参考');
   await expect(rows.nth(1).locator('.axis-result-damage')).toHaveText('0');
   await rows.nth(1).locator('.axis-result-calc').click();
   await expect(page.locator('.term-tip:not([hidden])')).toContainText('下一段应为第1段');

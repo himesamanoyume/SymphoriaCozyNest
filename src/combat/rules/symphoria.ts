@@ -14,11 +14,12 @@ export function symphoriaActions(entries: AxisEntry[], grade: number): HeroActio
   const casts = grade >= 1 ? castSequence(entries.map(e => e.component)) : undefined;
   const markedEchoes = new Set<number>();
   for (const [index, entry] of entries.entries()) {
-    if (casts && entry.produce['风'] && entry.component.key.startsWith('10700112:')) markedEchoes.add(casts[index].cast);
+    if (casts && !entry.component.reference && entry.produce['风'] && entry.component.key.startsWith('10700112:')) markedEchoes.add(casts[index].cast);
   }
   const result: HeroAction[] = [];
   for (const [parent, original] of entries.entries()) {
     const d = original.component;
+    if (d.reference) { result.push({ row: original, parent }); continue; }
     const id = d.nativeElementId;
     if (id === 107001285 || d.key === '10700101:4') {
       const valid = parent === manualBloom;

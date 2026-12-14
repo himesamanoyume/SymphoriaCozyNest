@@ -52,7 +52,7 @@ export function learnedVariants(data: PetBuildData, pet: string, build: PetBuild
 
 /** 仅用于候选初排；真正的排名总是重放整条轴。按动作倍率、击数和目标数归一。 */
 export function axisWeights(axis: readonly AxisEntry[]): OutputAction[] {
-  const rows = axis.map(entry => {
+  const rows = axis.filter(e => !e.component.reference && !e.component.inactiveVariant).map(entry => {
     let component = entry.component;
     if (component.mark) {
       const [el, count] = Object.entries(markCost(component, entry.consume))[0];

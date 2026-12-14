@@ -356,7 +356,8 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   for (let step = 0; step < actions.length; step++) {
     const action = actions[step];
     const follow = action.row.component.followHits;
-    if (action.row.component.inactiveVariant) action.blocked = '旧版并列轨道不单独结算，请使用对应本体或派生动作';
+    if (action.row.component.reference) action.blocked = '正文合计仅作参考，不参与结算，请改用对应的实际攻击段';
+    else if (action.row.component.inactiveVariant) action.blocked = '旧版并列轨道不单独结算，请使用对应本体或派生动作';
     else form?.before(action, available);
     payments?.before(action);
     if (follow && !action.blocked) actions.splice(step + 1, 0, ...follow.map(component => ({
