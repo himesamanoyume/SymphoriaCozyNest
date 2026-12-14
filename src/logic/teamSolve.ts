@@ -5,6 +5,7 @@ import { axisWeights, contactTransfers, factorVariants, learnedVariants, support
 import { currentCandidate, matchesProfession, maxChoice, slotCandidates, teamSignatures, validPetBuild } from '../combat/optimizer/candidates';
 import { recommendPetBuild } from './petRecommend';
 import { searchOutfits } from './solver';
+import { jointPool } from '../combat/optimizer/jointPool';
 
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type EffectOrigin, type StatBundle, type StatsResult } from "./stats";
@@ -783,7 +784,7 @@ export interface TeamSolveInput {
   mainIndex: number;
   component: DamageComponent;
   target: TargetProfile;
-  /** 默认界面的综合基准；缺省时维持单段对照。 */
+  /** 保留给离线综合基准；页面只提交实际输出轴。 */
   output?: { actions: OutputAction[]; enemyElements: string[] };
   /** 可复验的队友准备操作预算。未指定时使用与页面一致的推荐操作。 */
   preparation?: PreparationPolicy;
@@ -839,6 +840,8 @@ export interface TeamSolveOutput {
   search: {
     orderedTeams: number;
     refinedTeams: number;
+    /** 小目录补全的整队候选数；0 表示没有执行该项，不代表大池穷举。 */
+    jointTrials: number;
     learnedTrials: number;
     lineups: { team: TeamMemberState[]; score: number; coverage: number; blockedRows: AxisIssue[] }[];
   };
@@ -1622,7 +1625,10 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const last = await evalOne(team);
   if (!axis) remember(team, last);
   else if (team.every(m => m.heroId)) await evalOne(reverseSupports(team, mainIndex));
-  // 放在常规搜索之后，不能因现有队伍改变束搜索路径而丢掉原先更优的解。
+  // 小池整队补全和原队保底都放在常规搜索之后，不改变原本的搜索路径。
+  const joint = axis ? jointPool({ data, hero, mainIndex, level, gradeOf, onlyMatched, pairs, pets: petIds,
+    souls: soulOptionsFor(hero), buildFor }) : [];
+  if (joint.length) await bestSupportTeam(joint);
   const current = axis && currentCandidate(input, gradeOf, petIds);
   if (current) await evalMany([current, reverseSupports(current, mainIndex)]);
   const ranked = [...pool.values()].sort((a, b) => compare(b.result, a.result));
@@ -1654,7 +1660,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     missingMarks: final.missingMarks, blockedRows: final.blockedRows,
     evaluated,
     compute,
-    search: { orderedTeams: pairBest.size, refinedTeams: refinedPairs.size, learnedTrials,
+    search: { orderedTeams: pairBest.size, refinedTeams: refinedPairs.size, learnedTrials, jointTrials: joint.length,
       lineups: [...pairBest.values()].sort((a, b) => compare(b, a)).slice(0, SOLUTION_KEEP) },
     solutions: ranked
       .slice(0, SOLUTION_KEEP)

@@ -57,6 +57,9 @@ async function benchmark(axis: typeof sample) {
   const replay = teamReplay(input);
   // 在相同配装上逐一核验前 50 和各有序队伍的最好记录，不能只比第一名。
   const candidates = [...out.solutions, ...out.search.lineups];
+  const expectedOrders = (data.heroes.length - 1) * (data.heroes.length - 2);
+  if (out.search.orderedTeams !== expectedOrders || out.search.jointTrials !== 0) throw Error('正式目录角色排列覆盖异常或误入小池穷举');
+  if (JSON.stringify(out.team) !== JSON.stringify(out.solutions[0]?.team)) throw Error('实际应用的整队与首名不一致');
   for (const board of [out.solutions, out.search.lineups]) {
     if (board.length !== 50 || board[0].score !== out.score || board.some((row, i) => i && compareObjective(row, board[i - 1]) > 0)) {
       throw Error('正式轴候选榜缺行、逆序或首名得分不符');
