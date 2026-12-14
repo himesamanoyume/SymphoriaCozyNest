@@ -4,6 +4,7 @@ import { petTechniques, plannedCastCount, type PetSkillData } from './team';
 import { computeDamage, mergeTeamMods, type TargetProfile, type TeamMods } from './damage';
 import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { petMarkDamage } from '../combat/rules/petPayment';
+import { petStates } from '../combat/rules/petStates';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext, type EffectSource } from './effects';
 import { petEffectGroup, petExtraEffects, petSkillEffects } from './petEffects';
@@ -54,6 +55,10 @@ export function evaluatePetTechnique(
   const source = petSkillEffects.get(skill.id) ?? petExtraEffects.get(skill.id);
   // 命中后才叠加的特技效果不能在施放时预付第一层。
   const own = source && !petContactRules.has(skill.id) ? resolvedAttributes(source, context) : {};
+  const state = petStates[skill.id];
+  const strength = state?.attribute === 'overloadStrength' ? state.percent * 100 : 0;
+  const timing = opening.strengthTiming ?? state?.trigger;
+  if (strength && timing === 'beforeTechnique') own['1229'] = (own['1229'] ?? 0) + strength;
   addPetAttributes(panel.totals, panel.base, own);
   const payment = opening.payment?.skill === skill.id ? opening.payment : undefined;
   if (payment?.criticalBonus) addPetAttributes(panel.totals, panel.base, { 8: payment.criticalBonus });
@@ -142,6 +147,11 @@ export function evaluatePetTechnique(
     branchLabels[i] = [...branchLabels[i], `${factor.name} · 攻击力+${finalAttack / 100}%`];
   }
   parts.push(...secondaryParts(skill.id, traits, parts, branches, panel.level, targetFor, after, times));
+  // 尾火羊、炎灼角羊正文把增幅列在超限之后。默认不倒灌超限与灼烧；提前生效仅用于对照。
+  if (payment && strength && timing === 'beforePayment') for (const [i, branch] of branches.entries()) {
+    addPetAttributes(branch.panel, panel.base, { 1229: strength });
+    branchLabels[i] = [...branchLabels[i], `${skill.title} · 按超限前获得增幅对照`];
+  }
   if (payment) for (const component of petMarkDamage(payment)) {
     const target = targetFor(component.element);
     const overloadDamage = component.type === 'overload' && factor?.overload(target);

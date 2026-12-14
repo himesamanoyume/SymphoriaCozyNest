@@ -10,6 +10,7 @@ import { petSkillEffects, petExtraEffects } from '../../src/logic/petEffects';
 import { petOpeningIds } from '../../src/combat/rules/petOpening';
 import { techniqueFactorIds } from '../../src/combat/rules/petFactors';
 import { techniqueParts } from '../../src/combat/rules/petHits';
+import { petStates } from '../../src/combat/rules/petStates';
 import { petAilmentIds, petProcIds } from '../../src/combat/rules/petSecondary';
 import type { DamageComponent, HealComponent } from '../../src/logic/skills';
 
@@ -138,6 +139,22 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
           if (/「束缚」|「触电」/.test(mark.sentence)) return record('明确不适用', '仅控制的可选消费不参与当前输出排名，不预扣印记', links);
         }
       }
+      const state = petStates[id];
+      if (state && /架势被?破坏效率提高|超限强度提高·小/.test(clause)) {
+        if (state.trigger === 'highHp') return record('待确认', '没有奇波当前生命比例，不用主控状态预付架势增幅');
+        if (state.trigger === 'afterPayment') return record('操作假设', '正文顺序按可选超限后获得，灼烧沿用父段快照，实际生效时点待核', ['petStates', id]);
+        return record('操作假设', '仅记录架势效率与生效对象，不作为易伤或自动破架势；仅部分数值有同级参数',
+          ['petStates', ...(state.elementId ? [`hero-damage-local:${id}:${level}:${state.elementId}`] : [])]);
+      }
+      if (['50060901', '50061001', '50061101'].includes(id) && /「缘」|「缘聚」/.test(clause)) {
+        return record('操作假设', '每只特技按固有特性1层加特技3层，同组暂取最高，不预付9层追加火焰', ['petTeamBuffs', 'techniqueParts']);
+      }
+      if (id === '50009203' && clause.includes('1枚螺旋风刃')) return record('操作假设', '一次发射，按每0.5秒一次、完整3秒共6击，不额外增加首击', ['techniqueParts']);
+      if (['50014701', '50014801', '50014901', '50017302', '50017402', '50017502'].includes(id) && /^「(?:束缚|麻痹)」/.test(clause)) {
+        return record('明确不适用', '当前不支付纯控制费用，不模拟敌方移动或技能打断', ['petPayment']);
+      }
+      if (id === '50074702' && clause.includes('自身生命值高于80%')) return record('待确认', '奇波当前生命比例与增益生效时点未知，不预付暴击率');
+      if (id === '50054401' && clause.includes('移动速度')) return record('明确不适用', '不模拟移动耗时，移动速度不折算为伤害');
       if (['50030501', '50030601'].includes(id) && clause.includes('风舞')) return record('操作假设', '按风暴首段合计一次命中，仅消散段享受一层风舞', ['evaluatePetTechnique']);
       if (['50029301', '50029401', '50029501'].includes(id) && /低热|高热/.test(clause)) return record('明确不适用', '轴首未经过20或40秒，不提前进入对应形态');
       if (id === '50081401' && clause.includes('每0.2秒')) return record('待确认', '有间隔无同目标接触时长，滚动次数不明，不将整段帧窗当成命中时间');
@@ -176,6 +193,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['533040', '533041', '533042', '533809', '533823'].includes(id)) return record('明确不适用', '冷却与能量效率不增加轴首一次特技的伤害，不预付下一次施放');
       if (['532086', '532087', '532088'].includes(id)) return record('推导', '只作用于奇波特技的治疗，不提高护盾或主控伤害', ['petRecovery']);
       if (techniqueFactorIds.has(id)) return record('操作假设', '按轴首特技、此前到账及有效命中数估算，不放大永久六维', ['techniqueFactor']);
+      if (id === '536027') return record('操作假设', '仅按直接命中数列示特技结束时的架势破坏效率，最多5层，不作伤害增幅', ['staggerStacks', 'hero-damage-local:536027:1:536027002']);
+      if (id === '533804') return record('待确认', '对首领的架势破坏效率正文52%，无名等级参数5未能确认对应；不作为对首领增伤');
       if (id === '533801') return record('待确认', '满生命条件未确认，正文40%与静态21.1%冲突，轴首不预付');
       if (id === '533819') return record('待确认', '暴击率正文17%与静态24%冲突，暂按属性表24%');
       if (id === '533814') return record('待确认', '架势破坏效率正文250%与静态10%冲突，保留特技伤害降低7.5%');

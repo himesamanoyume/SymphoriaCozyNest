@@ -20,6 +20,7 @@ import { criticalRules, staticSouls } from '../src/combat/rules/gear';
 import { supportGearIds } from '../src/combat/rules/supportGear';
 import { petOpeningIds } from '../src/combat/rules/petOpening';
 import { techniqueParts } from '../src/combat/rules/petHits';
+import { petStates } from '../src/combat/rules/petStates';
 import { petAilmentIds, petProcIds } from '../src/combat/rules/petSecondary';
 import { mainSkillProgram } from '../src/combat/rules/mainSkills';
 import { permanentPenaltyIds, type PetBuildData } from '../src/logic/petBuild';
@@ -162,6 +163,28 @@ for (const item of Object.values(souls.items)) if (item.skill && item.skill.leve
 report('队友全队套装与灵子已接入准备事件（非触发率）', partyGear, id => supportGearIds.has(id));
 for (const id of partyGear) if (!supportGearIds.has(id)) problems.push(`队友效果缺少准备规则 ${id}`);
 report('奇波特技有结构化效果', techniques, structured);
+let stateRows = 0, stateMatches = 0;
+for (const [skillId, state] of Object.entries(petStates)) {
+  const skill = Object.values(pets).flatMap(p => p.skills).find(s => s.id === skillId && s.category === '特技');
+  if (!skill) { problems.push(`奇波状态失去特技来源 ${skillId}`); continue; }
+  for (const [index, text] of skill.descriptions[0].entries()) {
+    const prefix = state.target === 'enemy' ? `${state.element ? state.element + '属性' : ''}架势被破坏效率`
+      : state.attribute === 'efficiency' ? '架势破坏效率' : '超限强度';
+    if (!text.includes(`${prefix}提高${state.percent}%，持续${state.seconds}秒`) || text.includes('自身生命值高于80%') !== (state.trigger === 'highHp')) {
+      problems.push(`奇波效果条件或数值发生变化 ${skillId}@${index + 1}`);
+    }
+    if (state.elementId) {
+      const value = bundle.local.skills[skillId]?.[index + 1]?.find(([id]) => id === state.elementId)?.[1];
+      if (value !== state.percent) problems.push(`架势效率等级数值不符 ${skillId}@${index + 1}/${state.elementId}`);
+      else stateMatches++;
+    }
+    stateRows++;
+  }
+}
+const stagger = builds.factors.find(f => f.id === '536027');
+if (!stagger?.description.includes('每造成1次伤害，额外提高3%架势破坏效率，至多可叠加5层，持续10秒')
+  || !bundle.local.skills['536027']?.[1]?.some(([id, value]) => id === 536027002 && value === 3)) problems.push('无坚不摧触发或数值发生变化');
+console.log(`奇波架势与后置超限增幅 ${stateRows} 档正文，其中 ${stateMatches} 档数值与客户端等级覆盖一致，不推定破架势时点。`);
 report('固有特性有结构化效果（含轴首、附伤及理论恢复）', traits, id => structured(id) || petOpeningIds.has(id) || petProcIds.has(id) || passiveHealIds.has(id));
 console.log(`奇波独立治疗 ${passiveHealIds.size} 条，治疗增幅 ${recoveryBoostIds.size} 档，未将条件治疗计入轴首。`);
 for (const id of petProcIds) if (!traits.has(id)) problems.push(`未找到附伤特性 ${id}`);

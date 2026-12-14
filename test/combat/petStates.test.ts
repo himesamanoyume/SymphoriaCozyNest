@@ -1,0 +1,58 @@
+import { expect, it } from 'vitest';
+import { petStateText, petStates, staggerStacks } from '../../src/combat/rules/petStates';
+import { techniqueHits } from '../../src/combat/rules/petHits';
+import { petPayment } from '../../src/combat/rules/petPayment';
+import type { PetOpening } from '../../src/combat/rules/petOpening';
+import { evaluatePetTechnique, petOutputPanel } from '../../src/logic/petOutput';
+import { petTeamBuffs, petTechniques, type PetSkillsMap } from '../../src/logic/team';
+import type { PetBuildData } from '../../src/logic/petBuild';
+import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { read } from './fixtures/data';
+
+const pets: PetSkillsMap = read('pet-skills'), builds: PetBuildData = read('pet-builds');
+const skill = (id: string) => petTechniques(pets[id])[0];
+const run = (id: string, strengthTiming?: PetOpening['strengthTiming']) => evaluatePetTechnique(builds, id, pets[id], undefined,
+  () => DEFAULT_TARGET, { attributes: {}, allElement: 0, payment: petPayment(skill(id), builds.pets[id], { 火: 1 }), strengthTiming });
+
+it('尾火羊与炎灼角羊按正文后置，提前生效的两种假设只放大对应阶段，不把4.5%发给搭档', () => {
+  for (const id of ['500038', '500039']) {
+    const normal = run(id), middle = run(id, 'beforePayment'), early = run(id, 'beforeTechnique');
+    expect(normal.parts.map(p => p.component.hits)).toEqual([1, 1, 6]);
+    expect(normal).toEqual(run(id, 'afterPayment'));
+    expect(middle.parts[0]).toEqual(normal.parts[0]);
+    expect(early.parts[0].damage).toBeGreaterThan(normal.parts[0].damage);
+    const panel = petOutputPanel(builds, id)!;
+    for (const index of [1, 2]) {
+      const factor = (out: typeof normal) => out.parts[index].outcomes[0].result.breakdown.strength;
+      expect(factor(middle) - factor(normal)).toBeCloseTo(panel.base['229'] * 0.045 / 100);
+      expect(factor(early)).toBe(factor(middle));
+    }
+    expect(petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id] })).toEqual([]);
+    expect(petStateText(skill(id))).toContain('灼烧沿用超限快照');
+  }
+  expect(run('500037', 'beforeTechnique')).toEqual(run('500037'));
+});
+
+it('架势增幅仅列作用对象，不能转为敌方易伤或额外触发破架势', () => {
+  for (const [id, element, percent] of [['500319', '暗', 12.5], ['500320', '暗', 18.8], ['500321', '暗', 25], ['500468', '地', 25]] as const) {
+    const s = skill(id);
+    expect(petStates[s.id]).toMatchObject({ target: 'enemy', element, percent, trigger: 'hit' });
+    expect(petStateText(s)).toContain(`${element}属性攻击`);
+    expect(petStateText(s, false)).toContain('没有可破坏');
+    expect(run(id).parts[0].outcomes[0].result.breakdown.other).toBe(1);
+  }
+  expect(run('500092').parts.map(p => [p.component.hits, p.component.ratio])).toEqual([[6, 349]]);
+  expect(petStateText(skill('500110'))).toContain('生命比例未知');
+  expect(petStateText(skill('500814'))).toContain('末段砸地');
+  expect(petStateText(skill('500353'))).toContain('自身攻击前');
+  expect(petStateText({ ...skill('500319'), descriptions: [['无伤害']] })).toContain('未确认命中');
+});
+
+it('无坚不摧按已发生的直接命中而非施放次数叠层，四矛四层、七矛封顶五层', () => {
+  expect(staggerStacks(0).layers).toBe(0);
+  for (const id of ['500079', '500080', '500081']) {
+    const count = staggerStacks(techniqueHits(skill(id)));
+    expect(count.layers).toBe(id === '500081' ? 5 : 4);
+    expect(count.reason).toContain(id === '500081' ? '15%' : '12%');
+  }
+});

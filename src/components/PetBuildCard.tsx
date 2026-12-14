@@ -7,6 +7,8 @@ import {
   type FactorDef, type PetBuild, type PetBuildData,
 } from '../logic/petBuild';
 import { trainingAxes } from '../logic/petRecommend';
+import { petStateText, staggerStacks } from '../combat/rules/petStates';
+import { techniqueHits } from '../combat/rules/petHits';
 import { passiveHeal, passiveHealText, petRecoveryText, type RecoveryRecipient } from '../combat/formulas/petRecovery';
 import { attrIcon, MARK_ICON } from '../logic/icons';
 import { petSkillText } from '../logic/petBuild';
@@ -14,7 +16,7 @@ import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
 import CombatItem from './CombatItem';
 import CombatList from './CombatList';
 import { estimateLayers } from '../logic/layers';
-import { appliesTo, layersFromCasts, petTechniqueCasts, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
+import { appliesTo, layersFromCasts, petTechniqueCasts, petTechniques, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
 import { unmetCondition } from '../logic/conditions';
 import { showHint } from '../ui/Hint';
 import { NumberField } from '../ui/NumberField';
@@ -217,7 +219,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             <CombatItem
               key={s.id}
               title={s.title}
-              text={petSkillText(s) + petRecoveryText(s.id, panel.total, selected)}
+              text={petSkillText(s) + petRecoveryText(s.id, panel.total, selected) + petStateText(s, battle?.breakable)}
               tags={<>
                 {s.category && <span className="combat-label">{s.category}</span>}
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}
@@ -233,7 +235,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             />
           ))}
           {selected.map(f => {
-            const stack = estimateLayers(f.description, petLayers);
+            const stack = f.id === '536027' ? staggerStacks(techniqueHits(petTechniques(pet)[0])) : estimateLayers(f.description, petLayers);
             return <CombatItem
               key={f.id}
               title={f.name}
@@ -243,7 +245,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                 {buffs.some(b => b.id === f.id) && <span className="combat-label ok">对主控生效</span>}
                 {stack.max > 1 && (
                   <span className="combat-label ok" onClick={(event) => showHint(stack.reason, event.currentTarget)}>
-                    生效 {stack.layers} 层
+                    {f.id === '536027' ? '特技结束时预计' : '生效'} {stack.layers} 层
                   </span>
                 )}
               </>}

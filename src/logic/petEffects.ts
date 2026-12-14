@@ -1,4 +1,5 @@
 import type { EffectSource, Recipient } from './effects';
+import { petStates } from '../combat/rules/petStates';
 
 const wiki = 'https://promilia.wiki/pet/';
 const party: Recipient = { scope: 'party', kind: 'hero' };
@@ -105,10 +106,8 @@ export const petSkillEffects = new Map([
   openingEffect('50007201', '极寒冲刺', '29', 400),
   openingEffect('50025401', '冰牙连刺', '7', 250), openingEffect('50025501', '冰牙爆袭', '7', 250),
   openingEffect('50025601', '冰牙横扫', '7', 250),
-  openingEffect('50006501', '风锐翼展', '222', 1250), openingEffect('50013501', '护甲冲撞', '222', 1250),
-  openingEffect('50013701', '护甲冲锋', '222', 2500),
-  openingEffect('50026102', '狸仔击', '222', 1250), openingEffect('50026202', '波波狸击', '222', 1250),
-  openingEffect('50026302', '大师狸击', '222', 2500),
+  ...Object.entries(petStates).flatMap(([id, rule]) => rule.trigger === 'start'
+    ? [openingEffect(id, '自身架势破坏效率', '222', rule.percent * 100)] : []),
   openingEffect('50007903', '雪言', '222', 1250, { ...party, elements: ['冰'] }),
   openingEffect('50008003', '雪咒', '222', 1250, { ...party, elements: ['冰'] }),
   openingEffect('50008102', '雪律', '222', 2500, { ...party, elements: ['冰'] }),

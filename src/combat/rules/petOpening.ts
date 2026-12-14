@@ -34,6 +34,8 @@ export function priorTechnique(traits: readonly { id: string; title: string }[],
 /** 仅轴首施放前/施放时有效的奇波效果。施放后或命中后产生的效果不得倒灌本次特技。 */
 export interface PetOpening {
   payment?: PetPayment;
+  /** 仅用于火羊状态时点的离线对照。默认按正文顺序，直伤与印记超限后才获得。 */
+  strengthTiming?: 'beforeTechnique' | 'beforePayment' | 'afterPayment';
   prior?: PriorTechnique;
   supply?: PriorSupply;
   debuffs?: Pick<TeamBuff, 'group' | 'title' | 'source' | 'vulnerability' | 'defenseReduction'>[];
