@@ -46,6 +46,31 @@ it('火超限附完整六跳、光超限附一次真伤；种子先消费再加�
   expect(petPayment(pets['500149'].skills.find(s => s.category === '特技'), builds.pets['500149'], { 木: 5 })).toBeUndefined();
 });
 
+it('先行奇波的目标减益影响首击，同组刷新只取一次；队友角色之后的减防易伤不能倒灌', () => {
+  const pet = (heroId: string, id: string, shiny = false) => ({ ...member(heroId, id), petBuild: {
+    level: 100, potentials: {}, innate: null, learned: [], shiny, shinyFactor: shiny ? '533817' : null,
+  } });
+  const head = pet('107001', '500209', true);
+  const ally = pet('107003', '500260', true);
+  const alone = replay([head, member('107003', null), member('107002', null)]);
+  expect(alone.ctx.mods.defenseReduction).toBe(21);
+  expect(alone.technique.parts.map(p => p.outcomes[0].result.breakdown.other)).toEqual([1, 1.15]);
+  const both = replay([head, ally, pet('107002', '500260', true)]);
+  expect(both.technique.parts.map(p => p.outcomes[0].result.breakdown.other)).toEqual([1.15, 1.15]);
+  expect(both.technique.parts[0].outcomes[0].result.breakdown.defense).toBe(alone.technique.parts[0].outcomes[0].result.breakdown.defense);
+  expect(both.technique.parts[0].outcomes[0].labels.join('')).toContain('灵巧聪慧');
+  const star = replay([head, ally, pet('107002', '500753')]);
+  expect(star.technique.parts[0].outcomes[0].result.breakdown.defense).toBeGreaterThan(both.technique.parts[0].outcomes[0].result.breakdown.defense);
+  expect(star.ctx.mods.defenseReduction).toBe(21);
+});
+
+it('猎手嗅觉认队友已施加的持续伤害，概率触发不能代替保证的中毒或裂伤', () => {
+  const generic = (ally: string | null) => replay([member('107001', '500001'), member('108005', ally)]).technique.parts[0].outcomes[0].result.breakdown.generic;
+  expect(generic('500131')).toBe(generic(null));
+  expect(generic('500602') - generic(null)).toBeCloseTo(0.14);
+  expect(generic('500601')).toBe(generic('500602'));
+});
+
 it('幽剑只读取队友奇波先产的印记，影舞不能借自身末击或队友概率裂伤', () => {
   const head = (pet: string, other: string | null, last: string | null = null) => replay([
     member('107001', pet), member('107003', other), member('108002', last),

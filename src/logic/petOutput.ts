@@ -6,7 +6,7 @@ import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext, type EffectSource } from './effects';
-import { petExtraEffects, petSkillEffects } from './petEffects';
+import { petEffectGroup, petExtraEffects, petSkillEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
 import { contactLayers, petContactRules, techniqueParts } from '../combat/rules/petHits';
 
@@ -63,7 +63,21 @@ export function evaluatePetTechnique(
   const sources = [...traits, ...panel.factors];
   const labels = new Map(sources.map(s => [s.id, 'title' in s ? s.title : s.name]));
   const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
+  // 先行队友的易伤与减防已经存在。主控奇波自身的同组效果之后只能补足差额，不能再加一份。
+  const priorDebuffs = opening.debuffs ?? [];
+  let initial: TeamMods = { allElement };
+  for (const effect of priorDebuffs) initial = mergeTeamMods(initial, { vulnerability: effect.vulnerability?.all,
+    vulnerabilityElement: effect.vulnerability?.elements, defenseReduction: effect.defenseReduction });
+  function onContact(effect: EffectSource, layers: number): TeamMods {
+    const { all, elements } = resolvedVulnerability(effect, { ...context, layers });
+    const prior = priorDebuffs.find(b => b.group === petEffectGroup(effect.id))?.vulnerability;
+    if (prior) for (const el of Object.keys(elements)) elements[el] = Math.max(0, elements[el] - (prior.elements[el] ?? 0));
+    return { vulnerability: Math.max(0, all - (prior?.all ?? 0)), vulnerabilityElement: elements,
+      defenseReduction: resolvedReduction(effect, layers) };
+  }
   const branchLabels = branches.map(b => [
+    ...priorDebuffs.filter(b => b.vulnerability?.all || b.defenseReduction || segments.some(s => b.vulnerability?.elements[s.element]))
+      .map(b => `队友奇波 · ${b.source} · ${b.title}`),
     ...b.applied.map(id => labels.get(id) ?? id), ...(Object.keys(own).length ? [skill.title] : []),
     ...(prior ? [prior.label] : []), ...(factor?.opening ? [factor.name] : []),
     ...(payment?.criticalBonus ? [`消耗木印记，暴击伤害+${payment.criticalBonus / 100}%`] : []),
@@ -88,7 +102,7 @@ export function evaluatePetTechnique(
     for (let left = segment.hits; left > 0;) {
       const hits = contacts < max ? 1 : left;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
-      let mods: TeamMods = { allElement };
+      let mods = initial;
       const contactAttributes: Record<string, number>[] = [];
       const bonus = factor?.attack(contacts);
       if (bonus) contactAttributes.push({ 1001: bonus });
@@ -97,8 +111,7 @@ export function evaluatePetTechnique(
         if (!layers) continue;
         const ctx = { ...context, layers };
         contactAttributes.push(resolvedAttributes(effect, ctx));
-        const { all, elements } = resolvedVulnerability(effect, ctx);
-        mods = mergeTeamMods(mods, { vulnerability: all, vulnerabilityElement: elements, defenseReduction: resolvedReduction(effect, layers) });
+        mods = mergeTeamMods(mods, onContact(effect, layers));
       }
       const outcomes = branches.map((branch, i) => {
         const totals = contactAttributes.length ? { ...branch.panel } : branch.panel;
@@ -113,12 +126,8 @@ export function evaluatePetTechnique(
     }
   }
   // 附伤读取特技结束时已触发的目标状态，不自己再触发易伤或产生新的概率抽样。
-  let after: TeamMods = { allElement };
-  for (const effect of triggers) {
-    const layers = contactLayers(effect.id, contacts, segments);
-    const { all, elements } = resolvedVulnerability(effect, { ...context, layers });
-    after = mergeTeamMods(after, { vulnerability: all, vulnerabilityElement: elements, defenseReduction: resolvedReduction(effect, layers) });
-  }
+  let after = initial;
+  for (const effect of triggers) after = mergeTeamMods(after, onContact(effect, contactLayers(effect.id, contacts, segments)));
   const finalAttack = factor?.attack(contacts);
   if (finalAttack && factor) for (const [i, branch] of branches.entries()) {
     addPetAttributes(branch.panel, panel.base, { 1001: finalAttack });

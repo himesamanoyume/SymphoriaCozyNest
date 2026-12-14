@@ -4,7 +4,8 @@ import type { SoulessenceData } from '../../logic/soulessence';
 import { valuesFor } from './values';
 import type { PetPayment } from './petPayment';
 import type { TargetProfile } from '../../logic/damage';
-import { inflictsBleed } from './petSecondary';
+import { inflictsBleed, petAilmentIds } from './petSecondary';
+import type { TeamBuff } from '../../logic/team';
 import { MARK_CAP } from './marks';
 import type { PriorSupply } from './petFactors';
 
@@ -18,6 +19,7 @@ const priorMarks: Record<string, { element?: string; limit: number; attributes: 
 };
 export function priorTechnique(traits: readonly { id: string; title: string }[], marks: Readonly<Record<string, number>>, skills: readonly string[]): PriorTechnique | undefined {
   for (const { id, title } of traits) {
+    if (id === '5101209' && skills.some(skill => petAilmentIds.has(skill))) return { id, label: `${title}（队友奇波先施加持续伤害）`, attributes: { 21: 1400 } };
     if (id === '5101615' && skills.some(inflictsBleed)) return { id, label: `${title}（队友奇波先施加裂伤）`, attributes: { 8: 2200 } };
     const rule = priorMarks[id];
     if (!rule) continue;
@@ -34,6 +36,7 @@ export interface PetOpening {
   payment?: PetPayment;
   prior?: PriorTechnique;
   supply?: PriorSupply;
+  debuffs?: Pick<TeamBuff, 'group' | 'title' | 'source' | 'vulnerability' | 'defenseReduction'>[];
   attributes: Record<string, number>;
   allElement: number;
 }
@@ -106,6 +109,7 @@ const random: Record<string, { chance: number; attributes: Panel }> = {
 };
 export const petOpeningIds = new Set([ownTraits, ownFactors, partyFactors, elements, conditional, random, priorMarks].flatMap(table => Object.keys(table)));
 petOpeningIds.add('5101615');
+petOpeningIds.add('5101209');
 
 export function openingBranches(panel: Panel, base: Panel, sources: readonly { id: string }[], opening: PetOpening, target: TargetProfile) {
   const applied: string[] = [];

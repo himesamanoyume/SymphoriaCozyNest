@@ -102,6 +102,8 @@ export interface TeamContext {
   preparedGear?: PreparedGear;
   memberLayerInputs: LayerInput[];
   petBuffs: TeamBuff[][];
+  /** 队友奇波在主控奇波之前给同一目标施加的效果，不能含之后的角色准备。 */
+  priorDebuffs?: TeamBuff[];
 }
 
 /**
@@ -231,6 +233,7 @@ export function collectTeamContext(
   // 同一效果组暂取已触发的最高档。仅在组内比较同一属性，不按名称或成员顺序抢占。
   const petBuffs: TeamBuff[][] = team.map(() => []);
   const selected = new Map<string, { member: number; buff: TeamBuff; layers: LayerInput }>();
+  const earlier = new Map<string, TeamBuff>();
   const strength = (buff: TeamBuff) => (buff.vulnerability?.all ?? 0) + (buff.defenseReduction ?? 0)
     + Object.values(buff.vulnerability?.elements ?? {}).reduce((a, b) => a + b, 0)
     + Object.values(buff.attributes).reduce((a, b) => a + b, 0) / 100;
@@ -337,6 +340,10 @@ export function collectTeamContext(
       }
       const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild } : undefined;
       for (const buff of petTeamBuffs(pet, petOpts, setup, battle)) {
+        if (mi !== mainIndex && (buff.vulnerability || buff.defenseReduction)) {
+          const before = earlier.get(buff.group);
+          if (!before || strength(buff) > strength(before)) earlier.set(buff.group, buff);
+        }
         const prior = selected.get(buff.group);
         if (!prior || strength(buff) > strength(prior.buff)) selected.set(buff.group, { member: mi, buff, layers: petLayerInput });
       }
@@ -587,7 +594,8 @@ export function collectTeamContext(
     if (!buff.structured) mergeMods(parseTeamMods(buff.text, { ...opts, isPartner: partner }, layers), label, buff.text);
   }
   const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear) : undefined;
-  return { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs };
+  return { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs,
+    priorDebuffs: earlier.size ? [...earlier.values()] : undefined };
 }
 
 /** 为同一条主控轴生成可行的共享库存分支。装备搜索期间复用，不缓存伤害或面板。 */
@@ -1093,7 +1101,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       let petDamage = openingScores.get(cacheKey);
       if (petDamage === undefined) {
         petDamage = m.pet ? techniqueScore(m.pet, m.petBuild,
-          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply }) : 0;
+          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply, debuffs: ctx.priorDebuffs }) : 0;
         if (openingScores.size >= 512) openingScores.clear();
         openingScores.set(cacheKey, petDamage);
       }

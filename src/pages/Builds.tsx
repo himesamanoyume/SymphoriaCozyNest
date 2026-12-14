@@ -984,7 +984,7 @@ export default function Builds() {
           </Panel>
 
           <Panel title="印记供给" className={markShort ? "panel-danger" : ""}>
-            <p className="muted">印记全队共享。奇波先放特技，队友依次入场，默认星鸣后星决再离场，例外顺序见计划。优先保留主控所需印记。开场库存已扣除奇波及队友消费。
+            <p className="muted">印记全队共享。按队友奇波先放特技、主控奇波随后命中同一目标估算。再由队友依次入场，默认星鸣后星决再离场，例外顺序见计划。优先保留主控所需印记。开场库存已扣除奇波及队友消费。
               {ctx.support && preparationNotes(ctx.support).map(note => `计划：${note}`)}
               {ctx.support?.payments.map(p => `${heroName(team[p.member].heroId)}${p.skill === '11100101' ? '追击' : ''}消耗${p.count}枚${p.element}印记。`)}
             </p>
