@@ -19,7 +19,7 @@ export function directSupportChoice(member: number, skill: string, kind: string,
 
 export function supportChoice(member: number, mark: MarkRule): SupportChoice {
   return { member, skill: mark.skillId, options: mark.options, partial: mark.partial, variable: mark.partial && !mark.allOfElement,
-    independent: !mark.choice && Object.keys(mark.options).length > 1 };
+    independent: !mark.choice && Object.keys(mark.options).length > 1, ...(mark.refund && { refund: mark.refund }) };
 }
 
 /** 在原轴上绑定施放边界。双属性可分别申请一次，二选一只允许第一次有效支付。

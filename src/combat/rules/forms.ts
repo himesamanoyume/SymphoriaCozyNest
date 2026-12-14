@@ -70,14 +70,15 @@ const bond: RuleFactory = (grade, casts) => {
       const d = action.row.component, kind = actionOf(d), { start, cast, summon } = casts[action.parent];
       if (d.mark?.skillId === '10101001') {
         if (special !== cast) action.blocked = '需要先施放特殊重击或强化特殊重击，每次限一次';
-        else if (grade >= 6) {
-          const cost = markCost(d, action.row.consume)['风'];
-          // 只在此行实付两枚才返还，不能靠返还本身凑足费用。旧手填的返印也不能提前到账。
+        else if (d.mark.refund && grade >= 6) {
+          const { element, threshold, count } = d.mark.refund;
+          const cost = markCost(d, action.row.consume)[element];
+          // 先扣再返，旧手填的返印不能提前到账。
           const produce = { ...action.row.produce };
-          delete produce['风'];
-          if (cost === 2 && inventory['风'] >= 2) {
-            produce['风'] = 1;
-            action.note = '六定弦：实付2枚风印记后返还1枚。';
+          delete produce[element];
+          if (Math.min(cost, inventory[element] ?? 0) >= threshold) {
+            produce[element] = count;
+            action.note = `六定弦：实付${threshold}枚${element}印记后返还${count}枚。`;
           }
           action.row = { ...action.row, produce };
         }

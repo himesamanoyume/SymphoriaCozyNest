@@ -1,5 +1,5 @@
 import { transact, type Quantities } from '../engine/resources';
-import { copiedMark, lastReceipt, MARK_CAP } from '../rules/marks';
+import { copiedMark, lastReceipt, MARK_CAP, type MarkRule } from '../rules/marks';
 import type { SeedReceipt } from '../rules/preparation';
 import type { PetPayment } from '../rules/petPayment';
 import type { PriorTechnique } from '../rules/petOpening';
@@ -15,7 +15,8 @@ interface SupportCast {
   ultimateMarks?: number;
   /** 有限准备路径上的附加动作，不改变原技能 ID 和施放次数。 */
   extension?: 'mapleFollow' | 'charged' | 'waterCharge' | 'waterFinal' | 'fireworkChain' | 'reload' | 'electricCharge' | 'basicChain' | 'enhanceEcho' | 'thorns' | 'lightHeavy'
-    | 'heavyII' | 'heavyIII' | 'radiantFourth' | 'radiantFifth' | 'travelerFourth' | 'travelerFifth' | 'travelerHeavy';
+    | 'heavyII' | 'heavyIII' | 'radiantFourth' | 'radiantFifth' | 'travelerFourth' | 'travelerFifth' | 'travelerHeavy'
+    | 'bondBasics' | 'specialHeavy' | 'bondedHeavy';
 }
 export interface SupportAction {
   cast?: SupportCast;
@@ -35,6 +36,7 @@ export interface SupportChoice {
   variable?: boolean;
   required?: boolean;
   independent?: boolean;
+  refund?: MarkRule['refund'];
 }
 export interface SupportPayment {
   member: number;
@@ -109,7 +111,10 @@ export function extendSupport(prefixes: SupportPlan[], actions: readonly Support
       }
       if (choice?.required) branches.shift();
       for (const branch of branches) {
-        const late = after && transact(branch.opening, {}, after, MARK_CAP);
+        const refund = choice?.refund;
+        const returned = refund && branch.payments.slice(plan.payments.length).some(p => p.element === refund.element && p.count >= refund.threshold);
+        const gainsAfter = returned ? { ...after, [refund.element]: (after?.[refund.element] ?? 0) + refund.count } : after;
+        const late = gainsAfter && transact(branch.opening, {}, gainsAfter, MARK_CAP);
         if (late) branch.opening = late.after;
         if (plan.petPaid) branch.petPaid = plan.petPaid;
         if (track) {

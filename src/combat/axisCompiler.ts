@@ -6,6 +6,7 @@ import { compileCoffin } from './rules/coffin';
 import { compileBalance } from './rules/balance';
 import { compileCourage } from './rules/courage';
 import { compileElectric } from './rules/electric';
+import { gradedSpecialHeavy } from './rules/marks';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
 import { parseSkill, type DamageComponent, type ParsedSkill } from '../logic/skills';
 import { cappedUltimate, directMarks } from '../logic/team';
@@ -29,9 +30,9 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     if (skill.id === '10101001' && grade >= 6) {
       const wind = parsed.damage.find(d => d.key === '10101001:mark:风');
       if (wind?.mark) {
-        wind.mark = { ...wind.mark, options: { 风: 2 }, partial: true };
-        wind.requiredMarks = { 风: 2 };
-        wind.ratio = 80;
+        wind.mark = gradedSpecialHeavy(wind.mark, grade);
+        wind.requiredMarks = { ...wind.mark.options };
+        wind.ratio = 40 * wind.mark.options.风;
         wind.label = `${skill.title} · 特殊重击风印记超限（至多2枚）`;
         wind.sourceText += ' · 六定弦：消耗2枚风印记时获得1枚。';
       }

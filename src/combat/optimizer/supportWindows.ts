@@ -1,0 +1,84 @@
+import { TEAM_SCOPE } from '../../logic/team';
+import { soulProfessionMatches, soulSkillText, type SoulessenceData } from '../../logic/soulessence';
+import type { TeamMemberState } from '../../logic/teamSolve';
+import type { EquipSet } from '../../logic/loadout';
+import { supportGearIds } from '../rules/supportGear';
+import { gradedSpecialHeavy, paymentClauses } from '../rules/marks';
+import { supportChoice } from '../rules/paymentWindow';
+import { extendSupport, type SupportAction, type SupportPlan } from './supportPlan';
+
+/** 涂山小玉只排一轮普通五段。普五和星鸣各可接一次特殊重击，合计至多80缘结值；
+ * 不靠重复长按刷满100点。星决直接进入结缘，不额外产风，之后只接强化特殊重击。 */
+export function bondWindows(base: SupportAction[], basic: string, grade: number): SupportAction[][][] {
+  const clauses = paymentClauses('10101001', basic);
+  if (!basic.includes('普攻第五段命中敌方时，获得1枚风印记') || !basic.includes('在普攻最后一段、星鸣技后长按攻击键')
+    || !basic.includes('在普攻最后一段、星鸣技、星决技后') || clauses.length !== 1 || clauses[0].mark.options.风 !== 1) {
+    throw Error('涂山小玉支援派生前置或费用变化');
+  }
+  const mark = gradedSpecialHeavy(clauses[0].mark, grade);
+  return base.map(action => {
+    const origin = action.cast;
+    if (!origin) return [[action]];
+    const { member, skill } = origin;
+    const heavy: SupportAction = { cast: { member, skill: '10101001', extension: skill === '10101013' ? 'bondedHeavy' : 'specialHeavy' },
+      gains: {}, choice: supportChoice(member, mark) };
+    if (skill === '10101021') {
+      const chain: SupportAction = { cast: { member, skill: '10101001', extension: 'bondBasics' }, gains: { 风: 1 } };
+      return [[action], [action, chain], [action, chain, heavy]];
+    }
+    return skill === '10101012' || skill === '10101013' ? [[action], [action, heavy]] : [[action]];
+  });
+}
+
+interface WindowEffects { basic: boolean; spend: boolean }
+
+// 末音、涂山小玉的个人状态不交接，当前合法团队装备只观察摧锋次数、是否实付和印记种类。
+// 未经审核的新团队效果走完整展开，避免静默套用旧等价类。
+const independent = new Set(['19998209', '19998211', '19998221', '19998225',
+  '1900930', '1900790', '1900770', '1900760', '1900780', '1901280']);
+export function windowEffects(member: TeamMemberState, sets: Iterable<{ set: EquipSet; count: number }>, souls?: SoulessenceData | null) {
+  let basic = false, spend = false;
+  for (const { set, count } of sets) for (const effect of set.effects) {
+    if (effect.pieces > count || independent.has(effect.id)) continue;
+    if (effect.id === '19998213') basic = true;
+    else if (supportGearIds.has(effect.id) || TEAM_SCOPE.test(effect.description) || effect.description.includes('受治疗角色')) return;
+  }
+  if (member.soul) {
+    const item = souls?.items[member.soul.id];
+    if (!item) return;
+    if (item.skill && soulProfessionMatches(item, '猛攻')) {
+      const id = item.skill.id;
+      if (id === '1901160') spend = true;
+      else if (!independent.has(id) && (supportGearIds.has(id) || TEAM_SCOPE.test(soulSkillText(item, member.soul.star)))) return;
+    }
+  }
+  return { basic, spend };
+}
+
+/** 每个前缀独立比较，不能合并另一成员的付款、奇波或继承。每个窗口边界后，下一步不再读取
+ * 上个窗口的形态。保留首条完整账本而不是拼接不同路线的收益；个人蓄能不授权额外施放。 */
+export function windowPlans(prefix: SupportPlan, windows: SupportAction[][][], effects?: WindowEffects) {
+  let plans = [prefix];
+  const start = prefix.steps?.length ?? 0;
+  for (const options of windows) {
+    const expanded = plans.flatMap(plan => options.flatMap(actions => extendSupport([plan], actions)));
+    if (!effects) { plans = expanded; continue; }
+    const seen = new Set<string>();
+    plans = expanded.filter(p => {
+      let basics = 0;
+      const gained = new Set<string>(), steps = p.steps!;
+      for (let i = start; i < steps.length; i++) {
+        const step = steps[i];
+        if (step.extension) basics += step.extension === 'bondBasics' ? 5 : 1;
+        for (const el of Object.keys(step.gained)) gained.add(el);
+        for (const el of Object.keys(step.later)) gained.add(el);
+      }
+      const paid = effects.spend && p.payments.length > prefix.payments.length;
+      const key = JSON.stringify([p.opening, p.lastMark, [...gained], effects.basic ? Math.min(6, basics) : 0, paid]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  return plans;
+}

@@ -23,6 +23,13 @@ export interface MarkRule {
   /** 单属性全付：可选择不触发，但不能在库存充足时手填少付。 */
   allOfElement?: boolean;
   perMark: boolean;
+  /** 仅在该属性实付达到指定枚数后返还，不能用返还凑齐本次费用。 */
+  refund?: { element: string; threshold: number; count: number };
+}
+
+export function gradedSpecialHeavy(mark: MarkRule, grade: number): MarkRule {
+  if (mark.skillId !== '10101001' || grade < 6) return mark;
+  return { ...mark, options: { 风: 2 }, partial: true, refund: { element: '风', threshold: 2, count: 1 } };
 }
 
 /** 单句索引只提取数量。是否可花、如何花以及有几个动作窗口由调用方分别判断。 */

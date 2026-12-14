@@ -1,12 +1,7 @@
-import { TEAM_SCOPE, type PlannedCast } from '../../logic/team';
-import type { SoulessenceData } from '../../logic/soulessence';
-import { soulProfessionMatches, soulSkillText } from '../../logic/soulessence';
-import type { TeamMemberState } from '../../logic/teamSolve';
-import type { EquipSet } from '../../logic/loadout';
-import { supportGearIds } from '../rules/supportGear';
+import type { PlannedCast } from '../../logic/team';
 import { paymentClauses } from '../rules/marks';
 import { supportChoice } from '../rules/paymentWindow';
-import { extendSupport, type SupportAction, type SupportPlan } from './supportPlan';
+import type { SupportAction } from './supportPlan';
 
 // 入场和两次充能各开一个独立窗口。只读本体的追击条款，不引用完美招架或借用另一追击的原生倍率。
 export function radianceWindows(base: SupportAction[], casts: PlannedCast[], basic: string) {
@@ -31,55 +26,4 @@ export function radianceWindows(base: SupportAction[], casts: PlannedCast[], bas
     const fifth: SupportAction = { cast: { member, skill: '10900101', extension: 'radiantFifth' }, gains: { 雷: 1 } };
     return [[action], [action, chase], [action, chase, fourth], [action, chase, fourth, fifth]];
   });
-}
-
-export interface RadianceEffects { basic: boolean; spend: boolean }
-
-// 按实际穿戴决定哪些事实能影响评分。未经审核的团队条款走全展开，不允许新装备静默套用旧等价类。
-const independent = new Set(['19998209', '19998211', '19998221', '19998225',
-  '1900930', '1900790', '1900770', '1900760', '1900780', '1901280']);
-export function radianceEffects(member: TeamMemberState, sets: Iterable<{ set: EquipSet; count: number }>, souls?: SoulessenceData | null) {
-  let basic = false, spend = false;
-  for (const { set, count } of sets) for (const effect of set.effects) {
-    if (effect.pieces > count || independent.has(effect.id)) continue;
-    if (effect.id === '19998213') basic = true;
-    else if (supportGearIds.has(effect.id) || TEAM_SCOPE.test(effect.description) || effect.description.includes('受治疗角色')) return;
-  }
-  if (member.soul) {
-    const item = souls?.items[member.soul.id];
-    if (!item) return;
-    if (item.skill && soulProfessionMatches(item, '猛攻')) {
-      const id = item.skill.id;
-      if (id === '1901160') spend = true;
-      else if (!independent.has(id) && (supportGearIds.has(id) || TEAM_SCOPE.test(soulSkillText(item, member.soul.star)))) return;
-    }
-  }
-  return { basic, spend };
-}
-
-/** 对同一前缀逐窗展开。末音的定弦与璀璨只影响自己，未计分的个人回能也不授权新施放。
- * 已核对的全队效果只观察普攻次数、是否付款和雷是否到账。保留等价类首条完整动作及实付账，
- * 不拼接不同路线的收益。未核对的装备不传 effects，执行全部分支。 */
-export function radiancePlans(prefix: SupportPlan, windows: SupportAction[][][], effects?: RadianceEffects) {
-  let plans = [prefix];
-  const start = prefix.steps?.length ?? 0;
-  for (const options of windows) {
-    const expanded = plans.flatMap(plan => options.flatMap(actions => extendSupport([plan], actions)));
-    if (!effects) { plans = expanded; continue; }
-    const seen = new Set<string>();
-    plans = expanded.filter(p => {
-      let basics = 0, gained = false;
-      const steps = p.steps!;
-      for (let i = start; i < steps.length; i++) {
-        if (steps[i].skill === '10900101') basics++;
-        if (steps[i].gained.雷) gained = true;
-      }
-      const paid = effects.spend && p.payments.length > prefix.payments.length;
-      const key = `${JSON.stringify(p.opening)}:${p.lastMark ?? ''}:${gained}:${effects.basic ? basics : 0}:${paid}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  }
-  return plans;
 }

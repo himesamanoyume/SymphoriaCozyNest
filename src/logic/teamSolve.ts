@@ -42,7 +42,8 @@ import { directSupportChoice } from '../combat/rules/paymentWindow';
 import { isDerivedHeavy } from '../combat/rules/derivedHeavy';
 import { coffinBonus, scaleSupport, sharesPanel, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
 import { extendSupport, reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
-import { radianceEffects, radiancePlans, radianceWindows } from '../combat/optimizer/radiance';
+import { radianceWindows } from '../combat/optimizer/radiance';
+import { bondWindows, windowEffects, windowPlans } from '../combat/optimizer/supportWindows';
 import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
@@ -722,17 +723,21 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
   catalog?: Pick<TeamSolveInput, 'data' | 'soulData'>) {
   const cache = new Map<string, SupportPlan[]>();
   // 角色准备不依赖所带奇波，只有实际付款和到账分支依赖库存。每个档位和站位仅编译一次。
-  const routesByActor = new Map<string, { routes: ReturnType<typeof actionRoutes>; windows?: ReturnType<typeof radianceWindows> }>();
+  const routesByActor = new Map<string, { index: number; routes: ReturnType<typeof actionRoutes>; windows?: ReturnType<typeof radianceWindows> }>();
   // 切换奇波会生成新的支援分支和步骤树。按实际分支数限制存活量，不删减本轮评估。
   let retained = 0;
   const coverage = new Map<string, number>();
   return (team: TeamMemberState[]) => {
     const main = team[mainIndex];
-    const radiant = policy.alternate === false ? -1 : team.findIndex((m, i) => i !== mainIndex && m.heroId === '109001');
-    const actor = team[radiant];
-    const effects = actor && catalog && catalog.data.heroes.find(h => h.id === actor.heroId)?.profession === '3'
-      ? radianceEffects(actor, equippedSets(catalog.data, actor), catalog.soulData) : undefined;
-    const key = team.map(m => `${m.heroId}:${m.grade}:${m.pet}`).join('|') + (effects ? `:${+effects.basic}:${+effects.spend}` : '');
+    const effects = team.map((m, i) => {
+      if (!catalog || policy.alternate === false || i === mainIndex || (m.heroId !== '109001' && m.heroId !== '101010')) return;
+      if (catalog.data.heroes.find(h => h.id === m.heroId)?.profession !== '3') return;
+      return windowEffects(m, equippedSets(catalog.data, m), catalog.soulData);
+    });
+    const key = team.map((m, i) => {
+      const e = effects[i];
+      return `${m.heroId}:${m.grade}:${m.pet}` + (e ? `:${+e.basic}:${+e.spend}` : '');
+    }).join('|');
     const known = cache.get(key);
     if (known) return known;
     const partner: Record<string, number> = {}, allies: Record<string, number> = {};
@@ -768,8 +773,10 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       });
       const basic = skills.find(s => s.id === `${member.heroId}01`);
       const text = basic && selectedSkillLevel(basic, selected)?.description;
-      const variants = { routes: actionRoutes(actions, policy, member.grade, text),
-        windows: index === radiant && text ? radianceWindows(actions, casts, text) : undefined };
+      const windows = policy.alternate === false || !text ? undefined
+        : member.heroId === '109001' ? radianceWindows(actions, casts, text)
+        : member.heroId === '101010' ? bondWindows(actions, text, member.grade) : undefined;
+      const variants = { index, routes: windows ? [] : actionRoutes(actions, policy, member.grade, text), windows };
       routesByActor.set(actorKey, variants);
       return [variants];
     });
@@ -777,8 +784,8 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       ? petPayment(petTechniques(petMap[main.pet])[0], builds?.pets[main.pet], allies) : undefined;
     // 先保留各条动作路线的顺序，再保留路线内原有的付款顺序；不重放前手或重复发放奇波印记。
     let groups = [supportPlans(allies, [], payment, partner)];
-    for (const { routes, windows } of actors) {
-      groups = windows ? groups.map(group => group.flatMap(p => radiancePlans(p, windows, effects)))
+    for (const { index, routes, windows } of actors) {
+      groups = windows ? groups.map(group => group.flatMap(p => windowPlans(p, windows, effects[index])))
         : groups.flatMap(group => routes.map(actions => extendSupport(group, actions)));
     }
     const branches = groups.flat();

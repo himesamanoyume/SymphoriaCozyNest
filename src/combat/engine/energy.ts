@@ -90,6 +90,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       a.uncertain.add('阿比四定弦20秒冷却');
     }
     if (['10800121', '10800112', '10800113'].includes(skill)) a.record(0, skill, 3, '获得炽腾');
+    if (skill === '10101013' && actor.grade >= 4) a.uncertain.add('与君结缘每秒恢复3点，持续时点未知');
     if (skill === '19900112' && actor.grade >= 1) a.record(0, skill, 9, '星鸣九击全中估算');
     if (step.extension === 'travelerHeavy' && actor.grade >= 1) a.record(0, skill, supportHeavyHits.travelerHeavy.hits[0], '派生重击九击全中估算');
     if (skill === '19900112' && actor.grade >= 2) a.uncertain.add('星临者每5秒恢复2点，经过秒数未知');

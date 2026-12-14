@@ -168,6 +168,11 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
   if (!steps?.some(s => s.extension || s.copy || s.ultimateMarks !== undefined || s.skill === '10800512' || s.skill === '19900812')) return base;
   return steps.flatMap<PlannedCast>((step, index) => {
     if (step.chase) return []; // 在动作事实与装备中独立计数，不能按同 ID 再次施放本体。
+    if (step.extension === 'bondBasics') return [{ id: step.skill, kind: '普攻', title: '涂山小玉 · 普攻至第五段', times: 5,
+      text: '普通形态第五段命中，获得1枚风印记。', produces: { 风: 1 } }];
+    if (step.extension === 'specialHeavy' || step.extension === 'bondedHeavy') return [{ id: step.skill, kind: '重击', times: 1,
+      title: step.extension === 'specialHeavy' ? '特殊重击' : '强化特殊重击', produces: step.later,
+      text: '按实付风印记触发一次超限伤害。六定弦实付2枚后返还1枚。' }];
     if (step.extension === 'radiantFourth') return [{ id: step.skill, kind: '普攻', title: '哈库茵剑舞 · 第四段', times: 1,
       text: '追击获得璀璨后接普攻第四段，可消耗1枚雷印记触发超限伤害。', produces: {} }];
     if (step.extension === 'radiantFifth') return [{ id: step.skill, kind: '普攻', title: '哈库茵剑舞 · 第五段', times: 1,
@@ -268,6 +273,12 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.extension === 'waterCharge') notes.push(`璐璐卡${echo}后接二段蓄力，命中获得水印记并减防。`);
     if (step.extension === 'waterFinal') notes.push('璐璐卡四定弦星决后直接施放三段蓄力，第五段命中产水并减防。');
     if (step.extension === 'fireworkChain') notes.push(`寒悠悠${echo}命中后在10秒内蓄力重击两段，引爆焰火，第二段产火。`);
+    if (step.extension === 'bondBasics') notes.push(`涂山小玉入场后、星鸣前普攻至第五段，命中${step.gained.风 ? '获得1枚风印记' : '时风印记已满'}。`);
+    if (step.extension === 'specialHeavy' || step.extension === 'bondedHeavy') {
+      const source = previous.extension === 'bondBasics' ? '普攻第五段' : previous.skill === '10101012' ? '星鸣' : '星决';
+      const spend = step.paid.length ? `消耗${step.paid[0].count}枚风印记` : '不消耗印记';
+      notes.push(`涂山小玉${source}后接${step.extension === 'bondedHeavy' ? '强化' : ''}特殊重击，${spend}${step.later.风 ? '，六定弦返还1枚风印记' : ''}。`);
+    }
     if (step.extension === 'reload') notes.push('红宝石入场后、星鸣前重击补充弹药，只按首次产火估算。');
     if (step.extension === 'electricCharge') notes.push(`米蒂${previous?.skill === '10800312' ? '星鸣' : '星决'}后满蓄力，按三箭全中估算。`);
     if (step.extension === 'enhanceEcho') notes.push('芃芃普攻至第四段后长按派生重击，再施放强化星鸣。');

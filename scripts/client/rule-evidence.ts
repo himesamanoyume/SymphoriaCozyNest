@@ -76,6 +76,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'grade' && id === '107001' && level === '4' && clause.includes('消耗风印记时')) {
       return record('操作假设', '主控和支援均按星决本体先结清风木，再产木、付木；满仓溢出仍需付款', ['extraWood', 'supportPlans:onSpend']);
     }
+    if (kind === 'grade' && id === '101010' && level === '6' && /至多可消耗2枚风印记|若消耗2枚风印记/.test(clause)) {
+      return record('操作假设', '主控与支援均允许特殊重击付一或两风，只有实际付两枚后才返一枚，同一动作不可重复支付', ['gradedSpecialHeavy', 'bond', 'extendSupport']);
+    }
     if (kind === 'grade' && id === '108002' && level === '4' && clause.includes('直接施放重击第三段蓄力攻击')) {
       return record('操作假设', '支援星决后仅接一次，时间窗口未实测', ['actionRoutes:waterFinal']);
     }
@@ -93,6 +96,18 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (['10700312', '10700321', '11200112', '11200113', '11200121'].includes(id) && /派生(?:特殊)?重击第[二三]型/.test(clause)) {
         return record('操作假设', '主控和支援共享派生窗口；支援只在入场、星鸣或星决对应动作后接一次，满蓄实付与星决分账', ['heavyRoutes', 'derivedHeavy']);
+      }
+      if (id === '10101001' && clause.includes('普攻第五段命中敌方时，获得1枚风印记')) {
+        return record('操作假设', '普通形态第五段命中产一风；支援限入场后一轮，不按重复命中或人数放大', ['101010099', 'bond', 'bondWindows']);
+      }
+      if (id === '10101013' && /获得「与君结缘」|刷新效果持续时间/.test(clause)) {
+        return record('操作假设', '星决直接获得或刷新结缘，不按缘结值达到100额外产风；无时间戳不补周期回能', ['bond', 'bondWindows', 'energyReport']);
+      }
+      if (id === '10101001' && /每击命中敌方时，获得5点|「缘结值」满100点|不再获得「缘结值」|^获得2枚风印记$/.test(clause)) {
+        return record('操作假设', '普通重击每击5点，一定弦另加3点；仅达到100的那一击后进入结缘并按产风2枚估算，强化形态不再累计', ['bond']);
+      }
+      if (['10101001', '10101021'].includes(id) && clause.includes('至多获得40点「缘结值」')) {
+        return record('待确认', '特殊重击或完整招架暂按全中上限40点估算，未确定逐击对应关系', ['bond']);
       }
       if (['10900121', '10900112'].includes(id) && clause.includes('追击后可派生普攻第四段')) {
         return record('操作假设', '入场与两次充能各有一个追击窗口；只在选择追击后接普攻第四段，不按追击重复施放本体', ['radianceWindows', 'replayCasts']);
