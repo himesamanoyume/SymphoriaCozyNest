@@ -2,7 +2,6 @@ import type { StatBundle } from "./stats";
 import type { TeamMods } from "./damage";
 import { parseSelfBuffText } from "./team";
 import type { LayerInput } from "./layers";
-import { dynamicSelfSkills } from '../combat/rules/mainSkills';
 
 interface SkillLike {
   id?: string;
@@ -31,7 +30,8 @@ export function collectSelfSkillBuffs(
 ): SelfBuffResult {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
-  if (!hero) return { bundles, mods };
+  // 仅用于空轴面板预览。逐事件结算的技能必须有明确规则，不能按正文预付未触发条款。
+  if (!hero || layers.eventAxis) return { bundles, mods };
   const seen = new Set<string>();
   for (const skill of hero.skills) {
     const selected = skill.id ? levels[skill.id] : undefined;
@@ -39,8 +39,6 @@ export function collectSelfSkillBuffs(
     const text = level?.description ?? "";
     if (!text || seen.has(text)) continue;
     seen.add(text);
-    if (layers.eventAxis && skill.id && (dynamicSelfSkills.has(skill.id) || /^被动技能\d+$/.test(skill.title)
-      || (!skill.id.endsWith('61') && !layers.castSkills?.includes(skill.id)))) continue;
     const parsed = parseSelfBuffText(text, layers);
     if (Object.keys(parsed.attributes).length) {
       bundles.push({ name: `主控 · ${hero.name} · ${skill.title}`, sourceId: skill.id, attributes: parsed.attributes, white: false, detail: text });

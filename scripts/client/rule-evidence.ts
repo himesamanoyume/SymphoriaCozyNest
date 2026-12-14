@@ -40,6 +40,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if ((kind === 'skill' && ['10800212', '10900112'].includes(id) || kind === 'grade' && id === '101003' && level === '2')
       && clause.includes('星鸣技可充能2次')) return record('操作假设', '支援按两次充能均可用分次施放，不追加冷却刷新次数', ['gradedCasts']);
+    if (kind === 'grade' && id === '108001' && level === '1' && clause.includes('生命值上限80%')) {
+      return record('操作假设', '已有生命值高开关按整轴满足80%门槛估算，攻击力提高12%，不并入基础值', ['computeStats:highHealth']);
+    }
     if (kind === 'grade' && id === '108005' && ['1', '2', '4'].includes(level) && clause.includes('护盾')) {
       return record('操作假设', '只按卡塔露技能盾生效，持盾增益不因多盾共存翻倍；不模拟破盾时间', ['skillShield', 'shieldBenefits', 'inheritedShield']);
     }

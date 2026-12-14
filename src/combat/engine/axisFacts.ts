@@ -31,7 +31,6 @@ export function axisFacts(entries: readonly Pick<AxisEntry, 'component'>[]): Lay
   const sequence = castSequence(components);
   const castsByKind: Record<string, number> = {};
   const texts: string[] = [];
-  const skills = new Set<string>();
   let hits = 0, chase = 0;
   for (const [index, entry] of entries.entries()) {
     const { component } = entry;
@@ -40,14 +39,13 @@ export function axisFacts(entries: readonly Pick<AxisEntry, 'component'>[]): Lay
       const kind = actionOf(component);
       castsByKind[kind] = (castsByKind[kind] ?? 0) + 1;
       texts.push(component.sourceText);
-      skills.add(component.key.split(':')[0]);
       if (isChase(component)) chase++;
     }
     if (!component.inactiveVariant && !action.summon && !component.mark && !component.markParent) hits += component.hits;
   }
   // 编辑行只有请求；实际到账、消费和溢出由各候选的 prepareAxis 提供。
   return {
-    eventAxis: true, castSkills: [...skills], casts: texts.length, castsByKind, hits, chase,
+    eventAxis: true, casts: texts.length, castsByKind, hits, chase,
     kit: { ...scanKit(texts), chase }, marksGained: 0, marksSpent: 0,
     castReason: Object.entries(castsByKind).map(([kind, count]) => `${kind}×${count}`).join('、'),
   };

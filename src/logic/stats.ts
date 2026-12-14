@@ -246,18 +246,13 @@ export function computeStats(
   for (const g of hero.grades) {
     if (g.grade > sel.grade) continue;
     pushBundle(`定弦 ${g.grade} · ${g.name}`, g.attributes, true);
-    // 红温层数、消耗印记后的暴伤和与君结缘由主控时间线处理，不能再从定弦正文预付。
-    const eventGrade = layers.eventAxis && ((hero.id === '107001' && [1, 2, 4, 6].includes(g.grade))
-      || (hero.id === '103002' && [1, 2, 4, 6].includes(g.grade))
-      || (hero.id === '101010' && [1, 2, 6].includes(g.grade))
-      || (hero.id === '108001' && [2, 4, 6].includes(g.grade))
-      || (hero.id === '108005' && [1, 2, 4, 6].includes(g.grade))
-      || (['101007', '101008', '101014', '102001', '107002', '107003', '108003', '109001', '109002', '111001', '112001', '112002', '199001', '199003', '199008'].includes(hero.id) && [1, 2, 4, 6].includes(g.grade)));
-    const fromText = eventGrade || Object.keys(g.attributes ?? {}).length || !g.description
-      ? { attributes: {}, mods: {} }
+    // 逐事件结算不猜测定弦正文。生命门槛由已有战斗开关明确指定，按整轴成立，不并入基础攻击。
+    const highHealth = layers.eventAxis && hero.id === '108001' && g.grade === 1 && layers.highHp;
+    const fromText: { attributes: Record<string, number>; mods: TeamMods } = layers.eventAxis || Object.keys(g.attributes ?? {}).length || !g.description
+      ? { attributes: highHealth ? { 1001: 1200 } : {}, mods: {} }
       : parseSelfBuffText(g.description, layers);
     if (Object.keys(fromText.attributes).length) {
-      pushBundle(`定弦 ${g.grade} · ${g.name} · 文字`, fromText.attributes, false);
+      pushBundle(`定弦 ${g.grade} · ${g.name} · ${highHealth ? '生命值不低于80%' : '文字'}`, fromText.attributes, false);
     }
     for (const [kind, value] of Object.entries(fromText.mods) as [keyof TeamMods, number][]) {
       if (kind === "overloadElement" || kind === "vulnerabilityElement" || !value) continue;

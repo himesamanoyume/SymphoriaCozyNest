@@ -10,7 +10,6 @@ import { jointPool } from '../combat/optimizer/jointPool';
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type EffectOrigin, type StatBundle, type StatsResult } from "./stats";
 import { computeDamage, mergeTeamMods, type TeamMods, type TargetProfile } from "./damage";
-import { collectSelfSkillBuffs } from "./selfBuffs";
 import { buffNameOf } from "./stackPolicy";
 import { estimateLayers, type LayerInput } from "./layers";
 import type { DamageComponent } from "./skills";
@@ -958,8 +957,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const prepareMain = (entries: AxisEntry[], { opening, lastMark, will, maple }: SupportPlan) => {
     const axisResult = mainLedger(entries, opening, hero.id, gradeOf(hero.id), lastMark, will, maple);
     const facts = withReceipts(mainLayers, axisResult);
-    const mainBuffs = collectSelfSkillBuffs(heroSkills[hero.id], input.skillSelections?.[hero.id], { ...facts, ...battleState });
-    return { axisResult, facts, mainBuffs };
+    return { axisResult, facts };
   };
   const targetCache = new Map<string, TargetProfile>();
   const targetFor = (element: string) => {
@@ -1160,7 +1158,6 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const context = contextFor(t, support, full);
     const m = t[mainIndex];
     const { main, facts, ctx } = context;
-    const mainBuffs = main?.mainBuffs;
     let key = '';
     if (axis && !full) {
       let panel = panelKeys.get(ctx);
@@ -1174,12 +1171,12 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     let stats = statCache.get(key);
     if (!stats) {
       stats = computeStats(data, hero, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul },
-        mainBuffs ? [...ctx.bundles, ...mainBuffs.bundles] : ctx.bundles, input.soulData, mainElements,
+        ctx.bundles, input.soulData, mainElements,
         { ...facts, ...battleState, eventAxis: !!axis }, ctx.preparedGear, !!axis && !full);
       if (statCache.size >= 256) statCache.clear();
       if (key) statCache.set(key, stats);
     } else if (stats.preparedGear !== ctx.preparedGear) stats = { ...stats, preparedGear: ctx.preparedGear };
-    const mods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), mainBuffs?.mods);
+    const mods = mergeTeamMods(ctx.mods, stats.selfMods);
     const requests: DamageRequest[] = [];
 
     // 1. 输出轴：每段一次伤害，轴内记账仍在 JS（按批内顺序取回期望伤害）。
