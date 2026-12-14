@@ -122,8 +122,8 @@
 /* 增益列表（奇波 / 角色共用）：标题与第一条之间的间距只在这里定 */
 .combat-list { font-size: 11px; overflow-wrap: anywhere; }
 .combat-list-title { margin: 0; font-size: 10.5px; color: var(--fg); }
-/* 角色卡片底部的增益列表：字号与奇波卡片的条目一致 */
-.member-buffs { font-size: 11px; overflow-wrap: anywhere; }
+/* 角色卡片底部的增益列表：字号与奇波卡片的条目一致；标题与上面的技能标签留出间距 */
+.member-buffs { font-size: 11px; overflow-wrap: anywhere; margin-top: 10px; }
 .member-buffs .pet-note { font-size: 10.5px; }
 .combat-item { padding: 6px; background: var(--bg-soft); border-radius: 6px; }
 .combat-item header { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-bottom: 3px; }

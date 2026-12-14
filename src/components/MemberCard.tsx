@@ -82,6 +82,28 @@ export default function MemberCard({
     return [{ id: skill.id, title: skill.title, kind: skill.kind, desc, toTeam }];
   });
 
+  // 灵子：技能特殊效果也算这名角色的增益（职业不符时只吃数值）。
+  const soulItem = (() => {
+    const soul = member.soul ? soulData?.items[member.soul.id] : null;
+    const text = soul?.skill ? soulSkillText(soul, member.soul!.star) : "";
+    if (!soul || !text.trim()) return null;
+    const matched = soulProfessionMatches(soul, h2prof(member.heroId));
+    const team = parseBuffText(text, { elements: mainElements });
+    const mods = parseTeamMods(text, { elements: mainElements });
+    const self = parseSelfBuffText(text);
+    const toTeam = matched && (Object.keys(team.attributes).length > 0 || Object.keys(mods).length > 0);
+    const toSelf = matched && (Object.keys(self.attributes).length > 0 || Object.keys(self.mods).length > 0);
+    if (!toTeam && !toSelf) return null;
+    return {
+      id: `soul:${member.soul!.id}`,
+      // 灵子名和技能名常常是同一个（「捕捉『闪亮』」），重名时不重复写。
+      title: soul.skill!.title && soul.skill!.title !== soul.name ? `${soul.name} · ${soul.skill!.title}` : soul.name,
+      kind: "灵子",
+      desc: matched ? text : `${text}\n（职业不符，只计入基础与副属性）`,
+      toTeam,
+    };
+  })();
+
   return (
     <div className={`member-card ${active ? "active" : ""}`}>
       <div className="member-head">
@@ -428,9 +450,9 @@ export default function MemberCard({
             )}
           </div>
 
-          {buffItems.length > 0 && (
-            <CombatList title="增益">
-              {buffItems.map((b) => (
+          {(buffItems.length > 0 || soulItem) && (
+            <CombatList title="增益" className="member-buffs">
+              {[...(soulItem ? [soulItem] : []), ...buffItems].map((b) => (
                 <CombatItem
                   key={b.id}
                   title={b.title}
