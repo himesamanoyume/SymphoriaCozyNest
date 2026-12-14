@@ -2,6 +2,8 @@ import { computeDamage, type TeamMods } from './damage';
 import type { DamageComponent } from './skills';
 import type { TargetProfile } from './damage';
 import { transact, type ResourceChange } from '../combat/engine/resources';
+import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
+import type { StatsResult } from './stats';
 import { MARK_CAP, MARK_ELEMENTS, markAttack, markCost } from '../combat/rules/marks';
 export { MARK_CAP, MARK_ELEMENTS };
 
@@ -231,6 +233,7 @@ export interface AxisLedgerRow {
   damage: number;
   resources?: ResourceChange;
   skipped?: string;
+  snapshot?: Snapshot;
   before: Record<string, number>;
   after: Record<string, number>;
   failed: string[];
@@ -238,6 +241,8 @@ export interface AxisLedgerRow {
 }
 export interface AxisResult {
   total: number;
+  final?: Snapshot;
+  uncertain: string[];
   valid: boolean;
   rows: AxisLedgerRow[];
   consumption: Record<string, number>;
@@ -287,19 +292,22 @@ export function evaluateAxis(
   mods: TeamMods,
   opening: Record<string, number>,
   damageOf?: (entry: AxisEntry, index: number) => number,
+  options?: TimelineOptions & { stats: StatsResult },
 ): AxisResult {
   const plan = prepareAxis(entries, opening);
+  const timeline = options && timelineCache(options)(plan, options.stats, mods);
   let total = 0;
   const rows = plan.rows.map((row, index) => {
     const { component } = row;
+    const snapshot = timeline?.rows[index];
     const perTarget = row.skipped ? 0 : damageOf
       ? damageOf({ ...entries[index], component }, index)
-      : computeDamage(component, totals, level, targetFor(component.element), mods).expected;
+      : computeDamage(component, snapshot?.panel ?? totals, level, targetFor(component.element), snapshot?.mods ?? mods).expected;
     const damage = perTarget * row.targets;
     total += damage;
-    return { ...row, damage };
+    return { ...row, damage, snapshot };
   });
-  return { ...plan, rows, total };
+  return { ...plan, rows, total, final: timeline?.final, uncertain: timeline?.uncertain ?? [] };
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */

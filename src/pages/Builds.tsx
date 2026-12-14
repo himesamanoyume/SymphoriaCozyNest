@@ -226,7 +226,7 @@ export default function Builds() {
     const gained = axis.reduce((sum, segment) => sum + Object.values(segment.produce).reduce((a, b) => a + b, 0), 0);
     const spent = axis.reduce((sum, segment) => sum + Object.values(segment.consume).reduce((a, b) => a + b, 0), 0);
     const usedKinds = new Set(axis.map((segment) => hero?.skills.find((s) => s.id === segment.componentKey.split(":")[0])?.kind ?? ""));
-    return axisCastLayers(hero?.skills ?? [], skillSelections[team[active]?.heroId ?? ""], usedKinds, { gained, spent });
+    return { ...axisCastLayers(hero?.skills ?? [], skillSelections[team[active]?.heroId ?? ""], usedKinds, { gained, spent }), eventAxis: true };
   }, [axis, skillsMap, team, active, skillSelections]);
 
   /* ---------- 团队增益 ---------- */
@@ -630,7 +630,7 @@ export default function Builds() {
   const opening = openingMarks(ctx.markSources, mainHeroName);
   const axisTarget = (element: string) => targetFor({ element });
   const axisResult = stats && team
-    ? evaluateAxis(axisEntries, stats.totals, team[active].level, axisTarget, teamMods, opening)
+    ? evaluateAxis(axisEntries, stats.totals, team[active].level, axisTarget, teamMods, opening, undefined, { stats, ...battle })
     : null;
 
   const mainPet = team[active];
@@ -643,12 +643,11 @@ export default function Builds() {
   const petDamageDeltas = team.map((m, mi) => {
     if (!m.heroId || !m.pet || !hero || !stats || !axisEntries.length) return null;
     const without = team.map((member, i) => i === mi ? { ...member, pet: null } : member);
-    const context = collectTeamContext(data, without, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections);
+    const context = collectTeamContext(data, without, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections, mainLayers, battle);
     const main = team[active];
     const baseline = computeStats(data, hero, { ...main, favorability: 1, soul: main.soul }, [...context.bundles, ...selfSkillBuffs.bundles], soulData, heroDamageElements(skillsMap[main.heroId]), { ...mainLayers, ...battle });
-    const before = evaluateAxis(axisEntries, baseline.totals, main.level, axisTarget, mergeTeamMods(mergeTeamMods(context.mods, baseline.selfMods), selfSkillBuffs.mods), openingMarks(context.markSources, heroName(main.heroId)));
-    const after = evaluateAxis(axisEntries, stats.totals, main.level, axisTarget, teamMods, openingMarks(ctx.markSources, heroName(main.heroId)));
-    return after.total - before.total + (mi === active ? technique.total : 0);
+    const before = evaluateAxis(axisEntries, baseline.totals, main.level, axisTarget, mergeTeamMods(mergeTeamMods(context.mods, baseline.selfMods), selfSkillBuffs.mods), openingMarks(context.markSources, heroName(main.heroId)), undefined, { stats: baseline, ...battle });
+    return (axisResult?.total ?? 0) - before.total + (mi === active ? technique.total : 0);
   });
 
   const renderMember = (member: Member, index: number, selectionOnly = false) => (
@@ -685,10 +684,14 @@ export default function Builds() {
   );
 
   // 展示层：队伍增益 + 主控自己技能的「自身」增益（后者已并入面板，这里只做说明）
-  const shownBundles = [...ctx.bundles, ...selfSkillBuffs.bundles].filter((b) => Object.keys(b.attributes).length > 0);
+  const end = axisEntries.length ? axisResult?.final : undefined;
+  const shownBundles = [...ctx.bundles, ...selfSkillBuffs.bundles, ...(end?.bonuses ?? [])].filter((b) => Object.keys(b.attributes).length > 0);
+  const previewPanel = end?.panel ?? stats?.totals ?? {};
+  const previewMods = end?.mods ?? teamMods;
+  const selfMods = mergeTeamMods(stats?.selfMods, { overloadDamage: end?.overloadDamage });
   const selfModCount = stats
-    ? (["damage", "overloadDamage", "allElement"] as const).filter((k) => stats.selfMods[k]).length +
-      Object.keys(stats.selfMods.overloadElement ?? {}).length
+    ? (["damage", "overloadDamage", "allElement"] as const).filter((k) => selfMods[k]).length +
+      Object.keys(selfMods.overloadElement ?? {}).length
     : 0;
   /** 只要当前这套配队供不上输出轴的印记需求，就把「印记供给」面板描红。 */
   const markShort = !!axisResult && axisResult.failures.length > 0;
@@ -1013,16 +1016,16 @@ export default function Builds() {
                 </div>
               )}
 
-              {stats && (stats.selfMods.damage || stats.selfMods.overloadDamage || stats.selfMods.allElement || stats.selfMods.overloadElement) && (
+              {stats && (selfMods.damage || selfMods.overloadDamage || selfMods.allElement || selfMods.overloadElement) && (
                 <div className="buff-group">
                   <div className="buff-group-title">携带者自身乘区（套装 / 灵子）</div>
                   {([
-                    ["造成伤害", stats.selfMods.damage],
-                    ["超限伤害", stats.selfMods.overloadDamage],
-                    ["全属性伤害", stats.selfMods.allElement],
-                    ["敌方易伤", stats.selfMods.vulnerability],
-                    ["架势破坏增伤", stats.selfMods.breakDamage],
-                    ["架势破坏·非超限", stats.selfMods.breakNonOverload],
+                    ["造成伤害", selfMods.damage],
+                    ["超限伤害", selfMods.overloadDamage],
+                    ["全属性伤害", selfMods.allElement],
+                    ["敌方易伤", selfMods.vulnerability],
+                    ["架势破坏增伤", selfMods.breakDamage],
+                    ["架势破坏·非超限", selfMods.breakNonOverload],
                   ] as const).map(([label, value]) => value ? (
                     <div key={label} className="buff-row">
                       <div className="buff-top">
@@ -1031,7 +1034,7 @@ export default function Builds() {
                       </div>
                     </div>
                   ) : null)}
-                  {Object.entries(stats.selfMods.overloadElement ?? {}).map(([element, value]) => (
+                  {Object.entries(selfMods.overloadElement ?? {}).map(([element, value]) => (
                     <div key={element} className="buff-row">
                       <div className="buff-top">
                         <span className="buff-src">{element}超限伤害</span>
@@ -1053,12 +1056,13 @@ export default function Builds() {
                     {attrIcon(a.id) && <img className="stat-icon" src={attrIcon(a.id)!} alt="" loading="lazy" />}
                     {a.tip ? <Term tip={a.tip}>{a.label}</Term> : a.label}
                   </span>
-                  <b>{fmt(stats?.totals[a.id] ?? 0, a.pct)}</b>
+                  <b>{fmt(previewPanel[a.id] ?? 0, a.pct)}</b>
                 </div>
               ))}
             </div>
             <p className="muted stat-note">
-              数值是<b>最终面板</b>：角色等级、好感基础、定弦、装备主属性与词条/套装、灵子和当前生效的队伍增益一起汇总后的总值，不是装备与灵子单独的加成。<br />
+              数值是<b>最终面板</b>：{end ? '面板和单段预览取轴末状态，各行伤害使用该行实际状态。' : '未配置输出轴时按静态预览。'}
+              {!!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}<br />
               <b>暴击率 / 暴击伤害</b>只作用于常规伤害；<b>超限会心</b>只作用于超限伤害（印记超限），按固定 2 倍暴击结算、不吃暴击伤害。
             </p>
           </Panel>
@@ -1175,10 +1179,15 @@ export default function Builds() {
                 const held = Object.entries(row.after).filter(([, count]) => count > 0);
                 const tone = elementTone(row.component.element);
                 // 与结算同源：这里重算一次只为拿到代入数字的过程。
+                const snapshot = row.snapshot;
                 const rowDamage = stats && !row.skipped
-                  ? computeDamage(row.component, stats.totals, team[active].level, targetFor({ element: row.component.element }), teamMods)
+                  ? computeDamage(row.component, snapshot?.panel ?? stats.totals, team[active].level, axisTarget(row.component.element), snapshot?.mods ?? teamMods)
                   : null;
-                const rowExplain = stats && data ? explainDamage(data.attributes, stats, row.component, ctx.modEntries) : undefined;
+                const rowStats = stats && snapshot ? {
+                  ...stats, totals: snapshot.panel, bundles: [...stats.bundles, ...snapshot.bonuses],
+                  selfMods: mergeTeamMods(stats.selfMods, { overloadDamage: snapshot.overloadDamage }),
+                } : stats;
+                const rowExplain = rowStats && data ? explainDamage(data.attributes, rowStats, row.component, ctx.modEntries) : undefined;
                 // 命中多名敌人时，显示「单段伤害 ×N」，而不是把倍数揉进一个数字里。
                 const rowHits = Math.max(1, Math.round(resolvedAxis[i]?.hits ?? 1));
                 const perHit = rowHits > 1 ? row.damage / rowHits : row.damage;
@@ -1236,7 +1245,7 @@ export default function Builds() {
                             <DamageSteps
                               result={rowDamage}
                               explanation={rowExplain}
-                              overloadCritRate={(stats?.totals["231"] ?? 0) / 1e4}
+                              overloadCritRate={(rowStats?.totals["231"] ?? 0) / 1e4}
                             />
                           }
                         >
@@ -1274,7 +1283,7 @@ export default function Builds() {
                   </thead>
                   <tbody>
                     {p.damage.map((d) => {
-                      const r = computeDamage(d, stats?.totals ?? {}, team[active].level, targetFor(d), teamMods);
+                      const r = computeDamage(d, previewPanel, team[active].level, targetFor(d), previewMods);
                       return (
                         <tr key={d.key} className={d.reference ? "is-reference" : undefined}>
                           <td>

@@ -16,6 +16,7 @@ import { parseSelfBuffText } from "./team";
 import { filterTriggerableText } from "./team";
 import type { TeamMods } from "./damage";
 import type { LayerInput } from "./layers";
+import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 
 export interface EquipChoice {
   id: string;
@@ -82,6 +83,8 @@ export interface SetResult {
 }
 
 export interface StatsResult {
+  axisSources: AxisSource[];
+  raw: Record<string, number>;
   bundles: StatBundle[];
   totals: Record<string, number>;
   whiteTotals: Record<string, number>;
@@ -171,6 +174,10 @@ function siblingMap(allAttrs: LoadoutData["attributes"]): Map<string, SiblingEnt
   return map;
 }
 
+function scaledAttribute(base: number, pct: number, fixed: number) {
+  return Math.fround(Math.fround(base * Math.fround(1 + pct / 1e4)) + fixed);
+}
+
 function resolveAttr(
   raw: Record<string, number>,
   attr: { id: string; groupType: number; baseId: string | null },
@@ -181,7 +188,7 @@ function resolveAttr(
     const base = raw[attr.id] || 0;
     const pctVal = sib?.pct ? raw[sib.pct] || 0 : 0;
     const fixedVal = sib?.fixed ? raw[sib.fixed] || 0 : 0;
-    return Math.fround(Math.fround(base * Math.fround(1 + pctVal / 1e4)) + fixedVal);
+    return scaledAttribute(base, pctVal, fixedVal);
   }
   return raw[attr.id] || 0;
 }
@@ -200,6 +207,7 @@ export function computeStats(
   const level = Math.floor(clamp(sel.level, 1, hero.base.length || 100));
   const bundles: StatBundle[] = [];
   const effects: ActiveEffect[] = [];
+  const axisSources: AxisSource[] = [];
   const equipResults: EquipResult[] = [];
   const affixLevels: Record<string, number> = {};
   const setCounts = new Map<string, { set: EquipSet; count: number }>();
@@ -296,7 +304,9 @@ export function computeStats(
     const skillText = soul.skill?.levels[Math.max(0, Math.min(4, sel.soul.star - 1))]?.description ?? "";
     const triggerText = filterTriggerableText(skillText, carrierElements);
     const triggerable = !carrierElements || triggerText.trim().length > 0;
-    const attrs = soulSelfAttributes(soul, sel.soul, matched, carrierElements, layers);
+    const dynamic = layers.eventAxis && matched && soul.skill && AXIS_SOULS.has(soul.skill.id);
+    if (dynamic && soul.skill) axisSources.push({ id: soul.skill.id, label: `灵子 · ${soul.name}`, level: sel.soul.star, text: skillText });
+    const attrs = soulSelfAttributes(soul, sel.soul, matched && !dynamic, carrierElements, layers);
     pushBundle(`灵子 · ${soul.name}`, attrs, false);
     const note = matched
       ? triggerable ? "" : "\n无法触发：角色打不出技能要求的属性伤害，特殊效果不生效，只计入基础与副属性。"
@@ -325,7 +335,15 @@ export function computeStats(
       combinedLevel: totalLevel,
       active: true,
     });
-    pushBundle(`装备词条 · ${picked.name}`, picked.attributes, false);
+    const label = `装备词条 · ${picked.name}`;
+    pushBundle(label, picked.attributes, false);
+    if (picked.id === '1014' || picked.id === '1015') {
+      const bp = Math.round(Number(/提高([\d.]+)%/.exec(picked.description)?.[1] ?? 0) * 100);
+      pushBundle(label, picked.id === '1014' ? { '125': bp, '127': bp } : { '129': bp, '133': bp }, false);
+    }
+    if (layers.eventAxis && picked.conditional && AXIS_AFFIXES.has(id)) {
+      axisSources.push({ id, level: picked.level, text: picked.description, label });
+    }
   }
 
   // 6. 套装
@@ -344,6 +362,11 @@ export function computeStats(
         active: true,
       });
       // 2 件效果有结构化属性；4 件常只有描述，需要按「自身 / 携带者」解析。
+      if (layers.eventAxis && AXIS_SETS.has(e.id)) {
+        axisSources.push({ id: e.id, label: `套装 · ${s.name} ${e.pieces}件`, level: e.pieces, text: e.description });
+        pushBundle(`套装 · ${s.name} ${e.pieces}件`, e.attributes, false);
+        continue;
+      }
       const self = parseSelfBuffText(e.description, layers);
       const attributes = { ...self.attributes, ...e.attributes };
       for (const [kind, value] of Object.entries(self.mods) as [keyof TeamMods, number][]) {
@@ -385,7 +408,27 @@ export function computeStats(
     whiteTotals[a.id] = resolveAttr(whiteRaw, a, sib);
   }
 
-  return { bundles, totals, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };
+  return { bundles, totals, raw, axisSources, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };
+}
+
+/** 动态增益与常驻属性共用同一公式，只重算被修改的属性和对应的基础值。 */
+export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[]): Record<string, number> {
+  if (!bonuses.length) return base.totals;
+  const panel = { ...base.totals };
+  const affected = new Set<string>();
+  for (const bonus of bonuses) {
+    for (const [id, value] of Object.entries(bonus.attributes)) {
+      panel[id] = (panel[id] ?? 0) + value;
+      if (id === '1001' || id === '2001') affected.add('1');
+      if (id === '1229' || id === '2229') affected.add('229');
+    }
+  }
+  for (const id of affected) {
+    const pct = panel[1000 + Number(id)] ?? 0;
+    const fixed = panel[2000 + Number(id)] ?? 0;
+    panel[id] = scaledAttribute(base.raw[id] ?? 0, pct, fixed);
+  }
+  return panel;
 }
 
 /** 生成一套「空配装」 */

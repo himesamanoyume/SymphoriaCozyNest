@@ -18,6 +18,7 @@ import type { SoulessenceData, SoulChoice, SoulItem } from "./soulessence";
 import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./damageBatch";
+import { timelineCache } from '../combat/engine/timeline';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
   appliesTo,
@@ -740,6 +741,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
   // 一个求解任务内输出轴不变，按开场库存复用消费结果，不为每套装备分配完整账本。
   const resourcePlans = new Map<string, ReturnType<typeof prepareAxis>>();
+  const timelineFor = timelineCache(input.battleStates);
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
   const prepareEval = (t: TeamMemberState[]): EvalPlan => {
     const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, mainLayers, battleState);
@@ -751,7 +753,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       mainBuffs ? [...ctx.bundles, ...mainBuffs.bundles] : ctx.bundles,
       input.soulData,
       heroDamageElements(heroSkills[m.heroId]),
-      { ...mainLayers, ...battleState },
+      { ...mainLayers, ...battleState, eventAxis: !!axis },
     );
     const mods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), mainBuffs?.mods);
     const requests: DamageRequest[] = [];
@@ -764,14 +766,16 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       const axisResult = resourcePlans.get(key) ?? prepareAxis(axis, opening);
       if (resourcePlans.size >= 128 && !resourcePlans.has(key)) resourcePlans.clear();
       resourcePlans.set(key, axisResult);
-      for (const row of axisResult.rows) {
+      const timeline = timelineFor(axisResult, stats, mods);
+      for (const [index, row] of axisResult.rows.entries()) {
         if (row.skipped) continue;
+        const snapshot = timeline.rows[index];
         requests.push({
           component: row.component,
-          panel: stats.totals,
+          panel: snapshot.panel,
           heroLevel: m.level,
           target: targetFor(row.component.element),
-          mods,
+          mods: snapshot.mods,
         });
       }
       return {
@@ -866,6 +870,15 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
   /** 一批候选：CPU 准备 → 一次批量伤害求值 → 逐个收尾 */
   const evalMany = async (trials: TeamMemberState[][]): Promise<EvalResult[]> => {
+    // 每段不再共用静态面板；限制同时存活的快照，避免四件套大批次撑爆长轴内存。
+    const batchSize = Math.max(1, Math.min(512, Math.floor(16384 / (axis?.length || 1))));
+    if (trials.length > batchSize) {
+      const results: EvalResult[] = [];
+      for (let i = 0; i < trials.length; i += batchSize) {
+        results.push(...await evalMany(trials.slice(i, i + batchSize)));
+      }
+      return results;
+    }
     const plans = trials.map(prepareEval);
     const requests: DamageRequest[] = [];
     for (const plan of plans) for (const request of plan.requests) requests.push(request);
