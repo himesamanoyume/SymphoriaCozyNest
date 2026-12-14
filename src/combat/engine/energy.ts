@@ -91,7 +91,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     const carrier = input.data?.heroes.find(h => h.id === actor.heroId);
     if (actor.soul && item?.skill && carrier && soulProfessionMatches(item, PROFESSION_NAMES[carrier.profession])) {
       const id = item.skill.id;
-      if (id === '1901020') for (const el of [...Object.keys(step.gained), ...Object.keys(step.later)]) {
+      if (id === '1901020') for (const el of [...Object.keys(step.gained), ...Object.keys(step.later), ...Object.keys(step.derived?.gained ?? {})]) {
         a.record(0, id, valuesFor(id, actor.soul.star)[0], `在场获得${el}印记`);
       }
       if (id === '1901150' && (step.extension === 'lightHeavy' || ['10700213', '10700222', '10800222', '11200212', '11200213'].includes(skill))) {

@@ -302,7 +302,8 @@ export function collectTeamContext(
     const payments = support.payments.filter(p => p.member === i);
     const steps = support.steps?.filter(s => s.member === i);
     if (steps) {
-      const receipts = steps.map(s => [...Object.values(s.gained), ...Object.values(s.later)].reduce((sum, n) => sum + n, 0));
+      const receipts = steps.map(s => [...Object.values(s.gained), ...Object.values(s.later), ...Object.values(s.derived?.gained ?? {})]
+        .reduce((sum, n) => sum + n, 0));
       const ultimate = steps.findIndex(s => plan.some(c => c.id === s.skill && c.kind === '星决技'));
       facts.marksGained = receipts.reduce((sum, n) => sum + n, 0);
       facts.marksBeforeUltimate = receipts.slice(0, Math.max(0, ultimate)).reduce((sum, n) => sum + n, 0);
@@ -380,6 +381,10 @@ export function collectTeamContext(
     const memberLayers = memberLayerInputs[mi];
     for (const cast of plans[mi]) {
       mergeMarks(cast.text, `${tag} · ${hs.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
+    }
+    for (const step of support?.steps ?? []) if (step.member === mi && step.derived?.skill === '10700104') {
+      mergeMarks('四定弦：星决消耗风印记后获得1枚木印记，随后派生超限消耗1枚木印记。',
+        `${tag} · ${hs.name} · 光隙透影`, undefined, { 木: 1 });
     }
     const supportHero = mi !== mainIndex ? data.heroes.find(h => h.id === m.heroId) : undefined;
     if (supportHero && support?.steps) {

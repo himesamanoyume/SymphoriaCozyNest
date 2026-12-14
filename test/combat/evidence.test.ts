@@ -12,6 +12,14 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('skill:10101062:1')?.reason).toBe('空白占位');
   expect(find('skill:10700101:12', '可消耗')?.status).toBe('操作假设');
   expect(find('skill:10700213:12', '治疗')?.status).toBe('交叉核对');
+  for (const key of ['grade:101003:2', 'skill:10800212:1', 'skill:10900112:12']) {
+    expect(find(key, '充能2次')).toMatchObject({ status: '操作假设', links: ['gradedCasts'] });
+  }
+  expect(find('grade:101003:1', '韧性')?.status).toBe('待确认');
+  expect(find('grade:101003:1', '被引爆')?.links).toContain('actionRoutes:fireworkChain');
+  expect(find('skill:10300201:12', '10秒内不可重复')?.links).toContain('actionRoutes:reload');
+  expect(find('grade:108002:4', '第三段蓄力')?.links).toContain('actionRoutes:waterFinal');
+  expect(find('grade:108002:4', '额外恢复')?.status).toBe('待确认');
   expect(find('pet:50000102:5')?.status).toBe('操作假设');
   expect(find('pet:50000102:1')?.status).toBe('明确不适用');
   expect(find('pet:50020901:5', '印记')?.links).toContain('pet-builds:500209:marks:50020901:5');

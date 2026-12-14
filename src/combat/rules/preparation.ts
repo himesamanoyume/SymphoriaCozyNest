@@ -36,6 +36,9 @@ export function preparation(member: number, grade: number, policy: PreparationPo
   return (cast: PlannedCast, action: SupportAction): SupportAction[] => {
     const source = action.cast;
     if (!source) return [action];
+    if (cast.id === '10700113' && grade >= 4) {
+      return [{ ...action, onSpend: { element: '风', skill: '10700104', gain: '木', spend: '木' } }];
+    }
     if (cast.id === '10100313' || cast.id === '10200113') {
       const element = cast.id === '10100313' ? '火' : '风';
       const ultimateMarks = budget(policy.ultimateMarks, cast.produces[element] ?? 0);
@@ -203,6 +206,7 @@ export function preparationNotes(plan: SupportPlan): string[] {
       const assumption = step.ultimateMarks === 3 ? '全中取得上限3' : `对照产出${step.ultimateMarks ?? 0}`;
       notes.push(`${fire ? '寒悠悠' : '莉莉'}星决按${assumption}枚${element}印记估算，实际入账${step.gained[element] ?? 0}枚。`);
     }
+    if (step.derived?.skill === '10700104') notes.push(`西芙莉雅星决实付风印记后触发光隙透影，${step.derived.overflow.木 ? '新增1枚木印记溢出，仍从库存消耗1枚木印记' : '先获得再消耗1枚木印记'}。`);
     if (step.skill === '10800512' && previous?.skill === '10800513') notes.push('卡塔露先星决获得护盾，再星鸣，最后一击后才获得星鸣的地印记。');
     if (step.skill === '10800522') notes.push('卡塔露离场时按星决护盾仍存在估算。');
     if (step.skill === '19900812' && previous?.skill === '19900813') notes.push('枫糖先星决获得喵喵连击，再施放星鸣第一段。');

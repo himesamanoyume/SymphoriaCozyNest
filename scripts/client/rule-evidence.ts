@@ -37,6 +37,17 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if ((kind === 'skill' && owners[0] === '199002') || (kind === 'grade' && id === '199002')) {
       return record('明确不适用', '星临者同属性外观，已单独校验', [key.replace('199002', '199001')]);
     }
+    if ((kind === 'skill' && ['10800212', '10900112'].includes(id) || kind === 'grade' && id === '101003' && level === '2')
+      && clause.includes('星鸣技可充能2次')) return record('操作假设', '支援按两次充能均可用分次施放，不追加冷却刷新次数', ['gradedCasts']);
+    if (kind === 'grade' && id === '107001' && level === '4' && clause.includes('消耗风印记时')) {
+      return record('操作假设', '主控和支援均按星决本体先结清风木，再产木、付木；满仓溢出仍需付款', ['extraWood', 'supportPlans:onSpend']);
+    }
+    if (kind === 'grade' && id === '108002' && level === '4' && clause.includes('直接施放重击第三段蓄力攻击')) {
+      return record('操作假设', '支援星决后仅接一次，时间窗口未实测', ['actionRoutes:waterFinal']);
+    }
+    if (kind === 'grade' && id === '101003' && level === '1' && clause.includes('被引爆「焰火」')) {
+      return record('操作假设', '引爆后同一目标获得火易伤，重复引爆按刷新估算', ['fireworkActions', 'actionRoutes:fireworkChain']);
+    }
     if (kind === 'skill') {
       const skill = compiled.get(key);
       const rows = skill?.damage.filter(d => d.sourceText.includes(clause) || (d.mark && clause.includes(d.sourceText))) ?? [];
@@ -48,6 +59,17 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (rows.some(d => d.mark)) return record('操作假设', '动作前置及同次施放各属性费用受限，按实付结算；固定费用不足不扣部分', links);
       if (['10100313', '10200113'].includes(id) && clause.includes('至多获得3枚')) return record('操作假设', '支援按全中上限估算并对照0至3枚；编辑轴只在完整动作末段建议产印', ['cappedUltimate']);
+      if (id === '10100312' && clause.includes('赋予敌方「焰火」') || id === '10100301' && clause.includes('蓄力可对敌方造成两段重击')
+        || id === '10100361' && /引爆「焰火」后|切换主控角色时可继承/.test(clause)) {
+        return record('操作假设', '只在同目标星鸣命中后引爆，按未过期且切换时可继承火增伤估算', ['fireworkActions', 'actionRoutes:fireworkChain']);
+      }
+      if (id === '10100322' && clause.includes('命中敌方后，获得1枚火印记')) return record('操作假设', '离场星携本体命中产火，不借反击', ['supportCasts']);
+      if (id === '10300201' && /补充1发弹药，获得1层「红温」|10秒内不可重复/.test(clause)) {
+        return record('操作假设', '按首次重击补弹并产火，不提前重置10秒冷却', ['ruby', 'actionRoutes:reload']);
+      }
+      if (['10800201', '10800212'].includes(id) && /蓄力段数达到二段，攻击命中|第五段命中敌方时，自身获得1枚水印记/.test(clause)) {
+        return record('操作假设', '支援星鸣后二段蓄力与四定弦星决后三段蓄力分别产水，流水之灵重复命中不叠减防', ['actionRoutes:waterCharge', 'actionRoutes:waterFinal']);
+      }
       if (rows.length) {
         for (const d of rows) if (d.reference) {
           const sum = skill!.damage.filter(c => c.block === d.key).reduce((s, c) => s + c.hits * c.ratio, 0);

@@ -27,7 +27,11 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
   const steps = plan.steps ?? [];
   const gained = new Set(Object.keys(steps[0]?.before ?? plan.opening).filter(el => (steps[0]?.before ?? plan.opening)[el] > 0));
   if (plan.petPaid) gained.add(plan.petPaid.element);
-  for (const step of steps) for (const el of [...Object.keys(step.gained), ...Object.keys(step.later)]) gained.add(el);
+  for (const step of steps) {
+    for (const el of Object.keys(step.gained)) gained.add(el);
+    for (const el of Object.keys(step.later)) gained.add(el);
+    if (step.derived) for (const el of Object.keys(step.derived.gained)) gained.add(el);
+  }
   let shared: AxisSource | undefined;
   for (const [member, gear] of sources.entries()) {
     if (!gear.length) continue;
@@ -80,6 +84,14 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         if (action.text.includes('超限伤害') || skill === '11200213') battle.dispatch({ ...event, kind: 'hit', damageType: 'overload', element });
       }
       for (const [element, count] of Object.entries(step.later)) battle.dispatch({ ...event, kind: 'gain', element, count });
+      if (step.derived) {
+        const source = { ...event, skill: step.derived.skill };
+        for (const [element, count] of Object.entries(step.derived.gained)) battle.dispatch({ ...source, kind: 'gain', element, count });
+        for (const { element, count } of step.derived.paid) {
+          battle.dispatch({ ...source, kind: 'spend', element, count });
+          battle.dispatch({ ...source, kind: 'hit', damageType: 'overload', element });
+        }
+      }
       for (const seed of step.seeds ?? []) for (let i = 0; i < seed.heals; i++) {
         battle.dispatch({ actor, cast: ++cast, action: '拾取', kind: 'heal', target: actor });
       }

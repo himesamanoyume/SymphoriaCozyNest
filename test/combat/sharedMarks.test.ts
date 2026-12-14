@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest';
 import { reserveForMain, supportPlans } from '../../src/combat/optimizer/supportPlan';
 import { prepareAxis } from '../../src/logic/axis';
+import { mainLedger } from '../../src/combat/engine/axisFacts';
+import { preparationNotes } from '../../src/combat/rules/preparation';
+import { prepareSupportGear } from '../../src/combat/rules/supportGear';
+import { supportCasts } from '../../src/logic/team';
 import { corrected } from './fixtures/symphoria';
 import { data, entries, heroes, read } from './fixtures/data';
 import { collectTeamContext, planSupports } from '../../src/logic/teamSolve';
@@ -76,6 +80,56 @@ it('主控奇波后手实际到账才改变星临者复制，不能提前借用�
   ])[0];
   expect(plan.opening).toEqual({ 风: 1, 木: 4 });
   expect(plan.steps?.map(s => s.copy)).toEqual(['confirmed', 'confirmed', 'confirmed']);
+});
+
+it('西芙莉雅支援四定弦：选择实付风才产木再扣木，不多施放星决，星临者能复制到账属性', () => {
+  const members = ['107003', '107001', '199001'].map(heroId => ({ heroId, grade: 0, level: 100, equipment: [], pet: null }));
+  const run = (grade: number) => {
+    members[1].grade = grade;
+    return planSupports([], 0, heroes, {})(members);
+  };
+  expect(run(3).some(p => p.payments.some(x => x.skill === '10700104'))).toBe(false);
+  for (const grade of [4, 6]) {
+    const options = run(grade);
+    for (const plan of options) {
+      const ult = plan.steps!.find(s => s.skill === '10700113')!;
+      const wind = ult.paid.some(p => p.element === '风');
+      expect(!!ult.derived).toBe(wind);
+      expect(plan.payments.filter(x => x.skill === '10700104')).toHaveLength(Number(wind));
+      if (!wind) continue;
+      expect(ult.derived).toMatchObject({ gained: { 木: 1 }, paid: [{ member: 1, element: '木', count: 1 }] });
+      expect(plan.steps!.find(s => s.skill === '19900112')!.gained).toEqual({ 木: 1 });
+      const ctx = collectTeamContext(data, members, {}, heroes, 0, undefined, null, {}, { eventAxis: true }, {}, plan);
+      expect(ctx.memberLayerInputs[1]).toMatchObject({ marksGained: 3, marksBeforeUltimate: 2, castsByKind: { 星决技: 1 } });
+      expect(ctx.markSources.filter(m => m.label.includes('光隙透影'))).toHaveLength(1);
+      expect(ctx.memberLayerInputs[1].marksSpent).toBe(plan.payments.reduce((n, p) => n + p.count, 0));
+    }
+    const onlyWind = options.find(p => p.payments.length === 2 && p.payments[0].element === '风' && p.payments[1].skill === '10700104')!;
+    const effects = prepareSupportGear(onlyWind, [[], supportCasts(heroes['107001'].skills), []],
+      [[], [{ id: '1900110', label: '充能时间', text: '', level: 5 }], []]);
+    expect(effects.active.map(b => b.count)).toEqual([1]);
+  }
+});
+
+it('光隙透影按本体之后的库存计算，0到5木各档与主控逐行账本一致，溢出不改变复制属性', () => {
+  const action = { cast: { member: 1, skill: '10700113' }, gains: {},
+    choice: { member: 1, skill: '10700113', options: { 风: 2, 木: 2 }, partial: true, independent: true },
+    onSpend: { element: '风', skill: '10700104', gain: '木', spend: '木' } };
+  for (let wood = 0; wood <= 5; wood++) {
+    const initial = { 风: 2, 木: wood };
+    const options = supportPlans({ 木: wood }, [{ cast: { member: 1, skill: 'test' }, gains: { 风: 2 } }, action]);
+    const triggered = options.filter(p => p.steps!.at(-1)!.derived);
+    expect(triggered).toHaveLength(wood ? 2 : 1);
+    for (const plan of triggered) {
+      const step = plan.steps!.at(-1)!;
+      const rows = [axis[12], axis[15], ...(step.paid.some(p => p.element === '木') ? [axis[16]] : [])];
+      const ledger = mainLedger(rows, initial, '107001', 4);
+      expect(plan.opening).toEqual(ledger.rows.at(-1)!.after);
+      expect(step.derived!.overflow).toEqual(ledger.overflow);
+      expect(plan.lastMark).toBe(ledger.overflow.木 ? '风' : '木');
+      expect(preparationNotes(plan).join('').includes('溢出')).toBe(!!ledger.overflow.木);
+    }
+  }
 });
 
 it('队友之间不能复用同一枚，也不能提前消费后续召唤产出', () => {

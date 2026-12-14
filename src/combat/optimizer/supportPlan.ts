@@ -22,6 +22,8 @@ export interface SupportAction {
   choice?: SupportChoice;
   /** 召唤物降临等发生在技能消费之后，不允许用于支付本次费用。 */
   after?: Quantities;
+  /** 本体所有属性完成付款后再执行一次，派生不是新的施放，也不能反过来资助父动作。 */
+  onSpend?: { element: string; skill: string; gain: string; spend: string };
 }
 export interface SupportChoice {
   member: number;
@@ -44,6 +46,8 @@ export interface SupportStep extends SupportCast {
   gained: Quantities;
   paid: SupportPayment[];
   later: Quantities;
+  /** 派生入账和支出发生在本体付款之后，不计入该次本体的付费档位。 */
+  derived?: { skill: string; gained: Quantities; overflow: Quantities; paid: SupportPayment[] };
   copy?: 'confirmed' | 'unknown' | 'random';
 }
 export interface SupportPlan {
@@ -74,7 +78,7 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
     plan.opening = receipt.after;
     if (track) plan.lastMark = lastReceipt(plan.lastMark, receipt.gained);
   }
-  for (const { cast, gains, choice, after } of actions) {
+  for (const { cast, gains, choice, after, onSpend } of actions) {
     const copy = cast && ['19900112', '19900113', '19900122'].includes(cast.skill);
     plans = plans.flatMap(plan => {
       const element = copy && copiedMark(plan.lastMark, plan.opening);
@@ -103,9 +107,20 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
           branch.lastMark = lastReceipt(lastReceipt(previous, gained), late?.gained ?? {});
         }
         if (cast) {
-          branch.steps = [...(plan.steps ?? []), { ...cast, before: plan.opening, gained,
+          const step: SupportStep = { ...cast, before: plan.opening, gained,
             copy: copy ? element ? 'confirmed' : plan.lastMark ? 'random' : 'unknown' : undefined,
-            paid: branch.payments.slice(plan.payments.length), later: late?.gained ?? {} }];
+            paid: branch.payments.slice(plan.payments.length), later: late?.gained ?? {} };
+          if (onSpend && step.paid.some(p => p.element === onSpend.element)) {
+            // 双属性本体全部结清之后才派生。木已满时溢出不算获得，但派生仍须扣除一枚。
+            const receipt = transact(branch.opening, {}, { [onSpend.gain]: 1 }, MARK_CAP);
+            const cost = transact(receipt.after, { [onSpend.spend]: 1 }, {}, MARK_CAP, true);
+            const paid = Object.entries(cost.paid).map(([element, count]) => ({ member: cast.member, skill: onSpend.skill, element, count }));
+            step.derived = { skill: onSpend.skill, gained: receipt.gained, overflow: receipt.overflow, paid };
+            branch.opening = cost.after;
+            branch.lastMark = lastReceipt(branch.lastMark, receipt.gained);
+            branch.payments = [...branch.payments, ...paid];
+          }
+          branch.steps = [...(plan.steps ?? []), step];
         }
       }
       return branches;
