@@ -26,7 +26,7 @@ import { timelineCache } from '../combat/engine/timeline';
 import { AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
 import { axisFacts } from '../combat/engine/axisFacts';
-import { scaleSupport, supportGrades } from '../combat/rules/support';
+import { scaleSupport, supportGrades, gradedCasts, supportSkillText } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
@@ -245,8 +245,11 @@ export function collectTeamContext(
   const mainElements = elementsFromTags(mainTags);
   const opts: BuffParseOptions = { elements: mainElements };
 
-  const castsFor = support ? supportCasts : teammateCasts;
-  const plans = team.map((member, i) => i === mainIndex ? [] : castsFor(heroSkills[member.heroId]?.skills ?? [], skillSelections[member.heroId]));
+  const plans = team.map((member, i) => {
+    if (i === mainIndex) return [];
+    const skills = heroSkills[member.heroId]?.skills ?? [], levels = skillSelections[member.heroId];
+    return support ? gradedCasts(supportCasts(skills, levels), member.grade) : teammateCasts(skills, levels);
+  });
   const gear: AxisSource[][] = team.map(() => []);
   const memberLayerInputs: LayerInput[] = plans.map((plan, i) => {
     if (i === mainIndex) return { ...mainLayers, ...battle };
@@ -334,7 +337,7 @@ export function collectTeamContext(
     }
     const supportHero = mi !== mainIndex ? data.heroes.find(h => h.id === m.heroId) : undefined;
     if (supportHero && m.grade > 0) {
-      for (const bonus of supportGrades(supportHero, m.grade, plans[mi], memberLayers)) {
+      for (const bonus of supportGrades(supportHero, m.grade, plans[mi], memberLayers, support?.payments.filter(p => p.member === mi))) {
         const name = `${tag} · ${supportHero.name} · 定弦 ${bonus.grade} ${bonus.source.name}`;
         const detail = bonus.source.description;
         if (bonus.attributes) bundles.push({ name, attributes: bonus.attributes, white: false, detail });
@@ -349,15 +352,19 @@ export function collectTeamContext(
       const payment = support?.payments.find(p => p.member === mi && p.skill === s.id);
       if (planned && s.kind === '普攻') continue;
       // 不允许另一招式的消费或主控的消费替本技能解锁效果。
-      const desc = planned && !payment ? raw.split(/[。；\n]/).filter(line => !/消耗[^。；\n]{0,14}印记/.test(line)).join('。') : raw;
+      const desc = planned ? supportSkillText(s.id ?? '', raw, !!payment, plans[mi]) : raw;
+      if (!desc) continue;
       // 璐璐卡的占位副本与具名天赋只差上限；其他占位技能只在原文完全一致时去重。
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
       if (mi === mainIndex) mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level, true);
       // 具名增益在配队里只生效一份：后来的同名来源不再计入属性/乘区（印记不受影响）。
       const claim = claimBuff(desc);
       // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。
-      const breakLayers = estimateLayers(desc, memberLayers).layers;
-      const breakBonus = claim ? parseBreakBonus(desc, breakLayers) : { damage: 0, nonOverload: 0 };
+      const pursuit = planned && desc.includes('「趁胜追击」');
+      const breakLayers = pursuit ? payment?.count ?? 0 : estimateLayers(desc, memberLayers).layers;
+      const breakBonus = claim || pursuit ? parseBreakBonus(desc, breakLayers) : { damage: 0, nonOverload: 0 };
+      // 趁胜追击由同一目标共享，按实际消耗逐枚叠加，不能吞掉同招的独立易伤。
+      if (pursuit) breakBonus.nonOverload = Math.min(breakBonus.nonOverload, Math.max(0, 60 - (mods.breakNonOverload ?? 0)));
       if (breakBonus.damage) {
         mods.breakDamage = (mods.breakDamage ?? 0) + breakBonus.damage;
         modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakDamage", value: breakBonus.damage, detail: desc });
@@ -366,7 +373,9 @@ export function collectTeamContext(
         mods.breakNonOverload = (mods.breakNonOverload ?? 0) + breakBonus.nonOverload;
         modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakNonOverload", value: breakBonus.nonOverload, detail: desc });
       }
-      const vulnerability = claim ? parseVulnerability(desc, estimateLayers(desc, memberLayers).layers) : 0;
+      // 阿比的命中易伤与每枚印记的趁胜追击是两条独立规则。
+      const vulnerability = planned && s.id === '19900161' && m.grade >= 4 ? 20
+        : claim || pursuit ? parseVulnerability(desc, pursuit ? 1 : estimateLayers(desc, memberLayers).layers) : 0;
       if (vulnerability) {
         mods.vulnerability = (mods.vulnerability ?? 0) + vulnerability;
         modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "vulnerability", value: vulnerability, detail: desc });
@@ -493,11 +502,13 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     }
     const actions = team.flatMap((member, index) => {
       if (!member.heroId || index === mainIndex) return [];
-      return supportCasts(heroSkills[member.heroId]?.skills ?? [], levels[member.heroId]).map(cast => {
+      return gradedCasts(supportCasts(heroSkills[member.heroId]?.skills ?? [], levels[member.heroId]), member.grade).map(cast => {
         const id = cast.id ?? '';
         // 璐璐卡的冰印记在召唤物降临时才获得。卡塔露的星鸣在星决护盾之前，不预支护盾。
         const later = id === '10800213';
-        const candidates = cast.kind === '星决技' ? parseMarks(cast.text).consumes : {};
+        // 末音的非星决付款属于可选追击，卡塔露星鸣此时还没有自己的护盾。
+        const payable = cast.kind === '星决技' || ['10101012', '10101021', '10300212', '10300221', '10700112'].includes(id);
+        const candidates = payable ? parseMarks(cast.text).consumes : {};
         const options = Object.fromEntries(Object.entries(candidates).filter(([el]) =>
           new RegExp(`消耗[^。；，\\n]{0,20}${el}印记`).test(cast.text)));
         return {

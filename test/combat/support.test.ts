@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { soulDynamicTeam, soulTeamContribution } from '../../src/logic/soulessence';
-import { collectTeamContext, parseTeamMods } from '../../src/logic/teamSolve';
+import { collectTeamContext, parseTeamMods, planSupports } from '../../src/logic/teamSolve';
 import { layersFromCasts, parseBuffText, supportCasts, teammateCasts } from '../../src/logic/team';
 
 it('星携技按入场/离场位置执行，不加入极限反击或格挡派生', () => {
@@ -29,6 +29,38 @@ it('队友定弦在达到门槛且安排对应施放后才改变主控收益', (
   expect(withSupport('108002', 1).bundles.some(b => b.attributes['8'] === 2000)).toBe(true);
   const echo = withSupport('112002', 1).bundles.find(b => b.name.includes('不许捣乱哦'));
   expect(echo?.attributes['1001']).toBe(1600);
+});
+const prepared = (a: string, grade: number, b?: string) => {
+  const team = [member('107001'), member(a, grade), ...(b ? [member(b)] : [])];
+  return planSupports([], 0, heroes, {})(team).map(plan => collectTeamContext(data, team, {}, heroes, 0, undefined, null, {}, { eventAxis: true }, {}, plan));
+};
+it('定弦产出同时出现在印记来源和准备账本，枫糖不预支第二段', () => {
+  for (const [id, threshold, el, gain] of [['101003', 2, '火', 1], ['101007', 6, '地', 1], ['101014', 4, '冰', 1],
+    ['108001', 2, '风', 1], ['199003', 2, '地', 2]] as const) {
+    const before = prepared(id, threshold - 1)[0], after = prepared(id, threshold)[0];
+    expect(after.support!.opening[el], id).toBe(Math.min(5, (before.support!.opening[el] ?? 0) + gain));
+    if (id === '101007') expect(after.support!.steps!.at(-1)!.gained).toEqual({}); // 芃芃离场时已满
+    expect(after.marks[el], id).toBe((before.marks[el] ?? 0) + gain);
+  }
+  const maple = prepared('199008', 0)[0];
+  expect(maple.support!.opening).toEqual({ 光: 4, 木: 1 });
+  expect(maple.bundles.some(b => b.attributes['21'] || b.attributes['55'])).toBe(false);
+});
+it('趁胜追击按实付跨队友累计，阿比星决易伤始终只取一次', () => {
+  const results = prepared('111001', 6, '107003');
+  expect(results).toHaveLength(4);
+  for (const ctx of results) {
+    expect(ctx.mods.vulnerability).toBe(47);
+    expect(ctx.mods.breakNonOverload ?? 0).toBe(ctx.support!.payments.length * 20);
+    expect(ctx.mods.vulnerabilityElement?.['风'] ?? 0).toBe(ctx.support!.payments.some(p => p.member === 1) ? 4 : 0);
+  }
+});
+it('未执行的普攻、派生和满蓄力不能为主控增加属性', () => {
+  const ctx = prepared('101007', 0, '199003')[0];
+  expect(ctx.bundles.some(b => b.attributes['127'] || b.attributes['1001'])).toBe(false);
+  expect(ctx.bundles.filter(b => b.attributes['52']).map(b => b.attributes['52'])).toEqual([2000]);
+  const misa = prepared('107002', 6)[0];
+  expect(misa.bundles.find(b => b.name.includes('定弦 6'))?.attributes).toEqual({ 53: 2000, 55: 2000 });
 });
 const layers = (hero: string) => layersFromCasts(teammateCasts(heroes[hero].skills));
 it('热火朝天按星级和不同印记种类计算，空库存不能虚增一层', () => {

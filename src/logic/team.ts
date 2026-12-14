@@ -409,7 +409,8 @@ export function teammateCasts(skills: readonly { id?: string; title: string; kin
     const skill = skills.find(s => s.kind === kind && !/^被动技能\d+$/.test(s.title));
     const rec = skill && selectedSkillLevel(skill, levels);
     if (!skill || !rec) return [];
-    const text = rec.description;
+    // 枫糖的星鸣第二段需要先获得喵喵连击，准备顺序中尚未放星决或重击。
+    const text = skill.id === '19900812' ? rec.description.split('在「喵喵连击」')[0] : rec.description;
     const times = plannedCastCount(kind, text);
     // 不从未施放的其他招式、不确定的条件变体中预支印记。
     const markText = text.split(/[。；\n]/).filter(s =>

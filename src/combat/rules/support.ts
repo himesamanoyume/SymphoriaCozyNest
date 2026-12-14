@@ -1,4 +1,6 @@
 import type { HeroData } from '../../logic/loadout';
+import type { PlannedCast } from '../../logic/team';
+import type { SupportPayment } from '../optimizer/supportPlan';
 import type { LayerInput } from '../../logic/layers';
 import type { TeamMods } from '../../logic/damage';
 import type { EffectAmount } from '../../logic/effects';
@@ -34,17 +36,53 @@ export function scaleSupport(skillId: string, attributes: Record<string, number>
   for (const id of rule.attributes) if (attributes[id]) attributes[id] = amount + extra;
 }
 
+// 定弦额外产出必须同时进入准备账本和来源说明。只处理默认动作里确实存在的触发。
+const extraMarks: Record<string, [number, string, number]> = {
+  '10100713': [6, '地', 1], '10101021': [2, '风', 1], '10101013': [4, '光', 1],
+  '10101412': [4, '冰', 1], '10700112': [1, '风', 1], '10800112': [2, '风', 1], '19900321': [2, '地', 2],
+};
+export function gradedCasts(plan: PlannedCast[], grade: number): PlannedCast[] {
+  if (!grade) return plan;
+  return plan.map(cast => {
+    if (cast.id === '10100312' && grade >= 2 && cast.times === 1) {
+      return { ...cast, times: 2, produces: { 火: 2 }, text: `${cast.text}\n定弦2：星鸣技可充能2次。` };
+    }
+    const rule = extraMarks[cast.id ?? ''];
+    if (!rule || grade < rule[0]) return cast;
+    const [threshold, el, count] = rule;
+    return { ...cast, produces: { ...cast.produces, [el]: (cast.produces[el] ?? 0) + count },
+      text: `${cast.text}\n定弦${threshold}：额外获得${count}枚${el}印记。` };
+  });
+}
+
+/** 默认准备不包含普攻、派生重击和可选的第二段星鸣。条件消耗仅解锁本次技能的条款。 */
+export function supportSkillText(id: string, text: string, paid: boolean, casts: readonly PlannedCast[]) {
+  if (['10100761', '19900361', '19900861'].includes(id)) return '';
+  if (id === '10800261' && !casts.some(c => c.id === '10800222')) return '';
+  if (id === '19900161' && !casts.some(c => c.id === '19900112')) return '';
+  if (id === '10800361' && !casts.some(c => c.id === '10800312')) return '';
+  if (id === '10800361' || id === '10800313') text = text.replace(/自身(?=[^。]*切换主控角色时可继承)/g, '主控角色');
+  return text.split(/[。；\n]/).filter(line => !line.includes('施放派生重击后') && (paid || !/消耗[^。；\n]{0,14}印记/.test(line))).join('。');
+}
+
 interface SupportBonus {
   skill: string;
   grade: number;
   attributes?: Record<string, number>;
   mods?: TeamMods;
-  needs?: 'heal' | 'summon' | 'shield';
+  needs?: 'heal' | 'summon' | 'shield' | 'payment';
 }
 
 // 仅处理默认支援计划实际包含的施放。改写既有技能的「提高至」不能作为加算项再次加入。
 const rules: SupportBonus[] = [
+  { skill: '10100313', grade: 6, attributes: { '52': 1600 } },
+  { skill: '10101412', grade: 2, attributes: { '231': 1500 } },
   { skill: '10200122', grade: 2, attributes: { '53': 1500 } },
+  { skill: '10700213', grade: 6, needs: 'heal', attributes: { '53': 400, '55': 400 } },
+  { skill: '11100113', grade: 6, needs: 'payment' },
+  { skill: '11200113', grade: 6, needs: 'payment', attributes: { '7': 800, '8': 1600 } },
+  { skill: '19900313', grade: 6, needs: 'payment', attributes: { '1001': 500 } },
+  { skill: '19900822', grade: 4, mods: { vulnerabilityElement: { 光: 8 } } },
   { skill: '10800322', grade: 2, mods: { vulnerabilityElement: { 雷: 15 } } },
   { skill: '10700313', grade: 6, attributes: { '127': 1800 } },
   { skill: '10800212', grade: 1, needs: 'summon', attributes: { '8': 2000 } },
@@ -55,11 +93,26 @@ const rules: SupportBonus[] = [
   { skill: '19900812', grade: 6, attributes: { '1229': 600 } },
 ];
 
-export function supportGrades(hero: HeroData, grade: number, casts: readonly { id?: string }[], facts: LayerInput) {
-  return rules.flatMap(rule => {
-    if (rule.grade > grade || !casts.some(cast => cast.id === rule.skill)) return [];
-    if (rule.needs && !facts.kit?.[rule.needs]) return [];
+export function supportGrades(hero: HeroData, grade: number, casts: readonly { id?: string }[], facts: LayerInput, payments: SupportPayment[] = []) {
+  const out: (SupportBonus & { source: HeroData['grades'][number] })[] = [];
+  for (const rule of rules) {
+    if (rule.grade > grade || !casts.some(cast => cast.id === rule.skill)) continue;
     const source = hero.grades.find(g => g.grade === rule.grade);
-    return source ? [{ ...rule, source }] : [];
-  });
+    if (!source) continue;
+    const payment = payments.find(p => p.skill === rule.skill);
+    if (rule.needs === 'payment' ? !payment : rule.needs && !facts.kit?.[rule.needs]) continue;
+    if (rule.skill === '10100313' && !casts.some(c => c.id === '10100312')) continue;
+    const bonus = { ...rule, source };
+    if (rule.skill === '11100113' && rule.grade === 6 && payment) {
+      // 两枚只产生一次对应属性的超限，而非每枚独立命中。
+      bonus.mods = { vulnerabilityElement: { [payment.element]: 4 } };
+    }
+    if (rule.skill === '10700213') {
+      // 星决「至多5次」只计一次可确认的治疗；离场星携明确4次。不乘以目标人数。
+      const count = 1 + (casts.some(c => c.id === '10700222') ? 4 : 0);
+      bonus.attributes = { '53': 400 * count, '55': 400 * count };
+    }
+    out.push(bonus);
+  }
+  return out;
 }
