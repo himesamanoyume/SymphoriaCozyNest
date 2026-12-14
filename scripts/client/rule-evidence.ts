@@ -75,6 +75,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       const pet = pets.get(id)!;
       if (pet.category !== '特技') return record('明确不适用', '非轴首特技，未自动排入本次模拟');
       if (Number(level) !== pet.descriptions[0].length) return record('明确不适用', '当前按最高档特技估算');
+      if (id === '50075301' && /烬灭|降低1.6%/.test(clause)) return record('操作假设', '六枚星光弹逐击叠减防，末发只受益', ['contactLayers']);
+      if (id === '50022001' && /黑暗星云/.test(clause)) return record('操作假设', '漩涡合计按一次命中，之后爆炸受益，不计随机异常', ['contactLayers']);
       if (petAilmentIds.has(id) && /裂伤|中毒/.test(clause)) return record('操作假设', '特技直接赋予一次，按完整30跳估算', [id]);
       if (techniqueParts(pet).some(p => p.sourceText.includes(clause))) return record('操作假设', '轴首特技按全中解析');
     }

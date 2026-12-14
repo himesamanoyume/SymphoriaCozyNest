@@ -67,6 +67,12 @@ const gaia: EffectSource = {
   ],
 };
 
+const nebula = scaling('50022001', '星云连射', '1001', { ...party, elements: ['暗'] }, 150, '1', 100, 50, 1500, 16);
+nebula.effects = [...nebula.effects, { kind: 'vulnerability', target: enemy, element: '暗', amount: 1.6, duration: 12, maxStacks: 10 }];
+const starlight: EffectSource = {
+  id: '50075301', label: '流光烬灭', text: '', reference: wiki + '500753',
+  effects: [{ kind: 'defenseReduction', target: enemy, amount: 1.6, maxStacks: 10, duration: 16 }],
+};
 const mixed = scaling('50053701', '丰收领域', '1001', party, 150, '5', 1000, 40, 1500, 7.5);
 mixed.effects = [...mixed.effects, ...scaling('50053701', '丰收领域', '1003', party, 360, '5', 1000, 90, 3600, 7.5).effects];
 const aqua = scaling('50036401', '辉光甘泉', '57', party, 270, '5', 1000, 70, 2700, 16);
@@ -124,7 +130,7 @@ export const petSkillEffects = new Map([
   ...group([['50016402','雷灵旋律'], ['50016502','雷鸣协奏'], ['50016602','雷音乐章']], '58', party, 150, '229', 100, 90, 1500, 16),
   ...group([['50017901','音波'], ['50018001','喧哗音波'], ['50018101','汹涌音波']], '1001', {...party,elements:['暗']}, 90, '1', 100, 30, 900, 16),
   scaling('50020601','震地回响','1001',party,90,'5',1000,20,900,8),
-  scaling('50022001','星云连射','1001',{...party,elements:['暗']},150,'1',100,50,1500,16),
+  nebula, starlight,
   ...group([['50024401','焰哞冲击'], ['50024501','焰牛冲击'], ['50024601','烈焰冲击']], '1001', partner, 90, '1', 100, 30, 900, 16),
   selfAndPartner('50036001', '暗影爪袭', '7', '暗'),
   scaling('50037101','摩空速运','1229',party,150,'229',100,90,1500,16),

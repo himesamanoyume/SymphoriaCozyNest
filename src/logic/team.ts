@@ -1,5 +1,5 @@
 // 旧资料的文本适配器；已迁移的奇波效果优先走结构化组件。
-import { resolvedAttributes, resolvedVulnerability, type EffectContext } from './effects';
+import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext } from './effects';
 import { estimateLayers, type KitFacts, type LayerInput } from './layers';
 import { petEffectGroup, petExtraEffects, petSkillEffects } from './petEffects';
 import { petContactRules, techniqueHits } from '../combat/rules/petHits';
@@ -52,6 +52,7 @@ export interface TeamBuff {
   attributes: Record<string, number>;
   /** 结构化易伤使用百分数（1.5 表示 1.5%），面板属性用基点。 */
   vulnerability?: { all: number; elements: Record<string, number> };
+  defenseReduction?: number;
   overloadElement?: Record<string, number>;
   structured?: boolean;
 }
@@ -509,7 +510,7 @@ export function petTeamBuffs(
     const explicit = petSkillEffects.get(id) ?? petExtraEffects.get(id);
     // 未迁移的六维缩放不再按上限冒充实际数值。
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
-    const contacts = petContactRules.has(id) ? techniqueHits(petTechniques(pet)[0]) : undefined;
+    const contacts = petContactRules.has(id) ? techniqueHits(petTechniques(pet)[0], id) : undefined;
     if (contacts === 0) return;
     if (id === '5101307' && !petTechniqueCasts(pet, setup?.profile).some(c => c.produces['木'])) return;
     if (id === '5101304') return; // 普通奇波技能不在当前特技计划内
@@ -522,6 +523,7 @@ export function petTeamBuffs(
     // 结构化效果里的「敌方受到 X 伤害提高」要走易伤通道，属性通道装不下。
     const vulnerability = structured && explicit ? resolvedVulnerability(explicit, context) : { all: 0, elements: {} };
     const hasVulnerability = vulnerability.all !== 0 || Object.keys(vulnerability.elements).length > 0;
+    const defenseReduction = structured && explicit ? resolvedReduction(explicit, layers) : 0;
     const overloadElement: Record<string, number> = {};
     if (structured) for (const effect of explicit!.effects) if (effect.kind === 'overloadElement' && effect.target.scope === 'party' && effect.target.kind === 'hero') {
       overloadElement[effect.element] = (overloadElement[effect.element] ?? 0) + effect.amount;
@@ -531,9 +533,10 @@ export function petTeamBuffs(
     const scalarMod = !structured && TEAM_SCOPE.test(text) && appliesTo(text, opts) &&
       /超限伤害提高|全属性伤害提高/.test(text);
     const hasOverload = Object.keys(overloadElement).length > 0;
-    if (Object.keys(attributes).length || scalarMod || hasVulnerability || hasOverload) {
+    if (Object.keys(attributes).length || scalarMod || hasVulnerability || hasOverload || defenseReduction) {
       out.push({
         id, group: petEffectGroup(id), source: pet.name, title, text, attributes, structured,
+        ...(defenseReduction ? { defenseReduction } : {}),
         ...(hasOverload ? { overloadElement } : {}),
         ...(hasVulnerability ? { vulnerability } : {}),
       });

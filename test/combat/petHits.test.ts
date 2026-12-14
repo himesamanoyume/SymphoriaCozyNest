@@ -40,6 +40,33 @@ it('暗焰侵蚀按两次直接伤害叠加，极寒王威五层封顶，光束�
   expect(snap.parts.reduce((n, p) => n + p.component.hits, 0)).toBe(15);
   expect(new Set(snap.parts.map(p => p.component.key)).size).toBe(snap.parts.length);
 });
+it('烬灭只按六枚星光弹逐击减防，末发璀璨光弹享受但不再叠层，重复来源不翻倍', () => {
+  const star = member('500753');
+  const result = evaluate('500753');
+  expect(result.parts).toHaveLength(7);
+  const defense = result.parts.map(p => p.outcomes[0].result.breakdown.defense);
+  const S = 500 + 5 * star.petBuild.level;
+  for (const [i, value] of defense.entries()) expect(value).toBeCloseTo(S / (S + DEFAULT_TARGET.defense * (1 - i * 0.016)), 8);
+  const context = ctx(star, star);
+  expect(context.mods.defenseReduction).toBe(9.6);
+  expect(context.modEntries.filter(m => m.kind === 'defenseReduction')).toMatchObject([{ member: 0, sourceId: '50075301', value: 9.6 }]);
+});
+
+it('黑暗星云只有漩涡赋予一层，先前十枚飞弹不能预付，暗属性友方攻击与敌方易伤分开', () => {
+  const parts = evaluate('500220').parts;
+  expect(parts.reduce((n, p) => n + p.component.hits, 0)).toBe(12);
+  expect(parts.slice(0, -1).every(p => p.outcomes[0].result.breakdown.other === 1)).toBe(true);
+  expect(parts.at(-1)!.outcomes[0].result.breakdown.other).toBeCloseTo(1.016);
+  const support = ctx(member('500220'));
+  expect(support.mods.vulnerabilityElement).toEqual({ 暗: 1.6 });
+  expect(support.petBuffs[0].find(b => b.id === '50022001')?.attributes).toEqual({});
+  const mist = evaluate('500602').parts.filter(p => !p.component.secondary);
+  expect(mist.map(p => p.component.hits)).toEqual([1, 9, 1]);
+  expect(mist[0].outcomes[0].result.breakdown.other).toBe(1);
+  expect(mist[1].outcomes[0].result.breakdown.other).toBeGreaterThan(1);
+  expect(mist[2].outcomes[0].result.breakdown.other).toBe(mist[1].outcomes[0].result.breakdown.other);
+});
+
 it('同族因子取已生效的最高档，卡片和结算指向同一来源，保留各自产印', () => {
   const low = member('500209', null, '532071'), high = member('500260', null, '532073');
   for (const team of [[low, high], [high, low]]) {

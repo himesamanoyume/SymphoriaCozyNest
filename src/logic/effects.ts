@@ -20,6 +20,7 @@ export type CombatEffect = {
 } & (
   | { kind: 'attribute'; attribute: string; amount: EffectAmount }
   | { kind: 'vulnerability'; amount: EffectAmount; element?: string }
+  | { kind: 'defenseReduction'; amount: number }
   | { kind: 'overloadElement'; amount: number; element: string }
   | { kind: 'damage' | 'heal' | 'shield'; basis: string; ratio: number; element?: string; hits?: number }
   | { kind: 'mark'; action: 'gain' | 'consume'; element: string; count: number }
@@ -68,6 +69,15 @@ export function resolvedAttributes(source: EffectSource, ctx: EffectContext): Re
     result[e.attribute] = (result[e.attribute] ?? 0) + value * Math.min(e.maxStacks ?? 1, ctx.layers ?? 1);
   }
   return result;
+}
+
+/** 同类减防取最高，同一条效果按已发生的命中层数累计，单位为百分数。 */
+export function resolvedReduction(source: EffectSource, layers: number): number {
+  let reduction = 0;
+  for (const e of source.effects) if (e.kind === 'defenseReduction' && e.target.scope === 'enemy') {
+    reduction = Math.max(reduction, Math.round(e.amount * 100 * Math.min(layers, e.maxStacks ?? 1)) / 100);
+  }
+  return reduction;
 }
 
 /**

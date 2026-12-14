@@ -48,7 +48,17 @@ export function techniqueParts(skill?: PetSkill): DamageComponent[] {
 }
 
 /** 按已建模的伤害事件触发，不能给无伤害的特技套用命中类易伤。 */
-export const petContactRules = new Set(['5101607', '5101609', '5101643', '520171', '520201', '533817', '50047001', '50081701']);
-export function techniqueHits(skill?: PetSkill) {
-  return techniqueParts(skill).reduce((sum, part) => sum + part.hits, 0);
+export const petContactRules = new Set(['5101607', '5101609', '5101643', '520171', '520201', '533817', '50047001', '50081701',
+  '50022001', '50075301', '50060201']);
+
+/** 用结算本击之前的命中数，不能把不同阶段的投射物都算成同一状态的来源。 */
+export function contactLayers(id: string, contacts: number, segments: readonly DamageComponent[]) {
+  if (id === '50075301') return Math.min(contacts, segments[0]?.hits ?? 0); // 璀璨光弹不是星光弹
+  if (id === '50022001') return segments[1]?.sourceText.includes('赋予敌方「黑暗星云」') && contacts > segments[0].hits ? 1 : 0;
+  return contacts;
+}
+export function techniqueHits(skill?: PetSkill, sourceId?: string) {
+  const parts = techniqueParts(skill);
+  const contacts = parts.reduce((sum, part) => sum + part.hits, 0);
+  return sourceId ? contactLayers(sourceId, contacts, parts) : contacts;
 }

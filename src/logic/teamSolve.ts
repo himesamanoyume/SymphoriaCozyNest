@@ -230,7 +230,7 @@ export function collectTeamContext(
   // 同一效果组暂取已触发的最高档。仅在组内比较同一属性，不按名称或成员顺序抢占。
   const petBuffs: TeamBuff[][] = team.map(() => []);
   const selected = new Map<string, { member: number; buff: TeamBuff; layers: LayerInput }>();
-  const strength = (buff: TeamBuff) => (buff.vulnerability?.all ?? 0)
+  const strength = (buff: TeamBuff) => (buff.vulnerability?.all ?? 0) + (buff.defenseReduction ?? 0)
     + Object.values(buff.vulnerability?.elements ?? {}).reduce((a, b) => a + b, 0)
     + Object.values(buff.attributes).reduce((a, b) => a + b, 0) / 100;
   // 具名增益（「获得「X」效果」）在配队里只生效一份：游戏里是刷新而不是叠加。
@@ -581,6 +581,7 @@ export function collectTeamContext(
     petBuffs[member].push(buff);
     if (Object.keys(buff.attributes).length) bundles.push({ name: label, attributes: buff.attributes, white: false, detail: buff.text });
     if (buff.vulnerability) mergeMods({ vulnerability: buff.vulnerability.all, vulnerabilityElement: buff.vulnerability.elements }, label, buff.text);
+    if (buff.defenseReduction) mergeMods({ defenseReduction: buff.defenseReduction }, label, buff.text, { sourceId: buff.id, member });
     if (buff.overloadElement) mergeMods({ overloadElement: buff.overloadElement }, label, buff.text);
     if (!buff.structured) mergeMods(parseTeamMods(buff.text, { ...opts, isPartner: partner }, layers), label, buff.text);
   }

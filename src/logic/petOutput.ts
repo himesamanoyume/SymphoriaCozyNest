@@ -4,10 +4,10 @@ import { petTechniques, plannedCastCount, type PetSkillData } from './team';
 import { computeDamage, mergeTeamMods, type TargetProfile, type TeamMods } from './damage';
 import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { petMarkDamage } from '../combat/rules/petPayment';
-import { resolvedAttributes, resolvedVulnerability, type EffectContext, type EffectSource } from './effects';
+import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext, type EffectSource } from './effects';
 import { petExtraEffects, petSkillEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
-import { petContactRules, techniqueParts } from '../combat/rules/petHits';
+import { contactLayers, petContactRules, techniqueParts } from '../combat/rules/petHits';
 
 export function petTechniqueDamage(pet: PetSkillData): DamageComponent[] {
   return techniqueParts(petTechniques(pet)[0]);
@@ -85,10 +85,12 @@ export function evaluatePetTechnique(
       let mods: TeamMods = { allElement };
       const contactAttributes: Record<string, number>[] = [];
       if (contacts) for (const effect of triggers) {
-        const ctx = { ...context, layers: contacts };
+        const layers = contactLayers(effect.id, contacts, segments);
+        if (!layers) continue;
+        const ctx = { ...context, layers };
         contactAttributes.push(resolvedAttributes(effect, ctx));
         const { all, elements } = resolvedVulnerability(effect, ctx);
-        mods = mergeTeamMods(mods, { vulnerability: all, vulnerabilityElement: elements });
+        mods = mergeTeamMods(mods, { vulnerability: all, vulnerabilityElement: elements, defenseReduction: resolvedReduction(effect, layers) });
       }
       const outcomes = branches.map((branch, i) => {
         const totals = contactAttributes.length ? { ...branch.panel } : branch.panel;
@@ -105,8 +107,9 @@ export function evaluatePetTechnique(
   // 附伤读取特技结束时已触发的目标状态，不自己再触发易伤或产生新的概率抽样。
   let after: TeamMods = { allElement };
   for (const effect of triggers) {
-    const { all, elements } = resolvedVulnerability(effect, { ...context, layers: contacts });
-    after = mergeTeamMods(after, { vulnerability: all, vulnerabilityElement: elements });
+    const layers = contactLayers(effect.id, contacts, segments);
+    const { all, elements } = resolvedVulnerability(effect, { ...context, layers });
+    after = mergeTeamMods(after, { vulnerability: all, vulnerabilityElement: elements, defenseReduction: resolvedReduction(effect, layers) });
   }
   parts.push(...secondaryParts(skill.id, traits, parts, branches, panel.level, targetFor, after, times));
   if (payment) for (const component of petMarkDamage(payment)) {
