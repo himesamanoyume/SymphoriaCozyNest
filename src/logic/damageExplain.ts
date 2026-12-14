@@ -125,6 +125,7 @@ export function explainDamage(
   return {
     base: uniqueTop(contributionsOf(stats, attributes, basisId, "flat", "")),
     defense: uniqueTop([
+      ...fromMods(allEntries, 'defenseReduction').map(c => ({ ...c, label: `${c.label} · 敌方防御降低` })),
       ...contributionsOf(stats, attributes, ATTR_IDS.penPct, "pct", " · 防御穿透"),
       ...contributionsOf(stats, attributes, ATTR_IDS.penFlat, "flat", " · 固定穿透"),
     ]),

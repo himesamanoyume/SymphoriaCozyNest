@@ -911,6 +911,7 @@ export default function Builds() {
                                 ? "超限伤害"
                                 : m.kind === "overloadElement"
                                   ? `${m.element}超限伤害`
+                                  : m.kind === 'defenseReduction' ? '敌方防御降低'
                                   : m.kind === "vulnerability"
                                     ? `${'element' in m ? m.element ?? '' : ''}敌方易伤`
                                     : m.kind === "breakDamage"
@@ -1052,6 +1053,7 @@ export default function Builds() {
                   ...energy.uncertain.map(note => `待确认：${note}`),
                 ].join('\n')}>主控星决蓄能</Term>：施放 {energy.casts} 次，消耗 {energy.cost} 点，已知恢复 {energy.knownRecovery} 点。印记满足不代表蓄能充足。</p>
               )}
+              {mainHeroId === '101008' && <p className="muted">佩佩按施放时持有的地、光印记判断引爆，替换对应地伤，不重复追加。星决第一段缺少完整次数依据，暂只计一次。</p>}
               {mainHeroId === '199008' && <p className="muted">喵喵连击按持续期间每次本体命中追加真伤估算，法阵保留十跳。二定弦攻击加成按基础攻击的8%估算，爆炸只计首次四个接触窗。</p>}
               {mainHeroId === '109001' && <p className="muted">末音的「最终超限伤害」暂与普通超限增伤相加，是否独立相乘待核。璀璨按触发后未过期估算，六定弦强度在星决施放时清空。</p>}
               {axisResult.rows.some(r => r.derived === '焰火引爆') && <p className="muted">焰火按星鸣命中后未过期、两段重击均可引爆估算。按目标重合估算引爆人数，引爆后的增益从后续攻击开始生效。</p>}

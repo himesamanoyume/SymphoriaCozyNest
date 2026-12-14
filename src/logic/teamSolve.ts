@@ -64,7 +64,7 @@ export interface TeamMemberState {
 
 export interface ModEntry extends EffectOrigin {
   label: string;
-  kind: "damage" | "overloadDamage" | "allElement" | "overloadElement" | "vulnerability" | "breakDamage" | "breakNonOverload";
+  kind: "damage" | "overloadDamage" | "allElement" | "overloadElement" | "vulnerability" | "defenseReduction" | "breakDamage" | "breakNonOverload";
   element?: string;
   value: number;
   detail: string;
@@ -293,6 +293,12 @@ export function collectTeamContext(
       mods[kind] = (mods[kind] ?? 0) + value;
       modEntries.push({ ...origin, label, kind, value, detail });
     }
+    if (m.defenseReduction && m.defenseReduction > (mods.defenseReduction ?? 0)) {
+      mods.defenseReduction = m.defenseReduction;
+      const old = modEntries.findIndex(entry => entry.kind === 'defenseReduction');
+      if (old >= 0) modEntries.splice(old, 1);
+      modEntries.push({ ...origin, label, kind: 'defenseReduction', value: m.defenseReduction, detail });
+    }
     for (const [element, value] of Object.entries(m.overloadElement ?? {})) {
       mods.overloadElement ??= {};
       mods.overloadElement[element] = (mods.overloadElement[element] || 0) + value;
@@ -370,7 +376,7 @@ export function collectTeamContext(
         const name = `${tag} · ${supportHero.name} · 定弦 ${bonus.grade} ${bonus.source.name}`;
         const detail = bonus.source.description;
         if (bonus.attributes) bundles.push({ name, attributes: bonus.attributes, white: false, detail });
-        if (bonus.mods) mergeMods(bonus.mods, name, detail);
+        if (bonus.mods) mergeMods(bonus.mods, name, detail, { member: mi, sourceId: bonus.skill });
       }
     }
     const namedDescriptions = new Set(hs?.skills.filter((s) => !/^被动技能\d+$/.test(s.title)).map((s) => selectedSkillLevel(s, levels)?.description));

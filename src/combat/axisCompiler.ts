@@ -2,6 +2,7 @@ import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../logic/h
 import { compileSummons } from './formulas/summons';
 import { compileHealing } from './formulas/healing';
 import { compileMaple } from './rules/maple';
+import { compileBalance } from './rules/balance';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
 import { parseSkill, type DamageComponent, type ParsedSkill } from '../logic/skills';
 import { directMarks } from '../logic/team';
@@ -29,10 +30,12 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     if (bundle) {
       const segments = buildSegments(heroId, skill.id, rec.level, parsed, bundle, hero.name, grade);
       const damage = mergeSegments(parsed, segments, bundle, grade);
+      if (heroId === '101008' && bundle.formulas) compileBalance(parsed, damage);
       // 旧版允许直接添加并列的引爆分支、未定档的蓄力散段。保留原键和公式，但不再作为额外攻击推荐。
       const legacy = damage.filter(d => !d.block && d.native && (
         d.nativeElementId === 107003424 || d.nativeSkillId === '11100105'
         || d.nativeElementId === 199003152 || d.nativeElementId === 199003424 || d.nativeElementId === 199001075
+        || (heroId === '101008' && d.nativeLabel?.includes('引爆'))
         || [108001257, 108001258, 108001265, 108001266, 108001263].includes(d.nativeElementId ?? 0)
         || (d.nativeSkillId === '10900241' && d.nativeElementId !== 109002096)
         || d.nativeSkillId === '10700310' || d.nativeSkillId === '11200141' || d.nativeSkillId === '11200110'));

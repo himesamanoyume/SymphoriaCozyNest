@@ -615,7 +615,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       child.hits = count;
       child.hitEvidence = 'contacts';
     }
-    if (['10900101', '19900801', '10800501', '19900301', '19900101'].includes(parsed.id) && child.category === '普攻') child.castGroup = owner;
+    if (['10900101', '19900801', '10800501', '19900301', '19900101', '10100801'].includes(parsed.id) && child.category === '普攻') child.castGroup = owner;
     if (parsed.id === '10101001' && child.category === '普攻') {
       const enhanced = bondedChain.includes(el);
       child.castGroup = `${owner}:${enhanced ? '结缘' : '普通'}`;
@@ -662,6 +662,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       if (child.nativeElementId === 199001075 || text.key === '19900101:3') return false;
       if (text.key === '19900101:1') return [199001095, 199001121, 199001054].includes(child.nativeElementId!);
     }
+    if (parsed.id === '10100801' && text.category === '重击') {
+      return child.nativeSkillId === (text.key === '10100801:1' ? '10100810' : '10100843') && !child.nativeLabel?.includes('引爆');
+    }
+    if (parsed.id === '10100813' && child.nativeElementId === 101008190) return false;
     if (parsed.id === '19900313' && child.nativeElementId === 199003424) return false;
     if (parsed.id === '19900301' && text.category === '重击') {
       return child.nativeSkillId === `1990034${text.key.slice(-1)}` && child.nativeElementId !== 199003152;

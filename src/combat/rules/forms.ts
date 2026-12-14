@@ -240,9 +240,33 @@ const healingOverload: RuleFactory = (_, casts) => {
   };
 };
 
+const balance: RuleFactory = (grade, casts) => {
+  let ready = false, heavy = false, ultimate = false;
+  return {
+    before(action, inventory) {
+      const d = action.row.component, kind = actionOf(d), { start } = casts[action.parent];
+      if (d.nativeLabel?.includes('引爆')) { action.blocked = '持印变体只替换对应地伤，不额外施放'; return; }
+      const held = (inventory['地'] ?? 0) >= 2 || (inventory['光'] ?? 0) >= 2;
+      if (start && (kind === '星鸣技' || kind === '星决技' || (kind === '星携技' && grade >= 2))) {
+        ready = true;
+        action.note = '获得阴阳聚气，按15秒内未过期估算。';
+        if (kind === '星决技') ultimate = held;
+      }
+      if (d.nativeSkillId === '10100843') {
+        if (!ready) { action.blocked = '未获得阴阳聚气'; return; }
+        if (start) heavy = held;
+      }
+      if (d.chargedVariant && (kind === '星决技' ? ultimate : heavy)) {
+        action.row = { ...action.row, component: d.chargedVariant };
+        action.note = '施放时持有至少2枚地或光印记，按同级引爆轨道替换地伤，不消耗印记。';
+      }
+    },
+  };
+};
+
 const rules: Record<string, RuleFactory> = {
   '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
-  '112002': healingOverload,
+  '112002': healingOverload, '101008': balance,
   '199001': (_, casts, _entries, lastMark) => ({
     before(action, inventory) {
       const d = action.row.component;

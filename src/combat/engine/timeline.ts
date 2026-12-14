@@ -16,7 +16,7 @@ export interface Snapshot {
   bonuses: StatBundle[];
   overloadDamage: number;
   allElement: number;
-  modifiers: (EffectOrigin & { label: string; element?: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
+  modifiers: (EffectOrigin & { label: string; element?: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'defenseReduction' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
 }
 
 export interface TimelineOptions {
@@ -111,7 +111,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       const origin = { member: effect.source.member, sourceId: effect.source.id, stacks: count };
       overloadDamage += multiplier * (effect.overloadDamage ?? 0);
       allElement += multiplier * (effect.allElement ?? 0);
-      for (const kind of ['overloadDamage', 'allElement', 'vulnerability', 'breakDamage', 'breakNonOverload'] as const) {
+      for (const kind of ['overloadDamage', 'allElement', 'vulnerability', 'defenseReduction', 'breakDamage', 'breakNonOverload'] as const) {
         const value = effect[kind];
         if (value) modifiers.push({ ...origin, label: `${effect.source.label} · ${count}层`, kind, value: value * multiplier, detail: effect.source.text });
       }
@@ -244,7 +244,8 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
           continue;
         }
         const current = combined[kind] ?? 0;
-        const applied = kind === 'breakNonOverload' ? Math.min(value, Math.max(0, 60 - current)) : value;
+        const applied = kind === 'defenseReduction' ? Math.max(0, value - current)
+          : kind === 'breakNonOverload' ? Math.min(value, Math.max(0, 60 - current)) : value;
         if (applied !== value) modifiers = modifiers.flatMap(m => m !== entry ? [m] : applied ? [{ ...m, value: applied }] : []);
         combined[kind] = current + applied;
       }

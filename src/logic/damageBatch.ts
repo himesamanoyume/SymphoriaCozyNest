@@ -15,6 +15,7 @@ import {
   basisValue,
   critInfo,
   damageScalars,
+  reducedDefense,
   roundHalfUp,
   type TargetProfile,
   type TeamMods,
@@ -124,7 +125,7 @@ export function packPanel(req: DamageRequest): PackedPanel {
     genericAttr: (panel[ATTR_IDS.damageBonus] || 0) + catAttr,
     overload: panel[ATTR_IDS.overload] || 0,
     S: 500 + 5 * heroLevel,
-    targetDefense: target.defense,
+    targetDefense: reducedDefense(target, mods),
     elementOffset: (mods.allElement || 0) / 100 - target.elementResistance / 1e4,
     genericOffset:
       (mods.damage || 0) / 100 +

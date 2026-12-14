@@ -10,7 +10,7 @@
     "sha256": "748cf4df6240dec703b143c809a90ce28284910a96d7e94d6d2bc1a4c91fc328",
     "rows": 9492
   },
-  "batch": "cdcfc20f16327b66f2dd033ffa9c48326a4b8549275347cd5d6405e273cfc1e3",
+  "batch": "b86231a6d28b56190411818de0ecb83dbb434eeaf62af9eebde86cc99447aa85",
   "hashes": {
     "meta": "e158ffd15750cf8aa4e1f79bed3201f540a6ab4059dfb78c4cc7a49f8e95ff48",
     "hero-damage": "649143114fa382c1f1e39e1e9d36dce58f09b93f6c16707fd87fa16ae9a2d02f",
@@ -26,7 +26,7 @@
     "soulessence": "c7411faeddd492283209c401c26203c754d8398a5e616b9ef7e5f5ba0af3cf60",
     "enemies": "c8cafa64cc11733758ddf1e68cc2e29e81c72b7085f1564f71bf378efc3242d7",
     "enemy-break": "15e22a2a9468e50eac9d316bbe523ceb69b0493d7e198d990cb6d6458e1459cf",
-    "windows": "d30b17efa05c49df9f5c5064f36dd04918949f9b0b04f32666e4c0cca4141b9f",
+    "windows": "c4ee399179a4be881c4c086f6105f092f0415aa64d60e432dbd338c5639defff",
     "effects": "24a28b2753528abbfa720e37a8790a8821c8b04850ea3e1428fac31c9b174377"
   },
   "review": [

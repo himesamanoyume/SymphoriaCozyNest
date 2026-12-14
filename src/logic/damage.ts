@@ -126,6 +126,8 @@ export interface DamageStep {
 }
 
 export interface TeamMods {
+  /** 目标防御降低，百分数；与己方百分比穿透、固定穿透分开。 */
+  defenseReduction?: number;
   /** 全队造成的伤害提高 % */
   damage?: number;
   /** 全队超限伤害提高 % */
@@ -151,6 +153,7 @@ export function mergeTeamMods(team?: TeamMods, self?: TeamMods): TeamMods {
   if (!self) return team ?? {};
   if (!team) return self;
   const out: TeamMods = { ...team };
+  if (self.defenseReduction) out.defenseReduction = Math.max(out.defenseReduction ?? 0, self.defenseReduction);
   for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
     const value = self[kind];
     if (value) out[kind] = (out[kind] || 0) + value;
@@ -225,6 +228,11 @@ export interface DamageScalars {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+/** 暂按目标先减防，再结算攻击方固定和百分比穿透。GPU 打包使用同一入口。 */
+export function reducedDefense(target: TargetProfile, mods: TeamMods) {
+  return target.defense * (1 - clamp01((mods.defenseReduction ?? 0) / 100));
+}
+
 /** 暴击率和暴伤都是基点。一次换算避免连续除两次 100 在半整数处造成跨后端分歧。 */
 export function critInfo(component: DamageComponent, panel: Record<string, number>) {
   if (component.type === 'true' || !component.canCrit) return { chance: 0, mul: 1 };
@@ -266,7 +274,7 @@ export function damageScalars(
   const effectiveDef =
     Math.max(
       0,
-      target.defense * 1 - (totals[ATTR_IDS.penFlat] || 0)
+      reducedDefense(target, mods) - (totals[ATTR_IDS.penFlat] || 0)
     ) * (1 - penPct);
   // Wiki 公式：G = 500 + 5 × 攻击方等级（不是目标等级）。
   const S = 500 + 5 * heroLevel;
@@ -424,7 +432,8 @@ export function computeDamage(
   if (component.type !== "true") {
     steps.push({
       label: "防御",
-      expr: `500 + 5 × ${heroLevel} = ${S}；有效防御 ${Math.round(effectiveDef)} → ${S} / (${S} + ${Math.round(effectiveDef)})`,
+      expr: (mods.defenseReduction ? `敌方防御 ${target.defense} 先降低 ${mods.defenseReduction}%（同类取最高）再计算穿透；` : '')
+        + `500 + 5 × ${heroLevel} = ${S}；有效防御 ${Math.round(effectiveDef)} → ${S} / (${S} + ${Math.round(effectiveDef)})`,
       value: defenseMul,
     });
     steps.push({
