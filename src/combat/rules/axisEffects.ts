@@ -32,6 +32,23 @@ function define(program: EffectProgram, source: AxisSource) {
   const numbers = Array.from(source.text.matchAll(/提高\s*([\d.]+)(%|点)/g), m =>
     m[2] === '%' ? Math.round(Number(m[1]) * 100) : Number(m[1]));
   switch (key) {
+    case '10700161': {
+      const wind = stack('107001:wind', 1, 15);
+      on({ kind: 'gain', action: '风息' }, wind);
+      bonuses.push({ source, status: wind.id, overloadDamage: 18 });
+      if (source.level >= 1) {
+        const first = stack('107001:grade1', 1);
+        on({ kind: 'enter' }, first);
+        bonuses.push({ source, status: first.id, overloadDamage: 12 });
+      }
+      if (source.level >= 2) add(wind, { '2229': 150 });
+      if (source.level >= 6) {
+        const sixth = stack('107001:grade6', 4, 20);
+        on({ kind: 'hit', action: '重击', damageType: 'normal' }, sixth);
+        add(sixth, { '231': 500 });
+      }
+      break;
+    }
     case '19998201': { // 长空协奏按消费事件叠层；本次伤害结算后获得。
       const buff = stack(key, 3, 15);
       on({ kind: 'spend' }, buff);

@@ -65,7 +65,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   const rows = plan.rows.map((row, index) => {
     const { cast, start, summon } = casts[index];
     const { component, resources } = row;
-    const action = component.category;
+    const action = component.nativeElementId === 107001285 ? '绽放' : component.category;
     if (start) battle.dispatch({ kind: 'cast', actor, cast, action });
     const before = current();
     if (!row.skipped) {
@@ -75,6 +75,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       }
     }
     for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action });
+    if (row.windGained) battle.dispatch({ kind: 'gain', actor, action: '风息', cast });
     for (const [element, count] of Object.entries(resources.gained)) battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
     return before;
   });

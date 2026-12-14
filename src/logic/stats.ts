@@ -208,6 +208,9 @@ export function computeStats(
   const bundles: StatBundle[] = [];
   const effects: ActiveEffect[] = [];
   const axisSources: AxisSource[] = [];
+  if (layers.eventAxis && hero.id === '107001') {
+    axisSources.push({ id: '10700161', label: '交给露米吧', level: sel.grade, text: '风语叠满10层获得风息，超限伤害提高18%，持续15秒。' });
+  }
   const equipResults: EquipResult[] = [];
   const affixLevels: Record<string, number> = {};
   const setCounts = new Map<string, { set: EquipSet; count: number }>();

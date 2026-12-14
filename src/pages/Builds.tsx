@@ -1134,13 +1134,14 @@ export default function Builds() {
 
           {axisResult && axisEntries.length > 0 && (
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
-              <p className="muted">按轴顺序逐段结算；失败时标出该段缺哪种印记。第 0 条是主控奇波入场施放的特技，单独列出、不占用轴内印记。总伤只是这套轴的期望，不代表可循环的实战 DPS。</p>
+              <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
               <AxisShareSummary
                 entries={[
                   ...technique.parts.map(({ component }) => ({ component, groupId: 'main-pet-technique', skillTitle: techniqueTitle, rowNumber: 0 })),
-                  ...resolvedAxis.map((segment, index) => ({
-                    component: segment.component, groupId: segment.groupId, skillTitle: segment.skillTitle, rowNumber: index + 1,
-                  })),
+                  ...axisResult.rows.map((row, index) => {
+                    const segment = resolvedAxis[row.parent ?? index];
+                    return { component: row.component, groupId: segment.groupId, skillTitle: segment.skillTitle, rowNumber: index + 1 };
+                  }),
                 ]}
                 rows={[
                   ...technique.parts.map(({ component, damage }) => ({ component, damage, before: {}, after: {}, failed: [], ok: true })),
@@ -1202,12 +1203,12 @@ export default function Builds() {
                 } : stats;
                 const rowExplain = rowStats && data ? explainDamage(data.attributes, rowStats, row.component, ctx.modEntries) : undefined;
                 // 命中多名敌人时，显示「单段伤害 ×N」，而不是把倍数揉进一个数字里。
-                const rowHits = Math.max(1, Math.round(resolvedAxis[i]?.hits ?? 1));
+                const rowHits = row.targets ?? 1;
                 const perHit = rowHits > 1 ? row.damage / rowHits : row.damage;
                 return (
                   <div key={`${row.component.key}:${i}`} className={`axis-result-row ${row.ok ? "" : "bad"}`}>
                     <span className="axis-result-order">{i + 1}</span>
-                    <span className="axis-result-name">{resolvedAxis[i]?.skillTitle} · {row.component.name}</span>
+                    <span className="axis-result-name">{resolvedAxis[row.parent ?? i]?.skillTitle} · {row.component.name}</span>
                     <span className={`axis-result-element ${tone ? `skill-text-${tone}` : "muted"}`}>{row.component.element}</span>
                     <span className="axis-result-damage">
                       {Math.round(perHit).toLocaleString("zh-CN")}

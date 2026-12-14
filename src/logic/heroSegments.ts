@@ -709,6 +709,8 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
     if (at < 0) out.push(child);
     else out.splice(at, 0, child);
   });
+  const bloom = out.find(d => d.nativeElementId === 107001285);
+  if (bloom) for (const d of out) if (d.nativeElementId === 107001081) d.bloom = bloom;
   // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
   return out.map(row => {
     if (!row.formula?.gradeBonusBp) return row;

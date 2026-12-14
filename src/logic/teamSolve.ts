@@ -765,7 +765,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       const opening = openingMarks(ctx.markSources, heroSkills[hero.id]?.name ?? "");
       const petDamage = m.pet ? techniqueScore(m.pet, m.petBuild) : 0;
       const key = JSON.stringify(opening);
-      const axisResult = resourcePlans.get(key) ?? prepareAxis(axis, opening);
+      const axisResult = resourcePlans.get(key) ?? prepareAxis(axis, opening, stats);
       if (resourcePlans.size >= 128 && !resourcePlans.has(key)) resourcePlans.clear();
       resourcePlans.set(key, axisResult);
       const timeline = timelineFor(axisResult, stats, mods);

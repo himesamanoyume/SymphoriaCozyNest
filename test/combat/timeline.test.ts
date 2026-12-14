@@ -28,20 +28,21 @@ it('47行轴中星决施放一次、重击12次；露米独立且印记不是施
 
 it('长空协奏不预支印记消费，花舞可从普攻和星决获得，超限后才有强度', () => {
   const result = run({ 风: 4, 木: 4 });
-  const at = (n: number) => result.rows[n - 1].snapshot!;
+  const at = (n: number) => result.rows.filter(r => !r.derived)[n - 1].snapshot!;
   expect(stats.totals['133']).toBe(1300);
   expect(at(1).panel['231']).toBe(stats.totals['231']);
   expect(at(3).panel['231']).toBe(stats.totals['231'] + 1300);
   expect(at(13).panel['231']).toBe(stats.totals['231'] + 3900);
   expect(at(16).panel['1229']).toBe(stats.totals['1229']);
   expect(at(17).panel['1229']).toBe(stats.totals['1229'] + 4000);
-  expect([16,17,22,27].map(n => at(n).overloadDamage)).toEqual([0,8,16,24]);
-  expect(run({}).final!.overloadDamage).toBe(16);
+  expect(at(12).overloadDamage).toBe(0);
+  expect([16,17,22,27].map(n => at(n).overloadDamage)).toEqual([18,26,34,42]);
+  expect(run({}).final!.overloadDamage).toBe(34);
 });
 
 it('超限·重锋按施放重击叠加，不因露米、目标人数或两次命中重复获得', () => {
   const result = run({ 风: 4, 木: 4 });
-  const at = (n: number) => result.rows[n - 1].snapshot!.panel;
+  const at = (n: number) => result.rows.filter(r => !r.derived)[n - 1].snapshot!.panel;
   expect([17,18,19,20,23,25,47].map(n => at(n)['2229'] - stats.totals['2229'])).toEqual([0,36,36,72,108,144,144]);
   expect(at(25)['231'] - at(23)['231']).toBe(600);
   expect(result.uncertain).toContain('1024');

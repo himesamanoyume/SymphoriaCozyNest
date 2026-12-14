@@ -26,8 +26,8 @@ it('小规模无配装问题与独立枚举一致，返回第一名就是实际�
     if (a === b || a === hero || b === hero) continue;
     const team = [hero, a, b].map(h => ({ heroId: h.id, equipment: [], level: 100, grade: 0, pet: null }));
     const ctx = collectTeamContext(limited, team, {}, heroes, 0);
-    const stats = computeStats(limited, hero, { ...team[0], favorability: 1 }, ctx.bundles);
-    const r = evaluateAxis(axis, stats.totals, 100, () => DEFAULT_TARGET, mergeTeamMods(ctx.mods, stats.selfMods), openingMarks(ctx.markSources, hero.name));
+    const stats = computeStats(limited, hero, { ...team[0], favorability: 1 }, ctx.bundles, null, [], { eventAxis: true });
+    const r = evaluateAxis(axis, stats.totals, 100, () => DEFAULT_TARGET, mergeTeamMods(ctx.mods, stats.selfMods), openingMarks(ctx.markSources, hero.name), undefined, { stats });
     expected.push([r.coverage, r.total]);
   }
   expected.sort(([a, x], [b, y]) => b - a || y - x);

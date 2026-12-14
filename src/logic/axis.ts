@@ -4,6 +4,7 @@ import type { TargetProfile } from './damage';
 import { transact, type ResourceChange } from '../combat/engine/resources';
 import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
 import type { StatsResult } from './stats';
+import { extraWood, symphoriaActions, type HeroAction } from '../combat/rules/symphoria';
 import { MARK_CAP, MARK_ELEMENTS, markAttack, markCost } from '../combat/rules/marks';
 export { MARK_CAP, MARK_ELEMENTS };
 
@@ -234,6 +235,9 @@ export interface AxisLedgerRow {
   resources?: ResourceChange;
   skipped?: string;
   snapshot?: Snapshot;
+  parent?: number;
+  derived?: string;
+  targets?: number;
   before: Record<string, number>;
   after: Record<string, number>;
   failed: string[];
@@ -294,7 +298,7 @@ export function evaluateAxis(
   damageOf?: (entry: AxisEntry, index: number) => number,
   options?: TimelineOptions & { stats: StatsResult },
 ): AxisResult {
-  const plan = prepareAxis(entries, opening);
+  const plan = prepareAxis(entries, opening, options?.stats);
   const timeline = options && timelineCache(options)(plan, options.stats, mods);
   let total = 0;
   const rows = plan.rows.map((row, index) => {
@@ -311,7 +315,10 @@ export function evaluateAxis(
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */
-export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>) {
+export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: StatsResult) {
+  const symphoria = stats?.axisSources.find(s => s.id === '10700161');
+  const actions: HeroAction[] = symphoria ? symphoriaActions(entries, symphoria.level)
+    : entries.map((row, parent) => ({ row, parent }));
   let available = transact({}, {}, opening, MARK_CAP).after;
   const failures: AxisResult['failures'] = [];
   const consumption: Record<string, number> = {}, paid: Record<string, number> = {};
@@ -321,11 +328,30 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   };
   let need = 0, met = 0;
   const parents = new Map<string, number[]>();
-  const rows = entries.map(entry => {
+  const production: Record<string, number> = {};
+  const rows = [];
+  for (let step = 0; step < actions.length; step++) {
+    const { row: entry, parent, derived, windGained } = actions[step];
     let component = entry.component;
     const { mark, markParent } = component;
     const cost = markParent ? {} : markCost(component, entry.consume);
-    const resources = transact(available, cost, entry.produce, MARK_CAP, !!mark && !mark.partial);
+    const extra = symphoria && symphoria.level >= 4 && mark?.skillId === '10700113' && cost['风'] && available['风'] > 0;
+    // 同一星决的风木费用先结清，再派生四定弦。不能因编辑顺序先风后木就让新木印记溢出。
+    // v1 仅将紧邻的另一属性星决段视为同一次施放；不跨越中间动作借用库存。
+    let gains = entry.produce;
+    if (extra) {
+      const next = actions[step + 1];
+      const combined = next?.row.component.key === '10700113:mark:木';
+      if (combined) {
+        if (!next.row.produce['木']) next.row = { ...next.row, produce: { ...next.row.produce, 木: 1 } };
+        if (gains['木']) gains = { ...gains, 木: gains['木'] - 1 };
+      } else if (!gains['木']) gains = { ...gains, 木: 1 };
+      actions.splice(step + (combined ? 2 : 1), 0, {
+        parent, derived: '光隙透影', row: { component: extraWood(component), hits: entry.hits, consume: { 木: 1 }, produce: {} },
+      });
+    }
+    add(production, gains);
+    const resources = transact(available, cost, gains, MARK_CAP, !!mark && !mark.partial);
     available = resources.after;
     add(consumption, cost);
     add(paid, resources.paid);
@@ -361,10 +387,10 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     }
     if (failed.length) failures.push({ component, missing: failed });
     const targets = Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(entry.hits ?? 1)));
-    return { component, targets, resources, before: resources.before, after: resources.after, failed, ok: !failed.length, skipped };
-  });
+    rows.push({ component, targets, resources, parent, derived, windGained, before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
+  }
   return {
     rows, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
-    production: axisTotals(entries, 'produce'), coverage: need ? met / need : 1, missing,
+    production, coverage: need ? met / need : 1, missing,
   };
 }
