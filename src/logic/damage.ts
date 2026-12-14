@@ -413,7 +413,9 @@ export function computeDamage(
   const steps: DamageStep[] = [
     {
       label: "基础值",
-      expr: `${basisLabel} ${Math.round(base)} × ${component.ratio}%`,
+      expr: component.formula?.gradeBonusBp
+        ? `${basisLabel} ${Math.round(base)} × ${component.formula.baseRatio}% × (1 + 定弦 ${component.formula.gradeBonusBp / 100}%)`
+        : `${basisLabel} ${Math.round(base)} × ${component.ratio}%`,
       value: perHitBase,
     },
   ];

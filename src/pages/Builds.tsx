@@ -320,6 +320,7 @@ export default function Builds() {
   const mainHeroId = team?.[active]?.heroId ?? "";
   const heroSkills = skillsMap?.[mainHeroId];
   const mainSkillLevels = skillSelections[mainHeroId];
+  const mainGrade = team?.[active]?.grade ?? 0;
 
   const parsed: ParsedSkill[] = useMemo(() => {
     if (!heroSkills) return [];
@@ -332,12 +333,12 @@ export default function Builds() {
         if (!heroSegments) return text;
         // 逐段数值、段名与分组全部来自本地客户端元素表；
         // 正文里的合计行标「参考」，紧跟它在这个技能里的真实段。
-        const segments = buildSegments(mainHeroId, skill.id, rec.level, text, heroSegments, heroName);
+        const segments = buildSegments(mainHeroId, skill.id, rec.level, text, heroSegments, heroName, mainGrade);
         if (!segments.length) return text;
         return { ...text, damage: mergeSegments(text, segments, heroSegments.attrs) };
       })
       .filter((x): x is ParsedSkill => !!x && (x.damage.length > 0 || x.heal.length > 0));
-  }, [heroSkills, mainSkillLevels, heroSegments, mainHeroId, skillsMap]);
+  }, [heroSkills, mainSkillLevels, heroSegments, mainHeroId, skillsMap, mainGrade]);
 
   const resolvedAxis = useMemo(() => axis.flatMap(segment => {
     for (const skill of parsed) {
@@ -346,9 +347,14 @@ export default function Builds() {
     }
     return [];
   }), [axis, parsed]);
+  // 旧分享中的键可能已经失效。保留存档，禁止拿一条被静默删段的轴求解。
+  const unresolvedAxis = useMemo(() => {
+    const resolved = new Set(resolvedAxis.map(s => s.id));
+    return axis.filter(s => !resolved.has(s.id));
+  }, [axis, resolvedAxis]);
   const axisEntries = useMemo(
-    () => resolvedAxis.map(s => ({ component: s.component, hits: s.hits ?? 1, consume: s.consume, produce: s.produce })),
-    [resolvedAxis]);
+    () => unresolvedAxis.length ? [] : resolvedAxis.map(s => ({ component: s.component, hits: s.hits ?? 1, consume: s.consume, produce: s.produce })),
+    [resolvedAxis, unresolvedAxis]);
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce]));
 
   const enemy = enemies.find((e) => e.id === enemyId) ?? null;
@@ -872,7 +878,9 @@ export default function Builds() {
               )}
             />
             <div className="muted" style={{ marginTop: 6 }}>
-              {!hero ? "请先选择主控角色。" : axisEntries.length
+              {!hero ? "请先选择主控角色。" : unresolvedAxis.length
+                ? `有 ${unresolvedAxis.length} 行无法匹配当前技能数据（${unresolvedAxis[0].componentKey}），已保留原轴，暂不结算。请核对技能等级或重新选择对应段。`
+                : axisEntries.length
                 ? "按这套轴的总期望伤害求最优；每段按自己的元素计算克制；印记按轴顺序结算，前面的段不能用后面才产出的印记。"
                 : "先添加至少一个伤害段；然后按这套轴搜索装备、灵子、队友与奇波。"}
             </div>

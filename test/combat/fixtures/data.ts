@@ -9,7 +9,7 @@ export const data = normalizeHeroRoster(read('loadout'));
 export const heroes = normalizeHeroSkills(read('hero-skills'));
 export const bundle: HeroSegmentBundle = {
   local: read('hero-damage-local'), tree: read('hero-skill-tree'),
-  names: read('hero-element-names'), attrs: read('hero-element-attrs'),
+  names: read('hero-element-names'), attrs: read('hero-element-attrs'), formulas: read('hero-formulas'),
 };
 
 export function entries(axis: AxisShare): AxisEntry[] {

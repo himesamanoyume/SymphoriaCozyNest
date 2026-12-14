@@ -266,10 +266,11 @@ export function parseMarks(text: string): { produces: Record<string, number>; co
       produces[element] = (produces[element] || 0) + Number(count);
     }
   }
-  const useRe = /(?:消耗\s*(?:至多)?|或\s*|与\s*(?:至多)?)(\d+)\s*枚\s*([火风地木冰水雷光暗])\s*印记/g;
-  while ((m = useRe.exec(text))) {
-    const n = Number(m[1]);
-    consumes[m[2]] = (consumes[m[2]] || 0) + n;
+  // 这是可选段的费用索引，不表示所有分支同时付款；「获得木与风」不能识别为消耗风。
+  for (const clause of text.matchAll(/消耗\s*(?:至多)?\s*\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记(?:\s*(?:或|与|和|、)\s*(?:至多)?\s*\d+\s*枚\s*[火风地木冰水雷光暗]\s*印记)*/g)) {
+    for (const [, count, element] of clause[0].matchAll(/(\d+)\s*枚\s*([火风地木冰水雷光暗])\s*印记/g)) {
+      consumes[element] = (consumes[element] || 0) + Number(count);
+    }
   }
   const result = { produces, consumes };
   markCache.set(text, result);

@@ -31,6 +31,8 @@ export interface DamageComponent {
   /** 原生段的动作标签（普攻/重击/…）与动作技能 id，供展示和校验。 */
   nativeAction?: string;
   nativeSkillId?: string;
+  nativeElementId?: number;
+  formula?: { id: number; rows: number[]; ratio: number; baseRatio: number; gradeBonusBp: number };
 }
 
 export interface HealComponent {
@@ -238,6 +240,15 @@ export function parseSkill(
         for (const extra of markExtras(skill.id, element, count)) damage.push(extra);
       }
     }
+  }
+
+  // 反向语序：「每次恢复米砂生命值上限12.6%的生命值」。不能把治疗量当攻击倍率。
+  for (const match of desc.matchAll(/(?:恢复|回复|治疗)[^。；\n，,]{0,16}?(生命值上限|生命上限|攻击力|防御力)\s*([\d.]+)%的?生命值/g)) {
+    const ratio = Number(match[2]);
+    const basis = basisOf(match[1]);
+    const sourceText = sentenceAt(desc, match.index!);
+    if (heal.some(h => h.sourceText === sourceText && h.ratio === ratio && h.basis === basis)) continue;
+    heal.push({ key: `${skill.id}:heal:${hidx++}`, label: `${skill.title} · 治疗 ${ratio}%`, basis, ratio, sourceText });
   }
 
   return {

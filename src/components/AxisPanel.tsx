@@ -647,7 +647,14 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
 
   const segmentRow = ({ segment, index }: (typeof rows)[number]) => {
     const found = componentOf(segment.componentKey);
-    if (!found) return null;
+    if (!found) return (
+      <div key={segment.id} className="axis-seg">
+        <span className="t-gap">{index + 1}. 未匹配：{segment.componentKey}</span>
+        <span className="axis-seg-actions">
+          <button type="button" aria-label={`移除未匹配的第${index + 1}段`} onClick={() => remove(segment.id)}>×</button>
+        </span>
+      </div>
+    );
     const dropping = overTarget?.id === segment.id;
     return (
       <AxisSegmentRow

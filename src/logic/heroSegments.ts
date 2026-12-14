@@ -11,6 +11,7 @@
  * 只有一击不写「击」，没有分段不写「段」。
  */
 import { dataUrl, fetchJSON } from "../data/client";
+import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
 import type { DamageComponent, DamageType, ParsedSkill } from "./skills";
 
 export interface LocalDamageData {
@@ -111,6 +112,11 @@ const ACTION_KEYWORDS: Record<string, RegExp> = {
 
 export interface Segment {
   el: number;
+  owner: string;
+  /** 索引在过滤治疗、非伤害元素之前确定，避免旧轴的键移位。 */
+  legacyIndex?: number;
+  formula?: DamageComponent['formula'];
+  basis?: DamageComponent['basis'];
   /** 每次命中百分比 */
   ratio: number;
   hits: number;
@@ -142,7 +148,7 @@ function takeVariant(text: string): { variant: string; rest: string } {
   return { variant: "", rest: text };
 }
 
-export function parseElementLabel(raw: string, heroName: string): Omit<Segment, "el" | "ratio" | "hits" | "describe"> {
+export function parseElementLabel(raw: string, heroName: string): Omit<Segment, "el" | "owner" | "ratio" | "hits" | "describe"> {
   let text = raw || "";
   if (heroName) text = text.replace(new RegExp(`^${heroName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[-–—·]\\s*`), "");
   text = stripDecor(text);
@@ -264,6 +270,7 @@ export type HeroSegmentBundle = {
   names: ElementNames;
   tree: SkillTree;
   attrs: ElementAttrs;
+  formulas?: HeroFormulas;
 };
 
 /** 技能自身 + 所有子技能（父技能指针）。 */
@@ -295,6 +302,7 @@ export function buildSegments(
   parsed: ParsedSkill,
   data: HeroSegmentBundle,
   heroName: string,
+  grade = 0,
 ): Segment[] {
   const prefix = heroId.slice(0, 6);
   const owned = subtree(data.tree, skillId);
@@ -362,6 +370,7 @@ export function buildSegments(
       const hits = hitsOf(label, entry[1]);
       segments.push({
         ...label,
+        owner: sid,
         action,
         category,
         el,
@@ -374,7 +383,25 @@ export function buildSegments(
   }
 
   const { kept } = pickVariants(segments, textRatios);
-  return scoreNames(kept.sort(compareSegments), parsed.description);
+  const attacks: Segment[] = [];
+  for (const [legacyIndex, segment] of kept.sort(compareSegments).entries()) {
+    const { el, owner, ratio } = segment;
+    const type = data.attrs.elements[el]?.[1];
+    if (ratio <= 0 || ![1, 2, 6, 7].includes(type) || data.names.elements[el]?.[0] === '<nil>') continue;
+    segment.legacyIndex = legacyIndex;
+    if (data.formulas) {
+      const ref = { skillId: owner, elementId: el, level };
+      const rule = resolveHeroFormula(data.formulas, ref, grade);
+      if (rule?.kind !== 'damage' || rule.baseRatio !== ratio) continue;
+      segment.basis = rule.basis;
+      segment.formula = {
+        id: rule.evidence.formula, rows: rule.evidence.rows,
+        ratio: rule.ratio, baseRatio: rule.baseRatio, gradeBonusBp: rule.gradeBonusBp,
+      };
+    }
+    attacks.push(segment);
+  }
+  return scoreNames(attacks, parsed.description);
 }
 
 const ACTION_RANK: Record<string, number> = {
@@ -478,10 +505,12 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
   const element = elemental >= 0 ? ELEMENT_BY_ID[elemental] ?? "无" : "无";
   const damageType = attr && attr[1] >= 0 ? attr[1] : 2;
   return {
-    key: `${skillId}:seg:${index}`,
+    key: `${skillId}:seg:${segment.legacyIndex ?? index}`,
     name: segment.name,
     label: `${segment.name} · ${segment.ratio}%${segment.hits > 1 ? ` ×${segment.hits}` : ""}`,
-    basis: "ATK",
+    basis: segment.basis ?? 'ATK',
+    formula: segment.formula,
+    nativeElementId: segment.el,
     ratio: segment.ratio,
     hits: segment.hits,
     element,
@@ -492,7 +521,7 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
     sourceText: segment.describe && segment.describe !== 'hit' ? segment.describe : segment.name,
     native: true,
     nativeAction: segment.action,
-    nativeSkillId: skillId,
+    nativeSkillId: segment.owner,
   };
 }
 
@@ -564,19 +593,16 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
   const used = new Set<number>();
   const rowFor = new Map<number, DamageComponent>();
 
-  // 第一遍：正文行与单段相等（比较每次命中的倍率，不是合计）。
+  const compatible = (text: DamageComponent, child: DamageComponent) =>
+    text.type === child.type && text.element === child.element &&
+    (text.category === child.category || text.tag === child.nativeAction) &&
+    (!child.formula || text.basis === child.basis);
+  // 机制段只由消费规则产生，不能仅凭相近倍率吸收普通攻击或持续伤害。
   parsed.damage.forEach((text, row) => {
-    const matches = children
+    if (text.key.includes(':mark:')) return;
+    const pool = children
       .map((child, index) => ({ child, index }))
-      .filter(({ child, index }) => !used.has(index) && near(child.ratio, text.ratio));
-    if (!matches.length) return;
-    // 同倍率可能有多个段（普攻 42% 与闪击 42%、普攻 84% 与跃击 84%）：
-    // 先只在同类别里挑，同类别没有才跨类别，避免普攻把跃击段吃掉。
-    const sameCategory = matches.filter(({ child }) => child.category === text.category);
-    // 跨类别只能借用非「跃击」的段：下落攻击必须挂在自己的正文行上，
-    // 否则「跃击 84%」会先被「普攻 84%」抢走。
-    const pool = sameCategory.length ? sameCategory
-      : matches.filter(({ child }) => child.category !== "跃击");
+      .filter(({ child, index }) => !used.has(index) && compatible(text, child) && near(child.ratio, text.ratio));
     if (!pool.length) return;
     const exact = (pool.find(({ child }) => child.nativeAction === text.name)
       ?? pool[0]).index;
@@ -586,7 +612,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
       row,
       text.tag === child.nativeAction
         ? { ...child, key: text.key, sourceText: text.sourceText, native: true }
-        : { ...text, ratio: child.ratio, hits: child.hits, element: child.element, type: child.type, canCrit: child.canCrit, category: child.category, native: true },
+        : { ...text, ...child, key: text.key, name: text.name, sourceText: text.sourceText, basis: child.formula ? child.basis : text.basis },
     );
   });
 
@@ -597,14 +623,14 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
   parsed.damage.forEach((text, row) => {
     if (rowFor.has(row)) return;
     // 印记超限是自成一体的机制段，不吸收任何动作段。
-    if (text.type === "overload") return;
+    if (text.type === "overload" || text.key.includes(':mark:')) return;
     // 正文行本身就是动作名（普攻/露米/重击…）时，只挂同名动作的段，
     // 避免「普攻 233%」把「露米 8.4%」也算进去。
     // 正文行的名字是动作时（闪击 / 重击 / 跃击 / 露米…），先按动作名找段：
     // 正文的类别标签来自段落，可能和动作本身不一致（「普攻」段落里的闪击）。
     const locked = text.name;
     const actionLocked = locked === "露米" || ACTIONS.some((action) => action.name === locked);
-    const unused = children.map((_, index) => index).filter((index) => !used.has(index));
+    const unused = children.map((_, index) => index).filter((index) => !used.has(index) && compatible(text, children[index]));
     const byCategory = unused.filter((index) => children[index].category === text.category);
     let candidates: number[] = [];
     if (actionLocked) candidates = unused.filter((index) => children[index].nativeAction === locked);
@@ -683,11 +709,15 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
     if (at < 0) out.push(child);
     else out.splice(at, 0, child);
   });
-  return out;
+  // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
+  return out.map(row => {
+    if (!row.formula?.gradeBonusBp) return row;
+    const ratio = row.formula.ratio;
+    return { ...row, ratio, label: `${row.name} · ${ratio}%${row.hits > 1 ? ` ×${row.hits}` : ''}` };
+  });
 }
 
-
-let bundlePromise: Promise<{ local: LocalDamageData; names: ElementNames; tree: SkillTree; attrs: ElementAttrs } | null> | null = null;
+let bundlePromise: Promise<HeroSegmentBundle | null> | null = null;
 
 export function loadHeroSegments() {
   if (!bundlePromise) {
@@ -696,8 +726,9 @@ export function loadHeroSegments() {
       fetchJSON<ElementNames>(dataUrl("hero-element-names")),
       fetchJSON<SkillTree>(dataUrl("hero-skill-tree")),
       fetchJSON<ElementAttrs>(dataUrl("hero-element-attrs")),
+      fetchJSON<HeroFormulas>(dataUrl('hero-formulas')),
     ])
-      .then(([local, names, tree, attrs]) => ({ local, names, tree, attrs }))
+      .then(([local, names, tree, attrs, formulas]) => ({ local, names, tree, attrs, formulas }))
       .catch(() => null);
   }
   return bundlePromise;
