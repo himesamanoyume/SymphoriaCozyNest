@@ -40,6 +40,8 @@ export type Action =
   | { grant: Stack; amount: number | 'event' | { from: string } }
   | { consume: string; count: number }
   | { remove: string }
+  /** 从首次失去条件开始倒计时。重复不满足不续期，重新授予状态会覆盖旧期限。 */
+  | { expireAfter: string; seconds: number }
   | { emit: Query & Pick<Event, 'kind'> };
 export interface Trace {
   event: Event;
@@ -179,6 +181,11 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
               if (item.amount > take) next.push({ ...item, amount: item.amount - take });
             }
             if (left !== action.count) { states.set(action.consume, next); revision++; }
+          } else if ('expireAfter' in action) {
+            const active = states.get(action.expireAfter);
+            if (!active?.length) continue;
+            if (event.time === undefined) uncertain.add(rule.id);
+            else for (const item of active) item.end ??= event.time + action.seconds;
           } else if ('remove' in action) { if (states.delete(action.remove)) revision++; }
           else queue.push({ ...event, ...action.emit });
         }

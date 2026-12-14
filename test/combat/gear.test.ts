@@ -64,6 +64,51 @@ it('库存阈值在消费后撤销；羽夜的暴击只作用于重击', () => {
   expect(values('1900460', [row('普攻', {}, { 雷: 2 }), row('星决技', { 雷: 1 }), echo], '133')).toEqual([0, 2700, 0]);
   expect(values('1900650', [normal, heavy, normal], '7', { 光: 2 })).toEqual([0, 2000, 0]);
 });
+it('猛攻对决从首次低于三枚才计8秒，持续不足不续期，重新达标取消旧期限', () => {
+  const id = '1901070';
+  const program = compileAxisEffects([{ id, label: id, level: 5, text: '' }]);
+  const battle = createBattle(program.triggers);
+  const set = (time: number, n: number) => {
+    battle.dispatch({ kind: 'inventory', actor: 'main', inventory: { 火: 1, 木: n }, time });
+    return battle.stacks(id);
+  };
+  expect([set(0, 1), set(1, 2), set(40, 1), set(46, 0), set(47.99, 0), set(48, 0)]).toEqual([0, 1, 1, 1, 1, 0]);
+  expect([set(49, 2), set(51, 1), set(55, 2), set(90, 1), set(98, 0)]).toEqual([1, 1, 1, 1, 0]);
+  const rows = [row('普攻', { 木: 1 }), normal];
+  expect(values(id, rows, '1229', { 风: 2, 木: 1 })).toEqual([3000, 3000]);
+  expect(timeline(id, rows, { 风: 2, 木: 1 }).uncertain).toContain(`${id}:low`);
+  expect(values(id, rows, '1229', { 风: 1, 木: 1 })).toEqual([0, 0]);
+});
+
+it('捕捉闪亮在受伤两秒后恢复，重复受伤刷新；无时间戳不预支', () => {
+  const id = '1901120', program = compileAxisEffects([{ id, label: id, level: 5, text: '' }]);
+  const battle = createBattle(program.triggers);
+  const active = (kind: 'enter' | 'hurt' | 'second', time: number) => {
+    battle.dispatch({ actor: 'main', kind, time });
+    return battle.stacks(id) && !battle.stacks(program.bonuses[0].blockedBy!);
+  };
+  expect([active('enter', 0), active('hurt', 1), active('hurt', 2), active('second', 3.99), active('second', 4)])
+    .toEqual([true, false, false, false, true]);
+  const r = compileTimeline(prepareAxis([normal], {}), program, { hurt: true });
+  expect(r.final.bonuses).toEqual([]);
+  expect(r.uncertain).toContain(`${id}:pause`);
+});
+
+it('甜点时光要求本人实际格挡且五秒内获得风印记，不能借闪避、其他成员或未来事件', () => {
+  const id = '1900320', program = compileAxisEffects([{ id, label: id, level: 5, text: '' }]);
+  const check = (action: string, delay?: number, actor = 'main') => {
+    const battle = createBattle(program.triggers);
+    battle.dispatch({ kind: 'cast', actor, action, time: 0 });
+    battle.dispatch({ kind: 'gain', actor: 'main', element: '风', time: delay });
+    return battle.stacks(`${id}:0`);
+  };
+  expect([check('精准防御', 5), check('完美招架', 1), check('精准防御', 5.1), check('精准防御'), check('精准防御', 1, 'party')])
+    .toEqual([1, 1, 0, 0, 0]);
+  const r = compileTimeline(prepareAxis([row('普攻', {}, { 风: 1 })], {}), program, { dodge: true });
+  expect(r.final.bonuses).toEqual([]);
+  expect(r.uncertain).toEqual([]);
+});
+
 it('热火朝天按新增种类，迫不及待按两枚，碧空之下要先叠够威势', () => {
   expect(values('1900790', [row('普攻', {}, { 木: 1 }), row('普攻', {}, { 木: 1 }), row('普攻', {}, { 风: 1 }), normal], '1001', {}, 1)).toEqual([0, 320, 320, 640]);
   expect(values('1901110', [row('普攻', { 风: 1 }), row('普攻', { 木: 1 }), normal], '1229', { 风: 1, 木: 1 })).toEqual([0, 0, 2000]);

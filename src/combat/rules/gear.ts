@@ -33,7 +33,7 @@ const castBonus = (action: string, attribute: string, seconds: number, max = 1):
   ({ on: cast(action), attribute, seconds, max });
 const held = (marks: string): Condition => ({ marks, atLeast: 2 });
 const waterOrLight: Condition = { any: [held('水'), held('光')] };
-const previous = (event: Query, within: number): Condition => ({ previous: event, within });
+const previous = (event: Query, within: number): Condition => ({ previous: { actor: 'main', ...event }, within });
 export const criticalRules: Record<string, { maximum: number; attrs: string[]; action?: string }> = {
   '19998205': { maximum: 10, attrs: ['8'] },
   '1025': { maximum: 5, attrs: ['1001', '8'], action: '普攻' },
@@ -48,7 +48,6 @@ const timed: Record<string, TimedBonus[]> = {
   '1900400': [{ on: hit('重击'), recipient: 'party', attribute: '58', seconds: 12, max: 5, when: held('雷') }],
   '1901010': [{ on: elemental('地'), attribute: '59', seconds: 5 }, { on: elemental('光'), slot: 1, attribute: '127', seconds: 5 }],
   '1900340': [{ on: { kind: 'cast', action: '星携技', target: 'leave' }, recipient: 'party', attribute: '1001', slot: 1, seconds: 24 }],
-  '1901070': [{ on: { kind: 'inventory' }, when: { marks: '*', atLeast: 3 }, attribute: '1229', seconds: 8 }],
   '1900450': [castBonus('星鸣技', '1229', 20, 3)],
   '1900550': [{ on: [overload('火'), overload('风')], attribute: '52', seconds: 16 }],
   '1900920': [{ on: { kind: 'enter' }, attribute: '1001', seconds: 8 }],
@@ -61,7 +60,8 @@ const timed: Record<string, TimedBonus[]> = {
   '1901000': [{ on: elemental('暗'), recipient: 'party', attribute: '1001', seconds: 20, max: 5, limit: { cooldown: 2.8 } }],
   '1900600': [castBonus('重击', '1229', 6, 4)],
   '1900660': [castBonus('星鸣技', '127', 15)],
-  '1900320': [{ on: gain('风'), recipient: 'party', when: previous({ kind: 'dodge' }, 5), attribute: '1001', seconds: 16 }],
+  '1900320': [{ on: gain('风'), recipient: 'party', when: { any: [previous(cast('精准防御'), 5), previous(cast('完美招架'), 5)] },
+    attribute: '1001', seconds: 16 }],
   '1900670': [{ on: hit('重击'), attribute: '127', seconds: 4, limit: { oncePer: 'cast' } }],
   '1900200': [{ on: hit('普攻'), attribute: '222', only: '普攻', seconds: 4, max: 5 }],
   '1900350': [{ ...castBonus('星鸣技', '8', 15), recipient: 'party', slot: 1 }],

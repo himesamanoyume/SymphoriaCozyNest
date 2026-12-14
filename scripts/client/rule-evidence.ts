@@ -121,6 +121,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (owners[0] === 'unlinked') return record('明确不适用', '未被装备或灵子引用');
       if (id === '1901100') return record('待确认', '缺少实际秒数');
       if (id === '1901060') return record('待确认', '需要携带者本人破坏目标架势；已破架势状态或架势效率不证明归属', ['break', 'broken']);
+      if (id === '1901070') return record('操作假设', '库存首次跌破3枚后连续不足8秒才失效，重新达标取消倒计时；无时间戳按未到期', ['expireAfter']);
+      if (id === '1901120') return record('操作假设', '受伤后暂停2秒，再受伤按刷新暂停估算；缺时间戳不预付恢复', ['blockedBy']);
+      if (id === '1900320' || id === '1900420') return record('待确认', '限定本携带者的前序事件，缺时间戳不预付5秒或6秒内触发', ['previous']);
       if (id === '1900110' || id === '1901040' || id === '1901080') return record('操作假设',
         '逐条区分自身与全队受益；全队效果需要实际施放或实付对应元素，按未过期估算', [`${id}:${level}`, 'addTimedRules', 'prepareSupportGear']);
       if (id === '1900780' || id === '1900740') return record('操作假设',

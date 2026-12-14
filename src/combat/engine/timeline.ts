@@ -88,7 +88,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (!bonus.effect.only || bonus.effect.only === action) active.push(bonus);
     }
     for (const effect of program.bonuses) {
-      if (effect.only && effect.only !== action) continue;
+      if ((effect.only && effect.only !== action) || (effect.blockedBy && battle.stacks(effect.blockedBy))) continue;
       const count = battle.stacks(effect.status);
       if (count >= (effect.threshold ?? 1)) active.push({ effect, count });
     }

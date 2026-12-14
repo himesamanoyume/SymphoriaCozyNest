@@ -118,7 +118,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     for (const id of battle.uncertain) uncertain.add(id);
     for (const effect of program.bonuses) {
       const count = battle.stacks(effect.status);
-      if (!count || !effect.recipient) continue;
+      if (!count || !effect.recipient || (effect.blockedBy && battle.stacks(effect.blockedBy))) continue;
       active.push({ effect, count });
     }
   }

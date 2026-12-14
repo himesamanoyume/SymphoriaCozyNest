@@ -24,12 +24,14 @@ export interface Bonus {
   /** 只有明确面向队友的条款才可离场交接。 */
   recipient?: 'party' | 'healed';
   threshold?: number;
+  /** 临时失效期间不删除原增益；限制状态到期后自然恢复。 */
+  blockedBy?: string;
 }
 export interface EffectProgram { triggers: Trigger[]; bonuses: Bonus[] }
 
 /** 只接管已有事件规则的来源；未迁移的部分继续使用旧的预览路径。 */
 export const AXIS_SETS = new Set(['19998201', '19998209', '19998211', ...timedIds.filter(id => id.startsWith('199'))]);
-export const AXIS_SOULS = new Set(['1900880', '1900570', '1900580', '1900190', '1901090', '1901110', '1901120', '1901130', '1900780',
+export const AXIS_SOULS = new Set(['1900880', '1900570', '1900580', '1900190', '1901070', '1901090', '1901110', '1901120', '1901130', '1900780',
   ...timedIds.filter(id => id.startsWith('190'))]);
 export const AXIS_AFFIXES = new Set(['1001', '1003', '1005', '1007', '1020', '1022', '1023', '1024']);
 
@@ -117,11 +119,20 @@ function define(program: EffectProgram, source: AxisSource) {
       add(buff, { '1229': numbers[0] });
       break;
     }
+    case '1901070': {
+      const inventory: Query = { kind: 'inventory', actor: 'main' };
+      const held = { marks: '*', atLeast: 3 };
+      const strength = stack(key, 1);
+      triggers.push({ id: `${key}:held`, on: inventory, when: held, actions: [{ grant: strength, amount: 1 }] },
+        { id: `${key}:low`, on: inventory, when: { not: held }, actions: [{ expireAfter: key, seconds: 8 }] });
+      add(strength, { 1229: numbers[0] });
+      break;
+    }
     case '1901120': { // 受伤后没有经过 2 秒的证据，不提前恢复。
-      const attack = stack(key, 1);
+      const attack = stack(key, 1), pause = stack(`${key}:pause`, 1, 2);
       on({ kind: 'enter' }, attack);
-      triggers.push({ id: `${key}:lost`, on: { kind: 'hurt', actor: 'main' }, actions: [{ remove: key }] });
-      add(attack, { '1001': numbers[0] });
+      on({ kind: 'hurt' }, pause);
+      bonuses.push({ source, status: key, blockedBy: pause.id, attributes: { 1001: numbers[0] } });
       break;
     }
     case '1901130': {
