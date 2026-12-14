@@ -128,7 +128,8 @@ try {
   const flowerCrit = t_petTeamBuffs('500258', '木').find((b) => b.title === '芽之息');
   assert.ok(flowerCrit?.structured);
   const flowerBase = pb.computePetPanel(buildData, flower, pb.defaultPetBuild(flower), []).base['7'];
-  assert.ok(Math.abs(flowerCrit.attributes['7'] - (90 + flowerBase / 1000 * 120)) < 1e-6);
+  assert.equal(flowerBase, 2699 + 1820 + 3375, '暴击模板、潜能、源脉按基点相加');
+  assert.ok(Math.abs(flowerCrit.attributes['7'] - Math.min(900, 90 + flowerBase / 1000 * 120)) < 1e-6);
 
   const dragonAlt = t_petTeamBuffs('500766', '风');
   assert.equal(dragonAlt.length, 0);

@@ -173,11 +173,14 @@ export function computePetPanel(data: PetBuildData, profile: PetProfile, build: 
     base[a.id] = potential === undefined ? raw : a.id === '7' ? raw + potential : raw * potential / 100;
   }
   // 源脉是满级固定值，先加在潜能后的基础值上，再参与百分比因子的换算。
+  // 客户端模板 231 为零，未加会心源脉时也必须允许「随和」「认真」增加会心率。
+  base['231'] = 0;
   const pulseAxis: Record<string, string> = { '2001': '1', '2005': '5', '2003': '3', '229': '229', '230': '230' };
   for (const [id, value] of Object.entries(profile.pulse ?? {})) {
     const axis = pulseAxis[id];
     if (axis && axis in base) base[axis] += value;
-    else if (id === '231') base[id] = value * 100;
+    // 等级表、潜能和静态因子为基点，源脉累计字段为百分数（33.75 → 3375、36 → 3600）。
+    else if (id === '7' || id === '231') base[id] = (base[id] ?? 0) + Math.round(value * 100);
   }
   const total = { ...base };
   const attrs = new Map(data.attributes.map(a => [a.id, a]));

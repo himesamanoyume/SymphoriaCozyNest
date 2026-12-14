@@ -44,9 +44,14 @@ it('负面因子按常驻、进战与命中后分别结算，心理阴影从第�
 
 it('先天勇敢、胆识与凌厉只作用于本物种的特技，不能借用别的先天因子或放大六维', () => {
   const plain = first('500321', null);
-  expect(first('500321', '532040').critRate - plain.critRate).toBeCloseTo(0.2);
+  expect(plain.critRate).toBeCloseTo(0.942);
+  expect(first('500321', '532040').critRate).toBe(1);
   const brave = first('500321', '532049');
-  expect(brave.critRate - plain.critRate).toBeCloseTo(0.1);
+  expect(brave.critRate).toBe(1);
+  const low = (innate: string | null) => evaluatePetTechnique(builds, '500321', pets['500321'],
+    { ...build('500321', innate), potentials: { 7: 1 } }, () => DEFAULT_TARGET).parts[0].outcomes[0].result.critRate;
+  expect(low('532040') - low(null)).toBeCloseTo(0.2);
+  expect(low('532049') - low(null)).toBeCloseTo(0.1);
   expect(brave.critMultiplier - plain.critMultiplier).toBeCloseTo(0.227);
   expect(first('500321', '532052')).toEqual(plain);
   expect(first('500001', '532052').breakdown.base / first('500001', null).breakdown.base).toBeCloseTo(1.2);
