@@ -102,17 +102,32 @@ const timed: Record<string, TimedBonus[]> = {
   '19998225': [{ ...castBonus('星鸣技', '105', 30), recipient: 'party' }],
 };
 
-export const timedIds = Object.keys(timed);
-export const partyTimedIds = timedIds.filter(id => timed[id].some(spec => spec.recipient));
-export function addTimedRules(program: EffectProgram, source: AxisSource): boolean {
-  const specs = timed[source.id];
-  if (!specs) return false;
-  appendTimedRules(program, source, specs, valuesFor(source.id, source.level));
-  return true;
+export function timedCatalog(rules: Readonly<Record<string, readonly TimedBonus[]>>, values: typeof valuesFor) {
+  const timedIds = Object.keys(rules);
+  const partyTimedIds = timedIds.filter(id => rules[id].some(spec => spec.recipient));
+  function addTimedRules(program: EffectProgram, source: AxisSource): boolean {
+    const specs = rules[source.id];
+    if (!specs) return false;
+    appendTimedRules(program, source, specs, values(source.id, source.level));
+    return true;
+  }
+  return { timedIds, partyTimedIds, addTimedRules };
 }
+export const { timedIds, partyTimedIds, addTimedRules } = timedCatalog(timed, valuesFor);
 
 /** 数据更新演练可注入隔离的档位与条款，无须修改运行中的规则表或触发器。 */
 export function appendTimedRules(program: EffectProgram, source: AxisSource, specs: readonly TimedBonus[], values: readonly number[]) {
+  const key = `${source.id} Lv${source.level}`;
+  if (!specs.length) throw Error(`缺少效果条款：${key}`);
+  for (const spec of specs) {
+    const events = Array.isArray(spec.on) ? spec.on : [spec.on];
+    if (!events.length || events.some(on => !on.kind)) throw Error(`缺少触发事件：${key}`);
+    if (spec.recipient === 'healed' && events.some(on => on.kind !== 'heal' || on.target !== 'main')) throw Error(`缺少受治疗者：${key}`);
+    if (!Number.isFinite(values[spec.slot ?? 0])) throw Error(`效果参数无法匹配：${key} 槽${spec.slot ?? 0}`);
+    if (!(Number.isSafeInteger(spec.max ?? 1) && (spec.max ?? 1) > 0) || (spec.seconds !== undefined && !(spec.seconds > 0 && Number.isFinite(spec.seconds)))) {
+      throw Error(`无效层数或持续时间：${key}`);
+    }
+  }
   for (const [index, spec] of specs.entries()) {
     const id = `${source.id}:${index}`;
     const buff: Stack = { id, max: spec.max ?? 1, mode: 'add', seconds: spec.seconds };
@@ -123,7 +138,6 @@ export function appendTimedRules(program: EffectProgram, source: AxisSource, spe
         when: { not: spec.when }, actions: [{ remove: id }] });
     }
     const value = values[spec.slot ?? 0];
-    if (!Number.isFinite(value)) throw Error(`效果参数无法匹配：${source.id} Lv${source.level} 槽${spec.slot ?? 0}`);
     program.bonuses.push({ source, status: id, only: spec.only, recipient: spec.recipient, attributes: { [spec.attribute]: value } });
   }
 }

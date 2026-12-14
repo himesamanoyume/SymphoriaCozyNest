@@ -73,7 +73,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   if (options.dodge) battle.dispatch({ kind: 'dodge', actor });
   let previous = -1, previousAction = '';
   let snapshot: Omit<Snapshot, 'panel' | 'mods'>;
-  const scoped = program.bonuses.some(b => b.only);
+  const scoped = program.bonuses.some(b => b.only) || prepared?.active.some(b => b.effect.only);
   // 同一层数的属性包在整条轴上只读。不要在每次其他状态刷新时重建高编号稀疏属性。
   const scaled = new Map<ActiveBonus['effect'], Map<number, StatBundle>>();
   function current(action = '') {
@@ -83,7 +83,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const bonuses: StatBundle[] = [];
     const modifiers: Snapshot['modifiers'] = [];
     let overloadDamage = 0, allElement = 0;
-    const active: ActiveBonus[] = [...(prepared?.active ?? [])];
+    const active: ActiveBonus[] = [];
+    for (const bonus of prepared?.active ?? []) {
+      if (!bonus.effect.only || bonus.effect.only === action) active.push(bonus);
+    }
     for (const effect of program.bonuses) {
       if (effect.only && effect.only !== action) continue;
       const count = battle.stacks(effect.status);

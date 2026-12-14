@@ -25,7 +25,8 @@ export interface PreparedGear {
 }
 
 /** 各携带者独立重放，同一动作仅使用该分支的到账和支付。无时间戳时不补冷却、不补派生。 */
-export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCast[][], sources: AxisSource[][]): PreparedGear {
+export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCast[][], sources: AxisSource[][],
+  compile = compileAxisEffects): PreparedGear {
   const active: ActiveBonus[] = [];
   const uncertain = new Set<string>();
   const steps = plan.steps ?? [];
@@ -47,7 +48,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     // 「热火朝天」没有在场限制：奇波与队友阶段已获得的种类延续到主控，新增种类继续触发。
     const heat = gear.find(s => s.id === '1900790');
     if (heat && (!shared || heat.level > shared.level)) shared = heat;
-    const program = compileAxisEffects(gear.filter(s => s !== heat));
+    const program = compile(gear.filter(s => s !== heat));
     if (!program.triggers.length) continue;
     const battle = createBattle(program.triggers);
     // 规则在携带者的局部视角下运行，main 指该携带者；仅导出全队或受治疗者的部分。

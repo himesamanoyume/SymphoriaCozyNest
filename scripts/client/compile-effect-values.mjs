@@ -1,7 +1,7 @@
 // node scripts/client/compile-effect-values.mjs [--check] [--client=.../table-TDSkillEntryTable.txt]
 // 数值槽按描述中的出现顺序；客户端参数索引可能不同（例如药草大丰收）。
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { compileEffectValues } from './effect-values.mjs';
 
 const json = name => JSON.parse(readFileSync(`public/data/${name}.json`, 'utf8'));
 const loadout = json('loadout');
@@ -17,43 +17,8 @@ if (client) {
     originals.set(`${id}:${level}`, values);
   }
 }
-const levels = {}, units = {}, templates = {};
-const digest = createHash('sha256');
-function record(id, level, text, check = false) {
-  const slotUnits = [];
-  const values = [];
-  const template = text.replace(/([\d.]+)(%|点)/g, (_, n, unit) => {
-    slotUnits.push(unit === '%' ? 'bp' : 'flat');
-    values.push(unit === '%' ? Math.round(Number(n) * 100) : Number(n));
-    return `#${unit}`;
-  });
-  const key = `${id}:${level}`;
-  if (check && client) {
-    const raw = originals.get(key);
-    if (!raw || raw.length !== values.length) throw Error(`${key} 参数数量不匹配`);
-    const normalized = raw.map(v => v.endsWith('%') ? Math.round(parseFloat(v) * 100)
-      : slotUnits[0] === 'bp' ? Math.round(Number(v) * 10000) : Number(v));
-    if (normalized.sort().join() !== [...values].sort().join()) throw Error(`${key} 客户端数值不同`);
-  }
-  if (templates[id] && templates[id] !== template) throw Error(`${key} 描述结构变化，请重新核对触发条件`);
-  if (levels[key] || !values.length || values.some(v => !Number.isFinite(v))) throw Error(`无效效果 ${key}`);
-  templates[id] = template;
-  units[id] = slotUnits;
-  levels[key] = values;
-  digest.update(key).update(text);
-}
-for (const item of Object.values(souls.items)) {
-  for (const lv of item.skill.levels) {
-    const entry = loadout.entries.find(e => e.id === item.skill.id && e.level === lv.level);
-    if (entry?.description !== lv.description) throw Error(`${item.name} 与词条表不一致`);
-    record(item.skill.id, lv.level, lv.description, true);
-  }
-}
-const used = new Set(loadout.equipment.flatMap(e => e.entries.map(r => r.id)));
-for (const e of loadout.entries) if (used.has(e.id) && e.conditional) record(e.id, e.level, e.description);
-const sets = new Map(loadout.equipment.flatMap(e => e.set?.effects.map(s => [s.id, s]) ?? []));
-for (const e of sets.values()) if (e.pieces === 4) record(e.id, e.pieces, e.description);
-const payload = { source: { version: souls.version, sha256: digest.digest('hex') }, units, levels };
+const payload = compileEffectValues(loadout, souls, client ? originals : undefined);
+const { levels, units } = payload;
 const file = 'src/data/effect-values.json';
 const body = JSON.stringify(payload, null, 2).replace(/\[\s+([^[]+?)\s+\]/g, (_, s) => `[${s.replace(/\s+/g, ' ')}]`) + '\n';
 if (process.argv.includes('--check')) {

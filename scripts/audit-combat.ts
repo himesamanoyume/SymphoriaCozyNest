@@ -162,6 +162,14 @@ const partyGear = new Set([...sets.values()].filter(e => e.pieces === 4 && /全�
 for (const item of Object.values(souls.items)) if (item.skill && item.skill.levels.some(l => /全队|受治疗角色/.test(l.description))) partyGear.add(item.skill.id);
 report('队友全队套装与灵子已接入准备事件（非触发率）', partyGear, id => supportGearIds.has(id));
 for (const id of partyGear) if (!supportGearIds.has(id)) problems.push(`队友效果缺少准备规则 ${id}`);
+for (const id of supportGearIds) if (!partyGear.has(id)) problems.push(`支援规则缺少全队或受治疗者依据 ${id}`);
+for (const id of AXIS_SOULS) if (!soulIds.has(id)) problems.push(`动态规则缺少灵子来源 ${id}`);
+for (const id of AXIS_SETS) if (!sets.has(id)) problems.push(`动态规则缺少套装来源 ${id}`);
+for (const id of AXIS_AFFIXES) if (!equipmentIds.has(id)) problems.push(`动态规则缺少词条来源 ${id}`);
+for (const e of sets.values()) if (e.pieces === 4 && !AXIS_SETS.has(e.id) && !criticalRules[e.id]) problems.push(`未分类四件套 ${e.id}`);
+for (const e of affixes) if (e.conditional && !AXIS_AFFIXES.has(e.id) && !criticalRules[e.id] && !['1014', '1015'].includes(e.id)) {
+  problems.push(`未分类条件词条 ${e.id}:${e.level}`);
+}
 report('奇波特技有结构化效果', techniques, structured);
 let stateRows = 0, stateMatches = 0;
 for (const [skillId, state] of Object.entries(petStates)) {

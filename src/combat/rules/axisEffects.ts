@@ -1,6 +1,6 @@
 import type { Query, Stack, Trigger } from '../engine/events';
 import { valuesFor } from './values';
-import { addTimedRules, timedIds } from './gear';
+import { addTimedRules, criticalRules, timedIds } from './gear';
 
 export interface AxisSource {
   id: string;
@@ -179,6 +179,9 @@ function define(program: EffectProgram, source: AxisSource) {
       add(heavy, { '231': numbers[1] }, 4);
       break;
     }
+    default:
+      // 暴击分支独立处理。已经进入事件轴的其他来源不能只读参数却没有执行规则。
+      if (!criticalRules[key]) throw Error(`缺少效果规则：${key} Lv${source.level}`);
   }
 }
 

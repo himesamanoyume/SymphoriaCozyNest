@@ -134,7 +134,7 @@ export function inspectBatch(batch) {
   }
   for (const [id, item] of Object.entries(soulessence.items)) {
     const skill = item.skill;
-    check(skill?.levels.length === soulessence.maxStar, `${id}: 灵子星级数量不符`);
+    check(skill?.levels.length === soulessence.maxStar && skill.levels.every((row, i) => row.level === i + 1), `${id}: 灵子星级缺失、重复或乱序`);
     for (const row of skill?.levels ?? []) {
       const key = `${skill.id}:${row.level}`;
       check(entries.get(key)?.description === row.description && !!effects.levels[key], `${id}/${key}: 灵子与词条或效果表不匹配`);
