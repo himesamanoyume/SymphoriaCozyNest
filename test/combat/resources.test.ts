@@ -79,6 +79,23 @@ it('灼烧、真伤只能使用一次已支付的前置事件', () => {
   expect(run([mark('10101012:mark:光:true')], { 光: 1 }).total).toBe(0);
 });
 
+it('火光附伤跟随实付和目标数自动派生，手填行不重复、不借前次付款、不额外产印', () => {
+  const body = mark('10300212:0'), fire = { ...mark('10300212:mark:火'), hits: 3 };
+  const burn = { ...mark('10300212:mark:火:burn'), hits: 5, produce: { 火: 2 } };
+  const automatic = run([body, fire], { 火: 1 });
+  expect(automatic.rows.at(-1)).toMatchObject({ derived: '火印记灼烧', parent: 1, targets: 3, damage: 1800, component: { hits: 6 } });
+  const manual = run([body, fire, burn], { 火: 1 });
+  expect(manual.total).toBe(automatic.total);
+  expect(manual.rows).toHaveLength(3);
+  expect(manual.gained).toEqual({});
+  const twice = run([body, fire, body, fire, burn], { 火: 1 });
+  expect(twice.rows.filter(r => r.component.markParent).map(r => r.damage)).toEqual([1800, 0]);
+  const light = mark('10101013:mark:光');
+  const paid = run([mark('10101013:0'), light], { 光: 2 });
+  expect(paid.rows.at(-1)).toMatchObject({ derived: '光印记真伤', damage: 600, component: { type: 'true', ratio: 60 } });
+  expect(run([mark('10101013:0'), light], {}).rows).toHaveLength(2);
+});
+
 it('星决本体不能被孤立印记行或其他技能替代，与型各付一次，或型只实付一次', () => {
   for (const id of ['10101013', '10300213', '10700113', '10700213', '10700313', '10800113', '10800213', '10900113', '11100113', '11200113', '11200213', '19900313']) {
     const body = mark(`${id}:0`), skill = heroes[id.slice(0, 6)].skills.find(s => s.id === id)!;

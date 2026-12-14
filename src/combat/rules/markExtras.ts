@@ -1,0 +1,38 @@
+import type { DamageComponent } from '../../logic/skills';
+import type { HeroAction } from '../engine/heroActions';
+import { markAttack, markCost } from './marks';
+
+/** 手填附伤只绑定最近一次同键请求，不能跳过未付或被阻止的请求去借更早一次。 */
+export function explicitExtras(actions: readonly HeroAction[]) {
+  const bound = new Map<HeroAction, HeroAction>();
+  if (!actions.some(a => a.row.component.markParent)) return bound;
+  const latest = new Map<string, HeroAction>();
+  for (const action of actions) {
+    const { component, consume } = action.row;
+    if (component.mark) {
+      const [el, count] = Object.entries(markCost(component, consume))[0];
+      if (el === '火' || el === '光') latest.set(markAttack(component, el, count).key, action);
+    }
+    if (!component.markParent) continue;
+    const parent = latest.get(component.markParent);
+    if (!parent) continue;
+    bound.set(parent, action);
+    latest.delete(component.markParent);
+  }
+  return bound;
+}
+
+/** 火按完整六跳，光按一击真伤；其余元素不创建伤害。 */
+export function markExtras(skillId: string, element: string, count: number): DamageComponent[] {
+  if (element !== '火' && element !== '光') return [];
+  const fire = element === '火';
+  const markParent = `${skillId}:mark:${element}`;
+  return [{ key: `${markParent}:${fire ? 'burn' : 'true'}`, markParent,
+    name: fire ? '火印记灼烧 第一跳~第六跳' : '光印记真伤',
+    label: fire ? `火印记附加 · 每秒 ${10 * count}% 火超限 ×6（共 ${60 * count}%）` : `光印记附加 · ${30 * count}% 攻击力真实伤害`,
+    basis: 'ATK', ratio: (fire ? 10 : 30) * count, hits: fire ? 6 : 1, element,
+    type: fire ? 'overload' : 'true', category: '印记', canCrit: fire,
+    sourceText: fire ? '印记表：火 · 消耗 1 枚 → 每秒 10% 火超限，6 跳合计 60%'
+      : '印记表：光 · 消耗 1 枚 → 额外 30% 攻击力的真实伤害（受超限强度修正，不参与会心）',
+  }];
+}

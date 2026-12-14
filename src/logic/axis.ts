@@ -1,5 +1,6 @@
 import { computeDamage, type DamageResult, type TeamMods } from './damage';
 import type { DamageComponent } from './skills';
+import { explicitExtras, markExtras } from '../combat/rules/markExtras';
 import type { TargetProfile } from './damage';
 import { transact, type ResourceChange } from '../combat/engine/resources';
 import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
@@ -343,7 +344,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     for (const [el, n] of Object.entries(values)) if (n > 0) to[el] = (to[el] ?? 0) + n;
   };
   let need = 0, met = 0;
-  const parents = new Map<string, number[]>();
+  const manualExtras = explicitExtras(actions);
   const production: Record<string, number> = {};
   const rows = [];
   for (let step = 0; step < actions.length; step++) {
@@ -385,8 +386,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
       });
     }
     // 印记附伤不是一次独立施放。费用未付、或前置消费未发生时，手填产出也不能入账。
-    const parentCount = markParent ? parents.get(markParent)?.shift() : undefined;
-    if ((markParent && !parentCount) || (mark && !Object.entries(cost).some(([el, n]) =>
+    if (markParent || (mark && !Object.entries(cost).some(([el, n]) =>
       n > 0 && (available[el] ?? 0) >= (mark.partial ? 1 : n)))) gains = {};
     if (action.afterCast) gains = { ...gains, ...action.afterCast };
     add(production, gains);
@@ -408,21 +408,22 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
       if (mark) {
         component = markAttack(component, el, actual || count);
         if (!actual) skipped = '印记不足，未触发';
-        if (el === '火' || el === '光') {
-          const queue = parents.get(component.key) ?? [];
-          queue.push(actual);
-          parents.set(component.key, queue);
+        if (actual && (el === '火' || el === '光')) {
+          const [extra] = markExtras(component.key.split(':mark:')[0], el, actual);
+          const manual = manualExtras.get(action);
+          if (manual) {
+            manual.paidExtra = actual;
+            manual.row = { component: extra, hits: Math.min(entry.hits ?? 1, manual.row.hits ?? 1), consume: {}, produce: {} };
+          } else {
+            actions.splice(step + 1, 0, { parent, derived: el === '火' ? '火印记灼烧' : '光印记真伤', paidExtra: actual,
+              row: { component: extra, hits: entry.hits, consume: {}, produce: {} } });
+          }
         }
       }
     }
-    if (markParent) {
-      const count = parentCount;
-      if (!count) {
-        skipped = '未发生对应印记消费';
-        failed.push(skipped);
-      } else {
-        component = { ...component, ratio: (component.type === 'true' ? 30 : 10) * count };
-      }
+    if (markParent && !action.paidExtra) {
+      skipped = '未发生对应印记消费';
+      failed.push(skipped);
     }
     if (failed.length) failures.push({ component, missing: failed });
     const targets = Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(entry.hits ?? 1)));

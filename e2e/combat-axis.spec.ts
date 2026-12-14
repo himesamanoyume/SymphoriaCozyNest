@@ -30,6 +30,16 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   await expect(page.locator('.solution-card')).toHaveCount(0);
 });
 
+test('已施放星决但没有风印记时报告库存不足，不误报缺少动作前置', async ({ page }) => {
+  const share = { ...corrected, segments: corrected.segments.slice(12, 16) };
+  await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
+  await page.goto('/builds');
+  const last = page.locator('.axis-result-row').last();
+  await expect(last.locator('.axis-result-damage')).toHaveText('0');
+  await last.locator('.axis-result-calc').click();
+  await expect(page.locator('.term-tip:not([hidden])')).toContainText('印记不足，未触发');
+});
+
 test('计算中取消或修改战斗条件后终止旧任务，不应用旧队伍', async ({ page }) => {
   await page.addInitScript(share => localStorage.setItem('symphoria.axis.v1', JSON.stringify(share)), corrected);
   await page.goto('/builds');

@@ -3,6 +3,7 @@
 
 import { parseMarks } from "./team";
 import type { MarkRule } from '../combat/rules/marks';
+import { markExtras } from '../combat/rules/markExtras';
 
 export type DamageBasis = "ATK" | "DEF" | "MAXHP";
 export type DamageType = "normal" | "overload" | "true";
@@ -113,45 +114,6 @@ function segmentName(desc: string, index: number, category: string): string {
   if (/引爆/.test(sentence)) return "引爆";
   if (/蓄力/.test(sentence)) return "蓄力攻击";
   return category;
-}
-
-/**
- * 消耗印记的附加伤害（印记表）：
- * 火 → 每秒 10% 火超限，6 跳合计 60%；光 → 额外 30% 攻击力的真实伤害（吃超限强度 /4000，不参与会心）。
- * 其余元素的附加效果是减益/功能，不进伤害段。
- */
-function markExtras(skillId: string, element: string, count: number): DamageComponent[] {
-  if (element === "火") {
-    return [{
-      key: `${skillId}:mark:${element}:burn`,
-      name: "火印记灼烧 第一跳~第六跳",
-      label: `火印记附加 · 每秒 10% 火超限 ×6（共 ${60 * count}%）`,
-      basis: "ATK",
-      ratio: 10 * count,
-      hits: 6,
-      element: "火",
-      type: "overload",
-      category: "印记",
-      canCrit: true,
-      sourceText: "印记表：火 · 消耗 1 枚 → 每秒 10% 火超限，6 跳合计 60%",
-    }];
-  }
-  if (element === "光") {
-    return [{
-      key: `${skillId}:mark:${element}:true`,
-      name: "光印记真伤",
-      label: `光印记附加 · ${30 * count}% 攻击力真实伤害`,
-      basis: "ATK",
-      ratio: 30 * count,
-      hits: 1,
-      element: "光",
-      type: "true",
-      category: "印记",
-      canCrit: false,
-      sourceText: "印记表：光 · 消耗 1 枚 → 额外 30% 攻击力的真实伤害（受超限强度修正，不参与会心）",
-    }];
-  }
-  return [];
 }
 
 /** 伤害匹配所在的整句，用作悬停说明（只截一段百分比太没信息量）。 */
@@ -327,9 +289,7 @@ export function parseSkill(
           sourceText: trigger[0],
           requiredMarks: { [element]: count },
         });
-        for (const extra of markExtras(prefix, element, count)) {
-          damage.push({ ...extra, markParent: key });
-        }
+        damage.push(...markExtras(prefix, element, count));
       }
     }
   }
