@@ -42,6 +42,21 @@ it('同倍率合击保留自己的归属，旧版艾妮丝合击键可读，不�
   }
 });
 
+it('芃芃与莉莉的生活技能子树只读有跃击帧证据的元素，莉莉普攻五次施放按首次命中排序', () => {
+  for (let level = 1; level <= 12; level++) {
+    for (const [id, el] of [['10100701', 101007094], ['10200101', 102001048]] as const) {
+      const jump = skill(id, level).rows.filter(d => actionOf(d) === '跃击');
+      expect(jump).toHaveLength(1);
+      expect(jump[0]).toMatchObject({ nativeElementId: el, hits: 1 });
+    }
+    const { group } = skill('10200101', level);
+    expect(axisFacts(group(0).map(component => ({ component })))).toMatchObject({ hits: 23, casts: 5 });
+    expect(group(0).map(d => d.nativeElementId)).toEqual([102001149, 102001002, 102001113, 102001102, 102001015,
+      102001091, 102001101, 102001024, 102001028, 102001103]);
+    expect(group(1).map(d => d.key)).toEqual(['10200101:seg:11', '10200101:seg:10']);
+  }
+});
+
 it('各级按动作归属与窗口分开星携、派生、三档蓄力及米蒂箭矢', () => {
   for (let level = 1; level <= 12; level++) {
     for (const [id, groups] of [

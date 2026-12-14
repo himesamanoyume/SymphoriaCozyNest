@@ -362,9 +362,12 @@ export function buildSegments(
         action = "露米";
         category = summonKind;
       }
+      // 芃芃、莉莉缺 314 动作标签；只放行逐级核过 Wiki 跃击归属与命中帧的两行。
+      const verifiedFall = (sid === '10100711' && el === 101007094) || (sid === '10200111' && el === 102001048);
+      if (verifiedFall) action = category = '跃击';
       if (!action) continue;
       // 下落攻击是全角色通用动作：不受「生活技能」和子树归属的限制。
-      const heroFall = attrAction === "跃击" && sid.slice(0, 6) === prefix;
+      const heroFall = (verifiedFall || attrAction === "跃击") && sid.slice(0, 6) === prefix;
       if (lifeSkill && !heroFall) continue;
       if (!inTree && !summon && !heroFall && !(template && category === parsed.kind)) continue;
       if (!mentioned(action, category, parsed.description, parsed.kind)) continue;
@@ -620,7 +623,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       child.hits = count;
       child.hitEvidence = 'contacts';
     }
-    if (['10900101', '19900801', '10800501', '19900301', '19900101', '10100801', '10700201', '11100101'].includes(parsed.id)
+    if (['10900101', '19900801', '10800501', '19900301', '19900101', '10100801', '10700201', '11100101', '10200101'].includes(parsed.id)
       && child.category === '普攻' && child.nativeAction !== '追击') child.castGroup = owner;
     if (parsed.id === '10101001' && child.category === '普攻') {
       const enhanced = bondedChain.includes(el);
@@ -798,6 +801,12 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       block.forEach(i => used.add(i));
       groups.set(row, block);
       return;
+    }
+    if (parsed.id === '10200101' && text.category === '普攻' || parsed.id === '10200113') {
+      // 组序取技能内首次命中帧，保留原 seg 键。第五段的两种元素交替，不声称是逐帧实测。
+      const order = parsed.id === '10200113' ? [102001126, 102001123, 102001059]
+        : [102001149, 102001002, 102001113, 102001102, 102001015, 102001091, 102001101, 102001024, 102001028, 102001103];
+      candidates.sort((a, b) => order.indexOf(children[a].nativeElementId!) - order.indexOf(children[b].nativeElementId!));
     }
     if (parsed.id === '10100712' && text.tag === '星鸣技') {
       const order = [101007087, 101007122, 101007086];

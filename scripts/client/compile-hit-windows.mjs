@@ -108,6 +108,8 @@ const tracks = {
   '11200101:3': [11200141, [112001163]],
   '11200101:5': [11200141, [112001186]],
   '11200113:0': [11200113, [112001241, 112001245, 112001265, 112001261]],
+  '10200101:1': [10200110, [102001086, 102001085]],
+  '10200122:1': [10200149, [102001194, 102001193]],
   '11100101:chase:1': [11100105, [111001028, 111001025]],
   '11100101:chase:2': [11100105, [111001221, 111001502, 111001280]],
   '11100101:1': [11100105, [111001505, 111001222]],
@@ -153,6 +155,28 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
   for (const [level, entry] of Object.entries(record.levels)) {
     for (const g of entry.groups) if (g.r && g.w.length) formFrames(skill, level, g);
     if (basicChains[skill]) basicTrack(skill, level, entry.groups, basicChains[skill]);
+    if (skill === '10100701' || skill === '10200101') {
+      const [owner, el, frame] = skill === '10100701' ? ['10100711', 101007094, 35] : ['10200111', 102001048, 32];
+      const g = entry.groups.find(g => g.s === owner && g.el === el);
+      if (!g || g.a !== '跃击' || g.h !== 1 || g.w.length !== 1 || g.w[0][2] !== frame || g.w[0][3] !== 1
+        || g.y !== 1 || g.e !== local.elements[el].element || Math.round(g.r * 100) !== local.overrides[`${owner}:${level}:${el}`]?.params[1]) {
+        throw Error(`跃击归属或命中变化 ${el}@${level}`);
+      }
+    }
+    if (skill === '11100101' || skill === '11100113') {
+      // 只合并同级直伤，不推断引爆变体的破韧或回能也一样。
+      const owner = skill === '11100101' ? '11100105' : skill;
+      const pairs = owner === skill ? [[111001333, 111001334]] : [[111001502, 111001503], [111001505, 111001506], [111001222, 111001250]];
+      for (const [base, variant] of pairs) {
+        const row = local.overrides[`${owner}:${level}:${base}`];
+        for (const el of [base, variant]) {
+          const g = entry.groups.find(g => g.s === owner && g.el === el);
+          if (!row || !g || g.e !== 2 || g.y !== 1 || !g.r || Math.round(g.r * 100) !== row.params[1]
+            || row.params[1] !== local.overrides[`${owner}:${level}:${el}`]?.params[1]
+            || row.params[17] !== local.overrides[`${owner}:${level}:${el}`]?.params[17]) throw Error(`法兰塔引爆变体分化 ${el}@${level}`);
+        }
+      }
+    }
     if (skill === '10100701') {
       // 仅在明确连续按键时使用完整第四段。形态1/2/3为三组同倍率连按，分组保留各自帧号。
       const parts = [[1, 101007088, []], [2, 101007007, [2]], [2, 101007100, [1]], [3, 101007012, [1]],
@@ -222,7 +246,17 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
       if (!key.startsWith(`${skill}:`)) continue;
       const owner = String(ownerId);
       const groups = ids.map(el => entry.groups.find(g => g.s === owner && g.el === el));
-      const selected = g => singleTrack(g, hitOnly);
+      const selected = g => {
+        if (owner !== '10200110' && owner !== '10200149') return singleTrack(g, hitOnly);
+        // 莉莉重击取形态0，精准防御取形态1；另一套精准防御延迟但击数一致。
+        const form = owner === '10200110' ? 0 : 1;
+        const frames = formFrames(skill, level, g);
+        const windows = g.w.filter((_, i) => frames[i][1] === form);
+        const count = g.el === ids[0] ? 4 : 1;
+        if (windows.length !== count || windows.some(([start, , frame, hits]) => frame !== start || hits !== 1)
+          || (form === 1 && frames.filter(f => f[1] === 2).length !== count)) throw Error(`莉莉形态变化 ${g.el}@${level}`);
+        return windows;
+      };
       const frames = new Set();
       const valid = groups.every(g => {
         const config = local.elements[g?.el];
