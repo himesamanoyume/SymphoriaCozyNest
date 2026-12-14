@@ -1,0 +1,89 @@
+import type { DamageComponent } from '../../logic/skills';
+import { computeDamage, type DamageResult, type TargetProfile, type TeamMods } from '../../logic/damage';
+
+interface Extra {
+  name: string;
+  ratio: number;
+  hits: number;
+  element?: string;
+  pierce?: boolean;
+  crit?: boolean;
+}
+interface Proc {
+  chance: number | 'critical';
+  cap?: number;
+  element?: string;
+  attacks: Extra[];
+}
+const bleed: Extra = { name: '裂伤', ratio: 2, hits: 30 };
+const poison: Extra = { name: '中毒', ratio: 0.4, hits: 30, pierce: true };
+const procs: Record<string, Proc> = {
+  '5101204': { chance: 0.2, attacks: [{ name: '撕裂之爪', ratio: 46, hits: 1, crit: true }] },
+  '5101206': { chance: 'critical', cap: 3, attacks: [bleed] },
+  '5101319': { chance: 0.3, cap: 1, attacks: [{ name: '诅咒', ratio: 4, hits: 5 }, { name: '诅咒 · 结束', ratio: 12, hits: 1 }] },
+  '5101226': { chance: 0.1, cap: 1, attacks: [{ name: '燃烧', ratio: 4, hits: 16, element: '火' }] },
+  '5101515': { chance: 0.15, cap: 9, element: '木', attacks: [poison] },
+};
+const inflicted: Record<string, Extra> = {
+  '50036001': bleed, '50057401': bleed, '50057501': bleed, '50059903': bleed,
+  '50060003': bleed, '50060103': bleed, '50060201': poison,
+};
+export const petProcIds = new Set(Object.keys(procs));
+export const petAilmentIds = new Set(Object.keys(inflicted));
+
+/** 逐次独立抽取，超过层数上限的概率并入最高档。不同施放分支独立计算，不先平均暴击率。 */
+export function procDistribution(chances: readonly number[], maximum = chances.length) {
+  let state = [1];
+  for (const p of chances) {
+    const next = Array(Math.min(state.length + 1, maximum + 1)).fill(0) as number[];
+    for (const [n, weight] of state.entries()) {
+      next[n] += weight * (1 - p);
+      next[Math.min(n + 1, maximum)] += weight * p;
+    }
+    state = next;
+  }
+  return state;
+}
+
+export interface PetOutcome { probability: number; labels: string[]; result: DamageResult }
+export interface PetPart { component: DamageComponent; damage: number; outcomes: PetOutcome[]; note?: string }
+type Branch = { panel: Record<string, number>; probability: number };
+
+/** 只从直接攻击派生。周期按完整持续时间结算，不能回流为新的触发源或刷新本次首击面板。 */
+export function secondaryParts(skill: string, traits: readonly { id: string }[], direct: readonly PetPart[], branches: readonly Branch[],
+  level: number, targetFor: (element: string) => TargetProfile, mods: TeamMods, times: number): PetPart[] {
+  const rules = traits.map(t => t.id).filter(id => petProcIds.has(id));
+  const applied = inflicted[skill];
+  if (!direct.length || (!rules.length && !applied)) return [];
+  const parts: PetPart[] = [];
+  const add = (source: string, attack: Extra, weights: number[][]) => {
+    const { name, ratio, hits, element = '无' } = attack;
+    const note = `${attack.crit ? '额外命中按可暴击估算' : '持续伤害按完整跳数、不可暴击估算'}，按特技末面板计算，不再触发附伤。${attack.pierce ? '按100%防御穿透计算。' : ''}`
+      + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '');
+    const component: DamageComponent = { key: `${skill}:secondary:${source}:${parts.length}`, name, label: name, ratio, hits,
+      type: 'normal', element, basis: 'ATK', category: '奇波附伤', secondary: true, canCrit: !!attack.crit, sourceText: note };
+    const outcomes: PetOutcome[] = [];
+    for (const [i, branch] of branches.entries()) {
+      const panel = attack.pierce ? { ...branch.panel, 29: 10000 } : branch.panel;
+      for (const [count, chance] of weights[i].entries()) {
+        if (!chance || !count) continue;
+        const result = computeDamage({ ...component, hits: hits * count }, panel, level, targetFor(element), mods);
+        outcomes.push({ probability: chance * branch.probability, labels: [...direct[0].outcomes[i].labels, `${name}触发${count}次`], result });
+      }
+    }
+    if (!outcomes.length) return;
+    const damage = Math.round(outcomes.reduce((n, o) => n + o.probability * o.result.expected, 0)) * times;
+    parts.push({ component, outcomes, damage, note });
+  };
+  if (applied) add(skill, applied, branches.map(() => [0, 1]));
+  for (const id of rules) {
+    const rule = procs[id];
+    const weights = branches.map((_, i) => {
+      const chances = direct.flatMap(part => rule.element && part.component.element !== rule.element ? []
+        : Array(part.component.hits).fill(rule.chance === 'critical' ? part.outcomes[i].result.critRate : rule.chance));
+      return procDistribution(chances, rule.cap);
+    });
+    for (const attack of rule.attacks) add(id, attack, weights);
+  }
+  return parts;
+}

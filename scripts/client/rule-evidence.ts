@@ -7,6 +7,7 @@ import { criticalRules, staticSouls } from '../../src/combat/rules/gear';
 import { petSkillEffects, petExtraEffects } from '../../src/logic/petEffects';
 import { petOpeningIds } from '../../src/combat/rules/petOpening';
 import { techniqueParts } from '../../src/combat/rules/petHits';
+import { petAilmentIds, petProcIds } from '../../src/combat/rules/petSecondary';
 import type { DamageComponent, HealComponent } from '../../src/logic/skills';
 
 interface Compiled { damage: DamageComponent[]; heal: HealComponent[] }
@@ -69,10 +70,12 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['1900770', '1901020', '1901150', '1014', '1015'].includes(id)) return record('推导', '轴首、回能或动作静态专用路径');
       return !fields[1] && Object.keys(fields[2]).length ? record('推导', '静态属性映射') : record('未覆盖', '未关联执行路径');
     }
+    if (kind === 'trait' && petProcIds.has(id)) return record('操作假设', '轴首按本体命中或暴击概率分支，不递归触发', [id]);
     if (kind === 'pet') {
       const pet = pets.get(id)!;
       if (pet.category !== '特技') return record('明确不适用', '非轴首特技，未自动排入本次模拟');
       if (Number(level) !== pet.descriptions[0].length) return record('明确不适用', '当前按最高档特技估算');
+      if (petAilmentIds.has(id) && /裂伤|中毒/.test(clause)) return record('操作假设', '特技直接赋予一次，按完整30跳估算', [id]);
       if (techniqueParts(pet).some(p => p.sourceText.includes(clause))) return record('操作假设', '轴首特技按全中解析');
     }
     if (kind === 'factor') {

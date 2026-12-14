@@ -1,7 +1,8 @@
 import type { DamageComponent } from './skills';
 import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData } from './petBuild';
 import { petTechniques, plannedCastCount, type PetSkillData } from './team';
-import { computeDamage, mergeTeamMods, type DamageResult, type TargetProfile, type TeamMods } from './damage';
+import { computeDamage, mergeTeamMods, type TargetProfile, type TeamMods } from './damage';
+import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { resolvedAttributes, resolvedVulnerability, type EffectContext, type EffectSource } from './effects';
 import { petExtraEffects, petSkillEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
@@ -39,8 +40,7 @@ export function evaluatePetTechnique(
   targetFor: (element: string) => TargetProfile,
   opening: PetOpening = { attributes: {}, allElement: 0 },
 ) {
-  type Outcome = { probability: number; labels: string[]; result: DamageResult };
-  const parts: { component: DamageComponent; damage: number; outcomes: Outcome[] }[] = [];
+  const parts: PetPart[] = [];
   const panel = data && id ? petOutputPanel(data, id, build) : null;
   const skill = pet && petTechniques(pet)[0];
   if (!panel || !skill || !pet || !id || !data) return { parts, total: 0 };
@@ -69,6 +69,12 @@ export function evaluatePetTechnique(
     if (skill.id === '50005601' && index === 1) for (const branch of branches) {
       addPetAttributes(branch.panel, panel.base, { 7: 500 });
     }
+    if ((skill.id === '50030501' || skill.id === '50030601') && index === 1) {
+      for (const [i, branch] of branches.entries()) {
+        addPetAttributes(branch.panel, panel.base, { 1001: 120 });
+        branchLabels[i] = [...branchLabels[i], '风舞（首段合计按一次命中）'];
+      }
+    }
     for (let left = segment.hits; left > 0;) {
       const hits = contacts < max ? 1 : left;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
@@ -92,5 +98,12 @@ export function evaluatePetTechnique(
       left -= hits;
     }
   }
+  // 附伤读取特技结束时已触发的目标状态，不自己再触发易伤或产生新的概率抽样。
+  let after: TeamMods = { allElement };
+  for (const effect of triggers) {
+    const { all, elements } = resolvedVulnerability(effect, { ...context, layers: contacts });
+    after = mergeTeamMods(after, { vulnerability: all, vulnerabilityElement: elements });
+  }
+  parts.push(...secondaryParts(skill.id, traits, parts, branches, panel.level, targetFor, after, times));
   return { parts, total: parts.reduce((sum, part) => sum + part.damage, 0) };
 }

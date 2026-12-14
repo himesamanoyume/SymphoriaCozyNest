@@ -545,6 +545,7 @@ export function collectTeamContext(
     petBuffs[member].push(buff);
     if (Object.keys(buff.attributes).length) bundles.push({ name: label, attributes: buff.attributes, white: false, detail: buff.text });
     if (buff.vulnerability) mergeMods({ vulnerability: buff.vulnerability.all, vulnerabilityElement: buff.vulnerability.elements }, label, buff.text);
+    if (buff.overloadElement) mergeMods({ overloadElement: buff.overloadElement }, label, buff.text);
     if (!buff.structured) mergeMods(parseTeamMods(buff.text, { ...opts, isPartner: partner }, layers), label, buff.text);
   }
   const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear) : undefined;

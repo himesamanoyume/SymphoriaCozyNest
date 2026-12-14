@@ -17,6 +17,7 @@ import { criticalRules, staticSouls } from '../src/combat/rules/gear';
 import { supportGearIds } from '../src/combat/rules/supportGear';
 import { petOpeningIds } from '../src/combat/rules/petOpening';
 import { techniqueParts } from '../src/combat/rules/petHits';
+import { petAilmentIds, petProcIds } from '../src/combat/rules/petSecondary';
 import { mainSkillProgram } from '../src/combat/rules/mainSkills';
 import type { PetBuildData } from '../src/logic/petBuild';
 import type { PetSkillsMap } from '../src/logic/team';
@@ -141,7 +142,9 @@ for (const item of Object.values(souls.items)) if (item.skill && item.skill.leve
 report('队友全队套装与灵子已接入准备事件（非触发率）', partyGear, id => supportGearIds.has(id));
 for (const id of partyGear) if (!supportGearIds.has(id)) problems.push(`队友效果缺少准备规则 ${id}`);
 report('奇波特技有结构化效果', techniques, structured);
-report('固有特性有结构化效果（含轴首自身条款）', traits, id => structured(id) || petOpeningIds.has(id));
+report('固有特性有结构化效果（含轴首及附伤）', traits, id => structured(id) || petOpeningIds.has(id) || petProcIds.has(id));
+for (const id of petProcIds) if (!traits.has(id)) problems.push(`未找到附伤特性 ${id}`);
+for (const id of petAilmentIds) if (!techniques.has(id)) problems.push(`未找到持续伤害特技 ${id}`);
 const techniquesWithDamage = new Set<string>();
 for (const [petId, pet] of Object.entries(pets)) for (const skill of pet.skills.filter(s => s.category === '特技')) {
   const parts = techniqueParts(skill);

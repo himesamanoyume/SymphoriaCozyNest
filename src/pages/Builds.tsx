@@ -1092,16 +1092,17 @@ export default function Builds() {
                         tip=""
                         content={
                           <div className="pet-technique-steps">
-                            {technique.parts.map(({ component, outcomes, damage }) => (
+                            {technique.parts.map(({ component, outcomes, damage, note }) => (
                               <div key={component.key}>
                                 <p className="muted">
                                   {component.name} · {component.ratio}%
                                   {component.hits > 1 ? ` ×${component.hits}` : ""} · {component.element}
-                                  {outcomes.length > 1 && ` · 加权期望 ${damage.toLocaleString('zh-CN')}`}
+                                  {(note || outcomes.length > 1) && ` · 加权期望 ${damage.toLocaleString('zh-CN')}`}
                                 </p>
+                                {note && <p className="muted">{note} 未触发时为0，不单列。</p>}
                                 {outcomes.map(({ result, probability, labels }, i) => (
                                   <div key={i}>
-                                    {outcomes.length > 1 && <p className="muted">分支概率 {Number((probability * 100).toFixed(2))}%</p>}
+                                    {(note || outcomes.length > 1) && <p className="muted">分支概率 {Number((probability * 100).toFixed(2))}%</p>}
                                     {!!labels.length && <p className="muted">轴首生效：{labels.join('、')}</p>}
                                     <DamageSteps result={result} />
                                   </div>

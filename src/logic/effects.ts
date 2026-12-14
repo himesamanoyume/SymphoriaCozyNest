@@ -20,6 +20,7 @@ export type CombatEffect = {
 } & (
   | { kind: 'attribute'; attribute: string; amount: EffectAmount }
   | { kind: 'vulnerability'; amount: EffectAmount; element?: string }
+  | { kind: 'overloadElement'; amount: number; element: string }
   | { kind: 'damage' | 'heal' | 'shield'; basis: string; ratio: number; element?: string; hits?: number }
   | { kind: 'mark'; action: 'gain' | 'consume'; element: string; count: number }
 );

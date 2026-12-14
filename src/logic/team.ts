@@ -52,6 +52,7 @@ export interface TeamBuff {
   attributes: Record<string, number>;
   /** 结构化易伤使用百分数（1.5 表示 1.5%），面板属性用基点。 */
   vulnerability?: { all: number; elements: Record<string, number> };
+  overloadElement?: Record<string, number>;
   structured?: boolean;
 }
 
@@ -521,13 +522,19 @@ export function petTeamBuffs(
     // 结构化效果里的「敌方受到 X 伤害提高」要走易伤通道，属性通道装不下。
     const vulnerability = structured && explicit ? resolvedVulnerability(explicit, context) : { all: 0, elements: {} };
     const hasVulnerability = vulnerability.all !== 0 || Object.keys(vulnerability.elements).length > 0;
+    const overloadElement: Record<string, number> = {};
+    if (structured) for (const effect of explicit!.effects) if (effect.kind === 'overloadElement' && effect.target.scope === 'party' && effect.target.kind === 'hero') {
+      overloadElement[effect.element] = (overloadElement[effect.element] ?? 0) + effect.amount;
+    }
     // 只给独立乘区（如「光超限伤害提高」）而不落面板属性的效果也要列出来，
     // 否则它们既进不了增益列表，也永远不会被 mergeMods 计入。
     const scalarMod = !structured && TEAM_SCOPE.test(text) && appliesTo(text, opts) &&
       /超限伤害提高|全属性伤害提高/.test(text);
-    if (Object.keys(attributes).length || scalarMod || hasVulnerability) {
+    const hasOverload = Object.keys(overloadElement).length > 0;
+    if (Object.keys(attributes).length || scalarMod || hasVulnerability || hasOverload) {
       out.push({
         id, group: petEffectGroup(id), source: pet.name, title, text, attributes, structured,
+        ...(hasOverload ? { overloadElement } : {}),
         ...(hasVulnerability ? { vulnerability } : {}),
       });
     }

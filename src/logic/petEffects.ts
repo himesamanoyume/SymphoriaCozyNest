@@ -153,6 +153,9 @@ export const petSkillEffects = new Map([
 ].map(e => [e.id, e]));
 
 const extraEffects: Record<string, EffectSource> = {
+  '5101311': { id: '5101311', label: '折光表皮', reference: 'pet-builds:traits:5101311', text: '', effects: [
+    { kind: 'overloadElement', target: party, element: '光', amount: 22 },
+  ] },
   '533817': { id: '533817', label: '灵巧聪慧', reference: 'pet-builds:factors:533817', text: '', effects: [
     { kind: 'vulnerability', target: enemy, amount: 25, duration: 10 },
   ] },
