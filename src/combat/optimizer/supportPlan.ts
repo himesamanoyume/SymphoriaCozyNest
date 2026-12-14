@@ -54,6 +54,7 @@ export interface SupportPlan {
   opening: Quantities;
   lastMark?: string;
   will?: import('../rules/will').WillSource;
+  maple?: import('../rules/maple').MapleSource;
   petPaid?: PetPayment;
   petPrior?: PriorTechnique;
   petSupply?: PriorSupply;

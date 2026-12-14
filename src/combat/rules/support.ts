@@ -14,6 +14,11 @@ export function thornReduction(text: string) {
   return value;
 }
 
+/** 支援提供的固定加成是否读取来源装备。选装、复搜和上下文缓存都要使用同一条件。 */
+export function sharesPanel(id: string, grade: number) {
+  return (id === '108005' && grade < 6) || (id === '199008' && grade >= 2);
+}
+
 interface SupportScale {
   attributes: readonly string[];
   amount: EffectAmount;

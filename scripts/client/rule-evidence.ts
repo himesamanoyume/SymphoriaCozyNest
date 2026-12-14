@@ -40,6 +40,13 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if ((kind === 'skill' && ['10800212', '10900112'].includes(id) || kind === 'grade' && id === '101003' && level === '2')
       && clause.includes('星鸣技可充能2次')) return record('操作假设', '支援按两次充能均可用分次施放，不追加冷却刷新次数', ['gradedCasts']);
+    if (kind === 'grade' && id === '199008' && level === '1' && clause.includes('「喵喵连击」')) {
+      return record('操作假设', '支援星决后离场，按24秒内主控本体每击追加3%主控攻击力真伤，不含召唤和附伤', ['inheritedCombo', 'applyInheritedCombo', '199008403']);
+    }
+    if (kind === 'grade' && id === '199008' && level === '2' && clause.includes('枫糖自身攻击力')) {
+      return record('操作假设', clause.includes('额外受到') ? '二定弦爆炸按准备期已触发，不预付10秒冷却，主控枫糖只计首次四击'
+        : '支援按枫糖常驻攻击力的8%提供固定攻击，主控枫糖按自身基础攻击估算', ['inheritedCombo', 'mapleActions']);
+    }
     if (kind === 'grade' && id === '107001' && level === '4' && clause.includes('消耗风印记时')) {
       return record('操作假设', '主控和支援均按星决本体先结清风木，再产木、付木；满仓溢出仍需付款', ['extraWood', 'supportPlans:onSpend']);
     }

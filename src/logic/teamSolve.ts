@@ -34,8 +34,9 @@ import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts'
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { inheritedWill } from '../combat/rules/will';
+import { inheritedCombo } from '../combat/rules/maple';
 import { directSupportChoice } from '../combat/rules/paymentWindow';
-import { coffinBonus, scaleSupport, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
+import { coffinBonus, scaleSupport, sharesPanel, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
@@ -394,6 +395,12 @@ export function collectTeamContext(
         granted('10800522', '不屈者', { 2001: defense * (upgraded ? 0.4 : 0.2) },
           `星决护盾存在时离场。按卡塔露${upgraded ? '基础' : '常驻面板'}防御力 ${defense.toFixed(2)} × ${upgraded ? 40 : 20}% 估算，持续24秒。`);
       }
+      if (support.maple?.member === mi && support.maple.grade >= 2) {
+        const carrier = computeStats(data, supportHero, { ...m, favorability: 1 }, [], soulData, damageElementsOf(m.heroId), { eventAxis: true });
+        const attack = carrier.totals['1'];
+        granted('19900801', '喵喵连击 · 二定弦', { 2001: attack * 0.08 },
+          `继承喵喵连击后，按枫糖常驻攻击力 ${attack.toFixed(2)} × 8% 增加固定攻击力，不借主控面板或重复放大。`);
+      }
       if (m.heroId === '199008' && from('19900813') >= 0 && from('19900812') > from('19900813')) {
         const count = casts.filter(c => c.id === '19900812').length;
         granted('19900861', '喵呜斗志', { 55: 600 * count, 59: 600 * count }, '星决后已有喵喵连击，按实际施放的星鸣段数各叠一次。', count);
@@ -675,6 +682,9 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       ? petPayment(petTechniques(petMap[main.pet])[0], builds?.pets[main.pet], allies) : undefined;
     const branches = combinations.flatMap(route => supportPlans(allies, route, payment, partner));
     if (team.some(m => m.heroId === '102001')) for (const branch of branches) branch.will = inheritedWill(branch, team);
+    if (policy.inheritCombo !== false && team.some(m => m.heroId === '199008' && m.grade >= 1)) {
+      for (const branch of branches) branch.maple = inheritedCombo(branch, team);
+    }
     const plans = reserveForMain(branches, (opening, lastMark, will) => {
       const id = `${main.heroId}:${main.grade}:${will ? 'will' : ''}:${main.heroId === '199001' ? lastMark ?? '' : ''}:${JSON.stringify(opening)}`;
       if (!coverage.has(id)) {
@@ -940,8 +950,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const axis = input.axis?.length ? input.axis : null;
   const battleState: LayerInput = { broken: target.broken === true && target.canBreak !== false, breakable: target.canBreak, ...input.battleStates };
   const mainLayers: LayerInput = axisFacts(axis ?? []);
-  const prepareMain = (entries: AxisEntry[], { opening, lastMark, will }: SupportPlan) => {
-    const axisResult = mainLedger(entries, opening, hero.id, gradeOf(hero.id), lastMark, will);
+  const prepareMain = (entries: AxisEntry[], { opening, lastMark, will, maple }: SupportPlan) => {
+    const axisResult = mainLedger(entries, opening, hero.id, gradeOf(hero.id), lastMark, will, maple);
     const facts = withReceipts(mainLayers, axisResult);
     const mainBuffs = collectSelfSkillBuffs(heroSkills[hero.id], input.skillSelections?.[hero.id], { ...facts, ...battleState });
     return { axisResult, facts, mainBuffs };
@@ -1031,9 +1041,9 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   // 只按职业筛选不提供来源面板收益的队友特殊效果；印记与战斗条件在完整队伍中评估。
   const supportSoulsFor = (h: HeroData): (SoulChoice | null)[] => {
     if (!soulData) return [null];
-    // 卡塔露离场加攻读取常驻防御；异职业也保留灵子数值。六定弦改读基础防御，不受装备影响。
-    const sharesDefense = axis && h.id === '108005' && gradeOf(h.id) < 6;
-    const choices = soulOptionsFor(h).filter(c => sharesDefense || soulProfessionMatches(soulData.items[c.id], PROF[h.profession]));
+    // 卡塔露离场加攻和枫糖二定弦读取常驻面板，异职业灵子仍有数值收益。
+    const shared = axis && sharesPanel(h.id, gradeOf(h.id));
+    const choices = soulOptionsFor(h).filter(c => shared || soulProfessionMatches(soulData.items[c.id], PROF[h.profession]));
     return [...choices, null];
   };
   const actionScore = (damage: (d: DamageComponent) => number, marks?: Record<string, number>) =>
@@ -1052,7 +1062,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const mainFor = (entries: AxisEntry[], support: SupportPlan) => {
     const { opening, lastMark, will } = support;
     const key = (hero.id === '199001' ? `${lastMark ?? ''}:` : '')
-      + (will ? `will:${will.member}:${will.grade}:` : '') + JSON.stringify(opening);
+      + (will ? `will:${will.member}:${will.grade}:` : '') + (support.maple ? 'maple:' : '') + JSON.stringify(opening);
     const known = resourcePlans.get(key);
     if (known) return known;
     const result = prepareMain(entries, support);
@@ -1090,7 +1100,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const hit = sourceCache[slot].get(m);
     if (hit) return hit;
     const gear: AxisSource[] = [];
-    let separate = m.heroId !== '108005' || m.grade >= 6;
+    let separate = !sharesPanel(m.heroId, m.grade);
     for (const { set, count } of equippedSets(data, m)) for (const eff of set.effects) {
       if (count < eff.pieces) continue;
       if (supportGearIds.has(eff.id)) gear.push(supportSetSource(slot, set.name, eff));
@@ -1567,10 +1577,10 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         trials.push(trial);
       }
       let best = (await bestSupportTeam(unique(trials)))!;
-      // 不屈者六定弦前读取常驻面板。词条等级跨部位相加，不能只按套装名或装备稀有度比较。
+      // 按支援来源的常驻面板复搜。词条等级跨部位相加，不能只按套装名或装备稀有度比较。
       for (const slot of slots) {
         const source = best[slot];
-        if (source.heroId !== '108005' || source.grade >= 6) continue;
+        if (!sharesPanel(source.heroId, source.grade)) continue;
         const carrier = data.heroes.find(h => h.id === source.heroId)!;
         for (let pos = 0; pos < 5; pos++) {
           const options = slotCandidates(data, carrier, pos + 1, onlyMatched).map(eq => {

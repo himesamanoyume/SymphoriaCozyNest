@@ -20,6 +20,10 @@ export function memberEffects(ctx: TeamContext, self: readonly EffectOrigin[], a
   if (axis.rows.some(row => row.parts?.length)) {
     for (const source of [...ctx.bundles, ...self, ...ctx.modEntries]) record(source);
   }
+  const maple = ctx.support?.maple;
+  if (maple && axis.rows.some(row => row.derived === '继承连击' && row.parts?.length)) {
+    record({ member: maple.member, sourceId: '19900801' });
+  }
   const seen = new Set<Snapshot>();
   for (const row of axis.rows) for (const part of row.parts ?? []) {
     const snapshot = part.snapshot;

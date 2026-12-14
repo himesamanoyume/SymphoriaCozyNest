@@ -12,6 +12,8 @@ export interface PreparationPolicy {
   alternate?: boolean;
   /** false 仅作不让主控奇波付款的对照。 */
   petSpend?: boolean;
+  /** 仅用于比较枫糖连击移交与到期，不影响她在准备阶段的自身动作。 */
+  inheritCombo?: boolean;
 }
 export interface SeedReceipt {
   item: '灵木之种' | '蝶生之种';
@@ -190,6 +192,8 @@ export function pickupFacts(steps: readonly SupportStep[]) {
 /** 当前目标不计队友直伤，未赋予额外时间成本。把推荐所需的操作说清楚，而非称为自动触发。 */
 export function preparationNotes(plan: SupportPlan): string[] {
   const notes: string[] = [];
+  if (plan.maple) notes.push('枫糖星决后离场，按24秒内继承喵喵连击估算，主控本体每击追加3%攻击力真伤。'
+    + (plan.maple.grade >= 2 ? '二定弦爆炸按已在准备期触发处理，不重复计入主控。' : ''));
   if (plan.will) notes.push('继承莉莉的意志，仅在主控轴首次精准防御或完美招架时触发，按未过期估算。');
   if (plan.petPrior) notes.push(`队友奇波先放特技，主控奇波再出手，按${plan.petPrior.label}生效估算。`);
   const pet = plan.petPaid;

@@ -36,7 +36,9 @@ it('枫糖先星决后星鸣才开放一次第二段，印记到账和施放次�
   expect(plans.map(c => c.bundles.find(b => b.sourceId === '19900861')?.stacks)).toEqual([undefined, 1, 2]);
   expect(plans[2].marks['光']).toBe(5);
   expect(plans[2].bundles.filter(b => b.attributes['21']).map(b => b.attributes['21'])).toEqual([500]);
-  expect(preparationNotes(plans[2].support!)).toHaveLength(2);
+  const notes = preparationNotes(plans[2].support!);
+  expect(notes).toHaveLength(3);
+  expect(notes.join('')).toContain('继承喵喵连击');
 });
 
 it('诺诺在两个窗口分别付费，实际命中才获得天赋，六定弦按超限次数而非付费枚数', () => {

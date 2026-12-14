@@ -4,11 +4,13 @@ import { scanKit } from '../../logic/conditions';
 import { actionOf, castSequence, isChase } from './timeline';
 
 import type { WillSource } from '../rules/will';
+import { applyInheritedCombo, type MapleSource } from '../rules/maple';
 
 /** 预选与最终结算共用开场库存、继承状态和同一套派生规则。 */
-export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number, lastMark?: string, will?: WillSource) {
+export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number, lastMark?: string, will?: WillSource, maple?: MapleSource) {
   const axisSources = heroId === '107001' ? [{ id: '10700161', level: grade, text: '', label: '' }] : [];
-  return prepareAxis(axis, opening, { axisSources, axisActor: { heroId, grade } }, lastMark, will);
+  const plan = prepareAxis(axis, opening, { axisSources, axisActor: { heroId, grade } }, lastMark, will);
+  return maple && heroId !== '199008' ? applyInheritedCombo(plan) : plan;
 }
 
 export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' | 'gained'> & {

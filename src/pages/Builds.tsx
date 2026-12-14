@@ -1070,7 +1070,8 @@ export default function Builds() {
                   ...technique.parts.map(({ component }) => ({ component, groupId: 'main-pet-technique', skillTitle: techniqueTitle, rowNumber: 0 })),
                   ...axisResult.rows.map((row, index) => {
                     const segment = resolvedAxis[row.parent ?? index];
-                    return { component: row.component, groupId: segment.groupId, skillTitle: segment.skillTitle, rowNumber: index + 1 };
+                    return { component: row.component, groupId: segment.groupId,
+                      skillTitle: row.derived === '继承连击' ? '喵喵连击（继承）' : segment.skillTitle, rowNumber: index + 1 };
                   }),
                 ]}
                 rows={[

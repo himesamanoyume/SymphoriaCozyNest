@@ -1,12 +1,48 @@
-import type { AxisEntry } from '../../logic/axis';
+import type { AxisEntry, prepareAxis } from '../../logic/axis';
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 import type { HeroAction } from '../engine/heroActions';
-import { actionOf, castSequence } from '../engine/timeline';
+import { actionOf, castSequence } from '../engine/casts';
+import { isSummonHit } from '../formulas/summons';
+import type { SupportPlan } from '../optimizer/supportPlan';
 import { resolveHeroFormula, type HeroFormulas } from '../formulas/hero';
 import { observedHits } from '../formulas/hits';
 
 const first = '19900812:cast', explicit = '19900801:2';
 const burstId = 199008412;
+
+export interface MapleSource { member: number; grade: number }
+
+/** 只有准备期实际施放星决且随后离场，才把连击交给主控。无时间戳暂按24秒内未过期。 */
+export function inheritedCombo(plan: SupportPlan, team: readonly { heroId: string; grade: number }[]): MapleSource | undefined {
+  const steps = plan.steps ?? [];
+  const at = steps.findIndex(s => s.skill === '19900813');
+  if (at < 0) return;
+  const member = steps[at].member, actor = team[member];
+  if (actor?.heroId === '199008' && actor.grade >= 1 && steps.slice(at + 1).some(s => s.member === member && s.skill === '19900822')) {
+    return { member, grade: actor.grade };
+  }
+}
+
+/** 199008302/403 的 Wiki 公式2分别为200/300基点，12档正文均为2%，一定弦提高50%。
+ * 继承者暂按主控攻击力计。枫糖星决自身已命中，二定弦爆炸属于准备期，不给主控重置冷却。 */
+export function applyInheritedCombo(ledger: ReturnType<typeof prepareAxis>) {
+  const rows: typeof ledger.rows = [];
+  for (const row of ledger.rows) {
+    rows.push(row);
+    const d = row.component;
+    if (row.skipped || row.derived || d.secondary || d.castOnly || d.mark || d.markParent || d.type !== 'normal'
+      || !d.hits || isSummonHit(d) || actionOf(d) === '星结合击' || actionOf(d) === '绽放' || d.key === '10700101:4') continue;
+    const note = '继承枫糖喵喵连击：按主控本体各击快照追加3%攻击力真伤估算，沿用该段目标数，不重复触发附伤。';
+    const component: DamageComponent = { key: `19900801:inherited:${row.parent}`, name: '枫糖 · 喵喵连击',
+      label: `继承连击 · 3% ×${d.hits}`, category: '附加伤害', type: 'true', element: '无', secondary: true,
+      basis: 'ATK', ratio: 3, hits: d.hits, canCrit: false, sourceText: note };
+    const resources = { before: row.after, after: row.after, requested: {}, paid: {}, gained: {}, missing: {}, overflow: {} };
+    rows.push({ parent: row.parent, targets: row.targets, derived: '继承连击', component, resources, note,
+      before: row.after, after: row.after, failed: [], ok: true, skipped: undefined, blocked: undefined,
+      windGained: undefined, triggeredWill: false, signal: undefined });
+  }
+  return { ...ledger, rows };
+}
 
 /** 首段无伤害，第二段才有七击。连击真伤来自普攻正文；二定弦爆炸为独立的 4 个接触窗。 */
 export function compileMaple(skills: ParsedSkill[], grade: number, formulas?: HeroFormulas) {

@@ -9,6 +9,16 @@ const meta = read('public/data/meta.json');
 if (wiki.resourceVersion !== meta.resourceVersion || wiki.gameVersion !== meta.gameVersion) throw Error('动作证据和当前 Wiki 版本不匹配');
 const forms = read('data-wiki/form-tracks.json');
 if (forms.wiki !== wiki.resourceVersion) throw Error('形态轨道和动作证据版本不匹配');
+// 枫糖的连击真伤不在本批技能等级覆盖里，按同级 Wiki 元素和正文核对，不能把无窗口当成零击。
+const maple = wiki.heroes['199008'].skills;
+for (const [skill, owner] of [['19900801', '19900810'], ['19900813', '19900813'], ['19900822', '19900825'], ['19900822', '19900849']]) {
+  for (let lv = 1; lv <= 12; lv++) for (const [element, ratio] of [[199008302, 2], [199008403, 3]]) {
+    const rows = maple[skill].levels[lv].groups.filter(g => g.s === owner && g.el === element);
+    if (rows.length !== 1 || rows[0].r !== ratio || rows[0].b !== 'ATK' || rows[0].y !== 6 || rows[0].e !== 0) {
+      throw Error(`枫糖连击真伤归属或倍率变化 ${owner}@${lv}/${element}`);
+    }
+  }
+}
 const usedForms = new Map();
 function formFrames(skill, level, group) {
   const key = `${skill}:${group.s}:${group.el}`;

@@ -30,6 +30,27 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   await expect(page.locator('.solution-card')).toHaveCount(0);
 });
 
+test('枫糖切换后只追加主控本体连击，卸下定弦后恢复，分享仍是原来的轴', async ({ page }) => {
+  const share = { ...corrected, segments: corrected.segments.slice(2, 5) };
+  await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
+  await page.goto('/builds');
+  const ally = page.locator('.build-right .member-card:not(.active):not(.pet-build-card)').first();
+  await ally.locator('.member-hero .cbx-display').click();
+  await page.getByRole('option', { name: /枫糖/ }).click();
+  const rows = page.locator('.axis-result-row');
+  await expect(rows).toHaveCount(3);
+  await ally.locator('.grade-btn').first().click();
+  await expect(rows).toHaveCount(5);
+  const combos = rows.filter({ hasText: '枫糖 · 喵喵连击' });
+  await expect(combos).toHaveCount(2);
+  await combos.first().locator('.axis-result-calc').click();
+  await expect(page.locator('.term-tip:not([hidden])')).toContainText('主控本体各击快照');
+  await page.getByRole('button', { name: '导出输出轴' }).click();
+  expect(JSON.parse(await page.locator('.io-panel textarea').inputValue()).segments).toEqual(share.segments);
+  await ally.locator('.grade-btn').first().click();
+  await expect(rows).toHaveCount(3);
+});
+
 test('已施放星决但没有风印记时报告库存不足，不误报缺少动作前置', async ({ page }) => {
   const share = { ...corrected, segments: corrected.segments.slice(12, 16) };
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);

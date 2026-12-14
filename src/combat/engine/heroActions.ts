@@ -15,7 +15,7 @@ export interface ActionSignal {
 export interface HeroAction {
   row: AxisEntry;
   parent: number;
-  derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '连击爆炸' | '满蓄力超限' | '投枪连击' | '闪电球' | '木棺冲击' | '火印记灼烧' | '光印记真伤';
+  derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '继承连击' | '连击爆炸' | '满蓄力超限' | '投枪连击' | '闪电球' | '木棺冲击' | '火印记灼烧' | '光印记真伤';
   blocked?: string;
   /** 由已实付的父事件提供，不从库存或编辑器默认倍率反推。 */
   paidExtra?: number;

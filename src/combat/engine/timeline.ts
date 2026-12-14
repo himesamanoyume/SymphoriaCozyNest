@@ -109,9 +109,16 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     return snapshot;
   }
   let hitId = 0;
-  const rows = plan.rows.map((row, index) => {
+  type Part = { component: DamageComponent; state: ReturnType<typeof current> };
+  const rows: Part[][] = [];
+  for (const [index, row] of plan.rows.entries()) {
     const { cast, start, summon } = casts[index];
     const { component, resources } = row;
+    // 继承连击与父击共享快照，不再发起施放、命中或触发装备。
+    if (row.derived === '继承连击') {
+      rows.push(rows[index - 1].map(part => ({ state: part.state, component: { ...component, hits: part.component.hits } })));
+      continue;
+    }
     const action = actionOf(component);
     const scopedAction = component.type === 'normal' && !summon ? action : '';
     const skill = component.mark?.skillId ?? component.key.split(':')[0];
@@ -135,7 +142,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if (start && thorns && !row.skipped) battle.dispatch({ kind: 'thorns', actor, cast, action, skill, target: 'cast' });
     if (signal?.afterHit === 0) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
-    const parts: { component: DamageComponent; state: ReturnType<typeof current> }[] = [];
+    const parts: Part[] = [];
     if (!row.skipped) {
       let state = current(scopedAction), first = 1;
       for (let hit = 1; hit <= component.hits; hit++) {
@@ -188,8 +195,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if (Object.keys(resources.paid).length || Object.keys(resources.gained).length) {
       battle.dispatch({ kind: 'inventory', actor, cast, inventory: resources.after });
     }
-    return parts;
-  });
+    rows.push(parts);
+  }
   return { rows, final: current(), uncertain: [...battle.uncertain] };
 }
 
@@ -244,10 +251,18 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     }
     const critical = stats.axisSources.filter(s => criticalRules[s.id]);
     const distribution = critical.length ? criticalBranches(stats, critical, damageOnly) : null;
-    const rows = timeline.rows.map(parts => {
+    const rows: HitGroup[][] = [];
+    for (const [i, parts] of timeline.rows.entries()) {
+      if (plan.rows[i].derived === '继承连击') {
+        const combo = plan.rows[i].component;
+        rows.push(rows[i - 1].map(({ component, snapshot, probability }) => ({
+          component: component.hits === combo.hits ? combo : { ...combo, hits: component.hits }, snapshot, probability,
+        })));
+        continue;
+      }
       const group: HitGroup[] = parts.map(({ component, state }) => ({ component, snapshot: resolve(state), probability: 1 }));
-      return distribution ? group.flatMap(distribution.split) : group;
-    });
+      rows.push(distribution ? group.flatMap(distribution.split) : group);
+    }
     // 批量评分只读命中快照。末击之后仍执行状态变化，但在展示请求前不构建末态面板。
     const end = timeline.final;
     let final: Snapshot | undefined;

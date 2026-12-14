@@ -32,7 +32,7 @@ export function teamReplay(input: ReplayInput) {
     const buffs = axis.length && main.pet ? openingBonuses(members, mainIndex, petBuildData, soulData) : undefined;
     const techniques = new Map<string, ReturnType<typeof evaluatePetTechnique>>();
     const replay = (plan: typeof options[number]) => {
-      const ledger = plan && mainLedger(axis, plan.opening, main.heroId, main.grade, plan.lastMark, plan.will);
+      const ledger = plan && mainLedger(axis, plan.opening, main.heroId, main.grade, plan.lastMark, plan.will, plan.maple);
       const facts = ledger ? withReceipts(mainLayers, ledger) : mainLayers;
       const selfSkillBuffs = collectSelfSkillBuffs(heroSkills[main.heroId], skillSelections[main.heroId], { ...facts, ...battle });
       const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan);
