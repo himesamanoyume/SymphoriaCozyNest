@@ -863,6 +863,9 @@ test("查看计算过程：展开算式，最终值与结算一致", async ({ pa
   await expect(page.locator(".axis-result-row")).toHaveCount(2);
   await page.locator(".axis-result-row").nth(1).locator(".axis-result-calc").click();
   const overloadTip = page.locator(".term-tip:not([hidden])");
+  await expect(page.locator('.axis-result-row').nth(1).locator('.axis-result-damage')).toHaveText('0');
+  await expect(overloadTip).toContainText('印记不足，未触发');
+  await expect(overloadTip).toContainText('期望伤害 0');
   await expect(overloadTip).toContainText("超限会心");
   await expect(overloadTip).toContainText("固定 2");
   await expect(overloadTip).toContainText("不吃暴击率/暴击伤害");

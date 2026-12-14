@@ -1191,7 +1191,17 @@ export default function Builds() {
                           </span>
                         )) : <span className="axis-result-held-empty">—</span>}
                       </span>
-                      {row.skipped && <span className="t-gap">{row.skipped}</span>}
+                      {row.skipped && (
+                        <Term tip="" content={
+                          <span className="dmg-steps">
+                            <b className="dmg-steps-note">{row.skipped} · 本段期望伤害 0</b>
+                            <span>{row.failed.join('、')}。未触发的伤害不计入总伤，也不触发命中增益。</span>
+                            {row.component.type === 'overload' && <span>若成功触发，使用超限会心，固定 2 倍，不吃暴击率/暴击伤害。</span>}
+                          </span>
+                        }>
+                          <button type="button" className="axis-result-calc">查看计算过程</button>
+                        </Term>
+                      )}
                       {rowDamage && (
                         <Term
                           tip=""
