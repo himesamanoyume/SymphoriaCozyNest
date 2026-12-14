@@ -226,6 +226,25 @@ for (const id of ['520190', '520189', '520174']) {
   ] };
 }
 
+// 仅向英雄发放明确的搭档和全队部分。奇波自身的特技面板另由 techniqueFactor 计算。
+const factorBonuses: [string, string, Recipient, Record<string, number>, number?][] = [
+  ['536017', '无拘无束', partner, { 53: 2000 }], ['536020', '炽阳', party, { 52: 500, 7: 500, 1001: 500 }],
+  ['536012', '丰穗仁心', party, { 24: 2000 }],
+];
+for (let i = 0; i < 3; i++) {
+  factorBonuses.push(
+    [String(532065 + i), '无私', party, { 222: [300, 450, 600][i] }],
+    [String(532071 + i), '开心果', party, { 7: [300, 400, 500][i] }, 10],
+    [String(532074 + i), '协调', party, { 1229: [200, 300, 400][i] }, 30],
+    [String(532080 + i), '开朗', party, { 1001: [100, 200, 200][i], 7: [100, 150, 200][i], 8: [150, 200, 300][i] }],
+    [String(532083 + i), '啦啦队', party, { 1229: [300, 400, 500][i], 231: [200, 400, 600][i] }, 10],
+    [String(532092 + i), '坚韧', party, { 24: [160, 250, 320][i] }],
+  );
+}
+for (const [id, label, target, attributes, duration] of factorBonuses) {
+  extraEffects[id] = { id, label, reference: `pet-builds:factors:${id}`, text: '',
+    effects: Object.entries(attributes).map(([attribute, amount]) => ({ kind: 'attribute', target, attribute, amount, duration })) };
+}
 export const petExtraEffects = new Map(Object.entries(extraEffects));
 
 // 只合并相同 ID 与已核过的同效果组。普通、优良、卓越不是三种独立团队增益。

@@ -13,6 +13,7 @@ import { parseSkill } from '../src/logic/skills';
 import { compileHealing } from '../src/combat/formulas/healing';
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, compileAxisEffects } from '../src/combat/rules/axisEffects';
 import { petExtraEffects, petSkillEffects } from '../src/logic/petEffects';
+import { techniqueFactorIds } from '../src/combat/rules/petFactors';
 import { criticalRules, staticSouls } from '../src/combat/rules/gear';
 import { supportGearIds } from '../src/combat/rules/supportGear';
 import { petOpeningIds } from '../src/combat/rules/petOpening';
@@ -168,6 +169,10 @@ console.log(`奇波特技解析出轴首直伤（与增益覆盖分开统计） 
 for (const id of petOpeningIds) if (!traits.has(id) && !builds.factors.some(f => f.id === id)) problems.push(`未找到轴首规则对应特性或因子 ${id}`);
 console.log('未关联词条', [...new Set(loadout.entries.filter(e => !knownIds.has(e.id)).map(e => e.id))]);
 console.log('待核因子', builds.factors.filter(f => f.unresolved).map(f => f.id));
+for (const id of techniqueFactorIds) if (!builds.factors.some(f => f.id === id && !f.unresolved && f.talentDnaType === 1)
+  || !Object.values(builds.pets).some(pet => pet.innate.includes(id))) problems.push(`轴首先天因子无对应物种 ${id}`);
+report('因子至少有一项静态或结构化规则（含未解冲突，不代表完整生效）', new Set(builds.factors.map(f => f.id)),
+  id => structured(id) || petOpeningIds.has(id) || techniqueFactorIds.has(id) || builds.factors.some(f => f.id === id && f.static));
 console.log('待核动作分组（按正文键和问题类型）', byAction.size);
 if (argv.includes('--grouped')) for (const [key, levels] of byAction) console.log(`${key} Lv${levels.join(',')}`);
 if (argv.includes('--details')) console.log(review.join('\n'));

@@ -6,6 +6,7 @@ import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS } from '../../src/combat/rules/axis
 import { criticalRules, staticSouls } from '../../src/combat/rules/gear';
 import { petSkillEffects, petExtraEffects } from '../../src/logic/petEffects';
 import { petOpeningIds } from '../../src/combat/rules/petOpening';
+import { techniqueFactorIds } from '../../src/combat/rules/petFactors';
 import { techniqueParts } from '../../src/combat/rules/petHits';
 import { petAilmentIds, petProcIds } from '../../src/combat/rules/petSecondary';
 import type { DamageComponent, HealComponent } from '../../src/logic/skills';
@@ -85,6 +86,10 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if (kind === 'factor') {
       if (fields[2]) return record('待确认', '因子归属或属性未解析');
+      if (techniqueFactorIds.has(id)) return record('操作假设', '按轴首特技、此前到账及有效命中数估算，不放大永久六维', ['techniqueFactor']);
+      if (id === '533801') return record('待确认', '满生命条件未确认，正文40%与静态21.1%冲突，轴首不预付');
+      if (id === '533819') return record('待确认', '暴击率正文17%与静态24%冲突，暂按属性表24%');
+      if (id === '533814') return record('待确认', '架势破坏效率正文250%与静态10%冲突，保留特技伤害降低7.5%');
       if (fields[1] && Object.keys(fields[3]).length) return record('推导', '因子静态属性映射');
     }
     return sourcesById.has(id) ? record('推导', '来源有结构化规则，非完整语义验证', [id]) : record('未覆盖', '未找到对应结构化规则');

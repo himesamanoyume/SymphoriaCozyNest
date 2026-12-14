@@ -3,6 +3,7 @@ import { copiedMark, lastReceipt, MARK_CAP } from '../rules/marks';
 import type { SeedReceipt } from '../rules/preparation';
 import type { PetPayment } from '../rules/petPayment';
 import type { PriorTechnique } from '../rules/petOpening';
+import type { PriorSupply } from '../rules/petFactors';
 
 interface SupportCast {
   member: number;
@@ -47,6 +48,7 @@ export interface SupportPlan {
   lastMark?: string;
   petPaid?: PetPayment;
   petPrior?: PriorTechnique;
+  petSupply?: PriorSupply;
   payments: SupportPayment[];
   steps?: SupportStep[];
 }

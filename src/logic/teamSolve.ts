@@ -17,6 +17,7 @@ import { markCoverage, type OutputAction } from "./outputObjective";
 import { evaluatePetTechnique, petTechniqueDamage } from "./petOutput";
 import { openingBonuses, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
 import { petPayment } from '../combat/rules/petPayment';
+import { petAilmentIds } from '../combat/rules/petSecondary';
 import { axisTotals, openingMarks, type AxisEntry, type AxisIssue } from "./axis";
 import type { SoulessenceData, SoulChoice } from "./soulessence";
 import { conditionMet, detectCondition } from './conditions';
@@ -647,7 +648,11 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       return coverage.get(id)!;
     });
     const prior = main.pet && priorTechnique(builds?.pets[main.pet]?.traits ?? [], allies, priorSkills);
-    if (prior) for (const plan of plans) plan.petPrior = prior;
+    const supply = { mark: Object.values(allies).some(n => n > 0), thunder: allies['雷'] > 0, ailment: priorSkills.some(id => petAilmentIds.has(id)) };
+    for (const plan of plans) {
+      if (prior) plan.petPrior = prior;
+      if (main.pet && (supply.mark || supply.ailment)) plan.petSupply = supply;
+    }
     cache.set(key, plans);
     return plans;
   };
@@ -1088,7 +1093,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       let petDamage = openingScores.get(cacheKey);
       if (petDamage === undefined) {
         petDamage = m.pet ? techniqueScore(m.pet, m.petBuild,
-          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid, prior: support?.petPrior }) : 0;
+          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply }) : 0;
         if (openingScores.size >= 512) openingScores.clear();
         openingScores.set(cacheKey, petDamage);
       }

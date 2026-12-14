@@ -1,0 +1,63 @@
+import { expect, it } from 'vitest';
+import { techniqueFactor } from '../../src/combat/rules/petFactors';
+import { defaultPetBuild, factorIndex, type PetBuildData } from '../../src/logic/petBuild';
+import { evaluatePetTechnique, petOutputPanel } from '../../src/logic/petOutput';
+import { petTeamBuffs, type PetSkillsMap } from '../../src/logic/team';
+import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { teamReplay } from '../../src/combat/replayTeam';
+import { data, heroes, read, entries } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
+
+const builds: PetBuildData = read('pet-builds'), pets: PetSkillsMap = read('pet-skills');
+const build = (id: string, innate: string | null) => ({ ...defaultPetBuild(builds.pets[id]), innate });
+const run = (id: string, innate: string | null) => evaluatePetTechnique(builds, id, pets[id], build(id, innate), () => DEFAULT_TARGET);
+const first = (id: string, innate: string | null) => run(id, innate).parts[0].outcomes[0].result;
+const partner = (id: string, innate: string, other: string | null, broken = false) => {
+  const hero = data.heroes.find(h => h.id === '107001')!;
+  return teamReplay({ data, hero, heroSkills: heroes, mainIndex: 0, petMap: pets, petBuildData: builds,
+    battle: { broken }, targetFor: () => ({ ...DEFAULT_TARGET, broken }), axis: entries(corrected).slice(0, 1) })([
+    { heroId: hero.id, grade: 0, level: 100, equipment: [], pet: id, petBuild: build(id, innate) },
+    { heroId: '107003', grade: 0, level: 100, equipment: [], pet: other },
+  ]).technique.parts;
+};
+
+it('先天勇敢、胆识与凌厉只作用于本物种的特技，不能借用别的先天因子或放大六维', () => {
+  const plain = first('500321', null);
+  expect(first('500321', '532040').critRate - plain.critRate).toBeCloseTo(0.2);
+  const brave = first('500321', '532049');
+  expect(brave.critRate - plain.critRate).toBeCloseTo(0.1);
+  expect(brave.critMultiplier - plain.critMultiplier).toBeCloseTo(0.227);
+  expect(first('500321', '532052')).toEqual(plain);
+  expect(first('500001', '532052').breakdown.base / first('500001', null).breakdown.base).toBeCloseTo(1.2);
+  expect(petOutputPanel(builds, '500001', build('500001', '532052'))!.totals).toEqual(petOutputPanel(builds, '500001')!.totals);
+});
+
+it('奋发从第二击起逐击增益，行动派第十击结算后才生效，不能叠第二层', () => {
+  const parts = run('500118', '532043').parts;
+  expect(parts).toHaveLength(7);
+  for (const [i, p] of parts.entries()) {
+    const attack = p.outcomes[0].result.breakdown.base * 100 / p.component.ratio;
+    expect(attack).toBeCloseTo(petOutputPanel(builds, '500118')!.base['1'] * (1 + i * 0.008));
+  }
+  const rule = techniqueFactor([factorIndex(builds).get('532061')!])!;
+  expect([0, 9, 10, 20].map(rule.attack)).toEqual([0, 0, 1750, 1750]);
+});
+
+it('专注与雷暴使者只吃队友奇波先给的印记，愉快只加破架势后的超限段', () => {
+  const focus = (pet: string | null) => partner('500120', '532055', pet)[0].outcomes[0].result;
+  expect(focus('500313').breakdown.strength).toBeGreaterThan(focus(null).breakdown.strength);
+  const thunder = (pet: string | null) => partner('500070', '536016', pet)[0].outcomes[0].result;
+  expect(thunder(null).breakdown.base).toBe(thunder('500313').breakdown.base);
+  expect(thunder('500168').breakdown.base / thunder(null).breakdown.base).toBeCloseTo(1.135);
+  const normal = partner('500120', '532046', '500065'), broken = partner('500120', '532046', '500065', true);
+  expect(normal[0].damage).toBe(broken[0].damage);
+  expect(broken.at(-1)!.component.type).toBe('overload');
+  expect(broken.at(-1)!.outcomes[0].result.breakdown.generic - normal.at(-1)!.outcomes[0].result.breakdown.generic).toBeCloseTo(1);
+});
+
+it('开朗和啦啦队整组属性保持同一档，友方增益不按特技命中数放大', () => {
+  const buff = (id: string, innate: string) => petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id], build: build(id, innate) }).find(b => b.id === innate);
+  expect(buff('500260', '532082')?.attributes).toEqual({ 1001: 200, 7: 200, 8: 300 });
+  expect(buff('500751', '532084')?.attributes).toEqual({ 1229: 400, 231: 400 });
+  expect(buff('500611', '536020')?.attributes).toEqual({ 52: 500, 7: 500, 1001: 500 });
+});

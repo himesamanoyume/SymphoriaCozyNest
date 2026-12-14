@@ -6,6 +6,7 @@ import type { PetPayment } from './petPayment';
 import type { TargetProfile } from '../../logic/damage';
 import { inflictsBleed } from './petSecondary';
 import { MARK_CAP } from './marks';
+import type { PriorSupply } from './petFactors';
 
 /** 只从先行动的队友奇波读取。共享印记按实际到账枚数估算；概率钢尾不能保证目标已有裂伤。 */
 export interface PriorTechnique { id: string; label: string; attributes: Record<string, number> }
@@ -32,6 +33,7 @@ export function priorTechnique(traits: readonly { id: string; title: string }[],
 export interface PetOpening {
   payment?: PetPayment;
   prior?: PriorTechnique;
+  supply?: PriorSupply;
   attributes: Record<string, number>;
   allElement: number;
 }
