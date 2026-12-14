@@ -69,7 +69,7 @@ async function benchmark(axis: typeof sample) {
     });
   console.log(JSON.stringify({
     axis: 'corrected', ms, peakMiB, evaluated: out.evaluated, replays: candidates.length,
-    plan: preparationNotes(replay(out.team).ctx.support!), scenarios,
+    plan: preparationNotes(replay(out.team).ctx.support!), energy: out.energy, scenarios,
     score: out.score, hero: out.heroScore, pet: out.petScore, coverage: out.coverage,
     candidates: out.solutions.length, teams: new Set(out.solutions.map(x => x.team.map(m => m.heroId).join())).size,
     team: out.team.map(m => [m.heroId, m.pet, m.soul?.id]),

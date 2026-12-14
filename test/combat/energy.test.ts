@@ -1,0 +1,56 @@
+import { expect, it } from 'vitest';
+import { compileSkills } from '../../src/combat/axisCompiler';
+import { energyReport } from '../../src/combat/engine/energy';
+import { mainLedger } from '../../src/combat/engine/axisFacts';
+import { bundle, data, entries, heroes, read } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
+import type { AxisEntry } from '../../src/logic/axis';
+
+const soulData = read('soulessence');
+function setup(id: string, soulId?: string, grade = 0) {
+  const hero = data.heroes.find(h => h.id === id)!;
+  const skills = compileSkills(id, heroes[id], {}, bundle, grade);
+  const main = { heroId: id, grade, level: 100, equipment: [], pet: null, soul: soulId ? { id: soulId, star: 5, level: 100 } : null };
+  const rows = (suffix: string) => skills.find(s => s.id === id + suffix)!.damage.filter(d => !d.reference && d.type === 'normal')
+    .map(component => ({ component, hits: 5, produce: {}, consume: {} }));
+  const run = (axis: AxisEntry[], opening = {}) => energyReport({ hero, heroSkills: heroes, mainIndex: 0, soulData }, [main], undefined,
+    mainLedger(axis, opening, id, grade));
+  return { rows, run };
+}
+
+it('星决按完整施放扣一次，露米、附加印记和四定弦派生不多扣', () => {
+  const { run } = setup('107001', undefined, 4);
+  const axis = entries(corrected, 4);
+  expect(run(axis, { 风: 4, 木: 4 })).toMatchObject({ cost: 100, casts: 1, events: [{ row: 13, amount: -100 }] });
+  expect(run([...axis, ...axis])).toMatchObject({ cost: 200, casts: 2 });
+  expect(run(axis.slice(15, 17))).toMatchObject({ cost: 0, casts: 0 });
+});
+
+it('阿比全中才回能，合击不能补齐星鸣，星决之后的回能不倒贴此前的开销', () => {
+  const { rows, run } = setup('107003');
+  const echo = rows('12'), ult = rows('13');
+  expect(run([echo[0], echo[1], echo.at(-1)!]).knownRecovery).toBe(0);
+  expect(run([...echo, ...ult])).toMatchObject({ cost: 100, knownRecovery: 5, uncovered: 95 });
+  expect(run([...ult, ...echo])).toMatchObject({ cost: 100, knownRecovery: 5, uncovered: 100 });
+  expect(run(rows('01').filter(r => r.component.block === '10700301:2')).knownRecovery).toBe(3);
+});
+
+it('实际到账才触发星之意志，职业不符或溢出都不恢复；嘟噜不预支未知冷却', () => {
+  const matched = setup('101014', '10253');
+  const row = { ...matched.rows('01')[0], produce: { 风: 2 } };
+  expect(matched.run([row]).knownRecovery).toBe(3.2);
+  expect(matched.run([row], { 风: 5 }).knownRecovery).toBe(0);
+  expect(setup('107001', '10253').run(entries(corrected)).knownRecovery).toBe(0);
+  const healer = setup('112002', '10223');
+  const report = healer.run([...healer.rows('12'), ...healer.rows('13')]);
+  expect(report).toMatchObject({ casts: 1, cost: 100, knownRecovery: 3.2, uncovered: 96.8 });
+  expect(report.uncertain).toContain('嘟噜的自我修养 6 秒冷却');
+});
+
+it('末音重击逐击检查行前库存，不按五个目标或未来印记放大', () => {
+  const { rows, run } = setup('109001');
+  const heavy = rows('01').filter(r => r.component.category === '重击');
+  expect(run(heavy).knownRecovery).toBe(0);
+  expect(run(heavy, { 雷: 1 }).knownRecovery).toBe(3);
+  expect(run([{ ...heavy[0], produce: { 雷: 1 } }, ...heavy.slice(1)]).knownRecovery).toBe(2);
+});

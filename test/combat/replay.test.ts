@@ -26,6 +26,8 @@ it('同一套配装按准备策略复算，CPU 逐段、奇波、批量求解与
   }
   const first = replay(out.team);
   expect(first.axisResult.rows).toHaveLength(53);
+  expect(out.energy).toEqual(first.energy);
+  expect(first.energy).toMatchObject({ casts: 1, cost: 100, knownRecovery: 4, uncovered: 96 });
   expect(first.technique.total).toBeGreaterThan(0);
   for (const preparation of [{ pickups: 0 }, { chases: 0 }, { pickups: 0, chases: 0 }]) {
     const reduced = teamReplay({ ...input, preparation })(out.team);

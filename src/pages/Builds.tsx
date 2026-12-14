@@ -548,7 +548,7 @@ export default function Builds() {
 
   const mainPet = team[active];
   const mainPetSkill = mainPet.pet ? petMap[mainPet.pet] : undefined;
-  const { technique } = evaluation;
+  const { technique, energy } = evaluation;
   const techniqueTitle = `${mainPetSkill?.name} · ${technique.parts[0]?.component.name}`;
 
   const petDamageDeltas = team.map((m, mi) => {
@@ -1040,6 +1040,13 @@ export default function Builds() {
           {axisResult && axisEntries.length > 0 && (
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技，明确逐枚计伤的特技按全部命中估算。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
+              {(energy.casts > 0 || energy.events.length > 0) && (
+                <p className="muted"><Term tip={[
+                  ...energy.events.map(e => `${e.row ? `编辑轴第 ${e.row} 行` : '队友准备'} · ${e.reason} ${e.amount > 0 ? '+' : ''}${e.amount}`),
+                  `按顺序尚需开场或其他来源补足 ${energy.uncovered} 点。未模拟初始值、容量、自然恢复与全部回能，不作为伤害或排名扣分。`,
+                  ...energy.uncertain.map(note => `待确认：${note}`),
+                ].join('\n')}>主控星决蓄能</Term>：施放 {energy.casts} 次，消耗 {energy.cost} 点，已知恢复 {energy.knownRecovery} 点。印记满足不代表蓄能充足。</p>
+              )}
               {axisResult.rows.some(r => r.component.hitEvidence === 'contacts' || r.component.hitEvidence === 'ratio') && (
                 <p className="muted">部分命中数按动作接触窗口或投射物总倍率估算，详情见对应伤害段说明。</p>
               )}

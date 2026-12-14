@@ -26,6 +26,7 @@ import { timelineCache } from '../combat/engine/timeline';
 import { AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
+import { energyReport, type EnergyReport } from '../combat/engine/energy';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { coffinBonus, scaleSupport, supportGrades, gradedCasts, supportSkillText } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
@@ -74,7 +75,7 @@ export type HeroSkillSelections = Readonly<Record<string, Readonly<Record<string
 type TeamHeroSkills = Record<string, {
   name: string;
   tags?: string[];
-  skills: { id?: string; title: string; kind?: string; levels: { level: number; description: string; cooldownSeconds?: number | null }[] }[];
+  skills: { id?: string; title: string; kind?: string; levels: { level: number; description: string; cooldownSeconds?: number | null; energyCost?: number | null }[] }[];
 }>;
 
 interface MarkSource {
@@ -695,6 +696,8 @@ export interface TeamSolveComputeReport extends DamageBatchReport {
 
 export interface TeamSolveOutput {
   team: TeamMemberState[];
+  /** 仅对获选分支重放已知蓄能收支，独立于印记满足率。 */
+  energy?: EnergyReport;
   /** 单段期望或综合比较分；综合分不等于 DPS。 */
   score: number;
   heroScore: number;
@@ -735,6 +738,7 @@ export interface TeamSolveSolution {
 
 /** 一次候选评估的结果 */
 interface EvalResult {
+  support?: SupportPlan;
   stats: StatsResult;
   mods: TeamMods;
   marks: Record<string, number>;
@@ -981,6 +985,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
             stats,
             mods,
             marks: ctx.marks,
+            support,
             coverage: axisResult.coverage,
             missingMarks: axisResult.missing,
             heroScore: total,
@@ -1412,8 +1417,11 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   batcher.dispose();
   console.info(`[求解] ${summary}`);
   report(summary);
+  const winner = ranked[0]?.team ?? team;
+  const energy = axis && final.support ? energyReport(input, winner, final.support, mainFor(axis, final.support.opening).axisResult) : undefined;
   return {
-    team: ranked[0]?.team ?? team,
+    team: winner,
+    energy,
     score: final.score,
     heroScore: final.heroScore,
     petScore: final.petScore,

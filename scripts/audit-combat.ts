@@ -123,7 +123,7 @@ const soulIds = new Set(Object.values(souls.items).flatMap(item => item.skill ? 
 report('主控灵子动态规则', soulIds, id => AXIS_SOULS.has(id));
 console.log('静态灵子', [...soulIds].filter(id => staticSouls[id]).length);
 console.log('暴击概率分支（套装、词条、灵子）', Object.keys(criticalRules));
-const paths: Record<string, string> = { '1900770': '奇波轴首专用', '1901150': '星决蓄能未模拟', '1901020': '星决蓄能未模拟',
+const paths: Record<string, string> = { '1900770': '奇波轴首专用', '1901150': '治疗施放首触发列入蓄能账，冷却待核', '1901020': '按实际到账事件列入蓄能账',
   '1901100': '等待秒数证据，不预付', '1900880': '击杀后自疗事件，未模拟生命值' };
 for (const item of Object.values(souls.items)) if (item.skill) {
   const id = item.skill.id;
