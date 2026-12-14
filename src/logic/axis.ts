@@ -325,10 +325,10 @@ export function evaluateAxis(
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */
-export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources' | 'axisActor'>) {
+export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources' | 'axisActor'>, lastMark?: string) {
   const symphoria = stats?.axisSources.find(s => s.id === '10700161');
   const hero = stats?.axisActor?.heroId ?? (symphoria ? '107001' : entries[0]?.component.key.slice(0, 6) ?? '');
-  const { actions, form } = expandHeroActions(entries, hero, stats?.axisActor?.grade ?? symphoria?.level ?? 0);
+  const { actions, form } = expandHeroActions(entries, hero, stats?.axisActor?.grade ?? symphoria?.level ?? 0, lastMark);
   let available = transact({}, {}, opening, MARK_CAP).after;
   const failures: AxisResult['failures'] = [];
   const consumption: Record<string, number> = {}, paid: Record<string, number> = {};

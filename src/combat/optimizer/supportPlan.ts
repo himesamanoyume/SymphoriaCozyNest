@@ -1,5 +1,5 @@
 import { transact, type Quantities } from '../engine/resources';
-import { MARK_CAP } from '../rules/marks';
+import { copiedMark, lastReceipt, MARK_CAP } from '../rules/marks';
 import type { SeedReceipt } from '../rules/preparation';
 
 interface SupportCast {
@@ -38,19 +38,28 @@ export interface SupportStep extends SupportCast {
   gained: Quantities;
   paid: SupportPayment[];
   later: Quantities;
+  copy?: 'confirmed' | 'unknown' | 'random';
 }
 export interface SupportPlan {
   opening: Quantities;
+  lastMark?: string;
   payments: SupportPayment[];
   steps?: SupportStep[];
 }
 
 /** 当前准备假设：奇波先放特技，随后按队友位置依次执行技能。每次费用只用此前到账的资源。 */
 export function supportPlans(initial: Quantities, actions: readonly SupportAction[]): SupportPlan[] {
-  let plans: SupportPlan[] = [{ opening: transact({}, {}, initial, MARK_CAP).after, payments: [] }];
+  // 多只奇波同在轴首，只有一种实际产出时才可确认最后属性。
+  const first = transact({}, {}, initial, MARK_CAP);
+  const start: SupportPlan = { opening: first.after, payments: [] };
+  const track = actions.some(a => a.cast) || actions.length === 0;
+  if (track) start.lastMark = lastReceipt(undefined, first.gained);
+  let plans: SupportPlan[] = [start];
   for (const { cast, gains, choice, after } of actions) {
+    const copy = cast && ['19900112', '19900113', '19900122'].includes(cast.skill);
     plans = plans.flatMap(plan => {
-      const { after: opening, gained } = transact(plan.opening, {}, gains, MARK_CAP);
+      const element = copy && copiedMark(plan.lastMark, plan.opening);
+      const { after: opening, gained } = transact(plan.opening, {}, element ? { [element]: 1 } : gains, MARK_CAP);
       const branches: SupportPlan[] = [{ opening, payments: plan.payments }];
       if (choice) for (const [element, maximum] of Object.entries(choice.options)) {
         const have = opening[element] ?? 0;
@@ -69,8 +78,13 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
       for (const branch of branches) {
         const late = after && transact(branch.opening, {}, after, MARK_CAP);
         if (late) branch.opening = late.after;
-        if (cast) branch.steps = [...(plan.steps ?? []), { ...cast, before: plan.opening, gained,
-          paid: branch.payments.slice(plan.payments.length), later: late?.gained ?? {} }];
+        if (cast) {
+          const previous = copy && !element ? undefined : plan.lastMark;
+          branch.lastMark = lastReceipt(lastReceipt(previous, gained), late?.gained ?? {});
+          branch.steps = [...(plan.steps ?? []), { ...cast, before: plan.opening, gained,
+            copy: copy ? element ? 'confirmed' : plan.lastMark ? 'random' : 'unknown' : undefined,
+            paid: branch.payments.slice(plan.payments.length), later: late?.gained ?? {} }];
+        }
       }
       return branches;
     });
@@ -79,9 +93,9 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
 }
 
 /** 不能为了队友增伤破坏本可执行的主控轴；剩余分支由同一伤害引擎比较。 */
-export function reserveForMain(plans: SupportPlan[], coverage: (opening: Quantities) => number): SupportPlan[] {
+export function reserveForMain(plans: SupportPlan[], coverage: (opening: Quantities, lastMark?: string) => number): SupportPlan[] {
   if (plans.length <= 1) return plans;
-  const scores = plans.map(p => coverage(p.opening));
+  const scores = plans.map(p => coverage(p.opening, p.lastMark));
   const best = scores.reduce((max, score) => Math.max(max, score), -Infinity);
   return plans.filter((_, i) => scores[i] === best);
 }

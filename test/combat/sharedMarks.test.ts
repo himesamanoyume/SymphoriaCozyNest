@@ -41,6 +41,24 @@ it('共用库存：米砂有不花、花风、花木三条互斥分支，必须�
   const spare = supportPlans({ 木: 4, 风: 3 }, [misa]);
   expect(reserveForMain(spare, stock => prepareAxis(axis, stock).coverage).map(p => p.payments[0]?.element)).toEqual([undefined, '木']);
 });
+it('星临者只复制上次实际到账的属性，付款不清除历史，满仓随机与同批多属性不计保证产出', () => {
+  const cast = (skill: string, gains = {}) => ({ cast: { member: 1, skill }, gains });
+  const copies = ['19900112', '19900113', '19900122'].map(s => cast(s));
+  expect(supportPlans({ 风: 1, 木: 1 }, copies)[0].opening).toEqual({ 风: 1, 木: 1 });
+  const spent = supportPlans({}, [{ ...cast('10700212', { 木: 1 }), choice: { member: 1, skill: '10700212', options: { 木: 1 } } }, ...copies])[1];
+  expect(spent.opening).toEqual({ 木: 3 });
+  expect(spent.lastMark).toBe('木');
+  const capped = supportPlans({ 风: 4 }, copies)[0];
+  expect(capped.steps?.map(s => s.copy)).toEqual(['confirmed', 'random', 'unknown']);
+  expect(capped.opening).toEqual({ 风: 5 });
+  const members = ['107001', '101014', '199001'].map(heroId => ({ heroId, grade: 0, level: 100, equipment: [], pet: null }));
+  const plan = planSupports([], 0, heroes, {})(members)[0];
+  expect(plan.opening['冰']).toBe(5);
+  const ctx = collectTeamContext(data, members, {}, heroes, 0, undefined, null, {}, { eventAxis: true }, {}, plan);
+  expect(ctx.marks['冰']).toBe(5);
+  expect(ctx.markSources.filter(s => s.label.includes('星临者'))).toHaveLength(3);
+});
+
 it('队友之间不能复用同一枚，也不能提前消费后续召唤产出', () => {
   const cast = { gains: {}, choice: { member: 1, skill: '10800213', options: { 冰: 1 } }, after: { 冰: 1 } };
   expect(supportPlans({}, [cast])).toEqual([{ opening: { 冰: 1 }, payments: [] }]);

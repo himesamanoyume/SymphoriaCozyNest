@@ -4,6 +4,17 @@ import type { Quantities } from '../engine/resources';
 export const MARK_CAP = 5;
 export const MARK_ELEMENTS = ['火', '风', '地', '木', '冰', '水', '雷', '光', '暗'] as const;
 
+/** 同一步获得多种印记时，正文列举顺序不一定是到账顺序，不能凭对象键顺序选择。 */
+export function lastReceipt(previous: string | undefined, gained: Quantities) {
+  const types = Object.keys(gained).filter(el => gained[el] > 0);
+  return types.length === 0 ? previous : types.length === 1 ? types[0] : undefined;
+}
+
+/** 达上限时改为随机其他属性。概率未知时不替玩家选最有利的印记。 */
+export function copiedMark(last: string | undefined, inventory: Quantities) {
+  return last && (inventory[last] ?? 0) < MARK_CAP ? last : undefined;
+}
+
 export interface MarkRule {
   skillId: string;
   options: Quantities;

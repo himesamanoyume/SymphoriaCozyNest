@@ -148,6 +148,20 @@ it('艾妮丝光地印记互斥，星决实付后六定弦覆盖至30%，真伤�
   expect(result.energy).toMatchObject({ knownRecovery: 8, uncovered: 100 });
 });
 
+it('星临者同库存不同到账历史不能复用；星鸣首击、星决末击与离场分别复制，同名星临时刻不翻倍', () => {
+  const { row, group, run } = setup('199001', 6);
+  const axis = [...group('12:0'), ...group('13:0'), row('22:cast')];
+  const ledger = (last?: string) => mainLedger(axis, { 风: 1, 木: 1 }, '199001', 6, last);
+  expect(ledger().gained).toEqual({});
+  expect(ledger('木').gained).toEqual({ 木: 3 });
+  expect(ledger('风').gained).toEqual({ 风: 3 });
+  expect(axisFacts(group('01:0')).casts).toBe(5);
+  const result = run([{ ...row('01:seg:1'), produce: { 雷: 1 } }, ...axis]);
+  expect(result.axisResult.gained).toEqual({ 雷: 4 });
+  expect(result.axisResult.final!.allElement).toBe(15);
+  expect(result.axisResult.rows.at(-1)?.damage).toBe(0);
+});
+
 it('夏儿星鸣末段后加攻，勇毅消耗一次，不因投枪分组或目标数重复恢复', () => {
   const { run, group, row } = setup('109002', 4);
   const echo = group('12:0'), spear = group('01:3');

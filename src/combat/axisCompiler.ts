@@ -32,7 +32,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       // 旧版允许直接添加并列的引爆分支、未定档的蓄力散段。保留原键和公式，但不再作为额外攻击推荐。
       const legacy = damage.filter(d => !d.block && d.native && (
         d.nativeElementId === 107003424 || d.nativeSkillId === '11100105'
-        || d.nativeElementId === 199003152 || d.nativeElementId === 199003424
+        || d.nativeElementId === 199003152 || d.nativeElementId === 199003424 || d.nativeElementId === 199001075
         || [108001257, 108001258, 108001265, 108001266, 108001263].includes(d.nativeElementId ?? 0)
         || (d.nativeSkillId === '10900241' && d.nativeElementId !== 109002096)
         || d.nativeSkillId === '10700310' || d.nativeSkillId === '11200141' || d.nativeSkillId === '11200110'));
@@ -41,6 +41,11 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     } else {
       const summons = compileSummons(parsed, undefined, grade, new Map());
       parsed.damage = parsed.damage.flatMap(d => summons.get(d.key) ?? [d]);
+    }
+    if (skill.id === '19900122' && parsed.description.includes('再次获得1枚全队上次获得的印记')) {
+      parsed.damage.unshift({ key: '19900122:cast', name: '离场星携（仅施放）', label: '星携 · 复制印记', castOnly: true,
+        ratio: 0, hits: 0, category: '星携技', type: 'normal', canCrit: false, basis: 'ATK', element: '无',
+        sourceText: parsed.description.split('【极限反击】')[0].trim() });
     }
     return parsed.damage.length || parsed.heal.length ? [parsed] : [];
   });

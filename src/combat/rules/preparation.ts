@@ -81,12 +81,13 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy): 
 
 /** 按获选步骤重建来源，避免面板、准备套装与印记账各自猜一个施放顺序。 */
 export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): PlannedCast[] {
-  if (!steps?.some(s => s.extension || s.skill === '10800512' || s.skill === '19900812')) return base;
+  if (!steps?.some(s => s.extension || s.copy || s.skill === '10800512' || s.skill === '19900812')) return base;
   return steps.flatMap<PlannedCast>(step => {
     if (step.extension === 'charged') return [{ id: step.skill, kind: '重击', title: '咻咻嘿咻 · 第三段蓄力', times: 1,
       text: '施放重击第三段蓄力，命中消耗1枚地印记，造成1次超限伤害。', produces: {} }];
     const found = base.find(c => c.id === step.skill);
     if (!found) return [];
+    if (step.copy) return [{ ...found, produces: step.gained }];
     if (step.extension === 'mapleFollow') return [{ ...found, title: `${found.title} · 第二段`, times: 1,
       produces: { 光: 1 }, text: '星鸣技第二段攻击，全队伤害提高5%，获得1枚光印记。' }];
     return [found];
@@ -111,6 +112,10 @@ export function preparationNotes(plan: SupportPlan): string[] {
   const steps = plan.steps ?? [];
   for (const [i, step] of steps.entries()) {
     const previous = steps[i - 1];
+    if (step.copy) {
+      const label = step.skill === '19900112' ? '星鸣首击' : step.skill === '19900113' ? '星决末击' : '离场';
+      notes.push(`星临者${label}：${step.copy === 'confirmed' ? `复制1枚${Object.keys(step.gained)[0]}印记` : step.copy === 'random' ? '库存已满，随机属性不计入保证供给' : '上次到账属性未知，不预付印记'}。`);
+    }
     if (step.skill === '10800512' && previous?.skill === '10800513') notes.push('卡塔露先星决获得护盾，再星鸣，最后一击后才获得星鸣的地印记。');
     if (step.skill === '10800522') notes.push('卡塔露离场时按星决护盾仍存在估算。');
     if (step.skill === '19900812' && previous?.skill === '19900813') notes.push('枫糖先星决获得喵喵连击，再施放星鸣第一段。');

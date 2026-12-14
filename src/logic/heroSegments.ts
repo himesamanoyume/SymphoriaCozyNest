@@ -615,7 +615,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       child.hits = count;
       child.hitEvidence = 'contacts';
     }
-    if (['10900101', '19900801', '10800501', '19900301'].includes(parsed.id) && child.category === '普攻') child.castGroup = owner;
+    if (['10900101', '19900801', '10800501', '19900301', '19900101'].includes(parsed.id) && child.category === '普攻') child.castGroup = owner;
     if (parsed.id === '10101001' && child.category === '普攻') {
       const enhanced = bondedChain.includes(el);
       child.castGroup = `${owner}:${enhanced ? '结缘' : '普通'}`;
@@ -657,6 +657,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     }
     if (parsed.id === '10101001' && text.category === '普攻') {
       return child.category === '普攻' && (text.key === '10101001:1') === bondedChain.includes(child.nativeElementId!);
+    }
+    if (parsed.id === '19900101') {
+      if (child.nativeElementId === 199001075 || text.key === '19900101:3') return false;
+      if (text.key === '19900101:1') return [199001095, 199001121, 199001054].includes(child.nativeElementId!);
     }
     if (parsed.id === '19900313' && child.nativeElementId === 199003424) return false;
     if (parsed.id === '19900301' && text.category === '重击') {
@@ -752,10 +756,15 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         return;
       }
     }
-    if (['10900101', '19900801', '10800501'].includes(parsed.id) && text.category === '普攻') {
+    if (['10900101', '19900801', '10800501', '19900101'].includes(parsed.id) && text.category === '普攻') {
       // 末音风雷、枫糖不同动作的原生 hit 编号并非完整窗口数。
       const block = candidates.filter(i => children[i].hitEvidence === 'contacts');
-      if (parsed.id !== '10900101') block.sort((a, b) => children[a].nativeElementId! - children[b].nativeElementId!);
+      if (parsed.id === '19900101') {
+        // 199001075 与第一段同帧，属并列轨道；先按动作，再按该动作内的帧排列。
+        const order = [199001011, 199001016, 199001124, 199001017, 199001125, 199001076, 199001126,
+          199001127, 199001018, 199001062, 199001079, 199001019, 199001083, 199001063];
+        block.sort((a, b) => order.indexOf(children[a].nativeElementId!) - order.indexOf(children[b].nativeElementId!));
+      } else if (parsed.id !== '10900101') block.sort((a, b) => children[a].nativeElementId! - children[b].nativeElementId!);
       const sum = block.reduce((n, i) => n + children[i].ratio * children[i].hits, 0);
       if (Math.abs(sum - text.ratio) > 0.501) throw Error(`${parsed.id}普攻${text.element}轨道与正文不符 Lv${parsed.level}`);
       block.forEach(i => used.add(i));

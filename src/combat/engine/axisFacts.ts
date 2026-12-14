@@ -4,9 +4,9 @@ import { scanKit } from '../../logic/conditions';
 import { actionOf, castSequence, isChase } from './timeline';
 
 /** 当前轴内资源只依赖动作、开场库存和角色定弦，预选与最终结算共用同一套派生规则。 */
-export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number) {
+export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number, lastMark?: string) {
   const axisSources = heroId === '107001' ? [{ id: '10700161', level: grade, text: '', label: '' }] : [];
-  return prepareAxis(axis, opening, { axisSources, axisActor: { heroId, grade } });
+  return prepareAxis(axis, opening, { axisSources, axisActor: { heroId, grade } }, lastMark);
 }
 
 export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' | 'gained'> & {

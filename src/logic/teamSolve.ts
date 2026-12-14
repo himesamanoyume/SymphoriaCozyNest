@@ -587,10 +587,10 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     });
     const combinations = routes.reduce<typeof routes[number]>((prefixes, options) =>
       prefixes.flatMap(prefix => options.map(option => [...prefix, ...option])), [[]]);
-    const plans = reserveForMain(combinations.flatMap(route => supportPlans(initial, route)), opening => {
-      const id = `${main.heroId}:${main.grade}:${JSON.stringify(opening)}`;
+    const plans = reserveForMain(combinations.flatMap(route => supportPlans(initial, route)), (opening, lastMark) => {
+      const id = `${main.heroId}:${main.grade}:${main.heroId === '199001' ? lastMark ?? '' : ''}:${JSON.stringify(opening)}`;
       if (!coverage.has(id)) {
-        coverage.set(id, mainLedger(axis, opening, main.heroId, main.grade).coverage);
+        coverage.set(id, mainLedger(axis, opening, main.heroId, main.grade, lastMark).coverage);
       }
       return coverage.get(id)!;
     });
@@ -841,8 +841,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const axis = input.axis?.length ? input.axis : null;
   const battleState: LayerInput = { broken: target.broken === true && target.canBreak !== false, breakable: target.canBreak, ...input.battleStates };
   const mainLayers: LayerInput = axisFacts(axis ?? []);
-  const prepareMain = (entries: AxisEntry[], opening: Record<string, number>) => {
-    const axisResult = mainLedger(entries, opening, hero.id, gradeOf(hero.id));
+  const prepareMain = (entries: AxisEntry[], opening: Record<string, number>, lastMark?: string) => {
+    const axisResult = mainLedger(entries, opening, hero.id, gradeOf(hero.id), lastMark);
     const facts = withReceipts(mainLayers, axisResult);
     const mainBuffs = collectSelfSkillBuffs(heroSkills[hero.id], input.skillSelections?.[hero.id], { ...facts, ...battleState });
     return { axisResult, facts, mainBuffs };
@@ -951,11 +951,12 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
   // 一个求解任务内输出轴不变，按开场库存复用消费结果，不为每套装备分配完整账本。
   const resourcePlans = new Map<string, ReturnType<typeof prepareMain>>();
-  const mainFor = (entries: AxisEntry[], opening: Record<string, number>) => {
-    const key = JSON.stringify(opening);
+  const mainFor = (entries: AxisEntry[], support: SupportPlan) => {
+    const { opening, lastMark } = support;
+    const key = (hero.id === '199001' ? `${lastMark ?? ''}:` : '') + JSON.stringify(opening);
     const known = resourcePlans.get(key);
     if (known) return known;
-    const result = prepareMain(entries, opening);
+    const result = prepareMain(entries, opening, lastMark);
     if (resourcePlans.size >= 96) resourcePlans.clear();
     resourcePlans.set(key, result);
     return result;
@@ -982,7 +983,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const m = t[mainIndex];
     const cacheKey = axis ? [refId(support), m.pet, refId(m.petBuild), refId(m.soul),
       ...slots.map(i => refId(t[i])), ...m.equipment.filter(e => e && teamSetIds.has(e.id)).map(e => e!.id)].join('|') : '';
-    const main = axis && support ? mainFor(axis, support.opening) : undefined;
+    const main = axis && support ? mainFor(axis, support) : undefined;
     const facts = main?.facts ?? mainLayers;
     const mainBuffs = main?.mainBuffs;
     let ctx = contextCache.get(cacheKey);
@@ -1459,7 +1460,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   console.info(`[求解] ${summary}`);
   report(summary);
   const winner = ranked[0]?.team ?? team;
-  const energy = axis && final.support ? energyReport(input, winner, final.support, mainFor(axis, final.support.opening).axisResult) : undefined;
+  const energy = axis && final.support ? energyReport(input, winner, final.support, mainFor(axis, final.support).axisResult) : undefined;
   return {
     team: winner,
     energy,

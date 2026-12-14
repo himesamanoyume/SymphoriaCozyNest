@@ -161,6 +161,7 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         if (grade >= 2) grant(triggers, { allElement: 15 }, 24);
         break;
       }
+      case '19900122': grant({ ...cast, action: '星携技' }, { attributes: { 1001: pct(/友方全体攻击力提高([\d.]+)%/) * 100 } }, 24); break;
       case '19900161': grant({ kind: 'hit', skill: '19900112', action: '星鸣技', damageType: 'normal' }, { vulnerability: grade >= 4 ? 20 : 10 }, 24); break;
 
       case '19900361':

@@ -27,7 +27,7 @@ export interface FormRule {
 }
 
 /** 派生伤害、形态与支付分离。每次重放新建状态，不能在角色配置或组件上保留跨候选库存。 */
-export function expandHeroActions(entries: AxisEntry[], hero: string, grade: number) {
+export function expandHeroActions(entries: AxisEntry[], hero: string, grade: number, lastMark?: string) {
   const actions: HeroAction[] = hero === '107001' ? symphoriaActions(entries, grade)
     : hero === '101003' ? fireworkActions(entries)
       : hero === '199008' ? mapleActions(entries) : entries.map((row, parent) => ({ row, parent }));
@@ -42,7 +42,7 @@ export function expandHeroActions(entries: AxisEntry[], hero: string, grade: num
       if (entries[parent + 1]?.component.key === mark.key) continue;
       expanded.push({ parent, derived: '满蓄力超限', row: { component: mark, hits: row.hits, consume: {}, produce: {} } });
     }
-    return { actions: expanded, form: createFormRule(hero, grade, entries) };
+    return { actions: expanded, form: createFormRule(hero, grade, entries, lastMark) };
   }
-  return { actions, form: createFormRule(hero, grade, entries) };
+  return { actions, form: createFormRule(hero, grade, entries, lastMark) };
 }

@@ -1,10 +1,10 @@
 import type { AxisEntry } from '../../logic/axis';
 import type { FormRule, HeroAction } from '../engine/heroActions';
 import { actionOf, castSequence } from '../engine/timeline';
-import { markCost } from './marks';
+import { copiedMark, lastReceipt, markCost } from './marks';
 
 type Casts = ReturnType<typeof castSequence>;
-type RuleFactory = (grade: number, casts: Casts, entries: readonly AxisEntry[]) => FormRule;
+type RuleFactory = (grade: number, casts: Casts, entries: readonly AxisEntry[], lastMark?: string) => FormRule;
 
 function addMark(action: HeroAction, element: string, count: number) {
   const row = action.row;
@@ -243,10 +243,24 @@ const healingOverload: RuleFactory = (_, casts) => {
 const rules: Record<string, RuleFactory> = {
   '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
   '112002': healingOverload,
-  '199001': (_, casts) => ({ before(action) {
-    if (casts[action.parent].start && action.row.component.block === '19900101:2') action.signal = { kind: 'fullCharge', afterHit: 0 };
-  } }),
+  '199001': (_, casts, _entries, lastMark) => ({
+    before(action, inventory) {
+      const d = action.row.component;
+      if (casts[action.parent].start && d.block === '19900101:2') action.signal = { kind: 'fullCharge', afterHit: 0 };
+      if (d.nativeElementId !== 199001013 && d.nativeElementId !== 199001130 && d.key !== '19900122:cast') return;
+      if (Object.values(action.row.produce).some(n => n > 0)) { action.note = '使用手填的印记结果，不再额外复制。'; return; }
+      const element = copiedMark(lastMark, inventory);
+      if (element) {
+        addMark(action, element, 1);
+        action.note = `上次实际到账的是${element}印记，本次复制1枚。`;
+      } else {
+        action.note = lastMark ? '上次印记已满，随机结果未计入保证供给。' : '上次实际到账属性不明确，不预付复制。';
+        lastMark = undefined;
+      }
+    },
+    after(_, receipt) { lastMark = lastReceipt(lastMark, receipt.gained); },
+  }),
 };
-export function createFormRule(hero: string, grade: number, entries: readonly AxisEntry[]): FormRule | undefined {
-  return rules[hero]?.(grade, castSequence(entries.map(e => e.component)), entries);
+export function createFormRule(hero: string, grade: number, entries: readonly AxisEntry[], lastMark?: string): FormRule | undefined {
+  return rules[hero]?.(grade, castSequence(entries.map(e => e.component)), entries, lastMark);
 }
