@@ -49,7 +49,7 @@ export default function TrackedCard({ title, icon, index, status, onRemove, clas
       onDragEnd={dragHandle?.onDragEnd}
     >
       {dragHandle && (
-        <span className="t-grip" title="按住任意标题区域拖动调整顺序">
+        <span className="t-grip" aria-label="按住任意标题区域拖动调整顺序">
           ⠿
         </span>
       )}
@@ -57,7 +57,7 @@ export default function TrackedCard({ title, icon, index, status, onRemove, clas
       <span className="t-name">{title}</span>
       {index !== undefined && <span className="t-index">#{index}</span>}
       <span className={`t-status ${status.idle ? 'idle' : status.ok ? 'ok' : 'no'}`}>{status.label}</span>
-      <button type="button" className="t-close" onClick={onRemove} aria-label={`移除${title}`} title="移除">×</button>
+      <button type="button" className="t-close" onClick={onRemove} aria-label={`移除${title}`}>×</button>
     </CardHead>
     <div className="t-body">{children}</div>
   </Card>;

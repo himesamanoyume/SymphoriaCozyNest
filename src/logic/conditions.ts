@@ -259,13 +259,65 @@ export function detectCondition(sentence: string): ConditionDef | null {
   return null;
 }
 
+
+/**
+ * 具名叠层效果（「花舞」「积累」「威势」…）：数值写在定义句里（每层 +X），
+ * 层数却可能由别的句子获得。这里先把「这套循环能拿几层」算出来，
+ * 定义句就按这个层数计入，而不是因为定义句自己的触发没做就整条丢掉。
+ */
+export interface NamedLayerPlan {
+  layers: Map<string, number>;
+  /** 名称 → 能成立的获得来源，如「施放星鸣技或星决技 3 层」 */
+  reasons: Map<string, string>;
+}
+
+export function namedLayerCounts(text: string, input: LayerInput = {}): NamedLayerPlan {
+  const plans = new Map<string, { total: number; cap: number; from: string[] }>();
+  for (const raw of text.split(/[。；\n]/)) {
+    const sentence = raw.trim();
+    if (!sentence) continue;
+    const grants = [...sentence.matchAll(/获得\s*(\d+)\s*层「([^」]+)」/g)];
+    if (!grants.length) continue;
+    const cap = Number(/可叠加\s*(\d+)\s*层/.exec(sentence)?.[1] ?? 0);
+    const perSecond = /每秒/.test(sentence);
+    const def = detectCondition(sentence);
+    const met = !def || conditionMet(def.id, input, sentence).met;
+    for (const grant of grants) {
+      const name = grant[2];
+      const entry = plans.get(name) ?? { total: 0, cap: 0, from: [] };
+      entry.cap = Math.max(entry.cap, cap || Number(grant[1]));
+      if (met) {
+        // 「每秒获得 1 层」按上限算（叠满需要 cap 秒，轴比这长）；其余按一次获得的层数。
+        entry.total += perSecond ? entry.cap : Number(grant[1]);
+        const source = def ? `${def.label} ${perSecond ? `叠满 ${entry.cap}` : grant[1]} 层` : `${grant[1]} 层`;
+        entry.from.push(source);
+      }
+      plans.set(name, entry);
+    }
+  }
+  const layers = new Map<string, number>();
+  const reasons = new Map<string, string>();
+  for (const [name, plan] of plans) {
+    const count = Math.min(plan.cap || plan.total, plan.total);
+    if (!count) continue;
+    layers.set(name, count);
+    reasons.set(name, `${plan.from.join("、")} → ${count} 层`);
+  }
+  return { layers, reasons };
+}
+
 /** 这条描述里第一个不成立的条件；没有条件或全部成立时返回 null。 */
 export function unmetCondition(text: string, input: LayerInput = {}): { id: ConditionId; label: string; reason: string } | null {
+  const named = namedLayerCounts(text, input);
   for (const sentence of text.split(/[。；\n]/).map((s) => s.trim()).filter(Boolean)) {
     const def = detectCondition(sentence);
     if (!def) continue;
     const result = conditionMet(def.id, input, sentence);
-    if (!result.met) return { id: def.id, label: def.label, reason: result.reason };
+    if (result.met) continue;
+    // 「花舞」这类：定义句写的是每层数值，层数已由别的句子叠上 → 这条照样计入。
+    const effect = /「([^」]+)」/.exec(sentence)?.[1];
+    if (effect && (named.layers.get(effect) ?? 0) > 0) continue;
+    return { id: def.id, label: def.label, reason: result.reason };
   }
   return null;
 }

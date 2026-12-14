@@ -15,6 +15,7 @@ import { scanKit } from "../logic/conditions";
 import { estimateLayers } from "../logic/layers";
 import { parseTeamMods } from "../logic/teamSolve";
 import { unmetCondition } from "../logic/conditions";
+import { showHint } from "../ui/Hint";
 
 const SKILL_KINDS = ["普攻", "星鸣技", "星决技", "星携技", "天赋技"] as const;
 
@@ -489,10 +490,10 @@ export default function MemberCard({
                       {b.toTeam ? "对主控生效" : "自身"}
                     </span>
                     {b.blocked && (
-                      <span className="combat-label warn" title={b.blocked.reason}>未计入 · {b.blocked.label}</span>
+                      <span className="combat-label warn" onClick={(event) => showHint(b.blocked?.reason, event.currentTarget)}>未计入 · {b.blocked.label}</span>
                     )}
                     {b.layers.max > 1 && !b.blocked && (
-                      <span className="combat-label ok" title={b.layers.reason}>生效 {b.layers.layers} 层</span>
+                      <span className="combat-label ok" onClick={(event) => showHint(b.layers.reason, event.currentTarget)}>生效 {b.layers.layers} 层</span>
                     )}
                   </>}
                 />

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { AxisGroup, AxisLedgerRow } from "../logic/axis";
 import { axisShareParts, type AxisShareDimension, type AxisShareEntry } from "../logic/axisShare";
+import { showHint } from "../ui/Hint";
 
 const DIMENSIONS: { id: AxisShareDimension; label: string }[] = [
   { id: "group", label: "伤害组" },
@@ -81,7 +82,7 @@ export default function AxisShareSummary({ entries, rows, groups }: Props) {
                 ...(part.color ? { background: part.color } : {}),
                 ...(sameAsPrevious ? { boxShadow: "inset 1px 0 0 var(--card)" } : {}),
               }}
-              title={`${part.label} · ${pct(part.share)} · ${Math.round(part.damage).toLocaleString("zh-CN")}`}
+              onClick={(event) => showHint(`${part.label} · ${pct(part.share)} · ${Math.round(part.damage).toLocaleString("zh-CN")}`, event.currentTarget)}
             />
           );
         })}
@@ -93,7 +94,7 @@ export default function AxisShareSummary({ entries, rows, groups }: Props) {
               className={`axis-share-dot ${part.tone ? `skill-text-${part.tone}` : ""}`}
               style={part.color ? { background: part.color } : undefined}
             />
-            <span className="axis-share-label" title={part.label}>{part.label}</span>
+            <span className="axis-share-label" onClick={(event) => showHint(`${part.label} · ${pct(part.share)}`, event.currentTarget)}>{part.label}</span>
             <b>{pct(part.share)}</b>
             <small>{Math.round(part.damage).toLocaleString("zh-CN")}</small>
           </li>

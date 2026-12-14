@@ -2,11 +2,13 @@ import { NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { useWorld } from "./store";
 import { APP_VERSION } from "./version";
 import Combobox from "./components/Combobox";
+import Hint from "./ui/Hint";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { useStoreValue } from "./stores/persist";
 import { themeStore } from "./stores/theme";
 import { useDismiss } from "./hooks/useDismiss";
 import { ConfirmHost, Toaster } from "./ui/feedback";
+import { TipHost } from "./ui/Tip";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const Overview = lazy(() => import("./pages/Overview"));
@@ -77,8 +79,8 @@ export default function App() {
         </nav>
 
         <div className="topbar-tools">
-          <div className="world" title="资质上界按世界等级累增：世界 4–7 同档 +18；可点右侧齿轮调整">
-            <span className="world-label">世界</span>
+          <div className="world">
+            <Hint className="world-label" text="资质上界按世界等级累增：世界 4–7 同档 +18；可点右侧齿轮调整">世界</Hint>
             <Combobox
               className="world-combo"
               compact
@@ -96,7 +98,6 @@ export default function App() {
                 className="world-cfg-btn"
                 aria-label="调整世界等级资质加成"
                 aria-expanded={cfgOpen}
-                title="调整世界等级资质加成"
                 onClick={() => setCfgOpen((open) => !open)}
               >
                 ⚙
@@ -123,7 +124,7 @@ export default function App() {
             type="button"
             className="icon-btn"
             onClick={() => setTheme(theme === "light" ? "dark" : "light")}
-            title="切换主题"
+            aria-label="切换主题"
           >
             {theme === "light" ? "☾" : "☀"}
           </button>
@@ -160,6 +161,7 @@ export default function App() {
       </footer>
 
       <Toaster />
+      <TipHost />
       <ConfirmHost />
     </div>
   );

@@ -47,7 +47,7 @@ export function Toaster() {
           variant="ghost"
           className={`feedback-toast tone-${item.tone}`}
           onClick={() => dismissToast(item.id)}
-          title="点击关闭"
+          aria-label="关闭提示"
         >
           {item.message}
         </Button>

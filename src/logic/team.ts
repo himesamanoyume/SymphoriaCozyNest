@@ -5,7 +5,7 @@ import { petExtraEffects, petSkillEffects } from './petEffects';
 import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { CATEGORY_ATTR, type TeamMods } from './damage';
 import { selectedSkillLevel } from './loadout';
-import { detectCondition, conditionMet, scanKit } from './conditions';
+import { conditionMet, detectCondition, namedLayerCounts, scanKit } from './conditions';
 import { DATA_VERSIONS, dataUrl, fetchJSON } from '../data/client';
 
 export interface PetFactor {
@@ -310,6 +310,8 @@ export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attr
     if (id && value) attributes[id] = (attributes[id] || 0) + value;
   };
 
+  // 具名叠层（花舞/积累/威势…）：层数可能写在别的句子里，先合起来算。
+  const named = namedLayerCounts(text, layers);
   for (const raw of text.split(/[。；\n]/)) {
     const s = raw.trim();
     if (!s) continue;
@@ -317,16 +319,29 @@ export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attr
     if (/全队|友方全体|队友|队伍/.test(s)) continue;
     // 「奇波搭档」「受治疗角色」只作用于别人，不算到携带者身上。
     if (/奇波搭档|奇波造成|受治疗角色/.test(s)) continue;
-    const condition = detectCondition(s);
-    if (condition) {
-      const met = conditionMet(condition.id, layers, s);
-      if (!met.met) {
-        blocked.push({ label: condition.label, reason: met.reason });
+    const namedName = /「([^」]+)」/.exec(s)?.[1];
+    // 定义句：写着「每层 +X」和可叠加层数 → 按整套文字里实际拿到的层数算。
+    const namedDef = Boolean(namedName) && /(?:可叠加|至多可叠加)\s*\d+\s*层/.test(s) && /提高\s*[\d.]+\s*%/.test(s);
+    const namedCount = namedDef && namedName ? (named.layers.get(namedName) ?? 0) : 0;
+    if (namedDef) {
+      if (!namedCount) {
+        blocked.push({ label: `「${namedName}」层数`, reason: `这套循环拿不到「${namedName}」层数` });
         continue;
+      }
+    } else {
+      const condition = detectCondition(s);
+      if (condition) {
+        const met = conditionMet(condition.id, layers, s);
+        if (!met.met) {
+          blocked.push({ label: condition.label, reason: met.reason });
+          continue;
+        }
       }
     }
 
-    const n = estimateLayers(s, { ...layers, grant: Math.max(layers.grant ?? 1, grantIn(text)) }).layers;
+    const n = namedDef
+      ? namedCount
+      : estimateLayers(s, { ...layers, grant: Math.max(layers.grant ?? 1, grantIn(text)) }).layers;
     if (!n) continue;
     const scaled = (x: number) => x * n;
 

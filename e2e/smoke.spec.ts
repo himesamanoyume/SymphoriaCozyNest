@@ -728,9 +728,9 @@ test("专有名词吐司只在文字上触发，旁边空白不弹", async ({ pa
   await page.mouse.move(b.x + b.width - 10, b.y + b.height / 2);
   await expect.poll(visibleTip, { timeout: 2_000 }).toBe(0);
 
-  // 下拉的原生提示也只挂在文字上
+  // 下拉也不再挂原生 title：说明统一走吐司。
   expect(await page.locator(".cbx-display").first().getAttribute("title")).toBeNull();
-  expect(await page.locator(".cbx-label-text").first().getAttribute("title")).not.toBeNull();
+  expect(await page.locator(".cbx-label-text").first().getAttribute("title")).toBeNull();
 });
 
 test("输出轴结算：行高统一，印记变化用图标写在左下角", async ({ page }) => {

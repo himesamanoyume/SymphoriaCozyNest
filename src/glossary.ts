@@ -83,7 +83,7 @@ export function matchGlossary(text: string, offset: number): GlossaryMatch | nul
   return best;
 }
 
-const SKIP_SELECTOR = ".term, .term-tip, .auto-term-tip, .cbx, input, textarea, select, script, style, [contenteditable='true']";
+const SKIP_SELECTOR = ".term, .term-tip, .auto-term-tip, .hint-tip, .cbx, input, textarea, select, script, style, [contenteditable='true']";
 
 type CaretDocument = Document & {
   caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;

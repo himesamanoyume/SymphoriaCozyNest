@@ -1,5 +1,6 @@
 import type { DragEvent, MouseEvent, PointerEvent } from "react";
 import AxisMarkEditor from "./AxisMarkEditor";
+import Hint from "../ui/Hint";
 import type { AxisSegmentState } from "../logic/axis";
 import type { DamageComponent, ParsedSkill } from "../logic/skills";
 
@@ -77,10 +78,10 @@ export default function AxisSegmentRow({
         <b>{found.skill.title} · {found.component.name}</b>
         <span className="muted">{found.component.ratio}% · {typeLabel} · {found.component.element}</span>
       </div>
-      <button type="button" className="axis-tab-close" aria-label="删除伤害段" title="删除伤害段" onClick={handlers.onClose}>×</button>
+      <button type="button" className="axis-tab-close" aria-label="删除伤害段" onClick={handlers.onClose}>×</button>
       <div className="axis-seg-marks">
-        <label className="axis-seg-hits" title="这一段同时对几名敌人造成伤害：范围伤害填敌人数，伤害按这个倍数累计（1–20）">
-          命中
+        <label className="axis-seg-hits">
+          <Hint text="这一段同时对几名敌人造成伤害：范围伤害填敌人数，伤害按这个倍数累计（1–20）">命中</Hint>
           <input
             type="number"
             min={1}

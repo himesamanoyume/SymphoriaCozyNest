@@ -46,6 +46,7 @@ import MemberCard from "../components/MemberCard";
 import HeroGradesPanel from "../components/HeroGradesPanel";
 import AxisResultList from "../components/AxisResultList";
 import { BATTLE_STATES, type BattleState } from "../logic/conditions";
+import { showHint } from "../ui/Hint";
 import { evaluatePetTechnique } from "../logic/petOutput";
 import { axisCastLayers } from "../logic/team";
 import DamageSteps from "../components/DamageSteps";
@@ -759,8 +760,12 @@ export default function Builds() {
                 type="button"
                 className={`pill-toggle${target.broken ? " on" : ""}`}
                 aria-pressed={target.broken ?? false}
-                title="点亮：按敌人全程处于破架势计算（吃 221/234，伤害上限，并让「破坏架势后」类增益成立）；不点亮：完全不算破架势。客户端只给了架势条长度、没有每段削韧值，中间状态算不出来。"
-                onClick={() => setTarget((t) => ({ ...t, broken: !(t.broken ?? false) }))}
+                aria-label="全程破架势：按敌人全程处于破架势计算，吃 221/234 与伤害上限，并让「破坏架势后」类增益成立"
+                onClick={(event) => {
+                  const next = !(target.broken ?? false);
+                  setTarget((t) => ({ ...t, broken: next }));
+                  if (next) showHint("全程破架势：按敌人全程处于破架势计算（吃 221/234、伤害上限，并让「破坏架势后」类增益成立）。客户端只给了架势条长度、没有每段削韧值，中间状态算不出来。", event.currentTarget);
+                }}
               >
                 全程破架势
               </button>
@@ -770,8 +775,12 @@ export default function Builds() {
                   type="button"
                   className={`pill-toggle${battleStates[state.id] ? " on" : ""}`}
                   aria-pressed={battleStates[state.id] ?? false}
-                  title={state.title}
-                  onClick={() => setBattleStates((prev) => ({ ...prev, [state.id]: !prev[state.id] }))}
+                  aria-label={state.title}
+                  onClick={(event) => {
+                    const next = !battleStates[state.id];
+                    setBattleStates((prev) => ({ ...prev, [state.id]: next }));
+                    if (next) showHint(state.title, event.currentTarget);
+                  }}
                 >
                   {state.label}
                 </button>
@@ -785,11 +794,13 @@ export default function Builds() {
                 <span>防御 {Math.round(enemyDef)}</span>
                 {enemyBreakInfo && (
                   <span
-                    title={
+                    role="note"
+                    onClick={(event) => showHint(
                       enemyBreakInfo.canBreak && enemyBreakInfo.break > 0
                         ? `架势条 ${enemyBreakInfo.break}（本地 TDEnemyTable）。只有条长，没有每段削韧值，所以不算「几刀破一次」`
-                        : "这只敌人不能破架势（本地 TDEnemyTable）"
-                    }
+                        : "这只敌人不能破架势（本地 TDEnemyTable）",
+                      event.currentTarget,
+                    )}
                   >
                     架势 {enemyBreakInfo.canBreak && enemyBreakInfo.break > 0 ? enemyBreakInfo.break : "不可破"}
                   </span>
@@ -805,7 +816,6 @@ export default function Builds() {
                           type="button"
                           className={enemyLevel === w.lv ? "on" : ""}
                           onClick={() => setEnemyLevel(w.lv)}
-                          title={`世界等级 ${w.wl}`}
                         >
                           W{w.wl}·{w.lv}
                         </button>
@@ -1123,7 +1133,7 @@ export default function Builds() {
                     </span>
                     <span className="axis-result-damage">{Math.round(technique.total).toLocaleString("zh-CN")}</span>
                     <span className="axis-result-marks">
-                      <span className="axis-result-held" title="奇波特技不占用轴里的印记">
+                      <span className="axis-result-held" role="note" onClick={(event) => showHint("奇波特技不占用轴里的印记", event.currentTarget)}>
                         <span className="axis-result-held-label">持有</span>
                         <span className="axis-result-held-empty">—</span>
                       </span>
@@ -1180,7 +1190,7 @@ export default function Builds() {
                           <span
                             key={change.element}
                             className={`mark-chip axis-mark-chip ${spend ? "spend" : "gain"}`}
-                            title={`${change.element}印记 ${change.from} → ${change.to}`}
+                            onClick={(event) => showHint(`${change.element}印记 ${change.from} → ${change.to}`, event.currentTarget)}
                           >
                             {MARK_ICON[change.element] && (
                               <img className="mark-icon" src={MARK_ICON[change.element]} alt="" loading="lazy" />
@@ -1194,14 +1204,14 @@ export default function Builds() {
                         const element = failure.charAt(0);
                         const amount = failure.split(/\s+/).pop() ?? failure;
                         return (
-                          <span key={failure} className="mark-chip axis-mark-chip lack" title={`${failure}`}>
+                          <span key={failure} className="mark-chip axis-mark-chip lack" onClick={(event) => showHint(failure, event.currentTarget)}>
                             {MARK_ICON[element] && <img className="mark-icon" src={MARK_ICON[element]} alt="" loading="lazy" />}
                             {element} <b>缺 {amount}</b>
                           </span>
                         );
                       })}
                       {/* 结算后的当前持有量：轴按顺序记账，这就是下一段能用的库存。 */}
-                      <span className="axis-result-held" title="这一段结算后当前持有的印记">
+                      <span className="axis-result-held" role="note" onClick={(event) => showHint("这一段结算后当前持有的印记", event.currentTarget)}>
                         <span className="axis-result-held-label">持有</span>
                         {held.length ? held.map(([element, count]) => (
                           <span key={element} className="axis-held-chip">

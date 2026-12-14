@@ -16,6 +16,7 @@ import { estimateLayers } from '../logic/layers';
 import { appliesTo, layersFromCasts, parseBuffText, petTechniqueCasts, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
 import { parseTeamMods } from '../logic/teamSolve';
 import { unmetCondition } from '../logic/conditions';
+import { showHint } from '../ui/Hint';
 import { NumberField } from '../ui/NumberField';
 import type { DamageComponent } from '../logic/skills';
 
@@ -174,15 +175,16 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                   {attrIcon(axis.id) && <img className="attr-icon" src={attrIcon(axis.id)!} alt="" loading="lazy" />}
                   {axis.name}
                 </span>
-                <b className="pet-six-value" title="所选因子给这一维加了多少">
+                <b className="pet-six-value" role="note" onClick={(event) => showHint("所选因子给这一维加了多少", event.currentTarget)}>
                   {value === 0 ? "—" : `${value > 0 ? "+" : ""}${fmtAxisValue(axis.id, value)}`}
                 </b>
-                <label title="潜能 1–9：抬高该维的基础倍率（第 7 档 = S，140%）；百分比类因子按潜能后的基础换算">
+                <label aria-label="潜能 1–9：抬高该维的基础倍率（第 7 档 = S，140%）；百分比类因子按潜能后的基础换算">
                   <input
                     aria-label={`${axis.name}潜能等级`}
                     type="number" min={1} max={9}
                     value={current.potentials[axis.id] ?? DEFAULT_POTENTIAL_RANK}
                     onChange={(e) => onBuild({ ...current, potentials: { ...current.potentials, [axis.id]: Math.max(1, Math.min(9, Number(e.target.value) || 1)) } })}
+                    onFocus={(event) => showHint("潜能 1–9：抬高该维的基础倍率（第 7 档 = S，140%）；百分比类因子按潜能后的基础换算", event.currentTarget)}
                   />
                 </label>
               </div>
@@ -217,7 +219,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                 <span className="combat-label">固有特性</span>
                 <span
                   className={`combat-label ${status === '对主控生效' ? 'ok' : status.includes('未计入') ? 'warn' : ''}`}
-                  title={unmetCondition(t.body, petLayers)?.reason}
+                  onClick={(event) => showHint(unmetCondition(t.body, petLayers)?.reason ?? status, event.currentTarget)}
                 >{status}</span>
               </>}
             />;
@@ -233,7 +235,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                 {s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
                 {/本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
                 {profile.marks.filter(m => m.skillId === s.id && m.levels.includes(s.descriptions[0]?.length ?? 0)).map((m, i) => (
-                  <span key={`${m.element}:${i}`} className="mark-chip">
+                  <span key={`${m.element}:${i}`} className="mark-chip" onClick={(event) => showHint(`${m.action}${m.element}印记 ×${m.count}`, event.currentTarget)}>
                     {MARK_ICON[m.element] && <img className="mark-icon" src={MARK_ICON[m.element]} alt="" />}
                     {m.action}{m.element}印记 <b>×{m.count}</b>
                   </span>
@@ -251,7 +253,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                 <span className="combat-label">因子</span>
                 {buffs.some(b => b.title === `因子 · ${f.name}`) && <span className="combat-label ok">对主控生效</span>}
                 {stack.max > 1 && (
-                  <span className="combat-label ok" title={stack.reason}>
+                  <span className="combat-label ok" onClick={(event) => showHint(stack.reason, event.currentTarget)}>
                     生效 {stack.layers} 层
                   </span>
                 )}

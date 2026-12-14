@@ -200,7 +200,7 @@ export default function Combobox({
           )}
           {/* 悬停提示只挂在文字上：整块按钮都挂 title 会让指针路过空白处也弹原生提示。 */}
           <span className="cbx-label">
-            <span className="cbx-label-text" title={selected?.label ?? placeholder}>
+            <span className="cbx-label-text">
               {selected?.label ?? placeholder}
             </span>
           </span>

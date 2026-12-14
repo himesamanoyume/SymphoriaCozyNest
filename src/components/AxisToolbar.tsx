@@ -47,7 +47,7 @@ export default function AxisToolbar({ segmentCount, presets, onSavePreset, onLoa
           type="button"
           className="axis-mini axis-preset-save-open"
           disabled={!segmentCount || !onSavePreset}
-          title="把当前输出轴的段与组存成一个预设，之后可以一键读回"
+          aria-label="把当前输出轴的段与组存成一个预设，之后可以一键读回"
           onClick={() => setSaving(true)}
         >
           保存轴预设

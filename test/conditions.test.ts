@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { conditionMet, detectCondition, scanKit, unmetCondition } from "../src/logic/conditions";
+import { conditionMet, detectCondition, namedLayerCounts, scanKit, unmetCondition } from "../src/logic/conditions";
 import { estimateLayers } from "../src/logic/layers";
 import { soulTeamContribution, soulSkillText, type SoulessenceData } from "../src/logic/soulessence";
-import { layersFromCasts, parseBuffText, petTechniqueCasts, teammateCasts, type HeroSkillsMap, type PetSkillsMap } from "../src/logic/team";
+import { layersFromCasts, parseBuffText, parseSelfBuffText, petTechniqueCasts, teammateCasts, type HeroSkillsMap, type PetSkillsMap } from "../src/logic/team";
 import { computeStats } from "../src/logic/stats";
 
 const read = <T,>(name: string): T => JSON.parse(readFileSync(`public/data/${name}.json`, "utf8"));
@@ -77,4 +77,18 @@ it("忒拉拉定弦 1 的生命值门槛文字跟着开关给攻击力", () => {
   const on = computeStats(data as never, hero as never, sel, [], undefined, undefined, { highHp: true })
     .bundles.filter((b) => b.name.includes("定弦 1"));
   expect(on[0]?.attributes["1001"]).toBe(1200);
+});
+
+it("具名叠层：花舞由星鸣/星决给 3 层，不因定义句写的是普攻而丢掉", () => {
+  const item = Object.values(souls.items).find((entry) => entry.skill?.title === "花之舞")!;
+  const text = soulSkillText(item, 5);
+  const layers = { castsByKind: { 星鸣技: 1, 星决技: 1 }, casts: 2 };
+  expect([...namedLayerCounts(text, layers).layers]).toEqual([["花舞", 3]]);
+  const self = parseSelfBuffText(text, layers);
+  expect(self.attributes["231"]).toBe(3900);
+  expect(self.attributes["1229"]).toBe(4000);
+  expect(self.blocked).toEqual([]);
+  expect(unmetCondition(text, layers)).toBe(null);
+  // 这套循环连普攻都没有、也不放星鸣/星决时，才整条不计入。
+  expect(unmetCondition(text, { castsByKind: {} })?.label).toBe("施放普攻");
 });

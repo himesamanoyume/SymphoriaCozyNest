@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFloatingMenu } from './useFloatingMenu';
 import { useDismiss } from '../hooks/useDismiss';
-import { factorFamily, type FactorDef } from '../logic/petBuild';
+import type { FactorDef } from '../logic/petBuild';
 
 const stars = (rarity: number) => Math.max(1, Math.min(4, rarity - 2));
 export const factorRarity = (rarity: number) =>
@@ -18,7 +18,7 @@ export function FactorIcon({ factor }: { factor: FactorDef | null }) {
   const count = stars(factor.rarity);
   const size = starSize(count);
   return (
-    <span className={`fx-icon r${factor.rarity}`} title={factorRarity(factor.rarity)}>
+    <span className={`fx-icon r${factor.rarity}`} aria-label={factorRarity(factor.rarity)}>
       <span className="fx-stars" aria-hidden>
         {Array.from({ length: count }, (_, i) => (
           <svg key={i} viewBox="0 0 10 10" width={size} height={size}>
@@ -81,7 +81,7 @@ export default function FactorSelect({ value, factors, onChange, placeholder, ca
 
   return (
     <div className="fx-select" ref={ref}>
-      <button type="button" className={`fx-tile ${open ? "is-open" : ""}`} onClick={() => { setOpen((v) => !v); setQuery(''); }} title={title ?? selected?.description}>
+      <button type="button" className={`fx-tile ${open ? "is-open" : ""}`} onClick={() => { setOpen((v) => !v); setQuery(''); }} aria-label={title ?? "选择因子"}>
         <FactorIcon factor={selected} />
         <span className="fx-name">{selected?.name ?? placeholder}</span>
         <span className="fx-caret">▾</span>
@@ -101,7 +101,6 @@ export default function FactorSelect({ value, factors, onChange, placeholder, ca
                 type="button"
                 className={`fx-option ${f.id === value ? "is-selected" : ""}`}
                 onClick={() => { onChange(f.id); setOpen(false); }}
-                title={factorFamily(f)}
               >
                 <FactorIcon factor={f} />
                 <span className="fx-option-text">

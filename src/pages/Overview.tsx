@@ -54,7 +54,7 @@ export default function Overview({ world }: Props) {
                     <button
                       type="button"
                       className="card-where-item"
-                      title="加入精灵笔记，记录这个设施的培养进度"
+                      aria-label={`把「${name}」加入精灵笔记`}
                       onClick={() => { void addFacility(id); }}
                     >
                       {name}

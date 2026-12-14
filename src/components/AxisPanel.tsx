@@ -896,7 +896,6 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
           )}
           <div className={`axis-group-head ${overGroup === group.id && !overGroupPos ? 'is-over' : ''}`}
             draggable
-            title="右键编辑组；拖动整组调整顺序"
             onContextMenu={e => {
               e.preventDefault();
               e.stopPropagation();
@@ -972,14 +971,15 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
               if (dragIds.length) { joinGroup(dragIds, group.id); setDragIds([]); setSelected(new Set()); setOverGroup(null); }
             }}
           >
-            <button type="button" className="axis-group-pill" title="点击折叠或展开；按住拖动可整组换位"
+            <button type="button" className="axis-group-pill"
+              aria-label="点击折叠或展开；按住拖动可整组换位"
               aria-expanded={!isCollapsed}
               onClick={() => setCollapsed(prev => { const next = new Set(prev); if (next.has(group.id)) next.delete(group.id); else next.add(group.id); return next; })}>
               <span className="axis-group-caret" aria-hidden="true">{isCollapsed ? '▶' : '▼'}</span>
               <span>{group.name}</span>
               <small>{run.items.length}</small>
             </button>
-            <Term tip={group.description || '暂无说明'}><span className="axis-help" aria-label="伤害组说明">?</span></Term>
+            <Term tip={`${group.description || '暂无说明'}；右键编辑组、拖动整组调整顺序`}><span className="axis-help" aria-label="伤害组说明">?</span></Term>
             <span className="axis-group-actions">
               <button type="button" className="axis-mini" aria-label="编辑伤害组"
                 onClick={e => {
