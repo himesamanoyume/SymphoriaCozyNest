@@ -76,7 +76,7 @@ function define(program: EffectProgram, source: AxisSource) {
     case '1005': case '1900780': {
       const low = key === '1005';
       triggers.push({ id: key, on: low ? { kind: 'lowHp', actor: 'main' } : { kind: 'cast', action: '星携技', actor: 'main' },
-        limit: low ? { cooldown: 20 } : undefined, actions: [{ emit: { kind: 'shield', target: 'main' } }] });
+        limit: low ? { cooldown: 20 } : undefined, actions: [{ emit: { kind: 'shield', skill: key, target: low ? 'main' : 'party' } }] });
       break;
     }
     case '19998209': case '19998211': {

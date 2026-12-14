@@ -51,6 +51,20 @@ test('枫糖切换后只追加主控本体连击，卸下定弦后恢复，分�
   await expect(rows).toHaveCount(3);
 });
 
+test('卡塔露离场盾展示来源、单次盾量和继承假设，不向轴插入攻击', async ({ page }) => {
+  const share = { ...corrected, segments: corrected.segments.slice(2, 5) };
+  await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
+  await page.goto('/builds');
+  const ally = page.locator('.build-right .member-card:not(.active):not(.pet-build-card)').first();
+  await ally.locator('.member-hero .cbx-display').click();
+  await page.getByRole('option', { name: /卡塔露/ }).click();
+  await page.getByText('角色与装备护盾', { exact: true }).click();
+  const tip = page.locator('.term-tip:not([hidden])');
+  await expect(tip).toContainText('卡塔露：星决独立盾，持续24秒，离场后交给主控，不算新获得');
+  await expect(tip).toContainText(/获得 \d+ 点/);
+  await expect(page.locator('.axis-result-row')).toHaveCount(3);
+});
+
 test('已施放星决但没有风印记时报告库存不足，不误报缺少动作前置', async ({ page }) => {
   const share = { ...corrected, segments: corrected.segments.slice(12, 16) };
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);

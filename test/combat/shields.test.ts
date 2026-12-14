@@ -4,7 +4,10 @@ import { actionOf } from '../../src/combat/engine/casts';
 import { teamReplay } from '../../src/combat/replayTeam';
 import { inheritedShield, shieldAmount } from '../../src/combat/rules/katalu';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
-import type { TeamMemberState } from '../../src/logic/teamSolve';
+import { computeStats } from '../../src/logic/stats';
+import { timelineCache } from '../../src/combat/engine/timeline';
+import { mainLedger } from '../../src/combat/engine/axisFacts';
+import { solveTeam, type TeamMemberState } from '../../src/logic/teamSolve';
 import { data, heroes, bundle, read, entries } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';
 
@@ -46,10 +49,78 @@ it('星携触发的灵子全队盾不能替代卡塔露技能盾，也不能解�
   const mark = components.find(d => d.key === '10800512:mark:地')!;
   const r = teamReplay({ ...base, axis: [{ ...body('108005086'), component: leave, produce: { 地: 1 } },
     body('108005129'), { ...body('108005129'), component: mark }] })([actor(hero.id, 6, '10216')]);
+  expect(r.shields).toMatchObject([{ row: 1, kind: '1900780', targets: [0], amount: Math.round(r.stats.totals['5'] * 0.13) }]);
   expect(r.axisResult.rows.at(-1)?.blocked).toContain('需要卡塔露技能护盾');
   expect(r.axisResult.paid).toEqual({});
   expect(r.axisResult.rows.every(x => !x.shield)).toBe(true);
   expect(r.axisResult.final!.panel).toMatchObject({ 21: 0, 22: 0, 222: 0 });
+});
+
+const cub = (result: ReturnType<ReturnType<typeof teamReplay>>) => result.axisResult.final!.bonuses.filter(b => b.sourceId === '1900740');
+const leave = actor('102001', 0, '10216'), enter = actor('111001', 0, '10216');
+const carrier = actor('107002', 0, '10170');
+const basic = body('108005086');
+
+it('耕种之时按来源生命逐星授予；离场交接先后改变攀高的幼崽，不能复用同库存时间线', () => {
+  const main = actor(hero.id, 0, '10170');
+  const axis = [basic, body('108005102')], ledger = mainLedger(axis, {}, main.heroId, 0), cache = timelineCache();
+  expect(axis.map(r => r.component.basis)).toEqual(['DEF', 'ATK']);
+  for (const [i, ratio] of [650, 810, 980, 1140, 1300].entries()) {
+    const source = { ...leave, soul: { ...leave.soul!, star: i + 1 } };
+    const hp = computeStats(data, data.heroes.find(h => h.id === source.heroId)!, { ...source, favorability: 1 }, [], base.soulData).totals['5'];
+    const replay = (leaveShield: 'before' | 'after') => teamReplay({ ...base, axis, mainIndex: 1, preparation: { leaveShield } })([source, main]);
+    const before = replay('before'), after = replay('after');
+    expect(before.shields).toMatchObject([{ row: 0, kind: '1900780', source: 0, active: 0, targets: [0, 1], amount: Math.round(hp * ratio / 10000) }]);
+    expect(after.shields[0]).toMatchObject({ source: 0, active: 1, amount: before.shields[0].amount });
+    expect(cub(before)).toHaveLength(0);
+    expect(cub(after)).toMatchObject([{ attributes: { 1001: 2000 } }]);
+    expect(after.axisResult.rows[0].damage).toBe(before.axisResult.rows[0].damage);
+    expect(after.axisResult.rows[1].damage).toBeGreaterThan(before.axisResult.rows[1].damage);
+    expect([before, after, before].map(r => cache(ledger, r.stats, {}).final.bonuses.some(b => b.sourceId === '1900740'))).toEqual([false, true, false]);
+  }
+});
+
+it('全队盾只触发当时在场的合职业携带者，先后站位不可互借，入场星携不交给下一位', () => {
+  const replay = teamReplay({ ...base, axis: [basic] });
+  const main = actor(hero.id, 0);
+  const first = replay([main, leave, carrier]);
+  expect(first.shields).toMatchObject([{ source: 1, active: 2, targets: [0, 1, 2] }]);
+  expect(cub(first)).toMatchObject([{ member: 2, attributes: { 1001: 2000 } }]);
+  expect(cub(replay([main, carrier, leave]))).toHaveLength(0);
+  expect(cub(replay([main, enter, carrier]))).toHaveLength(0);
+  expect(cub(replay([main, leave, actor('111001', 0, '10170')]))).toHaveLength(0);
+  expect(cub(replay([actor(hero.id, 0, '10170'), leave, actor('107002', 0)]))).toHaveLength(0);
+  expect(cub(replay([actor(hero.id, 0, '10170'), enter]))).toHaveLength(0);
+});
+
+it('莉莉先离场把盾交给米砂，反向站位不能借用；批量搜索两种顺序均与完整回放一致', async () => {
+  const main = data.heroes.find(h => h.id === '107001')!;
+  const axis = [entries(corrected)[2]];
+  const input = { ...base, hero: main, axis, mainIndex: 1, data: { ...data, equipment: [],
+    heroes: data.heroes.filter(h => [main.id, leave.heroId, carrier.heroId].includes(h.id)) },
+    soulData: { ...base.soulData, items: { 10170: base.soulData.items['10170'], 10216: base.soulData.items['10216'] } } };
+  const result = await solveTeam({ ...input, level: 100, grade: 0, component: axis[0].component, onlyMatched: false,
+    target: DEFAULT_TARGET, backend: 'cpu', passes: 1, beamWidth: 1 });
+  const replay = teamReplay(input);
+  expect(result.search.jointTrials).toBe(54);
+  expect(result.search.lineups).toHaveLength(2);
+  expect(result.team.map(m => m.heroId)).toEqual([leave.heroId, main.id, carrier.heroId]);
+  expect(cub(replay(result.team))).toMatchObject([{ member: 2, attributes: { 1001: 2000 } }]);
+  for (const r of result.solutions) expect(replay(r.team).score).toBe(r.score);
+});
+
+it('生息低生命首次获盾才触发灵子，遇到星决刷新不重复加攻，未达词条门槛不产生盾', () => {
+  const main = actor(hero.id, 2, '10170');
+  const equip = (id: string) => ({ id, star: 6, level: 1, quality: 1 });
+  main.equipment = [null, null, null, equip('1466911'), equip('1467711')];
+  const replay = (lowHp: boolean) => teamReplay({ ...base, battle: { lowHp }, axis: [basic, body('108005152')] })([main]);
+  const r = replay(true);
+  expect(r.shields).toMatchObject([{ kind: '1005', amount: Math.round(r.stats.totals['5'] * 0.1) }, { kind: 'ultimate' }]);
+  expect(r.axisResult.rows[0].snapshot!.panel['21']).toBe(0);
+  expect(cub(r)).toMatchObject([{ stacks: 1, attributes: { 1001: 2000 } }]);
+  expect(replay(false).shields.map(s => s.kind)).toEqual(['ultimate']);
+  main.equipment[3] = null;
+  expect(replay(true).shields.map(s => s.kind)).toEqual(['ultimate']);
 });
 
 it('队友星决先于离场才继承，持盾增益按定弦生效，不触发接手者的在场获盾灵子', () => {

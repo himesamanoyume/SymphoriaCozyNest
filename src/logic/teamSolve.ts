@@ -699,6 +699,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     const prior = main.pet && priorTechnique(builds?.pets[main.pet]?.traits ?? [], allies, priorSkills);
     const supply = { mark: Object.values(allies).some(n => n > 0), thunder: allies['雷'] > 0, ailment: priorSkills.some(id => petAilmentIds.has(id)) };
     for (const plan of plans) {
+      if (policy.leaveShield) plan.leaveShield = policy.leaveShield;
       if (prior) plan.petPrior = prior;
       if (main.pet && (supply.mark || supply.ailment)) plan.petSupply = supply;
     }

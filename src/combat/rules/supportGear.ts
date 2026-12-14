@@ -12,8 +12,16 @@ export const supportGearIds = new Set([
   '1900960', '1900780', '1901160', '1901060', '1901080', '1901090', '1901280', '1901040',
 ]);
 export interface ActiveBonus { effect: Bonus; count: number }
+export interface PartyShield {
+  source: number;
+  level: number;
+  active: number | 'main';
+  phase: 'leave' | 'enter';
+  step: number;
+}
 export interface PreparedGear {
   key: string;
+  shields?: PartyShield[];
   active: ActiveBonus[];
   shared?: AxisSource;
   gained: string[];
@@ -33,8 +41,13 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     if (step.derived) for (const el of Object.keys(step.derived.gained)) gained.add(el);
   }
   let shared: AxisSource | undefined;
-  for (const [member, gear] of sources.entries()) {
-    if (!gear.length) continue;
+  // 局部重放也必须遵循真实出场顺序。全队盾每人各得一份，但只向到账时的在场者转发触发事件。
+  let shields: PartyShield[] | undefined;
+  const order = sources.some(gear => gear.some(s => s.id === '1900780'))
+    ? new Set([...steps.map(s => s.member), ...sources.keys()]) : sources.keys();
+  for (const member of order) {
+    const gear = sources[member];
+    if (!gear?.length) continue;
     // 「热火朝天」没有在场限制：奇波与队友阶段已获得的种类延续到主控，新增种类继续触发。
     const heat = gear.find(s => s.id === '1900790');
     if (heat && (!shared || heat.level > shared.level)) shared = heat;
@@ -43,6 +56,9 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     const battle = createBattle(program.triggers);
     // 规则在携带者的局部视角下运行，main 指该携带者；仅导出全队或受治疗者的部分。
     const actor = 'main';
+    for (const shield of shields ?? []) if (shield.active === member) {
+      battle.dispatch({ kind: 'shield', actor: 'party', skill: '1900780', target: actor });
+    }
     let cast = 0;
     for (const step of steps) {
       if (step.member !== member) continue;
@@ -64,7 +80,13 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       const target = action.kind === '星携技' ? (action.text.includes('离场时触发') ? 'leave' : 'enter') : undefined;
       for (let i = 0; i < action.times; i++) {
         const event = { actor, cast: ++cast, action: action.kind, inventory: step.before };
-        battle.dispatch({ ...event, kind: 'cast', target });
+        const events = battle.dispatch({ ...event, kind: 'cast', target });
+        if (target && events.some(e => e.kind === 'shield' && e.skill === '1900780')) {
+          const index = steps.indexOf(step), next = steps[index + 1]?.member ?? 'main';
+          const recipient = target === 'leave' && plan.leaveShield !== 'before' ? next : member;
+          (shields ??= []).push({ source: member, level: gear.find(s => s.id === '1900780')!.level,
+            phase: target, active: recipient, step: index });
+        }
         const healCount = step.extension === 'lightHeavy' ? 1 : supportHealCount(skill);
         for (let heal = 0; heal < healCount; heal++) {
           battle.dispatch({ ...event, skill, kind: 'heal', target: actor });
@@ -104,8 +126,8 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     }
   }
   const key = JSON.stringify([active.map(({ effect, count }) => [effect.status, effect.source.level, effect.source.label, count]),
-    shared?.label, [...gained], [...uncertain]]);
-  return { key, active, shared, gained: [...gained], uncertain: [...uncertain] };
+    shared?.label, [...gained], [...uncertain], shields?.some(s => s.active === 'main') || false]);
+  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields };
 }
 
 /** 同一状态跨携带者暂取已触发的最高值，不按队伍顺序抢占，也不把不同条款相加成重复收益。 */

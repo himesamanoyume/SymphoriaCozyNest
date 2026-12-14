@@ -117,6 +117,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'entry' || kind === 'set') {
       if (owners[0] === 'unlinked') return record('明确不适用', '未被装备或灵子引用');
       if (id === '1901100') return record('待确认', '缺少实际秒数');
+      if (id === '1900780' || id === '1900740') return record('操作假设',
+        '全队盾按来源生命上限估算，离场星携暂按下一位接手时到账，仅在场新获盾触发；继承已有盾不重发', [`${id}:${level}`, 'prepareSupportGear', 'shieldReport']);
       if (criticalRules[id]) return record('操作假设', '暴击按独立概率分支');
       if (batch.effects.levels[`${id}:${level}`] && (AXIS_SOULS.has(id) || AXIS_AFFIXES.has(id) || AXIS_SETS.has(id) || staticSouls[id])) {
         return record('交叉核对', '仅参数槽及原始单位与对应档正文一致；非触发验证', [`${id}:${level}`]);

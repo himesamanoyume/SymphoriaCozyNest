@@ -55,6 +55,7 @@ export interface SupportPlan {
   lastMark?: string;
   will?: import('../rules/will').WillSource;
   maple?: import('../rules/maple').MapleSource;
+  leaveShield?: 'before' | 'after';
   petPaid?: PetPayment;
   petPrior?: PriorTechnique;
   petSupply?: PriorSupply;

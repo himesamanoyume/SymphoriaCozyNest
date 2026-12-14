@@ -549,7 +549,7 @@ export default function Builds() {
 
   const mainPet = team[active];
   const mainPetSkill = mainPet.pet ? petMap[mainPet.pet] : undefined;
-  const { technique, energy } = evaluation;
+  const { technique, energy, shields } = evaluation;
   const techniqueTitle = `${mainPetSkill?.name} · ${technique.parts[0]?.component.name}`;
 
   const petDamageDeltas = team.map((m, mi) => {
@@ -1044,6 +1044,11 @@ export default function Builds() {
           {axisResult && axisEntries.length > 0 && (
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技，明确逐枚计伤的特技按全部命中估算。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
+              {shields.length > 0 && <p className="muted"><Term tip={shields.map(s => {
+                const timing = s.row ? `编辑轴第 ${s.row} 行` : '准备期或轴首';
+                const targets = s.targets.map(i => heroName(team[i].heroId)).join('、');
+                return `${timing} · ${heroName(team[s.source].heroId)}：${s.detail}。${targets}各获得 ${s.amount} 点，按${heroName(team[s.active].heroId)}在场估算。`;
+              }).join('\n')}>角色与装备护盾</Term>：记录 {shields.length} 次授予，按单次理论值展示，不累加为剩余盾量或伤害。</p>}
               {energy.supports.length > 0 && <p className="muted"><Term tip={energy.supports.map(s =>
                 `${heroName(s.heroId)}：消耗 ${s.cost}，已知恢复 ${s.knownRecovery}，最大前缀缺口 ${s.uncovered}。\n${s.events.map(e => `${e.reason} ${e.amount > 0 ? '+' : ''}${e.amount}`).join('、')}${s.uncertain.length ? `。待确认：${s.uncertain.join('、')}` : ''}`
               ).join('\n')}>队友星决蓄能</Term>：准备按队友可施放星决估算，分角色记账，不与主控共用蓄能。</p>}

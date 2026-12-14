@@ -14,6 +14,8 @@ export interface PreparationPolicy {
   petSpend?: boolean;
   /** 仅用于比较枫糖连击移交与到期，不影响她在准备阶段的自身动作。 */
   inheritCombo?: boolean;
+  /** 仅离线对照：离场星携的全队护盾在交接前还是交接后到账。默认按施放后由接手者在场。 */
+  leaveShield?: 'before' | 'after';
 }
 export interface SeedReceipt {
   item: '灵木之种' | '蝶生之种';

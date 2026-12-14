@@ -54,9 +54,17 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     for (const element of prepared.gained) battle.dispatch({ kind: 'gain', actor: 'party', element });
   }
   battle.dispatch({ kind: 'enter', actor });
+  // 只转发交接后当场收到的全队盾；后台获盾或继承已有护盾不重新触发「攀高的幼崽」。
+  for (const shield of prepared?.shields ?? []) if (shield.active === 'main') {
+    battle.dispatch({ kind: 'shield', actor: 'party', skill: '1900780', target: actor });
+  }
   battle.dispatch({ kind: 'inventory', actor, inventory: initial });
   if (options.petCast) battle.dispatch({ kind: 'petCast', actor });
-  if (options.lowHp) battle.dispatch({ kind: 'lowHp', actor });
+  const gearShields: { row: number; skill: string }[] = [];
+  if (options.lowHp) {
+    const events = battle.dispatch({ kind: 'lowHp', actor });
+    if (events.some(e => e.kind === 'shield' && e.skill === '1005')) gearShields.push({ row: 0, skill: '1005' });
+  }
   if (options.kill) battle.dispatch({ kind: 'kill', actor });
   if (program.bonuses.some(effect => effect.source.id === '1901100')) battle.uncertain.add('1901100:time');
   if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'break', actor });
@@ -127,7 +135,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if (start && !row.skipped) {
       const target = action === '星携技' ? (skill.endsWith('22') ? 'leave' : 'enter') : undefined;
       if (row.triggeredWill) battle.dispatch({ kind: 'will', actor, cast, action, skill: '10200161' });
-      battle.dispatch({ kind: 'cast', actor, cast, action, skill, target, inventory: resources.before });
+      const events = battle.dispatch({ kind: 'cast', actor, cast, action, skill, target, inventory: resources.before });
+      if (target && events.some(e => e.kind === 'shield' && e.skill === '1900780')) {
+        gearShields.push({ row: row.parent + 1, skill: '1900780' });
+      }
       const heals = immediateHeals(skill, action);
       for (let i = 0; i < heals; i++) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
       // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。
@@ -197,7 +208,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     rows.push(parts);
   }
-  return { rows, final: current(), uncertain: [...battle.uncertain] };
+  return { rows, final: current(), uncertain: [...battle.uncertain], gearShields };
 }
 
 export function timelineCache(options: TimelineOptions = {}, damageOnly = false) {
@@ -266,7 +277,7 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     // 批量评分只读命中快照。末击之后仍执行状态变化，但在展示请求前不构建末态面板。
     const end = timeline.final;
     let final: Snapshot | undefined;
-    return { rows, get final() {
+    return { rows, gearShields: timeline.gearShields, get final() {
       if (!final) {
         const snapshot = resolve(end);
         final = distribution?.final(snapshot) ?? snapshot;

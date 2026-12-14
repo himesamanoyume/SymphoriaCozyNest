@@ -185,6 +185,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
       }
       history.push(event);
     }
+    return queue;
   }
   return { dispatch, stacks, test, uncertain, get revision() { return revision; } };
 }

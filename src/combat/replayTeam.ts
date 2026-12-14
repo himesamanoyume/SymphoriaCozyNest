@@ -1,5 +1,6 @@
 import { axisFacts, mainLedger, withReceipts } from './engine/axisFacts';
 import { energyReport } from './engine/energy';
+import { shieldReport } from './engine/shields';
 import { mainSkillProgram } from './rules/mainSkills';
 import { openingBonuses } from './rules/petOpening';
 import { compareObjective } from './optimizer/pairs';
@@ -58,6 +59,7 @@ export function teamReplay(input: ReplayInput) {
       const trial = replay(options[i]);
       if (compareObjective(trial, best) > 0) best = trial;
     }
-    return { ...best, energy: energyReport(input, members, best.ctx.support, best.axisResult) };
+    return { ...best, energy: energyReport(input, members, best.ctx.support, best.axisResult),
+      shields: shieldReport(input, members, best.ctx.support, best.axisResult, best.stats) };
   };
 }

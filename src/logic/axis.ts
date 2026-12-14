@@ -259,6 +259,7 @@ export interface AxisResult {
   blockedRows: AxisIssue[];
   total: number;
   final?: Snapshot;
+  gearShields?: { row: number; skill: string }[];
   uncertain: string[];
   valid: boolean;
   rows: AxisLedgerRow[];
@@ -325,7 +326,7 @@ export function evaluateAxis(
     }
     return { ...row, note, damage, snapshot: parts?.[0]?.snapshot, parts };
   });
-  return { ...plan, rows, total, final: timeline?.final, uncertain: timeline?.uncertain ?? [] };
+  return { ...plan, rows, total, final: timeline?.final, uncertain: timeline?.uncertain ?? [], gearShields: timeline?.gearShields };
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */
