@@ -1,0 +1,95 @@
+// node scripts/client/compile-hero-formulas.mjs <导出目录> <游戏版本> [导出批次] [--check]
+// 不在浏览器执行客户端表达式。保留公式号、默认参数和逐级覆盖，供白名单解释器使用。
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pickVersion } from './pick-version.mjs';
+
+const args = process.argv.slice(2);
+const [dir, gameVersion, wanted] = args.filter(a => a !== '--check');
+if (!dir || !/^\d+(?:\.\d+)+$/.test(gameVersion)) throw Error('请指定导出目录和游戏版本');
+const version = pickVersion(dir, wanted);
+const files = readdirSync(dir).sort();
+const hash = createHash('sha256');
+const data = name => JSON.parse(readFileSync(`public/data/${name}.json`, 'utf8'));
+const roster = new Set(Object.keys(data('hero-skills')));
+const local = data('hero-damage-local');
+const output = 'public/data/hero-formulas.json';
+const relevant = id => roster.has(id.slice(0, 6)) || id.startsWith('48');
+const elements = {}, overrides = {}, issues = [];
+
+function* rows(stem) {
+  const prefix = `v${version}-${stem}-`;
+  const pages = files.filter(f => f.startsWith(prefix) && /^\d+\.tsv$/.test(f.slice(prefix.length)));
+  if (!pages.length) throw Error(`缺少 ${prefix}*.tsv`);
+  for (const [i, file] of pages.entries()) {
+    if (parseInt(file.slice(prefix.length), 10) !== i + 1) throw Error(`缺页：${file}`);
+    const text = readFileSync(join(dir, file), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+    hash.update(file).update(text);
+    for (const line of text.split('\n').slice(1)) if (line) yield line.split('\t');
+  }
+}
+function integer(text) {
+  if (!/^-?\d+$/.test(text) || !Number.isSafeInteger(Number(text))) throw Error(`非法整数 ${text}`);
+  return Number(text);
+}
+const list = text => text === '[]' ? [] : text.slice(1, -1).split('|').map(integer);
+function insert(table, key, value) {
+  if (Object.hasOwn(table, key) && JSON.stringify(table[key]) !== JSON.stringify(value)) throw Error(`冲突记录 ${key}`);
+  table[key] = value;
+}
+const config = new Map();
+for (const [row, el, ...cells] of rows('element-config')) {
+  if (!relevant(el)) continue;
+  const d = Object.fromEntries(cells.filter(c => c.includes('=')).map(c => {
+    const at = c.indexOf('=');
+    return [c.slice(0, at), c.slice(at + 1)];
+  }));
+  const ids = [1, 2].map(n => integer(new RegExp(`get_function_${n}=(-?\\d+)`).exec(d.get_formulaParams)?.[1] ?? '0'));
+  ids.push(integer(d.get_function_3));
+  const record = {
+    formulas: ids, params: list(d.get_functionParams), tags: list(d.get_types),
+    type: integer(d.get_damageType), element: integer(d.get_damageElementalType),
+    weakBreak: integer(d.get_weakBreakDamageRate),
+  };
+  if (!d.get_elementName || d.get_elementName === '<nil>' || d.get_isValidConfig !== 'true' || !ids[1]) {
+    record.unresolved = true;
+    if (!elements[el]) issues.push({ el, reason: 'missingNameOrFormula' });
+  }
+  insert(elements, el, record);
+  config.set(row, el);
+}
+let count = 0;
+const imported = new Set();
+for (const [row, skill, el, lv, duration, status, text] of rows('skill-element-values')) {
+  if (!relevant(skill)) continue;
+  if (config.get(row) !== el || status !== 'OK') throw Error(`无法关联 ${row}: ${skill}/${lv}/${el} ${status}`);
+  const params = {};
+  for (const pair of text.split(';').filter(Boolean)) {
+    const [id, value] = pair.split('=');
+    insert(params, integer(id), integer(value));
+  }
+  if (params[1] != null && !local.skills[skill]?.[lv]?.some(([id, ratio]) => id === Number(el) && Math.round(ratio * 100) === params[1])) {
+    throw Error(`基础倍率与 hero-damage-local 不一致：${skill}/${lv}/${el}`);
+  }
+  const key = `${skill}:${lv}:${el}`;
+  const existing = overrides[key];
+  if (existing) {
+    if (existing.duration !== integer(duration) || JSON.stringify(existing.params) !== JSON.stringify(params)) throw Error(`冲突记录 ${key}`);
+    existing.rows.push(integer(row));
+  } else overrides[key] = { rows: [integer(row)], duration: integer(duration), params };
+  imported.add(key);
+  count++;
+}
+for (const [skill, levels] of Object.entries(local.skills)) {
+  if (!relevant(skill)) continue;
+  for (const [lv, list] of Object.entries(levels)) for (const [el] of list) {
+    if (!imported.has(`${skill}:${lv}:${el}`)) throw Error(`缺少公式记录 ${skill}/${lv}/${el}`);
+  }
+}
+const source = { gameVersion, exportVersion: version, sha256: hash.digest('hex'), rows: count };
+const body = JSON.stringify({ schema: 1, source, elements, overrides, issues }) + '\n';
+if (args.includes('--check')) {
+  if (readFileSync(output, 'utf8').trim() !== body.trim()) throw Error('公式数据已变化，请复核版本差异');
+} else writeFileSync(output, body, 'utf8');
+console.log({ ...source, elements: Object.keys(elements).length, unresolved: issues.length });
