@@ -827,22 +827,17 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       if (resourcePlans.size >= 128 && !resourcePlans.has(key)) resourcePlans.clear();
       resourcePlans.set(key, axisResult);
       const timeline = timelineFor(axisResult, stats, mods);
-      for (const [index, row] of axisResult.rows.entries()) {
-        if (row.skipped) continue;
-        const snapshot = timeline.rows[index];
-        requests.push({
-          component: row.component,
-          panel: snapshot.panel,
-          heroLevel: m.level,
-          target: targetFor(row.component.element),
-          mods: snapshot.mods,
-        });
+      for (const group of timeline.rows) for (const { component, snapshot } of group) {
+        requests.push({ component, panel: snapshot.panel, heroLevel: m.level,
+          target: targetFor(component.element), mods: snapshot.mods });
       }
       return {
         requests,
         finish: (values) => {
           let total = 0, index = 0;
-          for (const row of axisResult.rows) if (!row.skipped) total += values[index++] * row.targets;
+          for (const [i, group] of timeline.rows.entries()) {
+            for (let j = 0; j < group.length; j++) total += values[index++] * axisResult.rows[i].targets;
+          }
           return {
             stats,
             mods,

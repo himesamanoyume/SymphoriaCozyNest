@@ -1132,16 +1132,8 @@ export default function Builds() {
                 // 这一段结算完还捏在手里的印记（轴按顺序记账，后面的段只能用这些）。
                 const held = Object.entries(row.after).filter(([, count]) => count > 0);
                 const tone = elementTone(row.component.element);
-                // 与结算同源：这里重算一次只为拿到代入数字的过程。
-                const snapshot = row.snapshot;
-                const rowDamage = stats && !row.skipped
-                  ? computeDamage(row.component, snapshot?.panel ?? stats.totals, team[active].level, axisTarget(row.component.element), snapshot?.mods ?? teamMods)
-                  : null;
-                const rowStats = stats && snapshot ? {
-                  ...stats, totals: snapshot.panel, bundles: [...stats.bundles, ...snapshot.bonuses],
-                  selfMods: mergeTeamMods(stats.selfMods, { overloadDamage: snapshot.overloadDamage }),
-                } : stats;
-                const rowExplain = rowStats && data ? explainDamage(data.attributes, rowStats, row.component, ctx.modEntries) : undefined;
+                // 直接展示引擎结算时的分击结果，不能用第一击面板重算整行。
+                const parts = row.parts ?? [];
                 // 命中多名敌人时，显示「单段伤害 ×N」，而不是把倍数揉进一个数字里。
                 const rowHits = row.targets ?? 1;
                 const perHit = rowHits > 1 ? row.damage / rowHits : row.damage;
@@ -1202,16 +1194,21 @@ export default function Builds() {
                           <button type="button" className="axis-result-calc">查看计算过程</button>
                         </Term>
                       )}
-                      {rowDamage && (
+                      {parts.length > 0 && (
                         <Term
                           tip=""
-                          content={
-                            <DamageSteps
-                              result={rowDamage}
-                              explanation={rowExplain}
-                              overloadCritRate={(rowStats?.totals["231"] ?? 0) / 1e4}
-                            />
-                          }
+                          content={<>
+                            {parts.map(({ result, snapshot }, partIndex) => {
+                              const rowStats = { ...stats, totals: snapshot.panel, bundles: [...stats.bundles, ...snapshot.bonuses],
+                                selfMods: mergeTeamMods(stats.selfMods, { overloadDamage: snapshot.overloadDamage }) };
+                              return <span key={partIndex}>
+                                {parts.length > 1 && <b>第 {partIndex + 1} 组 · {result.component.hits} 击</b>}
+                                <DamageSteps result={result} explanation={explainDamage(data.attributes, rowStats, result.component, ctx.modEntries)}
+                                  overloadCritRate={(snapshot.panel['231'] ?? 0) / 1e4} />
+                              </span>;
+                            })}
+                            {parts.length > 1 && <b>每个目标合计 {perHit.toLocaleString('zh-CN')}</b>}
+                          </>}
                         >
                           <button type="button" className="axis-result-calc">查看计算过程</button>
                         </Term>

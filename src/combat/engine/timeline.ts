@@ -62,22 +62,32 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     snapshot = { bonuses, overloadDamage };
     return snapshot;
   }
+  let hitId = 0;
   const rows = plan.rows.map((row, index) => {
     const { cast, start, summon } = casts[index];
     const { component, resources } = row;
     const action = component.nativeElementId === 107001285 ? '绽放' : component.category;
     if (start) battle.dispatch({ kind: 'cast', actor, cast, action });
-    const before = current();
+    // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
+    const parts: { component: DamageComponent; state: ReturnType<typeof current> }[] = [];
     if (!row.skipped) {
+      let state = current(), first = 1;
       for (let hit = 1; hit <= component.hits; hit++) {
-        battle.dispatch({ kind: 'hit', actor: summon ? 'summon' : actor, cast, hit, action,
+        battle.dispatch({ kind: 'hit', actor: summon ? 'summon' : actor, cast, hit: ++hitId, action,
           damageType: component.type, element: component.element });
+        const next = current();
+        if (state !== next || hit === component.hits) {
+          const hits = hit - first + 1;
+          parts.push({ component: hits === component.hits ? component : { ...component, hits }, state });
+          first = hit + 1;
+          state = next;
+        }
       }
     }
     for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action });
     if (row.windGained) battle.dispatch({ kind: 'gain', actor, action: '风息', cast });
     for (const [element, count] of Object.entries(resources.gained)) battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
-    return before;
+    return parts;
   });
   return { rows, final: current(), uncertain: [...battle.uncertain] };
 }
@@ -106,6 +116,7 @@ export function timelineCache(options: TimelineOptions = {}) {
       snapshots.set(state, result);
       return result;
     }
-    return { rows: timeline.rows.map(resolve), final: resolve(timeline.final), uncertain: timeline.uncertain };
+    const rows = timeline.rows.map(parts => parts.map(({ component, state }) => ({ component, snapshot: resolve(state) })));
+    return { rows, final: resolve(timeline.final), uncertain: timeline.uncertain };
   };
 }

@@ -1,4 +1,4 @@
-import { computeDamage, type TeamMods } from './damage';
+import { computeDamage, type DamageResult, type TeamMods } from './damage';
 import type { DamageComponent } from './skills';
 import type { TargetProfile } from './damage';
 import { transact, type ResourceChange } from '../combat/engine/resources';
@@ -235,6 +235,7 @@ export interface AxisLedgerRow {
   resources?: ResourceChange;
   skipped?: string;
   snapshot?: Snapshot;
+  parts?: { result: DamageResult; snapshot: Snapshot }[];
   parent?: number;
   derived?: string;
   targets?: number;
@@ -303,13 +304,15 @@ export function evaluateAxis(
   let total = 0;
   const rows = plan.rows.map((row, index) => {
     const { component } = row;
-    const snapshot = timeline?.rows[index];
-    const perTarget = row.skipped ? 0 : damageOf
-      ? damageOf({ ...entries[row.parent], component, hits: row.targets }, index)
-      : computeDamage(component, snapshot?.panel ?? totals, level, targetFor(component.element), snapshot?.mods ?? mods).expected;
+    const parts = timeline?.rows[index].map(({ component: part, snapshot }) => ({
+      snapshot, result: computeDamage(part, snapshot.panel, level, targetFor(part.element), snapshot.mods),
+    }));
+    const perTarget = row.skipped ? 0 : parts ? parts.reduce((sum, part) => sum + part.result.expected, 0)
+      : damageOf ? damageOf({ ...entries[row.parent], component, hits: row.targets }, index)
+      : computeDamage(component, totals, level, targetFor(component.element), mods).expected;
     const damage = perTarget * row.targets;
     total += damage;
-    return { ...row, damage, snapshot };
+    return { ...row, damage, snapshot: parts?.[0]?.snapshot, parts };
   });
   return { ...plan, rows, total, final: timeline?.final, uncertain: timeline?.uncertain ?? [] };
 }
