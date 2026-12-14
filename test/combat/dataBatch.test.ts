@@ -67,6 +67,21 @@ it('掉落池与学习因子分开，同版本正文和客户端因子参数也�
   for (const hint of ['500001: 无效或重复掉落池', '500002: 无效或重复掉落池', '533817', '533824']) expect(issues).toContain(hint);
 });
 
+it('独立治疗禁止错用来源生命、过时默认值或重复来源行', () => {
+  const next = structuredClone(batch);
+  const passive = next['hero-formulas'].passiveRecovery;
+  expect(passive['5101403']).toMatchObject({ el: 510140302, amount: 2700, formula: 2 });
+  expect(passive['5101405']).toMatchObject({ el: 510140503, amount: 1500, formula: 108 });
+  passive['532102'].amount = 200;
+  expect(inspectBatch(next).errors.join(' ')).toContain('532102');
+  passive['532102'].amount = 150;
+  passive['532102'].formula = 104;
+  expect(inspectBatch(next).errors.join(' ')).toContain('532102');
+  passive['532102'].formula = 108;
+  passive['532102'].row = passive['532101'].row;
+  expect(inspectBatch(next).errors.join(' ')).toContain('独立治疗来源');
+});
+
 it('技能按 ID、等级对齐，插入新技能不会把原有技能判成改动', () => {
   const a = { id: 'a', levels: [{ level: 2, description: '原文' }] };
   const b = { id: 'b', levels: [] };

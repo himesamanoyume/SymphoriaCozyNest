@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { compilePetRecovery } from '../../scripts/client/pet-recovery.mjs';
-import { petRecovery, petRecoveryText } from '../../src/combat/formulas/petRecovery';
+import { passiveHeal, passiveHealText, petRecovery, petRecoveryText } from '../../src/combat/formulas/petRecovery';
 import { computePetPanel, defaultPetBuild, selectedFactors, type PetBuildData } from '../../src/logic/petBuild';
 import { petTechniqueDamage } from '../../src/logic/petOutput';
 import { collectTeamContext } from '../../src/logic/teamSolve';
@@ -38,6 +38,36 @@ it('温柔和治疗加成只作用于治疗，不提高护盾，静态面板只�
   expect(petRecoveryText('50036703', totals, factors)).toContain('× 4 次');
   expect(petTechniqueDamage(pets['500367'])).toEqual([]);
   expect(petRecovery('50075401', panel, [])[0]).toMatchObject({ kind: 'shield', basis: 'DEF', unit: 1954 });
+});
+
+const pet = { base: { ...panel, 5: 8000 }, total: panel };
+const members = [{ name: '甲', hp: 5000, partner: false }, { name: '乙', hp: 12000, partner: true }];
+const factor = (id: string) => builds.factors.find(f => f.id === id)!;
+
+it('治愈微光取奇波攻击，博爱按各自生命，振奋谷粒只给自身与搭档，大叶植物只自疗', () => {
+  const heal = (id: string) => passiveHeal(id, pet, [], members)!.recipients;
+  expect(heal('5101403')).toEqual([{ name: '甲', amount: 540 }, { name: '乙', amount: 540 }]);
+  expect(heal('5101405')).toEqual([{ name: '本奇波', amount: 1500 }, { name: '乙', amount: 1800 }]);
+  expect(heal('5101219')).toEqual([{ name: '本奇波', amount: 1400 }]);
+  for (const [i, id] of ['532101', '532102', '532103'].entries()) {
+    expect(heal(id).map(r => r.amount)).toEqual([50 + i * 25, 120 + i * 60]);
+  }
+  expect(passiveHeal('5101403', pet, [factor('532088'), factor('533075')], members)?.recipients[0].amount).toBe(648);
+  expect(passiveHealText(passiveHeal('5101405', pet, [], members))).toContain('本奇波 1500、乙 1800');
+});
+
+it('耐心只按一次施放估算，不按治疗次数叠满；低血、被击败与周期未到不预付', () => {
+  const factors = [factor('532100')];
+  expect(petRecovery('50039901', panel, factors)[0]).toMatchObject({ unit: 95, ticks: 5, total: 475 });
+  expect(petRecoveryText('50037101', panel, factors)).toContain('先叠1层');
+  for (const id of ['532089', '532090', '532091', '520184', '533803']) {
+    const result = passiveHeal(id, pet, [], members)!;
+    expect(result.opening).toBe(false);
+    expect(passiveHealText(result)).toContain('未预付');
+  }
+  expect(passiveHeal('520184', pet, [], members)?.recipients).toEqual([{ name: '乙', amount: 2400 }]);
+  expect(passiveHeal('533803', pet, [], members)?.recipients.map(r => r.amount)).toEqual([400, 480]);
+  expect(passiveHeal('532091', pet, [], members)?.recipients.map(r => r.amount)).toEqual([330, 792]);
 });
 
 it('不把奇波自疗、受击、拾取或医疗包自动记给主控；涟漪受疗增幅要求水属性且同组取一次', () => {

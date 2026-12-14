@@ -71,6 +71,14 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['1900770', '1901020', '1901150', '1014', '1015'].includes(id)) return record('推导', '轴首、回能或动作静态专用路径');
       return !fields[1] && Object.keys(fields[2]).length ? record('推导', '静态属性映射') : record('未覆盖', '未关联执行路径');
     }
+    const passive = batch.windows.passiveRecovery[id];
+    if ((kind === 'trait' || kind === 'factor') && passive && /恢复.*生命/.test(clause)) {
+      const links = [`${id}:1:${passive.el}`, `row:${passive.row}`, `formula:${passive.formula}`];
+      if (id === '520184') return record('待确认', '仅按正文基础生命估算重整治疗，公式104面板索引待核，不预付复活', links);
+      if (id === '5101219') return record('操作假设', '仅估算一次特技后自疗，不倒灌后续攻击力增益', links);
+      if (passive.trigger === 'interval' || passive.trigger === 'lowHp') return record('交叉核对', '按受益者各自生命值核对单次倍率，不预付周期或低血事件', links);
+      return record('操作假设', passive.formula === 2 ? '按来源奇波攻击力估算每名角色治疗，不冒充角色施放' : '按受益者各自生命值估算一次独立治疗，不冒充角色施放', links);
+    }
     if (kind === 'trait' && ['5101209', '5101615', '5101616', '5101620', '5101512', '5101639'].includes(id) && /印记|裂伤|持续伤害/.test(clause)) {
       return record('操作假设', '队友奇波先放，仅使用先前特技实际提供的印记或确定施加的持续伤害，不从本次攻击倒推', ['priorTechnique']);
     }
@@ -96,7 +104,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if (kind === 'factor') {
       if (fields[2]) return record('待确认', '因子归属或属性未解析');
-      if (['533803', '533817', '533824'].includes(id)) return record('交叉核对', '仅效果数值与同级客户端参数一致，不代表触发、持续时间或概率已实测', [`hero-damage-local:${id}:1`]);
+      if (['532098', '532099', '532100'].includes(id)) return record('操作假设', '等级覆盖与正文吻合，原生配置无名；轴首施放按治疗前获得一层耐心估算，不按跳数叠加', ['petRecovery']);
+      if (['533817', '533824'].includes(id)) return record('交叉核对', '仅效果数值与同级客户端参数一致，不代表触发、持续时间或概率已实测', [`hero-damage-local:${id}:1`]);
       if (['533040', '533041', '533042', '533809', '533823'].includes(id)) return record('明确不适用', '冷却与能量效率不增加轴首一次特技的伤害，不预付下一次施放');
       if (['532086', '532087', '532088'].includes(id)) return record('推导', '只作用于奇波特技的治疗，不提高护盾或主控伤害', ['petRecovery']);
       if (techniqueFactorIds.has(id)) return record('操作假设', '按轴首特技、此前到账及有效命中数估算，不放大永久六维', ['techniqueFactor']);

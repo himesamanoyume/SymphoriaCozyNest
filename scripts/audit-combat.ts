@@ -11,6 +11,7 @@ import { normalizeHeroRoster, normalizeHeroSkills } from '../src/logic/loadout';
 import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../src/logic/heroSegments';
 import { parseSkill } from '../src/logic/skills';
 import { compileHealing } from '../src/combat/formulas/healing';
+import { passiveHealIds, recoveryBoostIds } from '../src/combat/formulas/petRecovery';
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, compileAxisEffects } from '../src/combat/rules/axisEffects';
 import { petExtraEffects, petSkillEffects } from '../src/logic/petEffects';
 import { techniqueFactorIds } from '../src/combat/rules/petFactors';
@@ -101,7 +102,8 @@ for (const hero of loadout.heroes) {
   const skills = heroes[hero.id].skills;
   for (const skill of skills) for (const row of skill.levels) {
     const program = mainSkillProgram(hero, 100, 6, [skill], { [skill.id]: row.level });
-    for (const bonus of program.bonuses) mainSources.add(bonus.source.id);
+    // 定弦独立来源（如 11100132）不是额外一项主控技能。
+    if (program.triggers.length) mainSources.add(skill.id);
   }
 }
 console.log('主控技能含事件条款（不含西芙莉雅专用路径，非完整技能数）', mainSources.size);
@@ -155,7 +157,8 @@ for (const item of Object.values(souls.items)) if (item.skill && item.skill.leve
 report('队友全队套装与灵子已接入准备事件（非触发率）', partyGear, id => supportGearIds.has(id));
 for (const id of partyGear) if (!supportGearIds.has(id)) problems.push(`队友效果缺少准备规则 ${id}`);
 report('奇波特技有结构化效果', techniques, structured);
-report('固有特性有结构化效果（含轴首及附伤）', traits, id => structured(id) || petOpeningIds.has(id) || petProcIds.has(id));
+report('固有特性有结构化效果（含轴首、附伤及理论恢复）', traits, id => structured(id) || petOpeningIds.has(id) || petProcIds.has(id) || passiveHealIds.has(id));
+console.log(`奇波独立治疗 ${passiveHealIds.size} 条，治疗增幅 ${recoveryBoostIds.size} 档，未将条件治疗计入轴首。`);
 for (const id of petProcIds) if (!traits.has(id)) problems.push(`未找到附伤特性 ${id}`);
 for (const id of petAilmentIds) if (!techniques.has(id)) problems.push(`未找到持续伤害特技 ${id}`);
 const techniquesWithDamage = new Set<string>();
@@ -172,7 +175,8 @@ console.log('待核因子', builds.factors.filter(f => f.unresolved).map(f => f.
 for (const id of techniqueFactorIds) if (!builds.factors.some(f => f.id === id && !f.unresolved && f.talentDnaType === 1)
   || !Object.values(builds.pets).some(pet => pet.innate.includes(id))) problems.push(`轴首先天因子无对应物种 ${id}`);
 report('因子至少有一项静态或结构化规则（含未解冲突，不代表完整生效）', new Set(builds.factors.map(f => f.id)),
-  id => structured(id) || petOpeningIds.has(id) || techniqueFactorIds.has(id) || builds.factors.some(f => f.id === id && f.static));
+  id => structured(id) || petOpeningIds.has(id) || techniqueFactorIds.has(id) || passiveHealIds.has(id)
+    || recoveryBoostIds.has(id) || builds.factors.some(f => f.id === id && f.static));
 console.log('待核动作分组（按正文键和问题类型）', byAction.size);
 if (argv.includes('--grouped')) for (const [key, levels] of byAction) console.log(`${key} Lv${levels.join(',')}`);
 if (argv.includes('--details')) console.log(review.join('\n'));

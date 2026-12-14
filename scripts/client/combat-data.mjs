@@ -1,6 +1,7 @@
 // 离线批次检查。Wiki 与客户端版本独立记录；只在各自来源内部要求同版。
 import { createHash } from 'node:crypto';
 import { dropPools } from '../wiki/pet-drops.mjs';
+import { compilePassiveHeals } from './pet-recovery.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -147,8 +148,27 @@ export function inspectBatch(batch) {
       && slots.every(([, n, unit], i) => unit === '%' ? units[i] === 'bp' && values[i] === Math.round(Number(n) * 100)
         : units[i] === 'flat' && values[i] === Number(n)), `${key}: 效果参数或单位与正文不符`);
   }
+  // 奇波被动与角色公式使用同一次原始导出，独立计数，不能共享来源行。
+  try {
+    const passive = compilePassiveHeals(formulas.passiveRecovery, builds, local);
+    check(hash(passive) === hash(windows.passiveRecovery ?? {}), '奇波独立治疗与编译结果不一致');
+    for (const [id, { row, el }] of Object.entries(passive)) {
+      check(Number.isSafeInteger(row) && !sourceRows.has(row) && batch['hero-element-attrs'].elements[el]?.[1] === 5,
+        `${id}: 奇波独立治疗来源或类型异常`);
+      sourceRows.add(row);
+    }
+  } catch (error) { errors.push(error.message); }
   const traits = new Map(), factors = new Set(builds.factors.map(f => f.id));
   check(factors.size === builds.factors.length, 'pet-builds: 因子 ID 重复');
+  for (const [start, pattern] of [[532086, /奇波特技进行治疗时，造成的治疗效果提高([\d.]+)%/],
+    [532098, /每施放1次技能，自身造成的治疗效果提高([\d.]+)%，至多可叠加5层，持续10秒/]]) {
+    for (let i = 0; i < 3; i++) {
+      const id = String(start + i), text = builds.factors.find(f => f.id === id)?.description ?? '';
+      const expected = (start === 532086 ? [10, 15, 20] : [2.6, 4, 5.3])[i];
+      check(Number(pattern.exec(text)?.[1]) === expected && local[id]?.[1]?.[0]?.[1] === expected,
+        `${id}: 奇波治疗加成与客户端等级参数不符`);
+    }
+  }
   // Wiki 会在资源号不变时更正因子正文。交叉核对已确认单位的参数，不把无名元素当攻击。
   for (const [id, pattern, elements, sign] of [
     ['533803', /各自生命值上限([\d.]+)%/, [533803002], 1],

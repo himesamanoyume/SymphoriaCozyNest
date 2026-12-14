@@ -7,7 +7,7 @@ import {
   type FactorDef, type PetBuild, type PetBuildData,
 } from '../logic/petBuild';
 import { trainingAxes } from '../logic/petRecommend';
-import { petRecoveryText } from '../combat/formulas/petRecovery';
+import { passiveHeal, passiveHealText, petRecoveryText, type RecoveryRecipient } from '../combat/formulas/petRecovery';
 import { attrIcon, MARK_ICON } from '../logic/icons';
 import { petSkillText } from '../logic/petBuild';
 import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
@@ -32,6 +32,7 @@ interface Props {
   /** 战斗事实：破架势开关、敌人能不能破架势。 */
   battle?: { broken?: boolean; breakable?: boolean };
   buffs: TeamBuff[];
+  recipients: RecoveryRecipient[];
   delta: number | null;
   onPet: (id: string) => void;
   onBuild: (build: PetBuild) => void;
@@ -42,7 +43,7 @@ const fmtAxisValue = (id: string, value: number) =>
     ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
     : Math.round(value).toLocaleString("zh-CN");
 
-export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, delta, onPet, onBuild }: Props) {
+export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, recipients, delta, onPet, onBuild }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
@@ -207,11 +208,12 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
       {/* 常开，不再折叠：只列固有特性、特技与所选因子给的增益。 */}
       <CombatList title="固有特性、特技与因子">
           {profile.traits.map(t => {
-            const status = traitStatus(t);
+            const heal = passiveHeal(t.id, panel, selected, recipients);
+            const status = heal && !buffs.some(b => b.id === t.id) ? (heal.opening ? '理论治疗' : '条件治疗') : traitStatus(t);
             return <CombatItem
               key={t.id}
               title={t.title}
-              text={t.body}
+              text={t.body + passiveHealText(heal)}
               tags={<>
                 <span className="combat-label">固有特性</span>
                 <span
@@ -245,7 +247,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             return <CombatItem
               key={f.id}
               title={f.name}
-              text={f.description}
+              text={f.description + passiveHealText(passiveHeal(f.id, panel, selected, recipients))}
               tags={<>
                 <span className="combat-label">因子</span>
                 {buffs.some(b => b.id === f.id) && <span className="combat-label ok">对主控生效</span>}

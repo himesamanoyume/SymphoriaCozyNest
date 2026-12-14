@@ -2960,5 +2960,95 @@
         "basis": "DEF"
       }
     ]
+  },
+  "passiveRecovery": {
+    "520184": {
+      "el": 520184008,
+      "formula": 104,
+      "ratio": 30,
+      "target": "partner",
+      "trigger": "defeated",
+      "row": 107708
+    },
+    "532089": {
+      "el": 532089002,
+      "formula": 108,
+      "ratio": 3.3,
+      "target": "party",
+      "trigger": "lowHp",
+      "row": 107448
+    },
+    "532090": {
+      "el": 532090002,
+      "formula": 108,
+      "ratio": 4.9,
+      "target": "party",
+      "trigger": "lowHp",
+      "row": 107449
+    },
+    "532091": {
+      "el": 532091002,
+      "formula": 108,
+      "ratio": 6.6,
+      "target": "party",
+      "trigger": "lowHp",
+      "row": 107450
+    },
+    "532101": {
+      "el": 532101002,
+      "formula": 108,
+      "ratio": 1,
+      "target": "party",
+      "trigger": "cast",
+      "row": 107460
+    },
+    "532102": {
+      "el": 532102002,
+      "formula": 108,
+      "ratio": 1.5,
+      "target": "party",
+      "trigger": "cast",
+      "row": 107461
+    },
+    "532103": {
+      "el": 532103002,
+      "formula": 108,
+      "ratio": 2,
+      "target": "party",
+      "trigger": "cast",
+      "row": 107462
+    },
+    "533803": {
+      "el": 533803002,
+      "formula": 108,
+      "ratio": 4,
+      "target": "pair",
+      "trigger": "interval",
+      "row": 107315
+    },
+    "5101219": {
+      "el": 510121903,
+      "formula": 108,
+      "ratio": 14,
+      "target": "self",
+      "trigger": "after",
+      "row": 107619
+    },
+    "5101403": {
+      "el": 510140302,
+      "formula": 2,
+      "ratio": 27,
+      "target": "party",
+      "trigger": "after",
+      "row": 107672
+    },
+    "5101405": {
+      "el": 510140503,
+      "formula": 108,
+      "ratio": 15,
+      "target": "pair",
+      "trigger": "cast",
+      "row": 107675
+    }
   }
 }

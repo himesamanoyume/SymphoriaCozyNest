@@ -1,5 +1,17 @@
 import { expect, test } from '@playwright/test';
 
+test('晶晶萤的独立治疗与特技护盾分开列示，不产生轴首伤害行', async ({ page }) => {
+  await page.goto('/builds');
+  await page.locator('.axis-add-tab .cbx-display').click();
+  await page.getByRole('option').first().click();
+  const pet = page.locator('.pet-build-card').first();
+  await pet.locator('.cbx-display').first().click();
+  await page.getByRole('option', { name: /晶晶萤/ }).click();
+  await expect(pet.locator('.combat-item').filter({ hasText: '治愈微光' })).toContainText(/理论治疗：.+ \d+/);
+  await expect(pet.locator('.combat-item').filter({ hasText: '晶萤之舞' })).toContainText(/每人护盾 \d+/);
+  await expect(page.locator('.axis-result-row')).toHaveCount(1);
+});
+
 test('主控奇波第 0 条计入轴总伤及占比，移除后角色段编号不变', async ({ page }) => {
   await page.goto('/builds');
   await page.locator('.axis-add-tab .cbx-display').click();

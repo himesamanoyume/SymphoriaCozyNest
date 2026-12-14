@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pagesFor, pickVersion } from './pick-version.mjs';
+import { passiveHeals } from './pet-recovery.mjs';
 
 const args = process.argv.slice(2);
 const [dir, gameVersion, wanted] = args.filter(a => a !== '--check');
@@ -39,14 +40,24 @@ function insert(table, key, value) {
   table[key] = value;
 }
 const config = new Map();
+const healingIds = new Map(Object.entries(passiveHeals).map(([skill, [el]]) => [String(el), skill]));
+const healingRows = new Map(), passiveRecovery = {};
 for (const [row, el, ...cells] of rows('element-config')) {
-  if (!relevant(el) && !childElements.has(el)) continue;
+  if (!relevant(el) && !childElements.has(el) && !healingIds.has(el)) continue;
   const d = Object.fromEntries(cells.filter(c => c.includes('=')).map(c => {
     const at = c.indexOf('=');
     return [c.slice(0, at), c.slice(at + 1)];
   }));
   const ids = [1, 2].map(n => integer(new RegExp(`get_function_${n}=(-?\\d+)`).exec(d.get_formulaParams)?.[1] ?? '0'));
   ids.push(integer(d.get_function_3));
+  if (healingIds.has(el)) {
+    const skill = healingIds.get(el), params = list(d.get_functionParams);
+    if (d.get_elementConfigId !== el || d.get_isValidConfig !== 'true' || d.get_damageType !== '5' || d.get_healUp !== '10000'
+      || ids[0] !== 1 || ids[1] !== passiveHeals[skill][1] || ![0, 201].includes(ids[2]) || params.length !== 26
+      || [17, 18, 19, 21].some(i => params[i - 1] !== 0) || healingRows.has(row)) throw Error(`奇波独立治疗配置变化 ${row}/${el}`);
+    healingRows.set(row, { skill, el, formula: ids[1] });
+    continue;
+  }
   const record = {
     formulas: ids, params: list(d.get_functionParams), tags: list(d.get_types),
     type: integer(d.get_damageType), element: integer(d.get_damageElementalType),
@@ -69,6 +80,15 @@ let count = 0;
 const imported = new Set();
 const sourceRows = new Set();
 for (const [row, skill, el, lv, duration, status, text] of rows('skill-element-values')) {
+  if (healingRows.has(row) || healingIds.has(el)) {
+    const config = healingRows.get(row);
+    const amount = /^1=(\d+);2=0$/.exec(text)?.[1];
+    if (config?.skill !== skill || config.el !== el || status !== 'OK' || lv !== '1' || duration !== '0' || !amount || passiveRecovery[skill]) {
+      throw Error(`奇波独立治疗等级关联变化 ${row}/${skill}/${el}`);
+    }
+    passiveRecovery[skill] = { row: integer(row), el: integer(el), formula: config.formula, amount: integer(amount) };
+    continue;
+  }
   if (!relevant(skill)) continue;
   if (sourceRows.has(row)) throw Error(`重复技能来源行 ${row}: ${skill}/${lv}/${el}`);
   sourceRows.add(row);
@@ -97,7 +117,8 @@ for (const [skill, levels] of Object.entries(local.skills)) {
   }
 }
 const source = { gameVersion, exportVersion: version, sha256: hash.digest('hex'), rows: count };
-const body = JSON.stringify({ schema: 1, source, elements, overrides, issues }) + '\n';
+if (Object.keys(passiveRecovery).length !== healingIds.size || healingRows.size !== healingIds.size) throw Error('奇波独立治疗缺少来源行');
+const body = JSON.stringify({ schema: 1, source, elements, overrides, issues, passiveRecovery }) + '\n';
 if (args.includes('--check')) {
   if (readFileSync(output, 'utf8').trim() !== body.trim()) throw Error('公式数据已变化，请复核版本差异');
 } else writeFileSync(output, body, 'utf8');

@@ -860,6 +860,7 @@ export default function Builds() {
               return <PetBuildCard key={i} role={i === active ? "主控" : `队友 ${i}`}
                 petId={member.pet} pet={pet} options={petOptions} data={petBuildData} build={member.petBuild}
                 objective={sampleComponent} target={opts} battle={battle} buffs={buffs} delta={petDamageDeltas[i]}
+                recipients={memberStats.flatMap((stats, j) => stats ? [{ name: heroName(team[j].heroId), hp: stats.totals['5'], partner: i === j }] : [])}
                 onPet={(id) => {
                   const petSkill = id ? petMap[id] : undefined;
                   const profile = id ? petBuildData?.pets[id] : undefined;

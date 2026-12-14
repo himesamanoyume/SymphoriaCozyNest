@@ -1,7 +1,7 @@
 // 只编译有逐级倍率、归属、元素及命中窗口交叉证据的候选。运行时仍须对齐正文总倍率。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { compilePetWindows } from './pet-windows.mjs';
-import { compilePetRecovery } from './pet-recovery.mjs';
+import { compilePassiveHeals, compilePetRecovery } from './pet-recovery.mjs';
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const wiki = read('data-wiki/hero-damage.json');
 const local = read('public/data/hero-formulas.json');
@@ -319,7 +319,8 @@ const petSource = read('data-wiki/pet-tracks.json'), pets = read('public/data/pe
 const values = read('public/data/hero-damage-local.json').skills;
 const techniques = compilePetWindows(petSource, pets, values, wiki.resourceVersion);
 const petRecovery = compilePetRecovery(petSource, pets, values);
-const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing, techniques, petRecovery };
+const passiveRecovery = compilePassiveHeals(local.passiveRecovery, read('public/data/pet-builds.json'), values);
+const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing, techniques, petRecovery, passiveRecovery };
 const dest = 'src/data/hit-windows.json';
 const output = JSON.stringify(result, null, 2).replace(/\{\s+"hits": (\d+),\s+"levels": (\d+)\s+\}/g, '{"hits": $1, "levels": $2}') + '\n';
 if (process.argv.includes('--check')) {

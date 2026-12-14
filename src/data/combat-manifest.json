@@ -10,12 +10,12 @@
     "sha256": "748cf4df6240dec703b143c809a90ce28284910a96d7e94d6d2bc1a4c91fc328",
     "rows": 9492
   },
-  "batch": "996d3a9d6eefaab251def11ad85d4af871df152d96143b1c8fdbb1183c7326cf",
+  "batch": "1de819d4673c704c3a5e630e719734338679c71e3cf9fc4c0a598976a64e6ded",
   "hashes": {
     "meta": "e158ffd15750cf8aa4e1f79bed3201f540a6ab4059dfb78c4cc7a49f8e95ff48",
     "hero-damage": "649143114fa382c1f1e39e1e9d36dce58f09b93f6c16707fd87fa16ae9a2d02f",
     "hero-skills": "17a0dc8cd683f8dc88a5ace186d2322efe0b029b25fa3c6299451a2244b3f4f3",
-    "hero-formulas": "0c850af7e82ae34eb6b6c0b31416c1b1ba6c021dc2b845305f1973f699239506",
+    "hero-formulas": "adff45a761402db0d0232e4bebf87746feded728e7a504186db6ed4d7fa477d9",
     "hero-damage-local": "9c0225b4f9b0d4e2e0b94685d2b6685121db0cfaaa9451771ab45ea37d9727b2",
     "hero-skill-tree": "ba5c2cb2939195ee10b5a592c12e3d962b7d4a4e227ba2b2d54d20a3569a167e",
     "hero-element-attrs": "c08f96783e8f823062b42fe56646906adb9a9718c99d18df55304796fcb7ab00",
@@ -26,7 +26,7 @@
     "soulessence": "c7411faeddd492283209c401c26203c754d8398a5e616b9ef7e5f5ba0af3cf60",
     "enemies": "c8cafa64cc11733758ddf1e68cc2e29e81c72b7085f1564f71bf378efc3242d7",
     "enemy-break": "15e22a2a9468e50eac9d316bbe523ceb69b0493d7e198d990cb6d6458e1459cf",
-    "windows": "25c66d5057c9f12c0ff17ceed9e705e136407cd3efbb8fade119648c7ce671ca",
+    "windows": "d04c196b926817bbc2f9849dca04489a18bbcbb97e0b3c0f8ede137c9728dbe5",
     "effects": "24a28b2753528abbfa720e37a8790a8821c8b04850ea3e1428fac31c9b174377"
   },
   "review": [
