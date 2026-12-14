@@ -13,10 +13,22 @@ const ctx = (...team: ReturnType<typeof member>[]) => collectTeamContext(data, t
 const evaluate = (id: string, factor: string | null = null) => evaluatePetTechnique(builds, id, pets[id], member(id, factor).petBuild, () => DEFAULT_TARGET);
 
 it('范围与自身攻击力不能漏掉，逐轮冰锥与每次冲刺不重复乘合计段', () => {
-  for (const [id, hits] of [['500064', [1]], ['500490', [1]], ['500871', [1, 13, 1]], ['500356', [27, 1, 1]], ['500168', [3, 1]], ['500081', [7]], ['500816', [1, 2, 1]]] as const) {
+  for (const [id, hits] of [['500064', [1]], ['500490', [1, 3]], ['500871', [1, 13, 1]], ['500356', [27, 1, 1]], ['500168', [3, 1]], ['500081', [7]], ['500816', [1, 2, 1]]] as const) {
     expect(petTechniqueDamage(pets[id]).map(d => d.hits), id).toEqual(hits);
   }
 });
+it('火环正文总额不再乘三，四次撞击取单击值；并列形态和无窗口的额外段不能入账', () => {
+  for (const [id, ratio, hits] of [['500005', 407.2, 3], ['500006', 463.9, 3], ['500007', 618.5, 3],
+    ['500051', 261.3, 4], ['500052', 392, 4], ['500053', 522.7, 4]] as const) {
+    expect(petTechniqueDamage(pets[id])).toMatchObject([{ ratio, hits, hitEvidence: 'contacts' }]);
+  }
+  expect(petTechniqueDamage(pets['500360']).map(d => [d.nativeElementId, d.hits])).toEqual([[500360001, 6], [500360004, 4]]);
+  expect(petTechniqueDamage(pets['500131']).map(d => [d.nativeElementId, d.hits])).toEqual([
+    [500131010, 3], [500131008, 2], [500131002, 2], [500131005, 1], [500131002, 3],
+  ]);
+  expect(petTechniqueDamage(pets['500751'])).toEqual([]);
+});
+
 it('灵巧聪慧在第一击之后才给易伤，纯辅助不能触发，重复来源不叠加', () => {
   const support = member('500751', '533817'), hit = member('500209', '533817');
   expect(ctx(support).mods.vulnerability).toBeUndefined();
@@ -30,8 +42,12 @@ it('灵巧聪慧在第一击之后才给易伤，纯辅助不能触发，重复�
   expect(result.parts[0].outcomes[0].result.critRate).toBe(baseline.critRate);
   expect(result.parts[1].damage).toBeGreaterThan(result.parts[0].damage);
 });
-it('暗焰侵蚀按两次直接伤害叠加，极寒王威五层封顶，光束不凭空给十层', () => {
-  expect(ctx(member('500321')).mods.vulnerabilityElement).toEqual({ 暗: 0.8, 火: 0.8 });
+it('暗焰侵蚀按两个阶段十次接触叠加，极寒王威五层封顶，光束不凭空给十层', () => {
+  expect(ctx(member('500321')).mods.vulnerabilityElement).toEqual({ 暗: 4, 火: 4 });
+  const ghost = evaluate('500321').parts;
+  expect(ghost).toHaveLength(10);
+  expect(ghost[0].outcomes[0].result.breakdown.other).toBe(1);
+  expect(ghost[9].outcomes[0].result.breakdown.other).toBeCloseTo(1.036);
   expect(ctx(member('500309')).mods.vulnerabilityElement).toEqual({ 光: 1.4 });
   const ice = ctx(member('500871')).mods.vulnerabilityElement!.冰;
   expect(ice).toBeGreaterThan(2.5);

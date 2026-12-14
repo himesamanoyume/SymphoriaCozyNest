@@ -1,5 +1,6 @@
 // 只编译有逐级倍率、归属、元素及命中窗口交叉证据的候选。运行时仍须对齐正文总倍率。
 import { readFileSync, writeFileSync } from 'node:fs';
+import { compilePetWindows } from './pet-windows.mjs';
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const wiki = read('data-wiki/hero-damage.json');
 const local = read('public/data/hero-formulas.json');
@@ -250,7 +251,9 @@ for (const [key, track] of Object.entries(forms.tracks)) {
 }
 for (const key of conflicts) delete rows[key];
 for (const el of Object.keys(actionWindows)) if (observed[el]?.levels !== 0x1ffe) throw Error(`缺少单动作等级窗口 ${el}`);
-const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing };
+const techniques = compilePetWindows(read('data-wiki/pet-tracks.json'), read('public/data/pet-skills.json'),
+  read('public/data/hero-damage-local.json').skills, wiki.resourceVersion);
+const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing, techniques };
 const dest = 'src/data/hit-windows.json';
 const output = JSON.stringify(result, null, 2).replace(/\{\s+"hits": (\d+),\s+"levels": (\d+)\s+\}/g, '{"hits": $1, "levels": $2}') + '\n';
 if (process.argv.includes('--check')) {

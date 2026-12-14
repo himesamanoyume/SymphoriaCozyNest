@@ -1558,5 +1558,909 @@
       ],
       "levels": 8190
     }
+  },
+  "techniques": {
+    "50000502": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500005067,
+          "hits": 3,
+          "ratio": 407.2,
+          "element": "火"
+        }
+      ]
+    },
+    "50000602": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500006058,
+          "hits": 3,
+          "ratio": 463.9,
+          "element": "火"
+        }
+      ]
+    },
+    "50000702": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500007069,
+          "hits": 3,
+          "ratio": 618.5,
+          "element": "火"
+        }
+      ]
+    },
+    "50002001": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500020004,
+          "hits": 3,
+          "ratio": 407.2,
+          "element": "冰"
+        }
+      ]
+    },
+    "50002102": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500021021,
+          "hits": 3,
+          "ratio": 610.8,
+          "element": "冰"
+        }
+      ]
+    },
+    "50002201": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500022061,
+          "hits": 3,
+          "ratio": 768.2,
+          "element": "冰"
+        }
+      ]
+    },
+    "50002304": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500023002,
+          "hits": 3,
+          "ratio": 182.3,
+          "element": "木"
+        }
+      ]
+    },
+    "50002404": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500024008,
+          "hits": 3,
+          "ratio": 243.1,
+          "element": "木"
+        }
+      ]
+    },
+    "50004002": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500040007,
+          "hits": 3,
+          "ratio": 1085.9,
+          "element": "地"
+        }
+      ]
+    },
+    "50004102": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500041005,
+          "hits": 3,
+          "ratio": 1085.9,
+          "element": "地"
+        }
+      ]
+    },
+    "50004202": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500042005,
+          "hits": 3,
+          "ratio": 1330.2,
+          "element": "地"
+        }
+      ]
+    },
+    "50005102": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500051020,
+          "hits": 4,
+          "ratio": 261.3,
+          "element": "地"
+        }
+      ]
+    },
+    "50005202": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500052020,
+          "hits": 4,
+          "ratio": 392,
+          "element": "地"
+        }
+      ]
+    },
+    "50005302": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500053026,
+          "hits": 4,
+          "ratio": 522.7,
+          "element": "地"
+        }
+      ]
+    },
+    "50006601": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500066001,
+          "hits": 3,
+          "ratio": 488.6,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500066002,
+          "hits": 1,
+          "ratio": 977.3,
+          "element": "水"
+        }
+      ]
+    },
+    "50011001": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500110004,
+          "hits": 1,
+          "ratio": 1159.9,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500110006,
+          "hits": 4,
+          "ratio": 290,
+          "element": "水"
+        }
+      ]
+    },
+    "50011101": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500111001,
+          "hits": 4,
+          "ratio": 305.4,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500111002,
+          "hits": 3,
+          "ratio": 407.2,
+          "element": "水"
+        }
+      ]
+    },
+    "50013001": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500130000,
+          "hits": 3,
+          "ratio": 286,
+          "element": "雷"
+        },
+        {
+          "stage": 0,
+          "el": 500130003,
+          "hits": 3,
+          "ratio": 286,
+          "element": "雷"
+        }
+      ]
+    },
+    "50013101": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500131010,
+          "hits": 3,
+          "ratio": 296.1,
+          "element": "雷"
+        },
+        {
+          "stage": 0,
+          "el": 500131008,
+          "hits": 2,
+          "ratio": 296.1,
+          "element": "雷"
+        },
+        {
+          "stage": 0,
+          "el": 500131002,
+          "hits": 2,
+          "ratio": 296.1,
+          "element": "雷"
+        },
+        {
+          "stage": 0,
+          "el": 500131005,
+          "hits": 1,
+          "ratio": 296.1,
+          "element": "雷"
+        },
+        {
+          "stage": 0,
+          "el": 500131002,
+          "hits": 3,
+          "ratio": 296.1,
+          "element": "雷"
+        }
+      ]
+    },
+    "50015602": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500158011,
+          "hits": 2,
+          "ratio": 814.4,
+          "element": "火"
+        }
+      ]
+    },
+    "50018101": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500181001,
+          "hits": 1,
+          "ratio": 12.6,
+          "element": "暗"
+        },
+        {
+          "stage": 0,
+          "el": 500181005,
+          "hits": 1,
+          "ratio": 12.6,
+          "element": "暗"
+        },
+        {
+          "stage": 0,
+          "el": 500181001,
+          "hits": 1,
+          "ratio": 12.6,
+          "element": "暗"
+        },
+        {
+          "stage": 0,
+          "el": 500181005,
+          "hits": 1,
+          "ratio": 12.6,
+          "element": "暗"
+        },
+        {
+          "stage": 0,
+          "el": 500181001,
+          "hits": 1,
+          "ratio": 12.6,
+          "element": "暗"
+        },
+        {
+          "stage": 0,
+          "el": 500181005,
+          "hits": 1,
+          "ratio": 12.6,
+          "element": "暗"
+        },
+        {
+          "stage": 0,
+          "el": 500181001,
+          "hits": 1,
+          "ratio": 12.6,
+          "element": "暗"
+        },
+        {
+          "stage": 0,
+          "el": 500181006,
+          "hits": 1,
+          "ratio": 51.6,
+          "element": "暗"
+        },
+        {
+          "stage": 0,
+          "el": 500181002,
+          "hits": 3,
+          "ratio": 51.6,
+          "element": "暗"
+        }
+      ]
+    },
+    "50018602": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500186001,
+          "hits": 6,
+          "ratio": 309.3,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500186002,
+          "hits": 3,
+          "ratio": 412.4,
+          "element": "水"
+        }
+      ]
+    },
+    "50018702": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500187001,
+          "hits": 10,
+          "ratio": 175.7,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500187002,
+          "hits": 1,
+          "ratio": 351.4,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500187003,
+          "hits": 4,
+          "ratio": 351.4,
+          "element": "水"
+        }
+      ]
+    },
+    "50020601": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500206003,
+          "hits": 3,
+          "ratio": 104.8,
+          "element": "光"
+        }
+      ]
+    },
+    "50021401": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500214001,
+          "hits": 6,
+          "ratio": 542.9,
+          "element": "火"
+        }
+      ]
+    },
+    "50021501": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500215001,
+          "hits": 3,
+          "ratio": 1085.9,
+          "element": "火"
+        }
+      ]
+    },
+    "50024401": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500244001,
+          "hits": 2,
+          "ratio": 728,
+          "element": "火"
+        }
+      ]
+    },
+    "50024501": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500245001,
+          "hits": 1,
+          "ratio": 606.7,
+          "element": "火"
+        },
+        {
+          "stage": 0,
+          "el": 500245010,
+          "hits": 2,
+          "ratio": 606.7,
+          "element": "火"
+        }
+      ]
+    },
+    "50024601": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500246000,
+          "hits": 6,
+          "ratio": 394.3,
+          "element": "火"
+        }
+      ]
+    },
+    "50025401": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500254000,
+          "hits": 1,
+          "ratio": 340,
+          "element": "冰"
+        },
+        {
+          "stage": 0,
+          "el": 500254002,
+          "hits": 2,
+          "ratio": 396.7,
+          "element": "冰"
+        }
+      ]
+    },
+    "50025501": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500255000,
+          "hits": 2,
+          "ratio": 204,
+          "element": "冰"
+        },
+        {
+          "stage": 0,
+          "el": 500255002,
+          "hits": 3,
+          "ratio": 204,
+          "element": "冰"
+        },
+        {
+          "stage": 0,
+          "el": 500255004,
+          "hits": 5,
+          "ratio": 136,
+          "element": "冰"
+        }
+      ]
+    },
+    "50025601": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500256000,
+          "hits": 2,
+          "ratio": 170,
+          "element": "冰"
+        },
+        {
+          "stage": 0,
+          "el": 500256002,
+          "hits": 2,
+          "ratio": 226.7,
+          "element": "冰"
+        },
+        {
+          "stage": 0,
+          "el": 500256005,
+          "hits": 2,
+          "ratio": 283.4,
+          "element": "冰"
+        },
+        {
+          "stage": 0,
+          "el": 500256006,
+          "hits": 6,
+          "ratio": 151.1,
+          "element": "冰"
+        }
+      ]
+    },
+    "50026102": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500261002,
+          "hits": 2,
+          "ratio": 464,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500261004,
+          "hits": 1,
+          "ratio": 618.6,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500261005,
+          "hits": 3,
+          "ratio": 515.5,
+          "element": "水"
+        }
+      ]
+    },
+    "50026202": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500262002,
+          "hits": 2,
+          "ratio": 376.4,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500262011,
+          "hits": 1,
+          "ratio": 564.5,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500262010,
+          "hits": 1,
+          "ratio": 752.7,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500262004,
+          "hits": 3,
+          "ratio": 564.5,
+          "element": "水"
+        }
+      ]
+    },
+    "50026302": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500263013,
+          "hits": 2,
+          "ratio": 527.1,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500263004,
+          "hits": 3,
+          "ratio": 351.4,
+          "element": "水"
+        },
+        {
+          "stage": 0,
+          "el": 500263012,
+          "hits": 3,
+          "ratio": 468.6,
+          "element": "水"
+        }
+      ]
+    },
+    "50032101": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500321001,
+          "hits": 3,
+          "ratio": 244,
+          "element": "暗"
+        },
+        {
+          "stage": 0,
+          "el": 500321002,
+          "hits": 2,
+          "ratio": 366.1,
+          "element": "暗"
+        },
+        {
+          "stage": 1,
+          "el": 500321004,
+          "hits": 2,
+          "ratio": 366.1,
+          "element": "暗"
+        },
+        {
+          "stage": 1,
+          "el": 500321005,
+          "hits": 2,
+          "ratio": 366.1,
+          "element": "暗"
+        },
+        {
+          "stage": 1,
+          "el": 500321007,
+          "hits": 1,
+          "ratio": 732.1,
+          "element": "暗"
+        }
+      ]
+    },
+    "50036001": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500360001,
+          "hits": 6,
+          "ratio": 167.2,
+          "element": "暗"
+        },
+        {
+          "stage": 1,
+          "el": 500360004,
+          "hits": 4,
+          "ratio": 250.8,
+          "element": "暗"
+        }
+      ]
+    },
+    "50049001": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500490000,
+          "hits": 1,
+          "ratio": 291.8,
+          "element": "雷"
+        },
+        {
+          "stage": 0,
+          "el": 500490002,
+          "hits": 3,
+          "ratio": 145.9,
+          "element": "雷"
+        }
+      ]
+    },
+    "50057601": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500576001,
+          "hits": 3,
+          "ratio": 1085.9,
+          "element": "雷"
+        }
+      ]
+    },
+    "50059903": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500599000,
+          "hits": 5,
+          "ratio": 146.6,
+          "element": "地"
+        },
+        {
+          "stage": 0,
+          "el": 500599002,
+          "hits": 5,
+          "ratio": 342,
+          "element": "地"
+        }
+      ]
+    },
+    "50060003": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500600000,
+          "hits": 3,
+          "ratio": 162.9,
+          "element": "地"
+        },
+        {
+          "stage": 1,
+          "el": 500600001,
+          "hits": 1,
+          "ratio": 488.6,
+          "element": "地"
+        },
+        {
+          "stage": 1,
+          "el": 500600003,
+          "hits": 3,
+          "ratio": 325.8,
+          "element": "地"
+        },
+        {
+          "stage": 1,
+          "el": 500600004,
+          "hits": 5,
+          "ratio": 260.6,
+          "element": "地"
+        }
+      ]
+    },
+    "50060103": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500601000,
+          "hits": 2,
+          "ratio": 162.9,
+          "element": "地"
+        },
+        {
+          "stage": 0,
+          "el": 500601005,
+          "hits": 1,
+          "ratio": 325.8,
+          "element": "地"
+        },
+        {
+          "stage": 1,
+          "el": 500601001,
+          "hits": 1,
+          "ratio": 325.8,
+          "element": "地"
+        },
+        {
+          "stage": 1,
+          "el": 500601002,
+          "hits": 1,
+          "ratio": 814.4,
+          "element": "地"
+        },
+        {
+          "stage": 1,
+          "el": 500601003,
+          "hits": 3,
+          "ratio": 217.2,
+          "element": "地"
+        },
+        {
+          "stage": 1,
+          "el": 500601006,
+          "hits": 5,
+          "ratio": 162.9,
+          "element": "地"
+        }
+      ]
+    },
+    "50081301": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500813011,
+          "hits": 6,
+          "ratio": 241.6,
+          "element": "火"
+        },
+        {
+          "stage": 1,
+          "el": 500813012,
+          "hits": 4,
+          "ratio": 362.5,
+          "element": "火"
+        }
+      ]
+    }
   }
 }

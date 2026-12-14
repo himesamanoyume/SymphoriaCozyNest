@@ -8,6 +8,7 @@ import {
 } from './common.mjs';
 
 import { dropPools } from './pet-drops.mjs';
+import { collectPetTracks, writePetTracks } from './pet-tracks.mjs';
 
 const flags = parseFlags();
 const version = await guardVersion({ acceptVersion: flags.acceptVersion });
@@ -26,11 +27,12 @@ const beforeSkills = await readIds('pet-skills.json', (j) => Object.keys(j));
 const beforeBuilds = await readIds('pet-builds.json', (j) => Object.keys(j.pets));
 
 /* ---------- pet-skills.json ---------- */
-const skillsById = {};
+const skillsById = {}, tracks = {};
 for (const item of catalog.items) {
   const id = item.id;
   const detail = await fetchDetail('pet', id);
   const factors = detail.petFactors ?? {};
+  collectPetTracks(tracks, detail, version.resourceVersion);
 
   if (item.image?.url) await downloadMedia(item.image.url, 'pets', id, { ext: '.webp' });
 
@@ -104,6 +106,7 @@ const builds = {
   pets: Object.fromEntries(roster),
 };
 
+writePetTracks(tracks, version.resourceVersion);
 await writeJson(path.join(DATA_DIR, 'pet-skills.json'), skillsById);
 await writeJson(path.join(DATA_DIR, 'pet-builds.json'), builds);
 printSummary('奇波技能', beforeSkills, Object.keys(skillsById));

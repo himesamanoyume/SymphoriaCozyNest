@@ -20,7 +20,7 @@ for (const name of ['meta', 'hero-damage', 'hero-skills', 'loadout', 'pet-builds
   const path = `public/data/${name}.json`;
   copyFileSync(path, join(stage, path));
 }
-for (const name of ['hero-damage', 'form-tracks']) {
+for (const name of ['hero-damage', 'form-tracks', 'pet-tracks']) {
   const path = `data-wiki/${name}.json`;
   copyFileSync(path, join(stage, path));
 }

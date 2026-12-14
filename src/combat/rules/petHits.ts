@@ -1,6 +1,14 @@
 import type { DamageComponent } from '../../logic/skills';
 import type { PetSkill } from '../../logic/team';
 import { petSkillText } from '../../logic/petBuild';
+import evidence from '../../data/hit-windows.json';
+
+interface TechniqueTrack {
+  level: number;
+  evidence: string;
+  sequence: { stage: number; el: number; hits: number; ratio: number; element: string }[];
+}
+const tracks: Readonly<Record<string, TechniqueTrack>> = evidence.techniques;
 
 /** 一次特技内的多次命中只放大该段伤害，不能增加施放类增益层数。 */
 function periodicHits(line: string): number {
@@ -44,7 +52,16 @@ export function techniqueParts(skill?: PetSkill): DamageComponent[] {
       });
     }
   }
-  return parts;
+  const track = tracks[skill.id];
+  if (!track || skill.descriptions[0]?.length !== track.level) return parts;
+  // 原生段替换合计，不能再乘正文的次数。按相邻元素分组保留命中先后，跨段触发不重新计数。
+  return track.sequence.map(({ stage, el, ratio, hits, element }, i) => {
+    const text = parts[stage];
+    if (!text || text.element !== element || text.basis !== 'ATK') throw Error(`奇波特技正文轨道错位 ${skill.id}/${stage}`);
+    return { ...text, key: `${skill.id}:technique:${i}`, ratio, hits, native: true, nativeSkillId: skill.id, nativeElementId: el,
+      hitEvidence: track.evidence === 'windows' ? 'windows' : 'contacts',
+      sourceText: `${text.sourceText} · ${track.evidence === 'windows' ? '命中' : '接触'}窗口按全中估算，元素 ${el}。` };
+  });
 }
 
 /** 按已建模的伤害事件触发，不能给无伤害的特技套用命中类易伤。 */
