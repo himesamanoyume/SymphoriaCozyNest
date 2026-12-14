@@ -52,9 +52,27 @@ function singleTrack(group, hitOnly) {
   })) throw Error(`并列形态时间窗不再等价 ${group.el}`);
   return first;
 }
+// 米砂星决：同一动作下治疗与攻击窗口一一对应，只有实际命中时才按该轨道估算治疗。
+const healing = {};
 const conflicts = new Set();
 for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Object.entries(hero.skills)) {
   for (const [level, entry] of Object.entries(record.levels)) {
+    if (skill === '10700213' || skill === '10700222') {
+      const ultimate = skill === '10700213';
+      const el = ultimate ? 107002022 : 107002240;
+      const group = entry.groups.find(g => g.s === skill && g.el === el);
+      const frames = group?.w.map(w => w[0]) ?? [];
+      const attack = entry.groups.find(g => g.s === skill && g.el === 107002290);
+      const row = local.overrides[`${skill}:${level}:${el}`];
+      if (!group || group.y !== 5 || local.elements[el]?.formulas[1] !== 104 || !row || Math.round(group.r * 100) !== row.params[1]
+        || frames.length !== (ultimate ? 5 : 4) || frames.some((frame, i) => !Number.isInteger(frame) || (i && frame <= frames[i - 1]))
+        || (ultimate && (attack?.h !== frames.length || attack.w.length !== frames.length || frames.some((frame, i) => attack.w[i][2] !== frame)))) {
+        throw Error(`治疗窗口与本体或客户端不符 ${skill}/${level}/${el}`);
+      }
+      const prior = healing[skill] ??= { el, frames, levels: 0 };
+      if (JSON.stringify(prior.frames) !== JSON.stringify(frames)) throw Error(`治疗帧跨级变化 ${skill}/${level}`);
+      prior.levels |= 1 << Number(level);
+    }
     for (const [key, [ownerId, ids, hitOnly]] of Object.entries(tracks)) {
       if (!key.startsWith(`${skill}:`)) continue;
       const owner = String(ownerId);
@@ -103,7 +121,7 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
   }
 }
 for (const key of conflicts) delete rows[key];
-const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts };
+const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, healing };
 const dest = 'src/data/hit-windows.json';
 const output = JSON.stringify(result, null, 2).replace(/\{\s+"hits": (\d+),\s+"levels": (\d+)\s+\}/g, '{"hits": $1, "levels": $2}') + '\n';
 if (process.argv.includes('--check')) {

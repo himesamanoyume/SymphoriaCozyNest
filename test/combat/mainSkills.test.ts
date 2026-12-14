@@ -65,6 +65,26 @@ it('红宝石普通攻击不开红温，星决按定弦获得六或九层，不�
     expect(result.rows[1][0].snapshot.panel['1001'] ?? 0).toBe(grade ? 1000 : 0);
   }
 });
+it('米砂六定弦在同帧攻击结算后逐击计治疗，五人目标不多叠，单独印记不触发', () => {
+  const { action, run } = setup('107002', 6);
+  const ult = { ...action('13'), hits: 5 };
+  const result = run([ult, action('01')]);
+  expect(result.rows[0].map(p => p.snapshot.panel['53'] ?? 0)).toEqual([0, 400, 800, 1200, 1600]);
+  expect(result.rows[1][0].snapshot.panel['55']).toBe(2000);
+  expect(run([ult, ult]).final.panel['53']).toBe(2400);
+  expect(run([action('13', 'mark:木')]).final.panel['55'] ?? 0).toBe(0);
+});
+
+it('艾妮丝四定弦由实际治疗触发，星决周期不在施放时预支，普通攻击不能冒充第三段', () => {
+  const { action, run } = setup('112002', 4);
+  const early = action('01', 'seg:0'), third = action('01', 'seg:2');
+  const result = run([action('13'), early, third, early]);
+  expect(result.uncertain).toContain('11200213:healTime');
+  expect(result.rows.map(r => r[0].snapshot.panel['127'] ?? 0)).toEqual([0, 0, 0, 1000]);
+  expect(run([action('12'), early]).final.panel['127']).toBe(1000);
+  expect(run([action('12', '1'), early]).final.panel['127'] ?? 0).toBe(0);
+});
+
 it('米砂只在星决付款后给风木增幅，未付与其他招式都不解锁', () => {
   const { action, run } = setup('107002');
   const spend = action('13', 'mark:木'), basic = action('01');

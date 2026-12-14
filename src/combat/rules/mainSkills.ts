@@ -79,7 +79,8 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         const attributes = { 53: 1600, 55: 1600 };
         scaleSupport(id, attributes, hero, level, grade);
         grant(['风', '木'].map(element => ({ ...spend, element })), { attributes }, 24);
-        if (grade >= 6) grant({ kind: 'heal', skill: id }, { attributes: { 53: 400, 55: 400 } }, 24, 6);
+        if (grade >= 6) grant([id, '10700222'].map(skill => ({ kind: 'heal', skill })),
+          { attributes: { 53: 400, 55: 400 } }, 24, 6);
         break;
       }
       case '10700313':
@@ -102,7 +103,11 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
       case '11100113': if (grade >= 4) grant(hit, { vulnerability: 15 }, 24); break;
       case '11100161': grant({ kind: 'chase' }, { attributes: { 8: 800 } }, 24, 6); break;
       case '11200113': if (grade >= 6) grant(spend, { attributes: { 7: 800, 8: 1600 } }, 24); break;
-      case '11200212': grant({ ...cast, action: '星鸣技' }, { attributes: { 1001: grade >= 1 ? 1600 : 800 } }, 24); break;
+      case '11200212':
+        grant({ ...cast, action: '星鸣技' }, { attributes: { 1001: grade >= 1 ? 1600 : 800 } }, 24);
+        if (grade >= 4) grant(['11200201', id, '11200213'].map(skill => ({ kind: 'heal', skill })),
+          { attributes: { 127: 1000 } }, 24);
+        break;
       case '11200213': grant(['光', '地'].map(element => ({ ...spend, element })), { attributes: { 127: 1500 } }, 24); break;
       case '19900112': grant({ ...cast, action: '星鸣技' }, { attributes: { 29: grade >= 4 ? 1500 : 1000 } }, 24); break;
       case '19900161': grant({ kind: 'hit', skill: '19900112', action: '星鸣技', damageType: 'normal' }, { vulnerability: grade >= 4 ? 20 : 10 }, 24); break;

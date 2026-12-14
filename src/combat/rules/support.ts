@@ -5,6 +5,7 @@ import type { LayerInput } from '../../logic/layers';
 import type { TeamMods } from '../../logic/damage';
 import type { EffectAmount } from '../../logic/effects';
 import { resolveAmount } from '../../logic/effects';
+import { supportHealCount } from '../formulas/healing';
 
 interface SupportScale {
   attributes: readonly string[];
@@ -118,8 +119,8 @@ export function supportGrades(hero: HeroData, grade: number, casts: readonly { i
       bonus.mods = { vulnerabilityElement };
     }
     if (rule.skill === '10700213') {
-      // 星决「至多5次」只计一次可确认的治疗；离场星携明确4次。不乘以目标人数。
-      const count = 1 + (casts.some(c => c.id === '10700222') ? 4 : 0);
+      // 全中准备假设：星决逐击配对治疗窗，离场星携四次。同一效果最多六层。
+      const count = Math.min(6, casts.reduce((n, c) => n + supportHealCount(c.id ?? ''), 0));
       bonus.attributes = { '53': 400 * count, '55': 400 * count };
     }
     out.push(bonus);

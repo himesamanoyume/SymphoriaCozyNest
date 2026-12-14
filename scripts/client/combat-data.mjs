@@ -69,7 +69,7 @@ export function inspectBatch(batch) {
     const attrs = batch['hero-element-attrs'].elements[el], name = batch['hero-element-names'].elements[el]?.[0];
     check(name && name !== '<nil>' && attrs?.[0] === config.element && attrs[1] === config.type, `${el}: 元素名称、属性或伤害类型冲突`);
     const formula = config.formulas[1];
-    if (config.type === 5 && formula === 2053 && el === '108002071') review.push(`${el}: 公式 2053 未建模，不作伤害`);
+    if (config.type === 5 && formula === 2053 && el === '108002071') review.push(`${el}: 公式 2053 来源面板索引与星携归属待核，不作伤害`);
     else check(config.type === 5 ? formula === 104 : [1, 2, 6, 7].includes(config.type) && [2, 23, 101].includes(formula), `${el}: 未映射类型/公式 ${config.type}/${formula}`);
   }
   for (const id of Object.keys(tree)) {

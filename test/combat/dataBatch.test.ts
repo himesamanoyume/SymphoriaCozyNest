@@ -9,7 +9,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('来源版本独立且运行数据指纹可复现，未归属与未解释的元素不冒充伤害', () => {
   expect(inspectBatch(batch)).toEqual({ manifest, errors: [] });
-  expect(manifest.review).toContain('108002071: 公式 2053 未建模，不作伤害');
+  expect(manifest.review).toContain('108002071: 公式 2053 来源面板索引与星携归属待核，不作伤害');
   expect(manifest.review).toContain('101003229: 无可用技能等级引用');
   expect(diffBatch(batch, readBatch())).toEqual([]);
 });

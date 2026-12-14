@@ -7,7 +7,8 @@ import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
 import { createBattle, type Trace } from './events';
 import { criticalBranches, type HitGroup } from './critical';
 import { criticalRules } from '../rules/gear';
-import { healingSkills, strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/supportGear';
+import { strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/supportGear';
+import { healsAfterHit } from '../formulas/healing';
 
 export interface Snapshot {
   panel: Record<string, number>;
@@ -140,7 +141,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if (start) {
       const target = action === '星携技' ? (skill.endsWith('22') ? 'leave' : 'enter') : undefined;
       battle.dispatch({ kind: 'cast', actor, cast, action, skill, target, inventory: resources.before });
-      if (!subActions.has(action) && healingSkills.has(skill)) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
+      if (skill === '11200212' && action === '星鸣技') battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
+      // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。
+      if (skill === '11200213' && action === '星决技') battle.uncertain.add('11200213:healTime');
       if (skill === '10800513') battle.dispatch({ kind: 'shield', actor, skill, cast, action, target: actor });
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
       if (action === '普攻' && component.nativeLabel?.includes('爆发普攻')) battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
@@ -153,6 +156,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
           damageType: component.type, element: component.element, inventory: resources.before };
         battle.dispatch({ kind: 'hit', ...contact });
+        if (!summon && component.type === 'normal' && healsAfterHit(component, hit)) {
+          battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });
+        }
         if (component.nativeLabel?.startsWith('强化重击')) battle.dispatch({ kind: 'enhancedHeavy', ...contact });
         if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'brokenHit', ...contact });
         const next = current(scopedAction);

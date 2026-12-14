@@ -1,4 +1,5 @@
 import { createBattle } from '../engine/events';
+import { supportHealCount } from '../formulas/healing';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { compileAxisEffects, type AxisSource, type Bonus } from './axisEffects';
 import type { PlannedCast } from '../../logic/team';
@@ -10,7 +11,6 @@ export const supportGearIds = new Set([
   '1900980', '1900430', '1900420', '1900110', '1900220', '1900740', '1900140', '1900790',
   '1900960', '1900780', '1901160', '1901060', '1901080', '1901090', '1901280', '1901040',
 ]);
-export const healingSkills = new Set(['10700213', '10700222', '10800222', '11200212', '11200213']);
 export interface ActiveBonus { effect: Bonus; count: number }
 export interface PreparedGear {
   key: string;
@@ -58,7 +58,9 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       for (let i = 0; i < action.times; i++) {
         const event = { actor, cast: ++cast, action: action.kind, inventory: step.before };
         battle.dispatch({ ...event, kind: 'cast', target });
-        if (healingSkills.has(skill)) battle.dispatch({ ...event, kind: 'heal', target: actor });
+        for (let heal = 0; heal < supportHealCount(skill); heal++) {
+          battle.dispatch({ ...event, skill, kind: 'heal', target: actor });
+        }
         if (skill === '10800513') battle.dispatch({ ...event, kind: 'shield', target: actor });
         // 兰香子的星鸣本体与星决本体；木棺、勇气之灵的伤害不算携带者直接命中。
         if (skill === '10101412' || skill === '10101413') battle.dispatch({ ...event, kind: 'hit',

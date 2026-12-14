@@ -40,8 +40,11 @@ export function resolveHeroFormula(data: HeroFormulas, ref: FormulaReference, gr
   const base = param(1);
   if (base <= 0) return null;
   const evidence = { ...ref, formula: id, rows: row.rows };
-  if (config.type === 5 && id === 104) {
-    return { kind: 'heal', basis: 'MAXHP', ratio: base / 100, evidence } as const;
+  // TDElementFormulaTable 104 = self.MAXHP[0] × A / 10000；2053 = source.MAXHP[4] × A / 10000 + H。
+  // 后者的来源和面板索引不同，不能直接取召唤物或当前主控的生命值。
+  if (config.type === 5 && (id === 104 || id === 2053)) {
+    return { kind: 'heal', basis: 'MAXHP', ratio: base / 100, evidence,
+      owner: id === 104 ? 'self' : 'source', statIndex: id === 104 ? 0 : 4, flat: id === 104 ? 0 : param(8) } as const;
   }
   if (![1, 2, 6, 7].includes(config.type) || ![2, 23, 101].includes(id)) return null;
   const bonus = id === 2 ? milestones.reduce((sum, [min, slot]) => sum + (grade >= min ? param(slot) : 0), 0) : 0;

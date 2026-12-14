@@ -7,6 +7,7 @@ import process from 'node:process';
 import { normalizeHeroRoster, normalizeHeroSkills } from '../src/logic/loadout';
 import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../src/logic/heroSegments';
 import { parseSkill } from '../src/logic/skills';
+import { compileHealing } from '../src/combat/formulas/healing';
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, compileAxisEffects } from '../src/combat/rules/axisEffects';
 import { petExtraEffects, petSkillEffects } from '../src/logic/petEffects';
 import { criticalRules, staticSouls } from '../src/combat/rules/gear';
@@ -37,7 +38,7 @@ function track(kind: string, key: string, tag: string, level: number) {
   levels.push(level);
   byAction.set(label, levels);
 }
-let levels = 0, references = 0, marks = 0, fallback = 0;
+let levels = 0, references = 0, marks = 0, fallback = 0, heals = 0, linkedHeals = 0;
 const hitEvidence = { windows: 0, contacts: 0, label: 0, ratio: 0, description: 0 };
 for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills) for (const row of skill.levels) {
   levels++;
@@ -45,6 +46,11 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
   const segments = buildSegments(id, skill.id, row.level, text, bundle, hero.name);
   const damage = mergeSegments(text, segments, bundle);
   const key = `${hero.name}/${skill.id}@${row.level}`;
+  for (const heal of compileHealing(text, bundle.formulas)) {
+    heals++;
+    if (heal.evidence) linkedHeals++;
+    if (!(heal.ratio > 0) || !heal.ticks || !Number.isInteger(heal.ticks)) problems.push(`${key} 治疗参数无效 ${heal.key}`);
+  }
   if (new Set(damage.map(d => d.key)).size !== damage.length) problems.push(`${key} 重复组件键`);
   for (const d of damage) {
     if (d.native && (!d.formula || d.ratio <= 0 || !d.nativeElementId)) problems.push(`${key} ${d.key} 原生攻击缺少有效公式`);
@@ -109,6 +115,7 @@ const report = (label: string, ids: Set<string>, predicate: (id: string) => bool
 };
 console.log('数据版本', read('meta'), bundle.formulas?.source);
 console.log({ levels, references, mismatch: review.length, marks, fallback, unresolvedElements: bundle.formulas?.issues.length });
+console.log(`治疗条款 ${heals} 条，客户端同级公式与帧窗交叉核对 ${linkedHeals} 条，其他按正文预览`);
 console.log('命中次数依据（按等级和段计，contacts 与 ratio 属估算）', hitEvidence);
 report('条件词条进入事件引擎', new Set(affixes.filter(e => e.conditional).map(e => e.id)), id => AXIS_AFFIXES.has(id));
 report('四件套进入事件引擎', new Set([...sets.values()].filter(e => e.pieces === 4).map(e => e.id)), id => AXIS_SETS.has(id));

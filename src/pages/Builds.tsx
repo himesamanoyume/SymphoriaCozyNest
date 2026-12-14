@@ -974,6 +974,7 @@ export default function Builds() {
               {!!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}
               {!!ctx.preparedGear?.active.length && '同一套装或灵子的同一效果暂取已触发的最高值。'}
               {axisResult.uncertain.includes('1901100:time') && '点滴积累缺少经过秒数，未计入叠层。'}
+              {axisResult.uncertain.includes('11200213:healTime') && '艾妮丝星决按完整周期列出治疗，轴内无法确定首次治疗时点，不预付其增益。'}
               {axisResult.uncertain.includes('critical') && '暴击叠层按每击独立概率计算，面板不展示未确定的层数。'}<br />
               <b>暴击率 / 暴击伤害</b>只作用于常规伤害；<b>超限会心</b>只作用于超限伤害（印记超限），按固定 2 倍暴击结算、不吃暴击伤害。
             </p>
@@ -1237,8 +1238,8 @@ export default function Builds() {
                     })}
                     {p.heal.map((h) => (
                       <tr key={h.key}>
-                        <td>治疗</td>
-                        <td>{h.ratio}%</td>
+                        <td><Term tip={`${h.sourceText} · ${h.evidence ? `客户端公式 ${h.evidence.formula}，元素 ${h.evidence.elementId}，来源行 ${h.evidence.rows.join('、')}` : '按技能正文估算'}。右侧为单次治疗量。`}>{h.interval ? `每${h.interval}秒治疗` : `${h.trigger ?? ''}治疗`}</Term></td>
+                        <td>{h.ratio}%{(h.ticks ?? 1) > 1 && ` ${h.maximum ? '至多' : ''}×${h.ticks}`}</td>
                         <td><span className="ty ty-heal">治疗</span></td>
                         <td className="r" colSpan={2}>—</td>
                         <td className="r strong">{computeHeal(h, stats?.totals ?? {}).toLocaleString("zh-CN")}</td>

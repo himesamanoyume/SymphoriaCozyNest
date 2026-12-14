@@ -1,5 +1,6 @@
 import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../logic/heroSegments';
 import { compileSummons } from './formulas/summons';
+import { compileHealing } from './formulas/healing';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
 import { parseSkill, type DamageComponent, type ParsedSkill } from '../logic/skills';
 import { directMarks } from '../logic/team';
@@ -13,6 +14,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     const rec = selectedSkillLevel(skill, levels);
     if (!rec) return [];
     const parsed = parseSkill(skill, rec.description, rec.level);
+    parsed.heal = compileHealing(parsed, bundle?.formulas);
     if (bundle) {
       const segments = buildSegments(heroId, skill.id, rec.level, parsed, bundle, hero.name, grade);
       const damage = mergeSegments(parsed, segments, bundle, grade);

@@ -1,0 +1,42 @@
+import type { DamageComponent, HealComponent, ParsedSkill } from '../../logic/skills';
+import { resolveHeroFormula, type HeroFormulas } from './hero';
+import evidence from '../../data/hit-windows.json';
+
+const windows: Record<string, { el: number; levels: number; frames: number[] }> = evidence.healing;
+
+/** 只关联同技能、同等级、同倍率和同基准的治疗。不把 48006601 的 2053 静默改挂到星携。 */
+export function compileHealing(skill: ParsedSkill, formulas?: HeroFormulas): HealComponent[] {
+  return skill.heal.map(heal => {
+    const text = heal.sourceText;
+    const interval = Number(/每([\d.]+)秒/.exec(text)?.[1]);
+    const duration = Number(/持续([\d.]+)秒/.exec(text)?.[1]);
+    const repeated = /治疗全队(至多)?(\d+)次/.exec(text);
+    const periodic = interval > 0 && duration >= interval;
+    const trigger = periodic ? '周期' : text.includes('拾取后') ? '每次拾取' : text.includes('每击均会治疗') ? '每次命中'
+      : skill.id === '10700213' || skill.id === '11200201' ? '每段命中' : '施放';
+    const ticks = periodic ? Math.floor(duration / interval) : Number(repeated?.[2] ?? 1);
+    const result: HealComponent = { ...heal, ticks, trigger, maximum: !!repeated?.[1], interval: periodic ? interval : undefined };
+    const track = windows[skill.id];
+    if (!formulas || !track || !(track.levels & (1 << skill.level))) return result;
+    const ref = { skillId: skill.id, elementId: track.el, level: skill.level };
+    const rule = resolveHeroFormula(formulas, ref, 0);
+    if (rule?.kind !== 'heal' || rule.owner !== 'self' || rule.basis !== heal.basis || rule.ratio !== heal.ratio || track.frames.length !== ticks) {
+      throw Error(`治疗来源不符 ${skill.id}:${skill.level}:${track.el}`);
+    }
+    return { ...result, evidence: { ...rule.evidence, frames: track.frames } };
+  });
+}
+
+/** 星决与治疗窗逐一对齐。按全中估算，每个命中窗一次，不乘敌人数；同帧先伤害后治疗。 */
+export function healsAfterHit(component: DamageComponent, hit: number): boolean {
+  if (component.nativeElementId === 107002290) return hit <= windows['10700213'].frames.length;
+  if (component.block === '10800101:2') return true;
+  if (component.nativeElementId === 112002008 || component.nativeElementId === 112002116) return hit === component.hits;
+  return false;
+}
+
+/** 准备期只重放有明确次数的即时治疗。无时间戳的周期治疗沿用首次生效估算，不预付全部跳数。 */
+export function supportHealCount(skill: string) {
+  if (windows[skill]) return windows[skill].frames.length;
+  return ['10800222', '11200212', '11200213'].includes(skill) ? 1 : 0;
+}

@@ -57,6 +57,11 @@ export interface HealComponent {
   basis: DamageBasis;
   ratio: number;
   sourceText: string;
+  trigger?: '每次拾取' | '每次命中' | '施放' | '周期' | '每段命中';
+  ticks?: number;
+  interval?: number;
+  maximum?: boolean;
+  evidence?: { formula: number; elementId: number; rows: number[]; frames: number[] };
 }
 
 export interface ParsedSkill {
@@ -74,8 +79,9 @@ export interface ParsedSkill {
 const ELEMENT_RE = /([火风地木冰水雷光暗])(?:属性|与|和)/g;
 const DAMAGE_RE =
   /(\d+(?:\.\d+)?)\s*%\s*(攻击力|防御力|防御|生命值上限|生命上限)(?:的)?([^。；\n]*?伤害)/g;
+// 不跨逗号读取后续攻击的倍率。忒拉拉同句既有 2% 自疗，又有派生重击伤害。
 const HEAL_RE =
-  /(?:恢复|回复|治疗)\s*(?:自身|全体|我方|队伍|友方)?[^。；\n]*?(\d+(?:\.\d+)?)\s*%\s*(攻击力|生命值上限|生命上限)/g;
+  /(?:恢复|回复|治疗)\s*(?:自身|全体|我方|队伍|友方)?[^。；\n，,]*?(\d+(?:\.\d+)?)\s*%\s*(攻击力|生命值上限|生命上限)(?!的?[^。；\n，,]*伤害)/g;
 
 /** 取匹配所在的句子，用游戏专有名词给伤害段命名。 */
 function segmentName(desc: string, index: number, category: string): string {

@@ -61,7 +61,8 @@ it('未执行的普攻、派生和满蓄力不能为主控增加属性', () => {
   expect(ctx.bundles.some(b => b.attributes['127'] || b.attributes['1001'])).toBe(false);
   expect(ctx.bundles.filter(b => b.attributes['52']).map(b => b.attributes['52'])).toEqual([2000]);
   const misa = prepared('107002', 6)[0];
-  expect(misa.bundles.find(b => b.name.includes('定弦 6'))?.attributes).toEqual({ 53: 2000, 55: 2000 });
+  // 五个星决治疗窗加四次离场治疗，六层封顶，拾取治疗不额外计入。
+  expect(misa.bundles.find(b => b.name.includes('定弦 6'))?.attributes).toEqual({ 53: 2400, 55: 2400 });
 });
 const layers = (hero: string) => layersFromCasts(teammateCasts(heroes[hero].skills));
 it('热火朝天按星级和不同印记种类计算，空库存不能虚增一层', () => {
