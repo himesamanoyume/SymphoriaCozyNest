@@ -83,6 +83,19 @@ it.each([0, 6])('大分支队伍逐一与不共享上下文的完整回放对拍
   }
 }, 30000);
 
+it('页面逐分支去重仍保留参考回放的首个动作、装备来源、奇波实付、蓄能与冷却账', () => {
+  const axis = entries(corrected).slice(0, 3);
+  const input = { data, hero: data.heroes.find(h => h.id === corrected.heroId)!, heroSkills: heroes, mainIndex: 1,
+    petMap: read('pet-skills'), petBuildData: read('pet-builds'), soulData: read('soulessence'), axis,
+    targetFor: () => ({ ...DEFAULT_TARGET, broken: true }), battle: { broken: true } };
+  const reference = teamReplay(input), page = teamReplay(input, 'page');
+  for (const [a, b] of [['109001', '107003'], ['112001', '109001'], ['102001', '199008'], ['108005', '107002']]) {
+    const team = [a, '107001', b].map((heroId, i) => ({ heroId, grade: 6, level: 100, equipment: [],
+      pet: ['500140', '500039', null][i], soul: { id: ['10225', '10122', '10196'][i], level: 100, star: 5 } }));
+    expect(page(team)).toEqual(reference(team));
+  }
+}, 20000);
+
 it('同一套配装按准备策略复算，CPU 逐段、奇波、批量求解与候选库存一致', async () => {
   const axis = entries(corrected);
   const roster = data.heroes.filter(h => ['107001', '107002', '111001'].includes(h.id));

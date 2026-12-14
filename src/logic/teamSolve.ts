@@ -268,7 +268,14 @@ function skillEffects(hs: TeamHeroSkills[string], levels: HeroSkillSelections[st
 }
 
 // 只保存不可变的施放、来源面板与规则程序；每次装备重放仍建立独立战斗状态。
-function searchContextCache(refId: (value?: object) => number) {
+export function searchContextCache() {
+  const refIds = new WeakMap<object, number>();
+  let sequence = 0;
+  const refId = (obj?: object | null) => {
+    if (!obj) return 0;
+    if (!refIds.has(obj)) refIds.set(obj, ++sequence);
+    return refIds.get(obj)!;
+  };
   const programs = new Map<string, ReturnType<typeof compileAxisEffects>>();
   const compile = (sources: readonly AxisSource[]) => {
     const key = sources.map(s => `${s.member}:${s.id}:${s.level}`).join('|');
@@ -302,7 +309,7 @@ export function collectTeamContext(
   support?: SupportPlan,
   // 仅同一求解任务共享。技能数据和选级在任务内不可变，不跨 Worker 消息复用。
   damageElementCache = new Map<string, Set<string>>(),
-  // 只有批量求解传入。完整回放不读取求解缓存。
+  // 仅供批量求解或页面内单次回放，独立的参考回放不读取缓存。
   cache?: ReturnType<typeof searchContextCache>,
 ): TeamContext {
   const bundles: StatBundle[] = [];
@@ -1208,16 +1215,10 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   // 每个库存分支只保留最近一份基础上下文和试穿结果，生命周期随 planSupports 的整组淘汰。
   // 不按单个分支清空固定大小的表，否则 828 条分支换一件灵子就会从头重读全部技能。
   const contextCache = new WeakMap<SupportPlan, { key: string; gearKey: string; ctx: TeamContext }>();
-  const refIds = new WeakMap<object, number>();
-  let sequence = 0;
-  const refId = (obj?: object | null) => {
-    if (!obj) return 0;
-    if (!refIds.has(obj)) refIds.set(obj, ++sequence);
-    return refIds.get(obj)!;
-  };
+  const cache = searchContextCache();
+  const { refId } = cache;
   const teamSetIds = new Set(data.equipment.filter(eq => eq.set?.effects.some(effect =>
     !AXIS_SETS.has(effect.id) && /受治疗角色|友方|队伍|全队|全体|主控|搭档|出击角色/.test(effect.description))).map(eq => eq.id));
-  const cache = searchContextCache(refId);
   // 支援装备只通过事件影响主控时，换装不需要重读全队技能正文。来源面板或旧版团队文字
   // 仍按完整成员隔离；奇波与施放分支必须保留，不能按队友组合直接缓存得分。
   const sourceCache = team.map(() => new WeakMap<TeamMemberState, { key: string; gearKey: string; gear: AxisSource[] }>());

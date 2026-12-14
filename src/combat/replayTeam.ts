@@ -8,7 +8,7 @@ import { healingReport } from './engine/healing';
 import { mainSkillProgram } from './rules/mainSkills';
 import { openingBonuses } from './rules/petOpening';
 import { compareObjective } from './optimizer/pairs';
-import { collectTeamContext, planSupports, type TeamMemberState, type TeamSolveInput } from '../logic/teamSolve';
+import { collectTeamContext, planSupports, searchContextCache, type TeamMemberState, type TeamSolveInput } from '../logic/teamSolve';
 import { evaluateAxis, openingMarks, type AxisEntry } from '../logic/axis';
 import { mergeTeamMods, type TargetProfile } from '../logic/damage';
 import { computeStats } from '../logic/stats';
@@ -25,7 +25,7 @@ export type ReplayInput = Pick<TeamSolveInput, 'data' | 'hero' | 'heroSkills' | 
 };
 
 /** 页面、换装贡献与离线基准共用完整 CPU 回放。每个候选重选准备分支，不沿用别人的消费结果。 */
-export function teamReplay(input: ReplayInput) {
+export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'reference') {
   const { data, hero, heroSkills, petMap, mainIndex, petBuildData, soulData, skillSelections = {}, axis, battle, targetFor } = input;
   const plans = planSupports(axis, mainIndex, heroSkills, petMap, petBuildData, skillSelections, input.preparation, input);
   const mainLayers = axisFacts(axis);
@@ -36,12 +36,30 @@ export function teamReplay(input: ReplayInput) {
     const skills = mainSkillProgram(hero, main.level, main.grade, heroSkills[main.heroId]?.skills ?? [], skillSelections[main.heroId]);
     const buffs = axis.length && main.pet ? openingBonuses(members, mainIndex, petBuildData, soulData) : undefined;
     const techniques = new Map<string, ReturnType<typeof evaluatePetTechnique>>();
+    // 页面仅在本次固定配装内去重。先逐条结清支援实付与装备，再比较主控实际可观察的输入；
+    // 同分保留第一份完整支援记录。离线参考逐条执行，不共享这里的缓存。
+    const compact = mode === 'page' && options.length > 1;
+    const ledgers = new Map<string, ReturnType<typeof mainLedger>>();
+    const seen = new Set<string>();
+    const damageElements = new Map([[hero.id, elements]]);
+    const cache = compact ? searchContextCache() : undefined;
     const replay = (plan: typeof options[number]) => {
-      const ledger = plan && mainLedger(axis, plan.opening, main.heroId, main.grade, plan.lastMark, plan.will, plan.maple);
+      const start = compact && plan ? JSON.stringify([plan.opening, plan.lastMark, plan.will, plan.maple]) : '';
+      let ledger = ledgers.get(start);
+      if (!ledger && plan) {
+        ledger = mainLedger(axis, plan.opening, main.heroId, main.grade, plan.lastMark, plan.will, plan.maple);
+        if (start && ledgers.size < 96) ledgers.set(start, ledger);
+      }
       const facts = ledger ? withReceipts(mainLayers, ledger) : mainLayers;
       const selfSkillBuffs = ledger ? { bundles: [], mods: {} }
         : collectSelfSkillBuffs(heroSkills[main.heroId], skillSelections[main.heroId], battle);
-      const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan);
+      const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan, damageElements, cache);
+      if (start) {
+        const gear = ctx.preparedGear;
+        const signature = JSON.stringify([start, plan?.petPaid, ctx.bundles.map(b => b.attributes), ctx.mods, gear?.key, gear?.shared?.level]);
+        if (seen.has(signature)) return;
+        seen.add(signature);
+      }
       const key = plan?.petPaid?.skill ?? '';
       let technique = techniques.get(key);
       if (!technique) {
@@ -59,10 +77,10 @@ export function teamReplay(input: ReplayInput) {
       return { ctx, stats, teamMods, opening, axisResult, selfSkillBuffs, technique,
         score: axisResult.total + technique.total, coverage: axisResult.coverage, blockedRows: axisResult.blockedRows };
     };
-    let best = replay(options[0]);
+    let best = replay(options[0])!;
     for (let i = 1; i < options.length; i++) {
       const trial = replay(options[i]);
-      if (compareObjective(trial, best) > 0) best = trial;
+      if (trial && compareObjective(trial, best) > 0) best = trial;
     }
     const panels = partyPanels(input, members, best.stats);
     return { ...best, energy: energyReport(input, members, best.ctx.support, best.axisResult),

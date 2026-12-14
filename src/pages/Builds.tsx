@@ -256,9 +256,18 @@ export default function Builds() {
   const evaluateTeam = useMemo(() => {
     if (!data || !hero || !petMap || !skillsMap) return null;
     return teamReplay({ data, hero, petMap, heroSkills: skillsMap, mainIndex: active, axis: axisEntries,
-      petBuildData: petBuildData ?? undefined, soulData: soulData ?? undefined, skillSelections, battle, targetFor: axisTarget });
+      petBuildData: petBuildData ?? undefined, soulData: soulData ?? undefined, skillSelections, battle, targetFor: axisTarget }, 'page');
   }, [data, hero, petMap, skillsMap, axisEntries, active, petBuildData, skillSelections, soulData, battle, axisTarget]);
   const evaluation = useMemo(() => team && evaluateTeam?.(team), [team, evaluateTeam]);
+  // Worker 的进度、弹层和导出框也会触发渲染。只有队伍或结算条件改变时才重选三次撤宠分支。
+  const petDamageDeltas = useMemo(() => {
+    if (!team || !evaluateTeam || !evaluation || !axisEntries.length) return [null, null, null];
+    return team.map((m, mi) => {
+      if (!m.heroId || !m.pet) return null;
+      const without = team.map((member, i) => i === mi ? { ...member, pet: null, petBuild: undefined } : member);
+      return evaluation.score - evaluateTeam(without).score;
+    });
+  }, [team, evaluateTeam, evaluation, axisEntries.length]);
 
   /** 每名角色各自的套装与词条（只算自己的装备，不叠队友增益） */
   const memberStats = useMemo(
@@ -551,12 +560,6 @@ export default function Builds() {
   const mainPetSkill = mainPet.pet ? petMap[mainPet.pet] : undefined;
   const { technique, energy, shields, healing, echo } = evaluation;
   const techniqueTitle = `${mainPetSkill?.name} · ${technique.parts[0]?.component.name}`;
-
-  const petDamageDeltas = team.map((m, mi) => {
-    if (!m.heroId || !m.pet || !hero || !stats || !axisEntries.length) return null;
-    const without = team.map((member, i) => i === mi ? { ...member, pet: null } : member);
-    return evaluation.score - evaluateTeam(without).score;
-  });
 
   const applied = axisEntries.length ? memberEffects(ctx, selfSkillBuffs.bundles, axisResult, active, battle.broken && battle.breakable !== false) : null;
   const renderMember = (member: Member, index: number, selectionOnly = false) => (
