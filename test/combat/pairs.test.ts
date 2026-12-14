@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
-import { orderedPairs } from '../../src/combat/optimizer/pairs';
+import { orderedPairs, reverseSupports } from '../../src/combat/optimizer/pairs';
 import { solveTeam, collectTeamContext } from '../../src/logic/teamSolve';
 import { evaluateAxis, openingMarks } from '../../src/logic/axis';
 import { DEFAULT_TARGET, mergeTeamMods } from '../../src/logic/damage';
 import { computeStats } from '../../src/logic/stats';
-import { data, entries, heroes } from './fixtures/data';
+import { data, entries, heroes, read } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';
 
 it('排除主控与重复角色，覆盖 210 对、420 种排列', () => {
@@ -12,6 +12,25 @@ it('排除主控与重复角色，覆盖 210 对、420 种排列', () => {
   expect(pairs).toHaveLength(420);
   expect(new Set(pairs.map(([a,b]) => [a.id,b.id].sort().join()))).toHaveLength(210);
   expect(pairs.every(([a,b]) => a.id !== b.id && a.id !== corrected.heroId && b.id !== corrected.heroId)).toBe(true);
+});
+
+it('主控在中间时两侧整套换位，米砂和法兰塔同条件重新评分', async () => {
+  const roster = data.heroes.filter(h => ['107001', '107002', '111001'].includes(h.id));
+  const hero = roster.find(h => h.id === corrected.heroId)!;
+  const axis = entries(corrected);
+  const pets = read('pet-skills'), souls = read('soulessence');
+  const out = await solveTeam({ data: { ...data, equipment: [], heroes: roster }, hero, heroSkills: heroes,
+    mainIndex: 1, level: 100, grade: 0, target: DEFAULT_TARGET, component: axis[0].component, axis,
+    petMap: Object.fromEntries(['500209', '500751', '500260'].map(id => [id, pets[id]])), petBuildData: read('pet-builds'),
+    soulData: { ...souls, items: Object.fromEntries(['10122', '10240', '10252'].map(id => [id, souls.items[id]])) },
+    onlyMatched: false, backend: 'cpu', passes: 1 });
+  const reversed = reverseSupports(out.team, 1);
+  expect(reversed).toEqual([out.team[2], out.team[1], out.team[0]]);
+  expect(reversed[1].heroId).toBe(hero.id);
+  expect(out.search.refinedTeams).toBe(2);
+  expect(out.search.lineups.map(p => [p.coverage, p.score])).toEqual([[1, out.score], [1, out.score]]);
+  expect(out.team.filter(m => m.petBuild?.shinyFactor === '533817')).toHaveLength(1);
+  expect(out.solutions[0].team).toEqual(out.team);
 });
 
 it('小规模无配装问题与独立枚举一致，返回第一名就是实际应用方案', async () => {
