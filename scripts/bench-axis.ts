@@ -63,7 +63,7 @@ async function benchmark(axis: typeof sample) {
       throw Error(`第 ${i + 1} 条复算不符：${actual.score}/${actual.coverage}，求解 ${record.score}/${record.coverage}`);
     }
   }
-  const scenarios = [{ pickups: 0, chases: 0 }, { pickups: 4, chases: 0 }, { pickups: 0, chases: 3 }, { pickups: 4, chases: 3 }]
+  const scenarios = [false, true].flatMap(alternate => [0, 3].flatMap(chases => [0, 4].map(pickups => ({ alternate, pickups, chases }))))
     .map(preparation => {
       const { score, coverage, ctx, opening } = teamReplay({ ...input, preparation })(out.team);
       return { ...preparation, score, coverage, opening, paid: ctx.support?.payments };

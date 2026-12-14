@@ -9,7 +9,7 @@ interface SupportCast {
   seeds?: SeedReceipt[];
   chase?: number;
   /** 有限准备路径上的附加动作，不改变原技能 ID 和施放次数。 */
-  extension?: 'mapleFollow' | 'charged' | 'waterCharge' | 'electricCharge' | 'basicChain' | 'enhanceEcho';
+  extension?: 'mapleFollow' | 'charged' | 'waterCharge' | 'electricCharge' | 'basicChain' | 'enhanceEcho' | 'thorns';
 }
 export interface SupportAction {
   cast?: SupportCast;

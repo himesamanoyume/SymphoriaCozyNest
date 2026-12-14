@@ -7,6 +7,13 @@ import type { EffectAmount } from '../../logic/effects';
 import { resolveAmount } from '../../logic/effects';
 import { supportHealCount } from '../formulas/healing';
 
+/** 两种动作同用普攻等级；负数参数 107002294/297 是减防的旁证，不能当作攻击。 */
+export function thornReduction(text: string) {
+  const value = Number(/「荆棘」效果，使敌方防御力降低([\d.]+)%/.exec(text)?.[1]);
+  if (!Number.isFinite(value) || value <= 0 || value > 100) throw Error('米砂荆棘倍率缺失或超出范围');
+  return value;
+}
+
 interface SupportScale {
   attributes: readonly string[];
   amount: EffectAmount;

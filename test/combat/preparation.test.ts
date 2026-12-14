@@ -11,7 +11,7 @@ const pets = read('pet-skills'), builds = read('pet-builds');
 function replay(policy: PreparationPolicy, grade = 0) {
   const team = [member('107001'), member('107002', grade), member('111001')]
     .map((m, i) => ({ ...m, pet: ['500209', '500751', '500260'][i] }));
-  const options = planSupports(axis, 0, heroes, pets, builds, {}, policy)(team);
+  const options = planSupports(axis, 0, heroes, pets, builds, {}, { alternate: false, ...policy })(team);
   expect(options).toHaveLength(1);
   const plan = options[0];
   expect(plan.opening).toEqual({ 风: 4, 木: 4 });
@@ -45,6 +45,25 @@ it('入场一次，星鸣后一次连按窗口；层数不按命中数、人数�
   }
   expect(preparationNotes(replay({}).support!)).toEqual(['米砂星鸣命中后拾取4颗灵木之种。', '法兰塔星鸣命中后2秒内连按，接3段追击。']);
   expect(preparationNotes(replay({ pickups: 0, chases: 0 }).support!)).toEqual([]);
+});
+
+it('米砂只对选中的重击计荆棘，按自身普攻等级、定弦和施放次数，不消耗主控风木', () => {
+  for (const grade of [0, 1, 2]) {
+    const team = [member('107001'), member('107002', grade), member('111001')]
+      .map((m, i) => ({ ...m, pet: ['500209', '500751', '500260'][i] }));
+    const levels = { '107002': { '10700201': 3 } };
+    const options = planSupports(axis, 0, heroes, pets, builds, levels)(team);
+    expect(options).toHaveLength(grade ? 3 : 2);
+    for (const [count, plan] of options.entries()) {
+      const ctx = collectTeamContext(data, team, pets, heroes, 0, builds, null, levels, { eventAxis: true }, {}, plan);
+      expect(ctx.modEntries.filter(b => b.sourceId === '10700201' && b.kind === 'defenseReduction').map(b => b.value)).toEqual(count ? [12 * count] : []);
+      expect(ctx.memberLayerInputs[1].castsByKind?.['重击'] ?? 0).toBe(count);
+      expect(ctx.modEntries.filter(b => b.sourceId === '10700201' && b.kind === 'vulnerability').map(b => b.value)).toEqual(grade >= 2 && count ? [15, 15] : []);
+      expect(preparationNotes(plan).filter(n => n.includes('荆棘'))).toHaveLength(count);
+      expect(plan.opening).toEqual({ 风: 4, 木: 4 });
+      expect(plan.payments).toEqual([]);
+    }
+  }
 });
 
 it('追击仅第二、三段可付款；已付的印记不能给星决再花，六定弦按超限次数而非枚数', () => {

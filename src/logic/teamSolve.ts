@@ -29,7 +29,7 @@ import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
-import { coffinBonus, scaleSupport, supportGrades, gradedCasts, supportSkillText } from '../combat/rules/support';
+import { coffinBonus, scaleSupport, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
@@ -365,6 +365,19 @@ export function collectTeamContext(
         granted('19900861', '喵呜斗志', { 55: 600 * count, 59: 600 * count }, '星决后已有喵喵连击，按实际施放的星鸣段数各叠一次。', count);
         if (count > 1) granted('19900812', '闪亮旋风 · 第二段', { 21: 500 }, '额外施放第二段，全队伤害提高5%。');
       }
+      if (m.heroId === '107002' && from('10700201') >= 0) {
+        const skill = hs.skills.find(s => s.id === '10700201');
+        const text = skill && selectedSkillLevel(skill, levels)?.description;
+        if (text) {
+          const stacks = Math.min(m.grade >= 1 ? 2 : 1, casts.filter(c => c.id === '10700201' && c.kind === '重击').length);
+          if (stacks) {
+            mergeMods({ defenseReduction: thornReduction(text) * stacks }, `${tag} · 米砂 · 荆棘 · ${stacks}层`, text,
+              { member: mi, sourceId: '10700201', stacks });
+            if (m.grade >= 2) mergeMods({ vulnerabilityElement: { 风: 15, 木: 15 } }, `${tag} · 米砂 · 二定弦`,
+              '施放重击后，敌方受到的木、风属性伤害提高15%，持续24秒。', { member: mi, sourceId: '10700201' });
+          }
+        }
+      }
       if (m.heroId === '108002' && from('10800201') >= 0) {
         const skill = hs.skills.find(s => s.id === '10800201');
         const text = skill && selectedSkillLevel(skill, levels)?.description;
@@ -615,7 +628,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
             independent: /消耗[^。；，\n]*印记与/.test(cast.text) } : undefined,
         });
       });
-      return [actionRoutes(actions, policy)];
+      return [actionRoutes(actions, policy, member.grade)];
     });
     const combinations = routes.reduce<typeof routes[number]>((prefixes, options) =>
       prefixes.flatMap(prefix => options.map(option => [...prefix, ...option])), [[]]);

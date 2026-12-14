@@ -51,6 +51,13 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
   const segments = buildSegments(id, skill.id, row.level, text, bundle, hero.name);
   const damage = mergeSegments(text, segments, bundle);
   const key = `${hero.name}/${skill.id}@${row.level}`;
+  if (skill.id === '10700201') {
+    const reduction = Number(/「荆棘」效果，使敌方防御力降低([\d.]+)%/.exec(row.description)?.[1]);
+    for (const owner of ['10700204', '10700210']) for (const el of [107002294, 107002297]) {
+      const amount = bundle.formulas?.overrides[`${owner}:${row.level}:${el}`]?.params[1];
+      if (amount !== -100 * reduction) problems.push(`${key} 荆棘减防与客户端不符 ${owner}/${el}`);
+    }
+  }
   const healing = compileHealing(text, bundle.formulas);
   compiled.set(`skill:${skill.id}:${row.level}`, { damage, heal: healing });
   for (const heal of healing) {

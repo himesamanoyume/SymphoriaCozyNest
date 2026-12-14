@@ -620,7 +620,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       child.hits = count;
       child.hitEvidence = 'contacts';
     }
-    if (['10900101', '19900801', '10800501', '19900301', '19900101', '10100801'].includes(parsed.id) && child.category === '普攻') child.castGroup = owner;
+    if (['10900101', '19900801', '10800501', '19900301', '19900101', '10100801', '10700201'].includes(parsed.id) && child.category === '普攻') child.castGroup = owner;
     if (parsed.id === '10101001' && child.category === '普攻') {
       const enhanced = bondedChain.includes(el);
       child.castGroup = `${owner}:${enhanced ? '结缘' : '普通'}`;

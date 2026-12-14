@@ -155,6 +155,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
       }
     }
+    const thorns = skill === '10700201' && (component.nativeSkillId === '10700204' || action === '重击');
+    if (start && thorns && !row.skipped) battle.dispatch({ kind: 'thorns', actor, cast, action, skill, target: 'cast' });
     if (signal?.afterHit === 0) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
     const parts: { component: DamageComponent; state: ReturnType<typeof current> }[] = [];
@@ -164,6 +166,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
           damageType: component.type, element: component.element, inventory: resources.before };
         battle.dispatch({ kind: 'hit', ...contact });
+        if (thorns && start && hit === 1) battle.dispatch({ kind: 'thorns', ...contact, target: 'hit' });
         if (signal?.afterHit === hit) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
         if (!summon && component.type === 'normal' && healsAfterHit(component, hit)) {
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });

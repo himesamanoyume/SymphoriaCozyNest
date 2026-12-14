@@ -11,7 +11,9 @@ it('实际推荐三只奇波仅够供应主控时米砂不能白拿增益，缩�
     equipment: [], pet: ['500751', '500209', '500260'][index] }));
   const pets = read('pet-skills'), builds = read('pet-builds');
   const plans = planSupports(axis, 0, heroes, pets, builds)(team);
-  expect(plans).toMatchObject([{ opening: { 木: 4, 风: 4 }, payments: [] }]);
+  expect(plans).toHaveLength(2);
+  for (const plan of plans) expect(plan).toMatchObject({ opening: { 木: 4, 风: 4 }, payments: [] });
+  expect(plans[1].steps?.filter(s => s.extension === 'thorns')).toHaveLength(1);
   expect(plans[0].steps?.map(s => s.skill)).toEqual(['10700212', '10700213', '10700222', '11100121', '11100112',
     '11100101', '11100101', '11100101', '11100113']);
   expect(plans[0].steps?.filter(s => s.chase).map(s => s.chase)).toEqual([1, 2, 3]);

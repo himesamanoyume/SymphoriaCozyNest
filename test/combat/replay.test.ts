@@ -25,6 +25,12 @@ it('同一套配装按准备策略复算，CPU 逐段、奇波、批量求解与
     expect(actual.coverage).toBe(solution.coverage);
   }
   const first = replay(out.team);
+  const noHeavy = teamReplay({ ...input, preparation: { alternate: false } })(out.team);
+  expect(noHeavy.ctx.mods.defenseReduction).toBeUndefined();
+  expect(first.ctx.mods.defenseReduction).toBe(21);
+  expect(first.score).toBeGreaterThan(noHeavy.score);
+  expect(first.technique.total).toBe(noHeavy.technique.total);
+  expect(first.opening).toEqual(noHeavy.opening);
   expect(first.axisResult.rows).toHaveLength(53);
   expect(out.energy).toEqual(first.energy);
   expect(first.energy).toMatchObject({ casts: 1, cost: 100, knownRecovery: 4, uncovered: 96 });

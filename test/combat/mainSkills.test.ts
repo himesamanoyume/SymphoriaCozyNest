@@ -65,6 +65,24 @@ it('红宝石普通攻击不开红温，星决按定弦获得六或九层，不�
     expect(result.rows[1][0].snapshot.panel['1001'] ?? 0).toBe(grade ? 1000 : 0);
   }
 });
+it('米砂荆棘按普攻等级，零定弦首击后生效，一定弦每次施放一层，第四段的两组不是两次施放', () => {
+  for (const level of [1, 12]) {
+    const { action, run } = setup('107002', 0, level);
+    const heavy = { ...action('01', 'seg:5'), hits: 5 };
+    const result = run([action('01', 'seg:2'), heavy, heavy]);
+    expect(result.rows[1].map(p => [p.component.hits, p.snapshot.mods.defenseReduction])).toEqual([[1, undefined], [6, level + 9]]);
+    expect(result.final.mods.defenseReduction).toBe(level + 9);
+    const upgraded = setup('107002', 2, level);
+    const fourth = ['seg:3', 'seg:4'].map(k => upgraded.action('01', k));
+    const replay = upgraded.run([...fourth, heavy, heavy]);
+    expect(replay.rows.map(parts => parts[0].snapshot.mods.defenseReduction)).toEqual([1, 1, 2, 2].map(n => n * (level + 9)));
+    expect(replay.final.mods.vulnerabilityElement).toEqual({ 木: 15, 风: 15 });
+    const counter = upgraded.run([upgraded.action('22', 'seg:2')]);
+    expect(counter.final.mods.defenseReduction).toBeUndefined();
+    expect(counter.final.mods.vulnerabilityElement).toEqual({ 木: 15, 风: 15 });
+  }
+});
+
 it('米砂六定弦在同帧攻击结算后逐击计治疗，五人目标不多叠，单独印记不触发', () => {
   const { action, run } = setup('107002', 6);
   const ult = { ...action('13'), hits: 5 };

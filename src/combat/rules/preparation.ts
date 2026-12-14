@@ -52,7 +52,7 @@ export function preparation(member: number, grade: number, policy: PreparationPo
 }
 
 /** 每个队友保留常规顺序；只允许一次入场内有正文支持的额外操作。行动与支付一起参与比较。 */
-export function actionRoutes(base: SupportAction[], policy: PreparationPolicy): SupportAction[][] {
+export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, grade = 0): SupportAction[][] {
   const routes = [base];
   if (policy.alternate === false) return routes;
   const echo = base.findIndex(a => a.cast?.skill.endsWith('12'));
@@ -70,6 +70,12 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy): 
     // 先星决取得连击，再星鸣首段。允许不接第二段，不能把首段再算成一次命中。
     routes.push([...prefix, ult, before, ...tail], [...prefix, ult, before,
       { cast: { member, skill, extension: 'mapleFollow' }, gains: { 光: 1 } }, ...tail]);
+  }
+  if (skill === '10700212' && ult.cast?.skill === '10700213') {
+    const heavy: SupportAction = { cast: { member, skill: '10700201', extension: 'thorns' }, gains: {} };
+    routes.push([...prefix, before, ult, heavy, ...tail]);
+    // 一定弦才有第二层。每个窗口最多安排一次，不能按七个接触点反复叠加。
+    if (grade >= 1) routes.push([...prefix, before, heavy, ult, heavy, ...tail]);
   }
   if (skill === '10800212' && ult.cast?.skill === '10800213') {
     // 星鸣后接一次二段蓄力，水在星决付款前到账，勇气之灵的冰仍在其后。
@@ -104,6 +110,8 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
       text: '施放四段普攻，第四段命中后长按派生重击。', produces: {} }];
     if (step.extension === 'enhanceEcho') return [{ id: step.skill, kind: '重击', title: '芃式截拳 · 派生重击', times: 1,
       text: '长按派生重击，强化下一次星鸣，全队恢复2点星决蓄能。', produces: {} }];
+    if (step.extension === 'thorns') return [{ id: step.skill, kind: '重击', title: '轻语 · 重击', times: 1,
+      text: '重击命中，赋予敌方荆棘。', produces: {} }];
     if (step.extension === 'waterCharge') return [{ id: step.skill, kind: '重击', title: '涟漪之舞 · 二段蓄力', times: 1,
       text: '二段蓄力命中，获得1枚水印记，赋予流水之灵。', produces: { 水: 1 } }];
     if (step.extension === 'electricCharge') return [{ id: step.skill, kind: '重击', title: '破空箭 · 满蓄力', times: 1,
@@ -148,6 +156,7 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.skill === '10800522') notes.push('卡塔露离场时按星决护盾仍存在估算。');
     if (step.skill === '19900812' && previous?.skill === '19900813') notes.push('枫糖先星决获得喵喵连击，再施放星鸣第一段。');
     if (step.extension === 'mapleFollow') notes.push('枫糖在10秒内接星鸣第二段。');
+    if (step.extension === 'thorns') notes.push(`米砂${previous?.skill === '10700212' ? '星鸣' : '星决'}后接一次重击，命中施加一层荆棘，按24秒内未过期估算。`);
     if (step.extension === 'waterCharge') notes.push('璐璐卡星鸣后接二段蓄力，命中获得水印记并减防。');
     if (step.extension === 'electricCharge') notes.push(`米蒂${previous?.skill === '10800312' ? '星鸣' : '星决'}后满蓄力，按三箭全中估算。`);
     if (step.extension === 'enhanceEcho') notes.push('芃芃普攻至第四段后长按派生重击，再施放强化星鸣。');

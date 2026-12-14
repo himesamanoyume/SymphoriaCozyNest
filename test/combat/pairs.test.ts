@@ -69,7 +69,8 @@ it.each([false, true])('小规模无配装问题与独立枚举一致，第一�
       const step = { member, before: {}, gained: {}, paid: [], later: {} };
       if (heroId === '107002') return [
         { ...step, skill: '10700212', gained: { 风: 1 }, seeds: [{ item: '灵木之种', generated: 4, picked: 4, energy: 4, heals: 0 }] },
-        { ...step, skill: '10700213', gained: { 风: 1, 木: 1 } }, { ...step, skill: '10700222' },
+        { ...step, skill: '10700213', gained: { 风: 1, 木: 1 } },
+        ...(alternate ? [{ ...step, skill: '10700201', extension: 'thorns' as const }] : []), { ...step, skill: '10700222' },
       ];
       if (heroId === '111001') return [
         { ...step, skill: '11100121' }, { ...step, skill: '11100112', gained: { 风: 2 } },
