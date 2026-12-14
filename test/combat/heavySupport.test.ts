@@ -71,9 +71,23 @@ it('姬瑟贝露不付星决就没有六定弦和彻底清理，怪力只取一�
   expect(full.steps!.filter(isDerivedHeavy).map(s => s.extension)).toEqual(['heavyII', 'heavyIII', 'heavyIII']);
   const paid = context(actor, full);
   expect(paid.mods.breakNonOverload).toBe(60);
-  expect(paid.modEntries.filter(x => x.kind === 'breakNonOverload').reduce((n, x) => n + x.value, 0)).toBe(60);
+  expect(paid.modEntries.filter(x => x.kind === 'breakNonOverload').map(x => [x.sourceId, x.stacks, x.value]))
+    .toEqual([['11200101', 4, 40], ['11200113', 2, 20]]);
   expect(paid.bundles.filter(b => b.attributes['7'] === 800)).toHaveLength(1);
   expect(paid.preparedGear!.active.map(b => b.effect.attributes)).toEqual([{ 7: 2400 }]);
+});
+
+it('阿比先花四枚，姬瑟贝露星决占最后两层，星决后的重击仍付款但不抢走来源', () => {
+  const team = [member('107003'), main, member('112001', 6)];
+  const route = [...routes('107003', 0)[1].map(a => ({ ...a, cast: { ...a.cast!, member: 0 },
+    choice: a.choice && { ...a.choice, member: 0 } })), ...routes('112001', 6).find(r => r.length === 4 && r.at(-1)?.cast?.extension === 'heavyIII')!
+    .map(a => ({ ...a, cast: { ...a.cast!, member: 2 }, choice: a.choice && { ...a.choice, member: 2 } }))];
+  const plan = supportPlans({ 水: 2, 雷: 4 }, route).find(p => p.payments.length === 4 && p.payments.every(x => x.count === 2))!;
+  expect(plan.payments.map(p => p.skill)).toEqual(['10700301', '10700313', '11200113', '11200101']);
+  const ctx = collectTeamContext(data, team, {}, heroes, 1, undefined, souls, {}, { eventAxis: true }, { broken: true }, plan);
+  expect(ctx.modEntries.filter(x => x.kind === 'breakNonOverload').map(x => [x.member, x.sourceId, x.stacks, x.value]))
+    .toEqual([[0, '10700301', 2, 20], [0, '10700313', 2, 20], [2, '11200113', 2, 20]]);
+  expect(ctx.mods).toMatchObject({ breakNonOverload: 60, vulnerability: 32 });
 });
 
 it('主控需要雷暗时支援主动留印，满蓄仍可触发摧锋；阿比先回能再星决且不把自身回能交给主控', () => {

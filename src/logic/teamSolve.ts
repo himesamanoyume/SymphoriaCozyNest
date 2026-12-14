@@ -352,6 +352,31 @@ export function collectTeamContext(
     markSources.push({ label, produces, cooldown, detail, skillLevel, fromMainSkill, echoMember });
   };
 
+  // 六层由同一目标共享。按实际付款顺序分配，不能按技能目录顺序把星决后的重击算在星决之前。
+  // 同一技能的多个窗口只合计实际占到的层数，便于来源明细和技能高亮共用。
+  if (support?.payments.length) {
+    const credited = new Map<string, ModEntry>();
+    let remaining = 6;
+    for (const { member, skill, count } of support.payments) {
+      if (!remaining) break;
+      if (member === mainIndex || count <= 0) continue;
+      const id = team[member]?.heroId, hs = heroSkills[id];
+      const source = hs?.skills.find(s => s.id === skill);
+      const detail = source && selectedSkillLevel(source, skillSelections[id])?.description;
+      if (!source || !detail?.includes('「趁胜追击」')) continue;
+      const key = `${member}:${skill}`;
+      const label = source.kind !== '普攻' ? source.title : skill === '11100101' ? '追击' : skill === '19900301' ? '蓄力重击' : '派生重击';
+      const stacks = (credited.get(key)?.stacks ?? 0) + Math.min(count, remaining);
+      credited.set(key, { member, sourceId: skill, label: `队友${member} · ${hs.name} · ${label}`, kind: 'breakNonOverload',
+        stacks, value: 10 * stacks, detail: '每实付一枚印记叠一层趁胜追击，全队共用六层上限。' });
+      remaining -= Math.min(count, remaining);
+    }
+    if (credited.size) {
+      mods.breakNonOverload = (6 - remaining) * 10;
+      modEntries.push(...credited.values());
+    }
+  }
+
   for (const [mi, m] of team.entries()) {
     const tag = mi === mainIndex ? "主控" : `队友${mi}`;
 
@@ -476,17 +501,7 @@ export function collectTeamContext(
       const planned = support && mi !== mainIndex;
       const raw = planned && s.kind !== '天赋技' ? plans[mi].find(c => c.id === s.id)?.text ?? '' : skillLevel?.description ?? '';
       const payment = support?.payments.find(p => p.member === mi && p.skill === s.id);
-      if (planned && s.kind === '普攻') {
-        // 同一技能页可能包含多个独立派生窗口。趁胜追击按实付枚数叠加，不按付款次数或重复的正文句数。
-        if (payment && skillLevel?.description.includes('「趁胜追击」')) {
-          const count = support.payments.reduce((n, p) => n + (p.member === mi && p.skill === s.id ? p.count : 0), 0);
-          const value = Math.min(10 * count, Math.max(0, 60 - (mods.breakNonOverload ?? 0)));
-          const label = s.id === '11100101' ? '追击' : s.id === '19900301' ? '蓄力重击' : '派生重击';
-          if (value) mergeMods({ breakNonOverload: value }, `${tag} · ${hs.name} · ${label}`, '每实付一枚印记叠一层趁胜追击，全队共用六层上限。',
-            { sourceId: s.id, member: mi, stacks: value / 10 });
-        }
-        continue;
-      }
+      if (planned && s.kind === '普攻') continue;
       // 不允许另一招式的消费或主控的消费替本技能解锁效果。
       const desc = planned ? supportSkillText(s.id ?? '', raw, !!payment, plans[mi], support.waitForHeal) : raw;
       if (!desc) continue;
@@ -509,10 +524,7 @@ export function collectTeamContext(
       const claim = claimBuff(desc);
       // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。
       const pursuit = planned && desc.includes('「趁胜追击」');
-      const breakLayers = pursuit ? payment?.count ?? 0 : estimateLayers(desc, memberLayers).layers;
-      const breakBonus = claim || pursuit ? parseBreakBonus(desc, breakLayers) : { damage: 0, nonOverload: 0 };
-      // 趁胜追击由同一目标共享，按实际消耗逐枚叠加，不能吞掉同招的独立易伤。
-      if (pursuit) breakBonus.nonOverload = Math.min(breakBonus.nonOverload, Math.max(0, 60 - (mods.breakNonOverload ?? 0)));
+      const breakBonus = claim && !pursuit ? parseBreakBonus(desc, estimateLayers(desc, memberLayers).layers) : { damage: 0, nonOverload: 0 };
       if (breakBonus.damage) {
         mods.breakDamage = (mods.breakDamage ?? 0) + breakBonus.damage;
         modEntries.push({ sourceId: s.id, member: mi, label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakDamage", value: breakBonus.damage, detail: desc });
