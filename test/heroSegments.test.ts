@@ -85,11 +85,11 @@ describe("本地段：西芙莉雅", () => {
     expect(merged.slice(at + 1, at + 4).map((row) => row.ratio)).toEqual([15, 15, 22]);
   });
 
-  it("红宝石普攻 46 击写成「第一击~第四十六击」，不再逐个枚举", () => {
+  it("红宝石强化普攻与终结各用原生命中数，不能把整套连段折成 46 次同倍率命中", () => {
     const { merged } = parse("103002", "10300201", 12);
-    const row = merged.find((item) => item.hits === 46);
-    expect(row?.name).toBe("普攻 第一击~第四十六击");
-    expect(row?.ratio).toBe(42);
+    expect(merged.find(d => d.key === '10300201:seg:0')).toMatchObject({ ratio: 42, hits: 3, name: '强化普攻 第一击~第三击' });
+    expect(merged.find(d => d.key === '10300201:seg:1')).toMatchObject({ ratio: 84, hits: 4, name: '强化普攻终结 第一击~第四击' });
+    expect(merged.find(d => d.key === '10300201:1')).toMatchObject({ ratio: 1932, reference: true });
   });
 
   it("星鸣技取基础段（4×42%），不是 60 层变体（68.25%）", () => {

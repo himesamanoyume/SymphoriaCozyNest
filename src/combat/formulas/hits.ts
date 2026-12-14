@@ -3,6 +3,17 @@ import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 
 const windows: Readonly<Record<string, { hits: number; levels: number }>> = evidence.rows;
 
+// 只保留已明确区分归属的投射物推导。次数是对同一动作各级正文的假设，不把每级商取整当证据。
+const projectileCounts: Record<string, number> = {
+  '48005601:107001099': 3, '48005602:107001137': 5, '48005603:107001138': 5,
+  '10700142:107001188': 5, '10700149:107001000': 2,
+};
+export function projectileHits(child: DamageComponent, text: DamageComponent) {
+  const count = projectileCounts[`${child.nativeSkillId}:${child.nativeElementId}`];
+  if (!count || text.hits !== 1 || child.hits !== 1 || Math.abs(count * child.ratio - text.ratio) > 0.501) return;
+  return count;
+}
+
 /** hit2/4~6 表示四次接触而非 2 到 6 全部命中。只接受完整、递增、无重叠的编号。 */
 export function hitSequence(text: string): number[] | undefined {
   const sequence = /hit\s*(\d+(?:\s*[~～-]\s*\d+)?(?:\s*[/、]\s*\d+(?:\s*[~～-]\s*\d+)?)+)/i.exec(text)?.[1];
@@ -14,6 +25,19 @@ export function hitSequence(text: string): number[] | undefined {
     for (let n = from; n <= to; n++) result.push(n);
   }
   return result;
+}
+
+const tracks: Record<string, { sequence: number[][]; levels: number }> = evidence.contacts;
+/** 原生轨道的接触窗口不等于一定命中；只在整套接触倍率吻合时按全部命中估算。 */
+export function contactHits(skill: ParsedSkill, text: DamageComponent, children: DamageComponent[], indexes: number[]) {
+  const track = tracks[skill.id];
+  if (!track || !(track.levels & (1 << skill.level)) || text.key !== `${skill.id}:0` || text.hits !== 1) return;
+  const block = track.sequence.map(([el]) => indexes.find(i => children[i].nativeSkillId === skill.id && children[i].nativeElementId === el) ?? -1);
+  if (block.includes(-1)) return;
+  const counts = track.sequence.map(([, count]) => count);
+  const total = block.reduce((sum, index, i) => sum + counts[i] * children[index].ratio, 0);
+  if (Math.abs(total - text.ratio) > 0.501) return;
+  return { block, counts };
 }
 
 /** 窗口只作次数证据。必须完整覆盖同一种动作的候选且与本级正文吻合，拒绝随意拼接不同形态。 */

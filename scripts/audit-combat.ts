@@ -29,6 +29,7 @@ const bundle: HeroSegmentBundle = {
 const problems: string[] = [];
 const review: string[] = [];
 let levels = 0, references = 0, marks = 0, fallback = 0;
+const hitEvidence = { windows: 0, contacts: 0, label: 0, ratio: 0 };
 for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills) for (const row of skill.levels) {
   levels++;
   const text = parseSkill(skill, row.description, row.level);
@@ -38,6 +39,8 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
   if (new Set(damage.map(d => d.key)).size !== damage.length) problems.push(`${key} 重复组件键`);
   for (const d of damage) {
     if (d.native && (!d.formula || d.ratio <= 0 || !d.nativeElementId)) problems.push(`${key} ${d.key} 原生攻击缺少有效公式`);
+    if (d.hitEvidence) hitEvidence[d.hitEvidence]++;
+    if (d.native && d.hits > 1 && !d.hitEvidence) problems.push(`${key} ${d.key} 多击没有次数依据`);
     if (d.reference) {
       references++;
       const sum = damage.filter(child => child.block === d.key).reduce((n, child) => n + child.ratio * child.hits, 0);
@@ -91,6 +94,7 @@ const report = (label: string, ids: Set<string>, predicate: (id: string) => bool
 };
 console.log('数据版本', read('meta'), bundle.formulas?.source);
 console.log({ levels, references, mismatch: review.length, marks, fallback, unresolvedElements: bundle.formulas?.issues.length });
+console.log('命中次数依据（按等级和段计，contacts 与 ratio 属估算）', hitEvidence);
 report('条件词条进入事件引擎', new Set(affixes.filter(e => e.conditional).map(e => e.id)), id => AXIS_AFFIXES.has(id));
 report('四件套进入事件引擎', new Set([...sets.values()].filter(e => e.pieces === 4).map(e => e.id)), id => AXIS_SETS.has(id));
 const soulIds = new Set(Object.values(souls.items).flatMap(item => item.skill ? [item.skill.id] : []));

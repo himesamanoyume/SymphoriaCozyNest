@@ -1075,6 +1075,9 @@ export default function Builds() {
           {axisResult && axisEntries.length > 0 && (
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技，明确逐枚计伤的特技按全部命中估算。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
+              {axisResult.rows.some(r => r.component.hitEvidence === 'contacts' || r.component.hitEvidence === 'ratio') && (
+                <p className="muted">部分命中数按动作接触窗口或投射物总倍率估算，详情见对应伤害段说明。</p>
+              )}
               <AxisShareSummary
                 entries={[
                   ...technique.parts.map(({ component }) => ({ component, groupId: 'main-pet-technique', skillTitle: techniqueTitle, rowNumber: 0 })),

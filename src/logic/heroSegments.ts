@@ -12,7 +12,7 @@
  */
 import { dataUrl, fetchJSON } from "../data/client";
 import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
-import { hitSequence, verifiedHits } from '../combat/formulas/hits';
+import { contactHits, hitSequence, projectileHits, verifiedHits } from '../combat/formulas/hits';
 import type { DamageComponent, DamageType, ParsedSkill } from "./skills";
 
 export interface LocalDamageData {
@@ -392,6 +392,11 @@ export function buildSegments(
     const type = data.attrs.elements[el]?.[1];
     if (ratio <= 0 || ![1, 2, 6, 7].includes(type) || data.names.elements[el]?.[0] === '<nil>') continue;
     segment.legacyIndex = legacyIndex;
+    // 条件轨道与基础轨道同挂在一个星决下，不能把两套命中混为一次施放。
+    if (skillId === '10101013' && /风共鸣足够|层数足够/.test(segment.nativeLabel ?? '')) continue;
+    if (skillId === '10300201' && segment.nativeLabel?.includes('爆发普攻')) {
+      segment.action = el === 103002140 ? '强化普攻终结' : '强化普攻';
+    }
     if (data.formulas) {
       const ref = { skillId: owner, elementId: el, level };
       const rule = resolveHeroFormula(data.formulas, ref, grade);
@@ -520,6 +525,7 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
     nativeLabel: segment.nativeLabel,
     ratio: segment.ratio,
     hits: segment.hits,
+    hitEvidence: segment.hits > 1 ? 'label' : undefined,
     element,
     type: (damageType === 6 ? "true" : "normal") as DamageType,
     category: segment.category,
@@ -539,12 +545,8 @@ function bestSubset(children: DamageComponent[], indexes: number[], target: numb
   if (!indexes.length) return [];
   const pool = indexes.slice(0, 8);
   const sumTolerance = Math.max(0.5, target * 0.01);
-  // 单段按倍数还原的容差更紧：233% 不能被 46.2%×5=231（差 2）抢走，但 113% = 37.8%×3（差 0.4）成立。
-  const scaleTolerance = Math.max(0.5, target * 0.005);
   let best: number[] = [];
   let bestScore = Infinity;
-  let scaled: number[] = [];
-  let scaledScore = Infinity;
   for (let mask = 1; mask < 1 << pool.length; mask += 1) {
     const pick = pool.filter((_, bit) => mask & (1 << bit));
     const total = pick.reduce((sum, index) => sum + children[index].ratio * children[index].hits, 0);
@@ -553,33 +555,8 @@ function bestSubset(children: DamageComponent[], indexes: number[], target: numb
       bestScore = score;
       best = pick;
     }
-    if (pick.length === 1) {
-      const ratio = children[pick[0]].ratio;
-      if (ratio > 0) {
-        const hits = Math.round(target / ratio);
-        const error = Math.abs(hits * ratio - target);
-        if (hits >= 1 && error <= scaleTolerance && error < scaledScore) {
-          scaledScore = error;
-          scaled = pick;
-        }
-      }
-    }
   }
-  if (bestScore <= sumTolerance) return best;
-  return scaled;
-}
-
-/**
- * 只有「单段、单倍率」时才用正文合计反推命中次数（113% ÷ 37.8% = 3 击）。
- * 多段多倍率时反推不唯一，会凭空造出 ×4 这种数字，所以不猜。
- */
-function scaleSingle(children: DamageComponent[], pick: number[], target: number): number | null {
-  if (pick.length !== 1) return null;
-  const ratio = children[pick[0]].ratio;
-  if (!ratio) return null;
-  const hits = Math.round(target / ratio);
-  if (hits < 1 || Math.abs(hits * ratio - target) > Math.max(0.5, target * 0.01)) return null;
-  return hits;
+  return bestScore <= sumTolerance ? best : [];
 }
 
 /**
@@ -604,9 +581,24 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
     text.type === child.type && text.element === child.element &&
     (text.category === child.category || text.tag === child.nativeAction) &&
     (!child.formula || text.basis === child.basis);
+  // 先预留整套接触轨道。星临者的星鸣突刺与本体单击倍率相近，但不是同一动作。
+  const groups = new Map<number, number[]>();
+  const first = parsed.damage[0];
+  if (first) {
+    const available = children.flatMap((child, i) => compatible(first, child) ? [i] : []);
+    const contact = contactHits(parsed, first, children, available);
+    if (contact) {
+      contact.block.forEach((index, i) => {
+        children[index].hits = contact.counts[i];
+        children[index].hitEvidence = 'contacts';
+        used.add(index);
+      });
+      groups.set(0, contact.block);
+    }
+  }
   // 机制段只由消费规则产生，不能仅凭相近倍率吸收普通攻击或持续伤害。
   parsed.damage.forEach((text, row) => {
-    if (text.key.includes(':mark:')) return;
+    if (groups.has(row) || text.key.includes(':mark:')) return;
     const pool = children
       .map((child, index) => ({ child, index }))
       .filter(({ child, index }) => !used.has(index) && compatible(text, child) && near(child.ratio, text.ratio));
@@ -625,10 +617,9 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
 
   // 第二遍：剩余段里找合计等于正文倍率的组合，做成「参考父行 + 子段」。
   // 每个类别只认第一条合计行，避免把「158%」这种对不上的第二行也塞满子段。
-  const groups = new Map<number, number[]>();
   const grouped = new Set<string>();
   parsed.damage.forEach((text, row) => {
-    if (rowFor.has(row)) return;
+    if (groups.has(row) || rowFor.has(row)) return;
     // 印记超限是自成一体的机制段，不吸收任何动作段。
     if (text.type === "overload" || text.key.includes(':mark:')) return;
     // 正文行本身就是动作名（普攻/露米/重击…）时，只挂同名动作的段，
@@ -643,28 +634,31 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
     if (actionLocked) candidates = unused.filter((index) => children[index].nativeAction === locked);
     if (!candidates.length) candidates = byCategory;
     if (!candidates.length) return;
-    // 完整窗口优先于倍率反推。允许同一技能的末段使用不同动作名，但不混入其他子技能。
+    // 同一技能的末段可能有另一个动作名。先核窗口；不再跨动作混入反击凑总倍率。
     const owned = byCategory.filter(i => children[i].nativeSkillId === parsed.id);
-    for (const block of [candidates, owned]) {
-      const counts = verifiedHits(parsed, text, children, block);
-      if (!counts) continue;
+    const attach = (block: number[], counts: number[], evidence: DamageComponent['hitEvidence']) => {
       block.forEach((index, i) => {
         children[index].hits = counts[i];
-        children[index].hitEvidence = 'windows';
+        children[index].hitEvidence = evidence;
         used.add(index);
       });
       groups.set(row, block);
-      return;
-    }
-    let subset = bestSubset(children, candidates, text.ratio);
-    // 同名动作凑不出合计时，允许跨动作按整类再试一次（星携技 273% = 入场 210% + 极限反击 63%）。
-    if (!subset.length && actionLocked && byCategory.length > candidates.length) {
-      const wider = bestSubset(children, byCategory, text.ratio);
-      if (wider.length) {
-        candidates = byCategory;
-        subset = wider;
+    };
+    if (parsed.id === '10300201' && text.sourceText.includes('强化普攻连段')) {
+      const chain = byCategory.filter(i => children[i].nativeLabel?.includes('爆发普攻'));
+      if (chain.length) {
+        chain.forEach(i => used.add(i));
+        groups.set(row, chain);
+        return;
       }
     }
+    for (const block of [candidates, owned]) {
+      const counts = verifiedHits(parsed, text, children, block);
+      if (counts) return attach(block, counts, 'windows');
+    }
+    const projectiles = candidates.filter(i => projectileHits(children[i], text));
+    if (projectiles.length === 1) return attach(projectiles, [projectileHits(children[projectiles[0]], text)!], 'ratio');
+    const subset = bestSubset(children, candidates, text.ratio);
     let pick: number[];
     if (subset.length) {
       pick = subset;
@@ -685,17 +679,14 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
   parsed.damage.forEach((text, row) => {
     const rowChildren = groups.get(row);
     if (rowChildren) {
-      // 单段单倍率时，用正文合计反推命中次数（闪击 113% = 37.8% ×3）；多段不猜。
       const hits = rowChildren.map((index) => children[index].hits);
-      const scaled = children[rowChildren[0]].hitEvidence ? null : scaleSingle(children, rowChildren, text.ratio);
-      if (scaled) hits[0] = scaled;
       out.push({ ...text, reference: true });
       // 倍率基准跟着正文行（防御力/生命值上限），元素表只给倍率。
       rowChildren.forEach((index, at) => {
         const child = children[index];
         const segment = segments[index];
         // 元素名里的动作不是游戏术语（例如内部的「魔女闪反击」）时，用正文的【标签】。
-        const visible = parsed.description.includes(segment.action) ? segment.action : text.tag || segment.action;
+        const visible = segment.action.startsWith('强化普攻') || parsed.description.includes(segment.action) ? segment.action : text.tag || segment.action;
         const forceHit = rowChildren.length > 1 && !staged.has(segment.action);
         out.push({
           ...child,
@@ -733,6 +724,8 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
   if (bloom) for (const d of out) if (d.nativeElementId === 107001081) d.bloom = bloom;
   // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
   return out.map(row => {
+    if (row.hitEvidence === 'contacts') row.sourceText += ' · 按动作接触窗口全部命中估算，非逐击实测。';
+    if (row.hitEvidence === 'ratio') row.sourceText += ' · 投射物次数由本动作单枚倍率与正文合计推导，非逐击实测。';
     if (!row.formula?.gradeBonusBp) return row;
     const ratio = row.formula.ratio;
     return { ...row, ratio, label: `${row.name} · ${ratio}%${row.hits > 1 ? ` ×${row.hits}` : ''}` };

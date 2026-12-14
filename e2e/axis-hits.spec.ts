@@ -1,17 +1,24 @@
 import { expect, test } from '@playwright/test';
 
-test('多击段只写区间：红宝石普攻 46 击是「第一击~第四十六击」', async ({ page }) => {
+test('红宝石强化普攻和终结分别按命中区间加入轴，不将总倍率折成46击', async ({ page }) => {
   await page.goto('/builds');
   const hero = page.locator('.member-card').first().locator('.cbx-display').first();
   await hero.click();
   await page.getByRole('option', { name: /红宝石/ }).click();
 
-  await page.locator('.axis-add-tab .cbx-display').click();
+  const add = page.locator('.axis-add-tab .cbx-display');
+  await add.click();
   const options = page.getByRole('option');
-  await expect(options.filter({ hasText: '普攻 第一击~第四十六击' })).toHaveCount(1);
-  // 所有多击段都写区间，不再出现斜杠逐个列。
+  const basic = options.filter({ hasText: '强化普攻 第一击~第三击 42% ×3' });
+  const end = options.filter({ hasText: '强化普攻终结 第一击~第四击 84% ×4' });
+  await expect(basic).toHaveCount(1);
+  await expect(end).toHaveCount(1);
+  await expect(options.filter({ hasText: '第四十六击' })).toHaveCount(0);
   await expect(options.filter({ hasText: '第一/二' })).toHaveCount(0);
-
-  await options.filter({ hasText: '普攻 第一击~第四十六击' }).click();
-  await expect(page.locator('.axis-seg')).toContainText('第一击~第四十六击');
+  await basic.click();
+  await add.click();
+  await end.click();
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+  await expect(page.locator('.axis-seg').first()).toContainText('强化普攻 第一击~第三击');
+  await expect(page.locator('.axis-seg').last()).toContainText('强化普攻终结 第一击~第四击');
 });
