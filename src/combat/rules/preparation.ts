@@ -143,6 +143,7 @@ export function pickupFacts(steps: readonly SupportStep[]) {
 /** 当前目标不计队友直伤，未赋予额外时间成本。把推荐所需的操作说清楚，而非称为自动触发。 */
 export function preparationNotes(plan: SupportPlan): string[] {
   const notes: string[] = [];
+  if (plan.petPrior) notes.push(`队友奇波先放特技，主控奇波再出手，按${plan.petPrior.label}生效估算。`);
   const pet = plan.petPaid;
   if (pet) notes.push(`先施放产印的队友奇波，再由主控奇波消耗1枚${pet.element}印记${pet.criticalBonus ? `提高${pet.criticalBonus / 100}%暴击伤害` : '触发超限'}。`);
   const steps = plan.steps ?? [];

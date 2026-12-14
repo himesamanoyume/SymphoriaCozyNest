@@ -4,10 +4,34 @@ import type { SoulessenceData } from '../../logic/soulessence';
 import { valuesFor } from './values';
 import type { PetPayment } from './petPayment';
 import type { TargetProfile } from '../../logic/damage';
+import { inflictsBleed } from './petSecondary';
+import { MARK_CAP } from './marks';
+
+/** 只从先行动的队友奇波读取。共享印记按实际到账枚数估算；概率钢尾不能保证目标已有裂伤。 */
+export interface PriorTechnique { id: string; label: string; attributes: Record<string, number> }
+const priorMarks: Record<string, { element?: string; limit: number; attributes: Record<string, number> }> = {
+  '5101616': { limit: 10, attributes: { 8: 220 } },
+  '5101620': { element: '雷', limit: 3, attributes: { 7: 240 } },
+  '5101512': { element: '水', limit: 5, attributes: { 1001: 100, 222: 300 } },
+  '5101639': { element: '冰', limit: 6, attributes: { 1001: 100 } },
+};
+export function priorTechnique(traits: readonly { id: string; title: string }[], marks: Readonly<Record<string, number>>, skills: readonly string[]): PriorTechnique | undefined {
+  for (const { id, title } of traits) {
+    if (id === '5101615' && skills.some(inflictsBleed)) return { id, label: `${title}（队友奇波先施加裂伤）`, attributes: { 8: 2200 } };
+    const rule = priorMarks[id];
+    if (!rule) continue;
+    const held = rule.element ? Math.min(MARK_CAP, marks[rule.element] ?? 0)
+      : Object.values(marks).reduce((n, value) => n + Math.min(MARK_CAP, value), 0);
+    const count = Math.min(rule.limit, held);
+    if (count > 0) return { id, label: `${title}（队友奇波先提供${count}枚${rule.element ?? ''}印记）`,
+      attributes: Object.fromEntries(Object.entries(rule.attributes).map(([key, value]) => [key, count * value])) };
+  }
+}
 
 /** 仅轴首施放前/施放时有效的奇波效果。施放后或命中后产生的效果不得倒灌本次特技。 */
 export interface PetOpening {
   payment?: PetPayment;
+  prior?: PriorTechnique;
   attributes: Record<string, number>;
   allElement: number;
 }
@@ -78,7 +102,8 @@ const random: Record<string, { chance: number; attributes: Panel }> = {
   '5101642': { chance: 0.2, attributes: { 21: 2000 } },
   '533824': { chance: 0.3, attributes: { 1229: 5500, 8: 5500 } },
 };
-export const petOpeningIds = new Set([ownTraits, ownFactors, partyFactors, elements, conditional, random].flatMap(table => Object.keys(table)));
+export const petOpeningIds = new Set([ownTraits, ownFactors, partyFactors, elements, conditional, random, priorMarks].flatMap(table => Object.keys(table)));
+petOpeningIds.add('5101615');
 
 export function openingBranches(panel: Panel, base: Panel, sources: readonly { id: string }[], opening: PetOpening, target: TargetProfile) {
   const applied: string[] = [];

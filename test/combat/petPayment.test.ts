@@ -46,6 +46,31 @@ it('火超限附完整六跳、光超限附一次真伤；种子先消费再加�
   expect(petPayment(pets['500149'].skills.find(s => s.category === '特技'), builds.pets['500149'], { 木: 5 })).toBeUndefined();
 });
 
+it('幽剑只读取队友奇波先产的印记，影舞不能借自身末击或队友概率裂伤', () => {
+  const head = (pet: string, other: string | null, last: string | null = null) => replay([
+    member('107001', pet), member('107003', other), member('108002', last),
+  ]);
+  const crit = (pet: string, other: string | null, last: string | null = null) => head(pet, other, last).technique.parts[0].outcomes[0].result.critMultiplier;
+  expect(head('500321', null).opening['水']).toBeGreaterThan(0);
+  expect(head('500321', null).ctx.support?.petPrior).toBeUndefined();
+  expect(crit('500321', '500313', '500206') - crit('500321', null)).toBeCloseTo(0.066);
+  expect(crit('500575', '500131')).toBe(crit('500575', null));
+  expect(crit('500575', '500601') - crit('500575', null)).toBeCloseTo(0.22);
+  expect(preparationNotes(head('500575', '500601').ctx.support!).join('')).toContain('先施加裂伤');
+});
+
+it('先产出的雷、水、冰分别触发快速充电、驭水天赋和狼神降临，不能使用自己末尾才给的雷', () => {
+  const head = (pet: string, prior: string | null) => replay([member('107001', pet), member('108005', prior)]);
+  const start = (pet: string, prior: string | null) => head(pet, prior).technique.parts[0].outcomes[0].result;
+  expect(head('500070', null).ctx.support?.petPrior).toBeUndefined();
+  expect(start('500070', '500168').critRate - start('500070', null).critRate).toBeCloseTo(0.024);
+  for (const [pet, other] of [['500263', '500098'], ['500356', '500081']]) {
+    expect(start(pet, other).breakdown.base).toBeGreaterThan(start(pet, null).breakdown.base);
+    expect(start(pet, '500168').breakdown.base).toBe(start(pet, null).breakdown.base);
+    expect(head(pet, other).ctx.support?.petPrior?.attributes['1001']).toBe(100);
+  }
+});
+
 it('奇波付款与保留分支分别缓存，批量候选的奇波和主控贡献都能完整重放', async () => {
   const limited = { ...input, petBuildData: { ...builds, factors: [], pools: {} },
     data: { ...data, equipment: [], heroes: data.heroes.filter(h => ['107001', '108005', '111001'].includes(h.id)) },

@@ -2,6 +2,7 @@ import { transact, type Quantities } from '../engine/resources';
 import { copiedMark, lastReceipt, MARK_CAP } from '../rules/marks';
 import type { SeedReceipt } from '../rules/preparation';
 import type { PetPayment } from '../rules/petPayment';
+import type { PriorTechnique } from '../rules/petOpening';
 
 interface SupportCast {
   member: number;
@@ -45,6 +46,7 @@ export interface SupportPlan {
   opening: Quantities;
   lastMark?: string;
   petPaid?: PetPayment;
+  petPrior?: PriorTechnique;
   payments: SupportPayment[];
   steps?: SupportStep[];
 }

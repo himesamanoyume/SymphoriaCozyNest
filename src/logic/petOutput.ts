@@ -55,11 +55,14 @@ export function evaluatePetTechnique(
   addPetAttributes(panel.totals, panel.base, own);
   const payment = opening.payment?.skill === skill.id ? opening.payment : undefined;
   if (payment?.criticalBonus) addPetAttributes(panel.totals, panel.base, { 8: payment.criticalBonus });
+  const prior = traits.some(t => t.id === opening.prior?.id) ? opening.prior : undefined;
+  if (prior) addPetAttributes(panel.totals, panel.base, prior.attributes);
   const sources = [...traits, ...panel.factors];
   const labels = new Map(sources.map(s => [s.id, 'title' in s ? s.title : s.name]));
   const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
   const branchLabels = branches.map(b => [
     ...b.applied.map(id => labels.get(id) ?? id), ...(Object.keys(own).length ? [skill.title] : []),
+    ...(prior ? [prior.label] : []),
     ...(payment?.criticalBonus ? [`消耗木印记，暴击伤害+${payment.criticalBonus / 100}%`] : []),
   ]);
   const triggers = [...traits, ...panel.factors, skill].map(s => s.id).filter(id => petContactRules.has(id))

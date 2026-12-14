@@ -36,7 +36,7 @@ export function teamReplay(input: ReplayInput) {
       let technique = techniques.get(key);
       if (!technique) {
         technique = axis.length && main.pet
-          ? evaluatePetTechnique(petBuildData, main.pet, petMap[main.pet], main.petBuild, targetFor, buffs && { ...buffs, payment: plan?.petPaid })
+          ? evaluatePetTechnique(petBuildData, main.pet, petMap[main.pet], main.petBuild, targetFor, buffs && { ...buffs, payment: plan?.petPaid, prior: plan?.petPrior })
           : { total: 0, parts: [] };
         techniques.set(key, technique);
       }

@@ -15,7 +15,7 @@ import type { PetBuild, PetBuildData } from "./petBuild";
 import { elementAdvantage } from "./damage";
 import { markCoverage, type OutputAction } from "./outputObjective";
 import { evaluatePetTechnique, petTechniqueDamage } from "./petOutput";
-import { openingBonuses, type PetOpening } from '../combat/rules/petOpening';
+import { openingBonuses, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
 import { petPayment } from '../combat/rules/petPayment';
 import { axisTotals, openingMarks, type AxisEntry, type AxisIssue } from "./axis";
 import type { SoulessenceData, SoulChoice } from "./soulessence";
@@ -600,8 +600,11 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     const known = cache.get(key);
     if (known) return known;
     const initial: Record<string, number> = {}, allies: Record<string, number> = {};
+    const priorSkills: string[] = [];
     for (const [index, member] of team.entries()) {
       if (!member.heroId || !member.pet) continue;
+      const skill = index !== mainIndex && petTechniques(petMap[member.pet])[0];
+      if (skill) priorSkills.push(skill.id);
       for (const cast of petTechniqueCasts(petMap[member.pet], builds?.pets[member.pet])) {
         for (const [el, n] of Object.entries(cast.produces)) {
           initial[el] = (initial[el] ?? 0) + n;
@@ -643,6 +646,8 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       }
       return coverage.get(id)!;
     });
+    const prior = main.pet && priorTechnique(builds?.pets[main.pet]?.traits ?? [], allies, priorSkills);
+    if (prior) for (const plan of plans) plan.petPrior = prior;
     cache.set(key, plans);
     return plans;
   };
@@ -1083,7 +1088,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       let petDamage = openingScores.get(cacheKey);
       if (petDamage === undefined) {
         petDamage = m.pet ? techniqueScore(m.pet, m.petBuild,
-          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid }) : 0;
+          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid, prior: support?.petPrior }) : 0;
         if (openingScores.size >= 512) openingScores.clear();
         openingScores.set(cacheKey, petDamage);
       }

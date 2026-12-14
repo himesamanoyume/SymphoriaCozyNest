@@ -30,6 +30,7 @@ const inflicted: Record<string, Extra> = {
 };
 export const petProcIds = new Set(Object.keys(procs));
 export const petAilmentIds = new Set(Object.keys(inflicted));
+export const inflictsBleed = (skill: string) => inflicted[skill] === bleed;
 
 /** 逐次独立抽取，超过层数上限的概率并入最高档。不同施放分支独立计算，不先平均暴击率。 */
 export function procDistribution(chances: readonly number[], maximum = chances.length) {
