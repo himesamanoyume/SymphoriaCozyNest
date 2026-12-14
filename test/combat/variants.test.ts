@@ -1,0 +1,68 @@
+import { expect, it } from 'vitest';
+import { compileSkills, resolveAxis } from '../../src/combat/axisCompiler';
+import { axisFacts } from '../../src/combat/engine/axisFacts';
+import { prepareAxis } from '../../src/logic/axis';
+import type { DamageComponent } from '../../src/logic/skills';
+import { bundle, heroes } from './fixtures/data';
+
+function compile(id: string, level = 12) {
+  const hero = id.slice(0, 6);
+  return compileSkills(hero, heroes[hero], { [id]: level }, bundle, 0).find(s => s.id === id)!;
+}
+const entry = (component: DamageComponent) => ({ component, consume: {}, produce: {} });
+
+it('阿比、姬瑟贝露、米砂和涂山小玉各级按动作轨道核对，不能叠加两个并列形态', () => {
+  for (let level = 1; level <= 12; level++) for (const [id, groups] of [
+    ['10700313', { 0: [11, 1] }], ['11200113', { 0: [3, 3, 1, 1] }], ['10700201', { 1: [7] }],
+    ['10700301', { 1: [1, 3], 2: [1, 3] }], ['11200101', { 3: [3], 5: [3] }], ['10101001', { 3: [1, 4] }],
+  ] as const) {
+    const rows = compile(id, level).damage;
+    for (const [suffix, hits] of Object.entries(groups)) {
+      const key = `${id}:${suffix}`;
+      const parent = rows.find(d => d.key === key)!;
+      const parts = rows.filter(d => d.block === key);
+      expect(parts.map(d => d.hits), `${key}@${level}`).toEqual(hits);
+      expect(Math.abs(parts.reduce((n, d) => n + d.ratio * d.hits, 0) - parent.ratio)).toBeLessThanOrEqual(0.501);
+    }
+  }
+});
+
+it('法兰塔四段普攻与三次可选追击分开，每次追击只记一次扬翼触发', () => {
+  for (let level = 1; level <= 12; level++) {
+    const { damage } = compile('11100101', level);
+    const basic = damage.filter(d => d.block === '11100101:0');
+    expect(basic.map(d => d.hits)).toEqual([2, 5, 1, 1, 1, 3, 1, 4]);
+    expect(axisFacts(basic.map(entry)).chase).toBe(0);
+    const chase = damage.filter(d => d.tag === '追击' && !d.reference);
+    expect(chase.map(d => d.hits)).toEqual([1, 4, 3, 1, 7, 1, 3]);
+    expect(axisFacts(chase.map(entry))).toMatchObject({ chase: 3, casts: 3, hits: 20 });
+  }
+});
+
+it('阿比第三型保留三段独立倍率与原末段键，不额外计入蓄力轨道', () => {
+  const { damage } = compile('10700301');
+  const rows = damage.filter(d => d.name.startsWith('重击第三型'));
+  expect(rows.map(d => d.ratio)).toEqual([252, 378, 672]);
+  expect(rows[2].key).toBe('10700301:3');
+  expect(axisFacts(rows.map(entry))).toMatchObject({ castsByKind: { 重击: 1 }, hits: 3 });
+});
+
+it('姬瑟贝露第二型固定付一枚，第三型可以逐枚付两枚，换元素后仍保持档位', () => {
+  const { damage } = compile('11200101');
+  const marks = damage.filter(d => d.mark);
+  expect(marks.map(d => d.key)).toEqual(['11200101:mark:雷', '11200101:mark:暗', '11200101:cost:2:mark:雷', '11200101:cost:2:mark:暗']);
+  const pay = (n: number) => prepareAxis([marks[0], marks[2]].map(component => ({ component, consume: { 暗: 2 }, produce: {} })), { 暗: n });
+  expect(pay(3).rows.map(r => r.component.hits)).toEqual([1, 2]);
+  expect(pay(2).rows[1].component).toMatchObject({ hits: 1, ratio: 40, key: '11200101:cost:2:mark:暗' });
+  expect(pay(1).rows[1].skipped).toBeTruthy();
+  expect(compile('10101001').damage.filter(d => d.mark)).toHaveLength(1);
+});
+
+it('旧轴仍能读取条件轨道，新建轴不重复列出相同终结段', () => {
+  for (const [id, key, el] of [['10700313', 'seg:3', 107003424], ['11100101', 'seg:16', 111001250], ['11200101', 'seg:16', 112001304]] as const) {
+    const skill = compile(id);
+    expect(skill.damage.some(d => d.nativeElementId === el)).toBe(false);
+    const old = { id: 'old', componentKey: `${id}:${key}`, groupId: null, consume: {}, produce: {}, hits: 1 };
+    expect(resolveAxis([old], [skill]).axisEntries[0].component.nativeElementId).toBe(el);
+  }
+});

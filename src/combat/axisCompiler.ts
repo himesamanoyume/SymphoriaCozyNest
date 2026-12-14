@@ -15,7 +15,13 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     const parsed = parseSkill(skill, rec.description, rec.level);
     if (bundle) {
       const segments = buildSegments(heroId, skill.id, rec.level, parsed, bundle, hero.name, grade);
-      parsed.damage = mergeSegments(parsed, segments, bundle, grade);
+      const damage = mergeSegments(parsed, segments, bundle, grade);
+      // 旧版允许直接添加并列的引爆分支、未定档的蓄力散段。保留原键和公式，但不再作为额外攻击推荐。
+      const legacy = damage.filter(d => !d.block && d.native && (
+        d.nativeElementId === 107003424 || d.nativeSkillId === '11100105'
+        || d.nativeSkillId === '10700310' || d.nativeSkillId === '11200141' || d.nativeSkillId === '11200110'));
+      if (legacy.length) parsed.legacyDamage = legacy;
+      parsed.damage = legacy.length ? damage.filter(d => !legacy.includes(d)) : damage;
     } else {
       const summons = compileSummons(parsed, undefined, grade, new Map());
       parsed.damage = parsed.damage.flatMap(d => summons.get(d.key) ?? [d]);
@@ -39,7 +45,7 @@ export function suggestedProduction(skill: ParsedSkill, component: DamageCompone
 
 /** 未识别的旧轴键必须保留且阻止部分求解，不能从剩余段生成貌似完整的排名。 */
 export function resolveAxis(axis: readonly AxisSegmentState[], skills: readonly ParsedSkill[]) {
-  const byKey = new Map(skills.flatMap(skill => skill.damage.map(component =>
+  const byKey = new Map(skills.flatMap(skill => [...skill.damage, ...(skill.legacyDamage ?? [])].map(component =>
     [component.key, { component, skillTitle: skill.title }] as const)));
   for (const entry of [...byKey.values()]) {
     const alias = entry.component.legacyKey;

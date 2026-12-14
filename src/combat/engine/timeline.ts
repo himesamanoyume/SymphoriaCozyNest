@@ -38,7 +38,7 @@ export function actionOf(component: DamageComponent) {
   return component.category;
 }
 export function isChase(component: DamageComponent) {
-  return (component.key.startsWith('11100121:') && actionOf(component) === '星携技') || component.nativeAction === '追击'
+  return (component.key.startsWith('11100121:') && actionOf(component) === '星携技') || actionOf(component) === '追击'
     || component.name === '追击' || component.nativeLabel?.startsWith('追击');
 }
 
@@ -54,8 +54,8 @@ export function castSequence(components: readonly DamageComponent[]) {
     const kind = actionOf(component);
     // 同一次星鸣/星决/星携可以有不同元素的多条正文行，按技能和动作合并，不能按父行重复施放。
     const group = ['星鸣技', '星决技', '星携技', '极限反击', '精准防御', '完美招架'].includes(kind)
-      ? `${component.key.split(':')[0]}:${kind}` : component.block ?? component.key;
-    const start = previous !== group || parts.has(component.key) || component.category === '普攻';
+      ? `${component.key.split(':')[0]}:${kind}` : component.castGroup ?? component.block ?? component.key;
+    const start = previous !== group || parts.has(component.key) || kind === '普攻';
     if (start) { cast++; parts.clear(); }
     parts.add(component.key);
     previous = group;

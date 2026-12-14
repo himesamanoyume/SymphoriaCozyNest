@@ -399,6 +399,9 @@ export function buildSegments(
     if (owner === '11200121' && data.attrs.elements[el]?.[2] === '星携技') segment.action = segment.category = '星携技';
     if (owner === '10800202' && el === 108002005) segment.action = segment.category = '普攻';
     if (owner === '10900143' && el === 109001302) segment.action = '追击';
+    // 法兰塔正文普攻只有四段；原生第五组属于按键派生，不能放进普攻或按每击触发扬翼。
+    if (owner === '11100105') segment.action = '追击';
+    if (owner === '11200110') segment.action = segment.category = '重击';
     if (owner === '10900112' && segment.nativeLabel?.includes('雷残响60层')) continue;
     if (owner === '10900121' && segment.nativeLabel?.includes('调谐足够')) continue;
     if (skillId === '10100713' && [101007150, 101007222, 101007224].includes(el)) continue; // 无动作窗的同倍率副本
@@ -549,6 +552,12 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
   };
 }
 
+const actionNames: Record<string, string> = {
+  '10700301:2': '重击第二型', '10101001:3': '强化重击',
+  '11200101:2': '重击第二型 · 满蓄力', '11200101:3': '重击第二型 · 提前释放',
+  '11200101:4': '重击第三型 · 满蓄力', '11200101:5': '重击第三型 · 提前释放',
+};
+
 const near = (value: number, target: number) => Math.abs(value - target) <= Math.max(0.5, target * 0.01);
 
 /** 从候选里挑出倍率合计最接近 target 的组合（最多 8 个候选，直接枚举）。 */
@@ -606,6 +615,16 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     const counter = text.tag === '精准防御' || text.tag === '完美招架';
     if (counter || child.nativeAction === '魔女闪反击') return counter && child.nativeAction === '魔女闪反击';
     if (parsed.id === '10900112' && text.sourceText.includes('派生追击') !== (child.nativeSkillId === '10900143')) return false;
+    if (parsed.id === '11100101' && (text.tag === '追击') !== (child.nativeAction === '追击')) return false;
+    // 第三型前两段存在长接触区、末段有并列形态。未确认每击次数前只用各段正文，不拆成猜测的命中。
+    if (parsed.id === '10700301' && text.name.startsWith('重击第三型')) return false;
+    if (parsed.id === '11200101' && text.category === '重击') {
+      // 普通重击 61% 与未强化轨道并不吻合，不把普通重击和蓄力的元素强行拼接。
+      if (text.key.endsWith(':1')) return false;
+      // 两个满蓄形态、未引爆和引爆元素不能相加。暂用正文，两条提前释放另按轨道核对。
+      return text.key.endsWith(':3') ? child.nativeElementId === 112001163
+        : text.key.endsWith(':5') && child.nativeElementId === 112001186;
+    }
     if (parsed.id === '10800201' && text.category === '重击') {
       const charge = /蓄力段数达到([一二三])段/.exec(text.sourceText)?.[1];
       if (charge && !child.nativeLabel?.startsWith(`重击${'一二三'.indexOf(charge)}蓄`)) return false;
@@ -736,7 +755,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         const visible = segment.action.startsWith('强化普攻') || parsed.description.includes(segment.action) ? segment.action : text.tag || segment.action;
         const forceHit = rowChildren.length > 1 && !staged.has(segment.action);
         const charge = parsed.id === '10800201' && /蓄力段数达到([一二三])段/.exec(text.sourceText)?.[1];
-        const action = charge ? `重击 ${charge}段蓄力` : visible;
+        const action = charge ? `重击 ${charge}段蓄力` : text.tag === '追击' ? text.name : actionNames[text.key] ?? visible;
         const name = groupedHits && forceHit && (child.hitEvidence === 'contacts' || child.hitEvidence === 'windows')
           ? `${action} 第${cn(at + 1)}组（${hits[at]}击）`
           : displayName(segment, hits[at], forceHit || hits[at] > 1, action, at + 1, staged.has(segment.action));
@@ -756,7 +775,9 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       });
       return;
     }
-    out.push(rowFor.get(row) ?? text);
+    const result = rowFor.get(row) ?? text;
+    const name = actionNames[text.key];
+    out.push(name ? { ...result, name, label: `${name} · ${result.ratio}%` } : result);
   });
 
   // 剩下没挂上任何正文行的段：插到同类目最后一行后面，保持分组不散落。
@@ -777,7 +798,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   if (bloom) for (const d of out) if (d.nativeElementId === 107001081) d.bloom = bloom;
   // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
   return out.map(row => {
-    if (row.hitEvidence === 'contacts') row.sourceText += ' · 按动作接触窗口全部命中估算，非逐击实测。';
+    if (row.hitEvidence === 'contacts') row.sourceText += ' · 按动作接触窗口全部命中估算；无帧窗的配套元素暂计一次，组序非逐击实测。';
     if (row.hitEvidence === 'ratio') row.sourceText += ' · 投射物次数由本动作单枚倍率与正文合计推导，非逐击实测。';
     if (!row.formula?.gradeBonusBp) return row;
     const ratio = row.formula.ratio;

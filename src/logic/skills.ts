@@ -33,6 +33,8 @@ export interface DamageComponent {
   tag?: string;
   /** 本地段所属的参考父行 key，未核对齐的合计另列入战斗审计。 */
   block?: string;
+  /** 多条独立倍率属于同一次施放时使用，不改变参考父行或存档键。 */
+  castGroup?: string;
   /** 原生段的动作标签（普攻/重击/…）与动作技能 id，供展示和校验。 */
   nativeAction?: string;
   nativeSkillId?: string;
@@ -64,6 +66,8 @@ export interface ParsedSkill {
   level: number;
   description: string;
   damage: DamageComponent[];
+  /** 仅供读取旧轴，条件轨道及未确认的散段不与已列出的同招本体重复展示。 */
+  legacyDamage?: DamageComponent[];
   heal: HealComponent[];
 }
 
@@ -205,6 +209,21 @@ export function parseSkill(
     const ticks = field ? /持续(\d+)秒，\s*每秒/.exec(sourceText) : null;
     const hits = hitsOf(prefix, tail) * Number(ticks?.[1] ?? 1);
     const category = categoryAt(desc, m.index, skill.kind);
+    // 三个明确的段倍率共用末尾的「攻击力」字样。旧数字键仍指第三段，新增前两段不能挤动后续键。
+    const chain = skill.id === '11100101' ? '追击' : skill.id === '10700301' ? '重击第三型' : undefined;
+    const ratios = chain && /三段(?:追击分别对敌方造成|伤害，每段造成)([\d.]+)%\/([\d.]+)%\/([\d.]+)%攻击力/.exec(sourceText);
+    if (chain && ratios && Number(ratios[3]) === ratio) {
+      for (const [i, word] of ['一', '二', '三'].entries()) {
+        const value = Number(ratios[i + 1]);
+        const name = `${chain} 第${word}段`;
+        damage.push({ key: i === 2 ? `${skill.id}:${idx}` : `${skill.id}:${chain === '追击' ? 'chase' : 'charge'}:${i + 1}`,
+          name, label: `${name} · ${value}%`, ratio: value, hits: 1, category, tag: chain === '追击' ? '追击' : category,
+          castGroup: chain === '追击' ? undefined : `${skill.id}:${idx}`,
+          basis: basisOf(basisWord), element: els.join('/') || '无', type: 'normal', canCrit: true, sourceText });
+      }
+      idx++;
+      continue;
+    }
     damage.push({
       key: `${skill.id}:${idx}`,
       name: field ? '法阵持续伤害' : isOverload ? `${els[0] ?? "无"}印记超限` : segmentName(desc, m.index, category),
@@ -239,18 +258,27 @@ export function parseSkill(
 
   // 印记超限：描述里没有百分比，游戏内固定每枚 40% 攻击力
   if (!damage.some((d) => d.type === "overload")) {
-    const trigger = /消耗[^。；\n]*印记[^。；\n]*超限伤害/.exec(desc);
-    if (trigger) {
+    const triggers = desc.matchAll(/消耗[^。；\n]*印记[^。；\n]*超限伤害/g);
+    const seen = new Set<string>();
+    for (const trigger of triggers) {
       const mark: MarkRule = {
         skillId: skill.id, options: parseMarks(trigger[0]).consumes,
         choice: /印记\s*或/.test(trigger[0]), partial: /消耗\s*至多/.test(trigger[0]),
         perMark: /每消耗\s*1\s*枚印记/.test(trigger[0]),
       };
+      if (!Object.keys(mark.options).length) continue;
+      const signature = JSON.stringify(mark);
+      if (seen.has(signature)) continue;
+      // 同页第二种费用保留独立键，原键仍表示原先的消费，不能将两种上限相加。
+      const prefix = seen.size ? `${skill.id}:cost:${seen.size + 1}` : skill.id;
+      const form = skill.id === '11200101' ? (seen.size ? '重击第三型 · ' : '重击第二型 · ') : '';
+      seen.add(signature);
       for (const [element, count] of Object.entries(mark.options)) {
+        const key = `${prefix}:mark:${element}`;
+        const name = `${form}${element}印记超限`;
         damage.push({
-          key: `${skill.id}:mark:${element}`,
-          name: `${element}印记超限`,
-          label: `${skill.title} · ${element}印记超限（${count}枚）`,
+          key, name,
+          label: `${skill.title} · ${name}（${count}枚）`,
           basis: "ATK",
           mark,
           ratio: mark.perMark ? 40 : 40 * count,
@@ -262,8 +290,8 @@ export function parseSkill(
           sourceText: trigger[0],
           requiredMarks: { [element]: count },
         });
-        for (const extra of markExtras(skill.id, element, count)) {
-          damage.push({ ...extra, markParent: `${skill.id}:mark:${element}` });
+        for (const extra of markExtras(prefix, element, count)) {
+          damage.push({ ...extra, markParent: key });
         }
       }
     }

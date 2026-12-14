@@ -40,6 +40,8 @@ it('阿比的易伤在第一击之后生效，不能按趁胜追击的消费层�
     const result = run([basic, ult, spend, basic], { 水: 2 }, { breakNonOverload: 50 });
     expect(result.rows[0][0].snapshot.mods.vulnerability).toBeUndefined();
     expect(result.rows[1][0].snapshot.mods.vulnerability).toBeUndefined();
+    expect(result.rows[1].map(p => p.component.hits)).toEqual([1, 10]);
+    expect(result.rows[1][1].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 32);
     expect(result.rows[2][0].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 32);
     expect(result.rows[2][0].snapshot.mods.breakNonOverload).toBe(50);
     expect(result.final.mods.breakNonOverload).toBe(60);

@@ -19,7 +19,8 @@ export function markAttack(base: DamageComponent, element: string, count: number
   const hits = rule.perMark ? count : 1;
   if (base.element === element && base.ratio === ratio && base.hits === hits) return base;
   return {
-    ...base, key: `${rule.skillId}:mark:${element}`, name: `${element}印记超限`,
+    ...base, key: base.key.replace(/:mark:[火风地木冰水雷光暗]$/, `:mark:${element}`),
+    name: base.name.replace(`${base.element}印记超限`, `${element}印记超限`),
     label: `${element}印记超限（${count}枚）`, ratio, hits, element, requiredMarks: { [element]: count },
   };
 }

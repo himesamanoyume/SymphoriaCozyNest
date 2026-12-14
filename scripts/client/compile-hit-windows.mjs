@@ -25,7 +25,33 @@ const tracks = {
   '19900813:0': [19900813, [199008039, 199008040]],
   '19900822:1': [19900825, [199008009]],
   '19900101:2': [19900110, [199001151, 199001152]],
+  '10101001:3': [10101010, [101010109, 101010111]],
+  '10700301:1': [10700310, [107003192, 107003045]],
+  '10700301:2': [10700310, [107003047, 107003212]],
+  '10700313:0': [10700313, [107003084, 107003150]],
+  '10700201:1': [10700210, [107002224]],
+  '11200101:3': [11200141, [112001163]],
+  '11200101:5': [11200141, [112001186]],
+  '11200113:0': [11200113, [112001241, 112001245, 112001265, 112001261]],
+  '11100101:chase:1': [11100105, [111001028, 111001025]],
+  '11100101:chase:2': [11100105, [111001221, 111001502, 111001280]],
+  '11100101:1': [11100105, [111001505, 111001222]],
 };
+// 未带窗口的单次元素只在明确指定的组合中使用。只认配置本身，不生成虚构的命中帧。
+const singletons = new Set([107003150, 112001265, 112001261, 111001502, 111001505]);
+const mirrored = new Set([111001028, 111001025, 111001221, 111001280, 111001222, 107002224]);
+function singleTrack(group, hitOnly) {
+  if (hitOnly) return group.w.filter(w => w[3] === 1 && w[2] != null);
+  if (!mirrored.has(group.el)) return group.w;
+  // 法兰塔两个形态帧完全重合；米砂地面和空中重击相差 31 帧，间隔相同。
+  const half = group.w.length / 2, shift = group.el === 107002224 ? 31 : 0;
+  const first = group.w.slice(0, half);
+  if (!Number.isInteger(half) || !first.length || first.some(([start, width, frame, hits], i) => {
+    const [s, w, f, h] = group.w[half + i];
+    return start !== s + shift || width !== w || hits !== h || (f == null ? frame != null : frame !== f + shift);
+  })) throw Error(`并列形态时间窗不再等价 ${group.el}`);
+  return first;
+}
 const conflicts = new Set();
 for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Object.entries(hero.skills)) {
   for (const [level, entry] of Object.entries(record.levels)) {
@@ -33,13 +59,14 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
       if (!key.startsWith(`${skill}:`)) continue;
       const owner = String(ownerId);
       const groups = ids.map(el => entry.groups.find(g => g.s === owner && g.el === el));
-      const selected = g => hitOnly ? g.w.filter(w => w[3] === 1 && w[2] != null) : g.w;
+      const selected = g => singleTrack(g, hitOnly);
       const frames = new Set();
       const valid = groups.every(g => {
         const config = local.elements[g?.el];
         const row = local.overrides[`${owner}:${level}:${g?.el}`];
-        if (!g?.w.length || !config || config.unresolved || !row || ![1, 2].includes(config.type)
+        if (!g || !config || config.unresolved || !row || ![1, 2].includes(config.type)
           || g.y !== config.type || g.e !== config.element || Math.round(g.r * 100) !== row.params[1]) return false;
+        if (singletons.has(g.el)) return g.w.length === 0 && g.h === 0;
         const windows = selected(g);
         if (!windows.length || (hitOnly && windows.length !== g.h)) return false;
         return windows.every(([start, width, , hits]) => {
@@ -52,7 +79,7 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
         });
       });
       if (!valid) throw Error(`候选接触窗证据已变化 ${key} Lv${level}`);
-      const sequence = groups.map(g => [g.el, selected(g).length]);
+      const sequence = groups.map(g => [g.el, singletons.has(g.el) ? 1 : selected(g).length]);
       const track = contacts[key] ??= { owner, sequence, levels: 0 };
       if (JSON.stringify(track.sequence) !== JSON.stringify(sequence)) throw Error(`接触窗跨级冲突 ${key}`);
       track.levels |= 1 << Number(level);
