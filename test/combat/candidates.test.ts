@@ -43,6 +43,43 @@ it('保留同条件的原队和换位方案；不改写原队，也不让原队�
   expect(currentTeam).toEqual(copy);
 });
 
+it('完整装备候选逐个入榜，束搜索半成品不入榜；限定主控武器小池与独立全枚举一致', async () => {
+  const choices = data.equipment.filter(e => e.slot === 1).slice(-5).map(e => ({ ...e, professionName: '猛攻' }));
+  const input = { ...args, axis, data: { ...args.data, equipment: [...choices, ...outfit.slice(1)] } };
+  const out = await solveTeam(input);
+  const replay = teamReplay({ ...input, targetFor: () => DEFAULT_TARGET, battle: {} });
+  const top = out.team;
+  const expected = choices.map(e => {
+    const hero = { ...top[0], equipment: [maxChoice(e), ...top[0].equipment.slice(1)] };
+    return [e.id, replay([hero, ...top.slice(1)]).score];
+  }).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  const actual = out.solutions.filter(s => s.team[1].heroId === top[1].heroId)
+    .map(s => [s.team[0].equipment[0]?.id, s.score]).sort((a,b) => String(a[0]).localeCompare(String(b[0])));
+  expect(actual).toEqual(expected);
+  expect(out.solutions.every(s => s.team[0].equipment.every(Boolean))).toBe(true);
+  expect(out.solutions.map(s => s.score)).toEqual(out.solutions.map(s => s.score).sort((a, b) => b - a));
+});
+
+it('候选池多次压缩后仍保留真实前50，次优队伍不会被配装榜分数线抹掉', async () => {
+  const options = Array.from({ length: 126 }, (_, i) => ({ ...outfit[0], id: `trial-${i}`, professionName: '猛攻',
+    main: [{ ...outfit[0].main[0], battleInfo: '2001', levels: [{ level: 0, value: i * 10 }] }], entries: [] }));
+  const input = { ...args, axis, preparation: { alternate: false, chases: 0 }, data: { ...args.data, equipment: [...options, ...outfit.slice(1)] } };
+  const out = await solveTeam(input);
+  const replay = teamReplay({ ...input, targetFor: () => DEFAULT_TARGET, battle: {} });
+  const expected = options.map(e => {
+    const hero = { ...out.team[0], equipment: [maxChoice(e), ...out.team[0].equipment.slice(1)] };
+    return replay([hero, ...out.team.slice(1)]).score;
+  }).sort((a, b) => b - a);
+  // 单侧局部搜索覆盖全部武器，反向站位至少有首名；不假定每套装备都已试过两种顺序。
+  expect(out.solutions).toHaveLength(50);
+  expect(out.search.lineups).toHaveLength(2);
+  for (const [i, solution] of out.solutions.entries()) {
+    expect(solution.score).toBeGreaterThanOrEqual(expected[i]);
+    expect(solution.score).toBe(replay(solution.team).score);
+  }
+  expect(out.score).toBe(expected[0]);
+});
+
 it('拒绝过期装备、错位套装、重复角色、错误档位和不在候选阶段的奇波', () => {
   for (const change of [
     (team: TeamMemberState[]) => { team[1].equipment[1] = team[1].equipment[2]; },

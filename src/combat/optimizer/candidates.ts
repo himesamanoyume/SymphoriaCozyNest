@@ -17,6 +17,22 @@ export function maxChoice(e: Equipment) {
 
 const inRange = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;
 
+/** 搜索中成员按不可变快照替换。只缓存单个成员，队伍数组会原地换位，不可按引用缓存。 */
+export function teamSignatures() {
+  const keys = new WeakMap<TeamMemberState, string>();
+  return (members: TeamMemberState[]) => members.map(m => {
+    const old = keys.get(m);
+    if (old) return old;
+    const b = m.petBuild;
+    const build = b && [b.level, b.innate, b.shiny, b.shinyFactor, b.learned, Object.entries(b.potentials).sort()];
+    const key = JSON.stringify([m.heroId, m.grade, m.level, m.pet, build,
+      m.soul && [m.soul.id, m.soul.level, m.soul.star],
+      m.equipment.map(e => e && [e.id, e.level, e.star, e.quality])]);
+    keys.set(m, key);
+    return key;
+  }).join('|');
+}
+
 /** 计分会忽略越界或重复因子，但推荐不能把被忽略的非法槽位原样写回。 */
 export function validPetBuild(data: PetBuildData, pet: string, build: PetBuild) {
   const profile = data.pets[pet];

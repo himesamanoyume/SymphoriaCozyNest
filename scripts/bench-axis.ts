@@ -57,6 +57,13 @@ async function benchmark(axis: typeof sample) {
   const replay = teamReplay(input);
   // 在相同配装上逐一核验前 50 和各有序队伍的最好记录，不能只比第一名。
   const candidates = [...out.solutions, ...out.search.lineups];
+  for (const board of [out.solutions, out.search.lineups]) {
+    if (board.length !== 50 || board[0].score !== out.score || board.some((row, i) => i && compareObjective(row, board[i - 1]) > 0)) {
+      throw Error('正式轴候选榜缺行、逆序或首名得分不符');
+    }
+  }
+  if (new Set(out.solutions.map(s => JSON.stringify(s.team))).size !== 50
+    || new Set(out.search.lineups.map(s => s.team.map(m => m.heroId).join('|'))).size !== 50) throw Error('正式轴出现重复配装或重复有序队伍');
   for (const [i, record] of candidates.entries()) {
     const actual = replay(record.team);
     if (actual.score !== record.score || actual.coverage !== record.coverage

@@ -2,7 +2,7 @@
 // 每轮完整枚举队友有序对，随后分阶段优化配装；不保证全部配装的全局最优。
 import { compareObjective as compare, orderedPairs, reverseSupports } from '../combat/optimizer/pairs';
 import { axisWeights, contactTransfers, factorVariants, learnedVariants, supportSets } from '../combat/optimizer/gearSearch';
-import { currentCandidate, matchesProfession, maxChoice, slotCandidates, validPetBuild } from '../combat/optimizer/candidates';
+import { currentCandidate, matchesProfession, maxChoice, slotCandidates, teamSignatures, validPetBuild } from '../combat/optimizer/candidates';
 import { recommendPetBuild } from './petRecommend';
 
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
@@ -953,15 +953,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const pairBest = new Map<string, { team: TeamMemberState[]; score: number; coverage: number; blockedRows: AxisIssue[] }>();
   const refinedPairs = new Set<string>();
   let learnedTrials = 0;
-  const signature = (members: TeamMemberState[]) => JSON.stringify(members.map((m) => [
-    m.heroId,
-    m.grade,
-    m.level,
-    m.pet,
-    m.petBuild,
-    m.soul ? [m.soul.id, m.soul.level, m.soul.star] : null,
-    m.equipment.map((e) => (e ? [e.id, e.level, e.star, e.quality] : null)),
-  ]));
+  const signature = teamSignatures();
+  let cutoff: EvalResult | undefined;
   const remember = (members: TeamMemberState[], result: EvalResult) => {
     if (!members.every((m) => m.heroId)) return;
     const lineup = members.map(m => m.heroId).join('|');
@@ -969,12 +962,15 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     if (!prior || compare(result, prior) > 0) {
       pairBest.set(lineup, { team: [...members], score: result.score, coverage: result.coverage, blockedRows: result.blockedRows });
     }
+    // 已有50个不同配装不劣于该候选时，只更新队伍榜。同分保留先到者，不改变原有顺序。
+    if (cutoff && compare(result, cutoff) <= 0) return;
     const key = signature(members);
     const prev = pool.get(key);
-    if (!prev || compare(result, prev.result) > 0) pool.set(key, { team: members.map((m) => ({ ...m })), result });
+    if (!prev || compare(result, prev.result) > 0) pool.set(key, { team: [...members], result });
     // 每条完整候选的评分不依赖后续候选；低于当前第 50 名的结果无需保留整份面板。
     if (pool.size >= SOLUTION_KEEP * 2) {
       const ordered = [...pool.entries()].sort((a, b) => compare(b[1].result, a[1].result));
+      cutoff = ordered[SOLUTION_KEEP - 1][1].result;
       for (const [drop] of ordered.slice(SOLUTION_KEEP)) pool.delete(drop);
     }
   };
@@ -1210,7 +1206,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   };
 
   /** 一批候选：CPU 准备 → 一次批量伤害求值 → 逐个收尾 */
-  const evalMany = async (trials: TeamMemberState[][]): Promise<EvalResult[]> => {
+  const evalMany = async (trials: TeamMemberState[][], complete = true): Promise<EvalResult[]> => {
     // 一条轴可能因支援消费、逐击变化和暴击分支展开成几千个请求。按实际请求分批，
     // 同一候选跨批时仍保留此前最优分支，按原始枚举顺序处理同分。
     const results: EvalResult[] = new Array(trials.length);
@@ -1236,6 +1232,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       }
     }
     if (plans.length) await flush();
+    // 每套完整配装只用其最优资源分支入榜。旧综合基准在首轮中途才确定归一化分母，不能混入早期结果。
+    if (axis && complete) results.forEach((result, index) => remember(trials[index], result));
     return results;
   };
 
@@ -1269,7 +1267,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       const chunk = trials.slice(i, i + 96);
       const results = await evalMany(chunk);
       for (const [index, result] of results.entries()) {
-        remember(chunk[index], result);
+        if (!axis) remember(chunk[index], result);
         if (!best || compare(result, best.result) > 0) best = { team: chunk[index], result };
       }
     }
@@ -1280,6 +1278,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     if (best) for (const slot of slots) team[slot] = best[slot];
   };
   const perSlot = [1, 2, 3, 4, 5].map(s => slotCandidates(data, hero, s, onlyMatched));
+  const lastSlot = perSlot.reduce((last, items, i) => items.length ? i : last, -1);
   type Candidate = { equipment: TeamMemberState["equipment"]; score: number; coverage: number; blockedRows: AxisIssue[] };
   const gearSearch = async (base: TeamMemberState[], width: number) => {
     let beam: Candidate[] = [{ equipment: [null, null, null, null, null], score: 0, coverage: 0, blockedRows: [] }];
@@ -1297,7 +1296,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       const next: Candidate[] = [];
       for (let i = 0; i < combos.length; i += 96) {
         const chunk = combos.slice(i, i + 96);
-        const results = await evalMany(chunk.map(c => c.trial));
+        const results = await evalMany(chunk.map(c => c.trial), slot === lastSlot);
         results.forEach(({ score, coverage, blockedRows }, j) => next.push({ equipment: chunk[j].equipment, score, coverage, blockedRows }));
       }
       next.sort((a, b) => compare(b, a));
@@ -1308,7 +1307,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
   /** 主控装备的补强：所有整套 4 件 + 逐部位局部最优。
    *  beam 会漏掉「4 件套」这类需要前几件一起成立才强的组合，所以单独穷举；
-   *  局部搜索保证任何单部位替换都不能再提高，避免束搜索早剪。 */
+   *  局部搜索最多三轮，只保留实际更优的替换，不能据此宣称全局最优。 */
   const exactMainGear = async (base: TeamMemberState[]) => {
     let teamBest = base;
     let best = await evalOne(base);
@@ -1346,17 +1345,17 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     for (let round = 0; round < 3; round++) {
       let changed = false;
       for (let slot = 0; slot < 5; slot++) {
-        // 局部搜索是「一步一更新」的爬山，基座会中途变化，所以逐个求值以保持既有结果不变。
-        for (const eq of perSlot[slot]) {
+        // 同一轮同一部位只改这一格，每次试穿都会覆盖上次选择；可整批算完，再按原序取严格更优者。
+        const trials = perSlot[slot].map(eq => {
           const equipment = [...teamBest[mainIndex].equipment];
           equipment[slot] = maxChoice(eq);
-          const trial = teamBest.map((m, i) => (i === mainIndex ? { ...m, equipment } : m));
-          const result = await evalOne(trial);
-          if (compare(result, best) > 0) {
-            best = result;
-            teamBest = trial;
-            changed = true;
-          }
+          return teamBest.map((m, i) => i === mainIndex ? { ...m, equipment } : m);
+        });
+        const results = await evalMany(trials);
+        for (const [i, result] of results.entries()) if (compare(result, best) > 0) {
+          best = result;
+          teamBest = trials[i];
+          changed = true;
         }
       }
       if (!changed) break;
@@ -1433,7 +1432,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       const results = await evalMany(trials);
       let best = 0;
       for (const [k, result] of results.entries()) {
-        if (mi === mainIndex) remember(trials[k], result);
+        if (!axis && mi === mainIndex) remember(trials[k], result);
         if (compare(result, results[best]) > 0) best = k;
       }
       team[mi] = trials[best][mi];
@@ -1441,7 +1440,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
     report(`第 ${pass + 1} 轮 · 主控整套 4 件与局部最优`);
     team[mainIndex] = (await exactMainGear(team))[mainIndex];
-    remember(team, await evalOne(team));
+    if (!axis) remember(team, await evalOne(team));
   }
 
   const refine = input.refinePets ?? (output ? 8 : 0);
@@ -1467,7 +1466,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       const searchedResult = await evalOne(searched);
       const improved = compare(searchedResult, result) > 0;
       const candidate = improved ? searchedResult : result;
-      remember(improved ? searched : trial, candidate);
+      if (!axis) remember(improved ? searched : trial, candidate);
       if (compare(candidate, best) > 0) {
         best = candidate;
         team[mainIndex] = (improved ? searched : trial)[mainIndex];
@@ -1547,11 +1546,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         const results = await evalMany(trials);
         let best = 0;
         for (const [k, result] of results.entries()) if (compare(result, results[best]) > 0) best = k;
-        // 不让六个无关属性的同分替换挤掉不同的实际搭配。
-        if (best) {
-          team[i] = trials[best][i];
-          remember(team, results[best]);
-        }
+        if (best) team[i] = trials[best][i];
       };
       await improve(factorVariants(builds, pet, petBuild));
       for (let slot = 0; slot < 7 - Number(petBuild.shiny); slot++) {
@@ -1569,7 +1564,6 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         let best = 0;
         for (const [k, result] of results.entries()) if (compare(result, results[best]) > 0) best = k;
         trials[best].forEach((member, i) => { team[i] = member; });
-        remember(team, results[best]);
       }
     }
     // 跨槽交换后，易伤可能已从主控转移给队友。所有入围排列再以同一套三只奇波重放，
@@ -1579,18 +1573,11 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   report("汇总");
   team[mainIndex] = (await exactMainGear(team))[mainIndex];
   const last = await evalOne(team);
-  remember(team, last);
-  if (axis && team.every(m => m.heroId)) {
-    const reversed = reverseSupports(team, mainIndex);
-    remember(reversed, await evalOne(reversed));
-  }
+  if (!axis) remember(team, last);
+  else if (team.every(m => m.heroId)) await evalOne(reverseSupports(team, mainIndex));
   // 放在常规搜索之后，不能因现有队伍改变束搜索路径而丢掉原先更优的解。
   const current = axis && currentCandidate(input, gradeOf, petIds);
-  if (current) {
-    remember(current, await evalOne(current));
-    const reversed = reverseSupports(current, mainIndex);
-    remember(reversed, await evalOne(reversed));
-  }
+  if (current) await evalMany([current, reverseSupports(current, mainIndex)]);
   const ranked = [...pool.values()].sort((a, b) => compare(b.result, a.result));
   let final = ranked[0]?.result ?? last;
   const winner = ranked[0]?.team ?? team;
