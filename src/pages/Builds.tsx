@@ -874,7 +874,7 @@ export default function Builds() {
 
           <Panel title={`主控生效增益 · ${shownBundles.length + shownMods.length + selfModCount} 条`}>
             <div className="muted" style={{ marginBottom: 6 }}>
-              列出模型计入的增益。奇波只放轴首特技；队友按星携、星鸣和星决准备。推荐的拾取、追击和重击需要手动操作，具体顺序见「印记供给」中的计划。悬停来源可看原文。
+              列出模型计入的增益。奇波只放轴首特技；队友按星携、星鸣和星决准备。推荐的拾取、追击和重击需要手动操作，具体顺序见下方印记面板的计划。悬停来源可看原文。
             </div>
             <div className="buff-list">
               {shownBundles.length === 0 && shownMods.length === 0 && selfModCount === 0 && (
