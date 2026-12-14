@@ -1,7 +1,18 @@
 import { expect, it } from 'vitest';
 import { soulDynamicTeam, soulTeamContribution } from '../../src/logic/soulessence';
 import { collectTeamContext, parseTeamMods } from '../../src/logic/teamSolve';
-import { layersFromCasts, parseBuffText, teammateCasts } from '../../src/logic/team';
+import { layersFromCasts, parseBuffText, supportCasts, teammateCasts } from '../../src/logic/team';
+
+it('星携技按入场/离场位置执行，不加入极限反击或格挡派生', () => {
+  const plans = Object.values(heroes).map(h => supportCasts(h.skills));
+  expect(plans.filter(p => p[0].kind === '星携技')).toHaveLength(11);
+  expect(plans.filter(p => p.at(-1)?.kind === '星携技')).toHaveLength(11);
+  expect(plans.flat().some(c => /【极限反击】|【精准防御】|【星结合击】/.test(c.text))).toBe(false);
+  const support = { opening: {}, payments: [] };
+  const ctx = collectTeamContext(data, [member('107001'), member('111001'), member('108002')], {}, heroes, 0, undefined, null, {}, {}, {}, support);
+  expect(ctx.bundles.find(b => b.name.includes('扬翼'))?.attributes['8']).toBe(800);
+  expect(ctx.bundles.find(b => b.name.includes('萨满的祈愿'))?.attributes['8']).toBeGreaterThan(1500);
+});
 import { computeDamage, DEFAULT_TARGET } from '../../src/logic/damage';
 import { data, entries, heroes, read } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';

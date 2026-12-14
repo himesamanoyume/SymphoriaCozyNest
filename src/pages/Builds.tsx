@@ -919,7 +919,7 @@ export default function Builds() {
 
           <Panel title={`主控生效增益 · ${shownBundles.length + shownMods.length + selfModCount} 条`}>
             <div className="muted" style={{ marginBottom: 6 }}>
-              列出模型计入的增益。同名具名增益只算一次；奇波只放特技，队友默认放星鸣技和星决技，明确有多次充能的按原文计算。悬停来源可看原文。
+              列出模型计入的增益。同名具名增益只算一次；奇波只放特技，队友按入离场型星携、星鸣和星决准备，多次充能按原文计算；不默认手动拾取或连按追击。悬停来源可看原文。
             </div>
             <div className="buff-list">
               {shownBundles.length === 0 && shownMods.length === 0 && selfModCount === 0 && (
@@ -1025,7 +1025,7 @@ export default function Builds() {
           </Panel>
 
           <Panel title="印记供给" className={markShort ? "panel-danger" : ""}>
-            <p className="muted">印记全队共享。按奇波特技、队友星鸣与星决准备，优先保留主控所需印记。开场库存已扣除队友消费。
+            <p className="muted">印记全队共享。按奇波特技、队友依次入场、星鸣、星决、离场准备，优先保留主控所需印记。开场库存已扣除队友消费。
               {ctx.support?.payments.map(p => `${heroName(team[p.member].heroId)}消耗${p.count}枚${p.element}印记。`)}
             </p>
             {axisResult && (

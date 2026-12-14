@@ -25,6 +25,12 @@ it('实际推荐三只奇波仅够供应主控时米砂不能白拿增益，缩�
   expect(fourth.attributes['53']).toBeCloseTo(3200 + (3975.48 + 800) / 10, 3);
 });
 const misa = { gains: { 风: 1, 木: 1 }, choice: { member: 1, skill: '10700213', options: { 风: 1, 木: 1 } } };
+it('至多按现有枚数，分别消耗才可同时选择两种', () => {
+  const choice = { member: 1, skill: '10700113', options: { 风: 2, 木: 2 }, partial: true, independent: true };
+  const plans = supportPlans({ 风: 1, 木: 4 }, [{ gains: {}, choice }]);
+  expect(plans.map(p => p.opening)).toEqual([{ 风: 1, 木: 4 }, { 风: 0, 木: 4 }, { 风: 1, 木: 2 }, { 风: 0, 木: 2 }]);
+  expect(plans[3].payments.map(p => p.count)).toEqual([1, 2]);
+});
 it('共用库存：米砂有不花、花风、花木三条互斥分支，必须留够主控轴', () => {
   const plans = supportPlans({ 木: 3 }, [{ gains: { 风: 1 } }, misa, { gains: { 风: 2 } }]);
   expect(plans.map(p => p.opening)).toEqual([{ 风: 4, 木: 4 }, { 风: 3, 木: 4 }, { 风: 4, 木: 3 }]);

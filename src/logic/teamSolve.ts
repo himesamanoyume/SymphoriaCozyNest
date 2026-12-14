@@ -35,6 +35,7 @@ import {
   parseMarks,
   petTeamBuffs,
   teammateCasts,
+  supportCasts,
   layersFromCasts,
   petTechniqueCasts,
   TEAM_SCOPE,
@@ -240,7 +241,8 @@ export function collectTeamContext(
   const mainElements = elementsFromTags(mainTags);
   const opts: BuffParseOptions = { elements: mainElements };
 
-  const plans = team.map((member, i) => i === mainIndex ? [] : teammateCasts(heroSkills[member.heroId]?.skills ?? [], skillSelections[member.heroId]));
+  const castsFor = support ? supportCasts : teammateCasts;
+  const plans = team.map((member, i) => i === mainIndex ? [] : castsFor(heroSkills[member.heroId]?.skills ?? [], skillSelections[member.heroId]));
   const memberLayerInputs: LayerInput[] = plans.map((plan, i) => {
     if (i === mainIndex) return { ...mainLayers, ...battle };
     const facts = { ...layersFromCasts(plan), ...battle };
@@ -248,9 +250,10 @@ export function collectTeamContext(
     const payments = support.payments.filter(p => p.member === i);
     const spentElements: Record<string, number> = {};
     for (const payment of payments) spentElements[payment.element] = (spentElements[payment.element] ?? 0) + payment.count;
+    // 只计明确发起的追击（法兰塔入场一次），不把连按上限当实际次数。
+    const chase = plan.filter(c => c.kind === '星携技' && /(?:^|[。\n])发起追击/.test(c.text)).length;
     return { ...facts, spentElements, marksSpent: payments.reduce((n, p) => n + p.count, 0),
-      // 默认支援计划没有手动拾取、连按追击等输入，不能将可用次数上限记为已执行。
-      chase: 0, kit: facts.kit && { ...facts.kit, pickupItems: [], chase: 0 } };
+      chase, kit: facts.kit && { ...facts.kit, pickupItems: [], chase } };
   });
 
   const mergeMods = (m: TeamMods, label: string, detail: string) => {
@@ -336,8 +339,8 @@ export function collectTeamContext(
     const namedDescriptions = new Set(hs?.skills.filter((s) => !/^被动技能\d+$/.test(s.title)).map((s) => selectedSkillLevel(s, levels)?.description));
     for (const s of hs?.skills || []) {
       const skillLevel = selectedSkillLevel(s, levels);
-      const raw = skillLevel?.description ?? '';
       const planned = support && mi !== mainIndex;
+      const raw = planned && s.kind !== '天赋技' ? plans[mi].find(c => c.id === s.id)?.text ?? '' : skillLevel?.description ?? '';
       const payment = support?.payments.find(p => p.member === mi && p.skill === s.id);
       if (planned && s.kind === '普攻') continue;
       // 不允许另一招式的消费或主控的消费替本技能解锁效果。
@@ -476,7 +479,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     }
     const actions = team.flatMap((member, index) => {
       if (!member.heroId || index === mainIndex) return [];
-      return teammateCasts(heroSkills[member.heroId]?.skills ?? [], levels[member.heroId]).map(cast => {
+      return supportCasts(heroSkills[member.heroId]?.skills ?? [], levels[member.heroId]).map(cast => {
         const id = cast.id ?? '';
         // 璐璐卡的冰印记在召唤物降临时才获得。卡塔露的星鸣在星决护盾之前，不预支护盾。
         const later = id === '10800213';
@@ -485,7 +488,8 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
           new RegExp(`消耗[^。；，\\n]{0,20}${el}印记`).test(cast.text)));
         return {
           gains: later ? {} : cast.produces, after: later ? cast.produces : undefined,
-          choice: Object.keys(options).length ? { member: index, skill: id, options } : undefined,
+          choice: Object.keys(options).length ? { member: index, skill: id, options,
+            partial: /消耗至多/.test(cast.text), independent: /消耗[^。；，\n]*印记与/.test(cast.text) } : undefined,
         };
       });
     });

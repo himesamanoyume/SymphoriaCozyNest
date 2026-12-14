@@ -43,6 +43,8 @@ const timed: Record<string, TimedBonus[]> = {
   '1900530': [{ ...castBonus('星鸣技', '1001', 12), when: held('地') }],
   '1900400': [{ on: hit('重击'), attribute: '58', seconds: 12, max: 5, when: held('雷') }],
   '1901010': [{ on: elemental('地'), attribute: '59', seconds: 5 }, { on: elemental('光'), slot: 1, attribute: '127', seconds: 5 }],
+  '1900340': [{ on: { kind: 'cast', action: '星携技', target: 'leave' }, attribute: '1001', slot: 1, seconds: 24 }],
+  '1901070': [{ on: { kind: 'inventory' }, when: { marks: '*', atLeast: 3 }, attribute: '1229', seconds: 8 }],
   '1900450': [castBonus('星鸣技', '1229', 20, 3)],
   '1900550': [{ on: [overload('火'), overload('风')], attribute: '52', seconds: 16 }],
   '1900920': [{ on: { kind: 'enter' }, attribute: '1001', seconds: 8 }],
@@ -103,7 +105,7 @@ export function addTimedRules(program: EffectProgram, source: AxisSource): boole
     for (const on of Array.isArray(spec.on) ? spec.on : [spec.on]) {
       program.triggers.push({ id: `${id}:${program.triggers.length}`, on: { actor: 'main', ...on },
         when: spec.when, limit: spec.limit, actions: [{ grant: buff, amount: 1 }] });
-      if (on.kind === 'inventory' && spec.when) program.triggers.push({ id: `${id}:clear`, on,
+      if (on.kind === 'inventory' && spec.when && !spec.seconds) program.triggers.push({ id: `${id}:clear`, on,
         when: { not: spec.when }, actions: [{ remove: id }] });
     }
     program.bonuses.push({ source, status: id, only: spec.only, attributes: { [spec.attribute]: values[spec.slot ?? 0] } });

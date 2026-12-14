@@ -11,6 +11,8 @@ export interface SupportChoice {
   member: number;
   skill: string;
   options: Quantities;
+  partial?: boolean;
+  independent?: boolean;
 }
 export interface SupportPayment {
   member: number;
@@ -30,10 +32,16 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
     plans = plans.flatMap(plan => {
       const opening = transact(plan.opening, {}, gains, MARK_CAP).after;
       const branches = [{ opening, payments: plan.payments }];
-      if (choice) for (const [element, count] of Object.entries(choice.options)) {
-        if ((opening[element] ?? 0) < count) continue;
+      if (choice) for (const [element, maximum] of Object.entries(choice.options)) {
+        const have = opening[element] ?? 0;
+        const count = choice.partial ? Math.min(have, maximum) : maximum;
+        if (count <= 0 || have < count) continue;
         const payment = { member: choice.member, skill: choice.skill, element, count };
-        branches.push({ opening: { ...opening, [element]: opening[element] - count }, payments: [...plan.payments, payment] });
+        // 「与」在已有分支上继续展开；「或」始终只从未付款分支选择一种。
+        const bases = choice.independent ? [...branches] : [branches[0]];
+        for (const branch of bases) branches.push({
+          opening: { ...branch.opening, [element]: have - count }, payments: [...branch.payments, payment],
+        });
       }
       if (after) for (const branch of branches) branch.opening = transact(branch.opening, {}, after, MARK_CAP).after;
       return branches;

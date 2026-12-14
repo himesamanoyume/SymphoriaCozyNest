@@ -178,6 +178,7 @@ export function soulTeamContribution(
   const text = filterTriggerableText(soulSkillText(item, choice.star), carrierElements);
   if (!text) return { attributes: {}, mods: {} };
   const spent = layers.spentElements;
+  if (spent && item.skill?.id === '1900340' && layers.carryPhase !== 'leave') return { attributes: {}, mods: {} };
   const consumptionGate = /消耗[^。；\n]{0,12}印记/.test(text);
   if (!gateOpen(item.skill?.title ?? '', consumptionGate && spent ? spent : marks)) return { attributes: {}, mods: {} };
   if (spent && consumptionGate && !layers.marksSpent) return { attributes: {}, mods: {} };

@@ -91,8 +91,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const action = component.nativeElementId === 107001285 ? '绽放' : component.category;
     const scopedAction = component.type === 'normal' && !summon ? action : '';
     if (start) {
-      battle.dispatch({ kind: 'cast', actor, cast, action, inventory: resources.before });
       const skill = component.key.split(':')[0];
+      const target = action === '星携技' ? (skill.endsWith('22') ? 'leave' : 'enter') : undefined;
+      battle.dispatch({ kind: 'cast', actor, cast, action, target, inventory: resources.before });
       if (['10700213', '10700222', '10800222', '11200212', '11200213'].includes(skill)) {
         battle.dispatch({ kind: 'heal', actor, cast, action, target: actor });
       }

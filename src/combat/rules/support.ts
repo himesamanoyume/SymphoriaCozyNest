@@ -44,6 +44,8 @@ interface SupportBonus {
 
 // 仅处理默认支援计划实际包含的施放。改写既有技能的「提高至」不能作为加算项再次加入。
 const rules: SupportBonus[] = [
+  { skill: '10200122', grade: 2, attributes: { '53': 1500 } },
+  { skill: '10800322', grade: 2, mods: { vulnerabilityElement: { 雷: 15 } } },
   { skill: '10700313', grade: 6, attributes: { '127': 1800 } },
   { skill: '10800212', grade: 1, needs: 'summon', attributes: { '8': 2000 } },
   { skill: '11100113', grade: 4, mods: { vulnerability: 15 } },

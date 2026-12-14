@@ -418,6 +418,20 @@ export function teammateCasts(skills: readonly { id?: string; title: string; kin
   });
 }
 
+/** 准备阶段假设每位队友上场一次再离场。仅加入星携本体，不连带极限反击、格挡或合击。 */
+export function supportCasts(skills: Parameters<typeof teammateCasts>[0], levels?: Parameters<typeof teammateCasts>[1]) {
+  const plan = teammateCasts(skills, levels).map(c => ({ ...c, text: c.text.split('【星结合击】')[0] }));
+  const skill = skills.find(s => s.kind === '星携技');
+  const rec = skill && selectedSkillLevel(skill, levels);
+  if (!skill || !rec) return plan;
+  const text = rec.description.split(/【(?:极限反击|精准防御|完美招架)】/)[0];
+  const cast: PlannedCast = { id: skill.id, title: skill.title, kind: '星携技', text, times: 1,
+    produces: parseMarks(text).produces, cooldown: rec.cooldownSeconds, level: rec.level };
+  if (text.includes('入场时触发')) plan.unshift(cast);
+  else if (text.includes('离场时触发')) plan.push(cast);
+  return plan;
+}
+
 export const petTechniques = (pet: PetSkillData | undefined) => (pet?.skills ?? []).filter(s => s.category === '特技');
 
 export function petTechniqueCasts(pet: PetSkillData | undefined, profile?: PetProfile): PlannedCast[] {
@@ -443,6 +457,8 @@ export function layersFromCasts(plan: readonly PlannedCast[]): LayerInput {
     marksGained: plan.reduce((sum, cast) => sum + marks(cast), 0),
     marksBeforeUltimate: plan.filter(cast => cast.kind === '星鸣技').reduce((sum, cast) => sum + marks(cast), 0),
     ultimateHeal: plan.some(cast => cast.kind === '星决技' && scanKit([cast.text]).heal),
+    carryPhase: plan.some(c => c.kind === '星携技' && c.text.includes('离场时触发')) ? 'leave'
+      : plan.some(c => c.kind === '星携技' && c.text.includes('入场时触发')) ? 'enter' : undefined,
     // 有产出不代表实际花掉；这里没有主控轴的消耗记录。
     ...kitOf(plan.map(cast => cast.text)),
   };

@@ -157,8 +157,7 @@ export function conditionMet(id: ConditionId, input: LayerInput = {}, sentence =
     case 'castJoint':
     case 'castTechnique': {
       const kind = CAST_KIND[id];
-      // 星携技是入场技（技能原文：入场时触发），在队里就一定会放一次。
-      if (kind === '星携技') return { met: true, reason: '星携技在入场时自动触发' };
+      // 入场和离场型分别由实际的出入场计划记录，不能仅凭在队就认定触发。
       // 有轮转记录就以记录为准：没写这种技能就是没放；完全没有记录（没配轴）才按一次估。
       if (!input.castsByKind) {
         if (kind === '奇波特技') return { met: false, reason: '这只奇波没有放出特技' };

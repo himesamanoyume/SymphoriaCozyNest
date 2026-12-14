@@ -10,7 +10,7 @@ import { PROFESSION_NAMES, SLOT_NAMES, selectedSkillLevel } from "../logic/loado
 import { computeMainStats, type StatsResult } from "../logic/stats";
 import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
 import { SOUL_MAX_STAR, owlLayers, soulProfessionMatches, soulSkillText, soulSubstatValue, soulTeamContribution, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
-import { filterTriggerableText, heroDamageElements, layersFromCasts, parseBuffText, parseSelfBuffText, teammateCasts } from "../logic/team";
+import { filterTriggerableText, heroDamageElements, layersFromCasts, parseBuffText, parseSelfBuffText, supportCasts } from "../logic/team";
 import { scanKit } from "../logic/conditions";
 import { estimateLayers } from "../logic/layers";
 import { parseTeamMods } from "../logic/teamSolve";
@@ -73,7 +73,7 @@ export default function MemberCard({
 
   // 卡片底部的增益列表：只列真正产出生效增益的技能（自身 / 队伍）。
   const soulText = member.soul ? soulSkillText(soulData?.items[member.soul.id] ?? null, member.soul.star) : "";
-  const plan = active ? [] : teammateCasts(skillsMap[member.heroId]?.skills ?? [], skillSelections[member.heroId]);
+  const plan = active ? [] : supportCasts(skillsMap[member.heroId]?.skills ?? [], skillSelections[member.heroId]);
   const planLayers = layersFromCasts(plan);
   const facts = scanKit([...plan.map((cast) => cast.text), soulText]);
   const memberLayers = { ...planLayers, ...battle, chase: facts.chase, kit: { ...planLayers.kit, ...facts } };
