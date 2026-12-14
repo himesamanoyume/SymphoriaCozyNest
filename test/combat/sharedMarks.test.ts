@@ -61,6 +61,23 @@ it('星临者只复制上次实际到账的属性，付款不清除历史，满�
   expect(ctx.markSources.filter(s => s.label.includes('星临者'))).toHaveLength(3);
 });
 
+it('主控奇波后手实际到账才改变星临者复制，不能提前借用自身产出或吞掉付款后腾出的库存', () => {
+  const payment = { skill: 'example', element: '风', count: 1 };
+  expect(supportPlans({}, [], payment, { 风: 1 })).toHaveLength(1);
+  const [reserved, paid] = supportPlans({ 风: 5, 木: 1 }, [], payment, { 风: 1 });
+  expect(reserved.opening).toEqual({ 风: 5, 木: 1 });
+  expect(reserved.lastMark).toBeUndefined();
+  expect(paid.opening).toEqual({ 风: 5, 木: 1 });
+  expect(paid.lastMark).toBe('风');
+  expect(paid.petPaid).toEqual(payment);
+  const plan = planSupports([], 0, heroes, read('pet-skills'), read('pet-builds'))([
+    { heroId: '107001', grade: 0, level: 100, equipment: [], pet: '500209' },
+    { heroId: '199001', grade: 0, level: 100, equipment: [], pet: '500370' },
+  ])[0];
+  expect(plan.opening).toEqual({ 风: 1, 木: 4 });
+  expect(plan.steps?.map(s => s.copy)).toEqual(['confirmed', 'confirmed', 'confirmed']);
+});
+
 it('队友之间不能复用同一枚，也不能提前消费后续召唤产出', () => {
   const cast = { gains: {}, choice: { member: 1, skill: '10800213', options: { 冰: 1 } }, after: { 冰: 1 } };
   expect(supportPlans({}, [cast])).toEqual([{ opening: { 冰: 1 }, payments: [] }]);

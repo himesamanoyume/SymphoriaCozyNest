@@ -57,8 +57,8 @@ export interface SupportPlan {
 }
 
 /** 当前准备假设：奇波先放特技，随后按队友位置依次执行技能。每次费用只用此前到账的资源。 */
-export function supportPlans(initial: Quantities, actions: readonly SupportAction[], pet?: PetPayment): SupportPlan[] {
-  // 多只奇波同在轴首，只有一种实际产出时才可确认最后属性。
+export function supportPlans(initial: Quantities, actions: readonly SupportAction[], pet?: PetPayment, partnerGains?: Quantities): SupportPlan[] {
+  // 两只队友奇波的先后尚未指定，同批多属性仍不猜最后一种。主控奇波在这批之后再消费、产出。
   const first = transact({}, {}, initial, MARK_CAP);
   const start: SupportPlan = { opening: first.after, payments: [] };
   const track = actions.some(a => a.cast) || actions.length === 0;
@@ -67,6 +67,11 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
   if (pet && pet.count === 1 && first.after[pet.element] >= pet.count) {
     const paid = transact(first.after, { [pet.element]: pet.count }, {}, MARK_CAP, true);
     plans.push({ ...start, opening: paid.after, petPaid: pet });
+  }
+  if (partnerGains && Object.keys(partnerGains).length) for (const plan of plans) {
+    const receipt = transact(plan.opening, {}, partnerGains, MARK_CAP);
+    plan.opening = receipt.after;
+    if (track) plan.lastMark = lastReceipt(plan.lastMark, receipt.gained);
   }
   for (const { cast, gains, choice, after } of actions) {
     const copy = cast && ['19900112', '19900113', '19900122'].includes(cast.skill);

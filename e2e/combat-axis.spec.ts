@@ -35,7 +35,7 @@ test('已施放星决但没有风印记时报告库存不足，不误报缺少�
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
   await page.goto('/builds');
   const last = page.locator('.axis-result-row').last();
-  await expect(last.locator('.axis-result-damage')).toHaveText('0');
+  await expect(last.locator('.axis-result-damage')).toHaveText('0×5');
   await last.locator('.axis-result-calc').click();
   await expect(page.locator('.term-tip:not([hidden])')).toContainText('印记不足，未触发');
 });

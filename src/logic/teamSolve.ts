@@ -19,7 +19,7 @@ import { evaluatePetTechnique, petTechniqueDamage } from "./petOutput";
 import { openingBonuses, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
 import { petPayment } from '../combat/rules/petPayment';
 import { petAilmentIds } from '../combat/rules/petSecondary';
-import { axisTotals, openingMarks, type AxisEntry, type AxisIssue } from "./axis";
+import { axisTotals, type AxisEntry, type AxisIssue } from "./axis";
 import type { SoulessenceData, SoulChoice } from "./soulessence";
 import { conditionMet, detectCondition } from './conditions';
 import type { BattleState } from "./conditions";
@@ -567,7 +567,7 @@ export function collectTeamContext(
         gear[mi].push({ member: mi, id: item.skill.id, label, level: m.soul.star, text: soulSkillText(item, m.soul.star) });
         continue;
       }
-      const available = support ? openingMarks(markSources, heroSkills[team[mainIndex].heroId]?.name ?? '') : marks;
+      const available = support?.opening ?? marks;
       const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, available, matched, damageElementsOf(m.heroId), memberLayerInputs[mi]);
       const merged = { ...attributes };
       for (const [id, value] of Object.entries(soulDynamicTeam(item, available, matched, m.soul.star))) {
@@ -610,7 +610,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     const key = team.map(m => `${m.heroId}:${m.grade}:${m.pet}`).join('|');
     const known = cache.get(key);
     if (known) return known;
-    const initial: Record<string, number> = {}, allies: Record<string, number> = {};
+    const partner: Record<string, number> = {}, allies: Record<string, number> = {};
     const priorSkills: string[] = [];
     for (const [index, member] of team.entries()) {
       if (!member.heroId || !member.pet) continue;
@@ -618,8 +618,8 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       if (skill) priorSkills.push(skill.id);
       for (const cast of petTechniqueCasts(petMap[member.pet], builds?.pets[member.pet])) {
         for (const [el, n] of Object.entries(cast.produces)) {
-          initial[el] = (initial[el] ?? 0) + n;
-          if (index !== mainIndex) allies[el] = (allies[el] ?? 0) + n;
+          const inventory = index === mainIndex ? partner : allies;
+          inventory[el] = (inventory[el] ?? 0) + n;
         }
       }
     }
@@ -650,7 +650,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       prefixes.flatMap(prefix => options.map(option => [...prefix, ...option])), [[]]);
     const payment = main.pet && policy.petSpend !== false
       ? petPayment(petTechniques(petMap[main.pet])[0], builds?.pets[main.pet], allies) : undefined;
-    const branches = combinations.flatMap(route => supportPlans(initial, route, payment));
+    const branches = combinations.flatMap(route => supportPlans(allies, route, payment, partner));
     if (team.some(m => m.heroId === '102001')) for (const branch of branches) branch.will = inheritedWill(branch, team);
     const plans = reserveForMain(branches, (opening, lastMark, will) => {
       const id = `${main.heroId}:${main.grade}:${will ? 'will' : ''}:${main.heroId === '199001' ? lastMark ?? '' : ''}:${JSON.stringify(opening)}`;
