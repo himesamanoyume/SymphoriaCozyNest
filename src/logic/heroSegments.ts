@@ -14,7 +14,7 @@ import { DataVersionError, dataUrl, fetchJSON } from "../data/client";
 import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
 import { compileSummons } from '../combat/formulas/summons';
 import { compileFireworks } from '../combat/rules/fireworks';
-import { arrowHits, contactHits, hitSequence, projectileHits, verifiedHits } from '../combat/formulas/hits';
+import { arrowHits, contactHits, hitSequence, observedHits, projectileHits, verifiedHits } from '../combat/formulas/hits';
 import type { DamageComponent, DamageType, ParsedSkill } from "./skills";
 
 export interface LocalDamageData {
@@ -562,7 +562,7 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
 const actionNames: Record<string, string> = {
   '10700301:2': '重击第二型', '10101001:3': '强化重击',
   '10800101:2': '炽腾派生重击', '10900201:3': '勇毅 · 重击第二型',
-  '10101001:4': '特殊重击', '10101001:5': '强化特殊重击',
+  '10101001:1': '结缘普攻', '10101001:4': '特殊重击', '10101001:5': '强化特殊重击',
   '11200101:2': '重击第二型 · 满蓄力', '11200101:3': '重击第二型 · 提前释放',
   '11200101:4': '重击第三型 · 满蓄力', '11200101:5': '重击第三型 · 提前释放',
 };
@@ -606,6 +606,20 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   }
   const summons = compileSummons(parsed, 'attrs' in data ? data : undefined, grade, legacy);
   const children = segments.map((segment, index) => asComponent(parsed.id, segment, index, attrs));
+  const bondedChain = [101010124, 101010134, 101010125, 101010126, 101010127, 101010128];
+  for (const child of children) {
+    const el = child.nativeElementId!, owner = child.nativeSkillId!;
+    const count = observedHits(owner, el, parsed.level);
+    if (count) {
+      child.hits = count;
+      child.hitEvidence = 'contacts';
+    }
+    if (parsed.id === '10101001' && child.category === '普攻') {
+      const enhanced = bondedChain.includes(el);
+      child.castGroup = `${owner}:${enhanced ? '结缘' : '普通'}`;
+      if (enhanced) child.nativeAction = '强化普攻';
+    }
+  }
   // 属性结构只覆盖维基出现过的元素；其余从正文同类段落取属性，避免显示成「无」。
   const textElement = new Map<string, string>();
   for (const text of parsed.damage) if (!textElement.has(text.category) && text.element !== "无") textElement.set(text.category, text.element);
@@ -639,6 +653,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       return text.key.endsWith(':3') ? child.nativeElementId === 112001163
         : text.key.endsWith(':5') && child.nativeElementId === 112001186;
     }
+    if (parsed.id === '10101001' && text.category === '普攻') {
+      return child.category === '普攻' && (text.key === '10101001:1') === bondedChain.includes(child.nativeElementId!);
+    }
+    if (parsed.id === '10800113' && child.nativeElementId !== 108001029 && child.nativeElementId !== 108001246) return false;
     if (parsed.id === '10800101' && text.category === '重击') {
       const derived = [108001185, 108001187, 108001206, 108001186];
       return (text.key.endsWith(':2') ? derived : [108001020, 108001024]).includes(child.nativeElementId ?? 0);
@@ -727,6 +745,21 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         groups.set(row, chain);
         return;
       }
+    }
+    if (parsed.id === '10101021' && text.tag === '完美招架') {
+      candidates.sort((a, b) => Number(children[a].nativeElementId === 101010175) - Number(children[b].nativeElementId === 101010175));
+    }
+    if (parsed.id === '10101001' && text.category === '普攻') {
+      const enhanced = text.key === '10101001:1';
+      const order = enhanced ? bondedChain : [101010000, 101010084, 101010150, 101010091, 101010107, 101010099];
+      const block = order.map(el => candidates.find(i => children[i].nativeElementId === el) ?? -1);
+      if (block.includes(-1)) throw Error(`涂山小玉普攻形态缺少元素 ${text.key}@${parsed.level}`);
+      if (enhanced && Math.abs(block.reduce((sum, i) => sum + children[i].hits * children[i].ratio, 0) - text.ratio) > 0.501) {
+        throw Error(`涂山小玉结缘普攻倍率不符 ${text.key}@${parsed.level}`);
+      }
+      block.forEach(i => used.add(i));
+      groups.set(row, block);
+      return;
     }
     const arrows = arrowHits(text, children, candidates);
     if (arrows) return attach(arrows.block, arrows.counts, 'description');

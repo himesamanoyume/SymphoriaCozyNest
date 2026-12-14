@@ -9,6 +9,15 @@ const rows = {};
 // 正文键 → 子动作归属、按动作顺序列出的元素。接触窗不是命中记录，运行时仍须逐级核对合计。
 // hitOnly 只用明确的命中帧，排除同一技能里并列的未确认轨道，不将两种形态相加。
 const contacts = {};
+// 同一连段内各子动作从本地第 0 帧开始，不能合并不同子动作的帧号做去重。
+// 部分轨道只证明已见次数，不按正文差额追加未观测的子弹或最后一击。
+const actionWindows = {
+  101010124: [10101001, 6], 101010134: [10101001, 3], 101010125: [10101004, 2],
+  101010126: [10101004, 2], 101010127: [10101004, 8], 101010128: [10101005, 5],
+  101010150: [10101002, 3], 101010099: [10101005, 8], 101010004: [10101010, 5],
+  108001246: [10800113, 7],
+};
+const observed = {};
 const tracks = {
   '10800512:0': [10800512, [108005065, 108005100, 108005129]],
   '10800513:0': [10800513, [108005152, 108005154, 108005158]],
@@ -42,7 +51,7 @@ const tracks = {
 };
 // 未带窗口的单次元素只在明确指定的组合中使用。只认配置本身，不生成虚构的命中帧。
 const singletons = new Set([107003150, 112001265, 112001261, 111001502, 111001505, 109002377]);
-const mirrored = new Set([111001028, 111001025, 111001221, 111001280, 111001222, 107002224, 108001020, 108001024]);
+const mirrored = new Set([111001028, 111001025, 111001221, 111001280, 111001222, 107002224, 108001020, 108001024, 101010004]);
 // 并列形态不能混算。忒拉拉按完整长按的左右戳刺、收招与终击；夏儿仅取基础轨道，不加定弦连击。
 const selectedFrames = {
   108001185: [19, 28, 46, 64, 82, 100], 108001187: [37, 55, 73, 91, 109, 118],
@@ -121,6 +130,17 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
       const override = local.overrides[`${g.s}:${level}:${g.el}`];
       if (!config || config.unresolved || !override || ![1, 2, 6, 7].includes(config.type)) continue;
       if (g.y !== config.type || g.e !== config.element || !g.r || Math.round(g.r * 100) !== override.params[1]) continue;
+      const expected = actionWindows[g.el];
+      if (expected && String(expected[0]) === g.s) {
+        const track = singleTrack(g, false);
+        const frames = track.map(w => w[0]);
+        if (frames.length !== expected[1] || track.some(([frame, width, contact, hits], i) =>
+          !Number.isInteger(frame) || width !== 1 || (i && frames[i - 1] >= frame)
+          || !((contact === null && hits === null) || (contact === frame && hits === 1)))) throw Error(`单动作窗口变化 ${g.s}/${level}/${g.el}`);
+        const item = observed[g.el] ??= { owner: g.s, frames, levels: 0 };
+        if (JSON.stringify(item.frames) !== JSON.stringify(frames)) throw Error(`单动作跨级冲突 ${g.el}`);
+        item.levels |= 1 << Number(level);
+      }
       if (g.st !== 'confirmed' || !(g.h > 0) || !g.w.length) continue;
       const windows = new Set(g.w.map(window => JSON.stringify(window)));
       // 同一动作在不同形态中有完全相同的窗口，不能把所有形态累加为本次攻击。
@@ -135,7 +155,8 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
   }
 }
 for (const key of conflicts) delete rows[key];
-const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, healing };
+for (const el of Object.keys(actionWindows)) if (observed[el]?.levels !== 0x1ffe) throw Error(`缺少单动作等级窗口 ${el}`);
+const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing };
 const dest = 'src/data/hit-windows.json';
 const output = JSON.stringify(result, null, 2).replace(/\{\s+"hits": (\d+),\s+"levels": (\d+)\s+\}/g, '{"hits": $1, "levels": $2}') + '\n';
 if (process.argv.includes('--check')) {

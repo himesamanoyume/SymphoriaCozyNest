@@ -19,8 +19,8 @@ export interface HeroAction {
   note?: string;
 }
 export interface FormRule {
-  before(action: HeroAction): void;
-  after(action: HeroAction, receipt: ResourceChange): void;
+  before(action: HeroAction, inventory: Readonly<Record<string, number>>): void;
+  after?(action: HeroAction, receipt: ResourceChange): void;
 }
 
 /** 派生伤害、形态与支付分离。每次重放新建状态，不能在角色配置或组件上保留跨候选库存。 */

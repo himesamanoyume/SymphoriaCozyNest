@@ -151,7 +151,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (skill === '11200213' && action === '星决技') battle.uncertain.add('11200213:healTime');
       if (skill === '10800513') battle.dispatch({ kind: 'shield', actor, skill, cast, action, target: actor });
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
-      if (action === '普攻' && component.nativeLabel?.includes('爆发普攻')) battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
+      if (action === '普攻' && (component.nativeAction === '强化普攻' || component.nativeLabel?.includes('爆发普攻'))) {
+        battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
+      }
     }
     if (signal?.afterHit === 0) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。

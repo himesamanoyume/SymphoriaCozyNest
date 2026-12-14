@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { compileSkills } from '../../src/combat/axisCompiler';
 import { teamReplay } from '../../src/combat/replayTeam';
+import { axisFacts, mainLedger } from '../../src/combat/engine/axisFacts';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
 import { bundle, data, heroes } from './fixtures/data';
 import type { AxisEntry } from '../../src/logic/axis';
@@ -71,4 +72,51 @@ it('涂山小玉极限反击按击累计缘结值，跨越阈值后才强化，�
   expect(r.rows.at(-1)?.skipped).toBeUndefined();
   expect(r.final!.panel['21']).toBe(2000);
   expect(run([...group('13:0'), ...enhanced]).axisResult.valid).toBe(true);
+});
+
+it('结缘前后两套普攻分开，六组归到三次施放；普通重击的两套接触窗不累加', () => {
+  for (let level = 1; level <= 12; level++) {
+    const s = compileSkills('101010', heroes['101010'], { '10101001': level }, bundle, 0)[0];
+    const parts = s.damage.filter(d => d.block === '10101001:1');
+    expect(parts.map(d => d.hits)).toEqual([6, 3, 2, 2, 8, 5]);
+    expect(parts.reduce((n, d) => n + d.hits * d.ratio, 0)).toBeCloseTo(s.damage.find(d => d.key === '10101001:1')!.ratio);
+    expect(axisFacts(parts.map(component => ({ component }))).casts).toBe(3);
+    expect(s.damage.filter(d => d.block === '10101001:2').map(d => d.hits)).toEqual([5, 1]);
+    const wind = compileSkills('108001', heroes['108001'], { '10800113': level }, bundle, 0).find(s => s.id === '10800113')!;
+    expect(wind.damage.filter(d => d.block === '10800113:1').map(d => d.hits)).toEqual([7]);
+    expect(wind.legacyDamage?.some(d => d.nativeElementId === 108001266)).toBe(true);
+  }
+  const { group, run } = setup('101010');
+  const normal = group('01:0'), enhanced = group('01:1');
+  expect(axisFacts(normal).casts).toBe(5);
+  const result = run([...enhanced, ...normal, ...group('13:0'), ...enhanced, ...normal]).axisResult;
+  expect(result.rows.filter(r => r.blocked)).toHaveLength(12);
+  expect(result.gained).toEqual({ 风: 1 });
+});
+
+it('完整招架和特殊重击按全中估算缘结值，只在达到阈值时产风，不中断本次普通重击剩余段', () => {
+  const { group, run, row } = setup('101010');
+  const parry = group('21:2'), heavy = group('01:2');
+  expect(parry.map(r => r.component.nativeElementId)).toEqual([101010176, 101010175]);
+  const result = run([...parry, ...group('12:0'), row('01:4'), ...heavy, ...heavy, ...group('01:3')]).axisResult;
+  expect(result.rows[5].signal).toEqual({ kind: 'bond', afterHit: 4 });
+  expect(result.rows.filter(r => r.blocked)).toHaveLength(2);
+  expect(result.rows[6].damage).toBeGreaterThan(0);
+  expect(result.production).toEqual({ 风: 2 });
+  expect(run([parry[1], row('01:4')]).axisResult.rows[1].blocked).toBeTruthy();
+});
+
+it('特殊重击六定弦先付后返，单枚不返，不借同一行的手填产出，不重复付款', () => {
+  const { group, row } = setup('101010', 6);
+  const mark = { ...row('01:mark:风'), produce: { 风: 1 } };
+  const run = (wind: number, cost = 2) => mainLedger([...group('13:0'), row('01:5'), { ...mark, consume: { 风: cost } }, mark], { 风: wind }, '101010', 6);
+  expect(run(0).gained).toEqual({ 光: 1 });
+  expect(run(1).gained).toEqual({ 光: 1 });
+  expect(run(2, 1).paid).toEqual({ 风: 1 });
+  expect(run(2, 1).gained).toEqual({ 光: 1 });
+  const result = run(2);
+  expect(result.paid).toEqual({ 风: 2 });
+  expect(result.gained).toEqual({ 风: 1, 光: 1 });
+  expect(result.rows.at(-2)?.component.ratio).toBe(80);
+  expect(result.rows.at(-1)?.blocked).toBeTruthy();
 });

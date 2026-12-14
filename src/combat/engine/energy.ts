@@ -72,6 +72,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       healSoulUsed = true;
     }
     if (row.signal?.kind === 'ignite') record(line, '10800161', 3, '获得炽腾');
+    if (row.signal?.kind === 'bond' && main.grade >= 4) uncertain.add('与君结缘每秒恢复3点，持续时点未知');
     if (!summon && d.type === 'normal') {
       const id = d.nativeElementId;
       if (main.grade >= 4 && (id === 108001185 || id === 108001187)) record(line, skill, d.hits, '派生重击连续戳刺');

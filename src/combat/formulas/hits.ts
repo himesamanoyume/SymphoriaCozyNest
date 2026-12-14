@@ -2,6 +2,13 @@ import evidence from '../../data/hit-windows.json';
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 
 const windows: Readonly<Record<string, { hits: number; levels: number }>> = evidence.rows;
+const observed: Readonly<Record<string, { owner: string; frames: number[]; levels: number }>> = evidence.observed;
+
+/** 单元素可核窗口不代表整招已核齐，缺少子弹次数的动作继续保留合计差异。 */
+export function observedHits(owner: string, el: number, level: number) {
+  const row = observed[el];
+  if (row?.owner === owner && (row.levels & (1 << level))) return row.frames.length;
+}
 
 // 只保留已明确区分归属的投射物推导。次数是对同一动作各级正文的假设，不把每级商取整当证据。
 const projectileCounts: Record<string, number> = {

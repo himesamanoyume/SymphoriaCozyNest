@@ -15,13 +15,24 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     if (!rec) return [];
     const parsed = parseSkill(skill, rec.description, rec.level);
     parsed.heal = compileHealing(parsed, bundle?.formulas);
+    if (skill.id === '10101001' && grade >= 6) {
+      const wind = parsed.damage.find(d => d.key === '10101001:mark:风');
+      if (wind?.mark) {
+        wind.mark = { ...wind.mark, options: { 风: 2 }, partial: true };
+        wind.requiredMarks = { 风: 2 };
+        wind.ratio = 80;
+        wind.label = `${skill.title} · 特殊重击风印记超限（至多2枚）`;
+        wind.sourceText += ' · 六定弦：消耗2枚风印记时获得1枚。';
+      }
+    }
     if (bundle) {
       const segments = buildSegments(heroId, skill.id, rec.level, parsed, bundle, hero.name, grade);
       const damage = mergeSegments(parsed, segments, bundle, grade);
       // 旧版允许直接添加并列的引爆分支、未定档的蓄力散段。保留原键和公式，但不再作为额外攻击推荐。
       const legacy = damage.filter(d => !d.block && d.native && (
         d.nativeElementId === 107003424 || d.nativeSkillId === '11100105'
-        || d.nativeElementId === 108001257 || (d.nativeSkillId === '10900241' && d.nativeElementId !== 109002096)
+        || [108001257, 108001258, 108001265, 108001266, 108001263].includes(d.nativeElementId ?? 0)
+        || (d.nativeSkillId === '10900241' && d.nativeElementId !== 109002096)
         || d.nativeSkillId === '10700310' || d.nativeSkillId === '11200141' || d.nativeSkillId === '11200110'));
       if (legacy.length) parsed.legacyDamage = [...(parsed.legacyDamage ?? []), ...legacy];
       parsed.damage = legacy.length ? damage.filter(d => !legacy.includes(d)) : damage;

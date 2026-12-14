@@ -339,7 +339,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   const rows = [];
   for (let step = 0; step < actions.length; step++) {
     const action = actions[step];
-    form?.before(action);
+    form?.before(action, available);
     const { row: entry, parent, derived, windGained, blocked } = action;
     let component = entry.component;
     const { mark, markParent } = component;
@@ -402,7 +402,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     }
     if (failed.length) failures.push({ component, missing: failed });
     const targets = Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(entry.hits ?? 1)));
-    if (!skipped) form?.after(action, resources);
+    if (!skipped) form?.after?.(action, resources);
     rows.push({ component, targets, resources, parent, derived, windGained, blocked, signal: action.signal, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }

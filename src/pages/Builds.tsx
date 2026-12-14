@@ -1148,6 +1148,9 @@ export default function Builds() {
                       })}
                       {!row.ok && row.failed.map((failure) => {
                         const element = failure.charAt(0);
+                        if (!MARK_ICON[element] || !failure.includes('印记 ')) return (
+                          <span key={failure} className="mark-chip axis-mark-chip lack" onClick={(event) => showHint(failure, event.currentTarget)}>未触发</span>
+                        );
                         const amount = failure.split(/\s+/).pop() ?? failure;
                         return (
                           <span key={failure} className="mark-chip axis-mark-chip lack" onClick={(event) => showHint(failure, event.currentTarget)}>
