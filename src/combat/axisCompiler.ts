@@ -43,6 +43,8 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
         || [108001257, 108001258, 108001265, 108001266, 108001263].includes(d.nativeElementId ?? 0)
         || (d.nativeSkillId === '10900241' && d.nativeElementId !== 109002096)
         || d.nativeSkillId === '10700310' || d.nativeSkillId === '11200141' || d.nativeSkillId === '11200110'));
+      // 并列轨道即使排在本体前，也不能占掉本体的施放起点、星决开销或下一次强化。
+      for (const d of legacy) d.inactiveVariant = true;
       if (legacy.length) parsed.legacyDamage = [...(parsed.legacyDamage ?? []), ...legacy];
       parsed.damage = legacy.length ? damage.filter(d => !legacy.includes(d)) : damage;
     } else {

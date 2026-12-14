@@ -92,6 +92,23 @@ it('芃芃第四段持续连按只进入一次，逐击易伤最多八层；派�
   expect(last.axisResult.gained).toEqual({ 地: 1 });
 });
 
+it('旧并列轨道插在本体前或组间不抢走强化、不拆施放、不产印也不多算星决', () => {
+  for (const id of ['101007', '111001']) {
+    const { run, group, row } = setup(id, 6);
+    const boxing = id === '101007', suffix = boxing ? '12' : '13';
+    const skill = compileSkills(id, heroes[id], {}, bundle, 6).find(s => s.id === id + suffix)!;
+    const old = { component: skill.legacyDamage![0], consume: {}, produce: { 火: 3 } };
+    const start = boxing ? [group('01:0')[4], ...group('01:2')] : [];
+    const body = group(`${suffix}:0`);
+    const axis = [...start, old, body[0], old, ...body.slice(1)];
+    const result = run(axis);
+    expect(result.blockedRows).toHaveLength(2);
+    expect(result.axisResult.gained).toEqual(boxing ? { 地: 2 } : {});
+    expect(result.energy.casts).toBe(boxing ? 0 : 1);
+    if (!boxing) expect(run([old, row('13:mark:风')]).blockedRows).toHaveLength(2);
+  }
+});
+
 it('法兰塔入场独立触发扬翼，三次追击按顺序授权，第二第三段分别只付一次', () => {
   const { run, row, group } = setup('111001', 6);
   const carry = { ...row('21:seg:0'), produce: { 风: 4, 雷: 2 } };
@@ -121,7 +138,8 @@ it('法兰塔星决两枚合一击，只叠一层六定弦；一定弦允许星�
   expect(ok.blockedRows.map(x => x.line)).toEqual([3]);
   expect(ok.axisResult.final!.mods.vulnerabilityElement).toEqual({ 风: 4 });
   expect(ok.axisResult.final!.mods.breakNonOverload).toBe(20);
-  expect(ok.axisResult.final!.panel['222']).toBe(5000);
+  expect(ok.axisResult.rows[3].snapshot!.panel['222']).toBe(5000);
+  expect(ok.axisResult.final!.panel['222']).toBe(7000);
   expect(setup('111001').run([ult, ...first]).blockedRows).toHaveLength(2);
   expect(run([row('12:1'), ...first]).blockedRows).toHaveLength(2);
 });

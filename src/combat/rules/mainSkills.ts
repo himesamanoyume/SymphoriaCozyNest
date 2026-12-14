@@ -216,7 +216,21 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         }
         break;
       }
-      case '11100161': grant({ kind: 'chase' }, { attributes: { 8: 800 } }, 24, 6); break;
+      case '11100161': {
+        grant({ kind: 'chase' }, { attributes: { 8: 800 } }, 24, 6);
+        if (grade < 2) break;
+        // 入场追击与按键追击共用冷却。没有时间戳时只确认第一次，护盾未被打破按仍有效估算。
+        const shield = '11100132';
+        program.triggers.push({ id: shield, on: { kind: 'hit', actor: 'main', damageType: 'normal' },
+          when: { any: [{ event: { skill: '11100121', action: '星携技' } }, { event: { skill: '11100101', action: '追击' } }] },
+          limit: { oncePer: 'cast', cooldown: 10 }, actions: [{ emit: { kind: 'shield', skill: shield, target: 'main' } }] });
+        program.triggers.push({ id: `${shield}:break`, on: { kind: 'shield', actor: 'main', skill: shield },
+          actions: [{ grant: { id: shield, mode: 'replace', max: 1 }, amount: 1 }] });
+        const second = hero.grades.find(g => g.grade === 2)!;
+        program.bonuses.push({ status: shield, attributes: { 222: 2000 }, source: { id: shield, level: 2,
+          label: `主控 · ${hero.name} · ${second.name}`, text: `${second.description} 按护盾尚未被打破估算。` } });
+        break;
+      }
       case '11200121':
         if (grade >= 1) grant({ ...cast, action: '星携技' }, { attributes: { 222: 2000 } }, 15);
         if (grade >= 2) grant([{ kind: 'cast', action: '星携技' }, { kind: 'cast', action: '完美招架' },

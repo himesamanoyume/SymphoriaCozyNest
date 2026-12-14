@@ -92,6 +92,21 @@ it('姬瑟贝露第二型固定付一枚，第三型可以逐枚付两枚，换�
   expect(compile('10101001').damage.filter(d => d.mark)).toHaveLength(1);
 });
 
+it('并列轨道旧键只供定位，不能输出、获得印记或冒充施放；独立兼容动作不受影响', () => {
+  const archived = Object.entries(heroes).flatMap(([id, h]) => compileSkills(id, h, {}, bundle, 0)
+    .flatMap(s => s.legacyDamage ?? []));
+  const variants = archived.filter(d => d.inactiveVariant);
+  expect(variants.length).toBeGreaterThan(20);
+  expect(archived.some(d => d.key === '10100301:1' && !d.inactiveVariant)).toBe(true);
+  for (const component of variants) {
+    const axis = [{ ...entry(component), produce: { 火: 2 } }];
+    expect(axisFacts(axis)).toMatchObject({ casts: 0, hits: 0 });
+    const result = prepareAxis(axis, {});
+    expect(result.blockedRows, component.key).toHaveLength(1);
+    expect(result.gained).toEqual({});
+  }
+});
+
 it('旧轴仍能读取条件轨道，新建轴不重复列出相同终结段', () => {
   for (const [id, key, el] of [['10700313', 'seg:3', 107003424], ['11100101', 'seg:16', 111001250], ['11100113', 'seg:3', 111001334], ['11200101', 'seg:16', 112001304]] as const) {
     const skill = compile(id);

@@ -52,6 +52,34 @@ it('姬瑟贝露必须在星决本体命中后12秒内新破坏架势，缺时�
   }
 });
 
+it('法兰塔二定弦由入场与按键追击共用10秒护盾冷却，六定弦按元素和命中时间逐层到期', () => {
+  const hero = data.heroes.find(h => h.id === '111001')!;
+  const program = mainSkillProgram(hero, 100, 6, heroes[hero.id].skills);
+  const procs: number[] = [];
+  const battle = createBattle(program.triggers, trace => {
+    if (trace.rule === '11100132:break' && trace.verdict === 'yes') procs.push(trace.event.cast!);
+  });
+  const hit = { actor: 'main', kind: 'hit', damageType: 'normal', skill: '11100101', action: '追击' } as const;
+  battle.dispatch({ ...hit, action: '普攻', cast: 1, time: 0 });
+  battle.dispatch({ ...hit, skill: '11100121', action: '完美招架', cast: 2, time: 0 });
+  expect(battle.stacks('11100132')).toBe(0);
+  battle.dispatch({ ...hit, skill: '11100121', action: '星携技', cast: 3, time: 1 });
+  battle.dispatch({ ...hit, cast: 4, time: 10.99 });
+  battle.dispatch({ ...hit, cast: 5, time: 11 });
+  battle.dispatch({ ...hit, cast: 5, time: 21 });
+  battle.dispatch({ ...hit, cast: 6 });
+  expect(procs).toEqual([3, 5]);
+  expect(battle.uncertain.has('11100132')).toBe(true);
+  expect(battle.stacks('11100132')).toBe(1);
+  const count = (el: string) => battle.stacks(`hero:11100113:overload:${el}`);
+  for (let time = 22; time <= 28; time++) battle.dispatch({ ...hit, damageType: 'overload', element: time === 24 ? '雷' : '风', time });
+  expect([count('风'), count('雷')]).toEqual([5, 1]);
+  battle.dispatch({ ...hit, time: 43 });
+  expect([count('风'), count('雷')]).toEqual([4, 1]);
+  battle.dispatch({ ...hit, time: 44 });
+  expect([count('风'), count('雷')]).toEqual([4, 0]);
+});
+
 it('阿比的易伤在第一击之后生效，不能按趁胜追击的消费层数放大', () => {
   for (const level of [1, 12]) {
     const { action, run } = setup('107003', 0, level);

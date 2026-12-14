@@ -39,7 +39,7 @@ export function axisFacts(entries: readonly Pick<AxisEntry, 'component'>[]): Lay
       skills.add(component.key.split(':')[0]);
       if (isChase(component)) chase++;
     }
-    if (!action.summon && !component.mark && !component.markParent) hits += component.hits;
+    if (!component.inactiveVariant && !action.summon && !component.mark && !component.markParent) hits += component.hits;
   }
   // 编辑行只有请求；实际到账、消费和溢出由各候选的 prepareAxis 提供。
   return {

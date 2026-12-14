@@ -331,10 +331,6 @@ const boxing: RuleFactory = (grade, casts, entries) => {
     before(action) {
       const d = action.row.component, { start, cast, summon } = casts[action.parent];
       if (d.mark || d.markParent || d.secondary || summon) return;
-      if (d.nativeSkillId === '10100712' && !d.block) {
-        action.blocked = '旧版并列星鸣轨道不能重复计入';
-        return;
-      }
       if (start) {
         if (d.block === '10100701:2' && fourth) {
           allowed = cast;
@@ -370,10 +366,6 @@ const wing: RuleFactory = (grade, casts) => {
       }
       if (d.markParent || d.secondary || summon) return;
       const kind = actionOf(d);
-      if (d.nativeElementId === 111001334 || (d.nativeSkillId === '11100105' && !d.block)) {
-        action.blocked = '旧版引爆分支已由对应的同倍率命中覆盖';
-        return;
-      }
       if (kind === '追击') {
         const key = d.block ?? d.key;
         const stage = key === '11100101:chase:1' ? 1 : key === '11100101:chase:2' ? 2 : key === '11100101:1' ? 3 : 0;

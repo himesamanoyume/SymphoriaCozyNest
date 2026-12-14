@@ -62,11 +62,6 @@ function derivedHeavy(chain: Chain) {
           return;
         }
         if (d.markParent || d.secondary || summon) return;
-        if (d.nativeElementId === 107003424 || (!d.block && ['10700310', '11200110', '11200141'].includes(d.nativeSkillId ?? ''))) {
-          next = [];
-          action.blocked = '旧版并列轨道不能作为额外一次攻击';
-          return;
-        }
         const stage = chain.stage(d);
         if (start) {
           allowed = stage && next.includes(stage) ? cast : -1;

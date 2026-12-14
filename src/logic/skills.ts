@@ -48,6 +48,8 @@ export interface DamageComponent {
   summon?: boolean;
   summonCast?: boolean;
   secondary?: boolean;
+  /** 已由基础轨道覆盖的旧版并列分支，不参与施放分组。 */
+  inactiveVariant?: boolean;
   /** 仅施放，不伪造命中或最低一点伤害。 */
   castOnly?: boolean;
   /** 枫糖连击：按普攻所选档和二定弦的独立子动作取值。 */
