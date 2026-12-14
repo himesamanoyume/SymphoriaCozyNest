@@ -1,0 +1,31 @@
+import type { AxisResult } from '../../logic/axis';
+import type { TeamContext } from '../../logic/teamSolve';
+import type { EffectOrigin } from '../../logic/stats';
+import type { Snapshot } from './timeline';
+import { criticalRules } from '../rules/gear';
+
+export type MemberEffects = Map<string, { stacks: number; conditional: boolean }>;
+
+/** 只读结算结果，不能用显示名猜来源。命中过、但轴末已失效的增益也要保留记录。 */
+export function memberEffects(ctx: TeamContext, self: readonly EffectOrigin[], axis: AxisResult, main: number, broken: boolean) {
+  const result = new Map<number, MemberEffects>();
+  function record(source: EffectOrigin & { kind?: string }, conditional = false) {
+    if (!source.sourceId || (!broken && (source.kind === 'breakDamage' || source.kind === 'breakNonOverload'))) return;
+    const member = source.member ?? main;
+    const effects: MemberEffects = result.get(member) ?? new Map();
+    result.set(member, effects);
+    const prev = effects.get(source.sourceId);
+    effects.set(source.sourceId, { stacks: Math.max(prev?.stacks ?? 0, source.stacks ?? 1), conditional: conditional && (prev?.conditional ?? true) });
+  }
+  if (axis.rows.some(row => row.parts?.length)) {
+    for (const source of [...ctx.bundles, ...self, ...ctx.modEntries]) record(source);
+  }
+  const seen = new Set<Snapshot>();
+  for (const row of axis.rows) for (const part of row.parts ?? []) {
+    const snapshot = part.snapshot;
+    if (seen.has(snapshot)) continue;
+    seen.add(snapshot);
+    for (const entry of [...snapshot.bonuses, ...snapshot.modifiers]) record(entry, !!criticalRules[entry.sourceId ?? ''] && part.probability < 1);
+  }
+  return result;
+}

@@ -12,7 +12,9 @@ import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
 import { SOUL_MAX_STAR, owlLayers, soulProfessionMatches, soulSkillText, soulSubstatValue, soulTeamContribution, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { filterTriggerableText, heroDamageElements, layersFromCasts, parseBuffText, parseSelfBuffText, supportCasts } from "../logic/team";
 import { scanKit } from "../logic/conditions";
-import { estimateLayers } from "../logic/layers";
+import { estimateLayers, type LayerInput } from "../logic/layers";
+import { supportGearIds } from '../combat/rules/supportGear';
+import type { MemberEffects } from '../combat/engine/memberEffects';
 import { parseTeamMods } from "../logic/teamSolve";
 import { unmetCondition } from "../logic/conditions";
 import { showHint } from "../ui/Hint";
@@ -30,6 +32,7 @@ interface Props {
   soulData: SoulessenceData;
   memberStat: StatsResult | null;
   mainElements: string[];
+  settled?: { facts: LayerInput; effects: MemberEffects };
   /** 战斗事实：破架势开关、敌人能不能破架势。 */
   battle?: { broken?: boolean; breakable?: boolean };
   skillSelections: HeroSkillSelections;
@@ -55,6 +58,7 @@ export default function MemberCard({
   skillsMap,
   soulData,
   memberStat,
+  settled,
   mainElements,
   battle,
   skillSelections,
@@ -76,13 +80,27 @@ export default function MemberCard({
   const plan = active ? [] : supportCasts(skillsMap[member.heroId]?.skills ?? [], skillSelections[member.heroId]);
   const planLayers = layersFromCasts(plan);
   const facts = scanKit([...plan.map((cast) => cast.text), soulText]);
-  const memberLayers = { ...planLayers, ...battle, chase: facts.chase, kit: { ...planLayers.kit, ...facts } };
+  const memberLayers = settled?.facts ?? { ...planLayers, ...battle, chase: facts.chase, kit: { ...planLayers.kit, ...facts } };
+  function applied(id: string) {
+    const value = settled?.effects.get(id);
+    if (!value) return null;
+    const count = value.conditional ? 1 : value.stacks;
+    return { toTeam: true, blocked: null, conditional: value.conditional,
+      layers: { layers: count, max: count, reason: `实际结算快照中最高 ${count} 层，各段以对应快照为准。` } };
+  }
 
   const seenBuffText = new Set<string>();
-  const buffItems = (skillsMap[member.heroId]?.skills ?? []).flatMap((skill) => {
+  const buffItems = (skillsMap[member.heroId]?.skills ?? []).flatMap<{
+    id: string; title: string; kind: string; desc: string; toTeam: boolean; conditional?: boolean;
+    blocked: { label: string; reason: string } | null | undefined; layers: ReturnType<typeof estimateLayers>;
+  }>((skill) => {
     const rec = selectedSkillLevel(skill, skillSelections[member.heroId]);
     const desc = rec?.description ?? "";
     if (!desc) return [];
+    if (settled) {
+      const result = applied(skill.id);
+      return result ? [{ id: skill.id, title: skill.title, kind: skill.kind, desc, ...result }] : [];
+    }
     const team = parseBuffText(desc, { elements: mainElements }, memberLayers);
     const self = parseSelfBuffText(desc, memberLayers);
     const teamMods = parseTeamMods(desc, { elements: mainElements }, memberLayers);
@@ -102,6 +120,14 @@ export default function MemberCard({
     const text = soul?.skill ? soulSkillText(soul, member.soul!.star) : "";
     if (!soul || !text.trim()) return null;
     const matched = soulProfessionMatches(soul, h2prof(member.heroId));
+    if (settled && soul.skill && matched) {
+      const result = applied(soul.skill.id);
+      const base = { id: `soul:${member.soul!.id}`, title: soul.name, kind: '灵子', desc: text };
+      if (result) return { ...base, ...result };
+      const party = supportGearIds.has(soul.skill.id);
+      return { ...base, toTeam: false, blocked: party ? { label: '当前轴', reason: '本轮没有计入该灵子的主控增益。可能未触发、已被更高值覆盖，或仅提供治疗与护盾。' } : null,
+        layers: { layers: 0, max: 1, reason: '' } };
+    }
     const owl = soul.skill?.title === '夜栖鸮语';
     const team = owl ? soulTeamContribution(soul, member.soul!, {}, matched, undefined, memberLayers)
       : parseBuffText(text, { elements: mainElements }, memberLayers);
@@ -487,13 +513,13 @@ export default function MemberCard({
                   tags={<>
                     <span className="combat-label">{b.kind}</span>
                     <span className={`combat-label ${b.toTeam ? "ok" : ""}`}>
-                      {b.toTeam ? "对主控生效" : "自身"}
+                      {'conditional' in b && b.conditional ? '概率生效' : b.toTeam ? '对主控生效' : b.blocked ? '条件效果' : '自身'}
                     </span>
                     {b.blocked && (
                       <span className="combat-label warn" onClick={(event) => showHint(b.blocked?.reason, event.currentTarget)}>未计入 · {b.blocked.label}</span>
                     )}
                     {b.layers.max > 1 && !b.blocked && (
-                      <span className="combat-label ok" onClick={(event) => showHint(b.layers.reason, event.currentTarget)}>生效 {b.layers.layers} 层</span>
+                      <span className="combat-label ok" onClick={(event) => showHint(b.layers.reason, event.currentTarget)}>{settled ? '轴内最高' : '生效'} {b.layers.layers} 层</span>
                     )}
                   </>}
                 />

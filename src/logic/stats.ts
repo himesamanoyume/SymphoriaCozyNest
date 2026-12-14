@@ -37,7 +37,12 @@ export interface BuildSelection {
   soul?: SoulChoice | null;
 }
 
-export interface StatBundle {
+export interface EffectOrigin {
+  sourceId?: string;
+  member?: number;
+  stacks?: number;
+}
+export interface StatBundle extends EffectOrigin {
   name: string;
   attributes: Record<string, number>;
   white: boolean;

@@ -3,7 +3,7 @@ import type { LayerInput } from '../../logic/layers';
 import { scanKit } from '../../logic/conditions';
 import { actionOf, castSequence, isChase } from './timeline';
 
-/** 轴内资源与主控等级以外的装备无关；预选和最终结算必须使用同一套派生规则。 */
+/** 当前轴内资源只依赖动作、开场库存和角色定弦，预选与最终结算共用同一套派生规则。 */
 export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number) {
   const axisSources = heroId === '107001' ? [{ id: '10700161', level: grade, text: '', label: '' }] : [];
   return prepareAxis(axis, opening, { axisSources });

@@ -43,7 +43,7 @@ export function collectSelfSkillBuffs(
       || (!skill.id.endsWith('61') && !layers.castSkills?.includes(skill.id)))) continue;
     const parsed = parseSelfBuffText(text, layers);
     if (Object.keys(parsed.attributes).length) {
-      bundles.push({ name: `主控 · ${hero.name} · ${skill.title}`, attributes: parsed.attributes, white: false, detail: text });
+      bundles.push({ name: `主控 · ${hero.name} · ${skill.title}`, sourceId: skill.id, attributes: parsed.attributes, white: false, detail: text });
     }
     for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
       const value = parsed.mods[kind];

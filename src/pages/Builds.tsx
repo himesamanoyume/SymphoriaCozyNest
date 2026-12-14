@@ -53,6 +53,7 @@ import { evaluatePetTechnique } from "../logic/petOutput";
 import { openingBonuses } from '../combat/rules/petOpening';
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
+import { memberEffects } from '../combat/engine/memberEffects';
 import DamageSteps from "../components/DamageSteps";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
@@ -591,6 +592,7 @@ export default function Builds() {
     return axisResult.total + technique.total - before.total - petBefore;
   });
 
+  const applied = axisEntries.length ? memberEffects(ctx, selfSkillBuffs.bundles, axisResult, active, battle.broken && battle.breakable !== false) : null;
   const renderMember = (member: Member, index: number, selectionOnly = false) => (
     <MemberCard
       key={index}
@@ -603,6 +605,7 @@ export default function Builds() {
       skillsMap={skillsMap}
       soulData={soulData}
       memberStat={memberStats[index] ?? null}
+      settled={applied ? { facts: ctx.memberLayerInputs[index], effects: applied.get(index) ?? new Map() } : undefined}
       mainElements={mainElements}
       battle={battle}
       skillSelections={skillSelections}
@@ -630,7 +633,8 @@ export default function Builds() {
   const previewPanel = end?.panel ?? stats?.totals ?? {};
   const previewMods = end?.mods ?? teamMods;
   const selfMods = stats.selfMods;
-  const shownMods = [...ctx.modEntries, ...(end?.modifiers ?? [])];
+  const shownMods = [...ctx.modEntries, ...(end?.modifiers ?? [])].filter(m =>
+    (m.kind !== 'breakDamage' && m.kind !== 'breakNonOverload') || (battle.broken && battle.breakable !== false));
   const selfModCount = stats
     ? (["damage", "overloadDamage", "allElement"] as const).filter((k) => selfMods[k]).length +
       Object.keys(selfMods.overloadElement ?? {}).length

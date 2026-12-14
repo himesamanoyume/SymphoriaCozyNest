@@ -1,6 +1,6 @@
 import type { prepareAxis } from '../../logic/axis';
 import type { TeamMods } from '../../logic/damage';
-import { applyBonuses, type StatsResult, type StatBundle } from '../../logic/stats';
+import { applyBonuses, type EffectOrigin, type StatsResult, type StatBundle } from '../../logic/stats';
 import type { DamageComponent } from '../../logic/skills';
 import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
 import { createBattle, type Trace } from './events';
@@ -14,7 +14,7 @@ export interface Snapshot {
   bonuses: StatBundle[];
   overloadDamage: number;
   allElement: number;
-  modifiers: { label: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string }[];
+  modifiers: (EffectOrigin & { label: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
 }
 
 export interface TimelineOptions {
@@ -99,14 +99,15 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     for (const { effect, count } of prepared?.active.length ? strongestBonuses(active) : active) {
       const multiplier = effect.threshold ? 1 : count;
+      const origin = { member: effect.source.member, sourceId: effect.source.id, stacks: count };
       overloadDamage += multiplier * (effect.overloadDamage ?? 0);
       allElement += multiplier * (effect.allElement ?? 0);
       for (const kind of ['overloadDamage', 'allElement', 'vulnerability', 'breakDamage', 'breakNonOverload'] as const) {
         const value = effect[kind];
-        if (value) modifiers.push({ label: `${effect.source.label} · ${count}层`, kind, value: value * multiplier, detail: effect.source.text });
+        if (value) modifiers.push({ ...origin, label: `${effect.source.label} · ${count}层`, kind, value: value * multiplier, detail: effect.source.text });
       }
       if (effect.attributes) bonuses.push({
-        name: `${effect.source.label} · ${count}层`, detail: effect.source.text, white: false,
+        ...origin, name: `${effect.source.label} · ${count}层`, detail: effect.source.text, white: false,
         attributes: Object.fromEntries(Object.entries(effect.attributes).map(([id, amount]) => [id, amount * multiplier])),
       });
     }

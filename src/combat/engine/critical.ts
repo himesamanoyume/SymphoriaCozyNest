@@ -26,7 +26,7 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[]) {
     const bonuses: StatBundle[] = [...base.bonuses];
     for (const [i, rule] of rules.entries()) {
       if (!counts[i]) continue;
-      bonuses.push({ name: `${rule.source.label} · ${counts[i]}层`, detail: rule.source.text, white: false,
+      bonuses.push({ name: `${rule.source.label} · ${counts[i]}层`, detail: rule.source.text, white: false, sourceId: rule.source.id, stacks: counts[i],
         attributes: Object.fromEntries(rule.attrs.map((attr, slot) => [attr, rule.values[slot] * counts[i]])) });
     }
     const result = { ...base, bonuses, panel: applyBonuses(stats, bonuses) };

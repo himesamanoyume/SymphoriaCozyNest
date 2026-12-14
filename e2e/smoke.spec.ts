@@ -53,6 +53,8 @@ test("印记有缺口时「印记供给」面板描红", async ({ page }) => {
   }
 
   await expect(supply).toHaveClass(/panel-danger/);
+  await expect(supply.locator('.axis-mark-line').filter({ hasText: '轴内实付' })).not.toContainText('×10');
+  await expect(supply).toContainText('轴内到账');
   await expect(supply).toContainText("印记不足");
 });
 

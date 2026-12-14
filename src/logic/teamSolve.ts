@@ -5,7 +5,7 @@ import { axisWeights, factorVariants, supportSets } from '../combat/optimizer/ge
 import { recommendPetBuild } from './petRecommend';
 
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
-import { computeStats, type BuildSelection, type StatBundle, type StatsResult } from "./stats";
+import { computeStats, type BuildSelection, type EffectOrigin, type StatBundle, type StatsResult } from "./stats";
 import { computeDamage, mergeTeamMods, type TeamMods, type TargetProfile } from "./damage";
 import { collectSelfSkillBuffs } from "./selfBuffs";
 import { buffNameOf } from "./stackPolicy";
@@ -59,7 +59,7 @@ export interface TeamMemberState {
   soul?: SoulChoice | null;
 }
 
-export interface ModEntry {
+export interface ModEntry extends EffectOrigin {
   label: string;
   kind: "damage" | "overloadDamage" | "allElement" | "overloadElement" | "vulnerability" | "breakDamage" | "breakNonOverload";
   element?: string;
@@ -94,6 +94,7 @@ export interface TeamContext {
   markSources: MarkSource[];
   support?: SupportPlan;
   preparedGear?: PreparedGear;
+  memberLayerInputs: LayerInput[];
 }
 
 /**
@@ -272,12 +273,12 @@ export function collectTeamContext(
       chase, kit: facts.kit && { ...facts.kit, pickupItems: [], chase } };
   });
 
-  const mergeMods = (m: TeamMods, label: string, detail: string) => {
+  const mergeMods = (m: TeamMods, label: string, detail: string, origin?: EffectOrigin) => {
     for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
       const value = m[kind];
       if (!value) continue;
       mods[kind] = (mods[kind] ?? 0) + value;
-      modEntries.push({ label, kind, value, detail });
+      modEntries.push({ ...origin, label, kind, value, detail });
     }
     for (const [element, value] of Object.entries(m.overloadElement ?? {})) {
       mods.overloadElement ??= {};
@@ -376,18 +377,18 @@ export function collectTeamContext(
       if (pursuit) breakBonus.nonOverload = Math.min(breakBonus.nonOverload, Math.max(0, 60 - (mods.breakNonOverload ?? 0)));
       if (breakBonus.damage) {
         mods.breakDamage = (mods.breakDamage ?? 0) + breakBonus.damage;
-        modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakDamage", value: breakBonus.damage, detail: desc });
+        modEntries.push({ sourceId: s.id, member: mi, label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakDamage", value: breakBonus.damage, detail: desc });
       }
       if (breakBonus.nonOverload) {
         mods.breakNonOverload = (mods.breakNonOverload ?? 0) + breakBonus.nonOverload;
-        modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakNonOverload", value: breakBonus.nonOverload, detail: desc });
+        modEntries.push({ sourceId: s.id, member: mi, label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakNonOverload", value: breakBonus.nonOverload, detail: desc });
       }
       // 阿比的命中易伤与每枚印记的趁胜追击是两条独立规则。
       const vulnerability = planned && s.id === '19900161' && m.grade >= 4 ? 20
         : claim || pursuit ? parseVulnerability(desc, pursuit ? 1 : estimateLayers(desc, memberLayers).layers) : 0;
       if (vulnerability) {
         mods.vulnerability = (mods.vulnerability ?? 0) + vulnerability;
-        modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "vulnerability", value: vulnerability, detail: desc });
+        modEntries.push({ sourceId: s.id, member: mi, label: `${tag} · ${hs.name} · ${s.title}`, kind: "vulnerability", value: vulnerability, detail: desc });
       }
       if (mi === mainIndex || !TEAM_SCOPE.test(desc)) continue;
       // 队友技能里的「携带者造成X属性伤害后…」也要这个队友自己能触发才算。
@@ -401,12 +402,13 @@ export function collectTeamContext(
       if (Object.keys(attributes).length) {
         bundles.push({
           name: `${tag} · ${hs.name} · ${s.title}`,
+          sourceId: s.id, member: mi, stacks: estimateLayers(teamDesc, memberLayers).layers,
           attributes,
           white: false,
           detail: teamDesc,
         });
       }
-      mergeMods(parseTeamMods(teamDesc, opts, memberLayers), `${tag} · ${hs.name} · ${s.title}`, teamDesc);
+      mergeMods(parseTeamMods(teamDesc, opts, memberLayers), `${tag} · ${hs.name} · ${s.title}`, teamDesc, { sourceId: s.id, member: mi });
     }
 
     // 套装的全队文字效果也包括主控自己触发的；已有结构化属性不重复加。
@@ -424,7 +426,7 @@ export function collectTeamContext(
         if (count < eff.pieces) continue;
         if (mi === mainIndex && mainLayers.eventAxis && AXIS_SETS.has(eff.id)) continue;
         if (mi !== mainIndex && support?.steps && supportGearIds.has(eff.id)) {
-          gear[mi].push({ id: eff.id, level: eff.pieces, label: `${tag} · 套装 ${set.name} ${eff.pieces}件`, text: eff.description });
+          gear[mi].push({ member: mi, id: eff.id, level: eff.pieces, label: `${tag} · 套装 ${set.name} ${eff.pieces}件`, text: eff.description });
           continue;
         }
         // 「受治疗角色」是治疗者套装给被治疗者的增益；按主控会吃到处理。
@@ -467,7 +469,7 @@ export function collectTeamContext(
       if (!matched) continue;
       if (mi === mainIndex && mainLayers.eventAxis && item.skill && AXIS_SOULS.has(item.skill.id)) continue;
       if (mi !== mainIndex && support?.steps && item.skill && supportGearIds.has(item.skill.id)) {
-        gear[mi].push({ id: item.skill.id, label, level: m.soul.star, text: soulSkillText(item, m.soul.star) });
+        gear[mi].push({ member: mi, id: item.skill.id, label, level: m.soul.star, text: soulSkillText(item, m.soul.star) });
         continue;
       }
       const available = support ? openingMarks(markSources, heroSkills[team[mainIndex].heroId]?.name ?? '') : marks;
@@ -489,7 +491,7 @@ export function collectTeamContext(
   }
 
   const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear) : undefined;
-  return { bundles, mods, modEntries, marks, markSources, support, preparedGear };
+  return { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs };
 }
 
 /** 为同一条主控轴生成可行的共享库存分支。装备搜索期间复用，不缓存伤害或面板。 */

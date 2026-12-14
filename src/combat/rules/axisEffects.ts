@@ -4,6 +4,7 @@ import { addTimedRules, timedIds } from './gear';
 
 export interface AxisSource {
   id: string;
+  member?: number;
   label: string;
   level: number;
   text: string;
