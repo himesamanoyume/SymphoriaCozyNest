@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { castSequence } from '../../src/combat/engine/timeline';
+import { axisFacts } from '../../src/combat/engine/axisFacts';
 import { evaluateAxis } from '../../src/logic/axis';
 import { computeStats } from '../../src/logic/stats';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
@@ -18,6 +19,7 @@ const stats = computeStats(data, hero, {
 const run = (opening: Record<string, number>) => evaluateAxis(axis, stats.totals, 100, () => DEFAULT_TARGET, {}, opening, undefined, { stats });
 
 it('47行轴中星决施放一次、重击12次；露米独立且印记不是施放', () => {
+  expect(axisFacts(axis).castsByKind).toMatchObject({ 重击: 12, 星决技: 1, 普攻: 4, 闪击: 2 });
   const casts = castSequence(axis.map(e => e.component));
   const count = (name: string) => casts.filter((cast, i) => cast.start && axis[i].component.category === name).length;
   expect(count('重击')).toBe(12);

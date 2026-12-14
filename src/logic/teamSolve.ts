@@ -20,11 +20,11 @@ import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./damageBatch";
 import { timelineCache } from '../combat/engine/timeline';
+import { axisFacts } from '../combat/engine/axisFacts';
 import { supportGrades } from '../combat/rules/support';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
   appliesTo,
-  axisCastLayers,
   elementsFromTags,
   filterTriggerableText,
   heroDamageElements,
@@ -182,9 +182,6 @@ function equipIndex(data: LoadoutData): Map<string, Equipment> {
 
 const axisSpend = (entries: AxisEntry[]) =>
   Object.values(axisTotals(entries, "consume")).reduce((sum, n) => sum + n, 0);
-
-const axisProduce = (entries: AxisEntry[]) =>
-  Object.values(axisTotals(entries, "produce")).reduce((sum, n) => sum + n, 0);
 
 /** 输出轴里主控明确消耗掉的印记总数：这是唯一可数的消耗来源。 */
 export function axisSpendLayers(entries?: AxisEntry[]): LayerInput {
@@ -663,11 +660,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const output = input.output?.actions.length ? input.output : undefined;
   const axis = input.axis?.length ? input.axis : null;
   const battleState: LayerInput = { broken: target.broken === true && target.canBreak !== false, breakable: target.canBreak, ...input.battleStates };
-  const mainLayers: LayerInput = axis?.length
-    ? axisCastLayers(heroSkills[hero.id]?.skills ?? [], input.skillSelections?.[hero.id],
-      axis.map((entry) => entry.component.category),
-      { gained: axisProduce(axis), spent: axisSpend(axis) })
-    : {};
+  const mainLayers: LayerInput = axisFacts(axis ?? []);
   const mainBuffs = axis ? collectSelfSkillBuffs(heroSkills[hero.id], input.skillSelections?.[hero.id], { ...mainLayers, ...battleState }) : undefined;
   const targetCache = new Map<string, TargetProfile>();
   const targetFor = (element: string) => {

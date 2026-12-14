@@ -16,7 +16,8 @@ import {
   type LoadoutData,
 } from "../logic/loadout";
 import { computeStats, type StatBundle } from "../logic/stats";
-import { parseSkill, type ParsedSkill } from "../logic/skills";
+import type { ParsedSkill } from '../logic/skills';
+import { compileSkills, resolveAxis } from '../combat/axisCompiler';
 import { elementTone } from "../logic/richText";
 import { explainDamage } from "../logic/damageExplain";
 import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, mergeTeamMods, type TargetProfile } from "../logic/damage";
@@ -48,11 +49,11 @@ import AxisResultList from "../components/AxisResultList";
 import { BATTLE_STATES, type BattleState } from "../logic/conditions";
 import { showHint } from "../ui/Hint";
 import { evaluatePetTechnique } from "../logic/petOutput";
-import { axisCastLayers } from "../logic/team";
+import { axisFacts } from '../combat/engine/axisFacts';
 import DamageSteps from "../components/DamageSteps";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
-import { buildSegments, loadHeroSegments, mergeSegments, type HeroSegmentBundle } from "../logic/heroSegments";
+import { loadHeroSegments, type HeroSegmentBundle } from '../logic/heroSegments';
 import { collectSelfSkillBuffs } from "../logic/selfBuffs";
 import { recommendPetBuild } from "../logic/petRecommend";
 import AxisPanel from "../components/AxisPanel";
@@ -219,15 +220,15 @@ export default function Builds() {
     ...battleStates,
   }), [target.broken, enemyBreak, enemyId, battleStates]);
 
-  /** 主控的施放/印记/追击都从输出轴来；没有轴就什么都不知道。 */
-  const mainLayers = useMemo(() => {
-    if (!axis.length || !skillsMap || !team) return {};
-    const hero = skillsMap[team[active]?.heroId ?? ""];
-    const gained = axis.reduce((sum, segment) => sum + Object.values(segment.produce).reduce((a, b) => a + b, 0), 0);
-    const spent = axis.reduce((sum, segment) => sum + Object.values(segment.consume).reduce((a, b) => a + b, 0), 0);
-    const usedKinds = new Set(axis.map((segment) => hero?.skills.find((s) => s.id === segment.componentKey.split(":")[0])?.kind ?? ""));
-    return { ...axisCastLayers(hero?.skills ?? [], skillSelections[team[active]?.heroId ?? ""], usedKinds, { gained, spent }), eventAxis: true };
-  }, [axis, skillsMap, team, active, skillSelections]);
+  // 先解析动作，再由页面与 Worker 共用的计数规则提取施放事实。
+  const mainHeroId = team?.[active]?.heroId ?? '';
+  const heroSkills = skillsMap?.[mainHeroId];
+  const mainSkillLevels = skillSelections[mainHeroId];
+  const mainGrade = team?.[active]?.grade ?? 0;
+  const parsed = useMemo(() => compileSkills(mainHeroId, heroSkills, mainSkillLevels, heroSegments, mainGrade),
+    [mainHeroId, heroSkills, mainSkillLevels, heroSegments, mainGrade]);
+  const { resolvedAxis, unresolvedAxis, axisEntries } = useMemo(() => resolveAxis(axis, parsed), [axis, parsed]);
+  const mainLayers = useMemo(() => axisFacts(axisEntries), [axisEntries]);
 
   /* ---------- 团队增益 ---------- */
   const ctx = useMemo(() => {
@@ -317,44 +318,6 @@ export default function Builds() {
   );
   const teamMods = mergeTeamMods(mergeTeamMods(ctx.mods, stats?.selfMods), selfSkillBuffs.mods);
 
-  const mainHeroId = team?.[active]?.heroId ?? "";
-  const heroSkills = skillsMap?.[mainHeroId];
-  const mainSkillLevels = skillSelections[mainHeroId];
-  const mainGrade = team?.[active]?.grade ?? 0;
-
-  const parsed: ParsedSkill[] = useMemo(() => {
-    if (!heroSkills) return [];
-    const heroName = skillsMap?.[mainHeroId]?.name ?? "";
-    return heroSkills.skills
-      .map((skill) => {
-        const rec = selectedSkillLevel(skill, mainSkillLevels);
-        if (!rec) return null;
-        const text = parseSkill(skill, rec.description, rec.level);
-        if (!heroSegments) return text;
-        // 逐段数值、段名与分组全部来自本地客户端元素表；
-        // 正文里的合计行标「参考」，紧跟它在这个技能里的真实段。
-        const segments = buildSegments(mainHeroId, skill.id, rec.level, text, heroSegments, heroName, mainGrade);
-        if (!segments.length) return text;
-        return { ...text, damage: mergeSegments(text, segments, heroSegments.attrs) };
-      })
-      .filter((x): x is ParsedSkill => !!x && (x.damage.length > 0 || x.heal.length > 0));
-  }, [heroSkills, mainSkillLevels, heroSegments, mainHeroId, skillsMap, mainGrade]);
-
-  const resolvedAxis = useMemo(() => axis.flatMap(segment => {
-    for (const skill of parsed) {
-      const found = skill.damage.find(d => d.key === segment.componentKey);
-      if (found) return [{ ...segment, component: found, skillTitle: skill.title }];
-    }
-    return [];
-  }), [axis, parsed]);
-  // 旧分享中的键可能已经失效。保留存档，禁止拿一条被静默删段的轴求解。
-  const unresolvedAxis = useMemo(() => {
-    const resolved = new Set(resolvedAxis.map(s => s.id));
-    return axis.filter(s => !resolved.has(s.id));
-  }, [axis, resolvedAxis]);
-  const axisEntries = useMemo(
-    () => unresolvedAxis.length ? [] : resolvedAxis.map(s => ({ component: s.component, hits: s.hits ?? 1, consume: s.consume, produce: s.produce })),
-    [resolvedAxis, unresolvedAxis]);
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce]));
 
   const enemy = enemies.find((e) => e.id === enemyId) ?? null;

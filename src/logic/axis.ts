@@ -305,7 +305,7 @@ export function evaluateAxis(
     const { component } = row;
     const snapshot = timeline?.rows[index];
     const perTarget = row.skipped ? 0 : damageOf
-      ? damageOf({ ...entries[index], component }, index)
+      ? damageOf({ ...entries[row.parent], component, hits: row.targets }, index)
       : computeDamage(component, snapshot?.panel ?? totals, level, targetFor(component.element), snapshot?.mods ?? mods).expected;
     const damage = perTarget * row.targets;
     total += damage;

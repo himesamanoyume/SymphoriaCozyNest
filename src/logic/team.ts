@@ -454,34 +454,6 @@ function kitOf(texts: readonly string[]): { chase: number; kit: KitFacts } {
   return { chase: facts.chase, kit: facts };
 }
 
-/**
- * 主控：轴里出现过的技能各算一次施放（不是每段算一次），
- * 印记收支与追击次数都按轴和技能原文给。
- */
-export function axisCastLayers(
-  skills: readonly { id?: string; title: string; kind?: string; levels: { level: number; description: string }[] }[],
-  levels: Readonly<Record<string, number>> | undefined,
-  kinds: Iterable<string>,
-  marks: { gained?: number; spent?: number },
-): LayerInput {
-  const used = new Set(kinds);
-  const chosen = skills.filter(s => s.kind && used.has(s.kind));
-  const castsByKind: Record<string, number> = {};
-  const texts: string[] = [];
-  for (const skill of chosen) {
-    castsByKind[skill.kind!] = (castsByKind[skill.kind!] ?? 0) + 1;
-    texts.push(selectedSkillLevel(skill, levels)?.description ?? "");
-  }
-  return {
-    casts: chosen.length,
-    castsByKind,
-    castReason: chosen.map(s => s.kind).join("、"),
-    marksGained: marks.gained,
-    marksSpent: marks.spent,
-    ...kitOf(texts),
-  };
-}
-
 /** 汇总一只奇波能提供的团队增益 */
 const petBuffCache = new WeakMap<PetSkillData, Map<string, TeamBuff[]>>();
 
