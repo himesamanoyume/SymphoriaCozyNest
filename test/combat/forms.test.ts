@@ -181,6 +181,32 @@ it('夏儿逐级核对投枪增量，一定弦只追加一次连击，二定弦�
   }
 });
 
+it('红宝石只有已执行的重击才能补充弹药与红温，耗尽后不触发命中或六定弦', () => {
+  const { run, row } = setup('103002', 6);
+  const reload = row('01:reload'), basic = row('01:seg:0');
+  const result = run([basic, reload, basic, basic, reload, row('01:seg:1'), basic]).axisResult;
+  expect(result.blockedRows.map(r => r.line)).toEqual([1, 4, 7]);
+  expect(result.production).toEqual({ 火: 1 });
+  expect(result.rows[1].damage).toBe(0);
+  expect(result.rows[2].snapshot!.panel['125']).toBe(800);
+  expect(result.final!.panel['125']).toBe(1600);
+  expect(result.final!.panel['29'] - result.rows[2].snapshot!.panel['29']).toBe(120);
+  expect(result.rows[2].component.hits).toBe(3);
+  expect(result.rows[5].component.hits).toBe(4);
+});
+
+it('红宝石星决仅实付后进入无限窗口，一定弦从第七段起算，不能无限连段', () => {
+  for (const grade of [0, 1]) {
+    const { run, group, row } = setup('103002', grade);
+    const ult = group('13:0'), fire = row('13:mark:火'), basic = row('01:seg:0');
+    expect(run([...ult, fire, basic]).axisResult.rows.at(-1)?.blocked).toBeTruthy();
+    const r = run([row('01:reload'), ...ult, fire, ...Array(13).fill(basic)]).axisResult;
+    expect(r.rows.filter(x => x.blocked)).toHaveLength(grade ? 7 : 1);
+    expect(r.rows.find(x => x.note?.includes('第七段')) !== undefined).toBe(grade > 0);
+    expect(r.rows.at(-1)?.damage).toBe(0);
+  }
+});
+
 it('夏儿星鸣末段后加攻，勇毅消耗一次，不因投枪分组或目标数重复恢复', () => {
   const { run, group, row } = setup('109002', 4);
   const echo = group('12:0'), spear = group('01:3');

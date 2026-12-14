@@ -47,6 +47,12 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       const summons = compileSummons(parsed, undefined, grade, new Map());
       parsed.damage = parsed.damage.flatMap(d => summons.get(d.key) ?? [d]);
     }
+    if (skill.id === '10300201' && parsed.description.includes('【重击】补充1发弹药')) {
+      const index = parsed.damage.findIndex(d => d.category === '闪击');
+      parsed.damage.splice(index < 0 ? parsed.damage.length : index, 0, { key: '10300201:reload', name: '重击补充（仅施放）',
+        label: '重击 · 补充1发并获得红温', castOnly: true, ratio: 0, hits: 0, category: '重击', type: 'normal', canCrit: false,
+        basis: 'ATK', element: '无', sourceText: parsed.description.split('【重击】')[1].split('【闪击】')[0].trim() });
+    }
     if (skill.id === '19900122' && parsed.description.includes('再次获得1枚全队上次获得的印记')) {
       parsed.damage.unshift({ key: '19900122:cast', name: '离场星携（仅施放）', label: '星携 · 复制印记', castOnly: true,
         ratio: 0, hits: 0, category: '星携技', type: 'normal', canCrit: false, basis: 'ATK', element: '无',

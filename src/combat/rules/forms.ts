@@ -273,9 +273,54 @@ const balance: RuleFactory = (grade, casts) => {
   };
 };
 
+const ruby: RuleFactory = (grade, casts) => {
+  let charges = 0, unlimited = false, supplied = false, next = 1, chain = false, fromSeven = false;
+  return {
+    before(action) {
+      const d = action.row.component, step = casts[action.parent];
+      if (!step.start || step.summon) return;
+      const kind = actionOf(d);
+      if (d.key === '10300201:reload') {
+        charges++;
+        chain = true;
+        next = fromSeven ? 7 : 1;
+        if (!supplied) addMark(action, '火', 1);
+        action.note = `补充1发，现有${charges}发，获得1层红温。${supplied ? '缺少10秒冷却结束依据，不再自动产火。' : '首次重击获得1枚火印记。'}`;
+        supplied = true;
+        return;
+      }
+      if (d.nativeElementId === 103002139 || d.nativeElementId === 103002140) {
+        if (!chain || (!unlimited && charges <= 0)) { action.blocked = '强化普攻需要派生窗口与可用弹药，未知初始弹药按0估算'; return; }
+        if (next > 12) { action.blocked = '强化普攻本轮连段已达12段'; return; }
+        if (!unlimited) charges--;
+        const finish = d.nativeElementId === 103002140;
+        action.note = `强化普攻第${next}段${finish ? '（终结）' : ''}，${unlimited ? '按星决实付后仍在无限弹药窗口估算' : `消耗1发，剩余${charges}发`}。`;
+        next++;
+        if (finish) chain = false;
+        return;
+      }
+      if (kind === '极限反击' || kind === '精准防御') {
+        charges++;
+        action.note = `反击命中补充1发，现有${charges}发。`;
+      }
+      if (kind === '闪击') return;
+      chain = d.nativeElementId === 103002002 || ['星携技', '星鸣技', '星决技'].includes(kind);
+      next = fromSeven ? 7 : 1;
+    },
+    after(action, receipt) {
+      if (!Object.keys(receipt.paid).length) return;
+      charges += 12;
+      fromSeven = grade >= 1;
+      if (fromSeven) next = 7;
+      if (action.row.component.mark?.skillId === '10300213') unlimited = true;
+      action.note = `实际消费印记，补充12发。${fromSeven ? '按一定弦期间从第七段起算。' : ''}${unlimited ? '星决实付，进入无限弹药窗口。' : ''}`;
+    },
+  };
+};
+
 const rules: Record<string, RuleFactory> = {
   '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
-  '112002': healingOverload, '101008': balance,
+  '112002': healingOverload, '101008': balance, '103002': ruby,
   '199001': (_, casts, _entries, lastMark) => ({
     before(action, inventory) {
       const d = action.row.component;
