@@ -67,7 +67,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   }
   if (options.kill) battle.dispatch({ kind: 'kill', actor });
   if (program.bonuses.some(effect => effect.source.id === '1901100')) battle.uncertain.add('1901100:time');
-  if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'break', actor });
+  // 目标已处于破架势状态，不代表当前携带者亲自破坏了架势槽。
+  if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'broken', actor });
   if (options.hurt) battle.dispatch({ kind: 'hurt', actor });
   if (options.dodge) battle.dispatch({ kind: 'dodge', actor });
   let previous = -1, previousAction = '';

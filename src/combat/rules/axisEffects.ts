@@ -21,6 +21,8 @@ export interface Bonus {
   breakDamage?: number;
   breakNonOverload?: number;
   only?: string;
+  /** 只有明确面向队友的条款才可离场交接。 */
+  recipient?: 'party' | 'healed';
   threshold?: number;
 }
 export interface EffectProgram { triggers: Trigger[]; bonuses: Bonus[] }
@@ -83,7 +85,7 @@ function define(program: EffectProgram, source: AxisSource) {
       const echo = key === '19998209';
       const effect = stack(key, 1, 30);
       on({ kind: 'cast', action: echo ? '星鸣技' : '星决技' }, effect);
-      bonuses.push({ source, status: key, [echo ? 'allElement' : 'overloadDamage']: numbers[0] / 100 });
+      bonuses.push({ source, status: key, recipient: 'party', [echo ? 'allElement' : 'overloadDamage']: numbers[0] / 100 });
       break;
     }
     case '1900190': { // 碧空之下，先获得威势，再花风印记。
@@ -93,7 +95,7 @@ function define(program: EffectProgram, source: AxisSource) {
       add(might, { '222': numbers[0] });
       triggers.push({ id: key, on: { kind: 'spend', element: '风', actor: 'main' }, when: { status: might.id, atLeast: 2 },
         actions: [{ remove: might.id }, { grant: attack, amount: 1 }] });
-      add(attack, { '1001': numbers[1] });
+      bonuses.push({ source, status: attack.id, recipient: 'party', attributes: { 1001: numbers[1] } });
       break;
     }
     case '1901090': {
@@ -102,7 +104,7 @@ function define(program: EffectProgram, source: AxisSource) {
       on({ kind: 'gain' }, intuition, 'event');
       triggers.push({ id: key, on: { kind: 'cast', actor: 'main', action: '星决技' }, when: { status: intuition.id, atLeast: 1 },
         actions: [{ grant: crit, amount: { from: intuition.id } }, { remove: intuition.id }] });
-      add(crit, { '231': numbers[0] });
+      bonuses.push({ source, status: crit.id, recipient: 'party', attributes: { 231: numbers[0] } });
       break;
     }
     case '1901110': {

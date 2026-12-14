@@ -3,14 +3,10 @@ import { supportHealCount } from '../formulas/healing';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { compileAxisEffects, type AxisSource, type Bonus } from './axisEffects';
 import type { PlannedCast } from '../../logic/team';
+import { partyTimedIds } from './gear';
 
-// 明确哪些效果作用于主控，避免把「自身」和没有安排的派生攻击带入准备阶段。
-export const supportGearIds = new Set([
-  '19998209', '19998211', '19998213', '19998221', '19998225',
-  '1900530', '1900400', '1900340', '1900930', '1900190', '1901000', '1900320', '1900350',
-  '1900980', '1900430', '1900420', '1900110', '1900220', '1900740', '1900140', '1900790',
-  '1900960', '1900780', '1901160', '1901060', '1901080', '1901090', '1901280', '1901040',
-]);
+// 常规效果的支援资格从条款生成；仅特殊状态机和全队盾单列。
+export const supportGearIds = new Set([...partyTimedIds, '19998209', '19998211', '1900190', '1900780', '1901090']);
 export interface ActiveBonus { effect: Bonus; count: number }
 export interface PartyShield {
   source: number;
@@ -121,7 +117,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     for (const id of battle.uncertain) uncertain.add(id);
     for (const effect of program.bonuses) {
       const count = battle.stacks(effect.status);
-      if (!count || effect.only || effect.status === '1900190:might') continue;
+      if (!count || !effect.recipient) continue;
       active.push({ effect, count });
     }
   }

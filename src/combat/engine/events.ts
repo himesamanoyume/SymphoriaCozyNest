@@ -1,6 +1,6 @@
 export type Verdict = 'yes' | 'no' | 'unknown';
 export interface Event {
-  kind: 'enter' | 'cast' | 'hit' | 'spend' | 'gain' | 'heal' | 'break' | 'dodge' | 'hurt'
+  kind: 'enter' | 'cast' | 'hit' | 'spend' | 'gain' | 'heal' | 'break' | 'broken' | 'dodge' | 'hurt'
     | 'shield' | 'lowHp' | 'inventory' | 'critical' | 'petCast' | 'brokenHit' | 'wind' | 'kill' | 'second' | 'chase' | 'enhancedBasic' | 'enhancedHeavy' | 'finishHit'
     | 'detonate' | 'ignite' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'chargeRelease' | 'waterSpirit' | 'thorns' | 'derivedHeavy' | 'fourthBasic' | 'enhancedEcho' | 'will' | 'coffinSummon' | 'coffinUpgrade' | 'soulShadow';
   inventory?: Readonly<Record<string, number>>;

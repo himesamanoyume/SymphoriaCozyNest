@@ -120,6 +120,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'entry' || kind === 'set') {
       if (owners[0] === 'unlinked') return record('明确不适用', '未被装备或灵子引用');
       if (id === '1901100') return record('待确认', '缺少实际秒数');
+      if (id === '1901060') return record('待确认', '需要携带者本人破坏目标架势；已破架势状态或架势效率不证明归属', ['break', 'broken']);
+      if (id === '1900110' || id === '1901040' || id === '1901080') return record('操作假设',
+        '逐条区分自身与全队受益；全队效果需要实际施放或实付对应元素，按未过期估算', [`${id}:${level}`, 'addTimedRules', 'prepareSupportGear']);
       if (id === '1900780' || id === '1900740') return record('操作假设',
         '全队盾按来源生命上限估算，离场星携暂按下一位接手时到账，仅在场新获盾触发；继承已有盾不重发', [`${id}:${level}`, 'prepareSupportGear', 'shieldReport']);
       if (criticalRules[id]) return record('操作假设', '暴击按独立概率分支');

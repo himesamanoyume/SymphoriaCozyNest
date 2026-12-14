@@ -166,7 +166,7 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         if (grade >= 4) grant({ kind: 'enter' }, { attributes: { 127: 1000 } });
         if (grade >= 6) {
           grant({ kind: 'enter' }, { attributes: { 21: 2000 } });
-          grant({ kind: 'break' }, { attributes: { 21: 2000 } });
+          grant({ kind: 'broken' }, { attributes: { 21: 2000 } });
         }
         break;
       case '10800201': grant({ kind: 'waterSpirit' }, { defenseReduction: pct(/降低敌方防御力([\d.]+)%/) }, 24); break;

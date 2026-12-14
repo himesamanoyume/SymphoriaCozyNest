@@ -53,9 +53,18 @@ it('同一套装只取一份，不同星级同一状态取强者而非先到者'
   for (const team of [[low, high], [high, low]]) {
     const state = run(team)[0];
     expect(state.allElement).toBe(25);
-    expect(state.bonuses.filter(b => b.name.includes('林间舞会')).map(b => b.attributes)).toEqual([{ 21: 2000 }]);
+    expect(state.bonuses.filter(b => b.name.includes('林间舞会')).map(b => b.attributes)).toEqual([{ 21: 2000 }, { 22: 2000 }]);
   }
 });
+it('彻底清理只移交星决付费后的暴击率，队友重击实付的架势效率留在本人', () => {
+  const casts = ['重击', '星决技'].map((kind, i) => ({ id: String(i), kind, text: '', times: 1, produces: {}, title: kind }));
+  const [plan] = supportPlans({ 雷: 2 }, casts.map(c => ({ cast: { member: 1, skill: c.id }, gains: {},
+    choice: { member: 1, skill: c.id, options: { 雷: 1 }, required: true } })));
+  expect(plan.payments).toHaveLength(2);
+  const state = prepareSupportGear(plan, [[], casts], [[], [gear('1901040')]]);
+  expect(state.active.map(b => b.effect.attributes)).toEqual([{ 7: 2400 }]);
+});
+
 it('热火朝天保留准备期已消费的种类，主控新增属性只影响下一行', () => {
   const states = run([member('107002', '10196', 1)], member(hero.id, '10196'), true);
   expect(states.map(s => s.bonuses.filter(b => b.name.includes('热火朝天')).map(b => b.attributes['1001']))).toEqual([[640, 640], [640, 640, 640]]);

@@ -1,8 +1,10 @@
 import { expect, it } from 'vitest';
 import { AXIS_SETS, AXIS_SOULS, compileAxisEffects } from '../../src/combat/rules/axisEffects';
 import { compileTimeline } from '../../src/combat/engine/timeline';
+import { createBattle } from '../../src/combat/engine/events';
+import { mainSkillProgram } from '../../src/combat/rules/mainSkills';
 import { prepareAxis, type AxisEntry } from '../../src/logic/axis';
-import { data, entries, read } from './fixtures/data';
+import { data, entries, heroes, read } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';
 import type { SoulessenceData } from '../../src/logic/soulessence';
 
@@ -30,6 +32,34 @@ it('今日风平浪静需要在星鸣后再放星决；修行中不把后续光�
   expect(values('1901280', [ult, echo, heavy, ult], '21')).toEqual([0, 0, 0, 900]);
   expect(values('1901010', [row('普攻', {}, {}, '光'), row('普攻', {}, {}, '地'), heavy], '59')).toEqual([0, 0, 5000]);
 });
+it('充能时间的第一条限定入场星携后的自身重击，第二条限定水木实付', () => {
+  const enter = row('星携技'), leave = row('星携技');
+  enter.component.key = '10700321:0';
+  leave.component.key = '10700222:cast';
+  expect(values('1900110', [heavy, enter, normal, heavy], '222')).toEqual([0, 0, 0, 3600]);
+  expect(values('1900110', [leave, heavy], '222')).toEqual([0, 0]);
+  expect(values('1900110', [row('星决技', { 水: 1 }), heavy], '127', { 水: 1 })).toEqual([0, 2800]);
+  expect(values('1900110', [row('星决技', { 水: 1 }), heavy], '127')).toEqual([0, 0]);
+});
+
+it('已破架势只解锁夏儿对已破目标的加成，并不能证明破坏大王的携带者亲自破坏', () => {
+  const hero = data.heroes.find(h => h.id === '109002')!;
+  const skills = mainSkillProgram(hero, 100, 6, heroes[hero.id].skills);
+  const program = compileAxisEffects([{ id: '1901060', level: 5, label: '', text: '' }]);
+  for (const breakable of [true, false]) {
+    const r = compileTimeline(prepareAxis([normal], {}), program, { skills, broken: true, breakable });
+    expect(r.final.bonuses.some(b => b.sourceId === '1901060')).toBe(false);
+    expect(r.final.bonuses.reduce((n, b) => n + (b.attributes['21'] ?? 0), 0)).toBe(breakable ? 4000 : 2000);
+  }
+  const battle = createBattle(program.triggers);
+  battle.dispatch({ kind: 'break', actor: 'other', time: 0 });
+  expect(battle.stacks('1901060:0')).toBe(0);
+  battle.dispatch({ kind: 'break', actor: 'main', time: 1 });
+  expect(battle.stacks('1901060:0')).toBe(1);
+  battle.dispatch({ kind: 'second', actor: 'main', time: 25 });
+  expect(battle.stacks('1901060:0')).toBe(0);
+});
+
 it('库存阈值在消费后撤销；羽夜的暴击只作用于重击', () => {
   expect(values('1900460', [row('普攻', {}, { 雷: 2 }), row('星决技', { 雷: 1 }), echo], '133')).toEqual([0, 2700, 0]);
   expect(values('1900650', [normal, heavy, normal], '7', { 光: 2 })).toEqual([0, 2000, 0]);
