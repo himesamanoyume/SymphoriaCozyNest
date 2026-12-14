@@ -38,4 +38,7 @@ it('小规模无配装问题与独立枚举一致，返回第一名就是实际�
   expect(out.solutions.map(s => [s.coverage, s.score])).toEqual(expected);
   expect(out.solutions[0].team).toEqual(out.team);
   expect(out.solutions[0].score).toBe(out.score);
+  expect(out.search.orderedTeams).toBe(12);
+  expect(out.search.lineups.map(p => [p.coverage, p.score])).toEqual(expected);
+  expect(out.search.lineups[0].team).toEqual(out.team);
 });

@@ -1,7 +1,7 @@
 // 整队求解：主控装备 + 队友角色/装备 + 全部奇波
 // 每轮完整枚举队友有序对，随后分阶段优化配装；不保证全部配装的全局最优。
 import { compareObjective as compare, orderedPairs } from '../combat/optimizer/pairs';
-import { axisWeights, factorVariants, supportSets } from '../combat/optimizer/gearSearch';
+import { axisWeights, contactTransfers, factorVariants, learnedVariants, supportSets } from '../combat/optimizer/gearSearch';
 import { recommendPetBuild } from './petRecommend';
 
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
@@ -14,7 +14,7 @@ import type { DamageComponent } from "./skills";
 import type { PetBuild, PetBuildData } from "./petBuild";
 import { elementAdvantage } from "./damage";
 import { markCoverage, type OutputAction } from "./outputObjective";
-import { evaluatePetTechnique } from "./petOutput";
+import { evaluatePetTechnique, petTechniqueDamage } from "./petOutput";
 import { openingBonuses, type PetOpening } from '../combat/rules/petOpening';
 import { axisTotals, openingMarks, type AxisEntry } from "./axis";
 import type { SoulessenceData, SoulChoice } from "./soulessence";
@@ -687,6 +687,13 @@ export interface TeamSolveOutput {
   /** 还差的印记（元素 → 枚数）。 */
   missingMarks: Record<string, number>;
   evaluated: number;
+  /** 调试用的不同队伍最佳记录，不改变页面按实际分数排序的配装榜。 */
+  search: {
+    orderedTeams: number;
+    refinedTeams: number;
+    learnedTrials: number;
+    lineups: { team: TeamMemberState[]; score: number; coverage: number }[];
+  };
   /** 本次求解的算力后端与批量统计（GPU 批次 / 面板数 / 耗时 / 回退原因）。 */
   compute: TeamSolveComputeReport;
   /** 结算后保留的前若干个不同搭配（按印记满足率、伤害排序），第一个等于 team。 */
@@ -807,6 +814,10 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
   // 保留多个不同搭配：按「角色 / 定弦 / 奇波 / 灵子 / 装备」签名去重。
   const pool = new Map<string, { team: TeamMemberState[]; result: EvalResult }>();
+  // 与配装榜分开保留每个有序队伍的最好记录。只存方案及分数，复搜时重算库存与状态。
+  const pairBest = new Map<string, { team: TeamMemberState[]; score: number; coverage: number }>();
+  const refinedPairs = new Set<string>();
+  let learnedTrials = 0;
   const signature = (members: TeamMemberState[]) => JSON.stringify(members.map((m) => [
     m.heroId,
     m.grade,
@@ -818,6 +829,11 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   ]));
   const remember = (members: TeamMemberState[], result: EvalResult) => {
     if (!members.every((m) => m.heroId)) return;
+    const lineup = members.map(m => m.heroId).join('|');
+    const prior = pairBest.get(lineup);
+    if (!prior || compare(result, prior) > 0) {
+      pairBest.set(lineup, { team: [...members], score: result.score, coverage: result.coverage });
+    }
     const key = signature(members);
     const prev = pool.get(key);
     if (!prev || compare(result, prev.result) > 0) pool.set(key, { team: members.map((m) => ({ ...m })), result });
@@ -1224,20 +1240,21 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     for (let mi = 0; mi < team.length; mi++) {
       if (!team[mi].heroId) continue;
       const withPet = (pid: string | null) => team.map((x, i) => (i === mi ? { ...x, pet: pid, petBuild: buildFor(mi, pid) } : x));
-      const petChoices: (string | null)[] = [null, ...petIds];
-      const trials = petChoices.map(withPet);
+      // 同时比较六维培养和全队易伤两种分工。不能让先选中的易伤因子锁死后续槽位。
+      const trials = [withPet(null), ...petIds.flatMap(id => {
+        const trial = withPet(id);
+        const build = trial[mi].petBuild;
+        if (!axis || !build?.shiny || !input.petBuildData || !petMap[id] || !petTechniqueDamage(petMap[id]).length) return [trial];
+        const contact = factorVariants(input.petBuildData, id, build).find(b => b.shinyFactor === '533817');
+        return contact ? [trial, trial.map((m, i) => i === mi ? { ...m, petBuild: contact } : m)] : [trial];
+      })];
       const results = await evalMany(trials);
-      // 主控的每只奇波试配都留档：这就是「换一只奇波」那类候选。
-      if (mi === mainIndex) trials.forEach((trial, k) => remember(trial, results[k]));
-      let bestId: string | null = null;
-      let best = results[0];
-      for (let k = 1; k < petChoices.length; k++) {
-        if (compare(results[k], best) > 0) {
-          best = results[k];
-          bestId = petChoices[k];
-        }
+      let best = 0;
+      for (const [k, result] of results.entries()) {
+        if (mi === mainIndex) remember(trials[k], result);
+        if (compare(result, results[best]) > 0) best = k;
       }
-      team[mi] = { ...team[mi], pet: bestId, petBuild: buildFor(mi, bestId) };
+      team[mi] = trials[best][mi];
     }
 
     report(`第 ${pass + 1} 轮 · 主控整套 4 件与局部最优`);
@@ -1281,30 +1298,58 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     report('联合复核队友套装与奇波因子');
     const sets = supportSets(data);
     if (sets.length) {
+      // 配装榜可能被同一队伍的多个变体占满。按各排列的真实最好分数选种，
+      // 统一使用当前主控配装与奇波，再让两名辅助互换套装；排名仍按重算后的分数。
+      const seeds = [...pairBest.entries()].sort(([, a], [, b]) => compare(b, a)).slice(0, 12);
       const trials = [[...team]];
-      for (const a of sets) for (const b of sets) {
-        const trial = [...team];
-        [a, b].forEach((set, index) => {
-          const slot = slots[index];
-          trial[slot] = { ...team[slot], equipment: [team[slot].equipment[0], ...set.map(maxChoice)] };
-        });
-        trials.push(trial);
+      for (const [key, seed] of seeds) {
+        refinedPairs.add(key);
+        for (const a of sets) for (const b of sets) {
+          const trial = [...team];
+          [a, b].forEach((set, index) => {
+            const slot = slots[index], member = seed.team[slot];
+            trial[slot] = { ...member, equipment: [member.equipment[0], ...set.map(maxChoice)] };
+          });
+          trials.push(trial);
+        }
       }
       await tryTeams(trials);
     }
     // 初排只能估计收益。用完整轴逐槽复核，保留原配装，不能因复搜而降分。
-    if (input.petBuildData) for (let i = 0; i < team.length; i++) {
-      const member = team[i];
-      if (!member.pet || !member.petBuild) continue;
-      const candidates = factorVariants(input.petBuildData, member.pet, member.petBuild);
-      const trials = [member.petBuild, ...candidates].map(petBuild => team.map((m, j) => j === i ? { ...m, petBuild } : m));
-      const results = await evalMany(trials);
-      let best = 0;
-      for (const [k, result] of results.entries()) {
-        remember(trials[k], result);
-        if (compare(result, results[best]) > 0) best = k;
+    const builds = input.petBuildData;
+    if (builds) for (let i = 0; i < team.length; i++) {
+      const { pet, petBuild } = team[i];
+      if (!pet || !petBuild) continue;
+      const improve = async (variants: PetBuild[]) => {
+        if (!variants.length) return;
+        const trials = [[...team], ...variants.map(build => team.map((m, j) => j === i ? { ...m, petBuild: build } : m))];
+        const results = await evalMany(trials);
+        let best = 0;
+        for (const [k, result] of results.entries()) if (compare(result, results[best]) > 0) best = k;
+        // 不让六个无关属性的同分替换挤掉不同的实际搭配。
+        if (best) {
+          team[i] = trials[best][i];
+          remember(team, results[best]);
+        }
+      };
+      await improve(factorVariants(builds, pet, petBuild));
+      for (let slot = 0; slot < 7 - Number(petBuild.shiny); slot++) {
+        const variants = learnedVariants(builds, pet, team[i].petBuild!, slot);
+        learnedTrials += variants.length;
+        await improve(variants);
       }
-      team[i] = trials[best][i];
+      await improve(factorVariants(builds, pet, team[i].petBuild!));
+    }
+    if (builds) {
+      const transfers = contactTransfers(builds, petMap, team);
+      if (transfers.length) {
+        const trials = [[...team], ...transfers];
+        const results = await evalMany(trials);
+        let best = 0;
+        for (const [k, result] of results.entries()) if (compare(result, results[best]) > 0) best = k;
+        trials[best].forEach((member, i) => { team[i] = member; });
+        remember(team, results[best]);
+      }
     }
   }
   report("汇总");
@@ -1330,6 +1375,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     missingMarks: final.missingMarks,
     evaluated,
     compute,
+    search: { orderedTeams: pairBest.size, refinedTeams: refinedPairs.size, learnedTrials,
+      lineups: [...pairBest.values()].sort((a, b) => compare(b, a)).slice(0, SOLUTION_KEEP) },
     solutions: ranked
       .slice(0, SOLUTION_KEEP)
       .map((entry, i) => ({

@@ -1,9 +1,51 @@
 import { expect, it } from 'vitest';
-import { axisWeights, factorVariants, supportSets } from '../../src/combat/optimizer/gearSearch';
+import { axisWeights, contactTransfers, factorVariants, learnedVariants, supportSets } from '../../src/combat/optimizer/gearSearch';
+import { defaultPetBuild, factorFamily, mutableFactors, selectedFactors, type PetBuildData } from '../../src/logic/petBuild';
 import { recommendPetBuild } from '../../src/logic/petRecommend';
-import { selectedFactors, type PetBuildData } from '../../src/logic/petBuild';
+import { petTeamBuffs } from '../../src/logic/team';
 import { data, entries, read } from './fixtures/data';
 import { original } from './fixtures/symphoria';
+
+it('单只森彩灵蝶先保证可达的27%搭档增益，整队易伤另行复搜', () => {
+  const builds: PetBuildData = read('pet-builds'), profile = builds.pets['500185'];
+  const pet = read('pet-skills')['500185'];
+  const opts = { isPartner: true, elements: ['风', '木'] };
+  const build = recommendPetBuild(builds, profile, pet, entries(original)[15].component, opts);
+  expect(petTeamBuffs(pet, opts, { data: builds, profile, build }).find(b => b.id === '50018502')?.attributes['1229']).toBe(2700);
+});
+
+it('联合交换易伤因子时排除纯辅助，同时释放主控闪光槽', () => {
+  const builds: PetBuildData = read('pet-builds');
+  const team = ['500209', '500751', '500260'].map((pet, i) => ({ heroId: ['107001','107002','111001'][i], pet,
+    grade: 0, level: 100, equipment: [], petBuild: { ...defaultPetBuild(builds.pets[pet]), shiny: true,
+      shinyFactor: ['533817', '533825', '533805'][i] } }));
+  const trials = contactTransfers(builds, read('pet-skills'), team);
+  expect(trials.some(t => t[0].petBuild?.shinyFactor === '533820')).toBe(true);
+  expect(trials.every(t => t[1] === team[1] && t[2].petBuild?.shinyFactor === '533817')).toBe(true);
+  expect(team[0].petBuild.shinyFactor).toBe('533817');
+});
+
+it('学习槽试换不跨物种池、不占先天和闪光槽，保留其他位置与原始方案', () => {
+  const builds: PetBuildData = read('pet-builds');
+  const id = '500209', profile = builds.pets[id];
+  const initial = recommendPetBuild(builds, profile, read('pet-skills')[id], entries(original)[0].component, { isPartner: true });
+  const copy = structuredClone(initial);
+  const choices = new Set(mutableFactors(builds, profile).map(f => f.id));
+  for (let slot = 0; slot < 6; slot++) {
+    const variants = learnedVariants(builds, id, initial, slot);
+    expect(variants.length).toBeGreaterThan(5);
+    for (const build of variants) {
+      expect(build.learned.filter((_, i) => i !== slot)).toEqual(initial.learned.filter((_, i) => i !== slot));
+      expect(choices.has(build.learned[slot])).toBe(true);
+      const selected = selectedFactors(builds, profile, build);
+      expect(new Set(selected.map(factorFamily)).size).toBe(8);
+      expect(selected.every(f => !f.unresolved && f.rarity >= 3)).toBe(true);
+      expect([build.innate, build.shinyFactor]).toEqual([initial.innate, initial.shinyFactor]);
+    }
+  }
+  expect(learnedVariants(builds, id, initial, 6)).toEqual([]);
+  expect(initial).toEqual(copy);
+});
 
 it('初排按全轴倍率和目标人数加权，旧轴木印记不能继续按风伤算', () => {
   const weights = axisWeights(entries(original));

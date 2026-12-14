@@ -39,5 +39,7 @@ for (const share of [original, corrected]) {
     score: out.score, hero: out.heroScore, pet: out.petScore, coverage: out.coverage,
     candidates: out.solutions.length, teams: new Set(out.solutions.map(x => x.team.map(m => m.heroId).join())).size,
     team: out.team.map(m => [m.heroId, m.pet, m.soul?.id]),
+    search: { ...out.search, lineups: out.search.lineups.slice(0, 5).map(x => [x.team.map(m => m.heroId), x.coverage, x.score]) },
+    factors: out.team.map(m => [m.petBuild?.innate, m.petBuild?.shinyFactor, m.petBuild?.learned]),
   }));
 }

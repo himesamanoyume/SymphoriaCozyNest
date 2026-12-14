@@ -2,7 +2,53 @@ import type { AxisEntry } from '../../logic/axis';
 import type { Equipment, LoadoutData } from '../../logic/loadout';
 import type { OutputAction } from '../../logic/outputObjective';
 import { markAttack, markCost } from '../rules/marks';
-import { factorFamily, selectedFactors, type PetBuild, type PetBuildData } from '../../logic/petBuild';
+import { factorFamily, mutableFactors, selectedFactors, type PetBuild, type PetBuildData } from '../../logic/petBuild';
+import type { TeamMemberState } from '../../logic/teamSolve';
+import { petTechniqueDamage } from '../../logic/petOutput';
+import type { PetSkillsMap } from '../../logic/team';
+
+/** “灵巧聪慧”换人时，单换任一槽可能都不增分。枚举把易伤移到另一只可命中的奇波，
+ * 同时释放原持有者的闪光槽；只枚举合法替换，不修改其余先天或学习槽。 */
+export function contactTransfers(data: PetBuildData, pets: PetSkillsMap, team: TeamMemberState[]) {
+  const trials: TeamMemberState[][] = [];
+  const variants = team.map(m => m.pet && m.petBuild?.shiny && pets[m.pet] && petTechniqueDamage(pets[m.pet]).length
+    ? factorVariants(data, m.pet, m.petBuild).filter(b => b.shinyFactor !== m.petBuild?.shinyFactor) : []);
+  for (const [i, member] of team.entries()) {
+    if (member.petBuild?.shinyFactor !== '533817') continue;
+    for (const [j, choices] of variants.entries()) {
+      const contact = choices.find(b => b.shinyFactor === '533817');
+      if (!contact || i === j) continue;
+      for (const replacement of variants[i]) {
+        const trial = [...team];
+        trial[i] = { ...member, petBuild: replacement };
+        trial[j] = { ...team[j], petBuild: contact };
+        trials.push(trial);
+      }
+    }
+  }
+  return trials;
+}
+
+/** 学习槽逐位替换，排除已占用的同族。仅在同族静态属性被逐项覆盖时才淘汰较低档。 */
+export function learnedVariants(data: PetBuildData, pet: string, build: PetBuild, slot: number): PetBuild[] {
+  const profile = data.pets[pet];
+  if (!profile || !Number.isInteger(slot) || slot < 0 || slot >= 7 - Number(build.shiny) || slot > build.learned.length) return [];
+  const old = build.learned[slot];
+  const remaining = { ...build, learned: build.learned.filter((_, i) => i !== slot) };
+  const occupied = new Set(selectedFactors(data, profile, remaining).map(factorFamily));
+  const options = mutableFactors(data, profile).filter(f => f.rarity >= 3 && !occupied.has(factorFamily(f)));
+  const result: PetBuild[] = [];
+  for (const factor of options) {
+    if (factor.id === old) continue;
+    if (factor.static && options.some(other => other.static && other.rarity > factor.rarity
+      && factorFamily(other) === factorFamily(factor) && Object.values(other.attributes).every(n => n >= 0)
+      && Object.entries(factor.attributes).every(([key, value]) => (other.attributes[key] ?? 0) >= value))) continue;
+    const learned = [...build.learned];
+    learned[slot] = factor.id;
+    result.push({ ...build, learned });
+  }
+  return result;
+}
 
 /** 仅用于候选初排；真正的排名总是重放整条轴。按动作倍率、击数和目标数归一。 */
 export function axisWeights(axis: readonly AxisEntry[]): OutputAction[] {

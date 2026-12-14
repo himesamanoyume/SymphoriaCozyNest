@@ -135,9 +135,15 @@ export function axisGrade(
   return grade;
 }
 
+const usableIds = new WeakMap<FactorDef[], Set<string>>();
 export function selectedFactors(data: PetBuildData, profile: PetProfile, build: PetBuild): FactorDef[] {
   const index = factorIndex(data);
-  const usable = new Set(mutableFactors(data, profile).map(f => f.id));
+  const candidates = mutableFactors(data, profile);
+  let usable = usableIds.get(candidates);
+  if (!usable) {
+    usable = new Set(candidates.map(f => f.id));
+    usableIds.set(candidates, usable);
+  }
   const candidateIds = [
     ...(build.innate && profile.innate.includes(build.innate) ? [build.innate] : []),
     ...(build.shiny && build.shinyFactor && index.get(build.shinyFactor)?.rarity === 6 ? [build.shinyFactor] : []),

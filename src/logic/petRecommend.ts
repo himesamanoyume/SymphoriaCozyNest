@@ -55,8 +55,8 @@ export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: 
     const shiny = factor.rarity === 6;
     const trial = { ...build, innate: innate ? id : null, learned: innate || shiny ? [] : [id], shiny, shinyFactor: shiny ? id : null };
     const team = petTeamBuffs(pet, opts, { data, profile, build: trial }).find(b => b.id === id);
-    const direct = Object.entries(team?.attributes ?? {}).reduce((n, [a, v]) => n + weightFor(a) * v, 0)
-      + (team?.vulnerability?.all ?? 0) * 100;
+    // 单只培养优先自身六维与搭档增益。全队易伤由求解器按整队分配，不能让每只都锁定同一闪光。
+    const direct = Object.entries(team?.attributes ?? {}).reduce((n, [a, v]) => n + weightFor(a) * v, 0);
     if (supportsOnly) return Math.max(0, direct);
     const { total } = computePetPanel(data, profile, trial, [factor]);
     const personal = priorities.reduce((n, a, i) => n + Math.max(0, (total[a] ?? 0) - (baseline[a] ?? 0)) / Math.max(1, baseline[a] ?? 0) / (i + 1), 0);
@@ -67,7 +67,7 @@ export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: 
       .map((f) => ({ factor: f, value: rank(f.id), rarity: f.rarity }))
       .sort((a, b) => b.value - a.value || b.rarity - a.rarity || a.factor.id.localeCompare(b.factor.id))[0]?.factor ?? null;
 
-  const innate = pick(profile.innate.flatMap((id) => index.has(id) ? [index.get(id)!] : []));
+  const innate = pick(profile.innate.flatMap((id) => index.has(id) && !index.get(id)!.unresolved ? [index.get(id)!] : []));
   build.innate = innate?.id ?? null;
   const families = new Set(innate ? [factorFamily(innate)] : []);
 

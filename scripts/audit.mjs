@@ -211,4 +211,5 @@ try {
 
   console.table(rows);
   console.log(`\n${rows.filter((r) => r.ok).length}/${rows.length} 项通过`);
+  if (rows.some(r => !r.ok)) process.exitCode = 1;
 } finally { await vite.close(); }
