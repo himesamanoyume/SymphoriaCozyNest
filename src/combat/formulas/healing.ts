@@ -43,7 +43,9 @@ export function immediateHeals(skill: string, action: string) {
 }
 
 /** 准备期假设已等到第一次周期治疗；不能在主控施放瞬间复用此假设。 */
-export function supportHealCount(skill: string) {
+export function supportHealCount(skill: string, waitForTick = true, extension?: string) {
+  if (skill === '11200201' && extension === 'lightHeavy') return 1;
   if (windows[skill]) return windows[skill].frames.length;
-  return ['10800222', '11200212', '11200213'].includes(skill) ? 1 : 0;
+  if (skill === '11200212') return 1;
+  return waitForTick && (skill === '10800222' || skill === '11200213') ? 1 : 0;
 }

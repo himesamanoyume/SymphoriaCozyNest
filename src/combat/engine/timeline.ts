@@ -65,7 +65,11 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const events = battle.dispatch({ kind: 'lowHp', actor });
     if (events.some(e => e.kind === 'shield' && e.skill === '1005')) gearShields.push({ row: 0, skill: '1005' });
   }
-  if (options.kill) battle.dispatch({ kind: 'kill', actor });
+  const heals: { row: number; skill: string; count: number; element?: number; state?: ReturnType<typeof current> }[] = [];
+  if (options.kill) {
+    const events = battle.dispatch({ kind: 'kill', actor });
+    for (const e of events) if (e.kind === 'heal' && e.skill) heals.push({ row: 0, skill: e.skill, count: 1 });
+  }
   if (program.bonuses.some(effect => effect.source.id === '1901100')) battle.uncertain.add('1901100:time');
   // 目标已处于破架势状态，不代表当前携带者亲自破坏了架势槽。
   if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'broken', actor });
@@ -143,8 +147,12 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (target && events.some(e => e.kind === 'shield' && e.skill === '1900780')) {
         gearShields.push({ row: row.parent + 1, skill: '1900780' });
       }
-      const heals = immediateHeals(skill, action);
-      for (let i = 0; i < heals; i++) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
+      if (events.length > 1) for (const e of events) if (e.kind === 'heal' && e.skill) {
+        heals.push({ row: row.parent + 1, skill: e.skill, count: 1, state: current() });
+      }
+      const count = immediateHeals(skill, action);
+      if (count) heals.push({ row: row.parent + 1, skill, count, state: current() });
+      for (let i = 0; i < count; i++) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
       // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。
       if ((skill === '11200213' && action === '星决技') || (skill === '10800222' && action === '星携技')) battle.uncertain.add(`${skill}:healTime`);
       if (row.shield === 'ultimate') battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
@@ -171,6 +179,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         }
         if (signal?.afterHit === hit) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
         if (!summon && component.type === 'normal' && healsAfterHit(component, hit)) {
+          const prior = heals[heals.length - 1];
+          if (prior?.row === row.parent + 1 && prior.skill === skill && prior.element === component.nativeElementId && prior.state === state) prior.count++;
+          else heals.push({ row: row.parent + 1, skill, element: component.nativeElementId, count: 1, state });
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });
         }
         if (component.nativeLabel?.startsWith('强化重击')) battle.dispatch({ kind: 'enhancedHeavy', ...contact });
@@ -212,7 +223,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     rows.push(parts);
   }
-  return { rows, final: current(), uncertain: [...battle.uncertain], gearShields };
+  return { rows, final: current(), uncertain: [...battle.uncertain], gearShields, heals };
 }
 
 export function timelineCache(options: TimelineOptions = {}, damageOnly = false) {
@@ -281,7 +292,9 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     // 批量评分只读命中快照。末击之后仍执行状态变化，但在展示请求前不构建末态面板。
     const end = timeline.final;
     let final: Snapshot | undefined;
-    return { rows, gearShields: timeline.gearShields, get final() {
+    return { rows, gearShields: timeline.gearShields, get heals() {
+      return timeline.heals.map(({ state, ...entry }) => ({ ...entry, snapshot: state && resolve(state) }));
+    }, get final() {
       if (!final) {
         const snapshot = resolve(end);
         final = distribution?.final(snapshot) ?? snapshot;

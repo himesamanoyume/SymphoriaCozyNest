@@ -18,6 +18,7 @@ export interface PartyShield {
 export interface PreparedGear {
   key: string;
   shields?: PartyShield[];
+  soulHeals?: { source: number; skill: string; step: number; level: number }[];
   active: ActiveBonus[];
   shared?: AxisSource;
   gained: string[];
@@ -40,6 +41,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
   let shared: AxisSource | undefined;
   // 局部重放也必须遵循真实出场顺序。全队盾每人各得一份，但只向到账时的在场者转发触发事件。
   let shields: PartyShield[] | undefined;
+  let soulHeals: PreparedGear['soulHeals'];
   const order = sources.some(gear => gear.some(s => s.id === '1900780'))
     ? new Set([...steps.map(s => s.member), ...sources.keys()]) : sources.keys();
   for (const member of order) {
@@ -84,7 +86,10 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
           (shields ??= []).push({ source: member, level: gear.find(s => s.id === '1900780')!.level,
             phase: target, active: recipient, step: index });
         }
-        const healCount = step.extension === 'lightHeavy' ? 1 : supportHealCount(skill);
+        if (events.length > 1) for (const e of events) if (e.kind === 'heal' && e.skill) {
+          (soulHeals ??= []).push({ source: member, skill: e.skill, step: steps.indexOf(step), level: gear.find(s => s.id === e.skill)!.level });
+        }
+        const healCount = supportHealCount(skill, plan.waitForHeal, step.extension);
         for (let heal = 0; heal < healCount; heal++) {
           battle.dispatch({ ...event, skill, kind: 'heal', target: actor });
         }
@@ -124,7 +129,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
   }
   const key = JSON.stringify([active.map(({ effect, count }) => [effect.status, effect.source.level, effect.source.label, count]),
     shared?.label, [...gained], [...uncertain], shields?.some(s => s.active === 'main') || false]);
-  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields };
+  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields, soulHeals };
 }
 
 /** 同一状态跨携带者暂取已触发的最高值，不按队伍顺序抢占，也不把不同条款相加成重复收益。 */

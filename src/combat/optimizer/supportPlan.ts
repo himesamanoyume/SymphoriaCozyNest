@@ -56,6 +56,7 @@ export interface SupportPlan {
   will?: import('../rules/will').WillSource;
   maple?: import('../rules/maple').MapleSource;
   leaveShield?: 'before' | 'after';
+  waitForHeal?: boolean;
   petPaid?: PetPayment;
   petPrior?: PriorTechnique;
   petSupply?: PriorSupply;

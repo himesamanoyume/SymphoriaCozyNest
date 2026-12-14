@@ -42,7 +42,7 @@ function define(program: EffectProgram, source: AxisSource) {
       const leave = source.id === '1900340';
       program.triggers.push({ id: `${source.id}:heal`, on: { actor: 'main', kind: 'cast',
         action: leave ? '星携技' : '星鸣技', target: leave ? 'leave' : undefined },
-        actions: [{ emit: { kind: 'heal', target: 'main' } }] });
+        actions: [{ emit: { kind: 'heal', skill: source.id, target: 'main' } }] });
     }
     return;
   }
@@ -74,7 +74,7 @@ function define(program: EffectProgram, source: AxisSource) {
       break;
     }
     case '1900880': {
-      triggers.push({ id: key, on: { kind: 'kill', actor: 'main' }, actions: [{ emit: { kind: 'heal', target: 'main' } }] });
+      triggers.push({ id: key, on: { kind: 'kill', actor: 'main' }, actions: [{ emit: { kind: 'heal', skill: source.id, target: 'main' } }] });
       break;
     }
     case '1005': case '1900780': {

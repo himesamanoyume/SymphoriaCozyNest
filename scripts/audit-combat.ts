@@ -143,7 +143,7 @@ const report = (label: string, ids: Set<string>, predicate: (id: string) => bool
 };
 console.log('数据版本', read('meta'), bundle.formulas?.source);
 console.log({ levels, references, mismatch: review.length, marks, fallback, unresolvedElements: bundle.formulas?.issues.length });
-console.log(`治疗条款 ${heals} 条，客户端同级公式与帧窗交叉核对 ${linkedHeals} 条，其他按正文预览`);
+console.log(`治疗条款 ${heals} 条，客户端同级公式与帧窗交叉核对 ${linkedHeals} 条，其他倍率按正文估算，非实际受疗次数`);
 console.log('命中次数依据（按等级和段计，contacts 与 ratio 属估算）', hitEvidence);
 report('条件词条进入事件引擎', new Set(affixes.filter(e => e.conditional).map(e => e.id)), id => AXIS_AFFIXES.has(id));
 report('四件套进入事件引擎', new Set([...sets.values()].filter(e => e.pieces === 4).map(e => e.id)), id => AXIS_SETS.has(id));

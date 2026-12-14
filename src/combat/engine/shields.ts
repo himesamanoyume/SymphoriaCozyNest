@@ -1,7 +1,5 @@
 import type { AxisResult } from '../../logic/axis';
-import type { TeamMemberState, TeamSolveInput } from '../../logic/teamSolve';
-import { computeStats, type StatsResult } from '../../logic/stats';
-import { heroDamageElements } from '../../logic/team';
+import type { PartyPanels } from './partyPanels';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { inheritedShield, shieldAmount, type ShieldKind } from '../rules/katalu';
 import { valuesFor } from '../rules/values';
@@ -18,23 +16,10 @@ interface ShieldReceipt {
 }
 
 /** 仅在选出准备分支后读取实际触发记录。理论盾量不进伤害面板，不能跨来源相加成剩余护盾。 */
-export function shieldReport(input: Pick<TeamSolveInput, 'mainIndex' | 'data' | 'heroSkills' | 'soulData'>,
-  team: TeamMemberState[], plan: SupportPlan | undefined, axis: AxisResult, stats: StatsResult) {
+export function shieldReport({ panel, party, team, main, stats }: PartyPanels, plan: SupportPlan | undefined, axis: AxisResult) {
   const receipts: ShieldReceipt[] = [];
-  const main = input.mainIndex;
   if (!axis.rows.length || (!axis.gearShields?.length && !stats.preparedGear?.shields?.length
     && !team.some(m => m.heroId === '108005'))) return receipts;
-  const panels = new Map([[main, stats]]);
-  function panel(member: number) {
-    const known = panels.get(member);
-    if (known) return known;
-    const carrier = team[member], hero = input.data.heroes.find(h => h.id === carrier.heroId)!;
-    const result = computeStats(input.data, hero, { ...carrier, favorability: 1 }, [], input.soulData,
-      heroDamageElements(input.heroSkills[carrier.heroId]), { eventAxis: true });
-    panels.set(member, result);
-    return result;
-  }
-  const party = team.flatMap((m, i) => m.heroId ? [i] : []);
   function fromHealth(source: number, active: number, row: number, kind: '1900780' | '1005', level: number, detail: string) {
     const ratio = valuesFor(kind, level)[kind === '1005' ? 2 : 0];
     const hp = panel(source).totals['5'];

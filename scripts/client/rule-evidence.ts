@@ -69,7 +69,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       const heals = skill?.heal.filter(h => h.sourceText.includes(clause)) ?? [];
       if (heals.length) {
         if (heals.every(h => h.evidence)) return record('交叉核对', '治疗倍率、基准及窗口；生效顺序仍按估算', heals.map(h => h.key));
-        return record('待确认', '正文治疗，缺完整同级帧窗证据', heals.map(h => h.key));
+        return record('待确认', '按正文与实际动作估算治疗；首跳假设可关闭，缺完整同级帧窗证据', [...heals.map(h => h.key), 'healingReport']);
       }
       if (rows.some(d => d.mark)) return record('操作假设', '动作前置及同次施放各属性费用受限，按实付结算；固定费用不足不扣部分', links);
       if (['10100313', '10200113'].includes(id) && clause.includes('至多获得3枚')) return record('操作假设', '支援按全中上限估算并对照0至3枚；编辑轴只在完整动作末段建议产印', ['cappedUltimate']);

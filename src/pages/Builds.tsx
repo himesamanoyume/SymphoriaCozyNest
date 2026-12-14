@@ -549,7 +549,7 @@ export default function Builds() {
 
   const mainPet = team[active];
   const mainPetSkill = mainPet.pet ? petMap[mainPet.pet] : undefined;
-  const { technique, energy, shields } = evaluation;
+  const { technique, energy, shields, healing } = evaluation;
   const techniqueTitle = `${mainPetSkill?.name} · ${technique.parts[0]?.component.name}`;
 
   const petDamageDeltas = team.map((m, mi) => {
@@ -1044,6 +1044,12 @@ export default function Builds() {
           {axisResult && axisEntries.length > 0 && (
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技，明确逐枚计伤的特技按全部命中估算。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
+              {healing.length > 0 && <p className="muted"><Term tip={healing.map(h => {
+                const timing = h.row ? `编辑轴第 ${h.row} 行` : '准备期或轴首';
+                const targets = h.recipients.map(r => `${heroName(team[r.member].heroId)} ${r.unit}`).join('、');
+                const period = h.ticks ? `（完整周期 ${h.ticks} 次，准备期只按首跳）` : '';
+                return `${timing} · ${heroName(team[h.source].heroId)} · ${h.label} Lv${h.level}，${h.basis} × ${h.ratio}%，单次：${targets}，共 ${h.count} 次${period}。`;
+              }).join('\n')}>角色与装备治疗</Term>：预计触发 {healing.reduce((n, h) => n + h.count, 0)} 次，按来源治疗加成估算，不计受疗加成、溢出和伤害。</p>}
               {shields.length > 0 && <p className="muted"><Term tip={shields.map(s => {
                 const timing = s.row ? `编辑轴第 ${s.row} 行` : '准备期或轴首';
                 const targets = s.targets.map(i => heroName(team[i].heroId)).join('、');

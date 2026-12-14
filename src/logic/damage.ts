@@ -496,9 +496,11 @@ export function computeDamage(
 /** 治疗量：基础值 × 倍率 × (1 + 治疗加成) */
 export function computeHeal(
   component: HealComponent,
-  totals: Record<string, number>
+  totals: Record<string, number>,
+  /** 药草大丰收按每人的生命上限，治疗加成仍归施放者。 */
+  basisPanel = totals,
 ): number {
-  const base = basisValue(totals, component.basis);
+  const base = basisValue(basisPanel, component.basis);
   const bonus = 1 + (totals[ATTR_IDS.healBonus] || 0) / 1e4;
   return Math.round((base * component.ratio * bonus) / 100);
 }

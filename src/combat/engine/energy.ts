@@ -102,8 +102,13 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     }
     for (const seed of step.seeds ?? []) if (seed.energy) party(0, skill, seed.energy, `拾取${seed.picked}颗${seed.item}`);
     if (skill === '11200213' && actor.grade >= 6 && step.paid.length) party(0, skill, 8, '艾妮丝六定弦星决超限');
-    if (skill === '10800312' || skill === '11200213') for (const target of accounts) target.uncertain.add('队友周期恢复时点');
-    if (skill === '10800222' && actor.grade >= 2) uncertain.add('活力之灵首次治疗时点及当时主控归属');
+    if (skill === '10800312' || (skill === '11200213' && plan?.waitForHeal !== false)) {
+      for (const target of accounts) target.uncertain.add(skill === '11200213' ? '艾妮丝星决每次获治疗全队恢复1点，首次治疗时点与次数待确认' : '队友周期恢复时点');
+    }
+    if (skill === '10800222' && actor.grade >= 2 && plan?.waitForHeal !== false) {
+      uncertain.add('活力之灵首次治疗时点及当时主控归属，受疗主控可能恢复5点');
+      if (actor.grade >= 4) a.uncertain.add('活力之灵每次治疗自身额外恢复1点，首次治疗时点未确认');
+    }
   }
   const sequence = castSequence(ledger.rows.map(r => r.component));
   const entries: ConfiguredRecovery[] = [];

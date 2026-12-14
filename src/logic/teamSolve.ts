@@ -481,7 +481,7 @@ export function collectTeamContext(
         continue;
       }
       // 不允许另一招式的消费或主控的消费替本技能解锁效果。
-      const desc = planned ? supportSkillText(s.id ?? '', raw, !!payment, plans[mi]) : raw;
+      const desc = planned ? supportSkillText(s.id ?? '', raw, !!payment, plans[mi], support.waitForHeal) : raw;
       if (!desc) continue;
       // 璐璐卡的占位副本与具名天赋只差上限；其他占位技能只在原文完全一致时去重。
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
@@ -699,6 +699,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     const supply = { mark: Object.values(allies).some(n => n > 0), thunder: allies['雷'] > 0, ailment: priorSkills.some(id => petAilmentIds.has(id)) };
     for (const plan of plans) {
       if (policy.leaveShield) plan.leaveShield = policy.leaveShield;
+      if (policy.waitForHeal === false) plan.waitForHeal = false;
       if (prior) plan.petPrior = prior;
       if (main.pet && (supply.mark || supply.ailment)) plan.petSupply = supply;
     }

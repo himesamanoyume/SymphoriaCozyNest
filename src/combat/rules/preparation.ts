@@ -16,6 +16,8 @@ export interface PreparationPolicy {
   inheritCombo?: boolean;
   /** 仅离线对照：离场星携的全队护盾在交接前还是交接后到账。默认按施放后由接手者在场。 */
   leaveShield?: 'before' | 'after';
+  /** 仅离线对照。默认准备期等待首次周期治疗，不代表主控轴施放帧已治疗。 */
+  waitForHeal?: boolean;
 }
 export interface SeedReceipt {
   item: '灵木之种' | '蝶生之种';
@@ -220,8 +222,10 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.skill === '19900812' && previous?.skill === '19900813') notes.push('枫糖先星决获得喵喵连击，再施放星鸣第一段。');
     if (step.extension === 'mapleFollow') notes.push('枫糖在10秒内接星鸣第二段。');
     if (step.extension === 'thorns') notes.push(`米砂${previous?.skill === '10700212' ? '星鸣' : '星决'}后接一次重击，命中施加一层荆棘，按24秒内未过期估算。`);
-    if (step.skill === '10800222') notes.push('璐璐卡离场后，按主控在活力之灵范围内等到首次治疗估算，不预付后续跳数。');
-    if (step.skill === '11200213') notes.push('艾妮丝星决后，按主控等到首次周期治疗估算，不预付后续跳数。');
+    if (step.skill === '10800222') notes.push(plan.waitForHeal === false ? '璐璐卡离场后不等待活力之灵治疗。'
+      : '璐璐卡离场后，按主控在活力之灵范围内等到首次治疗估算，不预付后续跳数。');
+    if (step.skill === '11200213') notes.push(plan.waitForHeal === false ? '艾妮丝星决后不等待周期治疗。'
+      : '艾妮丝星决后，按主控等到首次周期治疗估算，不预付后续跳数。');
     if (step.extension === 'lightHeavy') notes.push('艾妮丝星鸣后长按派生重击第二型，命中施加光易伤。');
     if (step.charge === 1) {
       const name = step.skill === '10100312' ? '寒悠悠' : step.skill === '10800212' ? '璐璐卡' : '末音';
