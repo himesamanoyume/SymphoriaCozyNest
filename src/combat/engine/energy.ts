@@ -71,6 +71,9 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       else record(line, effect, valuesFor(effect, main.soul.star)[0], '施放含治疗效果的技能');
       healSoulUsed = true;
     }
+    if (main.heroId === '109001' && main.grade >= 2 && d.type === 'overload' && !summon) {
+      record(line, '10900161', 3 * d.hits, '二定弦超限伤害命中');
+    }
     if (row.signal?.kind === 'ignite') record(line, '10800161', 3, '获得炽腾');
     if (row.signal?.kind === 'bond' && main.grade >= 4) uncertain.add('与君结缘每秒恢复3点，持续时点未知');
     if (!summon && d.type === 'normal') {

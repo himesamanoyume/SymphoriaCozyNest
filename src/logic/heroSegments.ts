@@ -614,6 +614,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       child.hits = count;
       child.hitEvidence = 'contacts';
     }
+    if (parsed.id === '10900101' && child.category === '普攻') child.castGroup = owner;
     if (parsed.id === '10101001' && child.category === '普攻') {
       const enhanced = bondedChain.includes(el);
       child.castGroup = `${owner}:${enhanced ? '结缘' : '普通'}`;
@@ -746,6 +747,15 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         return;
       }
     }
+    if (parsed.id === '10900101' && text.category === '普攻') {
+      // 末音五段各自有风、雷两条轨道。原生名称的 hit 编号并非完整窗口数。
+      const block = candidates.filter(i => children[i].hitEvidence === 'contacts');
+      const sum = block.reduce((n, i) => n + children[i].ratio * children[i].hits, 0);
+      if (Math.abs(sum - text.ratio) > 0.501) throw Error(`末音普攻${text.element}轨道与正文不符 Lv${parsed.level}`);
+      block.forEach(i => used.add(i));
+      groups.set(row, block);
+      return;
+    }
     if (parsed.id === '10101021' && text.tag === '完美招架') {
       candidates.sort((a, b) => Number(children[a].nativeElementId === 101010175) - Number(children[b].nativeElementId === 101010175));
     }
@@ -853,6 +863,26 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     if (at < 0) out.push(child);
     else out.splice(at, 0, child);
   });
+  if (parsed.id === '10900101') {
+    // 旧风合计键仍可单独回放。新轴按五段分组，相邻的雷风轨道共用施放边界。
+    const order = [109001081, 109001306, 109001018, 109001137, 109001280, 109001134,
+      109001021, 109001135, 109001328, 109001313, 109001285, 109001117];
+    const basic = out.filter(d => d.block === '10900101:0' || d.block === '10900101:1');
+    const rank = (d: DamageComponent) => order.indexOf(d.nativeElementId!);
+    basic.sort((a, b) => rank(a) - rank(b));
+    for (const d of basic) {
+      const stage = Number(d.nativeSkillId!.slice(-2));
+      d.name = `普攻 第${cn(stage)}段 · ${d.element} ${d.hits}击`;
+      if (stage === 4 && d.element === '雷') d.name += d.nativeElementId === 109001135 ? '（起跳）' : '（转圈）';
+      d.label = `${d.name} · ${d.ratio}% ×${d.hits}`;
+    }
+    let next = 0;
+    for (const [i, d] of out.entries()) if (basic.includes(d)) out[i] = basic[next++];
+  }
+  if (parsed.id === '10900121') {
+    const chase = out.find(d => d.key === '10900121:1');
+    if (chase) Object.assign(chase, { name: '入场派生追击', tag: '追击', label: `入场派生追击 · ${chase.ratio}%` });
+  }
   // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
   return out.map(row => {
     if (row.hitEvidence === 'contacts') row.sourceText += ' · 按动作接触窗口全部命中估算；无帧窗的配套元素暂计一次，组序非逐击实测。';

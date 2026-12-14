@@ -104,6 +104,23 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         if (grade >= 4) grant({ kind: 'finishHit', skill: '10800101', action: '重击' }, { attributes: { 29: 2000 } }, 24);
         if (grade >= 6) grant({ kind: 'ignite' }, { attributes: { 1229: 400 } }, 24, 3);
         break;
+      case '10900161': {
+        // 「最终」是否独立乘区尚待实测，保留既有通用超限加算估计，不重复走静态正文。
+        grant({ kind: 'enter' }, { overloadDamage: 20 });
+        if (grade >= 1) grant({ kind: 'enter' }, { attributes: { 58: 2500 } });
+        if (grade >= 2) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 1229: 2000 } }, 15);
+        if (grade >= 4) {
+          grant({ kind: 'spend', element: '雷' }, { attributes: { 58: 2000 } }, 10);
+          grant({ kind: 'spend', element: '风' }, { attributes: { 53: 2000 } }, 10);
+        }
+        if (grade >= 6) {
+          grant({ kind: 'spend', element: '雷' }, { attributes: { 231: 2000 } }, 12);
+          const status = grant({ kind: 'radiance' }, { attributes: { 1229: 1000 } }, 8, 3);
+          program.triggers.push({ id: `${id}:reset`, on: { kind: 'cast', actor: 'main', skill: '10900113', action: '星决技' },
+            actions: [{ remove: status }] });
+        }
+        break;
+      }
       case '10900261':
         grant({ kind: 'finishHit', skill: '10900212', action: '星鸣技' }, { attributes: { 1001: 2000 } }, 16);
         if (grade >= 1) grant({ kind: 'enter' }, { attributes: { 7: 1000 }, only: '重击' });
@@ -149,4 +166,4 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
 }
 
 /** 已由事件接管的自身效果不能再由预览文本预付。 */
-export const dynamicSelfSkills = new Set(['10100361', '10100861', '10101061', '10300261', '10700161', '10800113', '10800161', '10800313', '10800361', '10900261']);
+export const dynamicSelfSkills = new Set(['10100361', '10100861', '10101061', '10300261', '10700161', '10800113', '10800161', '10800313', '10800361', '10900161', '10900261']);

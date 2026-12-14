@@ -140,7 +140,41 @@ const courage: RuleFactory = (_, casts) => {
   };
 };
 
-const rules: Record<string, RuleFactory> = { '108001': ignite, '101010': bond, '109002': courage };
+const radiance: RuleFactory = (_, casts) => {
+  let active = false, follow = '', payment = '', paidCast = -1;
+  return {
+    before(action) {
+      const d = action.row.component, step = casts[action.parent], kind = actionOf(d);
+      const skill = d.key.split(':')[0];
+      if (d.mark) {
+        if (skill !== '10900113' && (!active || payment !== skill || paidCast === step.cast)) {
+          action.blocked = '需要璀璨及对应的追击、普攻第四段或完美招架命中，每次限一次';
+        }
+        return;
+      }
+      if (d.markParent || d.secondary || step.summon) return;
+      if (step.start) payment = '';
+      if (kind === '追击') {
+        if (follow !== skill) { action.blocked = '未紧接对应的星鸣或星携入场动作'; return; }
+        payment = skill;
+      }
+      follow = kind === '星鸣技' || kind === '星携技' ? skill : '';
+      if (kind === '追击' || kind === '极限反击') {
+        active = true;
+        action.signal = { kind: 'radiance', afterHit: d.hits };
+        action.note = '命中后获得璀璨，按8秒内未过期估算。';
+      }
+      if (kind === '完美招架' || d.nativeSkillId === '10900104') payment = skill;
+      if (d.nativeElementId === 109001117) addMark(action, '雷', 1);
+    },
+    after(action, receipt) {
+      const d = action.row.component;
+      if (d.mark && d.mark.skillId !== '10900113' && receipt.paid['雷']) paidCast = casts[action.parent].cast;
+    },
+  };
+};
+
+const rules: Record<string, RuleFactory> = { '108001': ignite, '101010': bond, '109002': courage, '109001': radiance };
 export function createFormRule(hero: string, grade: number, entries: readonly AxisEntry[]): FormRule | undefined {
   return rules[hero]?.(grade, castSequence(entries.map(e => e.component)));
 }

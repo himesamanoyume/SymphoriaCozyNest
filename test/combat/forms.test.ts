@@ -50,6 +50,42 @@ it('普攻第五段后的火印记实付才给炽腾，派生后的再付款不�
   expect(repeated.axisResult.paid).toEqual({ 火: 1 });
 });
 
+it('末音五段普攻按风雷动作窗逐级对齐，双元素共用五次施放，末段只产一次雷', () => {
+  for (let level = 1; level <= 12; level++) {
+    const skill = compileSkills('109001', heroes['109001'], { '10900101': level }, bundle, 0)[0];
+    const basic = skill.damage.filter(d => d.block === '10900101:0' || d.block === '10900101:1');
+    expect(basic.map(d => d.hits)).toEqual([1, 1, 3, 1, 5, 4, 3, 1, 3, 3, 2, 5]);
+    for (const key of ['10900101:0', '10900101:1']) {
+      const actual = basic.filter(d => d.block === key).reduce((n, d) => n + d.ratio * d.hits, 0);
+      expect(Math.abs(actual - skill.damage.find(d => d.key === key)!.ratio)).toBeLessThanOrEqual(0.501);
+    }
+    const axis = basic.map(component => ({ component, consume: {}, produce: {} }));
+    expect(axisFacts(axis).casts).toBe(5);
+    expect(mainLedger(axis, {}, '109001', 0).gained).toEqual({ 雷: 1 });
+  }
+});
+
+it('末音璀璨必须来自反击或对应追击，实付才恢复蓄能并加对应属性，星决仅清空六定弦', () => {
+  const { run, row, group } = setup('109001', 6);
+  const chase = group('12:1')[0], mark = row('12:mark:雷');
+  expect(run([chase, mark]).axisResult.rows.every(r => r.blocked)).toBe(true);
+  const opening = group('12:0');
+  opening[0].produce = { 雷: 3 };
+  const result = run([...opening, chase, mark, mark, row('01:seg:1'), row('01:mark:雷'), ...group('13:0')]);
+  expect(result.axisResult.paid).toEqual({ 雷: 2 });
+  expect(result.energy.knownRecovery).toBe(6);
+  const rows = result.axisResult.rows;
+  expect(rows[3].snapshot!.panel['1229']).toBe(1000);
+  expect(rows[4].blocked).toBeTruthy();
+  expect(rows[5].snapshot!.panel['1229']).toBe(3000);
+  expect(rows[5].snapshot!.panel['58'] - rows[3].snapshot!.panel['58']).toBe(2000);
+  expect(rows[7].snapshot!.panel['1229']).toBe(2000);
+  expect(result.axisResult.final!.mods.overloadDamage).toBe(20);
+  const entry = run([...group('21:0'), row('21:1')]);
+  expect(entry.axisResult.rows.at(-1)?.signal?.kind).toBe('radiance');
+  expect(run([...group('21:0'), chase]).axisResult.rows.at(-1)?.blocked).toBeTruthy();
+});
+
 it('夏儿星鸣末段后加攻，勇毅消耗一次，不因投枪分组或目标数重复恢复', () => {
   const { run, group, row } = setup('109002', 4);
   const echo = group('12:0'), spear = group('01:3');
