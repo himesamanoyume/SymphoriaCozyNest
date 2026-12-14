@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   detectComputeBackend,
   resetComputeBackendForTest,
@@ -7,6 +7,7 @@ import {
 } from "../src/logic/computeBackend";
 import {
   DamageBatcher,
+  WebGl2BatchRunner,
   expectedDamageCpu,
   expectedFromDmg,
   packPanel,
@@ -121,6 +122,15 @@ function sampleRequests(): DamageRequest[] {
 describe("批量伤害与 computeDamage 对拍", () => {
   const requests = sampleRequests();
 
+  it('7.4% 暴击率的半整数期望在逐段与批量路径都进位', () => {
+    const component = { ...requests[0].component, hits: 1, ratio: 100 };
+    const panel = { 1: 1750, 7: 740, 8: 20000 };
+    const target = { ...DEFAULT_TARGET, defense: 0 };
+    expect(computeDamage(component, panel, 100, target).expected).toBe(1880);
+    expect(expectedDamageCpu([{ component, panel, heroLevel: 100, target, mods: {} }])).toEqual([1880]);
+    expect(expectedFromDmg(component, panel, 1750)).toBe(1880);
+  });
+
   it("CPU 批量与逐条 computeDamage 完全一致", () => {
     const batch = expectedDamageCpu(requests);
     for (let i = 0; i < requests.length; i++) {
@@ -162,6 +172,25 @@ describe("批量伤害与 computeDamage 对拍", () => {
     expect(values).toEqual(expectedDamageCpu(requests));
     expect(batcher.report().fallbacks.length).toBeGreaterThan(0);
     batcher.dispose();
+  });
+
+  it.each([[NaN, 0], [0, 0], [100, NaN], [1, 0], [100]])('异常读回 %s 时整批重算，后续批次不再使用异常后端', async (...raw) => {
+    resetComputeBackendForTest();
+    const init = vi.spyOn(WebGl2BatchRunner.prototype, 'init').mockImplementation(() => {});
+    const run = vi.spyOn(WebGl2BatchRunner.prototype, 'run').mockReturnValue(new Float32Array(raw));
+    const batch = await DamageBatcher.create('webgl2', { calibrate: false, minGpuPanels: 1 });
+    try {
+      const sample = requests.slice(0, 1);
+      expect(await batch.evaluate(sample)).toEqual(expectedDamageCpu(sample));
+      expect(await batch.evaluate(sample)).toEqual(expectedDamageCpu(sample));
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(batch.report()).toMatchObject({ backend: 'cpu', gpuPanels: 0, cpuPanels: 2 });
+      expect(batch.report().fallbacks).toHaveLength(1);
+    } finally {
+      batch.dispose();
+      run.mockRestore();
+      init.mockRestore();
+    }
   });
 
   // 需要真实 GPU 的对拍：Node 里没有 OffscreenCanvas，直接跳过（不引入 CI 失败）。

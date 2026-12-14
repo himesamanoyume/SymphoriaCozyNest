@@ -221,6 +221,13 @@ export interface DamageScalars {
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+/** 暴击率和暴伤都是基点。一次换算避免连续除两次 100 在半整数处造成跨后端分歧。 */
+export function critInfo(component: DamageComponent, panel: Record<string, number>) {
+  if (component.type === 'true' || !component.canCrit) return { chance: 0, mul: 1 };
+  if (component.type === 'overload') return { chance: clamp01((panel[ATTR_IDS.overloadCritRate] || 0) / 1e4), mul: 2 };
+  return { chance: clamp01((panel[ATTR_IDS.critRate] || 0) / 1e4), mul: Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4) };
+}
 /** 单段取整：四舍六入五取偶（与 GPU 的 roundEven 对齐） */
 export const roundHalfUp = (v: number) => {
   const f = Math.floor(v);
@@ -249,9 +256,7 @@ export function damageScalars(
   // 单段基础伤害（先乘倍率，不除段数）
   const perHitBase = (base * component.ratio) / 100;
 
-  // 暴击
-  const critRate = clamp01((totals[ATTR_IDS.critRate] || 0) / 100 / 100);
-  const critMultiplier = Math.max(1, (totals[ATTR_IDS.critDmg] || 0) / 100 / 100);
+  const { chance: critChance, mul: critMul } = critInfo(component, totals);
 
   // 穿透与防御
   const penPct = clamp01((totals[ATTR_IDS.penPct] || 0) / 1e4);
@@ -312,8 +317,6 @@ export function damageScalars(
 
   let dmg = perHitBase;
   let strengthMode: "normal" | "overload" | "true" = "normal";
-  let critChance = 0;
-  let critMul = 1;
 
   if (component.type === "true") {
     // 真实伤害：不吃防御/属性/通用增伤，但吃常规强度
@@ -331,13 +334,8 @@ export function damageScalars(
     if (component.type === "overload") {
       strengthMode = "overload";
       dmg *= overloadStrength;
-      // 超限伤害固定 2.0 倍起步，用超限会心率（不吃暴击率/暴击伤害）
-      critChance = component.canCrit ? clamp01((totals[ATTR_IDS.overloadCritRate] || 0) / 1e4) : 0;
-      critMul = component.canCrit ? 2 : 1;
     } else {
       dmg *= normalStrength;
-      critChance = component.canCrit ? critRate : 0;
-      critMul = component.canCrit ? critMultiplier : 1;
     }
 
     dmg *= levelSuppression;

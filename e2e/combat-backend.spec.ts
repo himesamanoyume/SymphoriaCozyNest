@@ -1,0 +1,52 @@
+import { expect, test } from '@playwright/test';
+import type { DamageRequest } from '../src/logic/damageBatch';
+
+// 用浏览器实际创建着色器，关闭速度校准和抽样回退，避免测到 CPU 对 CPU。
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(`${backend} 批量与逐段 CPU 对拍，破架势整批安全回退`, async ({ page }) => {
+    await page.goto('/builds');
+    const result = await page.evaluate(async backend => {
+      const batchPath = '/src/logic/damageBatch.ts', damagePath = '/src/logic/damage.ts', probePath = '/src/logic/computeBackend.ts';
+      const { DamageBatcher }: typeof import('../src/logic/damageBatch') = await import(batchPath);
+      const { DEFAULT_TARGET, computeDamage }: typeof import('../src/logic/damage') = await import(damagePath);
+      const { detectComputeBackend, detectedGpuAdapter }: typeof import('../src/logic/computeBackend') = await import(probePath);
+      const status = await detectComputeBackend();
+      const gl = new OffscreenCanvas(1, 1).getContext('webgl2');
+      const renderer = gl?.getExtension('WEBGL_debug_renderer_info');
+      const device = backend === 'webgl2' ? (renderer && gl?.getParameter(renderer.UNMASKED_RENDERER_WEBGL))
+        : (detectedGpuAdapter() as { info?: { description?: string } } | null)?.info?.description;
+      const available = backend === 'webgl2' ? gl?.getExtension('EXT_color_buffer_float') : status.backend === 'webgpu';
+      if (!available) return { skip: backend === 'webgl2' ? '缺少浮点画布' : status.webgpu };
+      const batch = await DamageBatcher.create(backend, { calibrate: false, verify: false, minGpuPanels: 1 });
+      try {
+        const requests = Array.from({ length: 2049 }, (_, i): DamageRequest => ({
+          component: { key: `${i}`, name: '对拍', label: '对拍', sourceText: '', basis: (['ATK', 'DEF', 'MAXHP'] as const)[i % 3],
+            type: (['normal', 'overload', 'true', 'normal'] as const)[i % 4], element: i % 2 ? '木' : '风/木',
+            category: i % 5 ? '重击' : '星决技', hits: i % 7 + 1, canCrit: i % 11 !== 0, ratio: [31.5, 40, 168, 10.5, 99.99][i % 5] },
+          panel: { 1: 1000 + i / 3, 3: 700 + i, 5: 2345.75, 7: 5500 + i, 8: 16500 + i, 21: 1100, 29: 1120, 53: 1250,
+            55: 1080, 107: 90, 127: 1500, 133: 250, 229: 550 + i / 8, 231: 2700 + i },
+          target: { ...DEFAULT_TARGET, level: 95, defense: i % 401, advantage: i % 4 - 1, resistance: 130, elementResistance: 511 },
+          heroLevel: 70 + i % 31,
+          mods: { vulnerability: 25, vulnerabilityElement: { 木: 10, 风: 6 }, overloadDamage: 18, overloadElement: { 木: 4 }, allElement: 25 },
+        }));
+        const cpu = (r: DamageRequest) => computeDamage(r.component, r.panel, r.heroLevel, r.target, r.mods).expected;
+        // 1750 × (1 + 7.4%) = 1879.5；必须与逐段结果一起进位到 1880。
+        requests[0] = { component: { ...requests[0].component, ratio: 100, canCrit: true }, panel: { 1: 1750, 7: 740, 8: 20000 },
+          target: { ...DEFAULT_TARGET, defense: 0 }, heroLevel: 100, mods: {} };
+        const values = await batch.evaluate(requests);
+        const mismatches = values.flatMap((value, index) => value === cpu(requests[index]) ? [] : [{ index, value, cpu: cpu(requests[index]) }]);
+        const broken = requests.slice(0, 4).map(r => ({ ...r, target: { ...r.target, broken: true }, mods: { ...r.mods, breakDamage: 20, breakNonOverload: 40 } }));
+        const safe = await batch.evaluate(broken);
+        return { device, report: batch.report(), mismatches: mismatches.slice(0, 5), count: values.length, safe, expected: broken.map(cpu) };
+      } finally { batch.dispose(); }
+    }, backend);
+    test.skip(!!result.skip, result.skip);
+    console.log(backend, result.device, result.report?.gpuPanels, result.report?.fallbacks);
+    expect(result.report?.backend).toBe(backend);
+    expect(result.count).toBe(2049);
+    expect(result.report?.gpuPanels).toBe(2049);
+    expect(result.mismatches).toEqual([]);
+    expect(result.report?.cpuPanels).toBe(4);
+    expect(result.safe).toEqual(result.expected);
+  });
+}

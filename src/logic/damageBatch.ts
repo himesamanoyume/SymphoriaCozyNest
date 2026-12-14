@@ -13,6 +13,7 @@ import {
   CATEGORY_ATTR,
   ELEMENT_ATTR,
   basisValue,
+  critInfo,
   damageScalars,
   roundHalfUp,
   type TargetProfile,
@@ -54,19 +55,7 @@ export interface DamageBatchReport {
   fallbacks: BackendFallback[];
 }
 
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-
-/** 暴击参数：与 computeDamage 一致（超限固定 2 倍、true 伤害不暴击）。 */
-export function critInfo(component: DamageComponent, panel: Record<string, number>): { chance: number; mul: number } {
-  if (component.type === "true" || !component.canCrit) return { chance: 0, mul: 1 };
-  if (component.type === "overload") {
-    return { chance: clamp01((panel[ATTR_IDS.overloadCritRate] || 0) / 1e4), mul: 2 };
-  }
-  return {
-    chance: clamp01((panel[ATTR_IDS.critRate] || 0) / 1e4),
-    mul: Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4),
-  };
-}
+export { critInfo };
 
 /** 把「取整前的单段伤害」收尾成 computeDamage().expected。 */
 export function expectedFromDmg(component: DamageComponent, panel: Record<string, number>, dmg: number): number {
@@ -740,6 +729,14 @@ export class DamageBatcher {
     let raw: Float32Array | null;
     try {
       raw = this.backend === "webgpu" ? await this.gpu!.run(requests) : this.gl2!.run(requests);
+      // 无效读回不能让 NaN 绕过相对误差判断，更不能将空白结果送入配装排名。
+      if (raw.length !== requests.length * 2) throw Error('伤害读回长度不符');
+      for (let i = 0; i < requests.length; i++) {
+        const value = raw[2 * i], flag = raw[2 * i + 1];
+        if (!Number.isFinite(value) || value < (requests[i].component.type === 'true' ? 0 : 1) || (flag !== 0 && flag !== 1)) {
+          throw Error(`伤害读回异常 #${i}`);
+        }
+      }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       noteBackendFallback(`${this.backend}.run`, reason);
@@ -768,7 +765,6 @@ export class DamageBatcher {
         this.cpuPanels += requests.length;
         return cpuValues;
       }
-      this.calibration.accepted = true;
       // 校准批的 CPU 结果正好用于对拍
       const out = this.assemble(requests, raw);
       if (!this.sameValues(out, cpuValues)) {
@@ -778,6 +774,7 @@ export class DamageBatcher {
         this.cpuPanels += requests.length;
         return cpuValues;
       }
+      this.calibration.accepted = true;
       this.gpuBatches += 1;
       this.gpuPanels += requests.length;
       this.gpuMs += gpuElapsed;
@@ -801,6 +798,7 @@ export class DamageBatcher {
       }
       if (bad >= 0) {
         noteBackendFallback(`${this.backend}.verify`, `抽样 #${bad} 与 CPU 超差`);
+        this.backend = 'cpu';
         this.cpuBatches += 1;
         this.cpuPanels += requests.length;
         return expectedDamageCpu(requests);
