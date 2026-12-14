@@ -51,6 +51,8 @@ export interface DamageComponent {
   castOnly?: boolean;
   /** 枫糖连击：按普攻所选档和二定弦的独立子动作取值。 */
   combo?: { hit: DamageComponent; burst?: DamageComponent };
+  /** 命中即消费的附加段；与「可消耗」不同。 */
+  mandatoryMark?: DamageComponent;
   /** 元素行改挂正文键后仍可读取旧版 seg 键，不额外创建可选行。 */
   legacyKey?: string;
   hitEvidence?: 'windows' | 'contacts' | 'label' | 'ratio' | 'description';
@@ -252,6 +254,17 @@ export function parseSkill(
       sourceText,
     });
     idx++;
+  }
+
+  // 诺诺只写「总伤害…%」，只能结合对应蓄力子技能的公式确认基准，不能全局默认攻击力。
+  if (skill.id === '19900301') {
+    const stages: DamageComponent[] = [];
+    for (const match of desc.matchAll(/蓄力段数达到([一二三])段时，造成总伤害([\d.]+)%的地属性伤害/g)) {
+      const stage = '一二三'.indexOf(match[1]) + 1, name = `重击 · 第${match[1]}段蓄力`;
+      stages.push({ key: `19900301:charge:${stage}`, name, label: `${name} · ${match[2]}%`, ratio: Number(match[2]),
+        basis: 'ATK', hits: 1, element: '地', type: 'normal', category: '重击', tag: '重击', canCrit: true, sourceText: match[0] });
+    }
+    if (stages.length === 3) damage.splice(1, 0, ...stages);
   }
 
   HEAL_RE.lastIndex = 0;

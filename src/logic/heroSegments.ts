@@ -428,6 +428,7 @@ export function buildSegments(
   }
   // 只调展示顺序，不移动 seg 键。芃芃前两组同倍率交替命中，最后才是终结段。
   if (skillId === '10100301') attacks.sort(compareSegments);
+  if (skillId === '19900301') attacks.sort((a, b) => actionRank(a.action) - actionRank(b.action) || a.owner.localeCompare(b.owner) || compareSegments(a, b));
   if (skillId === '10100713') attacks.sort((a, b) => Number(a.el === 101007120) - Number(b.el === 101007120));
   if (skillId === '10900121') attacks.sort((a, b) => a.owner.localeCompare(b.owner) || a.el - b.el);
   return scoreNames(attacks, parsed.description);
@@ -614,7 +615,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       child.hits = count;
       child.hitEvidence = 'contacts';
     }
-    if (['10900101', '19900801'].includes(parsed.id) && child.category === '普攻') child.castGroup = owner;
+    if (['10900101', '19900801', '10800501', '19900301'].includes(parsed.id) && child.category === '普攻') child.castGroup = owner;
     if (parsed.id === '10101001' && child.category === '普攻') {
       const enhanced = bondedChain.includes(el);
       child.castGroup = `${owner}:${enhanced ? '结缘' : '普通'}`;
@@ -656,6 +657,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     }
     if (parsed.id === '10101001' && text.category === '普攻') {
       return child.category === '普攻' && (text.key === '10101001:1') === bondedChain.includes(child.nativeElementId!);
+    }
+    if (parsed.id === '19900313' && child.nativeElementId === 199003424) return false;
+    if (parsed.id === '19900301' && text.category === '重击') {
+      return child.nativeSkillId === `1990034${text.key.slice(-1)}` && child.nativeElementId !== 199003152;
     }
     if (parsed.id === '10800113' && child.nativeElementId !== 108001029 && child.nativeElementId !== 108001246) return false;
     if (parsed.id === '10800101' && text.category === '重击') {
@@ -747,10 +752,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         return;
       }
     }
-    if (['10900101', '19900801'].includes(parsed.id) && text.category === '普攻') {
+    if (['10900101', '19900801', '10800501'].includes(parsed.id) && text.category === '普攻') {
       // 末音风雷、枫糖不同动作的原生 hit 编号并非完整窗口数。
       const block = candidates.filter(i => children[i].hitEvidence === 'contacts');
-      if (parsed.id === '19900801') block.sort((a, b) => children[a].nativeElementId! - children[b].nativeElementId!);
+      if (parsed.id !== '10900101') block.sort((a, b) => children[a].nativeElementId! - children[b].nativeElementId!);
       const sum = block.reduce((n, i) => n + children[i].ratio * children[i].hits, 0);
       if (Math.abs(sum - text.ratio) > 0.501) throw Error(`${parsed.id}普攻${text.element}轨道与正文不符 Lv${parsed.level}`);
       block.forEach(i => used.add(i));
@@ -824,7 +829,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         // 元素名里的动作不是游戏术语（例如内部的「魔女闪反击」）时，用正文的【标签】。
         const visible = segment.action.startsWith('强化普攻') || parsed.description.includes(segment.action) ? segment.action : text.tag || segment.action;
         const forceHit = rowChildren.length > 1 && !staged.has(segment.action);
-        const charge = parsed.id === '10800201' && /蓄力段数达到([一二三])段/.exec(text.sourceText)?.[1];
+        const charge = ['10800201', '19900301'].includes(parsed.id) && /蓄力段数达到([一二三])段/.exec(text.sourceText)?.[1];
         const action = charge ? `重击 ${charge}段蓄力` : text.tag === '追击' ? text.name : actionNames[text.key] ?? visible;
         const name = groupedHits && forceHit && (child.hitEvidence === 'contacts' || child.hitEvidence === 'windows')
           ? `${action} 第${cn(at + 1)}组（${hits[at]}击）`

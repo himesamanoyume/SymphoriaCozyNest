@@ -203,7 +203,31 @@ const shield: RuleFactory = (_, casts, entries) => {
   };
 };
 
-const rules: Record<string, RuleFactory> = { '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield };
+const charged: RuleFactory = (grade, casts) => {
+  let paid = -1, last = -1;
+  return {
+    before(action) {
+      const d = action.row.component, step = casts[action.parent];
+      if (d.nativeElementId === 199003152 || d.nativeElementId === 199003424) {
+        action.blocked = '并列引爆分支已由同倍率基础段覆盖，不能作为额外一击';
+        return;
+      }
+      if (d.mark?.skillId === '19900301' && (last !== step.cast || paid === step.cast)) {
+        action.blocked = '需要第三段蓄力重击命中，每次限一次';
+      }
+      if (step.start && !d.mark && d.block === '19900301:charge:3') action.signal = { kind: 'fullCharge', afterHit: 0 };
+      if (d.nativeElementId === 199003213) last = step.cast;
+      if (step.start && grade >= 2 && actionOf(d) === '星携技') addMark(action, '地', 2);
+    },
+    after(action) {
+      if (action.row.component.mark?.skillId === '19900301') paid = casts[action.parent].cast;
+    },
+  };
+};
+
+const rules: Record<string, RuleFactory> = {
+  '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
+};
 export function createFormRule(hero: string, grade: number, entries: readonly AxisEntry[]): FormRule | undefined {
   return rules[hero]?.(grade, castSequence(entries.map(e => e.component)), entries);
 }

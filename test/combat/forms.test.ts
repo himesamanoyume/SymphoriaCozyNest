@@ -108,6 +108,32 @@ it('卡塔露星鸣末段有护盾才允许付款，自己的地印记后到账�
   expect(echo[0].produce).toEqual({ 地: 1 });
 });
 
+it('诺诺第三段蓄力命中后消费一次，手填与自动不重扣，天赋、四定弦、六定弦各用自己的时点', () => {
+  const { run, group, row } = setup('199003', 6);
+  const charge = group('01:charge:3'), mark = row('01:mark:地'), entry = group('21:0');
+  expect(axisFacts(group('01:0')).casts).toBe(5);
+  const empty = run(charge).axisResult;
+  expect(empty.coverage).toBe(0);
+  expect(empty.total).toBeGreaterThan(0);
+  expect(empty.rows.at(-1)?.damage).toBe(0);
+  expect(empty.final!.panel['1001']).toBe(1500);
+  const result = run([...entry, ...charge]).axisResult;
+  expect(result.rows.at(-1)?.derived).toBe('满蓄力超限');
+  expect(result.rows.at(-2)?.snapshot!.panel['1001'] ?? 0).toBe(0);
+  expect(result.rows.at(-2)?.snapshot!.panel['127']).toBe(1500);
+  expect(result.rows.at(-1)?.snapshot!.panel['1001']).toBe(1500);
+  expect(result.final!.panel['1001']).toBe(2000);
+  expect(result.paid).toEqual({ 地: 1 });
+  expect(result.gained).toEqual({ 地: 2 });
+  expect(result.rows.at(-1)?.targets).toBe(5);
+  charge[2].consume = { 地: 1 };
+  const manual = run([...entry, ...charge, mark, mark]).axisResult;
+  expect(manual.total).toBe(result.total);
+  expect(manual.paid).toEqual({ 地: 1 });
+  expect(manual.rows.at(-1)?.blocked).toBeTruthy();
+  expect(run([...entry, ...group('01:charge:2'), mark]).axisResult.paid).toEqual({});
+});
+
 it('夏儿星鸣末段后加攻，勇毅消耗一次，不因投枪分组或目标数重复恢复', () => {
   const { run, group, row } = setup('109002', 4);
   const echo = group('12:0'), spear = group('01:3');

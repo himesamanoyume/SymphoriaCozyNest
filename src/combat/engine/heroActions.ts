@@ -6,14 +6,14 @@ import { mapleActions } from '../rules/maple';
 import { createFormRule } from '../rules/forms';
 
 export interface ActionSignal {
-  kind: 'ignite' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow';
+  kind: 'ignite' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge';
   /** 0 表示施放时，正数表示本行第几击结算后；未指定表示付费完毕。 */
   afterHit?: number;
 }
 export interface HeroAction {
   row: AxisEntry;
   parent: number;
-  derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '连击爆炸';
+  derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '连击爆炸' | '满蓄力超限';
   blocked?: string;
   windGained?: boolean;
   /** 本体完成后的无条件产出，后接可选消费时仍然生效。 */
@@ -31,5 +31,18 @@ export function expandHeroActions(entries: AxisEntry[], hero: string, grade: num
   const actions: HeroAction[] = hero === '107001' ? symphoriaActions(entries, grade)
     : hero === '101003' ? fireworkActions(entries)
       : hero === '199008' ? mapleActions(entries) : entries.map((row, parent) => ({ row, parent }));
+  if (hero === '199003') {
+    const expanded: HeroAction[] = [];
+    for (const action of actions) {
+      const { row, parent } = action, mark = row.component.mandatoryMark;
+      if (!mark) { expanded.push(action); continue; }
+      const consume = { ...row.consume };
+      delete consume[mark.element];
+      expanded.push({ ...action, row: { ...row, consume } });
+      if (entries[parent + 1]?.component.key === mark.key) continue;
+      expanded.push({ parent, derived: '满蓄力超限', row: { component: mark, hits: row.hits, consume: {}, produce: {} } });
+    }
+    return { actions: expanded, form: createFormRule(hero, grade, entries) };
+  }
   return { actions, form: createFormRule(hero, grade, entries) };
 }
