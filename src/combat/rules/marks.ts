@@ -20,6 +20,8 @@ export interface MarkRule {
   options: Quantities;
   choice: boolean;
   partial: boolean;
+  /** 单属性全付：可选择不触发，但不能在库存充足时手填少付。 */
+  allOfElement?: boolean;
   perMark: boolean;
 }
 
@@ -43,6 +45,6 @@ export function markCost(component: DamageComponent, input: Quantities): Quantit
   const keys = Object.keys(input).filter(k => input[k] > 0);
   const element = keys.length === 1 && rule.choice && rule.options[keys[0]] ? keys[0] : component.element;
   const maximum = rule.options[element];
-  const count = rule.partial && input[element] > 0 ? Math.min(maximum, input[element]) : maximum;
+  const count = rule.partial && !rule.allOfElement && input[element] > 0 ? Math.min(maximum, input[element]) : maximum;
   return { [element]: count };
 }

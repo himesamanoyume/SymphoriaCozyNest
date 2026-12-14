@@ -296,6 +296,7 @@ export function parseSkill(
       const mark: MarkRule = {
         skillId: skill.id, options: parseMarks(trigger[0]).consumes,
         choice: /印记\s*或/.test(trigger[0]), partial: /消耗\s*至多/.test(trigger[0]),
+        ...(trigger[0].includes('单属性的全部印记') ? { allOfElement: true } : {}),
         perMark: /每消耗\s*1\s*枚印记/.test(trigger[0]),
       };
       if (!Object.keys(mark.options).length) continue;

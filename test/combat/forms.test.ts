@@ -20,6 +20,50 @@ function setup(id: string, grade = 0) {
   return { row, run, group };
 }
 
+it('阿比重击按相邻普攻段或星鸣入场派生，第二型与第三型费用、回能不互借', () => {
+  const { run, row, group } = setup('107003', 4);
+  const second = group('01:2'), third = [row('01:charge:1'), row('01:charge:2'), row('01:3')];
+  expect(third.map(r => r.component.ratio)).toEqual([277.2, 415.8, 739.2]);
+  expect(second.map(r => r.component.ratio)).toEqual([92.4, 92.4]);
+  const water = row('01:mark:水');
+  const start = { ...row('01:seg:1'), produce: { 水: 4 } };
+  const attempt = run([start, ...second, water, ...second, ...third]);
+  expect(attempt.axisResult.paid).toEqual({});
+  expect(attempt.axisResult.rows.filter(r => r.blocked)).toHaveLength(6);
+  expect(attempt.energy.knownRecovery).toBe(18);
+  const last = { ...row('01:seg:3'), produce: { 水: 4 } };
+  const result = run([last, ...third, water, water, start]);
+  expect(result.axisResult.paid).toEqual({ 水: 2 });
+  expect(result.axisResult.rows[5].blocked).toBeTruthy();
+  expect(result.axisResult.rows[4].snapshot!.panel['21'] ?? 0).toBe(0);
+  expect(result.axisResult.rows[6].snapshot!.panel['21']).toBe(1200);
+  expect(run([last, third[0], water]).axisResult.paid).toEqual({});
+  const enter = run([row('21:seg:0'), ...third]);
+  expect(enter.blockedRows).toEqual([]);
+  expect(enter.axisResult.final!.panel['222']).toBe(2800);
+  expect(enter.axisResult.final!.panel['22']).toBe(8000);
+  expect(run([row('21:seg:4'), ...third]).blockedRows).toEqual([]);
+  expect(run([row('21:seg:2'), ...third]).blockedRows).toHaveLength(3);
+});
+
+it('姬瑟贝露提前释放不准付款，派生首击后叠一次雷伤；同次星决只允许一种属性', () => {
+  const { run, row, group } = setup('112001', 2);
+  const echo = { ...row('12:seg:1'), produce: { 雷: 3, 暗: 3 } };
+  const second = group('01:2'), early = group('01:3'), third = row('01:4');
+  const short = row('01:mark:雷'), full = row('01:cost:2:mark:雷');
+  expect(run([echo, ...early, short]).axisResult.paid).toEqual({});
+  expect(run([echo, ...second, full]).axisResult.paid).toEqual({});
+  const ok = run([echo, ...second, short, echo, third, full]);
+  expect(ok.axisResult.paid).toEqual({ 雷: 3 });
+  expect(ok.axisResult.rows[1].parts!.map(p => p.snapshot.panel['58'])).toEqual([900, 1800]);
+  expect(ok.axisResult.rows[3].snapshot!.panel['58']).toBe(1800);
+  expect(ok.axisResult.final!.panel['58']).toBe(2700);
+  expect(setup('112001').run([echo, third]).blockedRows).toHaveLength(1);
+  const ult = run([echo, ...group('13:0'), row('13:mark:雷'), row('13:mark:暗'), third, full]);
+  expect(ult.blockedRows.map(b => b.line)).toEqual([7]);
+  expect(ult.axisResult.paid).toEqual({ 雷: 3 });
+});
+
 it('炽腾只授权一次派生，只有实际执行的连续戳刺回能，末段后才有穿透', () => {
   const { run, group, row } = setup('108001', 6);
   const heavy = group('01:2'), echo = group('12:0');

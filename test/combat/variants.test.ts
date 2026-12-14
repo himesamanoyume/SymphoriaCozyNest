@@ -80,10 +80,15 @@ it('姬瑟贝露第二型固定付一枚，第三型可以逐枚付两枚，换�
   const { damage } = compile('11200101');
   const marks = damage.filter(d => d.mark);
   expect(marks.map(d => d.key)).toEqual(['11200101:mark:雷', '11200101:mark:暗', '11200101:cost:2:mark:雷', '11200101:cost:2:mark:暗']);
-  const pay = (n: number) => prepareAxis([marks[0], marks[2]].map(component => ({ component, consume: { 暗: 2 }, produce: {} })), { 暗: n });
-  expect(pay(3).rows.map(r => r.component.hits)).toEqual([1, 2]);
-  expect(pay(2).rows[1].component).toMatchObject({ hits: 1, ratio: 40, key: '11200101:cost:2:mark:暗' });
-  expect(pay(1).rows[1].skipped).toBeTruthy();
+  const pay = (n: number) => {
+    const rows = [damage.find(d => d.nativeSkillId === '11200102')!, ...damage.filter(d => d.block === '11200101:2'), marks[0],
+      damage.find(d => d.nativeSkillId === '11200105')!, damage.find(d => d.key === '11200101:4')!, marks[2]];
+    return prepareAxis(rows.map(component => component.mark ? { ...entry(component), consume: { 暗: 2 } } : entry(component)), { 暗: n })
+      .rows.filter(r => r.component.mark);
+  };
+  expect(pay(3).map(r => r.component.hits)).toEqual([1, 2]);
+  expect(pay(2)[1].component).toMatchObject({ hits: 1, ratio: 40, key: '11200101:cost:2:mark:暗' });
+  expect(pay(1)[1].skipped).toBeTruthy();
   expect(compile('10101001').damage.filter(d => d.mark)).toHaveLength(1);
 });
 

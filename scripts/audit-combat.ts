@@ -51,6 +51,11 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
   const segments = buildSegments(id, skill.id, row.level, text, bundle, hero.name);
   const damage = mergeSegments(text, segments, bundle);
   const key = `${hero.name}/${skill.id}@${row.level}`;
+  if (skill.id === '10700301') {
+    for (const el of [107003042, 107003154, 107003125, 107003423]) {
+      if (bundle.formulas?.overrides[`10700310:${row.level}:${el}`]?.params[19] !== 1000) problems.push(`${key} 阿比第三型四定弦参数变化 ${el}`);
+    }
+  }
   if (skill.id === '10700201') {
     const reduction = Number(/「荆棘」效果，使敌方防御力降低([\d.]+)%/.exec(row.description)?.[1]);
     for (const owner of ['10700204', '10700210']) for (const el of [107002294, 107002297]) {

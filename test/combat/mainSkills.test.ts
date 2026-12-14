@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { mainSkillProgram } from '../../src/combat/rules/mainSkills';
+import { createBattle } from '../../src/combat/engine/events';
 import { axisFacts, mainLedger, withReceipts } from '../../src/combat/engine/axisFacts';
 import { timelineCache } from '../../src/combat/engine/timeline';
 import { computeStats } from '../../src/logic/stats';
@@ -32,6 +33,24 @@ function setup(id: string, grade = 0, level = 12) {
   };
   return { action, run };
 }
+
+it('姬瑟贝露必须在星决本体命中后12秒内新破坏架势，缺时间不预付攻击力', () => {
+  const hero = data.heroes.find(h => h.id === '112001')!;
+  for (const level of [1, 12]) {
+    const program = mainSkillProgram(hero, 100, 0, heroes[hero.id].skills, { '11200113': level });
+    const effect = program.bonuses.find(b => b.attributes?.['1001'])!;
+    expect(effect.attributes!['1001']).toBe(level === 1 ? 1500 : 3200);
+    for (const delay of [undefined, 12, 12.01]) {
+      const battle = createBattle(program.triggers);
+      battle.dispatch({ actor: 'main', kind: 'break', time: 0 });
+      expect(battle.stacks(effect.status)).toBe(0);
+      battle.dispatch({ actor: 'main', kind: 'hit', skill: '11200113', action: '星决技', damageType: 'normal', time: 2 });
+      battle.dispatch({ actor: 'main', kind: 'break', time: delay === undefined ? undefined : 2 + delay });
+      expect(battle.stacks(effect.status)).toBe(delay === 12 ? 1 : 0);
+      if (delay === undefined) expect(battle.uncertain.size).toBe(1);
+    }
+  }
+});
 
 it('阿比的易伤在第一击之后生效，不能按趁胜追击的消费层数放大', () => {
   for (const level of [1, 12]) {

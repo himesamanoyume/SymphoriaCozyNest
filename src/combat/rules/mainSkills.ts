@@ -110,7 +110,14 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
           { attributes: { 53: 400, 55: 400 } }, 24, 6);
         break;
       }
+      case '10700321':
+        if (grade >= 1) {
+          grant({ kind: 'enter' }, { attributes: { 222: 2000 } });
+          grant({ ...cast, action: '星携技' }, { attributes: { 22: 8000 } }, 8);
+        }
+        break;
       case '10700313':
+        if (grade >= 2) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 21: 1200 } }, 10);
         grant(hit, { vulnerability: pct(/使敌方受到伤害提高([\d.]+)%/) }, 20);
         if (grade >= 6) grant([cast, { kind: 'cast', action: '重击' }], { attributes: { 127: 1800 } }, 24);
         break;
@@ -186,7 +193,16 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
       case '11100112': grant({ ...hit, action: '星鸣技' }, { breakDamage: 15 }, 15); break;
       case '11100113': if (grade >= 4) grant(hit, { vulnerability: 15 }, 24); break;
       case '11100161': grant({ kind: 'chase' }, { attributes: { 8: 800 } }, 24, 6); break;
-      case '11200113': if (grade >= 6) grant(spend, { attributes: { 7: 800, 8: 1600 } }, 24); break;
+      case '11200121':
+        if (grade >= 1) grant({ ...cast, action: '星携技' }, { attributes: { 222: 2000 } }, 15);
+        if (grade >= 2) grant([{ kind: 'cast', action: '星携技' }, { kind: 'cast', action: '完美招架' },
+          { kind: 'cast', action: '星鸣技' }, { kind: 'derivedHeavy' }], { attributes: { 58: 900, 22: 2500 } }, 15, 3);
+        break;
+      case '11200113':
+        grant({ kind: 'break' }, { attributes: { 1001: pct(/则全队攻击力提高([\d.]+)%/) * 100 } }, 15, 1, 1,
+          { previous: { ...hit, actor: 'main' }, within: 12 });
+        if (grade >= 6) grant(spend, { attributes: { 7: 800, 8: 1600 } }, 24);
+        break;
       case '11200212':
         grant({ ...cast, action: '星鸣技' }, { attributes: { 1001: grade >= 1 ? 1600 : 800 } }, 24);
         if (grade >= 4) grant(['11200201', id, '11200213'].map(skill => ({ kind: 'heal', skill })),

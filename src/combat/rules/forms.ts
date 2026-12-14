@@ -1,6 +1,7 @@
 import type { AxisEntry } from '../../logic/axis';
 import type { FormRule, HeroAction } from '../engine/heroActions';
 import { actionOf, castSequence } from '../engine/timeline';
+import { heavyRules } from './derivedHeavy';
 import { copiedMark, lastReceipt, markCost } from './marks';
 
 type Casts = ReturnType<typeof castSequence>;
@@ -319,6 +320,7 @@ const ruby: RuleFactory = (grade, casts) => {
 };
 
 const rules: Record<string, RuleFactory> = {
+  ...heavyRules,
   '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
   '112002': healingOverload, '101008': balance, '103002': ruby,
   '199001': (_, casts, _entries, lastMark) => ({

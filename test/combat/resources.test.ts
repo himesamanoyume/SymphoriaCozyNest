@@ -37,6 +37,16 @@ it('固定费用不足不能扣半份或产生伤害；至多消费按实付枚�
   expect(separate.rows[0].component).toMatchObject({ ratio: 40, hits: 2 });
 });
 
+it('单属性全付不能手填少付，逐枚可选与全付保持独立', () => {
+  for (const key of ['10700113:mark:风', '10800113:mark:风', '10900113:mark:风']) {
+    const full = mark(key, { 风: 1 });
+    expect(run([full], { 风: 5 }).paid).toEqual({ 风: 2 });
+    expect(run([full], { 风: 1 }).paid).toEqual({ 风: 1 });
+    expect(full.consume).toEqual({ 风: 1 });
+  }
+  expect(run([mark('10101013:mark:光', { 光: 1 })], { 光: 3 }).paid).toEqual({ 光: 1 });
+});
+
 it('缺印记不再得到完整伤害，独立普通攻击不随之消失', () => {
   const axis = entries(corrected);
   const poor = run(axis, {});

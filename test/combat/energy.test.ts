@@ -47,7 +47,9 @@ it('阿比全中才回能，合击不能补齐星鸣，星决之后的回能不�
   expect(run([echo[0], echo[1], echo.at(-1)!]).knownRecovery).toBe(0);
   expect(run([...echo, ...ult])).toMatchObject({ cost: 100, knownRecovery: 5, uncovered: 95 });
   expect(run([...ult, ...echo])).toMatchObject({ cost: 100, knownRecovery: 5, uncovered: 100 });
-  expect(run(rows('01').filter(r => r.component.block === '10700301:2')).knownRecovery).toBe(3);
+  const second = rows('01').filter(r => r.component.block === '10700301:2');
+  expect(run(second).knownRecovery).toBe(0);
+  expect(run([echo[0], ...second, ...second]).knownRecovery).toBe(3);
 });
 
 it('实际到账才触发星之意志，职业不符或溢出都不恢复；嘟噜不预支未知冷却', () => {

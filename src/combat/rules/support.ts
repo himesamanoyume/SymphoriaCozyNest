@@ -75,6 +75,8 @@ export function gradedCasts(plan: PlannedCast[], grade: number): PlannedCast[] {
 export function supportSkillText(id: string, text: string, paid: boolean, casts: readonly PlannedCast[]) {
   if (['10100361', '10100761', '19900361', '19900861', '10800522'].includes(id)) return '';
   if (id === '10800512' && !paid) return '';
+  // 已破架势不等于本次星决命中后的12秒内发生了新的破坏事件。
+  if (id === '11200113') text = text.split('星决技命中敌方后，如12秒内破坏敌方架势')[0];
   if (id === '10800261' && !casts.some(c => c.id === '10800222')) return '';
   if (id === '19900161' && !casts.some(c => c.id === '19900112')) return '';
   if (id === '10800361' && !casts.some(c => c.id === '10800312')) return '';

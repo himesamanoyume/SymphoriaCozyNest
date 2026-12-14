@@ -100,6 +100,16 @@ it('逐枚可选与单属性全付不混同，独立两元素枚数和手工穷�
   expect(run(false)).toHaveLength(4);
 });
 
+it('全程已破架势不能证明姬瑟贝露星决之后十二秒内发生了新破坏', () => {
+  const team = [member('107001'), member('112001', 6)];
+  const options = planSupports([base], 0, heroes, {})(team);
+  for (const plan of options) {
+    const ctx = collectTeamContext(data, team, {}, heroes, 0, undefined, null, {}, { eventAxis: true }, { broken: true }, plan);
+    expect(ctx.bundles.some(b => b.sourceId === '11200113' && b.attributes['1001'])).toBe(false);
+    expect(ctx.mods.breakNonOverload ?? 0).toBe(10 * (plan.payments[0]?.count ?? 0));
+  }
+});
+
 it('卡塔露的装备按来源防御重新比较，不用全队固定的偏好代替主控伤害', async () => {
   const limited = { ...data, heroes: data.heroes.filter(h => ['107001', '108005', '111001'].includes(h.id)),
     equipment: data.equipment.filter(e => ['1010211', '1210111', '1372111'].includes(e.id)) };

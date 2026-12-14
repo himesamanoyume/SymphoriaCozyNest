@@ -48,6 +48,14 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       const summons = compileSummons(parsed, undefined, grade, new Map());
       parsed.damage = parsed.damage.flatMap(d => summons.get(d.key) ?? [d]);
     }
+    if (skill.id === '10700301' && grade >= 4) {
+      // 第三型仍以正文三段合计为准。对应客户端各形态参数 S 都是1000，不再放大已修正的原生段。
+      for (const d of parsed.damage) if (!d.native && d.castGroup === '10700301:3') {
+        d.ratio = Math.round(d.ratio * 110) / 100;
+        d.label = `${d.name} · ${d.ratio}%`;
+        d.sourceText += ' · 四定弦：重击伤害倍率提高10%，第三型按正文分段估算。';
+      }
+    }
     if (heroId === '108003') compileElectric(parsed);
     if (skill.id === '10300201' && parsed.description.includes('【重击】补充1发弹药')) {
       const index = parsed.damage.findIndex(d => d.category === '闪击');
