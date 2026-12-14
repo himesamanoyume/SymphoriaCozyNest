@@ -29,11 +29,17 @@ export function teamReplay(input: ReplayInput) {
     const main = members[mainIndex];
     const options = axis.length ? plans(members) : [undefined];
     const skills = mainSkillProgram(hero, main.level, main.grade, heroSkills[main.heroId]?.skills ?? [], skillSelections[main.heroId]);
-    const technique = axis.length && main.pet
-      ? evaluatePetTechnique(petBuildData, main.pet, petMap[main.pet], main.petBuild, targetFor,
-        openingBonuses(members, mainIndex, petBuildData, soulData))
-      : { total: 0, parts: [] };
+    const buffs = axis.length && main.pet ? openingBonuses(members, mainIndex, petBuildData, soulData) : undefined;
+    const techniques = new Map<string, ReturnType<typeof evaluatePetTechnique>>();
     const replay = (plan: typeof options[number]) => {
+      const key = plan?.petPaid?.skill ?? '';
+      let technique = techniques.get(key);
+      if (!technique) {
+        technique = axis.length && main.pet
+          ? evaluatePetTechnique(petBuildData, main.pet, petMap[main.pet], main.petBuild, targetFor, buffs && { ...buffs, payment: plan?.petPaid })
+          : { total: 0, parts: [] };
+        techniques.set(key, technique);
+      }
       const ledger = plan && mainLedger(axis, plan.opening, main.heroId, main.grade, plan.lastMark);
       const facts = ledger ? withReceipts(mainLayers, ledger) : mainLayers;
       const selfSkillBuffs = collectSelfSkillBuffs(heroSkills[main.heroId], skillSelections[main.heroId], { ...facts, ...battle });

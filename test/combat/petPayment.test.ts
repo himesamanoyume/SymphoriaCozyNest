@@ -1,0 +1,61 @@
+import { expect, it } from 'vitest';
+import { petPayment } from '../../src/combat/rules/petPayment';
+import { preparationNotes } from '../../src/combat/rules/preparation';
+import { teamReplay } from '../../src/combat/replayTeam';
+import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { planSupports, solveTeam } from '../../src/logic/teamSolve';
+import { data, entries, heroes, read } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
+
+const pets = read('pet-skills'), builds = read('pet-builds');
+const hero = data.heroes.find(h => h.id === '107001')!;
+const row = entries(corrected)[2];
+const member = (heroId: string, pet: string | null) => ({ heroId, pet, grade: 0, level: 100, equipment: [] });
+const input = { data, hero, heroSkills: heroes, mainIndex: 0, petMap: pets, petBuildData: builds,
+  battle: {}, targetFor: () => DEFAULT_TARGET, axis: [row] };
+const replay = teamReplay(input);
+
+it('主控奇波支付只用轴首伙伴的到账，不可借未来队友星鸣；主控印记满足率优先', () => {
+  const team = [member('107001', '500120'), member('111001', null)];
+  expect(planSupports([row], 0, heroes, pets, builds)(team).some(p => p.petPaid)).toBe(false);
+  const supply = [member('107001', '500120'), member('108005', '500065')];
+  const best = replay(supply);
+  expect(best.ctx.support!.petPaid).toMatchObject({ element: '风', count: 1 });
+  expect(best.opening['风']).toBe(0);
+  expect(preparationNotes(best.ctx.support!).join('')).toContain('主控奇波消耗1枚风印记');
+  const reserved = teamReplay({ ...input, axis: [{ ...row, consume: { 风: 1 } }] })(supply);
+  expect(reserved.ctx.support!.petPaid).toBeUndefined();
+  expect(reserved.coverage).toBe(1);
+  expect(reserved.technique.total).toBeLessThan(best.technique.total);
+  expect(teamReplay({ ...input, preparation: { petSpend: false } })(supply).technique.total).toBe(reserved.technique.total);
+});
+
+it('火超限附完整六跳、光超限附一次真伤；种子先消费再加暴伤，控制特技不花印记', () => {
+  for (const [id, other, type, ratio, hits] of [['500039', '500140', 'overload', 10, 6], ['500118', '500206', 'true', 30, 1]] as const) {
+    const result = replay([member('107001', id), member('108005', other)]);
+    const paid = result.technique.parts.filter(p => p.component.secondary);
+    expect(paid.map(p => [p.component.type, p.component.ratio, p.component.hits])).toEqual([['overload', 40, 1], [type, ratio, hits]]);
+    expect(result.ctx.support!.petPaid?.element).toBe(id === '500039' ? '火' : '光');
+    expect(result.ctx.support!.payments).toEqual([{ member: 1, skill: '10800512', element: '地', count: 1 }]);
+  }
+  const seed = [member('107001', '500518'), member('108005', '500209')];
+  const plain = teamReplay({ ...input, preparation: { petSpend: false } })(seed);
+  const enhanced = replay(seed);
+  expect(enhanced.technique.parts[0].outcomes[0].result.critMultiplier - plain.technique.parts[0].outcomes[0].result.critMultiplier).toBeCloseTo(0.09);
+  expect(enhanced.technique.parts.some(p => p.component.type === 'overload')).toBe(false);
+  expect(petPayment(pets['500149'].skills.find(s => s.category === '特技'), builds.pets['500149'], { 木: 5 })).toBeUndefined();
+});
+
+it('奇波付款与保留分支分别缓存，批量候选的奇波和主控贡献都能完整重放', async () => {
+  const limited = { ...input, petBuildData: { ...builds, factors: [], pools: {} },
+    data: { ...data, equipment: [], heroes: data.heroes.filter(h => ['107001', '108005', '111001'].includes(h.id)) },
+    petMap: Object.fromEntries(['500039', '500140'].map(id => [id, pets[id]])) };
+  const out = await solveTeam({ ...limited, target: DEFAULT_TARGET, component: row.component, onlyMatched: false,
+    level: 100, grade: 0, passes: 1, backend: 'cpu' });
+  const play = teamReplay(limited);
+  for (const solution of out.solutions) {
+    const actual = play(solution.team);
+    expect(actual.technique.total).toBe(solution.petScore);
+    expect(actual.axisResult.total).toBe(solution.heroScore);
+  }
+});

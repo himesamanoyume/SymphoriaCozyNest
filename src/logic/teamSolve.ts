@@ -16,6 +16,7 @@ import { elementAdvantage } from "./damage";
 import { markCoverage, type OutputAction } from "./outputObjective";
 import { evaluatePetTechnique, petTechniqueDamage } from "./petOutput";
 import { openingBonuses, type PetOpening } from '../combat/rules/petOpening';
+import { petPayment } from '../combat/rules/petPayment';
 import { axisTotals, openingMarks, type AxisEntry, type AxisIssue } from "./axis";
 import type { SoulessenceData, SoulChoice } from "./soulessence";
 import { conditionMet, detectCondition } from './conditions';
@@ -44,6 +45,7 @@ import {
   supportCasts,
   layersFromCasts,
   petTechniqueCasts,
+  petTechniques,
   TEAM_SCOPE,
   type BuffParseOptions,
   type TeamBuff,
@@ -562,11 +564,14 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     const key = team.map(m => `${m.heroId}:${m.grade}:${m.pet}`).join('|');
     const known = cache.get(key);
     if (known) return known;
-    const initial: Record<string, number> = {};
-    for (const member of team) {
+    const initial: Record<string, number> = {}, allies: Record<string, number> = {};
+    for (const [index, member] of team.entries()) {
       if (!member.heroId || !member.pet) continue;
       for (const cast of petTechniqueCasts(petMap[member.pet], builds?.pets[member.pet])) {
-        for (const [el, n] of Object.entries(cast.produces)) initial[el] = (initial[el] ?? 0) + n;
+        for (const [el, n] of Object.entries(cast.produces)) {
+          initial[el] = (initial[el] ?? 0) + n;
+          if (index !== mainIndex) allies[el] = (allies[el] ?? 0) + n;
+        }
       }
     }
     const routes = team.flatMap((member, index) => {
@@ -594,7 +599,9 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     });
     const combinations = routes.reduce<typeof routes[number]>((prefixes, options) =>
       prefixes.flatMap(prefix => options.map(option => [...prefix, ...option])), [[]]);
-    const plans = reserveForMain(combinations.flatMap(route => supportPlans(initial, route)), (opening, lastMark) => {
+    const payment = main.pet && policy.petSpend !== false
+      ? petPayment(petTechniques(petMap[main.pet])[0], builds?.pets[main.pet], allies) : undefined;
+    const plans = reserveForMain(combinations.flatMap(route => supportPlans(initial, route, payment)), (opening, lastMark) => {
       const id = `${main.heroId}:${main.grade}:${main.heroId === '199001' ? lastMark ?? '' : ''}:${JSON.stringify(opening)}`;
       if (!coverage.has(id)) {
         coverage.set(id, mainLedger(axis, opening, main.heroId, main.grade, lastMark).coverage);
@@ -1015,7 +1022,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     // 1. 输出轴：每段一次伤害，轴内记账仍在 JS（按批内顺序取回期望伤害）。
     if (main) {
       const { axisResult } = main;
-      const petDamage = m.pet ? techniqueScore(m.pet, m.petBuild, openingBonuses(t, mainIndex, input.petBuildData, input.soulData)) : 0;
+      const petDamage = m.pet ? techniqueScore(m.pet, m.petBuild,
+        { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid }) : 0;
       const timeline = (m.pet ? timelineWithPet : timelineFor)(axisResult, stats, mods);
       for (const group of timeline.rows) for (const { component, snapshot } of group) {
         requests.push({ component, panel: snapshot.panel, heroLevel: m.level,

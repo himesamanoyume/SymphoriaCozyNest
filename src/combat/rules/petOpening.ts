@@ -2,10 +2,12 @@ import type { TeamMemberState } from '../../logic/teamSolve';
 import type { PetBuildData } from '../../logic/petBuild';
 import type { SoulessenceData } from '../../logic/soulessence';
 import { valuesFor } from './values';
+import type { PetPayment } from './petPayment';
 import type { TargetProfile } from '../../logic/damage';
 
 /** 仅轴首施放前/施放时有效的奇波效果。施放后或命中后产生的效果不得倒灌本次特技。 */
 export interface PetOpening {
+  payment?: PetPayment;
   attributes: Record<string, number>;
   allElement: number;
 }

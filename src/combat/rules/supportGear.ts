@@ -26,6 +26,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
   const uncertain = new Set<string>();
   const steps = plan.steps ?? [];
   const gained = new Set(Object.keys(steps[0]?.before ?? plan.opening).filter(el => (steps[0]?.before ?? plan.opening)[el] > 0));
+  if (plan.petPaid) gained.add(plan.petPaid.element);
   for (const step of steps) for (const el of [...Object.keys(step.gained), ...Object.keys(step.later)]) gained.add(el);
   let shared: AxisSource | undefined;
   for (const [member, gear] of sources.entries()) {

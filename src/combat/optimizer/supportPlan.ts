@@ -1,6 +1,7 @@
 import { transact, type Quantities } from '../engine/resources';
 import { copiedMark, lastReceipt, MARK_CAP } from '../rules/marks';
 import type { SeedReceipt } from '../rules/preparation';
+import type { PetPayment } from '../rules/petPayment';
 
 interface SupportCast {
   member: number;
@@ -43,18 +44,23 @@ export interface SupportStep extends SupportCast {
 export interface SupportPlan {
   opening: Quantities;
   lastMark?: string;
+  petPaid?: PetPayment;
   payments: SupportPayment[];
   steps?: SupportStep[];
 }
 
 /** 当前准备假设：奇波先放特技，随后按队友位置依次执行技能。每次费用只用此前到账的资源。 */
-export function supportPlans(initial: Quantities, actions: readonly SupportAction[]): SupportPlan[] {
+export function supportPlans(initial: Quantities, actions: readonly SupportAction[], pet?: PetPayment): SupportPlan[] {
   // 多只奇波同在轴首，只有一种实际产出时才可确认最后属性。
   const first = transact({}, {}, initial, MARK_CAP);
   const start: SupportPlan = { opening: first.after, payments: [] };
   const track = actions.some(a => a.cast) || actions.length === 0;
   if (track) start.lastMark = lastReceipt(undefined, first.gained);
   let plans: SupportPlan[] = [start];
+  if (pet && pet.count === 1 && first.after[pet.element] >= pet.count) {
+    const paid = transact(first.after, { [pet.element]: pet.count }, {}, MARK_CAP, true);
+    plans.push({ ...start, opening: paid.after, petPaid: pet });
+  }
   for (const { cast, gains, choice, after } of actions) {
     const copy = cast && ['19900112', '19900113', '19900122'].includes(cast.skill);
     plans = plans.flatMap(plan => {
@@ -78,9 +84,12 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
       for (const branch of branches) {
         const late = after && transact(branch.opening, {}, after, MARK_CAP);
         if (late) branch.opening = late.after;
-        if (cast) {
+        if (plan.petPaid) branch.petPaid = plan.petPaid;
+        if (track) {
           const previous = copy && !element ? undefined : plan.lastMark;
           branch.lastMark = lastReceipt(lastReceipt(previous, gained), late?.gained ?? {});
+        }
+        if (cast) {
           branch.steps = [...(plan.steps ?? []), { ...cast, before: plan.opening, gained,
             copy: copy ? element ? 'confirmed' : plan.lastMark ? 'random' : 'unknown' : undefined,
             paid: branch.payments.slice(plan.payments.length), later: late?.gained ?? {} }];

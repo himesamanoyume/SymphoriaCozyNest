@@ -1,0 +1,41 @@
+import type { PetProfile } from '../../logic/petBuild';
+import type { PetSkill } from '../../logic/team';
+import type { DamageComponent } from '../../logic/skills';
+import type { Quantities } from '../engine/resources';
+
+export interface PetPayment {
+  skill: string;
+  element: string;
+  count: number;
+  criticalBonus?: number;
+}
+const criticalBonus: Record<string, number> = { '50051601': 450, '50051701': 900, '50051801': 900 };
+
+/** 主控奇波最后施放的可选方案：只允许消费奇波阶段已经产出的印记。不为非计分控制效果花费。 */
+export function petPayment(skill: PetSkill | undefined, profile: PetProfile | undefined, inventory: Quantities): PetPayment | undefined {
+  if (!skill || !profile) return;
+  const level = skill.descriptions[0]?.length;
+  const mark = profile.marks.find(m => m.action === '消耗' && m.skillId === skill.id && m.levels.includes(level));
+  if (!mark || mark.count !== 1 || !(inventory[mark.element] >= mark.count)) return;
+  const bonus = criticalBonus[skill.id];
+  if (bonus && mark.element === '木' && mark.sentence.includes(`暴击伤害提高${bonus / 100}%`)) {
+    return { skill: skill.id, element: mark.element, count: 1, criticalBonus: bonus };
+  }
+  if (mark.sentence.includes('造成1次超限伤害')) return { skill: skill.id, element: mark.element, count: 1 };
+}
+
+/** 按奇波自身攻击和超限面板估算；完整火灼烧与光真伤各自只附加一次。 */
+export function petMarkDamage(payment: PetPayment): DamageComponent[] {
+  if (payment.criticalBonus) return [];
+  const { skill, element } = payment;
+  const name = `特技 · ${element}印记超限`;
+  const component: DamageComponent = { key: `${skill}:paid:${element}`, name, label: name, category: '奇波特技',
+    type: 'overload', ratio: 40, element, hits: 1, canCrit: true, secondary: true, basis: 'ATK', sourceText: '主控奇波实付1枚印记，按奇波自身面板估算。' };
+  const parts = [component];
+  if (element === '火' || element === '光') {
+    const fire = element === '火', label = fire ? '特技 · 火印记灼烧' : '特技 · 光印记真伤';
+    parts.push({ ...component, key: `${component.key}:extra`, name: label, label, hits: fire ? 6 : 1,
+      type: fire ? 'overload' : 'true', ratio: fire ? 10 : 30, canCrit: fire });
+  }
+  return parts;
+}

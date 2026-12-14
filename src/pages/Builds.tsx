@@ -984,7 +984,7 @@ export default function Builds() {
           </Panel>
 
           <Panel title="印记供给" className={markShort ? "panel-danger" : ""}>
-            <p className="muted">印记全队共享。奇波先放特技，队友依次入场，默认星鸣后星决再离场，例外顺序见计划。优先保留主控所需印记。开场库存已扣除队友消费。
+            <p className="muted">印记全队共享。奇波先放特技，队友依次入场，默认星鸣后星决再离场，例外顺序见计划。优先保留主控所需印记。开场库存已扣除奇波及队友消费。
               {ctx.support && preparationNotes(ctx.support).map(note => `计划：${note}`)}
               {ctx.support?.payments.map(p => `${heroName(team[p.member].heroId)}${p.skill === '11100101' ? '追击' : ''}消耗${p.count}枚${p.element}印记。`)}
             </p>
@@ -1084,7 +1084,7 @@ export default function Builds() {
                     </span>
                     <span className="axis-result-damage">{Math.round(technique.total).toLocaleString("zh-CN")}</span>
                     <span className="axis-result-marks">
-                      <span className="axis-result-held" role="note" onClick={(event) => showHint("奇波特技不占用轴里的印记", event.currentTarget)}>
+                      <span className="axis-result-held" role="note" onClick={(event) => showHint(ctx.support?.petPaid ? `主控奇波已消耗1枚${ctx.support.petPaid.element}印记，已从开场库存扣除。` : '本次奇波特技未消费印记', event.currentTarget)}>
                         <span className="axis-result-held-label">持有</span>
                         <span className="axis-result-held-empty">—</span>
                       </span>

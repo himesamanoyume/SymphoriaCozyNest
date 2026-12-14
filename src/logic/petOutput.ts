@@ -3,6 +3,7 @@ import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type P
 import { petTechniques, plannedCastCount, type PetSkillData } from './team';
 import { computeDamage, mergeTeamMods, type TargetProfile, type TeamMods } from './damage';
 import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
+import { petMarkDamage } from '../combat/rules/petPayment';
 import { resolvedAttributes, resolvedVulnerability, type EffectContext, type EffectSource } from './effects';
 import { petExtraEffects, petSkillEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
@@ -52,11 +53,14 @@ export function evaluatePetTechnique(
   const source = petSkillEffects.get(skill.id) ?? petExtraEffects.get(skill.id);
   const own = source ? resolvedAttributes(source, context) : {};
   addPetAttributes(panel.totals, panel.base, own);
+  const payment = opening.payment?.skill === skill.id ? opening.payment : undefined;
+  if (payment?.criticalBonus) addPetAttributes(panel.totals, panel.base, { 8: payment.criticalBonus });
   const sources = [...traits, ...panel.factors];
   const labels = new Map(sources.map(s => [s.id, 'title' in s ? s.title : s.name]));
   const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
   const branchLabels = branches.map(b => [
     ...b.applied.map(id => labels.get(id) ?? id), ...(Object.keys(own).length ? [skill.title] : []),
+    ...(payment?.criticalBonus ? [`消耗木印记，暴击伤害+${payment.criticalBonus / 100}%`] : []),
   ]);
   const triggers = [...traits, ...panel.factors, skill].map(s => s.id).filter(id => petContactRules.has(id))
     .map(id => petExtraEffects.get(id) ?? petSkillEffects.get(id)).filter((e): e is EffectSource => !!e);
@@ -105,5 +109,11 @@ export function evaluatePetTechnique(
     after = mergeTeamMods(after, { vulnerability: all, vulnerabilityElement: elements });
   }
   parts.push(...secondaryParts(skill.id, traits, parts, branches, panel.level, targetFor, after, times));
+  if (payment) for (const component of petMarkDamage(payment)) {
+    const outcomes = branches.map((branch, i) => ({ probability: branch.probability, labels: branchLabels[i],
+      result: computeDamage(component, branch.panel, panel.level, targetFor(component.element), after) }));
+    const damage = Math.round(outcomes.reduce((n, o) => n + o.probability * o.result.expected, 0));
+    parts.push({ component, outcomes, damage });
+  }
   return { parts, total: parts.reduce((sum, part) => sum + part.damage, 0) };
 }
