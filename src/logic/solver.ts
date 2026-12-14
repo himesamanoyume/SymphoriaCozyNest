@@ -2,8 +2,8 @@
 // 策略：按部位做 beam search —— 每轮保留当前得分最高的若干半成品，
 // 用真实伤害公式评估（不是启发式加权），所以词条联动、套装件数都会被正确计入。
 
-import type { Equipment, HeroData, LoadoutData } from "./loadout";
-import { PROFESSION_NAMES } from "./loadout";
+import type { HeroData, LoadoutData } from "./loadout";
+import { maxChoice, slotCandidates } from '../combat/optimizer/candidates';
 import { computeStats, type BuildSelection, type StatsResult } from "./stats";
 import { computeDamage, type DamageResult, type TargetProfile } from "./damage";
 import type { DamageComponent } from "./skills";
@@ -34,34 +34,6 @@ export interface SolveOutput {
   entries: SolveEntry[];
   evaluated: number;
   candidatesPerSlot: number[];
-}
-
-const PROF = PROFESSION_NAMES;
-
-function slotCandidates(
-  data: LoadoutData,
-  hero: HeroData,
-  slot: number,
-  onlyMatched: boolean
-): Equipment[] {
-  return data.equipment.filter((e) => {
-    if (e.slot !== slot) return false;
-    if (!onlyMatched) return true;
-    return (
-      e.professionName === "全职业通用" ||
-      !e.professionName ||
-      e.professionName === PROF[hero.profession]
-    );
-  });
-}
-
-function maxChoice(e: Equipment) {
-  return {
-    id: e.id,
-    level: e.maxLevel,
-    star: e.maxStar,
-    quality: e.quality[e.quality.length - 1]?.grade ?? 1,
-  };
 }
 
 function scoreOf(

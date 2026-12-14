@@ -19,7 +19,7 @@ const gear = (id: string, level = 5) => ({ id, level, text: '', label: id });
 function member(heroId: string, soul?: string, star = 5, set?: string): TeamMemberState {
   const equipment = supportSets(data).find(items => items[0].set!.effects.some(e => e.id === set)) ?? [];
   return { heroId, grade: 0, level: 100, pet: null, soul: soul ? { id: soul, star, level: 100 } : null,
-    equipment: equipment.map(e => ({ id: e.id, star: 0, level: 1, quality: 1 })) };
+    equipment: [null, ...equipment.map(e => ({ id: e.id, star: 0, level: 1, quality: 1 }))] };
 }
 function run(supports: TeamMemberState[], main = member(hero.id), paid = false) {
   const team = [main, ...supports];
@@ -35,6 +35,13 @@ it('支援套装只认实际治疗，灵子治疗也可以触发，不能借队�
   expect(bonus('10107')[0].attributes).toEqual({ 1001: 1500 });
   expect(bonus('10032')[0].attributes).toEqual({ 1001: 1500 });
 });
+it('错位或重复装备不能冒充支援四件套', () => {
+  const carrier = member('107002', undefined, 5, '19998209');
+  expect(run([carrier])[0].allElement).toBe(25);
+  carrier.equipment[4] = carrier.equipment[3];
+  expect(run([carrier])[0].allElement).toBe(0);
+});
+
 it('队友的消费灵子只在付款分支激活，主控不能借用队友的施放条件', () => {
   const support = member('107002', '10225');
   const active = (paid: boolean) => run([support], undefined, paid)[0].bonuses.filter(b => b.name.includes('美味'));

@@ -2,6 +2,7 @@
 // 每轮完整枚举队友有序对，随后分阶段优化配装；不保证全部配装的全局最优。
 import { compareObjective as compare, orderedPairs, reverseSupports } from '../combat/optimizer/pairs';
 import { axisWeights, contactTransfers, factorVariants, learnedVariants, supportSets } from '../combat/optimizer/gearSearch';
+import { currentCandidate, matchesProfession, maxChoice, slotCandidates, validPetBuild } from '../combat/optimizer/candidates';
 import { recommendPetBuild } from './petRecommend';
 
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
@@ -507,10 +508,10 @@ export function collectTeamContext(
 
     // 套装的全队文字效果也包括主控自己触发的；已有结构化属性不重复加。
     const setCount = new Map<string, { set: NonNullable<Equipment["set"]>; count: number }>();
-    for (const choice of m.equipment) {
+    for (const [index, choice] of m.equipment.entries()) {
       if (!choice) continue;
       const eq = equipIndex(data).get(choice.id);
-      if (!eq?.set) continue;
+      if (!eq?.set || eq.slot !== index + 1) continue;
       const cur = setCount.get(eq.set.id);
       if (cur) cur.count += 1;
       else setCount.set(eq.set.id, { set: eq.set, count: 1 });
@@ -672,18 +673,6 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
 /* ---------------- 求解 ---------------- */
 
 const PROF = PROFESSION_NAMES;
-
-function candidates(data: LoadoutData, slot: number, hero: HeroData, onlyMatched: boolean): Equipment[] {
-  return data.equipment.filter((e) => {
-    if (e.slot !== slot) return false;
-    if (!onlyMatched) return true;
-    return !e.professionName || e.professionName === "全职业通用" || e.professionName === PROF[hero.profession];
-  });
-}
-
-function maxChoice(e: Equipment) {
-  return { id: e.id, level: e.maxLevel, star: e.maxStar, quality: e.quality[e.quality.length - 1]?.grade ?? 1 };
-}
 
 /** 队友武器不影响主控面板；按职业、自身元素、能量回复与攻击主属性挑一把。
  *  能量回复会加快队友自己的星绝循环，但当前没有轮转/覆盖率模型，只作为选装偏好。 */
@@ -906,7 +895,17 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const team: TeamMemberState[] = [emptyMember(""), emptyMember(""), emptyMember("")];
   team[mainIndex] = emptyMember(hero.id);
 
-  const support = supportSetFor(data);
+  // 先按穿戴者筛选，再挑各部位代表。同套装中可能只有低稀有度那件属于该职业。
+  const catalogs = new Map<string, LoadoutData>();
+  const catalogFor = (carrier: HeroData) => {
+    if (!onlyMatched) return data;
+    let catalog = catalogs.get(carrier.profession);
+    if (!catalog) {
+      catalog = { ...data, equipment: data.equipment.filter(e => matchesProfession(e, carrier)) };
+      catalogs.set(carrier.profession, catalog);
+    }
+    return catalog;
+  };
   const output = input.output?.actions.length ? input.output : undefined;
   const axis = input.axis?.length ? input.axis : null;
   const battleState: LayerInput = { broken: target.broken === true && target.canBreak !== false, breakable: target.canBreak, ...input.battleStates };
@@ -935,7 +934,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     if (!id) return undefined;
     const supplied = input.petSuggestions?.[index]?.[id];
     const profile = input.petBuildData?.pets[id];
-    if (supplied || !axis || !input.petBuildData || !profile || !petMap[id]) return supplied;
+    if (supplied && input.petBuildData && validPetBuild(input.petBuildData, id, supplied)) return supplied;
+    if (!axis || !input.petBuildData || !profile || !petMap[id]) return undefined;
     const isPartner = index === mainIndex;
     const key = `${isPartner}:${id}`;
     let build = suggested.get(key);
@@ -1244,10 +1244,21 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const slots = [0, 1, 2].filter(i => i !== mainIndex);
   const pairs = orderedPairs(data.heroes, hero.id);
   const supportEquipment = new Map<string, TeamMemberState['equipment']>();
+  const supportCatalogs = new Map<LoadoutData, { initial: ReturnType<typeof supportSetFor>; sets: ReturnType<typeof maxChoice>[][] }>();
+  const setsFor = (carrier: HeroData) => {
+    const catalog = catalogFor(carrier);
+    let sets = supportCatalogs.get(catalog);
+    if (!sets) {
+      sets = { initial: supportSetFor(catalog), sets: supportSets(catalog).map(set => set.map(maxChoice)) };
+      supportCatalogs.set(catalog, sets);
+    }
+    return sets;
+  };
   for (const cand of data.heroes) {
     const tags = heroSkills[cand.id]?.tags ?? [];
     const role = tags.some(t => ['赋予', '增幅', '破坏'].includes(t)) || ['2', '4', '5'].includes(cand.profession);
-    const weapon = teammateWeapon(data, cand, tags, role);
+    const weapon = teammateWeapon(catalogFor(cand), cand, tags, role);
+    const support = setsFor(cand).initial;
     const equipment: TeamMemberState['equipment'] = [weapon ? maxChoice(weapon) : null, null, null, null, null];
     if (support) for (const slot of [2, 3, 4, 5]) equipment[slot - 1] = maxChoice(support.items[slot]);
     supportEquipment.set(cand.id, equipment);
@@ -1268,7 +1279,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const best = await bestSupportTeam(trials);
     if (best) for (const slot of slots) team[slot] = best[slot];
   };
-  const perSlot = [1, 2, 3, 4, 5].map((s) => candidates(data, s, hero, onlyMatched));
+  const perSlot = [1, 2, 3, 4, 5].map(s => slotCandidates(data, hero, s, onlyMatched));
   type Candidate = { equipment: TeamMemberState["equipment"]; score: number; coverage: number; blockedRows: AxisIssue[] };
   const gearSearch = async (base: TeamMemberState[], width: number) => {
     let beam: Candidate[] = [{ equipment: [null, null, null, null, null], score: 0, coverage: 0, blockedRows: [] }];
@@ -1302,8 +1313,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     let teamBest = base;
     let best = await evalOne(base);
     const bySet = new Map<string, Equipment[]>();
-    for (const e of data.equipment) {
-      if (e.slot < 2 || !e.set) continue;
+    for (const e of perSlot.slice(1).flat()) {
+      if (!e.set) continue;
       const list = bySet.get(e.set.id) ?? [];
       list.push(e);
       bySet.set(e.set.id, list);
@@ -1467,7 +1478,6 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const prior = [...pool.values()].sort((a, b) => compare(b.result, a.result))[0];
     if (prior) prior.team.forEach((member, i) => { team[i] = member; });
     report('联合复核队友套装、灵子与奇波因子');
-    const sets = supportSets(data).map(set => set.map(maxChoice));
     // 前 12 个排列及其反向都参加。每组保留原配装，同时用同一主控与同一对辅助奇波重算。
     const seeds = new Map<string, TeamMemberState[][]>();
     const withPets = (base: TeamMemberState[], reference: TeamMemberState[]) => base.map((m, i) => i === mainIndex
@@ -1492,9 +1502,16 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         base = (await bestSupportTeam(unique([base, ...trials])))!;
       }
       const trials = [base];
-      for (const a of sets) for (const b of sets) {
+      const [left, right] = slots.map(slot => {
+        const carrier = data.heroes.find(h => h.id === base[slot].heroId)!;
+        const { sets } = setsFor(carrier);
+        // 一侧没有可用套装时，另一侧仍应参加试换。
+        return sets.length ? sets : [null];
+      });
+      for (const a of left) for (const b of right) {
         const trial = [...base];
         [a, b].forEach((set, index) => {
+          if (!set) return;
           const slot = slots[index], member = base[slot];
           trial[slot] = { ...member, equipment: [member.equipment[0], ...set] };
         });
@@ -1507,7 +1524,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         if (source.heroId !== '108005' || source.grade >= 6) continue;
         const carrier = data.heroes.find(h => h.id === source.heroId)!;
         for (let pos = 0; pos < 5; pos++) {
-          const options = candidates(data, pos + 1, carrier, onlyMatched).map(eq => {
+          const options = slotCandidates(data, carrier, pos + 1, onlyMatched).map(eq => {
             const trial = [...best], equipment = [...best[slot].equipment];
             equipment[pos] = maxChoice(eq);
             trial[slot] = { ...best[slot], equipment };
@@ -1565,6 +1582,13 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   remember(team, last);
   if (axis && team.every(m => m.heroId)) {
     const reversed = reverseSupports(team, mainIndex);
+    remember(reversed, await evalOne(reversed));
+  }
+  // 放在常规搜索之后，不能因现有队伍改变束搜索路径而丢掉原先更优的解。
+  const current = axis && currentCandidate(input, gradeOf, petIds);
+  if (current) {
+    remember(current, await evalOne(current));
+    const reversed = reverseSupports(current, mainIndex);
     remember(reversed, await evalOne(reversed));
   }
   const ranked = [...pool.values()].sort((a, b) => compare(b.result, a.result));
