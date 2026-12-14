@@ -141,6 +141,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const action = actionOf(component);
     const scopedAction = component.type === 'normal' && !summon ? action : '';
     const skill = component.mark?.skillId ?? component.key.split(':')[0];
+    if (row.blocked) return [];
+    const signal = row.signal;
     if (start) {
       const target = action === '星携技' ? (skill.endsWith('22') ? 'leave' : 'enter') : undefined;
       battle.dispatch({ kind: 'cast', actor, cast, action, skill, target, inventory: resources.before });
@@ -151,6 +153,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
       if (action === '普攻' && component.nativeLabel?.includes('爆发普攻')) battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
     }
+    if (signal?.afterHit === 0) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
     const parts: { component: DamageComponent; state: ReturnType<typeof current> }[] = [];
     if (!row.skipped) {
@@ -159,6 +162,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
           damageType: component.type, element: component.element, inventory: resources.before };
         battle.dispatch({ kind: 'hit', ...contact });
+        if (signal?.afterHit === hit) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
         if (!summon && component.type === 'normal' && healsAfterHit(component, hit)) {
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });
         }
@@ -179,11 +183,12 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         battle.dispatch({ kind: 'detonate', actor, cast, skill, action });
       }
       const enhanced = action === '普攻' && component.nativeLabel?.includes('爆发普攻');
-      if (enhanced || component.nativeElementId === 103002185) {
+      if (enhanced || component.nativeElementId === 103002185 || component.nativeElementId === 108001186 || component.nativeElementId === 109002155) {
         battle.dispatch({ kind: 'finishHit', actor, cast, skill, action: enhanced ? '强化普攻' : action });
       }
     }
     for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action, skill });
+    if (signal && signal.afterHit === undefined) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     if (row.windGained) battle.dispatch({ kind: 'wind', actor, cast });
     for (const [element, count] of Object.entries(resources.gained)) battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
     if (Object.keys(resources.paid).length || Object.keys(resources.gained).length) {

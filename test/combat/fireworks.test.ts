@@ -54,6 +54,14 @@ it('保留旧键，手写引爆不双算，单独引爆不能借用未来焰火'
   expect(rows(['01:1', '01:2', '01:3', '01:seg:10', '01:seg:11']).map(e => e.component.nativeElementId))
     .toEqual([101003110, 101003111, 101003104, 101003066, 101003105]);
   expect(replay([echo, first, '01:1']).rows).toHaveLength(3);
+  const wrong = replay([echo, '01:1', first, '01:2', '01:1']);
+  expect(wrong.rows.map(r => r.damage > 0)).toEqual([true, false, true, true, false, false]);
+  expect(wrong.final!.panel['1229']).toBe(800);
+  const manual = rows([echo, first, '01:1']);
+  manual[1].hits = 1;
+  const actual = teamReplay({ data, hero, heroSkills: heroes, mainIndex: 0, petMap: {}, axis: manual,
+    battle: {}, targetFor: () => DEFAULT_TARGET })([member]).axisResult;
+  expect(actual.rows.map(r => r.targets)).toEqual([5, 1, 1]);
   expect(replay(['01:1', echo]).rows[0]).toMatchObject({ damage: 0, skipped: '目标尚未被赋予焰火' });
 });
 it('普攻末两段按命中顺序排列，球体和炸弹各自归到同一次施放，四定弦只在灼灼期间回能', () => {

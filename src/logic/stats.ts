@@ -91,6 +91,7 @@ export interface SetResult {
 }
 
 export interface StatsResult {
+  axisActor?: { heroId: string; grade: number };
   axisSources: AxisSource[];
   preparedGear?: PreparedGear;
   raw: Record<string, number>;
@@ -248,7 +249,9 @@ export function computeStats(
     // 红温层数、消耗印记后的暴伤和与君结缘由主控时间线处理，不能再从定弦正文预付。
     const eventGrade = layers.eventAxis && ((hero.id === '107001' && [1, 2, 4, 6].includes(g.grade))
       || (hero.id === '103002' && [1, 2, 4, 6].includes(g.grade))
-      || (hero.id === '101010' && [1, 2, 6].includes(g.grade)));
+      || (hero.id === '101010' && [1, 2, 6].includes(g.grade))
+      || (hero.id === '108001' && [2, 4, 6].includes(g.grade))
+      || (hero.id === '109002' && [1, 2, 4, 6].includes(g.grade)));
     const fromText = eventGrade || Object.keys(g.attributes ?? {}).length || !g.description
       ? { attributes: {}, mods: {} }
       : parseSelfBuffText(g.description, layers);
@@ -432,7 +435,8 @@ export function computeStats(
     if (own < 0) axisSources.push(preparedGear.shared);
     else if (axisSources[own].level < preparedGear.shared.level) axisSources[own] = preparedGear.shared;
   }
-  return { bundles, totals, raw, axisSources, preparedGear, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };
+  return { bundles, totals, raw, axisSources, axisActor: { heroId: hero.id, grade: sel.grade },
+    preparedGear, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };
 }
 
 // 满面板 193 个属性。批量快照只复制伤害输入，不向每个分支写入 1001~2229 的稀疏索引。

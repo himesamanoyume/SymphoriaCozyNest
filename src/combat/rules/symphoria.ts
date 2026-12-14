@@ -3,14 +3,9 @@ import type { DamageComponent } from '../../logic/skills';
 import { castSequence } from '../engine/timeline';
 import { isSummonHit } from '../formulas/summons';
 
+import type { HeroAction } from '../engine/heroActions';
+
 export const SYMPHORIA = '107001';
-export interface HeroAction {
-  row: AxisEntry;
-  parent: number;
-  derived?: '绽放' | '光隙透影' | '焰火引爆';
-  blocked?: string;
-  windGained?: boolean;
-}
 
 /** v1 轴保留玩家手填行为，仅推导正文明确规定的联动。每次模拟使用自己的资源状态。 */
 export function symphoriaActions(entries: AxisEntry[], grade: number): HeroAction[] {

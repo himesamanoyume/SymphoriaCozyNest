@@ -44,7 +44,10 @@ it('缺印记不再得到完整伤害，独立普通攻击不随之消失', () =
   expect(poor.total).toBeLessThan(full.total);
   expect(poor.paid).toEqual({ 风: 1, 木: 1 });
   expect(poor.rows[17].damage).toBe(full.rows[17].damage);
-  expect(poor.rows[21].damage).toBe(0);
+  const round = poor.rows.find(r => r.parent === 21 && !r.derived)!;
+  expect(round.component.mark?.skillId).toBe('10700101');
+  expect(round.damage).toBe(0);
+  expect(poor.rows.filter(r => r.derived === '绽放' && r.damage > 0)).toHaveLength(6);
 });
 
 it('手填二选一消费按实付元素结算，不修改输入键', () => {
@@ -57,6 +60,9 @@ it('手填二选一消费按实付元素结算，不修改输入键', () => {
 it('灼烧、真伤只能使用一次已支付的前置事件', () => {
   const fire = mark('10300212:mark:火'), burn = mark('10300212:mark:火:burn');
   expect(run([fire, burn], {}).total).toBe(0);
+  const forged = run([fire, burn].map(row => ({ ...row, produce: { 火: 1 } })), {});
+  expect(forged.production).toEqual({});
+  expect(forged.gained).toEqual({});
   expect(run([fire, burn, burn], { 火: 1 }).rows.map(r => r.damage)).toEqual([400, 600, 0]);
   expect(run([mark('10101012:mark:光:true')], { 光: 1 }).total).toBe(0);
 });

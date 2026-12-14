@@ -23,7 +23,10 @@ it('正式轴往返保留分组、ID、目标人数和两种露米动作', () =>
 it.each([4, 5])('各 %i 枚开场：星决前满印记，六轮先风后木，命中人数不放大费用', n => {
   const result = evaluateAxis(entries(corrected), { '1': 1000 }, 100, () => DEFAULT_TARGET, {}, { 风: n, 木: n });
   expect(result.valid).toBe(true);
-  expect([12, 17, 32, 47].map(i => result.rows[i - 1].after)).toEqual([
+  const edited = result.rows.filter(r => !r.derived);
+  expect(edited.map(r => r.parent)).toEqual(corrected.segments.map((_, i) => i));
+  expect(result.rows.filter(r => r.derived === '绽放')).toHaveLength(6);
+  expect([12, 17, 32, 47].map(i => edited[i - 1].after)).toEqual([
     { 风: 5, 木: 5 }, { 风: 3, 木: 3 }, { 风: 0, 木: 3 }, { 风: 0, 木: 0 },
   ]);
   expect(result.consumption).toEqual({ 风: 5, 木: 5 });

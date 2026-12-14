@@ -1181,6 +1181,7 @@ export default function Builds() {
                         <Term
                           tip=""
                           content={<>
+                            {row.note && <b className="dmg-steps-note">{row.note}</b>}
                             {parts.map(({ result, snapshot, probability }, partIndex) => {
                               const rowStats = { ...stats, totals: snapshot.panel, bundles: [...stats.bundles, ...snapshot.bonuses] };
                               return <span key={partIndex}>

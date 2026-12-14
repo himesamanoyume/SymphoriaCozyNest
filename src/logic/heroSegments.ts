@@ -542,6 +542,7 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
     nativeElementId: segment.el,
     ...(skillId === '10100301' && ['48005901','48006001'].includes(segment.owner)
       ? { summon: false, castGroup: `${skillId}:basic:${segment.stage}` } : {}),
+    ...(segment.owner === '10800105' ? { castGroup: segment.owner } : {}),
     nativeLabel: segment.nativeLabel,
     ratio: segment.ratio,
     hits: segment.hits,
@@ -560,6 +561,8 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
 
 const actionNames: Record<string, string> = {
   '10700301:2': '重击第二型', '10101001:3': '强化重击',
+  '10800101:2': '炽腾派生重击', '10900201:3': '勇毅 · 重击第二型',
+  '10101001:4': '特殊重击', '10101001:5': '强化特殊重击',
   '11200101:2': '重击第二型 · 满蓄力', '11200101:3': '重击第二型 · 提前释放',
   '11200101:4': '重击第三型 · 满蓄力', '11200101:5': '重击第三型 · 提前释放',
 };
@@ -635,6 +638,14 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       // 两个满蓄形态、未引爆和引爆元素不能相加。暂用正文，两条提前释放另按轨道核对。
       return text.key.endsWith(':3') ? child.nativeElementId === 112001163
         : text.key.endsWith(':5') && child.nativeElementId === 112001186;
+    }
+    if (parsed.id === '10800101' && text.category === '重击') {
+      const derived = [108001185, 108001187, 108001206, 108001186];
+      return (text.key.endsWith(':2') ? derived : [108001020, 108001024]).includes(child.nativeElementId ?? 0);
+    }
+    if (parsed.id === '10900201' && text.category === '重击') {
+      const stage = text.key === '10900201:1' ? [109002096] : text.key === '10900201:2' ? [109002040] : [109002136, 109002339, 109002377];
+      return stage.includes(child.nativeElementId ?? 0);
     }
     if (parsed.id === '10800201' && text.category === '重击') {
       const charge = /蓄力段数达到([一二三])段/.exec(text.sourceText)?.[1];

@@ -4,8 +4,8 @@ import type { TargetProfile } from './damage';
 import { transact, type ResourceChange } from '../combat/engine/resources';
 import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
 import type { StatsResult } from './stats';
-import { extraWood, symphoriaActions, type HeroAction } from '../combat/rules/symphoria';
-import { fireworkActions } from '../combat/rules/fireworks';
+import { extraWood } from '../combat/rules/symphoria';
+import { expandHeroActions, type ActionSignal } from '../combat/engine/heroActions';
 import { MARK_CAP, MARK_ELEMENTS, markAttack, markCost } from '../combat/rules/marks';
 export { MARK_CAP, MARK_ELEMENTS };
 
@@ -235,6 +235,9 @@ export interface AxisLedgerRow {
   damage: number;
   resources?: ResourceChange;
   skipped?: string;
+  blocked?: string;
+  signal?: ActionSignal;
+  note?: string;
   snapshot?: Snapshot;
   parts?: { result: DamageResult; snapshot: Snapshot; probability: number }[];
   parent?: number;
@@ -319,11 +322,10 @@ export function evaluateAxis(
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */
-export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources'>) {
+export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources' | 'axisActor'>) {
   const symphoria = stats?.axisSources.find(s => s.id === '10700161');
-  const actions: HeroAction[] = symphoria ? symphoriaActions(entries, symphoria.level)
-    : entries.some(e => e.component.key.startsWith('10100301:')) ? fireworkActions(entries)
-      : entries.map((row, parent) => ({ row, parent }));
+  const hero = stats?.axisActor?.heroId ?? (symphoria ? '107001' : entries[0]?.component.key.slice(0, 6) ?? '');
+  const { actions, form } = expandHeroActions(entries, hero, stats?.axisActor?.grade ?? symphoria?.level ?? 0);
   let available = transact({}, {}, opening, MARK_CAP).after;
   const failures: AxisResult['failures'] = [];
   const consumption: Record<string, number> = {}, paid: Record<string, number> = {};
@@ -336,7 +338,9 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   const production: Record<string, number> = {};
   const rows = [];
   for (let step = 0; step < actions.length; step++) {
-    const { row: entry, parent, derived, windGained, blocked } = actions[step];
+    const action = actions[step];
+    form?.before(action);
+    const { row: entry, parent, derived, windGained, blocked } = action;
     let component = entry.component;
     const { mark, markParent } = component;
     const cost = markParent || blocked ? {} : markCost(component, entry.consume);
@@ -357,6 +361,10 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
         parent, derived: '光隙透影', row: { component: extraWood(component), hits: entry.hits, consume: { 木: 1 }, produce: {} },
       });
     }
+    // 印记附伤不是一次独立施放。费用未付、或前置消费未发生时，手填产出也不能入账。
+    const parentCount = markParent ? parents.get(markParent)?.shift() : undefined;
+    if ((markParent && !parentCount) || (mark && !Object.entries(cost).some(([el, n]) =>
+      n > 0 && (available[el] ?? 0) >= (mark.partial ? 1 : n)))) gains = {};
     add(production, gains);
     const resources = transact(available, cost, gains, MARK_CAP, !!mark && !mark.partial);
     available = resources.after;
@@ -384,7 +392,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
       }
     }
     if (markParent) {
-      const count = parents.get(markParent)?.shift();
+      const count = parentCount;
       if (!count) {
         skipped = '未发生对应印记消费';
         failed.push(skipped);
@@ -394,7 +402,9 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     }
     if (failed.length) failures.push({ component, missing: failed });
     const targets = Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(entry.hits ?? 1)));
-    rows.push({ component, targets, resources, parent, derived, windGained, before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
+    if (!skipped) form?.after(action, resources);
+    rows.push({ component, targets, resources, parent, derived, windGained, blocked, signal: action.signal, note: action.note,
+      before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {
     rows, valid: failures.length === 0, failures, consumption, paid, gained, overflow,

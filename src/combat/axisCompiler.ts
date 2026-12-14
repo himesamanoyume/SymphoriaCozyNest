@@ -21,6 +21,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       // 旧版允许直接添加并列的引爆分支、未定档的蓄力散段。保留原键和公式，但不再作为额外攻击推荐。
       const legacy = damage.filter(d => !d.block && d.native && (
         d.nativeElementId === 107003424 || d.nativeSkillId === '11100105'
+        || d.nativeElementId === 108001257 || (d.nativeSkillId === '10900241' && d.nativeElementId !== 109002096)
         || d.nativeSkillId === '10700310' || d.nativeSkillId === '11200141' || d.nativeSkillId === '11200110'));
       if (legacy.length) parsed.legacyDamage = [...(parsed.legacyDamage ?? []), ...legacy];
       parsed.damage = legacy.length ? damage.filter(d => !legacy.includes(d)) : damage;

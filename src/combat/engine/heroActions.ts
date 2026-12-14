@@ -1,0 +1,31 @@
+import type { AxisEntry } from '../../logic/axis';
+import type { ResourceChange } from './resources';
+import { symphoriaActions } from '../rules/symphoria';
+import { fireworkActions } from '../rules/fireworks';
+import { createFormRule } from '../rules/forms';
+
+export interface ActionSignal {
+  kind: 'ignite' | 'bond' | 'courage';
+  /** 0 表示施放时，正数表示本行第几击结算后；未指定表示付费完毕。 */
+  afterHit?: number;
+}
+export interface HeroAction {
+  row: AxisEntry;
+  parent: number;
+  derived?: '绽放' | '光隙透影' | '焰火引爆';
+  blocked?: string;
+  windGained?: boolean;
+  signal?: ActionSignal;
+  note?: string;
+}
+export interface FormRule {
+  before(action: HeroAction): void;
+  after(action: HeroAction, receipt: ResourceChange): void;
+}
+
+/** 派生伤害、形态与支付分离。每次重放新建状态，不能在角色配置或组件上保留跨候选库存。 */
+export function expandHeroActions(entries: AxisEntry[], hero: string, grade: number) {
+  const actions: HeroAction[] = hero === '107001' ? symphoriaActions(entries, grade)
+    : hero === '101003' ? fireworkActions(entries) : entries.map((row, parent) => ({ row, parent }));
+  return { actions, form: createFormRule(hero, grade, entries) };
+}

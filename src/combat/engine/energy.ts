@@ -24,7 +24,7 @@ export interface EnergyReport {
 }
 
 type EnergyInput = Pick<TeamSolveInput, 'hero' | 'heroSkills' | 'skillSelections' | 'soulData' | 'mainIndex'>;
-type Ledger = { rows: Pick<AxisResult['rows'][number], 'component' | 'parent' | 'skipped' | 'before' | 'resources'>[] };
+type Ledger = { rows: Pick<AxisResult['rows'][number], 'component' | 'parent' | 'skipped' | 'before' | 'resources' | 'signal'>[] };
 
 /** 星决蓄能与元素印记分账。没有开场蓄能、自然恢复和间隔证据时，只列已知收支，不扣伤害、不据此降名次。 */
 export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: SupportPlan | undefined, ledger: Ledger): EnergyReport {
@@ -57,6 +57,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   for (const [index, row] of ledger.rows.entries()) {
     const d = row.component, action = actionOf(d), { start, cast, summon } = sequence[index];
     const skill = d.key.split(':')[0], line = (row.parent ?? index) + 1;
+    if (row.skipped) continue;
     if (start && action === '星决技') {
       const source = skills.find(s => s.id === skill && s.kind === '星决技');
       const amount = source && selectedSkillLevel(source, levels)?.energyCost;
@@ -70,8 +71,14 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       else record(line, effect, valuesFor(effect, main.soul.star)[0], '施放含治疗效果的技能');
       healSoulUsed = true;
     }
-    if (!row.skipped && !summon && d.type === 'normal') {
+    if (row.signal?.kind === 'ignite') record(line, '10800161', 3, '获得炽腾');
+    if (!summon && d.type === 'normal') {
       const id = d.nativeElementId;
+      if (main.grade >= 4 && (id === 108001185 || id === 108001187)) record(line, skill, d.hits, '派生重击连续戳刺');
+      if (main.grade >= 4 && start && d.block === '10900201:3') {
+        if (events.some(e => e.source === '10900201')) uncertain.add('夏儿重击第二型 10 秒冷却');
+        else record(line, skill, 3, '重击第二型');
+      }
       if (main.heroId === '101003' && main.grade >= 4) {
         if (glow && (d.nativeSkillId === '48006001' || action === '精准防御')) record(line, skill, 5 * d.hits, '灼灼期间普攻第五段或精准防御命中');
         if (action === '星鸣技' || action === '星决技' || action === '精准防御' || id === 101003110 || id === 101003111) glow = true;

@@ -6,16 +6,22 @@ import { actionOf, castSequence, isChase } from './timeline';
 /** 当前轴内资源只依赖动作、开场库存和角色定弦，预选与最终结算共用同一套派生规则。 */
 export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number) {
   const axisSources = heroId === '107001' ? [{ id: '10700161', level: grade, text: '', label: '' }] : [];
-  return prepareAxis(axis, opening, { axisSources });
+  return prepareAxis(axis, opening, { axisSources, axisActor: { heroId, grade } });
 }
 
-export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' | 'gained'>): LayerInput {
+export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' | 'gained'> & {
+  rows?: { component: AxisEntry['component']; skipped?: string; derived?: string; blocked?: string }[];
+}): LayerInput {
   const count = (dict: Record<string, number>) => Object.values(dict).reduce((n, x) => n + x, 0);
+  if (result.rows?.some(row => row.blocked)) {
+    const valid = result.rows.filter(row => !row.skipped && !row.derived);
+    facts = { ...axisFacts(valid), eventAxis: true };
+  }
   return { ...facts, marksSpent: count(result.paid), marksGained: count(result.gained), spentElements: result.paid };
 }
 
 /** 供尚未完全迁移的效果读取同一份动作事实。不能用技能目录的 kind 推算施放次数。 */
-export function axisFacts(entries: readonly AxisEntry[]): LayerInput {
+export function axisFacts(entries: readonly Pick<AxisEntry, 'component'>[]): LayerInput {
   if (!entries.length) return {};
   const components = entries.map(entry => entry.component);
   const sequence = castSequence(components);
