@@ -82,6 +82,6 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
 export function reserveForMain(plans: SupportPlan[], coverage: (opening: Quantities) => number): SupportPlan[] {
   if (plans.length <= 1) return plans;
   const scores = plans.map(p => coverage(p.opening));
-  const best = Math.max(...scores);
+  const best = scores.reduce((max, score) => Math.max(max, score), -Infinity);
   return plans.filter((_, i) => scores[i] === best);
 }

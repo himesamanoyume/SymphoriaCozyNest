@@ -14,7 +14,8 @@ export function reverseSupports<T>(team: readonly T[], mainIndex: number): T[] {
   return trial;
 }
 
-export interface Objective { coverage: number; score: number }
+export interface Objective { coverage: number; score: number; blockedRows?: readonly unknown[] }
 export function compareObjective(a: Objective, b: Objective): number {
-  return a.coverage - b.coverage || a.score - b.score;
+  // 消费不足不再重复罚分。相同印记满足率时，缺少前置、不能执行整条轴的候选不能靠高面板获胜。
+  return a.coverage - b.coverage || (b.blockedRows?.length ?? 0) - (a.blockedRows?.length ?? 0) || a.score - b.score;
 }

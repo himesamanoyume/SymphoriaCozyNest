@@ -1,12 +1,26 @@
 import { expect, it } from 'vitest';
-import { orderedPairs, reverseSupports } from '../../src/combat/optimizer/pairs';
+import { orderedPairs, reverseSupports, compareObjective } from '../../src/combat/optimizer/pairs';
 import type { SupportStep } from '../../src/combat/optimizer/supportPlan';
 import { solveTeam, collectTeamContext } from '../../src/logic/teamSolve';
 import { evaluateAxis, openingMarks } from '../../src/logic/axis';
 import { DEFAULT_TARGET, mergeTeamMods } from '../../src/logic/damage';
 import { computeStats } from '../../src/logic/stats';
-import { data, entries, heroes, read } from './fixtures/data';
+import { bundle, data, entries, heroes, read } from './fixtures/data';
+import { compileSkills } from '../../src/combat/axisCompiler';
 import { corrected } from './fixtures/symphoria';
+
+it('印记满足率不冒充动作可执行，双榜保留原始失败行及原因', async () => {
+  const roster = data.heroes.filter(h => ['199008', '107002', '111001'].includes(h.id));
+  const hero = roster.find(h => h.id === '199008')!;
+  const options = compileSkills(hero.id, heroes[hero.id], {}, bundle, 0).flatMap(s => s.damage);
+  const axis = ['01:seg:7', '12:seg:0'].map(key => ({ component: options.find(d => d.key === hero.id + key)!, produce: {}, consume: {} }));
+  const out = await solveTeam({ data: { ...data, heroes: roster, equipment: [] }, hero, heroSkills: heroes, mainIndex: 0,
+    level: 100, grade: 0, target: DEFAULT_TARGET, petMap: {}, onlyMatched: false, backend: 'cpu', passes: 1, axis, component: axis[0].component });
+  expect(out.coverage).toBe(1);
+  expect(out.blockedRows).toEqual([{ line: 2, key: '19900812:seg:0', reason: expect.stringContaining('先施放星鸣第一段') }]);
+  for (const row of [...out.solutions, ...out.search.lineups]) expect(row.blockedRows).toEqual(out.blockedRows);
+  expect(compareObjective({ ...out, blockedRows: [], score: 1 }, out)).toBeGreaterThan(0);
+});
 
 it('排除主控与重复角色，覆盖 210 对、420 种排列', () => {
   const pairs = orderedPairs(data.heroes, corrected.heroId);

@@ -248,7 +248,10 @@ export interface AxisLedgerRow {
   failed: string[];
   ok: boolean;
 }
+export interface AxisIssue { line: number; key: string; reason: string }
 export interface AxisResult {
+  /** 仅列非库存前置失败。line 指原始编辑行，不随派生行移动。 */
+  blockedRows: AxisIssue[];
   total: number;
   final?: Snapshot;
   uncertain: string[];
@@ -408,6 +411,8 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {
+    blockedRows: failures.length ? rows.flatMap(r => r.blocked || (r.skipped && r.component.markParent)
+      ? [{ line: r.parent + 1, key: r.component.key, reason: r.skipped! }] : []) : [],
     rows, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
     production, coverage: need ? met / need : 1, missing,
   };

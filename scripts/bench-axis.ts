@@ -58,7 +58,8 @@ async function benchmark(axis: typeof sample) {
   const candidates = [...out.solutions, ...out.search.lineups];
   for (const [i, record] of candidates.entries()) {
     const actual = replay(record.team);
-    if (actual.score !== record.score || actual.coverage !== record.coverage) {
+    if (actual.score !== record.score || actual.coverage !== record.coverage
+      || JSON.stringify(actual.blockedRows) !== JSON.stringify(record.blockedRows)) {
       throw Error(`第 ${i + 1} 条复算不符：${actual.score}/${actual.coverage}，求解 ${record.score}/${record.coverage}`);
     }
   }

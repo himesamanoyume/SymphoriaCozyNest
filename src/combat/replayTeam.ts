@@ -45,7 +45,7 @@ export function teamReplay(input: ReplayInput) {
       const axisResult = evaluateAxis(axis, stats.totals, main.level, targetFor, teamMods, opening, undefined,
         { stats, ledger, ...battle, skills, petCast: !!main.pet });
       return { ctx, stats, teamMods, opening, axisResult, selfSkillBuffs, technique,
-        score: axisResult.total + technique.total, coverage: axisResult.coverage };
+        score: axisResult.total + technique.total, coverage: axisResult.coverage, blockedRows: axisResult.blockedRows };
     };
     let best = replay(options[0]);
     for (let i = 1; i < options.length; i++) {

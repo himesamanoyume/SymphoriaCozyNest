@@ -16,7 +16,7 @@ import { elementAdvantage } from "./damage";
 import { markCoverage, type OutputAction } from "./outputObjective";
 import { evaluatePetTechnique, petTechniqueDamage } from "./petOutput";
 import { openingBonuses, type PetOpening } from '../combat/rules/petOpening';
-import { axisTotals, openingMarks, type AxisEntry } from "./axis";
+import { axisTotals, openingMarks, type AxisEntry, type AxisIssue } from "./axis";
 import type { SoulessenceData, SoulChoice } from "./soulessence";
 import { conditionMet, detectCondition } from './conditions';
 import type { BattleState } from "./conditions";
@@ -746,13 +746,14 @@ export interface TeamSolveOutput {
   coverage: number;
   /** 还差的印记（元素 → 枚数）。 */
   missingMarks: Record<string, number>;
+  blockedRows: AxisIssue[];
   evaluated: number;
   /** 调试用的不同队伍最佳记录，不改变页面按实际分数排序的配装榜。 */
   search: {
     orderedTeams: number;
     refinedTeams: number;
     learnedTrials: number;
-    lineups: { team: TeamMemberState[]; score: number; coverage: number }[];
+    lineups: { team: TeamMemberState[]; score: number; coverage: number; blockedRows: AxisIssue[] }[];
   };
   /** 本次求解的算力后端与批量统计（GPU 批次 / 面板数 / 耗时 / 回退原因）。 */
   compute: TeamSolveComputeReport;
@@ -771,6 +772,7 @@ export interface TeamSolveSolution {
   petScore: number;
   coverage: number;
   missingMarks: Record<string, number>;
+  blockedRows: AxisIssue[];
 }
 
 /** 一次候选评估的结果 */
@@ -781,6 +783,7 @@ interface EvalResult {
   marks: Record<string, number>;
   coverage: number;
   missingMarks: Record<string, number>;
+  blockedRows: AxisIssue[];
   score: number;
   heroScore: number;
   petScore: number;
@@ -876,7 +879,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   // 保留多个不同搭配：按「角色 / 定弦 / 奇波 / 灵子 / 装备」签名去重。
   const pool = new Map<string, { team: TeamMemberState[]; result: EvalResult }>();
   // 与配装榜分开保留每个有序队伍的最好记录。只存方案及分数，复搜时重算库存与状态。
-  const pairBest = new Map<string, { team: TeamMemberState[]; score: number; coverage: number }>();
+  const pairBest = new Map<string, { team: TeamMemberState[]; score: number; coverage: number; blockedRows: AxisIssue[] }>();
   const refinedPairs = new Set<string>();
   let learnedTrials = 0;
   const signature = (members: TeamMemberState[]) => JSON.stringify(members.map((m) => [
@@ -893,7 +896,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const lineup = members.map(m => m.heroId).join('|');
     const prior = pairBest.get(lineup);
     if (!prior || compare(result, prior) > 0) {
-      pairBest.set(lineup, { team: [...members], score: result.score, coverage: result.coverage });
+      pairBest.set(lineup, { team: [...members], score: result.score, coverage: result.coverage, blockedRows: result.blockedRows });
     }
     const key = signature(members);
     const prev = pool.get(key);
@@ -1024,7 +1027,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
             marks: ctx.marks,
             support,
             coverage: axisResult.coverage,
-            missingMarks: axisResult.missing,
+            missingMarks: axisResult.missing, blockedRows: axisResult.blockedRows,
             heroScore: total,
             petScore: petDamage,
             score: total + petDamage,
@@ -1072,7 +1075,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
             mods,
             marks: ctx.marks,
             coverage: 1,
-            missingMarks: {},
+            missingMarks: {}, blockedRows: [],
             heroScore,
             petScore,
             score: heroScore + petScore,
@@ -1096,7 +1099,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         mods,
         marks: ctx.marks,
         coverage: markCoverage(input.requiredMarks, ctx.marks),
-        missingMarks: {},
+        missingMarks: {}, blockedRows: [],
         heroScore: values[0],
         petScore: 0,
         score: values[0],
@@ -1164,9 +1167,9 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     if (best) for (const slot of slots) team[slot] = best[slot];
   };
   const perSlot = [1, 2, 3, 4, 5].map((s) => candidates(data, s, hero, onlyMatched));
-  type Candidate = { equipment: TeamMemberState["equipment"]; score: number; coverage: number };
+  type Candidate = { equipment: TeamMemberState["equipment"]; score: number; coverage: number; blockedRows: AxisIssue[] };
   const gearSearch = async (base: TeamMemberState[], width: number) => {
-    let beam: Candidate[] = [{ equipment: [null, null, null, null, null], score: 0, coverage: 0 }];
+    let beam: Candidate[] = [{ equipment: [null, null, null, null, null], score: 0, coverage: 0, blockedRows: [] }];
     for (let slot = 0; slot < 5; slot++) {
       // 这一部位的全部「半成品 × 候选」一起求值：批量大小 = beam × 该部位候选数
       const combos: { equipment: TeamMemberState["equipment"]; trial: TeamMemberState[] }[] = [];
@@ -1182,7 +1185,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       for (let i = 0; i < combos.length; i += 96) {
         const chunk = combos.slice(i, i + 96);
         const results = await evalMany(chunk.map(c => c.trial));
-        results.forEach(({ score, coverage }, j) => next.push({ equipment: chunk[j].equipment, score, coverage }));
+        results.forEach(({ score, coverage, blockedRows }, j) => next.push({ equipment: chunk[j].equipment, score, coverage, blockedRows }));
       }
       next.sort((a, b) => compare(b, a));
       beam = next.slice(0, Math.max(1, width));
@@ -1466,7 +1469,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     mods: final.mods,
     marks: final.marks,
     coverage: final.coverage,
-    missingMarks: final.missingMarks,
+    missingMarks: final.missingMarks, blockedRows: final.blockedRows,
     evaluated,
     compute,
     search: { orderedTeams: pairBest.size, refinedTeams: refinedPairs.size, learnedTrials,
@@ -1480,7 +1483,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         heroScore: entry.result.heroScore,
         petScore: entry.result.petScore,
         coverage: entry.result.coverage,
-        missingMarks: entry.result.missingMarks,
+        missingMarks: entry.result.missingMarks, blockedRows: entry.result.blockedRows,
       })),
   };
 }

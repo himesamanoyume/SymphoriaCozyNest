@@ -84,7 +84,7 @@ const ATTR_ROWS: { id: string; label: string; pct?: boolean; tip?: string }[] = 
 
 type Member = TeamMemberState;
 
-type AxisSolveSnapshot = Pick<TeamSolveOutput, "score" | "heroScore" | "petScore" | "coverage" | "missingMarks" | "team"> & {
+type AxisSolveSnapshot = Pick<TeamSolveOutput, "score" | "heroScore" | "petScore" | "coverage" | "missingMarks" | "blockedRows" | "team"> & {
   axisKey: string;
   parsed: ParsedSkill[];
   targetKey: string;
@@ -345,7 +345,7 @@ export default function Builds() {
       setTeam(out.team);
       setSolutions(out.solutions ?? []);
       setSolutionRank(1);
-      setTeamResult({ score: out.score, heroScore: out.heroScore, petScore: out.petScore, coverage: out.coverage, missingMarks: out.missingMarks, team: out.team, axisKey, parsed, targetKey, skillSelections });
+      setTeamResult({ score: out.score, heroScore: out.heroScore, petScore: out.petScore, coverage: out.coverage, missingMarks: out.missingMarks, blockedRows: out.blockedRows, team: out.team, axisKey, parsed, targetKey, skillSelections });
     } catch (error) {
       if (version === solveVersion.current && !(error instanceof SolverCancelledError)) setSolveError(String(error));
     } finally {
@@ -366,6 +366,7 @@ export default function Builds() {
       petScore: solution.petScore,
       coverage: solution.coverage,
       missingMarks: solution.missingMarks,
+      blockedRows: solution.blockedRows,
       team: solution.team,
       axisKey,
       parsed,
@@ -809,6 +810,7 @@ export default function Builds() {
                 {solving && <span className="solve-msg">{solveMsg}</span>}
                 {!solving && teamResult && (
                   <span className="solve-score">
+                    {!!teamResult.blockedRows?.length && <Term tip={teamResult.blockedRows.map(r => `编辑轴第 ${r.line} 行：${r.reason}`).join('\n')}>有 {teamResult.blockedRows.length} 行未触发 · </Term>}
                     {teamResult.coverage < 1
                       ? `印记缺口 ${Object.entries(teamResult.missingMarks ?? {}).map(([el, n]) => `${el}×${n}`).join("、") || `${Math.round((1 - teamResult.coverage) * 100)}%`} · 轴总伤`
                       : "输出轴总伤"}{" "}
@@ -828,7 +830,7 @@ export default function Builds() {
             <div className="solution-row" aria-label="求解结果候选">
               <div className="solution-row-head">
                 <b>求解结果</b>
-                <span className="muted">保留前 {solutions.length} 个搭配（按印记满足率与伤害排序），点一个切换整套队伍</span>
+                <span className="muted">保留前 {solutions.length} 个搭配（依次比较印记满足率、未触发行数与伤害），点一个切换整套队伍</span>
               </div>
               <div className="solution-cards">
                 {solutions.map((sol) => (
