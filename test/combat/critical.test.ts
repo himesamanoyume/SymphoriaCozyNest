@@ -21,6 +21,12 @@ it('暴击后叠层不提前生效，0%、50%、100% 与手算一致', () => {
   expect(run(5000, 2).total).toBe(1500 + (1500 + 1650) / 2);
   expect(run(10000, 5).total).toBe(2000 + 2200 + 2400 + 2600 + 2600);
 });
+it('末击触发的确定暴击增益进入末态，不改变末击本身', () => {
+  const result = run(10000, 1);
+  expect(result.rows[0].snapshot!.panel['21'] ?? 0).toBe(0);
+  expect(result.final!.panel['21']).toBe(1000);
+  expect(run(0, 1).final!.panel['21'] ?? 0).toBe(0);
+});
 it('同一普攻暴击同时触发词条和套装，不产生互斥的半套增益', () => {
   const result = run(5000, 2, [source('19998205', 4), source('1025', 1)]);
   const states = result.rows[0].parts!.map(p => [p.probability, p.snapshot.panel['1'], p.snapshot.panel['8']]);

@@ -248,8 +248,15 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
       const group: HitGroup[] = parts.map(({ component, state }) => ({ component, snapshot: resolve(state), probability: 1 }));
       return distribution ? group.flatMap(distribution.split) : group;
     });
-    const final = resolve(timeline.final);
-    return { rows, final: distribution?.final(final) ?? final,
-      uncertain: distribution ? [...timeline.uncertain, 'critical'] : timeline.uncertain };
+    // 批量评分只读命中快照。末击之后仍执行状态变化，但在展示请求前不构建末态面板。
+    const end = timeline.final;
+    let final: Snapshot | undefined;
+    return { rows, get final() {
+      if (!final) {
+        const snapshot = resolve(end);
+        final = distribution?.final(snapshot) ?? snapshot;
+      }
+      return final;
+    }, uncertain: distribution ? [...timeline.uncertain, 'critical'] : timeline.uncertain };
   };
 }

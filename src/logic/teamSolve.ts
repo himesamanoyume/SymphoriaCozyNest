@@ -202,6 +202,27 @@ function equipIndex(data: LoadoutData): Map<string, Equipment> {
   return idx;
 }
 
+function equippedSets(data: LoadoutData, member: TeamMemberState) {
+  const sets = new Map<string, { set: NonNullable<Equipment['set']>; count: number }>();
+  for (const [index, choice] of member.equipment.entries()) {
+    if (!choice) continue;
+    const eq = equipIndex(data).get(choice.id);
+    if (!eq?.set || eq.slot !== index + 1) continue;
+    const cur = sets.get(eq.set.id);
+    if (cur) cur.count += 1;
+    else sets.set(eq.set.id, { set: eq.set, count: 1 });
+  }
+  return sets.values();
+}
+
+function supportSetSource(member: number, name: string, effect: NonNullable<Equipment['set']>['effects'][number]): AxisSource {
+  return { member, id: effect.id, level: effect.pieces, label: `队友${member} · 套装 ${name} ${effect.pieces}件`, text: effect.description };
+}
+
+function supportSoulSource(member: number, item: SoulessenceData['items'][string], star: number): AxisSource {
+  return { member, id: item.skill!.id, label: `队友${member} · 灵子 ${item.name}`, level: star, text: soulSkillText(item, star) };
+}
+
 const axisSpend = (entries: AxisEntry[]) =>
   Object.values(axisTotals(entries, "consume")).reduce((sum, n) => sum + n, 0);
 
@@ -226,6 +247,8 @@ export function collectTeamContext(
   support?: SupportPlan,
   // 仅同一求解任务共享。技能数据和选级在任务内不可变，不跨 Worker 消息复用。
   damageElementCache = new Map<string, Set<string>>(),
+  // 在求解任务内保留该分支的施放序列，后续换装仍按同一份支付记录重放。
+  castCache?: WeakMap<SupportPlan, ReturnType<typeof replayCasts>[]>,
 ): TeamContext {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -264,12 +287,13 @@ export function collectTeamContext(
   const mainElements = elementsFromTags(mainTags);
   const opts: BuffParseOptions = { elements: mainElements };
 
-  const plans = team.map((member, i) => {
+  const plans = (support && castCache?.get(support)) ?? team.map((member, i) => {
     if (i === mainIndex) return [];
     const skills = heroSkills[member.heroId]?.skills ?? [], levels = skillSelections[member.heroId];
     return support ? replayCasts(gradedCasts(supportCasts(skills, levels), member.grade), support.steps?.filter(step => step.member === i))
       : teammateCasts(skills, levels);
   });
+  if (support && castCache) castCache.set(support, plans);
   const gear: AxisSource[][] = team.map(() => []);
   const memberLayerInputs: LayerInput[] = plans.map((plan, i) => {
     if (i === mainIndex) return { ...mainLayers, ...battle };
@@ -513,21 +537,12 @@ export function collectTeamContext(
     }
 
     // 套装的全队文字效果也包括主控自己触发的；已有结构化属性不重复加。
-    const setCount = new Map<string, { set: NonNullable<Equipment["set"]>; count: number }>();
-    for (const [index, choice] of m.equipment.entries()) {
-      if (!choice) continue;
-      const eq = equipIndex(data).get(choice.id);
-      if (!eq?.set || eq.slot !== index + 1) continue;
-      const cur = setCount.get(eq.set.id);
-      if (cur) cur.count += 1;
-      else setCount.set(eq.set.id, { set: eq.set, count: 1 });
-    }
-    for (const { set, count } of setCount.values()) {
+    for (const { set, count } of equippedSets(data, m)) {
       for (const eff of set.effects) {
         if (count < eff.pieces) continue;
         if (mi === mainIndex && mainLayers.eventAxis && AXIS_SETS.has(eff.id)) continue;
         if (mi !== mainIndex && support?.steps && supportGearIds.has(eff.id)) {
-          gear[mi].push({ member: mi, id: eff.id, level: eff.pieces, label: `${tag} · 套装 ${set.name} ${eff.pieces}件`, text: eff.description });
+          gear[mi].push(supportSetSource(mi, set.name, eff));
           continue;
         }
         // 「受治疗角色」是治疗者套装给被治疗者的增益；按主控会吃到处理。
@@ -570,7 +585,7 @@ export function collectTeamContext(
       if (!matched) continue;
       if (mi === mainIndex && mainLayers.eventAxis && item.skill && AXIS_SOULS.has(item.skill.id)) continue;
       if (mi !== mainIndex && support?.steps && item.skill && supportGearIds.has(item.skill.id)) {
-        gear[mi].push({ member: mi, id: item.skill.id, label, level: m.soul.star, text: soulSkillText(item, m.soul.star) });
+        gear[mi].push(supportSoulSource(mi, item, m.soul.star));
         continue;
       }
       const available = support?.opening ?? marks;
@@ -610,6 +625,8 @@ export function collectTeamContext(
 export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: TeamHeroSkills, petMap: PetSkillsMap,
   builds?: PetBuildData, levels: HeroSkillSelections = {}, policy: PreparationPolicy = {}) {
   const cache = new Map<string, SupportPlan[]>();
+  // 切换奇波会生成新的支援分支和步骤树。按实际分支数限制存活量，不删减本轮评估。
+  let retained = 0;
   const coverage = new Map<string, number>();
   return (team: TeamMemberState[]) => {
     const main = team[mainIndex];
@@ -672,7 +689,12 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       if (prior) plan.petPrior = prior;
       if (main.pet && (supply.mark || supply.ailment)) plan.petSupply = supply;
     }
+    if (retained + plans.length > 1024) {
+      cache.clear();
+      retained = 0;
+    }
     cache.set(key, plans);
+    retained += plans.length;
     return plans;
   };
 }
@@ -1047,7 +1069,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const mainElements = heroDamageElements(heroSkills[hero.id]);
   const damageElements = new Map([[hero.id, mainElements]]);
   // 只换装备时常会遇到相同队伍、培养与资源分支。主控奇波不吃这部分装备属性。
-  const openingScores = new Map<string, number>();
+  // 同一资源分支已固定三只奇波、先手状态与付款。培养和主控灵子仍逐一隔离。
+  const openingScores = new WeakMap<StatBundle[], number>();
   const contextCache = new Map<string, TeamContext>();
   const refIds = new WeakMap<object, number>();
   let sequence = 0;
@@ -1058,28 +1081,69 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   };
   const teamSetIds = new Set(data.equipment.filter(eq => eq.set?.effects.some(effect =>
     !AXIS_SETS.has(effect.id) && /受治疗角色|友方|队伍|全队|全体|主控|搭档|出击角色/.test(effect.description))).map(eq => eq.id));
-  const contextFor = (t: TeamMemberState[], support?: SupportPlan) => {
+  const castCache = new WeakMap<SupportPlan, ReturnType<typeof replayCasts>[]>();
+  // 支援装备只通过事件影响主控时，换装不需要重读全队技能正文。来源面板或旧版团队文字
+  // 仍按完整成员隔离；奇波与施放分支必须保留，不能按队友组合直接缓存得分。
+  const sourceCache = team.map(() => new WeakMap<TeamMemberState, { key: string; gear: AxisSource[] }>());
+  const supportSource = (m: TeamMemberState, slot: number) => {
+    const hit = sourceCache[slot].get(m);
+    if (hit) return hit;
+    const gear: AxisSource[] = [];
+    let separate = m.heroId !== '108005' || m.grade >= 6;
+    for (const { set, count } of equippedSets(data, m)) for (const eff of set.effects) {
+      if (count < eff.pieces) continue;
+      if (supportGearIds.has(eff.id)) gear.push(supportSetSource(slot, set.name, eff));
+      else if (TEAM_SCOPE.test(eff.description) || eff.description.includes('受治疗角色')) separate = false;
+    }
+    const item = m.soul && soulData?.items[m.soul.id];
+    if (m.soul && item?.skill && soulProfessionMatches(item, PROF[data.heroes.find(h => h.id === m.heroId)?.profession ?? ''])) {
+      if (supportGearIds.has(item.skill.id)) gear.push(supportSoulSource(slot, item, m.soul.star));
+      else if (TEAM_SCOPE.test(soulSkillText(item, m.soul.star))) separate = false;
+    }
+    const key = separate ? `${m.level}:${refId(m.petBuild)}` : `member:${refId(m)}`;
+    const source = { key, gear };
+    sourceCache[slot].set(m, source);
+    return source;
+  };
+  const baseContexts = new Map<string, TeamContext>();
+  const contextFor = (t: TeamMemberState[], support?: SupportPlan, full = false) => {
     const m = t[mainIndex];
-    const cacheKey = axis ? [refId(support), m.pet, refId(m.petBuild), refId(m.soul),
-      ...slots.map(i => refId(t[i])), ...m.equipment.filter(e => e && teamSetIds.has(e.id)).map(e => e!.id)].join('|') : '';
     const main = axis && support ? mainFor(axis, support) : undefined;
     const facts = main?.facts ?? mainLayers;
+    const collect = () => collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData,
+      input.skillSelections, facts, battleState, support, damageElements, full ? undefined : castCache);
+    if (!support || full) return { main, facts, ctx: collect() };
+    const mainKey = `${refId(support)}:${refId(m.petBuild)}:${refId(m.soul)}:` +
+      (teamSetIds.size ? m.equipment.map(e => e && teamSetIds.has(e.id) ? e.id : '').join(',') : '');
+    const cacheKey = `${mainKey}|${refId(t[slots[0]])}|${refId(t[slots[1]])}`;
     let ctx = contextCache.get(cacheKey);
     if (!ctx) {
-      ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, facts, battleState, support, damageElements);
+      const left = supportSource(t[slots[0]], slots[0]), right = supportSource(t[slots[1]], slots[1]);
+      const baseKey = `${mainKey}|${left.key}|${right.key}`;
+      const base = baseContexts.get(baseKey);
+      if (base && support.steps) {
+        const sources: AxisSource[][] = [[], [], []];
+        sources[slots[0]] = left.gear;
+        sources[slots[1]] = right.gear;
+        ctx = { ...base, preparedGear: prepareSupportGear(support, castCache.get(support)!, sources) };
+      } else {
+        ctx = collect();
+        if (baseContexts.size >= 256) baseContexts.clear();
+        baseContexts.set(baseKey, ctx);
+      }
       if (contextCache.size >= 256) contextCache.clear();
-      if (axis) contextCache.set(cacheKey, ctx);
+      contextCache.set(cacheKey, ctx);
     }
-    return { cacheKey, main, facts, ctx };
+    return { main, facts, ctx };
   };
   // 资源分支不同不等于常驻面板不同。只在本次求解内共享相同主控配装、行动事实和有序属性包。
   // 装备事件仍按各自准备状态和库存重放，绝不缓存动作分数。
   const statCache = new Map<string, StatsResult>();
   const panelKeys = new WeakMap<TeamContext, string>();
   const prepareEval = (t: TeamMemberState[], support?: SupportPlan, full = false): EvalPlan => {
-    const context = contextFor(t, support);
+    const context = contextFor(t, support, full);
     const m = t[mainIndex];
-    const { cacheKey, main, facts, ctx } = context;
+    const { main, facts, ctx } = context;
     const mainBuffs = main?.mainBuffs;
     let key = '';
     if (axis && !full) {
@@ -1105,12 +1169,11 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     // 1. 输出轴：每段一次伤害，轴内记账仍在 JS（按批内顺序取回期望伤害）。
     if (main) {
       const { axisResult } = main;
-      let petDamage = openingScores.get(cacheKey);
+      let petDamage = openingScores.get(ctx.bundles);
       if (petDamage === undefined) {
         petDamage = m.pet ? techniqueScore(m.pet, m.petBuild,
           { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply, debuffs: ctx.priorDebuffs }) : 0;
-        if (openingScores.size >= 512) openingScores.clear();
-        openingScores.set(cacheKey, petDamage);
+        openingScores.set(ctx.bundles, petDamage);
       }
       const timeline = (m.pet ? timelineWithPet : timelineFor)(axisResult, stats, mods);
       for (const group of timeline.rows) for (const { component, snapshot } of group) {

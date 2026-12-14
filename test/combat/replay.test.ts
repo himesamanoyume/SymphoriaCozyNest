@@ -29,6 +29,32 @@ it('相同常驻属性下仍须重放不同的支援套装、付款、库存及�
   expect(out.stats.totals).toEqual(best.stats.totals);
 });
 
+it('同一支援分支换灵子时按职业重放：事件、旧文字与卡塔露来源面板不串用', async () => {
+  const axis = entries(corrected).slice(0, 1);
+  const roster = data.heroes.filter(h => ['107001', '108005', '101003'].includes(h.id));
+  const hero = roster.find(h => h.id === corrected.heroId)!;
+  const souls = read('soulessence');
+  const items = Object.fromEntries(['10196', '10200', '10252', '10253'].map(id => [id, souls.items[id]]));
+  items.extra = { ...items['10253'], skill: { id: 'future', title: '待迁移', levels: Array.from({ length: 5 }, (_, i) =>
+    ({ level: i + 1, description: '全队攻击力提高18%。' })) } };
+  const input = { data: { ...data, heroes: roster, equipment: [] }, hero, mainIndex: 1, heroSkills: heroes, petMap: {},
+    axis, level: 100, grade: 0, heroGrades: { '101003': 2 }, component: axis[0].component, target: DEFAULT_TARGET,
+    onlyMatched: false, targetFor: () => DEFAULT_TARGET, battle: { broken: false }, soulData: { ...souls, items } };
+  const out = await solveTeam({ ...input, backend: 'cpu', passes: 1 });
+  const replay = teamReplay(input);
+  const observed = new Set<string>();
+  for (const row of [...out.solutions, ...out.search.lineups]) {
+    const actor = row.team.find(m => m.heroId === '101003')!;
+    const actual = replay(row.team);
+    expect(row.score).toBe(actual.score);
+    if (actor.soul) observed.add(actor.soul.id);
+    if (actor.soul?.id === '10200') expect(actual.ctx.preparedGear?.active.find(b => b.effect.source.id === '1900960')?.count).toBe(2);
+    if (actor.soul?.id === 'extra') expect(actual.ctx.bundles.some(b => b.attributes['1001'] === 1800)).toBe(true);
+  }
+  expect([...observed]).toEqual(expect.arrayContaining(['10200', 'extra']));
+  expect(out.stats.preparedGear).toEqual(replay(out.team).stats.preparedGear);
+});
+
 it('同一套配装按准备策略复算，CPU 逐段、奇波、批量求解与候选库存一致', async () => {
   const axis = entries(corrected);
   const roster = data.heroes.filter(h => ['107001', '107002', '111001'].includes(h.id));
