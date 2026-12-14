@@ -20,6 +20,7 @@ import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./damageBatch";
 import { timelineCache } from '../combat/engine/timeline';
+import { supportGrades } from '../combat/rules/support';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
   appliesTo,
@@ -67,6 +68,7 @@ type TeamHeroSkills = Record<string, {
 }>;
 
 interface MarkSource {
+  fromMainSkill: boolean;
   label: string;
   produces: Record<string, number>;
   cooldown?: number | null;
@@ -258,11 +260,11 @@ export function collectTeamContext(
       modEntries.push({ label, kind: "vulnerability", element, value, detail });
     }
   };
-  const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>, skillLevel?: number) => {
+  const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>, skillLevel?: number, fromMainSkill = false) => {
     const produces = explicit ?? parseMarks(detail).produces;
     if (!Object.keys(produces).length) return;
     for (const [el, n] of Object.entries(produces)) marks[el] = (marks[el] || 0) + n;
-    markSources.push({ label, produces, cooldown, detail, skillLevel });
+    markSources.push({ label, produces, cooldown, detail, skillLevel, fromMainSkill });
   };
 
   for (const [mi, m] of team.entries()) {
@@ -311,13 +313,22 @@ export function collectTeamContext(
     for (const cast of plans[mi]) {
       mergeMarks(cast.text, `${tag} · ${hs.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
     }
+    const supportHero = mi !== mainIndex && m.grade > 0 ? data.heroes.find(h => h.id === m.heroId) : undefined;
+    if (supportHero) {
+      for (const bonus of supportGrades(supportHero, m.grade, plans[mi], memberLayers)) {
+        const name = `${tag} · ${supportHero.name} · 定弦 ${bonus.grade} ${bonus.source.name}`;
+        const detail = bonus.source.description;
+        if (bonus.attributes) bundles.push({ name, attributes: bonus.attributes, white: false, detail });
+        if (bonus.mods) mergeMods(bonus.mods, name, detail);
+      }
+    }
     const namedDescriptions = new Set(hs?.skills.filter((s) => !/^被动技能\d+$/.test(s.title)).map((s) => selectedSkillLevel(s, levels)?.description));
     for (const s of hs?.skills || []) {
       const skillLevel = selectedSkillLevel(s, levels);
       const desc = skillLevel?.description ?? "";
       // 璐璐卡的占位副本与具名天赋只差上限；其他占位技能只在原文完全一致时去重。
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
-      if (mi === mainIndex) mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level);
+      if (mi === mainIndex) mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level, true);
       // 具名增益在配队里只生效一份：后来的同名来源不再计入属性/乘区（印记不受影响）。
       const claim = claimBuff(desc);
       // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。
@@ -341,7 +352,9 @@ export function collectTeamContext(
       if (!claim) continue;
       const teamDesc = filterTriggerableText(desc, damageElementsOf(m.heroId));
       if (!teamDesc.trim()) continue;
-      const { attributes } = parseBuffText(teamDesc, opts, memberLayers);
+      const attributes = { ...parseBuffText(teamDesc, opts, memberLayers).attributes };
+      if (s.id === '11200212' && m.grade >= 1 && attributes['1001']) attributes['1001'] = 1600;
+      if (s.id === '19900112' && m.grade >= 4 && attributes['29']) attributes['29'] = 1500;
       if (Object.keys(attributes).length) {
         bundles.push({
           name: `${tag} · ${hs.name} · ${s.title}`,

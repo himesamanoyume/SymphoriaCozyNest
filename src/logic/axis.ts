@@ -262,12 +262,12 @@ export interface AxisResult {
 
 /** 只把队友与奇波的来源当作开场库存；主控英雄技能由输出轴自己记录产能。 */
 export function openingMarks(
-  sources: { label: string; produces: Record<string, number> }[],
+  sources: { label: string; produces: Record<string, number>; fromMainSkill?: boolean }[],
   mainHeroName: string,
 ): Record<string, number> {
   const out: Record<string, number> = {};
   for (const source of sources) {
-    if (source.label.startsWith('主控 · ') && mainHeroName && source.label.includes(` · ${mainHeroName} · `)) continue;
+    if (source.fromMainSkill ?? (source.label.startsWith('主控 · ') && mainHeroName && source.label.includes(` · ${mainHeroName} · `))) continue;
     for (const [element, count] of Object.entries(source.produces)) {
       out[element] = Math.min(MARK_CAP, (out[element] ?? 0) + count);
     }

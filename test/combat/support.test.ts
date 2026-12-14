@@ -1,12 +1,24 @@
 import { expect, it } from 'vitest';
 import { soulDynamicTeam, soulTeamContribution } from '../../src/logic/soulessence';
-import { parseTeamMods } from '../../src/logic/teamSolve';
+import { collectTeamContext, parseTeamMods } from '../../src/logic/teamSolve';
 import { layersFromCasts, parseBuffText, teammateCasts } from '../../src/logic/team';
 import { computeDamage, DEFAULT_TARGET } from '../../src/logic/damage';
-import { entries, heroes, read } from './fixtures/data';
+import { data, entries, heroes, read } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';
 
 const souls = read('soulessence').items;
+const member = (heroId: string, grade = 0) => ({ heroId, grade, level: 100, equipment: [], pet: null });
+const withSupport = (id: string, grade: number) => collectTeamContext(data, [member('107001'), member(id, grade)], {}, heroes, 0);
+
+it('队友定弦在达到门槛且安排对应施放后才改变主控收益', () => {
+  expect(withSupport('111001', 3).mods.vulnerability).toBeUndefined();
+  expect(withSupport('111001', 4).mods.vulnerability).toBe(15);
+  expect(withSupport('107003', 5).bundles.some(b => b.attributes['127'])).toBe(false);
+  expect(withSupport('107003', 6).bundles.some(b => b.attributes['127'] === 1800)).toBe(true);
+  expect(withSupport('108002', 1).bundles.some(b => b.attributes['8'] === 2000)).toBe(true);
+  const echo = withSupport('112002', 1).bundles.find(b => b.name.includes('不许捣乱哦'));
+  expect(echo?.attributes['1001']).toBe(1600);
+});
 const layers = (hero: string) => layersFromCasts(teammateCasts(heroes[hero].skills));
 it('热火朝天按星级和不同印记种类计算，空库存不能虚增一层', () => {
   const id = '10196', item = souls[id];

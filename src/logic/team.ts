@@ -384,6 +384,7 @@ export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attr
 }
 
 interface PlannedCast {
+  id?: string;
   title: string;
   kind: string;
   text: string;
@@ -413,7 +414,7 @@ export function teammateCasts(skills: readonly { id?: string; title: string; kin
     // 不从未施放的其他招式、不确定的条件变体中预支印记。
     const markText = text.split(/[。；\n]/).filter(s =>
       !/下次|每两次|每次|至多获得|若|蓄力段数|施放派生/.test(s)).join('。');
-    return [{ title: skill.title, kind, text, times, produces: scaledMarks(parseMarks(markText).produces, times), cooldown: rec.cooldownSeconds, level: rec.level }];
+    return [{ id: skill.id, title: skill.title, kind, text, times, produces: scaledMarks(parseMarks(markText).produces, times), cooldown: rec.cooldownSeconds, level: rec.level }];
   });
 }
 
