@@ -76,7 +76,7 @@ const random: Record<string, { chance: number; attributes: Panel }> = {
   '5101642': { chance: 0.2, attributes: { 21: 2000 } },
   '533824': { chance: 0.3, attributes: { 1229: 5500, 8: 5500 } },
 };
-export const petOpeningIds = new Set([ownTraits, ownFactors, elements, conditional, random].flatMap(table => Object.keys(table)));
+export const petOpeningIds = new Set([ownTraits, ownFactors, partyFactors, elements, conditional, random].flatMap(table => Object.keys(table)));
 
 export function openingBranches(panel: Panel, base: Panel, sources: readonly { id: string }[], opening: PetOpening, target: TargetProfile) {
   const applied: string[] = [];

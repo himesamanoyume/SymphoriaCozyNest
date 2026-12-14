@@ -1,7 +1,10 @@
 /** node node_modules/vite-node/vite-node.mjs scripts/audit-combat.ts [--details]
  * 统计计算路径，而不是统计关键词命中。未迁移不等于无效，部分覆盖不等于实测通过。
  */
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { ruleEvidence } from './client/rule-evidence';
+import type { ParsedSkill } from '../src/logic/skills';
+import manifest from '../src/data/combat-manifest.json';
 import { argv } from 'node:process';
 import process from 'node:process';
 import { normalizeHeroRoster, normalizeHeroSkills } from '../src/logic/loadout';
@@ -29,6 +32,7 @@ const bundle: HeroSegmentBundle = {
   local: read('hero-damage-local'), attrs: read('hero-element-attrs'), tree: read('hero-skill-tree'),
   names: read('hero-element-names'), formulas: read('hero-formulas'),
 };
+const compiled = new Map<string, Pick<ParsedSkill, 'damage' | 'heal'>>();
 const problems: string[] = [];
 const review: string[] = [];
 const byAction = new Map<string, number[]>();
@@ -46,7 +50,9 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
   const segments = buildSegments(id, skill.id, row.level, text, bundle, hero.name);
   const damage = mergeSegments(text, segments, bundle);
   const key = `${hero.name}/${skill.id}@${row.level}`;
-  for (const heal of compileHealing(text, bundle.formulas)) {
+  const healing = compileHealing(text, bundle.formulas);
+  compiled.set(`skill:${skill.id}:${row.level}`, { damage, heal: healing });
+  for (const heal of healing) {
     heals++;
     if (heal.evidence) linkedHeals++;
     if (!(heal.ratio > 0) || !heal.ticks || !Number.isInteger(heal.ticks)) problems.push(`${key} 治疗参数无效 ${heal.key}`);
@@ -150,5 +156,16 @@ console.log('待核因子', builds.factors.filter(f => f.unresolved).map(f => f.
 console.log('待核动作分组（按正文键和问题类型）', byAction.size);
 if (argv.includes('--grouped')) for (const [key, levels] of byAction) console.log(`${key} Lv${levels.join(',')}`);
 if (argv.includes('--details')) console.log(review.join('\n'));
+const evidence = ruleEvidence(compiled, mainSources);
+const counts: Record<string, number> = {};
+for (const row of evidence.clauses) counts[row.status] = (counts[row.status] ?? 0) + 1;
+if (new Set(evidence.clauses.map(r => r.key)).size !== evidence.sourceCount || evidence.elements.reduce((sum, r) => sum + r.rows.length, 0) !== manifest.client.rows) problems.push('证据索引遗漏来源');
+console.log(`证据索引 ${evidence.sourceCount} 档，${evidence.clauses.length} 句，${evidence.elements.length} 条等级公式`, counts);
+if (argv.includes('--evidence')) {
+  mkdirSync('tmp', { recursive: true });
+  const path = `tmp/combat-evidence-${manifest.batch.slice(0, 16)}.json`;
+  writeFileSync(path, JSON.stringify({ batch: manifest.batch, client: manifest.client, wiki: manifest.wiki, counts, ...evidence }, null, 2), 'utf8');
+  console.log(`证据明细 ${path}`);
+}
 console.log(`确定性错误 ${problems.length}，待复核倍率 ${review.length}；不把文本回退计为已验证。`);
 if (problems.length) { console.error(problems.slice(0, 30)); process.exitCode = 1; }

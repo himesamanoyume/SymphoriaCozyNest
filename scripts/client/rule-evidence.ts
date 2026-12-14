@@ -1,0 +1,94 @@
+import { ruleSources } from './rule-sources.mjs';
+import { readBatch } from './combat-data.mjs';
+import type { PetSkillsMap, PetSkill } from '../../src/logic/team';
+import type { HeroFormulas } from '../../src/combat/formulas/hero';
+import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS } from '../../src/combat/rules/axisEffects';
+import { criticalRules, staticSouls } from '../../src/combat/rules/gear';
+import { petSkillEffects, petExtraEffects } from '../../src/logic/petEffects';
+import { petOpeningIds } from '../../src/combat/rules/petOpening';
+import { techniqueParts } from '../../src/combat/rules/petHits';
+import type { DamageComponent, HealComponent } from '../../src/logic/skills';
+
+interface Compiled { damage: DamageComponent[]; heal: HealComponent[] }
+type Status = '交叉核对' | '推导' | '操作假设' | '待确认' | '未覆盖' | '明确不适用';
+interface Evidence { status: Status; reason: string; links?: string[] }
+const record = (status: Status, reason: string, links?: string[]): Evidence => ({ status, reason, links });
+
+/** 标记证据能支持的最小结论。存在同 ID 的规则，不代表它处理了正文中每一句。 */
+export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<string>) {
+  const batch = readBatch();
+  const sources = ruleSources(batch);
+  const formulas: HeroFormulas = batch['hero-formulas'];
+  const pets = new Map<string, PetSkill>(Object.values(batch['pet-skills'] as PetSkillsMap).flatMap(p => p.skills.map(s => [s.id, s] as const)));
+  const sourcesById = new Set([...petSkillEffects.keys(), ...petExtraEffects.keys(), ...petOpeningIds]);
+  function classify(key: string, clause: string): Evidence {
+    const [kind, id, level] = key.split(':');
+    const { owners, fields } = sources.get(key)!;
+    if (!clause) return record('明确不适用', '空白占位');
+    if (kind === 'skill' && /^被动技能\d+$/.test(fields[1])) {
+      const primary = `skill:${owners[0]}61:${level}`;
+      const same = JSON.stringify(sources.get(primary)?.clauses) === JSON.stringify(sources.get(key)?.clauses);
+      return same ? record('明确不适用', '同级天赋副本，不重复执行', [primary]) : record('待确认', '副本与天赋正文冲突，保留主天赋', [primary]);
+    }
+    if ((kind === 'skill' && owners[0] === '199002') || (kind === 'grade' && id === '199002')) {
+      return record('明确不适用', '星临者同属性外观，已单独校验', [key.replace('199002', '199001')]);
+    }
+    if (kind === 'skill') {
+      const skill = compiled.get(key);
+      const rows = skill?.damage.filter(d => d.sourceText.includes(clause) || (d.mark && clause.includes(d.sourceText))) ?? [];
+      const links = rows.map(d => d.key);
+      const heals = skill?.heal.filter(h => h.sourceText.includes(clause)) ?? [];
+      if (heals.length) {
+        if (heals.every(h => h.evidence)) return record('交叉核对', '治疗倍率、基准及窗口；生效顺序仍按估算', heals.map(h => h.key));
+        return record('待确认', '正文治疗，缺完整同级帧窗证据', heals.map(h => h.key));
+      }
+      if (rows.some(d => d.mark)) return record('操作假设', '可选消费需编辑轴选择，按实付结算', links);
+      if (rows.length) {
+        for (const d of rows) if (d.reference) {
+          const sum = skill!.damage.filter(c => c.block === d.key).reduce((s, c) => s + c.hits * c.ratio, 0);
+          if (Math.abs(sum - d.ratio) > Math.max(0.5, d.ratio * 0.01)) return record('待确认', '正文总倍率与已归属子段不符', links);
+        }
+        if (rows.some(d => d.hitEvidence === 'contacts' || d.hitEvidence === 'ratio' || d.summon)) return record('操作假设', '按全中或召唤继承估算，不是实测', links);
+        if (rows.some(d => !d.reference && !d.native)) return record('待确认', '正文倍率，原生归属或命中待核', links);
+        return record('推导', '有动作或公式绑定，触发和命中仍需验证', links);
+      }
+      if (id.startsWith('107001') && /「风语」|「风息」|「绽放」/.test(clause)) return record('操作假设', '风语按有效命中累计，绽放按第4击估算', ['symphoriaActions']);
+      if (id.startsWith('107002') && /生成.*之种/.test(clause)) return record('操作假设', '支援默认拾取4颗灵木之种，不预付全部拾取', ['preparation']);
+      if (mainSources.has(id)) return record('待确认', '同技能有事件条款，本句需单独核验', [id]);
+      return record('未覆盖', '未绑定到逐句证据，可能走支援、专属或文本路径');
+    }
+    if (kind === 'grade') return Object.keys(fields[1]).length
+      ? record('推导', '含静态定弦属性，非逐句实测') : record('待确认', '非静态定弦，需结合元素覆盖或专属事件');
+    if (kind === 'entry' || kind === 'set') {
+      if (owners[0] === 'unlinked') return record('明确不适用', '未被装备或灵子引用');
+      if (id === '1901100') return record('待确认', '缺少实际秒数');
+      if (criticalRules[id]) return record('操作假设', '暴击按独立概率分支');
+      if (batch.effects.levels[`${id}:${level}`] && (AXIS_SOULS.has(id) || AXIS_AFFIXES.has(id) || AXIS_SETS.has(id) || staticSouls[id])) {
+        return record('交叉核对', '仅参数槽及原始单位与对应档正文一致；非触发验证', [`${id}:${level}`]);
+      }
+      if (['1900770', '1901020', '1901150', '1014', '1015'].includes(id)) return record('推导', '轴首、回能或动作静态专用路径');
+      return !fields[1] && Object.keys(fields[2]).length ? record('推导', '静态属性映射') : record('未覆盖', '未关联执行路径');
+    }
+    if (kind === 'pet') {
+      const pet = pets.get(id)!;
+      if (pet.category !== '特技') return record('明确不适用', '非轴首特技，未自动排入本次模拟');
+      if (Number(level) !== pet.descriptions[0].length) return record('明确不适用', '当前按最高档特技估算');
+      if (techniqueParts(pet).some(p => p.sourceText.includes(clause))) return record('操作假设', '轴首特技按全中解析');
+    }
+    if (kind === 'factor') {
+      if (fields[2]) return record('待确认', '因子归属或属性未解析');
+      if (fields[1] && Object.keys(fields[3]).length) return record('推导', '因子静态属性映射');
+    }
+    return sourcesById.has(id) ? record('推导', '来源有结构化规则，非完整语义验证', [id]) : record('未覆盖', '未找到对应结构化规则');
+  }
+  const clauses = [...sources.values()].flatMap(({ key, clauses, owners }) => (clauses.length ? clauses : ['']).map((text, i) =>
+    ({ key, clause: i + 1, owners, text, ...classify(key, text) })));
+  const elements = Object.entries(formulas.overrides).map(([key, row]) => {
+    const el = key.split(':')[2], config = formulas.elements[el];
+    const evidence = config.unresolved ? record('待确认', row.params[1] < 0 ? '未解析的负值，禁止按攻击套用' : '无有效名称或公式，隔离')
+      : config.formulas[0] !== 1 || config.formulas[1] === 2053 ? record('待确认', '有条件前置或来源面板限制')
+        : record('交叉核对', '仅同级倍率、元素类型与公式来源；不表示动作已接入');
+    return { key, rows: row.rows, formulas: config.formulas, ...evidence };
+  });
+  return { sourceCount: sources.size, clauses, elements };
+}

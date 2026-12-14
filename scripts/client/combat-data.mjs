@@ -117,6 +117,9 @@ export function inspectBatch(batch) {
   check(entries.size === loadout.entries.length, 'loadout: 词条 ID 与等级重复');
   const sets = new Map();
   for (const item of loadout.equipment) {
+    check(!!item.name && item.main.length > 0 && new Set(item.main.map(s => s.id)).size === item.main.length, `${item.id}: 装备名或主属性重复、缺失`);
+    for (const stat of item.main) check(stat.levels.length === item.maxLevel + 1 && stat.levels.every((r, i) => r.level === i && Number.isFinite(r.value)),
+      `${item.id}/${stat.id}: 装备主属性缺级或数值异常`);
     for (const ref of item.entries) check(entries.has(`${ref.id}:${ref.level}`), `${item.id}: 缺少词条 ${ref.id}:${ref.level}`);
     for (const effect of item.set?.effects ?? []) {
       const key = `${effect.id}:${effect.pieces}`;
