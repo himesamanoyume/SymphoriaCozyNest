@@ -1,0 +1,37 @@
+import { expect, it } from 'vitest';
+import { orderedPairs } from '../../src/combat/optimizer/pairs';
+import { solveTeam, collectTeamContext } from '../../src/logic/teamSolve';
+import { evaluateAxis, openingMarks } from '../../src/logic/axis';
+import { DEFAULT_TARGET, mergeTeamMods } from '../../src/logic/damage';
+import { computeStats } from '../../src/logic/stats';
+import { data, entries, heroes } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
+
+it('排除主控与重复角色，覆盖 210 对、420 种排列', () => {
+  const pairs = orderedPairs(data.heroes, corrected.heroId);
+  expect(pairs).toHaveLength(420);
+  expect(new Set(pairs.map(([a,b]) => [a.id,b.id].sort().join()))).toHaveLength(210);
+  expect(pairs.every(([a,b]) => a.id !== b.id && a.id !== corrected.heroId && b.id !== corrected.heroId)).toBe(true);
+});
+
+it('小规模无配装问题与独立枚举一致，返回第一名就是实际应用方案', async () => {
+  const roster = data.heroes.filter(h => ['107001', '107002', '111001', '101014', '108002'].includes(h.id));
+  const hero = roster.find(h => h.id === corrected.heroId)!;
+  const limited = { ...data, equipment: [], heroes: roster };
+  const axis = entries(corrected);
+  const out = await solveTeam({ data: limited, hero, heroSkills: heroes, mainIndex: 0, level: 100, grade: 0,
+    target: DEFAULT_TARGET, component: axis[0].component, axis, petMap: {}, onlyMatched: false, backend: 'cpu', passes: 1 });
+  const expected = [];
+  for (const a of roster) for (const b of roster) {
+    if (a === b || a === hero || b === hero) continue;
+    const team = [hero, a, b].map(h => ({ heroId: h.id, equipment: [], level: 100, grade: 0, pet: null }));
+    const ctx = collectTeamContext(limited, team, {}, heroes, 0);
+    const stats = computeStats(limited, hero, { ...team[0], favorability: 1 }, ctx.bundles);
+    const r = evaluateAxis(axis, stats.totals, 100, () => DEFAULT_TARGET, mergeTeamMods(ctx.mods, stats.selfMods), openingMarks(ctx.markSources, hero.name));
+    expected.push([r.coverage, r.total]);
+  }
+  expected.sort(([a, x], [b, y]) => b - a || y - x);
+  expect(out.solutions.map(s => [s.coverage, s.score])).toEqual(expected);
+  expect(out.solutions[0].team).toEqual(out.team);
+  expect(out.solutions[0].score).toBe(out.score);
+});

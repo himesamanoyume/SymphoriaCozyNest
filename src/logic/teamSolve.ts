@@ -1,6 +1,6 @@
 // 整队求解：主控装备 + 队友角色/装备 + 全部奇波
-// 策略：分阶段贪心（装备 beam → 队友逐个 → 奇波逐位）。
-// 目标是主控某个技能段的期望伤害。
+// 每轮完整枚举队友有序对，随后分阶段优化配装；不保证全部配装的全局最优。
+import { compareObjective as compare, orderedPairs } from '../combat/optimizer/pairs';
 
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type StatBundle, type StatsResult } from "./stats";
@@ -885,8 +885,26 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
 
   const evalOne = async (t: TeamMemberState[]): Promise<EvalResult> => (await evalMany([t]))[0];
 
-  const compare = (a: { coverage: number; score: number }, b: { coverage: number; score: number }) =>
-    a.coverage - b.coverage || a.score - b.score;
+  const slots = [0, 1, 2].filter(i => i !== mainIndex);
+  const pairs = orderedPairs(data.heroes, hero.id);
+  const supportEquipment = new Map<string, TeamMemberState['equipment']>();
+  for (const cand of data.heroes) {
+    const tags = heroSkills[cand.id]?.tags ?? [];
+    const role = tags.some(t => ['赋予', '增幅', '破坏'].includes(t)) || ['2', '4', '5'].includes(cand.profession);
+    const weapon = teammateWeapon(data, cand, tags, role);
+    const equipment: TeamMemberState['equipment'] = [weapon ? maxChoice(weapon) : null, null, null, null, null];
+    if (support) for (const slot of [2, 3, 4, 5]) equipment[slot - 1] = maxChoice(support.items[slot]);
+    supportEquipment.set(cand.id, equipment);
+  }
+  const tryTeams = async (trials: TeamMemberState[][]) => {
+    const results = await evalMany(trials);
+    let best = 0;
+    for (const [index, result] of results.entries()) {
+      remember(trials[index], result);
+      if (compare(result, results[best]) > 0) best = index;
+    }
+    if (trials.length) for (const slot of slots) team[slot] = trials[best][slot];
+  };
   const perSlot = [1, 2, 3, 4, 5].map((s) => candidates(data, s, hero, onlyMatched));
   type Candidate = { equipment: TeamMemberState["equipment"]; score: number; coverage: number };
   const gearSearch = async (base: TeamMemberState[], width: number) => {
@@ -995,35 +1013,29 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       heroReference = Math.max(1, actionScore(d => computeDamage(d, own.stats.totals, level, targetFor(d.element), own.stats.selfMods).expected));
     }
 
-    // 2. 队友：逐个试角色 + 辅助套装（不能与已有角色重复）
-    report(`第 ${pass + 1} 轮 · 队友`);
-    for (const mi of [0, 1, 2].filter((i) => i !== mainIndex)) {
-      const used = new Set(team.filter((_, i) => i !== mi).map((x) => x.heroId).filter(Boolean));
-      const jobs: { heroId: string; grade: number; equipment: TeamMemberState["equipment"]; soul: SoulChoice | null }[] = [];
-      const trials: TeamMemberState[][] = [];
+    // 2. 先在相同槽位条件下同时替换两人，再逐位尝试角色与灵子的联动。
+    report(`第 ${pass + 1} 轮 · ${pairs.length} 种队友排列`);
+    const member = (slot: number, cand: HeroData, soul: SoulChoice | null) => ({
+      ...team[slot], heroId: cand.id, grade: gradeOf(cand.id), equipment: supportEquipment.get(cand.id)!, soul,
+    });
+    const trials = pairs.map(pair => {
+      const trial = [...team];
+      slots.forEach((slot, i) => { trial[slot] = member(slot, pair[i], null); });
+      return trial;
+    });
+    if (team.every(m => m.heroId)) trials.unshift([...team]);
+    await tryTeams(trials);
+    for (const slot of slots) {
+      const options: TeamMemberState[][] = [];
       for (const cand of data.heroes) {
-        if (used.has(cand.id)) continue;
-        const eq: TeamMemberState["equipment"] = [null, null, null, null, null];
-        const candTags = heroSkills[cand.id]?.tags ?? [];
-        // 辅助定位：赋予(5) / 增幅(4) / 破坏(2)；职业 id 的对应表见上面的 PROF。
-        const supportRole = candTags.some((t) => ["赋予", "增幅", "破坏"].includes(t)) || ["2", "4", "5"].includes(cand.profession);
-        const weapon = teammateWeapon(data, cand, candTags, supportRole);
-        if (weapon) eq[0] = maxChoice(weapon);
-        if (support) for (const slot of [2, 3, 4, 5]) eq[slot - 1] = maxChoice(support.items[slot]);
-        for (const soul of soulData ? supportSoulsFor(cand) : [null]) {
-          jobs.push({ heroId: cand.id, grade: gradeOf(cand.id), equipment: eq, soul });
-          trials.push(team.map((x, i) => (i === mi ? { ...x, heroId: cand.id, grade: gradeOf(cand.id), equipment: eq, soul } : x)));
+        if (team.some((m, i) => i !== slot && m.heroId === cand.id)) continue;
+        for (const soul of supportSoulsFor(cand)) {
+          const trial = [...team];
+          trial[slot] = member(slot, cand, soul);
+          options.push(trial);
         }
       }
-      const results = await evalMany(trials);
-      let best: (Candidate & { heroId: string; grade: number; soul?: SoulChoice | null }) | null = null;
-      for (let k = 0; k < jobs.length; k++) {
-        const result = results[k];
-        if (!best || compare(result, best) > 0) {
-          best = { ...jobs[k], score: result.score, coverage: result.coverage };
-        }
-      }
-      if (best) team[mi] = { ...team[mi], heroId: best.heroId, grade: best.grade, equipment: best.equipment, soul: best.soul };
+      await tryTeams(options);
     }
 
     // 3. 奇波可重复。与空位相比没有提高当前目标，就不推荐。
@@ -1084,15 +1096,17 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   }
   report("汇总");
   team[mainIndex] = (await exactMainGear(team))[mainIndex];
-  const final = await evalOne(team);
-  remember(team, final);
+  const last = await evalOne(team);
+  remember(team, last);
+  const ranked = [...pool.values()].sort((a, b) => compare(b.result, a.result));
+  const final = ranked[0]?.result ?? last;
   const compute: TeamSolveComputeReport = { ...batcher.report(), reason: detected.reason };
   const summary = batcher.summary();
   batcher.dispose();
   console.info(`[求解] ${summary}`);
   report(summary);
   return {
-    team,
+    team: ranked[0]?.team ?? team,
     score: final.score,
     heroScore: final.heroScore,
     petScore: final.petScore,
@@ -1103,8 +1117,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     missingMarks: final.missingMarks,
     evaluated,
     compute,
-    solutions: [...pool.values()]
-      .sort((a, b) => compare(b.result, a.result))
+    solutions: ranked
       .slice(0, SOLUTION_KEEP)
       .map((entry, i) => ({
         rank: i + 1,
