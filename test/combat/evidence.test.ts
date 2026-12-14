@@ -1,7 +1,23 @@
 import { it, expect } from 'vitest';
 import { ruleEvidence } from '../../scripts/client/rule-evidence';
+import { checkSupportMarks } from '../../scripts/client/check-support-marks';
 import { compileSkills } from '../../src/combat/axisCompiler';
 import { bundle, heroes } from './fixtures/data';
+
+it('支援与主控即使同时读错某一级产出也必须报警，充能丢失须定位到同级', () => {
+  const sample = structuredClone({ '107003': heroes['107003'], '109001': heroes['109001'] });
+  const change = (hero: keyof typeof sample, level: number, before: string, after: string) => {
+    const row = sample[hero].skills.find(s => s.kind === '星鸣技')!.levels.find(r => r.level === level)!;
+    row.description = row.description.replace(before, after);
+  };
+  change('107003', 3, '获得2枚水印记', '获得1枚水印记');
+  change('109001', 7, '星鸣技可充能2次', '星鸣技可充能1次');
+  const result = checkSupportMarks(sample, bundle);
+  expect(result.rows).toBe(2 * 3 * 12 * 7);
+  for (const source of ['支援', '主控']) expect(result.problems.filter(x => x.includes('10700312@3') && x.includes(`${source}产印不符`))).toHaveLength(7);
+  expect(result.problems.filter(x => x.includes('10900112@7') && x.includes('充能次数'))).toHaveLength(7);
+  expect(result.problems.filter(x => x.includes('@') && !/@(?:3|7) /.test(x))).toEqual([]);
+});
 
 it('证据按句和档位区分：副本冲突、空白、估算、未解析负数都不能被统计成已验证', () => {
   const skills = ['107001', '107002'].flatMap(id => compileSkills(id, heroes[id], {}, bundle, 0));

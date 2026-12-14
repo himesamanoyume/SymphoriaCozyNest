@@ -70,6 +70,16 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['10800201', '10800212'].includes(id) && /蓄力段数达到二段，攻击命中|第五段命中敌方时，自身获得1枚水印记/.test(clause)) {
         return record('操作假设', '支援星鸣后二段蓄力与四定弦星决后三段蓄力分别产水，流水之灵重复命中不叠减防', ['actionRoutes:waterCharge', 'actionRoutes:waterFinal']);
       }
+      if (['10100722', '10101422', '10700121', '10700212', '10800121', '10900213', '19900312'].includes(id)
+        && /^(?:命中敌方时，|施放后)?获得1枚[火风地木冰水雷光暗]印记$/.test(clause)) {
+        return record('操作假设', '按一次本体完整命中比较主控编辑建议与支援产出，逐击到账时点未实测', ['checkSupportMarks', 'suggestedProduction', 'supportCasts']);
+      }
+      if (id === '10700312' && clause.includes('获得2枚水印记，所有攻击全部命中时')) {
+        return record('操作假设', '一次星鸣产水2枚，回能另需三组本体全部命中；支援按全中估算', ['checkSupportMarks', 'energyReport']);
+      }
+      if (['19900112', '19900113', '19900122'].includes(id) && clause.includes('全队上次获得的印记')) {
+        return record('操作假设', '仅复制上次实际到账的明确属性；同批多属性、满仓随机不预付', ['copiedMark', 'lastReceipt']);
+      }
       if (rows.length) {
         for (const d of rows) if (d.reference) {
           const sum = skill!.damage.filter(c => c.block === d.key).reduce((s, c) => s + c.hits * c.ratio, 0);

@@ -3,6 +3,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ruleEvidence } from './client/rule-evidence';
+import { checkSupportMarks } from './client/check-support-marks';
 import type { ParsedSkill } from '../src/logic/skills';
 import manifest from '../src/data/combat-manifest.json';
 import { argv } from 'node:process';
@@ -98,6 +99,9 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
     if (!damage.includes(d)) problems.push(`${key} ${d.key} 印记段被替换`);
   }
 }
+const support = checkSupportMarks(heroes, bundle);
+problems.push(...support.problems);
+console.log(`支援与主控单次产印 ${support.skills} 招、${support.rows} 个等级与定弦组合，额外充能 ${support.charges} 次，差异 ${support.problems.length}`);
 const mainSources = new Set<string>();
 for (const hero of loadout.heroes) {
   const skills = heroes[hero.id].skills;
