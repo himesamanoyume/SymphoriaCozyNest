@@ -52,7 +52,8 @@ export function evaluatePetTechnique(
   const segments = techniqueParts(skill);
   if (!segments.length) return { parts, total: 0 };
   const source = petSkillEffects.get(skill.id) ?? petExtraEffects.get(skill.id);
-  const own = source ? resolvedAttributes(source, context) : {};
+  // 命中后才叠加的特技效果不能在施放时预付第一层。
+  const own = source && !petContactRules.has(skill.id) ? resolvedAttributes(source, context) : {};
   addPetAttributes(panel.totals, panel.base, own);
   const payment = opening.payment?.skill === skill.id ? opening.payment : undefined;
   if (payment?.criticalBonus) addPetAttributes(panel.totals, panel.base, { 8: payment.criticalBonus });

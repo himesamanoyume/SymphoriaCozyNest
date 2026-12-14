@@ -15,6 +15,9 @@ export function collectPetTracks(records, detail, version) {
       if (e?.sourceVersion !== version || g.sourceIds.length !== 1) throw Error(`奇波版本或元素引用变化 ${skill.id}/${level.level}`);
       return { owner: g.actionSkillId, level: g.parameterLevel, el: Number(g.sourceIds[0]), ratio: g.damagePercent,
         type: g.damageType, element: g.damageElementalType, basis: g.basis, formulas: e.formula.ids, rows: e.level.overrideIds,
+        // 同帧多个窗口必须能回溯至不同的行为，不能把同一条导出记录的重复当作额外命中。
+        ...(['50009801', '50021601', '50075503'].includes(skill.id)
+          ? { behaviors: e.formWindows.map(w => w.behaviorKey.split('|').at(-1)) } : {}),
         frames: e.formWindows.map(w => [w.formIndex, w.playerSkillId, w.trackGroup, w.startFrame, w.frameCount, w.hitCount]) };
     });
   }

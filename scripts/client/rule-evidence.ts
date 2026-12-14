@@ -95,6 +95,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
           : '按来源奇波常驻面板与全程覆盖估算，非实际治疗量，不触发角色治疗装备', rows.map(r => String(r.el)));
       }
       if (clause.includes('敌方接触护盾时')) return record('待确认', '砸地按正文合计，尚无目标接触护盾的事件，不预付反击爆炸');
+      if (id === '50075503') return record('操作假设', '形态0四条同帧独立光柱行为，按全部接触并依次结算，首击不享受后续攻击力增幅', ['500755007', 'contactLayers']);
       if (id === '50075301' && /烬灭|降低1.6%/.test(clause)) return record('操作假设', '六枚星光弹逐击叠减防，末发只受益', ['contactLayers']);
       if (id === '50022001' && /黑暗星云/.test(clause)) return record('操作假设', '漩涡合计按一次命中，之后爆炸受益，不计随机异常', ['contactLayers']);
       if (petAilmentIds.has(id) && /裂伤|中毒/.test(clause)) return record('操作假设', '特技直接赋予一次，按完整30跳估算', [id]);

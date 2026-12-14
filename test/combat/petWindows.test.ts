@@ -16,6 +16,10 @@ it('奇波按形态0、同级原生来源和帧序重建，非满级变化也要
   const frames = duplicate.skills['50013101'][1][0].frames;
   frames[1][3] = frames[0][3];
   expect(() => compile(duplicate)).toThrow(/命中轨道不符 50013101@1/);
+  const concurrent = structuredClone(source);
+  const claw = concurrent.skills['50021601'][2][0].behaviors;
+  claw[1] = claw[0];
+  expect(() => compile(concurrent)).toThrow(/同帧行为冲突 50021601@2/);
   const other = structuredClone(source);
   other.skills['50036001'][1][0].frames[0][0] = 1;
   expect(() => compile(other)).toThrow(/动作分组变化 50036001@1/);

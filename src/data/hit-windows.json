@@ -1841,6 +1841,19 @@
         }
       ]
     },
+    "50009801": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500098001,
+          "hits": 3,
+          "ratio": 125.6,
+          "element": "水"
+        }
+      ]
+    },
     "50011001": {
       "level": 5,
       "evidence": "windows",
@@ -1939,6 +1952,26 @@
           "hits": 3,
           "ratio": 296.1,
           "element": "雷"
+        }
+      ]
+    },
+    "50013501": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500135013,
+          "hits": 1,
+          "ratio": 618.6,
+          "element": "地"
+        },
+        {
+          "stage": 0,
+          "el": 500135014,
+          "hits": 3,
+          "ratio": 309.3,
+          "element": "地"
         }
       ]
     },
@@ -2110,6 +2143,26 @@
         }
       ]
     },
+    "50021601": {
+      "level": 5,
+      "evidence": "windows",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500216011,
+          "hits": 1,
+          "ratio": 651.5,
+          "element": "火"
+        },
+        {
+          "stage": 0,
+          "el": 500216002,
+          "hits": 6,
+          "ratio": 434.3,
+          "element": "火"
+        }
+      ]
+    },
     "50024401": {
       "level": 5,
       "evidence": "windows",
@@ -2153,6 +2206,26 @@
           "hits": 6,
           "ratio": 394.3,
           "element": "火"
+        }
+      ]
+    },
+    "50024701": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500247000,
+          "hits": 6,
+          "ratio": 285,
+          "element": "雷"
+        },
+        {
+          "stage": 0,
+          "el": 500247007,
+          "hits": 1,
+          "ratio": 733,
+          "element": "雷"
         }
       ]
     },
@@ -2545,6 +2618,19 @@
           "hits": 5,
           "ratio": 162.9,
           "element": "地"
+        }
+      ]
+    },
+    "50075503": {
+      "level": 5,
+      "evidence": "contacts",
+      "sequence": [
+        {
+          "stage": 0,
+          "el": 500755007,
+          "hits": 4,
+          "ratio": 879.5,
+          "element": "光"
         }
       ]
     },

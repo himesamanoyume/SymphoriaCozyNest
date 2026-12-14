@@ -29,6 +29,20 @@ it('火环正文总额不再乘三，四次撞击取单击值；并列形态和�
   expect(petTechniqueDamage(pets['500751'])).toEqual([]);
 });
 
+it('同帧不同原生行为保留各自命中，普通放电与高压放电不能共用次数', () => {
+  for (const [id, hits] of [['500098', [3]], ['500216', [1, 6]], ['500135', [1, 3]], ['500247', [6, 1]], ['500755', [4]]] as const) {
+    expect(petTechniqueDamage(pets[id]).map(d => d.hits), id).toEqual(hits);
+  }
+  expect(petTechniqueDamage(pets['500248']).map(d => d.hits)).toEqual([1]);
+  const burn = evaluate('500216').parts.find(p => p.component.name === '燃烧')!;
+  expect(burn.outcomes[0].probability).toBeCloseTo(1 - 0.9 ** 7);
+  const parts = evaluate('500755').parts;
+  expect(parts).toHaveLength(4);
+  const atk = parts.map(p => p.outcomes[0].result.breakdown.base * 100 / p.component.ratio);
+  for (const [i, value] of atk.entries()) expect(value / atk[0]).toBeCloseTo(1 + 0.018 * i);
+  expect(ctx(member('500755')).petBuffs[0].some(b => b.id === '50075503')).toBe(false);
+});
+
 it('夜猫鸮前两砸已经是合计，火岩反击必须由接触护盾触发，不能随砸地一起预付', () => {
   const owl = petTechniqueDamage(pets['500355']);
   expect(owl.map(d => [d.ratio, d.hits])).toEqual([[378.8, 4], [378.8, 1], [420.9, 3]]);
