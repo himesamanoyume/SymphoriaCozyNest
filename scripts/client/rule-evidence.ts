@@ -1,7 +1,7 @@
 import { ruleSources } from './rule-sources.mjs';
 import { readBatch } from './combat-data.mjs';
 import type { PetSkillsMap, PetSkill } from '../../src/logic/team';
-import type { PetBuildData } from '../../src/logic/petBuild';
+import { mutableFactors, type PetBuildData } from '../../src/logic/petBuild';
 import { petPayment } from '../../src/combat/rules/petPayment';
 import type { HeroFormulas } from '../../src/combat/formulas/hero';
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS } from '../../src/combat/rules/axisEffects';
@@ -26,6 +26,10 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
   const formulas: HeroFormulas = batch['hero-formulas'];
   const pets = new Map<string, PetSkill>(Object.values(batch['pet-skills'] as PetSkillsMap).flatMap(p => p.skills.map(s => [s.id, s] as const)));
   const sourcesById = new Set([...petSkillEffects.keys(), ...petExtraEffects.keys(), ...petOpeningIds]);
+  const builds = batch['pet-builds'] as PetBuildData;
+  const profiles = Object.values(builds.pets);
+  const innate = new Set(profiles.flatMap(p => p.innate));
+  const learned = new Set(profiles.flatMap(p => mutableFactors(builds, p).map(f => f.id)));
   function classify(key: string, clause: string): Evidence {
     const [kind, id, level] = key.split(':');
     const { owners, fields } = sources.get(key)!;
@@ -187,8 +191,13 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       const pet = pets.get(id)!;
       if (pet.category !== '特技') return record('明确不适用', '非轴首特技，未自动排入本次模拟');
       if (Number(level) !== pet.descriptions[0].length) return record('明确不适用', '当前按最高档特技估算');
+      if (['50071401', '50071501'].includes(id) && clause.startsWith('「蓝结晶」：')) {
+        const el = id === '50071401' ? '500714006' : '500715021';
+        return record('操作假设', '仅冰刺命中时按最高档正文和奇波基础攻击估算降攻；客户端B、H对应上限和基础值，公式与斜率取整未核实。不计减防或易伤', ['petAttackDown', `hero-damage-local:${id}:${level}:${el}`]);
+      }
+      if (id === '50075001' && clause.includes('攻击力下降·小')) return record('操作假设', '按特技命中后降低敌方攻击力2.5%，不影响主控伤害', ['petAttackDown']);
       if (clause.includes('印记')) {
-        const profile = (batch['pet-builds'] as PetBuildData).pets[owners[0]];
+        const profile = builds.pets[owners[0]];
         const mark = profile.marks.find(m => m.skillId === id && m.levels.includes(Number(level)) && m.sentence === clause);
         if (mark) {
           const links = owners.map(owner => `pet-builds:${owner}:marks:${id}:${level}`);
@@ -242,6 +251,12 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if (kind === 'factor') {
       if (fields[2]) return record('待确认', '因子归属或属性未解析');
+      if (!innate.has(id) && fields[4] !== 6 && !learned.has(id)) {
+        return record('明确不适用', fields[5] === 1 ? '当前无物种允许此先天因子，不能从学习池越槽装备' : '当前无物种先天引用，也不在可学习池或闪光槽', ['selectedFactors']);
+      }
+      if (id === '531096') return record('明确不适用', '击败敌方后的惩罚不倒灌本次特技，主控击杀开关不能证明奇波击败敌方');
+      if (['532068', '532069', '532070'].includes(id)) return record('明确不适用', '普通奇波技能不是本次轴首特技，能量百分比也不折算为角色星决蓄能');
+      if (id === '536001') return record('明确不适用', '施放后仅改变奇波自身能量恢复速度，不预付下一次特技或角色星决蓄能');
       if (['531019', '531053', '531123', '531124', '531159'].includes(id)) return record('操作假设',
         '无名元素只用正文与等级参数确定的单位；常驻、进战和伤害后分开估算', [`hero-damage-local:${id}:1`]);
       if (['531067', '531068', '531069'].includes(id)) return record('明确不适用', '特技结束后才降低属性，不倒灌已结算的轴首特技');

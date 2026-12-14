@@ -8,6 +8,7 @@ import {
 } from '../logic/petBuild';
 import { trainingAxes } from '../logic/petRecommend';
 import { petStateText, staggerStacks } from '../combat/rules/petStates';
+import { attackDownText } from '../combat/formulas/petAttackDown';
 import { techniqueHits } from '../combat/rules/petHits';
 import { passiveHeal, passiveHealText, petRecoveryText, type RecoveryRecipient } from '../combat/formulas/petRecovery';
 import { attrIcon, MARK_ICON } from '../logic/icons';
@@ -219,7 +220,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             <CombatItem
               key={s.id}
               title={s.title}
-              text={petSkillText(s) + petRecoveryText(s.id, panel.total, selected) + petStateText(s, battle?.breakable)}
+              text={petSkillText(s) + petRecoveryText(s.id, panel.total, selected) + petStateText(s, battle?.breakable) + attackDownText(s, panel.base)}
               tags={<>
                 {s.category && <span className="combat-label">{s.category}</span>}
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}

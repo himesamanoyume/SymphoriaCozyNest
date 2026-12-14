@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import { petStateText, petStates, staggerStacks } from '../../src/combat/rules/petStates';
 import { techniqueHits } from '../../src/combat/rules/petHits';
+import { attackDownText, petAttackDown } from '../../src/combat/formulas/petAttackDown';
+import { petSkillEffects } from '../../src/logic/petEffects';
+import { resolvedReduction, resolvedVulnerability } from '../../src/logic/effects';
 import { petPayment } from '../../src/combat/rules/petPayment';
 import type { PetOpening } from '../../src/combat/rules/petOpening';
 import { evaluatePetTechnique, petOutputPanel } from '../../src/logic/petOutput';
@@ -46,6 +49,26 @@ it('架势增幅仅列作用对象，不能转为敌方易伤或额外触发破�
   expect(petStateText(skill('500814'))).toContain('末段砸地');
   expect(petStateText(skill('500353'))).toContain('自身攻击前');
   expect(petStateText({ ...skill('500319'), descriptions: [['无伤害']] })).toContain('未确认命中');
+});
+
+it('蓝结晶只读冰刺命中及来源基础攻击，五次恶灵摄取只降攻一次，均不提供减防或易伤', () => {
+  for (const [id, expected] of [['500714', 7.43], ['500715', 7.73], ['500750', 2.5]] as const) {
+    const s = skill(id), source = petSkillEffects.get(s.id)!;
+    const fixed = id === '500750';
+    expect(petAttackDown(s, { 1: 500 })).toMatchObject({ percent: fixed ? 2.5 : 4, seconds: 16 });
+    expect(petAttackDown(s, { 1: 10000 })?.percent).toBe(fixed ? 2.5 : 15);
+    expect(petAttackDown(s, {})?.percent).toBe(fixed ? 2.5 : undefined);
+    expect(resolvedReduction(source, 5)).toBe(0);
+    expect(resolvedVulnerability(source, { targetKind: 'hero', targetElements: [], sourceBase: {}, sourceTotal: {} })).toEqual({ all: 0, elements: {} });
+    const panel = petOutputPanel(builds, id)!;
+    expect(attackDownText(s, panel.base)).toContain(`降低 ${expected}%`);
+    expect(petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id] }).some(b => b.id === s.id)).toBe(false);
+    if (!fixed) {
+      const miss = { ...s, descriptions: [[s.descriptions[0].at(-1)!.split('每枚冰刺')[0]]] };
+      expect(techniqueHits(miss)).toBeGreaterThan(0);
+      expect(petAttackDown(miss, panel.base)).toBeUndefined();
+    }
+  }
 });
 
 it('无坚不摧按已发生的直接命中而非施放次数叠层，四矛四层、七矛封顶五层', () => {

@@ -52,6 +52,14 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('pet:50003901:5', '超限强度提高')?.reason).toContain('父段快照');
   expect(find('pet:50061101:5', '若已获得')?.reason).toContain('不预付9层');
   expect(find('factor:536027:1')?.links).toContain('staggerStacks');
+  expect(find('pet:50071501:5', '使持有者攻击力降低')?.links).toContain('petAttackDown');
+  expect(find('pet:50075001:5', '攻击力下降')?.links).toContain('petAttackDown');
+  const unavailable = new Set(report.clauses.filter(c => c.key.startsWith('factor:') && c.links?.includes('selectedFactors')).map(c => c.key));
+  expect(unavailable.size).toBe(16);
+  expect([...unavailable].filter(key => key.startsWith('factor:536'))).toHaveLength(14);
+  expect(find('factor:536006:1')?.reason).toContain('无物种');
+  expect(find('factor:531160:1')?.reason).toContain('可学习池');
+  expect(find('factor:536001:1')?.reason).toContain('能量恢复速度');
   expect(find('entry:1024:2', '满层')?.status).toBe('交叉核对');
   for (const id of ['533801', '533814', '533819']) expect(find(`factor:${id}:1`)).toMatchObject({ status: '待确认', reason: expect.stringContaining('冲突') });
   expect(find('factor:532049:1')?.status).toBe('操作假设');

@@ -100,7 +100,17 @@ function openingEffect(id: string, label: string, attribute: string, amount: num
   ] };
 }
 
+// 降低目标攻击力只影响敌方输出，不是减防，也不是对主控的增益。蓝结晶的无名参数只佐证基础值与上限。
+const attackDown: EffectSource[] = [
+  ...['50071401', '50071501'].map((id): EffectSource => ({ id, label: '蓝结晶', reference: wiki + id.slice(0, 6), text: '',
+    effects: [{ kind: 'attackReduction', target: enemy, trigger: 'iceSpike', duration: 16,
+      amount: { base: 1.5, scale: { basis: 'sourceBase', attribute: '1', per: 100, gain: 0.5 }, cap: 15 } }] })),
+  { id: '50075001', label: '攻击力下降·小', reference: wiki + '500750', text: '',
+    effects: [{ kind: 'attackReduction', target: enemy, trigger: 'hit', amount: 2.5, duration: 16 }] },
+];
+
 export const petSkillEffects = new Map([
+  ...attackDown,
   ...[['50000202', '水灵涟漪'], ['50000302', '灵偶涟漪'], ['50000404', '潮汐涟漪']].map(([id, title]) =>
     openingEffect(id, title, '24', 400, { ...party, elements: ['水'] })),
   openingEffect('50007201', '极寒冲刺', '29', 400),

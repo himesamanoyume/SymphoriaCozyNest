@@ -12,6 +12,18 @@ test('晶晶萤的独立治疗与特技护盾分开列示，不产生轴首伤�
   await expect(page.locator('.axis-result-row')).toHaveCount(1);
 });
 
+test('蓝晶刺的降攻说明随攻击潜能变化，不标成对主控生效', async ({ page }) => {
+  await page.goto('/builds');
+  const pet = page.locator('.pet-build-card').first();
+  await pet.locator('.cbx-display').first().click();
+  await page.getByRole('option', { name: /蓝晶刺/ }).click();
+  const skill = pet.locator('.combat-item').filter({ hasText: '蓝晶旋转' });
+  await expect(skill).toContainText('敌方攻击力降低 7.73%');
+  await pet.getByLabel('攻击潜能等级').fill('3');
+  await expect(skill).toContainText('敌方攻击力降低 6.16%');
+  await expect(skill).not.toContainText('对主控生效');
+});
+
 test('六维图随当前潜能改变，含满源脉和因子的实算值与导入精灵笔记一致', async ({ page }) => {
   await page.goto('/builds');
   const pet = page.locator('.pet-build-card').first();

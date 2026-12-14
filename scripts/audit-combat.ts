@@ -21,6 +21,7 @@ import { supportGearIds } from '../src/combat/rules/supportGear';
 import { petOpeningIds } from '../src/combat/rules/petOpening';
 import { techniqueParts } from '../src/combat/rules/petHits';
 import { petStates } from '../src/combat/rules/petStates';
+import { petAttackDown } from '../src/combat/formulas/petAttackDown';
 import { petAilmentIds, petProcIds } from '../src/combat/rules/petSecondary';
 import { mainSkillProgram } from '../src/combat/rules/mainSkills';
 import { permanentPenaltyIds, type PetBuildData } from '../src/logic/petBuild';
@@ -201,6 +202,14 @@ const techniquesWithDamage = new Set<string>();
 let receipts = 0, consumed = 0, control = 0;
 for (const [petId, pet] of Object.entries(pets)) for (const skill of pet.skills.filter(s => s.category === '特技')) {
   const parts = techniqueParts(skill);
+  const text = skill.descriptions[0].at(-1) ?? '';
+  const down = petAttackDown(skill, { 1: 500 });
+  if (/攻击力下降|攻击力降低/.test(text) || down) {
+    const expected = text.includes('「蓝结晶」') ? '攻击力降低1.5%，赋予者每有100点基础攻击力，额外降低0.5%，上限不超过15%，持续16秒' : '敌方的攻击力下降2.5%，持续16秒';
+    const spike = text.includes('「蓝结晶」');
+    if (!text.includes(expected) || !down || down.spike !== spike || down.seconds !== 16 || down.percent !== (spike ? 4 : 2.5)
+      || petAttackDown(skill, { 1: 3000 })?.percent !== (spike ? 15 : 2.5)) problems.push(`奇波目标降攻来源或参数变化 ${skill.id}`);
+  }
   const profile = builds.pets[petId];
   const mark = profile.marks.find(m => m.skillId === skill.id && m.levels.includes(skill.descriptions[0].length));
   if (mark?.action === '获得') {
