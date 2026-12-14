@@ -55,6 +55,33 @@ it('同一支援分支换灵子时按职业重放：事件、旧文字与卡塔�
   expect(out.stats.preparedGear).toEqual(replay(out.team).stats.preparedGear);
 });
 
+it.each([0, 6])('大分支队伍逐一与不共享上下文的完整回放对拍，双榜、同分首条和冷却账一致（定弦 %i）', async grade => {
+  const axis = entries(corrected).slice(0, 1);
+  const roster = data.heroes.filter(h => ['107001', '107003', '112001', '111001'].includes(h.id));
+  const hero = roster.find(h => h.id === corrected.heroId)!;
+  const target = { ...DEFAULT_TARGET, broken: true };
+  const input = { data: { ...data, heroes: roster, equipment: [] }, hero, mainIndex: 1, heroSkills: heroes, petMap: {},
+    axis, level: 100, grade: 0, heroGrades: { '107003': grade, '112001': grade, '111001': grade }, component: axis[0].component,
+    target, onlyMatched: false, targetFor: () => target, battle: { broken: true } };
+  const out = await solveTeam({ ...input, backend: 'cpu', passes: 1 });
+  const replay = teamReplay(input);
+  expect(out.search.orderedTeams).toBe(6);
+  expect(out.solutions).toHaveLength(6);
+  expect(out.search.lineups.map(r => r.team)).toEqual(out.solutions.map(r => r.team));
+  for (const [i, row] of out.solutions.entries()) {
+    const actual = replay(row.team);
+    expect(row.score).toBe(actual.score);
+    expect(out.search.lineups[i].score).toBe(actual.score);
+    expect(row.missingMarks).toEqual(actual.axisResult.missing);
+    if (i === 0) {
+      expect(out.energy).toEqual(actual.energy);
+      expect(out.echo).toEqual(actual.echo);
+      expect(out.mods).toEqual(actual.teamMods);
+      expect(out.stats.totals).toEqual(actual.stats.totals);
+    }
+  }
+}, 30000);
+
 it('同一套配装按准备策略复算，CPU 逐段、奇波、批量求解与候选库存一致', async () => {
   const axis = entries(corrected);
   const roster = data.heroes.filter(h => ['107001', '107002', '111001'].includes(h.id));

@@ -27,7 +27,7 @@ import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import { DamageBatcher, expectedDamageCpu, type DamageBatchReport, type DamageRequest } from "./damageBatch";
 import { timelineCache } from '../combat/engine/timeline';
-import { AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
+import { AXIS_SETS, AXIS_SOULS, compileAxisEffects, type AxisSource } from '../combat/rules/axisEffects';
 import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
@@ -232,6 +232,59 @@ function supportSoulSource(member: number, item: SoulessenceData['items'][string
   return { member, id: item.skill!.id, label: `队友${member} · 灵子 ${item.name}`, level: star, text: soulSkillText(item, star) };
 }
 
+// 同一技能在不同队伍里可能被同名增益占用。缓存仅解析来源，是否能领取仍由当前队伍决定。
+function skillEffects(hs: TeamHeroSkills[string], levels: HeroSkillSelections[string] | undefined,
+  casts: ReturnType<typeof replayCasts>, layers: LayerInput, opts: BuffParseOptions, elements: () => Set<string>,
+  member: TeamMemberState, hero: HeroData | undefined, payments?: SupportPlan['payments'], waitForHeal?: boolean) {
+  const named = new Set(hs.skills.filter(s => !/^被动技能\d+$/.test(s.title)).map(s => selectedSkillLevel(s, levels)?.description));
+  return hs.skills.flatMap(s => {
+    const planned = !!payments;
+    if (planned && s.kind === '普攻') return [];
+    const skillLevel = selectedSkillLevel(s, levels);
+    const raw = planned && s.kind !== '天赋技' ? casts.find(c => c.id === s.id)?.text ?? '' : skillLevel?.description ?? '';
+    const paid = payments?.some(p => p.skill === s.id);
+    const desc = planned ? supportSkillText(s.id ?? '', raw, !!paid, casts, waitForHeal) : raw;
+    if (!desc || s.id === '10800262' || (/^被动技能\d+$/.test(s.title) && named.has(desc))) return [];
+    const pursuit = planned && desc.includes('「趁胜追击」');
+    const count = pursuit ? 1 : estimateLayers(desc, layers).layers;
+    const breakBonus = pursuit ? { damage: 0, nonOverload: 0 } : parseBreakBonus(desc, count);
+    // 阿比的命中易伤与每枚印记的趁胜追击是两条独立规则。
+    const independent = planned && s.id === '19900161' && member.grade >= 4 ? 20
+      : planned && s.id === '10800512' && paid ? (member.grade >= 6 ? 20 : 10) : undefined;
+    const vulnerability = independent ?? parseVulnerability(desc, count);
+    const shared = !pursuit && independent === undefined;
+    const teamDesc = hero && TEAM_SCOPE.test(desc) ? filterTriggerableText(desc, elements()) : '';
+    const attributes = teamDesc ? { ...parseBuffText(teamDesc, opts, layers).attributes } : {};
+    const stacks = teamDesc ? estimateLayers(teamDesc, layers).layers : 0;
+    if (s.id && hero && planned) scaleSupport(s.id, attributes, hero, member.level, member.grade, s.id === '10700261' ? stacks : 1);
+    if (s.id === '11200212' && member.grade >= 1 && attributes['1001']) attributes['1001'] = 1600;
+    if (s.id === '11200213' && paid) attributes['127'] = member.grade >= 6 ? 3000 : 1500;
+    if (s.id === '19900112' && member.grade >= 4 && attributes['29']) attributes['29'] = 1500;
+    return [{ s, skillLevel, desc, shared, breakBonus, vulnerability, teamDesc, attributes, stacks,
+      teamMods: teamDesc ? parseTeamMods(teamDesc, opts, layers) : {} }];
+  });
+}
+
+// 只保存不可变的施放、来源面板与规则程序；每次装备重放仍建立独立战斗状态。
+function searchContextCache(refId: (value?: object) => number) {
+  const programs = new Map<string, ReturnType<typeof compileAxisEffects>>();
+  const compile = (sources: readonly AxisSource[]) => {
+    const key = sources.map(s => `${s.member}:${s.id}:${s.level}`).join('|');
+    let program = programs.get(key);
+    if (!program) programs.set(key, program = compileAxisEffects(sources));
+    return program;
+  };
+  return {
+    compile, refId,
+    casts: new WeakMap<SupportPlan, ReturnType<typeof replayCasts>[]>(),
+    baseCasts: new Map<string, ReturnType<typeof gradedCasts>>(),
+    routes: new Map<string, { casts: ReturnType<typeof replayCasts>; layers: LayerInput }>(),
+    texts: new WeakMap<LayerInput, ReturnType<typeof skillEffects>>(),
+    carriers: new WeakMap<TeamMemberState, StatsResult>(),
+    pets: new Map<string, { casts: ReturnType<typeof petTechniqueCasts>; layers: LayerInput; buffs: TeamBuff[] }>(),
+  };
+}
+
 /** 汇总整队能给主控的增益（奇波因子/技能 + 队友技能 + 队友套装） */
 export function collectTeamContext(
   data: LoadoutData,
@@ -247,8 +300,8 @@ export function collectTeamContext(
   support?: SupportPlan,
   // 仅同一求解任务共享。技能数据和选级在任务内不可变，不跨 Worker 消息复用。
   damageElementCache = new Map<string, Set<string>>(),
-  // 在求解任务内保留该分支的施放序列，后续换装仍按同一份支付记录重放。
-  castCache?: WeakMap<SupportPlan, ReturnType<typeof replayCasts>[]>,
+  // 只有批量求解传入。完整回放不读取求解缓存。
+  cache?: ReturnType<typeof searchContextCache>,
 ): TeamContext {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -287,20 +340,30 @@ export function collectTeamContext(
   const mainElements = elementsFromTags(mainTags);
   const opts: BuffParseOptions = { elements: mainElements };
 
-  const plans = (support && castCache?.get(support)) ?? team.map((member, i) => {
-    if (i === mainIndex) return [];
-    const skills = heroSkills[member.heroId]?.skills ?? [], levels = skillSelections[member.heroId];
-    return support ? replayCasts(gradedCasts(supportCasts(skills, levels), member.grade), support.steps?.filter(step => step.member === i))
-      : teammateCasts(skills, levels);
-  });
-  if (support && castCache) castCache.set(support, plans);
   const gear: AxisSource[][] = team.map(() => []);
-  const memberLayerInputs: LayerInput[] = plans.map((plan, i) => {
-    if (i === mainIndex) return { ...mainLayers, ...battle };
-    const facts = { ...layersFromCasts(plan), ...battle };
-    if (!support) return facts;
-    const payments = support.payments.filter(p => p.member === i);
+  const localPayments = team.map((_, i) => i === mainIndex ? undefined : support?.payments.filter(p => p.member === i));
+  const routes = team.map((member, i) => {
+    if (i === mainIndex) return { casts: [], layers: { ...mainLayers, ...battle } };
+    const skills = heroSkills[member.heroId]?.skills ?? [], levels = skillSelections[member.heroId];
+    if (!support) {
+      const casts = teammateCasts(skills, levels);
+      return { casts, layers: { ...layersFromCasts(casts), ...battle } };
+    }
+    const payments = localPayments[i]!;
     const steps = support.steps?.filter(s => s.member === i);
+    // 个人技能仅读取自己的动作、实际到账与支付。施放前库存只参与装备重放，不从这里继承。
+    const key = `${member.heroId}:${member.grade}`;
+    const routeKey = cache && `${key}:${member.level}:` + JSON.stringify(steps?.map(s => [s.skill, s.charge, s.chase,
+      s.extension, s.ultimateMarks, s.copy, s.gained, s.later, s.seeds, s.paid, s.derived]));
+    const known = routeKey && cache?.routes.get(routeKey);
+    if (known) return known;
+    let base = cache?.baseCasts.get(key);
+    if (!base) {
+      base = gradedCasts(supportCasts(skills, levels), member.grade);
+      cache?.baseCasts.set(key, base);
+    }
+    const plan = replayCasts(base, steps);
+    const facts = { ...layersFromCasts(plan), ...battle };
     if (steps) {
       const receipts = steps.map(s => [...Object.values(s.gained), ...Object.values(s.later), ...Object.values(s.derived?.gained ?? {})]
         .reduce((sum, n) => sum + n, 0));
@@ -314,11 +377,20 @@ export function collectTeamContext(
     const chase = extra + plan.filter(c => c.kind === '星携技' && /(?:^|[。\n])发起追击/.test(c.text)).length;
     const { picked, energy, heals } = pickupFacts(steps ?? []);
     const pickupItems = Object.keys(picked);
-    return { ...facts, spentElements, marksSpent: payments.reduce((n, p) => n + p.count, 0),
+    const layers = { ...facts, spentElements, marksSpent: payments.reduce((n, p) => n + p.count, 0),
       pickups: picked, pickupEnergy: energy, pickupHeals: heals, chase,
       casts: (facts.casts ?? 0) + extra, castsByKind: extra ? { ...facts.castsByKind, 追击: extra } : facts.castsByKind,
       kit: facts.kit && { ...facts.kit, pickup: !!pickupItems.length, pickupItems, chase } };
+    const route = { casts: plan, layers };
+    if (cache && routeKey) {
+      if (cache.routes.size >= 4096) cache.routes.clear();
+      cache.routes.set(routeKey, route);
+    }
+    return route;
   });
+  const plans = routes.map(r => r.casts);
+  const memberLayerInputs = routes.map(r => r.layers);
+  if (support) cache?.casts.set(support, plans);
 
   const mergeMods = (m: TeamMods, label: string, detail: string, origin?: EffectOrigin) => {
     for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
@@ -384,21 +456,25 @@ export function collectTeamContext(
     // 印记产出和增益分开读：只有产印记、不加属性的技能也要参与求解。
     const pet = m.pet ? petMap[m.pet] : undefined;
     if (m.pet && pet) {
-      const petOpts = { ...opts, isPartner: mi === mainIndex };
-      const profile = petBuildData?.pets[m.pet];
-      const casts = petTechniqueCasts(pet, profile);
-      const petLayerInput = layersFromCasts(casts);
-      for (const cast of casts) {
+      const key = `${mi === mainIndex}:${m.pet}:${cache?.refId(m.petBuild)}`;
+      let info = cache?.pets.get(key);
+      if (!info) {
+        const profile = petBuildData?.pets[m.pet];
+        const casts = petTechniqueCasts(pet, profile);
+        const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild } : undefined;
+        info = { casts, layers: layersFromCasts(casts), buffs: petTeamBuffs(pet, { ...opts, isPartner: mi === mainIndex }, setup, battle) };
+        cache?.pets.set(key, info);
+      }
+      for (const cast of info.casts) {
         mergeMarks(cast.text, `${tag} · ${pet.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
       }
-      const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild } : undefined;
-      for (const buff of petTeamBuffs(pet, petOpts, setup, battle)) {
+      for (const buff of info.buffs) {
         if (mi !== mainIndex && (buff.vulnerability || buff.defenseReduction)) {
           const before = earlier.get(buff.group);
           if (!before || strength(buff) > strength(before)) earlier.set(buff.group, buff);
         }
         const prior = selected.get(buff.group);
-        if (!prior || strength(buff) > strength(prior.buff)) selected.set(buff.group, { member: mi, buff, layers: petLayerInput });
+        if (!prior || strength(buff) > strength(prior.buff)) selected.set(buff.group, { member: mi, buff, layers: info.layers });
       }
     }
 
@@ -421,7 +497,8 @@ export function collectTeamContext(
         bundles.push({ name: `${tag} · ${hs.name} · ${label}`, sourceId: skill, member: mi, stacks, attributes, white: false, detail });
       if (m.heroId === '108005' && inheritedShield(support, mi)) {
         // 星携读取来源面板；六定弦改为基础防御。仅计来源常驻面板，不将受益者或后手队友的增益倒灌。
-        const carrier = computeStats(data, supportHero, { ...m, favorability: 1 }, [], soulData, damageElementsOf(m.heroId), { eventAxis: true });
+        const carrier = cache?.carriers.get(m) ?? computeStats(data, supportHero, { ...m, favorability: 1 }, [], soulData, damageElementsOf(m.heroId), { eventAxis: true });
+        cache?.carriers.set(m, carrier);
         const upgraded = m.grade >= 6;
         const defense = (upgraded ? carrier.whiteTotals : carrier.totals)['3'];
         granted('10800522', '不屈者', { 2001: defense * (upgraded ? 0.4 : 0.2) },
@@ -431,7 +508,8 @@ export function collectTeamContext(
           '一定弦后护盾持续时间永久，按护盾未破裂估算。架势破坏效率与减伤不折算成伤害。');
       }
       if (support.maple?.member === mi && support.maple.grade >= 2) {
-        const carrier = computeStats(data, supportHero, { ...m, favorability: 1 }, [], soulData, damageElementsOf(m.heroId), { eventAxis: true });
+        const carrier = cache?.carriers.get(m) ?? computeStats(data, supportHero, { ...m, favorability: 1 }, [], soulData, damageElementsOf(m.heroId), { eventAxis: true });
+        cache?.carriers.set(m, carrier);
         const attack = carrier.totals['1'];
         granted('19900801', '喵喵连击 · 二定弦', { 2001: attack * 0.08 },
           `继承喵喵连击后，按枫糖常驻攻击力 ${attack.toFixed(2)} × 8% 增加固定攻击力，不借主控面板或重复放大。`);
@@ -488,26 +566,22 @@ export function collectTeamContext(
       }
     }
     if (supportHero && m.grade > 0) {
-      for (const bonus of supportGrades(supportHero, m.grade, plans[mi], memberLayers, support?.payments.filter(p => p.member === mi))) {
+      for (const bonus of supportGrades(supportHero, m.grade, plans[mi], memberLayers, localPayments[mi])) {
         const name = `${tag} · ${supportHero.name} · 定弦 ${bonus.grade} ${bonus.source.name}`;
         const detail = bonus.source.description;
         if (bonus.attributes) bundles.push({ name, attributes: bonus.attributes, white: false, detail });
         if (bonus.mods) mergeMods(bonus.mods, name, detail, { member: mi, sourceId: bonus.skill });
       }
     }
-    const namedDescriptions = new Set(hs?.skills.filter((s) => !/^被动技能\d+$/.test(s.title)).map((s) => selectedSkillLevel(s, levels)?.description));
-    for (const s of hs?.skills || []) {
-      const skillLevel = selectedSkillLevel(s, levels);
-      const planned = support && mi !== mainIndex;
-      const raw = planned && s.kind !== '天赋技' ? plans[mi].find(c => c.id === s.id)?.text ?? '' : skillLevel?.description ?? '';
-      const payment = support?.payments.find(p => p.member === mi && p.skill === s.id);
-      if (planned && s.kind === '普攻') continue;
-      // 不允许另一招式的消费或主控的消费替本技能解锁效果。
-      const desc = planned ? supportSkillText(s.id ?? '', raw, !!payment, plans[mi], support.waitForHeal) : raw;
-      if (!desc) continue;
-      // 璐璐卡的占位副本与具名天赋只差上限；其他占位技能只在原文完全一致时去重。
-      if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
-      if (mi === mainIndex && mainLayers.eventAxis) continue; // 产出、易伤和破架势只依照主控轴事件
+    const planned = support && mi !== mainIndex;
+    let effects = cache?.texts.get(memberLayers);
+    if (!effects) {
+      // 主控的产出、易伤和破架势只依照轴事件。
+      effects = !hs || (mi === mainIndex && mainLayers.eventAxis) ? [] : skillEffects(hs, levels, plans[mi], memberLayers,
+        opts, () => damageElementsOf(m.heroId), m, supportHero, localPayments[mi], support?.waitForHeal);
+      if (planned) cache?.texts.set(memberLayers, effects);
+    }
+    for (const { s, skillLevel, desc, shared, breakBonus, vulnerability, teamDesc, attributes, stacks, teamMods } of effects) {
       if (mi === mainIndex) mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level, true);
       if (planned && s.id === '10100313') {
         // 星决明确授予两层灼灼，不能只读独立的 24%，也不能无引爆预付天赋。
@@ -523,35 +597,19 @@ export function collectTeamContext(
       // 具名增益在配队里只生效一份：后来的同名来源不再计入属性/乘区（印记不受影响）。
       const claim = claimBuff(desc);
       // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。
-      const pursuit = planned && desc.includes('「趁胜追击」');
-      const breakBonus = claim && !pursuit ? parseBreakBonus(desc, estimateLayers(desc, memberLayers).layers) : { damage: 0, nonOverload: 0 };
-      if (breakBonus.damage) {
+      if (claim && breakBonus.damage) {
         mods.breakDamage = (mods.breakDamage ?? 0) + breakBonus.damage;
         modEntries.push({ sourceId: s.id, member: mi, label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakDamage", value: breakBonus.damage, detail: desc });
       }
-      if (breakBonus.nonOverload) {
+      if (claim && breakBonus.nonOverload) {
         mods.breakNonOverload = (mods.breakNonOverload ?? 0) + breakBonus.nonOverload;
         modEntries.push({ sourceId: s.id, member: mi, label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakNonOverload", value: breakBonus.nonOverload, detail: desc });
       }
-      // 阿比的命中易伤与每枚印记的趁胜追击是两条独立规则。
-      const vulnerability = planned && s.id === '19900161' && m.grade >= 4 ? 20
-        : planned && s.id === '10800512' && payment ? (m.grade >= 6 ? 20 : 10)
-        : claim || pursuit ? parseVulnerability(desc, pursuit ? 1 : estimateLayers(desc, memberLayers).layers) : 0;
-      if (vulnerability) {
+      if (vulnerability && (claim || !shared)) {
         mods.vulnerability = (mods.vulnerability ?? 0) + vulnerability;
         modEntries.push({ sourceId: s.id, member: mi, label: `${tag} · ${hs.name} · ${s.title}`, kind: "vulnerability", value: vulnerability, detail: desc });
       }
-      if (mi === mainIndex || !TEAM_SCOPE.test(desc)) continue;
-      // 队友技能里的「携带者造成X属性伤害后…」也要这个队友自己能触发才算。
-      if (!claim) continue;
-      const teamDesc = filterTriggerableText(desc, damageElementsOf(m.heroId));
-      if (!teamDesc.trim()) continue;
-      const attributes = { ...parseBuffText(teamDesc, opts, memberLayers).attributes };
-      const stacks = estimateLayers(teamDesc, memberLayers).layers;
-      if (s.id && supportHero && support) scaleSupport(s.id, attributes, supportHero, m.level, m.grade, s.id === '10700261' ? stacks : 1);
-      if (s.id === '11200212' && m.grade >= 1 && attributes['1001']) attributes['1001'] = 1600;
-      if (s.id === '11200213' && payment) attributes['127'] = m.grade >= 6 ? 3000 : 1500;
-      if (s.id === '19900112' && m.grade >= 4 && attributes['29']) attributes['29'] = 1500;
+      if (!claim || !teamDesc.trim()) continue;
       if (Object.keys(attributes).length) {
         bundles.push({
           name: `${tag} · ${hs.name} · ${s.title}`,
@@ -561,7 +619,7 @@ export function collectTeamContext(
           detail: teamDesc,
         });
       }
-      mergeMods(parseTeamMods(teamDesc, opts, memberLayers), `${tag} · ${hs.name} · ${s.title}`, teamDesc, { sourceId: s.id, member: mi });
+      mergeMods(teamMods, `${tag} · ${hs.name} · ${s.title}`, teamDesc, { sourceId: s.id, member: mi });
     }
 
     // 套装的全队文字效果也包括主控自己触发的；已有结构化属性不重复加。
@@ -644,7 +702,7 @@ export function collectTeamContext(
     if (buff.overloadElement) mergeMods({ overloadElement: buff.overloadElement }, label, buff.text);
     if (!buff.structured) mergeMods(parseTeamMods(buff.text, { ...opts, isPartner: partner }, layers), label, buff.text);
   }
-  const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear) : undefined;
+  const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear, cache?.compile) : undefined;
   return { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs,
     priorDebuffs: earlier.size ? [...earlier.values()] : undefined };
 }
@@ -722,9 +780,11 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       if (prior) plan.petPrior = prior;
       if (main.pet && (supply.mark || supply.ailment)) plan.petSupply = supply;
     }
-    if (retained + plans.length > 1024) {
-      cache.clear();
-      retained = 0;
+    // 按整组逐出，超预算的单队只占自己一组；下一件试穿仍能命中它的全部分支。
+    while (cache.size && retained + plans.length > 1024) {
+      const [oldest, group] = cache.entries().next().value!;
+      retained -= group.length;
+      cache.delete(oldest);
     }
     cache.set(key, plans);
     retained += plans.length;
@@ -1127,10 +1187,11 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   // 需要在上下文键里包含件数。按引用区分队友、灵子、奇波培养方案和资源分支。
   const mainElements = heroDamageElements(heroSkills[hero.id]);
   const damageElements = new Map([[hero.id, mainElements]]);
-  // 只换装备时常会遇到相同队伍、培养与资源分支。主控奇波不吃这部分装备属性。
-  // 同一资源分支已固定三只奇波、先手状态与付款。培养和主控灵子仍逐一隔离。
-  const openingScores = new WeakMap<StatBundle[], number>();
-  const contextCache = new Map<string, TeamContext>();
+  // 选定奇波和培养后，只有主控灵子、先手效果与特技实付会影响轴首，不读取后续支援动作。
+  const openingScores = new Map<string, number>();
+  // 每个库存分支只保留最近一份基础上下文和试穿结果，生命周期随 planSupports 的整组淘汰。
+  // 不按单个分支清空固定大小的表，否则 828 条分支换一件灵子就会从头重读全部技能。
+  const contextCache = new WeakMap<SupportPlan, { key: string; gearKey: string; ctx: TeamContext }>();
   const refIds = new WeakMap<object, number>();
   let sequence = 0;
   const refId = (obj?: object | null) => {
@@ -1140,10 +1201,10 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   };
   const teamSetIds = new Set(data.equipment.filter(eq => eq.set?.effects.some(effect =>
     !AXIS_SETS.has(effect.id) && /受治疗角色|友方|队伍|全队|全体|主控|搭档|出击角色/.test(effect.description))).map(eq => eq.id));
-  const castCache = new WeakMap<SupportPlan, ReturnType<typeof replayCasts>[]>();
+  const cache = searchContextCache(refId);
   // 支援装备只通过事件影响主控时，换装不需要重读全队技能正文。来源面板或旧版团队文字
   // 仍按完整成员隔离；奇波与施放分支必须保留，不能按队友组合直接缓存得分。
-  const sourceCache = team.map(() => new WeakMap<TeamMemberState, { key: string; gear: AxisSource[] }>());
+  const sourceCache = team.map(() => new WeakMap<TeamMemberState, { key: string; gearKey: string; gear: AxisSource[] }>());
   const supportSource = (m: TeamMemberState, slot: number) => {
     const hit = sourceCache[slot].get(m);
     if (hit) return hit;
@@ -1160,58 +1221,50 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       else if (TEAM_SCOPE.test(soulSkillText(item, m.soul.star))) separate = false;
     }
     const key = separate ? `${m.level}:${refId(m.petBuild)}` : `member:${refId(m)}`;
-    const source = { key, gear };
+    const source = { key, gear, gearKey: gear.map(s => `${s.id}:${s.level}`).join(',') };
     sourceCache[slot].set(m, source);
     return source;
   };
-  const baseContexts = new Map<string, TeamContext>();
   const contextFor = (t: TeamMemberState[], support?: SupportPlan, full = false) => {
     const m = t[mainIndex];
     const main = axis && support ? mainFor(axis, support) : undefined;
     const facts = main?.facts ?? mainLayers;
     const collect = () => collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData,
-      input.skillSelections, facts, battleState, support, damageElements, full ? undefined : castCache);
+      input.skillSelections, facts, battleState, support, damageElements, full ? undefined : cache);
     if (!support || full) return { main, facts, ctx: collect() };
-    const mainKey = `${refId(support)}:${refId(m.petBuild)}:${refId(m.soul)}:` +
-      (teamSetIds.size ? m.equipment.map(e => e && teamSetIds.has(e.id) ? e.id : '').join(',') : '');
-    const cacheKey = `${mainKey}|${refId(t[slots[0]])}|${refId(t[slots[1]])}`;
-    let ctx = contextCache.get(cacheKey);
-    if (!ctx) {
-      const left = supportSource(t[slots[0]], slots[0]), right = supportSource(t[slots[1]], slots[1]);
-      const baseKey = `${mainKey}|${left.key}|${right.key}`;
-      const base = baseContexts.get(baseKey);
-      if (base && support.steps) {
-        const sources: AxisSource[][] = [[], [], []];
-        sources[slots[0]] = left.gear;
-        sources[slots[1]] = right.gear;
-        ctx = { ...base, preparedGear: prepareSupportGear(support, castCache.get(support)!, sources) };
-      } else {
-        ctx = collect();
-        if (baseContexts.size >= 256) baseContexts.clear();
-        baseContexts.set(baseKey, ctx);
-      }
-      if (contextCache.size >= 256) contextCache.clear();
-      contextCache.set(cacheKey, ctx);
-    }
+    const left = supportSource(t[slots[0]], slots[0]), right = supportSource(t[slots[1]], slots[1]);
+    const sets = teamSetIds.size ? m.equipment.map(e => e && teamSetIds.has(e.id) ? e.id : '').join(',') : '';
+    const key = `${refId(m.petBuild)}:${refId(m.soul)}:${sets}|${left.key}|${right.key}`;
+    const gearKey = `${left.gearKey}|${right.gearKey}`;
+    const known = contextCache.get(support);
+    if (known?.key === key && known.gearKey === gearKey) return { main, facts, ctx: known.ctx };
+    let ctx: TeamContext;
+    if (known?.key === key && support.steps) {
+      const sources: AxisSource[][] = [[], [], []];
+      sources[slots[0]] = left.gear;
+      sources[slots[1]] = right.gear;
+      ctx = { ...known.ctx, preparedGear: prepareSupportGear(support, cache.casts.get(support)!, sources, cache.compile) };
+    } else ctx = collect();
+    contextCache.set(support, { key, gearKey, ctx });
     return { main, facts, ctx };
   };
   // 资源分支不同不等于常驻面板不同。只在本次求解内共享相同主控配装、行动事实和有序属性包。
   // 装备事件仍按各自准备状态和库存重放，绝不缓存动作分数。
   const statCache = new Map<string, StatsResult>();
-  const panelKeys = new WeakMap<TeamContext, string>();
+  const panelKeys = new WeakMap<StatBundle[], string>();
   const prepareEval = (t: TeamMemberState[], support?: SupportPlan, full = false): EvalPlan => {
     const context = contextFor(t, support, full);
     const m = t[mainIndex];
     const { main, facts, ctx } = context;
     let key = '';
     if (axis && !full) {
-      let panel = panelKeys.get(ctx);
+      let panel = panelKeys.get(ctx.bundles);
       if (!panel) {
-        const shared = ctx.preparedGear?.shared;
-        panel = JSON.stringify([facts, ctx.bundles.map(b => b.attributes), shared?.id, shared?.level]);
-        panelKeys.set(ctx, panel);
+        panel = JSON.stringify([facts, ctx.bundles.map(b => b.attributes)]);
+        panelKeys.set(ctx.bundles, panel);
       }
-      key = `${refId(m.equipment)}:${refId(m.soul)}:${panel}`;
+      const shared = ctx.preparedGear?.shared;
+      key = `${refId(m.equipment)}:${refId(m.soul)}:${shared?.id}:${shared?.level}:${panel}`;
     }
     let stats = statCache.get(key);
     if (!stats) {
@@ -1227,11 +1280,14 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     // 1. 输出轴：每段一次伤害，轴内记账仍在 JS（按批内顺序取回期望伤害）。
     if (main) {
       const { axisResult } = main;
-      let petDamage = openingScores.get(ctx.bundles);
-      if (petDamage === undefined) {
-        petDamage = m.pet ? techniqueScore(m.pet, m.petBuild,
-          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply, debuffs: ctx.priorDebuffs }) : 0;
-        openingScores.set(ctx.bundles, petDamage);
+      let petDamage = 0;
+      if (m.pet) {
+        const setup = t.map(x => x.heroId ? `${x.pet}:${refId(x.petBuild)}` : '-').join('|');
+        const openingKey = `${setup}:${refId(m.soul)}:${support?.petPaid?.skill ?? ''}`;
+        const known = full ? undefined : openingScores.get(openingKey);
+        petDamage = known ?? techniqueScore(m.pet, m.petBuild,
+          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply, debuffs: ctx.priorDebuffs });
+        if (known === undefined) openingScores.set(openingKey, petDamage);
       }
       const timeline = (m.pet ? timelineWithPet : timelineFor)(axisResult, stats, mods);
       for (const group of timeline.rows) for (const { component, snapshot } of group) {
