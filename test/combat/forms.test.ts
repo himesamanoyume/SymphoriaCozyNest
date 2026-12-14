@@ -64,6 +64,34 @@ it('姬瑟贝露提前释放不准付款，派生首击后叠一次雷伤；同�
   expect(ult.axisResult.paid).toEqual({ 雷: 3 });
 });
 
+it('芃芃第四段持续连按只进入一次，逐击易伤最多八层；派生回能与下一次星鸣强化各一次', () => {
+  const { run, row, group } = setup('101007', 6);
+  const full = group('01:0'), heavy = group('01:2'), echo = group('12:0'), ult = group('13:0');
+  expect(axisFacts(full)).toMatchObject({ casts: 4, hits: 35 });
+  const failure = run([full[3], ...heavy, ...echo]);
+  expect(failure.blockedRows).toHaveLength(3);
+  expect(failure.energy.knownRecovery).toBe(0);
+  expect(failure.axisResult.gained).toEqual({});
+  const first = { ...echo[0], produce: { 地: 1 } };
+  const out = run([...full, ...heavy, ...heavy, row('12:1'), first, ...echo.slice(1), first]);
+  expect(out.energy.knownRecovery).toBe(2);
+  expect(out.blockedRows).toHaveLength(3);
+  expect(out.axisResult.gained).toEqual({ 地: 3 });
+  expect(first.produce).toEqual({ 地: 1 });
+  const late = run([full[4], ...heavy, echo[0], { ...echo[1], produce: { 地: 1 } }]);
+  expect(late.axisResult.gained).toEqual({ 地: 2 });
+  expect(late.axisResult.rows[4].after).toEqual({ 地: 1 });
+  expect(out.axisResult.rows[4].parts!.map(p => p.snapshot.mods.vulnerabilityElement?.火 ?? 0)).toEqual([0, 2]);
+  expect(out.axisResult.final!.mods.vulnerabilityElement).toEqual({ 火: 16, 地: 16 });
+  expect(out.axisResult.final!.panel['127']).toBe(1200);
+  expect(out.axisResult.final!.panel['52']).toBe(1800);
+  expect(run([...full, ...full]).axisResult.final!.panel['127']).toBe(1800);
+  expect(run(ult.slice(0, 2)).axisResult.final!.panel['1001'] ?? 0).toBe(0);
+  const last = run(ult);
+  expect(last.axisResult.final!.panel['1001']).toBe(1500);
+  expect(last.axisResult.gained).toEqual({ 地: 1 });
+});
+
 it('炽腾只授权一次派生，只有实际执行的连续戳刺回能，末段后才有穿透', () => {
   const { run, group, row } = setup('108001', 6);
   const heavy = group('01:2'), echo = group('12:0');

@@ -319,8 +319,46 @@ const ruby: RuleFactory = (grade, casts) => {
   };
 };
 
+const boxing: RuleFactory = (grade, casts, entries) => {
+  // 旧轴可能把普通版的1地手填在星鸣后段，按一次施放合并核对，不能在首段再补2枚。
+  const written = new Map<number, number>();
+  for (const [i, row] of entries.entries()) if (actionOf(row.component) === '星鸣技' && row.component.block === '10100712:0') {
+    const { cast } = casts[i];
+    written.set(cast, (written.get(cast) ?? 0) + (row.produce['地'] ?? 0));
+  }
+  let fourth = false, allowed = -1, enhanced = false;
+  return {
+    before(action) {
+      const d = action.row.component, { start, cast, summon } = casts[action.parent];
+      if (d.mark || d.markParent || d.secondary || summon) return;
+      if (d.nativeSkillId === '10100712' && !d.block) {
+        action.blocked = '旧版并列星鸣轨道不能重复计入';
+        return;
+      }
+      if (start) {
+        if (d.block === '10100701:2' && fourth) {
+          allowed = cast;
+          enhanced = true;
+          action.note = '第四段后长按，派生重击强化下一次星鸣，全队恢复2点星决蓄能。';
+        }
+        fourth = d.nativeSkillId === '10100704';
+        if (actionOf(d) === '星鸣技' && enhanced) {
+          enhanced = false;
+          action.signal = { kind: 'enhancedEcho', afterHit: 0 };
+          // 编辑器默认普通版1地；强化后共2枚而不是再加2枚。手填更高数量不改写。
+          const supplied = written.get(cast) ?? action.row.produce['地'] ?? 0;
+          if (supplied < 2) action.row = { ...action.row, produce: { ...action.row.produce, 地: (action.row.produce['地'] ?? 0) + 2 - supplied } };
+          action.note = '强化星鸣按共获得2枚地印记估算，两套九击轨道不叠加。';
+        }
+      }
+      if (d.block === '10100701:2' && allowed !== cast) action.blocked = '派生重击需紧接普攻第四段，每次限一次';
+      if (grade >= 6 && d.nativeElementId === 101007120) addMark(action, '地', 1);
+    },
+  };
+};
+
 const rules: Record<string, RuleFactory> = {
-  ...heavyRules,
+  ...heavyRules, '101007': boxing,
   '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
   '112002': healingOverload, '101008': balance, '103002': ruby,
   '199001': (_, casts, _entries, lastMark) => ({

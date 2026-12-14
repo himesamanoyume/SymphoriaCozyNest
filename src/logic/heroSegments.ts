@@ -565,7 +565,7 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
 }
 
 const actionNames: Record<string, string> = {
-  '10700301:2': '重击第二型', '10101001:3': '强化重击',
+  '10100701:2': '派生重击', '10700301:2': '重击第二型', '10101001:3': '强化重击',
   '10800101:2': '炽腾派生重击', '10900201:3': '勇毅 · 重击第二型',
   '10101001:1': '结缘普攻', '10101001:4': '特殊重击', '10101001:5': '强化特殊重击',
   '11200101:1': '普通重击', '11200101:2': '重击第二型 · 满蓄力', '11200101:3': '重击第二型 · 提前释放',
@@ -620,7 +620,8 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       child.hits = count;
       child.hitEvidence = 'contacts';
     }
-    if (['10900101', '19900801', '10800501', '19900301', '19900101', '10100801', '10700201'].includes(parsed.id) && child.category === '普攻') child.castGroup = owner;
+    if (['10900101', '19900801', '10800501', '19900301', '19900101', '10100801', '10700201', '11100101'].includes(parsed.id)
+      && child.category === '普攻' && child.nativeAction !== '追击') child.castGroup = owner;
     if (parsed.id === '10101001' && child.category === '普攻') {
       const enhanced = bondedChain.includes(el);
       child.castGroup = `${owner}:${enhanced ? '结缘' : '普通'}`;
@@ -649,6 +650,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     if (text.tag === '极限反击' || child.nativeAction === '极限反击') return text.tag === child.nativeAction;
     const counter = text.tag === '精准防御' || text.tag === '完美招架';
     if (counter || child.nativeAction === '魔女闪反击') return counter && child.nativeAction === '魔女闪反击';
+    if (parsed.id === '10100712' && text.tag === '星鸣技') return [101007087, 101007122, 101007086].includes(child.nativeElementId!);
     if (parsed.id === '10900112' && text.sourceText.includes('派生追击') !== (child.nativeSkillId === '10900143')) return false;
     if (parsed.id === '11100101' && (text.tag === '追击') !== (child.nativeAction === '追击')) return false;
     // 第三型前两段存在长接触区、末段有并列形态。未确认每击次数前只用各段正文，不拆成猜测的命中。
@@ -797,6 +799,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       groups.set(row, block);
       return;
     }
+    if (parsed.id === '10100712' && text.tag === '星鸣技') {
+      const order = [101007087, 101007122, 101007086];
+      candidates.sort((a, b) => order.indexOf(children[a].nativeElementId!) - order.indexOf(children[b].nativeElementId!));
+    }
     const arrows = arrowHits(text, children, candidates);
     if (arrows) return attach(arrows.block, arrows.counts, 'description');
     for (const block of [candidates, owned]) {
@@ -889,6 +895,17 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     if (at < 0) out.push(child);
     else out.splice(at, 0, child);
   });
+  if (parsed.id === '10100701') {
+    for (const d of out) if (d.block === '10100701:0') {
+      const stage = Number(d.nativeSkillId!.slice(-2));
+      const phase = [101007152, 101007017, 101007116, 101007204, 101007185].indexOf(d.nativeElementId!);
+      const suffix = phase >= 0 ? ['起手', '持续连按前三组', '持续连按第四组', '持续连按第五组', '收尾'][phase]
+        : stage === 2 ? (d.nativeElementId === 101007007 ? '前两击' : '末击') : '';
+      d.name = `普攻 第${cn(stage)}段${suffix ? ` · ${suffix}` : ''}`;
+      d.label = `${d.name} · ${d.ratio}% ×${d.hits}`;
+      if (phase >= 0) d.sourceText += ' · 第四段按连续按键至收尾估算，长按转派生时只录入已完成的攻击组。';
+    }
+  }
   if (parsed.id === '10900101') {
     // 旧风合计键仍可单独回放。新轴按五段分组，相邻的雷风轨道共用施放边界。
     const order = [109001081, 109001306, 109001018, 109001137, 109001280, 109001134,

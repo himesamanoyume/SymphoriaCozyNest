@@ -167,6 +167,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           damageType: component.type, element: component.element, inventory: resources.before };
         battle.dispatch({ kind: 'hit', ...contact });
         if (thorns && start && hit === 1) battle.dispatch({ kind: 'thorns', ...contact, target: 'hit' });
+        if (component.nativeSkillId === '10100704') battle.dispatch({ kind: 'fourthBasic', ...contact });
         if (signal?.afterHit === hit) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
         if (!summon && component.type === 'normal' && healsAfterHit(component, hit)) {
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });
@@ -197,7 +198,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         battle.dispatch({ kind: 'detonate', actor, cast, skill, action });
       }
       const enhanced = action === '普攻' && component.nativeLabel?.includes('爆发普攻');
-      if (enhanced || component.nativeElementId === 103002185 || component.nativeElementId === 108001186 || component.nativeElementId === 109002155 || component.nativeElementId === 199003213) {
+      if (enhanced || component.nativeElementId === 101007120 || component.nativeElementId === 103002185 || component.nativeElementId === 108001186 || component.nativeElementId === 109002155 || component.nativeElementId === 199003213) {
         battle.dispatch({ kind: 'finishHit', actor, cast, skill, action: enhanced ? '强化普攻' : action });
       }
     }

@@ -153,6 +153,35 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
   for (const [level, entry] of Object.entries(record.levels)) {
     for (const g of entry.groups) if (g.r && g.w.length) formFrames(skill, level, g);
     if (basicChains[skill]) basicTrack(skill, level, entry.groups, basicChains[skill]);
+    if (skill === '10100701') {
+      // 仅在明确连续按键时使用完整第四段。形态1/2/3为三组同倍率连按，分组保留各自帧号。
+      const parts = [[1, 101007088, []], [2, 101007007, [2]], [2, 101007100, [1]], [3, 101007012, [1]],
+        [4, 101007152, [2]], [4, 101007017, [0, 5, 5, 5]], [4, 101007116, [0, 0, 0, 0, 5]],
+        [4, 101007204, [0, 0, 0, 0, 0, 5]], [4, 101007185, [0, 0, 0, 0, 0, 3]]];
+      const sequence = parts.map(([stage, el, counts]) => {
+        const owner = `1010070${stage}`, g = entry.groups.find(g => g.s === owner && g.el === el);
+        const row = local.overrides[`${owner}:${level}:${el}`];
+        if (!g || !row || row.params[1] !== Math.round(g.r * 100) || g.e !== 1 || !local.elements[el]?.tags.includes(300)) {
+          throw Error(`芃芃普攻归属变化 ${el}@${level}`);
+        }
+        const frames = g.w.length ? formFrames(skill, level, g) : [];
+        if (frames.length !== counts.reduce((sum, n) => sum + n, 0) || counts.some((n, form) => frames.filter(f => f[1] === form).length !== n)
+          || new Set(frames.map(([frame, form]) => `${form}:${frame}`)).size !== frames.length) throw Error(`芃芃连按窗口变化 ${el}@${level}`);
+        return [el, frames.length || 1, Number(owner)];
+      });
+      const track = contacts['10100701:0'] ??= { owner: skill, sequence, levels: 0 };
+      track.levels |= 1 << Number(level);
+    }
+    if (skill === '10100712') {
+      const base = [101007087, 101007122, 101007086], alternate = [101007220, 101007141, 101007144];
+      for (const [i, el] of base.entries()) for (const [form, element] of [el, alternate[i]].entries()) {
+        const group = entry.groups.find(g => g.s === skill && g.el === element);
+        const row = local.overrides[`${skill}:${level}:${element}`];
+        if (!group || group.w.length !== (i ? 1 : 7) || formFrames(skill, level, group).some(f => f[1] !== form)
+          || !row || row.params[1] !== Math.round(group.r * 100) || row.params[1] !== local.overrides[`${skill}:${level}:${el}`].params[1]
+          || row.params[17] !== 800) throw Error(`芃芃星鸣形态变化 ${element}@${level}`);
+      }
+    }
     if (skill === '11200101') {
       const expected = { 112001151: 0, 112001262: 0, 112001154: 0, 112001163: 0,
         112001207: 1, 112001161: 1, 112001186: 2 };

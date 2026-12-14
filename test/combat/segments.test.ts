@@ -36,7 +36,7 @@ it('多倍率普攻不能把整套伤害强塞给其中一段，强化普攻另�
   for (let level = 1; level <= 12; level++) {
     for (const id of ['10100701', '10700201', '10900201', '11100101', '11200101']) {
       const rows = compile(id, level).rows.filter(d => d.native && d.category === '普攻');
-      expect(rows.some(d => d.hits > 10 || d.hitEvidence === 'ratio'), `${id}@${level}`).toBe(false);
+      expect(rows.some(d => (d.hits > 10 && d.nativeElementId !== 101007017) || d.hitEvidence === 'ratio'), `${id}@${level}`).toBe(false);
     }
     const ruby = compile('10300201', level).rows;
     expect(ruby.filter(d => d.nativeLabel?.includes('爆发普攻')).map(d => d.hits)).toEqual([3, 4]);

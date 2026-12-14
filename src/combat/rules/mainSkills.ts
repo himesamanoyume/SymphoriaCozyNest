@@ -23,14 +23,14 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
     const hit: Query = { ...cast, kind: 'hit', damageType: 'normal' };
     const spend: Query = { kind: 'spend', skill: id };
     function grant(on: Query | Query[], bonus: Omit<Bonus, 'source' | 'status'>, seconds?: number,
-      max = 1, amount: number | 'event' = 1, when?: Trigger['when']) {
+      max = 1, amount: number | 'event' = 1, when?: Trigger['when'], limit?: Trigger['limit']) {
       const status = `hero:${id}:${program.bonuses.length}`;
       if (![...Object.values(bonus.attributes ?? {}), bonus.vulnerability ?? 0].every(Number.isFinite)) {
         throw Error(`主控技能参数缺失 ${id} Lv${row!.level}`);
       }
       program.bonuses.push({ ...bonus, source, status });
       for (const event of Array.isArray(on) ? on : [on]) {
-        program.triggers.push({ id: `${status}:${program.triggers.length}`, on: { actor: 'main', ...event }, when,
+        program.triggers.push({ id: `${status}:${program.triggers.length}`, on: { actor: 'main', ...event }, when, limit,
           actions: [{ grant: { id: status, max, seconds, mode: 'add' }, amount }] });
       }
       return status;
@@ -51,7 +51,21 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         grant({ kind: 'detonate' }, { attributes: { 52: 1000 } }, 24);
         if (grade >= 1) grant({ kind: 'detonate' }, { vulnerabilityElement: { 火: 12 } }, 24);
         break;
-      case '10100713': grant(hit, { attributes: { 52: 2000, 54: 2000 } }, 24); break;
+      case '10100761': {
+        // 连珠拳按进入第四段计算，四定弦地火易伤才是逐击。
+        grant({ kind: 'fourthBasic' }, { attributes: { 127: 600 } }, 24, 3, grade >= 1 ? 2 : 1, undefined, { oncePer: 'cast' });
+        if (grade >= 4) grant({ kind: 'fourthBasic' }, { vulnerabilityElement: { 地: 2, 火: 2 } }, 24, 8);
+        break;
+      }
+      case '10100712': {
+        const bonus = grade >= 2 ? 1800 : 1000;
+        grant({ kind: 'enhancedEcho' }, { attributes: { 52: bonus, 54: bonus } }, 24);
+        break;
+      }
+      case '10100713':
+        grant(hit, { attributes: { 52: 2000, 54: 2000 } }, 24);
+        if (grade >= 6) grant({ kind: 'finishHit', skill: id }, { attributes: { 1001: 1500 } }, 24);
+        break;
       case '10100812': if (grade >= 1) grant({ ...hit, action: '星鸣技' }, { attributes: { 1001: 2000 }, defenseReduction: 20 }, 10); break;
       case '10100821': if (grade >= 2) grant({ ...cast, action: '星携技' }, { attributes: { 7: 2000 } }, 10); break;
       case '10100861': {

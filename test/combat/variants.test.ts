@@ -61,7 +61,7 @@ it('法兰塔四段普攻与三次可选追击分开，每次追击只记一次�
     const { damage } = compile('11100101', level);
     const basic = damage.filter(d => d.block === '11100101:0');
     expect(basic.map(d => d.hits)).toEqual([2, 5, 1, 1, 1, 3, 1, 4]);
-    expect(axisFacts(basic.map(entry)).chase).toBe(0);
+    expect(axisFacts(basic.map(entry))).toMatchObject({ casts: 4, chase: 0 });
     const chase = damage.filter(d => d.tag === '追击' && !d.reference);
     expect(chase.map(d => d.hits)).toEqual([1, 4, 3, 1, 7, 1, 3]);
     expect(axisFacts(chase.map(entry))).toMatchObject({ chase: 3, casts: 3, hits: 20 });

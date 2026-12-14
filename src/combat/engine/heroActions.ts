@@ -7,7 +7,7 @@ import { electricActions } from '../rules/electric';
 import { createFormRule } from '../rules/forms';
 
 export interface ActionSignal {
-  kind: 'ignite' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'derivedHeavy';
+  kind: 'ignite' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'derivedHeavy' | 'enhancedEcho';
   /** 0 表示施放时，正数表示本行第几击结算后；未指定表示付费完毕。 */
   afterHit?: number;
 }
