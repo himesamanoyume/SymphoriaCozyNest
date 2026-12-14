@@ -1,11 +1,12 @@
 import { computeDamage, type TeamMods } from './damage';
 import type { DamageComponent } from './skills';
 import type { TargetProfile } from './damage';
+import { transact, type ResourceChange } from '../combat/engine/resources';
+import { MARK_CAP, MARK_ELEMENTS, markAttack, markCost } from '../combat/rules/marks';
+export { MARK_CAP, MARK_ELEMENTS };
 
 /** 单段最多按命中几名敌人算（范围伤害模拟）。 */
 export const AXIS_HITS_MAX = 20;
-export const MARK_ELEMENTS = ['火', '风', '地', '木', '冰', '水', '雷', '光', '暗'] as const;
-export const MARK_CAP = 5;
 
 export interface AxisSegmentState {
   id: string;
@@ -43,10 +44,15 @@ export function parseAxisShare(value: unknown): AxisShare | null {
   const data = value as Record<string, unknown>;
   if (data.version !== 1 || typeof data.heroId !== 'string' || !data.heroId || !Array.isArray(data.segments)) return null;
   const segments: AxisSegmentState[] = [];
+  const ids = new Set<string>();
+  const validMarks = (marks: Record<string, number>) => Object.entries(marks).every(([key, n]) =>
+    MARK_ELEMENTS.some(el => el === key) && Number.isInteger(n) && n <= MARK_CAP);
   for (const raw of data.segments) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const s = raw as Record<string, unknown>;
     if (typeof s.id !== 'string' || typeof s.componentKey !== 'string' || !isRecordOfNumbers(s.consume) || !isRecordOfNumbers(s.produce)) return null;
+    if (!s.id || ids.has(s.id) || !validMarks(s.consume) || !validMarks(s.produce)) return null;
+    ids.add(s.id);
     const hits = typeof s.hits === 'number' && Number.isFinite(s.hits)
       ? Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(s.hits)))
       : 1;
@@ -223,6 +229,8 @@ export interface AxisEntry {
 export interface AxisLedgerRow {
   component: DamageComponent;
   damage: number;
+  resources?: ResourceChange;
+  skipped?: string;
   before: Record<string, number>;
   after: Record<string, number>;
   failed: string[];
@@ -234,6 +242,9 @@ export interface AxisResult {
   rows: AxisLedgerRow[];
   consumption: Record<string, number>;
   production: Record<string, number>;
+  paid: Record<string, number>;
+  gained: Record<string, number>;
+  overflow: Record<string, number>;
   failures: { component: DamageComponent; missing: string[] }[];
   /**
    * 轴内印记需求的满足比例（0–1）：按每段真正要消耗的枚数算，不看伤害。
@@ -277,48 +288,75 @@ export function evaluateAxis(
   opening: Record<string, number>,
   damageOf?: (entry: AxisEntry, index: number) => number,
 ): AxisResult {
-  const available: Record<string, number> = {};
-  for (const [el, n] of Object.entries(opening)) available[el] = Math.min(MARK_CAP, n);
-  const rows: AxisLedgerRow[] = [];
-  const failures: AxisResult['failures'] = [];
-  const missing: Record<string, number> = {};
-  let needMarks = 0;
-  let metMarks = 0;
+  const plan = prepareAxis(entries, opening);
   let total = 0;
-  for (const [index, entry] of entries.entries()) {
-    const perHit = damageOf
-      ? damageOf(entry, index)
-      : computeDamage(entry.component, totals, level, targetFor(entry.component.element), mods).expected;
-    // 命中 5 名敌人就是 5 份同样的伤害。
-    const damage = perHit * Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(entry.hits ?? 1)));
+  const rows = plan.rows.map((row, index) => {
+    const { component } = row;
+    const perTarget = row.skipped ? 0 : damageOf
+      ? damageOf({ ...entries[index], component }, index)
+      : computeDamage(component, totals, level, targetFor(component.element), mods).expected;
+    const damage = perTarget * row.targets;
     total += damage;
-    const before = { ...available };
+    return { ...row, damage };
+  });
+  return { ...plan, rows, total };
+}
+
+/** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */
+export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>) {
+  let available = transact({}, {}, opening, MARK_CAP).after;
+  const failures: AxisResult['failures'] = [];
+  const consumption: Record<string, number> = {}, paid: Record<string, number> = {};
+  const gained: Record<string, number> = {}, overflow: Record<string, number> = {}, missing: Record<string, number> = {};
+  const add = (to: Record<string, number>, values: Record<string, number>) => {
+    for (const [el, n] of Object.entries(values)) if (n > 0) to[el] = (to[el] ?? 0) + n;
+  };
+  let need = 0, met = 0;
+  const parents = new Map<string, number[]>();
+  const rows = entries.map(entry => {
+    let component = entry.component;
+    const { mark, markParent } = component;
+    const cost = markParent ? {} : markCost(component, entry.consume);
+    const resources = transact(available, cost, entry.produce, MARK_CAP, !!mark && !mark.partial);
+    available = resources.after;
+    add(consumption, cost);
+    add(paid, resources.paid);
+    add(gained, resources.gained);
+    add(overflow, resources.overflow);
+    add(missing, resources.missing);
     const failed: string[] = [];
-    for (const [el, n] of Object.entries(entry.consume)) {
-      if (n <= 0) continue;
-      const have = available[el] ?? 0;
-      needMarks += n;
-      metMarks += Math.min(have, n);
-      if (have < n) {
-        missing[el] = (missing[el] ?? 0) + (n - have);
-        failed.push(`${el}印记 ${have}/${n}`);
+    let skipped: string | undefined;
+    for (const [el, count] of Object.entries(cost)) {
+      if (!count) continue;
+      const actual = resources.paid[el] ?? 0;
+      need += count;
+      met += actual;
+      if (actual < count) failed.push(`${el}印记 ${resources.before[el] ?? 0}/${count}`);
+      if (mark) {
+        component = markAttack(component, el, actual || count);
+        if (!actual) skipped = '印记不足，未触发';
+        if (el === '火' || el === '光') {
+          const queue = parents.get(component.key) ?? [];
+          queue.push(actual);
+          parents.set(component.key, queue);
+        }
       }
-      available[el] = Math.max(0, have - n);
     }
-    for (const [el, n] of Object.entries(entry.produce)) {
-      if (n > 0) available[el] = Math.min(MARK_CAP, (available[el] ?? 0) + n);
+    if (markParent) {
+      const count = parents.get(markParent)?.shift();
+      if (!count) {
+        skipped = '未发生对应印记消费';
+        failed.push(skipped);
+      } else {
+        component = { ...component, ratio: (component.type === 'true' ? 30 : 10) * count };
+      }
     }
-    if (failed.length) failures.push({ component: entry.component, missing: failed });
-    rows.push({ component: entry.component, damage, before, after: { ...available }, failed, ok: !failed.length });
-  }
+    if (failed.length) failures.push({ component, missing: failed });
+    const targets = Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(entry.hits ?? 1)));
+    return { component, targets, resources, before: resources.before, after: resources.after, failed, ok: !failed.length, skipped };
+  });
   return {
-    total,
-    valid: failures.length === 0,
-    rows,
-    consumption: axisTotals(entries, 'consume'),
-    production: axisTotals(entries, 'produce'),
-    failures,
-    coverage: needMarks ? metMarks / needMarks : 1,
-    missing,
+    rows, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
+    production: axisTotals(entries, 'produce'), coverage: need ? met / need : 1, missing,
   };
 }

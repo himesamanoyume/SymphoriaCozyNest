@@ -13,7 +13,7 @@ import type { PetBuild, PetBuildData } from "./petBuild";
 import { elementAdvantage } from "./damage";
 import { markCoverage, type OutputAction } from "./outputObjective";
 import { evaluatePetTechnique } from "./petOutput";
-import { axisTotals, evaluateAxis, openingMarks, type AxisEntry } from "./axis";
+import { axisTotals, prepareAxis, openingMarks, type AxisEntry } from "./axis";
 import type { SoulessenceData, SoulChoice, SoulItem } from "./soulessence";
 import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
@@ -738,6 +738,8 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const techniques = output ? petIds.map(id => techniqueScore(id, buildFor(mainIndex, id))).filter(n => n > 0).sort((a, b) => a - b) : [];
   const petReference = techniques[Math.floor(techniques.length / 2)] ?? 1;
 
+  // 一个求解任务内输出轴不变，按开场库存复用消费结果，不为每套装备分配完整账本。
+  const resourcePlans = new Map<string, ReturnType<typeof prepareAxis>>();
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
   const prepareEval = (t: TeamMemberState[]): EvalPlan => {
     const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, mainLayers, battleState);
@@ -758,36 +760,34 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     if (axis) {
       const opening = openingMarks(ctx.markSources, heroSkills[hero.id]?.name ?? "");
       const petDamage = m.pet ? techniqueScore(m.pet, m.petBuild) : 0;
-      for (const entry of axis) {
+      const key = JSON.stringify(opening);
+      const axisResult = resourcePlans.get(key) ?? prepareAxis(axis, opening);
+      if (resourcePlans.size >= 128 && !resourcePlans.has(key)) resourcePlans.clear();
+      resourcePlans.set(key, axisResult);
+      for (const row of axisResult.rows) {
+        if (row.skipped) continue;
         requests.push({
-          component: entry.component,
+          component: row.component,
           panel: stats.totals,
           heroLevel: m.level,
-          target: targetFor(entry.component.element),
+          target: targetFor(row.component.element),
           mods,
         });
       }
       return {
         requests,
         finish: (values) => {
-          const axisResult = evaluateAxis(
-            axis,
-            stats.totals,
-            m.level,
-            targetFor,
-            mods,
-            opening,
-            (_entry, index) => values[index]
-          );
+          let total = 0, index = 0;
+          for (const row of axisResult.rows) if (!row.skipped) total += values[index++] * row.targets;
           return {
             stats,
             mods,
             marks: ctx.marks,
             coverage: axisResult.coverage,
             missingMarks: axisResult.missing,
-            heroScore: axisResult.total,
+            heroScore: total,
             petScore: petDamage,
-            score: axisResult.total + petDamage,
+            score: total + petDamage,
           };
         },
       };

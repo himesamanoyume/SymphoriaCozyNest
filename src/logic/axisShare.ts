@@ -86,6 +86,8 @@ export function axisShareParts(
     const row = rows[index];
     if (!row) return;
     const damage = row.damage || 0;
+    // 二选一印记按实付元素归类，不能沿用分享文件中不一致的组件键。
+    const settled = row.component.mark ? row.component : entry.component;
     switch (dimension) {
       case "group": {
         const group = entry.groupId ? groupById.get(entry.groupId) : undefined;
@@ -105,7 +107,7 @@ export function axisShareParts(
         break;
       }
       case "element": {
-        const element = elementOf(entry.component);
+        const element = elementOf(settled);
         add(`element:${element}`, element, damage, index, {
           tone: elementTone(element) ?? "neutral",
         });
@@ -113,10 +115,10 @@ export function axisShareParts(
       }
       case "row": {
         const group = entry.groupId ? groupById.get(entry.groupId) : undefined;
-        const element = elementOf(entry.component);
+        const element = elementOf(settled);
         const number = entry.rowNumber ?? index + 1;
         const label = entry.skillTitle || "未命名技能";
-        add(`row:${number}`, number === 0 ? `0. ${label}` : `${number}. ${label} · ${entry.component.name}`, damage, index, {
+        add(`row:${number}`, number === 0 ? `0. ${label}` : `${number}. ${label} · ${settled.name}`, damage, index, {
           color: group?.color,
           tone: group ? undefined : (elementTone(element) ?? "neutral"),
         });

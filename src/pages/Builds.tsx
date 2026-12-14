@@ -1175,7 +1175,7 @@ export default function Builds() {
                 const held = Object.entries(row.after).filter(([, count]) => count > 0);
                 const tone = elementTone(row.component.element);
                 // 与结算同源：这里重算一次只为拿到代入数字的过程。
-                const rowDamage = stats
+                const rowDamage = stats && !row.skipped
                   ? computeDamage(row.component, stats.totals, team[active].level, targetFor({ element: row.component.element }), teamMods)
                   : null;
                 const rowExplain = stats && data ? explainDamage(data.attributes, stats, row.component, ctx.modEntries) : undefined;
@@ -1228,6 +1228,7 @@ export default function Builds() {
                           </span>
                         )) : <span className="axis-result-held-empty">—</span>}
                       </span>
+                      {row.skipped && <span className="t-gap">{row.skipped}</span>}
                       {rowDamage && (
                         <Term
                           tip=""

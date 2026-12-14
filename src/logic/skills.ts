@@ -2,6 +2,7 @@
 // 参考 wiki 伤害计算器的正则思路，但做了归并，便于展示
 
 import { parseMarks } from "./team";
+import type { MarkRule } from '../combat/rules/marks';
 
 export type DamageBasis = "ATK" | "DEF" | "MAXHP";
 export type DamageType = "normal" | "overload" | "true";
@@ -20,6 +21,8 @@ export interface DamageComponent {
   canCrit: boolean;
   sourceText: string;
   requiredMarks?: Record<string, number>;
+  mark?: MarkRule;
+  markParent?: string;
   /** true = 已经拆成逐命中段；false/undefined = 正文合计段。 */
   native?: boolean;
   /** true = 该类别已有原生逐段时，正文合计只作参考，不计入输出轴。 */
@@ -222,14 +225,20 @@ export function parseSkill(
   if (!damage.some((d) => d.type === "overload")) {
     const trigger = /消耗[^。；\n]*印记[^。；\n]*超限伤害/.exec(desc);
     if (trigger) {
-      for (const [element, count] of Object.entries(parseMarks(trigger[0]).consumes)) {
+      const mark: MarkRule = {
+        skillId: skill.id, options: parseMarks(trigger[0]).consumes,
+        choice: /印记\s*或/.test(trigger[0]), partial: /消耗\s*至多/.test(trigger[0]),
+        perMark: /每消耗\s*1\s*枚印记/.test(trigger[0]),
+      };
+      for (const [element, count] of Object.entries(mark.options)) {
         damage.push({
           key: `${skill.id}:mark:${element}`,
           name: `${element}印记超限`,
           label: `${skill.title} · ${element}印记超限（${count}枚）`,
           basis: "ATK",
-          ratio: 40 * count,
-          hits: 1,
+          mark,
+          ratio: mark.perMark ? 40 : 40 * count,
+          hits: mark.perMark ? count : 1,
           element,
           type: "overload",
           category: categoryAt(desc, trigger.index, skill.kind),
@@ -237,7 +246,9 @@ export function parseSkill(
           sourceText: trigger[0],
           requiredMarks: { [element]: count },
         });
-        for (const extra of markExtras(skill.id, element, count)) damage.push(extra);
+        for (const extra of markExtras(skill.id, element, count)) {
+          damage.push({ ...extra, markParent: `${skill.id}:mark:${element}` });
+        }
       }
     }
   }
