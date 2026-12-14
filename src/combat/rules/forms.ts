@@ -326,22 +326,24 @@ const ruby: RuleFactory = (grade, casts) => {
       next = fromSeven ? 7 : 1;
     },
     after(action, receipt) {
-      if (!Object.keys(receipt.paid).length) return;
-      charges += 12;
+      const d = action.row.component;
+      const skill = (d.mark ?? d.directCost)?.skillId;
+      const paid = (receipt.paid.雷 ?? 0) + (receipt.paid.火 ?? 0);
+      if (!skill || !paid) return;
+      action.signal = { kind: 'refill' };
+      charges += 12 * paid;
       fromSeven = grade >= 1;
       if (fromSeven) next = 7;
-      const d = action.row.component;
-      const paid = (receipt.paid.雷 ?? 0) + (receipt.paid.火 ?? 0);
-      const ultimate = d.mark?.skillId === '10300213' || (d.key.startsWith('10300213:') && actionOf(d) === '星决技');
-      if (ultimate && paid) {
+      const ultimate = skill === '10300213';
+      if (ultimate) {
         const cast = casts[action.parent].cast;
         if (cast !== ultimateCast) { ultimatePaid = 0; ultimateCast = cast; }
         // 双属性同一次星决，二定弦按每枚额外2秒估算，不把上一次星决的时长带入本次。
         ultimatePaid = Math.min(2, ultimatePaid + paid);
         unlimited = ultimatePaid * (grade >= 2 ? 7 : 5);
       }
-      action.note = (action.note ?? '') + `实际消费印记，补充12发。${fromSeven ? '按一定弦期间从第七段起算。' : ''}`
-        + (ultimate && paid ? `本次星决累计实付${ultimatePaid}枚，按${unlimited}秒无限弹药估算。` : '');
+      action.note = (action.note ?? '') + `实际消费印记，补充${12 * paid}发。${fromSeven ? '按一定弦期间从第七段起算。' : ''}`
+        + (ultimate ? `本次星决累计实付${ultimatePaid}枚，按${unlimited}秒无限弹药估算。` : '');
     },
   };
 };

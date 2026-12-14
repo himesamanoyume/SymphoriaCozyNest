@@ -175,12 +175,11 @@ it('米砂只在星决付款后给风木增幅，未付与其他招式都不解�
   expect(paid.rows[2][0].snapshot.panel['55']).toBeCloseTo(1997.548);
   expect(run([{ ...basic, consume: { 木: 1 } }], { 木: 1 }).final.panel['55'] ?? 0).toBe(0);
 });
-it('星结合击不是星鸣，精准防御不是入场；法兰塔入场只发起一次追击', () => {
+it('星结合击不是星鸣，完美招架不是入场；法兰塔入场只发起一次追击', () => {
   const { action, run } = setup('111001');
-  const carry = action('21', '0'), echo = action('12');
-  const joint = { ...echo, component: { ...echo.component, tag: '星结合击' } };
-  const counter = { ...carry, component: { ...carry.component, tag: '精准防御', name: '精准防御' } };
-  expect(axisFacts([joint, counter]).castsByKind).toEqual({ 星结合击: 1, 精准防御: 1 });
+  const carry = action('21', 'seg:0'), echo = action('12');
+  const joint = action('12', '1'), counter = action('21', 'seg:7');
+  expect(axisFacts([joint, counter]).castsByKind).toEqual({ 星结合击: 1, 完美招架: 1 });
   expect(run([joint, counter]).final.mods.breakDamage).toBeUndefined();
   expect(run([carry, echo]).final.mods.breakDamage).toBe(15);
   expect(run([carry, echo]).final.bonuses.filter(b => b.name.includes('扬翼')).map(b => b.attributes['8'])).toEqual([800]);

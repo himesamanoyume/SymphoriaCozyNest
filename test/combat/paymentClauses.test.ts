@@ -4,7 +4,9 @@ import { directSupportChoice } from '../../src/combat/rules/paymentWindow';
 import { supportPlans } from '../../src/combat/optimizer/supportPlan';
 import { parseSkill } from '../../src/logic/skills';
 import { supportCasts } from '../../src/logic/team';
-import { heroes } from './fixtures/data';
+import { compileSkills } from '../../src/combat/axisCompiler';
+import { mainLedger } from '../../src/combat/engine/axisFacts';
+import { bundle, heroes } from './fixtures/data';
 
 it('全部主动直付在十二级正文中与编辑器同一条款，充能派生和反击不进入常规费用', () => {
   const paid = new Map<string, number>();
@@ -28,6 +30,25 @@ it('全部主动直付在十二级正文中与编辑器同一条款，充能派�
   expect([...paid.values()]).toEqual(Array(17).fill(12));
   expect([...paid.keys()].sort()).toEqual(['10101012', '10101013', '10101021', '10300212', '10300213', '10300221',
     '10700112', '10700113', '10700213', '10700313', '10800113', '10800213', '10900113', '11100113', '11200113', '11200213', '19900313']);
+});
+
+it('本体手填费用遵守二选一、固定整付、单属性全付和自选档位，不影响正常攻击', () => {
+  const run = (id: string, consume: Record<string, number>, opening: Record<string, number>) => {
+    const skill = compileSkills(id, heroes[id], {}, bundle, 0).find(s => s.id === `${id}13`)!;
+    const component = skill.damage.find(d => d.directCost)!;
+    const result = mainLedger([{ component, consume, produce: {} }], opening, id, 0);
+    expect(result.rows[0].skipped).toBeUndefined();
+    return result;
+  };
+  const both = { 风: 3, 雷: 3 };
+  expect(run('111001', both, both).rows[0].note).toContain('只能选择一种');
+  expect(run('111001', both, both).paid).toEqual({});
+  const short = run('111001', { 风: 1 }, { 风: 1 });
+  expect(short.paid).toEqual({});
+  expect(short.missing).toEqual({ 风: 1 });
+  expect(run('111001', { 风: 1 }, both).paid).toEqual({ 风: 2 });
+  expect(run('109001', { 风: 1, 雷: 1 }, both).paid).toEqual({ 风: 2, 雷: 2 });
+  expect(run('112001', { 雷: 1 }, both).paid).toEqual({ 雷: 1 });
 });
 
 it('分句内识别至多、二选一及双属性，后续无关费用不干扰，多个动作不能叠成一次', () => {

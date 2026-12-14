@@ -9,7 +9,7 @@ import { coffinActions } from '../rules/coffin';
 import type { ShieldKind } from '../rules/katalu';
 
 export interface ActionSignal {
-  kind: 'ignite' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'derivedHeavy' | 'enhancedEcho' | 'coffinSummon' | 'coffinUpgrade';
+  kind: 'ignite' | 'refill' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'derivedHeavy' | 'enhancedEcho' | 'coffinSummon' | 'coffinUpgrade';
   /** 0 表示施放时，正数表示本行第几击结算后；未指定表示付费完毕。 */
   afterHit?: number;
 }

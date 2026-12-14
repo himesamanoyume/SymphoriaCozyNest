@@ -1,8 +1,10 @@
 import type { AxisEntry } from '../../logic/axis';
+import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 import type { HeroAction } from '../engine/heroActions';
 import type { SupportChoice } from '../optimizer/supportPlan';
 import { paymentClauses, type MarkRule } from './marks';
 import { actionOf, castSequence } from '../engine/casts';
+import { isSummonHit } from '../formulas/summons';
 
 // 仅接管直接由本体触发的付款。追击、持盾末击、派生重击和绽放各有独立的动作前置。
 const direct: Record<string, string> = {
@@ -22,10 +24,42 @@ export function supportChoice(member: number, mark: MarkRule): SupportChoice {
     independent: !mark.choice && Object.keys(mark.options).length > 1, ...(mark.refund && { refund: mark.refund }) };
 }
 
+/** 只绑定实际本体。不能从星携的格挡反击、召唤物或星结合击反推同页的直接消费。 */
+function opensWindow(id: string, d: DamageComponent) {
+  if (d.reference || d.secondary || isSummonHit(d) || d.type !== 'normal' || !d.hits) return false;
+  if (id === '10700112' && d.nativeElementId !== 107001170 && d.key !== '10700112:0') return false;
+  return actionOf(d) === (direct[id] ?? (id.endsWith('13') ? '星决技' : undefined));
+}
+
+export function bindDirectCost(skill: ParsedSkill) {
+  if (!direct[skill.id] && !skill.id.endsWith('13')) return;
+  const mark = skill.damage.find(d => d.mark?.skillId === skill.id)?.mark;
+  if (mark) for (const d of skill.damage) if (opensWindow(skill.id, d)) d.directCost = mark;
+}
+
+/** 旧轴在本体上手填费用时只记账，不凭空添加伤害。无效费用不取消正常攻击，也不改写存档。 */
+function settleWritten(action: HeroAction, rule: MarkRule, paid: Set<string>) {
+  const written = Object.entries(action.row.consume).filter(([, n]) => n > 0);
+  if (!written.length) return;
+  const consume: Record<string, number> = {};
+  const ambiguous = rule.choice && written.filter(([el]) => rule.options[el]).length > 1;
+  for (const [element, count] of written) {
+    const max = rule.options[element];
+    if (!max || ambiguous || paid.has(element) || (rule.choice && paid.size)) continue;
+    consume[element] = rule.partial && !rule.allOfElement ? Math.min(count, max) : max;
+  }
+  action.row = { ...action.row, consume };
+  if (written.some(([el, n]) => consume[el] !== n)) {
+    action.note = (action.note ?? '') + (ambiguous ? '本次只能选择一种印记，未扣除多选费用。'
+      : '手填费用按本次可付属性与档位结算，重复或不适用的费用未扣除。');
+  }
+}
+
 /** 在原轴上绑定施放边界。双属性可分别申请一次，二选一只允许第一次有效支付。
  * 只读已执行的本体，附加伤害和召唤物不打开新窗口，换招后不能引用旧动作。 */
 export function paymentWindow(entries: readonly AxisEntry[]) {
-  if (!entries.some(e => e.component.mark && (e.component.mark.skillId.endsWith('13') || direct[e.component.mark.skillId]))) return;
+  if (!entries.some(({ component: d, consume }) => (d.mark && (d.mark.skillId.endsWith('13') || direct[d.mark.skillId]))
+    || (d.directCost && Object.keys(consume).length))) return;
   const casts = castSequence(entries.map(e => e.component));
   let owner = '', active = -1;
   const paid = new Set<string>();
@@ -46,9 +80,9 @@ export function paymentWindow(entries: readonly AxisEntry[]) {
       if (summon || d.secondary || d.markParent || !d.hits || d.type !== 'normal') return;
       const id = d.key.split(':')[0];
       if (start) { owner = ''; active = cast; paid.clear(); }
-      if (id === '10700112' && d.nativeElementId !== 107001170 && d.key !== '10700112:0') return;
-      const kind = actionOf(d);
-      if (kind === direct[id] || (id.endsWith('13') && kind === '星决技')) owner = id;
+      if (!opensWindow(id, d)) return;
+      owner = id;
+      if (d.directCost && Object.keys(action.row.consume).length) settleWritten(action, d.directCost, paid);
     },
     after(action: HeroAction, paidMarks: Record<string, number>) {
       if (action.derived || !owner) return;

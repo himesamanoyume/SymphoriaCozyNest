@@ -397,7 +397,9 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
       n > 0 && (available[el] ?? 0) >= (mark.partial ? 1 : n)))) gains = {};
     if (action.afterCast) gains = { ...gains, ...action.afterCast };
     add(production, gains);
-    const resources = transact(available, cost, gains, MARK_CAP, !!mark && !mark.partial);
+    const rule = mark ?? component.directCost;
+    // 固定多枚必须整付；手填的独立双属性（红宝石雷火各一枚）则逐属性扣除。
+    const resources = transact(available, cost, gains, MARK_CAP, !!rule && !rule.partial && Object.keys(cost).length === 1);
     available = resources.after;
     add(consumption, cost);
     add(paid, resources.paid);

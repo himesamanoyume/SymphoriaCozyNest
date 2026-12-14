@@ -67,6 +67,38 @@ it('星决无限弹药按同次实付枚数估算，二定弦逐枚加两秒；�
   }
 });
 
+it('本体手填与独立超限共用实付上限；分组、附伤、合击和无窗口扣费不额外授予弹药', () => {
+  const { row, chain } = ruby(2);
+  const first = { ...row('13:seg:0'), consume: { 火: 3, 木: 2 } };
+  const later = { ...row('13:seg:1'), consume: { 火: 1, 雷: 1 } };
+  const fire = row('13:mark:火'), thunder = row('13:mark:雷');
+  const opening = { 火: 5, 雷: 5, 木: 5 };
+  for (const axis of [[first, later], [first, later, fire, thunder], [row('13:seg:0'), fire, later, thunder]]) {
+    const result = mainLedger([...axis, chain[6]], opening, id, 2);
+    expect(result.paid).toEqual({ 火: 1, 雷: 1 });
+    expect(result.rows.filter(r => r.signal?.kind === 'refill')).toHaveLength(2);
+    expect(result.rows.at(-1)?.note).toContain('14秒无限弹药');
+    expect(result.rows.find(r => r.parent === axis.indexOf(later))?.skipped).toBeUndefined();
+  }
+  expect(first.consume).toEqual({ 火: 3, 木: 2 });
+  const both = mainLedger([later, chain[6]], opening, id, 2);
+  expect(both.rows[0].note).toContain('补充24发');
+  const partial = mainLedger([later, chain[6]], { 雷: 1 }, id, 2);
+  expect(partial.paid).toEqual({ 雷: 1 });
+  expect(partial.rows[1].note).toContain('7秒无限弹药');
+  for (const key of ['12:1', '21:seg:2', '01:seg:2']) {
+    const result = mainLedger([{ ...row(key), consume: { 雷: 1 } }, row('12:seg:0'), chain[6], chain[0], chain[1]], opening, id, 2);
+    expect(result.paid).toEqual({ 雷: 1 }); // 旧轴手填的通用扣费保留，但并非角色技能的实付
+    expect(result.rows[0].signal).toBeUndefined();
+    if (key === '21:seg:2') {
+      // 极限反击命中自带一发，不是实付赠送的十二发，也不允许跳段。
+      expect(result.rows[2].blocked).toContain('应为第1段');
+      expect(result.rows[3].note).toContain('剩余0发');
+    } else expect(result.rows[2].blocked).toContain('可用弹药');
+    expect(result.rows[4].blocked).toContain('可用弹药');
+  }
+});
+
 it('旧键按原来的三击和四击读取，不混入新十二段或改写分享轴', () => {
   const { skills } = ruby(0);
   const saved = ['reload', 'seg:0', 'reload', 'seg:1'].map((suffix, i) => ({ id: String(i), componentKey: `10300201:${suffix}`,

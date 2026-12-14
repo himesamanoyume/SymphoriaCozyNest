@@ -104,7 +104,7 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         const stacks: Query[] = [{ kind: 'enhancedBasic' }, { kind: 'cast', skill: '10300201', action: '重击' }];
         for (const [i, on] of stacks.entries()) program.triggers.push({ id: `${id}:basic:${i}`, on: { ...on, actor: 'main' },
           actions: [{ grant: { id: status, max, seconds: 22, mode: 'add' }, amount: 1 }] });
-        if (grade >= 1) grant({ kind: 'spend' }, { attributes: { 8: 2000 } }, 15);
+        if (grade >= 1) grant({ kind: 'refill' }, { attributes: { 8: 2000 } }, 15);
         if (grade >= 2) grant({ kind: 'finishHit', skill: '10300213' }, { attributes: { 1001: 1000 } }, 30);
         if (grade >= 6) grant({ kind: 'finishHit', skill: '10300201', action: '强化普攻' }, { attributes: { 29: 60 } }, undefined, 50);
         break;

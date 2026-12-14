@@ -7,6 +7,7 @@ import { compileBalance } from './rules/balance';
 import { compileCourage } from './rules/courage';
 import { compileElectric } from './rules/electric';
 import { gradedSpecialHeavy } from './rules/marks';
+import { bindDirectCost } from './rules/paymentWindow';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
 import { parseSkill, type DamageComponent, type ParsedSkill } from '../logic/skills';
 import { cappedUltimate, directMarks } from '../logic/team';
@@ -89,6 +90,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
         ratio: 0, hits: 0, category: '星携技', type: 'normal', canCrit: false, basis: 'ATK', element: '无',
         sourceText: parsed.description.split('【极限反击】')[0].trim() });
     }
+    bindDirectCost(parsed);
     return parsed.damage.length || parsed.heal.length ? [parsed] : [];
   });
   if (heroId === '199008') compileMaple(compiled, grade, bundle?.formulas);

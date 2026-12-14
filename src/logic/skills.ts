@@ -22,6 +22,8 @@ export interface DamageComponent {
   sourceText: string;
   requiredMarks?: Record<string, number>;
   mark?: MarkRule;
+  /** 本体上的手填费用与独立超限行共用窗口，本身不是超限。 */
+  directCost?: MarkRule;
   markParent?: string;
   /** 由对应技能等级原生元素行提供，不从重击倍率反推。 */
   bloom?: DamageComponent;
