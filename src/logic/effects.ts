@@ -1,5 +1,4 @@
 // 计算层只解释结构化效果；描述和出处属于数据，不用于推断效果。
-import { layersOf } from './stackPolicy';
 export type Recipient = {
   scope: 'self' | 'partner' | 'party' | 'main' | 'enemy';
   kind?: 'hero' | 'pet';
@@ -41,6 +40,8 @@ export interface EffectContext {
   isMain?: boolean;
   sourceBase: Record<string, number>;
   sourceTotal: Record<string, number>;
+  /** 这条来源本循环实际生效的层数（由调用方按可数触发算好）。 */
+  layers?: number;
 }
 
 /** 把 EffectAmount 落成具体数值；缩放属性缺数据时返回 null。 */
@@ -63,7 +64,7 @@ export function resolvedAttributes(source: EffectSource, ctx: EffectContext): Re
     if (elements && !elements.some(el => ctx.targetElements.includes(el))) continue;
     const value = resolveAmount(e.amount, ctx);
     if (value === null) continue;
-    result[e.attribute] = (result[e.attribute] ?? 0) + value * layersOf(e.maxStacks);
+    result[e.attribute] = (result[e.attribute] ?? 0) + value * Math.min(e.maxStacks ?? 1, ctx.layers ?? 1);
   }
   return result;
 }
@@ -79,7 +80,7 @@ export function resolvedVulnerability(source: EffectSource, ctx: EffectContext):
     if (e.target.scope !== 'enemy') continue;
     const value = resolveAmount(e.amount, ctx);
     if (value === null) continue;
-    const total = value * layersOf(e.maxStacks);
+    const total = value * Math.min(e.maxStacks ?? 1, ctx.layers ?? 1);
     if (e.element) out.elements[e.element] = (out.elements[e.element] ?? 0) + total;
     else out.all += total;
   }

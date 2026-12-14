@@ -1,6 +1,6 @@
 // 旧资料的文本适配器；已迁移的奇波效果优先走结构化组件。
 import { resolvedAttributes, resolvedVulnerability, type EffectContext } from './effects';
-import { buffNameOf, grantedLayers, layersOf } from './stackPolicy';
+import { estimateLayers, type LayerInput } from './layers';
 import { petExtraEffects, petSkillEffects } from './petEffects';
 import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { CATEGORY_ATTR, type TeamMods } from './damage';
@@ -153,14 +153,25 @@ const FLAT: Record<string, string> = {
 };
 
 /** 解析一段文本里的团队增益（结果按「文本 + 受益者元素」缓存，求解时会被调用上万次） */
+/** 整段文字里明确写过的一次触发层数（「获得 3 层」），跨句子取最大。 */
+function grantIn(text: string): number {
+  let best = 1;
+  for (const match of text.matchAll(/(?:获得|赋予|施加|给予)\s*(\d+)\s*层/g)) {
+    const value = Number(match[1]);
+    if (Number.isFinite(value) && value > best) best = Math.trunc(value);
+  }
+  return best;
+}
+
 const buffCache = new Map<string, { attributes: Record<string, number>; notes: string[] }>();
 
 export function parseBuffText(
   text: string,
-  opts?: BuffParseOptions
+  opts?: BuffParseOptions,
+  layers: LayerInput = {},
 ): { attributes: Record<string, number>; notes: string[] } {
   if (!text) return { attributes: {}, notes: [] };
-  const key = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}|${text}`;
+  const key = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}|${JSON.stringify(layers)}|${text}`;
   const hit = buffCache.get(key);
   if (hit) return hit;
 
@@ -174,8 +185,7 @@ export function parseBuffText(
     if (!appliesTo(s, opts)) continue;
 
     // 叠层默认只吃第一层；「上限不超过 X%」是满层天花板，不再当实际值。
-    const stackMatch = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
-    const stacks = layersOf(stackMatch ? Number(stackMatch[1]) : undefined, grantedLayers(text, buffNameOf(s)));
+    const stacks = estimateLayers(s, { ...layers, grant: Math.max(layers.grant ?? 1, grantIn(text)) }).layers;
 
     // 同一条句子里同一个属性只取一次（「每 100 点额外提高」和「上限」都是同一条属性的修饰）
     const local: Record<string, number> = {};
@@ -275,7 +285,7 @@ const SELF_FLAT_ATTR: Record<string, string> = {
 const selfBuffCache = new Map<string, { attributes: Record<string, number>; mods: TeamMods }>();
 
 /** 「自身 / 携带者」面板效果：灵子技能、套装 4 件等。团队句交给 parseBuffText。 */
-export function parseSelfBuffText(text: string): { attributes: Record<string, number>; mods: TeamMods } {
+export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attributes: Record<string, number>; mods: TeamMods } {
   if (!text) return { attributes: {}, mods: {} };
   const hit = selfBuffCache.get(text);
   if (hit) return hit;
@@ -293,8 +303,7 @@ export function parseSelfBuffText(text: string): { attributes: Record<string, nu
     // 「奇波搭档」「受治疗角色」只作用于别人，不算到携带者身上。
     if (/奇波搭档|奇波造成|受治疗角色/.test(s)) continue;
 
-    const stack = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(s);
-    const n = layersOf(stack ? Number(stack[1]) : undefined, grantedLayers(text, buffNameOf(s)));
+    const n = estimateLayers(s, { ...layers, grant: Math.max(layers.grant ?? 1, grantIn(text)) }).layers;
     const scaled = (x: number) => x * n;
 
     let m: RegExpExecArray | null;
@@ -351,6 +360,13 @@ export function petTeamBuffs(
   const build = setup ? setup.build ?? defaultPetBuild(setup.profile) : null;
   const factors = setup && build ? selectedFactors(setup.data, setup.profile, build) : null;
   const panel = setup && build && factors ? computePetPanel(setup.data, setup.profile, build, factors) : null;
+  // 本循环能触发几次：奇波每个主动技能放一次；印记按技能产出累计。
+  const petCasts = (pet?.skills ?? []).filter((s) => String(s.category) !== '被动').length || 1;
+  const petMarks = (pet?.skills ?? []).reduce((sum, skill) => {
+    const produces = parseMarks(petSkillText(skill)).produces;
+    return sum + Object.values(produces).reduce((a, b) => a + b, 0);
+  }, 0);
+  const petLayers = { casts: petCasts, marksGained: petMarks, marksSpent: petMarks };
   const effectContext: EffectContext = {
     targetKind: 'hero', targetElements: opts?.elements ?? [], isPartner: opts?.isPartner !== false, isMain: true,
     sourceBase: panel?.base ?? {}, sourceTotal: panel?.total ?? {},
@@ -359,10 +375,12 @@ export function petTeamBuffs(
     const explicit = petSkillEffects.get(id) ?? petExtraEffects.get(id);
     // 未迁移的六维缩放不再按上限冒充实际数值。
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
-    const attributes = structured && explicit ? resolvedAttributes(explicit, effectContext)
-      : (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts).attributes;
+    const layers = estimateLayers(text ?? '', petLayers).layers;
+    const context: EffectContext = { ...effectContext, layers };
+    const attributes = structured && explicit ? resolvedAttributes(explicit, context)
+      : (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts, petLayers).attributes;
     // 结构化效果里的「敌方受到 X 伤害提高」要走易伤通道，属性通道装不下。
-    const vulnerability = structured && explicit ? resolvedVulnerability(explicit, effectContext) : { all: 0, elements: {} };
+    const vulnerability = structured && explicit ? resolvedVulnerability(explicit, context) : { all: 0, elements: {} };
     const hasVulnerability = vulnerability.all !== 0 || Object.keys(vulnerability.elements).length > 0;
     // 只给独立乘区（如「光超限伤害提高」）而不落面板属性的效果也要列出来，
     // 否则它们既进不了增益列表，也永远不会被 mergeMods 计入。

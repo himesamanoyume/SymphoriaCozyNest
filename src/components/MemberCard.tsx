@@ -10,7 +10,8 @@ import { PROFESSION_NAMES, SLOT_NAMES, selectedSkillLevel } from "../logic/loado
 import { computeMainStats, type StatsResult } from "../logic/stats";
 import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
 import { SOUL_MAX_STAR, soulProfessionMatches, soulSkillText, soulSubstatValue, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
-import { filterTriggerableText, heroDamageElements, parseBuffText, parseSelfBuffText } from "../logic/team";
+import { filterTriggerableText, heroDamageElements, parseBuffText, parseMarks, parseSelfBuffText } from "../logic/team";
+import { estimateLayers } from "../logic/layers";
 import { parseTeamMods } from "../logic/teamSolve";
 
 const SKILL_KINDS = ["普攻", "星鸣技", "星决技", "星携技", "天赋技"] as const;
@@ -65,13 +66,25 @@ export default function MemberCard({
   const affixEffects = memberStat?.effects.filter((e) => e.source === "装备词条") ?? [];
 
   // 卡片底部的增益列表：只列真正产出生效增益的技能（自身 / 队伍）。
+  // 本循环这名角色能触发几次：技能各放一次，印记按技能产出累计。
+  const memberLayers = (() => {
+    const skills = skillsMap[member.heroId]?.skills ?? [];
+    const casts = skills.filter((s) => !/^被动技能\d+$/.test(s.title)).length || 1;
+    let marks = 0;
+    for (const s of skills) {
+      const rec = selectedSkillLevel(s, skillSelections[member.heroId]);
+      marks += Object.values(parseMarks(rec?.description ?? "").produces).reduce((a, b) => a + b, 0);
+    }
+    return { casts, marksGained: marks, marksSpent: marks };
+  })();
+
   const seenBuffText = new Set<string>();
   const buffItems = (skillsMap[member.heroId]?.skills ?? []).flatMap((skill) => {
     const rec = selectedSkillLevel(skill, skillSelections[member.heroId]);
     const desc = rec?.description ?? "";
     if (!desc) return [];
-    const self = parseSelfBuffText(desc);
-    const team = parseBuffText(desc, { elements: mainElements });
+    const self = parseSelfBuffText(desc, memberLayers);
+    const team = parseBuffText(desc, { elements: mainElements }, memberLayers);
     const teamMods = parseTeamMods(desc, { elements: mainElements });
     const toTeam = Object.keys(team.attributes).length > 0 || Object.keys(teamMods).length > 0;
     const toSelf = Object.keys(self.attributes).length > 0 || Object.keys(self.mods).length > 0;
@@ -79,7 +92,7 @@ export default function MemberCard({
     // 同一段描述常被天赋与被动重复抄一份（红宝石的「被动技能2」），只列一次。
     if (seenBuffText.has(desc)) return [];
     seenBuffText.add(desc);
-    return [{ id: skill.id, title: skill.title, kind: skill.kind, desc, toTeam }];
+    return [{ id: skill.id, title: skill.title, kind: skill.kind, desc, toTeam, layers: estimateLayers(desc, memberLayers) }];
   });
 
   // 灵子：技能特殊效果也算这名角色的增益（职业不符时只吃数值）。
@@ -88,12 +101,22 @@ export default function MemberCard({
     const text = soul?.skill ? soulSkillText(soul, member.soul!.star) : "";
     if (!soul || !text.trim()) return null;
     const matched = soulProfessionMatches(soul, h2prof(member.heroId));
-    const team = parseBuffText(text, { elements: mainElements });
+    const team = parseBuffText(text, { elements: mainElements }, memberLayers);
     const mods = parseTeamMods(text, { elements: mainElements });
-    const self = parseSelfBuffText(text);
+    const self = parseSelfBuffText(text, memberLayers);
+    // 职业不符时技能本身不生效，但条目仍然列出来（写明只吃数值），方便核对。
     const toTeam = matched && (Object.keys(team.attributes).length > 0 || Object.keys(mods).length > 0);
     const toSelf = matched && (Object.keys(self.attributes).length > 0 || Object.keys(self.mods).length > 0);
-    if (!toTeam && !toSelf) return null;
+    if (!toTeam && !toSelf) {
+      return {
+        id: `soul:${member.soul!.id}`,
+        title: soul.name,
+        kind: "灵子",
+        desc: `${text}\n（${matched ? "未找到可计入的增益" : "职业不符，只计入基础与副属性"}）`,
+        toTeam: false,
+        layers: { layers: 1, max: 1, reason: "不叠层" },
+      };
+    }
     return {
       id: `soul:${member.soul!.id}`,
       // 灵子名和技能名常常是同一个（「捕捉『闪亮』」），重名时不重复写。
@@ -101,6 +124,7 @@ export default function MemberCard({
       kind: "灵子",
       desc: matched ? text : `${text}\n（职业不符，只计入基础与副属性）`,
       toTeam,
+      layers: estimateLayers(text, memberLayers),
     };
   })();
 
@@ -405,9 +429,7 @@ export default function MemberCard({
                           </>
                         );
                       })()
-                    ) : (
-                      <span className="muted">未装备 · 选择后显示主属性、升星词条与套装</span>
-                    )}
+                    ) : null}
                   </div>
                 </div>
               );
@@ -462,6 +484,9 @@ export default function MemberCard({
                     <span className={`combat-label ${b.toTeam ? "ok" : ""}`}>
                       {b.toTeam ? "对主控生效" : "自身"}
                     </span>
+                    {b.layers.max > 1 && (
+                      <span className="combat-label ok" title={b.layers.reason}>生效 {b.layers.layers} 层</span>
+                    )}
                   </>}
                 />
               ))}

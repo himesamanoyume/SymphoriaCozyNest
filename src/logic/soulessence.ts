@@ -1,6 +1,7 @@
 // 灵子（Soul Essence）：角色携带的第三类装备。
 // 数据来自 promilia.wiki 内容接口：基础生命/攻击/防御、一条副属性、一个技能（1–5 星）。
 import { filterTriggerableText, parseBuffText, parseSelfBuffText } from "./team";
+import type { LayerInput } from "./layers";
 import type { TeamMods } from "./damage";
 
 import { registerGlossary } from "../glossary";
@@ -166,6 +167,7 @@ export function soulTeamContribution(
   marks: Record<string, number> = {},
   professionMatched = true,
   carrierElements?: Iterable<string>,
+  layers: LayerInput = {},
 ): { attributes: Record<string, number>; mods: TeamMods } {
   if (!professionMatched) return { attributes: {}, mods: {} };
   const text = filterTriggerableText(soulSkillText(item, choice.star), carrierElements);
@@ -173,7 +175,7 @@ export function soulTeamContribution(
   if (!gateOpen(item.skill?.title ?? "", marks)) return { attributes: {}, mods: {} };
   // 「奇波搭档」类效果只作用于携带者的奇波，不能当作主控增伤。
   const teamText = text.split(/[。；\n]/).filter((s) => !/奇波搭档|奇波造成/.test(s)).join("。");
-  const attributes = { ...parseBuffText(teamText).attributes };
+  const attributes = { ...parseBuffText(teamText, undefined, layers).attributes };
   const override = item.skill ? TEAM_OVERRIDES[item.skill.title] : undefined;
   if (override) for (const [id, value] of Object.entries(override)) attributes[id] = value;
   return { attributes, mods: parseSelfMods(teamText) };

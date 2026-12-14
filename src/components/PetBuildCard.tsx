@@ -12,7 +12,8 @@ import { petSkillText } from '../logic/petBuild';
 import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
 import CombatItem from './CombatItem';
 import CombatList from './CombatList';
-import { buffNameOf, grantedLayers, layersOf } from '../logic/stackPolicy';
+import { estimateLayers } from '../logic/layers';
+import { parseMarks } from '../logic/team';
 import { appliesTo, parseBuffText, TEAM_SCOPE, type BuffParseOptions, type PetSkillData, type TeamBuff } from '../logic/team';
 import { parseTeamMods } from '../logic/teamSolve';
 import { NumberField } from '../ui/NumberField';
@@ -38,21 +39,22 @@ const fmtAxisValue = (id: string, value: number) =>
     ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
     : Math.round(value).toLocaleString("zh-CN");
 
-/** 因子文字里的叠层：生效层数（一次触发）/ 上限层数；不叠层的返回 null。 */
-function factorStack(text: string): { layers: number; max: number } | null {
-  const hit = /(?:至多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(text);
-  if (!hit) return null;
-  const max = Number(hit[1]);
-  const layers = layersOf(max, grantedLayers(text, buffNameOf(text)));
-  return { layers, max };
-}
-
 export default function PetBuildCard({ role, petId, pet, options, data, build, target, buffs, delta, onPet, onBuild }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
   const panel = data && profile && current && computePetPanel(data, profile, current);
   const priorities = pet && profile ? trainingAxes(pet, profile) : [];
+  // 本循环这只奇波能触发几次：主动技能各放一次，印记按技能产出累计。
+  const petLayers = (() => {
+    const skills = pet?.skills ?? [];
+    const casts = skills.filter((s) => String(s.category) !== '被动').length || 1;
+    let marks = 0;
+    for (const s of skills) {
+      marks += Object.values(parseMarks(petSkillText(s)).produces).reduce((a, b) => a + b, 0);
+    }
+    return { casts, marksGained: marks, marksSpent: marks };
+  })();
   // 六维：右侧只写因子加成，图上写总值（S 档基础 + 加成）并标档位。
   const axisDeltas: Record<string, number> = {};
   const axisTotals: Record<string, number> = {};
@@ -241,7 +243,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             />
           ))}
           {selected.map(f => {
-            const stack = factorStack(f.description);
+            const stack = estimateLayers(f.description, petLayers);
             return <CombatItem
               key={f.id}
               title={f.name}
@@ -249,8 +251,8 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               tags={<>
                 <span className="combat-label">因子</span>
                 {buffs.some(b => b.title === `因子 · ${f.name}`) && <span className="combat-label ok">对主控生效</span>}
-                {stack && (
-                  <span className="combat-label ok" title={`至多 ${stack.max} 层；按一次触发计`}>
+                {stack.max > 1 && (
+                  <span className="combat-label ok" title={stack.reason}>
                     生效 {stack.layers} 层
                   </span>
                 )}

@@ -5,7 +5,8 @@
 import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type HeroData, type LoadoutData } from "./loadout";
 import { computeStats, type BuildSelection, type StatBundle, type StatsResult } from "./stats";
 import { computeDamage, mergeTeamMods, type TeamMods, type TargetProfile } from "./damage";
-import { buffNameOf, grantedLayers } from "./stackPolicy";
+import { buffNameOf } from "./stackPolicy";
+import { estimateLayers, type LayerInput } from "./layers";
 import type { DamageComponent } from "./skills";
 import type { PetBuild, PetBuildData } from "./petBuild";
 import { elementAdvantage } from "./damage";
@@ -79,7 +80,7 @@ export interface TeamContext {
  * Break 条件增伤：架势被破坏期间。
  * 「非超限伤害提高」进 breakNonOverload；不带「非超限」的进 breakDamage。
  */
-export function parseBreakBonus(text: string): { damage: number; nonOverload: number } {
+export function parseBreakBonus(text: string, layers = 1): { damage: number; nonOverload: number } {
   const out = { damage: 0, nonOverload: 0 };
   if (!text) return out;
   for (const raw of text.split(/[。；\n]/)) {
@@ -87,8 +88,8 @@ export function parseBreakBonus(text: string): { damage: number; nonOverload: nu
     if (!s || !/架势|Break|破韧/.test(s)) continue;
     const hit = /受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s);
     if (!hit) continue;
-    // 只算一次触发给的层数（多数是 1 层），不按「至多 N 层」的上限乘。
-    const value = Number(hit[1]) * grantedLayers(s);
+    // 按调用方算出的实际层数，不按「至多 N 层」的上限乘。
+    const value = Number(hit[1]) * Math.max(1, layers);
     if (/非超限/.test(s)) out.nonOverload += value;
     else out.damage += value;
   }
@@ -99,7 +100,7 @@ export function parseBreakBonus(text: string): { damage: number; nonOverload: nu
  * 目标易伤：敌方「受到的伤害提高 X%」。只认明确指向敌方的写法，
  * 排除「架势被破坏期间受到的非超限伤害」这类 Break 条件（那是另一条通道）。
  */
-export function parseVulnerability(text: string): number {
+export function parseVulnerability(text: string, layers = 1): number {
   if (!text) return 0;
   let total = 0;
   for (const raw of text.split(/[。；\n]/)) {
@@ -108,8 +109,8 @@ export function parseVulnerability(text: string): number {
     const hit = /(?:使|令|对)[^。]{0,12}(?:敌方|目标|敌人)[^。]{0,12}受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s)
       || /(?:敌方|目标|敌人)[^。]{0,12}受到[^。]{0,8}伤害(?:提高|增加|提升)\s*([\d.]+)\s*%/.exec(s);
     if (!hit) continue;
-    // 同上：只算一次触发给的层数。
-    total += Number(hit[1]) * grantedLayers(s);
+    // 同上：按实际层数。
+    total += Number(hit[1]) * Math.max(1, layers);
   }
   return total;
 }
@@ -211,6 +212,19 @@ export function collectTeamContext(
   const mainElements = elementsFromTags(mainTags);
   const opts: BuffParseOptions = { elements: mainElements };
 
+  /** 本循环该角色能触发几次：技能各放一次，印记按技能产出累计。 */
+  const layerInputFor = (heroId: string): LayerInput => {
+    const hs = heroSkills[heroId];
+    const levels = skillSelections[heroId];
+    const casts = (hs?.skills ?? []).filter((s) => !/^被动技能\d+$/.test(s.title)).length || 1;
+    let marks = 0;
+    for (const s of hs?.skills ?? []) {
+      const produces = parseMarks(selectedSkillLevel(s, levels)?.description ?? "").produces;
+      marks += Object.values(produces).reduce((a, b) => a + b, 0);
+    }
+    return { casts, marksGained: marks, marksSpent: marks };
+  };
+
   const mergeMods = (m: TeamMods, label: string, detail: string) => {
     for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
       const value = m[kind];
@@ -282,6 +296,7 @@ export function collectTeamContext(
 
     const hs = heroSkills[m.heroId];
     const levels = skillSelections[m.heroId];
+    const memberLayers = layerInputFor(m.heroId);
     const namedDescriptions = new Set(hs?.skills.filter((s) => !/^被动技能\d+$/.test(s.title)).map((s) => selectedSkillLevel(s, levels)?.description));
     for (const s of hs?.skills || []) {
       const skillLevel = selectedSkillLevel(s, levels);
@@ -292,7 +307,8 @@ export function collectTeamContext(
       // 具名增益在配队里只生效一份：后来的同名来源不再计入属性/乘区（印记不受影响）。
       const claim = claimBuff(desc);
       // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。
-      const breakBonus = claim ? parseBreakBonus(desc) : { damage: 0, nonOverload: 0 };
+      const breakLayers = estimateLayers(desc, memberLayers).layers;
+      const breakBonus = claim ? parseBreakBonus(desc, breakLayers) : { damage: 0, nonOverload: 0 };
       if (breakBonus.damage) {
         mods.breakDamage = (mods.breakDamage ?? 0) + breakBonus.damage;
         modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakDamage", value: breakBonus.damage, detail: desc });
@@ -301,7 +317,7 @@ export function collectTeamContext(
         mods.breakNonOverload = (mods.breakNonOverload ?? 0) + breakBonus.nonOverload;
         modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakNonOverload", value: breakBonus.nonOverload, detail: desc });
       }
-      const vulnerability = claim ? parseVulnerability(desc) : 0;
+      const vulnerability = claim ? parseVulnerability(desc, estimateLayers(desc, memberLayers).layers) : 0;
       if (vulnerability) {
         mods.vulnerability = (mods.vulnerability ?? 0) + vulnerability;
         modEntries.push({ label: `${tag} · ${hs.name} · ${s.title}`, kind: "vulnerability", value: vulnerability, detail: desc });
@@ -311,7 +327,7 @@ export function collectTeamContext(
       if (!claim) continue;
       const teamDesc = filterTriggerableText(desc, damageElementsOf(m.heroId));
       if (!teamDesc.trim()) continue;
-      const { attributes } = parseBuffText(teamDesc, opts);
+      const { attributes } = parseBuffText(teamDesc, opts, memberLayers);
       if (Object.keys(attributes).length) {
         bundles.push({
           name: `${tag} · ${hs.name} · ${s.title}`,
@@ -342,7 +358,7 @@ export function collectTeamContext(
         if (!TEAM_SCOPE.test(teamText)) continue;
         if (!appliesTo(teamText, opts)) continue;
         if (!claimBuff(eff.description)) continue;
-        const attributes = { ...parseBuffText(teamText, opts).attributes, ...eff.attributes };
+        const attributes = { ...parseBuffText(teamText, opts, memberLayers).attributes, ...eff.attributes };
         if (mi === mainIndex) for (const id of Object.keys(eff.attributes)) delete attributes[id];
         if (Object.keys(attributes).length) {
           bundles.push({
@@ -374,7 +390,7 @@ export function collectTeamContext(
       const label = `${tag} · 灵子 ${item.name}`;
       const matched = soulProfessionMatches(item, professionOf(m.heroId));
       if (!matched) continue;
-      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks, matched, damageElementsOf(m.heroId));
+      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, marks, matched, damageElementsOf(m.heroId), layerInputFor(m.heroId));
       const merged = { ...attributes };
       for (const [id, value] of Object.entries(soulDynamicTeam(item, marks, matched))) {
         merged[id] = (merged[id] || 0) + value;
