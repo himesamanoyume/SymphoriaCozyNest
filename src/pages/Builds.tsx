@@ -21,7 +21,7 @@ import { compileSkills, resolveAxis } from '../combat/axisCompiler';
 import { preparationNotes } from '../combat/rules/preparation';
 import { elementTone } from "../logic/richText";
 import { explainDamage } from "../logic/damageExplain";
-import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, mergeTeamMods, type TargetProfile } from "../logic/damage";
+import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, type TargetProfile } from "../logic/damage";
 import {
   elementsFromTags,
   heroDamageElements,
@@ -29,8 +29,6 @@ import {
   type PetSkillsMap,
 } from "../logic/team";
 import {
-  collectTeamContext,
-  planSupports,
   type HeroSkillSelections,
   type TeamMemberState,
   type TeamSolveInput,
@@ -49,21 +47,17 @@ import HeroGradesPanel from "../components/HeroGradesPanel";
 import AxisResultList from "../components/AxisResultList";
 import { BATTLE_STATES, type BattleState } from "../logic/conditions";
 import { showHint } from "../ui/Hint";
-import { evaluatePetTechnique } from "../logic/petOutput";
-import { openingBonuses } from '../combat/rules/petOpening';
-import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
-import { mainSkillProgram } from '../combat/rules/mainSkills';
+import { teamReplay } from '../combat/replayTeam';
 import { memberEffects } from '../combat/engine/memberEffects';
 import DamageSteps from "../components/DamageSteps";
 import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { loadHeroSegments, type HeroSegmentBundle } from '../logic/heroSegments';
-import { collectSelfSkillBuffs } from "../logic/selfBuffs";
 import { recommendPetBuild } from "../logic/petRecommend";
 import { axisWeights } from '../combat/optimizer/gearSearch';
 import AxisPanel from "../components/AxisPanel";
 import AxisShareSummary from "../components/AxisShareSummary";
-import { evaluateAxis, openingMarks, parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
+import { parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import { readAxisShare, saveAxisShare } from "../stores/axis";
 import { Panel } from "../ui/Panel";
 import { confirmAction, toast } from "../ui/feedback";
@@ -137,7 +131,6 @@ export default function Builds() {
   const [axisGroups, setAxisGroups] = useState<AxisGroup[]>(() => savedAxis?.groups ?? []);
   const [axisReady, setAxisReady] = useState(false);
   const [battleStates, setBattleStates] = useState<BattleState>({});
-  /** 战斗时长（秒）：0 = 不限，周期伤害按它截断跳数 */
   const [axisIoOpen, setAxisIoOpen] = useState(false);
   const [axisIoText, setAxisIoText] = useState("");
   const [axisIoHint, setAxisIoHint] = useState("—");
@@ -147,7 +140,7 @@ export default function Builds() {
     setTeam((t) => (t ? t.map((m) => (m.heroId && (heroGrades[m.heroId] ?? 0) !== m.grade ? { ...m, grade: heroGrades[m.heroId] ?? 0 } : m)) : t));
   }, [heroGrades]);
   const [solving, setSolving] = useState(false);
-  /** 求解保留的前 10 个搭配；rank 是当前显示的那一个（0 = 手动改过，不对应任何候选）。 */
+  /** 当前显示的候选排名，0 表示手动改过。 */
   const [solutions, setSolutions] = useState<TeamSolveSolution[]>([]);
   const [solutionRank, setSolutionRank] = useState(0);
   const solveRunRef = useRef<SolverRun | null>(null);
@@ -233,7 +226,6 @@ export default function Builds() {
   const parsed = useMemo(() => compileSkills(mainHeroId, heroSkills, mainSkillLevels, heroSegments, mainGrade),
     [mainHeroId, heroSkills, mainSkillLevels, heroSegments, mainGrade]);
   const { resolvedAxis, unresolvedAxis, axisEntries } = useMemo(() => resolveAxis(axis, parsed), [axis, parsed]);
-  const mainLayers = useMemo(() => axisFacts(axisEntries), [axisEntries]);
 
   const enemy = enemies.find((e) => e.id === enemyId) ?? null;
   const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
@@ -271,25 +263,9 @@ export default function Builds() {
 
   const evaluateTeam = useMemo(() => {
     if (!data || !hero || !petMap || !skillsMap) return null;
-    const plans = planSupports(axisEntries, active, skillsMap, petMap, petBuildData ?? undefined, skillSelections);
-    return (members: Member[]) => {
-      const main = members[active];
-      const options = axisEntries.length ? plans(members) : [undefined];
-      return options.map(plan => {
-        const ledger = plan && mainLedger(axisEntries, plan.opening, main.heroId, main.grade);
-        const facts = ledger ? withReceipts(mainLayers, ledger) : mainLayers;
-        const selfSkillBuffs = collectSelfSkillBuffs(skillsMap[main.heroId], skillSelections[main.heroId], { ...facts, ...battle });
-        const ctx = collectTeamContext(data, members, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections, facts, battle, plan);
-        const stats = computeStats(data, hero, { ...main, favorability: 1 }, [...ctx.bundles, ...selfSkillBuffs.bundles],
-          soulData, heroDamageElements(skillsMap[main.heroId]), { ...facts, ...battle }, ctx.preparedGear);
-        const teamMods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), selfSkillBuffs.mods);
-        const opening = plan?.opening ?? openingMarks(ctx.markSources, hero.name);
-        const skills = mainSkillProgram(hero, main.level, main.grade, skillsMap[main.heroId]?.skills ?? [], skillSelections[main.heroId]);
-        const axisResult = evaluateAxis(axisEntries, stats.totals, main.level, axisTarget, teamMods, opening, undefined, { stats, ledger, ...battle, skills, petCast: !!main.pet });
-        return { ctx, stats, teamMods, opening, axisResult, selfSkillBuffs };
-      }).sort((a, b) => b.axisResult.coverage - a.axisResult.coverage || b.axisResult.total - a.axisResult.total)[0];
-    };
-  }, [data, hero, petMap, skillsMap, axisEntries, active, petBuildData, skillSelections, soulData, mainLayers, battle, axisTarget]);
+    return teamReplay({ data, hero, petMap, heroSkills: skillsMap, mainIndex: active, axis: axisEntries,
+      petBuildData: petBuildData ?? undefined, soulData: soulData ?? undefined, skillSelections, battle, targetFor: axisTarget });
+  }, [data, hero, petMap, skillsMap, axisEntries, active, petBuildData, skillSelections, soulData, battle, axisTarget]);
   const evaluation = useMemo(() => team && evaluateTeam?.(team), [team, evaluateTeam]);
 
   /** 每名角色各自的套装与词条（只算自己的装备，不叠队友增益） */
@@ -305,12 +281,23 @@ export default function Builds() {
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce]));
   const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level]);
   const solveVersion = useRef(0);
-  useEffect(() => {
+  function invalidateSolve() {
+    // 点击后到 Worker 创建前也可取消。旧任务迟到的进度、异常与 finally 均不得影响新任务。
     solveVersion.current++;
+    solveRunRef.current?.cancel();
+    solveRunRef.current = null;
+  }
+  function resetSolve() {
+    setSolving(false);
+    setSolveMsg('');
+  }
+  useEffect(() => {
+    resetSolve();
+    setSolveError('');
     setSolutions([]);
     setSolutionRank(0);
     setTeamResult(null);
-    return () => solveRunRef.current?.cancel();
+    return invalidateSolve;
   }, [axisKey, targetKey, parsed, skillSelections]);
   const displayedResult = teamResult?.team === team && teamResult.axisKey === axisKey && teamResult.parsed === parsed && teamResult.targetKey === targetKey && teamResult.skillSelections === skillSelections
     ? teamResult : null;
@@ -364,7 +351,9 @@ export default function Builds() {
         beamWidth: 28,
         passes: 2,
       };
-      const run = solveTeamInWorker(input, (message) => setSolveMsg(message));
+      const run = solveTeamInWorker(input, (message) => {
+        if (version === solveVersion.current) setSolveMsg(message);
+      });
       solveRunRef.current = run;
       const out = await run.promise;
       if (version !== solveVersion.current) return;
@@ -373,15 +362,12 @@ export default function Builds() {
       setSolutionRank(1);
       setTeamResult({ score: out.score, heroScore: out.heroScore, petScore: out.petScore, coverage: out.coverage, missingMarks: out.missingMarks, team: out.team, axisKey, parsed, targetKey, skillSelections });
     } catch (error) {
-      if (error instanceof SolverCancelledError) {
-        toast("已取消计算", "info");
-        return;
-      }
-      setSolveError(String(error));
+      if (version === solveVersion.current && !(error instanceof SolverCancelledError)) setSolveError(String(error));
     } finally {
-      solveRunRef.current = null;
-      setSolving(false);
-      setSolveMsg("");
+      if (version === solveVersion.current) {
+        solveRunRef.current = null;
+        resetSolve();
+      }
     }
   }
 
@@ -577,19 +563,13 @@ export default function Builds() {
 
   const mainPet = team[active];
   const mainPetSkill = mainPet.pet ? petMap[mainPet.pet] : undefined;
-  const technique = axisEntries.length
-    ? evaluatePetTechnique(petBuildData ?? undefined, mainPet.pet, mainPetSkill, mainPet.petBuild, axisTarget,
-      openingBonuses(team, active, petBuildData ?? undefined, soulData))
-    : { total: 0, parts: [] };
+  const { technique } = evaluation;
   const techniqueTitle = `${mainPetSkill?.name} · ${technique.parts[0]?.component.name}`;
 
   const petDamageDeltas = team.map((m, mi) => {
     if (!m.heroId || !m.pet || !hero || !stats || !axisEntries.length) return null;
     const without = team.map((member, i) => i === mi ? { ...member, pet: null } : member);
-    const before = evaluateTeam(without).axisResult;
-    const petBefore = mi === active ? 0 : evaluatePetTechnique(petBuildData ?? undefined, mainPet.pet, mainPetSkill,
-      mainPet.petBuild, axisTarget, openingBonuses(without, active, petBuildData ?? undefined, soulData)).total;
-    return axisResult.total + technique.total - before.total - petBefore;
+    return evaluation.score - evaluateTeam(without).score;
   });
 
   const applied = axisEntries.length ? memberEffects(ctx, selfSkillBuffs.bundles, axisResult, active, battle.broken && battle.breakable !== false) : null;
@@ -819,7 +799,7 @@ export default function Builds() {
                     {solving ? "计算中…" : "搜索最优解"}
                   </button>
                   {solving && (
-                    <button type="button" onClick={() => solveRunRef.current?.cancel()}>
+                    <button type="button" onClick={() => { invalidateSolve(); resetSolve(); }}>
                       取消计算
                     </button>
                   )}

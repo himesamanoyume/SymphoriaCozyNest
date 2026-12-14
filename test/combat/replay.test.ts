@@ -1,0 +1,38 @@
+import { expect, it } from 'vitest';
+import { teamReplay } from '../../src/combat/replayTeam';
+import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { solveTeam } from '../../src/logic/teamSolve';
+import { data, entries, heroes, read } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
+
+it('同一套配装按准备策略复算，CPU 逐段、奇波、批量求解与候选库存一致', async () => {
+  const axis = entries(corrected);
+  const roster = data.heroes.filter(h => ['107001', '107002', '111001'].includes(h.id));
+  const hero = roster.find(h => h.id === corrected.heroId)!;
+  const pets = read('pet-skills');
+  const input = { data: { ...data, heroes: roster, equipment: [] }, heroSkills: heroes, hero, mainIndex: 0,
+    petMap: Object.fromEntries(['500209', '500751', '500260'].map(id => [id, pets[id]])), petBuildData: read('pet-builds'),
+    axis, level: 100, grade: 0, component: axis[0].component, target: DEFAULT_TARGET, onlyMatched: false,
+    targetFor: () => DEFAULT_TARGET, battle: { broken: false } };
+  const out = await solveTeam({ ...input, passes: 1, backend: 'cpu' });
+  const replay = teamReplay(input);
+  for (const solution of out.solutions) {
+    const actual = replay(solution.team);
+    expect(actual.score).toBe(solution.score);
+    expect(actual.axisResult.total).toBe(solution.heroScore);
+    expect(actual.technique.total).toBe(solution.petScore);
+    expect(actual.axisResult.missing).toEqual(solution.missingMarks);
+    expect(actual.coverage).toBe(solution.coverage);
+  }
+  const first = replay(out.team);
+  expect(first.axisResult.rows).toHaveLength(53);
+  expect(first.technique.total).toBeGreaterThan(0);
+  for (const preparation of [{ pickups: 0 }, { chases: 0 }, { pickups: 0, chases: 0 }]) {
+    const reduced = teamReplay({ ...input, preparation })(out.team);
+    expect(reduced.opening).toEqual(first.opening);
+    expect(reduced.ctx.support?.payments).toEqual([]);
+    expect(reduced.score).toBeLessThan(first.score);
+    expect(reduced.technique.total).toBe(first.technique.total);
+  }
+  expect(replay(out.team).score).toBe(out.score);
+});

@@ -3,7 +3,9 @@ import { performance } from 'node:perf_hooks';
 import { resourceUsage } from 'node:process';
 import { data, entries, heroes, read } from '../test/combat/fixtures/data';
 import { corrected } from '../test/combat/fixtures/symphoria';
-import { DEFAULT_TARGET } from '../src/logic/damage';
+import { DEFAULT_TARGET, elementAdvantage } from '../src/logic/damage';
+import { teamReplay } from '../src/combat/replayTeam';
+import { preparationNotes } from '../src/combat/rules/preparation';
 import { enemyDefense, enemyElements, type Enemy } from '../src/logic/loadout';
 import { computeStats, emptyBuild } from '../src/logic/stats';
 import { evaluateAxis } from '../src/logic/axis';
@@ -45,10 +47,28 @@ async function benchmark(axis: typeof sample) {
     backend: 'cpu', passes: 2, beamWidth: 28, refinePets: 4,
     onProgress: memory ? sampleMemory : undefined,
   });
+  const ms = Math.round(performance.now() - start), peakMiB = Math.round(resourceUsage().maxRSS / 1024);
   sampleMemory('返回结果后');
+  const elements = enemyElements(enemy);
+  const input = { data, heroSkills: heroes, hero, mainIndex: 0, axis, petMap, petBuildData, soulData, battle: { broken: false },
+    targetFor: (el: string) => ({ ...target, advantage: elementAdvantage(el.split('/')[0], elements) }) };
+  const replay = teamReplay(input);
+  // 在相同配装上逐一核验前 50 和各有序队伍的最好记录，不能只比第一名。
+  const candidates = [...out.solutions, ...out.search.lineups];
+  for (const [i, record] of candidates.entries()) {
+    const actual = replay(record.team);
+    if (actual.score !== record.score || actual.coverage !== record.coverage) {
+      throw Error(`第 ${i + 1} 条复算不符：${actual.score}/${actual.coverage}，求解 ${record.score}/${record.coverage}`);
+    }
+  }
+  const scenarios = [{ pickups: 0, chases: 0 }, { pickups: 4, chases: 0 }, { pickups: 0, chases: 3 }, { pickups: 4, chases: 3 }]
+    .map(preparation => {
+      const { score, coverage, ctx, opening } = teamReplay({ ...input, preparation })(out.team);
+      return { ...preparation, score, coverage, opening, paid: ctx.support?.payments };
+    });
   console.log(JSON.stringify({
-    axis: 'corrected', ms: Math.round(performance.now() - start),
-    peakMiB: Math.round(resourceUsage().maxRSS / 1024), evaluated: out.evaluated,
+    axis: 'corrected', ms, peakMiB, evaluated: out.evaluated, replays: candidates.length,
+    plan: preparationNotes(replay(out.team).ctx.support!), scenarios,
     score: out.score, hero: out.heroScore, pet: out.petScore, coverage: out.coverage,
     candidates: out.solutions.length, teams: new Set(out.solutions.map(x => x.team.map(m => m.heroId).join())).size,
     team: out.team.map(m => [m.heroId, m.pet, m.soul?.id]),

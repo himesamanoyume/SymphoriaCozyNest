@@ -43,6 +43,9 @@ export function solveTeamInWorker(
 
   const finish = () => {
     settled = true;
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.onmessageerror = null;
     worker.terminate();
   };
 
@@ -66,15 +69,23 @@ export function solveTeamInWorker(
       finish();
       reject(new Error(event.message || "求解线程失败"));
     };
-    worker.postMessage({ input });
+    worker.onmessageerror = () => {
+      finish();
+      reject(new Error('无法读取求解线程返回的数据'));
+    };
+    try {
+      worker.postMessage({ input });
+    } catch (error) {
+      finish();
+      reject(error);
+    }
   });
 
   return {
     promise,
     cancel: () => {
       if (settled) return;
-      settled = true;
-      worker.terminate();
+      finish();
       rejectRun?.(new SolverCancelledError());
     },
   };
