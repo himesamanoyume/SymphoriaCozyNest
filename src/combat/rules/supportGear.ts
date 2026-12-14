@@ -70,7 +70,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       for (const [element, count] of Object.entries(step.gained)) battle.dispatch({ ...event, kind: 'gain', element, count });
       for (const { element, count } of step.paid) {
         battle.dispatch({ ...event, kind: 'spend', element, count });
-        if (action.text.includes('超限伤害')) battle.dispatch({ ...event, kind: 'hit', damageType: 'overload', element });
+        if (action.text.includes('超限伤害') || skill === '11200213') battle.dispatch({ ...event, kind: 'hit', damageType: 'overload', element });
       }
       for (const [element, count] of Object.entries(step.later)) battle.dispatch({ ...event, kind: 'gain', element, count });
       for (const seed of step.seeds ?? []) for (let i = 0; i < seed.heals; i++) {

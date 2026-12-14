@@ -225,8 +225,27 @@ const charged: RuleFactory = (grade, casts) => {
   };
 };
 
+const healingOverload: RuleFactory = (_, casts) => {
+  let ready = -1;
+  return {
+    before(action) {
+      const d = action.row.component, { cast } = casts[action.parent];
+      if (d.nativeElementId === 112002105 || d.key === '11200213:0') ready = cast;
+      if (d.mark?.skillId === '11200213' && ready !== cast) action.blocked = '每次星决只可消费一枚光或地印记';
+    },
+    after(action, receipt) {
+      const d = action.row.component;
+      if (d.mark?.skillId === '11200213' || (d.nativeElementId === 112002105 && (receipt.paid['光'] || receipt.paid['地']))) ready = -1;
+    },
+  };
+};
+
 const rules: Record<string, RuleFactory> = {
   '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
+  '112002': healingOverload,
+  '199001': (_, casts) => ({ before(action) {
+    if (casts[action.parent].start && action.row.component.block === '19900101:2') action.signal = { kind: 'fullCharge', afterHit: 0 };
+  } }),
 };
 export function createFormRule(hero: string, grade: number, entries: readonly AxisEntry[]): FormRule | undefined {
   return rules[hero]?.(grade, castSequence(entries.map(e => e.component)), entries);

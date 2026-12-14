@@ -28,6 +28,12 @@ it('同一套配装按准备策略复算，CPU 逐段、奇波、批量求解与
   expect(first.axisResult.rows).toHaveLength(53);
   expect(out.energy).toEqual(first.energy);
   expect(first.energy).toMatchObject({ casts: 1, cost: 100, knownRecovery: 4, uncovered: 96 });
+  expect(first.energy.supports).toHaveLength(2);
+  for (const ledger of first.energy.supports) {
+    expect(ledger).toMatchObject({ casts: 1, cost: 100, knownRecovery: 4 });
+    // 若法兰塔先于米砂入场，后续拾取不能解释已发生的支出。
+    expect(ledger.uncovered).toBe(ledger.member === 1 && ledger.heroId === '111001' ? 100 : 96);
+  }
   expect(first.technique.total).toBeGreaterThan(0);
   for (const preparation of [{ pickups: 0 }, { chases: 0 }, { pickups: 0, chases: 0 }]) {
     const reduced = teamReplay({ ...input, preparation })(out.team);

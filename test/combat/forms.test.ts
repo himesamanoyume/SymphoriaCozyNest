@@ -134,6 +134,20 @@ it('诺诺第三段蓄力命中后消费一次，手填与自动不重扣，天�
   expect(run([...entry, ...group('01:charge:2'), mark]).axisResult.paid).toEqual({});
 });
 
+it('艾妮丝光地印记互斥，星决实付后六定弦覆盖至30%，真伤不重复回能', () => {
+  const { run, group, row } = setup('112002', 6);
+  const ult = group('13:0'), light = row('13:mark:光'), earth = row('13:mark:地');
+  const empty = run([...ult, light]);
+  expect(empty.energy.knownRecovery).toBe(0);
+  expect(empty.axisResult.final!.panel['127'] ?? 0).toBe(0);
+  const result = run([{ ...ult[0], produce: { 光: 1, 地: 1 } }, light, row('13:mark:光:true'), earth]);
+  expect(result.axisResult.paid).toEqual({ 光: 1 });
+  expect(result.axisResult.rows[2].component).toMatchObject({ type: 'true', ratio: 30 });
+  expect(result.axisResult.rows[3].blocked).toBeTruthy();
+  expect(result.axisResult.final!.panel['127']).toBe(3000);
+  expect(result.energy).toMatchObject({ knownRecovery: 8, uncovered: 100 });
+});
+
 it('夏儿星鸣末段后加攻，勇毅消耗一次，不因投枪分组或目标数重复恢复', () => {
   const { run, group, row } = setup('109002', 4);
   const echo = group('12:0'), spear = group('01:3');

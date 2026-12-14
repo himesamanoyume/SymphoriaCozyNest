@@ -50,6 +50,18 @@ it('诺诺在两个窗口分别付费，实际命中才获得天赋，六定弦�
   expect(routes('199003', 0).every(c => c.support!.payments.length <= 1)).toBe(true);
 });
 
+it('艾妮丝六定弦只在选中付款时提供30%重击并给全队回能，队友分账不可倒贴', () => {
+  const plans = routes('112002', 6);
+  expect(plans.find(c => c.support!.payments.length)!.bundles.find(b => b.sourceId === '11200213')?.attributes['127']).toBe(3000);
+  expect(plans.find(c => !c.support!.payments.length)!.bundles.some(b => b.sourceId === '11200213')).toBe(false);
+  const members = [member('107001'), member('112002', 6), member('108001')];
+  const result = teamReplay({ data, hero: data.heroes.find(h => h.id === '107001')!, mainIndex: 0,
+    axis: [entries(corrected)[17]], petMap: {}, heroSkills: heroes, targetFor: () => DEFAULT_TARGET, battle: {} })(members);
+  expect(result.energy.knownRecovery).toBe(8);
+  expect(result.energy.supports[0]).toMatchObject({ cost: 100, knownRecovery: 8, uncovered: 100 });
+  expect(result.energy.supports[1]).toMatchObject({ cost: 100, knownRecovery: 17, uncovered: 86 });
+});
+
 it('逐枚可选与单属性全付不混同，独立两元素枚数和手工穷举完全一致', () => {
   const choice = { member: 1, skill: '10101013', options: { 风: 3, 光: 3 }, partial: true, independent: true };
   const run = (variable: boolean) => supportPlans({ 风: 2, 光: 4 }, [{ gains: {}, choice: { ...choice, variable } }]);

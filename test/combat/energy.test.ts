@@ -47,6 +47,22 @@ it('实际到账才触发星之意志，职业不符或溢出都不恢复；嘟�
   expect(report.uncertain).toContain('嘟噜的自我修养 6 秒冷却');
 });
 
+it('阿比完美招架只恢复一次，四定弦首触发不预支未知冷却；木棺冲击两击只回一次能量', () => {
+  const abby = setup('107003', undefined, 4);
+  const parry = abby.rows('21').filter(r => r.component.tag === '完美招架');
+  expect(abby.run([...parry, ...parry])).toMatchObject({ knownRecovery: 21, uncertain: ['阿比四定弦20秒冷却'] });
+  const coffin = setup('101014', undefined, 1);
+  expect(coffin.run(coffin.rows('12').filter(r => r.component.nativeElementId === 480141014)).knownRecovery).toBe(2);
+});
+
+it('星临者星鸣和派生重击各九击，普通重击与突刺不混入，六定弦首击恢复在付款后', () => {
+  const hero = setup('199001', undefined, 6);
+  expect(hero.run(hero.rows('12')).knownRecovery).toBe(9);
+  expect(hero.run(hero.rows('01')).knownRecovery).toBe(9);
+  expect(hero.run(hero.rows('13'))).toMatchObject({ knownRecovery: 5, cost: 100, uncovered: 100 });
+  expect(hero.run(hero.rows('13').slice(1)).knownRecovery).toBe(0);
+});
+
 it('末音重击逐击检查行前库存，不按五个目标或未来印记放大', () => {
   const { rows, run } = setup('109001');
   const heavy = rows('01').filter(r => r.component.category === '重击');

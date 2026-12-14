@@ -13,7 +13,10 @@ export interface EnergyEntry {
   reason: string;
   amount: number;
 }
-export interface EnergyReport {
+export interface EnergyReport extends EnergyLedger {
+  supports: (EnergyLedger & { member: number; heroId: string })[];
+}
+interface EnergyLedger {
   events: EnergyEntry[];
   casts: number;
   cost: number;
@@ -23,7 +26,28 @@ export interface EnergyReport {
   uncertain: string[];
 }
 
-type EnergyInput = Pick<TeamSolveInput, 'hero' | 'heroSkills' | 'skillSelections' | 'soulData' | 'mainIndex'>;
+type EnergyInput = Pick<TeamSolveInput, 'hero' | 'heroSkills' | 'skillSelections' | 'soulData' | 'mainIndex'> & Partial<Pick<TeamSolveInput, 'data'>>;
+
+function account() {
+  const events: EnergyEntry[] = [], uncertain = new Set<string>();
+  let cost = 0, recovery = 0, uncovered = 0, casts = 0;
+  function record(row: number, source: string, amount: number, reason: string) {
+    if (!amount) return;
+    events.push({ row, source, amount, reason });
+    // 固定恢复可含小数（如3.2点），累计时使用百分之一点。
+    const units = Math.round(amount * 100);
+    if (units > 0) recovery += units;
+    else cost -= units;
+    uncovered = Math.max(uncovered, cost - recovery);
+  }
+  function ultimate(row: number, skill: string, amount?: number | null) {
+    casts++;
+    if (amount == null || !Number.isFinite(amount) || amount < 0) uncertain.add(`${skill} 星决开销`);
+    else record(row, skill, -amount, '施放星决技');
+  }
+  return { record, ultimate, uncertain, report: (): EnergyLedger => ({ events, casts, cost: cost / 100, knownRecovery: recovery / 100,
+    uncovered: uncovered / 100, uncertain: [...uncertain] }) };
+}
 type Ledger = { rows: Pick<AxisResult['rows'][number], 'component' | 'parent' | 'skipped' | 'before' | 'resources' | 'signal'>[] };
 
 /** 星决蓄能与元素印记分账。没有开场蓄能、自然恢复和间隔证据时，只列已知收支，不扣伤害、不据此降名次。 */
@@ -34,26 +58,45 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   const skills = heroSkills[main.heroId]?.skills ?? [];
   const soul = main.soul && soulData?.items[main.soul.id];
   const effect = soul && soulProfessionMatches(soul, PROFESSION_NAMES[hero.profession]) ? soul.skill?.id : undefined;
-  const events: EnergyEntry[] = [];
-  const uncertain = new Set<string>();
-  let casts = 0, cost = 0, recovery = 0, uncovered = 0;
-  // 数据中的固定恢复可含小数（如 3.2 点），累计时使用整数百分之一点。
-  function record(row: number, source: string, amount: number, reason: string) {
-    if (!amount) return;
-    events.push({ row, source, amount, reason });
-    const units = Math.round(amount * 100);
-    if (units > 0) recovery += units;
-    else cost -= units;
-    uncovered = Math.max(uncovered, cost - recovery);
-  }
+  const accounts = team.map(() => account());
+  const { record, uncertain, ultimate, report } = accounts[mainIndex];
+  const party = (line: number, source: string, value: number, reason: string) => {
+    for (const a of accounts) a.record(line, source, value, reason);
+  };
+  const healingSouls = new Set<number>();
   for (const step of plan?.steps ?? []) {
-    for (const seed of step.seeds ?? []) if (seed.energy) record(0, step.skill, seed.energy, `拾取${seed.picked}颗${seed.item}`);
-    if (step.skill === '10800312' || step.skill === '11200213') uncertain.add('队友周期恢复时点');
+    const { member, skill } = step, actor = team[member], a = accounts[member];
+    const source = heroSkills[actor.heroId]?.skills.find(s => s.id === skill);
+    if (source?.kind === '星决技') a.ultimate(0, skill, selectedSkillLevel(source, skillSelections?.[actor.heroId])?.energyCost);
+    // 先付本次施放费用，再处理本体和可选操作。自己回能不能抵扣其他成员的星决。
+    if (skill === '10700312') a.record(0, skill, 5, '星鸣全中估算');
+    if (['10800121', '10800112', '10800113'].includes(skill)) a.record(0, skill, 3, '获得炽腾');
+    if (skill === '19900112' && actor.grade >= 1) a.record(0, skill, 9, '星鸣九击全中估算');
+    if (skill === '19900113' && actor.grade >= 6) a.record(0, skill, 5, '星决首击命中');
+    if (skill === '10900113' && actor.grade >= 2) a.record(0, skill, 3 * step.paid.length, '按超限事件恢复');
+    const item = actor.soul && soulData?.items[actor.soul.id];
+    const carrier = input.data?.heroes.find(h => h.id === actor.heroId);
+    if (actor.soul && item?.skill && carrier && soulProfessionMatches(item, PROFESSION_NAMES[carrier.profession])) {
+      const id = item.skill.id;
+      if (id === '1901020') for (const el of [...Object.keys(step.gained), ...Object.keys(step.later)]) {
+        a.record(0, id, valuesFor(id, actor.soul.star)[0], `在场获得${el}印记`);
+      }
+      if (id === '1901150' && ['10700213', '11200212', '11200213'].includes(skill)) {
+        if (healingSouls.has(member)) a.uncertain.add('嘟噜的自我修养6秒冷却');
+        else a.record(0, id, valuesFor(id, actor.soul.star)[0], '含治疗技能首次施放');
+        healingSouls.add(member);
+      }
+    }
+    for (const seed of step.seeds ?? []) if (seed.energy) party(0, skill, seed.energy, `拾取${seed.picked}颗${seed.item}`);
+    if (skill === '11200213' && actor.grade >= 6 && step.paid.length) party(0, skill, 8, '艾妮丝六定弦星决超限');
+    if (skill === '10800312' || skill === '11200213') for (const target of accounts) target.uncertain.add('队友周期恢复时点');
+    if (skill === '10800222' && actor.grade >= 2) uncertain.add('活力之灵首次治疗时点及当时主控归属');
   }
   const sequence = castSequence(ledger.rows.map(r => r.component));
   const completed = new Set<number>();
   const echoParts = new Map<number, Set<number>>();
-  let healSoulUsed = false, glow = false;
+  let healSoulUsed = false, glow = false, abbyRecovered = false, summerRecovered = false;
+  if (main.heroId === '199001' && main.grade >= 2) uncertain.add('星临者每5秒恢复2点，经过秒数未知');
   for (const [index, row] of ledger.rows.entries()) {
     const d = row.component, action = actionOf(d), { start, cast, summon } = sequence[index];
     const skill = d.key.split(':')[0], line = (row.parent ?? index) + 1;
@@ -66,9 +109,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     if (start && action === '星决技') {
       const source = skills.find(s => s.id === skill && s.kind === '星决技');
       const amount = source && selectedSkillLevel(source, levels)?.energyCost;
-      casts++;
-      if (amount == null || !Number.isFinite(amount) || amount < 0) uncertain.add(`${skill} 星决开销`);
-      else record(line, skill, -amount, '施放星决技');
+      ultimate(line, skill, amount);
     }
     if (start && effect === '1901150' && main.soul && (
       (action === '星决技' && (skill === '10700213' || skill === '11200213')) || (action === '星鸣技' && skill === '11200212'))) {
@@ -79,14 +120,17 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     if (main.heroId === '109001' && main.grade >= 2 && d.type === 'overload' && !summon) {
       record(line, '10900161', 3 * d.hits, '二定弦超限伤害命中');
     }
+    if (d.mark?.skillId === '11200213' && main.grade >= 6 && d.type === 'overload') party(line, skill, 8, '六定弦星决超限后全队恢复');
+    if (main.grade >= 1 && d.nativeElementId === 480141014) party(line, '10101412', 2, '木棺施放冲击');
     if (row.signal?.kind === 'ignite') record(line, '10800161', 3, '获得炽腾');
     if (row.signal?.kind === 'bond' && main.grade >= 4) uncertain.add('与君结缘每秒恢复3点，持续时点未知');
     if (!summon && d.type === 'normal') {
       const id = d.nativeElementId;
       if (main.grade >= 4 && (id === 108001185 || id === 108001187)) record(line, skill, d.hits, '派生重击连续戳刺');
       if (main.grade >= 4 && start && d.block === '10900201:3') {
-        if (events.some(e => e.source === '10900201')) uncertain.add('夏儿重击第二型 10 秒冷却');
+        if (summerRecovered) uncertain.add('夏儿重击第二型 10 秒冷却');
         else record(line, skill, 3, '重击第二型');
+        summerRecovered = true;
       }
       if (main.heroId === '101003' && main.grade >= 4) {
         if (glow && (d.nativeSkillId === '48006001' || action === '精准防御')) record(line, skill, 5 * d.hits, '灼灼期间普攻第五段或精准防御命中');
@@ -102,9 +146,17 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
         }
       }
       if (start && d.block === '10700301:2') record(line, skill, 3, '重击第二型');
-      if (start && d.block === '10100701:2') record(line, skill, 2, '派生重击');
+      if (start && d.block === '10100701:2') party(line, skill, 2, '派生重击');
       if (skill === '10900101' && action === '重击' && row.before['雷'] > 0) record(line, skill, d.hits, '持有雷印记时重击命中');
-      if (main.grade >= 1 && skill === '19900112' && action === '星鸣技') record(line, skill, d.hits, '一定弦星鸣命中');
+      if (main.grade >= 1 && d.nativeSkillId === '19900112' && action === '星鸣技') record(line, skill, d.hits, '一定弦星鸣命中');
+      if (main.grade >= 1 && d.block === '19900101:2') record(line, skill, d.hits, '一定弦派生重击命中');
+      if (main.grade >= 6 && id === 199001071) record(line, skill, 5, '六定弦星决首击命中');
+      if (skill === '10700321' && start && action === '完美招架') record(line, skill, 3, '完美招架反击');
+      if (main.heroId === '107003' && main.grade >= 4 && action !== '星结合击' && !d.secondary) {
+        if (!abbyRecovered) record(line, '10700361', 15, '四定弦首次攻击命中');
+        else uncertain.add('阿比四定弦20秒冷却');
+        abbyRecovered = true;
+      }
       if (start && ((skill === '10800312' && action === '星鸣技') || (skill === '11200213' && action === '星决技'))) uncertain.add('主控周期恢复时点');
     }
     if (effect === '1901020' && main.soul && row.resources) {
@@ -112,5 +164,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       for (const el of Object.keys(row.resources.gained)) record(line, effect, valuesFor(effect, main.soul.star)[0], `在场获得${el}印记`);
     }
   }
-  return { events, casts, cost: cost / 100, knownRecovery: recovery / 100, uncovered: uncovered / 100, uncertain: [...uncertain] };
+  const supports = team.flatMap(({ heroId }, member) => !heroId || member === mainIndex || !plan?.steps?.some(s => s.member === member)
+    ? [] : [{ member, heroId, ...accounts[member].report() }]);
+  return { ...report(), supports };
 }

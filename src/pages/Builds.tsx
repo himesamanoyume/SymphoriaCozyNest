@@ -1042,7 +1042,10 @@ export default function Builds() {
           {axisResult && axisEntries.length > 0 && (
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技，明确逐枚计伤的特技按全部命中估算。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
-              {(energy.casts > 0 || energy.events.length > 0) && (
+              {energy.supports.length > 0 && <p className="muted"><Term tip={energy.supports.map(s =>
+                `${heroName(s.heroId)}：消耗 ${s.cost}，已知恢复 ${s.knownRecovery}，最大前缀缺口 ${s.uncovered}。\n${s.events.map(e => `${e.reason} ${e.amount > 0 ? '+' : ''}${e.amount}`).join('、')}${s.uncertain.length ? `。待确认：${s.uncertain.join('、')}` : ''}`
+              ).join('\n')}>队友星决蓄能</Term>：准备按队友可施放星决估算，分角色记账，不与主控共用蓄能。</p>}
+              {(energy.casts > 0 || energy.events.length > 0 || energy.uncertain.length > 0) && (
                 <p className="muted"><Term tip={[
                   ...energy.events.map(e => `${e.row ? `编辑轴第 ${e.row} 行` : '队友准备'} · ${e.reason} ${e.amount > 0 ? '+' : ''}${e.amount}`),
                   `按顺序尚需开场或其他来源补足 ${energy.uncovered} 点。未模拟初始值、容量、自然恢复与全部回能，不作为伤害或排名扣分。`,

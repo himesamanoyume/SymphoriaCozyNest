@@ -98,6 +98,13 @@ const healing = {};
 const conflicts = new Set();
 for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Object.entries(hero.skills)) {
   for (const [level, entry] of Object.entries(record.levels)) {
+    if (skill === '11200213') {
+      // 艾妮丝星决正文省略「超限伤害」，但同级地、光超限和光真伤均在星决下，不可当作三次独立费用。
+      for (const [el, type, element, pct] of [[697, 10, 3, 40], [997, 10, 8, 40], [996, 6, 0, 30]]) {
+        const matches = entry.groups.filter(g => g.s === skill && g.el === el && g.y === type && g.e === element && g.t === `每枚消耗印记${pct}%来源者攻击力`);
+        if (matches.length !== 1) throw Error(`艾妮丝星决印记关联变化 ${skill}/${level}/${el}`);
+      }
+    }
     if (skill === '10700213' || skill === '10700222') {
       const ultimate = skill === '10700213';
       const el = ultimate ? 107002022 : 107002240;

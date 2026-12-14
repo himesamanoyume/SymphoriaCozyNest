@@ -152,10 +152,17 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         if (grade >= 4) grant(['11200201', id, '11200213'].map(skill => ({ kind: 'heal', skill })),
           { attributes: { 127: 1000 } }, 24);
         break;
-      case '11200213': grant(['光', '地'].map(element => ({ ...spend, element })), { attributes: { 127: 1500 } }, 24); break;
-      case '19900112': grant({ ...cast, action: '星鸣技' }, { attributes: { 29: grade >= 4 ? 1500 : 1000 } }, 24); break;
+      case '11200213': grant(['光', '地'].map(element => ({ ...spend, element })), { attributes: { 127: grade >= 6 ? 3000 : 1500 } }, 24); break;
+      case '19900112': {
+        grant([{ ...cast, action: '星鸣技' }, { kind: 'cast', skill: '19900122', action: '完美招架' }, { kind: 'fullCharge', skill: '19900101' }],
+          { attributes: { 29: grade >= 4 ? 1500 : 1000 } }, 24);
+        const triggers: Query[] = [{ ...cast, action: '星鸣技' }];
+        if (grade >= 6) triggers.push({ kind: 'cast', skill: '19900113', action: '星决技' });
+        if (grade >= 2) grant(triggers, { allElement: 15 }, 24);
+        break;
+      }
       case '19900161': grant({ kind: 'hit', skill: '19900112', action: '星鸣技', damageType: 'normal' }, { vulnerability: grade >= 4 ? 20 : 10 }, 24); break;
-      case '19900113': if (grade >= 6) grant(cast, { allElement: 15 }, 24); break;
+
       case '19900361':
         grant({ kind: 'finishHit', skill: '19900301', action: '重击' }, { attributes: { 1001: 1500 } }, 24);
         if (grade >= 4) grant({ kind: 'fullCharge' }, { attributes: { 127: 1500 } }, 15);
@@ -182,4 +189,4 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
 }
 
 /** 已由事件接管的自身效果不能再由预览文本预付。 */
-export const dynamicSelfSkills = new Set(['10100361', '10100861', '10101061', '10300261', '10700161', '10800113', '10800161', '10800313', '10800361', '10800512', '10800561', '10900161', '10900261', '19900361', '19900812', '19900813', '19900861']);
+export const dynamicSelfSkills = new Set(['10100361', '10100861', '10101061', '10300261', '10700161', '10800113', '10800161', '10800313', '10800361', '10800512', '10800561', '10900161', '10900261', '19900112', '19900161', '19900361', '19900812', '19900813', '19900861']);

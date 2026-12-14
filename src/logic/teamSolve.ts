@@ -440,6 +440,7 @@ export function collectTeamContext(
       const stacks = estimateLayers(teamDesc, memberLayers).layers;
       if (s.id && supportHero && support) scaleSupport(s.id, attributes, supportHero, m.level, m.grade, s.id === '10700261' ? stacks : 1);
       if (s.id === '11200212' && m.grade >= 1 && attributes['1001']) attributes['1001'] = 1600;
+      if (s.id === '11200213' && payment) attributes['127'] = m.grade >= 6 ? 3000 : 1500;
       if (s.id === '19900112' && m.grade >= 4 && attributes['29']) attributes['29'] = 1500;
       if (Object.keys(attributes).length) {
         bundles.push({

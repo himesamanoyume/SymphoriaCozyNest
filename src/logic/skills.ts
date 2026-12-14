@@ -283,7 +283,9 @@ export function parseSkill(
 
   // 印记超限：描述里没有百分比，游戏内固定每枚 40% 攻击力
   if (!damage.some((d) => d.type === "overload")) {
-    const triggers = desc.matchAll(/消耗[^。；\n]*印记[^。；\n]*超限伤害/g);
+    // 艾妮丝正文只写支付，动作数据 697/997/996 和六定弦说明共同确认超限与光真伤。
+    const triggers = skill.id === '11200213' ? desc.matchAll(/消耗1枚光印记或1枚地印记/g)
+      : desc.matchAll(/消耗[^。；\n]*印记[^。；\n]*超限伤害/g);
     const seen = new Set<string>();
     for (const trigger of triggers) {
       const mark: MarkRule = {
