@@ -14,6 +14,9 @@ export interface Bonus {
   attributes?: Record<string, number>;
   overloadDamage?: number;
   allElement?: number;
+  vulnerability?: number;
+  breakDamage?: number;
+  breakNonOverload?: number;
   only?: string;
   threshold?: number;
 }

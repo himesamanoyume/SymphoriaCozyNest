@@ -1,0 +1,90 @@
+import { expect, it } from 'vitest';
+import { mainSkillProgram } from '../../src/combat/rules/mainSkills';
+import { axisFacts, mainLedger, withReceipts } from '../../src/combat/engine/axisFacts';
+import { timelineCache } from '../../src/combat/engine/timeline';
+import { computeStats } from '../../src/logic/stats';
+import { collectSelfSkillBuffs } from '../../src/logic/selfBuffs';
+import { collectTeamContext } from '../../src/logic/teamSolve';
+import { compileSkills } from '../../src/combat/axisCompiler';
+import type { AxisEntry } from '../../src/logic/axis';
+import { data, heroes, bundle } from './fixtures/data';
+
+function setup(id: string, grade = 0, level = 12) {
+  const hero = data.heroes.find(h => h.id === id)!;
+  const member = { heroId: id, grade, level: 100, pet: null, equipment: [] };
+  const levels = Object.fromEntries(heroes[id].skills.map(s => [s.id, level]));
+  const skills = mainSkillProgram(hero, 100, grade, heroes[id].skills, levels);
+  const components = compileSkills(id, heroes[id], levels, bundle, grade).flatMap(s => s.damage);
+  const action = (suffix: string, key?: string): AxisEntry => {
+    const component = components.find(c => key ? c.key === `${id}${suffix}:${key}` : c.key.startsWith(`${id}${suffix}:`) && !c.reference && c.type === 'normal')!;
+    expect(component, `${id}${suffix}:${key}`).toBeDefined();
+    return { component, consume: {}, produce: {} };
+  };
+  const run = (rows: AxisEntry[], opening = {}, mods = {}) => {
+    const ledger = mainLedger(rows, opening, id, grade);
+    const facts = withReceipts(axisFacts(rows), ledger);
+    const ctx = collectTeamContext(data, [member], {}, heroes, 0, undefined, null, {}, facts);
+    expect(ctx.marks).toEqual({});
+    expect(ctx.mods).toEqual({});
+    const self = collectSelfSkillBuffs(heroes[id], levels, facts);
+    const stats = computeStats(data, hero, { ...member, favorability: 1 }, self.bundles, null, [], facts);
+    return timelineCache({ skills })(ledger, stats, mods);
+  };
+  return { action, run };
+}
+
+it('阿比的易伤在第一击之后生效，不能按趁胜追击的消费层数放大', () => {
+  for (const level of [1, 12]) {
+    const { action, run } = setup('107003', 0, level);
+    const basic = action('01'), ult = action('13'), spend = action('13', 'mark:水');
+    const result = run([basic, ult, spend, basic], { 水: 2 }, { breakNonOverload: 50 });
+    expect(result.rows[0][0].snapshot.mods.vulnerability).toBeUndefined();
+    expect(result.rows[1][0].snapshot.mods.vulnerability).toBeUndefined();
+    expect(result.rows[2][0].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 32);
+    expect(result.rows[2][0].snapshot.mods.breakNonOverload).toBe(50);
+    expect(result.final.mods.breakNonOverload).toBe(60);
+    expect(result.final.modifiers.find(m => m.kind === 'breakNonOverload')?.value).toBe(10);
+    expect(run([spend, basic]).final.mods.breakNonOverload).toBeUndefined();
+  }
+});
+it('红宝石普通攻击不开红温，星决按定弦获得六或九层，不重复计被动副本', () => {
+  for (const grade of [0, 4]) {
+    const { action, run } = setup('103002', grade);
+    const [first, ult, next] = run([action('01'), action('13'), action('01')]).rows.map(r => r[0].snapshot);
+    expect(first.panel['7']).toBe(500);
+    expect(ult.panel['7']).toBe(500 + (grade ? 9 : 6) * 400);
+    expect(next.panel['125']).toBe((grade ? 9 : 6) * 400);
+    expect(first.panel['21'] ?? 0).toBe(0);
+    expect(next.panel['21'] ?? 0).toBe(grade ? 1800 : 0);
+    expect(next.panel['1001'] ?? 0).toBe(0); // 仅第一段不是星决末击
+    const finisher = compileSkills('103002', heroes['103002'], {}, bundle, grade).flatMap(s => s.damage).find(d => d.nativeElementId === 103002185)!;
+    const result = run([{ component: finisher, consume: {}, produce: {} }, action('01')]);
+    expect(result.rows[0][0].snapshot.panel['1001'] ?? 0).toBe(0);
+    expect(result.rows[1][0].snapshot.panel['1001'] ?? 0).toBe(grade ? 1000 : 0);
+  }
+});
+it('米砂只在星决付款后给风木增幅，未付与其他招式都不解锁', () => {
+  const { action, run } = setup('107002');
+  const spend = action('13', 'mark:木'), basic = action('01');
+  expect(run([spend, basic]).final.panel['55'] ?? 0).toBe(0);
+  const paid = run([spend, basic], { 木: 1 });
+  expect(paid.rows[0][0].snapshot.panel['55'] ?? 0).toBe(0);
+  expect(paid.rows[1][0].snapshot.panel['55']).toBeCloseTo(1997.548);
+  expect(run([{ ...basic, consume: { 木: 1 } }], { 木: 1 }).final.panel['55'] ?? 0).toBe(0);
+});
+it('星结合击不是星鸣，精准防御不是入场；法兰塔入场只发起一次追击', () => {
+  const { action, run } = setup('111001');
+  const carry = action('21', '0'), echo = action('12');
+  const joint = { ...echo, component: { ...echo.component, tag: '星结合击' } };
+  const counter = { ...carry, component: { ...carry.component, tag: '精准防御', name: '精准防御' } };
+  expect(axisFacts([joint, counter]).castsByKind).toEqual({ 星结合击: 1, 精准防御: 1 });
+  expect(run([joint, counter]).final.mods.breakDamage).toBeUndefined();
+  expect(run([carry, echo]).final.mods.breakDamage).toBe(15);
+  expect(run([carry, echo]).final.bonuses.filter(b => b.name.includes('扬翼')).map(b => b.attributes['8'])).toEqual([800]);
+});
+it('旧预览读取实际消费与到账，不预付缺口或溢出', () => {
+  const { action } = setup('107002');
+  const rows = [{ ...action('01'), consume: { 木: 2 }, produce: { 风: 2 } }];
+  const facts = withReceipts(axisFacts(rows), mainLedger(rows, { 木: 1, 风: 5 }, '107002', 0));
+  expect(facts).toMatchObject({ marksSpent: 1, marksGained: 0, spentElements: { 木: 1 } });
+});

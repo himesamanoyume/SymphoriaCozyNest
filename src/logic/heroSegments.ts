@@ -116,6 +116,7 @@ export interface Segment {
   owner: string;
   /** 索引在过滤治疗、非伤害元素之前确定，避免旧轴的键移位。 */
   legacyIndex?: number;
+  nativeLabel?: string;
   formula?: DamageComponent['formula'];
   basis?: DamageComponent['basis'];
   /** 每次命中百分比 */
@@ -372,6 +373,7 @@ export function buildSegments(
       segments.push({
         ...label,
         owner: sid,
+        nativeLabel: entry[0],
         action,
         category,
         el,
@@ -515,6 +517,7 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
     basis: segment.basis ?? 'ATK',
     formula: segment.formula,
     nativeElementId: segment.el,
+    nativeLabel: segment.nativeLabel,
     ratio: segment.ratio,
     hits: segment.hits,
     element,

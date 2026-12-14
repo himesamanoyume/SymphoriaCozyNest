@@ -297,9 +297,9 @@ export function evaluateAxis(
   mods: TeamMods,
   opening: Record<string, number>,
   damageOf?: (entry: AxisEntry, index: number) => number,
-  options?: TimelineOptions & { stats: StatsResult },
+  options?: TimelineOptions & { stats: StatsResult; ledger?: ReturnType<typeof prepareAxis> },
 ): AxisResult {
-  const plan = prepareAxis(entries, opening, options?.stats);
+  const plan = options?.ledger ?? prepareAxis(entries, opening, options?.stats);
   const timeline = options && timelineCache(options)(plan, options.stats, mods);
   let total = 0;
   const rows = plan.rows.map((row, index) => {

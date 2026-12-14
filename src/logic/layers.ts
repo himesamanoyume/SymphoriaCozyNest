@@ -21,6 +21,8 @@ export interface KitFacts {
 export interface LayerInput {
   /** 动态效果由逐事件结算接管，不在静态预览中再次预付。 */
   eventAxis?: boolean;
+  /** 实际排入本轮的技能键（不包括召唤物和独立印记段）。 */
+  castSkills?: string[];
   ultimateHeal?: boolean;
   carryPhase?: 'enter' | 'leave';
   spentElements?: Record<string, number>;

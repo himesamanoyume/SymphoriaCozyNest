@@ -240,7 +240,10 @@ export function computeStats(
   for (const g of hero.grades) {
     if (g.grade > sel.grade) continue;
     pushBundle(`定弦 ${g.grade} · ${g.name}`, g.attributes, true);
-    const fromText = Object.keys(g.attributes ?? {}).length || !g.description
+    // 红温层数、消耗印记后的暴伤和与君结缘由主控时间线处理，不能再从定弦正文预付。
+    const eventGrade = layers.eventAxis && ((hero.id === '103002' && [1, 2, 4, 6].includes(g.grade))
+      || (hero.id === '101010' && [1, 2, 6].includes(g.grade)));
+    const fromText = eventGrade || Object.keys(g.attributes ?? {}).length || !g.description
       ? { attributes: {}, mods: {} }
       : parseSelfBuffText(g.description, layers);
     if (Object.keys(fromText.attributes).length) {

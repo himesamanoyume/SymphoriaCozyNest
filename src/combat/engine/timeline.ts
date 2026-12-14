@@ -14,10 +14,11 @@ export interface Snapshot {
   bonuses: StatBundle[];
   overloadDamage: number;
   allElement: number;
-  modifiers: { label: string; kind: 'allElement' | 'overloadDamage'; value: number; detail: string }[];
+  modifiers: { label: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string }[];
 }
 
 export interface TimelineOptions {
+  skills?: EffectProgram;
   hurt?: boolean;
   dodge?: boolean;
   broken?: boolean;
@@ -26,6 +27,18 @@ export interface TimelineOptions {
   kill?: boolean;
   petCast?: boolean;
   trace?: (entry: Trace) => void;
+}
+
+const subActions = new Set(['极限反击', '精准防御', '完美招架', '星结合击', '魔女闪反击']);
+export function actionOf(component: DamageComponent) {
+  if (component.nativeElementId === 107001285) return '绽放';
+  if (component.tag && subActions.has(component.tag)) return component.tag;
+  if (component.nativeAction && subActions.has(component.nativeAction)) return component.nativeAction;
+  return component.category;
+}
+export function isChase(component: DamageComponent) {
+  return (component.key.startsWith('11100121:') && actionOf(component) === '星携技') || component.nativeAction === '追击'
+    || component.name === '追击' || component.nativeLabel?.startsWith('追击');
 }
 
 /** v1 没有施放 ID。连续同块的不同命中段归为一次施放，重复段开启下一次；召唤物与印记不能冒充主控施放。 */
@@ -46,6 +59,9 @@ export function castSequence(components: readonly DamageComponent[]) {
 
 /** 一条轴的事件顺序与装备无关；求解器可复用同一个消费计划和规则集的增量。 */
 export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: EffectProgram, options: TimelineOptions = {}, prepared?: PreparedGear) {
+  if (options.skills) program = {
+    triggers: [...program.triggers, ...options.skills.triggers], bonuses: [...program.bonuses, ...options.skills.bonuses],
+  };
   const battle = createBattle(program.triggers, options.trace);
   const casts = castSequence(plan.rows.map(r => r.component));
   const actor = 'main';
@@ -85,7 +101,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       const multiplier = effect.threshold ? 1 : count;
       overloadDamage += multiplier * (effect.overloadDamage ?? 0);
       allElement += multiplier * (effect.allElement ?? 0);
-      for (const kind of ['overloadDamage', 'allElement'] as const) {
+      for (const kind of ['overloadDamage', 'allElement', 'vulnerability', 'breakDamage', 'breakNonOverload'] as const) {
         const value = effect[kind];
         if (value) modifiers.push({ label: `${effect.source.label} · ${count}层`, kind, value: value * multiplier, detail: effect.source.text });
       }
@@ -101,25 +117,26 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   const rows = plan.rows.map((row, index) => {
     const { cast, start, summon } = casts[index];
     const { component, resources } = row;
-    const action = component.nativeElementId === 107001285 ? '绽放' : component.category;
+    const action = actionOf(component);
     const scopedAction = component.type === 'normal' && !summon ? action : '';
+    const skill = component.mark?.skillId ?? component.key.split(':')[0];
     if (start) {
-      const skill = component.key.split(':')[0];
       const target = action === '星携技' ? (skill.endsWith('22') ? 'leave' : 'enter') : undefined;
-      battle.dispatch({ kind: 'cast', actor, cast, action, target, inventory: resources.before });
-      if (healingSkills.has(skill)) {
-        battle.dispatch({ kind: 'heal', actor, cast, action, target: actor });
-      }
-      if (skill === '10800513') battle.dispatch({ kind: 'shield', actor, cast, action, target: actor });
+      battle.dispatch({ kind: 'cast', actor, cast, action, skill, target, inventory: resources.before });
+      if (!subActions.has(action) && healingSkills.has(skill)) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
+      if (skill === '10800513') battle.dispatch({ kind: 'shield', actor, skill, cast, action, target: actor });
+      if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
+      if (action === '普攻' && component.nativeLabel?.includes('爆发普攻')) battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
     }
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
     const parts: { component: DamageComponent; state: ReturnType<typeof current> }[] = [];
     if (!row.skipped) {
       let state = current(scopedAction), first = 1;
       for (let hit = 1; hit <= component.hits; hit++) {
-        const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action,
+        const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
           damageType: component.type, element: component.element, inventory: resources.before };
         battle.dispatch({ kind: 'hit', ...contact });
+        if (component.nativeLabel?.startsWith('强化重击')) battle.dispatch({ kind: 'enhancedHeavy', ...contact });
         if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'brokenHit', ...contact });
         const next = current(scopedAction);
         if (state !== next || hit === component.hits) {
@@ -130,7 +147,14 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         }
       }
     }
-    for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action });
+    // 只认有原生标识的末击。玩家把轴截在中间段，不能据此判定最后一击命中。
+    if (!row.skipped && component.type === 'normal' && !summon) {
+      const enhanced = action === '普攻' && component.nativeLabel?.includes('爆发普攻');
+      if (enhanced || component.nativeElementId === 103002185) {
+        battle.dispatch({ kind: 'finishHit', actor, cast, skill, action: enhanced ? '强化普攻' : action });
+      }
+    }
+    for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action, skill });
     if (row.windGained) battle.dispatch({ kind: 'wind', actor, cast });
     for (const [element, count] of Object.entries(resources.gained)) battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
     if (Object.keys(resources.paid).length || Object.keys(resources.gained).length) {
@@ -157,12 +181,16 @@ export function timelineCache(options: TimelineOptions = {}) {
     function resolve(state: NonNullable<typeof timeline>['final']) {
       const cached = snapshots.get(state);
       if (cached) return cached;
-      const { bonuses, overloadDamage, allElement } = state;
-      const result = {
-        ...state, panel: applyBonuses(stats, bonuses),
-        mods: overloadDamage || allElement ? { ...mods, overloadDamage: (mods.overloadDamage ?? 0) + overloadDamage,
-          allElement: (mods.allElement ?? 0) + allElement } : mods,
-      };
+      const combined = state.modifiers.length ? { ...mods } : mods;
+      let modifiers = state.modifiers;
+      for (const entry of state.modifiers) {
+        const { kind, value } = entry;
+        const current = combined[kind] ?? 0;
+        const applied = kind === 'breakNonOverload' ? Math.min(value, Math.max(0, 60 - current)) : value;
+        if (applied !== value) modifiers = modifiers.flatMap(m => m !== entry ? [m] : applied ? [{ ...m, value: applied }] : []);
+        combined[kind] = current + applied;
+      }
+      const result = { ...state, modifiers, panel: applyBonuses(stats, state.bonuses), mods: combined };
       snapshots.set(state, result);
       return result;
     }

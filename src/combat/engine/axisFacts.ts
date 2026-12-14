@@ -1,7 +1,18 @@
-import type { AxisEntry } from '../../logic/axis';
+import { prepareAxis, type AxisEntry, type AxisResult } from '../../logic/axis';
 import type { LayerInput } from '../../logic/layers';
 import { scanKit } from '../../logic/conditions';
-import { castSequence } from './timeline';
+import { actionOf, castSequence, isChase } from './timeline';
+
+/** 轴内资源与主控等级以外的装备无关；预选和最终结算必须使用同一套派生规则。 */
+export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number) {
+  const axisSources = heroId === '107001' ? [{ id: '10700161', level: grade, text: '', label: '' }] : [];
+  return prepareAxis(axis, opening, { axisSources });
+}
+
+export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' | 'gained'>): LayerInput {
+  const count = (dict: Record<string, number>) => Object.values(dict).reduce((n, x) => n + x, 0);
+  return { ...facts, marksSpent: count(result.paid), marksGained: count(result.gained), spentElements: result.paid };
+}
 
 /** 供尚未完全迁移的效果读取同一份动作事实。不能用技能目录的 kind 推算施放次数。 */
 export function axisFacts(entries: readonly AxisEntry[]): LayerInput {
@@ -10,22 +21,24 @@ export function axisFacts(entries: readonly AxisEntry[]): LayerInput {
   const sequence = castSequence(components);
   const castsByKind: Record<string, number> = {};
   const texts: string[] = [];
-  let hits = 0, gained = 0, spent = 0, chase = 0;
+  const skills = new Set<string>();
+  let hits = 0, chase = 0;
   for (const [index, entry] of entries.entries()) {
     const { component } = entry;
     const action = sequence[index];
     if (action.start) {
-      castsByKind[component.category] = (castsByKind[component.category] ?? 0) + 1;
+      const kind = actionOf(component);
+      castsByKind[kind] = (castsByKind[kind] ?? 0) + 1;
       texts.push(component.sourceText);
-      if (component.nativeAction === '追击' || component.name === '追击') chase++;
+      skills.add(component.key.split(':')[0]);
+      if (isChase(component)) chase++;
     }
     if (!action.summon && !component.mark && !component.markParent) hits += component.hits;
-    for (const n of Object.values(entry.produce)) gained += n;
-    for (const n of Object.values(entry.consume)) spent += n;
   }
+  // 编辑行只有请求；实际到账、消费和溢出由各候选的 prepareAxis 提供。
   return {
-    eventAxis: true, casts: texts.length, castsByKind, hits, chase,
-    kit: { ...scanKit(texts), chase }, marksGained: gained, marksSpent: spent,
+    eventAxis: true, castSkills: [...skills], casts: texts.length, castsByKind, hits, chase,
+    kit: { ...scanKit(texts), chase }, marksGained: 0, marksSpent: 0,
     castReason: Object.entries(castsByKind).map(([kind, count]) => `${kind}×${count}`).join('、'),
   };
 }

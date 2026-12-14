@@ -11,6 +11,7 @@ import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, compileAxisEffects } from '../src/
 import { petExtraEffects, petSkillEffects } from '../src/logic/petEffects';
 import { criticalRules, staticSouls } from '../src/combat/rules/gear';
 import { supportGearIds } from '../src/combat/rules/supportGear';
+import { mainSkillProgram } from '../src/combat/rules/mainSkills';
 import type { PetBuildData } from '../src/logic/petBuild';
 import type { PetSkillsMap } from '../src/logic/team';
 import type { SoulessenceData } from '../src/logic/soulessence';
@@ -51,6 +52,15 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
     if (!damage.includes(d)) problems.push(`${key} ${d.key} 印记段被替换`);
   }
 }
+const mainSources = new Set<string>();
+for (const hero of loadout.heroes) {
+  const skills = heroes[hero.id].skills;
+  for (const skill of skills) for (const row of skill.levels) {
+    const program = mainSkillProgram(hero, 100, 6, [skill], { [skill.id]: row.level });
+    for (const bonus of program.bonuses) mainSources.add(bonus.source.id);
+  }
+}
+console.log('主控技能含事件条款（不含西芙莉雅专用路径，非完整技能数）', mainSources.size);
 const equipmentIds = new Set(loadout.equipment.flatMap(e => e.entries.map(t => t.id)));
 const affixes = loadout.entries.filter(e => equipmentIds.has(e.id));
 const sets = new Map(loadout.equipment.flatMap(eq => (eq.set?.effects ?? []).map(e => [e.id, e])));

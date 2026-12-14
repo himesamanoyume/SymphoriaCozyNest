@@ -16,7 +16,7 @@ import { elementAdvantage } from "./damage";
 import { markCoverage, type OutputAction } from "./outputObjective";
 import { evaluatePetTechnique } from "./petOutput";
 import { openingBonuses, type PetOpening } from '../combat/rules/petOpening';
-import { axisTotals, prepareAxis, openingMarks, type AxisEntry } from "./axis";
+import { axisTotals, openingMarks, type AxisEntry } from "./axis";
 import type { SoulessenceData, SoulChoice } from "./soulessence";
 import { conditionMet, detectCondition } from './conditions';
 import type { BattleState } from "./conditions";
@@ -25,7 +25,8 @@ import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./dam
 import { timelineCache } from '../combat/engine/timeline';
 import { AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
-import { axisFacts } from '../combat/engine/axisFacts';
+import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
+import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { scaleSupport, supportGrades, gradedCasts, supportSkillText } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
@@ -256,6 +257,13 @@ export function collectTeamContext(
     const facts = { ...layersFromCasts(plan), ...battle };
     if (!support) return facts;
     const payments = support.payments.filter(p => p.member === i);
+    const steps = support.steps?.filter(s => s.member === i);
+    if (steps) {
+      const receipts = steps.map(s => [...Object.values(s.gained), ...Object.values(s.later)].reduce((sum, n) => sum + n, 0));
+      const ultimate = steps.findIndex(s => plan.some(c => c.id === s.skill && c.kind === '星决技'));
+      facts.marksGained = receipts.reduce((sum, n) => sum + n, 0);
+      facts.marksBeforeUltimate = receipts.slice(0, Math.max(0, ultimate)).reduce((sum, n) => sum + n, 0);
+    }
     const spentElements: Record<string, number> = {};
     for (const payment of payments) spentElements[payment.element] = (spentElements[payment.element] ?? 0) + payment.count;
     // 只计明确发起的追击（法兰塔入场一次），不把连按上限当实际次数。
@@ -356,6 +364,7 @@ export function collectTeamContext(
       if (!desc) continue;
       // 璐璐卡的占位副本与具名天赋只差上限；其他占位技能只在原文完全一致时去重。
       if (s.id === "10800262" || (/^被动技能\d+$/.test(s.title) && namedDescriptions.has(desc))) continue;
+      if (mi === mainIndex && mainLayers.eventAxis) continue; // 产出、易伤和破架势只依照主控轴事件
       if (mi === mainIndex) mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level, true);
       // 具名增益在配队里只生效一份：后来的同名来源不再计入属性/乘区（印记不受影响）。
       const claim = claimBuff(desc);
@@ -521,8 +530,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     const plans = reserveForMain(supportPlans(initial, actions), opening => {
       const id = `${main.heroId}:${main.grade}:${JSON.stringify(opening)}`;
       if (!coverage.has(id)) {
-        const axisSources = main.heroId === '107001' ? [{ id: '10700161', level: main.grade, text: '', label: '' }] : [];
-        coverage.set(id, prepareAxis(axis, opening, { axisSources }).coverage);
+        coverage.set(id, mainLedger(axis, opening, main.heroId, main.grade).coverage);
       }
       return coverage.get(id)!;
     });
@@ -758,7 +766,12 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const axis = input.axis?.length ? input.axis : null;
   const battleState: LayerInput = { broken: target.broken === true && target.canBreak !== false, breakable: target.canBreak, ...input.battleStates };
   const mainLayers: LayerInput = axisFacts(axis ?? []);
-  const mainBuffs = axis ? collectSelfSkillBuffs(heroSkills[hero.id], input.skillSelections?.[hero.id], { ...mainLayers, ...battleState }) : undefined;
+  const prepareMain = (entries: AxisEntry[], opening: Record<string, number>) => {
+    const axisResult = mainLedger(entries, opening, hero.id, gradeOf(hero.id));
+    const facts = withReceipts(mainLayers, axisResult);
+    const mainBuffs = collectSelfSkillBuffs(heroSkills[hero.id], input.skillSelections?.[hero.id], { ...facts, ...battleState });
+    return { axisResult, facts, mainBuffs };
+  };
   const targetCache = new Map<string, TargetProfile>();
   const targetFor = (element: string) => {
     const elements = axis ? input.axisEnemyElements : output?.enemyElements;
@@ -853,9 +866,19 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const petReference = techniques[Math.floor(techniques.length / 2)] ?? 1;
 
   // 一个求解任务内输出轴不变，按开场库存复用消费结果，不为每套装备分配完整账本。
-  const resourcePlans = new Map<string, ReturnType<typeof prepareAxis>>();
-  const timelineFor = timelineCache(battleState);
-  const timelineWithPet = timelineCache({ ...battleState, petCast: true });
+  const resourcePlans = new Map<string, ReturnType<typeof prepareMain>>();
+  const mainFor = (entries: AxisEntry[], opening: Record<string, number>) => {
+    const key = JSON.stringify(opening);
+    const known = resourcePlans.get(key);
+    if (known) return known;
+    const result = prepareMain(entries, opening);
+    if (resourcePlans.size >= 96) resourcePlans.clear();
+    resourcePlans.set(key, result);
+    return result;
+  };
+  const skills = axis ? mainSkillProgram(hero, level, gradeOf(hero.id), heroSkills[hero.id]?.skills ?? [], input.skillSelections?.[hero.id]) : undefined;
+  const timelineFor = timelineCache({ ...battleState, skills });
+  const timelineWithPet = timelineCache({ ...battleState, skills, petCast: true });
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
   const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections);
   // 只在本次求解内复用；主控装备的自身数值仍逐候选计算。只有团队效果未迁移的套装
@@ -875,9 +898,12 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     const m = t[mainIndex];
     const cacheKey = axis ? [refId(support), m.pet, refId(m.petBuild), refId(m.soul),
       ...slots.map(i => refId(t[i])), ...m.equipment.filter(e => e && teamSetIds.has(e.id)).map(e => e!.id)].join('|') : '';
+    const main = axis && support ? mainFor(axis, support.opening) : undefined;
+    const facts = main?.facts ?? mainLayers;
+    const mainBuffs = main?.mainBuffs;
     let ctx = contextCache.get(cacheKey);
     if (!ctx) {
-      ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, mainLayers, battleState, support);
+      ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, facts, battleState, support);
       if (contextCache.size >= 256) contextCache.clear();
       if (axis) contextCache.set(cacheKey, ctx);
     }
@@ -888,20 +914,16 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       mainBuffs ? [...ctx.bundles, ...mainBuffs.bundles] : ctx.bundles,
       input.soulData,
       mainElements,
-      { ...mainLayers, ...battleState, eventAxis: !!axis },
+      { ...facts, ...battleState, eventAxis: !!axis },
       ctx.preparedGear,
     );
     const mods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), mainBuffs?.mods);
     const requests: DamageRequest[] = [];
 
     // 1. 输出轴：每段一次伤害，轴内记账仍在 JS（按批内顺序取回期望伤害）。
-    if (axis) {
-      const opening = support?.opening ?? openingMarks(ctx.markSources, heroSkills[hero.id]?.name ?? '');
+    if (main) {
+      const { axisResult } = main;
       const petDamage = m.pet ? techniqueScore(m.pet, m.petBuild, openingBonuses(t, mainIndex, input.petBuildData, input.soulData)) : 0;
-      const key = JSON.stringify(opening);
-      const axisResult = resourcePlans.get(key) ?? prepareAxis(axis, opening, stats);
-      if (resourcePlans.size >= 128 && !resourcePlans.has(key)) resourcePlans.clear();
-      resourcePlans.set(key, axisResult);
       const timeline = (m.pet ? timelineWithPet : timelineFor)(axisResult, stats, mods);
       for (const group of timeline.rows) for (const { component, snapshot } of group) {
         requests.push({ component, panel: snapshot.panel, heroLevel: m.level,

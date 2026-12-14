@@ -1,0 +1,112 @@
+import { selectedSkillLevel, type HeroData } from '../../logic/loadout';
+import type { EffectProgram, Bonus } from './axisEffects';
+import type { Query, Trigger } from '../engine/events';
+import { scaleSupport } from './support';
+
+interface Skill {
+  id?: string;
+  title: string;
+  levels: { level: number; description: string }[];
+}
+
+// 同一技能有多条描述时只读与该触发对应的数值。与队友相同，攻击/强度等面板用基点，易伤用百分数。
+export function mainSkillProgram(hero: HeroData, level: number, grade: number, skills: readonly Skill[], selections?: Readonly<Record<string, number>>) {
+  const program: EffectProgram = { triggers: [], bonuses: [] };
+  for (const skill of skills) {
+    const id = skill.id;
+    if (!id || /^被动技能\d+$/.test(skill.title)) continue;
+    const row = selectedSkillLevel(skill, selections);
+    if (!row) continue;
+    const source = { id, level: row.level, label: `主控 · ${hero.name} · ${skill.title}`, text: row.description };
+    const pct = (pattern: RegExp) => Number(pattern.exec(row.description)?.[1]);
+    const cast: Query = { kind: 'cast', skill: id, action: id.endsWith('13') ? '星决技' : undefined };
+    const hit: Query = { ...cast, kind: 'hit', damageType: 'normal' };
+    const spend: Query = { kind: 'spend', skill: id };
+    function grant(on: Query | Query[], bonus: Omit<Bonus, 'source' | 'status'>, seconds?: number,
+      max = 1, amount: number | 'event' = 1, when?: Trigger['when']) {
+      const status = `hero:${id}:${program.bonuses.length}`;
+      if (![...Object.values(bonus.attributes ?? {}), bonus.vulnerability ?? 0].every(Number.isFinite)) {
+        throw Error(`主控技能参数缺失 ${id} Lv${row!.level}`);
+      }
+      program.bonuses.push({ ...bonus, source, status });
+      for (const event of Array.isArray(on) ? on : [on]) {
+        program.triggers.push({ id: `${status}:${program.triggers.length}`, on: { actor: 'main', ...event }, when,
+          actions: [{ grant: { id: status, max, seconds, mode: 'add' }, amount }] });
+      }
+      return status;
+    }
+    switch (id) {
+      case '10100313':
+        grant(cast, { attributes: { 1229: 2400 } }, 15);
+        grant(cast, { attributes: { 1229: 800 } }, 24, 2, 2);
+        break;
+      case '10100713': grant(hit, { attributes: { 52: 2000, 54: 2000 } }, 24); break;
+      case '10100861': grant({ kind: 'enhancedHeavy' }, { attributes: { 29: 800 } }, 15, 3); break;
+      case '10101061': {
+        const limit = 4;
+        const attack = grade >= 2 ? 1200 : 400;
+        const status = grant(['重击', '星携技', '星决技', '完美招架'].map(action => ({ kind: 'cast', action })), { attributes: { 1001: attack } }, 8, limit);
+        if (grade >= 2) program.triggers.push({ id: `${id}:full`, on: { kind: 'cast', actor: 'main', action: '星携技' },
+          actions: [{ grant: { id: status, max: limit, seconds: 8, mode: 'replace' }, amount: limit }] });
+        if (grade >= 6) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 231: 1500 } }, 15);
+        grant({ kind: 'cast', skill: '10101013' }, { attributes: { 1229: 2500, ...(grade >= 1 ? { 21: 2000 } : {}) },
+          overloadDamage: grade >= 6 ? 30 : 0 }, 10);
+        break;
+      }
+      case '10101413': grant(cast, { attributes: { 21: pct(/全队伤害提高([\d.]+)%/) * 100 } }, 24); break;
+      case '10200112': grant({ ...hit, action: '星鸣技' }, { attributes: { 53: 2000 } }, 24); break;
+      case '10300261': {
+        const max = grade >= 4 ? 9 : 6;
+        const bonus = { attributes: { 7: 400, 125: 400, ...(grade >= 4 ? { 21: 200 } : {}) } };
+        const status = grant({ kind: 'cast', skill: '10300213' }, bonus, 22, max, max);
+        program.triggers.push({ id: `${id}:basic`, on: { kind: 'enhancedBasic', actor: 'main' },
+          actions: [{ grant: { id: status, max, seconds: 22, mode: 'add' }, amount: 1 }] });
+        if (grade >= 1) grant({ kind: 'spend' }, { attributes: { 8: 2000 } }, 15);
+        if (grade >= 2) grant({ kind: 'finishHit', skill: '10300213' }, { attributes: { 1001: 1000 } }, 30);
+        if (grade >= 6) grant({ kind: 'finishHit', skill: '10300201', action: '强化普攻' }, { attributes: { 29: 60 } }, undefined, 50);
+        break;
+      }
+      case '10700213': {
+        const attributes = { 53: 1600, 55: 1600 };
+        scaleSupport(id, attributes, hero, level, grade);
+        grant(['风', '木'].map(element => ({ ...spend, element })), { attributes }, 24);
+        if (grade >= 6) grant({ kind: 'heal', skill: id }, { attributes: { 53: 400, 55: 400 } }, 24, 6);
+        break;
+      }
+      case '10700313':
+        grant(hit, { vulnerability: pct(/使敌方受到伤害提高([\d.]+)%/) }, 20);
+        if (grade >= 6) grant([cast, { kind: 'cast', action: '重击' }], { attributes: { 127: 1800 } }, 24);
+        break;
+      case '10800113': grant(cast, { attributes: { 1229: 2000 } }, 15); break;
+      case '10800212': {
+        const attributes = { 7: 1000 };
+        scaleSupport(id, attributes, hero, level, grade);
+        grant({ ...cast, action: '星鸣技' }, { attributes }, grade >= 1 ? 20 : 10);
+        if (grade >= 1) grant({ ...cast, action: '星鸣技' }, { attributes: { 8: 2000 } }, 24);
+        break;
+      }
+      case '10800213': grant(['水', '冰'].map(element => ({ ...spend, element })), { attributes: { 7: pct(/全队暴击率提高([\d.]+)%/) * 100 } }, 24); break;
+      case '10800313': grant(cast, { attributes: { 58: 2000 } }, 24); break;
+      case '10800361': grant({ kind: 'cast', skill: '10800312', action: '星鸣技' }, { attributes: { 1001: 1000 } }, 24); break;
+      case '10800512': grant(spend, { vulnerability: 10 }, 24, 1, 1, { previous: { kind: 'shield', skill: '10800513' } }); break;
+      case '11100112': grant({ ...hit, action: '星鸣技' }, { breakDamage: 15 }, 15); break;
+      case '11100113': if (grade >= 4) grant(hit, { vulnerability: 15 }, 24); break;
+      case '11100161': grant({ kind: 'chase' }, { attributes: { 8: 800 } }, 24, 6); break;
+      case '11200113': if (grade >= 6) grant(spend, { attributes: { 7: 800, 8: 1600 } }, 24); break;
+      case '11200212': grant({ ...cast, action: '星鸣技' }, { attributes: { 1001: grade >= 1 ? 1600 : 800 } }, 24); break;
+      case '11200213': grant(['光', '地'].map(element => ({ ...spend, element })), { attributes: { 127: 1500 } }, 24); break;
+      case '19900112': grant({ ...cast, action: '星鸣技' }, { attributes: { 29: grade >= 4 ? 1500 : 1000 } }, 24); break;
+      case '19900161': grant({ kind: 'hit', skill: '19900112', action: '星鸣技', damageType: 'normal' }, { vulnerability: grade >= 4 ? 20 : 10 }, 24); break;
+      case '19900113': if (grade >= 6) grant(cast, { allElement: 15 }, 24); break;
+      case '19900361': if (grade >= 6) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 1001: 500 } }, 24, 3); break;
+      case '19900813': grant(cast, { attributes: { 1229: 600 } }, 10); break;
+    }
+    if (id.endsWith('13') && row.description.includes('「趁胜追击」')) {
+      grant([spend, { kind: 'spend', skill: `${hero.id}01` }], { breakNonOverload: 10 }, undefined, 6, 'event');
+    }
+  }
+  return program;
+}
+
+/** 已由事件接管的自身效果不能再由预览文本预付。 */
+export const dynamicSelfSkills = new Set(['10100861', '10101061', '10300261', '10800113', '10800313', '10800361']);

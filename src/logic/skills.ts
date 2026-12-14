@@ -37,6 +37,8 @@ export interface DamageComponent {
   nativeAction?: string;
   nativeSkillId?: string;
   nativeElementId?: number;
+  /** 原始元素名用于区分强化和追击变体，不能由同类技能描述推断。 */
+  nativeLabel?: string;
   hitEvidence?: 'windows' | 'label' | 'ratio';
   formula?: { id: number; rows: number[]; ratio: number; baseRatio: number; gradeBonusBp: number };
 }

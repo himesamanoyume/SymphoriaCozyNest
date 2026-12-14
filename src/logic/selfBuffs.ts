@@ -2,6 +2,7 @@ import type { StatBundle } from "./stats";
 import type { TeamMods } from "./damage";
 import { parseSelfBuffText } from "./team";
 import type { LayerInput } from "./layers";
+import { dynamicSelfSkills } from '../combat/rules/mainSkills';
 
 interface SkillLike {
   id?: string;
@@ -38,6 +39,8 @@ export function collectSelfSkillBuffs(
     const text = level?.description ?? "";
     if (!text || seen.has(text)) continue;
     seen.add(text);
+    if (layers.eventAxis && skill.id && (dynamicSelfSkills.has(skill.id) || /^被动技能\d+$/.test(skill.title)
+      || (!skill.id.endsWith('61') && !layers.castSkills?.includes(skill.id)))) continue;
     const parsed = parseSelfBuffText(text, layers);
     if (Object.keys(parsed.attributes).length) {
       bundles.push({ name: `主控 · ${hero.name} · ${skill.title}`, attributes: parsed.attributes, white: false, detail: text });

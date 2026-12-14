@@ -1,11 +1,12 @@
 export type Verdict = 'yes' | 'no' | 'unknown';
 export interface Event {
   kind: 'enter' | 'cast' | 'hit' | 'spend' | 'gain' | 'heal' | 'break' | 'dodge' | 'hurt'
-    | 'shield' | 'lowHp' | 'inventory' | 'critical' | 'petCast' | 'brokenHit' | 'wind' | 'kill' | 'second';
+    | 'shield' | 'lowHp' | 'inventory' | 'critical' | 'petCast' | 'brokenHit' | 'wind' | 'kill' | 'second' | 'chase' | 'enhancedBasic' | 'enhancedHeavy' | 'finishHit';
   inventory?: Readonly<Record<string, number>>;
   actor: string;
   target?: string;
   action?: string;
+  skill?: string;
   element?: string;
   damageType?: string;
   cast?: number;
@@ -13,7 +14,7 @@ export interface Event {
   count?: number;
   time?: number;
 }
-export type Query = Partial<Pick<Event, 'kind' | 'actor' | 'target' | 'element' | 'action' | 'damageType'>>;
+export type Query = Partial<Pick<Event, 'kind' | 'actor' | 'target' | 'element' | 'action' | 'skill' | 'damageType'>>;
 export type Condition =
   | { all: Condition[] } | { any: Condition[] } | { not: Condition }
   | { status: string; atLeast: number }
@@ -53,6 +54,7 @@ const matches = (event: Event, query: Query) =>
   (query.target === undefined || event.target === query.target) &&
   (query.element === undefined || event.element === query.element) &&
   (query.action === undefined || event.action === query.action) &&
+  (query.skill === undefined || event.skill === query.skill) &&
   (query.damageType === undefined || event.damageType === query.damageType);
 
 /** 每次模拟单独实例化。规则和事件可序列化；没有时间戳只保证先后，不捏造秒数。 */
