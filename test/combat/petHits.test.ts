@@ -20,7 +20,7 @@ it('范围与自身攻击力不能漏掉，逐轮冰锥与每次冲刺不重复�
 it('灵巧聪慧在第一击之后才给易伤，纯辅助不能触发，重复来源不叠加', () => {
   const support = member('500751', '533817'), hit = member('500209', '533817');
   expect(ctx(support).mods.vulnerability).toBeUndefined();
-  expect(ctx(support, hit, hit).mods.vulnerability).toBe(25);
+  expect(ctx(support, hit, hit).mods.vulnerability).toBe(15);
   const result = evaluate('500209', '533817');
   expect(result.parts).toHaveLength(2);
   const baseline = evaluate('500209').parts[0].outcomes[0].result;

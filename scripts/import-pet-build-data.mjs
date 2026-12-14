@@ -1,4 +1,5 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+import { dropPools } from './wiki/pet-drops.mjs';
 
 const base = 'https://promilia.wiki/content/v2';
 async function get(path) {
@@ -16,6 +17,8 @@ async function get(path) {
 const [catalog, model, pools] = await Promise.all([
   get('catalogs/pet.json'), get('pet-attribute-model.json'), get('pet-factor-pools.json'),
 ]);
+const meta = JSON.parse(await readFile(new URL('../public/data/meta.json', import.meta.url), 'utf8'));
+if (model.sourcePackageVersion !== meta.resourceVersion) throw Error('奇波六维与当前 Wiki 版本不符');
 const ids = new Set(model.sixDimensions.map((a) => a.id));
 const roster = [];
 for (let i = 0; i < catalog.items.length; i += 6) {
@@ -40,7 +43,7 @@ for (let i = 0; i < catalog.items.length; i += 6) {
       pulse: Object.fromEntries((d.petProgress?.pulse?.stages?.at(-1)?.nodes?.at(-1)?.cumulativeBonuses ?? []).map((b) => [b.id, b.value])),
       innate: (d.petFactors?.innate ?? []).map((f) => f.id),
       suggested: (d.petFactors?.recommended ?? []).map((f) => f.id),
-      drops: (d.petFactors?.randomDrops ?? []).map((f) => f.id),
+      drops: dropPools(d.petFactors?.randomDrops, d.id),
       unresolved: d.petFactors?.unresolvedBaseIds ?? [],
       traits: (d.petTraits ?? []).map(({ id, title, body }) => ({ id, title, body })),
       marks: item.petComparison?.marks ?? [],

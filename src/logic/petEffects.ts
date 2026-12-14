@@ -163,7 +163,7 @@ const extraEffects: Record<string, EffectSource> = {
     { kind: 'overloadElement', target: party, element: '光', amount: 22 },
   ] },
   '533817': { id: '533817', label: '灵巧聪慧', reference: 'pet-builds:factors:533817', text: '', effects: [
-    { kind: 'vulnerability', target: enemy, amount: 25, duration: 10 },
+    { kind: 'vulnerability', target: enemy, amount: 15, duration: 10 },
   ] },
   '520171': { id: '520171', label: '神圣惩戒', reference: wiki + '500309', text: '', effects: [
     { kind: 'vulnerability', target: enemy, element: '光', amount: 1.4, maxStacks: 10, duration: 24 },

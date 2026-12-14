@@ -1,5 +1,6 @@
 // 离线批次检查。Wiki 与客户端版本独立记录；只在各自来源内部要求同版。
 import { createHash } from 'node:crypto';
+import { dropPools } from '../wiki/pet-drops.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -148,6 +149,18 @@ export function inspectBatch(batch) {
   }
   const traits = new Map(), factors = new Set(builds.factors.map(f => f.id));
   check(factors.size === builds.factors.length, 'pet-builds: 因子 ID 重复');
+  // Wiki 会在资源号不变时更正因子正文。交叉核对已确认单位的参数，不把无名元素当攻击。
+  for (const [id, pattern, elements, sign] of [
+    ['533803', /各自生命值上限([\d.]+)%/, [533803002], 1],
+    ['533817', /全属性伤害提高([\d.]+)%/, Array.from({ length: 10 }, (_, i) => 533817002 + i), -1],
+    ['533824', /超限强度及暴击伤害提高([\d.]+)%/, [533824002, 533824003], 1],
+  ]) {
+    const text = builds.factors.find(f => f.id === id)?.description ?? '';
+    const amount = sign * Number(pattern.exec(text)?.[1]);
+    const rows = local[id]?.[1] ?? [];
+    check(rows.length === elements.length && elements.every(el => rows.some(([key, value]) => key === el && value === amount)),
+      `${id}: 因子正文与客户端等级参数不符`);
+  }
   for (const id of new Set([...Object.keys(pets), ...Object.keys(builds.pets)])) {
     const profile = builds.pets[id], pet = pets[id];
     if (!profile || !pet) { errors.push(`${id}: 奇波培养与技能目录不匹配`); continue; }
@@ -162,6 +175,7 @@ export function inspectBatch(batch) {
       for (const lv of mark.levels) check(!!descriptions?.[lv - 1], `${id}/${mark.skillId}@${lv}: 印记来源不存在`);
     }
     for (const factor of profile.innate) check(factors.has(factor), `${id}: 先天因子不存在 ${factor}`);
+    try { dropPools(profile.drops, id); } catch (error) { errors.push(error.message); }
   }
   for (const [pool, ids] of Object.entries(builds.pools)) for (const id of ids) check(factors.has(id), `${pool}: 学习因子不存在 ${id}`);
   for (const enemy of batch.enemies) if (enemy.levels.length) check(!!batch['enemy-break'].enemies[enemy.id], `${enemy.id}: 缺少架势记录`);

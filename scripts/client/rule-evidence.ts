@@ -86,6 +86,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if (kind === 'factor') {
       if (fields[2]) return record('待确认', '因子归属或属性未解析');
+      if (['533803', '533817', '533824'].includes(id)) return record('交叉核对', '仅效果数值与同级客户端参数一致，不代表触发、持续时间或概率已实测', [`hero-damage-local:${id}:1`]);
+      if (['533040', '533041', '533042', '533809', '533823'].includes(id)) return record('明确不适用', '冷却与能量效率不增加轴首一次特技的伤害，不预付下一次施放');
       if (techniqueFactorIds.has(id)) return record('操作假设', '按轴首特技、此前到账及有效命中数估算，不放大永久六维', ['techniqueFactor']);
       if (id === '533801') return record('待确认', '满生命条件未确认，正文40%与静态21.1%冲突，轴首不预付');
       if (id === '533819') return record('待确认', '暴击率正文17%与静态24%冲突，暂按属性表24%');

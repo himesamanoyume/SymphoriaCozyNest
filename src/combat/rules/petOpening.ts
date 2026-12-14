@@ -102,7 +102,7 @@ const ownFactors: Record<string, Panel> = {
 // 同一次施放只抽一次，不能按命中次数重复抽取。独立来源暂按独立概率组合。
 const random: Record<string, { chance: number; attributes: Panel }> = {
   '5101642': { chance: 0.2, attributes: { 21: 2000 } },
-  '533824': { chance: 0.3, attributes: { 1229: 5500, 8: 5500 } },
+  '533824': { chance: 0.3, attributes: { 1229: 3000, 8: 3000 } },
 };
 export const petOpeningIds = new Set([ownTraits, ownFactors, partyFactors, elements, conditional, random, priorMarks].flatMap(table => Object.keys(table)));
 petOpeningIds.add('5101615');

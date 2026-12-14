@@ -27,7 +27,8 @@ export interface PetProfile {
   pulse?: Record<string, number>;
   innate: string[];
   suggested: string[];
-  drops: string[];
+  /** 掉落池 ID 不是学习因子 ID，不用于开放学习槽。 */
+  drops: { rarity: number; mode: number; poolId: string; weight: number }[];
   unresolved: string[];
   traits: { id: string; title: string; body: string }[];
   marks: { action: string; element: string; count: number; skillId: string; sentence: string; levels: number[] }[];
@@ -72,8 +73,7 @@ export function mutableFactors(data: PetBuildData, profile: PetProfile): FactorD
   if (candidates) return candidates;
   let pool = poolCache.get(data);
   if (!pool) poolCache.set(data, pool = new Set(Object.values(data.pools).flat()));
-  const other = new Set(profile.drops);
-  candidates = data.factors.filter(f => f.rarity < 6 && f.talentDnaType !== 1 && !f.unresolved && (pool.has(f.id) || other.has(f.id)));
+  candidates = data.factors.filter(f => f.rarity < 6 && f.talentDnaType !== 1 && !f.unresolved && pool.has(f.id));
   cache.set(profile, candidates);
   return candidates;
 }

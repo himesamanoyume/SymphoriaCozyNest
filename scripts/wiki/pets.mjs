@@ -7,8 +7,10 @@ import {
   DATA_DIR, guardVersion, fetchJson, fetchCatalog, fetchDetail, downloadMedia, writeJson, printSummary, parseFlags,
 } from './common.mjs';
 
+import { dropPools } from './pet-drops.mjs';
+
 const flags = parseFlags();
-await guardVersion({ acceptVersion: flags.acceptVersion });
+const version = await guardVersion({ acceptVersion: flags.acceptVersion });
 
 const [catalog, model, pools] = await Promise.all([
   fetchCatalog('pet'),
@@ -16,6 +18,7 @@ const [catalog, model, pools] = await Promise.all([
   fetchJson('/content/v2/pet-factor-pools.json'),
 ]);
 
+if (model.sourcePackageVersion !== version.resourceVersion) throw Error('奇波六维与当前 Wiki 版本不符');
 const readIds = async (name, selector) => {
   try { return selector(JSON.parse(await readFile(path.join(DATA_DIR, name), 'utf8'))); } catch { return []; }
 };
@@ -79,7 +82,7 @@ for (let i = 0; i < catalog.items.length; i += 6) {
             pulse: Object.fromEntries((d.petProgress?.pulse?.stages?.at(-1)?.nodes?.at(-1)?.cumulativeBonuses ?? []).map((b) => [b.id, b.value])),
             innate: (d.petFactors?.innate ?? []).map((f) => f.id),
             suggested: (d.petFactors?.recommended ?? []).map((f) => f.id),
-            drops: (d.petFactors?.randomDrops ?? []).map((f) => f.id),
+            drops: dropPools(d.petFactors?.randomDrops, d.id),
             unresolved: d.petFactors?.unresolvedBaseIds ?? [],
             traits: (d.petTraits ?? []).map(({ id, title, body }) => ({ id, title, body })),
             marks: item.petComparison?.marks ?? [],

@@ -27,7 +27,9 @@ it('同一施放的两段共用聪慧眼神和闪光因子概率分支，不把�
     expect(outcomes.map(o => Math.round(o.probability * 100))).toEqual([56, 24, 14, 6]);
     expect(outcomes.map(o => o.labels.length)).toEqual([0, 1, 1, 2]);
     expect(outcomes[2].labels).toContain('聪慧眼神');
-    expect(outcomes[1].result.critMultiplier - outcomes[0].result.critMultiplier).toBeCloseTo(0.55);
+    expect(outcomes[1].result.critMultiplier - outcomes[0].result.critMultiplier).toBeCloseTo(0.3);
+    expect(outcomes[1].result.breakdown.strength - outcomes[0].result.breakdown.strength)
+      .toBeCloseTo(petOutputPanel(builds, '500933')!.base['229'] * 0.3 / 4000);
     expect(outcomes[2].result.breakdown.generic - outcomes[0].result.breakdown.generic).toBeCloseTo(0.2);
     expect(damage).toBe(Math.round(outcomes.reduce((n, o) => n + o.probability * o.result.expected, 0)));
     expect(damage).toBeGreaterThan(outcomes[0].result.expected);

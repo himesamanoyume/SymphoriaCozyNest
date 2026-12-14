@@ -57,6 +57,16 @@ it('混批、跨表错位、孤儿、来源行冲突和未支持公式均能定�
   }
 });
 
+it('掉落池与学习因子分开，同版本正文和客户端因子参数也必须对齐', () => {
+  const next = structuredClone(batch);
+  next['pet-builds'].pets['500001'].drops[0] = null;
+  next['pet-builds'].pets['500002'].drops.push(next['pet-builds'].pets['500002'].drops[0]);
+  next['pet-builds'].factors.find(f => f.id === '533817').description = '自身造成伤害时，使敌方受到的全属性伤害提高25%，持续10秒。';
+  next['hero-damage-local'].skills['533824'][1][0][1] = 55;
+  const issues = inspectBatch(next).errors.join('\n');
+  for (const hint of ['500001: 无效或重复掉落池', '500002: 无效或重复掉落池', '533817', '533824']) expect(issues).toContain(hint);
+});
+
 it('技能按 ID、等级对齐，插入新技能不会把原有技能判成改动', () => {
   const a = { id: 'a', levels: [{ level: 2, description: '原文' }] };
   const b = { id: 'b', levels: [] };
