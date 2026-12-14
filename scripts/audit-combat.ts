@@ -1,0 +1,91 @@
+/** node node_modules/vite-node/vite-node.mjs scripts/audit-combat.ts [--details]
+ * 统计计算路径，而不是统计关键词命中。未迁移不等于无效，部分覆盖不等于实测通过。
+ */
+import { readFileSync } from 'node:fs';
+import { argv } from 'node:process';
+import process from 'node:process';
+import { normalizeHeroRoster, normalizeHeroSkills } from '../src/logic/loadout';
+import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../src/logic/heroSegments';
+import { parseSkill } from '../src/logic/skills';
+import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, compileAxisEffects } from '../src/combat/rules/axisEffects';
+import { petExtraEffects, petSkillEffects } from '../src/logic/petEffects';
+import type { PetBuildData } from '../src/logic/petBuild';
+import type { PetSkillsMap } from '../src/logic/team';
+import type { SoulessenceData } from '../src/logic/soulessence';
+
+const read = (name: string) => JSON.parse(readFileSync(`public/data/${name}.json`, 'utf8'));
+const loadout = normalizeHeroRoster(read('loadout'));
+const heroes = normalizeHeroSkills(read('hero-skills'));
+const pets: PetSkillsMap = read('pet-skills');
+const builds: PetBuildData = read('pet-builds');
+const souls: SoulessenceData = read('soulessence');
+const bundle: HeroSegmentBundle = {
+  local: read('hero-damage-local'), attrs: read('hero-element-attrs'), tree: read('hero-skill-tree'),
+  names: read('hero-element-names'), formulas: read('hero-formulas'),
+};
+const problems: string[] = [];
+const review: string[] = [];
+let levels = 0, references = 0, marks = 0, fallback = 0;
+for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills) for (const row of skill.levels) {
+  levels++;
+  const text = parseSkill(skill, row.description, row.level);
+  const segments = buildSegments(id, skill.id, row.level, text, bundle, hero.name);
+  const damage = mergeSegments(text, segments, bundle.attrs);
+  const key = `${hero.name}/${skill.id}@${row.level}`;
+  if (new Set(damage.map(d => d.key)).size !== damage.length) problems.push(`${key} 重复组件键`);
+  for (const d of damage) {
+    if (d.native && (!d.formula || d.ratio <= 0 || !d.nativeElementId)) problems.push(`${key} ${d.key} 原生攻击缺少有效公式`);
+    if (d.reference) {
+      references++;
+      const sum = damage.filter(child => child.block === d.key).reduce((n, child) => n + child.ratio * child.hits, 0);
+      if (Math.abs(sum - d.ratio) > Math.max(0.5, d.ratio * 0.01)) review.push(`${key} ${d.key} ${d.name} 正文 ${d.ratio} 子段 ${sum.toFixed(2)}`);
+    } else if (!d.native && !d.mark && !d.markParent) {
+      fallback++;
+      if (argv.includes('--details')) console.log(`正文回退 ${key} ${d.key} ${d.name}`);
+    }
+  }
+  for (const d of text.damage.filter(d => d.key.includes(':mark:'))) {
+    marks++;
+    if (!damage.includes(d)) problems.push(`${key} ${d.key} 印记段被替换`);
+  }
+}
+const equipmentIds = new Set(loadout.equipment.flatMap(e => e.entries.map(t => t.id)));
+const affixes = loadout.entries.filter(e => equipmentIds.has(e.id));
+const sets = new Map(loadout.equipment.flatMap(eq => (eq.set?.effects ?? []).map(e => [e.id, e])));
+const knownIds = new Set([...equipmentIds, ...sets.keys()]);
+const byId = new Map(loadout.entries.map(e => [`${e.id}:${e.level}`, e]));
+for (const item of Object.values(souls.items)) {
+  if (!item.skill) continue;
+  const id = item.skill.id;
+  knownIds.add(id);
+  for (const lv of item.skill.levels) {
+    if (byId.get(`${id}:${lv.level}`)?.description !== lv.description) problems.push(`灵子与词条表不一致 ${id}:${lv.level}`);
+    if (AXIS_SOULS.has(id)) compileAxisEffects([{ id, label: item.name, text: lv.description, level: lv.level }]);
+  }
+}
+for (const e of affixes) if (e.conditional && AXIS_AFFIXES.has(e.id)) {
+  compileAxisEffects([{ id: e.id, label: e.name, level: e.level, text: e.description }]);
+}
+for (const e of sets.values()) if (AXIS_SETS.has(e.id)) {
+  compileAxisEffects([{ id: e.id, label: e.name, level: e.pieces, text: e.description }]);
+}
+const traits = new Set(Object.values(builds.pets).flatMap(p => p.traits.map(t => t.id)));
+const techniques = new Set(Object.values(pets).flatMap(p => p.skills.filter(s => s.category === '特技').map(s => s.id)));
+const structured = (id: string) => petSkillEffects.has(id) || petExtraEffects.has(id);
+const report = (label: string, ids: Set<string>, predicate: (id: string) => boolean) => {
+  const rest = [...ids].filter(id => !predicate(id));
+  console.log(`${label} ${ids.size - rest.length}/${ids.size}`);
+  if (argv.includes('--details')) console.log('其他路径或待核：', rest.join(' '));
+};
+console.log('数据版本', read('meta'), bundle.formulas?.source);
+console.log({ levels, references, mismatch: review.length, marks, fallback, unresolvedElements: bundle.formulas?.issues.length });
+report('条件词条进入事件引擎', new Set(affixes.filter(e => e.conditional).map(e => e.id)), id => AXIS_AFFIXES.has(id));
+report('四件套进入事件引擎', new Set([...sets.values()].filter(e => e.pieces === 4).map(e => e.id)), id => AXIS_SETS.has(id));
+report('灵子进入事件引擎', new Set(Object.values(souls.items).flatMap(item => item.skill ? [item.skill.id] : [])), id => AXIS_SOULS.has(id));
+report('奇波特技有结构化效果', techniques, structured);
+report('固有特性有结构化效果', traits, structured);
+console.log('未关联词条', [...new Set(loadout.entries.filter(e => !knownIds.has(e.id)).map(e => e.id))]);
+console.log('待核因子', builds.factors.filter(f => f.unresolved).map(f => f.id));
+if (argv.includes('--details')) console.log(review.join('\n'));
+console.log(`确定性错误 ${problems.length}，待复核倍率 ${review.length}；不把文本回退计为已验证。`);
+if (problems.length) { console.error(problems.slice(0, 30)); process.exitCode = 1; }
