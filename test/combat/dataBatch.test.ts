@@ -67,6 +67,18 @@ it('掉落池与学习因子分开，同版本正文和客户端因子参数也�
   for (const hint of ['500001: 无效或重复掉落池', '500002: 无效或重复掉落池', '533817', '533824']) expect(issues).toContain(hint);
 });
 
+it('奇波印记逐档校验能发现低等级丢行、重复、方向与数量错位', () => {
+  const next = structuredClone(batch);
+  const pets = next['pet-builds'].pets;
+  pets['500079'].marks.shift();
+  pets['500313'].marks[0].count = 1;
+  pets['500209'].marks[0].action = '消耗';
+  pets['500260'].marks.push(pets['500260'].marks[0]);
+  pets['500751'].marks[0].sentence = '获得3枚木印记';
+  const issues = inspectBatch(next).errors.join('\n');
+  for (const id of ['50007903@1', '50031302@5', '50020901@5', '50026001@5', '50075101@5']) expect(issues).toContain(id);
+});
+
 it('独立治疗禁止错用来源生命、过时默认值或重复来源行', () => {
   const next = structuredClone(batch);
   const passive = next['hero-formulas'].passiveRecovery;

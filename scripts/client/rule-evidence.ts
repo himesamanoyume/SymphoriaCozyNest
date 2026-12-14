@@ -1,6 +1,8 @@
 import { ruleSources } from './rule-sources.mjs';
 import { readBatch } from './combat-data.mjs';
 import type { PetSkillsMap, PetSkill } from '../../src/logic/team';
+import type { PetBuildData } from '../../src/logic/petBuild';
+import { petPayment } from '../../src/combat/rules/petPayment';
 import type { HeroFormulas } from '../../src/combat/formulas/hero';
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS } from '../../src/combat/rules/axisEffects';
 import { criticalRules, staticSouls } from '../../src/combat/rules/gear';
@@ -93,6 +95,20 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       const pet = pets.get(id)!;
       if (pet.category !== '特技') return record('明确不适用', '非轴首特技，未自动排入本次模拟');
       if (Number(level) !== pet.descriptions[0].length) return record('明确不适用', '当前按最高档特技估算');
+      if (clause.includes('印记')) {
+        const profile = (batch['pet-builds'] as PetBuildData).pets[owners[0]];
+        const mark = profile.marks.find(m => m.skillId === id && m.levels.includes(Number(level)) && m.sentence === clause);
+        if (mark) {
+          const links = owners.map(owner => `pet-builds:${owner}:marks:${id}:${level}`);
+          if (mark.action === '获得') return record('操作假设', '同档目录和正文一致，按特技全中一次入账，实际受库存上限约束', links);
+          const payment = petPayment(pet, profile, { [mark.element]: mark.count });
+          if (payment) return record('操作假设', payment.criticalBonus ? '只在先行奇波已产木且选择实付的分支提高暴伤' : '主控奇波可花费先行奇波的印记，火光附伤按实付派生', links);
+          if (/「束缚」|「触电」/.test(mark.sentence)) return record('明确不适用', '仅控制的可选消费不参与当前输出排名，不预扣印记', links);
+        }
+      }
+      if (['50030501', '50030601'].includes(id) && clause.includes('风舞')) return record('操作假设', '按风暴首段合计一次命中，仅消散段享受一层风舞', ['evaluatePetTechnique']);
+      if (['50029301', '50029401', '50029501'].includes(id) && /低热|高热/.test(clause)) return record('明确不适用', '轴首未经过20或40秒，不提前进入对应形态');
+      if (id === '50081401' && clause.includes('每0.2秒')) return record('待确认', '有间隔无同目标接触时长，滚动次数不明，不将整段帧窗当成命中时间');
       const recovery = batch.windows.petRecovery[id];
       if (recovery && /恢复|护盾/.test(clause) && !/能量|恢复自身/.test(clause)) {
         const shields = clause.includes('护盾');

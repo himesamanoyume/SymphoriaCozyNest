@@ -22,7 +22,8 @@ import { techniqueParts } from '../src/combat/rules/petHits';
 import { petAilmentIds, petProcIds } from '../src/combat/rules/petSecondary';
 import { mainSkillProgram } from '../src/combat/rules/mainSkills';
 import { permanentPenaltyIds, type PetBuildData } from '../src/logic/petBuild';
-import type { PetSkillsMap } from '../src/logic/team';
+import { petTechniqueCasts, type PetSkillsMap } from '../src/logic/team';
+import { petPayment } from '../src/combat/rules/petPayment';
 import type { SoulessenceData } from '../src/logic/soulessence';
 
 const read = (name: string) => JSON.parse(readFileSync(`public/data/${name}.json`, 'utf8'));
@@ -162,12 +163,29 @@ console.log(`奇波独立治疗 ${passiveHealIds.size} 条，治疗增幅 ${reco
 for (const id of petProcIds) if (!traits.has(id)) problems.push(`未找到附伤特性 ${id}`);
 for (const id of petAilmentIds) if (!techniques.has(id)) problems.push(`未找到持续伤害特技 ${id}`);
 const techniquesWithDamage = new Set<string>();
+let receipts = 0, consumed = 0, control = 0;
 for (const [petId, pet] of Object.entries(pets)) for (const skill of pet.skills.filter(s => s.category === '特技')) {
   const parts = techniqueParts(skill);
+  const profile = builds.pets[petId];
+  const mark = profile.marks.find(m => m.skillId === skill.id && m.levels.includes(skill.descriptions[0].length));
+  if (mark?.action === '获得') {
+    receipts++;
+    if (petTechniqueCasts(pet, profile)[0].produces[mark.element] !== mark.count) problems.push(`特技产印不一致 ${petId}/${skill.id}`);
+  } else if (mark) {
+    const payment = petPayment(skill, profile, { [mark.element]: mark.count });
+    if (petPayment(skill, profile, {})) problems.push(`空库存错误支付 ${petId}/${skill.id}`);
+    if (payment) {
+      consumed++;
+      if (payment.count !== mark.count || payment.element !== mark.element || !parts.length) problems.push(`特技印记费用或命中缺失 ${petId}/${skill.id}`);
+    } else if (/「束缚」|「触电」/.test(mark.sentence)) control++;
+    else problems.push(`未分类特技费用 ${petId}/${skill.id}`);
+  }
   if (parts.length) techniquesWithDamage.add(skill.id);
   if (parts.some(p => !Number.isInteger(p.hits) || p.hits < 1 || !(p.ratio > 0))) problems.push(`奇波特技伤害无效 ${petId}/${skill.id}`);
   if (parts.some(p => p.sourceText.includes('替换为'))) problems.push(`奇波轴首混入替换形态 ${petId}/${skill.id}`);
 }
+const markLevels = Object.values(builds.pets).flatMap(profile => profile.marks).reduce((sum, m) => sum + m.levels.length, 0);
+console.log(`奇波印记按物种与等级核对 ${markLevels} 行，最高档产印 ${receipts}、可选计分消费 ${consumed}、仅控制 ${control}`);
 console.log(`奇波特技解析出轴首直伤（与增益覆盖分开统计） ${techniquesWithDamage.size}/${techniques.size}`);
 for (const id of petOpeningIds) if (!traits.has(id) && !builds.factors.some(f => f.id === id)) problems.push(`未找到轴首规则对应特性或因子 ${id}`);
 console.log('未关联词条', [...new Set(loadout.entries.filter(e => !knownIds.has(e.id)).map(e => e.id))]);

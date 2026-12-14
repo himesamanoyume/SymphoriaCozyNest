@@ -198,9 +198,27 @@ export function inspectBatch(batch) {
       check(!traits.has(trait.id) || traits.get(trait.id) === text, `${id}/${trait.id}: 同 ID 特性正文冲突`);
       traits.set(trait.id, text);
     }
+    // 逐档双向核对：目录的 marks 可能缺行、重复或仍引用同资源号修订前的旧句。
+    const observed = new Map();
     for (const mark of profile.marks) {
-      const descriptions = pet.skills.find(s => s.id === mark.skillId)?.descriptions?.[0];
-      for (const lv of mark.levels) check(!!descriptions?.[lv - 1], `${id}/${mark.skillId}@${lv}: 印记来源不存在`);
+      const skill = pet.skills.find(s => s.id === mark.skillId);
+      const descriptions = skill?.descriptions?.[0];
+      check(skill?.category === '特技' && mark.category === skill.category && mark.levels.length > 0,
+        `${id}/${mark.skillId}: 印记所属特技或等级无效`);
+      for (const lv of mark.levels) {
+        const key = `${mark.skillId}@${lv}`, text = descriptions?.[lv - 1];
+        check(Number.isInteger(lv) && text && mark.sentence && text.includes(mark.sentence), `${id}/${key}: 印记来源不存在或原句漂移`);
+        check(!observed.has(key), `${id}/${key}: 印记条款重复或出现尚未支持的多项产消`);
+        observed.set(key, mark);
+      }
+    }
+    for (const skill of pet.skills.filter(s => s.category === '特技')) for (const [index, text] of skill.descriptions[0].entries()) {
+      const key = `${skill.id}@${index + 1}`, mark = observed.get(key);
+      if (!text.includes('印记') && !mark) continue;
+      const matches = [...text.matchAll(/(获得|添加|消耗)(\d+)枚([火风地木冰水雷光暗])印记/g)];
+      const [phrase, action, count, element] = matches[0] ?? [];
+      check(matches.length === 1 && mark?.sentence?.includes(phrase) && mark.action === (action === '添加' ? '获得' : action)
+        && mark.element === element && mark.count === Number(count) && mark.count > 0, `${id}/${key}: 印记目录与同级正文不符`);
     }
     for (const factor of profile.innate) check(factors.has(factor), `${id}: 先天因子不存在 ${factor}`);
     try { dropPools(profile.drops, id); } catch (error) { errors.push(error.message); }

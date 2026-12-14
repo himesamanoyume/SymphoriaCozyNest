@@ -14,6 +14,10 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('skill:10700213:12', '治疗')?.status).toBe('交叉核对');
   expect(find('pet:50000102:5')?.status).toBe('操作假设');
   expect(find('pet:50000102:1')?.status).toBe('明确不适用');
+  expect(find('pet:50020901:5', '印记')?.links).toContain('pet-builds:500209:marks:50020901:5');
+  expect(find('pet:50051601:5', '印记')?.reason).toContain('实付');
+  expect(find('pet:50014901:5', '印记')?.status).toBe('明确不适用');
+  expect(find('pet:50081401:5', '每0.2秒')?.status).toBe('待确认');
   expect(find('entry:1024:2', '满层')?.status).toBe('交叉核对');
   for (const id of ['533801', '533814', '533819']) expect(find(`factor:${id}:1`)).toMatchObject({ status: '待确认', reason: expect.stringContaining('冲突') });
   expect(find('factor:532049:1')?.status).toBe('操作假设');
