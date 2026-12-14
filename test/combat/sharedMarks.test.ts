@@ -17,7 +17,12 @@ it('实际推荐三只奇波仅够供应主控时米砂不能白拿增益，缩�
   const shorter = planSupports(axis.slice(0, 32), 0, heroes, pets, builds)(team);
   const spent = shorter.find(p => p.payments.some(payment => payment.member === 1 && payment.element === '木'))!;
   expect(spent.opening).toEqual({ 木: 3, 风: 4 });
-  expect(get(spent).bundles.some(b => b.name.includes('森之祈愿'))).toBe(true);
+  const bonus = get(spent).bundles.find(b => b.name.includes('森之祈愿'))!;
+  expect(bonus.attributes['53']).toBeCloseTo(1600 + 3975.48 / 10, 3);
+  expect(bonus.attributes['55']).toBe(bonus.attributes['53']);
+  team[1].grade = 4;
+  const fourth = get(spent).bundles.find(b => b.name.includes('森之祈愿'))!;
+  expect(fourth.attributes['53']).toBeCloseTo(3200 + (3975.48 + 800) / 10, 3);
 });
 const misa = { gains: { 风: 1, 木: 1 }, choice: { member: 1, skill: '10700213', options: { 风: 1, 木: 1 } } };
 it('共用库存：米砂有不花、花风、花木三条互斥分支，必须留够主控轴', () => {

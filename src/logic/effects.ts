@@ -45,7 +45,7 @@ export interface EffectContext {
 }
 
 /** 把 EffectAmount 落成具体数值；缩放属性缺数据时返回 null。 */
-function resolveAmount(amount: EffectAmount, ctx: EffectContext): number | null {
+export function resolveAmount(amount: EffectAmount, ctx: Pick<EffectContext, 'sourceBase' | 'sourceTotal'>): number | null {
   if (typeof amount === 'number') return amount;
   const { base, cap, scale } = amount;
   const stat = ctx[scale.basis][scale.attribute];

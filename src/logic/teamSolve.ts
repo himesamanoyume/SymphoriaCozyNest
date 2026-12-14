@@ -21,7 +21,7 @@ import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribu
 import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./damageBatch";
 import { timelineCache } from '../combat/engine/timeline';
 import { axisFacts } from '../combat/engine/axisFacts';
-import { supportGrades } from '../combat/rules/support';
+import { scaleSupport, supportGrades } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
@@ -322,8 +322,8 @@ export function collectTeamContext(
     for (const cast of plans[mi]) {
       mergeMarks(cast.text, `${tag} · ${hs.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
     }
-    const supportHero = mi !== mainIndex && m.grade > 0 ? data.heroes.find(h => h.id === m.heroId) : undefined;
-    if (supportHero) {
+    const supportHero = mi !== mainIndex ? data.heroes.find(h => h.id === m.heroId) : undefined;
+    if (supportHero && m.grade > 0) {
       for (const bonus of supportGrades(supportHero, m.grade, plans[mi], memberLayers)) {
         const name = `${tag} · ${supportHero.name} · 定弦 ${bonus.grade} ${bonus.source.name}`;
         const detail = bonus.source.description;
@@ -367,9 +367,7 @@ export function collectTeamContext(
       const teamDesc = filterTriggerableText(desc, damageElementsOf(m.heroId));
       if (!teamDesc.trim()) continue;
       const attributes = { ...parseBuffText(teamDesc, opts, memberLayers).attributes };
-      if (s.id === '10700213' && payment && m.grade >= 4) {
-        for (const id of ['53', '55']) if (attributes[id]) attributes[id] += 1600;
-      }
+      if (s.id && supportHero && support) scaleSupport(s.id, attributes, supportHero, m.level, m.grade);
       if (s.id === '11200212' && m.grade >= 1 && attributes['1001']) attributes['1001'] = 1600;
       if (s.id === '19900112' && m.grade >= 4 && attributes['29']) attributes['29'] = 1500;
       if (Object.keys(attributes).length) {
