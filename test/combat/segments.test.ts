@@ -3,6 +3,24 @@ import { parseSkill } from '../../src/logic/skills';
 import { buildSegments, mergeSegments } from '../../src/logic/heroSegments';
 import { parseMarks } from '../../src/logic/team';
 import { bundle, heroes } from './fixtures/data';
+import { hitSequence } from '../../src/combat/formulas/hits';
+
+it('非连续命中序号不补虚构的中间击', () => {
+  expect(hitSequence('入场技 hit2/4~6')).toEqual([2, 4, 5, 6]);
+  expect(hitSequence('重击 hit2~4/6~8')).toEqual([2, 3, 4, 6, 7, 8]);
+  expect(hitSequence('hit1/1~3')).toBeUndefined();
+  expect(compile('10900221').rows.find(d => d.nativeElementId === 109002363)?.hits).toBe(4);
+});
+
+it('原生窗口与本级总倍率同时吻合，不按标签命中上限或重复形态计数', () => {
+  for (const level of [1, 6, 12]) for (const [skill, count] of [['11200112', 6], ['10300213', 25], ['10200101', 23], ['10200113', 12]] as const) {
+    const { text, rows } = compile(skill, level);
+    const children = rows.filter(r => r.block === text.damage[0].key);
+    expect(children.every(d => d.hitEvidence === 'windows'), `${skill}@${level}`).toBe(true);
+    expect(children.reduce((n, d) => n + d.hits, 0), `${skill}@${level}`).toBe(count);
+    expect(Math.abs(children.reduce((n, d) => n + d.hits * d.ratio, 0) - text.damage[0].ratio)).toBeLessThanOrEqual(0.501);
+  }
+});
 
 function compile(id: string, level = 12, grade = 0) {
   const heroId = id.slice(0, 6);

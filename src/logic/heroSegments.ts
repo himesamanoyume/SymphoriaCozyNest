@@ -12,6 +12,7 @@
  */
 import { dataUrl, fetchJSON } from "../data/client";
 import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
+import { hitSequence, verifiedHits } from '../combat/formulas/hits';
 import type { DamageComponent, DamageType, ParsedSkill } from "./skills";
 
 export interface LocalDamageData {
@@ -399,6 +400,9 @@ export function buildSegments(
         ratio: rule.ratio, baseRatio: rule.baseRatio, gradeBonusBp: rule.gradeBonusBp,
       };
     }
+    // 在旧索引已经确定后修正非连续命中；不能因为名称解析升级而让 v1 存档串段。
+    const sequence = hitSequence(data.names.elements[el][0]);
+    if (sequence) segment.hits = sequence.length;
     attacks.push(segment);
   }
   return scoreNames(attacks, parsed.description);
@@ -636,6 +640,19 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
     if (actionLocked) candidates = unused.filter((index) => children[index].nativeAction === locked);
     if (!candidates.length) candidates = byCategory;
     if (!candidates.length) return;
+    // 完整窗口优先于倍率反推。允许同一技能的末段使用不同动作名，但不混入其他子技能。
+    const owned = byCategory.filter(i => children[i].nativeSkillId === parsed.id);
+    for (const block of [candidates, owned]) {
+      const counts = verifiedHits(parsed, text, children, block);
+      if (!counts) continue;
+      block.forEach((index, i) => {
+        children[index].hits = counts[i];
+        children[index].hitEvidence = 'windows';
+        used.add(index);
+      });
+      groups.set(row, block);
+      return;
+    }
     let subset = bestSubset(children, candidates, text.ratio);
     // 同名动作凑不出合计时，允许跨动作按整类再试一次（星携技 273% = 入场 210% + 极限反击 63%）。
     if (!subset.length && actionLocked && byCategory.length > candidates.length) {
@@ -667,7 +684,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], attrs: E
     if (rowChildren) {
       // 单段单倍率时，用正文合计反推命中次数（闪击 113% = 37.8% ×3）；多段不猜。
       const hits = rowChildren.map((index) => children[index].hits);
-      const scaled = scaleSingle(children, rowChildren, text.ratio);
+      const scaled = children[rowChildren[0]].hitEvidence ? null : scaleSingle(children, rowChildren, text.ratio);
       if (scaled) hits[0] = scaled;
       out.push({ ...text, reference: true });
       // 倍率基准跟着正文行（防御力/生命值上限），元素表只给倍率。

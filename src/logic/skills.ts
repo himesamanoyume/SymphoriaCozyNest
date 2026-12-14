@@ -37,6 +37,7 @@ export interface DamageComponent {
   nativeAction?: string;
   nativeSkillId?: string;
   nativeElementId?: number;
+  hitEvidence?: 'windows' | 'label' | 'ratio';
   formula?: { id: number; rows: number[]; ratio: number; baseRatio: number; gradeBonusBp: number };
 }
 
