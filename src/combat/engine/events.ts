@@ -1,0 +1,166 @@
+export type Verdict = 'yes' | 'no' | 'unknown';
+export interface Event {
+  kind: 'enter' | 'cast' | 'hit' | 'spend' | 'gain' | 'heal' | 'break' | 'dodge' | 'hurt';
+  actor: string;
+  target?: string;
+  action?: string;
+  element?: string;
+  damageType?: string;
+  cast?: number;
+  hit?: number;
+  count?: number;
+  time?: number;
+}
+export type Query = Partial<Pick<Event, 'kind' | 'actor' | 'target' | 'element' | 'action' | 'damageType'>>;
+export type Condition =
+  | { all: Condition[] } | { any: Condition[] } | { not: Condition }
+  | { status: string; atLeast: number }
+  | { previous: Query; within?: number }
+  | { event: Query };
+export interface Trigger {
+  id: string;
+  on: Query;
+  when?: Condition;
+  limit?: { oncePer?: 'cast' | 'hit' | 'target'; maximum?: number; cooldown?: number };
+  actions: Action[];
+}
+export interface Stack {
+  id: string;
+  max: number;
+  mode: 'add' | 'refresh' | 'replace' | 'strongest';
+  seconds?: number;
+  independent?: boolean;
+}
+export type Action =
+  | { grant: Stack; amount: number | 'event' }
+  | { remove: string }
+  | { emit: Query & Pick<Event, 'kind'> };
+export interface Trace {
+  event: Event;
+  rule: string;
+  verdict: Verdict;
+  reason?: string;
+}
+interface Instance { amount: number; end?: number }
+interface LimitState { count: number; keys: Set<string>; last?: number }
+const matches = (event: Event, query: Query) =>
+  (query.kind === undefined || event.kind === query.kind) &&
+  (query.actor === undefined || event.actor === query.actor) &&
+  (query.target === undefined || event.target === query.target) &&
+  (query.element === undefined || event.element === query.element) &&
+  (query.action === undefined || event.action === query.action) &&
+  (query.damageType === undefined || event.damageType === query.damageType);
+
+/** 每次模拟单独实例化。规则和事件可序列化；没有时间戳只保证先后，不捏造秒数。 */
+export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) => void) {
+  const states = new Map<string, Instance[]>();
+  const limits = new Map<string, LimitState>();
+  const history: Event[] = [];
+  const uncertain = new Set<string>();
+  const byKind = new Map<Event['kind'], Trigger[]>();
+  let lastTime: number | undefined;
+  let revision = 0;
+  for (const rule of rules) {
+    if (limits.has(rule.id)) throw Error(`重复规则 ${rule.id}`);
+    limits.set(rule.id, { count: 0, keys: new Set() });
+    if (!rule.on.kind) throw Error(`缺少触发事件 ${rule.id}`);
+    const list = byKind.get(rule.on.kind) ?? [];
+    list.push(rule);
+    byKind.set(rule.on.kind, list);
+  }
+  const stacks = (id: string) => states.get(id)?.reduce((n, s) => n + s.amount, 0) ?? 0;
+  function test(condition: Condition, event: Event): Verdict {
+    if ('all' in condition || 'any' in condition) {
+      const all = 'all' in condition;
+      const parts = all ? condition.all : condition.any;
+      let result: Verdict = all ? 'yes' : 'no';
+      for (const part of parts) {
+        const value = test(part, event);
+        if (value === (all ? 'no' : 'yes')) return value;
+        if (value === 'unknown') result = value;
+      }
+      return result;
+    }
+    if ('not' in condition) {
+      const value = test(condition.not, event);
+      return value === 'unknown' ? value : value === 'yes' ? 'no' : 'yes';
+    }
+    if ('status' in condition) return stacks(condition.status) >= condition.atLeast ? 'yes' : 'no';
+    if ('event' in condition) return matches(event, condition.event) ? 'yes' : 'no';
+    for (let i = history.length - 1; i >= 0; i--) {
+      const prior = history[i];
+      if (!matches(prior, condition.previous)) continue;
+      if (condition.within === undefined) return 'yes';
+      if (event.time === undefined || prior.time === undefined) return 'unknown';
+      return event.time - prior.time <= condition.within ? 'yes' : 'no';
+    }
+    return 'no';
+  }
+  function grant(def: Stack, amount: number, time?: number) {
+    const current = stacks(def.id);
+    const end = def.seconds !== undefined && time !== undefined ? time + def.seconds : undefined;
+    if (def.seconds !== undefined && time === undefined) uncertain.add(def.id);
+    if (def.independent && def.mode === 'add') {
+      const list = [...(states.get(def.id) ?? []), { amount: Math.min(def.max, amount), end }];
+      let excess = current + Math.min(def.max, amount) - def.max;
+      while (excess > 0) {
+        const first = list[0];
+        if (first.amount > excess) { list[0] = { ...first, amount: first.amount - excess }; break; }
+        excess -= first.amount;
+        list.shift();
+      }
+      states.set(def.id, list);
+    } else {
+      const next = def.mode === 'add' ? current + amount : def.mode === 'strongest' ? Math.max(amount, current)
+        : def.mode === 'refresh' ? current || amount : amount;
+      states.set(def.id, [{ amount: Math.min(def.max, next), end }]);
+    }
+    if (stacks(def.id) !== current) revision++;
+  }
+  function dispatch(input: Event) {
+    const queue = [input];
+    for (let i = 0; i < queue.length; i++) {
+      if (i >= 256) throw Error(`派生事件循环：${input.actor}/${input.kind}`);
+      const event = queue[i];
+      if (event.time !== undefined) {
+        if (lastTime !== undefined && event.time < lastTime) throw Error('事件时间倒退');
+        lastTime = event.time;
+        for (const [id, list] of states) {
+          const active = list.filter(s => s.end === undefined || s.end > event.time!);
+          if (active.length !== list.length) { states.set(id, active); revision++; }
+        }
+      }
+      for (const rule of byKind.get(event.kind) ?? []) {
+        if (!matches(event, rule.on)) continue;
+        const limit = rule.limit, state = limits.get(rule.id)!;
+        let verdict = rule.when ? test(rule.when, event) : 'yes';
+        let reason = verdict === 'yes' ? undefined : '前置条件';
+        let key: string | undefined;
+        if (limit && verdict === 'yes') {
+          const per = limit.oncePer;
+          if (per && event[per] === undefined) { verdict = 'unknown'; reason = '缺少事件标识'; }
+          else if (per) key = per === 'hit' ? `${event.cast}:${event.hit}` : String(event[per]);
+          if ((key && state.keys.has(key)) || state.count >= (limit.maximum ?? Infinity)) {
+            verdict = 'no'; reason = '次数限制';
+          } else if (limit.cooldown && state.count) {
+            if (state.last === undefined || event.time === undefined) { verdict = 'unknown'; reason = '缺少冷却时间依据'; }
+            else if (event.time - state.last < limit.cooldown) { verdict = 'no'; reason = '冷却中'; }
+          }
+        }
+        trace?.({ event, rule: rule.id, verdict, reason });
+        if (verdict === 'unknown') uncertain.add(rule.id);
+        if (verdict !== 'yes') continue;
+        if (key) state.keys.add(key);
+        state.count++;
+        state.last = event.time;
+        for (const action of rule.actions) {
+          if ('grant' in action) grant(action.grant, action.amount === 'event' ? event.count ?? 1 : action.amount, event.time);
+          else if ('remove' in action) { if (states.delete(action.remove)) revision++; }
+          else queue.push({ ...event, ...action.emit });
+        }
+      }
+      history.push(event);
+    }
+  }
+  return { dispatch, stacks, test, uncertain, get revision() { return revision; } };
+}
