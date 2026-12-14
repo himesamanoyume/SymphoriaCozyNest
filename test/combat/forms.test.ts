@@ -162,6 +162,25 @@ it('星临者同库存不同到账历史不能复用；星鸣首击、星决末�
   expect(result.axisResult.rows.at(-1)?.damage).toBe(0);
 });
 
+it('夏儿逐级核对投枪增量，一定弦只追加一次连击，二定弦同样作用于替换和追加段', () => {
+  for (let lv = 1; lv <= 12; lv++) for (const grade of [0, 1, 2]) {
+    const skills = compileSkills('109002', heroes['109002'], { '10900201': lv }, bundle, grade);
+    const axis = skills.flatMap(s => s.damage).filter(d => d.nativeElementId === 109002045 || d.block === '10900201:3')
+      .sort((a, b) => Number(b.nativeElementId === 109002045) - Number(a.nativeElementId === 109002045))
+      .map(component => ({ component, consume: {}, produce: {} }));
+    const run = (inventory: Record<string, number>) => mainLedger(axis, inventory, '109002', grade);
+    const normal = run({ 光: 1, 水: 1 }), plus = run({ 水: 2 });
+    const scale = (1 + (lv - 1) / 10) * (grade >= 2 ? 1.15 : 1);
+    const sum = (result: typeof normal) => result.rows.slice(1).reduce((n, r) => n + r.component.ratio * r.component.hits, 0);
+    expect(sum(normal)).toBeCloseTo((350 + (grade ? 200 : 0)) * scale);
+    expect(sum(plus) - sum(normal)).toBeCloseTo(300 * scale);
+    expect(plus.rows[3].component.nativeElementId).toBe(109002439);
+    expect(plus.rows.filter(r => r.derived).map(r => r.component.hits)).toEqual(grade ? [4, 1] : []);
+    expect(plus.paid).toEqual({});
+    expect(run({ 光: 2 }).rows[3].component.type).toBe('normal');
+  }
+});
+
 it('夏儿星鸣末段后加攻，勇毅消耗一次，不因投枪分组或目标数重复恢复', () => {
   const { run, group, row } = setup('109002', 4);
   const echo = group('12:0'), spear = group('01:3');

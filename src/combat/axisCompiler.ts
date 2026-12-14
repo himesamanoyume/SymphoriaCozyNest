@@ -3,6 +3,7 @@ import { compileSummons } from './formulas/summons';
 import { compileHealing } from './formulas/healing';
 import { compileMaple } from './rules/maple';
 import { compileBalance } from './rules/balance';
+import { compileCourage } from './rules/courage';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
 import { parseSkill, type DamageComponent, type ParsedSkill } from '../logic/skills';
 import { directMarks } from '../logic/team';
@@ -31,6 +32,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       const segments = buildSegments(heroId, skill.id, rec.level, parsed, bundle, hero.name, grade);
       const damage = mergeSegments(parsed, segments, bundle, grade);
       if (heroId === '101008' && bundle.formulas) compileBalance(parsed, damage);
+      if (skill.id === '10900201' && bundle.formulas) compileCourage(parsed, damage, bundle.formulas, grade);
       // 旧版允许直接添加并列的引爆分支、未定档的蓄力散段。保留原键和公式，但不再作为额外攻击推荐。
       const legacy = damage.filter(d => !d.block && d.native && (
         d.nativeElementId === 107003424 || d.nativeSkillId === '11100105'

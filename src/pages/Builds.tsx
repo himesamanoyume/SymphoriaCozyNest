@@ -1054,6 +1054,7 @@ export default function Builds() {
                   ...energy.uncertain.map(note => `待确认：${note}`),
                 ].join('\n')}>主控星决蓄能</Term>：施放 {energy.casts} 次，消耗 {energy.cost} 点，已知恢复 {energy.knownRecovery} 点。印记满足不代表蓄能充足。</p>
               )}
+              {mainHeroId === '109002' && <p className="muted">夏儿投枪按勇毅未过期、星鸣或星决后8秒内施放估算；满足持印条件时只替换引爆段。一定弦按普攻等级对应的连击轨道计算。</p>}
               {mainHeroId === '101008' && <p className="muted">佩佩按施放时持有的地、光印记判断引爆，替换对应地伤，不重复追加。星决第一段缺少完整次数依据，暂只计一次。</p>}
               {mainHeroId === '199008' && <p className="muted">喵喵连击按持续期间每次本体命中追加真伤估算，法阵保留十跳。二定弦攻击加成按基础攻击的8%估算，爆炸只计首次四个接触窗。</p>}
               {mainHeroId === '109001' && <p className="muted">末音的「最终超限伤害」暂与普通超限增伤相加，是否独立相乘待核。璀璨按触发后未过期估算，六定弦强度在星决施放时清空。</p>}

@@ -13,7 +13,7 @@ export interface ActionSignal {
 export interface HeroAction {
   row: AxisEntry;
   parent: number;
-  derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '连击爆炸' | '满蓄力超限';
+  derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '连击爆炸' | '满蓄力超限' | '投枪连击';
   blocked?: string;
   windGained?: boolean;
   /** 本体完成后的无条件产出，后接可选消费时仍然生效。 */

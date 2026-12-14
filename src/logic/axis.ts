@@ -342,7 +342,11 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   const rows = [];
   for (let step = 0; step < actions.length; step++) {
     const action = actions[step];
+    const follow = action.row.component.followHits;
     form?.before(action, available);
+    if (follow && !action.blocked) actions.splice(step + 1, 0, ...follow.map(component => ({
+      parent: action.parent, derived: '投枪连击' as const, row: { component, hits: action.row.hits, consume: {}, produce: {} },
+    })));
     const { row: entry, parent, derived, windGained, blocked } = action;
     let component = entry.component;
     const { mark, markParent } = component;

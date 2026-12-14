@@ -123,8 +123,9 @@ const bond: RuleFactory = (grade, casts) => {
 
 const courage: RuleFactory = (_, casts) => {
   const license = permission();
+  let enhanced = false;
   return {
-    before(action) {
+    before(action, inventory) {
       const d = action.row.component, kind = actionOf(d), step = casts[action.parent];
       if (d.mark || d.markParent || d.secondary || step.summon) return;
       if (step.start && (kind === '星鸣技' || kind === '星决技')) {
@@ -132,9 +133,17 @@ const courage: RuleFactory = (_, casts) => {
         action.signal = { kind: 'courage', afterHit: 0 };
         action.note = '获得勇毅；可施放一次重击第二型。';
       }
+      if (d.nativeSkillId === '10900241' && d.nativeElementId !== 109002096 && !d.block) {
+        action.blocked = '旧投枪形态不能作为额外一击，按勇毅和定弦自动选择';
+        return;
+      }
       if ((d.block ?? d.key) === '10900201:3') {
-        if (!license.spend(step)) action.blocked = '未确认勇毅来源，或已用于此前的投枪';
-        else if (step.start) action.note = '消耗勇毅，按未确认额外强化的基础投枪计算。';
+        if (!license.spend(step)) { action.blocked = '未确认勇毅来源，或已用于此前的投枪'; return; }
+        if (step.start) {
+          enhanced = (inventory['水'] ?? 0) >= 2 || (inventory['光'] ?? 0) >= 2;
+          action.note = `消耗勇毅，按8秒内施放${enhanced ? '强化' : '基础'}投枪估算。`;
+        }
+        if (enhanced && d.chargedVariant) action.row = { ...action.row, component: d.chargedVariant };
       }
     },
   };

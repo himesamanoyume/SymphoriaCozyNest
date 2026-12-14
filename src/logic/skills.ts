@@ -54,8 +54,9 @@ export interface DamageComponent {
   combo?: { hit: DamageComponent; burst?: DamageComponent };
   /** 命中即消费的附加段；与「可消耗」不同。 */
   mandatoryMark?: DamageComponent;
-  /** 佩佩持印变体仅替代对应地伤，不额外触发一次命中。 */
+  /** 佩佩和夏儿持印时替换对应伤害，不重复命中。 */
   chargedVariant?: DamageComponent;
+  followHits?: DamageComponent[];
   /** 元素行改挂正文键后仍可读取旧版 seg 键，不额外创建可选行。 */
   legacyKey?: string;
   hitEvidence?: 'windows' | 'contacts' | 'label' | 'ratio' | 'description';
