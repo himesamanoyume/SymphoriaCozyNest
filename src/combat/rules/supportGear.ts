@@ -52,7 +52,8 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         }
         continue;
       }
-      const action = casts[member].find(c => c.id === step.skill);
+      const action = casts[member].find(c => c.id === step.skill && (step.extension !== 'enhanceEcho' || c.kind === '重击')
+        && (step.extension !== 'basicChain' || c.kind === '普攻'));
       if (!action) continue;
       const skill = step.skill;
       const target = action.kind === '星携技' ? (action.text.includes('离场时触发') ? 'leave' : 'enter') : undefined;
@@ -63,6 +64,9 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
           battle.dispatch({ ...event, skill, kind: 'heal', target: actor });
         }
         if (skill === '10800513') battle.dispatch({ ...event, kind: 'shield', target: actor });
+        if (step.extension === 'electricCharge') for (let shot = 0; shot < 3; shot++) {
+          battle.dispatch({ ...event, kind: 'hit', damageType: 'normal', element: '雷' });
+        }
         // 兰香子的星鸣本体与星决本体；木棺、勇气之灵的伤害不算携带者直接命中。
         if (skill === '10101412' || skill === '10101413') battle.dispatch({ ...event, kind: 'hit',
           damageType: 'normal', element: skill === '10101412' ? '冰' : '暗' });

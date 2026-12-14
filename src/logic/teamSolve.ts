@@ -309,7 +309,7 @@ export function collectTeamContext(
     for (const [element, value] of Object.entries(m.vulnerabilityElement ?? {})) {
       mods.vulnerabilityElement ??= {};
       mods.vulnerabilityElement[element] = (mods.vulnerabilityElement[element] || 0) + value;
-      modEntries.push({ label, kind: "vulnerability", element, value, detail });
+      modEntries.push({ ...origin, label, kind: "vulnerability", element, value, detail });
     }
   };
   const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>, skillLevel?: number, fromMainSkill = false) => {
@@ -364,6 +364,26 @@ export function collectTeamContext(
         const count = casts.filter(c => c.id === '19900812').length;
         granted('19900861', '喵呜斗志', { 55: 600 * count, 59: 600 * count }, '星决后已有喵喵连击，按实际施放的星鸣段数各叠一次。', count);
         if (count > 1) granted('19900812', '闪亮旋风 · 第二段', { 21: 500 }, '额外施放第二段，全队伤害提高5%。');
+      }
+      if (m.heroId === '108002' && from('10800201') >= 0) {
+        const skill = hs.skills.find(s => s.id === '10800201');
+        const text = skill && selectedSkillLevel(skill, levels)?.description;
+        const reduction = Number(/降低敌方防御力([\d.]+)%/.exec(text ?? '')?.[1]);
+        if (Number.isFinite(reduction)) mergeMods({ defenseReduction: reduction }, `${tag} · 璐璐卡 · 流水之灵`, text!,
+          { member: mi, sourceId: '10800201' });
+      }
+      if (m.heroId === '108003' && from('10800301') >= 0) {
+        mergeMods({ vulnerabilityElement: { 雷: 18 } }, `${tag} · 米蒂 · 追猎`, '消耗蓄电的满蓄力按三箭全中估算，雷易伤至多3层。',
+          { member: mi, sourceId: '10800301', stacks: 3 });
+        if (m.grade >= 4 && casts.slice(from('10800313') + 1).some(c => c.id === '10800301')) {
+          granted('10800313', '星决后蓄力', { 1229: 1500 }, '四定弦：星决后的下一次蓄力重击已施放。');
+        }
+      }
+      if (m.heroId === '101007' && from('10100701') >= 0) {
+        granted('10100761', '连珠拳！', { 127: m.grade >= 1 ? 1200 : 600 }, '普攻第四段进入一次，不重复刷层。', m.grade >= 1 ? 2 : 1);
+        granted('10100712', '强化蛟龙戏珠', { 52: m.grade >= 2 ? 1800 : 1000, 54: m.grade >= 2 ? 1800 : 1000 }, '派生重击后强化星鸣，二定弦额外提高8%。');
+        if (m.grade >= 4) mergeMods({ vulnerabilityElement: { 地: 2, 火: 2 } }, `${tag} · 芃芃 · 第四段命中`, '按首次命中估算，未假定持续连按。',
+          { member: mi, sourceId: '10100701' });
       }
       if (m.heroId === '199003' && from('19900301') >= 0) {
         granted('19900361', '铛铛铛', { 1001: 1500 }, '第三段蓄力重击命中，全队攻击力提高15%，重复命中只刷新。');
@@ -946,10 +966,12 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
     if (!soulData) return [];
     return Object.keys(soulData.items).map((id) => soulChoiceOf(id));
   };
-  // 只按职业筛选队友特殊效果；印记与战斗条件必须在完整队伍中评估。
+  // 只按职业筛选不提供来源面板收益的队友特殊效果；印记与战斗条件在完整队伍中评估。
   const supportSoulsFor = (h: HeroData): (SoulChoice | null)[] => {
     if (!soulData) return [null];
-    const choices = soulOptionsFor(h).filter(c => soulProfessionMatches(soulData.items[c.id], PROF[h.profession]));
+    // 卡塔露离场加攻读取常驻防御；异职业也保留灵子数值。六定弦改读基础防御，不受装备影响。
+    const sharesDefense = axis && h.id === '108005' && gradeOf(h.id) < 6;
+    const choices = soulOptionsFor(h).filter(c => sharesDefense || soulProfessionMatches(soulData.items[c.id], PROF[h.profession]));
     return [...choices, null];
   };
   const actionScore = (damage: (d: DamageComponent) => number, marks?: Record<string, number>) =>
@@ -1415,7 +1437,22 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
         });
         trials.push(trial);
       }
-      const best = (await bestSupportTeam(unique(trials)))!;
+      let best = (await bestSupportTeam(unique(trials)))!;
+      // 不屈者六定弦前读取常驻面板。词条等级跨部位相加，不能只按套装名或装备稀有度比较。
+      for (const slot of slots) {
+        const source = best[slot];
+        if (source.heroId !== '108005' || source.grade >= 6) continue;
+        const carrier = data.heroes.find(h => h.id === source.heroId)!;
+        for (let pos = 0; pos < 5; pos++) {
+          const options = candidates(data, pos + 1, carrier, onlyMatched).map(eq => {
+            const trial = [...best], equipment = [...best[slot].equipment];
+            equipment[pos] = maxChoice(eq);
+            trial[slot] = { ...best[slot], equipment };
+            return trial;
+          });
+          best = (await bestSupportTeam(unique([best, ...options])))!;
+        }
+      }
       finalists.push(best, reverseSupports(best, mainIndex));
     }
     await tryTeams(unique(finalists));

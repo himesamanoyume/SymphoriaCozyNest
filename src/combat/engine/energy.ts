@@ -79,6 +79,8 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     const source = heroSkills[actor.heroId]?.skills.find(s => s.id === skill);
     if (source?.kind === '星决技') a.ultimate(0, skill, selectedSkillLevel(source, skillSelections?.[actor.heroId])?.energyCost);
     // 先付本次施放费用，再处理本体和可选操作。自己回能不能抵扣其他成员的星决。
+    if (step.extension === 'enhanceEcho') party(0, skill, 2, '芃芃派生重击');
+    if (step.extension === 'electricCharge' && actor.grade >= 1) a.record(0, skill, 6, '蓄电满蓄力三箭全中估算');
     if (skill === '10700312') a.record(0, skill, 5, '星鸣全中估算');
     if (['10800121', '10800112', '10800113'].includes(skill)) a.record(0, skill, 3, '获得炽腾');
     if (skill === '19900112' && actor.grade >= 1) a.record(0, skill, 9, '星鸣九击全中估算');

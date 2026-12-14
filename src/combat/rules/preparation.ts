@@ -71,6 +71,21 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy): 
     routes.push([...prefix, ult, before, ...tail], [...prefix, ult, before,
       { cast: { member, skill, extension: 'mapleFollow' }, gains: { 光: 1 } }, ...tail]);
   }
+  if (skill === '10800212' && ult.cast?.skill === '10800213') {
+    // 星鸣后接一次二段蓄力，水在星决付款前到账，勇气之灵的冰仍在其后。
+    routes.push([...prefix, before, { cast: { member, skill: '10800201', extension: 'waterCharge' }, gains: { 水: 1 } }, ult, ...tail]);
+  }
+  if (skill === '10800312' && ult.cast?.skill === '10800313') {
+    const shot: SupportAction = { cast: { member, skill: '10800301', extension: 'electricCharge' }, gains: { 雷: 1 } };
+    routes.push([...prefix, before, ult, shot, ...tail], [...prefix, before, shot, ult, ...tail],
+      [...prefix, before, shot, ult, shot, ...tail]);
+  }
+  if (skill === '10100712' && ult.cast?.skill === '10100713') {
+    // 一轮四段普攻，不自动循环第四段。星鸣产地按强化后共两枚估算，不与普通版相加。
+    routes.push([...prefix, { cast: { member, skill: '10100701', extension: 'basicChain' }, gains: {} },
+      { cast: { member, skill: '10100701', extension: 'enhanceEcho' }, gains: {} },
+      { ...before, gains: { 地: 2 } }, ult, ...tail]);
+  }
   if (skill === '19900312' && ult.cast?.skill === '19900313') {
     // 诺诺星鸣与星决各有一个派生窗口。命中必付一地，不能无印记刷被动。
     const charged: SupportAction = { cast: { member, skill: '19900301', extension: 'charged' }, gains: {},
@@ -84,11 +99,20 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy): 
 /** 按获选步骤重建来源，避免面板、准备套装与印记账各自猜一个施放顺序。 */
 export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): PlannedCast[] {
   if (!steps?.some(s => s.extension || s.copy || s.skill === '10800512' || s.skill === '19900812')) return base;
-  return steps.flatMap<PlannedCast>(step => {
+  return steps.flatMap<PlannedCast>((step, index) => {
+    if (step.extension === 'basicChain') return [{ id: step.skill, kind: '普攻', title: '芃式截拳 · 四段', times: 4,
+      text: '施放四段普攻，第四段命中后长按派生重击。', produces: {} }];
+    if (step.extension === 'enhanceEcho') return [{ id: step.skill, kind: '重击', title: '芃式截拳 · 派生重击', times: 1,
+      text: '长按派生重击，强化下一次星鸣，全队恢复2点星决蓄能。', produces: {} }];
+    if (step.extension === 'waterCharge') return [{ id: step.skill, kind: '重击', title: '涟漪之舞 · 二段蓄力', times: 1,
+      text: '二段蓄力命中，获得1枚水印记，赋予流水之灵。', produces: { 水: 1 } }];
+    if (step.extension === 'electricCharge') return [{ id: step.skill, kind: '重击', title: '破空箭 · 满蓄力', times: 1,
+      text: '消耗蓄电，获得1枚雷印记，按三箭全中赋予3层追猎。', produces: { 雷: 1 } }];
     if (step.extension === 'charged') return [{ id: step.skill, kind: '重击', title: '咻咻嘿咻 · 第三段蓄力', times: 1,
       text: '施放重击第三段蓄力，命中消耗1枚地印记，造成1次超限伤害。', produces: {} }];
     const found = base.find(c => c.id === step.skill);
     if (!found) return [];
+    if (steps[index - 1]?.extension === 'enhanceEcho' && step.skill === '10100712') return [{ ...found, produces: { 地: 2 } }];
     if (step.copy) return [{ ...found, produces: step.gained }];
     if (step.extension === 'mapleFollow') return [{ ...found, title: `${found.title} · 第二段`, times: 1,
       produces: { 光: 1 }, text: '星鸣技第二段攻击，全队伤害提高5%，获得1枚光印记。' }];
@@ -124,6 +148,9 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.skill === '10800522') notes.push('卡塔露离场时按星决护盾仍存在估算。');
     if (step.skill === '19900812' && previous?.skill === '19900813') notes.push('枫糖先星决获得喵喵连击，再施放星鸣第一段。');
     if (step.extension === 'mapleFollow') notes.push('枫糖在10秒内接星鸣第二段。');
+    if (step.extension === 'waterCharge') notes.push('璐璐卡星鸣后接二段蓄力，命中获得水印记并减防。');
+    if (step.extension === 'electricCharge') notes.push(`米蒂${previous?.skill === '10800312' ? '星鸣' : '星决'}后满蓄力，按三箭全中估算。`);
+    if (step.extension === 'enhanceEcho') notes.push('芃芃普攻至第四段后长按派生重击，再施放强化星鸣。');
     if (step.extension === 'charged') notes.push(`诺诺${previous?.skill === '19900312' ? '星鸣' : '星决'}后接第三段蓄力重击。`);
     for (const seed of step.seeds ?? []) if (seed.picked) {
       const source = step.skill === '10700212' ? '星鸣命中' : '星决施放';

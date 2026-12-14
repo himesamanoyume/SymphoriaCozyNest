@@ -48,12 +48,12 @@ it('主控在中间时两侧整套换位，米砂和法兰塔同条件重新评�
   expect(out.solutions[0].team).toEqual(out.team);
 });
 
-it('小规模无配装问题与独立枚举一致，返回第一名就是实际应用方案', async () => {
+it.each([false, true])('小规模无配装问题与独立枚举一致，第一名即实际应用方案（额外行动 %s）', async alternate => {
   const roster = data.heroes.filter(h => ['107001', '107002', '111001', '101014', '108002'].includes(h.id));
   const hero = roster.find(h => h.id === corrected.heroId)!;
   const limited = { ...data, equipment: [], heroes: roster };
   const axis = entries(corrected);
-  const out = await solveTeam({ data: limited, hero, heroSkills: heroes, mainIndex: 0, level: 100, grade: 0,
+  const out = await solveTeam({ data: limited, hero, heroSkills: heroes, mainIndex: 0, level: 100, grade: 0, preparation: { alternate },
     target: DEFAULT_TARGET, component: axis[0].component, axis, petMap: {}, onlyMatched: false, backend: 'cpu', passes: 1 });
   const expected = [];
   for (const a of roster) for (const b of roster) {
@@ -61,8 +61,9 @@ it('小规模无配装问题与独立枚举一致，返回第一名就是实际�
     const team = [hero, a, b].map(h => ({ heroId: h.id, equipment: [], level: 100, grade: 0, pet: null }));
     // 风木全部留给主控。兰香子在璐璐卡之前时，璐璐卡还能用兰香子的冰印记换全队暴击率；
     // 反过来则不能借用自己星决之后召唤物才发放的冰印记。
-    const payments = a.id === '101014' && b.id === '108002'
-      ? [{ member: 2, skill: '10800213', element: '冰', count: 1 }] : [];
+    const water = team.findIndex(m => m.heroId === '108002');
+    const payments = alternate && water > 0 ? [{ member: water, skill: '10800213', element: '水', count: 1 }]
+      : a.id === '101014' && b.id === '108002' ? [{ member: 2, skill: '10800213', element: '冰', count: 1 }] : [];
     // 参照队伍显式列出星鸣后的操作，独立于求解器的派生和分支剪枝。
     const steps = team.flatMap<SupportStep>(({ heroId }, member) => {
       const step = { member, before: {}, gained: {}, paid: [], later: {} };
@@ -73,6 +74,10 @@ it('小规模无配装问题与独立枚举一致，返回第一名就是实际�
       if (heroId === '111001') return [
         { ...step, skill: '11100121' }, { ...step, skill: '11100112', gained: { 风: 2 } },
         ...[1, 2, 3].map(chase => ({ ...step, skill: '11100101', chase })), { ...step, skill: '11100113' },
+      ];
+      if (heroId === '108002' && alternate) return [
+        { ...step, skill: '10800212' }, { ...step, skill: '10800201', extension: 'waterCharge', gained: { 水: 1 } },
+        { ...step, skill: '10800213', paid: payments, later: { 冰: 1 } }, { ...step, skill: '10800222' },
       ];
       if (heroId === '101014') return [
         { ...step, skill: '10101412', gained: { 冰: 1 } }, { ...step, skill: '10101413', gained: { 暗: 2 } },

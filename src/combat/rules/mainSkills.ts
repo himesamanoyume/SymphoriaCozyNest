@@ -139,6 +139,7 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
           grant({ kind: 'break' }, { attributes: { 21: 2000 } });
         }
         break;
+      case '10800201': grant({ kind: 'waterSpirit' }, { defenseReduction: pct(/降低敌方防御力([\d.]+)%/) }, 24); break;
       case '10800212': {
         const attributes = { 7: 1000 };
         scaleSupport(id, attributes, hero, level, grade);

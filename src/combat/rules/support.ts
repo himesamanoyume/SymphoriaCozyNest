@@ -64,7 +64,7 @@ export function gradedCasts(plan: PlannedCast[], grade: number): PlannedCast[] {
   });
 }
 
-/** 默认准备不包含普攻、派生重击和可选的第二段星鸣。条件消耗仅解锁本次技能的条款。 */
+/** 额外操作的实际增益由选中路线单独结算。不能从默认技能正文预付，条件消耗仅解锁本次技能。 */
 export function supportSkillText(id: string, text: string, paid: boolean, casts: readonly PlannedCast[]) {
   if (['10100361', '10100761', '19900361', '19900861', '10800522'].includes(id)) return '';
   if (id === '10800512' && !paid) return '';
