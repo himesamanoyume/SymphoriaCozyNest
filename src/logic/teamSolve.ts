@@ -835,16 +835,36 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
   const timelineWithPet = timelineCache({ ...battleState, petCast: true });
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
   const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections);
+  // 只在本次求解内复用；主控装备的自身数值仍逐候选计算。只有团队效果未迁移的套装
+  // 需要在上下文键里包含件数。按引用区分队友、灵子、奇波培养方案和资源分支。
+  const mainElements = heroDamageElements(heroSkills[hero.id]);
+  const contextCache = new Map<string, TeamContext>();
+  const refIds = new WeakMap<object, number>();
+  let sequence = 0;
+  const refId = (obj?: object | null) => {
+    if (!obj) return 0;
+    if (!refIds.has(obj)) refIds.set(obj, ++sequence);
+    return refIds.get(obj)!;
+  };
+  const teamSetIds = new Set(data.equipment.filter(eq => eq.set?.effects.some(effect =>
+    !AXIS_SETS.has(effect.id) && /受治疗角色|友方|队伍|全队|全体|主控|搭档|出击角色/.test(effect.description))).map(eq => eq.id));
   const prepareEval = (t: TeamMemberState[], support?: SupportPlan): EvalPlan => {
-    const ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, mainLayers, battleState, support);
     const m = t[mainIndex];
+    const cacheKey = axis ? [refId(support), m.pet, refId(m.petBuild), refId(m.soul),
+      ...slots.map(i => refId(t[i])), ...m.equipment.filter(e => e && teamSetIds.has(e.id)).map(e => e!.id)].join('|') : '';
+    let ctx = contextCache.get(cacheKey);
+    if (!ctx) {
+      ctx = collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData, input.skillSelections, mainLayers, battleState, support);
+      if (contextCache.size >= 256) contextCache.clear();
+      if (axis) contextCache.set(cacheKey, ctx);
+    }
     const stats = computeStats(
       data,
       hero,
       { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul },
       mainBuffs ? [...ctx.bundles, ...mainBuffs.bundles] : ctx.bundles,
       input.soulData,
-      heroDamageElements(heroSkills[m.heroId]),
+      mainElements,
       { ...mainLayers, ...battleState, eventAxis: !!axis },
     );
     const mods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), mainBuffs?.mods);
