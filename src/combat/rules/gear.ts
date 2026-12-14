@@ -38,6 +38,8 @@ export const criticalRules: Record<string, { maximum: number; attrs: string[]; a
   '1901050': { maximum: 3, attrs: ['21'] },
 };
 const timed: Record<string, TimedBonus[]> = {
+  // 仅接受可证实的完整秒。v1 输出轴不带时间戳，不能按行、击数或满层代替。
+  '1901100': [{ on: { kind: 'second' }, attribute: '1001', max: 5 }],
   '1900480': [castBonus('重击', '222', 10)],
   '1900120': [{ on: [spend('水', '重击'), spend('木', '重击')], attribute: '222', seconds: 12 }],
   '1900530': [{ ...castBonus('星鸣技', '1001', 12), when: held('地') }],
@@ -73,7 +75,7 @@ const timed: Record<string, TimedBonus[]> = {
   '1900250': [{ on: hit('普攻'), attribute: '52', seconds: 5, max: 5 }],
   '1900740': [{ on: { kind: 'shield', target: 'main' }, attribute: '1001', seconds: 20 }],
   '1900140': [{ on: { kind: 'heal', target: 'main', action: '星决技' }, attribute: '1001', seconds: 20 }],
-  '1900790': MARK_ELEMENTS.map(element => ({ on: gain(element), attribute: '1001', seconds: 24 })),
+  '1900790': MARK_ELEMENTS.map(element => ({ on: [gain(element), { ...gain(element), actor: 'party' }], attribute: '1001', seconds: 24 })),
   '1900760': [{ on: [cast('星鸣技'), { kind: 'petCast' }], attribute: '52', seconds: 8 }],
   '1900960': [castBonus('星鸣技', '1001', 15, 2)],
   '1901140': [{ on: { kind: 'hurt' }, attribute: '1003', seconds: 8 }, { on: { kind: 'hurt' }, attribute: '24', slot: 1, seconds: 8 }],

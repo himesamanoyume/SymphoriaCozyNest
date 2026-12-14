@@ -23,7 +23,8 @@ import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import { DamageBatcher, type DamageBatchReport, type DamageRequest } from "./damageBatch";
 import { timelineCache } from '../combat/engine/timeline';
-import { AXIS_SETS, AXIS_SOULS } from '../combat/rules/axisEffects';
+import { AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
+import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
 import { axisFacts } from '../combat/engine/axisFacts';
 import { scaleSupport, supportGrades } from '../combat/rules/support';
 import { reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
@@ -91,6 +92,7 @@ export interface TeamContext {
   marks: Record<string, number>;
   markSources: MarkSource[];
   support?: SupportPlan;
+  preparedGear?: PreparedGear;
 }
 
 /**
@@ -245,6 +247,7 @@ export function collectTeamContext(
 
   const castsFor = support ? supportCasts : teammateCasts;
   const plans = team.map((member, i) => i === mainIndex ? [] : castsFor(heroSkills[member.heroId]?.skills ?? [], skillSelections[member.heroId]));
+  const gear: AxisSource[][] = team.map(() => []);
   const memberLayerInputs: LayerInput[] = plans.map((plan, i) => {
     if (i === mainIndex) return { ...mainLayers, ...battle };
     const facts = { ...layersFromCasts(plan), ...battle };
@@ -402,6 +405,10 @@ export function collectTeamContext(
       for (const eff of set.effects) {
         if (count < eff.pieces) continue;
         if (mi === mainIndex && mainLayers.eventAxis && AXIS_SETS.has(eff.id)) continue;
+        if (mi !== mainIndex && support?.steps && supportGearIds.has(eff.id)) {
+          gear[mi].push({ id: eff.id, level: eff.pieces, label: `${tag} · 套装 ${set.name} ${eff.pieces}件`, text: eff.description });
+          continue;
+        }
         // 「受治疗角色」是治疗者套装给被治疗者的增益；按主控会吃到处理。
         const teamText = eff.description.replace(/受治疗角色/g, "友方全体");
         // 只认「友方/全队」类描述；「自身」类套装效果不作用于主控
@@ -441,6 +448,10 @@ export function collectTeamContext(
       const matched = soulProfessionMatches(item, professionOf(m.heroId));
       if (!matched) continue;
       if (mi === mainIndex && mainLayers.eventAxis && item.skill && AXIS_SOULS.has(item.skill.id)) continue;
+      if (mi !== mainIndex && support?.steps && item.skill && supportGearIds.has(item.skill.id)) {
+        gear[mi].push({ id: item.skill.id, label, level: m.soul.star, text: soulSkillText(item, m.soul.star) });
+        continue;
+      }
       const available = support ? openingMarks(markSources, heroSkills[team[mainIndex].heroId]?.name ?? '') : marks;
       const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, available, matched, damageElementsOf(m.heroId), memberLayerInputs[mi]);
       const merged = { ...attributes };
@@ -459,7 +470,8 @@ export function collectTeamContext(
     }
   }
 
-  return { bundles, mods, modEntries, marks, markSources, support };
+  const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear) : undefined;
+  return { bundles, mods, modEntries, marks, markSources, support, preparedGear };
 }
 
 /** 为同一条主控轴生成可行的共享库存分支。装备搜索期间复用，不缓存伤害或面板。 */
@@ -489,7 +501,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
         const options = Object.fromEntries(Object.entries(candidates).filter(([el]) =>
           new RegExp(`消耗[^。；，\\n]{0,20}${el}印记`).test(cast.text)));
         return {
-          gains: later ? {} : cast.produces, after: later ? cast.produces : undefined,
+          cast: { member: index, skill: id }, gains: later ? {} : cast.produces, after: later ? cast.produces : undefined,
           choice: Object.keys(options).length ? { member: index, skill: id, options,
             partial: /消耗至多/.test(cast.text), independent: /消耗[^。；，\n]*印记与/.test(cast.text) } : undefined,
         };
@@ -866,6 +878,7 @@ export async function solveTeam(input: TeamSolveInput): Promise<TeamSolveOutput>
       input.soulData,
       mainElements,
       { ...mainLayers, ...battleState, eventAxis: !!axis },
+      ctx.preparedGear,
     );
     const mods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), mainBuffs?.mods);
     const requests: DamageRequest[] = [];

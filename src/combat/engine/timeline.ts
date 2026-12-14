@@ -6,6 +6,7 @@ import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
 import { createBattle, type Trace } from './events';
 import { criticalBranches, type HitGroup } from './critical';
 import { criticalRules } from '../rules/gear';
+import { healingSkills, strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/supportGear';
 
 export interface Snapshot {
   panel: Record<string, number>;
@@ -22,6 +23,7 @@ export interface TimelineOptions {
   broken?: boolean;
   breakable?: boolean;
   lowHp?: boolean;
+  kill?: boolean;
   petCast?: boolean;
   trace?: (entry: Trace) => void;
 }
@@ -43,15 +45,23 @@ export function castSequence(components: readonly DamageComponent[]) {
 }
 
 /** 一条轴的事件顺序与装备无关；求解器可复用同一个消费计划和规则集的增量。 */
-export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: EffectProgram, options: TimelineOptions = {}) {
+export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: EffectProgram, options: TimelineOptions = {}, prepared?: PreparedGear) {
   const battle = createBattle(program.triggers, options.trace);
   const casts = castSequence(plan.rows.map(r => r.component));
   const actor = 'main';
   const initial = plan.rows[0]?.before ?? {};
+  for (const id of prepared?.uncertain ?? []) battle.uncertain.add(id);
+  // 准备阶段的种类只通知全队共用的热火朝天，不能给刚入场的主控补发直觉等个人状态。
+  const heat = program.triggers.filter(t => t.id.startsWith('1900790:'));
+  if (heat.length && prepared) {
+    for (const element of prepared.gained) battle.dispatch({ kind: 'gain', actor: 'party', element });
+  }
   battle.dispatch({ kind: 'enter', actor });
   battle.dispatch({ kind: 'inventory', actor, inventory: initial });
   if (options.petCast) battle.dispatch({ kind: 'petCast', actor });
   if (options.lowHp) battle.dispatch({ kind: 'lowHp', actor });
+  if (options.kill) battle.dispatch({ kind: 'kill', actor });
+  if (program.bonuses.some(effect => effect.source.id === '1901100')) battle.uncertain.add('1901100:time');
   if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'break', actor });
   if (options.hurt) battle.dispatch({ kind: 'hurt', actor });
   if (options.dodge) battle.dispatch({ kind: 'dodge', actor });
@@ -65,11 +75,14 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const bonuses: StatBundle[] = [];
     const modifiers: Snapshot['modifiers'] = [];
     let overloadDamage = 0, allElement = 0;
+    const active: ActiveBonus[] = [...(prepared?.active ?? [])];
     for (const effect of program.bonuses) {
       if (effect.only && effect.only !== action) continue;
       const count = battle.stacks(effect.status);
-      const multiplier = effect.threshold ? Number(count >= effect.threshold) : count;
-      if (!multiplier) continue;
+      if (count >= (effect.threshold ?? 1)) active.push({ effect, count });
+    }
+    for (const { effect, count } of prepared?.active.length ? strongestBonuses(active) : active) {
+      const multiplier = effect.threshold ? 1 : count;
       overloadDamage += multiplier * (effect.overloadDamage ?? 0);
       allElement += multiplier * (effect.allElement ?? 0);
       for (const kind of ['overloadDamage', 'allElement'] as const) {
@@ -94,7 +107,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       const skill = component.key.split(':')[0];
       const target = action === '星携技' ? (skill.endsWith('22') ? 'leave' : 'enter') : undefined;
       battle.dispatch({ kind: 'cast', actor, cast, action, target, inventory: resources.before });
-      if (['10700213', '10700222', '10800222', '11200212', '11200213'].includes(skill)) {
+      if (healingSkills.has(skill)) {
         battle.dispatch({ kind: 'heal', actor, cast, action, target: actor });
       }
       if (skill === '10800513') battle.dispatch({ kind: 'shield', actor, cast, action, target: actor });
@@ -133,10 +146,10 @@ export function timelineCache(options: TimelineOptions = {}) {
   return (plan: ReturnType<typeof prepareAxis>, stats: StatsResult, mods: TeamMods) => {
     const byProgram = cache.get(plan) ?? new Map<string, ReturnType<typeof compileTimeline>>();
     cache.set(plan, byProgram);
-    const key = stats.axisSources.map(s => `${s.id}:${s.level}`).join('|');
+    const key = stats.axisSources.map(s => `${s.id}:${s.level}`).join('|') + (stats.preparedGear?.key ?? '');
     let timeline = byProgram.get(key);
     if (!timeline) {
-      timeline = compileTimeline(plan, compileAxisEffects(stats.axisSources), options);
+      timeline = compileTimeline(plan, compileAxisEffects(stats.axisSources), options, stats.preparedGear);
       if (byProgram.size >= 48) byProgram.clear();
       byProgram.set(key, timeline);
     }

@@ -19,6 +19,7 @@ import type { LayerInput } from "./layers";
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 import { valuesFor } from '../combat/rules/values';
 import { staticSouls, criticalRules } from '../combat/rules/gear';
+import type { PreparedGear } from '../combat/rules/supportGear';
 
 export interface EquipChoice {
   id: string;
@@ -86,6 +87,7 @@ export interface SetResult {
 
 export interface StatsResult {
   axisSources: AxisSource[];
+  preparedGear?: PreparedGear;
   raw: Record<string, number>;
   bundles: StatBundle[];
   totals: Record<string, number>;
@@ -205,6 +207,7 @@ export function computeStats(
   carrierElements?: Iterable<string>,
   /** 战斗状态与轮转事实：灵子自身技能里的条件增益也按它判。 */
   layers: LayerInput = {},
+  preparedGear?: PreparedGear,
 ): StatsResult {
   const level = Math.floor(clamp(sel.level, 1, hero.base.length || 100));
   const bundles: StatBundle[] = [];
@@ -415,7 +418,12 @@ export function computeStats(
     whiteTotals[a.id] = resolveAttr(whiteRaw, a, sib);
   }
 
-  return { bundles, totals, raw, axisSources, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };
+  if (preparedGear?.shared) {
+    const own = axisSources.findIndex(s => s.id === preparedGear.shared!.id);
+    if (own < 0) axisSources.push(preparedGear.shared);
+    else if (axisSources[own].level < preparedGear.shared.level) axisSources[own] = preparedGear.shared;
+  }
+  return { bundles, totals, raw, axisSources, preparedGear, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };
 }
 
 /** 动态增益与常驻属性共用同一公式，只重算被修改的属性和对应的基础值。 */

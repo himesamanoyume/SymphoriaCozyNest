@@ -1,0 +1,74 @@
+import { expect, it } from 'vitest';
+import { supportPlans } from '../../src/combat/optimizer/supportPlan';
+import { supportSets } from '../../src/combat/optimizer/gearSearch';
+import { prepareSupportGear } from '../../src/combat/rules/supportGear';
+import { compileAxisEffects } from '../../src/combat/rules/axisEffects';
+import { createBattle } from '../../src/combat/engine/events';
+import { compileTimeline, timelineCache } from '../../src/combat/engine/timeline';
+import { collectTeamContext, planSupports, type TeamMemberState } from '../../src/logic/teamSolve';
+import { computeStats } from '../../src/logic/stats';
+import { prepareAxis } from '../../src/logic/axis';
+import { data, entries, heroes, read } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
+
+const souls = read('soulessence');
+const row = entries(corrected)[2];
+const axis = [{ ...row, produce: { 火: 1 } }, row];
+const hero = data.heroes.find(h => h.id === corrected.heroId)!;
+const gear = (id: string, level = 5) => ({ id, level, text: '', label: id });
+function member(heroId: string, soul?: string, star = 5, set?: string): TeamMemberState {
+  const equipment = supportSets(data).find(items => items[0].set!.effects.some(e => e.id === set)) ?? [];
+  return { heroId, grade: 0, level: 100, pet: null, soul: soul ? { id: soul, star, level: 100 } : null,
+    equipment: equipment.map(e => ({ id: e.id, star: 0, level: 1, quality: 1 })) };
+}
+function run(supports: TeamMemberState[], main = member(hero.id), paid = false) {
+  const team = [main, ...supports];
+  const support = planSupports(axis, 0, heroes, {})(team).find(p => !!p.payments.length === paid)!;
+  const ctx = collectTeamContext(data, team, {}, heroes, 0, undefined, souls, {}, { eventAxis: true }, {}, support);
+  const stats = computeStats(data, hero, { ...main, favorability: 1 }, ctx.bundles, souls, [], { eventAxis: true }, ctx.preparedGear);
+  return timelineCache()(prepareAxis(axis, support.opening, stats), stats, ctx.mods).rows.map(r => r[0].snapshot);
+}
+
+it('支援套装只认实际治疗，灵子治疗也可以触发，不能借队友的治疗', () => {
+  const bonus = (soul?: string) => run([member('108005', soul, 5, '19998221'), member('107002')])[0].bonuses.filter(b => b.name.includes('套装'));
+  expect(bonus()).toHaveLength(0);
+  expect(bonus('10107')[0].attributes).toEqual({ 1001: 1500 });
+  expect(bonus('10032')[0].attributes).toEqual({ 1001: 1500 });
+});
+it('队友的消费灵子只在付款分支激活，主控不能借用队友的施放条件', () => {
+  const support = member('107002', '10225');
+  const active = (paid: boolean) => run([support], undefined, paid)[0].bonuses.filter(b => b.name.includes('美味'));
+  expect(active(false)).toHaveLength(0);
+  expect(active(true)[0].attributes).toEqual({ 1001: 900 });
+});
+it('同一套装只取一份，不同星级同一状态取强者而非先到者', () => {
+  const low = member('107002', '10240', 1, '19998209'), high = member('112002', '10240', 5, '19998209');
+  for (const team of [[low, high], [high, low]]) {
+    const state = run(team)[0];
+    expect(state.allElement).toBe(25);
+    expect(state.bonuses.filter(b => b.name.includes('林间舞会')).map(b => b.attributes)).toEqual([{ 21: 2000 }]);
+  }
+});
+it('热火朝天保留准备期已消费的种类，主控新增属性只影响下一行', () => {
+  const states = run([member('107002', '10196', 1)], member(hero.id, '10196'), true);
+  expect(states.map(s => s.bonuses.filter(b => b.name.includes('热火朝天')).map(b => b.attributes['1001']))).toEqual([[640, 640], [640, 640, 640]]);
+});
+it('先检查星鸣施放时库存，直觉只记实收且不预支星决产出', () => {
+  const actions = ['星鸣技', '星决技'].map((kind, i) => ({ id: String(i), kind, text: '', times: 1, produces: { 地: 2 }, title: kind }));
+  const replay = (initial: number) => {
+    const [plan] = supportPlans({ 地: initial }, actions.map(c => ({ cast: { member: 0, skill: c.id }, gains: c.produces })));
+    return prepareSupportGear(plan, [actions], [[gear('1900530'), gear('1901090')]]).active.map(b => [b.effect.source.id, b.count]);
+  };
+  expect(replay(0)).toEqual([['1901090', 2]]);
+  expect(replay(4)).toEqual([['1900530', 1], ['1901090', 1]]);
+  expect(replay(5)).toEqual([['1900530', 1]]);
+});
+it('屋嘟娃娃只在击杀假设下触发自疗；点滴积累没有秒数时不预付', () => {
+  const program = compileAxisEffects([gear('1900880'), gear('19998221', 4), gear('1901100')]);
+  const plan = prepareAxis(axis, {});
+  expect(compileTimeline(plan, program).final.bonuses).toEqual([]);
+  expect(compileTimeline(plan, program, { kill: true }).final.bonuses.map(b => b.attributes)).toEqual([{ 1001: 1500 }]);
+  const battle = createBattle(program.triggers);
+  for (let time = 1; time <= 6; time++) battle.dispatch({ kind: 'second', time, actor: 'main' });
+  expect(battle.stacks('1901100:0')).toBe(5);
+});

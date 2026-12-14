@@ -286,7 +286,7 @@ export default function Builds() {
       return options.map(plan => {
         const ctx = collectTeamContext(data, members, petMap, skillsMap, active, petBuildData ?? undefined, soulData, skillSelections, mainLayers, battle, plan);
         const stats = computeStats(data, hero, { ...main, favorability: 1 }, [...ctx.bundles, ...selfSkillBuffs.bundles],
-          soulData, heroDamageElements(skillsMap[main.heroId]), { ...mainLayers, ...battle });
+          soulData, heroDamageElements(skillsMap[main.heroId]), { ...mainLayers, ...battle }, ctx.preparedGear);
         const teamMods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), selfSkillBuffs.mods);
         const opening = plan?.opening ?? openingMarks(ctx.markSources, hero.name);
         const axisResult = evaluateAxis(axisEntries, stats.totals, main.level, axisTarget, teamMods, opening, undefined, { stats, ...battle, petCast: !!main.pet });
@@ -1010,6 +1010,8 @@ export default function Builds() {
             <p className="muted stat-note">
               数值是<b>最终面板</b>：{end ? '面板和单段预览取轴末状态，各行伤害使用该行实际状态。' : '未配置输出轴时按静态预览。'}
               {!!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}
+              {!!ctx.preparedGear?.active.length && '同一套装或灵子的同一效果暂取已触发的最高值。'}
+              {axisResult.uncertain.includes('1901100:time') && '点滴积累缺少经过秒数，未计入叠层。'}
               {axisResult.uncertain.includes('critical') && '暴击叠层按每击独立概率计算，面板不展示未确定的层数。'}<br />
               <b>暴击率 / 暴击伤害</b>只作用于常规伤害；<b>超限会心</b>只作用于超限伤害（印记超限），按固定 2 倍暴击结算、不吃暴击伤害。
             </p>

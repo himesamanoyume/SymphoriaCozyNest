@@ -21,12 +21,21 @@ export interface EffectProgram { triggers: Trigger[]; bonuses: Bonus[] }
 
 /** 只接管已有事件规则的来源；未迁移的部分继续使用旧的预览路径。 */
 export const AXIS_SETS = new Set(['19998201', '19998209', '19998211', ...timedIds.filter(id => id.startsWith('199'))]);
-export const AXIS_SOULS = new Set(['1900570', '1900580', '1900190', '1901090', '1901110', '1901120', '1901130', '1900780',
+export const AXIS_SOULS = new Set(['1900880', '1900570', '1900580', '1900190', '1901090', '1901110', '1901120', '1901130', '1900780',
   ...timedIds.filter(id => id.startsWith('190'))]);
 export const AXIS_AFFIXES = new Set(['1001', '1003', '1005', '1007', '1020', '1022', '1023', '1024']);
 
 function define(program: EffectProgram, source: AxisSource) {
-  if (addTimedRules(program, source)) return;
+  if (addTimedRules(program, source)) {
+    // 灵子本身产生的全队治疗也能触发携带者的治疗套装。
+    if (source.id === '1900340' || source.id === '1900350') {
+      const leave = source.id === '1900340';
+      program.triggers.push({ id: `${source.id}:heal`, on: { actor: 'main', kind: 'cast',
+        action: leave ? '星携技' : '星鸣技', target: leave ? 'leave' : undefined },
+        actions: [{ emit: { kind: 'heal', target: 'main' } }] });
+    }
+    return;
+  }
   const { triggers, bonuses } = program;
   const stack = (id: string, max: number, seconds?: number): Stack => ({ id, mode: 'add', max, seconds });
   const on = (query: Query, state: Stack, amount: number | 'event' = 1) => {
@@ -52,6 +61,10 @@ function define(program: EffectProgram, source: AxisSource) {
         on({ kind: 'hit', action: '重击', damageType: 'normal' }, sixth);
         add(sixth, { '231': 500 });
       }
+      break;
+    }
+    case '1900880': {
+      triggers.push({ id: key, on: { kind: 'kill', actor: 'main' }, actions: [{ emit: { kind: 'heal', target: 'main' } }] });
       break;
     }
     case '1005': case '1900780': {

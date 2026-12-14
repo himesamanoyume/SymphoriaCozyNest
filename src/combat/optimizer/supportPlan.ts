@@ -2,6 +2,7 @@ import { transact, type Quantities } from '../engine/resources';
 import { MARK_CAP } from '../rules/marks';
 
 export interface SupportAction {
+  cast?: { member: number; skill: string };
   gains: Quantities;
   choice?: SupportChoice;
   /** 召唤物降临等发生在技能消费之后，不允许用于支付本次费用。 */
@@ -20,18 +21,27 @@ export interface SupportPayment {
   element: string;
   count: number;
 }
+export interface SupportStep {
+  member: number;
+  skill: string;
+  before: Quantities;
+  gained: Quantities;
+  paid: SupportPayment[];
+  later: Quantities;
+}
 export interface SupportPlan {
   opening: Quantities;
   payments: SupportPayment[];
+  steps?: SupportStep[];
 }
 
 /** 当前准备假设：奇波先放特技，随后按队友位置依次执行技能。每次费用只用此前到账的资源。 */
 export function supportPlans(initial: Quantities, actions: readonly SupportAction[]): SupportPlan[] {
   let plans: SupportPlan[] = [{ opening: transact({}, {}, initial, MARK_CAP).after, payments: [] }];
-  for (const { gains, choice, after } of actions) {
+  for (const { cast, gains, choice, after } of actions) {
     plans = plans.flatMap(plan => {
-      const opening = transact(plan.opening, {}, gains, MARK_CAP).after;
-      const branches = [{ opening, payments: plan.payments }];
+      const { after: opening, gained } = transact(plan.opening, {}, gains, MARK_CAP);
+      const branches: SupportPlan[] = [{ opening, payments: plan.payments }];
       if (choice) for (const [element, maximum] of Object.entries(choice.options)) {
         const have = opening[element] ?? 0;
         const count = choice.partial ? Math.min(have, maximum) : maximum;
@@ -43,7 +53,12 @@ export function supportPlans(initial: Quantities, actions: readonly SupportActio
           opening: { ...branch.opening, [element]: have - count }, payments: [...branch.payments, payment],
         });
       }
-      if (after) for (const branch of branches) branch.opening = transact(branch.opening, {}, after, MARK_CAP).after;
+      for (const branch of branches) {
+        const late = after && transact(branch.opening, {}, after, MARK_CAP);
+        if (late) branch.opening = late.after;
+        if (cast) branch.steps = [...(plan.steps ?? []), { ...cast, before: plan.opening, gained,
+          paid: branch.payments.slice(plan.payments.length), later: late?.gained ?? {} }];
+      }
       return branches;
     });
   }

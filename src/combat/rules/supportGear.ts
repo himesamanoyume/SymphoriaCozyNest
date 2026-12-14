@@ -1,0 +1,88 @@
+import { createBattle } from '../engine/events';
+import type { SupportPlan } from '../optimizer/supportPlan';
+import { compileAxisEffects, type AxisSource, type Bonus } from './axisEffects';
+import type { PlannedCast } from '../../logic/team';
+
+// 明确哪些效果作用于主控，避免把「自身」和没有安排的派生攻击带入准备阶段。
+export const supportGearIds = new Set([
+  '19998209', '19998211', '19998213', '19998221', '19998225',
+  '1900530', '1900400', '1900340', '1900930', '1900190', '1901000', '1900320', '1900350',
+  '1900980', '1900430', '1900420', '1900110', '1900220', '1900740', '1900140', '1900790',
+  '1900960', '1900780', '1901160', '1901060', '1901080', '1901090', '1901280', '1901040',
+]);
+export const healingSkills = new Set(['10700213', '10700222', '10800222', '11200212', '11200213']);
+export interface ActiveBonus { effect: Bonus; count: number }
+export interface PreparedGear {
+  key: string;
+  active: ActiveBonus[];
+  shared?: AxisSource;
+  gained: string[];
+  uncertain: string[];
+}
+
+/** 各携带者独立重放，同一动作仅使用该分支的到账和支付。无时间戳时不补冷却、不补派生。 */
+export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCast[][], sources: AxisSource[][]): PreparedGear {
+  const active: ActiveBonus[] = [];
+  const uncertain = new Set<string>();
+  const steps = plan.steps ?? [];
+  const gained = new Set(Object.keys(steps[0]?.before ?? plan.opening).filter(el => (steps[0]?.before ?? plan.opening)[el] > 0));
+  for (const step of steps) for (const el of [...Object.keys(step.gained), ...Object.keys(step.later)]) gained.add(el);
+  let shared: AxisSource | undefined;
+  for (const [member, gear] of sources.entries()) {
+    if (!gear.length) continue;
+    // 「热火朝天」没有在场限制：奇波与队友阶段已获得的种类延续到主控，新增种类继续触发。
+    const heat = gear.find(s => s.id === '1900790');
+    if (heat && (!shared || heat.level > shared.level)) shared = heat;
+    const program = compileAxisEffects(gear.filter(s => s !== heat));
+    if (!program.triggers.length) continue;
+    const battle = createBattle(program.triggers);
+    // 规则在携带者的局部视角下运行，main 指该携带者；仅导出全队或受治疗者的部分。
+    const actor = 'main';
+    let cast = 0;
+    for (const action of casts[member]) {
+      const step = steps.find(s => s.member === member && s.skill === action.id);
+      if (!step) continue;
+      const skill = step.skill;
+      const target = action.kind === '星携技' ? (action.text.includes('离场时触发') ? 'leave' : 'enter') : undefined;
+      for (let i = 0; i < action.times; i++) {
+        const event = { actor, cast: ++cast, action: action.kind, inventory: step.before };
+        battle.dispatch({ ...event, kind: 'cast', target });
+        if (healingSkills.has(skill)) battle.dispatch({ ...event, kind: 'heal', target: actor });
+        if (skill === '10800513') battle.dispatch({ ...event, kind: 'shield', target: actor });
+        // 兰香子的星鸣本体与星决本体；木棺、勇气之灵的伤害不算携带者直接命中。
+        if (skill === '10101412' || skill === '10101413') battle.dispatch({ ...event, kind: 'hit',
+          damageType: 'normal', element: skill === '10101412' ? '冰' : '暗' });
+      }
+      const event = { actor, cast, action: action.kind };
+      for (const [element, count] of Object.entries(step.gained)) battle.dispatch({ ...event, kind: 'gain', element, count });
+      for (const { element, count } of step.paid) {
+        battle.dispatch({ ...event, kind: 'spend', element, count });
+        if (action.text.includes('超限伤害')) battle.dispatch({ ...event, kind: 'hit', damageType: 'overload', element });
+      }
+      for (const [element, count] of Object.entries(step.later)) battle.dispatch({ ...event, kind: 'gain', element, count });
+    }
+    for (const id of battle.uncertain) uncertain.add(id);
+    for (const effect of program.bonuses) {
+      const count = battle.stacks(effect.status);
+      if (!count || effect.only || effect.status === '1900190:might') continue;
+      active.push({ effect, count });
+    }
+  }
+  const key = JSON.stringify([active.map(({ effect, count }) => [effect.status, effect.source.level, effect.source.label, count]),
+    shared?.label, [...gained], [...uncertain]]);
+  return { key, active, shared, gained: [...gained], uncertain: [...uncertain] };
+}
+
+/** 同一状态跨携带者暂取已触发的最高值，不按队伍顺序抢占，也不把不同条款相加成重复收益。 */
+export function strongestBonuses(bonuses: ActiveBonus[]): ActiveBonus[] {
+  const result = new Map<string, ActiveBonus>();
+  const strength = ({ effect, count }: ActiveBonus) => count *
+    (effect.allElement ?? effect.overloadDamage ?? Object.values(effect.attributes ?? {})[0] ?? 0);
+  for (const bonus of bonuses) {
+    const { status, attributes } = bonus.effect;
+    const key = attributes ? `${status}:${Object.keys(attributes).join(',')}` : status;
+    const previous = result.get(key);
+    if (!previous || strength(bonus) > strength(previous)) result.set(key, bonus);
+  }
+  return [...result.values()];
+}

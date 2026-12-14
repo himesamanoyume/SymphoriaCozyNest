@@ -383,7 +383,7 @@ export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attr
   return result;
 }
 
-interface PlannedCast {
+export interface PlannedCast {
   id?: string;
   title: string;
   kind: string;
