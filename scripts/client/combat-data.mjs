@@ -46,7 +46,11 @@ export function inspectBatch(batch) {
       check(Number.isSafeInteger(id) && !sourceRows.has(id), `${key}: 来源行号重复或无效 ${id}`);
       sourceRows.add(id);
     }
-    for (const [slot, value] of Object.entries(row.params)) check(/^\d+$/.test(slot) && Number.isSafeInteger(value), `${key}: 非法参数 ${slot}=${value}`);
+    const config = formulas.elements[el];
+    for (const [slot, value] of Object.entries(row.params)) {
+      check(['1', '2', '7', '8', '17', '18', '19', '21'].includes(slot) && Number.isSafeInteger(value), `${key}: 未映射参数 ${slot}=${value}`);
+    }
+    if (config && !config.unresolved) check(row.params[1] > 0, `${key}: 已解析的伤害或治疗倍率非正`);
     const matched = local[skill]?.[level]?.filter(([id]) => String(id) === el) ?? [];
     check(matched.length === 1 && Math.round(matched[0][1] * 100) === row.params[1], `${key}: 参数 1 与本地倍率不一致`);
   }
@@ -68,7 +72,15 @@ export function inspectBatch(batch) {
     }
     const attrs = batch['hero-element-attrs'].elements[el], name = batch['hero-element-names'].elements[el]?.[0];
     check(name && name !== '<nil>' && attrs?.[0] === config.element && attrs[1] === config.type, `${el}: 元素名称、属性或伤害类型冲突`);
-    const formula = config.formulas[1];
+    const [gate, formula, tail] = config.formulas;
+    const expectedGate = ['101003110', '101003111'].includes(el) ? 101100
+      : ['109002394', '109002422'].includes(el) ? 1008 : ['109002439', '109002440'].includes(el) ? 1007 : 1;
+    check(gate === expectedGate && [0, 201].includes(tail), `${el}: 未映射前置或后置公式 ${gate}/${tail}`);
+    check(config.params.length === 26 && config.params.every(Number.isSafeInteger), `${el}: 默认参数结构变化`);
+    const p = config.params;
+    if (gate === 101100) check(p[12] === 101003079 && p[8] === 0, `${el}: 焰火目标状态或阈值变化`);
+    if (gate === 1007) check(p[9] === 109002438 && p[10] === 0, `${el}: 勇毅投枪正向条件变化`);
+    if (gate === 1008) check(p[11] === 109002438 && p[12] === 1, `${el}: 勇毅投枪反向条件变化`);
     if (config.type === 5 && formula === 2053 && el === '108002071') review.push(`${el}: 公式 2053 来源面板索引与星携归属待核，不作伤害`);
     else check(config.type === 5 ? formula === 104 : [1, 2, 6, 7].includes(config.type) && [2, 23, 101].includes(formula), `${el}: 未映射类型/公式 ${config.type}/${formula}`);
   }
@@ -80,11 +92,25 @@ export function inspectBatch(batch) {
     }
   }
   const roster = new Set(loadout.heroes.map(h => h.id));
+  check(roster.size === loadout.heroes.length, '角色 ID 重复');
+  for (const hero of loadout.heroes) {
+    check(!!hero.name && hero.grades.length === 6 && hero.grades.every((g, i) => g.grade === i + 1), `${hero.id}: 角色名或定弦档位异常`);
+  }
+  // 两个外观共用求解入口；正文或属性有差异时不能继续静默合并。
+  if (skills['199001'] && skills['199002']) {
+    const appearances = ['199001', '199002'].map(id => {
+      const hero = loadout.heroes.find(h => h.id === id);
+      const levels = skills[id].skills.map(s => [s.id.slice(6), s.kind, s.levels]).sort(([a], [b]) => a.localeCompare(b));
+      return hash([hero?.base, hero?.grades, hero?.favorability, hero?.profession, levels]);
+    });
+    check(appearances[0] === appearances[1], '199001/199002: 星临者外观属性或技能已分化，不得合并');
+  }
   for (const id of new Set([...roster, ...Object.keys(skills)])) {
     check(roster.has(id) && !!skills[id], `${id}: 角色属性与技能目录不匹配`);
     for (const skill of skills[id]?.skills ?? []) {
       check(!!tree[skill.id], `${id}/${skill.id}: 技能树缺少正文技能`);
-      check(new Set(skill.levels.map(r => r.level)).size === skill.levels.length, `${id}/${skill.id}: 重复等级`);
+      check(!!skill.title && skill.levels.length && skill.levels.every((r, i) => r.level === i + 1), `${id}/${skill.id}: 空标题、缺级或重复等级`);
+      check(skill.levels.every(r => r.description || /^被动技能\d+$/.test(skill.title)), `${id}/${skill.id}: 正文缺失`);
     }
   }
   const entries = new Map(loadout.entries.map(row => [`${row.id}:${row.level}`, row]));

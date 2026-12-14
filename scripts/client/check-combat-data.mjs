@@ -1,11 +1,16 @@
 // 默认只校验；--against=<旧版仓库根目录> 按字段比较；确认更新后 --write 刷新批次锁。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { readBatch, inspectBatch, diffBatch } from './combat-data.mjs';
+import { ruleSources, ruleLock, ruleChanges } from './rule-sources.mjs';
+
+const rulesPath = 'scripts/client/rules.lock.json';
 
 const output = 'src/data/combat-manifest.json';
 const args = process.argv.slice(2);
 const against = args.find(a => a.startsWith('--against='))?.slice(10);
-if (args.some(a => a !== '--write' && a !== '--details' && !a.startsWith('--against='))) throw Error('未知参数');
+const accept = args.find(a => a.startsWith('--reviewed='))?.slice(11);
+if (args.some(a => !['--write', '--details'].includes(a) && !a.startsWith('--against=') && !a.startsWith('--reviewed='))) throw Error('未知参数');
+if (accept && !args.includes('--write')) throw Error('--reviewed 只能与 --write 一起使用');
 const current = readBatch();
 const { manifest, errors } = inspectBatch(current);
 console.log(`战斗批次 ${manifest.batch.slice(0, 16)}：客户端 ${manifest.client.gameVersion}（导出 ${manifest.client.exportVersion}），Wiki ${manifest.wiki.gameVersion}/${manifest.wiki.resourceVersion}`);
@@ -16,10 +21,19 @@ if (against) {
   console.log(`与 ${against} 相比，字段变动 ${changes.length} 项`);
   for (const change of args.includes('--details') ? changes : changes.slice(0, 40)) console.log(JSON.stringify(change));
 }
+const sources = ruleSources(current);
+const lock = ruleLock(sources);
+const changes = ruleChanges(JSON.parse(readFileSync(rulesPath, 'utf8')), lock);
+console.log(`规则来源 ${sources.size} 档，变化 ${changes.length} 档`);
+for (const { key, kind } of args.includes('--details') ? changes : changes.slice(0, 40)) console.log(`${kind} ${key}`);
+if (changes.length && accept !== manifest.batch) errors.push(`规则已变，请逐档复核后使用 --write --reviewed=${manifest.batch}`);
+if (accept && accept !== manifest.batch) errors.push('复核指纹与当前批次不符');
 if (errors.length) {
   for (const message of args.includes('--details') ? errors : errors.slice(0, 40)) console.error(message);
   process.exitCode = 1;
 } else if (args.includes('--write')) {
+  if (changes.length) writeFileSync(rulesPath, '{\n' + Object.entries(lock).map(([key, levels]) =>
+    `  ${JSON.stringify(key)}: ${JSON.stringify(levels)}`).join(',\n') + '\n}\n', 'utf8');
   writeFileSync(output, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 } else {
   const changes = diffBatch(JSON.parse(readFileSync(output, 'utf8')), manifest);

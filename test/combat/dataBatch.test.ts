@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readBatch, inspectBatch, diffBatch } from '../../scripts/client/combat-data.mjs';
+import { ruleChanges, ruleLock, ruleSources } from '../../scripts/client/rule-sources.mjs';
+import locked from '../../scripts/client/rules.lock.json';
 import { clientVersion, pagesFor } from '../../scripts/client/pick-version.mjs';
 import manifest from '../../src/data/combat-manifest.json';
 import { dataUrl, DataVersionError, fetchJSON } from '../../src/data/client';
@@ -60,6 +62,34 @@ it('技能按 ID、等级对齐，插入新技能不会把原有技能判成改�
   const b = { id: 'b', levels: [] };
   expect(diffBatch([a], [b, a])).toEqual([{ path: 'b', kind: 'added', after: b, before: undefined }]);
   expect(diffBatch([a], [{ ...a, levels: [{ level: 2, description: '新值' }] }])[0].path).toBe('a/levels/2/description');
+});
+
+it('档位锁识别同数值触发条件替换、档位变动和新规则；重复来源不能按先到先得处理', () => {
+  const next = structuredClone(batch);
+  const sources = ruleSources(next);
+  expect(ruleChanges(locked, ruleLock(sources))).toEqual([]);
+  const skill = next['hero-skills']['101010'].skills[0];
+  skill.levels[4].description = skill.levels[4].description.replace('每击命中', '首次命中');
+  next['pet-builds'].factors.push({ ...next['pet-builds'].factors[0], id: '999999' });
+  next.loadout.heroes.find(h => h.id === '108001').grades.pop();
+  expect(ruleChanges(locked, ruleLock(ruleSources(next)))).toEqual(expect.arrayContaining([
+    { key: 'skill:10101001:5', kind: '变化' }, { key: 'factor:999999:1', kind: '新增' }, { key: 'grade:108001:6', kind: '移除' },
+  ]));
+  const set = next.loadout.equipment.find(e => e.set).set.effects[0];
+  set.description += '额外一次';
+  expect(() => ruleSources(next)).toThrow(/同档规则来源冲突 set:/);
+});
+
+it('前置公式、条件阈值、未知参数槽和星临者外观漂移必须拦截', () => {
+  const next = structuredClone(batch);
+  const formulas = next['hero-formulas'];
+  formulas.elements['101003111'].params[12]++;
+  formulas.elements['109002422'].params[12]++;
+  formulas.elements['107001081'].formulas[0] = 1007;
+  formulas.overrides['10700110:12:107001081'].params[22] = 1;
+  next['hero-skills']['199002'].skills[1].levels[0].description += '新增被动';
+  const issues = inspectBatch(next).errors.join('\n');
+  for (const id of ['101003111', '109002422', '107001081', '未映射参数 22', '199001/199002']) expect(issues).toContain(id);
 });
 
 it('请求带对应资源指纹，旧 CDN 即便返回 200 也不能让错误版本进入战斗', async () => {

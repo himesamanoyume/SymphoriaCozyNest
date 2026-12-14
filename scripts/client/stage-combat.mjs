@@ -1,10 +1,11 @@
 // node scripts/client/stage-combat.mjs <导出目录> <游戏版本> [导出批次]
 // 仅在项目 tmp/ 内重编译并对照，不覆盖 public/ 或 src/。可用 audit:data -- --against=... 复核差异。
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { clientVersion, pickVersion } from './pick-version.mjs';
 import { readBatch, inspectBatch, diffBatch } from './combat-data.mjs';
+import { ruleSources, ruleLock, ruleChanges } from './rule-sources.mjs';
 
 const [input, game, wanted] = process.argv.slice(2);
 if (!input || !game) throw Error('请指定导出目录、客户端游戏版本和可选的导出批次');
@@ -33,7 +34,10 @@ run('compile-hit-windows');
 const next = readBatch(stage);
 const { manifest, errors } = inspectBatch(next);
 const changes = diffBatch(readBatch(), next);
-writeFileSync(join(stage, 'review.json'), JSON.stringify({ manifest, errors, changes }, null, 2), 'utf8');
+const rules = ruleChanges(JSON.parse(readFileSync('scripts/client/rules.lock.json', 'utf8')), ruleLock(ruleSources(next)));
+writeFileSync(join(stage, 'review.json'), JSON.stringify({ manifest, errors, changes, rules }, null, 2), 'utf8');
+console.log(`需复核规则 ${rules.length} 档；候选指纹 ${manifest.batch}`);
+for (const rule of rules.slice(0, 20)) console.log(rule.key, rule.kind);
 console.log(`批次 ${version} · 游戏 ${game} · 交叉校验错误 ${errors.length} · 变更 ${changes.length} 项`);
 for (const error of errors.slice(0, 20)) console.error(error);
 for (const change of changes.slice(0, 20)) console.log(change.path, change.kind);
