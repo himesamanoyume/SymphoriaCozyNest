@@ -98,6 +98,13 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     if (phase) for (const d of parsed.damage) {
       if (!d.reference && !d.mark && !d.markParent && !d.secondary && actionOf(d) === '星携技') d.carryPhase = phase;
     }
+    // 旧版 Lv2–5 未分配离场本体序号，导致同个 seg 键在换级后甚至会从反击变成格挡。
+    // 新选项按子动作和原生元素标识；旧轴只在原技能等级下解码一次。
+    if (parsed.id === '10101422') for (const d of parsed.damage) {
+      if (!d.nativeElementId || !d.nativeSkillId || !d.key.startsWith('10101422:seg:')) continue;
+      d.legacyKey = d.key;
+      d.key = `${parsed.id}:native:${d.nativeSkillId}:${d.nativeElementId}`;
+    }
     bindDirectCost(parsed);
     return parsed.damage.length || parsed.heal.length ? [parsed] : [];
   });
@@ -149,6 +156,17 @@ export function suggestedProduction(skill: ParsedSkill, component: DamageCompone
   }
   if (actionOf(component) !== skill.kind || !castSequence([...previous, component])[previous.length].start) return {};
   return directMarks(skill.id, skill.description);
+}
+
+/** 仅在用户主动换级或新存预设时固定存在跨级冲突的旧键。单纯打开、导出不改写旧行。 */
+export function pinLevelKeys(axis: AxisSegmentState[], skills: readonly ParsedSkill[]) {
+  const carry = skills.find(s => s.id === '10101422');
+  if (!carry || !axis.some(s => s.componentKey.startsWith('10101422:seg:'))) return axis;
+  const keys = new Map(carry.damage.flatMap(d => d.legacyKey ? [[d.legacyKey, d.key] as const] : []));
+  return axis.map(row => {
+    const key = keys.get(row.componentKey);
+    return key ? { ...row, componentKey: key } : row;
+  });
 }
 
 /** 未识别的旧轴键必须保留且阻止部分求解，不能从剩余段生成貌似完整的排名。 */

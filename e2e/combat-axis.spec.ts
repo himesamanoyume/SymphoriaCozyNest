@@ -227,6 +227,28 @@ test('红宝石长按按当前弹药展开，存入实际动作，耗尽后不�
   expect(stored.segments.map((s: { componentKey: string }) => s.componentKey)).toEqual(['10300201:reload', '10300201:burst:1']);
 });
 
+test('兰香子旧星携反击随原等级解码，换级和跨等级读取预设始终保留原动作', async ({ page }) => {
+  const share = { ...corrected, heroId: '101014', heroName: '兰香子', skillLevels: { '10101422': 3 }, groups: [],
+    segments: [{ ...corrected.segments[0], componentKey: '10101422:seg:2', produce: {}, groupId: null }] };
+  await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
+  await page.goto('/builds');
+  const row = page.locator('.axis-seg');
+  await expect(row).toContainText('精准防御');
+  await page.locator('.axis-preset-save-open').click();
+  await page.getByLabel('预设名称').fill('旧反击');
+  await page.getByLabel('预设名称').press('Enter');
+  await page.getByRole('button', { name: /兰香子 星携技.*Lv3$/ }).click();
+  await page.getByRole('option', { name: /Lv12/ }).click();
+  await expect(row).toContainText('精准防御');
+  await page.locator('.axis-preset-pick .cbx-display').click();
+  await page.getByRole('option', { name: /旧反击/ }).click();
+  await expect(row).toContainText('精准防御');
+  await page.getByRole('button', { name: '导出输出轴' }).click();
+  const saved = JSON.parse(await page.locator('.io-panel textarea').inputValue());
+  expect(saved.skillLevels['10101422']).toBe(12);
+  expect(saved.segments[0]).toMatchObject({ id: share.segments[0].id, componentKey: '10101422:native:10101449:101014091' });
+});
+
 test('失效组件键保留原行且不能静默求解，移除失效行后恢复', async ({ page }) => {
   const share = structuredClone(corrected);
   share.segments[0].componentKey = '10700121:seg:unknown';

@@ -18,7 +18,7 @@ import {
 import { computeStats } from '../logic/stats';
 import { DataVersionError } from '../data/client';
 import type { ParsedSkill } from '../logic/skills';
-import { compileSkills, resolveAxis } from '../combat/axisCompiler';
+import { compileSkills, pinLevelKeys, resolveAxis } from '../combat/axisCompiler';
 import { actionEvidence } from '../combat/engine/actionEvidence';
 import { changeNotes } from '../combat/engine/journal';
 import { shortfallText } from '../combat/engine/shortfall';
@@ -127,6 +127,7 @@ export default function Builds() {
   const active = 0;
   const [skillSelections, setSkillSelections] = useState<HeroSkillSelections>({});
   function changeSkillLevel(heroId: string, skillId: string, level: string) {
+    if (heroId === mainHeroId && skillId === '10101422') setAxis(rows => pinLevelKeys(rows, parsed));
     setSkillSelections((current) => ({ ...current, [heroId]: { ...current[heroId], [skillId]: Number(level) } }));
   }
   const [target, setTarget] = useState<TargetProfile>(DEFAULT_TARGET);
@@ -537,7 +538,10 @@ export default function Builds() {
         equipment: sameHero ? m.equipment : [null, null, null, null, null],
         soul: sameHero ? m.soul : undefined,
       } : m) : t);
-      if (share.skillLevels) setSkillSelections(prev => ({ ...prev, [share.heroId]: share.skillLevels! }));
+      // v1 未指定等级时按默认最高档读旧序号，不能沿用页面此前选中的低等级解码兰香子反击。
+      if (share.skillLevels || share.segments.some(s => s.componentKey.startsWith('10101422:seg:'))) {
+        setSkillSelections(prev => ({ ...prev, [share.heroId]: share.skillLevels ?? {} }));
+      }
       setPetFacts(share.petFacts);
       setSupportFacts(share.supportFacts);
       setAxis(share.segments);

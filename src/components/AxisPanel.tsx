@@ -8,7 +8,7 @@ import AxisToolbar from './AxisToolbar';
 import { findAxisPreset, listAxisPresets, saveAxisPreset } from '../stores/axisPresets';
 import { AxisGroupMenu, AxisPendingMenu, AxisTabMenu } from './AxisMenus';
 import { confirmAction } from '../ui/feedback';
-import { suggestedProduction } from '../combat/axisCompiler';
+import { pinLevelKeys, suggestedProduction } from '../combat/axisCompiler';
 import { continuations, longPresses } from '../combat/rules/continuations';
 import type { ParsedSkill } from '../logic/skills';
 import type { HeroSkillsMap } from '../logic/loadout';
@@ -501,13 +501,19 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
 
   const savePreset = (name: string) => {
     if (!heroId) return;
-    saveAxisPreset({ name, heroId, segments, groups, petFacts, supportFacts });
+    saveAxisPreset({ name, heroId, segments: pinLevelKeys(segments, parsed), groups, petFacts, supportFacts });
     setPresets(listAxisPresets(heroId).map((p) => ({ id: p.id, name: p.name })));
   };
 
-  const loadPreset = (id: string) => {
+  const loadPreset = async (id: string) => {
     const preset = findAxisPreset(id);
-    if (!preset) return;
+    if (!preset || preset.heroId !== heroId) return;
+    const carry = parsed.find(s => s.id === '10101422');
+    if (carry && preset.segments.some(s => /^10101422:seg:[123]$/.test(s.componentKey)) && !await confirmAction({
+      title: '旧预设的反击段需要核对等级',
+      message: `此预设未保存兰香子的星携等级。Lv2–5 与其他等级的反击序号不同，直接读取可能把极限反击换成精准防御。当前为 Lv${carry.level}，若不一致，请取消并先切换到保存时的等级。`,
+      confirmLabel: '按当前等级读取',
+    })) return;
     onPetFacts?.(preset.petFacts);
     onSupportFacts?.(preset.supportFacts);
     onChange(preset.segments.map((segment) => ({ ...segment })));

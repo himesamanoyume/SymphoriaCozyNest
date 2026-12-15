@@ -105,9 +105,21 @@ export function actionWitnesses(id: string, grade: number, skills: ParsedSkill[]
 export function probeActions(heroes: HeroSkillsMap, bundle: HeroSegmentBundle) {
   const results: ReturnType<typeof actionWitnesses>['results'] = [], problems: string[] = [];
   for (const [id, hero] of Object.entries(heroes)) for (const grade of [0, 1, 2, 3, 4, 5, 6]) {
+    const signatures = new Map<string, string>();
     for (let level = 1; level <= 12; level++) {
       const levels = Object.fromEntries(hero.skills.map(s => [s.id, level]));
-      const sample = actionWitnesses(id, grade, compileSkills(id, hero, levels, bundle, grade));
+      const skills = compileSkills(id, hero, levels, bundle, grade);
+      const current = new Set<string>();
+      for (const s of skills) for (const d of s.damage) {
+        if (d.reference || d.inactiveVariant) continue;
+        const signature = JSON.stringify([d.nativeSkillId, d.nativeElementId, actionOf(d), d.element, d.type, d.hits,
+          d.basis, d.block, d.basicStage, d.balanceStage, d.rubyStage, d.markParent]);
+        current.add(d.key);
+        if (level === 1) signatures.set(d.key, signature);
+        else if (signatures.get(d.key) !== signature) problems.push(`换级后动作身份改变 ${d.key} Lv${level} 定弦${grade}`);
+      }
+      for (const key of signatures.keys()) if (!current.has(key)) problems.push(`换级后缺少动作 ${key} Lv${level} 定弦${grade}`);
+      const sample = actionWitnesses(id, grade, skills);
       results.push(...sample.results);
       problems.push(...sample.problems);
     }

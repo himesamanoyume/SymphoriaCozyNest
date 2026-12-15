@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { compileSkills, resolveAxis } from '../../src/combat/axisCompiler';
+import { compileSkills, pinLevelKeys, resolveAxis } from '../../src/combat/axisCompiler';
 import { axisFacts } from '../../src/combat/engine/axisFacts';
 import { prepareAxis } from '../../src/logic/axis';
 import type { DamageComponent } from '../../src/logic/skills';
@@ -53,8 +53,20 @@ it('兰香子离场技小数不因正文取整而丢失，恢复后不挤占低�
     expect(leave.nativeElementId).toBe(101014097);
     expect(leave.ratio).toBeCloseTo(81 * (level + 9) / 10);
     const first = level >= 2 && level <= 5 ? 0 : 1;
-    expect(rows.find(d => d.key === `10101422:seg:${first}`)?.nativeElementId).toBe(101014055);
-    expect(rows.find(d => d.key === `10101422:seg:${first + 3}`)?.nativeElementId).toBe(101014133);
+    const axis = Array.from({ length: 4 }, (_, i) => ({ id: `r${i}`, hits: 2, groupId: 'g', delayMs: i * 20,
+      componentKey: `10101422:seg:${first + i}`, consume: {}, produce: {} }));
+    const current = [compile('10101422', level)];
+    const old = resolveAxis(axis, current);
+    expect(old.axisEntries.map(e => e.component.nativeElementId)).toEqual([101014055, 101014132, 101014091, 101014133]);
+    expect(old.resolvedAxis.map(s => s.componentKey)).toEqual(axis.map(s => s.componentKey));
+    const pinned = pinLevelKeys(axis, current);
+    expect(pinned[0].componentKey).toBe('10101422:native:10101425:101014055');
+    expect(pinned.every((s, i) => s.delayMs === i * 20 && s.groupId === 'g' && s.hits === 2)).toBe(true);
+    for (const target of [1, 2, 5, 6, 12]) {
+      const changed = resolveAxis(pinned, [compile('10101422', target)]);
+      expect(changed.axisEntries.map(e => e.component.nativeElementId)).toEqual(old.axisEntries.map(e => e.component.nativeElementId));
+      expect(changed.axisEntries.map(e => e.component.tag)).toEqual(['极限反击', '极限反击', '精准防御', '精准防御']);
+    }
   }
 });
 
