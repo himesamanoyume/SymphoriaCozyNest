@@ -29,6 +29,16 @@ export interface PartyShield {
   phase: 'leave' | 'enter';
   step: number;
 }
+export function withTransfers(gear: PreparedGear | undefined, transfers: readonly ActiveBonus[]): PreparedGear | undefined {
+  if (!transfers.length) return gear;
+  const base = gear ?? { key: '', gained: [], uncertain: [], active: [] };
+  const key = transfers.map(({ effect, count, seconds }) => {
+    const { source, ...values } = effect;
+    return [source.id, source.member, source.label, count, seconds, values];
+  });
+  return { ...base, active: [...base.active, ...transfers], key: `${base.key}|${JSON.stringify(key)}` };
+}
+
 export interface PreparedGear {
   key: string;
   shields?: PartyShield[];

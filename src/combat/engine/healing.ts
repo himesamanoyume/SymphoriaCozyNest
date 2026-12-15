@@ -49,7 +49,11 @@ export function healingReport(input: HealingInput,
   const reception = new Map<number, number>();
   function received(member: number, snapshot?: Record<string, number>) {
     // 主控已含奇波增益。受击后的灵子只读当时快照，不预付给准备期或其他成员。
-    if (member === main) return (snapshot ?? stats.totals)['24'] ?? 0;
+    if (member === main) {
+      if (snapshot) return snapshot['24'] ?? 0;
+      // 计时轴的奇波受疗在交接时有效，但已从常驻面板中移出。
+      return (stats.totals['24'] ?? 0) + (stats.preparedGear?.active.reduce((n, b) => n + (b.effect.attributes?.['24'] ?? 0), 0) ?? 0);
+    }
     if (!reception.has(member)) reception.set(member, (panel(member).totals['24'] ?? 0) + partyReception(input, team, member));
     return reception.get(member)!;
   }

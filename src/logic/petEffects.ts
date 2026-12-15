@@ -46,8 +46,8 @@ function smoke(id: string, label: string): EffectSource {
   return {
     id, label, text: '', reference: wiki + id.slice(0, 6),
     effects: [
-      { kind: 'vulnerability', target: enemy, amount: 2 },
-      { kind: 'attribute', target: party, attribute: '222', amount: 750 },
+      { kind: 'vulnerability', target: enemy, amount: 2, duration: 5 },
+      { kind: 'attribute', target: party, attribute: '222', amount: 750, duration: 5 },
       {
         kind: 'attribute', target: petSelf, attribute: '222',
         amount: { base: 560, scale: { basis: 'sourceTotal', attribute: '230', per: 100, gain: 560 }, cap: 7500 },
@@ -86,7 +86,7 @@ function fixedVulnerability(id: string, label: string, amount: number, element?:
 }
 function partnerBonus(id: string, label: string, attributes: Record<string, number>, before = false): EffectSource {
   return { id, label, reference: wiki + id.slice(0, 6), text: '', effects: Object.entries(attributes).flatMap(([attribute, amount]) =>
-    (before ? [partner, petSelf] : [partner]).map(target => ({ kind: 'attribute' as const, target, attribute, amount }))) };
+    (before ? [partner, petSelf] : [partner]).map(target => ({ kind: 'attribute' as const, target, attribute, amount, duration: 16 }))) };
 }
 
 /** 先获得自身增益，随后才造成伤害。搭档的元素限制不影响奇波自身。 */

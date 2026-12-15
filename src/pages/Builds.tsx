@@ -985,7 +985,7 @@ export default function Builds() {
             </div>
             <p className="muted stat-note">
               数值是<b>最终面板</b>：{axisEntries.length ? '面板和单段预览取轴末状态，各行伤害使用该行实际状态。' : '未配置输出轴时展示队友常规准备后的入场状态，保留可选印记，不预付主控技能。'}
-              {axisResult.rows[0]?.time !== undefined ? '按导入的行前间隔推进主控状态，未填间隔按零处理。准备期装备从交接开始计时，队友技能与奇波增益仍按未过期估算。'
+              {axisResult.rows[0]?.time !== undefined ? '按导入的行前间隔推进主控状态，未填间隔按零处理。队友、奇波及装备的限时增益从交接开始计时，未注明时长的效果按持续有效估算。'
                 : !!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}
               {!!ctx.preparedGear?.active.length && '同一套装或灵子的同一效果暂取已触发的最高值。'}
               {axisResult.uncertain.includes('1901100:time') && '点滴积累缺少经过秒数，未计入叠层。'}

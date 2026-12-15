@@ -21,6 +21,8 @@ export interface KitFacts {
 export interface LayerInput {
   /** 动态效果由逐事件结算接管，不在静态预览中再次预付。 */
   eventAxis?: boolean;
+  /** 是否提供了明确的行间时间。 */
+  timedAxis?: boolean;
   ultimateHeal?: boolean;
   /** 准备期按实际技能分别登记治疗次数；空表表示未触发。 */
   skillHeals?: Record<string, number>;

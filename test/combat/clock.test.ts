@@ -5,7 +5,25 @@ import { timelineCache } from '../../src/combat/engine/timeline';
 import { teamReplay } from '../../src/combat/replayTeam';
 import { computeStats } from '../../src/logic/stats';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
-import { bundle, data, entries, heroes } from './fixtures/data';
+import { bundle, data, entries, heroes, read } from './fixtures/data';
+
+it('交接效果分时到期：奇波领域、支援装备、技能与同类减防只影响各自的有效窗口', () => {
+  const hero = data.heroes.find(h => h.id === corrected.heroId)!;
+  const axis = [0, 10000, 14000, 6000].map(delayMs => ({ ...entries(corrected)[2], delayMs }));
+  const team = [hero.id, '107002', '101008'].map((heroId, i) => ({ heroId, grade: i === 2 ? 1 : 0, level: 100,
+    pet: i ? null : '500209', equipment: [], soul: i === 1 ? { id: '10240', level: 100, star: 5 } : null }));
+  const input = { data, hero, axis, heroSkills: heroes, mainIndex: 0, petMap: read('pet-skills'), petBuildData: read('pet-builds'),
+    soulData: read('soulessence'), battle: {}, targetFor: () => DEFAULT_TARGET, skillSelections: { '107002': { '10700201': 1 } } };
+  const result = teamReplay(input)(team);
+  const snaps = result.axisResult.rows.map(r => r.snapshot!);
+  const states = (id: string) => snaps.map(s => s.bonuses.some(b => b.sourceId === id));
+  expect(states('50020901')).toEqual([true, false, false, false]);
+  expect(states('10700261')).toEqual([true, true, false, false]);
+  expect(states('1901080')).toEqual([true, true, false, false]);
+  // 佩佩10秒后由米砂一级荆棘接替；24秒后两者均到期。
+  expect(snaps.map(s => s.mods.defenseReduction ?? 0)).toEqual([20, 10, 0, 0]);
+  expect(teamReplay(input, 'page')(team).score).toBe(result.score);
+});
 import { corrected } from './fixtures/symphoria';
 
 function setup(id: string, grade = 0) {

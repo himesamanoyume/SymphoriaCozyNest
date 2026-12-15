@@ -33,6 +33,7 @@ import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
 import { supportHealing } from '../combat/formulas/healing';
+import { timedTransfers } from '../combat/engine/transfers';
 import { echoReport, type EchoReport } from '../combat/engine/echo';
 import { targetStagger, type TargetStagger } from '../combat/engine/targetStagger';
 import { partyPanels } from '../combat/engine/partyPanels';
@@ -305,6 +306,7 @@ export function collectTeamContext(
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
   const modEntries: ModEntry[] = [];
+  const reductions: ModEntry[] | undefined = mainLayers.timedAxis ? [] : undefined;
   const marks: Record<string, number> = {};
   const markSources: MarkSource[] = [];
   // 同一效果组暂取已触发的最高档。仅在组内比较同一属性，不按名称或成员顺序抢占。
@@ -402,6 +404,7 @@ export function collectTeamContext(
       mods[kind] = (mods[kind] ?? 0) + value;
       modEntries.push({ ...origin, label, kind, value, detail });
     }
+    if (m.defenseReduction && reductions) reductions.push({ ...origin, label, kind: 'defenseReduction', value: m.defenseReduction, detail });
     if (m.defenseReduction && m.defenseReduction > (mods.defenseReduction ?? 0)) {
       mods.defenseReduction = m.defenseReduction;
       const old = modEntries.findIndex(entry => entry.kind === 'defenseReduction');
@@ -688,15 +691,17 @@ export function collectTeamContext(
     const partner = member === mainIndex;
     const label = `${partner ? '主控' : `队友${member}`} · 奇波 ${buff.source} · ${buff.title}`;
     petBuffs[member].push(buff);
-    if (Object.keys(buff.attributes).length) bundles.push({ name: label, attributes: buff.attributes, white: false, detail: buff.text });
-    if (buff.vulnerability) mergeMods({ vulnerability: buff.vulnerability.all, vulnerabilityElement: buff.vulnerability.elements }, label, buff.text);
+    const origin = { member, sourceId: buff.id };
+    if (Object.keys(buff.attributes).length) bundles.push({ ...origin, name: label, attributes: buff.attributes, white: false, detail: buff.text });
+    if (buff.vulnerability) mergeMods({ vulnerability: buff.vulnerability.all, vulnerabilityElement: buff.vulnerability.elements }, label, buff.text, origin);
     if (buff.defenseReduction) mergeMods({ defenseReduction: buff.defenseReduction }, label, buff.text, { sourceId: buff.id, member });
     if (buff.overloadElement) mergeMods({ overloadElement: buff.overloadElement }, label, buff.text);
     if (!buff.structured) mergeMods(parseTeamMods(buff.text, { ...opts, isPartner: partner }, layers), label, buff.text);
   }
   const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear, cache?.compile) : undefined;
-  return { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs,
+  const context = { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs,
     priorDebuffs: earlier.size ? [...earlier.values()] : undefined };
+  return reductions ? timedTransfers(context, team, reductions) : context;
 }
 
 /** 为同一条主控轴生成可行的共享库存分支。装备搜索期间复用，不缓存伤害或面板。 */
@@ -1247,7 +1252,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const known = contextCache.get(support);
     if (known?.key === key && known.gearKey === gearKey) return { main, facts, ctx: known.ctx };
     let ctx: TeamContext;
-    if (known?.key === key && support.steps) {
+    if (known?.key === key && support.steps && !facts.timedAxis) {
       const sources: AxisSource[][] = [[], [], []];
       sources[slots[0]] = left.gear;
       sources[slots[1]] = right.gear;

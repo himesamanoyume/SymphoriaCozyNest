@@ -19,13 +19,13 @@ export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' 
   const count = (dict: Record<string, number>) => Object.values(dict).reduce((n, x) => n + x, 0);
   if (result.rows?.some(row => row.blocked)) {
     const valid = result.rows.filter(row => !row.skipped && !row.derived);
-    facts = { ...axisFacts(valid), eventAxis: true };
+    facts = { ...axisFacts(valid), eventAxis: true, timedAxis: facts.timedAxis };
   }
   return { ...facts, marksSpent: count(result.paid), marksGained: count(result.gained), spentElements: result.paid };
 }
 
 /** 供尚未完全迁移的效果读取同一份动作事实。不能用技能目录的 kind 推算施放次数。 */
-export function axisFacts(entries: readonly Pick<AxisEntry, 'component'>[]): LayerInput {
+export function axisFacts(entries: readonly Pick<AxisEntry, 'component' | 'delayMs'>[]): LayerInput {
   if (!entries.length) return {};
   const components = entries.map(entry => entry.component);
   const sequence = castSequence(components);
@@ -45,7 +45,7 @@ export function axisFacts(entries: readonly Pick<AxisEntry, 'component'>[]): Lay
   }
   // 编辑行只有请求；实际到账、消费和溢出由各候选的 prepareAxis 提供。
   return {
-    eventAxis: true, casts: texts.length, castsByKind, hits, chase,
+    eventAxis: true, timedAxis: entries.some(e => e.delayMs !== undefined), casts: texts.length, castsByKind, hits, chase,
     kit: { ...scanKit(texts), chase }, marksGained: 0, marksSpent: 0,
     castReason: Object.entries(castsByKind).map(([kind, count]) => `${kind}×${count}`).join('、'),
   };
