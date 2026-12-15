@@ -1,5 +1,6 @@
 import { ruleSources } from './rule-sources.mjs';
 import { preparedEvidence } from './prepared-evidence';
+import { gradeEvidence } from './support-grade-evidence';
 import { readBatch } from './combat-data.mjs';
 import type { PetSkillsMap, PetSkill } from '../../src/logic/team';
 import { mutableFactors, type PetBuildData } from '../../src/logic/petBuild';
@@ -80,8 +81,11 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'grade' && id === '112001' && level === '2' && clause.includes('派生重击命中敌方后')) {
       return record('操作假设', '星携入场、完美招架、星鸣和派生重击均在本体首击后按一次施放一层估算，最多三层，仅本人受益', ['mainSkillProgram', 'derivedHeavy']);
     }
+    if (kind === 'grade') {
+      const transfer = gradeEvidence(id, level, clause);
+      if (transfer) return record('操作假设', `支援：${transfer}；假设已触发效果未到期`, ['supportGrades', 'checkSupportGrades']);
+    }
     if (kind === 'grade' && id === '101008') {
-      if (level === '1' && clause.includes('星鸣技命中敌方后')) return record('操作假设', '首次命中后同目标减防取最高，仅自身提高攻击力，按未到期估算', ['mainSkillProgram', 'supportGrades']);
       if (['2', '4'].includes(level) && clause.includes('阴阳聚气')) return record('操作假设', '二定弦入场获得聚气与个人暴击；四定弦聚气时自身防御和暴伤提高，不移交', ['balance', 'mainSkillProgram']);
       if (level === '6' && clause.includes('强化重击伤害倍率提高35%')) return record('推导', '四段地光与四个持印替换元素按客户端槽21加成3500基点，不影响普通重击', ['10100843', 'compileBalance']);
     }

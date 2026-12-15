@@ -6,6 +6,7 @@ import { ruleEvidence } from './client/rule-evidence';
 import { checkSupportMarks } from './client/check-support-marks';
 import { preparedSkillIds } from '../src/combat/rules/preparedSkills';
 import { checkPreparedSkills } from './client/prepared-evidence';
+import { checkSupportGrades } from './client/support-grade-evidence';
 import type { ParsedSkill } from '../src/logic/skills';
 import manifest from '../src/data/combat-manifest.json';
 import { argv } from 'node:process';
@@ -107,6 +108,9 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
 const transfers = checkPreparedSkills(heroes);
 problems.push(...transfers.problems);
 console.log(`支援交接按来源 ID 核对 ${preparedSkillIds.size} 招、${transfers.rows} 档，差异 ${transfers.problems.length}；不含单独核算的派生、定弦与装备`);
+const grades = checkSupportGrades(loadout.heroes, heroes);
+problems.push(...grades.problems);
+console.log(`支援独立定弦交接 ${grades.rows} 条，差异 ${grades.problems.length}；不含替换技能数值、个人增益和其他专属机制`);
 const support = checkSupportMarks(heroes, bundle);
 problems.push(...support.problems);
 console.log(`支援与主控单次产印 ${support.skills} 招、${support.rows} 个等级与定弦组合，额外充能 ${support.charges} 次，星携交接 ${support.carries} 次，差异 ${support.problems.length}`);

@@ -2,7 +2,27 @@ import { it, expect } from 'vitest';
 import { ruleEvidence } from '../../scripts/client/rule-evidence';
 import { checkSupportMarks } from '../../scripts/client/check-support-marks';
 import { compileSkills } from '../../src/combat/axisCompiler';
-import { bundle, heroes } from './fixtures/data';
+import { checkSupportGrades } from '../../scripts/client/support-grade-evidence';
+import { bundle, data, heroes } from './fixtures/data';
+
+it('支援额外定弦逐句检查实际来源、受益者和数值，包含非星决的替代触发动作', () => {
+  expect(checkSupportGrades(data.heroes, heroes)).toEqual({ rows: 19, problems: [] });
+  const changed = structuredClone(data.heroes);
+  const grades = (id: string) => changed.find(h => h.id === id)!.grades;
+  const heal = grades('107002')[5];
+  heal.description = heal.description.replace('全队木属性', '自身木属性');
+  const wind = grades('111001')[5];
+  wind.description = wind.description.replace('4%', '5%');
+  const maple = grades('199008')[5];
+  maple.description += maple.description;
+  const copy = structuredClone(heroes);
+  copy['112002'].skills = copy['112002'].skills.filter(s => s.id !== '11200201');
+  expect(checkSupportGrades(changed, copy).problems.sort()).toEqual([
+    '支援定弦条款变化 107002:6：1 档，匹配 0 句', '支援定弦条款变化 111001:6：1 档，匹配 0 句',
+    '支援定弦条款变化 199008:6：1 档，匹配 2 句', '支援定弦触发来源缺失或重复 112002:2：11200201',
+    '支援定弦触发来源缺失或重复 112002:4：11200201',
+  ]);
+});
 
 it('支援与主控即使同时读错某一级产出也必须报警，充能丢失须定位到同级', () => {
   const sample = structuredClone({ '107003': heroes['107003'], '109001': heroes['109001'] });
@@ -51,6 +71,10 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('skill:10800313:12', '可继承')?.links).toContain('preparedSkills');
   expect(find('grade:108002:4', '第三段蓄力')?.links).toContain('actionRoutes:waterFinal');
   expect(find('grade:108002:4', '额外恢复')?.status).toBe('待确认');
+  expect(find('grade:107002:6', '产生治疗')?.links).toContain('checkSupportGrades');
+  expect(find('grade:107002:6', '拾取')?.links ?? []).not.toContain('checkSupportGrades');
+  expect(find('grade:111001:6', '超限伤害')?.reason).toContain('不按印记枚数');
+  expect(find('grade:111001:6', '独立计算')?.links ?? []).not.toContain('checkSupportGrades');
   expect(find('grade:199008:1', '继承')?.links).toContain('199008403');
   expect(find('grade:199008:2', '攻击力提高')?.reason).toContain('枫糖常驻攻击力');
   expect(find('grade:199008:2', '额外受到')?.reason).toContain('准备期');
