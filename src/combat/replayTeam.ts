@@ -9,10 +9,9 @@ import { mainSkillProgram } from './rules/mainSkills';
 import { openingBonuses } from './rules/petOpening';
 import { compareObjective } from './optimizer/pairs';
 import { collectTeamContext, planSupports, searchContextCache, type TeamMemberState, type TeamSolveInput } from '../logic/teamSolve';
-import { evaluateAxis, openingMarks, type AxisEntry } from '../logic/axis';
+import { evaluateAxis, type AxisEntry } from '../logic/axis';
 import { mergeTeamMods, type TargetProfile } from '../logic/damage';
-import { computeStats } from '../logic/stats';
-import { collectSelfSkillBuffs } from '../logic/selfBuffs';
+import { computeStats, type StatBundle } from '../logic/stats';
 import { heroDamageElements } from '../logic/team';
 import { evaluatePetTechnique } from '../logic/petOutput';
 import type { LayerInput } from '../logic/layers';
@@ -27,12 +26,14 @@ export type ReplayInput = Pick<TeamSolveInput, 'data' | 'hero' | 'heroSkills' | 
 /** 页面、换装贡献与离线基准共用完整 CPU 回放。每个候选重选准备分支，不沿用别人的消费结果。 */
 export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'reference') {
   const { data, hero, heroSkills, petMap, mainIndex, petBuildData, soulData, skillSelections = {}, axis, battle, targetFor } = input;
-  const plans = planSupports(axis, mainIndex, heroSkills, petMap, petBuildData, skillSelections, input.preparation, input);
-  const mainLayers = axisFacts(axis);
+  // 没有输出轴时只展示常规准备路线，不凭空释放主控全套技能，也不替用户决定可选消费。
+  const policy = axis.length ? input.preparation : { ...input.preparation, alternate: false, petSpend: false };
+  const plans = planSupports(axis, mainIndex, heroSkills, petMap, petBuildData, skillSelections, policy, input);
+  const mainLayers = { ...axisFacts(axis), eventAxis: true };
   const elements = heroDamageElements(heroSkills[hero.id]);
   return (members: TeamMemberState[]) => {
     const main = members[mainIndex];
-    const options = axis.length ? plans(members) : [undefined];
+    const options = axis.length ? plans(members) : [plans(members)[0]];
     const skills = mainSkillProgram(hero, main.level, main.grade, heroSkills[main.heroId]?.skills ?? [], skillSelections[main.heroId]);
     const buffs = axis.length && main.pet ? openingBonuses(members, mainIndex, petBuildData, soulData) : undefined;
     const techniques = new Map<string, ReturnType<typeof evaluatePetTechnique>>();
@@ -44,15 +45,15 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
     const damageElements = new Map([[hero.id, elements]]);
     const cache = compact ? searchContextCache() : undefined;
     const replay = (plan: typeof options[number]) => {
-      const start = compact && plan ? JSON.stringify([plan.opening, plan.lastMark, plan.will, plan.maple]) : '';
+      const start = compact ? JSON.stringify([plan.opening, plan.lastMark, plan.will, plan.maple]) : '';
       let ledger = ledgers.get(start);
-      if (!ledger && plan) {
+      if (!ledger) {
         ledger = mainLedger(axis, plan.opening, main.heroId, main.grade, plan.lastMark, plan.will, plan.maple);
         if (start && ledgers.size < 96) ledgers.set(start, ledger);
       }
-      const facts = ledger ? withReceipts(mainLayers, ledger) : mainLayers;
-      const selfSkillBuffs = ledger ? { bundles: [], mods: {} }
-        : collectSelfSkillBuffs(heroSkills[main.heroId], skillSelections[main.heroId], battle);
+      const facts = withReceipts(mainLayers, ledger);
+      // 兼容旧调用方的返回结构，主控增益只从事件快照读取。
+      const selfSkillBuffs = { bundles: [] as StatBundle[], mods: {} };
       const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan, damageElements, cache);
       if (start) {
         const gear = ctx.preparedGear;
@@ -68,10 +69,10 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
           : { total: 0, parts: [] };
         techniques.set(key, technique);
       }
-      const stats = computeStats(data, hero, { ...main, favorability: 1 }, [...ctx.bundles, ...selfSkillBuffs.bundles],
-        soulData, elements, { ...facts, ...battle }, ctx.preparedGear);
-      const teamMods = mergeTeamMods(mergeTeamMods(ctx.mods, stats.selfMods), selfSkillBuffs.mods);
-      const opening = plan?.opening ?? openingMarks(ctx.markSources, hero.name);
+      const stats = computeStats(data, hero, { ...main, favorability: 1 }, ctx.bundles,
+        soulData, elements, { ...battle, ...facts }, ctx.preparedGear);
+      const teamMods = mergeTeamMods(ctx.mods, stats.selfMods);
+      const opening = plan.opening;
       const axisResult = evaluateAxis(axis, stats.totals, main.level, targetFor, teamMods, opening, undefined,
         { stats, ledger, ...battle, skills, petCast: !!main.pet });
       return { ctx, stats, teamMods, opening, axisResult, selfSkillBuffs, technique,

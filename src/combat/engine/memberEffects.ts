@@ -17,8 +17,12 @@ export function memberEffects(ctx: TeamContext, self: readonly EffectOrigin[], a
     const prev = effects.get(source.sourceId);
     effects.set(source.sourceId, { stacks: Math.max(prev?.stacks ?? 0, source.stacks ?? 1), conditional: conditional && (prev?.conditional ?? true) });
   }
-  if (axis.rows.some(row => row.parts?.length)) {
+  // 空轴展示准备结束时的实际快照，不把任意主控技能预演成已释放。
+  if (!axis.rows.length || axis.rows.some(row => row.parts?.length)) {
     for (const source of [...ctx.bundles, ...self, ...ctx.modEntries]) record(source);
+  }
+  if (!axis.rows.length && axis.final) {
+    for (const source of [...axis.final.bonuses, ...axis.final.modifiers]) record(source);
   }
   const maple = ctx.support?.maple;
   if (maple && axis.rows.some(row => row.derived === '继承连击' && row.parts?.length)) {

@@ -9,13 +9,11 @@ import { type Equipment, type HeroSkillsMap, type LoadoutData } from "../logic/l
 import { PROFESSION_NAMES, SLOT_NAMES, selectedSkillLevel } from "../logic/loadout";
 import { computeMainStats, type StatsResult } from "../logic/stats";
 import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
-import { SOUL_MAX_STAR, owlLayers, soulProfessionMatches, soulSkillText, soulSubstatValue, soulTeamContribution, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
-import { filterTriggerableText, heroDamageElements, layersFromCasts, parseBuffText, parseSelfBuffText, supportCasts } from "../logic/team";
-import { scanKit } from "../logic/conditions";
-import { estimateLayers, type LayerInput } from "../logic/layers";
+import { SOUL_MAX_STAR, soulProfessionMatches, soulSkillText, soulSubstatValue, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
+import { filterTriggerableText, heroDamageElements } from "../logic/team";
+import type { LayerInput, LayerResult } from "../logic/layers";
 import { supportGearIds } from '../combat/rules/supportGear';
 import type { MemberEffects } from '../combat/engine/memberEffects';
-import { parseTeamMods } from "../logic/teamSolve";
 import { unmetCondition } from "../logic/conditions";
 import { showHint } from "../ui/Hint";
 
@@ -32,9 +30,7 @@ interface Props {
   soulData: SoulessenceData;
   memberStat: StatsResult | null;
   mainElements: string[];
-  settled?: { facts: LayerInput; effects: MemberEffects };
-  /** 战斗事实：破架势开关、敌人能不能破架势。 */
-  battle?: { broken?: boolean; breakable?: boolean };
+  settled: { facts: LayerInput; effects: MemberEffects; preview: boolean };
   skillSelections: HeroSkillSelections;
   heroName: (heroId: string) => string;
   h2prof: (heroId: string) => string;
@@ -60,7 +56,6 @@ export default function MemberCard({
   memberStat,
   settled,
   mainElements,
-  battle,
   skillSelections,
   heroName,
   h2prof,
@@ -76,46 +71,27 @@ export default function MemberCard({
   const affixEffects = memberStat?.effects.filter((e) => e.source === "装备词条") ?? [];
 
   // 卡片底部的增益列表：只列真正产出生效增益的技能（自身 / 队伍）。
-  const soulText = member.soul ? soulSkillText(soulData?.items[member.soul.id] ?? null, member.soul.star) : "";
-  const plan = active ? [] : supportCasts(skillsMap[member.heroId]?.skills ?? [], skillSelections[member.heroId]);
-  const planLayers = layersFromCasts(plan);
-  const facts = scanKit([...plan.map((cast) => cast.text), soulText]);
-  const memberLayers = settled?.facts ?? { ...planLayers, ...battle, chase: facts.chase, kit: { ...planLayers.kit, ...facts } };
+  const memberLayers = settled.facts;
   function applied(id: string) {
-    const value = settled?.effects.get(id);
+    const value = settled.effects.get(id);
     if (!value) return null;
     const count = value.conditional ? 1 : value.stacks;
     return { toTeam: true, blocked: null, conditional: value.conditional,
-      layers: { layers: count, max: count, reason: `实际结算快照中最高 ${count} 层，各段以对应快照为准。` } };
+      layers: { layers: count, max: count, reason: settled.preview ? `准备结束时 ${count} 层。` : `实际结算快照中最高 ${count} 层，各段以对应快照为准。` } };
   }
 
-  const seenBuffText = new Set<string>();
   const buffItems = (skillsMap[member.heroId]?.skills ?? []).flatMap<{
     id: string; title: string; kind: string; desc: string; toTeam: boolean; conditional?: boolean;
-    blocked: { label: string; reason: string } | null | undefined; layers: ReturnType<typeof estimateLayers>;
+    blocked: { label: string; reason: string } | null; layers: LayerResult;
   }>((skill) => {
-    const rec = selectedSkillLevel(skill, skillSelections[member.heroId]);
-    const desc = rec?.description ?? "";
-    if (!desc) return [];
-    if (settled) {
-      const result = applied(skill.id);
-      return result ? [{ id: skill.id, title: skill.title, kind: skill.kind, desc, ...result }] : [];
-    }
-    const team = parseBuffText(desc, { elements: mainElements }, memberLayers);
-    const self = parseSelfBuffText(desc, memberLayers);
-    const teamMods = parseTeamMods(desc, { elements: mainElements }, memberLayers);
-    const toTeam = Object.keys(team.attributes).length > 0 || Object.keys(teamMods).length > 0;
-    const blocked = team.blocked[0] ?? self.blocked[0];
-    const toSelf = Object.keys(self.attributes).length > 0 || Object.keys(self.mods).length > 0;
-    if (!toTeam && !toSelf) return [];
-    // 同一段描述常被天赋与被动重复抄一份（红宝石的「被动技能2」），只列一次。
-    if (seenBuffText.has(desc)) return [];
-    seenBuffText.add(desc);
-    return [{ id: skill.id, title: skill.title, kind: skill.kind, desc, toTeam, blocked, layers: estimateLayers(desc, memberLayers) }];
+    const result = applied(skill.id);
+    if (!result) return [];
+    const desc = selectedSkillLevel(skill, skillSelections[member.heroId])?.description;
+    return desc ? [{ id: skill.id, title: skill.title, kind: skill.kind, desc, ...result }] : [];
   });
 
   // 定弦与触发动作分列，不能因为治疗或追击叠层就把未付款的星决标成生效。
-  if (settled) for (const grade of mh?.grades ?? []) {
+  for (const grade of mh?.grades ?? []) {
     const id = `grade:${member.heroId}:${grade.grade}`;
     const result = applied(id);
     if (result) buffItems.push({ id, title: grade.name, kind: `定弦 ${grade.grade}`, desc: grade.description, ...result });
@@ -127,44 +103,15 @@ export default function MemberCard({
     const text = soul?.skill ? soulSkillText(soul, member.soul!.star) : "";
     if (!soul || !text.trim()) return null;
     const matched = soulProfessionMatches(soul, h2prof(member.heroId));
-    if (settled && soul.skill && matched) {
-      const result = applied(soul.skill.id);
-      const base = { id: `soul:${member.soul!.id}`, title: soul.name, kind: '灵子', desc: text };
-      if (result) return { ...base, ...result };
-      const party = supportGearIds.has(soul.skill.id);
-      const unmet = ['1901100', '1901060'].includes(soul.skill.id) ? unmetCondition(text, memberLayers) : null;
-      return { ...base, toTeam: false, blocked: unmet ?? (party ? { label: '当前轴', reason: '本轮没有计入该灵子的主控增益。可能未触发、已被更高值覆盖，或仅提供治疗与护盾。' } : null),
-        layers: { layers: 0, max: 1, reason: '' } };
-    }
-    const owl = soul.skill?.title === '夜栖鸮语';
-    const team = owl ? soulTeamContribution(soul, member.soul!, {}, matched, undefined, memberLayers)
-      : parseBuffText(text, { elements: mainElements }, memberLayers);
-    const mods = owl ? {} : parseTeamMods(text, { elements: mainElements }, memberLayers);
-    const self = parseSelfBuffText(text, memberLayers);
-    // 职业不符时技能本身不生效，但条目仍然列出来（写明只吃数值），方便核对。
-    const toTeam = matched && (Object.keys(team.attributes).length > 0 || Object.keys(mods).length > 0);
-    const toSelf = matched && (Object.keys(self.attributes).length > 0 || Object.keys(self.mods).length > 0);
-    if (!toTeam && !toSelf) {
-      return {
-        id: `soul:${member.soul!.id}`,
-        title: soul.name,
-        kind: "灵子",
-        desc: `${text}\n（${matched ? "未找到可计入的增益" : "职业不符，只计入基础与副属性"}）`,
-        toTeam: false,
-        blocked: matched ? unmetCondition(text, memberLayers) : null,
-        layers: owl && matched ? owlLayers(text, memberLayers) : { layers: 1, max: 1, reason: "不叠层" },
-      };
-    }
-    return {
-      id: `soul:${member.soul!.id}`,
-      // 灵子名和技能名常常是同一个（「捕捉『闪亮』」），重名时不重复写。
-      title: soul.skill!.title && soul.skill!.title !== soul.name ? `${soul.name} · ${soul.skill!.title}` : soul.name,
-      kind: "灵子",
-      desc: matched ? text : `${text}\n（职业不符，只计入基础与副属性）`,
-      toTeam,
-      blocked: matched ? unmetCondition(text, memberLayers) : null,
-      layers: owl ? owlLayers(text, memberLayers) : estimateLayers(text, memberLayers),
-    };
+    const base = { id: `soul:${member.soul!.id}`, title: soul.name, kind: '灵子', desc: text };
+    const inactive = { ...base, toTeam: false, layers: { layers: 0, max: 1, reason: '' } };
+    if (!matched || !soul.skill) return { ...inactive, blocked: { label: '职业不符', reason: '只计入基础与副属性。' } };
+    const result = applied(soul.skill.id);
+    if (result) return { ...base, ...result };
+    const party = supportGearIds.has(soul.skill.id);
+    const unmet = ['1901100', '1901060'].includes(soul.skill.id) ? unmetCondition(text, memberLayers) : null;
+    return { ...inactive, blocked: unmet ?? (party ? { label: settled.preview ? '准备期' : '当前轴',
+      reason: '本轮没有计入该灵子的主控增益。可能未触发、已被更高值覆盖，或仅提供治疗与护盾。' } : null) };
   })();
 
   return (
@@ -527,7 +474,7 @@ export default function MemberCard({
                       <span className="combat-label warn" onClick={(event) => showHint(b.blocked?.reason, event.currentTarget)}>未计入 · {b.blocked.label}</span>
                     )}
                     {b.layers.max > 1 && !b.blocked && (
-                      <span className="combat-label ok" onClick={(event) => showHint(b.layers.reason, event.currentTarget)}>{settled ? '轴内最高' : '生效'} {b.layers.layers} 层</span>
+                      <span className="combat-label ok" onClick={(event) => showHint(b.layers.reason, event.currentTarget)}>{settled.preview ? '准备后' : '轴内最高'} {b.layers.layers} 层</span>
                     )}
                   </>}
                 />

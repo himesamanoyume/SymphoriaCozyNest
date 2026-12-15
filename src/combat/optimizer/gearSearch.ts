@@ -6,6 +6,7 @@ import { factorFamily, mutableFactors, selectedFactors, type PetBuild, type PetB
 import type { TeamMemberState } from '../../logic/teamSolve';
 import { petTechniqueDamage } from '../../logic/petOutput';
 import type { PetSkillsMap } from '../../logic/team';
+import { supportGearIds } from '../rules/supportGear';
 
 /** “灵巧聪慧”换人时，单换任一槽可能都不增分。枚举把易伤移到另一只可命中的奇波，
  * 同时释放原持有者的闪光槽；只枚举合法替换，不修改其余先天或学习槽。 */
@@ -69,7 +70,7 @@ export function supportSets(data: LoadoutData) {
   const sets = new Map<string, Map<number, Equipment>>();
   for (const item of data.equipment) {
     if (!item.set || item.slot < 2 || item.slot > 5) continue;
-    if (!item.set.effects.some(e => e.pieces === 4 && /全队|受治疗角色|敌方/.test(e.description))) continue;
+    if (!item.set.effects.some(e => e.pieces === 4 && (supportGearIds.has(e.id) || e.id === '19998215'))) continue;
     const slots = sets.get(item.set.id) ?? new Map<number, Equipment>();
     const before = slots.get(item.slot);
     const rarity = (e: Equipment) => Number(e.rarityLabel?.replace(/\D/g, '') || 0);

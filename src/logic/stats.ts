@@ -323,7 +323,8 @@ export function computeStats(
     const staticAttr = matched && soul.skill ? staticSouls[soul.skill.id] : undefined;
     const dynamic = layers.eventAxis && matched && soul.skill && (AXIS_SOULS.has(soul.skill.id) || criticalRules[soul.skill.id]);
     if (dynamic && soul.skill) axisSources.push({ id: soul.skill.id, label: `灵子 · ${soul.name}`, level: sel.soul.star, text: skillText });
-    const attrs = soulSelfAttributes(soul, sel.soul, matched && !dynamic && !staticAttr, carrierElements, layers);
+    // 正式回放只走静态表、事件、奇波或资源账本，不从说明文字猜个人效果。
+    const attrs = soulSelfAttributes(soul, sel.soul, matched && !layers.eventAxis && !staticAttr, carrierElements, layers);
     if (staticAttr && soul.skill) attrs[staticAttr] = (attrs[staticAttr] ?? 0) + valuesFor(soul.skill.id, sel.soul.star)[0];
     pushBundle(`灵子 · ${soul.name}`, attrs, false);
     const note = matched
@@ -379,9 +380,11 @@ export function computeStats(
         source: `套装 · ${s.name} ${e.pieces}件`,
         active: true,
       });
-      // 2 件效果有结构化属性；4 件常只有描述，需要按「自身 / 携带者」解析。
-      if (layers.eventAxis && (AXIS_SETS.has(e.id) || criticalRules[e.id])) {
-        axisSources.push({ id: e.id, label: `套装 · ${s.name} ${e.pieces}件`, level: e.pieces, text: e.description });
+      // 正式面板直接合入静态数值；四件动态效果单独登记，未注册的文字不能预付。
+      if (layers.eventAxis) {
+        if (AXIS_SETS.has(e.id) || criticalRules[e.id]) {
+          axisSources.push({ id: e.id, label: `套装 · ${s.name} ${e.pieces}件`, level: e.pieces, text: e.description });
+        }
         pushBundle(`套装 · ${s.name} ${e.pieces}件`, e.attributes, false);
         continue;
       }
@@ -406,7 +409,7 @@ export function computeStats(
   // 7. 外部增益（奇波 / 队友 / 临时效果）
   for (const e of extra) {
     if (e.attributes && Object.values(e.attributes).some((v) => v !== 0)) {
-      bundles.push({ name: e.name, attributes: e.attributes, white: false });
+      bundles.push({ ...e, white: false });
     }
   }
 

@@ -29,7 +29,7 @@ it('相同常驻属性下仍须重放不同的支援套装、付款、库存及�
   expect(out.stats.totals).toEqual(best.stats.totals);
 });
 
-it('同一支援分支换灵子时按职业重放：事件、旧文字与卡塔露来源面板不串用', async () => {
+it('同一支援分支换灵子时按职业重放：事件、常驻团队条款与卡塔露来源面板不串用', async () => {
   const axis = entries(corrected).slice(0, 1);
   const roster = data.heroes.filter(h => ['107001', '108005', '101003'].includes(h.id));
   const hero = roster.find(h => h.id === corrected.heroId)!;

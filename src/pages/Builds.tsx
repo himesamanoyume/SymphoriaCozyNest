@@ -274,10 +274,10 @@ export default function Builds() {
     () => (team && data ? team.map((m) => {
       const h = data.heroes.find((x) => x.id === m.heroId);
       return h
-        ? computeStats(data, h, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul }, [], soulData, heroDamageElements(skillsMap?.[m.heroId]), battle)
+        ? computeStats(data, h, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul }, [], soulData, heroDamageElements(skillsMap?.[m.heroId]), { eventAxis: true })
         : null;
     }) : []),
-    [data, team, soulData, skillsMap, battle]
+    [data, team, soulData, skillsMap]
   );
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce]));
   const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level]);
@@ -561,7 +561,7 @@ export default function Builds() {
   const { technique, energy, shields, healing, echo } = evaluation;
   const techniqueTitle = `${mainPetSkill?.name} · ${technique.parts[0]?.component.name}`;
 
-  const applied = axisEntries.length ? memberEffects(ctx, selfSkillBuffs.bundles, axisResult, active, battle.broken && battle.breakable !== false) : null;
+  const applied = memberEffects(ctx, selfSkillBuffs.bundles, axisResult, active, battle.broken && battle.breakable !== false);
   const renderMember = (member: Member, index: number, selectionOnly = false) => (
     <MemberCard
       key={index}
@@ -574,9 +574,8 @@ export default function Builds() {
       skillsMap={skillsMap}
       soulData={soulData}
       memberStat={memberStats[index] ?? null}
-      settled={applied ? { facts: ctx.memberLayerInputs[index], effects: applied.get(index) ?? new Map() } : undefined}
+      settled={{ facts: ctx.memberLayerInputs[index], effects: applied.get(index) ?? new Map(), preview: !axisEntries.length }}
       mainElements={mainElements}
-      battle={battle}
       skillSelections={skillSelections}
       heroName={heroName}
       h2prof={h2prof}
@@ -596,9 +595,9 @@ export default function Builds() {
     />
   );
 
-  // 展示层：队伍增益 + 主控自己技能的「自身」增益（后者已并入面板，这里只做说明）
-  const end = axisEntries.length ? axisResult?.final : undefined;
-  const shownBundles = [...ctx.bundles, ...selfSkillBuffs.bundles, ...(end?.bonuses ?? [])].filter((b) => Object.keys(b.attributes).length > 0);
+  // 空轴取准备完成时，非空轴取最后一次事件后的状态。
+  const end = axisResult.final;
+  const shownBundles = [...ctx.bundles, ...(end?.bonuses ?? [])].filter((b) => Object.keys(b.attributes).length > 0);
   const previewPanel = end?.panel ?? stats?.totals ?? {};
   const previewMods = end?.mods ?? teamMods;
   const selfMods = stats.selfMods;
@@ -985,7 +984,7 @@ export default function Builds() {
               ))}
             </div>
             <p className="muted stat-note">
-              数值是<b>最终面板</b>：{end ? '面板和单段预览取轴末状态，各行伤害使用该行实际状态。' : '未配置输出轴时按静态预览。'}
+              数值是<b>最终面板</b>：{axisEntries.length ? '面板和单段预览取轴末状态，各行伤害使用该行实际状态。' : '未配置输出轴时展示队友常规准备后的入场状态，保留可选印记，不预付主控技能。'}
               {!!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}
               {!!ctx.preparedGear?.active.length && '同一套装或灵子的同一效果暂取已触发的最高值。'}
               {axisResult.uncertain.includes('1901100:time') && '点滴积累缺少经过秒数，未计入叠层。'}

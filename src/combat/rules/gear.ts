@@ -2,6 +2,28 @@ import type { Condition, Query, Stack, Trigger } from '../engine/events';
 import type { AxisSource, EffectProgram } from './axisEffects';
 import { MARK_ELEMENTS } from './marks';
 import { valuesFor } from './values';
+import type { SoulSkill } from '../../logic/soulessence';
+
+// 新目录随数据带来的纯常驻团队条款。只接受整句无条件、每星同属性的格式；
+// 不允许截取条件句或多效果中的片段来绕过事件规则。按来源对象编译，避免跨数据版本复用。
+const permanentTeam = new WeakMap<SoulSkill, Map<number, Record<string, number>> | null>();
+const teamStats: Record<string, string> = { 攻击力: '1001', 防御力: '1003', 生命值上限: '1005', 暴击率: '7', 暴击伤害: '8',
+  伤害: '21', 防御穿透: '29', 超限强度: '1229', 超限会心率: '231', 普攻伤害: '125', 重击伤害: '127' };
+export function permanentTeamSoul(skill: SoulSkill, star: number) {
+  if (!permanentTeam.has(skill)) {
+    const rows = new Map<number, Record<string, number>>();
+    let attr: string | undefined;
+    for (const { level, description } of skill.levels) {
+      const m = /^全队([^，。；\s]+)提高(\d+(?:\.\d+)?)%。?$/.exec(description.trim());
+      const id = m && teamStats[m[1]];
+      if (!m || !id || (attr && attr !== id) || rows.has(level) || !Number.isFinite(Number(m[2]))) break;
+      attr = id;
+      rows.set(level, { [id]: Math.round(Number(m[2]) * 100) });
+    }
+    permanentTeam.set(skill, rows.size === skill.levels.length ? rows : null);
+  }
+  return permanentTeam.get(skill)?.get(star);
+}
 
 // 规则引用技能 ID，不依赖名字。下标对应 effect-values 的描述槽，百分数均为基点。
 export const staticSouls: Record<string, string> = {

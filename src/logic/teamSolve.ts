@@ -27,7 +27,8 @@ import type { BattleState } from "./conditions";
 import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from "./soulessence";
 import { DamageBatcher, expectedDamageCpu, type DamageBatchReport, type DamageRequest } from "./damageBatch";
 import { timelineCache } from '../combat/engine/timeline';
-import { AXIS_SETS, AXIS_SOULS, compileAxisEffects, type AxisSource } from '../combat/rules/axisEffects';
+import { compileAxisEffects, type AxisSource } from '../combat/rules/axisEffects';
+import { permanentTeamSoul } from '../combat/rules/gear';
 import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
@@ -607,9 +608,8 @@ export function collectTeamContext(
     for (const { set, count } of equippedSets(data, m)) {
       for (const eff of set.effects) {
         if (count < eff.pieces) continue;
-        if (mi === mainIndex && mainLayers.eventAxis && AXIS_SETS.has(eff.id)) continue;
-        if (mi !== mainIndex && support?.steps && supportGearIds.has(eff.id)) {
-          gear[mi].push(supportSetSource(mi, set.name, eff));
+        if (mainLayers.eventAxis || support?.steps) {
+          if (mi !== mainIndex && supportGearIds.has(eff.id)) gear[mi].push(supportSetSource(mi, set.name, eff));
           continue;
         }
         // 「受治疗角色」是治疗者套装给被治疗者的增益；按主控会吃到处理。
@@ -642,6 +642,7 @@ export function collectTeamContext(
       const hero = data.heroes.find((h) => h.id === heroId);
       return hero ? PROF[hero.profession] ?? null : null;
     };
+    const permanent = new Map<string, StatBundle>();
     for (const [mi, m] of team.entries()) {
       if (!m.heroId || !m.soul) continue;
       const item = soulData.items[m.soul.id];
@@ -650,9 +651,18 @@ export function collectTeamContext(
       const label = `${tag} · 灵子 ${item.name}`;
       const matched = soulProfessionMatches(item, professionOf(m.heroId));
       if (!matched) continue;
-      if (mi === mainIndex && mainLayers.eventAxis && item.skill && AXIS_SOULS.has(item.skill.id)) continue;
-      if (mi !== mainIndex && support?.steps && item.skill && supportGearIds.has(item.skill.id)) {
-        gear[mi].push(supportSoulSource(mi, item, m.soul.star));
+      if (mainLayers.eventAxis || support?.steps) {
+        if (item.skill && supportGearIds.has(item.skill.id)) {
+          if (mi !== mainIndex) gear[mi].push(supportSoulSource(mi, item, m.soul.star));
+        } else if (item.skill) {
+          const attributes = permanentTeamSoul(item.skill, m.soul.star);
+          if (!attributes) continue;
+          const old = permanent.get(item.skill.id);
+          if (!old || Object.values(old.attributes)[0] < Object.values(attributes)[0]) {
+            permanent.set(item.skill.id, { name: label, attributes, white: false, sourceId: item.skill.id, member: mi,
+              detail: soulSkillText(item, m.soul.star) });
+          }
+        }
         continue;
       }
       const available = support?.opening ?? marks;
@@ -671,6 +681,7 @@ export function collectTeamContext(
       }
       mergeMods(soulMods, label, soulSkillText(item, m.soul.star));
     }
+    for (const bundle of permanent.values()) bundles.push(bundle);
   }
 
   for (const { member, buff, layers } of selected.values()) {
@@ -851,14 +862,12 @@ export function supportSetFor(data: LoadoutData): { setId: string; items: Record
 
     const four = v.set.effects.find((e) => e.pieces === 4);
     if (!four) continue;
-    const mods = parseTeamMods(four.description);
-    const attrs = { ...parseBuffText(four.description).attributes, ...four.attributes };
-    const score =
-      (Number(attrs["21"]) || 0) / 25 +
-      (mods.overloadDamage || 0) * 2 +
-      (mods.allElement || 0) * 2 +
-      (Number(attrs["2229"]) || 0) / 50 +
-      (Number(attrs["1001"]) || 0) / 200;
+    if (!supportGearIds.has(four.id)) continue;
+    // 初排只读登记过的团队条款；实际收益由整队重放决定，不从描述推断叠满。
+    const program = compileAxisEffects([{ id: four.id, label: four.name, level: four.pieces, text: four.description }]);
+    const score = program.bonuses.reduce((sum, b) => !b.recipient ? sum : sum
+      + (b.attributes?.['21'] ?? 0) / 25 + (b.overloadDamage ?? 0) * 2 + (b.allElement ?? 0) * 2
+      + (b.attributes?.['2229'] ?? 0) / 50 + (b.attributes?.['1001'] ?? 0) / 200, 0);
     if (score <= 0) continue;
 
     const items: Record<number, Equipment> = {};
@@ -1194,8 +1203,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const timelineWithPet = timelineCache({ ...battleState, skills, petCast: true }, true);
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
   const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections, input.preparation, input);
-  // 只在本次求解内复用；主控装备的自身数值仍逐候选计算。只有团队效果未迁移的套装
-  // 需要在上下文键里包含件数。按引用区分队友、灵子、奇波培养方案和资源分支。
+  // 主控装备和灵子由每个候选自己的面板及事件程序处理，不再参与支援效果预览。
   const mainElements = heroDamageElements(heroSkills[hero.id]);
   const damageElements = new Map([[hero.id, mainElements]]);
   // 选定奇波和培养后，只有主控灵子、先手效果与特技实付会影响轴首，不读取后续支援动作。
@@ -1205,27 +1213,23 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const contextCache = new WeakMap<SupportPlan, { key: string; gearKey: string; ctx: TeamContext }>();
   const cache = searchContextCache();
   const { refId } = cache;
-  const teamSetIds = new Set(data.equipment.filter(eq => eq.set?.effects.some(effect =>
-    !AXIS_SETS.has(effect.id) && /受治疗角色|友方|队伍|全队|全体|主控|搭档|出击角色/.test(effect.description))).map(eq => eq.id));
-  // 支援装备只通过事件影响主控时，换装不需要重读全队技能正文。来源面板或旧版团队文字
-  // 仍按完整成员隔离；奇波与施放分支必须保留，不能按队友组合直接缓存得分。
+  // 正式轴的团队装备只通过事件影响主控。读取来源面板的交接仍按完整成员隔离。
   const sourceCache = team.map(() => new WeakMap<TeamMemberState, { key: string; gearKey: string; gear: AxisSource[] }>());
   const supportSource = (m: TeamMemberState, slot: number) => {
     const hit = sourceCache[slot].get(m);
     if (hit) return hit;
     const gear: AxisSource[] = [];
-    let separate = !sharesPanel(m.heroId, m.grade);
+    const separate = !sharesPanel(m.heroId, m.grade);
     for (const { set, count } of equippedSets(data, m)) for (const eff of set.effects) {
-      if (count < eff.pieces) continue;
-      if (supportGearIds.has(eff.id)) gear.push(supportSetSource(slot, set.name, eff));
-      else if (TEAM_SCOPE.test(eff.description) || eff.description.includes('受治疗角色')) separate = false;
+      if (count >= eff.pieces && supportGearIds.has(eff.id)) gear.push(supportSetSource(slot, set.name, eff));
     }
     const item = m.soul && soulData?.items[m.soul.id];
-    if (m.soul && item?.skill && soulProfessionMatches(item, PROF[data.heroes.find(h => h.id === m.heroId)?.profession ?? ''])) {
-      if (supportGearIds.has(item.skill.id)) gear.push(supportSoulSource(slot, item, m.soul.star));
-      else if (TEAM_SCOPE.test(soulSkillText(item, m.soul.star))) separate = false;
+    if (m.soul && item?.skill && supportGearIds.has(item.skill.id)
+      && soulProfessionMatches(item, PROF[data.heroes.find(h => h.id === m.heroId)?.profession ?? ''])) {
+      gear.push(supportSoulSource(slot, item, m.soul.star));
     }
-    const key = separate ? `${m.level}:${refId(m.petBuild)}` : `member:${refId(m)}`;
+    const permanent = item?.skill && m.soul && permanentTeamSoul(item.skill, m.soul.star);
+    const key = separate && !permanent ? `${m.level}:${refId(m.petBuild)}` : `member:${refId(m)}`;
     const source = { key, gear, gearKey: gear.map(s => `${s.id}:${s.level}`).join(',') };
     sourceCache[slot].set(m, source);
     return source;
@@ -1238,8 +1242,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       input.skillSelections, facts, battleState, support, damageElements, full ? undefined : cache);
     if (!support || full) return { main, facts, ctx: collect() };
     const left = supportSource(t[slots[0]], slots[0]), right = supportSource(t[slots[1]], slots[1]);
-    const sets = teamSetIds.size ? m.equipment.map(e => e && teamSetIds.has(e.id) ? e.id : '').join(',') : '';
-    const key = `${refId(m.petBuild)}:${refId(m.soul)}:${sets}|${left.key}|${right.key}`;
+    const key = `${refId(m.petBuild)}:${refId(m.soul)}|${left.key}|${right.key}`;
     const gearKey = `${left.gearKey}|${right.gearKey}`;
     const known = contextCache.get(support);
     if (known?.key === key && known.gearKey === gearKey) return { main, facts, ctx: known.ctx };

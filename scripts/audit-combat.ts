@@ -19,7 +19,7 @@ import { passiveHealIds, recoveryBoostIds } from '../src/combat/formulas/petReco
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, compileAxisEffects } from '../src/combat/rules/axisEffects';
 import { petExtraEffects, petSkillEffects } from '../src/logic/petEffects';
 import { techniqueFactorIds } from '../src/combat/rules/petFactors';
-import { criticalRules, staticSouls } from '../src/combat/rules/gear';
+import { criticalRules, permanentTeamSoul, staticSouls } from '../src/combat/rules/gear';
 import { supportGearIds } from '../src/combat/rules/supportGear';
 import { petOpeningIds } from '../src/combat/rules/petOpening';
 import { techniqueParts } from '../src/combat/rules/petHits';
@@ -169,7 +169,7 @@ const paths: Record<string, string> = { '1900770': '奇波轴首专用', '190115
 for (const item of Object.values(souls.items)) if (item.skill) {
   const id = item.skill.id;
   if (paths[id]) console.log(item.name, paths[id]);
-  else if (!AXIS_SOULS.has(id) && !staticSouls[id] && !criticalRules[id]) problems.push(`未分类灵子 ${item.name} ${id}`);
+  else if (!AXIS_SOULS.has(id) && !staticSouls[id] && !criticalRules[id] && !permanentTeamSoul(item.skill, 1)) problems.push(`未分类灵子 ${item.name} ${id}`);
 }
 const partyGear = new Set([...sets.values()].filter(e => e.pieces === 4 && /全队|受治疗角色/.test(e.description)).map(e => e.id));
 for (const item of Object.values(souls.items)) if (item.skill && item.skill.levels.some(l => /全队|受治疗角色/.test(l.description))) partyGear.add(item.skill.id);
