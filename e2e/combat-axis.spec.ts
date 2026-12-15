@@ -209,6 +209,24 @@ test('反击后沿用原下拉选接完整普攻，保存实际段和支援条�
   expect(stored.supportFacts).toEqual(supportFacts);
 });
 
+test('红宝石长按按当前弹药展开，存入实际动作，耗尽后不再显示长按项', async ({ page }) => {
+  const share = { ...corrected, heroId: '103002', heroName: '红宝石', groups: [],
+    segments: [{ ...corrected.segments[0], componentKey: '10300201:reload', produce: {}, groupId: null }] };
+  await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
+  await page.goto('/builds');
+  const add = page.locator('.axis-dock .axis-add-tab .cbx-display');
+  await add.click();
+  const hold = page.locator('.cbx-panel .cbx-option').filter({ hasText: '长按强化普攻' });
+  await expect(hold).toContainText('第1段');
+  await hold.click();
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+  await add.click();
+  await expect(page.locator('.cbx-panel')).toBeVisible();
+  await expect(hold).toHaveCount(0);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('symphoria.axis.v1')!).value);
+  expect(stored.segments.map((s: { componentKey: string }) => s.componentKey)).toEqual(['10300201:reload', '10300201:burst:1']);
+});
+
 test('失效组件键保留原行且不能静默求解，移除失效行后恢复', async ({ page }) => {
   const share = structuredClone(corrected);
   share.segments[0].componentKey = '10700121:seg:unknown';

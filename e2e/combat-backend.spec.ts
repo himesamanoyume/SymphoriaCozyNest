@@ -15,7 +15,8 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       const renderer = gl?.getExtension('WEBGL_debug_renderer_info');
       const device = backend === 'webgl2' ? (renderer && gl?.getParameter(renderer.UNMASKED_RENDERER_WEBGL))
         : (detectedGpuAdapter() as { info?: { description?: string } } | null)?.info?.description;
-      const available = backend === 'webgl2' ? gl?.getExtension('EXT_color_buffer_float') : status.backend === 'webgpu';
+      const available = backend === 'webgl2' ? !!gl?.getExtension('EXT_color_buffer_float') : status.backend === 'webgpu';
+      gl?.getExtension('WEBGL_lose_context')?.loseContext();
       if (!available) return { skip: backend === 'webgl2' ? '缺少浮点画布' : status.webgpu };
       const batch = await DamageBatcher.create(backend, { calibrate: false, verify: false, minGpuPanels: 1 });
       try {
@@ -27,7 +28,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
             55: 1080, 107: 90, 127: 1500, 133: 250, 229: 550 + i / 8, 231: 2700 + i },
           target: { ...DEFAULT_TARGET, level: 95, defense: i % 401, advantage: i % 4 - 1, resistance: 130, elementResistance: 511 },
           heroLevel: 70 + i % 31,
-          mods: { defenseReduction: i % 3 === 0 ? 20 : 0, vulnerability: 25, vulnerabilityElement: { 木: 10, 风: 6 }, overloadDamage: 18, overloadElement: { 木: 4 }, allElement: 25 },
+          mods: { flatDefenseReduction: i % 5 === 0 ? 180 : 0, defenseReduction: i % 3 === 0 ? 20 : 0, vulnerability: 25, vulnerabilityElement: { 木: 10, 风: 6 }, overloadDamage: 18, overloadElement: { 木: 4 }, allElement: 25 },
         }));
         const cpu = (r: DamageRequest) => computeDamage(r.component, r.panel, r.heroLevel, r.target, r.mods).expected;
         // 1750 × (1 + 7.4%) = 1879.5；必须与逐段结果一起进位到 1880。
