@@ -12,6 +12,7 @@ interface SupportCast {
   chase?: number;
   guard?: '精准防御' | '完美招架';
   gapMs?: number;
+  ultimateBreak?: true;
   charge?: number;
   /** 施放成功时的预计产印，区别于受库存上限限制的实际到账。 */
   ultimateMarks?: number;

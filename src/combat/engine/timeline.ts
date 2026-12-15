@@ -98,12 +98,19 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   }
   if (!timed && stackSeconds) battle.uncertain.add('1901100:time');
   // 目标已处于破架势状态，不代表当前携带者亲自破坏了架势槽。
-  let broken = options.broken && options.breakable !== false;
+  const supportBreak = prepared?.breaker !== undefined && !options.broken && options.breakable !== false;
+  let broken = supportBreak || (options.broken && options.breakable !== false);
   let pursuitCleared = false;
   let staggerNotes: Map<number, string> | undefined;
   function explain(index: number, detail: string) {
     staggerNotes ??= new Map();
     staggerNotes.set(index, (staggerNotes.get(index) ?? '') + detail);
+  }
+  if (prepared?.breaker !== undefined) {
+    const owner = `队友${prepared.breaker.member}星决`;
+    if (supportBreak) battle.dispatch({ kind: 'break', actor: 'party', skill: prepared.breaker.skill });
+    explain(0, supportBreak ? `${owner}末击后破坏架势，交接时已破，不视为主控主动破坏。`
+      : `${owner}未触发破坏：${options.breakable === false ? '目标不可破架势' : '目标此前已破架势'}。`);
   }
   if (broken) battle.dispatch({ kind: 'broken', actor });
   if (options.hurt) battle.dispatch({ kind: 'hurt', actor });
@@ -122,6 +129,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     let overloadDamage = 0, allElement = 0;
     const active: ActiveBonus[] = [];
     for (const bonus of prepared?.active ?? []) {
+      if (bonus.requiresBreak && !supportBreak) continue;
       if (inheritedLost && bonus.effect.source.id === '10800513') continue;
       if (bonus.begins !== undefined && elapsed < bonus.begins) continue;
       const end = renewed.get(bonus) ?? (bonus.pending ? 0 : bonus.seconds);
@@ -168,6 +176,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     battle.advance(time);
     if (journal) for (const bonus of prepared?.active ?? []) {
+      if (bonus.requiresBreak && !supportBreak) continue;
       const end = renewed.get(bonus) ?? (bonus.pending ? 0 : bonus.seconds);
       if (end !== undefined && end > elapsed && end <= time) journal.transfer(bonus, end, bonus.count, 0);
       if (bonus.begins !== undefined && bonus.begins > elapsed && bonus.begins <= time) journal.transfer(bonus, bonus.begins, 0, bonus.count);

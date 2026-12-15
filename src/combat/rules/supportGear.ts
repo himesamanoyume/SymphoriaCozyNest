@@ -20,6 +20,8 @@ export interface ActiveBonus {
   /** 受治疗者的增益由原施放者续期；不等首跳时，首次到点前不生效。 */
   refreshOnHeal?: string;
   pending?: boolean;
+  /** 只在确认是该支援动作新破坏目标时移交。 */
+  requiresBreak?: boolean;
 }
 const durationCache = new WeakMap<EffectProgram, Map<string, number>>();
 export function durationOf(program: EffectProgram, status: string) {
@@ -54,6 +56,8 @@ export interface PreparedGear {
   key: string;
   /** 准备期授权，等主控实际事件发生才执行。 */
   reactions?: EffectProgram;
+  /** 准备期已指定的破坏者；目标是否允许破坏由时间线裁定，不倒灌轴首奇波。 */
+  breaker?: { member: number; skill: string };
   pulses?: import('../engine/clock').SupportPulse[];
   shields?: PartyShield[];
   soulHeals?: { source: number; skill: string; step: number; level: number }[];
@@ -69,6 +73,9 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
   const active: ActiveBonus[] = [];
   const uncertain = new Set<string>();
   const steps = plan.steps ?? [];
+  const confirmed = steps.find(s => s.ultimateBreak && !s.extension && !s.chase && s.skill.endsWith('13')
+    && casts[s.member]?.some(c => c.id === s.skill && c.kind === '星决技' && c.times > 0));
+  const breaker = confirmed && { member: confirmed.member, skill: confirmed.skill };
   const gained = new Set(Object.keys(steps[0]?.before ?? plan.opening).filter(el => (steps[0]?.before ?? plan.opening)[el] > 0));
   if (plan.petPaid) gained.add(plan.petPaid.element);
   for (const request of plan.petRequests ?? []) if (request.payment) gained.add(request.element);
@@ -151,6 +158,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
           damageType: 'normal', element: skill === '10101422' ? '冰' : '暗' });
       }
       const event = { actor, cast, skill, action: action.kind, time };
+      if (step === confirmed) battle.dispatch({ ...event, kind: 'break' });
       for (const [element, count] of Object.entries(step.gained)) battle.dispatch({ ...event, kind: 'gain', element, count });
       for (const { element, count } of step.paid) {
         battle.dispatch({ ...event, kind: 'spend', element, count });
@@ -174,14 +182,14 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       const count = battle.stacks(effect.status);
       if (!count || !effect.recipient || (effect.blockedBy && battle.stacks(effect.blockedBy))) continue;
       // 无准备阶段时钟时以交接为计时起点，保留同一状态的规则时长。
-      active.push({ effect, count, seconds: durationOf(program, effect.status) });
+      active.push({ effect, count, seconds: durationOf(program, effect.status), ...(effect.source.id === '1901060' && { requiresBreak: true }) });
     }
   }
   const reactions = plan.steps?.some(step => step.skill === '11200113') ? transferReactions(casts) : undefined;
   const key = JSON.stringify([active.map(({ effect, count }) => [effect.status, effect.source.level, effect.source.label, count]),
     shared?.label, [...gained], [...uncertain], shields?.some(s => s.active === 'main') || false,
-    reactions?.bonuses.map(b => [b.status, b.source.level, b.attributes])]);
-  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields, soulHeals, reactions };
+    reactions?.bonuses.map(b => [b.status, b.source.level, b.attributes]), breaker]);
+  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields, soulHeals, reactions, breaker };
 }
 
 /** 同一状态跨携带者暂取已触发的最高值，不按队伍顺序抢占，也不把不同条款相加成重复收益。 */

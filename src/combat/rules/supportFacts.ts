@@ -9,12 +9,20 @@ export interface SupportTiming {
   ultimateToHeavyMs?: number;
   /** 卡塔露星鸣前的持盾来源，防御反击须手动确认，不能借用主控受击。 */
   shieldBeforeEcho?: 'guard' | 'heavy';
+  /** 确认破坏职业队友的星决本体末击打破架势。交接之前只允许一个破坏来源。 */
+  ultimateBreak?: true;
 }
 export type SupportFacts = Readonly<Record<string, SupportTiming>>;
 export function validSupportFacts(value: unknown): value is SupportFacts {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  let breaker = false;
   return Object.entries(value).every(([id, facts]) => /^\d{6}$/.test(id) && facts && typeof facts === 'object' && !Array.isArray(facts)
     && Object.entries(facts).every(([key, value]) => {
+      if (key === 'ultimateBreak') {
+        if (breaker || value !== true || !['107003', '111001', '112001', '199003'].includes(id)) return false;
+        breaker = true;
+        return true;
+      }
       if (key === 'shieldBeforeEcho') return id === '108005' && (value === 'guard' || value === 'heavy');
       if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 86400000) return false;
       return (key === 'guardToEchoMs' && (id === '199001' || id === '102001')) || (key === 'ultimateToHeavyMs' && id === '107002');
@@ -28,6 +36,9 @@ export function bindSupportTiming(routes: SupportAction[][], hero: string, timin
   return routes.map(route => route.map<SupportAction>((action, index) => {
     const cast = action.cast;
     if (!cast) return action;
+    if (timing.ultimateBreak && cast.skill === hero + '13' && !cast.extension && !cast.chase) {
+      return { ...action, cast: { ...cast, ultimateBreak: true } };
+    }
     if (guard && cast.skill === hero + '12' && timing.guardToEchoMs !== undefined) {
       return { ...action, cast: { ...cast, guard, gapMs: timing.guardToEchoMs } };
     }

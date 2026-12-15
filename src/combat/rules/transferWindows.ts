@@ -33,8 +33,12 @@ export function addBreakReward(program: EffectProgram, source: AxisSource, previ
   if (!Number.isFinite(value)) throw Error(`星决破架势参数缺失 ${source.id} Lv${source.level}`);
   const status = source.member === undefined ? `hero:${source.id}:break` : `transfer:${source.member}:${source.id}:break`;
   program.bonuses.push({ status, source, attributes: { 1001: value * 100 } });
+  const grant = { id: status, max: 1, mode: 'refresh' as const, seconds: 15 };
   program.triggers.push({ id: status, on: { kind: 'break', actor: 'main' }, when: { previous, within: 12 },
-    actions: [{ grant: { id: status, max: 1, mode: 'refresh', seconds: 15 }, amount: 1 }] });
+    actions: [{ grant, amount: 1 }] });
+  // 本人星决末击破坏，按同次命中后立即生效。另一位队友的动作间隔未知，不能代触发。
+  if (source.member !== undefined) program.triggers.push({ id: `${status}:self`,
+    on: { kind: 'break', actor: 'party', skill: source.id }, actions: [{ grant, amount: 1 }] });
 }
 
 /** 只从获选步骤重建授权。准备阶段没有精确时刻，按最后一次命中在交接零点估算，
@@ -46,7 +50,7 @@ export function transferReactions(casts: readonly PlannedCast[][]) {
     if (!cast) continue;
     program ??= { triggers: [], bonuses: [] };
     addBreakReward(program, { id: '11200113', level: cast.level ?? 1, member,
-      label: `队友${member} · 姬瑟贝露 · ${cast.title}`, text: `${cast.text}\n按交接时星决命中估算，主控12秒内新破坏架势后生效。` },
+      label: `队友${member} · 姬瑟贝露 · ${cast.title}`, text: `${cast.text}\n按交接时星决命中估算，本人星决末击明确破坏或主控12秒内新破坏架势后生效。` },
     { kind: 'enter', actor: 'main' });
   }
   return program;

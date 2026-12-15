@@ -66,15 +66,43 @@ it('卡塔露指定反击盾授权星鸣，不能提前花星鸣和星决的地�
   }
 });
 
+it('星决末击破坏只归实际支援者，已破或不可破没有奖励，恢复不撤销已授予的限时攻击', () => {
+  const preparation = { supportFacts: { '107003': { ultimateBreak: true as const } } };
+  expect(parseAxisShare({ ...corrected, ...preparation })?.supportFacts).toEqual(preparation.supportFacts);
+  for (const supportFacts of [{ '107002': { ultimateBreak: true } }, { '107003': { ultimateBreak: 1 } },
+    { ...preparation.supportFacts, '111001': { ultimateBreak: true } }]) expect(parseAxisShare({ ...corrected, supportFacts })).toBeNull();
+  const sequence = [{ ...axis[0], delayMs: 0 }, { ...axis[0], restoreBefore: true, delayMs: 1000 }, { ...axis[0], delayMs: 23000 }];
+  const run = (broken = false, canBreak = true) => teamReplay({ ...base, axis: sequence, preparation,
+    targetFor: () => ({ ...DEFAULT_TARGET, broken, canBreak }) }, 'page');
+  const team = [member(hero.id), member('107003', '10238'), member('111001', '10238')];
+  const replay = run();
+  const source = (r: ReturnType<typeof replay>) => r.axisResult.rows.map(row => row.snapshot?.bonuses.find(b => b.sourceId === '1901060')?.member);
+  expect(source(replay(team))).toEqual([1, 1, undefined]);
+  const reverse = replay([team[0], team[2], team[1]]);
+  expect(source(reverse)).toEqual([2, 2, undefined]);
+  expect(reverse.axisResult.rows.map(r => r.snapshot?.broken)).toEqual([true, false, false]);
+  expect(reverse.axisResult.rows[0].note).toContain('队友2星决');
+  expect(source(run(true)(team))).toEqual([undefined, undefined, undefined]);
+  expect(source(run(false, false)(team))).toEqual([undefined, undefined, undefined]);
+  expect(source(replay([team[0], team[2]]))).toEqual([undefined, undefined, undefined]);
+  expect(replay([team[0], member('107003')]).axisResult.rows[0].snapshot?.broken).toBe(true);
+  const jessie = [team[0], member('112001', '10238'), team[1]];
+  const attack = (r: ReturnType<typeof replay>) => r.axisResult.rows.map(row => row.snapshot?.bonuses.find(b => b.sourceId === '11200113')?.attributes['1001']);
+  expect(attack(replay(jessie))).toEqual([undefined, undefined, undefined]);
+  const self = teamReplay({ ...base, axis: sequence, preparation: { supportFacts: { '112001': { ultimateBreak: true } } } })(jessie);
+  expect(attack(self)).toEqual([3200, 3200, undefined]);
+  expect(source(self)).toEqual([1, 1, undefined]);
+});
+
 it('支援条件随分享轴往返，拒绝非法成员、间隔和字段；同一输入求解、页面与参考回放一致', async () => {
-  const supportFacts = { '107002': { ultimateToHeavyMs: 2500 }, '102001': { guardToEchoMs: 1000 } };
+  const supportFacts = { '107002': { ultimateToHeavyMs: 2500 }, '102001': { guardToEchoMs: 1000 }, '111001': { ultimateBreak: true as const } };
   expect(parseAxisShare({ ...corrected, supportFacts })?.supportFacts).toEqual(supportFacts);
   for (const invalid of [null, [], { bad: {} }, { '107002': { fake: 1 } }, ...[-1, 1.5, Infinity, '3'].map(guardToEchoMs => ({ '102001': { guardToEchoMs } }))]) {
     expect(parseAxisShare({ ...corrected, supportFacts: invalid })).toBeNull();
   }
   const input = { ...base, preparation: { supportFacts }, component: axis[0].component, target: DEFAULT_TARGET, onlyMatched: false,
     level: 100, grade: 0, data: { ...data, equipment: [], heroes: data.heroes.filter(h => [hero.id, '111001', '107002', '102001'].includes(h.id)) },
-    soulData: { ...soulData, items: Object.fromEntries(['10076', '10146', '10095'].map(id => [id, soulData.items[id]])) } };
+    soulData: { ...soulData, items: Object.fromEntries(['10076', '10146', '10095', '10238'].map(id => [id, soulData.items[id]])) } };
   const out = await solveTeam({ ...input, passes: 1, backend: 'cpu' });
   const check = teamReplay(input), page = teamReplay(input, 'page');
   expect(out.resources).toEqual(page(out.team).resources);

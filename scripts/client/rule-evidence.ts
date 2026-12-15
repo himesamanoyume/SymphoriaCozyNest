@@ -52,7 +52,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if ((kind === 'skill' && ['10800212', '10900112'].includes(id) || kind === 'grade' && id === '101003' && level === '2')
       && clause.includes('星鸣技可充能2次')) return record('操作假设', '支援按两次充能均可用分次施放，不追加冷却刷新次数', ['gradedCasts']);
     if (kind === 'skill' && id === '10700212' && clause.includes('拾取后，全队恢复')) return record('操作假设', '主控拾取和支援实际拾取按同一来源计算，全队恢复，六定弦替换为2点', ['seedReceipt', 'energyReport']);
-    if (kind === 'skill' && id === '11200113' && clause.includes('12秒内破坏敌方架势')) return record('操作假设', '星决本体命中后12秒内主控明确破坏架势，下一击起生效15秒；支援按交接时命中估算，无时刻不预付', ['addBreakReward', 'transferReactions', 'breakAfterHit']);
+    if (kind === 'skill' && id === '11200113' && clause.includes('12秒内破坏敌方架势')) return record('操作假设', '星决本体命中后12秒内主控明确破坏架势，下一击起生效15秒；支援本人星决末击明确破坏按交接时生效，其他无时刻不预付', ['addBreakReward', 'transferReactions', 'breakAfterHit', 'ultimateBreak']);
     if (kind === 'skill' && id === '10800213' && /勇气之灵|降临|啃咬|撕裂|冰锥/.test(clause)) return record('操作假设', '星决召唤后40秒内按录入攻击，降临产冰不可反付，嘲讽不折算伤害', ['spiritActions', 'compileSummons']);
     if (kind === 'skill' && id === '10700112' && clause.includes('冷却时间增加到18秒')) {
       return record('操作假设', '基础3秒，记录星鸣本体攻击才按18秒估算，露米、合击及实付超限不重复计施放', ['echoReport']);
@@ -261,7 +261,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (owners[0] === 'unlinked') return record('明确不适用', '未被装备或灵子引用');
       if (id === '1901100') return record('操作假设', '按行前间隔累计完整秒数，上限五层，未提供时间不预付', ['axisClock', 'compileTimeline']);
       if (id === '1900400') return record('操作假设', '按重击直接命中前至少两雷结算，寒悠悠两段、芃芃派生、星临者派生和米蒂三箭分别按全中估算；不计引爆和闪电球', ['supportHeavyHits', 'prepareSupportGear']);
-      if (id === '1901060') return record('操作假设', '仅携带者实际命中的 breakAfterHit 触发，预先已破、召唤物和不可破目标不授予', ['break', 'broken', 'compileTimeline']);
+      if (id === '1901060') return record('操作假设', '仅主控实际命中的 breakAfterHit 或携带者支援星决确认破坏时触发，预先已破、召唤物和不可破目标不授予', ['break', 'broken', 'ultimateBreak', 'compileTimeline']);
       if (id === '1901070') return record('操作假设', '库存首次跌破3枚后连续不足8秒才失效，重新达标取消倒计时；无时间戳按未到期', ['expireAfter']);
       if (id === '1901120') return record('操作假设', '受伤后暂停2秒，再受伤按刷新暂停估算；缺时间戳不预付恢复', ['blockedBy']);
       if (id === '1900320' || id === '1900420') return record('操作假设', '限定携带者本人前序格挡或获得印记，支援按明确记录的相邻间隔，缺时刻不预付5秒或6秒内触发', ['previous', 'axisClock', 'bindSupportTiming', 'preparationClock']);
