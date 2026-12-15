@@ -1,5 +1,6 @@
 import type { AxisEntry, AxisLedgerRow } from '../../logic/axis';
 import { actionOf, castSequence } from './casts';
+import type { SupportPlan } from '../optimizer/supportPlan';
 
 /** 一条记录只消耗一次延迟，所有跟随派生沿用该行时刻。没有显式时间时保留顺序模型。 */
 export function axisClock(entries: readonly AxisEntry[]) {
@@ -13,6 +14,7 @@ export function axisClock(entries: readonly AxisEntry[]) {
 }
 
 interface Pulse {
+  member?: number;
   skill: string;
   action: string;
   cast: number;
@@ -30,18 +32,37 @@ const periodic: Record<string, Periodic> = {
   '10101061': { interval: 1, ticks: 10, energy: 3 },
 };
 
+export interface SupportPulse { member: number; skill: string; action: string; resolved: number; energy: number }
+/** 以交接为零点，已等待首跳的治疗只留下余下次数。相同来源刷新不重开第二份周期。 */
+export function supportPulses(plan?: SupportPlan) {
+  const sources = new Map<string, SupportPulse>();
+  for (const step of plan?.steps ?? []) {
+    const skill = step.skill === '10101013' ? '10101061' : step.skill;
+    const rule = periodic[skill];
+    if (!rule || step.chase || step.extension) continue;
+    const action = skill === '10800222' ? '星携技' : skill === '10800312' ? '星鸣技' : '星决技';
+    sources.set(`${step.member}:${skill}`, { member: step.member, skill, action, energy: rule.energy ?? 0, resolved: rule.heal && plan?.waitForHeal !== false ? 1 : 0 });
+  }
+  return [...sources.values()];
+}
+
 type Row = Pick<AxisLedgerRow, 'time' | 'parent' | 'component' | 'skipped' | 'signal'>;
 /** 周期治疗、回能按首次到点后触发，同技能重新施放时刷新。只分配两行间已发生的事件，
  * 不修改输出轴、不会把周期伤害截断，也不将每秒事件展开为与间隔秒数等长的数组。 */
-export function pulseSchedule(rows: readonly Row[], casts = castSequence(rows.map(r => r.component))) {
+export function pulseSchedule(rows: readonly Row[], casts = castSequence(rows.map(r => r.component)), supports: readonly SupportPulse[] = []) {
   const due = new Map<number, Pulse[]>();
   const pending = new Map<string, { base: Pulse; fired: number }>();
+  for (const { member, skill, action, resolved } of supports) {
+    const rule = periodic[skill];
+    pending.set(`${member}:${skill}`, { base: { member, skill, action, origin: 0, cast: -1 - member, time: -resolved * rule.interval,
+      heal: !!rule.heal, energy: rule.energy ?? 0, party: !!rule.party }, fired: resolved });
+  }
   for (const [i, row] of rows.entries()) {
     const time = row.time;
     if (time === undefined) continue;
     const pulses: Pulse[] = [];
     for (const [id, state] of pending) {
-      const { ticks, interval } = periodic[id];
+      const { ticks, interval } = periodic[state.base.skill];
       while (state.fired < ticks) {
         const next = state.base.time + (state.fired + 1) * interval;
         if (next > time + 1e-9) break;

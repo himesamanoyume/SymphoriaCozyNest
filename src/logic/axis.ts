@@ -270,7 +270,7 @@ export interface AxisResult {
   gearShields?: { row: number; skill: string }[];
   /** 法兰塔二定弦实际发盾的原始行，不由轴末状态反推。 */
   chaseShieldRow?: number;
-  heals?: { row: number; skill: string; count: number; element?: number; snapshot?: Snapshot }[];
+  heals?: { row: number; skill: string; count: number; member?: number; time?: number; element?: number; snapshot?: Snapshot }[];
   uncertain: string[];
   valid: boolean;
   rows: AxisLedgerRow[];

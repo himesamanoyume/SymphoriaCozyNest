@@ -373,5 +373,5 @@ export function collectTeamContext(
   const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear, cache?.compile) : undefined;
   const context = { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs,
     priorDebuffs: earlier.size ? [...earlier.values()] : undefined };
-  return reductions ? timedTransfers(context, team, reductions) : context;
+  return reductions ? timedTransfers(context, team, reductions, data, gear) : context;
 }

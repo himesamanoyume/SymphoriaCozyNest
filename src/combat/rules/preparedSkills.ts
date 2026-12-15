@@ -46,6 +46,7 @@ const rules: Record<string, Rule> = {
     return { stacks, mods: { allElement: stacks * coffin() } };
   } },
   '10200112': attributes({ 53: 2000 }),
+  '10200122': { resolve: ({ percent }) => ({ attributes: { 22: percent(/接下来受到的伤害将降低([\d.]+)%/) * 100 } }) },
   '10700213': { resolve: ({ paid, scaled }) => paid ? { attributes: scaled() } : undefined },
   '10700261': { trigger: ['10700212', '10700213'], resolve: ({ facts, scaled }) => {
     const stacks = Math.min(4, (facts.pickups?.灵木之种 ?? 0) + (facts.pickups?.蝶生之种 ?? 0));

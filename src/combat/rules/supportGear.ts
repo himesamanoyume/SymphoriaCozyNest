@@ -9,9 +9,16 @@ import { partyTimedIds } from './gear';
 
 // 常规效果的支援资格从条款生成；仅特殊状态机和全队盾单列。
 export const supportGearIds = new Set([...partyTimedIds, '19998209', '19998211', '1900190', '1900780', '1901090']);
-export interface ActiveBonus { effect: Bonus; count: number; seconds?: number }
+export interface ActiveBonus {
+  effect: Bonus;
+  count: number;
+  seconds?: number;
+  /** 受治疗者的增益由原施放者续期；不等首跳时，首次到点前不生效。 */
+  refreshOnHeal?: string;
+  pending?: boolean;
+}
 const durationCache = new WeakMap<EffectProgram, Map<string, number>>();
-function durationOf(program: EffectProgram, status: string) {
+export function durationOf(program: EffectProgram, status: string) {
   let durations = durationCache.get(program);
   if (!durations) {
     durations = new Map();
@@ -41,6 +48,7 @@ export function withTransfers(gear: PreparedGear | undefined, transfers: readonl
 
 export interface PreparedGear {
   key: string;
+  pulses?: import('../engine/clock').SupportPulse[];
   shields?: PartyShield[];
   soulHeals?: { source: number; skill: string; step: number; level: number }[];
   active: ActiveBonus[];

@@ -9,8 +9,8 @@ const member = (heroId: string, grade = 0) => ({ heroId, grade, level: 100, pet:
 const main = member('107001');
 const hero = (id: string) => data.heroes.find(h => h.id === id)!;
 
-it('逐一核对24个支援来源的222档正文；继承条件丢失、同句重复与数值漂移定位到实际档位', () => {
-  expect(checkPreparedSkills(heroes)).toEqual({ rows: 222, problems: [] });
+it('逐一核对25个支援来源的234档正文；继承条件丢失、同句重复与数值漂移定位到实际档位', () => {
+  expect(checkPreparedSkills(heroes)).toEqual({ rows: 234, problems: [] });
   const changed = structuredClone(heroes);
   const electric = changed['108003'].skills.find(s => s.id === '10800313')!.levels;
   electric[1].description = electric[1].description.replace('可继承', '不可移交');

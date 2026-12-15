@@ -53,7 +53,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   const actor = 'main';
   const initial = plan.rows[0]?.before ?? plan.opening;
   const timed = plan.rows[0]?.time !== undefined;
-  const pulses = timed ? pulseSchedule(plan.rows, casts) : undefined;
+  const pulses = timed ? pulseSchedule(plan.rows, casts, prepared?.pulses) : undefined;
+  // 同一份交接可以被多个候选复用，刷新只修改本次回放的到期时间。
+  const renewed = new Map<ActiveBonus, number>();
   const stackSeconds = program.bonuses.some(effect => effect.source.id === '1901100');
   let elapsed = 0, seconds = 0;
   if (timed) battle.advance(0);
@@ -76,7 +78,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const events = battle.dispatch({ kind: 'lowHp', actor });
     if (events.some(e => e.kind === 'shield' && e.skill === '1005')) gearShields.push({ row: 0, skill: '1005' });
   }
-  const heals: { row: number; skill: string; count: number; element?: number; state?: ReturnType<typeof current> }[] = [];
+  const heals: { row: number; skill: string; count: number; member?: number; time?: number; element?: number; state?: ReturnType<typeof current> }[] = [];
   if (options.kill) {
     const events = battle.dispatch({ kind: 'kill', actor });
     for (const e of events) if (e.kind === 'heal' && e.skill) heals.push({ row: 0, skill: e.skill, count: 1 });
@@ -100,7 +102,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     let overloadDamage = 0, allElement = 0;
     const active: ActiveBonus[] = [];
     for (const bonus of prepared?.active ?? []) {
-      if (bonus.seconds !== undefined && elapsed >= bonus.seconds) continue;
+      const end = renewed.get(bonus) ?? (bonus.pending ? 0 : bonus.seconds);
+      if (end !== undefined && elapsed >= end) continue;
       if (!bonus.effect.only || bonus.effect.only === action) active.push(bonus);
     }
     for (const effect of program.bonuses) {
@@ -155,8 +158,18 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if (row.time !== undefined) {
       for (const pulse of pulses?.get(index) ?? []) if (pulse.heal) {
         advance(pulse.time);
-        heals.push({ row: pulse.origin, skill: pulse.skill, count: 1, state: current() });
-        battle.dispatch({ actor, kind: 'heal', cast: pulse.cast, skill: pulse.skill, action: pulse.action, target: actor });
+        heals.push({ row: pulse.member === undefined ? pulse.origin : row.parent + 1, skill: pulse.skill, count: 1,
+          member: pulse.member, time: pulse.time, state: current() });
+        if (pulse.member === undefined) {
+          battle.dispatch({ actor, kind: 'heal', cast: pulse.cast, skill: pulse.skill, action: pulse.action, target: actor });
+        } else {
+          // 只刷新治疗者自己的交接效果；受益者不能冒领一次施放或治疗触发。
+          for (const bonus of prepared?.active ?? []) {
+            if (bonus.effect.source.member !== pulse.member || bonus.refreshOnHeal !== pulse.skill) continue;
+            renewed.set(bonus, pulse.time + (bonus.seconds ?? Infinity));
+            previous = -1;
+          }
+        }
       }
       advance(row.time);
     }

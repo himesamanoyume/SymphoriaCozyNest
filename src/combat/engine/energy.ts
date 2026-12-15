@@ -7,7 +7,7 @@ import { valuesFor } from '../rules/values';
 import { supportHeavyHits } from '../rules/preparation';
 import { igniteThrusts } from '../formulas/healing';
 import { actionOf, castSequence } from './timeline';
-import { pulseSchedule } from './clock';
+import { pulseSchedule, supportPulses } from './clock';
 
 export interface EnergyEntry {
   /** 0 = 队友准备，之后为原编辑轴行号，从 1 起。 */
@@ -76,6 +76,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   const party = (line: number, source: string, value: number, reason: string) => {
     for (const a of accounts) a.record(line, source, value, reason);
   };
+  const timed = ledger.rows[0]?.time !== undefined;
   const healingSouls = new Set<number>();
   for (const step of plan?.steps ?? []) {
     const { member, skill } = step, actor = team[member], a = accounts[member];
@@ -96,10 +97,10 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       a.record(0, skill, 3, '获得炽腾');
     }
     if (step.extension === 'igniteHeavy' && actor.grade >= 4) a.record(0, skill, igniteThrusts, '派生重击连续戳刺全中估算');
-    if (skill === '10101013' && actor.grade >= 4) a.uncertain.add('与君结缘每秒恢复3点，持续时点未知');
+    if (!timed && skill === '10101013' && actor.grade >= 4) a.uncertain.add('与君结缘每秒恢复3点，持续时点未知');
     if (skill === '19900112' && actor.grade >= 1) a.record(0, skill, 9, '星鸣九击全中估算');
     if (step.extension === 'travelerHeavy' && actor.grade >= 1) a.record(0, skill, supportHeavyHits.travelerHeavy.hits[0], '派生重击九击全中估算');
-    if (skill === '19900112' && actor.grade >= 2) a.uncertain.add('星临者每5秒恢复2点，经过秒数未知');
+    if (!timed && skill === '19900112' && actor.grade >= 2) a.uncertain.add('星临者每5秒恢复2点，经过秒数未知');
     if (skill === '19900113' && actor.grade >= 6) a.record(0, skill, 5, '星决首击命中');
     if (actor.heroId === '109001' && actor.grade >= 2 && (skill === '10900113' || step.chase || step.extension === 'radiantFourth')) {
       a.record(0, skill, 3 * step.paid.length, '二定弦按超限事件恢复');
@@ -119,10 +120,10 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     }
     for (const seed of step.seeds ?? []) if (seed.energy) party(0, skill, seed.energy, `拾取${seed.picked}颗${seed.item}`);
     if (skill === '11200213' && actor.grade >= 6 && step.paid.length) party(0, skill, 8, '艾妮丝六定弦星决超限');
-    if (skill === '10800312' || (skill === '11200213' && plan?.waitForHeal !== false)) {
+    if (!timed && (skill === '10800312' || (skill === '11200213' && plan?.waitForHeal !== false))) {
       for (const target of accounts) target.uncertain.add(skill === '11200213' ? '艾妮丝星决每次获治疗全队恢复1点，首次治疗时点与次数待确认' : '队友周期恢复时点');
     }
-    if (skill === '10800222' && actor.grade >= 2 && plan?.waitForHeal !== false) {
+    if (!timed && skill === '10800222' && actor.grade >= 2 && plan?.waitForHeal !== false) {
       uncertain.add('活力之灵首次治疗时点及当时主控归属，受疗主控可能恢复5点');
       if (actor.grade >= 4) a.uncertain.add('活力之灵每次治疗自身额外恢复1点，首次治疗时点未确认');
     }
@@ -133,9 +134,21 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   let once = 0, every = 0, beforeUltimate: [number, number] | undefined;
   const completed = new Set<number>();
   const echoParts = new Map<number, Set<number>>();
-  const timed = ledger.rows[0]?.time !== undefined;
-  const pulses = timed ? pulseSchedule(ledger.rows, sequence) : undefined;
-  const traveler = main.heroId === '199001' && main.grade >= 2;
+  const sources = timed ? supportPulses(plan) : [];
+  const pulses = timed ? pulseSchedule(ledger.rows, sequence, sources) : undefined;
+  function recover(line: number, member: number, skill: string, energy: number) {
+    const grade = team[member].grade;
+    if (skill === '11200213') party(line, skill, energy, '艾妮丝星决周期治疗');
+    if (skill === '10800312') party(line, skill, energy, '米蒂星鸣周期回能');
+    if (skill === '10101061' && grade >= 4) accounts[member].record(line, skill, energy, '与君结缘期间每秒恢复');
+    if (skill === '10800222') {
+      if (grade >= 2) record(line, skill, 5, '活力之灵治疗主控');
+      if (grade >= 4) accounts[member].record(line, skill, 1, '活力之灵治疗自身额外恢复');
+    }
+  }
+  // 准备期首跳按交接时到账，不能回填到支援星决之前。
+  for (const source of sources) if (source.resolved) recover(0, source.member, source.skill, source.energy);
+  const traveler = team.findIndex((m, i) => m.heroId === '199001' && m.grade >= 2 && (i === mainIndex || plan?.steps?.some(s => s.member === i)));
   const last = new Map<string, number>();
   let travelerTicks = 0, glow = false;
   function ready(id: string, seconds: number, time: number | undefined, reason: string) {
@@ -145,23 +158,16 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     last.set(id, time ?? 0);
     return true;
   }
-  if (traveler && !timed) uncertain.add('星临者每5秒恢复2点，经过秒数未知');
+  if (traveler === mainIndex && !timed) uncertain.add('星临者每5秒恢复2点，经过秒数未知');
   for (const [index, row] of ledger.rows.entries()) {
     const d = row.component, action = actionOf(d), { start, cast, summon } = sequence[index];
     const skill = d.key.split(':')[0], line = (row.parent ?? index) + 1;
-    if (traveler && row.time !== undefined) {
+    if (traveler >= 0 && row.time !== undefined) {
       const ticks = Math.floor(row.time / 5);
-      if (ticks > travelerTicks) record(line, '199001:2', (ticks - travelerTicks) * 2, '入战每5秒恢复');
+      if (ticks > travelerTicks) accounts[traveler].record(line, '199001:2', (ticks - travelerTicks) * 2, '入战每5秒恢复');
       travelerTicks = ticks;
     }
-    for (const tick of pulses?.get(index) ?? []) {
-      if (tick.party) party(line, tick.skill, tick.energy, tick.heal ? '艾妮丝星决周期治疗' : '米蒂星鸣周期回能');
-      else if (tick.skill === '10101061' && main.grade >= 4) record(line, tick.skill, tick.energy, '与君结缘期间每秒恢复');
-      else if (tick.skill === '10800222') {
-        if (main.grade >= 2) record(line, tick.skill, 5, '活力之灵治疗主控');
-        if (main.grade >= 4) record(line, tick.skill, 1, '活力之灵治疗自身额外恢复');
-      }
-    }
+    for (const tick of pulses?.get(index) ?? []) recover(line, tick.member ?? mainIndex, tick.skill, tick.energy);
     if (row.skipped) {
       if (effect === '1901020' && main.soul) for (const el of Object.keys(row.resources?.gained ?? {})) {
         record(line, effect, valuesFor(effect, main.soul.star)[0], `本体获得${el}印记`);

@@ -1058,9 +1058,9 @@ export default function Builds() {
             <Panel title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技，明确逐枚计伤的特技按全部命中估算。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
               {healing.length > 0 && <p className="muted"><Term tip={healing.map(h => {
-                const timing = h.row ? `编辑轴第 ${h.row} 行` : '准备期或轴首';
+                const timing = h.time !== undefined ? `入场后 ${h.time} 秒` : h.row ? `编辑轴第 ${h.row} 行` : '准备期或轴首';
                 const targets = h.recipients.map(r => `${heroName(team[r.member].heroId)} ${r.unit}${r.receivedBp ? `（受疗 +${r.receivedBp / 100}%）` : ''}`).join('、');
-                const period = h.ticks ? `（完整周期 ${h.ticks} 次，${h.row ? '按已到达的治疗时点' : '准备期只按首跳'}）` : '';
+                const period = h.ticks ? `（完整周期 ${h.ticks} 次，${h.row || h.time !== undefined ? '按已到达的治疗时点' : '准备期只按首跳'}）` : '';
                 return `${timing} · ${heroName(team[h.source].heroId)} · ${h.label} Lv${h.level}，${h.basis} × ${h.ratio}%，单次：${targets}，共 ${h.count} 次${period}。`;
               }).join('\n') + '\n按来源治疗加成与各自受疗加成相乘估算，最后取整。奇波领域按覆盖、限时增益按未过期估算；涟漪和领域的同名受疗增益只取一次。'
                 + (team.some(m => m.heroId === '112002') ? '\n艾妮丝「我不会害怕」需要受益者当时生命低于50%，缺少逐人生命记录，未计入额外30%。' : '')}>角色与装备治疗</Term>：预计触发 {healing.reduce((n, h) => n + h.count, 0)} 次，按各角色受疗加成估算，不扣除溢出，不计入伤害。</p>}

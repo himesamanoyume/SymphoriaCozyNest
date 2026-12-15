@@ -19,6 +19,7 @@ interface HealReceipt {
   basis: string;
   count: number;
   ticks?: number;
+  time?: number;
   recipients: { member: number; unit: number; receivedBp?: number }[];
 }
 
@@ -57,7 +58,7 @@ export function healingReport(input: HealingInput,
     if (!reception.has(member)) reception.set(member, (panel(member).totals['24'] ?? 0) + partyReception(input, team, member));
     return reception.get(member)!;
   }
-  function add(source: number, skill: string, count: number, row = 0, element?: number, star?: number, snapshot?: Record<string, number>) {
+  function add(source: number, skill: string, count: number, row = 0, element?: number, star?: number, snapshot?: Record<string, number>, time?: number) {
     if (!count) return;
     const id = team[source].heroId;
     const each = skill === '1900350';
@@ -81,7 +82,7 @@ export function healingReport(input: HealingInput,
       label = skill === '10700201' ? '拾取蝶生之种' : skill === '11200201' ? (part ? '派生重击第二型' : '普攻第三段') : action.title;
     }
     // 主控按治疗发生时的快照；准备期按来源常驻值，不借主控后续面板。
-    const totals = snapshot ?? panel(source).totals;
+    const totals = source === main && snapshot ? snapshot : panel(source).totals;
     const recipients = (self ? [source] : party).map(member => {
       const receivedBp = received(member, snapshot);
       const basis = each ? (member === main && snapshot ? snapshot : panel(member).totals) : totals;
@@ -89,12 +90,12 @@ export function healingReport(input: HealingInput,
     });
     const basis = each ? '各自生命上限' : heal.basis === 'ATK' ? '来源攻击力' : '来源生命上限';
     const prior = receipts[receipts.length - 1];
-    if (row && prior?.row === row && prior.skill === skill && prior.label === label
+    if (row && prior?.row === row && prior.source === source && prior.skill === skill && prior.label === label && prior.time === time
       && recipients.every((r, i) => r.unit === prior.recipients[i]?.unit && r.receivedBp === prior.recipients[i]?.receivedBp)) {
       prior.count += count;
       return;
     }
-    receipts.push({ source, skill, row, label, level, basis, ratio: heal.ratio, count, recipients,
+    receipts.push({ source, skill, row, label, level, basis, ratio: heal.ratio, count, recipients, time,
       ticks: heal.interval ? heal.ticks : undefined });
   }
   if (plan) for (const [index, step] of (plan.steps ?? []).entries()) {
@@ -104,8 +105,8 @@ export function healingReport(input: HealingInput,
     for (const seed of step.seeds ?? []) if (seed.heals) add(step.member, '10700201', seed.heals);
   }
   for (const e of axis.heals ?? []) {
-    const star = stats.axisSources.find(s => s.id === e.skill)?.level;
-    add(main, e.skill, e.count, e.row, e.element, star, e.snapshot?.panel);
+    const star = e.member === undefined ? stats.axisSources.find(s => s.id === e.skill)?.level : undefined;
+    add(e.member ?? main, e.skill, e.count, e.row, e.element, star, e.snapshot?.panel, e.time);
   }
   return receipts;
 }
