@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ruleEvidence } from './client/rule-evidence';
 import { probePets, probeLoadout } from './client/execution-coverage';
+import { probeGrades } from './client/grade-execution';
 import { checkSupportMarks } from './client/check-support-marks';
 import { preparedSkillIds } from '../src/combat/rules/preparedSkills';
 import { checkPreparedSkills } from './client/prepared-evidence';
@@ -270,11 +271,13 @@ if (argv.includes('--grouped')) for (const [key, levels] of byAction) console.lo
 if (argv.includes('--details')) console.log(review.join('\n'));
 const gearProbe = probeLoadout(loadout, heroes, bundle, souls);
 const petProbe = probePets(builds, pets);
-const execution = [...gearProbe.results, ...petProbe.results];
-problems.push(...gearProbe.problems, ...petProbe.problems);
-const excluded = execution.filter(r => r.paths.includes('无合法槽位')).length;
-console.log(`执行探针：角色和装备 ${gearProbe.results.length} 条，奇波 ${petProbe.results.length} 条（其中 ${excluded} 个因子无合法槽位），`
-  + `未观察到产物 ${gearProbe.problems.length + petProbe.problems.length} 条；单一情景有产物不等于所有条款已完成。`);
+const gradeProbe = probeGrades(loadout, heroes, bundle);
+const execution = [...gearProbe.results, ...petProbe.results, ...gradeProbe.results];
+const missing = [...gearProbe.problems, ...petProbe.problems, ...gradeProbe.problems];
+problems.push(...missing);
+const excluded = petProbe.results.filter(r => r.paths.includes('无合法槽位')).length;
+console.log(`执行探针：角色和装备 ${gearProbe.results.length} 条，定弦 ${gradeProbe.results.length} 档，奇波 ${petProbe.results.length} 条（其中 ${excluded} 个因子无合法槽位），`
+  + `未观察到产物 ${missing.length} 条；单一情景有产物不等于所有条款已完成。`);
 const evidence = ruleEvidence(compiled, mainSources);
 const counts: Record<string, number> = {};
 for (const row of evidence.clauses) counts[row.status] = (counts[row.status] ?? 0) + 1;
