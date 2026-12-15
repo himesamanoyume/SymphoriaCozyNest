@@ -8,6 +8,7 @@ import type { PlannedCast } from '../../logic/team';
 import { partyTimedIds } from './gear';
 import { transferReactions } from './transferWindows';
 import { preparationClock } from './supportFacts';
+import { supportShield } from './katalu';
 
 // 常规效果的支援资格从条款生成；仅特殊状态机和全队盾单列。
 export const supportGearIds = new Set([...partyTimedIds, '19998209', '19998211', '1900190', '1900780', '1901090']);
@@ -137,7 +138,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         for (let heal = 0; heal < healCount; heal++) {
           battle.dispatch({ ...event, skill, kind: 'heal', target: actor });
         }
-        if (skill === '10800513') battle.dispatch({ ...event, kind: 'shield', target: actor });
+        if (supportShield(step)) battle.dispatch({ ...event, kind: 'shield', target: actor });
         // 飞行试验读每次重击命中前的雷库存。直击与施放次数分开，焰火引爆和闪电球不算新的重击。
         if (action.kind === '重击' && program.triggers.some(rule => rule.on.kind === 'heavyContact')) {
           const contact = heavyContacts(step.extension);

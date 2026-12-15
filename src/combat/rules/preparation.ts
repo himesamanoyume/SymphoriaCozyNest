@@ -5,6 +5,7 @@ import { heavyRoutes, isDerivedHeavy } from './derivedHeavy';
 import { inheritedCombo } from './maple';
 import { inheritedCoffin } from './supportCoffin';
 import { mightCast, timingNotes, type SupportFacts } from './supportFacts';
+import { shieldRoute, supportShield } from './katalu';
 import { inheritedWill } from './will';
 import type { SupportAction, SupportPlan, SupportStep } from '../optimizer/supportPlan';
 
@@ -84,7 +85,7 @@ export function preparation(member: number, grade: number, policy: PreparationPo
 /** 每个队友保留常规顺序；只允许一次入场内有正文支持的额外操作。行动与支付一起参与比较。 */
 export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, grade = 0, basic = ''): SupportAction[][] {
   const routes = [base];
-  if (policy.alternate === false) return routes;
+  if (policy.alternate === false && !(policy.supportFacts?.['108005']?.shieldBeforeEcho && base.some(a => a.cast?.skill === '10800512'))) return routes;
   const echo = base.findIndex(a => a.cast?.skill.endsWith('12'));
   const ultimate = base.findIndex(a => a.cast?.skill.endsWith('13'));
   if (echo < 0 || ultimate <= echo) return routes;
@@ -139,9 +140,9 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
     routes.push([...prefix, { cast: { member, skill: '10300201', extension: 'reload' }, gains: { 火: 1 } }, before, ult, ...tail]);
   }
   if (skill === '10800512' && ult.cast?.skill === '10800513') {
-    // 星决先取得护盾与地印记；星鸣最后一击可支付，星鸣自己的地印记在其后到账。
-    routes.push([...prefix, ult, { ...before, gains: {}, after: before.gains,
-      choice: { member, skill, options: { 火: 1, 地: 1 } } }, ...tail]);
+    const specified = policy.supportFacts?.['108005']?.shieldBeforeEcho;
+    if (specified) return [[...prefix, ...shieldRoute(before, specified, ult), ...tail]];
+    routes.push([...prefix, ...shieldRoute(before, 'ultimate', ult), ...tail]);
   }
   if (skill === '19900812' && ult.cast?.skill === '19900813') {
     // 先星决取得连击，再星鸣首段。允许不接第二段，不能把首段再算成一次命中。
@@ -216,6 +217,10 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
   return steps.flatMap<PlannedCast>((step, index) => {
     if (step.chase) return []; // 在动作事实与装备中独立计数，不能按同 ID 再次施放本体。
     if (step.extension === 'mightBasics') return [mightCast()];
+    if (step.extension === 'guardShield' || step.extension === 'heavyShield') {
+      const kind = step.extension === 'guardShield' ? '精准防御' : '重击';
+      return [{ id: step.skill, kind, title: `卡塔露 · ${kind}反击`, times: 1, text: '反击命中后获得护盾。', produces: {} }];
+    }
     if (step.extension === 'tigerBasics') return [{ id: step.skill, kind: '普攻', title: '忒拉拉 · 普攻至第五段', times: 5,
       text: '第五段命中可消耗1枚火印记，造成1次超限伤害并获得炽腾。', produces: {} }];
     if (step.extension === 'igniteHeavy') return [{ id: step.skill, kind: '重击', title: '忒拉拉 · 炽腾派生重击', times: 1,
@@ -323,8 +328,11 @@ export function preparationNotes(plan: SupportPlan): string[] {
     }
     if (step.derived?.skill === '10700104') notes.push(`西芙莉雅星决实付风印记后触发光隙透影，${step.derived.overflow.木 ? '新增1枚木印记溢出，仍从库存消耗1枚木印记' : '先获得再消耗1枚木印记'}。`);
     if (step.skill === '10800512' && previous?.skill === '10800513') notes.push('卡塔露先星决获得护盾，再星鸣，最后一击后才获得星鸣的地印记。');
-    if (step.skill === '10800522' && steps.slice(0, i).some(s => s.member === step.member && s.skill === '10800513')) {
-      notes.push('卡塔露离场时按星决护盾未破裂、未过期估算。主控继承已有护盾，不视为再次施放或新获得护盾。');
+    if (step.extension === 'heavyShield' || step.extension === 'guardShield') {
+      notes.push(`卡塔露按${step.extension === 'heavyShield' ? '蓄力超过3秒后松开重击' : '精准防御成功'}反击获盾，先星鸣后星决。星鸣只能使用此前库存。`);
+    }
+    if (step.skill === '10800522' && !step.extension && steps.slice(0, i).some(s => s.member === step.member && supportShield(s))) {
+      notes.push('卡塔露离场时按技能护盾未破裂、未过期估算。主控继承已有护盾，不视为再次施放或新获得护盾。');
     }
     if (step.skill === '19900812' && previous?.skill === '19900813') notes.push('枫糖先星决获得喵喵连击，再施放星鸣第一段。');
     if (step.extension === 'mapleFollow') notes.push('枫糖在10秒内接星鸣第二段。');

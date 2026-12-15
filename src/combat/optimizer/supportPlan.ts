@@ -19,7 +19,7 @@ interface SupportCast {
   extension?: 'mapleFollow' | 'charged' | 'waterCharge' | 'waterFinal' | 'fireworkChain' | 'reload' | 'electricCharge' | 'basicChain' | 'enhanceEcho' | 'thorns' | 'lightHeavy'
     | 'heavyII' | 'heavyIII' | 'radiantFourth' | 'radiantFifth' | 'travelerFourth' | 'travelerFifth' | 'travelerHeavy'
     | 'bondBasics' | 'specialHeavy' | 'bondedHeavy' | 'rubyBurst' | 'balanceChain' | 'tigerBasics' | 'igniteHeavy'
-    | 'summerFinish' | 'summerSpear' | 'mightBasics';
+    | 'summerFinish' | 'summerSpear' | 'mightBasics' | 'guardShield' | 'heavyShield';
   /** 一轮连续施放的起止段（含末段），不代表单次动作的命中数。 */
   burst?: { first: number; last: number };
 }

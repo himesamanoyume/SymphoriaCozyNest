@@ -46,6 +46,26 @@ it('碧空之下仅对实际先打两段普攻再实付风的支援路线生效�
   expect(reserve.ctx.support?.payments).toEqual([]);
 });
 
+it('卡塔露指定反击盾授权星鸣，不能提前花星鸣和星决的地，反击不重复算离场', () => {
+  const main = member(hero.id);
+  for (const shieldBeforeEcho of ['guard', 'heavy'] as const) {
+    const preparation = { supportFacts: { '108005': { shieldBeforeEcho } } };
+    const run = teamReplay({ ...base, preparation, petMap: read('pet-skills'), petBuildData: read('pet-builds') });
+    const bare = run([main, member('108005')]);
+    expect(bare.opening).toEqual({ 地: 2 });
+    expect(bare.ctx.support?.payments).toEqual([]);
+    expect(bare.shields.map(r => r.kind)).toEqual([shieldBeforeEcho, 'ultimate']);
+    expect(bare.shields.every(r => r.detail.includes('交给主控'))).toBe(true);
+    expect(bare.echo.carries.map(r => [r.member, r.rows])).toEqual([[1, [0]], [0, [1]]]);
+    expect(bare.echo.changes.map(c => c.uncertain)).toEqual([false, true]);
+    const paid = run([main, { ...member('108005'), pet: '500140' }]);
+    expect(paid.ctx.support?.payments).toMatchObject([{ skill: '10800512', element: '火', count: 1 }]);
+    expect(paid.ctx.mods.vulnerability).toBe(10);
+    expect(paid.resources.imbalance).toEqual([]);
+    expect(paid.ctx.bundles.filter(b => b.sourceId === '10800522')).toHaveLength(1);
+  }
+});
+
 it('支援条件随分享轴往返，拒绝非法成员、间隔和字段；同一输入求解、页面与参考回放一致', async () => {
   const supportFacts = { '107002': { ultimateToHeavyMs: 2500 }, '102001': { guardToEchoMs: 1000 } };
   expect(parseAxisShare({ ...corrected, supportFacts })?.supportFacts).toEqual(supportFacts);

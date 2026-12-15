@@ -85,6 +85,7 @@ function extensionTitle(extension: NonNullable<import('../optimizer/supportPlan'
     travelerFourth: '普攻至第四段', travelerFifth: '普攻至第五段', travelerHeavy: '派生重击', bondBasics: '普攻至第五段',
     specialHeavy: '特殊重击', bondedHeavy: '强化特殊重击', rubyBurst: '强化普攻', balanceChain: '强化重击', tigerBasics: '五段普攻',
     igniteHeavy: '炽腾派生', summerFinish: '普攻第五、六段', summerSpear: '投枪', mightBasics: '两段普攻叠威势',
+    guardShield: '精准防御反击盾', heavyShield: '重击反击盾',
   };
   return names[extension];
 }

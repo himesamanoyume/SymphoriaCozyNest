@@ -92,6 +92,8 @@ export function utilityReport(team: TeamMemberState[], main: number, plan: Suppo
   for (const { member, skill, extension, guard } of plan?.steps ?? []) {
     const grant = grantFor(member, 0, skill);
     if (guard) grant('自身', `${guard}格挡本次攻击`, undefined, `${team[member].heroId}22`);
+    if (extension === 'guardShield') grant('自身', '精准防御格挡本次攻击');
+    if (extension === 'heavyShield') grant('自身', '防御姿态减伤95%、韧性提高2级，反击时无敌');
     if (skill === '10100322' || skill === '10100812' || extension === 'thorns' || (skill === '10700301' && extension === 'heavyII')) grant('敌方', '聚拢');
     if (skill === '10101422') grant('敌方', '冰冻', 1);
     if (skill === '10101412') grant('召唤物', plan?.coffin ? `木棺第${plan.coffin.stage}型` : '木棺', 18);

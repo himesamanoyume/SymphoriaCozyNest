@@ -7,13 +7,18 @@ export interface SupportTiming {
   guardToEchoMs?: number;
   /** 星决产印到紧接的重击施放间隔。 */
   ultimateToHeavyMs?: number;
+  /** 卡塔露星鸣前的持盾来源，防御反击须手动确认，不能借用主控受击。 */
+  shieldBeforeEcho?: 'guard' | 'heavy';
 }
 export type SupportFacts = Readonly<Record<string, SupportTiming>>;
 export function validSupportFacts(value: unknown): value is SupportFacts {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   return Object.entries(value).every(([id, facts]) => /^\d{6}$/.test(id) && facts && typeof facts === 'object' && !Array.isArray(facts)
-    && Object.entries(facts).every(([key, ms]) => ['guardToEchoMs', 'ultimateToHeavyMs'].includes(key)
-      && typeof ms === 'number' && Number.isSafeInteger(ms) && ms >= 0 && ms <= 86400000));
+    && Object.entries(facts).every(([key, value]) => {
+      if (key === 'shieldBeforeEcho') return id === '108005' && (value === 'guard' || value === 'heavy');
+      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0 || value > 86400000) return false;
+      return (key === 'guardToEchoMs' && (id === '199001' || id === '102001')) || (key === 'ultimateToHeavyMs' && id === '107002');
+    }));
 }
 
 /** 只把实际成功的防御绑定到对应动作，不替其他角色插入格挡，不把反击视作另一次星携。 */

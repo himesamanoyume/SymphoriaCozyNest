@@ -30,11 +30,13 @@ function description(ctx: ActionContext, id: string) {
 const shield: Rule = ({ plan, member, actor, panel, grant }) => {
   if (!inheritedShield(plan, member)) return;
   const carrier = panel(), upgraded = actor.grade >= 6;
+  const kind = inheritedShield(plan, member, 'ultimate') ? 'ultimate' : inheritedShield(plan, member, 'heavy') ? 'heavy' : 'guard';
+  const label = kind === 'ultimate' ? '星决' : kind === 'guard' ? '精准防御' : '重击';
   const defense = (upgraded ? carrier.whiteTotals : carrier.totals)['3'];
   grant('10800522', '不屈者', { 2001: defense * (upgraded ? 0.4 : 0.2) },
-    `星决护盾存在时离场。按卡塔露${upgraded ? '基础' : '常驻面板'}防御力 ${defense.toFixed(2)} × ${upgraded ? 40 : 20}% 估算，持续24秒。`
-    + `星决理论盾量 ${shieldAmount('ultimate', carrier)}，仍取常驻防御力的400%，不计破盾和实际吸收。`);
-  if (actor.grade >= 1) grant('10800513', '继承星决护盾', shieldBenefits(actor.grade),
+    `${label}护盾存在时离场。按卡塔露${upgraded ? '基础' : '常驻面板'}防御力 ${defense.toFixed(2)} × ${upgraded ? 40 : 20}% 估算，持续24秒。`
+    + `${label}理论盾量 ${shieldAmount(kind, carrier)}，不计破盾和实际吸收。`);
+  if (actor.grade >= 1) grant('10800513', `继承${label}护盾`, shieldBenefits(actor.grade),
     '一定弦后护盾持续时间永久，按护盾未破裂估算。架势破坏效率与减伤不折算成伤害。');
 };
 const combo: Rule = ({ plan, member, panel, grant }) => {

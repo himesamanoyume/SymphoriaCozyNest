@@ -1,6 +1,6 @@
 import type { DamageComponent } from '../../logic/skills';
 import type { StatsResult } from '../../logic/stats';
-import type { SupportPlan } from '../optimizer/supportPlan';
+import type { SupportAction, SupportPlan, SupportStep } from '../optimizer/supportPlan';
 import { actionOf } from '../engine/casts';
 
 /** 重击与精准防御只在反击末组命中后获得，星决在施放时获得。其他护盾不能授权星鸣。 */
@@ -12,11 +12,30 @@ export function skillShield(d: DamageComponent, start: boolean) {
 }
 export type ShieldKind = NonNullable<ReturnType<typeof skillShield>>;
 
-/** 暂按护盾未破裂、持续时间未到期。只有星决后离场的准备路线允许把持盾效果交给主控。 */
-export function inheritedShield(plan: SupportPlan, member: number) {
-  const steps = plan.steps ?? [];
-  const at = steps.findIndex(s => s.member === member && s.skill === '10800513');
-  return at >= 0 && steps.slice(at + 1).some(s => s.member === member && s.skill === '10800522');
+export function supportShield(step: SupportStep): ShieldKind | undefined {
+  if (step.skill === '10800513') return 'ultimate';
+  if (step.skill === '10800501' && step.extension === 'heavyShield') return 'heavy';
+  if (step.skill === '10800522' && step.extension === 'guardShield') return 'guard';
+}
+
+/** 星鸣末击付款使用动作前的库存。防御反击与离场共用技能编号，但不是同一次星携。 */
+export function shieldRoute(echo: SupportAction, kind: 'heavy' | 'guard' | 'ultimate', ultimate: SupportAction) {
+  const { member, skill } = echo.cast!;
+  const shield: SupportAction = kind === 'ultimate' ? ultimate : { gains: {}, cast: { member,
+    skill: kind === 'guard' ? '10800522' : '10800501', extension: kind === 'guard' ? 'guardShield' : 'heavyShield' } };
+  const payable: SupportAction = { ...echo, gains: {}, after: echo.gains, choice: { member, skill, options: { 火: 1, 地: 1 } } };
+  return kind === 'ultimate' ? [shield, payable] : [shield, payable, ultimate];
+}
+
+/** 同种盾仅续期，星决与反击盾独立。离场只交接此前实际获得的盾。 */
+export function inheritedShield(plan: SupportPlan, member: number, kind?: ShieldKind) {
+  let held = false;
+  for (const step of plan.steps ?? []) if (step.member === member) {
+    if (step.skill === '10800522' && !step.extension) return held;
+    const shield = supportShield(step);
+    if (shield && (!kind || shield === kind)) held = true;
+  }
+  return false;
 }
 
 /** 持盾效果共用一次，两个可共存的护盾也不重复授予。 */

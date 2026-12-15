@@ -4,6 +4,7 @@ import type { TeamSolveInput } from '../contracts';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { isDerivedHeavy, jessieFullHit } from '../rules/derivedHeavy';
 import { echoCharges } from '../rules/support';
+import { supportShield } from '../rules/katalu';
 import { actionOf, carryPhase, castSequence, type CarryPhase } from './casts';
 import type { PartyPanels } from './partyPanels';
 
@@ -125,7 +126,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     const { member, skill, extension } = step;
     if (!step.chase && skill === `${team[member].heroId}12`) cast(member, 0, extension === 'mapleFollow');
     if (!step.chase && !extension) carry(member, skill, 0);
-    if (skill === '10800513') shield(member, 0);
+    if (supportShield(step)) shield(member, 0);
     if (skill === '10900113') refresh(member, 0);
     if ((skill === '10700313' || skill === '10700301') && step.paid.length && team[member].grade >= 2) overload(member, 0);
     if (skill === '11200101' && isDerivedHeavy(step)) fullHit(member, 0);
