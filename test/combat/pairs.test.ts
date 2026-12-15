@@ -76,8 +76,10 @@ it.each([false, true])('小规模无配装问题与独立枚举一致，第一�
         { ...step, skill: '11100121' }, { ...step, skill: '11100112', gained: { 风: 2 } },
         ...[1, 2, 3].map(chase => ({ ...step, skill: '11100101', chase })), { ...step, skill: '11100113' },
       ];
-      if (heroId === '108002' && alternate) return [
-        { ...step, skill: '10800212' }, { ...step, skill: '10800201', extension: 'waterCharge', gained: { 水: 1 } },
+      // 两次星鸣、星决和离场是常规施放，关闭额外行动只去掉蓄力重击。
+      if (heroId === '108002') return [
+        { ...step, skill: '10800212', charge: 1 }, { ...step, skill: '10800212', charge: 2 },
+        ...(alternate ? [{ ...step, skill: '10800201', extension: 'waterCharge' as const, gained: { 水: 1 } }] : []),
         { ...step, skill: '10800213', paid: payments, later: { 冰: 1 } }, { ...step, skill: '10800222' },
       ];
       if (heroId === '101014') return [
@@ -87,6 +89,11 @@ it.each([false, true])('小规模无配装问题与独立枚举一致，第一�
       return [];
     });
     const ctx = collectTeamContext(limited, team, {}, heroes, 0, undefined, null, {}, {}, {}, { opening: {}, payments, steps });
+    if (water > 0) {
+      expect(ctx.memberLayerInputs[water].castsByKind).toEqual({ 星鸣技: 2, 星决技: 1, 星携技: 1, ...(alternate ? { 重击: 1 } : {}) });
+      expect(ctx.bundles.some(b => b.sourceId === '10800213')).toBe(payments.length > 0);
+      expect(ctx.bundles.filter(b => b.sourceId === '10800261')).toHaveLength(1);
+    }
     const stats = computeStats(limited, hero, { ...team[0], favorability: 1 }, ctx.bundles, null, [], { eventAxis: true });
     const r = evaluateAxis(axis, stats.totals, 100, () => DEFAULT_TARGET, mergeTeamMods(ctx.mods, stats.selfMods), openingMarks(ctx.markSources, hero.name), undefined, { stats });
     expected.push([r.coverage, r.total]);
