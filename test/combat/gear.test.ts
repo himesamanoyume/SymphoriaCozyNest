@@ -139,6 +139,22 @@ it('热火朝天按新增种类，迫不及待按两枚，碧空之下要先叠�
   expect(values('1901110', [row('普攻', { 风: 1 }), row('普攻', { 木: 1 }), normal], '1229', { 风: 1, 木: 1 })).toEqual([0, 0, 2000]);
   expect(values('1900190', [row('重击', { 风: 1 }), normal, normal, row('重击', { 风: 1 }), normal], '1001', { 风: 2 })).toEqual([0, 0, 0, 0, 2000]);
 });
+it('新生要求同一次获印六秒内重击，过期、缺一方时刻或仅队友获印均不预付', () => {
+  const id = '1900420', program = compileAxisEffects([{ id, label: id, level: 5, text: '' }]);
+  const check = (gain: number | undefined, hit: number | undefined, actor = 'main') => {
+    const battle = createBattle(program.triggers);
+    battle.dispatch({ actor, kind: 'gain', element: '风', time: gain });
+    battle.dispatch({ actor: 'main', kind: 'cast', action: '重击', time: hit });
+    return [battle.stacks(`${id}:0`), battle.uncertain.has(program.triggers[0].id)];
+  };
+  expect([check(0, 6), check(0, 6.01), check(0, undefined), check(undefined, 1), check(0, 1, 'party')]).toEqual([
+    [1, false], [0, false], [0, true], [0, true], [0, false],
+  ]);
+  const uncertain = compileTimeline(prepareAxis([row('星鸣技', {}, { 木: 1 }), heavy], {}), program);
+  expect(uncertain.final.bonuses).toEqual([]);
+  expect(uncertain.uncertain).toContain(program.triggers[0].id);
+});
+
 it('夜栖鸮语只消耗先前获得的直觉，不把风息或库存溢出算成印记', () => {
   expect(values('1901090', [row('星鸣技', {}, { 风: 2 }), row('星决技', {}, { 木: 2 }), ult], '231', { 风: 4 })).toEqual([0, 600, 1200]);
 });

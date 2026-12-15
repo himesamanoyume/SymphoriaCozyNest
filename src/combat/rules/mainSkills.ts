@@ -38,8 +38,10 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 4) gains.push({ kind: 'cast', skill: '10100312', action: '星鸣技' });
     for (const [i, event] of gains.entries()) program.triggers.push({ id: `101003:glow:${i}`, on: { actor: 'main', ...event },
       actions: [{ grant: { id: status, max: 2, seconds: 24, mode: 'add' }, amount: 1 }] });
-    if (grade >= 6) grant(hit, { attributes: { 52: 1600 } }, 24, 1, 1,
-      { previous: { kind: 'hit', actor: 'main', skill: '10100312', action: '星鸣技', damageType: 'normal' } });
+    if (grade >= 6) {
+      const firework = grant({ kind: 'hit', skill: '10100312', action: '星鸣技', damageType: 'normal' }, {}, 10);
+      grant(hit, { attributes: { 52: 1600 } }, 24, 1, 1, { status: firework, atLeast: 1 });
+    }
   },
   '10100361': ({ grade, grant }) => {
     grant({ kind: 'detonate' }, { attributes: { 52: 1000 } }, 24);

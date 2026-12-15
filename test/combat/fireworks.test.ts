@@ -49,6 +49,19 @@ it('单目标挂焰火后，后续五人重击不能凭空引爆五个目标', (
     battle: {}, targetFor: () => DEFAULT_TARGET })([member]).axisResult;
   expect(result.rows.map(r => r.targets)).toEqual([1, 5, 1, 5, 1]);
 });
+it('焰火按命中目标分别续期，六定弦星决不能借用过期焰火，十秒边界与普通引爆一致', () => {
+  const { rows } = actions(12, 6);
+  const run = (keys: string[], delays: number[], targets: number[]) => teamReplay({ data, hero, heroSkills: heroes, mainIndex: 0,
+    petMap: {}, axis: rows(keys).map((r, i) => ({ ...r, delayMs: delays[i], hits: targets[i] })), battle: {},
+    targetFor: () => DEFAULT_TARGET })([{ ...member, grade: 6 }]).axisResult;
+  const mixed = run([echo, echo, first], [0, 9000, 1000], [5, 1, 5]);
+  expect(mixed.rows.at(-1)).toMatchObject({ targets: 1, derived: '焰火引爆' });
+  for (const ms of [9999, 10000]) {
+    const result = run([echo, '13:seg:0'], [0, ms], [1, 1]);
+    expect(result.final?.bonuses.some(b => b.attributes['52'] === 1600)).toBe(ms < 10000);
+  }
+});
+
 it('保留旧键，手写引爆不双算，单独引爆不能借用未来焰火', () => {
   const { rows, replay } = actions();
   expect(rows(['01:1', '01:2', '01:3', '01:seg:10', '01:seg:11']).map(e => e.component.nativeElementId))

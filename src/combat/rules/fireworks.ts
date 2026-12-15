@@ -45,18 +45,18 @@ export function compileFireworks(skill: ParsedSkill, children: DamageComponent[]
  * 旧轴手填的引爆必须保留，不重复派生；没有前置条件也不能倒借后续星鸣。 */
 export function fireworkActions(entries: AxisEntry[], _grade = 0, clock?: readonly number[]): HeroAction[] {
   const result: HeroAction[] = [];
-  let markedTargets = 0, nextSecond = false, expires = 0;
+  let nextSecond = false;
+  // 同一批优先命中相同目标；少数目标被再次命中不延长其他目标的焰火。
+  const expires: number[] = [];
   for (const [parent, input] of entries.entries()) {
     const now = clock?.[parent] ?? 0;
-    if (now >= expires) markedTargets = 0;
     const d = input.component;
     let row = input;
-    if (d.nativeSkillId === '10100312' && d.category === '星鸣技') {
-      // 无目标 ID 时按各行优先命中同一组目标估算，不累计多次施放的人数。
-      expires = now + 10;
-      markedTargets = Math.max(markedTargets, input.hits ?? 1);
+    if (d.nativeSkillId === '10100312' && d.category === '星鸣技' && !d.reference && !d.inactiveVariant) {
+      for (let target = 0; target < Math.min(20, input.hits ?? 1); target++) expires[target] = now + 10;
       nextSecond = true;
     }
+    const markedTargets = expires.filter(end => end > now).length;
     if (nextSecond && d.nativeElementId === 101003105) {
       nextSecond = false;
       if (!input.produce['火']) row = { ...input, produce: { ...input.produce, 火: 1 } };
