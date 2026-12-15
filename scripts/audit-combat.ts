@@ -6,6 +6,7 @@ import { ruleEvidence } from './client/rule-evidence';
 import { referenceGap } from '../src/combat/engine/actionEvidence';
 import { probePets, probeLoadout } from './client/execution-coverage';
 import { probeGrades } from './client/grade-execution';
+import { probeActions } from './client/action-execution';
 import { checkSupportMarks } from './client/check-support-marks';
 import { preparedSkillIds } from '../src/combat/rules/preparedSkills';
 import { checkPreparedSkills } from './client/prepared-evidence';
@@ -273,6 +274,9 @@ if (argv.includes('--details')) console.log(review.join('\n'));
 const gearProbe = probeLoadout(loadout, heroes, bundle, souls);
 const petProbe = probePets(builds, pets);
 const gradeProbe = probeGrades(loadout, heroes, bundle);
+const actions = probeActions(heroes, bundle);
+problems.push(...actions.problems);
+console.log(`可选动作：逐档反查编辑键并以满库存构造合法前置，${actions.results.length} 项，未通过 ${actions.problems.length} 项；不代表实际队伍可供给。`);
 const execution = [...gearProbe.results, ...petProbe.results, ...gradeProbe.results];
 const missing = [...gearProbe.problems, ...petProbe.problems, ...gradeProbe.problems];
 problems.push(...missing);
@@ -281,13 +285,19 @@ console.log(`执行探针：角色和装备 ${gearProbe.results.length} 条，�
   + `未观察到产物 ${missing.length} 条；单一情景有产物不等于所有条款已完成。`);
 const evidence = ruleEvidence(compiled, mainSources);
 const counts: Record<string, number> = {};
-for (const row of evidence.clauses) counts[row.status] = (counts[row.status] ?? 0) + 1;
+for (const row of evidence.clauses) {
+  counts[row.status] = (counts[row.status] ?? 0) + 1;
+  if (row.status === '未覆盖') problems.push(`缺少条款证据 ${row.key} 第${row.clause}句：${row.text}`);
+}
 if (new Set(evidence.clauses.map(r => r.key)).size !== evidence.sourceCount || evidence.elements.reduce((sum, r) => sum + r.rows.length, 0) !== manifest.client.rows) problems.push('证据索引遗漏来源');
 console.log(`证据索引 ${evidence.sourceCount} 档，${evidence.clauses.length} 句，${evidence.elements.length} 条等级公式`, counts);
 if (argv.includes('--evidence')) {
   mkdirSync('tmp', { recursive: true });
   const path = `tmp/combat-evidence-${manifest.batch.slice(0, 16)}.json`;
   writeFileSync(path, JSON.stringify({ batch: manifest.batch, client: manifest.client, wiki: manifest.wiki, counts, execution, ...evidence }, null, 2), 'utf8');
+  const witnesses = `tmp/combat-actions-${manifest.batch.slice(0, 16)}.json`;
+  writeFileSync(witnesses, JSON.stringify({ batch: manifest.batch, ...actions }), 'utf8');
+  console.log(`动作前置样本 ${witnesses}`);
   console.log(`证据明细 ${path}`);
 }
 console.log(`确定性错误 ${problems.length}，待复核倍率 ${review.length}；不把文本回退计为已验证。`);

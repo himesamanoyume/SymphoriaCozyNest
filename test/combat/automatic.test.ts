@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { compileSkills } from '../../src/combat/axisCompiler';
+import { compileSkills, resolveAxis } from '../../src/combat/axisCompiler';
 import { teamReplay } from '../../src/combat/replayTeam';
 import { castSequence } from '../../src/combat/engine/casts';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
@@ -58,6 +58,31 @@ it('木棺首轮3秒、末轮18秒，升级只作用于后续周期；冲击实�
   expect(r.energy.casts).toBe(1);
   expect(castSequence(r.axisResult.rows.map(t => t.component)).filter(c => c.start)).toHaveLength(3);
   expect(axis).toHaveLength(3);
+});
+
+it('兰香子升至四定弦不再推荐第一型，旧键仍可还原并报告前置失败，不吞掉第二型六轮', () => {
+  const id = '101014';
+  const low = compileSkills(id, heroes[id], {}, bundle, 3).find(s => s.id === '10101412')!;
+  const first = low.damage.find(d => d.key === '10101412:1')!;
+  const high = compileSkills(id, heroes[id], {}, bundle, 4);
+  expect(high.flatMap(s => s.damage).some(d => d.key === first.key)).toBe(false);
+  const keys = [low.damage.find(d => d.summonCast && !d.reference)!.key, first.key];
+  const parsed = resolveAxis(keys.map((componentKey, i) => ({ id: String(i), componentKey, consume: {}, produce: {}, groupId: null, hits: 1, delayMs: i * 3000 })), high);
+  expect(parsed.unresolvedAxis).toEqual([]);
+  const result = setup(id, 4).run(parsed.axisEntries);
+  expect(result.blockedRows).toMatchObject([{ line: 2, key: first.key }]);
+  expect(result.axisResult.rows.filter(r => r.derived === '木棺周期').map(r => r.component.key)).toEqual(Array(6).fill('10101412:2'));
+});
+
+it('未升级就手填第三型不能取消其他六轮，合法升级后手填仍优先', () => {
+  const { run, row } = setup('101014', 0);
+  const first = row(480141008, 0), upgrade = row(101014037, 1000), third = row(480141015, 1000);
+  const invalid = run([first, third, upgrade]);
+  expect(invalid.blockedRows.map(r => r.line)).toEqual([2]);
+  expect(invalid.axisResult.rows.filter(r => r.derived === '木棺周期' && r.component.nativeElementId === 480141014)).toHaveLength(6);
+  const valid = run([first, upgrade, third]);
+  expect(valid.blockedRows).toEqual([]);
+  expect(valid.axisResult.rows.some(r => r.derived === '木棺周期')).toBe(false);
 });
 
 it('手填周期不重复补齐；同一轴再召唤会清空上一轮手填与形态，旧轴不推断周期', () => {

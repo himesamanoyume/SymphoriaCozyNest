@@ -102,6 +102,15 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     return parsed.damage.length || parsed.heal.length ? [parsed] : [];
   });
   bindAutomaticActions(heroId, compiled);
+  // 四定弦从第二型直接起步。保留低定弦存档键与明确拒绝原因，但不再提供无法施放的第一型。
+  if (heroId === '101014' && grade >= 4) {
+    const echo = compiled.find(s => s.id === '10101412');
+    if (echo) {
+      const initial = echo.damage.filter(d => (d.block ?? d.key) === '10101412:1');
+      echo.legacyDamage = [...(echo.legacyDamage ?? []), ...initial];
+      echo.damage = echo.damage.filter(d => !initial.includes(d));
+    }
+  }
   if (heroId === '199008') compileMaple(compiled, grade, bundle?.formulas);
   if (heroId === '199003') {
     const basic = compiled.find(s => s.id === '19900301');
