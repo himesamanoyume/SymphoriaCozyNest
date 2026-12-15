@@ -1,0 +1,82 @@
+import { defaultPetBuild, selectedFactors } from '../../logic/petBuild';
+import type { TeamMemberState, TeamSolveInput } from '../../logic/teamSolve';
+import type { AxisLedgerRow } from '../../logic/axis';
+import type { TargetProfile } from '../../logic/damage';
+import type { SupportPlan } from '../optimizer/supportPlan';
+import { petTechniques } from '../../logic/team';
+import { petResources } from '../rules/petConditions';
+import { petProgram } from '../rules/petProgram';
+import { petStates, staggerStacks } from '../rules/petStates';
+import { techniqueHits } from '../rules/petHits';
+
+interface Control { name: string; seconds?: number; cost?: string; interval?: number; amount?: number }
+const controls: Record<string, Control> = {
+  '50003503': { name: '嘲讽', seconds: 10 }, '50005302': { name: '嘲讽', seconds: 8 },
+  '50009701': { name: '嘲讽', seconds: 10 }, '50009801': { name: '嘲讽', seconds: 10 },
+  '50007201': { name: '冰冻', seconds: 8 }, '50035601': { name: '冰冻', seconds: 5 },
+  '50020801': { name: '束缚', seconds: 5 }, '50020901': { name: '束缚', seconds: 5 },
+  '50021301': { name: '敌方减速', seconds: 5, amount: 10 }, '50075101': { name: '全队清除持续伤害' },
+  '50014701': { name: '束缚', seconds: 1, cost: '木' }, '50014801': { name: '束缚', seconds: 1.5, cost: '木' },
+  '50014901': { name: '束缚', seconds: 3, cost: '木' },
+};
+for (const id of ['50017302', '50017402', '50017502']) controls[id] = { name: '麻痹', cost: '雷', seconds: 9, interval: 3 };
+for (const id of ['50012602', '50012702', '50012802', '50030401', '50030501', '50030601']) controls[id] = { name: '牵引' };
+
+export type PetReport = NonNullable<ReturnType<typeof petReports>[number]>;
+type Input = Pick<TeamSolveInput, 'petMap' | 'petBuildData' | 'preparation' | 'mainIndex'>;
+/** 只在选定方案上生成资源和非计分事件。按全队共享的实际到账计数，溢出和消费不回能。 */
+export function petReports(input: Input, team: TeamMemberState[], plan: SupportPlan | undefined,
+  rows: readonly Pick<AxisLedgerRow, 'resources' | 'time'>[], target: TargetProfile) {
+  const data = input.petBuildData;
+  const builds = team.map(m => {
+    const profile = m.heroId && m.pet && data?.pets[m.pet];
+    if (!data || !profile || !m.pet) return;
+    const pet = input.petMap[m.pet], skill = petTechniques(pet)[0];
+    if (!pet || !skill) return;
+    return { id: m.pet, pet, skill, profile, factors: selectedFactors(data, profile, m.petBuild ?? defaultPetBuild(profile)) };
+  });
+  const cooldown = builds.some(b => b?.factors.some(f => f.id === '533805'));
+  const sum = (a?: Record<string, number>) => Object.values(a ?? {}).reduce((n, v) => n + v, 0);
+  const marksGained = sum(plan?.opening) + (plan?.petPaid?.count ?? 0) + (plan?.payments.reduce((n, p) => n + p.count, 0) ?? 0)
+    + rows.reduce((n, r) => n + sum(r.resources?.gained), 0);
+  const elapsed = rows[rows.length - 1]?.time ?? 0;
+  return builds.map((b, member) => {
+    if (!b) return;
+    const { id, pet, skill, profile, factors } = b;
+    const prior = input.preparation?.petFacts?.[id];
+    const facts = { ...prior, marksGained, elapsed: (prior?.elapsed ?? 0) + elapsed };
+    const resource = petResources(pet, profile.traits, factors, facts, cooldown, target);
+    const program = petProgram(skill), state = petStates[skill.id];
+    const hits = techniqueHits(skill, undefined, input.preparation?.petFacts?.[id]);
+    const control = controls[skill.id];
+    const applied = control && (!control.cost || (member === input.mainIndex && plan?.petPaid?.skill === skill.id));
+    const stagger = target.canBreak === false ? 0 : (state?.target === 'self' && state.attribute === 'efficiency'
+      && (state.trigger !== 'highHp' || (facts.hpPercent ?? 0) > 80) ? state.percent : 0)
+      + resource.effects.reduce((n, x) => n + (x.effect.attributes?.['222'] ?? 0) / 100, 0)
+      + (factors.some(f => f.id === '536027') ? staggerStacks(hits).layers * 3 : 0);
+    return { member, skill: skill.id, resource, stagger, hits, control: control && { ...control, applied: !!applied },
+      conditional: !!program?.execute || !!program?.rolling || !!program?.counter };
+  });
+}
+
+export function petReportText(report?: PetReport) {
+  if (!report) return '';
+  const { control, resource, stagger } = report;
+  const notes: string[] = [];
+  if (control) notes.push(`${control.name}${control.amount ? `${control.amount}%` : ''}${control.seconds ? ` ${control.seconds}秒` : ''}`
+    + (control.interval ? `，每${control.interval}秒打断一次` : '') + (control.applied ? '，按命中估算。' : `，未支付${control.cost}印记。`));
+  if (resource.efficiency) notes.push(`普通技能冷却效率 +${Number(resource.efficiency.toFixed(2))}%：${resource.skills.map(s => `${s.title} ${s.seconds}秒`).join('、')}，不增加特技次数。`);
+  if (resource.refresh) notes.push('本次特技后刷新普通技能冷却，不重置特技。');
+  if (resource.speed) notes.push(`奇波回能速度 +${Number(resource.speed.toFixed(2))}%。`);
+  if (resource.energy || resource.energyPercent) notes.push(`奇波回能 ${resource.energy} 点${resource.energyPercent ? `，另恢复上限的${resource.energyPercent}%` : ''}，不计为角色星决蓄能。`);
+  if (resource.healthCost) notes.push(`消耗本奇波当前生命的 ${resource.healthCost}%。`);
+  for (const { id, effect } of resource.effects) {
+    if (effect.immune) notes.push(`${id === '5101602' ? '全队' : '本奇波'}免疫${effect.immune.join('、')}。`);
+    if (effect.cleanse) notes.push(`本奇波及搭档各触发 ${effect.cleanse} 次持续伤害清除。`);
+    if (effect.skillDamage) notes.push(`普通技能伤害 +${effect.skillDamage}%，不作用于特技。`);
+    if (effect.reduceTaken) notes.push(`本奇波受伤修正：${Object.entries(effect.reduceTaken).map(([el, n]) => `${el}${n > 0 ? '降低' : '提高'}${Math.abs(n)}%`).join('、')}。`);
+    if (effect.debuff === 'attack') notes.push('捣蛋鬼：目标攻击力降低260点，不折算输出。');
+  }
+  if (stagger) notes.push(`本奇波额外架势效率 ${stagger}%，不视为目标已破。`);
+  return notes.length ? `\n${notes.join('')}` : '';
+}

@@ -13,6 +13,7 @@ import { petAfterHit } from '../combat/formulas/petAfterHit';
 import type { PetPart } from '../combat/rules/petSecondary';
 import { techniqueHits } from '../combat/rules/petHits';
 import { conditionalTechniqueText } from '../combat/rules/petProgram';
+import { petReportText, type PetReport } from '../combat/engine/petReport';
 import { passiveHeal, passiveHealText, petRecoveryText, type RecoveryRecipient } from '../combat/formulas/petRecovery';
 import { attrIcon, MARK_ICON } from '../logic/icons';
 import { petSkillText } from '../logic/petBuild';
@@ -39,6 +40,7 @@ interface Props {
   battle?: { broken?: boolean; breakable?: boolean };
   buffs: TeamBuff[];
   openingParts?: readonly PetPart[];
+  report?: PetReport;
   recipients: RecoveryRecipient[];
   delta: number | null;
   onPet: (id: string) => void;
@@ -50,7 +52,7 @@ const fmtAxisValue = (id: string, value: number) =>
     ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
     : Math.round(value).toLocaleString("zh-CN");
 
-export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, recipients, delta, onPet, onBuild }: Props) {
+export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, report, recipients, delta, onPet, onBuild }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
@@ -91,6 +93,8 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
 
   const traitStatus = (t: { id: string; title: string; body: string }) => {
     if (buffs.some(b => b.id === t.id)) return '对主控生效';
+    if (t.id === '5101604') return '概率附伤';
+    if (report?.resource.effects.some(e => e.id === t.id)) return '状态与资源';
     const unmet = unmetCondition(t.body, petLayers);
     if (unmet) return `未计入 · ${unmet.label}`;
     if (!TEAM_SCOPE.test(t.body)) return '自身效果';
@@ -225,7 +229,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             <CombatItem
               key={s.id}
               title={s.title}
-              text={petSkillText(s) + petRecoveryText(s.id, panel.total, selected) + petStateText(s, battle?.breakable) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'])}
+              text={petSkillText(s) + petRecoveryText(s.id, panel.total, selected) + petStateText(s, battle?.breakable) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1']) + petReportText(report)}
               tags={<>
                 {s.category && <span className="combat-label">{s.category}</span>}
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}

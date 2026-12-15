@@ -4,6 +4,7 @@ import { echoReport } from './engine/echo';
 import { targetStagger } from './engine/targetStagger';
 import { shieldReport } from './engine/shields';
 import { partyPanels } from './engine/partyPanels';
+import { petReports } from './engine/petReport';
 import { healingReport } from './engine/healing';
 import { mainSkillProgram } from './rules/mainSkills';
 import { openingBonuses } from './rules/petOpening';
@@ -85,6 +86,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
     }
     const panels = partyPanels(input, members, best.stats);
     return { ...best, energy: energyReport(input, members, best.ctx.support, best.axisResult),
+      petReports: petReports(input, members, best.ctx.support, best.axisResult.rows, targetFor('无')),
       echo: echoReport(input, panels, best.ctx.support, best.axisResult),
       stagger: targetStagger(input, members, best.ctx.support, best.axisResult, battle.breakable),
       shields: shieldReport(panels, best.ctx.support, best.axisResult),

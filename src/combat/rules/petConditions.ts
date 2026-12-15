@@ -1,0 +1,96 @@
+import type { PetCastFacts } from './petProgram';
+import type { TargetProfile } from '../../logic/damage';
+import type { FactorDef } from '../../logic/petBuild';
+import type { PetSkillData } from '../../logic/team';
+
+export interface PetCondition {
+  attributes?: Record<string, number>;
+  allElement?: number;
+  energy?: number;
+  energyPercent?: number;
+  speed?: number;
+  cooldown?: number;
+  cleanse?: number;
+  immune?: string[];
+  reduceTaken?: Record<string, number>;
+  healthCost?: number;
+  refresh?: boolean;
+  skillDamage?: number;
+  extraShots?: number;
+  post?: Record<string, number>;
+  debuff?: 'defense' | 'attack' | 'vulnerability';
+}
+
+type Condition = (state: PetCastFacts, elapsed: number, target?: TargetProfile) => PetCondition | undefined;
+const fixed = (effect: PetCondition): Condition => () => effect;
+const shots = (per: number): Condition => (_, seconds) => ({ extraShots: Math.min(2, Math.floor(seconds / 20)) * per });
+const low = (hp?: number) => hp !== undefined && hp >= 0 && hp < 50;
+const weak = (amount: number): Condition => ({ hpPercent }) => low(hpPercent) ? { attributes: { 23: amount } } : undefined;
+const surge = (amount: number): Condition => (_, s) => s >= 10 && s % 10 < 5 ? { attributes: { 1001: amount, 1003: amount } } : undefined;
+const recharge = (amount: number): Condition => (_, s) => ({ energy: Math.floor(s / 20) * amount });
+const spells: Record<string, Condition> = {
+  '5101105': fixed({ reduceTaken: { 火: -6, 雷: -6, 其他: 20 } }),
+  '5101109': f => (f.hpPercent ?? 0) > 80 ? { reduceTaken: { 全部: 60 } } : undefined,
+  '5101404': (_, s) => ({ cleanse: Math.floor(s / 20) }),
+  '5101401': (_, s) => {
+    const bp = Math.min(40, Math.floor(s)) * 60;
+    return bp ? { attributes: { 1001: bp, 1003: bp } } : undefined;
+  },
+  '5101502': f => ({ energy: f.marksGained ?? 0 }),
+  '5101602': fixed({ immune: ['裂伤', '中毒'] }),
+  '5101314': f => f.tookDot ? { attributes: { 1001: 1000 } } : undefined,
+  '5101213': fixed({ skillDamage: 80 }),
+  '5101304': f => f.normalCasts ? { post: { 1229: Math.min(f.normalCasts, 10) * 130 } } : undefined,
+  '5101111': fixed({ immune: ['控制'] }),
+  '5101103': fixed({ reduceTaken: { 全属性: 7 } }),
+  '5101219': fixed({ post: { 1001: 2000 } }),
+  '520168': (_, s) => s >= 20 ? { attributes: { 7: s >= 40 ? 1000 : 500 } } : undefined,
+  '520180': shots(3), '520173': shots(6), '520181': shots(6),
+  '531035': f => f.hpPercent === 100 ? { attributes: { 7: -170 } } : undefined,
+  '531067': fixed({ post: { 1001: -150 } }), '531068': fixed({ post: { 21: -250 } }), '531069': fixed({ post: { 7: -170 } }),
+  '531096': f => f.defeatedEnemy ? { allElement: -2.5 } : undefined,
+  '532062': surge(500), '532063': surge(750), '532064': surge(1000),
+  '532068': f => ({ energyPercent: (f.normalCasts ?? 0) * 0.6 }),
+  '532069': f => ({ energyPercent: (f.normalCasts ?? 0) * 0.9 }),
+  '532070': f => ({ energyPercent: (f.normalCasts ?? 0) * 1.2 }),
+  '532077': recharge(4), '532078': recharge(6), '532079': recharge(8),
+  '532095': weak(2000), '532096': weak(3000), '532097': weak(4000),
+  '533040': fixed({ cooldown: 8.4 }), '533041': fixed({ cooldown: 12.6 }), '533042': fixed({ cooldown: 16.8 }),
+  '533801': f => f.hpPercent === 100 ? { attributes: { 3: -75 }, allElement: 40 } : undefined,
+  '533802': (f, s) => s >= 10 && f.randomDebuff ? { debuff: f.randomDebuff } : undefined,
+  '533804': (_, __, target) => target?.enemyCategory === 'Boss' ? { attributes: { 222: 5200 } } : undefined,
+  '533805': fixed({ cooldown: 10 }), '533807': fixed({ reduceTaken: { 全属性: 5.5 } }),
+  '533809': fixed({ cooldown: 10, speed: 11 }), '533810': fixed({ refresh: true }),
+  '533812': fixed({ healthCost: 4 }), '533814': fixed({ attributes: { 222: 25000 } }),
+  '533816': fixed({ cooldown: 10 }), '533823': fixed({ cooldown: 21 }),
+  '536001': fixed({ speed: 19 }), '536028': f => low(f.hpPercent) ? { attributes: { 1001: 2850 } } : undefined,
+  '50074702': f => (f.hpPercent ?? 0) > 80 ? { attributes: { 7: 250 } } : undefined,
+};
+
+export const petConditionIds = new Set(Object.keys(spells));
+export function petCondition(id: string, state: PetCastFacts = {}, target?: TargetProfile) {
+  return spells[id]?.(state, Math.max(0, state.elapsed ?? 0), target);
+}
+
+/** 普通技能和特技分账。效率按间隔除以 1 + 效率估算，刷新不授权额外特技。 */
+export function petResources(pet: PetSkillData, traits: readonly { id: string }[], factors: readonly FactorDef[],
+  facts: PetCastFacts = {}, teamCooldown = false, target?: TargetProfile) {
+  let efficiency = teamCooldown ? 10 : 0, speed = 0, energy = 0, energyPercent = 0, healthCost = 0, refresh = false;
+  const effects: { id: string; effect: PetCondition }[] = [];
+  for (const f of factors) if (f.static) speed += (f.attributes['105'] ?? 0) / 100;
+  for (const source of [...traits, ...factors]) {
+    const effect = petCondition(source.id, facts, target);
+    if (source.id === '5101302') speed += 12;
+    if (!effect) continue;
+    effects.push({ id: source.id, effect });
+    if (source.id !== '533805' || !teamCooldown) efficiency += effect.cooldown ?? 0;
+    speed += effect.speed ?? 0;
+    energy += effect.energy ?? 0;
+    energyPercent += effect.energyPercent ?? 0;
+    healthCost += effect.healthCost ?? 0;
+    if (effect.refresh) refresh = true;
+  }
+  const skills = pet.skills.flatMap(skill => skill.category === '技能' && skill.cooldown
+    ? [{ id: skill.id, title: skill.title, base: skill.cooldown, seconds: Math.round(skill.cooldown * 10000 / (100 + efficiency)) / 100 }] : []);
+  return { efficiency, speed, energy, energyPercent, healthCost, refresh, skills, effects };
+}

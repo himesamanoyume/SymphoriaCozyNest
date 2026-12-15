@@ -2,6 +2,8 @@ import evidence from '../../data/hit-windows.json';
 import { basisValue, computeHeal } from '../../logic/damage';
 import type { FactorDef } from '../../logic/petBuild';
 import type { DamageBasis } from '../../logic/skills';
+import { petCondition } from '../rules/petConditions';
+import type { PetCastFacts } from '../rules/petProgram';
 
 interface Recovery {
   el: number;
@@ -56,12 +58,13 @@ export function passiveHealText(result: ReturnType<typeof passiveHeal>) {
   return `\n${when}${result.once ? '，每场至多一次' : ''}，理论治疗：${amounts}。未计受疗加成与溢出，不计入伤害。`;
 }
 
-const techniqueBonus = (factors: readonly FactorDef[]) => factors.reduce((sum, f) => sum + (gentle[f.id] ?? patient[f.id] ?? 0), permanent(factors));
+const techniqueBonus = (factors: readonly FactorDef[], facts?: PetCastFacts) => factors.reduce((sum, f) =>
+  sum + (gentle[f.id] ?? patient[f.id] ?? petCondition(f.id, facts)?.attributes?.['23'] ?? 0), permanent(factors));
 
 /** 不推测拾取者、受击次数与接触时点。成熟前后是同一粒麦种的两种结果，不能合计。 */
-export function conditionalRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[]) {
+export function conditionalRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[], facts?: PetCastFacts) {
   const effects = conditional[skill] ?? [];
-  const totals = { ...panel, '23': techniqueBonus(factors) };
+  const totals = { ...panel, '23': techniqueBonus(factors, facts) };
   return effects.map(effect => {
     const unit = computeHeal({ key: `${skill}:${effect.el ?? 'text'}`, label: effect.trigger, sourceText: '', basis: 'MAXHP', ratio: effect.ratio }, totals);
     return { ...effect, unit, total: unit * effect.ticks };
@@ -69,9 +72,9 @@ export function conditionalRecovery(skill: string, panel: Readonly<Record<string
 }
 
 /** 单个受益者的理论量，不是有效治疗或当前盾值。奇波不是携带者，不冒充角色的治疗或在场事件。 */
-export function petRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[]) {
+export function petRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[], facts?: PetCastFacts) {
   const effects = tracks[skill] ?? [];
-  const bonus = techniqueBonus(factors);
+  const bonus = techniqueBonus(factors, facts);
   // 进战鲁莽仅作用于轴首防御力，不降低永久面板；常驻鲁莽已在 computePetPanel 计入。
   const totals = { ...panel, '23': bonus, '3': (panel['3'] ?? 0) - (factors.some(f => f.id === '531053') ? 45 : 0) };
   return effects.map(effect => {
@@ -86,19 +89,19 @@ interface SelfHeal { el: number; basis: string; formula: number; ratio: number; 
 const selfTracks: Readonly<Record<string, SelfHeal>> = evidence.selfRecovery;
 
 /** 只估算奇波本人的理论回复。自疗帧不代表额外攻击，也不触发角色施放治疗的装备。 */
-export function selfRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[]) {
+export function selfRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[], facts?: PetCastFacts) {
   const effect = selfTracks[skill];
   if (!effect) return;
   const unit = computeHeal({ key: `${skill}:${effect.el}`, label: '奇波自疗', sourceText: '',
-    basis: effect.basis as DamageBasis, ratio: effect.ratio }, { ...panel, 23: techniqueBonus(factors) });
+    basis: effect.basis as DamageBasis, ratio: effect.ratio }, { ...panel, 23: techniqueBonus(factors, facts) });
   return { ...effect, unit, total: unit * effect.ticks };
 }
 
-export function petRecoveryText(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[]) {
-  const rows = petRecovery(skill, panel, factors);
-  const self = selfRecovery(skill, panel, factors);
+export function petRecoveryText(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[], facts?: PetCastFacts) {
+  const rows = petRecovery(skill, panel, factors, facts);
+  const self = selfRecovery(skill, panel, factors, facts);
   if (!rows.length && !self) {
-    const options = conditionalRecovery(skill, panel, factors);
+    const options = conditionalRecovery(skill, panel, factors, facts);
     if (!options.length) return '';
     const choices = options.map(r => {
       const times = r.ticks > 1 ? ` × ${r.estimate ? '至多' : ''}${r.ticks}次` : '';

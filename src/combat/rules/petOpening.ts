@@ -9,6 +9,7 @@ import type { TeamBuff } from '../../logic/team';
 import { MARK_CAP } from './marks';
 import type { PriorSupply } from './petFactors';
 import type { PetCastFacts } from './petProgram';
+import { petCondition } from './petConditions';
 
 /** 只从先行动的队友奇波读取。共享印记按实际到账枚数估算；概率钢尾不能保证目标已有裂伤。 */
 export interface PriorTechnique { id: string; label: string; attributes: Record<string, number> }
@@ -123,9 +124,12 @@ export function openingBranches(panel: Panel, base: Panel, sources: readonly { i
   for (const { id } of sources) {
     const rule = conditional[id];
     const attrs = ownTraits[id] ?? ownFactors[id] ?? (rule?.when(target) ? rule.attributes : undefined);
+    const state = opening.facts && petCondition(id, opening.facts, target);
     if (attrs) addPetAttributes(panel, base, attrs);
+    if (state?.attributes) addPetAttributes(panel, base, state.attributes);
     if (elements[id]) allElement += elements[id];
-    if (attrs || elements[id]) applied.push(id);
+    if (state?.allElement) allElement += state.allElement;
+    if (attrs || elements[id] || state?.attributes || state?.allElement || state?.extraShots) applied.push(id);
   }
   let branches = [{ panel, probability: 1, applied }];
   for (const { id } of sources) {

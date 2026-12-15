@@ -93,7 +93,10 @@ it('烬灭只按六枚星光弹逐击减防，末发璀璨光弹享受但不再�
 });
 
 it('黑暗星云只有漩涡赋予一层，先前十枚飞弹不能预付，暗属性友方攻击与敌方易伤分开', () => {
-  const parts = evaluate('500220').parts;
+  const result = evaluate('500220');
+  const parts = result.parts.filter(p => !p.component.secondary);
+  expect(result.parts.filter(p => p.component.secondary).map(p => [p.component.name, p.outcomes[0].probability, p.component.hits]))
+    .toEqual([['中毒', 0.05, 30], ['裂伤', 0.05, 30]]);
   expect(parts.reduce((n, p) => n + p.component.hits, 0)).toBe(12);
   expect(parts.slice(0, -1).every(p => p.outcomes[0].result.breakdown.other === 1)).toBe(true);
   expect(parts.at(-1)!.outcomes[0].result.breakdown.other).toBeCloseTo(1.016);

@@ -38,6 +38,7 @@ import { timedTransfers } from '../combat/engine/transfers';
 import { echoReport, type EchoReport } from '../combat/engine/echo';
 import { targetStagger, type TargetStagger } from '../combat/engine/targetStagger';
 import { partyPanels } from '../combat/engine/partyPanels';
+import { petReports } from '../combat/engine/petReport';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { inheritedWill } from '../combat/rules/will';
 import { inheritedCombo } from '../combat/rules/maple';
@@ -920,6 +921,7 @@ export interface TeamSolveOutput {
   echo?: EchoReport;
   /** 敌方架势被破坏效率只记录来源，不反推破坏时点或伤害。 */
   stagger?: TargetStagger[];
+  petReports?: ReturnType<typeof petReports>;
   /** 单段期望或综合比较分；综合分不等于 DPS。 */
   score: number;
   heroScore: number;
@@ -1759,6 +1761,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     energy: ledger && energyReport(input, winner, final.support, ledger),
     echo: ledger && echoReport(input, partyPanels(input, winner, final.stats), final.support, ledger),
     stagger: ledger && targetStagger(input, winner, final.support, ledger, battleState.breakable),
+    petReports: ledger && petReports(input, winner, final.support, ledger.rows, target),
     score: final.score,
     heroScore: final.heroScore,
     petScore: final.petScore,

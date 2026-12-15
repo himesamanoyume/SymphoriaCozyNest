@@ -3,6 +3,9 @@ import type { PetSkill } from '../../logic/team';
 import { petSkillText } from '../../logic/petBuild';
 import { petProgram, type PetCastFacts } from './petProgram';
 import evidence from '../../data/hit-windows.json';
+import { petCondition } from './petConditions';
+
+const starTrait: Record<string, string> = { '50011701': '520180', '50011801': '520173', '50075301': '520181' };
 
 interface TechniqueTrack {
   level: number;
@@ -29,12 +32,16 @@ export function techniqueParts(skill?: PetSkill, facts?: PetCastFacts): DamageCo
       nativeSkillId: skill.id, nativeElementId: el, hitEvidence: track.evidence === 'windows' ? 'windows' : 'contacts' };
   }) : program.parts.map(({ line, ...part }, i) => make(part, String(i), lines[line] ?? ''));
   if (!facts) return parts;
+  const star = starTrait[skill.id];
+  const shots = star && petCondition(star, facts)?.extraShots;
+  if (shots && parts[0]) parts[0] = { ...parts[0], hits: parts[0].hits + shots,
+    sourceText: `${parts[0].sourceText} · 星光在施放前增加${shots}枚星光弹，不增加末发。` };
   const extra = (key: string, ratio: number, hits: number, note: string) => make({ basis: 'ATK', element: '火', hits, ratio }, key, note);
   if (program.hot && (facts.elapsed ?? 0) >= 40 && parts.length) {
     const last = parts.length - 1;
     parts[last] = { ...parts[last], element: '火', ratio: program.hot, sourceText: '高热：末段撞击替换为火伤。' };
   }
-  const count = (n?: number) => n && Number.isSafeInteger(n) && n > 0 ? n : 0;
+  const count = (n?: number) => n && Number.isSafeInteger(n) && n > 0 && n <= 10000 ? n : 0;
   if (program.rolling && count(facts.rollingContacts)) parts.unshift(extra('roll', program.rolling.ratio,
     count(facts.rollingContacts), `滚动冲锋，按每${program.rolling.interval}秒一次接触。`));
   if (program.counter && count(facts.shieldContacts)) parts.push(extra('counter', program.counter,
@@ -54,8 +61,8 @@ export function contactLayers(id: string, contacts: number, segments: readonly D
   if (id === '50022001') return segments.length > 1 && contacts > segments[0].hits ? 1 : 0;
   return contacts;
 }
-export function techniqueHits(skill?: PetSkill, sourceId?: string) {
-  const parts = techniqueParts(skill);
+export function techniqueHits(skill?: PetSkill, sourceId?: string, facts?: PetCastFacts) {
+  const parts = techniqueParts(skill, facts);
   const contacts = parts.reduce((sum, part) => sum + part.hits, 0);
   return sourceId ? contactLayers(sourceId, contacts, parts) : contacts;
 }

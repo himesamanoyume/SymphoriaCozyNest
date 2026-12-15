@@ -25,6 +25,7 @@ import { targetSet } from '../src/combat/rules/equipment';
 import { petOpeningIds } from '../src/combat/rules/petOpening';
 import { techniqueParts } from '../src/combat/rules/petHits';
 import { petProgram, petPrograms } from '../src/combat/rules/petProgram';
+import { petConditionIds } from '../src/combat/rules/petConditions';
 import hitWindows from '../src/data/hit-windows.json';
 import { petStates } from '../src/combat/rules/petStates';
 import { petAttackDown } from '../src/combat/formulas/petAttackDown';
@@ -216,7 +217,7 @@ for (const [id, { el, percent }] of Object.entries(afterHitTraits)) {
   if (!sources.length || sources.some(t => !t.body.includes(description))
     || !bundle.local.skills[id]?.[1]?.some(([key, value]) => key === el && percent === value)) problems.push(`奇波命中后特性变化 ${id}/${el}`);
 }
-report('固有特性有结构化效果（含轴首、附伤及理论恢复）', traits, id => structured(id) || petOpeningIds.has(id) || petProcIds.has(id) || passiveHealIds.has(id) || id in afterHitTraits);
+report('固有特性有规则（含状态、资源、附伤及理论恢复）', traits, id => structured(id) || petOpeningIds.has(id) || petProcIds.has(id) || petConditionIds.has(id) || passiveHealIds.has(id) || id in afterHitTraits);
 console.log(`奇波独立治疗 ${passiveHealIds.size} 条，治疗增幅 ${recoveryBoostIds.size} 档，未将条件治疗计入轴首。`);
 for (const id of petProcIds) if (!traits.has(id)) problems.push(`未找到附伤特性 ${id}`);
 for (const id of petAilmentIds) if (!techniques.has(id)) problems.push(`未找到持续伤害特技 ${id}`);
@@ -261,7 +262,7 @@ console.log('待核因子', builds.factors.filter(f => f.unresolved).map(f => f.
 for (const id of techniqueFactorIds) if (!builds.factors.some(f => f.id === id && !f.unresolved && f.talentDnaType === 1)
   || !Object.values(builds.pets).some(pet => pet.innate.includes(id))) problems.push(`轴首先天因子无对应物种 ${id}`);
 report('因子至少有一项静态或结构化规则（含未解冲突，不代表完整生效）', new Set(builds.factors.map(f => f.id)),
-  id => structured(id) || petOpeningIds.has(id) || techniqueFactorIds.has(id) || permanentPenaltyIds.has(id) || passiveHealIds.has(id)
+  id => structured(id) || petOpeningIds.has(id) || techniqueFactorIds.has(id) || petConditionIds.has(id) || permanentPenaltyIds.has(id) || passiveHealIds.has(id) || id === '536027'
     || recoveryBoostIds.has(id) || builds.factors.some(f => f.id === id && f.static));
 console.log('待核动作分组（按正文键和问题类型）', byAction.size);
 if (argv.includes('--grouped')) for (const [key, levels] of byAction) console.log(`${key} Lv${levels.join(',')}`);

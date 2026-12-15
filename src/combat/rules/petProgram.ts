@@ -29,6 +29,10 @@ export interface PetCastFacts {
   hpPercent?: number;
   elapsed?: number;
   tookDot?: boolean;
+  marksGained?: number;
+  normalCasts?: number;
+  defeatedEnemy?: boolean;
+  randomDebuff?: 'defense' | 'attack' | 'vulnerability';
   shieldContacts?: number;
   rollingContacts?: number;
   fateReady?: boolean;

@@ -2,6 +2,7 @@ import type { DamageComponent } from './skills';
 import { computePetPanel, defaultPetBuild, selectedFactors, type PetBuild, type PetBuildData } from './petBuild';
 import { petTechniques, type PetSkillData } from './team';
 import { petProgram } from '../combat/rules/petProgram';
+import { petCondition } from '../combat/rules/petConditions';
 import { computeDamage, mergeTeamMods, type TargetProfile, type TeamMods } from './damage';
 import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { petMarkDamage } from '../combat/rules/petPayment';
@@ -56,6 +57,8 @@ export function evaluatePetTechnique(
   const source = petSkillEffects.get(skill.id) ?? petExtraEffects.get(skill.id);
   // 命中后才叠加的特技效果不能在施放时预付第一层。
   const own = source && !petContactRules.has(skill.id) ? resolvedAttributes(source, context) : {};
+  const conditional = petCondition(skill.id, opening.facts);
+  if (conditional?.attributes) Object.assign(own, conditional.attributes);
   const state = petStates[skill.id];
   const strength = state?.attribute === 'overloadStrength' ? state.percent * 100 : 0;
   const timing = opening.strengthTiming ?? state?.trigger;
@@ -70,9 +73,15 @@ export function evaluatePetTechnique(
   const sources = [...traits, ...panel.factors];
   const labels = new Map(sources.map(s => [s.id, 'title' in s ? s.title : s.name]));
   const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
+  const prank = opening.facts?.randomDebuff && panel.factors.some(f => f.id === '533802')
+    ? petCondition('533802', opening.facts)?.debuff : undefined;
+  const targetAtCast = (element: string) => {
+    const target = targetFor(element);
+    return prank === 'defense' ? { ...target, defense: Math.max(0, target.defense - 480) } : target;
+  };
   // 先行队友的易伤与减防已经存在。主控奇波自身的同组效果之后只能补足差额，不能再加一份。
   const priorDebuffs = opening.debuffs ?? [];
-  let initial: TeamMods = { allElement };
+  let initial: TeamMods = prank === 'vulnerability' ? { allElement, vulnerability: 10 } : { allElement };
   for (const effect of priorDebuffs) initial = mergeTeamMods(initial, { vulnerability: effect.vulnerability?.all,
     vulnerabilityElement: effect.vulnerability?.elements, defenseReduction: effect.defenseReduction });
   function onContact(effect: EffectSource, layers: number): TeamMods {
@@ -88,6 +97,7 @@ export function evaluatePetTechnique(
     ...b.applied.map(id => labels.get(id) ?? id), ...(Object.keys(own).length ? [skill.title] : []),
     ...(prior ? [prior.label] : []), ...(factor?.opening ? [factor.name] : []),
     ...(payment?.criticalBonus ? [`消耗木印记，暴击伤害+${payment.criticalBonus / 100}%`] : []),
+    ...(prank ? [`捣蛋鬼 · ${prank === 'defense' ? '目标防御降低480' : prank === 'attack' ? '目标攻击降低260' : '全属性易伤10%'}`] : []),
   ]);
   const triggers = [...traits, ...panel.factors, skill].map(s => s.id).filter(id => petContactRules.has(id))
     .map(id => petExtraEffects.get(id) ?? petSkillEffects.get(id)).filter((e): e is EffectSource => !!e);
@@ -95,7 +105,13 @@ export function evaluatePetTechnique(
   const times = 1; // 轴首仅施放一次；多枚、连段与周期已经在施放记录中展开。
   let contacts = 0;
   for (const [index, segment] of segments.entries()) {
-    const target = targetFor(segment.element);
+    const target = targetAtCast(segment.element);
+    if ((skill.id === '50013001' || skill.id === '50013101') && index === 1) {
+      for (const [i, branch] of branches.entries()) {
+        addPetAttributes(branch.panel, panel.base, { 8: 450 });
+        branchLabels[i] = [...branchLabels[i], '首次攻击组后暴击伤害提高4.5%'];
+      }
+    }
     // 疾风圣羽先发射再引爆，只有第二段享受本次特技的暴击率。
     if (skill.id === '50005601' && index === 1) for (const branch of branches) {
       addPetAttributes(branch.panel, panel.base, { 7: 500 });
@@ -147,7 +163,7 @@ export function evaluatePetTechnique(
     addPetAttributes(branch.panel, panel.base, { 1001: finalAttack });
     branchLabels[i] = [...branchLabels[i], `${factor.name} · 攻击力+${finalAttack / 100}%`];
   }
-  const secondary = secondaryParts(skill.id, traits, parts, branches, panel.level, targetFor, after, times);
+  const secondary = secondaryParts(skill.id, traits, parts, branches, panel.level, targetAtCast, after, times);
   const execute = petProgram(skill)?.execute, lost = opening.facts?.targetLostHp ?? 0;
   if (execute && Number.isFinite(lost) && lost > 0) {
     // 收割只读取本次命中前已损生命，不把队友总伤、目标数量或事后伤害当成可用生命差。
@@ -158,7 +174,7 @@ export function evaluatePetTechnique(
       const ratio = Math.min(cap, lost * execute.percent / branch.panel['1']);
       const component: DamageComponent = { ...last, key: `${skill.id}:execute`, name: '收割 · 已损生命', label: '收割',
         hits: 1, ratio, secondary: true, sourceText: `已损生命 ${lost} × ${execute.percent}%，按攻击力 ${Number(cap.toFixed(3))}% 封顶。` };
-      return [{ probability: branch.probability, labels: branchLabels[i], result: computeDamage(component, branch.panel, panel.level, targetFor(last.element), after) }];
+      return [{ probability: branch.probability, labels: branchLabels[i], result: computeDamage(component, branch.panel, panel.level, targetAtCast(last.element), after) }];
     });
     if (outcomes.length) parts.push({ component: outcomes[0].result.component, outcomes,
       damage: Math.round(outcomes.reduce((n, b) => n + b.result.expected * b.probability, 0)), note: outcomes[0].result.component.sourceText });
@@ -170,7 +186,7 @@ export function evaluatePetTechnique(
     branchLabels[i] = [...branchLabels[i], `${skill.title} · 按超限前获得增幅对照`];
   }
   if (payment) for (const component of petMarkDamage(payment)) {
-    const target = targetFor(component.element);
+    const target = targetAtCast(component.element);
     const overloadDamage = component.type === 'overload' && factor?.overload(target);
     const mods = overloadDamage ? mergeTeamMods(after, { overloadDamage }) : after;
     const outcomes = branches.map((branch, i) => ({ probability: branch.probability,

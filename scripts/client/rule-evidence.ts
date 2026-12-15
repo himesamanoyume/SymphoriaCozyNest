@@ -244,7 +244,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       ? record('推导', '含静态定弦属性，非逐句实测') : record('待确认', '非静态定弦，需结合元素覆盖或专属事件');
     if (kind === 'entry' || kind === 'set') {
       if (owners[0] === 'unlinked') return record('明确不适用', '未被装备或灵子引用');
-      if (id === '1901100') return record('待确认', '缺少实际秒数');
+      if (id === '1901100') return record('操作假设', '按行前间隔累计完整秒数，上限五层，未提供时间不预付', ['axisClock', 'compileTimeline']);
       if (id === '1900400') return record('操作假设', '按重击直接命中前至少两雷结算，寒悠悠两段、芃芃派生、星临者派生和米蒂三箭分别按全中估算；不计引爆和闪电球', ['supportHeavyHits', 'prepareSupportGear']);
       if (id === '1901060') return record('待确认', '需要携带者本人破坏目标架势；已破架势状态或架势效率不证明归属', ['break', 'broken']);
       if (id === '1901070') return record('操作假设', '库存首次跌破3枚后连续不足8秒才失效，重新达标取消倒计时；无时间戳按未到期', ['expireAfter']);
@@ -277,9 +277,12 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       return record('操作假设', '队友奇波先放，仅使用先前特技实际提供的印记或确定施加的持续伤害，不从本次攻击倒推', ['priorTechnique']);
     }
     if (kind === 'trait' && ['520180', '520173', '520181'].includes(id)) return record('明确不适用', '轴首尚未经过20秒，不发放额外星光弹或消耗未来层数');
-    if (kind === 'trait' && ['5101404', '5101401', '520168'].includes(id)) return record('待确认', '没有经过对应秒数的证据，不预付定时效果');
+    if (kind === 'trait' && ['5101404', '5101401', '520168'].includes(id)) return record('操作假设', '按奇波状态中的已过时间处理清除、属性或形态，不预付未来秒数', ['petCondition']);
+    if (kind === 'trait' && ['5101105', '5101109', '5101502', '5101602', '5101314'].includes(id)) {
+      return record('操作假设', '读取奇波自身条件和全队实际到账，减伤、免疫、能量不折算伤害', ['petCondition', 'petReports']);
+    }
     if (kind === 'trait' && id === '5101213') return record('明确不适用', '奇波技能与奇波特技是两个技能分类；不把普通技能增伤加到轴首特技');
-    if (kind === 'trait' && id === '5101604') return record('待确认', '施放后20%触发，但四种异常各自概率未知，不按等概率分摊');
+    if (kind === 'trait' && id === '5101604') return record('操作假设', '整次特技20%概率，四种异常暂按等权互斥；中毒和裂伤各按5%完整周期估算', ['secondaryParts']);
     if ((kind === 'trait' && id === '5101402' || kind === 'factor' && ['532092', '532093', '532094', '536012'].includes(id))
       && clause.includes('受治疗效果提高')) {
       return record('操作假设', '按受益者的受疗加成24计入角色与装备治疗，同组取最高，治疗加成23另乘，乘区及取整未实测', ['healingReport', `hero-damage-local:${id}:1`]);
@@ -352,7 +355,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (clause.includes('敌方接触护盾时')) return record('待确认', '砸地按正文合计，尚无目标接触护盾的事件，不预付反击爆炸');
       if (id === '50075503') return record('操作假设', '形态0四条同帧独立光柱行为，按全部接触并依次结算，首击不享受后续攻击力增幅', ['500755007', 'contactLayers']);
       if (id === '50075301' && /烬灭|降低1.6%/.test(clause)) return record('操作假设', '六枚星光弹逐击叠减防，末发只受益', ['contactLayers']);
-      if (id === '50022001' && /黑暗星云/.test(clause)) return record('操作假设', '漩涡合计按一次命中，之后爆炸受益，不计随机异常', ['contactLayers']);
+      if (id === '50022001' && /黑暗星云/.test(clause)) return record('操作假设', '漩涡合计按一次命中，之后爆炸受益，随机异常独立按施放处理', ['contactLayers', 'secondaryParts']);
       if (petAilmentIds.has(id) && /裂伤|中毒/.test(clause)) return record('操作假设', '特技直接赋予一次，按完整30跳估算', [id]);
       const parts = techniqueParts(pet).filter(p => p.sourceText.includes(clause));
       if (parts.length && parts.every(p => p.nativeElementId)) return record('操作假设', '原生形态窗口与各级客户端参数吻合，按全中估算', parts.map(p => String(p.nativeElementId)));
