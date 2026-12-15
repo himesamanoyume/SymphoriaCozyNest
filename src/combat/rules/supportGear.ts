@@ -7,6 +7,7 @@ import { compileAxisEffects, type AxisSource, type Bonus, type EffectProgram } f
 import type { PlannedCast } from '../../logic/team';
 import { partyTimedIds } from './gear';
 import { transferReactions } from './transferWindows';
+import { preparationClock } from './supportFacts';
 
 // 常规效果的支援资格从条款生成；仅特殊状态机和全队盾单列。
 export const supportGearIds = new Set([...partyTimedIds, '19998209', '19998211', '1900190', '1900780', '1901090']);
@@ -90,6 +91,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     const program = compile(gear.filter(s => s !== heat));
     if (!program.triggers.length) continue;
     const battle = createBattle(program.triggers);
+    const times = gear.some(s => s.id === '1900320' || s.id === '1900420') ? preparationClock(steps, member) : undefined;
     // 规则在携带者的局部视角下运行，main 指该携带者；仅导出全队或受治疗者的部分。
     const actor = 'main';
     for (const shield of shields ?? []) if (shield.active === member) {
@@ -114,9 +116,12 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         : !step.extension && sequence.find(c => c.id === step.skill && c.charge === step.charge);
       if (!action) continue;
       const skill = step.skill;
+      const time = times?.get(step);
+      if (step.guard && time !== undefined) battle.dispatch({ actor, cast: ++cast, kind: 'cast',
+        action: step.guard, skill: `${skill.slice(0, 6)}22`, time: 0 });
       const target = action.kind === '星携技' ? carryPhase(action.text) : undefined;
       for (let i = 0; i < action.times; i++) {
-        const event = { actor, cast: ++cast, skill, action: action.kind, inventory: step.before };
+        const event = { actor, cast: ++cast, skill, action: action.kind, inventory: step.before, time };
         const events = battle.dispatch({ ...event, kind: 'cast', target });
         if (target && events.some(e => e.kind === 'shield' && e.skill === '1900780')) {
           const index = steps.indexOf(step), next = steps[index + 1]?.member ?? 'main';
@@ -144,7 +149,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         if (skill === '10101422' || skill === '10101413') battle.dispatch({ ...event, kind: 'hit',
           damageType: 'normal', element: skill === '10101422' ? '冰' : '暗' });
       }
-      const event = { actor, cast, skill, action: action.kind };
+      const event = { actor, cast, skill, action: action.kind, time };
       for (const [element, count] of Object.entries(step.gained)) battle.dispatch({ ...event, kind: 'gain', element, count });
       for (const { element, count } of step.paid) {
         battle.dispatch({ ...event, kind: 'spend', element, count });

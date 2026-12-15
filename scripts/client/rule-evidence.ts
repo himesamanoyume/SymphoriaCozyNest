@@ -256,7 +256,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '1901060') return record('操作假设', '仅携带者实际命中的 breakAfterHit 触发，预先已破、召唤物和不可破目标不授予', ['break', 'broken', 'compileTimeline']);
       if (id === '1901070') return record('操作假设', '库存首次跌破3枚后连续不足8秒才失效，重新达标取消倒计时；无时间戳按未到期', ['expireAfter']);
       if (id === '1901120') return record('操作假设', '受伤后暂停2秒，再受伤按刷新暂停估算；缺时间戳不预付恢复', ['blockedBy']);
-      if (id === '1900320' || id === '1900420') return record('操作假设', '限定携带者本人前序格挡或获得印记，缺时间戳不预付5秒或6秒内触发', ['previous', 'axisClock']);
+      if (id === '1900320' || id === '1900420') return record('操作假设', '限定携带者本人前序格挡或获得印记，支援按明确记录的相邻间隔，缺时刻不预付5秒或6秒内触发', ['previous', 'axisClock', 'bindSupportTiming', 'preparationClock']);
+      if (id === '1900190') return record('操作假设', '威势按两次普攻施放累计，法兰塔准备期可在追击或星决前先普攻两段，按3秒内实付风后移交攻击力估算', ['mightRoutes', 'prepareSupportGear', 'compileAxisEffects']);
       if (id === '1900110' || id === '1901040' || id === '1901080') return record('操作假设',
         '逐条区分自身与全队受益；全队效果需要实际施放或实付对应元素，按未过期估算', [`${id}:${level}`, 'addTimedRules', 'prepareSupportGear']);
       if (id === '1900780' || id === '1900740') return record('操作假设',

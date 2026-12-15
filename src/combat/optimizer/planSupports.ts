@@ -5,6 +5,8 @@ import { petPhase } from '../engine/petPhase';
 import { petAilmentIds } from '../rules/petSecondary';
 import type { AxisEntry } from '../../logic/axis';
 import { equippedSets } from '../rules/equipment';
+import { bindSupportTiming, mightRoutes } from '../rules/supportFacts';
+import { soulProfessionMatches } from '../../logic/soulessence';
 import { ledgerForPlan, ledgerKey } from '../engine/axisFacts';
 import { inheritedCoffin } from '../rules/supportCoffin';
 import { inheritedWill } from '../rules/will';
@@ -38,16 +40,21 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       if (profession !== (m.heroId === '101008' || m.heroId === '109002' ? '1' : '3')) return;
       return windowEffects(m, equippedSets(catalog.data, m), profession, catalog.soulData);
     });
+    const might = policy.alternate === false ? -1 : team.findIndex((m, i) => {
+      if (i === mainIndex || m.heroId !== '111001' || !m.soul) return false;
+      const item = catalog?.soulData?.items[m.soul.id];
+      return item?.skill?.id === '1900190' && soulProfessionMatches(item, '破坏');
+    });
     const key = team.map((m, i) => {
       const e = effects[i];
-      return `${m.heroId}:${m.grade}:${m.pet}` + (e ? `:${+e.basic}:${+e.spend}` : '');
+      return `${m.heroId}:${m.grade}:${m.pet}` + (i === might ? ':might' : '') + (e ? `:${+e.basic}:${+e.spend}` : '');
     }).join('|');
     const known = cache.get(key);
     if (known) return known;
     const { plans: openingPlans, gains: allies, requests, priorSkills } = petPhase(team, mainIndex, petMap, builds, policy);
     const actors = team.flatMap((member, index) => {
       if (!member.heroId || index === mainIndex) return [];
-      const actorKey = `${index}:${member.heroId}:${member.grade}`;
+      const actorKey = `${index}:${member.heroId}:${member.grade}:${index === might}`;
       const cached = routesByActor.get(actorKey);
       if (cached) return [cached];
       const skills = heroSkills[member.heroId]?.skills ?? [], selected = levels[member.heroId];
@@ -71,7 +78,9 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
         : member.heroId === '101010' ? bondWindows(actions, text, member.grade) : undefined;
       const burst = member.heroId === '103002' && policy.alternate !== false && !!text?.includes('每次强化普攻消耗1发弹药')
         && casts.some(c => c.id === '10300213' && c.text.includes('可派生强化普攻连段'));
-      const variants = { index, routes: windows ? [] : actionRoutes(actions, policy, member.grade, text), windows, burst };
+      const routes = windows ? [] : actionRoutes(actions, policy, member.grade, text);
+      const variants = { index, routes: bindSupportTiming(index === might && text ? mightRoutes(routes) : routes,
+        member.heroId, policy.supportFacts?.[member.heroId]), windows, burst };
       routesByActor.set(actorKey, variants);
       return [variants];
     });

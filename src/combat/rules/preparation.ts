@@ -4,6 +4,7 @@ import type { PlannedCast } from '../../logic/team';
 import { heavyRoutes, isDerivedHeavy } from './derivedHeavy';
 import { inheritedCombo } from './maple';
 import { inheritedCoffin } from './supportCoffin';
+import { mightCast, timingNotes, type SupportFacts } from './supportFacts';
 import { inheritedWill } from './will';
 import type { SupportAction, SupportPlan, SupportStep } from '../optimizer/supportPlan';
 
@@ -20,6 +21,7 @@ export interface PreparationPolicy {
   petSpend?: boolean;
   /** 按物种指定该次特技的前置事实。未提供时使用轴首状态，不从角色开关猜奇波生命。 */
   petFacts?: import('./petFacts').PetFacts;
+  supportFacts?: SupportFacts;
   /** 仅用于比较枫糖连击移交与到期，不影响她在准备阶段的自身动作。 */
   inheritCombo?: boolean;
   /** 仅离线对照：离场星携的全队护盾在交接前还是交接后到账。默认按施放后由接手者在场。 */
@@ -213,6 +215,7 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
     && s.ultimateMarks === undefined && s.skill === base[i].id && s.charge === base[i].charge))) return base;
   return steps.flatMap<PlannedCast>((step, index) => {
     if (step.chase) return []; // 在动作事实与装备中独立计数，不能按同 ID 再次施放本体。
+    if (step.extension === 'mightBasics') return [mightCast()];
     if (step.extension === 'tigerBasics') return [{ id: step.skill, kind: '普攻', title: '忒拉拉 · 普攻至第五段', times: 5,
       text: '第五段命中可消耗1枚火印记，造成1次超限伤害并获得炽腾。', produces: {} }];
     if (step.extension === 'igniteHeavy') return [{ id: step.skill, kind: '重击', title: '忒拉拉 · 炽腾派生重击', times: 1,
@@ -307,6 +310,8 @@ export function preparationNotes(plan: SupportPlan): string[] {
   const steps = plan.steps ?? [];
   for (const [i, step] of steps.entries()) {
     const previous = steps[i - 1];
+    const timing = timingNotes(step, previous);
+    if (timing) notes.push(timing);
     if (step.copy) {
       const label = step.skill === '19900112' ? '星鸣首击' : step.skill === '19900113' ? '星决末击' : '离场';
       notes.push(`星临者${label}：${step.copy === 'confirmed' ? `复制1枚${Object.keys(step.gained)[0]}印记` : step.copy === 'random' ? '库存已满，随机属性不计入保证供给' : '上次到账属性未知，不预付印记'}。`);
@@ -381,6 +386,7 @@ export function preparationNotes(plan: SupportPlan): string[] {
       const gain = fifth?.extension === 'radiantFifth' ? `；第五段命中${fifth.gained.雷 ? '获得1枚雷印记' : '时雷印记已满'}` : '';
       notes.push(`末音${after}派生追击获得璀璨${pay(step)}${follow}${gain}。`);
     }
+    if (step.chase === 1 && previous?.extension === 'mightBasics') notes.push(`法兰塔普攻后接${steps.filter(s => s.member === step.member && s.chase).length}段追击。`);
     if (step.skill === '11100101' && step.chase === 1 && previous?.skill === '11100112') {
       const count = steps.filter(s => s.member === step.member && s.chase).length;
       notes.push(count > 3 ? `法兰塔按一定弦星鸣后20秒内连按两轮估算，第一轮3段，第二轮${count - 3}段追击。`

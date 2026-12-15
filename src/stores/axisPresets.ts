@@ -7,6 +7,7 @@ export interface AxisPreset {
   name: string;
   heroId: string;
   petFacts?: import('../combat/rules/petFacts').PetFacts;
+  supportFacts?: import('../combat/rules/supportFacts').SupportFacts;
   segments: AxisSegmentState[];
   groups: AxisGroup[];
   savedAt: number;
@@ -34,7 +35,8 @@ export function saveAxisPreset(preset: Omit<AxisPreset, "id" | "savedAt">): Axis
     ...preset,
     name,
     ...(preset.petFacts ? { petFacts: Object.fromEntries(Object.entries(preset.petFacts).map(([id, facts]) => [id, { ...facts }])) } : {}),
-    segments: preset.segments.map((segment) => ({ ...segment, consume: { ...segment.consume }, produce: { ...segment.produce } })),
+    ...(preset.supportFacts ? { supportFacts: structuredClone(preset.supportFacts) } : {}),
+    segments: structuredClone(preset.segments),
     groups: preset.groups.map((group) => ({ ...group })),
     id: `${now}-${Math.random().toString(36).slice(2, 8)}`,
     savedAt: now,

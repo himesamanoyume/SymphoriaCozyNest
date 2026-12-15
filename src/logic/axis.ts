@@ -8,6 +8,7 @@ import { validRowFacts, rowFactsText, type RowFacts } from '../combat/engine/row
 import { axisClock } from '../combat/engine/clock';
 import { impactText, supportImpacts, type CoffinSource, type SupportImpact } from '../combat/rules/supportCoffin';
 import { validPetFacts, type PetFacts } from '../combat/rules/petFacts';
+import { validSupportFacts, type SupportFacts } from '../combat/rules/supportFacts';
 import type { StatsResult } from './stats';
 import { extraWood } from '../combat/rules/symphoria';
 import { shieldAmount, type ShieldKind } from '../combat/rules/katalu';
@@ -48,6 +49,7 @@ export interface AxisGroup {
 export const AXIS_GROUP_COLORS = ['#d94f8a', '#c96b9f', '#a06bd9', '#7b7be0', '#4f8fd9', '#4fb8c9', '#4fc9a6', '#e0a34f', '#9a9a9a'];
 export interface AxisShare {
   petFacts?: PetFacts;
+  supportFacts?: SupportFacts;
   version: 1;
   heroId: string;
   heroName?: string;
@@ -65,6 +67,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
   const data = value as Record<string, unknown>;
   if (data.version !== 1 || typeof data.heroId !== 'string' || !data.heroId || !Array.isArray(data.segments)) return null;
   if (data.petFacts !== undefined && !validPetFacts(data.petFacts)) return null;
+  if (data.supportFacts !== undefined && !validSupportFacts(data.supportFacts)) return null;
   const segments: AxisSegmentState[] = [];
   const ids = new Set<string>();
   const validMarks = (marks: Record<string, number>) => Object.entries(marks).every(([key, n]) =>
@@ -110,7 +113,8 @@ export function parseAxisShare(value: unknown): AxisShare | null {
   const skillLevels = isRecordOfNumbers(data.skillLevels)
     ? Object.fromEntries(Object.entries(data.skillLevels).map(([id, level]) => [id, Math.max(1, Math.round(level))]))
     : undefined;
-  return { version: 1, heroId: data.heroId, heroName: typeof data.heroName === 'string' ? data.heroName : undefined, skillLevels, segments, groups, ...(data.petFacts ? { petFacts: data.petFacts } : {}) };
+  return { version: 1, heroId: data.heroId, heroName: typeof data.heroName === 'string' ? data.heroName : undefined, skillLevels, segments, groups,
+    ...(data.petFacts ? { petFacts: data.petFacts } : {}), ...(data.supportFacts ? { supportFacts: data.supportFacts } : {}) };
 }
 
 /** 把选中的段收进组；组落在最早被选中的那一段原来的位置。 */

@@ -38,6 +38,8 @@ interface Props {
   heroId?: string;
   petFacts?: import('../combat/rules/petFacts').PetFacts;
   onPetFacts?: (facts: Props['petFacts']) => void;
+  supportFacts?: import('../combat/rules/supportFacts').SupportFacts;
+  onSupportFacts?: (facts: Props['supportFacts']) => void;
   onChange: (segments: AxisSegmentState[]) => void;
   onGroups: (groups: AxisGroup[]) => void;
   onExport?: () => void;
@@ -72,7 +74,7 @@ interface GroupMenuState {
   touch?: boolean;
 }
 
-export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId, petFacts, onPetFacts, onChange, onGroups, onExport, onImport, ioPanel, actions }: Props) {
+export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId, petFacts, onPetFacts, supportFacts, onSupportFacts, onChange, onGroups, onExport, onImport, ioPanel, actions }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -486,7 +488,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
 
   const savePreset = (name: string) => {
     if (!heroId) return;
-    saveAxisPreset({ name, heroId, segments, groups, petFacts });
+    saveAxisPreset({ name, heroId, segments, groups, petFacts, supportFacts });
     setPresets(listAxisPresets(heroId).map((p) => ({ id: p.id, name: p.name })));
   };
 
@@ -494,6 +496,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
     const preset = findAxisPreset(id);
     if (!preset) return;
     onPetFacts?.(preset.petFacts);
+    onSupportFacts?.(preset.supportFacts);
     onChange(preset.segments.map((segment) => ({ ...segment })));
     onGroups(preset.groups.map((group) => ({ ...group })));
     setSelected(new Set());
@@ -815,7 +818,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
         if (!segments.length) return;
         void confirmAction({
           title: '清空整个输出轴？',
-          message: petFacts ? '段、组和导入的奇波条件都会移除。' : '段和组的设置都会移除。',
+          message: supportFacts ? '段、组和导入的支援及奇波条件都会移除。' : petFacts ? '段、组和导入的奇波条件都会移除。' : '段和组的设置都会移除。',
           confirmLabel: '清空',
           danger: true,
         }).then((ok) => {
@@ -823,6 +826,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
           onChange([]);
           onGroups([]);
           onPetFacts?.(undefined);
+          onSupportFacts?.(undefined);
           setSelected(new Set());
           setPending(null);
           setGroupMenu(null);

@@ -10,6 +10,8 @@ interface SupportCast {
   skill: string;
   seeds?: SeedReceipt[];
   chase?: number;
+  guard?: '精准防御' | '完美招架';
+  gapMs?: number;
   charge?: number;
   /** 施放成功时的预计产印，区别于受库存上限限制的实际到账。 */
   ultimateMarks?: number;
@@ -17,7 +19,7 @@ interface SupportCast {
   extension?: 'mapleFollow' | 'charged' | 'waterCharge' | 'waterFinal' | 'fireworkChain' | 'reload' | 'electricCharge' | 'basicChain' | 'enhanceEcho' | 'thorns' | 'lightHeavy'
     | 'heavyII' | 'heavyIII' | 'radiantFourth' | 'radiantFifth' | 'travelerFourth' | 'travelerFifth' | 'travelerHeavy'
     | 'bondBasics' | 'specialHeavy' | 'bondedHeavy' | 'rubyBurst' | 'balanceChain' | 'tigerBasics' | 'igniteHeavy'
-    | 'summerFinish' | 'summerSpear';
+    | 'summerFinish' | 'summerSpear' | 'mightBasics';
   /** 一轮连续施放的起止段（含末段），不代表单次动作的命中数。 */
   burst?: { first: number; last: number };
 }

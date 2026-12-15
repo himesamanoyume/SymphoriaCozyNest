@@ -134,6 +134,7 @@ export default function Builds() {
   const [axis, setAxis] = useState<AxisSegmentState[]>(() => savedAxis?.segments ?? []);
   const [axisGroups, setAxisGroups] = useState<AxisGroup[]>(() => savedAxis?.groups ?? []);
   const [petFacts, setPetFacts] = useState<AxisShare['petFacts']>(() => savedAxis?.petFacts);
+  const [supportFacts, setSupportFacts] = useState<AxisShare['supportFacts']>(() => savedAxis?.supportFacts);
   const [axisReady, setAxisReady] = useState(false);
   const [battleStates, setBattleStates] = useState<BattleState>({});
   const [axisIoOpen, setAxisIoOpen] = useState(false);
@@ -179,6 +180,7 @@ export default function Builds() {
           setAxis([]);
           setAxisGroups([]);
           setPetFacts(undefined);
+          setSupportFacts(undefined);
         }
         setAxisReady(true);
         const def = e.find((x) => x.name === "迅狼") ?? e[0];
@@ -194,11 +196,11 @@ export default function Builds() {
       version: 1,
       heroId: savedHeroId,
       heroName: skillsMap?.[savedHeroId]?.name,
-      skillLevels: skillSelections[savedHeroId], petFacts,
+      skillLevels: skillSelections[savedHeroId], petFacts, supportFacts,
       segments: axis,
       groups: axisGroups,
     });
-  }, [axis, axisGroups, axisReady, savedHeroId, skillSelections, skillsMap, petFacts]);
+  }, [axis, axisGroups, axisReady, savedHeroId, skillSelections, skillsMap, petFacts, supportFacts]);
 
   const petOptions = useMemo(() => {
     if (!petMap) return [];
@@ -260,9 +262,9 @@ export default function Builds() {
 
   const evaluateTeam = useMemo(() => {
     if (!data || !hero || !petMap || !skillsMap) return null;
-    return teamReplay({ data, hero, petMap, heroSkills: skillsMap, mainIndex: active, axis: axisEntries, preparation: { petFacts },
+    return teamReplay({ data, hero, petMap, heroSkills: skillsMap, mainIndex: active, axis: axisEntries, preparation: { petFacts, supportFacts },
       petBuildData: petBuildData ?? undefined, soulData: soulData ?? undefined, skillSelections, battle, targetFor: axisTarget }, 'page');
-  }, [data, hero, petMap, skillsMap, axisEntries, active, petBuildData, skillSelections, soulData, battle, axisTarget, petFacts]);
+  }, [data, hero, petMap, skillsMap, axisEntries, active, petBuildData, skillSelections, soulData, battle, axisTarget, petFacts, supportFacts]);
   const evaluation = useMemo(() => team && evaluateTeam?.(team), [team, evaluateTeam]);
   // Worker 的进度、弹层和导出框也会触发渲染。只有队伍或结算条件改变时才重选三次撤宠分支。
   const petDamageDeltas = useMemo(() => {
@@ -285,7 +287,7 @@ export default function Builds() {
     [data, team, soulData, skillsMap]
   );
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce, e.delayMs, e.breakAfterHit, e.restoreBefore, e.beforeAction]));
-  const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts]);
+  const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts, supportFacts]);
   const solveVersion = useRef(0);
   function invalidateSolve() {
     // 点击后到 Worker 创建前也可取消。旧任务迟到的进度、异常与 finally 均不得影响新任务。
@@ -340,7 +342,7 @@ export default function Builds() {
         target: targetFor(objective),
         axis: axisEntries,
         axisEnemyElements: enemy ? enemyElements(enemy) : [],
-        battleStates, preparation: { petFacts },
+        battleStates, preparation: { petFacts, supportFacts },
         refinePets: 4,
         requiredMarks: {},
         heroGrades,
@@ -488,7 +490,7 @@ export default function Builds() {
       version: 1,
       heroId,
       heroName: skillsMap?.[heroId]?.name,
-      skillLevels: skillSelections[heroId], petFacts,
+      skillLevels: skillSelections[heroId], petFacts, supportFacts,
       segments: axis,
       groups: axisGroups,
     };
@@ -534,6 +536,7 @@ export default function Builds() {
       } : m) : t);
       if (share.skillLevels) setSkillSelections(prev => ({ ...prev, [share.heroId]: share.skillLevels! }));
       setPetFacts(share.petFacts);
+      setSupportFacts(share.supportFacts);
       setAxis(share.segments);
       setAxisGroups(share.groups);
       setTeamResult(null);
@@ -593,6 +596,7 @@ export default function Builds() {
           setAxis([]);
           setAxisGroups([]);
           setPetFacts(undefined);
+          setSupportFacts(undefined);
         }
       }}
       onEquip={setEquip}
@@ -775,6 +779,7 @@ export default function Builds() {
           <Panel title="输出轴 · 求最优解">
             <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} heroSkills={heroSkills} heroId={team[active].heroId}
               onChange={setAxis} onGroups={setAxisGroups} petFacts={petFacts} onPetFacts={setPetFacts}
+              supportFacts={supportFacts} onSupportFacts={setSupportFacts}
               onExport={exportAxis} onImport={openAxisImport}
               ioPanel={axisIoOpen && (
                 <div className="io-panel axis-io">
