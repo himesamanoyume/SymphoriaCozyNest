@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { dropPools } from '../wiki/pet-drops.mjs';
 import { compilePassiveHeals } from './pet-recovery.mjs';
 import { compilePetPrograms } from './pet-programs.mjs';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const files = ['meta', 'hero-damage', 'hero-skills', 'hero-formulas', 'hero-damage-local', 'hero-skill-tree',
@@ -11,6 +11,8 @@ const files = ['meta', 'hero-damage', 'hero-skills', 'hero-formulas', 'hero-dama
 export function readBatch(root = '.') {
   const read = path => JSON.parse(readFileSync(join(root, path), 'utf8'));
   return { ...Object.fromEntries(files.map(name => [name, read(`public/data/${name}.json`)])),
+    // 允许 --against 读取尚无牵绊表的历史批次；现行批次在下方严格校验。
+    bond: existsSync(join(root, 'src/data/pet-bond.json')) ? read('src/data/pet-bond.json') : null,
     windows: read('src/data/hit-windows.json'), effects: read('src/data/effect-values.json') };
 }
 const hash = obj => createHash('sha256').update(JSON.stringify(obj)).digest('hex');
@@ -240,7 +242,14 @@ export function inspectBatch(batch) {
   }
   for (const [pool, ids] of Object.entries(builds.pools)) for (const id of ids) check(factors.has(id), `${pool}: 学习因子不存在 ${id}`);
   for (const enemy of batch.enemies) if (enemy.levels.length) check(!!batch['enemy-break'].enemies[enemy.id], `${enemy.id}: 缺少架势记录`);
-  const hashes = Object.fromEntries([...files, 'windows', 'effects'].map(name => [name, hash(batch[name])]));
+  const bond = batch.bond;
+  check(!!bond?.source && Array.isArray(bond.levels) && bond.levels.length === 10, '牵绊配置缺少来源或档位');
+  if (Array.isArray(bond?.levels)) for (const [i, row] of bond.levels.entries()) {
+    check(row?.level === i + 1 && Number.isInteger(row.bp) && row.bp > 0 && row.bp <= 10000
+      && row.hero && Object.keys(row.hero).length === 4 && [2001, 2003, 2005, 2229].every(k => Number.isInteger(row.hero[k]) && row.hero[k] > 0),
+    `牵绊 Lv${i + 1}：档位、比例或固定加成字段异常`);
+  }
+  const hashes = Object.fromEntries([...files, 'windows', 'effects', 'bond'].map(name => [name, hash(batch[name] ?? null)]));
   const manifest = { schema: 1, wiki: { gameVersion: meta.gameVersion, resourceVersion: meta.resourceVersion }, client: source,
     batch: hash(hashes), hashes, review };
   return { manifest, errors };

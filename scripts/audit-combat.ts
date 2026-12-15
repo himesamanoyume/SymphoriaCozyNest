@@ -268,7 +268,7 @@ for (const id of techniqueFactorIds) if (!builds.factors.some(f => f.id === id &
 report('因子至少有一项静态或结构化规则（含未解冲突，不代表完整生效）', new Set(builds.factors.map(f => f.id)),
   id => structured(id) || petOpeningIds.has(id) || techniqueFactorIds.has(id) || petConditionIds.has(id) || permanentPenaltyIds.has(id) || passiveHealIds.has(id) || id === '536027'
     || recoveryBoostIds.has(id) || builds.factors.some(f => f.id === id && f.static));
-console.log('待核动作分组（按正文键和问题类型）', byAction.size);
+console.log('静态差异与正文回退（按动作键和类型分组）', byAction.size);
 if (argv.includes('--grouped')) for (const [key, levels] of byAction) console.log(`${key} Lv${levels.join(',')}`);
 if (argv.includes('--details')) console.log(review.join('\n'));
 const gearProbe = probeLoadout(loadout, heroes, bundle, souls);
@@ -288,6 +288,8 @@ const counts: Record<string, number> = {};
 for (const row of evidence.clauses) {
   counts[row.status] = (counts[row.status] ?? 0) + 1;
   if (row.status === '未覆盖') problems.push(`缺少条款证据 ${row.key} 第${row.clause}句：${row.text}`);
+  if (row.status === '待确认') problems.push(`缺少静态取值口径 ${row.key} 第${row.clause}句：${row.reason}`);
+  if (['配置冲突', '正文回退'].includes(row.status) && !row.links?.length) problems.push(`缺少采用的来源 ${row.key} 第${row.clause}句`);
 }
 if (new Set(evidence.clauses.map(r => r.key)).size !== evidence.sourceCount || evidence.elements.reduce((sum, r) => sum + r.rows.length, 0) !== manifest.client.rows) problems.push('证据索引遗漏来源');
 console.log(`证据索引 ${evidence.sourceCount} 档，${evidence.clauses.length} 句，${evidence.elements.length} 条等级公式`, counts);
@@ -300,5 +302,5 @@ if (argv.includes('--evidence')) {
   console.log(`动作前置样本 ${witnesses}`);
   console.log(`证据明细 ${path}`);
 }
-console.log(`确定性错误 ${problems.length}，待复核倍率 ${review.length}；不把文本回退计为已验证。`);
+console.log(`确定性错误 ${problems.length}，正文与原生倍率合计差异 ${review.length}；按原生子段计算，不以正文补差。`);
 if (problems.length) { console.error(problems.slice(0, 30)); process.exitCode = 1; }

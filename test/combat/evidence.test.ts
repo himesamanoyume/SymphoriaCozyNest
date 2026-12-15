@@ -66,7 +66,10 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   const skills = ['107001', '107002'].flatMap(id => compileSkills(id, heroes[id], {}, bundle, 0));
   const report = ruleEvidence(new Map(skills.map(s => [`skill:${s.id}:${s.level}`, s])), new Set());
   const find = (key: string, part = '') => report.clauses.find(r => r.key === key && r.text.includes(part));
-  expect(find('skill:10800262:1')).toMatchObject({ status: '待确认', links: ['skill:10800261:1'] });
+  expect(find('skill:10800262:1')).toMatchObject({ status: '配置冲突', links: ['skill:10800261:1', 'scaleSupport'] });
+  expect(find('skill:10700101:12', '至多三段')).toMatchObject({ status: '配置冲突', reason: expect.stringContaining('不补差额') });
+  expect(find('skill:10700201:12', '拾取后')?.status).toBe('正文回退');
+  expect(find('set:19998209:4')?.reason).toContain('正式效果');
   expect(find('skill:10100362:1')).toMatchObject({ status: '明确不适用', links: ['skill:10100361:1'] });
   expect(find('skill:10101062:1')?.reason).toBe('空白占位');
   expect(find('skill:10700101:12', '可消耗')?.status).toBe('操作假设');
@@ -138,7 +141,7 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('factor:532049:1')?.status).toBe('操作假设');
   expect(find('factor:532103:1')?.links).toContain('formula:108');
   expect(find('trait:5101403:1')?.links).toContain('formula:2');
-  expect(find('trait:520184:1')?.status).toBe('待确认');
+  expect(find('trait:520184:1')).toMatchObject({ status: '正文回退', reason: expect.stringContaining('基础生命') });
   expect(find('trait:520184:1', '每场战斗')?.links).toContain('passiveHeal');
   expect(find('factor:532091:1', '每场战斗')?.links).toContain('passiveHeal');
   expect(find('pet:50000404:5', '恢复自身')?.links).toContain('500004025');

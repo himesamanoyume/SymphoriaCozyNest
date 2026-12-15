@@ -158,6 +158,15 @@ it('新生要求同一次获印六秒内重击，过期、缺一方时刻或仅�
 it('夜栖鸮语只消耗先前获得的直觉，不把风息或库存溢出算成印记', () => {
   expect(values('1901090', [row('星鸣技', {}, { 风: 2 }), row('星决技', {}, { 木: 2 }), ult], '231', { 风: 4 })).toEqual([0, 600, 1200]);
 });
+it('四件套优先正式效果正文，不用内部旧名称中的14%、18%或24秒', () => {
+  const delayed = [0, 24000, 5999, 1].map(delayMs => ({ ...normal, delayMs }));
+  for (const [id, cast, kind, value] of [['19998209', echo, 'allElement', 25], ['19998211', ult, 'overloadDamage', 20]] as const) {
+    const rows = timeline(id, [{ ...cast, delayMs: 0 }, ...delayed], {}, 4).rows;
+    expect(rows.map(r => r[0].state[kind])).toEqual([value, value, value, value, 0]);
+  }
+  expect(values('19998207', delayed, '1001', {}, 4)).toEqual([1200, 1200, 1200, 0]);
+});
+
 it('行旅磨锋、陷阵勇志和摧锋不能预支未发生的动作', () => {
   expect(timeline('19998209', [normal, echo], {}, 4).rows.map(g => g[0].state.allElement)).toEqual([0, 25]);
   expect(timeline('19998211', [normal, ult], {}, 4).rows.map(g => g[0].state.overloadDamage)).toEqual([0, 20]);

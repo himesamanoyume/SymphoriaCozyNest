@@ -20,7 +20,7 @@ import { petAilmentIds, petProcIds } from '../../src/combat/rules/petSecondary';
 import type { DamageComponent, HealComponent } from '../../src/logic/skills';
 
 interface Compiled { damage: DamageComponent[]; heal: HealComponent[] }
-type Status = '交叉核对' | '推导' | '操作假设' | '待确认' | '未覆盖' | '明确不适用';
+type Status = '交叉核对' | '推导' | '操作假设' | '待确认' | '未覆盖' | '明确不适用' | '正文回退' | '配置冲突';
 interface Evidence { status: Status; reason: string; links?: string[] }
 const record = (status: Status, reason: string, links?: string[]): Evidence => ({ status, reason, links });
 
@@ -50,7 +50,11 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'skill' && /^被动技能\d+$/.test(fields[1])) {
       const primary = `skill:${owners[0]}61:${level}`;
       const same = JSON.stringify(sources.get(primary)?.clauses) === JSON.stringify(sources.get(key)?.clauses);
-      return same ? record('明确不适用', '同级天赋副本，不重复执行', [primary]) : record('待确认', '副本与天赋正文冲突，保留主天赋', [primary]);
+      if (same) return record('明确不适用', '同级天赋副本，不重复执行', [primary]);
+      if (key === 'skill:10800262:1' && clause.includes('上限不超过15%') && sources.get(primary)?.clauses.some(c => c.includes('上限不超过30%'))) {
+        return record('配置冲突', '璐璐卡按主天赋30%上限，15%副本不重复触发。', [primary, 'scaleSupport']);
+      }
+      return record('待确认', '副本与天赋正文冲突，保留主天赋', [primary]);
     }
     if ((kind === 'skill' && owners[0] === '199002') || (kind === 'grade' && id === '199002')) {
       return record('明确不适用', '星临者同属性外观，已单独校验', [key.replace('199002', '199001')]);
@@ -125,7 +129,11 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       const heals = skill?.heal.filter(h => h.sourceText.includes(clause)) ?? [];
       if (heals.length) {
         if (heals.every(h => h.evidence)) return record('交叉核对', '治疗倍率、基准及窗口；生效顺序仍按估算', heals.map(h => h.key));
-        return record('待确认', '按正文与实际动作估算治疗；首跳假设可关闭，缺完整同级帧窗证据', [...heals.map(h => h.key), 'healingReport']);
+        const basis = heals.map(h => `${h.trigger} ${h.basis}×${h.ratio}%${h.interval ? `，每${h.interval}秒共${h.ticks}次` : ''}`);
+        if (heals.every(h => h.trigger && h.ratio > 0 && (h.ticks ?? 0) > 0)) {
+          return record('正文回退', `按治疗正文与已发生的动作结算：${basis.join('；')}。不推断额外帧窗。`, [...heals.map(h => h.key), 'healingReport']);
+        }
+        return record('待确认', '缺少治疗触发类型、次数或倍率', heals.map(h => h.key));
       }
       if (['10700312', '10700321', '11200112', '11200113', '11200121'].includes(id) && /派生(?:特殊)?重击第[二三]型/.test(clause)) {
         return record('操作假设', '主控和支援共享派生窗口；支援只在入场、星鸣或星决对应动作后接一次，满蓄实付与星决分账', ['heavyRoutes', 'derivedHeavy']);
@@ -187,7 +195,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '普通重击每击5点，一定弦另加3点；仅达到100的那一击后进入结缘并按产风2枚估算，强化形态不再累计', ['bond']);
       }
       if (['10101001', '10101021'].includes(id) && clause.includes('至多获得40点「缘结值」')) {
-        return record('待确认', '特殊重击或完整招架暂按全中上限40点估算，未确定逐击对应关系', ['bond']);
+        return record('操作假设', '仅在特殊重击或完整招架末击按正文上限获得40点，不按目标数、投射物数重复发放', ['bond']);
       }
       if (['10900121', '10900112'].includes(id) && clause.includes('追击后可派生普攻第四段')) {
         return record('操作假设', '入场与两次充能各有一个追击窗口；只在选择追击后接普攻第四段，不按追击重复施放本体', ['radianceWindows', 'replayCasts']);
@@ -196,7 +204,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '完整第五段末组命中才获得雷印记，不为同轮追击或第四段预付', ['109001117', 'radianceWindows']);
       }
       if (['19900101', '19900112'].includes(id) && clause.includes('可派生突刺')) {
-        return record('待确认', '仅紧接对应派生重击或星鸣本体命中，独立动作，不重复施放、复制或回能；缺独立原生元素', [...links, 'traveler']);
+        return record('正文回退', '突刺仅紧接对应派生重击或星鸣本体命中，按同级正文独立计伤，不重复施放、复制或回能', [...links, 'traveler']);
       }
       if (id === '19900101' && clause.includes('第四/五段普攻后')) {
         return record('操作假设', '紧接普攻四或五，支援仅排一轮，派生重击按九击全中；辉映与星鸣刷新不叠加', ['traveler', 'travelerHeavy', '199001151', '199001152']);
@@ -241,10 +249,26 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (rows.length) {
         for (const d of rows) if (d.reference) {
-          if (referenceGap(d, skill!.damage) !== undefined) return record('待确认', '正文总倍率与已归属子段不符', links);
+          const total = referenceGap(d, skill!.damage);
+          if (total === undefined) continue;
+          const parts = skill!.damage.filter(part => part.block === d.key && !part.inactiveVariant);
+          if (!parts.length || parts.some(part => !part.formula || !part.native || !(part.hits > 0))) {
+            return record('待确认', '参考合计缺少可归属的原生子段', links);
+          }
+          return record('配置冲突', `正文 ${d.ratio}% 与原生合计 ${Number(total.toFixed(3))}% 不符，只计所选子段，不补差额`,
+            [d.key, ...parts.map(part => `${part.nativeSkillId}:${level}:${part.nativeElementId}`)]);
         }
         if (rows.some(d => d.hitEvidence === 'contacts' || d.hitEvidence === 'ratio' || d.summon)) return record('操作假设', '按全中或召唤继承估算，不是实测', links);
-        if (rows.some(d => !d.reference && !d.native)) return record('待确认', '正文倍率，原生归属或命中待核', links);
+        const fallback = rows.filter(d => !d.reference && !d.native);
+        if (fallback.length) {
+          const sources: Record<string, string> = {
+            '10800212:0': '智慧之灵撞击按本次召唤正文计伤，不补召唤期间的额外攻击',
+            '10900121:1': '星携派生追击使用本级正文，须满足追击窗口',
+            '19900801:2': '喵喵连击按已触发的本体命中派生真伤，不能单独施放',
+          };
+          if (!fallback.every(d => sources[d.key] && d.ratio > 0 && d.hits > 0)) return record('待确认', '未登记的正文伤害段', links);
+          return record('正文回退', fallback.map(d => `${sources[d.key]}：${d.ratio}% × ${d.hits}`).join('；'), links);
+        }
         return record('推导', '有动作或公式绑定，触发和命中仍需验证', links);
       }
       if (id.startsWith('101014') && /木棺|每两次施放冲击|每3秒攻击附近敌方/.test(clause)) return record('操作假设', '计时轴每3秒按当时形态结算，共六轮；已有手填周期或缺时刻时按所选攻击，不重复召唤', ['coffinActions']);
@@ -275,6 +299,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         '逐条区分自身与全队受益；全队效果需要实际施放或实付对应元素，按未过期估算', [`${id}:${level}`, 'addTimedRules', 'prepareSupportGear']);
       if (id === '1900780' || id === '1900740') return record('操作假设',
         '全队盾按来源生命上限估算，离场星携暂按下一位接手时到账，仅在场新获盾触发；继承已有盾不重发', [`${id}:${level}`, 'prepareSupportGear', 'shieldReport']);
+      if (kind === 'set' && ['19998207', '19998209', '19998211'].includes(id) && level === '4' && batch.effects.levels[`${id}:4`]) {
+        return record('正文回退', '客户端等级正文缺失，按 Wiki 四件套正式效果正文的幅度、触发和持续时间，不采用内部名称中的旧数值', [`${id}:4`, 'check-catalog', 'compileAxisEffects']);
+      }
       if (id === '19998215') return record('操作假设', '携带者本人星鸣或重击直击后标记目标架势效率，不写入角色属性或易伤', ['targetStagger']);
       if (criticalRules[id]) return record('操作假设', '暴击按独立概率分支');
       if (batch.effects.levels[`${id}:${level}`] && (AXIS_SOULS.has(id) || AXIS_AFFIXES.has(id) || AXIS_SETS.has(id) || staticSouls[id])) {
@@ -289,7 +316,12 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if ((kind === 'trait' || kind === 'factor') && passive && /恢复.*生命/.test(clause)) {
       const links = [`${id}:1:${passive.el}`, `row:${passive.row}`, `formula:${passive.formula}`];
-      if (id === '520184') return record('待确认', '仅按正文基础生命估算重整治疗，公式104面板索引待核，不预付复活', links);
+      if (id === '520184') {
+        if (passive.formula !== 104 || passive.ratio !== 30 || passive.target !== 'partner' || passive.trigger !== 'defeated') {
+          return record('待确认', '黄金永恒的公式、目标或触发条件变化', links);
+        }
+        return record('正文回退', '公式104与正文均为30%，按本奇波基础生命取值，排除固定继承及因子；只在明确搭档被击败时列示一次', [...links, 'passiveHeal']);
+      }
       if (id === '5101219') return record('操作假设', '仅估算一次特技后自疗，不倒灌后续攻击力增益', links);
       if (passive.trigger === 'interval' || passive.trigger === 'lowHp') return record('交叉核对', '按受益者各自生命值核对单次倍率，不预付周期或低血事件', links);
       return record('操作假设', passive.formula === 2 ? '按来源奇波攻击力估算每名角色治疗，不冒充角色施放' : '按受益者各自生命值估算一次独立治疗，不冒充角色施放', links);

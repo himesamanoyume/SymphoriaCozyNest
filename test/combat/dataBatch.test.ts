@@ -42,6 +42,16 @@ it('来源版本独立且运行数据指纹可复现，未归属与未解释的�
   expect(diffBatch(batch, readBatch())).toEqual([]);
 });
 
+it('牵绊档位和数值纳入批次，丢档或把固定加成写入百分比槽会拒绝构建', () => {
+  const next = structuredClone(batch);
+  next.bond.levels[0].bp++;
+  expect(inspectBatch(next).manifest.batch).not.toBe(manifest.batch);
+  next.bond.levels[2].hero['1001'] = 30;
+  expect(inspectBatch(next).errors.join('\n')).toContain('牵绊 Lv3');
+  next.bond.levels.pop();
+  expect(inspectBatch(next).errors.join('\n')).toContain('牵绊配置缺少来源或档位');
+});
+
 it('模拟定弦参数更新：只改对应来源和档位，差异定位到具体技能、等级、元素和参数槽', () => {
   const updated = structuredClone(batch);
   const key = '10100312:12:101003033';

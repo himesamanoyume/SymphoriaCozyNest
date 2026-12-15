@@ -169,7 +169,16 @@ for (const item of loadout.equipment) {
     const desc = skillLevels.get(`${e.id}_1`)?.skillDescribe;
     const text = skillTexts[desc];
     if (text) check('套装正文', e.id, clean(e.description), clean(text));
-    else if (e.pieces === 4) review.add(`四件套 ${e.id} 缺客户端等级正文，不采用内部技能名推断数值`);
+    else if (e.pieces === 4) {
+      // 名称是内部历史文案，实际效果锁定到同档正式正文，数值和时长变化均需重审。
+      const expected = {
+        19998207: '携带者入场时，自身攻击力提高12%，持续30秒。携带者命中架势被破坏的敌方时，自身攻击力提高8%，持续15秒。',
+        19998209: '携带者施放星鸣技后，全队全属性伤害提高25%，持续30秒。',
+        19998211: '携带者施放星决技后，全队超限伤害提高20%，持续30秒。',
+      };
+      check('套装正式正文回退', e.id, clean(e.description), expected[e.id]);
+      review.add(`四件套 ${e.id} 采用已核对的正式效果描述，不取内部技能名`);
+    }
   }
 }
 const entry = table('skill_entry'), entries = index(entry.rows, r => `${r.skillEntryId}:${r.skillLv}`), text = entry.texts['zh-CN'];
@@ -190,7 +199,7 @@ for (const [id, soul] of Object.entries(soulessence.items)) for (let lv = 1; lv 
   check('灵子主副属性', key, values, attrs(row.baseAttribute));
 }
 
-const bond = JSON.parse(readFileSync('src/data/pet-bond.json', 'utf8'));
+const { bond } = batch;
 const bonding = table('pet_favorability');
 check('牵绊双向加成', '逐级独立档位', bond.levels, bonding.rows.map(r => ({ level: r.level, bp: r.levelEffect, hero: attrs(r.levelEffectHero) })));
 for (const r of bonding.rows) check('牵绊比例说明', r.level, bonding.texts['zh-CN'][r.desc], `继承携带者 ${r.levelEffect / 100}% 属性`);
@@ -211,7 +220,10 @@ for (const [id, profile] of Object.entries(builds.pets)) {
     [['特技', row.signatureSkillList], ['技能', row.skillList], ['合击', row.breakSkillList]].flatMap(([kind, list]) => split(list).map(s => [kind, ...s.split('#').slice(0, 2)].join(':'))).sort());
   for (const s of skill.skills) for (const [i, desc] of s.descriptions[0].entries()) skills.set(`${s.id}_${i + 1}`, { desc, kind: s.category });
   // 以同 ID 模板计算；柯瑞夏另有 propertyId=500360，不能据此把其他物种的属性覆盖进来。
-  if (String(row.propertyId) !== id) review.add(`${id} propertyId=${row.propertyId}，同 ID 模板与 Wiki 相符，运行时取表待核`);
+  if (String(row.propertyId) !== id) {
+    check('异号模板', id, [id, row.propertyId], ['500537', 500360]);
+    review.add(`${id} 忽略异号 propertyId=${row.propertyId}，按本物种模板逐级核对六维`);
+  }
   check('六维档位', id, [profile.maxLevel, profile.axes.map(a => a.id).sort()], [100, ['1', '3', '5', '7', '229', '230'].sort()]);
   for (const a of profile.axes) {
     if (a.levels.length !== 100 || a.potentials.length !== 9) errors.push(`${id}/${a.id} 等级或潜能缺档`);
@@ -257,6 +269,6 @@ const pools = table('pet_dnapool').rows;
 for (const [key, ids] of Object.entries(builds.pools)) check('因子池', key, [...ids].sort(),
   pools.filter(r => r.weight > 0 && String(r.dnaGroup) === key).map(r => String(r.dna)).sort());
 console.log(`PC ${manifest.client.gameVersion} / ${version} · Wiki ${builds.version} · 国服独立参考 ${builds.shinySource.resource}`, checks);
-console.log('待核（不写入运行数据）', [...review]);
+console.log('静态取值与已隔离的跨版本差异（不覆盖运行数据）', [...review]);
 console.log(`确定性差异 ${errors.length}`);
 if (errors.length) { console.error(errors.slice(0, 12)); process.exitCode = 1; }
