@@ -6,6 +6,7 @@ import { mapleActions } from '../rules/maple';
 import { electricActions } from '../rules/electric';
 import { createFormRule } from '../rules/forms';
 import { coffinActions } from '../rules/coffin';
+import { mandatoryCharges } from '../rules/charges';
 import type { ShieldKind } from '../rules/katalu';
 
 export interface ActionSignal {
@@ -37,23 +38,11 @@ export interface FormRule {
 
 const expanders: Record<string, (entries: AxisEntry[], grade: number, clock?: readonly number[]) => HeroAction[]> = {
   '107001': symphoriaActions, '101003': fireworkActions, '199008': mapleActions, '108003': electricActions, '101014': coffinActions,
+  '199003': mandatoryCharges,
 };
 
 /** 派生伤害、形态与支付分离。每次重放新建状态，不能在角色配置或组件上保留跨候选库存。 */
 export function expandHeroActions(entries: AxisEntry[], hero: string, grade: number, lastMark?: string, clock?: readonly number[]) {
   const actions = expanders[hero]?.(entries, grade, clock) ?? entries.map<HeroAction>((row, parent) => ({ row, parent }));
-  if (hero === '199003') {
-    const expanded: HeroAction[] = [];
-    for (const action of actions) {
-      const { row, parent } = action, mark = row.component.mandatoryMark;
-      if (!mark) { expanded.push(action); continue; }
-      const consume = { ...row.consume };
-      delete consume[mark.element];
-      expanded.push({ ...action, row: { ...row, consume } });
-      if (entries[parent + 1]?.component.key === mark.key) continue;
-      expanded.push({ parent, derived: '满蓄力超限', row: { component: mark, hits: row.hits, consume: {}, produce: {} } });
-    }
-    return { actions: expanded, form: createFormRule(hero, grade, entries, lastMark) };
-  }
   return { actions, form: createFormRule(hero, grade, entries, lastMark) };
 }

@@ -49,6 +49,16 @@ export interface Trace {
   verdict: Verdict;
   reason?: string;
 }
+export interface StateChange {
+  status: string;
+  cause: 'grant' | 'expire' | 'consume' | 'remove' | 'reject';
+  before: number;
+  after: number;
+  event?: Event['kind'];
+  time?: number;
+  rule?: string;
+  reason?: string;
+}
 interface Instance { amount: number; end?: number }
 interface LimitState { count: number; keys: Set<string>; last?: number }
 const matches = (event: Event, query: Query) =>
@@ -61,7 +71,7 @@ const matches = (event: Event, query: Query) =>
   (query.damageType === undefined || event.damageType === query.damageType);
 
 /** 每次模拟单独实例化。规则和事件可序列化；没有时间戳只保证先后，不捏造秒数。 */
-export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) => void) {
+export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) => void, observe?: (change: StateChange) => void) {
   const states = new Map<string, Instance[]>();
   const limits = new Map<string, LimitState>();
   const history: Event[] = [];
@@ -139,7 +149,17 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
     lastTime = time;
     for (const [id, list] of states) {
       const active = list.filter(s => s.end === undefined || s.end > time);
-      if (active.length !== list.length) { states.set(id, active); revision++; }
+      if (active.length !== list.length) {
+        if (observe) {
+          let before = stacks(id);
+          for (const item of list) if (item.end !== undefined && item.end <= time) {
+            observe({ status: id, before, after: before - item.amount, cause: 'expire', time: item.end });
+            before -= item.amount;
+          }
+        }
+        states.set(id, active);
+        revision++;
+      }
     }
   }
   // 仅主动接入轴时钟时继承当前时刻。单条独立事件携带时间，不证明下一条也在该时刻。
@@ -169,14 +189,25 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
         }
         trace?.({ event, rule: rule.id, verdict, reason });
         if (verdict === 'unknown') uncertain.add(rule.id);
-        if (verdict !== 'yes') continue;
+        if (verdict !== 'yes') {
+          if (observe) for (const action of rule.actions) if ('grant' in action) {
+            const status = action.grant.id, before = stacks(status);
+            observe({ status, before, after: before, event: event.kind, rule: rule.id, time: event.time, cause: 'reject',
+              reason: verdict === 'unknown' && reason === '前置条件' ? '缺少前置事件时刻或库存信息' : reason });
+          }
+          continue;
+        }
         if (key) state.keys.add(key);
         state.count++;
         state.last = event.time;
         for (const action of rule.actions) {
           if ('grant' in action) {
             const amount = typeof action.amount === 'object' ? stacks(action.amount.from) : action.amount === 'event' ? event.count ?? 1 : action.amount;
-            if (amount > 0) grant(action.grant, amount, event.time);
+            if (amount > 0) {
+              const status = action.grant.id, before = observe ? stacks(status) : 0;
+              grant(action.grant, amount, event.time);
+              observe?.({ status, before, after: stacks(status), event: event.kind, rule: rule.id, time: event.time, cause: 'grant' });
+            }
           } else if ('consume' in action) {
             let left = action.count;
             const next: Instance[] = [];
@@ -185,14 +216,23 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
               left -= take;
               if (item.amount > take) next.push({ ...item, amount: item.amount - take });
             }
-            if (left !== action.count) { states.set(action.consume, next); revision++; }
+            if (left !== action.count) {
+              const status = action.consume;
+              observe?.({ status, before: stacks(status), after: stacks(status) - action.count + left,
+                event: event.kind, rule: rule.id, time: event.time, cause: 'consume' });
+              states.set(status, next);
+              revision++;
+            }
           } else if ('expireAfter' in action) {
             const active = states.get(action.expireAfter);
             if (!active?.length) continue;
             if (event.time === undefined) uncertain.add(rule.id);
             else for (const item of active) item.end ??= event.time + action.seconds;
-          } else if ('remove' in action) { if (states.delete(action.remove)) revision++; }
-          else queue.push({ ...event, ...action.emit });
+          } else if ('remove' in action) {
+            const status = action.remove, before = observe ? stacks(status) : 0;
+            if (states.delete(status)) revision++;
+            if (before) observe?.({ status, before, after: 0, event: event.kind, rule: rule.id, time: event.time, cause: 'remove' });
+          } else queue.push({ ...event, ...action.emit });
         }
       }
       history.push(event);

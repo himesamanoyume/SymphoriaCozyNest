@@ -150,7 +150,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   for (const source of sources) if (source.resolved) recover(0, source.member, source.skill, source.energy);
   const traveler = team.findIndex((m, i) => m.heroId === '199001' && m.grade >= 2 && (i === mainIndex || plan?.steps?.some(s => s.member === i)));
   const last = new Map<string, number>();
-  let travelerTicks = 0, glow = false;
+  let travelerTicks = 0, glowUntil = -1;
   function ready(id: string, seconds: number, time: number | undefined, reason: string) {
     const before = last.get(id);
     if (before !== undefined && time === undefined) { uncertain.add(reason); return false; }
@@ -210,8 +210,9 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
         if (ready('summer', 10, row.time, '夏儿重击第二型 10 秒冷却')) record(line, skill, 3, '重击第二型');
       }
       if (main.heroId === '101003' && main.grade >= 4) {
-        if (glow && (d.nativeSkillId === '48006001' || action === '精准防御')) record(line, skill, 5 * d.hits, '灼灼期间普攻第五段或精准防御命中');
-        if (action === '星鸣技' || action === '星决技' || action === '精准防御' || id === 101003110 || id === 101003111) glow = true;
+        const now = row.time ?? 0;
+        if (glowUntil > now && (d.nativeSkillId === '48006001' || action === '精准防御')) record(line, skill, 5 * d.hits, '灼灼期间普攻第五段或精准防御命中');
+        if ((start && (action === '星鸣技' || action === '星决技' || action === '精准防御')) || id === 101003110 || id === 101003111) glowUntil = now + 24;
       }
       if (skill === '10700312' && action === '星鸣技' && id) {
         const seen = echoParts.get(cast) ?? new Set<number>();

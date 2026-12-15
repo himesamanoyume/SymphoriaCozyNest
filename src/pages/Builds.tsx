@@ -19,6 +19,7 @@ import { computeStats } from '../logic/stats';
 import { DataVersionError } from '../data/client';
 import type { ParsedSkill } from '../logic/skills';
 import { compileSkills, resolveAxis } from '../combat/axisCompiler';
+import { changeNotes } from '../combat/engine/journal';
 import { targetAtHit } from '../combat/engine/timeline';
 import { preparationNotes } from '../combat/rules/preparation';
 import { elementTone } from "../logic/richText";
@@ -1189,6 +1190,7 @@ export default function Builds() {
                 const tone = elementTone(row.component.element);
                 // 直接展示引擎结算时的分击结果，不能用第一击面板重算整行。
                 const parts = row.parts ?? [];
+                const events = changeNotes(i ? row.changes : [...(axisResult.openingChanges ?? []), ...(row.changes ?? [])]);
                 // 命中多名敌人时，显示「单段伤害 ×N」，而不是把倍数揉进一个数字里。
                 const rowHits = row.targets ?? 1;
                 const perHit = rowHits > 1 ? row.damage / rowHits : row.damage;
@@ -1241,11 +1243,12 @@ export default function Builds() {
                           </span>
                         )) : <span className="axis-result-held-empty">—</span>}
                       </span>
-                      {row.component.castOnly && !row.skipped && <Term tip={row.note ?? row.component.sourceText}>{row.seed ? '拾取' : '仅施放'}</Term>}
+                      {row.component.castOnly && !row.skipped && <Term tip={[row.note ?? row.component.sourceText, ...events].join('\n')}>{row.seed ? '拾取' : '仅施放'}</Term>}
                       {row.skipped && (
                         <Term tip="" content={
                           <span className="dmg-steps">
                             <b className="dmg-steps-note">{row.skipped} · 本段期望伤害 0</b>
+                            {events.map((line, j) => <span key={j}>{line}</span>)}
                             <span>{row.failed.join('、')}。未触发的伤害不计入总伤，也不触发命中增益。</span>
                             {row.component.type === 'overload' && <span>若成功触发，使用超限会心，固定 2 倍，不吃暴击率/暴击伤害。</span>}
                           </span>
@@ -1258,6 +1261,7 @@ export default function Builds() {
                           tip=""
                           content={<>
                             {row.note && <b className="dmg-steps-note">{row.note}</b>}
+                            {events.map((line, j) => <p className="muted" key={j}>{line}</p>)}
                             {row.component.recovery && !!(row.component.recovery[0] || row.component.recovery[1]) && (
                               <p className="muted">元素 {row.component.nativeElementId} 回能配置：角色 {row.component.recovery[0] / 10000}，奇波 {row.component.recovery[1] / 10000}，间隔 {row.component.recovery[2]} 毫秒。非实测到账。</p>
                             )}

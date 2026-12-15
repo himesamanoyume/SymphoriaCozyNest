@@ -5,6 +5,7 @@ import type { DamageComponent } from '../../logic/skills';
 import { actionOf, castSequence, isChase } from './casts';
 import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
 import { createBattle, type Trace } from './events';
+import { createJournal } from './journal';
 import { pulseSchedule } from './clock';
 import { criticalBranches, type HitGroup } from './critical';
 import { assignFrames, interleavedPair } from './interleaved';
@@ -38,6 +39,7 @@ export interface TimelineOptions {
   lowHp?: boolean;
   kill?: boolean;
   petCast?: boolean;
+  journal?: boolean;
   trace?: (entry: Trace) => void;
 }
 
@@ -52,7 +54,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const will = willProgram(plan.will);
     program = { triggers: [...program.triggers, ...will.triggers], bonuses: [...program.bonuses, ...will.bonuses] };
   }
-  const battle = createBattle(program.triggers, options.trace);
+  const journal = options.journal ? createJournal(program) : undefined;
+  const battle = createBattle(program.triggers, options.trace, journal?.push);
   const casts = castSequence(plan.rows.map(r => r.component));
   let pairs: Map<number, NonNullable<ReturnType<typeof interleavedPair>>> | undefined;
   let interleaved: Set<number> | undefined;
@@ -159,6 +162,11 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       battle.dispatch({ kind: 'second', actor, time: ++seconds });
     }
     battle.advance(time);
+    if (journal) for (const bonus of prepared?.active ?? []) {
+      const end = renewed.get(bonus) ?? (bonus.pending ? 0 : bonus.seconds);
+      if (end !== undefined && end > elapsed && end <= time) journal.transfer(bonus, end, bonus.count, 0);
+      if (bonus.begins !== undefined && bonus.begins > elapsed && bonus.begins <= time) journal.transfer(bonus, bonus.begins, 0, bonus.count);
+    }
     elapsed = time;
     if (prepared?.active.length) previous = -1;
   }
@@ -167,6 +175,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   type Part = { component: DamageComponent; state: ReturnType<typeof current> };
   const rows: Part[][] = [];
   for (const [index, row] of plan.rows.entries()) {
+    journal?.row(index);
     const { cast, start, summon } = casts[index];
     const { component, resources } = row;
     if (row.time !== undefined) {
@@ -180,6 +189,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           // 只刷新治疗者自己的交接效果；受益者不能冒领一次施放或治疗触发。
           for (const bonus of prepared?.active ?? []) {
             if (bonus.effect.source.member !== pulse.member || bonus.refreshOnHeal !== pulse.skill) continue;
+            const end = renewed.get(bonus) ?? (bonus.pending ? 0 : bonus.seconds);
+            journal?.transfer(bonus, pulse.time, end !== undefined && end <= pulse.time ? 0 : bonus.count, bonus.count);
             renewed.set(bonus, pulse.time + (bonus.seconds ?? Infinity));
             previous = -1;
           }
@@ -202,6 +213,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if (component.hitFrames && !interleaved?.has(index)) {
       const pair = interleavedPair(plan.rows, casts, index);
       if (pair) {
+        journal?.pair(index, pair.next, pair.slots);
         (pairs ??= new Map()).set(index, pair);
         (interleaved ??= new Set()).add(index).add(pair.next);
       }
@@ -254,6 +266,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if (!row.skipped) {
       let state = current(scopedAction), first = 1;
       for (let hit = 1; hit <= component.hits; hit++) {
+        journal?.hit(hit);
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
           damageType: component.type, element: component.element, inventory: resources.before };
         const events = battle.dispatch({ kind: 'hit', ...contact });
@@ -315,6 +328,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         battle.dispatch({ kind: 'finishHit', actor, cast, skill, action: enhanced ? '强化普攻' : action });
       }
     }
+    journal?.hit();
     for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action, skill });
     if (signal && signal.afterHit === undefined) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     if (row.windGained) battle.dispatch({ kind: 'wind', actor, cast });
@@ -324,7 +338,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     rows.push(parts);
   }
-  return { rows, pairs, interleaved, staggerNotes, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRows, heals };
+  return { rows, pairs, interleaved, changes: journal?.changes, staggerNotes, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRows, heals };
 }
 
 export function timelineCache(options: TimelineOptions = {}, damageOnly = false) {
@@ -404,7 +418,7 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     // 批量评分只读命中快照。末击之后仍执行状态变化，但在展示请求前不构建末态面板。
     const end = timeline.final;
     let final: Snapshot | undefined;
-    return { rows, staggerNotes: timeline.staggerNotes, interleaved: timeline.interleaved, gearShields: timeline.gearShields, chaseShieldRow: timeline.chaseShieldRows[0], chaseShieldRows: timeline.chaseShieldRows, get heals() {
+    return { rows, changes: timeline.changes, staggerNotes: timeline.staggerNotes, interleaved: timeline.interleaved, gearShields: timeline.gearShields, chaseShieldRow: timeline.chaseShieldRows[0], chaseShieldRows: timeline.chaseShieldRows, get heals() {
       return timeline.heals.map(({ state, ...entry }) => ({ ...entry, snapshot: state && resolve(state) }));
     }, get final() {
       if (!final) {

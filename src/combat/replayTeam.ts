@@ -49,7 +49,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
     const seen = new Set<string>();
     const damageElements = new Map([[hero.id, elements]]);
     const cache = compact ? searchContextCache() : undefined;
-    const replay = (plan: typeof options[number]) => {
+    const replay = (plan: typeof options[number], journal = false) => {
       const start = compact ? JSON.stringify([plan.opening, plan.lastMark, plan.will, plan.maple]) : '';
       let ledger = ledgers.get(start);
       if (!ledger) {
@@ -60,7 +60,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
       // 兼容旧调用方的返回结构，主控增益只从事件快照读取。
       const selfSkillBuffs = { bundles: [] as StatBundle[], mods: {} };
       const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan, damageElements, cache, policy?.petFacts);
-      if (start) {
+      if (start && !journal) {
         const gear = ctx.preparedGear;
         const signature = JSON.stringify([start, plan?.petPaid, ctx.bundles.map(b => b.attributes), ctx.mods, gear?.key, gear?.shared?.level]);
         if (seen.has(signature)) return;
@@ -79,15 +79,21 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
       const teamMods = mergeTeamMods(ctx.mods, stats.selfMods);
       const opening = plan.opening;
       const axisResult = evaluateAxis(axis, stats.totals, main.level, targetFor, teamMods, opening, undefined,
-        { stats, ledger, ...initial, skills, petCast: !!main.pet });
+        { stats, ledger, ...initial, skills, journal, petCast: !!main.pet });
       return { ctx, stats, teamMods, opening, axisResult, selfSkillBuffs, technique,
         score: axisResult.total + technique.total, coverage: axisResult.coverage, blockedRows: axisResult.blockedRows };
     };
-    let best = replay(options[0])!;
+    let chosen = options[0];
+    let best = replay(chosen, options.length === 1)!;
     for (let i = 1; i < options.length; i++) {
       const trial = replay(options[i]);
-      if (trial && compareObjective(trial, best) > 0) best = trial;
+      if (trial && compareObjective(trial, best) > 0) {
+        best = trial;
+        chosen = options[i];
+      }
     }
+    // 只为胜出分支收集触发明细，不把遍历过的每条路线日志保存在候选缓存中。
+    if (options.length > 1) best = replay(chosen, true)!;
     const panels = partyPanels(input, members, best.stats);
     return { ...best, energy: energyReport(input, members, best.ctx.support, best.axisResult),
       petReports: petReports(input, members, best.ctx.support, best.axisResult.rows, targetFor('无')),

@@ -253,6 +253,7 @@ export interface AxisEntry extends StaggerInput {
   produce: Record<string, number>;
 }
 export interface AxisLedgerRow extends StaggerInput {
+  changes?: import('../combat/engine/journal').AxisChange[];
   /** 入场后的秒数；旧轴未提供时间时为空。 */
   time?: number;
   component: DamageComponent;
@@ -276,6 +277,7 @@ export interface AxisLedgerRow extends StaggerInput {
 }
 export interface AxisIssue { line: number; key: string; reason: string }
 export interface AxisResult {
+  openingChanges?: import('../combat/engine/journal').AxisChange[];
   /** 仅列非库存前置失败。line 指原始编辑行，不随派生行移动。 */
   blockedRows: AxisIssue[];
   total: number;
@@ -354,9 +356,9 @@ export function evaluateAxis(
       const duration = (options.stats.axisActor?.grade ?? 0) >= 1 ? '永久' : '24秒';
       note = `${note}按${defense}的${row.shield === 'ultimate' ? 400 : 200}%估算，理论盾量 ${shieldAmount(row.shield, options.stats)}，持续${duration}，未模拟破盾。`;
     }
-    return { ...row, note, damage, snapshot: parts?.[0]?.snapshot, parts };
+    return { ...row, note, changes: timeline?.changes?.get(index), damage, snapshot: parts?.[0]?.snapshot, parts };
   });
-  return { ...plan, rows, total, final: timeline?.final, uncertain: timeline?.uncertain ?? [],
+  return { ...plan, rows, total, openingChanges: timeline?.changes?.get(-1), final: timeline?.final, uncertain: timeline?.uncertain ?? [],
     gearShields: timeline?.gearShields, chaseShieldRow: timeline?.chaseShieldRow, chaseShieldRows: timeline?.chaseShieldRows, heals: timeline?.heals };
 }
 

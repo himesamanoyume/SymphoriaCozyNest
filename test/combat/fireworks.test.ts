@@ -73,6 +73,9 @@ it('普攻末两段按命中顺序排列，球体和炸弹各自归到同一次�
   const result = teamReplay({ data, hero, heroSkills: heroes, mainIndex: 0, petMap: {}, axis,
     battle: {}, targetFor: () => DEFAULT_TARGET })([{ ...member, grade: 4 }]);
   expect(result.energy.knownRecovery).toBe(20);
+  const expired = teamReplay({ data, hero, heroSkills: heroes, mainIndex: 0, petMap: {},
+    axis: axis.map((e, i) => i === 1 ? { ...e, delayMs: 24000 } : e), battle: {}, targetFor: () => DEFAULT_TARGET })([{ ...member, grade: 4 }]);
+  expect(expired.energy.knownRecovery).toBe(0);
 });
 it('支援星决的两层灼灼与独立团队强化共存，无重击计划不预付引爆天赋', () => {
   const team = [{ ...member, heroId: '107001' }, member];
