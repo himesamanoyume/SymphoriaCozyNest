@@ -23,6 +23,8 @@ import { criticalRules, staticSouls } from '../src/combat/rules/gear';
 import { supportGearIds } from '../src/combat/rules/supportGear';
 import { petOpeningIds } from '../src/combat/rules/petOpening';
 import { techniqueParts } from '../src/combat/rules/petHits';
+import { petProgram, petPrograms } from '../src/combat/rules/petProgram';
+import hitWindows from '../src/data/hit-windows.json';
 import { petStates } from '../src/combat/rules/petStates';
 import { petAttackDown } from '../src/combat/formulas/petAttackDown';
 import { afterHitTraits } from '../src/combat/formulas/petAfterHit';
@@ -181,7 +183,8 @@ for (const e of sets.values()) if (e.pieces === 4 && !AXIS_SETS.has(e.id) && !cr
 for (const e of affixes) if (e.conditional && !AXIS_AFFIXES.has(e.id) && !criticalRules[e.id] && !['1014', '1015'].includes(e.id)) {
   problems.push(`未分类条件词条 ${e.id}:${e.level}`);
 }
-report('奇波特技有结构化效果', techniques, structured);
+report('奇波特技有面板增益或目标修正规则（不含纯直伤和纯恢复）', techniques, structured);
+report('奇波特技预编译施放记录（不代表全部附带条款已实现）', techniques, id => !!petPrograms[id]);
 let stateRows = 0, stateMatches = 0;
 for (const [skillId, state] of Object.entries(petStates)) {
   const skill = Object.values(pets).flatMap(p => p.skills).find(s => s.id === skillId && s.category === '特技');
@@ -218,6 +221,8 @@ const techniquesWithDamage = new Set<string>();
 let receipts = 0, consumed = 0, control = 0;
 for (const [petId, pet] of Object.entries(pets)) for (const skill of pet.skills.filter(s => s.category === '特技')) {
   const parts = techniqueParts(skill);
+  if (!petProgram(skill) || (!parts.length && !structured(skill.id) && !(skill.id in hitWindows.petRecovery)
+    && !(skill.id in hitWindows.conditionalRecovery))) problems.push(`特技缺少可执行路径 ${petId}/${skill.id}`);
   const text = skill.descriptions[0].at(-1) ?? '';
   const down = petAttackDown(skill, { 1: 500 });
   if (/攻击力下降|攻击力降低/.test(text) || down) {

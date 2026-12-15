@@ -1,0 +1,49 @@
+import { it, expect } from 'vitest';
+import { petProgram, petPrograms, type PetCastFacts } from '../../src/combat/rules/petProgram';
+import { techniqueParts } from '../../src/combat/rules/petHits';
+import { petTechniqueCasts, petTechniques, type PetSkillsMap } from '../../src/logic/team';
+import { evaluatePetTechnique } from '../../src/logic/petOutput';
+import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { petSkillEffects } from '../../src/logic/petEffects';
+import evidence from '../../src/data/hit-windows.json';
+import { read } from './fixtures/data';
+
+const pets: PetSkillsMap = read('pet-skills'), builds = read('pet-builds');
+const skill = (id: string) => petTechniques(pets[id])[0];
+const run = (id: string, facts: PetCastFacts) => evaluatePetTechnique(builds, id, pets[id], undefined,
+  () => DEFAULT_TARGET, { attributes: {}, allElement: 0, facts });
+
+it('全部物种使用相同的施放记录，缺少直伤必须有独立增益、治疗或护盾，非特技不入轴', () => {
+  const ids = new Set<string>();
+  for (const [id, pet] of Object.entries(pets)) {
+    const s = skill(id), program = petProgram(s)!;
+    ids.add(s.id);
+    expect(program, id).toBeDefined();
+    expect(petTechniqueCasts(pet, builds.pets[id])).toMatchObject([{ times: 1, produces: program.gain ?? {} }]);
+    if (!techniqueParts(s).length) expect(petSkillEffects.has(s.id) || s.id in evidence.petRecovery || s.id in evidence.conditionalRecovery, s.id).toBe(true);
+    expect(techniqueParts({ ...s, descriptions: [Array(5).fill('不从展示文字推断数值')] }).map(p => [p.ratio, p.hits]))
+      .toEqual(techniqueParts(s).map(p => [p.ratio, p.hits]));
+  }
+  expect(ids).toEqual(new Set(Object.keys(petPrograms)));
+  expect(ids.size).toBe(213);
+});
+
+it('高热替换、已有缘聚、后续撞击、滚动与反击均由明确状态授权，不额外产印', () => {
+  const parts = (id: string, facts: PetCastFacts) => techniqueParts(skill(id), facts);
+  expect(parts('500294', { elapsed: 39 }).map(p => p.element)).toEqual(['水', '水']);
+  expect(parts('500294', { elapsed: 40 }).map(p => p.element)).toEqual(['水', '火']);
+  expect(parts('500610', { fateReady: true }).map(p => p.hits)).toEqual([3, 3]);
+  expect(parts('500748', { followReady: true }).at(-1)?.ratio).toBe(348.9);
+  expect(parts('500814', { rollingContacts: 3 }).map(p => [p.ratio, p.hits])).toEqual([[549.1, 3], [1647.2, 1]]);
+  expect(parts('500211', { shieldContacts: 2 }).map(p => [p.ratio, p.hits])).toEqual([[437.7, 1], [291.8, 2]]);
+  expect(run('500211', { shieldContacts: 2 }).total).toBeGreaterThan(run('500211', {}).total);
+});
+
+it('收割按已损生命和各分支攻击力封顶，合计上限只扣本次镰刀倍率', () => {
+  for (const [id, cap] of [['500815', 122.2], ['500816', 488.6]] as const) {
+    const execute = (targetLostHp: number) => run(id, { targetLostHp }).parts.find(p => p.component.key.endsWith(':execute'));
+    expect(execute(0)).toBeUndefined();
+    expect(execute(100)?.outcomes[0].result.breakdown.base).toBeCloseTo(32);
+    expect(execute(1e9)?.component.ratio).toBeCloseTo(cap);
+  }
+});

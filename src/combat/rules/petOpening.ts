@@ -8,6 +8,7 @@ import { inflictsBleed, petAilmentIds } from './petSecondary';
 import type { TeamBuff } from '../../logic/team';
 import { MARK_CAP } from './marks';
 import type { PriorSupply } from './petFactors';
+import type { PetCastFacts } from './petProgram';
 
 /** 只从先行动的队友奇波读取。共享印记按实际到账枚数估算；概率钢尾不能保证目标已有裂伤。 */
 export interface PriorTechnique { id: string; label: string; attributes: Record<string, number> }
@@ -33,6 +34,7 @@ export function priorTechnique(traits: readonly { id: string; title: string }[],
 
 /** 仅轴首施放前/施放时有效的奇波效果。施放后或命中后产生的效果不得倒灌本次特技。 */
 export interface PetOpening {
+  facts?: PetCastFacts;
   payment?: PetPayment;
   /** 仅用于火羊状态时点的离线对照。默认按正文顺序，直伤与印记超限后才获得。 */
   strengthTiming?: 'beforeTechnique' | 'beforePayment' | 'afterPayment';

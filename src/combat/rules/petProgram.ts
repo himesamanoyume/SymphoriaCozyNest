@@ -1,0 +1,51 @@
+import type { PetSkill } from '../../logic/team';
+import type { DamageBasis } from '../../logic/skills';
+import evidence from '../../data/hit-windows.json';
+
+interface PetStage { line: number; basis: DamageBasis; ratio: number; hits: number; element: string }
+export interface PetProgram {
+  level: number;
+  parts: readonly PetStage[];
+  gain?: Record<string, number>;
+  spend?: { element: string; count: number; kind: 'critical' | 'overload' | 'shock' | 'bind'; criticalBonus?: number };
+  counter?: number;
+  rolling?: { ratio: number; interval: number };
+  execute?: { percent: number; cap: number; combined: boolean };
+  hot?: number;
+  fate?: { ratio: number; hits: number };
+  follow?: number;
+}
+
+// 现有计算器只提供最高档特技。缺档资料不套用其他等级参数。
+export const petPrograms = evidence.petPrograms as Record<string, PetProgram>;
+export function petProgram(skill?: PetSkill) {
+  if (!skill) return;
+  const program = petPrograms[skill.id];
+  if (program?.level === skill.descriptions[0]?.length) return program;
+}
+
+export interface PetCastFacts {
+  /** 出手前的奇波状态。缺省只结算一次轴首施放，不借用主控生命或受击开关。 */
+  hpPercent?: number;
+  elapsed?: number;
+  tookDot?: boolean;
+  shieldContacts?: number;
+  rollingContacts?: number;
+  fateReady?: boolean;
+  followReady?: boolean;
+  targetLostHp?: number;
+}
+
+export function conditionalTechniqueText(skill: PetSkill, attack: number) {
+  const p = petProgram(skill);
+  if (!p) return '\n当前档位没有对应的施放记录。';
+  const notes: string[] = [];
+  if (p.counter) notes.push(`护盾受接触后每次反击基础伤害 ${Math.round(attack * p.counter / 100)}，未发生接触时不计。`);
+  if (p.rolling) notes.push(`每次滚动接触基础伤害 ${Math.round(attack * p.rolling.ratio / 100)}，间隔 ${p.rolling.interval} 秒；未指定接触次数时仅计砸地。`);
+  if (p.execute) notes.push(`收割按目标已损生命的 ${p.execute.percent}% 估算，${p.execute.combined ? '与镰刀一击合计' : '额外一击'}上限 ${Math.round(attack * p.execute.cap / 100)}。轴首未知已损生命时不预付额外伤害。`);
+  if (p.hot) notes.push('轴首尚未高热；高热时只替换最后一段撞击，不叠加水火两份。');
+  if (p.fate) notes.push('轴首未叠满九层缘，不预付缘聚追加攻击。');
+  if (p.follow) notes.push('本次施放后才获得糖葫芦，首次不计后续撞击。');
+  if (p.spend?.kind === 'bind' || p.spend?.kind === 'shock') notes.push('纯控制消费不提高输出，推荐路线保留这枚印记。');
+  return notes.length ? `\n${notes.join('')}` : '';
+}

@@ -3,6 +3,7 @@ import type { PetSkill } from '../../logic/team';
 import type { DamageComponent } from '../../logic/skills';
 import type { Quantities } from '../engine/resources';
 import { markExtras } from './markExtras';
+import { petProgram } from './petProgram';
 
 export interface PetPayment {
   skill: string;
@@ -10,7 +11,6 @@ export interface PetPayment {
   count: number;
   criticalBonus?: number;
 }
-const criticalBonus: Record<string, number> = { '50051601': 450, '50051701': 900, '50051801': 900 };
 
 /** 主控奇波最后施放的可选方案：只允许消费奇波阶段已经产出的印记。不为非计分控制效果花费。 */
 export function petPayment(skill: PetSkill | undefined, profile: PetProfile | undefined, inventory: Quantities): PetPayment | undefined {
@@ -18,11 +18,10 @@ export function petPayment(skill: PetSkill | undefined, profile: PetProfile | un
   const level = skill.descriptions[0]?.length;
   const mark = profile.marks.find(m => m.action === '消耗' && m.skillId === skill.id && m.levels.includes(level));
   if (!mark || mark.count !== 1 || !(inventory[mark.element] >= mark.count)) return;
-  const bonus = criticalBonus[skill.id];
-  if (bonus && mark.element === '木' && mark.sentence.includes(`暴击伤害提高${bonus / 100}%`)) {
-    return { skill: skill.id, element: mark.element, count: 1, criticalBonus: bonus };
-  }
-  if (mark.sentence.includes('造成1次超限伤害')) return { skill: skill.id, element: mark.element, count: 1 };
+  const spend = petProgram(skill)?.spend;
+  if (!spend || spend.count !== mark.count || spend.element !== mark.element) return;
+  if (spend.kind === 'critical') return { skill: skill.id, element: spend.element, count: 1, criticalBonus: spend.criticalBonus };
+  if (spend.kind === 'overload') return { skill: skill.id, element: spend.element, count: 1 };
 }
 
 /** 按奇波自身攻击和超限面板估算；完整火灼烧与光真伤各自只附加一次。 */

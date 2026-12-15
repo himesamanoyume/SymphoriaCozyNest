@@ -1,6 +1,7 @@
 import type { DamageComponent } from './skills';
-import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData } from './petBuild';
-import { petTechniques, plannedCastCount, type PetSkillData } from './team';
+import { computePetPanel, defaultPetBuild, selectedFactors, type PetBuild, type PetBuildData } from './petBuild';
+import { petTechniques, type PetSkillData } from './team';
+import { petProgram } from '../combat/rules/petProgram';
 import { computeDamage, mergeTeamMods, type TargetProfile, type TeamMods } from './damage';
 import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { petMarkDamage } from '../combat/rules/petPayment';
@@ -50,7 +51,7 @@ export function evaluatePetTechnique(
   const traits = data.pets[id].traits;
   const context: EffectContext = { targetKind: 'pet', targetElements: pet.element.split(/[、/]/), isSelf: true,
     sourceBase: panel.base, sourceTotal: { ...panel.totals } };
-  const segments = techniqueParts(skill);
+  const segments = techniqueParts(skill, opening.facts);
   if (!segments.length) return { parts, total: 0 };
   const source = petSkillEffects.get(skill.id) ?? petExtraEffects.get(skill.id);
   // 命中后才叠加的特技效果不能在施放时预付第一层。
@@ -91,7 +92,7 @@ export function evaluatePetTechnique(
   const triggers = [...traits, ...panel.factors, skill].map(s => s.id).filter(id => petContactRules.has(id))
     .map(id => petExtraEffects.get(id) ?? petSkillEffects.get(id)).filter((e): e is EffectSource => !!e);
   const max = Math.max(factor?.limit ?? 0, ...triggers.flatMap(s => s.effects.map(e => e.maxStacks ?? 1)));
-  const times = plannedCastCount('特技', petSkillText(skill));
+  const times = 1; // 轴首仅施放一次；多枚、连段与周期已经在施放记录中展开。
   let contacts = 0;
   for (const [index, segment] of segments.entries()) {
     const target = targetFor(segment.element);
@@ -146,7 +147,23 @@ export function evaluatePetTechnique(
     addPetAttributes(branch.panel, panel.base, { 1001: finalAttack });
     branchLabels[i] = [...branchLabels[i], `${factor.name} · 攻击力+${finalAttack / 100}%`];
   }
-  parts.push(...secondaryParts(skill.id, traits, parts, branches, panel.level, targetFor, after, times));
+  const secondary = secondaryParts(skill.id, traits, parts, branches, panel.level, targetFor, after, times);
+  const execute = petProgram(skill)?.execute, lost = opening.facts?.targetLostHp ?? 0;
+  if (execute && Number.isFinite(lost) && lost > 0) {
+    // 收割只读取本次命中前已损生命，不把队友总伤、目标数量或事后伤害当成可用生命差。
+    const last = segments[segments.length - 1];
+    const cap = execute.cap - (execute.combined ? last.ratio : 0);
+    const outcomes = branches.flatMap((branch, i) => {
+      if (!(cap > 0 && branch.panel['1'] > 0)) return [];
+      const ratio = Math.min(cap, lost * execute.percent / branch.panel['1']);
+      const component: DamageComponent = { ...last, key: `${skill.id}:execute`, name: '收割 · 已损生命', label: '收割',
+        hits: 1, ratio, secondary: true, sourceText: `已损生命 ${lost} × ${execute.percent}%，按攻击力 ${Number(cap.toFixed(3))}% 封顶。` };
+      return [{ probability: branch.probability, labels: branchLabels[i], result: computeDamage(component, branch.panel, panel.level, targetFor(last.element), after) }];
+    });
+    if (outcomes.length) parts.push({ component: outcomes[0].result.component, outcomes,
+      damage: Math.round(outcomes.reduce((n, b) => n + b.result.expected * b.probability, 0)), note: outcomes[0].result.component.sourceText });
+  }
+  parts.push(...secondary);
   // 尾火羊、炎灼角羊正文把增幅列在超限之后。默认不倒灌超限与灼烧；提前生效仅用于对照。
   if (payment && strength && timing === 'beforePayment') for (const [i, branch] of branches.entries()) {
     addPetAttributes(branch.panel, panel.base, { 1229: strength });

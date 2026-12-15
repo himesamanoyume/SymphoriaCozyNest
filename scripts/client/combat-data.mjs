@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { dropPools } from '../wiki/pet-drops.mjs';
 import { compilePassiveHeals } from './pet-recovery.mjs';
+import { compilePetPrograms } from './pet-programs.mjs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -189,6 +190,9 @@ export function inspectBatch(batch) {
     check(rows.length === elements.length && elements.every(el => rows.some(([key, value]) => key === el && value === amount)),
       `${id}: 因子正文与客户端等级参数不符`);
   }
+  try {
+    check(hash(compilePetPrograms(pets, builds, windows.techniques)) === hash(windows.petPrograms ?? {}), '奇波特技施放记录与目录不一致');
+  } catch (error) { errors.push(error.message); }
   for (const id of new Set([...Object.keys(pets), ...Object.keys(builds.pets)])) {
     const profile = builds.pets[id], pet = pets[id];
     if (!profile || !pet) { errors.push(`${id}: 奇波培养与技能目录不匹配`); continue; }

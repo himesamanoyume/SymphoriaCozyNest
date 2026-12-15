@@ -66,7 +66,8 @@ it('蓝结晶只读冰刺命中及来源基础攻击，五次恶灵摄取只降�
     expect(petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id] }).some(b => b.id === s.id)).toBe(false);
     if (!fixed) {
       const miss = { ...s, descriptions: [[s.descriptions[0].at(-1)!.split('每枚冰刺')[0]]] };
-      expect(techniqueHits(miss)).toBeGreaterThan(0);
+      // 只有一档的失配资料不能套用五档特技的预编译倍率。
+      expect(techniqueHits(miss)).toBe(0);
       expect(petAttackDown(miss, panel.base)).toBeUndefined();
     }
   }

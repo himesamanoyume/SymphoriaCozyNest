@@ -9,7 +9,8 @@ export function petAttackDown(skill: PetSkill, sourceBase: Record<string, number
   const effect = source?.effects.find(e => e.kind === 'attackReduction');
   if (!source || effect?.kind !== 'attackReduction' || effect.target.scope !== 'enemy') return;
   const spike = effect.trigger === 'iceSpike';
-  if (!techniqueParts(skill).some(p => p.hits > 0 && (!spike || p.sourceText.includes('赋予敌方「蓝结晶」')))) return;
+  const parts = techniqueParts(skill);
+  if (!(spike ? parts[2] : parts[0])?.hits) return;
   const percent = resolveAmount(effect.amount, { sourceBase, sourceTotal: {} });
   if (percent == null) return;
   return { label: source.label, percent, seconds: effect.duration, spike };

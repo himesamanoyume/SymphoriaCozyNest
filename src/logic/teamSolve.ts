@@ -1291,7 +1291,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
         const openingKey = `${setup}:${refId(m.soul)}:${support?.petPaid?.skill ?? ''}`;
         const known = full ? undefined : openingScores.get(openingKey);
         petDamage = known ?? techniqueScore(m.pet, m.petBuild,
-          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply, debuffs: ctx.priorDebuffs });
+          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), facts: input.preparation?.petFacts?.[m.pet],
+            payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply, debuffs: ctx.priorDebuffs });
         if (known === undefined) openingScores.set(openingKey, petDamage);
       }
       const timeline = (m.pet ? timelineWithPet : timelineFor)(axisResult, stats, mods);

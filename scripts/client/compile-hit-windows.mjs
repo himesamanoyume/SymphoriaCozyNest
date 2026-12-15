@@ -1,6 +1,7 @@
 // 只编译有逐级倍率、归属、元素及命中窗口交叉证据的候选。运行时仍须对齐正文总倍率。
 import { readFileSync, writeFileSync } from 'node:fs';
 import { compilePetWindows } from './pet-windows.mjs';
+import { compilePetPrograms } from './pet-programs.mjs';
 import { rubyWindows } from './ruby-windows.mjs';
 import { summerWindows } from './summer-windows.mjs';
 import { interleavedWindows, orderedWindows } from './ordered-windows.mjs';
@@ -395,7 +396,9 @@ const petSource = read('data-wiki/pet-tracks.json'), pets = read('public/data/pe
 const values = read('public/data/hero-damage-local.json').skills;
 const techniques = compilePetWindows(petSource, pets, values, wiki.resourceVersion);
 const petRecovery = compilePetRecovery(petSource, pets, values);
-const passiveRecovery = compilePassiveHeals(local.passiveRecovery, read('public/data/pet-builds.json'), values);
+const builds = read('public/data/pet-builds.json');
+const programs = compilePetPrograms(pets, builds, techniques);
+const passiveRecovery = compilePassiveHeals(local.passiveRecovery, builds, values);
 const conditionalRecovery = compileConditionalRecovery(petSource, pets, values);
 if (ruby.levels !== 0x1ffe) throw Error('红宝石强化普攻缺少等级');
 const selfRecovery = compileSelfRecovery(petSource, pets, values);
@@ -403,7 +406,9 @@ const ordered = orderedWindows(wiki, forms, local, descriptions);
 const interleaved = interleavedWindows(wiki, forms, local);
 const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing, techniques, petRecovery, passiveRecovery, conditionalRecovery, ruby, selfRecovery, ordered, interleaved };
 const dest = 'src/data/hit-windows.json';
-const output = JSON.stringify(result, null, 2).replace(/\{\s+"hits": (\d+),\s+"levels": (\d+)\s+\}/g, '{"hits": $1, "levels": $2}') + '\n';
+const programsJson = Object.entries(programs).map(([id, row]) => `    "${id}": ${JSON.stringify(row)}`).join(',\n');
+const output = JSON.stringify(result, null, 2).replace(/\{\s+"hits": (\d+),\s+"levels": (\d+)\s+\}/g, '{"hits": $1, "levels": $2}')
+  .slice(0, -2) + `,\n  "petPrograms": {\n${programsJson}\n  }\n}\n`;
 if (process.argv.includes('--check')) {
   if (readFileSync(dest, 'utf8').replace(/\r\n/g, '\n') !== output) throw Error('动作窗口证据变化，请重新复核');
 } else writeFileSync(dest, output, 'utf8');

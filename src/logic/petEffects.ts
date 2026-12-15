@@ -114,6 +114,9 @@ export const petSkillEffects = new Map([
   ...[['50000202', '水灵涟漪'], ['50000302', '灵偶涟漪'], ['50000404', '潮汐涟漪']].map(([id, title]) =>
     openingEffect(id, title, '24', 400, { ...party, elements: ['水'] })),
   openingEffect('50007201', '极寒冲刺', '29', 400),
+  openingEffect('50035701', '迅愈之风', '35', 500, party),
+  openingEffect('50035801', '风绒守护', '35', 1000, party),
+  openingEffect('50054401', '羽翼攻击', '35', 500, party),
   openingEffect('50025401', '冰牙连刺', '7', 250), openingEffect('50025501', '冰牙爆袭', '7', 250),
   openingEffect('50025601', '冰牙横扫', '7', 250),
   ...Object.entries(petStates).flatMap(([id, rule]) => rule.trigger === 'start'
@@ -270,6 +273,7 @@ const effectGroups = [
   ['532080','532081','532082'], ['532083','532084','532085'], ['532092','532093','532094'],
   // 彩虹之雨和涟漪同为「受治疗效果提高·小」4%。领域另有防御，二者同时命中时保留领域。
   ['50000202','50000302','50000404','50075201'], ['50007903','50008003','50008102'],
+  ['50035701','50035801','50054401'],
   ['520174','520189','520190'], ['50011502','50011602'], ['50093201','50093301'], ['50005701','50009101'],
 ];
 const groupById = new Map(effectGroups.flatMap(group => group.map(id => [id, group[0]] as const)));

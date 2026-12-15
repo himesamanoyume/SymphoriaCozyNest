@@ -6,6 +6,7 @@ import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type Effe
 import { estimateLayers, type KitFacts, type LayerInput } from './layers';
 import { petEffectGroup, petExtraEffects, petSkillEffects } from './petEffects';
 import { petContactRules, techniqueHits } from '../combat/rules/petHits';
+import { petProgram } from '../combat/rules/petProgram';
 import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { CATEGORY_ATTR, type TeamMods } from './damage';
 import { selectedSkillLevel } from './loadout';
@@ -442,11 +443,13 @@ export function petTechniqueCasts(pet: PetSkillData | undefined, profile?: PetPr
   return petTechniques(pet).slice(0, 1).map(s => {
     const text = petSkillText(s);
     const level = s.descriptions?.[0]?.length ?? 0;
-    const records = profile?.marks.filter(m => m.action === '获得' && m.skillId === s.id && m.levels.includes(level));
-    const produces = records?.length ? {} : parseMarks(text).produces;
-    for (const m of records ?? []) produces[m.element] = (produces[m.element] ?? 0) + m.count;
-    const times = plannedCastCount('特技', text);
-    return { title: s.title, kind: '奇波特技', text, times, produces: scaledMarks(produces, times), cooldown: s.cooldown, level };
+    const program = petProgram(s);
+    // 缺少编译记录的兼容预览只读取档案。正式目录按整次施放给印，不按命中再乘。
+    const produces = { ...program?.gain };
+    if (!program) for (const m of profile?.marks ?? []) {
+      if (m.action === '获得' && m.skillId === s.id && m.levels.includes(level)) produces[m.element] = m.count;
+    }
+    return { id: s.id, title: s.title, kind: '奇波特技', text, times: 1, produces, cooldown: s.cooldown, level };
   });
 }
 
@@ -510,6 +513,7 @@ export function petTeamBuffs(
     if (['50060901', '50061001', '50061101'].includes(id)) return; // 「缘」由固有特性统一结算
     const explicit = petSkillEffects.get(id) ?? petExtraEffects.get(id);
     // 未迁移的六维缩放不再按上限冒充实际数值。
+    if (setup && !explicit) return; // 正式配装只执行具体规则，禁止文字把自身/条件增益发给主控。
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
     const contacts = petContactRules.has(id) ? techniqueHits(petTechniques(pet)[0], id) : undefined;
     if (contacts === 0) return;
@@ -517,7 +521,7 @@ export function petTeamBuffs(
     if (id === '5101304') return; // 普通奇波技能不在当前特技计划内
     const fate = ['520190', '520189', '520174'].includes(id);
     // 特技授予三层，固有特性在施放时授予一层；未达到九层不获得额外 5%。
-    const layers = contacts ?? (fate ? Math.min(9, (petLayers.casts ?? 0) * 4) : estimateLayers(text ?? '', petLayers).layers);
+    const layers = contacts ?? (fate ? Math.min(9, (petLayers.casts ?? 0) * 4) : setup ? 1 : estimateLayers(text ?? '', petLayers).layers);
     const context: EffectContext = { ...effectContext, layers };
     const attributes = structured && explicit ? resolvedAttributes(explicit, context)
       : (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts, petLayers).attributes;

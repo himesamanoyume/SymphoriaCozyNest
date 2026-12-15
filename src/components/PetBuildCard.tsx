@@ -12,6 +12,7 @@ import { attackDownText } from '../combat/formulas/petAttackDown';
 import { petAfterHit } from '../combat/formulas/petAfterHit';
 import type { PetPart } from '../combat/rules/petSecondary';
 import { techniqueHits } from '../combat/rules/petHits';
+import { conditionalTechniqueText } from '../combat/rules/petProgram';
 import { passiveHeal, passiveHealText, petRecoveryText, type RecoveryRecipient } from '../combat/formulas/petRecovery';
 import { attrIcon, MARK_ICON } from '../logic/icons';
 import { petSkillText } from '../logic/petBuild';
@@ -224,7 +225,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             <CombatItem
               key={s.id}
               title={s.title}
-              text={petSkillText(s) + petRecoveryText(s.id, panel.total, selected) + petStateText(s, battle?.breakable) + attackDownText(s, panel.base)}
+              text={petSkillText(s) + petRecoveryText(s.id, panel.total, selected) + petStateText(s, battle?.breakable) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'])}
               tags={<>
                 {s.category && <span className="combat-label">{s.category}</span>}
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}
