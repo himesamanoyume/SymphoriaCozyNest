@@ -52,7 +52,7 @@ export function evaluatePetTechnique(
   const traits = data.pets[id].traits;
   const context: EffectContext = { targetKind: 'pet', targetElements: pet.element.split(/[、/]/), isSelf: true,
     sourceBase: panel.base, sourceTotal: { ...panel.totals } };
-  const segments = techniqueParts(skill, opening.facts);
+  const segments = techniqueParts(skill, opening.facts, traits);
   if (!segments.length) return { parts, total: 0 };
   const source = petSkillEffects.get(skill.id) ?? petExtraEffects.get(skill.id);
   // 命中后才叠加的特技效果不能在施放时预付第一层。

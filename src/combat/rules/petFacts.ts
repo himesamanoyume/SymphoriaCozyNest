@@ -6,7 +6,7 @@ const count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) &
 const range = (max: number) => (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max;
 const checks: Record<keyof PetCastFacts, (v: unknown) => boolean> = {
   hpPercent: range(100), elapsed: range(86400), targetLostHp: range(Number.MAX_SAFE_INTEGER),
-  marksGained: count, normalCasts: count, incomingHits: count, priorTechniques: count, shieldContacts: count, rollingContacts: count,
+  marksGained: count, normalHits: count, normalCasts: count, incomingHits: count, priorTechniques: count, shieldContacts: count, rollingContacts: count,
   spendMarks: flag, tookDot: flag, defeatedEnemy: flag, partnerDefeated: flag, fateReady: flag, followReady: flag,
   randomDebuff: v => v === 'attack' || v === 'defense' || v === 'vulnerability',
 };
@@ -22,7 +22,7 @@ export function petFactsText(facts?: PetCastFacts) {
   if (!facts) return '';
   const labels: Record<keyof PetCastFacts, string> = {
     hpPercent: '奇波生命%', elapsed: '已过秒数', targetLostHp: '目标已损生命', marksGained: '已获印记', normalCasts: '普通技能次数',
-    incomingHits: '奇波受击次数', priorTechniques: '此前特技次数', shieldContacts: '护盾接触', rollingContacts: '滚动接触', tookDot: '受过持续伤害', defeatedEnemy: '击败过敌人',
+    normalHits: '普技近期命中', incomingHits: '奇波受击次数', priorTechniques: '此前特技次数', shieldContacts: '护盾接触', rollingContacts: '滚动接触', tookDot: '受过持续伤害', defeatedEnemy: '击败过敌人',
     spendMarks: '指定消费印记', partnerDefeated: '搭档被击败', fateReady: '已有缘聚', followReady: '已有糖葫芦', randomDebuff: '捣蛋鬼分支',
   };
   const values = Object.entries(facts).map(([key, v]) => {

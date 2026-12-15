@@ -55,7 +55,7 @@ const ownTraits: Record<string, Record<string, number>> = {
   '5101316': { '8': 2200 }, '5101201': { '1001': 470, '1003': 470, '1005': 470 },
   '5101617': { '29': 1800 }, '5101220': { '7': 550, '222': 1300 }, '5101225': { '57': 1400 },
   '5101514': { '1001': 1400, '222': 1400 }, '5101102': { '1003': 1800 }, '5101107': { '1003': 2800 },
-  '5101318': { '8': -1000, '1229': 1300 }, '520169': { '21': 5400 }, '5101302': { '105': 1200 },
+  '5101318': { '8': -1000, '1229': 1300 }, '5101302': { '105': 1200 },
 };
 export function openingBonuses(team: readonly TeamMemberState[], mainIndex: number, data?: PetBuildData, souls?: SoulessenceData): PetOpening {
   const main = team[mainIndex];
@@ -114,8 +114,17 @@ const random: Record<string, { chance: number; attributes: Panel }> = {
   '533824': { chance: 0.3, attributes: { 1229: 3000, 8: 3000 } },
 };
 export const petOpeningIds = new Set([ownTraits, ownFactors, partyFactors, elements, conditional, random, priorMarks].flatMap(table => Object.keys(table)));
+petOpeningIds.add('520169');
 petOpeningIds.add('5101615');
 petOpeningIds.add('5101209');
+
+/** 只读当前物种的战斗属性。纯辅助也要能报告自身攻防，不把这些增益回写到培养基础值。 */
+export function traitPanel(id: string, elapsed: number, prior: number) {
+  if ((id === '5101306' || id === '5101514') && elapsed >= 16) return;
+  if (id === '520169') return { 21: Math.max(0, 5400 - prior * 1800) } as Panel;
+  if (id === '5101601' && prior) return { 1001: Math.min(6, prior) * 170 } as Panel;
+  return ownTraits[id];
+}
 
 export function openingBranches(panel: Panel, base: Panel, sources: readonly { id: string }[], opening: PetOpening, target: TargetProfile) {
   const applied: string[] = [];
@@ -125,10 +134,8 @@ export function openingBranches(panel: Panel, base: Panel, sources: readonly { i
   const prior = opening.facts?.priorTechniques ?? 0;
   for (const { id } of sources) {
     const rule = conditional[id];
-    if ((id === '5101306' || id === '5101514') && elapsed >= 16 || id === '531053' && elapsed >= 15) continue;
-    const attrs = id === '520169' && prior ? { 21: Math.max(0, 5400 - prior * 1800) }
-      : id === '5101601' && prior ? { 1001: Math.min(6, prior) * 170 }
-      : ownTraits[id] ?? ownFactors[id] ?? (rule?.when(target) ? rule.attributes : undefined);
+    if (id === '531053' && elapsed >= 15) continue;
+    const attrs = traitPanel(id, elapsed, prior) ?? ownFactors[id] ?? (rule?.when(target) ? rule.attributes : undefined);
     const state = opening.facts && petCondition(id, opening.facts, target);
     if (attrs) addPetAttributes(panel, base, attrs);
     if (state?.attributes) addPetAttributes(panel, base, state.attributes);

@@ -1,4 +1,5 @@
-import { defaultPetBuild, selectedFactors } from '../../logic/petBuild';
+import { traitPanel, addPetAttributes } from '../rules/petOpening';
+import { computePetPanel, defaultPetBuild, selectedFactors } from '../../logic/petBuild';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import type { AxisLedgerRow } from '../../logic/axis';
 import type { TargetProfile } from '../../logic/damage';
@@ -33,7 +34,8 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
     if (!data || !profile || !m.pet) return;
     const pet = input.petMap[m.pet], skill = petTechniques(pet)[0];
     if (!pet || !skill) return;
-    return { id: m.pet, pet, skill, profile, factors: selectedFactors(data, profile, m.petBuild ?? defaultPetBuild(profile)) };
+    const build = m.petBuild ?? defaultPetBuild(profile);
+    return { id: m.pet, pet, skill, profile, build, factors: selectedFactors(data, profile, build) };
   });
   const cooldown = builds.some(b => b?.factors.some(f => f.id === '533805'));
   const sixthSense = builds.some(b => b?.factors.some(f => f.id === '533807'));
@@ -52,16 +54,24 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
     if (sixthSense && !factors.some(f => f.id === '533807')) resource.effects.push({ id: '533807', effect: { reduceTaken: { 全属性: 5.5 } } });
     if (immunity && !profile.traits.some(t => t.id === '5101602')) resource.effects.push({ id: '5101602', effect: { immune: ['裂伤', '中毒'] } });
     const program = petProgram(skill), state = petStates[skill.id];
-    const hits = techniqueHits(skill, undefined, prior);
+    const hits = techniqueHits(skill, undefined, prior, profile.traits);
+    const panel = computePetPanel(data!, profile, b.build, factors);
+    const personal = { ...panel.total };
+    for (const trait of profile.traits) {
+      const values = traitPanel(trait.id, facts.elapsed, (prior?.priorTechniques ?? 0) + 1);
+      if (values) addPetAttributes(personal, panel.base, values);
+    }
+    for (const { effect } of resource.effects) if (effect.attributes) addPetAttributes(personal, panel.base, effect.attributes);
+    const growth = { attack: personal['1'] - panel.total['1'], defense: personal['3'] - panel.total['3'], hp: personal['5'] - panel.total['5'] };
     const freeze = hits >= 5 && profile.traits.some(t => t.id === '5101643');
     const control: Control | undefined = freeze ? { name: '寒冰威压 · 冰冻', seconds: 2 } : controls[skill.id];
     const payment = member === input.mainIndex ? plan?.petPaid : plan?.petRequests?.find(r => r.member === member)?.payment;
     const applied = control && (!control.cost || (payment?.skill === skill.id && payment.element === control.cost));
     const stagger = target.canBreak === false ? 0 : (state?.target === 'self' && state.attribute === 'efficiency'
       && (state.trigger !== 'highHp' || (facts.hpPercent ?? 0) > 80) ? state.percent : 0)
-      + resource.effects.reduce((n, x) => n + (x.effect.attributes?.['222'] ?? 0) / 100, 0)
+      + (personal['222'] ?? 0) / 100
       + (factors.some(f => f.id === '536027') ? staggerStacks(hits).layers * 3 : 0);
-    return { member, skill: skill.id, payment, facts: prior, elapsed, resource, stagger, hits, control: control && { ...control, applied: !!applied },
+    return { member, skill: skill.id, payment, growth, facts: prior, elapsed, resource, stagger, hits, control: control && { ...control, applied: !!applied },
       conditional: !!program?.execute || !!program?.rolling || !!program?.counter };
   });
 }
@@ -70,6 +80,9 @@ export function petReportText(report?: PetReport) {
   if (!report) return '';
   const { control, resource, stagger } = report;
   const notes: string[] = [];
+  const { attack, defense, hp } = report.growth;
+  const changes = [attack && `攻击力 ${Number(attack.toFixed(2))}`, defense && `防御力 ${Number(defense.toFixed(2))}`, hp && `生命上限 ${Number(hp.toFixed(2))}`].filter(Boolean);
+  if (changes.length) notes.push(`本奇波自身特性与条件属性变化：${changes.join('、')}，不修改培养六维。`);
   if (control) notes.push(`${control.name}${control.amount ? `${control.amount}%` : ''}${control.seconds ? ` ${control.seconds}秒` : ''}`
     + (control.interval ? `，每${control.interval}秒打断一次` : '') + (control.applied ? '，按命中估算。' : `，未支付${control.cost}印记。`));
   if (resource.efficiency) notes.push(`普通技能冷却效率 +${Number(resource.efficiency.toFixed(2))}%：${resource.skills.map(s => `${s.title} ${s.seconds}秒`).join('、')}，不增加特技次数。`);

@@ -3,6 +3,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ruleEvidence } from './client/rule-evidence';
+import { probePets, probeLoadout } from './client/execution-coverage';
 import { checkSupportMarks } from './client/check-support-marks';
 import { preparedSkillIds } from '../src/combat/rules/preparedSkills';
 import { checkPreparedSkills } from './client/prepared-evidence';
@@ -267,6 +268,13 @@ report('因子至少有一项静态或结构化规则（含未解冲突，不代
 console.log('待核动作分组（按正文键和问题类型）', byAction.size);
 if (argv.includes('--grouped')) for (const [key, levels] of byAction) console.log(`${key} Lv${levels.join(',')}`);
 if (argv.includes('--details')) console.log(review.join('\n'));
+const gearProbe = probeLoadout(loadout, heroes, bundle, souls);
+const petProbe = probePets(builds, pets);
+const execution = [...gearProbe.results, ...petProbe.results];
+problems.push(...gearProbe.problems, ...petProbe.problems);
+const excluded = execution.filter(r => r.paths.includes('无合法槽位')).length;
+console.log(`执行探针：角色和装备 ${gearProbe.results.length} 条，奇波 ${petProbe.results.length} 条（其中 ${excluded} 个因子无合法槽位），`
+  + `未观察到产物 ${gearProbe.problems.length + petProbe.problems.length} 条；单一情景有产物不等于所有条款已完成。`);
 const evidence = ruleEvidence(compiled, mainSources);
 const counts: Record<string, number> = {};
 for (const row of evidence.clauses) counts[row.status] = (counts[row.status] ?? 0) + 1;
@@ -275,7 +283,7 @@ console.log(`证据索引 ${evidence.sourceCount} 档，${evidence.clauses.lengt
 if (argv.includes('--evidence')) {
   mkdirSync('tmp', { recursive: true });
   const path = `tmp/combat-evidence-${manifest.batch.slice(0, 16)}.json`;
-  writeFileSync(path, JSON.stringify({ batch: manifest.batch, client: manifest.client, wiki: manifest.wiki, counts, ...evidence }, null, 2), 'utf8');
+  writeFileSync(path, JSON.stringify({ batch: manifest.batch, client: manifest.client, wiki: manifest.wiki, counts, execution, ...evidence }, null, 2), 'utf8');
   console.log(`证据明细 ${path}`);
 }
 console.log(`确定性错误 ${problems.length}，待复核倍率 ${review.length}；不把文本回退计为已验证。`);

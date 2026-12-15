@@ -51,6 +51,22 @@ it('星光命中与捣蛋鬼在主控特技、队友减益和行时钟使用同�
   expect(same.axisResult.rows[0].snapshot?.mods.vulnerability).toBe(10);
 });
 
+it('星光由特性授权，层浪只认近期直接命中；辅助奇波自身攻防不冒充输出', () => {
+  const id = '500753', team = [member(corrected.heroId, id)];
+  const reduced = { ...builds, pets: { ...builds.pets, [id]: { ...builds.pets[id], traits: [] } } };
+  const result = teamReplay({ ...base, petBuildData: reduced, preparation: { petFacts: { [id]: { elapsed: 40 } } } })(team);
+  expect(result.petReports[0]?.hits).toBe(7);
+  expect(result.axisResult.rows[0].snapshot!.mods.defenseReduction).toBe(9.6);
+  const buffs = (normalHits?: number) => petTeamBuffs(pets['500364'], { elements: ['光'] },
+    { data: builds, profile: builds.pets['500364'], facts: { normalHits, normalCasts: 20 } });
+  expect(buffs().some(b => b.id === '5101607')).toBe(false);
+  expect(buffs(12).find(b => b.id === '5101607')?.attributes).toEqual({ 21: 700 });
+  const growth = run(undefined)([member(corrected.heroId, '500046'), member('102001', '500097')]);
+  expect(growth.petReports[0]?.growth.attack).toBeGreaterThan(0);
+  expect(growth.petReports[1]?.growth.defense).toBeGreaterThan(0);
+  expect(growth.technique.total).toBe(0);
+});
+
 it('轴首普技、缘聚和被动恢复各自限层；空条件不会沿用之前的结果', () => {
   const buffs = (id: string, normalCasts: number) => petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id], facts: { normalCasts } });
   expect(buffs('500140', 20).find(b => b.id === '5101304')?.attributes['1229']).toBe(1300);

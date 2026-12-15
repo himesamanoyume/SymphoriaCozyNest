@@ -35,6 +35,8 @@ export interface PetCastFacts {
   priorTechniques?: number;
   /** 本次奇波出手期间实际受击次数，仅供反应型特性，不能借用角色受击。 */
   incomingHits?: number;
+  /** 轴首前仍在触发窗口内的普技直接命中，不能从普技次数或特技治疗跳数反推。 */
+  normalHits?: number;
   defeatedEnemy?: boolean;
   partnerDefeated?: boolean;
   /** 未指定由求解器选择；true 只在该奇波施放时有库存才实付。 */

@@ -524,7 +524,7 @@ export function petTeamBuffs(
     // 未迁移的六维缩放不再按上限冒充实际数值。
     if (setup && !explicit) return; // 正式配装只执行具体规则，禁止文字把自身/条件增益发给主控。
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
-    const contacts = petContactRules.has(id) ? techniqueHits(petTechniques(pet)[0], id, facts) : undefined;
+    const contacts = petContactRules.has(id) ? techniqueHits(petTechniques(pet)[0], id, facts, setup?.profile.traits) : undefined;
     if (contacts === 0) return;
     if (id === '5101307' && !petTechniqueCasts(pet, setup?.profile).some(c => c.produces['木'])) return;
     if (['532071', '532072', '532073'].includes(id) && (facts?.elapsed ?? 0) >= 10) return;

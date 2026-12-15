@@ -15,7 +15,7 @@ interface TechniqueTrack {
 const tracks: Readonly<Record<string, TechniqueTrack>> = evidence.techniques;
 
 /** 直伤、原生替换、条件攻击各走一次。正文只用作说明，不再在每个候选中正则识别伤害。 */
-export function techniqueParts(skill?: PetSkill, facts?: PetCastFacts): DamageComponent[] {
+export function techniqueParts(skill?: PetSkill, facts?: PetCastFacts, traits?: readonly { id: string }[]): DamageComponent[] {
   const program = petProgram(skill);
   if (!skill || !program) return [];
   const lines = petSkillText(skill).split(/[。；\n]/);
@@ -33,7 +33,7 @@ export function techniqueParts(skill?: PetSkill, facts?: PetCastFacts): DamageCo
   }) : program.parts.map(({ line, ...part }, i) => make(part, String(i), lines[line] ?? ''));
   if (!facts) return parts;
   const star = starTrait[skill.id];
-  const shots = star && petCondition(star, facts)?.extraShots;
+  const shots = star && (!traits || traits.some(t => t.id === star)) && petCondition(star, facts)?.extraShots;
   if (shots && parts[0]) parts[0] = { ...parts[0], hits: parts[0].hits + shots,
     sourceText: `${parts[0].sourceText} · 星光在施放前增加${shots}枚星光弹，不增加末发。` };
   const extra = (key: string, ratio: number, hits: number, note: string) => make({ basis: 'ATK', element: '火', hits, ratio }, key, note);
@@ -61,8 +61,9 @@ export function contactLayers(id: string, contacts: number, segments: readonly D
   if (id === '50022001') return segments.length > 1 && contacts > segments[0].hits ? 1 : 0;
   return contacts;
 }
-export function techniqueHits(skill?: PetSkill, sourceId?: string, facts?: PetCastFacts) {
-  const parts = techniqueParts(skill, facts);
+export function techniqueHits(skill?: PetSkill, sourceId?: string, facts?: PetCastFacts, traits?: readonly { id: string }[]) {
+  const parts = techniqueParts(skill, facts, traits);
   const contacts = parts.reduce((sum, part) => sum + part.hits, 0);
+  if (sourceId === '5101607') return contacts + (facts?.normalHits ?? 0);
   return sourceId ? contactLayers(sourceId, contacts, parts) : contacts;
 }
