@@ -108,6 +108,15 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['10700312', '10700321', '11200112', '11200113', '11200121'].includes(id) && /派生(?:特殊)?重击第[二三]型/.test(clause)) {
         return record('操作假设', '主控和支援共享派生窗口；支援只在入场、星鸣或星决对应动作后接一次，满蓄实付与星决分账', ['heavyRoutes', 'derivedHeavy']);
       }
+      if (id === '10800322' && /格挡成功后，射出1支箭矢|共造成[\d.]+%攻击力的雷属性伤害/.test(clause)) {
+        return record('操作假设', '精准防御箭命中后只派生一组同级十二跳，独立于蓄力球，不重复施放星携或触发格挡', ['compileElectric', '108003024', '108003026']);
+      }
+      if (id === '10800301' && /生成弱?闪电球|每次放电|赋予被命中的敌方1层「追猎」/.test(clause)) {
+        return record('操作假设', '弱球六跳、强球十二跳；蓄电满蓄力按三箭全中后追猎三层、三个球估算，额外两箭不复制直伤。放电不算新的重击命中', ['electricActions', 'heavyContact', '108003127', '108003129']);
+      }
+      if (['10800312', '10800313'].includes(id) && clause.includes('获得「蓄电」效果')) {
+        return record('操作假设', '星鸣、星决只刷新蓄电，由下一次满蓄力消耗；不按经过时间自动刷新', ['electricActions', 'chargedArrow']);
+      }
       if (id === '10900201' && /至多六段多段攻击|普攻第六段|命中敌方后，可获得1枚水印记/.test(clause)) {
         return record('操作假设', '按普攻2与2.5独立施放、形态1而非66播放器估算六段23击；末段按获得勇毅和1水估算，段序与到账时点未实测', [...links, 'summerWindows', 'courage', '10900205', '852']);
       }

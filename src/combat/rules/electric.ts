@@ -4,22 +4,32 @@ import type { HeroAction } from '../engine/heroActions';
 import { actionOf, castSequence } from '../engine/timeline';
 
 const weak = 108003125, full = 108003126;
-const sphere = new Map([[weak, 108003127], [full, 108003129]]);
+const counter = 108003024;
+const sphere = new Map([[weak, 108003127], [full, 108003129], [counter, 108003026]]);
+const dischargeIds = new Set(sphere.values());
 
 export function compileElectric(skill: ParsedSkill) {
-  if (skill.id !== '10800301') return;
+  if (skill.id !== '10800301' && skill.id !== '10800322') return;
   for (const [source, el] of sphere) {
     const shot = skill.damage.find(d => d.nativeElementId === source);
     const ball = skill.damage.find(d => d.nativeElementId === el);
-    if (!shot || !ball) continue;
+    if (!shot && !ball) continue;
     const ticks = source === weak ? 6 : 12;
-    if (ball.hits !== ticks || !skill.description.includes(`放电${ticks}次`) || shot.nativeSkillId !== ball.nativeSkillId) {
+    const guard = source === counter;
+    const total = skill.damage.find(d => d.key === '10800322:2' && d.reference);
+    if (!shot || !ball || ball.hits !== ticks || shot.nativeSkillId !== ball.nativeSkillId
+      || (guard ? !total || shot.nativeSkillId !== '10800349' || shot.hits !== 1 || !skill.description.includes('格挡成功后，射出1支箭矢，并生成闪电球')
+        || Math.abs(shot.ratio + ball.ratio * ticks - total.ratio) > 0.501 : !skill.description.includes(`放电${ticks}次`))) {
       throw Error(`米蒂闪电球归属或次数变化 ${el}@${skill.level}`);
     }
     ball.secondary = true;
-    ball.name = source === weak ? '弱闪电球' : '闪电球';
+    ball.category = '闪电球';
+    ball.tag = undefined;
+    ball.nativeAction = '闪电球';
+    ball.name = guard ? '精准防御 · 反击闪电球' : source === weak ? '弱闪电球' : '闪电球';
     ball.label = `${ball.name} · ${ball.ratio}% ×${ticks}`;
-    ball.hitEvidence = 'description';
+    ball.hitEvidence = guard ? 'label' : 'description';
+    ball.sourceText += ' · 放电按独立雷伤估算，不继承重击增伤，不重复触发重击或精准防御。';
     shot.discharge = ball;
   }
 }
@@ -33,8 +43,8 @@ export function electricActions(entries: AxisEntry[]): HeroAction[] {
     const row = entries[parent], d = row.component, kind = actionOf(d);
     const action: HeroAction = { row, parent };
     actions.push(action);
-    if (d.nativeElementId === 108003127 || d.nativeElementId === 108003129) {
-      action.blocked = '未紧接对应蓄力命中，或已结算该次放电';
+    if (d.nativeElementId && dischargeIds.has(d.nativeElementId)) {
+      action.blocked = '未紧接对应蓄力或精准防御反击箭，或已结算该次放电';
       continue;
     }
     if (casts[parent].start && (kind === '星鸣技' || kind === '星决技')) {
@@ -56,7 +66,7 @@ export function electricActions(entries: AxisEntry[]): HeroAction[] {
     for (let n = 0; n < count; n++) {
       const next = entries[parent + 1];
       if (next?.component.nativeElementId === ball.nativeElementId) {
-        actions.push({ parent: ++parent, row: next, note: '已使用手填的完整放电段，不重复派生。' });
+        actions.push({ parent: ++parent, row: { ...next, consume: {}, produce: {} }, note: '已使用手填的完整放电段，不重复派生或记印记收支。' });
       } else actions.push({ parent: action.parent, derived: '闪电球', row: { component: ball, hits: row.hits, produce: {}, consume: {} } });
     }
   }

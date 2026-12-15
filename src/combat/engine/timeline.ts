@@ -126,6 +126,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     snapshot = { bonuses, overloadDamage, allElement, modifiers };
     return snapshot;
   }
+  const trackHeavy = program.triggers.some(t => t.on.kind === 'heavyContact');
   let hitId = 0;
   type Part = { component: DamageComponent; state: ReturnType<typeof current> };
   const rows: Part[][] = [];
@@ -174,6 +175,11 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
           damageType: component.type, element: component.element, inventory: resources.before };
         const events = battle.dispatch({ kind: 'hit', ...contact });
+        // 额外箭只证明直击触发，不额外生成伤害或通用命中。三箭均读本次到账前的库存。
+        if (trackHeavy && !summon && !component.secondary && action === '重击' && component.type === 'normal') {
+          const arrows = signal?.kind === 'chargedArrow' && hit === 1 ? 3 : 1;
+          for (let i = 0; i < arrows; i++) battle.dispatch({ kind: 'heavyContact', ...contact, hit: i ? ++hitId : contact.hit });
+        }
         if (events.length > 1 && events.some(e => e.kind === 'shield' && e.skill === '11100132')) {
           chaseShieldRow = row.parent + 1;
         }

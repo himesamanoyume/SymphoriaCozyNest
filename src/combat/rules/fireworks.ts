@@ -63,7 +63,7 @@ export function fireworkActions(entries: AxisEntry[]): HeroAction[] {
     const matching = prior?.component.nativeElementId === (d.nativeElementId === 101003110 ? 101003104 : 101003105);
     const hits = Math.min(markedTargets, row.hits ?? 1, explicit ? prior?.hits ?? 1 : Infinity);
     const blocked = !explicit ? undefined : !markedTargets ? '目标尚未被赋予焰火' : !matching ? '未紧跟对应段重击' : undefined;
-    if (explicit && !blocked) row = { ...row, hits };
+    if (explicit && !blocked) row = { ...row, hits, consume: {}, produce: {} };
     result.push({ row, parent, blocked });
     if (!markedTargets || !d.firework || entries[parent + 1]?.component.nativeElementId === d.firework.nativeElementId) continue;
     result.push({ parent, derived: '焰火引爆', row: { component: d.firework, hits, consume: {}, produce: {} } });

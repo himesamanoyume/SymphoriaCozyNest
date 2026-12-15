@@ -45,7 +45,7 @@ const timed: Record<string, TimedBonus[]> = {
   '1900480': [castBonus('重击', '222', 10)],
   '1900120': [{ on: [spend('水', '重击'), spend('木', '重击')], attribute: '222', seconds: 12 }],
   '1900530': [{ ...castBonus('星鸣技', '1001', 12), recipient: 'party', when: held('地') }],
-  '1900400': [{ on: hit('重击'), recipient: 'party', attribute: '58', seconds: 12, max: 5, when: held('雷') }],
+  '1900400': [{ on: { kind: 'heavyContact' }, recipient: 'party', attribute: '58', seconds: 12, max: 5, when: held('雷') }],
   '1901010': [{ on: elemental('地'), attribute: '59', seconds: 5 }, { on: elemental('光'), slot: 1, attribute: '127', seconds: 5 }],
   '1900340': [{ on: { kind: 'cast', action: '星携技', target: 'leave' }, recipient: 'party', attribute: '1001', slot: 1, seconds: 24 }],
   '1900450': [castBonus('星鸣技', '1229', 20, 3)],

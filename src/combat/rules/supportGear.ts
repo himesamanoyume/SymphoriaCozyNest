@@ -99,10 +99,10 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         }
         if (skill === '10800513') battle.dispatch({ ...event, kind: 'shield', target: actor });
         // 飞行试验读每次重击命中前的雷库存。直击与施放次数分开，焰火引爆和闪电球不算新的重击。
-        if (action.kind === '重击' && program.triggers.some(rule => rule.on.kind === 'hit')) {
+        if (action.kind === '重击' && program.triggers.some(rule => rule.on.kind === 'heavyContact')) {
           const contact = heavyContacts(step.extension);
           if (contact) for (let hit = 1; hit <= contact.hits[i]; hit++) {
-            battle.dispatch({ ...event, kind: 'hit', hit, damageType: 'normal', element: contact.element });
+            battle.dispatch({ ...event, kind: 'heavyContact', hit, damageType: 'normal', element: contact.element });
           }
         }
         // 兰香子星鸣的砸地由木棺命中；星决暗伤和离场冰伤才有角色本体的同级记录。
