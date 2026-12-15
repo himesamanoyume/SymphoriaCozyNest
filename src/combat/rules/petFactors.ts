@@ -5,6 +5,7 @@ import type { TargetProfile } from '../../logic/damage';
 type Panel = Record<string, number>;
 interface FactorRule {
   opening?: Panel;
+  startSeconds?: number;
   prior?: 'mark' | '雷' | 'ailment';
   perContact?: number;
   tenth?: number;
@@ -24,21 +25,22 @@ for (let i = 0; i < 3; i++) {
   rules[532050 + i] = { opening: { 1001: [1000, 1500, 2000][i] } };
   rules[532053 + i] = { prior: 'mark', opening: { 1229: [1560, 2340, 3120][i] } };
   const amount = [500, 750, 1000][i];
-  rules[532056 + i] = { opening: { 1001: amount, 1003: amount } };
+  rules[532056 + i] = { startSeconds: 15, opening: { 1001: amount, 1003: amount } };
   rules[532059 + i] = { tenth: [870, 1310, 1750][i] };
 }
 export const techniqueFactorIds = new Set(Object.keys(rules));
 export interface PriorSupply { mark: boolean; thunder: boolean; ailment: boolean }
 
 /** 只读 selectedFactors 已确认合法的因子。前置情报来自队友奇波，不能从角色轴末库存倒推。 */
-export function techniqueFactor(factors: readonly FactorDef[], supply?: PriorSupply) {
+export function techniqueFactor(factors: readonly FactorDef[], supply?: PriorSupply, facts?: import('./petProgram').PetCastFacts) {
   const factor = factors.find(f => techniqueFactorIds.has(f.id));
   if (!factor) return;
   const rule = rules[factor.id];
+  if (rule.startSeconds && (facts?.elapsed ?? 0) >= rule.startSeconds) return;
   if (rule.prior && !supply?.[rule.prior === '雷' ? 'thunder' : rule.prior]) return;
   return {
     name: factor.name,
-    opening: rule.opening,
+    opening: factor.id === '536005' ? { 7: 380 * Math.min(5, 1 + (facts?.priorTechniques ?? 0)) } : rule.opening,
     limit: rule.perContact ? 20 : rule.tenth ? 10 : 0,
     attack(contacts: number) {
       if (rule.perContact) return Math.min(20, contacts) * rule.perContact;

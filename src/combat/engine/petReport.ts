@@ -36,6 +36,8 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
     return { id: m.pet, pet, skill, profile, factors: selectedFactors(data, profile, m.petBuild ?? defaultPetBuild(profile)) };
   });
   const cooldown = builds.some(b => b?.factors.some(f => f.id === '533805'));
+  const sixthSense = builds.some(b => b?.factors.some(f => f.id === '533807'));
+  const immunity = builds.some(b => b?.profile.traits.some(t => t.id === '5101602'));
   const sum = (a?: Record<string, number>) => Object.values(a ?? {}).reduce((n, v) => n + v, 0);
   const allySpend = plan?.petRequests?.reduce((n, r) => n + (!r.main && r.payment ? r.count : 0), 0) ?? 0;
   const marksGained = allySpend + sum(plan?.opening) + (plan?.petPaid?.count ?? 0) + (plan?.payments.reduce((n, p) => n + p.count, 0) ?? 0)
@@ -47,9 +49,12 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
     const prior = input.preparation?.petFacts?.[id];
     const facts = { ...prior, marksGained: (prior?.marksGained ?? 0) + marksGained, elapsed: (prior?.elapsed ?? 0) + elapsed };
     const resource = petResources(pet, profile.traits, factors, facts, cooldown, target);
+    if (sixthSense && !factors.some(f => f.id === '533807')) resource.effects.push({ id: '533807', effect: { reduceTaken: { 全属性: 5.5 } } });
+    if (immunity && !profile.traits.some(t => t.id === '5101602')) resource.effects.push({ id: '5101602', effect: { immune: ['裂伤', '中毒'] } });
     const program = petProgram(skill), state = petStates[skill.id];
     const hits = techniqueHits(skill, undefined, prior);
-    const control = controls[skill.id];
+    const freeze = hits >= 5 && profile.traits.some(t => t.id === '5101643');
+    const control: Control | undefined = freeze ? { name: '寒冰威压 · 冰冻', seconds: 2 } : controls[skill.id];
     const payment = member === input.mainIndex ? plan?.petPaid : plan?.petRequests?.find(r => r.member === member)?.payment;
     const applied = control && (!control.cost || (payment?.skill === skill.id && payment.element === control.cost));
     const stagger = target.canBreak === false ? 0 : (state?.target === 'self' && state.attribute === 'efficiency'
@@ -72,6 +77,12 @@ export function petReportText(report?: PetReport) {
   if (resource.speed) notes.push(`奇波回能速度 +${Number(resource.speed.toFixed(2))}%。`);
   if (resource.energy || resource.energyPercent) notes.push(`奇波回能 ${resource.energy} 点${resource.energyPercent ? `，另恢复上限的${resource.energyPercent}%` : ''}，不计为角色星决蓄能。`);
   if (resource.healthCost) notes.push(`消耗本奇波当前生命的 ${resource.healthCost}%。`);
+  if (resource.movement) notes.push(`本奇波移动速度 ${resource.movement}%。`);
+  const reductions = Object.entries(resource.defense);
+  if (reductions.length) notes.push(`常驻受伤减免：${reductions.map(([el, amount]) => `${el} ${amount}%`).join('、')}。`);
+  const names: Record<string, string> = { 7: '暴击率', 21: '伤害', 1001: '攻击力', 1229: '超限强度' };
+  const post = Object.entries(resource.post);
+  if (post.length) notes.push(`施放后状态：${post.map(([attr, bp]) => `${names[attr] ?? attr} ${bp / 100}%`).join('、')}，不回填本次直伤。`);
   for (const { id, effect } of resource.effects) {
     if (effect.immune) notes.push(`${id === '5101602' ? '全队' : '本奇波'}免疫${effect.immune.join('、')}。`);
     if (effect.cleanse) notes.push(`本奇波及搭档各触发 ${effect.cleanse} 次持续伤害清除。`);

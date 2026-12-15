@@ -15,10 +15,12 @@ interface Proc {
   element?: string;
   attacks: Extra[];
   oncePerCast?: boolean;
+  incoming?: boolean;
 }
 const bleed: Extra = { name: '裂伤', ratio: 2, hits: 30 };
 const poison: Extra = { name: '中毒', ratio: 0.4, hits: 30, pierce: true };
 const procs: Record<string, Proc> = {
+  '5101102': { chance: 0.1, incoming: true, cap: 1, attacks: [{ name: '燃火外壳 · 燃烧', ratio: 4, hits: 16, element: '火' }] },
   // 20% 随机四选一。按等概率估算，伤害端只计中毒与裂伤的边际期望，不再逐击抽取。
   '5101604': { chance: 0.05, oncePerCast: true, attacks: [poison, bleed] },
   '5101204': { chance: 0.2, attacks: [{ name: '撕裂之爪', ratio: 46, hits: 1, crit: true }] },
@@ -55,7 +57,7 @@ type Branch = { panel: Record<string, number>; probability: number };
 
 /** 只从直接攻击派生。周期按完整持续时间结算，不能回流为新的触发源或刷新本次首击面板。 */
 export function secondaryParts(skill: string, traits: readonly { id: string }[], direct: readonly PetPart[], branches: readonly Branch[],
-  level: number, targetFor: (element: string) => TargetProfile, mods: TeamMods, times: number): PetPart[] {
+  level: number, targetFor: (element: string) => TargetProfile, mods: TeamMods, times: number, incomingHits = 0): PetPart[] {
   const rules = traits.map(t => t.id).filter(id => petProcIds.has(id));
   const applied = inflicted[skill];
   if (!direct.length || (!rules.length && !applied)) return [];
@@ -63,6 +65,7 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
   const add = (source: string, attack: Extra, weights: number[][]) => {
     const { name, ratio, hits, element = '无' } = attack;
     const note = `${attack.crit ? '额外命中按可暴击估算' : '持续伤害按完整跳数、不可暴击估算'}，按特技末面板计算，不再触发附伤。${attack.pierce ? '按100%防御穿透计算。' : ''}`
+      + (source === '5101102' ? `奇波受击${incomingHits}次，每次10%概率触发燃烧，重复只刷新。` : '')
       + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '')
       + (source === '5101604' ? '混沌星云每次特技抽一次，20%触发后四选一暂按等概率，冰冻与麻痹不折算伤害。' : '');
     const component: DamageComponent = { key: `${skill}:secondary:${source}:${parts.length}`, name, label: name, ratio, hits,
@@ -84,6 +87,10 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
   for (const id of rules) {
     const rule = procs[id];
     const weights = branches.map((_, i) => {
+      if (rule.incoming && typeof rule.chance === 'number') {
+        const miss = Math.pow(1 - rule.chance, Math.max(0, Math.trunc(incomingHits)));
+        return [miss, 1 - miss];
+      }
       if (rule.oncePerCast && typeof rule.chance === 'number') return [1 - rule.chance, rule.chance];
       const chances = direct.flatMap(part => rule.element && part.component.element !== rule.element ? []
         : Array(part.component.hits).fill(rule.chance === 'critical' ? part.outcomes[i].result.critRate : rule.chance));

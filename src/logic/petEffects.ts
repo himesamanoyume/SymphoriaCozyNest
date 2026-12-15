@@ -238,7 +238,7 @@ const traits: [string, string, Recipient, Record<string, number>, number?][] = [
 for (const [id, label, target, attributes, duration] of traits) {
   extraEffects[id] = { id, label, reference: `pet-builds:traits:${id}`, text: '',
     effects: Object.entries(attributes).map(([attribute, amount]) => ({ kind: 'attribute', target, attribute, amount, duration,
-      maxStacks: id === '5101304' ? 10 : undefined })) };
+      maxStacks: id === '5101304' || id === '5101308' ? 10 : id === '5101601' ? 6 : id === '5101313' ? 2 : undefined })) };
 }
 for (const id of ['520190', '520189', '520174']) {
   extraEffects[id] = { id, label:'缘聚', text:'每次施放技能，使友方全体获得「缘」效果，提高造成的火属性伤害；叠满后额外提高5%。', reference: wiki + '500820', effects:[
@@ -264,7 +264,8 @@ for (let i = 0; i < 3; i++) {
 }
 for (const [id, label, target, attributes, duration] of factorBonuses) {
   extraEffects[id] = { id, label, reference: `pet-builds:factors:${id}`, text: '',
-    effects: Object.entries(attributes).map(([attribute, amount]) => ({ kind: 'attribute', target, attribute, amount, duration })) };
+    effects: Object.entries(attributes).map(([attribute, amount]) => ({ kind: 'attribute', target, attribute, amount, duration,
+      maxStacks: ['532074', '532075', '532076'].includes(id) ? 3 : undefined })) };
 }
 export const petExtraEffects = new Map(Object.entries(extraEffects));
 

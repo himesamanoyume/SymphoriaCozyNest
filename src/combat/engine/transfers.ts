@@ -75,7 +75,8 @@ export function timedTransfers(ctx: TeamContext, team: TeamMemberState[], reduct
     }
     for (const [attr, amount] of Object.entries(buff.attributes)) {
       const status = `pet:${buff.group}:${attr}`, attributes = { [attr]: amount };
-      const seconds = petDuration(buff.id, attr);
+      const duration = petDuration(buff.id, attr);
+      const seconds = buff.group === '532071' && duration ? duration - (facts?.[team[member].pet!]?.elapsed ?? 0) : duration;
       if (seconds) active.push({ effect: { status, source, attributes }, count: 1, seconds });
       else if (!permanent.has(status) || permanent.get(status)!.attributes[attr] < amount) {
         permanent.set(status, { name: source.label, member, sourceId: buff.id, detail: buff.text, attributes, white: false });

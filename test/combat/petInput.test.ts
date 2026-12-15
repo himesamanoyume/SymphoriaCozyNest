@@ -74,6 +74,35 @@ it('彩虹之雨到期后涟漪接替受疗，后台水属性角色也按治疗�
   expect(light.find(h => h.time === 16)?.recipients.map(r => r.receivedBp ?? 0)).toEqual([0, 0, 0]);
 });
 
+it('受击反应按同一次奇波受击独立抽样，满层冰冻、全队免疫与第六感各自结算', () => {
+  const team = [member(corrected.heroId, '500083'), member('102001', '500871', '533807'), member('111001', '500364', '533807')];
+  const before = run(undefined)(team), after = run({ '500083': { incomingHits: 2 } })(team);
+  const burn = after.technique.parts.find(p => p.component.name === '燃火外壳 · 燃烧')!;
+  expect(burn.component.hits).toBe(16);
+  expect(burn.outcomes[0].probability).toBeCloseTo(0.19);
+  expect(after.technique.total - before.technique.total).toBe(burn.damage);
+  expect(after.petReports[1]?.control).toMatchObject({ name: '寒冰威压 · 冰冻', applied: true, seconds: 2 });
+  for (const r of after.petReports) {
+    expect(r?.resource.effects.filter(x => x.id === '533807')).toHaveLength(1);
+    expect(r?.resource.effects.filter(x => x.id === '5101602')).toHaveLength(1);
+  }
+});
+
+it('特技历史只影响已授权的层数，入战加成按战斗时刻而非特技时刻到期', () => {
+  const dragon = (priorTechniques: number) => run({ '500764': { priorTechniques } })([member(corrected.heroId, '500764')]).technique.parts[0].outcomes[0].result.breakdown.generic;
+  expect(dragon(0) - dragon(1)).toBeCloseTo(0.18);
+  expect(dragon(0) - dragon(5)).toBeCloseTo(0.54);
+  const team = [member(corrected.heroId, '500093')];
+  team[0].petBuild.innate = '532073';
+  const result = teamReplay({ ...base, preparation: { petFacts: { '500093': { elapsed: 9 } } },
+    axis: [0, 999, 1].map(delayMs => ({ ...axis[0], delayMs })) })(team);
+  expect(result.axisResult.rows.map(r => r.snapshot!.bonuses.some(b => b.sourceId === '532073'))).toEqual([true, true, false]);
+  const ally = member('102001', '500083');
+  ally.petBuild.innate = '532076';
+  const stacked = run({ '500083': { priorTechniques: 8 } })([member(corrected.heroId, '500209'), ally]);
+  expect(stacked.axisResult.rows[0].snapshot!.bonuses.find(b => b.sourceId === '532076')?.attributes['1229']).toBe(1200);
+});
+
 it('指定条件参与培养与两榜回放，不能沿用无条件命中缓存', async () => {
   const input = { ...base, data: { ...data, equipment: [], heroes: data.heroes.filter(h => ['107001', '108002', '102001'].includes(h.id)) },
     petMap: { '500753': pets['500753'], '500211': pets['500211'] }, level: 100, grade: 0, target: DEFAULT_TARGET, onlyMatched: false,

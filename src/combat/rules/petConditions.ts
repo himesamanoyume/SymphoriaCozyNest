@@ -77,7 +77,18 @@ export function petResources(pet: PetSkillData, traits: readonly { id: string }[
   facts: PetCastFacts = {}, teamCooldown = false, target?: TargetProfile) {
   let efficiency = teamCooldown ? 10 : 0, speed = 0, energy = 0, energyPercent = 0, healthCost = 0, refresh = false;
   const effects: { id: string; effect: PetCondition }[] = [];
-  for (const f of factors) if (f.static) speed += (f.attributes['105'] ?? 0) / 100;
+  const defense: Record<string, number> = {}, post: Record<string, number> = {};
+  let movement = 0;
+  for (const f of factors) if (f.static) {
+    const attr = f.attributes;
+    speed += (attr['105'] ?? 0) / 100;
+    movement += (attr['35'] ?? 0) / 100;
+    if (attr['22']) defense.全部 = (defense.全部 ?? 0) + attr['22'] / 100;
+    for (const [i, el] of ['无', '火', '风', '地', '木', '冰', '水', '雷', '光', '暗'].entries()) {
+      const value = attr[61 + i];
+      if (value) defense[el] = (defense[el] ?? 0) + value / 100;
+    }
+  }
   for (const source of [...traits, ...factors]) {
     const effect = petCondition(source.id, facts, target);
     if (source.id === '5101302') speed += 12;
@@ -89,8 +100,9 @@ export function petResources(pet: PetSkillData, traits: readonly { id: string }[
     energyPercent += effect.energyPercent ?? 0;
     healthCost += effect.healthCost ?? 0;
     if (effect.refresh) refresh = true;
+    if (effect.post) for (const [attr, value] of Object.entries(effect.post)) post[attr] = (post[attr] ?? 0) + value;
   }
   const skills = pet.skills.flatMap(skill => skill.category === '技能' && skill.cooldown
     ? [{ id: skill.id, title: skill.title, base: skill.cooldown, seconds: Math.round(skill.cooldown * 10000 / (100 + efficiency)) / 100 }] : []);
-  return { efficiency, speed, energy, energyPercent, healthCost, refresh, skills, effects };
+  return { efficiency, speed, energy, energyPercent, healthCost, refresh, skills, effects, movement, defense, post };
 }

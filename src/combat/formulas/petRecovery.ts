@@ -61,8 +61,9 @@ export function passiveHealText(result: ReturnType<typeof passiveHeal>) {
   return `\n${when}${result.once ? '，每场至多一次' : ''}，理论治疗：${amounts}。未计受疗加成与溢出，不计入伤害。`;
 }
 
+const patience = (facts?: PetCastFacts) => Math.min(5, 1 + (facts?.normalCasts ?? 0) + (facts?.priorTechniques ?? 0));
 const techniqueBonus = (factors: readonly FactorDef[], facts?: PetCastFacts) => factors.reduce((sum, f) =>
-  sum + (gentle[f.id] ?? patient[f.id] ?? petCondition(f.id, facts)?.attributes?.['23'] ?? 0), permanent(factors));
+  sum + (patient[f.id] ? patient[f.id] * patience(facts) : gentle[f.id] ?? petCondition(f.id, facts)?.attributes?.['23'] ?? 0), permanent(factors));
 
 /** 不推测拾取者、受击次数与接触时点。成熟前后是同一粒麦种的两种结果，不能合计。 */
 export function conditionalRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[], facts?: PetCastFacts) {
@@ -79,7 +80,7 @@ export function petRecovery(skill: string, panel: Readonly<Record<string, number
   const effects = tracks[skill] ?? [];
   const bonus = techniqueBonus(factors, facts);
   // 进战鲁莽仅作用于轴首防御力，不降低永久面板；常驻鲁莽已在 computePetPanel 计入。
-  const totals = { ...panel, '23': bonus, '3': (panel['3'] ?? 0) - (factors.some(f => f.id === '531053') ? 45 : 0) };
+  const totals = { ...panel, '23': bonus, '3': (panel['3'] ?? 0) - ((facts?.elapsed ?? 0) < 15 && factors.some(f => f.id === '531053') ? 45 : 0) };
   return effects.map(effect => {
     const basis = effect.basis as DamageBasis;
     const unit = effect.kind === 'shield' ? Math.round(basisValue(totals, basis) * effect.ratio / 100)
@@ -127,6 +128,6 @@ export function petRecoveryText(skill: string, panel: Readonly<Record<string, nu
     const uncertain = self.frames.length > 1 ? '（两处治疗窗，暂按正文一次）' : '';
     parts.push(`奇波自疗 ${self.unit}${ticks}${uncertain}`);
   }
-  const assumption = factors.some(f => patient[f.id]) ? '，耐心按施放时先叠1层' : '';
+  const assumption = factors.some(f => patient[f.id]) ? `，耐心按施放时先叠${patience(facts)}层` : '';
   return `\n按本奇波常驻面板估算${assumption}：${parts.join('；')}。未计受疗方加成与溢出，不计入输出伤害。`;
 }

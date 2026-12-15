@@ -68,7 +68,7 @@ export function evaluatePetTechnique(
   if (payment?.criticalBonus) addPetAttributes(panel.totals, panel.base, { 8: payment.criticalBonus });
   const prior = traits.some(t => t.id === opening.prior?.id) ? opening.prior : undefined;
   if (prior) addPetAttributes(panel.totals, panel.base, prior.attributes);
-  const factor = techniqueFactor(panel.factors, opening.supply);
+  const factor = techniqueFactor(panel.factors, opening.supply, opening.facts);
   if (factor?.opening) addPetAttributes(panel.totals, panel.base, factor.opening);
   const sources = [...traits, ...panel.factors];
   const labels = new Map(sources.map(s => [s.id, 'title' in s ? s.title : s.name]));
@@ -162,7 +162,7 @@ export function evaluatePetTechnique(
     addPetAttributes(branch.panel, panel.base, { 1001: finalAttack });
     branchLabels[i] = [...branchLabels[i], `${factor.name} · 攻击力+${finalAttack / 100}%`];
   }
-  const secondary = secondaryParts(skill.id, traits, parts, branches, panel.level, targetAtCast, after, times);
+  const secondary = secondaryParts(skill.id, traits, parts, branches, panel.level, targetAtCast, after, times, opening.facts?.incomingHits);
   const execute = petProgram(skill)?.execute, lost = opening.facts?.targetLostHp ?? 0;
   if (execute && Number.isFinite(lost) && lost > 0) {
     // 收割只读取本次命中前已损生命，不把队友总伤、目标数量或事后伤害当成可用生命差。

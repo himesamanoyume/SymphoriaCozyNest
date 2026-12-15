@@ -121,9 +121,14 @@ export function openingBranches(panel: Panel, base: Panel, sources: readonly { i
   const applied: string[] = [];
   let allElement = opening.allElement;
   addPetAttributes(panel, base, opening.attributes);
+  const elapsed = opening.facts?.elapsed ?? 0;
+  const prior = opening.facts?.priorTechniques ?? 0;
   for (const { id } of sources) {
     const rule = conditional[id];
-    const attrs = ownTraits[id] ?? ownFactors[id] ?? (rule?.when(target) ? rule.attributes : undefined);
+    if ((id === '5101306' || id === '5101514') && elapsed >= 16 || id === '531053' && elapsed >= 15) continue;
+    const attrs = id === '520169' && prior ? { 21: Math.max(0, 5400 - prior * 1800) }
+      : id === '5101601' && prior ? { 1001: Math.min(6, prior) * 170 }
+      : ownTraits[id] ?? ownFactors[id] ?? (rule?.when(target) ? rule.attributes : undefined);
     const state = opening.facts && petCondition(id, opening.facts, target);
     if (attrs) addPetAttributes(panel, base, attrs);
     if (state?.attributes) addPetAttributes(panel, base, state.attributes);

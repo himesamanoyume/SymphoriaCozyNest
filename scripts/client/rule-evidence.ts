@@ -288,6 +288,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       return record('操作假设', '读取奇波自身条件和全队实际到账，减伤、免疫、能量不折算伤害', ['petCondition', 'petReports']);
     }
     if (kind === 'trait' && id === '5101213') return record('明确不适用', '奇波技能与奇波特技是两个技能分类；不把普通技能增伤加到轴首特技');
+    if (kind === 'trait' && id === '5101102') return record('操作假设', '防御独立提高；每次指定奇波受击按10%概率触发燃烧，重复只刷新，完整16跳', ['openingBranches', 'secondaryParts']);
+    if (kind === 'trait' && id === '5101643') return record('操作假设', '实算直接命中叠冰易伤，五层后附加一次两秒冰冻，不计入额外输出', ['techniqueHits', 'petReports']);
     if (kind === 'trait' && id === '5101604') return record('操作假设', '整次特技20%概率，四种异常暂按等权互斥；中毒和裂伤各按5%完整周期估算', ['secondaryParts']);
     if ((kind === 'trait' && id === '5101402' || kind === 'factor' && ['532092', '532093', '532094', '536012'].includes(id))
       && clause.includes('受治疗效果提高')) {

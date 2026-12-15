@@ -527,12 +527,13 @@ export function petTeamBuffs(
     const contacts = petContactRules.has(id) ? techniqueHits(petTechniques(pet)[0], id, facts) : undefined;
     if (contacts === 0) return;
     if (id === '5101307' && !petTechniqueCasts(pet, setup?.profile).some(c => c.produces['木'])) return;
-    const priorCasts = facts?.normalCasts ?? 0;
+    if (['532071', '532072', '532073'].includes(id) && (facts?.elapsed ?? 0) >= 10) return;
+    const priorCasts = facts?.normalCasts ?? 0, techniques = 1 + (facts?.priorTechniques ?? 0);
     if (id === '5101304' && !priorCasts) return;
     const fate = ['520190', '520189', '520174'].includes(id);
     // 既有缘聚才授权本次追加攻击，施放后叠满只给后续主控增益。
-    const layers = contacts ?? (fate ? facts?.fateReady ? 9 : Math.min(9, (petLayers.casts ?? 0) * 4 + priorCasts)
-      : id === '5101304' ? priorCasts : id === '533820' ? priorCasts + 1 : setup ? 1 : estimateLayers(text ?? '', petLayers).layers);
+    const layers = contacts ?? (fate ? facts?.fateReady ? 9 : Math.min(9, techniques * 4 + priorCasts)
+      : id === '5101304' ? priorCasts : id === '533820' ? priorCasts + techniques : setup ? techniques : estimateLayers(text ?? '', petLayers).layers);
     const context: EffectContext = { ...effectContext, layers };
     const attributes = structured && explicit ? resolvedAttributes(explicit, context)
       : (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts, petLayers).attributes;

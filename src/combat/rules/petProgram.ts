@@ -31,6 +31,10 @@ export interface PetCastFacts {
   tookDot?: boolean;
   marksGained?: number;
   normalCasts?: number;
+  /** 之前已施放的特技次数；持续层数按仍在窗口内的次数输入，不重复计入历史直伤。 */
+  priorTechniques?: number;
+  /** 本次奇波出手期间实际受击次数，仅供反应型特性，不能借用角色受击。 */
+  incomingHits?: number;
   defeatedEnemy?: boolean;
   partnerDefeated?: boolean;
   /** 未指定由求解器选择；true 只在该奇波施放时有库存才实付。 */
