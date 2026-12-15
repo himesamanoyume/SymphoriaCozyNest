@@ -60,6 +60,9 @@ it('勇气之灵只接受真实星决，每次降临一次，后续攻击不得�
   expect(actual.axisResult.gained).toEqual({ 冰: 2 });
   expect(actual.axisResult.paid).toEqual({ 冰: 1 });
   expect(actual.energy.casts).toBe(2);
+  expect(actual.utility.filter(u => u.effect === '嘲讽')).toMatchObject([
+    { line: 2, expires: 40, activeAtEnd: false }, { line: 8, expires: 80, activeAtEnd: true },
+  ]);
   expect(actual.axisResult.rows[5].damage).toBeGreaterThan(0);
   expect(actual.axisResult.rows[6].damage).toBe(0);
   expect(prepareAxis([cast, pay, land], {}).missing).toEqual({ 冰: 1 });

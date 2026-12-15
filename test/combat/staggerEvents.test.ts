@@ -51,6 +51,14 @@ it('趁胜追击在架势恢复时同时清除准备层和主控层，重复破�
   expect(result.axisResult.rows[4].note).toContain('清除');
 });
 
+it('架势效率分开记录叠层、满层刷新和到期重入，不反推目标已破', () => {
+  const group = (delayMs: number) => [row('12:seg:1', { produce: { 雷: 2 }, delayMs }), row('01:4'), row('01:cost:2:mark:雷')];
+  const axis = [...group(0), ...group(1000), ...group(2000), ...group(24000)];
+  const r = teamReplay({ ...base, axis, battle: { broken: false }, targetFor: () => DEFAULT_TARGET })([{ ...head, grade: 4 }]);
+  expect(r.stagger[0].windows?.map(w => [w.start, w.end, w.stacks])).toEqual([[0, 24, 2], [1, 25, 3], [3, 27, 3], [27, 51, 2]]);
+  expect(r.axisResult.rows.every(r => !r.snapshot?.broken)).toBe(true);
+});
+
 it('事件随输出轴往返，未命中和非法编号不生效，批量与逐行回放一致', async () => {
   const saved = { ...corrected, heroId: hero.id, segments: [{ ...corrected.segments[0], componentKey: '11200113:seg:1', breakAfterHit: 1, delayMs: 0, restoreBefore: true }] };
   const entries = resolveAxis(parseAxisShare(saved)!.segments, skills).axisEntries;

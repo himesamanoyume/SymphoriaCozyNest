@@ -79,6 +79,7 @@ it('意志从莉莉继承到主控完美招架，不预支给先前消费，双�
   expect(r.axisResult.gained).toEqual({ 风: 2 });
   expect(r.coverage).toBe(1);
   expect(r.axisResult.rows[0].snapshot!.mods.vulnerabilityElement).toBeUndefined();
+  expect(r.utility.filter(e => e.source === '10200161')).toMatchObject([{ member: 1, line: 2, target: '主控', seconds: 7 }]);
   expect(r.axisResult.rows[1].snapshot!.bonuses.find(b => b.sourceId === '10200161')).toMatchObject({ member: 1, attributes: { 1001: 1500 } });
   expect(replay([first, first], [lily]).axisResult.gained).toEqual({});
   const roster = data.heroes.filter(h => ['111001', '102001', '101003', '107002'].includes(h.id));
@@ -86,6 +87,7 @@ it('意志从莉莉继承到主控完美招架，不预支给先前消费，双�
     target: DEFAULT_TARGET, component: first.component, onlyMatched: false, battleStates: input.battle };
   const out = await solveTeam({ ...args, backend: 'cpu', passes: 1 });
   const check = teamReplay(args);
+  expect(out.utility).toEqual(check(out.team).utility);
   expect(out.coverage).toBe(1);
   for (const record of [...out.solutions, ...out.search.lineups]) {
     const result = check(record.team);

@@ -268,6 +268,7 @@ export interface AxisLedgerRow extends AxisEventInput {
   signal?: ActionSignal;
   shield?: ShieldKind;
   seed?: import('../combat/rules/seeds').SeedReceipt;
+  triggeredWill?: boolean;
   note?: string;
   snapshot?: Snapshot;
   parts?: { result: DamageResult; snapshot: Snapshot; probability: number }[];

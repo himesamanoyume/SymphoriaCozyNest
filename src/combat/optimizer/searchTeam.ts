@@ -25,6 +25,7 @@ import { prepareSupportGear, supportGearIds } from '../rules/supportGear';
 import { axisFacts, mainLedger, withReceipts } from '../engine/axisFacts';
 import { energyReport } from '../engine/energy';
 import { echoReport } from '../engine/echo';
+import { utilityReport } from '../engine/utility';
 import { targetStagger } from '../engine/targetStagger';
 import { partyPanels } from '../engine/partyPanels';
 import { petReports } from '../engine/petReport';
@@ -835,6 +836,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     team: winner,
     energy: ledger && energyReport(input, winner, final.support, ledger),
     echo: ledger && echoReport(input, partyPanels(input, winner, final.stats), final.support, ledger),
+    utility: ledger && utilityReport(winner, mainIndex, final.support, ledger),
     stagger: ledger && targetStagger(input, winner, final.support, ledger, battleState.breakable),
     petReports: ledger && petReports(input, winner, final.support, ledger.rows, target),
     score: final.score,

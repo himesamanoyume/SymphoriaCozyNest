@@ -1,6 +1,7 @@
 import { axisFacts, mainLedger, withReceipts } from './engine/axisFacts';
 import { energyReport } from './engine/energy';
 import { echoReport } from './engine/echo';
+import { utilityReport } from './engine/utility';
 import { targetStagger } from './engine/targetStagger';
 import { shieldReport } from './engine/shields';
 import { partyPanels } from './engine/partyPanels';
@@ -98,7 +99,8 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
     return { ...best, energy: energyReport(input, members, best.ctx.support, best.axisResult),
       petReports: petReports(input, members, best.ctx.support, best.axisResult.rows, targetFor('无')),
       echo: echoReport(input, panels, best.ctx.support, best.axisResult),
-      stagger: targetStagger(input, members, best.ctx.support, best.axisResult, battle.breakable),
+      stagger: targetStagger(input, members, best.ctx.support, best.axisResult, initial.breakable),
+      utility: utilityReport(members, mainIndex, best.ctx.support, best.axisResult),
       shields: shieldReport(panels, best.ctx.support, best.axisResult),
       healing: healingReport(input, panels, best.ctx.support, best.axisResult) };
   };

@@ -131,6 +131,7 @@ export interface TeamSolveOutput {
   echo?: EchoReport;
   /** 敌方架势被破坏效率只记录来源，不反推破坏时点或伤害。 */
   stagger?: TargetStagger[];
+  utility?: import('./engine/utility').UtilityEvent[];
   petReports?: ReturnType<typeof petReports>;
   /** 单段期望或综合比较分；综合分不等于 DPS。 */
   score: number;

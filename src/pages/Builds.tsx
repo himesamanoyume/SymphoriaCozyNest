@@ -728,11 +728,13 @@ export default function Builds() {
                       enemyBreakInfo.canBreak && enemyBreakInfo.break > 0
                         ? [`架势条 ${enemyBreakInfo.break}（本地 TDEnemyTable）。缺少完整逐击削韧依据，不估算破坏时点。`,
                           ...evaluation.stagger.map(s => {
+                            if (s.windows) return `${s.label}（${s.element ?? '全部'}）：` + s.windows.map(w =>
+                              `${w.row ? `第${w.row}行` : '准备期'} ${w.start}秒起 ${s.percent}% × ${w.stacks}层，刷新至${Number(w.end.toFixed(3))}秒`).join('；');
                             const rows = s.rows.map(row => row ? `第${row}行` : '准备期').join('、');
                             const value = s.rows.length > 1 ? `${s.percent}% × ${s.rows.length}层` : `${s.percent}%`;
                             return `${s.label}（${rows}）：敌方${s.element ? `${s.element}属性` : ''}架势被破坏效率提高${value}，持续${s.seconds}秒。`;
                           }),
-                          ...(evaluation.stagger.length ? ['按命中同一目标、未过期估算；同组奇波取最高档，不合计跨来源增幅，不作为伤害易伤。'] : []),
+                          ...(evaluation.stagger.length ? ['按命中同一目标、无时间戳时未过期估算；同组奇波取最高档，不合计跨来源增幅，不作为伤害易伤。'] : []),
                         ].join('\n')
                         : "这只敌人不能破架势（本地 TDEnemyTable）",
                       event.currentTarget,
@@ -1070,6 +1072,12 @@ export default function Builds() {
                 return `${timing} · ${heroName(team[h.source].heroId)} · ${h.label} Lv${h.level}，${h.basis} × ${h.ratio}%，单次：${targets}，共 ${h.count} 次${period}。`;
               }).join('\n') + '\n按来源治疗加成与各自受疗加成相乘估算，最后取整。奇波领域按范围内估算，限时增益有时刻时按治疗当时的状态，否则按未过期估算；涟漪和领域的同名受疗增益只取一次。'
                 + (team.some(m => m.heroId === '112002') ? '\n艾妮丝「我不会害怕」需要受益者当时生命低于50%，按最近一次逐人生命记录独立乘算，未提供时不预付30%。' : '')}>角色与装备治疗</Term>：预计触发 {healing.reduce((n, h) => n + h.count, 0)} 次，按各角色受疗加成估算，不扣除溢出，不计入伤害。</p>}
+              {evaluation.utility.length > 0 && <p className="muted"><Term tip={evaluation.utility.map(u => {
+                const when = u.line ? `编辑轴第 ${u.line} 行` : '准备期';
+                const duration = u.seconds ? `，持续${u.seconds}秒` : '';
+                const end = u.activeAtEnd === undefined ? '' : u.activeAtEnd ? '，轴末有效' : `，${Number((u.endsAt ?? u.expires!).toFixed(3))}秒结束`;
+                return `${when} · ${heroName(team[u.member].heroId)} → ${u.target}：${u.effect}${duration}${end}。`;
+              }).join('\n')}>控制与动作状态</Term>：记录 {evaluation.utility.length} 次，不额外折算伤害。</p>}
               {shields.length > 0 && <p className="muted"><Term tip={shields.map(s => {
                 const timing = s.row ? `编辑轴第 ${s.row} 行` : '准备期或轴首';
                 const targets = s.targets.map(i => heroName(team[i].heroId)).join('、');
