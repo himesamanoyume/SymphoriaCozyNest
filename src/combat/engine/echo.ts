@@ -1,6 +1,6 @@
 import type { AxisLedgerRow } from '../../logic/axis';
 import { selectedSkillLevel } from '../../logic/loadout';
-import type { TeamSolveInput } from '../../logic/teamSolve';
+import type { TeamSolveInput } from '../contracts';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { isDerivedHeavy, jessieFullHit } from '../rules/derivedHeavy';
 import { echoCharges } from '../rules/support';

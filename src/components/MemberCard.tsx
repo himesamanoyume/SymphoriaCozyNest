@@ -8,7 +8,7 @@ import { NumberField } from "../ui/NumberField";
 import { type Equipment, type HeroSkillsMap, type LoadoutData } from "../logic/loadout";
 import { PROFESSION_NAMES, SLOT_NAMES, selectedSkillLevel } from "../logic/loadout";
 import { computeMainStats, type StatsResult } from "../logic/stats";
-import type { HeroSkillSelections, TeamMemberState } from "../logic/teamSolve";
+import type { HeroSkillSelections, TeamMemberState } from "../combat/contracts";
 import { SOUL_MAX_STAR, soulProfessionMatches, soulSkillText, soulSubstatValue, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { filterTriggerableText, heroDamageElements } from "../logic/team";
 import type { LayerInput, LayerResult } from "../logic/layers";

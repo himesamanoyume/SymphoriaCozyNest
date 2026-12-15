@@ -1,5 +1,5 @@
 import type { AxisResult } from '../../logic/axis';
-import type { TeamContext } from '../../logic/teamSolve';
+import type { TeamContext } from '../contracts';
 import type { EffectOrigin } from '../../logic/stats';
 import type { Snapshot } from './timeline';
 import { criticalRules } from '../rules/gear';

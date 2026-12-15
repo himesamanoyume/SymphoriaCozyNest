@@ -1,6 +1,6 @@
 import { PROFESSION_NAMES, selectedSkillLevel } from '../../logic/loadout';
 import { soulProfessionMatches } from '../../logic/soulessence';
-import type { TeamMemberState, TeamSolveInput } from '../../logic/teamSolve';
+import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import type { AxisResult } from '../../logic/axis';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';

@@ -34,9 +34,9 @@ import {
   type TeamMemberState,
   type TeamSolveInput,
   type TeamSolveOutput,
-} from "../logic/teamSolve";
+  type TeamSolveSolution,
+} from "../combat/contracts";
 import { SolverCancelledError, solveTeamInWorker, type SolverRun } from "../logic/solveWorker";
-import type { TeamSolveSolution } from "../logic/teamSolve";
 import { copyText } from "../ui/clipboard";
 import { gradeFor, setHeroGrade, useHeroGrades } from "../stores/heroGrades";
 import Combobox from "../components/Combobox";

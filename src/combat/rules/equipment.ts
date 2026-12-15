@@ -1,5 +1,5 @@
 import type { Equipment, LoadoutData } from '../../logic/loadout';
-import type { TeamMemberState } from '../../logic/teamSolve';
+import type { TeamMemberState } from '../contracts';
 
 // 页面、正式求解、支援动作和目标效果共用同一身份与部位校验。
 const catalog = new WeakMap<LoadoutData, Map<string, Equipment>>();

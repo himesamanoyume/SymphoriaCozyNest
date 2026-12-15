@@ -1,5 +1,5 @@
 import { defaultPetBuild, selectedFactors } from '../../logic/petBuild';
-import type { TeamMemberState, TeamSolveInput } from '../../logic/teamSolve';
+import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import type { AxisLedgerRow } from '../../logic/axis';
 import type { TargetProfile } from '../../logic/damage';
 import type { SupportPlan } from '../optimizer/supportPlan';

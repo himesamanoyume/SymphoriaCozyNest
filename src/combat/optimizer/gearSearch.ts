@@ -3,7 +3,7 @@ import type { Equipment, LoadoutData } from '../../logic/loadout';
 import type { OutputAction } from '../../logic/outputObjective';
 import { markAttack, markCost } from '../rules/marks';
 import { factorFamily, mutableFactors, selectedFactors, type PetBuild, type PetBuildData } from '../../logic/petBuild';
-import type { TeamMemberState } from '../../logic/teamSolve';
+import type { TeamMemberState } from '../contracts';
 import { petTechniqueDamage } from '../../logic/petOutput';
 import type { PetSkillsMap } from '../../logic/team';
 import { supportGearIds } from '../rules/supportGear';

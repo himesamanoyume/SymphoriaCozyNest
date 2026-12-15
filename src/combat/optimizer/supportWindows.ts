@@ -1,6 +1,6 @@
 import { TEAM_SCOPE } from '../../logic/team';
 import { soulProfessionMatches, soulSkillText, type SoulessenceData } from '../../logic/soulessence';
-import type { TeamMemberState } from '../../logic/teamSolve';
+import type { TeamMemberState } from '../contracts';
 import { PROFESSION_NAMES, type EquipSet } from '../../logic/loadout';
 import { supportGearIds } from '../rules/supportGear';
 import { gradedSpecialHeavy, paymentClauses } from '../rules/marks';

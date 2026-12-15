@@ -1,6 +1,6 @@
 import { computeStats, type StatsResult } from '../../logic/stats';
 import { heroDamageElements } from '../../logic/team';
-import type { TeamMemberState, TeamSolveInput } from '../../logic/teamSolve';
+import type { TeamMemberState, TeamSolveInput } from '../contracts';
 
 /** 只在选中的回放内复用。后台角色读自身常驻面板，不能借用主控或后手的装备、状态。 */
 export function partyPanels(input: Pick<TeamSolveInput, 'mainIndex' | 'data' | 'heroSkills' | 'soulData'>,

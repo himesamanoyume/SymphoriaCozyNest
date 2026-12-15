@@ -1,5 +1,5 @@
 import type { AxisLedgerRow } from '../../logic/axis';
-import type { TeamMemberState, TeamSolveInput } from '../../logic/teamSolve';
+import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import { petTechniques } from '../../logic/team';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { replayCasts } from '../rules/preparation';

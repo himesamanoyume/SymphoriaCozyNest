@@ -1,4 +1,4 @@
-import type { TeamMemberState } from '../../logic/teamSolve';
+import type { TeamMemberState } from '../contracts';
 import type { PetBuildData } from '../../logic/petBuild';
 import type { SoulessenceData } from '../../logic/soulessence';
 import { valuesFor } from './values';

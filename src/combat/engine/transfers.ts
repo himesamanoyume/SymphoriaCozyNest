@@ -1,4 +1,4 @@
-import type { TeamMemberState, TeamContext, ModEntry } from '../../logic/teamSolve';
+import type { TeamMemberState, TeamContext, ModEntry } from '../contracts';
 import type { StatBundle } from '../../logic/stats';
 import { mergeTeamMods, type TeamMods } from '../../logic/damage';
 import { petExtraEffects, petSkillEffects } from '../../logic/petEffects';

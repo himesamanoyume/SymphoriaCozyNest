@@ -1,6 +1,6 @@
 import { PROFESSION_NAMES, type Equipment, type HeroData, type LoadoutData } from '../../logic/loadout';
 import { selectedFactors, type PetBuild, type PetBuildData } from '../../logic/petBuild';
-import type { TeamMemberState, TeamSolveInput } from '../../logic/teamSolve';
+import type { TeamMemberState, TeamSolveInput } from '../contracts';
 
 /** 职业筛选只看装备限制，不能把职业加成当成穿戴限制，灵子的跨职业基础属性也不受影响。 */
 export function matchesProfession(item: Equipment, hero: HeroData) {

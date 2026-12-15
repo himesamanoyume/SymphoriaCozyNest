@@ -2,7 +2,7 @@ import type { AxisResult } from '../../logic/axis';
 import { computeHeal } from '../../logic/damage';
 import { selectedSkillLevel } from '../../logic/loadout';
 import { parseSkill, type HealComponent } from '../../logic/skills';
-import type { TeamSolveInput } from '../../logic/teamSolve';
+import type { TeamSolveInput } from '../contracts';
 import { elementsFromTags, petTeamBuffs } from '../../logic/team';
 import { compileHealing, supportHealCount } from '../formulas/healing';
 import type { SupportPlan } from '../optimizer/supportPlan';

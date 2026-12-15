@@ -1,7 +1,7 @@
 import type { HeroData, LoadoutData } from '../../logic/loadout';
 import type { PetBuild } from '../../logic/petBuild';
 import type { SoulChoice } from '../../logic/soulessence';
-import type { TeamMemberState } from '../../logic/teamSolve';
+import type { TeamMemberState } from '../contracts';
 import { maxChoice, slotCandidates } from './candidates';
 
 interface PoolInput {
