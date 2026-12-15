@@ -58,7 +58,7 @@ const actionWindows = {
 };
 const observed = {};
 // 普攻子动作各自从第 0 帧起算。按明确的形态选取，组序由该子动作首次接触决定。
-const basicChains = { '10700301': 4, '11200101': 5 };
+const basicChains = { '10700301': 4, '10800101': 5, '11200101': 5 };
 function basicTrack(skill, level, groups, size) {
   const sequence = [];
   for (let i = 0; i < size; i++) {
@@ -67,6 +67,17 @@ function basicTrack(skill, level, groups, size) {
       const config = local.elements[g.el], row = local.overrides[`${owner}:${level}:${g.el}`];
       if (!config || config.unresolved || !row || ![1, 2].includes(config.type) || g.y !== config.type
         || g.e !== config.element || Math.round(g.r * 100) !== row.params[1]) throw Error(`普攻公式变化 ${owner}/${level}/${g.el}`);
+      if (skill === '10800101') {
+        if (g.b !== 'ATK' || g.e !== 1 || !config.tags.includes(300) || !g.n.startsWith(`A${i + 1} `)) {
+          throw Error(`忒拉拉普攻归属变化 ${owner}/${level}/${g.el}`);
+        }
+        // 第五段末组无独立窗口。只认明确的 A5 hit 2 单次攻击，不用总倍率反推次数。
+        if (g.el === 108001120) {
+          if (owner !== '10800105' || !g.n.includes('hit 2') || g.w.length || g.h) throw Error(`忒拉拉末击变化 ${level}`);
+          parts.push([g.el, 1, Number(owner), Infinity]);
+          continue;
+        }
+      }
       const form = formFrames(skill, level, g);
       const selected = g.w.filter((_, index) => form[index][1] === 0);
       if (!selected.length || selected.some(([start, width, frame, hits]) => {
@@ -78,6 +89,17 @@ function basicTrack(skill, level, groups, size) {
     }
     if (!parts.length) throw Error(`缺少普攻第${i + 1}段 ${skill}@${level}`);
     sequence.push(...parts.sort((a, b) => a[3] - b[3]).map(part => part.slice(0, 3)));
+  }
+  if (skill === '10800101') {
+    const text = tigerText.levels.find(l => l.level === Number(level))?.description;
+    const expected = Number(/至多五段多段攻击，对敌方造成至多([\d.]+)%攻击力的火属性伤害/.exec(text)?.[1]);
+    const total = sequence.reduce((n, [el, hits, owner]) => n + local.overrides[`${owner}:${level}:${el}`].params[1] * hits, 0);
+    if (!expected || Math.abs(total - expected * 100) > 50 || sequence.length !== 9 || sequence.at(-1)[0] !== 108001120) {
+      throw Error(`忒拉拉普通五段与正文不符 Lv${level}`);
+    }
+    for (const owner of ['10800105', '10800110']) for (const el of [196, 197]) {
+      if (!groups.some(g => g.s === owner && g.el === el)) throw Error(`忒拉拉火印记归属变化 ${owner}/${level}/${el}`);
+    }
   }
   const track = contacts[`${skill}:0`] ??= { owner: skill, sequence, levels: 0 };
   if (JSON.stringify(track.sequence) !== JSON.stringify(sequence)) throw Error(`普攻形态跨级冲突 ${skill}@${level}`);
@@ -163,7 +185,9 @@ function singleTrack(group, hitOnly) {
 const healing = {};
 const conflicts = new Set();
 const ruby = { levels: 0, sequence: [] };
-const rubyText = read('public/data/hero-skills.json')['103002'].skills.find(s => s.id === '10300201');
+const descriptions = read('public/data/hero-skills.json');
+const rubyText = descriptions['103002'].skills.find(s => s.id === '10300201');
+const tigerText = descriptions['108001'].skills.find(s => s.id === '10800101');
 const balanceNames = read('public/data/hero-element-names.json').elements;
 for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Object.entries(hero.skills)) {
   for (const [level, entry] of Object.entries(record.levels)) {

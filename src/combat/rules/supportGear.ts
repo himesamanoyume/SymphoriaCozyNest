@@ -91,7 +91,8 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         if (events.length > 1) for (const e of events) if (e.kind === 'heal' && e.skill) {
           (soulHeals ??= []).push({ source: member, skill: e.skill, step: steps.indexOf(step), level: gear.find(s => s.id === e.skill)!.level });
         }
-        const healCount = supportHealCount(skill, plan.waitForHeal, step.extension);
+        // 忒拉拉派生只治疗本人，不能将受治疗者套装移交给主控。
+        const healCount = step.extension === 'igniteHeavy' ? 0 : supportHealCount(skill, plan.waitForHeal, step.extension);
         for (let heal = 0; heal < healCount; heal++) {
           battle.dispatch({ ...event, skill, kind: 'heal', target: actor });
         }

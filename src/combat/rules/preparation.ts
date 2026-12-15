@@ -172,6 +172,10 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
   if (!steps?.some(s => s.extension || s.copy || s.ultimateMarks !== undefined || s.skill === '10800512' || s.skill === '19900812')) return base;
   return steps.flatMap<PlannedCast>((step, index) => {
     if (step.chase) return []; // 在动作事实与装备中独立计数，不能按同 ID 再次施放本体。
+    if (step.extension === 'tigerBasics') return [{ id: step.skill, kind: '普攻', title: '忒拉拉 · 普攻至第五段', times: 5,
+      text: '第五段命中可消耗1枚火印记，造成1次超限伤害并获得炽腾。', produces: {} }];
+    if (step.extension === 'igniteHeavy') return [{ id: step.skill, kind: '重击', title: '忒拉拉 · 炽腾派生重击', times: 1,
+      text: '消耗炽腾，持续长按，命中治疗自身，可消耗1枚火印记造成1次超限伤害。', produces: {} }];
     if (step.extension === 'bondBasics') return [{ id: step.skill, kind: '普攻', title: '涂山小玉 · 普攻至第五段', times: 5,
       text: '普通形态第五段命中，获得1枚风印记。', produces: { 风: 1 } }];
     if (step.extension === 'specialHeavy' || step.extension === 'bondedHeavy') return [{ id: step.skill, kind: '重击', times: 1,
@@ -281,6 +285,11 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.extension === 'waterCharge') notes.push(`璐璐卡${echo}后接二段蓄力，命中获得水印记并减防。`);
     if (step.extension === 'waterFinal') notes.push('璐璐卡四定弦星决后直接施放三段蓄力，第五段命中产水并减防。');
     if (step.extension === 'fireworkChain') notes.push(`寒悠悠${echo}命中后在10秒内蓄力重击两段，引爆焰火，第二段产火。`);
+    if (step.extension === 'tigerBasics') notes.push(`忒拉拉星鸣后普攻至第五段，${step.paid.length ? '实付1枚火印记，刷新炽腾' : '不消费印记'}。`);
+    if (step.extension === 'igniteHeavy') {
+      const origin = previous.extension === 'tigerBasics' ? '第五段' : previous.skill === '10800121' ? '入场' : previous.skill === '10800112' ? '星鸣' : '星决';
+      notes.push(`忒拉拉${origin}后消耗炽腾，长按至派生重击结束，${step.paid.length ? '消耗1枚火印记' : '不消费印记'}，按15秒内全中估算。`);
+    }
     if (step.extension === 'bondBasics') notes.push(`涂山小玉入场后、星鸣前普攻至第五段，命中${step.gained.风 ? '获得1枚风印记' : '时风印记已满'}。`);
     if (step.extension === 'specialHeavy' || step.extension === 'bondedHeavy') {
       const source = previous.extension === 'bondBasics' ? '普攻第五段' : previous.skill === '10101012' ? '星鸣' : '星决';

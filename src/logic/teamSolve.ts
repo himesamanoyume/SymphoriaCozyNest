@@ -43,7 +43,7 @@ import { isDerivedHeavy } from '../combat/rules/derivedHeavy';
 import { coffinBonus, scaleSupport, sharesPanel, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
 import { extendSupport, reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { radianceWindows } from '../combat/optimizer/radiance';
-import { bondWindows, rubyFollow, windowEffects, windowPlans } from '../combat/optimizer/supportWindows';
+import { bondWindows, igniteWindows, rubyFollow, windowEffects, windowPlans } from '../combat/optimizer/supportWindows';
 import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
@@ -731,7 +731,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
   return (team: TeamMemberState[]) => {
     const main = team[mainIndex];
     const effects = team.map((m, i) => {
-      if (!catalog || policy.alternate === false || i === mainIndex || !['109001', '101010', '103002', '101008'].includes(m.heroId)) return;
+      if (!catalog || policy.alternate === false || i === mainIndex || !['109001', '101010', '103002', '101008', '108001'].includes(m.heroId)) return;
       const profession = catalog.data.heroes.find(h => h.id === m.heroId)?.profession;
       if (profession !== (m.heroId === '101008' ? '1' : '3')) return;
       return windowEffects(m, equippedSets(catalog.data, m), profession, catalog.soulData);
@@ -776,6 +776,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       const basic = skills.find(s => s.id === `${member.heroId}01`);
       const text = basic && selectedSkillLevel(basic, selected)?.description;
       const windows = policy.alternate === false || !text ? undefined
+        : member.heroId === '108001' ? igniteWindows(actions, text)
         : member.heroId === '109001' ? radianceWindows(actions, casts, text)
         : member.heroId === '101010' ? bondWindows(actions, text, member.grade) : undefined;
       const burst = member.heroId === '103002' && policy.alternate !== false && !!text?.includes('每次强化普攻消耗1发弹药')

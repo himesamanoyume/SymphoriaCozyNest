@@ -102,6 +102,18 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['10700312', '10700321', '11200112', '11200113', '11200121'].includes(id) && /派生(?:特殊)?重击第[二三]型/.test(clause)) {
         return record('操作假设', '主控和支援共享派生窗口；支援只在入场、星鸣或星决对应动作后接一次，满蓄实付与星决分账', ['heavyRoutes', 'derivedHeavy']);
       }
+      if (id === '10800101' && clause.includes('至多五段多段攻击')) {
+        return record('操作假设', '形态0八组接触与第五段末组标签共25击，分五次施放；逐级合计吻合，未断言实际全中', [...links, 'basicTrack', '108001120']);
+      }
+      if (id === '10800101' && /可触发1次派生重击|消耗1枚火印记，造成1次超限伤害/.test(clause)) {
+        return record('操作假设', '普五实付授予或刷新一次炽腾，派生重击可另付一次但不再给许可；支援星鸣后至多一轮普攻', ['ignite', 'igniteWindows', '10800105', '10800110']);
+      }
+      if (['10800112', '10800113'].includes(id) && clause.includes('获得「炽腾」效果')) {
+        return record('操作假设', '只按星鸣、星决本体各施放一次取得炽腾，非合击或超限；不按经过时间追加许可', ['ignite', 'igniteWindows', 'mainSkillProgram']);
+      }
+      if (id === '10800161' && clause.includes('恢复3点星决蓄能')) {
+        return record('操作假设', '每次获得炽腾按个人恢复3点，防御只给自身，不把自疗移交给主控', ['energyReport', 'mainSkillProgram']);
+      }
       if (id === '10100801' && clause.includes('至多四段的强化重击')) {
         return record('操作假设', '按聚气后依形态顺序释放四段，每段地光组共用一次施放；无帧地伤暂取一次，组内顺序非实测', [...links, 'balance', 'actionRoutes:balanceChain']);
       }

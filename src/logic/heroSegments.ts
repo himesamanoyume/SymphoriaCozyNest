@@ -535,7 +535,7 @@ function asComponent(skillId: string, segment: Segment, index: number, attrs: El
     nativeElementId: segment.el,
     ...(skillId === '10100301' && ['48005901','48006001'].includes(segment.owner)
       ? { summon: false, castGroup: `${skillId}:basic:${segment.stage}` } : {}),
-    ...(segment.owner === '10800105' ? { castGroup: segment.owner } : {}),
+    ...(skillId === '10800101' && segment.category === '普攻' ? { castGroup: segment.owner } : {}),
     nativeLabel: segment.nativeLabel,
     ratio: segment.ratio,
     hits: segment.hits,
@@ -877,6 +877,19 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       d.name = `普攻 第${cn(stage)}段${suffix ? ` · ${suffix}` : ''}`;
       d.label = `${d.name} · ${d.ratio}% ×${d.hits}`;
       if (phase >= 0) d.sourceText += ' · 第四段按连续按键至收尾估算，长按转派生时只录入已完成的攻击组。';
+    }
+  }
+  if (parsed.id === '10800101') {
+    const counts = new Map<string, number>();
+    for (const d of out) if (d.block === '10800101:0') {
+      const owner = d.nativeSkillId!, group = (counts.get(owner) ?? 0) + 1;
+      counts.set(owner, group);
+      d.name = `普攻 第${cn(Number(owner.slice(-2)))}段 · 第${group}组（${d.hits}击）`;
+      d.label = `${d.name} · ${d.ratio}% ×${d.hits}`;
+      if (d.nativeElementId === 108001120) {
+        d.hitEvidence = 'label';
+        d.sourceText += ' · 末组按第五段原生标签单击估算，缺独立帧窗。';
+      }
     }
   }
   if (parsed.id === '10900101') {

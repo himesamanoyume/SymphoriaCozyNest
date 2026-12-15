@@ -3,6 +3,9 @@ import { resolveHeroFormula, type HeroFormulas } from './hero';
 import evidence from '../../data/hit-windows.json';
 
 const windows: Record<string, { el: number; levels: number; frames: number[] }> = evidence.healing;
+const igniteHits = evidence.contacts['10800101:2'].sequence;
+const windowsForIgnite = igniteHits.reduce((sum, [, hits]) => sum + hits, 0);
+export const igniteThrusts = igniteHits.reduce((sum, [el, hits]) => sum + (el === 108001185 || el === 108001187 ? hits : 0), 0);
 
 /** 只关联同技能、同等级、同倍率和同基准的治疗。不把 48006601 的 2053 静默改挂到星携。 */
 export function compileHealing(skill: ParsedSkill, formulas?: HeroFormulas): HealComponent[] {
@@ -44,6 +47,7 @@ export function immediateHeals(skill: string, action: string) {
 
 /** 准备期假设已等到第一次周期治疗；不能在主控施放瞬间复用此假设。 */
 export function supportHealCount(skill: string, waitForTick = true, extension?: string) {
+  if (skill === '10800101' && extension === 'igniteHeavy') return windowsForIgnite;
   if (skill === '11200201' && extension === 'lightHeavy') return 1;
   if (windows[skill]) return windows[skill].frames.length;
   if (skill === '11200212') return 1;

@@ -30,6 +30,25 @@ export function bondWindows(base: SupportAction[], basic: string, grade: number)
   });
 }
 
+/** 入场、星鸣和星决各获得一次炽腾；只在星鸣后安排一轮五段普攻。
+ * 第五段付款只刷新已有许可，不叠第二次。前一次派生若已用掉，则不再倒借普五的付款。 */
+export function igniteWindows(base: SupportAction[], basic: string): SupportAction[][][] {
+  const clauses = paymentClauses('10800101', basic);
+  if (clauses.length !== 1 || clauses[0].mark.options.火 !== 1 || basic.split('消耗1枚火印记，造成1次超限伤害').length !== 3
+    || !basic.includes('第五段攻击命中敌方时，可消耗1枚火印记')
+    || !basic.includes('可触发1次派生重击') || !basic.includes('派生重击过程中每击均会治疗自身')) throw Error('忒拉拉派生或费用变化');
+  return base.map(action => {
+    const origin = action.cast;
+    if (!origin || !['10800121', '10800112', '10800113'].includes(origin.skill)) return [[action]];
+    const { member, skill } = origin;
+    const choice = supportChoice(member, clauses[0].mark);
+    const heavy: SupportAction = { cast: { member, skill: '10800101', extension: 'igniteHeavy' }, gains: {}, choice };
+    if (skill !== '10800112') return [[action], [action, heavy]];
+    const chain: SupportAction = { cast: { member, skill: '10800101', extension: 'tigerBasics' }, gains: {}, choice };
+    return [[action], [action, heavy], [action, chain], [action, chain, heavy]];
+  });
+}
+
 /** 星决后只开一轮强化普攻。先核本人实付与补弹，再按摧锋上限安排最少施放；
  * 不等待下一次产火，不按无限弹药持续秒数推算额外攻击。未分配到弹药的分支保留原动作。 */
 export function rubyFollow(plans: SupportPlan[], member: number, grade: number) {
@@ -89,7 +108,7 @@ export function windowPlans(prefix: SupportPlan, windows: SupportAction[][][], e
       const gained = new Set<string>(), steps = p.steps!;
       for (let i = start; i < steps.length; i++) {
         const step = steps[i];
-        if (step.extension) basics += step.extension === 'bondBasics' ? 5 : 1;
+        if (step.extension) basics += step.extension === 'bondBasics' || step.extension === 'tigerBasics' ? 5 : 1;
         for (const el of Object.keys(step.gained)) gained.add(el);
         for (const el of Object.keys(step.later)) gained.add(el);
       }

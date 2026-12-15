@@ -5,6 +5,7 @@ import type { AxisResult } from '../../logic/axis';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
 import { supportHeavyHits } from '../rules/preparation';
+import { igniteThrusts } from '../formulas/healing';
 import { actionOf, castSequence } from './timeline';
 
 export interface EnergyEntry {
@@ -89,7 +90,10 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       a.record(0, '10700361', 15, '四定弦入场攻击首次命中');
       a.uncertain.add('阿比四定弦20秒冷却');
     }
-    if (['10800121', '10800112', '10800113'].includes(skill)) a.record(0, skill, 3, '获得炽腾');
+    if (['10800121', '10800112', '10800113'].includes(skill) || (step.extension === 'tigerBasics' && step.paid.length)) {
+      a.record(0, skill, 3, '获得炽腾');
+    }
+    if (step.extension === 'igniteHeavy' && actor.grade >= 4) a.record(0, skill, igniteThrusts, '派生重击连续戳刺全中估算');
     if (skill === '10101013' && actor.grade >= 4) a.uncertain.add('与君结缘每秒恢复3点，持续时点未知');
     if (skill === '19900112' && actor.grade >= 1) a.record(0, skill, 9, '星鸣九击全中估算');
     if (step.extension === 'travelerHeavy' && actor.grade >= 1) a.record(0, skill, supportHeavyHits.travelerHeavy.hits[0], '派生重击九击全中估算');
