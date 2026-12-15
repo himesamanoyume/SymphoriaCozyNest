@@ -284,7 +284,13 @@ export function preparationNotes(plan: SupportPlan): string[] {
   if (plan.will) notes.push('继承莉莉的意志，仅在主控轴首次精准防御或完美招架时触发，按未过期估算。');
   if (plan.petPrior) notes.push(`队友奇波先放特技，主控奇波再出手，按${plan.petPrior.label}生效估算。`);
   const pet = plan.petPaid;
-  if (pet) notes.push(`先施放产印的队友奇波，再由主控奇波消耗1枚${pet.element}印记${pet.criticalBonus ? `提高${pet.criticalBonus / 100}%暴击伤害` : '触发超限'}。`);
+  for (const request of plan.petRequests ?? []) {
+    const { member, skill, element, count, payment, main } = request;
+    const owner = main ? '主控奇波' : `队友${member}奇波`;
+    if (!payment) notes.push(`${owner}施放${skill}时缺少${element}印记，保留本体，未触发可选效果。`);
+    else if (!main || payment.control) notes.push(`${owner}按指定顺序消耗${count}枚${element}印记，${payment.control ? payment.control === 'bind' ? '触发束缚' : '叠满触电触发麻痹' : '队友奇波自身输出不计分'}。`);
+  }
+  if (pet && !pet.control) notes.push(`先施放产印的队友奇波，再由主控奇波消耗1枚${pet.element}印记${pet.criticalBonus ? `提高${pet.criticalBonus / 100}%暴击伤害` : '触发超限'}。`);
   const steps = plan.steps ?? [];
   for (const [i, step] of steps.entries()) {
     const previous = steps[i - 1];

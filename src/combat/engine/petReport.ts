@@ -37,7 +37,8 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
   });
   const cooldown = builds.some(b => b?.factors.some(f => f.id === '533805'));
   const sum = (a?: Record<string, number>) => Object.values(a ?? {}).reduce((n, v) => n + v, 0);
-  const marksGained = sum(plan?.opening) + (plan?.petPaid?.count ?? 0) + (plan?.payments.reduce((n, p) => n + p.count, 0) ?? 0)
+  const allySpend = plan?.petRequests?.reduce((n, r) => n + (!r.main && r.payment ? r.count : 0), 0) ?? 0;
+  const marksGained = allySpend + sum(plan?.opening) + (plan?.petPaid?.count ?? 0) + (plan?.payments.reduce((n, p) => n + p.count, 0) ?? 0)
     + rows.reduce((n, r) => n + sum(r.resources?.gained), 0);
   const elapsed = rows[rows.length - 1]?.time ?? 0;
   return builds.map((b, member) => {
@@ -49,12 +50,13 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
     const program = petProgram(skill), state = petStates[skill.id];
     const hits = techniqueHits(skill, undefined, prior);
     const control = controls[skill.id];
-    const applied = control && (!control.cost || (member === input.mainIndex && plan?.petPaid?.skill === skill.id));
+    const payment = member === input.mainIndex ? plan?.petPaid : plan?.petRequests?.find(r => r.member === member)?.payment;
+    const applied = control && (!control.cost || (payment?.skill === skill.id && payment.element === control.cost));
     const stagger = target.canBreak === false ? 0 : (state?.target === 'self' && state.attribute === 'efficiency'
       && (state.trigger !== 'highHp' || (facts.hpPercent ?? 0) > 80) ? state.percent : 0)
       + resource.effects.reduce((n, x) => n + (x.effect.attributes?.['222'] ?? 0) / 100, 0)
       + (factors.some(f => f.id === '536027') ? staggerStacks(hits).layers * 3 : 0);
-    return { member, skill: skill.id, facts: prior, elapsed, resource, stagger, hits, control: control && { ...control, applied: !!applied },
+    return { member, skill: skill.id, payment, facts: prior, elapsed, resource, stagger, hits, control: control && { ...control, applied: !!applied },
       conditional: !!program?.execute || !!program?.rolling || !!program?.counter };
   });
 }

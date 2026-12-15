@@ -36,6 +36,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     const [kind, id, level] = key.split(':');
     const { owners, fields } = sources.get(key)!;
     if (!clause) return record('明确不适用', '空白占位');
+    if (kind === 'skill' && clause === '切换主控角色时不打断该技能施放') {
+      return record('明确不适用', '当前单主控轴没有中途切换操作；队友按准备期完整动作交接，不凭该句增加施放次数');
+    }
     if (kind === 'skill' && /^被动技能\d+$/.test(fields[1])) {
       const primary = `skill:${owners[0]}61:${level}`;
       const same = JSON.stringify(sources.get(primary)?.clauses) === JSON.stringify(sources.get(key)?.clauses);
@@ -46,6 +49,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if ((kind === 'skill' && ['10800212', '10900112'].includes(id) || kind === 'grade' && id === '101003' && level === '2')
       && clause.includes('星鸣技可充能2次')) return record('操作假设', '支援按两次充能均可用分次施放，不追加冷却刷新次数', ['gradedCasts']);
+    if (kind === 'skill' && id === '10700212' && clause.includes('拾取后，全队恢复')) return record('操作假设', '主控拾取和支援实际拾取按同一来源计算，全队恢复，六定弦替换为2点', ['seedReceipt', 'energyReport']);
+    if (kind === 'skill' && id === '11200113' && clause.includes('12秒内破坏敌方架势')) return record('操作假设', '星决本体命中后12秒内明确破坏架势触发，增益自下一击生效', ['mainSkillProgram', 'breakAfterHit']);
+    if (kind === 'skill' && id === '10800213' && /勇气之灵|降临|啃咬|撕裂|冰锥/.test(clause)) return record('操作假设', '星决召唤后40秒内按录入攻击，降临产冰不可反付，嘲讽不折算伤害', ['spiritActions', 'compileSummons']);
     if (kind === 'skill' && id === '10700112' && clause.includes('冷却时间增加到18秒')) {
       return record('操作假设', '基础3秒，记录星鸣本体攻击才按18秒估算，露米、合击及实付超限不重复计施放', ['echoReport']);
     }
@@ -201,7 +207,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (id === '10100322' && clause.includes('命中敌方后，获得1枚火印记')) return record('操作假设', '离场星携本体命中产火，不借反击', ['supportCasts']);
       if (id === '10300213' && clause.includes('无限弹药状态')) {
-        return record('操作假设', '只合计本次星决实付火雷，按每枚5秒、二定弦每枚7秒估算；轴上无时刻，不确认到期', ['ruby']);
+        return record('操作假设', '只合计本次星决实付火雷，按每枚5秒、二定弦每枚7秒估算；按行前间隔过期，旧轴只按动作顺序估算', ['ruby']);
       }
       if (id === '10300201' && clause.includes('至多12连段')) {
         return record('操作假设', '四个子动作的十二组形态按顺序全中，前六段各三击、后六段各四击；逐级倍率合计吻合，连段顺序仍待实测', ['rubyWindows', 'compileRuby', '103002139', '103002140']);
@@ -236,7 +242,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (id.startsWith('101014') && /木棺|每两次施放冲击/.test(clause)) return record('操作假设', '仅首次召唤、实际升级和已录入的对应形态攻击，按木棺在场未过期估算', ['coffinActions']);
       if (id.startsWith('107001') && /「风语」|「风息」|「绽放」/.test(clause)) return record('操作假设', '风语按有效命中累计，绽放按第4击估算', ['symphoriaActions']);
-      if (id.startsWith('107002') && /生成.*之种/.test(clause)) return record('操作假设', '支援默认拾取4颗灵木之种，不预付全部拾取', ['preparation']);
+      if (id.startsWith('107002') && /生成.*之种/.test(clause)) return record('操作假设', '主控可逐颗或全部拾取，普通与星决额外容量分账；支援默认拾取4颗灵木之种', ['seedActions', 'preparation']);
       if (mainSources.has(id)) return record('待确认', '同技能有事件条款，本句需单独核验', [id]);
       return record('未覆盖', '未绑定到逐句证据，可能走支援、专属或文本路径');
     }
@@ -246,10 +252,10 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (owners[0] === 'unlinked') return record('明确不适用', '未被装备或灵子引用');
       if (id === '1901100') return record('操作假设', '按行前间隔累计完整秒数，上限五层，未提供时间不预付', ['axisClock', 'compileTimeline']);
       if (id === '1900400') return record('操作假设', '按重击直接命中前至少两雷结算，寒悠悠两段、芃芃派生、星临者派生和米蒂三箭分别按全中估算；不计引爆和闪电球', ['supportHeavyHits', 'prepareSupportGear']);
-      if (id === '1901060') return record('待确认', '需要携带者本人破坏目标架势；已破架势状态或架势效率不证明归属', ['break', 'broken']);
+      if (id === '1901060') return record('操作假设', '仅携带者实际命中的 breakAfterHit 触发，预先已破、召唤物和不可破目标不授予', ['break', 'broken', 'compileTimeline']);
       if (id === '1901070') return record('操作假设', '库存首次跌破3枚后连续不足8秒才失效，重新达标取消倒计时；无时间戳按未到期', ['expireAfter']);
       if (id === '1901120') return record('操作假设', '受伤后暂停2秒，再受伤按刷新暂停估算；缺时间戳不预付恢复', ['blockedBy']);
-      if (id === '1900320' || id === '1900420') return record('待确认', '限定本携带者的前序事件，缺时间戳不预付5秒或6秒内触发', ['previous']);
+      if (id === '1900320' || id === '1900420') return record('操作假设', '限定携带者本人前序格挡或获得印记，缺时间戳不预付5秒或6秒内触发', ['previous', 'axisClock']);
       if (id === '1900110' || id === '1901040' || id === '1901080') return record('操作假设',
         '逐条区分自身与全队受益；全队效果需要实际施放或实付对应元素，按未过期估算', [`${id}:${level}`, 'addTimedRules', 'prepareSupportGear']);
       if (id === '1900780' || id === '1900740') return record('操作假设',
@@ -276,7 +282,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'trait' && ['5101209', '5101615', '5101616', '5101620', '5101512', '5101639'].includes(id) && /印记|裂伤|持续伤害/.test(clause)) {
       return record('操作假设', '队友奇波先放，仅使用先前特技实际提供的印记或确定施加的持续伤害，不从本次攻击倒推', ['priorTechnique']);
     }
-    if (kind === 'trait' && ['520180', '520173', '520181'].includes(id)) return record('明确不适用', '轴首尚未经过20秒，不发放额外星光弹或消耗未来层数');
+    if (kind === 'trait' && ['520180', '520173', '520181'].includes(id)) return record('操作假设', '按特技前已过20秒或40秒增加星光弹，不借用后续行时钟', ['petCondition', 'techniqueParts']);
     if (kind === 'trait' && ['5101404', '5101401', '520168'].includes(id)) return record('操作假设', '按奇波状态中的已过时间处理清除、属性或形态，不预付未来秒数', ['petCondition']);
     if (kind === 'trait' && ['5101105', '5101109', '5101502', '5101602', '5101314'].includes(id)) {
       return record('操作假设', '读取奇波自身条件和全队实际到账，减伤、免疫、能量不折算伤害', ['petCondition', 'petReports']);
@@ -310,12 +316,12 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
           if (mark.action === '获得') return record('操作假设', '同档目录和正文一致，按特技全中一次入账，实际受库存上限约束', links);
           const payment = petPayment(pet, profile, { [mark.element]: mark.count });
           if (payment) return record('操作假设', payment.criticalBonus ? '只在先行奇波已产木且选择实付的分支提高暴伤' : '主控奇波可花费先行奇波的印记，火光附伤按实付派生', links);
-          if (/「束缚」|「触电」/.test(mark.sentence)) return record('明确不适用', '仅控制的可选消费不参与当前输出排名，不预扣印记', links);
+          if (/「束缚」|「触电」/.test(mark.sentence)) return record('操作假设', '默认不预扣印记；指定 spendMarks 时只用前手库存，实付后触发控制而不追加伤害', [...links, 'petPhase', 'petReports']);
         }
       }
       const state = petStates[id];
       if (state && /架势被?破坏效率提高|超限强度提高·小/.test(clause)) {
-        if (state.trigger === 'highHp') return record('待确认', '没有奇波当前生命比例，不用主控状态预付架势增幅');
+        if (state.trigger === 'highHp') return record('操作假设', '按奇波自身 hpPercent 高于80%登记架势增幅，缺省不预付', ['petReports']);
         if (state.trigger === 'afterPayment') return record('操作假设', '正文顺序按可选超限后获得，灼烧沿用父段快照，实际生效时点待核', ['petStates', id]);
         return record('操作假设', '仅记录架势效率与生效对象，不作为易伤或自动破架势；仅部分数值有同级参数',
           ['petStates', ...(state.elementId ? [`hero-damage-local:${id}:${level}:${state.elementId}`] : [])]);
@@ -325,13 +331,13 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (id === '50009203' && clause.includes('1枚螺旋风刃')) return record('操作假设', '一次发射，按每0.5秒一次、完整3秒共6击，不额外增加首击', ['techniqueParts']);
       if (['50014701', '50014801', '50014901', '50017302', '50017402', '50017502'].includes(id) && /^「(?:束缚|麻痹)」/.test(clause)) {
-        return record('明确不适用', '当前不支付纯控制费用，不模拟敌方移动或技能打断', ['petPayment']);
+        return record('操作假设', '指定消费且实际付费时记录控制持续时间、首个目标与打断间隔，不加算输出', ['petPhase', 'petReports']);
       }
-      if (id === '50074702' && clause.includes('自身生命值高于80%')) return record('待确认', '奇波当前生命比例与增益生效时点未知，不预付暴击率');
+      if (id === '50074702' && clause.includes('自身生命值高于80%')) return record('操作假设', '按奇波自身生命高于80%时在本次特技前提高暴击率', ['petCondition', 'evaluatePetTechnique']);
       if (id === '50054401' && clause.includes('移动速度')) return record('明确不适用', '不模拟移动耗时，移动速度不折算为伤害');
       if (['50030501', '50030601'].includes(id) && clause.includes('风舞')) return record('操作假设', '按风暴首段合计一次命中，仅消散段享受一层风舞', ['evaluatePetTechnique']);
-      if (['50029301', '50029401', '50029501'].includes(id) && /低热|高热/.test(clause)) return record('明确不适用', '轴首未经过20或40秒，不提前进入对应形态');
-      if (id === '50081401' && clause.includes('每0.2秒')) return record('待确认', '有间隔无同目标接触时长，滚动次数不明，不将整段帧窗当成命中时间');
+      if (['50029301', '50029401', '50029501'].includes(id) && /低热|高热/.test(clause)) return record('操作假设', '按特技前已过时间进入对应形态，高热只替换末段', ['techniqueParts', 'petCondition']);
+      if (id === '50081401' && clause.includes('每0.2秒')) return record('操作假设', '按 rollingContacts 明确指定滚动接触次数，不从总时长推算接触', ['techniqueParts']);
       const self = batch.windows.selfRecovery[id];
       if (self && /恢复(?:[\d.]+%)?自身/.test(clause)) {
         const reason = self.interval ? '奇波自身每两秒回复，完整五跳；不与全队治疗合并'
@@ -352,7 +358,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         if (rows.length) return record('操作假设', shields ? '按来源奇波常驻面板估算护盾，不假定携带者在场'
           : '按来源奇波常驻面板与全程覆盖估算，非实际治疗量，不触发角色治疗装备', rows.map(r => String(r.el)));
       }
-      if (clause.includes('敌方接触护盾时')) return record('待确认', '砸地按正文合计，尚无目标接触护盾的事件，不预付反击爆炸');
+      if (clause.includes('敌方接触护盾时')) return record('操作假设', '砸地按正文合计，反击爆炸按 shieldContacts 指定接触次数', ['techniqueParts']);
       if (id === '50075503') return record('操作假设', '形态0四条同帧独立光柱行为，按全部接触并依次结算，首击不享受后续攻击力增幅', ['500755007', 'contactLayers']);
       if (id === '50075301' && /烬灭|降低1.6%/.test(clause)) return record('操作假设', '六枚星光弹逐击叠减防，末发只受益', ['contactLayers']);
       if (id === '50022001' && /黑暗星云/.test(clause)) return record('操作假设', '漩涡合计按一次命中，之后爆炸受益，随机异常独立按施放处理', ['contactLayers', 'secondaryParts']);
@@ -366,22 +372,22 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (!innate.has(id) && fields[4] !== 6 && !learned.has(id)) {
         return record('明确不适用', fields[5] === 1 ? '当前无物种允许此先天因子，不能从学习池越槽装备' : '当前无物种先天引用，也不在可学习池或闪光槽', ['selectedFactors']);
       }
-      if (id === '531096') return record('明确不适用', '击败敌方后的惩罚不倒灌本次特技，主控击杀开关不能证明奇波击败敌方');
-      if (['532068', '532069', '532070'].includes(id)) return record('明确不适用', '普通奇波技能不是本次轴首特技，能量百分比也不折算为角色星决蓄能');
-      if (id === '536001') return record('明确不适用', '施放后仅改变奇波自身能量恢复速度，不预付下一次特技或角色星决蓄能');
+      if (id === '531096') return record('操作假设', '仅按当前奇波 defeatedEnemy 的前序击败事件扣减，不借用主控击杀', ['petCondition']);
+      if (['532068', '532069', '532070'].includes(id)) return record('操作假设', '按 normalCasts 给定的普通技能次数恢复奇波能量百分比，不折算为角色星决蓄能', ['petResources']);
+      if (id === '536001') return record('操作假设', '施放后仅改变奇波自身能量恢复速度，不预付下一次特技或角色星决蓄能', ['petResources']);
       if (['531019', '531053', '531123', '531124', '531159'].includes(id)) return record('操作假设',
         '无名元素只用正文与等级参数确定的单位；常驻、进战和伤害后分开估算', [`hero-damage-local:${id}:1`]);
       if (['531067', '531068', '531069'].includes(id)) return record('明确不适用', '特技结束后才降低属性，不倒灌已结算的轴首特技');
-      if (['531035', '532095', '532096', '532097', '536028'].includes(id)) return record('待确认', '缺奇波自身当前生命，不能借用主控生命开关');
-      if (['532062', '532063', '532064', '532077', '532078', '532079', '533802'].includes(id)) return record('待确认', '缺少经过秒数，不能预付周期性攻击、能量或随机减益');
+      if (['531035', '532095', '532096', '532097', '536028'].includes(id)) return record('操作假设', '只读奇波自身 hpPercent，缺省不借用主控生命开关', ['petCondition']);
+      if (['532062', '532063', '532064', '532077', '532078', '532079', '533802'].includes(id)) return record('操作假设', '按明确经过秒数与指定随机分支计周期性攻击、能量或减益，旧轴不预付', ['petCondition', 'timedTransfers']);
       if (['532098', '532099', '532100'].includes(id)) return record('操作假设', '等级覆盖与正文吻合，原生配置无名；轴首施放按治疗前获得一层耐心估算，不按跳数叠加', ['petRecovery']);
       if (['533817', '533824'].includes(id)) return record('交叉核对', '仅效果数值与同级客户端参数一致，不代表触发、持续时间或概率已实测', [`hero-damage-local:${id}:1`]);
-      if (['533040', '533041', '533042', '533809', '533823'].includes(id)) return record('明确不适用', '冷却与能量效率不增加轴首一次特技的伤害，不预付下一次施放');
+      if (['533040', '533041', '533042', '533809', '533823'].includes(id)) return record('操作假设', '冷却与能量效率分别结算，不预付下一次施放', ['petResources']);
       if (['532086', '532087', '532088'].includes(id)) return record('推导', '只作用于奇波特技的治疗，不提高护盾或主控伤害', ['petRecovery']);
       if (techniqueFactorIds.has(id)) return record('操作假设', '按轴首特技、此前到账及有效命中数估算，不放大永久六维', ['techniqueFactor']);
       if (id === '536027') return record('操作假设', '仅按直接命中数列示特技结束时的架势破坏效率，最多5层，不作伤害增幅', ['staggerStacks', 'hero-damage-local:536027:1:536027002']);
       if (id === '533804') return record('待确认', '对首领的架势破坏效率正文52%，无名等级参数5未能确认对应；不作为对首领增伤');
-      if (id === '533801') return record('待确认', '满生命条件未确认，正文40%与静态21.1%冲突，轴首不预付');
+      if (id === '533801') return record('待确认', '正文40%与静态21.1%冲突，明确奇波满生命时按正文估算');
       if (id === '533819') return record('待确认', '暴击率正文17%与静态24%冲突，暂按属性表24%');
       if (id === '533814') return record('待确认', '架势破坏效率正文250%与静态10%冲突，保留特技伤害降低7.5%');
       if (fields[1] && Object.keys(fields[3]).length) return record('推导', '因子静态属性映射');

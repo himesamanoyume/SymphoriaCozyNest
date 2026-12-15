@@ -7,7 +7,7 @@ const range = (max: number) => (v: unknown) => typeof v === 'number' && Number.i
 const checks: Record<keyof PetCastFacts, (v: unknown) => boolean> = {
   hpPercent: range(100), elapsed: range(86400), targetLostHp: range(Number.MAX_SAFE_INTEGER),
   marksGained: count, normalCasts: count, shieldContacts: count, rollingContacts: count,
-  tookDot: flag, defeatedEnemy: flag, partnerDefeated: flag, fateReady: flag, followReady: flag,
+  spendMarks: flag, tookDot: flag, defeatedEnemy: flag, partnerDefeated: flag, fateReady: flag, followReady: flag,
   randomDebuff: v => v === 'attack' || v === 'defense' || v === 'vulnerability',
 };
 
@@ -23,7 +23,7 @@ export function petFactsText(facts?: PetCastFacts) {
   const labels: Record<keyof PetCastFacts, string> = {
     hpPercent: '奇波生命%', elapsed: '已过秒数', targetLostHp: '目标已损生命', marksGained: '已获印记', normalCasts: '普通技能次数',
     shieldContacts: '护盾接触', rollingContacts: '滚动接触', tookDot: '受过持续伤害', defeatedEnemy: '击败过敌人',
-    partnerDefeated: '搭档被击败', fateReady: '已有缘聚', followReady: '已有糖葫芦', randomDebuff: '捣蛋鬼分支',
+    spendMarks: '指定消费印记', partnerDefeated: '搭档被击败', fateReady: '已有缘聚', followReady: '已有糖葫芦', randomDebuff: '捣蛋鬼分支',
   };
   const values = Object.entries(facts).map(([key, v]) => {
     const text = typeof v === 'boolean' ? (v ? '是' : '否') : typeof v === 'string' ? (v === 'defense' ? '减防' : v === 'attack' ? '降攻' : '易伤') : v;

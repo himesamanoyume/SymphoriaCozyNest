@@ -64,6 +64,7 @@ export interface SupportPlan {
   leaveShield?: 'before' | 'after';
   waitForHeal?: boolean;
   petPaid?: PetPayment;
+  petRequests?: import('../engine/petPhase').PetRequest[];
   petPrior?: PriorTechnique;
   petSupply?: PriorSupply;
   payments: SupportPayment[];

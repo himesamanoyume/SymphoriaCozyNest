@@ -15,6 +15,42 @@ const input = { data, hero, heroSkills: heroes, mainIndex: 0, petMap: pets, petB
   battle: {}, targetFor: () => DEFAULT_TARGET, axis: [row] };
 const replay = teamReplay(input);
 
+it('显式控制支出只使用先手库存，纯控制不产生超限；换位后不向后手借印记', () => {
+  const team = [member(hero.id, '500149'), member('102001', '500209'), member('111001', '500148')];
+  const manual = teamReplay({ ...input, preparation: { petFacts: { '500149': { spendMarks: true }, '500148': { spendMarks: true } } } });
+  const a = manual(team), b = manual([team[0], team[2], team[1]]);
+  expect(a.petReports[2]?.control?.applied).toBe(true);
+  expect(a.petReports[0]?.control?.applied).toBe(false);
+  expect(a.opening.木 ?? 0).toBe(0);
+  expect(b.petReports[0]?.control?.applied).toBe(true);
+  expect(b.petReports[1]?.control?.applied).toBe(false);
+  expect(b.technique.total).toBe(replay(team).technique.total);
+  expect(b.technique.parts.some(part => part.component.type === 'overload')).toBe(false);
+  expect(preparationNotes(b.ctx.support!).join('')).toContain('触发束缚');
+  expect(preparationNotes(b.ctx.support!).join('')).toContain('未触发可选效果');
+  expect(replay(team).opening.木).toBe(1);
+});
+
+it('按指定特技付款影响主控库存，获得事件不因后续支出丢失，不修改默认推荐策略', () => {
+  const team = [member(hero.id, '500304'), member('102001', '500140'), member('111001', '500039')];
+  const manual = teamReplay({ ...input, preparation: { petFacts: { '500039': { spendMarks: true } } } })(team);
+  const auto = replay(team);
+  expect(manual.opening.火 ?? 0).toBe(0);
+  expect(auto.opening.火).toBe(1);
+  expect(manual.petReports[0]?.resource.energy).toEqual(auto.petReports[0]?.resource.energy);
+  expect(manual.petReports[2]?.payment?.element).toBe('火');
+  expect(manual.technique.total).toBe(auto.technique.total);
+  expect(manual.stats.preparedGear?.gained).toContain('火');
+  const copy = planSupports([], 0, heroes, pets, builds, {}, { petFacts: { '500039': { spendMarks: true } } })([
+    member(hero.id, null), member('199001', '500140'), member('111001', '500039'),
+  ]);
+  expect(copy[0].steps?.[0].before.火 ?? 0).toBe(0);
+  expect(copy[0].steps?.[0].gained.火).toBe(1);
+  const shock = teamReplay({ ...input, preparation: { petFacts: { '500174': { spendMarks: true } } } })([member(hero.id, '500174'), member('102001', '500070')]);
+  expect(shock.petReports[0]?.control).toMatchObject({ name: '麻痹', seconds: 9, interval: 3, applied: true });
+  expect(shock.ctx.support?.petPaid?.control).toBe('shock');
+});
+
 it('主控奇波支付只用轴首伙伴的到账，不可借未来队友星鸣；主控印记满足率优先', () => {
   const team = [member('107001', '500120'), member('111001', null)];
   expect(planSupports([row], 0, heroes, pets, builds)(team).some(p => p.petPaid)).toBe(false);

@@ -86,10 +86,10 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('pet:50000102:1')?.status).toBe('明确不适用');
   expect(find('pet:50020901:5', '印记')?.links).toContain('pet-builds:500209:marks:50020901:5');
   expect(find('pet:50051601:5', '印记')?.reason).toContain('实付');
-  expect(find('pet:50014901:5', '印记')?.status).toBe('明确不适用');
-  expect(find('pet:50081401:5', '每0.2秒')?.status).toBe('待确认');
+  expect(find('pet:50014901:5', '印记')).toMatchObject({ status: '操作假设', links: expect.arrayContaining(['petPhase', 'petReports']) });
+  expect(find('pet:50081401:5', '每0.2秒')?.links).toContain('techniqueParts');
   expect(find('pet:50032101:5', '架势被破坏')?.links).toContain('hero-damage-local:50032101:5:500321010');
-  expect(find('pet:50011001:5', '高于80%')?.status).toBe('待确认');
+  expect(find('pet:50011001:5', '高于80%')?.links).toContain('petReports');
   expect(find('pet:50003901:5', '超限强度提高')?.reason).toContain('父段快照');
   expect(find('pet:50061101:5', '若已获得')?.reason).toContain('不预付9层');
   expect(find('factor:536027:1')?.links).toContain('staggerStacks');

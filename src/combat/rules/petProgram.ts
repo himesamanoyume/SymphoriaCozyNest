@@ -33,6 +33,8 @@ export interface PetCastFacts {
   normalCasts?: number;
   defeatedEnemy?: boolean;
   partnerDefeated?: boolean;
+  /** 未指定由求解器选择；true 只在该奇波施放时有库存才实付。 */
+  spendMarks?: boolean;
   randomDebuff?: 'defense' | 'attack' | 'vulnerability';
   shieldContacts?: number;
   rollingContacts?: number;
@@ -51,6 +53,6 @@ export function conditionalTechniqueText(skill: PetSkill, attack: number, facts?
   if (p.hot) notes.push((facts?.elapsed ?? 0) >= 40 ? '高热：最后一段撞击已替换为火伤。' : '轴首尚未高热；高热时只替换最后一段撞击，不叠加水火两份。');
   if (p.fate) notes.push(facts?.fateReady ? '已有缘聚，计入额外灵狐火焰。' : '轴首未叠满九层缘，不预付缘聚追加攻击。');
   if (p.follow) notes.push(facts?.followReady ? '已有糖葫芦，计入同伴撞击。' : '本次施放后才获得糖葫芦，首次不计后续撞击。');
-  if (p.spend?.kind === 'bind' || p.spend?.kind === 'shock') notes.push('纯控制消费不提高输出，推荐路线保留这枚印记。');
+  if (!facts?.spendMarks && (p.spend?.kind === 'bind' || p.spend?.kind === 'shock')) notes.push('纯控制消费不提高输出，推荐路线保留这枚印记。');
   return notes.length ? `\n${notes.join('')}` : '';
 }

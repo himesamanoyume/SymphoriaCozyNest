@@ -66,6 +66,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
   const steps = plan.steps ?? [];
   const gained = new Set(Object.keys(steps[0]?.before ?? plan.opening).filter(el => (steps[0]?.before ?? plan.opening)[el] > 0));
   if (plan.petPaid) gained.add(plan.petPaid.element);
+  for (const request of plan.petRequests ?? []) if (request.payment) gained.add(request.element);
   for (const step of steps) {
     for (const el of Object.keys(step.gained)) gained.add(el);
     for (const el of Object.keys(step.later)) gained.add(el);

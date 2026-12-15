@@ -1,7 +1,7 @@
 import { selectedSkillLevel } from '../../logic/loadout';
 import type { PetBuildData } from '../../logic/petBuild';
 import { priorTechnique } from '../rules/petOpening';
-import { petPayment } from '../rules/petPayment';
+import { petPhase } from '../engine/petPhase';
 import { petAilmentIds } from '../rules/petSecondary';
 import type { AxisEntry } from '../../logic/axis';
 import { equippedSets } from '../rules/equipment';
@@ -10,11 +10,11 @@ import { inheritedWill } from '../rules/will';
 import { inheritedCombo } from '../rules/maple';
 import { directSupportChoice } from '../rules/paymentWindow';
 import { gradedCasts } from '../rules/support';
-import { extendSupport, reserveForMain, supportPlans, type SupportPlan } from './supportPlan';
+import { extendSupport, reserveForMain, type SupportPlan } from './supportPlan';
 import { radianceWindows } from './radiance';
 import { bondWindows, igniteWindows, rubyFollow, windowEffects, windowPlans } from './supportWindows';
 import { actionRoutes, preparation, type PreparationPolicy } from '../rules/preparation';
-import { supportCasts, petTechniqueCasts, petTechniques, type PetSkillsMap } from '../../logic/team';
+import { supportCasts, type PetSkillsMap } from '../../logic/team';
 import type { HeroSkillSelections, TeamHeroSkills, TeamMemberState, TeamSolveInput } from '../contracts';
 
 /** 为同一条主控轴生成可行的共享库存分支。装备搜索期间复用，不缓存伤害或面板。 */
@@ -42,19 +42,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     }).join('|');
     const known = cache.get(key);
     if (known) return known;
-    const partner: Record<string, number> = {}, allies: Record<string, number> = {};
-    const priorSkills: string[] = [];
-    for (const [index, member] of team.entries()) {
-      if (!member.heroId || !member.pet) continue;
-      const skill = index !== mainIndex && petTechniques(petMap[member.pet])[0];
-      if (skill) priorSkills.push(skill.id);
-      for (const cast of petTechniqueCasts(petMap[member.pet], builds?.pets[member.pet])) {
-        for (const [el, n] of Object.entries(cast.produces)) {
-          const inventory = index === mainIndex ? partner : allies;
-          inventory[el] = (inventory[el] ?? 0) + n;
-        }
-      }
-    }
+    const { plans: openingPlans, gains: allies, requests, priorSkills } = petPhase(team, mainIndex, petMap, builds, policy);
     const actors = team.flatMap((member, index) => {
       if (!member.heroId || index === mainIndex) return [];
       const actorKey = `${index}:${member.heroId}:${member.grade}`;
@@ -85,10 +73,8 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       routesByActor.set(actorKey, variants);
       return [variants];
     });
-    const payment = main.pet && policy.petSpend !== false
-      ? petPayment(petTechniques(petMap[main.pet])[0], builds?.pets[main.pet], allies) : undefined;
     // 先保留各条动作路线的顺序，再保留路线内原有的付款顺序；不重放前手或重复发放奇波印记。
-    let groups = [supportPlans(allies, [], payment, partner)];
+    let groups = [openingPlans];
     for (const { index, routes, windows, burst } of actors) {
       // 仅移除不改变库存且没有可交接效果的可选重击。夏儿入场接普五、普六产水的路线必须保留。
       const selected = effects[index]?.basic === false && !windows
@@ -113,6 +99,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     const prior = main.pet && priorTechnique(builds?.pets[main.pet]?.traits ?? [], allies, priorSkills);
     const supply = { mark: Object.values(allies).some(n => n > 0), thunder: allies['雷'] > 0, ailment: priorSkills.some(id => petAilmentIds.has(id)) };
     for (const plan of plans) {
+      if (requests.length) plan.petRequests = requests;
       if (policy.leaveShield) plan.leaveShield = policy.leaveShield;
       if (policy.waitForHeal === false) plan.waitForHeal = false;
       if (prior) plan.petPrior = prior;
