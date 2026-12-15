@@ -42,7 +42,7 @@ it('星鸣第一段不计伤、不命中，第二段必须在连击期间先施�
   const r = run(heavy, cast, follow, follow).axisResult;
   expect(r.gained).toEqual({ 光: 2 });
   expect(r.rows.at(-1)?.blocked).toBeTruthy();
-  expect(r.rows.filter(d => d.derived === '喵喵连击').map(d => d.component.hits)).toEqual([1, 7]);
+  expect(r.rows.filter(d => d.derived === '喵喵连击').map(d => d.component.hits)).toEqual([5, 7]);
   expect(r.rows.filter(d => d.derived === '连击爆炸')).toHaveLength(1);
   expect(r.final!.panel['1229']).toBe(1200);
   expect(r.final!.panel['1001']).toBe(1300);
@@ -56,7 +56,7 @@ it('法阵保留十跳，旧真伤键与自动派生不叠加，不借用后续�
   const manual = run(heavy, '01:2', '22:seg:3', ult, '13:seg:2', field).axisResult;
   expect(manual.total).toBe(automatic.total);
   expect(manual.valid).toBe(true);
-  expect(automatic.rows.filter(d => d.derived === '喵喵连击').map(d => d.component.hits)).toEqual([1, 6, 1, 10]);
+  expect(automatic.rows.filter(d => d.derived === '喵喵连击').map(d => d.component.hits)).toEqual([5, 6, 1, 10]);
   expect(automatic.rows.at(-1)?.component.ratio).toBe(3);
   expect(automatic.rows.filter(d => d.derived === '连击爆炸')).toHaveLength(1);
   expect(run(field, '01:2', '22:seg:3').axisResult.total).toBe(0);

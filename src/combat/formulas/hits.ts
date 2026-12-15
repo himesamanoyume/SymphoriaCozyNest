@@ -14,6 +14,9 @@ export function observedHits(owner: string, el: number, level: number) {
 const projectileCounts: Record<string, number> = {
   '48005601:107001099': 3, '48005602:107001137': 5, '48005603:107001138': 5,
   '10700142:107001188': 5, '10700149:107001000': 2,
+  // 独立子动作仅有一组同属性直伤，12 档同一整数倍均与正文吻合（包含整数显示的舍入）。
+  '10100325:101003191': 3, '10700215:107002158': 3, '10800315:108003130': 3,
+  '19900810:199008007': 5, '19900822:199008029': 10, '19900849:199008042': 5,
 };
 export function projectileHits(child: DamageComponent, text: DamageComponent) {
   const count = projectileCounts[`${child.nativeSkillId}:${child.nativeElementId}`];

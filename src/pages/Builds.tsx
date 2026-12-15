@@ -23,6 +23,7 @@ import { actionEvidence } from '../combat/engine/actionEvidence';
 import { changeNotes } from '../combat/engine/journal';
 import { shortfallText } from '../combat/engine/shortfall';
 import { preparationText, receiptText } from '../combat/engine/resourceReport';
+import { markSupplyText } from '../combat/engine/markSupply';
 import { targetAtHit } from '../combat/engine/timeline';
 import { preparationNotes } from '../combat/rules/preparation';
 import { favorabilityOf } from '../combat/rules/favorability';
@@ -1034,6 +1035,12 @@ export default function Builds() {
             </p>
             {axisResult && (
               <div className="axis-mark-summary">
+                {!!evaluation.supply.length && <div className="axis-mark-line">
+                  <span className="muted"><Term tip={markSupplyText(evaluation.supply)}>供给效率</Term></span>
+                  {evaluation.supply.map(s => <span className={`combat-label${s.missing ? ' warn' : ''}`} key={s.element}>
+                    {s.element} · {s.missing ? `第 ${s.firstMissing} 行起缺 ${s.missing} 枚` : `轴末余 ${s.closing} 枚`}
+                  </span>)}
+                </div>}
                 <div className="axis-mark-line"><span className="muted"><Term tip={preparationText(evaluation.resources)}>开场库存</Term></span>{Object.entries(opening).length ? Object.entries(opening).map(([el, n]) => <span key={el} className="mark-chip">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>
                 <div className="axis-mark-line"><span className="muted">轴内实付</span>{Object.entries(axisResult.paid).length ? Object.entries(axisResult.paid).map(([el, n]) => <span key={el} className="mark-chip need">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>
                 <div className="axis-mark-line"><span className="muted">轴内到账</span>{Object.entries(axisResult.gained).length ? Object.entries(axisResult.gained).map(([el, n]) => <span key={el} className="mark-chip">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>

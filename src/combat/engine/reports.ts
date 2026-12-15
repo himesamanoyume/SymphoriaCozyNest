@@ -14,6 +14,7 @@ import { healingReport } from './healing';
 import { shieldReport } from './shields';
 import { shortfall } from './shortfall';
 import { resourceReport } from './resourceReport';
+import { markSupply } from './markSupply';
 
 type Inputs = Pick<TeamSolveInput, 'data' | 'hero' | 'heroSkills' | 'skillSelections' | 'mainIndex' | 'petMap' | 'petBuildData' | 'soulData' | 'preparation' | 'favorability'>;
 
@@ -22,10 +23,11 @@ export function settlementReports(input: Inputs, team: TeamMemberState[], plan: 
   stats: StatsResult, mods: TeamMods, targetFor: (element: string) => TargetProfile, options: TimelineOptions, petScore: number) {
   const main = team[input.mainIndex], panels = partyPanels(input, team, stats);
   const resources = resourceReport(input, team, plan, result);
+  const echo = echoReport(input, panels, plan, result);
   return {
-    resources,
+    resources, echo,
+    supply: markSupply(input, team, plan, result, resources, echo),
     energy: energyReport(input, team, plan, result),
-    echo: echoReport(input, panels, plan, result),
     utility: utilityReport(team, input.mainIndex, plan, result),
     stagger: targetStagger(input, team, plan, result, options.breakable),
     petReports: petReports(input, team, plan, result.rows, targetFor('无'), resources.gained),

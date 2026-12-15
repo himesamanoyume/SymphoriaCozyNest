@@ -27,8 +27,11 @@ export function inheritedCombo(plan: SupportPlan, team: readonly { heroId: strin
  * 继承者暂按主控攻击力计。枫糖星决自身已命中，二定弦爆炸属于准备期，不给主控重置冷却。 */
 export function applyInheritedCombo(ledger: ReturnType<typeof prepareAxis>) {
   const rows: typeof ledger.rows = [];
+  // 插入继承连击会推后原结算行号。火、光附伤须继续指向原付款行，而不是前面的连击。
+  const positions = [0];
   for (const row of ledger.rows) {
-    rows.push(row);
+    positions.push(rows.length + 1);
+    rows.push(row.paymentRow ? { ...row, paymentRow: positions[row.paymentRow] } : row);
     const d = row.component;
     if ((row.time ?? 0) >= 24 || row.skipped || (row.derived && row.derived !== '普攻自动追击') || d.secondary || d.castOnly || d.mark || d.markParent || d.type !== 'normal'
       || !d.hits || isSummonHit(d) || actionOf(d) === '星结合击' || actionOf(d) === '绽放' || d.key === '10700101:4') continue;

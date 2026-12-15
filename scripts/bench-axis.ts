@@ -58,7 +58,7 @@ async function benchmark(axis: typeof sample) {
   const winner = replay(out.team);
   const page = teamReplay(input, 'page');
   const displayed = page(out.team);
-  for (const field of ['resources', 'echo', 'energy', 'stagger', 'utility', 'healing', 'shields', 'petReports', 'shortfall'] as const) {
+  for (const field of ['resources', 'supply', 'echo', 'energy', 'stagger', 'utility', 'healing', 'shields', 'petReports', 'shortfall'] as const) {
     const reference = JSON.stringify(winner[field]);
     if (reference !== JSON.stringify(out[field]) || reference !== JSON.stringify(displayed[field])) {
       throw Error(`首名 ${field} 明细在批量求解、页面与独立回放间不一致`);

@@ -52,4 +52,25 @@ it('手填和自动附伤都能回溯到唯一实付行，净变化为零仍显�
   expect(rows.filter(x => x.component.markParent).map(x => x.paymentRow)).toEqual([3, 7]);
   expect(receiptText(rows[4])[0]).toContain('第 3 行');
   expect(r.resources.imbalance).toEqual([]);
+  const inherited = teamReplay({ ...base, hero, axis })([member(hero.id), member('199008', null, 1)]).axisResult.rows;
+  expect(inherited.some(row => row.derived === '继承连击')).toBe(true);
+  for (const extra of inherited.filter(row => row.component.markParent)) {
+    expect(inherited[extra.paymentRow! - 1].resources?.paid).toEqual({ 火: 1 });
+  }
+});
+
+it('同产一风按18秒与24秒分列，星决和星携不按冷却外推；账面供给不替代实际缺口', () => {
+  const run = teamReplay(base);
+  const result = run([main, member('102001'), member('107002')]);
+  const wind = result.supply.find(s => s.element === '风')!;
+  const rates = wind.sources.filter(s => s.perMinute);
+  expect(rates.map(s => [s.skill, s.produced, s.seconds, s.perMinute])).toEqual([
+    ['10200112', 1, 18, 60 / 18], ['10700212', 1, 24, 2.5],
+  ]);
+  expect(wind.sources.find(s => s.skill === '10200113')?.condition).toContain('蓄能');
+  expect(wind.opening + wind.received - wind.paid).toBe(wind.closing);
+  const bare = run([main]);
+  expect(bare.supply.find(s => s.element === '风')).toMatchObject({ missing: bare.axisResult.missing.风, firstMissing: 16 });
+  expect(run([main, member('101003', null, 2)]).supply.find(s => s.element === '火')!.sources
+    .filter(s => s.skill === '10100312').map(s => s.perMinute)).toEqual([2.5, 2.5]);
 });

@@ -18,6 +18,22 @@ it('伤害来源使用实际引爆变体、印记条款及同档公式，不能�
   expect(evidence(markExtras('10101013', '火', 1)[0])).toContain('6 跳');
 });
 
+it('单组投射物按独立子动作、元素和全部十二档正文核实次数，不改键或按定弦反推', () => {
+  for (const [key, owner, el, hits] of [
+    ['10100322:1', '10100325', 101003191, 3], ['10700201:2', '10700215', 107002158, 3],
+    ['10800301:6', '10800315', 108003130, 3], ['19900801:1', '19900810', 199008007, 5],
+    ['19900822:0', '19900822', 199008029, 10], ['19900822:2', '19900849', 199008042, 5],
+  ] as const) {
+    const id = key.slice(0, 6), skill = key.split(':')[0];
+    for (let level = 1; level <= 12; level++) {
+      const rows = compileSkills(id, heroes[id], { [skill]: level }, bundle, 0).find(s => s.id === skill)!.damage;
+      const children = rows.filter(d => d.block === key && !d.inactiveVariant);
+      expect(children, `${key} Lv${level}`).toMatchObject([{ nativeSkillId: owner, nativeElementId: el, hits, hitEvidence: 'ratio' }]);
+      expect(Math.abs(children[0].formula!.baseRatio * hits - rows.find(d => d.key === key)!.ratio)).toBeLessThanOrEqual(0.501);
+    }
+  }
+});
+
 it('倍率核对只比较基础值；定弦加成与额外轨道不制造缺口，确有差异的本体保留说明', () => {
   const skills = compileSkills('107001', heroes['107001'], {}, bundle, 0);
   const d = skills[0].damage.find(d => d.key === '10700101:seg:0')!;
