@@ -1071,6 +1071,7 @@ export default function Builds() {
                   const [seat, owner, ...skill] = label.split(" · ");
                   const timing = echoMember === undefined ? undefined : echo.skills.find(s => s.member === echoMember);
                   const seconds = timing?.seconds ?? cooldown;
+                  const interval = carry || echoMember === undefined;
                   return (
                     <li key={`${label}:${i}`}>
                       <span className="mark-source-name">
@@ -1086,7 +1087,7 @@ export default function Builds() {
                             {el} <b>×{count}</b>
                           </span>
                         ))}
-                        <span className="combat-label">{seconds && seconds > 0 ? `${carry ? '参考间隔' : '冷却'} ${seconds} 秒` : "未列冷却"}</span>
+                        <span className="combat-label">{seconds && seconds > 0 ? `${interval ? '参考间隔' : '冷却'} ${Number(seconds.toFixed(3))} 秒` : "未列冷却"}</span>
                       </span>
                     </li>
                   );
@@ -1120,7 +1121,7 @@ export default function Builds() {
               {(echo.skills.length > 0 || echo.changes.length > 0 || echo.carries.length > 0) && <p className="muted"><Term tip={[
                 ...echo.skills.map(s => {
                   const base = s.base === s.duration ? `基础 ${s.base}` : `基础 ${s.base}，触发后续攻击改为 ${s.duration}`;
-                  const reductions = [s.panelBp && `面板 ${s.panelBp / 100}%`, s.gradeBp && `定弦 ${s.gradeBp / 100}%`].filter(Boolean);
+                  const reductions = [s.generalBp && `通用 ${s.generalBp / 100}%`, s.panelBp && `星鸣 ${s.panelBp / 100}%`, s.gradeBp && `定弦 ${s.gradeBp / 100}%`].filter(Boolean);
                   const follow = s.follows ? `，另接第二段 ${s.follows} 次` : '';
                   const extra = s.waits?.map(w => `第 ${w.row} 行还需等待约 ${w.seconds} 秒。`).join('')
                     ?? (s.unproven.length ? `第 ${s.unproven.join('、')} 行需要额外充能或等待，间隔待核。` : '');
@@ -1138,8 +1139,9 @@ export default function Builds() {
                   return `${heroName(team[c.member].heroId)} · ${c.phase === 'enter' ? '入场' : '离场'}星携 Lv${c.level}：${when}，${interval}。`;
                 }),
                 ...(echo.carries.length ? ['星携的客户端冷却列为 0，不代表无冷却。星鸣减秒不抵扣星携间隔。'] : []),
+                '通用和星鸣专属缩减暂按加算，按基础冷却的 25% 保底。',
                 axisResult.rows[0]?.time !== undefined ? '按行前间隔、各格独立充能和刷新全部充能估算，冷却不足只提示，不增删动作或扣分。'
-                  : '百分比缩减暂按加算。没有时间戳，不能确认剩余冷却和充能恢复；不增删动作，不影响排名。',
+                  : '没有时间戳，不能确认剩余冷却和充能恢复；不增删动作，不影响排名。',
               ].join('\n')}>{echo.skills.length || echo.changes.length ? '星鸣冷却' : '星携间隔'}</Term>：{echo.carries.some(c => c.rows.length > 1)
                 ? '重复星携需要切换角色，间隔待核。' : echo.skills.some(s => s.waits?.length) ? '部分施放还需等待，详见冷却明细。'
                   : echo.skills.some(s => s.unproven.length) ? '有施放超出初始充能，间隔待核。' : '按已录入动作核对，不额外补放。'}</p>}

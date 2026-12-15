@@ -72,6 +72,14 @@ export function timedTransfers(ctx: TeamContext, team: TeamMemberState[], reduct
     }
     for (const [attr, amount] of Object.entries(buff.attributes)) {
       const status = `pet:${buff.group}:${attr}`, attributes = { [attr]: amount };
+      // 飞绒风场持续 8 秒，每 2 秒发放一层并刷新 4 秒。计时轴以交接为零点，
+      // 不由 priorTechniques 预付层数。相邻区间共用状态键，多只同组只取最高档。
+      if ((buff.id === '50012402' || buff.id === '50012502') && attr === '53') {
+        for (const [begins, seconds, count] of [[2, 4, 1], [4, 6, 2], [6, 12, 3]]) {
+          active.push({ effect: { status, source, attributes }, count, begins, seconds });
+        }
+        continue;
+      }
       const duration = petDuration(buff.id, attr);
       const seconds = buff.group === '532071' && duration ? duration - (facts?.[team[member].pet!]?.elapsed ?? 0) : duration;
       if (seconds) active.push({ effect: { status, source, attributes }, count: 1, seconds });

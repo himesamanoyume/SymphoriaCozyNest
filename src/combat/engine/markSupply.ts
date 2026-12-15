@@ -28,7 +28,7 @@ export function markSupply(input: Pick<TeamSolveInput, 'petMap' | 'heroSkills'>,
     const actor = team[member];
     if (row.phase === 'pet') {
       const cast = petTechniques(input.petMap[actor.pet!]).find(s => s.id === skill);
-      return { seconds: cast?.cooldown, condition: '特技按命中估算，另需奇波蓄能' };
+      return { seconds: cast?.cooldown, condition: '特技按 Wiki 间隔和命中估算，另需奇波蓄能' };
     }
     if (row.phase === 'derived') return { condition: '须先支付本体费用' };
     const step = plan.steps![index++];

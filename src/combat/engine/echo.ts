@@ -17,6 +17,7 @@ interface EchoTiming {
   duration: number;
   seconds: number;
   panelBp: number;
+  generalBp: number;
   gradeBp: number;
   charges: number;
   casts: number;
@@ -75,10 +76,12 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
       const base = source.cooldownSeconds;
       // 支援按完整本体命中；主控只有本体攻击组才进入这里，不由露米、超限或合击反推施放。
       const duration = id === '10700112' ? 18 : base;
-      const panelBp = panel(member).totals['118'] ?? 0;
+      // CD_SKILL 和 CD_SKILL_3 分列。按同一携带者加算，SKILL_MIN_CD_PER 暂按基础时间的 25% 保底。
+      const { totals } = panel(member);
+      const generalBp = totals['115'] ?? 0, panelBp = totals['118'] ?? 0;
       const gradeBp = id === '11200212' && grade >= 1 ? 1600 : 0;
-      const seconds = Math.max(0, duration * (10000 - panelBp - gradeBp) / 10000);
-      timing = { member, skill: id, level: source.level, base, duration, seconds, panelBp, gradeBp,
+      const seconds = duration * Math.max(2500, 10000 - generalBp - panelBp - gradeBp) / 10000;
+      timing = { member, skill: id, level: source.level, base, duration, seconds, generalBp, panelBp, gradeBp,
         charges: echoCharges(id, grade, source.description), casts: 0, follows: 0, unproven: [] };
       skills.push(timing);
     }

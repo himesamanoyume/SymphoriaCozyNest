@@ -80,6 +80,16 @@ it('疾转用实际携带者合并词条，艾妮丝一定弦单列，加算只�
   expect(r.stats.totals['118']).toBe(250);
 });
 
+it('绿野风吟的通用冷却只算在携带者身上，印记效率使用折后秒数', () => {
+  const { run, group } = setup('112002', 1);
+  const ally = member('107002');
+  ally.equipment = [null, null, null, null, { id: '1461611', level: 15, star: 0, quality: 5 }];
+  const result = run(group('12:0'), [member('112002', 1), ally]);
+  expect(result.echo.skills).toMatchObject([{ member: 1, seconds: 21.6, generalBp: 1000, panelBp: 0 },
+    { member: 0, seconds: 20.16, generalBp: 0, gradeBp: 1600 }]);
+  expect(result.supply.find(r => r.element === '风')!.sources.find(s => s.skill === '10700212')!.perMinute).toBeCloseTo(60 / 21.6);
+});
+
 it('卡塔露护盾只影响已施放对象，不预付未来冷却；不同技能盾共享10秒限制', () => {
   const { run, group } = setup('108005');
   const r = run([...group('13:0'), ...group('12:0'), ...group('01:2'), ...group('13:0')]);

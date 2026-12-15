@@ -81,6 +81,9 @@ export function petReportText(report?: PetReport) {
   if (!report) return '';
   const { control, resource, stagger } = report;
   const notes: string[] = [];
+  if (report.skill === '50012402' || report.skill === '50012502') {
+    notes.push('按始终处于风场估算。计时轴从交接后第2秒起每2秒叠一层，至多3层，第8秒刷新至第12秒。无时刻只计一次有效脉冲。');
+  }
   const { attack, defense, hp } = report.growth;
   const changes = [attack && `攻击力 ${Number(attack.toFixed(2))}`, defense && `防御力 ${Number(defense.toFixed(2))}`, hp && `生命上限 ${Number(hp.toFixed(2))}`].filter(Boolean);
   if (changes.length) notes.push(`本奇波自身特性与条件属性变化：${changes.join('、')}，不修改培养六维。`);

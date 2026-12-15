@@ -86,6 +86,19 @@ it('轴首普技、缘聚和被动恢复各自限层；空条件不会沿用之�
   expect(passiveHeal('532091', pair, [], [], { hpPercent: 50 })?.count).toBe(0);
 });
 
+it('飞绒风场只在交接后按周期叠层，不能把历史特技提前计为三层，同源不翻倍', () => {
+  const axis = [0, 1999, 1, 2000, 2000, 2000, 3999, 1].map(delayMs => ({ ...base.axis[0], delayMs }));
+  for (const id of ['500124', '500125']) {
+    const team = [member(corrected.heroId, id), member('111001', id)];
+    const input = { ...base, axis, preparation: { petFacts: { [id]: { priorTechniques: 3 } } } };
+    const snapshots = teamReplay(input)(team).axisResult.rows.map(row => row.snapshot!.bonuses.filter(b => b.sourceId === id + '02'));
+    const unit = snapshots[2][0].attributes['53'];
+    expect(snapshots.map(s => s.reduce((sum, b) => sum + b.attributes['53'], 0))).toEqual([0, 0, unit, 2 * unit, 3 * unit, 3 * unit, 3 * unit, 0]);
+    const old = teamReplay({ ...input, axis: entries(corrected).slice(0, 1) })(team);
+    expect(old.ctx.bundles.find(b => b.sourceId === id + '02')?.attributes['53']).toBe(unit);
+  }
+});
+
 it('彩虹之雨到期后涟漪接替受疗，后台水属性角色也按治疗时刻失效', () => {
   const hero = data.heroes.find(h => h.id === '107003')!;
   const result = teamReplay({ ...base, hero, axis: [0, 10000, 5999, 1, 4000].map(delayMs => ({ ...axis[0], delayMs })) })([

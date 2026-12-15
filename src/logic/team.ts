@@ -536,7 +536,8 @@ export function petTeamBuffs(
     if (id === '5101304' && !priorCasts) return;
     const fate = ['520190', '520189', '520174'].includes(id);
     // 既有缘聚才授权本次追加攻击，施放后叠满只给后续主控增益。
-    const layers = contacts ?? (fate ? facts?.fateReady ? 9 : Math.min(9, techniques * 4 + priorCasts)
+    // 飞绒的叠层来自本次领域的周期，不是此前特技施放次数。无时刻时只按一次有效脉冲估算。
+    const layers = id === '50012402' || id === '50012502' ? 1 : contacts ?? (fate ? facts?.fateReady ? 9 : Math.min(9, techniques * 4 + priorCasts)
       : id === '5101304' ? priorCasts : id === '533820' ? priorCasts + techniques : setup ? techniques : estimateLayers(text ?? '', petLayers).layers);
     const context: EffectContext = { ...effectContext, layers };
     const attributes = structured && explicit ? resolvedAttributes(explicit, context)

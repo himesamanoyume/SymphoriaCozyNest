@@ -317,6 +317,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       const pet = pets.get(id)!;
       if (pet.category !== '特技') return record('明确不适用', '非轴首特技，未自动排入本次模拟');
       if (Number(level) !== pet.descriptions[0].length) return record('明确不适用', '当前按最高档特技估算');
+      if (id === '50012402' || id === '50012502') return record('操作假设', '按交接后持续在场，2、4、6、8秒叠层并刷新4秒，至多3层；无时刻只按一次有效脉冲', ['timedTransfers', 'petTeamBuffs']);
       if (['50071401', '50071501'].includes(id) && clause.startsWith('「蓝结晶」：')) {
         const el = id === '50071401' ? '500714006' : '500715021';
         return record('操作假设', '仅冰刺命中时按最高档正文和奇波基础攻击估算降攻；客户端B、H对应上限和基础值，公式与斜率取整未核实。不计减防或易伤', ['petAttackDown', `hero-damage-local:${id}:${level}:${el}`]);
