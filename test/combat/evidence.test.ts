@@ -1,5 +1,7 @@
 import { it, expect } from 'vitest';
 import { ruleEvidence } from '../../scripts/client/rule-evidence';
+import { gradeMechanism } from '../../scripts/client/grade-mechanisms';
+import { mechanismEvidence } from '../../scripts/client/mechanism-evidence';
 import { checkSupportMarks } from '../../scripts/client/check-support-marks';
 import { compileSkills } from '../../src/combat/axisCompiler';
 import { checkSupportGrades } from '../../scripts/client/support-grade-evidence';
@@ -43,6 +45,23 @@ it('支援与主控即使同时读错某一级产出也必须报警，充能丢�
   expect(result.problems.filter(x => x.includes('@') && !/@(?:3|7) /.test(x))).toEqual([]);
 });
 
+it('倍率绑定逐级比较定弦增量，不把同名其他动作、其他档位或缺级数据算作证据', () => {
+  const compiled = new Map(Array.from({ length: 12 }, (_, i) => {
+    const rank = i + 1;
+    const echo = compileSkills('102001', heroes['102001'], { '10200112': rank }, bundle, 0).find(s => s.id === '10200112')!;
+    return [`skill:10200112:${rank}`, echo];
+  }));
+  const check = (grade: string, value = 20) => gradeMechanism('102001', grade, `莉莉的星鸣技伤害倍率提高${value}%`, bundle.formulas!, compiled);
+  expect(check('4')?.links).toContain('resolveHeroFormula');
+  expect(check('6')?.links).toContain('resolveHeroFormula');
+  expect(check('6', 40)).toBeUndefined();
+  expect(check('2')).toBeUndefined();
+  compiled.delete('skill:10200112:7');
+  expect(check('6')).toBeUndefined();
+  expect(mechanismEvidence('10700212', '施放时获得1层「红温」效果')).toBeUndefined();
+  expect(mechanismEvidence('10300201', '施放时获得2层「红温」效果')).toBeUndefined();
+});
+
 it('证据按句和档位区分：副本冲突、空白、估算、未解析负数都不能被统计成已验证', () => {
   const skills = ['107001', '107002'].flatMap(id => compileSkills(id, heroes[id], {}, bundle, 0));
   const report = ruleEvidence(new Map(skills.map(s => [`skill:${s.id}:${s.level}`, s])), new Set());
@@ -57,7 +76,19 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   }
   for (const skill of ['10900121', '10900112']) expect(find(`skill:${skill}:12`, '追击后可派生')?.links).toContain('radianceWindows');
   expect(find('skill:10900101:1', '第五段攻击命中后')?.links).toContain('109001117');
-  expect(find('grade:101003:1', '韧性')?.status).toBe('待确认');
+  expect(find('grade:101003:1', '韧性')?.links).toContain('utilityReport');
+  expect(find('grade:101003:2', '伤害倍率')?.status).toBe('待确认'); // 此样本没有十二档伤害组件，不能凭正文认领倍率。
+  for (const [key, clause, executor] of [
+    ['skill:11100101:1', '趁胜追击', 'pursuitCredits'], ['skill:19900313:12', '趁胜追击', 'restoreBefore'],
+    ['skill:10100701:1', '全队恢复2点', 'contactRecovery'], ['skill:10100701:12', '强化下一次', 'boxing'],
+    ['skill:10101001:1', '长按攻击键可自动', 'longPresses'], ['skill:10300221:12', '保持长按', 'longPresses'],
+    ['skill:10300213:2', '红温', 'mainSkillProgram:10300261'], ['skill:10101021:1', '每击命中', 'bond'],
+    ['skill:10200161:1', '意志', 'willTriggers'], ['skill:10700161:1', '持续跟随', 'symphoriaActions'],
+    ['skill:10800501:12', '继承该护盾', 'shieldRoute'], ['skill:10800512:1', '获得1枚地', 'shieldRoute'],
+    ['skill:10101401:6', '召唤魂影', 'contactEvents'], ['skill:10700201:3', '荆棘', 'thornReduction'],
+    ['grade:101014:1', '冲击', 'supportImpacts'], ['grade:109001:2', '恢复3点', 'contactRecovery'],
+    ['grade:199001:6', '恢复5点', '199001071'], ['grade:108003:4', '缩短下次', 'isElectricRelease'],
+  ]) expect(find(key, clause)?.links, key + clause).toContain(executor);
   expect(find('grade:101003:1', '被引爆')?.links).toContain('actionRoutes:fireworkChain');
   expect(find('skill:10300201:12', '10秒内不可重复')?.links).toContain('actionRoutes:reload');
   expect(find('skill:10300213:12', '派生强化普攻连段')?.links).toContain('rubyFollow');
@@ -70,7 +101,7 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('skill:10900201:12', '投枪伤害提高')?.reason).toContain('不独立授权');
   expect(find('skill:10800313:12', '可继承')?.links).toContain('preparedSkills');
   expect(find('grade:108002:4', '第三段蓄力')?.links).toContain('actionRoutes:waterFinal');
-  expect(find('grade:108002:4', '额外恢复')?.status).toBe('待确认');
+  expect(find('grade:108002:4', '额外恢复')?.links).toEqual(['pulseSchedule', 'energyReport']);
   expect(find('grade:107002:6', '产生治疗')?.links).toContain('checkSupportGrades');
   expect(find('grade:107002:6', '拾取')?.links ?? []).not.toContain('checkSupportGrades');
   expect(find('grade:111001:6', '超限伤害')?.reason).toContain('不按印记枚数');

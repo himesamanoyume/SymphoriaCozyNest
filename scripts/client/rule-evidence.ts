@@ -1,6 +1,8 @@
 import { ruleSources } from './rule-sources.mjs';
 import { preparedEvidence } from './prepared-evidence';
 import { gradeEvidence } from './support-grade-evidence';
+import { mechanismEvidence } from './mechanism-evidence';
+import { gradeMechanism } from './grade-mechanisms';
 import { readBatch } from './combat-data.mjs';
 import type { PetSkillsMap, PetSkill } from '../../src/logic/team';
 import { mutableFactors, type PetBuildData } from '../../src/logic/petBuild';
@@ -244,11 +246,17 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '10100701' && clause.includes('自动追击，触发普攻第二段')) return record('操作假设', '第一段命中自动接第二段，手填任意第二段攻击组优先', ['boxingActions']);
       if (id.startsWith('107001') && /「风语」|「风息」|「绽放」/.test(clause)) return record('操作假设', '风语按有效命中累计，绽放按第4击估算', ['symphoriaActions']);
       if (id.startsWith('107002') && /生成.*之种/.test(clause)) return record('操作假设', '主控可逐颗或全部拾取，普通与星决额外容量分账；支援默认拾取4颗灵木之种', ['seedActions', 'preparation']);
+      const mechanism = mechanismEvidence(id, clause);
+      if (mechanism) return mechanism;
       if (mainSources.has(id)) return record('待确认', '同技能有事件条款，本句需单独核验', [id]);
       return record('未覆盖', '未绑定到逐句证据，可能走支援、专属或文本路径');
     }
-    if (kind === 'grade') return Object.keys(fields[1]).length
-      ? record('推导', '含静态定弦属性，非逐句实测') : record('待确认', '非静态定弦，需结合元素覆盖或专属事件');
+    if (kind === 'grade') {
+      const event = gradeMechanism(id, level, clause, formulas, compiled);
+      if (event) return event;
+      return Object.keys(fields[1]).length
+        ? record('推导', '含静态定弦属性，非逐句实测') : record('待确认', '非静态定弦，需结合元素覆盖或专属事件');
+    }
     if (kind === 'entry' || kind === 'set') {
       if (owners[0] === 'unlinked') return record('明确不适用', '未被装备或灵子引用');
       if (id === '1901100') return record('操作假设', '按行前间隔累计完整秒数，上限五层，未提供时间不预付', ['axisClock', 'compileTimeline']);
