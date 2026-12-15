@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ruleEvidence } from './client/rule-evidence';
 import { checkSupportMarks } from './client/check-support-marks';
 import { preparedSkillIds } from '../src/combat/rules/preparedSkills';
+import { checkPreparedSkills } from './client/prepared-evidence';
 import type { ParsedSkill } from '../src/logic/skills';
 import manifest from '../src/data/combat-manifest.json';
 import { argv } from 'node:process';
@@ -103,11 +104,9 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
     if (!damage.includes(d)) problems.push(`${key} ${d.key} 印记段被替换`);
   }
 }
-for (const id of preparedSkillIds) {
-  const skill = heroes[id.slice(0, 6)]?.skills.find(s => s.id === id);
-  if (!skill || !skill.levels.length || skill.kind === '普攻') problems.push(`支援交接规则缺少对应来源 ${id}`);
-}
-console.log(`支援技能按来源 ID 结算 ${preparedSkillIds.size} 招，不含单独核算的派生、定弦与装备`);
+const transfers = checkPreparedSkills(heroes);
+problems.push(...transfers.problems);
+console.log(`支援交接按来源 ID 核对 ${preparedSkillIds.size} 招、${transfers.rows} 档，差异 ${transfers.problems.length}；不含单独核算的派生、定弦与装备`);
 const support = checkSupportMarks(heroes, bundle);
 problems.push(...support.problems);
 console.log(`支援与主控单次产印 ${support.skills} 招、${support.rows} 个等级与定弦组合，额外充能 ${support.charges} 次，星携交接 ${support.carries} 次，差异 ${support.problems.length}`);

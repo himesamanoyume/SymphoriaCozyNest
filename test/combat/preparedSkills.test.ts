@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { preparedSkills, preparedSkillIds } from '../../src/combat/rules/preparedSkills';
+import { checkPreparedSkills } from '../../scripts/client/prepared-evidence';
 import { collectTeamContext, planSupports, searchContextCache } from '../../src/logic/teamSolve';
 import { supportCasts } from '../../src/logic/team';
 import { data, heroes } from './fixtures/data';
@@ -7,6 +8,19 @@ import { data, heroes } from './fixtures/data';
 const member = (heroId: string, grade = 0) => ({ heroId, grade, level: 100, pet: null, equipment: [] });
 const main = member('107001');
 const hero = (id: string) => data.heroes.find(h => h.id === id)!;
+
+it('逐一核对24个支援来源的222档正文；继承条件丢失、同句重复与数值漂移定位到实际档位', () => {
+  expect(checkPreparedSkills(heroes)).toEqual({ rows: 222, problems: [] });
+  const changed = structuredClone(heroes);
+  const electric = changed['108003'].skills.find(s => s.id === '10800313')!.levels;
+  electric[1].description = electric[1].description.replace('可继承', '不可移交');
+  electric[5].description += electric[5].description;
+  const wind = changed['102001'].skills.find(s => s.id === '10200112')!.levels[9];
+  wind.description = wind.description.replace('20%', '21%');
+  expect(checkPreparedSkills(changed).problems.sort()).toEqual([
+    '支援交接条款变化 10200112@10：匹配 0 句', '支援交接条款变化 10800313@2：匹配 0 句', '支援交接条款变化 10800313@6：匹配 2 句',
+  ]);
+});
 
 it('米蒂星鸣与星决都获得蓄电，不应吞掉可继承的雷伤；切换主控只交接两种属性，不多算自身六定弦', () => {
   for (let level = 1; level <= 12; level++) for (const grade of [0, 6]) {

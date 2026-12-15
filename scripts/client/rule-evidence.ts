@@ -1,4 +1,5 @@
 import { ruleSources } from './rule-sources.mjs';
+import { preparedEvidence } from './prepared-evidence';
 import { readBatch } from './combat-data.mjs';
 import type { PetSkillsMap, PetSkill } from '../../src/logic/team';
 import { mutableFactors, type PetBuildData } from '../../src/logic/petBuild';
@@ -108,9 +109,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['10700312', '10700321', '11200112', '11200113', '11200121'].includes(id) && /派生(?:特殊)?重击第[二三]型/.test(clause)) {
         return record('操作假设', '主控和支援共享派生窗口；支援只在入场、星鸣或星决对应动作后接一次，满蓄实付与星决分账', ['heavyRoutes', 'derivedHeavy']);
       }
-      if (['10800313', '10800361'].includes(id) && /自身(?:雷属性伤害提高20|攻击力提高10)%，持续24秒，切换主控角色时可继承/.test(clause)) {
-        return record('操作假设', '分别按星决后继承雷伤20%、星鸣后继承攻击10%估算；两者不与个人蓄电共用状态或去重，不继承六定弦', ['preparedSkills', 'mainSkillProgram']);
-      }
+      const transfer = preparedEvidence(id, clause);
+      if (transfer) return record('操作假设', `支援：${transfer}。实际生效时点待核`, [...links, 'preparedSkills', 'checkPreparedSkills']);
       if (id === '10800322' && /格挡成功后，射出1支箭矢|共造成[\d.]+%攻击力的雷属性伤害/.test(clause)) {
         return record('操作假设', '精准防御箭命中后只派生一组同级十二跳，独立于蓄力球，不重复施放星携或触发格挡', ['compileElectric', '108003024', '108003026']);
       }
