@@ -34,6 +34,17 @@ it('芃芃命中第一段自动触发完整第二段，已有手填组时按玩�
   expect(run([first, second[1]]).axisResult.rows).toHaveLength(2);
 });
 
+it('兰香子重击的魂影只按本次首击触发一次，后两组和多目标不重复叠六定弦', () => {
+  for (const grade of [5, 6]) {
+    const { run, row } = setup('101014', grade);
+    const group = [101014084, 101014089, 101014105].map(el => row(el));
+    const r = run([...group, ...group]);
+    expect(r.axisResult.rows.map(t => t.snapshot?.mods.defenseReduction ?? 0)).toEqual(grade === 6 ? [0, 4, 4, 4, 8, 8] : [0, 0, 0, 0, 0, 0]);
+    expect(r.utility.filter(e => e.effect.includes('魂影'))).toHaveLength(2);
+    expect(r.axisResult.gained).toEqual({});
+  }
+});
+
 it('木棺首轮3秒、末轮18秒，升级只作用于后续周期；冲击实际产印不倒借给先前动作', () => {
   const { run, row } = setup('101014', 1);
   const axis = [row(480141008, 0), row(101014037, 3000), { ...row(101014000, 5999), consume: { 冰: 1 } }];

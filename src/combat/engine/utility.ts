@@ -39,6 +39,7 @@ const rules: Record<string, Utility> = {
   '10101001': (grant, { component: d }) => {
     if (['10101001:1', '10101001:5'].includes(d.block ?? d.key)) grant('自身', '结缘攻击期间韧性提高1级');
   },
+  '10101401': (grant, _, __, action) => { if (action === '重击') grant('召唤物', '重击召唤魂影及魄影，按首次命中触发一次魂影估算'); },
   '10101422': (grant, _, __, action) => { if (action === '星携技') grant('敌方', '冰冻', 1); },
   '10700201': (grant, row, grade, action) => {
     heavy(grant, row, grade, action);

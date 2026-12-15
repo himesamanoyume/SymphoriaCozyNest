@@ -14,7 +14,7 @@ import { strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/
 import { healsAfterHit, immediateHeals } from '../formulas/healing';
 import { willProgram } from '../rules/will';
 import { shadowProgram } from '../rules/supportCoffin';
-import { jessieFullHit } from '../rules/derivedHeavy';
+import { contactEvents } from '../rules/contactEvents';
 
 export function targetAtHit(target: TargetProfile, state: Pick<Snapshot, 'broken'>) {
   return state.broken === undefined || target.broken === state.broken ? target : { ...target, broken: state.broken };
@@ -276,6 +276,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const skill = component.mark?.skillId ?? component.key.split(':')[0];
     // 不能直接跳过整行：本体产出可能排在可选消费之后，即使没有付款也要到账。
     const signal = row.skipped ? undefined : row.signal;
+    const contacts = row.skipped ? undefined : contactEvents(skill, component, action);
     if (start && !row.skipped) {
       const target = action === '星携技' ? component.carryPhase : undefined;
       if (row.triggeredWill) battle.dispatch({ kind: 'will', actor, cast, action, skill: '10200161' });
@@ -293,7 +294,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (!timed && ((skill === '11200213' && action === '星决技') || (skill === '10800222' && action === '星携技'))) battle.uncertain.add(`${skill}:healTime`);
       if (row.shield === 'ultimate') battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
-      if (action === '普攻' && (component.nativeAction === '强化普攻' || component.nativeLabel?.includes('爆发普攻'))) {
+      if (contacts?.enhancedBasic) {
         battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
       }
     }
@@ -306,7 +307,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         battle.dispatch({ kind: 'heal', actor, skill, action, target: actor });
       }
     }
-    const thorns = skill === '10700201' && (component.nativeSkillId === '10700204' || action === '重击');
+    const thorns = contacts?.thorns;
     if (start && thorns && !row.skipped) battle.dispatch({ kind: 'thorns', actor, cast, action, skill, target: 'cast' });
     if (signal?.afterHit === 0) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
@@ -327,8 +328,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           chaseShieldRows.push(row.parent + 1);
         }
         if (thorns && start && hit === 1) battle.dispatch({ kind: 'thorns', ...contact, target: 'hit' });
-        if (component.nativeSkillId === '10100704') battle.dispatch({ kind: 'fourthBasic', ...contact });
-        if (component.block === '10101412:3' || component.nativeElementId === 101014097) {
+        if (contacts?.fourthBasic) battle.dispatch({ kind: 'fourthBasic', ...contact });
+        if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && start && hit === 1)) {
           battle.dispatch({ kind: 'soulShadow', ...contact, actor: 'summon' });
         }
         if (signal?.afterHit === hit) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
@@ -338,7 +339,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           else heals.push({ hp, row: row.parent + 1, skill, time: row.time, element: component.nativeElementId, count: 1, state });
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });
         }
-        if (component.nativeLabel?.startsWith('强化重击')) battle.dispatch({ kind: 'enhancedHeavy', ...contact });
+        if (contacts?.enhancedHeavy) battle.dispatch({ kind: 'enhancedHeavy', ...contact });
         if (broken) battle.dispatch({ kind: 'brokenHit', ...contact });
         else if (row.breakAfterHit === hit && options.breakable !== false) {
           broken = true;
@@ -358,22 +359,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     // 只认有原生标识的末击。玩家把轴截在中间段，不能据此判定最后一击命中。
     if (!row.skipped && component.type === 'normal' && !summon) {
-      if (skill === '11200101' && jessieFullHit(component)) battle.dispatch({ kind: 'fullCharge', actor, skill, cast, action });
-      if (component.nativeElementId === 108002238 || component.nativeElementId === 108002253) {
-        battle.dispatch({ kind: 'waterSpirit', actor, skill, cast, action });
-      }
-      if (component.nativeElementId === 108003125 || component.nativeElementId === 108003126) {
-        battle.dispatch({ kind: 'chargeRelease', actor, skill, cast, action });
-      }
+      if (contacts?.finish) battle.dispatch({ kind: contacts.finish, actor, skill, cast, action: contacts.enhancedBasic ? '强化普攻' : action });
       if (row.shield === 'heavy' || row.shield === 'guard') {
         battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
-      }
-      if (component.nativeElementId === 101003110 || component.nativeElementId === 101003111) {
-        battle.dispatch({ kind: 'detonate', actor, cast, skill, action });
-      }
-      const enhanced = action === '普攻' && component.nativeLabel?.includes('爆发普攻');
-      if (enhanced || component.nativeElementId === 101007120 || component.nativeElementId === 103002185 || component.nativeElementId === 108001186 || component.nativeElementId === 109002155 || component.nativeElementId === 199003213) {
-        battle.dispatch({ kind: 'finishHit', actor, cast, skill, action: enhanced ? '强化普攻' : action });
       }
     }
     journal?.hit();
