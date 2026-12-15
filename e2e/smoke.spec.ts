@@ -1,11 +1,18 @@
 import { expect, test, type Locator } from "@playwright/test";
 
-test("三个页面能加载且没有页面错误", async ({ page }) => {
+test("四个页面能加载且没有页面错误", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
   await page.goto("/");
   await expect(page.locator(".card").first()).toBeVisible();
+  await expect(page.locator('.nav a')).toHaveText(['毕业牛马', '礼物偏好', '毕业搭配', '精灵笔记']);
+  await page.getByRole('link', { name: '礼物偏好' }).click();
+  await expect(page).toHaveURL(/\/gifts$/);
+  await expect(page.locator('.gift-card')).toHaveCount(10);
+  await expect(page.locator('.gift-partners li')).toHaveCount(63);
+  await expect(page.getByRole('article', { name: '苗鸡玩偶' })).toContainText('西芙莉雅');
+  await expect(page.getByRole('article', { name: '水晶饰品套装' })).toContainText('+360');
 
   await page.goto("/progress");
   await expect(page.locator(".stats")).toBeVisible();
@@ -14,6 +21,25 @@ test("三个页面能加载且没有页面错误", async ({ page }) => {
   await expect(page.locator(".member-card").first()).toBeVisible();
 
   expect(errors).toEqual([]);
+});
+
+test('礼物偏好在手机和桌面端导航等高，头像和礼物图标均加载成功', async ({ page }) => {
+  await page.goto('/gifts');
+  await expect(page.locator('.gift-card')).toHaveCount(10);
+  for (const width of [1280, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const nav = await page.locator('.nav a').evaluateAll(links => links.map(link => [link.offsetTop, link.offsetHeight]));
+    expect(nav).toEqual(Array(4).fill(nav[0]));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(await page.locator('.gift-head, .gift-partners li, .gift-head .pet-sub').evaluateAll(nodes =>
+      nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.textContent))).toEqual([]);
+  }
+  await page.getByRole('button', { name: '切换主题' }).click();
+  await page.locator('.gift-grid img').evaluateAll(images => Promise.all(images.map(image => {
+    const img = image as HTMLImageElement;
+    img.loading = 'eager';
+    return img.decode();
+  })));
 });
 
 test("输出轴：添加伤害段、彩色吐司与 Worker 求解", async ({ page }) => {

@@ -5,6 +5,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { collectFormTracks, writeFormTracks } from './form-tracks.mjs';
+import { writeGifts } from './gifts.mjs';
 import path from 'node:path';
 import {
   DATA_DIR, guardVersion, fetchJson, fetchCatalog, fetchDetail, downloadMedia,
@@ -63,10 +64,13 @@ const heroes = [];
 const heroSkills = {};
 const heroDamage = {};
 const formTracks = {};
+const giftProfiles = [];
 const sourceVersions = new Set();
 for (const [id, hero] of Object.entries(aggregate.heroes)) {
   const item = catalogById.get(id);
   const detail = await fetchDetail('hero', id);
+  const { sourcePackageVersion, gifts } = detail.heroProfile ?? {};
+  giftProfiles.push({ id, title: detail.title, heroProfile: { sourcePackageVersion, gifts } });
   collectFormTracks(formTracks, detail, version.resourceVersion);
   const parsed = parseSourceVersion(detail.growthSources?.sourceVersion);
   if (parsed) sourceVersions.add(detail.growthSources.sourceVersion);
@@ -120,6 +124,8 @@ for (const [id, hero] of Object.entries(aggregate.heroes)) {
   };
   heroDamage[id] = { name: detail.title, skills: damageSkills };
 }
+
+await writeGifts(giftProfiles, version.resourceVersion);
 
 const loadoutFile = path.join(DATA_DIR, 'loadout.json');
 const existing = JSON.parse(await readFile(loadoutFile, 'utf8'));

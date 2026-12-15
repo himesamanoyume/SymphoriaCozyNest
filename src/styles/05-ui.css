@@ -100,8 +100,8 @@ html, body { max-width: 100%; overflow-x: clip; }
 @media (max-width: 720px) {
   .topbar { padding: 8px 12px; gap: 8px; }
   .brand-text h1 { font-size: 13px; white-space: normal; }
-  .nav { width: 100%; }
-  .nav a { flex: 1; text-align: center; }
+  .nav { width: 100%; margin-left: 0; }
+  .nav a { flex: 1; text-align: center; padding-inline: 4px; white-space: nowrap; }
   .topbar-tools { width: 100%; margin-left: 0; justify-content: space-between; }
   .world { flex-wrap: wrap; }
 

@@ -12,6 +12,7 @@ import { TipHost } from "./ui/Tip";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const Overview = lazy(() => import("./pages/Overview"));
+const Gifts = lazy(() => import("./pages/Gifts"));
 const Progress = lazy(() => import("./pages/Progress"));
 const Builds = lazy(() => import("./pages/Builds"));
 
@@ -69,6 +70,9 @@ export default function App() {
         <nav className="nav">
           <NavLink to="/" end className={({ isActive }) => (isActive ? "active" : "")}>
             毕业牛马
+          </NavLink>
+          <NavLink to="/gifts" className={({ isActive }) => (isActive ? "active" : "")}>
+            礼物偏好
           </NavLink>
           <NavLink to="/builds" className={({ isActive }) => (isActive ? "active" : "")}>
             毕业搭配
@@ -136,6 +140,7 @@ export default function App() {
           <ErrorBoundary key={location.pathname}>
             <Routes>
               <Route path="/" element={<Overview world={world} />} />
+              <Route path="/gifts" element={<Gifts />} />
               <Route path="/progress" element={<Progress world={world} />} />
               <Route path="/builds" element={<Builds />} />
             </Routes>

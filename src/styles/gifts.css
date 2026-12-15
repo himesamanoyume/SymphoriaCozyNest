@@ -1,0 +1,54 @@
+.gift-grid {
+  align-items: start;
+}
+
+.gift-card {
+  padding-bottom: 11px;
+}
+
+.gift-head {
+  align-items: center;
+  gap: 9px;
+  flex-wrap: nowrap;
+}
+
+.gift-head > img {
+  object-fit: contain;
+}
+
+.gift-head .pet-sub,
+.gift-head .pv-unit {
+  color: var(--fg-soft);
+  font-size: 11px;
+  margin-top: 3px;
+}
+
+.gift-head .pet-value {
+  margin-left: auto;
+}
+
+.gift-partners {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 3px;
+  margin: 9px 0 0;
+  padding: 10px 0 0;
+  border-top: 1px dashed var(--border);
+  list-style: none;
+}
+
+.gift-partners li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.gift-partners img {
+  border-radius: 9px;
+  object-fit: cover;
+  background: var(--border-soft);
+}
