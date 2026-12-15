@@ -10,7 +10,8 @@ COPY package.json package-lock.json* ./
 RUN npm ci --no-audit --no-fund
 
 COPY tsconfig.json vite.config.ts index.html ./
-COPY scripts/sync-version.mjs ./scripts/sync-version.mjs
+# prebuild 校验战斗数据及规则锁，依赖 scripts/client 和 scripts/wiki 的相对导入。
+COPY scripts ./scripts
 COPY public ./public
 COPY src ./src
 
