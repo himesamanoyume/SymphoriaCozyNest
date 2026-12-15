@@ -194,6 +194,21 @@ test('缓存返回不同批次的技能公式时显示具体文件，不把正�
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('symphoria.axis.v1')!).segments)).toEqual(corrected.segments);
 });
 
+test('反击后沿用原下拉选接完整普攻，保存实际段和支援条件，不保存快捷选项', async ({ page }) => {
+  const supportFacts = { '107002': { ultimateToHeavyMs: 3000 } };
+  const share = { ...corrected, heroId: '112001', heroName: '姬瑟贝露', groups: [], supportFacts,
+    segments: [{ ...corrected.segments[0], componentKey: '11200121:seg:4', produce: {}, groupId: null }] };
+  await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
+  await page.goto('/builds');
+  await expect(page.locator('.axis-seg')).toHaveCount(1);
+  await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '极限反击后接普攻第二段' }).click();
+  await expect(page.locator('.axis-seg')).toHaveCount(3);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('symphoria.axis.v1')!));
+  expect(stored.segments.map((s: { componentKey: string }) => s.componentKey)).toEqual(['11200121:seg:4', '11200101:seg:1', '11200101:seg:2']);
+  expect(stored.supportFacts).toEqual(supportFacts);
+});
+
 test('失效组件键保留原行且不能静默求解，移除失效行后恢复', async ({ page }) => {
   const share = structuredClone(corrected);
   share.segments[0].componentKey = '10700121:seg:unknown';

@@ -778,7 +778,7 @@ export default function Builds() {
           </Panel>
 
           <Panel title="输出轴 · 求最优解">
-            <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} heroSkills={heroSkills} heroId={team[active].heroId}
+            <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} ledger={axisResult.rows} heroSkills={heroSkills} heroId={team[active].heroId}
               onChange={setAxis} onGroups={setAxisGroups} petFacts={petFacts} onPetFacts={setPetFacts}
               supportFacts={supportFacts} onSupportFacts={setSupportFacts}
               onExport={exportAxis} onImport={openAxisImport}

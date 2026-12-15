@@ -9,6 +9,7 @@ import { findAxisPreset, listAxisPresets, saveAxisPreset } from '../stores/axisP
 import { AxisGroupMenu, AxisPendingMenu, AxisTabMenu } from './AxisMenus';
 import { confirmAction } from '../ui/feedback';
 import { suggestedProduction } from '../combat/axisCompiler';
+import { continuations } from '../combat/rules/continuations';
 import type { ParsedSkill } from '../logic/skills';
 import type { HeroSkillsMap } from '../logic/loadout';
 import {
@@ -33,6 +34,7 @@ interface Props {
   segments: AxisSegmentState[];
   groups: AxisGroup[];
   parsed: ParsedSkill[];
+  ledger?: import('../logic/axis').AxisLedgerRow[];
   heroSkills?: HeroSkillsMap[string];
   /** 当前主控角色：预设按角色存，换角色时只列本角色的。 */
   heroId?: string;
@@ -74,7 +76,7 @@ interface GroupMenuState {
   touch?: boolean;
 }
 
-export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId, petFacts, onPetFacts, supportFacts, onSupportFacts, onChange, onGroups, onExport, onImport, ioPanel, actions }: Props) {
+export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills, heroId, petFacts, onPetFacts, supportFacts, onSupportFacts, onChange, onGroups, onExport, onImport, ioPanel, actions }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -395,27 +397,34 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
     keywords: `${skill.title} ${component.name} ${component.category} ${component.element}`,
   }))), [parsed, heroSkills]);
 
-  const makeSegment = (key: string, groupId: string | null): AxisSegmentState | null => {
-    const found = componentOf(key);
-    if (!found) return null;
-    const at = groupId ? segments.map(s => s.groupId).lastIndexOf(groupId) : -1;
-    const before = at < 0 ? segments : segments.slice(0, at + 1);
-    const previous = before.flatMap(s => componentOf(s.componentKey)?.component ?? []);
-    return {
-      id: newId(), componentKey: key,
-      hits: 1,
-      consume: { ...(found.component.requiredMarks ?? {}) },
-      produce: suggestedProduction(found.skill, found.component, previous),
-      groupId,
-    };
+  const follows = useMemo(() => continuations(parsed, ledger ?? []), [parsed, ledger]);
+  const groupEnds = useMemo(() => {
+    const ends = new Map<string, number>();
+    segments.forEach((s, i) => { if (s.groupId) ends.set(s.groupId, i); });
+    return ends;
+  }, [segments]);
+  const endOf = (id: string | null) => id ? groupEnds.get(id) ?? segments.length - 1 : segments.length - 1;
+  const choices = (groupId: string | null) => {
+    const follow = follows.get(endOf(groupId));
+    if (!follow) return options;
+    return [{ value: '@continue', label: follow.label, keywords: '连段 派生 续接', icon: options.find(o => o.value === follow.parts[0].key)?.icon,
+      hint: `添加${follow.parts.length}组` }, ...options];
   };
   const add = (key: string, groupId: string | null = null) => {
-    const segment = makeSegment(key, groupId);
-    if (!segment) return;
-    if (!groupId) { onChange([...segments, segment]); return; }
-    const last = segments.map((s, i) => s.groupId === groupId ? i : -1).filter(i => i >= 0).pop();
+    const at = endOf(groupId);
+    const keys = key === '@continue' ? follows.get(at)?.parts.map(d => d.key) : [key];
+    if (!keys?.length) return;
+    const previous = segments.slice(0, at + 1).flatMap(s => componentOf(s.componentKey)?.component ?? []);
+    const added: AxisSegmentState[] = [];
+    for (const componentKey of keys) {
+      const found = componentOf(componentKey);
+      if (!found) return;
+      added.push({ id: newId(), componentKey, hits: 1, consume: { ...found.component.requiredMarks },
+        produce: suggestedProduction(found.skill, found.component, previous), groupId });
+      previous.push(found.component);
+    }
     const next = [...segments];
-    next.splice(last === undefined ? next.length : last + 1, 0, segment);
+    next.splice(at + 1, 0, ...added);
     onChange(next);
   };
   const update = (id: string, patch: Partial<AxisSegmentState>) => onChange(segments.map(s => s.id === id ? { ...s, ...patch } : s));
@@ -1009,7 +1018,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
           {!isCollapsed && <div className="axis-group-body">
             {run.items.map(segmentRow)}
             <div className="axis-add-tab is-group">
-              <Combobox ariaLabel="在组中添加伤害段" value="" options={options} onChange={key => add(key, group.id)} placeholder="＋ 添加伤害段" className="axis-add-combo" />
+              <Combobox ariaLabel="在组中添加伤害段" value="" options={choices(group.id)} onChange={key => add(key, group.id)} placeholder="＋ 添加伤害段" className="axis-add-combo" />
             </div>
           </div>}
           {(dragIds.length > 0 || dragGroupId) && (
@@ -1033,7 +1042,7 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
     {/* 添加伤害段与搜索最优解一起贴在视口底部：轴再长也不用滚到最下面才点得到。 */}
     <div className="axis-dock">
       <div className="axis-add-tab">
-        <Combobox ariaLabel="添加伤害段" value="" options={options} onChange={key => add(key)} placeholder="＋ 添加伤害段" className="axis-add-combo" />
+        <Combobox ariaLabel="添加伤害段" value="" options={choices(null)} onChange={key => add(key)} placeholder="＋ 添加伤害段" className="axis-add-combo" />
       </div>
       {actions}
     </div>

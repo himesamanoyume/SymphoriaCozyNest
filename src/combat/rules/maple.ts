@@ -30,7 +30,7 @@ export function applyInheritedCombo(ledger: ReturnType<typeof prepareAxis>) {
   for (const row of ledger.rows) {
     rows.push(row);
     const d = row.component;
-    if ((row.time ?? 0) >= 24 || row.skipped || row.derived || d.secondary || d.castOnly || d.mark || d.markParent || d.type !== 'normal'
+    if ((row.time ?? 0) >= 24 || row.skipped || (row.derived && row.derived !== '普攻自动追击') || d.secondary || d.castOnly || d.mark || d.markParent || d.type !== 'normal'
       || !d.hits || isSummonHit(d) || actionOf(d) === '星结合击' || actionOf(d) === '绽放' || d.key === '10700101:4') continue;
     const note = '继承枫糖喵喵连击：按主控本体各击快照追加3%攻击力真伤估算，沿用该段目标数，不重复触发附伤。';
     const component: DamageComponent = { key: `19900801:inherited:${row.parent}`, name: '枫糖 · 喵喵连击',
