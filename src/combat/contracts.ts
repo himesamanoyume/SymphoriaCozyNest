@@ -108,7 +108,7 @@ export interface TeamSolveInput {
   backend?: ComputeBackend | "auto";
   /** GPU 批量阈值：低于它的批直接走 CPU 批量 */
   minGpuPanels?: number;
-  /** 首次跨阈值时是否实测 GPU/CPU 批量速度并据此决定（默认 true） */
+  /** 分批量档位预热并比较端到端耗时，关闭仅用于对拍和基准。 */
   gpuCalibrate?: boolean;
   /** 探测结论回调（Worker 用它把后端公布到主线程） */
   onBackend?: (status: ComputeBackendStatus) => void;
@@ -116,6 +116,8 @@ export interface TeamSolveInput {
 }
 
 export interface TeamSolveComputeReport extends DamageBatchReport {
+  /** 同一求解中，跳过重复主控数值求值的分支数。 */
+  reused: number;
   /** 选中这个后端的原因 */
   reason: string;
 }

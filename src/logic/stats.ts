@@ -455,6 +455,48 @@ function scoringAttributes(attributes: LoadoutData['attributes']) {
   return fields;
 }
 
+/** 求解用的时间线已冻结，预编译属性索引以免每次试穿都为同一批增益创建 entries、Map 和 Set。
+ * 只缓存操作序列，不缓存具体面板；同一属性仍按原顺序逐项相加，不能先求和改变取整。 */
+export function scoringPanels() {
+  const compiled = new WeakMap<readonly StatBundle[], { fields: number[]; amounts: number[]; scaled: number[] }>();
+  return (base: StatsResult, bonuses: readonly StatBundle[]) => {
+    if (!bonuses.length) return base.totals;
+    let program = compiled.get(bonuses);
+    if (!program) {
+      const fields: number[] = [], amounts: number[] = [], scaled: number[] = [];
+      for (const bonus of bonuses) for (const [key, value] of Object.entries(bonus.attributes)) {
+        const field = Number(key);
+        if (field >= 1000) {
+          const id = field % 1000;
+          if (![1, 3, 5, 229].includes(id) || field >= 3000) continue;
+          if (!scaled.includes(id)) scaled.push(id);
+        }
+        fields.push(field);
+        amounts.push(value);
+      }
+      program = { fields, amounts, scaled };
+      compiled.set(bonuses, program);
+    }
+    const panel: Record<string, number> = {};
+    for (const id of damageFields) panel[id] = base.totals[id] ?? 0;
+    const { fields, amounts, scaled } = program;
+    // 1001/2001 等高位属性不直接写入每个面板，避免稀疏数组膨胀。
+    for (let i = 0; i < fields.length; i++) {
+      const field = fields[i];
+      if (field < 1000) panel[field] = (panel[field] ?? 0) + amounts[i];
+    }
+    for (const id of scaled) {
+      let pct = base.totals[1000 + id] ?? 0, fixed = base.totals[2000 + id] ?? 0;
+      for (let i = 0; i < fields.length; i++) {
+        if (fields[i] === 1000 + id) pct += amounts[i];
+        if (fields[i] === 2000 + id) fixed += amounts[i];
+      }
+      panel[id] = scaledAttribute(base.raw[id] ?? 0, pct, fixed);
+    }
+    return panel;
+  };
+}
+
 /** 动态增益与常驻属性共用同一公式，只重算被修改的属性和对应的基础值。 */
 export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[], damageOnly = false): Record<string, number> {
   if (!bonuses.length) return base.totals;

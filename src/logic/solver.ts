@@ -8,7 +8,7 @@ type EvaluateOutfits = (outfits: Outfit[], complete: boolean) => Promise<readonl
 
 /** 逐部位扩展候选，评分由调用方在实际队伍和资源分支中完成。不保留整份面板或假定满印记。
  * 每次只建立一个批次的试穿数组；稳定排序保证同分时不因批次边界而改变入选顺序。 */
-export async function searchOutfits(perSlot: readonly Equipment[][], width: number, evaluate: EvaluateOutfits) {
+export async function searchOutfits(perSlot: readonly Equipment[][], width: number, evaluate: EvaluateOutfits, batchSize = 96) {
   const last = perSlot.reduce((index, items, i) => items.length ? i : index, -1);
   let beam: Outfit[] = [Array(perSlot.length).fill(null)];
   for (const [slot, items] of perSlot.entries()) {
@@ -25,7 +25,7 @@ export async function searchOutfits(perSlot: readonly Equipment[][], width: numb
       const equipment = [...partial];
       equipment[slot] = maxChoice(item);
       batch.push(equipment);
-      if (batch.length === 96) await flush();
+      if (batch.length === batchSize) await flush();
     }
     if (batch.length) await flush();
     next.sort((a, b) => compareObjective(b, a));

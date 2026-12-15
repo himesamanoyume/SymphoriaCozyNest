@@ -27,9 +27,9 @@ export function legacyObjective(input: TeamSolveInput, targetFor: (element: stri
     refine: actions ? 8 : 0,
     prepare(main: TeamMemberState, stats: StatsResult, mods: TeamMods, marks: Record<string, number>) {
       const requests = parts.map(component => ({ component, panel: stats.totals, heroLevel: main.level, target: targetFor(component.element), mods }));
-      return { requests, finish(values: number[]) {
-        let index = 0;
-        const heroScore = actions ? 80 * weighted(() => values[index++], marks) / heroReference : values[0];
+      return { requests, finish(values: number[], offset = 0) {
+        let index = offset;
+        const heroScore = actions ? 80 * weighted(() => values[index++], marks) / heroReference : values[offset];
         const petScore = actions && main.heroId && main.pet ? 20 * techniqueScore(main.pet, main.petBuild) / petReference : 0;
         return { stats, mods, marks, coverage: actions ? 1 : markCoverage(input.requiredMarks, marks), missingMarks: {}, blockedRows: [],
           heroScore, petScore, score: heroScore + petScore };

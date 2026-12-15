@@ -132,12 +132,15 @@ interface EvalResult {
  */
 interface EvalPlan {
   requests: DamageRequest[];
-  finish: (values: number[]) => EvalResult;
+  finish: (values: number[], offset?: number) => EvalResult;
 }
 
 export async function solveTeam(input: TeamSolveInput, signal?: AbortSignal): Promise<TeamSolveOutput> {
   signal?.throwIfAborted();
-  const detected = await detectComputeBackend();
+  // 即使指定 CPU 也保留一次异步边界，允许调用方在创建求值器之前取消。
+  const detected: ComputeBackendStatus = await (input.backend === 'cpu'
+    ? { backend: 'cpu' as const, reason: '明确指定 CPU', webgpu: '未探测', webgl2: '未探测', fallbacks: [] }
+    : detectComputeBackend(undefined, signal));
   signal?.throwIfAborted();
   publishComputeBackend(detected);
   input.onBackend?.(detected);
@@ -145,7 +148,7 @@ export async function solveTeam(input: TeamSolveInput, signal?: AbortSignal): Pr
   const batcher = await DamageBatcher.create(detected.backend, {
     backend: input.backend ?? "auto",
     minGpuPanels: input.minGpuPanels,
-    calibrate: input.gpuCalibrate,
+    calibrate: input.gpuCalibrate, signal,
   });
   try {
     signal?.throwIfAborted();
@@ -375,10 +378,23 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     return { main, facts, ctx };
   };
   // 资源分支不同不等于常驻面板不同。只在本次求解内共享相同主控配装、行动事实和有序属性包。
-  // 装备事件仍按各自准备状态和库存重放，绝不缓存动作分数。
+  // 装备事件仍按各自准备状态和库存重放，不能用常驻面板代替完整时间线输入。
   const statCache = new Map<string, StatsResult>();
   const panelKeys = new WeakMap<StatBundle[], string>();
-  const prepareEval = (t: TeamMemberState[], support?: SupportPlan, full = false): EvalPlan => {
+  // 同一求解内，仅合并已完全相同的主控数值输入。队友支援账、奇波特技和排名仍逐候选保留。
+  const heroScores = new Map<string, number>();
+  let reused = 0;
+  const modKeys = new WeakMap<TeamMods, string>();
+  function modKey(mods: TeamMods) {
+    let key = modKeys.get(mods);
+    if (key === undefined) {
+      key = JSON.stringify(mods);
+      modKeys.set(mods, key);
+    }
+    return key;
+  }
+  interface SharedScore { total?: number }
+  const prepareEval = (t: TeamMemberState[], support?: SupportPlan, full = false, pending?: Map<string, SharedScore>): EvalPlan => {
     const context = contextFor(t, support, full);
     const m = t[mainIndex];
     const { main, facts, ctx } = context;
@@ -390,7 +406,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
         panelKeys.set(ctx.bundles, panel);
       }
       const shared = ctx.preparedGear?.shared;
-      key = `${refId(m.equipment)}:${refId(m.soul)}:${shared?.id}:${shared?.level}:${panel}`;
+      key = `${m.level}:${m.grade}:${refId(m.equipment)}:${refId(m.soul)}:${shared?.id}:${shared?.level}:${panel}`;
     }
     let stats = statCache.get(key);
     if (!stats) {
@@ -416,6 +432,24 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
             payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply, debuffs: ctx.priorDebuffs });
         if (known === undefined) openingScores.set(openingKey, petDamage);
       }
+      // totals 唯一标识同一份常驻面板及其装备规则。交接、账本或敌方乘区不同都须重新计算。
+      const scoreKey = full ? undefined : `${refId(stats.totals)}:${refId(axisResult)}:${+!!m.pet}:${m.level}:${modKey(mods)}:${stats.preparedGear?.key ?? ''}`;
+      const result = (total: number): EvalResult => ({ stats, mods, marks: ctx.marks, support,
+        coverage: axisResult.coverage, missingMarks: axisResult.missing, blockedRows: axisResult.blockedRows,
+        heroScore: total, petScore: petDamage, score: total + petDamage });
+      const known = scoreKey ? heroScores.get(scoreKey) : undefined;
+      const shared = scoreKey ? pending?.get(scoreKey) : undefined;
+      if (known !== undefined || shared) {
+        reused++;
+        // 同一批中，首个相同输入总是先结算。共享数值，不共享任何队伍、付款或奇波记录。
+        return { requests, finish: () => {
+          const total = known ?? shared?.total;
+          if (total === undefined) throw Error('共享伤害分支未按提交顺序结算');
+          return result(total);
+        } };
+      }
+      const slot: SharedScore = {};
+      if (scoreKey) pending?.set(scoreKey, slot);
       const timeline = (m.pet ? timelineWithPet : timelineFor)(axisResult, stats, mods);
       for (const group of timeline.rows) for (const { component, snapshot } of group) {
         requests.push({ component, panel: snapshot.panel, heroLevel: m.level,
@@ -423,24 +457,19 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       }
       return {
         requests,
-        finish: (values) => {
-          let total = 0, index = 0;
+        finish: (values, offset = 0) => {
+          let total = 0, index = offset;
           for (const [i, group] of timeline.rows.entries()) {
             let expected = 0;
             for (const part of group) expected += values[index++] * part.probability;
             total += Math.round(expected) * axisResult.rows[i].targets;
           }
-          return {
-            stats,
-            mods,
-            marks: ctx.marks,
-            support,
-            coverage: axisResult.coverage,
-            missingMarks: axisResult.missing, blockedRows: axisResult.blockedRows,
-            heroScore: total,
-            petScore: petDamage,
-            score: total + petDamage,
-          };
+          if (scoreKey) {
+            if (heroScores.size >= 4096) heroScores.clear();
+            slot.total = total;
+            heroScores.set(scoreKey, total);
+          }
+          return result(total);
         },
       };
     }
@@ -449,35 +478,57 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     return legacy.prepare(m, stats, mods, ctx.marks);
   };
 
+  // 短轴不为凑 GPU 批量囤积大量候选；长轴将请求合并至约 16K，仍按原顺序归并。
+  const wide = !!axis && axis.length >= 8 && batcher.usesGpu;
+  const trialLimit = wide ? 320 : 96;
   /** 一批候选：CPU 准备 → 一次批量伤害求值 → 逐个收尾 */
   const evalMany = async (trials: TeamMemberState[][], complete = true): Promise<EvalResult[]> => {
     // 一条轴可能因支援消费、逐击变化和暴击分支展开成几千个请求。按实际请求分批，
     // 同一候选跨批时仍保留此前最优分支，按原始枚举顺序处理同分。
     const results: EvalResult[] = new Array(trials.length);
-    const plans: { index: number; plan: EvalPlan }[] = [];
-    const requests: DamageRequest[] = [];
-    const flush = async () => {
-      const values = await batcher.evaluate(requests);
+    const pending = new Map<string, SharedScore>();
+    const wideBatch = wide && batcher.usesGpu;
+    const planLimit = wideBatch ? trialLimit : 96;
+    const panelLimit = wideBatch ? 16384 : 3072;
+    type Batch = { plans: { index: number; plan: EvalPlan }[]; requests: DamageRequest[] };
+    let batch: Batch = { plans: [], requests: [] };
+    const settle = async ({ plans, requests }: Batch) => {
+      const values = requests.length ? await batcher.evaluate(requests) : [];
       signal?.throwIfAborted();
       let offset = 0;
       for (const { index, plan } of plans) {
-        const result = plan.finish(values.slice(offset, offset + plan.requests.length));
+        const result = plan.finish(values, offset);
         if (!results[index] || compare(result, results[index]) > 0) results[index] = result;
         offset += plan.requests.length;
         evaluated++;
       }
-      requests.length = plans.length = 0;
     };
-    for (const [index, trial] of trials.entries()) {
-      for (const support of axis ? supportFor(trial) : [undefined]) {
-        if (signal && performance.now() >= deadline) await yieldToBrowser();
-        const plan = prepareEval(trial, support);
-        plans.push({ index, plan });
-        for (const request of plan.requests) requests.push(request);
-        if (plans.length >= 96 || requests.length >= 3072) await flush();
+    // Worker 内最多一批在途：显卡读回时准备下一批；主线程回退仍逐批等待，以便及时取消。
+    let flight: Promise<void> | undefined;
+    try {
+      for (const [index, trial] of trials.entries()) {
+        for (const support of axis ? supportFor(trial) : [undefined]) {
+          if (signal && performance.now() >= deadline) await yieldToBrowser();
+          const plan = prepareEval(trial, support, false, pending);
+          batch.plans.push({ index, plan });
+          for (const request of plan.requests) batch.requests.push(request);
+          if (batch.plans.length < planLimit && batch.requests.length < panelLimit) continue;
+          if (flight) await flight;
+          pending.clear();
+          if (!signal && batcher.canOverlap(batch.requests.length)) {
+            flight = settle(batch);
+            batch = { plans: [], requests: [] };
+          } else {
+            flight = undefined;
+            await settle(batch);
+            batch.requests.length = batch.plans.length = 0;
+          }
+        }
       }
+    } finally {
+      if (flight) await flight;
     }
-    if (plans.length) await flush();
+    if (batch.plans.length) await settle(batch);
     // 每套完整配装只用其最优资源分支入榜。旧综合基准在首轮中途才确定归一化分母，不能混入早期结果。
     if (axis && complete) results.forEach((result, index) => remember(trials[index], result));
     return results;
@@ -509,8 +560,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   }
   const bestSupportTeam = async (trials: TeamMemberState[][]) => {
     let best: { team: TeamMemberState[]; result: EvalResult } | undefined;
-    for (let i = 0; i < trials.length; i += 96) {
-      const chunk = trials.slice(i, i + 96);
+    for (let i = 0; i < trials.length; i += trialLimit) {
+      const chunk = trials.slice(i, i + trialLimit);
       const results = await evalMany(chunk);
       for (const [index, result] of results.entries()) {
         if (!axis) remember(chunk[index], result);
@@ -526,7 +577,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const perSlot = [1, 2, 3, 4, 5].map(s => slotCandidates(data, hero, s, onlyMatched));
   const gearSearch = async (base: TeamMemberState[], width: number) => {
     const trial = (equipment: TeamMemberState['equipment']) => base.map((m, i) => i === mainIndex ? { ...m, equipment } : m);
-    const best = await searchOutfits(perSlot, width, (outfits, complete) => evalMany(outfits.map(trial), complete));
+    const best = await searchOutfits(perSlot, width, (outfits, complete) => evalMany(outfits.map(trial), complete), trialLimit);
     return trial(best);
   };
 
@@ -557,8 +608,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
         combos.push({ equipment, trial: base.map((m, i) => (i === mainIndex ? { ...m, equipment } : m)) });
       }
     }
-    for (let i = 0; i < combos.length; i += 96) {
-      const chunk = combos.slice(i, i + 96);
+    for (let i = 0; i < combos.length; i += trialLimit) {
+      const chunk = combos.slice(i, i + trialLimit);
       const results = await evalMany(chunk.map(c => c.trial));
       for (const [j, result] of results.entries()) {
         if (compare(result, best) > 0) {
@@ -821,10 +872,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     if (reference.score !== final.score) throw Error(`首名 CPU 复算不符：${reference.score} / ${final.score}`);
     final = reference;
   }
-  const compute: TeamSolveComputeReport = { ...batcher.report(), reason: detected.reason };
   const summary = batcher.summary();
-  console.info(`[求解] ${summary}`);
-  report(summary);
+  const compute: TeamSolveComputeReport = { ...batcher.report(), reused, reason: summary };
   let reports: ReturnType<typeof settlementReports> | undefined;
   if (axis && final.support) {
     const ledger = mainFor(axis, final.support).axisResult;
@@ -834,6 +883,11 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     if (actual.total !== final.heroScore) throw Error(`首名逐击明细不符：${actual.total} / ${final.heroScore}`);
     reports = settlementReports(input, winner, final.support, axis, actual, final.stats, final.mods, targetFor, options, final.petScore);
   }
+  report(summary);
+  const completed = { ...detected, detected: detected.backend, backend: compute.backend, reason: summary,
+    compute, fallbacks: compute.fallbacks };
+  publishComputeBackend(completed);
+  input.onBackend?.(completed);
   return {
     team: winner, ...reports,
     score: final.score,

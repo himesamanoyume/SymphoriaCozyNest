@@ -1,6 +1,6 @@
 import type { prepareAxis } from '../../logic/axis';
 import type { TargetProfile, TeamMods } from '../../logic/damage';
-import { applyBonuses, type EffectOrigin, type StatsResult, type StatBundle } from '../../logic/stats';
+import { applyBonuses, scoringPanels, type EffectOrigin, type StatsResult, type StatBundle } from '../../logic/stats';
 import type { DamageComponent } from '../../logic/skills';
 import { actionOf, castSequence, isChase } from './casts';
 import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
@@ -392,6 +392,7 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
   let sequence = 0, rowsHeld = 0;
   const cache = new Map<string, ReturnType<typeof compileTimeline>>();
   const rowBudget = 4096;
+  const panelFor = damageOnly ? scoringPanels() : applyBonuses;
   return (plan: ReturnType<typeof prepareAxis>, stats: StatsResult, mods: TeamMods) => {
     if (!ids.has(plan)) ids.set(plan, ++sequence);
     const key = `${ids.get(plan)}:` + stats.axisSources.map(s => `${s.id}:${s.level}`).join('|') + (stats.preparedGear?.key ?? '');
@@ -432,7 +433,7 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
         if (applied !== value) modifiers = modifiers.flatMap(m => m !== entry ? [m] : applied ? [{ ...m, value: applied }] : []);
         combined[kind] = current + applied;
       }
-      const result = { ...state, modifiers, panel: applyBonuses(stats, state.bonuses, damageOnly), mods: combined };
+      const result = { ...state, modifiers, panel: panelFor(stats, state.bonuses), mods: combined };
       snapshots.set(state, result);
       return result;
     }

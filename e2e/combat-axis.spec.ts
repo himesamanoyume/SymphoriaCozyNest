@@ -9,6 +9,13 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   await expect(page.locator('.axis-result-row')).toHaveCount(53);
   await page.getByRole('button', { name: '搜索最优解' }).click();
   await expect(page.locator('.solve-summary')).toContainText('已填入队伍配装', { timeout: 115_000 });
+  const backend = await page.evaluate(() => {
+    const scope = window as Window & { __computeBackend?: string; __computeBackendStatus?: import('../src/logic/computeBackend').ComputeBackendStatus };
+    return { actual: scope.__computeBackend, report: scope.__computeBackendStatus };
+  });
+  expect(backend.report?.compute?.backend).toBe(backend.actual);
+  expect(backend.report?.detected).toBeTruthy();
+  expect(backend.report!.compute!.gpuPanels + backend.report!.compute!.cpuPanels).toBeGreaterThan(0);
   const best = await page.locator('.solution-card b').first().innerText();
   await expect(page.locator('.solve-score b')).toHaveText(best);
   const heading = page.getByRole('heading', { name: /^输出轴结算/ });

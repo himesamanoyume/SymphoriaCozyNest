@@ -59,12 +59,13 @@ it('初始化前取消不创建后端，后端异常与正常返回均仅释放�
   const fallback = await solveTeamInWorker(input).promise;
   expect(dispose).toHaveBeenCalledTimes(2);
   const direct = await solveTeam(input);
+  expect(fallback.compute.reused).toBeGreaterThan(0);
   expect(fallback.solutions).toEqual(direct.solutions);
   expect(fallback.evaluated).toBe(direct.evaluated);
   expect(dispose).toHaveBeenCalledTimes(3);
 });
 
-it.each(['cancel', 'clone', 'decode', 'error'])('Worker 在 %s 路径只终止一次，断开旧回调', async mode => {
+it.each(['cancel', 'clone', 'decode', 'error', 'callback'])('Worker 在 %s 路径只终止一次，断开旧回调', async mode => {
   const terminate = vi.fn();
   let instance: Worker;
   vi.stubGlobal('Worker', class {
@@ -74,7 +75,8 @@ it.each(['cancel', 'clone', 'decode', 'error'])('Worker 在 %s 路径只终止�
       if (mode === 'clone') throw new Error('clone failed');
     }
   });
-  const run = solveTeamInWorker({} as TeamSolveInput);
+  const run = solveTeamInWorker({} as TeamSolveInput, () => { throw Error('worker failed'); });
+  if (mode === 'callback') instance!.onmessage!(new MessageEvent('message', { data: { type: 'progress', message: 'test' } }));
   if (mode === 'cancel') run.cancel();
   if (mode === 'decode') instance!.onmessageerror!(new MessageEvent('messageerror'));
   if (mode === 'error') instance!.onerror!({ message: 'worker failed' } as ErrorEvent);

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { timelineCache } from '../../src/combat/engine/timeline';
 import { prepareAxis } from '../../src/logic/axis';
-import { computeStats } from '../../src/logic/stats';
+import { applyBonuses, computeStats, scoringPanels } from '../../src/logic/stats';
 import { computeDamage, DEFAULT_TARGET } from '../../src/logic/damage';
 import { packPanel } from '../../src/logic/damageBatch';
 import { data, entries } from './fixtures/data';
@@ -29,6 +29,19 @@ it('精简求解快照与完整面板的逐击概率、CPU 取整及 GPU 打包�
     });
   }
   expect(replay(true)).toEqual(replay(false));
+});
+
+it('编译属性序列保留浮点累加顺序，跨配装不共用基础值或临时面板', () => {
+  const apply = scoringPanels();
+  const hero = data.heroes.find(h => h.id === corrected.heroId)!;
+  const bonuses = [0.1, 0.2, 1500, -20].map(value => ({ name: '多来源', white: false,
+    attributes: { 1001: value, 1003: value, 2005: value, 1229: value, 2229: value, 21: value, 53: value, 231: value } }));
+  for (const level of [1, 100, 40, 100]) {
+    const base = computeStats(data, hero, { level, equipment: [], favorability: 1, grade: 6 });
+    const expected = applyBonuses(base, bonuses, true);
+    expect(apply(base, bonuses)).toEqual(expected);
+    expect(apply(base, [])).toBe(base.totals);
+  }
 });
 
 it('跨库存轮换时间线后重新命中原账本，不复用其他队伍的跳过行、面板或易伤', () => {
