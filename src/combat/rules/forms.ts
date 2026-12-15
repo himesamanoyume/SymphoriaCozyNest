@@ -6,7 +6,7 @@ import { spiritActions } from './spirits';
 import { heavyRules } from './derivedHeavy';
 import { balance } from './balance';
 import { skillShield } from './katalu';
-import { copiedMark, lastReceipt, markCost } from './marks';
+import { copiedMark, lastReceipt } from './marks';
 
 type Casts = ReturnType<typeof castSequence>;
 type RuleFactory = (grade: number, casts: Casts, entries: readonly AxisEntry[], lastMark?: string) => FormRule;
@@ -69,23 +69,11 @@ const bond: RuleFactory = (grade, casts) => {
   let charge = 0, bonded = false, ordinaryCast = -1, until = 0;
   let canFollow = false, special = -1, parry = -1;
   return {
-    before(action, inventory) {
+    before(action) {
       if (bonded && (action.time ?? 0) >= until) { bonded = false; charge = 0; canFollow = false; }
       const d = action.row.component, kind = actionOf(d), { start, cast, summon } = casts[action.parent];
       if (d.mark?.skillId === '10101001') {
         if (special !== cast) action.blocked = '需要先施放特殊重击或强化特殊重击，每次限一次';
-        else if (d.mark.refund && grade >= 6) {
-          const { element, threshold, count } = d.mark.refund;
-          const cost = markCost(d, action.row.consume)[element];
-          // 先扣再返，旧手填的返印不能提前到账。
-          const produce = { ...action.row.produce };
-          delete produce[element];
-          if (Math.min(cost, inventory[element] ?? 0) >= threshold) {
-            produce[element] = count;
-            action.note = `六定弦：实付${threshold}枚${element}印记后返还${count}枚。`;
-          }
-          action.row = { ...action.row, produce };
-        }
         return;
       }
       if (d.mark || d.markParent || d.secondary || summon) return;

@@ -20,6 +20,7 @@ import { DataVersionError } from '../data/client';
 import type { ParsedSkill } from '../logic/skills';
 import { compileSkills, resolveAxis } from '../combat/axisCompiler';
 import { changeNotes } from '../combat/engine/journal';
+import { shortfallText } from '../combat/engine/shortfall';
 import { targetAtHit } from '../combat/engine/timeline';
 import { preparationNotes } from '../combat/rules/preparation';
 import { elementTone } from "../logic/richText";
@@ -1014,6 +1015,9 @@ export default function Builds() {
                 <div className="axis-mark-line"><span className="muted">轴内实付</span>{Object.entries(axisResult.paid).length ? Object.entries(axisResult.paid).map(([el, n]) => <span key={el} className="mark-chip need">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>
                 <div className="axis-mark-line"><span className="muted">轴内到账</span>{Object.entries(axisResult.gained).length ? Object.entries(axisResult.gained).map(([el, n]) => <span key={el} className="mark-chip">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>
                 {Object.keys(axisResult.overflow).length > 0 && <div className="muted">轴内溢出：{Object.entries(axisResult.overflow).map(([el, n]) => `${el} ×${n}`).join('、')}，不算获得。</div>}
+                {evaluation.shortfall && <div className="muted"><Term tip={shortfallText(evaluation.shortfall)}>补印对照</Term>：
+                  当前 {evaluation.shortfall.actual.toLocaleString('zh-CN')}，补足后 {evaluation.shortfall.funded.toLocaleString('zh-CN')}，
+                  差额 {evaluation.shortfall.difference.toLocaleString('zh-CN', { signDisplay: 'exceptZero' })}，不计入排名。</div>}
                 {axisResult.failures.length > 0
                   ? <div className="t-gap">{axisResult.failures.some(f => f.missing.some(m => !m.includes('印记'))) ? '未满足条件' : '印记不足'}：{axisResult.failures.map(f => `${f.component.name}（${f.missing.join("、")}）`).join("；")}</div>
                   : <div className="t-gap ok">✓ 按顺序结算通过</div>}

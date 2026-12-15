@@ -23,12 +23,8 @@ import { permanentTeamSoul } from '../rules/gear';
 import { equippedSets } from '../rules/equipment';
 import { prepareSupportGear, supportGearIds } from '../rules/supportGear';
 import { axisFacts, mainLedger, withReceipts } from '../engine/axisFacts';
-import { energyReport } from '../engine/energy';
-import { echoReport } from '../engine/echo';
-import { utilityReport } from '../engine/utility';
-import { targetStagger } from '../engine/targetStagger';
-import { partyPanels } from '../engine/partyPanels';
-import { petReports } from '../engine/petReport';
+import { settlementReports } from '../engine/reports';
+import { evaluateAxis } from '../../logic/axis';
 import { mainSkillProgram } from '../rules/mainSkills';
 import { sharesPanel } from '../rules/support';
 import { type SupportPlan } from './supportPlan';
@@ -831,14 +827,17 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const summary = batcher.summary();
   console.info(`[求解] ${summary}`);
   report(summary);
-  const ledger = axis && final.support ? mainFor(axis, final.support).axisResult : undefined;
+  let reports: ReturnType<typeof settlementReports> | undefined;
+  if (axis && final.support) {
+    const ledger = mainFor(axis, final.support).axisResult;
+    const main = winner[mainIndex], options = { ...battleState, skills, petCast: !!main.pet };
+    const actual = evaluateAxis(axis, final.stats.totals, main.level, targetFor, final.mods, final.support.opening, undefined,
+      { ...options, stats: final.stats, ledger });
+    if (actual.total !== final.heroScore) throw Error(`首名逐击明细不符：${actual.total} / ${final.heroScore}`);
+    reports = settlementReports(input, winner, final.support, axis, actual, final.stats, final.mods, targetFor, options, final.petScore);
+  }
   return {
-    team: winner,
-    energy: ledger && energyReport(input, winner, final.support, ledger),
-    echo: ledger && echoReport(input, partyPanels(input, winner, final.stats), final.support, ledger),
-    utility: ledger && utilityReport(winner, mainIndex, final.support, ledger),
-    stagger: ledger && targetStagger(input, winner, final.support, ledger, battleState.breakable),
-    petReports: ledger && petReports(input, winner, final.support, ledger.rows, target),
+    team: winner, ...reports,
     score: final.score,
     heroScore: final.heroScore,
     petScore: final.petScore,

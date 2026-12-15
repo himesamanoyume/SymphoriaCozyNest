@@ -27,6 +27,8 @@ it('相同常驻属性下仍须重放不同的支援套装、付款、库存及�
   expect(best.ctx.support?.payments.some(p => p.skill === '10800213')).toBe(true);
   expect(out.stats.preparedGear).toEqual(best.stats.preparedGear);
   expect(out.stats.totals).toEqual(best.stats.totals);
+  expect(out.healing).toEqual(best.healing);
+  expect(out.shields).toEqual(best.shields);
 });
 
 it('同一支援分支换灵子时按职业重放：事件、常驻团队条款与卡塔露来源面板不串用', async () => {

@@ -10,10 +10,7 @@ import type { SoulessenceData, SoulChoice } from '../logic/soulessence';
 import type { BattleState } from '../logic/conditions';
 import type { DamageBatchReport } from '../logic/damageBatch';
 import type { PreparedGear } from './rules/supportGear';
-import type { EnergyReport } from './engine/energy';
-import type { EchoReport } from './engine/echo';
-import type { TargetStagger } from './engine/targetStagger';
-import type { petReports } from './engine/petReport';
+import type { settlementReports } from './engine/reports';
 import type { SupportPlan } from './optimizer/supportPlan';
 import type { PreparationPolicy } from './rules/preparation';
 import type { ComputeBackend, ComputeBackendStatus } from '../logic/computeBackend';
@@ -123,16 +120,9 @@ export interface TeamSolveComputeReport extends DamageBatchReport {
   reason: string;
 }
 
-export interface TeamSolveOutput {
+/** 有输出轴时仅为获选分支生成与页面相同的结算报告；冷却、蓄能和补印对照不计分。 */
+export interface TeamSolveOutput extends Partial<ReturnType<typeof settlementReports>> {
   team: TeamMemberState[];
-  /** 仅对获选分支重放已知蓄能收支，独立于印记满足率。 */
-  energy?: EnergyReport;
-  /** 只复核首名，不从估算冷却倒推额外施放。 */
-  echo?: EchoReport;
-  /** 敌方架势被破坏效率只记录来源，不反推破坏时点或伤害。 */
-  stagger?: TargetStagger[];
-  utility?: import('./engine/utility').UtilityEvent[];
-  petReports?: ReturnType<typeof petReports>;
   /** 单段期望或综合比较分；综合分不等于 DPS。 */
   score: number;
   heroScore: number;

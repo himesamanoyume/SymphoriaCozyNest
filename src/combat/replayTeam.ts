@@ -1,12 +1,5 @@
 import { axisFacts, mainLedger, withReceipts } from './engine/axisFacts';
-import { energyReport } from './engine/energy';
-import { echoReport } from './engine/echo';
-import { utilityReport } from './engine/utility';
-import { targetStagger } from './engine/targetStagger';
-import { shieldReport } from './engine/shields';
-import { partyPanels } from './engine/partyPanels';
-import { petReports } from './engine/petReport';
-import { healingReport } from './engine/healing';
+import { settlementReports } from './engine/reports';
 import { mainSkillProgram } from './rules/mainSkills';
 import { openingBonuses } from './rules/petOpening';
 import { compareObjective } from './optimizer/pairs';
@@ -95,13 +88,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
     }
     // 只为胜出分支收集触发明细，不把遍历过的每条路线日志保存在候选缓存中。
     if (options.length > 1) best = replay(chosen, true)!;
-    const panels = partyPanels(input, members, best.stats);
-    return { ...best, energy: energyReport(input, members, best.ctx.support, best.axisResult),
-      petReports: petReports(input, members, best.ctx.support, best.axisResult.rows, targetFor('无')),
-      echo: echoReport(input, panels, best.ctx.support, best.axisResult),
-      stagger: targetStagger(input, members, best.ctx.support, best.axisResult, initial.breakable),
-      utility: utilityReport(members, mainIndex, best.ctx.support, best.axisResult),
-      shields: shieldReport(panels, best.ctx.support, best.axisResult),
-      healing: healingReport(input, panels, best.ctx.support, best.axisResult) };
+    return { ...best, ...settlementReports(input, members, chosen, axis, best.axisResult, best.stats, best.teamMods,
+      targetFor, { ...initial, skills, petCast: !!main.pet }, best.technique.total) };
   };
 }

@@ -8,9 +8,9 @@ import type { WillSource } from '../rules/will';
 import { applyInheritedCombo, type MapleSource } from '../rules/maple';
 
 /** 预选与最终结算共用开场库存、继承状态和同一套派生规则。 */
-export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number, lastMark?: string, will?: WillSource, maple?: MapleSource) {
+export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number, lastMark?: string, will?: WillSource, maple?: MapleSource, mode: 'actual' | 'funded' = 'actual') {
   const axisSources = heroId === '107001' ? [{ id: '10700161', level: grade, text: '', label: '' }] : [];
-  const plan = prepareAxis(axis, opening, { axisSources, axisActor: { heroId, grade } }, lastMark, will);
+  const plan = prepareAxis(axis, opening, { axisSources, axisActor: { heroId, grade } }, lastMark, will, mode);
   return maple && heroId !== '199008' ? applyInheritedCombo(plan) : plan;
 }
 

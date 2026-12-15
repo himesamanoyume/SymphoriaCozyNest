@@ -263,6 +263,8 @@ export interface AxisLedgerRow extends AxisEventInput {
   component: DamageComponent;
   damage: number;
   resources?: ResourceChange;
+  /** 仅补印对照记录的外部差额，实际账本永远没有该字段。 */
+  supplied?: Record<string, number>;
   skipped?: string;
   blocked?: string;
   signal?: ActionSignal;
@@ -369,7 +371,7 @@ export function evaluateAxis(
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */
-export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources' | 'axisActor'>, lastMark?: string, inherited?: WillSource) {
+export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources' | 'axisActor'>, lastMark?: string, inherited?: WillSource, mode: 'actual' | 'funded' = 'actual') {
   const symphoria = stats?.axisSources.find(s => s.id === '10700161');
   const hero = stats?.axisActor?.heroId ?? (symphoria ? '107001' : entries[0]?.component.key.slice(0, 6) ?? '');
   const grade = stats?.axisActor?.grade ?? symphoria?.level ?? 0;
@@ -407,6 +409,15 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     const { mark, markParent } = component;
     const triggeredWill = !blocked && !derived && defenses?.has(parent);
     const cost = markParent || blocked ? {} : markCost(component, entry.consume);
+    let supplied: Record<string, number> | undefined;
+    if (mode === 'funded') {
+      for (const [element, n] of Object.entries(cost)) {
+        const delta = n - (available[element] ?? 0);
+        if (delta <= 0 || n > MARK_CAP) continue;
+        (supplied ??= {})[element] = delta;
+        available = { ...available, [element]: n };
+      }
+    }
     const extra = symphoria && symphoria.level >= 4 && mark?.skillId === '10700113' && cost['风'] && available['风'] > 0;
     // 同一星决的风木费用先结清，再派生四定弦。不能因编辑顺序先风后木就让新木印记溢出。
     // v1 仅将紧邻的另一属性星决段视为同一次施放；不跨越中间动作借用库存。
@@ -434,6 +445,16 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     // 印记附伤不是一次独立施放。费用未付、或前置消费未发生时，手填产出也不能入账。
     if (markParent || (mark && !Object.entries(cost).some(([el, n]) =>
       n > 0 && (available[el] ?? 0) >= (mark.partial ? 1 : n)))) gains = {};
+    // 返还按本次能实付的档位。旧手填返印、补印对照和正常路线均走同一逻辑。
+    if (mark?.refund && !blocked) {
+      const { element, threshold, count } = mark.refund;
+      gains = { ...gains };
+      delete gains[element];
+      if (Math.min(cost[element] ?? 0, available[element] ?? 0) >= threshold) {
+        gains[element] = count;
+        action.note = `六定弦：实付${threshold}枚${element}印记后返还${count}枚。`;
+      }
+    }
     if (action.afterCast) gains = { ...gains, ...action.afterCast };
     add(production, gains);
     const rule = mark ?? component.directCost;
@@ -481,7 +502,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     }
     // 行前事件属于原始编辑行；跟随的派生行不重复恢复或破坏。
     const stagger = !derived ? entries[parent] : undefined;
-    rows.push({ component, targets, resources, parent, beforeAction: stagger?.beforeAction, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
+    rows.push({ component, targets, resources, supplied, parent, beforeAction: stagger?.beforeAction, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {
