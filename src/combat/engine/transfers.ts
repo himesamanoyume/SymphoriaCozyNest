@@ -11,17 +11,13 @@ import type { LoadoutData } from '../../logic/loadout';
 import type { TeamBuff } from '../../logic/team';
 import type { PetFacts } from '../rules/petFacts';
 
-// 交接以主控入场为零点。角色按已执行的动作绑定时长，不读取整段技能说明里的第一个秒数。
-const lifetimes: Record<string, number> = {
-  '10100313': 15, '10200122': 6, '10700313': 20, '11100112': 15, '11200101': 12, '19900813': 10,
-  'grade:101008:1': 10, 'grade:102001:2': 15, 'grade:108002:6': 6, 'grade:111001:6': 20, 'grade:199008:6': 20,
-};
+import { transferWindow } from '../rules/transferWindows';
+
 function lifetime(id: string, grade: number, attribute?: string, stacks?: number) {
   if (petSkillEffects.has(id) || petExtraEffects.has(id)) return petDuration(id, attribute);
-  if (id === '10800513' || !/^(?:grade:1\d{5}:\d|1\d{7})$/.test(id)) return;
-  if (id === '10100313' && stacks === 2) return 24;
-  if (id === '10800212') return grade >= 1 ? 20 : 10;
-  return lifetimes[id] ?? 24;
+  const window = transferWindow(id, grade, stacks);
+  if (window === undefined && /^(?:grade:1\d{5}:\d|1\d{7})$/.test(id)) throw Error(`角色交接缺少时限规则 ${id}`);
+  return window === 'shield' ? undefined : window;
 }
 
 /** 计时轴才需要将有时限的交接从常驻面板移到逐击快照。

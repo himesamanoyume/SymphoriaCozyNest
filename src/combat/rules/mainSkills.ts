@@ -4,6 +4,7 @@ import type { Query, Trigger } from '../engine/events';
 import { coffinBonus, scaleSupport, thornReduction } from './support';
 import { shieldBenefits } from './katalu';
 import { pursuitActions } from './pursuit';
+import { addBreakReward } from './transferWindows';
 
 interface Skill {
   id?: string;
@@ -270,9 +271,8 @@ const rules: Readonly<Record<string, MainRule>> = {
       { kind: 'hit', action: '星鸣技', skill: '11200112', damageType: 'normal' }, { kind: 'derivedHeavy', skill: '11200101' }],
       { attributes: { 58: 900, 22: 2500 } }, 15, 3, 1, undefined, { oncePer: 'cast' });
   },
-  '11200113': ({ grade, pct, hit, spend, grant }) => {
-    grant({ kind: 'break' }, { attributes: { 1001: pct(/则全队攻击力提高([\d.]+)%/) * 100 } }, 15, 1, 1,
-      { previous: { ...hit, actor: 'main' }, within: 12 });
+  '11200113': ({ grade, program, source, hit, spend, grant }) => {
+    addBreakReward(program, source, { ...hit, actor: 'main' });
     if (grade >= 6) grant(spend, { attributes: { 7: 800, 8: 1600 } }, 24);
   },
   '11200201': ({ id, grade, grant }) => {

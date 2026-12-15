@@ -6,6 +6,7 @@ import { heavyContacts } from './preparation';
 import { compileAxisEffects, type AxisSource, type Bonus, type EffectProgram } from './axisEffects';
 import type { PlannedCast } from '../../logic/team';
 import { partyTimedIds } from './gear';
+import { transferReactions } from './transferWindows';
 
 // 常规效果的支援资格从条款生成；仅特殊状态机和全队盾单列。
 export const supportGearIds = new Set([...partyTimedIds, '19998209', '19998211', '1900190', '1900780', '1901090']);
@@ -49,6 +50,8 @@ export function withTransfers(gear: PreparedGear | undefined, transfers: readonl
 
 export interface PreparedGear {
   key: string;
+  /** 准备期授权，等主控实际事件发生才执行。 */
+  reactions?: EffectProgram;
   pulses?: import('../engine/clock').SupportPulse[];
   shields?: PartyShield[];
   soulHeals?: { source: number; skill: string; step: number; level: number }[];
@@ -168,9 +171,11 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       active.push({ effect, count, seconds: durationOf(program, effect.status) });
     }
   }
+  const reactions = plan.steps?.some(step => step.skill === '11200113') ? transferReactions(casts) : undefined;
   const key = JSON.stringify([active.map(({ effect, count }) => [effect.status, effect.source.level, effect.source.label, count]),
-    shared?.label, [...gained], [...uncertain], shields?.some(s => s.active === 'main') || false]);
-  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields, soulHeals };
+    shared?.label, [...gained], [...uncertain], shields?.some(s => s.active === 'main') || false,
+    reactions?.bonuses.map(b => [b.status, b.source.level, b.attributes])]);
+  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields, soulHeals, reactions };
 }
 
 /** 同一状态跨携带者暂取已触发的最高值，不按队伍顺序抢占，也不把不同条款相加成重复收益。 */

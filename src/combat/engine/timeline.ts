@@ -48,12 +48,9 @@ export { actionOf, castSequence, isChase } from './casts';
 
 /** 一条轴的事件顺序与装备无关；求解器可复用同一个消费计划和规则集的增量。 */
 export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: EffectProgram, options: TimelineOptions = {}, prepared?: PreparedGear) {
-  if (options.skills) program = {
-    triggers: [...program.triggers, ...options.skills.triggers], bonuses: [...program.bonuses, ...options.skills.bonuses],
-  };
-  if (plan.will && plan.will.grade >= 1) {
-    const will = willProgram(plan.will);
-    program = { triggers: [...program.triggers, ...will.triggers], bonuses: [...program.bonuses, ...will.bonuses] };
+  const will = plan.will && plan.will.grade >= 1 ? willProgram(plan.will) : undefined;
+  for (const extra of [options.skills, will, prepared?.reactions]) if (extra) {
+    program = { triggers: [...program.triggers, ...extra.triggers], bonuses: [...program.bonuses, ...extra.bonuses] };
   }
   const journal = options.journal ? createJournal(program) : undefined;
   const battle = createBattle(program.triggers, options.trace, journal?.push);
