@@ -56,9 +56,16 @@ async function benchmark(axis: typeof sample) {
     targetFor: (el: string) => ({ ...target, advantage: elementAdvantage(el.split('/')[0], elements) }) };
   const replay = teamReplay(input);
   const winner = replay(out.team);
-  if (JSON.stringify(winner.echo) !== JSON.stringify(out.echo) || JSON.stringify(winner.energy) !== JSON.stringify(out.energy)
-    || JSON.stringify(winner.stagger) !== JSON.stringify(out.stagger)) {
-    throw Error('首名星鸣冷却、星决蓄能或目标架势效果与独立回放不一致');
+  const page = teamReplay(input, 'page');
+  const displayed = page(out.team);
+  for (const field of ['resources', 'echo', 'energy', 'stagger', 'utility', 'healing', 'shields', 'petReports', 'shortfall'] as const) {
+    const reference = JSON.stringify(winner[field]);
+    if (reference !== JSON.stringify(out[field]) || reference !== JSON.stringify(displayed[field])) {
+      throw Error(`首名 ${field} 明细在批量求解、页面与独立回放间不一致`);
+    }
+  }
+  if (winner.resources.imbalance.length || winner.axisResult.rows.length !== 53 || winner.axisResult.rows.filter(r => r.derived === '绽放').length !== 6) {
+    throw Error('修正轴首名印记收支或绽放次数异常');
   }
   // 在相同配装上逐一核验前 50 和各有序队伍的最好记录，不能只比第一名。
   const candidates = [...out.solutions, ...out.search.lineups];
@@ -74,6 +81,11 @@ async function benchmark(axis: typeof sample) {
     || new Set(out.search.lineups.map(s => s.team.map(m => m.heroId).join('|'))).size !== 50) throw Error('正式轴出现重复配装或重复有序队伍');
   for (const [i, record] of candidates.entries()) {
     const actual = replay(record.team);
+    const shown = page(record.team);
+    if (actual.resources.imbalance.length || JSON.stringify(shown.resources) !== JSON.stringify(actual.resources)
+      || shown.score !== actual.score || shown.coverage !== actual.coverage || JSON.stringify(shown.blockedRows) !== JSON.stringify(actual.blockedRows)) {
+      throw Error(`第 ${i + 1} 条页面分支与独立回放的实付、缺口或伤害不符`);
+    }
     if (actual.score !== record.score || actual.coverage !== record.coverage
       || JSON.stringify(actual.blockedRows) !== JSON.stringify(record.blockedRows)) {
       throw Error(`第 ${i + 1} 条复算不符：${actual.score}/${actual.coverage}，求解 ${record.score}/${record.coverage}`);
