@@ -125,7 +125,8 @@ export default function MemberCard({
       const base = { id: `soul:${member.soul!.id}`, title: soul.name, kind: '灵子', desc: text };
       if (result) return { ...base, ...result };
       const party = supportGearIds.has(soul.skill.id);
-      return { ...base, toTeam: false, blocked: party ? { label: '当前轴', reason: '本轮没有计入该灵子的主控增益。可能未触发、已被更高值覆盖，或仅提供治疗与护盾。' } : null,
+      const unmet = ['1901100', '1901060'].includes(soul.skill.id) ? unmetCondition(text, memberLayers) : null;
+      return { ...base, toTeam: false, blocked: unmet ?? (party ? { label: '当前轴', reason: '本轮没有计入该灵子的主控增益。可能未触发、已被更高值覆盖，或仅提供治疗与护盾。' } : null),
         layers: { layers: 0, max: 1, reason: '' } };
     }
     const owl = soul.skill?.title === '夜栖鸮语';

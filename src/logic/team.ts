@@ -307,7 +307,9 @@ export function parseSelfBuffText(text: string, layers: LayerInput = {}): { attr
     const namedCount = namedDef && namedName ? (named.layers.get(namedName) ?? 0) : 0;
     if (namedDef) {
       if (!namedCount) {
-        blocked.push({ label: `「${namedName}」层数`, reason: `这套循环拿不到「${namedName}」层数` });
+        const condition = detectCondition(s);
+        blocked.push(condition?.id === 'elapsed' ? { label: condition.label, reason: condition.basis }
+          : { label: `「${namedName}」层数`, reason: `这套循环拿不到「${namedName}」层数` });
         continue;
       }
     } else {

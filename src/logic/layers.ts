@@ -83,6 +83,7 @@ const grantOf = (text: string): number => {
 
 export function estimateLayers(text: string, input: LayerInput = {}): LayerResult {
   const max = capOf(text);
+  if (/每秒获得\s*\d+\s*层/.test(text)) return { max, layers: 0, reason: '缺少经过秒数，不预付周期叠层' };
   if (max <= 1) return { layers: 1, max: 1, reason: "不叠层" };
 
   const grant = Math.max(grantOf(text), input.grant ?? 1);

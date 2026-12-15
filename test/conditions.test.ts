@@ -20,13 +20,16 @@ it("条件按子句判：恢复生命、获得印记是效果，不是触发条�
   expect(detectCondition("全队攻击力提高8%，持续24秒。")).toBe(null);
 });
 
-it("破坏大王只在勾选全程破架势时计入，且敌人要能破架势", () => {
+it("破坏大王与星决限时破坏不能用全程已破替代，已破期间的条款仍可成立", () => {
   const item = souls.items["10238"];
   const text = soulSkillText(item, 5);
   const choice = { id: "10238", level: item.maxLevel, star: 5 };
   expect(soulTeamContribution(item, choice, {}, true).attributes["1001"]).toBeUndefined();
   expect(soulTeamContribution(item, choice, {}, true, undefined, { broken: false }).attributes["1001"]).toBeUndefined();
-  expect(soulTeamContribution(item, choice, {}, true, undefined, { broken: true }).attributes["1001"]).toBe(3000);
+  expect(soulTeamContribution(item, choice, {}, true, undefined, { broken: true }).attributes["1001"]).toBeUndefined();
+  expect(unmetCondition(text, { broken: true })?.reason).toContain('不能证明');
+  expect(parseBuffText('星决技命中敌方后，如12秒内破坏敌方架势，则全队攻击力提高32%', {}, { broken: true }).attributes).toEqual({});
+  expect(parseBuffText('敌方架势被破坏期间，全队攻击力提高10%', {}, { broken: true }).attributes).toEqual({ 1001: 1000 });
   expect(soulTeamContribution(item, choice, {}, true, undefined, { broken: true, breakable: false }).attributes["1001"]).toBeUndefined();
   expect(unmetCondition(text, { broken: false })?.label).toBe("破坏架势");
 });
@@ -77,6 +80,18 @@ it("忒拉拉定弦 1 的生命值门槛文字跟着开关给攻击力", () => {
   const on = computeStats(data as never, hero as never, sel, [], undefined, undefined, { highHp: true })
     .bundles.filter((b) => b.name.includes("定弦 1"));
   expect(on[0]?.attributes["1001"]).toBe(1200);
+});
+
+it('点滴积累没有实际秒数时，空轴预览、长轴和层数说明均不能预付一层或满层', () => {
+  for (let star = 1; star <= 5; star++) {
+    const text = soulSkillText(souls.items['10218'], star);
+    for (const facts of [{}, { eventAxis: true, casts: 100, hits: 1000 }]) {
+      expect(namedLayerCounts(text, facts).layers.size).toBe(0);
+      expect(estimateLayers(text, facts)).toMatchObject({ layers: 0, max: 5 });
+      expect(parseSelfBuffText(text, facts).attributes).toEqual({});
+      expect(unmetCondition(text, facts)?.label).toBe('经过秒数');
+    }
+  }
 });
 
 it("具名叠层：花舞由星鸣/星决给 3 层，不因定义句写的是普攻而丢掉", () => {

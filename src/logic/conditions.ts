@@ -11,6 +11,7 @@
 import type { KitFacts, LayerInput } from './layers';
 
 export type ConditionId =
+  | 'elapsed'
   | 'break'
   | 'chase'
   | 'shield'
@@ -43,7 +44,8 @@ export interface ConditionDef {
 const DEF = (id: ConditionId, label: string, basis: string): ConditionDef => ({ id, label, basis });
 
 const CONDITIONS: Record<ConditionId, ConditionDef> = {
-  break: DEF('break', '破坏架势', '需要勾选「全程破架势」，且敌人有架势条'),
+  elapsed: DEF('elapsed', '经过秒数', '缺少经过秒数，不预付周期叠层'),
+  break: DEF('break', '破坏架势', '全程已破只证明目标状态，不能证明携带者本人或限时内发生了破坏'),
   chase: DEF('chase', '触发追击', '需要这套技能里有「触发追击」的来源'),
   shield: DEF('shield', '获得护盾', '需要这套技能里能产生护盾'),
   heal: DEF('heal', '受到治疗', '需要这套技能里能产生治疗'),
@@ -101,7 +103,9 @@ export interface ConditionResult {
 export function conditionMet(id: ConditionId, input: LayerInput = {}, sentence = ''): ConditionResult {
   if (ALWAYS.includes(id)) return { met: true, reason: '轴里就是命中结算' };
   switch (id) {
+    case 'elapsed': return { met: false, reason: CONDITIONS.elapsed.basis };
     case 'break':
+      if (/携带者破坏敌方架势|\d+秒内破坏敌方架势/.test(sentence)) return { met: false, reason: CONDITIONS.break.basis };
       if (input.broken === undefined) return { met: false, reason: '未指定是否破架势' };
       if (!input.broken) return { met: false, reason: '未勾选「全程破架势」' };
       if (input.breakable === false) return { met: false, reason: '当前敌人没有可破坏的架势条' };
@@ -226,6 +230,7 @@ export function conditionScope(sentence: string): string {
  */
 export function detectCondition(sentence: string): ConditionDef | null {
   if (!sentence) return null;
+  if (/每秒获得\s*\d+\s*层/.test(sentence)) return CONDITIONS.elapsed;
   const scope = conditionScope(sentence);
   const tests: [ConditionId, RegExp][] = [
     ['break', /(?:破坏[^。；\n，,]{0,10}架势|架势[^。；\n，,]{0,8}(?:被破坏|破坏))/],
@@ -284,7 +289,6 @@ export function namedLayerCounts(text: string, input: LayerInput = {}): NamedLay
     const grants = [...sentence.matchAll(/获得\s*(\d+)\s*层「([^」]+)」/g)];
     if (!grants.length) continue;
     const cap = Number(/可叠加\s*(\d+)\s*层/.exec(sentence)?.[1] ?? 0);
-    const perSecond = /每秒/.test(sentence);
     const def = detectCondition(sentence);
     const met = !def || conditionMet(def.id, input, sentence).met;
     for (const grant of grants) {
@@ -292,9 +296,9 @@ export function namedLayerCounts(text: string, input: LayerInput = {}): NamedLay
       const entry = plans.get(name) ?? { total: 0, cap: 0, from: [] };
       entry.cap = Math.max(entry.cap, cap || Number(grant[1]));
       if (met) {
-        // 「每秒获得 1 层」按上限算（叠满需要 cap 秒，轴比这长）；其余按一次获得的层数。
-        entry.total += perSecond ? entry.cap : Number(grant[1]);
-        const source = def ? `${def.label} ${perSecond ? `叠满 ${entry.cap}` : grant[1]} 层` : `${grant[1]} 层`;
+        // 没有经过秒数时，周期来源不会通过条件；同名的一次性来源仍独立生效。
+        entry.total += Number(grant[1]);
+        const source = def ? `${def.label} ${grant[1]} 层` : `${grant[1]} 层`;
         entry.from.push(source);
       }
       plans.set(name, entry);
