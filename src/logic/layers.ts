@@ -22,6 +22,8 @@ export interface LayerInput {
   /** 动态效果由逐事件结算接管，不在静态预览中再次预付。 */
   eventAxis?: boolean;
   ultimateHeal?: boolean;
+  /** 准备期按实际技能分别登记治疗次数；空表表示未触发。 */
+  skillHeals?: Record<string, number>;
   carryPhase?: 'enter' | 'leave';
   spentElements?: Record<string, number>;
   /** 已执行的拾取，空记录表示明确未拾取，区别于旧预览的生成能力。 */

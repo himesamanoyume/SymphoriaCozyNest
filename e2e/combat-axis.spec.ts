@@ -65,6 +65,22 @@ test('枫糖切换后只追加主控本体连击，卸下定弦后恢复，分�
   await expect(rows).toHaveCount(3);
 });
 
+test('支援米砂的六定弦单列治疗叠层，降档后移除，不改变输出轴', async ({ page }) => {
+  const share = { ...corrected, segments: corrected.segments.slice(2, 5) };
+  await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
+  await page.goto('/builds');
+  const ally = page.locator('.build-right .member-card:not(.active):not(.pet-build-card)').first();
+  await ally.locator('.member-hero .cbx-display').click();
+  await page.getByRole('option', { name: /米砂/ }).click();
+  const buffs = ally.locator('.member-buffs');
+  await ally.locator('.grade-btn').nth(5).click();
+  await expect(buffs).toContainText('果实于岁月中酝酿');
+  await expect(buffs).toContainText('轴内最高 6 层');
+  await ally.locator('.grade-btn').nth(4).click();
+  await expect(buffs).not.toContainText('果实于岁月中酝酿');
+  await expect(page.locator('.axis-result-row')).toHaveCount(3);
+});
+
 test('卡塔露离场盾展示来源、单次盾量和继承假设，不向轴插入攻击', async ({ page }) => {
   const share = { ...corrected, segments: corrected.segments.slice(2, 5) };
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);

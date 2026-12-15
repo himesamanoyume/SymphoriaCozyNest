@@ -1,5 +1,7 @@
 import type { PlannedCast } from '../../logic/team';
 import { heavyRoutes, isDerivedHeavy } from './derivedHeavy';
+import { inheritedCombo } from './maple';
+import { inheritedWill } from './will';
 import type { SupportAction, SupportPlan, SupportStep } from '../optimizer/supportPlan';
 
 /** 只描述实际排入准备期的操作。未指定时按一次星鸣后的连按窗口、育树之风所需的最少拾取数推荐。
@@ -175,9 +177,32 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
   return routes;
 }
 
+/** 截取准备动作做对照时，只重建支援实付与交接；开场库存仍由调用方提供。
+ * 不修改原计划，不重新打开已关闭的继承。无步骤的旧预览沿用汇总。 */
+export function replaySupport(plan: SupportPlan, team: readonly { heroId: string; grade: number }[]): SupportPlan {
+  const { steps, payments, maple, will } = plan;
+  if (!steps) return plan;
+  const combo = maple && inheritedCombo(plan, team), defense = will && inheritedWill(plan, team);
+  let at = 0;
+  for (const step of steps) {
+    for (const payment of step.paid) if (payment !== payments[at++]) return rebuild();
+    if (step.derived) for (const payment of step.derived.paid) if (payment !== payments[at++]) return rebuild();
+  }
+  if (at !== payments.length || combo?.member !== maple?.member || combo?.grade !== maple?.grade
+    || defense?.member !== will?.member || defense?.grade !== will?.grade) return rebuild();
+  return plan;
+
+  function rebuild() {
+    const paid = steps!.flatMap(s => s.derived ? [...s.paid, ...s.derived.paid] : s.paid);
+    return { ...plan, payments: paid, maple: combo, will: defense };
+  }
+}
+
 /** 按获选步骤重建来源，避免面板、准备套装与印记账各自猜一个施放顺序。 */
 export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): PlannedCast[] {
-  if (!steps?.some(s => s.extension || s.copy || s.ultimateMarks !== undefined || s.skill === '10800512' || s.skill === '19900812')) return base;
+  // 未传步骤只用于旧预览。显式空表、部分施放或顺序不同都不能回退到整套默认动作。
+  if (!steps || (steps.length === base.length && steps.every((s, i) => !s.extension && !s.copy && !s.chase
+    && s.ultimateMarks === undefined && s.skill === base[i].id && s.charge === base[i].charge))) return base;
   return steps.flatMap<PlannedCast>((step, index) => {
     if (step.chase) return []; // 在动作事实与装备中独立计数，不能按同 ID 再次施放本体。
     if (step.extension === 'tigerBasics') return [{ id: step.skill, kind: '普攻', title: '忒拉拉 · 普攻至第五段', times: 5,

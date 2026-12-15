@@ -114,6 +114,13 @@ export default function MemberCard({
     return [{ id: skill.id, title: skill.title, kind: skill.kind, desc, toTeam, blocked, layers: estimateLayers(desc, memberLayers) }];
   });
 
+  // 定弦与触发动作分列，不能因为治疗或追击叠层就把未付款的星决标成生效。
+  if (settled) for (const grade of mh?.grades ?? []) {
+    const id = `grade:${member.heroId}:${grade.grade}`;
+    const result = applied(id);
+    if (result) buffItems.push({ id, title: grade.name, kind: `定弦 ${grade.grade}`, desc: grade.description, ...result });
+  }
+
   // 灵子：技能特殊效果也算这名角色的增益（职业不符时只吃数值）。
   const soulItem = (() => {
     const soul = member.soul ? soulData?.items[member.soul.id] : null;

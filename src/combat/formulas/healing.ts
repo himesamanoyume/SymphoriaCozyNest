@@ -1,4 +1,5 @@
 import type { DamageComponent, HealComponent, ParsedSkill } from '../../logic/skills';
+import type { SupportStep } from '../optimizer/supportPlan';
 import { resolveHeroFormula, type HeroFormulas } from './hero';
 import evidence from '../../data/hit-windows.json';
 
@@ -52,4 +53,14 @@ export function supportHealCount(skill: string, waitForTick = true, extension?: 
   if (windows[skill]) return windows[skill].frames.length;
   if (skill === '11200212') return 1;
   return waitForTick && (skill === '10800222' || skill === '11200213') ? 1 : 0;
+}
+
+/** 只统计角色动作产生的治疗。种子归拾取，灵子治疗归装备，不能冒充星决或星携。 */
+export function supportHealing(steps: readonly SupportStep[], waitForTick = true) {
+  const counts: Record<string, number> = {};
+  for (const { skill, extension } of steps) {
+    const n = supportHealCount(skill, waitForTick, extension);
+    if (n) counts[skill] = (counts[skill] ?? 0) + n;
+  }
+  return counts;
 }

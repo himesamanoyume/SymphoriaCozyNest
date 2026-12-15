@@ -1,7 +1,6 @@
 import type { HeroData } from '../../logic/loadout';
 import type { PlannedCast } from '../../logic/team';
 import type { SupportPayment } from '../optimizer/supportPlan';
-import type { LayerInput } from '../../logic/layers';
 import type { TeamMods } from '../../logic/damage';
 import type { EffectAmount } from '../../logic/effects';
 import { resolveAmount } from '../../logic/effects';
@@ -88,60 +87,73 @@ export function gradedCasts(plan: PlannedCast[], grade: number): PlannedCast[] {
 interface SupportBonus {
   skill: string;
   grade: number;
+  alternate?: readonly string[];
   attributes?: Record<string, number>;
   mods?: TeamMods;
-  needs?: 'heal' | 'summon' | 'payment';
+  needs?: 'heal' | 'payment';
 }
 
-// 仅处理默认支援计划实际包含的施放。改写既有技能的「提高至」不能作为加算项再次加入。
-const rules: SupportBonus[] = [
+// 只列额外提供的全队或目标效果。改写既有技能的「提高至」不能作为加算项再次加入。
+// 璐璐卡以星鸣召唤智慧之灵、星决勇气之灵降临全中估算，不能由其他召唤或入场替代。
+export const supportGradeRules: readonly SupportBonus[] = [
   { skill: '10100313', grade: 6, attributes: { '52': 1600 } },
   { skill: '10100812', grade: 1, mods: { defenseReduction: 20 } },
-  { skill: '10800213', grade: 6, needs: 'summon', mods: { defenseReduction: 20 } },
+  { skill: '10800213', grade: 6, mods: { defenseReduction: 20 } },
   { skill: '10101412', grade: 2, attributes: { '231': 1500 } },
   { skill: '10101422', grade: 6, mods: { defenseReduction: 4 } },
   { skill: '10200122', grade: 2, attributes: { '53': 1500 } },
-  { skill: '10700213', grade: 6, needs: 'heal', attributes: { '53': 400, '55': 400 } },
-  { skill: '11100113', grade: 6, needs: 'payment' },
+  { skill: '10700213', alternate: ['10700222'], grade: 6, needs: 'heal', attributes: { '53': 400, '55': 400 } },
+  { skill: '11100113', alternate: ['11100101'], grade: 6, needs: 'payment' },
   { skill: '11200113', grade: 6, needs: 'payment', attributes: { '7': 800, '8': 1600 } },
-  { skill: '19900313', grade: 6, needs: 'payment', attributes: { '1001': 500 } },
+  { skill: '19900313', alternate: ['19900301'], grade: 6, needs: 'payment', attributes: { '1001': 500 } },
   { skill: '19900822', grade: 4, mods: { vulnerabilityElement: { 光: 8 } } },
   { skill: '10800322', grade: 2, mods: { vulnerabilityElement: { 雷: 15 } } },
-  { skill: '10700313', grade: 6, attributes: { '127': 1800 } },
-  { skill: '10800212', grade: 1, needs: 'summon', attributes: { '8': 2000 } },
+  { skill: '10700313', alternate: ['10700301'], grade: 6, attributes: { '127': 1800 } },
+  { skill: '10800212', grade: 1, attributes: { '8': 2000 } },
   { skill: '11100113', grade: 4, mods: { vulnerability: 15 } },
   { skill: '11200201', grade: 2, mods: { vulnerabilityElement: { 光: 8 } } },
-  { skill: '11200212', grade: 4, needs: 'heal', attributes: { '127': 1000 } },
+  { skill: '11200212', alternate: ['11200201', '11200213'], grade: 4, needs: 'heal', attributes: { '127': 1000 } },
   { skill: '19900113', grade: 6, mods: { allElement: 15 } },
   { skill: '19900812', grade: 6, attributes: { '1229': 600 } },
 ];
 
-export function supportGrades(hero: HeroData, grade: number, casts: readonly { id?: string }[], facts: LayerInput, payments: SupportPayment[] = []) {
-  const out: (SupportBonus & { source: HeroData['grades'][number] })[] = [];
-  for (const rule of rules) {
-    if (rule.grade > grade || !casts.some(cast => cast.id === rule.skill)) continue;
+export function supportGrades(hero: HeroData, grade: number, casts: readonly PlannedCast[],
+  skillHeals?: Record<string, number>, payments: readonly SupportPayment[] = []) {
+  const out: (SupportBonus & { source: HeroData['grades'][number]; stacks: number })[] = [];
+  for (const rule of supportGradeRules) {
+    if (rule.grade > grade || !rule.skill.startsWith(hero.id)) continue;
     const source = hero.grades.find(g => g.grade === rule.grade);
     if (!source) continue;
-    const paid = payments.filter(p => p.skill === rule.skill || (rule.skill === '11100113' && p.skill === '11100101')
-      || (rule.skill === '19900313' && p.skill === '19900301'));
-    if (rule.needs === 'payment' ? !paid.length : rule.needs && !facts.kit?.[rule.needs]) continue;
-    if (rule.skill === '10100313' && !casts.some(c => c.id === '10100312')) continue;
-    if (rule.skill === '11200201' && !casts.some((c, i) => c.id === rule.skill && casts[i - 1]?.id === '11200212')) continue;
-    const bonus = { ...rule, source };
-    if (rule.skill === '19900313') bonus.attributes = { 1001: Math.min(3, paid.length) * 500 };
-    if (rule.skill === '19900812') bonus.attributes = { 1229: 600 * Math.min(2, casts.filter(c => c.id === rule.skill).length) };
-    if (rule.skill === '11100113' && rule.grade === 6) {
-      // 星决支付两枚只打一击；两次独立追击付费则各打一击，分元素计层。
-      const vulnerabilityElement: Record<string, number> = {};
-      for (const { element } of paid) vulnerabilityElement[element] = Math.min(20, (vulnerabilityElement[element] ?? 0) + 4);
-      bonus.mods = { vulnerabilityElement };
+    const matches = (skill: string) => skill === rule.skill || !!rule.alternate?.includes(skill);
+    let stacks = 1, mods = rule.mods;
+    if (rule.needs === 'payment') {
+      // 追击单列，不在 casts 中。只认本人的实付，每次超限按一击而不是付款枚数计。
+      const paid = payments.filter(p => p.count > 0 && matches(p.skill));
+      if (!paid.length) continue;
+      if (rule.skill === '19900313') stacks = Math.min(3, paid.length);
+      if (rule.skill === '11100113') {
+        const vulnerabilityElement: Record<string, number> = {};
+        for (const { element } of paid) vulnerabilityElement[element] = Math.min(20, (vulnerabilityElement[element] ?? 0) + 4);
+        mods = { vulnerabilityElement };
+        stacks = Math.max(...Object.values(vulnerabilityElement)) / 4;
+      }
+    } else {
+      const selected = casts.filter(c => c.id && matches(c.id));
+      if (!selected.length) continue;
+      if (rule.needs === 'heal') {
+        // 旧预览没有步骤；实轴空表不能再从说明文字补治疗，也不计入其他技能和装备。
+        const heals = skillHeals ? Object.entries(skillHeals).reduce((n, [skill, count]) => n + (matches(skill) ? count : 0), 0)
+          : selected.reduce((n, c) => n + supportHealCount(c.id!), 0);
+        if (!heals) continue;
+        if (rule.skill === '10700213') stacks = Math.min(6, heals);
+      }
+      if (rule.skill === '10100313' && !casts.some((c, i) => c.id === rule.skill && casts.slice(0, i).some(c => c.id === '10100312'))) continue;
+      if (rule.skill === '11200201' && !casts.some((c, i) => c.id === rule.skill && c.kind === '重击' && casts[i - 1]?.id === '11200212')) continue;
+      if (rule.skill === '19900812') stacks = Math.min(2, selected.length);
     }
-    if (rule.skill === '10700213') {
-      // 全中准备假设：星决逐击配对治疗窗，离场星携四次。同一效果最多六层。
-      const count = Math.min(6, casts.reduce((n, c) => n + supportHealCount(c.id ?? ''), 0));
-      bonus.attributes = { '53': 400 * count, '55': 400 * count };
-    }
-    out.push(bonus);
+    const attributes = rule.attributes && stacks > 1
+      ? Object.fromEntries(Object.entries(rule.attributes).map(([id, bp]) => [id, bp * stacks])) : rule.attributes;
+    out.push({ ...rule, source, stacks, attributes, mods });
   }
   return out;
 }

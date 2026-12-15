@@ -31,6 +31,7 @@ import { AXIS_SETS, AXIS_SOULS, compileAxisEffects, type AxisSource } from '../c
 import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
+import { supportHealing } from '../combat/formulas/healing';
 import { echoReport, type EchoReport } from '../combat/engine/echo';
 import { targetStagger, type TargetStagger } from '../combat/engine/targetStagger';
 import { partyPanels } from '../combat/engine/partyPanels';
@@ -45,7 +46,7 @@ import { preparedSkills } from '../combat/rules/preparedSkills';
 import { extendSupport, reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { radianceWindows } from '../combat/optimizer/radiance';
 import { bondWindows, igniteWindows, rubyFollow, windowEffects, windowPlans } from '../combat/optimizer/supportWindows';
-import { actionRoutes, pickupFacts, preparation, replayCasts, type PreparationPolicy } from '../combat/rules/preparation';
+import { actionRoutes, pickupFacts, preparation, replayCasts, replaySupport, type PreparationPolicy } from '../combat/rules/preparation';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackend, type ComputeBackendStatus } from "./computeBackend";
 import {
   appliesTo,
@@ -294,7 +295,7 @@ export function collectTeamContext(
   skillSelections: HeroSkillSelections = {},
   mainLayers: LayerInput = {},
   battle: { broken?: boolean; breakable?: boolean } = {},
-  support?: SupportPlan,
+  originalPlan?: SupportPlan,
   // 仅同一求解任务共享。技能数据和选级在任务内不可变，不跨 Worker 消息复用。
   damageElementCache = new Map<string, Set<string>>(),
   // 仅供批量求解或页面内单次回放，独立的参考回放不读取缓存。
@@ -338,7 +339,8 @@ export function collectTeamContext(
   const opts: BuffParseOptions = { elements: mainElements };
 
   const gear: AxisSource[][] = team.map(() => []);
-  const localPayments = team.map((_, i) => i === mainIndex ? undefined : support?.payments.filter(p => p.member === i));
+  const support = originalPlan && replaySupport(originalPlan, team);
+  const localPayments = team.map((_, i) => i === mainIndex ? undefined : support?.payments.filter(p => p.member === i && p.count > 0));
   const routes = team.map((member, i) => {
     if (i === mainIndex) return { casts: [], layers: { ...mainLayers, ...battle } };
     const skills = heroSkills[member.heroId]?.skills ?? [], levels = skillSelections[member.heroId];
@@ -374,10 +376,13 @@ export function collectTeamContext(
     const chase = extra + plan.filter(c => c.kind === '星携技' && /(?:^|[。\n])发起追击/.test(c.text)).length;
     const { picked, energy, heals } = pickupFacts(steps ?? []);
     const pickupItems = Object.keys(picked);
+    const skillHeals = steps && supportHealing(steps, support.waitForHeal);
     const layers = { ...facts, spentElements, marksSpent: payments.reduce((n, p) => n + p.count, 0),
+      skillHeals, ultimateHeal: skillHeals ? !!skillHeals[`${member.heroId}13`] : facts.ultimateHeal,
       pickups: picked, pickupEnergy: energy, pickupHeals: heals, chase,
       casts: (facts.casts ?? 0) + extra, castsByKind: extra ? { ...facts.castsByKind, 追击: extra } : facts.castsByKind,
-      kit: facts.kit && { ...facts.kit, pickup: !!pickupItems.length, pickupItems, chase } };
+      kit: facts.kit && { ...facts.kit, pickup: !!pickupItems.length, pickupItems, chase,
+        heal: skillHeals ? heals > 0 || Object.keys(skillHeals).length > 0 : facts.kit.heal } };
     const route = { casts: plan, layers };
     if (cache && routeKey) {
       if (cache.routes.size >= 4096) cache.routes.clear();
@@ -387,7 +392,7 @@ export function collectTeamContext(
   });
   const plans = routes.map(r => r.casts);
   const memberLayerInputs = routes.map(r => r.layers);
-  if (support) cache?.casts.set(support, plans);
+  if (originalPlan) cache?.casts.set(originalPlan, plans);
 
   const mergeMods = (m: TeamMods, label: string, detail: string, origin?: EffectOrigin) => {
     for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
@@ -545,7 +550,7 @@ export function collectTeamContext(
       if (m.heroId === '108003' && from('10800301') >= 0) {
         mergeMods({ vulnerabilityElement: { 雷: 18 } }, `${tag} · 米蒂 · 追猎`, '消耗蓄电的满蓄力按三箭全中估算，雷易伤至多3层。',
           { member: mi, sourceId: '10800301', stacks: 3 });
-        if (m.grade >= 4 && casts.slice(from('10800313') + 1).some(c => c.id === '10800301')) {
+        if (m.grade >= 4 && from('10800313') >= 0 && casts.slice(from('10800313') + 1).some(c => c.id === '10800301')) {
           granted('10800313', '星决后蓄力', { 1229: 1500 }, '四定弦：星决后的下一次蓄力重击已施放。');
         }
       }
@@ -563,11 +568,12 @@ export function collectTeamContext(
       }
     }
     if (supportHero && m.grade > 0) {
-      for (const bonus of supportGrades(supportHero, m.grade, plans[mi], memberLayers, localPayments[mi])) {
+      for (const bonus of supportGrades(supportHero, m.grade, plans[mi], memberLayers.skillHeals, localPayments[mi])) {
         const name = `${tag} · ${supportHero.name} · 定弦 ${bonus.grade} ${bonus.source.name}`;
         const detail = bonus.source.description;
-        if (bonus.attributes) bundles.push({ name, attributes: bonus.attributes, white: false, detail });
-        if (bonus.mods) mergeMods(bonus.mods, name, detail, { member: mi, sourceId: bonus.skill });
+        const origin = { member: mi, sourceId: `grade:${m.heroId}:${bonus.grade}`, stacks: bonus.stacks };
+        if (bonus.attributes) bundles.push({ name, ...origin, attributes: bonus.attributes, white: false, detail });
+        if (bonus.mods) mergeMods(bonus.mods, name, detail, origin);
       }
     }
     if (support && supportHero && hs) {

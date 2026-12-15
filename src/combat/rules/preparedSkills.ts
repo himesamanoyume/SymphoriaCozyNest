@@ -30,7 +30,7 @@ interface Context {
 }
 interface Rule {
   /** 被动效果的触发动作与来源技能不同；缺省要求施放来源技能本体。 */
-  trigger?: string;
+  trigger?: string | readonly string[];
   resolve: (ctx: Context) => Pick<Transfer, 'attributes' | 'mods'> & { stacks?: number } | undefined;
 }
 const attributes = (values: Record<string, number>): Rule => ({ resolve: () => ({ attributes: { ...values } }) });
@@ -47,19 +47,20 @@ const rules: Record<string, Rule> = {
   } },
   '10200112': attributes({ 53: 2000 }),
   '10700213': { resolve: ({ paid, scaled }) => paid ? { attributes: scaled() } : undefined },
-  '10700261': { trigger: '10700212', resolve: ({ facts, scaled }) => {
+  '10700261': { trigger: ['10700212', '10700213'], resolve: ({ facts, scaled }) => {
     const stacks = Math.min(4, (facts.pickups?.灵木之种 ?? 0) + (facts.pickups?.蝶生之种 ?? 0));
     return stacks ? { stacks, attributes: scaled(stacks) } : undefined;
   } },
   '10700313': { resolve: ({ percent }) => ({ mods: { vulnerability: percent(/使敌方受到伤害提高([\d.]+)%/) } }) },
   '10800212': { resolve: ({ scaled }) => ({ attributes: scaled() }) },
   '10800213': { resolve: ({ paid, percent }) => paid ? { attributes: { 7: percent(/全队暴击率提高([\d.]+)%/) * 100 } } : undefined },
-  '10800261': { trigger: '10800222', resolve: ({ waitForHeal, scaled }) => waitForHeal ? { attributes: scaled() } : undefined },
+  '10800261': { trigger: '10800222', resolve: ({ facts, waitForHeal, scaled }) =>
+    (facts.skillHeals ? facts.skillHeals['10800222'] : waitForHeal) ? { attributes: scaled() } : undefined },
   '10800313': attributes({ 58: 2000 }),
   '10800361': { trigger: '10800312', ...attributes({ 1001: 1000 }) },
   '10800512': { resolve: ({ paid, grade }) => paid ? { mods: { vulnerability: grade >= 6 ? 20 : 10 } } : undefined },
   '11100112': { resolve: () => ({ mods: { breakDamage: 15 } }) },
-  '11100161': { trigger: '11100121', resolve: ({ facts }) => {
+  '11100161': { trigger: ['11100121', '11100112'], resolve: ({ facts }) => {
     const stacks = Math.min(6, facts.chase ?? 0);
     return stacks ? { stacks, attributes: { 8: 800 * stacks } } : undefined;
   } },
@@ -84,7 +85,8 @@ export function preparedSkills(hero: HeroData, skills: readonly SourceSkill[], l
     if (!id || !preparedSkillIds.has(id) || seen.has(id) || !id.startsWith(hero.id)) continue;
     seen.add(id);
     const rule = rules[id];
-    if (!count(rule.trigger ?? id)) continue;
+    const trigger = rule.trigger ?? id;
+    if (!(typeof trigger === 'string' ? count(trigger) : trigger.some(count))) continue;
     const source = selectedSkillLevel(skill, levels);
     if (!source) continue;
     const detail = casts.find(c => c.id === id)?.text ?? source.description;
