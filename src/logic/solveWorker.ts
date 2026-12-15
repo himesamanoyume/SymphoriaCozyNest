@@ -44,7 +44,9 @@ export function solveTeamInWorker(
   let rejectRun: ((error: Error) => void) | null = null;
 
   const finish = () => {
+    if (settled) return;
     settled = true;
+    rejectRun = null;
     worker.onmessage = null;
     worker.onerror = null;
     worker.onmessageerror = null;
@@ -55,8 +57,14 @@ export function solveTeamInWorker(
     rejectRun = reject;
     worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
       const message = event.data;
+      if (settled) return;
       if (message.type === "progress") {
-        onProgress?.(message.message);
+        try {
+          onProgress?.(message.message);
+        } catch (error) {
+          finish();
+          reject(error);
+        }
       } else if (message.type === "backend") {
         publishComputeBackend(message.status);
       } else if (message.type === "result") {
@@ -87,8 +95,9 @@ export function solveTeamInWorker(
     promise,
     cancel: () => {
       if (settled) return;
+      const reject = rejectRun;
       finish();
-      rejectRun?.(new SolverCancelledError());
+      reject?.(new SolverCancelledError());
     },
   };
 }
