@@ -254,6 +254,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         '逐条区分自身与全队受益；全队效果需要实际施放或实付对应元素，按未过期估算', [`${id}:${level}`, 'addTimedRules', 'prepareSupportGear']);
       if (id === '1900780' || id === '1900740') return record('操作假设',
         '全队盾按来源生命上限估算，离场星携暂按下一位接手时到账，仅在场新获盾触发；继承已有盾不重发', [`${id}:${level}`, 'prepareSupportGear', 'shieldReport']);
+      if (id === '19998215') return record('操作假设', '携带者本人星鸣或重击直击后标记目标架势效率，不写入角色属性或易伤', ['targetStagger']);
       if (criticalRules[id]) return record('操作假设', '暴击按独立概率分支');
       if (batch.effects.levels[`${id}:${level}`] && (AXIS_SOULS.has(id) || AXIS_AFFIXES.has(id) || AXIS_SETS.has(id) || staticSouls[id])) {
         return record('交叉核对', '仅参数槽及原始单位与对应档正文一致；非触发验证', [`${id}:${level}`]);

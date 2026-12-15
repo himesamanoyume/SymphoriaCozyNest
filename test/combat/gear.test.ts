@@ -6,6 +6,11 @@ import { mainSkillProgram } from '../../src/combat/rules/mainSkills';
 import { prepareAxis, type AxisEntry } from '../../src/logic/axis';
 import { data, entries, heroes, read } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';
+import { targetStagger } from '../../src/combat/engine/targetStagger';
+import { supportSets } from '../../src/combat/optimizer/gearSearch';
+import { maxChoice } from '../../src/combat/optimizer/candidates';
+import { planSupports } from '../../src/logic/teamSolve';
+import { computeStats } from '../../src/logic/stats';
 import type { SoulessenceData } from '../../src/logic/soulessence';
 
 const basic = entries(corrected)[2].component;
@@ -19,6 +24,23 @@ function timeline(id: string, rows: AxisEntry[], opening = {}, level = 5) {
 const values = (id: string, rows: AxisEntry[], attr: string, opening = {}, level = 5) =>
   timeline(id, rows, opening, level).rows.map(r => r[0].state.bonuses.reduce((v, b) => v + (b.attributes[attr] ?? 0), 0));
 const normal = row('普攻'), heavy = row('重击'), echo = row('星鸣技'), ult = row('星决技');
+
+it('隙间锐影只在本人星鸣或重击直击后给目标架势效率，不叠个人面板、不靠补弹或追击触发', () => {
+  const set = supportSets(data).find(items => items[0].set?.id === '14')!;
+  const equipment = [null, ...set.map(maxChoice)];
+  const team = ['107001', '199008'].map(heroId => ({ heroId, grade: 0, level: 100, pet: null, equipment }));
+  const hero = data.heroes.find(h => h.id === team[0].heroId)!;
+  const stats = computeStats(data, hero, { ...team[0], favorability: 1 }, [], null, [], { eventAxis: true });
+  expect(stats.axisSources.some(s => s.id === '19998215')).toBe(false);
+  const input = { data, mainIndex: 0, petMap: {} };
+  const plans = planSupports([], 0, heroes, {})(team);
+  const before = plans.find(p => !p.steps?.some(s => s.extension))!;
+  const follow = plans.find(p => p.steps?.some(s => s.extension === 'mapleFollow'))!;
+  expect(targetStagger(input, team, before, { rows: [normal] })).toEqual([]);
+  expect(targetStagger(input, team, before, { rows: [normal, heavy, echo] })).toMatchObject([{ member: 0, rows: [2], percent: 35 }]);
+  expect(targetStagger(input, team, follow, { rows: [normal] })).toMatchObject([{ member: 1, rows: [0], percent: 35 }]);
+  expect(targetStagger(input, team, follow, { rows: [echo] }, false)).toEqual([]);
+});
 
 it('全星级动态规则可执行且引用的数值存在', () => {
   const souls: SoulessenceData = read('soulessence');

@@ -19,6 +19,7 @@ import type { LayerInput } from "./layers";
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 import { valuesFor } from '../combat/rules/values';
 import { staticSouls, criticalRules } from '../combat/rules/gear';
+import { equippedItem } from '../combat/rules/equipment';
 import type { PreparedGear } from '../combat/rules/supportGear';
 
 export interface EquipChoice {
@@ -271,7 +272,7 @@ export function computeStats(
   for (let i = 0; i < 5; i++) {
     const choice = sel.equipment?.[i];
     if (!choice?.id) continue;
-    const equip = data.equipment.find((e) => e.id === choice.id && e.slot === i + 1);
+    const equip = equippedItem(data, choice.id, i + 1);
     if (!equip) continue;
 
     const star = clamp(choice.star, 0, equip.maxStar);
@@ -300,7 +301,7 @@ export function computeStats(
       if (ref.star > star) continue;
       const list = idx.get(ref.id);
       const entry = list?.find((e) => e.level === ref.level);
-      if (entry) perEquip.set(ref.id, entry);
+      if (entry && entry.level > (perEquip.get(ref.id)?.level ?? 0)) perEquip.set(ref.id, entry);
     }
     for (const entry of perEquip.values()) {
       affixLevels[entry.id] = (affixLevels[entry.id] || 0) + entry.level;

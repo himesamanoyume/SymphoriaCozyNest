@@ -29,6 +29,7 @@ import { DamageBatcher, expectedDamageCpu, type DamageBatchReport, type DamageRe
 import { timelineCache } from '../combat/engine/timeline';
 import { compileAxisEffects, type AxisSource } from '../combat/rules/axisEffects';
 import { permanentTeamSoul } from '../combat/rules/gear';
+import { equippedSets } from '../combat/rules/equipment';
 import { prepareSupportGear, supportGearIds, type PreparedGear } from '../combat/rules/supportGear';
 import { axisFacts, mainLedger, withReceipts } from '../combat/engine/axisFacts';
 import { energyReport, type EnergyReport } from '../combat/engine/energy';
@@ -205,31 +206,6 @@ export function parseTeamMods(text: string, opts?: BuffParseOptions, layers?: La
   }
   modCache.set(cacheKey, mods);
   return mods;
-}
-
-/** 装备按 id 建索引：求解时会被查几百万次 */
-const equipIndexCache = new WeakMap<LoadoutData, Map<string, Equipment>>();
-function equipIndex(data: LoadoutData): Map<string, Equipment> {
-  let idx = equipIndexCache.get(data);
-  if (!idx) {
-    idx = new Map();
-    for (const e of data.equipment) idx.set(e.id, e);
-    equipIndexCache.set(data, idx);
-  }
-  return idx;
-}
-
-function equippedSets(data: LoadoutData, member: TeamMemberState) {
-  const sets = new Map<string, { set: NonNullable<Equipment['set']>; count: number }>();
-  for (const [index, choice] of member.equipment.entries()) {
-    if (!choice) continue;
-    const eq = equipIndex(data).get(choice.id);
-    if (!eq?.set || eq.slot !== index + 1) continue;
-    const cur = sets.get(eq.set.id);
-    if (cur) cur.count += 1;
-    else sets.set(eq.set.id, { set: eq.set, count: 1 });
-  }
-  return sets.values();
 }
 
 function supportSetSource(member: number, name: string, effect: NonNullable<Equipment['set']>['effects'][number]): AxisSource {

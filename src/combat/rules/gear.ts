@@ -119,7 +119,7 @@ const timed: Record<string, TimedBonus[]> = {
   '19998203': [{ on: { kind: 'enter' }, attribute: '1229', seconds: 30 }, { on: { kind: 'hit', damageType: 'overload' }, attribute: '29', slot: 1, seconds: 15 }],
   '19998207': [{ on: { kind: 'enter' }, attribute: '1001', seconds: 30 }, { on: { kind: 'brokenHit' }, attribute: '1001', slot: 1, seconds: 15 }],
   '19998213': [{ on: [cast('普攻'), cast('重击')], recipient: 'party', attribute: '21', seconds: 30, max: 6 }],
-  '19998215': [{ on: [hit('星鸣技'), hit('重击')], attribute: '222', seconds: 30 }],
+  // 隙间锐影由 targetStagger 记在敌方，不能写进携带者的 222 面板。
   '19998221': [{ on: { kind: 'heal', target: 'main' }, recipient: 'healed', attribute: '1001', seconds: 30 }],
   '19998225': [{ ...castBonus('星鸣技', '105', 30), recipient: 'party' }],
 };

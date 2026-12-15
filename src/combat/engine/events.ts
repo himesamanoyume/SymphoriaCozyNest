@@ -142,8 +142,10 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
       if (active.length !== list.length) { states.set(id, active); revision++; }
     }
   }
+  // 仅主动接入轴时钟时继承当前时刻。单条独立事件携带时间，不证明下一条也在该时刻。
+  let clocked = false;
   function dispatch(input: Event) {
-    const queue = [input.time === undefined && lastTime !== undefined ? { ...input, time: lastTime } : input];
+    const queue = [clocked && input.time === undefined ? { ...input, time: lastTime } : input];
     for (let i = 0; i < queue.length; i++) {
       if (i >= 256) throw Error(`派生事件循环：${input.actor}/${input.kind}`);
       const event = queue[i];
@@ -197,5 +199,5 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
     }
     return queue;
   }
-  return { advance, dispatch, stacks, test, uncertain, get revision() { return revision; } };
+  return { advance(time: number) { advance(time); clocked = true; }, dispatch, stacks, test, uncertain, get revision() { return revision; } };
 }

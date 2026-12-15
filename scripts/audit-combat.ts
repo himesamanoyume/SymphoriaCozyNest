@@ -21,6 +21,7 @@ import { petExtraEffects, petSkillEffects } from '../src/logic/petEffects';
 import { techniqueFactorIds } from '../src/combat/rules/petFactors';
 import { criticalRules, permanentTeamSoul, staticSouls } from '../src/combat/rules/gear';
 import { supportGearIds } from '../src/combat/rules/supportGear';
+import { targetSet } from '../src/combat/rules/equipment';
 import { petOpeningIds } from '../src/combat/rules/petOpening';
 import { techniqueParts } from '../src/combat/rules/petHits';
 import { petProgram, petPrograms } from '../src/combat/rules/petProgram';
@@ -158,8 +159,10 @@ console.log('数据版本', read('meta'), bundle.formulas?.source);
 console.log({ levels, references, mismatch: review.length, marks, fallback, unresolvedElements: bundle.formulas?.issues.length });
 console.log(`治疗条款 ${heals} 条，客户端同级公式与帧窗交叉核对 ${linkedHeals} 条，其他倍率按正文估算，非实际受疗次数`);
 console.log('命中次数依据（按等级和段计，contacts 与 ratio 属估算）', hitEvidence);
-report('条件词条进入事件引擎', new Set(affixes.filter(e => e.conditional).map(e => e.id)), id => AXIS_AFFIXES.has(id));
-report('四件套进入事件引擎', new Set([...sets.values()].filter(e => e.pieces === 4).map(e => e.id)), id => AXIS_SETS.has(id));
+report('条件词条结算路径（事件、暴击分支或固定分类增伤）', new Set(affixes.filter(e => e.conditional).map(e => e.id)),
+  id => AXIS_AFFIXES.has(id) || !!criticalRules[id] || id === '1014' || id === '1015');
+report('四件套结算路径（事件、暴击分支或目标架势）', new Set([...sets.values()].filter(e => e.pieces === 4).map(e => e.id)),
+  id => AXIS_SETS.has(id) || !!criticalRules[id] || id === targetSet);
 const soulIds = new Set(Object.values(souls.items).flatMap(item => item.skill ? [item.skill.id] : []));
 report('主控灵子动态规则', soulIds, id => AXIS_SOULS.has(id));
 console.log('静态灵子', [...soulIds].filter(id => staticSouls[id]).length);
@@ -179,7 +182,7 @@ for (const id of supportGearIds) if (!partyGear.has(id)) problems.push(`支援�
 for (const id of AXIS_SOULS) if (!soulIds.has(id)) problems.push(`动态规则缺少灵子来源 ${id}`);
 for (const id of AXIS_SETS) if (!sets.has(id)) problems.push(`动态规则缺少套装来源 ${id}`);
 for (const id of AXIS_AFFIXES) if (!equipmentIds.has(id)) problems.push(`动态规则缺少词条来源 ${id}`);
-for (const e of sets.values()) if (e.pieces === 4 && !AXIS_SETS.has(e.id) && !criticalRules[e.id]) problems.push(`未分类四件套 ${e.id}`);
+for (const e of sets.values()) if (e.pieces === 4 && e.id !== targetSet && !AXIS_SETS.has(e.id) && !criticalRules[e.id]) problems.push(`未分类四件套 ${e.id}`);
 for (const e of affixes) if (e.conditional && !AXIS_AFFIXES.has(e.id) && !criticalRules[e.id] && !['1014', '1015'].includes(e.id)) {
   problems.push(`未分类条件词条 ${e.id}:${e.level}`);
 }
