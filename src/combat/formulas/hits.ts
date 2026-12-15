@@ -47,6 +47,7 @@ export function arrowHits(text: DamageComponent, children: DamageComponent[], in
   if (Math.abs(total - text.ratio) <= 0.501) return { block, counts };
 }
 
+// 每组依次为元素、接触数、可选子动作、可选正文段号。一个子动作可能含多个独立施放形态。
 const tracks: Record<string, { owner: string; sequence: number[][]; levels: number }> = evidence.contacts;
 /** 原生轨道的接触窗口不等于一定命中；只在整套接触倍率吻合时按全部命中估算。 */
 export function contactHits(skill: ParsedSkill, text: DamageComponent, children: DamageComponent[], indexes: number[]) {
@@ -58,7 +59,7 @@ export function contactHits(skill: ParsedSkill, text: DamageComponent, children:
   const counts = track.sequence.map(([, count]) => count);
   const total = block.reduce((sum, index, i) => sum + counts[i] * children[index].ratio, 0);
   if (Math.abs(total - text.ratio) > 0.501) return;
-  return { block, counts, groupedByOwner: track.sequence.every(part => part.length === 3) };
+  return { block, counts, groupedByOwner: track.sequence.every(part => part.length >= 3), stages: track.sequence.map(part => part[3]) };
 }
 
 /** 窗口只作次数证据。必须完整覆盖同一种动作的候选且与本级正文吻合，拒绝随意拼接不同形态。 */

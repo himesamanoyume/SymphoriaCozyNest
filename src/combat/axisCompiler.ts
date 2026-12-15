@@ -50,6 +50,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
         || d.nativeElementId === 199003152 || d.nativeElementId === 199003424 || d.nativeElementId === 199001075
         || (heroId === '101008' && d.nativeLabel?.includes('引爆'))
         || [108001257, 108001258, 108001265, 108001266, 108001263].includes(d.nativeElementId ?? 0)
+        || d.nativeElementId === 109002349 || d.nativeElementId === 109002351
         || (d.nativeSkillId === '10900241' && d.nativeElementId !== 109002096)
         || d.nativeSkillId === '10700310' || d.nativeSkillId === '11200141' || d.nativeSkillId === '11200110'));
       // 并列轨道即使排在本体前，也不能占掉本体的施放起点、星决开销或下一次强化。

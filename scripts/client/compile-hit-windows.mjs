@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { compilePetWindows } from './pet-windows.mjs';
 import { rubyWindows } from './ruby-windows.mjs';
+import { summerWindows } from './summer-windows.mjs';
 import { compileConditionalRecovery, compilePassiveHeals, compilePetRecovery, compileSelfRecovery } from './pet-recovery.mjs';
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const wiki = read('data-wiki/hero-damage.json');
@@ -204,6 +205,13 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
       }
     }
     if (basicChains[skill]) basicTrack(skill, level, entry.groups, basicChains[skill]);
+    if (skill === '10900201') {
+      const text = descriptions['109002'].skills.find(s => s.id === skill).levels.find(l => l.level === Number(level))?.description;
+      const sequence = summerWindows(entry.groups, level, local, g => formFrames(skill, level, g), text);
+      const track = contacts[`${skill}:0`] ??= { owner: skill, sequence, levels: 0 };
+      if (JSON.stringify(track.sequence) !== JSON.stringify(sequence)) throw Error(`夏儿普攻形态跨级冲突 Lv${level}`);
+      track.levels |= 1 << Number(level);
+    }
     if (skill === '10300201') {
       const sequence = rubyWindows(entry.groups, level, local, g => formFrames(skill, level, g));
       const text = rubyText.levels.find(l => l.level === Number(level))?.description;

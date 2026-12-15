@@ -16,7 +16,8 @@ interface SupportCast {
   /** 有限准备路径上的附加动作，不改变原技能 ID 和施放次数。 */
   extension?: 'mapleFollow' | 'charged' | 'waterCharge' | 'waterFinal' | 'fireworkChain' | 'reload' | 'electricCharge' | 'basicChain' | 'enhanceEcho' | 'thorns' | 'lightHeavy'
     | 'heavyII' | 'heavyIII' | 'radiantFourth' | 'radiantFifth' | 'travelerFourth' | 'travelerFifth' | 'travelerHeavy'
-    | 'bondBasics' | 'specialHeavy' | 'bondedHeavy' | 'rubyBurst' | 'balanceChain' | 'tigerBasics' | 'igniteHeavy';
+    | 'bondBasics' | 'specialHeavy' | 'bondedHeavy' | 'rubyBurst' | 'balanceChain' | 'tigerBasics' | 'igniteHeavy'
+    | 'summerFinish' | 'summerSpear';
   /** 一轮连续施放的起止段（含末段），不代表单次动作的命中数。 */
   burst?: { first: number; last: number };
 }

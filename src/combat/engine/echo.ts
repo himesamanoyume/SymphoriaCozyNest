@@ -76,6 +76,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
   const fullHit = (member: number, row: number) => change(member, row, '姬瑟贝露满蓄命中', 3);
   const charged = (member: number, row: number) => change(member, row, '诺诺四定弦第三段蓄力', 1);
   const heavy = (member: number, row: number) => change(member, row, '芃芃派生重击命中（每次施放暂计一次）', 1);
+  const spear = (member: number, row: number) => change(member, row, '夏儿四定弦重击第二型', 1, 10);
   for (const step of plan?.steps ?? []) {
     const { member, skill, extension } = step;
     if (!step.chase && skill === `${team[member].heroId}12`) cast(member, 0, extension === 'mapleFollow');
@@ -85,6 +86,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     if (skill === '11200101' && isDerivedHeavy(step)) fullHit(member, 0);
     if (extension === 'charged' && team[member].grade >= 4) charged(member, 0);
     if (extension === 'enhanceEcho') heavy(member, 0);
+    if (extension === 'summerSpear' && team[member].grade >= 4) spear(member, 0);
   }
   const sequence = castSequence(ledger.rows.map(r => r.component));
   const { heroId, grade } = team[main];
@@ -99,7 +101,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     if (start && heroId === '109001' && actionOf(d) === '星决技') refresh(main, row);
     if (start && heroId === '199003' && grade >= 4 && entry.signal?.kind === 'fullCharge') charged(main, row);
     if (start && d.block === '10100701:2' && d.hits) heavy(main, row);
-    if (start && d.block === '10900201:3' && grade >= 4) change(main, row, '夏儿四定弦重击第二型', 1, 10);
+    if (start && d.block === '10900201:3' && grade >= 4) spear(main, row);
     if (heroId === '112001' && jessieFullHit(d)) fullHit(main, row);
   }
   return { skills, changes };

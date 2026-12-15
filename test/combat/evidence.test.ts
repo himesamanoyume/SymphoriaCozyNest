@@ -42,6 +42,8 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('grade:101008:6')?.links).toContain('10100843');
   expect(find('skill:10800101:12', '至多五段')?.links).toContain('108001120');
   expect(find('skill:10800101:1', '第五段攻击命中')?.links).toContain('igniteWindows');
+  expect(find('skill:10900201:12', '至多六段')?.links).toContain('summerWindows');
+  expect(find('skill:10900201:12', '投枪伤害提高')?.reason).toContain('不独立授权');
   expect(find('grade:108002:4', '第三段蓄力')?.links).toContain('actionRoutes:waterFinal');
   expect(find('grade:108002:4', '额外恢复')?.status).toBe('待确认');
   expect(find('grade:199008:1', '继承')?.links).toContain('199008403');

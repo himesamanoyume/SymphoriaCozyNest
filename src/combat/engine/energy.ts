@@ -83,6 +83,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     // 先付本次施放费用，再处理本体和可选操作。自己回能不能抵扣其他成员的星决。
     if (skill === '10101412' && actor.grade >= 2) party(0, skill, 2, '召唤木棺触发二定弦冲击');
     if (step.extension === 'enhanceEcho') party(0, skill, 2, '芃芃派生重击');
+    if (step.extension === 'summerSpear' && actor.grade >= 4) a.record(0, skill, 3, '重击第二型');
     if (step.extension === 'electricCharge' && actor.grade >= 1) a.record(0, skill, 6, '蓄电满蓄力三箭全中估算');
     if (skill === '10700312') a.record(0, skill, 5, '星鸣全中估算');
     if (skill === '10700301' && step.extension === 'heavyII') a.record(0, skill, 3, '星鸣后派生重击第二型');

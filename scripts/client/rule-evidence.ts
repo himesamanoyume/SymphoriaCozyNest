@@ -102,6 +102,18 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['10700312', '10700321', '11200112', '11200113', '11200121'].includes(id) && /派生(?:特殊)?重击第[二三]型/.test(clause)) {
         return record('操作假设', '主控和支援共享派生窗口；支援只在入场、星鸣或星决对应动作后接一次，满蓄实付与星决分账', ['heavyRoutes', 'derivedHeavy']);
       }
+      if (id === '10900201' && /至多六段多段攻击|普攻第六段|命中敌方后，可获得1枚水印记/.test(clause)) {
+        return record('操作假设', '按普攻2与2.5独立施放、形态1而非66播放器估算六段23击；末段按获得勇毅和1水估算，段序与到账时点未实测', [...links, 'summerWindows', 'courage', '10900205', '852']);
+      }
+      if (['10900201', '10900221'].includes(id) && clause.includes('可直接施放普攻第五段')) {
+        return record('操作假设', '仅在入场或投枪结束后可直接接第五段；支援只排一轮入场接普五、普六，不循环', ['courage', 'actionRoutes:summerFinish']);
+      }
+      if (id === '10900201' && clause.includes('投枪伤害提高')) {
+        return record('操作假设', '须星鸣或星决后按8秒内、施放时至少两水或两光估算；普六只给勇毅，不独立授权强化倍率', ['compileCourage', '109002377', '109002439']);
+      }
+      if (['10900212', '10900213'].includes(id) && clause.includes('自身获得「勇毅」效果')) {
+        return record('操作假设', '只由本体开启投枪与持印强化窗口，勇毅重复获得只刷新，不增加次数', ['courage']);
+      }
       if (id === '10800101' && clause.includes('至多五段多段攻击')) {
         return record('操作假设', '形态0八组接触与第五段末组标签共25击，分五次施放；逐级合计吻合，未断言实际全中', [...links, 'basicTrack', '108001120']);
       }

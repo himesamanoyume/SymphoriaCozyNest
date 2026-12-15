@@ -684,7 +684,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     const contact = contactHits(parsed, text, children, available);
     if (contact) {
       contact.block.forEach((index, i) => {
-        if (contact.groupedByOwner) children[index].castGroup = children[index].nativeSkillId;
+        if (contact.stages[i]) {
+          children[index].basicStage = contact.stages[i];
+          children[index].castGroup = `${text.key}:stage:${contact.stages[i]}`;
+        } else if (contact.groupedByOwner) children[index].castGroup = children[index].nativeSkillId;
         children[index].hits = contact.counts[i];
         children[index].hitEvidence = 'contacts';
         used.add(index);
@@ -879,12 +882,13 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
       if (phase >= 0) d.sourceText += ' · 第四段按连续按键至收尾估算，长按转派生时只录入已完成的攻击组。';
     }
   }
-  if (parsed.id === '10800101') {
-    const counts = new Map<string, number>();
-    for (const d of out) if (d.block === '10800101:0') {
-      const owner = d.nativeSkillId!, group = (counts.get(owner) ?? 0) + 1;
-      counts.set(owner, group);
-      d.name = `普攻 第${cn(Number(owner.slice(-2)))}段 · 第${group}组（${d.hits}击）`;
+  if (parsed.id === '10800101' || parsed.id === '10900201') {
+    const counts = new Map<number, number>();
+    for (const d of out) if (d.block === `${parsed.id}:0`) {
+      const stage = d.basicStage ?? Number(d.nativeSkillId!.slice(-2)), group = (counts.get(stage) ?? 0) + 1;
+      counts.set(stage, group);
+      d.name = `普攻 第${cn(stage)}段 · 第${group}组（${d.hits}击）`;
+      if (d.basicStage) d.sourceText += ' · 按普攻2和2.5的独立轨道依次施放估算六段，未实测段序。';
       d.label = `${d.name} · ${d.ratio}% ×${d.hits}`;
       if (d.nativeElementId === 108001120) {
         d.hitEvidence = 'label';

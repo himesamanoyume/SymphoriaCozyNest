@@ -125,15 +125,37 @@ const bond: RuleFactory = (grade, casts) => {
   };
 };
 
-const courage: RuleFactory = (_, casts) => {
+const courage: RuleFactory = (_, casts, entries) => {
   const license = permission();
-  let enhanced = false;
+  // 勇毅允许投枪，但普六单独获得的勇毅不证明刚施放过星鸣或星决。
+  let enhanced = false, skillWindow = false, next = 1, valid = -1;
+  const written = new Set<number>();
+  for (const [i, e] of entries.entries()) if (e.component.basicStage === 6 && e.produce.水) written.add(casts[i].cast);
   return {
     before(action, inventory) {
       const d = action.row.component, kind = actionOf(d), step = casts[action.parent];
       if (d.mark || d.markParent || d.secondary || step.summon) return;
+      if (d.basicStage) {
+        const stage = d.basicStage;
+        if (step.start && (stage === 1 || stage === next)) {
+          valid = step.cast;
+          next = stage === 6 ? 1 : stage + 1;
+        }
+        if (valid !== step.cast) {
+          action.blocked = stage === 5 ? '需要紧接普攻第四段、入场或完成投枪' : `夏儿普攻缺少第${stage - 1}段前置`;
+          return;
+        }
+        if (stage === 6 && step.start) {
+          license.gain();
+          action.signal = { kind: 'courage', afterHit: 0 };
+          if (!written.has(step.cast)) addMark(action, '水', 1);
+          action.note = `按普攻2.5为第三段、末轮九击为第六段估算，获得勇毅；${written.has(step.cast) ? '产水沿用手填值' : '命中产水一次'}，段序待实测。`;
+        }
+        return;
+      }
       if (step.start && (kind === '星鸣技' || kind === '星决技')) {
         license.gain();
+        skillWindow = true;
         action.signal = { kind: 'courage', afterHit: 0 };
         action.note = '获得勇毅；可施放一次重击第二型。';
       }
@@ -144,11 +166,13 @@ const courage: RuleFactory = (_, casts) => {
       if ((d.block ?? d.key) === '10900201:3') {
         if (!license.spend(step)) { action.blocked = '未确认勇毅来源，或已用于此前的投枪'; return; }
         if (step.start) {
-          enhanced = (inventory['水'] ?? 0) >= 2 || (inventory['光'] ?? 0) >= 2;
+          next = 1;
+          enhanced = skillWindow && ((inventory['水'] ?? 0) >= 2 || (inventory['光'] ?? 0) >= 2);
           action.note = `消耗勇毅，按8秒内施放${enhanced ? '强化' : '基础'}投枪估算。`;
         }
+        if (d.nativeElementId === 109002377) next = 5;
         if (enhanced && d.chargedVariant) action.row = { ...action.row, component: d.chargedVariant };
-      }
+      } else if (step.start) next = kind === '星携技' ? 5 : 1;
     },
   };
 };

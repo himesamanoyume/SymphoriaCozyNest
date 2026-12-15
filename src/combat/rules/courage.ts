@@ -5,6 +5,10 @@ import { observedHits } from '../formulas/hits';
 /** 同一投枪的 hit3 有并列元素。1007/1008 检查同一状态的正反条件，不能把两条引爆相加。
  * 109002439 与普通 377 的差逐级等于正文的持印增量；状态 438 与实战时间窗口的对应仍是估算。 */
 export function compileCourage(skill: ParsedSkill, damage: DamageComponent[], formulas: HeroFormulas, grade: number) {
+  const basics = damage.filter(d => d.block === '10900201:0');
+  if (basics.length !== 14 || basics.some(d => !d.basicStage) || basics[13].nativeElementId !== 109002326) {
+    throw Error(`夏儿普攻轨道缺失 Lv${skill.level}`);
+  }
   const base = damage.find(d => d.nativeElementId === 109002377 && d.block === '10900201:3');
   if (!base) throw Error(`夏儿投枪基础轨道缺失 Lv${skill.level}`);
   const skillId = '10900241', level = skill.level;

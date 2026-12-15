@@ -113,6 +113,14 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
   }
   if (echoes.length !== 1) return routes;
   if (skill === '10700312' || skill === '11200112') return heavyRoutes(base, skill.slice(0, 6), grade, basic);
+  if (skill === '10900212' && ult.cast?.skill === '10900213' && prefix[0]?.cast?.skill === '10900221'
+    && basic.includes('普攻第六段使自身获得「勇毅」效果') && basic.includes('命中敌方后，可获得1枚水印记')) {
+    // 仅一轮入场直接普五、普六，最多接一次重击。不假定可无限循环普五或等满四定弦冷却。
+    const finish: SupportAction = { cast: { member, skill: '10900201', extension: 'summerFinish' }, gains: { 水: 1 } };
+    const spear: SupportAction = { cast: { member, skill: '10900201', extension: 'summerSpear' }, gains: {} };
+    routes.push([...prefix, finish, before, ult, ...tail], [...prefix, before, ult, spear, ...tail],
+      [...prefix, finish, before, ult, spear, ...tail]);
+  }
   if (skill === '10100812' && ult.cast?.skill === '10100813' && basic.includes('至多四段的强化重击')) {
     // 只排星决后的一个完整窗口。四段各一次施放，不按交错的十二组地光伤害重复计数。
     routes.push([...prefix, before, ult, { cast: { member, skill: '10100801', extension: 'balanceChain' }, gains: {} }, ...tail]);
@@ -211,6 +219,10 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
       text: '四定弦星决后直接施放三段蓄力，第五段命中获得1枚水印记，赋予流水之灵。', produces: { 水: 1 } }];
     if (step.extension === 'fireworkChain') return [{ id: step.skill, kind: '重击', title: '鸢回影 · 两段重击', times: 2,
       text: '星鸣后蓄力重击两段，命中引爆焰火，第二段获得1枚火印记。', produces: { 火: 1 } }];
+    if (step.extension === 'summerFinish') return [{ id: step.skill, kind: '普攻', title: '夏儿 · 普攻第五、六段', times: 2,
+      text: '入场后直接接普攻第五段，第六段命中获得1枚水印记。', produces: { 水: 1 } }];
+    if (step.extension === 'summerSpear') return [{ id: step.skill, kind: '重击', title: '夏儿 · 重击第二型', times: 1,
+      text: '星决后消耗勇毅，满蓄力投枪，不消耗印记。', produces: {} }];
     if (step.extension === 'balanceChain') return [{ id: step.skill, kind: '重击', title: '佩佩 · 强化重击', times: 4,
       text: '星决后获得阴阳聚气，长按至闪光后松开，连续施放四段强化重击。', produces: {} }];
     if (step.burst) return [{ id: step.skill, kind: '普攻', title: '灵感的火花 · 强化普攻',
@@ -296,6 +308,8 @@ export function preparationNotes(plan: SupportPlan): string[] {
       const spend = step.paid.length ? `消耗${step.paid[0].count}枚风印记` : '不消耗印记';
       notes.push(`涂山小玉${source}后接${step.extension === 'bondedHeavy' ? '强化' : ''}特殊重击，${spend}${step.later.风 ? '，六定弦返还1枚风印记' : ''}。`);
     }
+    if (step.extension === 'summerFinish') notes.push(`夏儿入场后立即接普攻第五、六段，按普攻2.5独立成段、末段全中估算，${step.gained.水 ? '获得1枚水印记' : '水印记已满'}；段序待实测。`);
+    if (step.extension === 'summerSpear') notes.push('夏儿星决后8秒内满蓄力，消耗勇毅施放一次投枪，不消耗印记。');
     if (step.extension === 'balanceChain') notes.push('佩佩星决后趁阴阳聚气长按至闪光后松开，接一轮四段强化重击；持印不扣费，摧锋按四次施放估算。');
     if (step.extension === 'reload') notes.push('红宝石入场后、星鸣前重击补充弹药，只按首次产火估算。');
     if (step.burst) {
