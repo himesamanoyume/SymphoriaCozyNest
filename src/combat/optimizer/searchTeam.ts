@@ -241,7 +241,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     let build = suggested.get(key);
     if (!build) {
       build = recommendPetBuild(input.petBuildData, profile, petMap[id], component,
-        { elements: elementsFromTags(heroSkills[hero.id]?.tags), isPartner }, undefined, false, weights);
+        { elements: elementsFromTags(heroSkills[hero.id]?.tags), isPartner }, undefined, false, weights, input.preparation?.petFacts?.[id]);
       suggested.set(key, build);
     }
     return build;
@@ -362,7 +362,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const main = axis && support ? mainFor(axis, support) : undefined;
     const facts = main?.facts ?? mainLayers;
     const collect = () => collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData,
-      input.skillSelections, facts, battleState, support, damageElements, full ? undefined : cache);
+      input.skillSelections, facts, battleState, support, damageElements, full ? undefined : cache, input.preparation?.petFacts);
     if (!support || full) return { main, facts, ctx: collect() };
     const left = supportSource(t[slots[0]], slots[0]), right = supportSource(t[slots[1]], slots[1]);
     const key = `${refId(m.petBuild)}:${refId(m.soul)}|${left.key}|${right.key}`;
@@ -655,9 +655,14 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
         const trial = withPet(id);
         trials.push(trial);
         const build = trial[mi].petBuild;
-        if (!axis || !build?.shiny || !input.petBuildData || !petMap[id] || !petTechniqueDamage(petMap[id]).length) continue;
-        const contact = factorVariants(input.petBuildData, id, build).find(b => b.shinyFactor === '533817');
-        if (contact) trials.push(trial.map((m, i) => i === mi ? { ...m, petBuild: contact } : m));
+        if (!axis || !build?.shiny || !input.petBuildData || !petMap[id]) continue;
+        const facts = input.preparation?.petFacts?.[id];
+        const contact = petTechniqueDamage(petMap[id], facts).length > 0;
+        if (!contact && !facts?.randomDebuff) continue;
+        for (const variant of factorVariants(input.petBuildData, id, build)) {
+          if (!(contact && variant.shinyFactor === '533817') && !(facts?.randomDebuff && variant.shinyFactor === '533802')) continue;
+          trials.push(trial.map((m, i) => i === mi ? { ...m, petBuild: variant } : m));
+        }
       }
       const results = await evalMany(trials);
       let best = 0;
@@ -787,7 +792,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       await improve(factorVariants(builds, pet, team[i].petBuild!));
     }
     if (builds) {
-      const transfers = contactTransfers(builds, petMap, team);
+      const transfers = contactTransfers(builds, petMap, team, input.preparation?.petFacts);
       if (transfers.length) {
         const trials = [[...team], ...transfers];
         const results = await evalMany(trials);

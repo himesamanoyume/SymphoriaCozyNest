@@ -130,6 +130,7 @@ export default function Builds() {
   const [savedAxis] = useState<AxisShare | null>(() => readAxisShare());
   const [axis, setAxis] = useState<AxisSegmentState[]>(() => savedAxis?.segments ?? []);
   const [axisGroups, setAxisGroups] = useState<AxisGroup[]>(() => savedAxis?.groups ?? []);
+  const [petFacts, setPetFacts] = useState<AxisShare['petFacts']>(() => savedAxis?.petFacts);
   const [axisReady, setAxisReady] = useState(false);
   const [battleStates, setBattleStates] = useState<BattleState>({});
   const [axisIoOpen, setAxisIoOpen] = useState(false);
@@ -174,6 +175,7 @@ export default function Builds() {
         if (savedAxis && restored !== savedAxis.heroId) {
           setAxis([]);
           setAxisGroups([]);
+          setPetFacts(undefined);
         }
         setAxisReady(true);
         const def = e.find((x) => x.name === "迅狼") ?? e[0];
@@ -189,11 +191,11 @@ export default function Builds() {
       version: 1,
       heroId: savedHeroId,
       heroName: skillsMap?.[savedHeroId]?.name,
-      skillLevels: skillSelections[savedHeroId],
+      skillLevels: skillSelections[savedHeroId], petFacts,
       segments: axis,
       groups: axisGroups,
     });
-  }, [axis, axisGroups, axisReady, savedHeroId, skillSelections, skillsMap]);
+  }, [axis, axisGroups, axisReady, savedHeroId, skillSelections, skillsMap, petFacts]);
 
   const petOptions = useMemo(() => {
     if (!petMap) return [];
@@ -255,9 +257,9 @@ export default function Builds() {
 
   const evaluateTeam = useMemo(() => {
     if (!data || !hero || !petMap || !skillsMap) return null;
-    return teamReplay({ data, hero, petMap, heroSkills: skillsMap, mainIndex: active, axis: axisEntries,
+    return teamReplay({ data, hero, petMap, heroSkills: skillsMap, mainIndex: active, axis: axisEntries, preparation: { petFacts },
       petBuildData: petBuildData ?? undefined, soulData: soulData ?? undefined, skillSelections, battle, targetFor: axisTarget }, 'page');
-  }, [data, hero, petMap, skillsMap, axisEntries, active, petBuildData, skillSelections, soulData, battle, axisTarget]);
+  }, [data, hero, petMap, skillsMap, axisEntries, active, petBuildData, skillSelections, soulData, battle, axisTarget, petFacts]);
   const evaluation = useMemo(() => team && evaluateTeam?.(team), [team, evaluateTeam]);
   // Worker 的进度、弹层和导出框也会触发渲染。只有队伍或结算条件改变时才重选三次撤宠分支。
   const petDamageDeltas = useMemo(() => {
@@ -280,7 +282,7 @@ export default function Builds() {
     [data, team, soulData, skillsMap]
   );
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce, e.delayMs]));
-  const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level]);
+  const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts]);
   const solveVersion = useRef(0);
   function invalidateSolve() {
     // 点击后到 Worker 创建前也可取消。旧任务迟到的进度、异常与 finally 均不得影响新任务。
@@ -335,7 +337,7 @@ export default function Builds() {
         target: targetFor(objective),
         axis: axisEntries,
         axisEnemyElements: enemy ? enemyElements(enemy) : [],
-        battleStates,
+        battleStates, preparation: { petFacts },
         refinePets: 4,
         requiredMarks: {},
         heroGrades,
@@ -483,7 +485,7 @@ export default function Builds() {
       version: 1,
       heroId,
       heroName: skillsMap?.[heroId]?.name,
-      skillLevels: skillSelections[heroId],
+      skillLevels: skillSelections[heroId], petFacts,
       segments: axis,
       groups: axisGroups,
     };
@@ -528,6 +530,7 @@ export default function Builds() {
         soul: sameHero ? m.soul : undefined,
       } : m) : t);
       if (share.skillLevels) setSkillSelections(prev => ({ ...prev, [share.heroId]: share.skillLevels! }));
+      setPetFacts(share.petFacts);
       setAxis(share.segments);
       setAxisGroups(share.groups);
       setTeamResult(null);
@@ -586,6 +589,7 @@ export default function Builds() {
         if (mi === active) {
           setAxis([]);
           setAxisGroups([]);
+          setPetFacts(undefined);
         }
       }}
       onEquip={setEquip}
@@ -875,7 +879,7 @@ export default function Builds() {
                   const petSkill = id ? petMap[id] : undefined;
                   const profile = id ? petBuildData?.pets[id] : undefined;
                   const next = id && petSkill && profile && petBuildData && sampleComponent
-                    ? recommendPetBuild(petBuildData, profile, petSkill, sampleComponent, opts, undefined, false, axisWeights(axisEntries))
+                    ? recommendPetBuild(petBuildData, profile, petSkill, sampleComponent, opts, undefined, false, axisWeights(axisEntries), petFacts?.[id])
                     : undefined;
                   patchMember(i, { pet: id || null, petBuild: next });
                 }}
@@ -922,7 +926,7 @@ export default function Builds() {
                                 ? "超限伤害"
                                 : m.kind === "overloadElement"
                                   ? `${m.element}超限伤害`
-                                  : m.kind === 'defenseReduction' ? '敌方防御降低'
+                                  : m.kind === 'defenseReduction' || m.kind === 'flatDefenseReduction' ? '敌方防御降低'
                                   : m.kind === "vulnerability"
                                     ? `${'element' in m ? m.element ?? '' : ''}敌方易伤`
                                     : m.kind === "breakDamage"
@@ -930,7 +934,7 @@ export default function Builds() {
                                       : m.kind === "breakNonOverload"
                                         ? "架势破坏·非超限增伤"
                                         : "全属性伤害"}{" "}
-                            +{m.value}%
+                            +{m.value}{m.kind === 'flatDefenseReduction' ? ' 点' : '%'}
                           </em>
                         </span>
                       </div>

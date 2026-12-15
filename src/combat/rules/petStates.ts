@@ -28,12 +28,13 @@ export const petStates: Readonly<Record<string, State>> = {
 };
 
 /** 展示与求解共用一个效果定义。火羊按正文顺序：直伤 → 可选超限 → 增幅，灼烧快照暂沿用父段。 */
-export function petStateText(skill: PetSkill, breakable?: boolean) {
+export function petStateText(skill: PetSkill, breakable?: boolean, facts?: import('./petProgram').PetCastFacts) {
   const state = petStates[skill.id];
   if (!state) return '';
   if (state.trigger === 'afterPayment') return '\n按特技直伤与可选超限之后生效估算，灼烧沿用超限快照，不提前计入本次伤害。';
   if (breakable === false) return '\n当前目标没有可破坏的架势条，不折算为伤害。';
-  if (state.trigger === 'highHp') return '\n奇波自身生命比例未知，不预付架势增幅。';
+  if (state.trigger === 'highHp') return facts?.hpPercent === undefined ? '\n奇波自身生命比例未知，不预付架势增幅。'
+    : facts.hpPercent > 80 ? `\n奇波生命高于80%，自身架势效率提高${state.percent}%。` : '\n奇波生命未高于80%，不计架势增幅。';
   if (state.target === 'self') return '\n按自身攻击前获得架势增幅估算，不改变伤害和破架势状态。';
   if (!techniqueHits(skill)) return '\n未确认命中，未计入架势增幅。';
   return `\n按${state.trigger === 'slam' ? '末段砸地' : '首次命中'}后作用于${state.element ? `${state.element}属性攻击` : '后续攻击'}估算，不作为伤害易伤或已破架势。`;

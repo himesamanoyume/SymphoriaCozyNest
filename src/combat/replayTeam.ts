@@ -57,7 +57,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
       const facts = withReceipts(mainLayers, ledger);
       // 兼容旧调用方的返回结构，主控增益只从事件快照读取。
       const selfSkillBuffs = { bundles: [] as StatBundle[], mods: {} };
-      const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan, damageElements, cache);
+      const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan, damageElements, cache, policy?.petFacts);
       if (start) {
         const gear = ctx.preparedGear;
         const signature = JSON.stringify([start, plan?.petPaid, ctx.bundles.map(b => b.attributes), ctx.mods, gear?.key, gear?.shared?.level]);

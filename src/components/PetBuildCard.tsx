@@ -13,6 +13,7 @@ import { petAfterHit } from '../combat/formulas/petAfterHit';
 import type { PetPart } from '../combat/rules/petSecondary';
 import { techniqueHits } from '../combat/rules/petHits';
 import { conditionalTechniqueText } from '../combat/rules/petProgram';
+import { petFactsText } from '../combat/rules/petFacts';
 import { petReportText, type PetReport } from '../combat/engine/petReport';
 import { passiveHeal, passiveHealText, petRecoveryText, type RecoveryRecipient } from '../combat/formulas/petRecovery';
 import { attrIcon, MARK_ICON } from '../logic/icons';
@@ -209,9 +210,9 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
       {/* 常开，不再折叠：只列固有特性、特技与所选因子给的增益。 */}
       <CombatList title="固有特性、特技与因子">
           {profile.traits.map(t => {
-            const heal = passiveHeal(t.id, panel, selected, recipients);
+            const heal = passiveHeal(t.id, panel, selected, recipients, report?.facts, report?.elapsed);
             const after = openingParts && petAfterHit(t.id, openingParts, battle?.breakable);
-            const status = heal && !buffs.some(b => b.id === t.id) ? (heal.opening ? '理论治疗' : '条件治疗') : traitStatus(t);
+            const status = heal && !buffs.some(b => b.id === t.id) ? (heal.count ? '理论治疗' : '条件治疗') : traitStatus(t);
             return <CombatItem
               key={t.id}
               title={t.title}
@@ -229,7 +230,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             <CombatItem
               key={s.id}
               title={s.title}
-              text={petSkillText(s) + petRecoveryText(s.id, panel.total, selected) + petStateText(s, battle?.breakable) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1']) + petReportText(report)}
+              text={petSkillText(s) + petFactsText(report?.facts) + petRecoveryText(s.id, panel.total, selected, report?.facts) + petStateText(s, battle?.breakable, report?.facts) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'], report?.facts) + petReportText(report)}
               tags={<>
                 {s.category && <span className="combat-label">{s.category}</span>}
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}
@@ -245,11 +246,11 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             />
           ))}
           {selected.map(f => {
-            const stack = f.id === '536027' ? staggerStacks(techniqueHits(petTechniques(pet)[0])) : estimateLayers(f.description, petLayers);
+            const stack = f.id === '536027' ? staggerStacks(report?.hits ?? techniqueHits(petTechniques(pet)[0])) : estimateLayers(f.description, petLayers);
             return <CombatItem
               key={f.id}
               title={f.name}
-              text={f.description + passiveHealText(passiveHeal(f.id, panel, selected, recipients))}
+              text={f.description + passiveHealText(passiveHeal(f.id, panel, selected, recipients, report?.facts, report?.elapsed))}
               tags={<>
                 <span className="combat-label">因子</span>
                 {buffs.some(b => b.id === f.id) && <span className="combat-label ok">对主控生效</span>}

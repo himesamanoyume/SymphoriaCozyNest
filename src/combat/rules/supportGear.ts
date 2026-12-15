@@ -13,6 +13,7 @@ export interface ActiveBonus {
   effect: Bonus;
   count: number;
   seconds?: number;
+  begins?: number;
   /** 受治疗者的增益由原施放者续期；不等首跳时，首次到点前不生效。 */
   refreshOnHeal?: string;
   pending?: boolean;
@@ -39,9 +40,9 @@ export interface PartyShield {
 export function withTransfers(gear: PreparedGear | undefined, transfers: readonly ActiveBonus[]): PreparedGear | undefined {
   if (!transfers.length) return gear;
   const base = gear ?? { key: '', gained: [], uncertain: [], active: [] };
-  const key = transfers.map(({ effect, count, seconds }) => {
+  const key = transfers.map(({ effect, count, seconds, begins }) => {
     const { source, ...values } = effect;
-    return [source.id, source.member, source.label, count, seconds, values];
+    return [source.id, source.member, source.label, count, seconds, begins, values];
   });
   return { ...base, active: [...base.active, ...transfers], key: `${base.key}|${JSON.stringify(key)}` };
 }

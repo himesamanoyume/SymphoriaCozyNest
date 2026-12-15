@@ -4,6 +4,7 @@ import { selectedSkillLevel } from '../../logic/loadout';
 import { parseSkill, type HealComponent } from '../../logic/skills';
 import type { TeamSolveInput } from '../contracts';
 import { elementsFromTags, petTeamBuffs } from '../../logic/team';
+import { petDuration } from '../../logic/petEffects';
 import { compileHealing, supportHealCount } from '../formulas/healing';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
@@ -23,19 +24,20 @@ interface HealReceipt {
   recipients: { member: number; unit: number; receivedBp?: number }[];
 }
 
-type HealingInput = Pick<TeamSolveInput, 'heroSkills' | 'skillSelections' | 'petMap' | 'petBuildData'>;
+type HealingInput = Pick<TeamSolveInput, 'heroSkills' | 'skillSelections' | 'petMap' | 'petBuildData' | 'preparation'>;
 
 /** 后台面板没有合入奇波。按受益者自身的元素和搭档关系重新筛选，不能复制主控的受疗值。
  * 仅限奇波特技之后的角色及装备治疗，不倒灌到涟漪本身的回复。 */
-function partyReception(input: HealingInput, team: PartyPanels['team'], member: number) {
+function partyReception(input: HealingInput, team: PartyPanels['team'], member: number, time: number) {
   const elements = elementsFromTags(input.heroSkills[team[member].heroId]?.tags);
   const groups = new Map<string, number>();
   for (const [i, carrier] of team.entries()) {
     if (!carrier.heroId || !carrier.pet) continue;
     const data = input.petBuildData, profile = data?.pets[carrier.pet];
-    const setup = data && profile ? { data, profile, build: carrier.petBuild } : undefined;
+    const setup = data && profile ? { data, profile, build: carrier.petBuild, facts: input.preparation?.petFacts?.[carrier.pet] } : undefined;
     const buffs = petTeamBuffs(input.petMap[carrier.pet], { elements, isPartner: member === i, isMain: false }, setup);
-    for (const { structured, attributes, group } of buffs) {
+    for (const { structured, attributes, group, id } of buffs) {
+      if (time >= (petDuration(id, '24') ?? Infinity)) continue;
       if (structured && attributes['24']) groups.set(group, Math.max(groups.get(group) ?? 0, attributes['24']));
     }
   }
@@ -47,16 +49,22 @@ export function healingReport(input: HealingInput,
   { party, panel, team, main, stats }: PartyPanels, plan: SupportPlan | undefined, axis: AxisResult) {
   const receipts: HealReceipt[] = [];
   if (!axis.rows.length) return receipts;
-  const reception = new Map<number, number>();
-  function received(member: number, snapshot?: Record<string, number>) {
+  const reception = new Map<string, number>();
+  function received(member: number, snapshot?: Record<string, number>, time = 0) {
     // 主控已含奇波增益。受击后的灵子只读当时快照，不预付给准备期或其他成员。
     if (member === main) {
       if (snapshot) return snapshot['24'] ?? 0;
-      // 计时轴的奇波受疗在交接时有效，但已从常驻面板中移出。
-      return (stats.totals['24'] ?? 0) + (stats.preparedGear?.active.reduce((n, b) => n + (b.effect.attributes?.['24'] ?? 0), 0) ?? 0);
+      if (axis.rows[0].time === undefined) return stats.totals['24'] ?? 0;
+      // 主控常驻来源已在面板内，计时轴只补交接时有效的限时条款。
+      const grouped = new Map<string, number>();
+      for (const { effect } of stats.preparedGear?.active ?? []) if (effect.attributes?.['24']) {
+        grouped.set(effect.status, Math.max(grouped.get(effect.status) ?? 0, effect.attributes['24']));
+      }
+      return [...grouped.values()].reduce((n, value) => n + value, stats.totals['24'] ?? 0);
     }
-    if (!reception.has(member)) reception.set(member, (panel(member).totals['24'] ?? 0) + partyReception(input, team, member));
-    return reception.get(member)!;
+    const key = `${member}:${time}`;
+    if (!reception.has(key)) reception.set(key, (panel(member).totals['24'] ?? 0) + partyReception(input, team, member, time));
+    return reception.get(key)!;
   }
   function add(source: number, skill: string, count: number, row = 0, element?: number, star?: number, snapshot?: Record<string, number>, time?: number) {
     if (!count) return;
@@ -84,7 +92,7 @@ export function healingReport(input: HealingInput,
     // 主控按治疗发生时的快照；准备期按来源常驻值，不借主控后续面板。
     const totals = source === main && snapshot ? snapshot : panel(source).totals;
     const recipients = (self ? [source] : party).map(member => {
-      const receivedBp = received(member, snapshot);
+      const receivedBp = received(member, snapshot, time);
       const basis = each ? (member === main && snapshot ? snapshot : panel(member).totals) : totals;
       return { member, unit: computeHeal(heal, totals, basis, receivedBp), ...(receivedBp ? { receivedBp } : {}) };
     });

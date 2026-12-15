@@ -41,7 +41,7 @@ export interface PetOpening {
   strengthTiming?: 'beforeTechnique' | 'beforePayment' | 'afterPayment';
   prior?: PriorTechnique;
   supply?: PriorSupply;
-  debuffs?: Pick<TeamBuff, 'group' | 'title' | 'source' | 'vulnerability' | 'defenseReduction'>[];
+  debuffs?: Pick<TeamBuff, 'group' | 'title' | 'source' | 'vulnerability' | 'defenseReduction' | 'flatDefenseReduction'>[];
   attributes: Record<string, number>;
   allElement: number;
 }

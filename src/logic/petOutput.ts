@@ -13,8 +13,8 @@ import { petEffectGroup, petExtraEffects, petSkillEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
 import { contactLayers, petContactRules, techniqueParts } from '../combat/rules/petHits';
 
-export function petTechniqueDamage(pet: PetSkillData): DamageComponent[] {
-  return techniqueParts(petTechniques(pet)[0]);
+export function petTechniqueDamage(pet: PetSkillData, facts?: PetOpening['facts']): DamageComponent[] {
+  return techniqueParts(petTechniques(pet)[0], facts);
 }
 
 export function petOutputPanel(data: PetBuildData, id: string, input?: PetBuild) {
@@ -75,15 +75,14 @@ export function evaluatePetTechnique(
   const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
   const prank = opening.facts?.randomDebuff && panel.factors.some(f => f.id === '533802')
     ? petCondition('533802', opening.facts)?.debuff : undefined;
-  const targetAtCast = (element: string) => {
-    const target = targetFor(element);
-    return prank === 'defense' ? { ...target, defense: Math.max(0, target.defense - 480) } : target;
-  };
+  const targetAtCast = targetFor;
   // 先行队友的易伤与减防已经存在。主控奇波自身的同组效果之后只能补足差额，不能再加一份。
   const priorDebuffs = opening.debuffs ?? [];
-  let initial: TeamMods = prank === 'vulnerability' ? { allElement, vulnerability: 10 } : { allElement };
+  let initial: TeamMods = { allElement };
+  if (prank === 'defense') initial.flatDefenseReduction = 480;
+  if (prank === 'vulnerability' && !priorDebuffs.some(b => b.group === '533802:vulnerability')) initial.vulnerability = 10;
   for (const effect of priorDebuffs) initial = mergeTeamMods(initial, { vulnerability: effect.vulnerability?.all,
-    vulnerabilityElement: effect.vulnerability?.elements, defenseReduction: effect.defenseReduction });
+    vulnerabilityElement: effect.vulnerability?.elements, defenseReduction: effect.defenseReduction, flatDefenseReduction: effect.flatDefenseReduction });
   function onContact(effect: EffectSource, layers: number): TeamMods {
     const { all, elements } = resolvedVulnerability(effect, { ...context, layers });
     const prior = priorDebuffs.find(b => b.group === petEffectGroup(effect.id))?.vulnerability;
@@ -92,7 +91,7 @@ export function evaluatePetTechnique(
       defenseReduction: resolvedReduction(effect, layers) };
   }
   const branchLabels = branches.map(b => [
-    ...priorDebuffs.filter(b => b.vulnerability?.all || b.defenseReduction || segments.some(s => b.vulnerability?.elements[s.element]))
+    ...priorDebuffs.filter(b => b.vulnerability?.all || b.defenseReduction || b.flatDefenseReduction || segments.some(s => b.vulnerability?.elements[s.element]))
       .map(b => `队友奇波 · ${b.source} · ${b.title}`),
     ...b.applied.map(id => labels.get(id) ?? id), ...(Object.keys(own).length ? [skill.title] : []),
     ...(prior ? [prior.label] : []), ...(factor?.opening ? [factor.name] : []),

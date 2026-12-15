@@ -33,7 +33,7 @@ export interface RecoveryRecipient { name: string; hp: number; partner: boolean 
 
 /** 结算一次明确事件的理论量。受击、被击败或经过8秒不由轴首施放推出。 */
 export function passiveHeal(id: string, pet: { base: Record<string, number>; total: Record<string, number> },
-  factors: readonly FactorDef[], members: readonly RecoveryRecipient[]) {
+  factors: readonly FactorDef[], members: readonly RecoveryRecipient[], facts?: PetCastFacts, elapsed = 0) {
   const effect = passives[id];
   if (!effect) return;
   const targets = effect.target === 'party' ? [...members] : effect.target === 'self' ? [] : members.filter(m => m.partner);
@@ -47,12 +47,15 @@ export function passiveHeal(id: string, pet: { base: Record<string, number>; tot
   });
   const opening = effect.trigger === 'cast' || effect.trigger === 'after';
   const once = effect.trigger === 'defeated' || effect.trigger === 'lowHp';
-  return { ...effect, opening, once, recipients };
+  const before = facts?.elapsed ?? 0;
+  const count = opening ? 1 : effect.trigger === 'interval' ? Math.floor((before + elapsed) / 8) - Math.floor(before / 8)
+    : effect.trigger === 'lowHp' ? Number((facts?.hpPercent ?? 100) < 50) : Number(!!facts?.partnerDefeated);
+  return { ...effect, opening, once, count, recipients };
 }
 
 export function passiveHealText(result: ReturnType<typeof passiveHeal>) {
   if (!result?.recipients.length) return '';
-  const when = result.opening ? '轴首一次' : result.trigger === 'interval' ? '每8秒一次，未预付跳数'
+  const when = result.opening ? '轴首一次' : result.count ? `按已知条件触发 ${result.count} 次` : result.trigger === 'interval' ? '每8秒一次，未预付跳数'
     : result.trigger === 'lowHp' ? '仅奇波低于半血时，未预付' : '仅搭档被击败时，未预付';
   const amounts = result.recipients.map(r => `${r.name} ${r.amount}`).join('、');
   return `\n${when}${result.once ? '，每场至多一次' : ''}，理论治疗：${amounts}。未计受疗加成与溢出，不计入伤害。`;

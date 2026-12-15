@@ -44,17 +44,17 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
     if (!b) return;
     const { id, pet, skill, profile, factors } = b;
     const prior = input.preparation?.petFacts?.[id];
-    const facts = { ...prior, marksGained, elapsed: (prior?.elapsed ?? 0) + elapsed };
+    const facts = { ...prior, marksGained: (prior?.marksGained ?? 0) + marksGained, elapsed: (prior?.elapsed ?? 0) + elapsed };
     const resource = petResources(pet, profile.traits, factors, facts, cooldown, target);
     const program = petProgram(skill), state = petStates[skill.id];
-    const hits = techniqueHits(skill, undefined, input.preparation?.petFacts?.[id]);
+    const hits = techniqueHits(skill, undefined, prior);
     const control = controls[skill.id];
     const applied = control && (!control.cost || (member === input.mainIndex && plan?.petPaid?.skill === skill.id));
     const stagger = target.canBreak === false ? 0 : (state?.target === 'self' && state.attribute === 'efficiency'
       && (state.trigger !== 'highHp' || (facts.hpPercent ?? 0) > 80) ? state.percent : 0)
       + resource.effects.reduce((n, x) => n + (x.effect.attributes?.['222'] ?? 0) / 100, 0)
       + (factors.some(f => f.id === '536027') ? staggerStacks(hits).layers * 3 : 0);
-    return { member, skill: skill.id, resource, stagger, hits, control: control && { ...control, applied: !!applied },
+    return { member, skill: skill.id, facts: prior, elapsed, resource, stagger, hits, control: control && { ...control, applied: !!applied },
       conditional: !!program?.execute || !!program?.rolling || !!program?.counter };
   });
 }
@@ -75,7 +75,7 @@ export function petReportText(report?: PetReport) {
     if (effect.cleanse) notes.push(`本奇波及搭档各触发 ${effect.cleanse} 次持续伤害清除。`);
     if (effect.skillDamage) notes.push(`普通技能伤害 +${effect.skillDamage}%，不作用于特技。`);
     if (effect.reduceTaken) notes.push(`本奇波受伤修正：${Object.entries(effect.reduceTaken).map(([el, n]) => `${el}${n > 0 ? '降低' : '提高'}${Math.abs(n)}%`).join('、')}。`);
-    if (effect.debuff === 'attack') notes.push('捣蛋鬼：目标攻击力降低260点，不折算输出。');
+    if (effect.debuff) notes.push(`捣蛋鬼按指定结果每10秒刷新：${effect.debuff === 'attack' ? '目标攻击力降低260点，不折算输出' : effect.debuff === 'defense' ? '目标防御力降低480点' : '全属性易伤10%'}。`);
   }
   if (stagger) notes.push(`本奇波额外架势效率 ${stagger}%，不视为目标已破。`);
   return notes.length ? `\n${notes.join('')}` : '';

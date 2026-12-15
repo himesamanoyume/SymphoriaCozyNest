@@ -24,7 +24,7 @@ export interface TargetStagger {
 
 /** 敌方「架势被破坏效率」与角色面板 222、破架势后的增伤分账。只在选定轴上追踪，
  * 不据此预判何时破坏架势。不同来源叠加口径未知，按来源分列；同一奇波组只留最高档。 */
-export function targetStagger(input: Pick<TeamSolveInput, 'mainIndex' | 'petMap'> & Partial<Pick<TeamSolveInput, 'data'>>, team: TeamMemberState[],
+export function targetStagger(input: Pick<TeamSolveInput, 'mainIndex' | 'petMap'> & Partial<Pick<TeamSolveInput, 'data' | 'preparation'>>, team: TeamMemberState[],
   plan: SupportPlan | undefined, axis: { rows: Pick<AxisLedgerRow, 'component' | 'parent' | 'skipped' | 'resources'>[] }, breakable?: boolean) {
   const effects = new Map<string, TargetStagger>();
   if (breakable === false || !axis.rows.length) return [];
@@ -32,7 +32,7 @@ export function targetStagger(input: Pick<TeamSolveInput, 'mainIndex' | 'petMap'
     if (!m.heroId || !m.pet) continue;
     const pet = input.petMap[m.pet], skill = petTechniques(pet)[0];
     const state = skill && petStates[skill.id];
-    if (state?.target !== 'enemy' || !techniqueHits(skill)) continue;
+    if (state?.target !== 'enemy' || !techniqueHits(skill, undefined, input.preparation?.petFacts?.[m.pet])) continue;
     const key = `pet:${state.element ?? '*'}`;
     if ((effects.get(key)?.percent ?? 0) >= state.percent) continue;
     effects.set(key, { member, source: skill.id, label: `${pet.name} · ${state.trigger === 'slam' ? '砸地' : '特技'}命中`,

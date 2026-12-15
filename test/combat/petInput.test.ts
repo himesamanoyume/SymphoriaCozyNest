@@ -1,0 +1,86 @@
+import { expect, it } from 'vitest';
+import { parseAxisShare, type AxisShare } from '../../src/logic/axis';
+import { teamReplay } from '../../src/combat/replayTeam';
+import { solveTeam } from '../../src/logic/teamSolve';
+import { DEFAULT_TARGET, reducedDefense } from '../../src/logic/damage';
+import { defaultPetBuild, type PetBuildData } from '../../src/logic/petBuild';
+import { petTeamBuffs } from '../../src/logic/team';
+import { passiveHeal } from '../../src/combat/formulas/petRecovery';
+import { packPanel } from '../../src/logic/damageBatch';
+import { data, entries, heroes, read } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
+
+const builds: PetBuildData = read('pet-builds'), pets = read('pet-skills');
+const axis = [0, 9999, 1, 6000, 14000].map(delayMs => ({ ...entries(corrected)[2], delayMs }));
+const base = { data, hero: data.heroes.find(h => h.id === corrected.heroId)!, heroSkills: heroes, mainIndex: 0,
+  petMap: pets, petBuildData: builds, axis, battle: {}, targetFor: () => DEFAULT_TARGET };
+function member(heroId: string, pet: string, shinyFactor: string | null = null) {
+  return { heroId, grade: 0, level: 100, equipment: [], pet,
+    petBuild: { ...defaultPetBuild(builds.pets[pet]), shiny: !!shinyFactor, shinyFactor } };
+}
+const run = (petFacts: AxisShare['petFacts']) => teamReplay({ ...base, preparation: { petFacts } });
+
+it('输出轴条件按奇波物种保留，不接收跨界、隐式转换、无效分支和原型字段', () => {
+  const share = (petFacts: unknown) => parseAxisShare({ ...corrected, petFacts });
+  const state = { '500753': { elapsed: 20, hpPercent: 49.9, tookDot: true, normalCasts: 0, randomDebuff: 'attack' } };
+  expect(share(state)?.petFacts).toEqual(state);
+  for (const entry of [null, { hpPercent: 101 }, { rollingContacts: -1 }, { elapsed: '40' }, { normalCasts: 1.5 },
+    { tookDot: 1 }, { randomDebuff: '伤害' }, { constructor: true }, { targetLostHp: Infinity }]) expect(share({ '500753': entry })).toBeNull();
+  expect(share({ x: {} })).toBeNull();
+  expect(share(undefined)?.petFacts).toBeUndefined();
+});
+
+it('星光命中与捣蛋鬼在主控特技、队友减益和行时钟使用同一前置，选中因子才生效', () => {
+  const team = [member(corrected.heroId, '500209'), member('102001', '500753', '533802')];
+  const first = run({ '500753': { elapsed: 20, randomDebuff: 'defense' } })(team);
+  expect(first.petReports[1]?.hits).toBe(13);
+  expect(first.ctx.priorDebuffs?.find(b => b.id === '50075301')?.defenseReduction).toBe(16);
+  const hit = first.axisResult.rows[0].snapshot!;
+  expect(hit.mods).toMatchObject({ flatDefenseReduction: 480, defenseReduction: 16 });
+  expect(reducedDefense(DEFAULT_TARGET, hit.mods)).toBe(21);
+  expect(packPanel({ component: axis[0].component, heroLevel: 100, target: DEFAULT_TARGET, panel: hit.panel, mods: hit.mods }).targetDefense).toBe(21);
+  const plain = run(undefined)(team);
+  expect(first.technique.total).toBeGreaterThan(plain.technique.total);
+  expect(plain.ctx.priorDebuffs?.find(b => b.id === '50075301')?.defenseReduction).toBe(9.6);
+  const later = run({ '500753': { randomDebuff: 'defense' } })(team);
+  expect(later.axisResult.rows.map(r => r.snapshot!.mods.flatDefenseReduction ?? 0)).toEqual([0, 0, 480, 480, 480]);
+  expect(later.technique.total).toBe(plain.technique.total);
+  const both = team.map(m => member(m.heroId, m.pet, '533802'));
+  const same = run(Object.fromEntries(both.map(m => [m.pet, { randomDebuff: 'vulnerability', elapsed: 10 }])))(both);
+  expect(same.technique.parts[0].outcomes[0].result.breakdown.other).toBeCloseTo(1.1);
+  expect(same.axisResult.rows[0].snapshot?.mods.vulnerability).toBe(10);
+});
+
+it('轴首普技、缘聚和被动恢复各自限层；空条件不会沿用之前的结果', () => {
+  const buffs = (id: string, normalCasts: number) => petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id], facts: { normalCasts } });
+  expect(buffs('500140', 20).find(b => b.id === '5101304')?.attributes['1229']).toBe(1300);
+  expect(buffs('500140', 0).some(b => b.id === '5101304')).toBe(false);
+  const fire = (n: number) => buffs('500610', n).find(b => b.id === '520189')!.attributes['52'];
+  expect(fire(5)).toBeCloseTo(fire(0) / 4 * 9 + 500);
+  expect(fire(100)).toBe(fire(5));
+  const pair = { base: { 5: 100 }, total: { 5: 110 } };
+  expect(passiveHeal('533803', pair, [], [], { elapsed: 7 }, 9)?.count).toBe(2);
+  expect(passiveHeal('520184', pair, [], [], { partnerDefeated: true })?.count).toBe(1);
+  expect(passiveHeal('532091', pair, [], [], { hpPercent: 50 })?.count).toBe(0);
+});
+
+it('彩虹之雨到期后涟漪接替受疗，后台水属性角色也按治疗时刻失效', () => {
+  const hero = data.heroes.find(h => h.id === '107003')!;
+  const result = teamReplay({ ...base, hero, axis: [0, 10000, 5999, 1, 4000].map(delayMs => ({ ...axis[0], delayMs })) })([
+    member(hero.id, '500752'), member('108002', '500002'), member('112002', '500209')]);
+  expect(result.axisResult.rows.map(r => r.snapshot!.panel['24'] ?? 0)).toEqual([400, 400, 400, 0, 0]);
+  const light = result.healing.filter(h => h.skill === '11200213');
+  expect(light.find(h => h.time === 10)?.recipients.map(r => r.receivedBp ?? 0)).toEqual([400, 400, 0]);
+  expect(light.find(h => h.time === 16)?.recipients.map(r => r.receivedBp ?? 0)).toEqual([0, 0, 0]);
+});
+
+it('指定条件参与培养与两榜回放，不能沿用无条件命中缓存', async () => {
+  const input = { ...base, data: { ...data, equipment: [], heroes: data.heroes.filter(h => ['107001', '108002', '102001'].includes(h.id)) },
+    petMap: { '500753': pets['500753'], '500211': pets['500211'] }, level: 100, grade: 0, target: DEFAULT_TARGET, onlyMatched: false,
+    component: axis[0].component, preparation: { petFacts: { '500753': { elapsed: 40 }, '500211': { shieldContacts: 3, randomDebuff: 'defense' as const } } } };
+  const out = await solveTeam({ ...input, passes: 1, backend: 'cpu' });
+  const replay = teamReplay(input), page = teamReplay(input, 'page');
+  for (const item of [...out.solutions, ...out.search.lineups]) expect(replay(item.team).score).toBe(item.score);
+  expect(page(out.team).score).toBe(out.score);
+  expect(out.petReports).toEqual(replay(out.team).petReports);
+}, 20000);

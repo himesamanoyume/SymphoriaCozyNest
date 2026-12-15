@@ -128,6 +128,8 @@ export interface DamageStep {
 export interface TeamMods {
   /** 目标防御降低，百分数；与己方百分比穿透、固定穿透分开。 */
   defenseReduction?: number;
+  /** 在百分比减防和穿透之前扣除的目标固定减防，单位为点。 */
+  flatDefenseReduction?: number;
   /** 全队造成的伤害提高 % */
   damage?: number;
   /** 全队超限伤害提高 % */
@@ -153,6 +155,7 @@ export function mergeTeamMods(team?: TeamMods, self?: TeamMods): TeamMods {
   if (!self) return team ?? {};
   if (!team) return self;
   const out: TeamMods = { ...team };
+  if (self.flatDefenseReduction) out.flatDefenseReduction = Math.max(out.flatDefenseReduction ?? 0, self.flatDefenseReduction);
   if (self.defenseReduction) out.defenseReduction = Math.max(out.defenseReduction ?? 0, self.defenseReduction);
   for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
     const value = self[kind];
@@ -230,7 +233,7 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 /** 暂按目标先减防，再结算攻击方固定和百分比穿透。GPU 打包使用同一入口。 */
 export function reducedDefense(target: TargetProfile, mods: TeamMods) {
-  return target.defense * (1 - clamp01((mods.defenseReduction ?? 0) / 100));
+  return Math.max(0, target.defense - (mods.flatDefenseReduction ?? 0)) * (1 - clamp01((mods.defenseReduction ?? 0) / 100));
 }
 
 /** 暴击率和暴伤都是基点。一次换算避免连续除两次 100 在半整数处造成跨后端分歧。 */
@@ -432,7 +435,8 @@ export function computeDamage(
   if (component.type !== "true") {
     steps.push({
       label: "防御",
-      expr: (mods.defenseReduction ? `敌方防御 ${target.defense} 先降低 ${mods.defenseReduction}%（同类取最高）再计算穿透；` : '')
+      expr: (mods.flatDefenseReduction ? `目标固定减防 ${mods.flatDefenseReduction} 点；` : '')
+        + (mods.defenseReduction ? `敌方防御 ${Math.max(0, target.defense - (mods.flatDefenseReduction ?? 0))} 先降低 ${mods.defenseReduction}%（同类取最高）再计算穿透；` : '')
         + `500 + 5 × ${heroLevel} = ${S}；有效防御 ${Math.round(effectiveDef)} → ${S} / (${S} + ${Math.round(effectiveDef)})`,
       value: defenseMul,
     });

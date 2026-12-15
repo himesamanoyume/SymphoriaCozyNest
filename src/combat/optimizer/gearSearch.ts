@@ -11,9 +11,9 @@ import { targetSet } from '../rules/equipment';
 
 /** “灵巧聪慧”换人时，单换任一槽可能都不增分。枚举把易伤移到另一只可命中的奇波，
  * 同时释放原持有者的闪光槽；只枚举合法替换，不修改其余先天或学习槽。 */
-export function contactTransfers(data: PetBuildData, pets: PetSkillsMap, team: TeamMemberState[]) {
+export function contactTransfers(data: PetBuildData, pets: PetSkillsMap, team: TeamMemberState[], facts?: import('../rules/petFacts').PetFacts) {
   const trials: TeamMemberState[][] = [];
-  const variants = team.map(m => m.pet && m.petBuild?.shiny && pets[m.pet] && petTechniqueDamage(pets[m.pet]).length
+  const variants = team.map(m => m.pet && m.petBuild?.shiny && pets[m.pet] && petTechniqueDamage(pets[m.pet], facts?.[m.pet]).length
     ? factorVariants(data, m.pet, m.petBuild).filter(b => b.shinyFactor !== m.petBuild?.shinyFactor) : []);
   for (const [i, member] of team.entries()) {
     if (member.petBuild?.shinyFactor !== '533817') continue;

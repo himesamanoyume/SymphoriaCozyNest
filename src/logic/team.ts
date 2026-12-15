@@ -6,7 +6,8 @@ import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type Effe
 import { estimateLayers, type KitFacts, type LayerInput } from './layers';
 import { petEffectGroup, petExtraEffects, petSkillEffects } from './petEffects';
 import { petContactRules, techniqueHits } from '../combat/rules/petHits';
-import { petProgram } from '../combat/rules/petProgram';
+import { petProgram, type PetCastFacts } from '../combat/rules/petProgram';
+import { petCondition } from '../combat/rules/petConditions';
 import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { CATEGORY_ATTR, type TeamMods } from './damage';
 import { selectedSkillLevel } from './loadout';
@@ -57,6 +58,7 @@ export interface TeamBuff {
   /** 结构化易伤使用百分数（1.5 表示 1.5%），面板属性用基点。 */
   vulnerability?: { all: number; elements: Record<string, number> };
   defenseReduction?: number;
+  flatDefenseReduction?: number;
   overloadElement?: Record<string, number>;
   structured?: boolean;
 }
@@ -491,13 +493,13 @@ function petSourceId(source: PetBuildData | PetProfile) {
 export function petTeamBuffs(
   pet: PetSkillData | undefined,
   opts?: BuffParseOptions,
-  setup?: { data: PetBuildData; profile: PetProfile; build?: PetBuild },
+  setup?: { data: PetBuildData; profile: PetProfile; build?: PetBuild; facts?: PetCastFacts },
   battle?: { broken?: boolean; breakable?: boolean },
 ): TeamBuff[] {
   if (!pet) return [];
   let cache = petBuffCache.get(pet);
   if (!cache) petBuffCache.set(pet, cache = new Map());
-  const cacheKey = `${opts?.isMain !== false}:${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([petSourceId(setup.data), petSourceId(setup.profile), setup.build ?? null]) : 'legacy'}`;
+  const cacheKey = `${opts?.isMain !== false}:${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([petSourceId(setup.data), petSourceId(setup.profile), setup.build ?? null, setup.facts]) : 'legacy'}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
   const out: TeamBuff[] = [];
@@ -511,20 +513,30 @@ export function petTeamBuffs(
   };
   const addSource = (title: string, text: string, id: string) => {
     if (['50060901', '50061001', '50061101'].includes(id)) return; // 「缘」由固有特性统一结算
+    const facts = setup?.facts;
+    if (id === '533802') {
+      const choice = petCondition(id, facts)?.debuff;
+      if (choice && choice !== 'attack') out.push({ id, title, group: `${id}:${choice}`, source: pet.name, text, attributes: {}, structured: true,
+        ...(choice === 'defense' ? { flatDefenseReduction: 480 } : { vulnerability: { all: 10, elements: {} } }) });
+      return;
+    }
     const explicit = petSkillEffects.get(id) ?? petExtraEffects.get(id);
     // 未迁移的六维缩放不再按上限冒充实际数值。
     if (setup && !explicit) return; // 正式配装只执行具体规则，禁止文字把自身/条件增益发给主控。
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
-    const contacts = petContactRules.has(id) ? techniqueHits(petTechniques(pet)[0], id) : undefined;
+    const contacts = petContactRules.has(id) ? techniqueHits(petTechniques(pet)[0], id, facts) : undefined;
     if (contacts === 0) return;
     if (id === '5101307' && !petTechniqueCasts(pet, setup?.profile).some(c => c.produces['木'])) return;
-    if (id === '5101304') return; // 普通奇波技能不在当前特技计划内
+    const priorCasts = facts?.normalCasts ?? 0;
+    if (id === '5101304' && !priorCasts) return;
     const fate = ['520190', '520189', '520174'].includes(id);
-    // 特技授予三层，固有特性在施放时授予一层；未达到九层不获得额外 5%。
-    const layers = contacts ?? (fate ? Math.min(9, (petLayers.casts ?? 0) * 4) : setup ? 1 : estimateLayers(text ?? '', petLayers).layers);
+    // 既有缘聚才授权本次追加攻击，施放后叠满只给后续主控增益。
+    const layers = contacts ?? (fate ? facts?.fateReady ? 9 : Math.min(9, (petLayers.casts ?? 0) * 4 + priorCasts)
+      : id === '5101304' ? priorCasts : id === '533820' ? priorCasts + 1 : setup ? 1 : estimateLayers(text ?? '', petLayers).layers);
     const context: EffectContext = { ...effectContext, layers };
     const attributes = structured && explicit ? resolvedAttributes(explicit, context)
       : (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts, petLayers).attributes;
+    if (fate && layers >= 9 && structured) attributes['52'] = (attributes['52'] ?? 0) + 500;
     // 结构化效果里的「敌方受到 X 伤害提高」要走易伤通道，属性通道装不下。
     const vulnerability = structured && explicit ? resolvedVulnerability(explicit, context) : { all: 0, elements: {} };
     const hasVulnerability = vulnerability.all !== 0 || Object.keys(vulnerability.elements).length > 0;

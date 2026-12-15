@@ -20,7 +20,7 @@ export interface Snapshot {
   bonuses: StatBundle[];
   overloadDamage: number;
   allElement: number;
-  modifiers: (EffectOrigin & { label: string; element?: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'defenseReduction' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
+  modifiers: (EffectOrigin & { label: string; element?: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'defenseReduction' | 'flatDefenseReduction' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
 }
 
 export interface TimelineOptions {
@@ -102,6 +102,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     let overloadDamage = 0, allElement = 0;
     const active: ActiveBonus[] = [];
     for (const bonus of prepared?.active ?? []) {
+      if (bonus.begins !== undefined && elapsed < bonus.begins) continue;
       const end = renewed.get(bonus) ?? (bonus.pending ? 0 : bonus.seconds);
       if (end !== undefined && elapsed >= end) continue;
       if (!bonus.effect.only || bonus.effect.only === action) active.push(bonus);
@@ -116,7 +117,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       const origin = { member: effect.source.member, sourceId: effect.source.id, stacks: count };
       overloadDamage += multiplier * (effect.overloadDamage ?? 0);
       allElement += multiplier * (effect.allElement ?? 0);
-      for (const kind of ['overloadDamage', 'allElement', 'vulnerability', 'defenseReduction', 'breakDamage', 'breakNonOverload'] as const) {
+      for (const kind of ['overloadDamage', 'allElement', 'vulnerability', 'defenseReduction', 'flatDefenseReduction', 'breakDamage', 'breakNonOverload'] as const) {
         const value = effect[kind];
         if (value) modifiers.push({ ...origin, label: `${effect.source.label} · ${count}层`, kind, value: value * multiplier, detail: effect.source.text });
       }
@@ -198,10 +199,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         gearShields.push({ row: row.parent + 1, skill: '1900780' });
       }
       if (events.length > 1) for (const e of events) if (e.kind === 'heal' && e.skill) {
-        heals.push({ row: row.parent + 1, skill: e.skill, count: 1, state: current() });
+        heals.push({ row: row.parent + 1, skill: e.skill, time: row.time, count: 1, state: current() });
       }
       const count = immediateHeals(skill, action);
-      if (count) heals.push({ row: row.parent + 1, skill, count, state: current() });
+      if (count) heals.push({ row: row.parent + 1, skill, time: row.time, count, state: current() });
       for (let i = 0; i < count; i++) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
       // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。
       if (!timed && ((skill === '11200213' && action === '星决技') || (skill === '10800222' && action === '星携技'))) battle.uncertain.add(`${skill}:healTime`);
@@ -239,7 +240,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         if (!summon && component.type === 'normal' && healsAfterHit(component, hit)) {
           const prior = heals[heals.length - 1];
           if (prior?.row === row.parent + 1 && prior.skill === skill && prior.element === component.nativeElementId && prior.state === state) prior.count++;
-          else heals.push({ row: row.parent + 1, skill, element: component.nativeElementId, count: 1, state });
+          else heals.push({ row: row.parent + 1, skill, time: row.time, element: component.nativeElementId, count: 1, state });
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });
         }
         if (component.nativeLabel?.startsWith('强化重击')) battle.dispatch({ kind: 'enhancedHeavy', ...contact });
@@ -325,7 +326,7 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
           continue;
         }
         const current = combined[kind] ?? 0;
-        const applied = kind === 'defenseReduction' ? Math.max(0, value - current)
+        const applied = kind === 'defenseReduction' || kind === 'flatDefenseReduction' ? Math.max(0, value - current)
           : kind === 'breakNonOverload' ? Math.min(value, Math.max(0, 60 - current)) : value;
         if (applied !== value) modifiers = modifiers.flatMap(m => m !== entry ? [m] : applied ? [{ ...m, value: applied }] : []);
         combined[kind] = current + applied;

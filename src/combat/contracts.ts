@@ -33,7 +33,7 @@ export interface TeamMemberState {
 
 export interface ModEntry extends EffectOrigin {
   label: string;
-  kind: "damage" | "overloadDamage" | "allElement" | "overloadElement" | "vulnerability" | "defenseReduction" | "breakDamage" | "breakNonOverload";
+  kind: "damage" | "overloadDamage" | "allElement" | "overloadElement" | "vulnerability" | "defenseReduction" | "flatDefenseReduction" | "breakDamage" | "breakNonOverload";
   element?: string;
   value: number;
   detail: string;

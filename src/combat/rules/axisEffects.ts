@@ -17,6 +17,7 @@ export interface Bonus {
   allElement?: number;
   vulnerability?: number;
   defenseReduction?: number;
+  flatDefenseReduction?: number;
   vulnerabilityElement?: Record<string, number>;
   breakDamage?: number;
   breakNonOverload?: number;

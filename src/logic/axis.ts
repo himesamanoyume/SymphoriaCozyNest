@@ -5,6 +5,7 @@ import type { TargetProfile } from './damage';
 import { transact, type ResourceChange } from '../combat/engine/resources';
 import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
 import { axisClock } from '../combat/engine/clock';
+import { validPetFacts, type PetFacts } from '../combat/rules/petFacts';
 import type { StatsResult } from './stats';
 import { extraWood } from '../combat/rules/symphoria';
 import { shieldAmount, type ShieldKind } from '../combat/rules/katalu';
@@ -38,6 +39,7 @@ export interface AxisGroup {
 }
 export const AXIS_GROUP_COLORS = ['#d94f8a', '#c96b9f', '#a06bd9', '#7b7be0', '#4f8fd9', '#4fb8c9', '#4fc9a6', '#e0a34f', '#9a9a9a'];
 export interface AxisShare {
+  petFacts?: PetFacts;
   version: 1;
   heroId: string;
   heroName?: string;
@@ -54,6 +56,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const data = value as Record<string, unknown>;
   if (data.version !== 1 || typeof data.heroId !== 'string' || !data.heroId || !Array.isArray(data.segments)) return null;
+  if (data.petFacts !== undefined && !validPetFacts(data.petFacts)) return null;
   const segments: AxisSegmentState[] = [];
   const ids = new Set<string>();
   const validMarks = (marks: Record<string, number>) => Object.entries(marks).every(([key, n]) =>
@@ -93,7 +96,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
   const skillLevels = isRecordOfNumbers(data.skillLevels)
     ? Object.fromEntries(Object.entries(data.skillLevels).map(([id, level]) => [id, Math.max(1, Math.round(level))]))
     : undefined;
-  return { version: 1, heroId: data.heroId, heroName: typeof data.heroName === 'string' ? data.heroName : undefined, skillLevels, segments, groups };
+  return { version: 1, heroId: data.heroId, heroName: typeof data.heroName === 'string' ? data.heroName : undefined, skillLevels, segments, groups, ...(data.petFacts ? { petFacts: data.petFacts } : {}) };
 }
 
 /** 把选中的段收进组；组落在最早被选中的那一段原来的位置。 */

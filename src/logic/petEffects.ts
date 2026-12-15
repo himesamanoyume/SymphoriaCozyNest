@@ -237,7 +237,8 @@ const traits: [string, string, Recipient, Record<string, number>, number?][] = [
 ];
 for (const [id, label, target, attributes, duration] of traits) {
   extraEffects[id] = { id, label, reference: `pet-builds:traits:${id}`, text: '',
-    effects: Object.entries(attributes).map(([attribute, amount]) => ({ kind: 'attribute', target, attribute, amount, duration })) };
+    effects: Object.entries(attributes).map(([attribute, amount]) => ({ kind: 'attribute', target, attribute, amount, duration,
+      maxStacks: id === '5101304' ? 10 : undefined })) };
 }
 for (const id of ['520190', '520189', '520174']) {
   extraEffects[id] = { id, label:'缘聚', text:'每次施放技能，使友方全体获得「缘」效果，提高造成的火属性伤害；叠满后额外提高5%。', reference: wiki + '500820', effects:[
@@ -278,3 +279,10 @@ const effectGroups = [
 ];
 const groupById = new Map(effectGroups.flatMap(group => group.map(id => [id, group[0]] as const)));
 export const petEffectGroup = (id: string) => groupById.get(id) ?? id;
+
+/** 同一次特技的领域属性和命中易伤可以有不同期限。 */
+export function petDuration(id: string, attribute?: string) {
+  const definition = petSkillEffects.get(id) ?? petExtraEffects.get(id);
+  return definition?.effects.find(e => e.target.scope !== 'self' && (attribute
+    ? e.kind === 'attribute' && e.attribute === attribute : e.kind === 'vulnerability' || e.kind === 'defenseReduction'))?.duration;
+}

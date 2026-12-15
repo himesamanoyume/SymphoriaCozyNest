@@ -3,7 +3,7 @@ import { computeStats, type EffectOrigin, type StatBundle, type StatsResult } fr
 import { type TeamMods } from '../../logic/damage';
 import { pursuitCredits } from '../rules/pursuit';
 import { type LayerInput } from '../../logic/layers';
-import type { PetBuildData } from '../../logic/petBuild';
+import { selectedFactors, type PetBuildData } from '../../logic/petBuild';
 import type { SoulessenceData } from '../../logic/soulessence';
 import { soulProfessionMatches, soulSkillText } from '../../logic/soulessence';
 import { compileAxisEffects, type AxisSource } from '../rules/axisEffects';
@@ -73,6 +73,7 @@ export function collectTeamContext(
   damageElementCache = new Map<string, Set<string>>(),
   // 仅供批量求解或页面内单次回放，独立的参考回放不读取缓存。
   cache?: ReturnType<typeof searchContextCache>,
+  petFacts?: import('../rules/petFacts').PetFacts,
 ): TeamContext {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -84,7 +85,8 @@ export function collectTeamContext(
   const petBuffs: TeamBuff[][] = team.map(() => []);
   const selected = new Map<string, { member: number; buff: TeamBuff; layers: LayerInput }>();
   const earlier = new Map<string, TeamBuff>();
-  const strength = (buff: TeamBuff) => (buff.vulnerability?.all ?? 0) + (buff.defenseReduction ?? 0)
+  const petWindows: { member: number; buff: TeamBuff }[] = [];
+  const strength = (buff: TeamBuff) => (buff.vulnerability?.all ?? 0) + (buff.defenseReduction ?? 0) + (buff.flatDefenseReduction ?? 0)
     + Object.values(buff.vulnerability?.elements ?? {}).reduce((a, b) => a + b, 0)
     + Object.values(buff.attributes).reduce((a, b) => a + b, 0) / 100;
   const claimBuff = mainLayers.eventAxis && originalPlan ? undefined : previewClaim();
@@ -207,20 +209,28 @@ export function collectTeamContext(
     // 印记产出和增益分开读：只有产印记、不加属性的技能也要参与求解。
     const pet = m.pet ? petMap[m.pet] : undefined;
     if (m.pet && pet) {
-      const key = `${mi === mainIndex}:${m.pet}:${cache?.refId(m.petBuild)}`;
+      const facts = petFacts?.[m.pet];
+      const key = `${mi === mainIndex}:${m.pet}:${cache?.refId(m.petBuild)}:${cache?.refId(facts)}`;
       let info = cache?.pets.get(key);
       if (!info) {
         const profile = petBuildData?.pets[m.pet];
         const casts = petTechniqueCasts(pet, profile);
-        const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild } : undefined;
+        const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild, facts } : undefined;
         info = { casts, layers: layersFromCasts(casts), buffs: petTeamBuffs(pet, { ...opts, isPartner: mi === mainIndex }, setup, battle) };
         cache?.pets.set(key, info);
       }
       for (const cast of info.casts) {
         mergeMarks(cast.text, `${tag} · ${pet.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level);
       }
+      if (reductions && facts?.randomDebuff && (facts.elapsed ?? 0) < 10 && m.petBuild?.shiny && m.petBuild.shinyFactor === '533802'
+        && facts.randomDebuff !== 'attack' && petBuildData?.pets[m.pet]
+        && selectedFactors(petBuildData, petBuildData.pets[m.pet], m.petBuild).some(f => f.id === '533802')) {
+        petWindows.push({ member: mi, buff: { id: '533802', group: `533802:${facts.randomDebuff}`, title: '因子 · 捣蛋鬼', source: pet.name,
+          text: '每10秒按指定分支刷新，持续16秒。', attributes: {}, structured: true } });
+      }
       for (const buff of info.buffs) {
-        if (mi !== mainIndex && (buff.vulnerability || buff.defenseReduction)) {
+        if (reductions && buff.structured && Object.keys(buff.attributes).length) petWindows.push({ member: mi, buff });
+        if (mi !== mainIndex && (buff.vulnerability || buff.defenseReduction || buff.flatDefenseReduction)) {
           const before = earlier.get(buff.group);
           if (!before || strength(buff) > strength(before)) earlier.set(buff.group, buff);
         }
@@ -364,8 +374,12 @@ export function collectTeamContext(
     const label = `${partner ? '主控' : `队友${member}`} · 奇波 ${buff.source} · ${buff.title}`;
     petBuffs[member].push(buff);
     const origin = { member, sourceId: buff.id };
-    if (Object.keys(buff.attributes).length) bundles.push({ ...origin, name: label, attributes: buff.attributes, white: false, detail: buff.text });
+    if ((!reductions || !buff.structured) && Object.keys(buff.attributes).length) bundles.push({ ...origin, name: label, attributes: buff.attributes, white: false, detail: buff.text });
     if (buff.vulnerability) mergeMods({ vulnerability: buff.vulnerability.all, vulnerabilityElement: buff.vulnerability.elements }, label, buff.text, origin);
+    if (buff.flatDefenseReduction) {
+      mods.flatDefenseReduction = buff.flatDefenseReduction;
+      modEntries.push({ ...origin, label, kind: 'flatDefenseReduction', value: buff.flatDefenseReduction, detail: buff.text });
+    }
     if (buff.defenseReduction) mergeMods({ defenseReduction: buff.defenseReduction }, label, buff.text, { sourceId: buff.id, member });
     if (buff.overloadElement) mergeMods({ overloadElement: buff.overloadElement }, label, buff.text);
     if (!buff.structured) mergeMods(parseTeamMods(buff.text, { ...opts, isPartner: partner }, layers), label, buff.text);
@@ -373,5 +387,5 @@ export function collectTeamContext(
   const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear, cache?.compile) : undefined;
   const context = { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs,
     priorDebuffs: earlier.size ? [...earlier.values()] : undefined };
-  return reductions ? timedTransfers(context, team, reductions, data, gear) : context;
+  return reductions ? timedTransfers(context, team, reductions, data, gear, petWindows, petFacts) : context;
 }

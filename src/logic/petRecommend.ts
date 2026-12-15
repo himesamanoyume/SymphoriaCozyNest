@@ -26,7 +26,7 @@ function relevance(d: DamageComponent, id: string): number {
  * 一次填满整只奇波：满级、六维潜能全 9、决定闪光、8 个因子一次选齐。
  * 先按可作用于主控的收益排序，再用 Wiki 该物种推荐池补位，避免拿无关因子凑数。
  */
-export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: PetSkillData, objective: DamageComponent, opts: BuffParseOptions, _current = defaultPetBuild(profile), supportsOnly = false, actions?: OutputAction[]): PetBuild {
+export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: PetSkillData, objective: DamageComponent, opts: BuffParseOptions, _current = defaultPetBuild(profile), supportsOnly = false, actions?: OutputAction[], facts?: import('../combat/rules/petProgram').PetCastFacts): PetBuild {
   const index = factorIndex(data);
   const build: PetBuild = {
     ...defaultPetBuild(profile),
@@ -54,7 +54,7 @@ export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: 
     const innate = profile.innate.includes(id);
     const shiny = factor.rarity === 6;
     const trial = { ...build, innate: innate ? id : null, learned: innate || shiny ? [] : [id], shiny, shinyFactor: shiny ? id : null };
-    const team = petTeamBuffs(pet, opts, { data, profile, build: trial }).find(b => b.id === id);
+    const team = petTeamBuffs(pet, opts, { data, profile, build: trial, facts }).find(b => b.id === id);
     // 单只培养优先自身六维与搭档增益。全队易伤由求解器按整队分配，不能让每只都锁定同一闪光。
     const direct = Object.entries(team?.attributes ?? {}).reduce((n, [a, v]) => n + weightFor(a) * v, 0);
     if (supportsOnly) return Math.max(0, direct);

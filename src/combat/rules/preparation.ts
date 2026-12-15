@@ -16,7 +16,7 @@ export interface PreparationPolicy {
   /** false 仅作不让主控奇波付款的对照。 */
   petSpend?: boolean;
   /** 按物种指定该次特技的前置事实。未提供时使用轴首状态，不从角色开关猜奇波生命。 */
-  petFacts?: Readonly<Record<string, import('./petProgram').PetCastFacts>>;
+  petFacts?: import('./petFacts').PetFacts;
   /** 仅用于比较枫糖连击移交与到期，不影响她在准备阶段的自身动作。 */
   inheritCombo?: boolean;
   /** 仅离线对照：离场星携的全队护盾在交接前还是交接后到账。默认按施放后由接手者在场。 */
