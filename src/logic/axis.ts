@@ -392,7 +392,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   for (let step = 0; step < actions.length; step++) {
     const action = actions[step];
     // 显式手填派生后若还需自动补同源段，时钟不能退回原本体的时刻。
-    if (clock) { elapsed = Math.max(clock[action.parent], elapsed); action.time = elapsed; }
+    if (clock) { elapsed = Math.max(action.time ?? clock[action.parent], elapsed); action.time = elapsed; }
     const follow = action.row.component.followHits;
     if (action.row.component.reference) action.blocked = '正文合计仅作参考，不参与结算，请改用对应的实际攻击段';
     else if (action.row.component.inactiveVariant) action.blocked = '旧版并列轨道不单独结算，请使用对应本体或派生动作';

@@ -24,7 +24,8 @@ export function compileCoffin(skill: ParsedSkill, data: HeroSegmentBundle | null
   for (const d of skill.damage) if (!d.reference && (echo ? d.summonCast : !d.summon && actionOf(d) === '星决技')) d.coffinWave = wave;
 }
 
-/** 只结算明确录入的周期攻击，不补每3秒的轮转。无时间戳时按木棺在场未过期估算。 */
+/** 计时轴按召唤时刻启动六轮，升级只改下一轮形态。一个召唤窗口内已手填任意周期段时，整窗按手填。
+ * 旧轴没有时间，不从行数推断经过了多少轮。 */
 export function coffinActions(entries: AxisEntry[], grade: number, clock?: readonly number[]) {
   let expires = Infinity;
   const casts = castSequence(entries.map(e => e.component));
@@ -41,10 +42,33 @@ export function coffinActions(entries: AxisEntry[], grade: number, clock?: reado
     if (waves % 2 !== 0 || action.row.produce['冰']) return;
     action.row = { ...action.row, produce: { ...action.row.produce, 冰: 1 } };
   };
+  let scheduled: { origin: number; at: number; cycle: number; groups: DamageComponent[][] } | undefined;
+  const manual = (i: number) => {
+    const d = entries[i].component;
+    return !d.reference && !d.inactiveVariant && d.summon && !d.summonCast && (d.block ?? d.key).startsWith('10101412:');
+  };
+  function flush(until: number) {
+    if (!scheduled) return;
+    while (scheduled.cycle <= 6) {
+      const time = (Math.round(scheduled.at * 1000) + scheduled.cycle * 3000) / 1000;
+      if (time > until) break;
+      for (const component of scheduled.groups[stage - 1]) {
+        const parent = scheduled.origin;
+        const pulse: HeroAction = { parent, time, derived: '木棺周期',
+          row: { component, hits: entries[parent].hits, produce: {}, consume: {} },
+          note: `木棺第${scheduled.cycle}轮，按第${stage}型结算，沿用召唤行目标数。` };
+        if (component.key === '10101412:4') wave(pulse);
+        result.push(pulse);
+      }
+      scheduled.cycle++;
+    }
+  }
   for (const [parent, row] of entries.entries()) {
     const now = clock?.[parent] ?? 0;
-    if (now >= expires) { stage = waves = 0; summonedBy = -1; expires = Infinity; }
+    flush(now);
     const d = row.component, { cast, start } = casts[parent];
+    const lastManual = now === expires && manual(parent);
+    if (now >= expires && !lastManual) { stage = waves = 0; summonedBy = -1; expires = Infinity; scheduled = undefined; seen.clear(); }
     const action: HeroAction = { row, parent };
     result.push(action);
     if (d.reference) continue;
@@ -68,10 +92,18 @@ export function coffinActions(entries: AxisEntry[], grade: number, clock?: reado
     }
     if (!stage && (echo || ultimate)) {
       stage = ultimate ? 3 : grade >= 4 ? 2 : 1;
-      expires = now + 18;
+      expires = (Math.round(now * 1000) + 18000) / 1000;
       if (ultimate) summonedBy = cast;
       action.signal = { kind: 'coffinSummon', afterHit: 0 };
-      action.note = `按首次召唤木棺第${stage}型估算，不自动追加周期攻击。`;
+      if (clock && d.coffinCycles) {
+        let explicit = false;
+        for (let i = parent + 1; i < entries.length && clock[i] <= expires; i++) {
+          if (clock[i] === expires && casts[i].start && ['星鸣技', '星决技'].includes(actionOf(entries[i].component))) break;
+          if (manual(i)) { explicit = true; break; }
+        }
+        if (!explicit) scheduled = { at: now, origin: parent, cycle: 1, groups: d.coffinCycles };
+      }
+      action.note = `按首次召唤木棺第${stage}型估算，${scheduled ? '每3秒一轮，共6轮，升级从下一轮生效' : '该窗口仅结算手填的周期攻击'}。`;
       if (grade >= 2 && d.coffinWave) {
         const extra: HeroAction = { parent, derived: '木棺冲击', row: { component: d.coffinWave, hits: row.hits, consume: {}, produce: {} } };
         wave(extra);
@@ -83,5 +115,7 @@ export function coffinActions(entries: AxisEntry[], grade: number, clock?: reado
       action.note = `木棺升级至第${stage}型，只计一次升级，不重复召唤。`;
     }
   }
+  // 末行不是战斗结束；已经召唤的木棺按完整周期结算，后续到账不能倒借给原轴。
+  flush(Infinity);
   return result;
 }

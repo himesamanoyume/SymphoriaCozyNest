@@ -7,6 +7,7 @@ import { electricActions } from '../rules/electric';
 import { createFormRule } from '../rules/forms';
 import { coffinActions } from '../rules/coffin';
 import { mandatoryCharges } from '../rules/charges';
+import { boxingActions } from '../rules/automatic';
 import type { ShieldKind } from '../rules/katalu';
 
 export interface ActionSignal {
@@ -19,7 +20,7 @@ export interface HeroAction {
   time?: number;
   row: AxisEntry;
   parent: number;
-  derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '继承连击' | '连击爆炸' | '满蓄力超限' | '投枪连击' | '闪电球' | '木棺冲击' | '火印记灼烧' | '光印记真伤';
+  derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '继承连击' | '连击爆炸' | '满蓄力超限' | '投枪连击' | '闪电球' | '木棺冲击' | '木棺周期' | '普攻自动追击' | '火印记灼烧' | '光印记真伤';
   blocked?: string;
   /** 由已实付的父事件提供，不从库存或编辑器默认倍率反推。 */
   paidExtra?: number;
@@ -38,7 +39,7 @@ export interface FormRule {
 
 const expanders: Record<string, (entries: AxisEntry[], grade: number, clock?: readonly number[]) => HeroAction[]> = {
   '107001': symphoriaActions, '101003': fireworkActions, '199008': mapleActions, '108003': electricActions, '101014': coffinActions,
-  '199003': mandatoryCharges,
+  '199003': mandatoryCharges, '101007': boxingActions,
 };
 
 /** 派生伤害、形态与支付分离。每次重放新建状态，不能在角色配置或组件上保留跨候选库存。 */

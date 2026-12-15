@@ -22,13 +22,12 @@ interface Pulse {
   time: number;
   heal: boolean;
   energy: number;
-  party: boolean;
 }
-interface Periodic { interval: number; ticks: number; heal?: boolean; energy?: number; party?: boolean }
+interface Periodic { interval: number; ticks: number; heal?: boolean; energy?: number }
 const periodic: Record<string, Periodic> = {
   '10800222': { interval: 2, ticks: 6, heal: true },
-  '11200213': { interval: 2, ticks: 10, heal: true, energy: 1, party: true },
-  '10800312': { interval: 1, ticks: 10, energy: 1, party: true },
+  '11200213': { interval: 2, ticks: 10, heal: true, energy: 1 },
+  '10800312': { interval: 1, ticks: 10, energy: 1 },
   '10101061': { interval: 1, ticks: 10, energy: 3 },
 };
 
@@ -55,7 +54,7 @@ export function pulseSchedule(rows: readonly Row[], casts = castSequence(rows.ma
   for (const { member, skill, action, resolved } of supports) {
     const rule = periodic[skill];
     pending.set(`${member}:${skill}`, { base: { member, skill, action, origin: 0, cast: -1 - member, time: -resolved * rule.interval,
-      heal: !!rule.heal, energy: rule.energy ?? 0, party: !!rule.party }, fired: resolved });
+      heal: !!rule.heal, energy: rule.energy ?? 0 }, fired: resolved });
   }
   for (const [i, row] of rows.entries()) {
     const time = row.time;
@@ -78,7 +77,7 @@ export function pulseSchedule(rows: readonly Row[], casts = castSequence(rows.ma
     const rule = periodic[skill];
     if (!rule || (skill !== '10101061' && (!start || action !== (skill.endsWith('12') ? '星鸣技' : skill.endsWith('13') ? '星决技' : '星携技')))) continue;
     pending.set(skill, { fired: 0, base: { skill, action, cast, origin: (row.parent ?? i) + 1, time,
-      heal: !!rule.heal, energy: rule.energy ?? 0, party: !!rule.party } });
+      heal: !!rule.heal, energy: rule.energy ?? 0 } });
   }
   return due;
 }

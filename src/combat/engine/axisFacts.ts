@@ -18,8 +18,8 @@ export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' 
   rows?: { component: AxisEntry['component']; skipped?: string; derived?: string; blocked?: string; seed?: SeedReceipt }[];
 }): LayerInput {
   const count = (dict: Record<string, number>) => Object.values(dict).reduce((n, x) => n + x, 0);
-  if (result.rows?.some(row => row.blocked)) {
-    const valid = result.rows.filter(row => !row.skipped && !row.derived);
+  if (result.rows?.some(row => row.blocked || row.derived === '普攻自动追击')) {
+    const valid = result.rows.filter(row => !row.skipped && (!row.derived || row.derived === '普攻自动追击'));
     facts = { ...axisFacts(valid), eventAxis: true, timedAxis: facts.timedAxis, healthEvents: facts.healthEvents, shieldEvents: facts.shieldEvents };
   }
   if (result.rows?.some(row => row.seed)) {

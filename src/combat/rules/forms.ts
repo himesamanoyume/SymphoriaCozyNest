@@ -370,7 +370,7 @@ const boxing: RuleFactory = (grade, casts, entries) => {
   return {
     before(action) {
       const d = action.row.component, { start, cast, summon } = casts[action.parent];
-      if (d.mark || d.markParent || d.secondary || summon) return;
+      if (action.derived || d.mark || d.markParent || d.secondary || summon) return;
       if (start) {
         if (d.block === '10100701:2' && fourth) {
           allowed = cast;

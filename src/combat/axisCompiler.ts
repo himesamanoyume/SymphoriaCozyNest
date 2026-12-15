@@ -2,6 +2,7 @@ import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../logic/h
 import { compileSummons } from './formulas/summons';
 import { compileHealing } from './formulas/healing';
 import { compilePickups } from './rules/seeds';
+import { bindAutomaticActions } from './rules/automatic';
 import { compileMaple } from './rules/maple';
 import { compileCoffin } from './rules/coffin';
 import { compileBalance } from './rules/balance';
@@ -100,6 +101,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     bindDirectCost(parsed);
     return parsed.damage.length || parsed.heal.length ? [parsed] : [];
   });
+  bindAutomaticActions(heroId, compiled);
   if (heroId === '199008') compileMaple(compiled, grade, bundle?.formulas);
   if (heroId === '199003') {
     const basic = compiled.find(s => s.id === '19900301');

@@ -134,13 +134,14 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant(hit, { vulnerability: pct(/使敌方受到伤害提高([\d.]+)%/) }, 20);
     if (grade >= 6) grant([cast, { kind: 'cast', action: '重击' }], { attributes: { 127: 1800 } }, 24);
   },
-  '10800101': ({ grade, program, grant, hero }) => {
+  '10800101': ({ grade, program, hero }) => {
     if (grade < 1) return;
-    const status = grant({ kind: 'highHp' }, { attributes: { 1001: 1200 } });
-    const passive = hero.grades.find(g => g.grade === 1)!;
-    program.bonuses[program.bonuses.length - 1].source = { id: `grade:${hero.id}:1`, level: 1,
-      label: `主控 · ${hero.name} · 定弦 1 ${passive.name}`, text: passive.description };
-    program.triggers.push({ id: `${status}:lost`, on: { kind: 'notHighHp', actor: 'main' }, actions: [{ remove: status }] });
+    const status = `grade:${hero.id}:1`, passive = hero.grades.find(g => g.grade === 1)!;
+    program.bonuses.push({ status, attributes: { 1001: 1200 }, source: { id: status, level: 1,
+      label: `主控 · ${hero.name} · 定弦 1 ${passive.name}`, text: passive.description } });
+    program.triggers.push({ id: status, on: { kind: 'highHp', actor: 'main' },
+      actions: [{ grant: { id: status, max: 1, mode: 'replace' }, amount: 1 }] },
+    { id: `${status}:lost`, on: { kind: 'notHighHp', actor: 'main' }, actions: [{ remove: status }] });
   },
   '10800113': ({ cast, grant }) => {
     grant(cast, { attributes: { 1229: 2000 } }, 15);

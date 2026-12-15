@@ -240,7 +240,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         if (rows.some(d => !d.reference && !d.native)) return record('待确认', '正文倍率，原生归属或命中待核', links);
         return record('推导', '有动作或公式绑定，触发和命中仍需验证', links);
       }
-      if (id.startsWith('101014') && /木棺|每两次施放冲击/.test(clause)) return record('操作假设', '仅首次召唤、实际升级和已录入的对应形态攻击，按木棺在场未过期估算', ['coffinActions']);
+      if (id.startsWith('101014') && /木棺|每两次施放冲击|每3秒攻击附近敌方/.test(clause)) return record('操作假设', '计时轴每3秒按当时形态结算，共六轮；已有手填周期或缺时刻时按所选攻击，不重复召唤', ['coffinActions']);
+      if (id === '10100701' && clause.includes('自动追击，触发普攻第二段')) return record('操作假设', '第一段命中自动接第二段，手填任意第二段攻击组优先', ['boxingActions']);
       if (id.startsWith('107001') && /「风语」|「风息」|「绽放」/.test(clause)) return record('操作假设', '风语按有效命中累计，绽放按第4击估算', ['symphoriaActions']);
       if (id.startsWith('107002') && /生成.*之种/.test(clause)) return record('操作假设', '主控可逐颗或全部拾取，普通与星决额外容量分账；支援默认拾取4颗灵木之种', ['seedActions', 'preparation']);
       if (mainSources.has(id)) return record('待确认', '同技能有事件条款，本句需单独核验', [id]);
