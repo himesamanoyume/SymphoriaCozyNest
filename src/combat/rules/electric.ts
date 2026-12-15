@@ -1,7 +1,8 @@
 import type { AxisEntry } from '../../logic/axis';
 import type { ParsedSkill } from '../../logic/skills';
 import type { HeroAction } from '../engine/heroActions';
-import { actionOf, castSequence } from '../engine/timeline';
+import { actionOf, castSequence } from '../engine/casts';
+import { isElectricRelease } from './contactEvents';
 
 const weak = 108003125, full = 108003126;
 const counter = 108003024;
@@ -35,10 +36,10 @@ export function compileElectric(skill: ParsedSkill) {
 }
 
 /** 蓄电仅供一次满蓄力。两支追加箭矢未见独立倍率，不复制满蓄力本体；按全中计追猎、回能和闪电球。 */
-export function electricActions(entries: AxisEntry[], _grade = 0, clock?: readonly number[]): HeroAction[] {
+export function electricActions(entries: AxisEntry[], grade = 0, clock?: readonly number[]): HeroAction[] {
   const actions: HeroAction[] = [];
   const casts = castSequence(entries.map(r => r.component));
-  let expires = -1;
+  let expires = -1, quickUntil = -1;
   for (let parent = 0; parent < entries.length; parent++) {
     const now = clock?.[parent] ?? 0;
     const charged = now < expires;
@@ -51,7 +52,12 @@ export function electricActions(entries: AxisEntry[], _grade = 0, clock?: readon
     }
     if (casts[parent].start && (kind === '星鸣技' || kind === '星决技')) {
       expires = now + 24;
+      if (kind === '星决技' && grade >= 4) quickUntil = now + 24;
       action.note = '获得蓄电，按24秒内未到期估算，下次满蓄力消耗。';
+    }
+    if (casts[parent].start && isElectricRelease(d) && now < quickUntil) {
+      quickUntil = -1;
+      action.note = '四定弦按星决后24秒内首次蓄力估算，缩短蓄力但不改写间隔；命中后提高全队超限强度。';
     }
     const ball = d.discharge;
     if (!ball) continue;
@@ -60,7 +66,7 @@ export function electricActions(entries: AxisEntry[], _grade = 0, clock?: readon
     if (strong) {
       action.signal = { kind: charged ? 'chargedArrow' : 'arrow', afterHit: d.hits };
       if (charged) {
-        action.note = '消耗蓄电，按本体与2支额外箭矢全中估算，计3层追猎与3个闪电球；额外箭矢本身的直伤未确认。';
+        action.note = (action.note ?? '') + '消耗蓄电，按本体与2支额外箭矢全中估算，计3层追猎与3个闪电球；额外箭矢本身的直伤未确认。';
         if (!row.produce['雷']) action.row = { ...row, produce: { ...row.produce, 雷: 1 } };
       }
       expires = -1;

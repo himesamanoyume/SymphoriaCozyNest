@@ -43,6 +43,16 @@ it('蓄电只被下一次满蓄力消耗，追猎在命中后生效，不把目�
   expect(run(108003132, full).axisResult.production).toEqual({});
 });
 
+it('四定弦首次一段蓄力也消耗加速并授予增幅，不消耗下一次满蓄力的蓄电', () => {
+  for (const grade of [3, 4]) {
+    const { run } = setup(grade);
+    const result = run(ult, 108003124, weak, full).axisResult;
+    expect(result.rows.filter(r => r.note?.includes('缩短蓄力')).map(r => r.component.nativeElementId)).toEqual(grade === 4 ? [108003124] : []);
+    expect(result.rows[2].snapshot!.panel['1229'] ?? 0).toBe(grade === 4 ? 1500 : 0);
+    expect(result.rows.filter(r => r.component.nativeElementId === ball)).toHaveLength(3);
+  }
+});
+
 it('四定弦在星决后的蓄力伤害结算后增幅，星携二定弦不由格挡或合击触发', () => {
   const { run } = setup(4);
   const result = run(ult, full).axisResult;

@@ -4,9 +4,18 @@ import { actionOf, type castSequence } from '../engine/casts';
 /** 勇气之灵的入场和后续攻击属于召唤物。星决先付款，降临产冰不能倒借给召唤它的星决。 */
 export function spiritActions(grade: number, casts: ReturnType<typeof castSequence>): FormRule {
   let end = -1, arrived = false, owner = -1;
+  let previous = '';
   return { before(action) {
     const d = action.row.component, { cast, start } = casts[action.parent], now = action.time ?? 0;
     if (action.blocked || d.reference || d.inactiveVariant) return;
+    if (start) {
+      const kind = actionOf(d);
+      if (kind === '重击') {
+        if (previous === '普攻第三段' || previous === '星鸣技') action.note = `紧接${previous}，按加快蓄力估算；不改写行间时间或增加命中。`;
+        if (grade >= 4 && previous === '星决技' && d.block === '10800201:3') action.note = '按四定弦星决后直接接第三段蓄力估算，仅第五击产水。';
+      }
+      previous = d.nativeSkillId === '10800203' ? '普攻第三段' : kind;
+    }
     if (d.key === '10800213:0' && start && actionOf(d) === '星决技') {
       end = now + 40;
       owner = cast;

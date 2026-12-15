@@ -32,6 +32,7 @@ export function compilePickups(skill: ParsedSkill) {
 interface Lot { count: number; end: number; ordinary: boolean }
 export function seedActions(grade: number, casts: ReturnType<typeof castSequence>): FormRule {
   const held: Record<Seed, Lot[]> = { 灵木之种: [], 蝶生之种: [] };
+  let fastHeavy = false;
   const total = (item: Seed, ordinary = false) => held[item].reduce((n, lot) => n + (!ordinary || lot.ordinary ? lot.count : 0), 0);
   return { before(action) {
     const d = action.row.component, step = casts[action.parent], time = action.time ?? 0;
@@ -54,6 +55,11 @@ export function seedActions(grade: number, casts: ReturnType<typeof castSequence
       return;
     }
     if (!step.start || !d.hits || step.summon || d.secondary || d.mark || d.markParent) return;
+    if (grade >= 2 && actionOf(d) === '星决技') fastHeavy = true;
+    if (fastHeavy && actionOf(d) === '重击') {
+      fastHeavy = false;
+      action.note = '二定弦星决后首次重击可快速施放，沿用录入的实际间隔，不追加命中。';
+    }
     const notes: string[] = [];
     function spawn(item: Seed, amount: number, ordinary: boolean) {
       const count = ordinary ? Math.min(amount, 6 - total(item, true)) : amount;

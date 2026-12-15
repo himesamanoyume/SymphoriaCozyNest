@@ -37,6 +37,17 @@ it('米砂主控拾取按物品分账，不会额外施放、倒借种子或重�
   expect(resolveAxis(saved, skills).unresolvedAxis).toEqual([]);
 });
 
+it('米砂二定弦星决只加速下一次重击，拾取不吃许可也不改写实际间隔', () => {
+  for (const grade of [1, 2]) {
+    const { row, run, skills } = setup('107002', grade);
+    const first = skills[0].damage.find(d => !d.reference && d.category === '重击')!;
+    const heavy = row(first.key.slice(6), 2000);
+    const result = run([row('13:seg:5'), row('12:pickup:all'), heavy, heavy]);
+    expect(result.axisResult.rows.filter(r => r.note?.includes('快速施放')).map(r => r.time)).toEqual(grade === 2 ? [2] : []);
+    expect(result.axisResult.rows.at(-1)?.time).toBe(4);
+  }
+});
+
 it('星决额外种子不占六颗容量，蝶生之种按生成时间到期，治疗可触发受疗灵子但不能冒充星决', () => {
   const { row, run } = setup('107002', 6);
   const echo = row('12:seg:0'), flower = row('01:pickup:all');

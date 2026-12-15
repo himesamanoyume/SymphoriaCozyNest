@@ -39,6 +39,13 @@ it('可选跳段由最后的合法动作决定，合击、失败的突刺不会�
   expect(setup('199003').run(['星决技'])?.map(d => d.hits)).toEqual([1, 1, 3]);
   expect(setup('199003').run(['星结合击'])).toBeUndefined();
   expect(setup('109002').run(['星携技'])?.[0].basicStage).toBe(5);
+  for (const key of ['星鸣技', '01:seg:2']) {
+    const water = setup('108002');
+    const parts = water.run([key])!;
+    expect(parts.map(d => d.nativeElementId)).toEqual([108002238, 108002251]);
+    const ledger = mainLedger([water.row(key), water.row('01:seg:5')], {}, '108002', 0);
+    expect(ledger.rows[1].note).toContain('加快蓄力');
+  }
 });
 
 function press(id: string, grade = 0) {

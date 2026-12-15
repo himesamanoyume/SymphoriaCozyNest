@@ -15,6 +15,8 @@ const rules: Record<string, (d: DamageComponent, action: string) => Follow | und
   '10100701': d => d.nativeSkillId === '10100704' ? block('10100701:2', '第四段转长按派生重击') : undefined,
   '10101001': d => (d.block ?? d.key) === '10101001:4' ? basic('101010', 3, '特殊重击后接普攻第三段') : undefined,
   '10101021': (_, action) => action === '完美招架' ? basic('101010', 3, '完美招架后接普攻第三段') : undefined,
+  '10800201': d => d.nativeSkillId === '10800203' ? block('10800201:2', '普攻第三段后加速二段蓄力') : undefined,
+  '10800212': (_, action) => action === '星鸣技' ? block('10800201:2', '星鸣后加速二段蓄力') : undefined,
   '10900112': (_, action) => action === '追击' ? basic('109001', 4, '星鸣追击后接普攻第四段') : undefined,
   '10900121': (_, action) => action === '追击' ? basic('109001', 4, '入场追击后接普攻第四段') : undefined,
   '10900221': (_, action) => action === '星携技' ? { label: '入场后接普攻第五段', select: d => d.basicStage === 5 } : undefined,
