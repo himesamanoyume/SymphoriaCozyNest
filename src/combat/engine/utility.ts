@@ -41,6 +41,8 @@ const rules: Record<string, Utility> = {
   },
   '10101401': (grant, _, __, action) => { if (action === '重击') grant('召唤物', '重击召唤魂影及魄影，按首次命中触发一次魂影估算'); },
   '10101422': (grant, _, __, action) => { if (action === '星携技') grant('敌方', '冰冻', 1); },
+  '10300213': (grant, _, __, action) => { if (action === '星决技') grant('自身', '射击方向可控'); },
+  '10700112': (grant, _, __, action) => { if (action === '星鸣技') grant('自身', '施放时可按方向键移动'); },
   '10700201': (grant, row, grade, action) => {
     heavy(grant, row, grade, action);
     if (row.component.nativeSkillId === '10700201') grant('自身', '普攻第一段后浮空，可移动');
@@ -51,6 +53,7 @@ const rules: Record<string, Utility> = {
     if (d.block === '10700301:2') grant('敌方', '聚拢');
     if (d.castGroup === '10700301:3') grant('自身', '蓄力期间韧性提高1级');
   },
+  '10700313': (grant, _, __, action) => { if (action === '星决技') grant('自身', '施放时可小范围移动'); },
   '10700321': (grant, _, grade, action) => { if (action === '星携技' && grade >= 1) grant('自身', '韧性提高1级', 8); },
   '10800101': (grant, { component: d }) => { if (d.block === '10800101:2') grant('自身', '派生重击期间韧性提高1级'); },
   '10800201': (grant, _, __, action) => { if (action === '重击') grant('自身', '蓄力及攻击期间韧性提高1级'); },
@@ -68,6 +71,8 @@ const rules: Record<string, Utility> = {
     if (action === '重击') grant('自身', '蓄力期间韧性提高1级');
     if (signal?.kind === 'fullCharge') grant('自身', '满蓄力破韧提高1级');
   },
+  '19900312': (grant, _, __, action) => { if (action === '星鸣技') grant('自身', '施放时可移动'); },
+  '19900313': (grant, _, __, action) => { if (action === '星决技') grant('自身', '施放时可移动'); },
   '19900321': (grant, _, __, action) => { if (action === '星携技') grant('自身', '破韧提高1级'); },
 };
 

@@ -276,6 +276,7 @@ export interface AxisLedgerRow extends AxisEventInput {
   skipped?: string;
   blocked?: string;
   signal?: ActionSignal;
+  burst?: import('../combat/engine/heroActions').HeroAction['burst'];
   shield?: ShieldKind;
   seed?: import('../combat/rules/seeds').SeedReceipt;
   triggeredWill?: boolean;
@@ -524,7 +525,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     }
     // 行前事件属于原始编辑行；跟随的派生行不重复恢复或破坏。
     const stagger = !derived ? entries[parent] : undefined;
-    rows.push({ component, targets, resources, supplied, impacts, paymentRow: action.paymentRow, parent, beforeAction: stagger?.beforeAction, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
+    rows.push({ component, targets, resources, supplied, impacts, paymentRow: action.paymentRow, parent, beforeAction: stagger?.beforeAction, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, ...(action.burst && { burst: action.burst }), shield: action.shield, seed: action.seed, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {

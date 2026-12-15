@@ -32,6 +32,8 @@ export interface HeroAction {
   /** 本体完成后的无条件产出，后接可选消费时仍然生效。 */
   afterCast?: Record<string, number>;
   signal?: ActionSignal;
+  /** 本行结算后，若立即长按可接的强化普攻区间；不是已经执行的伤害。 */
+  burst?: { first: number; last: number };
   note?: string;
 }
 export interface FormRule {

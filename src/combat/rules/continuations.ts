@@ -12,6 +12,7 @@ const basic = (id: string, stage: number, label: string): Follow => ({ label,
 const block = (key: string, label: string): Follow => ({ label, select: d => (d.block ?? d.key) === key });
 const rules: Record<string, (d: DamageComponent, action: string) => Follow | undefined> = {
   '10100722': (_, action) => action === '精准防御' ? basic('101007', 3, '精准防御后直接接普攻第三段') : undefined,
+  '10100701': d => d.nativeSkillId === '10100704' ? block('10100701:2', '第四段转长按派生重击') : undefined,
   '10101001': d => (d.block ?? d.key) === '10101001:4' ? basic('101010', 3, '特殊重击后接普攻第三段') : undefined,
   '10101021': (_, action) => action === '完美招架' ? basic('101010', 3, '完美招架后接普攻第三段') : undefined,
   '10900112': (_, action) => action === '追击' ? basic('109001', 4, '星鸣追击后接普攻第四段') : undefined,
@@ -26,8 +27,46 @@ const rules: Record<string, (d: DamageComponent, action: string) => Follow | und
   '19900313': (_, action) => action === '星决技' ? block('19900301:charge:3', '星决后接第三段蓄力') : undefined,
 };
 
-type Row = Pick<AxisLedgerRow, 'component' | 'parent' | 'skipped' | 'derived' | 'signal' | 'time'>;
+type Row = Pick<AxisLedgerRow, 'component' | 'parent' | 'skipped' | 'derived' | 'signal' | 'time' | 'burst'>;
 export interface Continuation { label: string; parts: DamageComponent[]; from: number }
+
+/** 一次长按只展开一轮。红宝石取付款后的剩余段，结缘按当前形态，芃芃只补未录入的后续攻击组。 */
+export function longPresses(skills: readonly ParsedSkill[], rows: readonly Row[]) {
+  const result = new Map<number, Continuation>();
+  const basic = skills.find(s => s.kind === '普攻');
+  if (!basic || !['10300201', '10101001', '10100701'].includes(basic.id)) return result;
+  const parts = basic.damage.filter(d => !d.reference && !d.inactiveVariant && !d.mark && !d.markParent && !d.secondary);
+  const group = (key: string) => parts.filter(d => (d.block ?? d.key) === key);
+  const fourth = parts.filter(d => d.nativeSkillId === '10100704');
+  const bonded = [...group('10101001:1'), ...group('10101001:5')];
+  let bondUntil = -1;
+  for (const [i, row] of rows.entries()) {
+    if (row.derived || row.skipped) continue;
+    const d = row.component, index = row.parent ?? i, now = row.time ?? 0;
+    const offer = (label: string, selected: DamageComponent[]) => {
+      if (selected.length) result.set(index, { label, parts: selected, from: index });
+    };
+    if (row.burst) {
+      const { first, last } = row.burst;
+      offer(`长按强化普攻 · 第${first}${last === first ? '' : `至${last}`}段`, parts.filter(c => c.rubyStage && c.rubyStage >= first && c.rubyStage <= last));
+    }
+    if (d.nativeSkillId === '10100704') {
+      const at = fourth.findIndex(c => c.key === d.key);
+      if (at >= 0) offer('第四段持续连按至收尾', fourth.slice(at + 1));
+    }
+    if (basic.id !== '10101001') continue;
+    if (row.signal?.kind === 'bond') bondUntil = now + 10;
+    if (now < bondUntil) {
+      const at = bonded.findIndex(c => c.key === d.key);
+      offer('结缘长按 · 普攻连段接强化特殊重击', bonded.slice(at === bonded.length - 1 ? 0 : at + 1));
+    } else if (d.block === '10101001:2') {
+      const heavy = group(d.block), at = heavy.findIndex(c => c.key === d.key);
+      if (at === heavy.length - 1) offer('保持长按 · 再施放一次重击', heavy);
+      else if (at >= 0) offer('保持长按 · 完成本次重击', heavy.slice(at + 1));
+    }
+  }
+  return result;
+}
 
 /** 仅从已执行动作生成连段建议。可选按键不自动计入；录入时存实际组件键，旧轴依旧可逐组选择命中。 */
 export function continuations(skills: readonly ParsedSkill[], rows: readonly Row[]) {

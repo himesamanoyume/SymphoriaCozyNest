@@ -335,7 +335,15 @@ const ruby: RuleFactory = (grade, casts) => {
       const d = action.row.component;
       const skill = (d.mark ?? d.directCost)?.skillId;
       const paid = (receipt.paid.雷 ?? 0) + (receipt.paid.火 ?? 0);
-      if (!skill || !paid) return;
+      const now = action.time ?? 0;
+      // 可选连按按当前时刻、实际弹药和本轮段序给出。时长不折算为可凭空追加的轮数。
+      function offer() {
+        if (!chain || (!started && now >= reloadUntil)) return;
+        const first = started ? next : now < seventhUntil ? 7 : 1;
+        const last = now < unlimitedEnd ? 12 : Math.min(12, first + charges - 1);
+        if (first <= last) action.burst = { first, last };
+      }
+      if (!skill || !paid) return offer();
       action.signal = { kind: 'refill' };
       charges += 12 * paid;
       const fromSeven = grade >= 1;
@@ -351,6 +359,7 @@ const ruby: RuleFactory = (grade, casts) => {
       }
       action.note = (action.note ?? '') + `实际消费印记，补充${12 * paid}发。${fromSeven ? '按一定弦暴伤的15秒窗口估算，期间新连段从第七段起算。' : ''}`
         + (ultimate ? `本次星决累计实付${ultimatePaid}枚，按${unlimited}秒无限弹药估算。` : '');
+      offer();
     },
   };
 };

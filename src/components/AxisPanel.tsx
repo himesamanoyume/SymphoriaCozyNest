@@ -9,7 +9,7 @@ import { findAxisPreset, listAxisPresets, saveAxisPreset } from '../stores/axisP
 import { AxisGroupMenu, AxisPendingMenu, AxisTabMenu } from './AxisMenus';
 import { confirmAction } from '../ui/feedback';
 import { suggestedProduction } from '../combat/axisCompiler';
-import { continuations } from '../combat/rules/continuations';
+import { continuations, longPresses } from '../combat/rules/continuations';
 import type { ParsedSkill } from '../logic/skills';
 import type { HeroSkillsMap } from '../logic/loadout';
 import {
@@ -398,6 +398,7 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
   }))), [parsed, heroSkills]);
 
   const follows = useMemo(() => continuations(parsed, ledger ?? []), [parsed, ledger]);
+  const holds = useMemo(() => longPresses(parsed, ledger ?? []), [parsed, ledger]);
   const groupEnds = useMemo(() => {
     const ends = new Map<string, number>();
     segments.forEach((s, i) => { if (s.groupId) ends.set(s.groupId, i); });
@@ -405,14 +406,17 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
   }, [segments]);
   const endOf = (id: string | null) => id ? groupEnds.get(id) ?? segments.length - 1 : segments.length - 1;
   const choices = (groupId: string | null) => {
-    const follow = follows.get(endOf(groupId));
-    if (!follow) return options;
-    return [{ value: '@continue', label: follow.label, keywords: '连段 派生 续接', icon: options.find(o => o.value === follow.parts[0].key)?.icon,
-      hint: `添加${follow.parts.length}组` }, ...options];
+    const at = endOf(groupId), extra = [];
+    for (const [value, choice] of [['@continue', follows.get(at)], ['@hold', holds.get(at)]] as const) {
+      if (choice) extra.push({ value, label: choice.label, keywords: '连段 派生 续接 长按',
+        icon: options.find(o => o.value === choice.parts[0].key)?.icon, hint: `添加${choice.parts.length}组` });
+    }
+    return extra.length ? [...extra, ...options] : options;
   };
   const add = (key: string, groupId: string | null = null) => {
     const at = endOf(groupId);
-    const keys = key === '@continue' ? follows.get(at)?.parts.map(d => d.key) : [key];
+    const shortcut = key === '@continue' ? follows : key === '@hold' ? holds : undefined;
+    const keys = shortcut ? shortcut.get(at)?.parts.map(d => d.key) : [key];
     if (!keys?.length) return;
     const previous = segments.slice(0, at + 1).flatMap(s => componentOf(s.componentKey)?.component ?? []);
     const added: AxisSegmentState[] = [];
