@@ -42,6 +42,8 @@ export interface SupportChoice {
   variable?: boolean;
   required?: boolean;
   independent?: boolean;
+  /** 逐枚产生独立超限命中；其余费用按每个实付属性一次。 */
+  perMark?: boolean;
   refund?: MarkRule['refund'];
 }
 export interface SupportPayment {
@@ -61,6 +63,11 @@ export interface SupportStep extends SupportCast {
   /** 派生入账和支出发生在本体付款之后，不计入该次本体的付费档位。 */
   derived?: { skill: string; gained: Quantities; overflow: Quantities; paid: SupportPayment[] };
   copy?: 'confirmed' | 'unknown' | 'random';
+}
+/** 每次对应属性实付产生的超限命中数；只有逐枚型才按枚数发出命中。 */
+export function paidHits(step: SupportStep, payment: SupportPayment) {
+  if (payment.count <= 0 || payment.member !== step.member || payment.skill !== step.skill) return 0;
+  return step.choice?.perMark ? payment.count : 1;
 }
 export interface SupportPlan {
   opening: Quantities;

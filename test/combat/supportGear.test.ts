@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import { supportPlans } from '../../src/combat/optimizer/supportPlan';
+import { directSupportChoice } from '../../src/combat/rules/paymentWindow';
+import { appendTimedRules } from '../../src/combat/rules/gear';
 import { supportSets } from '../../src/combat/optimizer/gearSearch';
 import { prepareSupportGear } from '../../src/combat/rules/supportGear';
 import { compileAxisEffects } from '../../src/combat/rules/axisEffects';
@@ -63,6 +65,24 @@ it('彻底清理只移交星决付费后的暴击率，队友重击实付的架�
   expect(plan.payments).toHaveLength(2);
   const state = prepareSupportGear(plan, [[], casts], [[], [gear('1901040')]]);
   expect(state.active.map(b => b.effect.attributes)).toEqual([{ 7: 2400 }]);
+});
+
+it('支援装备按付款条款区分一次合并超限和逐枚命中，不靠回放文案猜次数', () => {
+  for (const [skill, element, count] of [['11100113', '风', 1], ['11200113', '雷', 2], ['10101013', '风', 2]] as const) {
+    const text = heroes[skill.slice(0, 6)].skills.find(s => s.id === skill)!.levels[0].description;
+    const choice = directSupportChoice(0, skill, '星决技', text);
+    const plans = supportPlans({ [element]: 2 }, [{ cast: { member: 0, skill }, gains: {}, choice }]);
+    const plan = plans.find(p => p.payments[0]?.count === 2)!;
+    // 只移除付款和超限叙述，保留姬瑟贝露独立的破架势数值条款。
+    const casts = [[{ id: skill, kind: '星决技', text: text.split('。').filter(t => !t.includes('超限')).join('。'), title: '名称已变', times: 1, produces: {} }]];
+    const apply = (p: typeof plan) => prepareSupportGear(p, casts, [[gear('test')]], sources => {
+      const program = compileAxisEffects([]);
+      appendTimedRules(program, sources[0], [{ on: { kind: 'hit', damageType: 'overload' }, max: 6, recipient: 'party', attribute: '7' }], [100]);
+      return program;
+    });
+    expect(apply(plans[0]).active).toEqual([]);
+    expect(apply(plan).active.map(a => a.count)).toEqual([count]);
+  }
 });
 
 it('热火朝天保留准备期已消费的种类，主控新增属性只影响下一行', () => {

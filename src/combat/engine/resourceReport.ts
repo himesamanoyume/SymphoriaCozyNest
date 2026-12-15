@@ -1,6 +1,6 @@
 import type { AxisLedgerRow, AxisResult } from '../../logic/axis';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
-import type { SupportPlan } from '../optimizer/supportPlan';
+import { paidHits, type SupportPlan } from '../optimizer/supportPlan';
 import type { Quantities } from './resources';
 import { petTechniques } from '../../logic/team';
 import { petProgram } from '../rules/petProgram';
@@ -55,7 +55,8 @@ export function resourceReport(input: Pick<TeamSolveInput, 'heroSkills' | 'petMa
     const title = step.chase ? `追击第${step.chase}段` : step.extension ? extensionTitle(step.extension) : source?.title ?? skill;
     const label = `${name} · ${title}${step.charge ? `（第${step.charge}次）` : ''}`;
     const payments = amounts(step.paid);
-    let reason: string | undefined;
+    const hits = step.paid.reduce((n, payment) => n + paidHits(step, payment), 0);
+    let reason = hits ? `触发${hits}次超限命中，队友直伤不计入主控` : undefined;
     if (choice && !step.paid.length) {
       const possible = Object.entries(choice.options).some(([el, n]) => (before[el] ?? 0) + (step.gained[el] ?? 0) >= (choice.partial ? 1 : n));
       reason = possible ? '本方案保留印记，未选择可选消费' : '付款时库存不足，后续产出不能倒借';

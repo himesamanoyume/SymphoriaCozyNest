@@ -25,6 +25,8 @@ it('新生和甜点时光只认已记录的前序与局部间隔，不能由主�
     expect(!!effect(lily, '1900320')).toBe(gap !== undefined && gap <= 5000);
     expect(lily.utility.filter(u => u.effect.includes('格挡'))).toHaveLength(Number(gap !== undefined));
     expect(lily.echo.carries[0].rows).toEqual([0]);
+    expect(lily.ctx.memberLayerInputs[1].castsByKind?.精准防御 ?? 0).toBe(Number(gap !== undefined));
+    expect(lily.ctx.memberLayerInputs[1].kit?.summon).toBe(false);
     expect(lily.opening.风).toBe(4);
   }
   expect(effect(play('199001', '10095', { guardToEchoMs: 0 }), '1900320')).toBeUndefined();

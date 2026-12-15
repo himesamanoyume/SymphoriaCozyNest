@@ -22,6 +22,7 @@ it('全部主动直付在十二级正文中与编辑器同一条款，充能派�
       for (const { mark } of marks) {
         expect(mark!.options).toEqual(rule.options);
         expect(rule.partial).toBe(mark!.partial);
+        expect(!!rule.perMark).toBe(mark!.perMark);
         expect(rule.variable).toBe(mark!.partial && !mark!.allOfElement);
         expect(rule.independent).toBe(!mark!.choice && marks.length > 1);
       }

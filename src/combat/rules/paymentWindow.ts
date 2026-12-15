@@ -21,7 +21,7 @@ export function directSupportChoice(member: number, skill: string, kind: string,
 
 export function supportChoice(member: number, mark: MarkRule): SupportChoice {
   return { member, skill: mark.skillId, options: mark.options, partial: mark.partial, variable: mark.partial && !mark.allOfElement,
-    independent: !mark.choice && Object.keys(mark.options).length > 1, ...(mark.refund && { refund: mark.refund }) };
+    independent: !mark.choice && Object.keys(mark.options).length > 1, ...(mark.perMark && { perMark: true }), ...(mark.refund && { refund: mark.refund }) };
 }
 
 /** 只绑定实际本体。不能从星携的格挡反击、召唤物或星结合击反推同页的直接消费。 */

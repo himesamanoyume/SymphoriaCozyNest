@@ -1,7 +1,8 @@
 import { prepareAxis, type AxisEntry, type AxisResult } from '../../logic/axis';
 import type { LayerInput } from '../../logic/layers';
-import { scanKit } from '../../logic/conditions';
-import { actionOf, castSequence, isChase } from './timeline';
+import { actionOf, castSequence, isChase } from './casts';
+import { healsAfterHit, immediateHeals } from '../formulas/healing';
+import { skillShield } from '../rules/katalu';
 
 import type { SeedReceipt } from '../rules/seeds';
 import type { WillSource } from '../rules/will';
@@ -29,8 +30,9 @@ export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' 
   rows?: { component: AxisEntry['component']; skipped?: string; derived?: string; blocked?: string; seed?: SeedReceipt; impacts?: AxisResult['rows'][number]['impacts'] }[];
 }): LayerInput {
   const count = (dict: Record<string, number>) => Object.values(dict).reduce((n, x) => n + x, 0);
-  if (result.rows?.some(row => row.blocked || row.derived === '普攻自动追击')) {
-    const valid = result.rows.filter(row => !row.skipped && (!row.derived || row.derived === '普攻自动追击'));
+  if (result.rows?.some(row => row.blocked || row.derived === '普攻自动追击' || row.derived === '露米响应' || row.derived === '木棺周期')) {
+    const valid = result.rows.filter(row => !row.skipped && (!row.derived || row.derived === '普攻自动追击'
+      || row.derived === '露米响应' || row.derived === '木棺周期'));
     facts = { ...axisFacts(valid), eventAxis: true, timedAxis: facts.timedAxis, healthEvents: facts.healthEvents, shieldEvents: facts.shieldEvents };
   }
   if (result.rows?.some(row => row.seed)) {
@@ -49,31 +51,36 @@ export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' 
   return { ...facts, marksSpent: count(result.paid), marksGained: count(result.gained) - party, spentElements: result.paid };
 }
 
-/** 供尚未完全迁移的效果读取同一份动作事实。不能用技能目录的 kind 推算施放次数。 */
+/** 读取实际动作及对应的治疗和护盾事件；同一页的其他条款不构成已施放事实。 */
 export function axisFacts(entries: readonly Pick<AxisEntry, 'component' | 'delayMs' | 'beforeAction'>[]): LayerInput {
   if (!entries.length) return {};
   const components = entries.map(entry => entry.component);
   const sequence = castSequence(components);
   const castsByKind: Record<string, number> = {};
-  const texts: string[] = [];
-  let hits = 0, chase = 0;
+  let hits = 0, chase = 0, casts = 0;
+  let heal = false, shield = false, summon = false;
   for (const [index, entry] of entries.entries()) {
     const { component } = entry;
     const action = sequence[index];
     if (action.start) {
       const kind = actionOf(component);
       castsByKind[kind] = (castsByKind[kind] ?? 0) + 1;
-      texts.push(component.sourceText);
+      casts++;
       if (isChase(component)) chase++;
+      if (immediateHeals(component.key.split(':')[0], kind)) heal = true;
     }
-    if (!component.reference && !component.inactiveVariant && !action.summon && !component.mark && !component.markParent) hits += component.hits;
+    if (component.reference || component.inactiveVariant || component.mark || component.markParent || component.secondary) continue;
+    if (action.summon) { summon = true; continue; }
+    if (skillShield(component, action.start)) shield = true;
+    if (component.hits && healsAfterHit(component, component.hits)) heal = true;
+    hits += component.hits;
   }
   // 编辑行只有请求；实际到账、消费和溢出由各候选的 prepareAxis 提供。
   return {
     ...(entries.some(e => e.beforeAction?.hp) && { healthEvents: true }),
     ...(entries.some(e => e.beforeAction?.shieldLost) && { shieldEvents: true }),
-    eventAxis: true, timedAxis: entries.some(e => e.delayMs !== undefined), casts: texts.length, castsByKind, hits, chase,
-    kit: { ...scanKit(texts), chase }, marksGained: 0, marksSpent: 0,
+    eventAxis: true, timedAxis: entries.some(e => e.delayMs !== undefined), casts, castsByKind, hits, chase,
+    kit: { shield, heal, summon, chase, pickup: false, pickupItems: [] }, marksGained: 0, marksSpent: 0,
     castReason: Object.entries(castsByKind).map(([kind, count]) => `${kind}×${count}`).join('、'),
   };
 }

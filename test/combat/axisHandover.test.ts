@@ -19,6 +19,16 @@ function setup(id: string, grade = 0) {
   return { row, run, skills };
 }
 
+it('主控动作条件不从段落里借未发生的治疗、拾取、追击、召唤或护盾', () => {
+  const plain = setup('107002').row('01:seg:0');
+  const component = { ...plain.component, sourceText: '入场时触发。召唤木棺。触发追击。获得护盾。治疗效果。拾取「灵木之种」。' };
+  expect(axisFacts([{ component }]).kit).toEqual({ chase: 0, heal: false, pickup: false, pickupItems: [], shield: false, summon: false });
+  const shield = setup('108005').skills.flatMap(s => s.damage).find(d => d.nativeElementId === 108005157)!;
+  expect(axisFacts([{ component: { ...shield, sourceText: '' } }]).kit?.shield).toBe(true);
+  const heal = setup('107002').row('13:seg:5');
+  expect(axisFacts([{ component: { ...heal.component, sourceText: '' } }]).kit?.heal).toBe(true);
+});
+
 it('米砂主控拾取按物品分账，不会额外施放、倒借种子或重复叠加，支援六定弦和天赋分开', () => {
   const { row, run, skills } = setup('107002', 6);
   const echo = row('12:seg:0'), basic = row('01:seg:0'), one = row('12:pickup:one'), all = row('12:pickup:all');

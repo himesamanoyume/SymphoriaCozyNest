@@ -4,8 +4,18 @@ import { soulDynamicTeam, soulTeamContribution, type SoulChoice, type Soulessenc
 import { type TeamMods } from '../logic/damage';
 import { estimateLayers, type LayerInput } from '../logic/layers';
 import { conditionMet, detectCondition } from '../logic/conditions';
-import { appliesTo, filterTriggerableText, parseBuffText, TEAM_SCOPE, type BuffParseOptions } from '../logic/team';
+import { appliesTo, filterTriggerableText, layersFromCasts, parseBuffText, TEAM_SCOPE, type BuffParseOptions, type PlannedCast } from '../logic/team';
 import type { HeroSkillSelections, TeamHeroSkills, TeamMemberState } from './contracts';
+import type { SupportPayment } from './optimizer/supportPlan';
+
+/** 仅兼容没有步骤的旧汇总。不能把星鸣文字里的可选追击当成已经按键。 */
+export function legacySupportLayers(casts: PlannedCast[], payments: readonly SupportPayment[]): LayerInput {
+  const facts = layersFromCasts(casts), spentElements: Record<string, number> = {};
+  for (const { element, count } of payments) spentElements[element] = (spentElements[element] ?? 0) + count;
+  const chase = casts.filter(c => c.kind === '星携技' && /(?:^|[。\n])发起追击/.test(c.text)).length;
+  return { ...facts, spentElements, marksSpent: payments.reduce((n, p) => n + p.count, 0), chase,
+    pickups: {}, pickupEnergy: 0, pickupHeals: 0, kit: facts.kit && { ...facts.kit, pickup: false, pickupItems: [], chase } };
+}
 
 /**
  * Break 条件增伤：架势被破坏期间。

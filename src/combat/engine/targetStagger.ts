@@ -1,7 +1,7 @@
 import type { AxisLedgerRow } from '../../logic/axis';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import { petTechniques } from '../../logic/team';
-import type { SupportPlan } from '../optimizer/supportPlan';
+import { paidHits, type SupportPlan } from '../optimizer/supportPlan';
 import { replayCasts } from '../rules/preparation';
 import { isDerivedHeavy } from '../rules/derivedHeavy';
 import { petStates } from '../rules/petStates';
@@ -75,7 +75,7 @@ export function targetStagger(input: Pick<TeamSolveInput, 'mainIndex' | 'petMap'
     }
     if (step.skill === '10700301' && isDerivedHeavy(step)) heavy(step.member, 0);
     if (step.skill === '11200113' || (step.skill === '11200101' && isDerivedHeavy(step))) {
-      for (const payment of step.paid) overload(step.member, 0, payment.count);
+      for (const payment of step.paid) overload(step.member, 0, paidHits(step, payment));
     }
   }
   const main = input.mainIndex, hero = team[main].heroId;

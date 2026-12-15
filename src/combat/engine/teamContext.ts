@@ -10,16 +10,16 @@ import { compileAxisEffects, type AxisSource } from '../rules/axisEffects';
 import { permanentTeamSoul } from '../rules/gear';
 import { equippedSets } from '../rules/equipment';
 import { prepareSupportGear, supportGearIds, withTransfers } from '../rules/supportGear';
-import { supportHealing } from '../formulas/healing';
+import { supportLayers } from './supportLayers';
 import { timedTransfers } from './transfers';
 import { applySupportActions } from '../rules/supportActions';
 import { supportGrades, gradedCasts } from '../rules/support';
 import { preparedSkills } from '../rules/preparedSkills';
 import { type SupportPlan } from '../optimizer/supportPlan';
-import { pickupFacts, replayCasts, replaySupport } from '../rules/preparation';
+import { replayCasts, replaySupport } from '../rules/preparation';
 import { elementsFromTags, heroDamageElements, parseMarks, petTeamBuffs, teammateCasts, supportCasts, layersFromCasts, petTechniqueCasts, type BuffParseOptions, type TeamBuff, type PetSkillsMap } from '../../logic/team';
 import type { HeroSkillSelections, TeamHeroSkills, TeamMemberState, TeamContext, ModEntry, MarkSource } from '../contracts';
-import { parseTeamMods, previewClaim, previewSkillEffects, previewSet, previewSoul } from '../legacyPreview';
+import { legacySupportLayers, parseTeamMods, previewClaim, previewSkillEffects, previewSet, previewSoul } from '../legacyPreview';
 
 export function supportSetSource(member: number, name: string, effect: NonNullable<Equipment['set']>['effects'][number]): AxisSource {
   return { member, id: effect.id, level: effect.pieces, label: `队友${member} · 套装 ${name} ${effect.pieces}件`, text: effect.description };
@@ -121,7 +121,7 @@ export function collectTeamContext(
     // 个人技能仅读取自己的动作、实际到账与支付。施放前库存只参与装备重放，不从这里继承。
     const key = `${member.heroId}:${member.grade}`;
     const routeKey = cache && `${key}:${member.level}:${support.waitForHeal !== false}:` + JSON.stringify(steps?.map(s => [s.skill, s.charge, s.chase,
-      s.extension, s.burst, s.ultimateMarks, s.copy, s.gained, s.later, s.seeds, s.paid, s.derived]));
+      s.extension, s.burst, s.guard, s.ultimateMarks, s.copy, s.gained, s.later, s.seeds, s.paid, s.derived]) ?? payments);
     const known = routeKey && cache?.routes.get(routeKey);
     if (known) return known;
     let base = cache?.baseCasts.get(key);
@@ -130,27 +130,9 @@ export function collectTeamContext(
       cache?.baseCasts.set(key, base);
     }
     const plan = replayCasts(base, steps);
-    const facts = { ...layersFromCasts(plan), ...battle };
-    if (steps) {
-      const receipts = steps.map(s => [...Object.values(s.gained), ...Object.values(s.later), ...Object.values(s.derived?.gained ?? {})]
-        .reduce((sum, n) => sum + n, 0));
-      const ultimate = steps.findIndex(s => plan.some(c => c.id === s.skill && c.kind === '星决技'));
-      facts.marksGained = receipts.reduce((sum, n) => sum + n, 0);
-      facts.marksBeforeUltimate = receipts.slice(0, Math.max(0, ultimate)).reduce((sum, n) => sum + n, 0);
-    }
-    const spentElements: Record<string, number> = {};
-    for (const payment of payments) spentElements[payment.element] = (spentElements[payment.element] ?? 0) + payment.count;
-    const extra = steps?.filter(s => s.chase).length ?? 0;
-    const chase = extra + plan.filter(c => c.kind === '星携技' && /(?:^|[。\n])发起追击/.test(c.text)).length;
-    const { picked, energy, heals } = pickupFacts(steps ?? []);
-    const pickupItems = Object.keys(picked);
-    const skillHeals = steps && supportHealing(steps, support.waitForHeal);
-    const layers = { ...facts, spentElements, marksSpent: payments.reduce((n, p) => n + p.count, 0),
-      skillHeals, ultimateHeal: skillHeals ? !!skillHeals[`${member.heroId}13`] : facts.ultimateHeal,
-      pickups: picked, pickupEnergy: energy, pickupHeals: heals, chase,
-      casts: (facts.casts ?? 0) + extra, castsByKind: extra ? { ...facts.castsByKind, 追击: extra } : facts.castsByKind,
-      kit: facts.kit && { ...facts.kit, pickup: !!pickupItems.length, pickupItems, chase,
-        heal: skillHeals ? heals > 0 || Object.keys(skillHeals).length > 0 : facts.kit.heal } };
+    const facts = steps ? supportLayers(member.heroId, member.grade, plan, steps, payments, support.waitForHeal)
+      : legacySupportLayers(plan, payments);
+    const layers = { ...facts, ...battle };
     const route = { casts: plan, layers };
     if (cache && routeKey) {
       if (cache.routes.size >= 4096) cache.routes.clear();
@@ -216,7 +198,7 @@ export function collectTeamContext(
         const profile = petBuildData?.pets[m.pet];
         const casts = petTechniqueCasts(pet, profile);
         const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild, facts } : undefined;
-        info = { casts, layers: layersFromCasts(casts), buffs: petTeamBuffs(pet, { ...opts, isPartner: mi === mainIndex }, setup, battle) };
+        info = { casts, layers: setup ? {} : layersFromCasts(casts), buffs: petTeamBuffs(pet, { ...opts, isPartner: mi === mainIndex }, setup, battle) };
         cache?.pets.set(key, info);
       }
       for (const cast of info.casts) {

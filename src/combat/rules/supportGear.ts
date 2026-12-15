@@ -1,7 +1,6 @@
-import { createBattle } from '../engine/events';
-import { carryPhase } from '../engine/casts';
+import { createBattle, type Event } from '../engine/events';
 import { supportHealCount } from '../formulas/healing';
-import type { SupportPlan } from '../optimizer/supportPlan';
+import { paidHits, type SupportPlan, type SupportStep } from '../optimizer/supportPlan';
 import { heavyContacts } from './preparation';
 import { compileAxisEffects, type AxisSource, type Bonus, type EffectProgram } from './axisEffects';
 import type { PlannedCast } from '../../logic/team';
@@ -105,6 +104,15 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     for (const shield of shields ?? []) if (shield.active === member) {
       battle.dispatch({ kind: 'shield', actor: 'party', skill: '1900780', target: actor });
     }
+    // 印记次数与超限命中次数是两套口径，不能扫描拼接出来的动作说明决定是否命中。
+    function pay(step: SupportStep, event: Omit<Event, 'kind'>) {
+      for (const payment of step.paid) {
+        const { element, count } = payment, hits = paidHits(step, payment);
+        if (!hits) continue;
+        battle.dispatch({ ...event, kind: 'spend', element, count });
+        for (let hit = 1; hit <= hits; hit++) battle.dispatch({ ...event, kind: 'hit', damageType: 'overload', element, hit });
+      }
+    }
     let cast = 0, indexInPlan = 0;
     for (const step of steps) {
       if (step.member !== member) continue;
@@ -112,10 +120,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       if (step.chase) {
         const event = { actor, cast: ++cast, action: '追击', skill: step.skill, inventory: step.before };
         battle.dispatch({ ...event, kind: 'chase' });
-        for (const { element, count } of step.paid) {
-          battle.dispatch({ ...event, kind: 'spend', element, count });
-          battle.dispatch({ ...event, kind: 'hit', damageType: 'overload', element });
-        }
+        pay(step, event);
         continue;
       }
       // replayCasts 按步骤排除追击后逐项重建。同一技能 ID 的补弹重击和强化普攻不能取首项冒充。
@@ -127,7 +132,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       const time = times?.get(step);
       if (step.guard && time !== undefined) battle.dispatch({ actor, cast: ++cast, kind: 'cast',
         action: step.guard, skill: `${skill.slice(0, 6)}22`, time: 0 });
-      const target = action.kind === '星携技' ? carryPhase(action.text) : undefined;
+      const target = action.kind === '星携技' ? action.phase : undefined;
       for (let i = 0; i < action.times; i++) {
         const event = { actor, cast: ++cast, skill, action: action.kind, inventory: step.before, time };
         const events = battle.dispatch({ ...event, kind: 'cast', target });
@@ -160,10 +165,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       const event = { actor, cast, skill, action: action.kind, time };
       if (step === confirmed) battle.dispatch({ ...event, kind: 'break' });
       for (const [element, count] of Object.entries(step.gained)) battle.dispatch({ ...event, kind: 'gain', element, count });
-      for (const { element, count } of step.paid) {
-        battle.dispatch({ ...event, kind: 'spend', element, count });
-        if (action.text.includes('超限伤害') || skill === '11200213') battle.dispatch({ ...event, kind: 'hit', damageType: 'overload', element });
-      }
+      pay(step, event);
       for (const [element, count] of Object.entries(step.later)) battle.dispatch({ ...event, kind: 'gain', element, count });
       if (step.derived) {
         const source = { ...event, skill: step.derived.skill };

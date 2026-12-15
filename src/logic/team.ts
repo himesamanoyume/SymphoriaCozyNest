@@ -376,6 +376,8 @@ export interface PlannedCast {
   kind: string;
   text: string;
   times: number;
+  /** 战斗计划只在解析星携主动作时读取一次，后续不再扫描叙述。 */
+  phase?: ReturnType<typeof carryPhase>;
   /** 准备期按次拆开的充能施放序号，从 1 开始。 */
   charge?: number;
   produces: Record<string, number>;
@@ -434,6 +436,7 @@ export function supportCasts(skills: Parameters<typeof teammateCasts>[0], levels
   const cast: PlannedCast = { id: skill.id, title: skill.title, kind: '星携技', text, times: 1,
     produces: parseMarks(text).produces, cooldown: rec.cooldownSeconds, level: rec.level };
   const phase = carryPhase(text);
+  cast.phase = phase;
   if (phase === 'enter') plan.unshift(cast);
   else if (phase === 'leave') plan.push(cast);
   return plan;
@@ -506,7 +509,8 @@ export function petTeamBuffs(
   const build = setup ? setup.build ?? defaultPetBuild(setup.profile) : null;
   const factors = setup && build ? selectedFactors(setup.data, setup.profile, build) : null;
   const panel = setup && build && factors ? computePetPanel(setup.data, setup.profile, build, factors) : null;
-  const petLayers: LayerInput = { ...layersFromCasts(petTechniqueCasts(pet, setup?.profile)), ...battle };
+  // 正式培养已有实际次数和条件，只有缺培养档案的旧预览需要从文字猜测触发能力。
+  const petLayers: LayerInput = setup ? {} : { ...layersFromCasts(petTechniqueCasts(pet)), ...battle };
   const effectContext: EffectContext = {
     targetKind: 'hero', targetElements: opts?.elements ?? [], isPartner: opts?.isPartner !== false, isMain: opts?.isMain !== false,
     sourceBase: panel?.base ?? {}, sourceTotal: panel?.total ?? {},
