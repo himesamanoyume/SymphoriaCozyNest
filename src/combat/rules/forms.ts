@@ -2,6 +2,7 @@ import type { AxisEntry } from '../../logic/axis';
 import type { FormRule, HeroAction } from '../engine/heroActions';
 import { actionOf, castSequence } from '../engine/timeline';
 import { heavyRules } from './derivedHeavy';
+import { balance } from './balance';
 import { skillShield } from './katalu';
 import { copiedMark, lastReceipt, markCost } from './marks';
 
@@ -257,30 +258,6 @@ const healingOverload: RuleFactory = (grade, casts) => {
       if (previous === 'echo') {
         action.signal = { kind: 'derivedHeavy', afterHit: 1 };
         action.note = '星鸣后长按派生，按首击后施加光易伤、整段结束治疗一次估算。';
-      }
-    },
-  };
-};
-
-const balance: RuleFactory = (grade, casts) => {
-  let ready = false, heavy = false, ultimate = false;
-  return {
-    before(action, inventory) {
-      const d = action.row.component, kind = actionOf(d), { start } = casts[action.parent];
-      if (d.nativeLabel?.includes('引爆')) { action.blocked = '持印变体只替换对应地伤，不额外施放'; return; }
-      const held = (inventory['地'] ?? 0) >= 2 || (inventory['光'] ?? 0) >= 2;
-      if (start && (kind === '星鸣技' || kind === '星决技' || (kind === '星携技' && grade >= 2))) {
-        ready = true;
-        action.note = '获得阴阳聚气，按15秒内未过期估算。';
-        if (kind === '星决技') ultimate = held;
-      }
-      if (d.nativeSkillId === '10100843') {
-        if (!ready) { action.blocked = '未获得阴阳聚气'; return; }
-        if (start) heavy = held;
-      }
-      if (d.chargedVariant && (kind === '星决技' ? ultimate : heavy)) {
-        action.row = { ...action.row, component: d.chargedVariant };
-        action.note = '施放时持有至少2枚地或光印记，按同级引爆轨道替换地伤，不消耗印记。';
       }
     },
   };

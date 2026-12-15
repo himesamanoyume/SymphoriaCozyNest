@@ -76,6 +76,11 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'grade' && id === '107001' && level === '4' && clause.includes('消耗风印记时')) {
       return record('操作假设', '主控和支援均按星决本体先结清风木，再产木、付木；满仓溢出仍需付款', ['extraWood', 'supportPlans:onSpend']);
     }
+    if (kind === 'grade' && id === '101008') {
+      if (level === '1' && clause.includes('星鸣技命中敌方后')) return record('操作假设', '首次命中后同目标减防取最高，仅自身提高攻击力，按未到期估算', ['mainSkillProgram', 'supportGrades']);
+      if (['2', '4'].includes(level) && clause.includes('阴阳聚气')) return record('操作假设', '二定弦入场获得聚气与个人暴击；四定弦聚气时自身防御和暴伤提高，不移交', ['balance', 'mainSkillProgram']);
+      if (level === '6' && clause.includes('强化重击伤害倍率提高35%')) return record('推导', '四段地光与四个持印替换元素按客户端槽21加成3500基点，不影响普通重击', ['10100843', 'compileBalance']);
+    }
     if (kind === 'grade' && id === '101010' && level === '6' && /至多可消耗2枚风印记|若消耗2枚风印记/.test(clause)) {
       return record('操作假设', '主控与支援均允许特殊重击付一或两风，只有实际付两枚后才返一枚，同一动作不可重复支付', ['gradedSpecialHeavy', 'bond', 'extendSupport']);
     }
@@ -96,6 +101,18 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (['10700312', '10700321', '11200112', '11200113', '11200121'].includes(id) && /派生(?:特殊)?重击第[二三]型/.test(clause)) {
         return record('操作假设', '主控和支援共享派生窗口；支援只在入场、星鸣或星决对应动作后接一次，满蓄实付与星决分账', ['heavyRoutes', 'derivedHeavy']);
+      }
+      if (id === '10100801' && clause.includes('至多四段的强化重击')) {
+        return record('操作假设', '按聚气后依形态顺序释放四段，每段地光组共用一次施放；无帧地伤暂取一次，组内顺序非实测', [...links, 'balance', 'actionRoutes:balanceChain']);
+      }
+      if (['10100812', '10100813'].includes(id) && clause.includes('获得「阴阳聚气」效果')) {
+        return record('操作假设', '星鸣或星决施放后可用，按15秒未到期估算，不由星结合击开启', ['balance']);
+      }
+      if (['10100801', '10100813'].includes(id) && clause.includes('拥有2枚及以上地印记或2枚及以上光印记')) {
+        return record('操作假设', '每次施放前分别检查地、光库存，只替换对应地伤；星决首段命中次数仍待确认，不补倍率差', ['compileBalance', 'balance']);
+      }
+      if (id === '10100861' && clause.includes('强化重击命中敌方时')) {
+        return record('操作假设', '仅强化组命中后逐层增加自身穿透，最多三层，按15秒未过期估算', ['enhancedHeavy', 'mainSkillProgram']);
       }
       if (id === '10101001' && clause.includes('普攻第五段命中敌方时，获得1枚风印记')) {
         return record('操作假设', '普通形态第五段命中产一风；支援限入场后一轮，不按重复命中或人数放大', ['101010099', 'bond', 'bondWindows']);
@@ -149,7 +166,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['10800201', '10800212'].includes(id) && /蓄力段数达到二段，攻击命中|第五段命中敌方时，自身获得1枚水印记/.test(clause)) {
         return record('操作假设', '支援星鸣后二段蓄力与四定弦星决后三段蓄力分别产水，流水之灵重复命中不叠减防', ['actionRoutes:waterCharge', 'actionRoutes:waterFinal']);
       }
-      if (['10100722', '10101422', '10700121', '10700212', '10800121', '10900213', '19900312'].includes(id)
+      if (['10100722', '10100812', '10100821', '10101422', '10700121', '10700212', '10800121', '10900213', '19900312'].includes(id)
         && /^(?:命中敌方时，|施放后)?获得1枚[火风地木冰水雷光暗]印记$/.test(clause)) {
         return record('操作假设', '按一次本体完整命中比较主控编辑建议与支援产出，逐击到账时点未实测', ['checkSupportMarks', 'suggestedProduction', 'supportCasts']);
       }

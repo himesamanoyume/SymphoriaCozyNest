@@ -731,9 +731,10 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
   return (team: TeamMemberState[]) => {
     const main = team[mainIndex];
     const effects = team.map((m, i) => {
-      if (!catalog || policy.alternate === false || i === mainIndex || !['109001', '101010', '103002'].includes(m.heroId)) return;
-      if (catalog.data.heroes.find(h => h.id === m.heroId)?.profession !== '3') return;
-      return windowEffects(m, equippedSets(catalog.data, m), catalog.soulData);
+      if (!catalog || policy.alternate === false || i === mainIndex || !['109001', '101010', '103002', '101008'].includes(m.heroId)) return;
+      const profession = catalog.data.heroes.find(h => h.id === m.heroId)?.profession;
+      if (profession !== (m.heroId === '101008' ? '1' : '3')) return;
+      return windowEffects(m, equippedSets(catalog.data, m), profession, catalog.soulData);
     });
     const key = team.map((m, i) => {
       const e = effects[i];
@@ -788,8 +789,9 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     // 先保留各条动作路线的顺序，再保留路线内原有的付款顺序；不重放前手或重复发放奇波印记。
     let groups = [supportPlans(allies, [], payment, partner)];
     for (const { index, routes, windows, burst } of actors) {
+      const selected = team[index].heroId === '101008' && effects[index]?.basic === false ? routes.slice(0, 1) : routes;
       groups = windows ? groups.map(group => group.flatMap(p => windowPlans(p, windows, effects[index])))
-        : groups.flatMap(group => routes.map(actions => extendSupport(group, actions)));
+        : groups.flatMap(group => selected.map(actions => extendSupport(group, actions)));
       // 一轮强化普攻无新印记收支；已审核且没有摧锋时，保留先到的不接招分支即可。
       if (burst && effects[index]?.basic !== false) groups = groups.map(group => rubyFollow(group, index, team[index].grade));
     }

@@ -164,6 +164,7 @@ const healing = {};
 const conflicts = new Set();
 const ruby = { levels: 0, sequence: [] };
 const rubyText = read('public/data/hero-skills.json')['103002'].skills.find(s => s.id === '10300201');
+const balanceNames = read('public/data/hero-element-names.json').elements;
 for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Object.entries(hero.skills)) {
   for (const [level, entry] of Object.entries(record.levels)) {
     for (const g of entry.groups) if (g.r && g.w.length) formFrames(skill, level, g);
@@ -287,6 +288,13 @@ for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Obj
         const row = local.overrides[`${owner}:${level}:${g?.el}`];
         if (!g || !config || config.unresolved || !row || ![1, 2].includes(config.type)
           || g.y !== config.type || g.e !== config.element || Math.round(g.r * 100) !== row.params[1]) return false;
+        if (owner === '10100843') {
+          // 佩佩四段共用同一子动作，段号还须与客户端标签、形态和播放器对应。无窗地伤不补帧。
+          const stage = Number(/^强化重击([1-4])伤害/.exec(balanceNames[g.el]?.[0])?.[1]);
+          if (!stage || row.params[21] !== 3500 || g.b !== 'ATK' || !config.tags.includes(301)) return false;
+          if (g.w.length && formFrames(skill, level, g).some(([, form, player, channel]) =>
+            form !== stage - 1 || Number(player) !== form || channel !== 0)) return false;
+        }
         if (singletons.has(g.el)) return g.w.length === 0 && g.h === 0;
         const windows = selected(g);
         if (!windows.length || (hitOnly && windows.length !== g.h)) return false;

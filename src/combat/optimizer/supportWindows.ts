@@ -1,7 +1,7 @@
 import { TEAM_SCOPE } from '../../logic/team';
 import { soulProfessionMatches, soulSkillText, type SoulessenceData } from '../../logic/soulessence';
 import type { TeamMemberState } from '../../logic/teamSolve';
-import type { EquipSet } from '../../logic/loadout';
+import { PROFESSION_NAMES, type EquipSet } from '../../logic/loadout';
 import { supportGearIds } from '../rules/supportGear';
 import { gradedSpecialHeavy, paymentClauses } from '../rules/marks';
 import { supportChoice } from '../rules/paymentWindow';
@@ -52,11 +52,11 @@ export function rubyFollow(plans: SupportPlan[], member: number, grade: number) 
 
 interface WindowEffects { basic: boolean; spend: boolean }
 
-// 末音、涂山小玉、红宝石的个人状态不交接，当前合法团队装备只观察摧锋次数、是否实付和印记种类。
+// 这些支援连段的个人状态不交接，当前合法团队装备只观察摧锋次数、是否实付和印记种类。
 // 未经审核的新团队效果走完整展开，避免静默套用旧等价类。
 const independent = new Set(['19998209', '19998211', '19998221', '19998225',
   '1900930', '1900790', '1900770', '1900760', '1900780', '1901280']);
-export function windowEffects(member: TeamMemberState, sets: Iterable<{ set: EquipSet; count: number }>, souls?: SoulessenceData | null) {
+export function windowEffects(member: TeamMemberState, sets: Iterable<{ set: EquipSet; count: number }>, profession: string, souls?: SoulessenceData | null) {
   let basic = false, spend = false;
   for (const { set, count } of sets) for (const effect of set.effects) {
     if (effect.pieces > count || independent.has(effect.id)) continue;
@@ -66,7 +66,7 @@ export function windowEffects(member: TeamMemberState, sets: Iterable<{ set: Equ
   if (member.soul) {
     const item = souls?.items[member.soul.id];
     if (!item) return;
-    if (item.skill && soulProfessionMatches(item, '猛攻')) {
+    if (item.skill && soulProfessionMatches(item, PROFESSION_NAMES[profession])) {
       const id = item.skill.id;
       if (id === '1901160') spend = true;
       else if (!independent.has(id) && (supportGearIds.has(id) || TEAM_SCOPE.test(soulSkillText(item, member.soul.star)))) return;

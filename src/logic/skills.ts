@@ -56,6 +56,8 @@ export interface DamageComponent {
   inactiveVariant?: boolean;
   /** 红宝石强化普攻的连段序号；旧版独立攻击组无序号。 */
   rubyStage?: number;
+  /** 佩佩的四个强化形态，每段的地光组共用一次施放。 */
+  balanceStage?: number;
   /** 仅施放，不伪造命中或最低一点伤害。 */
   castOnly?: boolean;
   /** 枫糖连击：按普攻所选档和二定弦的独立子动作取值。 */

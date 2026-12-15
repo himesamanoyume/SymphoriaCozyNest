@@ -5,7 +5,9 @@ import { mainLedger, axisFacts } from '../../src/combat/engine/axisFacts';
 import { collectTeamContext, planSupports } from '../../src/logic/teamSolve';
 import { damageScalars, DEFAULT_TARGET, mergeTeamMods } from '../../src/logic/damage';
 import { packPanel } from '../../src/logic/damageBatch';
-import { bundle, data, heroes } from './fixtures/data';
+import { bundle, data, heroes, entries } from './fixtures/data';
+import { corrected } from './fixtures/symphoria';
+import { preparationNotes } from '../../src/combat/rules/preparation';
 
 const hero = data.heroes.find(h => h.id === '101008')!;
 const member = (heroId: string, grade: number) => ({ heroId, grade, level: 100, equipment: [], pet: null });
@@ -50,6 +52,50 @@ it('阴阳聚气不由合击或普通重击获得，穿透在命中之后逐层�
   const first = mainLedger([...ult, ...ult], { 地: 1 }, hero.id, 0);
   expect(first.rows.filter(r => [101008084, 101008190].includes(r.component.nativeElementId!)).map(r => r.component.ratio)).toEqual([630, 1228.5]);
   expect(first.rows).toHaveLength(10);
+});
+
+it('四个形态按顺序授权，地光组共享前置与持印快照，漏击不补伤害，跳段不推进或产印', () => {
+  const { get, enhanced, run } = setup(12, 6);
+  const stages = [1, 2, 3, 4].map(n => enhanced.filter(e => e.component.balanceStage === n));
+  expect(stages.map(group => group.length)).toEqual([2, 2, 3, 5]);
+  const [a, b, c, d] = stages;
+  const echo = get(101008027), jump = { ...d[0], produce: { 地: 2 } };
+  const wrong = run([echo, jump, d[1], ...a, ...c, ...b]);
+  expect(wrong.blockedRows.map(r => r.line)).toEqual([2, 3, 6, 7, 8]);
+  expect(wrong.gained).toEqual({});
+  expect(wrong.rows[3].snapshot!.panel['29'] ?? 0).toBe(0);
+  expect(wrong.rows[5].damage).toBe(0);
+  expect(run([echo, ...a, get(101008050), ...b]).blockedRows).toHaveLength(2);
+  const axis = [echo, a[1], b[1], { ...c[0], produce: { 地: 1 } }, c[1], d[3], a[0]];
+  const actual = mainLedger(axis, { 地: 1, 光: 1 }, hero.id, 6);
+  expect(actual.blockedRows).toEqual([]);
+  expect(actual.rows.map(r => r.component.nativeElementId)).toEqual([101008027, 101008103, 101008107, 101008110, 101008111, 101008188, 101008182]);
+  expect(actual.rows.map(r => r.component.key)).toEqual(axis.map(e => e.component.key));
+  expect(actual.paid).toEqual({});
+  expect(axisFacts(actual.rows).castsByKind).toEqual({ 星鸣技: 1, 重击: 5 });
+});
+
+it('佩佩支援只交接四次强化施放的摧锋，不交接持印引爆、穿透或聚气的个人属性', () => {
+  const main = member('107001', 0), actor = member('101008', 6);
+  const equipment = [null, ...['1370911', '1371011', '1371111', '1371211'].map(id => ({ id, level: 1, star: 0, quality: 1 }))];
+  const axis = [{ ...entries(corrected)[2], consume: { 地: 3 } }];
+  const input = { data, hero: data.heroes.find(h => h.id === main.heroId)!, heroSkills: heroes, mainIndex: 0, axis,
+    petMap: {}, battle: {}, targetFor: () => DEFAULT_TARGET };
+  const replay = teamReplay(input, 'page');
+  const regular = replay([main, actor]);
+  expect(regular.ctx.memberLayerInputs[1].castsByKind?.重击).toBeUndefined();
+  const team = [main, { ...actor, equipment }];
+  const result = replay(team);
+  expect(result.coverage).toBe(1);
+  expect(result.ctx.support!.payments).toEqual([]);
+  expect(result.ctx.memberLayerInputs[1].castsByKind?.重击).toBe(4);
+  expect(result.ctx.preparedGear!.active.map(b => [b.effect.source.id, b.count])).toEqual([['19998213', 4]]);
+  expect(result.ctx.mods.defenseReduction).toBe(20);
+  expect(result.ctx.bundles.filter(b => b.member === 1)).toEqual([]);
+  expect(preparationNotes(result.ctx.support!).join('')).toContain('一轮四段强化重击');
+  expect(result.score).toBeGreaterThan(regular.score);
+  expect(result).toEqual(teamReplay(input)(team));
+  expect(replay([main, actor])).toEqual(regular);
 });
 
 it('减防在首次命中后出现，先减目标防御再扣固定穿透和百分比穿透，真伤不变', () => {

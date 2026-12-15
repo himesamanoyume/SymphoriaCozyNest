@@ -113,6 +113,10 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
   }
   if (echoes.length !== 1) return routes;
   if (skill === '10700312' || skill === '11200112') return heavyRoutes(base, skill.slice(0, 6), grade, basic);
+  if (skill === '10100812' && ult.cast?.skill === '10100813' && basic.includes('至多四段的强化重击')) {
+    // 只排星决后的一个完整窗口。四段各一次施放，不按交错的十二组地光伤害重复计数。
+    routes.push([...prefix, before, ult, { cast: { member, skill: '10100801', extension: 'balanceChain' }, gains: {} }, ...tail]);
+  }
   if (skill === '10300212' && ult.cast?.skill === '10300213' && basic.includes('施放重击后，获得1枚火印记')) {
     routes.push([...prefix, { cast: { member, skill: '10300201', extension: 'reload' }, gains: { 火: 1 } }, before, ult, ...tail]);
   }
@@ -203,6 +207,8 @@ export function replayCasts(base: PlannedCast[], steps?: SupportStep[]): Planned
       text: '四定弦星决后直接施放三段蓄力，第五段命中获得1枚水印记，赋予流水之灵。', produces: { 水: 1 } }];
     if (step.extension === 'fireworkChain') return [{ id: step.skill, kind: '重击', title: '鸢回影 · 两段重击', times: 2,
       text: '星鸣后蓄力重击两段，命中引爆焰火，第二段获得1枚火印记。', produces: { 火: 1 } }];
+    if (step.extension === 'balanceChain') return [{ id: step.skill, kind: '重击', title: '佩佩 · 强化重击', times: 4,
+      text: '星决后获得阴阳聚气，长按至闪光后松开，连续施放四段强化重击。', produces: {} }];
     if (step.burst) return [{ id: step.skill, kind: '普攻', title: '灵感的火花 · 强化普攻',
       times: step.burst.last - step.burst.first + 1, text: '星决后按现有弹药接一轮强化普攻。', produces: {} }];
     if (step.extension === 'reload') return [{ id: step.skill, kind: '重击', title: '灵感的火花 · 重击', times: 1,
@@ -281,6 +287,7 @@ export function preparationNotes(plan: SupportPlan): string[] {
       const spend = step.paid.length ? `消耗${step.paid[0].count}枚风印记` : '不消耗印记';
       notes.push(`涂山小玉${source}后接${step.extension === 'bondedHeavy' ? '强化' : ''}特殊重击，${spend}${step.later.风 ? '，六定弦返还1枚风印记' : ''}。`);
     }
+    if (step.extension === 'balanceChain') notes.push('佩佩星决后趁阴阳聚气长按至闪光后松开，接一轮四段强化重击；持印不扣费，摧锋按四次施放估算。');
     if (step.extension === 'reload') notes.push('红宝石入场后、星鸣前重击补充弹药，只按首次产火估算。');
     if (step.burst) {
       const { first, last } = step.burst;
