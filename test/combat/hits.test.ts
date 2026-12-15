@@ -9,7 +9,8 @@ const hero = data.heroes.find(h => h.id === corrected.heroId)!;
 const base = computeStats(data, hero, { equipment: [], grade: 0, level: 100, favorability: 1 });
 const stats = { ...base, totals: { '1': 1000 }, axisSources: [{ id: '1001', level: 10, label: '累势', text: '攻击力提高390点。携带者造成伤害时，自身造成的伤害提高1.2%，持续15秒，可叠加10层。' }] };
 const entry = entries(corrected)[17];
-const row = { ...entry, hits: 5, component: { ...entry.component, hits: 3, ratio: 100 } };
+// 只测三击本体的状态切分，不附带真实重击的露米响应。
+const row = { ...entry, hits: 5, component: { ...entry.component, hits: 3, ratio: 100, lumiResponse: undefined } };
 const target = () => ({ ...DEFAULT_TARGET, defense: 0 });
 
 it('累势在第一击后才生效，同一行内逐击取快照，不能因5人重复触发施放', () => {

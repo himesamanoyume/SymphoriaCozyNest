@@ -58,6 +58,8 @@ export interface DamageComponent {
   /** 由召唤本体携带的三种形态周期，不把某一型的攻击回挂到自身。 */
   coffinCycles?: DamageComponent[][];
   automaticBasic?: DamageComponent[];
+  /** 仅重击和星鸣的固定响应；普攻协同没有已知频率，仍用手填。 */
+  lumiResponse?: DamageComponent;
   secondary?: boolean;
   /** 已由基础轨道覆盖的旧版并列分支，不参与施放分组。 */
   inactiveVariant?: boolean;

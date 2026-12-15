@@ -5,6 +5,18 @@ import { actionOf } from '../engine/casts';
 
 /** 只挂同一档的实际段，不能把旧版合计行、相同倍率的其他变体当作派生。 */
 export function bindAutomaticActions(hero: string, skills: ParsedSkill[]) {
+  if (hero === '107001') {
+    for (const skill of skills) {
+      const heavy = skill.id === '10700101';
+      if (!heavy && skill.id !== '10700112') continue;
+      const response = skill.damage.find(d => d.nativeSkillId === (heavy ? '48005602' : '48005603'));
+      if (!response) continue;
+      for (const d of skill.damage) {
+        if (d.reference || d.inactiveVariant || d.mark || d.secondary) continue;
+        if (heavy ? d.nativeElementId === 107001081 : d.nativeSkillId === '10700142') d.lumiResponse = response;
+      }
+    }
+  }
   if (hero === '101007') {
     const basic = skills.find(s => s.id === '10100701');
     const rows = basic?.damage.filter(d => !d.reference && !d.inactiveVariant) ?? [];

@@ -11,10 +11,18 @@ export function symphoriaActions(entries: AxisEntry[], grade: number, clock?: re
   let whispers = 0, wind = false, bloom = 0, windEnd = 0;
   let manualBloom = -1, payable = false;
   // v1 未单独标记施放 ID，沿用事件时间线的边界；每次星鸣按首次本体命中产一次风。
-  const casts = grade >= 1 ? castSequence(entries.map(e => e.component)) : undefined;
+  const casts = castSequence(entries.map(e => e.component));
   const markedEchoes = new Set<number>();
+  const responses = new Map<number, { component: DamageComponent; last: number; manual?: number }>();
   for (const [index, entry] of entries.entries()) {
-    if (casts && !entry.component.reference && entry.produce['风'] && entry.component.key.startsWith('10700112:')) markedEchoes.add(casts[index].cast);
+    const d = entry.component, { cast } = casts[index];
+    if (d.reference || d.inactiveVariant) continue;
+    if (entry.produce['风'] && d.nativeSkillId === '10700142') markedEchoes.add(cast);
+    const prior = responses.get(cast);
+    if (d.lumiResponse && d.hits) {
+      if (prior) prior.last = index;
+      else responses.set(cast, { component: d.lumiResponse, last: index });
+    } else if (prior && prior.component.key === d.key) prior.manual ??= index;
   }
   const result: HeroAction[] = [];
   for (const [parent, original] of entries.entries()) {
@@ -27,6 +35,14 @@ export function symphoriaActions(entries: AxisEntry[], grade: number, clock?: re
     }
     if (d.reference) { result.push({ row: original, parent }); continue; }
     const id = d.nativeElementId;
+    const response = responses.get(casts[parent].cast);
+    if (d.nativeSkillId === '48005602' || d.nativeSkillId === '48005603') {
+      const valid = response?.manual === parent;
+      result.push({ parent, row: { ...original, consume: {}, produce: {} },
+        blocked: valid ? undefined : '需要本次对应的重击或星鸣本体，每次施放只响应一次',
+        note: valid ? '露米按本次手填响应结算，不重复触发施放或印记收支。' : undefined });
+      continue;
+    }
     if (id === 107001285 || d.key === '10700101:4') {
       const valid = parent === manualBloom;
       result.push({ row: original, parent, blocked: valid ? undefined : '需要风息期间累计四次有效命中，不能重复录入绽放' });
@@ -49,7 +65,7 @@ export function symphoriaActions(entries: AxisEntry[], grade: number, clock?: re
       whispers += d.hits;
       if (whispers >= 10) { wind = true; windEnd = now + 15; gain++; }
     }
-    if (echoHit && casts && !markedEchoes.has(casts[parent].cast)) {
+    if (echoHit && grade >= 1 && !markedEchoes.has(casts[parent].cast)) {
       markedEchoes.add(casts[parent].cast);
       gain++;
     }
@@ -71,6 +87,10 @@ export function symphoriaActions(entries: AxisEntry[], grade: number, clock?: re
           result.push({ row: { component: d.bloom, hits, consume: {}, produce: {} }, parent, derived: '绽放' });
         }
       }
+    }
+    if (response?.last === parent && response.manual === undefined) {
+      result.push({ parent, derived: '露米响应', row: { component: response.component, hits: original.hits, consume: {}, produce: {} },
+        note: `本次${heavy ? '重击' : '星鸣'}未手填露米响应，按末组后响应一次、沿用其目标数估算。` });
     }
   }
   return result;

@@ -68,6 +68,26 @@ function component(key: string, basicLevel = 12) {
   return { component: skill.flatMap(s => s.damage).find(d => d.key === key)!, consume: {}, produce: {} };
 }
 
+it('重击与星鸣每次施放仅响应一次，手填优先，孤立或跨招响应不给伤害和资源', () => {
+  const first = component('10700112:seg:0'), second = component('10700112:seg:1');
+  const extra = component('10700112:mark:木'), lumi = component('10700112:seg:6');
+  const heavy = axis[17], response = axis[18];
+  const rows = [first, extra, second, heavy, heavy];
+  const auto = run(1, rows), manual = run(1, [first, extra, second, lumi, heavy, response, heavy, response]);
+  expect(auto.rows.filter(r => r.derived === '露米响应').map(r => [r.parent, r.component.nativeSkillId]))
+    .toEqual([[2, '48005603'], [3, '48005602'], [4, '48005602']]);
+  expect(auto.total).toBe(manual.total);
+  expect(manual.rows.some(r => r.derived)).toBe(false);
+  const invalid = run(1, [lumi, heavy, response, response, first, lumi, second, { ...lumi, produce: { 风: 5 } }, response], 0);
+  expect(invalid.blockedRows.map(r => r.line)).toEqual([1, 4, 8, 9]);
+  expect(invalid.production).toEqual({ 风: 1 });
+  expect(invalid.rows.filter(r => r.blocked).every(r => !r.damage)).toBe(true);
+  expect(run(0, [axis[2]]).rows).toHaveLength(1);
+  const without = axis.filter(e => e.component.nativeSkillId !== '48005602');
+  expect(run(0, without).total).toBe(run(0).total);
+  expect(run(0, without).rows).toHaveLength(53);
+});
+
 it('一定弦星鸣按施放归并，夹在中间的超限和露米不重置；连续重新起手仍能再产风', () => {
   const first = component('10700112:seg:0'), second = component('10700112:seg:1');
   const extra = component('10700112:mark:木'), lumi = component('10700112:seg:6');
