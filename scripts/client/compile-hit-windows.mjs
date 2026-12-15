@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { compilePetWindows } from './pet-windows.mjs';
 import { rubyWindows } from './ruby-windows.mjs';
 import { summerWindows } from './summer-windows.mjs';
-import { orderedWindows } from './ordered-windows.mjs';
+import { interleavedWindows, orderedWindows } from './ordered-windows.mjs';
 import { compileConditionalRecovery, compilePassiveHeals, compilePetRecovery, compileSelfRecovery } from './pet-recovery.mjs';
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const wiki = read('data-wiki/hero-damage.json');
@@ -400,7 +400,8 @@ const conditionalRecovery = compileConditionalRecovery(petSource, pets, values);
 if (ruby.levels !== 0x1ffe) throw Error('红宝石强化普攻缺少等级');
 const selfRecovery = compileSelfRecovery(petSource, pets, values);
 const ordered = orderedWindows(wiki, forms, local, descriptions);
-const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing, techniques, petRecovery, passiveRecovery, conditionalRecovery, ruby, selfRecovery, ordered };
+const interleaved = interleavedWindows(wiki, forms, local);
+const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing, techniques, petRecovery, passiveRecovery, conditionalRecovery, ruby, selfRecovery, ordered, interleaved };
 const dest = 'src/data/hit-windows.json';
 const output = JSON.stringify(result, null, 2).replace(/\{\s+"hits": (\d+),\s+"levels": (\d+)\s+\}/g, '{"hits": $1, "levels": $2}') + '\n';
 if (process.argv.includes('--check')) {

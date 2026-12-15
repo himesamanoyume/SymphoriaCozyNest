@@ -7,6 +7,50 @@ const tracks = {
   '11200121:2': ['11200149', '完美招架', 305, 7, 1, '3'],
 };
 
+// 仅限同一施放中两组互相穿插的本体直击。其他动作、同帧多轨和无命中帧的接触窗不在此处推断。
+const pairs = {
+  '10100713:0': ['10100713', 303, 1, '10100713', 2, [101007121, 101007127]],
+  '10200101:0': ['10200105', 300, 2, '10200105', 101, [102001028, 102001103]],
+  '10700301:0': ['10700302', 300, 6, '10700302', 2, [107003008, 107003010]],
+  '10900113:0': ['10900113', 303, 7, '10900113', 2, [109001133, 109001173]],
+  '11100101:0': ['11100102', 300, 2, '0', 2, [111001006, 111001008]],
+  '11200101:0': ['11200104', 300, 7, '10900204', 2, [112001026, 112001029]],
+};
+
+export function interleavedWindows(wiki, forms, local) {
+  const result = {};
+  for (const [key, [owner, tag, element, player, formula, elements]] of Object.entries(pairs)) {
+    const skill = key.split(':')[0], hero = skill.slice(0, 6);
+    for (const [level, entry] of Object.entries(wiki.heroes[hero].skills[skill].levels)) {
+      const sequence = elements.map(el => {
+        const matches = entry.groups.filter(g => g.s === owner && g.el === el);
+        const g = matches[0], row = local.overrides[`${owner}:${level}:${el}`], cfg = local.elements[el];
+        const track = forms.tracks[`${skill}:${owner}:${el}`];
+        if (matches.length !== 1 || !cfg || cfg.unresolved || cfg.formulas[1] !== formula || !cfg.tags.includes(tag)
+          || cfg.element !== element || g.e !== element || g.b !== 'ATK' || cfg.type !== 1 || g.y !== 1
+          || !row || row.params[1] !== Math.round(g.r * 100) || g.st !== 'confirmed' || !g.h || g.h !== g.w.length
+          || !track || !(track.levels & (1 << level)) || track.frames.length !== g.h) throw Error(`交错组来源变化 ${key}/${el}@${level}`);
+        const frames = g.w.map(([start, width, hit, count], i) => {
+          const [frame, variant, actor, channel] = track.frames[i];
+          if (!Number.isInteger(start) || start < 0 || start !== hit || width !== 1 || count !== 1 || frame !== start
+            || variant !== 0 || actor !== player || channel !== 0) throw Error(`交错组轨道变化 ${key}/${el}@${level}`);
+          return start;
+        }).sort((a, b) => a - b);
+        return [el, ...frames];
+      });
+      const frames = sequence.flatMap(([, ...hits]) => hits);
+      if (new Set(frames).size !== frames.length || sequence[0][1] >= sequence[1][1] || sequence[0].at(-1) <= sequence[1][1]) {
+        throw Error(`交错组同帧或顺序变化 ${key}@${level}`);
+      }
+      const item = result[key] ??= { owner, sequence, levels: 0 };
+      if (JSON.stringify(item.sequence) !== JSON.stringify(sequence)) throw Error(`交错组跨级冲突 ${key}@${level}`);
+      item.levels |= 1 << Number(level);
+    }
+    if (result[key]?.levels !== 0x1ffe) throw Error(`交错组缺级 ${key}`);
+  }
+  return result;
+}
+
 export function orderedWindows(wiki, forms, local, descriptions) {
   const result = {};
   for (const [key, [owner, label, tag, element, form, player]] of Object.entries(tracks)) {

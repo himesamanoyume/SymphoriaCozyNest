@@ -2,8 +2,29 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { orderedWindows } from '../../scripts/client/ordered-windows.mjs';
 import { compileSkills, resolveAxis } from '../../src/combat/axisCompiler';
-import { axisFacts } from '../../src/combat/engine/axisFacts';
-import { bundle, heroes } from './fixtures/data';
+import { axisFacts, mainLedger } from '../../src/combat/engine/axisFacts';
+import { timelineCache } from '../../src/combat/engine/timeline';
+import { computeStats } from '../../src/logic/stats';
+import { bundle, data, heroes } from './fixtures/data';
+
+it('莉莉普五按20、24、28、32、36帧分配暴击叠层，连击复用父击，反序或手填产印不跨行', () => {
+  const hero = data.heroes.find(h => h.id === '102001')!;
+  const axis = compileSkills(hero.id, heroes[hero.id], {}, bundle, 0).flatMap(s => s.damage)
+    .filter(d => d.nativeSkillId === '10200105' && d.hitFrames).map(component => ({ component, consume: {}, produce: {} }));
+  const stats = computeStats(data, hero, { level: 100, grade: 0, favorability: 1, equipment: [] });
+  stats.totals['7'] = 10000;
+  stats.axisSources.push({ id: '1901050', label: '暴击叠层', level: 5, text: '' });
+  const run = timelineCache();
+  const plan = mainLedger(axis, {}, hero.id, 0, undefined, undefined, { member: 1, grade: 1 });
+  const result = run(plan, stats, {});
+  const levels = result.rows.map(group => group.flatMap(p => Array(p.component.hits).fill(p.snapshot.bonuses.find(b => b.sourceId === '1901050')?.stacks ?? 0)));
+  expect(levels).toEqual([[0, 2, 3, 3], [0, 2, 3, 3], [1], [1]]);
+  expect(run(plan, stats, {}).rows).toEqual(result.rows);
+  for (const rows of [[...axis].reverse(), [axis[0]], [{ ...axis[0], produce: { 风: 1 } }, axis[1]]]) {
+    expect(run(mainLedger(rows, {}, hero.id, 0), stats, {}).interleaved).toBeUndefined();
+  }
+  expect(axis.map(e => e.component.hits)).toEqual([4, 1]);
+});
 
 it('按同一动作的连续命中帧给组编号，旧键、原始自定义顺序和单次施放保持不变', () => {
   for (const [id, part, order] of [

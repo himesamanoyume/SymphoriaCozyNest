@@ -322,6 +322,9 @@ export function evaluateAxis(
     const damage = perTarget * row.targets;
     total += damage;
     let note = row.note;
+    if (timeline?.interleaved?.has(index)) {
+      note = (note ?? '') + `同一动作两组交错命中，按帧序分配增益和暴击快照。本组局部帧：${component.hitFrames!.join('、')}。`;
+    }
     if (row.shield && !row.skipped && options) {
       const defense = row.shield === 'guard' ? '基础防御力' : '常驻面板防御力';
       const duration = (options.stats.axisActor?.grade ?? 0) >= 1 ? '永久' : '24秒';

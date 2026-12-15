@@ -15,7 +15,7 @@ import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
 import { compileSummons } from '../combat/formulas/summons';
 import { compileFireworks } from '../combat/rules/fireworks';
 import { compileRuby } from '../combat/rules/ruby';
-import { arrowHits, contactHits, hitSequence, observedHits, projectileHits, verifiedHits } from '../combat/formulas/hits';
+import { arrowHits, contactHits, hitSequence, interleavedFrames, observedHits, projectileHits, verifiedHits } from '../combat/formulas/hits';
 import type { DamageComponent, DamageType, ParsedSkill } from "./skills";
 
 export interface LocalDamageData {
@@ -918,6 +918,8 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   }
   // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
   const result = out.map(row => {
+    const frames = interleavedFrames(row, parsed.level);
+    if (frames) row.hitFrames = frames;
     if (row.hitEvidence === 'contacts') row.sourceText += ' · 按动作接触窗口全部命中估算；无帧窗的配套元素暂计一次，组序非逐击实测。';
     if (row.hitEvidence === 'ratio') row.sourceText += ' · 投射物次数由本动作单枚倍率与正文合计推导，非逐击实测。';
     if (!row.formula?.gradeBonusBp) return row;

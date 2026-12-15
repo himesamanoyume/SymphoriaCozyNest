@@ -1,0 +1,54 @@
+import type { prepareAxis } from '../../logic/axis';
+import type { DamageComponent } from '../../logic/skills';
+import type { HitGroup } from './critical';
+import { actionOf, type castSequence } from './casts';
+
+type Rows = ReturnType<typeof prepareAxis>['rows'];
+type Casts = ReturnType<typeof castSequence>;
+
+/** 两组的逐击事件必须相同（同一施放、同属性普通直击、无独立机制和收支）。
+ * 编辑行和账本不动，只把依次生成的命中前快照按同一播放器的帧序分回两行。
+ * 继承连击只读取父击，既不触发事件也不占用命中帧。 */
+export function interleavedPair(rows: Rows, casts: Casts, index: number) {
+  const first = rows[index];
+  const next = index + (rows[index + 1]?.derived === '继承连击' ? 2 : 1);
+  const second = rows[next];
+  if (!second || casts[index].cast !== casts[next].cast || second.parent !== first.parent + 1) return;
+  const a = first.component, b = second.component;
+  if (!a.hitFrames || !b.hitFrames || a.hitFrames[0] >= b.hitFrames[0] || a.hitFrames[a.hitFrames.length - 1] <= b.hitFrames[0]
+    || a.block !== b.block || a.nativeSkillId !== b.nativeSkillId || a.nativeElementId === b.nativeElementId
+    || a.element !== b.element || a.canCrit !== b.canCrit || actionOf(a) !== actionOf(b)) return;
+  for (const i of [index, next]) {
+    const { component: d, resources, skipped, derived, signal, shield, triggeredWill, windGained } = rows[i];
+    if (skipped || derived || signal || shield || triggeredWill || windGained || casts[i].summon
+      || d.type !== 'normal' || d.hits !== d.hitFrames?.length || d.secondary || d.mark || d.markParent
+      || Object.keys(resources.requested).length || Object.keys(resources.gained).length || Object.keys(resources.overflow).length) return;
+  }
+  const slots = [...a.hitFrames.map(frame => ({ frame, index })), ...b.hitFrames.map(frame => ({ frame, index: next }))]
+    .sort((x, y) => x.frame - y.frame);
+  if (slots.some((slot, i) => i > 0 && slot.frame === slots[i - 1].frame)) return;
+  return { next, slots };
+}
+
+/** 先用命中序号推进暴击分支，再按原行汇总。没有状态变化时保持原有合并取整。 */
+export function assignFrames<T>(pair: NonNullable<ReturnType<typeof interleavedPair>>, index: number, rows: Rows,
+  parts: { component: DamageComponent; state: T }[][], resolve: (state: T) => HitGroup['snapshot'], split?: (hit: HitGroup) => HitGroup[]) {
+  const first: HitGroup[] = [], second: HitGroup[] = [];
+  let at = 0;
+  for (const i of [index, pair.next]) for (const part of parts[i]) {
+    const snapshot = resolve(part.state);
+    for (let count = 0; count < part.component.hits; count++) {
+      const target = pair.slots[at++].index;
+      const group = target === index ? first : second;
+      const hit = { component: { ...rows[target].component, hits: 1 }, snapshot, probability: 1 };
+      const outcomes = split ? split(hit) : [hit];
+      const previous = group[group.length - 1];
+      if (outcomes.length === 1 && previous?.probability === 1 && previous.snapshot === outcomes[0].snapshot) {
+        // 此处只修改本次分配创建的副本，不能修改轴组件或缓存里的快照。
+        previous.component.hits++;
+      } else group.push(...outcomes);
+    }
+  }
+  if (at !== pair.slots.length) throw Error(`交错帧与命中数不符 ${rows[index].component.key}`);
+  return { first, second };
+}

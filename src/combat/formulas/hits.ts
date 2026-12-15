@@ -62,7 +62,19 @@ export function contactHits(skill: ParsedSkill, text: DamageComponent, children:
   return { block, counts, groupedByOwner: track.sequence.every(part => part.length >= 3), stages: track.sequence.map(part => part[3]) };
 }
 
-const ordered: Record<string, { owner: string; levels: number; sequence: number[][] }> = evidence.ordered;
+type HitTracks = Record<string, { owner: string; levels: number; sequence: number[][] }>;
+const ordered: HitTracks = evidence.ordered, interleaved: HitTracks = evidence.interleaved;
+
+export function interleavedFrames(row: DamageComponent, level: number) {
+  const track = row.block && interleaved[row.block];
+  if (!track || track.owner !== row.nativeSkillId || !(track.levels & (1 << level))) return;
+  const group = track.sequence.find(([el]) => el === row.nativeElementId);
+  if (!group) return;
+  if (group.length !== row.hits + 1 || !['windows', 'contacts'].includes(row.hitEvidence ?? '')) {
+    throw Error(`交错组与实际段不符 ${row.key} Lv${level}`);
+  }
+  return group.slice(1);
+}
 
 /** 旧键按动作生成，不能按排序后的下标重编。只对同一轨道上完整且不交错的命中组调整目录顺序。 */
 function windowOrder(skill: ParsedSkill, text: DamageComponent, children: DamageComponent[], indexes: number[]) {

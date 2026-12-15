@@ -6,6 +6,7 @@ import { actionOf, castSequence, isChase } from './casts';
 import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
 import { createBattle, type Trace } from './events';
 import { criticalBranches, type HitGroup } from './critical';
+import { assignFrames, interleavedPair } from './interleaved';
 import { criticalRules } from '../rules/gear';
 import { strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/supportGear';
 import { healsAfterHit, immediateHeals } from '../formulas/healing';
@@ -46,6 +47,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   }
   const battle = createBattle(program.triggers, options.trace);
   const casts = castSequence(plan.rows.map(r => r.component));
+  let pairs: Map<number, NonNullable<ReturnType<typeof interleavedPair>>> | undefined;
+  let interleaved: Set<number> | undefined;
   const actor = 'main';
   const initial = plan.rows[0]?.before ?? {};
   for (const id of prepared?.uncertain ?? []) battle.uncertain.add(id);
@@ -133,6 +136,13 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   for (const [index, row] of plan.rows.entries()) {
     const { cast, start, summon } = casts[index];
     const { component, resources } = row;
+    if (component.hitFrames && !interleaved?.has(index)) {
+      const pair = interleavedPair(plan.rows, casts, index);
+      if (pair) {
+        (pairs ??= new Map()).set(index, pair);
+        (interleaved ??= new Set()).add(index).add(pair.next);
+      }
+    }
     // 继承连击与父击共享快照，不再发起施放、命中或触发装备。
     if (row.derived === '继承连击') {
       rows.push(rows[index - 1].map(part => ({ state: part.state, component: { ...component, hits: part.component.hits } })));
@@ -235,7 +245,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     rows.push(parts);
   }
-  return { rows, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRow, heals };
+  return { rows, pairs, interleaved, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRow, heals };
 }
 
 export function timelineCache(options: TimelineOptions = {}, damageOnly = false) {
@@ -291,20 +301,28 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     const distribution = critical.length ? criticalBranches(stats, critical, damageOnly) : null;
     const rows: HitGroup[][] = [];
     for (const [i, parts] of timeline.rows.entries()) {
+      if (rows[i]) continue; // 后一组已和前一组按帧一起结算，不再推进一次暴击分支。
+      const pair = timeline.pairs?.get(i);
+      if (pair) {
+        const { first, second } = assignFrames(pair, i, plan.rows, timeline.rows, resolve, distribution?.split);
+        rows[i] = first;
+        rows[pair.next] = second;
+        continue;
+      }
       if (plan.rows[i].derived === '继承连击') {
         const combo = plan.rows[i].component;
-        rows.push(rows[i - 1].map(({ component, snapshot, probability }) => ({
+        rows[i] = rows[i - 1].map(({ component, snapshot, probability }) => ({
           component: component.hits === combo.hits ? combo : { ...combo, hits: component.hits }, snapshot, probability,
-        })));
+        }));
         continue;
       }
       const group: HitGroup[] = parts.map(({ component, state }) => ({ component, snapshot: resolve(state), probability: 1 }));
-      rows.push(distribution ? group.flatMap(distribution.split) : group);
+      rows[i] = distribution ? group.flatMap(distribution.split) : group;
     }
     // 批量评分只读命中快照。末击之后仍执行状态变化，但在展示请求前不构建末态面板。
     const end = timeline.final;
     let final: Snapshot | undefined;
-    return { rows, gearShields: timeline.gearShields, chaseShieldRow: timeline.chaseShieldRow, get heals() {
+    return { rows, interleaved: timeline.interleaved, gearShields: timeline.gearShields, chaseShieldRow: timeline.chaseShieldRow, get heals() {
       return timeline.heals.map(({ state, ...entry }) => ({ ...entry, snapshot: state && resolve(state) }));
     }, get final() {
       if (!final) {
