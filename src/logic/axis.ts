@@ -268,6 +268,7 @@ export interface AxisLedgerRow extends AxisEventInput {
   component: DamageComponent;
   damage: number;
   resources?: ResourceChange;
+  paymentRow?: number;
   /** 先于本行动、已独立入账的队友周期产物。 */
   impacts?: SupportImpact[];
   /** 仅补印对照记录的外部差额，实际账本永远没有该字段。 */
@@ -502,9 +503,10 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
           const manual = manualExtras.get(action);
           if (manual) {
             manual.paidExtra = actual;
+            manual.paymentRow = rows.length + 1;
             manual.row = { component: extra, hits: Math.min(entry.hits ?? 1, manual.row.hits ?? 1), consume: {}, produce: {} };
           } else {
-            actions.splice(step + 1, 0, { parent, derived: el === '火' ? '火印记灼烧' : '光印记真伤', paidExtra: actual,
+            actions.splice(step + 1, 0, { parent, derived: el === '火' ? '火印记灼烧' : '光印记真伤', paidExtra: actual, paymentRow: rows.length + 1,
               row: { component: extra, hits: entry.hits, consume: {}, produce: {} } });
           }
         }
@@ -522,7 +524,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     }
     // 行前事件属于原始编辑行；跟随的派生行不重复恢复或破坏。
     const stagger = !derived ? entries[parent] : undefined;
-    rows.push({ component, targets, resources, supplied, impacts, parent, beforeAction: stagger?.beforeAction, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
+    rows.push({ component, targets, resources, supplied, impacts, paymentRow: action.paymentRow, parent, beforeAction: stagger?.beforeAction, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {

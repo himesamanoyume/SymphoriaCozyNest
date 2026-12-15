@@ -51,7 +51,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     }).join('|');
     const known = cache.get(key);
     if (known) return known;
-    const { plans: openingPlans, gains: allies, requests, priorSkills } = petPhase(team, mainIndex, petMap, builds, policy);
+    const { plans: openingPlans, gains: allies, requests, priorSkills, receipts } = petPhase(team, mainIndex, petMap, builds, policy);
     const actors = team.flatMap((member, index) => {
       if (!member.heroId || index === mainIndex) return [];
       const actorKey = `${index}:${member.heroId}:${member.grade}:${index === might}`;
@@ -114,6 +114,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     const supply = { mark: Object.values(allies).some(n => n > 0), thunder: allies['雷'] > 0, ailment: priorSkills.some(id => petAilmentIds.has(id)) };
     for (const plan of plans) {
       if (requests.length) plan.petRequests = requests;
+      if (receipts.size) plan.petReceipts = receipts.get(!!plan.petPaid);
       if (policy.leaveShield) plan.leaveShield = policy.leaveShield;
       if (policy.waitForHeal === false) plan.waitForHeal = false;
       if (prior) plan.petPrior = prior;

@@ -38,7 +38,12 @@ it('支援星决把授权而非攻击力移交给主控，按施放者选级，�
     expect(attack(1)).toBe(amount);
     expect(attack(2)).toBeUndefined();
     expect(rows[0].changes?.some(c => c.source?.id === '11200113' && c.cause === 'grant') ?? false).toBe(!!amount);
-    if (delay === undefined) expect(uncertain).toContain('transfer:1:11200113:break');
+    const reject = rows[0].changes?.find(c => c.source?.id === '11200113' && c.cause === 'reject');
+    if (delay === undefined) {
+      expect(uncertain).toContain('transfer:1:11200113:break');
+      expect(reject?.reason).toContain('缺少时刻');
+    }
+    if (delay === 12001) expect(reject?.reason).toContain('12.001秒，超过12秒');
   }
 });
 

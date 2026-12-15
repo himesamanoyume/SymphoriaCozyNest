@@ -57,6 +57,8 @@ it('支援条件随分享轴往返，拒绝非法成员、间隔和字段；同�
     soulData: { ...soulData, items: Object.fromEntries(['10076', '10146', '10095'].map(id => [id, soulData.items[id]])) } };
   const out = await solveTeam({ ...input, passes: 1, backend: 'cpu' });
   const check = teamReplay(input), page = teamReplay(input, 'page');
+  expect(out.resources).toEqual(page(out.team).resources);
+  expect(out.resources?.imbalance).toEqual([]);
   for (const solution of out.search.lineups) {
     expect(check(solution.team).score).toBe(solution.score);
     expect(page(solution.team).score).toBe(solution.score);

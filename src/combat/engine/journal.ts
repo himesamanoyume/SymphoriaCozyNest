@@ -1,6 +1,7 @@
 import type { AxisSource, EffectProgram } from '../rules/axisEffects';
 import type { ActiveBonus } from '../rules/supportGear';
-import type { Event, StateChange } from './events';
+import type { StateChange } from './events';
+import { eventNames } from './conditionText';
 
 export interface AxisChange extends StateChange {
   source?: AxisSource;
@@ -40,16 +41,11 @@ export function createJournal(program: EffectProgram) {
   };
 }
 
-const triggers: Partial<Record<Event['kind'], string>> = {
-  cast: '施放', hit: '命中', spend: '实付印记', gain: '获得印记', pickup: '拾取', heal: '治疗',
-  shield: '获盾', shieldLost: '破盾', highHp: '高生命', notHighHp: '离开高生命区间', will: '意志', wind: '风息', chase: '追击', inventory: '持有印记', break: '破坏架势',
-  broken: '已破架势', restored: '架势恢复', second: '周期', critical: '暴击', hurt: '受击', dodge: '闪避',
-};
 export function changeNotes(changes?: AxisChange[]) {
   if (!changes?.length) return [];
   const lines: string[] = [];
   for (const { source, status, before, after, cause, time, localHit, event, reason } of changes) {
-    const at = [time !== undefined ? `${Number(time.toFixed(3))}秒` : '', localHit ? `第${localHit}击后` : '', event && triggers[event]].filter(Boolean).join(' · ');
+    const at = [time !== undefined ? `${Number(time.toFixed(3))}秒` : '', localHit ? `第${localHit}击后` : '', event && eventNames[event]].filter(Boolean).join(' · ');
     const result = cause === 'expire' ? `到期 ${before} → ${after}层` : cause === 'reject' ? `未触发（${reason}）`
       : cause === 'remove' ? '已移除' : cause === 'consume' ? `消耗 ${before} → ${after}层`
       : before === after ? `刷新 ${after}层` : `${before} → ${after}层`;

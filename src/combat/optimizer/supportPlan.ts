@@ -52,8 +52,11 @@ export interface SupportPayment {
 export interface SupportStep extends SupportCast {
   before: Quantities;
   gained: Quantities;
+  overflow?: Quantities;
+  choice?: SupportChoice;
   paid: SupportPayment[];
   later: Quantities;
+  lateOverflow?: Quantities;
   /** 派生入账和支出发生在本体付款之后，不计入该次本体的付费档位。 */
   derived?: { skill: string; gained: Quantities; overflow: Quantities; paid: SupportPayment[] };
   copy?: 'confirmed' | 'unknown' | 'random';
@@ -68,6 +71,7 @@ export interface SupportPlan {
   waitForHeal?: boolean;
   petPaid?: PetPayment;
   petRequests?: import('../engine/petPhase').PetRequest[];
+  petReceipts?: import('../engine/petPhase').PetReceipt[];
   petPrior?: PriorTechnique;
   petSupply?: PriorSupply;
   payments: SupportPayment[];
@@ -101,7 +105,7 @@ export function extendSupport(prefixes: SupportPlan[], actions: readonly Support
     const copy = cast && ['19900112', '19900113', '19900122'].includes(cast.skill);
     plans = plans.flatMap(plan => {
       const element = copy && copiedMark(plan.lastMark, plan.opening);
-      const { after: opening, gained } = transact(plan.opening, {}, element ? { [element]: 1 } : gains, MARK_CAP);
+      const { after: opening, gained, overflow } = transact(plan.opening, {}, element ? { [element]: 1 } : gains, MARK_CAP);
       const branches: SupportPlan[] = [{ opening, payments: plan.payments }];
       if (choice) for (const [element, maximum] of Object.entries(choice.options)) {
         const have = opening[element] ?? 0;
@@ -129,7 +133,7 @@ export function extendSupport(prefixes: SupportPlan[], actions: readonly Support
           branch.lastMark = lastReceipt(lastReceipt(previous, gained), late?.gained ?? {});
         }
         if (cast) {
-          const step: SupportStep = { ...cast, before: plan.opening, gained,
+          const step: SupportStep = { ...cast, before: plan.opening, gained, overflow, choice, lateOverflow: late?.overflow,
             copy: copy ? element ? 'confirmed' : plan.lastMark ? 'random' : 'unknown' : undefined,
             paid: branch.payments.slice(plan.payments.length), later: late?.gained ?? {} };
           if (onSpend && step.paid.some(p => p.element === onSpend.element)) {

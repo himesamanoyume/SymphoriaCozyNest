@@ -39,7 +39,7 @@ export function applyInheritedCombo(ledger: ReturnType<typeof prepareAxis>) {
     const resources = { before: row.after, after: row.after, requested: {}, paid: {}, gained: {}, missing: {}, overflow: {} };
     rows.push({ parent: row.parent, time: row.time, targets: row.targets, derived: '继承连击', component, resources, note,
       before: row.after, after: row.after, failed: [], ok: true, skipped: undefined, blocked: undefined,
-      impacts: undefined, supplied: undefined, windGained: undefined, triggeredWill: false, beforeAction: undefined, restoreBefore: undefined, breakAfterHit: undefined, signal: undefined, shield: undefined, seed: undefined });
+      paymentRow: undefined, impacts: undefined, supplied: undefined, windGained: undefined, triggeredWill: false, beforeAction: undefined, restoreBefore: undefined, breakAfterHit: undefined, signal: undefined, shield: undefined, seed: undefined });
   }
   return { ...ledger, rows };
 }

@@ -21,6 +21,7 @@ import type { ParsedSkill } from '../logic/skills';
 import { compileSkills, resolveAxis } from '../combat/axisCompiler';
 import { changeNotes } from '../combat/engine/journal';
 import { shortfallText } from '../combat/engine/shortfall';
+import { preparationText, receiptText } from '../combat/engine/resourceReport';
 import { targetAtHit } from '../combat/engine/timeline';
 import { preparationNotes } from '../combat/rules/preparation';
 import { elementTone } from "../logic/richText";
@@ -1016,7 +1017,7 @@ export default function Builds() {
             </p>
             {axisResult && (
               <div className="axis-mark-summary">
-                <div className="axis-mark-line"><span className="muted">开场库存</span>{Object.entries(opening).length ? Object.entries(opening).map(([el, n]) => <span key={el} className="mark-chip">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>
+                <div className="axis-mark-line"><span className="muted"><Term tip={preparationText(evaluation.resources)}>开场库存</Term></span>{Object.entries(opening).length ? Object.entries(opening).map(([el, n]) => <span key={el} className="mark-chip">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>
                 <div className="axis-mark-line"><span className="muted">轴内实付</span>{Object.entries(axisResult.paid).length ? Object.entries(axisResult.paid).map(([el, n]) => <span key={el} className="mark-chip need">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>
                 <div className="axis-mark-line"><span className="muted">轴内到账</span>{Object.entries(axisResult.gained).length ? Object.entries(axisResult.gained).map(([el, n]) => <span key={el} className="mark-chip">{MARK_ICON[el] && <img className="mark-icon" src={MARK_ICON[el]} alt="" />}{el} <b>×{n}</b></span>) : <span className="muted">无</span>}</div>
                 {Object.keys(axisResult.overflow).length > 0 && <div className="muted">轴内溢出：{Object.entries(axisResult.overflow).map(([el, n]) => `${el} ×${n}`).join('、')}，不算获得。</div>}
@@ -1207,7 +1208,7 @@ export default function Builds() {
                 const tone = elementTone(row.component.element);
                 // 直接展示引擎结算时的分击结果，不能用第一击面板重算整行。
                 const parts = row.parts ?? [];
-                const events = changeNotes(i ? row.changes : [...(axisResult.openingChanges ?? []), ...(row.changes ?? [])]);
+                const events = [...receiptText(row), ...changeNotes(i ? row.changes : [...(axisResult.openingChanges ?? []), ...(row.changes ?? [])])];
                 // 命中多名敌人时，显示「单段伤害 ×N」，而不是把倍数揉进一个数字里。
                 const rowHits = row.targets ?? 1;
                 const perHit = rowHits > 1 ? row.damage / rowHits : row.damage;

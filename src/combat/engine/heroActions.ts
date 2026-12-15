@@ -24,6 +24,8 @@ export interface HeroAction {
   blocked?: string;
   /** 由已实付的父事件提供，不从库存或编辑器默认倍率反推。 */
   paidExtra?: number;
+  /** 1 起算的付款结算行，手填附伤可以与付款相隔多行。 */
+  paymentRow?: number;
   windGained?: boolean;
   shield?: ShieldKind;
   seed?: import('../rules/seeds').SeedReceipt;

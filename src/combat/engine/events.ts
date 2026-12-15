@@ -1,3 +1,5 @@
+import { conditionText } from './conditionText';
+
 export type Verdict = 'yes' | 'no' | 'unknown';
 export interface Event {
   kind: 'enter' | 'cast' | 'hit' | 'spend' | 'gain' | 'heal' | 'break' | 'broken' | 'restored' | 'dodge' | 'hurt'
@@ -88,6 +90,9 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
     byKind.set(rule.on.kind, list);
   }
   const stacks = (id: string) => states.get(id)?.reduce((n, s) => n + s.amount, 0) ?? 0;
+  function previous(query: Query) {
+    for (let i = history.length - 1; i >= 0; i--) if (matches(history[i], query)) return history[i];
+  }
   function test(condition: Condition, event: Event): Verdict {
     if ('all' in condition || 'any' in condition) {
       const all = 'all' in condition;
@@ -112,14 +117,11 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
       return count >= condition.atLeast ? 'yes' : 'no';
     }
     if ('event' in condition) return matches(event, condition.event) ? 'yes' : 'no';
-    for (let i = history.length - 1; i >= 0; i--) {
-      const prior = history[i];
-      if (!matches(prior, condition.previous)) continue;
-      if (condition.within === undefined) return 'yes';
-      if (event.time === undefined || prior.time === undefined) return 'unknown';
-      return event.time - prior.time <= condition.within ? 'yes' : 'no';
-    }
-    return 'no';
+    const prior = previous(condition.previous);
+    if (!prior) return 'no';
+    if (condition.within === undefined) return 'yes';
+    if (event.time === undefined || prior.time === undefined) return 'unknown';
+    return event.time - prior.time <= condition.within ? 'yes' : 'no';
   }
   function grant(def: Stack, amount: number, time?: number) {
     const current = stacks(def.id);
@@ -174,7 +176,8 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
         if (!matches(event, rule.on)) continue;
         const limit = rule.limit, state = limits.get(rule.id)!;
         let verdict = rule.when ? test(rule.when, event) : 'yes';
-        let reason = verdict === 'yes' ? undefined : '前置条件';
+        let reason = verdict !== 'yes' && rule.when && (observe || trace)
+          ? conditionText(rule.when, event, test, stacks, previous) : undefined;
         let key: string | undefined;
         if (limit && verdict === 'yes') {
           const per = limit.oncePer;
@@ -192,8 +195,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
         if (verdict !== 'yes') {
           if (observe) for (const action of rule.actions) if ('grant' in action) {
             const status = action.grant.id, before = stacks(status);
-            observe({ status, before, after: before, event: event.kind, rule: rule.id, time: event.time, cause: 'reject',
-              reason: verdict === 'unknown' && reason === '前置条件' ? '缺少前置事件时刻或库存信息' : reason });
+            observe({ status, before, after: before, event: event.kind, rule: rule.id, time: event.time, cause: 'reject', reason });
           }
           continue;
         }

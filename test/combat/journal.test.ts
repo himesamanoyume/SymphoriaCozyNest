@@ -49,6 +49,7 @@ it('事件明细报告前置拒绝、限次、逐层到期与移除，不改变�
   battle.dispatch({ kind: 'dodge', actor: 'main', time: 4.5 });
   expect(out.map(c => [c.cause, c.before, c.after])).toEqual([['reject', 0, 0], ['grant', 0, 1], ['reject', 1, 1], ['grant', 1, 2], ['expire', 2, 1], ['remove', 1, 0]]);
   expect(out[4].time).toBe(4);
+  expect(out[0].reason).toBe('风印记需1枚，当前0枚');
   expect(out[2].reason).toBe('次数限制');
   expect(battle.stacks('test')).toBe(0);
 });
