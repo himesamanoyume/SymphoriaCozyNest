@@ -12,6 +12,9 @@ export interface BackendFallback {
 
 export interface ComputeBackendStatus {
   backend: ComputeBackend;
+  /** 完成时保留初始探测，并单列实际使用的批次。 */
+  detected?: ComputeBackend;
+  compute?: import('./damageBatch').DamageBatchReport;
   /** 一句话说明为什么选了它 */
   reason: string;
   /** WebGPU 探测细节 */
@@ -56,7 +59,7 @@ const status: ComputeBackendStatus = {
   fallbacks: [],
 };
 
-/** 探测到的 adapter：设备只在这里建一次，避免重复 requestAdapter。 */
+/** 仅暂存探测到的适配器。创建设备时取走，不能让下一轮重复使用已消费的适配器。 */
 let cachedAdapter: GpuAdapterLike | null = null;
 
 export function backendStatus(): ComputeBackendStatus {
@@ -76,6 +79,27 @@ export function noteBackendFallback(stage: string, reason: string, records = sta
 
 function globalScope(): Record<string, unknown> {
   return globalThis as unknown as Record<string, unknown>;
+}
+
+/** 驱动无响应时终止等待。若设备在超时或取消后才交付，由 late 释放。 */
+export function waitForGpu<T>(task: Promise<T>, signal?: AbortSignal, late?: (value: T) => void) {
+  return new Promise<T>((resolve, reject) => {
+    let finished = false;
+    const end = () => {
+      finished = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+    };
+    const abort = () => { end(); reject(signal?.reason); };
+    const timer = setTimeout(() => { end(); reject(Error('WebGPU 请求超过 10 秒')); }, 10_000);
+    signal?.addEventListener('abort', abort, { once: true });
+    if (signal?.aborted) abort();
+    task.then(value => {
+      if (finished) { late?.(value); return; }
+      end();
+      resolve(value);
+    }, error => { end(); reject(error); });
+  });
 }
 
 export function defaultProbe(): BackendProbe {
@@ -106,10 +130,12 @@ export function defaultProbe(): BackendProbe {
       }
       if (!gl) return { ok: false, reason: "getContext('webgl2') 返回 null" };
       // 批量路径要往 RGBA32F 渲染目标写结果，没有浮点色缓冲就用不了。
-      const ext = gl.getExtension("EXT_color_buffer_float");
-      (gl.getExtension("WEBGL_lose_context") as { loseContext?(): void } | null)?.loseContext?.();
-      if (!ext) return { ok: false, reason: "WebGL2 缺少 EXT_color_buffer_float" };
-      return { ok: true, reason: "可建 WebGL2 上下文且支持 EXT_color_buffer_float" };
+      try {
+        if (!gl.getExtension('EXT_color_buffer_float')) return { ok: false, reason: 'WebGL2 缺少 EXT_color_buffer_float' };
+        return { ok: true, reason: '可建 WebGL2 上下文且支持 EXT_color_buffer_float' };
+      } finally {
+        (gl.getExtension('WEBGL_lose_context') as { loseContext?(): void } | null)?.loseContext?.();
+      }
     },
   };
 }
@@ -118,7 +144,7 @@ export function defaultProbe(): BackendProbe {
  * 探测顺序：WebGPU（requestAdapter 成功）→ WebGL2 → CPU。
  * 传 probe 时不改全局状态（供单测使用）。
  */
-export async function detectComputeBackend(probe?: BackendProbe): Promise<ComputeBackendStatus> {
+export async function detectComputeBackend(probe?: BackendProbe, signal?: AbortSignal): Promise<ComputeBackendStatus> {
   const p = probe ?? defaultProbe();
   const write = !probe;
   const out: ComputeBackendStatus = {
@@ -134,15 +160,21 @@ export async function detectComputeBackend(probe?: BackendProbe): Promise<Comput
     out.webgpu = "当前环境没有 navigator.gpu";
   } else {
     try {
-      adapter = await p.gpu.requestAdapter({ powerPreference: "high-performance" });
+      adapter = await waitForGpu(p.gpu.requestAdapter({ powerPreference: 'high-performance' }), signal);
       out.webgpu = adapter ? "requestAdapter 成功" : "requestAdapter 返回 null（无可用适配器）";
     } catch (error) {
+      signal?.throwIfAborted();
       out.webgpu = `requestAdapter 抛错：${error instanceof Error ? error.message : String(error)}`;
       adapter = null;
     }
   }
 
-  const gl = adapter ? { ok: false, reason: "未尝试（WebGPU 已可用）" } : p.gl2();
+  let gl: ReturnType<BackendProbe['gl2']>;
+  try {
+    gl = adapter ? { ok: false, reason: '未尝试（WebGPU 已可用）' } : p.gl2();
+  } catch (error) {
+    gl = { ok: false, reason: `WebGL2 探测失败：${String(error)}` };
+  }
   out.webgl2 = gl.reason;
 
   if (adapter) {
@@ -156,8 +188,11 @@ export async function detectComputeBackend(probe?: BackendProbe): Promise<Comput
     out.reason = `WebGPU 不可用（${out.webgpu}），WebGL2 不可用（${gl.reason}）`;
   }
 
+  signal?.throwIfAborted();
   if (write) {
     cachedAdapter = adapter;
+    status.detected = undefined;
+    status.compute = undefined;
     status.fallbacks = out.fallbacks;
     status.backend = out.backend;
     status.reason = out.reason;
@@ -167,9 +202,15 @@ export async function detectComputeBackend(probe?: BackendProbe): Promise<Comput
   return out;
 }
 
-/** 供 WebGPU 批处理复用探测阶段的 adapter（设备只建一次）。 */
+/** 供基准读取适配器信息，不创建额外设备。 */
 export function detectedGpuAdapter(): GpuAdapterLike | null {
   return cachedAdapter;
+}
+
+export function takeGpuAdapter(): GpuAdapterLike | null {
+  const adapter = cachedAdapter;
+  cachedAdapter = null;
+  return adapter;
 }
 
 /**
@@ -180,6 +221,7 @@ export function detectedGpuAdapter(): GpuAdapterLike | null {
 export function publishComputeBackend(result: ComputeBackendStatus = status): void {
   const scope = globalScope();
   const label = BACKEND_LABEL[result.backend];
+  if (result !== status) Object.assign(status, { detected: undefined, compute: undefined }, result);
   try {
     scope.__computeBackend = result.backend;
     scope.__computeBackendStatus = result;
@@ -191,7 +233,7 @@ export function publishComputeBackend(result: ComputeBackendStatus = status): vo
   } catch {
     // 只读作用域（极少见）时放弃挂载，不影响求解
   }
-  console.info(`[算力后端] ${label} · ${result.reason}`);
+  console.info(result.compute ? `[求解] ${result.reason}` : `[算力后端] ${label} · ${result.reason}`);
 }
 
 /** 仅测试用：清掉模块内缓存的探测状态。 */
@@ -201,5 +243,7 @@ export function resetComputeBackendForTest(): void {
   status.webgpu = "尚未探测";
   status.webgl2 = "尚未探测";
   status.fallbacks = [];
+  status.compute = undefined;
+  status.detected = undefined;
   cachedAdapter = null;
 }

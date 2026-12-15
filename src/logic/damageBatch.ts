@@ -16,6 +16,7 @@ import {
   critInfo,
   damageScalars,
   reducedDefense,
+  primaryElement,
   roundHalfUp,
   type TargetProfile,
   type TeamMods,
@@ -23,7 +24,9 @@ import {
 import type { DamageComponent } from "./skills";
 import {
   BACKEND_LABEL,
-  detectedGpuAdapter,
+  defaultProbe,
+  takeGpuAdapter,
+  waitForGpu,
   noteBackendFallback,
   type BackendFallback,
   type ComputeBackend,
@@ -38,6 +41,13 @@ export interface DamageRequest {
   mods: TeamMods;
 }
 
+export interface BatchCalibration {
+  panels: number;
+  gpuMs: number;
+  cpuMs: number;
+  accepted: boolean;
+}
+
 export interface DamageBatchReport {
   backend: ComputeBackend;
   /** 本批走 GPU / CPU 的面板数 */
@@ -50,8 +60,9 @@ export interface DamageBatchReport {
   minGpuPanels: number;
   /** 本局见到的最大单批面板数（判断 GPU 到底有没有机会被用上） */
   maxBatch: number;
-  /** 第一次跨阈值时 GPU 与 CPU 批量的实测对比；没跑过就是 null */
-  calibration: { panels: number; gpuMs: number; cpuMs: number; accepted: boolean } | null;
+  /** 最近完成的档位及各档位实测。探测成功不代表最终采用了 GPU。 */
+  calibration: BatchCalibration | null;
+  calibrations: BatchCalibration[];
   fallbacks: BackendFallback[];
 }
 
@@ -111,10 +122,10 @@ export interface PackedPanel {
 export function packPanel(req: DamageRequest): PackedPanel {
   const { component, panel, heroLevel, target, mods } = req;
   const base = basisValue(panel, component.basis);
-  const elemAttrId = ELEMENT_ATTR[component.element.split("/")[0]] || ELEMENT_ATTR["无"];
+  const elementName = primaryElement(component.element);
+  const elemAttrId = ELEMENT_ATTR[elementName] || ELEMENT_ATTR['无'];
   const catId = CATEGORY_ATTR[component.category];
   const catAttr = catId ? panel[catId] || 0 : 0;
-  const elementName = component.element.split("/")[0];
   return {
     base,
     ratio: component.ratio,
@@ -271,17 +282,25 @@ export class WebGpuBatchRunner {
   private device: GpuDeviceLike | null = null;
   private pipeline: { getBindGroupLayout(index: number): unknown } | null = null;
   private panelBuf: GpuBufferLike | null = null;
-  private panelCapacity = 0;
+  private packed = new Float32Array(0);
+  private readonly params = new Uint32Array(4);
+  private bindings: unknown;
   private dmgBuf: GpuBufferLike | null = null;
-  private dmgCapacity = 0;
   private staging: GpuBufferLike | null = null;
   private paramsBuf: GpuBufferLike | null = null;
 
+  constructor(private readonly signal?: AbortSignal) {}
+
   async init(): Promise<void> {
     if (this.device) return;
-    const adapter = detectedGpuAdapter();
+    this.signal?.throwIfAborted();
+    let adapter = takeGpuAdapter();
+    if (!adapter) {
+      const gpu = defaultProbe().gpu;
+      if (gpu) adapter = await waitForGpu(gpu.requestAdapter({ powerPreference: 'high-performance' }), this.signal);
+    }
     if (!adapter?.requestDevice) throw new Error("没有可用的 WebGPU adapter");
-    const device = (await adapter.requestDevice()) as unknown as GpuDeviceLike;
+    const device = await waitForGpu(adapter.requestDevice() as Promise<GpuDeviceLike>, this.signal, late => late.destroy?.());
     this.device = device;
     const module = device.createShaderModule({ code: WGSL });
     const pipeline = device.createComputePipeline({
@@ -297,66 +316,51 @@ export class WebGpuBatchRunner {
 
   private ensure(count: number): void {
     const device = this.device!;
-    if (!this.panelBuf || this.panelCapacity < count) {
-      this.panelBuf?.destroy();
-      this.panelCapacity = Math.max(count, this.panelCapacity * 2, 1024);
-      this.panelBuf = device.createBuffer({
-        size: this.panelCapacity * PANEL_BYTES,
-        usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST,
-      });
-    }
-    if (!this.dmgBuf || this.dmgCapacity < count) {
-      this.dmgBuf?.destroy();
-      this.staging?.destroy();
-      this.dmgCapacity = Math.max(count, this.dmgCapacity * 2, 1024);
-      // 每个面板 2 个 f32：取整前单段伤害 + 取整边界标记
-      this.dmgBuf = device.createBuffer({
-        size: this.dmgCapacity * 8,
-        usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC,
-      });
-      this.staging = device.createBuffer({
-        size: this.dmgCapacity * 8,
-        usage: GPU_BUFFER_USAGE.MAP_READ | GPU_BUFFER_USAGE.COPY_DST,
-      });
-    }
-  }
-
-  /** 返回交错存储的 [dmg, flag] × count（f32）。 */
-  async run(requests: DamageRequest[]): Promise<Float32Array> {
-    await this.init();
-    const device = this.device!;
-    const pipeline = this.pipeline!;
-    const count = requests.length;
-    this.ensure(count);
-
-    const packed = new Float32Array(count * PANEL_FLOATS);
-    for (let i = 0; i < count; i++) writePacked(packPanel(requests[i]), packed, i * PANEL_FLOATS);
-
-    device.queue.writeBuffer(this.panelBuf!, 0, packed);
-    device.queue.writeBuffer(this.paramsBuf!, 0, new Uint32Array([count, 0, 0, 0]));
-
-    const bindGroup = device.createBindGroup({
-      layout: pipeline.getBindGroupLayout(0),
+    if (this.bindings && this.packed.length >= count * PANEL_FLOATS) return;
+    // 同一任务只扩容，避免相邻批大小波动导致重新绑定、重新分配或上传整块空余容量。
+    const capacity = 2 ** Math.ceil(Math.log2(Math.max(1024, count)));
+    this.packed = new Float32Array(capacity * PANEL_FLOATS);
+    this.panelBuf?.destroy();
+    this.dmgBuf?.destroy();
+    this.staging?.destroy();
+    this.panelBuf = device.createBuffer({ size: capacity * PANEL_BYTES, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST });
+    this.dmgBuf = device.createBuffer({ size: capacity * 8, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_SRC });
+    this.staging = device.createBuffer({ size: capacity * 8, usage: GPU_BUFFER_USAGE.MAP_READ | GPU_BUFFER_USAGE.COPY_DST });
+    this.bindings = device.createBindGroup({
+      layout: this.pipeline!.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: this.panelBuf } },
         { binding: 1, resource: { buffer: this.dmgBuf } },
         { binding: 2, resource: { buffer: this.paramsBuf } },
       ],
     });
+  }
 
+  /** 映射只在同步消费期间有效。直接读取映射内存，不先复制整批再释放。 */
+  async run<T>(requests: DamageRequest[], consume: (raw: Float32Array) => T): Promise<T> {
+    if (!this.device) await this.init();
+    const device = this.device!, count = requests.length;
+    this.ensure(count);
+    const staging = this.staging!;
+    for (let i = 0; i < count; i++) writePacked(packPanel(requests[i]), this.packed, i * PANEL_FLOATS);
+    this.params[0] = count;
+    device.queue.writeBuffer(this.panelBuf!, 0, this.packed.subarray(0, count * PANEL_FLOATS));
+    device.queue.writeBuffer(this.paramsBuf!, 0, this.params);
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
-    pass.setPipeline(pipeline);
-    pass.setBindGroup(0, bindGroup);
+    pass.setPipeline(this.pipeline!);
+    pass.setBindGroup(0, this.bindings);
     pass.dispatchWorkgroups(Math.ceil(count / WORKGROUP));
     pass.end();
     encoder.copyBufferToBuffer(this.dmgBuf!, 0, this.staging!, 0, count * 8);
     device.queue.submit([encoder.finish()]);
 
-    await this.staging!.mapAsync(GPU_MAP_MODE_READ, 0, count * 8);
-    const view = new Float32Array(this.staging!.getMappedRange(0, count * 8).slice(0));
-    this.staging!.unmap();
-    return view;
+    await waitForGpu(staging.mapAsync(GPU_MAP_MODE_READ, 0, count * 8), this.signal);
+    try {
+      return consume(new Float32Array(staging.getMappedRange(0, count * 8)));
+    } finally {
+      staging.unmap();
+    }
   }
 
   dispose(): void {
@@ -371,8 +375,8 @@ export class WebGpuBatchRunner {
     this.dmgBuf = null;
     this.staging = null;
     this.paramsBuf = null;
-    this.panelCapacity = 0;
-    this.dmgCapacity = 0;
+    this.packed = new Float32Array(0);
+    this.bindings = undefined;
   }
 
   /** 显存/设备信息，写进报告用。 */
@@ -470,6 +474,8 @@ export class WebGl2BatchRunner {
   private info: GlProgramInfo | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private planes: WebGLTexture[] = [];
+  private uploads: Float32Array[] = [];
+  private readback = new Float32Array(0);
   private target: WebGLTexture | null = null;
   private fbo: WebGLFramebuffer | null = null;
   private texW = 0;
@@ -546,9 +552,11 @@ export class WebGl2BatchRunner {
 
   private resize(count: number): void {
     const gl = this.gl!;
-    const w = Math.min(Math.max(count, 1), 1024);
-    const h = Math.max(1, Math.ceil(count / w));
-    if (w === this.texW && h === this.texH && this.planes.length === 4) return;
+    if (count <= this.texW * this.texH && this.planes.length === 4) return;
+    const w = Math.min(1024, 2 ** Math.ceil(Math.log2(Math.max(1, count))));
+    const h = 2 ** Math.ceil(Math.log2(Math.max(1, count / w)));
+    this.uploads = Array.from({ length: 4 }, () => new Float32Array(w * h * 4));
+    this.readback = new Float32Array(w * h * 4);
     for (const t of this.planes) gl.deleteTexture(t);
     if (this.target) gl.deleteTexture(this.target);
     if (this.fbo) gl.deleteFramebuffer(this.fbo);
@@ -573,9 +581,8 @@ export class WebGl2BatchRunner {
     const info = this.info!;
     const count = requests.length;
     this.resize(count);
-    const { texW: w, texH: h } = this;
-
-    const planes = [0, 1, 2, 3].map(() => new Float32Array(w * h * 4));
+    const w = this.texW, h = Math.ceil(count / w);
+    const planes = this.uploads;
     const packed = new Float32Array(PANEL_FLOATS);
     for (let i = 0; i < count; i++) {
       writePacked(packPanel(requests[i]), packed, 0);
@@ -606,7 +613,7 @@ export class WebGl2BatchRunner {
     gl.bindVertexArray(this.vao);
     gl.drawArrays(GL_TRIANGLES, 0, 3);
 
-    const raw = new Float32Array(w * h * 4);
+    const raw = this.readback;
     gl.readPixels(0, 0, w, h, GL_RGBA, GL_FLOAT, raw);
     const out = new Float32Array(count * 2);
     for (let i = 0; i < count; i++) {
@@ -625,6 +632,8 @@ export class WebGl2BatchRunner {
     if (this.info) gl.deleteProgram(this.info.program);
     if (this.vao) gl.deleteVertexArray(this.vao);
     this.planes = [];
+    this.uploads = [];
+    this.readback = new Float32Array(0);
     this.target = null;
     this.fbo = null;
     this.info = null;
@@ -645,14 +654,14 @@ export interface DamageBatcherOptions {
   minGpuPanels?: number;
   /** 每批抽样与 CPU 对拍（默认开） */
   verify?: boolean;
-  /** 第一次跨阈值时实测 GPU 与 CPU 批量谁快；不快就永久走 CPU（默认开） */
+  signal?: AbortSignal;
+  /** 分档校准，默认启用。关闭只用于强制后端对拍。 */
   calibrate?: boolean;
 }
 
-/** 默认阈值：批量小于它时 GPU 的固定开销（建流水线、dispatch、读回）摊不回来。
- *  实测（见 tmp/compute-backend.md）：真正的门槛由首次跨阈值的 GPU/CPU 校准决定，
- *  这里只挡住明显太小的批。 */
+/** 明显太小的批次直接交给 CPU，其他按实际批量档位校准。 */
 export const DEFAULT_MIN_GPU_PANELS = 1024;
+const batchBucket = (count: number) => count < 4096 ? 0 : count < 16384 ? 1 : 2;
 
 export class DamageBatcher {
   backend: ComputeBackend;
@@ -661,8 +670,9 @@ export class DamageBatcher {
   private readonly minGpuPanels: number;
   private readonly verify: boolean;
   private readonly calibrate: boolean;
-  private calibrated = false;
-  private calibration: { panels: number; gpuMs: number; cpuMs: number; accepted: boolean } | null = null;
+  private readonly signal?: AbortSignal;
+  private readonly calibrations = new Map<number, BatchCalibration>();
+  private calibration: BatchCalibration | null = null;
   private maxBatch = 0;
   private gpuBatches = 0;
   private gpuPanels = 0;
@@ -677,7 +687,6 @@ export class DamageBatcher {
     noteBackendFallback(stage, reason, this.fallbacks);
     noteBackendFallback(stage, reason);
     this.dispose();
-    this.backend = 'cpu';
   }
 
   private constructor(backend: ComputeBackend, opts: DamageBatcherOptions) {
@@ -685,6 +694,7 @@ export class DamageBatcher {
     this.minGpuPanels = opts.minGpuPanels ?? DEFAULT_MIN_GPU_PANELS;
     this.verify = opts.verify ?? true;
     this.calibrate = opts.calibrate ?? true;
+    this.signal = opts.signal;
   }
 
   /**
@@ -699,7 +709,7 @@ export class DamageBatcher {
     const batcher = new DamageBatcher(forced, opts);
     try {
       if (forced === 'webgpu') {
-        batcher.gpu = new WebGpuBatchRunner();
+        batcher.gpu = new WebGpuBatchRunner(opts.signal);
         await batcher.gpu.init();
       } else if (forced === 'webgl2') {
         batcher.gl2 = new WebGl2BatchRunner();
@@ -715,107 +725,109 @@ export class DamageBatcher {
     return this.backend !== "cpu";
   }
 
-  /** 阈值、校准未通过或 GPU 出错时一律走 CPU 批量。 */
-  private async evaluateChunk(requests: DamageRequest[]): Promise<number[]> {
-    if (requests.length > this.maxBatch) this.maxBatch = requests.length;
-    // Break 增伤只在 JS 里算（着色器没有这条通道），命中时整批回退 CPU。
-    const needsCpu = requests.some(
-      (r) => r.target.broken === true && Boolean(r.mods.breakDamage || r.mods.breakNonOverload || r.panel["221"] || r.panel["234"]),
-    );
-    if (!this.usesGpu || requests.length < this.minGpuPanels || needsCpu) {
-      this.cpuBatches += 1;
-      this.cpuPanels += requests.length;
-      return expectedDamageCpu(requests);
-    }
-    const started = performance.now();
-    let raw: Float32Array | null;
-    try {
-      raw = this.backend === "webgpu" ? await this.gpu!.run(requests) : this.gl2!.run(requests);
-      // 无效读回不能让 NaN 绕过相对误差判断，更不能将空白结果送入配装排名。
-      if (raw.length !== requests.length * 2) throw Error('伤害读回长度不符');
-      for (let i = 0; i < requests.length; i++) {
-        const value = raw[2 * i], flag = raw[2 * i + 1];
-        if (!Number.isFinite(value) || value < (requests[i].component.type === 'true' ? 0 : 1) || (flag !== 0 && flag !== 1)) {
-          throw Error(`伤害读回异常 #${i}`);
-        }
-      }
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      this.fallback(`${this.backend}.run`, reason);
-      raw = null;
-    }
-    const gpuElapsed = performance.now() - started;
-    if (!raw) {
-      this.cpuBatches += 1;
-      this.cpuPanels += requests.length;
-      return expectedDamageCpu(requests);
-    }
+  /** 已校准的 WebGPU 批允许在等待读回时准备下一批，但同一组缓冲始终只有一次在途提交。 */
+  canOverlap(count: number) {
+    return !!this.gpu && count >= this.minGpuPanels && count <= GPU_CHUNK
+      && (!this.calibrate || this.calibrations.get(batchBucket(count))?.accepted === true);
+  }
 
-    // 第一次跨过阈值时顺手校准：GPU 不比 CPU 批量快就永久改走 CPU 批量。
-    if (!this.calibrate) this.calibrated = true;
-    if (!this.calibrated) {
-      this.calibrated = true;
-      const cpuStarted = performance.now();
-      const cpuValues = expectedDamageCpu(requests);
-      const cpuElapsed = performance.now() - cpuStarted;
-      this.calibration = { panels: requests.length, gpuMs: gpuElapsed, cpuMs: cpuElapsed, accepted: false };
-      if (gpuElapsed > cpuElapsed * 0.85) {
-        this.fallback(`${this.backend}.calibrate`, `GPU ${gpuElapsed.toFixed(1)}ms 未达到 CPU 批量 ${cpuElapsed.toFixed(1)}ms 的加速门槛`);
-        this.cpuBatches += 1;
-        this.cpuPanels += requests.length;
-        return cpuValues;
+  private cpuBatch(requests: DamageRequest[], values?: number[]) {
+    this.cpuBatches++;
+    this.cpuPanels += requests.length;
+    return values ?? expectedDamageCpu(requests);
+  }
+
+  private async gpuBatch(requests: DamageRequest[]) {
+    const consume = (raw: Float32Array) => this.assemble(requests, raw);
+    return this.gpu ? this.gpu.run(requests, consume) : consume(this.gl2!.run(requests));
+  }
+
+  /** 在同一批数据上预热两端，再比较三轮中位数。计入打包、回读、边界重算和收尾，
+   * 但不把着色器首次编译当作每批成本。小批不划算不影响大批，数值不符则全局停用。 */
+  private async measure(requests: DamageRequest[], bucket: number): Promise<number[]> {
+    let cpu = expectedDamageCpu(requests);
+    const gpuTimes: number[] = [], cpuTimes: number[] = [];
+    const median = (times: number[]) => times.sort((a, b) => a - b)[1];
+    let values = await this.gpuBatch(requests);
+    for (let round = 0; ; round++) {
+      if (values.some((value, i) => value !== cpu[i])) {
+        this.fallback(`${this.backend}.calibrate`, '校准批 GPU/CPU 结果不一致');
+        return this.cpuBatch(requests, cpu);
       }
-      // 校准批的 CPU 结果正好用于对拍
-      const out = this.assemble(requests, raw);
-      if (!this.sameValues(out, cpuValues)) {
-        this.fallback(`${this.backend}.calibrate`, "校准批 GPU/CPU 结果不一致");
-        this.cpuBatches += 1;
-        this.cpuPanels += requests.length;
-        return cpuValues;
-      }
-      this.calibration.accepted = true;
-      this.gpuBatches += 1;
-      this.gpuPanels += requests.length;
-      this.gpuMs += gpuElapsed;
-      return out;
+      if (round === 3) break;
+      this.signal?.throwIfAborted();
+      const begin = performance.now();
+      values = await this.gpuBatch(requests);
+      const middle = performance.now();
+      cpu = expectedDamageCpu(requests);
+      const end = performance.now();
+      gpuTimes.push(middle - begin);
+      cpuTimes.push(end - middle);
     }
-
-    const out = this.assemble(requests, raw);
-
-    // 抽样对拍：兜底检查（取整边界已由近边界标记交给 CPU 重算）。
-    if (this.verify) {
-      const samples = new Set<number>([0, requests.length >> 1, requests.length - 1]);
-      for (let k = 1; k <= 2; k++) samples.add((k * 7919) % requests.length);
-      let bad = -1;
-      for (const i of samples) {
-        const r = requests[i];
-        const cpu = Math.round(damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).expected);
-        if (Math.abs(out[i] - cpu) / Math.max(1, Math.abs(cpu)) > 1e-6) {
-          bad = i;
-          break;
-        }
-      }
-      if (bad >= 0) {
-        this.fallback(`${this.backend}.verify`, `抽样 #${bad} 与 CPU 超差`);
-        this.cpuBatches += 1;
-        this.cpuPanels += requests.length;
-        return expectedDamageCpu(requests);
-      }
+    this.signal?.throwIfAborted();
+    const gpuMs = median(gpuTimes), cpuMs = median(cpuTimes);
+    const accepted = cpuMs > 0 && gpuMs <= cpuMs * 0.85;
+    this.calibration = { panels: requests.length, gpuMs, cpuMs, accepted };
+    this.calibrations.set(bucket, this.calibration);
+    if (!accepted) {
+      // 所有可达档位都已拒绝时立即释放显存，不等求解结束。
+      if (this.calibrations.size === 3 - batchBucket(this.minGpuPanels)
+        && ![...this.calibrations.values()].some(c => c.accepted)) this.dispose();
+      return this.cpuBatch(requests, cpu);
     }
-
-    this.gpuBatches += 1;
+    this.gpuBatches++;
     this.gpuPanels += requests.length;
-    this.gpuMs += gpuElapsed;
-    return out;
+    this.gpuMs += gpuMs;
+    return values;
+  }
+
+  private async evaluateChunk(requests: DamageRequest[]): Promise<number[]> {
+    this.signal?.throwIfAborted();
+    const count = requests.length;
+    this.maxBatch = Math.max(this.maxBatch, count);
+    const bucket = batchBucket(count);
+    const measured = this.calibrations.get(bucket);
+    if (!this.usesGpu || count < this.minGpuPanels || measured?.accepted === false) return this.cpuBatch(requests);
+    // Break 增伤没有着色器通道，包含此类请求时仍整批交给 CPU。
+    if (requests.some(r => r.target.broken && (r.mods.breakDamage || r.mods.breakNonOverload || r.panel['221'] || r.panel['234']))) {
+      return this.cpuBatch(requests);
+    }
+    try {
+      if (this.calibrate && !measured) return await this.measure(requests, bucket);
+      const start = performance.now();
+      const out = await this.gpuBatch(requests);
+      this.signal?.throwIfAborted();
+      if (this.verify) {
+        for (const i of new Set([0, count >> 1, count - 1, 7919 % count, 15838 % count])) {
+          const r = requests[i];
+          if (out[i] !== Math.round(damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).expected)) {
+            this.fallback(`${this.backend}.verify`, `抽样 #${i} 与 CPU 不一致`);
+            return this.cpuBatch(requests);
+          }
+        }
+      }
+      this.gpuBatches++;
+      this.gpuPanels += count;
+      this.gpuMs += performance.now() - start;
+      return out;
+    } catch (error) {
+      this.signal?.throwIfAborted();
+      this.fallback(`${this.backend}.run`, error instanceof Error ? error.message : String(error));
+      return this.cpuBatch(requests);
+    }
   }
 
   /** [dmg, flag] → 期望伤害；近取整边界的面板用 f64 重算，保证整数一致。 */
   private assemble(requests: DamageRequest[], raw: Float32Array): number[] {
+    if (raw.length !== requests.length * 2) throw Error('伤害读回长度不符');
     const out = new Array<number>(requests.length);
     for (let i = 0; i < requests.length; i++) {
       const r = requests[i];
       const dmg = raw[i * 2];
       const flag = raw[i * 2 + 1];
+      if (!Number.isFinite(dmg) || dmg < (r.component.type === 'true' ? 0 : 1) || (flag !== 0 && flag !== 1)) {
+        throw Error(`伤害读回异常 #${i}`);
+      }
       // 双保险：着色器已标记近边界，JS 侧再判一次（阈值不同实现也能兜住）。
       out[i] = flag > 0.5 || nearRoundingBoundary(dmg)
         ? Math.round(damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).expected)
@@ -824,16 +836,10 @@ export class DamageBatcher {
     return out;
   }
 
-  private sameValues(a: number[], b: number[]): boolean {
-    for (let i = 0; i < a.length; i++) {
-      if (Math.abs(a[i] - b[i]) / Math.max(1, Math.abs(b[i])) > 1e-6) return false;
-    }
-    return true;
-  }
-
   /** 批量期望伤害：与逐条 computeDamage(...).expected 一致。 */
   async evaluate(requests: DamageRequest[]): Promise<number[]> {
     if (!requests.length) return [];
+    if (requests.length <= GPU_CHUNK) return this.evaluateChunk(requests);
     const out: number[] = [];
     for (let i = 0; i < requests.length; i += GPU_CHUNK) {
       const chunk = requests.slice(i, i + GPU_CHUNK);
@@ -845,7 +851,7 @@ export class DamageBatcher {
 
   report(): DamageBatchReport {
     return {
-      backend: this.backend,
+      backend: this.gpuPanels ? this.backend : 'cpu',
       gpuBatches: this.gpuBatches,
       gpuPanels: this.gpuPanels,
       gpuMs: Math.round(this.gpuMs * 100) / 100,
@@ -854,6 +860,7 @@ export class DamageBatcher {
       minGpuPanels: this.minGpuPanels,
       maxBatch: this.maxBatch,
       calibration: this.calibration,
+      calibrations: [...this.calibrations.values()],
       fallbacks: this.fallbacks.map(entry => ({ ...entry })),
     };
   }
@@ -866,13 +873,9 @@ export class DamageBatcher {
       ? ` · GPU ${report.gpuBatches} 批 / ${report.gpuPanels.toLocaleString()} 组面板 / ${report.gpuMs} ms`
       : "";
     const cpu = ` · CPU ${report.cpuPanels.toLocaleString()} 组面板`;
-    const min = this.usesGpu ? ` · 低于 ${report.minGpuPanels} 组走 CPU` : "";
-    const idle = report.backend !== "cpu" && report.gpuPanels === 0
-      ? ` · 本次最大批量 ${report.maxBatch.toLocaleString()}（未触发 GPU）`
-      : "";
-    const cal = report.calibration
-      ? ` · 校准 ${report.calibration.panels} 组：GPU ${report.calibration.gpuMs.toFixed(1)}ms / CPU ${report.calibration.cpuMs.toFixed(1)}ms${report.calibration.accepted ? "" : "（未采纳）"}`
-      : "";
+    const min = this.usesGpu ? ` · 低于 ${report.minGpuPanels} 组走 CPU` : '';
+    const idle = this.usesGpu && !report.gpuPanels && !report.calibration ? ` · 本次最大批量 ${report.maxBatch.toLocaleString()}（未触发 GPU）` : '';
+    const cal = report.calibrations.map(c => ` · 校准 ${c.panels} 组：GPU ${c.gpuMs.toFixed(1)}ms / CPU ${c.cpuMs.toFixed(1)}ms${c.accepted ? '' : '（未采纳）'}`).join('');
     const fallbacks = report.fallbacks.length ? ` · 回退 ${report.fallbacks.map((f) => `${f.stage}:${f.reason}`).join("；")}` : "";
     return `算力后端：${label}${gpu}${cpu}${min}${idle}${cal}${fallbacks}`;
   }
@@ -882,5 +885,6 @@ export class DamageBatcher {
     this.gl2?.dispose();
     this.gpu = null;
     this.gl2 = null;
+    this.backend = 'cpu';
   }
 }

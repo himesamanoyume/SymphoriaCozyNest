@@ -8,6 +8,7 @@ import {
 import {
   DamageBatcher,
   WebGl2BatchRunner,
+  WebGpuBatchRunner,
   expectedDamageCpu,
   expectedFromDmg,
   packPanel,
@@ -213,6 +214,23 @@ describe("批量伤害与 computeDamage 对拍", () => {
     }
   });
 
+  it('WebGL2 探测异常也释放上下文，保留 CPU 回退原因', async () => {
+    const loseContext = vi.fn();
+    vi.stubGlobal('navigator', {});
+    vi.stubGlobal('OffscreenCanvas', class {
+      getContext() { return { getExtension(id: string) {
+        if (id === 'WEBGL_lose_context') return { loseContext };
+        throw Error('driver unavailable');
+      } }; }
+    });
+    try {
+      const result = await detectComputeBackend();
+      expect(result.backend).toBe('cpu');
+      expect(result.webgl2).toContain('driver unavailable');
+      expect(loseContext).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); resetComputeBackendForTest(); }
+  });
+
   it.each([[NaN, 0], [0, 0], [100, NaN], [1, 0], [100]])('异常读回 %s 时整批重算，后续批次不再使用异常后端', async (...raw) => {
     resetComputeBackendForTest();
     const init = vi.spyOn(WebGl2BatchRunner.prototype, 'init').mockImplementation(() => {});
@@ -232,20 +250,102 @@ describe("批量伤害与 computeDamage 对拍", () => {
     }
   });
 
+  it('预热不计入中位数；小批慢不影响大批，每档只校准一次', async () => {
+    const init = vi.spyOn(WebGl2BatchRunner.prototype, 'init').mockImplementation(() => {});
+    const run = vi.spyOn(WebGl2BatchRunner.prototype, 'run').mockImplementation(rows => {
+      const data = new Float32Array(rows.length * 2);
+      for (let i = 0; i < data.length; i += 2) { data[i] = 1; data[i + 1] = 1; }
+      return data;
+    });
+    const times = [0, 10, 12, 20, 30, 32, 40, 50, 52, 60, 61, 66, 70, 71, 76, 80, 130, 135];
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => times.shift() ?? 150);
+    const batch = await DamageBatcher.create('webgl2', { minGpuPanels: 1 });
+    try {
+      const large = Array(4096).fill(requests[0]);
+      for (const rows of [requests, requests, large, large]) expect(await batch.evaluate(rows)).toEqual(expectedDamageCpu(rows));
+      expect(run).toHaveBeenCalledTimes(9);
+      expect(batch.report()).toMatchObject({ backend: 'webgl2', cpuBatches: 2, gpuBatches: 2, fallbacks: [],
+        calibrations: [{ panels: 400, accepted: false, gpuMs: 10, cpuMs: 2 }, { panels: 4096, accepted: true, gpuMs: 1, cpuMs: 5 }] });
+    } finally { batch.dispose(); now.mockRestore(); run.mockRestore(); init.mockRestore(); }
+  });
+
+  it('校准期间取消，放弃后续试算并由调用方释放 GPU', async () => {
+    const controller = new AbortController();
+    const init = vi.spyOn(WebGl2BatchRunner.prototype, 'init').mockImplementation(() => {});
+    const dispose = vi.spyOn(WebGl2BatchRunner.prototype, 'dispose');
+    const run = vi.spyOn(WebGl2BatchRunner.prototype, 'run').mockImplementation(() => {
+      controller.abort(Error('cancelled'));
+      return new Float32Array([1, 1]);
+    });
+    const batch = await DamageBatcher.create('webgl2', { minGpuPanels: 1, signal: controller.signal });
+    try {
+      await expect(batch.evaluate(requests.slice(0, 1))).rejects.toThrow('cancelled');
+      expect(run).toHaveBeenCalledOnce();
+      batch.dispose();
+      expect(dispose).toHaveBeenCalledOnce();
+    } finally { batch.dispose(); run.mockRestore(); init.mockRestore(); dispose.mockRestore(); }
+  });
+
+  it.each(['timeout', 'abort'])('WebGPU 设备请求 %s 后迟到的设备仍销毁，定时器不残留', async mode => {
+    const destroy = vi.fn(), controller = new AbortController();
+    let deliver!: (device: unknown) => void;
+    const device = new Promise(resolve => { deliver = resolve; });
+    vi.useFakeTimers();
+    vi.stubGlobal('navigator', { gpu: { requestAdapter: async () => ({ requestDevice: () => device }) } });
+    try {
+      await detectComputeBackend();
+      const creating = DamageBatcher.create('webgpu', { signal: controller.signal });
+      if (mode === 'abort') controller.abort(Error('test cancellation'));
+      else await vi.advanceTimersByTimeAsync(10001);
+      const batch = await creating;
+      batch.dispose();
+      expect(batch.report().fallbacks[0].stage).toBe('webgpu.init');
+      deliver({ destroy });
+      await Promise.resolve();
+      expect(destroy).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals(); resetComputeBackendForTest(); }
+  });
+
+  it('WebGPU 复用同容量缓冲和绑定组，读回异常仍解除映射、释放设备，重复释放安全', async () => {
+    const destroy = vi.fn(), unmap = vi.fn(), buffers: { destroy: ReturnType<typeof vi.fn> }[] = [];
+    const bind = vi.fn(() => ({}));
+    const device = { destroy, createShaderModule: () => ({}), createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+      createBindGroup: bind, createBuffer: () => {
+        const buffer = { destroy: vi.fn(), mapAsync: async () => {}, getMappedRange: (_: number, n: number) => new ArrayBuffer(n), unmap };
+        buffers.push(buffer); return buffer;
+      }, queue: { writeBuffer() {}, submit() {} }, createCommandEncoder: () => ({
+        beginComputePass: () => ({ setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, end() {} }), copyBufferToBuffer() {}, finish() {},
+      }) };
+    vi.stubGlobal('navigator', { gpu: { requestAdapter: async () => ({ requestDevice: async () => device }) } });
+    const runner = new WebGpuBatchRunner();
+    try {
+      await detectComputeBackend();
+      await runner.run(requests, raw => expect(raw).toHaveLength(800));
+      await runner.run(requests.slice(0, 7), raw => expect(raw).toHaveLength(14));
+      expect(bind).toHaveBeenCalledTimes(1);
+      await expect(runner.run(Array(2048).fill(requests[0]), () => { throw Error('read failure'); })).rejects.toThrow('read failure');
+      expect(bind).toHaveBeenCalledTimes(2);
+      expect(unmap).toHaveBeenCalledTimes(3);
+    } finally {
+      runner.dispose(); runner.dispose(); vi.unstubAllGlobals(); resetComputeBackendForTest();
+    }
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(buffers).toHaveLength(7);
+    for (const buffer of buffers) expect(buffer.destroy).toHaveBeenCalledTimes(1);
+  });
+
   // 需要真实 GPU 的对拍：Node 里没有 OffscreenCanvas，直接跳过（不引入 CI 失败）。
   const hasGpu = typeof (globalThis as { OffscreenCanvas?: unknown }).OffscreenCanvas !== "undefined";
   it.skipIf(!hasGpu)("GPU 批量与 CPU 批量对拍（相对误差 ≤ 1e-6）", async () => {
     resetComputeBackendForTest();
     const detected = await detectComputeBackend();
     expect(detected.backend).not.toBe("cpu");
-    const batcher = await DamageBatcher.create(detected.backend, { minGpuPanels: 1 });
-    const values = await batcher.evaluate(requests);
-    const cpu = expectedDamageCpu(requests);
-    for (let i = 0; i < cpu.length; i++) {
-      const rel = Math.abs(values[i] - cpu[i]) / Math.max(1, Math.abs(cpu[i]));
-      expect(rel, `#${i} GPU ${values[i]} vs CPU ${cpu[i]}`).toBeLessThanOrEqual(1e-6);
-    }
-    expect(batcher.report().gpuPanels).toBeGreaterThan(0);
-    batcher.dispose();
+    const batcher = await DamageBatcher.create(detected.backend, { minGpuPanels: 1, calibrate: false });
+    try {
+      const values = await batcher.evaluate(requests);
+      expect(values).toEqual(expectedDamageCpu(requests));
+      expect(batcher.report().gpuPanels).toBeGreaterThan(0);
+    } finally { batcher.dispose(); }
   });
 });

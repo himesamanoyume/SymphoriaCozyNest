@@ -231,6 +231,12 @@ export interface DamageScalars {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+export function primaryElement(element: string) {
+  if (element.length === 1) return element;
+  const split = element.indexOf('/');
+  return split < 0 ? element : element.slice(0, split);
+}
+
 /** 暂按目标先减防，再结算攻击方固定和百分比穿透。GPU 打包使用同一入口。 */
 export function reducedDefense(target: TargetProfile, mods: TeamMods) {
   return Math.max(0, target.defense - (mods.flatDefenseReduction ?? 0)) * (1 - clamp01((mods.defenseReduction ?? 0) / 100));
@@ -284,7 +290,8 @@ export function damageScalars(
   const defenseMul = S / (S + effectiveDef);
 
   // 属性增伤
-  const elemAttrId = ELEMENT_ATTR[component.element.split("/")[0]] || ELEMENT_ATTR["无"];
+  const element = primaryElement(component.element);
+  const elemAttrId = ELEMENT_ATTR[element] || ELEMENT_ATTR["无"];
   const elemAttr = totals[elemAttrId] || 0;
   const elementMul = Math.max(
     0,
@@ -302,7 +309,7 @@ export function damageScalars(
     catAttr +
     (mods.damage || 0) * 100 +
     (component.type === "overload" ? (mods.overloadDamage || 0) * 100 : 0) +
-    (component.type === "overload" ? (mods.overloadElement?.[component.element.split("/")[0]] || 0) * 100 : 0);
+    (component.type === "overload" ? (mods.overloadElement?.[element] || 0) * 100 : 0);
   const genericMul = Math.max(0, 1 + genericAttr / 1e4 - target.resistance / 1e4);
 
   // 超限强度
@@ -312,7 +319,7 @@ export function damageScalars(
   const overloadStrength = Math.max(1, 1 + overloadValue / 100);
   // 目标易伤：敌方「受到的伤害提高 X%」，独立乘区（真实伤害不吃，与批量/着色器一致）。
   // 分元素的易伤（「受到的暗属性伤害提高」）只对该元素的段生效，与全属性易伤相加。
-  const vulnerabilityBase = (mods.vulnerability || 0) + (mods.vulnerabilityElement?.[component.element.split('/')[0]] || 0);
+  const vulnerabilityBase = (mods.vulnerability || 0) + (mods.vulnerabilityElement?.[element] || 0);
   const vulnerabilityMul = Math.max(0, 1 + vulnerabilityBase / 100);
   // Break：架势被破坏期间。221（全伤害）来自面板与队伍，234（非超限）另有队伍来源。
   const broken = target.broken === true && target.canBreak !== false;
@@ -422,7 +429,7 @@ export function computeDamage(
   // 计算过程：把每一步代入的数字写出来，前端直接按算式展示。
   const pct = (value: number) => `${Math.round(value * 10000) / 100}%`;
   const basisLabel = component.basis === "DEF" ? "防御" : component.basis === "MAXHP" ? "生命上限" : "攻击";
-  const elementName = component.element.split("/")[0];
+  const elementName = primaryElement(component.element);
   const steps: DamageStep[] = [
     {
       label: "基础值",
