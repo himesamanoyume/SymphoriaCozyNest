@@ -73,8 +73,15 @@ it('专注与雷暴使者只吃队友奇波先给的印记，愉快只加破架�
   const focus = (pet: string | null) => partner('500120', '532055', pet)[0].outcomes[0].result;
   expect(focus('500313').breakdown.strength).toBeGreaterThan(focus(null).breakdown.strength);
   const thunder = (pet: string | null) => partner('500070', '536016', pet)[0].outcomes[0].result;
-  expect(thunder(null).breakdown.base).toBe(thunder('500313').breakdown.base);
-  expect(thunder('500168').breakdown.base / thunder(null).breakdown.base).toBeCloseTo(1.135);
+  const plain = thunder(null), charged = thunder('500168');
+  expect(plain.breakdown.base).toBe(thunder('500313').breakdown.base);
+  // 13.5% 只乘奇波自身攻击；满牵绊的固定攻击在乘算后加入，不能随雷印记放大。
+  const hero = data.heroes.find(h => h.id === '107001')!;
+  const inherited = Math.floor((hero.base[99]['1'] + hero.favorability[0].attributes['2001']) * 18 / 100);
+  const own = petOutputPanel(builds, '500070')!.base['1'];
+  const attack = (hit: typeof plain) => hit.breakdown.base * 100 / hit.component.ratio;
+  expect(attack(plain)).toBeCloseTo(own + inherited, 6);
+  expect(attack(charged)).toBeCloseTo(own * 1.135 + inherited, 6);
   const normal = partner('500120', '532046', '500065'), broken = partner('500120', '532046', '500065', true);
   expect(normal[0].damage).toBe(broken[0].damage);
   expect(broken.at(-1)!.component.type).toBe('overload');
