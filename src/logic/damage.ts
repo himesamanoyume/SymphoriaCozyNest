@@ -493,14 +493,15 @@ export function computeDamage(
   };
 }
 
-/** 治疗量：基础值 × 倍率 × (1 + 治疗加成) */
+/** 理论治疗量。23 与 24 暂按独立乘区估算，最后统一取整。没有受益者时只算来源。 */
 export function computeHeal(
   component: HealComponent,
   totals: Record<string, number>,
   /** 药草大丰收按每人的生命上限，治疗加成仍归施放者。 */
   basisPanel = totals,
+  receivedBp = 0,
 ): number {
   const base = basisValue(basisPanel, component.basis);
   const bonus = 1 + (totals[ATTR_IDS.healBonus] || 0) / 1e4;
-  return Math.round((base * component.ratio * bonus) / 100);
+  return Math.round((base * component.ratio * bonus * (1 + receivedBp / 1e4)) / 100);
 }

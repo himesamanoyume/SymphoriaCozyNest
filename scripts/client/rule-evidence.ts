@@ -99,6 +99,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       return record('操作假设', '引爆后同一目标获得火易伤，重复引爆按刷新估算', ['fireworkActions', 'actionRoutes:fireworkChain']);
     }
     if (kind === 'skill') {
+      if (id === '11200261' && clause === '生命值低于50%的角色受治疗时，治疗效果提高30%') {
+        return record('待确认', '未提供各受益者在治疗前的生命比例，主控低血假设不代表全队，暂不预付30%', ['healingReport']);
+      }
       if (/^【星携技】(?:入场|离场)时触发$/.test(clause)) {
         return record('操作假设', '准备期每位队友仅按一次入场或离场，主控按实际录入本体；反击与派生不重复切换，Wiki间隔不作已证冷却', ['carryPhase', 'checkSupportMarks', 'echoReport']);
       }
@@ -276,6 +279,10 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'trait' && ['5101404', '5101401', '520168'].includes(id)) return record('待确认', '没有经过对应秒数的证据，不预付定时效果');
     if (kind === 'trait' && id === '5101213') return record('明确不适用', '奇波技能与奇波特技是两个技能分类；不把普通技能增伤加到轴首特技');
     if (kind === 'trait' && id === '5101604') return record('待确认', '施放后20%触发，但四种异常各自概率未知，不按等概率分摊');
+    if ((kind === 'trait' && id === '5101402' || kind === 'factor' && ['532092', '532093', '532094', '536012'].includes(id))
+      && clause.includes('受治疗效果提高')) {
+      return record('操作假设', '按受益者的受疗加成24计入角色与装备治疗，同组取最高，治疗加成23另乘，乘区及取整未实测', ['healingReport', `hero-damage-local:${id}:1`]);
+    }
     if (kind === 'trait' && id === '5101210') return record('操作假设', '仅按主控奇波已计分特技直伤期望的7%估算自身吸血，不含附伤和超限，非角色治疗', ['petAfterHit', '510121001']);
     if (kind === 'trait' && id === '5101218') return record('操作假设', '主控奇波按同一施放分支内的逐击暴击率估算至少触发一次的概率，不折算为伤害或自动破架势', ['petAfterHit', '510121802']);
     if (kind === 'trait' && petProcIds.has(id)) return record('操作假设', '轴首按本体命中或暴击概率分支，不递归触发', [id]);
@@ -286,6 +293,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['50071401', '50071501'].includes(id) && clause.startsWith('「蓝结晶」：')) {
         const el = id === '50071401' ? '500714006' : '500715021';
         return record('操作假设', '仅冰刺命中时按最高档正文和奇波基础攻击估算降攻；客户端B、H对应上限和基础值，公式与斜率取整未核实。不计减防或易伤', ['petAttackDown', `hero-damage-local:${id}:${level}:${el}`]);
+      }
+      if (['50000202', '50000302', '50000404', '50075201'].includes(id) && clause.includes('受治疗效果提高·小')) {
+        return record('操作假设', '涟漪限定水属性，彩虹之雨按领域内估算；同名受疗4%只计一次，仅用于后续角色与装备治疗，不倒灌轴首奇波回复', ['petEffectGroup', 'healingReport']);
       }
       if (id === '50075001' && clause.includes('攻击力下降·小')) return record('操作假设', '按特技命中后降低敌方攻击力2.5%，不影响主控伤害', ['petAttackDown']);
       if (clause.includes('印记')) {

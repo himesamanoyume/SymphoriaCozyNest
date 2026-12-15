@@ -1059,10 +1059,11 @@ export default function Builds() {
               <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技，明确逐枚计伤的特技按全部命中估算。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
               {healing.length > 0 && <p className="muted"><Term tip={healing.map(h => {
                 const timing = h.row ? `编辑轴第 ${h.row} 行` : '准备期或轴首';
-                const targets = h.recipients.map(r => `${heroName(team[r.member].heroId)} ${r.unit}`).join('、');
+                const targets = h.recipients.map(r => `${heroName(team[r.member].heroId)} ${r.unit}${r.receivedBp ? `（受疗 +${r.receivedBp / 100}%）` : ''}`).join('、');
                 const period = h.ticks ? `（完整周期 ${h.ticks} 次，准备期只按首跳）` : '';
                 return `${timing} · ${heroName(team[h.source].heroId)} · ${h.label} Lv${h.level}，${h.basis} × ${h.ratio}%，单次：${targets}，共 ${h.count} 次${period}。`;
-              }).join('\n')}>角色与装备治疗</Term>：预计触发 {healing.reduce((n, h) => n + h.count, 0)} 次，按来源治疗加成估算，不计受疗加成、溢出和伤害。</p>}
+              }).join('\n') + '\n按来源治疗加成与各自受疗加成相乘估算，最后取整。奇波领域按覆盖、限时增益按未过期估算；涟漪和领域的同名受疗增益只取一次。'
+                + (team.some(m => m.heroId === '112002') ? '\n艾妮丝「我不会害怕」需要受益者当时生命低于50%，缺少逐人生命记录，未计入额外30%。' : '')}>角色与装备治疗</Term>：预计触发 {healing.reduce((n, h) => n + h.count, 0)} 次，按各角色受疗加成估算，不扣除溢出，不计入伤害。</p>}
               {shields.length > 0 && <p className="muted"><Term tip={shields.map(s => {
                 const timing = s.row ? `编辑轴第 ${s.row} 行` : '准备期或轴首';
                 const targets = s.targets.map(i => heroName(team[i].heroId)).join('、');
@@ -1320,7 +1321,7 @@ export default function Builds() {
                     })}
                     {p.heal.map((h) => (
                       <tr key={h.key}>
-                        <td><Term tip={`${h.sourceText} · ${h.evidence ? `客户端公式 ${h.evidence.formula}，元素 ${h.evidence.elementId}，来源行 ${h.evidence.rows.join('、')}` : '按技能正文估算'}。右侧为单次治疗量。`}>{h.interval ? `每${h.interval}秒治疗` : `${h.trigger ?? ''}治疗`}</Term></td>
+                        <td><Term tip={`${h.sourceText} · ${h.evidence ? `客户端公式 ${h.evidence.formula}，元素 ${h.evidence.elementId}，来源行 ${h.evidence.rows.join('、')}` : '按技能正文估算'}。右侧为仅按来源面板估算的单次治疗量，逐人受疗加成见输出轴结算。`}>{h.interval ? `每${h.interval}秒治疗` : `${h.trigger ?? ''}治疗`}</Term></td>
                         <td>{h.ratio}%{(h.ticks ?? 1) > 1 && ` ${h.maximum ? '至多' : ''}×${h.ticks}`}</td>
                         <td><span className="ty ty-heal">治疗</span></td>
                         <td className="r" colSpan={2}>—</td>

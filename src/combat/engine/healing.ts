@@ -3,6 +3,7 @@ import { computeHeal } from '../../logic/damage';
 import { selectedSkillLevel } from '../../logic/loadout';
 import { parseSkill, type HealComponent } from '../../logic/skills';
 import type { TeamSolveInput } from '../../logic/teamSolve';
+import { elementsFromTags, petTeamBuffs } from '../../logic/team';
 import { compileHealing, supportHealCount } from '../formulas/healing';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
@@ -18,14 +19,40 @@ interface HealReceipt {
   basis: string;
   count: number;
   ticks?: number;
-  recipients: { member: number; unit: number }[];
+  recipients: { member: number; unit: number; receivedBp?: number }[];
+}
+
+type HealingInput = Pick<TeamSolveInput, 'heroSkills' | 'skillSelections' | 'petMap' | 'petBuildData'>;
+
+/** 后台面板没有合入奇波。按受益者自身的元素和搭档关系重新筛选，不能复制主控的受疗值。
+ * 仅限奇波特技之后的角色及装备治疗，不倒灌到涟漪本身的回复。 */
+function partyReception(input: HealingInput, team: PartyPanels['team'], member: number) {
+  const elements = elementsFromTags(input.heroSkills[team[member].heroId]?.tags);
+  const groups = new Map<string, number>();
+  for (const [i, carrier] of team.entries()) {
+    if (!carrier.heroId || !carrier.pet) continue;
+    const data = input.petBuildData, profile = data?.pets[carrier.pet];
+    const setup = data && profile ? { data, profile, build: carrier.petBuild } : undefined;
+    const buffs = petTeamBuffs(input.petMap[carrier.pet], { elements, isPartner: member === i, isMain: false }, setup);
+    for (const { structured, attributes, group } of buffs) {
+      if (structured && attributes['24']) groups.set(group, Math.max(groups.get(group) ?? 0, attributes['24']));
+    }
+  }
+  return [...groups.values()].reduce((n, bp) => n + bp, 0);
 }
 
 /** 只读已选分支。不把治疗量折算为伤害，不用受击人数或实际恢复人数反推事件次数。 */
-export function healingReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSelections'>,
+export function healingReport(input: HealingInput,
   { party, panel, team, main, stats }: PartyPanels, plan: SupportPlan | undefined, axis: AxisResult) {
   const receipts: HealReceipt[] = [];
   if (!axis.rows.length) return receipts;
+  const reception = new Map<number, number>();
+  function received(member: number, snapshot?: Record<string, number>) {
+    // 主控已含奇波增益。受击后的灵子只读当时快照，不预付给准备期或其他成员。
+    if (member === main) return (snapshot ?? stats.totals)['24'] ?? 0;
+    if (!reception.has(member)) reception.set(member, (panel(member).totals['24'] ?? 0) + partyReception(input, team, member));
+    return reception.get(member)!;
+  }
   function add(source: number, skill: string, count: number, row = 0, element?: number, star?: number, snapshot?: Record<string, number>) {
     if (!count) return;
     const id = team[source].heroId;
@@ -51,12 +78,15 @@ export function healingReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillS
     }
     // 主控按治疗发生时的快照；准备期按来源常驻值，不借主控后续面板。
     const totals = snapshot ?? panel(source).totals;
-    const recipients = (self ? [source] : party).map(member => ({ member,
-      unit: computeHeal(heal, totals, each ? panel(member).totals : totals) }));
+    const recipients = (self ? [source] : party).map(member => {
+      const receivedBp = received(member, snapshot);
+      const basis = each ? (member === main && snapshot ? snapshot : panel(member).totals) : totals;
+      return { member, unit: computeHeal(heal, totals, basis, receivedBp), ...(receivedBp ? { receivedBp } : {}) };
+    });
     const basis = each ? '各自生命上限' : heal.basis === 'ATK' ? '来源攻击力' : '来源生命上限';
     const prior = receipts[receipts.length - 1];
     if (row && prior?.row === row && prior.skill === skill && prior.label === label
-      && recipients.every((r, i) => r.unit === prior.recipients[i]?.unit)) {
+      && recipients.every((r, i) => r.unit === prior.recipients[i]?.unit && r.receivedBp === prior.recipients[i]?.receivedBp)) {
       prior.count += count;
       return;
     }

@@ -116,6 +116,8 @@ export interface BuffParseOptions {
   elements?: string[];
   /** 奇波的搭档就是携带它的角色，不是全队。 */
   isPartner?: boolean;
+  /** 默认计算主控面板，逐人受疗时也会查询后台成员。 */
+  isMain?: boolean;
 }
 
 /** 这句话是否适用于当前受益者 */
@@ -492,7 +494,7 @@ export function petTeamBuffs(
   if (!pet) return [];
   let cache = petBuffCache.get(pet);
   if (!cache) petBuffCache.set(pet, cache = new Map());
-  const cacheKey = `${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([petSourceId(setup.data), petSourceId(setup.profile), setup.build ?? null]) : 'legacy'}`;
+  const cacheKey = `${opts?.isMain !== false}:${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([petSourceId(setup.data), petSourceId(setup.profile), setup.build ?? null]) : 'legacy'}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
   const out: TeamBuff[] = [];
@@ -501,7 +503,7 @@ export function petTeamBuffs(
   const panel = setup && build && factors ? computePetPanel(setup.data, setup.profile, build, factors) : null;
   const petLayers: LayerInput = { ...layersFromCasts(petTechniqueCasts(pet, setup?.profile)), ...battle };
   const effectContext: EffectContext = {
-    targetKind: 'hero', targetElements: opts?.elements ?? [], isPartner: opts?.isPartner !== false, isMain: true,
+    targetKind: 'hero', targetElements: opts?.elements ?? [], isPartner: opts?.isPartner !== false, isMain: opts?.isMain !== false,
     sourceBase: panel?.base ?? {}, sourceTotal: panel?.total ?? {},
   };
   const addSource = (title: string, text: string, id: string) => {

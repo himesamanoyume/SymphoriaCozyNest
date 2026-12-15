@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { compileSkills } from '../../src/combat/axisCompiler';
 import { teamReplay } from '../../src/combat/replayTeam';
 import { preparationNotes } from '../../src/combat/rules/preparation';
-import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { computeHeal, DEFAULT_TARGET } from '../../src/logic/damage';
+import { defaultPetBuild, type PetBuildData } from '../../src/logic/petBuild';
 import { computeStats } from '../../src/logic/stats';
 import type { TeamMemberState } from '../../src/logic/teamSolve';
 import { data, bundle, heroes, entries, read } from './fixtures/data';
@@ -19,6 +20,59 @@ function rows(m: TeamMemberState, keys: string[]) {
   const components = compileSkills(m.heroId, heroes[m.heroId], {}, bundle, m.grade).flatMap(s => s.damage.filter(d => !d.reference));
   return keys.flatMap(key => components.filter(d => (d.block ?? d.key) === m.heroId + key).map(component => ({ component, hits: 5, produce: {}, consume: {} })));
 }
+
+const builds: PetBuildData = read('pet-builds');
+const withPets = { ...base, petBuildData: builds, petMap: read('pet-skills') };
+const paired = (m: TeamMemberState, pet: string, innate: string | null = null) => ({ ...m, pet,
+  petBuild: { ...defaultPetBuild(builds.pets[pet]), innate } });
+
+it('受疗与来源治疗分乘后只取整一次；药草读取各自生命，不能让水属性治疗者给全队复制涟漪', () => {
+  const heal = { key: 'heal', label: '', sourceText: '', basis: 'MAXHP' as const, ratio: 12 };
+  expect(computeHeal(heal, { 5: 900, 23: 2400, 24: 5000 }, { 5: 100, 23: 9999 }, 400)).toBe(15);
+  const water = paired(actor('108002', 5, '10107'), '500002');
+  const team = [main, water, paired(actor('107003'), '500003')];
+  const result = teamReplay(withPets)(team);
+  expect(result.stats.totals['24']).toBe(0);
+  const herbs = result.healing.filter(h => h.skill === '1900350');
+  expect(herbs).toHaveLength(2);
+  for (const h of herbs) {
+    expect(h.recipients.map(r => r.receivedBp ?? 0)).toEqual([0, 400, 400]);
+    expect(h.recipients.map(r => r.unit)).toEqual(team.map((m, i) => Math.round(panel(m)['5'] * 0.12 * 1.24 * (i ? 1.04 : 1))));
+  }
+  const tick = result.healing.find(h => h.skill === '10800222')!;
+  expect(tick.recipients.map(r => r.unit)).toEqual(team.map((_, i) => Math.round(panel(water)['5'] * 0.03 * 1.24 * (i ? 1.04 : 1))));
+});
+
+it('彩虹之雨和涟漪同名只取一次，领域防御不丢；坚韧取最高档，暖绒绒和丰穗仁心按来源去重', () => {
+  const abby = actor('107003'), water = actor('108002'), misa = actor('107002');
+  const replay = teamReplay({ ...withPets, hero: hero(abby.heroId), axis: rows(abby, ['12:0']) });
+  for (const [a, b] of [['500002', '500752'], ['500752', '500002']]) {
+    const result = replay([paired(abby, a), paired(water, b), misa]);
+    expect(result.stats.totals['24']).toBe(400);
+    expect(result.ctx.bundles.some(b => b.attributes['1003'] > 0)).toBe(true);
+    for (const h of result.healing) expect(h.recipients.map(r => r.receivedBp)).toEqual([400, 400, 400]);
+  }
+  const party = [paired(abby, '500605', '532092'), paired(water, '500606', '532094'), paired(misa, '500537', '536012')];
+  const full = replay(party);
+  expect(full.stats.totals['24']).toBe(3720);
+  expect(full.healing.length).toBeGreaterThan(0);
+  for (const h of full.healing) expect(h.recipients.map(r => r.receivedBp)).toEqual([3720, 3720, 3720]);
+  const invalid = replay([paired(abby, '500605', '536012'), water, misa]);
+  expect(invalid.healing[0].recipients.map(r => r.receivedBp)).toEqual([1400, 1400, 1400]);
+});
+
+it('主控受击触发的编织温暖只增幅其后本人受疗，不倒灌支援；低血开关不预付艾妮丝全队增疗', () => {
+  const light = actor('112002', 0, '10217'), team = [actor('107002'), light];
+  const run = (hurt: boolean, lowHp: boolean) => teamReplay({ ...base, hero: hero(light.heroId), mainIndex: 1,
+    axis: rows(light, ['12:0']), battle: { hurt, lowHp } })(team);
+  const on = run(true, false), off = run(false, false);
+  expect(on.healing.filter(h => h.source === 0)).toEqual(off.healing.filter(h => h.source === 0));
+  const event = on.healing.find(h => h.skill === '11200212')!;
+  expect(event.recipients.map(r => r.receivedBp ?? 0)).toEqual([0, 1000]);
+  expect(event.recipients.map(r => r.unit)).toEqual([1, 1.1].map(rate => Math.round(panel(light)['5'] * 0.06 * rate)));
+  expect(run(true, true).healing).toEqual(on.healing);
+  expect(on.score).toBe(off.score);
+});
 
 it('米砂星决与星携各读所选档，蝶生之种只按额外实际拾取数，目标人数不乘治疗或六定弦层数', () => {
   const misa = actor('107002', 6);
