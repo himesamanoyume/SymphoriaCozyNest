@@ -203,7 +203,7 @@ test('缓存返回不同批次的技能公式时显示具体文件，不把正�
 
 test('反击后沿用原下拉选接完整普攻，保存实际段和支援条件，不保存快捷选项', async ({ page }) => {
   const supportFacts = { '107002': { ultimateToHeavyMs: 3000 } };
-  const share = { ...corrected, heroId: '112001', heroName: '姬瑟贝露', groups: [], supportFacts,
+  const share = { ...corrected, heroId: '112001', heroName: '姬瑟贝露', groups: [], supportFacts, favorability: { '112001': 10, '107002': 0 },
     segments: [{ ...corrected.segments[0], componentKey: '11200121:seg:4', produce: {}, groupId: null }] };
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
   await page.goto('/builds');
@@ -214,6 +214,8 @@ test('反击后沿用原下拉选接完整普攻，保存实际段和支援条�
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('symphoria.axis.v1')!).value);
   expect(stored.segments.map((s: { componentKey: string }) => s.componentKey)).toEqual(['11200121:seg:4', '11200101:seg:1', '11200101:seg:2']);
   expect(stored.supportFacts).toEqual(supportFacts);
+  expect(stored.favorability).toEqual(share.favorability);
+  await expect(page.locator('.stat-note').filter({ hasText: '好感度' })).toContainText('姬瑟贝露 Lv10');
 });
 
 test('红宝石长按按当前弹药展开，存入实际动作，耗尽后不再显示长按项', async ({ page }) => {

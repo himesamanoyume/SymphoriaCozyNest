@@ -25,6 +25,7 @@ import { shortfallText } from '../combat/engine/shortfall';
 import { preparationText, receiptText } from '../combat/engine/resourceReport';
 import { targetAtHit } from '../combat/engine/timeline';
 import { preparationNotes } from '../combat/rules/preparation';
+import { favorabilityOf } from '../combat/rules/favorability';
 import { elementTone } from "../logic/richText";
 import { explainDamage } from "../logic/damageExplain";
 import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, type TargetProfile } from "../logic/damage";
@@ -138,6 +139,7 @@ export default function Builds() {
   const [axisGroups, setAxisGroups] = useState<AxisGroup[]>(() => savedAxis?.groups ?? []);
   const [petFacts, setPetFacts] = useState<AxisShare['petFacts']>(() => savedAxis?.petFacts);
   const [supportFacts, setSupportFacts] = useState<AxisShare['supportFacts']>(() => savedAxis?.supportFacts);
+  const [favorability, setFavorability] = useState<AxisShare['favorability']>(() => savedAxis?.favorability);
   const [axisReady, setAxisReady] = useState(false);
   const [battleStates, setBattleStates] = useState<BattleState>({});
   const [axisIoOpen, setAxisIoOpen] = useState(false);
@@ -184,6 +186,7 @@ export default function Builds() {
           setAxisGroups([]);
           setPetFacts(undefined);
           setSupportFacts(undefined);
+          setFavorability(undefined);
         }
         setAxisReady(true);
         const def = e.find((x) => x.name === "迅狼") ?? e[0];
@@ -199,11 +202,11 @@ export default function Builds() {
       version: 1,
       heroId: savedHeroId,
       heroName: skillsMap?.[savedHeroId]?.name,
-      skillLevels: skillSelections[savedHeroId], petFacts, supportFacts,
+      skillLevels: skillSelections[savedHeroId], petFacts, supportFacts, favorability,
       segments: axis,
       groups: axisGroups,
     });
-  }, [axis, axisGroups, axisReady, savedHeroId, skillSelections, skillsMap, petFacts, supportFacts]);
+  }, [axis, axisGroups, axisReady, savedHeroId, skillSelections, skillsMap, petFacts, supportFacts, favorability]);
 
   const petOptions = useMemo(() => {
     if (!petMap) return [];
@@ -266,9 +269,9 @@ export default function Builds() {
 
   const evaluateTeam = useMemo(() => {
     if (!data || !hero || !petMap || !skillsMap) return null;
-    return teamReplay({ data, hero, petMap, heroSkills: skillsMap, mainIndex: active, axis: axisEntries, preparation: { petFacts, supportFacts },
+    return teamReplay({ data, hero, petMap, heroSkills: skillsMap, mainIndex: active, axis: axisEntries, favorability, preparation: { petFacts, supportFacts },
       petBuildData: petBuildData ?? undefined, soulData: soulData ?? undefined, skillSelections, battle, targetFor: axisTarget }, 'page');
-  }, [data, hero, petMap, skillsMap, axisEntries, active, petBuildData, skillSelections, soulData, battle, axisTarget, petFacts, supportFacts]);
+  }, [data, hero, petMap, skillsMap, axisEntries, active, petBuildData, skillSelections, soulData, battle, axisTarget, petFacts, supportFacts, favorability]);
   const evaluation = useMemo(() => team && evaluateTeam?.(team), [team, evaluateTeam]);
   // Worker 的进度、弹层和导出框也会触发渲染。只有队伍或结算条件改变时才重选三次撤宠分支。
   const petDamageDeltas = useMemo(() => {
@@ -285,13 +288,13 @@ export default function Builds() {
     () => (team && data ? team.map((m) => {
       const h = data.heroes.find((x) => x.id === m.heroId);
       return h
-        ? computeStats(data, h, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul }, [], soulData, heroDamageElements(skillsMap?.[m.heroId]), { eventAxis: true })
+        ? computeStats(data, h, { level: m.level, favorability: favorabilityOf(h, favorability), grade: m.grade, equipment: m.equipment, soul: m.soul }, [], soulData, heroDamageElements(skillsMap?.[m.heroId]), { eventAxis: true })
         : null;
     }) : []),
-    [data, team, soulData, skillsMap]
+    [data, team, soulData, skillsMap, favorability]
   );
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce, e.delayMs, e.breakAfterHit, e.restoreBefore, e.beforeAction]));
-  const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts, supportFacts]);
+  const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts, supportFacts, favorability]);
   const solveVersion = useRef(0);
   function invalidateSolve() {
     // 点击后到 Worker 创建前也可取消。旧任务迟到的进度、异常与 finally 均不得影响新任务。
@@ -346,7 +349,7 @@ export default function Builds() {
         target: targetFor(objective),
         axis: axisEntries,
         axisEnemyElements: enemy ? enemyElements(enemy) : [],
-        battleStates, preparation: { petFacts, supportFacts },
+        battleStates, favorability, preparation: { petFacts, supportFacts },
         refinePets: 4,
         requiredMarks: {},
         heroGrades,
@@ -494,7 +497,7 @@ export default function Builds() {
       version: 1,
       heroId,
       heroName: skillsMap?.[heroId]?.name,
-      skillLevels: skillSelections[heroId], petFacts, supportFacts,
+      skillLevels: skillSelections[heroId], petFacts, supportFacts, favorability,
       segments: axis,
       groups: axisGroups,
     };
@@ -535,6 +538,7 @@ export default function Builds() {
       setTeam(t => t ? t.map((m, i) => i === active ? {
         ...m,
         heroId: share.heroId,
+        grade: gradeFor(share.heroId),
         equipment: sameHero ? m.equipment : [null, null, null, null, null],
         soul: sameHero ? m.soul : undefined,
       } : m) : t);
@@ -544,6 +548,7 @@ export default function Builds() {
       }
       setPetFacts(share.petFacts);
       setSupportFacts(share.supportFacts);
+      setFavorability(share.favorability);
       setAxis(share.segments);
       setAxisGroups(share.groups);
       setTeamResult(null);
@@ -604,6 +609,7 @@ export default function Builds() {
           setAxisGroups([]);
           setPetFacts(undefined);
           setSupportFacts(undefined);
+          setFavorability(undefined);
         }
       }}
       onEquip={setEquip}
@@ -787,6 +793,7 @@ export default function Builds() {
             <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} ledger={axisResult.rows} heroSkills={heroSkills} heroId={team[active].heroId}
               onChange={setAxis} onGroups={setAxisGroups} petFacts={petFacts} onPetFacts={setPetFacts}
               supportFacts={supportFacts} onSupportFacts={setSupportFacts}
+              favorability={favorability} onFavorability={setFavorability}
               onExport={exportAxis} onImport={openAxisImport}
               ioPanel={axisIoOpen && (
                 <div className="io-panel axis-io">
@@ -1005,6 +1012,10 @@ export default function Builds() {
               ))}
             </div>
             <p className="muted stat-note">
+              <Term tip={'按角色 ID 读取输出轴 JSON 的 favorability，例如 "favorability":{"107001":10,"107002":0}。可填 0–10 的整数，未填沿用 1 级，星临者无好感加成。换人或求解按各角色自己的等级计算。'}>好感度</Term>：{team.flatMap(m => {
+                const h = data.heroes.find(h => h.id === m.heroId);
+                return h ? [`${h.name} ${h.favorability.length ? `Lv${favorabilityOf(h, favorability)}` : '无加成'}`] : [];
+              }).join('、')}。<br />
               数值是<b>最终面板</b>：{axisEntries.length ? '面板和单段预览取轴末状态，各行伤害使用该行实际状态。' : '未配置输出轴时展示队友常规准备后的入场状态，保留可选印记，不预付主控技能。'}
               {axisResult.rows[0]?.time !== undefined ? '按导入的行前间隔推进主控状态，未填间隔按零处理。队友、奇波及装备的限时增益从交接开始计时，未注明时长的效果按持续有效估算。'
                 : !!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}

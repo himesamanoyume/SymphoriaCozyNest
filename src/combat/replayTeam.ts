@@ -1,5 +1,6 @@
 import { axisFacts, ledgerForPlan, ledgerKey, withReceipts } from './engine/axisFacts';
 import { settlementReports } from './engine/reports';
+import { favorabilityOf } from './rules/favorability';
 import { mainSkillProgram } from './rules/mainSkills';
 import { openingBonuses } from './rules/petOpening';
 import { compareObjective } from './optimizer/pairs';
@@ -14,7 +15,7 @@ import { evaluatePetTechnique } from '../logic/petOutput';
 import type { LayerInput } from '../logic/layers';
 
 export type ReplayInput = Pick<TeamSolveInput, 'data' | 'hero' | 'heroSkills' | 'petMap' | 'mainIndex' | 'petBuildData'
-  | 'soulData' | 'skillSelections' | 'preparation'> & {
+  | 'soulData' | 'skillSelections' | 'preparation' | 'favorability'> & {
   axis: AxisEntry[];
   battle: LayerInput;
   targetFor: (element: string) => TargetProfile;
@@ -53,7 +54,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
       const facts = withReceipts(mainLayers, ledger);
       // 兼容旧调用方的返回结构，主控增益只从事件快照读取。
       const selfSkillBuffs = { bundles: [] as StatBundle[], mods: {} };
-      const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan, damageElements, cache, policy?.petFacts);
+      const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan, damageElements, cache, policy?.petFacts, input.favorability);
       if (start && !journal) {
         const gear = ctx.preparedGear;
         const signature = JSON.stringify([start, plan?.petPaid, ctx.bundles.map(b => b.attributes), ctx.mods, gear?.key, gear?.shared?.level]);
@@ -68,7 +69,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
           : { total: 0, parts: [] };
         techniques.set(key, technique);
       }
-      const stats = computeStats(data, hero, { ...main, favorability: 1 }, ctx.bundles,
+      const stats = computeStats(data, hero, { ...main, favorability: favorabilityOf(hero, input.favorability) }, ctx.bundles,
         soulData, elements, { ...battle, ...facts }, ctx.preparedGear);
       const teamMods = mergeTeamMods(ctx.mods, stats.selfMods);
       const opening = plan.opening;

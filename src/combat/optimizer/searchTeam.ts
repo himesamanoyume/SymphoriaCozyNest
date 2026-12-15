@@ -4,6 +4,7 @@ import { currentCandidate, matchesProfession, maxChoice, slotCandidates, teamSig
 import { recommendPetBuild } from '../../logic/petRecommend';
 import { searchOutfits } from '../../logic/solver';
 import { jointPool } from './jointPool';
+import { favorabilityOf } from '../rules/favorability';
 import { PROFESSION_NAMES, type Equipment, type HeroData, type LoadoutData } from '../../logic/loadout';
 import { computeStats, type StatBundle, type StatsResult } from '../../logic/stats';
 import { mergeTeamMods, type TeamMods, type TargetProfile } from '../../logic/damage';
@@ -360,7 +361,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const main = axis && support ? mainFor(axis, support) : undefined;
     const facts = main?.facts ?? mainLayers;
     const collect = () => collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData,
-      input.skillSelections, facts, battleState, support, damageElements, full ? undefined : cache, input.preparation?.petFacts);
+      input.skillSelections, facts, battleState, support, damageElements, full ? undefined : cache, input.preparation?.petFacts, input.favorability);
     if (!support || full) return { main, facts, ctx: collect() };
     const left = supportSource(t[slots[0]], slots[0]), right = supportSource(t[slots[1]], slots[1]);
     const key = `${refId(m.petBuild)}:${refId(m.soul)}|${left.key}|${right.key}`;
@@ -410,7 +411,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     }
     let stats = statCache.get(key);
     if (!stats) {
-      stats = computeStats(data, hero, { level: m.level, favorability: 1, grade: m.grade, equipment: m.equipment, soul: m.soul },
+      stats = computeStats(data, hero, { level: m.level, favorability: favorabilityOf(hero, input.favorability), grade: m.grade, equipment: m.equipment, soul: m.soul },
         ctx.bundles, input.soulData, mainElements,
         { ...facts, ...battleState, eventAxis: !!axis }, ctx.preparedGear, !!axis && !full);
       if (statCache.size >= 256) statCache.clear();

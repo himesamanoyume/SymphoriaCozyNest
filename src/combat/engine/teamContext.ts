@@ -19,6 +19,7 @@ import { type SupportPlan } from '../optimizer/supportPlan';
 import { replayCasts, replaySupport } from '../rules/preparation';
 import { elementsFromTags, heroDamageElements, parseMarks, petTeamBuffs, teammateCasts, supportCasts, layersFromCasts, petTechniqueCasts, type BuffParseOptions, type TeamBuff, type PetSkillsMap } from '../../logic/team';
 import type { HeroSkillSelections, TeamHeroSkills, TeamMemberState, TeamContext, ModEntry, MarkSource } from '../contracts';
+import { favorabilityOf, type Favorability } from '../rules/favorability';
 import { legacySupportLayers, parseTeamMods, previewClaim, previewSkillEffects, previewSet, previewSoul } from '../legacyPreview';
 
 export function supportSetSource(member: number, name: string, effect: NonNullable<Equipment['set']>['effects'][number]): AxisSource {
@@ -74,6 +75,7 @@ export function collectTeamContext(
   // 仅供批量求解或页面内单次回放，独立的参考回放不读取缓存。
   cache?: ReturnType<typeof searchContextCache>,
   petFacts?: import('../rules/petFacts').PetFacts,
+  favorability?: Favorability,
 ): TeamContext {
   const bundles: StatBundle[] = [];
   const mods: TeamMods = {};
@@ -237,7 +239,7 @@ export function collectTeamContext(
       const label = (name: string) => `${tag} · ${hs.name} · ${name}`;
       applySupportActions({ actor: m, member: mi, casts: plans[mi], skills: hs.skills, levels, plan: support,
         panel() {
-          const carrier = cache?.carriers.get(m) ?? computeStats(data, supportHero, { ...m, favorability: 1 }, [], soulData,
+          const carrier = cache?.carriers.get(m) ?? computeStats(data, supportHero, { ...m, favorability: favorabilityOf(supportHero, favorability) }, [], soulData,
             damageElementsOf(m.heroId), { eventAxis: true });
           cache?.carriers.set(m, carrier);
           return carrier;

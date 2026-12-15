@@ -81,6 +81,7 @@ export interface TeamSolveInput {
   currentTeam?: TeamMemberState[];
   heroSkills: TeamHeroSkills;
   skillSelections?: HeroSkillSelections;
+  favorability?: import('./rules/favorability').Favorability;
   hero: HeroData;
   mainIndex: number;
   component: DamageComponent;

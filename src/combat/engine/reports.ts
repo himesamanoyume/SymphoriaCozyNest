@@ -15,7 +15,7 @@ import { shieldReport } from './shields';
 import { shortfall } from './shortfall';
 import { resourceReport } from './resourceReport';
 
-type Inputs = Pick<TeamSolveInput, 'data' | 'hero' | 'heroSkills' | 'skillSelections' | 'mainIndex' | 'petMap' | 'petBuildData' | 'soulData' | 'preparation'>;
+type Inputs = Pick<TeamSolveInput, 'data' | 'hero' | 'heroSkills' | 'skillSelections' | 'mainIndex' | 'petMap' | 'petBuildData' | 'soulData' | 'preparation' | 'favorability'>;
 
 /** 参考回放、Worker 首名和页面共用同一份已结算轴，不把未选中的路线或另一成员面板混入明细。 */
 export function settlementReports(input: Inputs, team: TeamMemberState[], plan: SupportPlan, entries: AxisEntry[], result: AxisResult,

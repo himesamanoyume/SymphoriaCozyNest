@@ -9,6 +9,7 @@ import { axisClock } from '../combat/engine/clock';
 import { impactText, supportImpacts, type CoffinSource, type SupportImpact } from '../combat/rules/supportCoffin';
 import { validPetFacts, type PetFacts } from '../combat/rules/petFacts';
 import { validSupportFacts, type SupportFacts } from '../combat/rules/supportFacts';
+import { validFavorability, type Favorability } from '../combat/rules/favorability';
 import type { StatsResult } from './stats';
 import { extraWood } from '../combat/rules/symphoria';
 import { shieldAmount, type ShieldKind } from '../combat/rules/katalu';
@@ -50,6 +51,7 @@ export const AXIS_GROUP_COLORS = ['#d94f8a', '#c96b9f', '#a06bd9', '#7b7be0', '#
 export interface AxisShare {
   petFacts?: PetFacts;
   supportFacts?: SupportFacts;
+  favorability?: Favorability;
   version: 1;
   heroId: string;
   heroName?: string;
@@ -68,6 +70,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
   if (data.version !== 1 || typeof data.heroId !== 'string' || !data.heroId || !Array.isArray(data.segments)) return null;
   if (data.petFacts !== undefined && !validPetFacts(data.petFacts)) return null;
   if (data.supportFacts !== undefined && !validSupportFacts(data.supportFacts)) return null;
+  if (data.favorability !== undefined && !validFavorability(data.favorability)) return null;
   const segments: AxisSegmentState[] = [];
   const ids = new Set<string>();
   const validMarks = (marks: Record<string, number>) => Object.entries(marks).every(([key, n]) =>
@@ -114,6 +117,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     ? Object.fromEntries(Object.entries(data.skillLevels).map(([id, level]) => [id, Math.max(1, Math.round(level))]))
     : undefined;
   return { version: 1, heroId: data.heroId, heroName: typeof data.heroName === 'string' ? data.heroName : undefined, skillLevels, segments, groups,
+    ...(data.favorability ? { favorability: data.favorability } : {}),
     ...(data.petFacts ? { petFacts: data.petFacts } : {}), ...(data.supportFacts ? { supportFacts: data.supportFacts } : {}) };
 }
 
