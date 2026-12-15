@@ -168,6 +168,17 @@ const balanceNames = read('public/data/hero-element-names.json').elements;
 for (const hero of Object.values(wiki.heroes)) for (const [skill, record] of Object.entries(hero.skills)) {
   for (const [level, entry] of Object.entries(record.levels)) {
     for (const g of entry.groups) if (g.r && g.w.length) formFrames(skill, level, g);
+    if (skill === '10700112' || skill === '10700113') {
+      const pairs = skill === '10700112' ? [[107001148, 107001244]] : [[107001023, 107001233], [107001205, 107001237], [107001024, 107001241]];
+      for (const [base, variant] of pairs) {
+        const [a, b] = [base, variant].map(el => entry.groups.find(g => g.el === el));
+        if (!a || !b || a.s !== b.s || !a.w.length || a.w.length !== b.w.length) throw Error(`西芙莉雅并列轨道缺失 ${skill}/${level}/${base}`);
+        const first = formFrames(skill, level, a), second = formFrames(skill, level, b);
+        if (first.some(([frame, form], i) => form !== 0 || second[i][1] !== 1 || frame !== second[i][0])) {
+          throw Error(`西芙莉雅并列形态变化 ${skill}/${level}/${base}`);
+        }
+      }
+    }
     if (basicChains[skill]) basicTrack(skill, level, entry.groups, basicChains[skill]);
     if (skill === '10300201') {
       const sequence = rubyWindows(entry.groups, level, local, g => formFrames(skill, level, g));

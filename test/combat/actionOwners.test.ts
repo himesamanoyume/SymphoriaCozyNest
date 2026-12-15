@@ -15,6 +15,32 @@ function skill(id: string, level: number) {
   return { rows, group: (i: number) => rows.filter(d => d.block === `${id}:${i}`) };
 }
 
+it('调换同倍率候选、将局部倍率改成整招合计，都不能改变归属或吞掉其余子段', () => {
+  const source = (id: string) => {
+    const hero = heroes[id.slice(0, 6)], skill = hero.skills.find(s => s.id === id)!;
+    const text = parseSkill(skill, skill.levels[11].description, 12);
+    return { text, parts: buildSegments(id.slice(0, 6), id, 12, text, bundle, hero.name) };
+  };
+  const wind = source('10700113');
+  wind.text.damage[0].ratio = 341.25; // 66层轨道恰好相等；仍应取形态0，而非条件命中。
+  const native = buildSegments('107001', '10700113', 12, wind.text, bundle, heroes['107001'].name);
+  expect(native.map(s => s.el)).toEqual([107001023, 107001205, 107001024]);
+  const electric = source('10800301');
+  const balls = mergeSegments(electric.text, electric.parts.reverse(), bundle);
+  expect(balls.find(d => d.key === '10800301:3')).toMatchObject({ nativeElementId: 108003127, hits: 6 });
+  expect(balls.find(d => d.key === '10800301:5')).toMatchObject({ nativeElementId: 108003129, hits: 12 });
+  const wing = source('11100113');
+  wing.parts.find(s => s.el === 111001251)!.ratio = wing.text.damage[0].ratio;
+  const actual = mergeSegments(wing.text, wing.parts.reverse(), bundle);
+  expect(actual.filter(d => d.block === '11100113:0').map(d => d.nativeElementId).sort()).toEqual([111001251, 111001252, 111001312, 111001333]);
+  expect(actual.find(d => d.nativeElementId === 111001334)?.block).toBeUndefined();
+  const light = source('11200201');
+  light.parts.find(s => s.el === 112002116)!.ratio = light.text.damage[1].ratio;
+  const hits = mergeSegments(light.text, light.parts.reverse(), bundle);
+  expect(hits.find(d => d.nativeElementId === 112002078)?.block).toBe('11200201:1');
+  expect(hits.find(d => d.nativeElementId === 112002116)?.block).toBe('11200201:2');
+});
+
 it('所有星携的子段与正文标签一致，不能把极限反击、格挡与入场拼成一招', () => {
   for (const hero of Object.values(heroes)) for (const s of hero.skills.filter(s => s.kind === '星携技')) {
     for (const level of s.levels) for (const d of skill(s.id, level.level).rows) {

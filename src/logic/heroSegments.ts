@@ -234,40 +234,22 @@ function mentioned(action: string, category: string, description: string, kind: 
   return description.includes(action) || kind === category;
 }
 
-/** 同一动作内的条件变体（60级 / 66层以上 / 风残响…）只保留与正文倍率对得上的那一组。 */
-function pickVariants(segments: Segment[], textRatios: number[]): { kept: Segment[]; dropped: number } {
-  const byAction = new Map<string, Segment[]>();
-  for (const segment of segments) {
-    const key = `${segment.action}|${segment.stage}`;
-    const list = byAction.get(key) ?? [];
-    list.push(segment);
-    byAction.set(key, list);
+/** 同动作同段有明确基础轨道时，不用正文倍率挑选60层、66层等条件形态。
+ * 只有一个标签的子动作保留原键供专属规则核对；多个条件形态无基础段时须重新核查。 */
+function pickVariants(segments: Segment[]) {
+  const variants = new Map<string, Set<string>>();
+  const key = (s: Segment) => `${s.action}|${s.stage}`;
+  for (const s of segments) {
+    const tags = variants.get(key(s)) ?? new Set<string>();
+    tags.add(s.variant);
+    variants.set(key(s), tags);
   }
-  const kept: Segment[] = [];
-  let dropped = 0;
-  for (const list of byAction.values()) {
-    const variants = new Map<string, Segment[]>();
-    for (const segment of list) {
-      const key = segment.variant || "";
-      const bucket = variants.get(key) ?? [];
-      bucket.push(segment);
-      variants.set(key, bucket);
-    }
-    if (variants.size === 1) {
-      kept.push(...list);
-      continue;
-    }
-    const score = (bucket: Segment[]) => {
-      const total = bucket.reduce((sum, segment) => sum + segment.ratio * segment.hits, 0);
-      const best = textRatios.reduce((min, ratio) => Math.min(min, Math.abs(total - ratio) / Math.max(ratio, 1)), Infinity);
-      return best;
-    };
-    const ranked = [...variants.entries()].map(([variant, bucket]) => ({ variant, bucket, score: score(bucket) }));
-    ranked.sort((a, b) => a.score - b.score || (a.variant === "" ? -1 : b.variant === "" ? 1 : 0));
-    kept.push(...ranked[0].bucket);
-    dropped += list.length - ranked[0].bucket.length;
-  }
-  return { kept, dropped };
+  return segments.filter(s => {
+    const tags = variants.get(key(s))!;
+    if (tags.size === 1 || !s.variant) return true;
+    if (!tags.has('')) throw Error(`缺少明确的基础形态 ${s.owner}/${s.el}`);
+    return false;
+  });
 }
 
 export type HeroSegmentBundle = {
@@ -299,6 +281,10 @@ function subtree(tree: SkillTree, skillId: string): Set<string> {
   return seen;
 }
 
+// 西芙莉雅星结合击和星决的形态1与形态0同帧；忒拉拉残响和夏儿条件投枪有独立元素。
+// 这些元素从未分配 v1 独立键。按身份排除，不能因正文或等级倍率调整而突然成为基础攻击。
+const alternateOnly = new Set([107001244, 107001233, 107001237, 107001241, 108001263, 108001261, 109002439]);
+
 /** 采集候选行：本技能子树 + （没有自己数值的模板技能里）同类别的动作。 */
 export function buildSegments(
   heroId: string,
@@ -314,8 +300,8 @@ export function buildSegments(
   // 这个技能（含子技能）没有任何本地行时不做挂靠：天赋/被动描述里提到普攻，但伤害属于别的技能。
   const hasRows = [...owned].some((sid) => data.local.skills[sid]?.[String(level)]?.length);
   if (!hasRows) return [];
-  const textRatios = parsed.damage.map((component) => component.ratio).filter(Number.isFinite);
-  const maxRatio = textRatios.length ? Math.max(...textRatios) : Infinity;
+  // 兰香子留场正文在这四档向下取整，旧版没有给本体分配 seg 键。
+  const restored = skillId === '10101422' && level >= 2 && level <= 5;
 
   const seen = new Set<number>();
   const segments: Segment[] = [];
@@ -372,9 +358,7 @@ export function buildSegments(
       if (lifeSkill && !heroFall) continue;
       if (!inTree && !summon && !heroFall && !(template && category === parsed.kind)) continue;
       if (!mentioned(action, category, parsed.description, parsed.kind)) continue;
-      // 条件变体（4200% / 1680% 这类）超出正文最大倍率，不是这个等级的常规段。
-      // 正文百分比按整数取整。仅本技能自己的单段允许半个百分点误差；后续仍须核对动作与公式。
-      if (Number.isFinite(maxRatio) && ratio > maxRatio * 1.001 && !(ownRow && ratio - maxRatio <= 0.501)) continue;
+      if (alternateOnly.has(el)) continue;
       seen.add(el);
       const hits = hitsOf(label, entry[1]);
       segments.push({
@@ -392,12 +376,12 @@ export function buildSegments(
     }
   }
 
-  const { kept } = pickVariants(segments, textRatios);
+  const kept = pickVariants(segments);
   const attacks: Segment[] = [];
   // v1 键在取整修复前已经分配。恢复的单段使用正文键，不挤占旧反击的 seg 序号。
-  let legacyIndex = 0, extraIndex = kept.length;
+  let legacyIndex = 0;
   for (const segment of kept.sort(compareSegments)) {
-    const index = segment.ratio > maxRatio * 1.001 ? extraIndex++ : legacyIndex++;
+    const index = restored && segment.el === 101014097 ? kept.length : legacyIndex++;
     const { el, owner, ratio } = segment;
     const type = data.attrs.elements[el]?.[1];
     if (ratio <= 0 || ![1, 2, 6, 7].includes(type) || data.names.elements[el]?.[0] === '<nil>') continue;
@@ -579,24 +563,15 @@ const actionNames: Record<string, string> = {
 
 const near = (value: number, target: number) => Math.abs(value - target) <= Math.max(0.5, target * 0.01);
 
-/** 从候选里挑出倍率合计最接近 target 的组合（最多 8 个候选，直接枚举）。 */
-function bestSubset(children: DamageComponent[], indexes: number[], target: number): number[] {
-  if (!indexes.length) return [];
-  const pool = indexes.slice(0, 8);
-  const sumTolerance = Math.max(0.5, target * 0.01);
-  let best: number[] = [];
-  let bestScore = Infinity;
-  for (let mask = 1; mask < 1 << pool.length; mask += 1) {
-    const pick = pool.filter((_, bit) => mask & (1 << bit));
-    const total = pick.reduce((sum, index) => sum + children[index].ratio * children[index].hits, 0);
-    const score = Math.abs(total - target);
-    if (score < bestScore - 1e-9 || (Math.abs(score - bestScore) < 1e-9 && pick.length < best.length)) {
-      bestScore = score;
-      best = pick;
-    }
-  }
-  return bestScore <= sumTolerance ? best : [];
-}
+/** 同页、同属性、同动作类型仍有多个来源的行。按子动作和标签确认身份，倍率只作校验。 */
+const actionParts: Readonly<Record<string, number>> = {
+  '10700101:1': 107001186, // 位移射击，非普攻或露米
+  '10700121:0': 107001209, '10700121:1': 107001210, // 箭矢命中敌方、地面
+  '10800301:1': 108003124, '10800301:2': 108003125, '10800301:3': 108003127, // 未蓄、小蓄、弱球
+  '10800301:4': 108003126, '10800301:5': 108003129, // 满蓄与强球
+  '10800313:0': 108003136, '10800313:1': 108003137, // 落雷、闪电链
+  '11200201:1': 112002078, '11200201:2': 112002116, // 普通重击、派生第二型
+};
 
 /**
  * 把本地段和正文行合并成一张表：
@@ -652,6 +627,9 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   const compatible = (text: DamageComponent, child: DamageComponent) => {
     if (summons.has(text.key) || text.type !== child.type || text.element !== child.element || (child.formula && text.basis !== child.basis)) return false;
     // 同一技能页中的独立子动作不能因倍率接近抢占彼此的元素。
+    if (actionParts[text.key]) return child.nativeElementId === actionParts[text.key];
+    if (parsed.id === '10700101' && child.nativeElementId === 107001186) return false;
+    if (parsed.id === '11100113' && child.nativeElementId === 111001334) return false; // 第五击引爆副本
     if (text.tag === '星结合击' || child.nativeAction === '星结合击') return text.tag === child.nativeAction;
     if (text.tag === '极限反击' || child.nativeAction === '极限反击') return text.tag === child.nativeAction;
     const counter = text.tag === '精准防御' || text.tag === '完美招架';
@@ -719,11 +697,9 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     if (groups.has(row) || text.key.includes(':mark:')) return;
     const pool = children
       .map((child, index) => ({ child, index }))
-      .filter(({ child, index }) => !used.has(index) && compatible(text, child) && near(child.ratio, text.ratio));
-    if (!pool.length) return;
-    const exact = (pool.find(({ child }) => child.nativeAction === text.name)
-      ?? pool[0]).index;
-    const child = children[exact];
+      .filter(({ child, index }) => !used.has(index) && compatible(text, child));
+    if (pool.length !== 1 || !near(pool[0].child.ratio, text.ratio)) return;
+    const { child, index: exact } = pool[0];
     if (child.nativeElementId === 112002053) child.legacyKey = child.key;
     if (text.secondary) {
       Object.assign(child, { secondary: true, name: text.name, hits: text.hits, hitEvidence: text.hitEvidence,
@@ -738,9 +714,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     );
   });
 
-  // 第二遍：剩余段里找合计等于正文倍率的组合，做成「参考父行 + 子段」。
-  // 每个类别只认第一条合计行，避免把「158%」这种对不上的第二行也塞满子段。
-  const grouped = new Set<string>();
+  // 第二遍：按动作归属挂靠整组。未能对齐的合计保留在审计中，不按倍率选择子集。
   parsed.damage.forEach((text, row) => {
     if (groups.has(row) || rowFor.has(row)) return;
     // 印记超限是自成一体的机制段，不吸收任何动作段。
@@ -823,21 +797,8 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     }
     const projectiles = candidates.filter(i => projectileHits(children[i], text));
     if (projectiles.length === 1) return attach(projectiles, [projectileHits(children[projectiles[0]], text)!], 'ratio');
-    const groupKey = `${text.tag ?? text.category}|${text.name}`;
-    const subset = bestSubset(children, candidates, text.ratio);
-    let pick: number[];
-    if (subset.length) {
-      pick = subset;
-    } else if (!grouped.has(groupKey)) {
-      // 整体挂靠时不要把明显大于这一行的段也吞掉（59% 不该吸收 315% 的段）。
-      const fitting = candidates.filter((index) => children[index].ratio <= text.ratio * 1.5);
-      pick = fitting.length ? fitting : candidates;
-    } else {
-      return;
-    }
-    grouped.add(groupKey);
-    pick.forEach((index) => used.add(index));
-    groups.set(row, pick);
+    candidates.forEach(index => used.add(index));
+    groups.set(row, candidates);
   });
 
   const out: DamageComponent[] = [];
