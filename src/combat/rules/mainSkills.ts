@@ -134,6 +134,14 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant(hit, { vulnerability: pct(/使敌方受到伤害提高([\d.]+)%/) }, 20);
     if (grade >= 6) grant([cast, { kind: 'cast', action: '重击' }], { attributes: { 127: 1800 } }, 24);
   },
+  '10800101': ({ grade, program, grant, hero }) => {
+    if (grade < 1) return;
+    const status = grant({ kind: 'highHp' }, { attributes: { 1001: 1200 } });
+    const passive = hero.grades.find(g => g.grade === 1)!;
+    program.bonuses[program.bonuses.length - 1].source = { id: `grade:${hero.id}:1`, level: 1,
+      label: `主控 · ${hero.name} · 定弦 1 ${passive.name}`, text: passive.description };
+    program.triggers.push({ id: `${status}:lost`, on: { kind: 'notHighHp', actor: 'main' }, actions: [{ remove: status }] });
+  },
   '10800113': ({ cast, grant }) => {
     grant(cast, { attributes: { 1229: 2000 } }, 15);
   },
@@ -218,6 +226,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     const status = '108005:protected';
     program.triggers.push({ id: status, on: { kind: 'shield', actor: 'main', action: '卡塔露护盾', target: 'main' },
       actions: [{ grant: { id: status, mode: 'replace', max: 1 }, amount: 1 }] });
+    program.triggers.push({ id: `${status}:end`, on: { kind: 'shieldLost', actor: 'main' }, actions: [{ remove: status }] });
     program.bonuses.push({ status, attributes: shieldBenefits(grade), source: { id: status, level: grade,
       label: `主控 · ${hero.name} · 持盾定弦`, text: grades.map(g => g.description).join('\n') } });
   },
@@ -244,6 +253,7 @@ const rules: Readonly<Record<string, MainRule>> = {
       limit: { oncePer: 'cast', cooldown: 10 }, actions: [{ emit: { kind: 'shield', skill: shield, target: 'main' } }] });
     program.triggers.push({ id: `${shield}:break`, on: { kind: 'shield', actor: 'main', skill: shield },
       actions: [{ grant: { id: shield, mode: 'replace', max: 1 }, amount: 1 }] });
+    program.triggers.push({ id: `${shield}:end`, on: { kind: 'shieldLost', actor: 'main' }, actions: [{ remove: shield }] });
     const second = hero.grades.find(g => g.grade === 2)!;
     program.bonuses.push({ status: shield, attributes: { 222: 2000 }, source: { id: shield, level: 2,
       label: `主控 · ${hero.name} · ${second.name}`, text: `${second.description} 按护盾尚未被打破估算。` } });

@@ -504,8 +504,9 @@ export function computeHeal(
   /** 药草大丰收按每人的生命上限，治疗加成仍归施放者。 */
   basisPanel = totals,
   receivedBp = 0,
+  extraHealingBp = 0,
 ): number {
   const base = basisValue(basisPanel, component.basis);
   const bonus = 1 + (totals[ATTR_IDS.healBonus] || 0) / 1e4;
-  return Math.round((base * component.ratio * bonus * (1 + receivedBp / 1e4)) / 100);
+  return Math.round((base * component.ratio * bonus * (1 + receivedBp / 1e4) * (1 + extraHealingBp / 1e4)) / 100);
 }

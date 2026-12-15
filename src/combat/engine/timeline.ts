@@ -37,6 +37,7 @@ export interface TimelineOptions {
   broken?: boolean;
   breakable?: boolean;
   lowHp?: boolean;
+  highHp?: boolean;
   kill?: boolean;
   petCast?: boolean;
   journal?: boolean;
@@ -60,6 +61,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   let pairs: Map<number, NonNullable<ReturnType<typeof interleavedPair>>> | undefined;
   let interleaved: Set<number> | undefined;
   const actor = 'main';
+  const hero = plan.heroId;
+  let hp: import('./rowFacts').RowFacts['hp'];
+  let inheritedLost = false;
   const initial = plan.rows[0]?.before ?? plan.opening;
   const timed = plan.rows[0]?.time !== undefined;
   const pulses = timed ? pulseSchedule(plan.rows, casts, prepared?.pulses) : undefined;
@@ -83,11 +87,12 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   if (options.petCast) battle.dispatch({ kind: 'petCast', actor });
   const gearShields: { row: number; skill: string }[] = [];
   const chaseShieldRows: number[] = [];
+  if (options.highHp && plan.rows.some(r => r.beforeAction?.hp)) battle.dispatch({ kind: 'highHp', actor });
   if (options.lowHp) {
     const events = battle.dispatch({ kind: 'lowHp', actor });
     if (events.some(e => e.kind === 'shield' && e.skill === '1005')) gearShields.push({ row: 0, skill: '1005' });
   }
-  const heals: { row: number; skill: string; count: number; member?: number; time?: number; element?: number; state?: ReturnType<typeof current> }[] = [];
+  const heals: { hp?: import('./rowFacts').RowFacts['hp']; row: number; skill: string; count: number; member?: number; time?: number; element?: number; state?: ReturnType<typeof current> }[] = [];
   if (options.kill) {
     const events = battle.dispatch({ kind: 'kill', actor });
     for (const e of events) if (e.kind === 'heal' && e.skill) heals.push({ row: 0, skill: e.skill, count: 1 });
@@ -118,6 +123,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     let overloadDamage = 0, allElement = 0;
     const active: ActiveBonus[] = [];
     for (const bonus of prepared?.active ?? []) {
+      if (inheritedLost && bonus.effect.source.id === '10800513') continue;
       if (bonus.begins !== undefined && elapsed < bonus.begins) continue;
       const end = renewed.get(bonus) ?? (bonus.pending ? 0 : bonus.seconds);
       if (end !== undefined && elapsed >= end) continue;
@@ -181,7 +187,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if (row.time !== undefined) {
       for (const pulse of pulses?.get(index) ?? []) if (pulse.heal) {
         advance(pulse.time);
-        heals.push({ row: pulse.member === undefined ? pulse.origin : row.parent + 1, skill: pulse.skill, count: 1,
+        heals.push({ hp, row: pulse.member === undefined ? pulse.origin : row.parent + 1, skill: pulse.skill, count: 1,
           member: pulse.member, time: pulse.time, state: current() });
         if (pulse.member === undefined) {
           battle.dispatch({ actor, kind: 'heal', cast: pulse.cast, skill: pulse.skill, action: pulse.action, target: actor });
@@ -197,6 +203,37 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         }
       }
       advance(row.time);
+    }
+    const external = row.beforeAction;
+    if (external) {
+      if (external.shieldLost) {
+        if (journal && !inheritedLost) for (const { effect, count } of prepared?.active ?? []) if (effect.status === 'inherited:shield') {
+          journal.push({ status: effect.status, event: 'shieldLost', cause: 'remove', before: count, after: 0, time: row.time }, effect.source);
+        }
+        inheritedLost = true;
+        previous = -1;
+        battle.dispatch({ kind: 'shieldLost', actor });
+      }
+      if (external.hp) {
+        const value = external.hp[hero];
+        const prior = hp?.[hero];
+        hp = { ...hp, ...external.hp };
+        if (value !== undefined) {
+          battle.dispatch({ kind: value >= 80 ? 'highHp' : 'notHighHp', actor });
+          if (value < 20 && (prior === undefined ? !options.lowHp : prior >= 20)) {
+            const events = battle.dispatch({ kind: 'lowHp', actor });
+            if (events.some(e => e.kind === 'shield' && e.skill === '1005')) gearShields.push({ row: row.parent + 1, skill: '1005' });
+          }
+        }
+      }
+      if (external.hurt) battle.dispatch({ kind: 'hurt', actor });
+      if (external.dodge) battle.dispatch({ kind: 'dodge', actor });
+      if (external.kill) {
+        const state = current();
+        for (const e of battle.dispatch({ kind: 'kill', actor })) if (e.kind === 'heal' && e.skill) {
+          heals.push({ hp, row: row.parent + 1, skill: e.skill, count: 1, time: row.time, state });
+        }
+      }
     }
     if (row.restoreBefore) {
       if (broken) {
@@ -236,10 +273,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         gearShields.push({ row: row.parent + 1, skill: '1900780' });
       }
       if (events.length > 1) for (const e of events) if (e.kind === 'heal' && e.skill) {
-        heals.push({ row: row.parent + 1, skill: e.skill, time: row.time, count: 1, state: current() });
+        heals.push({ hp, row: row.parent + 1, skill: e.skill, time: row.time, count: 1, state: current() });
       }
       const count = immediateHeals(skill, action);
-      if (count) heals.push({ row: row.parent + 1, skill, time: row.time, count, state: current() });
+      if (count) heals.push({ hp, row: row.parent + 1, skill, time: row.time, count, state: current() });
       for (let i = 0; i < count; i++) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
       // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。
       if (!timed && ((skill === '11200213' && action === '星决技') || (skill === '10800222' && action === '星携技'))) battle.uncertain.add(`${skill}:healTime`);
@@ -254,7 +291,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       for (let n = 0; n < picked; n++) {
         battle.dispatch({ kind: 'pickup', actor, skill, action, target: item, count: 1 });
         if (!count) continue;
-        heals.push({ row: row.parent + 1, skill, count: 1, time: row.time, state: current() });
+        heals.push({ hp, row: row.parent + 1, skill, count: 1, time: row.time, state: current() });
         battle.dispatch({ kind: 'heal', actor, skill, action, target: actor });
       }
     }
@@ -287,7 +324,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         if (!summon && component.type === 'normal' && healsAfterHit(component, hit)) {
           const prior = heals[heals.length - 1];
           if (prior?.row === row.parent + 1 && prior.skill === skill && prior.element === component.nativeElementId && prior.state === state) prior.count++;
-          else heals.push({ row: row.parent + 1, skill, time: row.time, element: component.nativeElementId, count: 1, state });
+          else heals.push({ hp, row: row.parent + 1, skill, time: row.time, element: component.nativeElementId, count: 1, state });
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });
         }
         if (component.nativeLabel?.startsWith('强化重击')) battle.dispatch({ kind: 'enhancedHeavy', ...contact });

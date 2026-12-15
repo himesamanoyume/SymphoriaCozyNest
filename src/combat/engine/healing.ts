@@ -21,7 +21,7 @@ interface HealReceipt {
   count: number;
   ticks?: number;
   time?: number;
-  recipients: { member: number; unit: number; receivedBp?: number }[];
+  recipients: { member: number; unit: number; receivedBp?: number; talentBp?: number }[];
 }
 
 type HealingInput = Pick<TeamSolveInput, 'heroSkills' | 'skillSelections' | 'petMap' | 'petBuildData' | 'preparation'>;
@@ -49,6 +49,7 @@ export function healingReport(input: HealingInput,
   { party, panel, team, main, stats }: PartyPanels, plan: SupportPlan | undefined, axis: AxisResult) {
   const receipts: HealReceipt[] = [];
   if (!axis.rows.length) return receipts;
+  const hasTalent = team.some(m => m.heroId === '112002') && input.heroSkills['112002']?.skills.some(s => s.id === '11200261');
   const reception = new Map<string, number>();
   function received(member: number, snapshot?: Record<string, number>, time = 0) {
     // 主控已含奇波增益。受击后的灵子只读当时快照，不预付给准备期或其他成员。
@@ -66,7 +67,7 @@ export function healingReport(input: HealingInput,
     if (!reception.has(key)) reception.set(key, (panel(member).totals['24'] ?? 0) + partyReception(input, team, member, time));
     return reception.get(key)!;
   }
-  function add(source: number, skill: string, count: number, row = 0, element?: number, star?: number, snapshot?: Record<string, number>, time?: number) {
+  function add(source: number, skill: string, count: number, row = 0, element?: number, star?: number, snapshot?: Record<string, number>, time?: number, hp?: Readonly<Record<string, number>>) {
     if (!count) return;
     const id = team[source].heroId;
     const each = skill === '1900350';
@@ -94,12 +95,14 @@ export function healingReport(input: HealingInput,
     const recipients = (self ? [source] : party).map(member => {
       const receivedBp = received(member, snapshot, time);
       const basis = each ? (member === main && snapshot ? snapshot : panel(member).totals) : totals;
-      return { member, unit: computeHeal(heal, totals, basis, receivedBp), ...(receivedBp ? { receivedBp } : {}) };
+      // 使用最后一次逐人生命记录，不从理论治疗量推算满血或低血。
+      const talentBp = hasTalent && (hp?.[team[member].heroId] ?? 100) < 50 ? 3000 : 0;
+      return { member, unit: computeHeal(heal, totals, basis, receivedBp, talentBp), ...(receivedBp ? { receivedBp } : {}), ...(talentBp ? { talentBp } : {}) };
     });
     const basis = each ? '各自生命上限' : heal.basis === 'ATK' ? '来源攻击力' : '来源生命上限';
     const prior = receipts[receipts.length - 1];
     if (row && prior?.row === row && prior.source === source && prior.skill === skill && prior.label === label && prior.time === time
-      && recipients.every((r, i) => r.unit === prior.recipients[i]?.unit && r.receivedBp === prior.recipients[i]?.receivedBp)) {
+      && recipients.every((r, i) => r.unit === prior.recipients[i]?.unit && r.receivedBp === prior.recipients[i]?.receivedBp && r.talentBp === prior.recipients[i]?.talentBp)) {
       prior.count += count;
       return;
     }
@@ -114,7 +117,7 @@ export function healingReport(input: HealingInput,
   }
   for (const e of axis.heals ?? []) {
     const star = e.member === undefined ? stats.axisSources.find(s => s.id === e.skill)?.level : undefined;
-    add(e.member ?? main, e.skill, e.count, e.row, e.element, star, e.snapshot?.panel, e.time);
+    add(e.member ?? main, e.skill, e.count, e.row, e.element, star, e.snapshot?.panel, e.time, e.hp);
   }
   return receipts;
 }

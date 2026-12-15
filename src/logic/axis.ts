@@ -4,6 +4,7 @@ import { explicitExtras, markExtras } from '../combat/rules/markExtras';
 import type { TargetProfile } from './damage';
 import { transact, type ResourceChange } from '../combat/engine/resources';
 import { targetAtHit, timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
+import { validRowFacts, rowFactsText, type RowFacts } from '../combat/engine/rowFacts';
 import { axisClock } from '../combat/engine/clock';
 import { validPetFacts, type PetFacts } from '../combat/rules/petFacts';
 import type { StatsResult } from './stats';
@@ -19,11 +20,12 @@ export { MARK_CAP, MARK_ELEMENTS };
 export const AXIS_HITS_MAX = 20;
 
 /** 行前恢复、命中后破坏。未填写时只读目标的初始状态，不能反推是谁破坏。 */
-export interface StaggerInput {
+export interface AxisEventInput {
+  beforeAction?: RowFacts;
   restoreBefore?: boolean;
   breakAfterHit?: number;
 }
-export interface AxisSegmentState extends StaggerInput {
+export interface AxisSegmentState extends AxisEventInput {
   /** 可选行前间隔（毫秒），移动、复制时跟随原行。没有间隔字段的旧轴不猜时间。 */
   delayMs?: number;
   id: string;
@@ -72,6 +74,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     if (typeof s.id !== 'string' || typeof s.componentKey !== 'string' || !isRecordOfNumbers(s.consume) || !isRecordOfNumbers(s.produce)) return null;
     if (!s.id || ids.has(s.id) || !validMarks(s.consume) || !validMarks(s.produce)) return null;
     if (s.delayMs !== undefined && (typeof s.delayMs !== 'number' || !Number.isSafeInteger(s.delayMs) || s.delayMs < 0 || s.delayMs > 86_400_000)) return null;
+    if (s.beforeAction !== undefined && !validRowFacts(s.beforeAction)) return null;
     if (s.restoreBefore !== undefined && typeof s.restoreBefore !== 'boolean') return null;
     if (s.breakAfterHit !== undefined && (typeof s.breakAfterHit !== 'number' || !Number.isSafeInteger(s.breakAfterHit) || s.breakAfterHit < 1)) return null;
     ids.add(s.id);
@@ -81,6 +84,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     segments.push({
       id: s.id,
       componentKey: s.componentKey,
+      ...(s.beforeAction ? { beforeAction: s.beforeAction } : {}),
       ...(s.restoreBefore === true ? { restoreBefore: true } : {}),
       ...(typeof s.breakAfterHit === 'number' ? { breakAfterHit: s.breakAfterHit } : {}),
       ...(typeof s.delayMs === 'number' ? { delayMs: s.delayMs } : {}),
@@ -244,7 +248,7 @@ export function moveGroupRunToEdge(  segments: AxisSegmentState[],
   return where === 'top' ? [...block, ...rest] : [...rest, ...block];
 }
 
-export interface AxisEntry extends StaggerInput {
+export interface AxisEntry extends AxisEventInput {
   delayMs?: number;
   component: DamageComponent;
   /** 同时命中的敌人数，1–20；伤害按此倍数累加。 */
@@ -252,7 +256,7 @@ export interface AxisEntry extends StaggerInput {
   consume: Record<string, number>;
   produce: Record<string, number>;
 }
-export interface AxisLedgerRow extends StaggerInput {
+export interface AxisLedgerRow extends AxisEventInput {
   changes?: import('../combat/engine/journal').AxisChange[];
   /** 入场后的秒数；旧轴未提供时间时为空。 */
   time?: number;
@@ -286,7 +290,7 @@ export interface AxisResult {
   /** 法兰塔二定弦实际发盾的原始行，不由轴末状态反推。 */
   chaseShieldRow?: number;
   chaseShieldRows?: number[];
-  heals?: { row: number; skill: string; count: number; member?: number; time?: number; element?: number; snapshot?: Snapshot }[];
+  heals?: { hp?: RowFacts['hp']; row: number; skill: string; count: number; member?: number; time?: number; element?: number; snapshot?: Snapshot }[];
   uncertain: string[];
   valid: boolean;
   rows: AxisLedgerRow[];
@@ -346,6 +350,7 @@ export function evaluateAxis(
     const damage = perTarget * row.targets;
     total += damage;
     let note = row.time === undefined ? row.note : `入场后 ${row.time} 秒。${row.note ?? ''}`;
+    if (row.beforeAction) note = (note ?? '') + rowFactsText(row.beforeAction);
     const stagger = timeline?.staggerNotes?.get(index);
     if (stagger) note = (note ?? '') + stagger;
     if (timeline?.interleaved?.has(index)) {
@@ -354,7 +359,7 @@ export function evaluateAxis(
     if (row.shield && !row.skipped && options) {
       const defense = row.shield === 'guard' ? '基础防御力' : '常驻面板防御力';
       const duration = (options.stats.axisActor?.grade ?? 0) >= 1 ? '永久' : '24秒';
-      note = `${note}按${defense}的${row.shield === 'ultimate' ? 400 : 200}%估算，理论盾量 ${shieldAmount(row.shield, options.stats)}，持续${duration}，未模拟破盾。`;
+      note = `${note ?? ''}按${defense}的${row.shield === 'ultimate' ? 400 : 200}%估算，理论盾量 ${shieldAmount(row.shield, options.stats)}，持续${duration}，仅在明确记录破盾时移除。`;
     }
     return { ...row, note, changes: timeline?.changes?.get(index), damage, snapshot: parts?.[0]?.snapshot, parts };
   });
@@ -475,13 +480,13 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     }
     // 行前事件属于原始编辑行；跟随的派生行不重复恢复或破坏。
     const stagger = !derived ? entries[parent] : undefined;
-    rows.push({ component, targets, resources, parent, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
+    rows.push({ component, targets, resources, parent, beforeAction: stagger?.beforeAction, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {
     blockedRows: failures.length ? rows.flatMap(r => r.blocked || (r.skipped && r.component.markParent)
       ? [{ line: r.parent + 1, key: r.component.key, reason: r.skipped! }] : []) : [],
-    rows, opening, will: defenses?.size ? will : undefined, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
+    rows, opening, heroId: hero, will: defenses?.size ? will : undefined, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
     production, coverage: need ? met / need : 1, missing,
   };
 }

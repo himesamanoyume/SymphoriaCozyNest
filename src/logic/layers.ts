@@ -23,6 +23,8 @@ export interface LayerInput {
   eventAxis?: boolean;
   /** 是否提供了明确的行间时间。 */
   timedAxis?: boolean;
+  healthEvents?: boolean;
+  shieldEvents?: boolean;
   ultimateHeal?: boolean;
   /** 准备期按实际技能分别登记治疗次数；空表表示未触发。 */
   skillHeals?: Record<string, number>;

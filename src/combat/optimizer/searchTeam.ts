@@ -370,7 +370,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const known = contextCache.get(support);
     if (known?.key === key && known.gearKey === gearKey) return { main, facts, ctx: known.ctx };
     let ctx: TeamContext;
-    if (known?.key === key && support.steps && !facts.timedAxis) {
+    if (known?.key === key && support.steps && !facts.timedAxis && !facts.shieldEvents) {
       const sources: AxisSource[][] = [[], [], []];
       sources[slots[0]] = left.gear;
       sources[slots[1]] = right.gear;

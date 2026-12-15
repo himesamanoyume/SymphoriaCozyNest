@@ -227,6 +227,7 @@ const shield: RuleFactory = (grade, casts, entries) => {
   return {
     before(action) {
       const d = action.row.component, { cast } = casts[action.parent];
+      if (!action.derived && entries[action.parent].beforeAction?.shieldLost) shieldUntil = -1;
       if ((d.nativeSkillId === '10800512' || d.mark?.skillId === '10800512') && action.row.produce['地']) {
         const produce = { ...action.row.produce };
         delete produce['地'];

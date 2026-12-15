@@ -51,7 +51,7 @@ export function shieldReport({ panel, party, team, main, stats }: PartyPanels, p
   }
   for (const { row, skill: id } of axis.gearShields ?? []) {
     const source = stats.axisSources.find(s => s.id === id)!;
-    if (id === '1005') fromHealth(main, main, row, id, source.level, '生息，按低于20%生命首次触发');
+    if (id === '1005') fromHealth(main, main, row, id, source.level, '生息，按生命降至20%以下且冷却就绪触发');
     if (id === '1900780') fromHealth(main, main, row, id, source.level, '耕种之时，按主控星携施放后到账');
   }
   for (const [i, row] of axis.rows.entries()) {

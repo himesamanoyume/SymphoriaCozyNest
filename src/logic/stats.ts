@@ -248,7 +248,7 @@ export function computeStats(
     if (g.grade > sel.grade) continue;
     pushBundle(`定弦 ${g.grade} · ${g.name}`, g.attributes, true);
     // 逐事件结算不猜测定弦正文。生命门槛由已有战斗开关明确指定，按整轴成立，不并入基础攻击。
-    const highHealth = layers.eventAxis && hero.id === '108001' && g.grade === 1 && layers.highHp;
+    const highHealth = layers.eventAxis && !layers.healthEvents && hero.id === '108001' && g.grade === 1 && layers.highHp;
     const fromText: { attributes: Record<string, number>; mods: TeamMods } = layers.eventAxis || Object.keys(g.attributes ?? {}).length || !g.description
       ? { attributes: highHealth ? { 1001: 1200 } : {}, mods: {} }
       : parseSelfBuffText(g.description, layers);

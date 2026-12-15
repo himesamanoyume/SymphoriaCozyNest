@@ -42,7 +42,7 @@ export function createJournal(program: EffectProgram) {
 
 const triggers: Partial<Record<Event['kind'], string>> = {
   cast: '施放', hit: '命中', spend: '实付印记', gain: '获得印记', pickup: '拾取', heal: '治疗',
-  shield: '获盾', will: '意志', wind: '风息', chase: '追击', inventory: '持有印记', break: '破坏架势',
+  shield: '获盾', shieldLost: '破盾', highHp: '高生命', notHighHp: '离开高生命区间', will: '意志', wind: '风息', chase: '追击', inventory: '持有印记', break: '破坏架势',
   broken: '已破架势', restored: '架势恢复', second: '周期', critical: '暴击', hurt: '受击', dodge: '闪避',
 };
 export function changeNotes(changes?: AxisChange[]) {

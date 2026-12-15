@@ -9,7 +9,7 @@ import { soulProfessionMatches, soulSkillText } from '../../logic/soulessence';
 import { compileAxisEffects, type AxisSource } from '../rules/axisEffects';
 import { permanentTeamSoul } from '../rules/gear';
 import { equippedSets } from '../rules/equipment';
-import { prepareSupportGear, supportGearIds } from '../rules/supportGear';
+import { prepareSupportGear, supportGearIds, withTransfers } from '../rules/supportGear';
 import { supportHealing } from '../formulas/healing';
 import { timedTransfers } from './transfers';
 import { applySupportActions } from '../rules/supportActions';
@@ -387,5 +387,13 @@ export function collectTeamContext(
   const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear, cache?.compile) : undefined;
   const context = { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs,
     priorDebuffs: earlier.size ? [...earlier.values()] : undefined };
+  if (mainLayers.shieldEvents) {
+    const inherited = bundles.findIndex(b => b.sourceId === '10800513');
+    if (inherited >= 0) {
+      const [bundle] = bundles.splice(inherited, 1);
+      const source = { id: '10800513', member: bundle.member, label: bundle.name, level: 1, text: bundle.detail ?? '' };
+      context.preparedGear = withTransfers(preparedGear, [{ effect: { source, status: 'inherited:shield', attributes: bundle.attributes }, count: 1 }]);
+    }
+  }
   return reductions ? timedTransfers(context, team, reductions, data, gear, petWindows, petFacts) : context;
 }

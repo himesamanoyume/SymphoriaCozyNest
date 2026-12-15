@@ -20,7 +20,7 @@ export function interleavedPair(rows: Rows, casts: Casts, index: number) {
     || a.element !== b.element || a.canCrit !== b.canCrit || actionOf(a) !== actionOf(b)) return;
   for (const i of [index, next]) {
     const { component: d, resources, skipped, derived, signal, shield, triggeredWill, windGained } = rows[i];
-    if (rows[i].restoreBefore || rows[i].breakAfterHit || skipped || derived || signal || shield || triggeredWill || windGained || casts[i].summon
+    if (rows[i].beforeAction || rows[i].restoreBefore || rows[i].breakAfterHit || skipped || derived || signal || shield || triggeredWill || windGained || casts[i].summon
       || d.type !== 'normal' || d.hits !== d.hitFrames?.length || d.secondary || d.mark || d.markParent
       || Object.keys(resources.requested).length || Object.keys(resources.gained).length || Object.keys(resources.overflow).length) return;
   }

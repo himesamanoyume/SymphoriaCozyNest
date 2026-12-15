@@ -106,7 +106,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if (kind === 'skill') {
       if (id === '11200261' && clause === '生命值低于50%的角色受治疗时，治疗效果提高30%') {
-        return record('待确认', '未提供各受益者在治疗前的生命比例，主控低血假设不代表全队，暂不预付30%', ['healingReport']);
+        return record('操作假设', '使用受益者最近一次明确提供的生命比例，低于50%独立乘算30%，不以主控开关代替全队', ['healingReport', 'beforeAction.hp']);
       }
       if (/^【星携技】(?:入场|离场)时触发$/.test(clause)) {
         return record('操作假设', '准备期每位队友仅按一次入场或离场，主控按实际录入本体；反击与派生不重复切换，Wiki间隔不作已证冷却', ['carryPhase', 'checkSupportMarks', 'echoReport']);
