@@ -50,6 +50,19 @@ it('实付才能跳到第七段；跳段不消耗弹药，闪击保留段号，�
   }
 });
 
+it('重击后四秒只约束首发，实付跳段窗口在十五秒结束，不打断已开始的连段', () => {
+  const { row, chain } = ruby(1);
+  const reload = row('01:reload'), echo = row('12:seg:0'), paid = row('12:mark:火');
+  const run = (axis: ReturnType<typeof row>[]) => mainLedger(axis, {}, id, 1);
+  const at = (item: ReturnType<typeof row>, delayMs: number) => ({ ...item, delayMs });
+  expect(run([reload, at(chain[0], 3999)]).valid).toBe(true);
+  expect(run([reload, at(chain[0], 4000)]).blockedRows[0].reason).toContain('4秒');
+  expect(run([reload, reload, at(chain[0], 3999), at(chain[1], 1)]).valid).toBe(true);
+  expect(run([reload, echo, paid, at(chain[6], 14999), at(chain[7], 1)]).valid).toBe(true);
+  expect(run([reload, echo, paid, at(chain[6], 15000), chain[0]]).blockedRows.map(r => r.line)).toEqual([4]);
+  expect(run([reload, echo, paid, at(reload, 15000), chain[0]]).valid).toBe(true);
+});
+
 it('星决无限弹药按同次实付枚数估算，二定弦逐枚加两秒；火附伤和之后的星鸣不重复延长', () => {
   for (const grade of [0, 2]) {
     const { skills, row, chain } = ruby(grade);

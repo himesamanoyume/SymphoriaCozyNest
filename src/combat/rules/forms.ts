@@ -283,7 +283,8 @@ const healingOverload: RuleFactory = (grade, casts) => {
 };
 
 const ruby: RuleFactory = (grade, casts) => {
-  let charges = 0, unlimited = 0, supplyAt = 0, next = 1, chain = false, fromSeven = false;
+  let charges = 0, unlimited = 0, supplyAt = 0, next = 1, chain = false;
+  let reloadUntil = Infinity, seventhUntil = -1, started = false;
   let ultimateCast = -1, ultimatePaid = 0, unlimitedEnd = 0;
   return {
     before(action) {
@@ -291,10 +292,13 @@ const ruby: RuleFactory = (grade, casts) => {
       if (!step.start || step.summon) return;
       const now = action.time ?? 0;
       if (now >= unlimitedEnd) unlimited = 0;
+      const fromSeven = now < seventhUntil;
       const kind = actionOf(d);
       if (d.key === '10300201:reload') {
         charges++;
         chain = true;
+        started = false;
+        reloadUntil = now + 4;
         next = fromSeven ? 7 : 1;
         const ready = now >= supplyAt;
         if (ready) { addMark(action, '火', 1); supplyAt = now + 10; }
@@ -302,12 +306,15 @@ const ruby: RuleFactory = (grade, casts) => {
         return;
       }
       if (d.nativeElementId === 103002139 || d.nativeElementId === 103002140) {
+        if (!started && now >= reloadUntil) { action.blocked = '重击补弹后4秒内未开始强化普攻'; return; }
         if (!chain || (!unlimited && charges <= 0)) { action.blocked = '强化普攻需要派生窗口与可用弹药，未知初始弹药按0估算'; return; }
+        if (!started) next = fromSeven ? 7 : 1;
         if (next > 12) { action.blocked = '强化普攻本轮连段已达12段'; return; }
         if (d.rubyStage && d.rubyStage !== next) {
           action.blocked = `强化普攻下一段应为第${next}段，不能直接施放第${d.rubyStage}段`;
           return;
         }
+        started = true;
         if (!unlimited) charges--;
         const finish = d.nativeElementId === 103002140;
         action.note = `强化普攻第${next}段${finish ? '（终结）' : ''}，${unlimited ? `按星决实付后的${unlimited}秒无限弹药窗口未过期估算` : `消耗1发，剩余${charges}发`}。`;
@@ -321,7 +328,8 @@ const ruby: RuleFactory = (grade, casts) => {
       }
       if (kind === '闪击') return;
       chain = d.nativeElementId === 103002002 || ['星携技', '星鸣技', '星决技'].includes(kind);
-      next = fromSeven ? 7 : 1;
+      started = false;
+      reloadUntil = Infinity;
     },
     after(action, receipt) {
       const d = action.row.component;
@@ -330,8 +338,8 @@ const ruby: RuleFactory = (grade, casts) => {
       if (!skill || !paid) return;
       action.signal = { kind: 'refill' };
       charges += 12 * paid;
-      fromSeven = grade >= 1;
-      if (fromSeven) next = 7;
+      const fromSeven = grade >= 1;
+      if (fromSeven) seventhUntil = (action.time ?? 0) + 15;
       const ultimate = skill === '10300213';
       if (ultimate) {
         const cast = casts[action.parent].cast;
@@ -341,7 +349,7 @@ const ruby: RuleFactory = (grade, casts) => {
         unlimited = ultimatePaid * (grade >= 2 ? 7 : 5);
         unlimitedEnd = (action.time ?? 0) + unlimited;
       }
-      action.note = (action.note ?? '') + `实际消费印记，补充${12 * paid}发。${fromSeven ? '按一定弦期间从第七段起算。' : ''}`
+      action.note = (action.note ?? '') + `实际消费印记，补充${12 * paid}发。${fromSeven ? '按一定弦暴伤的15秒窗口估算，期间新连段从第七段起算。' : ''}`
         + (ultimate ? `本次星决累计实付${ultimatePaid}枚，按${unlimited}秒无限弹药估算。` : '');
     },
   };
@@ -383,7 +391,7 @@ const boxing: RuleFactory = (grade, casts, entries) => {
 
 // 入场本身是一次追击，但不等于后续按键的第一段。星鸣/普攻/完美招架各开启一次三段窗口。
 const wing: RuleFactory = (grade, casts) => {
-  let next = 0, valid = -1, payable = -1, paid = -1, until = Infinity;
+  let next = 0, valid = -1, payable = -1, paid = -1, until = Infinity, remaining = 0;
   return {
     before(action) {
       const d = action.row.component, { start, cast, summon } = casts[action.parent];
@@ -399,18 +407,21 @@ const wing: RuleFactory = (grade, casts) => {
         const stage = key === '11100101:chase:1' ? 1 : key === '11100101:chase:2' ? 2 : key === '11100101:1' ? 3 : 0;
         if (start && stage && next === stage) {
           valid = cast;
-          next = stage < 3 ? stage + 1 : 0;
+          remaining--;
+          next = remaining ? stage % 3 + 1 : 0;
           if (stage >= 2) payable = cast;
-          action.note = `按按键时机正确估算追击第${stage}段。`;
+          action.note = `按按键时机正确估算追击第${stage}段，本窗口剩余${remaining}次。`;
         }
-        if (valid !== cast) action.blocked = stage === 1 ? '需要先发起攻击或开启追击窗口' : '缺少前一段追击或已超出三段连按上限';
+        if (valid !== cast) action.blocked = stage === 1 ? '需要先发起攻击或开启追击窗口' : '缺少前一段追击或已超出连按上限';
         return;
       }
       // 星鸣末次命中开启两秒连按；一定弦星决或星鸣开启二十秒保证追击。其他前置仍按正确按键估算。
       if (kind === '星鸣技' || (grade >= 1 && kind === '星决技')) until = (action.time ?? 0) + (grade >= 1 ? 20 : 2);
       else if (start) until = Infinity;
       if (!start) return;
-      next = ['普攻', '星鸣技', '星携技', '完美招架'].includes(kind) || (kind === '星决技' && grade >= 1) ? 1 : 0;
+      const guaranteed = grade >= 1 && (kind === '星鸣技' || kind === '星决技');
+      remaining = guaranteed ? 6 : ['普攻', '星鸣技', '星携技', '完美招架'].includes(kind) ? 3 : 0;
+      next = remaining ? 1 : 0;
     },
     after(action, receipt) {
       if (Object.values(receipt.paid).some(n => n > 0)) paid = casts[action.parent].cast;

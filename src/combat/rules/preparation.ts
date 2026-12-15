@@ -43,7 +43,8 @@ const budget = (value: number | undefined, max: number) => value === undefined ?
 /** 米砂星鸣命中生成普通种子；星决额外生成的两类种子都不占普通种子的六个位置。 */
 export function preparation(member: number, grade: number, policy: PreparationPolicy, chaseText: string) {
   let remaining = policy.pickups === undefined ? 4 : budget(policy.pickups, 10);
-  const chain = budget(policy.chases, 3);
+  // 常规路线仍为星鸣后三段。一定弦可再开第二轮，按一组20秒窗口、六次按键封顶。
+  const chain = budget(policy.chases, grade >= 1 && policy.alternate !== false ? 6 : 3);
   function seeds(item: SeedReceipt['item'], generated: number): SeedReceipt {
     const picked = Math.min(remaining, generated);
     remaining -= picked;
@@ -69,7 +70,7 @@ export function preparation(member: number, grade: number, policy: PreparationPo
     if (cast.id !== '11100112' || !cast.text.includes('命中后2秒内连按攻击键') || !cast.text.includes('连续触发3次')) return [action];
     const canSpend = chaseText.includes('追击第二段或第三段命中敌方时，可消耗1枚风印记或1枚雷印记');
     const actions = [action];
-    for (let stage = 1; stage <= chain; stage++) {
+    for (let stage = 1; stage <= Math.min(3, chain); stage++) {
       actions.push({ cast: { member, skill: '11100101', chase: stage }, gains: {},
         choice: stage > 1 && canSpend ? { member, skill: '11100101', options: { 风: 1, 雷: 1 } } : undefined });
     }
@@ -88,6 +89,14 @@ export function actionRoutes(base: SupportAction[], policy: PreparationPolicy, g
   const prefix = base.slice(0, echo), tail = base.slice(ultimate + 1);
   const before = base[echo], ult = base[ultimate];
   const echoes = base.slice(echo, ultimate);
+  if (skill === '11100112' && grade >= 1 && ult.cast?.skill === '11100113') {
+    const extra = budget(policy.chases, 6) - 3;
+    if (extra > 0 && echoes.length === 4 && echoes.slice(1).every((a, i) => a.cast?.chase === i + 1)) {
+      // 第二轮沿用第一轮三段的各自费用，实际库存由 extendSupport 从上一步继续结算。
+      routes.push([...prefix, ...echoes, ...echoes.slice(1, 1 + extra), ult, ...tail]);
+    }
+    return routes;
+  }
   if (echoes.some(a => a.cast?.skill !== skill)) return routes;
   // 连续充能之间没有其他动作，从最后一次起逐个加上派生。每次只能接一轮，不能囤积窗口。
   const followEchoes = (follow: SupportAction) => {
@@ -368,9 +377,10 @@ export function preparationNotes(plan: SupportPlan): string[] {
       const gain = fifth?.extension === 'radiantFifth' ? `；第五段命中${fifth.gained.雷 ? '获得1枚雷印记' : '时雷印记已满'}` : '';
       notes.push(`末音${after}派生追击获得璀璨${pay(step)}${follow}${gain}。`);
     }
-    if (step.skill === '11100101' && step.chase === 1) {
-      const count = plan.steps!.filter(s => s.member === step.member && s.chase).length;
-      notes.push(`法兰塔星鸣命中后2秒内连按，接${count}段追击。`);
+    if (step.skill === '11100101' && step.chase === 1 && previous?.skill === '11100112') {
+      const count = steps.filter(s => s.member === step.member && s.chase).length;
+      notes.push(count > 3 ? `法兰塔按一定弦星鸣后20秒内连按两轮估算，第一轮3段，第二轮${count - 3}段追击。`
+        : `法兰塔星鸣命中后2秒内连按，接${count}段追击。`);
     }
   }
   return notes;

@@ -66,6 +66,19 @@ it('米砂只对选中的重击计荆棘，按自身普攻等级、定弦和施�
   }
 });
 
+it('法兰塔一定弦在同一星鸣后比较两轮连按，仍可保留全部风印，逐段费用与天赋层数各自封顶', () => {
+  const team = [member('107001'), member('111001', 1)];
+  for (const [chases, count] of [[0, 0], [3, 3], [4, 4], [8, 6]]) {
+    const plans = planSupports([], 0, heroes, {}, undefined, {}, { chases })(team);
+    const plan = plans.find(p => !p.payments.length && p.steps!.filter(s => s.chase).length === count)!;
+    expect(plan.opening).toEqual({ 风: 2 });
+    const ctx = collectTeamContext(data, team, {}, heroes, 0, undefined, null, {}, { eventAxis: true }, {}, plan);
+    expect(ctx.bundles.find(b => b.sourceId === '11100161')?.stacks).toBe(Math.min(6, 1 + count));
+    if (count > 3) expect(preparationNotes(plan).filter(n => n.includes('20秒'))).toHaveLength(1);
+    for (const p of plans) expect(p.steps?.some(s => s.chase === 1 && s.paid.length)).toBe(false);
+  }
+});
+
 it('追击仅第二、三段可付款；已付的印记不能给星决再花，六定弦按超限次数而非枚数', () => {
   const team = [member('107001'), { ...member('111001', 6), soul: { id: '10225', star: 5, level: 100 } }];
   const plans = planSupports([], 0, heroes, {})(team);

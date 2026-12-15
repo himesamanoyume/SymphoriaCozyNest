@@ -152,6 +152,26 @@ it('法兰塔入场独立触发扬翼，三次追击按顺序授权，第二第�
   expect(ok.axisResult.rows[9].snapshot!.mods.vulnerabilityElement).toEqual({ 风: 4 });
 });
 
+it('法兰塔一定弦星鸣和星决各开二十秒六次保证追击，按三段一轮，不给入场或普攻追加窗口', () => {
+  for (const grade of [0, 1]) {
+    const { run, group, row } = setup('111001', grade);
+    const one = group('01:chase:1')[0], two = group('01:chase:2')[0], three = group('01:1')[0];
+    const cycle = [one, two, three];
+    const echo = row('12:seg:0');
+    expect(run([echo, ...cycle, ...cycle, one]).blockedRows.map(r => r.line)).toEqual(grade ? [8] : [5, 6, 7, 8]);
+    expect(run([row('21:seg:0'), ...cycle, one]).blockedRows.map(r => r.line)).toEqual([5]);
+    if (!grade) continue;
+    const ult = row('13:seg:0');
+    const expired = run([ult, ...cycle, { ...one, delayMs: 20000 }]);
+    expect(expired.blockedRows.map(r => r.line)).toEqual([5]);
+    const r = run([{ ...ult, produce: { 风: 4 } }, one, two, row('01:mark:风'), three, row('01:mark:风'),
+      one, two, row('01:mark:风'), three, row('01:mark:风'), one, echo, one]);
+    expect(r.axisResult.paid).toEqual({ 风: 4 });
+    expect(r.blockedRows.map(r => r.line)).toEqual([12]);
+    expect(r.axisResult.final!.bonuses.find(b => b.sourceId === '11100161')?.stacks).toBe(6);
+  }
+});
+
 it('法兰塔星决两枚合一击，只叠一层六定弦；一定弦允许星决后重新开始追击', () => {
   const { run, row, group } = setup('111001', 6);
   const ult = { ...row('13:seg:0'), produce: { 风: 2, 雷: 2 } };
