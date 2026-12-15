@@ -18,10 +18,41 @@ export function compilePassiveHeals(configs, builds, local) {
   const result = {};
   for (const [id, [el, formula, target, trigger, pattern]] of Object.entries(passiveHeals)) {
     const cfg = configs?.[id];
-    const ratio = Number(pattern.exec(descriptions.get(id) ?? '')?.[1]);
+    const text = descriptions.get(id) ?? '';
+    const ratio = Number(pattern.exec(text)?.[1]);
+    if (['lowHp', 'defeated'].includes(trigger) && !/每场战斗(?:仅可|至多可)触发1次/.test(text)) throw Error(`独立治疗次数限制变化 ${id}/${el}`);
     if (!cfg || cfg.el !== el || cfg.formula !== formula || !(ratio > 0) || cfg.amount !== Math.round(ratio * 100)
       || !local[id]?.[1]?.some(([key, value]) => key === el && value === ratio)) throw Error(`独立治疗公式、等级或受益者变化 ${id}/${el}`);
     result[id] = { el, formula, ratio, target, trigger, row: cfg.row };
+  }
+  return result;
+}
+
+// 自疗与友方治疗分账。500575004 正文只列一次，存在两个治疗窗，不能直接断言两次均生效。
+const selfPlans = {
+  50000404: [500004025, 'MAXHP', 104, [], /同时10秒内每2秒恢复自身生命上限([\d.]+)%的生命值/],
+  50036001: [500360329, 'ATK', 101, [0], /并恢复自身([\d.]+)%攻击力的生命/],
+  50057401: [500574011, 'ATK', 2, [60], /并恢复([\d.]+)%自身攻击力的生命值/],
+  50057501: [500575004, 'ATK', 2, [70, 140], /并恢复([\d.]+)%自身攻击力的生命值/],
+};
+export function compileSelfRecovery(source, pets, local) {
+  const result = {};
+  for (const [id, [el, basis, formula, expected, pattern]] of Object.entries(selfPlans)) {
+    const texts = pets[id.slice(0, 6)].skills.find(s => s.id === id && s.category === '特技')?.descriptions[0];
+    if (texts?.length !== 5) throw Error(`奇波自疗档位变化 ${id}`);
+    for (const [i, text] of texts.entries()) {
+      const level = i + 1, ratio = Number(pattern.exec(text)?.[1]);
+      const groups = source.skills[id][level].filter(g => g.el === el);
+      const group = groups[0];
+      if (groups.length !== 1 || group.type !== 5 || group.basis !== basis || group.owner !== id || group.level !== level
+        || group.formulas[1] !== formula || group.rows.length !== 1 || !(ratio > 0) || group.ratio !== ratio
+        || local[id]?.[level]?.find(([key]) => key === el)?.[1] !== ratio) throw Error(`奇波自疗来源变化 ${id}@${level}/${el}`);
+      const frames = [...new Set(group.frames.filter(f => f[3] !== null).map(f => f[3]))];
+      if (group.frames.some(f => f[0] !== 0 || f[1] !== id || (f[3] !== null && f[4] !== 1))
+        || JSON.stringify(frames) !== JSON.stringify(expected)) throw Error(`奇波自疗帧窗变化 ${id}@${level}/${el}`);
+      if (level === texts.length) result[id] = { el, basis, formula, ratio, frames, row: Number(group.rows[0]),
+        ticks: id === '50000404' ? 5 : 1, interval: id === '50000404' ? 2 : 0 };
+    }
   }
   return result;
 }

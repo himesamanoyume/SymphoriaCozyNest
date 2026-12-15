@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { compileConditionalRecovery, compilePetRecovery } from '../../scripts/client/pet-recovery.mjs';
-import { conditionalRecovery, passiveHeal, passiveHealText, petRecovery, petRecoveryText } from '../../src/combat/formulas/petRecovery';
+import { compileConditionalRecovery, compilePetRecovery, compileSelfRecovery } from '../../scripts/client/pet-recovery.mjs';
+import { conditionalRecovery, passiveHeal, passiveHealText, petRecovery, petRecoveryText, selfRecovery } from '../../src/combat/formulas/petRecovery';
 import { computePetPanel, defaultPetBuild, selectedFactors, type PetBuildData } from '../../src/logic/petBuild';
 import { petTechniqueDamage } from '../../src/logic/petOutput';
 import { collectTeamContext } from '../../src/logic/teamSolve';
@@ -65,6 +65,8 @@ it('耐心只按一次施放估算，不按治疗次数叠满；低血、被击�
     const result = passiveHeal(id, pet, [], members)!;
     expect(result.opening).toBe(false);
     expect(passiveHealText(result)).toContain('未预付');
+    expect(result.once).toBe(id !== '533803');
+    expect(passiveHealText(result).includes('每场至多一次')).toBe(result.once);
   }
   expect(passiveHeal('520184', pet, [], members)?.recipients).toEqual([{ name: '乙', amount: 2400 }]);
   expect(passiveHeal('533803', pet, [], members)?.recipients.map(r => r.amount)).toEqual([400, 480]);
@@ -94,6 +96,25 @@ it('乐曲只给风属性友方恢复能量，结束额外治疗不多计一次�
   const stale = structuredClone(local);
   stale['50037001'][2].find(([el]: number[]) => el === 500370000)[1] = 1;
   expect(() => compilePetRecovery(source, pets, stale)).toThrow(/50037001@2/);
+});
+
+it('四种特技自疗与全队治疗分账：汐灵偶五跳，影蝠两个治疗窗暂按一次，错误等级或帧窗拒绝编译', () => {
+  expect(compileSelfRecovery(source, pets, local)).toEqual(compiled.selfRecovery);
+  expect(selfRecovery('50000404', panel, [])).toMatchObject({ basis: 'MAXHP', unit: 140, interval: 2, ticks: 5, total: 700 });
+  expect(petRecoveryText('50000404', panel, [])).toContain('每人治疗 680；奇波自疗 140，每2秒一次，共5次，合计 700');
+  for (const id of ['50036001', '50057401', '50057501']) {
+    expect(selfRecovery(id, panel, [factor('533075')])).toMatchObject({ basis: 'ATK', unit: 2400, ticks: 1, total: 2400 });
+    expect(petRecoveryText(id, panel, [])).not.toContain('每人治疗');
+  }
+  expect(selfRecovery('50057501', panel, [])?.frames).toEqual([70, 140]);
+  expect(petRecoveryText('50057501', panel, [])).toContain('暂按正文一次');
+  expect(selfRecovery('50055701', panel, [])).toBeUndefined();
+  const stale = structuredClone(source);
+  stale.skills['50057501'][4].find(g => g.el === 500575004)!.frames.pop();
+  expect(() => compileSelfRecovery(stale, pets, local)).toThrow(/帧窗变化 50057501@4/);
+  const changed = structuredClone(local);
+  changed['50000404'][2].find(([el]: number[]) => el === 500004025)[1] = 9;
+  expect(() => compileSelfRecovery(source, pets, changed)).toThrow(/来源变化 50000404@2/);
 });
 
 it('不把奇波自疗、受击、拾取或医疗包自动记给主控；涟漪受疗增幅要求水属性且同组取一次', () => {

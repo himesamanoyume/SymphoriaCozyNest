@@ -22,6 +22,7 @@ import { petOpeningIds } from '../src/combat/rules/petOpening';
 import { techniqueParts } from '../src/combat/rules/petHits';
 import { petStates } from '../src/combat/rules/petStates';
 import { petAttackDown } from '../src/combat/formulas/petAttackDown';
+import { afterHitTraits } from '../src/combat/formulas/petAfterHit';
 import { petAilmentIds, petProcIds } from '../src/combat/rules/petSecondary';
 import { mainSkillProgram } from '../src/combat/rules/mainSkills';
 import { permanentPenaltyIds, type PetBuildData } from '../src/logic/petBuild';
@@ -194,7 +195,13 @@ const stagger = builds.factors.find(f => f.id === '536027');
 if (!stagger?.description.includes('每造成1次伤害，额外提高3%架势破坏效率，至多可叠加5层，持续10秒')
   || !bundle.local.skills['536027']?.[1]?.some(([id, value]) => id === 536027002 && value === 3)) problems.push('无坚不摧触发或数值发生变化');
 console.log(`奇波架势与后置超限增幅 ${stateRows} 档正文，其中 ${stateMatches} 档数值与客户端等级覆盖一致，不推定破架势时点。`);
-report('固有特性有结构化效果（含轴首、附伤及理论恢复）', traits, id => structured(id) || petOpeningIds.has(id) || petProcIds.has(id) || passiveHealIds.has(id));
+for (const [id, { el, percent }] of Object.entries(afterHitTraits)) {
+  const sources = Object.values(builds.pets).flatMap(p => p.traits.filter(t => t.id === id));
+  const description = id === '5101210' ? `自身获得${percent}%吸血` : `自身造成暴击伤害时，架势破坏效率提高${percent}%，持续5秒`;
+  if (!sources.length || sources.some(t => !t.body.includes(description))
+    || !bundle.local.skills[id]?.[1]?.some(([key, value]) => key === el && percent === value)) problems.push(`奇波命中后特性变化 ${id}/${el}`);
+}
+report('固有特性有结构化效果（含轴首、附伤及理论恢复）', traits, id => structured(id) || petOpeningIds.has(id) || petProcIds.has(id) || passiveHealIds.has(id) || id in afterHitTraits);
 console.log(`奇波独立治疗 ${passiveHealIds.size} 条，治疗增幅 ${recoveryBoostIds.size} 档，未将条件治疗计入轴首。`);
 for (const id of petProcIds) if (!traits.has(id)) problems.push(`未找到附伤特性 ${id}`);
 for (const id of petAilmentIds) if (!techniques.has(id)) problems.push(`未找到持续伤害特技 ${id}`);

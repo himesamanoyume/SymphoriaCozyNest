@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { compilePetWindows } from './pet-windows.mjs';
 import { rubyWindows } from './ruby-windows.mjs';
-import { compileConditionalRecovery, compilePassiveHeals, compilePetRecovery } from './pet-recovery.mjs';
+import { compileConditionalRecovery, compilePassiveHeals, compilePetRecovery, compileSelfRecovery } from './pet-recovery.mjs';
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const wiki = read('data-wiki/hero-damage.json');
 const local = read('public/data/hero-formulas.json');
@@ -354,7 +354,8 @@ const petRecovery = compilePetRecovery(petSource, pets, values);
 const passiveRecovery = compilePassiveHeals(local.passiveRecovery, read('public/data/pet-builds.json'), values);
 const conditionalRecovery = compileConditionalRecovery(petSource, pets, values);
 if (ruby.levels !== 0x1ffe) throw Error('红宝石强化普攻缺少等级');
-const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing, techniques, petRecovery, passiveRecovery, conditionalRecovery, ruby };
+const selfRecovery = compileSelfRecovery(petSource, pets, values);
+const result = { wiki: wiki.resourceVersion, client: local.source.sha256, rows, contacts, observed, healing, techniques, petRecovery, passiveRecovery, conditionalRecovery, ruby, selfRecovery };
 const dest = 'src/data/hit-windows.json';
 const output = JSON.stringify(result, null, 2).replace(/\{\s+"hits": (\d+),\s+"levels": (\d+)\s+\}/g, '{"hits": $1, "levels": $2}') + '\n';
 if (process.argv.includes('--check')) {

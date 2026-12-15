@@ -44,7 +44,8 @@ export function passiveHeal(id: string, pet: { base: Record<string, number>; tot
     return [{ name, amount: Math.round(value * effect.ratio / 100 * (1 + bonus / 10000)) }];
   });
   const opening = effect.trigger === 'cast' || effect.trigger === 'after';
-  return { ...effect, opening, recipients };
+  const once = effect.trigger === 'defeated' || effect.trigger === 'lowHp';
+  return { ...effect, opening, once, recipients };
 }
 
 export function passiveHealText(result: ReturnType<typeof passiveHeal>) {
@@ -52,7 +53,7 @@ export function passiveHealText(result: ReturnType<typeof passiveHeal>) {
   const when = result.opening ? '轴首一次' : result.trigger === 'interval' ? '每8秒一次，未预付跳数'
     : result.trigger === 'lowHp' ? '仅奇波低于半血时，未预付' : '仅搭档被击败时，未预付';
   const amounts = result.recipients.map(r => `${r.name} ${r.amount}`).join('、');
-  return `\n${when}，理论治疗：${amounts}。未计受疗加成与溢出，不计入伤害。`;
+  return `\n${when}${result.once ? '，每场至多一次' : ''}，理论治疗：${amounts}。未计受疗加成与溢出，不计入伤害。`;
 }
 
 const techniqueBonus = (factors: readonly FactorDef[]) => factors.reduce((sum, f) => sum + (gentle[f.id] ?? patient[f.id] ?? 0), permanent(factors));
@@ -81,9 +82,22 @@ export function petRecovery(skill: string, panel: Readonly<Record<string, number
   });
 }
 
+interface SelfHeal { el: number; basis: string; formula: number; ratio: number; frames: number[]; ticks: number; interval: number; row: number }
+const selfTracks: Readonly<Record<string, SelfHeal>> = evidence.selfRecovery;
+
+/** 只估算奇波本人的理论回复。自疗帧不代表额外攻击，也不触发角色施放治疗的装备。 */
+export function selfRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[]) {
+  const effect = selfTracks[skill];
+  if (!effect) return;
+  const unit = computeHeal({ key: `${skill}:${effect.el}`, label: '奇波自疗', sourceText: '',
+    basis: effect.basis as DamageBasis, ratio: effect.ratio }, { ...panel, 23: techniqueBonus(factors) });
+  return { ...effect, unit, total: unit * effect.ticks };
+}
+
 export function petRecoveryText(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[]) {
   const rows = petRecovery(skill, panel, factors);
-  if (!rows.length) {
+  const self = selfRecovery(skill, panel, factors);
+  if (!rows.length && !self) {
     const options = conditionalRecovery(skill, panel, factors);
     if (!options.length) return '';
     const choices = options.map(r => {
@@ -102,6 +116,11 @@ export function petRecoveryText(skill: string, panel: Readonly<Record<string, nu
     const energy = row.energyPercent ? `，风属性友方每次恢复${row.energyPercent}%能量（不折算为星决蓄能）` : '';
     return `${target}治疗 ${row.unit}${ticks}${source}${energy}`;
   });
+  if (self) {
+    const ticks = self.interval ? `，每${self.interval}秒一次，共${self.ticks}次，合计 ${self.total}` : '';
+    const uncertain = self.frames.length > 1 ? '（两处治疗窗，暂按正文一次）' : '';
+    parts.push(`奇波自疗 ${self.unit}${ticks}${uncertain}`);
+  }
   const assumption = factors.some(f => patient[f.id]) ? '，耐心按施放时先叠1层' : '';
   return `\n按本奇波常驻面板估算${assumption}：${parts.join('；')}。未计受疗方加成与溢出，不计入输出伤害。`;
 }

@@ -9,6 +9,8 @@ import {
 import { trainingAxes } from '../logic/petRecommend';
 import { petStateText, staggerStacks } from '../combat/rules/petStates';
 import { attackDownText } from '../combat/formulas/petAttackDown';
+import { petAfterHit } from '../combat/formulas/petAfterHit';
+import type { PetPart } from '../combat/rules/petSecondary';
 import { techniqueHits } from '../combat/rules/petHits';
 import { passiveHeal, passiveHealText, petRecoveryText, type RecoveryRecipient } from '../combat/formulas/petRecovery';
 import { attrIcon, MARK_ICON } from '../logic/icons';
@@ -35,6 +37,7 @@ interface Props {
   /** 战斗事实：破架势开关、敌人能不能破架势。 */
   battle?: { broken?: boolean; breakable?: boolean };
   buffs: TeamBuff[];
+  openingParts?: readonly PetPart[];
   recipients: RecoveryRecipient[];
   delta: number | null;
   onPet: (id: string) => void;
@@ -46,7 +49,7 @@ const fmtAxisValue = (id: string, value: number) =>
     ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
     : Math.round(value).toLocaleString("zh-CN");
 
-export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, recipients, delta, onPet, onBuild }: Props) {
+export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, recipients, delta, onPet, onBuild }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
@@ -202,11 +205,12 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
       <CombatList title="固有特性、特技与因子">
           {profile.traits.map(t => {
             const heal = passiveHeal(t.id, panel, selected, recipients);
+            const after = openingParts && petAfterHit(t.id, openingParts, battle?.breakable);
             const status = heal && !buffs.some(b => b.id === t.id) ? (heal.opening ? '理论治疗' : '条件治疗') : traitStatus(t);
             return <CombatItem
               key={t.id}
               title={t.title}
-              text={t.body + passiveHealText(heal)}
+              text={t.body + passiveHealText(heal) + (after ? `\n${after.text}` : '')}
               tags={<>
                 <span className="combat-label">固有特性</span>
                 <span

@@ -12,6 +12,25 @@ test('晶晶萤的独立治疗与特技护盾分开列示，不产生轴首伤�
   await expect(page.locator('.axis-result-row')).toHaveCount(1);
 });
 
+test('影蝠自疗与吸血分开，未录入主控轴不预付吸血，汐灵偶五跳不发给全队', async ({ page }) => {
+  await page.goto('/builds');
+  const card = page.locator('.pet-build-card').first();
+  await card.locator('.cbx-display').first().click();
+  await page.getByRole('option', { name: /影蝠/ }).click();
+  await expect(card).toContainText(/奇波自疗 \d+（两处治疗窗，暂按正文一次）/);
+  await expect(card).not.toContainText('理论吸血');
+  await page.locator('.axis-add-tab .cbx-display').click();
+  await page.getByRole('option').first().click();
+  const trait = card.locator('.combat-item').filter({ hasText: '野性撕咬' });
+  await expect(trait).toContainText(/本奇波理论吸血 \d+/);
+  await expect(trait).not.toContainText('对主控生效');
+  await card.locator('.cbx-display').first().click();
+  await page.getByRole('option', { name: /汐灵偶/ }).click();
+  await expect(card).toContainText(/每人治疗 \d+；奇波自疗 \d+，每2秒一次，共5次/);
+  await expect(card).not.toContainText('理论吸血');
+  await expect(page.locator('.axis-result-row')).toHaveCount(1);
+});
+
 test('蓝晶刺的降攻说明随攻击潜能变化，不标成对主控生效', async ({ page }) => {
   await page.goto('/builds');
   const pet = page.locator('.pet-build-card').first();

@@ -70,6 +70,10 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('factor:532103:1')?.links).toContain('formula:108');
   expect(find('trait:5101403:1')?.links).toContain('formula:2');
   expect(find('trait:520184:1')?.status).toBe('待确认');
+  expect(find('trait:520184:1', '每场战斗')?.links).toContain('passiveHeal');
+  expect(find('factor:532091:1', '每场战斗')?.links).toContain('passiveHeal');
+  expect(find('pet:50000404:5', '恢复自身')?.links).toContain('500004025');
+  expect(find('pet:50057501:5', '自身攻击力')?.reason).toContain('两个治疗窗');
   expect(find('factor:532098:1')?.status).toBe('操作假设');
   expect(report.elements.find(r => r.key === '10700313:1:107003263')).toMatchObject({ status: '待确认', reason: expect.stringContaining('负值') });
   expect(new Set(report.clauses.map(x => x.key)).size).toBe(report.sourceCount);

@@ -213,6 +213,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       return !fields[1] && Object.keys(fields[2]).length ? record('推导', '静态属性映射') : record('未覆盖', '未关联执行路径');
     }
     const passive = batch.windows.passiveRecovery[id];
+    if ((kind === 'trait' || kind === 'factor') && passive && ['lowHp', 'defeated'].includes(passive.trigger) && /每场战斗.*触发1次/.test(clause)) {
+      return record('操作假设', '只列每场至多一次的条件治疗量，未模拟生命变化，不预付触发', ['passiveHeal', String(passive.el)]);
+    }
     if ((kind === 'trait' || kind === 'factor') && passive && /恢复.*生命/.test(clause)) {
       const links = [`${id}:1:${passive.el}`, `row:${passive.row}`, `formula:${passive.formula}`];
       if (id === '520184') return record('待确认', '仅按正文基础生命估算重整治疗，公式104面板索引待核，不预付复活', links);
@@ -227,6 +230,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'trait' && ['5101404', '5101401', '520168'].includes(id)) return record('待确认', '没有经过对应秒数的证据，不预付定时效果');
     if (kind === 'trait' && id === '5101213') return record('明确不适用', '奇波技能与奇波特技是两个技能分类；不把普通技能增伤加到轴首特技');
     if (kind === 'trait' && id === '5101604') return record('待确认', '施放后20%触发，但四种异常各自概率未知，不按等概率分摊');
+    if (kind === 'trait' && id === '5101210') return record('操作假设', '仅按主控奇波已计分特技直伤期望的7%估算自身吸血，不含附伤和超限，非角色治疗', ['petAfterHit', '510121001']);
+    if (kind === 'trait' && id === '5101218') return record('操作假设', '主控奇波按同一施放分支内的逐击暴击率估算至少触发一次的概率，不折算为伤害或自动破架势', ['petAfterHit', '510121802']);
     if (kind === 'trait' && petProcIds.has(id)) return record('操作假设', '轴首按本体命中或暴击概率分支，不递归触发', [id]);
     if (kind === 'pet') {
       const pet = pets.get(id)!;
@@ -267,6 +272,12 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['50030501', '50030601'].includes(id) && clause.includes('风舞')) return record('操作假设', '按风暴首段合计一次命中，仅消散段享受一层风舞', ['evaluatePetTechnique']);
       if (['50029301', '50029401', '50029501'].includes(id) && /低热|高热/.test(clause)) return record('明确不适用', '轴首未经过20或40秒，不提前进入对应形态');
       if (id === '50081401' && clause.includes('每0.2秒')) return record('待确认', '有间隔无同目标接触时长，滚动次数不明，不将整段帧窗当成命中时间');
+      const self = batch.windows.selfRecovery[id];
+      if (self && /恢复(?:[\d.]+%)?自身/.test(clause)) {
+        const reason = self.interval ? '奇波自身每两秒回复，完整五跳；不与全队治疗合并'
+          : self.frames.length > 1 ? '按正文一次自疗估算，两个治疗窗能否同时生效待核' : '自身按常驻攻击力估算一次，不与吸血或角色治疗合并';
+        return record('操作假设', reason, ['selfRecovery', String(self.el), `row:${self.row}`, `formula:${self.formula}`]);
+      }
       const conditional = batch.windows.conditionalRecovery[id];
       if (conditional && /恢复|治疗/.test(clause)) {
         const relevant = conditional.filter(r => !r.energyElement || clause.includes(r.trigger));

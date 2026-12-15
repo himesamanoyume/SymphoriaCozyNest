@@ -3355,5 +3355,54 @@
         ]
       }
     ]
+  },
+  "selfRecovery": {
+    "50000404": {
+      "el": 500004025,
+      "basis": "MAXHP",
+      "formula": 104,
+      "ratio": 1.4,
+      "frames": [],
+      "row": 104519,
+      "ticks": 5,
+      "interval": 2
+    },
+    "50036001": {
+      "el": 500360329,
+      "basis": "ATK",
+      "formula": 101,
+      "ratio": 100,
+      "frames": [
+        0
+      ],
+      "row": 108226,
+      "ticks": 1,
+      "interval": 0
+    },
+    "50057401": {
+      "el": 500574011,
+      "basis": "ATK",
+      "formula": 2,
+      "ratio": 100,
+      "frames": [
+        60
+      ],
+      "row": 105974,
+      "ticks": 1,
+      "interval": 0
+    },
+    "50057501": {
+      "el": 500575004,
+      "basis": "ATK",
+      "formula": 2,
+      "ratio": 100,
+      "frames": [
+        70,
+        140
+      ],
+      "row": 105997,
+      "ticks": 1,
+      "interval": 0
+    }
   }
 }

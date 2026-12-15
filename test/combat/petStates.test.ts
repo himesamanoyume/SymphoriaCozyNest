@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { petStateText, petStates, staggerStacks } from '../../src/combat/rules/petStates';
 import { techniqueHits } from '../../src/combat/rules/petHits';
 import { attackDownText, petAttackDown } from '../../src/combat/formulas/petAttackDown';
+import { petAfterHit } from '../../src/combat/formulas/petAfterHit';
 import { petSkillEffects } from '../../src/logic/petEffects';
 import { resolvedReduction, resolvedVulnerability } from '../../src/logic/effects';
 import { petPayment } from '../../src/combat/rules/petPayment';
@@ -68,6 +69,32 @@ it('蓝结晶只读冰刺命中及来源基础攻击，五次恶灵摄取只降�
       expect(techniqueHits(miss)).toBeGreaterThan(0);
       expect(petAttackDown(miss, panel.base)).toBeUndefined();
     }
+  }
+});
+
+it('野性撕咬只读奇波自身轴首直伤，排除裂伤、超限、特技自疗，且不回写伤害分支', () => {
+  expect(petAfterHit('5101210', [])).toBeUndefined();
+  for (const id of ['500120', '500132', '500360', '500573', '500574', '500575']) {
+    const payment = petPayment(skill(id), builds.pets[id], { 风: 1 });
+    const result = evaluatePetTechnique(builds, id, pets[id], undefined, () => DEFAULT_TARGET, { attributes: {}, allElement: 0, payment });
+    const copy = structuredClone(result);
+    const damage = result.parts.filter(p => !p.component.secondary).reduce((s, p) => s + p.damage, 0);
+    expect(petAfterHit('5101210', result.parts)).toMatchObject({ damage, amount: Math.round(damage * 7 / 100) });
+    if (!['500132', '500573'].includes(id)) expect(damage).toBeLessThan(result.total);
+    expect(result).toEqual(copy);
+  }
+});
+
+it('铁蹄按一次施放共享的分支计算至少一次暴击；不合并地震波的目标易伤，不可破时不估算', () => {
+  for (const id of ['500467', '500468']) {
+    const parts = run(id).parts;
+    const part = parts[0], branch = part.outcomes[0];
+    expect(petAfterHit('5101218', parts, false)).toBeUndefined();
+    const group = { ...part, component: { ...part.component, hits: 2 }, outcomes: [0, 0.5].map(critRate => ({
+      ...branch, probability: 0.5, result: { ...branch.result, critRate },
+    })) };
+    expect(petAfterHit('5101218', [group, group])).toMatchObject({ chance: 0.5 * (1 - 0.5 ** 4), percent: 30, seconds: 5 });
+    expect(petAfterHit('5101218', parts)?.text).toContain('只提高本奇波');
   }
 });
 
