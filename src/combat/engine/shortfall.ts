@@ -4,7 +4,7 @@ import type { TeamMods, TargetProfile } from '../../logic/damage';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import type { TeamMemberState } from '../contracts';
 import type { TimelineOptions } from './timeline';
-import { mainLedger } from './axisFacts';
+import { ledgerForPlan } from './axisFacts';
 
 export interface Shortfall {
   actual: number;
@@ -20,7 +20,7 @@ export interface Shortfall {
 export function shortfall(axis: AxisEntry[], main: TeamMemberState, plan: SupportPlan, stats: StatsResult, mods: TeamMods,
   targetFor: (element: string) => TargetProfile, options: TimelineOptions, actual: AxisResult, petScore: number): Shortfall | undefined {
   if (!Object.keys(actual.missing).length) return;
-  const ledger = mainLedger(axis, plan.opening, main.heroId, main.grade, plan.lastMark, plan.will, plan.maple, 'funded');
+  const ledger = ledgerForPlan(axis, main.heroId, main.grade, plan, 'funded');
   const funded = evaluateAxis(axis, stats.totals, main.level, targetFor, mods, plan.opening, undefined, { ...options, stats, ledger });
   const lines: Shortfall['lines'] = axis.map((_, i) => ({ line: i + 1, actual: 0, funded: 0, difference: 0, supplied: {} }));
   for (const row of actual.rows) lines[row.parent!].actual += row.damage;

@@ -5,7 +5,8 @@ import { petPhase } from '../engine/petPhase';
 import { petAilmentIds } from '../rules/petSecondary';
 import type { AxisEntry } from '../../logic/axis';
 import { equippedSets } from '../rules/equipment';
-import { mainLedger } from '../engine/axisFacts';
+import { ledgerForPlan, ledgerKey } from '../engine/axisFacts';
+import { inheritedCoffin } from '../rules/supportCoffin';
 import { inheritedWill } from '../rules/will';
 import { inheritedCombo } from '../rules/maple';
 import { directSupportChoice } from '../rules/paymentWindow';
@@ -28,6 +29,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
   // 切换奇波会生成新的支援分支和步骤树。按实际分支数限制存活量，不删减本轮评估。
   let retained = 0;
   const coverage = new Map<string, number>();
+  const timed = axis.some(e => e.delayMs !== undefined);
   return (team: TeamMemberState[]) => {
     const main = team[mainIndex];
     const effects = team.map((m, i) => {
@@ -89,10 +91,13 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     if (policy.inheritCombo !== false && team.some(m => m.heroId === '199008' && m.grade >= 1)) {
       for (const branch of branches) branch.maple = inheritedCombo(branch, team);
     }
-    const plans = reserveForMain(branches, (opening, lastMark, will) => {
-      const id = `${main.heroId}:${main.grade}:${will ? 'will' : ''}:${main.heroId === '199001' ? lastMark ?? '' : ''}:${JSON.stringify(opening)}`;
+    if (timed && team.some((m, i) => i !== mainIndex && m.heroId === '101014')) {
+      for (const branch of branches) branch.coffin = inheritedCoffin(branch, team);
+    }
+    const plans = reserveForMain(branches, (_, plan) => {
+      const id = `${main.heroId}:${main.grade}:${ledgerKey(main.heroId, plan)}`;
       if (!coverage.has(id)) {
-        coverage.set(id, mainLedger(axis, opening, main.heroId, main.grade, lastMark, will).coverage);
+        coverage.set(id, ledgerForPlan(axis, main.heroId, main.grade, plan).coverage);
       }
       return coverage.get(id)!;
     });

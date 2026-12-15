@@ -92,6 +92,7 @@ export function utilityReport(team: TeamMemberState[], main: number, plan: Suppo
     const grant = grantFor(member, 0, skill);
     if (skill === '10100322' || skill === '10100812' || extension === 'thorns' || (skill === '10700301' && extension === 'heavyII')) grant('敌方', '聚拢');
     if (skill === '10101422') grant('敌方', '冰冻', 1);
+    if (skill === '10101412') grant('召唤物', plan?.coffin ? `木棺第${plan.coffin.stage}型` : '木棺', 18);
     if (skill === '10800213') courageSpirit(grant, team[member].grade);
     if (skill === '10800222') grant('召唤物', '活力之灵', plan?.waitForHeal === false ? 12 : 10);
     if (skill === '10800212') grant('召唤物', '智慧之灵', team[member].grade >= 1 ? 20 : 10);

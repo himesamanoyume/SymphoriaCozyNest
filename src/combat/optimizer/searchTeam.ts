@@ -22,7 +22,7 @@ import { compileAxisEffects, type AxisSource } from '../rules/axisEffects';
 import { permanentTeamSoul } from '../rules/gear';
 import { equippedSets } from '../rules/equipment';
 import { prepareSupportGear, supportGearIds } from '../rules/supportGear';
-import { axisFacts, mainLedger, withReceipts } from '../engine/axisFacts';
+import { axisFacts, ledgerForPlan, ledgerKey, withReceipts } from '../engine/axisFacts';
 import { settlementReports } from '../engine/reports';
 import { evaluateAxis } from '../../logic/axis';
 import { mainSkillProgram } from '../rules/mainSkills';
@@ -208,8 +208,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const axis = input.axis?.length ? input.axis : null;
   const battleState: LayerInput = { broken: target.broken === true && target.canBreak !== false, breakable: target.canBreak, ...input.battleStates };
   const mainLayers: LayerInput = axisFacts(axis ?? []);
-  const prepareMain = (entries: AxisEntry[], { opening, lastMark, will, maple }: SupportPlan) => {
-    const axisResult = mainLedger(entries, opening, hero.id, gradeOf(hero.id), lastMark, will, maple);
+  const prepareMain = (entries: AxisEntry[], support: SupportPlan) => {
+    const axisResult = ledgerForPlan(entries, hero.id, gradeOf(hero.id), support);
     const facts = withReceipts(mainLayers, axisResult);
     return { axisResult, facts };
   };
@@ -308,9 +308,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   // 一个求解任务内输出轴不变，按开场库存复用消费结果，不为每套装备分配完整账本。
   const resourcePlans = new Map<string, ReturnType<typeof prepareMain>>();
   const mainFor = (entries: AxisEntry[], support: SupportPlan) => {
-    const { opening, lastMark, will } = support;
-    const key = (hero.id === '199001' ? `${lastMark ?? ''}:` : '')
-      + (will ? `will:${will.member}:${will.grade}:` : '') + (support.maple ? 'maple:' : '') + JSON.stringify(opening);
+    const key = ledgerKey(hero.id, support);
     const known = resourcePlans.get(key);
     if (known) return known;
     const result = prepareMain(entries, support);

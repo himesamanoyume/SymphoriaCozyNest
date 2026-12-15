@@ -466,6 +466,7 @@ const traveler: RuleFactory = (_, casts, _entries, lastMark) => {
       }
     },
     after(_, receipt) { lastMark = lastReceipt(lastMark, receipt.gained); },
+    partyGain(receipt) { lastMark = lastReceipt(lastMark, receipt.gained); },
   };
 };
 

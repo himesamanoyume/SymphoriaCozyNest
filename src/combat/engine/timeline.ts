@@ -13,6 +13,7 @@ import { criticalRules } from '../rules/gear';
 import { strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/supportGear';
 import { healsAfterHit, immediateHeals } from '../formulas/healing';
 import { willProgram } from '../rules/will';
+import { shadowProgram } from '../rules/supportCoffin';
 import { jessieFullHit } from '../rules/derivedHeavy';
 
 export function targetAtHit(target: TargetProfile, state: Pick<Snapshot, 'broken'>) {
@@ -49,7 +50,8 @@ export { actionOf, castSequence, isChase } from './casts';
 /** 一条轴的事件顺序与装备无关；求解器可复用同一个消费计划和规则集的增量。 */
 export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: EffectProgram, options: TimelineOptions = {}, prepared?: PreparedGear) {
   const will = plan.will && plan.will.grade >= 1 ? willProgram(plan.will) : undefined;
-  for (const extra of [options.skills, will, prepared?.reactions]) if (extra) {
+  const shadow = plan.coffin && plan.coffin.grade >= 6 ? shadowProgram(plan.coffin) : undefined;
+  for (const extra of [options.skills, will, prepared?.reactions, shadow]) if (extra) {
     program = { triggers: [...program.triggers, ...extra.triggers], bonuses: [...program.bonuses, ...extra.bonuses] };
   }
   const journal = options.journal ? createJournal(program) : undefined;
@@ -61,7 +63,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   const hero = plan.heroId;
   let hp: import('./rowFacts').RowFacts['hp'];
   let inheritedLost = false;
-  const initial = plan.rows[0]?.before ?? plan.opening;
+  const initial = plan.initial;
   const timed = plan.rows[0]?.time !== undefined;
   const pulses = timed ? pulseSchedule(plan.rows, casts, prepared?.pulses) : undefined;
   // 同一份交接可以被多个候选复用，刷新只修改本次回放的到期时间。
@@ -182,7 +184,19 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const { cast, start, summon } = casts[index];
     const { component, resources } = row;
     if (row.time !== undefined) {
-      for (const pulse of pulses?.get(index) ?? []) if (pulse.heal) {
+      const ticks = pulses?.get(index);
+      const due = row.impacts ? [...(ticks ?? []), ...row.impacts].sort((a, b) => a.time - b.time) : ticks;
+      for (const pulse of due ?? []) {
+        if ('round' in pulse) {
+          advance(pulse.time);
+          if (shadow) battle.dispatch({ actor: 'party', kind: 'soulShadow', skill: '10101412' });
+          if (pulse.receipt?.gained.冰) {
+            battle.dispatch({ actor: 'party', kind: 'gain', element: '冰', count: 1, skill: '10101412' });
+            battle.dispatch({ actor, kind: 'inventory', inventory: pulse.receipt.after });
+          }
+          continue;
+        }
+        if (!pulse.heal) continue;
         advance(pulse.time);
         heals.push({ hp, row: pulse.member === undefined ? pulse.origin : row.parent + 1, skill: pulse.skill, count: 1,
           member: pulse.member, time: pulse.time, state: current() });

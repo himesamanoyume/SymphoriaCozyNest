@@ -3,6 +3,7 @@ export type { SeedReceipt } from './seeds';
 import type { PlannedCast } from '../../logic/team';
 import { heavyRoutes, isDerivedHeavy } from './derivedHeavy';
 import { inheritedCombo } from './maple';
+import { inheritedCoffin } from './supportCoffin';
 import { inheritedWill } from './will';
 import type { SupportAction, SupportPlan, SupportStep } from '../optimizer/supportPlan';
 
@@ -188,18 +189,20 @@ export function replaySupport(plan: SupportPlan, team: readonly { heroId: string
   const { steps, payments, maple, will } = plan;
   if (!steps) return plan;
   const combo = maple && inheritedCombo(plan, team), defense = will && inheritedWill(plan, team);
+  const coffin = plan.coffin && inheritedCoffin(plan, team);
   let at = 0;
   for (const step of steps) {
     for (const payment of step.paid) if (payment !== payments[at++]) return rebuild();
     if (step.derived) for (const payment of step.derived.paid) if (payment !== payments[at++]) return rebuild();
   }
   if (at !== payments.length || combo?.member !== maple?.member || combo?.grade !== maple?.grade
-    || defense?.member !== will?.member || defense?.grade !== will?.grade) return rebuild();
+    || defense?.member !== will?.member || defense?.grade !== will?.grade || coffin?.member !== plan.coffin?.member
+    || coffin?.grade !== plan.coffin?.grade || coffin?.stage !== plan.coffin?.stage || coffin?.leaveHit !== plan.coffin?.leaveHit) return rebuild();
   return plan;
 
   function rebuild() {
     const paid = steps!.flatMap(s => s.derived ? [...s.paid, ...s.derived.paid] : s.paid);
-    return { ...plan, payments: paid, maple: combo, will: defense };
+    return { ...plan, payments: paid, maple: combo, will: defense, coffin };
   }
 }
 
@@ -291,6 +294,7 @@ export function preparationNotes(plan: SupportPlan): string[] {
   if (plan.maple) notes.push('枫糖星决后离场，按24秒内继承喵喵连击估算，主控本体每击追加3%攻击力真伤。'
     + (plan.maple.grade >= 2 ? '二定弦爆炸按已在准备期触发处理，不重复计入主控。' : ''));
   if (plan.will) notes.push('继承莉莉的意志，仅在主控轴首次精准防御或完美招架时触发，按未过期估算。');
+  if (plan.coffin?.stage === 3) notes.push('兰香子按第三型木棺从交接起每3秒冲击一次估算，至多6轮。只结算主控各行前已发生的产印、回能及减防，不计队友直伤。');
   if (plan.petPrior) notes.push(`队友奇波先放特技，主控奇波再出手，按${plan.petPrior.label}生效估算。`);
   const pet = plan.petPaid;
   for (const request of plan.petRequests ?? []) {

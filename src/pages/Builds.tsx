@@ -1260,6 +1260,7 @@ export default function Builds() {
                         <Term tip="" content={
                           <span className="dmg-steps">
                             <b className="dmg-steps-note">{row.skipped} · 本段期望伤害 0</b>
+                            {row.note && <span>{row.note}</span>}
                             {events.map((line, j) => <span key={j}>{line}</span>)}
                             <span>{row.failed.join('、')}。未触发的伤害不计入总伤，也不触发命中增益。</span>
                             {row.component.type === 'overload' && <span>若成功触发，使用超限会心，固定 2 倍，不吃暴击率/暴击伤害。</span>}

@@ -6,16 +6,27 @@ import { actionOf, castSequence, isChase } from './timeline';
 import type { SeedReceipt } from '../rules/seeds';
 import type { WillSource } from '../rules/will';
 import { applyInheritedCombo, type MapleSource } from '../rules/maple';
+import type { SupportPlan } from '../optimizer/supportPlan';
+
+/** 准备阶段只有这些状态会改变主控动作和资源。三处复用同一个键，避免预选误剪或展示串队。 */
+export function ledgerKey(heroId: string, { opening, lastMark, will, maple, coffin }: SupportPlan) {
+  return (heroId === '199001' ? `${lastMark ?? ''}:` : '') + (will ? `will:${will.member}:${will.grade}:` : '')
+    + (maple ? 'maple:' : '') + (coffin ? `coffin:${coffin.member}:${coffin.grade}:${coffin.stage}:${!!coffin.leaveHit}:` : '') + JSON.stringify(opening);
+}
+
+export function ledgerForPlan(axis: AxisEntry[], heroId: string, grade: number, plan: SupportPlan, mode: 'actual' | 'funded' = 'actual') {
+  return mainLedger(axis, plan.opening, heroId, grade, plan.lastMark, plan.will, plan.maple, mode, plan.coffin);
+}
 
 /** 预选与最终结算共用开场库存、继承状态和同一套派生规则。 */
-export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number, lastMark?: string, will?: WillSource, maple?: MapleSource, mode: 'actual' | 'funded' = 'actual') {
+export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, heroId: string, grade: number, lastMark?: string, will?: WillSource, maple?: MapleSource, mode: 'actual' | 'funded' = 'actual', coffin?: SupportPlan['coffin']) {
   const axisSources = heroId === '107001' ? [{ id: '10700161', level: grade, text: '', label: '' }] : [];
-  const plan = prepareAxis(axis, opening, { axisSources, axisActor: { heroId, grade } }, lastMark, will, mode);
+  const plan = prepareAxis(axis, opening, { axisSources, axisActor: { heroId, grade } }, lastMark, will, mode, coffin);
   return maple && heroId !== '199008' ? applyInheritedCombo(plan) : plan;
 }
 
 export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' | 'gained'> & {
-  rows?: { component: AxisEntry['component']; skipped?: string; derived?: string; blocked?: string; seed?: SeedReceipt }[];
+  rows?: { component: AxisEntry['component']; skipped?: string; derived?: string; blocked?: string; seed?: SeedReceipt; impacts?: AxisResult['rows'][number]['impacts'] }[];
 }): LayerInput {
   const count = (dict: Record<string, number>) => Object.values(dict).reduce((n, x) => n + x, 0);
   if (result.rows?.some(row => row.blocked || row.derived === '普攻自动追击')) {
@@ -33,7 +44,9 @@ export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' 
     facts = { ...facts, pickups, pickupEnergy, pickupHeals,
       kit: facts.kit && { ...facts.kit, pickup: true, pickupItems: Object.keys(pickups), heal: !!pickupHeals || facts.kit.heal } };
   }
-  return { ...facts, marksSpent: count(result.paid), marksGained: count(result.gained), spentElements: result.paid };
+  let party = 0;
+  for (const row of result.rows ?? []) if (row.impacts) for (const impact of row.impacts) party += count(impact.receipt?.gained ?? {});
+  return { ...facts, marksSpent: count(result.paid), marksGained: count(result.gained) - party, spentElements: result.paid };
 }
 
 /** 供尚未完全迁移的效果读取同一份动作事实。不能用技能目录的 kind 推算施放次数。 */

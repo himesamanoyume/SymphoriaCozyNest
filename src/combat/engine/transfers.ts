@@ -10,7 +10,6 @@ import { scaleSupport } from '../rules/support';
 import type { LoadoutData } from '../../logic/loadout';
 import type { TeamBuff } from '../../logic/team';
 import type { PetFacts } from '../rules/petFacts';
-
 import { transferWindow } from '../rules/transferWindows';
 
 function lifetime(id: string, grade: number, attribute?: string, stacks?: number) {
@@ -49,6 +48,8 @@ export function timedTransfers(ctx: TeamContext, team: TeamMemberState[], reduct
   for (const entry of entries) {
     const { kind, element, value, member, sourceId } = entry;
     const end = sourceId && member !== undefined && kind !== 'breakNonOverload' ? lifetime(sourceId, team[member].grade) : undefined;
+    // 交接的一层与木棺后续魂影共用来源，首次周期全中时直接刷新到三层，不叠两份减防。
+    if (sourceId === 'grade:101014:6' && ctx.support?.coffin?.stage === 3 && kind === 'defenseReduction') continue;
     const values = kind === 'vulnerability' && element ? { vulnerabilityElement: { [element]: value } }
       : kind === 'overloadElement' && element ? { overloadElement: { [element]: value } } : { [kind]: value };
     if (end && kind !== 'overloadElement' && kind !== 'damage') transfer(entry, entry.label, end, values);

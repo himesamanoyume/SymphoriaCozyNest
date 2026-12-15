@@ -61,7 +61,7 @@ function account() {
   return { record, ultimate, uncertain, report: (): EnergyLedger => ({ events, casts, cost: cost / 100, knownRecovery: recovery / 100,
     uncovered: uncovered / 100, uncertain: [...uncertain] }) };
 }
-type Ledger = { rows: Pick<AxisResult['rows'][number], 'component' | 'parent' | 'skipped' | 'before' | 'resources' | 'signal' | 'time' | 'seed'>[] };
+type Ledger = { rows: Pick<AxisResult['rows'][number], 'component' | 'parent' | 'skipped' | 'before' | 'resources' | 'signal' | 'time' | 'seed' | 'impacts'>[] };
 
 /** 星决蓄能与元素印记分账。没有开场蓄能、自然恢复和间隔证据时，只列已知收支，不扣伤害、不据此降名次。 */
 export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: SupportPlan | undefined, ledger: Ledger): EnergyReport {
@@ -168,6 +168,9 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       travelerTicks = ticks;
     }
     for (const tick of pulses?.get(index) ?? []) recover(line, tick.member ?? mainIndex, tick.skill, tick.energy);
+    for (const impact of row.impacts ?? []) if (impact.source.grade >= 1) {
+      party(line, '10101412', 2, `队友${impact.source.member}木棺第${impact.round}轮冲击（${impact.time}秒）`);
+    }
     if (row.skipped) {
       if (effect === '1901020' && main.soul) for (const el of Object.keys(row.resources?.gained ?? {})) {
         record(line, effect, valuesFor(effect, main.soul.star)[0], `本体获得${el}印记`);

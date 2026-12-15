@@ -35,6 +35,7 @@ export interface HeroAction {
 export interface FormRule {
   before(action: HeroAction, inventory: Readonly<Record<string, number>>): void;
   after?(action: HeroAction, receipt: ResourceChange): void;
+  partyGain?(receipt: ResourceChange): void;
 }
 
 const expanders: Record<string, (entries: AxisEntry[], grade: number, clock?: readonly number[]) => HeroAction[]> = {

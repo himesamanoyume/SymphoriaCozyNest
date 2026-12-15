@@ -27,7 +27,7 @@ export type PetReport = NonNullable<ReturnType<typeof petReports>[number]>;
 type Input = Pick<TeamSolveInput, 'petMap' | 'petBuildData' | 'preparation' | 'mainIndex'>;
 /** 只在选定方案上生成资源和非计分事件。按全队共享的实际到账计数，溢出和消费不回能。 */
 export function petReports(input: Input, team: TeamMemberState[], plan: SupportPlan | undefined,
-  rows: readonly Pick<AxisLedgerRow, 'resources' | 'time'>[], target: TargetProfile) {
+  rows: readonly Pick<AxisLedgerRow, 'resources' | 'time' | 'impacts'>[], target: TargetProfile) {
   const data = input.petBuildData;
   const builds = team.map(m => {
     const profile = m.heroId && m.pet && data?.pets[m.pet];
@@ -43,7 +43,7 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
   const sum = (a?: Record<string, number>) => Object.values(a ?? {}).reduce((n, v) => n + v, 0);
   const allySpend = plan?.petRequests?.reduce((n, r) => n + (!r.main && r.payment ? r.count : 0), 0) ?? 0;
   const marksGained = allySpend + sum(plan?.opening) + (plan?.petPaid?.count ?? 0) + (plan?.payments.reduce((n, p) => n + p.count, 0) ?? 0)
-    + rows.reduce((n, r) => n + sum(r.resources?.gained), 0);
+    + rows.reduce((n, r) => n + sum(r.resources?.gained) + (r.impacts?.reduce((s, i) => s + sum(i.receipt?.gained), 0) ?? 0), 0);
   const elapsed = rows[rows.length - 1]?.time ?? 0;
   return builds.map((b, member) => {
     if (!b) return;

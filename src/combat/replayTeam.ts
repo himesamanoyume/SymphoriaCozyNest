@@ -1,4 +1,4 @@
-import { axisFacts, mainLedger, withReceipts } from './engine/axisFacts';
+import { axisFacts, ledgerForPlan, ledgerKey, withReceipts } from './engine/axisFacts';
 import { settlementReports } from './engine/reports';
 import { mainSkillProgram } from './rules/mainSkills';
 import { openingBonuses } from './rules/petOpening';
@@ -39,15 +39,15 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
     // 页面仅在本次固定配装内去重。先逐条结清支援实付与装备，再比较主控实际可观察的输入；
     // 同分保留第一份完整支援记录。离线参考逐条执行，不共享这里的缓存。
     const compact = mode === 'page' && options.length > 1;
-    const ledgers = new Map<string, ReturnType<typeof mainLedger>>();
+    const ledgers = new Map<string, ReturnType<typeof ledgerForPlan>>();
     const seen = new Set<string>();
     const damageElements = new Map([[hero.id, elements]]);
     const cache = compact ? searchContextCache() : undefined;
     const replay = (plan: typeof options[number], journal = false) => {
-      const start = compact ? JSON.stringify([plan.opening, plan.lastMark, plan.will, plan.maple]) : '';
+      const start = compact ? ledgerKey(main.heroId, plan) : '';
       let ledger = ledgers.get(start);
       if (!ledger) {
-        ledger = mainLedger(axis, plan.opening, main.heroId, main.grade, plan.lastMark, plan.will, plan.maple);
+        ledger = ledgerForPlan(axis, main.heroId, main.grade, plan);
         if (start && ledgers.size < 96) ledgers.set(start, ledger);
       }
       const facts = withReceipts(mainLayers, ledger);

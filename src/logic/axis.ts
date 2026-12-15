@@ -6,6 +6,7 @@ import { transact, type ResourceChange } from '../combat/engine/resources';
 import { targetAtHit, timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
 import { validRowFacts, rowFactsText, type RowFacts } from '../combat/engine/rowFacts';
 import { axisClock } from '../combat/engine/clock';
+import { impactText, supportImpacts, type CoffinSource, type SupportImpact } from '../combat/rules/supportCoffin';
 import { validPetFacts, type PetFacts } from '../combat/rules/petFacts';
 import type { StatsResult } from './stats';
 import { extraWood } from '../combat/rules/symphoria';
@@ -263,6 +264,8 @@ export interface AxisLedgerRow extends AxisEventInput {
   component: DamageComponent;
   damage: number;
   resources?: ResourceChange;
+  /** 先于本行动、已独立入账的队友周期产物。 */
+  impacts?: SupportImpact[];
   /** 仅补印对照记录的外部差额，实际账本永远没有该字段。 */
   supplied?: Record<string, number>;
   skipped?: string;
@@ -353,6 +356,7 @@ export function evaluateAxis(
     const damage = perTarget * row.targets;
     total += damage;
     let note = row.time === undefined ? row.note : `入场后 ${row.time} 秒。${row.note ?? ''}`;
+    if (row.impacts) note = [...row.impacts.map(impactText), note].filter(Boolean).join('\n');
     if (row.beforeAction) note = (note ?? '') + rowFactsText(row.beforeAction);
     const stagger = timeline?.staggerNotes?.get(index);
     if (stagger) note = (note ?? '') + stagger;
@@ -371,7 +375,7 @@ export function evaluateAxis(
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */
-export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources' | 'axisActor'>, lastMark?: string, inherited?: WillSource, mode: 'actual' | 'funded' = 'actual') {
+export function prepareAxis(entries: AxisEntry[], opening: Record<string, number>, stats?: Pick<StatsResult, 'axisSources' | 'axisActor'>, lastMark?: string, inherited?: WillSource, mode: 'actual' | 'funded' = 'actual', coffin?: CoffinSource) {
   const symphoria = stats?.axisSources.find(s => s.id === '10700161');
   const hero = stats?.axisActor?.heroId ?? (symphoria ? '107001' : entries[0]?.component.key.slice(0, 6) ?? '');
   const grade = stats?.axisActor?.grade ?? symphoria?.level ?? 0;
@@ -380,7 +384,8 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   const payments = paymentWindow(entries);
   const will = hero === '102001' ? { grade } : inherited;
   const defenses = will && willTriggers(entries, will, clock);
-  let available = transact({}, {}, opening, MARK_CAP).after;
+  const initial = transact({}, {}, opening, MARK_CAP).after;
+  let available = initial;
   const failures: AxisResult['failures'] = [];
   const consumption: Record<string, number> = {}, paid: Record<string, number> = {};
   const gained: Record<string, number> = {}, overflow: Record<string, number> = {}, missing: Record<string, number> = {};
@@ -391,11 +396,22 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   const manualExtras = explicitExtras(actions);
   const production: Record<string, number> = {};
   const rows = [];
+  const incoming = clock && coffin?.stage === 3 ? supportImpacts(coffin) : undefined;
+  const creditIce = () => {
+    const receipt = transact(available, {}, { 冰: 1 }, MARK_CAP);
+    available = receipt.after;
+    add(production, { 冰: 1 });
+    add(gained, receipt.gained);
+    add(overflow, receipt.overflow);
+    form?.partyGain?.(receipt);
+    return receipt;
+  };
   let elapsed = 0;
   for (let step = 0; step < actions.length; step++) {
     const action = actions[step];
     // 显式手填派生后若还需自动补同源段，时钟不能退回原本体的时刻。
     if (clock) { elapsed = Math.max(action.time ?? clock[action.parent], elapsed); action.time = elapsed; }
+    const impacts = incoming?.(elapsed, creditIce);
     const follow = action.row.component.followHits;
     if (action.row.component.reference) action.blocked = '正文合计仅作参考，不参与结算，请改用对应的实际攻击段';
     else if (action.row.component.inactiveVariant) action.blocked = '旧版并列轨道不单独结算，请使用对应本体或派生动作';
@@ -502,13 +518,13 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
     }
     // 行前事件属于原始编辑行；跟随的派生行不重复恢复或破坏。
     const stagger = !derived ? entries[parent] : undefined;
-    rows.push({ component, targets, resources, supplied, parent, beforeAction: stagger?.beforeAction, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
+    rows.push({ component, targets, resources, supplied, impacts, parent, beforeAction: stagger?.beforeAction, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {
     blockedRows: failures.length ? rows.flatMap(r => r.blocked || (r.skipped && r.component.markParent)
       ? [{ line: r.parent + 1, key: r.component.key, reason: r.skipped! }] : []) : [],
-    rows, opening, heroId: hero, will: defenses?.size ? will : undefined, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
+    rows, opening, initial, heroId: hero, coffin: incoming ? coffin : undefined, will: defenses?.size ? will : undefined, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
     production, coverage: need ? met / need : 1, missing,
   };
 }
