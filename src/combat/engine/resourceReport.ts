@@ -5,6 +5,7 @@ import type { Quantities } from './resources';
 import { petTechniques } from '../../logic/team';
 import { petProgram } from '../rules/petProgram';
 import { MARK_ELEMENTS } from '../rules/marks';
+import { extensionTitle } from '../rules/supportExtensions';
 
 interface PreparationEntry {
   phase: 'pet' | 'support' | 'derived';
@@ -75,19 +76,6 @@ export function resourceReport(input: Pick<TeamSolveInput, 'heroSkills' | 'petMa
     || preparation.some((entry, i) => (entry.before[el] ?? 0) !== (preparation[i - 1]?.after[el] ?? 0))
     || (plan.opening[el] ?? 0) + (result.gained[el] ?? 0) - (result.paid[el] ?? 0) !== (closing[el] ?? 0));
   return { preparation, gained, paid, overflow, opening: plan.opening, closing, imbalance };
-}
-
-function extensionTitle(extension: NonNullable<import('../optimizer/supportPlan').SupportStep['extension']>) {
-  const names: Record<typeof extension, string> = {
-    mapleFollow: '星鸣第二段', charged: '第三段蓄力', waterCharge: '二段蓄力', waterFinal: '三段蓄力', fireworkChain: '两段重击引爆',
-    reload: '重击补弹', electricCharge: '蓄电满蓄', basicChain: '四段普攻', enhanceEcho: '强化星鸣前重击', thorns: '重击荆棘',
-    lightHeavy: '重击第二型', heavyII: '派生重击第二型', heavyIII: '派生重击第三型', radiantFourth: '璀璨第四段', radiantFifth: '璀璨第五段',
-    travelerFourth: '普攻至第四段', travelerFifth: '普攻至第五段', travelerHeavy: '派生重击', bondBasics: '普攻至第五段',
-    specialHeavy: '特殊重击', bondedHeavy: '强化特殊重击', rubyBurst: '强化普攻', balanceChain: '强化重击', tigerBasics: '五段普攻',
-    igniteHeavy: '炽腾派生', summerFinish: '普攻第五、六段', summerSpear: '投枪', mightBasics: '两段普攻叠威势',
-    guardShield: '精准防御反击盾', heavyShield: '重击反击盾',
-  };
-  return names[extension];
 }
 
 export function preparationText(report: ReturnType<typeof resourceReport>) {
