@@ -3,7 +3,7 @@ import type { DamageComponent } from './skills';
 import { explicitExtras, markExtras } from '../combat/rules/markExtras';
 import type { TargetProfile } from './damage';
 import { transact, type ResourceChange } from '../combat/engine/resources';
-import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
+import { targetAtHit, timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
 import { axisClock } from '../combat/engine/clock';
 import { validPetFacts, type PetFacts } from '../combat/rules/petFacts';
 import type { StatsResult } from './stats';
@@ -18,7 +18,12 @@ export { MARK_CAP, MARK_ELEMENTS };
 /** 单段最多按命中几名敌人算（范围伤害模拟）。 */
 export const AXIS_HITS_MAX = 20;
 
-export interface AxisSegmentState {
+/** 行前恢复、命中后破坏。未填写时只读目标的初始状态，不能反推是谁破坏。 */
+export interface StaggerInput {
+  restoreBefore?: boolean;
+  breakAfterHit?: number;
+}
+export interface AxisSegmentState extends StaggerInput {
   /** 可选行前间隔（毫秒），移动、复制时跟随原行。没有间隔字段的旧轴不猜时间。 */
   delayMs?: number;
   id: string;
@@ -67,6 +72,8 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     if (typeof s.id !== 'string' || typeof s.componentKey !== 'string' || !isRecordOfNumbers(s.consume) || !isRecordOfNumbers(s.produce)) return null;
     if (!s.id || ids.has(s.id) || !validMarks(s.consume) || !validMarks(s.produce)) return null;
     if (s.delayMs !== undefined && (typeof s.delayMs !== 'number' || !Number.isSafeInteger(s.delayMs) || s.delayMs < 0 || s.delayMs > 86_400_000)) return null;
+    if (s.restoreBefore !== undefined && typeof s.restoreBefore !== 'boolean') return null;
+    if (s.breakAfterHit !== undefined && (typeof s.breakAfterHit !== 'number' || !Number.isSafeInteger(s.breakAfterHit) || s.breakAfterHit < 1)) return null;
     ids.add(s.id);
     const hits = typeof s.hits === 'number' && Number.isFinite(s.hits)
       ? Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(s.hits)))
@@ -74,6 +81,8 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     segments.push({
       id: s.id,
       componentKey: s.componentKey,
+      ...(s.restoreBefore === true ? { restoreBefore: true } : {}),
+      ...(typeof s.breakAfterHit === 'number' ? { breakAfterHit: s.breakAfterHit } : {}),
       ...(typeof s.delayMs === 'number' ? { delayMs: s.delayMs } : {}),
       hits,
       consume: s.consume,
@@ -235,7 +244,7 @@ export function moveGroupRunToEdge(  segments: AxisSegmentState[],
   return where === 'top' ? [...block, ...rest] : [...rest, ...block];
 }
 
-export interface AxisEntry {
+export interface AxisEntry extends StaggerInput {
   delayMs?: number;
   component: DamageComponent;
   /** 同时命中的敌人数，1–20；伤害按此倍数累加。 */
@@ -243,7 +252,7 @@ export interface AxisEntry {
   consume: Record<string, number>;
   produce: Record<string, number>;
 }
-export interface AxisLedgerRow {
+export interface AxisLedgerRow extends StaggerInput {
   /** 入场后的秒数；旧轴未提供时间时为空。 */
   time?: number;
   component: DamageComponent;
@@ -327,7 +336,7 @@ export function evaluateAxis(
   const rows = plan.rows.map((row, index) => {
     const { component } = row;
     const parts = timeline?.rows[index].map(({ component: part, snapshot, probability }) => ({
-      snapshot, probability, result: computeDamage(part, snapshot.panel, level, targetFor(part.element), snapshot.mods),
+      snapshot, probability, result: computeDamage(part, snapshot.panel, level, targetAtHit(targetFor(part.element), snapshot), snapshot.mods),
     }));
     const perTarget = row.skipped || component.castOnly ? 0 : parts ? Math.round(parts.reduce((sum, part) => sum + part.result.expected * part.probability, 0))
       : damageOf ? damageOf({ ...entries[row.parent], component, hits: row.targets }, index)
@@ -335,6 +344,8 @@ export function evaluateAxis(
     const damage = perTarget * row.targets;
     total += damage;
     let note = row.time === undefined ? row.note : `入场后 ${row.time} 秒。${row.note ?? ''}`;
+    const stagger = timeline?.staggerNotes?.get(index);
+    if (stagger) note = (note ?? '') + stagger;
     if (timeline?.interleaved?.has(index)) {
       note = (note ?? '') + `同一动作两组交错命中，按帧序分配增益和暴击快照。本组局部帧：${component.hitFrames!.join('、')}。`;
     }
@@ -460,7 +471,9 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
       form?.after?.(action, resources);
       if (component.mark || Object.keys(entry.consume).length) payments?.after(action, resources.paid);
     }
-    rows.push({ component, targets, resources, parent, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
+    // 行前事件属于原始编辑行；跟随的派生行不重复恢复或破坏。
+    const stagger = !derived ? entries[parent] : undefined;
+    rows.push({ component, targets, resources, parent, restoreBefore: stagger?.restoreBefore, breakAfterHit: stagger?.breakAfterHit, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {

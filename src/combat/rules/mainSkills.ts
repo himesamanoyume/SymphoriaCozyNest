@@ -174,7 +174,8 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         if (grade >= 4) grant({ kind: 'enter' }, { attributes: { 127: 1000 } });
         if (grade >= 6) {
           grant({ kind: 'enter' }, { attributes: { 21: 2000 } });
-          grant({ kind: 'broken' }, { attributes: { 21: 2000 } });
+          const status = grant({ kind: 'broken' }, { attributes: { 21: 2000 } });
+          program.triggers.push({ id: `${status}:end`, on: { kind: 'restored' }, actions: [{ remove: status }] });
         }
         break;
       case '10800201': grant({ kind: 'waterSpirit' }, { defenseReduction: pct(/降低敌方防御力([\d.]+)%/) }, 24); break;
@@ -307,7 +308,10 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         break;
     }
     const pursuit = id.endsWith('13') && pursuitActions(hero.id);
-    if (pursuit) grant(pursuit.map(skill => ({ kind: 'spend', skill })), { breakNonOverload: 10 }, undefined, 6, 'event');
+    if (pursuit) {
+      const status = grant(pursuit.map(skill => ({ kind: 'spend', skill })), { breakNonOverload: 10 }, undefined, 6, 'event');
+      program.triggers.push({ id: `${status}:end`, on: { kind: 'restored' }, actions: [{ remove: status }] });
+    }
   }
   return program;
 }

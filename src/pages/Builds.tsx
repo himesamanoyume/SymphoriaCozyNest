@@ -19,6 +19,7 @@ import { computeStats } from '../logic/stats';
 import { DataVersionError } from '../data/client';
 import type { ParsedSkill } from '../logic/skills';
 import { compileSkills, resolveAxis } from '../combat/axisCompiler';
+import { targetAtHit } from '../combat/engine/timeline';
 import { preparationNotes } from '../combat/rules/preparation';
 import { elementTone } from "../logic/richText";
 import { explainDamage } from "../logic/damageExplain";
@@ -281,7 +282,7 @@ export default function Builds() {
     }) : []),
     [data, team, soulData, skillsMap]
   );
-  const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce, e.delayMs]));
+  const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce, e.delayMs, e.breakAfterHit, e.restoreBefore]));
   const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts]);
   const solveVersion = useRef(0);
   function invalidateSolve() {
@@ -605,8 +606,8 @@ export default function Builds() {
   const previewPanel = end?.panel ?? stats?.totals ?? {};
   const previewMods = end?.mods ?? teamMods;
   const selfMods = stats.selfMods;
-  const shownMods = [...ctx.modEntries, ...(end?.modifiers ?? [])].filter(m =>
-    (m.kind !== 'breakDamage' && m.kind !== 'breakNonOverload') || (battle.broken && battle.breakable !== false));
+  const shownMods = [...ctx.modEntries.filter(m => !end?.pursuitCleared || m.kind !== 'breakNonOverload'), ...(end?.modifiers ?? [])].filter(m =>
+    (m.kind !== 'breakDamage' && m.kind !== 'breakNonOverload') || ((end?.broken ?? battle.broken) && battle.breakable !== false));
   const selfModCount = stats
     ? (["damage", "overloadDamage", "allElement"] as const).filter((k) => selfMods[k]).length +
       Object.keys(selfMods.overloadElement ?? {}).length
@@ -769,7 +770,7 @@ export default function Builds() {
 
           <Panel title="输出轴 · 求最优解">
             <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} heroSkills={heroSkills} heroId={team[active].heroId}
-              onChange={setAxis} onGroups={setAxisGroups}
+              onChange={setAxis} onGroups={setAxisGroups} petFacts={petFacts} onPetFacts={setPetFacts}
               onExport={exportAxis} onImport={openAxisImport}
               ioPanel={axisIoOpen && (
                 <div className="io-panel axis-io">
@@ -1264,7 +1265,7 @@ export default function Builds() {
                               const rowStats = { ...stats, totals: snapshot.panel, bundles: [...stats.bundles, ...snapshot.bonuses] };
                               return <span key={partIndex}>
                                 {parts.length > 1 && <b>第 {partIndex + 1} 组 · {result.component.hits} 击{probability < 1 && ` · 状态概率 ${(100 * probability).toFixed(2)}%`}</b>}
-                                <DamageSteps result={result} explanation={explainDamage(data.attributes, rowStats, result.component, [...ctx.modEntries, ...snapshot.modifiers])}
+                                <DamageSteps result={result} explanation={explainDamage(data.attributes, rowStats, result.component, [...ctx.modEntries.filter(m => !snapshot.pursuitCleared || m.kind !== 'breakNonOverload'), ...snapshot.modifiers])}
                                   overloadCritRate={(snapshot.panel['231'] ?? 0) / 1e4} />
                               </span>;
                             })}
@@ -1308,7 +1309,7 @@ export default function Builds() {
                       if (d.castOnly) return <tr key={d.key}>
                         <td><Term tip={d.sourceText}>{d.name}</Term></td><td colSpan={5}>{d.pickup ? '拾取物品，不施放技能' : '仅施放，无命中伤害'}</td>
                       </tr>;
-                      const r = computeDamage(d, previewPanel, team[active].level, targetFor(d), previewMods);
+                      const r = computeDamage(d, previewPanel, team[active].level, end ? targetAtHit(targetFor(d), end) : targetFor(d), previewMods);
                       return (
                         <tr key={d.key} className={d.reference ? "is-reference" : undefined}>
                           <td>

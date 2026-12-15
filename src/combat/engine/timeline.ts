@@ -1,5 +1,5 @@
 import type { prepareAxis } from '../../logic/axis';
-import type { TeamMods } from '../../logic/damage';
+import type { TargetProfile, TeamMods } from '../../logic/damage';
 import { applyBonuses, type EffectOrigin, type StatsResult, type StatBundle } from '../../logic/stats';
 import type { DamageComponent } from '../../logic/skills';
 import { actionOf, castSequence, isChase } from './casts';
@@ -14,7 +14,13 @@ import { healsAfterHit, immediateHeals } from '../formulas/healing';
 import { willProgram } from '../rules/will';
 import { jessieFullHit } from '../rules/derivedHeavy';
 
+export function targetAtHit(target: TargetProfile, state: Pick<Snapshot, 'broken'>) {
+  return state.broken === undefined || target.broken === state.broken ? target : { ...target, broken: state.broken };
+}
+
 export interface Snapshot {
+  broken?: boolean;
+  pursuitCleared?: boolean;
   panel: Record<string, number>;
   mods: TeamMods;
   bonuses: StatBundle[];
@@ -85,7 +91,14 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   }
   if (!timed && stackSeconds) battle.uncertain.add('1901100:time');
   // 目标已处于破架势状态，不代表当前携带者亲自破坏了架势槽。
-  if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'broken', actor });
+  let broken = options.broken && options.breakable !== false;
+  let pursuitCleared = false;
+  let staggerNotes: Map<number, string> | undefined;
+  function explain(index: number, detail: string) {
+    staggerNotes ??= new Map();
+    staggerNotes.set(index, (staggerNotes.get(index) ?? '') + detail);
+  }
+  if (broken) battle.dispatch({ kind: 'broken', actor });
   if (options.hurt) battle.dispatch({ kind: 'hurt', actor });
   if (options.dodge) battle.dispatch({ kind: 'dodge', actor });
   let previous = -1, previousAction = '';
@@ -137,7 +150,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         bonuses.push(bundle);
       }
     }
-    snapshot = { bonuses, overloadDamage, allElement, modifiers };
+    snapshot = { bonuses, overloadDamage, allElement, modifiers, broken, pursuitCleared };
     return snapshot;
   }
   function advance(time: number) {
@@ -173,6 +186,18 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         }
       }
       advance(row.time);
+    }
+    if (row.restoreBefore) {
+      if (broken) {
+        broken = false;
+        pursuitCleared = true;
+        previous = -1;
+        battle.dispatch({ actor, kind: 'restored' });
+        explain(index, '行前架势槽恢复，清除本轮趁胜追击。');
+      } else explain(index, '行前目标并未破架势，不重复恢复。');
+    }
+    if (row.breakAfterHit && (row.skipped || component.hits < row.breakAfterHit || options.breakable === false || broken)) {
+      explain(index, options.breakable === false ? '目标不可破架势。' : broken ? '目标已破架势，不重复触发破坏。' : '指定破坏击未命中，不触发破坏。');
     }
     if (component.hitFrames && !interleaved?.has(index)) {
       const pair = interleavedPair(plan.rows, casts, index);
@@ -253,7 +278,14 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });
         }
         if (component.nativeLabel?.startsWith('强化重击')) battle.dispatch({ kind: 'enhancedHeavy', ...contact });
-        if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'brokenHit', ...contact });
+        if (broken) battle.dispatch({ kind: 'brokenHit', ...contact });
+        else if (row.breakAfterHit === hit && options.breakable !== false) {
+          broken = true;
+          previous = -1;
+          battle.dispatch({ kind: 'break', ...contact });
+          battle.dispatch({ kind: 'broken', actor });
+          explain(index, `第${hit}击后由${summon ? '召唤物' : '主控'}破坏架势，后续命中才按已破结算。`);
+        }
         const next = current(scopedAction);
         if (state !== next || hit === component.hits) {
           const hits = hit - first + 1;
@@ -292,7 +324,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     rows.push(parts);
   }
-  return { rows, pairs, interleaved, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRows, heals };
+  return { rows, pairs, interleaved, staggerNotes, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRows, heals };
 }
 
 export function timelineCache(options: TimelineOptions = {}, damageOnly = false) {
@@ -325,7 +357,8 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     function resolve(state: NonNullable<typeof timeline>['final']) {
       const cached = snapshots.get(state);
       if (cached) return cached;
-      const combined = state.modifiers.length ? { ...mods } : mods;
+      const combined = state.modifiers.length || state.pursuitCleared ? { ...mods } : mods;
+      if (state.pursuitCleared) delete combined.breakNonOverload;
       let modifiers = state.modifiers;
       for (const entry of state.modifiers) {
         const { kind, value } = entry;
@@ -371,7 +404,7 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     // 批量评分只读命中快照。末击之后仍执行状态变化，但在展示请求前不构建末态面板。
     const end = timeline.final;
     let final: Snapshot | undefined;
-    return { rows, interleaved: timeline.interleaved, gearShields: timeline.gearShields, chaseShieldRow: timeline.chaseShieldRows[0], chaseShieldRows: timeline.chaseShieldRows, get heals() {
+    return { rows, staggerNotes: timeline.staggerNotes, interleaved: timeline.interleaved, gearShields: timeline.gearShields, chaseShieldRow: timeline.chaseShieldRows[0], chaseShieldRows: timeline.chaseShieldRows, get heals() {
       return timeline.heals.map(({ state, ...entry }) => ({ ...entry, snapshot: state && resolve(state) }));
     }, get final() {
       if (!final) {

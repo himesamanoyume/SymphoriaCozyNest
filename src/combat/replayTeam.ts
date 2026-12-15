@@ -33,6 +33,8 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
   const policy = axis.length ? input.preparation : { ...input.preparation, alternate: false, petSpend: false };
   const plans = planSupports(axis, mainIndex, heroSkills, petMap, petBuildData, skillSelections, policy, input);
   const mainLayers = { ...axisFacts(axis), eventAxis: true };
+  const target = targetFor('无');
+  const initial = { ...battle, broken: battle.broken ?? target.broken ?? false, breakable: target.canBreak === false ? false : battle.breakable };
   const elements = heroDamageElements(heroSkills[hero.id]);
   return (members: TeamMemberState[]) => {
     const main = members[mainIndex];
@@ -77,7 +79,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
       const teamMods = mergeTeamMods(ctx.mods, stats.selfMods);
       const opening = plan.opening;
       const axisResult = evaluateAxis(axis, stats.totals, main.level, targetFor, teamMods, opening, undefined,
-        { stats, ledger, ...battle, skills, petCast: !!main.pet });
+        { stats, ledger, ...initial, skills, petCast: !!main.pet });
       return { ctx, stats, teamMods, opening, axisResult, selfSkillBuffs, technique,
         score: axisResult.total + technique.total, coverage: axisResult.coverage, blockedRows: axisResult.blockedRows };
     };

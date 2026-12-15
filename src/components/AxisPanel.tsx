@@ -36,6 +36,8 @@ interface Props {
   heroSkills?: HeroSkillsMap[string];
   /** 当前主控角色：预设按角色存，换角色时只列本角色的。 */
   heroId?: string;
+  petFacts?: import('../combat/rules/petFacts').PetFacts;
+  onPetFacts?: (facts: Props['petFacts']) => void;
   onChange: (segments: AxisSegmentState[]) => void;
   onGroups: (groups: AxisGroup[]) => void;
   onExport?: () => void;
@@ -70,7 +72,7 @@ interface GroupMenuState {
   touch?: boolean;
 }
 
-export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId, onChange, onGroups, onExport, onImport, ioPanel, actions }: Props) {
+export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId, petFacts, onPetFacts, onChange, onGroups, onExport, onImport, ioPanel, actions }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -484,13 +486,14 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
 
   const savePreset = (name: string) => {
     if (!heroId) return;
-    saveAxisPreset({ name, heroId, segments, groups });
+    saveAxisPreset({ name, heroId, segments, groups, petFacts });
     setPresets(listAxisPresets(heroId).map((p) => ({ id: p.id, name: p.name })));
   };
 
   const loadPreset = (id: string) => {
     const preset = findAxisPreset(id);
     if (!preset) return;
+    onPetFacts?.(preset.petFacts);
     onChange(preset.segments.map((segment) => ({ ...segment })));
     onGroups(preset.groups.map((group) => ({ ...group })));
     setSelected(new Set());
@@ -812,13 +815,14 @@ export default function AxisPanel({ segments, groups, parsed, heroSkills, heroId
         if (!segments.length) return;
         void confirmAction({
           title: '清空整个输出轴？',
-          message: '段和组的设置都会移除。',
+          message: petFacts ? '段、组和导入的奇波条件都会移除。' : '段和组的设置都会移除。',
           confirmLabel: '清空',
           danger: true,
         }).then((ok) => {
           if (!ok) return;
           onChange([]);
           onGroups([]);
+          onPetFacts?.(undefined);
           setSelected(new Set());
           setPending(null);
           setGroupMenu(null);

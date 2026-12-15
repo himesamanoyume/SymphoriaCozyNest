@@ -17,7 +17,7 @@ import type { AxisEntry, AxisIssue } from '../../logic/axis';
 import type { SoulChoice } from '../../logic/soulessence';
 import { soulProfessionMatches } from '../../logic/soulessence';
 import { DamageBatcher, expectedDamageCpu, type DamageRequest } from '../../logic/damageBatch';
-import { timelineCache } from '../engine/timeline';
+import { timelineCache, targetAtHit } from '../engine/timeline';
 import { compileAxisEffects, type AxisSource } from '../rules/axisEffects';
 import { permanentTeamSoul } from '../rules/gear';
 import { equippedSets } from '../rules/equipment';
@@ -424,7 +424,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       const timeline = (m.pet ? timelineWithPet : timelineFor)(axisResult, stats, mods);
       for (const group of timeline.rows) for (const { component, snapshot } of group) {
         requests.push({ component, panel: snapshot.panel, heroLevel: m.level,
-          target: targetFor(component.element), mods: snapshot.mods });
+          target: targetAtHit(targetFor(component.element), snapshot), mods: snapshot.mods });
       }
       return {
         requests,
