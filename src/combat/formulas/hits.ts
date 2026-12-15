@@ -62,12 +62,28 @@ export function contactHits(skill: ParsedSkill, text: DamageComponent, children:
   return { block, counts, groupedByOwner: track.sequence.every(part => part.length >= 3), stages: track.sequence.map(part => part[3]) };
 }
 
-/** 窗口只作次数证据。必须完整覆盖同一种动作的候选且与本级正文吻合，拒绝随意拼接不同形态。 */
+const ordered: Record<string, { owner: string; levels: number; sequence: number[][] }> = evidence.ordered;
+
+/** 旧键按动作生成，不能按排序后的下标重编。只对同一轨道上完整且不交错的命中组调整目录顺序。 */
+function windowOrder(skill: ParsedSkill, text: DamageComponent, children: DamageComponent[], indexes: number[]) {
+  const order = ordered[text.key];
+  if (!order || !(order.levels & (1 << skill.level))) return indexes;
+  const block = order.sequence.map(([el, ...frames]) => indexes.find(i => {
+    const child = children[i];
+    return child.nativeSkillId === order.owner && child.nativeElementId === el
+      && windows[`${skill.id}:${order.owner}:${el}`]?.hits === frames.length;
+  }) ?? -1);
+  if (block.length !== indexes.length || block.includes(-1)) throw Error(`命中组与动作不符 ${text.key} Lv${skill.level}`);
+  return block;
+}
+
+/** 必须完整覆盖同一种动作的候选且与本级正文吻合，拒绝随意拼接不同形态。 */
 export function verifiedHits(skill: ParsedSkill, text: DamageComponent, children: DamageComponent[], indexes: number[]) {
   if (!indexes.length || text.hits !== 1 || text.mark || text.markParent) return;
+  const block = windowOrder(skill, text, children, indexes);
   const counts: number[] = [];
   let sum = 0;
-  for (const index of indexes) {
+  for (const index of block) {
     const child = children[index];
     const row = windows[`${skill.id}:${child.nativeSkillId}:${child.nativeElementId}`];
     if (!row || !(row.levels & (1 << skill.level))) return;
@@ -75,5 +91,5 @@ export function verifiedHits(skill: ParsedSkill, text: DamageComponent, children
     sum += child.ratio * row.hits;
   }
   if (Math.abs(sum - text.ratio) > 0.501) return;
-  return counts;
+  return { block, counts };
 }

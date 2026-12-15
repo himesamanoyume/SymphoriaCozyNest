@@ -795,8 +795,8 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     const arrows = arrowHits(text, children, candidates);
     if (arrows) return attach(arrows.block, arrows.counts, 'description');
     for (const block of [candidates, owned]) {
-      const counts = verifiedHits(parsed, text, children, block);
-      if (counts) return attach(block, counts, 'windows');
+      const verified = verifiedHits(parsed, text, children, block);
+      if (verified) return attach(verified.block, verified.counts, 'windows');
     }
     const projectiles = candidates.filter(i => projectileHits(children[i], text));
     if (projectiles.length === 1) return attach(projectiles, [projectileHits(children[projectiles[0]], text)!], 'ratio');
