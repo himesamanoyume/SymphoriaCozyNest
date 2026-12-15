@@ -1,5 +1,6 @@
 // 旧资料的文本适配器；已迁移的奇波效果优先走结构化组件。
 import { parseMarks } from '../combat/rules/marks';
+import { carryPhase } from '../combat/engine/casts';
 export { parseMarks };
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext } from './effects';
 import { estimateLayers, type KitFacts, type LayerInput } from './layers';
@@ -425,8 +426,9 @@ export function supportCasts(skills: Parameters<typeof teammateCasts>[0], levels
   const text = rec.description.split(/【(?:极限反击|精准防御|完美招架)】/)[0];
   const cast: PlannedCast = { id: skill.id, title: skill.title, kind: '星携技', text, times: 1,
     produces: parseMarks(text).produces, cooldown: rec.cooldownSeconds, level: rec.level };
-  if (text.includes('入场时触发')) plan.unshift(cast);
-  else if (text.includes('离场时触发')) plan.push(cast);
+  const phase = carryPhase(text);
+  if (phase === 'enter') plan.unshift(cast);
+  else if (phase === 'leave') plan.push(cast);
   return plan;
 }
 
@@ -455,8 +457,7 @@ export function layersFromCasts(plan: readonly PlannedCast[]): LayerInput {
     marksGained: plan.reduce((sum, cast) => sum + marks(cast), 0),
     marksBeforeUltimate: plan.filter(cast => cast.kind === '星鸣技').reduce((sum, cast) => sum + marks(cast), 0),
     ultimateHeal: plan.some(cast => cast.kind === '星决技' && scanKit([cast.text]).heal),
-    carryPhase: plan.some(c => c.kind === '星携技' && c.text.includes('离场时触发')) ? 'leave'
-      : plan.some(c => c.kind === '星携技' && c.text.includes('入场时触发')) ? 'enter' : undefined,
+    carryPhase: carryPhase(plan.find(c => c.kind === '星携技')?.text ?? ''),
     // 有产出不代表实际花掉；这里没有主控轴的消耗记录。
     ...kitOf(plan.map(cast => cast.text)),
   };

@@ -1,4 +1,5 @@
 import { createBattle } from '../engine/events';
+import { carryPhase } from '../engine/casts';
 import { supportHealCount } from '../formulas/healing';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { heavyContacts } from './preparation';
@@ -78,7 +79,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
         : !step.extension && sequence.find(c => c.id === step.skill && c.charge === step.charge);
       if (!action) continue;
       const skill = step.skill;
-      const target = action.kind === '星携技' ? (action.text.includes('离场时触发') ? 'leave' : 'enter') : undefined;
+      const target = action.kind === '星携技' ? carryPhase(action.text) : undefined;
       for (let i = 0; i < action.times; i++) {
         const event = { actor, cast: ++cast, skill, action: action.kind, inventory: step.before };
         const events = battle.dispatch({ ...event, kind: 'cast', target });

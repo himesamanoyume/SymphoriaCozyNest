@@ -143,7 +143,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     // 不能直接跳过整行：本体产出可能排在可选消费之后，即使没有付款也要到账。
     const signal = row.skipped ? undefined : row.signal;
     if (start && !row.skipped) {
-      const target = action === '星携技' ? (skill.endsWith('22') ? 'leave' : 'enter') : undefined;
+      const target = action === '星携技' ? component.carryPhase : undefined;
       if (row.triggeredWill) battle.dispatch({ kind: 'will', actor, cast, action, skill: '10200161' });
       const events = battle.dispatch({ kind: 'cast', actor, cast, action, skill, target, inventory: resources.before });
       if (target && events.some(e => e.kind === 'shield' && e.skill === '1900780')) {

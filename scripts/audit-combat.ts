@@ -104,7 +104,7 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
 }
 const support = checkSupportMarks(heroes, bundle);
 problems.push(...support.problems);
-console.log(`支援与主控单次产印 ${support.skills} 招、${support.rows} 个等级与定弦组合，额外充能 ${support.charges} 次，差异 ${support.problems.length}`);
+console.log(`支援与主控单次产印 ${support.skills} 招、${support.rows} 个等级与定弦组合，额外充能 ${support.charges} 次，星携交接 ${support.carries} 次，差异 ${support.problems.length}`);
 const mainSources = new Set<string>();
 for (const hero of loadout.heroes) {
   const skills = heroes[hero.id].skills;

@@ -4,7 +4,7 @@ import type { TeamSolveInput } from '../../logic/teamSolve';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { isDerivedHeavy, jessieFullHit } from '../rules/derivedHeavy';
 import { echoCharges } from '../rules/support';
-import { actionOf, castSequence } from './casts';
+import { actionOf, carryPhase, castSequence, type CarryPhase } from './casts';
 import type { PartyPanels } from './partyPanels';
 
 interface EchoTiming {
@@ -32,14 +32,32 @@ interface EchoChange {
   lockout?: number;
   uncertain: boolean;
 }
-export interface EchoReport { skills: EchoTiming[]; changes: EchoChange[] }
+interface CarryTiming {
+  member: number;
+  skill: string;
+  phase: CarryPhase;
+  level: number;
+  /** Wiki 切换间隔，非已证实的技能冷却。0 行为准备期，重复施放不能由时间轴证明。 */
+  wikiSeconds: number | null;
+  rows: number[];
+}
+export interface EchoReport { skills: EchoTiming[]; changes: EchoChange[]; carries: CarryTiming[] }
 type Ledger = { rows: Pick<AxisLedgerRow, 'component' | 'parent' | 'skipped' | 'signal' | 'shield' | 'resources'>[] };
 
 /** 只复核已执行的施放。轴没有时刻，减秒不能当作多一次施放，更不能提前存给后手。 */
 export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSelections'>,
   { team, party, main, panel }: PartyPanels, plan: SupportPlan | undefined, ledger: Ledger): EchoReport {
-  const skills: EchoTiming[] = [], changes: EchoChange[] = [];
-  if (!ledger.rows.length) return { skills, changes };
+  const skills: EchoTiming[] = [], changes: EchoChange[] = [], carries: CarryTiming[] = [];
+  if (!ledger.rows.length) return { skills, changes, carries };
+  function carry(member: number, id: string, row: number) {
+    const { heroId } = team[member];
+    const known = carries.find(c => c.member === member && c.skill === id);
+    if (known) { known.rows.push(row); return; }
+    const skill = input.heroSkills[heroId]?.skills.find(s => s.id === id && s.kind === '星携技');
+    const source = skill && selectedSkillLevel(skill, input.skillSelections?.[heroId]);
+    const phase = source && carryPhase(source.description);
+    if (source && phase) carries.push({ member, skill: id, phase, level: source.level, wikiSeconds: source.cooldownSeconds ?? null, rows: [row] });
+  }
   const pending = new Set<number>(), triggered = new Set<number>();
   function cast(member: number, row: number, follow: boolean) {
     const { heroId, grade } = team[member];
@@ -80,6 +98,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
   for (const step of plan?.steps ?? []) {
     const { member, skill, extension } = step;
     if (!step.chase && skill === `${team[member].heroId}12`) cast(member, 0, extension === 'mapleFollow');
+    if (!step.chase && !extension) carry(member, skill, 0);
     if (skill === '10800513') shield(member, 0);
     if (skill === '10900113') refresh(member, 0);
     if ((skill === '10700313' || skill === '10700301') && step.paid.length && team[member].grade >= 2) overload(member, 0);
@@ -93,6 +112,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
   for (const [i, entry] of ledger.rows.entries()) {
     if (entry.skipped) continue;
     const d = entry.component, row = (entry.parent ?? i) + 1, { start, summon } = sequence[i];
+    if (start && d.carryPhase && actionOf(d) === '星携技') carry(main, d.key.split(':')[0], row);
     if (start && actionOf(d) === '星鸣技' && d.key.startsWith(`${heroId}12:`)) cast(main, row, entry.signal?.kind === 'comboFollow');
     if (summon || d.secondary) continue;
     if (heroId === '107003' && grade >= 2 && d.type === 'overload' && d.hits && entry.resources?.paid[d.element]) overload(main, row);
@@ -104,5 +124,5 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     if (start && d.block === '10900201:3' && grade >= 4) spear(main, row);
     if (heroId === '112001' && jessieFullHit(d)) fullHit(main, row);
   }
-  return { skills, changes };
+  return { skills, changes, carries };
 }

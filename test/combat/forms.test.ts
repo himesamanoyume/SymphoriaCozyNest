@@ -49,6 +49,20 @@ it('阿比重击按相邻普攻段或星鸣入场派生，第二型与第三型�
   expect(run([row('21:seg:2'), ...third]).blockedRows).toHaveLength(3);
 });
 
+it('姬瑟贝露二定弦在入场、完美招架和星鸣首次命中后生效，施放帧与同招后续命中不再叠层', () => {
+  const { run, row, group } = setup('112001', 2);
+  const body = ['21:0', '21:2', '12:0'].map(group);
+  for (const cast of body) {
+    const result = run(cast).axisResult;
+    expect(result.rows[0].parts!.map(p => p.snapshot.panel['58'] ?? 0)).toEqual([0, 900]);
+    expect(result.rows[0].parts!.map(p => p.snapshot.panel['22'] ?? 0)).toEqual([0, 2500]);
+    expect(result.final!.panel['58']).toBe(900);
+  }
+  const excluded = run([...group('21:1'), row('12:1'), ...group('01:1'), ...group('13:0')]);
+  expect(excluded.axisResult.final!.panel['58'] ?? 0).toBe(0);
+  expect(run([...body.flat(), ...body[0]]).axisResult.final!.panel['58']).toBe(2700);
+});
+
 it('姬瑟贝露提前释放不准付款，派生首击后叠一次雷伤；同次星决只允许一种属性', () => {
   const { run, row, group } = setup('112001', 2);
   const echo = { ...row('12:seg:1'), produce: { 雷: 3, 暗: 3 } };

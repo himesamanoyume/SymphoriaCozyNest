@@ -76,6 +76,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'grade' && id === '107001' && level === '4' && clause.includes('消耗风印记时')) {
       return record('操作假设', '主控和支援均按星决本体先结清风木，再产木、付木；满仓溢出仍需付款', ['extraWood', 'supportPlans:onSpend']);
     }
+    if (kind === 'grade' && id === '112001' && level === '2' && clause.includes('派生重击命中敌方后')) {
+      return record('操作假设', '星携入场、完美招架、星鸣和派生重击均在本体首击后按一次施放一层估算，最多三层，仅本人受益', ['mainSkillProgram', 'derivedHeavy']);
+    }
     if (kind === 'grade' && id === '101008') {
       if (level === '1' && clause.includes('星鸣技命中敌方后')) return record('操作假设', '首次命中后同目标减防取最高，仅自身提高攻击力，按未到期估算', ['mainSkillProgram', 'supportGrades']);
       if (['2', '4'].includes(level) && clause.includes('阴阳聚气')) return record('操作假设', '二定弦入场获得聚气与个人暴击；四定弦聚气时自身防御和暴伤提高，不移交', ['balance', 'mainSkillProgram']);
@@ -91,6 +94,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       return record('操作假设', '引爆后同一目标获得火易伤，重复引爆按刷新估算', ['fireworkActions', 'actionRoutes:fireworkChain']);
     }
     if (kind === 'skill') {
+      if (/^【星携技】(?:入场|离场)时触发$/.test(clause)) {
+        return record('操作假设', '准备期每位队友仅按一次入场或离场，主控按实际录入本体；反击与派生不重复切换，Wiki间隔不作已证冷却', ['carryPhase', 'checkSupportMarks', 'echoReport']);
+      }
       const skill = compiled.get(key);
       const rows = skill?.damage.filter(d => d.sourceText.includes(clause) || (d.mark && clause.includes(d.sourceText))) ?? [];
       const links = rows.map(d => d.key);

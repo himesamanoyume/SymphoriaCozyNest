@@ -11,7 +11,7 @@ import { bindDirectCost } from './rules/paymentWindow';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
 import { parseSkill, type DamageComponent, type ParsedSkill } from '../logic/skills';
 import { cappedUltimate, directMarks } from '../logic/team';
-import { actionOf, castSequence } from './engine/timeline';
+import { actionOf, carryPhase, castSequence } from './engine/casts';
 import type { AxisSegmentState } from '../logic/axis';
 
 // 无伤害的离场本体与反击是不同操作，不能拿第一条反击代替离场。
@@ -85,11 +85,15 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       d.name = `${origin}后突刺`;
       d.label = `${d.name} · ${d.ratio}%`;
     }
+    const phase = skill.kind === '星携技' ? carryPhase(parsed.description) : undefined;
     const leave = leaveCasts[skill.id];
-    if (leave && parsed.description.includes('离场时触发')) {
+    if (leave && phase === 'leave') {
       parsed.damage.unshift({ key: `${skill.id}:cast`, name: '离场星携（仅施放）', label: `星携 · ${leave}`, castOnly: true,
         ratio: 0, hits: 0, category: '星携技', type: 'normal', canCrit: false, basis: 'ATK', element: '无',
         sourceText: parsed.description.split('【极限反击】')[0].trim() });
+    }
+    if (phase) for (const d of parsed.damage) {
+      if (!d.reference && !d.mark && !d.markParent && !d.secondary && actionOf(d) === '星携技') d.carryPhase = phase;
     }
     bindDirectCost(parsed);
     return parsed.damage.length || parsed.heal.length ? [parsed] : [];

@@ -37,7 +37,7 @@ function expected(id: string, grade: number): Quantities {
 /** 一次独立施放检查总量，不证明逐击时点、重复施放间隔或条件派生。 */
 export function checkSupportMarks(heroes: HeroSkillsMap, bundle: HeroSegmentBundle) {
   const problems: string[] = [], checked = new Set<string>();
-  let rows = 0, charges = 0;
+  let rows = 0, charges = 0, carries = 0;
   for (const [heroId, hero] of Object.entries(heroes)) {
     const active = hero.skills.filter(s => ['星携技', '星鸣技', '星决技'].includes(s.kind));
     if (active.length !== 3) problems.push(`${heroId} 主动技能数 ${active.length}`);
@@ -69,6 +69,16 @@ export function checkSupportMarks(heroes: HeroSkillsMap, bundle: HeroSegmentBund
         const entries = body.map((component, i) => ({ component, hits: 5, consume: {}, produce: suggestedProduction(skill, component, body.slice(0, i)) }));
         const ledger = mainLedger(entries, {}, heroId, grade);
         const casts = plan.steps.filter(c => c.skill === id);
+        if (skill.kind === '星携技') {
+          // 独立用技能主键与准备位置核对正文。姬瑟贝露的子技能 11200122 不能当作离场。
+          const enter = id.endsWith('21'), phase = enter ? 'enter' : 'leave';
+          const position = enter ? 0 : plan.steps.length - 1;
+          if ((!enter && !id.endsWith('22')) || plan.steps[position]?.skill !== id || !body.length
+            || body.some(d => d.carryPhase !== phase) || skill.damage.some(d => d.carryPhase && !body.includes(d))) {
+            problems.push(`${key} 星携阶段、施放位置或反击归属不符`);
+          }
+          carries++;
+        }
         const times = ['10800212', '10900112'].includes(id) || id === '10100312' && grade >= 2 ? 2 : 1;
         if (casts.length !== times || casts.some((c, i) => times === 2 && c.charge !== i + 1)) {
           problems.push(`${key} 支援充能次数不符`);
@@ -85,5 +95,5 @@ export function checkSupportMarks(heroes: HeroSkillsMap, bundle: HeroSegmentBund
     }
   }
   for (const id of Object.keys(base)) if (!checked.has(id)) problems.push(`支援产印来源失效 ${id}`);
-  return { rows, charges, skills: checked.size, problems };
+  return { rows, charges, carries, skills: checked.size, problems };
 }

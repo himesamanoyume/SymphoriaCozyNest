@@ -1,6 +1,14 @@
 import type { DamageComponent } from '../../logic/skills';
 import { isSummonHit } from '../formulas/summons';
 
+export type CarryPhase = 'enter' | 'leave';
+
+/** 星携只认正文第一段的入场/离场声明；不能用同页反击、子动作尾号或零冷却推断。 */
+export function carryPhase(text: string): CarryPhase | undefined {
+  const phase = /^\s*(?:【星携技】)?(入场|离场)时触发/.exec(text)?.[1];
+  return phase === '入场' ? 'enter' : phase === '离场' ? 'leave' : undefined;
+}
+
 const subActions = new Set(['极限反击', '精准防御', '完美招架', '星结合击', '魔女闪反击', '追击', '突刺']);
 export function actionOf(component: DamageComponent) {
   if (component.nativeElementId === 107001285) return '绽放';

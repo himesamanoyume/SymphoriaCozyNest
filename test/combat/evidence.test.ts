@@ -12,7 +12,11 @@ it('支援与主控即使同时读错某一级产出也必须报警，充能丢�
   };
   change('107003', 3, '获得2枚水印记', '获得1枚水印记');
   change('109001', 7, '星鸣技可充能2次', '星鸣技可充能1次');
+  const carry = sample['107003'].skills.find(s => s.kind === '星携技')!.levels[2];
+  carry.description = carry.description.replace('入场时触发', '离场时触发');
   const result = checkSupportMarks(sample, bundle);
+  expect(result.carries).toBe(2 * 12 * 7);
+  expect(result.problems.filter(x => x.includes('10700321@3') && x.includes('星携阶段'))).toHaveLength(7);
   expect(result.rows).toBe(2 * 3 * 12 * 7);
   for (const source of ['支援', '主控']) expect(result.problems.filter(x => x.includes('10700312@3') && x.includes(`${source}产印不符`))).toHaveLength(7);
   expect(result.problems.filter(x => x.includes('10900112@7') && x.includes('充能次数'))).toHaveLength(7);

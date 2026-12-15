@@ -39,6 +39,8 @@ export interface DamageComponent {
   block?: string;
   /** 多条独立倍率属于同一次施放时使用，不改变参考父行或存档键。 */
   castGroup?: string;
+  /** 星携本体的交接时点，独立反击和派生段不继承。 */
+  carryPhase?: import('../combat/engine/casts').CarryPhase;
   /** 原生段的动作标签（普攻/重击/…）与动作技能 id，供展示和校验。 */
   nativeAction?: string;
   nativeSkillId?: string;

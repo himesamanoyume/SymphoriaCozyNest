@@ -247,8 +247,10 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         break;
       case '11200121':
         if (grade >= 1) grant({ ...cast, action: '星携技' }, { attributes: { 222: 2000 } }, 15);
-        if (grade >= 2) grant([{ kind: 'cast', action: '星携技' }, { kind: 'cast', action: '完美招架' },
-          { kind: 'cast', action: '星鸣技' }, { kind: 'derivedHeavy' }], { attributes: { 58: 900, 22: 2500 } }, 15, 3);
+        // 二定弦要求命中；入场、招架和星鸣与派生一样，首次命中后才给本次施放的一层。
+        if (grade >= 2) grant([{ ...hit, action: '星携技' }, { ...hit, action: '完美招架' },
+          { kind: 'hit', action: '星鸣技', skill: '11200112', damageType: 'normal' }, { kind: 'derivedHeavy', skill: '11200101' }],
+          { attributes: { 58: 900, 22: 2500 } }, 15, 3, 1, undefined, { oncePer: 'cast' });
         break;
       case '11200113':
         grant({ kind: 'break' }, { attributes: { 1001: pct(/则全队攻击力提高([\d.]+)%/) * 100 } }, 15, 1, 1,

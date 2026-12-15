@@ -22,6 +22,9 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   await expect(echo).toContainText('莉莉 · 星鸣 Lv12：基础 18 秒');
   await expect(echo).toContainText('米砂 · 星鸣 Lv12：基础 24 秒');
   await expect(echo).not.toContainText('西芙莉雅 · 星鸣');
+  await expect(echo).toContainText('西芙莉雅 · 入场星携');
+  await expect(echo).toContainText('米砂 · 离场星携');
+  await expect(echo).toContainText('不代表无冷却');
   await page.getByText('星鸣冷却', { exact: true }).click();
   await page.getByText('角色与装备治疗', { exact: true }).click();
   const healing = page.locator('.term-tip:not([hidden])');

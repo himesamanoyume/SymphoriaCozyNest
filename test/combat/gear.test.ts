@@ -34,8 +34,11 @@ it('今日风平浪静需要在星鸣后再放星决；修行中不把后续光�
 });
 it('充能时间的第一条限定入场星携后的自身重击，第二条限定水木实付', () => {
   const enter = row('星携技'), leave = row('星携技');
-  enter.component.key = '10700321:0';
+  enter.component.key = '11200122:0'; // 姬瑟贝露子动作尾号不是触发阶段
+  enter.component.carryPhase = 'enter';
   leave.component.key = '10700222:cast';
+  leave.component.carryPhase = 'leave';
+  expect(values('1900110', [row('星携技'), heavy], '222')).toEqual([0, 0]);
   expect(values('1900110', [heavy, enter, normal, heavy], '222')).toEqual([0, 0, 0, 3600]);
   expect(values('1900110', [leave, heavy], '222')).toEqual([0, 0]);
   expect(values('1900110', [row('星决技', { 水: 1 }), heavy], '127', { 水: 1 })).toEqual([0, 2800]);

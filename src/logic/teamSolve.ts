@@ -97,6 +97,7 @@ interface MarkSource {
   fromMainSkill: boolean;
   /** 展示同一支援角色的星鸣冷却，不从显示名反查角色。 */
   echoMember?: number;
+  carry?: boolean;
   label: string;
   produces: Record<string, number>;
   cooldown?: number | null;
@@ -427,11 +428,11 @@ export function collectTeamContext(
     }
   };
   const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>, skillLevel?: number,
-    fromMainSkill = false, echoMember?: number) => {
+    fromMainSkill = false, echoMember?: number, carry = false) => {
     const produces = explicit ?? parseMarks(detail).produces;
     if (!Object.keys(produces).length) return;
     for (const [el, n] of Object.entries(produces)) marks[el] = (marks[el] || 0) + n;
-    markSources.push({ label, produces, cooldown, detail, skillLevel, fromMainSkill, echoMember });
+    markSources.push({ label, produces, cooldown, detail, skillLevel, fromMainSkill, echoMember, carry });
   };
 
   // 六层由同一目标共享。按实际付款顺序分配，不能按技能目录顺序把星决后的重击算在星决之前。
@@ -493,7 +494,7 @@ export function collectTeamContext(
     const memberLayers = memberLayerInputs[mi];
     for (const cast of plans[mi]) {
       mergeMarks(cast.text, `${tag} · ${hs.name} · ${cast.title}`, cast.cooldown, cast.produces, cast.level, false,
-        cast.kind === '星鸣技' && cast.cooldown ? mi : undefined);
+        cast.kind === '星鸣技' && cast.cooldown ? mi : undefined, cast.kind === '星携技');
     }
     for (const step of support?.steps ?? []) if (step.member === mi && step.derived?.skill === '10700104') {
       mergeMarks('四定弦：星决消耗风印记后获得1枚木印记，随后派生超限消耗1枚木印记。',

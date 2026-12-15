@@ -34,6 +34,24 @@ it('西芙莉雅星鸣本体改用18秒，露米、合击和超限不重开冷�
   expect(r.blockedRows).toEqual([]);
 });
 
+it('星携按所选正文与实际本体分列，反击、追击、同招多组不多记，重复入场列原行号', () => {
+  const { group, run } = setup('112001');
+  const body = group('21:0'), counter = [...group('21:1'), ...group('21:2')];
+  expect(run(counter).echo.carries).toEqual([]);
+  const team = [member('112001'), member('103002'), member('107002')];
+  const result = run([...body, ...counter, ...body], team);
+  expect(result.echo.carries).toEqual([
+    { member: 1, skill: '10300221', phase: 'enter', level: 12, wikiSeconds: 16, rows: [0] },
+    { member: 2, skill: '10700222', phase: 'leave', level: 12, wikiSeconds: 24, rows: [0] },
+    { member: 0, skill: '11200121', phase: 'enter', level: 12, wikiSeconds: 24, rows: [1, body.length + counter.length + 1] },
+  ]);
+  const leave = setup('107002');
+  expect(leave.run(leave.group('22:cast')).echo.carries).toMatchObject([{ phase: 'leave', rows: [1] }]);
+  const wing = setup('111001');
+  expect(wing.run([...wing.group('21:0'), ...wing.group('01:chase:1')]).echo.carries).toMatchObject([{ rows: [1] }]);
+  expect(run([], team).echo.carries).toEqual([]);
+});
+
 it('双充能只认本体，末音刷新不推断恢复几次，枫糖第二段不是第二份充能', () => {
   for (const [id, grade, charges] of [['101003', 1, 1], ['101003', 2, 2], ['108002', 0, 2], ['109001', 0, 2]] as const) {
     const { group, run } = setup(id, grade);
