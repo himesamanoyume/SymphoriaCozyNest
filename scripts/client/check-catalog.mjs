@@ -190,6 +190,15 @@ for (const [id, soul] of Object.entries(soulessence.items)) for (let lv = 1; lv 
   check('灵子主副属性', key, values, attrs(row.baseAttribute));
 }
 
+const bond = JSON.parse(readFileSync('src/data/pet-bond.json', 'utf8'));
+const bonding = table('pet_favorability');
+check('牵绊双向加成', '逐级独立档位', bond.levels, bonding.rows.map(r => ({ level: r.level, bp: r.levelEffect, hero: attrs(r.levelEffectHero) })));
+for (const r of bonding.rows) check('牵绊比例说明', r.level, bonding.texts['zh-CN'][r.desc], `继承携带者 ${r.levelEffect / 100}% 属性`);
+const inheritance = table('pet_attributeinheritance').rows.map(r => [r.attrVal, r.petAttrVal, r.adjustment]);
+const targets = [1, 3, 5].flatMap(id => [[id, id + 2000, 0], [id + 2000, id + 2000, 0]]);
+check('牵绊属性映射', 'Android', inheritance, targets);
+check('牵绊属性映射', 'PC', [...fields('pet-attr-inherit')].map(r => [+r.attrVal, +r.petAttrVal, +r.adjustment]), targets);
+check('独立常量', '非逐级牵绊比例', table('game').rows.find(r => r.title === 'PET_ATTRIBUTEINHERITANCE_RATIO')?.value, '3000');
 const species = index(table('pet').rows), talents = index(table('pet_talent_upgrade').rows, r => `${r.attrId}:${r.level}`);
 const pulses = index(table('pet_starsoul').rows.filter(r => r.type === 3), r => r.templateId);
 const shiny = shinyPools(builds, pets, table), skills = new Map();

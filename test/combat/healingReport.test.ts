@@ -37,10 +37,10 @@ it('受疗与来源治疗分乘后只取整一次；药草读取各自生命，�
   expect(herbs).toHaveLength(2);
   for (const h of herbs) {
     expect(h.recipients.map(r => r.receivedBp ?? 0)).toEqual([0, 400, 400]);
-    expect(h.recipients.map(r => r.unit)).toEqual(team.map((m, i) => Math.round(panel(m)['5'] * 0.12 * 1.24 * (i ? 1.04 : 1))));
+    expect(h.recipients.map(r => r.unit)).toEqual(team.map((m, i) => Math.round((panel(m)['5'] + (m.pet ? 400 : 0)) * 0.12 * 1.24 * (i ? 1.04 : 1))));
   }
   const tick = result.healing.find(h => h.skill === '10800222')!;
-  expect(tick.recipients.map(r => r.unit)).toEqual(team.map((_, i) => Math.round(panel(water)['5'] * 0.03 * 1.24 * (i ? 1.04 : 1))));
+  expect(tick.recipients.map(r => r.unit)).toEqual(team.map((_, i) => Math.round((panel(water)['5'] + 400) * 0.03 * 1.24 * (i ? 1.04 : 1))));
 });
 
 it('彩虹之雨和涟漪同名只取一次，领域防御不丢；坚韧取最高档，暖绒绒和丰穗仁心按来源去重', () => {

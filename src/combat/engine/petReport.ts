@@ -27,7 +27,8 @@ export type PetReport = NonNullable<ReturnType<typeof petReports>[number]>;
 type Input = Pick<TeamSolveInput, 'petMap' | 'petBuildData' | 'preparation' | 'mainIndex'>;
 /** 只在选定方案上生成资源和非计分事件。按全队共享的实际到账计数，溢出和消费不回能。 */
 export function petReports(input: Input, team: TeamMemberState[], plan: SupportPlan | undefined,
-  rows: readonly Pick<AxisLedgerRow, 'resources' | 'time' | 'impacts'>[], target: TargetProfile, preparationGains?: Record<string, number>) {
+  rows: readonly Pick<AxisLedgerRow, 'resources' | 'time' | 'impacts'>[], target: TargetProfile, preparationGains?: Record<string, number>,
+  bonds: import('./petBond').TeamBonds = []) {
   const data = input.petBuildData;
   const builds = team.map(m => {
     const profile = m.heroId && m.pet && data?.pets[m.pet];
@@ -56,7 +57,7 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
     if (immunity && !profile.traits.some(t => t.id === '5101602')) resource.effects.push({ id: '5101602', effect: { immune: ['裂伤', '中毒'] } });
     const program = petProgram(skill), state = petStates[skill.id];
     const hits = techniqueHits(skill, undefined, prior, profile.traits);
-    const panel = computePetPanel(data!, profile, b.build, factors);
+    const panel = computePetPanel(data!, profile, b.build, factors, bonds[member]?.pet);
     const personal = { ...panel.total };
     for (const trait of profile.traits) {
       const values = traitPanel(trait.id, facts.elapsed, (prior?.priorTechniques ?? 0) + 1);
@@ -72,7 +73,7 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
       && (state.trigger !== 'highHp' || (facts.hpPercent ?? 0) > 80) ? state.percent : 0)
       + (personal['222'] ?? 0) / 100
       + (factors.some(f => f.id === '536027') ? staggerStacks(hits).layers * 3 : 0);
-    return { member, skill: skill.id, payment, growth, facts: prior, elapsed, resource, stagger, hits, control: control && { ...control, applied: !!applied },
+    return { member, skill: skill.id, bond: bonds[member], payment, growth, facts: prior, elapsed, resource, stagger, hits, control: control && { ...control, applied: !!applied },
       conditional: !!program?.execute || !!program?.rolling || !!program?.counter };
   });
 }

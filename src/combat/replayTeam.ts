@@ -1,5 +1,6 @@
 import { axisFacts, ledgerForPlan, ledgerKey, withReceipts } from './engine/axisFacts';
 import { settlementReports } from './engine/reports';
+import { teamBonds } from './engine/petBond';
 import { favorabilityOf } from './rules/favorability';
 import { mainSkillProgram } from './rules/mainSkills';
 import { openingBonuses } from './rules/petOpening';
@@ -32,7 +33,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
   const initial = { ...battle, broken: battle.broken ?? target.broken ?? false, breakable: target.canBreak === false ? false : battle.breakable };
   const elements = heroDamageElements(heroSkills[hero.id]);
   return (members: TeamMemberState[]) => {
-    const main = members[mainIndex];
+    const main = members[mainIndex], bonds = teamBonds(input, members);
     const options = axis.length ? plans(members) : [plans(members)[0]];
     const skills = mainSkillProgram(hero, main.level, main.grade, heroSkills[main.heroId]?.skills ?? [], skillSelections[main.heroId]);
     const buffs = axis.length && main.pet ? openingBonuses(members, mainIndex, petBuildData, soulData) : undefined;
@@ -54,7 +55,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
       const facts = withReceipts(mainLayers, ledger);
       // 兼容旧调用方的返回结构，主控增益只从事件快照读取。
       const selfSkillBuffs = { bundles: [] as StatBundle[], mods: {} };
-      const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan, damageElements, cache, policy?.petFacts, input.favorability);
+      const ctx = collectTeamContext(data, members, petMap, heroSkills, mainIndex, petBuildData, soulData, skillSelections, facts, battle, plan, damageElements, cache, policy?.petFacts, input.favorability, bonds);
       if (start && !journal) {
         const gear = ctx.preparedGear;
         const signature = JSON.stringify([start, plan?.petPaid, ctx.bundles.map(b => b.attributes), ctx.mods, gear?.key, gear?.shared?.level]);
@@ -65,7 +66,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
       let technique = techniques.get(key);
       if (!technique) {
         technique = axis.length && main.pet
-          ? evaluatePetTechnique(petBuildData, main.pet, petMap[main.pet], main.petBuild, targetFor, buffs && { ...buffs, facts: input.preparation?.petFacts?.[main.pet], payment: plan?.petPaid, prior: plan?.petPrior, supply: plan?.petSupply, debuffs: ctx.priorDebuffs })
+          ? evaluatePetTechnique(petBuildData, main.pet, petMap[main.pet], main.petBuild, targetFor, buffs && { ...buffs, inherited: bonds[mainIndex]?.pet, facts: input.preparation?.petFacts?.[main.pet], payment: plan?.petPaid, prior: plan?.petPrior, supply: plan?.petSupply, debuffs: ctx.priorDebuffs })
           : { total: 0, parts: [] };
         techniques.set(key, technique);
       }
@@ -90,6 +91,6 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
     // 只为胜出分支收集触发明细，不把遍历过的每条路线日志保存在候选缓存中。
     if (options.length > 1) best = replay(chosen, true)!;
     return { ...best, ...settlementReports(input, members, chosen, axis, best.axisResult, best.stats, best.teamMods,
-      targetFor, { ...initial, skills, petCast: !!main.pet }, best.technique.total) };
+      targetFor, { ...initial, skills, petCast: !!main.pet }, best.technique.total, bonds) };
   };
 }

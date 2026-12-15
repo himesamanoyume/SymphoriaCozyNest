@@ -15,6 +15,8 @@ import { techniqueHits } from '../combat/rules/petHits';
 import { conditionalTechniqueText } from '../combat/rules/petProgram';
 import { petFactsText } from '../combat/rules/petFacts';
 import { petReportText, type PetReport } from '../combat/engine/petReport';
+import { bondText } from '../combat/engine/petBond';
+import Term from './Term';
 import { passiveHeal, passiveHealText, petRecoveryText, type RecoveryRecipient } from '../combat/formulas/petRecovery';
 import { attrIcon, MARK_ICON } from '../logic/icons';
 import { petSkillText } from '../logic/petBuild';
@@ -57,7 +59,8 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
-  const panel = data && profile && current && computePetPanel(data, profile, current);
+  const bond = report?.bond;
+  const panel = data && profile && current && computePetPanel(data, profile, current, undefined, bond?.pet);
   const priorities = pet && profile ? trainingAxes(pet, profile) : [];
   const planned = layersFromCasts(petTechniqueCasts(pet, profile));
   const petLayers = { ...planned, ...battle, chase: planned.chase, kit: planned.kit };
@@ -65,7 +68,8 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   const axisDeltas: Record<string, number> = {};
   const axisGrades: Record<string, string | null> = {};
   for (const { id } of data?.axes ?? []) {
-    axisDeltas[id] = panel ? (panel.total[id] ?? 0) - (panel.base[id] ?? 0) : 0;
+    const delta = panel ? (panel.total[id] ?? 0) - (panel.base[id] ?? 0) - (bond?.pet[id] ?? 0) : 0;
+    axisDeltas[id] = Math.abs(delta) < 1e-8 ? 0 : delta;
     const rank = current?.potentials[id] ?? DEFAULT_POTENTIAL_RANK;
     axisGrades[id] = AXIS_GRADE_LETTERS[rank - 1] ?? null;
   }
@@ -156,6 +160,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
         {!profile.shiny.length && <span className="muted">暂无可用闪光因子</span>}
         {profile.alternate && <span className="muted">有异色外观（与闪光独立）</span>}
       </div>
+      {bond && petId && <p className="pet-note"><Term tip={bondText(bond, petId)}><b>牵绊 Lv{bond.level}</b></Term> · 继承 {bond.bp / 100}% · 攻击 +{bond.pet[1]}、防御 +{bond.pet[3]}、生命 +{bond.pet[5]}</p>}
       <p className="pet-note"><b>优先培养：</b>{priorities.map((id) => data.axes.find((a) => a.id === id)?.name).join(" → ") || "未收录"}</p>
 
       <div className="pet-six">
@@ -170,7 +175,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
         <div className="pet-six-rows">
           <div className="pet-six-head"><span>维度</span><span>因子加成</span><span>潜能</span></div>
           {data.axes.map((axis) => {
-            const value = (panel.total[axis.id] ?? 0) - (panel.base[axis.id] ?? 0);
+            const value = axisDeltas[axis.id];
             return (
               <div key={axis.id} className={`pet-six-row ${priorities.includes(axis.id) ? "on" : ""}`}>
                 <span>
@@ -180,13 +185,13 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                 <b className="pet-six-value" role="note" onClick={(event) => showHint("所选因子给这一维加了多少", event.currentTarget)}>
                   {value === 0 ? "—" : `${value > 0 ? "+" : ""}${fmtAxisValue(axis.id, value)}`}
                 </b>
-                <label aria-label="潜能 1–9 对应图中 F–SSS。图上数值含当前潜能、满源脉与常驻因子。暴击率潜能直接加百分点，其他维度按倍率计算。">
+                <label aria-label="潜能 1–9 对应图中 F–SSS。图上数值含当前潜能、满源脉、常驻因子和牵绊继承。暴击率潜能直接加百分点，其他维度按倍率计算。">
                   <input
                     aria-label={`${axis.name}潜能等级`}
                     type="number" min={1} max={9}
                     value={current.potentials[axis.id] ?? DEFAULT_POTENTIAL_RANK}
                     onChange={(e) => onBuild({ ...current, potentials: { ...current.potentials, [axis.id]: Math.max(1, Math.min(9, Number(e.target.value) || 1)) } })}
-                    onFocus={(event) => showHint("潜能 1–9 对应图中 F–SSS。图上数值含当前潜能、满源脉与常驻因子。暴击率潜能直接加百分点，其他维度按倍率计算。", event.currentTarget)}
+                    onFocus={(event) => showHint("潜能 1–9 对应图中 F–SSS。图上数值含当前潜能、满源脉、常驻因子和牵绊继承。暴击率潜能直接加百分点，其他维度按倍率计算。", event.currentTarget)}
                   />
                 </label>
               </div>

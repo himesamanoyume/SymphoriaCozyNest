@@ -17,12 +17,12 @@ export function petTechniqueDamage(pet: PetSkillData, facts?: PetOpening['facts'
   return techniqueParts(petTechniques(pet)[0], facts);
 }
 
-export function petOutputPanel(data: PetBuildData, id: string, input?: PetBuild) {
+export function petOutputPanel(data: PetBuildData, id: string, input?: PetBuild, inherited?: PetOpening['inherited']) {
   const profile = data.pets[id];
   if (!profile) return null;
   const build = input ?? defaultPetBuild(profile);
   const factors = selectedFactors(data, profile, build);
-  const panel = computePetPanel(data, profile, build, factors);
+  const panel = computePetPanel(data, profile, build, factors, inherited);
   const totals: Record<string, number> = { '8': 15000, ...panel.total };
   for (const f of factors) {
     // 满生命限定不等同于常驻；没有奇波当前生命值，不借用主控的高生命开关。
@@ -46,7 +46,7 @@ export function evaluatePetTechnique(
   opening: PetOpening = { attributes: {}, allElement: 0 },
 ) {
   const parts: PetPart[] = [];
-  const panel = data && id ? petOutputPanel(data, id, build) : null;
+  const panel = data && id ? petOutputPanel(data, id, build, opening.inherited) : null;
   const skill = pet && petTechniques(pet)[0];
   if (!panel || !skill || !pet || !id || !data) return { parts, total: 0 };
   const traits = data.pets[id].traits;

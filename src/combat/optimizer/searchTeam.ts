@@ -34,6 +34,8 @@ import { elementsFromTags, heroDamageElements } from '../../logic/team';
 import type { TeamMemberState, TeamContext, TeamSolveInput, TeamSolveOutput, TeamSolveComputeReport } from '../contracts';
 import { collectTeamContext, searchContextCache, supportSetSource, supportSoulSource } from '../engine/teamContext';
 import { planSupports } from './planSupports';
+import { teamBonds, type PetBond } from '../engine/petBond';
+import { petExtraEffects, petSkillEffects } from '../../logic/petEffects';
 
 // 整队求解：主控装备 + 队友角色/装备 + 全部奇波
 // 每轮完整枚举队友有序对，随后分阶段优化配装；不保证全部配装的全局最优。
@@ -281,6 +283,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const known = petScores.get(key);
     if (known !== undefined) return known;
     const score = evaluatePetTechnique(input.petBuildData, id, petMap[id], build, targetFor, opening).total;
+    // 换装后继承数值会改变，不能无限保留包含整套培养与减益的序列化键。
+    if (petScores.size >= 4096) petScores.clear();
     petScores.set(key, score);
     return score;
   };
@@ -300,10 +304,18 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     return Object.keys(soulData.items).map((id) => soulChoiceOf(id));
   };
   // 只按职业筛选不提供来源面板收益的队友特殊效果；印记与战斗条件在完整队伍中评估。
-  const supportSoulsFor = (h: HeroData): (SoulChoice | null)[] => {
+  // 奇波按携带者三维缩放的团队效果会让队友装备、异职业灵子也参与竞争。
+  const scaledPets = new Set(petIds.filter(id => {
+    const traits = input.petBuildData?.pets[id]?.traits ?? [];
+    const sources = [...petMap[id].skills.filter(s => s.category === '特技'), ...traits];
+    return sources.some(s => (petSkillEffects.get(s.id) ?? petExtraEffects.get(s.id))?.effects.some(e =>
+      (e.target.scope === 'party' || e.target.scope === 'enemy') && 'amount' in e && typeof e.amount !== 'number'
+      && e.amount.scale.basis === 'sourceTotal' && ['1', '3', '5'].includes(e.amount.scale.attribute)));
+  }));
+  const supportSoulsFor = (h: HeroData, pet: string | null): (SoulChoice | null)[] => {
     if (!soulData) return [null];
     // 卡塔露离场加攻和枫糖二定弦读取常驻面板，异职业灵子仍有数值收益。
-    const shared = axis && sharesPanel(h.id, gradeOf(h.id));
+    const shared = axis && (sharesPanel(h.id, gradeOf(h.id)) || (pet && scaledPets.has(pet)));
     const choices = soulOptionsFor(h).filter(c => shared || soulProfessionMatches(soulData.items[c.id], PROF[h.profession]));
     return [...choices, null];
   };
@@ -328,8 +340,9 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   // 主控装备和灵子由每个候选自己的面板及事件程序处理，不再参与支援效果预览。
   const mainElements = heroDamageElements(heroSkills[hero.id]);
   const damageElements = new Map([[hero.id, mainElements]]);
-  // 选定奇波和培养后，只有主控灵子、先手效果与特技实付会影响轴首，不读取后续支援动作。
+  // 轴首读取携带者牵绊、主控灵子、先手效果与特技实付，不读取后续支援动作。
   const openingScores = new Map<string, number>();
+  const bondCache = new WeakMap<TeamMemberState, PetBond>();
   // 每个库存分支只保留最近一份基础上下文和试穿结果，生命周期随 planSupports 的整组淘汰。
   // 不按单个分支清空固定大小的表，否则 828 条分支换一件灵子就会从头重读全部技能。
   const contextCache = new WeakMap<SupportPlan, { key: string; gearKey: string; ctx: TeamContext }>();
@@ -360,14 +373,17 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const m = t[mainIndex];
     const main = axis && support ? mainFor(axis, support) : undefined;
     const facts = main?.facts ?? mainLayers;
+    const bonds = teamBonds(input, t, full ? undefined : bondCache, damageElements);
+    // 同一支援路线只在实际继承值相同时复用。切换同种奇波的携带者也要重新核算。
+    const bondKey = bonds.map(b => b ? `${b.pet[1]},${b.pet[3]},${b.pet[5]}` : '-').join('|');
     const collect = () => collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData,
-      input.skillSelections, facts, battleState, support, damageElements, full ? undefined : cache, input.preparation?.petFacts, input.favorability);
-    if (!support || full) return { main, facts, ctx: collect() };
+      input.skillSelections, facts, battleState, support, damageElements, full ? undefined : cache, input.preparation?.petFacts, input.favorability, bonds);
+    if (!support || full) return { main, facts, ctx: collect(), bonds, bondKey };
     const left = supportSource(t[slots[0]], slots[0]), right = supportSource(t[slots[1]], slots[1]);
-    const key = `${refId(m.petBuild)}:${refId(m.soul)}|${left.key}|${right.key}`;
+    const key = `${refId(m.petBuild)}:${refId(m.soul)}|${left.key}|${right.key}|${bondKey}`;
     const gearKey = `${left.gearKey}|${right.gearKey}`;
     const known = contextCache.get(support);
-    if (known?.key === key && known.gearKey === gearKey) return { main, facts, ctx: known.ctx };
+    if (known?.key === key && known.gearKey === gearKey) return { main, facts, ctx: known.ctx, bonds, bondKey };
     let ctx: TeamContext;
     if (known?.key === key && support.steps && !facts.timedAxis && !facts.shieldEvents) {
       const sources: AxisSource[][] = [[], [], []];
@@ -376,7 +392,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       ctx = { ...known.ctx, preparedGear: prepareSupportGear(support, cache.casts.get(support)!, sources, cache.compile) };
     } else ctx = collect();
     contextCache.set(support, { key, gearKey, ctx });
-    return { main, facts, ctx };
+    return { main, facts, ctx, bonds, bondKey };
   };
   // 资源分支不同不等于常驻面板不同。只在本次求解内共享相同主控配装、行动事实和有序属性包。
   // 装备事件仍按各自准备状态和库存重放，不能用常驻面板代替完整时间线输入。
@@ -426,12 +442,16 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       let petDamage = 0;
       if (m.pet) {
         const setup = t.map(x => x.heroId ? `${x.pet}:${refId(x.petBuild)}` : '-').join('|');
-        const openingKey = `${setup}:${refId(m.soul)}:${support?.petPaid?.skill ?? ''}`;
+        const openingKey = `${setup}:${refId(m.soul)}:${support?.petPaid?.skill ?? ''}:${context.bondKey}`;
         const known = full ? undefined : openingScores.get(openingKey);
         petDamage = known ?? techniqueScore(m.pet, m.petBuild,
-          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), facts: input.preparation?.petFacts?.[m.pet],
+          { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), inherited: context.bonds[mainIndex]?.pet,
+            facts: input.preparation?.petFacts?.[m.pet],
             payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply, debuffs: ctx.priorDebuffs });
-        if (known === undefined) openingScores.set(openingKey, petDamage);
+        if (known === undefined) {
+          if (openingScores.size >= 8192) openingScores.clear();
+          openingScores.set(openingKey, petDamage);
+        }
       }
       // totals 唯一标识同一份常驻面板及其装备规则。交接、账本或敌方乘区不同都须重新计算。
       const scoreKey = full ? undefined : `${refId(stats.totals)}:${refId(axisResult)}:${+!!m.pet}:${m.level}:${modKey(mods)}:${stats.preparedGear?.key ?? ''}`;
@@ -476,7 +496,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     }
 
     if (!legacy) throw Error('输出轴缺少支援准备分支');
-    return legacy.prepare(m, stats, mods, ctx.marks);
+    return legacy.prepare(m, stats, mods, ctx.marks, context.bonds[mainIndex]?.pet);
   };
 
   // 短轴不为凑 GPU 批量囤积大量候选；长轴将请求合并至约 16K，仍按原顺序归并。
@@ -681,7 +701,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       const options: TeamMemberState[][] = [];
       for (const cand of data.heroes) {
         if (team.some((m, i) => i !== slot && m.heroId === cand.id)) continue;
-        for (const soul of supportSoulsFor(cand)) {
+        for (const soul of supportSoulsFor(cand, team[slot].pet)) {
           const trial = [...team];
           trial[slot] = member(slot, cand, soul);
           options.push(trial);
@@ -779,7 +799,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       // 在完整支援计划下重新试穿每个同职业及通用灵子，不能沿用别的排列的触发判断。
       if (soulData) for (const slot of slots) {
         const carrier = data.heroes.find(h => h.id === base[slot].heroId)!;
-        const trials = supportSoulsFor(carrier).map(soul => base.map((m, i) => i === slot ? { ...m, soul } : m));
+        const trials = supportSoulsFor(carrier, base[slot].pet).map(soul => base.map((m, i) => i === slot ? { ...m, soul } : m));
         base = (await bestSupportTeam(unique([base, ...trials])))!;
       }
       const trials = [base];
@@ -802,7 +822,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       // 按支援来源的常驻面板复搜。词条等级跨部位相加，不能只按套装名或装备稀有度比较。
       for (const slot of slots) {
         const source = best[slot];
-        if (!sharesPanel(source.heroId, source.grade)) continue;
+        if (!sharesPanel(source.heroId, source.grade) && !(source.pet && scaledPets.has(source.pet))) continue;
         const carrier = data.heroes.find(h => h.id === source.heroId)!;
         for (let pos = 0; pos < 5; pos++) {
           const options = slotCandidates(data, carrier, pos + 1, onlyMatched).map(eq => {

@@ -496,19 +496,19 @@ function petSourceId(source: PetBuildData | PetProfile) {
 export function petTeamBuffs(
   pet: PetSkillData | undefined,
   opts?: BuffParseOptions,
-  setup?: { data: PetBuildData; profile: PetProfile; build?: PetBuild; facts?: PetCastFacts },
+  setup?: { data: PetBuildData; profile: PetProfile; build?: PetBuild; facts?: PetCastFacts; inherited?: Readonly<Record<string, number>> },
   battle?: { broken?: boolean; breakable?: boolean },
 ): TeamBuff[] {
   if (!pet) return [];
   let cache = petBuffCache.get(pet);
   if (!cache) petBuffCache.set(pet, cache = new Map());
-  const cacheKey = `${opts?.isMain !== false}:${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([petSourceId(setup.data), petSourceId(setup.profile), setup.build ?? null, setup.facts]) : 'legacy'}`;
+  const cacheKey = `${opts?.isMain !== false}:${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([petSourceId(setup.data), petSourceId(setup.profile), setup.build ?? null, setup.facts, setup.inherited]) : 'legacy'}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
   const out: TeamBuff[] = [];
   const build = setup ? setup.build ?? defaultPetBuild(setup.profile) : null;
   const factors = setup && build ? selectedFactors(setup.data, setup.profile, build) : null;
-  const panel = setup && build && factors ? computePetPanel(setup.data, setup.profile, build, factors) : null;
+  const panel = setup && build && factors ? computePetPanel(setup.data, setup.profile, build, factors, setup.inherited) : null;
   // 正式培养已有实际次数和条件，只有缺培养档案的旧预览需要从文字猜测触发能力。
   const petLayers: LayerInput = setup ? {} : { ...layersFromCasts(petTechniqueCasts(pet)), ...battle };
   const effectContext: EffectContext = {

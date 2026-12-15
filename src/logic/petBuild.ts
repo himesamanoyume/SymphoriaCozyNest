@@ -131,7 +131,8 @@ const permanentPenalties: Record<string, Record<string, number>> = { '531123': {
 export const permanentPenaltyIds = new Set(Object.keys(permanentPenalties));
 
 /** Wiki 培养面板：基础值先应用潜能；因子是额外值，不偷偷并入「基础」。 */
-export function computePetPanel(data: PetBuildData, profile: PetProfile, build: PetBuild, factors = selectedFactors(data, profile, build)) {
+export function computePetPanel(data: PetBuildData, profile: PetProfile, build: PetBuild, factors = selectedFactors(data, profile, build),
+  inherited?: Readonly<Record<string, number>>) {
   const level = Math.max(1, Math.min(profile.maxLevel ?? 100, Math.trunc(build.level) || 1));
   const base: Record<string, number> = {};
   for (const a of profile.axes) {
@@ -164,6 +165,8 @@ export function computePetPanel(data: PetBuildData, profile: PetProfile, build: 
       total[axis] += meta?.groupType === 2 ? (base[axis] ?? 0) * value / 1e4 : value;
     }
   }
+  // 继承对应 EXTRA_ATK / EXTRA_DEF / EXTRA_MAXHP，是固定附加，不参与潜能、因子和战斗百分比的基数。
+  if (inherited) for (const id of [1, 3, 5]) if (id in total) total[id] += inherited[id] ?? 0;
   return { level, base, total };
 }
 

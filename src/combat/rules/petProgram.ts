@@ -25,6 +25,8 @@ export function petProgram(skill?: PetSkill) {
 }
 
 export interface PetCastFacts {
+  /** 与角色好感度独立；毕业口径按满牵绊，同物种各读自己的携带者。 */
+  bondLevel?: number;
   /** 出手前的奇波状态。缺省只结算一次轴首施放，不借用主控生命或受击开关。 */
   hpPercent?: number;
   elapsed?: number;

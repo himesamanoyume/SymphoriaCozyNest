@@ -3,7 +3,7 @@ import { corrected } from '../test/combat/fixtures/symphoria';
 
 test('奇波轴首条件随旧版轴导入、持久化和再导出；换回无条件轴清空状态', async ({ page }) => {
   const share = { ...corrected, segments: [{ ...corrected.segments[2], delayMs: 100 }] };
-  const petFacts = { '500753': { elapsed: 20, hpPercent: 45 } };
+  const petFacts = { '500753': { elapsed: 20, hpPercent: 45, bondLevel: 5 } };
   await page.goto('/builds');
   await page.getByRole('button', { name: '导入输出轴' }).click();
   await page.locator('.io-panel textarea').fill(JSON.stringify({ ...share, petFacts }));
@@ -14,12 +14,14 @@ test('奇波轴首条件随旧版轴导入、持久化和再导出；换回无�
   await card.locator('.cbx-display').first().click();
   await page.getByRole('option', { name: /流光烬灭星喵/ }).click();
   await expect(card).toContainText('已过秒数：20');
+  await expect(card).toContainText('牵绊 Lv5 · 继承 13%');
   await page.getByRole('button', { name: '导出输出轴' }).click();
   const box = page.locator('.io-panel textarea');
   expect(JSON.parse(await box.inputValue())).toMatchObject({ petFacts, segments: share.segments });
   await box.fill(JSON.stringify(share));
   await page.getByRole('button', { name: '确认导入' }).click();
   await expect(card).not.toContainText('导入的特技条件');
+  await expect(card).toContainText('牵绊 Lv10 · 继承 18%');
 });
 
 test('晶晶萤的独立治疗与特技护盾分开列示，不产生轴首伤害行', async ({ page }) => {

@@ -27,6 +27,7 @@ import { markSupplyText } from '../combat/engine/markSupply';
 import { targetAtHit } from '../combat/engine/timeline';
 import { preparationNotes } from '../combat/rules/preparation';
 import { favorabilityOf } from '../combat/rules/favorability';
+import { bondBundle } from '../combat/engine/petBond';
 import { elementTone } from "../logic/richText";
 import { explainDamage } from "../logic/damageExplain";
 import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, type TargetProfile } from "../logic/damage";
@@ -286,13 +287,14 @@ export default function Builds() {
 
   /** 每名角色各自的套装与词条（只算自己的装备，不叠队友增益） */
   const memberStats = useMemo(
-    () => (team && data ? team.map((m) => {
+    () => (team && data ? team.map((m, i) => {
       const h = data.heroes.find((x) => x.id === m.heroId);
+      const bond = evaluation?.bonds[i];
       return h
-        ? computeStats(data, h, { level: m.level, favorability: favorabilityOf(h, favorability), grade: m.grade, equipment: m.equipment, soul: m.soul }, [], soulData, heroDamageElements(skillsMap?.[m.heroId]), { eventAxis: true })
+        ? computeStats(data, h, { ...m, favorability: favorabilityOf(h, favorability) }, bond ? [bondBundle(bond)] : [], soulData, heroDamageElements(skillsMap?.[m.heroId]), { eventAxis: true })
         : null;
     }) : []),
-    [data, team, soulData, skillsMap, favorability]
+    [data, team, soulData, skillsMap, favorability, evaluation]
   );
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce, e.delayMs, e.breakAfterHit, e.restoreBefore, e.beforeAction]));
   const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts, supportFacts, favorability]);
@@ -472,11 +474,11 @@ export default function Builds() {
         .flatMap(s => [[s.id, String(selectedSkillLevel(s, skillSelections[m.heroId])?.level ?? 1)]]));
       return [{ id: noteId(), kind: 'hero' as const, heroId: m.heroId, current: blankHeroGoal(), target }];
     });
-    const petNotes = team.flatMap(m => {
+    const petNotes = team.flatMap((m, i) => {
       if (!m.pet || !petBuildData.pets[m.pet]) return [];
       const profile = petBuildData.pets[m.pet];
       const build = m.petBuild ?? defaultPetBuild(profile);
-      const panel = computePetPanel(petBuildData, profile, build, selectedFactors(petBuildData, profile, build));
+      const panel = computePetPanel(petBuildData, profile, build, selectedFactors(petBuildData, profile, build), evaluation?.bonds[i]?.pet);
       return [{ id: noteId(), kind: 'pet' as const, petId: m.pet, current: blankPetGoal(), target: petGoalFromBuild(build, panel.total) }];
     });
     const notes = [...heroNotes, ...petNotes];

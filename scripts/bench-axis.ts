@@ -58,7 +58,7 @@ async function benchmark(axis: typeof sample) {
   const winner = replay(out.team);
   const page = teamReplay(input, 'page');
   const displayed = page(out.team);
-  for (const field of ['resources', 'supply', 'echo', 'energy', 'stagger', 'utility', 'healing', 'shields', 'petReports', 'shortfall'] as const) {
+  for (const field of ['bonds', 'resources', 'supply', 'echo', 'energy', 'stagger', 'utility', 'healing', 'shields', 'petReports', 'shortfall'] as const) {
     const reference = JSON.stringify(winner[field]);
     if (reference !== JSON.stringify(out[field]) || reference !== JSON.stringify(displayed[field])) {
       throw Error(`首名 ${field} 明细在批量求解、页面与独立回放间不一致`);
@@ -111,7 +111,7 @@ async function benchmark(axis: typeof sample) {
       configured: { ...out.energy.configured, entries: out.energy.configured.entries.length } }, scenarios,
     score: out.score, hero: out.heroScore, pet: out.petScore, coverage: out.coverage,
     candidates: out.solutions.length, teams: new Set(out.solutions.map(x => x.team.map(m => m.heroId).join())).size,
-    team: out.team.map(m => [m.heroId, m.pet, m.soul?.id]),
+    team: out.team.map(m => [m.heroId, m.pet, m.soul?.id]), bonds: out.bonds,
     search: { ...out.search, lineups: out.search.lineups.slice(0, 5).map(x => [x.team.map(m => m.heroId), x.coverage, x.score]) },
     factors: out.team.map(m => [m.petBuild?.innate, m.petBuild?.shinyFactor, m.petBuild?.learned]),
   }));

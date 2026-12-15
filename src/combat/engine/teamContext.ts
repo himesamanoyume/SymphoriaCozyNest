@@ -20,6 +20,7 @@ import { replayCasts, replaySupport } from '../rules/preparation';
 import { elementsFromTags, heroDamageElements, parseMarks, petTeamBuffs, teammateCasts, supportCasts, layersFromCasts, petTechniqueCasts, type BuffParseOptions, type TeamBuff, type PetSkillsMap } from '../../logic/team';
 import type { HeroSkillSelections, TeamHeroSkills, TeamMemberState, TeamContext, ModEntry, MarkSource } from '../contracts';
 import { favorabilityOf, type Favorability } from '../rules/favorability';
+import { bondBundle, teamBonds, type TeamBonds } from './petBond';
 import { legacySupportLayers, parseTeamMods, previewClaim, previewSkillEffects, previewSet, previewSoul } from '../legacyPreview';
 
 export function supportSetSource(member: number, name: string, effect: NonNullable<Equipment['set']>['effects'][number]): AxisSource {
@@ -76,8 +77,11 @@ export function collectTeamContext(
   cache?: ReturnType<typeof searchContextCache>,
   petFacts?: import('../rules/petFacts').PetFacts,
   favorability?: Favorability,
+  bonds: TeamBonds = teamBonds({ data, heroSkills, petMap, petBuildData, soulData: soulData ?? undefined,
+    favorability, preparation: { petFacts } }, team, undefined, damageElementCache),
 ): TeamContext {
-  const bundles: StatBundle[] = [];
+  const mainBond = bonds[mainIndex];
+  const bundles: StatBundle[] = mainBond ? [bondBundle(mainBond)] : [];
   const mods: TeamMods = {};
   const modEntries: ModEntry[] = [];
   const reductions: ModEntry[] | undefined = mainLayers.timedAxis ? [] : undefined;
@@ -194,13 +198,16 @@ export function collectTeamContext(
     const pet = m.pet ? petMap[m.pet] : undefined;
     if (m.pet && pet) {
       const facts = petFacts?.[m.pet];
-      const key = `${mi === mainIndex}:${m.pet}:${cache?.refId(m.petBuild)}:${cache?.refId(facts)}`;
+      const inherited = bonds[mi]?.pet;
+      const key = `${mi === mainIndex}:${m.pet}:${cache?.refId(m.petBuild)}:${cache?.refId(facts)}:${inherited?.[1]}:${inherited?.[3]}:${inherited?.[5]}`;
       let info = cache?.pets.get(key);
       if (!info) {
         const profile = petBuildData?.pets[m.pet];
         const casts = petTechniqueCasts(pet, profile);
-        const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild, facts } : undefined;
+        const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild, facts, inherited } : undefined;
         info = { casts, layers: setup ? {} : layersFromCasts(casts), buffs: petTeamBuffs(pet, { ...opts, isPartner: mi === mainIndex }, setup, battle) };
+        // 换装会产生大量不同的三维继承组合，只缓存最近的批次，不长期保留每套配装的特技快照。
+        if (cache && cache.pets.size >= 2048) cache.pets.clear();
         cache?.pets.set(key, info);
       }
       for (const cast of info.casts) {
@@ -239,7 +246,8 @@ export function collectTeamContext(
       const label = (name: string) => `${tag} · ${hs.name} · ${name}`;
       applySupportActions({ actor: m, member: mi, casts: plans[mi], skills: hs.skills, levels, plan: support,
         panel() {
-          const carrier = cache?.carriers.get(m) ?? computeStats(data, supportHero, { ...m, favorability: favorabilityOf(supportHero, favorability) }, [], soulData,
+          const bond = bonds[mi];
+          const carrier = cache?.carriers.get(m) ?? computeStats(data, supportHero, { ...m, favorability: favorabilityOf(supportHero, favorability) }, bond ? [bondBundle(bond)] : [], soulData,
             damageElementsOf(m.heroId), { eventAxis: true });
           cache?.carriers.set(m, carrier);
           return carrier;
