@@ -1,3 +1,5 @@
+import { seedReceipt, type SeedReceipt } from './seeds';
+export type { SeedReceipt } from './seeds';
 import type { PlannedCast } from '../../logic/team';
 import { heavyRoutes, isDerivedHeavy } from './derivedHeavy';
 import { inheritedCombo } from './maple';
@@ -35,13 +37,6 @@ export function heavyContacts(extension: SupportStep['extension']) {
   if (extension && extension in supportHeavyHits) return supportHeavyHits[extension as keyof typeof supportHeavyHits];
 }
 
-export interface SeedReceipt {
-  item: '灵木之种' | '蝶生之种';
-  generated: number;
-  picked: number;
-  energy: number;
-  heals: number;
-}
 const budget = (value: number | undefined, max: number) => value === undefined ? max
   : Number.isFinite(value) ? Math.min(max, Math.max(0, Math.floor(value))) : 0;
 
@@ -52,8 +47,7 @@ export function preparation(member: number, grade: number, policy: PreparationPo
   function seeds(item: SeedReceipt['item'], generated: number): SeedReceipt {
     const picked = Math.min(remaining, generated);
     remaining -= picked;
-    return { item, generated, picked, energy: item === '灵木之种' ? picked * (grade >= 6 ? 2 : 1) : 0,
-      heals: item === '蝶生之种' ? picked : 0 };
+    return seedReceipt(item, generated, picked, grade);
   }
   return (cast: PlannedCast, action: SupportAction): SupportAction[] => {
     const source = action.cast;

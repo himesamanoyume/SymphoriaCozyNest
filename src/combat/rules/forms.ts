@@ -1,6 +1,8 @@
 import type { AxisEntry } from '../../logic/axis';
 import type { FormRule, HeroAction } from '../engine/heroActions';
 import { actionOf, castSequence } from '../engine/timeline';
+import { seedActions } from './seeds';
+import { spiritActions } from './spirits';
 import { heavyRules } from './derivedHeavy';
 import { balance } from './balance';
 import { skillShield } from './katalu';
@@ -392,7 +394,7 @@ const boxing: RuleFactory = (grade, casts, entries) => {
 
 // 入场本身是一次追击，但不等于后续按键的第一段。星鸣/普攻/完美招架各开启一次三段窗口。
 const wing: RuleFactory = (grade, casts) => {
-  let next = 0, valid = -1, payable = -1, paid = -1;
+  let next = 0, valid = -1, payable = -1, paid = -1, until = Infinity;
   return {
     before(action) {
       const d = action.row.component, { start, cast, summon } = casts[action.parent];
@@ -403,6 +405,7 @@ const wing: RuleFactory = (grade, casts) => {
       if (d.markParent || d.secondary || summon) return;
       const kind = actionOf(d);
       if (kind === '追击') {
+        if (start && (action.time ?? 0) >= until) next = 0;
         const key = d.block ?? d.key;
         const stage = key === '11100101:chase:1' ? 1 : key === '11100101:chase:2' ? 2 : key === '11100101:1' ? 3 : 0;
         if (start && stage && next === stage) {
@@ -414,6 +417,9 @@ const wing: RuleFactory = (grade, casts) => {
         if (valid !== cast) action.blocked = stage === 1 ? '需要先发起攻击或开启追击窗口' : '缺少前一段追击或已超出三段连按上限';
         return;
       }
+      // 星鸣末次命中开启两秒连按；一定弦星决或星鸣开启二十秒保证追击。其他前置仍按正确按键估算。
+      if (kind === '星鸣技' || (grade >= 1 && kind === '星决技')) until = (action.time ?? 0) + (grade >= 1 ? 20 : 2);
+      else if (start) until = Infinity;
       if (!start) return;
       next = ['普攻', '星鸣技', '星携技', '完美招架'].includes(kind) || (kind === '星决技' && grade >= 1) ? 1 : 0;
     },
@@ -464,7 +470,7 @@ const traveler: RuleFactory = (_, casts, _entries, lastMark) => {
 };
 
 const rules: Record<string, RuleFactory> = {
-  ...heavyRules, '101007': boxing, '111001': wing,
+  ...heavyRules, '101007': boxing, '111001': wing, '107002': seedActions, '108002': spiritActions,
   '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
   '112002': healingOverload, '101008': balance, '103002': ruby,
   '199001': traveler,

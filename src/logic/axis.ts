@@ -253,6 +253,7 @@ export interface AxisLedgerRow {
   blocked?: string;
   signal?: ActionSignal;
   shield?: ShieldKind;
+  seed?: import('../combat/rules/seeds').SeedReceipt;
   note?: string;
   snapshot?: Snapshot;
   parts?: { result: DamageResult; snapshot: Snapshot; probability: number }[];
@@ -273,6 +274,7 @@ export interface AxisResult {
   gearShields?: { row: number; skill: string }[];
   /** 法兰塔二定弦实际发盾的原始行，不由轴末状态反推。 */
   chaseShieldRow?: number;
+  chaseShieldRows?: number[];
   heals?: { row: number; skill: string; count: number; member?: number; time?: number; element?: number; snapshot?: Snapshot }[];
   uncertain: string[];
   valid: boolean;
@@ -344,7 +346,7 @@ export function evaluateAxis(
     return { ...row, note, damage, snapshot: parts?.[0]?.snapshot, parts };
   });
   return { ...plan, rows, total, final: timeline?.final, uncertain: timeline?.uncertain ?? [],
-    gearShields: timeline?.gearShields, chaseShieldRow: timeline?.chaseShieldRow, heals: timeline?.heals };
+    gearShields: timeline?.gearShields, chaseShieldRow: timeline?.chaseShieldRow, chaseShieldRows: timeline?.chaseShieldRows, heals: timeline?.heals };
 }
 
 /** 先验证费用，再生成伤害请求。相同轴和库存可复用计划，不共享可变的结算结果。 */
@@ -458,7 +460,7 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
       form?.after?.(action, resources);
       if (component.mark || Object.keys(entry.consume).length) payments?.after(action, resources.paid);
     }
-    rows.push({ component, targets, resources, parent, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, note: action.note,
+    rows.push({ component, targets, resources, parent, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, seed: action.seed, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {

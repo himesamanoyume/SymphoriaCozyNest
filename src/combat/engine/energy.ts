@@ -61,7 +61,7 @@ function account() {
   return { record, ultimate, uncertain, report: (): EnergyLedger => ({ events, casts, cost: cost / 100, knownRecovery: recovery / 100,
     uncovered: uncovered / 100, uncertain: [...uncertain] }) };
 }
-type Ledger = { rows: Pick<AxisResult['rows'][number], 'component' | 'parent' | 'skipped' | 'before' | 'resources' | 'signal' | 'time'>[] };
+type Ledger = { rows: Pick<AxisResult['rows'][number], 'component' | 'parent' | 'skipped' | 'before' | 'resources' | 'signal' | 'time' | 'seed'>[] };
 
 /** 星决蓄能与元素印记分账。没有开场蓄能、自然恢复和间隔证据时，只列已知收支，不扣伤害、不据此降名次。 */
 export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: SupportPlan | undefined, ledger: Ledger): EnergyReport {
@@ -174,6 +174,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       }
       continue;
     }
+    if (row.seed?.energy) party(line, skill, row.seed.energy, `拾取${row.seed.picked}颗${row.seed.item}`);
     if (start && action === '星决技') {
       beforeUltimate ??= [once / 10000, every / 10000];
       const source = skills.find(s => s.id === skill && s.kind === '星决技');

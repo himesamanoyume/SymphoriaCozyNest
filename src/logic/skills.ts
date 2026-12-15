@@ -66,6 +66,7 @@ export interface DamageComponent {
   basicStage?: number;
   /** 仅施放，不伪造命中或最低一点伤害。 */
   castOnly?: boolean;
+  pickup?: { item: import('../combat/rules/seeds').Seed; all: boolean };
   /** 枫糖连击：按普攻所选档和二定弦的独立子动作取值。 */
   combo?: { hit: DamageComponent; burst?: DamageComponent };
   /** 命中即消费的附加段；与「可消耗」不同。 */

@@ -123,6 +123,9 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
           { vulnerabilityElement: { 风: 15, 木: 15 } }, 24);
         break;
       }
+      case '10700261':
+        grant({ kind: 'pickup' }, { attributes: scaleSupport(id, hero, level, grade) }, 24, 4);
+        break;
       case '10700213': {
         const attributes = scaleSupport(id, hero, level, grade);
         grant(['风', '木'].map(element => ({ ...spend, element })), { attributes }, 24);

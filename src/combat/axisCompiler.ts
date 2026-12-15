@@ -1,6 +1,7 @@
 import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../logic/heroSegments';
 import { compileSummons } from './formulas/summons';
 import { compileHealing } from './formulas/healing';
+import { compilePickups } from './rules/seeds';
 import { compileMaple } from './rules/maple';
 import { compileCoffin } from './rules/coffin';
 import { compileBalance } from './rules/balance';
@@ -69,6 +70,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
         d.sourceText += ' · 四定弦：重击伤害倍率提高10%，第三型按正文分段估算。';
       }
     }
+    if (heroId === '107002') compilePickups(parsed);
     if (heroId === '108003') compileElectric(parsed);
     if (heroId === '101014') compileCoffin(parsed, bundle, grade);
     if (skill.id === '10300201' && parsed.description.includes('【重击】补充1发弹药')) {

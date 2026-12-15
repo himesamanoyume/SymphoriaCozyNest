@@ -1,0 +1,77 @@
+import { expect, it } from 'vitest';
+import { compileSkills, resolveAxis } from '../../src/combat/axisCompiler';
+import { teamReplay } from '../../src/combat/replayTeam';
+import { axisFacts } from '../../src/combat/engine/axisFacts';
+import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { prepareAxis, type AxisEntry } from '../../src/logic/axis';
+import { bundle, data, heroes, read } from './fixtures/data';
+
+function setup(id: string, grade = 0) {
+  const skills = compileSkills(id, heroes[id], {}, bundle, grade);
+  const main = { heroId: id, grade, level: 100, equipment: [], pet: null };
+  const row = (suffix: string, delayMs?: number): AxisEntry => {
+    const component = skills.flatMap(s => s.damage).find(d => d.key === id + suffix)!;
+    expect(component, suffix).toBeDefined();
+    return { component, delayMs, consume: {}, produce: {} };
+  };
+  const run = (axis: AxisEntry[], soul?: string) => teamReplay({ data, hero: data.heroes.find(h => h.id === id)!, heroSkills: heroes, mainIndex: 0,
+    axis, petMap: {}, soulData: read('soulessence'), battle: {}, targetFor: () => DEFAULT_TARGET })([{ ...main, soul: soul ? { id: soul, star: 5, level: 100 } : null }]);
+  return { row, run, skills };
+}
+
+it('米砂主控拾取按物品分账，不会额外施放、倒借种子或重复叠加，支援六定弦和天赋分开', () => {
+  const { row, run, skills } = setup('107002', 6);
+  const echo = row('12:seg:0'), basic = row('01:seg:0'), one = row('12:pickup:one'), all = row('12:pickup:all');
+  const axis = [one, echo, row('12:seg:1'), basic, { ...one, hits: 5, consume: { 风: 1 }, produce: { 木: 5 } }, basic, all, basic, all];
+  const state = run(axis);
+  expect(state.blockedRows.map(x => x.line)).toEqual([1, 9]);
+  expect(state.energy.knownRecovery).toBe(8);
+  expect(state.axisResult.rows.filter(r => r.seed).map(r => [r.seed!.picked, r.damage, r.targets])).toEqual([[1, 0, 1], [3, 0, 1]]);
+  expect(state.axisResult.consumption).toEqual({});
+  expect(state.axisResult.gained).toEqual({});
+  expect(axisFacts(axis).casts).toBe(4);
+  expect(state.ctx.memberLayerInputs[0]).toMatchObject({ pickups: { 灵木之种: 4 }, pickupEnergy: 8, pickupHeals: 0 });
+  const stacks = (i: number) => state.axisResult.rows[i].snapshot!.bonuses.find(b => b.sourceId === '10700261')?.stacks ?? 0;
+  expect([stacks(3), stacks(5), stacks(7)]).toEqual([0, 1, 4]);
+  const saved = axis.map(({ component, consume, produce }, i) => ({ componentKey: component.key, id: String(i), hits: 1, groupId: null, consume, produce }));
+  expect(resolveAxis(saved, skills).unresolvedAxis).toEqual([]);
+});
+
+it('星决额外种子不占六颗容量，蝶生之种按生成时间到期，治疗可触发受疗灵子但不能冒充星决', () => {
+  const { row, run } = setup('107002', 6);
+  const echo = row('12:seg:0'), flower = row('01:pickup:all');
+  const r = run([echo, echo, row('13:seg:5'), row('12:pickup:all'), row('01:seg:2', 14000), { ...flower, delayMs: 1000 }, flower]);
+  expect(r.energy.knownRecovery).toBe(18);
+  expect(r.healing.filter(h => h.skill === '10700201')).toMatchObject([{ count: 1, row: 6 }]);
+  expect(r.blockedRows.map(x => x.line)).toEqual([7]);
+  expect(r.axisResult.final!.bonuses.find(b => b.sourceId === '10700213' && b.attributes['53'] === 2000)?.stacks).toBe(5);
+  const actual = run([row('01:seg:2'), flower], '10132');
+  expect(actual.healing).toMatchObject([{ label: '拾取蝶生之种', count: 1 }]);
+  expect(actual.axisResult.final!.bonuses.some(b => b.sourceId === '1900430')).toBe(true);
+  expect(run([row('01:seg:2'), flower], '10175').axisResult.final!.bonuses.some(b => b.sourceId === '1900140')).toBe(false);
+});
+
+it('勇气之灵只接受真实星决，每次降临一次，后续攻击不得超出四十秒或借降临印记反付', () => {
+  const { row, run } = setup('108002', 6);
+  const land = { ...row('13:1'), produce: { 冰: 1 } }, cast = row('13:0'), pay = row('13:mark:冰');
+  const axis = [land, cast, land, pay, land, row('13:2', 39999), row('13:4', 1), cast, pay, land];
+  const actual = run(axis);
+  expect(actual.blockedRows.map(x => x.line)).toEqual([1, 4, 5, 7]);
+  expect(actual.axisResult.gained).toEqual({ 冰: 2 });
+  expect(actual.axisResult.paid).toEqual({ 冰: 1 });
+  expect(actual.energy.casts).toBe(2);
+  expect(actual.axisResult.rows[5].damage).toBeGreaterThan(0);
+  expect(actual.axisResult.rows[6].damage).toBe(0);
+  expect(prepareAxis([cast, pay, land], {}).missing).toEqual({ 冰: 1 });
+});
+
+it('法兰塔连按按星鸣末击计时，二定弦盾按独立冷却逐次记录', () => {
+  for (const [grade, limit] of [[0, 2000], [2, 20000]]) {
+    const { row, run } = setup('111001', grade);
+    const r = run([row('12:seg:0'), row('12:seg:2', 1000), row('01:seg:8', limit - 1), row('01:seg:15', 1)]);
+    expect(r.blockedRows.map(x => x.line)).toEqual([4]);
+  }
+  const { row, run } = setup('111001', 2);
+  const r = run([row('21:seg:0'), row('12:seg:0'), row('01:seg:8', 9999), row('01:seg:15', 1)]);
+  expect(r.shields.map(s => s.row)).toEqual([1, 4]);
+});

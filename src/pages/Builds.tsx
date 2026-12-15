@@ -1240,7 +1240,7 @@ export default function Builds() {
                           </span>
                         )) : <span className="axis-result-held-empty">—</span>}
                       </span>
-                      {row.component.castOnly && !row.skipped && <Term tip={row.note ?? row.component.sourceText}>仅施放</Term>}
+                      {row.component.castOnly && !row.skipped && <Term tip={row.note ?? row.component.sourceText}>{row.seed ? '拾取' : '仅施放'}</Term>}
                       {row.skipped && (
                         <Term tip="" content={
                           <span className="dmg-steps">
@@ -1306,7 +1306,7 @@ export default function Builds() {
                   <tbody>
                     {p.damage.map((d) => {
                       if (d.castOnly) return <tr key={d.key}>
-                        <td><Term tip={d.sourceText}>{d.name}</Term></td><td colSpan={5}>仅施放，无命中伤害</td>
+                        <td><Term tip={d.sourceText}>{d.name}</Term></td><td colSpan={5}>{d.pickup ? '拾取物品，不施放技能' : '仅施放，无命中伤害'}</td>
                       </tr>;
                       const r = computeDamage(d, previewPanel, team[active].level, targetFor(d), previewMods);
                       return (

@@ -24,6 +24,7 @@ export interface HeroAction {
   paidExtra?: number;
   windGained?: boolean;
   shield?: ShieldKind;
+  seed?: import('../rules/seeds').SeedReceipt;
   /** 本体完成后的无条件产出，后接可选消费时仍然生效。 */
   afterCast?: Record<string, number>;
   signal?: ActionSignal;

@@ -3,6 +3,7 @@ import type { LayerInput } from '../../logic/layers';
 import { scanKit } from '../../logic/conditions';
 import { actionOf, castSequence, isChase } from './timeline';
 
+import type { SeedReceipt } from '../rules/seeds';
 import type { WillSource } from '../rules/will';
 import { applyInheritedCombo, type MapleSource } from '../rules/maple';
 
@@ -14,12 +15,23 @@ export function mainLedger(axis: AxisEntry[], opening: Record<string, number>, h
 }
 
 export function withReceipts(facts: LayerInput, result: Pick<AxisResult, 'paid' | 'gained'> & {
-  rows?: { component: AxisEntry['component']; skipped?: string; derived?: string; blocked?: string }[];
+  rows?: { component: AxisEntry['component']; skipped?: string; derived?: string; blocked?: string; seed?: SeedReceipt }[];
 }): LayerInput {
   const count = (dict: Record<string, number>) => Object.values(dict).reduce((n, x) => n + x, 0);
   if (result.rows?.some(row => row.blocked)) {
     const valid = result.rows.filter(row => !row.skipped && !row.derived);
     facts = { ...axisFacts(valid), eventAxis: true, timedAxis: facts.timedAxis };
+  }
+  if (result.rows?.some(row => row.seed)) {
+    const pickups: Record<string, number> = {};
+    let pickupEnergy = 0, pickupHeals = 0;
+    for (const { seed, skipped } of result.rows) if (seed && !skipped) {
+      pickups[seed.item] = (pickups[seed.item] ?? 0) + seed.picked;
+      pickupEnergy += seed.energy;
+      pickupHeals += seed.heals;
+    }
+    facts = { ...facts, pickups, pickupEnergy, pickupHeals,
+      kit: facts.kit && { ...facts.kit, pickup: true, pickupItems: Object.keys(pickups), heal: !!pickupHeals || facts.kit.heal } };
   }
   return { ...facts, marksSpent: count(result.paid), marksGained: count(result.gained), spentElements: result.paid };
 }

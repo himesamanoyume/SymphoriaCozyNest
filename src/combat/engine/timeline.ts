@@ -73,7 +73,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   battle.dispatch({ kind: 'inventory', actor, inventory: initial });
   if (options.petCast) battle.dispatch({ kind: 'petCast', actor });
   const gearShields: { row: number; skill: string }[] = [];
-  let chaseShieldRow: number | undefined;
+  const chaseShieldRows: number[] = [];
   if (options.lowHp) {
     const events = battle.dispatch({ kind: 'lowHp', actor });
     if (events.some(e => e.kind === 'shield' && e.skill === '1005')) gearShields.push({ row: 0, skill: '1005' });
@@ -212,6 +212,15 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
       }
     }
+    if (!row.skipped && row.seed) {
+      const { item, picked, heals: count } = row.seed;
+      for (let n = 0; n < picked; n++) {
+        battle.dispatch({ kind: 'pickup', actor, skill, action, target: item, count: 1 });
+        if (!count) continue;
+        heals.push({ row: row.parent + 1, skill, count: 1, time: row.time, state: current() });
+        battle.dispatch({ kind: 'heal', actor, skill, action, target: actor });
+      }
+    }
     const thorns = skill === '10700201' && (component.nativeSkillId === '10700204' || action === '重击');
     if (start && thorns && !row.skipped) battle.dispatch({ kind: 'thorns', actor, cast, action, skill, target: 'cast' });
     if (signal?.afterHit === 0) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
@@ -229,7 +238,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           for (let i = 0; i < arrows; i++) battle.dispatch({ kind: 'heavyContact', ...contact, hit: i ? ++hitId : contact.hit });
         }
         if (events.length > 1 && events.some(e => e.kind === 'shield' && e.skill === '11100132')) {
-          chaseShieldRow = row.parent + 1;
+          chaseShieldRows.push(row.parent + 1);
         }
         if (thorns && start && hit === 1) battle.dispatch({ kind: 'thorns', ...contact, target: 'hit' });
         if (component.nativeSkillId === '10100704') battle.dispatch({ kind: 'fourthBasic', ...contact });
@@ -283,7 +292,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     rows.push(parts);
   }
-  return { rows, pairs, interleaved, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRow, heals };
+  return { rows, pairs, interleaved, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRows, heals };
 }
 
 export function timelineCache(options: TimelineOptions = {}, damageOnly = false) {
@@ -362,7 +371,7 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     // 批量评分只读命中快照。末击之后仍执行状态变化，但在展示请求前不构建末态面板。
     const end = timeline.final;
     let final: Snapshot | undefined;
-    return { rows, interleaved: timeline.interleaved, gearShields: timeline.gearShields, chaseShieldRow: timeline.chaseShieldRow, get heals() {
+    return { rows, interleaved: timeline.interleaved, gearShields: timeline.gearShields, chaseShieldRow: timeline.chaseShieldRows[0], chaseShieldRows: timeline.chaseShieldRows, get heals() {
       return timeline.heals.map(({ state, ...entry }) => ({ ...entry, snapshot: state && resolve(state) }));
     }, get final() {
       if (!final) {

@@ -39,7 +39,7 @@ export function shieldReport({ panel, party, team, main, stats }: PartyPanels, p
   }
   const firstChase = plan?.steps?.find(s => s.skill === '11100121' || (s.skill === '11100101' && s.chase));
   if (firstChase && team[firstChase.member].grade >= 2) chaseShield(firstChase.member, 0);
-  if (axis.chaseShieldRow) chaseShield(main, axis.chaseShieldRow);
+  for (const row of axis.chaseShieldRows ?? (axis.chaseShieldRow ? [axis.chaseShieldRow] : [])) chaseShield(main, row);
   if (plan) for (const [index, { member, skill: id }] of (plan.steps ?? []).entries()) {
     if (id === '10800513') skill(member, 0, 'ultimate', inheritedShield(plan, member));
     for (const shield of stats.preparedGear?.shields ?? []) {
