@@ -3,6 +3,7 @@ import { preparedEvidence } from './prepared-evidence';
 import { gradeEvidence } from './support-grade-evidence';
 import { mechanismEvidence } from './mechanism-evidence';
 import { gradeMechanism } from './grade-mechanisms';
+import { referenceGap } from '../../src/combat/engine/actionEvidence';
 import { readBatch } from './combat-data.mjs';
 import type { PetSkillsMap, PetSkill } from '../../src/logic/team';
 import { mutableFactors, type PetBuildData } from '../../src/logic/petBuild';
@@ -235,8 +236,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (rows.length) {
         for (const d of rows) if (d.reference) {
-          const sum = skill!.damage.filter(c => c.block === d.key).reduce((s, c) => s + c.hits * c.ratio, 0);
-          if (Math.abs(sum - d.ratio) > Math.max(0.5, d.ratio * 0.01)) return record('待确认', '正文总倍率与已归属子段不符', links);
+          if (referenceGap(d, skill!.damage) !== undefined) return record('待确认', '正文总倍率与已归属子段不符', links);
         }
         if (rows.some(d => d.hitEvidence === 'contacts' || d.hitEvidence === 'ratio' || d.summon)) return record('操作假设', '按全中或召唤继承估算，不是实测', links);
         if (rows.some(d => !d.reference && !d.native)) return record('待确认', '正文倍率，原生归属或命中待核', links);

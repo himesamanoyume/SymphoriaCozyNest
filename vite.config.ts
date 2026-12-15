@@ -15,6 +15,8 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     allowedHosts: ALLOWED_HOSTS,
+    // 隔离重导、浏览器跟踪和测试缓存不参与页面热更新，避免冷启动遍历数万份临时文件。
+    watch: { ignored: ["**/tmp/**", "**/.agent-trash/**"] },
   },
   preview: {
     host: "0.0.0.0",

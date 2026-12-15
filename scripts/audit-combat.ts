@@ -3,6 +3,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ruleEvidence } from './client/rule-evidence';
+import { referenceGap } from '../src/combat/engine/actionEvidence';
 import { probePets, probeLoadout } from './client/execution-coverage';
 import { probeGrades } from './client/grade-execution';
 import { checkSupportMarks } from './client/check-support-marks';
@@ -95,8 +96,8 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
     if (d.native && d.hits > 1 && !d.hitEvidence) problems.push(`${key} ${d.key} 多击没有次数依据`);
     if (d.reference) {
       references++;
-      const sum = damage.filter(child => child.block === d.key).reduce((n, child) => n + child.ratio * child.hits, 0);
-      if (Math.abs(sum - d.ratio) > Math.max(0.5, d.ratio * 0.01)) {
+      const sum = referenceGap(d, damage);
+      if (sum !== undefined) {
         review.push(`${key} ${d.key} ${d.name} 正文 ${d.ratio} 子段 ${sum.toFixed(2)}`);
         track('合计差异', d.key, d.tag ?? d.category, row.level);
       }

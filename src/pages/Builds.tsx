@@ -19,6 +19,7 @@ import { computeStats } from '../logic/stats';
 import { DataVersionError } from '../data/client';
 import type { ParsedSkill } from '../logic/skills';
 import { compileSkills, resolveAxis } from '../combat/axisCompiler';
+import { actionEvidence } from '../combat/engine/actionEvidence';
 import { changeNotes } from '../combat/engine/journal';
 import { shortfallText } from '../combat/engine/shortfall';
 import { preparationText, receiptText } from '../combat/engine/resourceReport';
@@ -225,6 +226,7 @@ export default function Builds() {
   const parsed = useMemo(() => compileSkills(mainHeroId, heroSkills, mainSkillLevels, heroSegments, mainGrade),
     [mainHeroId, heroSkills, mainSkillLevels, heroSegments, mainGrade]);
   const { resolvedAxis, unresolvedAxis, axisEntries } = useMemo(() => resolveAxis(axis, parsed), [axis, parsed]);
+  const sourceOf = useMemo(() => actionEvidence(parsed), [parsed]);
 
   const enemy = enemies.find((e) => e.id === enemyId) ?? null;
   const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
@@ -1131,12 +1133,12 @@ export default function Builds() {
                 ].join('\n')}>主控星决蓄能</Term>：施放 {energy.casts} 次，消耗 {energy.cost} 点，已知恢复 {energy.knownRecovery} 点。印记满足不代表蓄能充足。</p>
               )}
               {mainHeroId === '108003' && <p className="muted">米蒂弱球按6跳，强球和精准防御反击球按12跳估算。放电单算雷伤，不按重击叠层。蓄电满蓄力按3箭全中生成3个球，额外两箭没有独立倍率，暂不计其直伤。</p>}
-              {mainHeroId === '103002' && <p className="muted">红宝石初始弹药按0估算，按每次强化普攻扣1发。连段和无限弹药按窗口内操作估算，重击产火只自动计首次，已手填的后续产出按玩家操作保留。</p>}
+              {mainHeroId === '103002' && <p className="muted">红宝石初始弹药按0估算，非无限弹药期间每段强化普攻扣1发。重击补弹后须在4秒内起手，产火冷却10秒；未提供间隔时只自动产火一次。长按只展开本轮可用段。</p>}
               {mainHeroId === '109002' && <p className="muted">夏儿投枪按勇毅未过期、星鸣或星决后8秒内施放估算；满足持印条件时只替换引爆段。一定弦按普攻等级对应的连击轨道计算。</p>}
               {mainHeroId === '101008' && <p className="muted">佩佩按施放时持有的地、光印记判断引爆，替换对应地伤，不重复追加。星决第一段缺少完整次数依据，暂只计一次。</p>}
-              {mainHeroId === '199008' && <p className="muted">喵喵连击按持续期间每次本体命中追加真伤估算，法阵保留十跳。二定弦攻击加成按基础攻击的8%估算，爆炸只计首次四个接触窗。</p>}
-              {mainHeroId === '109001' && <p className="muted">末音的「最终超限伤害」暂与普通超限增伤相加，是否独立相乘待核。璀璨按触发后未过期估算，六定弦强度在星决施放时清空。</p>}
-              {axisResult.rows.some(r => r.derived === '焰火引爆') && <p className="muted">焰火按星鸣命中后未过期、两段重击均可引爆估算。按目标重合估算引爆人数，引爆后的增益从后续攻击开始生效。</p>}
+              {mainHeroId === '199008' && <p className="muted">喵喵连击持续期间，本体每击追加真伤，法阵保留十跳。二定弦攻击加成按基础攻击的8%估算，爆炸每次按四击、冷却10秒；未提供间隔时只计首次。</p>}
+              {mainHeroId === '109001' && <p className="muted">末音的「最终超限伤害」暂与普通超限增伤相加，是否独立相乘待核。璀璨按8秒估算，六定弦强度在星决施放时清空。</p>}
+              {axisResult.rows.some(r => r.derived === '焰火引爆') && <p className="muted">焰火按星鸣命中后逐目标保留10秒估算，两段重击均可引爆。引爆人数按目标重合估算，增益从后续攻击开始生效。</p>}
               {axisResult.rows.some(r => r.component.hitEvidence === 'contacts' || r.component.hitEvidence === 'ratio') && (
                 <p className="muted">部分命中数按动作接触窗口或投射物总倍率估算，详情见对应伤害段说明。</p>
               )}
@@ -1208,7 +1210,7 @@ export default function Builds() {
                 const tone = elementTone(row.component.element);
                 // 直接展示引擎结算时的分击结果，不能用第一击面板重算整行。
                 const parts = row.parts ?? [];
-                const events = [...receiptText(row), ...changeNotes(i ? row.changes : [...(axisResult.openingChanges ?? []), ...(row.changes ?? [])])];
+                const events = [sourceOf(row.component), ...receiptText(row), ...changeNotes(i ? row.changes : [...(axisResult.openingChanges ?? []), ...(row.changes ?? [])])];
                 // 命中多名敌人时，显示「单段伤害 ×N」，而不是把倍数揉进一个数字里。
                 const rowHits = row.targets ?? 1;
                 const perHit = rowHits > 1 ? row.damage / rowHits : row.damage;
@@ -1336,7 +1338,7 @@ export default function Builds() {
                       return (
                         <tr key={d.key} className={d.reference ? "is-reference" : undefined}>
                           <td>
-                            <Term tip={d.sourceText}>{d.name}</Term>
+                            <Term tip={`${d.sourceText}\n${sourceOf(d)}`}>{d.name}</Term>
                             {d.reference ? <span className="ref-tag">参考</span> : null}
                           </td>
                           <td>{d.ratio}%{d.hits > 1 ? ` ×${d.hits}` : ""}</td>
