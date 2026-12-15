@@ -1,4 +1,6 @@
-import { selectedSkillLevel, type HeroData } from '../logic/loadout';
+import { selectedSkillLevel, type HeroData, type Equipment } from '../logic/loadout';
+import { buffNameOf } from '../logic/stackPolicy';
+import { soulDynamicTeam, soulTeamContribution, type SoulChoice, type SoulessenceData } from '../logic/soulessence';
 import { type TeamMods } from '../logic/damage';
 import { estimateLayers, type LayerInput } from '../logic/layers';
 import { conditionMet, detectCondition } from '../logic/conditions';
@@ -85,6 +87,36 @@ export function parseTeamMods(text: string, opts?: BuffParseOptions, layers?: La
   }
   modCache.set(cacheKey, mods);
   return mods;
+}
+
+export function previewClaim() {
+  const seen = new Set<string>();
+  return (text: string) => {
+    const name = buffNameOf(text);
+    if (!name) return true;
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  };
+}
+
+export function previewSet(effect: NonNullable<Equipment['set']>['effects'][number], main: boolean,
+  opts: BuffParseOptions, layers: LayerInput, claim: ReturnType<typeof previewClaim>) {
+  const text = effect.description.replace(/受治疗角色/g, '友方全体');
+  if (!TEAM_SCOPE.test(text) || !appliesTo(text, opts) || !claim(effect.description)) return;
+  const attributes = { ...parseBuffText(text, opts, layers).attributes, ...effect.attributes };
+  if (main) for (const id of Object.keys(effect.attributes)) delete attributes[id];
+  return { attributes, teamMods: parseTeamMods(text, opts, layers) };
+}
+
+export function previewSoul(item: SoulessenceData['items'][string], soul: SoulChoice, available: Record<string, number>,
+  elements: Set<string>, layers: LayerInput) {
+  const contribution = soulTeamContribution(item, soul, available, true, elements, layers);
+  const attributes = { ...contribution.attributes };
+  for (const [id, value] of Object.entries(soulDynamicTeam(item, available, true, soul.star))) {
+    attributes[id] = (attributes[id] ?? 0) + value;
+  }
+  return { ...contribution, attributes };
 }
 
 // 仅供旧版离线接口，页面空轴也走事件路径。实际施放、付款与交接不经过文本猜测。

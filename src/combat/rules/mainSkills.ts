@@ -3,6 +3,7 @@ import type { EffectProgram, Bonus } from './axisEffects';
 import type { Query, Trigger } from '../engine/events';
 import { coffinBonus, scaleSupport, thornReduction } from './support';
 import { shieldBenefits } from './katalu';
+import { pursuitActions } from './pursuit';
 
 interface Skill {
   id?: string;
@@ -297,9 +298,8 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         if (grade >= 2) grant([{ kind: 'combo' }, { kind: 'comboCast' }], { attributes: { 1001: 800 } }, 24);
         break;
     }
-    if (id.endsWith('13') && row.description.includes('「趁胜追击」')) {
-      grant([spend, { kind: 'spend', skill: `${hero.id}01` }], { breakNonOverload: 10 }, undefined, 6, 'event');
-    }
+    const pursuit = id.endsWith('13') && pursuitActions(hero.id);
+    if (pursuit) grant(pursuit.map(skill => ({ kind: 'spend', skill })), { breakNonOverload: 10 }, undefined, 6, 'event');
   }
   return program;
 }

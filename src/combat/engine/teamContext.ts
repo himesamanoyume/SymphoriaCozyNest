@@ -1,11 +1,11 @@
-import { PROFESSION_NAMES, selectedSkillLevel, type Equipment, type LoadoutData } from '../../logic/loadout';
+import { PROFESSION_NAMES, type Equipment, type LoadoutData } from '../../logic/loadout';
 import { computeStats, type EffectOrigin, type StatBundle, type StatsResult } from '../../logic/stats';
 import { type TeamMods } from '../../logic/damage';
-import { buffNameOf } from '../../logic/stackPolicy';
+import { pursuitCredits } from '../rules/pursuit';
 import { type LayerInput } from '../../logic/layers';
 import type { PetBuildData } from '../../logic/petBuild';
 import type { SoulessenceData } from '../../logic/soulessence';
-import { soulDynamicTeam, soulProfessionMatches, soulSkillText, soulTeamContribution } from '../../logic/soulessence';
+import { soulProfessionMatches, soulSkillText } from '../../logic/soulessence';
 import { compileAxisEffects, type AxisSource } from '../rules/axisEffects';
 import { permanentTeamSoul } from '../rules/gear';
 import { equippedSets } from '../rules/equipment';
@@ -17,9 +17,9 @@ import { supportGrades, gradedCasts } from '../rules/support';
 import { preparedSkills } from '../rules/preparedSkills';
 import { type SupportPlan } from '../optimizer/supportPlan';
 import { pickupFacts, replayCasts, replaySupport } from '../rules/preparation';
-import { appliesTo, elementsFromTags, heroDamageElements, parseBuffText, parseMarks, petTeamBuffs, teammateCasts, supportCasts, layersFromCasts, petTechniqueCasts, TEAM_SCOPE, type BuffParseOptions, type TeamBuff, type PetSkillsMap } from '../../logic/team';
+import { elementsFromTags, heroDamageElements, parseMarks, petTeamBuffs, teammateCasts, supportCasts, layersFromCasts, petTechniqueCasts, type BuffParseOptions, type TeamBuff, type PetSkillsMap } from '../../logic/team';
 import type { HeroSkillSelections, TeamHeroSkills, TeamMemberState, TeamContext, ModEntry, MarkSource } from '../contracts';
-import { parseTeamMods, previewSkillEffects } from '../legacyPreview';
+import { parseTeamMods, previewClaim, previewSkillEffects, previewSet, previewSoul } from '../legacyPreview';
 
 export function supportSetSource(member: number, name: string, effect: NonNullable<Equipment['set']>['effects'][number]): AxisSource {
   return { member, id: effect.id, level: effect.pieces, label: `队友${member} · 套装 ${name} ${effect.pieces}件`, text: effect.description };
@@ -87,15 +87,7 @@ export function collectTeamContext(
   const strength = (buff: TeamBuff) => (buff.vulnerability?.all ?? 0) + (buff.defenseReduction ?? 0)
     + Object.values(buff.vulnerability?.elements ?? {}).reduce((a, b) => a + b, 0)
     + Object.values(buff.attributes).reduce((a, b) => a + b, 0) / 100;
-  // 具名增益（「获得「X」效果」）在配队里只生效一份：游戏里是刷新而不是叠加。
-  const appliedBuffNames = new Set<string>();
-  const claimBuff = (text: string): boolean => {
-    const name = buffNameOf(text);
-    if (!name) return true;
-    if (appliedBuffNames.has(name)) return false;
-    appliedBuffNames.add(name);
-    return true;
-  };
+  const claimBuff = mainLayers.eventAxis && originalPlan ? undefined : previewClaim();
 
   // 每个角色自己能打出的伤害元素：「携带者造成X属性伤害后」这类条件要靠它判定。
   const damageElementsOf = (heroId: string): Set<string> => {
@@ -201,28 +193,10 @@ export function collectTeamContext(
     markSources.push({ label, produces, cooldown, detail, skillLevel, fromMainSkill, echoMember, carry });
   };
 
-  // 六层由同一目标共享。按实际付款顺序分配，不能按技能目录顺序把星决后的重击算在星决之前。
-  // 同一技能的多个窗口只合计实际占到的层数，便于来源明细和技能高亮共用。
   if (support?.payments.length) {
-    const credited = new Map<string, ModEntry>();
-    let remaining = 6;
-    for (const { member, skill, count } of support.payments) {
-      if (!remaining) break;
-      if (member === mainIndex || count <= 0) continue;
-      const id = team[member]?.heroId, hs = heroSkills[id];
-      const source = hs?.skills.find(s => s.id === skill);
-      const detail = source && selectedSkillLevel(source, skillSelections[id])?.description;
-      if (!source || !detail?.includes('「趁胜追击」')) continue;
-      const key = `${member}:${skill}`;
-      const label = source.kind !== '普攻' ? source.title : skill === '11100101' ? '追击' : skill === '19900301' ? '蓄力重击' : '派生重击';
-      const stacks = (credited.get(key)?.stacks ?? 0) + Math.min(count, remaining);
-      credited.set(key, { member, sourceId: skill, label: `队友${member} · ${hs.name} · ${label}`, kind: 'breakNonOverload',
-        stacks, value: 10 * stacks, detail: '每实付一枚印记叠一层趁胜追击，全队共用六层上限。' });
-      remaining -= Math.min(count, remaining);
-    }
-    if (credited.size) {
-      mods.breakNonOverload = (6 - remaining) * 10;
-      modEntries.push(...credited.values());
+    for (const credit of pursuitCredits(support.payments, team, mainIndex, heroSkills)) {
+      mods.breakNonOverload = (mods.breakNonOverload ?? 0) + credit.value;
+      modEntries.push(credit);
     }
   }
 
@@ -311,7 +285,7 @@ export function collectTeamContext(
       for (const { s, skillLevel, desc, breakBonus, vulnerability, teamDesc, attributes, stacks, teamMods } of effects) {
         const name = `${tag} · ${hs.name} · ${s.title}`;
         if (mi === mainIndex) mergeMarks(desc, name, skillLevel?.cooldownSeconds, undefined, skillLevel?.level, true);
-        if (!claimBuff(desc)) continue;
+        if (!claimBuff?.(desc)) continue;
         const origin = { sourceId: s.id, member: mi };
         mergeMods({ breakDamage: breakBonus.damage, breakNonOverload: breakBonus.nonOverload, vulnerability }, name, desc, origin);
         if (!teamDesc.trim()) continue;
@@ -328,24 +302,13 @@ export function collectTeamContext(
           if (mi !== mainIndex && supportGearIds.has(eff.id)) gear[mi].push(supportSetSource(mi, set.name, eff));
           continue;
         }
-        // 「受治疗角色」是治疗者套装给被治疗者的增益；按主控会吃到处理。
-        const teamText = eff.description.replace(/受治疗角色/g, "友方全体");
-        // 只认「友方/全队」类描述；「自身」类套装效果不作用于主控
-        if (!TEAM_SCOPE.test(teamText)) continue;
-        if (!appliesTo(teamText, opts)) continue;
-        if (!claimBuff(eff.description)) continue;
-        const attributes = { ...parseBuffText(teamText, opts, memberLayers).attributes, ...eff.attributes };
-        if (mi === mainIndex) for (const id of Object.keys(eff.attributes)) delete attributes[id];
-        if (Object.keys(attributes).length) {
-          bundles.push({
-            name: `${tag} · 套装 ${set.name} ${eff.pieces}件`,
-            attributes,
-            white: false,
-            detail: eff.description,
-          });
-        }
+        const preview = previewSet(eff, mi === mainIndex, opts, memberLayers, claimBuff!);
+        if (!preview) continue;
+        const { attributes, teamMods } = preview;
+        if (Object.keys(attributes).length) bundles.push({ name: `${tag} · 套装 ${set.name} ${eff.pieces}件`,
+          attributes, white: false, detail: eff.description });
         const label = `${tag} · 套装 ${set.name} ${eff.pieces}件`;
-        mergeMods(parseTeamMods(teamText, opts, memberLayers), label, eff.description);
+        mergeMods(teamMods, label, eff.description);
         mergeMarks(eff.description, label);
       }
     }
@@ -382,11 +345,7 @@ export function collectTeamContext(
         continue;
       }
       const available = support?.opening ?? marks;
-      const { attributes, mods: soulMods } = soulTeamContribution(item, m.soul, available, matched, damageElementsOf(m.heroId), memberLayerInputs[mi]);
-      const merged = { ...attributes };
-      for (const [id, value] of Object.entries(soulDynamicTeam(item, available, matched, m.soul.star))) {
-        merged[id] = (merged[id] || 0) + value;
-      }
+      const { attributes: merged, mods: soulMods } = previewSoul(item, m.soul, available, damageElementsOf(m.heroId), memberLayerInputs[mi]);
       if (Object.keys(merged).length) {
         bundles.push({
           name: label,

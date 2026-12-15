@@ -6,12 +6,11 @@ import { searchOutfits } from '../../logic/solver';
 import { jointPool } from './jointPool';
 import { PROFESSION_NAMES, type Equipment, type HeroData, type LoadoutData } from '../../logic/loadout';
 import { computeStats, type StatBundle, type StatsResult } from '../../logic/stats';
-import { computeDamage, mergeTeamMods, type TeamMods, type TargetProfile } from '../../logic/damage';
+import { mergeTeamMods, type TeamMods, type TargetProfile } from '../../logic/damage';
 import { type LayerInput } from '../../logic/layers';
-import type { DamageComponent } from '../../logic/skills';
 import type { PetBuild } from '../../logic/petBuild';
 import { elementAdvantage } from '../../logic/damage';
-import { markCoverage } from '../../logic/outputObjective';
+import { legacyObjective } from '../legacyObjective';
 import { evaluatePetTechnique, petTechniqueDamage } from '../../logic/petOutput';
 import { openingBonuses, type PetOpening } from '../rules/petOpening';
 import type { AxisEntry, AxisIssue } from '../../logic/axis';
@@ -209,7 +208,6 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     }
     return catalog;
   };
-  const output = input.output?.actions.length ? input.output : undefined;
   const axis = input.axis?.length ? input.axis : null;
   const battleState: LayerInput = { broken: target.broken === true && target.canBreak !== false, breakable: target.canBreak, ...input.battleStates };
   const mainLayers: LayerInput = axisFacts(axis ?? []);
@@ -220,7 +218,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   };
   const targetCache = new Map<string, TargetProfile>();
   const targetFor = (element: string) => {
-    const elements = axis ? input.axisEnemyElements : output?.enemyElements;
+    const elements = axis ? input.axisEnemyElements : input.output?.actions.length ? input.output.enemyElements : undefined;
     if (!elements) return target;
     let profile = targetCache.get(element);
     if (!profile) {
@@ -308,16 +306,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const choices = soulOptionsFor(h).filter(c => shared || soulProfessionMatches(soulData.items[c.id], PROF[h.profession]));
     return [...choices, null];
   };
-  const actionScore = (damage: (d: DamageComponent) => number, marks?: Record<string, number>) =>
-    output?.actions.reduce((score, action) => score + action.weight * action.parts.reduce((sum, alternatives) => {
-      let best = 0;
-      for (const d of alternatives) best = Math.max(best, damage(d) * (marks ? markCoverage(d.requiredMarks, marks) : 1));
-      return sum + best;
-    }, 0), 0) ?? 0;
-  // 两项各自用固定参考值归一；首轮无奇波装备搜索结束后锁定主控参考值。
-  let heroReference = 1;
-  const techniques = output ? petIds.map(id => techniqueScore(id, buildFor(mainIndex, id))).filter(n => n > 0).sort((a, b) => a - b) : [];
-  const petReference = techniques[Math.floor(techniques.length / 2)] ?? 1;
+  const legacy = axis ? undefined : legacyObjective(input, targetFor, petIds, buildFor, techniqueScore);
 
   // 一个求解任务内输出轴不变，按开场库存复用消费结果，不为每套装备分配完整账本。
   const resourcePlans = new Map<string, ReturnType<typeof prepareMain>>();
@@ -461,75 +450,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       };
     }
 
-    // 2. 综合基准：每个动作的每个「或」分支各一次伤害，取最大值后按权重汇总。
-    if (output) {
-      for (const action of output.actions) {
-        for (const alternatives of action.parts) {
-          for (const d of alternatives) {
-            requests.push({
-              component: d,
-              panel: stats.totals,
-              heroLevel: m.level,
-              target: targetFor(d.element),
-              mods,
-            });
-          }
-        }
-      }
-      return {
-        requests,
-        finish: (values) => {
-          let index = 0;
-          let weight = 0;
-          for (const action of output.actions) {
-            let actionSum = 0;
-            for (const alternatives of action.parts) {
-              let best = 0;
-              for (const d of alternatives) {
-                best = Math.max(best, values[index++] * markCoverage(d.requiredMarks, ctx.marks));
-              }
-              actionSum += best;
-            }
-            weight += action.weight * actionSum;
-          }
-          const heroScore = 80 * weight / heroReference;
-          const mainPet = t[mainIndex];
-          const petScore = mainPet.heroId && mainPet.pet ? 20 * techniqueScore(mainPet.pet, mainPet.petBuild) / petReference : 0;
-          return {
-            stats,
-            mods,
-            marks: ctx.marks,
-            coverage: 1,
-            missingMarks: {}, blockedRows: [],
-            heroScore,
-            petScore,
-            score: heroScore + petScore,
-          };
-        },
-      };
-    }
-
-    // 3. 单段对照
-    requests.push({
-      component,
-      panel: stats.totals,
-      heroLevel: m.level,
-      target: targetFor(component.element),
-      mods,
-    });
-    return {
-      requests,
-      finish: (values) => ({
-        stats,
-        mods,
-        marks: ctx.marks,
-        coverage: markCoverage(input.requiredMarks, ctx.marks),
-        missingMarks: {}, blockedRows: [],
-        heroScore: values[0],
-        petScore: 0,
-        score: values[0],
-      }),
-    };
+    if (!legacy) throw Error('输出轴缺少支援准备分支');
+    return legacy.prepare(m, stats, mods, ctx.marks);
   };
 
   /** 一批候选：CPU 准备 → 一次批量伤害求值 → 逐个收尾 */
@@ -694,10 +616,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       team[mainIndex] = { ...team[mainIndex], soul: bestSoul };
     }
 
-    if (output && pass === 0) {
-      const own = await evalOne(team);
-      heroReference = Math.max(1, actionScore(d => computeDamage(d, own.stats.totals, level, targetFor(d.element), own.stats.selfMods).expected));
-    }
+    if (pass === 0 && legacy?.calibrate) legacy.calibrate((await evalOne(team)).stats);
 
     // 2. 先在相同槽位条件下同时替换两人，再逐位尝试角色与灵子的联动。
     report(`第 ${pass + 1} 轮 · ${pairs.length} 种队友排列`);
@@ -754,7 +673,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     if (!axis) remember(team, await evalOne(team));
   }
 
-  const refine = input.refinePets ?? (output ? 8 : 0);
+  const refine = input.refinePets ?? legacy?.refine ?? 0;
   if (refine > 0) {
     report(`逐只检查主控奇波与装备（${petIds.length} 只）`);
     const petTrials = petIds.map(id => team.map((m, i) => i === mainIndex ? { ...m, pet: id, petBuild: buildFor(i, id) } : m));
