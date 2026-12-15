@@ -37,17 +37,16 @@ const scales: Record<string, SupportScale> = {
   '10800261': { attributes: ['8'], amount: healthScale(1500, 1000, 3000), upgrade: { grade: 6, extra: 3000 } },
 };
 
-export function scaleSupport(skillId: string, attributes: Record<string, number>, hero: HeroData, level: number, grade: number, stacks = 1) {
+export function scaleSupport(skillId: string, hero: HeroData, level: number, grade: number, stacks = 1): Record<string, number> {
   const rule = scales[skillId];
-  if (!rule || !rule.attributes.some(id => attributes[id])) return;
   const base = hero.base[Math.min(hero.base.length, Math.max(1, level)) - 1]?.['5'];
-  if (base == null) return;
+  if (!rule || base == null) throw Error(`支援技能缺少成长参数 ${skillId} Lv${level}`);
   const hp = hero.grades.reduce((n, g) => n + (g.grade <= grade ? g.attributes['5'] ?? 0 : 0), base);
   const amount = resolveAmount(rule.amount, { sourceBase: { '5': hp }, sourceTotal: {} });
-  if (amount === null) return;
+  if (amount === null) throw Error(`支援技能来源数值无效 ${skillId} Lv${level}`);
   const extra = rule.upgrade && grade >= rule.upgrade.grade ? rule.upgrade.extra : 0;
   // 育树之风先对每层的来源缩放封顶，再乘已拾取层数。
-  for (const id of rule.attributes) if (attributes[id]) attributes[id] = (amount + extra) * stacks;
+  return Object.fromEntries(rule.attributes.map(id => [id, (amount + extra) * stacks]));
 }
 
 // 101014153/154 的 A=4167、B=1000/2000、H=500/1500 与正文的 1%/240 和六定弦吻合。
@@ -84,19 +83,6 @@ export function gradedCasts(plan: PlannedCast[], grade: number): PlannedCast[] {
     const produces = Object.fromEntries(Object.entries(cast.produces).map(([el, total]) => [el, total / cast.times]));
     return [1, 2].map(charge => ({ ...cast, title: `${cast.title} · 第${charge}次`, charge, times: 1, produces }));
   });
-}
-
-/** 额外操作的实际增益由选中路线单独结算。不能从默认技能正文预付，条件消耗仅解锁本次技能。 */
-export function supportSkillText(id: string, text: string, paid: boolean, casts: readonly PlannedCast[], waitForHeal = true) {
-  if (['10100361', '10100761', '19900361', '19900861', '10800522'].includes(id)) return '';
-  if (id === '10800512' && !paid) return '';
-  // 已破架势不等于本次星决命中后的12秒内发生了新的破坏事件。
-  if (id === '11200113') text = text.split('星决技命中敌方后，如12秒内破坏敌方架势')[0];
-  if (id === '10800261' && (!waitForHeal || !casts.some(c => c.id === '10800222'))) return '';
-  if (id === '19900161' && !casts.some(c => c.id === '19900112')) return '';
-  if (id === '10800361' && !casts.some(c => c.id === '10800312')) return '';
-  if (id === '10800361' || id === '10800313') text = text.replace(/自身(?=[^。]*切换主控角色时可继承)/g, '主控角色');
-  return text.split(/[。；\n]/).filter(line => !line.includes('施放派生重击后') && (paid || !/消耗[^。；\n]{0,14}印记/.test(line))).join('。');
 }
 
 interface SupportBonus {

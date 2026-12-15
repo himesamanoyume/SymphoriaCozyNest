@@ -118,8 +118,7 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         break;
       }
       case '10700213': {
-        const attributes = { 53: 1600, 55: 1600 };
-        scaleSupport(id, attributes, hero, level, grade);
+        const attributes = scaleSupport(id, hero, level, grade);
         grant(['风', '木'].map(element => ({ ...spend, element })), { attributes }, 24);
         if (grade >= 6) grant([id, '10700222'].map(skill => ({ kind: 'heal', skill })),
           { attributes: { 53: 400, 55: 400 } }, 24, 6);
@@ -171,8 +170,7 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         break;
       case '10800201': grant({ kind: 'waterSpirit' }, { defenseReduction: pct(/降低敌方防御力([\d.]+)%/) }, 24); break;
       case '10800212': {
-        const attributes = { 7: 1000 };
-        scaleSupport(id, attributes, hero, level, grade);
+        const attributes = scaleSupport(id, hero, level, grade);
         grant({ ...cast, action: '星鸣技' }, { attributes }, grade >= 1 ? 20 : 10);
         if (grade >= 1) grant({ ...cast, action: '星鸣技' }, { attributes: { 8: 2000 } }, 24);
         break;

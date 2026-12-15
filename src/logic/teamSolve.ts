@@ -40,7 +40,8 @@ import { inheritedCombo } from '../combat/rules/maple';
 import { inheritedShield, shieldAmount, shieldBenefits } from '../combat/rules/katalu';
 import { directSupportChoice } from '../combat/rules/paymentWindow';
 import { isDerivedHeavy } from '../combat/rules/derivedHeavy';
-import { coffinBonus, scaleSupport, sharesPanel, supportGrades, gradedCasts, supportSkillText, thornReduction } from '../combat/rules/support';
+import { sharesPanel, supportGrades, gradedCasts, thornReduction } from '../combat/rules/support';
+import { preparedSkills } from '../combat/rules/preparedSkills';
 import { extendSupport, reserveForMain, supportPlans, type SupportPlan } from '../combat/optimizer/supportPlan';
 import { radianceWindows } from '../combat/optimizer/radiance';
 import { bondWindows, igniteWindows, rubyFollow, windowEffects, windowPlans } from '../combat/optimizer/supportWindows';
@@ -236,35 +237,20 @@ function supportSoulSource(member: number, item: SoulessenceData['items'][string
   return { member, id: item.skill!.id, label: `队友${member} · 灵子 ${item.name}`, level: star, text: soulSkillText(item, star) };
 }
 
-// 同一技能在不同队伍里可能被同名增益占用。缓存仅解析来源，是否能领取仍由当前队伍决定。
-function skillEffects(hs: TeamHeroSkills[string], levels: HeroSkillSelections[string] | undefined,
-  casts: ReturnType<typeof replayCasts>, layers: LayerInput, opts: BuffParseOptions, elements: () => Set<string>,
-  member: TeamMemberState, hero: HeroData | undefined, payments?: SupportPlan['payments'], waitForHeal?: boolean) {
+// 仅用于无输出轴的旧面板预览。实际施放、付款与交接不经过文本猜测。
+function previewSkillEffects(hs: TeamHeroSkills[string], levels: HeroSkillSelections[string] | undefined,
+  layers: LayerInput, opts: BuffParseOptions, elements: () => Set<string>, member: TeamMemberState, hero?: HeroData) {
   const named = new Set(hs.skills.filter(s => !/^被动技能\d+$/.test(s.title)).map(s => selectedSkillLevel(s, levels)?.description));
   return hs.skills.flatMap(s => {
-    const planned = !!payments;
-    if (planned && s.kind === '普攻') return [];
-    const skillLevel = selectedSkillLevel(s, levels);
-    const raw = planned && s.kind !== '天赋技' ? casts.find(c => c.id === s.id)?.text ?? '' : skillLevel?.description ?? '';
-    const paid = payments?.some(p => p.skill === s.id);
-    const desc = planned ? supportSkillText(s.id ?? '', raw, !!paid, casts, waitForHeal) : raw;
+    const skillLevel = selectedSkillLevel(s, levels), desc = skillLevel?.description ?? '';
     if (!desc || s.id === '10800262' || (/^被动技能\d+$/.test(s.title) && named.has(desc))) return [];
-    const pursuit = planned && desc.includes('「趁胜追击」');
-    const count = pursuit ? 1 : estimateLayers(desc, layers).layers;
-    const breakBonus = pursuit ? { damage: 0, nonOverload: 0 } : parseBreakBonus(desc, count);
-    // 阿比的命中易伤与每枚印记的趁胜追击是两条独立规则。
-    const independent = planned && s.id === '19900161' && member.grade >= 4 ? 20
-      : planned && s.id === '10800512' && paid ? (member.grade >= 6 ? 20 : 10) : undefined;
-    const vulnerability = independent ?? parseVulnerability(desc, count);
-    const shared = !pursuit && independent === undefined;
+    const count = estimateLayers(desc, layers).layers;
     const teamDesc = hero && TEAM_SCOPE.test(desc) ? filterTriggerableText(desc, elements()) : '';
     const attributes = teamDesc ? { ...parseBuffText(teamDesc, opts, layers).attributes } : {};
-    const stacks = teamDesc ? estimateLayers(teamDesc, layers).layers : 0;
-    if (s.id && hero && planned) scaleSupport(s.id, attributes, hero, member.level, member.grade, s.id === '10700261' ? stacks : 1);
     if (s.id === '11200212' && member.grade >= 1 && attributes['1001']) attributes['1001'] = 1600;
-    if (s.id === '11200213' && paid) attributes['127'] = member.grade >= 6 ? 3000 : 1500;
     if (s.id === '19900112' && member.grade >= 4 && attributes['29']) attributes['29'] = 1500;
-    return [{ s, skillLevel, desc, shared, breakBonus, vulnerability, teamDesc, attributes, stacks,
+    return [{ s, skillLevel, desc, breakBonus: parseBreakBonus(desc, count), vulnerability: parseVulnerability(desc, count),
+      teamDesc, attributes, stacks: teamDesc ? estimateLayers(teamDesc, layers).layers : 0,
       teamMods: teamDesc ? parseTeamMods(teamDesc, opts, layers) : {} }];
   });
 }
@@ -290,7 +276,7 @@ export function searchContextCache() {
     casts: new WeakMap<SupportPlan, ReturnType<typeof replayCasts>[]>(),
     baseCasts: new Map<string, ReturnType<typeof gradedCasts>>(),
     routes: new Map<string, { casts: ReturnType<typeof replayCasts>; layers: LayerInput }>(),
-    texts: new WeakMap<LayerInput, ReturnType<typeof skillEffects>>(),
+    transfers: new WeakMap<LayerInput, ReturnType<typeof preparedSkills>>(),
     carriers: new WeakMap<TeamMemberState, StatsResult>(),
     pets: new Map<string, { casts: ReturnType<typeof petTechniqueCasts>; layers: LayerInput; buffs: TeamBuff[] }>(),
   };
@@ -364,7 +350,7 @@ export function collectTeamContext(
     const steps = support.steps?.filter(s => s.member === i);
     // 个人技能仅读取自己的动作、实际到账与支付。施放前库存只参与装备重放，不从这里继承。
     const key = `${member.heroId}:${member.grade}`;
-    const routeKey = cache && `${key}:${member.level}:` + JSON.stringify(steps?.map(s => [s.skill, s.charge, s.chase,
+    const routeKey = cache && `${key}:${member.level}:${support.waitForHeal !== false}:` + JSON.stringify(steps?.map(s => [s.skill, s.charge, s.chase,
       s.extension, s.burst, s.ultimateMarks, s.copy, s.gained, s.later, s.seeds, s.paid, s.derived]));
     const known = routeKey && cache?.routes.get(routeKey);
     if (known) return known;
@@ -584,53 +570,31 @@ export function collectTeamContext(
         if (bonus.mods) mergeMods(bonus.mods, name, detail, { member: mi, sourceId: bonus.skill });
       }
     }
-    const planned = support && mi !== mainIndex;
-    let effects = cache?.texts.get(memberLayers);
-    if (!effects) {
-      // 主控的产出、易伤和破架势只依照轴事件。
-      effects = !hs || (mi === mainIndex && mainLayers.eventAxis) ? [] : skillEffects(hs, levels, plans[mi], memberLayers,
-        opts, () => damageElementsOf(m.heroId), m, supportHero, localPayments[mi], support?.waitForHeal);
-      if (planned) cache?.texts.set(memberLayers, effects);
-    }
-    for (const { s, skillLevel, desc, shared, breakBonus, vulnerability, teamDesc, attributes, stacks, teamMods } of effects) {
-      if (mi === mainIndex) mergeMarks(desc, `${tag} · ${hs.name} · ${s.title}`, skillLevel?.cooldownSeconds, undefined, skillLevel?.level, true);
-      if (planned && s.id === '10100313') {
-        // 星决明确授予两层灼灼，不能只读独立的 24%，也不能无引爆预付天赋。
-        bundles.push({ name: `${tag} · ${hs.name} · 灼灼`, sourceId: s.id, member: mi, stacks: 2,
-          attributes: { 1229: 1600 }, white: false, detail: '星决技获得2层灼灼，每层全队超限强度提高8%。' });
+    if (support && supportHero && hs) {
+      // 个人状态（如蓄电）不是被交接的属性。只读取获选分支的技能、付款、拾取与追击。
+      let effects = cache?.transfers.get(memberLayers);
+      if (!effects) {
+        effects = preparedSkills(supportHero, hs.skills, levels, m.level, m.grade, plans[mi], memberLayers,
+          localPayments[mi]!, support.waitForHeal);
+        cache?.transfers.set(memberLayers, effects);
       }
-      if (planned && s.id === '10101461' && supportHero) {
-        const stacks = Math.min(3, plans[mi].filter(c => c.id === '10101412' || c.id === '10101413').length);
-        mergeMods({ allElement: stacks * coffinBonus(supportHero, m.level, m.grade) }, `${tag} · ${hs.name} · ${s.title} · ${stacks}层`,
-          desc, { member: mi, sourceId: s.id, stacks });
-        continue;
+      for (const { sourceId, title, detail, stacks, attributes, mods } of effects) {
+        const name = `${tag} · ${hs.name} · ${title}`;
+        if (attributes) bundles.push({ name, sourceId, member: mi, stacks, attributes, white: false, detail });
+        if (mods) mergeMods(mods, stacks > 1 ? `${name} · ${stacks}层` : name, detail, { member: mi, sourceId, stacks });
       }
-      // 具名增益在配队里只生效一份：后来的同名来源不再计入属性/乘区（印记不受影响）。
-      const claim = claimBuff(desc);
-      // 敌方易伤是挂在目标身上的减益：谁施加都算，主控自己的技能也要计入。
-      if (claim && breakBonus.damage) {
-        mods.breakDamage = (mods.breakDamage ?? 0) + breakBonus.damage;
-        modEntries.push({ sourceId: s.id, member: mi, label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakDamage", value: breakBonus.damage, detail: desc });
+    } else if (hs && (mi === mainIndex ? !mainLayers.eventAxis : !support)) {
+      const effects = previewSkillEffects(hs, levels, memberLayers, opts, () => damageElementsOf(m.heroId), m, supportHero);
+      for (const { s, skillLevel, desc, breakBonus, vulnerability, teamDesc, attributes, stacks, teamMods } of effects) {
+        const name = `${tag} · ${hs.name} · ${s.title}`;
+        if (mi === mainIndex) mergeMarks(desc, name, skillLevel?.cooldownSeconds, undefined, skillLevel?.level, true);
+        if (!claimBuff(desc)) continue;
+        const origin = { sourceId: s.id, member: mi };
+        mergeMods({ breakDamage: breakBonus.damage, breakNonOverload: breakBonus.nonOverload, vulnerability }, name, desc, origin);
+        if (!teamDesc.trim()) continue;
+        if (Object.keys(attributes).length) bundles.push({ name, ...origin, stacks, attributes, white: false, detail: teamDesc });
+        mergeMods(teamMods, name, teamDesc, origin);
       }
-      if (claim && breakBonus.nonOverload) {
-        mods.breakNonOverload = (mods.breakNonOverload ?? 0) + breakBonus.nonOverload;
-        modEntries.push({ sourceId: s.id, member: mi, label: `${tag} · ${hs.name} · ${s.title}`, kind: "breakNonOverload", value: breakBonus.nonOverload, detail: desc });
-      }
-      if (vulnerability && (claim || !shared)) {
-        mods.vulnerability = (mods.vulnerability ?? 0) + vulnerability;
-        modEntries.push({ sourceId: s.id, member: mi, label: `${tag} · ${hs.name} · ${s.title}`, kind: "vulnerability", value: vulnerability, detail: desc });
-      }
-      if (!claim || !teamDesc.trim()) continue;
-      if (Object.keys(attributes).length) {
-        bundles.push({
-          name: `${tag} · ${hs.name} · ${s.title}`,
-          sourceId: s.id, member: mi, stacks,
-          attributes,
-          white: false,
-          detail: teamDesc,
-        });
-      }
-      mergeMods(teamMods, `${tag} · ${hs.name} · ${s.title}`, teamDesc, { sourceId: s.id, member: mi });
     }
 
     // 套装的全队文字效果也包括主控自己触发的；已有结构化属性不重复加。
