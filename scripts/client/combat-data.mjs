@@ -160,6 +160,17 @@ export function inspectBatch(batch) {
     }
   } catch (error) { errors.push(error.message); }
   const traits = new Map(), factors = new Set(builds.factors.map(f => f.id));
+  const shiny = new Set(builds.factors.filter(f => f.rarity === 6 && !f.unresolved).map(f => f.id));
+  const pools = new Set(Object.values(builds.pools).flat());
+  if (builds.shinySource) {
+    const source = JSON.parse(readFileSync(new URL('./shiny-pools.json', import.meta.url), 'utf8'));
+    check(source.wiki === builds.version && hash(source.source) === hash(builds.shinySource), '闪光因子来源或版本变化');
+    for (const id of new Set([...Object.keys(source.pets), ...Object.keys(builds.pets)])) {
+      const ids = builds.pets[id]?.shiny;
+      check(Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(k => pools.has(k) && shiny.has(k))
+        && JSON.stringify(ids) === JSON.stringify(source.pets[id]), `${id}: 闪光池与已核对的物种来源不一致`);
+    }
+  } else errors.push('缺少奇波闪光池来源');
   check(factors.size === builds.factors.length, 'pet-builds: 因子 ID 重复');
   for (const [start, pattern] of [[532086, /奇波特技进行治疗时，造成的治疗效果提高([\d.]+)%/],
     [532098, /每施放1次技能，自身造成的治疗效果提高([\d.]+)%，至多可叠加5层，持续10秒/]]) {

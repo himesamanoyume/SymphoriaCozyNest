@@ -83,6 +83,19 @@ it('掉落池与学习因子分开，同版本正文和客户端因子参数也�
   for (const hint of ['500001: 无效或重复掉落池', '500002: 无效或重复掉落池', '533817', '533824']) expect(issues).toContain(hint);
 });
 
+it('闪光池锁定到物种，禁止拿其他物种的闪光或全部六星兜底', () => {
+  const next = structuredClone(batch);
+  const profiles = next['pet-builds'].pets;
+  const ids = Object.values<{ shiny: string[] }>(profiles).flatMap(p => p.shiny);
+  expect(ids.length).toBeGreaterThan(1000);
+  expect(new Set(ids).size).toBe(10);
+  for (const id of ['500754', '500871', '500364', '500537']) expect(profiles[id].shiny).toEqual([]);
+  profiles['500209'].shiny.push('533821');
+  delete profiles['500185'].shiny;
+  const errors = inspectBatch(next).errors.join('\n');
+  for (const id of ['500209', '500185']) expect(errors).toContain(`${id}: 闪光池`);
+});
+
 it('奇波印记逐档校验能发现低等级丢行、重复、方向与数量错位', () => {
   const next = structuredClone(batch);
   const pets = next['pet-builds'].pets;

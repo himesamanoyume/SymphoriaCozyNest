@@ -37,7 +37,8 @@ export function teamSignatures() {
 export function validPetBuild(data: PetBuildData, pet: string, build: PetBuild) {
   const profile = data.pets[pet];
   if (!profile || !inRange(build.level, 1, profile.maxLevel ?? 100) || typeof build.shiny !== 'boolean'
-    || !build.potentials || !Array.isArray(build.learned) || (!build.shiny && build.shinyFactor)) return false;
+    || !build.potentials || !Array.isArray(build.learned) || (!build.shiny && build.shinyFactor)
+    || (build.shiny && !profile.shiny?.length)) return false;
   for (const [id, rank] of Object.entries(build.potentials)) {
     if (!profile.axes.some(a => a.id === id && a.potentials.some(([r]) => rank === r))) return false;
   }

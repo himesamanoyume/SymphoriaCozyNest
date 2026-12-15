@@ -29,7 +29,8 @@ it('只安排奇波特技；越战越勇计这一发，不计普通技能和合�
   expect(plan.map(c => c.title)).toEqual(['迅风刃']);
   expect(evaluatePetTechnique(builds, '500001', wolf, undefined, () => DEFAULT_TARGET).parts[0].component.hits).toBe(18);
   const bonuses = petTeamBuffs(wolf, { isPartner: true }, {
-    data: builds, profile, build: { level: 100, potentials: {}, innate: null, shiny: true, shinyFactor: '533820', learned: [] },
+    data: builds, profile: { ...profile, shiny: ['533820'] }, // 模拟开放越战越勇，正式物种池没有此档
+    build: { level: 100, potentials: {}, innate: null, shiny: true, shinyFactor: '533820', learned: [] },
   });
   expect(bonuses.find(b => b.title === '因子 · 越战越勇')?.attributes['8']).toBe(1000);
 });

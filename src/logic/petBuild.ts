@@ -26,6 +26,8 @@ export interface PetProfile {
   /** 源脉满级的固定加成（不乘潜能） */
   pulse?: Record<string, number>;
   innate: string[];
+  /** 物种的可推荐闪光池。无可核对来源时不把全部稀有度 6 因子当候选。 */
+  shiny: string[];
   suggested: string[];
   /** 掉落池 ID 不是学习因子 ID，不用于开放学习槽。 */
   drops: { rarity: number; mode: number; poolId: string; weight: number }[];
@@ -92,6 +94,14 @@ export function defaultPetBuild(profile: PetProfile): PetBuild {
 /** 潜能训练档位，不是服务器的奇波个体评分。 */
 export const AXIS_GRADE_LETTERS = ['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS'] as const;
 
+export function shinyFactors(data: PetBuildData, profile: PetProfile) {
+  const index = factorIndex(data);
+  return (profile.shiny ?? []).flatMap(id => {
+    const factor = index.get(id);
+    return factor?.rarity === 6 && !factor.unresolved ? [factor] : [];
+  });
+}
+
 const usableIds = new WeakMap<FactorDef[], Set<string>>();
 export function selectedFactors(data: PetBuildData, profile: PetProfile, build: PetBuild): FactorDef[] {
   const index = factorIndex(data);
@@ -103,7 +113,8 @@ export function selectedFactors(data: PetBuildData, profile: PetProfile, build: 
   }
   const candidateIds = [
     ...(build.innate && profile.innate.includes(build.innate) ? [build.innate] : []),
-    ...(build.shiny && build.shinyFactor && index.get(build.shinyFactor)?.rarity === 6 ? [build.shinyFactor] : []),
+    ...(build.shiny && build.shinyFactor && profile.shiny?.includes(build.shinyFactor)
+      && index.get(build.shinyFactor)?.rarity === 6 ? [build.shinyFactor] : []),
     // 闪光切换后第七格不可见。先限定槽位，再过滤空格和非法因子，不能让隐藏格向前补位。
     ...build.learned.slice(0, 7 - Number(build.shiny)).filter(id => usable.has(id)),
   ];

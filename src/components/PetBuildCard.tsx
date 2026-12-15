@@ -3,7 +3,7 @@ import FactorSelect from './FactorSelect';
 import PetHexagon from './PetHexagon';
 import {
   AXIS_GRADE_LETTERS, computePetPanel, defaultPetBuild, DEFAULT_POTENTIAL_RANK, factorFamily, factorIndex,
-  mutableFactors, selectedFactors,
+  mutableFactors, selectedFactors, shinyFactors,
   type FactorDef, type PetBuild, type PetBuildData,
 } from '../logic/petBuild';
 import { trainingAxes } from '../logic/petRecommend';
@@ -80,7 +80,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   const slots = (() => {
     if (!data || !profile || !current || !index) return [];
     const innate = profile.innate.flatMap((id) => index.has(id) ? [index.get(id)!] : []);
-    const shiny = data.factors.filter((f) => f.rarity === 6);
+    const shiny = shinyFactors(data, profile);
     const learned = mutableFactors(data, profile);
     const list: { key: string; title: string; factors: FactorDef[]; value: string }[] = [
       { key: "innate", title: "先天因子（只能选该物种自带的）", factors: innate, value: current.innate ?? "" },
@@ -148,10 +148,12 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
           type="button"
           className="pet-shiny-toggle"
           aria-pressed={current.shiny}
+          disabled={!current.shiny && !profile.shiny.length}
           onClick={() => onBuild({ ...current, shiny: !current.shiny, shinyFactor: current.shiny ? null : current.shinyFactor })}
         >
           闪光个体
         </button>
+        {!profile.shiny.length && <span className="muted">暂无可用闪光因子</span>}
         {profile.alternate && <span className="muted">有异色外观（与闪光独立）</span>}
       </div>
       <p className="pet-note"><b>优先培养：</b>{priorities.map((id) => data.axes.find((a) => a.id === id)?.name).join(" → ") || "未收录"}</p>

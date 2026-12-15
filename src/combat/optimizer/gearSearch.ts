@@ -90,7 +90,7 @@ export function factorVariants(data: PetBuildData, pet: string, build: PetBuild)
   for (const factor of data.factors) {
     if (factor.unresolved || factor.rarity < 3) continue;
     const shiny = factor.rarity === 6;
-    if (shiny ? !build.shiny : !profile.innate.includes(factor.id)) continue;
+    if (shiny ? !build.shiny || !profile.shiny?.includes(factor.id) : !profile.innate.includes(factor.id)) continue;
     const old = shiny ? build.shinyFactor : build.innate;
     if (old === factor.id || current.some(f => f.id !== old && factorFamily(f) === factorFamily(factor))) continue;
     variants.push(shiny ? { ...build, shinyFactor: factor.id } : { ...build, innate: factor.id });

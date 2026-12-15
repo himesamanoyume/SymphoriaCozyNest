@@ -1,6 +1,6 @@
 import { CATEGORY_ATTR, ELEMENT_ATTR } from './damage';
 import { petExtraEffects, petSkillEffects } from './petEffects';
-import { computePetPanel, defaultPetBuild, factorFamily, factorIndex, mutableFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
+import { computePetPanel, defaultPetBuild, factorFamily, factorIndex, mutableFactors, shinyFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { petTeamBuffs, type BuffParseOptions, type PetSkillData } from './team';
 import type { DamageComponent } from './skills';
 import type { OutputAction } from './outputObjective';
@@ -72,7 +72,7 @@ export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: 
   const families = new Set(innate ? [factorFamily(innate)] : []);
 
   // 闪光个体按毕业口径默认带上；没有专属因子时退回非闪光。
-  const shiny = pick(data.factors.filter((f) => !f.unresolved && f.rarity === 6 && !families.has(factorFamily(f))));
+  const shiny = pick(shinyFactors(data, profile).filter(f => !families.has(factorFamily(f))));
   build.shinyFactor = shiny?.id ?? null;
   build.shiny = Boolean(shiny);
   if (shiny) families.add(factorFamily(shiny));

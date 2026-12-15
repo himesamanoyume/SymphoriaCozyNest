@@ -20,9 +20,12 @@ it('队友的友方奇波因子可作用于轴首特技，同一不可叠加来�
   const member = { heroId: '107001', grade: 0, level: 100, equipment: [], pet: '500766' };
   const ally = { ...member, heroId: '107002', petBuild: { ...defaultPetBuild(builds.pets['500766']), shiny: true, shinyFactor: '533805' },
     soul: { id: '10197', level: 100, star: 5 } };
-  const bonus = openingBonuses([member, ally, ally], 0, builds, souls);
+  expect(openingBonuses([member, ally], 0, builds, souls).attributes).toEqual({});
+  // 仅在模拟允许该因子的目录中检查预留规则；当前正式物种池无影响力。
+  const simulated = { ...builds, pets: { ...builds.pets, '500766': { ...builds.pets['500766'], shiny: ['533805'] } } };
+  const bonus = openingBonuses([member, ally, ally], 0, simulated, souls);
   expect(bonus.attributes['21']).toBe(2000);
-  const both = openingBonuses([{ ...member, soul: ally.soul }, ally], 0, builds, souls);
+  const both = openingBonuses([{ ...member, soul: ally.soul }, ally], 0, simulated, souls);
   expect(both.attributes['21']).toBe(4800);
   const damage = (opening: typeof both) => evaluatePetTechnique(builds, member.pet, pets[member.pet], undefined, () => DEFAULT_TARGET, opening).total;
   expect(damage(both)).toBeGreaterThan(damage(bonus));

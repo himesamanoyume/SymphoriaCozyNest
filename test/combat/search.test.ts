@@ -18,9 +18,10 @@ it('联合交换易伤因子时排除纯辅助，同时释放主控闪光槽', (
   const builds: PetBuildData = read('pet-builds');
   const team = ['500209', '500751', '500260'].map((pet, i) => ({ heroId: ['107001','107002','111001'][i], pet,
     grade: 0, level: 100, equipment: [], petBuild: { ...defaultPetBuild(builds.pets[pet]), shiny: true,
-      shinyFactor: ['533817', '533825', '533805'][i] } }));
+      shinyFactor: ['533817', '533825', '533809'][i] } }));
   const trials = contactTransfers(builds, read('pet-skills'), team);
-  expect(trials.some(t => t[0].petBuild?.shinyFactor === '533820')).toBe(true);
+  expect(trials.some(t => t[0].petBuild?.shinyFactor === '533825')).toBe(true);
+  expect(trials.every(t => t.every(m => builds.pets[m.pet!].shiny.includes(m.petBuild!.shinyFactor!)))).toBe(true);
   expect(trials.every(t => t[1] === team[1] && t[2].petBuild?.shinyFactor === '533817')).toBe(true);
   expect(team[0].petBuild.shinyFactor).toBe('533817');
 });

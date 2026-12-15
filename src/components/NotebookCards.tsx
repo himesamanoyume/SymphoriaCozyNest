@@ -7,7 +7,7 @@ import eggs from '../data/pity-eggs.json';
 import { petImage, talents, TALENT_BY_ID } from '../logic';
 import { soulProfessionMatches } from '../logic/soulessence';
 import { PROFESSION_NAMES, SLOT_NAMES } from '../logic/loadout';
-import { factorFamily, factorIndex, mutableFactors, type FactorDef } from '../logic/petBuild';
+import { factorFamily, factorIndex, mutableFactors, shinyFactors, type FactorDef } from '../logic/petBuild';
 import {
   blankHeroGoal,
   blankPetGoal,
@@ -92,7 +92,7 @@ export function PetNote({ note, data, dragHandle }: { note: Extract<Note, { kind
   const index = factorIndex(cultivation);
   const learned = profile ? mutableFactors(cultivation, profile) : [];
   const innate = profile?.innate.flatMap(id => index.get(id) ?? []) ?? [];
-  const special = cultivation.factors.filter(f => f.rarity === 6);
+  const special = profile ? shinyFactors(cultivation, profile) : [];
   const poolFor = (goal: PetGoal, i: number): FactorDef[] => i === 0 ? innate : i === 1 && goal.shiny === 'yes' ? special : learned;
   const patch = (phase: typeof phases[number], next: Partial<PetGoal>) => changeNote({ ...note, [phase]: { ...note[phase], ...next } });
   const { gaps: changes, hasTarget } = petGoalGaps(note, data);
@@ -104,7 +104,7 @@ export function PetNote({ note, data, dragHandle }: { note: Extract<Note, { kind
     {note.petId && <>
       <Compare title="个体">
         <CompareRow label="等级" current={<Numeric label="当前奇波等级" min={1} max={profile?.maxLevel ?? 100} value={note.current.level} onChange={level => patch('current', { level })} />} target={<Numeric label="目标奇波等级" min={1} max={profile?.maxLevel ?? 100} value={note.target.level} onChange={level => patch('target', { level })} />} />
-        <CompareRow label="闪光" {...Object.fromEntries(phases.map(phase => [phase, <Combobox key={phase} ariaLabel={`${phaseLabel[phase]}闪光状态`} value={note[phase].shiny} placeholder="未选择" emptyLabel="未选择" options={[{ value: 'yes', label: '闪光' }, { value: 'no', label: '非闪光' }]} onChange={v => {
+        <CompareRow label="闪光" {...Object.fromEntries(phases.map(phase => [phase, <Combobox key={phase} ariaLabel={`${phaseLabel[phase]}闪光状态`} value={note[phase].shiny} placeholder="未选择" emptyLabel="未选择" options={[...(special.length || note[phase].shiny === 'yes' ? [{ value: 'yes', label: '闪光' }] : []), { value: 'no', label: '非闪光' }]} onChange={v => {
           const shiny = v === 'yes' || v === 'no' ? v : '';
           const factors = [...note[phase].factors];
           if ((shiny === 'yes') !== (note[phase].shiny === 'yes')) {
@@ -134,7 +134,10 @@ export function PetNote({ note, data, dragHandle }: { note: Extract<Note, { kind
         <Compare title="因子槽">{Array.from({ length: 8 }, (_, i) => {
         const control = (phase: typeof phases[number]) => {
           const goal = note[phase];
-          return <FactorSelect value={goal.factors[i]} factors={poolFor(goal, i)} placeholder={i === 0 ? '先天' : i === 1 && goal.shiny === 'yes' ? '闪光' : '后天'} title={`${phaseLabel[phase]}因子 ${i + 1}`}
+          const value = goal.factors[i], choices = poolFor(goal, i);
+          const placeholder = value && !choices.some(f => f.id === value) ? `${index.get(value)?.name ?? value}（待核）`
+            : i === 0 ? '先天' : i === 1 && goal.shiny === 'yes' ? '闪光' : '后天';
+          return <FactorSelect value={value} factors={choices} placeholder={placeholder} title={`${phaseLabel[phase]}因子 ${i + 1}`}
             canSelect={f => !goal.factors.some((id, j) => {
               if (i === j) return false;
               const other = index.get(id);

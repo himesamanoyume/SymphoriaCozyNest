@@ -34,10 +34,15 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
   const builds = batch['pet-builds'] as PetBuildData;
   const profiles = Object.values(builds.pets);
   const innate = new Set(profiles.flatMap(p => p.innate));
+  const shiny = new Set(profiles.flatMap(p => p.shiny));
   const learned = new Set(profiles.flatMap(p => mutableFactors(builds, p).map(f => f.id)));
   function classify(key: string, clause: string): Evidence {
     const [kind, id, level] = key.split(':');
     const { owners, fields } = sources.get(key)!;
+    if (kind === 'factor' && fields[4] === 6 && !shiny.has(id)) {
+      const conflict = ['533801', '533814', '533819'].includes(id) ? '，正文与静态值另有冲突' : '';
+      return record('明确不适用', `当前无物种闪光池可选${conflict}，不计入配装`, ['selectedFactors', 'specialDna']);
+    }
     if (!clause) return record('明确不适用', '空白占位');
     if (kind === 'skill' && clause === '切换主控角色时不打断该技能施放') {
       return record('明确不适用', '当前单主控轴没有中途切换操作；队友按准备期完整动作交接，不凭该句增加施放次数');
@@ -398,6 +403,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['532086', '532087', '532088'].includes(id)) return record('推导', '只作用于奇波特技的治疗，不提高护盾或主控伤害', ['petRecovery']);
       if (techniqueFactorIds.has(id)) return record('操作假设', '按轴首特技、此前到账及有效命中数估算，不放大永久六维', ['techniqueFactor']);
       if (id === '536027') return record('操作假设', '仅按直接命中数列示特技结束时的架势破坏效率，最多5层，不作伤害增幅', ['staggerStacks', 'hero-damage-local:536027:1:536027002']);
+      // 以下条款仅在后续批次开放对应物种池后才进入待核；现有配置不开放冲突因子。
       if (id === '533804') return record('待确认', '对首领的架势破坏效率正文52%，无名等级参数5未能确认对应；不作为对首领增伤');
       if (id === '533801') return record('待确认', '正文40%与静态21.1%冲突，明确奇波满生命时按正文估算');
       if (id === '533819') return record('待确认', '暴击率正文17%与静态24%冲突，暂按属性表24%');

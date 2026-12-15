@@ -19,7 +19,12 @@ export interface NotebookData {
  */
 export function petGoalGaps(note: Extract<Note, { kind: "pet" }>, { cultivation, pets }: NotebookData) {
   const index = factorIndex(cultivation);
+  const profile = cultivation.pets[note.petId];
   const rows = [
+    ...[note.current, note.target].flatMap((goal, i) => {
+      const id = goal.shiny === 'yes' && goal.factors[1];
+      return id && profile && !profile.shiny?.includes(id) ? [`${i ? '目标' : '当前'}闪光因子 ${index.get(id)?.name ?? id} 不在该物种池，请核对`] : [];
+    }),
     numericGap("等级", note.current.level, note.target.level),
     ...(note.target.shiny && note.target.shiny !== note.current.shiny
       ? [note.target.shiny === "yes" ? "需要闪光个体" : "需确认非闪光"]

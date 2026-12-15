@@ -1,5 +1,5 @@
 import type { TeamMemberState } from '../contracts';
-import type { PetBuildData } from '../../logic/petBuild';
+import { selectedFactors, type PetBuildData } from '../../logic/petBuild';
 import type { SoulessenceData } from '../../logic/soulessence';
 import { valuesFor } from './values';
 import type { PetPayment } from './petPayment';
@@ -68,7 +68,8 @@ export function openingBonuses(team: readonly TeamMemberState[], mainIndex: numb
   for (const member of team) {
     if (!member.heroId || !member.pet || !data?.pets[member.pet]) continue;
     const shiny = member.petBuild?.shiny && member.petBuild.shinyFactor;
-    if (!shiny || seen.has(shiny)) continue;
+    if (!shiny || !partyFactors[shiny] || seen.has(shiny)
+      || !selectedFactors(data, data.pets[member.pet], member.petBuild!).some(f => f.id === shiny)) continue;
     seen.add(shiny);
     if (partyFactors[shiny]) add(partyFactors[shiny]);
     if (shiny === '533807') allElement += 12;

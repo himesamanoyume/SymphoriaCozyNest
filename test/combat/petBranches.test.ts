@@ -50,7 +50,8 @@ it('角斗重锤先按永久面板缩放，再加首领与破架势条件，不�
   const both = run(id, { enemyCategory: 'Boss', broken: true }).parts[0].outcomes[0].result;
   expect(both.breakdown.base - normal.breakdown.base).toBeCloseTo(base.base['1'] * 0.25 * normal.component.ratio / 100, 5);
   expect(run(id, { enemyCategory: '精英' }, '533811').total).toBe(run(id).total);
-  expect(run(id, { enemyCategory: 'Boss' }, '533811').total).toBeGreaterThan(run(id, { enemyCategory: 'Boss' }).total);
+  // 遇强则强不在当前角斗蜥闪光池，即便目标是首领也不能生效。
+  expect(run(id, { enemyCategory: 'Boss' }, '533811').total).toBe(run(id, { enemyCategory: 'Boss' }).total);
 });
 
 it('辉瞳看目标属性而非克制；獠牙看实际破架势，冰牙暴击先于首击', () => {

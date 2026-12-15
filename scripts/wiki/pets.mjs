@@ -8,6 +8,7 @@ import {
 } from './common.mjs';
 
 import { dropPools } from './pet-drops.mjs';
+import { applyShinyPools } from '../client/shiny-pools.mjs';
 import { pulseBonuses } from './pet-pulse.mjs';
 import { collectPetTracks, writePetTracks } from './pet-tracks.mjs';
 
@@ -107,6 +108,7 @@ const builds = {
   pets: Object.fromEntries(roster),
 };
 
+applyShinyPools(builds, JSON.parse(await readFile(new URL('../client/shiny-pools.json', import.meta.url), 'utf8')));
 writePetTracks(tracks, version.resourceVersion);
 await writeJson(path.join(DATA_DIR, 'pet-skills.json'), skillsById);
 await writeJson(path.join(DATA_DIR, 'pet-builds.json'), builds);

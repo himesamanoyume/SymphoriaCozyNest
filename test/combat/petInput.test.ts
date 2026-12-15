@@ -19,6 +19,11 @@ function member(heroId: string, pet: string, shinyFactor: string | null = null) 
     petBuild: { ...defaultPetBuild(builds.pets[pet]), shiny: !!shinyFactor, shinyFactor } };
 }
 const run = (petFacts: AxisShare['petFacts']) => teamReplay({ ...base, preparation: { petFacts } });
+// 两种历史因子不在当前来源池；单独构造允许它们的目录，避免把规则测试当成正式推荐资格。
+function simulatedFactor(id: string) {
+  const petBuildData = { ...builds, pets: Object.fromEntries(Object.entries(builds.pets).map(([pet, p]) => [pet, { ...p, shiny: [id] }])) };
+  return (petFacts: AxisShare['petFacts']) => teamReplay({ ...base, petBuildData, preparation: { petFacts } });
+}
 
 it('输出轴条件按奇波物种保留，不接收跨界、隐式转换、无效分支和原型字段', () => {
   const share = (petFacts: unknown) => parseAxisShare({ ...corrected, petFacts });
@@ -31,6 +36,7 @@ it('输出轴条件按奇波物种保留，不接收跨界、隐式转换、无�
 });
 
 it('星光命中与捣蛋鬼在主控特技、队友减益和行时钟使用同一前置，选中因子才生效', () => {
+  const run = simulatedFactor('533802');
   const team = [member(corrected.heroId, '500209'), member('102001', '500753', '533802')];
   const first = run({ '500753': { elapsed: 20, randomDebuff: 'defense' } })(team);
   expect(first.petReports[1]?.hits).toBe(13);
@@ -91,6 +97,7 @@ it('彩虹之雨到期后涟漪接替受疗，后台水属性角色也按治疗�
 });
 
 it('受击反应按同一次奇波受击独立抽样，满层冰冻、全队免疫与第六感各自结算', () => {
+  const run = simulatedFactor('533807');
   const team = [member(corrected.heroId, '500083'), member('102001', '500871', '533807'), member('111001', '500364', '533807')];
   const before = run(undefined)(team), after = run({ '500083': { incomingHits: 2 } })(team);
   const burn = after.technique.parts.find(p => p.component.name === '燃火外壳 · 燃烧')!;

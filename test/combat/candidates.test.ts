@@ -99,6 +99,10 @@ it('已有培养与外部推荐只接受合法因子和潜能，保留编辑器�
   const builds = read('pet-builds'), pet = '500209';
   const build = { ...defaultPetBuild(builds.pets[pet]), learned: ['', '533012', ''] };
   expect(validPetBuild(builds, pet, build)).toBe(true);
+  expect(validPetBuild(builds, pet, { ...build, shiny: true, shinyFactor: '533817' })).toBe(true);
+  expect(validPetBuild(builds, pet, { ...build, shiny: true, shinyFactor: '533821' })).toBe(false);
+  expect(validPetBuild(builds, '500185', { ...build, shiny: true, shinyFactor: '533821' })).toBe(true);
+  expect(validPetBuild(builds, '500185', { ...build, shiny: true, shinyFactor: '533817' })).toBe(false);
   for (const invalid of [{ ...build, learned: ['533012', '533012'] }, { ...build, shinyFactor: '533820' },
     { ...build, shiny: true, learned: ['', '', '', '', '', '', '533012'] },
     { ...build, innate: '533012' }, { ...build, potentials: { 1: 10 } }, { ...build, level: 101 }]) {

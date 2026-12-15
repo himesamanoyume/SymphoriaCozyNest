@@ -14,7 +14,9 @@ import { corrected } from './fixtures/symphoria';
 const pets: PetSkillsMap = read('pet-skills'), builds: PetBuildData = read('pet-builds');
 const factor = (id: string) => factorIndex(builds).get(id)!;
 const pet = (id: string) => petTechniques(pets[id])[0];
-const evaluate = (hpPercent?: number) => evaluatePetTechnique(builds, '500040', pets['500040'],
+// 仅用扩展目录检验当前无合法槽位的冒险家条件，不放开正式闪光池。
+const simulated = { ...builds, pets: { ...builds.pets, '500040': { ...builds.pets['500040'], shiny: ['533801'] } } };
+const evaluate = (hpPercent?: number) => evaluatePetTechnique(simulated, '500040', pets['500040'],
   { ...defaultPetBuild(builds.pets['500040']), innate: '536028', shiny: true, shinyFactor: '533801' },
   () => DEFAULT_TARGET, { attributes: {}, allElement: 0, facts: { hpPercent } });
 

@@ -94,7 +94,7 @@ export function probePets(builds: PetBuildData, pets: PetSkillsMap) {
   for (const f of builds.factors) {
     const source = `factor:${f.id}`;
     const innate = catalog.filter(([, p]) => p.innate.includes(f.id));
-    const owners = innate.length ? innate : f.rarity === 6 || legal.has(f.id) ? candidates : [];
+    const owners = innate.length ? innate : f.rarity === 6 ? candidates.filter(([, p]) => p.shiny.includes(f.id)) : legal.has(f.id) ? candidates : [];
     if (!owners.length) { results.push({ source, owner: '', paths: ['无合法槽位'] }); continue; }
     let observed = false;
     for (const [id, profile] of owners) {
