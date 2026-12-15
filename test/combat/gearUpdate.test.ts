@@ -55,7 +55,8 @@ it('隔离演练新增五档灵子：来源锁识别、缺规则拦截、只填�
     const prepared = prepareSupportGear({ opening: {}, payments: [], steps: [step, step] },
       [[], [{ id: step.skill, kind: '星鸣技', title: '模拟', times: 1, text: '', produces: {} }]], [[], [gear]], compile);
     const result = compileTimeline(main, compile([]), {}, prepared);
-    expect(result.rows.map(parts => parts[0].state.bonuses[0]?.attributes['127'] ?? 0)).toEqual([0, 300 * level, 0]);
+    expect(main.rows.map(r => r.derived)).toEqual([undefined, undefined, '露米响应', undefined]);
+    expect(result.rows.map(parts => parts[0].state.bonuses[0]?.attributes['127'] ?? 0)).toEqual([0, 300 * level, 0, 0]);
   }
   expect(supportGearIds.has(id)).toBe(false);
   levels.reverse();

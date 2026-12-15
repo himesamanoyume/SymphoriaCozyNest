@@ -204,7 +204,7 @@ test('反击后沿用原下拉选接完整普攻，保存实际段和支援条�
   await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
   await page.locator('.cbx-panel .cbx-option').filter({ hasText: '极限反击后接普攻第二段' }).click();
   await expect(page.locator('.axis-seg')).toHaveCount(3);
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('symphoria.axis.v1')!));
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('symphoria.axis.v1')!).value);
   expect(stored.segments.map((s: { componentKey: string }) => s.componentKey)).toEqual(['11200121:seg:4', '11200101:seg:1', '11200101:seg:2']);
   expect(stored.supportFacts).toEqual(supportFacts);
 });
