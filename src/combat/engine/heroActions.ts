@@ -14,6 +14,8 @@ export interface ActionSignal {
   afterHit?: number;
 }
 export interface HeroAction {
+  /** 原始行对应的时刻，派生段不重复累加间隔。 */
+  time?: number;
   row: AxisEntry;
   parent: number;
   derived?: '绽放' | '光隙透影' | '焰火引爆' | '喵喵连击' | '继承连击' | '连击爆炸' | '满蓄力超限' | '投枪连击' | '闪电球' | '木棺冲击' | '火印记灼烧' | '光印记真伤';
@@ -32,13 +34,13 @@ export interface FormRule {
   after?(action: HeroAction, receipt: ResourceChange): void;
 }
 
-const expanders: Record<string, (entries: AxisEntry[], grade: number) => HeroAction[]> = {
+const expanders: Record<string, (entries: AxisEntry[], grade: number, clock?: readonly number[]) => HeroAction[]> = {
   '107001': symphoriaActions, '101003': fireworkActions, '199008': mapleActions, '108003': electricActions, '101014': coffinActions,
 };
 
 /** 派生伤害、形态与支付分离。每次重放新建状态，不能在角色配置或组件上保留跨候选库存。 */
-export function expandHeroActions(entries: AxisEntry[], hero: string, grade: number, lastMark?: string) {
-  const actions = expanders[hero]?.(entries, grade) ?? entries.map<HeroAction>((row, parent) => ({ row, parent }));
+export function expandHeroActions(entries: AxisEntry[], hero: string, grade: number, lastMark?: string, clock?: readonly number[]) {
+  const actions = expanders[hero]?.(entries, grade, clock) ?? entries.map<HeroAction>((row, parent) => ({ row, parent }));
   if (hero === '199003') {
     const expanded: HeroAction[] = [];
     for (const action of actions) {

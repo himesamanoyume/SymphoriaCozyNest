@@ -7,8 +7,8 @@ import type { HeroAction } from '../engine/heroActions';
 export const SYMPHORIA = '107001';
 
 /** v1 轴保留玩家手填行为，仅推导正文明确规定的联动。每次模拟使用自己的资源状态。 */
-export function symphoriaActions(entries: AxisEntry[], grade: number): HeroAction[] {
-  let whispers = 0, wind = false, bloom = 0;
+export function symphoriaActions(entries: AxisEntry[], grade: number, clock?: readonly number[]): HeroAction[] {
+  let whispers = 0, wind = false, bloom = 0, windEnd = 0;
   let manualBloom = -1, payable = false;
   // v1 未单独标记施放 ID，沿用事件时间线的边界；每次星鸣按首次本体命中产一次风。
   const casts = grade >= 1 ? castSequence(entries.map(e => e.component)) : undefined;
@@ -19,6 +19,12 @@ export function symphoriaActions(entries: AxisEntry[], grade: number): HeroActio
   const result: HeroAction[] = [];
   for (const [parent, original] of entries.entries()) {
     const d = original.component;
+    const now = clock?.[parent] ?? 0;
+    if (wind && now >= windEnd) {
+      wind = payable = false;
+      whispers = bloom = 0;
+      manualBloom = -1;
+    }
     if (d.reference) { result.push({ row: original, parent }); continue; }
     const id = d.nativeElementId;
     if (id === 107001285 || d.key === '10700101:4') {
@@ -41,7 +47,7 @@ export function symphoriaActions(entries: AxisEntry[], grade: number): HeroActio
     const hadWind = wind;
     if (!wind && arrow) {
       whispers += d.hits;
-      if (whispers >= 10) { wind = true; gain++; }
+      if (whispers >= 10) { wind = true; windEnd = now + 15; gain++; }
     }
     if (echoHit && casts && !markedEchoes.has(casts[parent].cast)) {
       markedEchoes.add(casts[parent].cast);

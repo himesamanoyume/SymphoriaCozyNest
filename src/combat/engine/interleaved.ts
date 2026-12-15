@@ -13,7 +13,7 @@ export function interleavedPair(rows: Rows, casts: Casts, index: number) {
   const first = rows[index];
   const next = index + (rows[index + 1]?.derived === '继承连击' ? 2 : 1);
   const second = rows[next];
-  if (!second || casts[index].cast !== casts[next].cast || second.parent !== first.parent + 1) return;
+  if (!second || first.time !== second.time || casts[index].cast !== casts[next].cast || second.parent !== first.parent + 1) return;
   const a = first.component, b = second.component;
   if (!a.hitFrames || !b.hitFrames || a.hitFrames[0] >= b.hitFrames[0] || a.hitFrames[a.hitFrames.length - 1] <= b.hitFrames[0]
     || a.block !== b.block || a.nativeSkillId !== b.nativeSkillId || a.nativeElementId === b.nativeElementId

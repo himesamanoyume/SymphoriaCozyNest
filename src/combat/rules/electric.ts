@@ -35,11 +35,13 @@ export function compileElectric(skill: ParsedSkill) {
 }
 
 /** 蓄电仅供一次满蓄力。两支追加箭矢未见独立倍率，不复制满蓄力本体；按全中计追猎、回能和闪电球。 */
-export function electricActions(entries: AxisEntry[]): HeroAction[] {
+export function electricActions(entries: AxisEntry[], _grade = 0, clock?: readonly number[]): HeroAction[] {
   const actions: HeroAction[] = [];
   const casts = castSequence(entries.map(r => r.component));
-  let charged = false;
+  let expires = -1;
   for (let parent = 0; parent < entries.length; parent++) {
+    const now = clock?.[parent] ?? 0;
+    const charged = now < expires;
     const row = entries[parent], d = row.component, kind = actionOf(d);
     const action: HeroAction = { row, parent };
     actions.push(action);
@@ -48,7 +50,7 @@ export function electricActions(entries: AxisEntry[]): HeroAction[] {
       continue;
     }
     if (casts[parent].start && (kind === '星鸣技' || kind === '星决技')) {
-      charged = true;
+      expires = now + 24;
       action.note = '获得蓄电，按24秒内未到期估算，下次满蓄力消耗。';
     }
     const ball = d.discharge;
@@ -61,7 +63,7 @@ export function electricActions(entries: AxisEntry[]): HeroAction[] {
         action.note = '消耗蓄电，按本体与2支额外箭矢全中估算，计3层追猎与3个闪电球；额外箭矢本身的直伤未确认。';
         if (!row.produce['雷']) action.row = { ...row, produce: { ...row.produce, 雷: 1 } };
       }
-      charged = false;
+      expires = -1;
     }
     for (let n = 0; n < count; n++) {
       const next = entries[parent + 1];

@@ -3,13 +3,25 @@ import { carryPhase } from '../engine/casts';
 import { supportHealCount } from '../formulas/healing';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { heavyContacts } from './preparation';
-import { compileAxisEffects, type AxisSource, type Bonus } from './axisEffects';
+import { compileAxisEffects, type AxisSource, type Bonus, type EffectProgram } from './axisEffects';
 import type { PlannedCast } from '../../logic/team';
 import { partyTimedIds } from './gear';
 
 // 常规效果的支援资格从条款生成；仅特殊状态机和全队盾单列。
 export const supportGearIds = new Set([...partyTimedIds, '19998209', '19998211', '1900190', '1900780', '1901090']);
-export interface ActiveBonus { effect: Bonus; count: number }
+export interface ActiveBonus { effect: Bonus; count: number; seconds?: number }
+const durationCache = new WeakMap<EffectProgram, Map<string, number>>();
+function durationOf(program: EffectProgram, status: string) {
+  let durations = durationCache.get(program);
+  if (!durations) {
+    durations = new Map();
+    for (const trigger of program.triggers) for (const action of trigger.actions) {
+      if ('grant' in action && action.grant.seconds !== undefined) durations.set(action.grant.id, action.grant.seconds);
+    }
+    durationCache.set(program, durations);
+  }
+  return durations.get(status);
+}
 export interface PartyShield {
   source: number;
   level: number;
@@ -132,7 +144,8 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     for (const effect of program.bonuses) {
       const count = battle.stacks(effect.status);
       if (!count || !effect.recipient || (effect.blockedBy && battle.stacks(effect.blockedBy))) continue;
-      active.push({ effect, count });
+      // 无准备阶段时钟时以交接为计时起点，保留同一状态的规则时长。
+      active.push({ effect, count, seconds: durationOf(program, effect.status) });
     }
   }
   const key = JSON.stringify([active.map(({ effect, count }) => [effect.status, effect.source.level, effect.source.label, count]),

@@ -279,7 +279,7 @@ export default function Builds() {
     }) : []),
     [data, team, soulData, skillsMap]
   );
-  const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce]));
+  const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce, e.delayMs]));
   const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level]);
   const solveVersion = useRef(0);
   function invalidateSolve() {
@@ -985,7 +985,8 @@ export default function Builds() {
             </div>
             <p className="muted stat-note">
               数值是<b>最终面板</b>：{axisEntries.length ? '面板和单段预览取轴末状态，各行伤害使用该行实际状态。' : '未配置输出轴时展示队友常规准备后的入场状态，保留可选印记，不预付主控技能。'}
-              {!!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}
+              {axisResult.rows[0]?.time !== undefined ? '按导入的行前间隔推进主控状态，未填间隔按零处理。准备期装备从交接开始计时，队友技能与奇波增益仍按未过期估算。'
+                : !!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}
               {!!ctx.preparedGear?.active.length && '同一套装或灵子的同一效果暂取已触发的最高值。'}
               {axisResult.uncertain.includes('1901100:time') && '点滴积累缺少经过秒数，未计入叠层。'}
               {axisResult.uncertain.includes('11200213:healTime') && '艾妮丝星决按完整周期列出治疗，轴内无法确定首次治疗时点，不预付其增益。'}
@@ -1059,7 +1060,7 @@ export default function Builds() {
               {healing.length > 0 && <p className="muted"><Term tip={healing.map(h => {
                 const timing = h.row ? `编辑轴第 ${h.row} 行` : '准备期或轴首';
                 const targets = h.recipients.map(r => `${heroName(team[r.member].heroId)} ${r.unit}${r.receivedBp ? `（受疗 +${r.receivedBp / 100}%）` : ''}`).join('、');
-                const period = h.ticks ? `（完整周期 ${h.ticks} 次，准备期只按首跳）` : '';
+                const period = h.ticks ? `（完整周期 ${h.ticks} 次，${h.row ? '按已到达的治疗时点' : '准备期只按首跳'}）` : '';
                 return `${timing} · ${heroName(team[h.source].heroId)} · ${h.label} Lv${h.level}，${h.basis} × ${h.ratio}%，单次：${targets}，共 ${h.count} 次${period}。`;
               }).join('\n') + '\n按来源治疗加成与各自受疗加成相乘估算，最后取整。奇波领域按覆盖、限时增益按未过期估算；涟漪和领域的同名受疗增益只取一次。'
                 + (team.some(m => m.heroId === '112002') ? '\n艾妮丝「我不会害怕」需要受益者当时生命低于50%，缺少逐人生命记录，未计入额外30%。' : '')}>角色与装备治疗</Term>：预计触发 {healing.reduce((n, h) => n + h.count, 0)} 次，按各角色受疗加成估算，不扣除溢出，不计入伤害。</p>}
@@ -1073,7 +1074,8 @@ export default function Builds() {
                   const base = s.base === s.duration ? `基础 ${s.base}` : `基础 ${s.base}，触发后续攻击改为 ${s.duration}`;
                   const reductions = [s.panelBp && `面板 ${s.panelBp / 100}%`, s.gradeBp && `定弦 ${s.gradeBp / 100}%`].filter(Boolean);
                   const follow = s.follows ? `，另接第二段 ${s.follows} 次` : '';
-                  const extra = s.unproven.length ? `第 ${s.unproven.join('、')} 行需要额外充能或等待，间隔待核。` : '';
+                  const extra = s.waits?.map(w => `第 ${w.row} 行还需等待约 ${w.seconds} 秒。`).join('')
+                    ?? (s.unproven.length ? `第 ${s.unproven.join('、')} 行需要额外充能或等待，间隔待核。` : '');
                   return `${heroName(team[s.member].heroId)} · 星鸣 Lv${s.level}：${base} 秒${reductions.length ? `，${reductions.join(' + ')} 缩减后约 ${s.seconds} 秒` : ''}。初始按 ${s.charges} 次充能估算，施放 ${s.casts} 次${follow}。${extra}`;
                 }),
                 ...echo.changes.map(c => {
@@ -1088,9 +1090,11 @@ export default function Builds() {
                   return `${heroName(team[c.member].heroId)} · ${c.phase === 'enter' ? '入场' : '离场'}星携 Lv${c.level}：${when}，${interval}。`;
                 }),
                 ...(echo.carries.length ? ['星携的客户端冷却列为 0，不代表无冷却。星鸣减秒不抵扣星携间隔。'] : []),
-                '百分比缩减暂按加算。没有时间戳，不能确认剩余冷却和充能恢复；不增删动作，不影响排名。',
+                axisResult.rows[0]?.time !== undefined ? '按行前间隔、各格独立充能和刷新全部充能估算，冷却不足只提示，不增删动作或扣分。'
+                  : '百分比缩减暂按加算。没有时间戳，不能确认剩余冷却和充能恢复；不增删动作，不影响排名。',
               ].join('\n')}>{echo.skills.length || echo.changes.length ? '星鸣冷却' : '星携间隔'}</Term>：{echo.carries.some(c => c.rows.length > 1)
-                ? '重复星携需要切换角色，间隔待核。' : echo.skills.some(s => s.unproven.length) ? '有施放超出初始充能，间隔待核。' : '按已录入动作核对，不额外补放。'}</p>}
+                ? '重复星携需要切换角色，间隔待核。' : echo.skills.some(s => s.waits?.length) ? '部分施放还需等待，详见冷却明细。'
+                  : echo.skills.some(s => s.unproven.length) ? '有施放超出初始充能，间隔待核。' : '按已录入动作核对，不额外补放。'}</p>}
               {energy.supports.length > 0 && <p className="muted"><Term tip={energy.supports.map(s =>
                 `${heroName(s.heroId)}：消耗 ${s.cost}，已知恢复 ${s.knownRecovery}，最大前缀缺口 ${s.uncovered}。\n${s.events.map(e => `${e.reason} ${e.amount > 0 ? '+' : ''}${e.amount}`).join('、')}${s.uncertain.length ? `。待确认：${s.uncertain.join('、')}` : ''}`
               ).join('\n')}>队友星决蓄能</Term>：准备按队友可施放星决估算，分角色记账，不与主控共用蓄能。</p>}

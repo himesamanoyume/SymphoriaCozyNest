@@ -25,7 +25,8 @@ export function compileCoffin(skill: ParsedSkill, data: HeroSegmentBundle | null
 }
 
 /** 只结算明确录入的周期攻击，不补每3秒的轮转。无时间戳时按木棺在场未过期估算。 */
-export function coffinActions(entries: AxisEntry[], grade: number) {
+export function coffinActions(entries: AxisEntry[], grade: number, clock?: readonly number[]) {
+  let expires = Infinity;
   const casts = castSequence(entries.map(e => e.component));
   const result: HeroAction[] = [];
   let stage = 0, waves = 0, summonedBy = -1;
@@ -41,6 +42,8 @@ export function coffinActions(entries: AxisEntry[], grade: number) {
     action.row = { ...action.row, produce: { ...action.row.produce, 冰: 1 } };
   };
   for (const [parent, row] of entries.entries()) {
+    const now = clock?.[parent] ?? 0;
+    if (now >= expires) { stage = waves = 0; summonedBy = -1; expires = Infinity; }
     const d = row.component, { cast, start } = casts[parent];
     const action: HeroAction = { row, parent };
     result.push(action);
@@ -65,6 +68,7 @@ export function coffinActions(entries: AxisEntry[], grade: number) {
     }
     if (!stage && (echo || ultimate)) {
       stage = ultimate ? 3 : grade >= 4 ? 2 : 1;
+      expires = now + 18;
       if (ultimate) summonedBy = cast;
       action.signal = { kind: 'coffinSummon', afterHit: 0 };
       action.note = `按首次召唤木棺第${stage}型估算，不自动追加周期攻击。`;

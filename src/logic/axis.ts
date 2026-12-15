@@ -4,6 +4,7 @@ import { explicitExtras, markExtras } from '../combat/rules/markExtras';
 import type { TargetProfile } from './damage';
 import { transact, type ResourceChange } from '../combat/engine/resources';
 import { timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
+import { axisClock } from '../combat/engine/clock';
 import type { StatsResult } from './stats';
 import { extraWood } from '../combat/rules/symphoria';
 import { shieldAmount, type ShieldKind } from '../combat/rules/katalu';
@@ -17,6 +18,8 @@ export { MARK_CAP, MARK_ELEMENTS };
 export const AXIS_HITS_MAX = 20;
 
 export interface AxisSegmentState {
+  /** 可选行前间隔（毫秒），移动、复制时跟随原行。没有间隔字段的旧轴不猜时间。 */
+  delayMs?: number;
   id: string;
   componentKey: string;
   /** 这一段同时命中几名敌人（范围伤害用），1–20，默认 1。 */
@@ -60,6 +63,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     const s = raw as Record<string, unknown>;
     if (typeof s.id !== 'string' || typeof s.componentKey !== 'string' || !isRecordOfNumbers(s.consume) || !isRecordOfNumbers(s.produce)) return null;
     if (!s.id || ids.has(s.id) || !validMarks(s.consume) || !validMarks(s.produce)) return null;
+    if (s.delayMs !== undefined && (typeof s.delayMs !== 'number' || !Number.isSafeInteger(s.delayMs) || s.delayMs < 0 || s.delayMs > 86_400_000)) return null;
     ids.add(s.id);
     const hits = typeof s.hits === 'number' && Number.isFinite(s.hits)
       ? Math.min(AXIS_HITS_MAX, Math.max(1, Math.round(s.hits)))
@@ -67,6 +71,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     segments.push({
       id: s.id,
       componentKey: s.componentKey,
+      ...(typeof s.delayMs === 'number' ? { delayMs: s.delayMs } : {}),
       hits,
       consume: s.consume,
       produce: s.produce,
@@ -228,6 +233,7 @@ export function moveGroupRunToEdge(  segments: AxisSegmentState[],
 }
 
 export interface AxisEntry {
+  delayMs?: number;
   component: DamageComponent;
   /** 同时命中的敌人数，1–20；伤害按此倍数累加。 */
   hits?: number;
@@ -235,6 +241,8 @@ export interface AxisEntry {
   produce: Record<string, number>;
 }
 export interface AxisLedgerRow {
+  /** 入场后的秒数；旧轴未提供时间时为空。 */
+  time?: number;
   component: DamageComponent;
   damage: number;
   resources?: ResourceChange;
@@ -321,7 +329,7 @@ export function evaluateAxis(
       : computeDamage(component, totals, level, targetFor(component.element), mods).expected;
     const damage = perTarget * row.targets;
     total += damage;
-    let note = row.note;
+    let note = row.time === undefined ? row.note : `入场后 ${row.time} 秒。${row.note ?? ''}`;
     if (timeline?.interleaved?.has(index)) {
       note = (note ?? '') + `同一动作两组交错命中，按帧序分配增益和暴击快照。本组局部帧：${component.hitFrames!.join('、')}。`;
     }
@@ -341,10 +349,11 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   const symphoria = stats?.axisSources.find(s => s.id === '10700161');
   const hero = stats?.axisActor?.heroId ?? (symphoria ? '107001' : entries[0]?.component.key.slice(0, 6) ?? '');
   const grade = stats?.axisActor?.grade ?? symphoria?.level ?? 0;
-  const { actions, form } = expandHeroActions(entries, hero, grade, lastMark);
+  const clock = axisClock(entries);
+  const { actions, form } = expandHeroActions(entries, hero, grade, lastMark, clock);
   const payments = paymentWindow(entries);
   const will = hero === '102001' ? { grade } : inherited;
-  const defenses = will && willTriggers(entries, will);
+  const defenses = will && willTriggers(entries, will, clock);
   let available = transact({}, {}, opening, MARK_CAP).after;
   const failures: AxisResult['failures'] = [];
   const consumption: Record<string, number> = {}, paid: Record<string, number> = {};
@@ -356,8 +365,11 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
   const manualExtras = explicitExtras(actions);
   const production: Record<string, number> = {};
   const rows = [];
+  let elapsed = 0;
   for (let step = 0; step < actions.length; step++) {
     const action = actions[step];
+    // 显式手填派生后若还需自动补同源段，时钟不能退回原本体的时刻。
+    if (clock) { elapsed = Math.max(clock[action.parent], elapsed); action.time = elapsed; }
     const follow = action.row.component.followHits;
     if (action.row.component.reference) action.blocked = '正文合计仅作参考，不参与结算，请改用对应的实际攻击段';
     else if (action.row.component.inactiveVariant) action.blocked = '旧版并列轨道不单独结算，请使用对应本体或派生动作';
@@ -443,13 +455,13 @@ export function prepareAxis(entries: AxisEntry[], opening: Record<string, number
       form?.after?.(action, resources);
       if (component.mark || Object.keys(entry.consume).length) payments?.after(action, resources.paid);
     }
-    rows.push({ component, targets, resources, parent, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, note: action.note,
+    rows.push({ component, targets, resources, parent, time: action.time, derived, windGained, triggeredWill, blocked, signal: action.signal, shield: action.shield, note: action.note,
       before: resources.before, after: resources.after, failed, ok: !failed.length, skipped });
   }
   return {
     blockedRows: failures.length ? rows.flatMap(r => r.blocked || (r.skipped && r.component.markParent)
       ? [{ line: r.parent + 1, key: r.component.key, reason: r.skipped! }] : []) : [],
-    rows, will: defenses?.size ? will : undefined, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
+    rows, opening, will: defenses?.size ? will : undefined, valid: failures.length === 0, failures, consumption, paid, gained, overflow,
     production, coverage: need ? met / need : 1, missing,
   };
 }

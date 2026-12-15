@@ -43,14 +43,17 @@ export function compileFireworks(skill: ParsedSkill, children: DamageComponent[]
 
 /** 只在已观察到本体命中后挂焰火。没有时间戳时按尚未到期、两段均可引爆估算。
  * 旧轴手填的引爆必须保留，不重复派生；没有前置条件也不能倒借后续星鸣。 */
-export function fireworkActions(entries: AxisEntry[]): HeroAction[] {
+export function fireworkActions(entries: AxisEntry[], _grade = 0, clock?: readonly number[]): HeroAction[] {
   const result: HeroAction[] = [];
-  let markedTargets = 0, nextSecond = false;
+  let markedTargets = 0, nextSecond = false, expires = 0;
   for (const [parent, input] of entries.entries()) {
+    const now = clock?.[parent] ?? 0;
+    if (now >= expires) markedTargets = 0;
     const d = input.component;
     let row = input;
     if (d.nativeSkillId === '10100312' && d.category === '星鸣技') {
       // 无目标 ID 时按各行优先命中同一组目标估算，不累计多次施放的人数。
+      expires = now + 10;
       markedTargets = Math.max(markedTargets, input.hits ?? 1);
       nextSecond = true;
     }

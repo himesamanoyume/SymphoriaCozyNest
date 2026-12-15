@@ -30,14 +30,14 @@ export function applyInheritedCombo(ledger: ReturnType<typeof prepareAxis>) {
   for (const row of ledger.rows) {
     rows.push(row);
     const d = row.component;
-    if (row.skipped || row.derived || d.secondary || d.castOnly || d.mark || d.markParent || d.type !== 'normal'
+    if ((row.time ?? 0) >= 24 || row.skipped || row.derived || d.secondary || d.castOnly || d.mark || d.markParent || d.type !== 'normal'
       || !d.hits || isSummonHit(d) || actionOf(d) === '星结合击' || actionOf(d) === '绽放' || d.key === '10700101:4') continue;
     const note = '继承枫糖喵喵连击：按主控本体各击快照追加3%攻击力真伤估算，沿用该段目标数，不重复触发附伤。';
     const component: DamageComponent = { key: `19900801:inherited:${row.parent}`, name: '枫糖 · 喵喵连击',
       label: `继承连击 · 3% ×${d.hits}`, category: '附加伤害', type: 'true', element: '无', secondary: true,
       basis: 'ATK', ratio: 3, hits: d.hits, canCrit: false, sourceText: note };
     const resources = { before: row.after, after: row.after, requested: {}, paid: {}, gained: {}, missing: {}, overflow: {} };
-    rows.push({ parent: row.parent, targets: row.targets, derived: '继承连击', component, resources, note,
+    rows.push({ parent: row.parent, time: row.time, targets: row.targets, derived: '继承连击', component, resources, note,
       before: row.after, after: row.after, failed: [], ok: true, skipped: undefined, blocked: undefined,
       windGained: undefined, triggeredWill: false, signal: undefined, shield: undefined });
   }
@@ -90,11 +90,15 @@ export function compileMaple(skills: ParsedSkill[], grade: number, formulas?: He
 }
 
 /** 连击只响应已执行的本体命中，不让真伤再触发自身。旧轴相邻手填行消耗对应派生，不重复生成。 */
-export function mapleActions(entries: AxisEntry[]): HeroAction[] {
+export function mapleActions(entries: AxisEntry[], grade = 0, clock?: readonly number[]): HeroAction[] {
   const result: HeroAction[] = [];
   const sequence = castSequence(entries.map(r => r.component));
-  let combo = false, second = false, burstUsed = false, field = false;
+  let combo = false, second = false, field = false;
+  let comboEnd = 0, secondEnd = 0, nextBurst = 0;
   for (let parent = 0; parent < entries.length; parent++) {
+    const now = clock?.[parent] ?? 0;
+    if (now >= comboEnd) combo = false;
+    if (now >= secondEnd) second = false;
     const row = entries[parent], d = row.component, kind = actionOf(d), { start } = sequence[parent];
     const action: HeroAction = { parent, row };
     result.push(action);
@@ -105,6 +109,7 @@ export function mapleActions(entries: AxisEntry[]): HeroAction[] {
     }
     if (d.key === first) {
       second = combo;
+      secondEnd = now + 10;
       if (combo) action.signal = { kind: 'comboCast', afterHit: 0 };
       action.note = `全队攻击力提高5%，本段没有伤害。${combo ? '可在10秒内施放第二段。' : '施放时没有喵喵连击，不能派生第二段。'}`;
       continue;
@@ -126,6 +131,9 @@ export function mapleActions(entries: AxisEntry[]): HeroAction[] {
       action.signal = { kind: 'combo', afterHit: 0 };
       combo = true;
     }
+    if (action.signal?.kind === 'combo' || (start && kind === '星决技' && action.signal?.kind === 'comboCast')) {
+      comboEnd = now + (grade >= 1 ? 24 : 10);
+    }
     if (!combo || !d.combo || !d.hits) continue;
     const append = (component: DamageComponent, derived: HeroAction['derived'], manual: boolean) => {
       const targets = row.hits ?? 1;
@@ -135,8 +143,8 @@ export function mapleActions(entries: AxisEntry[]): HeroAction[] {
       } else result.push({ parent: action.parent, derived, row: { component, hits: targets, consume: {}, produce: {} } });
     };
     append({ ...d.combo.hit, hits: d.hits }, '喵喵连击', entries[parent + 1]?.component.key === explicit);
-    if (!burstUsed && d.combo.burst) {
-      burstUsed = true;
+    if (now >= nextBurst && d.combo.burst) {
+      nextBurst = now + 10;
       append(d.combo.burst, '连击爆炸', entries[parent + 1]?.component.nativeElementId === burstId);
     }
   }

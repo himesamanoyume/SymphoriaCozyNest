@@ -5,6 +5,7 @@ import type { DamageComponent } from '../../logic/skills';
 import { actionOf, castSequence, isChase } from './casts';
 import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
 import { createBattle, type Trace } from './events';
+import { pulseSchedule } from './clock';
 import { criticalBranches, type HitGroup } from './critical';
 import { assignFrames, interleavedPair } from './interleaved';
 import { criticalRules } from '../rules/gear';
@@ -50,7 +51,12 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   let pairs: Map<number, NonNullable<ReturnType<typeof interleavedPair>>> | undefined;
   let interleaved: Set<number> | undefined;
   const actor = 'main';
-  const initial = plan.rows[0]?.before ?? {};
+  const initial = plan.rows[0]?.before ?? plan.opening;
+  const timed = plan.rows[0]?.time !== undefined;
+  const pulses = timed ? pulseSchedule(plan.rows, casts) : undefined;
+  const stackSeconds = program.bonuses.some(effect => effect.source.id === '1901100');
+  let elapsed = 0, seconds = 0;
+  if (timed) battle.advance(0);
   for (const id of prepared?.uncertain ?? []) battle.uncertain.add(id);
   // 准备阶段的种类只通知全队共用的热火朝天，不能给刚入场的主控补发直觉等个人状态。
   const heat = program.triggers.filter(t => t.id.startsWith('1900790:'));
@@ -75,7 +81,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const events = battle.dispatch({ kind: 'kill', actor });
     for (const e of events) if (e.kind === 'heal' && e.skill) heals.push({ row: 0, skill: e.skill, count: 1 });
   }
-  if (program.bonuses.some(effect => effect.source.id === '1901100')) battle.uncertain.add('1901100:time');
+  if (!timed && stackSeconds) battle.uncertain.add('1901100:time');
   // 目标已处于破架势状态，不代表当前携带者亲自破坏了架势槽。
   if (options.broken && options.breakable !== false) battle.dispatch({ kind: 'broken', actor });
   if (options.hurt) battle.dispatch({ kind: 'hurt', actor });
@@ -94,6 +100,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     let overloadDamage = 0, allElement = 0;
     const active: ActiveBonus[] = [];
     for (const bonus of prepared?.active ?? []) {
+      if (bonus.seconds !== undefined && elapsed >= bonus.seconds) continue;
       if (!bonus.effect.only || bonus.effect.only === action) active.push(bonus);
     }
     for (const effect of program.bonuses) {
@@ -129,6 +136,15 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     snapshot = { bonuses, overloadDamage, allElement, modifiers };
     return snapshot;
   }
+  function advance(time: number) {
+    if (elapsed === time) return;
+    if (stackSeconds) while (seconds < 5 && seconds + 1 <= time) {
+      battle.dispatch({ kind: 'second', actor, time: ++seconds });
+    }
+    battle.advance(time);
+    elapsed = time;
+    if (prepared?.active.length) previous = -1;
+  }
   const trackHeavy = program.triggers.some(t => t.on.kind === 'heavyContact');
   let hitId = 0;
   type Part = { component: DamageComponent; state: ReturnType<typeof current> };
@@ -136,6 +152,14 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   for (const [index, row] of plan.rows.entries()) {
     const { cast, start, summon } = casts[index];
     const { component, resources } = row;
+    if (row.time !== undefined) {
+      for (const pulse of pulses?.get(index) ?? []) if (pulse.heal) {
+        advance(pulse.time);
+        heals.push({ row: pulse.origin, skill: pulse.skill, count: 1, state: current() });
+        battle.dispatch({ actor, kind: 'heal', cast: pulse.cast, skill: pulse.skill, action: pulse.action, target: actor });
+      }
+      advance(row.time);
+    }
     if (component.hitFrames && !interleaved?.has(index)) {
       const pair = interleavedPair(plan.rows, casts, index);
       if (pair) {
@@ -167,7 +191,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (count) heals.push({ row: row.parent + 1, skill, count, state: current() });
       for (let i = 0; i < count; i++) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
       // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。
-      if ((skill === '11200213' && action === '星决技') || (skill === '10800222' && action === '星携技')) battle.uncertain.add(`${skill}:healTime`);
+      if (!timed && ((skill === '11200213' && action === '星决技') || (skill === '10800222' && action === '星携技'))) battle.uncertain.add(`${skill}:healTime`);
       if (row.shield === 'ultimate') battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
       if (action === '普攻' && (component.nativeAction === '强化普攻' || component.nativeLabel?.includes('爆发普攻'))) {
@@ -302,6 +326,8 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     const rows: HitGroup[][] = [];
     for (const [i, parts] of timeline.rows.entries()) {
       if (rows[i]) continue; // 后一组已和前一组按帧一起结算，不再推进一次暴击分支。
+      const time = plan.rows[i].time;
+      if (time !== undefined) distribution?.advanceTime(time);
       const pair = timeline.pairs?.get(i);
       if (pair) {
         const { first, second } = assignFrames(pair, i, plan.rows, timeline.rows, resolve, distribution?.split);

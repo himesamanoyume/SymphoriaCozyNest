@@ -15,19 +15,19 @@ function addMark(action: HeroAction, element: string, count: number) {
 }
 
 /** 同一施放的派生段共用一次许可，重复获得只刷新。没有时序依据时不补轮转。 */
-function permission() {
-  let ready = false, permitted = -1;
+function permission(seconds: number) {
+  let expires = -1, permitted = -1;
   return {
-    gain() { ready = true; },
-    spend({ start, cast }: Casts[number]) {
-      if (start && ready) { ready = false; permitted = cast; }
+    gain(time = 0) { expires = time + seconds; },
+    spend({ start, cast }: Casts[number], time = 0) {
+      if (start && time < expires) { expires = -1; permitted = cast; }
       return permitted === cast;
     },
   };
 }
 
 const ignite: RuleFactory = (grade, casts) => {
-  const license = permission();
+  const license = permission(15);
   let source: 'fifth' | 'heavy' | undefined;
   let paidCast = -1;
   return {
@@ -39,13 +39,13 @@ const ignite: RuleFactory = (grade, casts) => {
       source = d.nativeSkillId === '10800105' ? 'fifth' : undefined;
       if (step.start && ((skill === '10800121' && ['星携技', '精准防御'].includes(kind)) || (skill === '10800112' && kind === '星鸣技')
         || (skill === '10800113' && kind === '星决技'))) {
-        license.gain();
+        license.gain(action.time);
         action.signal = { kind: 'ignite', afterHit: 0 };
         action.note = '获得炽腾，可触发一次派生重击。';
         if (grade >= 2 && kind === '星鸣技') addMark(action, '风', 1);
       }
       if ((d.block ?? d.key) === '10800101:2') {
-        if (!license.spend(step)) action.blocked = '未获得炽腾或本次许可已用完';
+        if (!license.spend(step, action.time)) action.blocked = '未获得炽腾或本次许可已用完';
         else {
           source = 'heavy';
           if (step.start) action.note = '消耗炽腾；本次派生重击各组共享一次许可。';
@@ -56,7 +56,7 @@ const ignite: RuleFactory = (grade, casts) => {
       if (action.row.component.mark?.skillId !== '10800101' || !receipt.paid['火']) return;
       paidCast = casts[action.parent].cast;
       if (source !== 'fifth') return;
-      license.gain();
+      license.gain(action.time);
       action.signal = { kind: 'ignite' };
       action.note = '普攻第五段实付火印记，获得炽腾。';
     },
@@ -64,10 +64,11 @@ const ignite: RuleFactory = (grade, casts) => {
 };
 
 const bond: RuleFactory = (grade, casts) => {
-  let charge = 0, bonded = false, ordinaryCast = -1;
+  let charge = 0, bonded = false, ordinaryCast = -1, until = 0;
   let canFollow = false, special = -1, parry = -1;
   return {
     before(action, inventory) {
+      if (bonded && (action.time ?? 0) >= until) { bonded = false; charge = 0; canFollow = false; }
       const d = action.row.component, kind = actionOf(d), { start, cast, summon } = casts[action.parent];
       if (d.mark?.skillId === '10101001') {
         if (special !== cast) action.blocked = '需要先施放特殊重击或强化特殊重击，每次限一次';
@@ -100,6 +101,7 @@ const bond: RuleFactory = (grade, casts) => {
       if (start && kind === '星携技' && grade >= 2) addMark(action, '风', 1);
       if (start && kind === '星决技') {
         bonded = true;
+        until = (action.time ?? 0) + 10;
         action.signal = { kind: 'bond', afterHit: 0 };
         action.note = '星决施放后获得或刷新与君结缘。';
         if (grade >= 4) addMark(action, '光', 1);
@@ -114,6 +116,7 @@ const bond: RuleFactory = (grade, casts) => {
       charge = Math.min(100, charge + (full ? 40 : perHit * d.hits));
       if (charge === 100) {
         bonded = true;
+        until = (action.time ?? 0) + 10;
         action.signal = { kind: 'bond', afterHit: full ? d.hits : Math.ceil((100 - before) / perHit) };
         addMark(action, '风', 2);
       }
@@ -126,9 +129,9 @@ const bond: RuleFactory = (grade, casts) => {
 };
 
 const courage: RuleFactory = (_, casts, entries) => {
-  const license = permission();
+  const license = permission(8);
   // 勇毅允许投枪，但普六单独获得的勇毅不证明刚施放过星鸣或星决。
-  let enhanced = false, skillWindow = false, next = 1, valid = -1;
+  let enhanced = false, skillUntil = -1, next = 1, valid = -1;
   const written = new Set<number>();
   for (const [i, e] of entries.entries()) if (e.component.basicStage === 6 && e.produce.水) written.add(casts[i].cast);
   return {
@@ -146,7 +149,7 @@ const courage: RuleFactory = (_, casts, entries) => {
           return;
         }
         if (stage === 6 && step.start) {
-          license.gain();
+          license.gain(action.time);
           action.signal = { kind: 'courage', afterHit: 0 };
           if (!written.has(step.cast)) addMark(action, '水', 1);
           action.note = `按普攻2.5为第三段、末轮九击为第六段估算，获得勇毅；${written.has(step.cast) ? '产水沿用手填值' : '命中产水一次'}，段序待实测。`;
@@ -154,8 +157,8 @@ const courage: RuleFactory = (_, casts, entries) => {
         return;
       }
       if (step.start && (kind === '星鸣技' || kind === '星决技')) {
-        license.gain();
-        skillWindow = true;
+        license.gain(action.time);
+        skillUntil = (action.time ?? 0) + 8;
         action.signal = { kind: 'courage', afterHit: 0 };
         action.note = '获得勇毅；可施放一次重击第二型。';
       }
@@ -164,10 +167,10 @@ const courage: RuleFactory = (_, casts, entries) => {
         return;
       }
       if ((d.block ?? d.key) === '10900201:3') {
-        if (!license.spend(step)) { action.blocked = '未确认勇毅来源，或已用于此前的投枪'; return; }
+        if (!license.spend(step, action.time)) { action.blocked = '未确认勇毅来源，或已用于此前的投枪'; return; }
         if (step.start) {
           next = 1;
-          enhanced = skillWindow && ((inventory['水'] ?? 0) >= 2 || (inventory['光'] ?? 0) >= 2);
+          enhanced = (action.time ?? 0) < skillUntil && ((inventory['水'] ?? 0) >= 2 || (inventory['光'] ?? 0) >= 2);
           action.note = `消耗勇毅，按8秒内施放${enhanced ? '强化' : '基础'}投枪估算。`;
         }
         if (d.nativeElementId === 109002377) next = 5;
@@ -178,10 +181,11 @@ const courage: RuleFactory = (_, casts, entries) => {
 };
 
 const radiance: RuleFactory = (_, casts) => {
-  let active = false, follow = '', payment = '', paidCast = -1;
+  let activeUntil = -1, follow = '', payment = '', paidCast = -1;
   return {
     before(action) {
       const d = action.row.component, step = casts[action.parent], kind = actionOf(d);
+      const active = (action.time ?? 0) < activeUntil;
       const skill = d.key.split(':')[0];
       if (d.mark) {
         if (skill !== '10900113' && (!active || payment !== skill || paidCast === step.cast)) {
@@ -197,7 +201,7 @@ const radiance: RuleFactory = (_, casts) => {
       }
       follow = kind === '星鸣技' || kind === '星携技' ? skill : '';
       if (kind === '追击' || kind === '极限反击') {
-        active = true;
+        activeUntil = (action.time ?? 0) + 8;
         action.signal = { kind: 'radiance', afterHit: d.hits };
         action.note = '命中后获得璀璨，按8秒内未过期估算。';
       }
@@ -211,13 +215,13 @@ const radiance: RuleFactory = (_, casts) => {
   };
 };
 
-const shield: RuleFactory = (_, casts, entries) => {
+const shield: RuleFactory = (grade, casts, entries) => {
   // 老轴通常把星鸣的产地手填在首段。移到最后一击（若紧跟付款则在扣费后），不改存档。
   const later = new Set<number>();
   for (const [i, e] of entries.entries()) if (e.component.nativeElementId === 108005129) {
     later.add(entries[i + 1]?.component.mark?.skillId === '10800512' ? i + 1 : i);
   }
-  let protectedBySkill = false, lastHit = -1;
+  let shieldUntil = -1, lastHit = -1;
   return {
     before(action) {
       const d = action.row.component, { cast } = casts[action.parent];
@@ -228,13 +232,13 @@ const shield: RuleFactory = (_, casts, entries) => {
       }
       if (later.has(action.parent)) action.afterCast = { 地: 1 };
       if (d.mark?.skillId === '10800512') {
-        if (!protectedBySkill || lastHit !== cast || !later.has(action.parent)) action.blocked = '需要卡塔露技能护盾且紧跟星鸣最后一击，每次限一次';
+        if ((action.time ?? 0) >= shieldUntil || lastHit !== cast || !later.has(action.parent)) action.blocked = '需要卡塔露技能护盾且紧跟星鸣最后一击，每次限一次';
         return;
       }
       if (d.nativeElementId === 108005129) lastHit = cast;
       const shield = skillShield(d, casts[action.parent].start);
       if (shield) {
-        protectedBySkill = true;
+        shieldUntil = grade >= 1 ? Infinity : (action.time ?? 0) + 24;
         action.shield = shield;
         action.note = shield === 'ultimate' ? '星决施放时获得独立护盾，可与反击盾并存。'
           : '反击末组命中后获得护盾，重击与精准防御共用一层，重复获得按刷新估算。';
@@ -288,20 +292,22 @@ const healingOverload: RuleFactory = (grade, casts) => {
 };
 
 const ruby: RuleFactory = (grade, casts) => {
-  let charges = 0, unlimited = 0, supplied = false, next = 1, chain = false, fromSeven = false;
-  let ultimateCast = -1, ultimatePaid = 0;
+  let charges = 0, unlimited = 0, supplyAt = 0, next = 1, chain = false, fromSeven = false;
+  let ultimateCast = -1, ultimatePaid = 0, unlimitedEnd = 0;
   return {
     before(action) {
       const d = action.row.component, step = casts[action.parent];
       if (!step.start || step.summon) return;
+      const now = action.time ?? 0;
+      if (now >= unlimitedEnd) unlimited = 0;
       const kind = actionOf(d);
       if (d.key === '10300201:reload') {
         charges++;
         chain = true;
         next = fromSeven ? 7 : 1;
-        if (!supplied) addMark(action, '火', 1);
-        action.note = `补充1发，现有${charges}发，获得1层红温。${supplied ? '缺少10秒冷却结束依据，不再自动产火。' : '首次重击获得1枚火印记。'}`;
-        supplied = true;
+        const ready = now >= supplyAt;
+        if (ready) { addMark(action, '火', 1); supplyAt = now + 10; }
+        action.note = `补充1发，现有${charges}发，获得1层红温。${ready ? '获得1枚火印记。' : '未满足10秒冷却，不再自动产火。'}`;
         return;
       }
       if (d.nativeElementId === 103002139 || d.nativeElementId === 103002140) {
@@ -342,6 +348,7 @@ const ruby: RuleFactory = (grade, casts) => {
         // 双属性同一次星决，二定弦按每枚额外2秒估算，不把上一次星决的时长带入本次。
         ultimatePaid = Math.min(2, ultimatePaid + paid);
         unlimited = ultimatePaid * (grade >= 2 ? 7 : 5);
+        unlimitedEnd = (action.time ?? 0) + unlimited;
       }
       action.note = (action.note ?? '') + `实际消费印记，补充${12 * paid}发。${fromSeven ? '按一定弦期间从第七段起算。' : ''}`
         + (ultimate ? `本次星决累计实付${ultimatePaid}枚，按${unlimited}秒无限弹药估算。` : '');

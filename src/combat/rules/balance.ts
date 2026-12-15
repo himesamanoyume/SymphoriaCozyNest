@@ -49,7 +49,7 @@ export function compileBalance(skill: ParsedSkill, damage: DamageComponent[]) {
 /** 每段允许只记命中的部分攻击组，不替玩家补伤害。按四个形态依次释放估算；
  * 聚气是持续状态，不消耗。重新从第一段起手或施放其他动作时，不沿用上一轮的段号。 */
 export function balance(grade: number, casts: ReturnType<typeof castSequence>): FormRule {
-  let ready = false, next = 1, allowed = -1, held = false;
+  let readyUntil = -1, next = 1, allowed = -1, held = false;
   return {
     before(action, inventory) {
       const d = action.row.component, kind = actionOf(d), { start, cast, summon } = casts[action.parent];
@@ -60,17 +60,17 @@ export function balance(grade: number, casts: ReturnType<typeof castSequence>): 
         held = (inventory.地 ?? 0) >= 2 || (inventory.光 ?? 0) >= 2;
         if (!stage) next = 1;
         if (kind === '星鸣技' || kind === '星决技' || (kind === '星携技' && grade >= 2)) {
-          ready = true;
+          readyUntil = (action.time ?? 0) + 15;
           action.note = '获得阴阳聚气，按15秒内未过期估算。';
         }
-        if (ready && stage && (stage === 1 || stage === next)) {
+        if ((action.time ?? 0) < readyUntil && stage && (stage === 1 || stage === next)) {
           allowed = cast;
           next = stage === 4 ? 1 : stage + 1;
           action.note = `按闪光后松开、连续施放强化重击第${stage}段估算。`;
         }
       }
       if (stage && allowed !== cast) {
-        action.blocked = !ready ? '未获得阴阳聚气' : `强化重击缺少第${stage - 1}段前置，请从第一段起手或按顺序续接`;
+        action.blocked = (action.time ?? 0) >= readyUntil ? '未获得阴阳聚气或已过期' : `强化重击缺少第${stage - 1}段前置，请从第一段起手或按顺序续接`;
         return;
       }
       if (held && d.chargedVariant) {

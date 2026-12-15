@@ -179,6 +179,9 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
         grant(['水', '冰'].map(element => ({ ...spend, element })), { attributes: { 7: pct(/全队暴击率提高([\d.]+)%/) * 100 } }, 24);
         if (grade >= 6) grant({ kind: 'hit', actor: 'summon', skill: id, damageType: 'normal' }, { defenseReduction: 20 }, 6);
         break;
+      case '10800261':
+        grant({ kind: 'heal', skill: '10800222' }, { attributes: scaleSupport(id, hero, level, grade) }, 24);
+        break;
       case '10800301': {
         const hunt = grant({ kind: 'arrow' }, { vulnerabilityElement: { 雷: 6 } }, 24, 3);
         program.triggers.push({ id: `${id}:three`, on: { actor: 'main', kind: 'chargedArrow' },

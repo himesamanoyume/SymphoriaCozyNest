@@ -8,7 +8,7 @@ import { criticalRules } from '../rules/gear';
 
 export interface HitGroup { component: DamageComponent; snapshot: Snapshot; probability: number }
 
-interface Branch { counts: number[]; probability: number }
+interface Branch { counts: number[]; probability: number; ends?: number[] }
 
 /** 普通暴击触发效果：用同一个暴击事件更新所有关联状态，不将多个效果独立掷骰。
  * 无时间戳时延续未过期假设。目标数不额外产生施放或独立的暴击抽样。
@@ -34,18 +34,32 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[], dama
     cache.set(key, result);
     return result;
   }
+  // 同组叠层暴击共享刷新，满层再次暴击也需要延长该分支的期限。
+  let now: number | undefined;
+  function accumulate(next: Map<string, Branch>, counts: number[], probability: number, ends?: number[]) {
+    if (!probability) return;
+    const key = ends ? `${counts.join(':')}@${ends.join(':')}` : counts.join(':');
+    const branch = next.get(key);
+    if (branch) branch.probability += probability;
+    else next.set(key, { counts, probability, ends });
+  }
+  function advanceTime(time: number) {
+    if (time === now) return;
+    now = time;
+    if (!branches.some(b => b.ends?.some(end => end && end <= time))) return;
+    const next = new Map<string, Branch>();
+    for (const b of branches) {
+      const ends = b.ends?.map(end => end <= time ? 0 : end);
+      accumulate(next, b.counts.map((count, i) => ends?.[i] ? count : 0), b.probability, ends?.some(Boolean) ? ends : undefined);
+    }
+    branches = [...next.values()];
+  }
   function advance(chance: number, active: boolean[]) {
     const next = new Map<string, Branch>();
-    const accumulate = (counts: number[], probability: number) => {
-      if (!probability) return;
-      const key = counts.join(':');
-      const branch = next.get(key);
-      if (branch) branch.probability += probability;
-      else next.set(key, { counts, probability });
-    };
-    for (const { counts, probability } of branches) {
-      accumulate(counts, probability * (1 - chance));
-      accumulate(counts.map((n, i) => Math.min(rules[i].maximum, n + Number(active[i]))), probability * chance);
+    for (const { counts, probability, ends } of branches) {
+      accumulate(next, counts, probability * (1 - chance), ends);
+      accumulate(next, counts.map((n, i) => Math.min(rules[i].maximum, n + Number(active[i]))), probability * chance,
+        now === undefined ? undefined : rules.map((_, i) => active[i] ? now! + 15 : ends?.[i] ?? 0));
     }
     branches = [...next.values()];
   }
@@ -56,7 +70,8 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[], dama
       ? Math.max(0, Math.min(1, (snapshot.panel['7'] ?? 0) / 1e4)) : 0;
     const result: HitGroup[] = [];
     for (let i = 0; i < component.hits; i++) {
-      const changes = chance > 0 && branches.some(b => b.counts.some((n, j) => active[j] && n < rules[j].maximum));
+      const changes = chance > 0 && branches.some(b => b.counts.some((n, j) => active[j] && (n < rules[j].maximum
+        || (now !== undefined && b.ends?.[j] !== now + 15))));
       const hits = changes ? 1 : component.hits - i;
       const part = hits === component.hits ? component : { ...component, hits };
       for (const branch of branches) result.push({ component: part, probability: branch.probability,
@@ -66,5 +81,5 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[], dama
     }
     return result;
   }
-  return { split, final: (base: Snapshot) => branches.length === 1 ? snapshotFor(base, branches[0].counts) : base };
+  return { split, advanceTime, final: (base: Snapshot) => branches.length === 1 ? snapshotFor(base, branches[0].counts) : base };
 }

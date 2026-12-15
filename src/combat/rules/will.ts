@@ -13,18 +13,20 @@ export function inheritedWill(plan: SupportPlan, team: readonly { heroId: string
 }
 
 /** 只把轴中明确录入的精准防御或完美招架视作受击。普通闪避、极限反击、受击开关不指定时点。 */
-export function willTriggers(entries: readonly AxisEntry[], source: WillSource) {
+export function willTriggers(entries: readonly AxisEntry[], source: WillSource, clock?: readonly number[]) {
   const casts = castSequence(entries.map(e => e.component));
   const written = new Set<number>();
   for (const [i, row] of entries.entries()) if (!row.component.reference && row.produce['风']
     && ['精准防御', '完美招架'].includes(actionOf(row.component))) written.add(casts[i].cast);
-  let ready = source.member !== undefined;
+  let ready = source.member !== undefined, granted = 0;
   const triggers = new Map<number, boolean>();
   for (const [i, { component: d }] of entries.entries()) {
     const { start, cast } = casts[i];
     if (!start) continue;
     const kind = actionOf(d);
-    if (source.member === undefined && (kind === '星鸣技' || kind === '星决技')) ready = true;
+    const now = clock?.[i] ?? 0;
+    if (source.member === undefined && (kind === '星鸣技' || kind === '星决技')) { ready = true; granted = now; }
+    if (source.grade < 1 && now >= granted + 24) ready = false;
     if (!ready || (kind !== '精准防御' && kind !== '完美招架')) continue;
     triggers.set(i, !written.has(cast));
     ready = false;

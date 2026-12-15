@@ -132,19 +132,22 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
     }
     if (stacks(def.id) !== current) revision++;
   }
+  /** 有时钟的回放只在跨时刻时清理到期状态，同一时刻的事件共享当前时间。 */
+  function advance(time: number) {
+    if (!Number.isFinite(time) || time < 0 || (lastTime !== undefined && time < lastTime)) throw Error('事件时间倒退或无效');
+    if (time === lastTime) return;
+    lastTime = time;
+    for (const [id, list] of states) {
+      const active = list.filter(s => s.end === undefined || s.end > time);
+      if (active.length !== list.length) { states.set(id, active); revision++; }
+    }
+  }
   function dispatch(input: Event) {
-    const queue = [input];
+    const queue = [input.time === undefined && lastTime !== undefined ? { ...input, time: lastTime } : input];
     for (let i = 0; i < queue.length; i++) {
       if (i >= 256) throw Error(`派生事件循环：${input.actor}/${input.kind}`);
       const event = queue[i];
-      if (event.time !== undefined) {
-        if (lastTime !== undefined && event.time < lastTime) throw Error('事件时间倒退');
-        lastTime = event.time;
-        for (const [id, list] of states) {
-          const active = list.filter(s => s.end === undefined || s.end > event.time!);
-          if (active.length !== list.length) { states.set(id, active); revision++; }
-        }
-      }
+      if (event.time !== undefined) advance(event.time);
       for (const rule of byKind.get(event.kind) ?? []) {
         if (!matches(event, rule.on)) continue;
         const limit = rule.limit, state = limits.get(rule.id)!;
@@ -194,5 +197,5 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
     }
     return queue;
   }
-  return { dispatch, stacks, test, uncertain, get revision() { return revision; } };
+  return { advance, dispatch, stacks, test, uncertain, get revision() { return revision; } };
 }

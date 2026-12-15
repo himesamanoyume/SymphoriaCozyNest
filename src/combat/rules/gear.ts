@@ -62,7 +62,7 @@ export const criticalRules: Record<string, { maximum: number; attrs: string[]; a
   '1901050': { maximum: 3, attrs: ['21'] },
 };
 const timed: Record<string, TimedBonus[]> = {
-  // 仅接受可证实的完整秒。v1 输出轴不带时间戳，不能按行、击数或满层代替。
+  // 只接受实际经过的完整秒；无间隔的轴不能用行数、击数或满层代替。
   '1901100': [{ on: { kind: 'second' }, attribute: '1001', max: 5 }],
   '1900480': [castBonus('重击', '222', 10)],
   '1900120': [{ on: [spend('水', '重击'), spend('木', '重击')], attribute: '222', seconds: 12 }],

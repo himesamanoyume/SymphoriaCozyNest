@@ -7,6 +7,7 @@ import { valuesFor } from '../rules/values';
 import { supportHeavyHits } from '../rules/preparation';
 import { igniteThrusts } from '../formulas/healing';
 import { actionOf, castSequence } from './timeline';
+import { pulseSchedule } from './clock';
 
 export interface EnergyEntry {
   /** 0 = 队友准备，之后为原编辑轴行号，从 1 起。 */
@@ -60,7 +61,7 @@ function account() {
   return { record, ultimate, uncertain, report: (): EnergyLedger => ({ events, casts, cost: cost / 100, knownRecovery: recovery / 100,
     uncovered: uncovered / 100, uncertain: [...uncertain] }) };
 }
-type Ledger = { rows: Pick<AxisResult['rows'][number], 'component' | 'parent' | 'skipped' | 'before' | 'resources' | 'signal'>[] };
+type Ledger = { rows: Pick<AxisResult['rows'][number], 'component' | 'parent' | 'skipped' | 'before' | 'resources' | 'signal' | 'time'>[] };
 
 /** 星决蓄能与元素印记分账。没有开场蓄能、自然恢复和间隔证据时，只列已知收支，不扣伤害、不据此降名次。 */
 export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: SupportPlan | undefined, ledger: Ledger): EnergyReport {
@@ -132,11 +133,35 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   let once = 0, every = 0, beforeUltimate: [number, number] | undefined;
   const completed = new Set<number>();
   const echoParts = new Map<number, Set<number>>();
-  let healSoulUsed = false, glow = false, abbyRecovered = false, summerRecovered = false;
-  if (main.heroId === '199001' && main.grade >= 2) uncertain.add('星临者每5秒恢复2点，经过秒数未知');
+  const timed = ledger.rows[0]?.time !== undefined;
+  const pulses = timed ? pulseSchedule(ledger.rows, sequence) : undefined;
+  const traveler = main.heroId === '199001' && main.grade >= 2;
+  const last = new Map<string, number>();
+  let travelerTicks = 0, glow = false;
+  function ready(id: string, seconds: number, time: number | undefined, reason: string) {
+    const before = last.get(id);
+    if (before !== undefined && time === undefined) { uncertain.add(reason); return false; }
+    if (before !== undefined && time !== undefined && time - before < seconds) return false;
+    last.set(id, time ?? 0);
+    return true;
+  }
+  if (traveler && !timed) uncertain.add('星临者每5秒恢复2点，经过秒数未知');
   for (const [index, row] of ledger.rows.entries()) {
     const d = row.component, action = actionOf(d), { start, cast, summon } = sequence[index];
     const skill = d.key.split(':')[0], line = (row.parent ?? index) + 1;
+    if (traveler && row.time !== undefined) {
+      const ticks = Math.floor(row.time / 5);
+      if (ticks > travelerTicks) record(line, '199001:2', (ticks - travelerTicks) * 2, '入战每5秒恢复');
+      travelerTicks = ticks;
+    }
+    for (const tick of pulses?.get(index) ?? []) {
+      if (tick.party) party(line, tick.skill, tick.energy, tick.heal ? '艾妮丝星决周期治疗' : '米蒂星鸣周期回能');
+      else if (tick.skill === '10101061' && main.grade >= 4) record(line, tick.skill, tick.energy, '与君结缘期间每秒恢复');
+      else if (tick.skill === '10800222') {
+        if (main.grade >= 2) record(line, tick.skill, 5, '活力之灵治疗主控');
+        if (main.grade >= 4) record(line, tick.skill, 1, '活力之灵治疗自身额外恢复');
+      }
+    }
     if (row.skipped) {
       if (effect === '1901020' && main.soul) for (const el of Object.keys(row.resources?.gained ?? {})) {
         record(line, effect, valuesFor(effect, main.soul.star)[0], `本体获得${el}印记`);
@@ -161,9 +186,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       (action === '星决技' && (skill === '10700213' || skill === '11200213')) || (action === '星鸣技' && skill === '11200212')
       || (action === '星携技' && (skill === '10700222' || skill === '10800222'))
       || d.nativeElementId === 112002008 || d.nativeElementId === 112002116 || d.block === '10800101:2')) {
-      if (healSoulUsed) uncertain.add('嘟噜的自我修养 6 秒冷却');
-      else record(line, effect, valuesFor(effect, main.soul.star)[0], '施放含治疗效果的技能');
-      healSoulUsed = true;
+      if (ready(effect, 6, row.time, '嘟噜的自我修养 6 秒冷却')) record(line, effect, valuesFor(effect, main.soul.star)[0], '施放含治疗效果的技能');
     }
     if (main.heroId === '109001' && main.grade >= 2 && d.type === 'overload' && !summon) {
       record(line, '10900161', 3 * d.hits, '二定弦超限伤害命中');
@@ -172,14 +195,12 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     if (main.grade >= 1 && (d.nativeElementId === 480141014 || d.nativeElementId === 480141031)) party(line, skill, 2, '木棺施放冲击');
     if (row.signal?.kind === 'ignite') record(line, '10800161', 3, '获得炽腾');
     if (row.signal?.kind === 'chargedArrow' && main.grade >= 1) record(line, '10800301', 6, '蓄电满蓄力三箭全中估算');
-    if (row.signal?.kind === 'bond' && main.grade >= 4) uncertain.add('与君结缘每秒恢复3点，持续时点未知');
+    if (!timed && row.signal?.kind === 'bond' && main.grade >= 4) uncertain.add('与君结缘每秒恢复3点，持续时点未知');
     if (!summon && d.type === 'normal') {
       const id = d.nativeElementId;
       if (main.grade >= 4 && (id === 108001185 || id === 108001187)) record(line, skill, d.hits, '派生重击连续戳刺');
       if (main.grade >= 4 && start && d.block === '10900201:3') {
-        if (summerRecovered) uncertain.add('夏儿重击第二型 10 秒冷却');
-        else record(line, skill, 3, '重击第二型');
-        summerRecovered = true;
+        if (ready('summer', 10, row.time, '夏儿重击第二型 10 秒冷却')) record(line, skill, 3, '重击第二型');
       }
       if (main.heroId === '101003' && main.grade >= 4) {
         if (glow && (d.nativeSkillId === '48006001' || action === '精准防御')) record(line, skill, 5 * d.hits, '灼灼期间普攻第五段或精准防御命中');
@@ -202,11 +223,9 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       if (main.grade >= 6 && id === 199001071) record(line, skill, 5, '六定弦星决首击命中');
       if (skill === '10700321' && start && action === '完美招架') record(line, skill, 3, '完美招架反击');
       if (main.heroId === '107003' && main.grade >= 4 && action !== '星结合击' && !d.secondary) {
-        if (!abbyRecovered) record(line, '10700361', 15, '四定弦首次攻击命中');
-        else uncertain.add('阿比四定弦20秒冷却');
-        abbyRecovered = true;
+        if (ready('abby', 20, row.time, '阿比四定弦20秒冷却')) record(line, '10700361', 15, timed ? '四定弦冷却后首次命中' : '四定弦首次攻击命中');
       }
-      if (start && ((skill === '10800312' && action === '星鸣技') || (skill === '11200213' && action === '星决技'))) uncertain.add('主控周期恢复时点');
+      if (!timed && start && ((skill === '10800312' && action === '星鸣技') || (skill === '11200213' && action === '星决技'))) uncertain.add('主控周期恢复时点');
     }
     if (effect === '1901020' && main.soul && row.resources) {
       // 与时间线的 gain 一致：同次同元素实际到账为一次，不按目标或产出枚数放大。

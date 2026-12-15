@@ -153,7 +153,7 @@ export function resolveAxis(axis: readonly AxisSegmentState[], skills: readonly 
     unresolvedAxis.push(segment);
     return [];
   });
-  const axisEntries = unresolvedAxis.length ? [] : resolvedAxis.map(({ component, hits, consume, produce }) =>
-    ({ component, hits: hits ?? 1, consume, produce }));
+  const axisEntries = unresolvedAxis.length ? [] : resolvedAxis.map(({ component, hits, consume, produce, delayMs }) =>
+    ({ component, hits: hits ?? 1, consume, produce, ...(delayMs === undefined ? {} : { delayMs }) }));
   return { resolvedAxis, unresolvedAxis, axisEntries };
 }

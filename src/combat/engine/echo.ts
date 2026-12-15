@@ -21,6 +21,8 @@ interface EchoTiming {
   casts: number;
   follows: number;
   unproven: number[];
+  /** 仅有明确间隔时，记录当次仍需的等待秒数。 */
+  waits?: { row: number; seconds: number }[];
 }
 interface EchoChange {
   source: number;
@@ -42,7 +44,7 @@ interface CarryTiming {
   rows: number[];
 }
 export interface EchoReport { skills: EchoTiming[]; changes: EchoChange[]; carries: CarryTiming[] }
-type Ledger = { rows: Pick<AxisLedgerRow, 'component' | 'parent' | 'skipped' | 'signal' | 'shield' | 'resources'>[] };
+type Ledger = { rows: Pick<AxisLedgerRow, 'component' | 'parent' | 'skipped' | 'signal' | 'shield' | 'resources' | 'time'>[] };
 
 /** 只复核已执行的施放。轴没有时刻，减秒不能当作多一次施放，更不能提前存给后手。 */
 export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSelections'>,
@@ -58,7 +60,9 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     const phase = source && carryPhase(source.description);
     if (source && phase) carries.push({ member, skill: id, phase, level: source.level, wikiSeconds: source.cooldownSeconds ?? null, rows: [row] });
   }
-  const pending = new Set<number>(), triggered = new Set<number>();
+  const pending = new Set<number>(), triggered = new Map<number, number>();
+  const charges = new Map<number, number[]>();
+  let now: number | undefined;
   function cast(member: number, row: number, follow: boolean) {
     const { heroId, grade } = team[member];
     const id = `${heroId}12`;
@@ -78,13 +82,35 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
       skills.push(timing);
     }
     if (follow) { timing.follows++; return; }
-    if (++timing.casts > timing.charges) timing.unproven.push(row);
+    timing.casts++;
+    if (now === undefined) {
+      if (timing.casts > timing.charges) timing.unproven.push(row);
+    } else {
+      // 每格从实际使用时开始冷却。等待不足仅记录，不虚构额外施放或修改印记账。
+      const queue = charges.get(member) ?? [];
+      while (queue.length && queue[0] <= now) queue.shift();
+      if (queue.length >= timing.charges) {
+        timing.unproven.push(row);
+        (timing.waits ??= []).push({ row, seconds: Math.round((queue.shift()! - now) * 1000) / 1000 });
+      }
+      queue.push(now + timing.seconds);
+      charges.set(member, queue);
+    }
     pending.add(member);
   }
   function change(source: number, row: number, reason: string, change: EchoChange['change'], lockout?: number, shared = false) {
-    const uncertain = !!lockout && triggered.has(source);
-    if (lockout) triggered.add(source);
+    const before = triggered.get(source);
+    const uncertain = !!lockout && before !== undefined && now === undefined;
+    if (lockout && before !== undefined && now !== undefined && now - before < lockout) return;
+    if (lockout && !uncertain) triggered.set(source, now ?? 0);
     const targets = uncertain ? [] : (shared ? party : [source]).filter(member => pending.has(member));
+    if (now !== undefined) for (const target of targets) {
+      const queue = charges.get(target);
+      if (!queue) continue;
+      if (change === 'refresh') queue.length = 0;
+      else for (let i = 0; i < queue.length; i++) queue[i] -= change;
+      if (queue.every(t => t <= now!)) pending.delete(target);
+    }
     if (change === 'refresh') pending.delete(source);
     changes.push({ source, row, reason, change, targets, lockout, uncertain });
   }
@@ -110,6 +136,10 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
   const sequence = castSequence(ledger.rows.map(r => r.component));
   const { heroId, grade } = team[main];
   for (const [i, entry] of ledger.rows.entries()) {
+    now = entry.time;
+    if (now !== undefined) for (const [member, queue] of charges) {
+      if (queue.every(t => t <= now!)) pending.delete(member);
+    }
     if (entry.skipped) continue;
     const d = entry.component, row = (entry.parent ?? i) + 1, { start, summon } = sequence[i];
     if (start && d.carryPhase && actionOf(d) === '星携技') carry(main, d.key.split(':')[0], row);
