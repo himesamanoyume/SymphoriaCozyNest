@@ -86,6 +86,23 @@ it('轴首普技、缘聚和被动恢复各自限层；空条件不会沿用之�
   expect(passiveHeal('532091', pair, [], [], { hpPercent: 50 })?.count).toBe(0);
 });
 
+it('同名猪突猛进与缘聚取当前最高档，交换奇波顺序不叠加；星光仅增本人的弹数', () => {
+  for (const [a, b, attr] of [['500057', '500091', '58'], ['500610', '500611', '52']]) {
+    const test = (first: string, second?: string) => {
+      const team = [member(corrected.heroId, first), ...(second ? [member('102001', second)] : [])];
+      const result = run(undefined)(team);
+      return result.axisResult.rows[0].snapshot!.bonuses.filter(row => row.name.includes('奇波') && row.attributes[attr]).map(row => row.attributes[attr]);
+    };
+    const expected = Math.max(test(a)[0], test(b)[0]);
+    expect(test(a, b)).toEqual([expected]);
+    expect(test(b, a)).toEqual([expected]);
+  }
+  const team = [member(corrected.heroId, '500117'), member('102001', '500118'), member('107002', '500753')];
+  const counts = (facts?: AxisShare['petFacts']) => run(facts)(team).petReports.map(r => r!.hits);
+  const original = counts();
+  expect(counts({ '500117': { elapsed: 20 }, '500753': { elapsed: 20 } })).toEqual([original[0] + 3, original[1], original[2] + 6]);
+});
+
 it('飞绒风场只在交接后按周期叠层，不能把历史特技提前计为三层，同源不翻倍', () => {
   const axis = [0, 1999, 1, 2000, 2000, 2000, 3999, 1].map(delayMs => ({ ...base.axis[0], delayMs }));
   for (const id of ['500124', '500125']) {
