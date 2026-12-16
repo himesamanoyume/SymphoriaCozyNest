@@ -752,11 +752,13 @@ test("手机宽度下清空配装与导入精灵笔记并排显示", async ({ pa
     const buttons = Array.from(document.querySelectorAll<HTMLElement>(".build-toolbar > button"));
     return {
       tops: buttons.map((b) => Math.round(b.getBoundingClientRect().top)),
+      heights: buttons.map(b => b.offsetHeight),
       inside: buttons.every((b) => b.getBoundingClientRect().right <= bar.right + 1),
       labels: buttons.map((b) => b.textContent?.trim()),
     };
   });
-  expect(layout.labels).toEqual(["清空配装", "导入精灵笔记"]);
+  expect(layout.labels).toEqual(["清空配装", "导入精灵笔记", "重看教学"]);
+  expect(new Set(layout.heights).size).toBe(1);
   expect(new Set(layout.tops).size).toBe(1);
   expect(layout.inside).toBe(true);
 });

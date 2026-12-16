@@ -53,6 +53,7 @@ import Term from "../components/Term";
 import PetBuildCard from "../components/PetBuildCard";
 import MemberCard from "../components/MemberCard";
 import HeroGradesPanel from "../components/HeroGradesPanel";
+import BuildGuide from "../components/BuildGuide";
 import AxisResultList from "../components/AxisResultList";
 import { BATTLE_STATES, type BattleState } from "../logic/conditions";
 import { showHint } from "../ui/Hint";
@@ -663,6 +664,7 @@ export default function Builds() {
         }} disabled={!team?.some(m => m.heroId) || !petBuildData || !skillsMap || !data}>
           导入精灵笔记
         </button>
+        <BuildGuide hasAxis={axisEntries.length > 0} hasResults={solutions.length > 1} solving={solving} />
       </div>
 
       <div className="build-controls-shortcut">
@@ -675,7 +677,7 @@ export default function Builds() {
         <section className="build-left" id="build-controls" aria-label="求解设置">
           {renderMember(team[active], active, true)}
 
-          <Panel title="目标敌人">
+          <Panel title="目标敌人" className="build-target">
             <div className="enemy-row">
               <Combobox
                 className="enemy-combo"
@@ -792,7 +794,7 @@ export default function Builds() {
             )}
           </Panel>
 
-          <Panel title="输出轴 · 求最优解">
+          <Panel title="输出轴 · 求最优解" className="build-axis">
             <AxisPanel segments={axis} groups={axisGroups} parsed={parsed} ledger={axisResult.rows} heroSkills={heroSkills} heroId={team[active].heroId}
               onChange={setAxis} onGroups={setAxisGroups} petFacts={petFacts} onPetFacts={setPetFacts}
               supportFacts={supportFacts} onSupportFacts={setSupportFacts}
@@ -914,7 +916,7 @@ export default function Builds() {
             })}
           </div>
 
-          <Panel title={`主控生效增益 · ${shownBundles.length + shownMods.length + selfModCount} 条`}>
+          <Panel className="build-buffs" title={`主控生效增益 · ${shownBundles.length + shownMods.length + selfModCount} 条`}>
             <div className="muted" style={{ marginBottom: 6 }}>
               列出模型计入的增益。奇波只放轴首特技；队友按星携、星鸣和星决准备。推荐的拾取、追击和重击需要手动操作，具体顺序见下方印记面板的计划。悬停来源可看原文。
             </div>
@@ -1100,7 +1102,7 @@ export default function Builds() {
           </div>
 
           {axisResult && axisEntries.length > 0 && (
-            <Panel title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
+            <Panel className="build-settlement" title={`输出轴结算 · ${Math.round(axisResult.total + technique.total).toLocaleString("zh-CN")}`}>
               <p className="muted">按轴顺序逐段结算，未成功支付的印记不产生对应超限。第 0 条为主控奇波特技，明确逐枚计伤的特技按全部命中估算。总伤不是循环 DPS。{axisResult.rows.some(row => row.derived === '绽放') && '绽放按第 4 次有效命中触发估算，范围人数沿用对应印记段。'}</p>
               {healing.length > 0 && <p className="muted"><Term tip={healing.map(h => {
                 const timing = h.time !== undefined ? `入场后 ${h.time} 秒` : h.row ? `编辑轴第 ${h.row} 行` : '准备期或轴首';
@@ -1334,6 +1336,7 @@ export default function Builds() {
           )}
 
           <Panel
+            className="build-skills"
             title="技能段伤害"
             extra={<span className="muted" style={{ fontWeight: 400, fontSize: 10 }}>· 随右侧配置实时重算</span>}
           >

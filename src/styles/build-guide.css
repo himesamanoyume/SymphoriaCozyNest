@@ -1,0 +1,48 @@
+/* 只在指引打开时锁住背景。左栏暂时跟随文档滚动，使长轴底部的按钮也能单独定位。 */
+html:has(.build-guide[open]) { overflow: hidden; }
+body:has(.build-guide[open]) :is(.build-left, .axis-dock, .build-controls-shortcut) {
+  position: static;
+  max-height: none;
+  overflow: visible;
+}
+.build-guide {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+}
+.build-guide::backdrop { background: transparent; }
+.guide-spot {
+  position: absolute;
+  border-radius: 12px;
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 200vmax rgb(0 0 0 / 76%);
+  pointer-events: none;
+}
+.build-guide .modal-card {
+  position: absolute;
+  width: min(348px, calc(100% - 24px));
+  max-height: min(55%, calc(100% - 24px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  box-shadow: 0 10px 32px rgb(0 0 0 / 28%);
+}
+.guide-position { font-size: 11px; color: var(--accent); font-weight: 700; margin-bottom: 6px; }
+.build-guide .modal-message { color: var(--fg); line-height: 1.75; }
+.build-guide .modal-actions { margin-top: 12px; }
+.build-guide .modal-actions button { min-height: 32px; }
+.build-guide .guide-skip { margin-right: auto; border-color: transparent; background: transparent; padding-inline: 4px; }
+.build-guide .modal-confirm { color: var(--card); }
+.build-guide button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 420px) {
+  .build-toolbar > button { padding-inline: 7px; }
+  .build-guide .modal-card { padding: 12px; }
+}
