@@ -5,6 +5,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 for (const width of [1440, 1024, 360, 320]) {
   test(`首次进入毕业搭配逐步指引，聚焦区域不被说明遮挡，结束不改轴（${width}）`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: width === 1440 || width === 360 ? 'dark' : 'light' });
     await page.setViewportSize({ width, height: width === 1440 ? 840 : width === 360 ? 720 : 568 });
     if (width === 1440) await page.addInitScript(value => {
       if (!localStorage.getItem('symphoria.axis.v1')) localStorage.setItem('symphoria.axis.v1', JSON.stringify(value));
@@ -15,7 +16,12 @@ for (const width of [1440, 1024, 360, 320]) {
     await expect(dialog).toContainText('先选主控，再排输出轴');
     const state = () => page.evaluate(() => [localStorage.getItem('symphoria.axis.v1'), localStorage.getItem('symphoria.heroGrades.v1')]);
     const before = await state();
-    await dialog.getByText('下一步').click();
+    const next = dialog.getByRole('button', { name: '下一步' });
+    const textColor = await next.evaluate(button => getComputedStyle(button).color);
+    await next.hover();
+    await expect(next).toHaveCSS('color', textColor);
+    expect(await next.evaluate(button => getComputedStyle(button).backgroundColor)).not.toBe(textColor);
+    await next.click();
     await dialog.getByText('上一步').click();
     await expect(dialog).toContainText('先选主控');
     const titles = [];

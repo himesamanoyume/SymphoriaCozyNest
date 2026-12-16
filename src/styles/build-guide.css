@@ -40,7 +40,8 @@ body:has(.build-guide[open]) :is(.build-left, .axis-dock, .build-controls-shortc
 .build-guide .modal-actions { margin-top: 12px; }
 .build-guide .modal-actions button { min-height: 32px; }
 .build-guide .guide-skip { margin-right: auto; border-color: transparent; background: transparent; padding-inline: 4px; }
-.build-guide .modal-confirm { color: var(--card); }
+.build-guide .modal-confirm,
+.build-guide .modal-confirm:hover { color: var(--card); }
 .build-guide button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 420px) {
   .build-toolbar > button { padding-inline: 7px; }
