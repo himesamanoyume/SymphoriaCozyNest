@@ -168,18 +168,13 @@ export default function Progress({ world }: Props) {
       const fac = FACILITY_BY_ID.get(it.fac);
       if (!fac) continue;
       const slotKeys = fac.slots ? fac.slots.map((s) => s.key) : [null];
-      const laborOf = (key: string | null) =>
-        fac.slots ? fac.slots.find((s) => s.key === key)?.labor ?? fac.labor! : fac.labor!;
-      const wantOf = (key: string | null) =>
-        fac.slots ? fac.slots.find((s) => s.key === key)?.want ?? fac.want : fac.want;
-
       let allOk = true;
       for (const key of slotKeys) {
-        const cands = candidatesFor(fac, laborOf(key), wantOf(key), fac.prefer, world.bonus);
+        const cands = candidatesFor(fac, world.bonus, key);
         const slot = it.slots.find((s) => (s.key ?? "") === (key ?? ""));
-        if (!slot) continue;
-        const g = gradeSlot(cands, slot, world.bonus);
         petSlots++;
+        if (!slot) { allOk = false; continue; }
+        const g = gradeSlot(cands, slot, world.bonus);
         if (g.ok) doneSlots++;
         else allOk = false;
       }

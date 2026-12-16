@@ -36,9 +36,9 @@ export default function Overview({ world }: Props) {
   return (
     <>
       <p className="lede">
-        每个工种只列出<b>有不可替代之处</b>的奇波：资质达到「野外可抓最高值」以上的全部候选，来源（野外 /
+        每个工种按设施体型筛选，列出资质达到<b>野外可抓最高值</b>及以上的候选，来源（野外 /
         Boss / 孵蛋）都标出来。资质上界已按<b>世界等级 {world.level}（+{world.bonus}）</b>换算。
-        点卡片右上角的设施名，可以在<b>精灵笔记</b>里新建对应的培养进度记录卡。
+        右侧百分比为资质本身的效果，天赋单独列出。点卡片右上角的设施名，可在<b>精灵笔记</b>里新建设施记录。
       </p>
 
       <div className="grid grid-top">
@@ -64,8 +64,10 @@ export default function Overview({ world }: Props) {
               </span>
             </CardHead>
             <div className="card-rule">
-              天赋建议装 <b>{WANT_LABEL[card.want]}</b>
-              {WANT_HINT[card.want] ? `（${WANT_HINT[card.want]}）` : ""}
+              {card.want === 'other' ? '按资质选择，无指定天赋' : <>
+                天赋建议装 <b>{WANT_LABEL[card.want]}</b>
+                {WANT_HINT[card.want] ? `（${WANT_HINT[card.want]}）` : ""}
+              </>}
             </div>
             {card.candidates.map((e) => (
               <PetRow key={e.pet.id} e={e} />
@@ -114,7 +116,7 @@ export default function Overview({ world }: Props) {
         <article>
           <h4>候选规则</h4>
           <ul>
-            <li>门槛 = 可野外获取奇波的最高资质</li>
+            <li>门槛 = 符合设施体型的野外奇波最高资质</li>
             <li>资质 ≥ 门槛的野外 / Boss / 孵蛋全部列出</li>
             <li>同演化线且同资质，只留最低阶段</li>
             <li>低于门槛的一律过滤，不看来源</li>
@@ -124,22 +126,22 @@ export default function Overview({ world }: Props) {
           <h4>天赋怎么装</h4>
           <ul>
             <li>
-              <b>燃火 / 锻造</b>：小胃口的好帮手
+              <b>熔炉 / 熔炼铺 / 锻造铺</b>：小胃口的好帮手省饱食
             </li>
             <li>
-              <b>手工</b>：磨坊用磨制先锋，其余天性返材料
+              <b>手工</b>：磨坊用磨制先锋；制革、纺织设施用对应天性返材料
             </li>
             <li>
-              <b>元素</b>：石炉类提炼天性；祭坛用元素能手
+              <b>元素</b>：元素石炉用提炼天性；祭坛按产物元素选择对应能手，列出多个时任选其一
             </li>
             <li>
               <b>采集</b>：先锋减间隔
             </li>
             <li>
-              <b>耕作 / 浇水</b>：金技能优先
+              <b>耕作小屋</b>：种植先锋用于播种，浇水先锋用于浇水，收获不要求种植先锋
             </li>
             <li>
-              <b>孵化桩</b>：按秒直减
+              <b>孵化桩</b>：资质缩短孵化时间，促进孵化天赋另按秒减时
             </li>
             <li>
               天赋等级：<b className="lv-1">1 蓝</b> / <b className="lv-2">2 紫</b> /{" "}
@@ -148,18 +150,12 @@ export default function Overview({ world }: Props) {
           </ul>
         </article>
         <article>
-          <h4>两套算法</h4>
+          <h4>资质效果怎么看</h4>
           <ul>
-            <li>
-              加工：<code>资质 ÷ (1 − 资质/100)</code>
-            </li>
-            <li>
-              采集：<code>ceil(资质 ÷ 3) % 速度</code>；浇水 / 种植：<code>ceil(资质 ÷ 6) % 速度</code>
-            </li>
-            <li>
-              孵化：<code>直接减秒</code>
-            </li>
-            <li>天赋与资质加算，所以时间 -10% 收益远大于双倍 10%</li>
+            <li>右侧百分比按资质查表，不含天赋、科技或其他加成，不代表实际产量。</li>
+            <li>加工、锻造、采集、浇水和孵化分别计算减时。如资质 88，加工减时 84%，采集间隔缩短 27.98%。</li>
+            <li>播种提高不消耗种子的概率；收获提高获得种子的概率。</li>
+            <li>自定义资质超出 1–100 的整数档时，效果显示「—」，不影响候选筛选。</li>
           </ul>
         </article>
         <article>

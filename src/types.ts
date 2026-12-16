@@ -75,8 +75,8 @@ export interface EvaluatedPet {
   pet: Pet;
   baseScore: number;
   score: number; // 含世界等级加成
-  talent: Talent | null;
-  value: number;
+  talents: Talent[];
+  value: number | null; // 资质效果百分比；自定义资质超出配置表时未知
   display: string;
   unit: string;
 }

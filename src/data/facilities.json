@@ -15,7 +15,7 @@
   "name": "烹饪锅",
   "cat": "production",
   "size": 2,
-  "want": "satiety",
+  "want": "other",
   "prefer": null,
   "limit": 2,
   "labor": "1",
@@ -37,7 +37,7 @@
   "name": "料理铺",
   "cat": "production",
   "size": 4,
-  "want": "satiety",
+  "want": "other",
   "prefer": null,
   "limit": 1,
   "labor": "1",
@@ -59,8 +59,8 @@
   "name": "工作台",
   "cat": "production",
   "size": 2,
-  "want": "return",
-  "prefer": "制革",
+  "want": "other",
+  "prefer": null,
   "limit": 2,
   "labor": "2",
   "slots": null
@@ -125,8 +125,8 @@
   "name": "工作室",
   "cat": "production",
   "size": 4,
-  "want": "return",
-  "prefer": "纺织",
+  "want": "other",
+  "prefer": null,
   "limit": 1,
   "labor": "2",
   "slots": null
@@ -147,7 +147,7 @@
   "name": "炼金台",
   "cat": "production",
   "size": 2,
-  "want": "return",
+  "want": "other",
   "prefer": null,
   "limit": 1,
   "labor": "4",
@@ -158,7 +158,7 @@
   "name": "共鸣石台",
   "cat": "production",
   "size": 2,
-  "want": "return",
+  "want": "other",
   "prefer": null,
   "limit": 1,
   "labor": "4",
@@ -289,7 +289,7 @@
     "key": "harvest",
     "label": "收获",
     "labor": "5",
-    "want": "duration"
+    "want": "other"
    }
   ]
  }

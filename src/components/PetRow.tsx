@@ -6,12 +6,6 @@ import Term from "./Term";
 const TALENT_LEVEL = 3;
 
 export default function PetRow({ e }: { e: EvaluatedPet }) {
-  const t = e.talent;
-  const levels = t
-    ? [0, 1, 2]
-        .map((i) => `${i + 1} 级 ${t.kind === "hatch" ? `-${t.sec[i]}秒` : `${t.pct[i]}%`}`)
-        .join(" · ")
-    : "";
   return (
     <div className="pet-row">
       <img src={petImage(e.pet.id)} alt={e.pet.name} loading="lazy" />
@@ -25,15 +19,12 @@ export default function PetRow({ e }: { e: EvaluatedPet }) {
           {e.pet.maps ? ` · ${e.pet.maps}` : " · 无野外点位"}
         </div>
         <div className="chips">
-          {t ? (
-            <Term tip={`${t.name} · ${TALENT_LEVEL} 级\n${t.desc}\n等级数值：${levels}`}>
-              <span className={`chip lv-${TALENT_LEVEL}`}>
-                {t.name} <b>{TALENT_LEVEL} 级</b>
-              </span>
-            </Term>
-          ) : (
-            <span className="chip k-none">无天赋加成</span>
-          )}
+          {e.talents.map(t => {
+            const levels = t.pct.map((pct, i) => `${i + 1} 级 ${t.kind === 'hatch' ? `-${t.sec[i]}秒` : `${pct}%`}`).join(' · ');
+            return <Term key={t.id} tip={`${t.name} · ${TALENT_LEVEL} 级\n${t.desc}\n等级数值：${levels}`}>
+              <span className={`chip lv-${TALENT_LEVEL}`}>{t.name} <b>{TALENT_LEVEL} 级</b></span>
+            </Term>;
+          })}
         </div>
       </div>
       <div className="pet-value">

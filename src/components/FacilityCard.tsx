@@ -1,4 +1,4 @@
-import { AVAL_LABEL, candidatesFor, FACILITY_BY_ID, gradeSlot, LABOR_ICON, petImage, TALENT_BY_ID } from "../logic";
+import { AVAL_LABEL, candidatesFor, FACILITY_BY_ID, gradeSlot, LABOR_ICON, petImage } from "../logic";
 import type { TrackedFacility } from "../types";
 import Combobox from "./Combobox";
 import TrackedCardFrame, { type CardDragHandle } from "./TrackedCard";
@@ -20,14 +20,11 @@ export default function FacilityCard({ item, index, world, onRemove, onPatch, dr
   const slotKeys = fac.slots ? fac.slots.map((s) => s.key) : [null];
   const laborOf = (key: string | null) =>
     fac.slots ? fac.slots.find((s) => s.key === key)?.labor ?? fac.labor! : fac.labor!;
-  const wantOf = (key: string | null) =>
-    fac.slots ? fac.slots.find((s) => s.key === key)?.want ?? fac.want : fac.want;
 
   let allOk = true;
   const rendered = slotKeys.map((key) => {
     const labor = laborOf(key);
-    const want = wantOf(key);
-    const cands = candidatesFor(fac, labor, want, fac.prefer, world.bonus);
+    const cands = candidatesFor(fac, world.bonus, key);
     const slot =
       item.slots.find((s) => (s.key ?? "") === (key ?? "")) ??
       { key, pet: null, score: "", talent: "", lv: 3 };
@@ -35,11 +32,7 @@ export default function FacilityCard({ item, index, world, onRemove, onPatch, dr
     if (!g.ok) allOk = false;
 
     const cand = g.cand;
-    const talentOptions = cand
-      ? cand.pet.talents
-          .map((id) => TALENT_BY_ID.get(id))
-          .filter((t) => !!t && t.laborId === labor && (t!.kind === want || cand.talent?.id === t!.id))
-      : [];
+    const talentOptions = cand?.talents ?? [];
 
     const label = fac.slots?.find((s) => s.key === key);
 
@@ -67,7 +60,7 @@ export default function FacilityCard({ item, index, world, onRemove, onPatch, dr
             emptyLabel="未选择"
             onChange={(v) => {
               const next = cands.find((c) => c.pet.id === v);
-              onPatch(key, { pet: v || null, talent: next?.talent?.id ?? "" });
+              onPatch(key, { pet: v || null, talent: next?.talents[0]?.id ?? "" });
             }}
             placeholder="选择奇波"
           />
@@ -85,42 +78,44 @@ export default function FacilityCard({ item, index, world, onRemove, onPatch, dr
               onChange={(e) => onPatch(key, { score: e.target.value })}
             />
           </label>
-          <div className="t-field">
-            <span>天赋</span>
-            <Combobox
-              className="t-talent-combo"
-              ariaLabel="天赋"
-              value={slot.talent}
-              options={talentOptions.map((t) => ({
-                value: t!.id,
-                label: t!.name,
-                hint: t!.kind === "hatch" ? `-${t!.sec[2]} 秒` : `${t!.pct[2]}%`,
-              }))}
-              onChange={(v) => onPatch(key, { talent: v })}
-              emptyLabel="未选择"
-              placeholder="选择天赋"
-            />
-          </div>
-          <div className="t-field">
-            <span>等级</span>
-            <Combobox
-              className="t-lv-combo"
-              ariaLabel="天赋等级"
-              value={slot.lv ? String(slot.lv) : ""}
-              options={[
-                { value: "1", label: "1 蓝" },
-                { value: "2", label: "2 紫" },
-                { value: "3", label: "3 金" },
-              ]}
-              emptyLabel="未选择"
-              onChange={(v) => onPatch(key, { lv: v ? Number(v) : 0 })}
-            />
-          </div>
+          {talentOptions.length > 0 && <>
+            <div className="t-field">
+              <span>天赋</span>
+              <Combobox
+                className="t-talent-combo"
+                ariaLabel="天赋"
+                value={slot.talent}
+                options={talentOptions.map((t) => ({
+                  value: t.id,
+                  label: t.name,
+                  hint: t.kind === "hatch" ? `-${t.sec[2]} 秒` : `${t.pct[2]}%`,
+                }))}
+                onChange={(v) => onPatch(key, { talent: v })}
+                emptyLabel="未选择"
+                placeholder="选择天赋"
+              />
+            </div>
+            <div className="t-field">
+              <span>等级</span>
+              <Combobox
+                className="t-lv-combo"
+                ariaLabel="天赋等级"
+                value={slot.lv ? String(slot.lv) : ""}
+                options={[
+                  { value: "1", label: "1 蓝" },
+                  { value: "2", label: "2 紫" },
+                  { value: "3", label: "3 金" },
+                ]}
+                emptyLabel="未选择"
+                onChange={(v) => onPatch(key, { lv: v ? Number(v) : 0 })}
+              />
+            </div>
+          </>}
         </div>
 
         {cand && (
           <div className="t-target">
-            毕业目标：资质 <b>{g.need}</b> · 天赋 <b>{cand.talent?.name ?? "无需天赋"}</b>
+            毕业目标：资质 <b>{g.need}</b> · <b>{talentOptions.map(t => t.name).join(' 或 ') || '无需指定天赋'}</b>
           </div>
         )}
 
