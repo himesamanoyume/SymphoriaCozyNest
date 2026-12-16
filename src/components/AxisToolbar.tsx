@@ -6,13 +6,14 @@ interface Props {
   presets: { id: string; name: string }[];
   onSavePreset?: (name: string) => void;
   onLoadPreset?: (id: string) => void;
+  onDeletePreset: (id: string) => void;
   onClear: () => void;
   onExport?: () => void;
   onImport?: () => void;
 }
 
 /** 输出轴工具栏：保存/读取预设、清空、导入导出。 */
-export default function AxisToolbar({ segmentCount, presets, onSavePreset, onLoadPreset, onClear, onExport, onImport }: Props) {
+export default function AxisToolbar({ segmentCount, presets, onSavePreset, onLoadPreset, onDeletePreset, onClear, onExport, onImport }: Props) {
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState("");
 
@@ -62,6 +63,8 @@ export default function AxisToolbar({ segmentCount, presets, onSavePreset, onLoa
           placeholder="读取预设"
           options={presets.map((preset) => ({ value: preset.id, label: preset.name }))}
           onChange={(id) => { if (id) onLoadPreset(id); }}
+          removeLabel="删除预设"
+          onRemove={onDeletePreset}
         />
       )}
       <button type="button" className="axis-mini axis-clear" disabled={!segmentCount} onClick={onClear}>

@@ -1,4 +1,4 @@
-import { createPersistentStore } from "./persist";
+import { createPersistentStore, useStoreValue } from "./persist";
 import type { AxisGroup, AxisSegmentState } from "../logic/axis";
 
 /** 输出轴预设：按角色存档，切回来时直接套用段与组。 */
@@ -21,11 +21,13 @@ export const axisPresetStore = createPersistentStore<AxisPreset[]>({
   validate: (value): value is AxisPreset[] => Array.isArray(value),
 });
 
-export function listAxisPresets(heroId: string): AxisPreset[] {
-  return axisPresetStore
-    .get()
-    .filter((preset) => preset.heroId === heroId)
-    .sort((a, b) => b.savedAt - a.savedAt);
+export function useAxisPresets(heroId?: string): AxisPreset[] {
+  const presets = useStoreValue(axisPresetStore);
+  return heroId ? presets.filter((preset) => preset.heroId === heroId).sort((a, b) => b.savedAt - a.savedAt) : [];
+}
+
+export function deleteAxisPreset(heroId: string, id: string) {
+  axisPresetStore.set((prev) => prev.filter((item) => item.heroId !== heroId || item.id !== id));
 }
 
 /** 保存（同名同角色直接覆盖），返回这条预设。 */

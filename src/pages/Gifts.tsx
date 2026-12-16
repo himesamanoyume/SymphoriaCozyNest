@@ -1,8 +1,12 @@
 import { gifts, partners } from '../data/gifts.json';
+import { registerGlossary } from '../glossary';
+import { heroGlossaryEntry } from '../logic/loadout';
 import { Card, CardHead } from '../ui/Card';
 import '../styles/gifts.css';
 
-const names: Readonly<Record<string, string>> = partners;
+// 直达礼物页也要有角色吐司，无需先去毕业搭配下载整份装备数据。
+registerGlossary(Object.values(partners).map(heroGlossaryEntry));
+const roster: Readonly<Record<string, { name: string; profession: string }>> = partners;
 
 export default function Gifts() {
   return (
@@ -28,7 +32,7 @@ export default function Gifts() {
               {gift.heroes.map(id => (
                 <li key={id}>
                   <img src={`/data/media/heroes/${id}.webp`} alt="" width="40" height="40" loading="lazy" />
-                  {names[id]}
+                  <span>{roster[id].name}</span>
                 </li>
               ))}
             </ul>

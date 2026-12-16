@@ -66,6 +66,18 @@
   text-align: left;
   cursor: pointer;
 }
+.cbx-panel-removable { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 4px; }
+.cbx-panel-removable .cbx-option { align-items: center; min-height: 30px; }
+.cbx-remove {
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--bad);
+  font-size: 11px;
+  cursor: pointer;
+}
+.cbx-remove:hover, .cbx-remove:focus-visible { background: color-mix(in srgb, var(--bad) 14%, transparent); }
 .cbx-option.is-active { background: var(--accent-soft); }
 .cbx-option.is-selected { font-weight: 700; background: var(--accent-soft); }
 .cbx-empty { padding: 10px; text-align: center; font-size: 11px; color: var(--fg-faint); }

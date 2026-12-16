@@ -5,7 +5,7 @@ import { ROOT, downloadMedia, writeJson } from './common.mjs';
 export function giftCatalog(details, resourceVersion) {
   const gifts = new Map();
   const partners = {};
-  for (const { id, title, heroProfile } of details) {
+  for (const { id, title, profession, heroProfile } of details) {
     if (heroProfile?.sourcePackageVersion !== resourceVersion || !Array.isArray(heroProfile?.gifts)) {
       throw Error(`角色 ${id} 缺少同版本的礼物偏好数据`);
     }
@@ -16,7 +16,8 @@ export function giftCatalog(details, resourceVersion) {
       if (gift.name !== name || gift.normalValue !== normalValue || gift.image !== image.url || gift.heroes.includes(id)) {
         throw Error(`重复或冲突的礼物记录：${id}/${item}`);
       }
-      partners[id] = title;
+      if (!profession) throw Error(`角色 ${id} 缺少职业`);
+      partners[id] = { name: title, profession };
       gift.heroes.push(id);
       gifts.set(item, gift);
     }

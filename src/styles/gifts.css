@@ -1,5 +1,5 @@
 .gift-grid {
-  align-items: start;
+  grid-auto-rows: 1fr;
 }
 
 .gift-card {

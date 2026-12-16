@@ -5,7 +5,7 @@ import Combobox from './Combobox';
 import Term from './Term';
 import AxisSegmentRow from './AxisSegmentRow';
 import AxisToolbar from './AxisToolbar';
-import { findAxisPreset, listAxisPresets, saveAxisPreset } from '../stores/axisPresets';
+import { deleteAxisPreset, findAxisPreset, saveAxisPreset, useAxisPresets } from '../stores/axisPresets';
 import { AxisGroupMenu, AxisPendingMenu, AxisTabMenu } from './AxisMenus';
 import { confirmAction } from '../ui/feedback';
 import { pinLevelKeys, suggestedProduction } from '../combat/axisCompiler';
@@ -496,15 +496,22 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
     }
   };
   // 输出轴预设：按角色存，保存后出现在工具栏的下拉里。
-  const [presets, setPresets] = useState<{ id: string; name: string }[]>([]);
-  useEffect(() => {
-    setPresets(heroId ? listAxisPresets(heroId).map((p) => ({ id: p.id, name: p.name })) : []);
-  }, [heroId, segments, groups]);
+  const presets = useAxisPresets(heroId);
 
   const savePreset = (name: string) => {
     if (!heroId) return;
     saveAxisPreset({ name, heroId, segments: pinLevelKeys(segments, parsed), groups, petFacts, supportFacts, favorability });
-    setPresets(listAxisPresets(heroId).map((p) => ({ id: p.id, name: p.name })));
+  };
+
+  const deletePreset = async (id: string) => {
+    const preset = presets.find(p => p.id === id);
+    if (!preset || !await confirmAction({
+      title: '删除轴预设？',
+      message: `将删除预设「${preset.name}」，当前编辑的输出轴不会改变。`,
+      confirmLabel: '删除',
+      danger: true,
+    })) return;
+    deleteAxisPreset(preset.heroId, id);
   };
 
   const loadPreset = async (id: string) => {
@@ -836,6 +843,7 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
       presets={presets}
       onSavePreset={savePreset}
       onLoadPreset={loadPreset}
+      onDeletePreset={deletePreset}
       onClear={() => {
         if (!segments.length) return;
         void confirmAction({

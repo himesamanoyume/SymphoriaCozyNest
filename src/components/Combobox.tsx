@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useFloatingMenu } from "./useFloatingMenu";
 import { useDismiss } from "../hooks/useDismiss";
@@ -18,6 +18,9 @@ interface Props {
   value: string;
   options: ComboOption[];
   onChange: (value: string) => void;
+  /** 可删除的存档：删除与选择分开，不触发 onChange。 */
+  onRemove?: (value: string) => void;
+  removeLabel?: string;
   placeholder?: string;
   emptyLabel?: string;
   disabled?: boolean;
@@ -35,6 +38,8 @@ export default function Combobox({
   value,
   options,
   onChange,
+  onRemove,
+  removeLabel = "删除",
   placeholder = "请选择",
   emptyLabel,
   disabled,
@@ -99,14 +104,19 @@ export default function Combobox({
     else requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   };
 
-  const commit = (v: string) => {
-    onChange(v);
+  const commit = (v: string, action = onChange) => {
+    action(v);
     setOpen(false);
     setQuery("");
     if (compact) buttonRef.current?.focus({ preventScroll: true });
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (compact && open && onRemove && e.key === "Delete" && list[activeIndex]?.value) {
+      e.preventDefault();
+      commit(list[activeIndex].value, onRemove);
+      return;
+    }
     if (compact && (e.key === "Tab" || e.key === "Escape")) {
       if (open && e.key === "Escape") e.preventDefault();
       setOpen(false);
@@ -139,29 +149,41 @@ export default function Combobox({
   };
 
   const renderPanel = () => (
-    <div className={`cbx-panel floating-menu${compact ? " cbx-panel-compact" : ""}`} role="listbox" id={listId} aria-label={ariaLabel} ref={panelRef}>
+    <div className={`cbx-panel floating-menu${compact ? " cbx-panel-compact" : ""}${onRemove ? " cbx-panel-removable" : ""}`} role="listbox" id={listId} aria-label={ariaLabel} ref={panelRef}>
       {list.length === 0 && <div className="cbx-empty">没有匹配项</div>}
       {list.map((o, i) => (
-        <button
-          type="button"
-          key={o.value || "__empty"}
-          id={`${listId}-${i}`}
-          tabIndex={compact ? -1 : undefined}
-          onMouseDown={compact ? (event) => event.preventDefault() : undefined}
-          className={`cbx-option ${i === activeIndex ? "is-active" : ""} ${o.value === value ? "is-selected" : ""}`}
-          onMouseEnter={() => setActiveIndex(i)}
-          onClick={() => commit(o.value)}
-          role="option"
-          aria-selected={o.value === value}
-        >
-          {o.icon ? (
-            <img className="cbx-icon" src={o.icon} alt="" loading="lazy" />
-          ) : (
-            !compact && <span className="cbx-letter">{o.label.slice(0, 1)}</span>
+        <Fragment key={o.value || "__empty"}>
+          <button
+            type="button"
+            id={`${listId}-${i}`}
+            tabIndex={compact ? -1 : undefined}
+            onMouseDown={compact ? (event) => event.preventDefault() : undefined}
+            className={`cbx-option ${i === activeIndex ? "is-active" : ""} ${o.value === value ? "is-selected" : ""}`}
+            onMouseEnter={() => setActiveIndex(i)}
+            onClick={() => commit(o.value)}
+            role="option"
+            aria-selected={o.value === value}
+          >
+            {o.icon ? (
+              <img className="cbx-icon" src={o.icon} alt="" loading="lazy" />
+            ) : (
+              !compact && <span className="cbx-letter">{o.label.slice(0, 1)}</span>
+            )}
+            <span className="cbx-label">{o.label}</span>
+            {o.hint && <span className="cbx-hint">{o.hint}</span>}
+          </button>
+          {onRemove && o.value && (
+            <button
+              type="button"
+              className="cbx-remove"
+              aria-label={`${removeLabel}：${o.label}`}
+              onMouseEnter={() => setActiveIndex(i)}
+              onClick={() => commit(o.value, onRemove)}
+            >
+              删除
+            </button>
           )}
-          <span className="cbx-label">{o.label}</span>
-          {o.hint && <span className="cbx-hint">{o.hint}</span>}
-        </button>
+        </Fragment>
       ))}
     </div>
   );

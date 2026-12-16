@@ -236,6 +236,46 @@ test('红宝石长按按当前弹药展开，存入实际动作，耗尽后不�
   expect(stored.segments.map((s: { componentKey: string }) => s.componentKey)).toEqual(['10300201:reload', '10300201:burst:1']);
 });
 
+test('删除轴预设要确认，保留当前轴和其他角色的同名预设，刷新后不恢复', async ({ page }) => {
+  await page.goto('/builds');
+  const pick = page.locator('.axis-preset-pick .cbx-display');
+  const add = page.locator('.axis-dock .axis-add-tab .cbx-display');
+  await add.click();
+  await page.locator('.cbx-panel .cbx-option').first().click();
+  await page.locator('.axis-preset-save-open').click();
+  await page.getByLabel('预设名称').fill('测试轴');
+  await page.getByLabel('预设名称').press('Enter');
+  await expect(pick).toBeVisible();
+  await page.evaluate(() => {
+    const key = 'symphoria.axis.presets.v1';
+    const data = JSON.parse(localStorage.getItem(key)!);
+    data.value.push({ ...data.value[0], heroId: 'other', id: 'other-preset' });
+    localStorage.setItem(key, JSON.stringify(data));
+  });
+  await page.reload();
+  await add.click();
+  await page.locator('.cbx-panel .cbx-option').first().click();
+  const segments = page.locator('.axis-seg');
+  await expect(segments).toHaveCount(2);
+  const remove = page.getByRole('button', { name: '删除预设：测试轴' });
+  await pick.click();
+  await remove.click();
+  const dialog = page.getByRole('alertdialog', { name: '删除轴预设？' });
+  await expect(dialog).toContainText('测试轴');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(segments).toHaveCount(2);
+  await pick.click();
+  await remove.click();
+  await dialog.getByRole('button', { name: '删除' }).click();
+  await expect(pick).toHaveCount(0);
+  await expect(segments).toHaveCount(2);
+  await page.reload();
+  await expect(segments).toHaveCount(2);
+  await expect(pick).toHaveCount(0);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('symphoria.axis.presets.v1')!).value);
+  expect(saved).toMatchObject([{ id: 'other-preset', name: '测试轴' }]);
+});
+
 test('兰香子旧星携反击随原等级解码，换级和跨等级读取预设始终保留原动作', async ({ page }) => {
   const share = { ...corrected, heroId: '101014', heroName: '兰香子', skillLevels: { '10101422': 3 }, groups: [],
     segments: [{ ...corrected.segments[0], componentKey: '10101422:seg:2', produce: {}, groupId: null }] };

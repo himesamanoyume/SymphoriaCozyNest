@@ -30,6 +30,8 @@ test('礼物偏好在手机和桌面端导航等高，头像和礼物图标均�
     await page.setViewportSize({ width, height: 800 });
     const nav = await page.locator('.nav a').evaluateAll(links => links.map(link => [link.offsetTop, link.offsetHeight]));
     expect(nav).toEqual(Array(4).fill(nav[0]));
+    const heights = await page.locator('.gift-card').evaluateAll(cards => cards.map(card => card.offsetHeight));
+    expect(heights).toEqual(Array(10).fill(heights[0]));
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     expect(await page.locator('.gift-head, .gift-partners li, .gift-head .pet-sub').evaluateAll(nodes =>
       nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.textContent))).toEqual([]);
@@ -40,6 +42,24 @@ test('礼物偏好在手机和桌面端导航等高，头像和礼物图标均�
     img.loading = 'eager';
     return img.decode();
   })));
+});
+
+test('直达礼物偏好即可悬停和固定角色吐司，头像不触发', async ({ page }) => {
+  await page.goto('/gifts');
+  const card = page.getByRole('article', { name: '苗鸡玩偶' });
+  const name = card.getByText('西芙莉雅', { exact: true });
+  const tip = page.locator('.auto-term-tip');
+  await name.hover();
+  await expect(tip).toBeVisible();
+  await expect(tip.locator('.term-title')).toHaveText('西芙莉雅');
+  await expect(tip).toContainText('角色 · 猛攻');
+  await name.click();
+  await card.locator('.gift-head img').hover();
+  await expect(tip).toBeVisible();
+  await expect(tip).toHaveClass(/is-pinned/);
+  await page.keyboard.press('Escape');
+  await name.locator('..').locator('img').hover();
+  await expect(tip).toBeHidden();
 });
 
 test("输出轴：添加伤害段、彩色吐司与 Worker 求解", async ({ page }) => {

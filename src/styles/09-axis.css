@@ -20,7 +20,7 @@
 /* 输出轴预设：保存时在原地弹一个名称输入，读取用紧凑下拉 */
 .axis-preset-save { display: inline-flex; align-items: center; gap: 4px; }
 .axis-preset-save input {
-  width: 120px; height: 22px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px;
+  width: 120px; height: 30px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--card); color: var(--fg); font-size: 10.5px;
 }
 .axis-preset-pick { width: 132px; }

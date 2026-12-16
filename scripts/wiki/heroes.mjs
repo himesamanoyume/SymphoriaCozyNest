@@ -70,7 +70,7 @@ for (const [id, hero] of Object.entries(aggregate.heroes)) {
   const item = catalogById.get(id);
   const detail = await fetchDetail('hero', id);
   const { sourcePackageVersion, gifts } = detail.heroProfile ?? {};
-  giftProfiles.push({ id, title: detail.title, heroProfile: { sourcePackageVersion, gifts } });
+  giftProfiles.push({ id, title: detail.title, profession: hero.profession, heroProfile: { sourcePackageVersion, gifts } });
   collectFormTracks(formTracks, detail, version.resourceVersion);
   const parsed = parseSourceVersion(detail.growthSources?.sourceVersion);
   if (parsed) sourceVersions.add(detail.growthSources.sourceVersion);

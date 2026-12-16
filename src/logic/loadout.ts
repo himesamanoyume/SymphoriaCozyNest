@@ -234,16 +234,14 @@ export function normalizeHeroSkills(skills: HeroSkillsMap): HeroSkillsMap {
   return entry ? { ...rest, [STAR_TRAVELER]: { ...entry, name: STAR_TRAVELER_NAME, avatar: STAR_TRAVELER_AVATAR } } : rest;
 }
 
+export function heroGlossaryEntry({ name, profession }: Pick<HeroData, 'name' | 'profession'>) {
+  return [name, { title: name, body: `角色 · ${PROFESSION_NAMES[profession] ?? "未知职业"}` }] as const;
+}
+
 export function loadLoadout(): Promise<LoadoutData> {
   if (!loadoutPromise) {
     loadoutPromise = fetchJSON<LoadoutData>(dataUrl("loadout")).then(normalizeHeroRoster).then((data) => {
-      const items: (readonly [string, { title: string; body: string }])[] = [];
-      for (const hero of data.heroes) {
-        items.push([hero.name, {
-          title: hero.name,
-          body: `角色 · ${PROFESSION_NAMES[hero.profession] ?? "未知职业"}`,
-        }]);
-      }
+      const items: (readonly [string, { title: string; body: string }])[] = data.heroes.map(heroGlossaryEntry);
       for (const eq of data.equipment) {
         const set = eq.set ? `\n套装：${eq.set.name}` : "";
         items.push([eq.name, {
