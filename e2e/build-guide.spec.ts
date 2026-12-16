@@ -11,6 +11,7 @@ for (const width of [1440, 1024, 360, 320]) {
     }, corrected);
     await page.goto('/builds');
     const dialog = page.getByRole('dialog', { name: '毕业搭配使用指引' });
+    await expect(page.locator('.build-axis')).toBeAttached({ timeout: 20_000 });
     await expect(dialog).toContainText('先选主控，再排输出轴');
     const state = () => page.evaluate(() => [localStorage.getItem('symphoria.axis.v1'), localStorage.getItem('symphoria.heroGrades.v1')]);
     const before = await state();
