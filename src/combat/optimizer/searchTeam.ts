@@ -251,13 +251,35 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   };
 
   // 保留多个不同搭配：按「角色 / 定弦 / 奇波 / 灵子 / 装备」签名去重。
-  const pool = new Map<string, { team: TeamMemberState[]; result: EvalResult }>();
+  type Candidate = { team: TeamMemberState[]; result: EvalResult };
+  const pool = new Map<string, Candidate>();
+  const cards = new Map<string, Candidate>();
+  // 同名奇波可能有多个 ID（如菜鸡）。仍按各自 ID 完整求值，仅在推荐卡片上合并。
+  const cardKey = (members: TeamMemberState[]) => members.map(m => `${m.heroId}:${m.pet ? petMap[m.pet]?.name ?? m.pet : ''}`).join('|');
+  const byResult = (a: Candidate, b: Candidate) => compare(b.result, a.result);
+  // 两个榜各自维护分数线。配装榜可能已被同分因子占满，不能用它截断页面推荐。
+  const keepBest = (board: Map<string, Candidate>, keyOf: (team: TeamMemberState[]) => string) => {
+    let cutoff: EvalResult | undefined;
+    return (members: TeamMemberState[], result: EvalResult) => {
+      if (cutoff && compare(result, cutoff) <= 0) return;
+      const key = keyOf(members);
+      const prev = board.get(key);
+      if (prev && compare(result, prev.result) <= 0) return;
+      board.set(key, { team: [...members], result });
+      if (board.size >= SOLUTION_KEEP * 2) {
+        const ordered = [...board.entries()].sort((a, b) => byResult(a[1], b[1]));
+        cutoff = ordered[SOLUTION_KEEP - 1][1].result;
+        for (const [drop] of ordered.slice(SOLUTION_KEEP)) board.delete(drop);
+      }
+    };
+  };
   // 与配装榜分开保留每个有序队伍的最好记录。只存方案及分数，复搜时重算库存与状态。
   const pairBest = new Map<string, { team: TeamMemberState[]; score: number; coverage: number; blockedRows: AxisIssue[] }>();
   const refinedPairs = new Set<string>();
   let learnedTrials = 0;
   const signature = teamSignatures();
-  let cutoff: EvalResult | undefined;
+  const rememberBuild = keepBest(pool, signature);
+  const rememberCard = keepBest(cards, cardKey);
   const remember = (members: TeamMemberState[], result: EvalResult) => {
     if (!members.every((m) => m.heroId)) return;
     const lineup = members.map(m => m.heroId).join('|');
@@ -265,17 +287,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     if (!prior || compare(result, prior) > 0) {
       pairBest.set(lineup, { team: [...members], score: result.score, coverage: result.coverage, blockedRows: result.blockedRows });
     }
-    // 已有50个不同配装不劣于该候选时，只更新队伍榜。同分保留先到者，不改变原有顺序。
-    if (cutoff && compare(result, cutoff) <= 0) return;
-    const key = signature(members);
-    const prev = pool.get(key);
-    if (!prev || compare(result, prev.result) > 0) pool.set(key, { team: [...members], result });
-    // 每条完整候选的评分不依赖后续候选；低于当前第 50 名的结果无需保留整份面板。
-    if (pool.size >= SOLUTION_KEEP * 2) {
-      const ordered = [...pool.entries()].sort((a, b) => compare(b[1].result, a[1].result));
-      cutoff = ordered[SOLUTION_KEEP - 1][1].result;
-      for (const [drop] of ordered.slice(SOLUTION_KEEP)) pool.delete(drop);
-    }
+    rememberBuild(members, result);
+    if (axis) rememberCard(members, result);
   };
   const techniqueScore = (id: string, build: PetBuild | undefined, opening?: PetOpening) => {
     if (!input.petBuildData) return 0;
@@ -883,7 +896,15 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   if (joint.length) await bestSupportTeam(joint);
   const current = axis && currentCandidate(input, gradeOf, petIds);
   if (current) await evalMany([current, reverseSupports(current, mainIndex)]);
-  const ranked = [...pool.values()].sort((a, b) => compare(b.result, a.result));
+  const ranked = [...pool.values()].sort(byResult);
+  // 组合可能先以低分入榜、后被更优配装更新。同分时以实际胜出者为首，不能由 Map 插入顺序决定首卡。
+  if (axis && ranked.length) cards.set(cardKey(ranked[0].team), ranked[0]);
+  const recommended = [...cards.values()].sort((a, b) => byResult(a, b)
+    || Number(b === ranked[0]) - Number(a === ranked[0]));
+  const toSolutions = (rows: Candidate[]) => rows.slice(0, SOLUTION_KEEP).map(({ team, result }, i) => ({
+    rank: i + 1, team, score: result.score, heroScore: result.heroScore, petScore: result.petScore,
+    coverage: result.coverage, missingMarks: result.missingMarks, blockedRows: result.blockedRows,
+  }));
   let final = ranked[0]?.result ?? last;
   const winner = ranked[0]?.team ?? team;
   // 求解期间只算伤害所需属性；胜出方案再用同一回放构建完整面板、词条和增益列表。
@@ -923,16 +944,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     compute,
     search: { orderedTeams: pairBest.size, refinedTeams: refinedPairs.size, learnedTrials, jointTrials: joint.length,
       lineups: [...pairBest.values()].sort((a, b) => compare(b, a)).slice(0, SOLUTION_KEEP) },
-    solutions: ranked
-      .slice(0, SOLUTION_KEEP)
-      .map((entry, i) => ({
-        rank: i + 1,
-        team: entry.team,
-        score: entry.result.score,
-        heroScore: entry.result.heroScore,
-        petScore: entry.result.petScore,
-        coverage: entry.result.coverage,
-        missingMarks: entry.result.missingMarks, blockedRows: entry.result.blockedRows,
-      })),
+    solutions: toSolutions(ranked),
+    recommendations: toSolutions(recommended),
   };
 }

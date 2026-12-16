@@ -94,7 +94,7 @@
 }
 
 .build-controls-shortcut { display: none; }
-/* 求解结果候选：最多 10 个搭配，横向排，点一个切换整队 */
+/* 求解结果候选：按角色与奇波组合横向排列，点击切换整队 */
 .solution-row { display: grid; gap: 6px; }
 .solution-row-head { display: flex; align-items: baseline; gap: 8px; font-size: 11px; }
 .solution-row-head b { color: var(--accent); font-size: 11.5px; letter-spacing: .06em; }

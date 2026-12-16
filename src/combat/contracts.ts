@@ -139,7 +139,7 @@ export interface TeamSolveOutput extends Partial<ReturnType<typeof settlementRep
   missingMarks: Record<string, number>;
   blockedRows: AxisIssue[];
   evaluated: number;
-  /** 调试用的不同队伍最佳记录，不改变页面按实际分数排序的配装榜。 */
+  /** 每个有序角色阵容的最佳记录，独立于配装榜和页面推荐。 */
   search: {
     orderedTeams: number;
     refinedTeams: number;
@@ -150,8 +150,10 @@ export interface TeamSolveOutput extends Partial<ReturnType<typeof settlementRep
   };
   /** 本次求解的算力后端与批量统计（GPU 批次 / 面板数 / 耗时 / 回退原因）。 */
   compute: TeamSolveComputeReport;
-  /** 结算后保留的前若干个不同搭配（按印记满足率、伤害排序），第一个等于 team。 */
+  /** 原始配装榜，保留装备、灵子、培养等细节不同的完整方案。 */
   solutions: TeamSolveSolution[];
+  /** 输出轴推荐榜：同一站位的角色与奇波名称组合只保留最优配装，首名与实际应用方案一致。 */
+  recommendations: TeamSolveSolution[];
 }
 
 export interface TeamSolveSolution {

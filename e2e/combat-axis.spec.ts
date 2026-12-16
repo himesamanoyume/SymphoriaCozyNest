@@ -16,6 +16,12 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   expect(backend.report?.compute?.backend).toBe(backend.actual);
   expect(backend.report?.detected).toBeTruthy();
   expect(backend.report!.compute!.gpuPanels + backend.report!.compute!.cpuPanels).toBeGreaterThan(0);
+  const cards = page.locator('.solution-card');
+  await expect(cards).toHaveCount(50);
+  const labels = await cards.evaluateAll(nodes => nodes.map(node =>
+    [node.querySelector('.solution-team')?.textContent, node.querySelector('.solution-pets')?.textContent].join('|')));
+  expect(new Set(labels).size).toBe(50);
+  expect(new Set(await cards.locator('b').allTextContents()).size).toBeGreaterThan(1);
   const best = await page.locator('.solution-card b').first().innerText();
   await expect(page.locator('.solve-score b')).toHaveText(best);
   const heading = page.getByRole('heading', { name: /^输出轴结算/ });

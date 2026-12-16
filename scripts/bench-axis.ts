@@ -67,12 +67,17 @@ async function benchmark(axis: typeof sample) {
   if (winner.resources.imbalance.length || winner.axisResult.rows.length !== 53 || winner.axisResult.rows.filter(r => r.derived === '绽放').length !== 6) {
     throw Error('修正轴首名印记收支或绽放次数异常');
   }
-  // 在相同配装上逐一核验前 50 和各有序队伍的最好记录，不能只比第一名。
-  const candidates = [...out.solutions, ...out.search.lineups];
+  // 原始配装、各有序队伍及页面推荐分别验证，不能只比第一名。
+  const boards = [out.solutions, out.search.lineups, out.recommendations];
+  const candidates = boards.flat();
   const expectedOrders = (data.heroes.length - 1) * (data.heroes.length - 2);
   if (out.search.orderedTeams !== expectedOrders || out.search.jointTrials !== 0) throw Error('正式目录角色排列覆盖异常或误入小池穷举');
   if (JSON.stringify(out.team) !== JSON.stringify(out.solutions[0]?.team)) throw Error('实际应用的整队与首名不一致');
-  for (const board of [out.solutions, out.search.lineups]) {
+  if (JSON.stringify(out.recommendations[0]) !== JSON.stringify(out.solutions[0])
+    || new Set(out.recommendations.map(s => JSON.stringify(s.team.map(m => [m.heroId, m.pet && petMap[m.pet].name])))).size !== 50) {
+    throw Error('页面推荐首名与实际配装不一致或重复展示同一角色与奇波组合');
+  }
+  for (const board of boards) {
     if (board.length !== 50 || board[0].score !== out.score || board.some((row, i) => i && compareObjective(row, board[i - 1]) > 0)) {
       throw Error('正式轴候选榜缺行、逆序或首名得分不符');
     }
