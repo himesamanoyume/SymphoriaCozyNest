@@ -30,8 +30,19 @@ test('礼物偏好在手机和桌面端导航等高，头像和礼物图标均�
     await page.setViewportSize({ width, height: 800 });
     const nav = await page.locator('.nav a').evaluateAll(links => links.map(link => [link.offsetTop, link.offsetHeight]));
     expect(nav).toEqual(Array(4).fill(nav[0]));
-    const heights = await page.locator('.gift-card').evaluateAll(cards => cards.map(card => card.offsetHeight));
-    expect(heights).toEqual(Array(10).fill(heights[0]));
+    const rows = await page.locator('.gift-card').evaluateAll(cards => {
+      const byTop = new Map<number, number[]>();
+      for (const card of cards) {
+        const row = byTop.get(card.offsetTop) ?? [];
+        row.push(card.offsetHeight);
+        byTop.set(card.offsetTop, row);
+      }
+      return [...byTop.values()];
+    });
+    for (const row of rows) expect(new Set(row).size).toBe(1);
+    // 首行最多两排伙伴，末行有三排；单列时只有一排伙伴的卡片还应更矮。
+    expect(rows[0][0]).toBeLessThan(rows[rows.length - 1][0]);
+    if (width <= 360) expect(rows[2][0]).toBeLessThan(rows[0][0]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     expect(await page.locator('.gift-head, .gift-partners li, .gift-head .pet-sub').evaluateAll(nodes =>
       nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.textContent))).toEqual([]);
