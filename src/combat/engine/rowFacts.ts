@@ -14,9 +14,9 @@ export function validRowFacts(value: unknown): value is RowFacts {
     : ['hurt', 'dodge', 'kill', 'shieldLost'].includes(k) && typeof v === 'boolean');
 }
 
-export function rowFactsText(facts?: RowFacts) {
+export function rowFactsText(facts: RowFacts | undefined, heroName: (id: string) => string) {
   if (!facts) return '';
   const items = [facts.hurt && '主控受击', facts.dodge && '主控完美闪避', facts.kill && '主控击败目标', facts.shieldLost && '主控技能护盾全部破裂',
-    ...Object.entries(facts.hp ?? {}).map(([id, hp]) => `${id} 生命 ${hp}%`)].filter(Boolean);
+    ...Object.entries(facts.hp ?? {}).map(([id, hp]) => `${heroName(id)} 生命 ${hp}%`)].filter(Boolean);
   return items.length ? `行前：${items.join('、')}。` : '';
 }

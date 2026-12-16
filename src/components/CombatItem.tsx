@@ -1,21 +1,20 @@
-import type { ReactNode } from "react";
+import type { ReactNode } from 'react';
+import Term from './Term';
+import SkillText from './SkillText';
 
-/**
- * 增益条目：奇波卡片与角色卡片共用同一套结构（标题 + 标签 + 正文）。
- * 两处都从这里渲染，避免各自写一份导致间距/字号不一致。
- */
-export default function CombatItem({ title, tags, text }: {
+/** 名称与类别都能独立展开本条说明，不依赖全站词表或同名技能的满级文本。 */
+export default function CombatItem({ title, kind, tags, text }: {
   title: string;
+  kind?: string;
   tags?: ReactNode;
   text: string;
 }) {
+  const detail = <><b className="term-title">{title}{kind && ` · ${kind}`}</b><SkillText text={text} /></>;
   return (
     <div className="combat-item">
-      <header>
-        <b>{title}</b>
-        {tags}
-      </header>
-      <p>{text}</p>
+      <Term tip={text} content={detail}><b>{title}</b></Term>
+      {kind && <Term tip={text} content={detail}><span className="combat-label">{kind}</span></Term>}
+      {tags}
     </div>
   );
 }

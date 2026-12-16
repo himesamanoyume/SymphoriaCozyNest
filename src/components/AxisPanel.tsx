@@ -687,7 +687,7 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
     const found = componentOf(segment.componentKey);
     if (!found) return (
       <div key={segment.id} className="axis-seg">
-        <span className="t-gap">{index + 1}. 未匹配：{segment.componentKey}</span>
+        <span className="t-gap">{index + 1}. 未匹配到伤害段，请检查技能等级或重新添加</span>
         <span className="axis-seg-actions">
           <button type="button" aria-label={`移除未匹配的第${index + 1}段`} onClick={() => remove(segment.id)}>×</button>
         </span>

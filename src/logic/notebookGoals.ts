@@ -90,7 +90,7 @@ export function heroGoalGaps(note: Extract<Note, { kind: "hero" }>, data: Notebo
     numericGap("角色等级", note.current.level, note.target.level),
     numericGap("定弦", note.current.grade, note.target.grade),
     ...Object.entries(note.target.skills).map(([id, level]) =>
-      numericGap(skills.find((s) => s.id === id)?.kind ?? `技能 ${id}`, note.current.skills[id] ?? "", level),
+      numericGap(skills.find((s) => s.id === id)?.kind ?? '未识别的技能', note.current.skills[id] ?? "", level),
     ),
     ...gearGap,
     ...(soul

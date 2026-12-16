@@ -13,7 +13,7 @@ function firstVisit() {
   catch { return true; }
 }
 
-function stepsFor(hasAxis: boolean, hasResults: boolean) {
+function stepsFor(hasAxis: boolean) {
   return [
     [main, '先选主控，再排输出轴', '你来决定谁上场、按什么顺序出招。计算器会按照你排好的输出轴，寻找适合这套打法的队友、奇波和配装。切换主控会清空当前轴，记得先保存。'],
     ['.hero-grades-panel', '按实际情况设置定弦', '点亮你拥有的定弦档位。每个角色单独记录，求解时换上不同队友，也会沿用他们各自的档位。'],
@@ -22,10 +22,10 @@ function stepsFor(hasAxis: boolean, hasResults: boolean) {
     ['.axis-dock .axis-add-tab', '从「添加伤害段」开始', '搜索技能名，选中要打的那一段。多次施放就按顺序多次添加；命中人数指同一段打到几个敌人，不是技能的连击次数。'],
     [hasAxis ? '.build-axis .axis-list' : '.build-axis .axis-panel', '检查顺序和印记', '拖动可调整顺序。逐段核对产出和消耗的印记：先攒再花，后面产生的印记不能补前面的缺口。常用连招可以存成轴预设。'],
     ['.axis-solve-row', '排好轴，再搜索最优解', '至少添加一段有效动作后才能搜索。计算器优先让队伍供得上印记，再比较未触发行数，最后比较期望伤害。若没有完全满足的方案，请检查缺口。'],
-    ...(hasResults ? [['.solution-row', '比较不同搭配', '每张卡片代表一组角色站位与奇波组合。点击可切换整套配装，同分的不同组合也会保留。']] : []),
+    ['.solution-row', '求解结果不止一套', '点击「搜索最优解」后，这里最多列出 50 组不同的角色站位与奇波组合。默认应用第一组，左右滑动查看更多，点任意卡片就能切换整队并比较伤害。'],
     ['.build-right > .team-row:not(.pet-cards-row)', '检查整队和配装', '搜索后会自动填入首选方案，其他候选显示在队伍上方。这里可以手动调整角色等级、技能等级、装备和灵子，下方结算会随之更新。'],
     ['.pet-cards-row', '查看三只奇波的分工', '每名角色各带一只奇波。选定后可调整培养和因子。计分包含主控奇波的开场特技，队友和他们的奇波通过印记与增益支援主控。'],
-    ['.build-buffs', '看哪些增益实际生效', '这里列出作用于主控的增益及来源。换装备或换队友后，可以对照这里和下方的最终面板，检查属性变化。'],
+    ['.build-buffs', '看哪些增益实际生效', '这里列出作用于主控的增益及来源。想看具体效果，悬停或点击角色、奇波卡片上的增益名称或类别，就能查看详细说明。'],
     ['.build-summary-row > .panel:first-child', '核对最终面板', '这里汇总主控的攻击、暴击等属性。具体到某一击，还要看当时满足了哪些条件，不能直接把面板数值当作整套轴的伤害。'],
     ['.build-summary-row > .panel:last-child', '从印记供给找出缺口', '如果这里标红，先看哪一段缺了哪种印记。可以提前安排产印动作或调整队友，再重新搜索，不要只看总伤。'],
     ...(hasAxis ? [['.build-settlement', '逐段核对输出轴结算', '按顺序查看每段的实际支付和期望伤害。这里的总伤是整套输出轴的结果，不是每秒伤害，也不包含队友自身的直接输出。']] : []),
@@ -62,14 +62,14 @@ function place(target: HTMLElement, spot: HTMLElement, card: HTMLElement) {
   card.style.top = `${Math.max(margin, Math.min(height - margin - h, cardTop))}px`;
 }
 
-interface Props { hasAxis: boolean; hasResults: boolean; solving: boolean }
+interface Props { hasAxis: boolean; solving: boolean }
 
-export default function BuildGuide({ hasAxis, hasResults, solving }: Props) {
+export default function BuildGuide({ hasAxis, solving }: Props) {
   const [index, setIndex] = useState(() => firstVisit() ? 0 : -1);
   const dialog = useRef<HTMLDialogElement>(null);
   const spot = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
-  const steps = stepsFor(hasAxis, hasResults);
+  const steps = stepsFor(hasAxis);
   const [selector, title, body] = steps[index] ?? [];
   const open = !!selector;
   const last = index === steps.length - 1;

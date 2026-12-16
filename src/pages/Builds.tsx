@@ -19,10 +19,9 @@ import { computeStats } from '../logic/stats';
 import { DataVersionError } from '../data/client';
 import type { ParsedSkill } from '../logic/skills';
 import { compileSkills, pinLevelKeys, resolveAxis } from '../combat/axisCompiler';
-import { actionEvidence } from '../combat/engine/actionEvidence';
-import { changeNotes } from '../combat/engine/journal';
 import { shortfallText } from '../combat/engine/shortfall';
 import { preparationText, receiptText } from '../combat/engine/resourceReport';
+import { rowFactsText } from '../combat/engine/rowFacts';
 import { markSupplyText } from '../combat/engine/markSupply';
 import { targetAtHit } from '../combat/engine/timeline';
 import { preparationNotes } from '../combat/rules/preparation';
@@ -233,7 +232,6 @@ export default function Builds() {
   const parsed = useMemo(() => compileSkills(mainHeroId, heroSkills, mainSkillLevels, heroSegments, mainGrade),
     [mainHeroId, heroSkills, mainSkillLevels, heroSegments, mainGrade]);
   const { resolvedAxis, unresolvedAxis, axisEntries } = useMemo(() => resolveAxis(axis, parsed), [axis, parsed]);
-  const sourceOf = useMemo(() => actionEvidence(parsed), [parsed]);
 
   const enemy = enemies.find((e) => e.id === enemyId) ?? null;
   const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
@@ -254,7 +252,7 @@ export default function Builds() {
   const fmtAttr = (id: string, v: number) => {
     const meta = attrIndex.get(id);
     const pct = meta ? meta.pct : !id.startsWith("2");
-    const name = meta?.name ?? id;
+    const name = meta?.name ?? '其他属性';
     const value = (pct ? v / 100 : v).toLocaleString("zh-CN", { maximumFractionDigits: 2, signDisplay: "exceptZero" });
     return `${name} ${value}${pct ? "%" : " 点"}`;
   };
@@ -664,7 +662,7 @@ export default function Builds() {
         }} disabled={!team?.some(m => m.heroId) || !petBuildData || !skillsMap || !data}>
           导入精灵笔记
         </button>
-        <BuildGuide hasAxis={axisEntries.length > 0} hasResults={solutions.length > 1} solving={solving} />
+        <BuildGuide hasAxis={axisEntries.length > 0} solving={solving} />
       </div>
 
       <div className="build-controls-shortcut">
@@ -749,7 +747,7 @@ export default function Builds() {
                     role="note"
                     onClick={(event) => showHint(
                       enemyBreakInfo.canBreak && enemyBreakInfo.break > 0
-                        ? [`架势条 ${enemyBreakInfo.break}（本地 TDEnemyTable）。缺少完整逐击削韧依据，不估算破坏时点。`,
+                        ? [`架势条 ${enemyBreakInfo.break}。缺少完整逐击削韧依据，不估算破坏时点。`,
                           ...evaluation.stagger.map(s => {
                             if (s.windows) return `${s.label}（${s.element ?? '全部'}）：` + s.windows.map(w =>
                               `${w.row ? `第${w.row}行` : '准备期'} ${w.start}秒起 ${s.percent}% × ${w.stacks}层，刷新至${Number(w.end.toFixed(3))}秒`).join('；');
@@ -759,7 +757,7 @@ export default function Builds() {
                           }),
                           ...(evaluation.stagger.length ? ['按命中同一目标、无时间戳时未过期估算；同组奇波取最高档，不合计跨来源增幅，不作为伤害易伤。'] : []),
                         ].join('\n')
-                        : "这只敌人不能破架势（本地 TDEnemyTable）",
+                        : "这只敌人不能破架势",
                       event.currentTarget,
                     )}
                   >
@@ -836,7 +834,7 @@ export default function Builds() {
             />
             <div className="muted" style={{ marginTop: 6 }}>
               {!hero ? "请先选择主控角色。" : unresolvedAxis.length
-                ? `有 ${unresolvedAxis.length} 行无法匹配当前技能数据（${unresolvedAxis[0].componentKey}），已保留原轴，暂不结算。请核对技能等级或重新选择对应段。`
+                ? `有 ${unresolvedAxis.length} 行无法匹配当前技能数据，已保留原轴，暂不结算。请核对技能等级或重新选择对应段。`
                 : axisEntries.length
                 ? "按这套轴的总期望伤害求最优；每段按自己的元素计算克制；印记按轴顺序结算，前面的段不能用后面才产出的印记。"
                 : "先添加至少一个伤害段；然后按这套轴搜索装备、灵子、队友与奇波。"}
@@ -868,12 +866,16 @@ export default function Builds() {
 
         {/* ================= 右：伤害 ================= */}
         <section className="build-right">
-          {solutions.length > 1 && (
-            <div className="solution-row" aria-label="求解结果候选">
-              <div className="solution-row-head">
-                <b>求解结果</b>
-                <span className="muted">按站位、角色与奇波组合取最优配装，展示前 {solutions.length} 组（依次比较印记满足率、未触发行数与伤害），点击切换整队</span>
-              </div>
+          <section className="solution-row" aria-label="求解结果候选">
+            <div className="solution-row-head">
+              <b>求解结果</b>
+              <span className="muted" role="status">
+                {solving ? '正在搜索配队方案…' : solutions.length
+                  ? `按站位、角色与奇波组合取最优配装，展示前 ${solutions.length} 组（依次比较印记满足率、未触发行数与伤害），点击切换整队`
+                  : '配置输出轴并点击「搜索最优解」后，这里会显示多套配队方案，点击即可切换。'}
+              </span>
+            </div>
+            {solutions.length > 0 && (
               <div className="solution-cards">
                 {solutions.map((sol) => (
                   <button
@@ -885,12 +887,12 @@ export default function Builds() {
                     <span className="solution-rank">#{sol.rank}</span>
                     <b>{Math.round(sol.score).toLocaleString("zh-CN")}</b>
                     <span className="solution-team">{sol.team.map((m) => heroName(m.heroId)).join(" · ")}</span>
-                    <span className="solution-pets">{sol.team.map((m) => (m.pet ? petMap[m.pet]?.name ?? m.pet : "无奇波")).join(" / ")}</span>
+                    <span className="solution-pets">{sol.team.map((m) => (m.pet ? petMap[m.pet]?.name ?? '未知奇波' : "无奇波")).join(" / ")}</span>
                   </button>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </section>
           <div className="team-row">
             {team.map((member, i) => renderMember(member, i))}
           </div>
@@ -1017,7 +1019,7 @@ export default function Builds() {
               ))}
             </div>
             <p className="muted stat-note">
-              <Term tip={'按角色 ID 读取输出轴 JSON 的 favorability，例如 "favorability":{"107001":10,"107002":0}。可填 0–10 的整数，未填沿用 1 级，星临者无好感加成。换人或求解按各角色自己的等级计算。'}>好感度</Term>：{team.flatMap(m => {
+              <Term tip={'导入输出轴时可为每位角色指定 0–10 级好感度，未指定时按 1 级计算。星临者无好感加成。换人或求解时保留各角色自己的好感等级。'}>好感度</Term>：{team.flatMap(m => {
                 const h = data.heroes.find(h => h.id === m.heroId);
                 return h ? [`${h.name} ${h.favorability.length ? `Lv${favorabilityOf(h, favorability)}` : '无加成'}`] : [];
               }).join('、')}。<br />
@@ -1139,10 +1141,10 @@ export default function Builds() {
                 }),
                 ...echo.carries.map(c => {
                   const when = c.rows[0] === 0 ? '准备期' : `第 ${c.rows.join('、')} 行`;
-                  const interval = c.wikiSeconds ? `Wiki 参考间隔 ${c.wikiSeconds} 秒` : '未列参考间隔';
+                  const interval = c.wikiSeconds ? `参考间隔 ${c.wikiSeconds} 秒` : '间隔未知';
                   return `${heroName(team[c.member].heroId)} · ${c.phase === 'enter' ? '入场' : '离场'}星携 Lv${c.level}：${when}，${interval}。`;
                 }),
-                ...(echo.carries.length ? ['星携的客户端冷却列为 0，不代表无冷却。星鸣减秒不抵扣星携间隔。'] : []),
+                ...(echo.carries.length ? ['重复施放星携需要切换角色，星鸣减秒不抵扣星携间隔。'] : []),
                 '通用和星鸣专属缩减暂按加算，按基础冷却的 25% 保底。',
                 axisResult.rows[0]?.time !== undefined ? '按行前间隔、各格独立充能和刷新全部充能估算，冷却不足只提示，不增删动作或扣分。'
                   : '没有时间戳，不能确认剩余冷却和充能恢复；不增删动作，不影响排名。',
@@ -1156,7 +1158,6 @@ export default function Builds() {
                 <p className="muted"><Term tip={[
                   ...energy.events.map(e => `${e.row ? `编辑轴第 ${e.row} 行` : '队友准备'} · ${e.reason} ${e.amount > 0 ? '+' : ''}${e.amount}`),
                   `按顺序尚需开场或其他来源补足 ${energy.uncovered} 点。未模拟初始值、容量、自然恢复与全部回能，不作为伤害或排名扣分。`,
-                  ...(energy.configured.beforeUltimate ? [`首次星决前的额外命中回能配置：同次施放每种元素行计一次为 ${energy.configured.beforeUltimate[0]} 点，逐击计为 ${energy.configured.beforeUltimate[1]} 点。触发间隔和恢复增幅未确认，两种估算都不计入已知到账。`] : []),
                   ...energy.uncertain.map(note => `待确认：${note}`),
                 ].join('\n')}>主控星决蓄能</Term>：施放 {energy.casts} 次，消耗 {energy.cost} 点，已知恢复 {energy.knownRecovery} 点。印记满足不代表蓄能充足。</p>
               )}
@@ -1167,9 +1168,6 @@ export default function Builds() {
               {mainHeroId === '199008' && <p className="muted">喵喵连击持续期间，本体每击追加真伤，法阵保留十跳。二定弦攻击加成按基础攻击的8%估算，爆炸每次按四击、冷却10秒；未提供间隔时只计首次。</p>}
               {mainHeroId === '109001' && <p className="muted">末音的「最终超限伤害」暂与普通超限增伤相加，是否独立相乘待核。璀璨按8秒估算，六定弦强度在星决施放时清空。</p>}
               {axisResult.rows.some(r => r.derived === '焰火引爆') && <p className="muted">焰火按星鸣命中后逐目标保留10秒估算，两段重击均可引爆。引爆人数按目标重合估算，增益从后续攻击开始生效。</p>}
-              {axisResult.rows.some(r => r.component.hitEvidence === 'contacts' || r.component.hitEvidence === 'ratio') && (
-                <p className="muted">部分命中数按动作接触窗口或投射物总倍率估算，详情见对应伤害段说明。</p>
-              )}
               <AxisShareSummary
                 entries={[
                   ...technique.parts.map(({ component }) => ({ component, groupId: 'main-pet-technique', skillTitle: techniqueTitle, rowNumber: 0 })),
@@ -1238,7 +1236,7 @@ export default function Builds() {
                 const tone = elementTone(row.component.element);
                 // 直接展示引擎结算时的分击结果，不能用第一击面板重算整行。
                 const parts = row.parts ?? [];
-                const events = [sourceOf(row.component), ...receiptText(row), ...changeNotes(i ? row.changes : [...(axisResult.openingChanges ?? []), ...(row.changes ?? [])])];
+                const events = [rowFactsText(row.beforeAction, heroName), ...receiptText(row)].filter(Boolean);
                 // 命中多名敌人时，显示「单段伤害 ×N」，而不是把倍数揉进一个数字里。
                 const rowHits = row.targets ?? 1;
                 const perHit = rowHits > 1 ? row.damage / rowHits : row.damage;
@@ -1311,9 +1309,6 @@ export default function Builds() {
                           content={<>
                             {row.note && <b className="dmg-steps-note">{row.note}</b>}
                             {events.map((line, j) => <p className="muted" key={j}>{line}</p>)}
-                            {row.component.recovery && !!(row.component.recovery[0] || row.component.recovery[1]) && (
-                              <p className="muted">元素 {row.component.nativeElementId} 回能配置：角色 {row.component.recovery[0] / 10000}，奇波 {row.component.recovery[1] / 10000}，间隔 {row.component.recovery[2]} 毫秒。非实测到账。</p>
-                            )}
                             {parts.map(({ result, snapshot, probability }, partIndex) => {
                               const rowStats = { ...stats, totals: snapshot.panel, bundles: [...stats.bundles, ...snapshot.bonuses] };
                               return <span key={partIndex}>
@@ -1367,7 +1362,10 @@ export default function Builds() {
                       return (
                         <tr key={d.key} className={d.reference ? "is-reference" : undefined}>
                           <td>
-                            <Term tip={`${d.sourceText}\n${sourceOf(d)}`}>{d.name}</Term>
+                            <Term tip={d.reference ? '技能说明中的合计倍率，仅供参考，不会重复计入输出轴。'
+                              : `${p.title} · ${d.name}\n按${d.basis === 'ATK' ? '攻击力' : d.basis === 'DEF' ? '防御力' : '生命上限'}的 ${d.ratio}% 计算${d.hits > 1 ? `，共 ${d.hits} 击` : ''}。${d.mark ? '只有消耗对应印记才会触发超限伤害。' : ''}`}>
+                              {d.name}
+                            </Term>
                             {d.reference ? <span className="ref-tag">参考</span> : null}
                           </td>
                           <td>{d.ratio}%{d.hits > 1 ? ` ×${d.hits}` : ""}</td>
@@ -1383,7 +1381,7 @@ export default function Builds() {
                     })}
                     {p.heal.map((h) => (
                       <tr key={h.key}>
-                        <td><Term tip={`${h.sourceText} · ${h.evidence ? `客户端公式 ${h.evidence.formula}，元素 ${h.evidence.elementId}，来源行 ${h.evidence.rows.join('、')}` : '按技能正文估算'}。右侧为仅按来源面板估算的单次治疗量，逐人受疗加成见输出轴结算。`}>{h.interval ? `每${h.interval}秒治疗` : `${h.trigger ?? ''}治疗`}</Term></td>
+                        <td><Term tip={`${h.sourceText}\n右侧为单次治疗量，按施放者面板估算。各角色的受疗加成见输出轴结算。`}>{h.interval ? `每${h.interval}秒治疗` : `${h.trigger ?? ''}治疗`}</Term></td>
                         <td>{h.ratio}%{(h.ticks ?? 1) > 1 && ` ${h.maximum ? '至多' : ''}×${h.ticks}`}</td>
                         <td><span className="ty ty-heal">治疗</span></td>
                         <td className="r" colSpan={2}>—</td>

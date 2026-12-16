@@ -30,12 +30,12 @@ export function bondBundle(bond: PetBond): StatBundle {
     detail: '只给携带者增加当前牵绊档的固定属性，不累加之前的档位，也不计入奇波反向继承。' };
 }
 
-export function bondText(bond: PetBond, id: string) {
+export function bondText(bond: PetBond) {
   const { hero, pet } = bond;
   return `携带者：攻击 +${hero[2001]}、防御 +${hero[2003]}、生命 +${hero[2005]}、超限强度 +${hero[2229]}。\n`
     + `奇波：继承 ${bond.bp / 100}% → 攻击 +${pet[1]}、防御 +${pet[3]}、生命 +${pet[5]}。\n`
     + `按携带者的基础与固定附加之和向下取整，不含百分比、临时效果或牵绊返还。继承只加在六维总值上，不放大因子。\n`
-    + `默认满牵绊。输出轴 JSON 可指定 1–10 级，例如 "petFacts":{"${id}":{"bondLevel":5}}。`;
+    + '默认满牵绊。导入输出轴时可以指定 1–10 级。';
 }
 
 type Input = Pick<TeamSolveInput, 'data' | 'heroSkills' | 'petMap' | 'petBuildData' | 'soulData' | 'favorability' | 'preparation'>;

@@ -160,7 +160,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
         {!profile.shiny.length && <span className="muted">暂无可用闪光因子</span>}
         {profile.alternate && <span className="muted">有异色外观（与闪光独立）</span>}
       </div>
-      {bond && petId && <p className="pet-note"><Term tip={bondText(bond, petId)}><b>牵绊 Lv{bond.level}</b></Term> · 继承 {bond.bp / 100}% · 攻击 +{bond.pet[1]}、防御 +{bond.pet[3]}、生命 +{bond.pet[5]}</p>}
+      {bond && petId && <p className="pet-note"><Term tip={bondText(bond)}><b>牵绊 Lv{bond.level}</b></Term> · 继承 {bond.bp / 100}% · 攻击 +{bond.pet[1]}、防御 +{bond.pet[3]}、生命 +{bond.pet[5]}</p>}
       <p className="pet-note"><b>优先培养：</b>{priorities.map((id) => data.axes.find((a) => a.id === id)?.name).join(" → ") || "未收录"}</p>
 
       <div className="pet-six">
@@ -223,9 +223,9 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             return <CombatItem
               key={t.id}
               title={t.title}
+              kind="固有特性"
               text={t.body + passiveHealText(heal) + (after ? `\n${after.text}` : '')}
               tags={<>
-                <span className="combat-label">固有特性</span>
                 <span
                   className={`combat-label ${status === '对主控生效' ? 'ok' : status.includes('未计入') ? 'warn' : ''}`}
                   onClick={(event) => showHint(unmetCondition(t.body, petLayers)?.reason ?? status, event.currentTarget)}
@@ -237,9 +237,9 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             <CombatItem
               key={s.id}
               title={s.title}
+              kind="特技"
               text={petSkillText(s) + petFactsText(report?.facts) + petRecoveryText(s.id, panel.total, selected, report?.facts) + petStateText(s, battle?.breakable, report?.facts) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'], report?.facts) + petReportText(report)}
               tags={<>
-                {s.category && <span className="combat-label">{s.category}</span>}
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}
                 {s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
                 {/本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
@@ -257,9 +257,9 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             return <CombatItem
               key={f.id}
               title={f.name}
+              kind="因子"
               text={f.description + passiveHealText(passiveHeal(f.id, panel, selected, recipients, report?.facts, report?.elapsed))}
               tags={<>
-                <span className="combat-label">因子</span>
                 {buffs.some(b => b.id === f.id) && <span className="combat-label ok">对主控生效</span>}
                 {stack.max > 1 && (
                   <span className="combat-label ok" onClick={(event) => showHint(stack.reason, event.currentTarget)}>

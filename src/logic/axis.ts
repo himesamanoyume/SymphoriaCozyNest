@@ -4,7 +4,7 @@ import { explicitExtras, markExtras } from '../combat/rules/markExtras';
 import type { TargetProfile } from './damage';
 import { transact, type ResourceChange } from '../combat/engine/resources';
 import { targetAtHit, timelineCache, type Snapshot, type TimelineOptions } from '../combat/engine/timeline';
-import { validRowFacts, rowFactsText, type RowFacts } from '../combat/engine/rowFacts';
+import { validRowFacts, type RowFacts } from '../combat/engine/rowFacts';
 import { axisClock } from '../combat/engine/clock';
 import { impactText, supportImpacts, type CoffinSource, type SupportImpact } from '../combat/rules/supportCoffin';
 import { validPetFacts, type PetFacts } from '../combat/rules/petFacts';
@@ -367,11 +367,10 @@ export function evaluateAxis(
     total += damage;
     let note = row.time === undefined ? row.note : `入场后 ${row.time} 秒。${row.note ?? ''}`;
     if (row.impacts) note = [...row.impacts.map(impactText), note].filter(Boolean).join('\n');
-    if (row.beforeAction) note = (note ?? '') + rowFactsText(row.beforeAction);
     const stagger = timeline?.staggerNotes?.get(index);
     if (stagger) note = (note ?? '') + stagger;
     if (timeline?.interleaved?.has(index)) {
-      note = (note ?? '') + `同一动作两组交错命中，按帧序分配增益和暴击快照。本组局部帧：${component.hitFrames!.join('、')}。`;
+      note = (note ?? '') + '两组攻击交错命中，每一击按命中时的增益计算。';
     }
     if (row.shield && !row.skipped && options) {
       const defense = row.shield === 'guard' ? '基础防御力' : '常驻面板防御力';

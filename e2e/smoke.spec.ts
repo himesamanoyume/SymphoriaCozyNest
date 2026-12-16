@@ -912,13 +912,17 @@ test("查看计算过程：展开算式，最终值与结算一致", async ({ pa
   await expect(tip).toContainText("暴击率");
   await expect(tip).toContainText("暴击伤害");
   await expect(tip).toContainText("期望 ×");
-  await expect(tip).toContainText(/动作 10700101:seg:\d+ · Lv12/);
-  await expect(tip).toContainText(/客户端公式 \d+，子动作 \d+，元素 \d+，来源行 \d+/);
-  await expect(tip).toContainText('基础倍率合计待核');
+  const debugText = /:seg:|:native:|客户端公式|子动作|来源行|动作标签|回能配置|基础倍率合计待核|第\d+击后 ·|\[\d+\]/;
+  await expect(tip).not.toContainText(debugText);
   // 「查看计算过程」的最终值与行内结算值一致
   await expect(tip).toContainText(damage);
   await page.keyboard.press("Escape");
   await expect(tip).toBeHidden();
+
+  await page.locator('.build-skills .dmg-table tbody .term').first().click();
+  await expect(tip).toBeVisible();
+  await expect(tip).not.toContainText(debugText);
+  await page.keyboard.press('Escape');
 
   // 超限伤害段必须写明用超限会心、固定 2 倍，而不是暴击率/暴击伤害
   await page.locator(".axis-dock .axis-add-tab .cbx-display").click();

@@ -125,7 +125,7 @@ export function petRecoveryText(skill: string, panel: Readonly<Record<string, nu
   });
   if (self) {
     const ticks = self.interval ? `，每${self.interval}秒一次，共${self.ticks}次，合计 ${self.total}` : '';
-    const uncertain = self.frames.length > 1 ? '（两处治疗窗，暂按正文一次）' : '';
+    const uncertain = self.frames.length > 1 ? '（暂按一次治疗估算）' : '';
     parts.push(`奇波自疗 ${self.unit}${ticks}${uncertain}`);
   }
   const assumption = factors.some(f => patient[f.id]) ? `，耐心按施放时先叠${patience(facts)}层` : '';

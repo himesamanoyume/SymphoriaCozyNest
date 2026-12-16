@@ -35,7 +35,7 @@ export function resourceReport(input: Pick<TeamSolveInput, 'heroSkills' | 'petMa
   for (const { member, skill, receipt } of plan.petReceipts ?? []) {
     const pet = input.petMap[team[member].pet!], cast = petTechniques(pet).find(s => s.id === skill);
     const cost = cast && petProgram(cast)?.spend;
-    const label = `${member === input.mainIndex ? '主控' : `队友${member}`}奇波 · ${pet?.name ?? skill} · ${cast?.title ?? '特技'}`;
+    const label = `${member === input.mainIndex ? '主控' : `队友${member}`}奇波 · ${pet?.name ?? '未知奇波'} · ${cast?.title ?? '特技'}`;
     const reason = cost && !receipt.paid[cost.element] ? (receipt.before[cost.element] ?? 0) < cost.count
       ? `出手前不足${cost.count}枚${cost.element}，不借后续产出` : `未选择可选消费，保留${cost.element}印记` : undefined;
     preparation.push({ phase: 'pet', member, skill, label, ...receipt, later: {}, reason });
@@ -52,7 +52,7 @@ export function resourceReport(input: Pick<TeamSolveInput, 'heroSkills' | 'petMa
     const hero = input.heroSkills[team[member].heroId];
     const source = hero?.skills.find(s => s.id === skill);
     const name = hero?.name ?? `队友${member}`;
-    const title = step.chase ? `追击第${step.chase}段` : step.extension ? extensionTitle(step.extension) : source?.title ?? skill;
+    const title = step.chase ? `追击第${step.chase}段` : step.extension ? extensionTitle(step.extension) : source?.title ?? '支援技能';
     const label = `${name} · ${title}${step.charge ? `（第${step.charge}次）` : ''}`;
     const payments = amounts(step.paid);
     const hits = step.paid.reduce((n, payment) => n + paidHits(step, payment), 0);
@@ -64,7 +64,7 @@ export function resourceReport(input: Pick<TeamSolveInput, 'heroSkills' | 'petMa
     if (step.copy && step.copy !== 'confirmed') reason = step.copy === 'random' ? '上次到账属性已满，随机复制不预付' : '前序属性不明，未复制';
     const after = append('support', member, skill, label, before, step.gained, payments, step.later,
       add({ ...step.overflow }, step.lateOverflow), reason);
-    if (derived) append('derived', member, derived.skill, `${name} · ${hero?.skills.find(s => s.id === derived.skill)?.title ?? derived.skill}`,
+    if (derived) append('derived', member, derived.skill, `${name} · ${hero?.skills.find(s => s.id === derived.skill)?.title ?? '派生技能'}`,
       after, derived.gained, amounts(derived.paid), {}, derived.overflow);
   }
   for (const row of preparation) {
@@ -89,7 +89,7 @@ export function preparationText(report: ReturnType<typeof resourceReport>) {
     show('后续到账', r.later);
     show('溢出', r.overflow);
     if (r.reason) items.push(r.reason);
-    return `${i + 1}. ${r.label} [${r.skill}]：${items.join('，') || '无收支'}；余 ${print(r.after) || '0'}`;
+    return `${i + 1}. ${r.label}：${items.join('，') || '无收支'}；余 ${print(r.after) || '0'}`;
   });
   if (report.imbalance.length) lines.push(`收支不一致：${report.imbalance.join('、')}，请核对来源。`);
   return [...lines, `准备合计：到账 ${print(report.gained) || '0'}，实付 ${print(report.paid) || '0'}，溢出 ${print(report.overflow) || '0'}。`,

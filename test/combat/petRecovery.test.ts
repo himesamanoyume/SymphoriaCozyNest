@@ -107,7 +107,7 @@ it('四种特技自疗与全队治疗分账：汐灵偶五跳，影蝠两个治�
     expect(petRecoveryText(id, panel, [])).not.toContain('每人治疗');
   }
   expect(selfRecovery('50057501', panel, [])?.frames).toEqual([70, 140]);
-  expect(petRecoveryText('50057501', panel, [])).toContain('暂按正文一次');
+  expect(petRecoveryText('50057501', panel, [])).toContain('暂按一次治疗估算');
   expect(selfRecovery('50055701', panel, [])).toBeUndefined();
   const stale = structuredClone(source);
   stale.skills['50057501'][4].find(g => g.el === 500575004)!.frames.pop();

@@ -97,7 +97,8 @@
 /* 求解结果候选：按角色与奇波组合横向排列，点击切换整队 */
 .solution-row { display: grid; gap: 6px; }
 .solution-row-head { display: flex; align-items: baseline; gap: 8px; font-size: 11px; }
-.solution-row-head b { color: var(--accent); font-size: 11.5px; letter-spacing: .06em; }
+.solution-row-head b { flex: none; color: var(--accent); font-size: 11.5px; letter-spacing: .06em; }
+.solution-row:not(:has(.solution-cards)) { padding: 11px 13px; border: 1px dashed var(--border); border-radius: 11px; background: var(--bg-soft); }
 .solution-cards { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .solution-card {
   flex: 0 0 auto; display: grid; gap: 1px; min-width: 118px; max-width: 168px;
@@ -125,9 +126,9 @@
 /* 角色卡片底部的增益列表：字号与奇波卡片的条目一致；标题与上面的技能标签留出间距 */
 .member-buffs { font-size: 11px; overflow-wrap: anywhere; margin-top: 10px; }
 .member-buffs .pet-note { font-size: 10.5px; }
-.combat-item { padding: 6px; background: var(--bg-soft); border-radius: 6px; }
-.combat-item header { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; margin-bottom: 3px; }
-.combat-item p { margin: 0; color: var(--fg-soft); white-space: pre-line; }
+.combat-item { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 5px 6px; background: var(--bg-soft); border-radius: 6px; }
+.combat-item > .term { display: inline-flex; }
+.combat-item > .term:hover .combat-label, .combat-item > .term.is-open .combat-label { color: var(--accent); }
 
 @media (min-width: 981px) and (max-height: 640px) {
   .build-left {

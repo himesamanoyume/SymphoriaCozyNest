@@ -5,9 +5,13 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   test.setTimeout(150_000);
   await page.addInitScript(share => localStorage.setItem('symphoria.axis.v1', JSON.stringify(share)), corrected);
   await page.goto('/builds');
+  const results = page.getByRole('region', { name: '求解结果候选' });
+  await expect(results).toContainText('搜索最优解', { timeout: 20_000 });
+  await expect(results.locator('.solution-card')).toHaveCount(0);
   await expect(page.locator('.axis-result-name').filter({ hasText: '绽放' })).toHaveCount(6);
   await expect(page.locator('.axis-result-row')).toHaveCount(53);
   await page.getByRole('button', { name: '搜索最优解' }).click();
+  await expect(results).toContainText('正在搜索配队方案');
   await expect(page.locator('.solve-summary')).toContainText('已填入队伍配装', { timeout: 115_000 });
   const backend = await page.evaluate(() => {
     const scope = window as Window & { __computeBackend?: string; __computeBackendStatus?: import('../src/logic/computeBackend').ComputeBackendStatus };
@@ -37,7 +41,7 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   await expect(echo).not.toContainText('西芙莉雅 · 星鸣');
   await expect(echo).toContainText('西芙莉雅 · 入场星携');
   await expect(echo).toContainText('米砂 · 离场星携');
-  await expect(echo).toContainText('不代表无冷却');
+  await expect(echo).toContainText('星鸣减秒不抵扣星携间隔');
   await page.getByText('星鸣冷却', { exact: true }).click();
   await page.getByText('角色与装备治疗', { exact: true }).click();
   const healing = page.locator('.term-tip:not([hidden])');
@@ -56,6 +60,7 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   expect(share.groups).toEqual(corrected.groups);
   await page.getByRole('button', { name: '受击', exact: false }).first().click();
   await expect(page.locator('.solution-card')).toHaveCount(0);
+  await expect(page.locator('.solution-row')).toContainText('搜索最优解');
 });
 
 test('枫糖切换后只追加主控本体连击，卸下定弦后恢复，分享仍是原来的轴', async ({ page }) => {
@@ -77,6 +82,30 @@ test('枫糖切换后只追加主控本体连击，卸下定弦后恢复，分�
   expect(JSON.parse(await page.locator('.io-panel textarea').inputValue()).segments).toEqual(share.segments);
   await ally.locator('.grade-btn').first().click();
   await expect(rows).toHaveCount(3);
+});
+
+test('莉莉二定弦的名称和类型都能打开、固定和关闭详细说明', async ({ page }) => {
+  await page.addInitScript(share => localStorage.setItem('symphoria.axis.v1', JSON.stringify(share)),
+    { ...corrected, segments: corrected.segments.slice(2, 5) });
+  await page.goto('/builds');
+  const ally = page.locator('.build-right .member-card:not(.active):not(.pet-build-card)').first();
+  await ally.locator('.member-hero .cbx-display').click();
+  await page.getByRole('option', { name: /莉莉/ }).click();
+  await ally.locator('.grade-btn').nth(1).click();
+  await page.keyboard.press('Escape'); // 先收起定弦选择器本身的说明
+  const item = ally.locator('.combat-item').filter({ hasText: '随风绒羽' });
+  const tip = page.locator('.term-tip:not([hidden])');
+  await expect(item).not.toContainText('风属性伤害提高');
+  for (const label of ['随风绒羽', '定弦 2']) {
+    const trigger = item.getByText(label, { exact: true });
+    await trigger.hover();
+    await expect(tip).toContainText('全队造成的风属性伤害提高15%，持续15秒');
+    await trigger.click();
+    await page.mouse.move(1, 1);
+    await expect(tip).toHaveClass(/is-pinned/);
+    await page.keyboard.press('Escape');
+    await expect(tip).toHaveCount(0);
+  }
 });
 
 test('支援米砂的六定弦单列治疗叠层，降档后移除，不改变输出轴', async ({ page }) => {

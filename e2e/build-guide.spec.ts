@@ -52,6 +52,9 @@ for (const width of [1440, 1024, 360, 320]) {
       await dialog.getByText('下一步').click();
     }
     expect(titles).toContain('排好轴，再搜索最优解');
+    expect(titles[titles.indexOf('排好轴，再搜索最优解') + 1]).toBe('求解结果不止一套');
+    await expect(page.locator('.solution-row')).toContainText('搜索最优解');
+    await expect(page.locator('.solution-card')).toHaveCount(0);
     expect(titles.includes('逐段核对输出轴结算')).toBe(width === 1440);
     await dialog.getByText('完成', { exact: true }).click();
     await expect(dialog).toHaveCount(0);

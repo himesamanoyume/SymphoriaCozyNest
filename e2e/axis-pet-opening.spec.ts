@@ -1,4 +1,14 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
+
+async function checkEffect(card: Locator, name: string, expected: string | RegExp) {
+  const item = card.locator('.combat-item').filter({ hasText: name });
+  const tip = card.page().locator('.term-tip.is-pinned');
+  await expect(item.locator('p')).toHaveCount(0);
+  await item.getByText(name, { exact: true }).click();
+  await expect(tip).toContainText(expected);
+  await card.page().keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+}
 import { corrected } from '../test/combat/fixtures/symphoria';
 
 test('奇波轴首条件随旧版轴导入、持久化和再导出；换回无条件轴清空状态', async ({ page }) => {
@@ -13,14 +23,16 @@ test('奇波轴首条件随旧版轴导入、持久化和再导出；换回无�
   const card = page.locator('.pet-build-card').first();
   await card.locator('.cbx-display').first().click();
   await page.getByRole('option', { name: /流光烬灭星喵/ }).click();
-  await expect(card).toContainText('已过秒数：20');
+  await checkEffect(card, '流光烬灭', '已过秒数：20');
   await expect(card).toContainText('牵绊 Lv5 · 继承 13%');
   await page.getByRole('button', { name: '导出输出轴' }).click();
   const box = page.locator('.io-panel textarea');
   expect(JSON.parse(await box.inputValue())).toMatchObject({ petFacts, segments: share.segments });
   await box.fill(JSON.stringify(share));
   await page.getByRole('button', { name: '确认导入' }).click();
-  await expect(card).not.toContainText('导入的特技条件');
+  await card.getByText('流光烬灭', { exact: true }).click();
+  await expect(page.locator('.term-tip.is-pinned')).not.toContainText('导入的特技条件');
+  await page.keyboard.press('Escape');
   await expect(card).toContainText('牵绊 Lv10 · 继承 18%');
 });
 
@@ -31,8 +43,8 @@ test('晶晶萤的独立治疗与特技护盾分开列示，不产生轴首伤�
   const pet = page.locator('.pet-build-card').first();
   await pet.locator('.cbx-display').first().click();
   await page.getByRole('option', { name: /晶晶萤/ }).click();
-  await expect(pet.locator('.combat-item').filter({ hasText: '治愈微光' })).toContainText(/理论治疗：.+ \d+/);
-  await expect(pet.locator('.combat-item').filter({ hasText: '晶萤之舞' })).toContainText(/每人护盾 \d+/);
+  await checkEffect(pet, '治愈微光', /理论治疗：.+ \d+/);
+  await checkEffect(pet, '晶萤之舞', /每人护盾 \d+/);
   await expect(page.locator('.axis-result-row')).toHaveCount(1);
 });
 
@@ -41,16 +53,18 @@ test('影蝠自疗与吸血分开，未录入主控轴不预付吸血，汐灵�
   const card = page.locator('.pet-build-card').first();
   await card.locator('.cbx-display').first().click();
   await page.getByRole('option', { name: /影蝠/ }).click();
-  await expect(card).toContainText(/奇波自疗 \d+（两处治疗窗，暂按正文一次）/);
-  await expect(card).not.toContainText('理论吸血');
+  await checkEffect(card, '暗影袭', /奇波自疗 \d+/);
+  await card.getByText('野性撕咬', { exact: true }).click();
+  await expect(page.locator('.term-tip.is-pinned')).not.toContainText('理论吸血');
+  await page.keyboard.press('Escape');
   await page.locator('.axis-add-tab .cbx-display').click();
   await page.getByRole('option').first().click();
   const trait = card.locator('.combat-item').filter({ hasText: '野性撕咬' });
-  await expect(trait).toContainText(/本奇波理论吸血 \d+/);
+  await checkEffect(card, '野性撕咬', /本奇波理论吸血 \d+/);
   await expect(trait).not.toContainText('对主控生效');
   await card.locator('.cbx-display').first().click();
   await page.getByRole('option', { name: /汐灵偶/ }).click();
-  await expect(card).toContainText(/每人治疗 \d+；奇波自疗 \d+，每2秒一次，共5次/);
+  await checkEffect(card, '潮汐涟漪', /每人治疗 \d+；奇波自疗 \d+，每2秒一次，共5次/);
   await expect(card).not.toContainText('理论吸血');
   await expect(page.locator('.axis-result-row')).toHaveCount(1);
 });
@@ -61,9 +75,9 @@ test('蓝晶刺的降攻说明随攻击潜能变化，不标成对主控生效',
   await pet.locator('.cbx-display').first().click();
   await page.getByRole('option', { name: /蓝晶刺/ }).click();
   const skill = pet.locator('.combat-item').filter({ hasText: '蓝晶旋转' });
-  await expect(skill).toContainText('敌方攻击力降低 7.73%');
+  await checkEffect(pet, '蓝晶旋转', '敌方攻击力降低 7.73%');
   await pet.getByLabel('攻击潜能等级').fill('3');
-  await expect(skill).toContainText('敌方攻击力降低 6.16%');
+  await checkEffect(pet, '蓝晶旋转', '敌方攻击力降低 6.16%');
   await expect(skill).not.toContainText('对主控生效');
 });
 

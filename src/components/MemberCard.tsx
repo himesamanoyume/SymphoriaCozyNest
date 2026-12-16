@@ -367,7 +367,7 @@ export default function MemberCard({
                         const grouped = new Map<string, { name: string; active?: Tier; next?: Tier }>();
                         for (const ref of eq.entries) {
                           const def = data.entries.find((x) => x.id === ref.id && x.level === ref.level);
-                          const g = grouped.get(ref.id) ?? { name: def?.name ?? ref.id };
+                          const g = grouped.get(ref.id) ?? { name: def?.name ?? '未知词条' };
                           const tier: Tier = { star: ref.star, level: ref.level, desc: def?.description ?? "" };
                           if (choice.star >= ref.star) {
                             if (!g.active || ref.star > g.active.star) g.active = tier;
@@ -465,8 +465,8 @@ export default function MemberCard({
                   key={b.id}
                   title={b.title}
                   text={b.desc}
+                  kind={b.kind}
                   tags={<>
-                    <span className="combat-label">{b.kind}</span>
                     <span className={`combat-label ${b.toTeam ? "ok" : ""}`}>
                       {'conditional' in b && b.conditional ? '概率生效' : b.toTeam ? '对主控生效' : b.blocked ? '条件效果' : '自身'}
                     </span>
