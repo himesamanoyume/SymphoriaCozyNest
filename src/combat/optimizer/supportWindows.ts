@@ -60,7 +60,8 @@ export function rubyFollow(plans: SupportPlan[], member: number, grade: number) 
     if (last.member !== member || last.skill !== '10300213') continue;
     const paid = plan.payments.some(p => p.member === member && p.count > 0);
     const reload = Number(steps.some(s => s.member === member && s.extension === 'reload'));
-    const first = paid && grade >= 1 ? 7 : 1;
+    const entered = steps.some(s => s.member === member && s.skill === '10300221');
+    const first = (paid || entered) && grade >= 1 ? 7 : 1;
     const times = Math.min(6 - reload, paid ? 12 : reload, 13 - first);
     if (!times) continue;
     const burst = { first, last: first + times - 1 };

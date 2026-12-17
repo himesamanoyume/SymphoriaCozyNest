@@ -31,6 +31,16 @@ interface MainRuleInput {
 type MainRule = (input: MainRuleInput) => void;
 /** 角色技能只注册自身条款；通用的付款、追击或受益者规则另行组合。 */
 const rules: Readonly<Record<string, MainRule>> = {
+  '10400161': ({ hero, grade, program }) => {
+    for (const [rank, target, attributes] of [[1, 'gained', { 7: 500 }], [4, 'spent', { 60: 800 }]] as const) {
+      if (grade < rank) continue;
+      const def = hero.grades.find(g => g.grade === rank)!;
+      const status = `grade:${hero.id}:${rank}`;
+      program.bonuses.push({ source: { id: status, level: rank, label: `主控 · ${hero.name} · ${def.name}`, text: def.description }, status, attributes });
+      program.triggers.push({ id: status, on: { kind: 'hellfire', actor: 'main', target },
+        actions: [{ grant: { id: status, mode: 'add', seconds: 15, max: 6 }, amount: 'event' }] });
+    }
+  },
   '10100313': ({ grade, program, cast, hit, grant }) => {
     grant(cast, { attributes: { 1229: 2400 } }, 15);
     const status = grant(cast, { attributes: { 1229: 800 } }, 24, 2, 2);
@@ -106,7 +116,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     const stacks: Query[] = [{ kind: 'enhancedBasic' }, { kind: 'cast', skill: '10300201', action: '重击' }];
     for (const [i, on] of stacks.entries()) program.triggers.push({ id: `${id}:basic:${i}`, on: { ...on, actor: 'main' },
       actions: [{ grant: { id: status, max, seconds: 22, mode: 'add' }, amount: 1 }] });
-    if (grade >= 1) grant({ kind: 'refill' }, { attributes: { 8: 2000 } }, 15);
+    if (grade >= 1) grant([{ kind: 'refill' }, { kind: 'cast', skill: '10300221', action: '星携技' }], { attributes: { 8: 2000 } }, 15);
     if (grade >= 2) grant({ kind: 'finishHit', skill: '10300213' }, { attributes: { 1001: 1000 } }, 30);
     if (grade >= 6) grant({ kind: 'finishHit', skill: '10300201', action: '强化普攻' }, { attributes: { 29: 60 } }, undefined, 50);
   },

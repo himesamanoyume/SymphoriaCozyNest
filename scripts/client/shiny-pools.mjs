@@ -10,6 +10,8 @@ export function shinyPools(builds, skills, tables) {
   const result = {}, seen = new Set();
   for (const [id, profile] of Object.entries(builds.pets)) {
     const pet = catalog.get(id), skill = skills[id];
+    // 12 月 17 日才开放，3292500 没有该物种。没有薄金鬼专属闪光表时不借用狱鬼面的池。
+    if (!pet && id === '500639' && skill?.name === '薄金鬼') { result[id] = []; continue; }
     if (!pet || !skill || pets.texts['zh-CN'][pet.name] !== skill.name || !isDeepStrictEqual(profile.innate, pet.petTalentDna.split('|').filter(Boolean))
       || pet.signatureSkillList.split('#')[1] !== skill.skills.find(s => s.category === '特技')?.id) throw Error(`闪光池物种关联变化 ${id}`);
     const ids = pet.specialDna.split('|').filter(Boolean);

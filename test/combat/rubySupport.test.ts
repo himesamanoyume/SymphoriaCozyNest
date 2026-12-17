@@ -28,7 +28,7 @@ it('红宝石摧锋只认实际施放；主控保火时一重一普，付款时�
     expect(result.ctx.preparedGear!.active.map(b => [b.effect.source.id, b.count])).toEqual([['19998213', keep ? 2 : 6]]);
     expect(result.ctx.memberLayerInputs[1].castsByKind).toEqual({ 星携技: 1, 星鸣技: 1, 星决技: 1, 重击: 1, 普攻: keep ? 1 : 5 });
     expect(result.axisResult.rows[0].snapshot!.panel['125'] ?? 0).toBe(0);
-    expect(preparationNotes(result.ctx.support!).join('')).toContain(keep ? '强化普攻第1段' : '强化普攻第7至11段');
+    expect(preparationNotes(result.ctx.support!).join('')).toContain(keep ? '强化普攻第7段' : '强化普攻第7至11段');
     expect(result.energy.supports[0].casts).toBe(1);
     expect(page([main, { ...actor, equipment: [] }]).ctx.support!.steps!.some(s => s.burst)).toBe(false);
     expect(page([main, actor])).toEqual(result);
@@ -59,5 +59,8 @@ it('星决后至多一轮，零初始弹药、实付和定弦逐条与主控回�
   const team = [main, { ...main, heroId: '107002', pet: '500370' }, actor];
   const plans = planSupports([], 0, heroes, input.petMap, input.petBuildData)(team).filter(p => p.payments.length && p.payments.every(x => x.member === 1));
   expect(plans.length).toBeGreaterThan(0);
-  for (const p of plans) expect(p.steps!.at(-1)?.burst?.last ?? 0).toBeLessThanOrEqual(1);
+  for (const p of plans) {
+    const burst = p.steps!.at(-1)?.burst;
+    if (burst) expect(burst).toEqual({ first: 7, last: 7 });
+  }
 });

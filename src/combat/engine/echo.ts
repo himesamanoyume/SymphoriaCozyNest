@@ -60,7 +60,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     const skill = input.heroSkills[heroId]?.skills.find(s => s.id === id && s.kind === '星携技');
     const source = skill && selectedSkillLevel(skill, input.skillSelections?.[heroId]);
     const phase = source && carryPhase(source.description);
-    if (source && phase) carries.push({ member, skill: id, phase, level: source.level, wikiSeconds: source.cooldownSeconds ?? null, rows: [row] });
+    if (source && phase) carries.push({ member, skill: id, phase, level: source.level, wikiSeconds: source.cooldownSeconds || null, rows: [row] });
   }
   const pending = new Set<number>(), triggered = new Map<number, number>();
   const charges = new Map<number, number[]>();
@@ -119,8 +119,8 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     changes.push({ source, row, reason, change, targets, lockout, uncertain });
   }
   const shield = (member: number, row: number) => change(member, row, '卡塔露技能获盾 · 全队', 1, 10, true);
-  const refresh = (member: number, row: number) => change(member, row, '末音星决', 'refresh');
-  const overload = (member: number, row: number) => change(member, row, '阿比二定弦超限命中', 3, 15);
+  const refresh = (member: number, row: number) => change(member, row, '末音星决（同时刷新星携）', 'refresh');
+  const overload = (member: number, row: number) => change(member, row, '阿比二定弦超限命中', 3, 15, true);
   const fullHit = (member: number, row: number) => change(member, row, '姬瑟贝露满蓄命中', 3);
   const charged = (member: number, row: number) => change(member, row, '诺诺四定弦第三段蓄力', 1);
   const heavy = (member: number, row: number) => change(member, row, '芃芃派生重击命中（每次施放暂计一次）', 1);

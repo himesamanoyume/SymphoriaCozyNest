@@ -79,7 +79,9 @@ export function inspectBatch(batch) {
     const attrs = batch['hero-element-attrs'].elements[el], name = batch['hero-element-names'].elements[el]?.[0];
     check(name && name !== '<nil>' && attrs?.[0] === config.element && attrs[1] === config.type, `${el}: 元素名称、属性或伤害类型冲突`);
     const [gate, formula, tail] = config.formulas;
-    const expectedGate = ['101003110', '101003111'].includes(el) ? 101100
+    const hand = ['608','587','588','611','590','612','613','592','559','576','577'].includes(el.slice(6)) && el.startsWith('104001');
+    const empowered = ['586','609','610','589','622','591','561','614','615','624','625'].includes(el.slice(6)) && el.startsWith('104001');
+    const expectedGate = hand ? 1008 : empowered ? 1007 : ['101003110', '101003111'].includes(el) ? 101100
       : ['109002394', '109002422'].includes(el) ? 1008 : ['109002439', '109002440'].includes(el) ? 1007 : 1;
     check(gate === expectedGate && [0, 201].includes(tail), `${el}: 未映射前置或后置公式 ${gate}/${tail}`);
     check(config.params.length === 26 && config.params.every(Number.isSafeInteger), `${el}: 默认参数结构变化`);
@@ -87,8 +89,10 @@ export function inspectBatch(batch) {
       Number.isSafeInteger(n) && n >= 0 && n <= (i === 2 ? 9999 : 1000000)), `${el}: 回能三元组缺失或异常`);
     const p = config.params;
     if (gate === 101100) check(p[12] === 101003079 && p[8] === 0, `${el}: 焰火目标状态或阈值变化`);
-    if (gate === 1007) check(p[9] === 109002438 && p[10] === 0, `${el}: 勇毅投枪正向条件变化`);
-    if (gate === 1008) check(p[11] === 109002438 && p[12] === 1, `${el}: 勇毅投枪反向条件变化`);
+    if (empowered) check(p[9] === 450 && p[10] === 1, `${el}: 鬼手强化条件变化`);
+    else if (hand) check(p[11] === 450 && p[12] === 2, `${el}: 鬼手普通条件变化`);
+    else if (gate === 1007) check(p[9] === 109002438 && p[10] === 0, `${el}: 勇毅投枪正向条件变化`);
+    else if (gate === 1008) check(p[11] === 109002438 && p[12] === 1, `${el}: 勇毅投枪反向条件变化`);
     if (config.type === 5 && formula === 2053 && el === '108002071') review.push(`${el}: 公式 2053 来源面板索引与星携归属待核，不作伤害`);
     else check(config.type === 5 ? formula === 104 : [1, 2, 6, 7].includes(config.type) && [2, 23, 101].includes(formula), `${el}: 未映射类型/公式 ${config.type}/${formula}`);
   }
@@ -250,7 +254,7 @@ export function inspectBatch(batch) {
     `牵绊 Lv${i + 1}：档位、比例或固定加成字段异常`);
   }
   const hashes = Object.fromEntries([...files, 'windows', 'effects', 'bond'].map(name => [name, hash(batch[name] ?? null)]));
-  const manifest = { schema: 1, wiki: { gameVersion: meta.gameVersion, resourceVersion: meta.resourceVersion }, client: source,
+  const manifest = { schema: 1, wiki: { gameVersion: meta.gameVersion, resourceVersion: meta.resourceVersion, hotfix: meta.hotfix }, client: source,
     batch: hash(hashes), hashes, review };
   return { manifest, errors };
 }

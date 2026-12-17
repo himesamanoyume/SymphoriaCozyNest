@@ -117,6 +117,18 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       return record('操作假设', '引爆后同一目标获得火易伤，重复引爆按刷新估算', ['fireworkActions', 'actionRoutes:fireworkChain']);
     }
     if (kind === 'skill') {
+      if (id === '10101021' && /派生.*特殊重击/.test(clause)) return record('操作假设', '极限反击后允许长按，按当前结缘状态选择重击形态', ['bond', 'continuations']);
+      if (id === '10900113' && clause.includes('刷新星鸣技和星携技')) return record('操作假设', '刷新星鸣与星携，不预付后续切换或额外施放', ['echoReport']);
+      if (id === '10900121' && clause.includes('可派生星鸣技追击')) return record('推导', '入场派生使用所选星鸣等级，保留原来入场追击的轴键', ['109001302', 'radianceWindows', 'compileSkills']);
+      if (id.startsWith('104001')) {
+        if (/切换主控角色时不打断|蓄力所需时间减少|无敌状态|跳起时按攻击键|格挡敌方/.test(clause)) {
+          return record('操作假设', '极限反击后可接跃击；蓄力加快、切换和无敌不额外折算伤害或自动改写间隔', ['utilityReport', 'continuations']);
+        }
+        if (/业火|鬼手|普攻第三段|获得[12]枚暗印记/.test(clause)) return record('操作假设', '手动添加鬼手，每次实付一层业火；两暗选择同级强化分支，不扣暗印。命中产印由编辑器及支援准备处理', ['chiyoForm', 'compileChiyo', 'suggestedProduction']);
+        if (/攻击力的|二段蓄力/.test(clause) && compiled.get(key)?.damage.some(d => d.formula)) {
+          return record('操作假设', '同级暗伤公式逐组取值，按技能正文总倍率校验全中估算，非独立帧证据', ['compileChiyo', 'resolveHeroFormula']);
+        }
+      }
       if (id === '11200261' && clause === '生命值低于50%的角色受治疗时，治疗效果提高30%') {
         return record('操作假设', '使用受益者最近一次明确提供的生命比例，低于50%独立乘算30%，不以主控开关代替全队', ['healingReport', 'beforeAction.hp']);
       }
@@ -156,7 +168,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '仅在入场或投枪结束后可直接接第五段；支援只排一轮入场接普五、普六，不循环', ['courage', 'actionRoutes:summerFinish']);
       }
       if (id === '10900201' && clause.includes('投枪伤害提高')) {
-        return record('操作假设', '须星鸣或星决后按8秒内、施放时至少两水或两光估算；普六只给勇毅，不独立授权强化倍率', ['compileCourage', '109002377', '109002439']);
+        return record('操作假设', '普六勇毅不独立授权强化倍率，须持两水或两光；技能后8秒内改用高档，不叠加两档', ['compileCourage', '109002377', '109002394', '109002439']);
       }
       if (['10900212', '10900213'].includes(id) && clause.includes('自身获得「勇毅」效果')) {
         return record('操作假设', '只由本体开启投枪与持印强化窗口，勇毅重复获得只刷新，不增加次数', ['courage']);

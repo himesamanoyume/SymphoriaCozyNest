@@ -38,7 +38,7 @@ it('流水贯石十二级按六次施放、23次接触估算；形态2和两条�
   }
 });
 
-it('普六与技能勇毅分开：只有技能后持两枚同属性才强化，跳段、反击、合击不能抢普五或预付水', () => {
+it('普六勇毅持印触发普通强化，技能窗口中持印触发高档强化，不能预付水', () => {
   const { run, basic, group, tail, spear } = summer(12, 2);
   const enter = group('21:0'), echo = group('12:0');
   expect(run(tail).blockedRows).toHaveLength(tail.length);
@@ -47,7 +47,8 @@ it('普六与技能勇毅分开：只有技能后持两枚同属性才强化，�
   const normal = run([...enter, ...tail, ...spear], { 水: 1 });
   expect(normal.rows.filter(r => r.signal?.kind === 'courage')).toHaveLength(1);
   expect(normal.rows.some(r => r.component.nativeElementId === 109002439)).toBe(false);
-  expect(normal.rows.some(r => r.component.nativeElementId === 109002377)).toBe(true);
+  expect(normal.rows.some(r => r.component.nativeElementId === 109002394)).toBe(true);
+  expect(run([...enter, ...tail, ...spear]).rows.some(r => r.component.nativeElementId === 109002377)).toBe(true);
   expect(normal.rows.at(-1)?.after).toEqual({ 水: 2 });
   const full = run([...echo, ...spear, ...tail, ...spear, ...spear], { 光: 2 });
   expect(full.rows.filter(r => r.component.nativeElementId === 109002439)).toHaveLength(2);

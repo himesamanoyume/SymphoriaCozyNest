@@ -16,7 +16,8 @@ export function radianceWindows(base: SupportAction[], casts: PlannedCast[], bas
   return base.map((action, i): SupportAction[][] => {
     const origin = action.cast;
     if (!origin || !['10900121', '10900112'].includes(origin.skill)) return [[action]];
-    const { member, skill } = origin, text = casts[i]?.text ?? '';
+    const { member, skill } = origin;
+    const text = (skill === '10900121' ? casts.find(c => c.id === '10900112') : casts[i])?.text ?? '';
     if (casts[i]?.id !== skill || !text.includes('可派生追击') || !text.includes('获得「璀璨」效果')
       || !text.includes('追击后可派生普攻第四段') || !basic.includes('第四段攻击命中后，可消耗1枚雷印记')
       || !basic.includes('第五段攻击命中后，获得1枚雷印记')) throw Error(`末音追击窗口变化 ${skill}`);

@@ -26,5 +26,5 @@ it('可选角色表中每个定弦倍率参数都有可追溯的公式 2 和原�
     expect(result?.evidence.rows.length).toBeGreaterThan(0);
     count += override.rows.length;
   }
-  expect(count).toBe(1032);
+  expect(count).toBe(1260);
 });

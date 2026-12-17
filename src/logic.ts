@@ -55,6 +55,7 @@ export const LABOR_ICON: Record<string, string> = {
 };
 
 export const SIZE_NAME: Record<number, string> = {
+  0: "体型待确认",
   1: "小",
   2: "中",
   3: "大",
@@ -65,6 +66,7 @@ export const AVAL_LABEL: Record<number, string> = {
   1: "野外",
   2: "Boss",
   3: "孵蛋",
+  4: "非野外",
 };
 
 export const WANT_LABEL: Record<TalentKind, string> = {
@@ -160,7 +162,7 @@ export function candidatesFor(fac: Facility, bonus: number, key: string | null =
   const pool: EvaluatedPet[] = [];
   for (const pet of pets) {
     const baseScore = pet.labor[labor];
-    if (pet.sizeType > fac.size || baseScore == null) continue;
+    if (pet.sizeType > fac.size || (!pet.sizeType && fac.size < 4) || baseScore == null) continue;
     const score = baseScore + bonus;
     const bp = efficiency[field][score - 1];
     const value = bp == null ? null : bp / 100;

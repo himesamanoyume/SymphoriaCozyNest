@@ -17,7 +17,7 @@ export function inheritedCoffin(plan: SupportPlan, team: readonly { heroId: stri
     if (team[member]?.heroId !== '101014') continue;
     const grade = team[member].grade;
     if (!source) {
-      if (skill === '10101412' || skill === '10101413') source = { member, grade, stage: skill === '10101413' ? 3 : grade >= 4 ? 2 : 1 };
+      if (skill === '10101412' || skill === '10101413') source = { member, grade, stage: skill === '10101413' || grade >= 4 ? 2 : 1 };
     } else if (member === source.member && ['10101412', '10101413', '10101422'].includes(skill)) {
       source.stage = Math.min(3, source.stage + (skill === '10101413' ? 2 : 1));
       if (skill === '10101422') source.leaveHit = true;

@@ -53,7 +53,7 @@ export function techniqueParts(skill?: PetSkill, facts?: PetCastFacts, traits?: 
 
 /** 按已建模的伤害事件触发，不能给无伤害的特技套用命中类易伤。 */
 export const petContactRules = new Set(['5101607', '5101609', '5101643', '520171', '520201', '531019', '533817', '50047001', '50081701',
-  '50022001', '50075301', '50060201', '50075503']);
+  '50022001', '50075301', '50060201', '50075503', '50063901']);
 
 /** 用结算本击之前的命中数，不能把不同阶段的投射物都算成同一状态的来源。 */
 export function contactLayers(id: string, contacts: number, segments: readonly DamageComponent[]) {

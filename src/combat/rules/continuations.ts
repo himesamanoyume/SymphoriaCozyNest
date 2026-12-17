@@ -87,7 +87,13 @@ export function continuations(skills: readonly ParsedSkill[], rows: readonly Row
     if (!row.derived && !d.mark && !d.markParent && !d.secondary && !isSummonHit(d)) {
       const skill = d.key.split(':')[0], kind = actionOf(d);
       let follow = rules[skill]?.(d, kind);
-      if (skill.startsWith('101010') && now < bondUntil && follow) {
+      if (kind === '极限反击' && skill === '10400121') follow = block('10400101:5', '极限反击后派生跃击');
+      if (d.chiyoThird) follow = { label: '接普攻第三段', select: c => c.basicStage === 3 };
+      if (skill === '10101021' && kind === '极限反击') {
+        follow = now < bondUntil ? block('10101001:5', '极限反击后长按派生强化特殊重击')
+          : block('10101001:4', '极限反击后长按派生特殊重击');
+      }
+      if (skill.startsWith('101010') && kind !== '极限反击' && now < bondUntil && follow) {
         follow = { label: '结缘期间接强化普攻第三段', select: c => c.nativeElementId === 101010128 };
       }
       if (skill === '10100801' && kind === '普攻') savedStage = Number(d.nativeSkillId?.slice(-2)) || 0;

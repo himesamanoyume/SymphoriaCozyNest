@@ -21,6 +21,7 @@ export function probeGrades(data: LoadoutData, heroes: HeroSkillsMap, bundle: He
       const key = (k: string) => actions.filter(d => d.key === k);
       const entry = body('星携技'), echo = body('星鸣技'), ult = body('星决技'), basic = body('普攻'), heavy = body('重击');
       const sequence = [
+        ...key('10400112:0:hit:168'), ...key('10400101:0:hit:106'), ...key('10400101:hand:third'),
         ...entry, ...echo, ...body('精准防御'), ...body('完美招架'), ...basic, ...heavy,
         ...ult, ...pay('星决技'), ...body('精准防御'), ...body('完美招架'), ...basic, ...echo,
         ...actions.filter(d => d.nativeElementId === 108003126), ...body('追击'), ...pay('普攻'), ...heavy,

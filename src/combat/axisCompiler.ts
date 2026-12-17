@@ -109,6 +109,20 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     return parsed.damage.length || parsed.heal.length ? [parsed] : [];
   });
   bindAutomaticActions(heroId, compiled);
+  // 12 月热更明确入场后派生的是星鸣追击，沿用旧轴入场键，倍率随星鸣等级。
+  if (heroId === '109001') {
+    const carry = compiled.find(s => s.id === '10900121');
+    const chase = compiled.find(s => s.id === '10900112')?.damage.find(d => d.nativeElementId === 109001302);
+    if (carry && chase && carry.description.includes('可派生星鸣技追击')) {
+      for (const d of carry.damage) {
+        if (d.key === '10900121:2' || d.key === '10900121:1') d.key = `10900121:${Number(d.key.slice(-1)) + 1}`;
+        if (d.block === '10900121:2' || d.block === '10900121:1') d.block = `10900121:${Number(d.block.slice(-1)) + 1}`;
+      }
+      const at = carry.damage.findIndex(d => d.key === '10900121:2');
+      carry.damage.splice(at < 0 ? carry.damage.length : at, 0, { ...chase, key: '10900121:1', block: undefined,
+        name: '入场派生追击', tag: '追击', label: `入场派生追击 · ${chase.ratio}% ×${chase.hits}` });
+    }
+  }
   // 四定弦从第二型直接起步。保留低定弦存档键与明确拒绝原因，但不再提供无法施放的第一型。
   if (heroId === '101014' && grade >= 4) {
     const echo = compiled.find(s => s.id === '10101412');

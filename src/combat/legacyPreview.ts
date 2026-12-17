@@ -12,7 +12,7 @@ import type { SupportPayment } from './optimizer/supportPlan';
 export function legacySupportLayers(casts: PlannedCast[], payments: readonly SupportPayment[]): LayerInput {
   const facts = layersFromCasts(casts), spentElements: Record<string, number> = {};
   for (const { element, count } of payments) spentElements[element] = (spentElements[element] ?? 0) + count;
-  const chase = casts.filter(c => c.kind === '星携技' && /(?:^|[。\n])发起追击/.test(c.text)).length;
+  const chase = casts.filter(c => c.kind === '星携技' && c.id === '11100121').length;
   return { ...facts, spentElements, marksSpent: payments.reduce((n, p) => n + p.count, 0), chase,
     pickups: {}, pickupEnergy: 0, pickupHeals: 0, kit: facts.kit && { ...facts.kit, pickup: false, pickupItems: [], chase } };
 }

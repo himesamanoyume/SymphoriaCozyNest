@@ -9,10 +9,10 @@ import { resolveHeroFormula } from '../formulas/hero';
 export function compileCoffin(skill: ParsedSkill, data: HeroSegmentBundle | null, grade: number) {
   if (grade < 2 || !data?.formulas || !['10101412', '10101413'].includes(skill.id)) return;
   const echo = skill.id === '10101412';
-  const skillId = echo ? '48014107' : '48014108', elementId = 480141031, level = skill.level;
+  const skillId = echo ? '48014107' : '48014108', elementId = echo ? 480141031 : 480141037, level = skill.level;
   const rule = resolveHeroFormula(data.formulas, { skillId, elementId, level }, grade);
   const config = data.formulas.elements[elementId];
-  if (data.tree.skills[skillId]?.[1] !== '10101412' || rule?.kind !== 'damage' || rule.basis !== 'ATK'
+  if (data.tree.skills[skillId]?.[1] !== skill.id || rule?.kind !== 'damage' || rule.basis !== 'ATK'
     || config.type !== 2 || config.element !== 5 || !data.names.elements[elementId]?.[0].includes('定弦2 冲击波 hit1~2')
     || rule.ratio * 2 !== 150 + (level - 1) * 15) throw Error(`木棺二定弦冲击来源变化 ${skillId}@${level}`);
   const name = '木棺 · 二定弦冲击';
@@ -110,7 +110,7 @@ export function coffinActions(entries: AxisEntry[], grade: number, clock?: reado
       action.row = { ...row, produce: { ...row.produce, 冰: (row.produce['冰'] ?? 0) + 1 } };
     }
     if (!stage && (echo || ultimate)) {
-      stage = ultimate ? 3 : grade >= 4 ? 2 : 1;
+      stage = ultimate || grade >= 4 ? 2 : 1;
       expires = (Math.round(now * 1000) + 18000) / 1000;
       if (ultimate) summonedBy = cast;
       action.signal = { kind: 'coffinSummon', afterHit: 0 };

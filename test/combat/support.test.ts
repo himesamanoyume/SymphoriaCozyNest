@@ -5,7 +5,7 @@ import { layersFromCasts, parseBuffText, supportCasts, teammateCasts } from '../
 
 it('星携技按入场/离场位置执行，不加入极限反击或格挡派生', () => {
   const plans = Object.values(heroes).map(h => supportCasts(h.skills));
-  expect(plans.filter(p => p[0].kind === '星携技')).toHaveLength(11);
+  expect(plans.filter(p => p[0].kind === '星携技')).toHaveLength(12);
   expect(plans.filter(p => p.at(-1)?.kind === '星携技')).toHaveLength(11);
   expect(plans.flat().some(c => /【极限反击】|【精准防御】|【星结合击】/.test(c.text))).toBe(false);
   const support = { opening: {}, payments: [] };

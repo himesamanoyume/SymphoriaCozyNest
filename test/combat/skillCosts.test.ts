@@ -29,7 +29,7 @@ it('全档复核疾转基点、星鸣特殊时长与两种满蓄怪力，定弦�
   const entries = data.entries.filter(e => e.id === '1012');
   expect(entries).toHaveLength(10);
   for (const e of entries) expect(e.attributes['118']).toBe(Number(/减少([\d.]+)%/.exec(e.description)?.[1]) * 100);
-  for (const [skill, text] of [['10700112', '触发后续攻击后，该技能冷却时间增加到18秒'], ['10900113', '立刻刷新星鸣技冷却时间'],
+  for (const [skill, text] of [['10700112', '触发后续攻击后，该技能冷却时间增加到18秒'], ['10900113', '立刻刷新星鸣技和星携技冷却时间'],
     ['10100701', '命中敌方时，星鸣技冷却时间减少1秒'], ['10800561', '使全队星鸣技冷却时间减少1秒，此效果10秒内只可触发1次'],
     ['11200161', '重击第二/三型满蓄力命中敌方后，星鸣技冷却时间减少3秒']]) {
     const levels = heroes[skill.slice(0, 6)].skills.find(s => s.id === skill)!.levels;

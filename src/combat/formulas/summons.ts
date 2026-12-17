@@ -38,7 +38,7 @@ export function compileSummons(skill: ParsedSkill, data: HeroSegmentBundle | und
     const fallback = { ...text, name, summon: true, summonCast: !!rule.cast,
       sourceText: `${text.sourceText} · 按角色面板估算。${owner.startsWith('480141') ? '计时轴未手填木棺周期时按每3秒自动攻击。' : '勇气之灵按录入攻击结算。'}` };
     rows.set(text.key, [fallback]);
-    const parent = owner === '48014102' ? '10101412' : skill.id;
+    const parent = skill.id;
     if (data?.tree.skills[owner]?.[1] !== parent || !data.formulas) continue;
     const children: DamageComponent[] = [];
     let sum = 0;

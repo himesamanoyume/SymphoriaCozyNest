@@ -15,7 +15,7 @@ const controls: Record<string, Control> = {
   '50003503': { name: '嘲讽', seconds: 10 }, '50005302': { name: '嘲讽', seconds: 8 },
   '50009701': { name: '嘲讽', seconds: 10 }, '50009801': { name: '嘲讽', seconds: 10 },
   '50007201': { name: '冰冻', seconds: 8 }, '50035601': { name: '冰冻', seconds: 5 },
-  '50020801': { name: '束缚', seconds: 5 }, '50020901': { name: '束缚', seconds: 5 },
+  '50020801': { name: '束缚', seconds: 5 }, '50020901': { name: '束缚', seconds: 5 }, '50063901': { name: '束缚', seconds: 5 },
   '50021301': { name: '敌方减速', seconds: 5, amount: 10 }, '50075101': { name: '全队清除持续伤害' },
   '50014701': { name: '束缚', seconds: 1, cost: '木' }, '50014801': { name: '束缚', seconds: 1.5, cost: '木' },
   '50014901': { name: '束缚', seconds: 3, cost: '木' },

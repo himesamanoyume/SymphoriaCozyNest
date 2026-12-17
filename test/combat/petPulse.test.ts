@@ -20,7 +20,7 @@ it('源脉暴击与超限会心分别核算，33.75% 不能当作33.75基点或�
       expect(total).toEqual(base);
     }
   }
-  expect(totals).toEqual([163, 52]);
+  expect(totals).toEqual([164, 52]);
 });
 
 it('六档会心因子不要求源脉先有会心值，只加到付费超限和火附伤，不能提高普通暴击率', () => {

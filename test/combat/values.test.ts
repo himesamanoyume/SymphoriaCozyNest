@@ -11,7 +11,7 @@ it('灵子全部五档的顺序和单位一致，固定点数不放大一百倍'
     expect(valuesFor(soul.skill!.id, lv.level)).toEqual(expected);
     count++;
   }
-  expect(count).toBe(385);
+  expect(count).toBe(400);
   expect(valuesFor('1900350', 2)).toEqual([750, 1500]);
   expect(valuesFor('1901150', 1)).toEqual([1.6]);
   expect(valuesFor('1024', 2)).toEqual([36, 600]);

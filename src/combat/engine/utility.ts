@@ -28,6 +28,12 @@ function courageSpirit(grant: Grant, grade: number) {
   grant('敌方', '嘲讽', 40);
 }
 const rules: Record<string, Utility> = {
+  '10400101': (grant, { component }, _, action) => {
+    if (action === '重击') grant('自身', '蓄力期间韧性提高、减伤80%');
+    if (component.basicStage === 5) grant('自身', '下次重击蓄力加快');
+  },
+  '10400112': (grant, _, __, action) => { if (action === '星鸣技') grant('自身', '下次重击蓄力加快'); },
+  '10400113': grant => grant('自身', '下次重击蓄力加快'),
   '10100301': heavy,
   '10100322': (grant, _, __, action) => { if (action === '星携技') grant('敌方', '聚拢'); },
   '10100701': (grant, { component: d }, grade) => {
@@ -120,6 +126,9 @@ export function utilityReport(team: TeamMemberState[], main: number, plan: Suppo
     if (id === '11200101' && d.block === '11200101:2' && jessieFullHit(d)) grant('自身', '满蓄命中后韧性提高', 12);
     if (!casts[i].start) continue;
     const action = actionOf(d);
+    if (id === '10400101' && action === '跃击' && i > 0 && !axis.rows[i - 1].skipped && actionOf(axis.rows[i - 1].component) === '极限反击') {
+      grant('自身', '派生跃击期间无敌');
+    }
     if (d.block === '10900201:3') {
       const prior = active.get(`${main}:10900201:自身`)?.[0];
       if (prior && prior.expires! > now) prior.endsAt = now;

@@ -15,6 +15,7 @@ import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
 import { compileSummons } from '../combat/formulas/summons';
 import { compileFireworks } from '../combat/rules/fireworks';
 import { compileRuby } from '../combat/rules/ruby';
+import { compileChiyo } from '../combat/rules/chiyo';
 import { arrowHits, contactHits, hitSequence, interleavedFrames, observedHits, projectileHits, verifiedHits } from '../combat/formulas/hits';
 import type { DamageComponent, DamageType, ParsedSkill } from "./skills";
 
@@ -316,6 +317,8 @@ export function buildSegments(
     // 名为生活技能 / Skill6 的子技能里（19900811、10200111…），这类行单独放行。
     const lifeSkill = /生活技能|备用技能|被动|定弦/.test(name);
     const inTree = owned.has(sid);
+    // 新版将智慧之灵的图腾和冲刺挂到星鸣。它们是并列的召唤物行为，不能吞掉星鸣本体或叠加三套图腾。
+    if (skillId === '10800212' && (sid === '48006101' || sid.startsWith('480068'))) continue;
     const template = meta?.[2] === 0 && sid.slice(0, 6) === prefix;
     // 召唤物（露米/小精灵）：技能名是「小精灵普攻/重击/技能」，正文里以「露米」出现。
     const summon = /^小精灵/.test(name) && parsed.description.includes("露米");
@@ -580,12 +583,13 @@ const actionParts: Readonly<Record<string, number>> = {
  * - 正文行在本地没有对应 → 原样保留（露米、印记超限这类机制段）。
  */
 export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: ElementAttrs | HeroSegmentBundle, grade = 0): DamageComponent[] {
+  if (parsed.id.startsWith('104001') && 'attrs' in data && data.formulas) return compileChiyo(parsed, data, grade);
   const attrs = 'attrs' in data ? data.attrs : data;
   const legacy = new Map<number, string>();
-  if (parsed.id === '10101412') {
+  if (parsed.id === '10101412' || parsed.id === '10101413') {
     segments = segments.filter(s => {
       if (!s.owner.startsWith('480141')) return true;
-      if (s.legacyIndex !== undefined) legacy.set(s.el, `${parsed.id}:seg:${s.legacyIndex}`);
+      if (parsed.id === '10101412' && s.legacyIndex !== undefined) legacy.set(s.el, `${parsed.id}:seg:${s.legacyIndex}`);
       return false;
     });
   }
@@ -911,10 +915,6 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     }
     let next = 0;
     for (const [i, d] of out.entries()) if (basic.includes(d)) out[i] = basic[next++];
-  }
-  if (parsed.id === '10900121') {
-    const chase = out.find(d => d.key === '10900121:1');
-    if (chase) Object.assign(chase, { name: '入场派生追击', tag: '追击', label: `入场派生追击 · ${chase.ratio}%` });
   }
   // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
   const result = out.map(row => {

@@ -1,0 +1,67 @@
+import { expect, it } from 'vitest';
+import { compileSkills, suggestedProduction } from '../../src/combat/axisCompiler';
+import { mainLedger } from '../../src/combat/engine/axisFacts';
+import { teamReplay } from '../../src/combat/replayTeam';
+import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { planSupports } from '../../src/logic/teamSolve';
+import { bundle, data, heroes, read } from './fixtures/data';
+
+const id = '104001', hero = data.heroes.find(h => h.id === id)!;
+const member = { heroId: id, level: 100, grade: 0, pet: null, equipment: [] };
+function setup(grade: number, level = 12) {
+  const skills = compileSkills(id, heroes[id], Object.fromEntries(heroes[id].skills.map(s => [s.id, level])), bundle, grade);
+  const all = skills.flatMap(s => s.damage);
+  const row = (key: string, delayMs = 0) => ({ component: all.find(d => d.key === id + key)!, consume: {}, produce: {}, delayMs });
+  const run = (axis: ReturnType<typeof row>[], soul?: string) => teamReplay({ data, hero, heroSkills: heroes, petMap: {}, mainIndex: 0,
+    soulData: read('soulessence'), battle: {}, targetFor: () => DEFAULT_TARGET, axis })([{ ...member, grade, soul: soul ? { id: soul, level: 100, star: 5 } : null }]);
+  return { all, row, run, skills };
+}
+
+it('源千代十二级：五段普攻、蓄力分档、鬼手强化和星决倍率互不重复', () => {
+  for (let level = 1; level <= 12; level++) for (const grade of [0, 2, 6]) {
+    const { all, skills } = setup(grade, level);
+    const sum = (k: string) => all.filter(d => d.block === id + k).reduce((n,d) => n + d.ratio * d.hits, 0);
+    const scale = (9 + level) / 10;
+    expect(sum('01:0')).toBeCloseTo((591 + (grade === 6 ? 451 : 0)) * scale);
+    expect(sum('01:2')).toBeCloseTo(90 * scale * (grade >= 2 ? 2 : 1));
+    expect(sum('01:3')).toBeCloseTo(265 * scale * (grade >= 2 ? 2 : 1));
+    expect(sum('12:0')).toBeCloseTo(370 * scale);
+    expect(sum('13:0')).toBeCloseTo(1200 * scale);
+    expect(all.filter(d => d.ghostHand)).toHaveLength(4);
+    for (const d of all.filter(d => d.ghostHand)) {
+      expect(d.ratio * d.hits).toBeCloseTo((d.ghostHand === 'jump' ? 120 : 90) * scale);
+      expect(d.chargedVariant!.ratio).toBeCloseTo(d.ratio * 1.5);
+    }
+    const echo = skills.find(s => s.id === '10400112')!;
+    expect(echo.damage.map((d, i) => suggestedProduction(echo, d, echo.damage.slice(0, i)))).toEqual([{ 暗: 1 }, {}, {}]);
+  }
+});
+
+it('鬼手按实际业火和行前暗印结算，三段限四次，满蓄只发一次定弦奖励', () => {
+  const { row, run } = setup(4);
+  const hand = row('01:hand:third'), basic = row('01:0:hit:106');
+  const heavy = [row('01:3:hit:115'), row('01:3:hit:317')];
+  const axis = [...heavy, basic, ...Array(5).fill(hand)];
+  const ordinary = mainLedger(axis, {}, id, 4), strong = mainLedger(axis, { 暗: 1 }, id, 4);
+  expect(ordinary.gained).toEqual({ 暗: 1 });
+  expect(ordinary.rows[3].component.ratio).toBe(189);
+  expect(strong.rows[3].component.ratio).toBe(283.5);
+  expect(strong.rows.at(-1)?.after).toEqual({ 暗: 2 });
+  expect(strong.blockedRows.map(x => x.line)).toEqual([8]);
+  expect(mainLedger([basic, hand], {}, id, 4).blockedRows).toHaveLength(1);
+  const actual = run([...heavy, basic, hand, hand, row('01:4:hit:174', 15000)]).axisResult;
+  expect(actual.rows[2].snapshot!.bonuses.find(b => b.sourceId === 'grade:104001:1')?.stacks).toBe(4);
+  expect(actual.rows[4].snapshot!.bonuses.find(b => b.sourceId === 'grade:104001:4')?.stacks).toBe(1);
+  expect(actual.rows[5].snapshot!.bonuses.some(b => b.sourceId?.startsWith('grade:104001'))).toBe(false);
+});
+
+it('支援提供三暗；斩尽妖影逐类冷却、上限与过期，庭有时雨和不思议集市按施放而非击数叠层', () => {
+  const { run, row } = setup(0);
+  const echo = row('12:0:hit:168'), basic = row('01:0:hit:101');
+  expect(planSupports([], 0, heroes, {})([{ ...member, heroId: '107001' }, member])[0].opening.暗).toBe(3);
+  const stacks = (soul: string, axis: ReturnType<typeof row>[]) => run(axis, soul).axisResult.rows.map(r => r.snapshot!.bonuses.find(b => b.sourceId?.startsWith('1900'))?.stacks ?? 0);
+  expect(stacks('10086', [echo, basic, row('01:0:hit:101', 12000)])).toEqual([1, 1, 0]);
+  expect(stacks('10148', Array(6).fill(basic))).toEqual([1, 2, 3, 4, 5, 5]);
+  expect(stacks('10164', [{ ...basic, produce: { 暗: 2 } }, echo, echo, row('01:2:hit:115'), basic, row('12:0:hit:168', 3000), basic, row('01:0:hit:101', 12000)]))
+    .toEqual([0, 0, 2, 2, 3, 3, 4, 0]);
+});

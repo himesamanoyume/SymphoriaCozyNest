@@ -178,7 +178,7 @@ try {
   const soulDataFile = json('soulessence');
   const soulItems = Object.entries(soulDataFile.items);
   const soulBad = soulItems.filter(([, s]) => !s.base['1'] || s.base['1'].length !== 100 || !s.substat || !s.skill || s.skill.levels.length !== 5);
-  push('灵子数据完整', soulItems.length === 77 && soulBad.length === 0, `${soulItems.length} 件；缺字段 ${soulBad.length}`);
+  push('灵子数据完整', soulItems.length === 80 && soulBad.length === 0, `${soulItems.length} 件；缺字段 ${soulBad.length}`);
   const setMap = new Map();
   for (const e of data.equipment) if (e.set) setMap.set(e.set.id, e.set);
   const fourPieces = [...setMap.values()].map((s) => s.effects.find((f) => f.pieces === 4)).filter(Boolean);

@@ -58,7 +58,7 @@ const rules: Record<string, Rule> = {
     support({ grade, skill, party }) { if (skill === '10101412' && grade >= 2) party(0, skill, 2, '召唤木棺触发二定弦冲击'); },
     contact({ grade, row, skill, line, party }) {
       const id = row.component.nativeElementId;
-      if (grade >= 1 && (id === 480141014 || id === 480141031)) party(line, skill, 2, '木棺施放冲击');
+      if (grade >= 1 && (id === 480141014 || id === 480141031 || id === 480141037)) party(line, skill, 2, '木棺施放冲击');
     },
   },
   '107003': {

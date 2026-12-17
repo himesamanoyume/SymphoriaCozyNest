@@ -10,7 +10,7 @@ test("四个页面能加载且没有页面错误", async ({ page }) => {
   await page.getByRole('link', { name: '礼物偏好' }).click();
   await expect(page).toHaveURL(/\/gifts$/);
   await expect(page.locator('.gift-card')).toHaveCount(10);
-  await expect(page.locator('.gift-partners li')).toHaveCount(63);
+  await expect(page.locator('.gift-partners li')).toHaveCount(66);
   await expect(page.getByRole('article', { name: '苗鸡玩偶' })).toContainText('西芙莉雅');
   await expect(page.getByRole('article', { name: '水晶饰品套装' })).toContainText('+360');
 
@@ -42,7 +42,7 @@ test('礼物偏好在手机和桌面端导航等高，头像和礼物图标均�
     for (const row of rows) expect(new Set(row).size).toBe(1);
     // 首行最多两排伙伴，末行有三排；单列时只有一排伙伴的卡片还应更矮。
     expect(rows[0][0]).toBeLessThan(rows[rows.length - 1][0]);
-    if (width <= 360) expect(rows[2][0]).toBeLessThan(rows[0][0]);
+    if (width <= 360) expect(rows[6][0]).toBeLessThan(rows[0][0]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     expect(await page.locator('.gift-head, .gift-partners li, .gift-head .pet-sub').evaluateAll(nodes =>
       nodes.filter(node => node.scrollWidth > node.clientWidth).map(node => node.textContent))).toEqual([]);

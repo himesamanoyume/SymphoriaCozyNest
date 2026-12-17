@@ -2,6 +2,7 @@ import type { AxisEntry } from '../../logic/axis';
 import type { FormRule, HeroAction } from '../engine/heroActions';
 import { actionOf, castSequence } from '../engine/timeline';
 import { seedActions } from './seeds';
+import { chiyoForm } from './chiyo';
 import { spiritActions } from './spirits';
 import { heavyRules } from './derivedHeavy';
 import { balance } from './balance';
@@ -86,7 +87,7 @@ const bond: RuleFactory = (grade, casts) => {
       if (follow && !canFollow) { action.blocked = '特殊重击需要紧接普攻末段、星鸣或结缘后的星决'; return; }
       if (follow) special = cast;
       if (start && normal) ordinaryCast = cast;
-      canFollow = kind === '星鸣技' || kind === '星决技' || d.nativeElementId === 101010099 || d.nativeElementId === 101010128 || key === '10101001:1' && !d.block;
+      canFollow = kind === '星鸣技' || kind === '星决技' || kind === '极限反击' || d.nativeElementId === 101010099 || d.nativeElementId === 101010128 || key === '10101001:1' && !d.block;
       if (d.nativeElementId === 101010099) addMark(action, '风', 1);
       if (start && kind === '星携技' && grade >= 2) addMark(action, '风', 1);
       if (start && kind === '星决技') {
@@ -121,7 +122,7 @@ const bond: RuleFactory = (grade, casts) => {
 const courage: RuleFactory = (_, casts, entries) => {
   const license = permission(8);
   // 勇毅允许投枪，但普六单独获得的勇毅不证明刚施放过星鸣或星决。
-  let enhanced = false, skillUntil = -1, next = 1, valid = -1;
+  let enhanced = false, held = false, skillUntil = -1, next = 1, valid = -1;
   const written = new Set<number>();
   for (const [i, e] of entries.entries()) if (e.component.basicStage === 6 && e.produce.水) written.add(casts[i].cast);
   return {
@@ -160,11 +161,13 @@ const courage: RuleFactory = (_, casts, entries) => {
         if (!license.spend(step, action.time)) { action.blocked = '未确认勇毅来源，或已用于此前的投枪'; return; }
         if (step.start) {
           next = 1;
-          enhanced = (action.time ?? 0) < skillUntil && ((inventory['水'] ?? 0) >= 2 || (inventory['光'] ?? 0) >= 2);
-          action.note = `消耗勇毅，按8秒内施放${enhanced ? '强化' : '基础'}投枪估算。`;
+          held = (inventory['水'] ?? 0) >= 2 || (inventory['光'] ?? 0) >= 2;
+          enhanced = held && (action.time ?? 0) < skillUntil;
+          action.note = `消耗勇毅，施放${enhanced ? '技能后强化' : held ? '持印强化' : '基础'}投枪。`;
         }
         if (d.nativeElementId === 109002377) next = 5;
         if (enhanced && d.chargedVariant) action.row = { ...action.row, component: d.chargedVariant };
+        else if (held && d.heldVariant) action.row = { ...action.row, component: d.heldVariant };
       } else if (step.start) next = kind === '星携技' ? 5 : 1;
     },
   };
@@ -292,6 +295,7 @@ const ruby: RuleFactory = (grade, casts) => {
       if (!step.start || step.summon) return;
       const now = action.time ?? 0;
       if (now >= unlimitedEnd) unlimited = 0;
+      if (grade >= 1 && actionOf(d) === '星携技') seventhUntil = now + 15;
       const fromSeven = now < seventhUntil;
       const kind = actionOf(d);
       if (d.key === '10300201:reload') {
@@ -480,6 +484,7 @@ const traveler: RuleFactory = (_, casts, _entries, lastMark) => {
 };
 
 const rules: Record<string, RuleFactory> = {
+  '104001': chiyoForm,
   ...heavyRules, '101007': boxing, '111001': wing, '107002': seedActions, '108002': spiritActions,
   '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
   '112002': healingOverload, '101008': balance, '103002': ruby,

@@ -22,10 +22,10 @@ it('印记满足率不冒充动作可执行，双榜保留原始失败行及原�
   expect(compareObjective({ ...out, blockedRows: [], score: 1 }, out)).toBeGreaterThan(0);
 });
 
-it('排除主控与重复角色，覆盖 210 对、420 种排列', () => {
+it('排除主控与重复角色，含源千代覆盖 231 对、462 种排列', () => {
   const pairs = orderedPairs(data.heroes, corrected.heroId);
-  expect(pairs).toHaveLength(420);
-  expect(new Set(pairs.map(([a,b]) => [a.id,b.id].sort().join()))).toHaveLength(210);
+  expect(pairs).toHaveLength(462);
+  expect(new Set(pairs.map(([a,b]) => [a.id,b.id].sort().join()))).toHaveLength(231);
   expect(pairs.every(([a,b]) => a.id !== b.id && a.id !== corrected.heroId && b.id !== corrected.heroId)).toBe(true);
 });
 

@@ -25,8 +25,11 @@ export function compileCourage(skill: ParsedSkill, damage: DamageComponent[], fo
       formula: { id: rule.evidence.formula, rows: rule.evidence.rows, ratio: rule.ratio, baseRatio: rule.baseRatio, gradeBonusBp: rule.gradeBonusBp } };
   };
   const upgraded = part(109002439, 1, '勇毅 · 投枪强化引爆');
-  const increase = Number(/投枪伤害提高([\d.]+)%/.exec(skill.description)?.[1]);
-  if (upgraded.formula!.baseRatio - base.formula!.baseRatio !== increase) throw Error(`投枪增量不匹配 Lv${level}`);
+  const held = part(109002394, 1, '勇毅 · 持印投枪引爆');
+  const increases = /投枪伤害提高([\d.]+)%.*?改为([\d.]+)%/.exec(skill.description);
+  if (held.formula!.baseRatio - base.formula!.baseRatio !== Number(increases?.[1])
+    || upgraded.formula!.baseRatio - base.formula!.baseRatio !== Number(increases?.[2])) throw Error(`投枪增量不匹配 Lv${level}`);
+  base.heldVariant = held;
   base.chargedVariant = upgraded;
   if (grade < 1) return;
   const hits = observedHits(skillId, 109002420, level);

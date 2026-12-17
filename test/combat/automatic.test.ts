@@ -96,5 +96,7 @@ it('手填周期不重复补齐；同一轴再召唤会清空上一轮手填与�
   const rows = run([a, manual, row(480141008, 15000)]).axisResult.rows;
   expect(rows.filter(t => t.derived === '木棺周期').map(p => p.time)).toEqual([21, 24, 27, 30, 33, 36]);
   expect(rows.every(t => !t.blocked)).toBe(true);
-  expect(run([row(101014037, 0)]).axisResult.rows.filter(r => r.component.nativeElementId === 480141014)).toHaveLength(6);
+  const second = run([row(101014037, 0)]).axisResult.rows;
+  expect(second.filter(r => r.component.nativeElementId === 480141010)).toHaveLength(6);
+  expect(second.some(r => r.component.nativeElementId === 480141014)).toBe(false);
 });

@@ -375,7 +375,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     journal?.hit();
     for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action, skill });
-    if (signal && signal.afterHit === undefined) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
+    if (signal?.kind === 'hellfire') {
+      if (signal.spent) battle.dispatch({ kind: 'hellfire', actor, cast, action, skill, target: 'spent', count: signal.spent });
+      if (signal.gained) battle.dispatch({ kind: 'hellfire', actor, cast, action, skill, target: 'gained', count: signal.gained });
+    } else if (signal && signal.afterHit === undefined) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     if (row.windGained) battle.dispatch({ kind: 'wind', actor, cast });
     for (const [element, count] of Object.entries(resources.gained)) battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
     if (Object.keys(resources.paid).length || Object.keys(resources.gained).length) {

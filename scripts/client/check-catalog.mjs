@@ -82,6 +82,14 @@ function growth(id, key, attr) {
   return base * scale / (['7', '8', '231'].includes(attr) ? 1 : 10000);
 }
 const roster = index(table('hero').rows.filter(h => h.isUsable));
+// 3292500 早于 12 月热更。新开放条目按 PC 热更目录核对，成长、技能和天赋继续逐档检查。
+const hotfix = batch.meta.hotfix?.resourceVersion === '35102511';
+const pcGrades = index(fields('hero-grade'), r => `${r.heroId}:${r.grade}`);
+if (hotfix && !roster.has('104001')) {
+  check('新增角色', '104001', pcGrades.get('104001:1')?.title, '第一步：下定决心');
+  roster.set('104001', { position: 1, levelUpType: 1, favor: 1 });
+  review.add('源千代：旧目录尚未开放，按热更职业、模板类型和 PC 定弦核对');
+}
 const grades = table('hero_grade'), gradeRows = index(grades.rows, r => `${r.heroId}:${r.grade}`);
 const favor = index(table('hero_favorability_info').rows, r => `${r.heroId}:${r.favorabilityLevel}`);
 check('角色目录', '可用外观', loadout.heroes.map(h => h.id).sort(), [...roster.keys()].sort());
@@ -106,6 +114,12 @@ for (const h of loadout.heroes) {
   }
   for (const g of h.grades) {
     const key = `${h.id}:${g.grade}`, r = gradeRows.get(key), text = grades.texts['zh-CN'];
+    if (hotfix && (h.id === '104001' || ['103002:1', '107003:2', '109002:1'].includes(key))) {
+      const current = pcGrades.get(key);
+      const bonus = g.grade === 3 ? { 1: 50, 8: 800, 60: 800 } : g.grade === 5 ? { 1: 50, 8: 800, 29: 400 } : {};
+      check('热更定弦', key, [g.name, g.description, g.attributes], [current.title, current.text.replaceAll('\\n', '\n'), bonus]);
+      continue;
+    }
     check('定弦', key, [g.name, g.description, g.attributes], [text[r.title], text[r.text], attrs(r.mainAttr)]);
   }
   check('好感档位', h.id, h.favorability.length, hero.favor ? 10 : 0);
@@ -115,8 +129,21 @@ for (const h of loadout.heroes) {
   }
 }
 const formulas = index(table('skillsub_ele_value').rows);
+const rawFormulas = index(lines('skill-element-values'), r => r[0]);
 for (const [key, value] of Object.entries(batch['hero-formulas'].overrides)) for (const id of value.rows) {
+  const [, owner, el, lv, duration, status, params] = rawFormulas.get(String(id));
+  check('PC 角色等级公式', id, [key, value.params, value.duration, status],
+    [`${owner}:${lv}:${el}`, attrs(params.replaceAll(';', '|').replaceAll('=', '#')), +duration, 'OK']);
+  if (hotfix && owner === '48006101' && ['108002122','108002125','108002139','108002143','108002147','108002151'].includes(el)) {
+    check('智慧之灵同档', key, value.params, batch['hero-formulas'].overrides[`48006801:${lv}:${el}`]?.params);
+    continue;
+  }
   const r = formulas.get(String(id));
+  if (hotfix && owner === '48014108' && el === '480141037') {
+    check('木棺星决冲击新归属', key, [r.skillId, r.level, r.elementId, attrs(r.valueParam), r.overrideDuration],
+      [48014108, +lv, 480141031, value.params, value.duration]);
+    continue;
+  }
   check('角色等级公式', `${key}/${id}`, [key, value.params, value.duration],
     [`${r.skillId}:${r.level}:${r.elementId}`, attrs(r.valueParam), r.overrideDuration]);
 }
@@ -125,7 +152,14 @@ const rawLevels = index(lines('skill-levels'), row => row[0]);
 const costs = checkSkillCosts(batch['hero-skills'], rawLevels.values());
 for (const hero of Object.values(batch['hero-skills'])) for (const skill of hero.skills) for (const row of skill.levels) {
   const key = `${skill.id}_${row.level}`, ref = skillLevels.get(key), src = rawLevels.get(key);
-  check('角色外显参数', key, [src[1], src[2], +src[3], src.slice(7).join('|')], [String(ref.skillId), String(ref.subSkillId), ref.level, ref.value]);
+  const expected = ref.value.split('|');
+  if (hotfix && skill.id === '10900121') expected.splice(1, 1); // 追击改读星鸣
+  if (hotfix && skill.id === '10900201') expected.splice(4, 0, `${90 + row.level * 10}%`);
+  if (hotfix && skill.id === '10900213') {
+    expected[0] = `${154 * (row.level + 9)}%`;
+    expected[1] = `${[657,723,788,854,920,986,1051,1117,1183,1248,1314,1380][row.level - 1]}%`;
+  }
+  check('角色外显参数', key, [src[1], src[2], +src[3], src.slice(7).join('|')], [String(ref.skillId), String(ref.subSkillId), ref.level, expected.join('|')]);
 }
 const attrTypes = index(table('battle_info').rows, r => r.attrVal);
 for (const [id, name] of [['115', 'CD_SKILL'], ['118', 'CD_SKILL_3']]) {
@@ -211,6 +245,12 @@ check('独立常量', '非逐级牵绊比例', table('game').rows.find(r => r.ti
 const species = index(table('pet').rows), talents = index(table('pet_talent_upgrade').rows, r => `${r.attrId}:${r.level}`);
 const pulses = index(table('pet_starsoul').rows.filter(r => r.type === 3), r => r.templateId);
 const shiny = shinyPools(builds, pets, table), skills = new Map();
+if (hotfix && !species.has('500639')) {
+  review.add('薄金鬼：旧目录无此物种，按热更详情和 PC 成长模板核对，未确认闪光池');
+  species.set('500639', { propertyId: 500639, element: '9|1', petStage: 3, attrRecommend: '1', starsoulId: 3000,
+    dnaRecommend: '533022|533023|533024|533043|533044|533045|533010|533011|533012|533034|533035|533036|533082|533083|533084|533085|533086|533087',
+    fPropertyskillList: '101#5101316', signatureSkillList: '1#50063901', skillList: '1#509003|2#509019', breakSkillList: '601#50063904' });
+}
 for (const [id, profile] of Object.entries(builds.pets)) {
   const row = species.get(id), skill = pets[id];
   const elements = split(row.element).map(e => '无火风地木冰水雷光暗'[e]).join('、');

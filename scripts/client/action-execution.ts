@@ -29,7 +29,10 @@ function prefixes(id: string, actions: DamageComponent[]) {
       break;
     }
     case '101010': add(echo, key('01:4')); break;
-    case '101014': add(echo, enter); break;
+    case '101014': add(echo, enter); add(echo, ult); break;
+    case '104001':
+      for (const stage of [3, 4, 5]) add(echo, actions.find(d => d.basicStage === stage));
+      add(echo, find('跃击')); break;
     case '103002': {
       const chain = actions.filter(d => d.rubyStage);
       for (let i = 0; i < chain.length; i++) add(...Array(i + 1).fill(key('01:reload')), ...chain.slice(0, i));

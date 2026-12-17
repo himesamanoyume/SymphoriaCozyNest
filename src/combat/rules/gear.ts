@@ -62,6 +62,8 @@ export const criticalRules: Record<string, { maximum: number; attrs: string[]; a
   '1901050': { maximum: 3, attrs: ['21'] },
 };
 const timed: Record<string, TimedBonus[]> = {
+  '1900690': [castBonus('星鸣技', '7', 12)],
+  '1900700': [castBonus('普攻', '7', 3, 5)],
   // 只接受实际经过的完整秒；无间隔的轴不能用行数、击数或满层代替。
   '1901100': [{ on: { kind: 'second' }, attribute: '1001', max: 5 }],
   '1900480': [castBonus('重击', '222', 10)],

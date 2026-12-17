@@ -25,7 +25,7 @@ it('全部物种使用相同的施放记录，缺少直伤必须有独立增益�
       .toEqual(techniqueParts(s).map(p => [p.ratio, p.hits]));
   }
   expect(ids).toEqual(new Set(Object.keys(petPrograms)));
-  expect(ids.size).toBe(213);
+  expect(ids.size).toBe(214);
 });
 
 it('高热替换、已有缘聚、后续撞击、滚动与反击均由明确状态授权，不额外产印', () => {

@@ -85,7 +85,8 @@ it('阿比完美招架只恢复一次，四定弦首触发不预支未知冷却�
   const coffin = setup('101014', undefined, 1);
   const wave = coffin.rows('12').filter(r => r.component.nativeElementId === 480141014);
   expect(coffin.run(wave).knownRecovery).toBe(0);
-  expect(coffin.run([...coffin.rows('13'), ...wave]).knownRecovery).toBe(2);
+  expect(coffin.run([...coffin.rows('13'), ...wave]).knownRecovery).toBe(0);
+  expect(coffin.run([coffin.rows('12')[0], ...coffin.rows('13'), ...wave]).knownRecovery).toBe(2);
 });
 
 it('星临者星鸣和派生重击各九击，普通重击与突刺不混入，六定弦首击恢复在付款后', () => {

@@ -1,6 +1,6 @@
 {
   "wiki": "3217420",
-  "client": "748cf4df6240dec703b143c809a90ce28284910a96d7e94d6d2bc1a4c91fc328",
+  "client": "a91bd72069c87edc6c175f2d2d72252edc2df9a48639d22861bc649133fb85a6",
   "rows": {
     "10100301:10100311:101003027": {"hits": 3, "levels": 8190},
     "10100301:10100315:101003187": {"hits": 1, "levels": 8190},
@@ -3929,6 +3929,7 @@
     "50060901": {"level":5,"parts":[{"line":0,"basis":"ATK","ratio":371.1,"hits":1,"element":"火"}],"fate":{"ratio":371.1,"hits":2}},
     "50061001": {"level":5,"parts":[{"line":0,"basis":"ATK","ratio":556.7,"hits":3,"element":"火"}],"fate":{"ratio":1159.8,"hits":3},"gain":{"火":1}},
     "50061101": {"level":5,"parts":[{"line":0,"basis":"ATK","ratio":361.8,"hits":9,"element":"火"}],"fate":{"ratio":502.6,"hits":3},"gain":{"火":1}},
+    "50063901": {"level":5,"parts":[{"line":0,"basis":"ATK","ratio":794.5,"hits":1,"element":"暗"},{"line":1,"basis":"ATK","ratio":971.1,"hits":1,"element":"暗"}]},
     "50071301": {"level":5,"parts":[{"line":0,"basis":"ATK","ratio":1710.4,"hits":1,"element":"冰"},{"line":0,"basis":"ATK","ratio":733,"hits":1,"element":"冰"}]},
     "50071401": {"level":5,"parts":[{"line":0,"basis":"ATK","ratio":582.3,"hits":1,"element":"冰"},{"line":0,"basis":"ATK","ratio":291.2,"hits":1,"element":"冰"},{"line":1,"basis":"ATK","ratio":355.9,"hits":1,"element":"冰"}]},
     "50071501": {"level":5,"parts":[{"line":0,"basis":"ATK","ratio":849.2,"hits":1,"element":"冰"},{"line":0,"basis":"ATK","ratio":242.7,"hits":1,"element":"冰"},{"line":1,"basis":"ATK","ratio":266.9,"hits":1,"element":"冰"}]},

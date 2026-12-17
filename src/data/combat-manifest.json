@@ -2,32 +2,37 @@
   "schema": 1,
   "wiki": {
     "gameVersion": "1.0.0.30",
-    "resourceVersion": "3217420"
+    "resourceVersion": "3217420",
+    "hotfix": {
+      "resourceVersion": "35102511",
+      "defaultPackage": "35089360",
+      "date": "2026-12-17"
+    }
   },
   "client": {
-    "gameVersion": "1.0.1.1",
+    "gameVersion": "1.0.0.30",
     "exportVersion": "4.0.0",
-    "sha256": "748cf4df6240dec703b143c809a90ce28284910a96d7e94d6d2bc1a4c91fc328",
-    "rows": 9492
+    "sha256": "a91bd72069c87edc6c175f2d2d72252edc2df9a48639d22861bc649133fb85a6",
+    "rows": 10260
   },
-  "batch": "c94bb334529800580d196fb81ad1b0aae81ddef5f99a98e3b9dbd86fc54ab359",
+  "batch": "09531ef5becc3e4c3f2e22bb1adf63176d51ec24849f56151f18be996302895c",
   "hashes": {
-    "meta": "e158ffd15750cf8aa4e1f79bed3201f540a6ab4059dfb78c4cc7a49f8e95ff48",
+    "meta": "3ea5bd8832fc3353225cbdab8c905eb7675f4ff851e24d690ad2cda63b1af6c4",
     "hero-damage": "649143114fa382c1f1e39e1e9d36dce58f09b93f6c16707fd87fa16ae9a2d02f",
-    "hero-skills": "17a0dc8cd683f8dc88a5ace186d2322efe0b029b25fa3c6299451a2244b3f4f3",
-    "hero-formulas": "adff45a761402db0d0232e4bebf87746feded728e7a504186db6ed4d7fa477d9",
-    "hero-damage-local": "9c0225b4f9b0d4e2e0b94685d2b6685121db0cfaaa9451771ab45ea37d9727b2",
-    "hero-skill-tree": "ba5c2cb2939195ee10b5a592c12e3d962b7d4a4e227ba2b2d54d20a3569a167e",
-    "hero-element-attrs": "c08f96783e8f823062b42fe56646906adb9a9718c99d18df55304796fcb7ab00",
-    "hero-element-names": "47d4fd8193300066041c4708d461384921169306e3be5a8c1c26cfed81c6652a",
-    "loadout": "64841667113b2b0e385ba197a6acc72fc9e95c50a90f274448e3e3293b4c0a94",
-    "pet-builds": "6252acbfd086f97cb602fef257ce5a0b4a322327d23f567ace1873ed584acdb2",
-    "pet-skills": "b5b1e75899a8bf45168f79d953320f8eb8dce7accff024b079458007961c93fb",
-    "soulessence": "c7411faeddd492283209c401c26203c754d8398a5e616b9ef7e5f5ba0af3cf60",
+    "hero-skills": "2bf26886648615085ae44d92b463b9dba48588c3ff8938cd4cc36bd8c3a7e070",
+    "hero-formulas": "1e96d479e266ee8f6bbc483ed89f790b2c5fce94a14a7f44f5bdf193a24867ca",
+    "hero-damage-local": "dc63eb2095370756940e21f99d13482b4b989ced9eb1f0a908dd7e936d2367b7",
+    "hero-skill-tree": "bbbcad204759f072bf9692a2926f86203a6c06d501b4d602b50c2fc8b5150777",
+    "hero-element-attrs": "a5cb96a983b601929d2ad6fd9a5da62b5a62b28324b312077ce32c6e315a1bc9",
+    "hero-element-names": "296931d8f25e4b952c8e1ca92f16d20cc36b1cb54c225c0b8434f0cd5bc5533d",
+    "loadout": "f6c50b607fa4224ad31ad27bc630a73859135874eb9ac4c6a5081a848be0dece",
+    "pet-builds": "c1c7e5e0b6898bb413a0e6664f4c80d36e1d9b273048b1b6f00c5bf4b388696a",
+    "pet-skills": "ce3d451a191b62e4c84f2523cbc4f586565814a536f0ef9a900a13b669891d55",
+    "soulessence": "645d704b6206b7634cfa02e9ee4becf05540b51cb36dc1cbace9c19c5f1fe5a6",
     "enemies": "c8cafa64cc11733758ddf1e68cc2e29e81c72b7085f1564f71bf378efc3242d7",
-    "enemy-break": "15e22a2a9468e50eac9d316bbe523ceb69b0493d7e198d990cb6d6458e1459cf",
-    "windows": "24c99486dcf0ec6afde997211f6b3105111993e8e5284ea3a35441073d20869e",
-    "effects": "24a28b2753528abbfa720e37a8790a8821c8b04850ea3e1428fac31c9b174377",
+    "enemy-break": "f9cd84a0ddc2169015dca95253faf509f99ce7d0e73da023917709664a9b7ed4",
+    "windows": "e2d4e540365286975374515fff180e46b79396a88a5730ab926ddbf10c38e1e0",
+    "effects": "833ff51b59801de0891aba1aec1a124cc1c070164c03f20216b6b44c6c86c4e6",
     "bond": "e8d0e6397e3d2db0f2d8caefb533df4a79174db92550d6160ec127acc53e14c9"
   },
   "review": [

@@ -52,7 +52,7 @@ it('兰香子四段普攻与七击重击分组不改旧键，二定弦冲击按�
     for (const [id, owner] of [['10101412', '48014107'], ['10101413', '48014108']]) {
       const parts = get(id, level, 2).damage.filter(d => !d.reference && d.coffinWave);
       expect(parts).toHaveLength(id === '10101412' ? 2 : 3);
-      expect(parts[0].coffinWave).toMatchObject({ nativeSkillId: owner, nativeElementId: 480141031, hits: 2, ratio: 75 + (level - 1) * 7.5 });
+      expect(parts[0].coffinWave).toMatchObject({ nativeSkillId: owner, nativeElementId: id === '10101412' ? 480141031 : 480141037, hits: 2, ratio: 75 + (level - 1) * 7.5 });
     }
   }
 });

@@ -1,4 +1,4 @@
-export type Availability = 1 | 2 | 3; // 1 野外 / 2 Boss / 3 孵蛋
+export type Availability = 1 | 2 | 3 | 4; // 1 野外 / 2 Boss / 3 孵蛋 / 4 其他非野外来源
 
 export type TalentKind =
   | "satiety"
@@ -12,7 +12,7 @@ export type TalentKind =
 export interface Pet {
   id: string;
   name: string;
-  sizeType: 1 | 2 | 3 | 4;
+  sizeType: 0 | 1 | 2 | 3 | 4; // 0 未确认，仅用于无体型限制的设施
   avail: Availability;
   stage: string;
   element: string;

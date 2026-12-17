@@ -7,9 +7,10 @@ const meta = JSON.parse(readFileSync('public/data/meta.json', 'utf8'));
 
 it('十种牵绊礼物与伙伴均可离线显示，每位伙伴在三个好感档中各有一份钟爱礼物', () => {
   expect(resourceVersion).toBe(meta.resourceVersion);
-  expect(gifts.map(g => g.heroes.length)).toEqual([7, 5, 4, 5, 5, 5, 3, 8, 11, 10]);
+  expect(gifts.map(g => g.heroes.length)).toEqual([7, 5, 5, 5, 5, 5, 4, 8, 11, 11]);
+  expect(gifts.filter(g => g.heroes.includes('104001')).map(g => g.name)).toEqual(['手捧花束', '特制花草茶', '桌上游戏组合']);
   expect(new Set(gifts.map(g => g.id)).size).toBe(10);
-  expect(Object.keys(partners)).toHaveLength(21);
+  expect(Object.keys(partners)).toHaveLength(22);
   for (const gift of gifts) {
     expect(existsSync(`public${gift.image}`)).toBe(true);
     expect(gift.favourValue).toBe(gift.normalValue * 1.5);

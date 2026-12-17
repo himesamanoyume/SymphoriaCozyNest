@@ -33,7 +33,7 @@ export interface EffectProgram { triggers: Trigger[]; bonuses: Bonus[] }
 /** 只接管已有事件规则的来源；未迁移的部分继续使用旧的预览路径。 */
 export const AXIS_SETS = new Set(['19998201', '19998209', '19998211', ...timedIds.filter(id => id.startsWith('199'))]);
 export const AXIS_SOULS = new Set(['1900880', '1900570', '1900580', '1900190', '1901070', '1901090', '1901110', '1901120', '1901130', '1900780',
-  ...timedIds.filter(id => id.startsWith('190'))]);
+  '1900680', ...timedIds.filter(id => id.startsWith('190'))]);
 export const AXIS_AFFIXES = new Set(['1001', '1003', '1005', '1007', '1020', '1022', '1023', '1024']);
 
 function define(program: EffectProgram, source: AxisSource) {
@@ -57,6 +57,15 @@ function define(program: EffectProgram, source: AxisSource) {
   const key = source.id;
   const numbers = key === '10700161' ? [] : valuesFor(key, source.level);
   switch (key) {
+    case '1900680': {
+      const blade = stack(key, 4, 12);
+      for (const [index, action] of ['重击', '星鸣技', '星决技'].entries()) {
+        triggers.push({ id: `${key}:${action}`, on: { kind: 'hit', actor: 'main', action, damageType: 'normal' },
+          when: { marks: '暗', atLeast: 2 }, limit: { cooldown: 3 }, actions: [{ grant: blade, amount: index + 1 }] });
+      }
+      add(blade, { '7': numbers[0], '8': numbers[1] });
+      break;
+    }
     case '10700161': {
       const wind = stack('107001:wind', 1, 15);
       on({ kind: 'wind' }, wind);
