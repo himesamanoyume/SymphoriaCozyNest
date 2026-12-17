@@ -45,13 +45,15 @@ for (const row of mounts.rows) {
   if (!species.iconographyshow) continue; // 特定玩法的断牙铁鬃霸主
   const pet = catalog.get(id), attrs = attributes(species.propertyId);
   assert.equal(pet.name, pets.texts['zh-CN'][species.name]);
-  const { mount, acquisition } = json(join(details, `${id}.json`)).petEcology;
+  const { petEcology, petAcquisition } = json(join(details, `${id}.json`));
+  const { mount } = petEcology;
   const { skill, displaySpeed } = mount;
   assert.equal(species.mountSkill.split('|')[0], `751#${skill.id}`, id);
   assert.equal(skills.get(skill.id), skill.name, id);
   assert(skill.description && species.size > 0, id);
   const fixed = Boolean(row.isFixedspeed);
   assert.equal(fixed, mount.fixedSpeed, id);
+  assert.equal(fixed, Boolean(species.isSpecial), id);
   assert.equal(Number(attrs[35]), displaySpeed.baseAttribute, id);
   const saddle = saddles.rows.find(s => s.id === row.unlock);
   const speeds = row.moveType.split('|').map(type => {
@@ -72,9 +74,19 @@ for (const row of mounts.rows) {
     } else assert.deepEqual([min, max], [ref.min, ref.max], `${id} ${mode}`);
     return { mode, min, max };
   });
-  const from = acquisition.evolvesFrom?.[0];
+  // 角色专属和教学个体没有野外点位，不能套用家园候选的孵蛋标签。
+  const source = petAcquisition.sources[0];
+  let obtain;
+  if (fixed || pet.avail === 3) {
+    if (source.kind === '进化') obtain = `${fixed ? '特殊' : ''}${source.title}：${source.description}`;
+    else if (source.kind === '主线星结教学') obtain = `${source.kind} · ${source.title}`;
+    else {
+      assert(['角色剧情获得', '角色牵绊奖励'].includes(source.kind), id);
+      obtain = `${source.title} · ${source.description}`;
+    }
+  }
   records.push({ id, cm: species.size / 10000, fixed, speeds, skill: skill.name, description: skill.description,
-    ...(from && !fixed && pet.avail === 3 ? { evolve: `${from.name} ${from.requiredLevel} 级进化` } : {}) });
+    ...(obtain ? { obtain } : {}) });
 }
 assert.equal(new Set(records.map(r => r.id)).size, records.length);
 const file = 'src/data/mounts.json';

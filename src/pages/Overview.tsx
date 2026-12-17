@@ -1,6 +1,7 @@
 import { Fragment, useMemo } from "react";
 import { buildOverview, FACILITY_BY_ID, LABOR_ICON, ranch, WANT_HINT, WANT_LABEL, petImage } from "../logic";
 import PetRow from "../components/PetRow";
+import MountSpeedTable from "../components/MountSpeedTable";
 import { useProgress } from "../store";
 import { Card, CardHead } from "../ui/Card";
 import { confirmAction, toast } from "../ui/feedback";
@@ -112,9 +113,11 @@ export default function Overview({ world }: Props) {
         </div>
       </section>
 
+      <MountSpeedTable />
+
       <section className="notes">
         <article>
-          <h4>候选规则</h4>
+          <h4>工种候选规则</h4>
           <ul>
             <li>门槛 = 符合设施体型的野外奇波最高资质</li>
             <li>资质 ≥ 门槛的野外 / Boss / 孵蛋全部列出</li>

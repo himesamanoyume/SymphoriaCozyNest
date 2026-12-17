@@ -1,5 +1,33 @@
 import { expect, test } from '@playwright/test';
 
+test('坐骑按骑姿与尺寸分榜，同一只的分环境速度、获取方式和技能可查', async ({ page }) => {
+  await page.goto('/');
+  const table = page.getByRole('region', { name: /奇波坐骑毕业速度表/ });
+  const card = (name: string) => table.getByRole('article', { name, exact: true });
+  const tip = page.locator('.term-tip.is-pinned');
+  const dragon = card('背骑飞行 · 超大型');
+  await expect(dragon.locator('.pv-num').first()).toHaveText('935');
+  await dragon.getByText('燎焰炽龙', { exact: true }).click();
+  await expect(tip).toContainText('炽煌龙进化');
+  await expect(tip).toContainText('330 cm');
+  await page.keyboard.press('Escape');
+  await card('悬挂飞行 · 超大型').getByText('疾行本能').click();
+  await expect(tip).toContainText('每10秒使自身移动速度提高5%');
+  await page.keyboard.press('Escape');
+  const land = card('陆行 · 中型');
+  await expect(land.getByText('洛伊莱')).toHaveCount(0);
+  await land.getByRole('button', { name: /查看全部/ }).click();
+  await expect(land.locator('.pet-row').filter({ hasText: '洛伊莱' })).toContainText('固定速度');
+  await land.getByRole('button', { name: '收起' }).click();
+  await expect(land.getByText('洛伊莱')).toHaveCount(0);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(card('背骑飞行 · 小型').locator('.pet-row').filter({ hasText: '星鳐' })).toContainText('660');
+  await expect(card('游泳 · 小型').locator('.pet-row').filter({ hasText: '星鳐' })).toContainText('959');
+  await card('游泳 · 中型').getByText('猎燃狂鲨', { exact: true }).click();
+  await expect(tip).toContainText('按游泳倍率推算为 1001');
+  expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('高世界等级的工种卡片与精灵笔记使用相同的资质、候选和天赋条件', async ({ page }) => {
   await page.goto('/');
   await page.locator('.world-combo .cbx-display').click();

@@ -322,6 +322,25 @@ h2::after {
   color: var(--accent);
 }
 
+/* 四档尺寸按小到大并排，窄屏按相同顺序折行。 */
+.mount-speeds h2 { flex-wrap: wrap; gap: 3px 10px; }
+.mount-grid {
+  margin-top: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: start;
+}
+.mount-grid .pet-sub { white-space: normal; color: var(--fg-soft); }
+.mount-grid .pet-sub .term { color: var(--warn); border-bottom: 1px dotted currentColor; }
+.mount-grid .mount-special { color: var(--violet); background: var(--violet-soft); }
+.mount-grid .pv-unit { font-family: var(--mono); color: var(--fg-soft); }
+.mount-grid .card-where-item { color: var(--accent); }
+@media (max-width: 1140px) {
+  .mount-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 580px) {
+  .mount-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* ---------- 说明 ---------- */
 .notes {
   display: grid;
