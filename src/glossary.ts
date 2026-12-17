@@ -16,6 +16,10 @@ export interface GlossaryEntry {
 }
 
 const entries = new Map<string, GlossaryEntry>();
+const enemyEntries = new Map<string, GlossaryEntry>();
+export function registerEnemy(id: string, entry: GlossaryEntry) {
+  enemyEntries.set(id, entry);
+}
 let trie: TrieNode | null = null;
 let maxKeyLength = 0;
 
@@ -201,8 +205,15 @@ function install(): () => void {
     const hit = caretAt(x, y);
     if (!hit || hit.node.nodeType !== Node.TEXT_NODE) return null;
     const parent = hit.node.parentElement;
-    if (!parent || parent.closest(SKIP_SELECTOR) || parent.closest(".term-tip-fixed")) return null;
+    if (!parent) return null;
     const text = hit.node.nodeValue ?? "";
+    // 敌人下拉通过 portal 渲染。只认该行的敌人 ID，不能覆盖同名角色或其他敌人。
+    const enemyId = parent.closest<HTMLElement>('[data-enemy-id]')?.dataset.enemyId;
+    if (enemyId) {
+      const entry = enemyEntries.get(enemyId);
+      return entry && text ? { node: hit.node, parent, match: { key: `enemy:${enemyId}`, entry, start: 0, end: text.length } } : null;
+    }
+    if (!parent.hasAttribute('data-hero-name') && (parent.closest(SKIP_SELECTOR) || parent.closest(".term-tip-fixed"))) return null;
     const match = matchGlossary(text, Math.min(hit.offset, Math.max(0, text.length - 1)));
     return match ? { node: hit.node, parent, match } : null;
   };

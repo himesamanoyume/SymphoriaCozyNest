@@ -135,6 +135,7 @@ export default function MemberCard({
               .map((h) => ({
                 value: h.id,
                 label: heroName(h.id),
+                hero: true,
                 icon: skillsMap[h.id]?.avatar ?? null,
                 hint: PROFESSION_NAMES[h.profession] ?? "",
                 keywords: PROFESSION_NAMES[h.profession] ?? "",

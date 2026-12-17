@@ -1,7 +1,7 @@
 // 装备/属性数据加载与类型定义
 // 数据来源：promilia.wiki /content/v2/hero-loadout.json（已精简到 public/data）
 
-import { registerGlossary } from '../glossary';
+import { registerEnemy, registerGlossary } from '../glossary';
 import { dataUrl, fetchJSON } from '../data/client';
 
 export interface AttrDef {
@@ -159,10 +159,10 @@ export function loadEnemies(): Promise<Enemy[]> {
   // Wiki 有 3 条只有名字、没有等级表的占位敌人；选中它们会得到 0 防御，直接排除。
   if (!enemyPromise) enemyPromise = fetchJSON<Enemy[]>(dataUrl("enemies")).then((list) => {
     const enemies = list.filter((e) => e.levels.length > 0);
-    registerGlossary(enemies.map((e) => [e.name, {
+    for (const e of enemies) registerEnemy(e.id, {
       title: `敌人 · ${e.name}`,
       body: `【${e.category}】${e.element}属性\n最高等级 ${e.maxLevel}`,
-    }] as const));
+    });
     return enemies;
   });
   return enemyPromise;

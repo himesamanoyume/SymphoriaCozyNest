@@ -682,6 +682,7 @@ export default function Builds() {
                 value={enemyId}
                 options={enemies.map((e) => ({
                   value: e.id,
+                  enemyId: e.id,
                   label: e.name,
                   icon: e.icon,
                   hint: `${e.category} · ${e.element}`,
@@ -1163,7 +1164,8 @@ export default function Builds() {
               )}
               {mainHeroId === '108003' && <p className="muted">米蒂弱球按6跳，强球和精准防御反击球按12跳估算。放电单算雷伤，不按重击叠层。蓄电满蓄力按3箭全中生成3个球，额外两箭没有独立倍率，暂不计其直伤。</p>}
               {mainHeroId === '103002' && <p className="muted">红宝石初始弹药按0估算，非无限弹药期间每段强化普攻扣1发。重击补弹后须在4秒内起手，产火冷却10秒；未提供间隔时只自动产火一次。长按只展开本轮可用段。</p>}
-              {mainHeroId === '109002' && <p className="muted">夏儿投枪按勇毅未过期、星鸣或星决后8秒内施放估算；满足持印条件时只替换引爆段。一定弦按普攻等级对应的连击轨道计算。</p>}
+              {mainHeroId === '104001' && <p className="muted">源千代从零层业火开始，鬼手需在对应普攻或跃击后手动添加。普攻第三段可接四次，其余各一次。多段攻击按全中估算；业火增益按实际获得和消耗的层数计算，六定弦星决按消耗后回满估算。</p>}
+              {mainHeroId === '109002' && <p className="muted">夏儿投枪需有勇毅。持有至少两枚水印记或两枚光印记时强化，星鸣或星决后8秒内改用更高倍率。一定弦连击随普攻等级成长。</p>}
               {mainHeroId === '101008' && <p className="muted">佩佩按施放时持有的地、光印记判断引爆，替换对应地伤，不重复追加。星决第一段缺少完整次数依据，暂只计一次。</p>}
               {mainHeroId === '199008' && <p className="muted">喵喵连击持续期间，本体每击追加真伤，法阵保留十跳。二定弦攻击加成按基础攻击的8%估算，爆炸每次按四击、冷却10秒；未提供间隔时只计首次。</p>}
               {mainHeroId === '109001' && <p className="muted">末音的「最终超限伤害」暂与普通超限增伤相加，是否独立相乘待核。璀璨按8秒估算，六定弦强度在星决施放时清空。</p>}

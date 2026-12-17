@@ -12,6 +12,9 @@ export interface ComboOption {
   hint?: string;
   /** 搜索用的额外关键词 */
   keywords?: string;
+  /** 同名角色与敌人不能共用全局名称查询。 */
+  enemyId?: string;
+  hero?: boolean;
 }
 
 interface Props {
@@ -169,7 +172,7 @@ export default function Combobox({
             ) : (
               !compact && <span className="cbx-letter">{o.label.slice(0, 1)}</span>
             )}
-            <span className="cbx-label">{o.label}</span>
+            <span className="cbx-label" data-enemy-id={o.enemyId} data-hero-name={o.hero || undefined}>{o.label}</span>
             {o.hint && <span className="cbx-hint">{o.hint}</span>}
           </button>
           {onRemove && o.value && (
@@ -222,7 +225,7 @@ export default function Combobox({
           )}
           {/* 悬停提示只挂在文字上：整块按钮都挂 title 会让指针路过空白处也弹原生提示。 */}
           <span className="cbx-label">
-            <span className="cbx-label-text">
+            <span className="cbx-label-text" data-enemy-id={selected?.enemyId} data-hero-name={selected?.hero || undefined}>
               {selected?.label ?? placeholder}
             </span>
           </span>

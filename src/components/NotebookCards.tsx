@@ -168,7 +168,7 @@ export function HeroNote({ note, data, dragHandle }: { note: Extract<Note, { kin
   const status: TrackedStatus = { label: hasTarget ? (gaps.length ? '未达成' : '已达成') : '未设定', ok: hasTarget && !gaps.length, idle: !hasTarget };
   const levelControl = (phase: typeof phases[number], key: 'level' | 'grade', label: string, min: number, max: number) => <Numeric label={`${phaseLabel[phase]}${label}`} min={min} max={max} value={note[phase][key]} onChange={v => patch(phase, { [key]: v })} />;
   return <NoteCard id={note.id} title="角色培养目标" status={status} dragHandle={dragHandle}>
-    <Combobox ariaLabel="目标角色" value={note.heroId} placeholder="选择角色" emptyLabel="未选择" options={loadout.heroes.map(h => ({ value: h.id, label: h.name, icon: heroes[h.id]?.avatar, hint: PROFESSION_NAMES[h.profession] }))}
+    <Combobox ariaLabel="目标角色" value={note.heroId} placeholder="选择角色" emptyLabel="未选择" options={loadout.heroes.map(h => ({ value: h.id, label: h.name, hero: true, icon: heroes[h.id]?.avatar, hint: PROFESSION_NAMES[h.profession] }))}
       onChange={heroId => changeNote({ ...note, heroId, current: blankHeroGoal(), target: blankHeroGoal() })} />
     {hero && <>
       <Compare title="角色培养">
