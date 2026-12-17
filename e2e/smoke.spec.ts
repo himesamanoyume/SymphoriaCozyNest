@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Locator } from "@playwright/test";
+import type { LoadoutData } from "../src/logic/loadout";
 
 test("四个页面能加载且没有页面错误", async ({ page }) => {
   const errors: string[] = [];
@@ -595,9 +597,13 @@ test("调整角色定弦：预设套到角色卡，并能导入导出", async ({
   await expect(page.locator(".member-card").first()).toBeVisible();
   const panel = page.locator(".hero-grades-panel");
 
-  // 全部角色各一行，每行是和角色卡一样的 6 个定弦按钮。
-  await expect(panel.locator(".hero-grade-row")).toHaveCount(22);
-  await expect(panel.locator(".hero-grade-row").first().locator(".grade-btn")).toHaveCount(6);
+  // 星临者两种外观共用一行；按本批角色名单核对，避免漏人或重复也能通过。
+  const { heroes }: LoadoutData = JSON.parse(readFileSync("public/data/loadout.json", "utf8"));
+  const names = heroes.filter(h => h.id !== "199002").map(h => h.id === "199001" ? "星临者" : h.name);
+  const rows = panel.locator(".hero-grade-row");
+  await expect(rows.locator("b > span[aria-label]")).toHaveText(names);
+  expect(await rows.evaluateAll(items => items.map(row => row.querySelectorAll(".grade-btn").length)))
+    .toEqual(names.map(() => 6));
 
   const mainRow = panel.locator(".hero-grade-row", { hasText: "西芙莉雅" });
   await mainRow.locator(".grade-btn").nth(5).click();
