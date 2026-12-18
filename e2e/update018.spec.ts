@@ -22,7 +22,6 @@ test('角色和敌人同名时按上下文显示；切到礼物页仍显示角�
   await expect(names).toHaveCount(3);
   await names.first().hover();
   await expect(tip).toContainText('角色 · 爆发');
-  await expect(page.locator('footer')).toContainText('v1.0.18');
 });
 
 test('源千代主控、薄金鬼和新灵子可配置、结算并导入笔记', async ({ page }) => {

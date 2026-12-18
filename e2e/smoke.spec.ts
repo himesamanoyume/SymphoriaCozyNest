@@ -8,6 +8,8 @@ test("四个页面能加载且没有页面错误", async ({ page }) => {
 
   await page.goto("/");
   await expect(page.locator(".card").first()).toBeVisible();
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  await expect(page.locator('footer .ver-badge')).toHaveText(`v${version}`);
   await expect(page.locator('.nav a')).toHaveText(['毕业牛马', '礼物偏好', '毕业搭配', '精灵笔记']);
   await page.getByRole('link', { name: '礼物偏好' }).click();
   await expect(page).toHaveURL(/\/gifts$/);
