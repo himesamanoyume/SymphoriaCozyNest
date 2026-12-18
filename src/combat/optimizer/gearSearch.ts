@@ -2,7 +2,7 @@ import type { AxisEntry } from '../../logic/axis';
 import type { Equipment, LoadoutData } from '../../logic/loadout';
 import type { OutputAction } from '../../logic/outputObjective';
 import { markAttack, markCost } from '../rules/marks';
-import { factorFamily, mutableFactors, selectedFactors, type PetBuild, type PetBuildData } from '../../logic/petBuild';
+import { factorFamily, factorSlotKey, mutableFactors, selectedFactors, type PetBuild, type PetBuildData } from '../../logic/petBuild';
 import type { TeamMemberState } from '../contracts';
 import { petTechniqueDamage } from '../../logic/petOutput';
 import type { PetSkillsMap } from '../../logic/team';
@@ -31,14 +31,14 @@ export function contactTransfers(data: PetBuildData, pets: PetSkillsMap, team: T
   return trials;
 }
 
-/** 学习槽逐位替换，排除已占用的同族。仅在同族静态属性被逐项覆盖时才淘汰较低档。 */
+/** 先排除其他槽已占用的具体档位；只有仍可选的高档能在本槽替代低档。 */
 export function learnedVariants(data: PetBuildData, pet: string, build: PetBuild, slot: number): PetBuild[] {
   const profile = data.pets[pet];
   if (!profile || !Number.isInteger(slot) || slot < 0 || slot >= 7 - Number(build.shiny) || slot > build.learned.length) return [];
   const old = build.learned[slot];
   const remaining = { ...build, learned: build.learned.map((id, i) => i === slot ? '' : id) };
-  const occupied = new Set(selectedFactors(data, profile, remaining).map(factorFamily));
-  const options = mutableFactors(data, profile).filter(f => f.rarity >= 3 && !occupied.has(factorFamily(f)));
+  const occupied = new Set(selectedFactors(data, profile, remaining).map(factorSlotKey));
+  const options = mutableFactors(data, profile).filter(f => f.rarity >= 3 && !occupied.has(factorSlotKey(f)));
   const result: PetBuild[] = [];
   for (const factor of options) {
     if (factor.id === old) continue;
@@ -81,7 +81,7 @@ export function supportSets(data: LoadoutData) {
   return [...sets.values()].filter(slots => slots.size === 4).map(slots => [2,3,4,5].map(slot => slots.get(slot)!));
 }
 
-/** 闪光因子和天生因子分别做一次局部替换，不允许顶掉已有学习槽或同族重复。 */
+/** 闪光因子和天生因子分别做一次局部替换，保留学习槽，排除同名同档重复。 */
 export function factorVariants(data: PetBuildData, pet: string, build: PetBuild): PetBuild[] {
   const profile = data.pets[pet];
   if (!profile) return [];
@@ -92,7 +92,7 @@ export function factorVariants(data: PetBuildData, pet: string, build: PetBuild)
     const shiny = factor.rarity === 6;
     if (shiny ? !build.shiny || !profile.shiny?.includes(factor.id) : !profile.innate.includes(factor.id)) continue;
     const old = shiny ? build.shinyFactor : build.innate;
-    if (old === factor.id || current.some(f => f.id !== old && factorFamily(f) === factorFamily(factor))) continue;
+    if (old === factor.id || current.some(f => f.id !== old && factorSlotKey(f) === factorSlotKey(factor))) continue;
     variants.push(shiny ? { ...build, shinyFactor: factor.id } : { ...build, innate: factor.id });
   }
   return variants;

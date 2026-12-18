@@ -8,7 +8,7 @@ import eggs from '../data/pity-eggs.json';
 import { petImage, talents, TALENT_BY_ID } from '../logic';
 import { soulProfessionMatches } from '../logic/soulessence';
 import { PROFESSION_NAMES, SLOT_NAMES } from '../logic/loadout';
-import { factorFamily, factorIndex, mutableFactors, shinyFactors, type FactorDef } from '../logic/petBuild';
+import { factorSlotKey, factorIndex, mutableFactors, shinyFactors, type FactorDef } from '../logic/petBuild';
 import {
   blankHeroGoal,
   blankPetGoal,
@@ -142,7 +142,7 @@ export function PetNote({ note, data, dragHandle }: { note: Extract<Note, { kind
             canSelect={f => !goal.factors.some((id, j) => {
               if (i === j) return false;
               const other = index.get(id);
-              return !!other && factorFamily(other) === factorFamily(f);
+              return !!other && factorSlotKey(other) === factorSlotKey(f);
             })} onChange={v => patch(phase, { factors: goal.factors.map((id, j) => j === i ? v : id) })} />;
         };
         return <CompareRow key={i} label={`槽 ${i + 1}`} current={control('current')} target={control('target')} />;

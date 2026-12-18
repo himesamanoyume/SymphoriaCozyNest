@@ -139,7 +139,7 @@ try {
   const suggestion = rec.recommendPetBuild(buildData, profile, petMap['500123'], heavy, { elements: ['风'], isPartner: true }, empty);
   const picked = pb.selectedFactors(buildData, profile, suggestion);
   assert.ok(picked.length <= 8);
-  assert.equal(new Set(picked.map((f) => f.name.split('·')[0])).size, picked.length, '同家族不能出现两次');
+  assert.equal(new Set(picked.map(f => f.name)).size, picked.length, '同名同品质不能出现两次');
   assert.ok(picked.every((f) => f.rarity >= 3), '不应推荐负面因子');
   assert.ok(picked.some((f) => /风|超限|攻击|暴击/.test(f.description)), suggestion);
   const { buildOutputActions } = await vite.ssrLoadModule('/src/logic/outputObjective.ts');

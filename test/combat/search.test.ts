@@ -1,10 +1,40 @@
 import { expect, it } from 'vitest';
 import { axisWeights, contactTransfers, factorVariants, learnedVariants, supportSets } from '../../src/combat/optimizer/gearSearch';
-import { defaultPetBuild, factorFamily, mutableFactors, selectedFactors, type PetBuildData } from '../../src/logic/petBuild';
+import { defaultPetBuild, mutableFactors, selectedFactors, type PetBuildData } from '../../src/logic/petBuild';
 import { recommendPetBuild } from '../../src/logic/petRecommend';
 import { petTeamBuffs } from '../../src/logic/team';
+import { petOutputPanel } from '../../src/logic/petOutput';
+import { validPetBuild } from '../../src/combat/optimizer/candidates';
+import { petGoalFromBuild } from '../../src/notebook';
 import { data, entries, read } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';
+
+it('森境鹿的好胜·优良与好胜·卓越可共存，两档固定攻击都进入结算和笔记', () => {
+  const builds: PetBuildData = read('pet-builds'), id = '500209';
+  // 按游戏因子详情的八格顺序：开心果、茁壮、认真、健壮、好胜、倔强、强势、好胜。
+  const build = { ...defaultPetBuild(builds.pets[id]), innate: '532073',
+    learned: ['533060', '533100', '533086', '533011', '533092', '533080', '533012'] };
+  expect(validPetBuild(builds, id, build)).toBe(true);
+  const panel = petOutputPanel(builds, id, build)!;
+  const without = petOutputPanel(builds, id, { ...build, learned: build.learned.filter(k => !['533011', '533012'].includes(k)) })!;
+  expect(panel.totals['1'] - without.totals['1']).toBeCloseTo(500);
+  expect(panel.factors.map(f => f.name)).toEqual(['开心果·卓越', '茁壮·卓越', '认真·普通', '健壮·优良', '好胜·优良', '倔强·优良', '强势·优良', '好胜·卓越']);
+  expect(petGoalFromBuild(build, panel.totals).factors).toEqual([build.innate, ...build.learned]);
+  const duplicate = { ...build, learned: build.learned.map(k => k === '533011' ? '533012' : k) };
+  expect(validPetBuild(builds, id, duplicate)).toBe(false);
+  expect(petOutputPanel(builds, id, duplicate)!.totals['1'] - without.totals['1']).toBeCloseTo(300);
+});
+
+it('已占用高档时，学习槽复搜可追加下一档，自动推荐也允许不同星级', () => {
+  const builds: PetBuildData = read('pet-builds'), id = '500209', profile = builds.pets[id];
+  const options = (learned: string[]) => learnedVariants(builds, id, { ...defaultPetBuild(profile), learned }, learned.length)
+    .map(v => v.learned[learned.length]);
+  expect(options(['533012'])).toContain('533011');
+  expect(options(['533012', '533011'])).toContain('533010');
+  const recommended = recommendPetBuild(builds, profile, read('pet-skills')[id], entries(corrected)[0].component, { isPartner: true });
+  expect(recommended.learned).toEqual(expect.arrayContaining(['533011', '533012']));
+  expect(validPetBuild(builds, id, recommended)).toBe(true);
+});
 
 it('单只森彩灵蝶先保证可达的27%搭档增益，整队易伤另行复搜', () => {
   const builds: PetBuildData = read('pet-builds'), profile = builds.pets['500185'];
@@ -39,7 +69,7 @@ it('学习槽试换不跨物种池、不占先天和闪光槽，保留其他位�
       expect(build.learned.filter((_, i) => i !== slot)).toEqual(initial.learned.filter((_, i) => i !== slot));
       expect(choices.has(build.learned[slot])).toBe(true);
       const selected = selectedFactors(builds, profile, build);
-      expect(new Set(selected.map(factorFamily)).size).toBe(8);
+      expect(new Set(selected.map(f => f.name)).size).toBe(8);
       expect(selected.every(f => !f.unresolved && f.rarity >= 3)).toBe(true);
       expect([build.innate, build.shinyFactor]).toEqual([initial.innate, initial.shinyFactor]);
     }

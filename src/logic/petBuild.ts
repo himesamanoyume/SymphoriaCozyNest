@@ -81,6 +81,8 @@ export function mutableFactors(data: PetBuildData, profile: PetProfile): FactorD
 }
 
 export const factorFamily = (f: FactorDef) => f.name.split('·')[0];
+/** 占槽按完整名称（含品质）判断。森境鹿可同时携带好胜·优良和好胜·卓越。 */
+export const factorSlotKey = (f: FactorDef) => f.name;
 export const slotCount = 8;
 /**
  * 潜能默认按满级（9 级）算：六维里只有一维驱动辅助技能时，
@@ -121,8 +123,8 @@ export function selectedFactors(data: PetBuildData, profile: PetProfile, build: 
   const seen = new Set<string>();
   return candidateIds.flatMap(id => {
     const f = index.get(id);
-    if (!f || f.unresolved || seen.has(factorFamily(f))) return [];
-    seen.add(factorFamily(f));
+    if (!f || f.unresolved || seen.has(factorSlotKey(f))) return [];
+    seen.add(factorSlotKey(f));
     return [f];
   }).slice(0, slotCount);
 }

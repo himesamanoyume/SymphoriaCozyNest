@@ -35,7 +35,7 @@ interface Props {
   factors: FactorDef[];
   onChange: (id: string) => void;
   placeholder: string;
-  /** 同一家族只允许一档：返回该因子是否可选 */
+  /** 排除其他槽位已用的同名同品质因子。 */
   canSelect: (factor: FactorDef) => boolean;
   title?: string;
 }

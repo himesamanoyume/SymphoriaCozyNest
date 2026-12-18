@@ -3,7 +3,7 @@ import FactorSelect from './FactorSelect';
 import PetHexagon from './PetHexagon';
 import PotentialSelect from './PotentialSelect';
 import {
-  AXIS_GRADE_LETTERS, computePetPanel, defaultPetBuild, DEFAULT_POTENTIAL_RANK, factorFamily, factorIndex,
+  AXIS_GRADE_LETTERS, computePetPanel, defaultPetBuild, DEFAULT_POTENTIAL_RANK, factorSlotKey, factorIndex,
   mutableFactors, selectedFactors, shinyFactors,
   type FactorDef, type PetBuild, type PetBuildData,
 } from '../logic/petBuild';
@@ -75,11 +75,6 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
     axisGrades[id] = AXIS_GRADE_LETTERS[rank - 1] ?? null;
   }
   const selected = data && profile && current ? selectedFactors(data, profile, current) : [];
-  /** 当前格可以换同家族的其他档，只排除别的格已经占用的家族。 */
-  const canSelect = (f: FactorDef, currentId: string) => {
-    const currentFamily = currentId && index?.get(currentId) ? factorFamily(index.get(currentId)!) : null;
-    return !selected.some((x) => factorFamily(x) !== currentFamily && factorFamily(x) === factorFamily(f));
-  };
 
   /** 先天 → 闪光（可选）→ 后天，补满 8 格；不额外加小标题。 */
   const slots = (() => {
@@ -202,7 +197,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             title={slot.title}
             value={slot.value}
             factors={slot.factors}
-            canSelect={(f) => canSelect(f, slot.value)}
+            canSelect={f => !selected.some(x => x.id !== slot.value && factorSlotKey(x) === factorSlotKey(f))}
             onChange={(id) => applySlot(slot.key, id)}
             placeholder={slot.key === "innate" ? "先天因子" : slot.key === "shiny" ? "闪光因子" : "选择因子"}
           />

@@ -127,6 +127,49 @@ test('六维图随当前潜能改变，含满源脉和因子的实算值与导�
   await expect(note.locator('.t-gap')).not.toContainText('攻击潜能');
 });
 
+test('森境鹿的两档好胜可分别选取、叠加并导入笔记，同档不能重复占槽', async ({ page }) => {
+  await page.goto('/builds');
+  const pet = page.locator('.pet-build-card').first();
+  await pet.locator('.cbx-display').first().click();
+  await page.getByRole('option', { name: /森境鹿/ }).click();
+  const openSlot = async (button: Locator) => {
+    await button.click();
+    await page.locator('.fx-search').fill('好胜');
+    return page.locator('.fx-option:not(.is-clear) b');
+  };
+  const slots = pet.locator('.pet-factor-slots .fx-tile');
+  await expect(slots).toHaveCount(8);
+  const occupied = slots.filter({ hasText: '好胜' });
+  for (let i = await occupied.count(); i > 0; i--) {
+    await occupied.first().click();
+    await page.locator('.fx-option.is-clear').click();
+  }
+  const attack = pet.locator('.pet-hexagon g').filter({ hasText: '攻击' }).locator('text').nth(1);
+  const value = async () => Number((await attack.textContent())!.replaceAll(',', ''));
+  const first = pet.getByRole('button', { name: '后天因子 1' });
+  const second = pet.getByRole('button', { name: '后天因子 2' });
+  for (const button of [first, second]) {
+    await button.click();
+    await page.locator('.fx-option.is-clear').click();
+  }
+  const base = await value();
+  await (await openSlot(first)).filter({ hasText: '好胜·优良' }).click();
+  const choices = await openSlot(second);
+  await expect(choices).toHaveText(['好胜·卓越', '好胜·普通']);
+  await choices.first().click();
+  expect(await value()).toBe(base + 500);
+  await page.getByRole('button', { name: '导入精灵笔记' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '导入', exact: true }).click();
+  await page.goto('/progress');
+  const note = page.locator('.notebook-card').filter({ hasText: '森境鹿' }).first();
+  await expect(note.locator('.fx-name').filter({ hasText: '好胜' })).toHaveText(['好胜·优良', '好胜·卓越']);
+  await (await openSlot(note.getByLabel('当前因子 2'))).first().click();
+  const current = await openSlot(note.getByLabel('当前因子 3'));
+  await expect(current).toHaveText(['好胜·优良', '好胜·普通']);
+  await current.first().click();
+  await expect(note.locator('.t-gap')).not.toContainText('缺因子 好胜');
+});
+
 test('主控奇波第 0 条计入轴总伤及占比，移除后角色段编号不变', async ({ page }) => {
   await page.goto('/builds');
   await page.locator('.axis-add-tab .cbx-display').click();

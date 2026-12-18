@@ -566,7 +566,7 @@ export function petTeamBuffs(
     }
   };
 
-  // 同一「家族」的因子（普通/优良/卓越）只取最高稀有度那一档
+  // 无培养档案的旧预览只有先天候选池，同名取最高档。实际配装直接使用全部已选因子。
   const family = new Map<string, PetFactor>();
   for (const f of pet.factors || []) {
     const base = (f.name || "").split("·")[0];

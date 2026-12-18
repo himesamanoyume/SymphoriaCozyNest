@@ -1,6 +1,6 @@
 import { CATEGORY_ATTR, ELEMENT_ATTR } from './damage';
 import { petExtraEffects, petSkillEffects } from './petEffects';
-import { computePetPanel, defaultPetBuild, factorFamily, factorIndex, mutableFactors, shinyFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
+import { computePetPanel, defaultPetBuild, factorSlotKey, factorIndex, mutableFactors, shinyFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { petTeamBuffs, type BuffParseOptions, type PetSkillData } from './team';
 import type { DamageComponent } from './skills';
 import type { OutputAction } from './outputObjective';
@@ -69,13 +69,13 @@ export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: 
 
   const innate = pick(profile.innate.flatMap((id) => index.has(id) && !index.get(id)!.unresolved ? [index.get(id)!] : []));
   build.innate = innate?.id ?? null;
-  const families = new Set(innate ? [factorFamily(innate)] : []);
+  const occupied = new Set(innate ? [factorSlotKey(innate)] : []);
 
   // 闪光个体按毕业口径默认带上；没有专属因子时退回非闪光。
-  const shiny = pick(shinyFactors(data, profile).filter(f => !families.has(factorFamily(f))));
+  const shiny = pick(shinyFactors(data, profile).filter(f => !occupied.has(factorSlotKey(f))));
   build.shinyFactor = shiny?.id ?? null;
   build.shiny = Boolean(shiny);
-  if (shiny) families.add(factorFamily(shiny));
+  if (shiny) occupied.add(factorSlotKey(shiny));
 
   const suggested = new Set(profile.suggested);
   const petElements = String(pet.element || "").split(/[、,，/]/).map((s) => s.trim()).filter(Boolean);
@@ -90,9 +90,9 @@ export function recommendPetBuild(data: PetBuildData, profile: PetProfile, pet: 
   const slots = 7 - Number(build.shiny);
   for (const entry of candidates) {
     if (build.learned.length >= slots) break;
-    const family = factorFamily(index.get(entry.id)!);
-    if (families.has(family)) continue;
-    families.add(family);
+    const key = factorSlotKey(index.get(entry.id)!);
+    if (occupied.has(key)) continue;
+    occupied.add(key);
     build.learned.push(entry.id);
   }
   return build;
