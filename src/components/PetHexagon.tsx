@@ -60,7 +60,7 @@ export default function PetHexagon({ axes, deltas, goals, grades, totals }: {
             </text>
             {grade && (
               <text x={x} y={y + 19} textAnchor={anchor(x)} fontSize={8.5} fontWeight={700}
-                fill={grade.startsWith("S") ? "var(--accent)" : "var(--fg-faint)"}>
+                className={`potential-grade grade-${grade}`} fill="currentColor">
                 {grade}
               </text>
             )}

@@ -6,6 +6,8 @@ import { useDismiss } from "../hooks/useDismiss";
 export interface ComboOption {
   value: string;
   label: string;
+  /** 展开列表与已选文字使用相同的样式，包含挂在 body 下的菜单。 */
+  labelClassName?: string;
   /** 图标地址；没有时用首字生成字母块 */
   icon?: string | null;
   /** 右侧灰色说明，如稀有度、职业 */
@@ -172,7 +174,7 @@ export default function Combobox({
             ) : (
               !compact && <span className="cbx-letter">{o.label.slice(0, 1)}</span>
             )}
-            <span className="cbx-label" data-enemy-id={o.enemyId} data-hero-name={o.hero || undefined}>{o.label}</span>
+            <span className={`cbx-label ${o.labelClassName ?? ''}`} data-enemy-id={o.enemyId} data-hero-name={o.hero || undefined}>{o.label}</span>
             {o.hint && <span className="cbx-hint">{o.hint}</span>}
           </button>
           {onRemove && o.value && (
@@ -225,7 +227,7 @@ export default function Combobox({
           )}
           {/* 悬停提示只挂在文字上：整块按钮都挂 title 会让指针路过空白处也弹原生提示。 */}
           <span className="cbx-label">
-            <span className="cbx-label-text" data-enemy-id={selected?.enemyId} data-hero-name={selected?.hero || undefined}>
+            <span className={`cbx-label-text ${selected?.labelClassName ?? ''}`} data-enemy-id={selected?.enemyId} data-hero-name={selected?.hero || undefined}>
               {selected?.label ?? placeholder}
             </span>
           </span>

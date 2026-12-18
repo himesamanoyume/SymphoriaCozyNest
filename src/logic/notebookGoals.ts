@@ -1,6 +1,6 @@
 import { TALENT_BY_ID } from "../logic";
 import { SLOT_NAMES, type HeroSkillsMap, type LoadoutData } from "./loadout";
-import { factorIndex, type PetBuildData } from "./petBuild";
+import { AXIS_GRADE_LETTERS, factorIndex, type PetBuildData } from "./petBuild";
 import type { SoulessenceData } from "./soulessence";
 import type { PetSkillsMap } from "./team";
 import { numericGap, type Note } from "../notebook";
@@ -11,6 +11,15 @@ export interface NotebookData {
   pets: PetSkillsMap;
   cultivation: PetBuildData;
   souls: SoulessenceData;
+}
+
+function potentialGap(name: string, current: string, target: string) {
+  if (!target) return null;
+  const goal = AXIS_GRADE_LETTERS[Number(target) - 1];
+  const grade = AXIS_GRADE_LETTERS[Number(current) - 1];
+  if (!goal) return `${name}潜能目标待核对`;
+  if (!grade) return `${name}潜能待填写（目标 ${goal}）`;
+  return Number(current) < Number(target) ? `${name}潜能 ${grade} → ${goal}` : null;
 }
 
 /**
@@ -31,7 +40,7 @@ export function petGoalGaps(note: Extract<Note, { kind: "pet" }>, { cultivation,
       : []),
     ...cultivation.axes.flatMap((a) => [
       numericGap(a.name, note.current.stats[a.id] ?? "", note.target.stats[a.id] ?? ""),
-      numericGap(`${a.name}潜能`, note.current.potentials[a.id] ?? "", note.target.potentials[a.id] ?? ""),
+      potentialGap(a.name, note.current.potentials[a.id], note.target.potentials[a.id]),
     ]),
     ...note.target.factors.flatMap((id, i) =>
       id && !note.current.factors.includes(id) ? [`缺因子 ${index.get(id)?.name ?? `#${i + 1}`}`] : [],

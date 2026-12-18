@@ -30,28 +30,47 @@
 /* ---------- 布局：右侧顶部三人行 ---------- */
 .team-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; align-items: stretch; }
 .pet-cards-row { align-items: stretch; }
-.pet-build-card { display: flex; flex-direction: column; gap: 7px; }
+.pet-build-card { display: flex; flex-direction: column; gap: 7px; container-type: inline-size; }
 .pet-build-card p { margin: 0; }
 .pet-build-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; font-size: 12px; }
 .pet-build-controls input[type="number"] { width: 5em; height: 26px; padding: 0 5px; }
-.pet-build-controls input[type="number"], .pet-six-row input { max-width: 100%; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-soft); color: var(--fg); }
+.pet-build-controls input[type="number"] { max-width: 100%; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-soft); color: var(--fg); }
 /* 六维：给右侧数值列更多宽度，否则「基础 + 加成」会被截断 */
-.pet-six { display: grid; grid-template-columns: 46% minmax(0, 1fr); gap: 5px; align-items: center; }
+.pet-six { display: grid; grid-template-columns: minmax(0, 46%) minmax(154px, 1fr); gap: 5px; align-items: center; }
 .pet-six-chart { min-width: 0; }
+@container (max-width: 266px) {
+  .pet-six { grid-template-columns: minmax(0, 1fr); }
+  .pet-six-chart { width: min(100%, 154px); justify-self: center; }
+}
 .pet-hexagon { width: 100%; height: auto; display: block; }
 .pet-six-rows { display: grid; gap: 2px; min-width: 0; }
-.pet-six-head, .pet-six-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 28px; gap: 3px; align-items: center; padding: 2px 3px; border-radius: 4px; font-size: 10px; }
-/* 六维档位：S 及以上用强调色，其余用弱色，避免整列都在抢眼 */
-.pet-six-row .pet-grade { font-size: 9px; font-weight: 700; text-align: center; color: var(--fg-faint); letter-spacing: .02em; }
-.pet-six-row .pet-grade.g-S, .pet-six-row .pet-grade.g-SS, .pet-six-row .pet-grade.g-SSS { color: var(--accent); }
-.pet-six-row .pet-six-value { white-space: normal; line-height: 1.15; font-size: 9.5px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.pet-six-head, .pet-six-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 44px; gap: 3px; align-items: center; padding: 2px 3px; border-radius: 4px; font-size: 10px; }
+.pet-six-row .pet-six-value { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; font-size: 9.5px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
 .pet-six-head { font-size: 8.5px; color: var(--fg-faint); padding-bottom: 0; }
-.pet-six-head span:nth-child(2), .pet-six-head span:nth-child(3) { text-align: right; }
+.pet-six-head span:nth-child(2) { text-align: right; }
+.pet-six-head .term { justify-self: center; border-bottom: 1px dotted currentColor; }
 .pet-six-row.on { background: var(--accent-soft); }
 .pet-six-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-soft); }
 .pet-six-row > b { font-family: var(--mono); color: var(--accent); font-size: 10.5px; text-align: right; }
-.pet-six-row > label { display: flex; justify-content: flex-end; }
-.pet-six-row input { width: 100%; padding: 1px 2px; font-size: 9px; text-align: right; }
+.pet-six-row .cbx-display { height: 22px; padding: 0 3px; gap: 2px; font-size: 11px; border-radius: 5px; }
+.potential-select .cbx-label { text-align: center; }
+/* 与游戏潜能徽标的灰、绿、蓝、紫、金、彩色分档一致，浅色主题加深字色。 */
+.potential-grade { font-family: var(--mono); font-weight: 700; }
+.potential-grade:is(.grade-F, .grade-E) { color: light-dark(#52656e, #b5c6cc); }
+.potential-grade:is(.grade-D, .grade-C) { color: var(--ok); }
+.potential-grade:is(.grade-B, .grade-A) { color: var(--info); }
+.potential-grade.grade-S { color: var(--violet); }
+.potential-grade.grade-SS { color: light-dark(#916000, #ffd44a); }
+.potential-grade.grade-SSS { color: light-dark(#036983, #73dbf7); }
+span.potential-grade.grade-SSS {
+  background: linear-gradient(100deg, currentColor 20%, var(--violet) 55%, var(--bad) 80%);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.cbx-option .potential-grade { min-width: 40px; }
+@media (forced-colors: active) {
+  span.potential-grade.grade-SSS { -webkit-text-fill-color: currentColor; }
+}
 
 /* 因子选择器：固定高度，点开是带完整效果的候选列表 */
 .fx-select { position: relative; min-width: 0; }

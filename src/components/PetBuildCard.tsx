@@ -1,6 +1,7 @@
 import Combobox, { type ComboOption } from './Combobox';
 import FactorSelect from './FactorSelect';
 import PetHexagon from './PetHexagon';
+import PotentialSelect from './PotentialSelect';
 import {
   AXIS_GRADE_LETTERS, computePetPanel, defaultPetBuild, DEFAULT_POTENTIAL_RANK, factorFamily, factorIndex,
   mutableFactors, selectedFactors, shinyFactors,
@@ -173,7 +174,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
           />
         </div>
         <div className="pet-six-rows">
-          <div className="pet-six-head"><span>维度</span><span>因子加成</span><span>潜能</span></div>
+          <div className="pet-six-head"><span>维度</span><span>因子加成</span><Term tip="潜能评级从 F 到 SSS。图上数值含当前潜能、满源脉、常驻因子和牵绊继承。暴击率潜能直接加百分点，其他维度按倍率计算。">潜能</Term></div>
           {data.axes.map((axis) => {
             const value = axisDeltas[axis.id];
             return (
@@ -185,15 +186,9 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                 <b className="pet-six-value" role="note" onClick={(event) => showHint("所选因子给这一维加了多少", event.currentTarget)}>
                   {value === 0 ? "—" : `${value > 0 ? "+" : ""}${fmtAxisValue(axis.id, value)}`}
                 </b>
-                <label aria-label="潜能 1–9 对应图中 F–SSS。图上数值含当前潜能、满源脉、常驻因子和牵绊继承。暴击率潜能直接加百分点，其他维度按倍率计算。">
-                  <input
-                    aria-label={`${axis.name}潜能等级`}
-                    type="number" min={1} max={9}
-                    value={current.potentials[axis.id] ?? DEFAULT_POTENTIAL_RANK}
-                    onChange={(e) => onBuild({ ...current, potentials: { ...current.potentials, [axis.id]: Math.max(1, Math.min(9, Number(e.target.value) || 1)) } })}
-                    onFocus={(event) => showHint("潜能 1–9 对应图中 F–SSS。图上数值含当前潜能、满源脉、常驻因子和牵绊继承。暴击率潜能直接加百分点，其他维度按倍率计算。", event.currentTarget)}
-                  />
-                </label>
+                <PotentialSelect label={`${axis.name}潜能等级`}
+                  value={String(current.potentials[axis.id] ?? DEFAULT_POTENTIAL_RANK)}
+                  onChange={rank => onBuild({ ...current, potentials: { ...current.potentials, [axis.id]: Number(rank) } })} />
               </div>
             );
           })}

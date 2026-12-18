@@ -84,7 +84,7 @@ export const factorFamily = (f: FactorDef) => f.name.split('·')[0];
 export const slotCount = 8;
 /**
  * 潜能默认按满级（9 级）算：六维里只有一维驱动辅助技能时，
- * 用中间档（3 级 = 100%）会把这类技能的收益算小。界面上仍可逐维改回 1–9。
+ * 用 D 档（3 级 = 100%）会把这类技能的收益算小。界面上可逐维选择 F～SSS。
  */
 export const DEFAULT_POTENTIAL_RANK = 9;
 export function defaultPetBuild(profile: PetProfile): PetBuild {

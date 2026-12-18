@@ -51,6 +51,18 @@ describe("笔记目标差距", () => {
     expect(heroGoalGaps(note, data).hasTarget).toBe(false);
   });
 
+  it("奇波潜能按档位比较旧存档，目标与差距使用游戏评级", () => {
+    const compare = (current: string, target: string) => petGoalGaps({
+      id: 'n4', kind: 'pet', petId: 'p1',
+      current: { ...emptyPetGoal, potentials: { '5': current } },
+      target: { ...emptyPetGoal, potentials: { '5': target } },
+    }, data);
+    expect(compare('', '9').gaps).toEqual(['生命潜能待填写（目标 SSS）']);
+    expect(compare('6', '7').gaps).toEqual(['生命潜能 A → S']);
+    expect(compare('8', '7').gaps).toEqual([]);
+    expect(compare('8', '').hasTarget).toBe(false);
+  });
+
   it("奇波：六维当前值达标时不报差距", () => {
     const note = {
       id: "n3",

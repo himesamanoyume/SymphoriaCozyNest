@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import Combobox from './Combobox';
 import FactorSelect from './FactorSelect';
 import PetCompareHexagon from './PetCompareHexagon';
+import PotentialSelect from './PotentialSelect';
 import TrackedCardFrame, { type CardDragHandle, type TrackedStatus } from './TrackedCard';
 import eggs from '../data/pity-eggs.json';
 import { petImage, talents, TALENT_BY_ID } from '../logic';
@@ -124,10 +125,10 @@ export function PetNote({ note, data, dragHandle }: { note: Extract<Note, { kind
           target={<Numeric label={`目标${name}`} value={note.target.stats[id] ?? ''} step={id === '7' ? .01 : 1} onChange={v => patch('target', { stats: { ...note.target.stats, [id]: v } })} />} />)}
       </Compare>
       <div className="note-block">
-        <h4>潜能（1–9）</h4>
+        <h4>潜能评级（F～SSS）</h4>
         <Compare title="维度">{cultivation.axes.map(({ id, name }) => <CompareRow key={id} label={name}
-          current={<Numeric label={`当前${name}潜能`} min={1} max={9} value={note.current.potentials[id] ?? ''} onChange={v => patch('current', { potentials: { ...note.current.potentials, [id]: v } })} />}
-          target={<Numeric label={`目标${name}潜能`} min={1} max={9} value={note.target.potentials[id] ?? ''} onChange={v => patch('target', { potentials: { ...note.target.potentials, [id]: v } })} />} />)}</Compare>
+          current={<PotentialSelect clearable label={`当前${name}潜能`} value={note.current.potentials[id] ?? ''} onChange={v => patch('current', { potentials: { ...note.current.potentials, [id]: v } })} />}
+          target={<PotentialSelect clearable label={`目标${name}潜能`} value={note.target.potentials[id] ?? ''} onChange={v => patch('target', { potentials: { ...note.target.potentials, [id]: v } })} />} />)}</Compare>
       </div>
       <div className="note-block">
         <h4>8 个因子 · 当前 / 目标</h4>

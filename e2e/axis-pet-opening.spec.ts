@@ -76,7 +76,9 @@ test('蓝晶刺的降攻说明随攻击潜能变化，不标成对主控生效',
   await page.getByRole('option', { name: /蓝晶刺/ }).click();
   const skill = pet.locator('.combat-item').filter({ hasText: '蓝晶旋转' });
   await checkEffect(pet, '蓝晶旋转', '敌方攻击力降低 7.73%');
-  await pet.getByLabel('攻击潜能等级').fill('3');
+  await pet.getByRole('button', { name: '攻击潜能等级：SSS', exact: true }).click();
+  await expect(page.getByRole('option')).toHaveText(['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS']);
+  await page.getByRole('option', { name: 'D', exact: true }).click();
   await checkEffect(pet, '蓝晶旋转', '敌方攻击力降低 6.16%');
   await expect(skill).not.toContainText('对主控生效');
 });
@@ -92,8 +94,10 @@ test('六维图随当前潜能改变，含满源脉和因子的实算值与导�
   const critical = axes.filter({ hasText: '暴击' });
   const value = (axis: typeof axes) => axis.locator('text').nth(1).textContent();
   const before = await value(attack);
-  await pet.getByLabel('攻击潜能等级').fill('3');
-  await pet.getByLabel('暴击率潜能等级').fill('1');
+  await pet.getByLabel('攻击潜能等级').click();
+  await page.getByRole('option', { name: 'D', exact: true }).click();
+  await pet.getByLabel('暴击率潜能等级').click();
+  await page.getByRole('option', { name: 'F', exact: true }).click();
   await expect(attack.locator('text').last()).toHaveText('D');
   await expect(critical.locator('text').last()).toHaveText('F');
   expect(await value(attack)).not.toBe(before);
@@ -106,6 +110,21 @@ test('六维图随当前潜能改变，含满源脉和因子的实算值与导�
     const goal = notes.find((n: { petId?: string }) => n.petId === '500039')?.target;
     return goal && ['5', '1', '3', '230', '7', '229'].map(k => goal.stats[k]);
   })).toEqual(values);
+  await page.goto('/progress');
+  const note = page.locator('.notebook-card').filter({ hasText: '炎灼角羊' }).first();
+  await expect(note.getByLabel('目标攻击潜能')).toContainText('D');
+  await expect(note.getByLabel('目标暴击率潜能')).toContainText('F');
+  await expect(note.getByLabel('目标防御潜能')).toContainText('SSS');
+  await note.getByLabel('当前攻击潜能').click();
+  await page.getByRole('option', { name: 'A', exact: true }).click();
+  await note.getByLabel('目标攻击潜能').click();
+  await page.getByRole('option', { name: 'S', exact: true }).click();
+  await expect(note.locator('.t-gap')).toContainText('攻击潜能 A → S');
+  await page.reload();
+  await expect(note.locator('.t-gap')).toContainText('攻击潜能 A → S');
+  await note.getByLabel('目标攻击潜能').click();
+  await page.getByRole('option', { name: '未选择' }).click();
+  await expect(note.locator('.t-gap')).not.toContainText('攻击潜能');
 });
 
 test('主控奇波第 0 条计入轴总伤及占比，移除后角色段编号不变', async ({ page }) => {
