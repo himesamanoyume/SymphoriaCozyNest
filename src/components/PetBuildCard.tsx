@@ -85,8 +85,8 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
     const list: { key: string; title: string; factors: FactorDef[]; value: string }[] = [
       { key: "innate", title: "先天因子（只能选该物种自带的）", factors: innate, value: current.innate ?? "" },
     ];
-    if (current.shiny) list.push({ key: "shiny", title: "闪光因子（个体特有，不能后天刷）", factors: shiny, value: current.shinyFactor ?? "" });
-    for (let i = 0; i < 7 - Number(current.shiny); i++) {
+    if (current.shiny && profile.shiny.length) list.push({ key: "shiny", title: "闪光因子（个体特有，不能后天刷）", factors: shiny, value: current.shinyFactor ?? "" });
+    for (let i = 0; i < 7 - Number(Boolean(current.shiny && profile.shiny.length)); i++) {
       list.push({ key: `learned-${i}`, title: `后天因子 ${i + 1}`, factors: learned, value: current.learned[i] ?? "" });
     }
     return list;
@@ -110,12 +110,13 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
     return '条件未计入';
   };
 
+  const shinyOn = Boolean(current?.shiny && profile?.shiny?.length);
   const applySlot = (key: string, id: string) => {
     if (!current) return;
     if (key === "innate") return onBuild({ ...current, innate: id || null });
     if (key === "shiny") return onBuild({ ...current, shinyFactor: id || null });
     const i = Number(key.slice("learned-".length));
-    const count = 7 - Number(current.shiny);
+    const count = 7 - Number(shinyOn);
     const learned = Array.from({ length: count }, (_, j) => (j === i ? id : current.learned[j] ?? ""));
     onBuild({ ...current, learned });
   };
@@ -147,13 +148,13 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
         <button
           type="button"
           className="pet-shiny-toggle"
-          aria-pressed={current.shiny}
-          disabled={!current.shiny && !profile.shiny.length}
-          onClick={() => onBuild({ ...current, shiny: !current.shiny, shinyFactor: current.shiny ? null : current.shinyFactor })}
+          aria-pressed={shinyOn}
+          disabled={!profile.shiny.length}
+          onClick={() => onBuild({ ...current, shiny: !shinyOn, shinyFactor: shinyOn ? null : current.shinyFactor })}
         >
           闪光个体
         </button>
-        {!profile.shiny.length && <span className="muted">暂无可用闪光因子</span>}
+        {!profile.shiny.length && <span className="muted">无闪光个体（专属或固定获取）</span>}
         {profile.alternate && <span className="muted">有异色外观（与闪光独立）</span>}
       </div>
       {bond && petId && <p className="pet-note"><Term tip={bondText(bond)}><b>牵绊 Lv{bond.level}</b></Term> · 继承 {bond.bp / 100}% · 攻击 +{bond.pet[1]}、防御 +{bond.pet[3]}、生命 +{bond.pet[5]}</p>}

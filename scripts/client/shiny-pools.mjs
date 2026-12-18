@@ -1,5 +1,6 @@
 // 国服 Android 1.0.1，AzurPromiliaData 9af959edb3 的 CN/tables，不以稀有度代替物种表。
 // 只使用与本站同名、同先天池、同特技的物种。特殊外观与闪光资质不是同一字段。
+// isSpecial=1 是固定个体（角色牵绊奖励、剧情/教学奖励等），没有可重复获取的闪光来源，不能套用物种闪光池。
 import { isDeepStrictEqual } from 'node:util';
 
 export function shinyPools(builds, skills, tables) {
@@ -17,14 +18,15 @@ export function shinyPools(builds, skills, tables) {
     const ids = pet.specialDna.split('|').filter(Boolean);
     if (new Set(ids).size !== ids.length || ids.some(k => !pool.has(k))) throw Error(`闪光因子不在已核对的正权重池中 ${id}`);
     for (const k of ids) seen.add(k);
-    // 同时满足野外两种刷新均无闪光、专属蛋明示无法孵化时不作推荐。无刷新数据不推断为 0。
+    // 固定个体不能有闪光；专属蛋明示无法孵化闪光时同样不推荐。无刷新数据不推断为 0。
     const cannotHatch = eggs.rows.some(egg => {
       const desc = eggs.texts['zh-CN'][egg.desc] ?? '';
       return desc.includes(`必定孵化获得${skill.name}。`) && desc.includes('无法孵化出闪光奇波');
     });
+    const fixed = pet.isSpecial === 1;
     if (cannotHatch && ![pet.petOnceRefreshProb, pet.petDailyRefreshProb].every(text =>
       ['2#0', '3#0', '5#0'].every(weight => text.split('|').includes(weight)))) throw Error(`闪光获取条件变化 ${id}`);
-    result[id] = cannotHatch ? [] : ids;
+    result[id] = fixed || cannotHatch ? [] : ids;
   }
   if (!isDeepStrictEqual(seen, pool)) throw Error('物种闪光因子与正权重池集合不符');
   return result;

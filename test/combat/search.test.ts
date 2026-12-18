@@ -44,14 +44,31 @@ it('单只森彩灵蝶先保证可达的27%搭档增益，整队易伤另行复�
   expect(petTeamBuffs(pet, opts, { data: builds, profile, build }).find(b => b.id === '50018502')?.attributes['1229']).toBe(2700);
 });
 
+it('好感专属与剧情固定奇波没有闪光候选，推荐关闭闪光并拒绝带闪光因子的配置', () => {
+  const builds: PetBuildData = read('pet-builds'), skills = read('pet-skills');
+  const special = ['500751', '500309', '500752', '500296', '500072', '500297', '500298', '500356', '500490', '500544', '500639', '500747', '500748', '500750', '500753', '500754', '500755', '500091'];
+  for (const id of special) {
+    expect(builds.pets[id].shiny).toEqual([]);
+    const profile = builds.pets[id];
+    const build = recommendPetBuild(builds, profile, skills[id], entries(corrected)[0].component, { isPartner: true });
+    expect(build.shiny).toBe(false);
+    expect(build.shinyFactor).toBeNull();
+    expect(validPetBuild(builds, id, { ...defaultPetBuild(profile), shiny: true, shinyFactor: '533817' })).toBe(false);
+    expect(selectedFactors(builds, profile, { ...defaultPetBuild(profile), shiny: true, shinyFactor: '533817', learned: ['533012'] }).map(f => f.id)).toEqual(['533012']);
+  }
+  // 正常捕获、孵化的物种仍有闪光候选，不受这次过滤影响。
+  expect(builds.pets['500209'].shiny).toContain('533817');
+  expect(builds.pets['500260'].shiny).toContain('533817');
+});
+
 it('联合交换易伤因子时排除纯辅助，同时释放主控闪光槽', () => {
   const builds: PetBuildData = read('pet-builds');
   const team = ['500209', '500751', '500260'].map((pet, i) => ({ heroId: ['107001','107002','111001'][i], pet,
-    grade: 0, level: 100, equipment: [], petBuild: { ...defaultPetBuild(builds.pets[pet]), shiny: true,
-      shinyFactor: ['533817', '533825', '533809'][i] } }));
+    grade: 0, level: 100, equipment: [], petBuild: i === 1 ? defaultPetBuild(builds.pets[pet]) : { ...defaultPetBuild(builds.pets[pet]), shiny: true,
+      shinyFactor: i === 0 ? '533817' : '533809' } }));
   const trials = contactTransfers(builds, read('pet-skills'), team);
   expect(trials.some(t => t[0].petBuild?.shinyFactor === '533825')).toBe(true);
-  expect(trials.every(t => t.every(m => builds.pets[m.pet!].shiny.includes(m.petBuild!.shinyFactor!)))).toBe(true);
+  expect(trials.every(t => t.every(m => !m.petBuild?.shiny || builds.pets[m.pet!].shiny.includes(m.petBuild!.shinyFactor!)))).toBe(true);
   expect(trials.every(t => t[1] === team[1] && t[2].petBuild?.shinyFactor === '533817')).toBe(true);
   expect(team[0].petBuild.shinyFactor).toBe('533817');
 });

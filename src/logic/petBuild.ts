@@ -113,12 +113,14 @@ export function selectedFactors(data: PetBuildData, profile: PetProfile, build: 
     usable = new Set(candidates.map(f => f.id));
     usableIds.set(candidates, usable);
   }
+  // 专属/固定个体没有闪光池，旧存档残留的闪光开关和第七格也不能挤掉学习槽。
+  const shinyOn = Boolean(build.shiny && profile.shiny?.length);
   const candidateIds = [
     ...(build.innate && profile.innate.includes(build.innate) ? [build.innate] : []),
-    ...(build.shiny && build.shinyFactor && profile.shiny?.includes(build.shinyFactor)
+    ...(shinyOn && build.shinyFactor && profile.shiny.includes(build.shinyFactor)
       && index.get(build.shinyFactor)?.rarity === 6 ? [build.shinyFactor] : []),
     // 闪光切换后第七格不可见。先限定槽位，再过滤空格和非法因子，不能让隐藏格向前补位。
-    ...build.learned.slice(0, 7 - Number(build.shiny)).filter(id => usable.has(id)),
+    ...build.learned.slice(0, 7 - Number(shinyOn)).filter(id => usable.has(id)),
   ];
   const seen = new Set<string>();
   return candidateIds.flatMap(id => {

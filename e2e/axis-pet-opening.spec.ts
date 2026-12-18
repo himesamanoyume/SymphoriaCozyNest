@@ -170,6 +170,28 @@ test('森境鹿的两档好胜可分别选取、叠加并导入笔记，同档�
   await expect(note.locator('.t-gap')).not.toContainText('缺因子 好胜');
 });
 
+test('专属好感冒险奇波关闭闪光，普通物种仍可选择闪光个体', async ({ page }) => {
+  await page.goto('/builds');
+  const pet = page.locator('.pet-build-card').first();
+  const pick = async (name: string) => {
+    await pet.locator('.cbx-display').first().click();
+    await page.getByRole('option', { name: new RegExp(name) }).first().click();
+  };
+  await pick('莱朵斯');
+  const toggle = pet.getByRole('button', { name: '闪光个体' });
+  await expect(toggle).toBeDisabled();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(pet).toContainText('无闪光个体（专属或固定获取）');
+  await expect(pet.locator('.pet-factor-slots .fx-tile')).toHaveCount(8);
+  await expect(pet.locator('.pet-factor-slots .fx-icon.r6')).toHaveCount(0);
+  await expect(pet).not.toContainText('灵巧聪慧');
+  await pick('森境鹿');
+  await expect(pet.getByRole('button', { name: '闪光个体' })).toBeEnabled();
+  await expect(pet.getByRole('button', { name: '闪光个体' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(pet.locator('.pet-factor-slots .fx-tile')).toHaveCount(8);
+  await expect(pet.locator('.pet-factor-slots .fx-icon.r6')).toHaveCount(1);
+});
+
 test('主控奇波第 0 条计入轴总伤及占比，移除后角色段编号不变', async ({ page }) => {
   await page.goto('/builds');
   await page.locator('.axis-add-tab .cbx-display').click();
