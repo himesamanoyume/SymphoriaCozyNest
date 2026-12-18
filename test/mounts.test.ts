@@ -18,6 +18,7 @@ it('同一只奇波分环境取速度，固定形态不套随机倍率', () => {
   expect(speeds('洛伊莱')).toEqual([['陆行', 850, 850], ['背骑飞行', 750, 750]]);
   expect(speeds('苗鸡')).toEqual([['滑翔伞', 414, 495], ['滑翔伞', 350, 350]]);
   expect(speeds('河狸大师')).toContainEqual(['游泳', 772, 924]);
+  for (const name of ['绒绒云', '雷雷云']) expect(speeds(name)).toEqual([['陆行', 506, 605]]);
 });
 
 it('同速先看身高，前三只保留第三名并列；背骑和悬挂单独比较', () => {

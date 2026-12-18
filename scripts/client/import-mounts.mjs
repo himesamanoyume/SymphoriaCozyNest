@@ -31,7 +31,7 @@ for (let level = 1; level <= 100; level++) {
   const row = attributes(5001000 + level);
   for (const key of [35, 46, 47, 48]) assert.equal(row[key], '1', `坐骑成长变化 ${level}/${key}`);
 }
-const mounts = table('mount'), pets = table('pet'), saddles = table('mount_saddle');
+const mounts = table('mount'), pets = table('pet');
 const bands = table('mount_speed').rows.filter(r => r.weight > 0);
 const low = Math.min(...bands.map(r => r.min)), high = Math.max(...bands.map(r => r.max));
 const scale = Number(table('game').rows.find(r => r.title === 'PET_RIDERSPEEDMULT').value);
@@ -55,10 +55,9 @@ for (const row of mounts.rows) {
   assert.equal(fixed, mount.fixedSpeed, id);
   assert.equal(fixed, Boolean(species.isSpecial), id);
   assert.equal(Number(attrs[35]), displaySpeed.baseAttribute, id);
-  const saddle = saddles.rows.find(s => s.id === row.unlock);
+  // 骑乘方式只取 mount.moveType。贴地悬浮属于陆行，图鉴和鞍具描述不决定分组。
   const speeds = row.moveType.split('|').map(type => {
     const [mode, key] = modes[type];
-    if (type === '6' || type === '5') assert.match(saddles.texts['zh-CN'][saddle.specialDesc], /悬挂/, id);
     // 基础属性、移动倍率与随机倍率均为万分比，最后才向下取整。
     const speed = ratio => Math.floor(attrs[35] * (key ? attrs[key] : 10000) * ratio * scale / 1e12);
     const min = speed(fixed ? 10000 : low), max = speed(fixed ? 10000 : high);
@@ -67,8 +66,9 @@ for (const row of mounts.rows) {
     if (id === '500263' && type === '3') {
       // 河狸大师：图鉴缺游泳，移动、技能映射与水中倍率均支持。
       assert(row.skillCastType.includes('3#') && attrs[48] === '12000' && !ref);
-    } else if (['500358', '500820'].includes(id) && type === '1') {
-      assert.deepEqual([min, max], [displaySpeed.byMode.飞行.min, displaySpeed.byMode.飞行.max]);
+    } else if (row.moveType === '1' && attrs[46] === '10000' && !ref) {
+      // 纯陆行且无地面额外倍率时，可直接核对基础面板。
+      assert.deepEqual([min, max], [displaySpeed.min, displaySpeed.max], id);
     } else if (id === '500295' && type === '3') {
       assert.deepEqual([min, max, ref.min, ref.max], [837, 1001, 837, 1000]);
     } else assert.deepEqual([min, max], [ref.min, ref.max], `${id} ${mode}`);

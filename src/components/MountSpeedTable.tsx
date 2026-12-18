@@ -13,11 +13,7 @@ function speedDisplay(row: MountRow, speed: MountRow['speeds'][number] = row) {
   };
   if (mode === '游泳' && row.id === '500263') return {
     upper: `约 ${max}`, range: `约 ${min}–${max}`, hint: '速度推算',
-    note: '图鉴只标陆行。按水中移动配置和 120% 游泳倍率推算，游泳上界为 924。',
-  };
-  if (row.id === '500358' || row.id === '500820') return {
-    upper: max, range: `${min}–${max}`, hint: '类型待确认',
-    note: '图鉴标为飞行，移动配置为陆行。暂列在陆行组，能否自由飞行待确认。',
+    note: '按 120% 游泳倍率推算，游泳速度上界为 924。',
   };
   return { upper: max, range: row.fixed ? `固定 ${max}` : `${min}–${max}` };
 }
@@ -86,7 +82,7 @@ export default function MountSpeedTable() {
     <section className="section mount-speeds" aria-labelledby="mount-heading">
       <h2 id="mount-heading">奇波坐骑毕业速度表<span className="h2-hint">{mountCount} 只坐骑 · 各组前三，保留并列</span></h2>
       <p className="lede">
-        按骑乘方式和<b>图鉴身高</b>分组，尺寸仅供判断视野遮挡，与家园体型不同。右侧为<b>饱食充足时的速度上界</b>和区间，不含冲刺及技能加速。
+        按实际移动方式和<b>图鉴身高</b>分组，贴地悬浮归入陆行。尺寸仅供判断视野遮挡，与家园体型不同。右侧为<b>饱食充足时的速度上界</b>和区间，不含冲刺及技能加速。
         点名称看获取方式，点技能看效果。
       </p>
       <div className="grid mount-grid">
