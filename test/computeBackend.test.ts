@@ -12,6 +12,8 @@ import {
   expectedDamageCpu,
   expectedFromDmg,
   packPanel,
+  packRequestsInto,
+  PANEL_FLOATS,
   type DamageRequest,
 } from "../src/logic/damageBatch";
 import { computeDamage, damageScalars, DEFAULT_TARGET, type TargetProfile, type TeamMods } from "../src/logic/damage";
@@ -247,6 +249,27 @@ describe("批量伤害与 computeDamage 对拍", () => {
       batch.dispose();
       run.mockRestore();
       init.mockRestore();
+    }
+  });
+
+  it('批量打包复用组件和面板缓存，逐项与 packPanel 一致', () => {
+    const sample = sampleRequests();
+    const sharedPanels = [sample[0].panel, sample[5].panel];
+    const batch = sample.slice(0, 48).map((r, i) => ({
+      ...r,
+      component: sample[i % 4].component,
+      panel: sharedPanels[i % sharedPanels.length],
+      heroLevel: 60 + (i % 2),
+    }));
+    const packed = new Float32Array(batch.length * PANEL_FLOATS);
+    packRequestsInto(batch, packed);
+    for (let i = 0; i < batch.length; i++) {
+      const expected = packPanel(batch[i]);
+      const values = [expected.base, expected.ratio, expected.penPct, expected.penFlat, expected.elemAttr,
+        expected.genericAttr, expected.overload, expected.S, expected.targetDefense, expected.elementOffset,
+        expected.genericOffset, expected.levelSupp, expected.advMul, expected.mode, expected.critMul, 0];
+      expect([...packed.subarray(i * PANEL_FLOATS, (i + 1) * PANEL_FLOATS)])
+        .toEqual([...Float32Array.from(values)]);
     }
   });
 

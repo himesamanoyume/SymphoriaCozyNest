@@ -512,9 +512,9 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     return legacy.prepare(m, stats, mods, ctx.marks, context.bonds[mainIndex]?.pet);
   };
 
-  // 短轴不为凑 GPU 批量囤积大量候选；长轴将请求合并至约 16K，仍按原顺序归并。
+  // 短轴不为凑 GPU 批量囤积大量候选；长轴合并到约 60K，摊平 GPU 读回固定开销，仍按原顺序归并。
   const wide = !!axis && axis.length >= 8 && batcher.usesGpu;
-  const trialLimit = wide ? 320 : 96;
+  const trialLimit = wide ? 1280 : 96;
   /** 一批候选：CPU 准备 → 一次批量伤害求值 → 逐个收尾 */
   const evalMany = async (trials: TeamMemberState[][], complete = true): Promise<EvalResult[]> => {
     // 一条轴可能因支援消费、逐击变化和暴击分支展开成几千个请求。按实际请求分批，
@@ -523,7 +523,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const pending = new Map<string, SharedScore>();
     const wideBatch = wide && batcher.usesGpu;
     const planLimit = wideBatch ? trialLimit : 96;
-    const panelLimit = wideBatch ? 16384 : 3072;
+    const panelLimit = wideBatch ? 60000 : 3072;
     type Batch = { plans: { index: number; plan: EvalPlan }[]; requests: DamageRequest[] };
     let batch: Batch = { plans: [], requests: [] };
     const settle = async ({ plans, requests }: Batch) => {

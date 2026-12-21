@@ -72,7 +72,16 @@ export { critInfo };
 export function expectedFromDmg(component: DamageComponent, panel: Record<string, number>, dmg: number): number {
   if (component.castOnly) return 0;
   const hits = Math.max(1, component.hits);
-  const { chance: critChance, mul: critMul } = critInfo(component, panel);
+  let critChance = 0, critMul = 1;
+  if (component.type !== 'true' && component.canCrit) {
+    if (component.type === 'overload') {
+      critChance = Math.min(1, Math.max(0, (panel[ATTR_IDS.overloadCritRate] || 0) / 1e4));
+      critMul = 2;
+    } else {
+      critChance = Math.min(1, Math.max(0, (panel[ATTR_IDS.critRate] || 0) / 1e4));
+      critMul = Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4);
+    }
+  }
   const normal = roundHalfUp(dmg) * hits;
   const critical = roundHalfUp(dmg * critMul) * hits;
   return Math.round(normal * (1 - critChance) + critical * critChance);
@@ -169,6 +178,115 @@ function writePacked(p: PackedPanel, out: Float32Array, at: number): void {
   out[at + 13] = p.mode;
   out[at + 14] = p.critMul;
   out[at + 15] = 0;
+}
+
+const ELEMENT_ORDER = ['无', '火', '风', '地', '木', '冰', '水', '雷', '光', '暗'] as const;
+const ELEMENT_IDS = ELEMENT_ORDER.map(name => ELEMENT_ATTR[name]);
+const CATEGORY_ORDER = ['普攻', '重击', '星鸣技', '跃击', '星决技'] as const;
+const CATEGORY_IDS = CATEGORY_ORDER.map(name => CATEGORY_ATTR[name]);
+const ELEMENT_INDEX: Record<string, number> = Object.fromEntries(ELEMENT_ORDER.map((name, i) => [name, i]));
+const CATEGORY_INDEX: Record<string, number> = Object.fromEntries(CATEGORY_ORDER.map((name, i) => [name, i]));
+
+interface PackedComponentInfo {
+  basis: number;
+  ratio: number;
+  element: number;
+  elementName: string;
+  category: number;
+  mode: number;
+  canCrit: boolean;
+}
+
+interface PackedPanelInfo {
+  bases: number[];
+  elems: number[];
+  cats: number[];
+  penPct: number;
+  penFlat: number;
+  damageBonus: number;
+  overload: number;
+  critDmg: number;
+  critRate: number;
+  overloadCritRate: number;
+}
+
+/** 一批请求连续写入；组件与面板常在同一批内重复出现，按对象身份缓存只读字段。 */
+export function packRequestsInto(requests: DamageRequest[], out: Float32Array): void {
+  const components = new WeakMap<DamageComponent, PackedComponentInfo>();
+  const panels = new WeakMap<Record<string, number>, PackedPanelInfo>();
+  for (let i = 0; i < requests.length; i++) {
+    const req = requests[i];
+    const { component, panel, heroLevel, target, mods } = req;
+    let ci = components.get(component);
+    if (!ci) {
+      const elementName = primaryElement(component.element);
+      const category = CATEGORY_INDEX[component.category] ?? -1;
+      ci = {
+        basis: component.basis === 'DEF' ? 1 : component.basis === 'MAXHP' ? 2 : 0,
+        ratio: component.ratio,
+        element: ELEMENT_INDEX[elementName] ?? 0,
+        elementName,
+        category,
+        mode: component.type === 'overload' ? 1 : component.type === 'true' ? 2 : 0,
+        canCrit: component.canCrit === true,
+      };
+      components.set(component, ci);
+    }
+    let pi = panels.get(panel);
+    if (!pi) {
+      const bases = [0, 0, 0];
+      bases[0] = Math.max(0, panel[ATTR_IDS.atk] || 0);
+      bases[1] = Math.max(0, panel[ATTR_IDS.def] || 0);
+      bases[2] = Math.max(0, panel[ATTR_IDS.hp] || 0);
+      const elems = new Array<number>(ELEMENT_IDS.length);
+      for (let k = 0; k < ELEMENT_IDS.length; k++) elems[k] = panel[ELEMENT_IDS[k]] || 0;
+      const cats = new Array<number>(CATEGORY_IDS.length);
+      for (let k = 0; k < CATEGORY_IDS.length; k++) cats[k] = panel[CATEGORY_IDS[k]] || 0;
+      pi = {
+        bases, elems, cats,
+        penPct: panel[ATTR_IDS.penPct] || 0,
+        penFlat: panel[ATTR_IDS.penFlat] || 0,
+        damageBonus: panel[ATTR_IDS.damageBonus] || 0,
+        overload: panel[ATTR_IDS.overload] || 0,
+        critDmg: panel[ATTR_IDS.critDmg] || 0,
+        critRate: panel[ATTR_IDS.critRate] || 0,
+        overloadCritRate: panel[ATTR_IDS.overloadCritRate] || 0,
+      };
+      panels.set(panel, pi);
+    }
+    const mode = ci.mode;
+    let overloadElement = 0, vulnElement = 0;
+    if (mode === 1 && mods.overloadElement) overloadElement = mods.overloadElement[ci.elementName] || 0;
+    if (mode !== 2 && mods.vulnerabilityElement) vulnElement = mods.vulnerabilityElement[ci.elementName] || 0;
+    let critMul = 1;
+    if (mode !== 2 && ci.canCrit) critMul = mode === 1 ? 2 : Math.max(1, pi.critDmg / 1e4);
+    let levelSupp = 1;
+    if (target.suppression) {
+      const delta = target.level - heroLevel;
+      if (delta > 0) levelSupp = Math.pow(0.96, delta);
+    }
+    const at = i * PANEL_FLOATS;
+    out[at] = pi.bases[ci.basis];
+    out[at + 1] = ci.ratio;
+    out[at + 2] = pi.penPct;
+    out[at + 3] = pi.penFlat;
+    out[at + 4] = pi.elems[ci.element];
+    out[at + 5] = pi.damageBonus + (ci.category >= 0 ? pi.cats[ci.category] : 0);
+    out[at + 6] = pi.overload;
+    out[at + 7] = 500 + 5 * heroLevel;
+    out[at + 8] = reducedDefense(target, mods);
+    out[at + 9] = (mods.allElement || 0) / 100 - target.elementResistance / 1e4;
+    out[at + 10] =
+      (mods.damage || 0) / 100 +
+      (mode === 1 ? (mods.overloadDamage || 0) / 100 + overloadElement / 100 : 0) -
+      target.resistance / 1e4;
+    out[at + 11] = levelSupp;
+    out[at + 12] = Math.max(0, 1 + 0.25 * target.advantage)
+      * Math.max(0, 1 + ((mods.vulnerability || 0) + vulnElement) / 100);
+    out[at + 13] = mode;
+    out[at + 14] = critMul;
+    out[at + 15] = 0;
+  }
 }
 
 /* ---------------- CPU 批量 ---------------- */
@@ -342,7 +460,7 @@ export class WebGpuBatchRunner {
     const device = this.device!, count = requests.length;
     this.ensure(count);
     const staging = this.staging!;
-    for (let i = 0; i < count; i++) writePacked(packPanel(requests[i]), this.packed, i * PANEL_FLOATS);
+    packRequestsInto(requests, this.packed);
     this.params[0] = count;
     device.queue.writeBuffer(this.panelBuf!, 0, this.packed.subarray(0, count * PANEL_FLOATS));
     device.queue.writeBuffer(this.paramsBuf!, 0, this.params);
@@ -661,7 +779,12 @@ export interface DamageBatcherOptions {
 
 /** 明显太小的批次直接交给 CPU，其他按实际批量档位校准。 */
 export const DEFAULT_MIN_GPU_PANELS = 1024;
-const batchBucket = (count: number) => count < 4096 ? 0 : count < 16384 ? 1 : 2;
+/** 校准档位：GPU 固定读回约 3ms，只有足够大的批才能摊平并胜出。 */
+const BUCKET_LIMITS = [4096, 16384, 32768] as const;
+const batchBucket = (count: number) => {
+  for (let i = 0; i < BUCKET_LIMITS.length; i++) if (count < BUCKET_LIMITS[i]) return i;
+  return BUCKET_LIMITS.length;
+};
 
 export class DamageBatcher {
   backend: ComputeBackend;
@@ -771,7 +894,7 @@ export class DamageBatcher {
     this.calibrations.set(bucket, this.calibration);
     if (!accepted) {
       // 所有可达档位都已拒绝时立即释放显存，不等求解结束。
-      if (this.calibrations.size === 3 - batchBucket(this.minGpuPanels)
+      if (this.calibrations.size === BUCKET_LIMITS.length + 1 - batchBucket(this.minGpuPanels)
         && ![...this.calibrations.values()].some(c => c.accepted)) this.dispose();
       return this.cpuBatch(requests, cpu);
     }
@@ -821,6 +944,8 @@ export class DamageBatcher {
   private assemble(requests: DamageRequest[], raw: Float32Array): number[] {
     if (raw.length !== requests.length * 2) throw Error('伤害读回长度不符');
     const out = new Array<number>(requests.length);
+    const comps = new WeakMap<DamageComponent, { castOnly: boolean; hits: number; mode: number; canCrit: boolean }>();
+    const crits = new WeakMap<Record<string, number>, { chance: number; mul: number; overloadChance: number }>();
     for (let i = 0; i < requests.length; i++) {
       const r = requests[i];
       const dmg = raw[i * 2];
@@ -829,9 +954,39 @@ export class DamageBatcher {
         throw Error(`伤害读回异常 #${i}`);
       }
       // 双保险：着色器已标记近边界，JS 侧再判一次（阈值不同实现也能兜住）。
-      out[i] = flag > 0.5 || nearRoundingBoundary(dmg)
-        ? Math.round(damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).expected)
-        : expectedFromDmg(r.component, r.panel, dmg);
+      if (flag > 0.5 || nearRoundingBoundary(dmg)) {
+        out[i] = Math.round(damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).expected);
+        continue;
+      }
+      const { component, panel } = r;
+      let ci = comps.get(component);
+      if (!ci) {
+        ci = {
+          castOnly: component.castOnly === true,
+          hits: Math.max(1, component.hits),
+          mode: component.type === 'overload' ? 1 : component.type === 'true' ? 2 : 0,
+          canCrit: component.canCrit === true,
+        };
+        comps.set(component, ci);
+      }
+      if (ci.castOnly) { out[i] = 0; continue; }
+      let critChance = 0, critMul = 1;
+      if (ci.mode !== 2 && ci.canCrit) {
+        let pi = crits.get(panel);
+        if (!pi) {
+          pi = {
+            chance: Math.min(1, Math.max(0, (panel[ATTR_IDS.critRate] || 0) / 1e4)),
+            mul: Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4),
+            overloadChance: Math.min(1, Math.max(0, (panel[ATTR_IDS.overloadCritRate] || 0) / 1e4)),
+          };
+          crits.set(panel, pi);
+        }
+        if (ci.mode === 1) { critChance = pi.overloadChance; critMul = 2; }
+        else { critChance = pi.chance; critMul = pi.mul; }
+      }
+      const normal = roundHalfUp(dmg) * ci.hits;
+      const critical = roundHalfUp(dmg * critMul) * ci.hits;
+      out[i] = Math.round(normal * (1 - critChance) + critical * critChance);
     }
     return out;
   }
