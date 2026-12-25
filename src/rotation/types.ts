@@ -268,7 +268,7 @@ export interface RotationSolution {
   killed: boolean;
   totalMs: number;
   remainingHp: number;
-  /** 完整连续输出轴（从 t=0 生成到击杀或搜索上限），不是循环模板。 */
+  /** 完整连续输出轴（从 t=0 生成到击杀或 10 分钟时限），不是循环模板。 */
   segments: RotationSegment[];
 }
 
@@ -278,8 +278,6 @@ export interface RotationSolveInput {
   /** 自动模式：从当前三人队伍与奇波可用动作里自行选择动作，不依赖用户先添加输出轴。 */
   auto?: boolean;
   actions?: RotationSegment[];
-  /** 自动搜索最多连续生成多少个动作段（含重复施放）。 */
-  maxActions?: number;
   actors: RotationActorBuild[];
   waves: RotationWave[];
   effects: RotationCustomEffect[];

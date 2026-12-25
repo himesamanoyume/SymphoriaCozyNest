@@ -79,7 +79,6 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   if (!actions.length) return { solutions: [], evaluated: 0, reason: '当前队伍没有可供搜索的伤害动作。' };
   const byId = new Map(actions.map(action => [action.id, action]));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));
-  const maxActions = Math.max(1, Math.min(240, input.maxActions ?? 120));
   const maxResults = Math.max(1, input.maxResults ?? 50);
   let evaluated = 0;
   let lastReason = '';
@@ -94,18 +93,22 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     order: [], runner: createRotationRunner(runnerInput), score: 0, key: '',
   }];
 
-  for (let depth = 1; depth <= maxActions; depth++) {
+  // 不限制连续施放次数：一直生成到击杀或 10 分钟时限；只有所有动作都无法再推进时间时才结束。
+  for (let depth = 1; ; depth++) {
     input.signal?.throwIfAborted();
     const expanded: BeamItem[] = [];
     const seen = new Set<string>();
+    let progressed = false;
     for (const item of beam) {
       if (bestKill !== Infinity && item.runner.timeMs >= bestKill) continue;
       for (const action of actions) {
         input.signal?.throwIfAborted();
+        const beforeTime = item.runner.timeMs;
         const runner = item.runner.clone();
         const outcome = runner.step(action);
         evaluated++;
         if (outcome.ok) {
+          if (runner.timeMs > beforeTime) progressed = true;
           const order = [...item.order, action.id];
           const key = orderKey(actions, order);
           if (runner.killed) {
@@ -131,16 +134,16 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     }
     expanded.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
     await yieldTick();
-    if (!expanded.length) {
+    if (!expanded.length || !progressed) {
       // 所有动作都无法继续（例如到达 10 分钟时限或资源不足）时：若没有击杀轴，保留上一层合法候选作为未击杀结果，不能清空成零结果。
       if (found.size > 0) beam = [];
-      input.onProgress?.(`已连续生成 ${depth - 1} 段动作 · 没有可继续的合法动作 · 保留 ${beam.length} 个未击杀候选`);
+      input.onProgress?.(`已连续生成 ${depth - 1} 次施放 · 没有可继续的合法动作 · 保留 ${beam.length} 个未击杀候选`);
       break;
     }
     // 连续生成越往后越收紧束宽，保证能一直算到击杀或时限而不会指数爆炸。
     const keep = depth <= 32 ? beamWidth : depth <= 80 ? Math.max(4, Math.ceil(beamWidth / 2)) : Math.max(2, Math.ceil(beamWidth / 4));
     beam = expanded.slice(0, keep);
-    input.onProgress?.(`已连续生成 ${depth} 段动作 · 保留 ${beam.length} 个候选 · 找到 ${found.size} 个击杀轴`);
+    input.onProgress?.(`已连续生成 ${depth} 次施放 · 保留 ${beam.length} 个候选 · 找到 ${found.size} 个击杀轴`);
     await yieldTick();
     if (bestKill !== Infinity && beam.every(item => item.runner.timeMs >= bestKill)) break;
   }
@@ -181,7 +184,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     reason: limited.length
       ? limited.some(solution => solution.killed)
         ? `从 ${actions.length} 个可用动作连续生成了 ${evaluated.toLocaleString('zh-CN')} 个动作序列，前 ${limited.length} 个按击杀时间排序。`
-        : `在 ${limitText}时限与 ${maxActions} 段搜索上限内未能击杀全部敌人，返回 ${limited.length} 个已生成的最长候选（未击杀），可按剩余生命与总伤害比较。`
+        : `在 ${limitText}时限内未能击杀全部敌人，返回 ${limited.length} 个已生成的最长候选（未击杀），可按剩余生命与总伤害比较。`
       : `没有找到可用的击杀轴${lastReason ? `：${lastReason}` : ''}`,
   };
 }

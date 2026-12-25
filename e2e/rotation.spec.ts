@@ -301,6 +301,19 @@ test('排轴目标敌人修改生命与架势上限会同步实际值', async ({
   await expect(toughnessRow).toContainText('60 / 90');
 });
 
+test('排轴普通普攻按来源破韧值扣少量架势，不再按目标架势上限百分比', async ({ page }) => {
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  const head = page.locator('.rotation-enemy-head').first();
+  await head.locator('.rotation-enemy-combo .cbx-display').click();
+  await head.locator('.rotation-enemy-combo .cbx-input').fill('森彩灵蝶');
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '森彩灵蝶' }).last().click();
+  await page.locator('.rotation-skill-card .skill-add-cell button').first().click();
+  await expect(page.locator('.rotation-row-detail .rotation-bar-row').filter({ hasText: '架势' }))
+    .toContainText('2,688 / 2,750');
+  await expect(page.locator('.rotation-detail-summary')).toContainText('共 1 击');
+});
+
 test('排轴目标敌人的狂暴阶段来自解包血条权重，选择框与删除按钮同高', async ({ page }) => {
   await page.goto('/rotation');
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });

@@ -74,6 +74,14 @@ export interface RotationRunnerSummary {
   invalidReason?: string;
 }
 
+/** 取偶五成双：游戏破架势扣槽使用银行家舍入，不平白多扣 1 点。 */
+function roundHalfToEven(value: number): number {
+  const floor = Math.floor(value);
+  const diff = value - floor;
+  if (Math.abs(diff - 0.5) < 1e-9) return floor % 2 === 0 ? floor : floor + 1;
+  return Math.round(value);
+}
+
 function normalizeBars(weights: number[] | undefined): number[] {
   const clean = (weights ?? []).map(Number).filter(value => Number.isFinite(value) && value > 0);
   return clean.length ? clean : [1];
@@ -561,10 +569,13 @@ export class RotationRunner {
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const hitCount = Math.max(1, hits);
       const single = { ...part.component, hits: 1 };
-      const efficiency = ((part.panel['222'] || 0) / 1e4)
+      // 架势破坏效率以 1 倍为基准，面板 222 与临时效果都是百分点加成（2000 = +20%）。
+      const efficiency = Math.max(0, 1
+        + (Number(part.panel['222']) || 0) / 10000
         + this.input.effects.filter(effect => (effect.scope === 'team' || (effect.scope === 'actor' && effect.actor === part.actor))
           && effect.kind === 'efficiency' && activeAt(effect.durationMs, end))
-          .reduce((sum, effect) => sum + effect.value * Math.max(1, effect.stacks) / 100, 0);
+          .reduce((sum, effect) => sum + effect.value * Math.max(1, effect.stacks) / 100, 0));
+      const sourceBreak = Number(part.panel['230'] ?? 0);
       const weak = part.component.nativeElementId === undefined ? 0
         : (this.input.data.weakBreak[String(part.component.nativeElementId)] ?? 0);
       const recovery = part.component.recovery
@@ -604,10 +615,10 @@ export class RotationRunner {
           hitDamage += actual;
           if (enemy.hp <= 0) enemy.alive = false;
           else syncEnemyBars(enemy);
-          if (enemy.alive && enemy.canBreak && !enemy.broken && weak > 0 && enemy.toughness > 0) {
-            // weakBreakDamageRate 以 10000 为满条：1666 = 目标的 16.66%。
-            // 逐击扣除，多段攻击每一击分别按 weak / 10000 结算，不再把整组命中一次性砸掉。
-            const reduce = enemy.toughnessMax * (weak / 10000) * Math.max(0, 1 + efficiency);
+          if (enemy.alive && enemy.canBreak && !enemy.broken && weak > 0 && sourceBreak > 0 && enemy.toughness > 0) {
+            // 破韧值（230）× 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减。
+            // 不是目标架势上限的百分比：普通技能只按来源破韧值扣少量，破坏职业、奇波与星结合击由各自破韧值和倍率决定。
+            const reduce = roundHalfToEven(sourceBreak * (weak / 10000) * efficiency);
             enemy.toughness = Math.max(0, enemy.toughness - reduce);
             if (enemy.toughness <= 0) {
               enemy.broken = true;

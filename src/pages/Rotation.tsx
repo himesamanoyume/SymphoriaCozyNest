@@ -495,7 +495,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
             </div>
           </div>;
         })()}
-        <p className="muted rotation-empty">破架势由架势上限与命中逐击削韧自动判定；狂暴阶段按解包血条权重与固定特性自动判定。</p>
+        <p className="muted rotation-empty">破架势按来源破韧值 × 技能破韧倍率 × 架势破坏效率逐击扣减；狂暴阶段按解包血条权重与固定特性自动判定。</p>
       </div>)}
       <div className="rotation-wave-actions">
         <button type="button" className="axis-mini" onClick={() => {
@@ -1032,7 +1032,7 @@ export default function Rotation() {
       const output = await solveRotation({
         segments: [], auto: true, actions,
         actors: preparedViews.map(actor => actor.build), waves, effects, data: rotationData,
-        beamWidth: 20, maxActions: 120, maxResults: 50, maxMs: ROTATION_TIME_LIMIT_MS, signal: controller.signal,
+        beamWidth: 20, maxResults: 50, maxMs: ROTATION_TIME_LIMIT_MS, signal: controller.signal,
         onProgress: message => { if (version === solveVersion.current) setSolveMsg(message); },
       });
       if (version !== solveVersion.current) return;
@@ -1120,7 +1120,7 @@ export default function Rotation() {
   return <div className="rotation-page">
     <p className="lede">
       排轴模拟聚焦当前三人队伍与奇波，从 t=0 连续生成伤害段并立即在可衔接时点接入下一段，直到全部敌人被击杀或到达深渊 10 分钟时限。
-      已纳入角色技能冷却、星决能量、奇波特技冷却与能量；破架势按架势上限与 weakBreak/10000 比例逐击结算。左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
+      已纳入角色技能冷却、星决能量、奇波特技冷却与能量；破架势按来源破韧值 × 技能破韧倍率 × 架势破坏效率逐击结算。左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
     </p>
     <TeamToolbar
       onClear={() => {
@@ -1186,7 +1186,7 @@ export default function Rotation() {
                 : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            动作完整时长、技能冷却与星决/奇波能量来自 4.1.0 导出配置；当前导出没有命中/取消帧，下一动作按完整动作时长衔接。技能按整次施放顺序结算（第一击→后续段→派生段），冷却按施放扣一次；多段伤害逐击结算架势与回能，weakBreak/10000 表示每击对目标架势条的比例。复杂特殊回能规则未全部覆盖。
+            动作完整时长、技能冷却与星决/奇波能量来自 4.1.0 导出配置；当前导出没有命中/取消帧，下一动作按完整动作时长衔接。技能按整次施放顺序结算（第一击→后续段→派生段），冷却按施放扣一次；多段伤害逐击结算架势与回能，破架势按来源破韧值 × 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减，不再按目标架势上限的百分比直接扣除。复杂特殊回能规则未全部覆盖。
           </div>
         </Panel>
       </section>

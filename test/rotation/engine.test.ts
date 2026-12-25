@@ -33,7 +33,7 @@ const data: RotationData = {
 
 const actors: RotationActorBuild[] = [{
   index: 0, name: '主控', level: 100,
-  panel: { '1': 1000, '7': 0, '8': 10000, '21': 0, '29': 0, '107': 0, '229': 0 },
+  panel: { '1': 1000, '7': 0, '8': 10000, '21': 0, '29': 0, '107': 0, '222': 0, '229': 0, '230': 375 },
   selfMods: {},
   energyMax: 100, energyInitial: 0,
   petEnergyMax: 10, petEnergyInitial: 0,
@@ -66,7 +66,7 @@ describe('排轴模拟', () => {
     expect('cycles' in result).toBe(false);
   });
 
-  it('架势按目标上限的百分比扣除：weakBreak 1666 = 16.66%，不再当作 1666 点', () => {
+  it('普通技能按来源破韧值×技能破韧倍率逐击扣少量架势，不按目标上限百分比', () => {
     const result = simulateRotation({
       segments: [segment('a', {
         component: component('a', 100, 2, { nativeElementId: 99 }),
@@ -80,9 +80,49 @@ describe('排轴模拟', () => {
     expect(result.rows).toHaveLength(2);
     expect(result.rows[0].hit).toBe(1);
     expect(result.rows[0].hitTotal).toBe(2);
-    expect(result.rows[0].enemies[0].toughness).toBe(Math.round(2750 - 2750 * 0.1666));
-    expect(result.rows[1].enemies[0].toughness).toBe(Math.round(2750 - 2750 * 0.1666 * 2));
+    // 375 × 16.66% = 62.475，取偶五成双为 62；10 下也打不空 2750 的首领架势条。
+    expect(result.rows[0].enemies[0].toughness).toBe(2750 - 62);
+    expect(result.rows[1].enemies[0].toughness).toBe(2750 - 62 * 2);
     expect(result.rows[1].enemies[0].broken).toBe(false);
+
+    const normalHits = simulateRotation({
+      segments: [segment('a', {
+        component: component('a', 100, 10, { nativeElementId: 99 }),
+        durationMs: 1000,
+      })],
+      actors, effects: [], data: { ...data, weakBreak: { 99: 1666 } },
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [
+        enemy('e', 100000, { toughnessMax: 2750, toughness: 2750, canBreak: true }),
+      ] }],
+    });
+    expect(normalHits.rows[9].enemies[0].toughness).toBe(2750 - 62 * 10);
+    expect(normalHits.rows[9].enemies[0].broken).toBe(false);
+  });
+
+  it('破坏职业、奇波与星结合击用各自破韧值和倍率，效率 222 在基础 1 倍上乘算', () => {
+    const tryHit = (actor: RotationActorBuild, weak: number) => simulateRotation({
+      segments: [segment('a', {
+        panel: actor.panel,
+        component: component('a', 100, 1, { nativeElementId: 99 }),
+      })],
+      actors: [actor], effects: [], data: { ...data, weakBreak: { 99: weak } },
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [
+        enemy('e', 100000, { toughnessMax: 2750, toughness: 2750, canBreak: true }),
+      ] }],
+    }).rows[0].enemies[0].toughness;
+    const normalActor: RotationActorBuild = {
+      ...actors[0], panel: { ...actors[0].panel, '230': 375, '222': 0 },
+    };
+    const breakerActor: RotationActorBuild = {
+      ...actors[0], panel: { ...actors[0].panel, '230': 770, '222': 0 },
+    };
+    const efficientActor: RotationActorBuild = {
+      ...actors[0], panel: { ...actors[0].panel, '230': 375, '222': 2000 },
+    };
+    expect(tryHit(normalActor, 1666)).toBe(2750 - 62);
+    expect(tryHit(breakerActor, 1666)).toBe(2750 - 128);
+    expect(tryHit(normalActor, 4166)).toBe(2750 - 156);
+    expect(tryHit(efficientActor, 1666)).toBe(2750 - 75);
   });
 
   it('一次施放按第一击→后续派生顺序结算，冷却与能量只扣一次', () => {
@@ -110,7 +150,7 @@ describe('排轴模拟', () => {
     expect(result.rows.slice(1).map(row => row.damage)).toEqual([2000, 2000, 2000]);
     expect(result.totalDamage).toBe(7000);
     expect(result.rows[0].enemies[0].toughness).toBe(2750);
-    expect(result.rows[3].enemies[0].toughness).toBe(0);
+    expect(result.rows[3].enemies[0].toughness).toBe(2750 - 375 * 3);
     expect(result.rows[3].energy[0].hero).toBe(0);
     expect(result.rows[0].marks).toEqual({ 风: 1 });
     expect(result.rows[3].marks).toEqual({ 风: 0 });
@@ -226,23 +266,23 @@ describe('排轴模拟', () => {
     expect(result.rows[1].enemies.find(e => e.id === 'e2')?.hp).toBe(0);
   });
 
-  it('逐击消耗架势条，破韧后记录剩余时间；可自定义 buff 按时到期', () => {
+  it('逐击按破韧值×倍率消耗架势条，破韧后记录剩余时间；可自定义 buff 按时到期', () => {
     const result = simulateRotation({
       segments: [segment('a', { component: component('a', 100, 1, { nativeElementId: 99 }) }),
         segment('a', { component: component('a', 100, 1, { nativeElementId: 99 }) })],
       actors, effects: [{
         id: 'buff', name: '增伤', scope: 'team', kind: 'damage', value: 100, durationMs: 1500, stacks: 1,
-      }], data,
+      }], data: { ...data, weakBreak: { 99: 4000 } },
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [
-        enemy('e', 10000, { toughnessMax: 150, toughness: 150, canBreak: true }),
+        enemy('e', 10000, { toughnessMax: 200, toughness: 200, canBreak: true }),
       ] }],
     });
-    // 第一击在 1s 结束，增伤有效；第二击在 2s 结束，增伤到期。
+    // 第一击在 1s 结束，增伤有效；第二击在 2s 结束，增伤到期。375×40%=150 架势/击。
     expect(result.rows[0].damage).toBe(2000);
     expect(result.rows[0].buffs[0].remainingMs).toBe(500);
     expect(result.rows[1].damage).toBe(1000);
     expect(result.rows[1].buffs).toHaveLength(0);
-    expect(result.rows[0].enemies[0].toughness).toBe(75);
+    expect(result.rows[0].enemies[0].toughness).toBe(50);
     expect(result.rows[1].enemies[0].toughness).toBe(0);
     expect(result.rows[1].enemies[0].broken).toBe(true);
     expect(result.rows[1].enemies[0].brokenRemainingMs).toBe(1500);
@@ -273,7 +313,7 @@ describe('排轴模拟', () => {
       ],
       actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2000)] }],
-      beamWidth: 8, maxActions: 4, maxResults: 50,
+      beamWidth: 8, maxResults: 50,
     });
     expect(result.solutions.length).toBeGreaterThan(0);
     expect(result.solutions[0].order).toEqual(['b']);
@@ -286,7 +326,7 @@ describe('排轴模拟', () => {
       actions: [segment('a', { component: component('a', 10), durationMs: 1000 })],
       actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 4500)] }],
-      beamWidth: 8, maxActions: 50, maxResults: 10,
+      beamWidth: 8, maxResults: 10,
     });
     expect(result.solutions).toHaveLength(1);
     expect(result.solutions[0].killed).toBe(true);
@@ -304,12 +344,26 @@ describe('排轴模拟', () => {
       ],
       actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2000)] }],
-      beamWidth: 8, maxActions: 5, maxResults: 10,
+      beamWidth: 8, maxResults: 10,
     });
     expect(result.solutions.length).toBeGreaterThan(0);
     expect(result.solutions[0].killed).toBe(true);
     expect(result.solutions[0].killTimeMs).toBe(200);
     expect(result.solutions[0].order).toEqual(['charge', 'ult']);
+  });
+
+  it('自动搜索不再有 120 次施放上限，会一直生成到击杀或 10 分钟时限', async () => {
+    const result = await solveRotation({
+      segments: [], auto: true,
+      actions: [segment('a', { component: component('a', 10), durationMs: 10, chainMs: 10 })],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 12500)] }],
+      beamWidth: 4, maxResults: 5,
+    });
+    expect(result.solutions.length).toBeGreaterThan(0);
+    expect(result.solutions[0].killed).toBe(true);
+    expect(result.solutions[0].order).toHaveLength(125);
+    expect(result.solutions[0].killTimeMs).toBe(1250);
   });
 
   it('自动搜索达到时限且未击杀时仍返回已生成的最长候选，而不是零结果', async () => {
@@ -318,7 +372,7 @@ describe('排轴模拟', () => {
       actions: [segment('a', { component: component('a', 10), durationMs: 1000 })],
       actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 100000)] }],
-      beamWidth: 8, maxActions: 20, maxResults: 10, maxMs: 5000,
+      beamWidth: 8, maxResults: 10, maxMs: 5000,
     });
     expect(result.solutions.length).toBeGreaterThan(0);
     expect(result.solutions[0].killed).toBe(false);
