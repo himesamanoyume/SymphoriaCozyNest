@@ -352,6 +352,13 @@ test('排轴模拟配队锁定与右侧角色奇波卡双向联动，包含清�
   const ally2 = teamCards.nth(2);
   const ally2Display = ally2.locator('.member-hero .cbx-display');
 
+  // 锁定角色选项右侧显示职业名称，例如米砂=赋予、枫糖=增幅，而不是原始职业编号。
+  await page.getByRole('button', { name: '锁定队友1：不锁定' }).click();
+  const lockOptions = page.locator('.cbx-panel .cbx-option');
+  await expect(lockOptions.filter({ hasText: '米砂' })).toContainText('赋予');
+  await expect(lockOptions.filter({ hasText: '枫糖' })).toContainText('增幅');
+  await page.keyboard.press('Escape');
+
   // 右 → 左：右侧选队友、左侧锁定跟着变；恢复未选择，锁定回到不锁定。
   await ally2Display.click();
   await ally2.locator('.member-hero .cbx-input').fill('芃芃');

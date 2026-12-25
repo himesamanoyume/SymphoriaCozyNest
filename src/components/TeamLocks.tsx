@@ -1,5 +1,5 @@
 import Combobox, { type ComboOption } from "./Combobox";
-import type { HeroSkillsMap } from "../logic/loadout";
+import { PROFESSION_NAMES, type HeroSkillsMap } from "../logic/loadout";
 
 interface Props {
   heroes: { id: string; name: string; profession: string }[];
@@ -31,7 +31,7 @@ export default function TeamLocks({
         label: skillsMap[hero.id]?.name ?? hero.name,
         hero: true,
         icon: skillsMap[hero.id]?.avatar ?? null,
-        hint: hero.profession,
+        hint: PROFESSION_NAMES[hero.profession] ?? "",
       }));
   };
   const setTeammate = (index: 0 | 1, value: string) => {
