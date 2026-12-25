@@ -73,7 +73,7 @@ import AxisShareSummary from "../components/AxisShareSummary";
 import { parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import { readAxisShare, saveAxisShare } from "../stores/axis";
 import { buildSolveStore } from "../stores/solveResults";
-import { saveSharedTeam } from "../stores/rotationTeam";
+import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
 import { Panel } from "../ui/Panel";
 import { attrIcon, MARK_ICON } from "../logic/icons";
 import { importTeamToNotes } from "../logic/teamNotes";
@@ -165,7 +165,7 @@ export default function Builds() {
     setTeam((t) => (t ? t.map((m) => (m.heroId && (heroGrades[m.heroId] ?? 0) !== m.grade ? { ...m, grade: heroGrades[m.heroId] ?? 0 } : m)) : t));
   }, [heroGrades]);
   useEffect(() => {
-    if (data && team) saveSharedTeam(team);
+    if (data && team) saveTeamConfig('builds', team);
   }, [data, team]);
   useEffect(() => {
     // 主控换人后，原先锁定的队友若与主控同角色必须解除，避免不可满足的配队约束。
@@ -233,6 +233,8 @@ export default function Builds() {
         const savedSolve = buildSolveStore.get();
         const canRestore = !!savedSolve && savedSolve.heroId === restored &&
           savedSolve.team.every(member => !member.heroId || l.heroes.some(h => h.id === member.heroId));
+        const ownTeam = loadTeamConfig('builds');
+        const canRestoreOwn = !!ownTeam && ownTeam.every(member => !member.heroId || l.heroes.some(h => h.id === member.heroId));
         if (savedSolve && canRestore) {
           setTeam(savedSolve.team);
           setSkillSelections(savedSolve.skillSelections);
@@ -258,6 +260,14 @@ export default function Builds() {
             computeBackend: savedSolve.summary.computeBackend,
           });
           restoreSolveRef.current = { key: savedSolve.key };
+        } else if (ownTeam && canRestoreOwn) {
+          setTeam(ownTeam);
+          setLockedTeammates([ownTeam[1]?.heroId || null, ownTeam[2]?.heroId || null]);
+          setLockedPets([ownTeam[0]?.pet ?? null, ownTeam[1]?.pet ?? null, ownTeam[2]?.pet ?? null]);
+          if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
+            setSkillSelections({ [restored]: savedAxis.skillLevels });
+          }
+          if (def) setEnemyId(def.id);
         } else {
           setTeam([newMember(restored), newMember(""), newMember("")]);
           if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {

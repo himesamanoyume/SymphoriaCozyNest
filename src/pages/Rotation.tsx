@@ -30,7 +30,7 @@ import { DetailSelect } from "../components/FactorSelect";
 import DamageSteps from "../components/DamageSteps";
 import Term from "../components/Term";
 import { Panel } from "../ui/Panel";
-import { loadSharedTeam, saveSharedTeam } from "../stores/rotationTeam";
+import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
 import { readRotationAxisShare, saveRotationAxisShare } from "../stores/rotationAxis";
 import { rotationSolveStore } from "../stores/solveResults";
 import { type AxisGroup, type AxisLedgerRow, type AxisSegmentState } from "../logic/axis";
@@ -618,9 +618,9 @@ export default function Rotation() {
       setSoulData(souls); setHeroSegments(segments); setEnemies(enemyList); setEnemyBreak(breaks); setRotationData(rotation);
       const fallback = loadout.heroes.find(h => h.id === "107001")?.id ?? loadout.heroes[0]?.id ?? "";
       const restored = savedAxis && loadout.heroes.some(h => h.id === savedAxis.heroId) ? savedAxis.heroId : fallback;
-      const shared = loadSharedTeam();
-      const validShared = shared && shared.every(member => !member.heroId || loadout.heroes.some(h => h.id === member.heroId));
-      const initialTeam = validShared ? shared : [newMember(restored), newMember(""), newMember("")];
+      const own = loadTeamConfig('rotation');
+      const validOwn = own && own.every(member => !member.heroId || loadout.heroes.some(h => h.id === member.heroId));
+      const initialTeam = validOwn ? own : [newMember(restored), newMember(""), newMember("")];
       setTeam(initialTeam);
       // 锁定与角色/奇波卡双向对应：以恢复出的队伍槽位为准。
       setLockedTeammates([initialTeam[1]?.heroId || null, initialTeam[2]?.heroId || null]);
@@ -681,7 +681,7 @@ export default function Rotation() {
   }, [data, lockedTeammates, lockedPets]);
   useEffect(() => {
     if (!ready || !team || !mainHeroId) return;
-    saveSharedTeam(team);
+    saveTeamConfig('rotation', team);
   }, [ready, team, mainHeroId]);
 
   useEffect(() => {

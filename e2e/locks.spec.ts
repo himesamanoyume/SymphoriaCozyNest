@@ -49,6 +49,45 @@ test('锁定两名队友与三个奇波后，所有求解候选都遵守锁定�
   await expect(page.locator('.solution-row')).toContainText('搜索最优解');
 });
 
+test('毕业搭配与排轴模拟的角色奇波配置独立保存，互不复制', async ({ page }) => {
+  await page.goto('/builds');
+  await expect(page.locator('.team-locks')).toBeVisible({ timeout: 20_000 });
+  const buildCards = page.locator('.build-right > .team-row:not(.pet-cards-row) > .member-card');
+  const buildPets = page.locator('.pet-cards-row .pet-build-card');
+  await pickLock(page, '锁定队友1', '米砂', '米砂');
+  await pickLock(page, '主控奇波锁定', '炎灼角羊', '炎灼角羊');
+  await expect(buildCards.nth(1)).toContainText('米砂');
+  await expect(buildPets.nth(0)).toContainText('炎灼角羊');
+
+  await page.getByRole('link', { name: '排轴模拟' }).click();
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  const rotationCards = page.locator('.build-right > .team-row:not(.pet-cards-row) > .member-card');
+  const rotationPets = page.locator('.pet-cards-row .pet-build-card');
+  await expect(page.getByRole('button', { name: '锁定队友1：不锁定' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '主控奇波锁定：不锁定' })).toBeVisible();
+  await expect(rotationCards.nth(1).locator('.member-hero .cbx-display')).toContainText('未选择');
+  await expect(rotationPets.nth(0).locator(':scope > .cbx .cbx-display')).toContainText('未携带');
+  await expect(rotationCards.nth(1)).not.toContainText('米砂');
+  await expect(rotationPets.nth(0)).not.toContainText('炎灼角羊');
+
+  await pickLock(page, '锁定队友1', '莉莉', '莉莉');
+  await pickLock(page, '主控奇波锁定', '炎晶甲', '炎晶甲');
+  await expect(rotationCards.nth(1)).toContainText('莉莉');
+  await expect(rotationPets.nth(0)).toContainText('炎晶甲');
+
+  await page.getByRole('link', { name: '毕业搭配' }).click();
+  await expect(page.locator('.team-locks')).toBeVisible({ timeout: 20_000 });
+  await expect(buildCards.nth(1)).toContainText('米砂');
+  await expect(buildPets.nth(0)).toContainText('炎灼角羊');
+  await expect(buildCards.nth(1)).not.toContainText('莉莉');
+  await expect(buildPets.nth(0)).not.toContainText('炎晶甲');
+
+  await page.getByRole('link', { name: '排轴模拟' }).click();
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await expect(rotationCards.nth(1)).toContainText('莉莉');
+  await expect(rotationPets.nth(0)).toContainText('炎晶甲');
+});
+
 test('配队锁定与右侧卡片双向联动，包含清空与不锁定', async ({ page }) => {
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
   await page.goto('/builds');

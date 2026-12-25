@@ -1,10 +1,16 @@
 import type { TeamMemberState } from '../combat/contracts';
 
-const KEY = 'symphoria.rotationTeam.v1';
+/** 毕业搭配与排轴模拟的角色/奇波配置各自独立保存；顶部定弦等全局配置另有独立 store。 */
+export type TeamConfigScope = 'builds' | 'rotation';
 
-export function loadSharedTeam(): TeamMemberState[] | null {
+const KEYS: Record<TeamConfigScope, string> = {
+  builds: 'symphoria.buildTeam.v1',
+  rotation: 'symphoria.rotationTeam.v2',
+};
+
+export function loadTeamConfig(scope: TeamConfigScope): TeamMemberState[] | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(KEYS[scope]);
     if (!raw) return null;
     const value = JSON.parse(raw) as unknown;
     if (!Array.isArray(value) || value.length !== 3) return null;
@@ -15,10 +21,10 @@ export function loadSharedTeam(): TeamMemberState[] | null {
   }
 }
 
-export function saveSharedTeam(team: TeamMemberState[] | null): void {
+export function saveTeamConfig(scope: TeamConfigScope, team: TeamMemberState[] | null): void {
   if (!team) return;
   try {
-    localStorage.setItem(KEY, JSON.stringify(team));
+    localStorage.setItem(KEYS[scope], JSON.stringify(team));
   } catch {
     /* 禁用存储时只保留当前页面状态 */
   }
