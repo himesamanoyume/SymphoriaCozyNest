@@ -63,6 +63,49 @@ const buffGroups = rows('abbysBuffGroup').map(row => {
   return { id, buffs: list.replace(/^\[|\]$/g, '').split('|').filter(Boolean) };
 }).filter(group => group.buffs.length);
 
+const numberList = text => String(text ?? '').replace(/^\[|\]$/g, '').trim()
+  .split('|').map(Number).filter(value => Number.isFinite(value) && value > 0);
+
+// 敌人狂暴阶段：来自敌人表的多血条权重（get_hpIndex）与敌人包固定特性（狂暴 402）。
+// 血条权重按总生命比例划分；每耗尽一条血条进入下一阶段，不假设固定血量百分比。
+const enemyProps = new Map(rows('enemyPropertyskill').map(row => {
+  const f = fields(row), id = row[0];
+  return [Number(id), { id, name: f.get_propertySkillName ?? '', description: f.get_propertySkillDescribe ?? '', elementId: f.get_elementId ?? '' }];
+}));
+const rageProp = [...enemyProps.values()].find(prop => prop.name === '狂暴') ?? {
+  id: '402', name: '狂暴',
+  description: '自身攻击力提高，防御力降低，同时获得「吸血」效果。「吸血」：对目标造成伤害后，恢复生命值。',
+};
+const fixedProps = new Map();
+for (const row of rows('enemyPack')) {
+  const f = fields(row), enemyId = f.get_enemyId ?? '';
+  if (!enemyId) continue;
+  if (!fixedProps.has(enemyId)) fixedProps.set(enemyId, new Set());
+  for (const id of numberList(f.get_fixPropertySkillList)) fixedProps.get(enemyId).add(id);
+}
+const enemyPhases = {};
+for (const row of rows('enemy')) {
+  const id = row[0], f = fields(row);
+  if (!id) continue;
+  const weights = numberList(f.get_hpIndex);
+  const hpBars = weights.length ? weights : [1];
+  const rageStages = [];
+  if (fixedProps.get(id)?.has(Number(rageProp.id))) {
+    rageStages.push({ id: 'start', name: '狂暴（固定特性）', description: rageProp.description, trigger: 'start' });
+  }
+  if (hpBars.length > 1) {
+    const total = hpBars.reduce((sum, value) => sum + value, 0);
+    for (let barIndex = 1; barIndex < hpBars.length; barIndex += 1) {
+      const remaining = hpBars.slice(barIndex).reduce((sum, value) => sum + value, 0);
+      rageStages.push({
+        id: `bar-${barIndex}`, name: `狂暴 · 第 ${barIndex + 1} 阶段`, description: rageProp.description,
+        trigger: 'bar', barIndex, thresholdRatio: Math.round(remaining / total * 10000) / 10000,
+      });
+    }
+  }
+  enemyPhases[id] = { hpBars, rageStages };
+}
+
 const data = {
   schema: 1,
   source: {
@@ -75,8 +118,12 @@ const data = {
   weakBreak,
   abyssBuffs,
   buffGroups,
+  enemyPhases,
 };
 writeFileSync(outFile, JSON.stringify(data) + '\n', 'utf8');
 console.log(JSON.stringify({ outFile, timings: timingOk, weakBreak: Object.keys(weakBreak).length,
   abyssBuffs: abyssBuffs.length, mappedBuffs: abyssBuffs.filter(b => b.effect).length,
-  buffGroups: buffGroups.length, sha256: data.source.sha256 }));
+  buffGroups: buffGroups.length, enemyPhases: Object.keys(enemyPhases).length,
+  multiBarEnemies: Object.values(enemyPhases).filter(item => item.hpBars.length > 1).length,
+  rageEnemies: Object.values(enemyPhases).filter(item => item.rageStages.length > 0).length,
+  sha256: data.source.sha256 }));

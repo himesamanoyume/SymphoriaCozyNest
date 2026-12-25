@@ -17,12 +17,19 @@ test('锁定两名队友与三个奇波后，所有求解候选都遵守锁定�
   await page.goto('/builds');
   const locks = page.locator('.team-locks');
   await expect(locks).toBeVisible({ timeout: 20_000 });
+  const teamCards = page.locator('.build-right > .team-row:not(.pet-cards-row) > .member-card');
+  const pets = page.locator('.pet-cards-row .pet-build-card');
 
   await pickLock(page, '锁定队友1', '米砂', '米砂');
+  await expect(teamCards.nth(1)).toContainText('米砂');
   await pickLock(page, '锁定队友2', '莉莉', '莉莉');
+  await expect(teamCards.nth(2)).toContainText('莉莉');
   await pickLock(page, '主控奇波锁定', '炎灼角羊', '炎灼角羊');
+  await expect(pets.nth(0)).toContainText('炎灼角羊');
   await pickLock(page, '队友1奇波锁定', '炎晶甲', '炎晶甲');
+  await expect(pets.nth(1)).toContainText('炎晶甲');
   await pickLock(page, '队友2奇波锁定', '焰灵偶', '焰灵偶');
+  await expect(pets.nth(2)).toContainText('焰灵偶');
 
   await page.getByRole('button', { name: '搜索最优解' }).click();
   const cards = page.locator('.solution-card');
@@ -42,20 +49,26 @@ test('锁定两名队友与三个奇波后，所有求解候选都遵守锁定�
   await expect(page.locator('.solution-row')).toContainText('搜索最优解');
 });
 
-test('主控换成与锁定队友同角色时自动解除冲突锁定', async ({ page }) => {
+test('配队锁定与右侧卡片双向联动，主控候选不与锁定队友重复', async ({ page }) => {
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
   await page.goto('/builds');
   await expect(page.locator('.team-locks')).toBeVisible({ timeout: 20_000 });
+  const teamCards = page.locator('.build-right > .team-row:not(.pet-cards-row) > .member-card');
   await pickLock(page, '锁定队友1', '米砂', '米砂');
-  await pickLock(page, '锁定队友2', '莉莉', '莉莉');
+  await expect(teamCards.nth(1)).toContainText('米砂');
+
+  const ally2 = teamCards.nth(2);
+  await ally2.locator('.member-hero .cbx-display').click();
+  await ally2.locator('.member-hero .cbx-input').fill('芃芃');
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '芃芃' }).first().click();
+  await expect(page.getByRole('button', { name: '锁定队友2：芃芃' })).toBeVisible();
 
   const main = page.locator('.build-left > .member-card .member-hero .cbx-display');
   await main.click();
   await page.locator('.member-hero .cbx-input').fill('米砂');
-  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '米砂' }).first().click();
-
-  await expect(page.getByRole('button', { name: '锁定队友1：不锁定' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '锁定队友2：莉莉' })).toBeVisible();
+  await expect(page.locator('.cbx-panel .cbx-option').filter({ hasText: '米砂' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: '锁定队友1：米砂' })).toBeVisible();
 });
 
 test('移动端锁定控件收在主控卡内且不横向溢出', async ({ page }) => {

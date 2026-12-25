@@ -7,12 +7,13 @@ import type {
 
 export const ROTATION_SWITCH_MS = 250;
 export const ROTATION_BREAK_MS = 1500;
-/** 没有客户端静态狂暴阈值时，按生命值降到 50% 自动进入狂暴，不再由界面开关写死。 */
-export const ROTATION_ENRAGE_HP_RATIO = 0.5;
 
 interface EnemyState extends RotationEnemy {
   alive: boolean;
   brokenUntil: number;
+  hpBars: number[];
+  rageStages: NonNullable<RotationEnemy['rageStages']>;
+  barIndex: number;
 }
 
 interface SimState {
@@ -32,11 +33,45 @@ interface SimState {
   killTimeMs: number;
 }
 
-function cloneEnemy(enemy: RotationEnemy): EnemyState {
+function normalizeBars(weights: number[] | undefined): number[] {
+  const clean = (weights ?? []).map(Number).filter(value => Number.isFinite(value) && value > 0);
+  return clean.length ? clean : [1];
+}
+
+/** 按解包血条权重切分总生命；血条耗尽时进入对应狂暴阶段，不假设固定血量百分比。 */
+function syncEnemyBars(enemy: EnemyState): void {
+  if (!enemy.alive || enemy.hpBars.length <= 1) return;
+  const total = enemy.hpBars.reduce((sum, value) => sum + value, 0);
+  let nextBar = enemy.barIndex;
+  for (let bar = enemy.barIndex + 1; bar < enemy.hpBars.length; bar++) {
+    const remainingRatio = enemy.hpBars.slice(bar).reduce((sum, value) => sum + value, 0) / total;
+    if (enemy.hp <= enemy.maxHp * remainingRatio + 1e-6) nextBar = bar;
+  }
+  while (enemy.barIndex < nextBar) {
+    const bar = enemy.barIndex + 1;
+    const stage = enemy.rageStages.find(item => item.trigger === 'bar' && item.barIndex === bar);
+    enemy.barIndex = bar;
+    enemy.enraged = true;
+    enemy.enrageStageId = stage?.id ?? `bar-${bar}`;
+    enemy.enrageName = stage?.name ?? '狂暴';
+    enemy.enrageDescription = stage?.description;
+  }
+}
+
+function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data']): EnemyState {
+  const profile = enemy.enemyId ? data.enemyPhases?.[enemy.enemyId] : undefined;
+  const hpBars = normalizeBars(enemy.hpBars ?? profile?.hpBars);
+  const rageStages = enemy.rageStages ?? profile?.rageStages ?? [];
+  const startStage = rageStages.find(stage => stage.trigger === 'start');
   const canBreak = enemy.toughnessMax > 0;
-  return {
+  const state: EnemyState = {
     ...enemy,
-    canBreak,
+    hpBars,
+    rageStages,
+    barIndex: 0,
+    enrageStageId: startStage?.id,
+    enrageName: startStage?.name,
+    enrageDescription: startStage?.description,
     hp: Math.max(0, enemy.hp),
     maxHp: Math.max(1, enemy.maxHp),
     toughness: canBreak ? Math.max(0, enemy.toughness) : 0,
@@ -45,12 +80,14 @@ function cloneEnemy(enemy: RotationEnemy): EnemyState {
     alive: enemy.hp > 0,
     broken: canBreak && enemy.broken,
     brokenUntil: canBreak && enemy.broken ? enemy.brokenUntil : 0,
-    enraged: false,
+    enraged: !!startStage,
   };
+  syncEnemyBars(state);
+  return state;
 }
 
-function cloneWaves(waves: RotationWave[]): EnemyState[][] {
-  return waves.map(wave => wave.enemies.map(cloneEnemy));
+function cloneWaves(waves: RotationWave[], data: RotationSimulateInput['data']): EnemyState[][] {
+  return waves.map(wave => wave.enemies.map(enemy => cloneEnemy(enemy, data)));
 }
 
 function activeAt(effectMs: number, timeMs: number): boolean {
@@ -107,6 +144,7 @@ export function activeBuffs(effects: RotationSimulateInput['effects'], actor: nu
       remainingMs: effect.durationMs > 0 ? Math.max(0, effect.durationMs - timeMs) : null,
       kind: effect.kind,
       value: effect.value,
+      ...(effect.description ? { description: effect.description } : {}),
     }];
   });
 }
@@ -124,6 +162,11 @@ export function rotationEnemySnapshot(enemy: EnemyState, wave: number, timeMs: n
     broken: enemy.broken && enemy.brokenUntil > timeMs,
     brokenRemainingMs,
     enraged: enemy.enraged,
+    barIndex: enemy.barIndex,
+    barCount: enemy.hpBars.length,
+    enrageStageId: enemy.enrageStageId,
+    enrageName: enemy.enrageName,
+    enrageDescription: enemy.enrageDescription,
     alive: enemy.alive,
   };
 }
@@ -171,7 +214,7 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
   } = input;
   const actorMap = new Map(actors.map(actor => [actor.index, actor]));
   const state: SimState = {
-    time: 0, waveIndex: 0, waves: cloneWaves(waves), prevActor: undefined,
+    time: 0, waveIndex: 0, waves: cloneWaves(waves, data), prevActor: undefined,
     readyAt: new Map(), marks: {}, totalDamage: 0, rows: [], cycles: 0, actions: 0,
     valid: true, killed: false, killTimeMs: 0,
   };
@@ -284,7 +327,7 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
       enemy.hp = Math.max(0, enemy.hp - damage);
       dealt += actual;
       if (enemy.hp <= 0) enemy.alive = false;
-      enemy.enraged = enemy.alive && enemy.maxHp > 0 && enemy.hp / enemy.maxHp <= ROTATION_ENRAGE_HP_RATIO;
+      else syncEnemyBars(enemy);
       if (enemy.alive && enemy.canBreak && !enemy.broken && weak > 0 && enemy.toughness > 0) {
         const reduce = weak * Math.max(1, segment.component.hits) * (1 + efficiency);
         enemy.toughness = Math.max(0, enemy.toughness - reduce);

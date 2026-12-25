@@ -5,6 +5,8 @@ interface Props {
   heroes: { id: string; name: string; profession: string }[];
   skillsMap: HeroSkillsMap;
   mainHeroId: string;
+  /** 当前三名角色卡上的 heroId，用来避免锁定到已在其他槽位上的重复角色。 */
+  teamHeroIds?: (string | null | undefined)[];
   lockedTeammates: [string | null, string | null];
   onTeammates: (value: [string | null, string | null]) => void;
   petOptions: ComboOption[];
@@ -14,17 +16,24 @@ interface Props {
 
 /** 左侧主控选择卡里的可选锁定：两名队友与三个槽位的奇波。未选择表示不限制。 */
 export default function TeamLocks({
-  heroes, skillsMap, mainHeroId, lockedTeammates, onTeammates, petOptions, lockedPets, onPets,
+  heroes, skillsMap, mainHeroId, teamHeroIds, lockedTeammates, onTeammates, petOptions, lockedPets, onPets,
 }: Props) {
-  const heroOptions = (slot: number): ComboOption[] => heroes
-    .filter(hero => hero.id !== mainHeroId && hero.id !== lockedTeammates[slot === 0 ? 1 : 0])
-    .map(hero => ({
-      value: hero.id,
-      label: skillsMap[hero.id]?.name ?? hero.name,
-      hero: true,
-      icon: skillsMap[hero.id]?.avatar ?? null,
-      hint: hero.profession,
-    }));
+  const heroOptions = (slot: number): ComboOption[] => {
+    const otherLock = lockedTeammates[slot === 0 ? 1 : 0];
+    const teamSlot = slot + 1;
+    const occupied = new Set([mainHeroId, ...(teamHeroIds ?? [])
+      .filter((id, index) => id && index !== teamSlot)]);
+    if (otherLock) occupied.add(otherLock);
+    return heroes
+      .filter(hero => !occupied.has(hero.id))
+      .map(hero => ({
+        value: hero.id,
+        label: skillsMap[hero.id]?.name ?? hero.name,
+        hero: true,
+        icon: skillsMap[hero.id]?.avatar ?? null,
+        hint: hero.profession,
+      }));
+  };
   const setTeammate = (index: 0 | 1, value: string) => {
     const next: [string | null, string | null] = [...lockedTeammates];
     next[index] = value || null;

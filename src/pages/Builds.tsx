@@ -61,7 +61,7 @@ import { showHint } from "../ui/Hint";
 import { teamReplay } from '../combat/replayTeam';
 import { memberEffects } from '../combat/engine/memberEffects';
 import DamageSteps from "../components/DamageSteps";
-import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
+import { loadPetBuildData, defaultPetBuild, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { loadHeroSegments, type HeroSegmentBundle } from '../logic/heroSegments';
 import { recommendPetBuild } from "../logic/petRecommend";
@@ -170,6 +170,30 @@ export default function Builds() {
       ? previous.map(id => id === mainHeroId ? null : id) as [string | null, string | null]
       : previous);
   }, [team, active]);
+  useEffect(() => {
+    if (!data) return;
+    // 配队锁定与右侧角色/奇波卡联动：选择锁定后对应卡片直接切换，并补齐奇波默认培养。
+    setTeam(current => {
+      if (!current) return current;
+      let changed = false;
+      const next = current.map((member, index) => {
+        let picked = member;
+        const lockedHero = index === 0 ? null : lockedTeammates[index - 1];
+        if (lockedHero && picked.heroId !== lockedHero) {
+          picked = { ...newMember(lockedHero), pet: picked.pet, ...(picked.petBuild ? { petBuild: picked.petBuild } : {}) };
+          changed = true;
+        }
+        const lockedPet = lockedPets[index];
+        if (lockedPet && picked.pet !== lockedPet) {
+          const profile = petBuildData?.pets[lockedPet];
+          picked = { ...picked, pet: lockedPet, petBuild: profile ? defaultPetBuild(profile) : undefined };
+          changed = true;
+        }
+        return picked;
+      });
+      return changed ? next : current;
+    });
+  }, [data, petBuildData, lockedTeammates, lockedPets]);
   const [solving, setSolving] = useState(false);
   /** 当前显示的候选排名，0 表示手动改过。 */
   const [solutions, setSolutions] = useState<TeamSolveSolution[]>([]);
@@ -674,6 +698,11 @@ export default function Builds() {
       onPatch={patchMember}
       onHeroChange={(mi, heroId) => {
         patchMember(mi, { heroId, equipment: [null, null, null, null, null], soul: undefined });
+        if (mi > 0) setLockedTeammates(previous => {
+          const next: [string | null, string | null] = [...previous];
+          next[mi - 1] = heroId || null;
+          return next;
+        });
         if (mi === active) {
           setAxis([]);
           setAxisGroups([]);
@@ -716,6 +745,8 @@ export default function Builds() {
       <TeamToolbar
         onClear={() => {
           setTeam([newMember(team[0].heroId), newMember(""), newMember("")]);
+          setLockedTeammates([null, null]);
+          setLockedPets([null, null, null]);
           setTeamResult(null);
           setSolutions([]);
           setSolutionRank(0);
@@ -744,6 +775,7 @@ export default function Builds() {
             heroes={data.heroes}
             skillsMap={skillsMap}
             mainHeroId={team[active].heroId}
+            teamHeroIds={team.map(member => member.heroId)}
             lockedTeammates={lockedTeammates}
             onTeammates={setLockedTeammates}
             petOptions={petOptions}
@@ -990,6 +1022,11 @@ export default function Builds() {
                     ? recommendPetBuild(petBuildData, profile, petSkill, sampleComponent, opts, undefined, false, axisWeights(axisEntries), petFacts?.[id])
                     : undefined;
                   patchMember(i, { pet: id || null, petBuild: next });
+                  setLockedPets(previous => {
+                    const updated: [string | null, string | null, string | null] = [...previous];
+                    updated[i] = id || null;
+                    return updated;
+                  });
                 }}
                 onBuild={(petBuild) => patchMember(i, { petBuild })} />;
             })}

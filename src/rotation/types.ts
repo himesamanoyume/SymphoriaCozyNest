@@ -7,6 +7,24 @@ export interface RotationTiming {
   seconds: number;
 }
 
+export interface RotationRageStage {
+  id: string;
+  name: string;
+  description: string;
+  /** start = 敌人包固定特性在战斗开始时生效；bar = 一条血条耗尽后进入下一阶段 */
+  trigger: 'start' | 'bar';
+  /** 进入该阶段后当前所在的血条索引（从 0 开始）；start 阶段不填 */
+  barIndex?: number;
+  /** 该血条耗尽时剩余总生命比例（由解包血条权重计算） */
+  thresholdRatio?: number;
+}
+
+export interface RotationEnemyPhaseData {
+  /** 解包 get_hpIndex 的血条权重；每项占最大生命的比例份额 */
+  hpBars: number[];
+  rageStages: RotationRageStage[];
+}
+
 export interface RotationData {
   schema: 1;
   source: { exportVersion: string; gameVersion?: string; sha256: string; timingRows: number };
@@ -14,6 +32,8 @@ export interface RotationData {
   weakBreak: Record<string, number>;
   abyssBuffs: { id: string; name: string; text: string; effect?: RotationPresetEffect }[];
   buffGroups: { id: string; buffs: string[] }[];
+  /** 敌人 ID → 解包多血条与狂暴阶段配置 */
+  enemyPhases?: Record<string, RotationEnemyPhaseData>;
 }
 
 export type RotationEffectKind =
@@ -38,6 +58,8 @@ export interface RotationCustomEffect {
   durationMs: number;
   stacks: number;
   presetId?: string;
+  /** 深渊增益原文或触发条件；保留完整说明，避免只剩一个倍率。 */
+  description?: string;
 }
 
 export interface RotationEnemy {
@@ -58,6 +80,16 @@ export interface RotationEnemy {
   broken: boolean;
   brokenUntil: number;
   enraged: boolean;
+  /** 解包血条权重（多血条 Boss），默认 [1]。 */
+  hpBars?: number[];
+  /** 解包狂暴阶段触发配置。 */
+  rageStages?: RotationRageStage[];
+  /** 当前所在血条索引，0 表示第一条。 */
+  barIndex?: number;
+  /** 当前已进入的狂暴阶段 id/名称/说明（由模拟过程更新）。 */
+  enrageStageId?: string;
+  enrageName?: string;
+  enrageDescription?: string;
 }
 
 export interface RotationWave {
@@ -111,6 +143,13 @@ export interface RotationEnemySnapshot {
   broken: boolean;
   brokenRemainingMs: number;
   enraged: boolean;
+  /** 当前血条索引与血条总数（解包 get_hpIndex 权重）。 */
+  barIndex: number;
+  barCount: number;
+  /** 当前狂暴阶段信息（由解包配置触发）。 */
+  enrageStageId?: string;
+  enrageName?: string;
+  enrageDescription?: string;
   alive: boolean;
 }
 
@@ -121,6 +160,7 @@ export interface RotationBuffSnapshot {
   remainingMs: number | null;
   kind: RotationEffectKind;
   value: number;
+  description?: string;
 }
 
 export interface RotationRowCalculation {

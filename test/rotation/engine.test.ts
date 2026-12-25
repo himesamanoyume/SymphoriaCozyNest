@@ -12,6 +12,21 @@ const component = (key: string, ratio = 100, hits = 1, extra: Partial<DamageComp
 const data: RotationData = {
   schema: 1, source: { exportVersion: '4.1.0', sha256: 'test', timingRows: 1 },
   skills: {}, weakBreak: { 99: 100 }, abyssBuffs: [], buffGroups: [],
+  enemyPhases: {
+    triple: {
+      hpBars: [3, 3, 4],
+      rageStages: [
+        { id: 'bar-1', name: '狂暴 · 第 2 阶段', description: '攻击提高', trigger: 'bar', barIndex: 1, thresholdRatio: 0.7 },
+        { id: 'bar-2', name: '狂暴 · 第 3 阶段', description: '攻击提高', trigger: 'bar', barIndex: 2, thresholdRatio: 0.4 },
+      ],
+    },
+    fixed: {
+      hpBars: [1],
+      rageStages: [
+        { id: 'start', name: '狂暴（固定特性）', description: '攻击提高', trigger: 'start' },
+      ],
+    },
+  },
 };
 
 const actors: RotationActorBuild[] = [{
@@ -114,7 +129,7 @@ describe('排轴模拟', () => {
     expect(result.solutions[0].killTimeMs).toBe(100);
   });
 
-  it('空闲段只占用时间不造成伤害，狂暴按生命值自动进入', () => {
+  it('空闲段只占用时间不造成伤害；没有狂暴配置的敌人不会自动进入狂暴', () => {
     const idle = segment('idle', {
       actor: -1, source: 'idle', componentKey: 'idle:segment',
       component: component('idle:segment', 0), skillTitle: '空闲', skillId: 'idle',
@@ -129,7 +144,34 @@ describe('排轴模拟', () => {
     expect(result.rows[0].damage).toBe(0);
     expect(result.rows[1].startMs).toBe(1000);
     expect(result.rows[1].damage).toBe(1000);
+    expect(result.rows[1].enemies[0].enraged).toBe(false);
+  });
+
+  it('狂暴阶段按解包血条权重触发，不按固定 50% 生命值', () => {
+    const result = simulateRotation({
+      segments: [segment('a', { component: component('a', 25), durationMs: 1000 })],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('triple', 1000)] }],
+      maxCycles: 10,
+    });
+    expect(result.rows[0].enemies[0].enraged).toBe(false);
     expect(result.rows[1].enemies[0].enraged).toBe(true);
+    expect(result.rows[1].enemies[0].barIndex).toBe(1);
+    expect(result.rows[1].enemies[0].barCount).toBe(3);
+    expect(result.rows[1].enemies[0].enrageName).toBe('狂暴 · 第 2 阶段');
+    expect(result.rows[2].enemies[0].barIndex).toBe(2);
+    expect(result.rows[2].enemies[0].enrageName).toBe('狂暴 · 第 3 阶段');
+  });
+
+  it('敌人包固定狂暴特性在战斗开始时生效', () => {
+    const result = simulateRotation({
+      segments: [segment('a', { durationMs: 1000 })], actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('fixed', 1000)] }],
+      maxCycles: 1,
+    });
+    expect(result.rows[0].enemies[0].enraged).toBe(true);
+    expect(result.rows[0].enemies[0].enrageName).toBe('狂暴（固定特性）');
+    expect(result.finalEnemies[0].barCount).toBe(1);
   });
 
   it('排轴搜索按最短击杀时间排序并返回不同排列', async () => {

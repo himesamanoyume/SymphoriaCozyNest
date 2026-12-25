@@ -63,6 +63,7 @@ test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回�
   await expect(page.locator('.rotation-page select')).toHaveCount(0);
   await expect(page.locator('.rotation-page input[type="checkbox"]')).toHaveCount(0);
   await expect(page.locator('.rotation-enemy-states')).toHaveCount(0);
+  await expect(page.locator('.rotation-rage-plan')).toContainText('无额外狂暴阶段');
   await expect(page.locator('.rotation-element-picker .pill-toggle')).toHaveCount(9);
   await expect(page.locator('.rotation-element-picker .pill-toggle img')).toHaveCount(9);
   const fireAttr = page.locator('.rotation-element-picker .pill-toggle[aria-label="火属性"]');
@@ -70,12 +71,21 @@ test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回�
   await fireAttr.click();
   await expect(fireAttr).toHaveAttribute('aria-pressed', fireBefore === 'true' ? 'false' : 'true');
   await fireAttr.click();
-  await page.getByRole('button', { name: /^深渊增益预设/ }).click();
-  const presetLabels = await page.locator('.cbx-panel .cbx-option').allTextContents();
-  expect(presetLabels.length).toBeGreaterThan(0);
-  expect(presetLabels.every(label => !label.includes('+%'))).toBe(true);
-  await page.locator('.cbx-panel .cbx-option').first().click();
+  const buffTrigger = page.getByRole('button', { name: '深渊增益预设' });
+  await buffTrigger.click();
+  const buffOptions = page.locator('.fx-pop .fx-option');
+  await expect(buffOptions).toHaveCount(26);
+  const firstDescription = await page.locator('.fx-pop .fx-option .fx-option-text small').first().textContent();
+  expect(firstDescription?.length ?? 0).toBeGreaterThan(5);
+  await page.locator('.fx-pop .fx-search').fill('溃伤');
+  await expect(buffOptions).toHaveCount(1);
+  await expect(buffOptions.first()).toContainText('敌方架势被破坏期间');
+  await expect(buffOptions.first()).toContainText('220%');
+  await buffOptions.first().click();
   await expect(page.locator('.rotation-effect-row')).toHaveCount(1);
+  await expect(page.locator('.rotation-effect-row input[aria-label="效果名称"]')).toHaveValue('溃伤');
+  await expect(page.locator('.rotation-effect-row .rotation-effect-desc')).toContainText('敌方架势被破坏期间');
+  await expect(page.locator('.rotation-effect-row .rotation-effect-desc')).toContainText('220%');
   await expect(page.locator('.rotation-effect-row .cbx-display').first()).toBeVisible();
   await page.getByRole('button', { name: '添加自定义效果' }).click();
   await expect(page.locator('.rotation-effect-row')).toHaveCount(2);
@@ -180,11 +190,18 @@ test('排轴模拟无需先加伤害段即可自动搜索最短轴、填充锁�
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
   const mainCard = page.locator('.build-left > .member-card');
   await expect(mainCard.locator('.team-locks')).toBeVisible();
+  const teamCards = page.locator('.build-right > .team-row:not(.pet-cards-row) > .member-card');
+  const pets = page.locator('.pet-cards-row .pet-build-card');
   await pickLock(page, '锁定队友1', '米砂', '米砂');
+  await expect(teamCards.nth(1)).toContainText('米砂');
   await pickLock(page, '锁定队友2', '莉莉', '莉莉');
+  await expect(teamCards.nth(2)).toContainText('莉莉');
   await pickLock(page, '主控奇波锁定', '炎灼角羊', '炎灼角羊');
+  await expect(pets.nth(0)).toContainText('炎灼角羊');
   await pickLock(page, '队友1奇波锁定', '炎晶甲', '炎晶甲');
+  await expect(pets.nth(1)).toContainText('炎晶甲');
   await pickLock(page, '队友2奇波锁定', '焰灵偶', '焰灵偶');
+  await expect(pets.nth(2)).toContainText('焰灵偶');
   await expect(page.locator('.axis-seg')).toHaveCount(0);
   await page.locator('.rotation-enemy-fields input').nth(1).fill('1000');
 
@@ -192,16 +209,17 @@ test('排轴模拟无需先加伤害段即可自动搜索最短轴、填充锁�
   await expect(page.locator('.rotation-solution-card').first()).toBeVisible({ timeout: 90_000 });
   await expect(page.locator('.rotation-solution-card.on')).toHaveCount(1);
   await expect(page.locator('.axis-seg').first()).toBeVisible();
-  const teamCards = page.locator('.build-right > .team-row:not(.pet-cards-row) > .member-card');
   await expect(teamCards.nth(1)).toContainText('米砂');
   await expect(teamCards.nth(2)).toContainText('莉莉');
-  const pets = page.locator('.pet-cards-row .pet-build-card');
   await expect(pets.nth(0)).toContainText('炎灼角羊');
   await expect(pets.nth(1)).toContainText('炎晶甲');
   await expect(pets.nth(2)).toContainText('焰灵偶');
 
   while (await page.locator('.axis-seg').count()) await page.locator('.axis-seg .axis-tab-close').first().click();
   await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
+  const idleOptions = page.locator('.cbx-panel .cbx-option').filter({ hasText: '空闲' });
+  await expect(idleOptions).toHaveCount(1);
+  await expect(idleOptions.first()).toContainText('调整时间占用');
   const idleOption = page.locator('.cbx-panel .cbx-option').first();
   await expect(idleOption).toContainText('空闲');
   await idleOption.click();
@@ -210,6 +228,55 @@ test('排轴模拟无需先加伤害段即可自动搜索最短轴、填充锁�
   await expect(idleRow).toContainText('0%');
   await expect(idleRow.locator('.axis-seg-time input')).toHaveValue('1');
   await expect(page.locator('.rotation-detail-row').filter({ hasText: '空闲' }).first()).toBeVisible();
+});
+
+test('排轴目标敌人的狂暴阶段来自解包血条权重，选择框与删除按钮同高', async ({ page }) => {
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  const head = page.locator('.rotation-enemy-head').first();
+  const combo = head.locator('.rotation-enemy-combo .cbx-display');
+  const remove = head.locator('.rotation-enemy-delete');
+  const [comboBox, removeBox] = await Promise.all([combo.boundingBox(), remove.boundingBox()]);
+  expect(comboBox && removeBox).toBeTruthy();
+  expect(Math.abs(comboBox!.height - removeBox!.height)).toBeLessThan(0.6);
+  expect(removeBox!.width).toBeGreaterThanOrEqual(50);
+
+  await combo.click();
+  await head.locator('.rotation-enemy-combo .cbx-input').fill('炎鬃霸主');
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '炎鬃霸主' }).first().click();
+  const plan = page.locator('.rotation-rage-plan');
+  await expect(plan).toContainText('血条权重 4 : 7');
+  await expect(plan).toContainText('累计伤害 36.4%');
+  await expect(plan).toContainText('第 1 条血条耗尽');
+  await expect(plan).toContainText('第 2 阶段');
+  await expect(plan).toContainText('自身攻击力提高');
+  await expect(plan).not.toContainText('50%');
+
+  await combo.click();
+  await head.locator('.rotation-enemy-combo .cbx-input').fill('灾陨者');
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '灾陨者' }).first().click();
+  await expect(plan).toContainText('血条权重 2 : 4');
+  await expect(plan).toContainText('累计伤害 33.3%');
+  await expect(plan).toContainText('剩余总生命 66.7%');
+});
+
+test('排轴模拟右侧角色与奇波卡改动会同步配队锁定', async ({ page }) => {
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  const teamCards = page.locator('.build-right > .team-row:not(.pet-cards-row) > .member-card');
+  const ally2 = teamCards.nth(2);
+  await ally2.locator('.member-hero .cbx-display').click();
+  await ally2.locator('.member-hero .cbx-input').fill('芃芃');
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '芃芃' }).first().click();
+  await expect(page.getByRole('button', { name: '锁定队友2：芃芃' })).toBeVisible();
+
+  const pets = page.locator('.pet-cards-row .pet-build-card');
+  const mainPet = pets.nth(0);
+  await mainPet.locator(':scope > .cbx .cbx-display').click();
+  await mainPet.locator(':scope > .cbx .cbx-input').fill('炎晶甲');
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '炎晶甲' }).first().click();
+  await expect(mainPet).toContainText('炎晶甲');
+  await expect(page.getByRole('button', { name: '主控奇波锁定：炎晶甲' })).toBeVisible();
 });
 
 test('排轴模拟的求解结果在刷新和切页后保留，清空配装后清除', async ({ page }) => {

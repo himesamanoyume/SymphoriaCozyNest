@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useFloatingMenu } from './useFloatingMenu';
 import { useDismiss } from '../hooks/useDismiss';
@@ -30,18 +30,34 @@ export function FactorIcon({ factor }: { factor: FactorDef | null }) {
   );
 }
 
-interface Props {
+export interface DetailSelectOption {
   value: string;
-  factors: FactorDef[];
-  onChange: (id: string) => void;
-  placeholder: string;
-  /** 排除其他槽位已用的同名同品质因子。 */
-  canSelect: (factor: FactorDef) => boolean;
-  title?: string;
+  name: string;
+  description: string;
+  /** 额外参与搜索的文字，例如触发条件、别名。 */
+  keywords?: string;
+  icon?: ReactNode;
+  /** 不可选的候选项仍会保留已选值，但不出现在搜索列表里。 */
+  selectable?: boolean;
 }
 
-/** 8 个因子槽共用的选择器：点击展开候选，候选直接带完整效果说明。 */
-export default function FactorSelect({ value, factors, onChange, placeholder, canSelect, title }: Props) {
+interface DetailSelectProps {
+  value: string;
+  options: DetailSelectOption[];
+  onChange: (value: string) => void;
+  placeholder: string;
+  title?: string;
+  searchPlaceholder?: string;
+  emptyText?: string;
+  emptyIcon?: ReactNode;
+  clearOption?: { label: string; hint: string; icon?: ReactNode } | null;
+}
+
+/** 可搜索的详情选择器：复用因子选择器的弹出面板与样式，候选项直接展示完整说明。 */
+export function DetailSelect({
+  value, options, onChange, placeholder, title, searchPlaceholder = '搜索名称或说明',
+  emptyText = '没有可选项', emptyIcon, clearOption = { label: '未选择', hint: '清空当前选择' },
+}: DetailSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const ref = useRef<HTMLDivElement>(null);
@@ -49,7 +65,7 @@ export default function FactorSelect({ value, factors, onChange, placeholder, ca
   const panelRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   useFloatingMenu(open, ref, panelRef);
-  const selected = factors.find((f) => f.id === value) ?? null;
+  const selected = options.find((option) => option.value === value) ?? null;
 
   useDismiss(
     open,
@@ -73,39 +89,46 @@ export default function FactorSelect({ value, factors, onChange, placeholder, ca
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return factors
-      .filter((f) => canSelect(f) || f.id === value)
-      .filter((f) => !q || f.name.toLowerCase().includes(q) || f.description.toLowerCase().includes(q))
-      .sort((a, b) => b.rarity - a.rarity || a.name.localeCompare(b.name, 'zh-CN'));
-  }, [factors, query, canSelect, value]);
+    return options
+      .filter((option) => option.selectable !== false || option.value === value)
+      .filter((option) => !q
+        || option.name.toLowerCase().includes(q)
+        || option.description.toLowerCase().includes(q)
+        || (option.keywords ?? '').toLowerCase().includes(q));
+  }, [options, query, value]);
 
   return (
     <div className="fx-select" ref={ref}>
-      <button type="button" className={`fx-tile ${open ? "is-open" : ""}`} onClick={() => { setOpen((v) => !v); setQuery(''); }} aria-label={title ?? "选择因子"}>
-        <FactorIcon factor={selected} />
+      <button type="button" className={`fx-tile ${open ? "is-open" : ""}`}
+        onClick={() => { setOpen((v) => !v); setQuery(''); }} aria-label={title ?? placeholder}>
+        {selected?.icon ?? emptyIcon ?? <span className="fx-icon is-empty">?</span>}
         <span className="fx-name">{selected?.name ?? placeholder}</span>
         <span className="fx-caret">▾</span>
       </button>
       {open && createPortal(
-        <div className="fx-pop floating-menu" ref={panelRef} role="dialog" aria-label={title ?? "选择因子"}>
-          <input className="fx-search" ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }} placeholder="搜索因子名称或效果" />
+        <div className="fx-pop floating-menu" ref={panelRef} role="dialog" aria-label={title ?? placeholder}>
+          <input className="fx-search" ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); }} placeholder={searchPlaceholder} />
           <div className="fx-options" ref={listRef}>
-            <button type="button" className="fx-option is-clear" onClick={() => { onChange(""); setOpen(false); }}>
-              <span className="fx-icon is-empty">—</span>
-              <span className="fx-option-text"><b>未选择</b><small>清空这一个因子槽</small></span>
-            </button>
-            {list.length === 0 && <p className="muted">没有可选因子</p>}
-            {list.map((f) => (
+            {clearOption && (
+              <button type="button" className="fx-option is-clear" onClick={() => { onChange(""); setOpen(false); setQuery(''); }}>
+                {clearOption.icon ?? <span className="fx-icon is-empty">—</span>}
+                <span className="fx-option-text"><b>{clearOption.label}</b><small>{clearOption.hint}</small></span>
+              </button>
+            )}
+            {list.length === 0 && <p className="muted">{emptyText}</p>}
+            {list.map((option) => (
               <button
-                key={f.id}
+                key={option.value}
                 type="button"
-                className={`fx-option ${f.id === value ? "is-selected" : ""}`}
-                onClick={() => { onChange(f.id); setOpen(false); }}
+                className={`fx-option ${option.value === value ? "is-selected" : ""}`}
+                disabled={option.selectable === false}
+                onClick={() => { onChange(option.value); setOpen(false); setQuery(''); }}
               >
-                <FactorIcon factor={f} />
+                {option.icon ?? <span className="fx-icon is-empty">?</span>}
                 <span className="fx-option-text">
-                  <b>{f.name}</b>
-                  <small>{f.description}</small>
+                  <b>{option.name}</b>
+                  <small>{option.description}</small>
                 </span>
               </button>
             ))}
@@ -114,4 +137,40 @@ export default function FactorSelect({ value, factors, onChange, placeholder, ca
       )}
     </div>
   );
+}
+
+interface Props {
+  value: string;
+  factors: FactorDef[];
+  onChange: (id: string) => void;
+  placeholder: string;
+  /** 排除其他槽位已用的同名同品质因子。 */
+  canSelect: (factor: FactorDef) => boolean;
+  title?: string;
+}
+
+/** 8 个因子槽共用的选择器：点击展开候选，候选直接带完整效果说明。 */
+export default function FactorSelect({ value, factors, onChange, placeholder, canSelect, title }: Props) {
+  const options = useMemo<DetailSelectOption[]>(() => factors
+    .slice()
+    .sort((a, b) => b.rarity - a.rarity || a.name.localeCompare(b.name, 'zh-CN'))
+    .map((factor) => ({
+      value: factor.id,
+      name: factor.name,
+      description: factor.description,
+      icon: <FactorIcon factor={factor} />,
+      selectable: canSelect(factor),
+    })), [factors, canSelect]);
+
+  return <DetailSelect
+    value={value}
+    options={options}
+    onChange={onChange}
+    placeholder={placeholder}
+    title={title ?? "选择因子"}
+    searchPlaceholder="搜索因子名称或效果"
+    emptyText="没有可选因子"
+    emptyIcon={<FactorIcon factor={null} />}
+    clearOption={{ label: "未选择", hint: "清空这一个因子槽", icon: <span className="fx-icon is-empty">—</span> }}
+  />;
 }

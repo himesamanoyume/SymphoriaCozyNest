@@ -403,13 +403,15 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
     return null;
   };
   const options = useMemo(() => {
-    const list = parsed.flatMap(skill => skill.damage.filter(component => !component.reference).map(component => ({
-      value: component.key,
-      label: component.castOnly ? `${skill.title} · ${component.name}` : `${skill.title} · ${component.name} ${component.ratio}%${component.hits > 1 ? ` ×${component.hits}` : ""}`,
-      icon: iconOf ? iconOf(skill.id) : heroSkills?.skills.find(s => s.id === skill.id)?.icon ?? null,
-      hint: `${typeName(component.type)} · ${component.element}`,
-      keywords: `${skill.title} ${component.name} ${component.category} ${component.element}`,
-    })));
+    const list = parsed.flatMap(skill => skill.damage
+      .filter(component => !component.reference && !(allowIdle && component.key === IDLE_COMPONENT_KEY))
+      .map(component => ({
+        value: component.key,
+        label: component.castOnly ? `${skill.title} · ${component.name}` : `${skill.title} · ${component.name} ${component.ratio}%${component.hits > 1 ? ` ×${component.hits}` : ""}`,
+        icon: iconOf ? iconOf(skill.id) : heroSkills?.skills.find(s => s.id === skill.id)?.icon ?? null,
+        hint: `${typeName(component.type)} · ${component.element}`,
+        keywords: `${skill.title} ${component.name} ${component.category} ${component.element}`,
+      })));
     if (!allowIdle) return list;
     return [{
       value: IDLE_COMPONENT_KEY,
