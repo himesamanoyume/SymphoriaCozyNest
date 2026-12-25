@@ -813,53 +813,22 @@ export default function Builds() {
   /** 只要当前这套配队供不上输出轴的印记需求，就把「印记供给」面板描红。 */
   const markShort = !!axisResult && axisResult.failures.length > 0;
 
-  async function importRotationTeam() {
-    const source = loadTeamConfig('rotation');
-    if (!source) {
-      toast("排轴模拟里还没有可导入的角色或奇波配置");
-      return;
-    }
-    const nextTeam: Member[] = source.map(member => {
-      const heroId = member.heroId && data?.heroes.some(h => h.id === member.heroId) ? member.heroId : "";
-      const pet = member.pet && petMap?.[member.pet] ? member.pet : null;
-      return {
-        heroId,
-        level: Number.isFinite(member.level) && member.level >= 1 ? member.level : 100,
-        grade: heroId ? member.grade ?? gradeFor(heroId) : 0,
-        equipment: Array.from({ length: 5 }, (_, i) => member.equipment?.[i] ?? null),
-        ...(member.soul ? { soul: member.soul } : {}),
-        pet,
-        ...(pet && member.petBuild ? { petBuild: member.petBuild } : {}),
-      };
-    });
-    if (!nextTeam.some(member => member.heroId || member.pet)) {
-      toast("排轴模拟里没有可导入的角色或奇波配置");
-      return;
-    }
+  async function importTeamToRotation() {
+    if (!team) return;
     const ok = await confirmAction({
-      title: "导入排轴模拟配置？",
-      message: "只把排轴模拟中的 3 名角色与 3 只奇波配置覆盖到毕业搭配的队伍卡片；不会导入输出轴、目标敌人或求解结果。",
+      title: "导入排轴模拟？",
+      message: "把当前毕业搭配的 3 名角色与 3 只奇波配置导入到排轴模拟并覆盖那边已保存的队伍；不会导入输出轴、目标敌人或求解结果。",
       confirmLabel: "导入",
     });
     if (!ok) return;
-    const mainChanged = nextTeam[active]?.heroId !== team?.[active]?.heroId;
-    invalidateSolve();
-    clearSolveState();
-    buildSolveStore.set(null);
-    setTeam(nextTeam);
-    setLockedTeammates([nextTeam[1]?.heroId || null, nextTeam[2]?.heroId || null]);
-    setLockedPets([nextTeam[0]?.pet ?? null, nextTeam[1]?.pet ?? null, nextTeam[2]?.pet ?? null]);
-    if (mainChanged) {
-      setAxis([]);
-      setAxisGroups([]);
-      setPetFacts(undefined);
-      setSupportFacts(undefined);
-      setFavorability(undefined);
-    }
-    toast("已导入排轴模拟的角色与奇波配置");
+    saveTeamConfig('rotation', team.map(member => ({
+      ...member,
+      equipment: [...member.equipment],
+    })));
+    toast("已把角色与奇波配置导入排轴模拟");
   }
 
-  const canImportRotation = !!loadTeamConfig('rotation')?.some(member => member.heroId || member.pet);
+  const canImportRotation = !!team?.some(member => member.heroId || member.pet);
 
   return (
     <>
@@ -890,7 +859,7 @@ export default function Builds() {
         canImportNotes={!!team?.some(m => m.heroId) && !!petBuildData && !!skillsMap && !!data}
         hasAxis={axisEntries.length > 0}
         solving={solving}
-        onImportRotation={importRotationTeam}
+        onImportRotation={importTeamToRotation}
         canImportRotation={canImportRotation}
       />
 
