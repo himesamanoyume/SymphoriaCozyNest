@@ -35,8 +35,8 @@ test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回�
   await expect(page.locator('.term-tip:not([hidden])')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // 把默认敌人血量调低，方便在少量循环内确认击杀。
-  await page.locator('.rotation-enemy-fields input').nth(1).fill('1000');
+  // 把默认敌人血量调低，方便手动添加的三段伤害直接确认击杀。
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('800');
   const addButtons = page.locator('.rotation-skill-card .skill-add-cell button');
   await addButtons.nth(0).click();
   await addButtons.nth(2).click();
@@ -219,7 +219,7 @@ test('排轴模拟无需先加伤害段即可自动搜索最短轴、填充锁�
   await expect(firstSolutionCard.locator('.solution-team')).toHaveText('西芙莉雅 · 米砂 · 莉莉');
   await expect(firstSolutionCard.locator('.solution-pets').first()).toHaveText('炎灼角羊 / 炎晶甲 / 焰灵偶');
   await expect(firstSolutionCard.locator('b')).toContainText('伤害');
-  await expect(firstSolutionCard.locator('.rotation-solution-stats')).toContainText(/循环 \d+ 轮 · 剩余生命/);
+  await expect(firstSolutionCard.locator('.rotation-solution-stats')).toContainText(/共 \d+ 段 · 剩余生命/);
   await expect(firstSolutionCard).not.toContainText(' → ');
   await expect(page.locator('.rotation-solution-card.on')).toHaveCount(1);
   await expect(page.locator('.axis-seg').first()).toBeVisible();

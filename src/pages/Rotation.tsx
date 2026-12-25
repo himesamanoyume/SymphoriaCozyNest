@@ -147,7 +147,10 @@ type ActionMeta = {
   heroLevel: number;
   selfMods: RotationActorBuild["selfMods"];
   durationMs: number;
+  chainMs: number;
   cooldownMs: number;
+  energyCost: number;
+  energyPool: "hero" | "pet";
 };
 
 function constructPetParsed(
@@ -176,11 +179,13 @@ function constructPetParsed(
   const timed = rotationData?.skills[petSkill.id];
   const durationMs = Math.max(200, (timed?.seconds ?? 1) * 1000);
   const cooldownMs = Math.max(0, (petSkill.cooldown ?? 0) * 1000);
+  const energyCost = rotationData?.petEnergy?.[String(petSkill.id)]?.cost ?? 0;
   for (const component of constructed) {
     meta.set(component.key, {
       actor: actorIndex, ownerName: `${pet.name}（奇波特技）`, source: "pet", skillId: petSkill.id,
       skillTitle: skill.title, panel: outputPanel.totals, heroLevel: member.level,
-      selfMods: {}, durationMs, cooldownMs,
+      selfMods: {}, durationMs, chainMs: durationMs, cooldownMs,
+      energyCost, energyPool: "pet",
     });
   }
   return { parsed: [skill], meta };
@@ -208,10 +213,17 @@ function buildActorViews(
     const mainElements = [...elementsFromTags(skillsMap[member.heroId]?.tags)];
     const stats = computeStats(data, hero, { ...member, favorability: 1 }, [], soulData,
       heroDamageElements(skillsMap[member.heroId]), { eventAxis: true });
+    const petSpecial = member.pet ? petMap[member.pet]?.skills.find(item => String(item.category) === "特技") : undefined;
+    const petEnergy = petSpecial ? rotationData.petEnergy?.[String(petSpecial.id)] : undefined;
+    const build: RotationActorBuild = {
+      index, name: skillsMap[member.heroId]?.name ?? hero.name, level: member.level,
+      panel: stats.totals, selfMods: stats.selfMods,
+      energyMax: 100, energyInitial: 0,
+      ...(petEnergy ? { petEnergyMax: petEnergy.max, petEnergyInitial: petEnergy.initial } : {}),
+    };
     return {
       index, member, hero, name: skillsMap[member.heroId]?.name ?? hero.name, parsed: allParsed, stats,
-      build: { index, name: skillsMap[member.heroId]?.name ?? hero.name, level: member.level, panel: stats.totals, selfMods: stats.selfMods },
-      mainElements,
+      build, mainElements,
     };
   }).filter((actor): actor is ActorView => !!actor);
 }
@@ -226,19 +238,25 @@ function buildActionMeta(
       const heroSkill = skillsMap[actor.member.heroId]?.skills.find(item => item.id === skill.id);
       const rec = heroSkill ? selectedSkillLevel(heroSkill, skillSelections[actor.member.heroId]) : undefined;
       const isPet = skill.damage.some(component => component.key.startsWith("pet:"));
-      const timing = rotationData.skills[skill.id];
-      const durationMs = Math.max(isPet ? 200 : 150, (timing?.seconds ?? 0.8) * 1000);
-      const cooldownMs = isPet ? 0 : Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000);
+      const energyCost = isPet ? 0 : Math.max(0, rec?.energyCost ?? 0);
       for (const component of skill.damage) {
         if (component.reference || component.inactiveVariant) continue;
         if (isPet) {
           const petMeta = constructPetParsed(actor.index, actor.member, petMap, petBuildData, rotationData).meta.get(component.key);
           if (petMeta) { map.set(component.key, petMeta); continue; }
         }
+        const nativeTiming = component.nativeSkillId ? rotationData.skills[component.nativeSkillId] : undefined;
+        const timing = nativeTiming ?? rotationData.skills[skill.id];
+        const durationMs = Math.max(isPet ? 200 : 150, (timing?.seconds ?? 0.8) * 1000);
+        const chainKey = component.nativeSkillId && component.nativeElementId !== undefined
+          ? `${component.nativeSkillId}:${component.nativeElementId}` : "";
+        const rawChain = chainKey ? rotationData.chains?.[chainKey] : undefined;
+        const chainMs = rawChain === undefined ? durationMs : Math.max(0, Math.min(durationMs, rawChain));
+        const cooldownMs = isPet ? 0 : Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000);
         map.set(component.key, {
           actor: actor.index, ownerName: actor.name, source: "hero", skillId: skill.id, skillTitle: skill.title,
           panel: actor.stats.totals, heroLevel: actor.member.level, selfMods: actor.stats.selfMods,
-          durationMs, cooldownMs,
+          durationMs, chainMs, cooldownMs, energyCost, energyPool: "hero",
         });
       }
     }
@@ -275,7 +293,8 @@ function buildAutoActions(actorViews: ActorView[], actionMeta: Map<string, Actio
         skillTitle: meta.skillTitle, panel: meta.panel, heroLevel: meta.heroLevel,
         consume: { ...(component.requiredMarks ?? {}) },
         produce: suggestedProduction(skill, component, []),
-        delayMs: 0, targets: 1, durationMs: meta.durationMs, cooldownMs: meta.cooldownMs,
+        delayMs: 0, targets: 1, durationMs: meta.durationMs, chainMs: meta.chainMs, cooldownMs: meta.cooldownMs,
+        energyCost: meta.energyCost, energyPool: meta.energyPool,
         skillId: meta.skillId, source: meta.source, selfMods: meta.selfMods,
       });
     }
@@ -291,7 +310,8 @@ function rotationSolveKeyFor(
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.source,
-      action.panel, action.selfMods, action.heroLevel, action.durationMs, action.cooldownMs,
+      action.panel, action.selfMods, action.heroLevel, action.durationMs, action.chainMs, action.cooldownMs,
+      action.energyCost, action.energyPool,
       action.consume, action.produce,
     ]),
     waves,
@@ -520,7 +540,7 @@ function SkillColumns({ actors, onAdd, iconOf }: {
   onAdd: (actor: number, skill: ParsedSkill, component: DamageComponent) => void;
   iconOf: (skillId: string) => string | null | undefined;
 }) {
-  return <Panel className="build-skills rotation-skill-panel" title="技能段伤害" extra={<span className="muted" style={{ fontWeight: 400, fontSize: 10 }}>· 点击「加入轴」追加到循环输出轴</span>}>
+  return <Panel className="build-skills rotation-skill-panel" title="技能段伤害" extra={<span className="muted" style={{ fontWeight: 400, fontSize: 10 }}>· 点击「加入轴」追加到输出轴</span>}>
     <div className="team-row rotation-skill-columns" aria-label="三名角色技能段">
       {[0, 1, 2].map(index => {
         const actor = actors[index];
@@ -544,7 +564,9 @@ function RowDetail({ row }: { row: RotationRow | undefined }) {
   return <div className="rotation-row-detail">
     <div className="rotation-detail-meta">
       <span>时刻 <b>{fmtTime(row.timeMs)}</b></span>
-      <span>第 {row.cycle + 1} 轮</span>
+      <span>开始 {fmtTime(row.startMs)} · {row.chainMs + 1 < row.durationMs
+        ? `衔接 ${fmtTime(row.chainMs)}（动作完整 ${fmtTime(row.durationMs)}）`
+        : `动作 ${fmtTime(row.durationMs)}`}</span>
       <span>{row.actorName} · {row.skillTitle} · {row.componentName}</span>
       {row.skipped && <span className="t-gap">{row.skipped}</span>}
     </div>
@@ -572,6 +594,13 @@ function RowDetail({ row }: { row: RotationRow | undefined }) {
     <div className="rotation-marks-snapshot">
       <span className="muted">持有印记</span>
       {Object.entries(row.marks).length === 0 ? <span className="muted">无</span> : Object.entries(row.marks).map(([element, count]) => <span key={element} className="mark-chip">{element} <b>×{count}</b></span>)}
+    </div>
+    <div className="rotation-marks-snapshot">
+      <span className="muted">能量</span>
+      {Object.entries(row.energy ?? {}).map(([slot, energy]) => <span key={slot} className="mark-chip">
+        {Number(slot) === 0 ? "主控" : `队友 ${slot}`} 星决 <b>{energy.hero}/{energy.heroMax}</b>
+        {energy.petMax > 0 && <> · 奇波 <b>{energy.pet}/{energy.petMax}</b></>}
+      </span>)}
     </div>
   </div>;
 }
@@ -720,7 +749,8 @@ export default function Rotation() {
     const map = buildActionMeta(actorViews, rotationData, skillsMap, skillSelections, petMap ?? {}, petBuildData);
     map.set(IDLE_COMPONENT_KEY, {
       actor: -1, ownerName: "空闲", source: "idle", skillId: IDLE_SKILL_ID, skillTitle: IDLE_SKILL.title,
-      panel: {}, heroLevel: 100, selfMods: {}, durationMs: 0, cooldownMs: 0,
+      panel: {}, heroLevel: 100, selfMods: {}, durationMs: 0, chainMs: 0, cooldownMs: 0,
+      energyCost: 0, energyPool: "hero",
     });
     return map;
   }, [actorViews, rotationData, skillsMap, skillSelections, petMap, petBuildData]);
@@ -736,7 +766,8 @@ export default function Rotation() {
         id: segment.id, actor: meta.actor, componentKey: segment.componentKey, component: found.component,
         skillTitle: meta.skillTitle, panel: meta.panel, heroLevel: meta.heroLevel,
         consume: segment.consume, produce: segment.produce, delayMs: segment.delayMs ?? 0,
-        targets: segment.hits ?? 1, durationMs: meta.durationMs, cooldownMs: meta.cooldownMs,
+        targets: segment.hits ?? 1, durationMs: meta.durationMs, chainMs: meta.chainMs, cooldownMs: meta.cooldownMs,
+        energyCost: meta.energyCost, energyPool: meta.energyPool,
         skillId: meta.skillId, source: meta.source, selfMods: meta.selfMods,
       }];
     });
@@ -953,7 +984,7 @@ export default function Rotation() {
       const output = await solveRotation({
         segments: [], auto: true, actions,
         actors: preparedViews.map(actor => actor.build), waves, effects, data: rotationData,
-        beamWidth: 40, maxActions: 10, maxResults: 50, maxMs: ROTATION_TIME_LIMIT_MS, signal: controller.signal,
+        beamWidth: 24, maxActions: 120, maxResults: 50, maxMs: ROTATION_TIME_LIMIT_MS, signal: controller.signal,
         onProgress: message => { if (version === solveVersion.current) setSolveMsg(message); },
       });
       if (version !== solveVersion.current) return;
@@ -1040,8 +1071,8 @@ export default function Rotation() {
 
   return <div className="rotation-page">
     <p className="lede">
-      排轴模拟聚焦当前三人队伍与奇波，按敌人波次和自定义环境效果循环推算输出轴，直到全部敌人被击杀或到达深渊 10 分钟时限。
-      动作总时长取客户端配置的帧数与帧率，行前间隔可逐段填写；左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
+      排轴模拟聚焦当前三人队伍与奇波，从 t=0 连续生成伤害段并立即在可衔接时点接入下一段，直到全部敌人被击杀或到达深渊 10 分钟时限。
+      已纳入角色技能冷却、星决能量、奇波特技冷却与能量；破架势按架势上限与 weakBreak/10000 比例逐击结算。左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
     </p>
     <TeamToolbar
       onClear={() => {
@@ -1080,7 +1111,7 @@ export default function Rotation() {
             <EffectEditor effects={effects} onChange={changeEffects} data={rotationData} />
           </div>
         </Panel>
-        <Panel title="输出轴 · 循环排轴" className="build-axis">
+        <Panel title="输出轴" className="build-axis">
           <AxisPanel
             segments={axis}
             groups={axisGroups}
@@ -1102,12 +1133,12 @@ export default function Rotation() {
             </div>}
           />
           <div className="muted" style={{ marginTop: 6 }}>
-            {!segments.length && axis.length === 0 ? "选好主控、可选队友与奇波以及目标敌人后，直接点击「搜索最短击杀轴」即可自动生成输出轴；下方仍可手动添加动作或空闲段微调。"
+            {!segments.length && axis.length === 0 ? "选好主控、可选队友与奇波以及目标敌人后，直接点击「搜索最短击杀轴」即可自动连续生成到击杀的输出轴；下方仍可手动添加动作或空闲段微调。"
               : unresolved > 0 ? `有 ${unresolved} 行无法匹配当前队伍技能，暂不参与排轴计算。`
-                : "当前轴会循环执行；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作重新搜索并填入最短击杀轴。"}
+                : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            动作时间来自 4.1.0 导出配置；破架势由架势上限与逐击削韧自动判定，狂暴阶段按解包血条权重与固定特性自动判定；未纳入复杂冷却充能以外的特殊资源机制。
+            动作完整时长与可衔接时点来自 4.1.0 导出配置和动作命中窗口；下一条在可衔接点立即开始。破架势按架势上限与 weakBreak/10000 比例逐击结算；已纳入角色技能冷却、星决能量、奇波特技冷却与能量，复杂特殊回能规则未全部覆盖。
           </div>
         </Panel>
       </section>
@@ -1137,7 +1168,7 @@ export default function Rotation() {
               <b>{solution.killed ? fmtTime(solution.killTimeMs) : "未击杀"} · {fmtNum(solution.totalDamage)} 伤害</b>
               <span className="solution-team">{solutionTeamNames}</span>
               <span className="solution-pets">{solutionPetNames}</span>
-              <span className="solution-pets rotation-solution-stats">循环 {solution.cycles} 轮 · 剩余生命 {fmtNum(solution.remainingHp)}</span>
+              <span className="solution-pets rotation-solution-stats">共 {solution.segments.length} 段 · 剩余生命 {fmtNum(solution.remainingHp)}</span>
             </button>)}
           </div>}
         </section>
@@ -1177,7 +1208,7 @@ export default function Rotation() {
                 <div className="rotation-detail-summary">
                   <span>总伤 <b>{fmtNum(simulation.totalDamage)}</b></span>
                   <span>用时 <b>{fmtTime(simulation.killTimeMs)}</b></span>
-                  <span>循环 <b>{simulation.cycles}</b> 轮</span>
+                  <span>共 <b>{simulation.rows.length}</b> 段</span>
                   {simulation.killed ? <span className="combat-label ok">已击杀全部敌人</span> : <span className="combat-label warn">未击杀{simulation.invalidReason ? `：${simulation.invalidReason}` : ""}</span>}
                 </div>
                 <AxisShareSummary entries={shareData.entries} rows={shareData.rows} groups={axisGroups} />
@@ -1192,7 +1223,7 @@ export default function Rotation() {
                     <span className={`axis-result-element ${tone ? `skill-text-${tone}` : "muted"}`}>{row.element}</span>
                     <span className="axis-result-damage">{row.skipped ? "未触发" : fmtNum(row.damage)}</span>
                     <span className="axis-result-marks">
-                      <span className="muted">第 {row.cycle + 1} 轮 · {fmtTime(row.endMs)}</span>
+                      <span className="muted">{fmtTime(row.startMs)} → {fmtTime(row.endMs)}{row.chainMs + 1 < row.durationMs ? ` · 衔接点（动作 ${fmtTime(row.durationMs)}）` : ""}</span>
                       {row.skipped ? (
                         <Term tip="" content={<span className="dmg-steps">
                           <b className="dmg-steps-note">{row.skipped} · 本段期望伤害 0</b>

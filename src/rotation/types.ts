@@ -30,6 +30,12 @@ export interface RotationData {
   source: { exportVersion: string; gameVersion?: string; sha256: string; timingRows: number };
   skills: Record<string, RotationTiming>;
   weakBreak: Record<string, number>;
+  /** `原生技能:元素` → 动作开始后到可衔接下一段的毫秒数（要素窗口末次命中帧）。缺省用完整动作时长。 */
+  chains?: Record<string, number>;
+  /** 元素配置的 SP 回复：[角色 SP/10000, 奇波 SP/10000, 间隔毫秒]。 */
+  recovery?: Record<string, [number, number, number]>;
+  /** 奇波特技能量：key 为特技 skillId。 */
+  petEnergy?: Record<string, { max: number; initial: number; cost: number }>;
   abyssBuffs: { id: string; name: string; text: string; effect?: RotationPresetEffect }[];
   buffGroups: { id: string; buffs: string[] }[];
   /** 敌人 ID → 解包多血条与狂暴阶段配置 */
@@ -107,6 +113,12 @@ export interface RotationActorBuild {
   panel: Record<string, number>;
   /** actor = 角色本体技能；pet = 奇波特技 */
   selfMods: TeamMods;
+  /** 角色星决能量上限/开场值（默认 100 / 0）。 */
+  energyMax?: number;
+  energyInitial?: number;
+  /** 携带奇波的技能力量上限/开场值；没有奇波特技时不填。 */
+  petEnergyMax?: number;
+  petEnergyInitial?: number;
 }
 
 export interface RotationSegment {
@@ -121,12 +133,19 @@ export interface RotationSegment {
   heroLevel: number;
   consume: Record<string, number>;
   produce: Record<string, number>;
-  /** 行前间隔（毫秒） */
+  /** 行前间隔（毫秒）：这一段开始前额外等待的时间 */
   delayMs: number;
   /** 这一段同时命中几名敌人 */
   targets: number;
+  /** 动作完整时长（毫秒），用于展示与衔接不足时兜底 */
   durationMs: number;
+  /** 允许衔接下一动作的时间点（毫秒，从动作开始算）；缺省等于 durationMs */
+  chainMs?: number;
   cooldownMs: number;
+  /** 施放消耗的能量点数（星决能量或奇波特技能量）；0 表示不消耗 */
+  energyCost?: number;
+  /** 使用哪一份能量；缺省按 source 判断（pet → 奇波，其余 → 角色星决） */
+  energyPool?: 'hero' | 'pet';
   skillId: string;
   source: 'hero' | 'pet' | 'idle';
   selfMods?: TeamMods;
@@ -172,9 +191,15 @@ export interface RotationRowCalculation {
   result: DamageResult;
 }
 
+export interface RotationEnergySnapshot {
+  hero: number;
+  heroMax: number;
+  pet: number;
+  petMax: number;
+}
+
 export interface RotationRow {
   index: number;
-  cycle: number;
   segmentId: string;
   actor: number;
   actorName: string;
@@ -187,7 +212,10 @@ export interface RotationRow {
   startMs: number;
   endMs: number;
   timeMs: number;
+  /** 动作完整时长 */
   durationMs: number;
+  /** 本段实际用来到达可衔接点的时长；小于 durationMs 表示提前接下一段 */
+  chainMs: number;
   delayMs: number;
   targetCount: number;
   damage: number;
@@ -195,6 +223,8 @@ export interface RotationRow {
   enemies: RotationEnemySnapshot[];
   buffs: RotationBuffSnapshot[];
   marks: Record<string, number>;
+  /** 本段结算后的角色星决能量与奇波能量；key 为角色槽位。 */
+  energy: Record<number, RotationEnergySnapshot>;
   /** 每个受击目标的完整伤害计算过程，供查看计算过程使用。 */
   calculations?: RotationRowCalculation[];
 }
@@ -203,7 +233,6 @@ export interface RotationSimulation {
   rows: RotationRow[];
   totalDamage: number;
   killTimeMs: number;
-  cycles: number;
   actions: number;
   killed: boolean;
   valid: boolean;
@@ -220,8 +249,6 @@ export interface RotationSimulateInput {
   data: RotationData;
   /** 模拟时限（毫秒），默认 10 分钟。 */
   maxMs?: number;
-  /** 仅用于测试或调用方显式限制轮数；默认按 maxMs 时限持续循环。 */
-  maxCycles?: number;
   collectRows?: boolean;
   strict?: boolean;
   /** 固定供参考的当前时间状态，不用于搜索 */
@@ -233,10 +260,10 @@ export interface RotationSolution {
   order: string[];
   killTimeMs: number;
   totalDamage: number;
-  cycles: number;
   killed: boolean;
   totalMs: number;
   remainingHp: number;
+  /** 完整连续输出轴（从 t=0 生成到击杀或搜索上限），不是循环模板。 */
   segments: RotationSegment[];
 }
 
@@ -246,7 +273,7 @@ export interface RotationSolveInput {
   /** 自动模式：从当前三人队伍与奇波可用动作里自行选择动作，不依赖用户先添加输出轴。 */
   auto?: boolean;
   actions?: RotationSegment[];
-  /** 自动搜索一个循环最多包含多少个动作段。 */
+  /** 自动搜索最多连续生成多少个动作段（含重复施放）。 */
   maxActions?: number;
   actors: RotationActorBuild[];
   waves: RotationWave[];
@@ -254,8 +281,6 @@ export interface RotationSolveInput {
   data: RotationData;
   /** 完整结算时限（毫秒），默认 10 分钟。 */
   maxMs?: number;
-  /** 仅用于测试或调用方显式限制轮数；默认不设固定轮数上限。 */
-  maxCycles?: number;
   beamWidth?: number;
   maxResults?: number;
   onProgress?: (message: string) => void;

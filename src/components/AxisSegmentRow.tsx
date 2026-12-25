@@ -87,7 +87,7 @@ export default function AxisSegmentRow({
       <button type="button" className="axis-tab-close" aria-label="删除伤害段" onClick={handlers.onClose}>×</button>
       <div className="axis-seg-marks">
         {timed && <label className="axis-seg-time">
-          <Hint text="这一段开始前额外等待的时间（秒）。动作本身耗时按技能配置另计">
+          <Hint text="行前等待：这一段开始前额外等待的时间（秒），不是动作时长。动作会按技能时长与可衔接点结算，到衔接点立即开始下一段">
             行前
           </Hint>
           <input

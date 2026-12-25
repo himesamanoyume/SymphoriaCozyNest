@@ -1,7 +1,7 @@
 // 从数据导出模组 4.1.0 的 state 目录生成排轴模拟使用的紧凑静态数据。
 // 用法：node scripts/client/build-rotation-data.mjs <导出目录> [输出文件]
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pagesFor } from './pick-version.mjs';
 
@@ -13,6 +13,12 @@ const files = readdirSync(dir);
 const rows = stem => pagesFor(files, version, stem).flatMap(file =>
   readFileSync(join(dir, file), 'utf8').replace(/\r/g, '').trimEnd().split('\n').slice(1).map(line => line.split('\t')));
 const hash = value => createHash('sha256').update(value).digest('hex');
+
+// skillsubLogic 等表以 rowId + 多段 get_xxx=值 的单元格存储。
+const fields = row => Object.fromEntries(row.slice(1).filter(cell => cell.includes('=')).map(cell => {
+  const at = cell.indexOf('=');
+  return [cell.slice(0, at), cell.slice(at + 1)];
+}));
 
 const timings = {};
 let timingOk = 0;
@@ -29,16 +35,61 @@ for (const [id, state, , , , , fpsText, frameText, , , , limited] of rows('skill
 
 const formulas = JSON.parse(readFileSync('public/data/hero-formulas.json', 'utf8'));
 const weakBreak = {};
+const recovery = {};
 for (const [elementId, row] of Object.entries(formulas.elements)) {
   if (!row.unresolved && Number.isFinite(row.weakBreak) && row.weakBreak > 0) weakBreak[elementId] = row.weakBreak;
+  // 装备/技能元素配置的 SP 回复：角色 SP/10000、奇波 SP/10000、间隔毫秒。
+  if (!row.unresolved && Array.isArray(row.recovery) && row.recovery.some(value => value > 0)) {
+    recovery[elementId] = row.recovery;
+  }
+}
+
+// 可衔接时间：取 Wiki 动作窗口里该元素最后一次命中帧（60 帧口径）换算为毫秒。
+// 没有窗口数据的动作退回完整动作时长，由页面/ActionMeta 处理；不把裁剪帧数当作取消帧。
+const chains = {};
+if (existsSync('data-wiki/hero-damage.json')) {
+  const wiki = JSON.parse(readFileSync('data-wiki/hero-damage.json', 'utf8'));
+  for (const hero of Object.values(wiki.heroes ?? {})) {
+    for (const skill of Object.values(hero.skills ?? {})) {
+      for (const level of Object.values(skill.levels ?? {})) {
+        for (const group of level.groups ?? []) {
+          if (!group.s || !group.el || !Array.isArray(group.w) || !group.w.length) continue;
+          let last = 0;
+          for (const window of group.w) {
+            const hit = window[2] == null
+              ? Number(window[0]) + Math.max(0, (Number(window[1]) || 1) - 1)
+              : Number(window[2]);
+            if (Number.isFinite(hit)) last = Math.max(last, hit);
+          }
+          if (last <= 0) continue;
+          const fps = timings[group.s]?.fps ?? 60;
+          const key = `${group.s}:${group.el}`;
+          chains[key] = Math.max(chains[key] ?? 0, Math.round(last / fps * 1000));
+        }
+      }
+    }
+  }
+}
+
+// 奇波特技能量：来自 skillsubLogic 的 get_kiBoSpMax / get_kiBoInitialSp / get_spCost。
+// spCost 按上限百分比换算（多数为 100，即充满一次）；回复来自元素配置 get_petRecoverSP。
+const petEnergy = {};
+const petSkills = JSON.parse(readFileSync('public/data/pet-skills.json', 'utf8'));
+const petSpecialIds = new Set(Object.values(petSkills).flatMap(pet =>
+  (pet.skills ?? []).filter(skill => String(skill.category) === '特技').map(skill => String(skill.id))));
+for (const row of rows('skillsubLogic')) {
+  const f = fields(row), id = f.get_skillId;
+  if (!id || !petSpecialIds.has(id)) continue;
+  const max = Number(f.get_kiBoSpMax) || 0;
+  const initial = Number(f.get_kiBoInitialSp) || 0;
+  const rawCost = Number(f.get_spCost) || 0;
+  if (!max && !rawCost) continue;
+  const cost = max > 0 && rawCost > 0 ? Math.min(max, Math.round(max * rawCost) / 100) : rawCost;
+  petEnergy[id] = { max, initial, cost };
 }
 
 // 深渊增益先按静态正文直观归类；只有能以本站现有乘区明确表达的才给出建议字段，
 // 其余保留原文供查看，不伪造精确效果。数值单位：百分比字段为百分点，防御降低同。
-const fields = row => Object.fromEntries(row.slice(1).filter(cell => cell.includes('=')).map(cell => {
-  const at = cell.indexOf('=');
-  return [cell.slice(0, at), cell.slice(at + 1)];
-}));
 const abyssBuffs = rows('abbysBuff').map(row => {
   const f = fields(row), id = row[0], name = f.get_name ?? id;
   const desc = f.get_simpleDesc1 || f.get_simpleDesc2 || '';
@@ -116,12 +167,16 @@ const data = {
   },
   skills: timings,
   weakBreak,
+  chains,
+  recovery,
+  petEnergy,
   abyssBuffs,
   buffGroups,
   enemyPhases,
 };
 writeFileSync(outFile, JSON.stringify(data) + '\n', 'utf8');
 console.log(JSON.stringify({ outFile, timings: timingOk, weakBreak: Object.keys(weakBreak).length,
+  chains: Object.keys(chains).length, recovery: Object.keys(recovery).length, petEnergy: Object.keys(petEnergy).length,
   abyssBuffs: abyssBuffs.length, mappedBuffs: abyssBuffs.filter(b => b.effect).length,
   buffGroups: buffGroups.length, enemyPhases: Object.keys(enemyPhases).length,
   multiBarEnemies: Object.values(enemyPhases).filter(item => item.hpBars.length > 1).length,

@@ -11,7 +11,10 @@ const component = (key: string, ratio = 100, hits = 1, extra: Partial<DamageComp
 
 const data: RotationData = {
   schema: 1, source: { exportVersion: '4.1.0', sha256: 'test', timingRows: 1 },
-  skills: {}, weakBreak: { 99: 100 }, abyssBuffs: [], buffGroups: [],
+  skills: {}, weakBreak: { 99: 5000 }, abyssBuffs: [], buffGroups: [],
+  chains: {},
+  recovery: { 99: [1000000, 100000, 9999] },
+  petEnergy: { petSkill: { max: 10, initial: 0, cost: 5 } },
   enemyPhases: {
     triple: {
       hpBars: [3, 3, 4],
@@ -33,6 +36,8 @@ const actors: RotationActorBuild[] = [{
   index: 0, name: '主控', level: 100,
   panel: { '1': 1000, '7': 0, '8': 10000, '21': 0, '29': 0, '107': 0, '229': 0 },
   selfMods: {},
+  energyMax: 100, energyInitial: 0,
+  petEnergyMax: 10, petEnergyInitial: 0,
 }];
 
 const enemy = (id: string, hp: number, extra: Partial<RotationWave['enemies'][number]> = {}) => ({
@@ -48,22 +53,112 @@ const segment = (id: string, overrides: Partial<RotationSegment> = {}): Rotation
 });
 
 describe('排轴模拟', () => {
-  it('按动作时长循环到击杀，并记录逐段快照', () => {
+  it('按动作时长从 t=0 连续执行到击杀，并记录逐段快照', () => {
     const result = simulateRotation({
-      segments: [segment('a')], actors, effects: [], data,
+      segments: [segment('a'), segment('a'), segment('a')], actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2500)] }],
     });
     expect(result.killed).toBe(true);
     expect(result.killTimeMs).toBe(3000);
     expect(result.totalDamage).toBe(2500);
-    expect(result.cycles).toBe(3);
     expect(result.rows).toHaveLength(3);
+    expect(result.rows.map(row => row.index)).toEqual([0, 1, 2]);
     expect(result.rows[2].enemies[0].hp).toBe(0);
+    expect('cycles' in result).toBe(false);
+  });
+
+  it('架势按目标上限的百分比扣除：weakBreak 1666 = 16.66%，不再当作 1666 点', () => {
+    const result = simulateRotation({
+      segments: [segment('a', {
+        component: component('a', 100, 2, { nativeElementId: 99 }),
+        durationMs: 1000,
+      })],
+      actors, effects: [], data: { ...data, weakBreak: { 99: 1666 } },
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [
+        enemy('e', 100000, { toughnessMax: 2750, toughness: 2750, canBreak: true }),
+      ] }],
+    });
+    expect(result.rows[0].enemies[0].toughness).toBe(Math.round(2750 - 2750 * 0.1666 * 2));
+    expect(result.rows[0].enemies[0].broken).toBe(false);
+  });
+
+  it('动作在可衔接点立即结束并接下一段，不等完整动作时长', () => {
+    const result = simulateRotation({
+      segments: [
+        segment('a', { durationMs: 4000, chainMs: 2000 }),
+        segment('b', { durationMs: 1000, chainMs: 500 }),
+      ],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 100000)] }],
+    });
+    expect(result.rows.map(row => row.startMs)).toEqual([0, 2000]);
+    expect(result.rows.map(row => row.endMs)).toEqual([2000, 2500]);
+    expect(result.rows.map(row => row.chainMs)).toEqual([2000, 500]);
+    expect(result.rows.map(row => row.durationMs)).toEqual([4000, 1000]);
+  });
+
+  it('角色技能冷却会延后同技能下一段，不同技能不受影响', () => {
+    const result = simulateRotation({
+      segments: [
+        segment('a', { cooldownMs: 5000, skillId: 's1' }),
+        segment('a', { cooldownMs: 5000, skillId: 's1' }),
+        segment('b', { skillId: 's2', durationMs: 500 }),
+      ],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 100000)] }],
+    });
+    expect(result.rows.map(row => row.startMs)).toEqual([0, 5000, 6000]);
+  });
+
+  it('星决能量不足会跳过并记录原因；命中回能后可以施放', () => {
+    const ult = segment('ult', {
+      component: component('ult', 200), energyCost: 100, energyPool: 'hero', skillId: 'ult',
+    });
+    const skipped = simulateRotation({
+      segments: [ult], actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000)] }],
+    });
+    expect(skipped.rows[0].skipped).toContain('星决能量不足');
+    expect(skipped.rows[0].energy[0].hero).toBe(0);
+    const strict = simulateRotation({
+      segments: [ult], actors, effects: [], data, strict: true,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000)] }],
+    });
+    expect(strict.valid).toBe(false);
+    expect(strict.invalidReason).toContain('星决能量不足');
+
+    const charge = segment('charge', { component: component('charge', 10, 1, { nativeElementId: 99 }), skillId: 'charge' });
+    const cast = simulateRotation({
+      segments: [charge, ult], actors, effects: [], data, strict: true,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 10000)] }],
+    });
+    expect(cast.invalidReason ?? '').not.toContain('能量');
+    expect(cast.rows).toHaveLength(2);
+    expect(cast.rows[0].energy[0].hero).toBe(100);
+    expect(cast.rows[1].energy[0].hero).toBe(0);
+    expect(cast.rows[1].damage).toBe(2000);
+  });
+
+  it('奇波特技同时受冷却与奇波能量约束，命中后按 petRecoverSP 充能', () => {
+    const pet = segment('pet', {
+      source: 'pet', skillId: 'petSkill', component: component('pet', 200),
+      energyCost: 5, energyPool: 'pet', cooldownMs: 18000,
+    });
+    const charge = segment('charge', { component: component('charge', 10, 1, { nativeElementId: 99 }), skillId: 'charge' });
+    const result = simulateRotation({
+      segments: [charge, pet, charge, pet], actors, effects: [], data, strict: true,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 100000)] }],
+    });
+    expect(result.rows.map(row => row.startMs)).toEqual([0, 1000, 2000, 19000]);
+    expect(result.rows[0].energy[0].pet).toBe(10);
+    expect(result.rows[1].energy[0].pet).toBe(5);
+    expect(result.rows[2].energy[0].pet).toBe(10);
+    expect(result.rows[3].energy[0].pet).toBe(5);
   });
 
   it('多波次之间加入波次间隔', () => {
     const result = simulateRotation({
-      segments: [segment('a')], actors, effects: [], data,
+      segments: [segment('a'), segment('a')], actors, effects: [], data,
       waves: [
         { id: 'w1', name: '第一波', gapMs: 500, enemies: [enemy('e1', 1000)] },
         { id: 'w2', name: '第二波', gapMs: 0, enemies: [enemy('e2', 1000)] },
@@ -77,7 +172,8 @@ describe('排轴模拟', () => {
 
   it('逐击消耗架势条，破韧后记录剩余时间；可自定义 buff 按时到期', () => {
     const result = simulateRotation({
-      segments: [segment('a', { component: component('a', 100, 1, { nativeElementId: 99 }) })],
+      segments: [segment('a', { component: component('a', 100, 1, { nativeElementId: 99 }) }),
+        segment('a', { component: component('a', 100, 1, { nativeElementId: 99 }) })],
       actors, effects: [{
         id: 'buff', name: '增伤', scope: 'team', kind: 'damage', value: 100, durationMs: 1500, stacks: 1,
       }], data,
@@ -90,7 +186,7 @@ describe('排轴模拟', () => {
     expect(result.rows[0].buffs[0].remainingMs).toBe(500);
     expect(result.rows[1].damage).toBe(1000);
     expect(result.rows[1].buffs).toHaveLength(0);
-    expect(result.rows[0].enemies[0].toughness).toBe(50);
+    expect(result.rows[0].enemies[0].toughness).toBe(75);
     expect(result.rows[1].enemies[0].toughness).toBe(0);
     expect(result.rows[1].enemies[0].broken).toBe(true);
     expect(result.rows[1].enemies[0].brokenRemainingMs).toBe(1500);
@@ -100,7 +196,6 @@ describe('排轴模拟', () => {
     const manual = simulateRotation({
       segments: [segment('a', { consume: { 风: 1 } })], actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000)] }],
-      maxCycles: 1,
     });
     expect(manual.rows[0].skipped).toContain('缺少风印记');
     expect(manual.totalDamage).toBe(0);
@@ -113,7 +208,7 @@ describe('排轴模拟', () => {
     expect(strict.invalidReason).toContain('缺少风印记');
   });
 
-  it('自动搜索从候选动作池生成最短击杀轴，无需用户先添加输出轴', async () => {
+  it('自动搜索从候选动作池连续生成最短击杀轴，无需用户先添加输出轴', async () => {
     const result = await solveRotation({
       segments: [], auto: true,
       actions: [
@@ -129,20 +224,64 @@ describe('排轴模拟', () => {
     expect(result.solutions[0].killTimeMs).toBe(100);
   });
 
-  it('空闲段循环时逐段序号连续递增，不跳号', () => {
+  it('自动搜索会重复施放同一动作并生成到击杀的完整连续序列，没有循环模板', async () => {
+    const result = await solveRotation({
+      segments: [], auto: true,
+      actions: [segment('a', { component: component('a', 10), durationMs: 1000 })],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 4500)] }],
+      beamWidth: 8, maxActions: 50, maxResults: 10,
+    });
+    expect(result.solutions).toHaveLength(1);
+    expect(result.solutions[0].killed).toBe(true);
+    expect(result.solutions[0].killTimeMs).toBe(45_000);
+    expect(result.solutions[0].segments).toHaveLength(45);
+    expect(result.solutions[0].order).toHaveLength(45);
+  });
+
+  it('自动搜索按顺序约束星决能量：先充能再施放星决', async () => {
+    const result = await solveRotation({
+      segments: [], auto: true,
+      actions: [
+        segment('charge', { component: component('charge', 10, 1, { nativeElementId: 99 }), durationMs: 100, skillId: 'charge' }),
+        segment('ult', { component: component('ult', 200), durationMs: 100, skillId: 'ult', energyCost: 100 }),
+      ],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2000)] }],
+      beamWidth: 8, maxActions: 5, maxResults: 10,
+    });
+    expect(result.solutions.length).toBeGreaterThan(0);
+    expect(result.solutions[0].killed).toBe(true);
+    expect(result.solutions[0].killTimeMs).toBe(200);
+    expect(result.solutions[0].order).toEqual(['charge', 'ult']);
+  });
+
+  it('手动输出轴执行完仍未击杀时停止并提示，不再自动循环', () => {
+    const result = simulateRotation({
+      segments: [segment('a', { component: component('a', 10), durationMs: 1000 })],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 4500)] }],
+      collectRows: false,
+    });
+    expect(result.killed).toBe(false);
+    expect(result.actions).toBe(1);
+    expect(result.totalDamage).toBe(100);
+    expect(result.invalidReason).toContain('输出轴已执行完');
+  });
+
+  it('空闲段逐段序号连续递增，不跳号', () => {
     const idle = segment('idle', {
       actor: -1, source: 'idle', componentKey: 'idle:segment',
       component: component('idle:segment', 0), skillTitle: '空闲', skillId: 'idle',
       durationMs: 0, delayMs: 1000,
     });
     const result = simulateRotation({
-      segments: [idle], actors, effects: [], data,
+      segments: [idle, idle, idle, idle, idle], actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000)] }],
       maxMs: 5000, collectRows: true,
     });
     expect(result.rows).toHaveLength(5);
     expect(result.rows.map(row => row.index)).toEqual([0, 1, 2, 3, 4]);
-    expect(result.rows.map(row => row.cycle)).toEqual([0, 1, 2, 3, 4]);
     expect(result.rows.map(row => row.endMs)).toEqual([1000, 2000, 3000, 4000, 5000]);
     expect(result.actions).toBe(5);
   });
@@ -156,7 +295,6 @@ describe('排轴模拟', () => {
     const result = simulateRotation({
       segments: [idle, segment('a', { durationMs: 1000 })], actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2000)] }],
-      maxCycles: 1,
     });
     expect(result.rows[0].actorName).toBe('空闲');
     expect(result.rows[0].damage).toBe(0);
@@ -167,10 +305,9 @@ describe('排轴模拟', () => {
 
   it('狂暴阶段按解包血条权重触发，不按固定 50% 生命值', () => {
     const result = simulateRotation({
-      segments: [segment('a', { component: component('a', 25), durationMs: 1000 })],
+      segments: [0, 1, 2].map(index => segment(`a${index}`, { component: component(`a${index}`, 25), durationMs: 1000 })),
       actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('triple', 1000)] }],
-      maxCycles: 10,
     });
     expect(result.rows[0].enemies[0].enraged).toBe(false);
     expect(result.rows[1].enemies[0].enraged).toBe(true);
@@ -185,7 +322,6 @@ describe('排轴模拟', () => {
     const result = simulateRotation({
       segments: [segment('a', { durationMs: 1000 })], actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('fixed', 1000)] }],
-      maxCycles: 1,
     });
     expect(result.rows[0].enemies[0].enraged).toBe(true);
     expect(result.rows[0].enemies[0].enrageName).toBe('狂暴（固定特性）');
@@ -209,28 +345,17 @@ describe('排轴模拟', () => {
     expect(result.solutions[0].rank).toBe(1);
   });
 
-  it('输出轴持续循环直到击杀，不受固定 40 轮限制', () => {
+  it('默认按 10 分钟时限结算，不在时限后继续执行', () => {
     const result = simulateRotation({
-      segments: [segment('a', { component: component('a', 10), durationMs: 1000 })],
-      actors, effects: [], data,
-      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 4500)] }],
-      collectRows: false,
-    });
-    expect(result.killed).toBe(true);
-    expect(result.cycles).toBe(45);
-    expect(result.killTimeMs).toBe(45_000);
-    expect(result.totalDamage).toBe(4500);
-  });
-
-  it('默认按 10 分钟时限持续循环并结算，不按固定轮数截断', () => {
-    const result = simulateRotation({
-      segments: [segment('a', { component: component('a', 10), durationMs: 1000 })],
+      segments: Array.from({ length: 600 }, (_, index) => segment(`a${index}`, {
+        component: component(`a${index}`, 10), durationMs: 1000,
+      })),
       actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1_000_000)] }],
       collectRows: false,
     });
     expect(result.killed).toBe(false);
-    expect(result.cycles).toBe(600);
+    expect(result.actions).toBe(600);
     expect(result.killTimeMs).toBe(600_000);
     expect(result.totalDamage).toBe(60_000);
     expect(result.invalidReason).toContain('10 分钟时限');
@@ -239,7 +364,7 @@ describe('排轴模拟', () => {
 
   it('时限之后才完成的动作不计入伤害', () => {
     const result = simulateRotation({
-      segments: [segment('a', { component: component('a', 100), durationMs: 1000 })],
+      segments: [segment('a', { component: component('a', 100), durationMs: 1000 }), segment('a', { component: component('a', 100), durationMs: 1000 })],
       actors, effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 5000)] }],
       maxMs: 1500,
@@ -258,7 +383,8 @@ describe('排轴模拟', () => {
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 4500)] }],
     });
     expect(result.solutions).toHaveLength(1);
-    expect(result.solutions[0].killed).toBe(true);
-    expect(result.solutions[0].killTimeMs).toBe(45_000);
+    expect(result.solutions[0].killed).toBe(false);
+    expect(result.solutions[0].killTimeMs).toBe(1000);
+    expect(result.solutions[0].totalDamage).toBe(100);
   });
 });
