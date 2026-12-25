@@ -44,6 +44,8 @@ import {
   type TeamSolveSolution,
 } from "../combat/contracts";
 import { SolverCancelledError, solveTeamInWorker, type SolverRun } from "../logic/solveWorker";
+import type { ComputeBackend } from "../logic/computeBackend";
+import ComputeScheme from "../components/ComputeScheme";
 import { copyText } from "../ui/clipboard";
 import { gradeFor, setHeroGrade, useHeroGrades } from "../stores/heroGrades";
 import Combobox from "../components/Combobox";
@@ -96,12 +98,14 @@ type AxisSolveSnapshot = Pick<TeamSolveOutput, "score" | "heroScore" | "petScore
   axisKey: string;
   targetKey: string;
   skillSelections: HeroSkillSelections;
+  computeBackend?: ComputeBackend;
 };
 
-function summaryOf(snapshot: Pick<AxisSolveSnapshot, "score" | "heroScore" | "petScore" | "coverage" | "missingMarks" | "blockedRows">) {
+function summaryOf(snapshot: Pick<AxisSolveSnapshot, "score" | "heroScore" | "petScore" | "coverage" | "missingMarks" | "blockedRows" | "computeBackend">) {
   return {
     score: snapshot.score, heroScore: snapshot.heroScore, petScore: snapshot.petScore,
     coverage: snapshot.coverage, missingMarks: snapshot.missingMarks, blockedRows: snapshot.blockedRows,
+    computeBackend: snapshot.computeBackend,
   };
 }
 
@@ -201,6 +205,7 @@ export default function Builds() {
   const [solutionRank, setSolutionRank] = useState(0);
   const solveRunRef = useRef<SolverRun | null>(null);
   const [solveMsg, setSolveMsg] = useState("");
+  const [solveBackend, setSolveBackend] = useState<ComputeBackend | null>(null);
   const [teamResult, setTeamResult] = useState<AxisSolveSnapshot | null>(null);
   const [solveError, setSolveError] = useState("");
   const restoreSolveRef = useRef<{ key: string } | null>(null);
@@ -231,15 +236,18 @@ export default function Builds() {
         if (savedSolve && canRestore) {
           setTeam(savedSolve.team);
           setSkillSelections(savedSolve.skillSelections);
-          // 锁定与角色/奇波卡双向对应：以恢复出的队伍槽位为准。
-          setLockedTeammates([savedSolve.team[1]?.heroId || null, savedSolve.team[2]?.heroId || null]);
-          setLockedPets([savedSolve.team[0]?.pet ?? null, savedSolve.team[1]?.pet ?? null, savedSolve.team[2]?.pet ?? null]);
+          // 恢复存档里保存的锁定约束；旧存档没有锁定时才按队伍槽位推导，避免与保存键不一致而清空结果。
+          setLockedTeammates(savedSolve.lockedTeammates
+            ?? [savedSolve.team[1]?.heroId || null, savedSolve.team[2]?.heroId || null]);
+          setLockedPets(savedSolve.lockedPets
+            ?? [savedSolve.team[0]?.pet ?? null, savedSolve.team[1]?.pet ?? null, savedSolve.team[2]?.pet ?? null]);
           setEnemyId(e.some(x => x.id === savedSolve.enemyId) ? savedSolve.enemyId : (def?.id ?? ""));
           setEnemyLevel(savedSolve.enemyLevel);
           setTarget(savedSolve.target);
           setBattleStates(savedSolve.battleStates);
           setSolutions(savedSolve.solutions);
           setSolutionRank(savedSolve.solutionRank);
+          setSolveBackend(savedSolve.summary.computeBackend ?? null);
           setTeamResult({
             ...savedSolve.summary,
             blockedRows: savedSolve.summary.blockedRows ?? [],
@@ -247,6 +255,7 @@ export default function Builds() {
             axisKey: savedSolve.axisKey,
             targetKey: savedSolve.targetKey,
             skillSelections: savedSolve.skillSelections,
+            computeBackend: savedSolve.summary.computeBackend,
           });
           restoreSolveRef.current = { key: savedSolve.key };
         } else {
@@ -367,8 +376,27 @@ export default function Builds() {
     [data, team, soulData, skillsMap, favorability, evaluation]
   );
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce, e.delayMs, e.breakAfterHit, e.restoreBefore, e.beforeAction]));
-  const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts, supportFacts, favorability, lockedTeammates, lockedPets]);
-  const buildSolveKey = JSON.stringify([axisKey, targetKey, skillSelections, mainHeroId, mainGrade]);
+  function teamLocks(teamNext: Member[]) {
+    return {
+      teammates: [teamNext[1]?.heroId || null, teamNext[2]?.heroId || null] as [string | null, string | null],
+      pets: [teamNext[0]?.pet ?? null, teamNext[1]?.pet ?? null, teamNext[2]?.pet ?? null] as [string | null, string | null, string | null],
+    };
+  }
+  function solveKeysFor(
+    teamNext: Member[] | null | undefined,
+    lockTeammates: [string | null, string | null],
+    lockPets: [string | null, string | null, string | null],
+  ) {
+    const nextTargetKey = JSON.stringify([
+      enemyId, enemyLevel, target, battle, heroGrades, teamNext?.[active]?.level,
+      petFacts, supportFacts, favorability, lockTeammates, lockPets,
+    ]);
+    return {
+      targetKey: nextTargetKey,
+      solveKey: JSON.stringify([axisKey, nextTargetKey, skillSelections, mainHeroId, mainGrade]),
+    };
+  }
+  const { targetKey, solveKey: buildSolveKey } = solveKeysFor(team, lockedTeammates, lockedPets);
   const solveVersion = useRef(0);
   function invalidateSolve() {
     // 点击后到 Worker 创建前也可取消。旧任务迟到的进度、异常与 finally 均不得影响新任务。
@@ -383,6 +411,7 @@ export default function Builds() {
   function clearSolveState() {
     resetSolve();
     setSolveError('');
+    setSolveBackend(null);
     setSolutions([]);
     setSolutionRank(0);
     setTeamResult(null);
@@ -417,12 +446,17 @@ export default function Builds() {
     return axisTarget(component.element);
   }
 
-  function persistSolve(solutionsNext: TeamSolveSolution[], rank: number, teamNext: Member[], summary: ReturnType<typeof summaryOf>) {
+  function persistSolve(
+    solutionsNext: TeamSolveSolution[], rank: number, teamNext: Member[],
+    summary: ReturnType<typeof summaryOf>,
+    locks: ReturnType<typeof teamLocks>,
+    keys: ReturnType<typeof solveKeysFor>,
+  ) {
     buildSolveStore.set({
       heroId: teamNext[active]?.heroId ?? mainHeroId,
-      key: buildSolveKey,
+      key: keys.solveKey,
       axisKey,
-      targetKey,
+      targetKey: keys.targetKey,
       solutions: solutionsNext,
       solutionRank: rank,
       team: teamNext,
@@ -432,8 +466,8 @@ export default function Builds() {
       enemyLevel,
       target,
       battleStates,
-      lockedTeammates,
-      lockedPets,
+      lockedTeammates: locks.teammates,
+      lockedPets: locks.pets,
     });
   }
 
@@ -444,6 +478,7 @@ export default function Builds() {
     setSolutions([]);
     setSolutionRank(0);
     setTeamResult(null);
+    setSolveBackend(null);
     buildSolveStore.set(null);
     setSolveError("");
     setSolveMsg("准备中…");
@@ -478,22 +513,34 @@ export default function Builds() {
       };
       const run = solveTeamInWorker(input, (message) => {
         if (version === solveVersion.current) setSolveMsg(message);
+      }, (status) => {
+        if (version === solveVersion.current) setSolveBackend(status.compute?.backend ?? status.backend);
       });
       solveRunRef.current = run;
       const out = await run.promise;
       if (version !== solveVersion.current) return;
+      setSolveBackend(out.compute.backend);
+      // 右侧卡片填入求解队伍后，配队锁定与卡片保持镜像，存档键也按镜像后的锁定计算。
+      const locks = teamLocks(out.team);
+      const keys = solveKeysFor(out.team, locks.teammates, locks.pets);
+      solveKeyRef.current = keys.solveKey;
+      setLockedTeammates(locks.teammates);
+      setLockedPets(locks.pets);
       const snapshot: AxisSolveSnapshot = {
         score: out.score, heroScore: out.heroScore, petScore: out.petScore,
         coverage: out.coverage, missingMarks: out.missingMarks, blockedRows: out.blockedRows,
-        team: out.team, axisKey, targetKey, skillSelections,
+        team: out.team, axisKey, targetKey: keys.targetKey, skillSelections, computeBackend: out.compute.backend,
       };
       setTeam(out.team);
       setSolutions(out.recommendations);
       setSolutionRank(1);
       setTeamResult(snapshot);
-      persistSolve(out.recommendations, 1, out.team, summaryOf(snapshot));
+      persistSolve(out.recommendations, 1, out.team, summaryOf(snapshot), locks, keys);
     } catch (error) {
-      if (version === solveVersion.current && !(error instanceof SolverCancelledError)) setSolveError(String(error));
+      if (version === solveVersion.current && !(error instanceof SolverCancelledError)) {
+        setSolveBackend(null);
+        setSolveError(String(error));
+      }
     } finally {
       if (version === solveVersion.current) {
         solveRunRef.current = null;
@@ -504,15 +551,21 @@ export default function Builds() {
 
   /** 切换到求解保留的某个搭配：整队一起换，下面的面板/奇波/增益都会按新队伍重算。 */
   function applySolution(solution: TeamSolveSolution) {
+    const locks = teamLocks(solution.team);
+    const keys = solveKeysFor(solution.team, locks.teammates, locks.pets);
+    solveKeyRef.current = keys.solveKey;
+    setLockedTeammates(locks.teammates);
+    setLockedPets(locks.pets);
     const snapshot: AxisSolveSnapshot = {
       score: solution.score, heroScore: solution.heroScore, petScore: solution.petScore,
       coverage: solution.coverage, missingMarks: solution.missingMarks, blockedRows: solution.blockedRows,
-      team: solution.team, axisKey, targetKey, skillSelections,
+      team: solution.team, axisKey, targetKey: keys.targetKey, skillSelections,
+      computeBackend: teamResult?.computeBackend ?? solveBackend ?? undefined,
     };
     setTeam(solution.team);
     setSolutionRank(solution.rank);
     setTeamResult(snapshot);
-    persistSolve(solutions, solution.rank, solution.team, summaryOf(snapshot));
+    persistSolve(solutions, solution.rank, solution.team, summaryOf(snapshot), locks, keys);
   }
 
   /** 从技能段伤害卡直接加入主控输出轴，沿用添加伤害段的默认印记收支。 */
@@ -750,6 +803,7 @@ export default function Builds() {
           setLockedTeammates([null, null]);
           setLockedPets([null, null, null]);
           setTeamResult(null);
+          setSolveBackend(null);
           setSolutions([]);
           setSolutionRank(0);
           buildSolveStore.set(null);
@@ -936,7 +990,7 @@ export default function Builds() {
                     {solving ? "计算中…" : "搜索最优解"}
                   </button>
                   {solving && (
-                    <button type="button" onClick={() => { invalidateSolve(); resetSolve(); }}>
+                    <button type="button" onClick={() => { invalidateSolve(); resetSolve(); setSolveBackend(null); }}>
                       取消计算
                     </button>
                   )}
@@ -973,6 +1027,7 @@ export default function Builds() {
             </div>
             {(solveMsg || teamResult) && (
               <div className="solve-summary build-solution-summary" role="status">
+                <ComputeScheme backend={(solving ? solveBackend : teamResult?.computeBackend ?? solveBackend) ?? null} pending={solving} />
                 {solving && <span className="solve-msg">{solveMsg}</span>}
                 {!solving && teamResult && (
                   <span className="solve-score">

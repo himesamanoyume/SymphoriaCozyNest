@@ -25,6 +25,7 @@ import SkillDamageCard from "../components/SkillDamageCard";
 import HeroGradesPanel from "../components/HeroGradesPanel";
 import TeamToolbar from "../components/TeamToolbar";
 import TeamLocks from "../components/TeamLocks";
+import ComputeScheme from "../components/ComputeScheme";
 import { DetailSelect } from "../components/FactorSelect";
 import DamageSteps from "../components/DamageSteps";
 import Term from "../components/Term";
@@ -1108,6 +1109,8 @@ export default function Rotation() {
                 ? solveMsg || `共 ${solutions.length} 个输出轴排布，按击杀时间排序；点击候选切换左侧输出轴`
                 : "选好主控、可选队友与奇波及目标敌人后，点击「搜索最短击杀轴」，这里显示自动搜索出的前 50 个候选排布。"}
             </span>
+            {/* 排轴搜索逐段精确结算，目前固定使用 CPU。 */}
+            <ComputeScheme backend="cpu" />
           </div>
           {solving && <div className="rotation-progress" role="status">{solveMsg}</div>}
           {solveError && <p role="alert">求解失败：{solveError}</p>}

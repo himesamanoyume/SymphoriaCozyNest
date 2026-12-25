@@ -3,6 +3,7 @@ import type { HeroSkillSelections, TeamMemberState, TeamSolveSolution } from "..
 import type { AxisIssue } from "../logic/axis";
 import type { TargetProfile } from "../logic/damage";
 import type { BattleState } from "../logic/conditions";
+import type { ComputeBackend } from "../logic/computeBackend";
 import type { RotationCustomEffect, RotationSolution, RotationWave } from "../rotation/types";
 
 export interface BuildSolveSummary {
@@ -12,6 +13,8 @@ export interface BuildSolveSummary {
   coverage: number;
   missingMarks: Record<string, number>;
   blockedRows?: AxisIssue[];
+  /** 求解时实际使用的算力后端，用于刷新后仍在求解结果中显示计算方案。 */
+  computeBackend?: ComputeBackend;
 }
 
 export interface SavedBuildSolve {
@@ -55,7 +58,8 @@ export const buildSolveStore = createPersistentStore<SavedBuildSolve | null>({
       Array.isArray(value.solutions) && Array.isArray(value.team) && value.team.length === 3 &&
       record(value.summary) && typeof value.summary.score === "number" &&
       record(value.skillSelections) && typeof value.enemyId === "string" &&
-      typeof value.enemyLevel === "number" && record(value.target) && record(value.battleStates)),
+      typeof value.enemyLevel === "number" && record(value.target) && record(value.battleStates) &&
+      (value.summary.computeBackend === undefined || typeof value.summary.computeBackend === "string")),
 });
 
 export const rotationSolveStore = createPersistentStore<SavedRotationSolve | null>({

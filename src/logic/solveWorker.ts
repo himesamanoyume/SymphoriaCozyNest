@@ -28,6 +28,7 @@ type WorkerMessage =
 export function solveTeamInWorker(
   input: Omit<TeamSolveInput, "onProgress">,
   onProgress?: (message: string) => void,
+  onBackend?: (status: ComputeBackendStatus) => void,
 ): SolverRun {
   let worker: Worker;
   try {
@@ -36,7 +37,7 @@ export function solveTeamInWorker(
   } catch {
     const controller = new AbortController();
     return {
-      promise: solveTeam({ ...input, onProgress }, controller.signal),
+      promise: solveTeam({ ...input, onProgress, onBackend }, controller.signal),
       cancel: () => controller.abort(new SolverCancelledError()),
     };
   }
@@ -67,6 +68,12 @@ export function solveTeamInWorker(
         }
       } else if (message.type === "backend") {
         publishComputeBackend(message.status);
+        try {
+          onBackend?.(message.status);
+        } catch (error) {
+          finish();
+          reject(error);
+        }
       } else if (message.type === "result") {
         finish();
         resolve(message.result);
