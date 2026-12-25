@@ -24,7 +24,7 @@
 .rotation-preset-combo { flex: 1 1 160px; min-width: 0; }
 .rotation-inline-actions .cbx-display, .rotation-inline-actions .cbx-input { height: 30px; font-size: 11px; }
 .rotation-inline-actions .axis-mini { height: 30px; padding: 0 9px; font-size: 10px; }
-.rotation-effect-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 5px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-soft); }
+.rotation-effect-row { position: relative; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 5px 30px 5px 5px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-soft); }
 .rotation-effect-row .rotation-name-input { flex: 1 1 85px; min-width: 65px; }
 .rotation-effect-row .cbx-display, .rotation-effect-row .cbx-input { height: 21px; min-height: 21px; padding: 0 3px; gap: 2px; border-radius: 5px; font-size: 10px; }
 .rotation-effect-combo { flex: 0 0 auto; width: auto; }
@@ -45,6 +45,7 @@
 .rotation-detail-summary { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin: 4px 0 6px; font-size: 10.5px; }
 .rotation-detail-summary b { font-family: var(--mono); color: var(--fg); }
 .rotation-detail-left .axis-result { max-height: 340px; }
+.rotation-detail-left .axis-share { margin-top: 2px; }
 .rotation-detail-row { cursor: pointer; }
 .rotation-detail-row.is-selected { border-color: var(--accent); background: var(--accent-soft); }
 .rotation-detail-empty { min-height: 120px; display: grid; place-items: center; font-size: 10.5px; text-align: center; border: 1px dashed var(--border); border-radius: 8px; padding: 10px; }
@@ -65,16 +66,12 @@
 .rotation-buffs-snapshot, .rotation-marks-snapshot { display: grid; gap: 3px; }
 .rotation-buff-line { display: flex; justify-content: space-between; gap: 6px; padding: 3px 5px; border-radius: 5px; background: var(--card); }
 .rotation-marks-snapshot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.rotation-skill-columns { align-items: stretch; }
-.rotation-skill-card { display: grid; gap: 6px; align-content: start; }
-.rotation-skill-block { border-top: 1px solid var(--border); padding-top: 5px; display: grid; gap: 3px; }
-.rotation-skill-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 10.5px; }
-.rotation-skill-head .skill-icon { width: 20px; height: 20px; border-radius: 5px; }
-.rotation-skill-head .muted { font-size: 9.5px; }
-.rotation-skill-row { display: flex; align-items: center; gap: 4px 5px; flex-wrap: wrap; padding: 3px 5px; border-radius: 5px; background: var(--bg-soft); font-size: 9.5px; }
-.rotation-skill-row > span:first-child { flex: 1 1 70px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rotation-skill-tags { color: var(--fg-faint); font-size: 9px; }
-.rotation-skill-row button { padding: 1px 6px; font-size: 9px; }
+.rotation-skill-panel .rotation-skill-columns { align-items: stretch; margin-top: 2px; }
+.rotation-skill-card { display: block; min-width: 0; }
+.rotation-skill-card .member-head { margin-bottom: 6px; }
+.rotation-skill-card .skill-block { margin-bottom: 10px; }
+.rotation-skill-card .skill-block:last-child { margin-bottom: 0; }
+.rotation-skill-card .skill-head { flex-wrap: wrap; }
 @media (max-width: 980px) {
   .rotation-detail-split { grid-template-columns: minmax(0, 1fr); }
   .rotation-skill-columns { grid-template-columns: minmax(0, 1fr); }

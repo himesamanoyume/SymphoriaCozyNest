@@ -13,16 +13,26 @@ import { loadPetBuildData, defaultPetBuild, type PetBuild, type PetBuildData } f
 import { petOutputPanel, petTechniqueDamage } from "../logic/petOutput";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { loadHeroSegments, type HeroSegmentBundle } from "../logic/heroSegments";
-import { gradeFor } from "../stores/heroGrades";
+import { gradeFor, setHeroGrade, useHeroGrades } from "../stores/heroGrades";
 import PetBuildCard from "../components/PetBuildCard";
 import MemberCard from "../components/MemberCard";
 import Combobox from "../components/Combobox";
 import AxisPanel from "../components/AxisPanel";
 import AxisResultList from "../components/AxisResultList";
+import AxisShareSummary from "../components/AxisShareSummary";
+import SkillDamageCard from "../components/SkillDamageCard";
+import HeroGradesPanel from "../components/HeroGradesPanel";
+import TeamToolbar from "../components/TeamToolbar";
+import DamageSteps from "../components/DamageSteps";
+import Term from "../components/Term";
 import { Panel } from "../ui/Panel";
 import { loadSharedTeam, saveSharedTeam } from "../stores/rotationTeam";
 import { readRotationAxisShare, saveRotationAxisShare } from "../stores/rotationAxis";
-import { type AxisGroup, type AxisSegmentState } from "../logic/axis";
+import { rotationSolveStore } from "../stores/solveResults";
+import { type AxisGroup, type AxisLedgerRow, type AxisSegmentState } from "../logic/axis";
+import type { AxisShareEntry } from "../logic/axisShare";
+import { importTeamToNotes } from "../logic/teamNotes";
+import { elementTone } from "../logic/richText";
 import { loadRotationData } from "../rotation/data";
 import { simulateRotation } from "../rotation/engine";
 import { solveRotation } from "../rotation/solve";
@@ -228,7 +238,7 @@ function EffectEditor({ effects, onChange, data }: {
       <label className="rotation-inline-field">数值<input type="number" value={effect.value} onChange={(event) => update(effect.id, { value: Number(event.target.value) || 0 })} /></label>
       <label className="rotation-inline-field">持续秒<input type="number" min={0} value={effect.durationMs / 1000} onChange={(event) => update(effect.id, { durationMs: Math.max(0, Math.round((Number(event.target.value) || 0) * 1000)) })} /></label>
       <label className="rotation-inline-field">层数<input type="number" min={1} value={effect.stacks} onChange={(event) => update(effect.id, { stacks: Math.max(1, Math.round(Number(event.target.value) || 1)) })} /></label>
-      <button type="button" className="axis-mini" aria-label={`删除效果 ${effect.name}`} onClick={() => onChange(effects.filter(item => item.id !== effect.id))}>×</button>
+      <button type="button" className="axis-tab-close" aria-label={`删除效果 ${effect.name}`} onClick={() => onChange(effects.filter(item => item.id !== effect.id))}>×</button>
     </div>)}
   </div>;
 }
@@ -341,30 +351,23 @@ function SkillColumns({ actors, onAdd, iconOf }: {
   onAdd: (actor: number, skill: ParsedSkill, component: DamageComponent) => void;
   iconOf: (skillId: string) => string | null | undefined;
 }) {
-  return <div className="team-row rotation-skill-columns" aria-label="三名角色技能段">
-    {[0, 1, 2].map(index => {
-      const actor = actors[index];
-      return <div key={index} className="member-card rotation-skill-card">
-        <div className="member-head"><span className="member-role">{index === 0 ? "主控" : `队友 ${index}`} · 技能段</span><b>{actor?.name ?? "未选择角色"}</b></div>
-        {(!actor || actor.parsed.length === 0) && <p className="muted rotation-empty">当前角色没有可添加的技能段。</p>}
-        {actor?.parsed.map(skill => {
-          const icon = iconOf(skill.id);
-          return <div key={skill.id} className="rotation-skill-block">
-            <div className="rotation-skill-head">
-              {icon && <img className="skill-icon" src={icon} alt="" loading="lazy" />}
-              <b>{skill.title}</b><span className="muted">{skill.kind}</span>
-            </div>
-            {skill.damage.filter(component => !component.reference && !component.inactiveVariant).map(component => <div key={component.key} className="rotation-skill-row">
-              <span>{component.name}</span>
-              <span className="muted">{component.castOnly ? "仅施放" : `${component.ratio}%${component.hits > 1 ? `×${component.hits}` : ""}`}</span>
-              <span className="rotation-skill-tags">{component.type === "normal" ? "常规" : component.type === "overload" ? "超限" : "真伤"} · {component.element}</span>
-              <button type="button" className="axis-mini" onClick={() => onAdd(actor.index, skill, component)}>加入轴</button>
-            </div>)}
-          </div>;
-        })}
-      </div>;
-    })}
-  </div>;
+  return <Panel className="build-skills rotation-skill-panel" title="技能段伤害" extra={<span className="muted" style={{ fontWeight: 400, fontSize: 10 }}>· 点击「加入轴」追加到循环输出轴</span>}>
+    <div className="team-row rotation-skill-columns" aria-label="三名角色技能段">
+      {[0, 1, 2].map(index => {
+        const actor = actors[index];
+        return <div key={index} className="member-card rotation-skill-card">
+          <div className="member-head"><span className="member-role">{index === 0 ? "主控" : `队友 ${index}`} · 技能段</span><b>{actor?.name ?? "未选择角色"}</b></div>
+          {(!actor || actor.parsed.length === 0) && <p className="muted rotation-empty">当前角色没有可添加的技能段。</p>}
+          {actor?.parsed.map(skill => <SkillDamageCard
+            key={skill.id}
+            skill={skill}
+            icon={iconOf(skill.id)}
+            onAdd={(selectedSkill, component) => onAdd(actor.index, selectedSkill, component)}
+          />)}
+        </div>;
+      })}
+    </div>
+  </Panel>;
 }
 
 function RowDetail({ row }: { row: RotationRow | undefined }) {
@@ -429,6 +432,9 @@ export default function Rotation() {
   const [appliedRank, setAppliedRank] = useState(0);
   const solveVersion = useRef(0);
   const solveController = useRef<AbortController | null>(null);
+  const restoreSolveRef = useRef<{ key: string } | null>(null);
+  const solveKeyRef = useRef<string | null>(null);
+  const heroGrades = useHeroGrades();
 
   useEffect(() => {
     const enemyData = loadEnemyBreak().catch(error => { if (error instanceof DataVersionError) throw error; return {}; });
@@ -443,16 +449,29 @@ export default function Rotation() {
       const shared = loadSharedTeam();
       const validShared = shared && shared.every(member => !member.heroId || loadout.heroes.some(h => h.id === member.heroId));
       setTeam(validShared ? shared : [newMember(restored), newMember(""), newMember("")]);
-      if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
-        setSkillSelections({ [restored]: savedAxis.skillLevels });
+      const savedSolve = rotationSolveStore.get();
+      if (savedSolve && savedSolve.waves.length > 0) {
+        setWaves(savedSolve.waves);
+        setEffects(savedSolve.effects);
+        setSkillSelections(savedSolve.skillSelections);
+        setSolutions(savedSolve.solutions);
+        setAppliedRank(savedSolve.appliedRank);
+        restoreSolveRef.current = { key: savedSolve.key };
+      } else {
+        if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
+          setSkillSelections({ [restored]: savedAxis.skillLevels });
+        }
+        const def = enemyList.find(e => e.name === "迅狼") ?? enemyList[0];
+        if (def) setWaves([{ id: newId("wave"), name: "波次 1", enemies: [makeEnemy(def, 60, breaks)], gapMs: 1000 }]);
       }
-      const def = enemyList.find(e => e.name === "迅狼") ?? enemyList[0];
-      if (def) setWaves([{ id: newId("wave"), name: "波次 1", enemies: [makeEnemy(def, 60, breaks)], gapMs: 1000 }]);
       setReady(true);
     }).catch(error => setErr(String(error)));
   }, [savedAxis]);
 
   const mainHeroId = team?.[0]?.heroId ?? "";
+  useEffect(() => {
+    setTeam(t => (t ? t.map(m => (m.heroId && (heroGrades[m.heroId] ?? 0) !== m.grade ? { ...m, grade: heroGrades[m.heroId] ?? 0 } : m)) : t));
+  }, [heroGrades]);
   useEffect(() => {
     if (!ready || !team || !mainHeroId) return;
     saveSharedTeam(team);
@@ -538,6 +557,13 @@ export default function Rotation() {
     });
   }, [axis, resolved, actionMeta]);
 
+  const rotationSolveKey = useMemo(() => JSON.stringify({
+    segments: segments.map(segment => JSON.stringify(segment)).sort(),
+    actors: actorViews.map(actor => actor.build),
+    waves,
+    effects,
+  }), [segments, actorViews, waves, effects]);
+
   const simulation = useMemo(() => {
     if (!rotationData || segments.length === 0 || waves.length === 0 || actorViews.length === 0) return null;
     return simulateRotation({
@@ -547,6 +573,32 @@ export default function Rotation() {
   }, [rotationData, segments, actorViews, waves, effects]);
 
   const selectedRow = simulation?.rows.find(row => row.index === selectedRowIndex) ?? simulation?.rows[0];
+  const segmentById = useMemo(() => new Map(segments.map(segment => [segment.id, segment])), [segments]);
+  const shareData = useMemo(() => {
+    const entries: AxisShareEntry[] = [];
+    const rows: AxisLedgerRow[] = [];
+    if (!simulation) return { entries, rows };
+    const axisById = new Map(axis.map(segment => [segment.id, segment]));
+    for (const row of simulation.rows) {
+      const segment = segmentById.get(row.segmentId);
+      if (!segment) continue;
+      entries.push({
+        component: segment.component,
+        groupId: axisById.get(row.segmentId)?.groupId ?? null,
+        skillTitle: row.skillTitle,
+        rowNumber: row.index + 1,
+      });
+      rows.push({
+        component: segment.component,
+        damage: row.damage,
+        before: {},
+        after: row.marks,
+        failed: [],
+        ok: !row.skipped,
+      });
+    }
+    return { entries, rows };
+  }, [simulation, segmentById, axis]);
 
   function cancelSolve() {
     solveVersion.current++;
@@ -556,8 +608,28 @@ export default function Rotation() {
   function clearSolve() {
     cancelSolve();
     setSolving(false); setSolveMsg(""); setSolveError(""); setSolutions([]); setAppliedRank(0);
+    rotationSolveStore.set(null);
   }
   useEffect(() => () => { cancelSolve(); }, []);
+  useEffect(() => {
+    if (!ready) return;
+    if (solveKeyRef.current === null) {
+      solveKeyRef.current = rotationSolveKey;
+      const restored = restoreSolveRef.current;
+      restoreSolveRef.current = null;
+      if (restored && restored.key !== rotationSolveKey) {
+        cancelSolve();
+        setSolving(false); setSolveMsg(""); setSolveError(""); setSolutions([]); setAppliedRank(0);
+        rotationSolveStore.set(null);
+      }
+      return;
+    }
+    if (solveKeyRef.current === rotationSolveKey) return;
+    solveKeyRef.current = rotationSolveKey;
+    cancelSolve();
+    setSolving(false); setSolveMsg(""); setSolveError(""); setSolutions([]); setAppliedRank(0);
+    rotationSolveStore.set(null);
+  }, [ready, rotationSolveKey]);
 
   function handleAxisChange(next: AxisSegmentState[]) {
     clearSolve(); setAxis(next); setSelectedRowIndex(0);
@@ -568,6 +640,8 @@ export default function Rotation() {
   function clearSolveOnly() { clearSolve(); }
   function patchMember(index: number, patch: Partial<Member>) {
     clearSolveOnly();
+    const current = team?.[index];
+    if (patch.grade !== undefined && current?.heroId) setHeroGrade(current.heroId, patch.grade);
     const next = patch.heroId ? { ...patch, grade: gradeFor(patch.heroId) } : patch;
     setTeam(current => {
       if (!current) return current;
@@ -630,6 +704,16 @@ export default function Rotation() {
     };
     handleAxisChange([...axis, segment]);
   }
+  function persistRotationSolve(solutionsNext: RotationSolution[], rank: number) {
+    rotationSolveStore.set({
+      key: rotationSolveKey,
+      solutions: solutionsNext,
+      appliedRank: rank,
+      waves,
+      effects,
+      skillSelections,
+    });
+  }
   function applySolution(solution: RotationSolution) {
     const byId = new Map(axis.map(segment => [segment.id, segment]));
     const next = solution.order.map(id => byId.get(id)).filter((segment): segment is AxisSegmentState => !!segment);
@@ -637,6 +721,7 @@ export default function Rotation() {
     setAxis(next);
     setAppliedRank(solution.rank);
     setSelectedRowIndex(0);
+    persistRotationSolve(solutions, solution.rank);
   }
   async function runRotationSolve() {
     if (!rotationData || !segments.length || !actorViews.length) return;
@@ -645,6 +730,7 @@ export default function Rotation() {
     const controller = new AbortController();
     solveController.current = controller;
     setSolving(true); setSolveMsg("准备排轴搜索…"); setSolveError(""); setSolutions([]); setAppliedRank(0);
+    rotationSolveStore.set(null);
     await new Promise(resolve => setTimeout(resolve, 20));
     try {
       const output = await solveRotation({
@@ -655,6 +741,7 @@ export default function Rotation() {
       if (version !== solveVersion.current) return;
       setSolutions(output.solutions);
       setSolveMsg(output.reason);
+      persistRotationSolve(output.solutions, 0);
     } catch (error) {
       if (version !== solveVersion.current) return;
       if ((error as Error).name === "AbortError" || controller.signal.aborted) return;
@@ -724,6 +811,21 @@ export default function Rotation() {
       排轴模拟聚焦当前三人队伍与奇波，按敌人波次和自定义环境效果循环推算输出轴，直到全部敌人被击杀或到达搜索上限。
       动作总时长取客户端配置的帧数与帧率，行前间隔可逐段填写；左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
     </p>
+    <TeamToolbar
+      onClear={() => {
+        setTeam([newMember(team[0].heroId), newMember(""), newMember("")]);
+        setSelectedRowIndex(0);
+        clearSolve();
+      }}
+      onImportNotes={() => {
+        if (data && team && petBuildData && skillsMap) void importTeamToNotes({ data, team, skillsMap, skillSelections, petBuildData });
+      }}
+      canImportNotes={team.some(m => m.heroId) && !!petBuildData && !!skillsMap}
+      hasAxis={axis.length > 0}
+      solving={solving}
+      guide="rotation"
+    />
+    {data && skillsMap && <HeroGradesPanel heroes={data.heroes} skillsMap={skillsMap} heroName={heroName} />}
     <div className="build-layout rotation-layout">
       <section className="build-left" id="rotation-controls" aria-label="排轴设置">
         <Panel title="目标敌人" className="build-target rotation-enemy-panel">
@@ -821,17 +923,40 @@ export default function Rotation() {
                   <span>循环 <b>{simulation.cycles}</b> 轮</span>
                   {simulation.killed ? <span className="combat-label ok">已击杀全部敌人</span> : <span className="combat-label warn">未击杀{simulation.invalidReason ? `：${simulation.invalidReason}` : ""}</span>}
                 </div>
-                <AxisResultList rows={simulation.rows.map(row => <div key={row.index}
-                  className={`axis-result-row rotation-detail-row${row.skipped ? " bad" : ""}${selectedRow?.index === row.index ? " is-selected" : ""}`}
-                  onClick={() => setSelectedRowIndex(row.index)}>
-                  <span className="axis-result-order">{row.index + 1}</span>
-                  <span className="axis-result-name">{row.actorName} · {row.skillTitle} · {row.componentName}</span>
-                  <span className="axis-result-element">{row.element}</span>
-                  <span className="axis-result-damage">{row.skipped ? "未触发" : fmtNum(row.damage)}</span>
-                  <span className="axis-result-marks">
-                    <span className="muted">第 {row.cycle + 1} 轮 · {fmtTime(row.endMs)}</span>
-                  </span>
-                </div>)} />
+                <AxisShareSummary entries={shareData.entries} rows={shareData.rows} groups={axisGroups} />
+                <AxisResultList rows={simulation.rows.map(row => {
+                  const tone = elementTone(row.element);
+                  const calculations = row.calculations ?? [];
+                  return <div key={row.index}
+                    className={`axis-result-row rotation-detail-row${row.skipped ? " bad" : ""}${selectedRow?.index === row.index ? " is-selected" : ""}`}
+                    onClick={() => setSelectedRowIndex(row.index)}>
+                    <span className="axis-result-order">{row.index + 1}</span>
+                    <span className="axis-result-name">{row.actorName} · {row.skillTitle} · {row.componentName}</span>
+                    <span className={`axis-result-element ${tone ? `skill-text-${tone}` : "muted"}`}>{row.element}</span>
+                    <span className="axis-result-damage">{row.skipped ? "未触发" : fmtNum(row.damage)}</span>
+                    <span className="axis-result-marks">
+                      <span className="muted">第 {row.cycle + 1} 轮 · {fmtTime(row.endMs)}</span>
+                      {row.skipped ? (
+                        <Term tip="" content={<span className="dmg-steps">
+                          <b className="dmg-steps-note">{row.skipped} · 本段期望伤害 0</b>
+                          <span>缺少印记时不触发命中、伤害与产印；标记变化以左侧输出轴结算为准。</span>
+                        </span>}>
+                          <button type="button" className="axis-result-calc">查看计算过程</button>
+                        </Term>
+                      ) : calculations.length > 0 ? (
+                        <Term tip="" content={<>
+                          <p className="muted">生效效果：{row.buffs.length ? row.buffs.map(buff => `${buff.name}${buff.stacks > 1 ? ` ×${buff.stacks}` : ""}`).join("、") : "无自定义 Buff / Debuff"}</p>
+                          {calculations.map((calc, calcIndex) => <span key={`${calc.wave}:${calc.enemyName}:${calcIndex}`}>
+                            <b className="dmg-steps-note">W{calc.wave + 1} · {calc.enemyName}{calc.actual < calc.expected ? ` · 按剩余生命截断入账 ${fmtNum(calc.actual)}` : ""}</b>
+                            <DamageSteps result={calc.result} overloadCritRate={(calc.panel["231"] ?? 0) / 1e4} />
+                          </span>)}
+                        </>}>
+                          <button type="button" className="axis-result-calc">查看计算过程</button>
+                        </Term>
+                      ) : null}
+                    </span>
+                  </div>;
+                })} />
               </> : <p className="muted">当前没有可结算的输出轴或敌人配置。</p>}
             </div>
             <div className="rotation-detail-right">

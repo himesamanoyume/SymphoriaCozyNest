@@ -1,0 +1,67 @@
+import { createPersistentStore } from "./persist";
+import type { HeroSkillSelections, TeamMemberState, TeamSolveSolution } from "../combat/contracts";
+import type { AxisIssue } from "../logic/axis";
+import type { TargetProfile } from "../logic/damage";
+import type { BattleState } from "../logic/conditions";
+import type { RotationCustomEffect, RotationSolution, RotationWave } from "../rotation/types";
+
+export interface BuildSolveSummary {
+  score: number;
+  heroScore: number;
+  petScore: number;
+  coverage: number;
+  missingMarks: Record<string, number>;
+  blockedRows?: AxisIssue[];
+}
+
+export interface SavedBuildSolve {
+  heroId: string;
+  key: string;
+  axisKey: string;
+  targetKey: string;
+  solutions: TeamSolveSolution[];
+  solutionRank: number;
+  team: TeamMemberState[];
+  summary: BuildSolveSummary;
+  skillSelections: HeroSkillSelections;
+  enemyId: string;
+  enemyLevel: number;
+  target: TargetProfile;
+  battleStates: BattleState;
+  lockedTeammates: [string | null, string | null];
+  lockedPets: [string | null, string | null, string | null];
+}
+
+export interface SavedRotationSolve {
+  key: string;
+  solutions: RotationSolution[];
+  appliedRank: number;
+  waves: RotationWave[];
+  effects: RotationCustomEffect[];
+  skillSelections: HeroSkillSelections;
+}
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+
+export const buildSolveStore = createPersistentStore<SavedBuildSolve | null>({
+  key: "symphoria.buildSolve.v1",
+  version: 1,
+  fallback: () => null,
+  validate: (value): value is SavedBuildSolve | null => value === null ||
+    (record(value) && typeof value.heroId === "string" && typeof value.key === "string" &&
+      Array.isArray(value.solutions) && Array.isArray(value.team) && value.team.length === 3 &&
+      record(value.summary) && typeof value.summary.score === "number" &&
+      record(value.skillSelections) && typeof value.enemyId === "string" &&
+      typeof value.enemyLevel === "number" && record(value.target) && record(value.battleStates)),
+});
+
+export const rotationSolveStore = createPersistentStore<SavedRotationSolve | null>({
+  key: "symphoria.rotationSolve.v1",
+  version: 1,
+  fallback: () => null,
+  validate: (value): value is SavedRotationSolve | null => value === null ||
+    (record(value) && typeof value.key === "string" && Array.isArray(value.solutions) &&
+      typeof value.appliedRank === "number" && Array.isArray(value.waves) && Array.isArray(value.effects) &&
+      record(value.skillSelections)),
+});

@@ -1,5 +1,5 @@
 import type { DamageComponent } from '../logic/skills';
-import type { TeamMods, TargetProfile } from '../logic/damage';
+import type { DamageResult, TeamMods, TargetProfile } from '../logic/damage';
 
 export interface RotationTiming {
   fps: number;
@@ -123,6 +123,15 @@ export interface RotationBuffSnapshot {
   value: number;
 }
 
+export interface RotationRowCalculation {
+  wave: number;
+  enemyName: string;
+  expected: number;
+  actual: number;
+  panel: Record<string, number>;
+  result: DamageResult;
+}
+
 export interface RotationRow {
   index: number;
   cycle: number;
@@ -146,6 +155,8 @@ export interface RotationRow {
   enemies: RotationEnemySnapshot[];
   buffs: RotationBuffSnapshot[];
   marks: Record<string, number>;
+  /** 每个受击目标的完整伤害计算过程，供查看计算过程使用。 */
+  calculations?: RotationRowCalculation[];
 }
 
 export interface RotationSimulation {

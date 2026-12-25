@@ -3,14 +3,34 @@ import { createPortal } from 'react-dom';
 import { Button } from '../ui/Button';
 import '../styles/build-guide.css';
 
-const key = 'symphoria.buildGuide.v1';
-const main = '.build-left > .member-card';
-let seenInSession = false;
+export type GuideVariant = 'builds' | 'rotation';
 
-function firstVisit() {
-  if (seenInSession) return false;
+const GUIDE_META = {
+  builds: { key: 'symphoria.buildGuide.v1', title: '毕业搭配', aria: '毕业搭配使用指引' },
+  rotation: { key: 'symphoria.rotationGuide.v1', title: '排轴模拟', aria: '排轴模拟使用指引' },
+} as const;
+const main = '.build-left > .member-card';
+const seenInSession = new Set<string>();
+
+function firstVisit(key: string) {
+  if (seenInSession.has(key)) return false;
   try { return localStorage.getItem(key) !== 'seen'; }
   catch { return true; }
+}
+
+function rotationStepsFor(hasAxis: boolean) {
+  return [
+    ['.rotation-page .hero-grades-panel', '按实际情况设置定弦', '点亮你拥有的定弦档位。每个角色单独记录，换主控、换队友或搜索最短击杀轴时都会沿用各自的定弦。'],
+    ['.rotation-page .build-target', '配置敌人波次与环境效果', '先选敌人，再调整等级、生命、防御、架势和抗性；可以添加多个敌人在同一波，也可以增加多波次。自定义 Buff / Debuff 用来补足深渊环境效果。'],
+    ['.rotation-page .rotation-skill-columns', '从三名角色的技能段加入轴', '三列分别对应主控、队友 1 和队友 2，各自显示技能段、倍率、类型和参考行。悬停技能名或段名可以看说明，点击「加入轴」把该段追加到左侧输出轴。'],
+    ['.rotation-page .build-axis', '输出轴是循环执行的动作顺序', '排轴模拟使用自己的输出轴和独立预设，不会读取毕业搭配的预设。每一行可以设置行前等待时间，循环时会按顺序反复执行，直到全部敌人被击杀或到达上限。'],
+    [hasAxis ? '.rotation-page .build-axis .axis-list' : '.rotation-page .build-axis .axis-panel', '检查顺序与印记收支', '拖动可以调整段顺序。每段会标注角色归属、消耗与产出印记；可以清空轴或保存为排轴模拟自己的预设。'],
+    ['.rotation-page .axis-solve-row', '搜索最短击杀轴', '点击后按当前轴段集合搜索合法排列，以清空全部波次的最短时间为首要目标。搜索中可取消，旧任务结果不会回填到新配置。'],
+    ['.rotation-page .rotation-solution-row', '查看最短击杀候选', '最多列出前 50 个不同排列，显示击杀时间、总伤害与循环轮数。点击候选会把对应顺序应用到左侧输出轴，刷新或切页后仍会保留，直到你修改配置或点击清空配装。'],
+    ['.rotation-page .build-right > .team-row:not(.pet-cards-row)', '选择主控与队友配装', '第一张角色卡选择主控，三张角色卡共同决定等级、定弦、技能、装备与灵子。排轴模拟按这三人队伍的当前状态模拟，不再使用左侧主控选择卡。'],
+    ['.rotation-page .pet-cards-row', '配置三只奇波与六维', '每名角色各带一只奇波。展开奇波卡后，左侧看六维图，右侧可直接填写六维数值；留空会回到自动计算。'],
+    ['.rotation-page .rotation-detail-panel', '逐段回放输出轴详细', '左半查看伤害占比、每段伤害和「查看计算过程」，点击任意一段会在右半看到当时的敌人生命、架势、破韧、狂暴与主控 Buff；多击跨状态时可以逐段核对。'],
+  ];
 }
 
 function stepsFor(hasAxis: boolean) {
@@ -62,14 +82,15 @@ function place(target: HTMLElement, spot: HTMLElement, card: HTMLElement) {
   card.style.top = `${Math.max(margin, Math.min(height - margin - h, cardTop))}px`;
 }
 
-interface Props { hasAxis: boolean; solving: boolean }
+interface Props { hasAxis: boolean; solving: boolean; variant?: GuideVariant }
 
-export default function BuildGuide({ hasAxis, solving }: Props) {
-  const [index, setIndex] = useState(() => firstVisit() ? 0 : -1);
+export default function BuildGuide({ hasAxis, solving, variant = 'builds' }: Props) {
+  const meta = GUIDE_META[variant];
+  const [index, setIndex] = useState(() => firstVisit(meta.key) ? 0 : -1);
   const dialog = useRef<HTMLDialogElement>(null);
   const spot = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
-  const steps = stepsFor(hasAxis);
+  const steps = variant === 'rotation' ? rotationStepsFor(hasAxis) : stepsFor(hasAxis);
   const [selector, title, body] = steps[index] ?? [];
   const open = !!selector;
   const last = index === steps.length - 1;
@@ -100,25 +121,25 @@ export default function BuildGuide({ hasAxis, solving }: Props) {
   }, [selector]);
 
   function finish() {
-    seenInSession = true;
-    try { localStorage.setItem(key, 'seen'); } catch { /* 禁用存储时只在本次访问记住 */ }
+    seenInSession.add(meta.key);
+    try { localStorage.setItem(meta.key, 'seen'); } catch { /* 禁用存储时只在本次访问记住 */ }
     setIndex(-1);
     dialog.current?.close();
-    const controls = document.querySelector<HTMLElement>('.build-left');
+    const controls = document.querySelector<HTMLElement>(variant === 'rotation' ? '.rotation-page .build-left' : '.build-left');
     if (controls) {
       controls.scrollTop = 0;
       const bar = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
       const shortcut = document.querySelector<HTMLElement>('.build-controls-shortcut')?.offsetHeight ?? 0;
       const layout = controls.closest('.build-layout') ?? controls;
       window.scrollBy({ top: layout.getBoundingClientRect().top - bar - shortcut - 12, behavior: 'instant' });
-      controls.querySelector<HTMLElement>('.member-hero .cbx-display')?.focus({ preventScroll: true });
+      if (variant === 'builds') controls.querySelector<HTMLElement>('.member-hero .cbx-display')?.focus({ preventScroll: true });
     }
   }
 
   return <>
     <Button onClick={() => setIndex(0)} disabled={solving}>重看教学</Button>
     {open && createPortal(
-      <dialog className="build-guide" ref={dialog} aria-label="毕业搭配使用指引" aria-modal="true"
+      <dialog className="build-guide" ref={dialog} aria-label={meta.aria} aria-modal="true"
         onCancel={e => { e.preventDefault(); finish(); }}
         onKeyDown={e => {
           e.stopPropagation();
@@ -128,7 +149,7 @@ export default function BuildGuide({ hasAxis, solving }: Props) {
         <div className="guide-spot" ref={spot} aria-hidden="true" />
         <div className="modal-card" ref={card}>
           <div aria-live="polite" aria-atomic="true">
-            <div className="guide-position">毕业搭配 · {index + 1} / {steps.length}</div>
+            <div className="guide-position">{meta.title} · {index + 1} / {steps.length}</div>
             <h2>{title}</h2>
             <div className="modal-message">{body}</div>
           </div>

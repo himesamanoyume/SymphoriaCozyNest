@@ -375,6 +375,19 @@
 .dmg-table td { padding: 4px 6px; border-bottom: 1px solid var(--border-soft); }
 .dmg-table .r { text-align: right; font-family: var(--mono); }
 .dmg-table .strong { color: var(--accent); font-weight: 700; }
+.skill-dmg-table .skill-add-head, .skill-dmg-table .skill-add-cell { text-align: center; }
+.skill-dmg-table .skill-add-cell .axis-mini { height: 20px; padding: 0 5px; font-size: 9px; }
+.skill-dmg-table.has-add:not(.has-damage) th:nth-child(1),
+.skill-dmg-table.has-add:not(.has-damage) th:nth-child(2),
+.skill-dmg-table.has-add:not(.has-damage) th:nth-child(3) { width: auto; }
+.skill-dmg-table.has-add:not(.has-damage) th:nth-child(4) { width: 58px; }
+.skill-dmg-table.has-damage th:nth-child(1) { width: 24%; }
+.skill-dmg-table.has-damage th:nth-child(2) { width: 12%; }
+.skill-dmg-table.has-damage th:nth-child(3) { width: 14%; }
+.skill-dmg-table.has-damage th:nth-child(4) { width: 10%; }
+.skill-dmg-table.has-damage th:nth-child(5),
+.skill-dmg-table.has-damage th:nth-child(6),
+.skill-dmg-table.has-damage th:nth-child(7) { width: 13.33%; }
 .ty {
   font-size: 9px;
   padding: 1px 5px;

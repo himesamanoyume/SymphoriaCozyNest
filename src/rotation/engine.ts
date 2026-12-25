@@ -220,6 +220,7 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
     const alive = waveAlive(state, state.waveIndex);
     const targets = segment.targets > 0 ? alive.slice(0, segment.targets) : alive.slice(0, 1);
     let dealt = 0;
+    const calculations: NonNullable<RotationRow['calculations']> = [];
     const efficiency = ((segment.panel['222'] || 0) / 1e4)
       + effects.filter(effect => (effect.scope === 'team' || (effect.scope === 'actor' && effect.actor === segment.actor))
         && effect.kind === 'efficiency' && activeAt(effect.durationMs, end))
@@ -241,9 +242,15 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
         enemyCategory: enemy.category,
         enemyElements: enemy.elements,
       };
-      const expected = computeDamage(segment.component, segment.panel, segment.heroLevel, target, mods).expected;
+      const result = computeDamage(segment.component, segment.panel, segment.heroLevel, target, mods);
+      const expected = result.expected;
       const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
       const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
+      if (collectRows) {
+        calculations.push({
+          wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: segment.panel, result,
+        });
+      }
       enemy.hp = Math.max(0, enemy.hp - damage);
       dealt += actual;
       if (enemy.hp <= 0) enemy.alive = false;
@@ -278,6 +285,7 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
         startMs: start, endMs: end, timeMs: end, durationMs: segment.durationMs, delayMs: segment.delayMs,
         targetCount: targets.length, damage: dealt,
         enemies: snapshotAll(state, end), buffs: activeBuffs(effects, segment.actor, end), marks: { ...state.marks },
+        calculations,
       });
     }
     state.actions++;

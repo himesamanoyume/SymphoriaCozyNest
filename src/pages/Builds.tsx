@@ -2,7 +2,6 @@
 import type { ReactNode } from "react";
 import {
   loadHeroSkills,
-  selectedSkillLevel,
   loadLoadout,
   loadEnemies,
   loadEnemyBreak,
@@ -18,8 +17,8 @@ import {
 } from "../logic/loadout";
 import { computeStats } from '../logic/stats';
 import { DataVersionError } from '../data/client';
-import type { ParsedSkill } from '../logic/skills';
-import { compileSkills, pinLevelKeys, resolveAxis } from '../combat/axisCompiler';
+import type { DamageComponent, ParsedSkill } from '../logic/skills';
+import { compileSkills, pinLevelKeys, resolveAxis, suggestedProduction } from '../combat/axisCompiler';
 import { shortfallText } from '../combat/engine/shortfall';
 import { preparationText, receiptText } from '../combat/engine/resourceReport';
 import { rowFactsText } from '../combat/engine/rowFacts';
@@ -53,7 +52,8 @@ import Term from "../components/Term";
 import PetBuildCard from "../components/PetBuildCard";
 import MemberCard from "../components/MemberCard";
 import HeroGradesPanel from "../components/HeroGradesPanel";
-import BuildGuide from "../components/BuildGuide";
+import TeamToolbar from "../components/TeamToolbar";
+import SkillDamageCard from "../components/SkillDamageCard";
 import TeamLocks from "../components/TeamLocks";
 import AxisResultList from "../components/AxisResultList";
 import { BATTLE_STATES, type BattleState } from "../logic/conditions";
@@ -70,14 +70,11 @@ import AxisPanel from "../components/AxisPanel";
 import AxisShareSummary from "../components/AxisShareSummary";
 import { parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import { readAxisShare, saveAxisShare } from "../stores/axis";
+import { buildSolveStore } from "../stores/solveResults";
 import { saveSharedTeam } from "../stores/rotationTeam";
 import { Panel } from "../ui/Panel";
-import { confirmAction, toast } from "../ui/feedback";
 import { attrIcon, MARK_ICON } from "../logic/icons";
-import { computePetPanel, defaultPetBuild, selectedFactors } from "../logic/petBuild";
-import { appendNotes, blankHeroGoal, blankPetGoal, petGoalFromBuild, noteId } from "../notebook";
-
-const SKILL_KINDS = ["普攻", "星鸣技", "星决技", "星携技", "天赋技"] as const;
+import { importTeamToNotes } from "../logic/teamNotes";
 
 const ATTR_ROWS: { id: string; label: string; pct?: boolean; tip?: string }[] = [
   { id: "1", label: "攻击" },
@@ -97,10 +94,16 @@ type Member = TeamMemberState;
 
 type AxisSolveSnapshot = Pick<TeamSolveOutput, "score" | "heroScore" | "petScore" | "coverage" | "missingMarks" | "blockedRows" | "team"> & {
   axisKey: string;
-  parsed: ParsedSkill[];
   targetKey: string;
   skillSelections: HeroSkillSelections;
 };
+
+function summaryOf(snapshot: Pick<AxisSolveSnapshot, "score" | "heroScore" | "petScore" | "coverage" | "missingMarks" | "blockedRows">) {
+  return {
+    score: snapshot.score, heroScore: snapshot.heroScore, petScore: snapshot.petScore,
+    coverage: snapshot.coverage, missingMarks: snapshot.missingMarks, blockedRows: snapshot.blockedRows,
+  };
+}
 
 function newMember(heroId: string): Member {
   return {
@@ -175,6 +178,8 @@ export default function Builds() {
   const [solveMsg, setSolveMsg] = useState("");
   const [teamResult, setTeamResult] = useState<AxisSolveSnapshot | null>(null);
   const [solveError, setSolveError] = useState("");
+  const restoreSolveRef = useRef<{ key: string } | null>(null);
+  const solveKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     // 所有批次检查通过后再恢复队伍，避免临时用正文回退求解或覆盖旧存档。
@@ -194,9 +199,36 @@ export default function Builds() {
         setEnemies(e);
         const fallback = l.heroes.find((h) => h.id === "107001")?.id ?? l.heroes[0]?.id ?? "";
         const restored = savedAxis && l.heroes.some((h) => h.id === savedAxis.heroId) ? savedAxis.heroId : fallback;
-        setTeam([newMember(restored), newMember(""), newMember("")]);
-        if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
-          setSkillSelections({ [restored]: savedAxis.skillLevels });
+        const def = e.find((x) => x.name === "迅狼") ?? e[0];
+        const savedSolve = buildSolveStore.get();
+        const canRestore = !!savedSolve && savedSolve.heroId === restored &&
+          savedSolve.team.every(member => !member.heroId || l.heroes.some(h => h.id === member.heroId));
+        if (savedSolve && canRestore) {
+          setTeam(savedSolve.team);
+          setSkillSelections(savedSolve.skillSelections);
+          setLockedTeammates(savedSolve.lockedTeammates ?? [null, null]);
+          setLockedPets(savedSolve.lockedPets ?? [null, null, null]);
+          setEnemyId(e.some(x => x.id === savedSolve.enemyId) ? savedSolve.enemyId : (def?.id ?? ""));
+          setEnemyLevel(savedSolve.enemyLevel);
+          setTarget(savedSolve.target);
+          setBattleStates(savedSolve.battleStates);
+          setSolutions(savedSolve.solutions);
+          setSolutionRank(savedSolve.solutionRank);
+          setTeamResult({
+            ...savedSolve.summary,
+            blockedRows: savedSolve.summary.blockedRows ?? [],
+            team: savedSolve.team,
+            axisKey: savedSolve.axisKey,
+            targetKey: savedSolve.targetKey,
+            skillSelections: savedSolve.skillSelections,
+          });
+          restoreSolveRef.current = { key: savedSolve.key };
+        } else {
+          setTeam([newMember(restored), newMember(""), newMember("")]);
+          if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
+            setSkillSelections({ [restored]: savedAxis.skillLevels });
+          }
+          if (def) setEnemyId(def.id);
         }
         if (savedAxis && restored !== savedAxis.heroId) {
           setAxis([]);
@@ -206,8 +238,6 @@ export default function Builds() {
           setFavorability(undefined);
         }
         setAxisReady(true);
-        const def = e.find((x) => x.name === "迅狼") ?? e[0];
-        if (def) setEnemyId(def.id);
       })
       .catch((e) => setErr(String(e)));
   }, [savedAxis]);
@@ -312,6 +342,7 @@ export default function Builds() {
   );
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce, e.delayMs, e.breakAfterHit, e.restoreBefore, e.beforeAction]));
   const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts, supportFacts, favorability, lockedTeammates, lockedPets]);
+  const buildSolveKey = JSON.stringify([axisKey, targetKey, skillSelections, mainHeroId, mainGrade]);
   const solveVersion = useRef(0);
   function invalidateSolve() {
     // 点击后到 Worker 创建前也可取消。旧任务迟到的进度、异常与 finally 均不得影响新任务。
@@ -323,15 +354,35 @@ export default function Builds() {
     setSolving(false);
     setSolveMsg('');
   }
-  useEffect(() => {
+  function clearSolveState() {
     resetSolve();
     setSolveError('');
     setSolutions([]);
     setSolutionRank(0);
     setTeamResult(null);
-    return invalidateSolve;
-  }, [axisKey, targetKey, parsed, skillSelections]);
-  const displayedResult = teamResult?.team === team && teamResult.axisKey === axisKey && teamResult.parsed === parsed && teamResult.targetKey === targetKey && teamResult.skillSelections === skillSelections
+  }
+  useEffect(() => {
+    if (!axisReady) return;
+    if (solveKeyRef.current === null) {
+      solveKeyRef.current = buildSolveKey;
+      const restored = restoreSolveRef.current;
+      restoreSolveRef.current = null;
+      if (restored && restored.key !== buildSolveKey) {
+        clearSolveState();
+        buildSolveStore.set(null);
+      }
+      return;
+    }
+    if (solveKeyRef.current === buildSolveKey) return;
+    solveKeyRef.current = buildSolveKey;
+    invalidateSolve();
+    clearSolveState();
+    buildSolveStore.set(null);
+    // 清理函数只负责取消未完成任务，不把刚恢复的结果清掉。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [axisReady, buildSolveKey]);
+  useEffect(() => () => invalidateSolve(), []);
+  const displayedResult = teamResult?.team === team && teamResult.axisKey === axisKey && teamResult.targetKey === targetKey && teamResult.skillSelections === skillSelections
     ? teamResult : null;
   const sampleComponent = resolvedAxis[0]?.component ?? parsed[0]?.damage[0];
 
@@ -340,12 +391,34 @@ export default function Builds() {
     return axisTarget(component.element);
   }
 
+  function persistSolve(solutionsNext: TeamSolveSolution[], rank: number, teamNext: Member[], summary: ReturnType<typeof summaryOf>) {
+    buildSolveStore.set({
+      heroId: teamNext[active]?.heroId ?? mainHeroId,
+      key: buildSolveKey,
+      axisKey,
+      targetKey,
+      solutions: solutionsNext,
+      solutionRank: rank,
+      team: teamNext,
+      summary,
+      skillSelections,
+      enemyId,
+      enemyLevel,
+      target,
+      battleStates,
+      lockedTeammates,
+      lockedPets,
+    });
+  }
+
   async function runSolve() {
     if (!axisEntries.length || !data || !hero || !team || !petMap || !skillsMap || !sampleComponent) return;
     const version = ++solveVersion.current;
     setSolving(true);
     setSolutions([]);
+    setSolutionRank(0);
     setTeamResult(null);
+    buildSolveStore.set(null);
     setSolveError("");
     setSolveMsg("准备中…");
     await new Promise((r) => setTimeout(r, 30));
@@ -383,10 +456,16 @@ export default function Builds() {
       solveRunRef.current = run;
       const out = await run.promise;
       if (version !== solveVersion.current) return;
+      const snapshot: AxisSolveSnapshot = {
+        score: out.score, heroScore: out.heroScore, petScore: out.petScore,
+        coverage: out.coverage, missingMarks: out.missingMarks, blockedRows: out.blockedRows,
+        team: out.team, axisKey, targetKey, skillSelections,
+      };
       setTeam(out.team);
       setSolutions(out.recommendations);
       setSolutionRank(1);
-      setTeamResult({ score: out.score, heroScore: out.heroScore, petScore: out.petScore, coverage: out.coverage, missingMarks: out.missingMarks, blockedRows: out.blockedRows, team: out.team, axisKey, parsed, targetKey, skillSelections });
+      setTeamResult(snapshot);
+      persistSolve(out.recommendations, 1, out.team, summaryOf(snapshot));
     } catch (error) {
       if (version === solveVersion.current && !(error instanceof SolverCancelledError)) setSolveError(String(error));
     } finally {
@@ -399,21 +478,30 @@ export default function Builds() {
 
   /** 切换到求解保留的某个搭配：整队一起换，下面的面板/奇波/增益都会按新队伍重算。 */
   function applySolution(solution: TeamSolveSolution) {
+    const snapshot: AxisSolveSnapshot = {
+      score: solution.score, heroScore: solution.heroScore, petScore: solution.petScore,
+      coverage: solution.coverage, missingMarks: solution.missingMarks, blockedRows: solution.blockedRows,
+      team: solution.team, axisKey, targetKey, skillSelections,
+    };
     setTeam(solution.team);
     setSolutionRank(solution.rank);
-    setTeamResult({
-      score: solution.score,
-      heroScore: solution.heroScore,
-      petScore: solution.petScore,
-      coverage: solution.coverage,
-      missingMarks: solution.missingMarks,
-      blockedRows: solution.blockedRows,
-      team: solution.team,
-      axisKey,
-      parsed,
-      targetKey,
-      skillSelections,
-    });
+    setTeamResult(snapshot);
+    persistSolve(solutions, solution.rank, solution.team, summaryOf(snapshot));
+  }
+
+  /** 从技能段伤害卡直接加入主控输出轴，沿用添加伤害段的默认印记收支。 */
+  function addSkillComponent(skill: ParsedSkill, component: DamageComponent) {
+    const previous = resolvedAxis.map(item => item.component);
+    const segment: AxisSegmentState = {
+      id: `axis-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      componentKey: component.key,
+      hits: 1,
+      consume: { ...(component.requiredMarks ?? {}) },
+      produce: suggestedProduction(skill, component, previous),
+      groupId: null,
+      delayMs: 0,
+    };
+    setAxis(current => [...current, segment]);
   }
 
   function patchMember(index: number, patch: Partial<Member>) {
@@ -469,43 +557,6 @@ export default function Builds() {
         : undefined;
       return t.map((x, i) => (i === mi ? { ...x, soul } : x));
     });
-  }
-
-  async function importTeamToNotes(currentTeam: Member[], currentSkills: HeroSkillsMap, builds: PetBuildData) {
-    const team = currentTeam;
-    const skillsMap = currentSkills;
-    const petBuildData = builds;
-    if (!data) return;
-    const heroNotes = team.flatMap(m => {
-      const hero = data.heroes.find(h => h.id === m.heroId);
-      if (!hero) return [];
-      const target = blankHeroGoal();
-      target.level = String(m.level);
-      target.grade = String(m.grade);
-      target.equipment = m.equipment;
-      target.soul = m.soul ?? null;
-      target.skills = Object.fromEntries((skillsMap[m.heroId]?.skills ?? [])
-        .filter(s => SKILL_KINDS.includes(s.kind as typeof SKILL_KINDS[number]))
-        .flatMap(s => [[s.id, String(selectedSkillLevel(s, skillSelections[m.heroId])?.level ?? 1)]]));
-      return [{ id: noteId(), kind: 'hero' as const, heroId: m.heroId, current: blankHeroGoal(), target }];
-    });
-    const petNotes = team.flatMap((m, i) => {
-      if (!m.pet || !petBuildData.pets[m.pet]) return [];
-      const profile = petBuildData.pets[m.pet];
-      const build = m.petBuild ?? defaultPetBuild(profile);
-      const panel = computePetPanel(petBuildData, profile, build, selectedFactors(petBuildData, profile, build), evaluation?.bonds[i]?.pet);
-      return [{ id: noteId(), kind: 'pet' as const, petId: m.pet, current: blankPetGoal(), target: petGoalFromBuild(build, panel.total) }];
-    });
-    const notes = [...heroNotes, ...petNotes];
-    if (!notes.length) return;
-    const ok = await confirmAction({
-      title: '导入精灵笔记？',
-      message: `把当前队伍的 ${heroNotes.length} 个角色与 ${petNotes.length} 只奇波作为目标加入精灵笔记，已有笔记不会删除。`,
-      confirmLabel: '导入',
-    });
-    if (!ok) return;
-    appendNotes(notes);
-    toast('已导入精灵笔记');
   }
 
   function exportAxis() {
@@ -662,25 +713,24 @@ export default function Builds() {
         改动右侧任一装备、灵子、星级、奇波或等级，下方面板与技能段伤害都会立即重算；「搜索最优解」只是先填一套方案。
       </p>
 
-      <div className="build-toolbar">
-        <button
-          type="button"
-          onClick={() => {
-            setTeam([newMember(team[0].heroId), newMember(""), newMember("")]);
-            setTeamResult(null);
-            setSolutions([]);
-            setSolutionRank(0);
-          }}
-        >
-          清空配装
-        </button>
-        <button type="button" onClick={() => {
-          if (team && petBuildData && skillsMap && data) void importTeamToNotes(team, skillsMap, petBuildData);
-        }} disabled={!team?.some(m => m.heroId) || !petBuildData || !skillsMap || !data}>
-          导入精灵笔记
-        </button>
-        <BuildGuide hasAxis={axisEntries.length > 0} solving={solving} />
-      </div>
+      <TeamToolbar
+        onClear={() => {
+          setTeam([newMember(team[0].heroId), newMember(""), newMember("")]);
+          setTeamResult(null);
+          setSolutions([]);
+          setSolutionRank(0);
+          buildSolveStore.set(null);
+        }}
+        onImportNotes={() => {
+          if (team && petBuildData && skillsMap && data) void importTeamToNotes({
+            data, team, skillsMap, skillSelections, petBuildData,
+            petBondOf: (i) => evaluation?.bonds[i]?.pet,
+          });
+        }}
+        canImportNotes={!!team?.some(m => m.heroId) && !!petBuildData && !!skillsMap && !!data}
+        hasAxis={axisEntries.length > 0}
+        solving={solving}
+      />
 
       <div className="build-controls-shortcut">
         <a href="#build-controls">回到求解设置 ↑</a>
@@ -1364,62 +1414,14 @@ export default function Builds() {
             extra={<span className="muted" style={{ fontWeight: 400, fontSize: 10 }}>· 随右侧配置实时重算</span>}
           >
             {parsed.map((p) => (
-              <div key={p.id} className="skill-block">
-                <div className="skill-head">
-                  {(() => {
-                    const icon = heroSkills?.skills.find((s) => s.id === p.id)?.icon;
-                    return icon ? <img className="skill-icon" src={icon} alt="" loading="lazy" /> : null;
-                  })()}
-                  <Term tip={p.description} content={<SkillText text={p.description} />}><b>{p.title}</b></Term>
-                  <span className="muted">{p.kind} · Lv{p.level}</span>
-                </div>
-                <p className="muted skill-dmg-note">
-    
-                </p>
-                <div className="table-wrap">
-                <table className="dmg-table">
-                  <thead>
-                    <tr><th>段</th><th>倍率</th><th>类型</th><th className="r">非暴击</th><th className="r">暴击</th><th className="r">期望</th></tr>
-                  </thead>
-                  <tbody>
-                    {p.damage.map((d) => {
-                      if (d.castOnly) return <tr key={d.key}>
-                        <td><Term tip={d.sourceText}>{d.name}</Term></td><td colSpan={5}>{d.pickup ? '拾取物品，不施放技能' : '仅施放，无命中伤害'}</td>
-                      </tr>;
-                      const r = computeDamage(d, previewPanel, team[active].level, end ? targetAtHit(targetFor(d), end) : targetFor(d), previewMods);
-                      return (
-                        <tr key={d.key} className={d.reference ? "is-reference" : undefined}>
-                          <td>
-                            <Term tip={d.reference ? '技能说明中的合计倍率，仅供参考，不会重复计入输出轴。'
-                              : `${p.title} · ${d.name}\n按${d.basis === 'ATK' ? '攻击力' : d.basis === 'DEF' ? '防御力' : '生命上限'}的 ${d.ratio}% 计算${d.hits > 1 ? `，共 ${d.hits} 击` : ''}。${d.mark ? '只有消耗对应印记才会触发超限伤害。' : ''}`}>
-                              {d.name}
-                            </Term>
-                            {d.reference ? <span className="ref-tag">参考</span> : null}
-                          </td>
-                          <td>{d.ratio}%{d.hits > 1 ? ` ×${d.hits}` : ""}</td>
-                          <td>
-                            <span className={`ty ty-${d.type}`}>{d.type === "normal" ? "常规" : d.type === "overload" ? "超限" : "真伤"}</span>
-                            <span className="el">{d.element}</span>
-                          </td>
-                          <td className="r">{r.normal.toLocaleString("zh-CN")}</td>
-                          <td className="r">{r.critical.toLocaleString("zh-CN")}</td>
-                          <td className="r strong">{r.expected.toLocaleString("zh-CN")}</td>
-                        </tr>
-                      );
-                    })}
-                    {p.heal.map((h) => (
-                      <tr key={h.key}>
-                        <td><Term tip={`${h.sourceText}\n右侧为单次治疗量，按施放者面板估算。各角色的受疗加成见输出轴结算。`}>{h.interval ? `每${h.interval}秒治疗` : `${h.trigger ?? ''}治疗`}</Term></td>
-                        <td>{h.ratio}%{(h.ticks ?? 1) > 1 && ` ${h.maximum ? '至多' : ''}×${h.ticks}`}</td>
-                        <td><span className="ty ty-heal">治疗</span></td>
-                        <td className="r" colSpan={2}>—</td>
-                        <td className="r strong">{computeHeal(h, stats?.totals ?? {}).toLocaleString("zh-CN")}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                </div>
-              </div>
+              <SkillDamageCard
+                key={p.id}
+                skill={p}
+                icon={heroSkills?.skills.find((s) => s.id === p.id)?.icon}
+                damageOf={(d) => computeDamage(d, previewPanel, team[active].level, end ? targetAtHit(targetFor(d), end) : targetFor(d), previewMods)}
+                healOf={(h) => computeHeal(h, stats?.totals ?? {})}
+                onAdd={addSkillComponent}
+              />
             ))}
           </Panel>
 

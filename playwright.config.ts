@@ -20,6 +20,7 @@ export default defineConfig({
     // 常规交互测试从已看过指引的用户开始；首次访问由 build-guide.spec.ts 用空存储验证。
     storageState: { cookies: [], origins: [{ origin: 'http://127.0.0.1:5174', localStorage: [
       { name: 'symphoria.buildGuide.v1', value: 'seen' },
+      { name: 'symphoria.rotationGuide.v1', value: 'seen' },
     ] }] },
     trace: "retain-on-failure",
   },
