@@ -50,6 +50,13 @@ interface SimState {
   killTimeMs: number;
 }
 
+interface PlannedPart {
+  part: RotationSegment;
+  marksBefore: Record<string, number>;
+  marksAfter: Record<string, number>;
+  skipped?: string;
+}
+
 export interface RotationStepOutcome {
   ok: boolean;
   skipped?: string;
@@ -290,8 +297,8 @@ export function emptyRotationState(): Omit<RotationSimulation, 'rows' | 'finalEn
 }
 
 /**
- * 连续排轴执行器：每次 step 执行一个动作段，不把段列表当作整体循环。
- * 自动搜索按需不断生成下一段直到击杀；手动输出轴用完即停并提示未击杀。
+ * 连续排轴执行器：每次 step 执行一次施放动作（可包含按顺序排列的第一击、后续段与派生段）。
+ * 不把段列表当作整体循环；每个伤害段再按命中次数逐击结算架势与回能。
  */
 export class RotationRunner {
   readonly input: RotationSimulateInput;
@@ -392,22 +399,23 @@ export class RotationRunner {
     actor: RotationActorBuild | undefined,
     timeMs: number,
     reason: string,
+    marks = this.state.marks,
   ): void {
     if (!this.collectRows) return;
     const state = this.state;
     state.rows.push({
-      index: state.actions, segmentId: segment.id, actor: segment.actor,
+      index: state.rows.length, segmentId: segment.id, actor: segment.actor,
       actorName: actor?.name ?? "空闲", skillId: segment.skillId, skillTitle: segment.skillTitle,
       componentName: segment.component.name, element: segment.component.element,
       type: segment.component.type, category: segment.component.category,
       startMs: timeMs, endMs: timeMs, timeMs, durationMs: segment.durationMs, chainMs: 0,
       delayMs: segment.delayMs, targetCount: 0, damage: 0, skipped: reason,
       enemies: this.snapshots(timeMs), buffs: activeBuffs(this.input.effects, segment.actor, timeMs),
-      marks: { ...state.marks }, energy: energySnapshot(state),
+      marks: { ...marks }, energy: energySnapshot(state),
     });
   }
 
-  step(segment: RotationSegment): RotationStepOutcome {
+  step(action: RotationSegment): RotationStepOutcome {
     this.ensureStarted();
     const state = this.state;
     this.input.signal?.throwIfAborted();
@@ -418,9 +426,9 @@ export class RotationRunner {
       return { ok: false, stopped: true };
     }
 
-    if (segment.source === "idle") {
+    if (action.source === "idle") {
       const start = state.time;
-      const wait = Math.max(0, segment.delayMs);
+      const wait = Math.max(0, action.delayMs);
       const end = start + wait;
       if (end > this.maxMs) {
         state.time = this.maxMs;
@@ -432,9 +440,9 @@ export class RotationRunner {
       state.time = end;
       if (this.collectRows) {
         state.rows.push({
-          index: state.actions, segmentId: segment.id, actor: -1, actorName: "空闲",
-          skillId: segment.skillId, skillTitle: segment.skillTitle, componentName: segment.component.name,
-          element: segment.component.element, type: segment.component.type, category: segment.component.category,
+          index: state.rows.length, segmentId: action.id, actor: -1, actorName: "空闲",
+          skillId: action.skillId, skillTitle: action.skillTitle, componentName: action.component.name,
+          element: action.component.element, type: action.component.type, category: action.component.category,
           startMs: start, endMs: end, timeMs: end, durationMs: wait, chainMs: wait, delayMs: wait, targetCount: 0,
           damage: 0, enemies: this.snapshots(end), buffs: activeBuffs(this.input.effects, 0, end),
           marks: { ...state.marks }, energy: energySnapshot(state),
@@ -445,30 +453,65 @@ export class RotationRunner {
       return { ok: true };
     }
 
-    const actor = this.actorMap.get(segment.actor);
+    const actor = this.actorMap.get(action.actor);
     if (!actor) {
       state.valid = false;
-      state.invalidReason = `角色 ${segment.actor} 不在队伍中`;
+      state.invalidReason = `角色 ${action.actor} 不在队伍中`;
       return { ok: false, stopped: true };
     }
-
-    const cost = Object.entries(segment.consume ?? {}).filter(([, value]) => value > 0);
-    const short = cost.find(([element, amount]) => (state.marks[element] ?? 0) < amount);
-    if (short) {
-      const reason = `缺少${short[0]}印记 ${state.marks[short[0]] ?? 0}/${short[1]}`;
+    const parts = action.parts?.length ? action.parts : [action];
+    if (action.prerequisiteMissing) {
+      const reason = `需先执行前置段：${action.prerequisiteMissing}`;
       if (this.strict) {
         state.valid = false;
-        state.invalidReason = `${segment.skillTitle} ${reason}`;
+        state.invalidReason = `${action.skillTitle} ${reason}`;
         return { ok: false, stopped: true };
       }
-      this.recordSkipped(segment, actor, state.time, reason);
+      this.recordSkipped(parts[0], actor, state.time, reason);
       state.actions++;
       return { ok: false, skipped: reason };
     }
 
-    const energy = state.energy.get(segment.actor);
-    const pool = segment.energyPool ?? (segment.source === 'pet' ? 'pet' : 'hero');
-    const need = Math.max(0, segment.energyCost ?? 0);
+    // 先按施放顺序预算印记，严格模式缺印时整个施放不启动且不改动状态。
+    const planned: PlannedPart[] = [];
+    let tempMarks = { ...state.marks };
+    let executable = 0;
+    for (const part of parts) {
+      const cost = Object.entries(part.consume ?? {}).filter(([, value]) => value > 0);
+      const short = cost.find(([element, amount]) => (tempMarks[element] ?? 0) < amount);
+      if (short) {
+        const reason = `缺少${short[0]}印记 ${tempMarks[short[0]] ?? 0}/${short[1]}`;
+        if (this.strict) {
+          state.valid = false;
+          state.invalidReason = `${part.skillTitle} ${reason}`;
+          return { ok: false, stopped: true };
+        }
+        planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: reason });
+        continue;
+      }
+      const after = { ...tempMarks };
+      for (const [element, amount] of Object.entries(part.consume ?? {})) {
+        if (amount > 0) after[element] = Math.max(0, (after[element] ?? 0) - amount);
+      }
+      for (const [element, amount] of Object.entries(part.produce ?? {})) {
+        if (amount > 0) after[element] = Math.min(MARK_CAP, (after[element] ?? 0) + amount);
+      }
+      planned.push({ part, marksBefore: tempMarks, marksAfter: after });
+      tempMarks = after;
+      executable++;
+    }
+    if (!executable) {
+      for (const item of planned) {
+        if (item.skipped) this.recordSkipped(item.part, actor, state.time, item.skipped, item.marksBefore);
+      }
+      state.actions++;
+      const reason = planned.find(item => item.skipped)?.skipped;
+      return { ok: false, skipped: reason };
+    }
+
+    const energy = state.energy.get(action.actor);
+    const pool = action.energyPool ?? (action.source === 'pet' ? 'pet' : 'hero');
+    const need = Math.max(0, action.energyCost ?? 0);
     if (need > 0 && energy) {
       const current = pool === 'pet' ? energy.pet : energy.hero;
       if (current + 1e-9 < need) {
@@ -476,23 +519,23 @@ export class RotationRunner {
         const reason = `${label}不足 ${Math.round(current * 10) / 10}/${Math.round(need * 10) / 10}`;
         if (this.strict) {
           state.valid = false;
-          state.invalidReason = `${segment.skillTitle} ${reason}`;
+          state.invalidReason = `${action.skillTitle} ${reason}`;
           return { ok: false, stopped: true };
         }
-        this.recordSkipped(segment, actor, state.time, reason);
+        this.recordSkipped(parts[0], actor, state.time, reason);
         state.actions++;
         return { ok: false, skipped: reason };
       }
     }
 
-    const key = `${segment.actor}:${segment.skillId}`;
+    const key = `${action.actor}:${action.skillId}`;
     const ready = state.readyAt.get(key) ?? 0;
-    let start = Math.max(state.time + Math.max(0, segment.delayMs), ready);
-    if (state.prevActor !== undefined && state.prevActor !== segment.actor) start += ROTATION_SWITCH_MS;
-    const actionMs = Math.max(0, segment.durationMs);
-    const chainMs = segment.chainMs === undefined || !Number.isFinite(segment.chainMs)
-      ? actionMs : Math.max(0, Math.min(actionMs, segment.chainMs));
-    // 命中与快照发生在动作可衔接点；下一条立即从这里开始，不等完整动作时长。
+    let start = Math.max(state.time + Math.max(0, action.delayMs), ready);
+    if (state.prevActor !== undefined && state.prevActor !== action.actor) start += ROTATION_SWITCH_MS;
+    const actionMs = Math.max(0, action.durationMs);
+    const chainMs = action.chainMs === undefined || !Number.isFinite(action.chainMs)
+      ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
+    // 命中与快照发生在动作可衔接点；下一次施放立即从这里开始，不等完整动作时长。
     const end = start + chainMs;
     if (end > this.maxMs) {
       state.time = this.maxMs;
@@ -507,95 +550,100 @@ export class RotationRunner {
       else energy.hero = Math.max(0, energy.hero - need);
     }
 
-    const alive = waveAlive(state, state.waveIndex);
-    const targets = segment.targets > 0 ? alive.slice(0, segment.targets) : alive.slice(0, 1);
-    let dealt = 0;
-    let hitAny = false;
-    const calculations: NonNullable<RotationRow['calculations']> = [];
-    const efficiency = ((segment.panel['222'] || 0) / 1e4)
-      + this.input.effects.filter(effect => (effect.scope === 'team' || (effect.scope === 'actor' && effect.actor === segment.actor))
-        && effect.kind === 'efficiency' && activeAt(effect.durationMs, end))
-        .reduce((sum, effect) => sum + effect.value * Math.max(1, effect.stacks) / 100, 0);
-    const weak = segment.component.nativeElementId === undefined ? 0
-      : (this.input.data.weakBreak[String(segment.component.nativeElementId)] ?? 0);
-    const hits = Math.max(1, segment.component.hits);
-    for (const enemy of targets) {
-      if (!enemy.alive) continue;
-      hitAny = true;
-      const mods = activeTeamMods(segment.selfMods ?? actor.selfMods, this.input.effects, segment.actor, end);
-      const target: TargetProfile = {
-        level: enemy.level,
-        defense: enemy.defense,
-        elementResistance: enemy.elementResistance,
-        resistance: enemy.resistance,
-        suppression: true,
-        advantage: elementAdvantage(primaryElement(segment.component.element), enemy.elements),
-        broken: enemy.broken && enemy.canBreak,
-        canBreak: enemy.canBreak,
-        enemyCategory: enemy.category,
-        enemyElements: enemy.elements,
-      };
-      const result = computeDamage(segment.component, segment.panel, segment.heroLevel, target, mods);
-      const expected = result.expected;
-      const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
-      const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
-      if (this.collectRows) {
-        calculations.push({
-          wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: segment.panel, result,
-        });
+    const mods = activeTeamMods(action.selfMods ?? actor.selfMods, this.input.effects, action.actor, end);
+    let totalDealt = 0;
+    for (const item of planned) {
+      const part = item.part;
+      if (item.skipped) {
+        this.recordSkipped(part, actor, end, item.skipped, item.marksBefore);
+        continue;
       }
-      enemy.hp = Math.max(0, enemy.hp - damage);
-      dealt += actual;
-      if (enemy.hp <= 0) enemy.alive = false;
-      else syncEnemyBars(enemy);
-      if (enemy.alive && enemy.canBreak && !enemy.broken && weak > 0 && enemy.toughness > 0) {
-        // weakBreakDamageRate 以 10000 为满条：1666 = 目标的 16.66% 架势条，而不是 1666 点。
-        const reduce = enemy.toughnessMax * (weak / 10000) * hits * Math.max(0, 1 + efficiency);
-        enemy.toughness = Math.max(0, enemy.toughness - reduce);
-        if (enemy.toughness <= 0) {
-          enemy.broken = true;
-          enemy.brokenUntil = end + ROTATION_BREAK_MS;
+      const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
+      const hitCount = Math.max(1, hits);
+      const single = { ...part.component, hits: 1 };
+      const efficiency = ((part.panel['222'] || 0) / 1e4)
+        + this.input.effects.filter(effect => (effect.scope === 'team' || (effect.scope === 'actor' && effect.actor === part.actor))
+          && effect.kind === 'efficiency' && activeAt(effect.durationMs, end))
+          .reduce((sum, effect) => sum + effect.value * Math.max(1, effect.stacks) / 100, 0);
+      const weak = part.component.nativeElementId === undefined ? 0
+        : (this.input.data.weakBreak[String(part.component.nativeElementId)] ?? 0);
+      const recovery = part.component.recovery
+        ?? (part.component.nativeElementId === undefined ? undefined : this.input.data.recovery?.[String(part.component.nativeElementId)]);
+      for (let hitIndex = 0; hitIndex < hitCount; hitIndex++) {
+        const alive = waveAlive(state, state.waveIndex);
+        if (!alive.length) break;
+        const targets = part.targets > 0 ? alive.slice(0, part.targets) : alive.slice(0, 1);
+        let hitDamage = 0;
+        let hitAny = false;
+        const calculations: NonNullable<RotationRow['calculations']> = [];
+        for (const enemy of targets) {
+          if (!enemy.alive) continue;
+          hitAny = true;
+          const target: TargetProfile = {
+            level: enemy.level,
+            defense: enemy.defense,
+            elementResistance: enemy.elementResistance,
+            resistance: enemy.resistance,
+            suppression: true,
+            advantage: elementAdvantage(primaryElement(single.element), enemy.elements),
+            broken: enemy.broken && enemy.canBreak,
+            canBreak: enemy.canBreak,
+            enemyCategory: enemy.category,
+            enemyElements: enemy.elements,
+          };
+          const result = computeDamage(single, part.panel, part.heroLevel, target, mods);
+          const expected = result.expected;
+          const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
+          const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
+          if (this.collectRows) {
+            calculations.push({
+              wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: part.panel, result,
+            });
+          }
+          enemy.hp = Math.max(0, enemy.hp - damage);
+          hitDamage += actual;
+          if (enemy.hp <= 0) enemy.alive = false;
+          else syncEnemyBars(enemy);
+          if (enemy.alive && enemy.canBreak && !enemy.broken && weak > 0 && enemy.toughness > 0) {
+            // weakBreakDamageRate 以 10000 为满条：1666 = 目标的 16.66%。
+            // 逐击扣除，多段攻击每一击分别按 weak / 10000 结算，不再把整组命中一次性砸掉。
+            const reduce = enemy.toughnessMax * (weak / 10000) * Math.max(0, 1 + efficiency);
+            enemy.toughness = Math.max(0, enemy.toughness - reduce);
+            if (enemy.toughness <= 0) {
+              enemy.broken = true;
+              enemy.brokenUntil = end + ROTATION_BREAK_MS;
+            }
+          }
+        }
+        if (hitAny) {
+          totalDealt += hitDamage;
+          if (energy && !part.component.summon && recovery) {
+            // 每一击分别回能；不再按整组命中一次性结算。
+            if (recovery[0] > 0) energy.hero = Math.min(energy.heroMax, energy.hero + recovery[0] / 10000);
+            if (recovery[1] > 0) energy.pet = Math.min(energy.petMax, energy.pet + recovery[1] / 10000);
+          }
+        }
+        if (this.collectRows && (hitAny || hitCount === 1)) {
+          state.rows.push({
+            index: state.rows.length, segmentId: part.id, actor: part.actor, actorName: actor.name,
+            skillId: part.skillId, skillTitle: part.skillTitle, componentName: part.component.name,
+            element: part.component.element, type: part.component.type, category: part.component.category,
+            startMs: start, endMs: end, timeMs: end,
+            durationMs: part.durationMs || action.durationMs, chainMs,
+            delayMs: action.delayMs, targetCount: targets.length, damage: hitDamage,
+            ...(hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
+            enemies: this.snapshots(end), buffs: activeBuffs(this.input.effects, part.actor, end),
+            marks: { ...item.marksAfter }, energy: energySnapshot(state), calculations,
+          });
         }
       }
+      state.marks = { ...item.marksAfter };
     }
-
-    // 命中回能：元素配置的 recoverSP（角色 SP）和 petRecoverSP（该角色携带的奇波能量）。
-    // 同一次施放只按技能元素行与命中次数结算一次，不按目标数放大。
-    if (hitAny && energy && !segment.component.summon) {
-      const el = segment.component.nativeElementId;
-      const recovery = segment.component.recovery ?? (el === undefined ? undefined : this.input.data.recovery?.[String(el)]);
-      if (recovery) {
-        if (recovery[0] > 0) energy.hero = Math.min(energy.heroMax, energy.hero + (recovery[0] / 10000) * hits);
-        if (recovery[1] > 0) energy.pet = Math.min(energy.petMax, energy.pet + (recovery[1] / 10000) * hits);
-      }
-    }
-
-    // 标记收支在当前段完成后入账，按容量上限截断。
-    const nextMarks = { ...state.marks };
-    for (const [element, amount] of Object.entries(segment.consume ?? {})) {
-      if (amount > 0) nextMarks[element] = Math.max(0, (nextMarks[element] ?? 0) - amount);
-    }
-    for (const [element, amount] of Object.entries(segment.produce ?? {})) {
-      if (amount > 0) nextMarks[element] = Math.min(MARK_CAP, (nextMarks[element] ?? 0) + amount);
-    }
-    state.marks = nextMarks;
     state.time = end;
-    state.prevActor = segment.actor;
-    state.totalDamage += dealt;
-    if (segment.cooldownMs > 0) state.readyAt.set(key, start + segment.cooldownMs);
+    state.prevActor = action.actor;
+    state.totalDamage += totalDealt;
+    if (action.cooldownMs > 0) state.readyAt.set(key, start + action.cooldownMs);
     else state.readyAt.delete(key);
-    if (this.collectRows) {
-      state.rows.push({
-        index: state.actions, segmentId: segment.id, actor: segment.actor, actorName: actor.name,
-        skillId: segment.skillId, skillTitle: segment.skillTitle, componentName: segment.component.name,
-        element: segment.component.element, type: segment.component.type, category: segment.component.category,
-        startMs: start, endMs: end, timeMs: end, durationMs: segment.durationMs, chainMs,
-        delayMs: segment.delayMs,
-        targetCount: targets.length, damage: dealt,
-        enemies: this.snapshots(end), buffs: activeBuffs(this.input.effects, segment.actor, end),
-        marks: { ...state.marks }, energy: energySnapshot(state), calculations,
-      });
-    }
     state.actions++;
     advanceWave(state, this.input.waves, end);
     return { ok: true };

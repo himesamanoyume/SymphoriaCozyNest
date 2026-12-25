@@ -36,7 +36,7 @@ test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回�
   await page.keyboard.press('Escape');
 
   // 把默认敌人血量调低，方便手动添加的三段伤害直接确认击杀。
-  await page.locator('.rotation-enemy-fields input').nth(1).fill('800');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('600');
   const addButtons = page.locator('.rotation-skill-card .skill-add-cell button');
   await addButtons.nth(0).click();
   await addButtons.nth(2).click();

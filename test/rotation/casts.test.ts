@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { buildCastPlans, type CastActionMeta } from '../../src/rotation/casts';
+import type { DamageComponent, ParsedSkill } from '../../src/logic/skills';
+
+const comp = (key: string, name: string, category: string, extra: Partial<DamageComponent> = {}): DamageComponent => ({
+  key, name, label: name, basis: 'ATK', ratio: 100, hits: 1, element: '风', type: 'normal', category,
+  canCrit: false, sourceText: name, ...extra,
+});
+
+const meta = (actor: number, key: string, extra: Partial<CastActionMeta> = {}): CastActionMeta => ({
+  actor, ownerName: '测试角色', source: 'hero', skillId: key.split(':')[0], skillTitle: '测试技能',
+  panel: { '1': 1000 }, heroLevel: 100, selfMods: {}, durationMs: 4000, chainMs: 1000,
+  chainKnown: true, cooldownMs: 3000, energyCost: 0, energyPool: 'hero', ...extra,
+});
+
+describe('排轴施放动作分组', () => {
+  it('星鸣技的第一击、后续段与露米响应按顺序组成一次施放，并应用条件冷却 18 秒', () => {
+    const skill: ParsedSkill = {
+      id: '10700112', kind: '星鸣技', title: '穿流之舞', level: 1,
+      description: '触发后续攻击后，该技能冷却时间增加到18秒。',
+      damage: [
+        comp('10700112:0', '星鸣技 第一击', '星鸣技', { nativeSkillId: '10700142', block: '10700112:0' }),
+        comp('10700112:1', '星鸣技 第二击', '星鸣技', { nativeSkillId: '10700142', block: '10700112:0' }),
+        comp('10700112:2', '露米 第一击~第五击', '星鸣技', { nativeSkillId: '48005603', hits: 5, block: '10700112:2' }),
+        comp('10700112:3', '星结合击', '星结合击', { nativeSkillId: '10700126' }),
+      ],
+      heal: [],
+    };
+    const metas = new Map(skill.damage.map(component => [component.key, meta(0, component.key)]));
+    const plans = buildCastPlans(0, [skill], key => metas.get(key), () => ({
+      description: skill.description, cooldownSeconds: 3, energyCost: 0,
+    }));
+    expect(plans).toHaveLength(2);
+    expect(plans[0].kind).toBe('星鸣技');
+    expect(plans[0].auto).toBe(true);
+    expect(plans[0].parts.map(part => part.componentKey)).toEqual(['10700112:0', '10700112:1', '10700112:2']);
+    expect(plans[0].cooldownMs).toBe(18000);
+    expect(plans[0].chainMs).toBe(1000);
+    expect(plans[0].parts[2].component.hits).toBe(5);
+    expect(plans[1].kind).toBe('星结合击');
+    expect(plans[1].auto).toBe(false);
+    expect(plans[1].cooldownMs).toBe(3000);
+  });
+
+  it('普攻三段合并成一次连段施放，单独的派生攻击不会被自动搜索反复复读', () => {
+    const skill: ParsedSkill = {
+      id: 's', kind: '普攻', title: '测试普攻', level: 1, description: '',
+      damage: [
+        comp('s:a', '普攻 第一段', '普攻', { block: 's:0' }),
+        comp('s:b', '普攻 第二段', '普攻', { block: 's:0' }),
+        comp('s:d', '派生攻击', '普攻', { nativeSkillId: '10700102' }),
+        comp('s:e', '露米 第一击~第三击', '普攻', { nativeSkillId: '48005601', hits: 3, block: 's:2' }),
+      ],
+      heal: [],
+    };
+    const metas = new Map(skill.damage.map(component => [component.key, meta(0, component.key, { chainKnown: false })]));
+    const plans = buildCastPlans(0, [skill], key => metas.get(key), () => ({
+      description: '', cooldownSeconds: 0, energyCost: 0,
+    }));
+    expect(plans).toHaveLength(2);
+    expect(plans[0].parts.map(part => part.componentKey)).toEqual(['s:a', 's:b']);
+    expect(plans[0].auto).toBe(true);
+    expect(plans[1].parts.map(part => part.componentKey)).toEqual(['s:d', 's:e']);
+    expect(plans[1].auto).toBe(false);
+  });
+});

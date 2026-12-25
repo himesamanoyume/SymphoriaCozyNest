@@ -78,8 +78,65 @@ describe('排轴模拟', () => {
         enemy('e', 100000, { toughnessMax: 2750, toughness: 2750, canBreak: true }),
       ] }],
     });
-    expect(result.rows[0].enemies[0].toughness).toBe(Math.round(2750 - 2750 * 0.1666 * 2));
-    expect(result.rows[0].enemies[0].broken).toBe(false);
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows[0].hit).toBe(1);
+    expect(result.rows[0].hitTotal).toBe(2);
+    expect(result.rows[0].enemies[0].toughness).toBe(Math.round(2750 - 2750 * 0.1666));
+    expect(result.rows[1].enemies[0].toughness).toBe(Math.round(2750 - 2750 * 0.1666 * 2));
+    expect(result.rows[1].enemies[0].broken).toBe(false);
+  });
+
+  it('一次施放按第一击→后续派生顺序结算，冷却与能量只扣一次', () => {
+    const actorWithEnergy: RotationActorBuild[] = [{ ...actors[0], energyInitial: 100 }];
+    const parts = [
+      segment('p0', { component: component('p0', 100, 1), produce: { 风: 1 } }),
+      segment('p1', { component: component('p1', 200, 3, { nativeElementId: 88 }), consume: { 风: 1 } }),
+    ];
+    const cast: RotationSegment = segment('cast', {
+      parts, componentKey: 'p0', consume: {}, produce: {}, durationMs: 4000, chainMs: 2000,
+      cooldownMs: 5000, energyCost: 100, skillId: 'castSkill', component: component('p0', 100, 1),
+    });
+    const result = simulateRotation({
+      segments: [cast], actors: actorWithEnergy, effects: [],
+      data: { ...data, weakBreak: { 88: 10000 }, recovery: {} },
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [
+        enemy('e', 100000, { toughnessMax: 2750, toughness: 2750, canBreak: true }),
+      ] }],
+    });
+    expect(result.rows.map(row => row.segmentId)).toEqual(['p0', 'p1', 'p1', 'p1']);
+    expect(result.rows.map(row => row.index)).toEqual([0, 1, 2, 3]);
+    expect(result.rows.map(row => row.hitTotal)).toEqual([undefined, 3, 3, 3]);
+    expect(result.rows.slice(1).map(row => row.hit)).toEqual([1, 2, 3]);
+    expect(result.rows[0].damage).toBe(1000);
+    expect(result.rows.slice(1).map(row => row.damage)).toEqual([2000, 2000, 2000]);
+    expect(result.totalDamage).toBe(7000);
+    expect(result.rows[0].enemies[0].toughness).toBe(2750);
+    expect(result.rows[3].enemies[0].toughness).toBe(0);
+    expect(result.rows[3].energy[0].hero).toBe(0);
+    expect(result.rows[0].marks).toEqual({ 风: 1 });
+    expect(result.rows[3].marks).toEqual({ 风: 0 });
+    expect(result.actions).toBe(1);
+    expect(result.killTimeMs).toBe(2000);
+    expect(result.rows[0].endMs).toBe(2000);
+  });
+
+  it('缺少前置段的派生施放会被拒绝或跳过', () => {
+    const orphan = segment('orphan', {
+      prerequisiteMissing: '星鸣技 第一击', skillTitle: '穿流之舞',
+    });
+    const strict = simulateRotation({
+      segments: [orphan], actors, effects: [], data, strict: true,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000)] }],
+    });
+    expect(strict.valid).toBe(false);
+    expect(strict.invalidReason).toContain('前置段');
+    const manual = simulateRotation({
+      segments: [orphan], actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000)] }],
+    });
+    expect(manual.rows[0].skipped).toContain('前置段');
+    expect(manual.totalDamage).toBe(0);
+    expect(manual.killTimeMs).toBe(0);
   });
 
   it('动作在可衔接点立即结束并接下一段，不等完整动作时长', () => {

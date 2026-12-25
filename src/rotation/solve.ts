@@ -64,10 +64,12 @@ function simulateOrder(input: RotationSolveInput, pool: readonly RotationSegment
 }
 
 function makeSolution(order: string[], segments: RotationSegment[], result: RotationSimulation): RotationSolution {
+  // 应用候选时输出轴需要逐段展示第一击、后续段与派生段，所以展平施放内的 parts。
+  const flat = segments.flatMap(segment => segment.parts?.length ? segment.parts : [segment]);
   return {
     rank: 0, order, killTimeMs: result.killTimeMs, totalDamage: result.totalDamage,
     killed: result.killed, totalMs: result.killTimeMs,
-    remainingHp: remainingEnemyHp(result.finalEnemies), segments,
+    remainingHp: remainingEnemyHp(result.finalEnemies), segments: flat,
   };
 }
 

@@ -1,0 +1,203 @@
+import { actionOf, castSequence } from '../combat/engine/casts';
+import { suggestedProduction } from '../combat/axisCompiler';
+import type { DamageComponent, ParsedSkill } from '../logic/skills';
+import type { TeamMods } from '../logic/damage';
+import type { RotationSegment } from './types';
+
+/** 与页面 ActionMeta 结构对齐的最小字段集；冷却/能量由施放级统一记账。 */
+export interface CastActionMeta {
+  actor: number;
+  ownerName: string;
+  source: 'hero' | 'pet' | 'idle';
+  skillId: string;
+  skillTitle: string;
+  panel: Record<string, number>;
+  heroLevel: number;
+  selfMods: TeamMods;
+  durationMs: number;
+  chainMs: number;
+  chainKnown: boolean;
+  cooldownMs: number;
+  energyCost: number;
+  energyPool: 'hero' | 'pet';
+}
+
+export interface SkillCastOptions {
+  description?: string;
+  cooldownSeconds?: number | null;
+  energyCost?: number | null;
+}
+
+export interface RotationCastPlan {
+  id: string;
+  actor: number;
+  skillId: string;
+  skillTitle: string;
+  kind: string;
+  source: 'hero' | 'pet';
+  cooldownMs: number;
+  energyCost: number;
+  energyPool: 'hero' | 'pet';
+  durationMs: number;
+  chainMs: number;
+  weight: number;
+  auto: boolean;
+  firstPartName: string;
+  parts: RotationSegment[];
+  segment: RotationSegment;
+}
+
+const AUTO_KINDS = new Set(['普攻', '重击', '闪击', '跃击', '星鸣技', '星决技', '星携技']);
+
+function conditionalCooldownMs(description: string | undefined): number | undefined {
+  if (!description) return undefined;
+  let result: number | undefined;
+  for (const match of description.matchAll(/冷却时间(?:增加|延长)?(?:到|至)\s*(\d+(?:\.\d+)?)\s*秒/g)) {
+    const value = Number(match[1]);
+    if (Number.isFinite(value) && value > 0) result = Math.max(result ?? 0, value * 1000);
+  }
+  return result;
+}
+
+/** 把技能页拆成“施放动作”：一个动作包含第一击、后续段与派生段的顺序列表，而不是可单独复读的碎片。 */
+export function buildCastPlans(
+  actorIndex: number,
+  parsed: ParsedSkill[],
+  metaOf: (componentKey: string) => CastActionMeta | undefined,
+  optionsOf: (skill: ParsedSkill) => SkillCastOptions,
+): RotationCastPlan[] {
+  const plans: RotationCastPlan[] = [];
+  for (const skill of parsed) {
+    const isPet = skill.kind === '特技' || skill.damage.some(component => component.key.startsWith('pet:'));
+    const options = optionsOf(skill);
+    const seen = new Set<string>();
+    const components: DamageComponent[] = [];
+    for (const component of skill.damage) {
+      if (component.reference || component.inactiveVariant || component.castOnly) continue;
+      if (seen.has(component.key)) continue;
+      if (!metaOf(component.key)) continue;
+      seen.add(component.key);
+      components.push(component);
+    }
+    if (!components.length) continue;
+
+    const primaryBlock = `${skill.id}:0`;
+    const hasCombo = !isPet && components.some(component =>
+      component.block === primaryBlock && actionOf(component) === '普攻');
+    const groups: DamageComponent[][] = [];
+    if (isPet) {
+      groups.push(components);
+    } else {
+      const sequence = castSequence(components);
+      const raw: DamageComponent[][] = [];
+      components.forEach((component, index) => {
+        const cast = sequence[index].cast;
+        const group = raw[cast - 1] ?? (raw[cast - 1] = []);
+        group.push(component);
+      });
+      let combo: DamageComponent[] | null = null;
+      for (const group of raw.filter(Boolean)) {
+        const first = group[0];
+        const isComboGroup = hasCombo && actionOf(first) === '普攻' && first.block === primaryBlock;
+        if (isComboGroup) {
+          if (!combo) {
+            combo = [];
+            groups.push(combo);
+          }
+          combo.push(...group);
+        } else {
+          groups.push(group);
+        }
+      }
+    }
+
+    const baseCooldown = isPet ? 0 : Math.max(0, (options.cooldownSeconds ?? 0) * 1000);
+    const overrideCooldown = conditionalCooldownMs(options.description);
+    for (const [groupIndex, group] of groups.entries()) {
+      if (!group.length) continue;
+      const kind = isPet ? '特技' : actionOf(group[0]);
+      const castId = `${actorIndex}:${skill.id}:${groupIndex}`;
+      const parts: RotationSegment[] = [];
+      let previous: DamageComponent[] = [];
+      for (const [partIndex, component] of group.entries()) {
+        const meta = metaOf(component.key);
+        if (!meta) continue;
+        parts.push({
+          id: `${castId}:p${partIndex}`,
+          actor: actorIndex,
+          componentKey: component.key,
+          component,
+          skillTitle: skill.title,
+          panel: meta.panel,
+          heroLevel: meta.heroLevel,
+          consume: { ...(component.requiredMarks ?? {}) },
+          produce: suggestedProduction(skill, component, previous),
+          delayMs: 0,
+          targets: 1,
+          durationMs: meta.durationMs,
+          chainMs: meta.chainMs,
+          cooldownMs: 0,
+          energyCost: 0,
+          energyPool: meta.energyPool,
+          skillId: meta.skillId,
+          source: meta.source,
+          selfMods: meta.selfMods,
+        });
+        previous = [...previous, component];
+      }
+      if (!parts.length) continue;
+      const first = parts[0]!;
+      const firstMeta = metaOf(group[0]!.key)!;
+      const durationMs = Math.max(...parts.map(part => part.durationMs));
+      const knownChains = parts
+        .map(part => metaOf(part.componentKey))
+        .filter((meta): meta is CastActionMeta => !!meta && meta.chainKnown)
+        .map(meta => meta.chainMs);
+      const chainMs = knownChains.length ? Math.min(durationMs, Math.max(...knownChains)) : durationMs;
+      const isPrimaryKind = kind === skill.kind;
+      const cooldownMs = isPet
+        ? Math.max(0, firstMeta.cooldownMs)
+        : isPrimaryKind && overrideCooldown !== undefined
+          ? Math.max(baseCooldown, overrideCooldown)
+          : baseCooldown;
+      const auto = isPet || (
+        AUTO_KINDS.has(kind) &&
+        !(kind === '普攻' && hasCombo && group[0].block !== primaryBlock)
+      );
+      const weight = parts.reduce((sum, part) => sum
+        + Math.max(0, part.component.ratio) * Math.max(1, part.component.hits)
+        * (part.component.type === 'overload' ? 1.25 : 1), 0);
+      const energyCost = isPet ? Math.max(0, firstMeta.energyCost) : Math.max(0, options.energyCost ?? 0);
+      const energyPool = isPet ? 'pet' as const : 'hero' as const;
+      const segment: RotationSegment = {
+        id: castId,
+        actor: actorIndex,
+        componentKey: first.componentKey,
+        component: first.component,
+        skillTitle: skill.title,
+        panel: first.panel,
+        heroLevel: first.heroLevel,
+        consume: {},
+        produce: {},
+        delayMs: 0,
+        targets: 1,
+        durationMs,
+        chainMs,
+        cooldownMs,
+        energyCost,
+        energyPool,
+        skillId: skill.id,
+        source: isPet ? 'pet' : 'hero',
+        selfMods: first.selfMods,
+        parts,
+      };
+      plans.push({
+        id: castId, actor: actorIndex, skillId: skill.id, skillTitle: skill.title, kind,
+        source: isPet ? 'pet' : 'hero', cooldownMs, energyCost,
+        energyPool, durationMs, chainMs, weight, auto,
+        firstPartName: first.component.name, parts, segment,
+      });
+    }
+  }
+  return plans;
+}

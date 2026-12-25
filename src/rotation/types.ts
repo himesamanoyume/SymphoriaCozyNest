@@ -149,6 +149,10 @@ export interface RotationSegment {
   skillId: string;
   source: 'hero' | 'pet' | 'idle';
   selfMods?: TeamMods;
+  /** 一次魔法/技能施放内按顺序执行的伤害段（第一击→后续→派生）；为空表示单段动作。 */
+  parts?: RotationSegment[];
+  /** 仅当该段是缺少前置段的派生段时存在：说明必须先执行的前置段。 */
+  prerequisiteMissing?: string;
 }
 
 export interface RotationEnemySnapshot {
@@ -217,6 +221,9 @@ export interface RotationRow {
   /** 本段实际用来到达可衔接点的时长；小于 durationMs 表示提前接下一段 */
   chainMs: number;
   delayMs: number;
+  /** 多段攻击按逐击结算时的第几击（1 起）与总击数；单次命中不填。 */
+  hit?: number;
+  hitTotal?: number;
   targetCount: number;
   damage: number;
   skipped?: string;

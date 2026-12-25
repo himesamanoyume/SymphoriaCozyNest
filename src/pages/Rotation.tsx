@@ -41,6 +41,7 @@ import { elementTone } from "../logic/richText";
 import { loadRotationData } from "../rotation/data";
 import { ROTATION_TIME_LIMIT_MS, simulateRotation } from "../rotation/engine";
 import { solveRotation } from "../rotation/solve";
+import { buildCastPlans, type RotationCastPlan } from "../rotation/casts";
 import { IDLE_COMPONENT_KEY, IDLE_SKILL, IDLE_SKILL_ID } from "../rotation/idle";
 import { MARK_ICON } from "../logic/icons";
 import type {
@@ -148,6 +149,7 @@ type ActionMeta = {
   selfMods: RotationActorBuild["selfMods"];
   durationMs: number;
   chainMs: number;
+  chainKnown: boolean;
   cooldownMs: number;
   energyCost: number;
   energyPool: "hero" | "pet";
@@ -184,7 +186,7 @@ function constructPetParsed(
     meta.set(component.key, {
       actor: actorIndex, ownerName: `${pet.name}（奇波特技）`, source: "pet", skillId: petSkill.id,
       skillTitle: skill.title, panel: outputPanel.totals, heroLevel: member.level,
-      selfMods: {}, durationMs, chainMs: durationMs, cooldownMs,
+      selfMods: {}, durationMs, chainMs: durationMs, chainKnown: false, cooldownMs,
       energyCost, energyPool: "pet",
     });
   }
@@ -252,11 +254,12 @@ function buildActionMeta(
           ? `${component.nativeSkillId}:${component.nativeElementId}` : "";
         const rawChain = chainKey ? rotationData.chains?.[chainKey] : undefined;
         const chainMs = rawChain === undefined ? durationMs : Math.max(0, Math.min(durationMs, rawChain));
+        const chainKnown = rawChain !== undefined;
         const cooldownMs = isPet ? 0 : Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000);
         map.set(component.key, {
           actor: actor.index, ownerName: actor.name, source: "hero", skillId: skill.id, skillTitle: skill.title,
           panel: actor.stats.totals, heroLevel: actor.member.level, selfMods: actor.stats.selfMods,
-          durationMs, chainMs, cooldownMs, energyCost, energyPool: "hero",
+          durationMs, chainMs, chainKnown, cooldownMs, energyCost, energyPool: "hero",
         });
       }
     }
@@ -264,40 +267,16 @@ function buildActionMeta(
   return map;
 }
 
-/** 从当前三人队伍与各自奇波的全部可用技能中，为自动搜索准备一组最有代表性的候选动作。 */
-function buildAutoActions(actorViews: ActorView[], actionMeta: Map<string, ActionMeta>): RotationSegment[] {
+/** 从整名角色/奇波的施放动作中挑选自动搜索候选；每个动作自带第一击→后续→派生的完整顺序。 */
+function selectAutoActions(actorViews: ActorView[], plans: RotationCastPlan[]): RotationSegment[] {
   const actions: RotationSegment[] = [];
   for (const actor of actorViews) {
-    const hero: { skill: ParsedSkill; component: DamageComponent; weight: number }[] = [];
-    const pet: { skill: ParsedSkill; component: DamageComponent; weight: number }[] = [];
-    const seen = new Set<string>();
-    for (const skill of actor.parsed) {
-      const isPetSkill = skill.kind === "特技";
-      for (const component of skill.damage) {
-        if (component.reference || component.inactiveVariant || component.castOnly || seen.has(component.key)) continue;
-        seen.add(component.key);
-        const weight = Math.max(0, component.ratio) * Math.max(1, component.hits) * (component.type === "overload" ? 1.25 : 1);
-        (isPetSkill ? pet : hero).push({ skill, component, weight });
-      }
-    }
-    const rank = (a: { weight: number; component: DamageComponent }, b: { weight: number; component: DamageComponent }) =>
-      b.weight - a.weight || a.component.key.localeCompare(b.component.key);
-    hero.sort(rank);
-    pet.sort(rank);
-    for (const { skill, component } of [...hero.slice(0, 5), ...pet.slice(0, 2)]) {
-      const meta = actionMeta.get(component.key);
-      if (!meta) continue;
-      actions.push({
-        id: `auto:${actor.index}:${component.key}`,
-        actor: actor.index, componentKey: component.key, component,
-        skillTitle: meta.skillTitle, panel: meta.panel, heroLevel: meta.heroLevel,
-        consume: { ...(component.requiredMarks ?? {}) },
-        produce: suggestedProduction(skill, component, []),
-        delayMs: 0, targets: 1, durationMs: meta.durationMs, chainMs: meta.chainMs, cooldownMs: meta.cooldownMs,
-        energyCost: meta.energyCost, energyPool: meta.energyPool,
-        skillId: meta.skillId, source: meta.source, selfMods: meta.selfMods,
-      });
-    }
+    const own = plans.filter(plan => plan.actor === actor.index && plan.auto);
+    const heroPlans = own.filter(plan => plan.source === 'hero')
+      .sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id))
+      .slice(0, 7);
+    const petPlans = own.filter(plan => plan.source === 'pet');
+    for (const plan of [...heroPlans, ...petPlans]) actions.push(plan.segment);
   }
   return actions;
 }
@@ -313,6 +292,7 @@ function rotationSolveKeyFor(
       action.panel, action.selfMods, action.heroLevel, action.durationMs, action.chainMs, action.cooldownMs,
       action.energyCost, action.energyPool,
       action.consume, action.produce,
+      action.parts?.map(part => [part.componentKey, part.component.ratio, part.component.hits, part.component.type, part.component.element, part.consume, part.produce]),
     ]),
     waves,
     effects,
@@ -567,7 +547,7 @@ function RowDetail({ row }: { row: RotationRow | undefined }) {
       <span>开始 {fmtTime(row.startMs)} · {row.chainMs + 1 < row.durationMs
         ? `衔接 ${fmtTime(row.chainMs)}（动作完整 ${fmtTime(row.durationMs)}）`
         : `动作 ${fmtTime(row.durationMs)}`}</span>
-      <span>{row.actorName} · {row.skillTitle} · {row.componentName}</span>
+      <span>{row.actorName} · {row.skillTitle} · {row.componentName}{row.hitTotal ? ` · 第 ${row.hit}/${row.hitTotal} 击` : ""}</span>
       {row.skipped && <span className="t-gap">{row.skipped}</span>}
     </div>
     <div className="rotation-enemy-snapshots">
@@ -749,31 +729,93 @@ export default function Rotation() {
     const map = buildActionMeta(actorViews, rotationData, skillsMap, skillSelections, petMap ?? {}, petBuildData);
     map.set(IDLE_COMPONENT_KEY, {
       actor: -1, ownerName: "空闲", source: "idle", skillId: IDLE_SKILL_ID, skillTitle: IDLE_SKILL.title,
-      panel: {}, heroLevel: 100, selfMods: {}, durationMs: 0, chainMs: 0, cooldownMs: 0,
+      panel: {}, heroLevel: 100, selfMods: {}, durationMs: 0, chainMs: 0, chainKnown: false, cooldownMs: 0,
       energyCost: 0, energyPool: "hero",
     });
     return map;
   }, [actorViews, rotationData, skillsMap, skillSelections, petMap, petBuildData]);
 
+  const castPlans = useMemo(() => {
+    if (!rotationData || !skillsMap || !petBuildData) return [];
+    return actorViews.flatMap(actor => buildCastPlans(actor.index, actor.parsed, key => actionMeta.get(key), skill => {
+      const heroSkill = skillsMap[actor.member.heroId]?.skills.find(item => item.id === skill.id);
+      const rec = heroSkill ? selectedSkillLevel(heroSkill, skillSelections[actor.member.heroId]) : undefined;
+      return {
+        description: rec?.description ?? skill.description,
+        cooldownSeconds: rec?.cooldownSeconds,
+        energyCost: rec?.energyCost,
+      };
+    }));
+  }, [actorViews, actionMeta, skillsMap, petBuildData, rotationData, skillSelections]);
+  const planPartMap = useMemo(() => {
+    const map = new Map<string, { plan: RotationCastPlan; index: number }>();
+    for (const plan of castPlans) {
+      plan.parts.forEach((part, index) => map.set(`${plan.actor}:${part.componentKey}`, { plan, index }));
+    }
+    return map;
+  }, [castPlans]);
+
   const resolved = useMemo(() => resolveAxis(axis, rotationParsed), [axis, rotationParsed]);
   const segments = useMemo<RotationSegment[]>(() => {
-    return axis.flatMap(segment => {
+    type Group = { plan: RotationCastPlan; startIndex: number; nextIndex: number; parts: RotationSegment[] };
+    const out: RotationSegment[] = [];
+    let current: Group | null = null;
+    const flush = () => {
+      if (!current) return;
+      const plan = current.plan;
+      const first = current.parts[0];
+      out.push({
+        id: `cast:${first.id}`, actor: plan.actor, componentKey: first.componentKey, component: first.component,
+        skillTitle: plan.skillTitle, panel: first.panel, heroLevel: first.heroLevel,
+        consume: {}, produce: {}, delayMs: 0, targets: 1,
+        durationMs: plan.durationMs, chainMs: plan.chainMs, cooldownMs: plan.cooldownMs,
+        energyCost: plan.energyCost, energyPool: plan.energyPool,
+        skillId: plan.skillId, source: plan.source, selfMods: first.selfMods,
+        parts: current.parts,
+        ...(current.startIndex > 0 ? { prerequisiteMissing: plan.firstPartName } : {}),
+      });
+      current = null;
+    };
+    for (const segment of axis) {
       const found = resolved.resolvedAxis.find(item => item.id === segment.id);
-      if (!found) return [];
+      if (!found) continue;
       const meta = actionMeta.get(segment.componentKey);
-      if (!meta) return [];
-      return [{
+      if (!meta) continue;
+      const part: RotationSegment = {
         id: segment.id, actor: meta.actor, componentKey: segment.componentKey, component: found.component,
         skillTitle: meta.skillTitle, panel: meta.panel, heroLevel: meta.heroLevel,
         consume: segment.consume, produce: segment.produce, delayMs: segment.delayMs ?? 0,
         targets: segment.hits ?? 1, durationMs: meta.durationMs, chainMs: meta.chainMs, cooldownMs: meta.cooldownMs,
         energyCost: meta.energyCost, energyPool: meta.energyPool,
         skillId: meta.skillId, source: meta.source, selfMods: meta.selfMods,
-      }];
-    });
-  }, [axis, resolved, actionMeta]);
+      };
+      if (meta.actor < 0 || meta.source === 'idle') {
+        flush();
+        out.push(part);
+        continue;
+      }
+      const info = planPartMap.get(`${meta.actor}:${segment.componentKey}`);
+      if (!info) {
+        flush();
+        out.push(part);
+        continue;
+      }
+      if (!current || current.plan.id !== info.plan.id || current.nextIndex !== info.index) {
+        flush();
+        current = { plan: info.plan, startIndex: info.index, nextIndex: info.index, parts: [] };
+      }
+      current.parts.push(part);
+      current.nextIndex = info.index + 1;
+    }
+    flush();
+    return out;
+  }, [axis, resolved, actionMeta, planPartMap]);
+  const flatSegments = useMemo(
+    () => segments.flatMap(segment => segment.parts?.length ? segment.parts : [segment]),
+    [segments],
+  );
 
-  const autoActions = useMemo(() => buildAutoActions(actorViews, actionMeta), [actorViews, actionMeta]);
+  const autoActions = useMemo(() => selectAutoActions(actorViews, castPlans), [actorViews, castPlans]);
   const rotationSolveKey = useMemo(
     () => rotationSolveKeyFor(autoActions, waves, effects, { teammates: lockedTeammates, pets: lockedPets }),
     [autoActions, waves, effects, lockedTeammates, lockedPets],
@@ -788,7 +830,7 @@ export default function Rotation() {
   }, [rotationData, segments, actorViews, waves, effects]);
 
   const selectedRow = simulation?.rows.find(row => row.index === selectedRowIndex) ?? simulation?.rows[0];
-  const segmentById = useMemo(() => new Map(segments.map(segment => [segment.id, segment])), [segments]);
+  const segmentById = useMemo(() => new Map(flatSegments.map(segment => [segment.id, segment])), [flatSegments]);
   const shareData = useMemo(() => {
     const entries: AxisShareEntry[] = [];
     const rows: AxisLedgerRow[] = [];
@@ -813,7 +855,7 @@ export default function Rotation() {
       });
     }
     return { entries, rows };
-  }, [simulation, segmentById, axis]);
+  }, [simulation, segmentById, axis]); // axis groups only
 
   function cancelSolve() {
     solveVersion.current++;
@@ -936,7 +978,8 @@ export default function Rotation() {
   }
   function solutionToAxis(solution: RotationSolution): AxisSegmentState[] {
     const existing = new Map(axis.map(segment => [segment.id, segment]));
-    return solution.segments.map(segment => {
+    const flat = solution.segments.flatMap(segment => segment.parts?.length ? segment.parts : [segment]);
+    return flat.map(segment => {
       const row = existing.get(segment.id);
       if (row) return row;
       return {
@@ -966,7 +1009,16 @@ export default function Rotation() {
       return;
     }
     const preparedMeta = buildActionMeta(preparedViews, rotationData, skillsMap, skillSelections, petMap, petBuildData);
-    const actions = buildAutoActions(preparedViews, preparedMeta);
+    const preparedPlans = preparedViews.flatMap(actor => buildCastPlans(actor.index, actor.parsed, key => preparedMeta.get(key), skill => {
+      const heroSkill = skillsMap[actor.member.heroId]?.skills.find(item => item.id === skill.id);
+      const rec = heroSkill ? selectedSkillLevel(heroSkill, skillSelections[actor.member.heroId]) : undefined;
+      return {
+        description: rec?.description ?? skill.description,
+        cooldownSeconds: rec?.cooldownSeconds,
+        energyCost: rec?.energyCost,
+      };
+    }));
+    const actions = selectAutoActions(preparedViews, preparedPlans);
     if (!actions.length || !waves.some(wave => wave.enemies.length > 0)) {
       setSolveError(!actions.length ? "当前角色与奇波没有可搜索的伤害动作。" : "至少需要一个目标敌人。");
       return;
@@ -984,7 +1036,7 @@ export default function Rotation() {
       const output = await solveRotation({
         segments: [], auto: true, actions,
         actors: preparedViews.map(actor => actor.build), waves, effects, data: rotationData,
-        beamWidth: 24, maxActions: 120, maxResults: 50, maxMs: ROTATION_TIME_LIMIT_MS, signal: controller.signal,
+        beamWidth: 20, maxActions: 120, maxResults: 50, maxMs: ROTATION_TIME_LIMIT_MS, signal: controller.signal,
         onProgress: message => { if (version === solveVersion.current) setSolveMsg(message); },
       });
       if (version !== solveVersion.current) return;
@@ -1138,7 +1190,7 @@ export default function Rotation() {
                 : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            动作完整时长与可衔接时点来自 4.1.0 导出配置和动作命中窗口；下一条在可衔接点立即开始。破架势按架势上限与 weakBreak/10000 比例逐击结算；已纳入角色技能冷却、星决能量、奇波特技冷却与能量，复杂特殊回能规则未全部覆盖。
+            动作完整时长与可衔接时点来自 4.1.0 导出配置和动作命中窗口；下一条在可衔接点立即开始。技能按整次施放顺序结算（第一击→后续段→派生段），冷却与能量按施放扣一次；多段伤害逐击结算架势与回能，weakBreak/10000 表示每击对目标架势条的比例。复杂特殊回能规则未全部覆盖。
           </div>
         </Panel>
       </section>
@@ -1208,7 +1260,7 @@ export default function Rotation() {
                 <div className="rotation-detail-summary">
                   <span>总伤 <b>{fmtNum(simulation.totalDamage)}</b></span>
                   <span>用时 <b>{fmtTime(simulation.killTimeMs)}</b></span>
-                  <span>共 <b>{simulation.rows.length}</b> 段</span>
+                  <span>共 <b>{simulation.rows.length}</b> 击</span>
                   {simulation.killed ? <span className="combat-label ok">已击杀全部敌人</span> : <span className="combat-label warn">未击杀{simulation.invalidReason ? `：${simulation.invalidReason}` : ""}</span>}
                 </div>
                 <AxisShareSummary entries={shareData.entries} rows={shareData.rows} groups={axisGroups} />
@@ -1219,7 +1271,7 @@ export default function Rotation() {
                     className={`axis-result-row rotation-detail-row${row.skipped ? " bad" : ""}${selectedRow?.index === row.index ? " is-selected" : ""}`}
                     onClick={() => setSelectedRowIndex(row.index)}>
                     <span className="axis-result-order">{row.index + 1}</span>
-                    <span className="axis-result-name">{row.actorName} · {row.skillTitle} · {row.componentName}</span>
+                    <span className="axis-result-name">{row.actorName} · {row.skillTitle} · {row.componentName}{row.hitTotal ? ` · 第 ${row.hit}/${row.hitTotal} 击` : ""}</span>
                     <span className={`axis-result-element ${tone ? `skill-text-${tone}` : "muted"}`}>{row.element}</span>
                     <span className="axis-result-damage">{row.skipped ? "未触发" : fmtNum(row.damage)}</span>
                     <span className="axis-result-marks">
