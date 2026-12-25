@@ -117,7 +117,6 @@
   background: var(--card); color: var(--fg-faint); font-size: 10px; line-height: 1.4; white-space: nowrap;
 }
 .solve-scheme b { color: var(--accent); font-family: var(--mono); font-weight: 700; }
-.solution-row-head .solve-scheme { margin-left: auto; }
 .solution-cards { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .solution-card {
   flex: 0 0 auto; display: grid; gap: 1px; min-width: 118px; max-width: 168px;

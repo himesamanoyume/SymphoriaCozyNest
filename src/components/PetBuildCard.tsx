@@ -80,6 +80,22 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   const axisDisplayAt = (axisId: string, rank: number) => data && profile && current
     ? petAxisDisplayAtPotential(data, profile, current, axisId, rank, bond?.pet)
     : 0;
+  /** 排轴直接填写模式：以每项潜能最低档/最高档的结算值作为六维图的下限与上限。 */
+  const axisRanges = (() => {
+    if (!directAxes || !data || !profile || !current) return undefined;
+    const entries = data.axes.map(axis => {
+      const profileAxis = profile.axes.find(item => item.id === axis.id);
+      if (!profileAxis || !profileAxis.potentials.length) return null;
+      const ranks = profileAxis.potentials.map(([rank]) => rank);
+      return [axis.id, {
+        min: axisDisplayAt(axis.id, Math.min(...ranks)),
+        max: axisDisplayAt(axis.id, Math.max(...ranks)),
+      }] as const;
+    });
+    return entries.every((entry): entry is readonly [string, { min: number; max: number }] => entry !== null)
+      ? Object.fromEntries(entries)
+      : undefined;
+  })();
 
   /** 先天 → 闪光（可选）→ 后天，补满 8 格；不额外加小标题。 */
   const slots = (() => {
@@ -172,6 +188,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             deltas={axisDeltas}
             totals={panel.total}
             grades={axisGrades}
+            ranges={axisRanges}
           />
         </div>
         <div className="pet-six-rows">

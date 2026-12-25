@@ -237,6 +237,52 @@ test('排轴模拟无需先加伤害段即可自动搜索最短轴、填充锁�
   await expect(page.locator('.rotation-detail-row').filter({ hasText: '空闲' }).first()).toBeVisible();
 });
 
+test('排轴求解时顶部只显示总体状态，方案与详细进度统一在结果摘要里', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  // 提高生命，确保搜索持续足够久以便检查求解中的两处文案。
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('999999999');
+  const solveButton = page.locator('.axis-solve-row button').first();
+  await solveButton.click();
+  const headStatus = page.locator('.rotation-solution-row .solution-row-head [role=status]');
+  await expect(headStatus).toHaveText('正在搜索最短击杀轴…');
+  await expect(headStatus.locator('.solve-scheme')).toHaveCount(0);
+  const summary = page.locator('.rotation-solution-summary');
+  await expect(summary).toBeVisible();
+  await expect(summary.locator('.solve-scheme')).toContainText('计算方案：CPU');
+  expect(await summary.locator('.solve-msg').textContent()).not.toBe('正在搜索最短击杀轴…');
+});
+
+test('排轴目标敌人修改生命与架势上限会同步实际值', async ({ page }) => {
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  // 用不造成伤害的空闲段打开逐段详细，直接观察敌人当前生命与架势快照。
+  await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '空闲' }).first().click();
+  const fields = page.locator('.rotation-enemy-fields input');
+  const life = fields.nth(1);
+  const toughnessMax = fields.nth(3);
+  const detail = page.locator('.rotation-row-detail');
+  const lifeRow = detail.locator('.rotation-bar-row').filter({ hasText: '生命' });
+  const toughnessRow = detail.locator('.rotation-bar-row').filter({ hasText: '架势' });
+
+  await life.fill('1000');
+  await expect(lifeRow).toContainText('1,000 / 1,000');
+  await life.fill('2500');
+  await expect(lifeRow).toContainText('2,500 / 2,500');
+  await life.fill('1800');
+  await expect(lifeRow).toContainText('1,800 / 1,800');
+
+  await toughnessMax.fill('150');
+  await expect(toughnessRow).toContainText('150 / 150');
+  await toughnessMax.fill('90');
+  await expect(toughnessRow).toContainText('90 / 90');
+  // 当前架势仍可独立填写。
+  await fields.nth(4).fill('60');
+  await expect(toughnessRow).toContainText('60 / 90');
+});
+
 test('排轴目标敌人的狂暴阶段来自解包血条权重，选择框与删除按钮同高', async ({ page }) => {
   await page.goto('/rotation');
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
@@ -386,6 +432,31 @@ test('排轴奇波六维数值与潜能双向联动', async ({ page }) => {
   await input.fill('');
   await expect(input).toHaveValue('1418.68');
   await expect(potential).toHaveText('A');
+});
+
+test('排轴奇波六维图按实际数值与上下限绘制，而非只看因子加成', async ({ page }) => {
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await pickLock(page, '主控奇波锁定', '炎灼角羊', '炎灼角羊');
+  const petCard = page.locator('.pet-cards-row .pet-build-card').first();
+  const hex = petCard.locator('.pet-hexagon');
+  await expect(hex).toHaveAttribute('aria-label', /六维实际数值/);
+  const shape = hex.locator('polygon').last();
+  const attackRow = petCard.locator('.pet-six-row').filter({ hasText: '攻击' });
+  const input = attackRow.getByLabel('攻击数值');
+  const potential = attackRow.locator('.potential-select .cbx-label-text');
+
+  const initial = await shape.getAttribute('points');
+  await input.fill('1200');
+  await expect(potential).toHaveText('D');
+  const at1200 = await shape.getAttribute('points');
+  expect(at1200).not.toBe(initial);
+
+  // 潜能档位不变时，实际数值变化也必须改变图形。
+  await input.fill('1260');
+  await expect(potential).toHaveText('D');
+  const at1260 = await shape.getAttribute('points');
+  expect(at1260).not.toBe(at1200);
 });
 
 test('排轴模拟的求解结果在刷新和切页后保留，清空配装后清除', async ({ page }) => {

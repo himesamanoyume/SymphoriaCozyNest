@@ -45,7 +45,7 @@ import {
 } from "../combat/contracts";
 import { SolverCancelledError, solveTeamInWorker, type SolverRun } from "../logic/solveWorker";
 import type { ComputeBackend } from "../logic/computeBackend";
-import ComputeScheme from "../components/ComputeScheme";
+import SolveStatusSummary from "../components/SolveStatusSummary";
 import { copyText } from "../ui/clipboard";
 import { gradeFor, setHeroGrade, useHeroGrades } from "../stores/heroGrades";
 import Combobox from "../components/Combobox";
@@ -1020,14 +1020,17 @@ export default function Builds() {
             <div className="solution-row-head">
               <b>求解结果</b>
               <span className="muted" role="status">
-                {solving ? `正在搜索配队方案…${solveMsg ? ` · ${solveMsg}` : ''}` : solutions.length
+                {solving ? '正在搜索配队方案…' : solutions.length
                   ? `按站位、角色与奇波组合取最优配装，展示前 ${solutions.length} 组（依次比较印记满足率、未触发行数与伤害），点击切换整队`
                   : '配置输出轴并点击「搜索最优解」后，这里会显示多套配队方案，点击即可切换。'}
               </span>
             </div>
             {(solveMsg || teamResult) && (
-              <div className="solve-summary build-solution-summary" role="status">
-                <ComputeScheme backend={(solving ? solveBackend : teamResult?.computeBackend ?? solveBackend) ?? null} pending={solving} />
+              <SolveStatusSummary
+                backend={(solving ? solveBackend : teamResult?.computeBackend ?? solveBackend) ?? null}
+                pending={solving}
+                className="build-solution-summary"
+              >
                 {solving && <span className="solve-msg">{solveMsg}</span>}
                 {!solving && teamResult && (
                   <span className="solve-score">
@@ -1039,7 +1042,7 @@ export default function Builds() {
                     {displayedResult ? " · 已填入队伍配装" : " · 这是求解快照，右侧改动后请以下方面板与轴结算为准"}
                   </span>
                 )}
-              </div>
+              </SolveStatusSummary>
             )}
             {solutions.length > 0 && (
               <div className="solution-cards">

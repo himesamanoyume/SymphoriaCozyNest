@@ -25,7 +25,7 @@ import SkillDamageCard from "../components/SkillDamageCard";
 import HeroGradesPanel from "../components/HeroGradesPanel";
 import TeamToolbar from "../components/TeamToolbar";
 import TeamLocks from "../components/TeamLocks";
-import ComputeScheme from "../components/ComputeScheme";
+import SolveStatusSummary from "../components/SolveStatusSummary";
 import { DetailSelect } from "../components/FactorSelect";
 import DamageSteps from "../components/DamageSteps";
 import Term from "../components/Term";
@@ -444,7 +444,8 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
           }} /></label>
           <label>生命<input type="number" min={1} value={enemy.maxHp} onChange={(event) => {
             const maxHp = Math.max(1, Number(event.target.value) || 1);
-            updateEnemy(wave.id, enemy.id, { maxHp, hp: Math.min(maxHp, enemy.hp || maxHp) });
+            // 修改生命值视为重新设定登场满血，实际生命与上限一起调整。
+            updateEnemy(wave.id, enemy.id, { maxHp, hp: maxHp });
           }} /></label>
           <label>防御<input type="number" min={0} value={enemy.defense} onChange={(event) => updateEnemy(wave.id, enemy.id, { defense: Math.max(0, Number(event.target.value) || 0) })} /></label>
           <label>架势上限<input type="number" min={0} value={enemy.toughnessMax} onChange={(event) => {
@@ -1105,14 +1106,17 @@ export default function Rotation() {
           <div className="solution-row-head">
             <b>求解结果</b>
             <span className="muted" role="status">
-              {solving ? solveMsg || "正在搜索最短击杀轴…" : solutions.length
-                ? solveMsg || `共 ${solutions.length} 个输出轴排布，按击杀时间排序；点击候选切换左侧输出轴`
+              {solving ? "正在搜索最短击杀轴…" : solutions.length
+                ? `共 ${solutions.length} 个输出轴排布，按击杀时间排序；点击候选切换左侧输出轴`
                 : "选好主控、可选队友与奇波及目标敌人后，点击「搜索最短击杀轴」，这里显示自动搜索出的前 50 个候选排布。"}
             </span>
-            {/* 排轴搜索逐段精确结算，目前固定使用 CPU。 */}
-            <ComputeScheme backend="cpu" />
           </div>
-          {solving && <div className="rotation-progress" role="status">{solveMsg}</div>}
+          {(solving || solutions.length > 0) && (
+            <SolveStatusSummary backend="cpu" pending={solving} className="rotation-solution-summary">
+              {solving && <span className="solve-msg">{solveMsg || "正在搜索最短击杀轴…"}</span>}
+              {!solving && solveMsg && <span className="solve-msg">{solveMsg}</span>}
+            </SolveStatusSummary>
+          )}
           {solveError && <p role="alert">求解失败：{solveError}</p>}
           {solutions.length > 0 && <div className="solution-cards">
             {solutions.map(solution => <button key={solution.rank} type="button"
