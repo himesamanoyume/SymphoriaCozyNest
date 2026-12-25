@@ -154,6 +154,8 @@ html, body { max-width: 100%; overflow-x: clip; }
   .grid { grid-template-columns: minmax(0, 1fr); }
 
   .member-hero { flex: 1 1 100%; }
+  .build-toolbar { gap: 4px; padding-inline: 7px; }
+  .build-toolbar > button { flex: 1 1 0; min-width: 0; padding-inline: 2px; font-size: 10px; white-space: nowrap; }
 }
 
 /* ---------- 通用按钮 ---------- */

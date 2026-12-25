@@ -164,6 +164,7 @@ test('排轴模拟顶部复用毕业搭配工具栏、定弦卡与教学', async
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
   const toolbar = page.locator('.build-toolbar');
   await expect(toolbar.getByRole('button', { name: '清空配装' })).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: '导入排轴模拟' })).toHaveCount(0);
   await expect(toolbar.getByRole('button', { name: '导入精灵笔记' })).toBeVisible();
   await expect(toolbar.getByRole('button', { name: '重看教学' })).toBeVisible();
   await expect(page.locator('.hero-grades-panel')).toBeVisible();

@@ -766,7 +766,7 @@ test("手机宽度下清空配装与导入精灵笔记并排显示", async ({ pa
       labels: buttons.map((b) => b.textContent?.trim()),
     };
   });
-  expect(layout.labels).toEqual(["清空配装", "导入精灵笔记", "重看教学"]);
+  expect(layout.labels).toEqual(["清空配装", "导入排轴模拟", "导入精灵笔记", "重看教学"]);
   expect(new Set(layout.heights).size).toBe(1);
   expect(new Set(layout.tops).size).toBe(1);
   expect(layout.inside).toBe(true);
