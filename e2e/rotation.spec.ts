@@ -7,6 +7,16 @@ async function pickLock(page: Page, label: string, query: string, expected: stri
   await expect(page.getByRole('button', { name: `${label}：${expected}` })).toBeVisible();
 }
 
+async function addMainSkillRow(page: Page, skillTitle: string, rowText: string) {
+  const card = page.locator('.rotation-skill-card').first();
+  const block = card.locator('.skill-block').filter({ hasText: skillTitle });
+  const escaped = rowText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const row = block.locator('tr').filter({
+    has: page.locator('td:first-child', { hasText: new RegExp(`^${escaped}$`) }),
+  });
+  await row.getByRole('button', { name: '加入轴' }).click();
+}
+
 test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回放和前 50 候选', async ({ page }) => {
   await page.goto('/rotation');
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
@@ -530,4 +540,126 @@ test('排轴模拟的求解结果在刷新和切页后保留，清空配装后�
   await page.reload();
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('.rotation-solution-card')).toHaveCount(0);
+});
+
+test('排轴自动求解默认满能量并让三名角色与三只奇波参与，星鸣技命中后冷却变为 18 秒', async ({ page }) => {
+  test.setTimeout(120_000);
+  const team = [
+    { heroId: '107001', level: 100, grade: 6, pet: '500039', equipment: [null, null, null, null, null] },
+    { heroId: '102001', level: 100, grade: 6, pet: '500140', equipment: [null, null, null, null, null] },
+    { heroId: '107002', level: 100, grade: 6, pet: '500007', equipment: [null, null, null, null, null] },
+  ];
+  await page.addInitScript(teamValue => {
+    localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(teamValue));
+  }, team);
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  const head = page.locator('.rotation-enemy-head').first();
+  await head.locator('.rotation-enemy-combo .cbx-display').click();
+  await head.locator('.rotation-enemy-combo .cbx-input').fill('森彩灵蝶');
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '森彩灵蝶' }).last().click();
+  await page.locator('.rotation-enemy-fields input').nth(0).fill('100');
+  await page.waitForTimeout(300);
+  await page.locator('.axis-solve-row button').first().click();
+  const firstSolutionCard = page.locator('.rotation-solution-card').first();
+  await expect(firstSolutionCard).toBeVisible({ timeout: 90_000 });
+  await expect(firstSolutionCard.locator('.solution-team')).toHaveText('西芙莉雅 · 莉莉 · 米砂');
+  await expect(firstSolutionCard.locator('.solution-pets').first()).toHaveText('炎灼角羊 / 炎晶甲 / 焰灵偶');
+
+  const rows = page.locator('.rotation-detail-row');
+  await expect(rows.first()).toBeVisible({ timeout: 30_000 });
+  const texts = await rows.allTextContents();
+  const countOf = (name: string) => texts.filter(text => text.includes(name)).length;
+  for (const name of ['西芙莉雅', '莉莉', '米砂', '炎灼角羊', '炎晶甲', '焰灵偶']) {
+    expect(countOf(name), `${name} 应参与自动输出轴`).toBeGreaterThan(0);
+  }
+  // 主控奇波不是只在轴末放一次：开场满能量即施放，且整轴多次参与。
+  expect(countOf('炎灼角羊')).toBeGreaterThan(1);
+  const firstMainPet = texts.findIndex(text => text.includes('炎灼角羊 · 奇波特技'));
+  expect(firstMainPet).toBeGreaterThanOrEqual(0);
+  expect(firstMainPet).toBeLessThan(Math.max(10, Math.floor(texts.length / 4)));
+  // 满能量让角色开场就能施放星决技。
+  expect(texts.slice(0, 20).some(text => text.includes('星决技'))).toBe(true);
+
+  const starCastStarts = await rows.evaluateAll(nodes => nodes.flatMap(node => {
+    const name = node.querySelector('.axis-result-name')?.textContent?.trim();
+    if (name !== '西芙莉雅 · 穿流之舞 · 星鸣技 第一击') return [];
+    const marks = node.querySelector('.axis-result-marks')?.textContent ?? '';
+    const match = /([\d.]+)s →/.exec(marks);
+    return match ? [Number(match[1])] : [];
+  }));
+  expect(starCastStarts.length).toBeGreaterThanOrEqual(2);
+  for (let i = 1; i < starCastStarts.length; i++) {
+    expect(starCastStarts[i] - starCastStarts[i - 1]).toBeGreaterThanOrEqual(17.99);
+  }
+});
+
+test('排轴西芙莉雅重击需风息期间累计四层绽放才触发额外伤害', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await addMainSkillRow(page, '疾风之箭', '重击 第一击~第二击');
+  await addMainSkillRow(page, '疾风之箭', '重击 第一击~第二击');
+  const rows = page.locator('.rotation-detail-row');
+  // 未叠风语进入风息前，两次重击共 4 击只产生重击本身，不会触发绽放。
+  await expect(rows).toHaveCount(4);
+  await expect(rows.filter({ hasText: '· 绽放' })).toHaveCount(0);
+  await expect(page.locator('.rotation-detail-summary')).toContainText('共 4 击');
+
+  // 四次普攻共 12 击叠满 10 层风语进入风息；随后两次重击第 4 击才派生一次绽放。
+  for (let i = 0; i < 4; i++) {
+    await addMainSkillRow(page, '疾风之箭', '普攻 第一段');
+    await addMainSkillRow(page, '疾风之箭', '普攻 第二段');
+    await addMainSkillRow(page, '疾风之箭', '普攻 第三段');
+  }
+  await addMainSkillRow(page, '疾风之箭', '重击 第一击~第二击');
+  await addMainSkillRow(page, '疾风之箭', '重击 第一击~第二击');
+  await expect(rows).toHaveCount(21);
+  const bloomRows = rows.filter({ hasText: '· 绽放' });
+  await expect(bloomRows).toHaveCount(1);
+  await expect(bloomRows.first()).toContainText('木');
+  await expect(page.locator('.rotation-detail-summary')).toContainText('共 21 击');
+});
+
+test('排轴输出轴支持导出、校验与导入 JSON 并刷新保留', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await addMainSkillRow(page, '疾风之箭', '普攻 第一段');
+  await addMainSkillRow(page, '穿流之舞', '星鸣技 第一击');
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+
+  await page.getByRole('button', { name: '导出输出轴' }).click();
+  const io = page.locator('.io-panel.axis-io');
+  await expect(io).toBeVisible();
+  const textarea = io.locator('textarea');
+  const exported = await textarea.inputValue();
+  const share = JSON.parse(exported);
+  expect(share.version).toBe(1);
+  expect(share.heroId).toBe('107001');
+  expect(share.segments).toHaveLength(2);
+  expect(Array.isArray(share.groups)).toBe(true);
+
+  while (await page.locator('.axis-seg').count()) await page.locator('.axis-seg .axis-tab-close').first().click();
+  await expect(page.locator('.axis-seg')).toHaveCount(0);
+  await page.getByRole('button', { name: '导入输出轴' }).click();
+  await expect(io).toBeVisible();
+  await expect(textarea).toHaveValue('');
+  await textarea.fill('{bad json');
+  await io.getByRole('button', { name: '确认导入' }).click();
+  await expect(io.locator('.io-foot')).toContainText('导入失败');
+  await expect(page.locator('.axis-seg')).toHaveCount(0);
+
+  await textarea.fill(exported);
+  await io.getByRole('button', { name: '确认导入' }).click();
+  await expect(io.locator('.io-foot')).toContainText('导入成功：2 个伤害段');
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => {
+    const raw = localStorage.getItem('symphoria.rotationAxis.v1');
+    return raw ? JSON.parse(raw).value?.segments?.length ?? 0 : 0;
+  })).toBe(2);
+  await page.reload();
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
 });

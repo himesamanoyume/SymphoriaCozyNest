@@ -352,6 +352,99 @@ describe('排轴模拟', () => {
     expect(result.solutions[0].order).toEqual(['charge', 'ult']);
   });
 
+  it('星鸣技条件冷却：命中时用覆盖的 18 秒，未命中时用基础 3 秒', () => {
+    const hit = simulateRotation({
+      segments: [
+        segment('s', { cooldownMs: 3000, hitCooldownMs: 18000, durationMs: 1000, component: component('s', 10) }),
+        segment('s', { cooldownMs: 3000, hitCooldownMs: 18000, durationMs: 1000, component: component('s', 10) }),
+      ],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 100000)] }],
+    });
+    expect(hit.rows[1].startMs).toBe(18000);
+    expect(hit.rows[1].endMs).toBe(19000);
+    // castOnly 不造成命中时仍走基础冷却 3 秒。
+    const miss = simulateRotation({
+      segments: [
+        segment('m', {
+          cooldownMs: 3000, hitCooldownMs: 18000, durationMs: 1000,
+          component: component('m', 10, 1, { castOnly: true }),
+        }),
+        segment('m', {
+          cooldownMs: 3000, hitCooldownMs: 18000, durationMs: 1000,
+          component: component('m', 10, 1, { castOnly: true }),
+        }),
+      ],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 100000)] }],
+    });
+    expect(miss.rows[1].startMs).toBe(3000);
+  });
+
+  it('默认开场满能量：未显式填能量时三名角色与奇波都能直接放星决与特技', () => {
+    const full: RotationActorBuild = {
+      ...actors[0], energyInitial: undefined, petEnergyMax: 10, petEnergyInitial: undefined,
+    };
+    const ult = segment('ult', {
+      skillId: 'ult', energyCost: 100, energyPool: 'hero', component: component('ult', 200), durationMs: 100,
+    });
+    const pet = segment('pet', {
+      skillId: 'petSkill', energyCost: 5, energyPool: 'pet', source: 'pet', component: component('pet', 100),
+      durationMs: 100,
+    });
+    const result = simulateRotation({
+      segments: [ult, pet], actors: [full], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 10000)] }],
+    });
+    expect(result.rows[0].damage).toBeGreaterThan(0);
+    expect(result.rows[1].damage).toBeGreaterThan(0);
+    expect(result.rows[1].energy[0].hero).toBe(0);
+    expect(result.rows[1].energy[0].pet).toBe(5);
+  });
+
+  it('西芙莉雅风语叠满10层进入风息，风息期间重击每击叠1层绽放，四层才触发绽放伤害', () => {
+    const bloom = component('10700101:4', 168, 1, {
+      name: '绽放', label: '绽放 · 168%', nativeElementId: 107001285, element: '木', category: '普攻', tag: '绽放',
+    });
+    const basic = segment('basic', {
+      component: component('basic', 100, 10, { nativeElementId: 107001001 }), durationMs: 1000,
+    });
+    const heavy = segment('heavy', {
+      component: component('heavy', 100, 2, { nativeElementId: 107001081, bloom }), durationMs: 1000,
+    });
+    const symActor: RotationActorBuild = { ...actors[0], heroId: '107001', grade: 0 };
+    const beforeWind = simulateRotation({
+      segments: [heavy, heavy], actors: [symActor], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000000)] }],
+    });
+    expect(beforeWind.rows.some(row => row.derived === '绽放')).toBe(false);
+
+    const result = simulateRotation({
+      segments: [basic, heavy, heavy], actors: [symActor], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000000)] }],
+    });
+    // 10 下普攻后第 11 行开始重击；第一次重击 2 击只有 2 层绽放，第二次重击第 2 击达到 4 层才派生绽放。
+    expect(result.rows.slice(0, 10).every(row => row.componentName.includes('basic'))).toBe(true);
+    expect(result.rows.filter(row => row.derived === '绽放')).toHaveLength(1);
+    expect(result.rows.findIndex(row => row.derived === '绽放')).toBe(14);
+    const bloomRow = result.rows.find(row => row.derived === '绽放')!;
+    expect(bloomRow.componentName).toBe('绽放');
+    expect(bloomRow.element).toBe('木');
+    expect(bloomRow.damage).toBeGreaterThan(0);
+  });
+
+  it('手动把绽放段放进轴也不会绕过风息与四层条件', () => {
+    const bloomComponent = component('10700101:4', 168, 1, { nativeElementId: 107001285, element: '木' });
+    const result = simulateRotation({
+      segments: [segment('bloom', { component: bloomComponent, durationMs: 1000 })],
+      actors: [{ ...actors[0], heroId: '107001' }], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 100000)] }],
+    });
+    expect(result.rows[0].damage).toBe(0);
+    expect(result.rows[0].skipped).toContain('风息');
+    expect(result.rows[0].skipped).toContain('绽放');
+  });
+
   it('自动搜索不再有 120 次施放上限，会一直生成到击杀或 10 分钟时限', async () => {
     const result = await solveRotation({
       segments: [], auto: true,

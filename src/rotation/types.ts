@@ -106,15 +106,17 @@ export interface RotationWave {
 
 export interface RotationActorBuild {
   index: number;
+  heroId?: string;
+  grade?: number;
   name: string;
   level: number;
   panel: Record<string, number>;
   /** actor = 角色本体技能；pet = 奇波特技 */
   selfMods: TeamMods;
-  /** 角色星决能量上限/开场值（默认 100 / 0）。 */
+  /** 角色星决能量上限/开场值（默认 100 / 100，深渊默认满能量）。 */
   energyMax?: number;
   energyInitial?: number;
-  /** 携带奇波的技能力量上限/开场值；没有奇波特技时不填。 */
+  /** 携带奇波的技能力量上限/开场值；没有奇波特技时不填（默认开场满能量）。 */
   petEnergyMax?: number;
   petEnergyInitial?: number;
 }
@@ -140,6 +142,8 @@ export interface RotationSegment {
   /** 允许衔接下一动作的时间点（毫秒，从动作开始算）；缺省等于 durationMs */
   chainMs?: number;
   cooldownMs: number;
+  /** 命中目标后的覆盖冷却（如西芙莉雅星鸣技有目标时从 3 秒变 18 秒）；未命中仍用 cooldownMs。 */
+  hitCooldownMs?: number;
   /** 施放消耗的能量点数（星决能量或奇波特技能量）；0 表示不消耗 */
   energyCost?: number;
   /** 使用哪一份能量；缺省按 source 判断（pet → 奇波，其余 → 角色星决） */
@@ -224,6 +228,8 @@ export interface RotationRow {
   hitTotal?: number;
   targetCount: number;
   damage: number;
+  /** 机制派生行（如西芙莉雅风息期间四层绽放触发的额外伤害）。 */
+  derived?: string;
   skipped?: string;
   enemies: RotationEnemySnapshot[];
   buffs: RotationBuffSnapshot[];

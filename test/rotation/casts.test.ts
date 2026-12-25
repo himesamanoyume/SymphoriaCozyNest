@@ -34,12 +34,34 @@ describe('排轴施放动作分组', () => {
     expect(plans[0].kind).toBe('星鸣技');
     expect(plans[0].auto).toBe(true);
     expect(plans[0].parts.map(part => part.componentKey)).toEqual(['10700112:0', '10700112:1', '10700112:2']);
-    expect(plans[0].cooldownMs).toBe(18000);
-    expect(plans[0].chainMs).toBe(4000);
+    // 星鸣技未命中时用基础 3 秒冷却；命中目标触发后续攻击后变为 18 秒。
+    expect(plans[0].cooldownMs).toBe(3000);
+    expect(plans[0].hitCooldownMs).toBe(18000);
     expect(plans[0].parts[2].component.hits).toBe(5);
     expect(plans[1].kind).toBe('星结合击');
     expect(plans[1].auto).toBe(false);
     expect(plans[1].cooldownMs).toBe(3000);
+    expect(plans[1].hitCooldownMs).toBe(3000);
+  });
+
+  it('重击施放不把绽放当无条件伤害段，绽放由风息期间四层命中自动派生', () => {
+    const bloom = comp('10700101:4', '绽放', '散段', { nativeElementId: 107001285, ratio: 168, element: '木' });
+    const heavy = comp('10700110:0', '重击 第一击~第二击', '重击', {
+      nativeElementId: 107001081, hits: 2, ratio: 50.4, bloom,
+    });
+    const skill: ParsedSkill = {
+      id: '10700110', kind: '重击', title: '重击', level: 12, description: '',
+      damage: [heavy, bloom, comp('10700110:lumi', '露米 第一击~第五击', '重击', {
+        nativeSkillId: '48005602', hits: 5, ratio: 10.5,
+      })],
+      heal: [],
+    };
+    const metas = new Map(skill.damage.map(component => [component.key, meta(0, component.key)]));
+    const plans = buildCastPlans(0, [skill], key => metas.get(key), () => ({
+      description: '', cooldownSeconds: 0, energyCost: 0,
+    }));
+    expect(plans).toHaveLength(1);
+    expect(plans[0].parts.map(part => part.componentKey)).toEqual(['10700110:0', '10700110:lumi']);
   });
 
   it('普攻三段合并成一次连段施放，单独的派生攻击不会被自动搜索反复复读', () => {

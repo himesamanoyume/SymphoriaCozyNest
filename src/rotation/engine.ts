@@ -1,5 +1,9 @@
 import { computeDamage, elementAdvantage, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
 import { MARK_CAP } from '../combat/rules/marks';
+import {
+  createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
+  isSymphoriaWhisperHit, SYMPHORIA_WIND_MS, type SymphoriaState,
+} from './symphoria';
 import type {
   RotationActorBuild, RotationBuffSnapshot, RotationEnergySnapshot, RotationEnemy, RotationEnemySnapshot,
   RotationRow, RotationSegment, RotationSimulateInput, RotationSimulation, RotationWave,
@@ -40,6 +44,7 @@ interface SimState {
   prevActor: number | undefined;
   readyAt: Map<string, number>;
   energy: Map<number, ActorEnergy>;
+  symphoria: Map<number, SymphoriaState>;
   marks: Record<string, number>;
   totalDamage: number;
   rows: RotationRow[];
@@ -154,6 +159,7 @@ function cloneState(state: SimState): SimState {
     waves: state.waves.map(wave => wave.map(cloneEnemyState)),
     readyAt: new Map(state.readyAt),
     energy: new Map([...state.energy].map(([index, value]) => [index, { ...value }])),
+    symphoria: new Map([...state.symphoria].map(([index, value]) => [index, { ...value }])),
     marks: { ...state.marks },
     rows: [...state.rows],
   };
@@ -165,9 +171,10 @@ function initialEnergy(actors: RotationActorBuild[]): Map<number, ActorEnergy> {
     const heroMax = Math.max(0, actor.energyMax ?? ROTATION_HERO_ENERGY_MAX);
     const petMax = Math.max(0, actor.petEnergyMax ?? 0);
     map.set(actor.index, {
-      hero: Math.max(0, Math.min(heroMax, actor.energyInitial ?? 0)),
+      // 深渊默认开场满能量；只有测试或显式未填写时才退回满值。
+      hero: Math.max(0, Math.min(heroMax, actor.energyInitial ?? heroMax)),
       heroMax,
-      pet: Math.max(0, Math.min(petMax, actor.petEnergyInitial ?? 0)),
+      pet: Math.max(0, Math.min(petMax, actor.petEnergyInitial ?? petMax)),
       petMax,
     });
   }
@@ -329,7 +336,8 @@ export class RotationRunner {
     } else {
       this.state = {
         time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: undefined,
-        readyAt: new Map(), energy: initialEnergy(input.actors), marks: {}, totalDamage: 0,
+        readyAt: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
+        marks: {}, totalDamage: 0,
         rows: [], actions: 0, valid: true, killed: false, killTimeMs: 0,
       };
       this.started = false;
@@ -559,11 +567,77 @@ export class RotationRunner {
     }
 
     const mods = activeTeamMods(action.selfMods ?? actor.selfMods, this.input.effects, action.actor, end);
+    let sym: SymphoriaState | undefined;
+    if (isSymphoriaHero(actor.heroId)) {
+      sym = state.symphoria.get(action.actor);
+      if (!sym) { sym = createSymphoriaState(); state.symphoria.set(action.actor, sym); }
+      if (sym.wind && end >= sym.windEnd) {
+        sym.wind = false; sym.whispers = 0; sym.bloom = 0; sym.windEnd = 0;
+      }
+    }
+    const actorGrade = actor.grade ?? 0;
     let totalDealt = 0;
+    let actionHit = false;
+    const accumulateBloomDamage = (part: RotationSegment, triggers: number, item: PlannedPart) => {
+      const bloom = part.component.bloom;
+      if (!bloom || triggers <= 0) return;
+      for (let trigger = 0; trigger < triggers; trigger++) {
+        const alive = waveAlive(state, state.waveIndex);
+        if (!alive.length) break;
+        const targets = alive.slice(0, Math.max(1, part.targets > 0 ? part.targets : 1));
+        const singleBloom = { ...bloom, hits: 1 };
+        let hitDamage = 0;
+        const calculations: NonNullable<RotationRow['calculations']> = [];
+        for (const enemy of targets) {
+          if (!enemy.alive) continue;
+          const target: TargetProfile = {
+            level: enemy.level,
+            defense: enemy.defense,
+            elementResistance: enemy.elementResistance,
+            resistance: enemy.resistance,
+            suppression: true,
+            advantage: elementAdvantage(primaryElement(singleBloom.element), enemy.elements),
+            broken: enemy.broken && enemy.canBreak,
+            canBreak: enemy.canBreak,
+            enemyCategory: enemy.category,
+            enemyElements: enemy.elements,
+          };
+          const result = computeDamage(singleBloom, part.panel, part.heroLevel, target, mods);
+          const expected = result.expected;
+          const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
+          const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
+          if (this.collectRows) calculations.push({
+            wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: part.panel, result,
+          });
+          enemy.hp = Math.max(0, enemy.hp - damage);
+          hitDamage += actual;
+          if (enemy.hp <= 0) enemy.alive = false;
+          else syncEnemyBars(enemy);
+        }
+        actionHit = true;
+        totalDealt += hitDamage;
+        if (this.collectRows) {
+          state.rows.push({
+            index: state.rows.length, segmentId: part.id, actor: part.actor, actorName: actor.name,
+            skillId: part.skillId, skillTitle: part.skillTitle, componentName: bloom.name,
+            element: bloom.element, type: bloom.type, category: bloom.category,
+            startMs: start, endMs: end, timeMs: end,
+            durationMs: part.durationMs || action.durationMs, chainMs,
+            delayMs: action.delayMs, targetCount: targets.length, damage: hitDamage, derived: '绽放',
+            enemies: this.snapshots(end), buffs: activeBuffs(this.input.effects, part.actor, end),
+            marks: { ...item.marksAfter }, energy: energySnapshot(state), calculations,
+          });
+        }
+      }
+    };
     for (const item of planned) {
       const part = item.part;
       if (item.skipped) {
         this.recordSkipped(part, actor, end, item.skipped, item.marksBefore);
+        continue;
+      }
+      if (sym && part.source === 'hero' && isSymphoriaBloomComponent(part.component)) {
+        this.recordSkipped(part, actor, end, '需在风息期间用重击累计 4 层绽放后自动触发', item.marksBefore);
         continue;
       }
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
@@ -580,6 +654,7 @@ export class RotationRunner {
         : (this.input.data.weakBreak[String(part.component.nativeElementId)] ?? 0);
       const recovery = part.component.recovery
         ?? (part.component.nativeElementId === undefined ? undefined : this.input.data.recovery?.[String(part.component.nativeElementId)]);
+      let bloomTriggers = 0;
       for (let hitIndex = 0; hitIndex < hitCount; hitIndex++) {
         const alive = waveAlive(state, state.waveIndex);
         if (!alive.length) break;
@@ -589,7 +664,7 @@ export class RotationRunner {
         const calculations: NonNullable<RotationRow['calculations']> = [];
         for (const enemy of targets) {
           if (!enemy.alive) continue;
-          hitAny = true;
+          if (!single.castOnly) hitAny = true;
           const target: TargetProfile = {
             level: enemy.level,
             defense: enemy.defense,
@@ -627,11 +702,29 @@ export class RotationRunner {
           }
         }
         if (hitAny) {
+          actionHit = true;
           totalDealt += hitDamage;
           if (energy && !part.component.summon && recovery) {
             // 每一击分别回能；不再按整组命中一次性结算。
             if (recovery[0] > 0) energy.hero = Math.min(energy.heroMax, energy.hero + recovery[0] / 10000);
             if (recovery[1] > 0) energy.pet = Math.min(energy.petMax, energy.pet + recovery[1] / 10000);
+          }
+          if (sym && part.source === 'hero') {
+            if (!sym.wind && isSymphoriaWhisperHit(part.component.nativeElementId, actorGrade)) {
+              sym.whispers += 1;
+              if (sym.whispers >= 10) {
+                sym.wind = true;
+                sym.windEnd = end + SYMPHORIA_WIND_MS;
+                sym.bloom = 0;
+              }
+            }
+            if (sym.wind && isSymphoriaHeavyHit(part.component.nativeElementId)) {
+              sym.bloom += 1;
+              if (sym.bloom >= 4) {
+                sym.bloom -= 4;
+                bloomTriggers += 1;
+              }
+            }
           }
         }
         if (this.collectRows && (hitAny || hitCount === 1)) {
@@ -649,11 +742,13 @@ export class RotationRunner {
         }
       }
       state.marks = { ...item.marksAfter };
+      if (bloomTriggers > 0) accumulateBloomDamage(part, bloomTriggers, item);
     }
     state.time = end;
     state.prevActor = action.actor;
     state.totalDamage += totalDealt;
-    if (action.cooldownMs > 0) state.readyAt.set(key, start + action.cooldownMs);
+    const cooldownMs = actionHit ? (action.hitCooldownMs ?? action.cooldownMs) : action.cooldownMs;
+    if (cooldownMs > 0) state.readyAt.set(key, start + cooldownMs);
     else state.readyAt.delete(key);
     state.actions++;
     advanceWave(state, this.input.waves, end);

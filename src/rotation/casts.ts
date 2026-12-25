@@ -2,6 +2,7 @@ import { actionOf, castSequence } from '../combat/engine/casts';
 import { suggestedProduction } from '../combat/axisCompiler';
 import type { DamageComponent, ParsedSkill } from '../logic/skills';
 import type { TeamMods } from '../logic/damage';
+import { isSymphoriaBloomComponent } from './symphoria';
 import type { RotationSegment } from './types';
 
 /** 与页面 ActionMeta 结构对齐的最小字段集；冷却/能量由施放级统一记账。 */
@@ -35,6 +36,7 @@ export interface RotationCastPlan {
   kind: string;
   source: 'hero' | 'pet';
   cooldownMs: number;
+  hitCooldownMs: number;
   energyCost: number;
   energyPool: 'hero' | 'pet';
   durationMs: number;
@@ -48,7 +50,8 @@ export interface RotationCastPlan {
 
 const AUTO_KINDS = new Set(['普攻', '重击', '闪击', '跃击', '星鸣技', '星决技', '星携技']);
 
-function conditionalCooldownMs(description: string | undefined): number | undefined {
+/** 技能正文写明的命中后条件冷却（例如星鸣技触发后续攻击后冷却增加到 18 秒）。 */
+export function conditionalCooldownMs(description: string | undefined): number | undefined {
   if (!description) return undefined;
   let result: number | undefined;
   for (const match of description.matchAll(/冷却时间(?:增加|延长)?(?:到|至)\s*(\d+(?:\.\d+)?)\s*秒/g)) {
@@ -73,6 +76,8 @@ export function buildCastPlans(
     const components: DamageComponent[] = [];
     for (const component of skill.damage) {
       if (component.reference || component.inactiveVariant || component.castOnly) continue;
+      // 绽放由风息期间重击累计 4 层后自动派生，不能当作每次重击都无条件执行的伤害段。
+      if (!isPet && isSymphoriaBloomComponent(component)) continue;
       if (seen.has(component.key)) continue;
       if (!metaOf(component.key)) continue;
       seen.add(component.key);
@@ -151,11 +156,10 @@ export function buildCastPlans(
       // 当前导出没有命中/取消帧，整次施放按完整动作时长衔接下一动作。
       const chainMs = durationMs;
       const isPrimaryKind = kind === skill.kind;
-      const cooldownMs = isPet
-        ? Math.max(0, firstMeta.cooldownMs)
-        : isPrimaryKind && overrideCooldown !== undefined
-          ? Math.max(baseCooldown, overrideCooldown)
-          : baseCooldown;
+      const cooldownMs = isPet ? Math.max(0, firstMeta.cooldownMs) : baseCooldown;
+      const hitCooldownMs = !isPet && isPrimaryKind && overrideCooldown !== undefined
+        ? Math.max(cooldownMs, overrideCooldown)
+        : cooldownMs;
       const auto = isPet || (
         AUTO_KINDS.has(kind) &&
         !(kind === '普攻' && hasCombo && group[0].block !== primaryBlock)
@@ -180,6 +184,7 @@ export function buildCastPlans(
         durationMs,
         chainMs,
         cooldownMs,
+        hitCooldownMs,
         energyCost,
         energyPool,
         skillId: skill.id,
@@ -189,7 +194,7 @@ export function buildCastPlans(
       };
       plans.push({
         id: castId, actor: actorIndex, skillId: skill.id, skillTitle: skill.title, kind,
-        source: isPet ? 'pet' : 'hero', cooldownMs, energyCost,
+        source: isPet ? 'pet' : 'hero', cooldownMs, hitCooldownMs, energyCost,
         energyPool, durationMs, chainMs, weight, auto,
         firstPartName: first.component.name, parts, segment,
       });

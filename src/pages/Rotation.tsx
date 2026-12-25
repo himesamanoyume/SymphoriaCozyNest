@@ -34,14 +34,15 @@ import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
 import { readRotationAxisShare, saveRotationAxisShare } from "../stores/rotationAxis";
 import { rotationSolveStore } from "../stores/solveResults";
 import { rotationTargetStore } from "../stores/targetConfig";
-import { type AxisGroup, type AxisLedgerRow, type AxisSegmentState } from "../logic/axis";
+import { parseAxisShare, type AxisGroup, type AxisLedgerRow, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import type { AxisShareEntry } from "../logic/axisShare";
 import { importTeamToNotes } from "../logic/teamNotes";
+import { copyText } from "../ui/clipboard";
 import { elementTone } from "../logic/richText";
 import { loadRotationData } from "../rotation/data";
 import { ROTATION_TIME_LIMIT_MS, simulateRotation } from "../rotation/engine";
 import { solveRotation } from "../rotation/solve";
-import { buildCastPlans, type RotationCastPlan } from "../rotation/casts";
+import { buildCastPlans, conditionalCooldownMs, type RotationCastPlan } from "../rotation/casts";
 import { IDLE_COMPONENT_KEY, IDLE_SKILL, IDLE_SKILL_ID } from "../rotation/idle";
 import { MARK_ICON } from "../logic/icons";
 import type {
@@ -150,6 +151,7 @@ type ActionMeta = {
   durationMs: number;
   chainMs: number;
   cooldownMs: number;
+  hitCooldownMs?: number;
   energyCost: number;
   energyPool: "hero" | "pet";
 };
@@ -217,10 +219,12 @@ function buildActorViews(
     const petSpecial = member.pet ? petMap[member.pet]?.skills.find(item => String(item.category) === "特技") : undefined;
     const petEnergy = petSpecial ? rotationData.petEnergy?.[String(petSpecial.id)] : undefined;
     const build: RotationActorBuild = {
-      index, name: skillsMap[member.heroId]?.name ?? hero.name, level: member.level,
+      index, heroId: member.heroId, grade: member.grade,
+      name: skillsMap[member.heroId]?.name ?? hero.name, level: member.level,
       panel: stats.totals, selfMods: stats.selfMods,
-      energyMax: 100, energyInitial: 0,
-      ...(petEnergy ? { petEnergyMax: petEnergy.max, petEnergyInitial: petEnergy.initial } : {}),
+      // 深渊默认三名角色与三只奇波开场能量全满。
+      energyMax: 100, energyInitial: 100,
+      ...(petEnergy ? { petEnergyMax: petEnergy.max, petEnergyInitial: petEnergy.max } : {}),
     };
     return {
       index, member, hero, name: skillsMap[member.heroId]?.name ?? hero.name, parsed: allParsed, stats,
@@ -252,10 +256,12 @@ function buildActionMeta(
         // 当前仅使用 4.1.0 导出：没有命中/取消帧数据，衔接时间按完整动作时长。
         const chainMs = durationMs;
         const cooldownMs = isPet ? 0 : Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000);
+        const hitOverride = isPet ? undefined : conditionalCooldownMs(rec?.description ?? skill.description);
+        const hitCooldownMs = hitOverride !== undefined ? Math.max(cooldownMs, hitOverride) : cooldownMs;
         map.set(component.key, {
           actor: actor.index, ownerName: actor.name, source: "hero", skillId: skill.id, skillTitle: skill.title,
           panel: actor.stats.totals, heroLevel: actor.member.level, selfMods: actor.stats.selfMods,
-          durationMs, chainMs, cooldownMs, energyCost, energyPool: "hero",
+          durationMs, chainMs, cooldownMs, hitCooldownMs, energyCost, energyPool: "hero",
         });
       }
     }
@@ -285,10 +291,10 @@ function rotationSolveKeyFor(
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.source,
-      action.panel, action.selfMods, action.heroLevel, action.durationMs, action.chainMs, action.cooldownMs,
+      action.panel, action.selfMods, action.heroLevel, action.durationMs, action.chainMs, action.cooldownMs, action.hitCooldownMs,
       action.energyCost, action.energyPool,
       action.consume, action.produce,
-      action.parts?.map(part => [part.componentKey, part.component.ratio, part.component.hits, part.component.type, part.component.element, part.consume, part.produce]),
+      action.parts?.map(part => [part.componentKey, part.component.ratio, part.component.hits, part.component.type, part.component.element, part.cooldownMs, part.hitCooldownMs, part.consume, part.produce]),
     ]),
     waves,
     effects,
@@ -608,6 +614,9 @@ export default function Rotation() {
   const [solveError, setSolveError] = useState("");
   const [solutions, setSolutions] = useState<RotationSolution[]>([]);
   const [appliedRank, setAppliedRank] = useState(0);
+  const [axisIoOpen, setAxisIoOpen] = useState(false);
+  const [axisIoText, setAxisIoText] = useState("");
+  const [axisIoHint, setAxisIoHint] = useState("");
   const solveVersion = useRef(0);
   const solveController = useRef<AbortController | null>(null);
   const restoreSolveRef = useRef<{ key: string } | null>(null);
@@ -764,7 +773,7 @@ export default function Rotation() {
         id: `cast:${first.id}`, actor: plan.actor, componentKey: first.componentKey, component: first.component,
         skillTitle: plan.skillTitle, panel: first.panel, heroLevel: first.heroLevel,
         consume: {}, produce: {}, delayMs: 0, targets: 1,
-        durationMs: plan.durationMs, chainMs: plan.chainMs, cooldownMs: plan.cooldownMs,
+        durationMs: plan.durationMs, chainMs: plan.chainMs, cooldownMs: plan.cooldownMs, hitCooldownMs: plan.hitCooldownMs,
         energyCost: plan.energyCost, energyPool: plan.energyPool,
         skillId: plan.skillId, source: plan.source, selfMods: first.selfMods,
         parts: current.parts,
@@ -782,6 +791,7 @@ export default function Rotation() {
         skillTitle: meta.skillTitle, panel: meta.panel, heroLevel: meta.heroLevel,
         consume: segment.consume, produce: segment.produce, delayMs: segment.delayMs ?? 0,
         targets: segment.hits ?? 1, durationMs: meta.durationMs, chainMs: meta.chainMs, cooldownMs: meta.cooldownMs,
+        hitCooldownMs: meta.hitCooldownMs ?? meta.cooldownMs,
         energyCost: meta.energyCost, energyPool: meta.energyPool,
         skillId: meta.skillId, source: meta.source, selfMods: meta.selfMods,
       };
@@ -997,6 +1007,68 @@ export default function Rotation() {
     setSelectedRowIndex(0);
     persistRotationSolve(solutions, solution.rank);
   }
+  function exportAxis() {
+    if (!team) return;
+    const heroId = team[0]?.heroId ?? "";
+    const share: AxisShare = {
+      version: 1,
+      heroId,
+      heroName: skillsMap?.[heroId]?.name,
+      skillLevels: skillSelections[heroId],
+      segments: axis,
+      groups: axisGroups,
+    };
+    const txt = JSON.stringify(share);
+    setAxisIoText(txt);
+    setAxisIoOpen(true);
+    setAxisIoHint(`已生成 ${txt.length} 字符，正在复制…`);
+    void copyText(txt).then(
+      ok => setAxisIoHint(ok ? `已复制到剪贴板（${txt.length} 字符）` : "自动复制失败，可点「复制」或手动全选"),
+    );
+  }
+  function copyIoText(label: string) {
+    if (!axisIoText) {
+      setAxisIoHint("还没有可复制的内容");
+      return;
+    }
+    void copyText(axisIoText).then(
+      ok => setAxisIoHint(ok ? `已复制${label}（${axisIoText.length} 字符）` : "复制失败，请手动全选复制"),
+    );
+  }
+  function openAxisImport() {
+    setAxisIoText("");
+    setAxisIoOpen(true);
+    setAxisIoHint("把导出的 JSON 粘贴进来，再点「确认导入」");
+  }
+  function confirmAxisImport() {
+    if (!data || !team) return;
+    try {
+      const share = parseAxisShare(JSON.parse(axisIoText));
+      if (!share) throw new Error("不是有效的输出轴 JSON");
+      if (!data.heroes.some(hero => hero.id === share.heroId)) throw new Error("JSON 中的主控角色不在当前数据里");
+      if (team.some((member, index) => index !== 0 && member.heroId === share.heroId)) {
+        throw new Error("JSON 中的主控角色已在队友位置");
+      }
+      clearSolveOnly();
+      const sameHero = team[0]?.heroId === share.heroId;
+      setTeam(current => current ? current.map((member, index) => index === 0 ? {
+        ...member,
+        heroId: share.heroId,
+        grade: gradeFor(share.heroId),
+        equipment: sameHero ? member.equipment : [null, null, null, null, null],
+        soul: sameHero ? member.soul : undefined,
+      } : member) : current);
+      if (share.skillLevels || share.segments.some(segment => segment.componentKey.startsWith('10101422:seg:'))) {
+        setSkillSelections(previous => ({ ...previous, [share.heroId]: share.skillLevels ?? {} }));
+      }
+      setAxis(share.segments);
+      setAxisGroups(share.groups);
+      setSelectedRowIndex(0);
+      setAxisIoHint(`导入成功：${share.segments.length} 个伤害段`);
+    } catch (error) {
+      setAxisIoHint(`导入失败：${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   async function runRotationSolve() {
     if (!rotationData || !data || !skillsMap || !petMap || !soulData || !petBuildData || !team || !heroSegments) return;
     const preparedViews = buildActorViews(team, data, skillsMap, petMap, petBuildData, soulData, heroSegments, skillSelections, rotationData);
@@ -1120,7 +1192,7 @@ export default function Rotation() {
   return <div className="rotation-page">
     <p className="lede">
       排轴模拟聚焦当前三人队伍与奇波，从 t=0 连续生成伤害段并立即在可衔接时点接入下一段，直到全部敌人被击杀或到达深渊 10 分钟时限。
-      已纳入角色技能冷却、星决能量、奇波特技冷却与能量；破架势按来源破韧值 × 技能破韧倍率 × 架势破坏效率逐击结算。左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
+      已纳入角色技能冷却（含命中后的条件冷却）、星决能量、奇波特技冷却与能量，深渊默认三名角色与三只奇波开场能量全满；破架势按来源破韧值 × 技能破韧倍率 × 架势破坏效率逐击结算。左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
     </p>
     <TeamToolbar
       onClear={() => {
@@ -1170,6 +1242,29 @@ export default function Rotation() {
             iconOf={skillIconOf}
             onChange={handleAxisChange}
             onGroups={handleGroupsChange}
+            onExport={exportAxis}
+            onImport={openAxisImport}
+            ioPanel={axisIoOpen && (
+              <div className="io-panel axis-io">
+                <div className="io-head">
+                  <span>输出轴数据（JSON）</span>
+                  <span className="io-actions">
+                    <button type="button" onClick={() => copyIoText("输出轴")}>复制</button>
+                    <button type="button" className="primary" onClick={confirmAxisImport}>确认导入</button>
+                    <button type="button" onClick={() => setAxisIoOpen(false)}>关闭</button>
+                  </span>
+                </div>
+                <textarea
+                  value={axisIoText}
+                  onChange={event => setAxisIoText(event.target.value)}
+                  spellCheck={false}
+                  placeholder="在这里粘贴导出的输出轴 JSON"
+                />
+                <div className="io-foot">
+                  <span>{axisIoHint}</span>
+                </div>
+              </div>
+            )}
             timed
             allowIdle
             ownerOf={key => actionMeta.get(key)?.ownerName}
