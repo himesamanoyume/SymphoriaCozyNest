@@ -48,9 +48,10 @@
 .lv-3 { color: var(--accent); }
 
 /* ---------- 灵子 ---------- */
-.soul-row { display: grid; gap: 4px; padding-top: 4px; }
-.soul-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding-left: 33px; font-size: 9.5px; color: var(--fg-faint); }
-.soul-chip { background: var(--bg-soft); border: 1px solid var(--border-soft); border-radius: 6px; padding: 1px 6px; color: var(--fg-soft); white-space: nowrap; }
+.soul-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding-top: 4px; min-width: 0; }
+.soul-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding-left: 33px; min-width: 0; font-size: 9.5px; color: var(--fg-faint); }
+.soul-meta > * { min-width: 0; max-width: 100%; }
+.soul-chip { background: var(--bg-soft); border: 1px solid var(--border-soft); border-radius: 6px; padding: 1px 6px; color: var(--fg-soft); max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .soul-chip.skill { border-color: color-mix(in srgb, var(--accent) 40%, transparent); color: var(--accent); }
 /* 职业不符的灵子：只有基础与副属性生效。 */
 .soul-chip.skill.is-mismatch { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); color: var(--warn); }
@@ -59,8 +60,8 @@
 .soul-stars { display: flex; gap: 2px; }
 .soul-stars button { width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--border); background: transparent; color: var(--fg-faint); font-size: 9.5px; padding: 0; cursor: pointer; }
 .soul-stars button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.soul-main { display: flex; align-items: center; gap: 6px; }
-.soul-row .eq-combo { flex: 1 1 auto; min-width: 0; }
+.soul-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.soul-row .eq-combo { flex: 1 1 0; width: auto; min-width: 0; }
 .soul-level input {
   width: 52px; padding: 2px 5px; border: 1px solid var(--border); border-radius: 5px;
   background: var(--bg-soft); color: var(--fg); font-size: 11px; text-align: right;
