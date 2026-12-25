@@ -4,6 +4,7 @@ import { solveRotation } from '../../src/rotation/solve';
 import type { RotationActorBuild, RotationBuffSetup, RotationData, RotationSegment, RotationWave } from '../../src/rotation/types';
 import type { DamageComponent } from '../../src/logic/skills';
 import type { StatsResult } from '../../src/logic/stats';
+import type { LoadoutData } from '../../src/logic/loadout';
 
 const component = (key: string, ratio = 100, hits = 1, extra: Partial<DamageComponent> = {}): DamageComponent => ({
   key, name: key, label: key, basis: 'ATK', ratio, hits, element: '风', type: 'normal', category: '普攻',
@@ -728,5 +729,201 @@ describe('排轴模拟', () => {
     expect(first.killed).toBe(true);
     expect(first.totalDamage).toBe(1400);
     expect(first.killTimeMs).toBe(1100);
+  });
+
+  it('查看计算过程的归因包含生效中的增益来源，并与伤害倍率一致', () => {
+    const baseActor: RotationActorBuild = { ...actors[0], buffs: buffSetup(actors[0].panel) };
+    const buffActor: RotationActorBuild = {
+      ...actors[0],
+      buffs: buffSetup(actors[0].panel, {
+        static: [
+          { id: 'gear-atk', owner: 0, name: '套装 · 攻击提高', scope: 'self', attributes: { '1001': 5000 } },
+          { id: 'vuln', owner: 0, name: '测试易伤', scope: 'enemy', mods: { vulnerability: 20 } },
+        ],
+      }),
+    };
+    const attributes = [
+      { id: '1', name: '攻击', ratio: false, baseId: '1', groupType: 1, section: 1, order: 1 },
+      { id: '1001', name: '攻击%', ratio: true, baseId: '1', groupType: 2, section: 1, order: 2 },
+    ] as LoadoutData['attributes'];
+    const wave = [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 100000)] }];
+    const plain = simulateRotation({
+      segments: [segment('a', { component: component('a', 100), durationMs: 1000 })],
+      actors: [baseActor], effects: [], data, attributes, waves: wave,
+    });
+    const buffed = simulateRotation({
+      segments: [segment('a', { component: component('a', 100), durationMs: 1000 })],
+      actors: [buffActor], effects: [], data, attributes, waves: wave,
+    });
+    expect(buffed.rows[0].damage).toBeGreaterThan(plain.rows[0].damage);
+    const explanation = buffed.rows[0].calculations?.[0]?.explanation;
+    expect(explanation).toBeDefined();
+    expect(explanation?.base.some(part => part.label.includes('套装 · 攻击提高'))).toBe(true);
+    expect(explanation?.vulnerability.some(part => part.label === '测试易伤' && part.value === 20)).toBe(true);
+    expect(buffed.rows[0].damage / plain.rows[0].damage).toBeCloseTo(1.5 * 1.2, 3);
+    expect(plain.rows[0].calculations?.[0]?.explanation?.vulnerability).toHaveLength(0);
+  });
+
+  it('技能行快照记录星鸣技/星决技/奇波特技剩余冷却与当前能量', () => {
+    const actor: RotationActorBuild = {
+      ...actors[0],
+      energyMax: 100, energyInitial: 100,
+      petEnergyMax: 10, petEnergyInitial: 10,
+      skills: { starSkillId: 'star', ultSkillId: 'ult', petSkillId: 'pet-skill' },
+    };
+    const result = simulateRotation({
+      segments: [
+        segment('s', {
+          skillId: 'star', kind: '星鸣技', component: component('s', 100), durationMs: 1000,
+          cooldownMs: 3000, hitCooldownMs: 18000,
+        }),
+        segment('u', {
+          skillId: 'ult', kind: '星决技', component: component('u', 100), durationMs: 1000,
+          cooldownMs: 0, energyCost: 100, energyPool: 'hero', delayMs: 17000,
+        }),
+        segment('p', {
+          source: 'pet', skillId: 'pet-skill', kind: '特技', component: component('p', 100), durationMs: 1000,
+          cooldownMs: 20000, energyCost: 5, energyPool: 'pet',
+        }),
+      ],
+      actors: [actor], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 10_000_000)] }],
+    });
+    expect(result.rows).toHaveLength(3);
+    const starState = result.rows[0].skillStates?.[0];
+    expect(starState?.starSkillId).toBe('star');
+    expect(starState?.starRemainingMs).toBeCloseTo(17000, 3);
+    expect(starState?.ultRemainingMs).toBe(0);
+    // 第二次施放前已等待 17 秒，星鸣技冷却恰好走完。
+    expect(result.rows[1].skillStates?.[0]?.starRemainingMs).toBe(0);
+    expect(result.rows[1].energy[0].hero).toBe(0);
+    expect(result.rows[2].skillStates?.[0]?.petSkillId).toBe('pet-skill');
+    expect(result.rows[2].skillStates?.[0]?.petRemainingMs).toBeCloseTo(19000, 3);
+    expect(result.rows[2].energy[0].pet).toBe(5);
+  });
+
+  it('印记行快照记录本段结算前库存与结算后变化', () => {
+    const result = simulateRotation({
+      segments: [
+        segment('gain', { produce: { 火: 1 } }),
+        segment('spend', { consume: { 火: 1 }, produce: { 风: 1 } }),
+      ],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 10000)] }],
+    });
+    expect(result.rows).toHaveLength(2);
+    expect(result.rows[0].marksBefore).toEqual({});
+    expect(result.rows[0].marks).toMatchObject({ 火: 1 });
+    expect(result.rows[1].marksBefore).toMatchObject({ 火: 1 });
+    expect(result.rows[1].marks).toMatchObject({ 风: 1 });
+    expect(result.rows[1].marks.火 ?? 0).toBe(0);
+  });
+
+  it('切换角色按离场/入场相别自动触发星携技，并在冷却内不重复触发', () => {
+    const carryOf = (actor: number, phase: 'enter' | 'leave', skillId: string, ratio: number): RotationActorBuild['carries'] => [{
+      phase,
+      segment: segment(skillId, {
+        id: `${actor}:${skillId}:carry`, actor, skillId, kind: '星携技',
+        component: component(skillId, ratio, 1, { category: '星携技' }),
+        skillTitle: phase === 'leave' ? '离场星携' : '入场星携',
+        durationMs: 1000, cooldownMs: 24000, hitCooldownMs: 24000,
+      }),
+    }];
+    const main: RotationActorBuild = { ...actors[0], index: 0, name: '主控', carries: carryOf(0, 'leave', 'carry-leave', 50) };
+    const ally: RotationActorBuild = {
+      ...actors[0], index: 1, name: '队友', carries: carryOf(1, 'enter', 'carry-enter', 100),
+    };
+    const action = (id: string, actor: number) => segment(id, {
+      id: `${actor}:${id}`, actor, skillId: id, component: component(id, 100), durationMs: 1000,
+    });
+    const result = simulateRotation({
+      segments: [action('a0', 0), action('a1', 1), action('a0', 0), action('a1', 1)],
+      actors: [main, ally], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1_000_000)] }],
+    });
+    expect(result.rows.map(row => `${row.skillId}@${row.startMs}-${row.endMs}`)).toEqual([
+      'a0@0-1000',
+      'carry-leave@1250-2250',
+      'carry-enter@2250-3250',
+      'a1@3250-4250',
+      'a0@4500-5500',
+      'a1@5750-6750',
+    ]);
+    expect(result.rows[1].carry).toBe('leave');
+    expect(result.rows[2].carry).toBe('enter');
+    expect(result.rows[1].damage).toBe(500);
+    expect(result.rows[2].damage).toBe(1000);
+    expect(result.totalDamage).toBe(5500);
+    expect(result.rows.filter(row => row.carry).length).toBe(2);
+  });
+
+  it('自动触发的离场/入场星携把 target 传给装备事件规则，增益作用于当次与后续伤害', () => {
+    const carry: RotationActorBuild['carries'] = [{
+      phase: 'leave',
+      segment: segment('carry-leave', {
+        id: '0:carry-leave:carry', actor: 0, skillId: 'carry-leave', kind: '星携技',
+        component: component('carry-leave', 50, 1, { category: '星携技' }), skillTitle: '离场星携',
+        durationMs: 1000, cooldownMs: 24000, hitCooldownMs: 24000,
+      }),
+    }];
+    const main: RotationActorBuild = {
+      ...actors[0], index: 0, name: '主控', carries: carry,
+      buffs: buffSetup(actors[0].panel, {
+        program: {
+          triggers: [{
+            id: 'leave-transfer', on: { kind: 'cast', actor: 'main', action: '星携技', target: 'leave' },
+            actions: [{ grant: { id: 'transfer', max: 1, mode: 'refresh', seconds: 10 }, amount: 1 }],
+          }],
+          bonuses: [{ source: { id: 'transfer-gear', label: '离场交接套装', level: 4, text: '' }, status: 'transfer', vulnerability: 20, recipient: 'party' }],
+        },
+      }),
+    };
+    const ally: RotationActorBuild = { ...actors[0], index: 1, name: '队友', buffs: buffSetup(actors[0].panel) };
+    const result = simulateRotation({
+      segments: [
+        segment('a0', { actor: 0, skillId: 'a0', component: component('a0', 100), durationMs: 1000 }),
+        segment('a1', { id: 'a1', actor: 1, skillId: 'a1', component: component('a1', 100), durationMs: 1000 }),
+      ],
+      actors: [main, ally], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1_000_000)] }],
+    });
+    expect(result.rows).toHaveLength(3);
+    expect(result.rows[1].carry).toBe('leave');
+    expect(result.rows[1].damage).toBeCloseTo(600, 0);
+    expect(result.rows[2].damage).toBeCloseTo(1200, 0);
+    expect(result.rows[2].buffs.some(item => item.name.includes('离场交接套装'))).toBe(true);
+  });
+
+  it('自动搜索通过切换角色触发星携技并计入击杀时间', async () => {
+    const main: RotationActorBuild = {
+      ...actors[0], index: 0, name: '主控', carries: [{
+        phase: 'leave',
+        segment: segment('carry-leave', {
+          id: '0:carry-leave:carry', actor: 0, skillId: 'carry-leave', kind: '星携技',
+          component: component('carry-leave', 200, 1, { category: '星携技' }), skillTitle: '离场星携',
+          durationMs: 500, cooldownMs: 24000, hitCooldownMs: 24000,
+        }),
+      }],
+    };
+    const ally: RotationActorBuild = { ...actors[0], index: 1, name: '队友' };
+    const output = await solveRotation({
+      segments: [], auto: true,
+      actions: [
+        segment('a0', { actor: 0, skillId: 'a0', component: component('a0', 10), durationMs: 500 }),
+        segment('a1', { id: 'a1', actor: 1, skillId: 'a1', component: component('a1', 10), durationMs: 500 }),
+      ],
+      actors: [main, ally], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2100)] }],
+      beamWidth: 4, maxResults: 4, maxMs: 10_000,
+    });
+    expect(output.solutions.length).toBeGreaterThan(0);
+    expect(output.solutions[0].killed).toBe(true);
+    expect(output.solutions[0].killTimeMs).toBe(1250);
+    expect(output.solutions[0].totalDamage).toBe(2100);
+    const replay = simulateRotation({
+      segments: output.solutions[0].segments, actors: [main, ally], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2100)] }],
+    });
+    expect(replay.rows.some(row => row.carry === 'leave')).toBe(true);
   });
 });

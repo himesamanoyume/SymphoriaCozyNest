@@ -16,6 +16,10 @@ export interface DamageExplain {
   element: DamageContribution[];
   generic: DamageContribution[];
   strength: DamageContribution[];
+  /** 目标易伤（全易伤 + 当前元素易伤） */
+  vulnerability: DamageContribution[];
+  /** 架势破坏乘区（221 / 234 与队伍破架势增益） */
+  break: DamageContribution[];
 }
 
 type ModSource = { label: string; kind: string; element?: string; value: number };
@@ -116,6 +120,15 @@ export function explainDamage(
   const selfParts: ModSource[] = [];
   if (selfMods.damage) selfParts.push({ label: "套装/自身 · 伤害提高", kind: "damage", value: selfMods.damage });
   if (selfMods.overloadDamage) selfParts.push({ label: "套装/自身 · 超限伤害提高", kind: "overloadDamage", value: selfMods.overloadDamage });
+  if (selfMods.allElement) selfParts.push({ label: "套装/自身 · 全属性伤害提高", kind: "allElement", value: selfMods.allElement });
+  if (selfMods.vulnerability) selfParts.push({ label: "套装/自身 · 目标易伤", kind: "vulnerability", value: selfMods.vulnerability });
+  if (selfMods.vulnerabilityElement?.[element]) {
+    selfParts.push({ label: `套装/自身 · ${element}属性易伤`, kind: "vulnerability", element, value: selfMods.vulnerabilityElement[element] });
+  }
+  if (selfMods.defenseReduction) selfParts.push({ label: "套装/自身 · 敌方防御降低", kind: "defenseReduction", value: selfMods.defenseReduction });
+  if (selfMods.flatDefenseReduction) selfParts.push({ label: "套装/自身 · 固定减防", kind: "flatDefenseReduction", value: selfMods.flatDefenseReduction });
+  if (selfMods.breakDamage) selfParts.push({ label: "套装/自身 · 架势破坏增伤", kind: "breakDamage", value: selfMods.breakDamage });
+  if (selfMods.breakNonOverload) selfParts.push({ label: "套装/自身 · 破架势非超限增伤", kind: "breakNonOverload", value: selfMods.breakNonOverload });
   if (selfMods.overloadElement?.[element]) {
     selfParts.push({ label: `套装/自身 · ${element}超限伤害提高`, kind: "overloadElement", element, value: selfMods.overloadElement[element] });
   }
@@ -142,5 +155,16 @@ export function explainDamage(
       ...(isOverload ? fromMods(allEntries, "overloadElement", element) : []),
     ]),
     strength: uniqueTop(contributionsOf(stats, attributes, ATTR_IDS.overload, "flat", "")),
+    vulnerability: uniqueTop([
+      ...allEntries
+        .filter((entry) => entry.kind === "vulnerability" && (!entry.element || entry.element === element))
+        .map((entry) => ({ label: entry.label, value: entry.value, unit: "pct" as const })),
+    ]),
+    break: uniqueTop([
+      ...fromMods(allEntries, "breakDamage"),
+      ...(isOverload ? [] : fromMods(allEntries, "breakNonOverload")),
+      ...contributionsOf(stats, attributes, "221", "pct", " · 架势破坏增伤"),
+      ...(isOverload ? [] : contributionsOf(stats, attributes, "234", "pct", " · 破架势非超限增伤")),
+    ]),
   };
 }

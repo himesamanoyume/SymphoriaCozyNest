@@ -35,6 +35,10 @@ export default function DamageSteps({ result, explanation, overloadCritRate = 0 
         return explanation?.generic;
       case "强度":
         return explanation?.strength;
+      case "目标易伤":
+        return explanation?.vulnerability;
+      case "架势破坏":
+        return explanation?.break;
       default:
         return undefined;
     }

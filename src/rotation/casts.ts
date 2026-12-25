@@ -49,7 +49,8 @@ export interface RotationCastPlan {
   segment: RotationSegment;
 }
 
-const AUTO_KINDS = new Set(['普攻', '重击', '闪击', '跃击', '星鸣技', '星决技', '星携技']);
+// 星携技是角色切换时按入场/离场相别自动触发，不作为自动搜索的独立动作候选。
+const AUTO_KINDS = new Set(['普攻', '重击', '闪击', '跃击', '星鸣技', '星决技']);
 
 /** 技能正文写明的命中后条件冷却（例如星鸣技触发后续攻击后冷却增加到 18 秒）。 */
 export function conditionalCooldownMs(description: string | undefined): number | undefined {

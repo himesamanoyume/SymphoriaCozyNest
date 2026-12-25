@@ -93,3 +93,40 @@
   .rotation-detail-split { grid-template-columns: minmax(0, 1fr); }
   .rotation-skill-columns { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* 本段印记变化与持有：复用毕业搭配的 chip 样式，在详情里单独成行 */
+.rotation-marks-snapshot.rotation-mark-ledger { display: grid; align-items: stretch; gap: 3px; }
+.rotation-mark-change-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.rotation-mark-change-list { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px 5px; }
+/* 技能冷却与能量：每名角色按星鸣 / 星决 / 奇波列出图标与状态 */
+.rotation-skill-status-section { display: grid; gap: 4px; }
+.rotation-skill-status-grid { display: grid; gap: 5px; }
+.rotation-skill-status-group {
+  display: grid; grid-template-columns: minmax(54px, 78px) minmax(0, 1fr);
+  align-items: start; gap: 5px; padding: 5px 6px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--card);
+}
+.rotation-skill-owner { display: grid; gap: 1px; min-width: 0; font-size: 9px; line-height: 1.35; }
+.rotation-skill-owner b { font-size: 10px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rotation-skill-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.rotation-skill-chip {
+  flex: 1 1 104px; min-width: 96px; display: flex; align-items: flex-start; gap: 5px;
+  padding: 3px 5px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-soft);
+}
+.rotation-skill-chip .skill-icon { width: 22px; height: 22px; flex: 0 0 22px; }
+.rotation-skill-chip-fallback {
+  width: 22px; height: 22px; flex: 0 0 22px; display: grid; place-items: center;
+  border-radius: 6px; background: var(--border-soft); color: var(--fg-soft); font-size: 10px; font-weight: 700;
+}
+.rotation-skill-chip-main { display: grid; gap: 1px; min-width: 0; }
+.rotation-skill-chip-title { font-size: 9.5px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rotation-skill-chip-state { font-size: 9px; line-height: 1.35; color: var(--fg-faint); overflow-wrap: anywhere; }
+.rotation-skill-chip.ready { border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); }
+.rotation-skill-chip.ready .rotation-skill-chip-state { color: var(--ok); }
+.rotation-skill-chip.cooling .rotation-skill-chip-state { color: var(--warn); }
+.rotation-skill-chip.low { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
+.rotation-skill-chip.low .rotation-skill-chip-state { color: var(--bad); }
+@media (max-width: 620px) {
+  .rotation-skill-status-group { grid-template-columns: minmax(0, 1fr); }
+  .rotation-skill-owner { display: flex; align-items: baseline; gap: 5px; }
+}

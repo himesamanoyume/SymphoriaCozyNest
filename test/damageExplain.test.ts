@@ -42,6 +42,28 @@ describe("计算过程的分项归因", () => {
     expect(explain.generic.reduce((sum, part) => sum + part.value, 0)).toBe(12);
   });
 
+  it("目标易伤（全易伤 + 当前元素）与架势破坏也按来源拆开", () => {
+    const explain = explainDamage(attributes, stats([
+      { name: "定弦 4 · 架势破坏", attributes: { 221: 3000, 234: 1000 } },
+    ]), component, [
+      { label: "敌方 · 易伤", kind: "vulnerability", value: 20 },
+      { label: "敌方 · 风属性易伤", kind: "vulnerability", element: "风", value: 15 },
+      { label: "敌方 · 火属性易伤", kind: "vulnerability", element: "火", value: 99 },
+      { label: "队友 · 破架势", kind: "breakDamage", value: 12 },
+      { label: "队友 · 非超限破架势", kind: "breakNonOverload", value: 8 },
+    ]);
+    expect(explain.vulnerability).toEqual([
+      { label: "敌方 · 易伤", value: 20, unit: "pct" },
+      { label: "敌方 · 风属性易伤", value: 15, unit: "pct" },
+    ]);
+    expect(explain.break.map((part) => `${part.label}=${part.value}`)).toEqual(expect.arrayContaining([
+      "队友 · 破架势=12",
+      "队友 · 非超限破架势=8",
+      "定弦 4 · 架势破坏 · 架势破坏增伤=30",
+      "定弦 4 · 架势破坏 · 破架势非超限增伤=10",
+    ]));
+  });
+
   it("攻击/超限强度这类「基础 × (1+百分比) + 固定」的属性，分项标明类型", () => {
     const explain = explainDamage(attributes, stats([
       { name: "角色等级", attributes: { 1: 740.1, 229: 4000 } },

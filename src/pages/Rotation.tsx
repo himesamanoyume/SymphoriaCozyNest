@@ -29,6 +29,7 @@ import SolveStatusSummary from "../components/SolveStatusSummary";
 import { DetailSelect } from "../components/FactorSelect";
 import DamageSteps from "../components/DamageSteps";
 import Term from "../components/Term";
+import { showHint } from "../ui/Hint";
 import { Panel } from "../ui/Panel";
 import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
 import { readRotationAxisShare, saveRotationAxisShare } from "../stores/rotationAxis";
@@ -43,6 +44,7 @@ import { loadRotationData } from "../rotation/data";
 import { ROTATION_TIME_LIMIT_MS, simulateRotation } from "../rotation/engine";
 import { solveRotation } from "../rotation/solve";
 import { buildCastPlans, conditionalCooldownMs, type RotationCastPlan } from "../rotation/casts";
+import { buildRotationCarries } from "../rotation/carries";
 import { buildRotationActorBuffs, rotationBondBundle, rotationFavorability, rotationTeamBonds } from "../rotation/buffs";
 import { IDLE_COMPONENT_KEY, IDLE_SKILL, IDLE_SKILL_ID } from "../rotation/idle";
 import { MARK_ICON } from "../logic/icons";
@@ -204,6 +206,20 @@ function petTechniqueDamageSafe(pet: PetSkillData) {
   try { return petTechniqueDamage(pet); } catch { return []; }
 }
 
+function buildActorSkillMeta(
+  member: Member, skillsMap: HeroSkillsMap, petMap: PetSkillsMap,
+): NonNullable<RotationActorBuild["skills"]> {
+  const heroSkills = skillsMap[member.heroId]?.skills ?? [];
+  const star = heroSkills.find(skill => skill.kind === "星鸣技");
+  const ult = heroSkills.find(skill => skill.kind === "星决技");
+  const petSkill = member.pet ? petMap[member.pet]?.skills.find(skill => String(skill.category) === "特技") : undefined;
+  return {
+    ...(star?.id ? { starSkillId: star.id } : {}),
+    ...(ult?.id ? { ultSkillId: ult.id } : {}),
+    ...(petSkill?.id ? { petSkillId: petSkill.id } : {}),
+  };
+}
+
 function buildActorViews(
   members: Member[], data: LoadoutData, skillsMap: HeroSkillsMap, petMap: PetSkillsMap,
   petBuildData: PetBuildData, soulData: SoulessenceData, heroSegments: HeroSegmentBundle,
@@ -232,6 +248,7 @@ function buildActorViews(
       index, heroId: member.heroId, grade: member.grade,
       name: skillsMap[member.heroId]?.name ?? hero.name, level: member.level,
       panel: stats.totals, selfMods: stats.selfMods,
+      skills: buildActorSkillMeta(member, skillsMap, petMap),
       // 深渊默认三名角色与三只奇波开场能量全满。
       energyMax: 100, energyInitial: 100,
       ...(petEnergy ? { petEnergyMax: petEnergy.max, petEnergyInitial: petEnergy.max } : {}),
@@ -242,6 +259,25 @@ function buildActorViews(
       build, mainElements, petInherited,
     };
   }).filter((actor): actor is ActorView => !!actor);
+}
+
+function buildSimulationActors(
+  actorViews: ActorView[], castPlans: RotationCastPlan[], rotationData: RotationData | null,
+  skillsMap: HeroSkillsMap, skillSelections: HeroSkillSelections,
+): RotationActorBuild[] {
+  return actorViews.map(actor => {
+    if (!rotationData) return actor.build;
+    const heroSkills = skillsMap[actor.member.heroId]?.skills ?? [];
+    const carries = buildRotationCarries(actor.build, actor.parsed, castPlans, rotationData, skillId => {
+      const skill = heroSkills.find(item => item.id === skillId);
+      const rec = skill ? selectedSkillLevel(skill, skillSelections[actor.member.heroId]) : undefined;
+      return {
+        cooldownMs: Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000),
+        energyCost: Math.max(0, rec?.energyCost ?? 0),
+      };
+    });
+    return { ...actor.build, carries };
+  });
 }
 
 function buildActionMeta(
@@ -312,6 +348,12 @@ function rotationSolveKeyFor(
     effects,
     locks,
     buffs: actors.map(actor => actor.buffs?.signature ?? null),
+    carries: actors.map(actor => actor.carries?.map(item => [
+      item.phase, item.segment.skillId, item.segment.componentKey, item.segment.component.ratio,
+      item.segment.component.hits, item.segment.component.element, item.segment.cooldownMs,
+      item.segment.hitCooldownMs, item.segment.durationMs, item.segment.energyCost, item.segment.heals,
+      item.segment.parts?.map(part => [part.componentKey, part.component.ratio, part.component.hits, part.consume, part.produce]),
+    ]) ?? null),
   });
 }
 
@@ -554,8 +596,94 @@ function SkillColumns({ actors, onAdd, iconOf }: {
   </Panel>;
 }
 
-function RowDetail({ row }: { row: RotationRow | undefined }) {
-  if (!row) return <div className="rotation-detail-empty muted">展开左侧输出轴并点击任意段，这里显示该时刻的敌人状态、破韧、狂暴与主控 Buff。</div>;
+type SkillStatusActor = {
+  index: number;
+  label: string;
+  star?: { title: string; icon: string | null | undefined };
+  ult?: { title: string; icon: string | null | undefined; energyCost: number };
+  pet?: { title: string; icon: string | null | undefined; energyCost: number };
+};
+
+type MarkChange = { element: string; from: number; to: number };
+
+function markChanges(before: Record<string, number>, after: Record<string, number>): MarkChange[] {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .map(element => ({ element, from: before[element] ?? 0, to: after[element] ?? 0 }))
+    .filter(change => change.from !== change.to);
+}
+
+function MarkChangeChips({ changes }: { changes: MarkChange[] }) {
+  return <>{changes.map(change => {
+    const spend = change.to < change.from;
+    return <span key={change.element}
+      className={`mark-chip axis-mark-chip ${spend ? "spend" : "gain"}`}
+      onClick={event => showHint(`${change.element}印记 ${change.from} → ${change.to}`, event.currentTarget)}>
+      {MARK_ICON[change.element] && <img className="mark-icon" src={MARK_ICON[change.element]} alt="" loading="lazy" />}
+      {change.element}<b>{spend ? "−" : "+"}{Math.abs(change.to - change.from)}</b>
+    </span>;
+  })}</>;
+}
+
+function HeldMarks({ marks }: { marks: Record<string, number> }) {
+  const held = Object.entries(marks).filter(([, count]) => count > 0);
+  return <span className="axis-result-held" role="note" onClick={event => showHint("这一段结算后当前持有的印记", event.currentTarget)}>
+    <span className="axis-result-held-label">持有</span>
+    {held.length ? held.map(([element, count]) => <span key={element} className="axis-held-chip">
+      {MARK_ICON[element] && <img className="mark-icon" src={MARK_ICON[element]} alt="" loading="lazy" />}
+      {element}<b>{count}</b>
+    </span>) : <span className="axis-result-held-empty">—</span>}
+  </span>;
+}
+
+function RowDetail({ row, statusActors }: { row: RotationRow | undefined; statusActors: SkillStatusActor[] }) {
+  if (!row) return <div className="rotation-detail-empty muted">展开左侧输出轴并点击任意段，这里显示该时刻的敌人状态、破韧、狂暴与生效中的增益。</div>;
+  const before = row.marksBefore ?? row.marks;
+  const changes = markChanges(before, row.marks);
+  const skillStates = statusActors.flatMap(actor => {
+    const state = row.skillStates?.find(item => item.actor === actor.index);
+    const energy = row.energy?.[actor.index];
+    if (!state || !energy) return [];
+    const chips: ReactNode[] = [];
+    const chip = (
+      kind: "star" | "ult" | "pet", icon: string | null | undefined, title: string,
+      remainingMs: number, energyOk: boolean, energyText?: string,
+    ) => {
+      const cooling = remainingMs > 0;
+      const ready = !cooling && energyOk;
+      const stateText = [
+        cooling ? `冷却 ${fmtTime(remainingMs)}` : energyOk ? "可用" : "能量不足",
+        energyText,
+      ].filter(Boolean).join(" · ");
+      return <span key={`${actor.index}:${kind}`} className={`rotation-skill-chip ${cooling ? "cooling" : energyOk ? "ready" : "low"}`}
+        data-kind={kind} data-actor={actor.index} data-ready={ready ? "true" : "false"}>
+        {icon ? <img className="skill-icon" src={icon} alt="" loading="lazy" />
+          : <span className="rotation-skill-chip-fallback" aria-hidden="true">{title.slice(0, 1)}</span>}
+        <span className="rotation-skill-chip-main">
+          <span className="rotation-skill-chip-title">{title}</span>
+          <span className="rotation-skill-chip-state">{stateText}</span>
+        </span>
+      </span>;
+    };
+    if (actor.star && state.starSkillId) {
+      chips.push(chip("star", actor.star.icon, actor.star.title, state.starRemainingMs, true));
+    }
+    if (actor.ult && state.ultSkillId) {
+      chips.push(chip("ult", actor.ult.icon, actor.ult.title, state.ultRemainingMs,
+        energy.hero + 1e-9 >= actor.ult.energyCost, `星决 ${energy.hero}/${energy.heroMax}`));
+    }
+    if (actor.pet && state.petSkillId) {
+      chips.push(chip("pet", actor.pet.icon, actor.pet.title, state.petRemainingMs,
+        energy.pet + 1e-9 >= actor.pet.energyCost, `奇波 ${energy.pet}/${energy.petMax}`));
+    }
+    if (!chips.length) return [];
+    return [<div key={actor.index} className="rotation-skill-status-group">
+      <span className="rotation-skill-owner">
+        <span className="muted">{actor.index === 0 ? "主控" : `队友 ${actor.index}`}</span>
+        <b>{actor.label}</b>
+      </span>
+      <div className="rotation-skill-chips">{chips}</div>
+    </div>];
+  });
   return <div className="rotation-row-detail">
     <div className="rotation-detail-meta">
       <span>时刻 <b>{fmtTime(row.timeMs)}</b></span>
@@ -563,6 +691,7 @@ function RowDetail({ row }: { row: RotationRow | undefined }) {
         ? `衔接 ${fmtTime(row.chainMs)}（动作完整 ${fmtTime(row.durationMs)}）`
         : `动作 ${fmtTime(row.durationMs)}`}</span>
       <span>{row.actorName} · {row.skillTitle} · {row.componentName}{row.hitTotal ? ` · 第 ${row.hit}/${row.hitTotal} 击` : ""}</span>
+      {row.carry && <span className="combat-label warn">切换触发 · {row.carry === "enter" ? "入场" : "离场"}星携技</span>}
       {row.skipped && <span className="t-gap">{row.skipped}</span>}
     </div>
     <div className="rotation-enemy-snapshots">
@@ -581,22 +710,24 @@ function RowDetail({ row }: { row: RotationRow | undefined }) {
     </div>
     <div className="rotation-buffs-snapshot">
       <div className="rotation-detail-subtitle">当前生效 Buff / Debuff</div>
-      {row.buffs.length === 0 ? <span className="muted">无自定义 Buff / Debuff 生效</span> : row.buffs.map(buff => <div key={buff.id} className="rotation-buff-line">
+      {row.buffs.length === 0 ? <span className="muted">当前无生效中的 Buff / Debuff</span> : row.buffs.map(buff => <div key={buff.id} className="rotation-buff-line">
         <span>{buff.name}</span>
         <span className="muted">层数 {buff.stacks} · 剩余 {buff.remainingMs === null ? "全程" : fmtTime(buff.remainingMs)}</span>
       </div>)}
     </div>
-    <div className="rotation-marks-snapshot">
-      <span className="muted">持有印记</span>
-      {Object.entries(row.marks).length === 0 ? <span className="muted">无</span> : Object.entries(row.marks).map(([element, count]) => <span key={element} className="mark-chip">{element} <b>×{count}</b></span>)}
+    <div className="rotation-marks-snapshot rotation-mark-ledger">
+      <div className="rotation-detail-subtitle">本段印记变化与持有</div>
+      <div className="rotation-mark-change-row">
+        <span className="rotation-mark-change-list">
+          {changes.length ? <MarkChangeChips changes={changes} /> : <span className="muted">本段无印记变化</span>}
+        </span>
+        <HeldMarks marks={row.marks} />
+      </div>
     </div>
-    <div className="rotation-marks-snapshot">
-      <span className="muted">能量</span>
-      {Object.entries(row.energy ?? {}).map(([slot, energy]) => <span key={slot} className="mark-chip">
-        {Number(slot) === 0 ? "主控" : `队友 ${slot}`} 星决 <b>{energy.hero}/{energy.heroMax}</b>
-        {energy.petMax > 0 && <> · 奇波 <b>{energy.pet}/{energy.petMax}</b></>}
-      </span>)}
-    </div>
+    {skillStates.length > 0 && <div className="rotation-skill-status-section">
+      <div className="rotation-detail-subtitle">技能冷却与能量</div>
+      <div className="rotation-skill-status-grid">{skillStates}</div>
+    </div>}
   </div>;
 }
 
@@ -836,19 +967,25 @@ export default function Rotation() {
     [segments],
   );
 
+  const simulationActors = useMemo(() => {
+    if (!skillsMap) return [];
+    return buildSimulationActors(actorViews, castPlans, rotationData, skillsMap, skillSelections);
+  }, [actorViews, castPlans, rotationData, skillsMap, skillSelections]);
+
   const autoActions = useMemo(() => selectAutoActions(actorViews, castPlans), [actorViews, castPlans]);
   const rotationSolveKey = useMemo(
-    () => rotationSolveKeyFor(autoActions, waves, effects, { teammates: lockedTeammates, pets: lockedPets }, actorViews.map(actor => actor.build)),
-    [autoActions, waves, effects, lockedTeammates, lockedPets, actorViews],
+    () => rotationSolveKeyFor(autoActions, waves, effects, { teammates: lockedTeammates, pets: lockedPets }, simulationActors),
+    [autoActions, waves, effects, lockedTeammates, lockedPets, simulationActors],
   );
 
   const simulation = useMemo(() => {
-    if (!rotationData || segments.length === 0 || waves.length === 0 || actorViews.length === 0) return null;
+    if (!data || !rotationData || segments.length === 0 || waves.length === 0 || simulationActors.length === 0) return null;
     return simulateRotation({
-      segments, actors: actorViews.map(actor => actor.build), waves, effects, data: rotationData,
+      segments, actors: simulationActors, waves, effects, data: rotationData,
+      attributes: data.attributes,
       maxMs: ROTATION_TIME_LIMIT_MS, collectRows: true, strict: false,
     });
-  }, [rotationData, segments, actorViews, waves, effects]);
+  }, [data, rotationData, segments, simulationActors, waves, effects]);
 
   const selectedRow = simulation?.rows.find(row => row.index === selectedRowIndex) ?? simulation?.rows[0];
   const segmentById = useMemo(() => new Map(flatSegments.map(segment => [segment.id, segment])), [flatSegments]);
@@ -1109,7 +1246,8 @@ export default function Rotation() {
       setSolveError(!actions.length ? "当前角色与奇波没有可搜索的伤害动作。" : "至少需要一个目标敌人。");
       return;
     }
-    const preparedKey = rotationSolveKeyFor(actions, waves, effects, { teammates: lockedTeammates, pets: lockedPets }, preparedViews.map(actor => actor.build));
+    const preparedActors = buildSimulationActors(preparedViews, preparedPlans, rotationData, skillsMap, skillSelections);
+    const preparedKey = rotationSolveKeyFor(actions, waves, effects, { teammates: lockedTeammates, pets: lockedPets }, preparedActors);
     const version = ++solveVersion.current;
     solveController.current?.abort();
     const controller = new AbortController();
@@ -1121,7 +1259,7 @@ export default function Rotation() {
     try {
       const output = await solveRotation({
         segments: [], auto: true, actions,
-        actors: preparedViews.map(actor => actor.build), waves, effects, data: rotationData,
+        actors: preparedActors, waves, effects, data: rotationData,
         beamWidth: 20, maxResults: 50, maxMs: ROTATION_TIME_LIMIT_MS, signal: controller.signal,
         onProgress: message => { if (version === solveVersion.current) setSolveMsg(message); },
       });
@@ -1161,6 +1299,26 @@ export default function Rotation() {
     }
     return null;
   };
+  const skillStatusActors: SkillStatusActor[] = team.map((member, index) => {
+    const actor = actorViews.find(item => item.index === index);
+    const heroSkills = member.heroId ? skillsMap[member.heroId]?.skills ?? [] : [];
+    const star = heroSkills.find(skill => skill.kind === "星鸣技");
+    const ult = heroSkills.find(skill => skill.kind === "星决技");
+    const levels = skillSelections[member.heroId] ?? {};
+    const ultLevel = ult ? selectedSkillLevel(ult, levels) : undefined;
+    const pet = member.pet ? petMap[member.pet] : undefined;
+    const petSkill = pet?.skills.find(skill => String(skill.category) === "特技");
+    const petCost = petSkill ? rotationData?.petEnergy?.[String(petSkill.id)]?.cost ?? 0 : 0;
+    return {
+      index,
+      label: actor?.name ?? heroName(member.heroId),
+      ...(star ? { star: { title: star.title, icon: star.icon ?? skillIconOf(star.id) } } : {}),
+      ...(ult ? { ult: { title: ult.title, icon: ult.icon ?? skillIconOf(ult.id), energyCost: Math.max(0, ultLevel?.energyCost ?? 0) } } : {}),
+      ...(petSkill && member.pet ? {
+        pet: { title: petSkill.title || `${pet?.name ?? "奇波"} · 奇波特技`, icon: `/data/media/pets/${member.pet}.webp`, energyCost: petCost },
+      } : {}),
+    };
+  });
   const equipOptions = (slot: number) => data.equipment.filter(eq => eq.slot === slot)
     .sort((a, b) => Number((b.rarityLabel || "").replace(/[^\d]/g, "")) - Number((a.rarityLabel || "").replace(/[^\d]/g, "")) || a.name.localeCompare(b.name, "zh-CN"));
   const memberStat = (index: number) => actorViews.find(actor => actor.index === index)?.stats ?? null;
@@ -1210,7 +1368,7 @@ export default function Rotation() {
   return <div className="rotation-page">
     <p className="lede">
       排轴模拟聚焦当前三人队伍与奇波，从 t=0 连续生成伤害段并立即在可衔接时点接入下一段，直到全部敌人被击杀或到达深渊 10 分钟时限。
-      已纳入装备与灵子提供的面板数值、词条/套装/定弦限时增益、奇波牵绊与奇波特技增益，以及队友施放技能后触发的全队增益和敌方易伤/减防（按触发时刻与持续时间逐击结算）；同时纳入角色技能冷却（含命中后的条件冷却）、星决能量、奇波特技冷却与能量，深渊默认三名角色与三只奇波开场能量全满；破架势按来源破韧值 × 技能破韧倍率 × 架势破坏效率逐击结算。左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
+      已纳入装备与灵子提供的面板数值、词条/套装/定弦限时增益、奇波牵绊与奇波特技增益，以及队友施放技能后触发的全队增益和敌方易伤/减防（按触发时刻与持续时间逐击结算）；同时纳入角色技能冷却（含命中后的条件冷却）、星决能量、奇波特技冷却与能量，深渊默认三名角色与三只奇波开场能量全满；切换角色时按入场/离场相别自动触发未在冷却中的星携技（含仅施放类星携的增益与事件），输出轴详情与自动搜索会一并计入；破架势按来源破韧值 × 技能破韧倍率 × 架势破坏效率逐击结算。左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
     </p>
     <TeamToolbar
       onClear={() => {
@@ -1387,6 +1545,8 @@ export default function Rotation() {
                     <span className="axis-result-damage">{row.skipped ? "未触发" : fmtNum(row.damage)}</span>
                     <span className="axis-result-marks">
                       <span className="muted">{fmtTime(row.startMs)} → {fmtTime(row.endMs)}{row.chainMs + 1 < row.durationMs ? ` · 衔接点（动作 ${fmtTime(row.durationMs)}）` : ""}</span>
+                      <MarkChangeChips changes={markChanges(row.marksBefore ?? row.marks, row.marks)} />
+                      <HeldMarks marks={row.marks} />
                       {row.skipped ? (
                         <Term tip="" content={<span className="dmg-steps">
                           <b className="dmg-steps-note">{row.skipped} · 本段期望伤害 0</b>
@@ -1399,7 +1559,7 @@ export default function Rotation() {
                           <p className="muted">生效效果：{row.buffs.length ? row.buffs.map(buff => `${buff.name}${buff.stacks > 1 ? ` ×${buff.stacks}` : ""}`).join("、") : "无自定义 Buff / Debuff"}</p>
                           {calculations.map((calc, calcIndex) => <span key={`${calc.wave}:${calc.enemyName}:${calcIndex}`}>
                             <b className="dmg-steps-note">W{calc.wave + 1} · {calc.enemyName}{calc.actual < calc.expected ? ` · 按剩余生命截断入账 ${fmtNum(calc.actual)}` : ""}</b>
-                            <DamageSteps result={calc.result} overloadCritRate={(calc.panel["231"] ?? 0) / 1e4} />
+                            <DamageSteps result={calc.result} explanation={calc.explanation} overloadCritRate={(calc.panel["231"] ?? 0) / 1e4} />
                           </span>)}
                         </>}>
                           <button type="button" className="axis-result-calc">查看计算过程</button>
@@ -1411,7 +1571,7 @@ export default function Rotation() {
               </> : <p className="muted">当前没有可结算的输出轴或敌人配置。</p>}
             </div>
             <div className="rotation-detail-right">
-              <RowDetail row={selectedRow} />
+              <RowDetail row={selectedRow} statusActors={skillStatusActors} />
             </div>
           </div>
         </Panel>

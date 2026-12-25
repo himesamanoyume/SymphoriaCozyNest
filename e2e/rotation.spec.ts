@@ -695,10 +695,17 @@ test('排轴会计算队友技能释放后的全队增益并在详情列出', as
   await addSkillRow(page, 1, '不屈之心');
   await addMainSkillRow(page, '疾风之箭', '普攻 第一段');
   const rows = page.locator('.rotation-detail-row');
-  await expect(rows).toHaveCount(5);
+  // 莉莉星鸣技 4 行 + 切到主控时触发莉莉离场星携 1 行与西芙莉雅入场星携 2 行 + 主控普攻 1 行。
+  await expect(rows).toHaveCount(8);
+  await expect(rows.filter({ hasText: '骑士加护' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: '余音之痕' })).toHaveCount(2);
   await rows.last().click();
   await expect(page.locator('.rotation-row-detail .rotation-buffs-snapshot')).toContainText('莉莉 · 不屈之心');
   const buffedDamage = damageNumber(await rows.last().locator('.axis-result-damage').textContent());
+  // 生效中的队友增益按来源写进「查看计算过程」的乘区分项。
+  await rows.last().locator('.axis-result-calc').click();
+  await expect(page.locator('.term-tip:not([hidden])')).toContainText('莉莉 · 不屈之心');
+  await page.keyboard.press('Escape');
 
   // 去掉莉莉星鸣技后，主控普攻失去该队友增益，伤害应明显下降且增益不再列出。
   await page.locator('.axis-seg').first().locator('.axis-tab-close').click();
@@ -750,4 +757,89 @@ test('排轴会计算装备数值与奇波牵绊/固有增益并显示在详情�
   await expect(page.locator('.rotation-row-detail .rotation-buffs-snapshot')).toContainText('森境鹿 · 固有特性');
   const equippedDamage = damageNumber(await rows.first().locator('.axis-result-damage').textContent());
   expect(equippedDamage).toBeGreaterThan(bareDamage * 1.2);
+});
+
+test('排轴详情用图标集中展示技能冷却与能量，并用站点印记组件展示变化与持有', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+
+  // 星携技施放后获得 1 枚木印记：左右两侧都复用毕业搭配的印记变化/持有 chip。
+  await addSkillRow(page, 0, '余音之痕');
+  await expect(page.locator('.rotation-detail-row')).toHaveCount(1);
+  const detail = page.locator('.rotation-row-detail');
+  await expect(detail.locator('.rotation-mark-ledger .axis-mark-chip.gain')).toContainText('木');
+  await expect(detail.locator('.rotation-mark-ledger .axis-mark-chip.gain')).toContainText('+1');
+  await expect(detail.locator('.rotation-mark-ledger .axis-held-chip')).toContainText('木');
+  await expect(detail.locator('.rotation-mark-ledger .axis-held-chip img.mark-icon')).toBeVisible();
+  const firstRow = page.locator('.rotation-detail-row').first();
+  await expect(firstRow.locator('.axis-result-marks .axis-mark-chip.gain')).toContainText('木');
+  await expect(firstRow.locator('.axis-result-marks .axis-held-chip')).toContainText('木');
+
+  // 第二段为星鸣技：选中后右侧按角色列出星鸣技/星决技图标与剩余冷却、当前星决能量。
+  await addSkillRow(page, 0, '穿流之舞', '星鸣技 第一击');
+  await expect(page.locator('.rotation-detail-row')).toHaveCount(2);
+  await page.locator('.rotation-detail-row').last().click();
+  const status = detail.locator('.rotation-skill-status-section');
+  await expect(status).toBeVisible();
+  await expect(status).toContainText('技能冷却与能量');
+  const star = status.locator('.rotation-skill-chip[data-kind="star"]').first();
+  await expect(star.locator('img.skill-icon')).toBeVisible();
+  await expect(star).toContainText('冷却');
+  await expect(star).toHaveClass(/cooling/);
+  await expect(star).toHaveAttribute('data-ready', 'false');
+  const ult = status.locator('.rotation-skill-chip[data-kind="ult"]').first();
+  await expect(ult.locator('img.skill-icon')).toBeVisible();
+  await expect(ult).toContainText('可用');
+  await expect(ult).toContainText('星决 100/100');
+  await expect(ult).toHaveClass(/ready/);
+  await expect(ult).toHaveAttribute('data-ready', 'true');
+});
+
+test('切换角色会自动按入场/离场相别触发星携技并写入输出轴详细，冷却内不重复', async ({ page }) => {
+  test.setTimeout(90_000);
+  const team = [
+    { heroId: '107002', level: 100, grade: 6, pet: null, equipment: [null, null, null, null, null] },
+    { heroId: '107001', level: 100, grade: 6, pet: null, equipment: [null, null, null, null, null] },
+    { heroId: '', level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] },
+  ];
+  await page.addInitScript(teamValue => {
+    localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(teamValue));
+  }, team);
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.rotation-skill-card').nth(0)).toContainText('米砂');
+  await expect(page.locator('.rotation-skill-card').nth(1)).toContainText('西芙莉雅');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+
+  // 主控米砂先行动，再切到队友西芙莉雅：米砂离场星携（仅施放治疗）与西芙莉雅入场星携（伤害+木印记）都应触发。
+  const mainSkill = page.locator('.rotation-skill-card').nth(0).locator('.skill-add-cell button');
+  const allySkill = page.locator('.rotation-skill-card').nth(1).locator('.skill-add-cell button');
+  await mainSkill.first().click();
+  await allySkill.first().click();
+  const rows = page.locator('.rotation-detail-row');
+  await expect(rows).toHaveCount(5, { timeout: 20_000 });
+  await expect(rows.filter({ hasText: '林隙留影' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: '余音之痕' }).first()).toBeVisible();
+  const leaveRow = rows.filter({ hasText: '林隙留影' }).first();
+  await leaveRow.click();
+  const detail = page.locator('.rotation-row-detail');
+  await expect(detail.locator('.rotation-detail-meta')).toContainText('切换触发 · 离场星携技');
+  await expect(detail).toContainText('离场星携（仅施放）');
+
+  const enterRows = rows.filter({ hasText: '余音之痕' });
+  const enterCount = await enterRows.count();
+  expect(enterCount).toBeGreaterThan(0);
+  await enterRows.first().click();
+  await expect(detail.locator('.rotation-detail-meta')).toContainText('切换触发 · 入场星携技');
+  await expect(detail.locator('.rotation-mark-ledger .axis-mark-chip.gain')).toContainText('木');
+  await expect(detail.locator('.rotation-mark-ledger .axis-held-chip')).toContainText('木');
+
+  // 仍在 24 秒冷却内再次切回米砂再切到西芙莉雅：星携技被冷却拦住，不重复插入行。
+  await mainSkill.first().click();
+  await allySkill.first().click();
+  await expect(rows).toHaveCount(7, { timeout: 20_000 });
+  await expect(rows.filter({ hasText: '林隙留影' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: '余音之痕' })).toHaveCount(enterCount);
 });

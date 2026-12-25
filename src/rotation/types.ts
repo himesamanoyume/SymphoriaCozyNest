@@ -2,6 +2,8 @@ import type { DamageComponent } from '../logic/skills';
 import type { DamageResult, TeamMods, TargetProfile } from '../logic/damage';
 import type { StatsResult } from '../logic/stats';
 import type { EffectProgram } from '../combat/rules/axisEffects';
+import type { DamageExplain } from '../logic/damageExplain';
+import type { LoadoutData } from '../logic/loadout';
 
 export interface RotationTiming {
   fps: number;
@@ -152,6 +154,30 @@ export interface RotationBuffSetup {
   signature?: string;
 }
 
+export interface RotationModSource {
+  label: string;
+  kind: string;
+  element?: string;
+  value: number;
+}
+
+export interface RotationSkillStateSnapshot {
+  actor: number;
+  starSkillId?: string;
+  starRemainingMs: number;
+  ultSkillId?: string;
+  ultRemainingMs: number;
+  petSkillId?: string;
+  petRemainingMs: number;
+}
+
+export type RotationCarryPhase = 'enter' | 'leave';
+
+export interface RotationCarryAction {
+  phase: RotationCarryPhase;
+  segment: RotationSegment;
+}
+
 export interface RotationActorBuild {
   index: number;
   heroId?: string;
@@ -169,6 +195,14 @@ export interface RotationActorBuild {
   petEnergyInitial?: number;
   /** 装备、灵子、定弦、奇波与技能提供的增益配置；旧测试不传时退回白板面板。 */
   buffs?: RotationBuffSetup;
+  /** 星鸣技/星决技/奇波特技编号，用于行详情展示冷却与可用状态。 */
+  skills?: {
+    starSkillId?: string;
+    ultSkillId?: string;
+    petSkillId?: string;
+  };
+  /** 切换角色时按入场/离场相别自动触发的星携技。 */
+  carries?: RotationCarryAction[];
 }
 
 export interface RotationSegment {
@@ -249,6 +283,7 @@ export interface RotationRowCalculation {
   actual: number;
   panel: Record<string, number>;
   result: DamageResult;
+  explanation?: DamageExplain;
 }
 
 export interface RotationEnergySnapshot {
@@ -288,6 +323,12 @@ export interface RotationRow {
   enemies: RotationEnemySnapshot[];
   buffs: RotationBuffSnapshot[];
   marks: Record<string, number>;
+  /** 本段结算前的印记库存，用于输出轴行内展示消耗/增加变化 */
+  marksBefore?: Record<string, number>;
+  /** 由角色切换自动触发的星携技相别 */
+  carry?: RotationCarryPhase;
+  /** 本段时各角色星鸣技/星决技/奇波特技剩余冷却 */
+  skillStates?: RotationSkillStateSnapshot[];
   /** 本段结算后的角色星决能量与奇波能量；key 为角色槽位。 */
   energy: Record<number, RotationEnergySnapshot>;
   /** 每个受击目标的完整伤害计算过程，供查看计算过程使用。 */
@@ -312,6 +353,8 @@ export interface RotationSimulateInput {
   waves: RotationWave[];
   effects: RotationCustomEffect[];
   data: RotationData;
+  /** 页面回放时提供属性定义，供“查看计算过程”拆分每个增益来源。 */
+  attributes?: LoadoutData['attributes'];
   /** 模拟时限（毫秒），默认 10 分钟。 */
   maxMs?: number;
   collectRows?: boolean;

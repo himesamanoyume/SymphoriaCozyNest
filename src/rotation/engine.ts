@@ -1,5 +1,7 @@
 import { computeDamage, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
+import { explainDamage } from '../logic/damageExplain';
+import type { DamageComponent } from '../logic/skills';
 import { createBattle, type BattleHandle, type Event } from '../combat/engine/events';
 import { MARK_CAP } from '../combat/rules/marks';
 import {
@@ -8,7 +10,8 @@ import {
 } from './symphoria';
 import type {
   RotationActorBuild, RotationBuffDef, RotationBuffSnapshot, RotationBuffTrigger, RotationEnergySnapshot, RotationEnemy,
-  RotationEnemySnapshot, RotationRow, RotationSegment, RotationSimulateInput, RotationSimulation, RotationWave,
+  RotationEnemySnapshot, RotationModSource, RotationRow, RotationSegment, RotationSimulateInput, RotationSimulation,
+  RotationSkillStateSnapshot, RotationWave,
 } from './types';
 
 export const ROTATION_SWITCH_MS = 250;
@@ -49,6 +52,21 @@ interface ActorSnapshot {
   panel: Record<string, number>;
   mods: TeamMods;
   buffs: RotationBuffSnapshot[];
+  explanation?: { stats: StatsResult; sources: RotationModSource[] };
+}
+
+function customEffectSources(effects: RotationSimulateInput['effects'], actor: number, timeMs: number): RotationModSource[] {
+  const out: RotationModSource[] = [];
+  for (const effect of effects) {
+    if (effect.scope === 'actor' && effect.actor !== actor) continue;
+    if (effect.scope === 'team' && actor < 0) continue;
+    if (!activeAt(effect.durationMs, timeMs)) continue;
+    const value = effect.value * Math.max(1, effect.stacks);
+    if (!Number.isFinite(value) || value === 0 || effect.kind === 'efficiency') continue;
+    const kind = effect.kind === 'vulnerabilityElement' ? 'vulnerability' : effect.kind;
+    out.push({ label: `自定义效果 · ${effect.name}`, kind, ...(effect.element ? { element: effect.element } : {}), value });
+  }
+  return out;
 }
 
 interface SimState {
@@ -77,6 +95,16 @@ interface PlannedPart {
   marksBefore: Record<string, number>;
   marksAfter: Record<string, number>;
   skipped?: string;
+}
+
+interface StepOptions {
+  /** 本动作开始前需要额外等待的角色切换时间（毫秒） */
+  switchMs?: number;
+  /** 直接指定动作开始时刻（用于切换瞬间自动触发的星携技） */
+  startMs?: number;
+  /** 自动触发的星携技缺印/缺能量时跳过而不是判为整个轴非法 */
+  lenient?: boolean;
+  carryTrigger?: 'enter' | 'leave';
 }
 
 export interface RotationStepOutcome {
@@ -368,6 +396,22 @@ function evaluateActorSnapshot(
     seenSnapshot.add(item.id);
     snapshots.push(item);
   };
+  const modSources: RotationModSource[] = [];
+  const pushMods = (label: string, source: TeamMods) => {
+    for (const kind of ['damage', 'overloadDamage', 'allElement', 'breakDamage', 'breakNonOverload'] as const) {
+      const value = source[kind];
+      if (value) modSources.push({ label, kind, value });
+    }
+    if (source.vulnerability) modSources.push({ label, kind: 'vulnerability', value: source.vulnerability });
+    if (source.defenseReduction) modSources.push({ label, kind: 'defenseReduction', value: source.defenseReduction });
+    if (source.flatDefenseReduction) modSources.push({ label, kind: 'flatDefenseReduction', value: source.flatDefenseReduction });
+    for (const [element, value] of Object.entries(source.vulnerabilityElement ?? {})) {
+      if (value) modSources.push({ label, kind: 'vulnerability', element, value });
+    }
+    for (const [element, value] of Object.entries(source.overloadElement ?? {})) {
+      if (value) modSources.push({ label, kind: 'overloadElement', element, value });
+    }
+  };
 
   // 装备/灵子/定弦事件规则（每个角色独立战斗状态，recipient=party 的条款作用于全队）。
   for (const [owner, build] of actors) {
@@ -407,9 +451,11 @@ function evaluateActorSnapshot(
       }
       mods = addEnemyMods(mods, effectMods);
       mods = addPersonalMods(mods, effectMods);
+      const label = `${bonus.source.label}${count > 1 ? ` · ${count}层` : ''}`;
+      pushMods(label, effectMods);
       if (partyScope || personal || enemyModifier) {
         addSnapshot({
-          id: `program:${owner}:${bonus.source.id}:${bonus.status}`, name: `${bonus.source.label}${count > 1 ? ` · ${count}层` : ''}`,
+          id: `program:${owner}:${bonus.source.id}:${bonus.status}`, name: label,
           stacks: count, remainingMs: null, kind: primaryKindOfMods(effectMods, attrs), value: valueOfMods(effectMods),
           ...(bonus.source.text ? { description: bonus.source.text } : {}),
         });
@@ -446,6 +492,8 @@ function evaluateActorSnapshot(
       if (def.mods.breakNonOverload) scaledMods.breakNonOverload = def.mods.breakNonOverload * multiplier;
       mods = addEnemyMods(mods, scaledMods);
       mods = addPersonalMods(mods, scaledMods);
+      const modLabel = `${def.name}${entry.stacks > 1 ? ` · ${entry.stacks}层` : ''}`;
+      pushMods(modLabel, scaledMods);
     }
     addSnapshot({
       id: def.id, name: `${def.name}${entry.stacks > 1 ? ` · ${entry.stacks}层` : ''}`, stacks: entry.stacks,
@@ -456,12 +504,30 @@ function evaluateActorSnapshot(
   }
 
   let panel: Record<string, number>;
+  let explanation: ActorSnapshot['explanation'];
   if (heroMode && actor?.buffs?.stats) {
     panel = applyBonuses(actor.buffs.stats, bundles);
+    explanation = {
+      stats: {
+        ...actor.buffs.stats,
+        bundles: [...actor.buffs.stats.bundles, ...bundles],
+        selfMods: { ...baseSelf },
+      },
+      sources: modSources,
+    };
   } else if (!heroMode) {
     panel = bundles.length
       ? applyBonuses({ raw: basePanel, totals: basePanel } as StatsResult, bundles)
       : { ...basePanel };
+    const synthetic = { raw: basePanel, totals: basePanel } as StatsResult;
+    explanation = {
+      stats: {
+        ...synthetic,
+        bundles: [{ name: '奇波面板', attributes: basePanel, white: true }, ...bundles],
+        selfMods: {},
+      },
+      sources: modSources,
+    };
   } else {
     panel = { ...basePanel };
     for (const bundle of bundles) {
@@ -471,7 +537,7 @@ function evaluateActorSnapshot(
       }
     }
   }
-  return { panel, mods, buffs: snapshots };
+  return { panel, mods, buffs: snapshots, ...(explanation ? { explanation } : {}) };
 }
 
 function energySnapshot(state: SimState): Record<number, RotationEnergySnapshot> {
@@ -485,6 +551,26 @@ function energySnapshot(state: SimState): Record<number, RotationEnergySnapshot>
     };
   }
   return out;
+}
+
+function skillStatesSnapshot(state: SimState, actors: RotationActorBuild[], timeMs: number): RotationSkillStateSnapshot[] {
+  return actors.map(actor => {
+    const remaining = (skillId: string | undefined) => skillId
+      ? Math.max(0, Math.round(((state.readyAt.get(`${actor.index}:${skillId}`) ?? 0) - timeMs) * 1000) / 1000)
+      : 0;
+    const starSkillId = actor.skills?.starSkillId;
+    const ultSkillId = actor.skills?.ultSkillId;
+    const petSkillId = actor.skills?.petSkillId;
+    return {
+      actor: actor.index,
+      starRemainingMs: remaining(starSkillId),
+      ultRemainingMs: remaining(ultSkillId),
+      petRemainingMs: remaining(petSkillId),
+      ...(starSkillId ? { starSkillId } : {}),
+      ...(ultSkillId ? { ultSkillId } : {}),
+      ...(petSkillId ? { petSkillId } : {}),
+    };
+  });
 }
 
 function activeAt(effectMs: number, timeMs: number): boolean {
@@ -710,6 +796,7 @@ export class RotationRunner {
     timeMs: number,
     reason: string,
     marks = this.state.marks,
+    carry?: 'enter' | 'leave',
   ): void {
     if (!this.collectRows) return;
     const state = this.state;
@@ -721,7 +808,9 @@ export class RotationRunner {
       startMs: timeMs, endMs: timeMs, timeMs, durationMs: segment.durationMs, chainMs: 0,
       delayMs: segment.delayMs, targetCount: 0, damage: 0, skipped: reason,
       enemies: this.snapshots(timeMs), buffs: activeBuffs(this.input.effects, segment.actor, timeMs),
-      marks: { ...marks }, energy: energySnapshot(state),
+      marks: { ...marks }, marksBefore: { ...marks }, ...(carry ? { carry } : {}),
+      skillStates: skillStatesSnapshot(state, this.input.actors, timeMs),
+      energy: energySnapshot(state),
     });
   }
 
@@ -735,6 +824,47 @@ export class RotationRunner {
       state.invalidReason = timeLimitReason(this.maxMs);
       return { ok: false, stopped: true };
     }
+
+    // 角色切换：离场角色的离场星携先触发，随后入场角色的入场星携触发（已冷却中则跳过）。
+    const prev = state.prevActor;
+    const incoming = action.actor;
+    const switching = action.source !== "idle" && prev !== undefined && prev >= 0 && incoming >= 0
+      && prev !== incoming && this.actorMap.has(prev) && this.actorMap.has(incoming);
+    if (!switching) return this.runStep(action, {});
+
+    const outgoing = this.actorMap.get(prev)!;
+    const target = this.actorMap.get(incoming)!;
+    // 用户手动排入的星携技本身已代表这次入场，不再重复自动触发同一个技能。
+    const targetIsOwnCarry = action.kind === "星携技" && action.source === "hero";
+    const carryItems: { trigger: "enter" | "leave"; segment: RotationSegment }[] = [];
+    for (const item of outgoing.carries ?? []) {
+      if (item.phase === "leave") carryItems.push({ trigger: "leave", segment: item.segment });
+    }
+    if (!targetIsOwnCarry) {
+      for (const item of target.carries ?? []) {
+        if (item.phase === "enter") carryItems.push({ trigger: "enter", segment: item.segment });
+      }
+    }
+    let switchMs = ROTATION_SWITCH_MS;
+    for (const item of carryItems) {
+      const start = state.time + switchMs;
+      const key = `${item.segment.actor}:${item.segment.skillId}`;
+      if ((state.readyAt.get(key) ?? 0) > start) continue;
+      const outcome = this.runStep(item.segment, { startMs: start, lenient: true, carryTrigger: item.trigger });
+      if (!outcome.ok && outcome.stopped) return outcome;
+      if (outcome.ok || state.time > start) switchMs = 0;
+      if (state.killed) return { ok: true };
+      if (!state.valid) return outcome;
+    }
+    if (state.killed) return { ok: true };
+    return this.runStep(action, { switchMs });
+  }
+
+  private runStep(action: RotationSegment, options: StepOptions): RotationStepOutcome {
+    const state = this.state;
+    this.input.signal?.throwIfAborted();
+    const strict = this.strict && !options.lenient;
+    const carry = options.carryTrigger;
 
     if (action.source === "idle") {
       const start = state.time;
@@ -755,7 +885,9 @@ export class RotationRunner {
           element: action.component.element, type: action.component.type, category: action.component.category,
           startMs: start, endMs: end, timeMs: end, durationMs: wait, chainMs: wait, delayMs: wait, targetCount: 0,
           damage: 0, enemies: this.snapshots(end), buffs: activeBuffs(this.input.effects, 0, end),
-          marks: { ...state.marks }, energy: energySnapshot(state),
+          marks: { ...state.marks }, marksBefore: { ...state.marks },
+          skillStates: skillStatesSnapshot(state, this.input.actors, end),
+          energy: energySnapshot(state),
         });
       }
       state.actions++;
@@ -772,12 +904,12 @@ export class RotationRunner {
     const parts = action.parts?.length ? action.parts : [action];
     if (action.prerequisiteMissing) {
       const reason = `需先执行前置段：${action.prerequisiteMissing}`;
-      if (this.strict) {
+      if (strict) {
         state.valid = false;
         state.invalidReason = `${action.skillTitle} ${reason}`;
         return { ok: false, stopped: true };
       }
-      this.recordSkipped(parts[0], actor, state.time, reason);
+      this.recordSkipped(parts[0], actor, state.time, reason, state.marks, carry);
       state.actions++;
       return { ok: false, skipped: reason };
     }
@@ -791,7 +923,7 @@ export class RotationRunner {
       const short = cost.find(([element, amount]) => (tempMarks[element] ?? 0) < amount);
       if (short) {
         const reason = `缺少${short[0]}印记 ${tempMarks[short[0]] ?? 0}/${short[1]}`;
-        if (this.strict) {
+        if (strict) {
           state.valid = false;
           state.invalidReason = `${part.skillTitle} ${reason}`;
           return { ok: false, stopped: true };
@@ -812,7 +944,7 @@ export class RotationRunner {
     }
     if (!executable) {
       for (const item of planned) {
-        if (item.skipped) this.recordSkipped(item.part, actor, state.time, item.skipped, item.marksBefore);
+        if (item.skipped) this.recordSkipped(item.part, actor, state.time, item.skipped, item.marksBefore, carry);
       }
       state.actions++;
       const reason = planned.find(item => item.skipped)?.skipped;
@@ -827,12 +959,12 @@ export class RotationRunner {
       if (current + 1e-9 < need) {
         const label = pool === 'pet' ? '奇波特技能量' : '星决能量';
         const reason = `${label}不足 ${Math.round(current * 10) / 10}/${Math.round(need * 10) / 10}`;
-        if (this.strict) {
+        if (strict) {
           state.valid = false;
           state.invalidReason = `${action.skillTitle} ${reason}`;
           return { ok: false, stopped: true };
         }
-        this.recordSkipped(parts[0], actor, state.time, reason);
+        this.recordSkipped(parts[0], actor, state.time, reason, state.marks, carry);
         state.actions++;
         return { ok: false, skipped: reason };
       }
@@ -840,8 +972,7 @@ export class RotationRunner {
 
     const key = `${action.actor}:${action.skillId}`;
     const ready = state.readyAt.get(key) ?? 0;
-    let start = Math.max(state.time + Math.max(0, action.delayMs), ready);
-    if (state.prevActor !== undefined && state.prevActor !== action.actor) start += ROTATION_SWITCH_MS;
+    const start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs), ready) + (options.switchMs ?? 0);
     const actionMs = Math.max(0, action.durationMs);
     const chainMs = action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
@@ -877,9 +1008,16 @@ export class RotationRunner {
       return snapshot;
     };
     const modsFor = (snapshot: ActorSnapshot) => mergeTeamMods(snapshot.mods, activeTeamMods(undefined, this.input.effects, action.actor, end));
+    const explanationFor = (snapshot: ActorSnapshot, targetComponent: DamageComponent) => {
+      if (!this.input.attributes || !snapshot.explanation) return undefined;
+      return explainDamage(this.input.attributes, snapshot.explanation.stats, targetComponent, [
+        ...snapshot.explanation.sources,
+        ...customEffectSources(this.input.effects, action.actor, end),
+      ]);
+    };
 
     // 施放事件先于本次命中：队友/自身「施放后」增益会作用于后续伤害，并开始计时。
-    const carryTarget = parts.find(part => part.component.carryPhase)?.component.carryPhase;
+    const carryTarget = carry ?? parts.find(part => part.component.carryPhase)?.component.carryPhase;
     dispatchBattleEvent(state, action.actor, {
       kind: 'cast', action: actionKind, skill: action.skillId, cast: actCast, inventory: { ...state.marks },
       ...(carryTarget ? { target: carryTarget } : {}),
@@ -906,6 +1044,14 @@ export class RotationRunner {
     const actorGrade = actor.grade ?? 0;
     let totalDealt = 0;
     let actionHit = false;
+    // 先写入本次施放的基础冷却，命中后再按条件覆盖（例如西芙莉雅星鸣技 3s → 18s），行快照读取当前值。
+    if (action.cooldownMs > 0) state.readyAt.set(key, start + action.cooldownMs);
+    else state.readyAt.delete(key);
+    const applyHitCooldown = () => {
+      const hitCooldown = action.hitCooldownMs ?? action.cooldownMs;
+      if (hitCooldown > 0) state.readyAt.set(key, start + hitCooldown);
+      else state.readyAt.delete(key);
+    };
     const accumulateBloomDamage = (part: RotationSegment, triggers: number, item: PlannedPart, snapshot: ActorSnapshot) => {
       const bloom = part.component.bloom;
       if (!bloom || triggers <= 0) return;
@@ -936,15 +1082,20 @@ export class RotationRunner {
           const expected = result.expected;
           const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
           const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
-          if (this.collectRows) calculations.push({
-            wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: bloomPanel, result,
-          });
+          if (this.collectRows) {
+            const explanation = explanationFor(snapshot, singleBloom);
+            calculations.push({
+              wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: bloomPanel, result,
+              ...(explanation ? { explanation } : {}),
+            });
+          }
           enemy.hp = Math.max(0, enemy.hp - damage);
           hitDamage += actual;
           if (enemy.hp <= 0) enemy.alive = false;
           else syncEnemyBars(enemy);
         }
         actionHit = true;
+        applyHitCooldown();
         totalDealt += hitDamage;
         if (this.collectRows) {
           state.rows.push({
@@ -956,7 +1107,9 @@ export class RotationRunner {
             delayMs: action.delayMs, targetCount: targets.length, damage: hitDamage, derived: '绽放',
             enemies: this.snapshots(end),
             buffs: [...activeBuffs(this.input.effects, part.actor, end), ...snapshot.buffs],
-            marks: { ...item.marksAfter }, energy: energySnapshot(state), calculations,
+            marks: { ...item.marksAfter }, marksBefore: { ...item.marksBefore }, ...(carry ? { carry } : {}),
+            skillStates: skillStatesSnapshot(state, this.input.actors, end),
+            energy: energySnapshot(state), calculations,
           });
         }
       }
@@ -964,11 +1117,11 @@ export class RotationRunner {
     for (const item of planned) {
       const part = item.part;
       if (item.skipped) {
-        this.recordSkipped(part, actor, end, item.skipped, item.marksBefore);
+        this.recordSkipped(part, actor, end, item.skipped, item.marksBefore, carry);
         continue;
       }
       if (sym && part.source === 'hero' && isSymphoriaBloomComponent(part.component)) {
-        this.recordSkipped(part, actor, end, '需在风息期间用重击累计 4 层绽放后自动触发', item.marksBefore);
+        this.recordSkipped(part, actor, end, '需在风息期间用重击累计 4 层绽放后自动触发', item.marksBefore, carry);
         continue;
       }
       const partKind = part.component.category || actionKind;
@@ -1020,8 +1173,10 @@ export class RotationRunner {
           const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
           const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
           if (this.collectRows) {
+            const explanation = explanationFor(snapshot, single);
             calculations.push({
               wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: snapshot.panel, result,
+              ...(explanation ? { explanation } : {}),
             });
           }
           enemy.hp = Math.max(0, enemy.hp - damage);
@@ -1042,6 +1197,7 @@ export class RotationRunner {
         }
         if (hitAny) {
           actionHit = true;
+          applyHitCooldown();
           totalDealt += hitDamage;
           if (energy && !part.component.summon && recovery) {
             // 每一击分别回能；不再按整组命中一次性结算。
@@ -1097,7 +1253,9 @@ export class RotationRunner {
             ...(hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
             enemies: this.snapshots(end),
             buffs: [...activeBuffs(this.input.effects, part.actor, end), ...snapshot.buffs],
-            marks: { ...item.marksAfter }, energy: energySnapshot(state), calculations,
+            marks: { ...item.marksAfter }, marksBefore: { ...item.marksBefore }, ...(carry ? { carry } : {}),
+            skillStates: skillStatesSnapshot(state, this.input.actors, end),
+            energy: energySnapshot(state), calculations,
           });
         }
       }
