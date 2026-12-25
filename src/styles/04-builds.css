@@ -93,6 +93,17 @@
   scroll-margin-top: calc(var(--topbar-height, 64px) + 52px);
 }
 
+.member-extra { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.team-locks { display: grid; gap: 5px; font-size: 10px; }
+.team-locks-title { color: var(--fg-soft); font-weight: 600; }
+.team-locks-title .muted { font-weight: 400; font-size: 9.5px; }
+.team-locks-row { display: grid; grid-template-columns: 28px repeat(3, minmax(0, 1fr)); gap: 4px; align-items: center; }
+.team-locks-teammates { grid-template-columns: 28px repeat(2, minmax(0, 1fr)); }
+.team-locks-row .team-locks-label { color: var(--fg-faint); font-size: 9.5px; }
+.team-lock-combo { min-width: 0; }
+.team-lock-combo .cbx-display { height: 26px; min-height: 26px; padding: 2px 5px; }
+.team-lock-combo .cbx-display .cbx-letter { display: none; }
+.team-lock-combo .cbx-display .cbx-label-text { font-size: 10px; }
 .build-controls-shortcut { display: none; }
 /* 求解结果候选：按角色与奇波组合横向排列，点击切换整队 */
 .solution-row { display: grid; gap: 6px; }

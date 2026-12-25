@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Combobox from "./Combobox";
 import GradePicker from "./GradePicker";
 import SkillText from "./SkillText";
@@ -43,6 +44,8 @@ interface Props {
   onEquipPatch: (index: number, slot: number, patch: { level?: number; star?: number; quality?: number }) => void;
   onSoul: (index: number, id: string, patch?: Partial<SoulChoice>) => void;
   onSkillLevel: (heroId: string, skillId: string, level: string) => void;
+  /** 主控选择卡底部的附加设置（毕业搭配的队友/奇波锁定）。 */
+  extra?: ReactNode;
 }
 
 /** 毕业搭配左/右栏共用的角色卡：等级、定弦、技能、灵子、五件装备与套装词条。 */
@@ -69,6 +72,7 @@ export default function MemberCard({
   onEquipPatch,
   onSoul,
   onSkillLevel,
+  extra,
 }: Props) {
   const mh = data.heroes.find((h) => h.id === member.heroId);
   const affixEffects = memberStat?.effects.filter((e) => e.source === "装备词条") ?? [];
@@ -487,6 +491,7 @@ export default function MemberCard({
           )}
         </>
       )}
+      {extra && <div className="member-extra">{extra}</div>}
     </div>
   );
 }

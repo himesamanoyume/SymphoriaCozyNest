@@ -199,6 +199,24 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   // 初始队伍：主控 + 两个空位
   const team: TeamMemberState[] = [emptyMember(""), emptyMember(""), emptyMember("")];
   team[mainIndex] = emptyMember(hero.id);
+  const supportSlots = [0, 1, 2].filter(i => i !== mainIndex);
+  const lockTeammateAt = (slot: number) => input.locks?.teammates?.[slot] ?? null;
+  const lockPetAt = (slot: number) => input.locks?.pets?.[slot] ?? null;
+  const locksSatisfied = (members: TeamMemberState[]) => members.length === 3 && members.every((member, index) => {
+    if (!member.heroId) return false;
+    if (index === mainIndex) {
+      if (member.heroId !== hero.id) return false;
+    } else {
+      const lockedHero = lockTeammateAt(index);
+      if (lockedHero && member.heroId !== lockedHero) return false;
+    }
+    const lockedPet = lockPetAt(index);
+    return !lockedPet || member.pet === lockedPet;
+  });
+  const reverseWithLocks = (members: TeamMemberState[]) => {
+    const reversed = reverseSupports(members, mainIndex);
+    return locksSatisfied(reversed) ? reversed : undefined;
+  };
 
   // 先按穿戴者筛选，再挑各部位代表。同套装中可能只有低稀有度那件属于该职业。
   const catalogs = new Map<string, LoadoutData>();
@@ -281,7 +299,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const rememberBuild = keepBest(pool, signature);
   const rememberCard = keepBest(cards, cardKey);
   const remember = (members: TeamMemberState[], result: EvalResult) => {
-    if (!members.every((m) => m.heroId)) return;
+    if (!members.every((m) => m.heroId) || !locksSatisfied(members)) return;
     const lineup = members.map(m => m.heroId).join('|');
     const prior = pairBest.get(lineup);
     if (!prior || compare(result, prior) > 0) {
@@ -301,10 +319,12 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     petScores.set(key, score);
     return score;
   };
-  const petIds = Object.keys(petMap).filter((id) => {
+  const basePetIds = Object.keys(petMap).filter((id) => {
     const stage = input.petBuildData?.pets[id]?.stage;
     return !stage || stage === "成熟期" || stage === "超限体";
   });
+  const lockedPetIds = [0, 1, 2].map(lockPetAt).filter((id): id is string => !!id && !!petMap[id]);
+  const petIds = [...new Set([...basePetIds, ...lockedPetIds])];
 
   // 灵子候选：所有灵子都能携带，只有同职业才有特殊效果（数值部分人人可用）。
   const soulData = input.soulData;
@@ -570,8 +590,14 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
 
   const evalOne = async (t: TeamMemberState[]): Promise<EvalResult> => (await evalMany([t]))[0];
 
-  const slots = [0, 1, 2].filter(i => i !== mainIndex);
-  const pairs = orderedPairs(data.heroes, hero.id);
+  const slots = supportSlots;
+  const pairs = orderedPairs(data.heroes, hero.id).filter(([first, second]) => {
+    const picks = [first, second];
+    return slots.every((slot, index) => {
+      const lockedHero = lockTeammateAt(slot);
+      return !lockedHero || picks[index].id === lockedHero;
+    });
+  });
   const supportEquipment = new Map<string, TeamMemberState['equipment']>();
   const supportCatalogs = new Map<LoadoutData, { initial: ReturnType<typeof supportSetFor>; sets: ReturnType<typeof maxChoice>[][] }>();
   const setsFor = (carrier: HeroData) => {
@@ -592,10 +618,36 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     if (support) for (const slot of [2, 3, 4, 5]) equipment[slot - 1] = maxChoice(support.items[slot]);
     supportEquipment.set(cand.id, equipment);
   }
+  const memberForSlot = (slot: number, cand: HeroData, soul: SoulChoice | null) => {
+    const lockedPet = lockPetAt(slot);
+    const pet = lockedPet ?? team[slot].pet;
+    return {
+      ...team[slot], heroId: cand.id, grade: gradeOf(cand.id),
+      equipment: supportEquipment.get(cand.id) ?? team[slot].equipment, soul,
+      pet, petBuild: pet ? buildFor(slot, pet) : undefined,
+    };
+  };
+  // 锁定角色或奇波在首轮装备搜索前就进入初始队伍，后续每个候选都在此约束下产生。
+  for (const slot of slots) {
+    const lockedHero = lockTeammateAt(slot);
+    const cand = lockedHero ? data.heroes.find(h => h.id === lockedHero) : undefined;
+    if (!cand) continue;
+    team[slot] = {
+      ...emptyMember(cand.id),
+      equipment: supportEquipment.get(cand.id) ?? supportEquipment.get(data.heroes[0]?.id) ?? emptyMember("").equipment,
+      pet: lockPetAt(slot), petBuild: lockPetAt(slot) ? buildFor(slot, lockPetAt(slot)) : undefined,
+    };
+  }
+  for (const slot of [mainIndex, ...slots]) {
+    const lockedPet = lockPetAt(slot);
+    if (!lockedPet || !team[slot].heroId) continue;
+    team[slot] = { ...team[slot], pet: lockedPet, petBuild: buildFor(slot, lockedPet) };
+  }
   const bestSupportTeam = async (trials: TeamMemberState[][]) => {
     let best: { team: TeamMemberState[]; result: EvalResult } | undefined;
-    for (let i = 0; i < trials.length; i += trialLimit) {
-      const chunk = trials.slice(i, i + trialLimit);
+    const validTrials = trials.filter(locksSatisfied);
+    for (let i = 0; i < validTrials.length; i += trialLimit) {
+      const chunk = validTrials.slice(i, i + trialLimit);
       const results = await evalMany(chunk);
       for (const [index, result] of results.entries()) {
         if (!axis) remember(chunk[index], result);
@@ -700,23 +752,22 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
 
     // 2. 先在相同槽位条件下同时替换两人，再逐位尝试角色与灵子的联动。
     report(`第 ${pass + 1} 轮 · ${pairs.length} 种队友排列`);
-    const member = (slot: number, cand: HeroData, soul: SoulChoice | null) => ({
-      ...team[slot], heroId: cand.id, grade: gradeOf(cand.id), equipment: supportEquipment.get(cand.id)!, soul,
-    });
     const trials = pairs.map(pair => {
       const trial = [...team];
-      slots.forEach((slot, i) => { trial[slot] = member(slot, pair[i], null); });
+      slots.forEach((slot, i) => { trial[slot] = memberForSlot(slot, pair[i], null); });
       return trial;
     });
-    if (team.every(m => m.heroId)) trials.unshift([...team]);
+    if (team.every(m => m.heroId) && locksSatisfied(team)) trials.unshift([...team]);
     await tryTeams(trials);
     for (const slot of slots) {
       const options: TeamMemberState[][] = [];
+      const lockedHero = lockTeammateAt(slot);
       for (const cand of data.heroes) {
+        if (lockedHero && cand.id !== lockedHero) continue;
         if (team.some((m, i) => i !== slot && m.heroId === cand.id)) continue;
         for (const soul of supportSoulsFor(cand, team[slot].pet)) {
           const trial = [...team];
-          trial[slot] = member(slot, cand, soul);
+          trial[slot] = memberForSlot(slot, cand, soul);
           options.push(trial);
         }
       }
@@ -729,8 +780,9 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       if (!team[mi].heroId) continue;
       const withPet = (pid: string | null) => team.map((x, i) => (i === mi ? { ...x, pet: pid, petBuild: buildFor(mi, pid) } : x));
       // 同时比较六维培养和全队易伤两种分工。不能让先选中的易伤因子锁死后续槽位。
-      const trials = [withPet(null)];
-      for (const id of petIds) {
+      const lockedPet = lockPetAt(mi);
+      const trials = lockedPet ? [] : [withPet(null)];
+      for (const id of lockedPet ? [lockedPet] : petIds) {
         if (signal && performance.now() >= deadline) await yieldToBrowser();
         const trial = withPet(id);
         trials.push(trial);
@@ -761,10 +813,12 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const refine = input.refinePets ?? legacy?.refine ?? 0;
   if (refine > 0) {
     report(`逐只检查主控奇波与装备（${petIds.length} 只）`);
-    const petTrials = petIds.map(id => team.map((m, i) => i === mainIndex ? { ...m, pet: id, petBuild: buildFor(i, id) } : m));
+    const lockedMainPet = lockPetAt(mainIndex);
+    const refinePets = lockedMainPet ? [lockedMainPet] : petIds;
+    const petTrials = refinePets.map(id => team.map((m, i) => i === mainIndex ? { ...m, pet: id, petBuild: buildFor(i, id) } : m));
     const petResults = await evalMany(petTrials);
     const shortlist: { trial: TeamMemberState[]; result: EvalResult }[] = [];
-    for (let k = 0; k < petIds.length; k++) {
+    for (let k = 0; k < refinePets.length; k++) {
       const trial = petTrials[k];
       const result = petResults[k];
       const coarse = await gearSearch(trial, 1);
@@ -797,7 +851,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const withPets = (base: TeamMemberState[], reference: TeamMemberState[]) => base.map((m, i) => i === mainIndex
       ? reference[i] : { ...m, pet: reference[i].pet, petBuild: reference[i].petBuild });
     for (const seed of [...pairBest.values()].sort((a, b) => compare(b, a)).slice(0, 12)) {
-      for (const order of [seed.team, reverseSupports(seed.team, mainIndex)]) {
+      const reversedSeed = reverseWithLocks(seed.team);
+      for (const order of reversedSeed ? [seed.team, reversedSeed] : [seed.team]) {
         const key = order.map(m => m.heroId).join('|');
         const variants = seeds.get(key) ?? [];
         variants.push(order.map((m, i) => i === mainIndex ? team[i] : m), withPets(order, team));
@@ -847,7 +902,9 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
           best = (await bestSupportTeam(unique([best, ...options])))!;
         }
       }
-      finalists.push(best, reverseSupports(best, mainIndex));
+      finalists.push(best);
+      const reversedBest = reverseWithLocks(best);
+      if (reversedBest) finalists.push(reversedBest);
     }
     await tryTeams(unique(finalists));
     // 初排只能估计收益。用完整轴逐槽复核，保留原配装，不能因复搜而降分。
@@ -883,19 +940,28 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     }
     // 跨槽交换后，易伤可能已从主控转移给队友。所有入围排列再以同一套三只奇波重放，
     // 同时比较完整队友换位，不能把未拿到易伤的分差归因于行动顺序。
-    await tryTeams(unique([[...team], reverseSupports(team, mainIndex), ...finalists.map(base => withPets(base, team))]));
+    const reversedTeam = reverseWithLocks(team);
+    await tryTeams(unique([[...team], ...(reversedTeam ? [reversedTeam] : []), ...finalists.map(base => withPets(base, team))]));
   }
   report("汇总");
   team[mainIndex] = (await exactMainGear(team))[mainIndex];
   const last = await evalOne(team);
   if (!axis) remember(team, last);
-  else if (team.every(m => m.heroId)) await evalOne(reverseSupports(team, mainIndex));
+  else if (team.every(m => m.heroId)) {
+    const reversed = reverseWithLocks(team);
+    if (reversed) await evalOne(reversed);
+  }
   // 小池整队补全和原队保底都放在常规搜索之后，不改变原本的搜索路径。
   const joint = axis ? jointPool({ data, hero, mainIndex, level, gradeOf, onlyMatched, pairs, pets: petIds,
+    petsForSlot: slot => lockPetAt(slot) ? [lockPetAt(slot)] : [null, ...petIds],
     souls: soulOptionsFor(hero), buildFor }) : [];
   if (joint.length) await bestSupportTeam(joint);
   const current = axis && currentCandidate(input, gradeOf, petIds);
-  if (current) await evalMany([current, reverseSupports(current, mainIndex)]);
+  if (current && locksSatisfied(current)) {
+    await evalMany([current]);
+    const reversedCurrent = reverseWithLocks(current);
+    if (reversedCurrent) await evalMany([reversedCurrent]);
+  }
   const ranked = [...pool.values()].sort(byResult);
   // 组合可能先以低分入榜、后被更优配装更新。同分时以实际胜出者为首，不能由 Map 插入顺序决定首卡。
   if (axis && ranked.length) cards.set(cardKey(ranked[0].team), ranked[0]);

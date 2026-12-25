@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   loadHeroSkills,
   selectedSkillLevel,
@@ -53,6 +54,7 @@ import PetBuildCard from "../components/PetBuildCard";
 import MemberCard from "../components/MemberCard";
 import HeroGradesPanel from "../components/HeroGradesPanel";
 import BuildGuide from "../components/BuildGuide";
+import TeamLocks from "../components/TeamLocks";
 import AxisResultList from "../components/AxisResultList";
 import { BATTLE_STATES, type BattleState } from "../logic/conditions";
 import { showHint } from "../ui/Hint";
@@ -128,6 +130,8 @@ export default function Builds() {
   const [err, setErr] = useState<string | null>(null);
 
   const [team, setTeam] = useState<Member[] | null>(null);
+  const [lockedTeammates, setLockedTeammates] = useState<[string | null, string | null]>([null, null]);
+  const [lockedPets, setLockedPets] = useState<[string | null, string | null, string | null]>([null, null, null]);
   const active = 0;
   const [skillSelections, setSkillSelections] = useState<HeroSkillSelections>({});
   function changeSkillLevel(heroId: string, skillId: string, level: string) {
@@ -156,6 +160,13 @@ export default function Builds() {
   useEffect(() => {
     if (data && team) saveSharedTeam(team);
   }, [data, team]);
+  useEffect(() => {
+    // 主控换人后，原先锁定的队友若与主控同角色必须解除，避免不可满足的配队约束。
+    const mainHeroId = team?.[active]?.heroId;
+    setLockedTeammates(previous => previous.some(id => id && id === mainHeroId)
+      ? previous.map(id => id === mainHeroId ? null : id) as [string | null, string | null]
+      : previous);
+  }, [team, active]);
   const [solving, setSolving] = useState(false);
   /** 当前显示的候选排名，0 表示手动改过。 */
   const [solutions, setSolutions] = useState<TeamSolveSolution[]>([]);
@@ -300,7 +311,7 @@ export default function Builds() {
     [data, team, soulData, skillsMap, favorability, evaluation]
   );
   const axisKey = JSON.stringify(axisEntries.map(e => [e.component.key, e.hits, e.consume, e.produce, e.delayMs, e.breakAfterHit, e.restoreBefore, e.beforeAction]));
-  const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts, supportFacts, favorability]);
+  const targetKey = JSON.stringify([enemyId, enemyLevel, target, battle, heroGrades, team?.[active]?.level, petFacts, supportFacts, favorability, lockedTeammates, lockedPets]);
   const solveVersion = useRef(0);
   function invalidateSolve() {
     // 点击后到 Worker 创建前也可取消。旧任务迟到的进度、异常与 finally 均不得影响新任务。
@@ -347,6 +358,7 @@ export default function Builds() {
         petBuildData: petBuildData ?? undefined,
         soulData: soulData ?? undefined,
         currentTeam: team,
+        locks: { teammates: [null, lockedTeammates[0], lockedTeammates[1]], pets: lockedPets },
         skillSelections,
         heroSkills: skillsMap,
         hero,
@@ -589,13 +601,14 @@ export default function Builds() {
   const techniqueTitle = `${mainPetSkill?.name} · ${technique.parts[0]?.component.name}`;
 
   const applied = memberEffects(ctx, selfSkillBuffs.bundles, axisResult, active, battle.broken && battle.breakable !== false);
-  const renderMember = (member: Member, index: number, selectionOnly = false) => (
+  const renderMember = (member: Member, index: number, selectionOnly = false, extra?: ReactNode) => (
     <MemberCard
       key={index}
       member={member}
       index={index}
       active={index === active}
       selectionOnly={selectionOnly}
+      extra={extra}
       data={data}
       team={team}
       skillsMap={skillsMap}
@@ -677,7 +690,16 @@ export default function Builds() {
 
       <div className="build-layout">
         <section className="build-left" id="build-controls" aria-label="求解设置">
-          {renderMember(team[active], active, true)}
+          {renderMember(team[active], active, true, <TeamLocks
+            heroes={data.heroes}
+            skillsMap={skillsMap}
+            mainHeroId={team[active].heroId}
+            lockedTeammates={lockedTeammates}
+            onTeammates={setLockedTeammates}
+            petOptions={petOptions}
+            lockedPets={lockedPets}
+            onPets={setLockedPets}
+          />)}
 
           <Panel title="目标敌人" className="build-target">
             <div className="enemy-row">

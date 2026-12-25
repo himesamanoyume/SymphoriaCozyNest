@@ -12,6 +12,7 @@ interface PoolInput {
   gradeOf: (id: string) => number;
   onlyMatched: boolean;
   pets: readonly string[];
+  petsForSlot?: (slot: number) => readonly (string | null)[];
   buildFor: (slot: number, id: string | null) => PetBuild | undefined;
   souls: readonly SoulChoice[];
   pairs: readonly [HeroData, HeroData][];
@@ -20,7 +21,7 @@ interface PoolInput {
 /** 只对小目录补全笛卡尔积。每个非空部位按满强化试穿，灵子和奇波允许空位；
  * 奇波采用该槽位初排培养，不宣称覆盖全部学习因子、星级或时序组合。超过预算整批跳过，不截取前缀。 */
 export function jointPool(input: PoolInput, limit = 1024): TeamMemberState[][] {
-  const { data, hero, mainIndex, level, gradeOf, onlyMatched, pets, buildFor, souls, pairs } = input;
+  const { data, hero, mainIndex, level, gradeOf, onlyMatched, pets, petsForSlot, buildFor, souls, pairs } = input;
   const shared = ((pets.length + 1) * (souls.length + 1)) ** 3;
   if (!pairs.length || shared * pairs.length > limit) return [];
   const catalogs = new Map<string, ReturnType<typeof slotCandidates>[]>();
@@ -48,7 +49,7 @@ export function jointPool(input: PoolInput, limit = 1024): TeamMemberState[][] {
       outfits = outfits.flatMap(outfit => options.map(item => [...outfit, item]));
     }
     const result: TeamMemberState[] = [];
-    for (const equipment of outfits) for (const soul of [null, ...souls]) for (const pet of [null, ...pets]) {
+    for (const equipment of outfits) for (const soul of [null, ...souls]) for (const pet of petsForSlot ? petsForSlot(slot) : [null, ...pets]) {
       result.push({ heroId: carrier.id, grade: gradeOf(carrier.id), level, equipment, soul, pet, petBuild: buildFor(slot, pet) });
     }
     bySlot.set(key, result);

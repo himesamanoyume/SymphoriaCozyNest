@@ -72,11 +72,19 @@ export interface TeamContext {
   priorDebuffs?: TeamBuff[];
 }
 
+export interface TeamLocks {
+  /** 按队伍槽位记录的队友锁定；主控槽位忽略，null/undefined 表示不锁。 */
+  teammates?: (string | null)[];
+  /** 按队伍槽位记录的奇波锁定；null/undefined 表示不锁。 */
+  pets?: (string | null)[];
+}
+
 export interface TeamSolveInput {
   data: LoadoutData;
   petMap: PetSkillsMap;
   petBuildData?: PetBuildData;
   soulData?: SoulessenceData;
+  locks?: TeamLocks;
   petSuggestions?: readonly Record<string, PetBuild>[];
   currentTeam?: TeamMemberState[];
   heroSkills: TeamHeroSkills;
