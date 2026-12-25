@@ -149,7 +149,6 @@ type ActionMeta = {
   selfMods: RotationActorBuild["selfMods"];
   durationMs: number;
   chainMs: number;
-  chainKnown: boolean;
   cooldownMs: number;
   energyCost: number;
   energyPool: "hero" | "pet";
@@ -186,7 +185,7 @@ function constructPetParsed(
     meta.set(component.key, {
       actor: actorIndex, ownerName: `${pet.name}（奇波特技）`, source: "pet", skillId: petSkill.id,
       skillTitle: skill.title, panel: outputPanel.totals, heroLevel: member.level,
-      selfMods: {}, durationMs, chainMs: durationMs, chainKnown: false, cooldownMs,
+      selfMods: {}, durationMs, chainMs: durationMs, cooldownMs,
       energyCost, energyPool: "pet",
     });
   }
@@ -250,16 +249,13 @@ function buildActionMeta(
         const nativeTiming = component.nativeSkillId ? rotationData.skills[component.nativeSkillId] : undefined;
         const timing = nativeTiming ?? rotationData.skills[skill.id];
         const durationMs = Math.max(isPet ? 200 : 150, (timing?.seconds ?? 0.8) * 1000);
-        const chainKey = component.nativeSkillId && component.nativeElementId !== undefined
-          ? `${component.nativeSkillId}:${component.nativeElementId}` : "";
-        const rawChain = chainKey ? rotationData.chains?.[chainKey] : undefined;
-        const chainMs = rawChain === undefined ? durationMs : Math.max(0, Math.min(durationMs, rawChain));
-        const chainKnown = rawChain !== undefined;
+        // 当前仅使用 4.1.0 导出：没有命中/取消帧数据，衔接时间按完整动作时长。
+        const chainMs = durationMs;
         const cooldownMs = isPet ? 0 : Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000);
         map.set(component.key, {
           actor: actor.index, ownerName: actor.name, source: "hero", skillId: skill.id, skillTitle: skill.title,
           panel: actor.stats.totals, heroLevel: actor.member.level, selfMods: actor.stats.selfMods,
-          durationMs, chainMs, chainKnown, cooldownMs, energyCost, energyPool: "hero",
+          durationMs, chainMs, cooldownMs, energyCost, energyPool: "hero",
         });
       }
     }
@@ -729,7 +725,7 @@ export default function Rotation() {
     const map = buildActionMeta(actorViews, rotationData, skillsMap, skillSelections, petMap ?? {}, petBuildData);
     map.set(IDLE_COMPONENT_KEY, {
       actor: -1, ownerName: "空闲", source: "idle", skillId: IDLE_SKILL_ID, skillTitle: IDLE_SKILL.title,
-      panel: {}, heroLevel: 100, selfMods: {}, durationMs: 0, chainMs: 0, chainKnown: false, cooldownMs: 0,
+      panel: {}, heroLevel: 100, selfMods: {}, durationMs: 0, chainMs: 0, cooldownMs: 0,
       energyCost: 0, energyPool: "hero",
     });
     return map;
@@ -1190,7 +1186,7 @@ export default function Rotation() {
                 : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            动作完整时长与可衔接时点来自 4.1.0 导出配置和动作命中窗口；下一条在可衔接点立即开始。技能按整次施放顺序结算（第一击→后续段→派生段），冷却与能量按施放扣一次；多段伤害逐击结算架势与回能，weakBreak/10000 表示每击对目标架势条的比例。复杂特殊回能规则未全部覆盖。
+            动作完整时长、技能冷却与星决/奇波能量来自 4.1.0 导出配置；当前导出没有命中/取消帧，下一动作按完整动作时长衔接。技能按整次施放顺序结算（第一击→后续段→派生段），冷却按施放扣一次；多段伤害逐击结算架势与回能，weakBreak/10000 表示每击对目标架势条的比例。复杂特殊回能规则未全部覆盖。
           </div>
         </Panel>
       </section>
@@ -1201,7 +1197,9 @@ export default function Rotation() {
             <b>求解结果</b>
             <span className="muted" role="status">
               {solving ? "正在搜索最短击杀轴…" : solutions.length
-                ? `共 ${solutions.length} 个输出轴排布，按击杀时间排序；点击候选切换左侧输出轴`
+                ? (solutions.some(solution => solution.killed)
+                  ? `共 ${solutions.length} 个输出轴排布，按击杀时间排序；点击候选切换左侧输出轴`
+                  : `共 ${solutions.length} 个未击杀的输出轴排布，按剩余生命与总伤害排序；点击候选切换左侧输出轴`)
                 : "选好主控、可选队友与奇波及目标敌人后，点击「搜索最短击杀轴」，这里显示自动搜索出的前 50 个候选排布。"}
             </span>
           </div>

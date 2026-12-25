@@ -9,8 +9,8 @@ const comp = (key: string, name: string, category: string, extra: Partial<Damage
 
 const meta = (actor: number, key: string, extra: Partial<CastActionMeta> = {}): CastActionMeta => ({
   actor, ownerName: '测试角色', source: 'hero', skillId: key.split(':')[0], skillTitle: '测试技能',
-  panel: { '1': 1000 }, heroLevel: 100, selfMods: {}, durationMs: 4000, chainMs: 1000,
-  chainKnown: true, cooldownMs: 3000, energyCost: 0, energyPool: 'hero', ...extra,
+  panel: { '1': 1000 }, heroLevel: 100, selfMods: {}, durationMs: 4000, chainMs: 4000,
+  cooldownMs: 3000, energyCost: 0, energyPool: 'hero', ...extra,
 });
 
 describe('排轴施放动作分组', () => {
@@ -35,7 +35,7 @@ describe('排轴施放动作分组', () => {
     expect(plans[0].auto).toBe(true);
     expect(plans[0].parts.map(part => part.componentKey)).toEqual(['10700112:0', '10700112:1', '10700112:2']);
     expect(plans[0].cooldownMs).toBe(18000);
-    expect(plans[0].chainMs).toBe(1000);
+    expect(plans[0].chainMs).toBe(4000);
     expect(plans[0].parts[2].component.hits).toBe(5);
     expect(plans[1].kind).toBe('星结合击');
     expect(plans[1].auto).toBe(false);
@@ -53,7 +53,7 @@ describe('排轴施放动作分组', () => {
       ],
       heal: [],
     };
-    const metas = new Map(skill.damage.map(component => [component.key, meta(0, component.key, { chainKnown: false })]));
+    const metas = new Map(skill.damage.map(component => [component.key, meta(0, component.key)]));
     const plans = buildCastPlans(0, [skill], key => metas.get(key), () => ({
       description: '', cooldownSeconds: 0, energyCost: 0,
     }));

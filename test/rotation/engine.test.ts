@@ -12,7 +12,6 @@ const component = (key: string, ratio = 100, hits = 1, extra: Partial<DamageComp
 const data: RotationData = {
   schema: 1, source: { exportVersion: '4.1.0', sha256: 'test', timingRows: 1 },
   skills: {}, weakBreak: { 99: 5000 }, abyssBuffs: [], buffGroups: [],
-  chains: {},
   recovery: { 99: [1000000, 100000, 9999] },
   petEnergy: { petSkill: { max: 10, initial: 0, cost: 5 } },
   enemyPhases: {
@@ -311,6 +310,21 @@ describe('排轴模拟', () => {
     expect(result.solutions[0].killed).toBe(true);
     expect(result.solutions[0].killTimeMs).toBe(200);
     expect(result.solutions[0].order).toEqual(['charge', 'ult']);
+  });
+
+  it('自动搜索达到时限且未击杀时仍返回已生成的最长候选，而不是零结果', async () => {
+    const result = await solveRotation({
+      segments: [], auto: true,
+      actions: [segment('a', { component: component('a', 10), durationMs: 1000 })],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 100000)] }],
+      beamWidth: 8, maxActions: 20, maxResults: 10, maxMs: 5000,
+    });
+    expect(result.solutions.length).toBeGreaterThan(0);
+    expect(result.solutions[0].killed).toBe(false);
+    expect(result.solutions[0].order).toHaveLength(5);
+    expect(result.solutions[0].killTimeMs).toBe(5000);
+    expect(result.reason).toContain('未击杀');
   });
 
   it('手动输出轴执行完仍未击杀时停止并提示，不再自动循环', () => {

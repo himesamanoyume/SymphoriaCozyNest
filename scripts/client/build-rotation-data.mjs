@@ -1,7 +1,7 @@
 // 从数据导出模组 4.1.0 的 state 目录生成排轴模拟使用的紧凑静态数据。
 // 用法：node scripts/client/build-rotation-data.mjs <导出目录> [输出文件]
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pagesFor } from './pick-version.mjs';
 
@@ -44,32 +44,8 @@ for (const [elementId, row] of Object.entries(formulas.elements)) {
   }
 }
 
-// 可衔接时间：取 Wiki 动作窗口里该元素最后一次命中帧（60 帧口径）换算为毫秒。
-// 没有窗口数据的动作退回完整动作时长，由页面/ActionMeta 处理；不把裁剪帧数当作取消帧。
-const chains = {};
-if (existsSync('data-wiki/hero-damage.json')) {
-  const wiki = JSON.parse(readFileSync('data-wiki/hero-damage.json', 'utf8'));
-  for (const hero of Object.values(wiki.heroes ?? {})) {
-    for (const skill of Object.values(hero.skills ?? {})) {
-      for (const level of Object.values(skill.levels ?? {})) {
-        for (const group of level.groups ?? []) {
-          if (!group.s || !group.el || !Array.isArray(group.w) || !group.w.length) continue;
-          let last = 0;
-          for (const window of group.w) {
-            const hit = window[2] == null
-              ? Number(window[0]) + Math.max(0, (Number(window[1]) || 1) - 1)
-              : Number(window[2]);
-            if (Number.isFinite(hit)) last = Math.max(last, hit);
-          }
-          if (last <= 0) continue;
-          const fps = timings[group.s]?.fps ?? 60;
-          const key = `${group.s}:${group.el}`;
-          chains[key] = Math.max(chains[key] ?? 0, Math.round(last / fps * 1000));
-        }
-      }
-    }
-  }
-}
+// 当前只用 4.1.0 导出数据：没有导出命中/取消帧，衔接时间按完整动作时长处理。
+// 不读取任何 promilia.wiki 快照或派生数据。
 
 // 奇波特技能量：来自 skillsubLogic 的 get_kiBoSpMax / get_kiBoInitialSp / get_spCost。
 // spCost 按上限百分比换算（多数为 100，即充满一次）；回复来自元素配置 get_petRecoverSP。
@@ -119,9 +95,11 @@ const numberList = text => String(text ?? '').replace(/^\[|\]$/g, '').trim()
 
 // 敌人狂暴阶段：来自敌人表的多血条权重（get_hpIndex）与敌人包固定特性（狂暴 402）。
 // 血条权重按总生命比例划分；每耗尽一条血条进入下一阶段，不假设固定血量百分比。
+// 导出正文里的字面 \n 是数据写法，不是界面换行，写入静态数据前清掉。
+const cleanDescribe = text => String(text ?? '').replace(/\\n/g, '').trim();
 const enemyProps = new Map(rows('enemyPropertyskill').map(row => {
   const f = fields(row), id = row[0];
-  return [Number(id), { id, name: f.get_propertySkillName ?? '', description: f.get_propertySkillDescribe ?? '', elementId: f.get_elementId ?? '' }];
+  return [Number(id), { id, name: f.get_propertySkillName ?? '', description: cleanDescribe(f.get_propertySkillDescribe), elementId: f.get_elementId ?? '' }];
 }));
 const rageProp = [...enemyProps.values()].find(prop => prop.name === '狂暴') ?? {
   id: '402', name: '狂暴',
@@ -167,7 +145,6 @@ const data = {
   },
   skills: timings,
   weakBreak,
-  chains,
   recovery,
   petEnergy,
   abyssBuffs,
@@ -176,7 +153,7 @@ const data = {
 };
 writeFileSync(outFile, JSON.stringify(data) + '\n', 'utf8');
 console.log(JSON.stringify({ outFile, timings: timingOk, weakBreak: Object.keys(weakBreak).length,
-  chains: Object.keys(chains).length, recovery: Object.keys(recovery).length, petEnergy: Object.keys(petEnergy).length,
+  recovery: Object.keys(recovery).length, petEnergy: Object.keys(petEnergy).length,
   abyssBuffs: abyssBuffs.length, mappedBuffs: abyssBuffs.filter(b => b.effect).length,
   buffGroups: buffGroups.length, enemyPhases: Object.keys(enemyPhases).length,
   multiBarEnemies: Object.values(enemyPhases).filter(item => item.hpBars.length > 1).length,

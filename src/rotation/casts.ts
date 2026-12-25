@@ -16,7 +16,6 @@ export interface CastActionMeta {
   selfMods: TeamMods;
   durationMs: number;
   chainMs: number;
-  chainKnown: boolean;
   cooldownMs: number;
   energyCost: number;
   energyPool: 'hero' | 'pet';
@@ -149,11 +148,8 @@ export function buildCastPlans(
       const first = parts[0]!;
       const firstMeta = metaOf(group[0]!.key)!;
       const durationMs = Math.max(...parts.map(part => part.durationMs));
-      const knownChains = parts
-        .map(part => metaOf(part.componentKey))
-        .filter((meta): meta is CastActionMeta => !!meta && meta.chainKnown)
-        .map(meta => meta.chainMs);
-      const chainMs = knownChains.length ? Math.min(durationMs, Math.max(...knownChains)) : durationMs;
+      // 当前导出没有命中/取消帧，整次施放按完整动作时长衔接下一动作。
+      const chainMs = durationMs;
       const isPrimaryKind = kind === skill.kind;
       const cooldownMs = isPet
         ? Math.max(0, firstMeta.cooldownMs)

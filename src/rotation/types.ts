@@ -30,8 +30,6 @@ export interface RotationData {
   source: { exportVersion: string; gameVersion?: string; sha256: string; timingRows: number };
   skills: Record<string, RotationTiming>;
   weakBreak: Record<string, number>;
-  /** `原生技能:元素` → 动作开始后到可衔接下一段的毫秒数（要素窗口末次命中帧）。缺省用完整动作时长。 */
-  chains?: Record<string, number>;
   /** 元素配置的 SP 回复：[角色 SP/10000, 奇波 SP/10000, 间隔毫秒]。 */
   recovery?: Record<string, [number, number, number]>;
   /** 奇波特技能量：key 为特技 skillId。 */

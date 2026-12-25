@@ -118,6 +118,17 @@ test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回�
   await expect(page.locator('.rotation-wave').nth(1).locator('.rotation-enemy-card')).toHaveCount(1);
 });
 
+test('排轴自动求解达到时限未击杀时仍返回候选而不清空结果', async ({ page }) => {
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('5000000');
+  await page.locator('.axis-solve-row button').first().click();
+  await expect(page.locator('.rotation-solution-card').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.solution-row-head [role=status]')).toContainText('未击杀的输出轴排布');
+  await expect(page.locator('.rotation-solution-card').first()).toContainText('未击杀');
+  await expect(page.locator('.rotation-detail-summary')).toContainText('未击杀');
+});
+
 test('排轴模拟的输出轴预设与毕业搭配完全隔离', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('symphoria.axis.presets.v1', JSON.stringify({
@@ -310,6 +321,7 @@ test('排轴目标敌人的狂暴阶段来自解包血条权重，选择框与�
   await expect(plan).toContainText('第 1 条血条耗尽');
   await expect(plan).toContainText('第 2 阶段');
   await expect(plan).toContainText('自身攻击力提高');
+  await expect(plan).not.toContainText('\\n');
   await expect(plan).not.toContainText('50%');
 
   await combo.click();

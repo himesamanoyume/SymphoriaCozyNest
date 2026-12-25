@@ -130,12 +130,18 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       }
     }
     expanded.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+    await yieldTick();
+    if (!expanded.length) {
+      // 所有动作都无法继续（例如到达 10 分钟时限或资源不足）时：若没有击杀轴，保留上一层合法候选作为未击杀结果，不能清空成零结果。
+      if (found.size > 0) beam = [];
+      input.onProgress?.(`已连续生成 ${depth - 1} 段动作 · 没有可继续的合法动作 · 保留 ${beam.length} 个未击杀候选`);
+      break;
+    }
     // 连续生成越往后越收紧束宽，保证能一直算到击杀或时限而不会指数爆炸。
     const keep = depth <= 32 ? beamWidth : depth <= 80 ? Math.max(4, Math.ceil(beamWidth / 2)) : Math.max(2, Math.ceil(beamWidth / 4));
     beam = expanded.slice(0, keep);
     input.onProgress?.(`已连续生成 ${depth} 段动作 · 保留 ${beam.length} 个候选 · 找到 ${found.size} 个击杀轴`);
     await yieldTick();
-    if (!beam.length) break;
     if (bestKill !== Infinity && beam.every(item => item.runner.timeMs >= bestKill)) break;
   }
 
@@ -167,11 +173,15 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   }
   solutions.sort(sortSolutions);
   const limited = solutions.slice(0, maxResults).map((solution, index) => ({ ...solution, rank: index + 1 }));
+  const limitMs = input.maxMs ?? ROTATION_TIME_LIMIT_MS;
+  const limitText = limitMs % 60_000 === 0 ? `${limitMs / 60_000} 分钟` : `${Math.max(1, Math.round(limitMs / 1000))} 秒`;
   return {
     solutions: limited,
     evaluated,
     reason: limited.length
-      ? `从 ${actions.length} 个可用动作连续生成了 ${evaluated.toLocaleString('zh-CN')} 个动作序列，前 ${limited.length} 个按击杀时间排序。`
+      ? limited.some(solution => solution.killed)
+        ? `从 ${actions.length} 个可用动作连续生成了 ${evaluated.toLocaleString('zh-CN')} 个动作序列，前 ${limited.length} 个按击杀时间排序。`
+        : `在 ${limitText}时限与 ${maxActions} 段搜索上限内未能击杀全部敌人，返回 ${limited.length} 个已生成的最长候选（未击杀），可按剩余生命与总伤害比较。`
       : `没有找到可用的击杀轴${lastReason ? `：${lastReason}` : ''}`,
   };
 }
