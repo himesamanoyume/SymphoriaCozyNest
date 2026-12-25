@@ -5,7 +5,7 @@ local mod = { manages_status = true }
 -- 4.0.0：元素配置里 4 个嵌套键（baseEffectParams / formulaParams / baseIntParams /
 -- collectionDamageConfigs1）展开成「字段=值」，其余键仍按 3.0.0 的方式取标量；
 -- 表发现增加 Enemy / Monster / Hit 关键词，把敌人（弱点、架势）和命中相关的表一起推出来。
-local VERSION = "4.0.0"
+local VERSION = "4.1.0"
 local NS = "Azur.Gameplay.Table"
 local EMPTY = {}
 local TABLES = {
@@ -55,7 +55,13 @@ local TABLES = {
 -- 闈犺繖缁勫叧閿瘝浠庡叏閮ㄨ〃绠＄悊鍣ㄩ噷鎸戯紝閬垮厤姣忔鐚滆〃鍚嶃€?
 local DISCOVER_TOKENS = { "Enemy", "Monster", "Hit", "Item", "Accessory", "Weapon", "Equip", "Clothing", "Soul", "Kibo", "Pet" }
 local DISCOVER_SKIP = { "Enumerator", "BaseTable", "MetaData", "TableKey", "TableData", "Level", "Skill" }
+-- Separate quota: combat candidates must not displace the existing equipment/enemy tables.
+local ROTATION_TOKENS = { "Break", "Stagger", "Tough", "Poise", "Enrage", "Berserk", "Anger",
+  "SkillPriority", "ElementFormula", "ElementType", "Battle", "Damage", "Energy", "Switch", "Cooldown",
+  "SkillModule", "SkillEntry", "Skillsub", "Buff", "Abyss", "DungeonWave", "Fight", "Action", "Combo",
+  "Skill", "DungeonEnemy", "MonsterLevel", "EnemyLevel" }
 local DISCOVER_MAX = 40
+local ROTATION_MAX = 48
 
 local PAGE_ROWS = 256
 local ROWS_PER_TICK = 6
@@ -241,6 +247,8 @@ local DEEP_KEYS = {
   formulaParams = true,
   baseIntParams = true,
   collectionDamageConfigs1 = true,
+  collectionDamageConfigs2 = true,
+  knockBackParams = true,
 }
 
 local function deepKey(name)
@@ -359,7 +367,7 @@ local function flatRow(g, row, label)
     for _, m in ipairs(list) do
       if #m.params == 0 and not m.static and m.name:sub(1, 4) == "get_" and not seen[m.name] then
         taken = taken + 1
-        if taken > 80 then break end
+        if taken > 160 then break end
         local ok, value = pcall(read, g, row, m.name)
         if ok then parts[#parts + 1] = m.name .. "=" .. flatten(g, value, 1) end
       end
@@ -411,7 +419,7 @@ local function viewFields(g, view)
       if #method.params == 0 and not method.static and method.name:sub(1, 4) == "get_" and not seen[method.name] then
         seen[method.name] = true
         taken = taken + 1
-        if taken > 80 then break end
+        if taken > 160 then break end
         local ok, value = pcall(read, g, view, method.name)
         if ok then
           parts[#parts + 1] = method.name .. "=" .. deepText(g, method.name, value)
@@ -481,8 +489,94 @@ local function skillLevelRow(g, row, label)
   }, "\t")
 end
 
+-- Keep the raw player/key pairs. A clip's frame count is not a cancel or impact frame.
+local function timingRow(g, id, stats)
+  local class = skillManager(g)
+  local function lookup(name)
+    local ok, value = pcall(invoke, g, class, name, { "System.Int32" }, id)
+    if not ok then return nil, "ERROR" end
+    if not value then return nil, "MISSING" end
+    local valid, flag = pcall(read, g, value, "get_isValidConfig")
+    if not valid or flag ~= true then return nil, "INVALID" end
+    return value, "OK"
+  end
+  local data, direct = lookup("GetById")
+  local cfg, control = lookup("GetSkillControlConfig")
+  local source = data and "direct" or "none"
+  if not data and cfg then
+    local ok, nested = pcall(read, g, cfg, "get_skillControlData")
+    if ok and nested then data, source = nested, "control" end
+  end
+  local frames, refs, animations = {}, {}, {}
+  local limited, budget = false, 160
+  local function each(obj, key, fn)
+    local items = read(g, obj, key)
+    local n = count(g, items)
+    for i = 0, n - 1 do
+      if budget == 0 then limited = true; break end
+      budget = budget - 1
+      fn(assert(invoke(g, items, "get_Item", { "System.Int32" }, i)), i)
+    end
+  end
+  local fps, actual, switched = "", "", ""
+  local ok, err = pcall(function()
+    if not data then return end
+    assert(read(g, data, "get_isValidConfig") == true, "invalid control data")
+    actual = integer(read(g, data, "get_skillId"))
+    assert(actual == id, "skill id mismatch")
+    fps = integer(read(g, data, "get_framePerSecond"))
+    assert(fps > 0, "invalid fps")
+    each(data, "get_skillPlayers", function(player, index)
+      local sub = integer(read(g, player, "get_skillId"))
+      each(player, "get_frameCountDict", function(entry)
+        local n = integer(read(g, entry, "get_frameCount"))
+        assert(n >= 0, "negative frame count")
+        frames[#frames + 1] = table.concat({index, sub, integer(read(g, entry, "get_key")), n}, ":")
+      end)
+    end)
+  end)
+  local state = (not ok or (not data and (direct == "ERROR" or control == "ERROR"))) and "ERROR"
+    or not data and "MISSING" or limited and "LIMIT" or #frames == 0 and "EMPTY" or "OK"
+  stats[state] = stats[state] + 1
+  local function extra(fn)
+    local success, message = pcall(fn)
+    if not success and not err then err = message end
+  end
+  if ok and data then extra(function()
+    switched = read(g, data, "get_switchByMoveType")
+    each(data, "get_skillPlayers", function(player, index)
+      each(player, "get_skillTrackDatas", function(track, slot)
+        refs[#refs + 1] = index .. ":" .. slot .. ":" .. escape(track)
+      end)
+    end)
+  end) end
+  if cfg then extra(function()
+    each(cfg, "get_skillResourceMaps", function(map, index)
+      each(map, "get_allSkillAnimations", function(anim)
+        animations[#animations + 1] = table.concat({index, integer(read(g, anim, "get_skillId")),
+          integer(read(g, anim, "get_subSkillId")), escape(read(g, anim, "get_stateName"))}, ":")
+      end)
+    end)
+  end) end
+  if actual == "" or limited or err or control ~= "OK" then stats.incomplete = stats.incomplete + 1 end
+  return table.concat({id, state, direct, control, source, actual, fps, table.concat(frames, "|"),
+    tostring(switched), table.concat(refs, "|"), table.concat(animations, "|"), tostring(limited), escape(err or ""):sub(1,240)}, "\t")
+end
+
 local function rowText(g, job, rawKey, label)
   local row = assert(invoke(g, job.class, "GetData", { job.key }, rawKey), "row missing")
+  -- Global settings also contain unrelated values. Only read combat keys.
+  if job.spec.name == "TDGameTable" then
+    local key = type(label) == "string" and label or tostring(read(g, row, "get_title"))
+    if not (key:match("^BATTLE_") or key:match("^SKILL_") or key:match("^PET_ENERGY")
+      or key:match("^PET_BREAKSKILL") or key:match("^HERO_SP") or key == "PET_INITENERGY"
+      or key == "PET_MAXENERGY") then return nil end
+  end
+  if job.ids then
+    local function include(id) if math.type(id) == "integer" and id > 0 then job.ids[id] = true end end
+    if job.spec.stem == "skill" then include(label) else include(read(g, row, "get_skillId")) end
+    if job.spec.kind == "skill-levels" then include(read(g, row, "get_subSkillId")) end
+  end
   if job.spec.kind == "element-config" then return elementConfigRow(g, row, label) end
   if job.spec.kind == "element-values" then
     assert(tostring(read(g, row, "get_id")) == tostring(label), "enumerated key does not match get_id")
@@ -515,7 +609,8 @@ end
 local function open(g, job)
   job.class = assert(g.find(job.spec.ns or NS, job.spec.name), "class not found")
   -- 琛ㄦ槸鎯版€цВ鏋愮殑锛歴_Instance 鍙兘杩樻病寤猴紝鍐嶇敤 GetInstance 鎷匡紙蹇呰鏃惰瀹冭В鏋愶級銆?
-  local instance = select(2, pcall(g.get, job.class, "s_Instance"))
+  local found, instance = pcall(g.get, job.class, "s_Instance")
+  if not found then instance = nil end
   if instance == nil then
     for _, flag in ipairs({ false, true }) do
       local ok, value = pcall(invoke, g, job.class, "GetInstance", { "System.Boolean" }, flag)
@@ -559,6 +654,15 @@ local function keyLabel(g, job, key)
 end
 
 local function collect(g, job)
+  if job.spec.kind == "timing" then
+    local id = job.order[job.seen + 1]
+    if not id then job.exhausted = true; return end
+    job.seen = job.seen + 1
+    local text = timingRow(g, id, job.stats)
+    job.lines[#job.lines + 1] = text
+    job.bytes = job.bytes + #text + 1
+    return
+  end
   local moved = read(g, job.enum, "MoveNext")
   assert(type(moved) == "boolean", "MoveNext did not return a boolean")
   if not moved then job.exhausted = true; return end
@@ -569,6 +673,7 @@ local function collect(g, job)
   job.keys[label] = true
   local ok, text = pcall(rowText, g, job, key, label)
   if not ok then problem(job, label, text); return end
+  if not text then job.filtered = (job.filtered or 0) + 1; return end
   job.lines[#job.lines + 1] = text
   job.bytes = job.bytes + #text + 1
   job.decoded = job.decoded + 1
@@ -580,11 +685,16 @@ local function status(ctx, s, kind)
     if line:find("PRELOAD") or line:find("INFO") then out[#out + 1] = line end
   end
   if s.discoverNote then out[#out + 1] = s.discoverNote end
+  local t = s.stats
+  out[#out + 1] = string.format("TIMING ok=%d missing=%d empty=%d errors=%d limited=%d incompleteMetadata=%d",
+    t.OK, t.MISSING, t.EMPTY, t.ERROR, t.LIMIT, t.incomplete)
   if s.partialReason then out[#out + 1] = "PARTIAL_REASON " .. s.partialReason end
   for _, job in ipairs(s.jobs) do
     local result
     if job.empty then
       result = "EMPTY"
+    elseif job.filtered and job.exhausted and job.errors == 0 and job.written + job.filtered == job.expected then
+      result = "FILTERED"
     elseif job.exhausted and job.errors == 0 and job.written == job.expected then
       result = "COMPLETE"
     elseif job.spec.discovered then
@@ -634,11 +744,14 @@ local function skippedName(name)
   return false
 end
 
-local function nameMatches(name)
-  for _, token in ipairs(DISCOVER_TOKENS) do
-    if name:find(token, 1, true) then return not skippedName(name) end
+local function rotationPriority(ns, name)
+  if ns ~= NS or not name:match("^TD%w+Table$") then return end
+  if name == "TDGameTable" or name == "TDBattleInfoTable" or name == "TDEnemyPropertyskillTable"
+    or name == "TDDungeonEnemyTable" or name:find("Rage", 1, true) then return 0 end
+  local lower = name:lower()
+  for i, token in ipairs(ROTATION_TOKENS) do
+    if lower:find(token:lower(), 1, true) then return i end
   end
-  return false
 end
 
 local function taskDiscoverNames(g, s)
@@ -652,14 +765,19 @@ local function taskDiscoverNames(g, s)
     return
   end
   local known = {}
-  for _, job in ipairs(s.jobs) do known[job.spec.name] = true end
+  for _, job in ipairs(s.jobs) do
+    if job.spec.name then known[job.spec.name] = true end
+  end
   -- 鍙亶鍘嗕竴娆＄被鍚嶏紱鍐嶆寜鍏抽敭璇嶄紭鍏堢骇鎺掗槦锛岄伩鍏嶆妸 40 涓悕棰濈粰鍒版棤鍏崇殑琛ㄣ€?
-  local buckets = {}
+  local buckets, rotation = {}, {}
   for _, token in ipairs(DISCOVER_TOKENS) do buckets[token] = {} end
   for _, class in ipairs(list) do
     local full = tostring(class)
     local ns, name = splitName(full)
-    if not known[name] and not skippedName(name) then
+    local priority = rotationPriority(ns, name)
+    if not known[name] and priority then
+      rotation[#rotation + 1] = { full = full, ns = ns, name = name, class = class, priority = priority }
+    elseif not known[name] and not skippedName(name) then
       for _, token in ipairs(DISCOVER_TOKENS) do
         if name:find(token, 1, true) then
           buckets[token][#buckets[token] + 1] = { full = full, ns = ns, name = name, class = class }
@@ -668,7 +786,15 @@ local function taskDiscoverNames(g, s)
       end
     end
   end
-  s.pending = {}
+  table.sort(rotation, function(a,b)
+    if a.priority == b.priority then return a.name < b.name end
+    return a.priority < b.priority
+  end)
+  s.pending = rotation
+  s.counts = { rotation = 0, legacy = 0 }
+  s.catalog = { "class\tstatus\tstem" }
+  s.stems = {}
+  for _, job in ipairs(s.jobs) do s.stems[job.spec.stem:lower()] = true end
   for _, token in ipairs(DISCOVER_TOKENS) do
     for _, entry in ipairs(buckets[token]) do s.pending[#s.pending + 1] = entry end
   end
@@ -678,24 +804,37 @@ local function taskDiscoverNames(g, s)
   s.tasks[#s.tasks + 1] = { kind = "discoverCheck" }
 end
 
-local function taskDiscoverCheck(g, s)
+local function taskDiscoverCheck(ctx, s)
+  local g = ctx.game
   local budget = 4
   local added = 0
   while budget > 0 and #s.pending > 0 do
     local entry = table.remove(s.pending, 1)
     budget = budget - 1
-    if #s.jobs >= #TABLES + DISCOVER_MAX then break end
-    if hasMethod(g, entry.class, "GetData", 1) and hasMethod(g, entry.class, "HasKey", 1) then
+    local group = entry.priority and "rotation" or "legacy"
+    local stem = stemOf(entry.name)
+    local reason = "NOT_TABLE"
+    if s.stems[stem:lower()] then reason = "DUPLICATE"
+    elseif s.counts[group] >= (entry.priority and ROTATION_MAX or DISCOVER_MAX) then reason = "LIMIT"
+    elseif hasMethod(g, entry.class, "GetData", 1) and hasMethod(g, entry.class, "HasKey", 1) then
+      reason = "QUEUED"
+      s.stems[stem:lower()] = true
+      s.counts[group] = s.counts[group] + 1
       s.jobs[#s.jobs + 1] = newJob({
-        name = entry.name, ns = entry.ns, stem = stemOf(entry.name), kind = "flat", discovered = true,
+        name = entry.name, ns = entry.ns, stem = stem, kind = "flat", discovered = true,
       })
       added = added + 1
       add(s.summary, "  + " .. entry.full)
     end
+    s.catalog[#s.catalog + 1] = escape(entry.full) .. "\t" .. reason .. "\t" .. escape(stem)
   end
   if added > 0 then add(s.summary, "DISCOVER added " .. tostring(added)) end
-  if #s.pending > 0 and #s.jobs < #TABLES + DISCOVER_MAX then
+  if #s.pending > 0 then
     s.tasks[#s.tasks + 1] = { kind = "discoverCheck" }
+  else
+    assert(ctx.write_state("rotation-catalog-" .. VERSION .. ".tsv", table.concat(s.catalog, "\n") .. "\n") ~= false, "catalog write failed")
+    s.discoverNote = s.discoverNote .. " rotation=" .. s.counts.rotation .. " legacy=" .. s.counts.legacy
+    s.catalog = nil
   end
 end
 
@@ -705,7 +844,7 @@ local function step(ctx, s)
     s.taskIndex = s.taskIndex + 1
     local ok, err = pcall(function()
       if task.kind == "discoverNames" then taskDiscoverNames(ctx.game, s)
-      elseif task.kind == "discoverCheck" then taskDiscoverCheck(ctx.game, s) end
+      elseif task.kind == "discoverCheck" then taskDiscoverCheck(ctx, s) end
     end)
     if not ok then
       s.partial = true
@@ -720,31 +859,39 @@ local function step(ctx, s)
   local job = s.jobs[s.index]
   if not job then
     local outcome = s.partial and "PARTIAL" or "COMPLETE"
-    status(ctx, s, outcome)
+    if not status(ctx, s, outcome) then outcome = "PARTIAL" end
     local complete, empty, partial, skipped = 0, 0, 0, 0
     for _, job in ipairs(s.jobs) do
       if job.empty then empty = empty + 1
-      elseif job.exhausted and job.errors == 0 and job.written == job.expected then complete = complete + 1
+      elseif job.exhausted and job.errors == 0 and job.written + (job.filtered or 0) == job.expected then complete = complete + 1
       elseif job.spec.discovered then skipped = skipped + 1
       else partial = partial + 1 end
     end
     ctx.report(outcome == "COMPLETE" and "active" or "failed",
-      string.format("%s: %d complete, %d empty, %d partially skipped, %d partial",
-        outcome, complete, empty, skipped, partial))
+      string.format("%s: %d complete, %d empty, %d partially skipped, %d partial; timing %d/%d",
+        outcome, complete, empty, skipped, partial, s.stats.OK, s.timing.expected or 0))
     s.done = true
     return
   end
   if not job.opened then
     job.opened = true
+    if job.spec.kind == "timing" then
+      job.order, job.stats = {}, s.stats
+      for id in pairs(s.ids) do job.order[#job.order + 1] = id end
+      table.sort(job.order)
+      job.expected = #job.order
+      progress(ctx, s, job)
+      return
+    end
     local ok, err = pcall(open, ctx.game, job)
     if not ok then problem(job, "open", err); job.stopped = true end
     progress(ctx, s, job, job.stopped and " open failed" or "")
     return
   end
-  if #job.lines >= PAGE_ROWS or job.exhausted or job.stopped then
+  if #job.lines >= PAGE_ROWS or job.bytes >= MAX_PAGE_BYTES or job.exhausted or job.stopped then
     local flushed = page(ctx, job)
     if not flushed or job.exhausted or job.stopped then
-      if not job.exhausted or job.seen ~= job.expected or job.written ~= job.expected or job.errors > 0 then
+      if not job.exhausted or job.seen ~= job.expected or job.written + (job.filtered or 0) ~= job.expected or job.errors > 0 then
         if job.spec.discovered then
           add(s.summary, "SKIP discovered " .. job.spec.stem)
         else
@@ -754,17 +901,21 @@ local function step(ctx, s)
             job.written, job.expected or 0, job.errors)
         end
       end
+      if job == s.timing and s.stats.OK == 0 then
+        s.partial, s.partialReason = true, "no usable skill timing; check skill configuration readiness"
+      end
+      job.class, job.instance, job.enum, job.keys, job.order, job.lines = nil, nil, nil, nil, nil, nil
       s.index = s.index + 1
       status(ctx, s, "RUNNING")
       if s.index <= #s.jobs then progress(ctx, s, s.jobs[s.index], "") end
     end
     return
   end
-  local rowsBudget = (job.spec.kind == "element-config" or job.spec.kind == "element-values") and 6 or ROWS_PER_TICK
+  local rowsBudget = job.spec.kind == "timing" and 2 or ROWS_PER_TICK
   for _ = 1, rowsBudget do
     local ok, err = pcall(collect, ctx.game, job)
     if not ok then problem(job, "enumeration", err); job.stopped = true end
-    if job.stopped or job.exhausted or #job.lines >= PAGE_ROWS then break end
+    if job.stopped or job.exhausted or #job.lines >= PAGE_ROWS or job.bytes >= MAX_PAGE_BYTES then break end
   end
   progress(ctx, s, job, job.errors > 0 and (" errors=" .. job.errors) or "")
 end
@@ -814,8 +965,14 @@ local function worldProbe(g)
   return table.concat(steps, " ")
 end
 
-function mod.on_start(ctx)
+local function release()
+  methodCache, fieldCache, elementConfigCache = {}, {}, {}
+  skillManagerClass, elementView = nil, nil
   state = nil
+end
+
+function mod.on_start(ctx)
+  release()
   waitTicks = 0
   ctx.report("running", "waiting for design tables")
 end
@@ -839,7 +996,8 @@ function mod.on_tick(ctx)
       local ok, value = pcall(ctx.setting, "scope", "all")
       if ok and type(value) == "string" and value ~= "" then scope = value end
     end
-    local s = { jobs = {}, index = 1, summary = {}, scope = scope,
+    local s = { jobs = {}, index = 1, summary = {}, scope = scope, ids = {},
+      stats = { OK = 0, EMPTY = 0, MISSING = 0, ERROR = 0, LIMIT = 0, incomplete = 0 },
       tasks = scope == "all" and { { kind = "discoverNames" } } or {}, taskIndex = 1 }
     for _, spec in ipairs(TABLES) do
       local wanted
@@ -849,17 +1007,25 @@ function mod.on_tick(ctx)
       else
         wanted = true
       end
-      if wanted then s.jobs[#s.jobs + 1] = newJob(spec) end
+      if wanted then
+        local job = newJob(spec)
+        if spec.stem == "skill" or spec.kind == "skill-levels" or spec.kind == "element-values" then job.ids = s.ids end
+        s.jobs[#s.jobs + 1] = job
+      end
     end
+    s.timing = newJob({ stem = "skill-timing", kind = "timing",
+      header = "skillId\tstatus\tdirect\tcontrol\tsource\tactualId\tfps\tframes(player:subSkill:key:count)\tswitchByMoveType\ttracks(player:slot:ref)\tanimations(map:skill:subSkill:state)\tlimited\tdetail" })
+    s.jobs[#s.jobs + 1] = s.timing
     state = s
     status(ctx, s, "RUNNING")
     return
   end
   step(ctx, state)
+  if state.done then release(); state = { done = true } end
 end
 
 function mod.on_stop()
-  state = nil
+  release()
   return true
 end
 
