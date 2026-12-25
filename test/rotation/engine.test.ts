@@ -129,6 +129,24 @@ describe('排轴模拟', () => {
     expect(result.solutions[0].killTimeMs).toBe(100);
   });
 
+  it('空闲段循环时逐段序号连续递增，不跳号', () => {
+    const idle = segment('idle', {
+      actor: -1, source: 'idle', componentKey: 'idle:segment',
+      component: component('idle:segment', 0), skillTitle: '空闲', skillId: 'idle',
+      durationMs: 0, delayMs: 1000,
+    });
+    const result = simulateRotation({
+      segments: [idle], actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000)] }],
+      maxMs: 5000, collectRows: true,
+    });
+    expect(result.rows).toHaveLength(5);
+    expect(result.rows.map(row => row.index)).toEqual([0, 1, 2, 3, 4]);
+    expect(result.rows.map(row => row.cycle)).toEqual([0, 1, 2, 3, 4]);
+    expect(result.rows.map(row => row.endMs)).toEqual([1000, 2000, 3000, 4000, 5000]);
+    expect(result.actions).toBe(5);
+  });
+
   it('空闲段只占用时间不造成伤害；没有狂暴配置的敌人不会自动进入狂暴', () => {
     const idle = segment('idle', {
       actor: -1, source: 'idle', componentKey: 'idle:segment',

@@ -254,7 +254,7 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
       state.time = end;
       if (collectRows) {
         state.rows.push({
-          index: state.actions++, cycle, segmentId: segment.id, actor: -1, actorName: "空闲",
+          index: state.actions, cycle, segmentId: segment.id, actor: -1, actorName: "空闲",
           skillId: segment.skillId, skillTitle: segment.skillTitle, componentName: segment.component.name,
           element: segment.component.element, type: segment.component.type, category: segment.component.category,
           startMs: start, endMs: end, timeMs: end, durationMs: wait, delayMs: wait, targetCount: 0,
@@ -282,7 +282,7 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
       if (collectRows) {
         const timeMs = state.time;
         state.rows.push({
-          index: state.actions++, cycle, segmentId: segment.id, actor: segment.actor, actorName: actor.name,
+          index: state.actions, cycle, segmentId: segment.id, actor: segment.actor, actorName: actor.name,
           skillId: segment.skillId, skillTitle: segment.skillTitle, componentName: segment.component.name,
           element: segment.component.element, type: segment.component.type, category: segment.component.category,
           startMs: timeMs, endMs: timeMs, timeMs, durationMs: 0, delayMs: segment.delayMs, targetCount: 0,
@@ -290,6 +290,7 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
           enemies: snapshotAll(state, timeMs), buffs: activeBuffs(effects, segment.actor, timeMs), marks: { ...state.marks },
         });
       }
+      state.actions++;
       return true;
     }
     const key = `${segment.actor}:${segment.skillId}`;
