@@ -35,6 +35,20 @@ import "../styles/rotation.css";
 const newId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const fmtNum = (value: number) => Math.round(value).toLocaleString("zh-CN");
 const fmtTime = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
+const EFFECT_KINDS: { value: RotationEffectKind; label: string }[] = [
+  { value: "damage", label: "造成伤害 +%" },
+  { value: "allElement", label: "全属性伤害 +%" },
+  { value: "overloadDamage", label: "超限伤害 +%" },
+  { value: "vulnerability", label: "敌方全易伤 +%" },
+  { value: "vulnerabilityElement", label: "敌方元素易伤 +%" },
+  { value: "overloadElement", label: "敌方元素超限易伤 +%" },
+  { value: "defenseReduction", label: "敌方减防 +%" },
+  { value: "flatDefenseReduction", label: "敌方固定减防" },
+  { value: "breakDamage", label: "破架势增伤 +%" },
+  { value: "breakNonOverload", label: "破架势非超限增伤 +%" },
+  { value: "efficiency", label: "架势破坏效率 +%" },
+];
+const effectKindLabel = (kind: RotationEffectKind) => EFFECT_KINDS.find(item => item.value === kind)?.label ?? kind;
 
 type Member = TeamMemberState;
 
@@ -139,19 +153,6 @@ function EffectEditor({ effects, onChange, data }: {
   data: RotationData | null;
 }) {
   const presets = data?.abyssBuffs.filter(item => item.effect) ?? [];
-  const kinds: { value: RotationEffectKind; label: string }[] = [
-    { value: "damage", label: "造成伤害 +%" },
-    { value: "allElement", label: "全属性伤害 +%" },
-    { value: "overloadDamage", label: "超限伤害 +%" },
-    { value: "vulnerability", label: "敌方全易伤 +%" },
-    { value: "vulnerabilityElement", label: "敌方元素易伤 +%" },
-    { value: "overloadElement", label: "敌方元素超限易伤 +%" },
-    { value: "defenseReduction", label: "敌方减防 +%" },
-    { value: "flatDefenseReduction", label: "敌方固定减防" },
-    { value: "breakDamage", label: "破架势增伤 +%" },
-    { value: "breakNonOverload", label: "破架势非超限增伤 +%" },
-    { value: "efficiency", label: "架势破坏效率 +%" },
-  ];
   const elementKinds = new Set<RotationEffectKind>(["vulnerabilityElement", "overloadElement"]);
   const update = (id: string, patch: Partial<RotationCustomEffect>) => onChange(effects.map(effect => effect.id === id ? { ...effect, ...patch } : effect));
   const addPreset = (id: string) => {
@@ -164,38 +165,70 @@ function EffectEditor({ effects, onChange, data }: {
     };
     onChange([...effects, effect]);
   };
+  const scopeOptions = [
+    { value: "team", label: "全队" },
+    { value: "actor", label: "单个角色" },
+    { value: "enemy", label: "敌方" },
+  ];
+  const actorOptions = [0, 1, 2].map(i => ({ value: String(i), label: i === 0 ? "主控" : `队友 ${i}` }));
   return <div className="rotation-effects">
     <div className="rotation-inline-actions">
-      <select aria-label="深渊增益预设" defaultValue="" onChange={(event) => {
-        addPreset(event.target.value);
-        event.currentTarget.value = "";
-      }}>
-        <option value="">从深渊增益添加…</option>
-        {presets.map(preset => <option key={preset.id} value={preset.id}>{preset.name} · {preset.effect!.kind} +{preset.effect!.value}%</option>)}
-      </select>
-      <button type="button" onClick={() => onChange([...effects, {
+      <Combobox
+        compact
+        className="rotation-preset-combo"
+        ariaLabel="深渊增益预设"
+        value=""
+        options={presets.map(preset => ({
+          value: preset.id,
+          label: `${preset.name} · ${effectKindLabel(preset.effect!.kind)} +${preset.effect!.value}%`,
+          hint: preset.effect!.element,
+        }))}
+        onChange={(id) => { if (id) addPreset(id); }}
+        placeholder="从深渊增益添加…"
+      />
+      <button type="button" className="axis-mini" onClick={() => onChange([...effects, {
         id: newId("effect"), name: "自定义效果", scope: "team", kind: "damage", value: 10, durationMs: 0, stacks: 1,
       }])}>添加自定义效果</button>
     </div>
     {effects.length === 0 && <p className="muted rotation-empty">未添加自定义 Buff / Debuff。深渊环境增益可从上方预设添加或手动编辑。</p>}
     {effects.map(effect => <div key={effect.id} className="rotation-effect-row">
       <input className="rotation-name-input" value={effect.name} onChange={(event) => update(effect.id, { name: event.target.value })} aria-label="效果名称" />
-      <select value={effect.scope} onChange={(event) => update(effect.id, { scope: event.target.value as RotationCustomEffect["scope"] })} aria-label="作用对象">
-        <option value="team">全队</option>
-        <option value="actor">单个角色</option>
-        <option value="enemy">敌方</option>
-      </select>
-      {effect.scope === "actor" && <select value={effect.actor ?? 0} onChange={(event) => update(effect.id, { actor: Number(event.target.value) })} aria-label="角色">
-        {[0, 1, 2].map(i => <option key={i} value={i}>{i === 0 ? "主控" : `队友 ${i}`}</option>)}
-      </select>}
-      <select value={effect.kind} onChange={(event) => update(effect.id, { kind: event.target.value as RotationEffectKind })} aria-label="效果类型">
-        {kinds.map(kind => <option key={kind.value} value={kind.value}>{kind.label}</option>)}
-      </select>
-      {elementKinds.has(effect.kind) && <input className="rotation-small-input" value={effect.element ?? "无"} onChange={(event) => update(effect.id, { element: event.target.value })} aria-label="元素" />}
+      <Combobox
+        compact
+        className="rotation-effect-combo"
+        ariaLabel="作用对象"
+        value={effect.scope}
+        options={scopeOptions}
+        onChange={(value) => update(effect.id, { scope: value as RotationCustomEffect["scope"] })}
+      />
+      {effect.scope === "actor" && <Combobox
+        compact
+        className="rotation-effect-combo"
+        ariaLabel="角色"
+        value={String(effect.actor ?? 0)}
+        options={actorOptions}
+        onChange={(value) => update(effect.id, { actor: Number(value) })}
+      />}
+      <Combobox
+        compact
+        className="rotation-effect-combo rotation-effect-kind"
+        ariaLabel="效果类型"
+        value={effect.kind}
+        options={EFFECT_KINDS.map(kind => ({ value: kind.value, label: kind.label }))}
+        onChange={(value) => update(effect.id, { kind: value as RotationEffectKind })}
+      />
+      {elementKinds.has(effect.kind) && <Combobox
+        compact
+        className="rotation-effect-combo"
+        ariaLabel="元素"
+        value={effect.element ?? "无"}
+        options={["无", "火", "风", "地", "木", "冰", "水", "雷", "光", "暗"].map(element => ({ value: element, label: element }))}
+        onChange={(value) => update(effect.id, { element: value })}
+      />}
       <label className="rotation-inline-field">数值<input type="number" value={effect.value} onChange={(event) => update(effect.id, { value: Number(event.target.value) || 0 })} /></label>
       <label className="rotation-inline-field">持续秒<input type="number" min={0} value={effect.durationMs / 1000} onChange={(event) => update(effect.id, { durationMs: Math.max(0, Math.round((Number(event.target.value) || 0) * 1000)) })} /></label>
       <label className="rotation-inline-field">层数<input type="number" min={1} value={effect.stacks} onChange={(event) => update(effect.id, { stacks: Math.max(1, Math.round(Number(event.target.value) || 1)) })} /></label>
-      <button type="button" aria-label={`删除效果 ${effect.name}`} onClick={() => onChange(effects.filter(item => item.id !== effect.id))}>×</button>
+      <button type="button" className="axis-mini" aria-label={`删除效果 ${effect.name}`} onClick={() => onChange(effects.filter(item => item.id !== effect.id))}>×</button>
     </div>)}
   </div>;
 }
@@ -222,7 +255,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit }: {
         <input className="rotation-small-input" type="number" min={0} step={0.1} value={wave.gapMs / 1000}
           onChange={(event) => updateWave(wave.id, { gapMs: Math.max(0, Math.round((Number(event.target.value) || 0) * 1000)) })} />
         <span className="muted">秒</span>
-        <button type="button" onClick={() => onChange(waves.filter(item => item.id !== wave.id))} disabled={waves.length <= 1}>删除波次</button>
+        <button type="button" className="axis-mini" onClick={() => onChange(waves.filter(item => item.id !== wave.id))} disabled={waves.length <= 1}>删除波次</button>
       </div>
       {wave.enemies.length === 0 && <p className="muted rotation-empty">这个波次还没有敌人。</p>}
       {wave.enemies.map(enemy => <div key={enemy.id} className="rotation-enemy-card">
@@ -241,7 +274,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit }: {
             placeholder="选择敌人"
             className="rotation-enemy-combo"
           />
-          <button type="button" onClick={() => onChange(waves.map(item => item.id === wave.id ? { ...item, enemies: item.enemies.filter(x => x.id !== enemy.id) } : item))}>删除</button>
+          <button type="button" className="axis-mini" onClick={() => onChange(waves.map(item => item.id === wave.id ? { ...item, enemies: item.enemies.filter(x => x.id !== enemy.id) } : item))}>删除</button>
         </div>
         <div className="rotation-enemy-fields">
           <label>等级<input type="number" min={1} value={enemy.level} onChange={(event) => {
@@ -265,12 +298,32 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit }: {
           <label>属性<input value={enemy.elements.join("、")} onChange={(event) => updateEnemy(wave.id, enemy.id, { elements: event.target.value.split(/[、,，/]/).map(x => x.trim()).filter(Boolean) })} /></label>
           <label>元素抗<input type="number" value={enemy.elementResistance} onChange={(event) => updateEnemy(wave.id, enemy.id, { elementResistance: Number(event.target.value) || 0 })} /></label>
           <label>特殊抗<input type="number" value={enemy.resistance} onChange={(event) => updateEnemy(wave.id, enemy.id, { resistance: Number(event.target.value) || 0 })} /></label>
-          <label className="rotation-check"><input type="checkbox" checked={enemy.canBreak} onChange={(event) => updateEnemy(wave.id, enemy.id, { canBreak: event.target.checked })} />可破架势</label>
-          <label className="rotation-check"><input type="checkbox" checked={enemy.enraged} onChange={(event) => updateEnemy(wave.id, enemy.id, { enraged: event.target.checked })} />狂暴</label>
+        </div>
+        <div className="battle-states rotation-enemy-states" role="group" aria-label="敌人状态">
+          <span className="battle-states-label">状态</span>
+          <button
+            type="button"
+            className={`pill-toggle${enemy.canBreak ? " on" : ""}`}
+            aria-pressed={enemy.canBreak}
+            onClick={() => {
+              const canBreak = !enemy.canBreak;
+              updateEnemy(wave.id, enemy.id, { canBreak, toughnessMax: enemy.toughnessMax, toughness: enemy.toughness });
+            }}
+          >
+            可破架势
+          </button>
+          <button
+            type="button"
+            className={`pill-toggle${enemy.enraged ? " on" : ""}`}
+            aria-pressed={enemy.enraged}
+            onClick={() => updateEnemy(wave.id, enemy.id, { enraged: !enemy.enraged })}
+          >
+            狂暴
+          </button>
         </div>
       </div>)}
       <div className="rotation-wave-actions">
-        <button type="button" onClick={() => {
+        <button type="button" className="axis-mini" onClick={() => {
           onEdit();
           const found = enemies[0];
           if (found) onChange(waves.map(item => item.id === wave.id ? { ...item, enemies: [...item.enemies, makeEnemy(found, 60, breaks)] } : item));
@@ -278,14 +331,15 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit }: {
       </div>
     </div>)}
     <div className="rotation-wave-actions">
-      <button type="button" onClick={() => onChange([...waves, newWave()])}>+ 添加波次</button>
+      <button type="button" className="axis-mini" onClick={() => onChange([...waves, newWave()])}>+ 添加波次</button>
     </div>
   </div>;
 }
 
-function SkillColumns({ actors, onAdd }: {
+function SkillColumns({ actors, onAdd, iconOf }: {
   actors: (ActorView | undefined)[];
   onAdd: (actor: number, skill: ParsedSkill, component: DamageComponent) => void;
+  iconOf: (skillId: string) => string | null | undefined;
 }) {
   return <div className="team-row rotation-skill-columns" aria-label="三名角色技能段">
     {[0, 1, 2].map(index => {
@@ -293,15 +347,21 @@ function SkillColumns({ actors, onAdd }: {
       return <div key={index} className="member-card rotation-skill-card">
         <div className="member-head"><span className="member-role">{index === 0 ? "主控" : `队友 ${index}`} · 技能段</span><b>{actor?.name ?? "未选择角色"}</b></div>
         {(!actor || actor.parsed.length === 0) && <p className="muted rotation-empty">当前角色没有可添加的技能段。</p>}
-        {actor?.parsed.map(skill => <div key={skill.id} className="rotation-skill-block">
-          <div className="rotation-skill-head"><b>{skill.title}</b><span className="muted">{skill.kind}</span></div>
-          {skill.damage.filter(component => !component.reference && !component.inactiveVariant).map(component => <div key={component.key} className="rotation-skill-row">
-            <span>{component.name}</span>
-            <span className="muted">{component.castOnly ? "仅施放" : `${component.ratio}%${component.hits > 1 ? `×${component.hits}` : ""}`}</span>
-            <span className="rotation-skill-tags">{component.type === "normal" ? "常规" : component.type === "overload" ? "超限" : "真伤"} · {component.element}</span>
-            <button type="button" onClick={() => onAdd(actor.index, skill, component)}>加入轴</button>
-          </div>)}
-        </div>)}
+        {actor?.parsed.map(skill => {
+          const icon = iconOf(skill.id);
+          return <div key={skill.id} className="rotation-skill-block">
+            <div className="rotation-skill-head">
+              {icon && <img className="skill-icon" src={icon} alt="" loading="lazy" />}
+              <b>{skill.title}</b><span className="muted">{skill.kind}</span>
+            </div>
+            {skill.damage.filter(component => !component.reference && !component.inactiveVariant).map(component => <div key={component.key} className="rotation-skill-row">
+              <span>{component.name}</span>
+              <span className="muted">{component.castOnly ? "仅施放" : `${component.ratio}%${component.hits > 1 ? `×${component.hits}` : ""}`}</span>
+              <span className="rotation-skill-tags">{component.type === "normal" ? "常规" : component.type === "overload" ? "超限" : "真伤"} · {component.element}</span>
+              <button type="button" className="axis-mini" onClick={() => onAdd(actor.index, skill, component)}>加入轴</button>
+            </div>)}
+          </div>;
+        })}
       </div>;
     })}
   </div>;
@@ -611,6 +671,16 @@ export default function Rotation() {
   if (!data || !skillsMap || !petMap || !team || !soulData || !ready) return <div className="empty">正在加载排轴模拟数据…</div>;
   const heroName = (id: string) => skillsMap[id]?.name || data.heroes.find(h => h.id === id)?.name || "—";
   const h2prof = (id: string) => { const hero = data.heroes.find(h => h.id === id); return (hero && PROFESSION_NAMES[hero.profession]) || ""; };
+  // 可选技能段来自三名角色与各自奇波：图标必须按全队技能编号查找，不能只看主控。
+  const skillIconOf = (skillId: string) => {
+    for (const member of team) {
+      if (!member.heroId) continue;
+      const heroIcon = skillsMap[member.heroId]?.skills.find(skill => skill.id === skillId)?.icon;
+      if (heroIcon) return heroIcon;
+      if (member.pet && petMap[member.pet]?.skills.some(skill => skill.id === skillId)) return `/data/media/pets/${member.pet}.webp`;
+    }
+    return null;
+  };
   const equipOptions = (slot: number) => data.equipment.filter(eq => eq.slot === slot)
     .sort((a, b) => Number((b.rarityLabel || "").replace(/[^\d]/g, "")) - Number((a.rarityLabel || "").replace(/[^\d]/g, "")) || a.name.localeCompare(b.name, "zh-CN"));
   const memberStat = (index: number) => actorViews.find(actor => actor.index === index)?.stats ?? null;
@@ -670,6 +740,8 @@ export default function Rotation() {
             parsed={allParsed}
             heroSkills={skillsMap[team[0]?.heroId]}
             heroId={team[0]?.heroId}
+            presetScope="rotation"
+            iconOf={skillIconOf}
             onChange={handleAxisChange}
             onGroups={handleGroupsChange}
             timed
@@ -768,7 +840,7 @@ export default function Rotation() {
           </div>
         </Panel>
 
-        <SkillColumns actors={[0, 1, 2].map(index => actorViews.find(actor => actor.index === index))} onAdd={addAction} />
+        <SkillColumns actors={[0, 1, 2].map(index => actorViews.find(actor => actor.index === index))} onAdd={addAction} iconOf={skillIconOf} />
       </section>
     </div>
   </div>;

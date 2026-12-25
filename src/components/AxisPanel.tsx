@@ -5,7 +5,7 @@ import Combobox from './Combobox';
 import Term from './Term';
 import AxisSegmentRow from './AxisSegmentRow';
 import AxisToolbar from './AxisToolbar';
-import { deleteAxisPreset, findAxisPreset, saveAxisPreset, useAxisPresets } from '../stores/axisPresets';
+import { deleteAxisPreset, findAxisPreset, saveAxisPreset, useAxisPresets, type AxisPresetScope } from '../stores/axisPresets';
 import { AxisGroupMenu, AxisPendingMenu, AxisTabMenu } from './AxisMenus';
 import { confirmAction } from '../ui/feedback';
 import { pinLevelKeys, suggestedProduction } from '../combat/axisCompiler';
@@ -38,6 +38,10 @@ interface Props {
   heroSkills?: HeroSkillsMap[string];
   /** 当前主控角色：预设按角色存，换角色时只列本角色的。 */
   heroId?: string;
+  /** 输出轴预设有独立存储；排轴模拟不读取毕业搭配预设。 */
+  presetScope?: AxisPresetScope;
+  /** 排轴模拟含三名角色与奇波：按技能编号解析全队图标，避免只看主控。 */
+  iconOf?: (skillId: string) => string | null | undefined;
   petFacts?: import('../combat/rules/petFacts').PetFacts;
   onPetFacts?: (facts: Props['petFacts']) => void;
   supportFacts?: import('../combat/rules/supportFacts').SupportFacts;
@@ -81,7 +85,7 @@ interface GroupMenuState {
   touch?: boolean;
 }
 
-export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills, heroId, petFacts, onPetFacts, supportFacts, onSupportFacts, favorability, onFavorability, onChange, onGroups, onExport, onImport, ioPanel, actions, timed = false, ownerOf }: Props) {
+export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills, heroId, presetScope = 'builds', iconOf, petFacts, onPetFacts, supportFacts, onSupportFacts, favorability, onFavorability, onChange, onGroups, onExport, onImport, ioPanel, actions, timed = false, ownerOf }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -397,10 +401,10 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
   const options = useMemo(() => parsed.flatMap(skill => skill.damage.filter(component => !component.reference).map(component => ({
     value: component.key,
     label: component.castOnly ? `${skill.title} · ${component.name}` : `${skill.title} · ${component.name} ${component.ratio}%${component.hits > 1 ? ` ×${component.hits}` : ""}`,
-    icon: heroSkills?.skills.find(s => s.id === skill.id)?.icon ?? null,
+    icon: iconOf ? iconOf(skill.id) : heroSkills?.skills.find(s => s.id === skill.id)?.icon ?? null,
     hint: `${typeName(component.type)} · ${component.element}`,
     keywords: `${skill.title} ${component.name} ${component.category} ${component.element}`,
-  }))), [parsed, heroSkills]);
+  }))), [parsed, heroSkills, iconOf]);
 
   const follows = useMemo(() => continuations(parsed, ledger ?? []), [parsed, ledger]);
   const holds = useMemo(() => longPresses(parsed, ledger ?? []), [parsed, ledger]);
@@ -499,11 +503,11 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
     }
   };
   // 输出轴预设：按角色存，保存后出现在工具栏的下拉里。
-  const presets = useAxisPresets(heroId);
+  const presets = useAxisPresets(heroId, presetScope);
 
   const savePreset = (name: string) => {
     if (!heroId) return;
-    saveAxisPreset({ name, heroId, segments: pinLevelKeys(segments, parsed), groups, petFacts, supportFacts, favorability });
+    saveAxisPreset({ name, heroId, segments: pinLevelKeys(segments, parsed), groups, petFacts, supportFacts, favorability }, presetScope);
   };
 
   const deletePreset = async (id: string) => {
@@ -514,11 +518,11 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
       confirmLabel: '删除',
       danger: true,
     })) return;
-    deleteAxisPreset(preset.heroId, id);
+    deleteAxisPreset(preset.heroId, id, presetScope);
   };
 
   const loadPreset = async (id: string) => {
-    const preset = findAxisPreset(id);
+    const preset = findAxisPreset(id, presetScope);
     if (!preset || preset.heroId !== heroId) return;
     const carry = parsed.find(s => s.id === '10101422');
     if (carry && preset.segments.some(s => /^10101422:seg:[123]$/.test(s.componentKey)) && !await confirmAction({
