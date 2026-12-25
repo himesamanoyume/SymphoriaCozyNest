@@ -1,0 +1,416 @@
+import { compileAxisEffects, type EffectProgram } from '../combat/rules/axisEffects';
+import { conditionScope } from '../logic/conditions';
+import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
+import { petDuration } from '../logic/petEffects';
+import type { HeroData, HeroSkillsMap, LoadoutData } from '../logic/loadout';
+import { selectedSkillLevel } from '../logic/loadout';
+import type { StatsResult } from '../logic/stats';
+import type { TeamMods } from '../logic/damage';
+import { parseBuffText, parseSelfBuffText, petTeamBuffs, type PetSkillsMap, type TeamBuff } from '../logic/team';
+import type { HeroSkillSelections, TeamMemberState } from '../combat/contracts';
+import { defaultPetBuild, type PetBuild, type PetBuildData } from '../logic/petBuild';
+import { petOutputPanel } from '../logic/petOutput';
+import { bondBundle, teamBonds } from '../combat/engine/petBond';
+import { favorabilityOf, type Favorability } from '../combat/rules/favorability';
+import { heroDamageElements } from '../logic/team';
+import type {
+  RotationActorBuild, RotationBuffDef, RotationBuffSetup, RotationBuffTrigger, RotationTriggeredBuff,
+} from './types';
+
+const ACTION_WORDS: readonly [RegExp, string][] = [
+  [/星结合击/g, '星结合击'], [/星鸣技/g, '星鸣技'], [/星决技/g, '星决技'], [/星携技/g, '星携技'],
+  [/特殊重击/g, '重击'], [/强化重击/g, '重击'], [/派生重击/g, '重击'], [/强化普攻/g, '普攻'],
+  [/重击/g, '重击'], [/普攻/g, '普攻'],
+];
+const ALLOWED_ACTIONS = new Set(['普攻', '重击', '闪击', '跃击', '星鸣技', '星决技', '星携技', '星结合击']);
+
+function hashText(text: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function actionsInText(text: string): string[] {
+  const out: string[] = [];
+  for (const [pattern, action] of ACTION_WORDS) {
+    if (pattern.test(text) && !out.includes(action)) out.push(action);
+    pattern.lastIndex = 0;
+  }
+  return out.filter(action => ALLOWED_ACTIONS.has(action));
+}
+
+function durationMsFromText(text: string): number | undefined {
+  const match = /持续\s*(\d+(?:\.\d+)?)\s*秒/.exec(text);
+  if (!match) return undefined;
+  const seconds = Number(match[1]);
+  return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : undefined;
+}
+
+function maxStacksFromText(text: string): number | undefined {
+  const match = /(?:至多|最多)?可?叠(?:加)?\s*(\d+)\s*层/.exec(text);
+  if (!match) return undefined;
+  const value = Number(match[1]);
+  return Number.isInteger(value) && value > 0 ? Math.min(20, value) : undefined;
+}
+
+
+
+function hasMods(mods: TeamMods): boolean {
+  return Object.values(mods).some(value => typeof value === 'number' ? value !== 0 : !!value && Object.values(value).some(v => v !== 0));
+}
+
+function enemyModsFromText(text: string): TeamMods {
+  const mods: TeamMods = {};
+  const breakBonus = parseBreakBonus(text, 1);
+  if (breakBonus.damage) mods.breakDamage = breakBonus.damage;
+  if (breakBonus.nonOverload) mods.breakNonOverload = breakBonus.nonOverload;
+  const defense = /降低(?:敌方|目标|敌人)防御力\s*([\d.]+)\s*%/.exec(text)?.[1]
+    ?? /(?:使|令)(?:敌方|目标|敌人)[^。；\n]{0,18}防御力降低\s*([\d.]+)\s*%/.exec(text)?.[1];
+  if (defense && Number(defense) > 0) mods.defenseReduction = Number(defense);
+  if (/(?:敌方|目标|敌人)[^。；\n]{0,12}受到|使被命中的敌方/.test(text)) {
+    const elements: Record<string, number> = {};
+    for (const match of text.matchAll(/([火风地木冰水雷光暗])属性(?:与|和|、)?(?:([火风地木冰水雷光暗])属性)?伤害提高\s*([\d.]+)\s*%/g)) {
+      const value = Number(match[3]);
+      if (!Number.isFinite(value) || value <= 0) continue;
+      for (const element of [match[1], match[2]].filter(Boolean) as string[]) {
+        elements[element] = (elements[element] ?? 0) + value;
+      }
+    }
+    if (Object.keys(elements).length) {
+      mods.vulnerabilityElement = elements;
+    } else {
+      const vulnerability = parseVulnerability(text, 1);
+      if (vulnerability) mods.vulnerability = vulnerability;
+    }
+  }
+  return mods;
+}
+
+function triggerFromText(text: string, fallbackKind?: string): RotationBuffTrigger[] {
+  const head = conditionScope(text) || text;
+  const triggers: RotationBuffTrigger[] = [];
+  const actions = actionsInText(head);
+  if (/命中|攻击敌方|攻击命中|造成伤害/.test(head)) {
+    if (actions.length) for (const action of actions) triggers.push({ on: 'hit', action });
+    else if (fallbackKind) triggers.push({ on: 'hit', action: fallbackKind });
+    else triggers.push({ on: 'hit' });
+    if (/造成(?:一次)?超限伤害|超限伤害时/.test(head)) triggers.push({ on: 'hit', damageType: 'overload' });
+  } else if (/(?:施放|释放|使用|进行|触发|每次)/.test(head)) {
+    if (actions.length) for (const action of actions) triggers.push({ on: 'cast', action });
+    else if (fallbackKind) triggers.push({ on: 'cast', action: fallbackKind });
+    if (/造成(?:一次)?超限伤害/.test(head)) triggers.push({ on: 'hit', damageType: 'overload' });
+  } else if (/造成(?:一次)?超限伤害|造成超限伤害/.test(head)) {
+    triggers.push({ on: 'hit', damageType: 'overload' });
+  }
+  if (/消耗[^。；\n]{0,12}印记/.test(head)) {
+    const elements = [...new Set([...head.matchAll(/([火风地木冰水雷光暗])印记/g)].map(match => match[1]))];
+    triggers.push({ on: 'spend', ...(elements.length === 1 ? { element: elements[0] } : {}) });
+  }
+  if (/进入战斗后|入场时/.test(head)) triggers.push({ on: 'enter' });
+  if (/(?:获得|赋予)[^。；\n]{0,8}印记/.test(head)) {
+    const elements = [...new Set([...head.matchAll(/([火风地木冰水雷光暗])印记/g)].map(match => match[1]))];
+    triggers.push({ on: 'gain', ...(elements.length === 1 ? { element: elements[0] } : {}) });
+  }
+  if (!triggers.length && fallbackKind && ALLOWED_ACTIONS.has(fallbackKind)) {
+    triggers.push({ on: /命中/.test(text) ? 'hit' : 'cast', action: fallbackKind });
+  }
+  const seen = new Set<string>();
+  return triggers.filter(trigger => {
+    const key = `${trigger.on}:${trigger.action ?? ''}:${trigger.skillId ?? ''}:${trigger.element ?? ''}:${trigger.damageType ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function triggerKey(triggers: RotationBuffTrigger[]): string {
+  return triggers.map(trigger => `${trigger.on}:${trigger.action ?? ''}:${trigger.skillId ?? ''}:${trigger.element ?? ''}:${trigger.damageType ?? ''}`).sort().join('|');
+}
+
+function activeKind(kind: string | undefined): string | undefined {
+  if (!kind) return undefined;
+  if (kind === '闪击' || kind === '跃击' || kind === '星鸣技' || kind === '星决技' || kind === '星携技' || kind === '普攻' || kind === '重击' || kind === '星结合击') return kind;
+  return undefined;
+}
+
+interface TextBuffOptions {
+  owner: number;
+  hero: HeroData;
+  member: TeamMemberState;
+  heroSkillsData: HeroSkillsMap[string] | undefined;
+  levels: Readonly<Record<string, number>> | undefined;
+  elements: string[];
+  grade: number;
+}
+
+function extractTextSource(
+  options: TextBuffOptions, sourceId: string, title: string, kind: string | undefined, text: string,
+  statics: RotationBuffDef[], triggers: RotationTriggeredBuff[],
+  sourceFallbackTriggers?: RotationBuffTrigger[],
+): void {
+  if (!text.trim()) return;
+  const sentences = text.split(/[\n。；]/).map(part => part.trim()).filter(Boolean);
+  const isActive = ALLOWED_ACTIONS.has(kind ?? '');
+  const fallbackKind = isActive ? activeKind(kind) : undefined;
+  const ownTriggers = sentences.flatMap(sentence => triggerFromText(sentence, fallbackKind));
+  const unique = new Map(ownTriggers.map(trigger => [triggerKey([trigger]), trigger]));
+  const sourceTriggers = sourceFallbackTriggers ?? (unique.size === 1 ? [...unique.values()] : []);
+  const opts = { elements: options.elements, isPartner: true, isMain: true };
+  for (const sentence of sentences) {
+    if (/^【(?:星鸣技|星决技|星携技|星结合击|重击|普攻|闪击)】/.test(sentence) && sentence.length < 10) continue;
+    const parsedTriggers = triggerFromText(sentence, fallbackKind);
+    const triggersForSentence = parsedTriggers.length ? parsedTriggers : sourceTriggers;
+    const selfParsed = /自身|携带者/.test(sentence) ? parseSelfBuffText(sentence, {}) : undefined;
+    const inheritanceOnly = /切换主控|主控角色时/.test(sentence) && !/全队|友方全体|队伍|全体/.test(sentence);
+    const explicitTeam = !inheritanceOnly && /全队|友方|队伍|全体|主控/.test(sentence);
+    const teamParsed = explicitTeam ? parseBuffText(sentence, opts, {}) : { attributes: {} };
+    const teamMods = explicitTeam ? parseTeamMods(sentence, opts, {}) : {};
+    const enemyMods = enemyModsFromText(sentence);
+    const selfAttrs = selfParsed?.attributes ?? {};
+    const teamAttrs = teamParsed.attributes;
+    const hasSelf = Object.keys(selfAttrs).length > 0 || (selfParsed?.mods && hasMods(selfParsed.mods));
+    const hasTeam = Object.keys(teamAttrs).length > 0 || hasMods(teamMods);
+    const hasEnemy = hasMods(enemyMods);
+    if (!hasSelf && !hasTeam && !hasEnemy) continue;
+    const durationMs = durationMsFromText(sentence);
+    const maxStacks = maxStacksFromText(sentence);
+    const stackMode = maxStacks && maxStacks > 1 ? 'add' as const : 'refresh' as const;
+    const baseId = `${sourceId}:${hashText(sentence)}`;
+    const pushDef = (suffix: string, scope: RotationBuffDef['scope'], attributes: Record<string, number> | undefined, mods: TeamMods | undefined) => {
+      const attrs = attributes && Object.keys(attributes).length ? attributes : undefined;
+      const cleanMods = mods && hasMods(mods) ? mods : undefined;
+      if (!attrs && !cleanMods) return;
+      const def: RotationBuffDef = {
+        id: `${baseId}:${suffix}`, owner: options.owner, name: `${options.hero.name} · ${title}`,
+        detail: sentence, scope, ...(attrs ? { attributes: attrs } : {}), ...(cleanMods ? { mods: cleanMods } : {}),
+        ...(durationMs ? { durationMs } : {}), maxStacks: maxStacks ?? 1, stackMode,
+      };
+      if (/^进入战斗后|入场时/.test(conditionScope(sentence) || sentence)) statics.push(def);
+      else for (const trigger of triggersForSentence) triggers.push({ trigger, buff: def });
+    };
+    const teamScope: RotationBuffDef['scope'] = /主控/.test(sentence) && !/全队|友方全体|队伍|全体/.test(sentence) ? 'leader' : 'party';
+    if (hasTeam) pushDef('team', teamScope, teamAttrs, teamMods);
+    if (hasSelf) pushDef('self', 'self', selfAttrs, selfParsed?.mods);
+    if (hasEnemy) pushDef('enemy', 'enemy', undefined, enemyMods);
+  }
+}
+
+/** 从角色技能与定弦正文提取排轴可用的自身/全队/敌方增益。 */
+export function extractRotationTextBuffs(options: TextBuffOptions): Pick<RotationBuffSetup, 'static' | 'triggers'> {
+  const statics: RotationBuffDef[] = [];
+  const triggers: RotationTriggeredBuff[] = [];
+  const heroData = options.heroSkillsData;
+  if (!heroData) return { static: statics, triggers };
+  const activeDescriptions = new Set(heroData.skills
+    .filter(skill => !/^被动技能/.test(skill.title))
+    .map(skill => selectedSkillLevel(skill, options.levels)?.description ?? ''));
+  for (const skill of heroData.skills) {
+    if (!skill.id) continue;
+    if (options.hero.id === '107001' && skill.id === '10700161') continue;
+    if (/^被动技能/.test(skill.title) && activeDescriptions.has(selectedSkillLevel(skill, options.levels)?.description ?? '')) continue;
+    const rec = selectedSkillLevel(skill, options.levels);
+    if (!rec?.description) continue;
+    const kind = /^被动技能/.test(skill.title) ? undefined : activeKind(skill.kind);
+    extractTextSource(options, `skill:${skill.id}`, skill.title, kind, rec.description, statics, triggers);
+  }
+  if (options.hero.id !== '107001') {
+    for (const grade of options.hero.grades) {
+      if (grade.grade > options.grade || !grade.description) continue;
+      extractTextSource(options, `grade:${options.hero.id}:${grade.grade}`, `定弦 ${grade.grade} · ${grade.name}`, undefined, grade.description, statics, triggers);
+    }
+  }
+  return { static: statics, triggers };
+}
+
+function petBuffDuration(buff: TeamBuff, attribute?: string): number | undefined {
+  const direct = petDuration(buff.id, attribute);
+  if (direct !== undefined) return direct > 0 ? direct * 1000 : undefined;
+  return durationMsFromText(buff.text);
+}
+
+function petScope(buff: TeamBuff, enemy: boolean): RotationBuffDef['scope'] {
+  if (enemy) return 'enemy';
+  return /主控/.test(buff.text) && !/全队|友方全体|全体|队伍/.test(buff.text) ? 'leader' : 'party';
+}
+
+function teamBuffToDefs(owner: number, petName: string, petSkillId: string | undefined, buff: TeamBuff, technique: boolean): { static: RotationBuffDef[]; triggers: RotationTriggeredBuff[] } {
+  const statics: RotationBuffDef[] = [];
+  const triggers: RotationTriggeredBuff[] = [];
+  const baseName = `${petName} · ${buff.title}`;
+  const trigger: RotationBuffTrigger | undefined = technique && petSkillId ? { on: 'hit', skillId: petSkillId } : undefined;
+  const push = (suffix: string, scope: RotationBuffDef['scope'], def: Omit<RotationBuffDef, 'id' | 'owner' | 'name' | 'scope'> & { durationMs?: number }) => {
+    const id = `pet:${owner}:${buff.group}:${suffix}`;
+    const full: RotationBuffDef = { id, owner, name: baseName, scope, ...def };
+    if (trigger) triggers.push({ trigger: { ...trigger }, buff: full });
+    else statics.push(full);
+  };
+  for (const [attribute, value] of Object.entries(buff.attributes)) {
+    if (!value) continue;
+    const durationMs = petBuffDuration(buff, attribute);
+    push(attribute, petScope(buff, false), { attributes: { [attribute]: value }, detail: buff.text, ...(durationMs ? { durationMs } : {}), maxStacks: 1, stackMode: 'strongest', group: `${buff.group}:${attribute}` });
+  }
+  const mods: TeamMods = {};
+  if (buff.vulnerability) {
+    if (buff.vulnerability.all) mods.vulnerability = buff.vulnerability.all;
+    if (Object.values(buff.vulnerability.elements ?? {}).some(Boolean)) {
+      mods.vulnerabilityElement = Object.fromEntries(Object.entries(buff.vulnerability.elements).filter(([, v]) => v));
+    }
+  }
+  if (buff.defenseReduction) mods.defenseReduction = buff.defenseReduction;
+  if (buff.flatDefenseReduction) mods.flatDefenseReduction = buff.flatDefenseReduction;
+  if (buff.overloadElement && Object.keys(buff.overloadElement).length) mods.overloadElement = { ...buff.overloadElement };
+  if (hasMods(mods)) {
+    const durationMs = petBuffDuration(buff);
+    const enemy = !!(buff.vulnerability || buff.defenseReduction || buff.flatDefenseReduction);
+    push('mods', petScope(buff, enemy), { mods, detail: buff.text, ...(durationMs ? { durationMs } : {}), maxStacks: 1, stackMode: 'strongest', group: buff.group });
+  }
+  return { static: statics, triggers };
+}
+
+export function buildRotationPetBuffs(
+  owner: number, member: TeamMemberState, petMap: PetSkillsMap, petBuildData: PetBuildData | null,
+  teamElements: string[], inherited?: Readonly<Record<string, number>>,
+): { static: RotationBuffDef[]; triggers: RotationTriggeredBuff[] } {
+  if (!member.pet || !petBuildData || !petMap[member.pet]) return { static: [], triggers: [] };
+  const pet = petMap[member.pet];
+  const profile = petBuildData.pets[member.pet];
+  if (!profile) return { static: [], triggers: [] };
+  const build = member.petBuild ?? defaultPetBuild(profile);
+  const technique = pet.skills.find(skill => String(skill.category) === '特技');
+  let buffs: TeamBuff[];
+  try {
+    buffs = petTeamBuffs(pet, { elements: teamElements, isPartner: true, isMain: true },
+      { data: petBuildData, profile, build, inherited }, { broken: false });
+  } catch {
+    buffs = [];
+  }
+  const statics: RotationBuffDef[] = [];
+  const triggers: RotationTriggeredBuff[] = [];
+  for (const buff of buffs) {
+    const isTechnique = !!technique && (buff.id === technique.id || buff.title === technique.title);
+    const converted = teamBuffToDefs(owner, pet.name, technique?.id, buff, isTechnique);
+    statics.push(...converted.static);
+    triggers.push(...converted.triggers);
+  }
+  return { static: statics, triggers };
+}
+
+export interface RotationBuffBuildInput {
+  owner: number;
+  hero: HeroData;
+  member: TeamMemberState;
+  heroSkills: HeroSkillsMap;
+  levels: HeroSkillSelections[string] | undefined;
+  grade: number;
+  stats: StatsResult;
+  team: TeamMemberState[];
+  data: LoadoutData;
+  petMap: PetSkillsMap;
+  petBuildData: PetBuildData | null;
+  soulData: Parameters<typeof teamBonds>[0]['soulData'];
+  favorability?: Favorability;
+  bonds: ReturnType<typeof teamBonds>;
+  petInherited?: Readonly<Record<string, number>>;
+}
+
+export function buildRotationActorBuffs(input: RotationBuffBuildInput): RotationBuffSetup {
+  const { owner, hero, member, stats, heroSkills, levels, grade, team, petMap, petBuildData } = input;
+  const heroData = heroSkills[hero.id];
+  const elements = [...new Set(team.flatMap(item => item.heroId ? [...heroDamageElements(heroSkills[item.heroId])] : []))];
+  if (!elements.length) elements.push(...heroDamageElements(heroData));
+  const text = extractRotationTextBuffs({
+    owner, hero, member, heroSkillsData: heroData, levels, elements, grade,
+  });
+  const staticBuffs: RotationBuffDef[] = [...(text.static ?? [])];
+  const triggers: RotationTriggeredBuff[] = [...(text.triggers ?? [])];
+
+  if (member.pet && petMap[member.pet] && petBuildData) {
+    const profile = petBuildData.pets[member.pet];
+    if (profile) {
+      const build = member.petBuild ?? defaultPetBuild(profile);
+      const petInherited = input.petInherited ?? input.bonds[owner]?.pet;
+      const petPanel = safePetPanel(petBuildData, member.pet, build, petInherited);
+      if (petPanel) {
+        const petBuffs = buildRotationPetBuffs(owner, member, petMap, petBuildData, elements, petInherited);
+        staticBuffs.push(...petBuffs.static);
+        triggers.push(...petBuffs.triggers);
+      }
+    }
+  }
+
+  // 同一奇波效果组按较强项保留，避免多只奇波同组效果叠加。
+  const dedupStatic = dedupBuffDefs(staticBuffs);
+  const program = safeProgram(stats);
+  const signature = JSON.stringify([
+    owner, hero.id, member.level, member.grade, member.equipment, member.soul,
+    stats.totals, stats.selfMods, stats.axisSources, program?.bonuses ?? [], program?.triggers?.length ?? 0,
+    dedupStatic.map(def => [def.id, def.attributes, def.mods, def.durationMs]),
+    triggers.map(item => [item.trigger, item.buff.id, item.buff.attributes, item.buff.mods, item.buff.durationMs]),
+  ]);
+  return { stats, ...(program ? { program } : {}), static: dedupStatic, triggers, signature };
+}
+
+function safeProgram(stats: StatsResult): EffectProgram | undefined {
+  try { return compileAxisEffects(stats.axisSources); } catch { return undefined; }
+}
+
+function safePetPanel(data: PetBuildData, id: string, build: PetBuild, inherited?: Readonly<Record<string, number>>) {
+  try { return petOutputPanel(data, id, build, inherited); } catch { return null; }
+}
+
+function dedupBuffDefs(defs: RotationBuffDef[]): RotationBuffDef[] {
+  const chosen = new Map<string, RotationBuffDef>();
+  const weight = (def: RotationBuffDef) => {
+    let total = 0;
+    for (const value of Object.values(def.attributes ?? {})) total += Math.abs(value);
+    if (def.mods) for (const value of Object.values(def.mods)) {
+      if (typeof value === 'number') total += Math.abs(value);
+      else if (value && typeof value === 'object') for (const nested of Object.values(value as Record<string, number>)) total += Math.abs(nested);
+    }
+    return total;
+  };
+  for (const def of defs) {
+    const key = def.group ?? def.id;
+    const previous = chosen.get(key);
+    if (!previous || weight(def) > weight(previous)) chosen.set(key, def);
+  }
+  return [...chosen.values()];
+}
+
+/** 页面构建完整队伍面板：补上装备/灵子/定弦静态属性、好感、奇波牵绊与队友增益。 */
+export function buildRotationTeamBuilds(args: {
+  owner: number; hero: HeroData; member: TeamMemberState; heroSkills: HeroSkillsMap; levels: HeroSkillSelections[string] | undefined;
+  grade: number; stats: StatsResult; team: TeamMemberState[]; data: LoadoutData; petMap: PetSkillsMap;
+  petBuildData: PetBuildData | null; soulData: Parameters<typeof teamBonds>[0]['soulData'];
+  favorability?: Favorability; bonds: ReturnType<typeof teamBonds>; petInherited?: Readonly<Record<string, number>>;
+}): RotationActorBuild['buffs'] {
+  return buildRotationActorBuffs(args);
+}
+
+export interface RotationTeamBondsInput {
+  data: LoadoutData;
+  heroSkills: HeroSkillsMap;
+  petMap: PetSkillsMap;
+  petBuildData: PetBuildData | null;
+  soulData: Parameters<typeof teamBonds>[0]['soulData'];
+  favorability?: Favorability;
+}
+
+export function rotationTeamBonds(input: RotationTeamBondsInput, team: TeamMemberState[]) {
+  return teamBonds({
+    data: input.data, heroSkills: input.heroSkills, petMap: input.petMap,
+    petBuildData: input.petBuildData ?? undefined, soulData: input.soulData,
+    favorability: input.favorability, preparation: {},
+  }, team);
+}
+
+export function rotationBondBundle(bond: NonNullable<ReturnType<typeof rotationTeamBonds>[number]>) {
+  return bondBundle(bond);
+}
+
+export function rotationFavorability(hero: HeroData, favorability?: Favorability) {
+  return favorabilityOf(hero, favorability);
+}

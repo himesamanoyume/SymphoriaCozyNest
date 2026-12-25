@@ -26,6 +26,7 @@ export interface SkillCastOptions {
   description?: string;
   cooldownSeconds?: number | null;
   energyCost?: number | null;
+  heals?: boolean;
 }
 
 export interface RotationCastPlan {
@@ -175,6 +176,8 @@ export function buildCastPlans(
         componentKey: first.componentKey,
         component: first.component,
         skillTitle: skill.title,
+        kind,
+        ...(options.heals ? { heals: true } : {}),
         panel: first.panel,
         heroLevel: first.heroLevel,
         consume: {},

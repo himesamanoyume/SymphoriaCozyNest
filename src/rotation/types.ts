@@ -1,5 +1,7 @@
 import type { DamageComponent } from '../logic/skills';
 import type { DamageResult, TeamMods, TargetProfile } from '../logic/damage';
+import type { StatsResult } from '../logic/stats';
+import type { EffectProgram } from '../combat/rules/axisEffects';
 
 export interface RotationTiming {
   fps: number;
@@ -104,6 +106,52 @@ export interface RotationWave {
   gapMs: number;
 }
 
+export interface RotationBuffDef {
+  id: string;
+  /** 增益来源角色槽位 */
+  owner: number;
+  name: string;
+  detail?: string;
+  /** self 只作用于来源角色；party 作用于全队；leader 只作用于主控；enemy 作用于敌方修正 */
+  scope: 'self' | 'party' | 'leader' | 'enemy';
+  attributes?: Record<string, number>;
+  mods?: TeamMods;
+  /** 未填写表示常驻；填写后从触发时刻起持续 */
+  durationMs?: number;
+  maxStacks?: number;
+  stackMode?: 'add' | 'refresh' | 'strongest';
+  /** 仅对指定动作类型生效（如 普攻/重击） */
+  onlyAction?: string;
+  /** 同组增益冲突时保留较强项（例如相同奇波效果组） */
+  group?: string;
+}
+
+export interface RotationBuffTrigger {
+  on: 'cast' | 'hit' | 'spend' | 'gain' | 'wind' | 'petCast' | 'enter';
+  action?: string;
+  skillId?: string;
+  element?: string;
+  damageType?: 'normal' | 'overload' | 'true';
+}
+
+export interface RotationTriggeredBuff {
+  trigger: RotationBuffTrigger;
+  buff: RotationBuffDef;
+}
+
+export interface RotationBuffSetup {
+  /** 含装备、词条、套装、灵子、定弦静态属性、好感与奇波牵绊的完整基础面板 */
+  stats: StatsResult;
+  /** 由 stats.axisSources 编译的装备/灵子/定弦事件规则 */
+  program?: EffectProgram;
+  /** 开场即生效或常驻的增益 */
+  static?: RotationBuffDef[];
+  /** 由施放、命中、消耗/获得印记等事件触发的增益 */
+  triggers?: RotationTriggeredBuff[];
+  /** 排查与缓存失效用签名 */
+  signature?: string;
+}
+
 export interface RotationActorBuild {
   index: number;
   heroId?: string;
@@ -119,6 +167,8 @@ export interface RotationActorBuild {
   /** 携带奇波的技能力量上限/开场值；没有奇波特技时不填（默认开场满能量）。 */
   petEnergyMax?: number;
   petEnergyInitial?: number;
+  /** 装备、灵子、定弦、奇波与技能提供的增益配置；旧测试不传时退回白板面板。 */
+  buffs?: RotationBuffSetup;
 }
 
 export interface RotationSegment {
@@ -128,6 +178,10 @@ export interface RotationSegment {
   componentKey: string;
   component: DamageComponent;
   skillTitle: string;
+  /** 触发与回复相关增益（如治疗后全队攻击提高）的施放事实。 */
+  heals?: boolean;
+  /** 施放分组种类（普攻/重击/星鸣技等），供增益触发与 onlyAction 判定 */
+  kind?: string;
   /** 由面板所有者决定：英雄用角色面板，奇波用奇波面板 */
   panel: Record<string, number>;
   heroLevel: number;

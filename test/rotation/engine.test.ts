@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { simulateRotation } from '../../src/rotation/engine';
+import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
 import { solveRotation } from '../../src/rotation/solve';
-import type { RotationActorBuild, RotationData, RotationSegment, RotationWave } from '../../src/rotation/types';
+import type { RotationActorBuild, RotationBuffSetup, RotationData, RotationSegment, RotationWave } from '../../src/rotation/types';
 import type { DamageComponent } from '../../src/logic/skills';
+import type { StatsResult } from '../../src/logic/stats';
 
 const component = (key: string, ratio = 100, hits = 1, extra: Partial<DamageComponent> = {}): DamageComponent => ({
   key, name: key, label: key, basis: 'ATK', ratio, hits, element: '风', type: 'normal', category: '普攻',
@@ -49,6 +50,15 @@ const segment = (id: string, overrides: Partial<RotationSegment> = {}): Rotation
   id, actor: 0, componentKey: id, component: component(id), skillTitle: '测试', panel: actors[0].panel,
   heroLevel: 100, consume: {}, produce: {}, delayMs: 0, targets: 1, durationMs: 1000,
   cooldownMs: 0, skillId: 'test', source: 'hero', ...overrides,
+});
+
+const statsOf = (panel: Record<string, number>): StatsResult => ({
+  raw: { ...panel }, bundles: [], totals: { ...panel }, whiteTotals: { ...panel }, effects: [], equipment: [],
+  sets: [], affixLevels: {}, selfMods: {}, axisSources: [], axisActor: { heroId: 'test', grade: 0 },
+});
+
+const buffSetup = (panel: Record<string, number>, overrides: Partial<RotationBuffSetup> = {}): RotationBuffSetup => ({
+  stats: statsOf(panel), static: [], triggers: [], ...overrides,
 });
 
 describe('排轴模拟', () => {
@@ -604,5 +614,119 @@ describe('排轴模拟', () => {
     expect(result.solutions[0].killed).toBe(false);
     expect(result.solutions[0].killTimeMs).toBe(1000);
     expect(result.solutions[0].totalDamage).toBe(100);
+  });
+
+  it('静态装备/牵绊面板增益计入伤害并在详情列出', () => {
+    const baseActor: RotationActorBuild = { ...actors[0] };
+    const buffActor: RotationActorBuild = {
+      ...actors[0],
+      buffs: buffSetup(actors[0].panel, {
+        static: [{ id: 'gear-atk', owner: 0, name: '套装 · 攻击提高', scope: 'self', attributes: { '1001': 5000 } }],
+      }),
+    };
+    const wave = [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 100000)] }];
+    const plain = simulateRotation({ segments: [segment('a', { component: component('a', 100), durationMs: 1000 })], actors: [baseActor], effects: [], data, waves: wave });
+    const buffed = simulateRotation({ segments: [segment('a', { component: component('a', 100), durationMs: 1000 })], actors: [buffActor], effects: [], data, waves: wave });
+    expect(buffed.rows[0].damage).toBeGreaterThan(plain.rows[0].damage);
+    expect(buffed.rows[0].damage / plain.rows[0].damage).toBeCloseTo(1.5, 2);
+    expect(buffed.rows[0].buffs.map(item => item.name)).toContain('套装 · 攻击提高');
+  });
+
+  it('队友命中后触发的全队增益作用于后续命中，并按持续时间过期', () => {
+    const panel = actors[0].panel;
+    const caster: RotationActorBuild = {
+      ...actors[0],
+      buffs: buffSetup(panel, {
+        triggers: [{
+          trigger: { on: 'hit', action: '普攻', skillId: 's1' },
+          buff: { id: 'team-atk', owner: 0, name: '队友 · 全队攻击提高', scope: 'party', attributes: { '1001': 5000 }, durationMs: 4000, maxStacks: 1, stackMode: 'refresh' },
+        }],
+      }),
+    };
+    const ally: RotationActorBuild = { ...actors[0], index: 1, name: '队友', buffs: buffSetup(panel) };
+    const result = simulateRotation({
+      segments: [
+        segment('a', { actor: 0, skillId: 's1', kind: '普攻', component: component('a', 100), durationMs: 500 }),
+        segment('b', { id: 'b', actor: 1, skillId: 's2', kind: '普攻', panel, component: component('b', 100), durationMs: 500 }),
+        segment('c', { id: 'c', actor: 1, skillId: 's3', kind: '普攻', panel, component: component('c', 100), durationMs: 500, delayMs: 4000 }),
+      ],
+      actors: [caster, ally], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1_000_000)] }],
+    });
+    expect(result.rows).toHaveLength(3);
+    expect(result.rows[0].damage).toBeGreaterThan(0);
+    expect(result.rows[1].damage / result.rows[0].damage).toBeCloseTo(1.5, 2);
+    expect(result.rows[1].buffs.map(item => item.name)).toContain('队友 · 全队攻击提高');
+    expect(result.rows[1].buffs.find(item => item.name === '队友 · 全队攻击提高')?.remainingMs).toBe(3250);
+    expect(result.rows[2].damage).toBe(result.rows[0].damage);
+    expect(result.rows[2].buffs).toHaveLength(0);
+  });
+
+  it('敌方减益/易伤作用于全队后续命中，装备套装事件程序随状态生效并可克隆', () => {
+    const panel = actors[0].panel;
+    const squad: RotationActorBuild = {
+      ...actors[0],
+      buffs: buffSetup(panel, {
+        program: {
+          triggers: [{
+            id: 'set:cast', on: { kind: 'cast', actor: 'main', action: '星鸣技' },
+            actions: [{ grant: { id: 'set:status', max: 1, mode: 'refresh', seconds: 10 }, amount: 1 }],
+          }],
+          bonuses: [
+            { source: { id: '19998299', label: '测试套装', level: 4, text: '全队攻击提高' }, status: 'set:status', attributes: { '1001': 5000 }, recipient: 'party' },
+            { source: { id: '19998298', label: '测试易伤', level: 4, text: '敌方易伤' }, status: 'set:status', vulnerability: 20, recipient: 'party' },
+          ],
+        },
+      }),
+    };
+    const ally: RotationActorBuild = { ...actors[0], index: 1, name: '队友', buffs: buffSetup(panel) };
+    const input = {
+      segments: [
+        segment('a', { actor: 0, skillId: 'echo', kind: '星鸣技', component: component('a', 100), durationMs: 1000 }),
+        segment('b', { id: 'b', actor: 1, skillId: 'hit', kind: '普攻', panel, component: component('b', 100), durationMs: 1000 }),
+      ],
+      actors: [squad, ally], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1_000_000)] }],
+    };
+    const runner = createRotationRunner(input);
+    expect(runner.step(input.segments[0]).ok).toBe(true);
+    const clone = runner.clone();
+    expect(clone.step(input.segments[1]).ok).toBe(true);
+    expect(runner.step(input.segments[1]).ok).toBe(true);
+    expect(clone.totalDamage).toBe(runner.totalDamage);
+    const result = simulateRotation(input);
+    const plain = simulateRotation({ ...input, actors: [{ ...actors[0], index: 0 }, ally] });
+    expect(result.rows[0].damage).toBeGreaterThan(plain.rows[0].damage);
+    expect(result.rows[1].damage).toBe(result.rows[0].damage);
+    expect(result.rows[1].buffs.some(item => item.name.includes('测试套装') && item.description?.includes('全队攻击提高'))).toBe(true);
+    expect(result.rows[1].buffs.some(item => item.name.includes('测试易伤'))).toBe(true);
+  });
+
+  it('自动搜索克隆事件状态后仍保留施放触发的装备增益', async () => {
+    const panel = actors[0].panel;
+    const actor: RotationActorBuild = {
+      ...actors[0],
+      buffs: buffSetup(panel, {
+        program: {
+          triggers: [{ id: 't', on: { kind: 'cast', actor: 'main', action: '星鸣技' }, actions: [{ grant: { id: 's', max: 1, mode: 'refresh', seconds: 20 }, amount: 1 }] }],
+          bonuses: [{ source: { id: 'test-set', label: '测试套装', level: 4, text: '' }, status: 's', attributes: { '1001': 5000 } }],
+        },
+      }),
+    };
+    const result = await solveRotation({
+      segments: [], auto: true,
+      actions: [
+        segment('a', { skillId: 'echo', kind: '星鸣技', component: component('a', 10), durationMs: 100, cooldownMs: 5000 }),
+        segment('b', { skillId: 'hit', kind: '普攻', component: component('b', 100), durationMs: 1000 }),
+      ],
+      actors: [actor], effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1400)] }],
+      beamWidth: 4, maxResults: 4,
+    });
+    const first = result.solutions[0];
+    expect(first.order[0]).toBe('a');
+    expect(first.killed).toBe(true);
+    expect(first.totalDamage).toBe(1400);
+    expect(first.killTimeMs).toBe(1100);
   });
 });

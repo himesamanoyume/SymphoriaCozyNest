@@ -63,6 +63,16 @@ export interface StateChange {
 }
 interface Instance { amount: number; end?: number }
 interface LimitState { count: number; keys: Set<string>; last?: number }
+interface BattleSaved {
+  states: [string, Instance[]][];
+  limits: [string, LimitState][];
+  history: Event[];
+  uncertain: string[];
+  lastTime: number | undefined;
+  revision: number;
+  clocked: boolean;
+}
+export type BattleHandle = ReturnType<typeof createBattle>;
 const matches = (event: Event, query: Query) =>
   (query.kind === undefined || event.kind === query.kind) &&
   (query.actor === undefined || event.actor === query.actor) &&
@@ -73,17 +83,21 @@ const matches = (event: Event, query: Query) =>
   (query.damageType === undefined || event.damageType === query.damageType);
 
 /** 每次模拟单独实例化。规则和事件可序列化；没有时间戳只保证先后，不捏造秒数。 */
-export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) => void, observe?: (change: StateChange) => void) {
-  const states = new Map<string, Instance[]>();
-  const limits = new Map<string, LimitState>();
-  const history: Event[] = [];
-  const uncertain = new Set<string>();
+export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) => void, observe?: (change: StateChange) => void, restore?: BattleSaved) {
+  let states = new Map<string, Instance[]>(restore?.states.map(([id, list]) => [id, list.map(item => ({ ...item }))]));
+  let limits = new Map<string, LimitState>(restore?.limits.map(([id, state]) => [id, { ...state, keys: new Set(state.keys) }]));
+  const history: Event[] = restore ? [...restore.history] : [];
+  const uncertain = new Set<string>(restore?.uncertain ?? []);
   const byKind = new Map<Event['kind'], Trigger[]>();
-  let lastTime: number | undefined;
-  let revision = 0;
+  let lastTime: number | undefined = restore?.lastTime;
+  let revision = restore?.revision ?? 0;
+  let clocked = restore?.clocked ?? false;
+  if (restore) {
+    for (const rule of rules) if (!limits.has(rule.id)) limits.set(rule.id, { count: 0, keys: new Set() });
+  }
   for (const rule of rules) {
-    if (limits.has(rule.id)) throw Error(`重复规则 ${rule.id}`);
-    limits.set(rule.id, { count: 0, keys: new Set() });
+    if (!restore && limits.has(rule.id)) throw Error(`重复规则 ${rule.id}`);
+    if (!restore) limits.set(rule.id, { count: 0, keys: new Set() });
     if (!rule.on.kind) throw Error(`缺少触发事件 ${rule.id}`);
     const list = byKind.get(rule.on.kind) ?? [];
     list.push(rule);
@@ -165,7 +179,6 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
     }
   }
   // 仅主动接入轴时钟时继承当前时刻。单条独立事件携带时间，不证明下一条也在该时刻。
-  let clocked = false;
   function dispatch(input: Event) {
     const queue = [clocked && input.time === undefined ? { ...input, time: lastTime } : input];
     for (let i = 0; i < queue.length; i++) {
@@ -241,5 +254,19 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
     }
     return queue;
   }
-  return { advance(time: number) { advance(time); clocked = true; }, dispatch, stacks, test, uncertain, get revision() { return revision; } };
+  const save = (): BattleSaved => ({
+    states: [...states].map(([id, list]) => [id, list.map(item => ({ ...item }))]),
+    limits: [...limits].map(([id, state]) => [id, { ...state, keys: new Set(state.keys) }]),
+    history: [...history],
+    uncertain: [...uncertain],
+    lastTime,
+    revision,
+    clocked,
+  });
+  return {
+    advance(time: number) { advance(time); clocked = true; },
+    dispatch, stacks, test, uncertain,
+    get revision() { return revision; },
+    clone: () => createBattle(rules, trace, observe, save()),
+  };
 }

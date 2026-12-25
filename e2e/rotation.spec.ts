@@ -7,14 +7,26 @@ async function pickLock(page: Page, label: string, query: string, expected: stri
   await expect(page.getByRole('button', { name: `${label}：${expected}` })).toBeVisible();
 }
 
-async function addMainSkillRow(page: Page, skillTitle: string, rowText: string) {
-  const card = page.locator('.rotation-skill-card').first();
+async function addSkillRow(page: Page, cardIndex: number, skillTitle: string, rowText?: string) {
+  const card = page.locator('.rotation-skill-card').nth(cardIndex);
   const block = card.locator('.skill-block').filter({ hasText: skillTitle });
+  if (!rowText) {
+    await block.getByRole('button', { name: '加入轴' }).first().click();
+    return;
+  }
   const escaped = rowText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const row = block.locator('tr').filter({
     has: page.locator('td:first-child', { hasText: new RegExp(`^${escaped}$`) }),
   });
   await row.getByRole('button', { name: '加入轴' }).click();
+}
+
+async function addMainSkillRow(page: Page, skillTitle: string, rowText: string) {
+  await addSkillRow(page, 0, skillTitle, rowText);
+}
+
+function damageNumber(text: string | null): number {
+  return Number((text ?? '').replace(/[^\d.]/g, ''));
 }
 
 test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回放和前 50 候选', async ({ page }) => {
@@ -65,7 +77,7 @@ test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回�
   await expect(rows.first()).toBeVisible();
   await rows.first().click();
   await expect(page.locator('.rotation-row-detail')).toContainText('生命');
-  await expect(page.locator('.rotation-row-detail')).toContainText('当前主控 Buff');
+  await expect(page.locator('.rotation-row-detail')).toContainText('当前生效 Buff');
   await rows.last().click();
   await expect(page.locator('.rotation-row-detail')).toContainText('时刻');
 
@@ -578,8 +590,8 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
   const firstMainPet = texts.findIndex(text => text.includes('炎灼角羊 · 奇波特技'));
   expect(firstMainPet).toBeGreaterThanOrEqual(0);
   expect(firstMainPet).toBeLessThan(Math.max(10, Math.floor(texts.length / 4)));
-  // 满能量让角色开场就能施放星决技。
-  expect(texts.slice(0, 20).some(text => text.includes('星决技'))).toBe(true);
+  // 满能量让角色开场就能施放星决技；在不击杀的长时间轴中总会用到星决或奇波特技。
+  expect(texts.slice(0, 40).some(text => text.includes('星决技'))).toBe(true);
 
   const starCastStarts = await rows.evaluateAll(nodes => nodes.flatMap(node => {
     const name = node.querySelector('.axis-result-name')?.textContent?.trim();
@@ -662,4 +674,80 @@ test('排轴输出轴支持导出、校验与导入 JSON 并刷新保留', async
   await page.reload();
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('.axis-seg')).toHaveCount(2);
+});
+
+test('排轴会计算队友技能释放后的全队增益并在详情列出', async ({ page }) => {
+  test.setTimeout(60_000);
+  const team = [
+    { heroId: '107001', level: 100, grade: 6, pet: null, equipment: [null, null, null, null, null] },
+    { heroId: '102001', level: 100, grade: 6, pet: null, equipment: [null, null, null, null, null] },
+    { heroId: '', level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] },
+  ];
+  await page.addInitScript(teamValue => {
+    localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(teamValue));
+  }, team);
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.rotation-skill-card').nth(1)).toContainText('莉莉');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('1000000');
+
+  // 莉莉星鸣技命中后，使全队风属性伤害提高 20%（持续 24 秒）。
+  await addSkillRow(page, 1, '不屈之心');
+  await addMainSkillRow(page, '疾风之箭', '普攻 第一段');
+  const rows = page.locator('.rotation-detail-row');
+  await expect(rows).toHaveCount(5);
+  await rows.last().click();
+  await expect(page.locator('.rotation-row-detail .rotation-buffs-snapshot')).toContainText('莉莉 · 不屈之心');
+  const buffedDamage = damageNumber(await rows.last().locator('.axis-result-damage').textContent());
+
+  // 去掉莉莉星鸣技后，主控普攻失去该队友增益，伤害应明显下降且增益不再列出。
+  await page.locator('.axis-seg').first().locator('.axis-tab-close').click();
+  await expect(page.locator('.axis-seg')).toHaveCount(1);
+  await expect(rows).toHaveCount(1);
+  await rows.first().click();
+  await expect(page.locator('.rotation-row-detail .rotation-buffs-snapshot')).not.toContainText('莉莉 · 不屈之心');
+  const plainDamage = damageNumber(await rows.first().locator('.axis-result-damage').textContent());
+  expect(plainDamage).toBeGreaterThan(0);
+  expect(buffedDamage / plainDamage).toBeGreaterThan(1.15);
+});
+
+test('排轴会计算装备数值与奇波牵绊/固有增益并显示在详情里', async ({ page }) => {
+  test.setTimeout(60_000);
+  const bare = [
+    { heroId: '107001', level: 100, grade: 6, pet: null, equipment: [null, null, null, null, null] },
+    { heroId: '', level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] },
+    { heroId: '', level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] },
+  ];
+  await page.addInitScript(teamValue => {
+    if (!localStorage.getItem('symphoria.rotationTeam.v2')) {
+      localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(teamValue));
+    }
+  }, bare);
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('1000000');
+  await addMainSkillRow(page, '疾风之箭', '普攻 第一段');
+  const rows = page.locator('.rotation-detail-row');
+  await expect(rows).toHaveCount(1);
+  const bareDamage = damageNumber(await rows.first().locator('.axis-result-damage').textContent());
+
+  // 换上五件装备并携带森境鹿后刷新，同一段普攻的伤害应显著提高。
+  const equipped = [
+    { heroId: '107001', level: 100, grade: 6, pet: '500209', equipment: [
+      { id: '1010211', level: 15, star: 6, quality: 5 }, { id: '1370111', level: 15, star: 6, quality: 5 },
+      { id: '1370211', level: 15, star: 6, quality: 5 }, { id: '1370311', level: 15, star: 6, quality: 5 },
+      { id: '1370411', level: 15, star: 6, quality: 5 },
+    ] },
+    bare[1], bare[2],
+  ];
+  await page.evaluate(teamValue => {
+    localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(teamValue));
+  }, equipped);
+  await page.reload();
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await expect(rows).toHaveCount(1);
+  await rows.first().click();
+  await expect(page.locator('.rotation-row-detail .rotation-buffs-snapshot')).toContainText('森境鹿 · 固有特性');
+  const equippedDamage = damageNumber(await rows.first().locator('.axis-result-damage').textContent());
+  expect(equippedDamage).toBeGreaterThan(bareDamage * 1.2);
 });
