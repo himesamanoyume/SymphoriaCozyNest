@@ -33,6 +33,7 @@ import { Panel } from "../ui/Panel";
 import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
 import { readRotationAxisShare, saveRotationAxisShare } from "../stores/rotationAxis";
 import { rotationSolveStore } from "../stores/solveResults";
+import { rotationTargetStore } from "../stores/targetConfig";
 import { type AxisGroup, type AxisLedgerRow, type AxisSegmentState } from "../logic/axis";
 import type { AxisShareEntry } from "../logic/axisShare";
 import { importTeamToNotes } from "../logic/teamNotes";
@@ -626,19 +627,23 @@ export default function Rotation() {
       setLockedTeammates([initialTeam[1]?.heroId || null, initialTeam[2]?.heroId || null]);
       setLockedPets([initialTeam[0]?.pet ?? null, initialTeam[1]?.pet ?? null, initialTeam[2]?.pet ?? null]);
       const savedSolve = rotationSolveStore.get();
+      const savedTarget = rotationTargetStore.get();
+      const targetFromSave = !!savedTarget && savedTarget.waves.length > 0;
+      const targetWaves = targetFromSave ? savedTarget.waves : savedSolve?.waves ?? [];
+      if (targetWaves.length > 0) {
+        setWaves(hydrateEnemyPhases(targetWaves, rotation.enemyPhases));
+        setEffects(targetFromSave ? savedTarget.effects : savedSolve?.effects ?? []);
+      } else {
+        const def = enemyList.find(e => e.name === "迅狼") ?? enemyList[0];
+        if (def) setWaves([{ id: newId("wave"), name: "波次 1", enemies: [makeEnemy(def, 60, breaks, rotation.enemyPhases)], gapMs: 1000 }]);
+      }
       if (savedSolve && savedSolve.waves.length > 0) {
-        setWaves(hydrateEnemyPhases(savedSolve.waves, rotation.enemyPhases));
-        setEffects(savedSolve.effects);
         setSkillSelections(savedSolve.skillSelections);
         setSolutions(savedSolve.solutions);
         setAppliedRank(savedSolve.appliedRank);
         restoreSolveRef.current = { key: savedSolve.key };
-      } else {
-        if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
-          setSkillSelections({ [restored]: savedAxis.skillLevels });
-        }
-        const def = enemyList.find(e => e.name === "迅狼") ?? enemyList[0];
-        if (def) setWaves([{ id: newId("wave"), name: "波次 1", enemies: [makeEnemy(def, 60, breaks, rotation.enemyPhases)], gapMs: 1000 }]);
+      } else if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
+        setSkillSelections({ [restored]: savedAxis.skillLevels });
       }
       setReady(true);
     }).catch(error => setErr(String(error)));
@@ -683,6 +688,10 @@ export default function Rotation() {
     if (!ready || !team || !mainHeroId) return;
     saveTeamConfig('rotation', team);
   }, [ready, team, mainHeroId]);
+  useEffect(() => {
+    if (!ready) return;
+    rotationTargetStore.set({ waves, effects });
+  }, [ready, waves, effects]);
 
   useEffect(() => {
     if (!ready || !mainHeroId) return;

@@ -73,6 +73,7 @@ import AxisShareSummary from "../components/AxisShareSummary";
 import { parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import { readAxisShare, saveAxisShare } from "../stores/axis";
 import { buildSolveStore } from "../stores/solveResults";
+import { buildTargetStore } from "../stores/targetConfig";
 import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
 import { Panel } from "../ui/Panel";
 import { attrIcon, MARK_ICON } from "../logic/icons";
@@ -235,6 +236,20 @@ export default function Builds() {
           savedSolve.team.every(member => !member.heroId || l.heroes.some(h => h.id === member.heroId));
         const ownTeam = loadTeamConfig('builds');
         const canRestoreOwn = !!ownTeam && ownTeam.every(member => !member.heroId || l.heroes.some(h => h.id === member.heroId));
+        const savedTarget = buildTargetStore.get();
+        const validTarget = savedTarget && (savedTarget.enemyId === "" || e.some(x => x.id === savedTarget.enemyId))
+          ? savedTarget : null;
+        const fallbackTarget = savedSolve && canRestore ? savedSolve : null;
+        setEnemyId(validTarget?.enemyId ?? (fallbackTarget && e.some(x => x.id === fallbackTarget.enemyId)
+          ? fallbackTarget.enemyId : (def?.id ?? "")));
+        setEnemyLevel(validTarget?.enemyLevel ?? fallbackTarget?.enemyLevel ?? 60);
+        if (validTarget) {
+          setTarget(validTarget.target);
+          setBattleStates(validTarget.battleStates);
+        } else if (fallbackTarget) {
+          setTarget(fallbackTarget.target);
+          setBattleStates(fallbackTarget.battleStates);
+        }
         if (savedSolve && canRestore) {
           setTeam(savedSolve.team);
           setSkillSelections(savedSolve.skillSelections);
@@ -243,10 +258,6 @@ export default function Builds() {
             ?? [savedSolve.team[1]?.heroId || null, savedSolve.team[2]?.heroId || null]);
           setLockedPets(savedSolve.lockedPets
             ?? [savedSolve.team[0]?.pet ?? null, savedSolve.team[1]?.pet ?? null, savedSolve.team[2]?.pet ?? null]);
-          setEnemyId(e.some(x => x.id === savedSolve.enemyId) ? savedSolve.enemyId : (def?.id ?? ""));
-          setEnemyLevel(savedSolve.enemyLevel);
-          setTarget(savedSolve.target);
-          setBattleStates(savedSolve.battleStates);
           setSolutions(savedSolve.solutions);
           setSolutionRank(savedSolve.solutionRank);
           setSolveBackend(savedSolve.summary.computeBackend ?? null);
@@ -267,13 +278,11 @@ export default function Builds() {
           if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
             setSkillSelections({ [restored]: savedAxis.skillLevels });
           }
-          if (def) setEnemyId(def.id);
         } else {
           setTeam([newMember(restored), newMember(""), newMember("")]);
           if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
             setSkillSelections({ [restored]: savedAxis.skillLevels });
           }
-          if (def) setEnemyId(def.id);
         }
         if (savedAxis && restored !== savedAxis.heroId) {
           setAxis([]);
@@ -286,6 +295,11 @@ export default function Builds() {
       })
       .catch((e) => setErr(String(e)));
   }, [savedAxis]);
+
+  useEffect(() => {
+    if (!axisReady) return;
+    buildTargetStore.set({ enemyId, enemyLevel, target, battleStates });
+  }, [axisReady, enemyId, enemyLevel, target, battleStates]);
 
   const savedHeroId = team?.[active]?.heroId ?? "";
   useEffect(() => {
