@@ -202,6 +202,12 @@ test('排轴模拟无需先加伤害段即可自动搜索最短轴、填充锁�
   await expect(pets.nth(1)).toContainText('炎晶甲');
   await pickLock(page, '队友2奇波锁定', '焰灵偶', '焰灵偶');
   await expect(pets.nth(2)).toContainText('焰灵偶');
+  // 选择角色/锁定队友不会自动补装备、灵子；主控和队友卡片保持空槽。
+  for (const card of [teamCards.nth(0), teamCards.nth(1), teamCards.nth(2)]) {
+    await expect(card.locator('.eq-line .cbx-display')).toHaveCount(5);
+    expect((await card.locator('.eq-line .cbx-display').allTextContents()).every(text => text.includes('未装备'))).toBe(true);
+    await expect(card.locator('.soul-row .cbx-display').first()).toContainText('未携带');
+  }
   await expect(page.locator('.axis-seg')).toHaveCount(0);
   await page.locator('.rotation-enemy-fields input').nth(1).fill('1000');
 
@@ -260,23 +266,52 @@ test('排轴目标敌人的狂暴阶段来自解包血条权重，选择框与�
   await expect(plan).toContainText('剩余总生命 66.7%');
 });
 
-test('排轴模拟右侧角色与奇波卡改动会同步配队锁定', async ({ page }) => {
+test('排轴模拟配队锁定与右侧角色奇波卡双向联动，包含清空与不锁定', async ({ page }) => {
   await page.goto('/rotation');
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
   const teamCards = page.locator('.build-right > .team-row:not(.pet-cards-row) > .member-card');
   const ally2 = teamCards.nth(2);
-  await ally2.locator('.member-hero .cbx-display').click();
+  const ally2Display = ally2.locator('.member-hero .cbx-display');
+
+  // 右 → 左：右侧选队友、左侧锁定跟着变；恢复未选择，锁定回到不锁定。
+  await ally2Display.click();
   await ally2.locator('.member-hero .cbx-input').fill('芃芃');
   await page.locator('.cbx-panel .cbx-option').filter({ hasText: '芃芃' }).first().click();
   await expect(page.getByRole('button', { name: '锁定队友2：芃芃' })).toBeVisible();
+  await ally2Display.click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '未选择' }).first().click();
+  await expect(page.getByRole('button', { name: '锁定队友2：不锁定' })).toBeVisible();
+  await expect(ally2Display).toContainText('未选择');
+
+  // 左 → 右：左侧选队友时卡片切换；选择不锁定后卡片清空。
+  await pickLock(page, '锁定队友2', '米砂', '米砂');
+  await expect(ally2).toContainText('米砂');
+  await page.getByRole('button', { name: /^锁定队友2：/ }).click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '不锁定' }).first().click();
+  await expect(page.getByRole('button', { name: '锁定队友2：不锁定' })).toBeVisible();
+  await expect(ally2Display).toContainText('未选择');
+  await expect(ally2).not.toContainText('米砂');
 
   const pets = page.locator('.pet-cards-row .pet-build-card');
   const mainPet = pets.nth(0);
-  await mainPet.locator(':scope > .cbx .cbx-display').click();
+  const mainPetDisplay = mainPet.locator(':scope > .cbx .cbx-display');
+  await mainPetDisplay.click();
   await mainPet.locator(':scope > .cbx .cbx-input').fill('炎晶甲');
   await page.locator('.cbx-panel .cbx-option').filter({ hasText: '炎晶甲' }).first().click();
   await expect(mainPet).toContainText('炎晶甲');
   await expect(page.getByRole('button', { name: '主控奇波锁定：炎晶甲' })).toBeVisible();
+  await mainPetDisplay.click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '未携带' }).first().click();
+  await expect(page.getByRole('button', { name: '主控奇波锁定：不锁定' })).toBeVisible();
+  await expect(mainPetDisplay).toContainText('未携带');
+
+  await pickLock(page, '主控奇波锁定', '炎灼角羊', '炎灼角羊');
+  await expect(mainPet).toContainText('炎灼角羊');
+  await page.getByRole('button', { name: /^主控奇波锁定：/ }).click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '不锁定' }).first().click();
+  await expect(page.getByRole('button', { name: '主控奇波锁定：不锁定' })).toBeVisible();
+  await expect(mainPetDisplay).toContainText('未携带');
+  await expect(mainPet).not.toContainText('炎灼角羊');
 });
 
 test('排轴模拟的求解结果在刷新和切页后保留，清空配装后清除', async ({ page }) => {

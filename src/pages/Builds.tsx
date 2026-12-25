@@ -61,7 +61,7 @@ import { showHint } from "../ui/Hint";
 import { teamReplay } from '../combat/replayTeam';
 import { memberEffects } from '../combat/engine/memberEffects';
 import DamageSteps from "../components/DamageSteps";
-import { loadPetBuildData, defaultPetBuild, type PetBuildData } from "../logic/petBuild";
+import { loadPetBuildData, type PetBuildData } from "../logic/petBuild";
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { loadHeroSegments, type HeroSegmentBundle } from '../logic/heroSegments';
 import { recommendPetBuild } from "../logic/petRecommend";
@@ -172,28 +172,29 @@ export default function Builds() {
   }, [team, active]);
   useEffect(() => {
     if (!data) return;
-    // 配队锁定与右侧角色/奇波卡联动：选择锁定后对应卡片直接切换，并补齐奇波默认培养。
+    // 配队锁定与右侧角色/奇波卡双向同步：选角色/奇波即填入卡片，选「不锁定」即清空对应卡片。
     setTeam(current => {
       if (!current) return current;
       let changed = false;
       const next = current.map((member, index) => {
         let picked = member;
-        const lockedHero = index === 0 ? null : lockedTeammates[index - 1];
-        if (lockedHero && picked.heroId !== lockedHero) {
-          picked = { ...newMember(lockedHero), pet: picked.pet, ...(picked.petBuild ? { petBuild: picked.petBuild } : {}) };
-          changed = true;
+        if (index > 0) {
+          const lockedHero = lockedTeammates[index - 1] ?? "";
+          if (picked.heroId !== lockedHero) {
+            picked = { ...newMember(lockedHero), pet: picked.pet, ...(picked.petBuild ? { petBuild: picked.petBuild } : {}) };
+            changed = true;
+          }
         }
-        const lockedPet = lockedPets[index];
-        if (lockedPet && picked.pet !== lockedPet) {
-          const profile = petBuildData?.pets[lockedPet];
-          picked = { ...picked, pet: lockedPet, petBuild: profile ? defaultPetBuild(profile) : undefined };
+        const lockedPet = lockedPets[index] ?? null;
+        if (picked.pet !== lockedPet) {
+          picked = { ...picked, pet: lockedPet, petBuild: undefined };
           changed = true;
         }
         return picked;
       });
       return changed ? next : current;
     });
-  }, [data, petBuildData, lockedTeammates, lockedPets]);
+  }, [data, lockedTeammates, lockedPets]);
   const [solving, setSolving] = useState(false);
   /** 当前显示的候选排名，0 表示手动改过。 */
   const [solutions, setSolutions] = useState<TeamSolveSolution[]>([]);
@@ -230,8 +231,9 @@ export default function Builds() {
         if (savedSolve && canRestore) {
           setTeam(savedSolve.team);
           setSkillSelections(savedSolve.skillSelections);
-          setLockedTeammates(savedSolve.lockedTeammates ?? [null, null]);
-          setLockedPets(savedSolve.lockedPets ?? [null, null, null]);
+          // 锁定与角色/奇波卡双向对应：以恢复出的队伍槽位为准。
+          setLockedTeammates([savedSolve.team[1]?.heroId || null, savedSolve.team[2]?.heroId || null]);
+          setLockedPets([savedSolve.team[0]?.pet ?? null, savedSolve.team[1]?.pet ?? null, savedSolve.team[2]?.pet ?? null]);
           setEnemyId(e.some(x => x.id === savedSolve.enemyId) ? savedSolve.enemyId : (def?.id ?? ""));
           setEnemyLevel(savedSolve.enemyLevel);
           setTarget(savedSolve.target);

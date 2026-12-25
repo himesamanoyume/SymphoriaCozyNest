@@ -49,19 +49,49 @@ test('锁定两名队友与三个奇波后，所有求解候选都遵守锁定�
   await expect(page.locator('.solution-row')).toContainText('搜索最优解');
 });
 
-test('配队锁定与右侧卡片双向联动，主控候选不与锁定队友重复', async ({ page }) => {
+test('配队锁定与右侧卡片双向联动，包含清空与不锁定', async ({ page }) => {
   await page.addInitScript(value => localStorage.setItem('symphoria.axis.v1', JSON.stringify(value)), share);
   await page.goto('/builds');
   await expect(page.locator('.team-locks')).toBeVisible({ timeout: 20_000 });
   const teamCards = page.locator('.build-right > .team-row:not(.pet-cards-row) > .member-card');
+  const pets = page.locator('.pet-cards-row .pet-build-card');
   await pickLock(page, '锁定队友1', '米砂', '米砂');
   await expect(teamCards.nth(1)).toContainText('米砂');
 
   const ally2 = teamCards.nth(2);
-  await ally2.locator('.member-hero .cbx-display').click();
+  const ally2Display = ally2.locator('.member-hero .cbx-display');
+  await ally2Display.click();
   await ally2.locator('.member-hero .cbx-input').fill('芃芃');
   await page.locator('.cbx-panel .cbx-option').filter({ hasText: '芃芃' }).first().click();
   await expect(page.getByRole('button', { name: '锁定队友2：芃芃' })).toBeVisible();
+  await ally2Display.click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '未选择' }).first().click();
+  await expect(page.getByRole('button', { name: '锁定队友2：不锁定' })).toBeVisible();
+  await expect(ally2Display).toContainText('未选择');
+
+  await pickLock(page, '锁定队友2', '莉莉', '莉莉');
+  await expect(ally2).toContainText('莉莉');
+  await page.getByRole('button', { name: /^锁定队友2：/ }).click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '不锁定' }).first().click();
+  await expect(page.getByRole('button', { name: '锁定队友2：不锁定' })).toBeVisible();
+  await expect(ally2Display).toContainText('未选择');
+
+  const pet1 = pets.nth(1);
+  const pet1Display = pet1.locator(':scope > .cbx .cbx-display');
+  await pickLock(page, '队友1奇波锁定', '炎晶甲', '炎晶甲');
+  await expect(pet1).toContainText('炎晶甲');
+  await pet1Display.click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '未携带' }).first().click();
+  await expect(page.getByRole('button', { name: '队友1奇波锁定：不锁定' })).toBeVisible();
+  await expect(pet1Display).toContainText('未携带');
+
+  await pickLock(page, '队友1奇波锁定', '炎晶甲', '炎晶甲');
+  await expect(pet1).toContainText('炎晶甲');
+  await page.getByRole('button', { name: /^队友1奇波锁定：/ }).click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '不锁定' }).first().click();
+  await expect(page.getByRole('button', { name: '队友1奇波锁定：不锁定' })).toBeVisible();
+  await expect(pet1Display).toContainText('未携带');
+  await expect(pet1).not.toContainText('炎晶甲');
 
   const main = page.locator('.build-left > .member-card .member-hero .cbx-display');
   await main.click();

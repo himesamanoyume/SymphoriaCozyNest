@@ -2,18 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   loadHeroSkills, selectedSkillLevel, loadLoadout, loadEnemies, loadEnemyBreak, enemyElements,
-  PROFESSION_NAMES, type Enemy, type EnemyBreak, type Equipment, type HeroData, type HeroSkillsMap, type LoadoutData,
+  PROFESSION_NAMES, type Enemy, type EnemyBreak, type HeroData, type HeroSkillsMap, type LoadoutData,
 } from "../logic/loadout";
 import { computeStats, type StatsResult } from "../logic/stats";
 import { DataVersionError } from "../data/client";
 import { compileSkills, resolveAxis, suggestedProduction } from "../combat/axisCompiler";
-import { maxChoice, slotCandidates } from "../combat/optimizer/candidates";
 import { elementsFromTags, heroDamageElements, loadPetSkills, type PetSkillsMap, type PetSkillData } from "../logic/team";
 import type { ParsedSkill, DamageComponent } from "../logic/skills";
 import type { HeroSkillSelections, TeamMemberState } from "../combat/contracts";
 import { loadPetBuildData, defaultPetBuild, type PetBuild, type PetBuildData } from "../logic/petBuild";
 import { petOutputPanel, petTechniqueDamage } from "../logic/petOutput";
-import { loadSoulessence, soulProfessionMatches, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
+import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { loadHeroSegments, type HeroSegmentBundle } from "../logic/heroSegments";
 import { gradeFor, setHeroGrade, useHeroGrades } from "../stores/heroGrades";
 import PetBuildCard from "../components/PetBuildCard";
@@ -191,36 +190,6 @@ function petOutputPanelSafe(data: PetBuildData, id: string, build: PetBuild) {
 }
 function petTechniqueDamageSafe(pet: PetSkillData) {
   try { return petTechniqueDamage(pet); } catch { return []; }
-}
-
-/** 搜索前补齐当前角色与奇波的基础搭配：缺失装备、灵子与奇波培养；已有手调配置保持不变。 */
-function completeMember(member: Member, data: LoadoutData, petBuildData: PetBuildData | null, soulData: SoulessenceData | null): Member {
-  const hero = member.heroId ? data.heroes.find(hero => hero.id === member.heroId) : undefined;
-  let next = member;
-  if (hero) {
-    const fallback = [1, 2, 3, 4, 5].map(slot => {
-      const rarity = (item: Equipment) => Number((item.rarityLabel || "").replace(/[^\d]/g, "")) || 0;
-      const item = slotCandidates(data, hero, slot, true)
-        .sort((a, b) => rarity(b) - rarity(a) || b.maxLevel - a.maxLevel || a.name.localeCompare(b.name, "zh-CN"))[0];
-      return item ? maxChoice(item) : null;
-    });
-    const equipment = member.equipment.map((choice, index) => choice ?? fallback[index]);
-    if (equipment.some((choice, index) => choice !== member.equipment[index])) next = { ...next, equipment };
-    if (!next.soul && soulData) {
-      const profession = PROFESSION_NAMES[hero.profession] ?? "";
-      const entry = Object.entries(soulData.items)
-        .filter(([, soul]) => soulProfessionMatches(soul, profession))
-        .sort(([, a], [, b]) => b.rarity - a.rarity || a.name.localeCompare(b.name, "zh-CN"))[0];
-      if (entry) {
-        const [id, item] = entry;
-        next = { ...next, soul: { id, level: item.maxLevel, star: soulData.maxStar ?? SOUL_MAX_STAR } };
-      }
-    }
-  }
-  if (next.pet && petBuildData?.pets[next.pet] && !next.petBuild) {
-    next = { ...next, petBuild: defaultPetBuild(petBuildData.pets[next.pet]) };
-  }
-  return next;
 }
 
 function buildActorViews(
@@ -649,7 +618,11 @@ export default function Rotation() {
       const restored = savedAxis && loadout.heroes.some(h => h.id === savedAxis.heroId) ? savedAxis.heroId : fallback;
       const shared = loadSharedTeam();
       const validShared = shared && shared.every(member => !member.heroId || loadout.heroes.some(h => h.id === member.heroId));
-      setTeam(validShared ? shared : [newMember(restored), newMember(""), newMember("")]);
+      const initialTeam = validShared ? shared : [newMember(restored), newMember(""), newMember("")];
+      setTeam(initialTeam);
+      // 锁定与角色/奇波卡双向对应：以恢复出的队伍槽位为准。
+      setLockedTeammates([initialTeam[1]?.heroId || null, initialTeam[2]?.heroId || null]);
+      setLockedPets([initialTeam[0]?.pet ?? null, initialTeam[1]?.pet ?? null, initialTeam[2]?.pet ?? null]);
       const savedSolve = rotationSolveStore.get();
       if (savedSolve && savedSolve.waves.length > 0) {
         setWaves(hydrateEnemyPhases(savedSolve.waves, rotation.enemyPhases));
@@ -657,8 +630,6 @@ export default function Rotation() {
         setSkillSelections(savedSolve.skillSelections);
         setSolutions(savedSolve.solutions);
         setAppliedRank(savedSolve.appliedRank);
-        setLockedTeammates(savedSolve.lockedTeammates ?? [null, null]);
-        setLockedPets(savedSolve.lockedPets ?? [null, null, null]);
         restoreSolveRef.current = { key: savedSolve.key };
       } else {
         if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
@@ -682,30 +653,30 @@ export default function Rotation() {
       : previous);
   }, [mainHeroId]);
   useEffect(() => {
-    if (!data || !soulData || !petBuildData) return;
-    // 锁定队友/奇波直接填入对应卡片，并补齐缺失的角色与奇波基础搭配。
+    if (!data) return;
+    // 配队锁定与右侧角色/奇波卡双向同步：选角色/奇波即填入卡片，选「不锁定」即清空对应卡片。
     setTeam(current => {
       if (!current) return current;
       let changed = false;
       const next = current.map((member, index) => {
         let picked = member;
-        const lockedHero = index === 0 ? null : lockedTeammates[index - 1];
-        if (lockedHero && picked.heroId !== lockedHero) {
-          picked = { ...newMember(lockedHero), pet: picked.pet, ...(picked.petBuild ? { petBuild: picked.petBuild } : {}) };
-          changed = true;
+        if (index > 0) {
+          const lockedHero = lockedTeammates[index - 1] ?? "";
+          if (picked.heroId !== lockedHero) {
+            picked = { ...newMember(lockedHero), pet: picked.pet, ...(picked.petBuild ? { petBuild: picked.petBuild } : {}) };
+            changed = true;
+          }
         }
-        const lockedPet = lockedPets[index];
-        if (lockedPet && picked.pet !== lockedPet) {
+        const lockedPet = lockedPets[index] ?? null;
+        if (picked.pet !== lockedPet) {
           picked = { ...picked, pet: lockedPet, petBuild: undefined };
           changed = true;
         }
-        const completed = completeMember(picked, data, petBuildData, soulData);
-        if (completed !== picked) { picked = completed; changed = true; }
         return picked;
       });
       return changed ? next : current;
     });
-  }, [data, soulData, petBuildData, lockedTeammates, lockedPets]);
+  }, [data, lockedTeammates, lockedPets]);
   useEffect(() => {
     if (!ready || !team || !mainHeroId) return;
     saveSharedTeam(team);
@@ -947,8 +918,7 @@ export default function Rotation() {
   }
   async function runRotationSolve() {
     if (!rotationData || !data || !skillsMap || !petMap || !soulData || !petBuildData || !team || !heroSegments) return;
-    const preparedTeam = team.map(member => completeMember(member, data, petBuildData, soulData));
-    const preparedViews = buildActorViews(preparedTeam, data, skillsMap, petMap, petBuildData, soulData, heroSegments, skillSelections, rotationData);
+    const preparedViews = buildActorViews(team, data, skillsMap, petMap, petBuildData, soulData, heroSegments, skillSelections, rotationData);
     if (!preparedViews.length) {
       setSolveError("请先选择主控角色。");
       return;
@@ -965,7 +935,6 @@ export default function Rotation() {
     const controller = new AbortController();
     solveController.current = controller;
     solveKeyRef.current = preparedKey;
-    if (preparedTeam.some((member, index) => member !== team[index])) setTeam(preparedTeam);
     setSolving(true); setSolveMsg("准备搜索最短击杀轴…"); setSolveError(""); setSolutions([]); setAppliedRank(0);
     rotationSolveStore.set(null);
     await new Promise(resolve => setTimeout(resolve, 20));
