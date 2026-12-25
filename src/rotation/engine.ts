@@ -7,6 +7,15 @@ import type {
 
 export const ROTATION_SWITCH_MS = 250;
 export const ROTATION_BREAK_MS = 1500;
+/** 深渊战斗时限 10 分钟：输出轴持续循环结算，直到击杀全部敌人或时限结束。 */
+export const ROTATION_TIME_LIMIT_MS = 10 * 60_000;
+
+function timeLimitReason(maxMs: number): string {
+  const label = maxMs > 0 && maxMs % 60_000 === 0
+    ? `${maxMs / 60_000} 分钟`
+    : `${Math.max(1, Math.round(maxMs / 1000))} 秒`;
+  return `到达 ${label}时限，未击杀全部敌人`;
+}
 
 interface EnemyState extends RotationEnemy {
   alive: boolean;
@@ -210,7 +219,7 @@ export function emptyRotationState(): Omit<RotationSimulation, 'rows' | 'finalEn
 export function simulateRotation(input: RotationSimulateInput): RotationSimulation {
   const {
     segments, actors, waves, effects, data,
-    maxMs = 120_000, maxCycles = 60, collectRows = true, strict = false, signal,
+    maxMs = ROTATION_TIME_LIMIT_MS, maxCycles, collectRows = true, strict = false, signal,
   } = input;
   const actorMap = new Map(actors.map(actor => [actor.index, actor]));
   const state: SimState = {
@@ -235,6 +244,12 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
       const start = state.time;
       const wait = Math.max(0, segment.delayMs);
       const end = start + wait;
+      if (end > maxMs) {
+        state.time = maxMs;
+        state.valid = false;
+        state.invalidReason = timeLimitReason(maxMs);
+        return false;
+      }
       expireEnemies(state, end);
       state.time = end;
       if (collectRows) {
@@ -248,11 +263,6 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
       }
       state.actions++;
       advanceWave(state, waves, end);
-      if (!state.killed && state.time >= maxMs) {
-        state.valid = false;
-        state.invalidReason = '超过模拟时长上限';
-        return false;
-      }
       return true;
     }
     const actor = actorMap.get(segment.actor);
@@ -288,6 +298,13 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
     if (state.prevActor !== undefined && state.prevActor !== segment.actor) start += ROTATION_SWITCH_MS;
     // 前摇结束时刻是命中与快照时刻；一个技能段的所有命中按同一时刻结算。
     const end = start + Math.max(0, segment.durationMs);
+    // 到手时限之后才完成的动作不计入伤害与印记收支。
+    if (end > maxMs) {
+      state.time = maxMs;
+      state.valid = false;
+      state.invalidReason = timeLimitReason(maxMs);
+      return false;
+    }
     expireEnemies(state, end);
 
     const alive = waveAlive(state, state.waveIndex);
@@ -364,26 +381,32 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
     }
     state.actions++;
     advanceWave(state, waves, end);
-    if (!state.killed && state.time >= maxMs) {
-      state.valid = false;
-      state.invalidReason = '超过模拟时长上限';
-      return false;
-    }
     return true;
   }
 
-  for (let cycle = 0; cycle < maxCycles && !state.killed; cycle++) {
+  let cycle = 0;
+  while (!state.killed && state.time < maxMs && (maxCycles === undefined || cycle < maxCycles)) {
     state.cycles = cycle + 1;
+    const beforeTime = state.time;
+    const beforeDamage = state.totalDamage;
     for (const segment of segments) {
       if (!runAction(segment, cycle)) break;
       if (state.killed) break;
       signal?.throwIfAborted();
     }
+    cycle++;
     if (!state.valid || state.killed) break;
+    if (state.time <= beforeTime && state.totalDamage <= beforeDamage) {
+      state.valid = false;
+      state.invalidReason = '输出轴没有推进时间或造成伤害';
+      break;
+    }
   }
   if (!state.killed && state.valid) {
     state.valid = false;
-    state.invalidReason = `循环 ${maxCycles} 次后仍未击杀`;
+    state.invalidReason = maxCycles !== undefined && cycle >= maxCycles && state.time < maxMs
+      ? `循环 ${maxCycles} 次后仍未击杀`
+      : timeLimitReason(maxMs);
   }
   return {
     rows: state.rows,

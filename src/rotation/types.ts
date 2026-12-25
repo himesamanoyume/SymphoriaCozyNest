@@ -218,7 +218,9 @@ export interface RotationSimulateInput {
   waves: RotationWave[];
   effects: RotationCustomEffect[];
   data: RotationData;
+  /** 模拟时限（毫秒），默认 10 分钟。 */
   maxMs?: number;
+  /** 仅用于测试或调用方显式限制轮数；默认按 maxMs 时限持续循环。 */
   maxCycles?: number;
   collectRows?: boolean;
   strict?: boolean;
@@ -250,7 +252,9 @@ export interface RotationSolveInput {
   waves: RotationWave[];
   effects: RotationCustomEffect[];
   data: RotationData;
+  /** 完整结算时限（毫秒），默认 10 分钟。 */
   maxMs?: number;
+  /** 仅用于测试或调用方显式限制轮数；默认不设固定轮数上限。 */
   maxCycles?: number;
   beamWidth?: number;
   maxResults?: number;

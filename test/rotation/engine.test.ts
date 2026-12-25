@@ -190,4 +190,57 @@ describe('排轴模拟', () => {
     expect(result.solutions[1].killTimeMs).toBe(1100);
     expect(result.solutions[0].rank).toBe(1);
   });
+
+  it('输出轴持续循环直到击杀，不受固定 40 轮限制', () => {
+    const result = simulateRotation({
+      segments: [segment('a', { component: component('a', 10), durationMs: 1000 })],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 4500)] }],
+      collectRows: false,
+    });
+    expect(result.killed).toBe(true);
+    expect(result.cycles).toBe(45);
+    expect(result.killTimeMs).toBe(45_000);
+    expect(result.totalDamage).toBe(4500);
+  });
+
+  it('默认按 10 分钟时限持续循环并结算，不按固定轮数截断', () => {
+    const result = simulateRotation({
+      segments: [segment('a', { component: component('a', 10), durationMs: 1000 })],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1_000_000)] }],
+      collectRows: false,
+    });
+    expect(result.killed).toBe(false);
+    expect(result.cycles).toBe(600);
+    expect(result.killTimeMs).toBe(600_000);
+    expect(result.totalDamage).toBe(60_000);
+    expect(result.invalidReason).toContain('10 分钟时限');
+    expect(result.finalEnemies[0].hp).toBe(940_000);
+  });
+
+  it('时限之后才完成的动作不计入伤害', () => {
+    const result = simulateRotation({
+      segments: [segment('a', { component: component('a', 100), durationMs: 1000 })],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 5000)] }],
+      maxMs: 1500,
+    });
+    expect(result.killed).toBe(false);
+    expect(result.rows).toHaveLength(1);
+    expect(result.totalDamage).toBe(1000);
+    expect(result.killTimeMs).toBe(1500);
+    expect(result.invalidReason).toContain('时限');
+  });
+
+  it('手动排轴搜索的完整结算默认使用 10 分钟时限', async () => {
+    const result = await solveRotation({
+      segments: [segment('a', { component: component('a', 10), durationMs: 1000 })],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 4500)] }],
+    });
+    expect(result.solutions).toHaveLength(1);
+    expect(result.solutions[0].killed).toBe(true);
+    expect(result.solutions[0].killTimeMs).toBe(45_000);
+  });
 });

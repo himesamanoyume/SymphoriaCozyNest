@@ -1,4 +1,4 @@
-import { remainingEnemyHp, simulateRotation } from './engine';
+import { ROTATION_TIME_LIMIT_MS, remainingEnemyHp, simulateRotation } from './engine';
 import type {
   RotationSegment, RotationSolution, RotationSolveInput, RotationSolveOutput, RotationSimulation,
 } from './types';
@@ -42,10 +42,14 @@ function orderKey(pool: readonly RotationSegment[], order: string[]): string {
 function simulateOrder(input: RotationSolveInput, pool: readonly RotationSegment[], order: string[], full: boolean): RotationSimulation {
   const byId = new Map(pool.map(segment => [segment.id, segment]));
   const segments = order.map(id => byId.get(id)).filter((segment): segment is RotationSegment => !!segment);
+  const maxMs = input.maxMs ?? ROTATION_TIME_LIMIT_MS;
+  const cycleLimit = input.maxCycles === undefined
+    ? {}
+    : { maxCycles: full ? input.maxCycles : Math.min(input.maxCycles, 12) };
   return simulateRotation({
     segments, actors: input.actors, waves: input.waves, effects: input.effects, data: input.data,
-    maxMs: full ? (input.maxMs ?? 120_000) : Math.min(input.maxMs ?? 120_000, 45_000),
-    maxCycles: full ? (input.maxCycles ?? 80) : Math.min(input.maxCycles ?? 80, 12),
+    maxMs: full ? maxMs : Math.min(maxMs, 45_000),
+    ...cycleLimit,
     collectRows: false, strict: true, signal: input.signal,
   });
 }

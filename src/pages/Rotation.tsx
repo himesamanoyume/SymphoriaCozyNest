@@ -37,7 +37,7 @@ import type { AxisShareEntry } from "../logic/axisShare";
 import { importTeamToNotes } from "../logic/teamNotes";
 import { elementTone } from "../logic/richText";
 import { loadRotationData } from "../rotation/data";
-import { simulateRotation } from "../rotation/engine";
+import { ROTATION_TIME_LIMIT_MS, simulateRotation } from "../rotation/engine";
 import { solveRotation } from "../rotation/solve";
 import { IDLE_COMPONENT_KEY, IDLE_SKILL, IDLE_SKILL_ID } from "../rotation/idle";
 import { MARK_ICON } from "../logic/icons";
@@ -741,7 +741,7 @@ export default function Rotation() {
     if (!rotationData || segments.length === 0 || waves.length === 0 || actorViews.length === 0) return null;
     return simulateRotation({
       segments, actors: actorViews.map(actor => actor.build), waves, effects, data: rotationData,
-      maxMs: 120_000, maxCycles: 40, collectRows: true, strict: false,
+      maxMs: ROTATION_TIME_LIMIT_MS, collectRows: true, strict: false,
     });
   }, [rotationData, segments, actorViews, waves, effects]);
 
@@ -942,7 +942,7 @@ export default function Rotation() {
       const output = await solveRotation({
         segments: [], auto: true, actions,
         actors: preparedViews.map(actor => actor.build), waves, effects, data: rotationData,
-        beamWidth: 40, maxActions: 10, maxResults: 50, maxMs: 120_000, maxCycles: 80, signal: controller.signal,
+        beamWidth: 40, maxActions: 10, maxResults: 50, maxMs: ROTATION_TIME_LIMIT_MS, signal: controller.signal,
         onProgress: message => { if (version === solveVersion.current) setSolveMsg(message); },
       });
       if (version !== solveVersion.current) return;
@@ -1027,7 +1027,7 @@ export default function Rotation() {
 
   return <div className="rotation-page">
     <p className="lede">
-      排轴模拟聚焦当前三人队伍与奇波，按敌人波次和自定义环境效果循环推算输出轴，直到全部敌人被击杀或到达搜索上限。
+      排轴模拟聚焦当前三人队伍与奇波，按敌人波次和自定义环境效果循环推算输出轴，直到全部敌人被击杀或到达深渊 10 分钟时限。
       动作总时长取客户端配置的帧数与帧率，行前间隔可逐段填写；左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
     </p>
     <TeamToolbar
