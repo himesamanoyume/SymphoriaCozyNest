@@ -15,6 +15,7 @@ const Overview = lazy(() => import("./pages/Overview"));
 const Gifts = lazy(() => import("./pages/Gifts"));
 const Progress = lazy(() => import("./pages/Progress"));
 const Builds = lazy(() => import("./pages/Builds"));
+const Rotation = lazy(() => import("./pages/Rotation"));
 
 const LEVELS = [1, 2, 3, 4, 5, 6, 7];
 
@@ -65,6 +66,9 @@ export default function App() {
           </NavLink>
           <NavLink to="/builds" className={({ isActive }) => (isActive ? "active" : "")}>
             毕业搭配
+          </NavLink>
+          <NavLink to="/rotation" className={({ isActive }) => (isActive ? "active" : "")}>
+            排轴模拟
           </NavLink>
           <NavLink to="/progress" className={({ isActive }) => (isActive ? "active" : "")}>
             精灵笔记
@@ -132,6 +136,7 @@ export default function App() {
               <Route path="/gifts" element={<Gifts />} />
               <Route path="/progress" element={<Progress world={world} />} />
               <Route path="/builds" element={<Builds />} />
+              <Route path="/rotation" element={<Rotation />} />
             </Routes>
           </ErrorBoundary>
         </Suspense>

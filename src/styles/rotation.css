@@ -1,0 +1,79 @@
+/* 排轴模拟：沿用毕业搭配的卡片、网格与输入风格，只补充该页专用的排列。 */
+.rotation-layout .build-left { width: auto; }
+.rotation-enemy-panel .enemy-row { display: flex; gap: 8px; align-items: flex-end; }
+.rotation-enemy-editor { display: grid; gap: 8px; font-size: 10.5px; }
+.rotation-wave { border: 1px solid var(--border); border-radius: 9px; padding: 8px; background: var(--bg-soft); display: grid; gap: 7px; }
+.rotation-wave-head { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.rotation-wave-head b { color: var(--accent); margin-right: 2px; }
+.rotation-wave-head button, .rotation-enemy-head button, .rotation-wave-actions button, .rotation-skill-row button, .rotation-inline-actions button, .rotation-effect-row > button {
+  padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--fg-soft); font: inherit; font-size: 10px; cursor: pointer;
+}
+.rotation-wave-head button:hover, .rotation-enemy-head button:hover, .rotation-wave-actions button:hover, .rotation-skill-row button:hover, .rotation-inline-actions button:hover { border-color: var(--accent); color: var(--accent); }
+.rotation-wave-head button:disabled { opacity: .45; cursor: default; }
+.rotation-enemy-card { border: 1px solid var(--border); border-radius: 8px; padding: 7px; background: var(--card); display: grid; gap: 6px; }
+.rotation-enemy-head { display: flex; align-items: center; gap: 6px; }
+.rotation-enemy-combo { flex: 1 1 auto; min-width: 0; }
+.rotation-enemy-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 7px; }
+.rotation-enemy-fields label { display: flex; align-items: center; justify-content: space-between; gap: 4px; color: var(--fg-faint); font-size: 9.5px; }
+.rotation-enemy-fields input:not([type=checkbox]), .rotation-inline-field input, .rotation-effect-row input, .rotation-effect-row select, .rotation-inline-actions select, .rotation-small-input {
+  min-width: 0; width: 66px; height: 21px; padding: 0 4px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-soft); color: var(--fg); font: inherit; font-size: 10px;
+}
+.rotation-enemy-fields label:last-child, .rotation-enemy-fields label:nth-last-child(2) { justify-content: flex-start; }
+.rotation-enemy-fields label:last-child input, .rotation-enemy-fields label:nth-last-child(2) input, .rotation-enemy-fields label:nth-last-child(3) input { width: auto; }
+.rotation-wave-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.rotation-effect-section { border-top: 1px dashed var(--border); margin-top: 9px; padding-top: 8px; display: grid; gap: 6px; }
+.rotation-effect-title { font-size: 10.5px; font-weight: 600; color: var(--fg); }
+.rotation-effects { display: grid; gap: 5px; font-size: 10px; }
+.rotation-inline-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+.rotation-inline-actions select { flex: 1 1 160px; width: auto; }
+.rotation-effect-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 5px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-soft); }
+.rotation-effect-row .rotation-name-input { flex: 1 1 85px; min-width: 65px; }
+.rotation-effect-row select { width: auto; max-width: 130px; }
+.rotation-small-input { width: 36px; }
+.rotation-inline-field { display: inline-flex; align-items: center; gap: 3px; color: var(--fg-faint); white-space: nowrap; }
+.rotation-inline-field input { width: 42px; }
+.rotation-empty { margin: 0; font-size: 10px; }
+.axis-seg-owner { padding: 1px 5px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: 9px; font-weight: 600; }
+.axis-seg-time { display: inline-flex; align-items: center; gap: 3px; font-size: 9px; color: var(--fg-faint); }
+.axis-seg-time input { width: 44px; height: 18px; padding: 0 2px; border: 1px solid var(--border); border-radius: 4px; background: var(--card); color: var(--fg); font-size: 9px; text-align: right; }
+.pet-six-input { width: 74px; height: 22px; padding: 0 4px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-soft); color: var(--fg); font: inherit; font-family: var(--mono); font-size: 10px; text-align: right; }
+.rotation-progress { font-size: 10.5px; color: var(--accent); padding: 5px 8px; border: 1px dashed var(--border); border-radius: 8px; background: var(--bg-soft); }
+.rotation-solution-card .solution-team { white-space: normal; line-height: 1.45; max-height: 4.3em; overflow: hidden; }
+.rotation-detail-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.rotation-detail-left, .rotation-detail-right { min-width: 0; }
+.rotation-detail-summary { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin: 4px 0 6px; font-size: 10.5px; }
+.rotation-detail-summary b { font-family: var(--mono); color: var(--fg); }
+.rotation-detail-left .axis-result { max-height: 340px; }
+.rotation-detail-row { cursor: pointer; }
+.rotation-detail-row.is-selected { border-color: var(--accent); background: var(--accent-soft); }
+.rotation-detail-empty { min-height: 120px; display: grid; place-items: center; font-size: 10.5px; text-align: center; border: 1px dashed var(--border); border-radius: 8px; padding: 10px; }
+.rotation-row-detail { display: grid; gap: 7px; border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--bg-soft); font-size: 10px; }
+.rotation-detail-meta { display: flex; gap: 4px 10px; flex-wrap: wrap; color: var(--fg-soft); }
+.rotation-detail-meta b { font-family: var(--mono); color: var(--fg); }
+.rotation-enemy-snapshots { display: grid; gap: 5px; }
+.rotation-enemy-snapshot { border: 1px solid var(--border); border-radius: 6px; padding: 5px; background: var(--card); display: grid; gap: 4px; }
+.rotation-enemy-snapshot.broken { border-color: color-mix(in srgb, var(--warn) 55%, var(--border)); }
+.rotation-snapshot-head { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; }
+.rotation-snapshot-head > span:first-child { font-weight: 600; }
+.rotation-bar-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 5px; }
+.rotation-bar { height: 7px; border-radius: 4px; background: var(--border-soft); overflow: hidden; }
+.rotation-bar i { display: block; height: 100%; background: var(--ok); border-radius: inherit; }
+.rotation-bar.toughness i { background: var(--warn); }
+.rotation-bar-row b { font-family: var(--mono); font-size: 9.5px; font-weight: 500; color: var(--fg-soft); }
+.rotation-detail-subtitle { font-weight: 600; color: var(--fg); margin-bottom: 2px; }
+.rotation-buffs-snapshot, .rotation-marks-snapshot { display: grid; gap: 3px; }
+.rotation-buff-line { display: flex; justify-content: space-between; gap: 6px; padding: 3px 5px; border-radius: 5px; background: var(--card); }
+.rotation-marks-snapshot { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.rotation-skill-columns { align-items: stretch; }
+.rotation-skill-card { display: grid; gap: 6px; align-content: start; }
+.rotation-skill-block { border-top: 1px solid var(--border); padding-top: 5px; display: grid; gap: 3px; }
+.rotation-skill-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 10.5px; }
+.rotation-skill-head .muted { font-size: 9.5px; }
+.rotation-skill-row { display: flex; align-items: center; gap: 4px 5px; flex-wrap: wrap; padding: 3px 5px; border-radius: 5px; background: var(--bg-soft); font-size: 9.5px; }
+.rotation-skill-row > span:first-child { flex: 1 1 70px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rotation-skill-tags { color: var(--fg-faint); font-size: 9px; }
+.rotation-skill-row button { padding: 1px 6px; font-size: 9px; }
+@media (max-width: 980px) {
+  .rotation-detail-split { grid-template-columns: minmax(0, 1fr); }
+  .rotation-skill-columns { grid-template-columns: minmax(0, 1fr); }
+}

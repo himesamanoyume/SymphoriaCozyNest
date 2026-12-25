@@ -52,6 +52,8 @@ export interface PetBuild {
   shiny: boolean;
   shinyFactor: string | null;
   learned: string[];
+  /** 排轴模式直接填写的六维最终值；未填的维度仍按等级、潜能、因子计算。 */
+  dimensionOverrides?: Record<string, number>;
 }
 
 let request: Promise<PetBuildData> | undefined;
@@ -171,6 +173,12 @@ export function computePetPanel(data: PetBuildData, profile: PetProfile, build: 
   }
   // 继承对应 EXTRA_ATK / EXTRA_DEF / EXTRA_MAXHP，是固定附加，不参与潜能、因子和战斗百分比的基数。
   if (inherited) for (const id of [1, 3, 5]) if (id in total) total[id] += inherited[id] ?? 0;
+  if (build.dimensionOverrides) {
+    for (const [id, value] of Object.entries(build.dimensionOverrides)) {
+      if (!(id in total) || !Number.isFinite(value) || value < 0) continue;
+      total[id] = value;
+    }
+  }
   return { level, base, total };
 }
 

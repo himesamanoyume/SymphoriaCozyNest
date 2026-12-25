@@ -52,6 +52,9 @@ interface Props {
   ioPanel?: ReactNode;
   /** 浮动底栏里跟「添加伤害段」并排的操作，例如搜索最优解。 */
   actions?: ReactNode;
+  /** 排轴模拟：显示行前间隔输入与角色归属。 */
+  timed?: boolean;
+  ownerOf?: (componentKey: string) => string | undefined;
 }
 
 interface Pending {
@@ -78,7 +81,7 @@ interface GroupMenuState {
   touch?: boolean;
 }
 
-export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills, heroId, petFacts, onPetFacts, supportFacts, onSupportFacts, favorability, onFavorability, onChange, onGroups, onExport, onImport, ioPanel, actions }: Props) {
+export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills, heroId, petFacts, onPetFacts, supportFacts, onSupportFacts, favorability, onFavorability, onChange, onGroups, onExport, onImport, ioPanel, actions, timed = false, ownerOf }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -705,6 +708,8 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
         dragging={dragIds.includes(segment.id)}
         merge={mergePair?.sourceId === segment.id || mergePair?.targetId === segment.id}
         drop={dropping && overTarget ? (overTarget.before ? 'before' : 'after') : null}
+        timed={timed}
+        ownerLabel={ownerOf?.(segment.componentKey)}
         handlers={{
           onClick: e => {
             if (suppressClick.current) { suppressClick.current = false; return; }
@@ -832,6 +837,7 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
           onHits: hits => update(segment.id, { hits: Math.min(20, Math.max(1, Math.round(hits))) }),
           onConsume: consume => update(segment.id, { consume }),
           onProduce: produce => update(segment.id, { produce }),
+          onDelayMs: delayMs => update(segment.id, { delayMs }),
         }}
       />
     );

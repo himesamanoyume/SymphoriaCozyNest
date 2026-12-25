@@ -20,6 +20,7 @@ interface Handlers {
   onHits: (value: number) => void;
   onConsume: (value: Record<string, number>) => void;
   onProduce: (value: Record<string, number>) => void;
+  onDelayMs?: (value: number) => void;
 }
 
 interface Props {
@@ -31,6 +32,8 @@ interface Props {
   dragging: boolean;
   merge: boolean;
   drop: "before" | "after" | null;
+  timed?: boolean;
+  ownerLabel?: string;
   handlers: Handlers;
 }
 
@@ -44,6 +47,8 @@ export default function AxisSegmentRow({
   dragging,
   merge,
   drop,
+  timed = false,
+  ownerLabel,
   handlers,
 }: Props) {
   const classes = [
@@ -75,11 +80,25 @@ export default function AxisSegmentRow({
     >
       <div className="axis-seg-main">
         <span className="axis-order">{index + 1}</span>
+        {ownerLabel && <span className="axis-seg-owner">{ownerLabel}</span>}
         <b>{found.skill.title} · {found.component.name}</b>
         <span className="muted">{found.component.ratio}% · {typeLabel} · {found.component.element}</span>
       </div>
       <button type="button" className="axis-tab-close" aria-label="删除伤害段" onClick={handlers.onClose}>×</button>
       <div className="axis-seg-marks">
+        {timed && <label className="axis-seg-time">
+          <Hint text="这一段开始前额外等待的时间（秒）。动作本身耗时按技能配置另计">
+            行前
+          </Hint>
+          <input
+            type="number"
+            min={0}
+            step={0.1}
+            value={String(Math.round((segment.delayMs ?? 0) / 100) / 10)}
+            onChange={(e) => handlers.onDelayMs?.(Math.max(0, Math.round((Number(e.target.value) || 0) * 1000)))}
+          />
+          <span className="axis-seg-hits-unit">秒</span>
+        </label>}
         <label className="axis-seg-hits">
           <Hint text="这一段同时对几名敌人造成伤害：范围伤害填敌人数，伤害按这个倍数累计（1–20）">命中</Hint>
           <input

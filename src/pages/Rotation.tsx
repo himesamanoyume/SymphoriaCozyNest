@@ -1,0 +1,775 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  loadHeroSkills, selectedSkillLevel, loadLoadout, loadEnemies, loadEnemyBreak, enemyElements,
+  PROFESSION_NAMES, type Enemy, type EnemyBreak, type HeroData, type HeroSkillsMap, type LoadoutData,
+} from "../logic/loadout";
+import { computeStats, type StatsResult } from "../logic/stats";
+import { DataVersionError } from "../data/client";
+import { compileSkills, resolveAxis, suggestedProduction } from "../combat/axisCompiler";
+import { elementsFromTags, heroDamageElements, loadPetSkills, type PetSkillsMap, type PetSkillData } from "../logic/team";
+import type { ParsedSkill, DamageComponent } from "../logic/skills";
+import type { HeroSkillSelections, TeamMemberState } from "../combat/contracts";
+import { loadPetBuildData, defaultPetBuild, type PetBuild, type PetBuildData } from "../logic/petBuild";
+import { petOutputPanel, petTechniqueDamage } from "../logic/petOutput";
+import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
+import { loadHeroSegments, type HeroSegmentBundle } from "../logic/heroSegments";
+import { gradeFor } from "../stores/heroGrades";
+import PetBuildCard from "../components/PetBuildCard";
+import MemberCard from "../components/MemberCard";
+import Combobox from "../components/Combobox";
+import AxisPanel from "../components/AxisPanel";
+import AxisResultList from "../components/AxisResultList";
+import { Panel } from "../ui/Panel";
+import { loadSharedTeam, saveSharedTeam } from "../stores/rotationTeam";
+import { readRotationAxisShare, saveRotationAxisShare } from "../stores/rotationAxis";
+import { type AxisGroup, type AxisSegmentState } from "../logic/axis";
+import { loadRotationData } from "../rotation/data";
+import { simulateRotation } from "../rotation/engine";
+import { solveRotation } from "../rotation/solve";
+import type {
+  RotationActorBuild, RotationCustomEffect, RotationData, RotationEffectKind, RotationEnemy,
+  RotationRow, RotationSegment, RotationSolution, RotationWave,
+} from "../rotation/types";
+import "../styles/rotation.css";
+
+const newId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+const fmtNum = (value: number) => Math.round(value).toLocaleString("zh-CN");
+const fmtTime = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
+
+type Member = TeamMemberState;
+
+function newMember(heroId: string): Member {
+  return { heroId, level: 100, grade: gradeFor(heroId), pet: null, equipment: [null, null, null, null, null] };
+}
+
+function enemyAtLevel(enemy: Enemy, level: number) {
+  const lv = Math.max(1, Math.min(enemy.maxLevel, Math.round(level)));
+  let row = enemy.levels[0] ?? [lv, 0, 1];
+  for (const item of enemy.levels) if (item[0] <= lv) row = item;
+  return { level: lv, defense: row[1] ?? 0, hp: Math.max(1, row[2] ?? 1) };
+}
+
+function makeEnemy(enemy: Enemy, level: number, breaks: Record<string, EnemyBreak>): RotationEnemy {
+  const stat = enemyAtLevel(enemy, level);
+  const breakInfo = breaks[enemy.id];
+  const toughnessMax = breakInfo?.canBreak && breakInfo.break > 0 ? breakInfo.break : 0;
+  return {
+    id: newId("enemy"), enemyId: enemy.id, name: enemy.name, category: enemy.category,
+    elements: enemyElements(enemy), level: stat.level, hp: stat.hp, maxHp: stat.hp, defense: stat.defense,
+    elementResistance: 0, resistance: 0, toughness: toughnessMax, toughnessMax, canBreak: toughnessMax > 0,
+    broken: false, brokenUntil: 0, enraged: false,
+  };
+}
+
+function newWave(): RotationWave {
+  return { id: newId("wave"), name: "波次", enemies: [], gapMs: 1000 };
+}
+
+type ActorView = {
+  index: number;
+  member: Member;
+  hero: HeroData;
+  name: string;
+  parsed: ParsedSkill[];
+  stats: StatsResult;
+  build: RotationActorBuild;
+  mainElements: string[];
+};
+
+type ActionMeta = {
+  actor: number;
+  ownerName: string;
+  source: "hero" | "pet";
+  skillId: string;
+  skillTitle: string;
+  panel: Record<string, number>;
+  heroLevel: number;
+  selfMods: RotationActorBuild["selfMods"];
+  durationMs: number;
+  cooldownMs: number;
+};
+
+function constructPetParsed(
+  actorIndex: number, member: Member, petMap: PetSkillsMap, petBuildData: PetBuildData | null,
+  rotationData: RotationData | null,
+): { parsed: ParsedSkill[]; meta: Map<string, ActionMeta> } {
+  const meta = new Map<string, ActionMeta>();
+  if (!member.pet || !petMap[member.pet] || !petBuildData) return { parsed: [], meta };
+  const pet = petMap[member.pet];
+  const petSkill = pet.skills.find(skill => String(skill.category) === "特技");
+  if (!petSkill) return { parsed: [], meta };
+  const profile = petBuildData.pets[member.pet];
+  if (!profile) return { parsed: [], meta };
+  const build = member.petBuild ?? defaultPetBuild(profile);
+  // 使用与奇波卡一致的当前面板（含直接填写的六维覆盖）。
+  const outputPanel = petOutputPanelSafe(petBuildData, member.pet, build);
+  const components = petTechniqueDamageSafe(pet);
+  if (!components.length || !outputPanel) return { parsed: [], meta };
+  const constructed: DamageComponent[] = components.map((component, index) => ({
+    ...component, key: `pet:${actorIndex}:${petSkill.id}:${index}`,
+  }));
+  const skill: ParsedSkill = {
+    id: petSkill.id, kind: "特技", title: `${pet.name} · 奇波特技`, level: 5,
+    description: petSkill.descriptions?.[0]?.join("") ?? "", damage: constructed, heal: [],
+  };
+  const timed = rotationData?.skills[petSkill.id];
+  const durationMs = Math.max(200, (timed?.seconds ?? 1) * 1000);
+  const cooldownMs = Math.max(0, (petSkill.cooldown ?? 0) * 1000);
+  for (const component of constructed) {
+    meta.set(component.key, {
+      actor: actorIndex, ownerName: `${pet.name}（奇波特技）`, source: "pet", skillId: petSkill.id,
+      skillTitle: skill.title, panel: outputPanel.totals, heroLevel: member.level,
+      selfMods: {}, durationMs, cooldownMs,
+    });
+  }
+  return { parsed: [skill], meta };
+}
+
+// 这两个包装避免在数据未齐时让整个页面构建失败。
+function petOutputPanelSafe(data: PetBuildData, id: string, build: PetBuild) {
+  try { return petOutputPanel(data, id, build); } catch { return null; }
+}
+function petTechniqueDamageSafe(pet: PetSkillData) {
+  try { return petTechniqueDamage(pet); } catch { return []; }
+}
+
+function EffectEditor({ effects, onChange, data }: {
+  effects: RotationCustomEffect[];
+  onChange: (effects: RotationCustomEffect[]) => void;
+  data: RotationData | null;
+}) {
+  const presets = data?.abyssBuffs.filter(item => item.effect) ?? [];
+  const kinds: { value: RotationEffectKind; label: string }[] = [
+    { value: "damage", label: "造成伤害 +%" },
+    { value: "allElement", label: "全属性伤害 +%" },
+    { value: "overloadDamage", label: "超限伤害 +%" },
+    { value: "vulnerability", label: "敌方全易伤 +%" },
+    { value: "vulnerabilityElement", label: "敌方元素易伤 +%" },
+    { value: "overloadElement", label: "敌方元素超限易伤 +%" },
+    { value: "defenseReduction", label: "敌方减防 +%" },
+    { value: "flatDefenseReduction", label: "敌方固定减防" },
+    { value: "breakDamage", label: "破架势增伤 +%" },
+    { value: "breakNonOverload", label: "破架势非超限增伤 +%" },
+    { value: "efficiency", label: "架势破坏效率 +%" },
+  ];
+  const elementKinds = new Set<RotationEffectKind>(["vulnerabilityElement", "overloadElement"]);
+  const update = (id: string, patch: Partial<RotationCustomEffect>) => onChange(effects.map(effect => effect.id === id ? { ...effect, ...patch } : effect));
+  const addPreset = (id: string) => {
+    const preset = presets.find(item => item.id === id);
+    if (!preset?.effect) return;
+    const effect: RotationCustomEffect = {
+      id: newId("effect"), name: preset.name, scope: "team",
+      kind: preset.effect.kind, ...(preset.effect.element ? { element: preset.effect.element } : {}),
+      value: preset.effect.value, durationMs: 0, stacks: 1, presetId: preset.id,
+    };
+    onChange([...effects, effect]);
+  };
+  return <div className="rotation-effects">
+    <div className="rotation-inline-actions">
+      <select aria-label="深渊增益预设" defaultValue="" onChange={(event) => {
+        addPreset(event.target.value);
+        event.currentTarget.value = "";
+      }}>
+        <option value="">从深渊增益添加…</option>
+        {presets.map(preset => <option key={preset.id} value={preset.id}>{preset.name} · {preset.effect!.kind} +{preset.effect!.value}%</option>)}
+      </select>
+      <button type="button" onClick={() => onChange([...effects, {
+        id: newId("effect"), name: "自定义效果", scope: "team", kind: "damage", value: 10, durationMs: 0, stacks: 1,
+      }])}>添加自定义效果</button>
+    </div>
+    {effects.length === 0 && <p className="muted rotation-empty">未添加自定义 Buff / Debuff。深渊环境增益可从上方预设添加或手动编辑。</p>}
+    {effects.map(effect => <div key={effect.id} className="rotation-effect-row">
+      <input className="rotation-name-input" value={effect.name} onChange={(event) => update(effect.id, { name: event.target.value })} aria-label="效果名称" />
+      <select value={effect.scope} onChange={(event) => update(effect.id, { scope: event.target.value as RotationCustomEffect["scope"] })} aria-label="作用对象">
+        <option value="team">全队</option>
+        <option value="actor">单个角色</option>
+        <option value="enemy">敌方</option>
+      </select>
+      {effect.scope === "actor" && <select value={effect.actor ?? 0} onChange={(event) => update(effect.id, { actor: Number(event.target.value) })} aria-label="角色">
+        {[0, 1, 2].map(i => <option key={i} value={i}>{i === 0 ? "主控" : `队友 ${i}`}</option>)}
+      </select>}
+      <select value={effect.kind} onChange={(event) => update(effect.id, { kind: event.target.value as RotationEffectKind })} aria-label="效果类型">
+        {kinds.map(kind => <option key={kind.value} value={kind.value}>{kind.label}</option>)}
+      </select>
+      {elementKinds.has(effect.kind) && <input className="rotation-small-input" value={effect.element ?? "无"} onChange={(event) => update(effect.id, { element: event.target.value })} aria-label="元素" />}
+      <label className="rotation-inline-field">数值<input type="number" value={effect.value} onChange={(event) => update(effect.id, { value: Number(event.target.value) || 0 })} /></label>
+      <label className="rotation-inline-field">持续秒<input type="number" min={0} value={effect.durationMs / 1000} onChange={(event) => update(effect.id, { durationMs: Math.max(0, Math.round((Number(event.target.value) || 0) * 1000)) })} /></label>
+      <label className="rotation-inline-field">层数<input type="number" min={1} value={effect.stacks} onChange={(event) => update(effect.id, { stacks: Math.max(1, Math.round(Number(event.target.value) || 1)) })} /></label>
+      <button type="button" aria-label={`删除效果 ${effect.name}`} onClick={() => onChange(effects.filter(item => item.id !== effect.id))}>×</button>
+    </div>)}
+  </div>;
+}
+
+function EnemyEditor({ enemies, breaks, waves, onChange, onEdit }: {
+  enemies: Enemy[];
+  breaks: Record<string, EnemyBreak>;
+  waves: RotationWave[];
+  onChange: (waves: RotationWave[]) => void;
+  onEdit: () => void;
+}) {
+  const updateWave = (waveId: string, patch: Partial<RotationWave>) => { onEdit(); onChange(waves.map(wave => wave.id === waveId ? { ...wave, ...patch } : wave)); };
+  const updateEnemy = (waveId: string, enemyId: string, patch: Partial<RotationEnemy>) => {
+    onEdit();
+    onChange(waves.map(wave => wave.id === waveId ? {
+      ...wave, enemies: wave.enemies.map(enemy => enemy.id === enemyId ? { ...enemy, ...patch } : enemy),
+    } : wave));
+  };
+  return <div className="rotation-enemy-editor">
+    {waves.map((wave, waveIndex) => <div key={wave.id} className="rotation-wave">
+      <div className="rotation-wave-head">
+        <b>第 {waveIndex + 1} 波</b>
+        <span className="muted">波次间隔</span>
+        <input className="rotation-small-input" type="number" min={0} step={0.1} value={wave.gapMs / 1000}
+          onChange={(event) => updateWave(wave.id, { gapMs: Math.max(0, Math.round((Number(event.target.value) || 0) * 1000)) })} />
+        <span className="muted">秒</span>
+        <button type="button" onClick={() => onChange(waves.filter(item => item.id !== wave.id))} disabled={waves.length <= 1}>删除波次</button>
+      </div>
+      {wave.enemies.length === 0 && <p className="muted rotation-empty">这个波次还没有敌人。</p>}
+      {wave.enemies.map(enemy => <div key={enemy.id} className="rotation-enemy-card">
+        <div className="rotation-enemy-head">
+          <Combobox
+            value={enemy.enemyId ?? ""}
+            options={enemies.map(item => ({ value: item.id, label: item.name, icon: item.icon, hint: `${item.category} · ${item.element}`, keywords: `${item.category} ${item.element}` }))}
+            onChange={(id) => {
+              const found = enemies.find(item => item.id === id);
+              if (found) {
+                const template = makeEnemy(found, enemy.level, breaks);
+                updateEnemy(wave.id, enemy.id, { ...template, id: enemy.id });
+              }
+            }}
+            emptyLabel="自定义敌人"
+            placeholder="选择敌人"
+            className="rotation-enemy-combo"
+          />
+          <button type="button" onClick={() => onChange(waves.map(item => item.id === wave.id ? { ...item, enemies: item.enemies.filter(x => x.id !== enemy.id) } : item))}>删除</button>
+        </div>
+        <div className="rotation-enemy-fields">
+          <label>等级<input type="number" min={1} value={enemy.level} onChange={(event) => {
+            const level = Math.max(1, Number(event.target.value) || 1);
+            const found = enemies.find(item => item.id === enemy.enemyId);
+            if (found) {
+              const t = makeEnemy(found, level, breaks);
+              updateEnemy(wave.id, enemy.id, { level, hp: t.hp, maxHp: t.maxHp, defense: t.defense, toughnessMax: t.toughnessMax, toughness: t.toughness, canBreak: t.canBreak });
+            } else updateEnemy(wave.id, enemy.id, { level });
+          }} /></label>
+          <label>生命<input type="number" min={1} value={enemy.maxHp} onChange={(event) => {
+            const maxHp = Math.max(1, Number(event.target.value) || 1);
+            updateEnemy(wave.id, enemy.id, { maxHp, hp: Math.min(maxHp, enemy.hp || maxHp) });
+          }} /></label>
+          <label>防御<input type="number" min={0} value={enemy.defense} onChange={(event) => updateEnemy(wave.id, enemy.id, { defense: Math.max(0, Number(event.target.value) || 0) })} /></label>
+          <label>架势上限<input type="number" min={0} value={enemy.toughnessMax} onChange={(event) => {
+            const toughnessMax = Math.max(0, Number(event.target.value) || 0);
+            updateEnemy(wave.id, enemy.id, { toughnessMax, toughness: toughnessMax, canBreak: toughnessMax > 0 && enemy.canBreak });
+          }} /></label>
+          <label>当前架势<input type="number" min={0} value={enemy.toughness} onChange={(event) => updateEnemy(wave.id, enemy.id, { toughness: Math.max(0, Number(event.target.value) || 0) })} /></label>
+          <label>属性<input value={enemy.elements.join("、")} onChange={(event) => updateEnemy(wave.id, enemy.id, { elements: event.target.value.split(/[、,，/]/).map(x => x.trim()).filter(Boolean) })} /></label>
+          <label>元素抗<input type="number" value={enemy.elementResistance} onChange={(event) => updateEnemy(wave.id, enemy.id, { elementResistance: Number(event.target.value) || 0 })} /></label>
+          <label>特殊抗<input type="number" value={enemy.resistance} onChange={(event) => updateEnemy(wave.id, enemy.id, { resistance: Number(event.target.value) || 0 })} /></label>
+          <label className="rotation-check"><input type="checkbox" checked={enemy.canBreak} onChange={(event) => updateEnemy(wave.id, enemy.id, { canBreak: event.target.checked })} />可破架势</label>
+          <label className="rotation-check"><input type="checkbox" checked={enemy.enraged} onChange={(event) => updateEnemy(wave.id, enemy.id, { enraged: event.target.checked })} />狂暴</label>
+        </div>
+      </div>)}
+      <div className="rotation-wave-actions">
+        <button type="button" onClick={() => {
+          onEdit();
+          const found = enemies[0];
+          if (found) onChange(waves.map(item => item.id === wave.id ? { ...item, enemies: [...item.enemies, makeEnemy(found, 60, breaks)] } : item));
+        }}>+ 添加敌人</button>
+      </div>
+    </div>)}
+    <div className="rotation-wave-actions">
+      <button type="button" onClick={() => onChange([...waves, newWave()])}>+ 添加波次</button>
+    </div>
+  </div>;
+}
+
+function SkillColumns({ actors, onAdd }: {
+  actors: (ActorView | undefined)[];
+  onAdd: (actor: number, skill: ParsedSkill, component: DamageComponent) => void;
+}) {
+  return <div className="team-row rotation-skill-columns" aria-label="三名角色技能段">
+    {[0, 1, 2].map(index => {
+      const actor = actors[index];
+      return <div key={index} className="member-card rotation-skill-card">
+        <div className="member-head"><span className="member-role">{index === 0 ? "主控" : `队友 ${index}`} · 技能段</span><b>{actor?.name ?? "未选择角色"}</b></div>
+        {(!actor || actor.parsed.length === 0) && <p className="muted rotation-empty">当前角色没有可添加的技能段。</p>}
+        {actor?.parsed.map(skill => <div key={skill.id} className="rotation-skill-block">
+          <div className="rotation-skill-head"><b>{skill.title}</b><span className="muted">{skill.kind}</span></div>
+          {skill.damage.filter(component => !component.reference && !component.inactiveVariant).map(component => <div key={component.key} className="rotation-skill-row">
+            <span>{component.name}</span>
+            <span className="muted">{component.castOnly ? "仅施放" : `${component.ratio}%${component.hits > 1 ? `×${component.hits}` : ""}`}</span>
+            <span className="rotation-skill-tags">{component.type === "normal" ? "常规" : component.type === "overload" ? "超限" : "真伤"} · {component.element}</span>
+            <button type="button" onClick={() => onAdd(actor.index, skill, component)}>加入轴</button>
+          </div>)}
+        </div>)}
+      </div>;
+    })}
+  </div>;
+}
+
+function RowDetail({ row }: { row: RotationRow | undefined }) {
+  if (!row) return <div className="rotation-detail-empty muted">展开左侧输出轴并点击任意段，这里显示该时刻的敌人状态、破韧、狂暴与主控 Buff。</div>;
+  return <div className="rotation-row-detail">
+    <div className="rotation-detail-meta">
+      <span>时刻 <b>{fmtTime(row.timeMs)}</b></span>
+      <span>第 {row.cycle + 1} 轮</span>
+      <span>{row.actorName} · {row.skillTitle} · {row.componentName}</span>
+      {row.skipped && <span className="t-gap">{row.skipped}</span>}
+    </div>
+    <div className="rotation-enemy-snapshots">
+      {row.enemies.map(enemy => <div key={`${enemy.wave}:${enemy.id}`} className={`rotation-enemy-snapshot ${enemy.broken ? "broken" : ""} ${enemy.enraged ? "enraged" : ""}`}>
+        <div className="rotation-snapshot-head">
+          <span>W{enemy.wave + 1} · {enemy.name}</span>
+          <span className="muted">{enemy.alive ? "存活" : "已击杀"}</span>
+          {enemy.enraged && <span className="combat-label warn">狂暴</span>}
+          {enemy.broken && <span className="combat-label warn">已破韧 · 剩余 {fmtTime(enemy.brokenRemainingMs)}</span>}
+        </div>
+        <div className="rotation-bar-row"><span>生命</span><div className="rotation-bar"><i style={{ width: `${Math.max(0, Math.min(100, enemy.hp / Math.max(1, enemy.maxHp) * 100))}%` }} /></div><b>{fmtNum(enemy.hp)} / {fmtNum(enemy.maxHp)}</b></div>
+        {enemy.toughnessMax > 0 && <div className="rotation-bar-row"><span>架势</span><div className="rotation-bar toughness"><i style={{ width: `${Math.max(0, Math.min(100, enemy.toughness / Math.max(1, enemy.toughnessMax) * 100))}%` }} /></div><b>{fmtNum(enemy.toughness)} / {fmtNum(enemy.toughnessMax)}</b></div>}
+      </div>)}
+    </div>
+    <div className="rotation-buffs-snapshot">
+      <div className="rotation-detail-subtitle">当前主控 Buff</div>
+      {row.buffs.length === 0 ? <span className="muted">无自定义 Buff / Debuff 生效</span> : row.buffs.map(buff => <div key={buff.id} className="rotation-buff-line">
+        <span>{buff.name}</span>
+        <span className="muted">层数 {buff.stacks} · 剩余 {buff.remainingMs === null ? "全程" : fmtTime(buff.remainingMs)}</span>
+      </div>)}
+    </div>
+    <div className="rotation-marks-snapshot">
+      <span className="muted">持有印记</span>
+      {Object.entries(row.marks).length === 0 ? <span className="muted">无</span> : Object.entries(row.marks).map(([element, count]) => <span key={element} className="mark-chip">{element} <b>×{count}</b></span>)}
+    </div>
+  </div>;
+}
+
+export default function Rotation() {
+  const [data, setData] = useState<LoadoutData | null>(null);
+  const [skillsMap, setSkillsMap] = useState<HeroSkillsMap | null>(null);
+  const [petMap, setPetMap] = useState<PetSkillsMap | null>(null);
+  const [petBuildData, setPetBuildData] = useState<PetBuildData | null>(null);
+  const [soulData, setSoulData] = useState<SoulessenceData | null>(null);
+  const [heroSegments, setHeroSegments] = useState<HeroSegmentBundle | null>(null);
+  const [enemies, setEnemies] = useState<Enemy[]>([]);
+  const [enemyBreak, setEnemyBreak] = useState<Record<string, EnemyBreak>>({});
+  const [rotationData, setRotationData] = useState<RotationData | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [team, setTeam] = useState<Member[] | null>(null);
+  const [skillSelections, setSkillSelections] = useState<HeroSkillSelections>({});
+  const [waves, setWaves] = useState<RotationWave[]>([]);
+  const [effects, setEffects] = useState<RotationCustomEffect[]>([]);
+  const savedAxis = useMemo(() => readRotationAxisShare(), []);
+  const [axis, setAxis] = useState<AxisSegmentState[]>(() => savedAxis?.segments ?? []);
+  const [axisGroups, setAxisGroups] = useState<AxisGroup[]>(() => savedAxis?.groups ?? []);
+  const [ready, setReady] = useState(false);
+  const [selectedRowIndex, setSelectedRowIndex] = useState(0);
+  const [solving, setSolving] = useState(false);
+  const [solveMsg, setSolveMsg] = useState("");
+  const [solveError, setSolveError] = useState("");
+  const [solutions, setSolutions] = useState<RotationSolution[]>([]);
+  const [appliedRank, setAppliedRank] = useState(0);
+  const solveVersion = useRef(0);
+  const solveController = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const enemyData = loadEnemyBreak().catch(error => { if (error instanceof DataVersionError) throw error; return {}; });
+    Promise.all([
+      loadLoadout(), loadHeroSkills(), loadPetSkills(), loadEnemies(), loadPetBuildData(), loadSoulessence(),
+      loadHeroSegments(), enemyData, loadRotationData(),
+    ]).then(([loadout, skills, pets, enemyList, builds, souls, segments, breaks, rotation]) => {
+      setData(loadout); setSkillsMap(skills); setPetMap(pets); setPetBuildData(builds);
+      setSoulData(souls); setHeroSegments(segments); setEnemies(enemyList); setEnemyBreak(breaks); setRotationData(rotation);
+      const fallback = loadout.heroes.find(h => h.id === "107001")?.id ?? loadout.heroes[0]?.id ?? "";
+      const restored = savedAxis && loadout.heroes.some(h => h.id === savedAxis.heroId) ? savedAxis.heroId : fallback;
+      const shared = loadSharedTeam();
+      const validShared = shared && shared.every(member => !member.heroId || loadout.heroes.some(h => h.id === member.heroId));
+      setTeam(validShared ? shared : [newMember(restored), newMember(""), newMember("")]);
+      if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
+        setSkillSelections({ [restored]: savedAxis.skillLevels });
+      }
+      const def = enemyList.find(e => e.name === "迅狼") ?? enemyList[0];
+      if (def) setWaves([{ id: newId("wave"), name: "波次 1", enemies: [makeEnemy(def, 60, breaks)], gapMs: 1000 }]);
+      setReady(true);
+    }).catch(error => setErr(String(error)));
+  }, [savedAxis]);
+
+  const mainHeroId = team?.[0]?.heroId ?? "";
+  useEffect(() => {
+    if (!ready || !team || !mainHeroId) return;
+    saveSharedTeam(team);
+  }, [ready, team, mainHeroId]);
+
+  useEffect(() => {
+    if (!ready || !mainHeroId) return;
+    saveRotationAxisShare({
+      version: 1, heroId: mainHeroId, heroName: skillsMap?.[mainHeroId]?.name,
+      skillLevels: skillSelections[mainHeroId], segments: axis, groups: axisGroups,
+    });
+  }, [ready, mainHeroId, skillsMap, skillSelections, axis, axisGroups]);
+
+  const petOptions = useMemo(() => {
+    if (!petMap) return [];
+    return Object.entries(petMap).map(([id, pet]) => ({
+      value: id, label: pet.name, hint: pet.element, icon: `/data/media/pets/${id}.webp`,
+    })).sort((a, b) => a.label.localeCompare(b.label, "zh-CN"));
+  }, [petMap]);
+
+  const actorViews = useMemo<ActorView[]>(() => {
+    if (!data || !team || !skillsMap || !soulData || !petBuildData || !rotationData) return [];
+    return team.map((member, index) => {
+      const hero = data.heroes.find(item => item.id === member.heroId);
+      if (!hero) return null;
+      const parsed = compileSkills(member.heroId, skillsMap[member.heroId], skillSelections[member.heroId], heroSegments, member.grade);
+      const pet = constructPetParsed(index, member, petMap ?? {}, petBuildData, rotationData);
+      const allParsed = [...parsed, ...pet.parsed];
+      const mainElements = [...elementsFromTags(skillsMap[member.heroId]?.tags)];
+      const stats = computeStats(data, hero, { ...member, favorability: 1 }, [], soulData,
+        heroDamageElements(skillsMap[member.heroId]), { eventAxis: true });
+      return {
+        index, member, hero, name: skillsMap[member.heroId]?.name ?? hero.name, parsed: allParsed, stats,
+        build: { index, name: skillsMap[member.heroId]?.name ?? hero.name, level: member.level, panel: stats.totals, selfMods: stats.selfMods },
+        mainElements,
+      };
+    }).filter((actor): actor is ActorView => !!actor);
+  }, [data, team, skillsMap, soulData, petBuildData, rotationData, heroSegments, skillSelections, petMap]);
+
+  const allParsed = useMemo(() => actorViews.flatMap(actor => actor.parsed), [actorViews]);
+  const actionMeta = useMemo(() => {
+    const map = new Map<string, ActionMeta>();
+    if (!rotationData || !skillsMap) return map;
+    for (const actor of actorViews) {
+      for (const skill of actor.parsed) {
+        const heroSkill = skillsMap[actor.member.heroId]?.skills.find(item => item.id === skill.id);
+        const rec = heroSkill ? selectedSkillLevel(heroSkill, skillSelections[actor.member.heroId]) : undefined;
+        const isPet = skill.damage.some(component => component.key.startsWith("pet:"));
+        const timing = rotationData.skills[skill.id];
+        const durationMs = Math.max(isPet ? 200 : 150, (timing?.seconds ?? 0.8) * 1000);
+        const cooldownMs = isPet ? 0 : Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000);
+        for (const component of skill.damage) {
+          if (component.reference || component.inactiveVariant) continue;
+          if (isPet) {
+            const petMeta = constructPetParsed(actor.index, actor.member, petMap ?? {}, petBuildData, rotationData).meta.get(component.key);
+            if (petMeta) { map.set(component.key, petMeta); continue; }
+          }
+          map.set(component.key, {
+            actor: actor.index, ownerName: actor.name, source: "hero", skillId: skill.id, skillTitle: skill.title,
+            panel: actor.stats.totals, heroLevel: actor.member.level, selfMods: actor.stats.selfMods,
+            durationMs, cooldownMs,
+          });
+        }
+      }
+    }
+    return map;
+  }, [actorViews, rotationData, skillsMap, skillSelections, petMap, petBuildData]);
+
+  const resolved = useMemo(() => resolveAxis(axis, allParsed), [axis, allParsed]);
+  const segments = useMemo<RotationSegment[]>(() => {
+    return axis.flatMap(segment => {
+      const found = resolved.resolvedAxis.find(item => item.id === segment.id);
+      if (!found) return [];
+      const meta = actionMeta.get(segment.componentKey);
+      if (!meta) return [];
+      return [{
+        id: segment.id, actor: meta.actor, componentKey: segment.componentKey, component: found.component,
+        skillTitle: meta.skillTitle, panel: meta.panel, heroLevel: meta.heroLevel,
+        consume: segment.consume, produce: segment.produce, delayMs: segment.delayMs ?? 0,
+        targets: segment.hits ?? 1, durationMs: meta.durationMs, cooldownMs: meta.cooldownMs,
+        skillId: meta.skillId, source: meta.source, selfMods: meta.selfMods,
+      }];
+    });
+  }, [axis, resolved, actionMeta]);
+
+  const simulation = useMemo(() => {
+    if (!rotationData || segments.length === 0 || waves.length === 0 || actorViews.length === 0) return null;
+    return simulateRotation({
+      segments, actors: actorViews.map(actor => actor.build), waves, effects, data: rotationData,
+      maxMs: 120_000, maxCycles: 40, collectRows: true, strict: false,
+    });
+  }, [rotationData, segments, actorViews, waves, effects]);
+
+  const selectedRow = simulation?.rows.find(row => row.index === selectedRowIndex) ?? simulation?.rows[0];
+
+  function cancelSolve() {
+    solveVersion.current++;
+    solveController.current?.abort();
+    solveController.current = null;
+  }
+  function clearSolve() {
+    cancelSolve();
+    setSolving(false); setSolveMsg(""); setSolveError(""); setSolutions([]); setAppliedRank(0);
+  }
+  useEffect(() => () => { cancelSolve(); }, []);
+
+  function handleAxisChange(next: AxisSegmentState[]) {
+    clearSolve(); setAxis(next); setSelectedRowIndex(0);
+  }
+  function handleGroupsChange(next: AxisGroup[]) {
+    setAxisGroups(next);
+  }
+  function clearSolveOnly() { clearSolve(); }
+  function patchMember(index: number, patch: Partial<Member>) {
+    clearSolveOnly();
+    const next = patch.heroId ? { ...patch, grade: gradeFor(patch.heroId) } : patch;
+    setTeam(current => {
+      if (!current) return current;
+      if (next.heroId && current.some((member, i) => i !== index && member.heroId === next.heroId)) return current;
+      return current.map((member, i) => i === index ? { ...member, ...next } : member);
+    });
+  }
+  function changeSkillLevel(heroId: string, skillId: string, level: string) {
+    clearSolveOnly();
+    setSkillSelections(current => ({ ...current, [heroId]: { ...current[heroId], [skillId]: Number(level) } }));
+  }
+  function setEquip(index: number, slot: number, id: string) {
+    clearSolveOnly();
+    setTeam(current => {
+      if (!current) return current;
+      const member = current[index];
+      const equip = data?.equipment.find(item => item.id === id);
+      const equipment = [...member.equipment];
+      equipment[slot - 1] = id ? { id, level: equip?.maxLevel ?? 15, star: equip?.maxStar ?? 6, quality: equip?.quality?.length ?? 5 } : null;
+      return current.map((item, i) => i === index ? { ...item, equipment } : item);
+    });
+  }
+  function patchEquip(index: number, slot: number, patch: Partial<{ level: number; star: number; quality: number }>) {
+    clearSolveOnly();
+    setTeam(current => {
+      if (!current) return current;
+      const member = current[index];
+      const currentEquip = member.equipment[slot - 1];
+      if (!currentEquip) return current;
+      const equipment = [...member.equipment];
+      equipment[slot - 1] = { ...currentEquip, ...patch };
+      return current.map((item, i) => i === index ? { ...item, equipment } : item);
+    });
+  }
+  function setSoul(index: number, id: string, patch?: Partial<SoulChoice>) {
+    clearSolveOnly();
+    setTeam(current => {
+      if (!current) return current;
+      const item = id ? soulData?.items[id] : null;
+      const prior = current[index].soul;
+      const soul = id && item ? {
+        id, level: Math.min(item.maxLevel, prior?.level ?? item.maxLevel),
+        star: Math.min(SOUL_MAX_STAR, prior?.star ?? soulData?.maxStar ?? SOUL_MAX_STAR), ...patch,
+      } : undefined;
+      return current.map((member, i) => i === index ? { ...member, soul } : member);
+    });
+  }
+  function changeWaves(next: RotationWave[]) { clearSolveOnly(); setWaves(next); }
+  function changeEffects(next: RotationCustomEffect[]) { clearSolveOnly(); setEffects(next); }
+  function addAction(_actorIndex: number, skill: ParsedSkill, component: DamageComponent) {
+    const previous = resolved.resolvedAxis.map(item => item.component);
+    const segment: AxisSegmentState = {
+      id: newId("rot-axis"),
+      componentKey: component.key,
+      hits: 1,
+      consume: { ...(component.requiredMarks ?? {}) },
+      produce: suggestedProduction(skill, component, previous),
+      groupId: null,
+      delayMs: 0,
+    };
+    handleAxisChange([...axis, segment]);
+  }
+  function applySolution(solution: RotationSolution) {
+    const byId = new Map(axis.map(segment => [segment.id, segment]));
+    const next = solution.order.map(id => byId.get(id)).filter((segment): segment is AxisSegmentState => !!segment);
+    if (!next.length) return;
+    setAxis(next);
+    setAppliedRank(solution.rank);
+    setSelectedRowIndex(0);
+  }
+  async function runRotationSolve() {
+    if (!rotationData || !segments.length || !actorViews.length) return;
+    const version = ++solveVersion.current;
+    solveController.current?.abort();
+    const controller = new AbortController();
+    solveController.current = controller;
+    setSolving(true); setSolveMsg("准备排轴搜索…"); setSolveError(""); setSolutions([]); setAppliedRank(0);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    try {
+      const output = await solveRotation({
+        segments, actors: actorViews.map(actor => actor.build), waves, effects, data: rotationData,
+        beamWidth: 64, maxResults: 50, maxMs: 120_000, maxCycles: 80, signal: controller.signal,
+        onProgress: message => { if (version === solveVersion.current) setSolveMsg(message); },
+      });
+      if (version !== solveVersion.current) return;
+      setSolutions(output.solutions);
+      setSolveMsg(output.reason);
+    } catch (error) {
+      if (version !== solveVersion.current) return;
+      if ((error as Error).name === "AbortError" || controller.signal.aborted) return;
+      setSolveError(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (version === solveVersion.current) {
+        setSolving(false);
+        if (solveController.current === controller) solveController.current = null;
+      }
+    }
+  }
+
+  if (err) return <div className="empty">数据加载失败：{err}</div>;
+  if (!data || !skillsMap || !petMap || !team || !soulData || !ready) return <div className="empty">正在加载排轴模拟数据…</div>;
+  const heroName = (id: string) => skillsMap[id]?.name || data.heroes.find(h => h.id === id)?.name || "—";
+  const h2prof = (id: string) => { const hero = data.heroes.find(h => h.id === id); return (hero && PROFESSION_NAMES[hero.profession]) || ""; };
+  const equipOptions = (slot: number) => data.equipment.filter(eq => eq.slot === slot)
+    .sort((a, b) => Number((b.rarityLabel || "").replace(/[^\d]/g, "")) - Number((a.rarityLabel || "").replace(/[^\d]/g, "")) || a.name.localeCompare(b.name, "zh-CN"));
+  const memberStat = (index: number) => actorViews.find(actor => actor.index === index)?.stats ?? null;
+  const unresolved = axis.length - resolved.resolvedAxis.length;
+
+  const renderMember = (member: Member, index: number) => {
+    const actor = actorViews.find(item => item.index === index);
+    const mainElements = actor?.mainElements ?? [];
+    return <MemberCard
+      key={index}
+      member={member}
+      index={index}
+      active={index === 0}
+      selectable={index === 0}
+      data={data}
+      team={team}
+      skillsMap={skillsMap}
+      soulData={soulData}
+      memberStat={memberStat(index)}
+      settled={{ facts: {}, effects: new Map(), preview: true }}
+      mainElements={mainElements}
+      skillSelections={skillSelections}
+      heroName={heroName}
+      h2prof={h2prof}
+      equipOptions={equipOptions}
+      onPatch={patchMember}
+      onHeroChange={(mi, heroId) => {
+        clearSolveOnly();
+        setAxis(current => current.filter(segment => actionMeta.get(segment.componentKey)?.actor !== mi));
+        patchMember(mi, { heroId, equipment: [null, null, null, null, null], soul: undefined });
+      }}
+      onEquip={setEquip}
+      onEquipPatch={patchEquip}
+      onSoul={setSoul}
+      onSkillLevel={changeSkillLevel}
+    />;
+  };
+
+  return <div className="rotation-page">
+    <p className="lede">
+      排轴模拟聚焦当前三人队伍与奇波，按敌人波次和自定义环境效果循环推算输出轴，直到全部敌人被击杀或到达搜索上限。
+      动作总时长取客户端配置的帧数与帧率，行前间隔可逐段填写；左侧先配置敌人和输出轴，右侧查看详细结算与最短击杀候选。
+    </p>
+    <div className="build-layout rotation-layout">
+      <section className="build-left" id="rotation-controls" aria-label="排轴设置">
+        <Panel title="目标敌人" className="build-target rotation-enemy-panel">
+          <EnemyEditor enemies={enemies} breaks={enemyBreak} waves={waves} onChange={changeWaves} onEdit={clearSolveOnly} />
+          <div className="rotation-effect-section">
+            <div className="rotation-effect-title">自定义 Buff / Debuff</div>
+            <EffectEditor effects={effects} onChange={changeEffects} data={rotationData} />
+          </div>
+        </Panel>
+        <Panel title="输出轴 · 循环排轴" className="build-axis">
+          <AxisPanel
+            segments={axis}
+            groups={axisGroups}
+            parsed={allParsed}
+            heroSkills={skillsMap[team[0]?.heroId]}
+            heroId={team[0]?.heroId}
+            onChange={handleAxisChange}
+            onGroups={handleGroupsChange}
+            timed
+            ownerOf={key => actionMeta.get(key)?.ownerName}
+            actions={<div className="solve-row axis-solve-row">
+              <button type="button" onClick={runRotationSolve} disabled={solving || !segments.length || !waves.length}>
+                {solving ? "计算中…" : "搜索最短击杀轴"}
+              </button>
+              {solving && <button type="button" onClick={() => { cancelSolve(); setSolving(false); setSolveMsg(""); }}>取消计算</button>}
+            </div>}
+          />
+          <div className="muted" style={{ marginTop: 6 }}>
+            {!segments.length && axis.length === 0 ? "先在右侧技能段列点击「加入轴」，或从输出轴底部添加伤害段。"
+              : unresolved > 0 ? `有 ${unresolved} 行无法匹配当前队伍技能，暂不参与排轴计算。`
+                : "当前轴会作为一个循环周期重复执行，直到全部波次被击杀。搜索会穷举当前轴段集合的排列并保留前 50 个候选。"}
+          </div>
+          <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
+            动作时间来自 4.1.0 导出配置，切换角色与破韧时长暂按固定模型估算；未纳入复杂冷却充能以外的特殊资源机制。
+          </div>
+        </Panel>
+      </section>
+
+      <section className="build-right">
+        <section className="solution-row rotation-solution-row" aria-label="排轴求解结果">
+          <div className="solution-row-head">
+            <b>求解结果</b>
+            <span className="muted" role="status">
+              {solving ? solveMsg || "正在搜索最短击杀轴…" : solutions.length
+                ? solveMsg || `共 ${solutions.length} 个输出轴排布，按击杀时间排序；点击候选切换左侧输出轴`
+                : "配置当前输出轴并点击「搜索最短击杀轴」后，这里显示前 50 个候选排布。"}
+            </span>
+          </div>
+          {solving && <div className="rotation-progress" role="status">{solveMsg}</div>}
+          {solveError && <p role="alert">求解失败：{solveError}</p>}
+          {solutions.length > 0 && <div className="solution-cards">
+            {solutions.map(solution => <button key={solution.rank} type="button"
+              className={`solution-card rotation-solution-card${solution.rank === appliedRank ? " on" : ""}`}
+              onClick={() => applySolution(solution)}>
+              <span className="solution-rank">#{solution.rank}</span>
+              <b>{solution.killed ? fmtTime(solution.killTimeMs) : "未击杀"} · {fmtNum(solution.totalDamage)} 伤害</b>
+              <span className="solution-team">{solution.segments.map(segment => `${segment.actor === 0 ? "主" : `队${segment.actor}`}(${segment.component.name})`).join(" → ")}</span>
+              <span className="solution-pets">循环 {solution.cycles} 轮 · 剩余生命 {fmtNum(solution.remainingHp)}</span>
+            </button>)}
+          </div>}
+        </section>
+
+        <div className="team-row">
+          {team.map((member, i) => renderMember(member, i))}
+        </div>
+        <div className="team-row pet-cards-row" aria-label="奇波培养">
+          {team.map((member, i) => {
+            const pet = member.pet ? petMap[member.pet] : undefined;
+            const actor = actorViews.find(item => item.index === i);
+            const opts = { elements: actor?.mainElements ?? [], isPartner: i === 0 };
+            return <PetBuildCard key={i} role={i === 0 ? "主控" : `队友 ${i}`}
+              petId={member.pet} pet={pet} options={petOptions} data={petBuildData} build={member.petBuild}
+              objective={undefined} target={opts} battle={{ breakable: waves.flatMap(w => w.enemies).some(e => e.canBreak) }}
+              buffs={[]} recipients={[]} delta={null} directAxes
+              onPet={(id) => {
+                clearSolveOnly();
+                const petData = id ? petMap[id] : undefined;
+                const profile = id ? petBuildData?.pets[id] : undefined;
+                patchMember(i, { pet: id || null, petBuild: petData && profile && petBuildData ? defaultPetBuild(profile) : undefined });
+              }}
+              onBuild={(build) => { clearSolveOnly(); patchMember(i, { petBuild: build }); }}
+            />;
+          })}
+        </div>
+
+        <Panel className="build-settlement rotation-detail-panel" title="输出轴详细">
+          <div className="rotation-detail-split">
+            <div className="rotation-detail-left">
+              {simulation ? <>
+                <div className="rotation-detail-summary">
+                  <span>总伤 <b>{fmtNum(simulation.totalDamage)}</b></span>
+                  <span>用时 <b>{fmtTime(simulation.killTimeMs)}</b></span>
+                  <span>循环 <b>{simulation.cycles}</b> 轮</span>
+                  {simulation.killed ? <span className="combat-label ok">已击杀全部敌人</span> : <span className="combat-label warn">未击杀{simulation.invalidReason ? `：${simulation.invalidReason}` : ""}</span>}
+                </div>
+                <AxisResultList rows={simulation.rows.map(row => <div key={row.index}
+                  className={`axis-result-row rotation-detail-row${row.skipped ? " bad" : ""}${selectedRow?.index === row.index ? " is-selected" : ""}`}
+                  onClick={() => setSelectedRowIndex(row.index)}>
+                  <span className="axis-result-order">{row.index + 1}</span>
+                  <span className="axis-result-name">{row.actorName} · {row.skillTitle} · {row.componentName}</span>
+                  <span className="axis-result-element">{row.element}</span>
+                  <span className="axis-result-damage">{row.skipped ? "未触发" : fmtNum(row.damage)}</span>
+                  <span className="axis-result-marks">
+                    <span className="muted">第 {row.cycle + 1} 轮 · {fmtTime(row.endMs)}</span>
+                  </span>
+                </div>)} />
+              </> : <p className="muted">当前没有可结算的输出轴或敌人配置。</p>}
+            </div>
+            <div className="rotation-detail-right">
+              <RowDetail row={selectedRow} />
+            </div>
+          </div>
+        </Panel>
+
+        <SkillColumns actors={[0, 1, 2].map(index => actorViews.find(actor => actor.index === index))} onAdd={addAction} />
+      </section>
+    </div>
+  </div>;
+}

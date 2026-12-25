@@ -24,6 +24,8 @@ interface Props {
   index: number;
   active: boolean;
   selectionOnly?: boolean;
+  /** 完整角色卡也允许切换角色（排轴模拟的主控卡使用）。 */
+  selectable?: boolean;
   data: LoadoutData;
   team: TeamMemberState[];
   skillsMap: HeroSkillsMap;
@@ -49,6 +51,7 @@ export default function MemberCard({
   index,
   active,
   selectionOnly = false,
+  selectable = false,
   data,
   team,
   skillsMap,
@@ -118,7 +121,7 @@ export default function MemberCard({
     <div className={`member-card ${active ? "active" : ""}`}>
       <div className="member-head">
         <span className="member-role">{index === 0 ? "主控" : `队友 ${index}`}</span>
-        {!selectionOnly && active && (
+        {!selectionOnly && active && !selectable && (
           <>
             {skillsMap[member.heroId]?.avatar && (
               <img className="member-avatar" src={skillsMap[member.heroId].avatar!} alt="" />
@@ -126,7 +129,7 @@ export default function MemberCard({
             <b>{heroName(member.heroId)}</b>
           </>
         )}
-        {(selectionOnly || !active) && (
+        {(selectionOnly || !active || selectable) && (
           <Combobox
             className="member-hero"
             value={member.heroId}

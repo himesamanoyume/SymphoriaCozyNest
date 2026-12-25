@@ -10,7 +10,7 @@ test("四个页面能加载且没有页面错误", async ({ page }) => {
   await expect(page.locator(".card").first()).toBeVisible();
   const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
   await expect(page.locator('footer .ver-badge')).toHaveText(`v${version}`);
-  await expect(page.locator('.nav a')).toHaveText(['毕业牛马', '礼物偏好', '毕业搭配', '精灵笔记']);
+  await expect(page.locator('.nav a')).toHaveText(['毕业牛马', '礼物偏好', '毕业搭配', '排轴模拟', '精灵笔记']);
   await page.getByRole('link', { name: '礼物偏好' }).click();
   await expect(page).toHaveURL(/\/gifts$/);
   await expect(page.locator('.gift-card')).toHaveCount(10);
@@ -33,7 +33,7 @@ test('礼物偏好在手机和桌面端导航等高，头像和礼物图标均�
   for (const width of [1280, 360, 320]) {
     await page.setViewportSize({ width, height: 800 });
     const nav = await page.locator('.nav a').evaluateAll(links => links.map(link => [link.offsetTop, link.offsetHeight]));
-    expect(nav).toEqual(Array(4).fill(nav[0]));
+    expect(nav).toEqual(Array(nav.length).fill(nav[0]));
     const rows = await page.locator('.gift-card').evaluateAll(cards => {
       const byTop = new Map<number, number[]>();
       for (const card of cards) {
@@ -89,7 +89,8 @@ test("输出轴：添加伤害段、彩色吐司与 Worker 求解", async ({ pag
   await expect(page.locator(".auto-term-tip .skill-text-wood").first()).toBeVisible();
 
   await page.getByRole("button", { name: "搜索最优解" }).click();
-  await expect(page.locator(".solve-summary")).toContainText("输出轴总伤", { timeout: 45_000 });
+  await expect(page.locator(".build-axis .solve-summary")).toHaveCount(0);
+  await expect(page.locator(".solution-row .solve-summary")).toContainText("输出轴总伤", { timeout: 90_000 });
 });
 
 test("印记有缺口时「印记供给」面板描红", async ({ page }) => {

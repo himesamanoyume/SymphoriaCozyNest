@@ -49,6 +49,8 @@ interface Props {
   delta: number | null;
   onPet: (id: string) => void;
   onBuild: (build: PetBuild) => void;
+  /** 排轴模式：右侧显示可直接填写的六维数值，而不是只读因子加成。 */
+  directAxes?: boolean;
 }
 
 const fmtAxisValue = (id: string, value: number) =>
@@ -56,7 +58,7 @@ const fmtAxisValue = (id: string, value: number) =>
     ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
     : Math.round(value).toLocaleString("zh-CN");
 
-export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, report, recipients, delta, onPet, onBuild }: Props) {
+export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, report, recipients, delta, onPet, onBuild, directAxes = false }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
@@ -170,18 +172,41 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
           />
         </div>
         <div className="pet-six-rows">
-          <div className="pet-six-head"><span>维度</span><span>因子加成</span><Term tip="潜能评级从 F 到 SSS。图上数值含当前潜能、满源脉、常驻因子和牵绊继承。暴击率潜能直接加百分点，其他维度按倍率计算。">潜能</Term></div>
+          <div className="pet-six-head"><span>维度</span><span>{directAxes ? "数值" : "因子加成"}</span><Term tip="潜能评级从 F 到 SSS。图上数值含当前潜能、满源脉、常驻因子和牵绊继承。暴击率潜能直接加百分点，其他维度按倍率计算。">潜能</Term></div>
           {data.axes.map((axis) => {
             const value = axisDeltas[axis.id];
+            const directValue = current.dimensionOverrides?.[axis.id];
             return (
               <div key={axis.id} className={`pet-six-row ${priorities.includes(axis.id) ? "on" : ""}`}>
                 <span>
                   {attrIcon(axis.id) && <img className="attr-icon" src={attrIcon(axis.id)!} alt="" loading="lazy" />}
                   {axis.name}
                 </span>
-                <b className="pet-six-value" role="note" onClick={(event) => showHint("所选因子给这一维加了多少", event.currentTarget)}>
-                  {value === 0 ? "—" : `${value > 0 ? "+" : ""}${fmtAxisValue(axis.id, value)}`}
-                </b>
+                {directAxes ? (
+                  <input
+                    className="pet-six-input"
+                    type="number"
+                    min={0}
+                    step="any"
+                    aria-label={`${axis.name}数值`}
+                    value={directValue !== undefined ? String(directValue) : String(Math.round((panel.total[axis.id] ?? 0) * 100) / 100)}
+                    onChange={(event) => {
+                      const raw = event.target.value;
+                      const overrides = { ...(current.dimensionOverrides ?? {}) };
+                      if (raw === "") delete overrides[axis.id];
+                      else {
+                        const next = Number(raw);
+                        if (!Number.isFinite(next) || next < 0) return;
+                        overrides[axis.id] = next;
+                      }
+                      onBuild({ ...current, dimensionOverrides: Object.keys(overrides).length ? overrides : undefined });
+                    }}
+                  />
+                ) : (
+                  <b className="pet-six-value" role="note" onClick={(event) => showHint("所选因子给这一维加了多少", event.currentTarget)}>
+                    {value === 0 ? "—" : `${value > 0 ? "+" : ""}${fmtAxisValue(axis.id, value)}`}
+                  </b>
+                )}
                 <PotentialSelect label={`${axis.name}潜能等级`}
                   value={String(current.potentials[axis.id] ?? DEFAULT_POTENTIAL_RANK)}
                   onChange={rank => onBuild({ ...current, potentials: { ...current.potentials, [axis.id]: Number(rank) } })} />

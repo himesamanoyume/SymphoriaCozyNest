@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import { simulateRotation } from '../../src/rotation/engine';
+import { solveRotation } from '../../src/rotation/solve';
+import type { RotationActorBuild, RotationData, RotationSegment, RotationWave } from '../../src/rotation/types';
+import type { DamageComponent } from '../../src/logic/skills';
+
+const component = (key: string, ratio = 100, hits = 1, extra: Partial<DamageComponent> = {}): DamageComponent => ({
+  key, name: key, label: key, basis: 'ATK', ratio, hits, element: '风', type: 'normal', category: '普攻',
+  canCrit: false, sourceText: '', ...extra,
+});
+
+const data: RotationData = {
+  schema: 1, source: { exportVersion: '4.1.0', sha256: 'test', timingRows: 1 },
+  skills: {}, weakBreak: { 99: 100 }, abyssBuffs: [], buffGroups: [],
+};
+
+const actors: RotationActorBuild[] = [{
+  index: 0, name: '主控', level: 100,
+  panel: { '1': 1000, '7': 0, '8': 10000, '21': 0, '29': 0, '107': 0, '229': 0 },
+  selfMods: {},
+}];
+
+const enemy = (id: string, hp: number, extra: Partial<RotationWave['enemies'][number]> = {}) => ({
+  id, enemyId: id, name: id, category: '普通', elements: ['无'], level: 60, hp, maxHp: hp, defense: 0,
+  elementResistance: 0, resistance: 0, toughness: 0, toughnessMax: 0, canBreak: false, broken: false,
+  brokenUntil: 0, enraged: false, ...extra,
+});
+
+const segment = (id: string, overrides: Partial<RotationSegment> = {}): RotationSegment => ({
+  id, actor: 0, componentKey: id, component: component(id), skillTitle: '测试', panel: actors[0].panel,
+  heroLevel: 100, consume: {}, produce: {}, delayMs: 0, targets: 1, durationMs: 1000,
+  cooldownMs: 0, skillId: 'test', source: 'hero', ...overrides,
+});
+
+describe('排轴模拟', () => {
+  it('按动作时长循环到击杀，并记录逐段快照', () => {
+    const result = simulateRotation({
+      segments: [segment('a')], actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2500)] }],
+    });
+    expect(result.killed).toBe(true);
+    expect(result.killTimeMs).toBe(3000);
+    expect(result.totalDamage).toBe(2500);
+    expect(result.cycles).toBe(3);
+    expect(result.rows).toHaveLength(3);
+    expect(result.rows[2].enemies[0].hp).toBe(0);
+  });
+
+  it('多波次之间加入波次间隔', () => {
+    const result = simulateRotation({
+      segments: [segment('a')], actors, effects: [], data,
+      waves: [
+        { id: 'w1', name: '第一波', gapMs: 500, enemies: [enemy('e1', 1000)] },
+        { id: 'w2', name: '第二波', gapMs: 0, enemies: [enemy('e2', 1000)] },
+      ],
+    });
+    expect(result.killed).toBe(true);
+    expect(result.killTimeMs).toBe(2500);
+    expect(result.rows[0].enemies.find(e => e.id === 'e2')?.hp).toBe(1000);
+    expect(result.rows[1].enemies.find(e => e.id === 'e2')?.hp).toBe(0);
+  });
+
+  it('逐击消耗架势条，破韧后记录剩余时间；可自定义 buff 按时到期', () => {
+    const result = simulateRotation({
+      segments: [segment('a', { component: component('a', 100, 1, { nativeElementId: 99 }) })],
+      actors, effects: [{
+        id: 'buff', name: '增伤', scope: 'team', kind: 'damage', value: 100, durationMs: 1500, stacks: 1,
+      }], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [
+        enemy('e', 10000, { toughnessMax: 150, toughness: 150, canBreak: true }),
+      ] }],
+    });
+    // 第一击在 1s 结束，增伤有效；第二击在 2s 结束，增伤到期。
+    expect(result.rows[0].damage).toBe(2000);
+    expect(result.rows[0].buffs[0].remainingMs).toBe(500);
+    expect(result.rows[1].damage).toBe(1000);
+    expect(result.rows[1].buffs).toHaveLength(0);
+    expect(result.rows[0].enemies[0].toughness).toBe(50);
+    expect(result.rows[1].enemies[0].toughness).toBe(0);
+    expect(result.rows[1].enemies[0].broken).toBe(true);
+    expect(result.rows[1].enemies[0].brokenRemainingMs).toBe(1500);
+  });
+
+  it('印记不足时严格搜索拒绝，手动结算记录未触发', () => {
+    const manual = simulateRotation({
+      segments: [segment('a', { consume: { 风: 1 } })], actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000)] }],
+      maxCycles: 1,
+    });
+    expect(manual.rows[0].skipped).toContain('缺少风印记');
+    expect(manual.totalDamage).toBe(0);
+    const strict = simulateRotation({
+      segments: [segment('a', { consume: { 风: 1 } })], actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 1000)] }],
+      strict: true,
+    });
+    expect(strict.valid).toBe(false);
+    expect(strict.invalidReason).toContain('缺少风印记');
+  });
+
+  it('排轴搜索按最短击杀时间排序并返回不同排列', async () => {
+    const result = await solveRotation({
+      segments: [
+        segment('a', { component: component('a', 50), durationMs: 1000 }),
+        segment('b', { component: component('b', 200), durationMs: 100 }),
+      ],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2000)] }],
+      beamWidth: 8, maxResults: 50,
+    });
+    expect(result.solutions).toHaveLength(2);
+    expect(result.solutions[0].order).toEqual(['b', 'a']);
+    expect(result.solutions[0].killTimeMs).toBe(100);
+    expect(result.solutions[1].killTimeMs).toBe(1100);
+    expect(result.solutions[0].rank).toBe(1);
+  });
+});

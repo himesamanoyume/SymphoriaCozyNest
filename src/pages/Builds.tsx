@@ -68,6 +68,7 @@ import AxisPanel from "../components/AxisPanel";
 import AxisShareSummary from "../components/AxisShareSummary";
 import { parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import { readAxisShare, saveAxisShare } from "../stores/axis";
+import { saveSharedTeam } from "../stores/rotationTeam";
 import { Panel } from "../ui/Panel";
 import { confirmAction, toast } from "../ui/feedback";
 import { attrIcon, MARK_ICON } from "../logic/icons";
@@ -152,6 +153,9 @@ export default function Builds() {
   useEffect(() => {
     setTeam((t) => (t ? t.map((m) => (m.heroId && (heroGrades[m.heroId] ?? 0) !== m.grade ? { ...m, grade: heroGrades[m.heroId] ?? 0 } : m)) : t));
   }, [heroGrades]);
+  useEffect(() => {
+    if (data && team) saveSharedTeam(team);
+  }, [data, team]);
   const [solving, setSolving] = useState(false);
   /** 当前显示的候选排名，0 表示手动改过。 */
   const [solutions, setSolutions] = useState<TeamSolveSolution[]>([]);
@@ -846,8 +850,23 @@ export default function Builds() {
             </div>
 
             {solveError && <p role="alert">求解失败：{solveError}</p>}
+          </Panel>
+
+        </section>
+
+        {/* ================= 右：伤害 ================= */}
+        <section className="build-right">
+          <section className="solution-row" aria-label="求解结果候选">
+            <div className="solution-row-head">
+              <b>求解结果</b>
+              <span className="muted" role="status">
+                {solving ? `正在搜索配队方案…${solveMsg ? ` · ${solveMsg}` : ''}` : solutions.length
+                  ? `按站位、角色与奇波组合取最优配装，展示前 ${solutions.length} 组（依次比较印记满足率、未触发行数与伤害），点击切换整队`
+                  : '配置输出轴并点击「搜索最优解」后，这里会显示多套配队方案，点击即可切换。'}
+              </span>
+            </div>
             {(solveMsg || teamResult) && (
-              <div className="solve-summary" role="status">
+              <div className="solve-summary build-solution-summary" role="status">
                 {solving && <span className="solve-msg">{solveMsg}</span>}
                 {!solving && teamResult && (
                   <span className="solve-score">
@@ -861,21 +880,6 @@ export default function Builds() {
                 )}
               </div>
             )}
-          </Panel>
-
-        </section>
-
-        {/* ================= 右：伤害 ================= */}
-        <section className="build-right">
-          <section className="solution-row" aria-label="求解结果候选">
-            <div className="solution-row-head">
-              <b>求解结果</b>
-              <span className="muted" role="status">
-                {solving ? '正在搜索配队方案…' : solutions.length
-                  ? `按站位、角色与奇波组合取最优配装，展示前 ${solutions.length} 组（依次比较印记满足率、未触发行数与伤害），点击切换整队`
-                  : '配置输出轴并点击「搜索最优解」后，这里会显示多套配队方案，点击即可切换。'}
-              </span>
-            </div>
             {solutions.length > 0 && (
               <div className="solution-cards">
                 {solutions.map((sol) => (
