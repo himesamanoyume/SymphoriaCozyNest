@@ -104,6 +104,7 @@ test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回�
   await page.locator('.axis-solve-row button').first().click();
   await expect(page.locator('.rotation-solution-card').first()).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.solution-row-head [role=status]')).toContainText(/前 \d+ 个|输出轴排布|击杀时间/);
+  await expect(page.locator('.rotation-solution-row .solve-scheme')).toContainText('计算方案：CPU');
   const firstCard = page.locator('.rotation-solution-card').first();
   await expect(firstCard).toContainText('伤害');
   await firstCard.click();
@@ -337,6 +338,54 @@ test('排轴模拟奇波六维数值输入与「数值」表头右侧对齐', as
   expect(Math.abs(geometry.headRight - geometry.inputRight)).toBeLessThan(1.5);
   // 数值输入框落在数值列内，不挤到左侧维度列下方。
   expect(geometry.inputLeft).toBeGreaterThan(geometry.dimensionRight);
+});
+
+test('排轴奇波六维数值与潜能双向联动', async ({ page }) => {
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await pickLock(page, '主控奇波锁定', '炎灼角羊', '炎灼角羊');
+  const petCard = page.locator('.pet-cards-row .pet-build-card').first();
+  const attackRow = petCard.locator('.pet-six-row').filter({ hasText: '攻击' });
+  const input = attackRow.getByLabel('攻击数值');
+  const potential = attackRow.locator('.potential-select .cbx-label-text');
+  await expect(input).toHaveValue('1679.48');
+  await expect(potential).toHaveText('SSS');
+
+  // 调整潜能：没有手填覆盖时数值随档位下限变化。
+  await attackRow.getByLabel('攻击潜能等级').click();
+  await page.getByRole('option', { name: 'F', exact: true }).click();
+  await expect(potential).toHaveText('F');
+  await expect(input).toHaveValue('1046.11');
+
+  // 手填数值低于当前潜能下限：潜能自动落到对应档位，数值保留输入值。
+  await input.fill('1200');
+  await expect(potential).toHaveText('D');
+  await expect(input).toHaveValue('1200');
+
+  // 已有手填数值后再改潜能：保留手动差值并同步改变数值。
+  await attackRow.getByLabel('攻击潜能等级').click();
+  await page.getByRole('option', { name: 'S', exact: true }).click();
+  await expect(potential).toHaveText('S');
+  await expect(input).toHaveValue('1498.06');
+
+  await attackRow.getByLabel('攻击潜能等级').click();
+  await page.getByRole('option', { name: 'D', exact: true }).click();
+  await expect(potential).toHaveText('D');
+  await expect(input).toHaveValue('1200');
+
+  await input.fill('1100');
+  await expect(potential).toHaveText('F');
+  await expect(input).toHaveValue('1100');
+
+  await attackRow.getByLabel('攻击潜能等级').click();
+  await page.getByRole('option', { name: 'A', exact: true }).click();
+  await expect(potential).toHaveText('A');
+  await expect(input).toHaveValue('1472.57');
+
+  // 留空回到自动计算时显示当前潜能的结算值。
+  await input.fill('');
+  await expect(input).toHaveValue('1418.68');
+  await expect(potential).toHaveText('A');
 });
 
 test('排轴模拟的求解结果在刷新和切页后保留，清空配装后清除', async ({ page }) => {

@@ -182,6 +182,51 @@ export function computePetPanel(data: PetBuildData, profile: PetProfile, build: 
   return { level, base, total };
 }
 
+/** 指定维度在指定潜力档位、不应用该维度手填数值时的面板值（两位小数，与界面显示一致）。 */
+export function petAxisDisplayAtPotential(
+  data: PetBuildData,
+  profile: PetProfile,
+  build: PetBuild,
+  axisId: string,
+  rank: number,
+  inherited?: Readonly<Record<string, number>>,
+): number {
+  const overrides = build.dimensionOverrides ? { ...build.dimensionOverrides } : undefined;
+  if (overrides) delete overrides[axisId];
+  const trial: PetBuild = {
+    ...build,
+    potentials: { ...build.potentials, [axisId]: rank },
+    ...(overrides && Object.keys(overrides).length ? { dimensionOverrides: overrides } : { dimensionOverrides: undefined }),
+  };
+  const total = computePetPanel(data, profile, trial, undefined, inherited).total[axisId] ?? 0;
+  return Math.round(total * 100) / 100;
+}
+
+/** 手填六维数值对应的最高可行潜能档位；低于最低档下限时落到最低档。 */
+export function matchPetPotentialRank(
+  data: PetBuildData,
+  profile: PetProfile,
+  build: PetBuild,
+  axisId: string,
+  value: number,
+  inherited?: Readonly<Record<string, number>>,
+): number {
+  const axis = profile.axes.find(item => item.id === axisId);
+  if (!axis) return build.potentials[axisId] ?? DEFAULT_POTENTIAL_RANK;
+  let best: number | null = null;
+  let bestFloor = -Infinity;
+  for (const [rank] of axis.potentials) {
+    const floor = petAxisDisplayAtPotential(data, profile, build, axisId, rank, inherited);
+    if (floor <= value + 1e-6 && floor >= bestFloor) {
+      best = rank;
+      bestFloor = floor;
+    }
+  }
+  if (best !== null) return best;
+  const lowest = axis.potentials.reduce((min, [rank]) => Math.min(min, rank), Infinity);
+  return Number.isFinite(lowest) ? lowest : build.potentials[axisId] ?? DEFAULT_POTENTIAL_RANK;
+}
+
 export function petSkillText(skill: PetSkillData['skills'][number]) {
   return skill.descriptions?.[0]?.slice(-1)[0] ?? '';
 }

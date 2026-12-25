@@ -4,7 +4,7 @@ import PetHexagon from './PetHexagon';
 import PotentialSelect from './PotentialSelect';
 import {
   AXIS_GRADE_LETTERS, computePetPanel, defaultPetBuild, DEFAULT_POTENTIAL_RANK, factorSlotKey, factorIndex,
-  mutableFactors, selectedFactors, shinyFactors,
+  matchPetPotentialRank, mutableFactors, petAxisDisplayAtPotential, selectedFactors, shinyFactors,
   type FactorDef, type PetBuild, type PetBuildData,
 } from '../logic/petBuild';
 import { trainingAxes } from '../logic/petRecommend';
@@ -77,6 +77,9 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
     axisGrades[id] = AXIS_GRADE_LETTERS[rank - 1] ?? null;
   }
   const selected = data && profile && current ? selectedFactors(data, profile, current) : [];
+  const axisDisplayAt = (axisId: string, rank: number) => data && profile && current
+    ? petAxisDisplayAtPotential(data, profile, current, axisId, rank, bond?.pet)
+    : 0;
 
   /** 先天 → 闪光（可选）→ 后天，补满 8 格；不额外加小标题。 */
   const slots = (() => {
@@ -191,15 +194,24 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                     aria-label={`${axis.name}数值`}
                     value={directValue !== undefined ? String(directValue) : String(Math.round((panel.total[axis.id] ?? 0) * 100) / 100)}
                     onChange={(event) => {
+                      if (!current || !data || !profile) return;
                       const raw = event.target.value;
                       const overrides = { ...(current.dimensionOverrides ?? {}) };
-                      if (raw === "") delete overrides[axis.id];
-                      else {
-                        const next = Number(raw);
-                        if (!Number.isFinite(next) || next < 0) return;
-                        overrides[axis.id] = next;
+                      if (raw === "") {
+                        delete overrides[axis.id];
+                        onBuild({ ...current, dimensionOverrides: Object.keys(overrides).length ? overrides : undefined });
+                        return;
                       }
-                      onBuild({ ...current, dimensionOverrides: Object.keys(overrides).length ? overrides : undefined });
+                      const next = Number(raw);
+                      if (!Number.isFinite(next) || next < 0) return;
+                      overrides[axis.id] = next;
+                      // 数值低于当前潜能下限时，潜能同步到该数值对应的最高档位。
+                      const rank = matchPetPotentialRank(data, profile, current, axis.id, next, bond?.pet);
+                      onBuild({
+                        ...current,
+                        potentials: { ...current.potentials, [axis.id]: rank },
+                        dimensionOverrides: Object.keys(overrides).length ? overrides : undefined,
+                      });
                     }}
                   />
                 ) : (
@@ -209,7 +221,29 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
                 )}
                 <PotentialSelect label={`${axis.name}潜能等级`}
                   value={String(current.potentials[axis.id] ?? DEFAULT_POTENTIAL_RANK)}
-                  onChange={rank => onBuild({ ...current, potentials: { ...current.potentials, [axis.id]: Number(rank) } })} />
+                  onChange={rank => {
+                    const nextRank = Number(rank);
+                    if (!Number.isFinite(nextRank) || !current) return;
+                    if (!directAxes || !data || !profile) {
+                      onBuild({ ...current, potentials: { ...current.potentials, [axis.id]: nextRank } });
+                      return;
+                    }
+                    const oldRank = current.potentials[axis.id] ?? DEFAULT_POTENTIAL_RANK;
+                    if (nextRank === oldRank) return;
+                    const overrides = { ...(current.dimensionOverrides ?? {}) };
+                    const shown = overrides[axis.id];
+                    if (shown !== undefined) {
+                      // 已有手填数值时，按档位下限之差平移，保留手动调整量且让数值随潜能变化。
+                      const oldTotal = axisDisplayAt(axis.id, oldRank);
+                      const nextTotal = axisDisplayAt(axis.id, nextRank);
+                      overrides[axis.id] = Math.max(nextTotal, Math.round((shown + nextTotal - oldTotal) * 100) / 100);
+                    }
+                    onBuild({
+                      ...current,
+                      potentials: { ...current.potentials, [axis.id]: nextRank },
+                      dimensionOverrides: Object.keys(overrides).length ? overrides : undefined,
+                    });
+                  }} />
               </div>
             );
           })}
