@@ -53,7 +53,8 @@
 .axis-seg-owner { padding: 1px 5px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: 9px; font-weight: 600; }
 .axis-seg-time { display: inline-flex; align-items: center; gap: 3px; font-size: 9px; color: var(--fg-faint); }
 .axis-seg-time input { width: 44px; height: 18px; padding: 0 2px; border: 1px solid var(--border); border-radius: 4px; background: var(--card); color: var(--fg); font-size: 9px; text-align: right; }
-.pet-six-input { width: 74px; height: 22px; padding: 0 4px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-soft); color: var(--fg); font: inherit; font-family: var(--mono); font-size: 10px; text-align: right; }
+/* 直接填写的数值靠数值列右侧，与表头的「数值」同列对齐。 */
+.pet-six-input { justify-self: end; width: 100%; max-width: 74px; min-width: 0; height: 22px; padding: 0 4px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-soft); color: var(--fg); font: inherit; font-family: var(--mono); font-size: 10px; text-align: right; }
 .rotation-progress { font-size: 10.5px; color: var(--accent); padding: 5px 8px; border: 1px dashed var(--border); border-radius: 8px; background: var(--bg-soft); }
 .rotation-solution-card .solution-team { white-space: normal; line-height: 1.45; max-height: 4.3em; overflow: hidden; }
 .rotation-detail-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }

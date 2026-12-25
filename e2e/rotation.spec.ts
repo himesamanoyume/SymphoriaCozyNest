@@ -314,6 +314,31 @@ test('排轴模拟配队锁定与右侧角色奇波卡双向联动，包含清�
   await expect(mainPet).not.toContainText('炎灼角羊');
 });
 
+test('排轴模拟奇波六维数值输入与「数值」表头右侧对齐', async ({ page }) => {
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  await pickLock(page, '主控奇波锁定', '炎灼角羊', '炎灼角羊');
+  const petCard = page.locator('.pet-cards-row .pet-build-card').first();
+  await expect(petCard.locator('.pet-six-input').first()).toBeVisible();
+  const geometry = await petCard.evaluate(card => {
+    const head = card.querySelector('.pet-six-head > span:nth-child(2)')!;
+    const row = card.querySelector('.pet-six-row')!;
+    const dimension = row.querySelector('span')!;
+    const input = row.querySelector('.pet-six-input')!;
+    const hb = head.getBoundingClientRect();
+    const ib = input.getBoundingClientRect();
+    const db = dimension.getBoundingClientRect();
+    return {
+      headRight: hb.right, inputRight: ib.right, inputLeft: ib.left, dimensionRight: db.right,
+      headAlign: getComputedStyle(head).textAlign,
+    };
+  });
+  expect(geometry.headAlign).toBe('right');
+  expect(Math.abs(geometry.headRight - geometry.inputRight)).toBeLessThan(1.5);
+  // 数值输入框落在数值列内，不挤到左侧维度列下方。
+  expect(geometry.inputLeft).toBeGreaterThan(geometry.dimensionRight);
+});
+
 test('排轴模拟的求解结果在刷新和切页后保留，清空配装后清除', async ({ page }) => {
   test.setTimeout(75_000);
   await page.goto('/rotation');
