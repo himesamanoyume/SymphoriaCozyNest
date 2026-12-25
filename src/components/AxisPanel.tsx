@@ -10,6 +10,7 @@ import { AxisGroupMenu, AxisPendingMenu, AxisTabMenu } from './AxisMenus';
 import { confirmAction } from '../ui/feedback';
 import { pinLevelKeys, suggestedProduction } from '../combat/axisCompiler';
 import { continuations, longPresses } from '../combat/rules/continuations';
+import { IDLE_COMPONENT, IDLE_COMPONENT_KEY, IDLE_SKILL } from '../rotation/idle';
 import type { ParsedSkill } from '../logic/skills';
 import type { HeroSkillsMap } from '../logic/loadout';
 import {
@@ -58,6 +59,8 @@ interface Props {
   actions?: ReactNode;
   /** 排轴模拟：显示行前间隔输入与角色归属。 */
   timed?: boolean;
+  /** 排轴模拟：允许添加倍率 0 的空闲段来调整输出轴时间占用。 */
+  allowIdle?: boolean;
   ownerOf?: (componentKey: string) => string | undefined;
 }
 
@@ -85,7 +88,7 @@ interface GroupMenuState {
   touch?: boolean;
 }
 
-export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills, heroId, presetScope = 'builds', iconOf, petFacts, onPetFacts, supportFacts, onSupportFacts, favorability, onFavorability, onChange, onGroups, onExport, onImport, ioPanel, actions, timed = false, ownerOf }: Props) {
+export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills, heroId, presetScope = 'builds', iconOf, petFacts, onPetFacts, supportFacts, onSupportFacts, favorability, onFavorability, onChange, onGroups, onExport, onImport, ioPanel, actions, timed = false, allowIdle = false, ownerOf }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -391,6 +394,7 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
   }, [segments]);
 
   const componentOf = (key: string) => {
+    if (key === IDLE_COMPONENT_KEY) return { skill: IDLE_SKILL, component: IDLE_COMPONENT };
     for (const skill of parsed) {
       const component = skill.damage.find(d => d.key === key || d.legacyKey === key)
         ?? skill.legacyDamage?.find(d => d.key === key || d.legacyKey === key);
@@ -398,13 +402,23 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
     }
     return null;
   };
-  const options = useMemo(() => parsed.flatMap(skill => skill.damage.filter(component => !component.reference).map(component => ({
-    value: component.key,
-    label: component.castOnly ? `${skill.title} · ${component.name}` : `${skill.title} · ${component.name} ${component.ratio}%${component.hits > 1 ? ` ×${component.hits}` : ""}`,
-    icon: iconOf ? iconOf(skill.id) : heroSkills?.skills.find(s => s.id === skill.id)?.icon ?? null,
-    hint: `${typeName(component.type)} · ${component.element}`,
-    keywords: `${skill.title} ${component.name} ${component.category} ${component.element}`,
-  }))), [parsed, heroSkills, iconOf]);
+  const options = useMemo(() => {
+    const list = parsed.flatMap(skill => skill.damage.filter(component => !component.reference).map(component => ({
+      value: component.key,
+      label: component.castOnly ? `${skill.title} · ${component.name}` : `${skill.title} · ${component.name} ${component.ratio}%${component.hits > 1 ? ` ×${component.hits}` : ""}`,
+      icon: iconOf ? iconOf(skill.id) : heroSkills?.skills.find(s => s.id === skill.id)?.icon ?? null,
+      hint: `${typeName(component.type)} · ${component.element}`,
+      keywords: `${skill.title} ${component.name} ${component.category} ${component.element}`,
+    })));
+    if (!allowIdle) return list;
+    return [{
+      value: IDLE_COMPONENT_KEY,
+      label: "空闲 · 调整时间占用（倍率 0）",
+      icon: null,
+      hint: "倍率 0 · 仅占用时间",
+      keywords: "空闲 等待 时间 倍率 0",
+    }, ...list];
+  }, [parsed, heroSkills, iconOf, allowIdle]);
 
   const follows = useMemo(() => continuations(parsed, ledger ?? []), [parsed, ledger]);
   const holds = useMemo(() => longPresses(parsed, ledger ?? []), [parsed, ledger]);
@@ -432,8 +446,12 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
     for (const componentKey of keys) {
       const found = componentOf(componentKey);
       if (!found) return;
-      added.push({ id: newId(), componentKey, hits: 1, consume: { ...found.component.requiredMarks },
-        produce: suggestedProduction(found.skill, found.component, previous), groupId });
+      added.push({
+        id: newId(), componentKey, hits: 1, consume: { ...found.component.requiredMarks },
+        produce: componentKey === IDLE_COMPONENT_KEY ? {} : suggestedProduction(found.skill, found.component, previous),
+        ...(componentKey === IDLE_COMPONENT_KEY ? { delayMs: 1000 } : {}),
+        groupId,
+      });
       previous.push(found.component);
     }
     const next = [...segments];

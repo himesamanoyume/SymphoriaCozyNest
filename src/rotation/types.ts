@@ -96,7 +96,7 @@ export interface RotationSegment {
   durationMs: number;
   cooldownMs: number;
   skillId: string;
-  source: 'hero' | 'pet';
+  source: 'hero' | 'pet' | 'idle';
   selfMods?: TeamMods;
 }
 
@@ -199,7 +199,13 @@ export interface RotationSolution {
 }
 
 export interface RotationSolveInput {
+  /** 手动模式：用户轴上的段集合。自动搜索时可为空。 */
   segments: RotationSegment[];
+  /** 自动模式：从当前三人队伍与奇波可用动作里自行选择动作，不依赖用户先添加输出轴。 */
+  auto?: boolean;
+  actions?: RotationSegment[];
+  /** 自动搜索一个循环最多包含多少个动作段。 */
+  maxActions?: number;
   actors: RotationActorBuild[];
   waves: RotationWave[];
   effects: RotationCustomEffect[];

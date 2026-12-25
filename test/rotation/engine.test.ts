@@ -98,6 +98,40 @@ describe('排轴模拟', () => {
     expect(strict.invalidReason).toContain('缺少风印记');
   });
 
+  it('自动搜索从候选动作池生成最短击杀轴，无需用户先添加输出轴', async () => {
+    const result = await solveRotation({
+      segments: [], auto: true,
+      actions: [
+        segment('a', { component: component('a', 30), durationMs: 1000 }),
+        segment('b', { component: component('b', 200), durationMs: 100 }),
+      ],
+      actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2000)] }],
+      beamWidth: 8, maxActions: 4, maxResults: 50,
+    });
+    expect(result.solutions.length).toBeGreaterThan(0);
+    expect(result.solutions[0].order).toEqual(['b']);
+    expect(result.solutions[0].killTimeMs).toBe(100);
+  });
+
+  it('空闲段只占用时间不造成伤害，狂暴按生命值自动进入', () => {
+    const idle = segment('idle', {
+      actor: -1, source: 'idle', componentKey: 'idle:segment',
+      component: component('idle:segment', 0), skillTitle: '空闲', skillId: 'idle',
+      durationMs: 0, delayMs: 1000,
+    });
+    const result = simulateRotation({
+      segments: [idle, segment('a', { durationMs: 1000 })], actors, effects: [], data,
+      waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 2000)] }],
+      maxCycles: 1,
+    });
+    expect(result.rows[0].actorName).toBe('空闲');
+    expect(result.rows[0].damage).toBe(0);
+    expect(result.rows[1].startMs).toBe(1000);
+    expect(result.rows[1].damage).toBe(1000);
+    expect(result.rows[1].enemies[0].enraged).toBe(true);
+  });
+
   it('排轴搜索按最短击杀时间排序并返回不同排列', async () => {
     const result = await solveRotation({
       segments: [

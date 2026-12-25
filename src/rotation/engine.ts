@@ -7,6 +7,8 @@ import type {
 
 export const ROTATION_SWITCH_MS = 250;
 export const ROTATION_BREAK_MS = 1500;
+/** 没有客户端静态狂暴阈值时，按生命值降到 50% 自动进入狂暴，不再由界面开关写死。 */
+export const ROTATION_ENRAGE_HP_RATIO = 0.5;
 
 interface EnemyState extends RotationEnemy {
   alive: boolean;
@@ -31,15 +33,19 @@ interface SimState {
 }
 
 function cloneEnemy(enemy: RotationEnemy): EnemyState {
+  const canBreak = enemy.toughnessMax > 0;
   return {
     ...enemy,
+    canBreak,
     hp: Math.max(0, enemy.hp),
     maxHp: Math.max(1, enemy.maxHp),
-    toughness: Math.max(0, enemy.toughness),
-    toughnessMax: Math.max(0, enemy.toughnessMax),
+    toughness: canBreak ? Math.max(0, enemy.toughness) : 0,
+    toughnessMax: canBreak ? Math.max(0, enemy.toughnessMax) : 0,
     elements: [...enemy.elements],
     alive: enemy.hp > 0,
-    brokenUntil: enemy.broken ? enemy.brokenUntil : 0,
+    broken: canBreak && enemy.broken,
+    brokenUntil: canBreak && enemy.broken ? enemy.brokenUntil : 0,
+    enraged: false,
   };
 }
 
@@ -182,6 +188,30 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
 
   function runAction(segment: RotationSegment, cycle: number): boolean {
     signal?.throwIfAborted();
+    if (segment.source === "idle") {
+      const start = state.time;
+      const wait = Math.max(0, segment.delayMs);
+      const end = start + wait;
+      expireEnemies(state, end);
+      state.time = end;
+      if (collectRows) {
+        state.rows.push({
+          index: state.actions++, cycle, segmentId: segment.id, actor: -1, actorName: "空闲",
+          skillId: segment.skillId, skillTitle: segment.skillTitle, componentName: segment.component.name,
+          element: segment.component.element, type: segment.component.type, category: segment.component.category,
+          startMs: start, endMs: end, timeMs: end, durationMs: wait, delayMs: wait, targetCount: 0,
+          damage: 0, enemies: snapshotAll(state, end), buffs: activeBuffs(effects, 0, end), marks: { ...state.marks },
+        });
+      }
+      state.actions++;
+      advanceWave(state, waves, end);
+      if (!state.killed && state.time >= maxMs) {
+        state.valid = false;
+        state.invalidReason = '超过模拟时长上限';
+        return false;
+      }
+      return true;
+    }
     const actor = actorMap.get(segment.actor);
     if (!actor) {
       state.valid = false;
@@ -254,6 +284,7 @@ export function simulateRotation(input: RotationSimulateInput): RotationSimulati
       enemy.hp = Math.max(0, enemy.hp - damage);
       dealt += actual;
       if (enemy.hp <= 0) enemy.alive = false;
+      enemy.enraged = enemy.alive && enemy.maxHp > 0 && enemy.hp / enemy.maxHp <= ROTATION_ENRAGE_HP_RATIO;
       if (enemy.alive && enemy.canBreak && !enemy.broken && weak > 0 && enemy.toughness > 0) {
         const reduce = weak * Math.max(1, segment.component.hits) * (1 + efficiency);
         enemy.toughness = Math.max(0, enemy.toughness - reduce);

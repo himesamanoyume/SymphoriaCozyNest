@@ -39,6 +39,8 @@ export interface SavedRotationSolve {
   waves: RotationWave[];
   effects: RotationCustomEffect[];
   skillSelections: HeroSkillSelections;
+  lockedTeammates?: [string | null, string | null];
+  lockedPets?: [string | null, string | null, string | null];
 }
 
 const record = (value: unknown): value is Record<string, unknown> =>

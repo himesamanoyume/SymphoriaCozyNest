@@ -1,4 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+async function pickLock(page: Page, label: string, query: string, expected: string) {
+  await page.getByRole('button', { name: new RegExp(`^${label}：`) }).click();
+  await page.getByRole('textbox', { name: label }).fill(query);
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: query }).first().click();
+  await expect(page.getByRole('button', { name: `${label}：${expected}` })).toBeVisible();
+}
 
 test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回放和前 50 候选', async ({ page }) => {
   await page.goto('/rotation');
@@ -52,13 +59,21 @@ test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回�
   await rows.last().click();
   await expect(page.locator('.rotation-row-detail')).toContainText('时刻');
 
-  // 自定义效果的输入可见，控件复用站点下拉与胶囊开关，不用原生 select/checkbox。
+  // 自定义效果与敌人属性复用站点控件：属性图标多选，破架势/狂暴不再由开关写死。
   await expect(page.locator('.rotation-page select')).toHaveCount(0);
   await expect(page.locator('.rotation-page input[type="checkbox"]')).toHaveCount(0);
-  await expect(page.locator('.rotation-enemy-states .pill-toggle')).toHaveCount(2);
-  await page.locator('.rotation-enemy-states .pill-toggle').filter({ hasText: '狂暴' }).click();
-  await expect(page.locator('.rotation-enemy-states .pill-toggle').filter({ hasText: '狂暴' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.rotation-enemy-states')).toHaveCount(0);
+  await expect(page.locator('.rotation-element-picker .pill-toggle')).toHaveCount(9);
+  await expect(page.locator('.rotation-element-picker .pill-toggle img')).toHaveCount(9);
+  const fireAttr = page.locator('.rotation-element-picker .pill-toggle[aria-label="火属性"]');
+  const fireBefore = await fireAttr.getAttribute('aria-pressed');
+  await fireAttr.click();
+  await expect(fireAttr).toHaveAttribute('aria-pressed', fireBefore === 'true' ? 'false' : 'true');
+  await fireAttr.click();
   await page.getByRole('button', { name: /^深渊增益预设/ }).click();
+  const presetLabels = await page.locator('.cbx-panel .cbx-option').allTextContents();
+  expect(presetLabels.length).toBeGreaterThan(0);
+  expect(presetLabels.every(label => !label.includes('+%'))).toBe(true);
   await page.locator('.cbx-panel .cbx-option').first().click();
   await expect(page.locator('.rotation-effect-row')).toHaveCount(1);
   await expect(page.locator('.rotation-effect-row .cbx-display').first()).toBeVisible();
@@ -151,11 +166,50 @@ test('排轴模拟顶部复用毕业搭配工具栏、定弦卡与教学', async
     if (await dialog.getByRole('button', { name: '完成', exact: true }).count()) break;
     await dialog.getByRole('button', { name: '下一步' }).click();
   }
-  expect(titles).toContain('从三名角色的技能段加入轴');
+  expect(titles).toContain('先选主控，按需锁定队友与奇波');
+  expect(titles).toContain('三名角色的技能段参考');
   expect(titles).toContain('查看最短击杀候选');
   expect(titles).toContain('逐段回放输出轴详细');
   await dialog.getByRole('button', { name: '完成', exact: true }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+test('排轴模拟无需先加伤害段即可自动搜索最短轴、填充锁定角色奇波并支持空闲段', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/rotation');
+  await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
+  const mainCard = page.locator('.build-left > .member-card');
+  await expect(mainCard.locator('.team-locks')).toBeVisible();
+  await pickLock(page, '锁定队友1', '米砂', '米砂');
+  await pickLock(page, '锁定队友2', '莉莉', '莉莉');
+  await pickLock(page, '主控奇波锁定', '炎灼角羊', '炎灼角羊');
+  await pickLock(page, '队友1奇波锁定', '炎晶甲', '炎晶甲');
+  await pickLock(page, '队友2奇波锁定', '焰灵偶', '焰灵偶');
+  await expect(page.locator('.axis-seg')).toHaveCount(0);
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('1000');
+
+  await page.locator('.axis-solve-row button').first().click();
+  await expect(page.locator('.rotation-solution-card').first()).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator('.rotation-solution-card.on')).toHaveCount(1);
+  await expect(page.locator('.axis-seg').first()).toBeVisible();
+  const teamCards = page.locator('.build-right > .team-row:not(.pet-cards-row) > .member-card');
+  await expect(teamCards.nth(1)).toContainText('米砂');
+  await expect(teamCards.nth(2)).toContainText('莉莉');
+  const pets = page.locator('.pet-cards-row .pet-build-card');
+  await expect(pets.nth(0)).toContainText('炎灼角羊');
+  await expect(pets.nth(1)).toContainText('炎晶甲');
+  await expect(pets.nth(2)).toContainText('焰灵偶');
+
+  while (await page.locator('.axis-seg').count()) await page.locator('.axis-seg .axis-tab-close').first().click();
+  await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
+  const idleOption = page.locator('.cbx-panel .cbx-option').first();
+  await expect(idleOption).toContainText('空闲');
+  await idleOption.click();
+  await expect(page.locator('.axis-seg')).toHaveCount(1);
+  const idleRow = page.locator('.axis-seg').filter({ hasText: '空闲时间' }).first();
+  await expect(idleRow).toContainText('0%');
+  await expect(idleRow.locator('.axis-seg-time input')).toHaveValue('1');
+  await expect(page.locator('.rotation-detail-row').filter({ hasText: '空闲' }).first()).toBeVisible();
 });
 
 test('排轴模拟的求解结果在刷新和切页后保留，清空配装后清除', async ({ page }) => {

@@ -21,15 +21,16 @@ function firstVisit(key: string) {
 function rotationStepsFor(hasAxis: boolean) {
   return [
     ['.rotation-page .hero-grades-panel', '按实际情况设置定弦', '点亮你拥有的定弦档位。每个角色单独记录，换主控、换队友或搜索最短击杀轴时都会沿用各自的定弦。'],
-    ['.rotation-page .build-target', '配置敌人波次与环境效果', '先选敌人，再调整等级、生命、防御、架势和抗性；可以添加多个敌人在同一波，也可以增加多波次。自定义 Buff / Debuff 用来补足深渊环境效果。'],
-    ['.rotation-page .rotation-skill-columns', '从三名角色的技能段加入轴', '三列分别对应主控、队友 1 和队友 2，各自显示技能段、倍率、类型和参考行。悬停技能名或段名可以看说明，点击「加入轴」把该段追加到左侧输出轴。'],
-    ['.rotation-page .build-axis', '输出轴是循环执行的动作顺序', '排轴模拟使用自己的输出轴和独立预设，不会读取毕业搭配的预设。每一行可以设置行前等待时间，循环时会按顺序反复执行，直到全部敌人被击杀或到达上限。'],
-    [hasAxis ? '.rotation-page .build-axis .axis-list' : '.rotation-page .build-axis .axis-panel', '检查顺序与印记收支', '拖动可以调整段顺序。每段会标注角色归属、消耗与产出印记；可以清空轴或保存为排轴模拟自己的预设。'],
-    ['.rotation-page .axis-solve-row', '搜索最短击杀轴', '点击后按当前轴段集合搜索合法排列，以清空全部波次的最短时间为首要目标。搜索中可取消，旧任务结果不会回填到新配置。'],
-    ['.rotation-page .rotation-solution-row', '查看最短击杀候选', '最多列出前 50 个不同排列，显示击杀时间、总伤害与循环轮数。点击候选会把对应顺序应用到左侧输出轴，刷新或切页后仍会保留，直到你修改配置或点击清空配装。'],
-    ['.rotation-page .build-right > .team-row:not(.pet-cards-row)', '选择主控与队友配装', '第一张角色卡选择主控，三张角色卡共同决定等级、定弦、技能、装备与灵子。排轴模拟按这三人队伍的当前状态模拟，不再使用左侧主控选择卡。'],
+    ['.rotation-page .build-left > .member-card', '先选主控，按需锁定队友与奇波', '主控决定谁是当前操作角色。队友和奇波可以不锁定，也可以锁定成指定角色或奇波；搜索会只使用锁定的选择，并把选中的角色、奇波和基础搭配填入右侧卡片。'],
+    ['.rotation-page .build-target', '配置敌人波次与环境效果', '至少需要一个目标敌人。属性用图标多选，破架势与狂暴由架势条和生命值自动判定；可以增加多个敌人、多波次，并用自定义 Buff / Debuff 补充深渊环境效果。'],
+    ['.rotation-page .rotation-skill-columns', '三名角色的技能段参考', '三列分别对应主控、队友和各自奇波。卡片列出参考行、各段倍率与类型，悬停可看说明；可以点击「加入轴」把技能段手动追加到输出轴进行微调，但不先加段也能直接搜索。'],
+    ['.rotation-page .build-axis', '直接搜索，也可以用空闲段微调', '选好主控、目标敌人和可选的锁定后，直接点击「搜索最短击杀轴」就会自动生成并填入最短输出轴。添加伤害段顶部有「空闲」段，倍率为 0，只通过行前等待调整时间占用。'],
+    [hasAxis ? '.rotation-page .build-axis .axis-list' : '.rotation-page .build-axis .axis-panel', '检查顺序、印记与时间', '拖动可以调整段顺序。每段会标注角色归属、行前间隔与印记收支；排轴模拟的输出轴和预设与毕业搭配完全独立。'],
+    ['.rotation-page .axis-solve-row', '搜索最短击杀轴', '点击后从当前主控、队友、奇波的全部可用技能中自动搜索循环动作序列，以清空全部波次的最短时间为首要目标。不需要先手动排轴；搜索完成后自动填入最优候选。'],
+    ['.rotation-page .rotation-solution-row', '查看最短击杀候选', '最多列出前 50 个不同循环排布，显示击杀时间、总伤害与循环轮数。点击候选会把对应输出轴应用到左侧，刷新或切页后仍会保留，直到修改队伍/敌人、重新搜索或点击清空配装。'],
+    ['.rotation-page .build-right > .team-row:not(.pet-cards-row)', '核对三名角色与搭配', '搜索会补齐缺失的装备、灵子与奇波培养并填入卡片，你也可以继续手调等级、定弦、技能、装备和灵子。后续微调会作为新的当前配置。'],
     ['.rotation-page .pet-cards-row', '配置三只奇波与六维', '每名角色各带一只奇波。展开奇波卡后，左侧看六维图，右侧可直接填写六维数值；留空会回到自动计算。'],
-    ['.rotation-page .rotation-detail-panel', '逐段回放输出轴详细', '左半查看伤害占比、每段伤害和「查看计算过程」，点击任意一段会在右半看到当时的敌人生命、架势、破韧、狂暴与主控 Buff；多击跨状态时可以逐段核对。'],
+    ['.rotation-page .rotation-detail-panel', '逐段回放输出轴详细', '左半查看伤害占比、每段伤害和「查看计算过程」，点击任意一段会在右半看到当时的敌人生命、架势、破韧、狂暴与主控 Buff；破韧与狂暴都由模拟过程自动更新。'],
   ];
 }
 
@@ -132,7 +133,7 @@ export default function BuildGuide({ hasAxis, solving, variant = 'builds' }: Pro
       const shortcut = document.querySelector<HTMLElement>('.build-controls-shortcut')?.offsetHeight ?? 0;
       const layout = controls.closest('.build-layout') ?? controls;
       window.scrollBy({ top: layout.getBoundingClientRect().top - bar - shortcut - 12, behavior: 'instant' });
-      if (variant === 'builds') controls.querySelector<HTMLElement>('.member-hero .cbx-display')?.focus({ preventScroll: true });
+      controls.querySelector<HTMLElement>('.member-hero .cbx-display')?.focus({ preventScroll: true });
     }
   }
 
