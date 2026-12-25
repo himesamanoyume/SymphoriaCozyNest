@@ -171,6 +171,17 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     signal?.throwIfAborted();
   };
   let evaluated = 0;
+  let lastProgressAt = 0;
+  let stageLabel = "准备搜索";
+  const emitStage = (message: string) => {
+    stageLabel = message;
+    report(`${message} · 已评估 ${evaluated.toLocaleString("zh-CN")} 个配装组合`);
+  };
+  const reportProgress = () => {
+    if (evaluated - lastProgressAt < 24) return;
+    lastProgressAt = evaluated;
+    report(`${stageLabel} · 已评估 ${evaluated.toLocaleString("zh-CN")} 个配装组合`);
+  };
   // 只有无 Worker 的主线程回退传入 signal。连续 await 已完成的 Promise 不会让浏览器处理取消点击。
   let deadline = 0;
   async function yieldToBrowser() {
@@ -556,6 +567,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
         offset += plan.requests.length;
         evaluated++;
       }
+      reportProgress();
     };
     // Worker 内最多一批在途：显卡读回时准备下一批；主线程回退仍逐批等待，以便及时取消。
     let flight: Promise<void> | undefined;
@@ -726,12 +738,12 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   };
 
   for (let pass = 0; pass < passes; pass++) {
-    report(`第 ${pass + 1} 轮 · 主控装备`);
+    emitStage(`第 ${pass + 1} 轮 · 主控装备`);
     team[mainIndex] = (await gearSearch(team, beamWidth))[mainIndex];
 
     // 1.5 主控灵子：与装备分开搜，避免候选维度相乘；每个候选都按当前整队重算。
     if (soulData) {
-      report(`第 ${pass + 1} 轮 · 主控灵子`);
+      emitStage(`第 ${pass + 1} 轮 · 主控灵子`);
       const current = await evalOne(team);
       let bestSoul = team[mainIndex].soul ?? null;
       let bestResult = current;
@@ -751,7 +763,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     if (pass === 0 && legacy?.calibrate) legacy.calibrate((await evalOne(team)).stats);
 
     // 2. 先在相同槽位条件下同时替换两人，再逐位尝试角色与灵子的联动。
-    report(`第 ${pass + 1} 轮 · ${pairs.length} 种队友排列`);
+    emitStage(`第 ${pass + 1} 轮 · ${pairs.length} 种队友排列`);
     const trials = pairs.map(pair => {
       const trial = [...team];
       slots.forEach((slot, i) => { trial[slot] = memberForSlot(slot, pair[i], null); });
@@ -775,7 +787,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     }
 
     // 3. 奇波可重复。与空位相比没有提高当前目标，就不推荐。
-    report(`第 ${pass + 1} 轮 · 奇波`);
+    emitStage(`第 ${pass + 1} 轮 · 奇波`);
     for (let mi = 0; mi < team.length; mi++) {
       if (!team[mi].heroId) continue;
       const withPet = (pid: string | null) => team.map((x, i) => (i === mi ? { ...x, pet: pid, petBuild: buildFor(mi, pid) } : x));
@@ -805,14 +817,14 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       team[mi] = trials[best][mi];
     }
 
-    report(`第 ${pass + 1} 轮 · 主控整套 4 件与局部最优`);
+    emitStage(`第 ${pass + 1} 轮 · 主控整套 4 件与局部最优`);
     team[mainIndex] = (await exactMainGear(team))[mainIndex];
     if (!axis) remember(team, await evalOne(team));
   }
 
   const refine = input.refinePets ?? legacy?.refine ?? 0;
   if (refine > 0) {
-    report(`逐只检查主控奇波与装备（${petIds.length} 只）`);
+    emitStage(`逐只检查主控奇波与装备（${petIds.length} 只）`);
     const lockedMainPet = lockPetAt(mainIndex);
     const refinePets = lockedMainPet ? [lockedMainPet] : petIds;
     const petTrials = refinePets.map(id => team.map((m, i) => i === mainIndex ? { ...m, pet: id, petBuild: buildFor(i, id) } : m));
@@ -829,7 +841,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const picked = shortlist.slice(0, refine);
     let best = await evalOne(team);
     for (const [i, { trial, result }] of picked.entries()) {
-      report(`奇波与装备联合复搜 ${i + 1}/${picked.length}`);
+      emitStage(`奇波与装备联合复搜 ${i + 1}/${picked.length}`);
       // 同一奇波在旧装备上的分数也是有效候选；复搜不能让结果变差。
       const searched = await gearSearch(trial, beamWidth);
       const searchedResult = await evalOne(searched);
@@ -845,7 +857,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   if (axis && team.every(m => m.heroId)) {
     const prior = [...pool.values()].sort((a, b) => compare(b.result, a.result))[0];
     if (prior) prior.team.forEach((member, i) => { team[i] = member; });
-    report('联合复核队友套装、灵子与奇波因子');
+    emitStage('联合复核队友套装、灵子与奇波因子');
     // 前 12 个排列及其反向都参加。每组保留原配装，同时用同一主控与同一对辅助奇波重算。
     const seeds = new Map<string, TeamMemberState[][]>();
     const withPets = (base: TeamMemberState[], reference: TeamMemberState[]) => base.map((m, i) => i === mainIndex
@@ -943,7 +955,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const reversedTeam = reverseWithLocks(team);
     await tryTeams(unique([[...team], ...(reversedTeam ? [reversedTeam] : []), ...finalists.map(base => withPets(base, team))]));
   }
-  report("汇总");
+  emitStage("汇总");
   team[mainIndex] = (await exactMainGear(team))[mainIndex];
   const last = await evalOne(team);
   if (!axis) remember(team, last);

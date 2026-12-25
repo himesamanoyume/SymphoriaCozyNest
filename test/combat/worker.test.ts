@@ -33,6 +33,19 @@ it.each(['missing', 'forbidden'])('主线程回退 %s 可从浏览器任务队�
   expect(evaluate).not.toHaveBeenCalled();
 });
 
+it('求解进度持续显示已评估的配装组合数量', async () => {
+  const progress: string[] = [];
+  const out = await solveTeam({ ...input, onProgress: message => progress.push(message) });
+  const counts = progress.flatMap(message => {
+    const match = /已评估 ([\d,]+) 个配装组合/.exec(message);
+    return match ? [Number(match[1].replace(/,/g, ''))] : [];
+  });
+  expect(out.evaluated).toBeGreaterThan(0);
+  expect(counts.length).toBeGreaterThan(0);
+  expect(Math.max(...counts)).toBeGreaterThan(0);
+  expect(progress.some(message => /第 1 轮/.test(message))).toBe(true);
+});
+
 it('批量求值期间取消，不接受已返回的旧批次，也不继续下一批', async () => {
   vi.stubGlobal('Worker', undefined);
   const dispose = vi.spyOn(DamageBatcher.prototype, 'dispose');

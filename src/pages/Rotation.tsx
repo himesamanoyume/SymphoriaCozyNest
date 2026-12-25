@@ -1026,6 +1026,8 @@ export default function Rotation() {
       onSkillLevel={changeSkillLevel}
     />;
   };
+  const solutionTeamNames = team.map(member => heroName(member.heroId)).join(" · ");
+  const solutionPetNames = team.map(member => member.pet ? petMap[member.pet]?.name ?? "未知奇波" : "无奇波").join(" / ");
 
   return <div className="rotation-page">
     <p className="lede">
@@ -1124,8 +1126,9 @@ export default function Rotation() {
               onClick={() => applySolution(solution)}>
               <span className="solution-rank">#{solution.rank}</span>
               <b>{solution.killed ? fmtTime(solution.killTimeMs) : "未击杀"} · {fmtNum(solution.totalDamage)} 伤害</b>
-              <span className="solution-team">{solution.segments.map(segment => `${segment.actor === 0 ? "主" : `队${segment.actor}`}(${segment.component.name})`).join(" → ")}</span>
-              <span className="solution-pets">循环 {solution.cycles} 轮 · 剩余生命 {fmtNum(solution.remainingHp)}</span>
+              <span className="solution-team">{solutionTeamNames}</span>
+              <span className="solution-pets">{solutionPetNames}</span>
+              <span className="solution-pets rotation-solution-stats">循环 {solution.cycles} 轮 · 剩余生命 {fmtNum(solution.remainingHp)}</span>
             </button>)}
           </div>}
         </section>

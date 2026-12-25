@@ -214,6 +214,12 @@ test('排轴模拟无需先加伤害段即可自动搜索最短轴、填充锁�
 
   await page.locator('.axis-solve-row button').first().click();
   await expect(page.locator('.rotation-solution-card').first()).toBeVisible({ timeout: 90_000 });
+  const firstSolutionCard = page.locator('.rotation-solution-card').first();
+  await expect(firstSolutionCard.locator('.solution-team')).toHaveText('西芙莉雅 · 米砂 · 莉莉');
+  await expect(firstSolutionCard.locator('.solution-pets').first()).toHaveText('炎灼角羊 / 炎晶甲 / 焰灵偶');
+  await expect(firstSolutionCard.locator('b')).toContainText('伤害');
+  await expect(firstSolutionCard.locator('.rotation-solution-stats')).toContainText(/循环 \d+ 轮 · 剩余生命/);
+  await expect(firstSolutionCard).not.toContainText(' → ');
   await expect(page.locator('.rotation-solution-card.on')).toHaveCount(1);
   await expect(page.locator('.axis-seg').first()).toBeVisible();
   await expect(teamCards.nth(1)).toContainText('米砂');

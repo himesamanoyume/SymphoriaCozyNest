@@ -19,6 +19,7 @@ test('毕业搭配求解结果在刷新和切页后保留，技能段卡可直�
 
   await page.getByRole('button', { name: '搜索最优解' }).click();
   await expect(scheme).toContainText(/计算方案：(检测中|WebGPU|WebGL2|CPU)/);
+  await expect(page.locator('.solution-row .solve-msg')).toContainText(/已评估 [\d,]+ 个配装组合/);
   const cards = page.locator('.solution-card');
   await expect(cards.first()).toBeVisible({ timeout: 120_000 });
   const count = await cards.count();
