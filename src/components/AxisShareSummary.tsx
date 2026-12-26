@@ -36,6 +36,7 @@ function LongLegend({ parts, label }: {parts: AxisSharePart[]; label: string}) {
   const [columns,setColumns]=useState(1);
   const layout=useVirtualizer({count:Math.ceil(parts.length/columns),getScrollElement:()=>ref.current,
     estimateSize:()=>18,overscan:8,initialRect:{width:0,height:168}});
+  useLayoutEffect(()=>{layout.scrollToOffset(0);},[layout,parts]);
   useLayoutEffect(()=>{
     const list=ref.current!;
     const resize=new ResizeObserver(()=>setColumns(getComputedStyle(list).gridTemplateColumns.split(' ').length));

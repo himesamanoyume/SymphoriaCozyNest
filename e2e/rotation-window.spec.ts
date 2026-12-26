@@ -71,6 +71,30 @@ test('排轴千行回放只挂载视口和前后缓冲，保留全量汇总、�
     return Math.abs(last.getBoundingClientRect().bottom-el.getBoundingClientRect().bottom);
   })).toBeLessThan(5);
   expect(await list.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  // 末尾直接重算另一条长轴，不能残留上一次的偏移和行高。
+  await page.locator('.rotation-enemy-fields input').nth(1).fill(String(Math.floor(Number(total.replace(/\D/g,''))/2)));
+  await expect(page.locator('.rotation-detail-summary')).toContainText('已击杀全部敌人');
+  const shorter=Number(await page.locator('.rotation-detail-summary b').nth(2).innerText());
+  expect(shorter).toBeGreaterThan(150);
+  expect(shorter).toBeLessThan(count);
+  await expect(rows.first().locator('.axis-result-order')).toHaveText('1');
+  await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBe(0);
+  await expect.poll(()=>legend.evaluate(el=>el.scrollTop)).toBe(0);
+  await expect.poll(()=>list.evaluate(el=>{
+    const items=Array.from(el.querySelectorAll('.axis-result-item'),node=>node.getBoundingClientRect());
+    return items.length>20 && Math.abs(items[0].top-el.getBoundingClientRect().top)<5 &&
+      items.every((r,i)=>!i || Math.abs(r.top-items[i-1].bottom-3)<1);
+  })).toBe(true);
+  await legend.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+  await expect(legend.locator('li[aria-posinset]').last()).toContainText(`${shorter}.`);
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('1000000000');
+  await expect(page.locator('.rotation-detail-summary b').nth(2)).toHaveText(String(count));
+  await list.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+  await expect(rows.last().locator('.axis-result-order')).toHaveText(String(count));
+  await page.locator('.rotation-enemy-fields input').nth(2).fill('2000');
+  await expect(page.locator('.rotation-detail-summary b').first()).not.toHaveText(total);
+  await expect(rows.first().locator('.axis-result-order')).toHaveText('1');
+  await expect.poll(()=>list.evaluate(el=>el.scrollTop)).toBe(0);
   await page.locator('.rotation-enemy-fields input').nth(1).fill('1');
   await expect(rows).toHaveCount(1);
   await expect(rows.first().locator('.axis-result-order')).toHaveText('1');

@@ -66,8 +66,9 @@ function WindowedResults<T>({ rows, renderRow }: WindowProps<T>) {
       windowed.measure();
       items.forEach((item,i) => windowed.resizeItem(Number(item.dataset.index), heights[i]));
     };
-    list.scrollTop = 0;
     measure();
+    // 重算会触发末尾锚定和行高校正；通过虚拟列表重置，避免旧偏移随后覆盖 scrollTop。
+    windowed.scrollToOffset(0);
     const resize = new ResizeObserver(() => {
       if (width === list.clientWidth) return;
       width = list.clientWidth;
