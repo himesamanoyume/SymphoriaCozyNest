@@ -349,6 +349,27 @@ test('排轴普通普攻按来源破韧值扣少量架势，不再按目标架�
   await expect(page.locator('.rotation-row-detail')).toContainText('已破韧 · 剩余 11.00s');
 });
 
+test('深渊锐进显示逐击概率分支，谐动只在获得风印后的同属性普攻生效',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('symphoria.heroGrades.v1',JSON.stringify({'107001':1})));
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('10000000');
+  for(const name of ['锐进','谐动','极锐']) {
+    await page.getByRole('button',{name:'深渊增益预设'}).click();
+    await page.locator('.fx-pop .fx-search').fill(name);
+    await page.locator('.fx-pop .fx-option').first().click();
+  }
+  await addMainSkillRow(page,'疾风之箭','普攻 第一段');
+  await addMainSkillRow(page,'穿流之舞','星鸣技 第一击');
+  await addMainSkillRow(page,'疾风之箭','普攻 第一段');
+  const rows=page.locator('.rotation-detail-row');
+  await rows.first().click();
+  await expect(page.locator('.rotation-row-detail')).not.toContainText('谐动');
+  await rows.last().click();
+  await expect(page.locator('.rotation-row-detail')).toContainText('谐动');
+  await rows.last().locator('.axis-result-calc').click();
+  await expect(page.locator('.term-tip:not([hidden])')).toContainText('锐进');
+});
+
 test('奇波实付与保留沿用印记编辑器，导入和刷新后保持选择', async ({page})=>{
   await page.goto('/rotation');
   await page.locator('.rotation-enemy-fields input').nth(1).fill('10000000');

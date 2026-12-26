@@ -26,7 +26,7 @@ import { contactRecovery, healingCast } from '../combat/rules/recovery';
 import { applyGains, healingPulses, petPulse, pulseGains, restore, restorePet, startPulse, type ActorEnergy } from './energy';
 import { missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
 import { extraWood } from '../combat/rules/symphoria';
-import { abyssSetup } from './abyss';
+import { abyssCritical, abyssSetup } from './abyss';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { petAilmentIds } from '../combat/rules/petSecondary';
 import { prepareTechnique, techniqueRoll, type PetHistory } from './petCombat';
@@ -464,7 +464,7 @@ function scaledAttributes(attrs: Record<string, number> | undefined, multiplier:
 
 function evaluateActorSnapshot(
   state: SimState, actors: Map<number, RotationActorBuild>, actorIndex: number, action: RotationSegment,
-  time: number, heroMode: boolean, enemy?: EnemyState, active=actorIndex,
+  time: number, heroMode: boolean, enemy?: EnemyState, active=actorIndex, harmony?: string,
 ): ActorSnapshot {
   const actor = actors.get(actorIndex);
   const kind = actionKindOf(action);
@@ -480,6 +480,11 @@ function evaluateActorSnapshot(
     snapshots.push(item);
   };
   const modSources: RotationModSource[] = [];
+  if (harmony) {
+    const label=`深渊 · 谐动（${harmony}印记）`;
+    bundles.push({name:label,sourceId:'2030003',attributes:{125:3000},white:false});
+    addSnapshot({id:'abyss:2030003',name:label,stacks:1,kind:'damage',value:30,remainingMs:null});
+  }
   const pushMods = (label: string, source: TeamMods) => {
     for (const kind of ['damage', 'overloadDamage', 'allElement', 'breakDamage', 'breakNonOverload'] as const) {
       const value = source[kind];
@@ -884,7 +889,7 @@ export class RotationRunner {
       this.state = state;
       this.started = started;
     } else {
-      const abyss = new Map(input.actors.map((actor, i) => [actor.index, abyssSetup(input.effects, actor.index, i === 0)]));
+      const abyss = new Map(input.actors.map((actor, i) => [actor.index, abyssSetup(input.effects, actor.index, i === 0,actor.profession)]));
       this.state = {
         abyss, abyssIds: new Set(input.effects.flatMap(e => e.kind === 'abyss' && e.presetId ? [e.presetId] : [])),
         time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: input.actors.find(a => a.index === 0)?.index,
@@ -1608,12 +1613,12 @@ export class RotationRunner {
     if (partyEnergy) for (const pool of state.energy.values()) pool.hero = Math.min(pool.heroMax, pool.hero + partyEnergy);
     let hitSeq = 1;
     const snapshotCache = new Map<string, ActorSnapshot>();
-    const snapshotFor = (kind: string, enemy: EnemyState, segment = action): ActorSnapshot => {
+    const snapshotFor = (kind: string, enemy: EnemyState, segment = action, harmony?:string): ActorSnapshot => {
       const rev = [...state.battles.values()].map(battle => battle.revision).join(',');
-      const key = `${enemy.instance}|${enemy.broken}|${action.actor}|${segment.source}|${kind}|${end}|${state.buffRevision}|${rev}`;
+      const key = `${enemy.instance}|${enemy.broken}|${action.actor}|${segment.source}|${kind}|${harmony??''}|${end}|${state.buffRevision}|${rev}`;
       let snapshot = snapshotCache.get(key);
       if (!snapshot) {
-        snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet', enemy,options.active);
+        snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet', enemy,options.active,harmony);
         snapshotCache.set(key, snapshot);
       }
       return snapshot;
@@ -1782,8 +1787,10 @@ export class RotationRunner {
     const contact = action.source === 'hero' && actor.heroId && energy ? contactRecovery(actor.heroId, energy) : undefined;
     const uncertain = contact ? new Set<string>() : undefined;
     const petEffects = this.input.effects.filter(effect => effect.scope !== 'actor');
-    const stats=actor.buffs?.stats;
-    const criticalSources=action.source==='hero' && stats?.axisSources?.filter(s=>criticalRules[s.id]);
+    const keen=state.abyssIds.has('1010005') && action.source==='hero';
+    const stats:StatsResult|undefined=actor.buffs?.stats ?? (keen ? {raw:actor.panel,totals:actor.panel,whiteTotals:actor.panel,
+      axisSources:[],bundles:[],equipment:[],sets:[],effects:[],affixLevels:{},selfMods:actor.selfMods} : undefined);
+    const criticalSources=stats?.axisSources?.filter(s=>criticalRules[s.id])??[];
     const lastDirect = [...planned].reverse().find(p=>!p.skipped && !p.part.component.secondary && !p.part.component.castOnly);
     const ailments = (enemy:EnemyState)=>[...enemy.ailments].filter(([,until])=>until>end).map(([id])=>id);
     let petContacts=0;
@@ -1877,11 +1884,15 @@ export class RotationRunner {
         if (!targets.length) break;
         if (!part.component.secondary) parentTargets=targets;
         const source = petStrike ? part : action;
-        const snapshot = snapshotFor(partKind, targets[0], source);
+        const el=primaryElement(single.element);
+        const harmony=state.abyssIds.has('2030003') && part.source==='hero' && partKind==='普攻' && single.category==='普攻' &&
+          single.type==='normal' && !single.secondary && !isSummonHit(single) && (el==='风'||el==='火') && state.marks[el]>0 ? el : undefined;
+        const snapshot = snapshotFor(partKind, targets[0], source,harmony);
         // 一个命中事件只抽一次暴击触发，所有受击目标共享结果。每击结束后保存，允许木棺插入和搜索分叉。
         let branches:ReturnType<ReturnType<typeof criticalBranches>['split']>|undefined;
-        if (stats && criticalSources && criticalSources.length && part.source==='hero' && !single.castOnly) {
-          const distribution=criticalBranches(stats,criticalSources,false,state.critical.get(actor.index));
+        if (stats && (keen || criticalSources.length) && part.source==='hero' && !single.castOnly) {
+          const bonus=keen ? options.active!==undefined && options.active!==actor.index ? {...abyssCritical,inactive:true} : abyssCritical : undefined;
+          const distribution=criticalBranches(stats,criticalSources,false,state.critical.get(actor.index),bonus);
           distribution.advanceTime(end/1000);
           branches=distribution.split({component:single,probability:1,snapshot:{panel:snapshot.panel,mods:snapshot.mods,
             bonuses:snapshot.bonuses,modifiers:[],allElement:0,overloadDamage:0}});
@@ -1906,7 +1917,7 @@ export class RotationRunner {
           if (hero==='101003' && actionKind==='星鸣技' && single.nativeSkillId==='10100312') enemy.fireworkUntil=end+10000;
           const target = damageTarget(enemy,single.element,advantageBonus);
           if (target.broken) hitBroken=true;
-          const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source);
+          const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source,harmony);
           comboTargets?.set(enemy,current);
           const mods = mergeTeamMods(current.mods, custom);
           const strike = roll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts);

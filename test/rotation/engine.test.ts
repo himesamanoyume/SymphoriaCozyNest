@@ -263,6 +263,49 @@ describe('排轴模拟', () => {
     expect(run(['1020003'], [wind])[0].calculations?.[0].panel['229']).toBe(200);
   });
 
+  it('援护限增幅和赋予星鸣，二十秒内共享减伤；奇波命中不替角色触发蓄势和超谐',()=>{
+    const echo=segment('echo',{kind:'星鸣技'}),hit=segment('hit',{actor:1});
+    const pet=segment('pet',{source:'pet',component:component('pet',40,1,{type:'overload',element:'光'})});
+    for(const profession of ['1','2','3','4','5']) {
+      const rows=simulateRotation({actors:[0,1].map(index=>({...actors[0],index,profession,buffs:buffSetup(actors[0].panel)})),data,
+        effects:['1020007','2030002','2030001'].map(id=>({id,name:id,kind:'abyss' as const,scope:'team' as const,value:0,durationMs:0,stacks:1,presetId:id})),
+        waves:[{id:'w',name:'测试',gapMs:0,enemies:[enemy('e',1e7)]}],segments:[pet,echo,hit,{...hit,delayMs:17750}]}).rows;
+      expect(rows[1].calculations![0].panel).toMatchObject({8:10000,229:0});
+      expect(rows.map(r=>r.calculations![0].panel['22']??0)).toEqual(['4','5'].includes(profession)?[0,5000,5000,0]:[0,0,0,0]);
+      expect(rows.slice(1).map(r=>r.damage)).toEqual([1000,1000,1000]);
+    }
+  });
+
+  it('深渊锐进与装备共用一次暴击，跨动作独立到期，不借用队友和奇波暴击',()=>{
+    const run=(crit:number,gear:boolean,segments:RotationSegment[])=>{
+      const panel={1:1000,7:crit,8:20000};
+      const stats={...statsOf(panel),axisSources:gear?[{id:'1901050',level:5,label:'暴击增伤',text:''}]:[]};
+      return simulateRotation({actors:[0,1].map(index=>({...actors[0],index,panel,buffs:{stats}})),data,segments,
+        effects:[{id:'a',name:'锐进',kind:'abyss',scope:'team',value:0,durationMs:0,stacks:1,presetId:'1010005'}],
+        waves:[{id:'w',name:'测试',gapMs:0,enemies:[enemy('e',1e7),enemy('e',1e7)]}]}).rows;
+    };
+    const hit=segment('basic',{component:component('basic',100,1,{canCrit:true})});
+    const heavy={...hit,kind:'重击',component:{...hit.component,category:'重击'}};
+    const echo={...hit,kind:'星鸣技',component:{...hit.component,category:'星鸣技'}};
+    const rows=run(5000,true,[{...echo,targets:2},hit]);
+    expect(rows.map(r=>r.damage)).toEqual([3000,1613]);
+    expect(rows[1].calculations![0].outcomes?.map(x=>[x.probability,x.labels.length])).toEqual([[0.5,0],[0.5,2]]);
+    const pet={...hit,source:'pet' as const,panel:{1:1000,7:10000,8:20000}};
+    expect(run(10000,false,[pet,hit,heavy,{...hit,actor:1},echo,hit,hit,hit,hit,{...hit,delayMs:14000}]).map(r=>r.damage))
+      .toEqual([2000,2000,2100,2000,2000,2300,2400,2500,2500,2000]);
+  });
+
+  it('谐动按每击前持有的同属性印记增幅风火普攻，耗尽、跨属性和其他技能不生效',()=>{
+    const wind=segment('wind'), fire=segment('fire',{component:component('fire',100,1,{element:'火'})});
+    const echo={...wind,kind:'星鸣技',component:{...wind.component,category:'星鸣技'}};
+    const result=simulateRotation({actors:[{...actors[0],buffs:buffSetup(actors[0].panel)}],data,
+      effects:[{id:'a',name:'谐动',kind:'abyss',scope:'team',value:0,durationMs:0,stacks:1,presetId:'2030003'}],
+      waves:[{id:'w',name:'测试',gapMs:0,enemies:[enemy('e',1e7)]}],segments:[
+        {...wind,produce:{风:1},component:component('wind',100,2)},fire,echo,{...wind,consume:{风:1},produce:{火:1}},wind,fire,
+      ]});
+    expect(result.rows.map(r=>r.damage)).toEqual([1000,1300,1000,1000,1300,1000,1300]);
+  });
+
   it('实付一枚火印记只触发一次超限和六跳灼烧，缺印保留本体，附伤不能独立施放', () => {
     const rule = { skillId: 'test', options: { 火: 2 }, choice: false, partial: true, perMark: false };
     const body = segment('base', { component: component('base', 100, 1, { directCost: rule }) });

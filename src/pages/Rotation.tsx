@@ -286,7 +286,7 @@ function buildActorViews(
       stats, team: members, data, petMap, petBuildData, soulData, favorability, bonds, petInherited, technique: pet.parsed[0],
     });
     const build: RotationActorBuild = {
-      index, heroId: member.heroId, grade: member.grade,
+      index, heroId: member.heroId, grade: member.grade, profession:hero.profession,
       name: skillsMap[member.heroId]?.name ?? hero.name, level: member.level,
       panel: stats.totals, selfMods: stats.selfMods,
       skills: buildActorSkillMeta(member, skillsMap, petSpecial?.id),
@@ -383,7 +383,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 14,
+    engine: 15,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,

@@ -1,17 +1,23 @@
 import type { RotationBuffDef, RotationBuffTrigger, RotationCustomEffect, RotationTriggeredBuff } from './types';
+import type { CriticalBonus } from '../combat/engine/critical';
+
+export const abyssCritical:CriticalBonus = {
+  source:{id:'1010005',label:'深渊 · 锐进',level:1,text:'主控普通暴击后，普攻和重击伤害每层提高5%，最多5层，持续15秒。'},
+  maximum:5,attrs:['125','127'],values:[500,500],
+};
 
 /** 复用逐击事件与限时层数。预设与可编辑数值互斥，避免旧存档把条件增益重复算成常驻。 */
 export function abyssLimit(id: string) {
   switch (id) {
-    case '1010005': return '模拟采用暴击期望，无法判定单次暴击，未计入。';
+    case '1010005': return '按当前主控的常规暴击概率逐击计算，后续命中享受增益，叠层按共同刷新估算。';
     case '1020007': return '只减少队伍受到的伤害，当前不模拟敌方攻击。';
-    case '2030003': return '印记属性伤害的适用范围待确认，未计入。';
+    case '2030003': return '按命中前持有同属性印记估算，仅提高对应的风或火属性普攻伤害。';
     case '1101001': case '1101101': return '双属性目标按净克制层数估算，每层正克制加成按 15% 计算。';
     default: return '';
   }
 }
 
-export function abyssSetup(effects: RotationCustomEffect[], owner: number, first: boolean) {
+export function abyssSetup(effects: RotationCustomEffect[], owner: number, first: boolean, profession?:string) {
   const statics: RotationBuffDef[] = [], triggers: RotationTriggeredBuff[] = [];
   for (const effect of effects) {
     const id = effect.presetId;
@@ -39,6 +45,9 @@ export function abyssSetup(effects: RotationCustomEffect[], owner: number, first
       case '1020003': add({ 2229: 200 }, [], 0, 1, 'party'); break;
       case '1020005': add({ 2229: 50 }, [{ on: 'gain' }], 24, 5); break;
       case '1020006': add({ 222: 3000 }, [{ on: 'petCast' }], 15); break;
+      case '1020007':
+        if (profession==='4' || profession==='5') add({22:5000},[{on:'cast',action:'星鸣技'}],20,1,'party');
+        break;
       case '1030001':
         add({ 1229: 1000 }, [], 0, 1, 'party');
         add({ 127: 2000 }, [{ on: 'cast', action: '星决技' }], 15); break;
@@ -46,9 +55,9 @@ export function abyssSetup(effects: RotationCustomEffect[], owner: number, first
       case '2030001': case '2101001': case '2101101': {
         const windLight = id === '2030001';
         add({ 2229: windLight ? 50 : 75 }, (windLight ? ['风', '光'] : ['风', '光', '火'])
-          .map(element => ({ on: 'hit', element, damageType: 'overload' })), windLight ? 18 : 15, 5); break;
+          .map(element => ({ on: 'hit', source:'hero', element, damageType: 'overload' })), windLight ? 18 : 15, 5); break;
       }
-      case '2030002': add({ 8: 5000 }, [{ on: 'hit', element: '光' }, { on: 'hit', element: '地' }], 10); break;
+      case '2030002': add({ 8: 5000 }, [{ on: 'hit', source:'hero', element: '光' }, { on: 'hit', source:'hero', element: '地' }], 10); break;
       case '2101002': add({ 7: 200, 8: 400 }, [{ on: 'cast', action: '普攻' }, { on: 'cast', action: '重击' }], 12, 6); break;
       case '2101003': add({ 21: 1200 }, [{ on: 'petCast' }], 24); break;
       case '2101102': add({}, [{ on: 'petCast' }], 24, 1, 'self', { allElement: 30 }); break;

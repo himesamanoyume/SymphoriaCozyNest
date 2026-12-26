@@ -10,12 +10,21 @@ export interface HitGroup { component: DamageComponent; snapshot: Snapshot; prob
 
 interface Branch { counts: number[]; probability: number; ends?: number[] }
 export interface CriticalState { branches:Branch[]; now?:number }
+export interface CriticalBonus {
+  source: AxisSource;
+  maximum: number;
+  attrs: string[];
+  values: readonly number[];
+  action?: string;
+  inactive?: boolean;
+}
 
 /** 普通暴击触发效果：用同一个暴击事件更新所有关联状态，不将多个效果独立掷骰。
  * 无时间戳时延续未过期假设。目标数不额外产生施放或独立的暴击抽样。
- * 这三种奖励均不改变自身暴击率；装备、状态带来的基础暴击率仍取逐击快照。 */
-export function criticalBranches(stats: StatsResult, sources: AxisSource[], damageOnly = false, restore?:CriticalState) {
-  const rules = sources.map(source => ({ ...criticalRules[source.id], source, values: valuesFor(source.id, source.level) }));
+ * 叠层奖励均不改变自身暴击率；装备、状态带来的基础暴击率仍取逐击快照。 */
+export function criticalBranches(stats: StatsResult, sources: AxisSource[], damageOnly = false, restore?:CriticalState, bonus?:CriticalBonus) {
+  const rules:CriticalBonus[] = sources.map(source => ({ ...criticalRules[source.id], source, values: valuesFor(source.id, source.level) }));
+  if (bonus) rules.push(bonus);
   let branches: Branch[] = restore?.branches ?? [{ counts: rules.map(() => 0), probability: 1 }];
   const panels = new WeakMap<Snapshot, Map<string, Snapshot>>();
   function snapshotFor(base: Snapshot, counts: number[]) {
@@ -66,7 +75,7 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[], dama
   }
   function split({ component, snapshot }: HitGroup): HitGroup[] {
     const summon = isSummonHit(component);
-    const active = rules.map(r => !r.action || component.category === r.action);
+    const active = rules.map(r => !r.inactive && (!r.action || component.category === r.action));
     const chance = !summon && component.canCrit && component.type === 'normal' && active.some(Boolean)
       ? Math.max(0, Math.min(1, (snapshot.panel['7'] ?? 0) / 1e4)) : 0;
     const result: HitGroup[] = [];

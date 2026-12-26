@@ -214,6 +214,7 @@ export interface RotationCarryAction {
 export interface RotationActorBuild {
   index: number;
   heroId?: string;
+  profession?: string;
   grade?: number;
   name: string;
   level: number;
