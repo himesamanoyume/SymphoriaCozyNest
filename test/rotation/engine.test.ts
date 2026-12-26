@@ -843,6 +843,13 @@ describe('排轴模拟', () => {
     expect(bloomRow.componentName).toBe('绽放');
     expect(bloomRow.element).toBe('木');
     expect(bloomRow.damage).toBeGreaterThan(0);
+    const caster={...symActor,buffs:buffSetup(actors[0].panel,{program:compileAxisEffects([{id:'1901060',level:5,label:'破架势加攻',text:''}])})};
+    const next=segment('next');
+    const broken=simulateRotation({segments:[basic,heavy,heavy,next],actors:[caster],effects:[],data:{...data,weakBreak:{107001285:1583}},
+      waves:[{id:'w1',name:'第一波',gapMs:0,enemies:[enemy('e',1000000,{toughness:59,toughnessMax:59})]}]});
+    expect(broken.rows[13].enemies[0].broken).toBe(false);
+    expect(broken.rows[14].enemies[0].broken).toBe(true);
+    expect(broken.rows[15].buffs.some(b=>b.name==='破架势加攻')).toBe(true);
   });
 
   it('手动把绽放段放进轴也不会绕过风息与四层条件', () => {

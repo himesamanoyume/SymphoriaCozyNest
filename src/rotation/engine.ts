@@ -1786,7 +1786,6 @@ export class RotationRunner {
       }
       return snapshot;
     };
-    const modsFor = (snapshot: ActorSnapshot) => mergeTeamMods(snapshot.mods, activeTeamMods(undefined, this.input.effects, action.actor, end));
 
     // 施放事件先于本次命中：队友/自身「施放后」增益会作用于后续伤害，并开始计时。
     const carryTarget = carry ?? parts.find(part => part.component.carryPhase)?.component.carryPhase;
@@ -1863,68 +1862,6 @@ export class RotationRunner {
       actionHit = true;
       if (action.hitCooldownMs !== undefined && action.hitCooldownMs !== action.cooldownMs) setCooldown(action.hitCooldownMs);
     };
-    const accumulateBloomDamage = (part: RotationSegment, triggers: number, kind: string) => {
-      const bloom = part.component.bloom;
-      if (!bloom || triggers <= 0) return;
-      for (let trigger = 0; trigger < triggers; trigger++) {
-        const alive = waveAlive(state, state.waveIndex);
-        if (!alive.length) break;
-        const targets = alive.slice(0, Math.max(1, part.targets > 0 ? part.targets : 1));
-        const singleBloom = { ...bloom, hits: 1 };
-        let hitDamage = 0;
-        const calculations: NonNullable<RotationRow['calculations']> = [];
-        for (const enemy of targets) {
-          if (!enemy.alive) continue;
-          const snapshot = snapshotFor(kind, enemy);
-          const bloomPanel = snapshot.panel;
-          const bloomMods = modsFor(snapshot);
-          const target: TargetProfile = {
-            level: enemy.level,
-            defense: enemy.defense,
-            elementResistance: enemy.elementResistance,
-            resistance: enemy.resistance + (enemy.rageReduction ?? 0) * 100,
-            suppression: true,
-            advantage: elementAdvantage(primaryElement(singleBloom.element), enemy.elements),
-            advantageBonus,
-            broken: enemy.broken && enemy.canBreak,
-            canBreak: enemy.canBreak,
-            enemyCategory: enemy.category,
-            enemyElements: enemy.elements,
-          };
-          const result = computeDamage(singleBloom, bloomPanel, part.heroLevel, target, bloomMods);
-          const expected = result.expected;
-          const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
-          const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
-          if (this.collectRows) {
-            calculations.push(withExplanation({
-              wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: bloomPanel, result,
-              rageReduction: enemy.rageReduction,
-            },this.input.attributes,snapshot.explanation,this.input.effects,action.actor,end));
-          }
-          enemy.hp = Math.max(0, enemy.hp - damage);
-          hitDamage += actual;
-          if (enemy.hp <= 0) enemy.alive = false;
-          else syncEnemyBars(enemy, end, this.input.effects);
-        }
-        applyHitCooldown();
-        totalDealt += hitDamage;
-        if (this.collectRows) {
-          state.rows.push({
-            index: state.rows.length, segmentId: part.id, actor: part.actor, actorName: actor.name,
-            skillId: part.skillId, skillTitle: part.skillTitle, componentName: bloom.name,
-            element: bloom.element, type: bloom.type, category: bloom.category,
-            startMs: start, endMs: end, timeMs: end,
-            durationMs: part.durationMs || action.durationMs, chainMs,
-            delayMs: action.delayMs, targetCount: targets.length, damage: hitDamage, derived: '绽放',
-            enemies: this.snapshots(end),
-            buffs: [...activeBuffs(this.input.effects, part.actor, end), ...snapshotFor(kind, targets[0]).buffs],
-            marks: { ...state.marks }, marksBefore: { ...state.marks }, ...(carry ? { carry } : {}),
-            skillStates: skillStatesSnapshot(state, this.input.actors, end),
-            energy: energySnapshot(state), calculations,
-          });
-        }
-      }
-    };
     const recovered = new Map<number, number>();
     const contact = action.source === 'hero' && actor.heroId && energy ? contactRecovery(actor.heroId, energy) : undefined;
     const uncertain = contact ? new Set<string>() : undefined;
@@ -1940,34 +1877,8 @@ export class RotationRunner {
     let sixth=false;
     let parentTargets:EnemyState[]=[];
     const seeds=hero==='107002' ? createFormRule(hero,grade,planned.map(item=>item.part),undefined,forms) : undefined;
-    for (const [partIndex, item] of planned.entries()) {
+    const resolvePart=(item:PlannedPart,partIndex:number):void=>{
       let part = item.part;
-      if (!waveAlive(state, state.waveIndex).length || (jointTarget && !jointTarget.alive)) break;
-      // 同次施放只扣一次动作时间，后续行手填的等待仍在对应行前推进。
-      if (item !== planned[0] && part.delayMs > 0) {
-        const previous = end;
-        end += part.delayMs;
-        state.time = previous;
-        this.flushAttacks(end, action.actor);
-        if (state.killed) {
-          state.totalDamage += totalDealt;
-          state.actions++;
-          state.prevActor = action.actor;
-          return { ok:true };
-        }
-        end = Math.max(end, state.time);
-        if (end > this.maxMs) {
-          state.time = this.maxMs;
-          state.totalDamage += totalDealt;
-          state.valid = false;
-          state.invalidReason = timeLimitReason(this.maxMs);
-          return { ok: false, stopped: true };
-        }
-        this.recoverUntil(state.time, end, action.actor);
-        advanceBattles(state, end);
-        expireEnemies(state, end);
-        if (sym?.wind && sym.windEnd <= end) { sym.wind = false; sym.whispers = sym.bloom = 0; }
-      }
       // 预检只授权本次施放可用的费用。按实时库存重新结算已获授权的收支，保留段间到账并逐次判断溢出。
       // 星临者在星鸣首击、星决末击或离场才复制，段间木棺可能改变最近到账属性。
       const d=part.component;
@@ -1981,14 +1892,15 @@ export class RotationRunner {
       item.marksAfter = item.skipped ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
       if (item.skipped) {
         this.recordSkipped(part, actor, end, item.skipped, item.marksBefore, carry);
-        continue;
+        return;
       }
-      if (sym && part.source === 'hero' && isSymphoriaBloomComponent(part.component)) {
+      const blooming=item.derived==='绽放';
+      if (!blooming && sym && part.source === 'hero' && isSymphoriaBloomComponent(part.component)) {
         this.recordSkipped(part, actor, end, '需在风息期间用重击累计 4 层绽放后自动触发', item.marksBefore, carry);
-        continue;
+        return;
       }
       const petStrike = joint && part.source === 'pet';
-      const partKind = joint ? actionKind : part.component.mark || part.component.markParent ? '印记' : part.component.secondary ? part.component.category : actionKind;
+      const partKind = blooming ? '绽放' : joint ? actionKind : part.component.mark || part.component.markParent ? '印记' : part.component.secondary ? part.component.category : actionKind;
       const partSkillId = part.skillId || action.skillId;
       const contacts = contactEvents(partSkillId, part.component, partKind);
       const stageSignal=item.signal;
@@ -2002,11 +1914,11 @@ export class RotationRunner {
       }
       const effects = part.source === 'pet' ? petEffects : this.input.effects;
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
-      const igniteCast = !tick && part.source === 'hero' && !isSummonHit(part.component)
+      const igniteCast = !blooming && !tick && part.source === 'hero' && !isSummonHit(part.component)
         && rememberAction(forms, actor, part, actionKind, end, item === planned[0]);
       if (igniteCast) signal('ignite');
       const hitCount = item.burn ? 1 : Math.max(1, hits);
-      const combo=(tick==='法阵周期' || hero && !part.component.secondary) && hits && part.component.type==='normal' && !isSummonHit(part.component)
+      const combo=!blooming && (tick==='法阵周期' || hero && !part.component.secondary) && hits && part.component.type==='normal' && !isSummonHit(part.component)
         ? this.input.actors.find(member=>member.heroId==='199008' && (member.index===actor.index || (member.grade??0)>=1)
           && (state.follows.get(member.index)?.combo??0)>end) : undefined;
       const inherited=combo && combo.index!==actor.index;
@@ -2017,15 +1929,15 @@ export class RotationRunner {
         : (this.input.data.weakBreak[String(part.component.nativeElementId)] ?? 0);
       const recovery = part.component.recovery
         ?? (part.component.nativeElementId === undefined ? undefined : this.input.data.recovery?.[String(part.component.nativeElementId)]);
-      let bloomTriggers = 0;
       for (let hitIndex = 0; hitIndex < hitCount; hitIndex++) {
+        let bloomReady=false;
         if (jointTarget && !jointTarget.alive) break;
         const selected = item.markedOnly || item.parentOnly
           ? parentTargets.filter(e=>e.alive) : selectTargets(part);
         const targets = item.markedOnly ? selected.filter(e=>(e.fireworkUntil??0)>end) : selected;
         if (!targets.length) break;
-        if (!part.component.secondary) parentTargets=targets;
-        const source = petStrike ? part : action;
+        if (!blooming && !part.component.secondary) parentTargets=targets;
+        const source = petStrike || blooming ? part : action;
         const el=primaryElement(single.element);
         const harmony=state.abyssIds.has('2030003') && part.source==='hero' && partKind==='普攻' && single.category==='普攻' &&
           single.type==='normal' && !single.secondary && !isSummonHit(single) && (el==='风'||el==='火') && state.marks[el]>0 ? el : undefined;
@@ -2198,7 +2110,7 @@ export class RotationRunner {
           }
           runTriggersForActor(state, this.actorMap, action.actor, end, {
             on: 'hit', source:part.source,action: partKind, skillId: hitSkillId, element: hitElement, damageType: part.component.type, petStage:part.component.petStage,
-            directOnly: !single.secondary && !isSummonHit(single) && (part.source!=='pet' || !joint),
+            directOnly: !blooming && !single.secondary && !isSummonHit(single) && (part.source!=='pet' || !joint),
             lastDirect:item===lastDirect && hitIndex+1===hitCount,firstGroupEnd:partIndex===0 && hitIndex+1===hitCount,
             stageEnd: part.component.petStage !== undefined && hitIndex+1 === hitCount && planned[partIndex+1]?.part.component.petStage !== part.component.petStage,
           }, targets);
@@ -2234,7 +2146,7 @@ export class RotationRunner {
               sym.bloom += 1;
               if (sym.bloom >= 4) {
                 sym.bloom -= 4;
-                bloomTriggers += 1;
+                bloomReady = true;
               }
             }
           }
@@ -2245,7 +2157,7 @@ export class RotationRunner {
             for (const target of ['spent','gained'] as const) if (stageSignal[target]) dispatchBattleEvent(state,action.actor,{kind:'hellfire',target,count:stageSignal[target],cast:actCast,skill:partSkillId});
           } else signal(stageSignal.kind,targets);
         }
-        if (hitIndex + 1 === gainHit) {
+        if (!blooming && hitIndex + 1 === gainHit) {
           state.marks = { ...item.marksAfter };
           if (Object.keys(part.produce).length) state.lastMark=lastReceipt(state.lastMark,transact(item.marksBefore,part.consume,part.produce,MARK_CAP).gained);
           for (const [element, amount] of Object.entries(part.consume)) {
@@ -2275,8 +2187,8 @@ export class RotationRunner {
             skillId: part.skillId, skillTitle: part.skillTitle, componentName: part.component.name,
             derived: petStrike ? '奇波合击' : item.derived,
             element: part.component.element, type: part.component.type, category: part.component.category,
-            startMs: start, endMs: end, timeMs: end,
-            durationMs: joint ? actionMs : part.durationMs || action.durationMs, chainMs,
+            startMs: blooming ? end : start, endMs: end, timeMs: end,
+            durationMs: blooming ? 0 : joint ? actionMs : part.durationMs || action.durationMs, chainMs:blooming ? 0 : chainMs,
             delayMs: item === planned[0] ? action.delayMs : part.delayMs, targetCount: targets.length, damage: hitDamage,
             ...(options.discharge ? {hit:(options.discharge.round-1)*hitCount+hitIndex+1,hitTotal:options.discharge.action.component.hits*hitCount}
               : hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
@@ -2288,9 +2200,11 @@ export class RotationRunner {
             energy: energySnapshot(state), calculations,
           });
         }
-        if (bloomTriggers > 0) {
-          accumulateBloomDamage(part, bloomTriggers, partKind);
-          bloomTriggers = 0;
+        if (bloomReady && !blooming && part.component.bloom) {
+          // 复用逐击流程，保留同次施放的回能间隔与触发次数，不能重新支付、叠重击或派生连击。
+          const bloom=part.component.bloom;
+          resolvePart({part:{...part,component:bloom,componentKey:bloom.key,kind:'绽放',skillId:'10700101',
+            consume:{},produce:{},delayMs:0},derived:'绽放',marksBefore:state.marks,marksAfter:state.marks},partIndex);
         }
         if (combo && comboHit && comboTargets) {
           const extra=(component:DamageComponent,owner:RotationActorBuild,derived:string)=>{
@@ -2385,6 +2299,34 @@ export class RotationRunner {
           if (petAilmentIds.has(partSkillId)) enemy.ailments.set(partSkillId,end+30000);
         }
       }
+    };
+    for (const [partIndex, item] of planned.entries()) {
+      if (!waveAlive(state, state.waveIndex).length || (jointTarget && !jointTarget.alive)) break;
+      // 同次施放只扣一次动作时间，后续行手填的等待仍在对应行前推进。
+      if (partIndex && item.part.delayMs > 0) {
+        state.time = end;
+        end += item.part.delayMs;
+        this.flushAttacks(end, action.actor);
+        if (state.killed) {
+          state.totalDamage += totalDealt;
+          state.actions++;
+          state.prevActor = action.actor;
+          return { ok:true };
+        }
+        end = Math.max(end, state.time);
+        if (end > this.maxMs) {
+          state.time = this.maxMs;
+          state.totalDamage += totalDealt;
+          state.valid = false;
+          state.invalidReason = timeLimitReason(this.maxMs);
+          return { ok: false, stopped: true };
+        }
+        this.recoverUntil(state.time, end, action.actor);
+        advanceBattles(state, end);
+        expireEnemies(state, end);
+        if (sym?.wind && sym.windEnd <= end) { sym.wind = false; sym.whispers = sym.bloom = 0; }
+      }
+      resolvePart(item,partIndex);
     }
     if (pet) {
       runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEnd',skillId:pet.skill});

@@ -66,6 +66,30 @@ it('米砂拾取不切人、不占施放和冷却，兄弟分支独立，自动�
   expect(solved.solutions.map(s=>s.order)).toContainEqual([echo.id,pickup.id,finisher.id]);
 });
 
+it('西芙莉雅绽放独立削韧并回复角色与奇波能量，多目标共用一次回复，精准防御也可触发',()=>{
+  const m=character('107001',0);
+  const actor={...m.input.actors[0],petEnergyMax:100,petEnergyInitial:0};
+  const basic=m.action('普攻'),heavy=m.action('重击');
+  const guard=m.action('精准防御');
+  const foe={...m.input.waves[0].enemies[0],toughnessMax:10000,toughness:10000,canBreak:true};
+  expect(data.recovery!['107001285']).toEqual([6299,24700,9999]);
+  expect(data.weakBreak['107001285']).toBe(1583);
+  for(const last of [heavy,guard]) {
+    const parts=last.parts!.map(p=>({...p,targets:2}));
+    const input={...m.input,actors:[actor],waves:[{...m.input.waves[0],enemies:[foe,foe]}],segments:[basic,basic,heavy,{...last,parts}]};
+    const result=simulateRotation(input);
+    const ticks=result.rows.filter(row=>row.derived==='绽放');
+    expect(ticks).toHaveLength(1);
+    const bloom=ticks[0],prior=result.rows[bloom.index-1];
+    expect(bloom).toMatchObject({timeMs:prior.timeMs,startMs:prior.timeMs,chainMs:0,durationMs:0,targetCount:2,marks:prior.marks});
+    expect(bloom.energy[0].hero-prior.energy[0].hero).toBeCloseTo(0.6299,3);
+    expect(bloom.energy[0].pet-prior.energy[0].pet).toBeCloseTo(2.47,3);
+    expect(prior.enemies.map((e,i)=>e.toughness-bloom.enemies[i].toughness)).toEqual([2,2]);
+    expect(result.actions).toBe(4);
+    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
+  }
+});
+
 it('星临者满印触发随机后不再复制旧属性，星决末击可复制段间实际到账的印记',()=>{
   const m=character('199001');
   const echo=m.action('星鸣技');
