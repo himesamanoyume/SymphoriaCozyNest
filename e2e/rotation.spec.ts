@@ -999,13 +999,18 @@ test('迅狼一次特技在三秒内分六轮命中，重载不追加施放',asy
   await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
   await addSkillRow(page,0,'迅狼 · 奇波特技');
   const rows=page.locator('.rotation-detail-row');
-  await expect(rows).toHaveCount(18);
+  await expect(rows).toHaveCount(19);
   const before=await readReplay(page);
-  const times=before.rows.map(r=>Number(r.marks.match(/→ ([\d.]+)s/)?.[1]));
+  const [cast,...hits]=before.rows;
+  expect(cast.name).toContain('迅风刃（施放）');
+  expect(cast.damage).toBe(0);
+  expect(cast.marks).toContain('0.00s → 1.42s');
+  expect(hits.every((r,i)=>r.name.includes(`第 ${i+1}/18 击`)&&r.damage>0)).toBe(true);
+  const times=hits.map(r=>Number(r.marks.match(/→ ([\d.]+)s/)?.[1]));
   expect(times).toEqual(Array.from({length:18},(_,i)=>1.92+Math.floor(i/3)*0.5).map(t=>Number(t.toFixed(2))));
   await page.reload();
   await expect(page.locator('.axis-seg')).toHaveCount(1);
-  await expect(rows).toHaveCount(18);
+  await expect(rows).toHaveCount(19);
   expect((await readReplay(page)).rows).toEqual(before.rows);
 });
 
