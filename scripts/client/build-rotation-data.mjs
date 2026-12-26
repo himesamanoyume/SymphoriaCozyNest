@@ -5,6 +5,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pagesFor } from './pick-version.mjs';
 import { buildSoulessence } from './build-soulessence.mjs';
+import { buildEquipment } from './build-equipment.mjs';
 
 const dir = process.argv[2];
 if (!dir) throw Error('缺少 4.1.1 导出目录');
@@ -354,13 +355,15 @@ for (const row of rows('enemy')) {
     ...(points.length && Number.isFinite(toughnessRate) ? { joint: { points, toughnessRate } } : {}) };
 }
 
-const { catalog, effects: soulEffects } = buildSoulessence(stem => rows(stem).map(fields), version);
+const table = stem => rows(stem).map(fields);
+const { catalog, effects: soulEffects } = buildSoulessence(table, version);
+const gear = buildEquipment(table, pairs);
 const soulHash = hash(JSON.stringify(catalog));
 const heroProfiles = Object.fromEntries(heroes.map(h => {
   if (!h.get_name || !/^[1-5]$/.test(h.get_position)) throw Error(`角色职业或名称缺失 ${h.get_id}`);
   return [h.get_id, { name: h.get_name, profession: h.get_position }];
 }));
-const shared = { version, restraint, heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
+const shared = { version, restraint, heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, gear, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
 }])) };
 const sharedHash = hash(JSON.stringify(shared));

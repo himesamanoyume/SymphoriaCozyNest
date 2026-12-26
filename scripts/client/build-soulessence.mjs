@@ -1,3 +1,21 @@
+// 「药草大丰收」等词条的正文先用 {1} 再用 {0}。规则按正文顺序读取，不按参数下标排序。
+export function skillEntryText(entry) {
+  const params = entry.get_skillParam.slice(1, -1).split('|');
+  const used = new Set();
+  const description = entry.get_skillDesc.replace(/<\/?color(?:=#[\da-f]+)?>/gi, '').replace(/\{(\d+)\}/g, (match, i, offset, text) => {
+    const raw = params[i];
+    if (!/^\d+(?:\.\d+)?%?$/.test(raw)) throw Error(`词条参数错误 ${entry.get_id}/${i}`);
+    used.add(i);
+    const n = parseFloat(raw);
+    if (text.slice(offset + match.length).startsWith('点')) return String(n);
+    return `${Math.round(n * (raw.endsWith('%') ? 100 : 10000)) / 100}%`;
+  });
+  if (used.size !== params.length || /[{}<>]/.test(description)) throw Error(`词条未完整解析 ${entry.get_id}`);
+  // 高等级装备额外效果还有直接写在正文中的常数。
+  const slots = [...description.matchAll(/([\d.]+)(%|点)/g)].map(([, n, unit]) => unit === '%' ? Math.round(Number(n) * 100) : Number(n));
+  return { description, slots };
+}
+
 // 只读同一批正式导出。等级属性与技能星级各有自己的索引。
 export function buildSoulessence(table, version) {
   const attrs = new Map(table('battleInfo').map(r => [r.get_attrVal, r]));
@@ -40,19 +58,7 @@ export function buildSoulessence(table, version) {
       const entry = entries.get(key);
       if (Number(row.get_grade) !== index || Number(row.get_skillLv) !== level || row.get_skillId !== skillId ||
         entry?.get_skillId !== skillId || !entry.get_skillDesc || entry.get_mainAttr !== '[]' || effects[key]) throw Error(`灵子技能错位 ${id}/${key}`);
-      const params = entry.get_skillParam.slice(1, -1).split('|');
-      // 用正文中出现的顺序供规则取值。「药草大丰收」先用 {1} 再用 {0}。
-      const slots = [];
-      const description = entry.get_skillDesc.replace(/<\/?color(?:=#[\da-f]+)?>/gi, '').replace(/\{(\d+)\}/g, (_, i, offset, text) => {
-        const raw = params[i];
-        if (!/^\d+(?:\.\d+)?%?$/.test(raw)) throw Error(`灵子技能参数错误 ${key}/${i}`);
-        const n = parseFloat(raw);
-        if (text.slice(offset + _.length).startsWith('点')) { slots.push(n); return String(n); }
-        const bp = Math.round(n * (raw.endsWith('%') ? 100 : 10000));
-        slots.push(bp);
-        return `${bp / 100}%`;
-      });
-      if (slots.length !== params.length || /[{}<>]/.test(description)) throw Error(`灵子技能未完整解析 ${key}`);
+      const { description, slots } = skillEntryText(entry);
       effects[key] = slots;
       return { level, description };
     });

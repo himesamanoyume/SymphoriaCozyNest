@@ -1,5 +1,5 @@
 import rules from './combat-rules.json';
-import type { HeroData } from '../logic/loadout';
+import type { AffixEntry, Equipment, HeroData, MainStat } from '../logic/loadout';
 
 // 来自同一批客户端表。两页和求解 Worker 共用，不需为毕业搭配下载整份排轴数据。
 export const combatVersion = rules.version;
@@ -7,6 +7,16 @@ export const heroProfiles: Readonly<Record<string, { name: string; profession: s
 export const minCooldownBp = rules.minCooldownBp;
 export const soulEffects: Readonly<Record<string, readonly number[]>> = rules.soulEffects;
 export const soulHash = rules.soulHash;
+type GearItem = Pick<Equipment, 'name' | 'slot' | 'maxLevel' | 'maxStar' | 'rarityLabel' | 'entries'> & {
+  setId: string; main: (Omit<MainStat, 'levels'> & { values: number[] })[];
+};
+export const gear: {
+  items: Record<string, GearItem>;
+  quality: Equipment['quality'];
+  entries: AffixEntry[];
+  sets: Record<string, { name: string; pair: string; full: string; attributes: Record<string, number>; description: string }>;
+  effects: Record<string, readonly number[]>;
+} = { ...rules.gear, entries: rules.gear.entries as AffixEntry[] };
 export const equalHitGroups: Readonly<Record<string, { elements: number[]; hits: number }>> = rules.equalHitGroups;
 export const heroGrades: Readonly<Record<string, Record<number, HeroData['grades'][number]>>> = rules.heroGrades;
 export const heroCosts: Readonly<Record<string, { cooldownMs: number; energyCost: number; charges?: number }>> = rules.heroCosts;

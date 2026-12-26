@@ -2,7 +2,9 @@ import { expect, it } from 'vitest';
 import { valuesFor } from '../../src/combat/rules/values';
 import { read } from './fixtures/data';
 import type { SoulessenceData } from '../../src/logic/soulessence';
-import { combatVersion, heroProfiles, soulEffects, soulHash } from '../../src/data/combatRules';
+import { combatVersion, gear, heroProfiles, soulEffects, soulHash } from '../../src/data/combatRules';
+import { data as roster } from './fixtures/data';
+import { computeMainStats } from '../../src/logic/stats';
 import { createHash } from 'node:crypto';
 
 it('正式灵子主表、职业及等级成长独立校验，五档文字槽与共用规则绑定', () => {
@@ -21,6 +23,23 @@ it('正式灵子主表、职业及等级成长独立校验，五档文字槽与�
   expect(data.items['10253']).toMatchObject({ name: '星之意志', profession: '增幅', skill: { id: '1901020' } });
   expect(data.items['10253'].substat!.values[99]).toBe(1680);
   expect(data.items['10001'].substat).toMatchObject({ id: '230', ratio: false });
+});
+
+it('装备按主表关联等级曲线和升星组，词条优先用实际属性，两件套不取技能名中的旧数值', () => {
+  expect(roster.equipment).toHaveLength(147);
+  expect(roster.entries).toHaveLength(254);
+  expect(Object.keys(gear.effects)).toHaveLength(68);
+  expect(roster.entries.find(e => e.id === '1008' && e.level === 1)).toMatchObject({ attributes: { 231: 175 }, description: '超限会心率提高1.75%' });
+  expect(roster.entries.find(e => e.id === '1018' && e.level === 1)?.attributes).toEqual({ 1005: -100, 29: 350 });
+  expect(valuesFor('1001', 10)).toEqual([390, 120]);
+  expect(gear.sets['7'].attributes).toEqual({ 2229: 120 });
+  expect(gear.sets['15'].attributes).toEqual({ 23: 2000 });
+  expect(gear.sets['16'].attributes).toEqual({ 105: 1000 });
+  const book = roster.equipment.find(e => e.id === '1469011')!;
+  expect(book.entries).toContainEqual({ id: '1012', level: 3, star: 6 });
+  expect(book.attributeNames).toContain('木属性伤害增幅');
+  expect(computeMainStats(book, { id: book.id, quality: 5, level: 15, star: 6 }, '1').map(m => [m.id, m.total])).toEqual([['105', 3000], ['55', 3600]]);
+  expect(roster.equipment.find(e => e.id === '1010211')!.main[0].levels[0].value).toBe(7);
 });
 
 it('灵子全部五档的顺序和单位一致，固定点数不放大一百倍', () => {

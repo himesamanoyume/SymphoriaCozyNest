@@ -1,9 +1,9 @@
 // 装备/属性数据加载与类型定义
-// 客户端主表覆盖角色姓名、职业、定弦及技能费用。基础成长和装备仍走现有资源包。
+// 角色等级成长、好感和四件套动态条款仍走现有资源包。装备数值与词条由客户端表生成。
 
 import { registerEnemy, registerGlossary } from '../glossary';
 import { dataUrl, DataVersionError, fetchJSON } from '../data/client';
-import { heroCosts, heroGrades, heroProfiles } from '../data/combatRules';
+import { gear, heroCosts, heroGrades, heroProfiles } from '../data/combatRules';
 
 export interface AttrDef {
   id: string;
@@ -219,8 +219,25 @@ const STAR_TRAVELER_AVATAR = "/data/media/heroes/star-traveler.webp";
 
 export function normalizeHeroRoster(data: LoadoutData): LoadoutData {
   const hasPrimary = data.heroes.some(({ id }) => id === STAR_TRAVELER);
+  const catalog = new Map(data.equipment.map(item => [item.id, item]));
+  const equipment = Object.entries(gear.items).map<Equipment>(([id, item]) => {
+    const { setId, main: curves, ...profile } = item;
+    const previous = catalog.get(id);
+    const main = curves.map(({ values, ...stat }) => ({ ...stat, levels: values.map((value, level) => ({ level, value })) }));
+    let set: EquipSet | null = null;
+    if (setId !== '0') {
+      const source = gear.sets[setId];
+      const full = previous?.set?.effects.find(e => e.pieces === 4 && e.id === source.full);
+      if (!full) throw new DataVersionError('accessorySet');
+      set = { id: setId, name: source.name, effects: [{ id: source.pair, pieces: 2, name: source.name,
+        description: source.description, attributes: source.attributes, conditional: false }, full] };
+    }
+    return { ...profile, id, main, set, quality: gear.quality, attributeNames: main.map(m => m.name),
+      professionName: '全职业通用', professionMatch: null, image: previous?.image ?? null, icon: previous?.icon };
+  });
   return {
     ...data,
+    equipment, entries: gear.entries,
     heroes: data.heroes.flatMap((hero) => {
       if (hero.id === STAR_TRAVELER_ALTERNATE && hasPrimary) return [];
       const traveler = hero.id === STAR_TRAVELER || hero.id === STAR_TRAVELER_ALTERNATE;
