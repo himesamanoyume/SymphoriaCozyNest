@@ -1,4 +1,32 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { MARK_ICON } from '../logic/icons';
+import { showHint } from '../ui/Hint';
+
+export function markChanges(before: Record<string, number>, after: Record<string, number>) {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .map(element => ({ element, from: before[element] ?? 0, to: after[element] ?? 0 }))
+    .filter(change => change.from !== change.to);
+}
+
+export function MarkChangeChips({ changes }: { changes: ReturnType<typeof markChanges> }) {
+  return <>{changes.map(({ element, from, to }) => <span key={element}
+    className={`mark-chip axis-mark-chip ${to < from ? 'spend' : 'gain'}`}
+    onClick={event => showHint(`${element}印记 ${from} → ${to}`, event.currentTarget)}>
+    {MARK_ICON[element] && <img className="mark-icon" src={MARK_ICON[element]} alt="" loading="lazy" />}
+    {element}<b>{to < from ? '−' : '+'}{Math.abs(to - from)}</b>
+  </span>)}</>;
+}
+
+export function HeldMarks({ marks }: { marks: Record<string, number> }) {
+  const held = Object.entries(marks).filter(([, count]) => count > 0);
+  return <span className="axis-result-held" role="note" onClick={event => showHint('这一段结算后当前持有的印记', event.currentTarget)}>
+    <span className="axis-result-held-label">持有</span>
+    {held.length ? held.map(([element, count]) => <span key={element} className="axis-held-chip">
+      {MARK_ICON[element] && <img className="mark-icon" src={MARK_ICON[element]} alt="" loading="lazy" />}
+      {element}<b>{count}</b>
+    </span>) : <span className="axis-result-held-empty">—</span>}
+  </span>;
+}
 
 /** 「输出轴结算」最多显示 20 行，超出时整块区域滚动（滚动条只在 >20 行时出现）。 */
 export const AXIS_RESULT_MAX_ROWS = 20;

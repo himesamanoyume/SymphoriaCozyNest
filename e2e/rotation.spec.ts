@@ -306,6 +306,8 @@ test('排轴目标敌人修改生命与架势上限会同步实际值', async ({
   const detail = page.locator('.rotation-row-detail');
   const lifeRow = detail.locator('.rotation-bar-row').filter({ hasText: '生命' });
   const toughnessRow = detail.locator('.rotation-bar-row').filter({ hasText: '架势' });
+  await fields.nth(0).fill('999');
+  await expect(fields.nth(0)).toHaveValue('110');
 
   await life.fill('1000');
   await expect(lifeRow).toContainText('1,000 / 1,000');
@@ -321,6 +323,8 @@ test('排轴目标敌人修改生命与架势上限会同步实际值', async ({
   // 当前架势仍可独立填写。
   await fields.nth(4).fill('60');
   await expect(toughnessRow).toContainText('60 / 90');
+  await fields.nth(4).fill('999');
+  await expect(toughnessRow).toContainText('90 / 90');
 });
 
 test('排轴普通普攻按来源破韧值扣少量架势，不再按目标架势上限百分比', async ({ page }) => {
@@ -503,6 +507,13 @@ test('排轴模拟奇波六维数值输入与「数值」表头右侧对齐', as
   expect(geometry.inputLeft).toBeGreaterThan(geometry.dimensionRight);
 });
 
+async function inheritedAttack(card: import('@playwright/test').Locator) {
+  const text = await card.locator('.pet-note').filter({ hasText: '牵绊 Lv' }).innerText();
+  const atk = Number(/攻击 \+(\d+)/.exec(text)?.[1]);
+  expect(atk).toBeGreaterThan(0);
+  return atk;
+}
+
 test('排轴奇波六维数值与潜能双向联动', async ({ page }) => {
   await page.goto('/rotation');
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
@@ -511,43 +522,45 @@ test('排轴奇波六维数值与潜能双向联动', async ({ page }) => {
   const attackRow = petCard.locator('.pet-six-row').filter({ hasText: '攻击' });
   const input = attackRow.getByLabel('攻击数值');
   const potential = attackRow.locator('.potential-select .cbx-label-text');
-  await expect(input).toHaveValue('1679.48');
+  const atk = await inheritedAttack(petCard);
+  const withBond = (base: number) => String(Number((base + atk).toFixed(2)));
+  await expect(input).toHaveValue(withBond(1679.48));
   await expect(potential).toHaveText('SSS');
 
   // 调整潜能：没有手填覆盖时数值随档位下限变化。
   await attackRow.getByLabel('攻击潜能等级').click();
   await page.getByRole('option', { name: 'F', exact: true }).click();
   await expect(potential).toHaveText('F');
-  await expect(input).toHaveValue('1046.11');
+  await expect(input).toHaveValue(withBond(1046.11));
 
   // 手填数值低于当前潜能下限：潜能自动落到对应档位，数值保留输入值。
-  await input.fill('1200');
+  await input.fill(withBond(1200));
   await expect(potential).toHaveText('D');
-  await expect(input).toHaveValue('1200');
+  await expect(input).toHaveValue(withBond(1200));
 
   // 已有手填数值后再改潜能：保留手动差值并同步改变数值。
   await attackRow.getByLabel('攻击潜能等级').click();
   await page.getByRole('option', { name: 'S', exact: true }).click();
   await expect(potential).toHaveText('S');
-  await expect(input).toHaveValue('1498.06');
+  await expect(input).toHaveValue(withBond(1498.06));
 
   await attackRow.getByLabel('攻击潜能等级').click();
   await page.getByRole('option', { name: 'D', exact: true }).click();
   await expect(potential).toHaveText('D');
-  await expect(input).toHaveValue('1200');
+  await expect(input).toHaveValue(withBond(1200));
 
-  await input.fill('1100');
+  await input.fill(withBond(1100));
   await expect(potential).toHaveText('F');
-  await expect(input).toHaveValue('1100');
+  await expect(input).toHaveValue(withBond(1100));
 
   await attackRow.getByLabel('攻击潜能等级').click();
   await page.getByRole('option', { name: 'A', exact: true }).click();
   await expect(potential).toHaveText('A');
-  await expect(input).toHaveValue('1472.57');
+  await expect(input).toHaveValue(withBond(1472.57));
 
   // 留空回到自动计算时显示当前潜能的结算值。
   await input.fill('');
-  await expect(input).toHaveValue('1418.68');
+  await expect(input).toHaveValue(withBond(1418.68));
   await expect(potential).toHaveText('A');
 });
 
@@ -564,13 +577,14 @@ test('排轴奇波六维图按实际数值与上下限绘制，而非只看因�
   const potential = attackRow.locator('.potential-select .cbx-label-text');
 
   const initial = await shape.getAttribute('points');
-  await input.fill('1200');
+  const atk = await inheritedAttack(petCard);
+  await input.fill(String(atk + 1200));
   await expect(potential).toHaveText('D');
   const at1200 = await shape.getAttribute('points');
   expect(at1200).not.toBe(initial);
 
   // 潜能档位不变时，实际数值变化也必须改变图形。
-  await input.fill('1260');
+  await input.fill(String(atk + 1260));
   await expect(potential).toHaveText('D');
   const at1260 = await shape.getAttribute('points');
   expect(at1260).not.toBe(at1200);

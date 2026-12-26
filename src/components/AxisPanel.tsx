@@ -31,6 +31,23 @@ const newId = () => `axis-${Date.now()}-${Math.random().toString(36).slice(2, 7)
 const typeName = (type: string) => type === 'overload' ? '超限' : type === 'true' ? '真伤' : '常规';
 const defaultColor = (index: number) => AXIS_GROUP_COLORS[index % AXIS_GROUP_COLORS.length];
 
+export function AxisIoPanel({ text, hint, onText, onCopy, onImport, onClose }: {
+  text: string; hint: string; onText: (text: string) => void; onCopy: () => void; onImport: () => void; onClose: () => void;
+}) {
+  return <div className="io-panel axis-io">
+    <div className="io-head">
+      <span>输出轴数据（JSON）</span>
+      <span className="io-actions">
+        <button type="button" onClick={onCopy}>复制</button>
+        <button type="button" className="primary" onClick={onImport}>确认导入</button>
+        <button type="button" onClick={onClose}>关闭</button>
+      </span>
+    </div>
+    <textarea value={text} onChange={event => onText(event.target.value)} spellCheck={false} placeholder="在这里粘贴导出的输出轴 JSON" />
+    <div className="io-foot"><span>{hint}</span></div>
+  </div>;
+}
+
 interface Props {
   segments: AxisSegmentState[];
   groups: AxisGroup[];

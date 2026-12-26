@@ -18,8 +18,8 @@ import { gradeFor, setHeroGrade, useHeroGrades } from "../stores/heroGrades";
 import PetBuildCard from "../components/PetBuildCard";
 import MemberCard from "../components/MemberCard";
 import Combobox from "../components/Combobox";
-import AxisPanel from "../components/AxisPanel";
-import AxisResultList from "../components/AxisResultList";
+import AxisPanel, { AxisIoPanel } from "../components/AxisPanel";
+import AxisResultList, { HeldMarks, MarkChangeChips, markChanges } from "../components/AxisResultList";
 import AxisShareSummary from "../components/AxisShareSummary";
 import SkillDamageCard from "../components/SkillDamageCard";
 import HeroGradesPanel from "../components/HeroGradesPanel";
@@ -29,7 +29,7 @@ import SolveStatusSummary from "../components/SolveStatusSummary";
 import { DetailSelect } from "../components/FactorSelect";
 import DamageSteps from "../components/DamageSteps";
 import Term from "../components/Term";
-import { showHint } from "../ui/Hint";
+import { NumberField } from "../ui/NumberField";
 import { Panel } from "../ui/Panel";
 import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
 import { readRotationAxisShare, saveRotationAxisShare } from "../stores/rotationAxis";
@@ -146,6 +146,7 @@ type ActorView = {
   build: RotationActorBuild;
   mainElements: string[];
   petInherited: Readonly<Record<string, number>> | undefined;
+  bond: ReturnType<typeof rotationTeamBonds>[number];
 };
 
 type ActionMeta = {
@@ -284,7 +285,7 @@ function buildActorViews(
     };
     return {
       index, member, hero, name: skillsMap[member.heroId]?.name ?? hero.name, parsed: allParsed, stats,
-      build, mainElements, petInherited,
+      build, mainElements, petInherited, bond,
     };
   }).filter((actor): actor is ActorView => !!actor);
 }
@@ -527,27 +528,27 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
           <button type="button" className="axis-mini rotation-enemy-delete" onClick={() => onChange(waves.map(item => item.id === wave.id ? { ...item, enemies: item.enemies.filter(x => x.id !== enemy.id) } : item))}>删除</button>
         </div>
         <div className="rotation-enemy-fields">
-          <label>等级<input type="number" min={1} value={enemy.level} onChange={(event) => {
-            const level = Math.max(1, Number(event.target.value) || 1);
+          <NumberField label="等级" min={1} max={enemies.find(item => item.id === enemy.enemyId)?.maxLevel} value={enemy.level} onChange={value => {
+            const level = Math.max(1, Math.round(Number(value) || 1));
             const found = enemies.find(item => item.id === enemy.enemyId);
             if (found) {
               const t = makeEnemy(found, level, breaks, data?.enemyPhases);
-              updateEnemy(wave.id, enemy.id, { level, hp: t.hp, maxHp: t.maxHp, defense: t.defense, toughnessMax: t.toughnessMax, toughness: t.toughness, canBreak: t.canBreak, hpBars: t.hpBars, rageStages: t.rageStages, barIndex: t.barIndex, enrageStageId: t.enrageStageId, enrageName: t.enrageName, enrageDescription: t.enrageDescription, enraged: t.enraged });
+              if (t.level !== enemy.level) updateEnemy(wave.id, enemy.id, { level: t.level, hp: t.hp, maxHp: t.maxHp, defense: t.defense, toughnessMax: t.toughnessMax, toughness: t.toughness, canBreak: t.canBreak });
             } else updateEnemy(wave.id, enemy.id, { level });
-          }} /></label>
-          <label>生命<input type="number" min={1} value={enemy.maxHp} onChange={(event) => {
-            const maxHp = Math.max(1, Number(event.target.value) || 1);
+          }} />
+          <NumberField label="生命" min={1} value={enemy.maxHp} onChange={value => {
+            const maxHp = Math.max(1, Math.round(Number(value) || 1));
             // 修改生命值视为重新设定登场满血，实际生命与上限一起调整。
             updateEnemy(wave.id, enemy.id, { maxHp, hp: maxHp });
-          }} /></label>
-          <label>防御<input type="number" min={0} value={enemy.defense} onChange={(event) => updateEnemy(wave.id, enemy.id, { defense: Math.max(0, Number(event.target.value) || 0) })} /></label>
-          <label>架势上限<input type="number" min={0} value={enemy.toughnessMax} onChange={(event) => {
-            const toughnessMax = Math.max(0, Number(event.target.value) || 0);
+          }} />
+          <NumberField label="防御" value={enemy.defense} onChange={value => updateEnemy(wave.id, enemy.id, { defense: Math.max(0, Number(value) || 0) })} />
+          <NumberField label="架势上限" value={enemy.toughnessMax} onChange={value => {
+            const toughnessMax = Math.max(0, Math.round(Number(value) || 0));
             updateEnemy(wave.id, enemy.id, { toughnessMax, toughness: toughnessMax, canBreak: toughnessMax > 0 });
-          }} /></label>
-          <label>当前架势<input type="number" min={0} value={enemy.toughness} onChange={(event) => updateEnemy(wave.id, enemy.id, { toughness: Math.max(0, Number(event.target.value) || 0) })} /></label>
-          <label>元素抗<input type="number" value={enemy.elementResistance} onChange={(event) => updateEnemy(wave.id, enemy.id, { elementResistance: Number(event.target.value) || 0 })} /></label>
-          <label>特殊抗<input type="number" value={enemy.resistance} onChange={(event) => updateEnemy(wave.id, enemy.id, { resistance: Number(event.target.value) || 0 })} /></label>
+          }} />
+          <NumberField label="当前架势" max={enemy.toughnessMax} value={enemy.toughness} onChange={value => updateEnemy(wave.id, enemy.id, { toughness: Math.min(enemy.toughnessMax, Math.max(0, Math.round(Number(value) || 0))) })} />
+          <NumberField label="元素抗 %" min={-100} step={0.01} value={enemy.elementResistance / 100} onChange={value => updateEnemy(wave.id, enemy.id, { elementResistance: Math.round(Number(value) * 100) })} />
+          <NumberField label="特殊抗 %" min={-100} max={95} step={0.01} value={enemy.resistance / 100} onChange={value => updateEnemy(wave.id, enemy.id, { resistance: Math.round(Number(value) * 100) })} />
         </div>
         <div className="rotation-enemy-elements">
           <span className="battle-states-label">属性</span>
@@ -611,14 +612,14 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
 }
 
 function SkillColumns({ actors, onAdd, iconOf }: {
-  actors: (ActorView | undefined)[];
+  actors: ActorView[];
   onAdd: (actor: number, skill: ParsedSkill, component: DamageComponent) => void;
   iconOf: (skillId: string) => string | null | undefined;
 }) {
   return <Panel className="build-skills rotation-skill-panel" title="技能段伤害" extra={<span className="muted" style={{ fontWeight: 400, fontSize: 10 }}>· 点击「加入轴」追加到输出轴</span>}>
     <div className="team-row rotation-skill-columns" aria-label="三名角色技能段">
       {[0, 1, 2].map(index => {
-        const actor = actors[index];
+        const actor = actors.find(item => item.index === index);
         return <div key={index} className="member-card rotation-skill-card">
           <div className="member-head"><span className="member-role">{index === 0 ? "主控" : `队友 ${index}`} · 技能段</span><b>{actor?.name ?? "未选择角色"}</b></div>
           {(!actor || actor.parsed.length === 0) && <p className="muted rotation-empty">当前角色没有可添加的技能段。</p>}
@@ -641,37 +642,6 @@ type SkillStatusActor = {
   ult?: { title: string; icon: string | null | undefined; energyCost: number };
   pet?: { title: string; icon: string | null | undefined; energyCost: number };
 };
-
-type MarkChange = { element: string; from: number; to: number };
-
-function markChanges(before: Record<string, number>, after: Record<string, number>): MarkChange[] {
-  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-    .map(element => ({ element, from: before[element] ?? 0, to: after[element] ?? 0 }))
-    .filter(change => change.from !== change.to);
-}
-
-function MarkChangeChips({ changes }: { changes: MarkChange[] }) {
-  return <>{changes.map(change => {
-    const spend = change.to < change.from;
-    return <span key={change.element}
-      className={`mark-chip axis-mark-chip ${spend ? "spend" : "gain"}`}
-      onClick={event => showHint(`${change.element}印记 ${change.from} → ${change.to}`, event.currentTarget)}>
-      {MARK_ICON[change.element] && <img className="mark-icon" src={MARK_ICON[change.element]} alt="" loading="lazy" />}
-      {change.element}<b>{spend ? "−" : "+"}{Math.abs(change.to - change.from)}</b>
-    </span>;
-  })}</>;
-}
-
-function HeldMarks({ marks }: { marks: Record<string, number> }) {
-  const held = Object.entries(marks).filter(([, count]) => count > 0);
-  return <span className="axis-result-held" role="note" onClick={event => showHint("这一段结算后当前持有的印记", event.currentTarget)}>
-    <span className="axis-result-held-label">持有</span>
-    {held.length ? held.map(([element, count]) => <span key={element} className="axis-held-chip">
-      {MARK_ICON[element] && <img className="mark-icon" src={MARK_ICON[element]} alt="" loading="lazy" />}
-      {element}<b>{count}</b>
-    </span>) : <span className="axis-result-held-empty">—</span>}
-  </span>;
-}
 
 function RowDetail({ row, statusActors }: { row: RotationRow | undefined; statusActors: SkillStatusActor[] }) {
   if (!row) return <div className="rotation-detail-empty muted">展开左侧输出轴并点击任意段，这里显示该时刻的敌人状态、破韧、狂暴与生效中的增益。</div>;
@@ -1036,8 +1006,8 @@ export default function Rotation() {
     const axisById = new Map(axis.map(segment => [segment.id, segment]));
     for (const row of simulation.rows) {
       const segment = segmentById.get(row.segmentId);
-      if (!segment) continue;
-      const component = row.derived === '奇波合击' ? row.calculations?.[0]?.result.component ?? segment.component : segment.component;
+      const component = row.calculations?.[0]?.result.component ?? segment?.component;
+      if (!component) continue;
       entries.push({
         component,
         groupId: axisById.get(row.segmentId)?.groupId ?? null,
@@ -1047,7 +1017,7 @@ export default function Rotation() {
       rows.push({
         component,
         damage: row.damage,
-        before: {},
+        before: row.marksBefore ?? {},
         after: row.marks,
         failed: [],
         ok: !row.skipped,
@@ -1461,27 +1431,8 @@ export default function Rotation() {
             onGroups={handleGroupsChange}
             onExport={exportAxis}
             onImport={openAxisImport}
-            ioPanel={axisIoOpen && (
-              <div className="io-panel axis-io">
-                <div className="io-head">
-                  <span>输出轴数据（JSON）</span>
-                  <span className="io-actions">
-                    <button type="button" onClick={() => copyIoText("输出轴")}>复制</button>
-                    <button type="button" className="primary" onClick={confirmAxisImport}>确认导入</button>
-                    <button type="button" onClick={() => setAxisIoOpen(false)}>关闭</button>
-                  </span>
-                </div>
-                <textarea
-                  value={axisIoText}
-                  onChange={event => setAxisIoText(event.target.value)}
-                  spellCheck={false}
-                  placeholder="在这里粘贴导出的输出轴 JSON"
-                />
-                <div className="io-foot">
-                  <span>{axisIoHint}</span>
-                </div>
-              </div>
-            )}
+            ioPanel={axisIoOpen && <AxisIoPanel text={axisIoText} hint={axisIoHint} onText={setAxisIoText}
+              onCopy={() => copyIoText("输出轴")} onImport={confirmAxisImport} onClose={() => setAxisIoOpen(false)} />}
             timed
             allowIdle
             ownerOf={key => actionMeta.get(key)?.ownerName}
@@ -1546,7 +1497,7 @@ export default function Rotation() {
             return <PetBuildCard key={i} role={i === 0 ? "主控" : `队友 ${i}`}
               petId={member.pet} pet={pet} options={petOptions} data={petBuildData} build={member.petBuild}
               objective={undefined} target={opts} battle={{ breakable: waves.flatMap(w => w.enemies).some(e => e.canBreak) }}
-              buffs={[]} recipients={[]} delta={null} directAxes
+              bond={actor?.bond} buffs={[]} recipients={[]} delta={null} directAxes
               onPet={(id) => {
                 clearSolveOnly();
                 const petData = id ? petMap[id] : undefined;
@@ -1619,7 +1570,7 @@ export default function Rotation() {
           </div>
         </Panel>
 
-        <SkillColumns actors={[0, 1, 2].map(index => actorViews.find(actor => actor.index === index))} onAdd={addAction} iconOf={skillIconOf} />
+        <SkillColumns actors={actorViews} onAdd={addAction} iconOf={skillIconOf} />
       </section>
     </div>
   </div>;

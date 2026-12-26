@@ -45,6 +45,7 @@ interface Props {
   buffs: TeamBuff[];
   openingParts?: readonly PetPart[];
   report?: PetReport;
+  bond?: PetReport['bond'];
   recipients: RecoveryRecipient[];
   delta: number | null;
   onPet: (id: string) => void;
@@ -58,11 +59,10 @@ const fmtAxisValue = (id: string, value: number) =>
     ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
     : Math.round(value).toLocaleString("zh-CN");
 
-export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, report, recipients, delta, onPet, onBuild, directAxes = false }: Props) {
+export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, report, bond = report?.bond, recipients, delta, onPet, onBuild, directAxes = false }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
-  const bond = report?.bond;
   const panel = data && profile && current && computePetPanel(data, profile, current, undefined, bond?.pet);
   const priorities = pet && profile ? trainingAxes(pet, profile) : [];
   const planned = layersFromCasts(petTechniqueCasts(pet, profile));

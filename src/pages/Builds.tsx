@@ -57,7 +57,7 @@ import HeroGradesPanel from "../components/HeroGradesPanel";
 import TeamToolbar from "../components/TeamToolbar";
 import SkillDamageCard from "../components/SkillDamageCard";
 import TeamLocks from "../components/TeamLocks";
-import AxisResultList from "../components/AxisResultList";
+import AxisResultList, { HeldMarks, MarkChangeChips, markChanges } from "../components/AxisResultList";
 import { BATTLE_STATES, type BattleState } from "../logic/conditions";
 import { showHint } from "../ui/Hint";
 import { confirmAction, toast } from "../ui/feedback";
@@ -69,7 +69,7 @@ import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice }
 import { loadHeroSegments, type HeroSegmentBundle } from '../logic/heroSegments';
 import { recommendPetBuild } from "../logic/petRecommend";
 import { axisWeights } from '../combat/optimizer/gearSearch';
-import AxisPanel from "../components/AxisPanel";
+import AxisPanel, { AxisIoPanel } from "../components/AxisPanel";
 import AxisShareSummary from "../components/AxisShareSummary";
 import { parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import { readAxisShare, saveAxisShare } from "../stores/axis";
@@ -1007,27 +1007,8 @@ export default function Builds() {
               supportFacts={supportFacts} onSupportFacts={setSupportFacts}
               favorability={favorability} onFavorability={setFavorability}
               onExport={exportAxis} onImport={openAxisImport}
-              ioPanel={axisIoOpen && (
-                <div className="io-panel axis-io">
-                  <div className="io-head">
-                    <span>输出轴数据（JSON）</span>
-                    <span className="io-actions">
-                      <button type="button" onClick={() => copyIoText("输出轴")}>复制</button>
-                      <button type="button" className="primary" onClick={confirmAxisImport}>确认导入</button>
-                      <button type="button" onClick={() => setAxisIoOpen(false)}>关闭</button>
-                    </span>
-                  </div>
-                  <textarea
-                    value={axisIoText}
-                    onChange={(e) => setAxisIoText(e.target.value)}
-                    spellCheck={false}
-                    placeholder="在这里粘贴导出的输出轴 JSON"
-                  />
-                  <div className="io-foot">
-                    <span>{axisIoHint}</span>
-                  </div>
-                </div>
-              )}
+              ioPanel={axisIoOpen && <AxisIoPanel text={axisIoText} hint={axisIoHint} onText={setAxisIoText}
+                onCopy={() => copyIoText("输出轴")} onImport={confirmAxisImport} onClose={() => setAxisIoOpen(false)} />}
               actions={(
                 <div className="solve-row axis-solve-row">
                   <button type="button" onClick={runSolve} disabled={solving || !axisEntries.length}>
@@ -1447,11 +1428,7 @@ export default function Builds() {
                 ] : []),
                 ...axisResult.rows.map((row, i) => {
                 // 只列这一行真正变化了的印记；第二行始终保留，保证每段高度一致。
-                const changes = Array.from(new Set([...Object.keys(row.before), ...Object.keys(row.after)]))
-                  .map((element) => ({ element, from: row.before[element] ?? 0, to: row.after[element] ?? 0 }))
-                  .filter((change) => change.from !== change.to);
-                // 这一段结算完还捏在手里的印记（轴按顺序记账，后面的段只能用这些）。
-                const held = Object.entries(row.after).filter(([, count]) => count > 0);
+                const changes = markChanges(row.before, row.after);
                 const tone = elementTone(row.component.element);
                 // 直接展示引擎结算时的分击结果，不能用第一击面板重算整行。
                 const parts = row.parts ?? [];
@@ -1469,22 +1446,7 @@ export default function Builds() {
                       {rowHits > 1 && <em className="axis-result-hits">×{rowHits}</em>}
                     </span>
                     <span className="axis-result-marks">
-                      {changes.map((change) => {
-                        const spend = change.to < change.from;
-                        return (
-                          <span
-                            key={change.element}
-                            className={`mark-chip axis-mark-chip ${spend ? "spend" : "gain"}`}
-                            onClick={(event) => showHint(`${change.element}印记 ${change.from} → ${change.to}`, event.currentTarget)}
-                          >
-                            {MARK_ICON[change.element] && (
-                              <img className="mark-icon" src={MARK_ICON[change.element]} alt="" loading="lazy" />
-                            )}
-                            {change.element}
-                            <b>{spend ? "−" : "+"}{Math.abs(change.to - change.from)}</b>
-                          </span>
-                        );
-                      })}
+                      <MarkChangeChips changes={changes} />
                       {!row.ok && row.failed.map((failure) => {
                         const element = failure.charAt(0);
                         if (!MARK_ICON[element] || !failure.includes('印记 ')) return (
@@ -1499,15 +1461,7 @@ export default function Builds() {
                         );
                       })}
                       {/* 结算后的当前持有量：轴按顺序记账，这就是下一段能用的库存。 */}
-                      <span className="axis-result-held" role="note" onClick={(event) => showHint("这一段结算后当前持有的印记", event.currentTarget)}>
-                        <span className="axis-result-held-label">持有</span>
-                        {held.length ? held.map(([element, count]) => (
-                          <span key={element} className="axis-held-chip">
-                            {MARK_ICON[element] && <img className="mark-icon" src={MARK_ICON[element]} alt="" loading="lazy" />}
-                            {element}<b>{count}</b>
-                          </span>
-                        )) : <span className="axis-result-held-empty">—</span>}
-                      </span>
+                      <HeldMarks marks={row.after} />
                       {row.component.castOnly && !row.skipped && <Term tip={[row.note ?? row.component.sourceText, ...events].join('\n')}>{row.seed ? '拾取' : '仅施放'}</Term>}
                       {row.skipped && (
                         <Term tip="" content={
