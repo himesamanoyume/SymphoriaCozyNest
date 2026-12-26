@@ -1,0 +1,107 @@
+import { resolveAxis } from '../combat/axisCompiler';
+import type { AxisSegmentState } from '../logic/axis';
+import type { ParsedSkill } from '../logic/skills';
+import type { RotationCastPlan } from './casts';
+import type { ActionMeta } from './team';
+import type { RotationSegment, RotationSolution } from './types';
+
+export function editableSkill(skill:ParsedSkill) {
+  if (!skill.damage.some(d=>d.spiritMoves)) return skill;
+  return {...skill,damage:skill.damage.filter(d=>!d.summon),legacyDamage:[...(skill.legacyDamage??[]),...skill.damage.filter(d=>d.summon)]};
+}
+
+export function indexCastParts(castPlans: RotationCastPlan[]) {
+  const map = new Map<string, { plan: RotationCastPlan; index: number }>();
+  for (const plan of castPlans) {
+    plan.parts.forEach((part, index) => map.set(`${plan.actor}:${part.componentKey}`, { plan, index }));
+  }
+  return map;
+}
+
+/** 手填、导入和自动候选遵循同一施放分组、前置和付印规则。 */
+export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSkill[], actionMeta: Map<string, ActionMeta>,
+  planPartMap: ReturnType<typeof indexCastParts>) {
+  const result = resolveAxis(axis, rotationParsed);
+  // 旧键可以由编译器映射到新行，但旧形态、参考行和失效技能不能从回放中静默消失。
+  const unsupported = result.resolvedAxis.filter(item => !actionMeta.has(item.component.key));
+  const resolved = { ...result, unresolvedAxis: [...result.unresolvedAxis, ...unsupported] };
+  type Group = { plan: RotationCastPlan; startIndex: number; nextIndex: number; parts: RotationSegment[] };
+  const out: RotationSegment[] = [];
+  let current: Group | null = null;
+  const flush = () => {
+    if (!current) return;
+    const plan = current.plan;
+    const first = current.parts[0];
+    out.push({
+      id: `cast:${first.id}`, actor: plan.actor, componentKey: first.componentKey, component: first.component,
+      skillTitle: plan.skillTitle, kind: plan.kind, panel: first.panel, heroLevel: first.heroLevel,
+      consume: {}, produce: {}, delayMs: first.delayMs, targets: first.targets,
+      durationMs: plan.durationMs, chainMs: plan.chainMs, cooldownMs: plan.cooldownMs, hitCooldownMs: plan.hitCooldownMs,
+      energyCost: plan.energyCost, energyPool: plan.energyPool,
+      skillId: plan.skillId, source: plan.source, selfMods: first.selfMods, heals: plan.segment.heals,
+      parts: plan.kind === '星结合击' ? current.parts.map(part => ({ ...part, skillId: plan.skillId, skillTitle: plan.skillTitle, consume: {}, produce: {} })) : current.parts,
+      ...(current.startIndex > 0 ? { prerequisiteMissing: plan.firstPartName } : {}),
+    });
+    current = null;
+  };
+  const byId = new Map(resolved.resolvedAxis.map(item => [item.id, item]));
+  for (const segment of axis) {
+    const found = byId.get(segment.id);
+    if (!found) continue;
+    const meta = actionMeta.get(found.component.key);
+    if (!meta) continue;
+    const part: RotationSegment = {
+      id: segment.id, actor: meta.actor, componentKey: segment.componentKey, component: found.component,
+      skillTitle: meta.skillTitle, kind: found.component.category, panel: meta.panel, heroLevel: meta.heroLevel,
+      consume: segment.consume, produce: segment.produce, delayMs: segment.delayMs ?? 0,
+      keepPetMarks: segment.keepPetMarks,
+      targets: segment.hits ?? 1, durationMs: meta.durationMs, chainMs: meta.chainMs, cooldownMs: meta.cooldownMs,
+      hitCooldownMs: meta.hitCooldownMs ?? meta.cooldownMs,
+      energyCost: meta.energyCost, energyPool: meta.energyPool,
+      skillId: meta.skillId, source: meta.source, selfMods: meta.selfMods,
+    };
+    if (part.component.balanceStage) {
+      const timing=planPartMap.get(`${meta.actor}:${found.component.key}`)?.plan;
+      if (timing) part.durationMs=part.chainMs=timing.durationMs;
+    }
+    if (meta.actor < 0 || meta.source === 'idle') {
+      flush();
+      out.push(part);
+      continue;
+    }
+    const currentPlan:RotationCastPlan|undefined=(current as Group|null)?.plan;
+    const paymentIndex:number=(found.component.mark || found.component.markParent) && currentPlan?.actor===meta.actor
+      ? currentPlan.parts.findIndex(p=>p.componentKey===found.component.key) : -1;
+    const info: {plan:RotationCastPlan;index:number}|undefined = currentPlan && paymentIndex>=0 ? {plan:currentPlan,index:paymentIndex} : planPartMap.get(`${meta.actor}:${found.component.key}`);
+    if (!info) {
+      flush();
+      out.push(part);
+      continue;
+    }
+    const samePayment = current && current.plan.id === info.plan.id && (found.component.mark || found.component.markParent)
+      && info.index >= current.nextIndex;
+    if (!current || current.plan.id !== info.plan.id || (!samePayment && current.nextIndex !== info.index)) {
+      flush();
+      current = { plan: info.plan, startIndex: info.index, nextIndex: info.index, parts: [] };
+    }
+    current.parts.push(part);
+    current.nextIndex = info.index + 1;
+  }
+  flush();
+  return { resolved, segments: out };
+}
+
+/** 自动候选可重复使用同一动作，编辑行必须逐次分配唯一编号。 */
+export function solutionToAxis(solution: Pick<RotationSolution, 'segments'>, prefix: string): AxisSegmentState[] {
+  const flat = solution.segments.flatMap(segment => segment.parts?.length ? segment.parts : [segment]);
+  return flat.map((segment, index) => ({
+    id: `${prefix}-${index}`,
+    componentKey: segment.componentKey,
+    hits: segment.targets ?? 1,
+    consume: { ...segment.consume },
+    ...(segment.keepPetMarks ? { keepPetMarks: true } : {}),
+    produce: { ...segment.produce },
+    groupId: null,
+    delayMs: segment.delayMs ?? 0,
+  }));
+}
