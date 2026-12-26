@@ -143,7 +143,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 34,
+    engine: 35,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -1226,7 +1226,7 @@ export default function Rotation() {
                 : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            同一动作的直接攻击能逐击对应时，按判定起始帧估算全中，击杀计至致命一击。弹道、混合动作及手填段间等待等按动作结束依次结算。下一招仍需等完整动作结束，切换按 0.25 秒估算。搜索会尝试等回能、合击机会或狂暴结束，等待时间写入对应动作的首行。仅比较已评估的候选。
+            直接攻击按判定起始帧估算全中，击杀计至致命一击。同一角色连续出招时，按末击后允许下一招的窗口尽早衔接。手填行前等待从完整动作结束起算，切换另计 0.25 秒。无法逐击对应的弹道、混合动作及手填段间等待按动作结束依次结算。搜索会尝试等回能、合击机会或狂暴结束，等待时间写入对应动作的首行。仅比较已评估的候选。
             {team.some(m=>m.heroId==='199008') && ' 枫糖法阵按每秒一次、共十次估算，重复施放刷新。继承连击取当前主控攻击力，二定弦爆炸取枫糖面板。'}
             {team.some(m=>m.heroId==='107002') && ' 米砂拾取只计行前等待，搜索按一次拾取同类全部种子估算。'}
             {team.some(m=>m.heroId==='108003') && ' 米蒂闪电球按 2 秒内均匀放电估算，弱球 6 次，强球和反击球各 12 次。蓄电满蓄力按三箭全中、三球同时放电估算，额外两箭未确认的直伤不计。'}
@@ -1242,7 +1242,9 @@ export default function Rotation() {
             {team.some(m=>['500609','500610','500611'].includes(m.pet??'')) && ' 缘按每只灵狐分别计层，同组取火伤增幅最高的来源。按特技起手前已有九层缘才追加火焰估算。'}
             {' 火印记灼烧与奇波持续伤害按施加时的面板和目标状态估算，按时逐跳扣血，目标阵亡后不转移。奇波同类持续伤害满层后按新层替换最早层估算。'}
             {effects.some(e=>e.kind==='defenseReduction'||e.kind==='flatDefenseReduction') && ' 减防按每条效果的实际层数计算，固定减防与百分比减防各取当前最高值，先扣固定值。'}
-            {team.some(m=>m.heroId==='101008') && ' 佩佩强化重击按四段各自的动作时长衔接，起手时检查阴阳聚气。保留完整后摇时，星鸣后连续施放到第四段会超出 15 秒，星决后可接完四段。'}
+            {team.some(m=>m.heroId==='101008') && ' 佩佩强化重击每段按蓄力 0.5 秒后松开估算，起手时检查阴阳聚气。连续输入时星鸣、星决均可接完四段。'}
+            {team.some(m=>m.heroId==='108005') && ' 卡塔露星鸣说明写作最后一击消耗印记。这里按攻击配置估算，约 1.43 秒时持盾可支付，约 1.68 秒时获得地印记。'}
+            {team.some(m=>m.pet==='500209') && ' 森境束缚首击约在 0.47 秒，第二击按 0.5 秒时目标已在草丛内估算，同时获得木印记。'}
             {team.map(m => m.pet && !rotationData?.joint?.pets[m.pet] ? ` ${petMap[m.pet]?.name ?? '所选奇波'}缺少独立技能映射，未计入其特技和合击。` : '')}
           </div>
         </Panel>

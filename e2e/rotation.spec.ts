@@ -720,7 +720,7 @@ test('排轴模拟的求解结果在刷新和切页后保留，清空配装后�
   await expect(page.locator('.rotation-solution-card')).toHaveCount(0);
 });
 
-test('排轴自动求解默认满能量并让三名角色与三只奇波参与，星鸣技命中后冷却变为 18 秒', async ({ page }) => {
+test('排轴自动求解默认满能量并让三名角色与三只奇波参与，逐击汇总与刷新一致', async ({ page }) => {
   test.setTimeout(120_000);
   const team = [
     { heroId: '107001', level: 100, grade: 6, pet: '500039', equipment: [null, null, null, null, null] },
@@ -779,12 +779,12 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
   const replayTotal = replay.rows.reduce((sum,row)=>sum+row.damage,0);
   expect(replayTotal).toBe(damageNumber(total));
 
+  // 自动候选可以不选穿流之舞；选中时仍逐次核对冷却。
   const starCastStarts = replay.rows.flatMap(({name,marks}) => {
     if (name !== '西芙莉雅 · 穿流之舞 · 星鸣技 第一击') return [];
     const match = /([\d.]+)s →/.exec(marks);
     return match ? [Number(match[1])] : [];
   });
-  expect(starCastStarts.length).toBeGreaterThanOrEqual(2);
   for (let i = 1; i < starCastStarts.length; i++) {
     expect(starCastStarts[i] - starCastStarts[i - 1]).toBeGreaterThanOrEqual(17.99);
   }
@@ -796,6 +796,24 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
   await expect(page.locator('.rotation-detail-summary b').nth(2)).toHaveText(String(texts.length));
   expect((await readReplay(page)).rows).toEqual(replay.rows);
   await expect(page.locator('.rotation-detail-summary b').first()).toHaveText(total);
+});
+
+test('穿流之舞连续命中时两次起手严格相隔 18 秒，刷新后冷却不变',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+    ['107001','',''].map(heroId=>({heroId,level:100,grade:0,pet:null,equipment:[]})))));
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  for(let i=0;i<2;i++) await addMainSkillRow(page,'穿流之舞','星鸣技 第一击');
+  const hits=page.locator('.rotation-detail-row').filter({hasText:'穿流之舞 · 星鸣技 第一击'});
+  const verify=async()=>{
+    await expect(hits).toHaveCount(2);
+    const times=await hits.locator('.axis-result-marks').allTextContents();
+    expect(times.map(text=>Number(/([\d.]+)s →/.exec(text)?.[1]))).toEqual([0,18]);
+    for(const value of await hits.locator('.axis-result-damage').allTextContents()) expect(damageNumber(value)).toBeGreaterThan(0);
+  };
+  await verify();
+  await page.reload();
+  await verify();
 });
 
 test('排轴西芙莉雅重击需风息期间累计四层绽放才触发额外伤害', async ({ page }) => {

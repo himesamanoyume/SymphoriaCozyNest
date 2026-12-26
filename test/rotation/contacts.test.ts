@@ -184,6 +184,20 @@ it('卡塔露星鸣按第86帧持盾实付，第101帧才产地，火超限保�
   }
 });
 
+it('星决在对应攻击帧付印，末音双属性同帧各一次，后续命中不重复扣款',()=>{
+  for (const [id,at,paid] of [['107002',2383,1],['108002',3200,1],['109001',3050,2],['112002',2733,1]] as const) {
+    const {input,plans,cast}=setup(id);
+    const choices=paymentVariants(plans.find(p=>p.kind==='星决技')!);
+    const ult=choices.find(a=>a.requirePayment && a.parts?.filter(p=>p.component.mark).length===paid)!;
+    const give={...cast,parts:cast.parts!.map((p,i)=>i?p:{...p,produce:{雷:2,风:2,水:1,光:1,地:1}})};
+    const result=simulateRotation({...input,segments:id==='107002'?[ult]:[give,ult],strict:true});
+    const costs=result.rows.filter(r=>r.skillId===ult.skillId && r.type==='overload');
+    expect(result.completed,id).toBe(true);
+    expect(costs.map(r=>r.timeMs-r.startMs),id).toEqual(Array(paid).fill(at));
+    if (id==='109001') expect(result.rows.at(-1)?.marks).toMatchObject({雷:0,风:0});
+  }
+});
+
 it('勇气之灵第180帧生成，本体192帧付款，降临195帧产冰，搜索能在后摇内击杀',async()=>{
   const {plans,input}=setup('108002');
   const variants=paymentVariants(plans.find(p=>p.kind==='星决技')!);

@@ -148,7 +148,7 @@ export function preparationNotes(plan: SupportPlan): string[] {
       notes.push(`${fire ? '寒悠悠' : '莉莉'}星决按${assumption}枚${element}印记估算，实际入账${step.gained[element] ?? 0}枚。`);
     }
     if (step.derived?.skill === '10700104') notes.push(`西芙莉雅星决实付风印记后触发光隙透影，${step.derived.overflow.木 ? '新增1枚木印记溢出，仍从库存消耗1枚木印记' : '先获得再消耗1枚木印记'}。`);
-    if (step.skill === '10800512' && previous?.skill === '10800513') notes.push('卡塔露先星决获得护盾，再星鸣，最后一击后才获得星鸣的地印记。');
+    if (step.skill === '10800512' && previous?.skill === '10800513') notes.push('卡塔露先星决获得护盾，再星鸣。星鸣的地印记在付款后到账，不能用于本次超限。');
     if (step.extension === 'heavyShield' || step.extension === 'guardShield') {
       notes.push(`卡塔露按${step.extension === 'heavyShield' ? '蓄力超过3秒后松开重击' : '精准防御成功'}反击获盾，先星鸣后星决。星鸣只能使用此前库存。`);
     }
