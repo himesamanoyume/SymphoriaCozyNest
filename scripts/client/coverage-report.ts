@@ -1,0 +1,109 @@
+import {existsSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import manifest from '../../src/data/combat-manifest.json';
+import {rotationHash,sharedHash} from '../../src/rotation/version';
+import {staticSouls} from '../../src/combat/rules/gear';
+import {repairs,systems} from './coverage-ledger';
+import type {Catalog,probeRotation} from './rotation-execution';
+import type {probeAssembly} from './loadout-coverage';
+import type {probeAbyss} from './abyss-execution';
+
+type Clause={key:string;clause:number;owners:string[];text:string;reason:string;status:string;links?:string[]};
+const categories=['已完整实现','已估算实现','尚未实现','静态证据不足','明确不适用','未审'] as const;
+type Status=typeof categories[number];
+const totals=()=>Object.fromEntries(categories.map(s=>[s,0]));
+const count=(rows:readonly {status:string}[])=>rows.reduce((n,r)=>{n[r.status]++;return n;},totals());
+const paths:Record<string,string>={skill:'test/rotation/catalog.test.ts',grade:'scripts/client/grade-execution.ts',
+  set:'test/combat/gear.test.ts',entry:'scripts/client/loadout-coverage.ts',trait:'test/rotation/petCombat.test.ts',
+  factor:'test/combat/petFactors.test.ts',pet:'scripts/client/rotation-execution.ts'};
+
+/** 状态对应本句在该页的职责。试穿、事件样本、整轴执行另列，不能从伤害大于零推定每条条件都已触发。 */
+export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:string;paths:string[]}[],
+  rotation:Awaited<ReturnType<typeof probeRotation>>,assembly:ReturnType<typeof probeAssembly>,abyss:ReturnType<typeof probeAbyss>,errors:string[]) {
+  const problems=[...errors];
+  const byKey=new Map<string,number[]>();
+  const link=(key:string,index:number)=>{const group=byKey.get(key)??[];group.push(index);byKey.set(key,group);};
+  assembly.samples.forEach((s,i)=>link(s.key,i));
+  const witnesses=new Map(execution.map((s,i)=>[s.source,i]));
+  const petKeys=new Map<string,number[]>();
+  rotation.petRuns.forEach((r,i)=>{
+    for(const skill of [r.skill,r.joint]) {
+      const key=`pet:${skill}:${r.tier}`;
+      petKeys.set(key,[...(petKeys.get(key)??[]),i]);
+    }
+  });
+  const roster=new Set(rotation.heroRuns.map(r=>`${r.id}:${r.grade}:${r.level}`));
+  const joint=c.data.joint!.skills;
+  const ids=new Set(rotation.enemies.map(e=>e.id));
+  const missingTemplates=Object.keys(c.data.enemyPhases!).filter(id=>!ids.has(id)).sort();
+  const temporary=rotation.enemies.filter(e=>e.stages?.some(stage=>stage.temporaryReduction)).map(e=>e.id);
+  const ambiguous=Object.entries(c.data.petTechniques!).flatMap(([skill,levels])=>levels.flatMap((p,i)=>
+    p.parts.some(x=>x.nativeElementId===undefined)?[`pet:${skill}:${i+1}`]:[]));
+  const hash=createHash('sha256').update(JSON.stringify(c.data)).digest('hex');
+  if(hash!==rotationHash||c.data.source.sharedHash!==sharedHash||sharedHash!==manifest.hashes.shared) problems.push('覆盖报告与运行数据指纹不一致');
+  if(missingTemplates.join(',')!=='320001,320002,320003') problems.push('缺少等级模板的敌人名册变化');
+  const unclassified:string[]=[];
+  const rows=clauses.map(row=>{
+    const [kind,id,lv]=row.key.split(':'),source=`${kind}:${id}`;
+    const sample=byKey.get(row.key),witness=witnesses.get(row.key)??witnesses.get(source);
+    const hero=kind==='skill'||kind==='grade'?row.owners[0]:undefined;
+    const isJoint=kind==='pet'&&!!joint[id];
+    const indexes=petKeys.get(row.key);
+    const noSlot=assembly.unreachable.includes(row.key);
+    function status(page:'毕业搭配'|'排轴模拟'):{status:Status;scope:string} {
+      const result=(status:Status,scope:string)=>({status,scope});
+      const skip=(why:string)=>result('明确不适用',why);
+      if(row.status==='明确不适用') return skip(row.reason);
+      if(kind==='factor'&&row.text.includes('奇波对决中不生效')) return skip('本次两页均未采用奇波对决规则');
+      if(noSlot) return skip('按现有五槽与各星级解锁，不能组合到该档');
+      if(isJoint&&page==='毕业搭配') return skip('无合击机会时钟，不把合击加入轴首');
+      if(kind==='pet' && row.owners.every(o=>o==='500544')&&Number(lv)>1) return result('静态证据不足','雪绒花缺升级表，仅基础档可用');
+      if(row.status==='未覆盖') return result('尚未实现',row.reason);
+      if(row.status==='待确认'||row.status==='配置冲突') return result('静态证据不足',row.reason);
+      if(!paths[kind] || (kind==='pet'&&!indexes) || (hero&&!roster.has(`${hero}:${kind==='grade'?lv:0}:${kind==='skill'?lv:1}`))
+        || (!hero&&kind!=='pet'&&!sample)) return result('未审','缺少对应档位的组装或执行记录');
+      if(page==='排轴模拟') {
+        if(kind==='factor'&&/治疗|恢复.*生命值/.test(row.text)&&!/攻击力|伤害提高|受治疗效果/.test(row.text)) return skip('奇波治疗量由毕业搭配单列，排轴不模拟实际承伤和受疗量');
+        if(row.links?.includes('utilityReport')&&/韧性|无敌|格挡|打断/.test(row.text)&&!/造成|获得.*印记|提高.*伤害/.test(row.text)) return skip('辅助动作报告由毕业搭配列示，排轴不模拟受击硬直及无敌帧');
+        if(kind==='pet'&&(/^(「(冰冻|束缚|麻痹|蓝结晶)」：|嘲讽范围内敌方，持续|立刻解除友方全体)/.test(row.text)
+          || /仅展示满足|仅估算一次特技后自疗|只用前手库存|按来源奇波常驻面板|自身按常驻攻击力|奇波自身每两秒/.test(row.reason)))
+          return skip('排轴不模拟敌方行动、队员承伤和有效治疗；同招攻击与产印另核');
+        if(['5101404','5101109','5101105','5101602','5101314','520184','5101304','5101210','5101403','11200261','532068','532069','532070','531035','532089','532090','532091','532095','532096','532097','536028'].includes(id)||kind==='pet'&&row.text.includes('自身生命值高于80%'))
+          return skip('排轴不模拟奇波自身生命、受击、有效治疗、普通技能或清除条件，不预设触发');
+        if(['5101219','5101405','5101102'].includes(id)) return result('已估算实现','仅计确定的自身属性，治疗或受击附伤由毕业搭配按条件单列');
+        if(kind==='pet'&&row.text.includes('风属性友方恢复')) return result('静态证据不足','百分比能量未明确对应星决或奇波能量池，毕业搭配单列理论量');
+        if(id==='533810'&&row.text.includes('刷新')) return skip('仅刷新普通技能，不允许额外施放特技');
+      }
+      if(kind==='entry'&&(row.reason==='静态属性映射'||staticSouls[id]||['1014','1015'].includes(id))&&sample)
+        return result('已完整实现','限定为常驻属性或固定分类加成的档位与面板映射');
+      if(kind==='set'&&lv==='2'&&sample) return result('已完整实现','两件套面板与件数门槛');
+      if(kind==='grade'&&row.reason.includes('含静态定弦属性')) return sample&&witness!==undefined
+        ? result('已完整实现','静态定弦属性；相邻档变化和原始属性表分别校验') : result('未审','缺少相邻定弦对照');
+      if(kind==='factor'&&row.reason==='因子静态属性映射'&&witness!==undefined&&execution[witness].paths.includes('panel')&&!/施放|触发|使用|冷却/.test(row.text))
+        return result('已完整实现','本句仅常驻面板，已核槽位和移除对照');
+      if(isJoint) return result('已估算实现','合击独立面板及同档倍率已逐档执行，节点与额外削韧按推算');
+      if(kind==='pet') return result('已估算实现',page==='毕业搭配'?'按一次轴首、指定前序和全中口径，治疗控制按条件列示':'按施放与命中时钟，未确定的额外接触或拾取不预付');
+      if(hero) return result('已估算实现',page==='毕业搭配'?'主控按录入，支援按准备期；动作样本使用满库存':'角色逐档组装；自动候选有实队样本，反击、受击及外部条件须显式指定');
+      return result('已估算实现',page==='毕业搭配'?'按试装或反事实样本核查；触发和受益者见条款依据':'按同档实装和事件规则核查，触发覆盖见单独样本');
+    }
+    const build=status('毕业搭配'),axis=status('排轴模拟');
+    for(const [name,page] of Object.entries({build,axis})) if(page.status==='未审'||page.status==='尚未实现') unclassified.push(`${name} ${row.key}#${row.clause} ${page.scope}`);
+    return {...row,build,axis,path:paths[kind],execution:witness,assembly:sample,petRuns:indexes,
+      heroRuns:hero?{id:hero,grade:kind==='grade'?Number(lv):undefined,level:kind==='skill'?Number(lv):undefined}:undefined};
+  });
+  for(const path of [...Object.values(paths),...systems.map(s=>s.path),...repairs.map(r=>r.test)]) if(!existsSync(path)) problems.push(`回归路径不存在 ${path}`);
+  const unique=new Set(rows.map(r=>`${r.key}#${r.clause}`));
+  if(unique.size!==rows.length||rows.length!==13433||new Set(rows.map(r=>r.key)).size!==5239) problems.push('规则分母或逐句身份变化');
+  if(roster.size!==1932||rotation.petRuns.length!==1076||rotation.payments.length!==170||ids.size!==387||rotation.enemies.filter(e=>e.points.length).length!==162) problems.push('运行名册或实队覆盖分母变化');
+  problems.push(...unclassified);
+  const initial=repairs.filter(x=>x.phase==='初查').length,closed=repairs.filter(x=>x.commit&&existsSync(x.test)).length;
+  const open=new Set(rows.filter(r=>r.axis.status==='尚未实现'||r.build.status==='尚未实现').map(r=>`${r.key}#${r.clause}`));
+  if(closed!==repairs.length) problems.push('开发缺口缺少修复提交或回归文件');
+  return {schema:1,batch:manifest.batch,client:manifest.client,cn:manifest.cn,sharedHash,rotationHash,source:c.data.source,
+    scope:'五类按页逐句统计。完整项仅限已核实的实现范围；估算项记录采用的模型，不能推断全部交互已逐句触发。未审是缺档或未找到对应路径。',
+    counts:{build:count(rows.map(r=>r.build)),axis:count(rows.map(r=>r.axis)),systems:count(systems)},
+    ledger:{baseline:'bd3269b',initial,added:repairs.length-initial+open.size,closed,remaining:repairs.length-closed+open.size,open:[...open],repairs},
+    limits:{isolated:manifest.review,missingTemplates,temporary,ambiguous,unreachable:assembly.unreachable,
+      assumptions:['完整动作时长、全中与召唤选招','攻方等级防御基准、普通及超限强度换算','破架势节点方向、提示窗口与额外削韧','雾气首击后五秒、风舞逐击叠层、条件概率与奇波随搭档交接']},
+    systems,rows,execution,assembly:assembly.samples,abyss:abyss.results,groups:c.data.buffGroups,...rotation,problems};
+}

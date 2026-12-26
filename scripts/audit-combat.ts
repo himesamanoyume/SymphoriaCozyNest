@@ -7,6 +7,10 @@ import { referenceGap } from '../src/combat/engine/actionEvidence';
 import { probePets, probeLoadout } from './client/execution-coverage';
 import { probeGrades } from './client/grade-execution';
 import { probeActions } from './client/action-execution';
+import { probeRotation, type Catalog } from './client/rotation-execution';
+import { probeAssembly } from './client/loadout-coverage';
+import { probeAbyss } from './client/abyss-execution';
+import { coverageReport } from './client/coverage-report';
 import { checkSupportMarks } from './client/check-support-marks';
 import { preparedSkillIds } from '../src/combat/rules/preparedSkills';
 import { checkPreparedSkills } from './client/prepared-evidence';
@@ -173,7 +177,7 @@ const soulIds = new Set(Object.values(souls.items).flatMap(item => item.skill ? 
 report('主控灵子动态规则', soulIds, id => AXIS_SOULS.has(id));
 console.log('静态灵子', [...soulIds].filter(id => staticSouls[id]).length);
 console.log('暴击概率分支（套装、词条、灵子）', Object.keys(criticalRules));
-const paths: Record<string, string> = { '1900770': '奇波轴首专用', '1901150': '含治疗技能施放时回能，计时轴按6秒冷却，无时间戳只计首次', '1901020': '按实际到账事件列入蓄能账',
+const paths: Record<string, string> = { '1900770': '毕业搭配奇波轴首及排轴奇波特技、合击', '1901150': '含治疗技能施放时回能，计时轴按6秒冷却，无时间戳只计首次', '1901020': '按实际到账事件列入蓄能账',
   '1901100': '计时轴每秒叠一层，最多五层；无时间戳不预付，未推定脱战', '1900880': '击杀后自疗事件，未模拟生命值' };
 for (const item of Object.values(souls.items)) if (item.skill) {
   const id = item.skill.id;
@@ -290,6 +294,15 @@ for(const f of unmodeled) problems.push(`因子 ${f.id} ${f.name} 已有合法�
 console.log(`执行探针：角色和装备 ${gearProbe.results.length} 条，定弦 ${gradeProbe.results.length} 档，奇波 ${petProbe.results.length} 条（其中 ${excluded} 个因子无合法槽位），`
   + `未观察到产物 ${missing.length} 条；单一情景有产物不等于所有条款已完成。`);
 const evidence = ruleEvidence(compiled, mainSources);
+const catalog:Catalog={loadout,heroes,pets,builds,souls,bundle,data:read('rotation')};
+const assembly=probeAssembly(catalog,execution);
+const abyss=probeAbyss(catalog.data);
+console.log(`排轴实装 ${assembly.samples.length} 条，装备槽位无法达到 ${assembly.unreachable.length} 档，深渊 ${abyss.results.length} 项`);
+const rotation=await probeRotation(catalog);
+const active=rotation.heroRuns.reduce((n,h)=>n+h.available.length,0);
+const gated=rotation.heroRuns.reduce((n,h)=>n+h.conditional.length,0);
+console.log(`排轴角色 ${rotation.heroRuns.length} 组，直接施放 ${active}、实队前置 ${gated}，奇波特技及合击 ${rotation.petRuns.length} 组，实队付印与保留 ${rotation.payments.length} 组，候选回放 ${rotation.search.reduce((n,s)=>n+s.solutions.length,0)} 条`);
+problems.push(...assembly.problems,...abyss.problems,...rotation.problems);
 const counts: Record<string, number> = {};
 for (const row of evidence.clauses) {
   counts[row.status] = (counts[row.status] ?? 0) + 1;
@@ -299,6 +312,10 @@ for (const row of evidence.clauses) {
 }
 if (new Set(evidence.clauses.map(r => r.key)).size !== evidence.sourceCount || evidence.elements.reduce((sum, r) => sum + r.rows.length, 0) !== manifest.client.rows) problems.push('证据索引遗漏来源');
 console.log(`证据索引 ${evidence.sourceCount} 档，${evidence.clauses.length} 句，${evidence.elements.length} 条等级公式`, counts);
+const reportData=coverageReport(catalog,evidence.clauses,execution,rotation,assembly,abyss,problems);
+problems.push(...reportData.problems.slice(problems.length));
+const {initial,added,closed,remaining}=reportData.ledger;
+console.log(`开发台账：初查 ${initial} 项，新增 ${added} 项，修复 ${closed} 项，剩余 ${remaining} 项；静态取值疑点另列`,reportData.counts);
 if (argv.includes('--evidence')) {
   mkdirSync('tmp', { recursive: true });
   const path = `tmp/combat-evidence-${manifest.batch.slice(0, 16)}.json`;
@@ -307,6 +324,9 @@ if (argv.includes('--evidence')) {
   writeFileSync(witnesses, JSON.stringify({ batch: manifest.batch, ...actions }), 'utf8');
   console.log(`动作前置样本 ${witnesses}`);
   console.log(`证据明细 ${path}`);
+  const coverage=`tmp/combat-coverage-${manifest.batch.slice(0,16)}.json`;
+  writeFileSync(coverage,JSON.stringify(reportData,null,2),'utf8');
+  console.log(`双页覆盖、执行样本及缺口台账 ${coverage}`);
 }
 console.log(`确定性错误 ${problems.length}，正文与原生倍率合计差异 ${review.length}；按原生子段计算，不以正文补差。`);
 if (problems.length) { console.error(problems.slice(0, 30)); process.exitCode = 1; }

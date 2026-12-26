@@ -20,14 +20,20 @@ import { petAilmentIds, petProcIds } from '../../src/combat/rules/petSecondary';
 import type { DamageComponent, HealComponent } from '../../src/logic/skills';
 
 interface Compiled { damage: DamageComponent[]; heal: HealComponent[] }
+interface SourceRecord {key:string;clauses:string[];owners:string[];fields:unknown[]}
+type Batch = ReturnType<typeof readBatch> & {
+  'hero-formulas':HeroFormulas & {passiveRecovery:Record<string,{row:number;el:number;formula:number}>};
+  'pet-skills':PetSkillsMap;
+  'pet-builds':PetBuildData;
+};
 type Status = '交叉核对' | '推导' | '操作假设' | '待确认' | '未覆盖' | '明确不适用' | '正文回退' | '配置冲突';
 interface Evidence { status: Status; reason: string; links?: string[] }
 const record = (status: Status, reason: string, links?: string[]): Evidence => ({ status, reason, links });
 
 /** 标记证据能支持的最小结论。存在同 ID 的规则，不代表它处理了正文中每一句。 */
 export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<string>) {
-  const batch = readBatch();
-  const sources = ruleSources(batch);
+  const batch = readBatch() as Batch;
+  const sources:Map<string,SourceRecord> = ruleSources(batch);
   const formulas: HeroFormulas = batch['hero-formulas'];
   const pets = new Map<string, PetSkill>(Object.values(batch['pet-skills'] as PetSkillsMap).flatMap(p => p.skills.map(s => [s.id, s] as const)));
   const sourcesById = new Set([...petSkillEffects.keys(), ...petExtraEffects.keys(), ...petOpeningIds]);
@@ -47,7 +53,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'skill' && clause === '切换主控角色时不打断该技能施放') {
       return record('明确不适用', '当前单主控轴没有中途切换操作；队友按准备期完整动作交接，不凭该句增加施放次数');
     }
-    if (kind === 'skill' && /^被动技能\d+$/.test(fields[1])) {
+    if (kind === 'skill' && /^被动技能\d+$/.test(String(fields[1]))) {
       const primary = `skill:${owners[0]}61:${level}`;
       const same = JSON.stringify(sources.get(primary)?.clauses) === JSON.stringify(sources.get(key)?.clauses);
       if (same) return record('明确不适用', '同级天赋副本，不重复执行', [primary]);
@@ -295,7 +301,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'grade') {
       const event = gradeMechanism(id, level, clause, formulas, compiled);
       if (event) return event;
-      return Object.keys(fields[1]).length
+      return Object.keys(fields[1]??{}).length
         ? record('推导', '含静态定弦属性，非逐句实测') : record('待确认', '非静态定弦，需结合元素覆盖或专属事件');
     }
     if (kind === 'entry' || kind === 'set') {
@@ -320,7 +326,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('交叉核对', '仅参数槽及原始单位与对应档正文一致；非触发验证', [`${id}:${level}`]);
       }
       if (['1900770', '1901020', '1901150', '1014', '1015'].includes(id)) return record('推导', '轴首、回能或动作静态专用路径');
-      return !fields[1] && Object.keys(fields[2]).length ? record('推导', '静态属性映射') : record('未覆盖', '未关联执行路径');
+      return !fields[1] && Object.keys(fields[2]??{}).length ? record('推导', '静态属性映射') : record('未覆盖', '未关联执行路径');
     }
     const passive = batch.shared.passiveRecovery[id] && { ...batch.shared.passiveRecovery[id], ...batch['hero-formulas'].passiveRecovery[id] };
     if ((kind === 'trait' || kind === 'factor') && passive && ['lowHp', 'defeated'].includes(passive.trigger) && /每场战斗.*触发1次/.test(clause)) {
@@ -464,7 +470,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '533801') return record('待确认', '正文40%与静态21.1%冲突，明确奇波满生命时按正文估算');
       if (id === '533819') return record('待确认', '暴击率正文17%与静态24%冲突，暂按属性表24%');
       if (id === '533814') return record('待确认', '架势破坏效率正文250%与静态10%冲突，保留特技伤害降低7.5%');
-      if (fields[1] && Object.keys(fields[3]).length) return record('推导', '因子静态属性映射');
+      if (fields[1] && Object.keys(fields[3]??{}).length) return record('推导', '因子静态属性映射');
     }
     return sourcesById.has(id) ? record('推导', '来源有结构化规则，非完整语义验证', [id]) : record('未覆盖', '未找到对应结构化规则');
   }
