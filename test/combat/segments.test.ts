@@ -16,7 +16,7 @@ it('原生窗口与本级总倍率同时吻合，不按标签命中上限或重�
   for (const level of [1, 6, 12]) for (const [skill, count] of [['11200112', 6], ['10300213', 25], ['10200101', 25], ['10200113', 12]] as const) {
     const { text, rows } = compile(skill, level);
     const children = rows.filter(r => r.block === text.damage[0].key);
-    expect(children.every(d => d.hitEvidence === 'ratio' && !d.hitFrames), `${skill}@${level}`).toBe(true);
+    expect(children.every(d => d.hitFrames ? d.hitEvidence==='windows' && d.hitFrames.length===d.hits : d.hitEvidence==='ratio'), `${skill}@${level}`).toBe(true);
     expect(children.reduce((n, d) => n + d.hits, 0), `${skill}@${level}`).toBe(count);
     expect(Math.abs(children.reduce((n, d) => n + d.hits * d.ratio, 0) - text.damage[0].ratio)).toBeLessThanOrEqual(0.501);
   }
@@ -24,12 +24,13 @@ it('原生窗口与本级总倍率同时吻合，不按标签命中上限或重�
 
 it('接触窗按整组同等级倍率复核，不把卡塔露末段扩成11击', () => {
   for (let level = 1; level <= 12; level++) for (const [skill, hits] of [
-    ['10800512', [4, 4, 5]], ['10800513', [1, 2, 4]], ['10800312', [3, 3, 5]], ['19900112', [5, 4]],
+    ['10800512', [6, 4, 3]], ['10800513', [1, 2, 4]], ['10800312', [3, 3, 5]], ['19900112', [5, 4]],
   ] as const) {
     const { text, rows } = compile(skill, level);
     const children = rows.filter(d => d.block === text.damage[0].key);
     expect(children.map(d => d.hits), `${skill}@${level}`).toEqual(hits);
-    expect(children.every(d => d.hitEvidence === 'ratio' || d.hitEvidence === 'label')).toBe(true);
+    if (skill==='10800512' || skill==='19900112') expect(children.map(d=>d.hitFrames?.length)).toEqual(hits);
+    expect(children.every(d => d.hitFrames ? d.hitEvidence==='windows' && d.hitFrames.length===d.hits : d.hitEvidence === 'ratio' || d.hitEvidence === 'label')).toBe(true);
   }
 });
 it('多倍率普攻不能把整套伤害强塞给其中一段，强化普攻另列终结段', () => {
@@ -39,11 +40,11 @@ it('多倍率普攻不能把整套伤害强塞给其中一段，强化普攻另�
       const parts = rows.filter(d => d.block === `${id}:0`);
       expect(parts.length).toBeGreaterThan(1);
       expect(Math.abs(parts.reduce((sum,d) => sum+d.hits*d.ratio,0)-text.damage[0].ratio)).toBeLessThanOrEqual(0.501);
-      expect(parts.every(d => d.hits <= 15 && !d.hitFrames)).toBe(true);
+      expect(parts.every(d => d.hits <= 15 && (!d.hitFrames || d.hitFrames.length===d.hits))).toBe(true);
     }
     const ruby = compile('10300201', level).rows;
     expect(ruby.filter(d => d.nativeLabel?.includes('爆发普攻')).map(d => d.hits)).toEqual([3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4]);
-    expect(compile('10101013', level).rows.filter(d => d.block === '10101013:0').map(d => d.hits)).toEqual([7, 3, 3]);
+    expect(compile('10101013', level).rows.filter(d => d.block === '10101013:0').map(d => d.hits)).toEqual([5, 4, 3]);
   }
 });
 

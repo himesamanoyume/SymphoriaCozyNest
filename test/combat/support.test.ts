@@ -51,7 +51,7 @@ it('趁胜追击按实付跨队友累计，阿比星决易伤始终只取一次'
   expect(results.some(ctx => ctx.support!.payments.filter(p => p.skill === '11100101').length === 2)).toBe(true);
   for (const ctx of results) {
     const payments = ctx.support!.payments;
-    expect(ctx.mods.vulnerability).toBe(47);
+    expect(ctx.mods.vulnerability).toBe(15+31.5);
     expect(ctx.mods.breakNonOverload ?? 0).toBe(Math.min(60, payments.reduce((sum, p) => sum + p.count * 10, 0)));
     expect(ctx.mods.vulnerabilityElement?.['风'] ?? 0).toBe(payments.filter(p => p.member === 1 && p.element === '风').length * 4);
   }

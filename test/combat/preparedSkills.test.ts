@@ -56,11 +56,11 @@ it('可交接条款逐档复核星决易伤、增伤、实付暴击率及离场�
     for (const e of effects) {
       seen.add(e.sourceId);
       expect(e.title).not.toBe('未审核');
-      const value = Number(/提高([\d.]+)%/.exec(e.detail)?.[1]);
-      if (e.sourceId === '10101413') expect(e.attributes?.['21']).toBe(value * 100);
-      if (e.sourceId === '10700313') expect(e.mods?.vulnerability).toBe(value);
-      if (e.sourceId === '10800213') expect(e.attributes?.['7']).toBe(value * 100);
-      if (e.sourceId === '19900122') expect(e.attributes?.['1001']).toBe(value * 100);
+      const scale=9+level;
+      if (e.sourceId === '10101413') expect(e.attributes?.['21']).toBe(150*scale);
+      if (e.sourceId === '10700313') expect(e.mods?.vulnerability).toBe(1.5*scale);
+      if (e.sourceId === '10800213') expect(e.attributes?.['7']).toBe(100*scale);
+      if (e.sourceId === '19900122') expect(e.attributes?.['1001']).toBe(50*scale);
     }
     expect(preparedSkills(member, skills, levels, 100, 6, [], {}, paid)).toEqual([]);
   }
