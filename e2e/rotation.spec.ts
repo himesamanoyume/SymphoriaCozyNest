@@ -900,6 +900,19 @@ test('排轴会计算装备数值与奇波牵绊/固有增益并显示在详情�
   await expect(snapshot).toContainText('森林祝福');
 });
 
+test('星临者与阿比星鸣按客户端十二档总倍率各结算九击', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
+    ['199001', '107003', ''].map(heroId => ({ heroId, level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] })),
+  )));
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  for (const [actor, title, groups] of [[0, '明耀之光', 2], [1, '阿比突击', 3]] as const) {
+    const block = page.locator('.rotation-skill-card').nth(actor).locator('.skill-block').filter({ hasText: title });
+    for (let i = 0; i < groups; i++) await block.getByRole('button', { name: '加入轴' }).nth(i).click();
+    await expect(page.locator('.rotation-detail-row').filter({ hasText: title })).toHaveCount(9);
+  }
+});
+
 test('艾妮丝星决周期到点回能，空闲超过持续时间也只结算十跳', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
     ['112002', '', ''].map(heroId => ({ heroId, level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] })),

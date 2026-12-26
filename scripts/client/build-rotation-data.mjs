@@ -198,6 +198,29 @@ for (const file of pages('element-config')) {
     if (sp[0] > 0 || sp[1] > 0 || (!joint && sp[2] > 0)) recovery[el] = sp;
   }
 }
+// 这些动作内各组的属性、破韧与回能相同；按全部等级的显示舍入求唯一总击数。
+// 不从总击数反推实际命中帧或各元素出现次序。
+const equalHitGroups = {};
+for (const [skill, slot, owner, elements] of [
+  ['19900112', 0, '19900112', [199001013, 199001218]],
+  ['19900101', 2, '19900110', [199001151, 199001152]],
+  ['10700312', 0, '10700312', [107003063, 107003113, 107003153]],
+]) {
+  const stats = elements.map(el => JSON.stringify([weakBreak[el], recovery[el]]));
+  if (new Set(stats).size !== 1 || elements.some(el => !weakBreak[el] || !recovery[el])) throw Error(`分组破韧或回复变化 ${skill}`);
+  const values = elementRows.filter(r => r[1] === owner && elements.includes(Number(r[2])) && r[5] === 'OK');
+  let min = elements.length, max = Infinity;
+  for (let lv = 1; lv <= 12; lv++) {
+    const total = parseFloat(levelIndex.get(`${skill}_${lv}`)?.[7 + slot]);
+    const ratios = elements.map(el => Number(/(?:^|;)1=(\d+)(?:;|$)/.exec(values.find(r => Number(r[2]) === el && Number(r[3]) === lv)?.[6])?.[1]));
+    if (!Number.isFinite(total) || !(ratios[0] > 0) || new Set(ratios).size !== 1) throw Error(`同倍率分组变化 ${skill}/${lv}`);
+    min = Math.max(min, Math.ceil((total * 100 - 50) / ratios[0]));
+    max = Math.min(max, Math.floor((total * 100 + 50) / ratios[0]));
+  }
+  if (min !== max) throw Error(`总击数不唯一 ${skill}`);
+  equalHitGroups[`${skill}:${slot}`] = { elements, hits: min };
+}
+
 // 五档共用一套击数，按 0.1% 的整数单位精确校验。多段合计仅接受唯一解；
 // 同倍率变体合并为一组，削韧或回能不一致时不挂具体元素。
 const petTechniques = {};
@@ -330,7 +353,7 @@ for (const row of rows('enemy')) {
     ...(points.length && Number.isFinite(toughnessRate) ? { joint: { points, toughnessRate } } : {}) };
 }
 
-const shared = { version, restraint, heroGrades, heroCosts, minCooldownBp, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
+const shared = { version, restraint, heroGrades, heroCosts, minCooldownBp, equalHitGroups, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
 }])) };
 const sharedHash = hash(JSON.stringify(shared));

@@ -11,6 +11,7 @@
  * 只有一击不写「击」，没有分段不写「段」。
  */
 import { DataVersionError, dataUrl, fetchJSON } from "../data/client";
+import { equalHitGroups } from '../data/combatRules';
 import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
 import { compileSummons } from '../combat/formulas/summons';
 import { compileFireworks } from '../combat/rules/fireworks';
@@ -568,6 +569,29 @@ const actionNames: Record<string, string> = {
 
 const near = (value: number, target: number) => Math.abs(value - target) <= Math.max(0.5, target * 0.01);
 
+/** 允许多组同时重复。以百分比的百分之一为单位，只接受唯一可行的增量组合。 */
+export function uniqueExtraHits(ratios: number[], extra: number): number[] | undefined {
+  const units = ratios.map(n => Math.round(n * 100));
+  const target = Math.round(extra * 100);
+  if (!units.length || units.some(n => n <= 0 || !Number.isSafeInteger(n)) || target <= 50 || target > 500000) return;
+  // 至多记两条路径；按元素依次加入时，同一组合不会因排列重复计数。
+  const sums = new Map<number, number[] | null>([[0, []]]);
+  for (const [i, unit] of units.entries()) {
+    const initial = [...sums];
+    for (const [sum, prior] of initial) {
+      for (let n = 1; sum + n * unit <= target + 50; n++) {
+        const next = sum + n * unit;
+        if (n >= 100 || sums.size > 4096) return;
+        if (sums.has(next) || !prior) sums.set(next, null);
+        else { const counts = [...prior]; counts[i] = n; sums.set(next, counts); }
+        if (Math.abs(target - next) <= 50 && !sums.get(next)) return;
+      }
+    }
+  }
+  const matches = [...sums].filter(([sum]) => Math.abs(target - sum) <= 50);
+  if (matches.length === 1 && matches[0][1]) return ratios.map((_, i) => matches[0][1]![i] ?? 0);
+}
+
 /** 同页、同属性、同动作类型仍有多个来源的行。按子动作和标签确认身份，倍率只作校验。 */
 const actionParts: Readonly<Record<string, number>> = {
   '10700101:1': 107001186, // 位移射击，非普攻或露米
@@ -688,6 +712,20 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   const groups = new Map<number, number[]>();
   for (const [row, text] of parsed.damage.entries()) {
     const available = children.flatMap((child, i) => !used.has(i) && compatible(text, child) ? [i] : []);
+    const equal = equalHitGroups[text.key];
+    if (equal) {
+      const indexes = equal.elements.map(el => available.find(i => children[i].nativeElementId === el));
+      if (indexes.every(i => i !== undefined) && indexes.every(i => Math.abs(children[i].ratio * equal.hits - text.ratio) <= 0.501)) {
+        // 星鸣奇偶、重击左右按交替分组；阿比的等倍率组只确认合计，均分用于保留原有轴键。
+        indexes.forEach((index, i) => {
+          children[index].hits = Math.floor((equal.hits + indexes.length - 1 - i) / indexes.length);
+          children[index].hitEvidence = 'ratio';
+          used.add(index);
+        });
+        groups.set(row, indexes);
+        continue;
+      }
+    }
     const contact = localOnly ? undefined : contactHits(parsed, text, children, available);
     if (contact) {
       contact.block.forEach((index, i) => {
@@ -802,15 +840,9 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     const arrows = arrowHits(text, children, candidates);
     if (arrows) return attach(arrows.block, arrows.counts, 'description');
     if (localOnly && text.hits === 1 && !text.mark && !text.markParent) {
-      // 若只有一个元素需要重复才与正文相符，则据总倍率估算命中次数。无法唯一拆分时保留原生标签。
       const sum = candidates.reduce((n, i) => n + children[i].hits * children[i].ratio, 0);
-      const extra = text.ratio - sum;
-      const possible = candidates.filter(i => {
-        const n = Math.round(extra / children[i].ratio);
-        return n > 0 && n < 100 && Math.abs(extra - n * children[i].ratio) <= 0.501;
-      });
-      if (possible.length === 1) return attach(candidates, candidates.map(i => children[i].hits +
-        (i === possible[0] ? Math.round(extra / children[i].ratio) : 0)), 'ratio');
+      const extra = uniqueExtraHits(candidates.map(i => children[i].ratio), text.ratio - sum);
+      if (extra) return attach(candidates, candidates.map((i, j) => children[i].hits + extra[j]), 'ratio');
     }
     if (!localOnly) for (const block of [candidates, owned]) {
       const verified = verifiedHits(parsed, text, children, block);
@@ -851,7 +883,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         const forceHit = rowChildren.length > 1 && !staged.has(segment.action);
         const charge = ['10800201', '19900301'].includes(parsed.id) && /蓄力段数达到([一二三])段/.exec(text.sourceText)?.[1];
         const action = charge ? `重击 ${charge}段蓄力` : text.tag === '追击' ? text.name : actionNames[text.key] ?? visible;
-        const name = groupedHits && forceHit && (child.hitEvidence === 'contacts' || child.hitEvidence === 'windows')
+        const name = (equalHitGroups[text.key] || (groupedHits && forceHit && (child.hitEvidence === 'contacts' || child.hitEvidence === 'windows')))
           ? `${action} 第${cn(at + 1)}组（${hits[at]}击）`
           : displayName(segment, hits[at], forceHit || hits[at] > 1, action, at + 1, staged.has(segment.action));
         out.push({
@@ -897,7 +929,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         : stage === 2 ? (d.nativeElementId === 101007007 ? '前两击' : '末击') : '';
       d.name = `普攻 第${cn(stage)}段${suffix ? ` · ${suffix}` : ''}`;
       d.label = `${d.name} · ${d.ratio}% ×${d.hits}`;
-      if (phase >= 0) d.sourceText += ' · 第四段按连续按键至收尾估算，长按转派生时只录入已完成的攻击组。';
+      if (phase >= 0) d.sourceText += localOnly ? ' · 连按次数无法由总倍率唯一确定，当前只计可识别的攻击组。' : ' · 第四段按连续按键至收尾估算，长按转派生时只录入已完成的攻击组。';
     }
   }
   if (parsed.id === '10800101' || parsed.id === '10900201') {
@@ -935,7 +967,11 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     const frames = localOnly ? undefined : interleavedFrames(row, parsed.level);
     if (frames) row.hitFrames = frames;
     if (row.hitEvidence === 'contacts') row.sourceText += ' · 按动作接触窗口全部命中估算；无帧窗的配套元素暂计一次，组序非逐击实测。';
-    if (row.hitEvidence === 'ratio') row.sourceText += ' · 投射物次数由本动作单枚倍率与正文合计推导，非逐击实测。';
+    if (row.hitEvidence === 'ratio') {
+      const group = row.block && equalHitGroups[row.block];
+      row.sourceText += group ? ` · 由十二档倍率推算共${group.hits}击，${group.elements.length === 3 ? '同倍率组按均分估算' : '按交替命中估算'}，实际命中顺序未知。`
+        : ' · 击数由单击倍率与动作合计推算。';
+    }
     if (!row.formula?.gradeBonusBp) return row;
     const ratio = row.formula.ratio;
     return { ...row, ratio, label: `${row.name} · ${ratio}%${row.hits > 1 ? ` ×${row.hits}` : ''}` };

@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
-import { combatVersion, heroCosts, heroGrades, petSkills } from '../../src/data/combatRules';
+import { combatVersion, equalHitGroups, heroCosts, heroGrades, petSkills } from '../../src/data/combatRules';
 import { elementAdvantage } from '../../src/logic/damage';
 import { sharedHash } from '../../src/rotation/version';
 import { expect, it } from 'vitest';
 import { compileSkills } from '../../src/combat/axisCompiler';
 import { buildCastPlans } from '../../src/rotation/casts';
-import type { HeroSegmentBundle } from '../../src/logic/heroSegments';
+import { uniqueExtraHits, type HeroSegmentBundle } from '../../src/logic/heroSegments';
 import type { HeroSkillsMap } from '../../src/logic/loadout';
 import type { RotationData } from '../../src/rotation/types';
 
@@ -27,6 +27,13 @@ it('逐角色核对排轴技能目录：每档可编译、键不重复，合击�
       const byKey = new Map(rows.map(d => [d.key, d]));
       if (byKey.size !== rows.length) throw Error('重复动作键');
       if (rows.some(d => d.hitFrames || d.hitEvidence === 'windows' || !Number.isFinite(d.ratio) || !Number.isFinite(d.hits))) throw Error('非本地轨道或非法数值');
+      for (const [key, group] of Object.entries(equalHitGroups)) if (key.startsWith(id)) {
+        const parts = rows.filter(d => d.block === key);
+        expect(parts.map(d => d.nativeElementId)).toEqual(group.elements);
+        expect(parts.reduce((n, d) => n + d.hits, 0)).toBe(9);
+        expect(parts.every(d => d.hitEvidence === 'ratio' && d.sourceText.includes('推算共9击'))).toBe(true);
+      }
+      if (id === '101007' || id === '101010') expect(rows.filter(d => d.block === `${id}01:0`).every(d => d.hits < 30)).toBe(true);
       const plans = buildCastPlans(0, parsed, key => {
         const component = byKey.get(key)!;
         const skillId = key.split(':')[0];
@@ -42,6 +49,15 @@ it('逐角色核对排轴技能目录：每档可编译、键不重复，合击�
   }
   expect(errors).toEqual([]);
 }, 30000);
+
+it('差额可由多组混合补齐时不擅自放大单段；仅接受唯一整数解', () => {
+  expect(uniqueExtraHits([3, 5, 10, 20], 243)).toBeUndefined();
+  expect(uniqueExtraHits([8, 10, 16, 20], 264)).toBeUndefined();
+  expect(uniqueExtraHits([6, 10], 16)).toEqual([1, 1]);
+  expect(uniqueExtraHits([6, 10], 30)).toBeUndefined();
+  expect(uniqueExtraHits([6, 10], 13)).toBeUndefined();
+  expect(uniqueExtraHits([31.5], 126.5)).toEqual([4]);
+});
 
 it('按 4.1.1 校验共用技能、定弦与克制方向', () => {
   expect(combatVersion).toBe('4.1.1');
