@@ -625,6 +625,30 @@ describe('排轴模拟', () => {
     expect(result.finalEnemies[0].barCount).toBe(1);
   });
 
+  it('灵蝶第二管血的自定义减伤从跨线后的下一击结算，逐目标计时且到期不重开', () => {
+    const profile = { hpBars: [1, 1], rageStages: [{ id: 'bar-1', name: '狂暴', description: '', trigger: 'bar' as const, barIndex: 1, temporaryReduction: true }] };
+    const input = {
+      actors, data: { ...data, enemyPhases: { butterfly: profile } },
+      waves: [{ id: 'w', name: '首领', gapMs: 0, enemies: [enemy('butterfly', 6000), enemy('other', 9000)] }],
+      segments: [segment('a', { targets: 2, durationMs: 4000, component: component('a', 100, 4) }),
+        segment('b', { targets: 2, durationMs: 1999 }), segment('c', { targets: 2, durationMs: 1 })],
+    };
+    const without = simulateRotation({ ...input, effects: [] });
+    expect(without.rows[2].enemies[0]).toMatchObject({ rageTriggered: true, barIndex: 1 });
+    expect(without.rows[4].enemies[0].enraged).toBe(false);
+    expect(without.rows[3].damage).toBe(2000);
+    const effects = [{ id: 'custom', name: '测试减伤', scope: 'enemy' as const, kind: 'butterflyReduction' as const, value: 75, stacks: 1, durationMs: 2000 }];
+    const result = simulateRotation({ ...input, effects });
+    expect(result.rows.map(row => row.damage)).toEqual([2000, 2000, 2000, 1250, 1250, 2000]);
+    expect(result.rows[2].enemies[0]).toMatchObject({ enraged: true, rageRemainingMs: 2000 });
+    expect(result.rows[3].calculations?.[0].rageReduction).toBe(75);
+    expect(result.rows[3].calculations?.[1].rageReduction).toBeUndefined();
+    expect(result.rows[4].enemies[0].rageRemainingMs).toBe(1);
+    expect(result.rows[5].enemies[0].enraged).toBe(false);
+    expect(result.rows[0].buffs).toHaveLength(0);
+    expect(simulateRotation({ ...input, effects, collectRows: false }).totalDamage).toBe(result.totalDamage);
+  });
+
   it('排轴搜索按最短击杀时间排序并返回不同排列', async () => {
     const result = await solveRotation({
       segments: [

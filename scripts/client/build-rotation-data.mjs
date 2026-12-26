@@ -180,8 +180,13 @@ for (const row of rows('enemy')) {
     const total = hpBars.reduce((sum, value) => sum + value, 0);
     for (let barIndex = 1; barIndex < hpBars.length; barIndex += 1) {
       const remaining = hpBars.slice(barIndex).reduce((sum, value) => sum + value, 0);
+      // 402 是独立的开场特性。两管血的森彩灵蝶换阶段减伤由玩家观察确认，
+      // 4.1.0 没有给出减伤的事件参数，不能把技能动画长度当作状态持续时间。
+      const butterfly = f.get_name === '森彩灵蝶' && hpBars.length === 2 && barIndex === 1;
       rageStages.push({
-        id: `bar-${barIndex}`, name: `狂暴 · 第 ${barIndex + 1} 阶段`, description: rageProp.description,
+        id: `bar-${barIndex}`, name: `狂暴 · 第 ${barIndex + 1} 阶段`,
+        description: butterfly ? '进入第二管血时触发短暂减伤。' : '',
+        ...(butterfly ? { temporaryReduction: true } : {}),
         trigger: 'bar', barIndex, thresholdRatio: Math.round(remaining / total * 10000) / 10000,
       });
     }

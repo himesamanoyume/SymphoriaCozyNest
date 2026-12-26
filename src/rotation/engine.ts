@@ -36,6 +36,9 @@ interface EnemyState extends RotationEnemy {
   barIndex: number;
   joint?: { points: number[]; toughnessRate: number };
   jointUntil: number;
+  rageStart?: number;
+  rageUntil?: number;
+  rageReduction?: number;
 }
 
 interface ActorEnergy {
@@ -61,6 +64,7 @@ interface ActorSnapshot {
 function customEffectSources(effects: RotationSimulateInput['effects'], actor: number, timeMs: number): RotationModSource[] {
   const out: RotationModSource[] = [];
   for (const effect of effects) {
+    if (effect.kind === 'butterflyReduction') continue;
     if (effect.scope === 'actor' && effect.actor !== actor) continue;
     if (effect.scope === 'team' && actor < 0) continue;
     if (!activeAt(effect.durationMs, timeMs)) continue;
@@ -141,7 +145,7 @@ function normalizeBars(weights: number[] | undefined): number[] {
 }
 
 /** 按解包血条权重切分总生命；血条耗尽时进入对应狂暴阶段，不假设固定血量百分比。 */
-function syncEnemyBars(enemy: EnemyState): void {
+function syncEnemyBars(enemy: EnemyState, time: number, effects: RotationSimulateInput['effects']): void {
   if (!enemy.alive || enemy.hpBars.length <= 1) return;
   const total = enemy.hpBars.reduce((sum, value) => sum + value, 0);
   let nextBar = enemy.barIndex;
@@ -153,17 +157,26 @@ function syncEnemyBars(enemy: EnemyState): void {
     const bar = enemy.barIndex + 1;
     const stage = enemy.rageStages.find(item => item.trigger === 'bar' && item.barIndex === bar);
     enemy.barIndex = bar;
+    if (!stage) continue;
+    if (stage.temporaryReduction) {
+      // 时长未确认时只记转阶段事件，不假定永久狂暴。自定义效果从该敌人换血条的一击之后开始。
+      const effect = effects.find(item => item.kind === 'butterflyReduction' && item.scope === 'enemy'
+        && item.durationMs > 0 && item.value > 0);
+      enemy.rageStart = time;
+      enemy.rageUntil = time + (effect?.durationMs ?? 0);
+      enemy.rageReduction = effect ? Math.min(95, effect.value * Math.max(1, effect.stacks)) : undefined;
+    }
     enemy.enraged = true;
-    enemy.enrageStageId = stage?.id ?? `bar-${bar}`;
-    enemy.enrageName = stage?.name ?? '狂暴';
-    enemy.enrageDescription = stage?.description;
+    enemy.enrageStageId = stage.id;
+    enemy.enrageName = stage.name;
+    enemy.enrageDescription = stage.description;
   }
 }
 
 function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data']): EnemyState {
   const profile = enemy.enemyId ? data.enemyPhases?.[enemy.enemyId] : undefined;
   const hpBars = normalizeBars(enemy.hpBars ?? profile?.hpBars);
-  const rageStages = enemy.rageStages ?? profile?.rageStages ?? [];
+  const rageStages = profile?.rageStages ?? enemy.rageStages ?? [];
   const startStage = rageStages.find(stage => stage.trigger === 'start');
   const canBreak = enemy.toughnessMax > 0;
   const state: EnemyState = {
@@ -188,7 +201,6 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data']): 
     brokenUntil: canBreak && enemy.broken ? enemy.brokenUntil : 0,
     enraged: !!startStage,
   };
-  syncEnemyBars(state);
   return state;
 }
 
@@ -607,6 +619,7 @@ export function activeTeamMods(
     (out[kind] as number) = (Number(out[kind]) || 0) + value;
   };
   for (const effect of effects) {
+    if (effect.kind === 'butterflyReduction') continue;
     if (effect.scope === 'actor' && effect.actor !== actor) continue;
     if (effect.scope === 'team' && actor < 0) continue;
     if (!activeAt(effect.durationMs, timeMs)) continue;
@@ -625,6 +638,7 @@ export function activeTeamMods(
 
 export function activeBuffs(effects: RotationSimulateInput['effects'], actor: number, timeMs: number): RotationBuffSnapshot[] {
   return effects.flatMap(effect => {
+    if (effect.kind === 'butterflyReduction') return [];
     if (effect.scope === 'actor' && effect.actor !== actor) return [];
     if (!activeAt(effect.durationMs, timeMs)) return [];
     return [{
@@ -652,7 +666,10 @@ export function rotationEnemySnapshot(enemy: EnemyState, wave: number, timeMs: n
     broken: enemy.broken && enemy.brokenUntil > timeMs,
     brokenRemainingMs,
     ...(enemy.alive && enemy.jointUntil > timeMs && !enemy.broken ? { jointRemainingMs: enemy.jointUntil - timeMs } : {}),
-    enraged: enemy.enraged,
+    enraged: enemy.enraged && (enemy.rageUntil === undefined || enemy.rageUntil > timeMs),
+    ...(enemy.rageStart !== undefined && enemy.rageStart === enemy.rageUntil ? { rageTriggered: true } : {}),
+    ...(enemy.rageUntil !== undefined && enemy.rageUntil > timeMs
+      ? { rageRemainingMs: enemy.rageUntil - timeMs, rageReduction: enemy.rageReduction } : {}),
     barIndex: enemy.barIndex,
     barCount: enemy.hpBars.length,
     enrageStageId: enemy.enrageStageId,
@@ -686,6 +703,10 @@ function reduceToughness(enemy: EnemyState, amount: number, time: number, timerM
 
 function expireEnemies(state: SimState, timeMs: number): void {
   for (const wave of state.waves) for (const enemy of wave) {
+    if (enemy.rageUntil !== undefined && enemy.rageUntil <= timeMs) {
+      enemy.enraged = false;
+      enemy.rageReduction = undefined;
+    }
     if (enemy.broken && enemy.brokenUntil <= timeMs) {
       enemy.broken = false;
       enemy.brokenUntil = 0;
@@ -698,7 +719,7 @@ function waveAlive(state: SimState, index: number): EnemyState[] {
   return state.waves[index]?.filter(enemy => enemy.alive) ?? [];
 }
 
-function advanceWave(state: SimState, waves: RotationWave[], timeMs: number): boolean {
+function advanceWave(state: SimState, waves: RotationWave[], timeMs: number, effects: RotationSimulateInput['effects']): boolean {
   if (waveAlive(state, state.waveIndex).length > 0) return false;
   let next = state.waveIndex + 1;
   while (next < state.waves.length && waveAlive(state, next).length === 0) next++;
@@ -709,6 +730,7 @@ function advanceWave(state: SimState, waves: RotationWave[], timeMs: number): bo
   }
   state.time += Math.max(0, waves[state.waveIndex]?.gapMs ?? 0);
   state.waveIndex = next;
+  for (const enemy of state.waves[next]) syncEnemyBars(enemy, state.time, effects);
   return false;
 }
 
@@ -758,7 +780,8 @@ export class RotationRunner {
     if (this.started) return;
     this.started = true;
     // 清空开场已全灭的波次不消耗时间。
-    advanceWave(this.state, this.input.waves, 0);
+    for (const enemy of this.state.waves[0] ?? []) syncEnemyBars(enemy, 0, this.input.effects);
+    advanceWave(this.state, this.input.waves, 0, this.input.effects);
   }
 
   get done(): boolean {
@@ -927,7 +950,7 @@ export class RotationRunner {
         });
       }
       state.actions++;
-      advanceWave(state, this.input.waves, end);
+      advanceWave(state, this.input.waves, end, this.input.effects);
       return { ok: true };
     }
 
@@ -1127,7 +1150,7 @@ export class RotationRunner {
             level: enemy.level,
             defense: enemy.defense,
             elementResistance: enemy.elementResistance,
-            resistance: enemy.resistance,
+            resistance: enemy.resistance + (enemy.rageReduction ?? 0) * 100,
             suppression: true,
             advantage: elementAdvantage(primaryElement(singleBloom.element), enemy.elements),
             broken: enemy.broken && enemy.canBreak,
@@ -1143,13 +1166,14 @@ export class RotationRunner {
             const explanation = explanationFor(snapshot, singleBloom);
             calculations.push({
               wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: bloomPanel, result,
+              rageReduction: enemy.rageReduction,
               ...(explanation ? { explanation } : {}),
             });
           }
           enemy.hp = Math.max(0, enemy.hp - damage);
           hitDamage += actual;
           if (enemy.hp <= 0) enemy.alive = false;
-          else syncEnemyBars(enemy);
+          else syncEnemyBars(enemy, end, this.input.effects);
         }
         actionHit = true;
         applyHitCooldown();
@@ -1219,7 +1243,7 @@ export class RotationRunner {
             level: enemy.level,
             defense: enemy.defense,
             elementResistance: enemy.elementResistance,
-            resistance: enemy.resistance,
+            resistance: enemy.resistance + (enemy.rageReduction ?? 0) * 100,
             suppression: true,
             advantage: elementAdvantage(primaryElement(single.element), enemy.elements),
             broken: enemy.broken && enemy.canBreak,
@@ -1235,13 +1259,14 @@ export class RotationRunner {
             const explanation = explanationFor(snapshot, single);
             calculations.push({
               wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: snapshot.panel, result,
+              rageReduction: single.type === 'true' ? undefined : enemy.rageReduction,
               ...(explanation ? { explanation } : {}),
             });
           }
           enemy.hp = Math.max(0, enemy.hp - damage);
           hitDamage += actual;
           if (enemy.hp <= 0) { enemy.alive = false; killedAny = true; }
-          else syncEnemyBars(enemy);
+          else syncEnemyBars(enemy, end, this.input.effects);
           if (enemy.alive && enemy.canBreak && !enemy.broken && enemy.toughness > 0) {
             // 破韧值（230）× 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减。
             // 普通命中仅按来源属性削韧，不按敌人的架势上限扣减。
@@ -1353,7 +1378,7 @@ export class RotationRunner {
     if (cooldownMs > 0) state.readyAt.set(key, start + cooldownMs);
     else state.readyAt.delete(key);
     state.actions++;
-    advanceWave(state, this.input.waves, end);
+    advanceWave(state, this.input.waves, end, this.input.effects);
     return { ok: true };
   }
 

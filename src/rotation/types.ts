@@ -21,6 +21,8 @@ export interface RotationRageStage {
   barIndex?: number;
   /** 该血条耗尽时剩余总生命比例（由解包血条权重计算） */
   thresholdRatio?: number;
+  /** 观察到换血条时临时减伤，缺少具体数值时只标记触发。 */
+  temporaryReduction?: boolean;
 }
 
 export interface RotationEnemyPhaseData {
@@ -55,7 +57,7 @@ export interface RotationData {
 export type RotationEffectKind =
   | 'damage' | 'allElement' | 'overloadDamage' | 'vulnerability' | 'vulnerabilityElement'
   | 'overloadElement' | 'defenseReduction' | 'flatDefenseReduction'
-  | 'breakDamage' | 'breakNonOverload' | 'efficiency';
+  | 'breakDamage' | 'breakNonOverload' | 'efficiency' | 'butterflyReduction';
 
 export interface RotationPresetEffect {
   kind: RotationEffectKind;
@@ -267,6 +269,9 @@ export interface RotationEnemySnapshot {
   broken: boolean;
   brokenRemainingMs: number;
   jointRemainingMs?: number;
+  rageRemainingMs?: number;
+  rageReduction?: number;
+  rageTriggered?: boolean;
   enraged: boolean;
   /** 当前血条索引与血条总数（解包 get_hpIndex 权重）。 */
   barIndex: number;
@@ -294,6 +299,7 @@ export interface RotationRowCalculation {
   expected: number;
   actual: number;
   jointBreak?: number;
+  rageReduction?: number;
   panel: Record<string, number>;
   result: DamageResult;
   explanation?: DamageExplain;

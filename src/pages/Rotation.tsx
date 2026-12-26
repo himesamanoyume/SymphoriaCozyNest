@@ -69,6 +69,7 @@ const EFFECT_KINDS: { value: RotationEffectKind; label: string }[] = [
   { value: "breakDamage", label: "破架势增伤 +%" },
   { value: "breakNonOverload", label: "破架势非超限增伤 +%" },
   { value: "efficiency", label: "架势破坏效率 +%" },
+  { value: "butterflyReduction", label: "森彩灵蝶转阶段减伤 %" },
 ];
 const effectKindLabel = (kind: RotationEffectKind) => EFFECT_KINDS.find(item => item.value === kind)?.label ?? kind;
 const ELEMENTS = Object.keys(MARK_ICON);
@@ -93,7 +94,7 @@ function enemyPhaseFor(enemy: RotationEnemy, data: RotationData | null): Rotatio
     hpBars: bars.length ? bars : [1],
     joint: profile?.joint,
     breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
-    rageStages: enemy.rageStages ?? profile?.rageStages ?? [],
+    rageStages: profile?.rageStages ?? enemy.rageStages ?? [],
   };
 }
 
@@ -125,7 +126,7 @@ function hydrateEnemyPhases(waves: RotationWave[], phases?: Record<string, Rotat
         ...enemy,
         breakDurationMs: profile.breakDurationMs,
         hpBars: enemy.hpBars ?? profile.hpBars,
-        rageStages: enemy.rageStages ?? profile.rageStages,
+        rageStages: profile.rageStages,
       };
     }),
   }));
@@ -442,7 +443,8 @@ function EffectEditor({ effects, onChange, data }: {
         ariaLabel="作用对象"
         value={effect.scope}
         options={scopeOptions}
-        onChange={(value) => update(effect.id, { scope: value as RotationCustomEffect["scope"] })}
+        onChange={(value) => update(effect.id, { scope: value as RotationCustomEffect["scope"],
+          ...(value !== 'enemy' && effect.kind === 'butterflyReduction' ? { kind: 'damage', value: 0 } : {}) })}
       />
       {effect.scope === "actor" && <Combobox
         compact
@@ -457,8 +459,10 @@ function EffectEditor({ effects, onChange, data }: {
         className="rotation-effect-combo rotation-effect-kind"
         ariaLabel="效果类型"
         value={effect.kind}
-        options={EFFECT_KINDS.map(kind => ({ value: kind.value, label: kind.label }))}
-        onChange={(value) => update(effect.id, { kind: value as RotationEffectKind })}
+        options={EFFECT_KINDS.filter(kind => kind.value !== 'butterflyReduction' || effect.kind === kind.value ||
+          !effects.some(other => other.kind === kind.value)).map(kind => ({ value: kind.value, label: kind.label }))}
+        onChange={(value) => update(effect.id, { kind: value as RotationEffectKind,
+          ...(value === 'butterflyReduction' ? { scope: 'enemy', value: 0, durationMs: 0, stacks: 1 } : {}) })}
       />
       {elementKinds.has(effect.kind) && <Combobox
         compact
@@ -472,6 +476,7 @@ function EffectEditor({ effects, onChange, data }: {
       <label className="rotation-inline-field">持续秒<input type="number" min={0} value={effect.durationMs / 1000} onChange={(event) => update(effect.id, { durationMs: Math.max(0, Math.round((Number(event.target.value) || 0) * 1000)) })} /></label>
       <label className="rotation-inline-field">层数<input type="number" min={1} value={effect.stacks} onChange={(event) => update(effect.id, { stacks: Math.max(1, Math.round(Number(event.target.value) || 1)) })} /></label>
       <button type="button" className="axis-tab-close" aria-label={`删除效果 ${effect.name}`} onClick={() => onChange(effects.filter(item => item.id !== effect.id))}>×</button>
+      {effect.kind === 'butterflyReduction' && <p className="rotation-effect-desc">仅对两管血的森彩灵蝶生效。每只进入第二管血后独立计时，减伤计入特殊抗性，叠层上限 95%。数值和持续秒数均大于 0 时才参与模拟。</p>}
       {effect.description && <p className="rotation-effect-desc">{effect.description}</p>}
     </div>)}
   </div>;
@@ -583,6 +588,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
                 const taken = Math.max(0, Math.min(1, 1 - ratio));
                 return <span key={stage.id}>
                   第 {stage.barIndex} 条血条耗尽（累计伤害 {(taken * 100).toFixed(1)}% / 剩余总生命 {(ratio * 100).toFixed(1)}%；血条权重 {phase.hpBars.join(" : ")}）→ <b>{stage.name}</b>。{stage.description}
+                  {stage.temporaryReduction && '减伤比例和持续时间待确认，默认只标记触发。可在自定义效果中选择「森彩灵蝶转阶段减伤 %」模拟。'}
                 </span>;
               })}
             </div>
@@ -732,7 +738,8 @@ function RowDetail({ row, statusActors }: { row: RotationRow | undefined; status
           <span>W{enemy.wave + 1} · {enemy.name}</span>
           <span className="muted">血条 {enemy.barIndex + 1}/{enemy.barCount}</span>
           <span className="muted">{enemy.alive ? "存活" : "已击杀"}</span>
-          {enemy.enraged && <span className="combat-label warn">{enemy.enrageName ?? "狂暴"}</span>}
+          {enemy.enraged && <span className="combat-label warn">{enemy.enrageName ?? "狂暴"}{enemy.rageRemainingMs !== undefined && ` · 自定义减伤 ${enemy.rageReduction}% · 剩余 ${fmtTime(enemy.rageRemainingMs)}`}</span>}
+          {enemy.rageTriggered && !enemy.enraged && <span className="combat-label warn">已触发狂暴 · 减伤待确认，未计入</span>}
           {enemy.broken && <span className="combat-label warn">已破韧 · 剩余 {fmtTime(enemy.brokenRemainingMs)}</span>}
           {!!enemy.jointRemainingMs && <span className="combat-label ok">星结合击机会（推算） · 剩余 {fmtTime(enemy.jointRemainingMs)}</span>}
         </div>
@@ -1584,7 +1591,7 @@ export default function Rotation() {
                       {row.skipped ? (
                         <Term tip="" content={<span className="dmg-steps">
                           <b className="dmg-steps-note">{row.skipped} · 本段期望伤害 0</b>
-                          <span>缺少印记时不触发命中、伤害与产印；标记变化以左侧输出轴结算为准。</span>
+                          <span>本段未触发命中、伤害与产印。</span>
                         </span>}>
                           <button type="button" className="axis-result-calc">查看计算过程</button>
                         </Term>
@@ -1594,6 +1601,7 @@ export default function Rotation() {
                           {calculations.map((calc, calcIndex) => <span key={`${calc.wave}:${calc.enemyName}:${calcIndex}`}>
                             <b className="dmg-steps-note">W{calc.wave + 1} · {calc.enemyName}{calc.actual < calc.expected ? ` · 按剩余生命截断入账 ${fmtNum(calc.actual)}` : ""}</b>
                             {calc.jointBreak !== undefined && <span className="dmg-steps-note">奇波合击额外削减架势 {fmtNum(calc.jointBreak)}（推算，按剩余架势封顶）</span>}
+                            {calc.rageReduction !== undefined && <span className="dmg-steps-note">森彩灵蝶狂暴 · 自定义减伤 {calc.rageReduction}% 已计入通用增伤中的抗性</span>}
                             <DamageSteps result={calc.result} explanation={calc.explanation} overloadCritRate={(calc.panel["231"] ?? 0) / 1e4} />
                           </span>)}
                         </>}>

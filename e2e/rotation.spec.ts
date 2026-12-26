@@ -363,6 +363,35 @@ test('排轴森彩灵蝶的合击机会可用一次，英雄和迅狼各结算�
   await expect(rows).toHaveCount(4);
 });
 
+test('森彩灵蝶第二管血显示狂暴触发，按自定义时长和比例逐击减伤', async ({ page }) => {
+  await page.goto('/rotation');
+  const head = page.locator('.rotation-enemy-head').first();
+  await head.locator('.rotation-enemy-combo .cbx-display').click();
+  await head.locator('.rotation-enemy-combo .cbx-input').fill('森彩灵蝶');
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '森彩灵蝶' }).last().click();
+  const plan = page.locator('.rotation-rage-plan');
+  await expect(plan).not.toContainText('吸血');
+  await expect(plan).toContainText('减伤比例和持续时间待确认');
+  const add = page.locator('.rotation-skill-card .skill-add-cell button').first();
+  await add.click();
+  const rows = page.locator('.rotation-detail-row');
+  const damage = damageNumber(await rows.first().locator('.axis-result-damage').textContent());
+  expect(damage).toBeGreaterThan(10);
+  await page.locator('.rotation-enemy-fields input').nth(1).fill(String(damage * 2));
+  await expect(page.locator('.rotation-row-detail')).toContainText('已触发狂暴 · 减伤待确认');
+  await page.getByRole('button', { name: '添加自定义效果' }).click();
+  const effect = page.locator('.rotation-effect-row');
+  await effect.locator('.rotation-effect-kind .cbx-display').click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '森彩灵蝶转阶段减伤' }).click();
+  await effect.getByLabel('数值').fill('75');
+  await effect.getByLabel('持续秒').fill('20');
+  await expect(page.locator('.rotation-row-detail')).toContainText('自定义减伤 75% · 剩余 20.00s');
+  await add.click();
+  expect(damageNumber(await rows.nth(1).locator('.axis-result-damage').textContent())).toBeLessThan(damage);
+  await rows.nth(1).locator('.axis-result-calc').click();
+  await expect(page.getByText(/自定义减伤 75% 已计入/)).toBeVisible();
+});
+
 test('排轴目标敌人的狂暴阶段来自解包血条权重，选择框与删除按钮同高', async ({ page }) => {
   await page.goto('/rotation');
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
@@ -382,7 +411,7 @@ test('排轴目标敌人的狂暴阶段来自解包血条权重，选择框与�
   await expect(plan).toContainText('累计伤害 36.4%');
   await expect(plan).toContainText('第 1 条血条耗尽');
   await expect(plan).toContainText('第 2 阶段');
-  await expect(plan).toContainText('自身攻击力提高');
+  await expect(plan).not.toContainText('吸血');
   await expect(plan).not.toContainText('\\n');
   await expect(plan).not.toContainText('50%');
 
@@ -609,6 +638,7 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
   await expect(rows.first()).toBeVisible({ timeout: 30_000 });
   const texts = await rows.allTextContents();
   const countOf = (name: string) => texts.filter(text => text.includes(name)).length;
+  expect(countOf('星结合击')).toBeGreaterThanOrEqual(2);
   for (const name of ['西芙莉雅', '莉莉', '米砂', '炎灼角羊', '炎晶甲', '焰灵偶']) {
     expect(countOf(name), `${name} 应参与自动输出轴`).toBeGreaterThan(0);
   }
