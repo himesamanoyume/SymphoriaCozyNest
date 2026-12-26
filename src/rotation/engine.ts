@@ -894,6 +894,10 @@ export class RotationRunner {
     return this.state.actions;
   }
 
+  get pendingCoffin(): boolean {
+    return this.state.coffins.size > 0;
+  }
+
   remainingHp(): number {
     let sum = 0;
     for (const wave of this.state.waves) for (const enemy of wave) if (enemy.alive) sum += Math.max(0, enemy.hp);
@@ -1347,17 +1351,9 @@ export class RotationRunner {
 
     if (!tick && state.coffins.size) {
       state.time = start;
-      const ice = state.marks.冰 ?? 0;
       this.flushCoffins(end,action.actor);
       if (state.killed) return {ok:true};
       if (state.time > end) end = state.time;
-      // 施放前已预算的费用不能借用读条期间新获得的冰印记。
-      const gain = (state.marks.冰 ?? 0) - ice;
-      if (gain) for (const item of planned) {
-        const add = (marks:Record<string,number>) => ({...marks,冰:Math.min(MARK_CAP,(marks.冰 ?? 0)+gain)});
-        item.marksBefore = add(item.marksBefore);
-        item.marksAfter = add(item.marksAfter);
-      }
     }
     expireEnemies(state, end);
     this.recoverUntil(Math.max(start,state.time), end, action.actor);
@@ -1537,6 +1533,15 @@ export class RotationRunner {
       if (item !== planned[0] && part.delayMs > 0) {
         const previous = end;
         end += part.delayMs;
+        state.time = previous;
+        this.flushCoffins(end, action.actor);
+        if (state.killed) {
+          state.totalDamage += totalDealt;
+          state.actions++;
+          state.prevActor = action.actor;
+          return { ok:true };
+        }
+        end = Math.max(end, state.time);
         if (end > this.maxMs) {
           state.time = this.maxMs;
           state.totalDamage += totalDealt;
@@ -1544,11 +1549,14 @@ export class RotationRunner {
           state.invalidReason = timeLimitReason(this.maxMs);
           return { ok: false, stopped: true };
         }
-        this.recoverUntil(previous, end, action.actor);
+        this.recoverUntil(state.time, end, action.actor);
         advanceBattles(state, end);
         expireEnemies(state, end);
         if (sym?.wind && sym.windEnd <= end) { sym.wind = false; sym.whispers = sym.bloom = 0; }
       }
+      // 预检只授权本次施放可用的费用。按实时库存重新结算已获授权的收支，保留段间到账并逐次判断溢出。
+      item.marksBefore = state.marks;
+      item.marksAfter = item.skipped ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
       if (item.skipped) {
         this.recordSkipped(part, actor, end, item.skipped, item.marksBefore, carry);
         continue;
@@ -1682,10 +1690,12 @@ export class RotationRunner {
           const hitElement = primaryElement(part.component.element);
           const thisHit = hitSeq++;
           const enemies = instances(targets);
-          dispatchBattleEvent(state, action.actor, {
+          const hitEvent = {
             kind: 'hit', action: partKind, skill: hitSkillId, cast: actCast, hit: thisHit, enemies,
             damageType: part.component.type, element: hitElement, inventory: { ...state.marks },
-          });
+          } as const;
+          if (isSummonHit(single)) state.battles.get(action.actor)?.dispatch({ ...hitEvent, actor: 'summon' });
+          else dispatchBattleEvent(state, action.actor, hitEvent);
           if (thornStart && !hitIndex) dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'hit', skill: partSkillId, cast: actCast, enemies });
           if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && thisHit === 1)) {
             state.battles.get(action.actor)?.dispatch({kind:'soulShadow',actor:'summon',skill:hitSkillId,cast:actCast,hit:thisHit,enemies});

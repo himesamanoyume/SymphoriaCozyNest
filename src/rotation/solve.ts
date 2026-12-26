@@ -82,6 +82,12 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const seen = new Set<string>();
     for (const item of beam) {
       if (bestKill !== Infinity && item.runner.timeMs >= bestKill) continue;
+      // 末次召唤可自行完成击杀，不能为推进时钟在输出轴尾部凭空添一次施放。
+      const tail = item.runner.pendingCoffin ? item.runner.clone().finish() : undefined;
+      if (tail?.killed) {
+        found.push({order:item.order, killTimeMs:tail.killTimeMs});
+        bestKill = Math.min(bestKill,tail.killTimeMs);
+      }
       let extended = false;
       for (const action of actions) {
         input.signal?.throwIfAborted();
@@ -96,6 +102,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
           const order = [...item.order, action.id];
           const key = `${item.key}|${action.id}`;
           if (runner.killed) {
+            if (tail?.killed && runner.killTimeMs === tail.killTimeMs && runner.actions === item.runner.actions) continue;
             found.push({ order, killTimeMs: runner.killTimeMs });
             if (runner.killTimeMs < bestKill) bestKill = runner.killTimeMs;
           } else if (!runner.done && !seen.has(key)) {
@@ -114,7 +121,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         }
       }
       if (!extended && item.order.length && !found.length) {
-        unfinished.push({ order: item.order, damage: item.runner.totalDamage, timeMs: item.runner.timeMs });
+        unfinished.push({ order: item.order, damage: tail?.totalDamage ?? item.runner.totalDamage, timeMs: tail?.killTimeMs ?? item.runner.timeMs });
       }
     }
     if (!expanded.length) break;

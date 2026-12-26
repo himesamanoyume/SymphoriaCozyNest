@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { compileSkills } from '../../src/combat/axisCompiler';
 import { buildCastPlans } from '../../src/rotation/casts';
 import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
+import { solveRotation } from '../../src/rotation/solve';
 import { uniqueExtraHits, type HeroSegmentBundle } from '../../src/logic/heroSegments';
 import type { HeroSkillsMap } from '../../src/logic/loadout';
 import type { RotationData } from '../../src/rotation/types';
@@ -18,7 +19,7 @@ const bundle: HeroSegmentBundle = {
   attrs: read('hero-element-attrs'), tree: read('hero-skill-tree'), names: read('hero-element-names'),
 };
 
-it('兰香子木棺每三秒一轮，升级不刷新时钟，分支与原始施放互不修改', () => {
+it('兰香子木棺每三秒一轮，升级不刷新时钟，分支与原始施放互不修改', async () => {
   const hero = heroes['101014'], panel = {1:1000,7:0,8:10000};
   const parsed = compileSkills('101014',hero,{},bundle,2);
   const plans = buildCastPlans(0,parsed,key => ({actor:0,ownerName:hero.name,source:'hero',skillId:key.split(':')[0],skillTitle:hero.name,
@@ -47,6 +48,21 @@ it('兰香子木棺每三秒一轮，升级不刷新时钟，分支与原始施�
   expect(upgraded.rows.some(r => r.componentName.includes('星决召唤'))).toBe(false);
   expect(JSON.stringify(ult)).toBe(before);
   expect(simulateRotation({...input,segments:[echo,{...ult,delayMs:3000}],collectRows:false}).totalDamage).toBe(upgraded.totalDamage);
+  const hit = {...echo.parts![0],id:'hit',skillId:'other',kind:'普攻',produce:{},consume:{},component:{...echo.parts![0].component,
+    key:'other',category:'普攻',name:'普通攻击',summon:false,summonCast:false,coffinCycles:undefined,coffinWave:undefined,hits:1}};
+  const delayed = simulateRotation({...input,segments:[echo,ult,{...hit,parts:[hit,{...hit,delayMs:6500}]}]});
+  const direct = delayed.rows.filter(row=>row.segmentId==='hit');
+  expect(direct.map(row=>row.timeMs)).toEqual([3000,9500]);
+  expect(direct[1].marksBefore?.冰).toBe((direct[0].marks.冰??0)+1);
+  expect(delayed.rows.filter(r=>r.derived==='木棺周期')).toHaveLength(6*14);
+  expect(delayed.rows.every((r,i,rows)=>i===0 || rows[i-1].timeMs<=r.timeMs)).toBe(true);
+  const hp = base.rows.filter(r=>r.timeMs===1000).reduce((n,r)=>n+r.damage,0)+1;
+  const waves = [{...input.waves[0],gapMs:4000,enemies:[{...input.waves[0].enemies[0],hp,maxHp:hp}]}];
+  const gap = simulateRotation({...input,waves:[...waves,input.waves[0]]});
+  expect([...new Set(gap.rows.filter(r=>r.derived==='木棺周期').map(r=>r.timeMs))]).toEqual([4000,10000,13000,16000,19000]);
+  const auto = await solveRotation({...input,auto:true,segments:[],actors:[{...input.actors[0],energyInitial:100}],actions:[{...echo,energyCost:100}],waves});
+  expect(auto.solutions[0]).toMatchObject({killed:true,killTimeMs:4000,order:[echo.id],totalDamage:hp});
+  expect(runner.finish()).toEqual(base);
 });
 
 it('逐角色核对排轴技能目录：每档可编译、键不重复，合击独立，不使用外部命中轨道', () => {
