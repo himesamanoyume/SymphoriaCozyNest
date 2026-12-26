@@ -58,7 +58,7 @@ export function probePets(builds: PetBuildData, pets: PetSkillsMap) {
       prior: priorTechnique(profile.traits, allMarks, ['50036001']), supply: { mark: true, thunder: true, ailment: true } });
     const report = petReports({ petMap: pets, petBuildData: builds, mainIndex: 0, preparation: { petFacts: { [id]: facts } } },
       team, undefined, [{ time: 40, resources: undefined }], target)[0]!;
-    const { speed, movement, energy, energyPercent, efficiency, healthCost, refresh, defense, post } = report.resource;
+    const { speed, afterCast, movement, energy, energyPercent, efficiency, healthCost, refresh, defense, post } = report.resource;
     const recipients = [{ name: '搭档', hp: 10000, partner: true }];
     const buffs = petTeamBuffs(pets[id], { elements, isPartner: true }, { data: builds, profile, build, facts });
     return {
@@ -70,7 +70,7 @@ export function probePets(builds: PetBuildData, pets: PetSkillsMap) {
         const receipt = passiveHeal(f.id, { base: panel.base, total: panel.totals }, factors, recipients, facts, 40);
         return receipt?.count ? receipt.recipients.map(r => receipt.count * r.amount) : [];
       }),
-      resources: { speed, movement, energy, energyPercent, efficiency, healthCost, refresh, defense, post },
+      resources: { speed, afterCast, movement, energy, energyPercent, efficiency, healthCost, refresh, defense, post },
       growth: report.growth, stagger: report.stagger, control: report.control?.applied ? report.control.name : undefined,
       protections: report.resource.effects.flatMap(({ effect }) => [effect.immune, effect.reduceTaken, effect.cleanse, effect.skillDamage].filter(Boolean)),
       afterHit: profile.traits.map(t => petAfterHit(t.id, outcome.parts)).filter(Boolean).map(r => r?.kind === 'drain' ? r.amount : r?.chance),

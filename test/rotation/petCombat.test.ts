@@ -4,6 +4,7 @@ import { defaultPetBuild, type PetBuildData } from '../../src/logic/petBuild';
 import { evaluatePetTechnique, petOutputPanel } from '../../src/logic/petOutput';
 import { petTeamBuffs, petTechniques, type PetSkillsMap } from '../../src/logic/team';
 import { techniqueParts } from '../../src/combat/rules/petHits';
+import { petResourceRules } from '../../src/combat/rules/petConditions';
 import { buildRotationPetBuffs } from '../../src/rotation/buffs';
 import { petCombatTriggers } from '../../src/rotation/petCombat';
 import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
@@ -126,6 +127,25 @@ it('星光每二十秒到账、最多两层，施放清空，分支和原技能�
   expect(branch.finish().rows).toHaveLength(13+19);
   expect(action.parts[0].component.hits).toBe(6);
   expect(runner.finish().rows[12].calculations![0].result.breakdown.defense).toBeCloseTo(1/1.84,9);
+});
+
+it('星云伊欧实际装配星光引力：施放后第15999毫秒仍提高自身回能，16000毫秒恢复原值',()=>{
+  const {input,actor,action,panel}=sample('500220',100,'536001');
+  expect(panel.factors.map(f=>f.id)).toContain('536001');
+  const petResources=petResourceRules(actor.petCombat!.traits,panel.factors);
+  expect(petResources).toMatchObject({afterCast:19,speed:0});
+  const strike:RotationSegment={...action.parts[0],source:'hero',skillId:'10700101',durationMs:0,delayMs:0,
+    component:{...action.component,nativeElementId:107001000,hits:1,category:'普攻'}};
+  const pet={...action,energyCost:100,energyPool:'pet' as const};
+  const runner=createRotationRunner({...input,actors:[{...actor,petResources,petEnergyMax:100,energyInitial:0}]});
+  expect(runner.step(pet).ok).toBe(true);
+  const branch=runner.clone();
+  runner.step({...strike,delayMs:15999});
+  branch.step({...strike,delayMs:16000});
+  const before=runner.finish().rows.find(r=>r.skillId==='10700101')!,after=branch.finish().rows.find(r=>r.skillId==='10700101')!;
+  expect(before.energy[0].pet).toBeCloseTo(2.41*1.19,3);
+  expect(after.energy[0].pet).toBeCloseTo(2.41,3);
+  expect(before.energy[0].hero).toBe(after.energy[0].hero);
 });
 
 it('高热只替换末段；缘聚与同伴撞击只对后续施放授权',()=>{
