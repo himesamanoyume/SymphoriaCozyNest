@@ -1,0 +1,165 @@
+import { readFileSync } from 'node:fs';
+import { levelPressure } from '../../src/data/combatRules';
+import type { HeroSkillSelections, TeamMemberState } from '../../src/combat/contracts';
+import { parseAxisShare } from '../../src/logic/axis';
+import type { HeroSegmentBundle } from '../../src/logic/heroSegments';
+import type { Enemy, HeroSkillsMap, LoadoutData } from '../../src/logic/loadout';
+import { defaultPetBuild, type PetBuildData } from '../../src/logic/petBuild';
+import type { SoulessenceData } from '../../src/logic/soulessence';
+import type { PetSkillsMap } from '../../src/logic/team';
+import { remainingEnemyHp, simulateRotation } from '../../src/rotation/engine';
+import { IDLE_SKILL } from '../../src/rotation/idle';
+import { assembleAxis, editableSkill, indexCastParts, solutionToAxis } from '../../src/rotation/replay';
+import { solveRotation } from '../../src/rotation/solve';
+import { buildActionMeta, buildActorViews, buildSimulationActors, buildTeamPlans, selectAutoActions } from '../../src/rotation/team';
+import type { RotationData, RotationSegment, RotationSimulation, RotationWave } from '../../src/rotation/types';
+import { restoreRotationSolutions } from '../../src/stores/solveResults';
+
+export interface Catalog {
+  loadout: LoadoutData; heroes: HeroSkillsMap; pets: PetSkillsMap; builds: PetBuildData;
+  souls: SoulessenceData; bundle: HeroSegmentBundle; data: RotationData;
+}
+
+export function assembleTeam(c: Catalog, members: TeamMemberState[], levels: HeroSkillSelections = {}) {
+  const {loadout, heroes, pets, builds, souls, bundle, data} = c;
+  const views = buildActorViews(members,loadout,heroes,pets,builds,souls,bundle,levels,data);
+  const meta = buildActionMeta(views,data,heroes,levels);
+  const plans = buildTeamPlans(views,meta,heroes,levels);
+  const actors = buildSimulationActors(views,plans,data,heroes,levels);
+  const actions = selectAutoActions(views,plans);
+  const parsed = [...views.flatMap(v=>v.parsed.map(editableSkill)),IDLE_SKILL];
+  const index = indexCastParts(plans);
+  function replay(segments: RotationSegment[]) {
+    const share = parseAxisShare(JSON.parse(JSON.stringify({version:1,heroId:members[0].heroId,
+      groups:[], segments:solutionToAxis({segments},'probe')})));
+    if (!share) throw Error(`排轴分享格式无效 ${segments.map(s=>s.id)}`);
+    const result = assembleAxis(share.segments,parsed,meta,index);
+    if (result.resolved.unresolvedAxis.length) throw Error(`排轴存在未解析行 ${segments.map(s=>s.id)}`);
+    return result.segments;
+  }
+  return {actors,actions,replay};
+}
+
+const member = (heroId:string,grade=0,pet:string|null=null):TeamMemberState=>({heroId,level:100,grade,pet,equipment:[]});
+// 从节点上方一点开始，固定高血量使目标能承受整套攻击。这里核查触发和结算，不用该样本验证敌人基础属性。
+export function targetWave(hp=1e9,enemyId='400094',point=7000):RotationWave[] {
+  return [{id:'w',name:'首领',gapMs:0,enemies:[{id:'a',enemyId,name:'目标',category:'Boss',elements:['暗'],level:60,
+    hp,maxHp:hp,defense:800,resistance:0,elementResistance:0,toughness:point*100+1,toughnessMax:1e6,
+    canBreak:true,broken:false,brokenUntil:0,enraged:false}]}];
+}
+const summary = (r:RotationSimulation)=>[r.completed,r.killed,r.killTimeMs,r.totalDamage,remainingEnemyHp(r.finalEnemies),r.actions];
+const same = (a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+const cast = (a:RotationSegment)=>[a.actor,a.source,a.kind,a.skillId,a.durationMs,a.cooldownMs,a.hitCooldownMs,a.energyCost,
+  a.parts?.map(p=>[p.component.key,p.consume,p.produce,!!p.keepPetMarks,p.targets])];
+
+/** 分开记录编辑器能恢复的动作、空库存下可独立使用的动作和有实队前置的组合。 */
+export async function probeRotation(c:Catalog) {
+  const {data,heroes,builds}=c;
+  const problems:string[]=[];
+  const waves=targetWave();
+  const heroRuns=[],petRuns=[],search=[],enemies=[],payments=[];
+  function check(key:string, team:ReturnType<typeof assembleTeam>, segments:RotationSegment[], targets=waves,maxMs=600000) {
+    const input={actors:team.actors,waves:targets,data,segments,effects:[],maxMs};
+    const fast=simulateRotation({...input,collectRows:false,strict:true});
+    const restored=team.replay(segments);
+    if(!same(segments.map(cast),restored.map(cast))) problems.push(`${key} 施放分组变化 ${segments.map(a=>a.id)}`);
+    if(!fast.completed) return fast;
+    const detail=simulateRotation({...input,segments:restored,collectRows:true,strict:false,attributes:c.loadout.attributes});
+    if(!same(summary(fast),summary(detail))||!same(fast.finalEnemies,detail.finalEnemies)) problems.push(`${key} 简算/回放差异 ${summary(fast)} / ${summary(detail)}`);
+    if(detail.rows.reduce((n,r)=>n+r.damage,0)!==detail.totalDamage || !Number.isFinite(detail.totalDamage)) problems.push(`${key} 逐击合计错误`);
+    if(detail.rows.some((r,i)=>r.timeMs>maxMs || (i && r.timeMs<detail.rows[i-1].timeMs) ||
+      Object.values(r.energy).some(e=>!(e.hero>=0&&e.hero<=e.heroMax&&e.pet>=0&&e.pet<=e.petMax)) ||
+      r.skillStates?.some(s=>!(s.starRemainingMs>=0&&s.ultRemainingMs>=0&&s.petRemainingMs>=0)) ||
+      Object.values(r.marks).some(n=>!Number.isInteger(n)||n<0||n>5))) problems.push(`${key} 资源或时间越界`);
+    return detail;
+  }
+  for(const [id,hero] of Object.entries(heroes)) for(let grade=0;grade<=6;grade++) for(let level=1;level<=12;level++) {
+    const levels=Object.fromEntries(hero.skills.map(s=>[s.id,Math.min(level,s.levels.length)]));
+    const team=assembleTeam(c,[member(id,grade)],{[id]:levels});
+    const key=`${id}/${grade}/${level}`;
+    const available=[],conditional=[];
+    if(new Set(team.actions.map(a=>a.id)).size!==team.actions.length) problems.push(`${key} 动作编号重复`);
+    for(const a of team.actions) {
+      const r=check(`${key}/${a.id}`,team,[a]);
+      if(r.completed) available.push({id:a.id,skill:a.skillId,damage:r.totalDamage,rows:r.rows.length,time:r.killTimeMs,marks:r.rows.at(-1)?.marks});
+      else conditional.push({id:a.id,reason:r.invalidReason});
+    }
+    if(!available.length) problems.push(`${key} 没有能独立施放的动作`);
+    heroRuns.push({id,grade,level,available,conditional});
+  }
+  for(const [id,link] of Object.entries(data.joint!.pets)) for(const [i,level] of link.levels.entries()) {
+    const owner=member('107001',0,id);
+    owner.petBuild={...defaultPetBuild(builds.pets[id]),level};
+    const team=assembleTeam(c,[owner]);
+    const pet=team.actions.find(a=>a.source==='pet'&&!a.requirePayment)!;
+    const joint=team.actions.find(a=>a.kind==='星结合击')!;
+    const open=team.actions.find(a=>a.kind==='星鸣技'&&!a.requirePayment)!;
+    const key=`${id}/${level}`;
+    const r=check(`${key} 特技`,team,[pet]);
+    const first=r.rows[0],program=data.petTechniques![link.techniqueId][i];
+    const gain=program.gain??{};
+    if(!r.completed||!first||pet.skillId!==link.techniqueId||team.actors[0].petCombat?.level!==i+1||
+      (program.parts.length>0&&!r.rows.some(x=>x.calculations?.length)) ||
+      Object.entries(gain).some(([el,n])=>r.rows.at(-1)?.marks[el]!==n)) problems.push(`${key} 特技/产印 ${r.invalidReason}`);
+    const energy=data.petEnergy![link.techniqueId];
+    if(first?.timeMs!==pet.durationMs || first.energy[0].pet!==energy.max-energy.cost ||
+      first.skillStates?.[0].petRemainingMs!==Math.max(0,(energy.cooldownMs??0)-pet.durationMs)) problems.push(`${key} 施放时间、扣能或冷却错误`);
+    if(program.spend && ['critical','overload'].includes(program.spend.kind)) {
+      const {element,count}=program.spend;
+      const donor=Object.entries(data.joint!.pets).find(([other,s])=>other!==id&&data.petTechniques![s.techniqueId][4]?.gain?.[element]===count)![0];
+      const pair=assembleTeam(c,[member('107001',0,donor),{...owner,heroId:'108002'}]);
+      const give=pair.actions.find(a=>a.actor===0&&a.source==='pet')!;
+      const choices=pair.actions.filter(a=>a.actor===1&&a.source==='pet');
+      if(choices.length!==2) problems.push(`${key} 支付候选数 ${choices.length}`);
+      for(const choice of choices) {
+        const paid=check(`${key} ${choice.id}`,pair,[give,choice]);
+        const hit=paid.rows.find(row=>row.skillId===pet.skillId);
+        if(!paid.completed||!hit||(hit.marksBefore?.[element]??0)-(hit.marks[element]??0)!==(choice.requirePayment?count:0)) problems.push(`${key} 实队产印与实付错误 ${choice.id}`);
+        payments.push({id,tier:i+1,donor,element,paid:!!choice.requirePayment,before:hit?.marksBefore,after:hit?.marks});
+      }
+    }
+    const j=check(`${key} 合击`,team,[open,joint]);
+    const strikes=j.rows.filter(x=>x.derived==='奇波合击');
+    const linked=strikes[0]?.calculations?.[0];
+    const before=j.rows[j.rows.indexOf(strikes[0])-1]?.enemies[0].toughness;
+    const panel=linked?.panel??{};
+    const reduction=(panel['230']??0)*0.1*(1+(panel['222']??0)/10000)*levelPressure(60-level,true);
+    const rounded=reduction%1===0.5?Math.round(reduction/2)*2:Math.round(reduction);
+    const extra=Math.min(Math.round(1e6*0.8*link.percent/10000),Math.max(0,before-rounded));
+    if(!j.completed||strikes.length!==1||strikes[0].skillId!==link.skillId||linked?.result.component.ratio!==data.joint!.skills[link.skillId].ratios[i]
+      || linked.jointBreak!==extra || strikes[0].enemies[0].toughness!==Math.max(0,before-rounded-extra)) problems.push(`${key} 合击 ${linked?.jointBreak}/${extra} ${before}/${reduction}`);
+    petRuns.push({id,level,tier:i+1,skill:pet.skillId,damage:r.totalDamage,rows:r.rows.length,first:first?.timeMs,
+      energy:first?.energy[0],cooldown:first?.skillStates?.[0].petRemainingMs,marks:r.rows.at(-1)?.marks,
+      joint:link.skillId,jointDamage:strikes[0]?.damage,extra:linked?.jointBreak});
+  }
+  const real=assembleTeam(c,[member('107001',6,'500001'),member('108002',6,'500602'),member('101014',6,'500249')]);
+  const open=real.actions.find(a=>a.actor===0&&a.kind==='星鸣技'&&!a.requirePayment)!;
+  for(const enemy of JSON.parse(readFileSync('public/data/enemies.json','utf8')) as Enemy[]) {
+    if(enemy.levels.length!==110||enemy.levels.some(([lv,def,hp],i)=>lv!==i+1||!(def>0&&hp>0))) problems.push(`${enemy.id} 等级曲线不完整`);
+    const phase=data.enemyPhases?.[enemy.id];
+    const points=phase?.joint?.points??[];
+    for(const point of points) {
+      const r=check(`${enemy.id} 节点`,real,[open],targetWave(1e9,enemy.id,point));
+      if(!r.rows.some(row=>row.enemies[0]?.jointRemainingMs===data.joint?.timerMs)) problems.push(`${enemy.id} 未打开合击节点`);
+    }
+    enemies.push({id:enemy.id,levels:enemy.levels.length,points,stages:phase?.rageStages});
+  }
+  for(const [hp,maxMs] of [[1,600000],[25000,30000],[1e9,9000]]) {
+    const targets=targetWave(hp);
+    const result=await solveRotation({auto:true,actions:real.actions,actors:real.actors,segments:[],waves:targets,data,effects:[],beamWidth:4,maxMs});
+    const saved={key:'probe',appliedRank:1,skillSelections:{},effects:[],waves:targets,
+      solutions:result.solutions.map(({segments,...solution})=>({...solution,order:segments.map(s=>s.id)}))};
+    const restored=restoreRotationSolutions(JSON.parse(JSON.stringify(saved)),real.actions);
+    if(!restored.length||restored.length!==result.solutions.length||restored[0].killed!==(hp!==1e9)) problems.push(`搜索状态错误 ${hp} ${result.reason}`);
+    for(const s of restored) {
+      const r=check(`候选 ${hp}/${s.rank}`,real,s.segments,targets,maxMs);
+      if(!same(summary(r).slice(0,5),[true,s.killed,s.killTimeMs,s.totalDamage,s.remainingHp])) problems.push(`回填失配 ${hp}/${s.rank}`);
+    }
+    if(saved.solutions.length) {
+      saved.solutions[0].order=['不存在的动作'];
+      if(restoreRotationSolutions(saved,real.actions).length) problems.push('错误恢复过期候选');
+    }
+    search.push({hp,maxMs,evaluated:result.evaluated,solutions:result.solutions.map(s=>[s.order,s.totalDamage,s.killTimeMs,s.remainingHp])});
+  }
+  return {heroRuns,petRuns,payments,enemies,search,problems};
+}

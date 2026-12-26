@@ -143,7 +143,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 28,
+    engine: 29,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -159,6 +159,7 @@ function rotationSolveKeyFor(
     petResources: actors.map(actor => actor.petResources ?? null),
     petCombat: actors.map(({petCombat:p})=>p && [p.skill,p.level,p.base,p.factors.map(f=>f.id),p.traits.map(t=>t.id),p.opening]),
     jointPets: actors.map(actor => actor.jointPet ?? null),
+    jointBonuses: actors.map(actor => actor.petCombat?.jointOpening ?? null),
     carries: actors.map(actor => actor.carries?.map(item => [
       item.phase, item.segment.skillId, item.segment.componentKey, item.segment.component.ratio,
       item.segment.component.hits, item.segment.component.element, item.segment.cooldownMs,
@@ -1232,6 +1233,8 @@ export default function Rotation() {
             {team.some(m=>m.pet==='500124'||m.pet==='500125') && ' 飞绒风场按始终在范围内估算。生成后每 2 秒叠一层，最多 3 层，第 8 秒刷新至第 12 秒。'}
             {team.some(m=>['500001','500092','500085','500249','500602','500819','500820'].includes(m.pet??'')) && ' 奇波定时攻击从施放结束起算，按原目标持续处于范围内估算。球形闪电在 10 秒内均匀命中，雾气首击施加一次中毒，超过 3 秒的追加伤害在第 3.5 秒结算。'}
             {team.some(m=>m.pet==='500083') && ' 滚地犰的合击说明写作火属性，此处按攻击配置的地属性计算。'}
+            {actorViews.some(v=>v.build.petCombat?.traits.some(t=>['5101401','5101514'].includes(t.id))) && ' 奇波入场和离场按搭档切换时点估算，光合叶片离场清空，机灵可爱重新入场计时。'}
+            {actorViews.some(v=>v.build.petCombat?.factors.some(f=>f.id==='533824')) && ' 特技触发的十秒概率增益按独立施放、期间至少一次触发估算，合击沿用有效增益。'}
             {team.some(m=>m.pet==='500467'||m.pet==='500468') && ' 铁蹄按本奇波过去 5 秒内至少一次直接暴击的概率估算后续削韧，同一击命中多个目标只计一次。'}
             {team.some(m=>['500609','500610','500611'].includes(m.pet??'')) && ' 缘按每只灵狐分别计层，同组取火伤增幅最高的来源。按特技起手前已有九层缘才追加火焰估算。'}
             {' 火印记灼烧与奇波持续伤害按施加时的面板和目标状态估算，按时逐跳扣血，目标阵亡后不转移。奇波同类持续伤害满层后按新层替换最早层估算。'}

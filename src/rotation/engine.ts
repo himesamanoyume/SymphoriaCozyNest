@@ -32,7 +32,7 @@ import { abyssCritical, abyssSetup } from './abyss';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
 import { petAilmentIds } from '../combat/rules/petSecondary';
-import { hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
+import { hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
 import { periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
@@ -1037,6 +1037,12 @@ export class RotationRunner {
   private enterField(actor:number) {
     const state=this.state;
     state.prevActor=actor;
+    // 奇波出入场没有单独的行为轨道，按搭档交接时点重新起算在场时间。
+    if (this.actorMap.get(actor)?.petCombat) {
+      const history:PetHistory=state.pets.get(actor)??{casts:0,last:0,contacts:0};
+      history.entered=state.time;
+      state.pets.set(actor,history);
+    }
     state.battles.get(actor)?.dispatch({kind:'fieldEnter',actor:'main'});
     runTriggersForActor(state,this.actorMap,actor,state.time,{on:'enter'});
   }
@@ -1511,7 +1517,7 @@ export class RotationRunner {
       const summon = parts.filter(p=>isSummonHit(p.component));
       if (summon.length) parts=[...parts.filter(p=>!isSummonHit(p.component)),...summon];
     }
-    const roll = pet && techniqueRoll(pet,history,start,state.marks);
+    const castMarks=state.marks;
     const paidMarks = new Set<string>();
     const paidElements = new Set<string>();
     const petExtras: RotationSegment[] = [];
@@ -1939,11 +1945,17 @@ export class RotationRunner {
     if (!tick && action.source === 'pet') {
       if (petCrit) applyTimedBuff(state, { id:`petCrit:${actor.index}`, owner:actor.index, scope:'pet',
         name:'木印记 · 暴击伤害提高', attributes:{8:petCrit}, durationMs:16000 }, end);
-      if (pet) state.pets.set(actor.index,history);
+      if (pet) {
+        for (const buff of techniqueWindows(actor.index,pet,action.panel)) applyTimedBuff(state,buff,end);
+        if (pet.factors.some(f=>f.id==='533824')) history.luckyUntil=[...(history.luckyUntil??[]).filter(t=>t>end),end+10000];
+        state.pets.set(actor.index,history);
+      }
       dispatchBattleEvent(state, action.actor, { kind: 'petCast', skill: action.skillId, cast: actCast });
       runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'petCast', action: '奇波特技', skillId: action.skillId }, castTargets);
     }
 
+    const roll = pet && techniqueRoll(pet,history,start,castMarks,false,end);
+    const jointRoll = jointPet && actor.petCombat && techniqueRoll(actor.petCombat,history,start,castMarks,true,end);
     let sym: SymphoriaState | undefined;
     if (isSymphoriaHero(actor.heroId)) {
       sym = state.symphoria.get(action.actor);
@@ -2005,8 +2017,8 @@ export class RotationRunner {
         if (cycle) {
           state.cycles.set(cycle.key,cycle);
           // 只延后命中。手填收支留在施放时，后续每轮不重新扣能、付印或派发施放事件。
-          if (!Object.keys(part.consume).length && !Object.keys(part.produce).length) return;
-          part={...part,component:{...part.component,castOnly:true,hits:0,ratio:0}};
+          if (partIndex && !Object.keys(part.consume).length && !Object.keys(part.produce).length) return;
+          part={...part,component:{...part.component,name:`${part.component.name}（施放）`,castOnly:true,hits:0,ratio:0}};
         }
       }
       const contacts = contactEvents(partSkillId, part.component, partKind);
@@ -2082,7 +2094,7 @@ export class RotationRunner {
           const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source,harmony);
           comboTargets?.set(enemy,current);
           const mods = mergeTeamMods(current.mods, custom);
-          const strike = roll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts);
+          const strike = (petStrike?jointRoll:roll)?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts);
           // 同一击共享暴击概率和装备叠层，但按每个敌人自己的破架势条件重算面板。
           let panel = strike?.panel ?? current.panel;
           const outcomes = strike?.outcomes ?? branches?.map((branch,index)=>{
@@ -2102,7 +2114,7 @@ export class RotationRunner {
             let explained = current;
             if (strike && detail && strike.outcomes.length===1) {
               const attributes = Object.fromEntries(Object.entries(panel).map(([id,value])=>[id,value-(current.panel[id]??0)]).filter(([,n])=>n));
-              const name = strike.outcomes[0].labels.join('、') || '奇波特技与因子';
+              const name = strike.outcomes[0].labels.join('、') || (petStrike?'奇波合击与因子':'奇波特技与因子');
               const sources=[...detail.sources];
               for (const kind of ['allElement','overloadDamage'] as const) {
                 const value=(strike.mods[kind]??0)-(mods[kind]??0);
@@ -2183,7 +2195,7 @@ export class RotationRunner {
           }
           const hitElement = primaryElement(part.component.element);
           const thisHit = hitSeq++;
-          if (pet && !single.secondary) { history.contacts++; petContacts++; }
+          if ((pet || petStrike) && !single.secondary) { history.contacts++; petContacts++; }
           if (hoofChance>0) {
             recordHoof(history,end,hoofChance);
             state.pets.set(actor.index,history);
@@ -2225,7 +2237,7 @@ export class RotationRunner {
           }
           runTriggersForActor(state, this.actorMap, action.actor, end, {
             on: 'hit', source:part.source,action: partKind, skillId: hitSkillId, element: hitElement, damageType: part.component.type, petStage:part.component.petStage,
-            directOnly: !blooming && !single.secondary && !isSummonHit(single) && (part.source!=='pet' || !joint),
+            directOnly: !blooming && !single.secondary && !isSummonHit(single),
             lastDirect:item===lastDirect && hitIndex+1===hitCount,firstGroupEnd:partIndex===0 && hitIndex+1===hitCount,
             stageEnd: part.component.petStage !== undefined && hitIndex+1 === hitCount && planned[partIndex+1]?.part.component.petStage !== part.component.petStage,
           }, targets);

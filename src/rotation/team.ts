@@ -168,7 +168,8 @@ export function buildActorViews(
       skills: buildActorSkillMeta(member, skillsMap, petSpecial?.id),
       jointPet: pet.jointPet,
       petResources: pet.resources,
-      petCombat: pet.combat && {...pet.combat,opening:openingBonuses(members,index,petBuildData,soulData)},
+      petCombat: pet.combat && {...pet.combat,opening:openingBonuses(members,index,petBuildData,soulData,'rotation'),
+        jointOpening:openingBonuses(members,index,petBuildData,soulData,'joint')},
       // 深渊默认三名角色与三只奇波开场能量全满。
       energyMax: 100, energyInitial: 100,
       ...(petEnergy ? { petEnergyMax: petEnergy.max, petEnergyInitial: petEnergy.max } : {}),

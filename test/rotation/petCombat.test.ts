@@ -247,7 +247,7 @@ it('七个定时特技逐档按时命中，只有本体花费能量和触发共�
 it('风刃、种子只命中原实例，切人、分叉、击杀时间和搜索结果一致',async()=>{
   for (const id of ['500001','500819']) {
     const {input,action,actor}=sample(id);
-    const first=simulateRotation(input).rows[0];
+    const first=simulateRotation(input).rows.find(r=>r.derived==='奇波周期')!;
     const wave={...input.waves[0],enemies:[{...foe,hp:1,maxHp:1}]};
     const runner=createRotationRunner({...input,waves:[{...wave,enemies:[...wave.enemies,foe]}]});
     runner.step(action);
@@ -255,7 +255,8 @@ it('风刃、种子只命中原实例，切人、分叉、击杀时间和搜索�
     const fork=runner.clone();
     const result=runner.finish();
     expect(result.totalDamage).toBe(1);
-    expect(result.rows[0].timeMs).toBe(first.timeMs);
+    expect(result.rows[0]).toMatchObject({timeMs:1000,damage:0,calculations:[]});
+    expect(result.rows[1].timeMs).toBe(first.timeMs);
     expect(fork.finish()).toEqual(result);
     const other={...action.parts[0],skillId:'probe',source:'hero' as const,actor:1,component:{...action.component,castOnly:true,hits:0}};
     const swap=createRotationRunner({...input,actors:[actor,{...actor,index:1,buffs:undefined}]});
@@ -265,6 +266,8 @@ it('风刃、种子只命中原实例，切人、分叉、击杀时间和搜索�
     expect(swap.currentActor).toBe(1);
     const limit=simulateRotation({...input,maxMs:first.timeMs-1});
     expect(limit.totalDamage).toBe(0);
+    expect(limit.rows).toHaveLength(1);
+    expect(limit.rows[0].componentName).toContain('施放');
     const solved=await solveRotation({...input,auto:true,waves:[wave],actions:[{...action,cooldownMs:24000}]});
     expect(solved.solutions[0]).toMatchObject({order:[action.id],killTimeMs:first.timeMs,totalDamage:1});
   }

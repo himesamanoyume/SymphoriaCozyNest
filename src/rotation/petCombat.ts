@@ -13,7 +13,7 @@ import { petCondition } from '../combat/rules/petConditions';
 import { afterHitTraits } from '../combat/formulas/petAfterHit';
 import { petStates } from '../combat/rules/petStates';
 import { directPetExpectation, secondaryParts, type PetPart } from '../combat/rules/petSecondary';
-import type { RotationBuffTrigger, RotationSegment, RotationTriggeredBuff } from './types';
+import type { RotationBuffDef, RotationBuffTrigger, RotationSegment, RotationTriggeredBuff } from './types';
 
 export interface PetCombat {
   skill: string;
@@ -23,10 +23,13 @@ export interface PetCombat {
   traits: PetProfile['traits'];
   factors: FactorDef[];
   opening: PetOpening;
+  jointOpening?: PetOpening;
 }
 
 export interface PetHistory {
   casts: number; last: number; contacts: number;
+  entered?: number;
+  luckyUntil?: readonly number[];
   hoof?: readonly {until:number;miss:number}[];
 }
 
@@ -79,10 +82,18 @@ export function prepareTechnique(config: PetCombat, history: PetHistory, start: 
   });
 }
 
+// 正文写「自身造成伤害」的直接命中也包括合击。特技专属效果仍按特技编号过滤。
+export function petDamageTrigger(id:string,skillId:string):RotationBuffTrigger {
+  return ['5101607','5101609','5101643','531019','533817'].includes(id)
+    ? {on:'hit',source:'pet',directOnly:true,damageType:'normal'}
+    : {on:'hit',skillId,directOnly:true,damageType:'normal'};
+}
+
 /** 同组跨施放计层、到期及获得印记，交给排轴已有的限时状态表。 */
 export function petCombatTriggers(owner:number, skillId:string, traits:PetProfile['traits'], factors:FactorDef[]) {
   const triggers:RotationTriggeredBuff[]=[];
   const hit:RotationBuffTrigger={on:'hit',skillId,directOnly:true,damageType:'normal'};
+  const direct:RotationBuffTrigger={on:'hit',source:'pet',directOnly:true,damageType:'normal'};
   const cast:RotationBuffTrigger={on:'petCast',skillId};
   const gain:RotationBuffTrigger={on:'gain',partyEvent:true};
   const add=(id:string,name:string,trigger:RotationBuffTrigger,attributes:Record<string,number>,seconds:number,maxStacks=1)=>{
@@ -99,18 +110,22 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
       if (!effect) continue;
       const attributes=resolvedAttributes(effect,{targetKind:'pet',targetElements:[],isSelf:true,sourceBase:{},sourceTotal:{}});
       const rule=effect.effects.find(e=>e.target.scope==='self');
-      if (rule?.duration && Object.keys(attributes).length) add(id,name,hit,attributes,rule.duration,rule.maxStacks);
+      if (rule?.duration && Object.keys(attributes).length) add(id,name,petDamageTrigger(id,skillId),attributes,rule.duration,rule.maxStacks);
     }
     if (id==='5101601') add(id,name,{on:'petEnd',skillId},{1001:170},30,6);
     if (id==='5101620') add(id,name,{...gain,element:'雷'},{7:240},20,3);
     if (id==='5101512') add(id,name,{...gain,element:'水'},{1001:100,222:300},16,5);
     if (id==='5101639') add(id,name,{...gain,element:'冰'},{1001:100},40,6);
-    if (id==='536027') add(id,name,hit,{222:300},10,5);
+    if (id==='536027') add(id,name,direct,{222:300},10,5);
+    if (id==='5101617') add(id,name,cast,{29:1800},16);
+    if (id==='5101405') add(id,name,cast,{7:400},5);
+    if (id==='533813') add(id,name,cast,{2229:59},10);
     if ('title' in source) continue;
     const factor=techniqueFactor([source],{mark:true,thunder:true,ailment:false});
     if (!factor) continue;
-    if (factor.limit===20) add(id,name,hit,{1001:factor.attack(1)!},16,20);
-    if (factor.limit===10) add(id,name,{...hit,hitsEvery:10},{1001:factor.attack(10)!},8);
+    if (factor.limit===20) add(id,name,direct,{1001:factor.attack(1)!},16,20);
+    if (factor.limit===10) add(id,name,{...direct,hitsEvery:10},{1001:factor.attack(10)!},8);
+    if (factor.opening && /^53205[012]$/.test(id)) add(id,name,cast,factor.opening,8);
     if (factor.opening && id==='536005') add(id,name,cast,factor.opening,30,5);
     if (factor.opening && id==='536016') add(id,name,{...gain,element:'雷'},factor.opening,16);
     if (factor.opening && /^53205[345]$/.test(id)) add(id,name,gain,factor.opening,15);
@@ -127,25 +142,46 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
   return triggers;
 }
 
+/** 特技起手获得的限时自身属性可以覆盖后续合击，不能每击重新叠一份。 */
+export function techniqueWindows(owner:number,config:PetCombat,panel:Record<string,number>):RotationBuffDef[] {
+  const source=petEffectAt(config.skill,config.level);
+  if (!source || petContactRules.has(source.id)) return [];
+  return source.effects.flatMap(effect=>{
+    if (effect.target.scope!=='self'||effect.kind!=='attribute'||!effect.duration) return [];
+    const attributes=resolvedAttributes({...source,effects:[effect]},{targetKind:'pet',isSelf:true,
+      targetElements:config.elements,sourceBase:config.base,sourceTotal:panel});
+    return [{id:`petCast:${owner}:${source.id}:${effect.attribute}`,owner,scope:'pet',name:source.label,
+      attributes,durationMs:effect.duration*1000,stackMode:'refresh'}];
+  });
+}
+
 /** 对每个目标保留本次特技的直接命中，概率分支沿用毕业搭配的逐分支面板与抽取上限。 */
-export function techniqueRoll(config:PetCombat, history:PetHistory, start:number, marks:Record<string,number>) {
-  const {skill,level,traits,base,factors,opening}=config;
+export function techniqueRoll(config:PetCombat, history:PetHistory, start:number, marks:Record<string,number>, joint=false, impact=start) {
+  const {skill,level,traits,base,factors}=config;
+  const opening=joint ? config.jointOpening??config.opening : config.opening;
   const facts={elapsed:start/1000,priorTechniques:history.casts};
-  const sources=[...traits,...factors].filter(s=>s.id!=='5101601');
+  const sources=[...traits,...factors].filter(({id})=>!['5101601','5101617','5101405','533813','5101401','5101514'].includes(id)
+    && !(joint && ['520169','5101642','533812','533814'].includes(id)));
   const labels=new Map(sources.map(s=>[s.id,'title' in s?s.title:s.name]));
   const direct=new Map<string,PetPart[]>();
   const program=petPrograms[skill]?.[level-1];
-  const source=petEffectAt(skill,level);
+  const source=joint ? undefined : petEffectAt(skill,level);
+  const fieldSeconds=Math.max(0,start-(history.entered??0))/1000;
+  const field=traits.find(t=>t.id==='5101401'||t.id==='5101514');
+  const attempts=history.luckyUntil?.filter(t=>t>impact).length??0;
+  const applicable=factors.filter(f=>f.id!=='536005'&&!/^53205[012]$/.test(f.id)&&!(joint&&/^5320(3[89]|40|4[789])$/.test(f.id)));
   const calculate=(panel:Record<string,number>,target:TargetProfile,mods:TeamMods,ailments:string[])=>{
     const total={...panel};
-    const factor=techniqueFactor(factors.filter(f=>f.id!=='536005'),{mark:false,thunder:false,ailment:!!ailments.length},facts);
+    const factor=techniqueFactor(applicable,{mark:false,thunder:false,ailment:!!ailments.length},facts);
+    if(field?.id==='5101401') addPetAttributes(total,base,petCondition(field.id,{elapsed:fieldSeconds})?.attributes??{});
+    if(field?.id==='5101514' && fieldSeconds<16) addPetAttributes(total,base,{1001:1400,222:1400});
     if (factor?.opening) addPetAttributes(total,base,factor.opening);
     const prior=priorTechnique(traits.filter(t=>['5101616','5101209','5101615'].includes(t.id)),marks,ailments);
     if (prior) addPetAttributes(total,base,prior.attributes);
-    if (source && !petContactRules.has(skill)) addPetAttributes(total,base,resolvedAttributes(source,{
+    if (source && !petContactRules.has(skill)) addPetAttributes(total,base,resolvedAttributes({...source,effects:source.effects.filter(e=>!e.duration)},{
       targetKind:'pet',isSelf:true,targetElements:config.elements,sourceBase:base,sourceTotal:panel,
     }));
-    const {branches,allElement}=openingBranches(total,base,sources,{...opening,facts},target);
+    const {branches,allElement}=openingBranches(total,base,sources,{...opening,facts},target,{'533824':1-0.7**attempts});
     return {branches,mods:mergeTeamMods(mods,{allElement,overloadDamage:factor?.overload(target)})};
   };
   function strike(key:string,part:DamageComponent,panel:Record<string,number>,target:TargetProfile,mods:TeamMods,heroLevel:number,ailments:string[],contacts:number) {

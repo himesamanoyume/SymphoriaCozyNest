@@ -5,7 +5,7 @@ import { conditionScope } from '../logic/conditions';
 import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
 import { fateTraits, isWindField, windFieldWindows, petDuration, petEffectAt } from '../logic/petEffects';
 import { petContactRules } from '../combat/rules/petHits';
-import { petCombatTriggers } from './petCombat';
+import { petCombatTriggers, petDamageTrigger } from './petCombat';
 import { hasTargetSet, targetSet } from '../combat/rules/equipment';
 import type { HeroData, HeroSkillsMap, LoadoutData } from '../logic/loadout';
 import { PROFESSION_NAMES, selectedSkillLevel } from '../logic/loadout';
@@ -246,7 +246,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
   const onContact = petContactRules.has(buff.id);
   const onCast = /施放奇波特技(?:时|后)/.test(buff.text) || buff.id==='533820' || fateTraits.includes(buff.id);
   const trigger: RotationBuffTrigger | undefined = buff.id === '5101307' ? { on: 'gain', element: '木', partyEvent: true }
-    : onContact && petSkillId ? { on:'hit', skillId:petSkillId, damageType:'normal' }
+    : onContact && petSkillId ? petDamageTrigger(buff.id,petSkillId)
     : !technique && onCast && petSkillId ? { on:'petCast',skillId:petSkillId }
     : technique && petSkillId ? { on: castOnly ? 'petCast' : 'hit', skillId: petSkillId } : undefined;
   const push = (suffix: string, scope: RotationBuffDef['scope'], def: Omit<RotationBuffDef, 'id' | 'owner' | 'name' | 'scope'> & { durationMs?: number }) => {
@@ -431,6 +431,11 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
   }
   const soul = member.soul && input.soulData?.items[member.soul.id];
   const id = soul && soulProfessionMatches(soul, PROFESSION_NAMES[hero.profession]) ? soul.skill?.id : undefined;
+  if (id==='1900760' && member.soul && soul) {
+    const buff:RotationBuffDef={id:`petSoul:${owner}:${id}`,owner,scope:'pet',name:soul.name,
+      attributes:{52:valuesFor(id,member.soul.star)[0]},durationMs:8000,stackMode:'refresh'};
+    triggers.push({trigger:{on:'cast',action:'星鸣技'},buff},{trigger:{on:'petCast'},buff});
+  }
   const energySoul: RotationBuffSetup['energySoul'] = member.soul && (id === '1901020' || id === '1901150')
     ? { id, amount: valuesFor(id, member.soul.star)[0] } : undefined;
   const signature = JSON.stringify([

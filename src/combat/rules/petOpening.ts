@@ -58,7 +58,8 @@ const ownTraits: Record<string, Record<string, number>> = {
   '5101514': { '1001': 1400, '222': 1400 }, '5101102': { '1003': 1800 }, '5101107': { '1003': 2800 },
   '5101318': { '8': -1000, '1229': 1300 }, '5101302': { '105': 1200 },
 };
-export function openingBonuses(team: readonly TeamMemberState[], mainIndex: number, data?: PetBuildData, souls?: SoulessenceData): PetOpening {
+export function openingBonuses(team: readonly TeamMemberState[], mainIndex: number, data?: PetBuildData, souls?: SoulessenceData,
+  mode: 'technique'|'rotation'|'joint' = 'technique'): PetOpening {
   const main = team[mainIndex];
   const attributes: Record<string, number> = {};
   let allElement = 0;
@@ -72,11 +73,12 @@ export function openingBonuses(team: readonly TeamMemberState[], mainIndex: numb
     if (!shiny || !partyFactors[shiny] || seen.has(shiny)
       || !selectedFactors(data, data.pets[member.pet], member.petBuild!).some(f => f.id === shiny)) continue;
     seen.add(shiny);
-    if (partyFactors[shiny]) add(partyFactors[shiny]);
+    if (mode!=='joint' || shiny!=='533805') add(partyFactors[shiny]);
     if (shiny === '533807') allElement += 12;
   }
   const skill = main.soul && souls?.items[main.soul.id]?.skill;
-  if (main.soul && skill && (skill.id === '1900770' || skill.id === '1900760')) {
+  // 排轴的星之种按施放事件计时；毕业搭配只求本次特技，已满足施放条件。
+  if (main.soul && skill && (skill.id === '1900770' || mode==='technique' && skill.id === '1900760')) {
     add({ [skill.id === '1900770' ? '21' : '52']: valuesFor(skill.id, main.soul.star)[0] });
   }
   return { attributes, allElement };
@@ -85,6 +87,11 @@ export function openingBonuses(team: readonly TeamMemberState[], mainIndex: numb
 type Panel = Record<string, number>;
 export function addPetAttributes(panel: Panel, base: Panel, attributes: Panel) {
   for (const [id, value] of Object.entries(attributes)) {
+    if (['2001','2003','2005','2229'].includes(id)) {
+      const axis=String(Number(id)-2000);
+      panel[axis]=(panel[axis]??0)+value;
+      continue;
+    }
     const axis = ['1001', '1003', '1005', '1229'].includes(id) ? String(Number(id) - 1000) : id;
     panel[axis] = (panel[axis] ?? 0) + (axis === id ? value : (base[axis] ?? 0) * value / 10000);
   }
@@ -128,7 +135,8 @@ export function traitPanel(id: string, elapsed: number, prior: number) {
   return ownTraits[id];
 }
 
-export function openingBranches(panel: Panel, base: Panel, sources: readonly { id: string }[], opening: PetOpening, target: TargetProfile) {
+export function openingBranches(panel: Panel, base: Panel, sources: readonly { id: string }[], opening: PetOpening, target: TargetProfile,
+  chances?: Readonly<Record<string,number>>) {
   const applied: string[] = [];
   let allElement = opening.allElement;
   addPetAttributes(panel, base, opening.attributes);
@@ -149,11 +157,13 @@ export function openingBranches(panel: Panel, base: Panel, sources: readonly { i
   for (const { id } of sources) {
     const rule = random[id];
     if (!rule) continue;
+    const chance=chances?.[id]??rule.chance;
+    if (!chance) continue;
     branches = branches.flatMap(b => {
       const buffed = { ...b.panel };
       addPetAttributes(buffed, base, rule.attributes);
-      return [{ ...b, probability: b.probability * (1 - rule.chance) },
-        { panel: buffed, probability: b.probability * rule.chance, applied: [...b.applied, id] }];
+      return [{ ...b, probability: b.probability * (1 - chance) },
+        { panel: buffed, probability: b.probability * chance, applied: [...b.applied, id] }];
     });
   }
   return { allElement, branches };
