@@ -225,12 +225,58 @@ it('逐击增幅、概率附伤及收割遵守受益者、上限与命中条件'
   expect(execute.calculations![0].result.component.ratio).toBeCloseTo(366.5-244.3,8);
 });
 
+it('七个定时特技逐档按时命中，只有本体花费能量和触发共鸣，雾气与球形闪电分开计时',()=>{
+  const times=(count:number,step:number,hits=1)=>Array.from({length:count},(_,i)=>Array(hits).fill(1000+(i+1)*step)).flat();
+  for (const [id,expected] of [
+    ['500001',times(6,500,3)],['500092',times(6,500)],['500085',times(10,1000)],['500249',times(8,1250,5)],
+    ['500819',times(4,5000)],['500820',times(5,4000)],['500602',[...times(10,500),4500].sort((a,b)=>a-b)],
+  ] as const) for (const level of [1,21,41,61,81]) {
+    const {input,actor,action}=sample(id,level);
+    const monster={...foe,canBreak:true,toughness:1e6,toughnessMax:1e6};
+    const result=simulateRotation({...input,actors:[{...actor,energyInitial:0,petEnergyMax:100}],waves:[{...input.waves[0],enemies:[monster]}],
+      segments:[{...action,energyCost:100,cooldownMs:18000}],effects:[{id:'a',scope:'team',kind:'abyss',presetId:'1010007',name:'共鸣',stacks:1,value:0,durationMs:0}]});
+    const ticks=result.rows.filter(r=>r.derived==='奇波周期');
+    expect(ticks.map(r=>r.timeMs),id).toEqual(expected);
+    expect(ticks.every(r=>r.energy[0].hero===5 && r.energy[0].pet===0 && !r.durationMs && !r.skipped)).toBe(true);
+    expect(result.actions).toBe(1);
+    if (id==='500001' && level===81) expect(ticks.at(-1)!.enemies[0].toughness).toBeLessThan(ticks[0].enemies[0].toughness);
+    if (id==='500602') expect(result.rows.filter(r=>r.componentName==='中毒')).toHaveLength(30);
+  }
+});
+
+it('风刃、种子只命中原实例，切人、分叉、击杀时间和搜索结果一致',async()=>{
+  for (const id of ['500001','500819']) {
+    const {input,action,actor}=sample(id);
+    const first=simulateRotation(input).rows[0];
+    const wave={...input.waves[0],enemies:[{...foe,hp:1,maxHp:1}]};
+    const runner=createRotationRunner({...input,waves:[{...wave,enemies:[...wave.enemies,foe]}]});
+    runner.step(action);
+    expect(runner.totalDamage).toBe(0);
+    const fork=runner.clone();
+    const result=runner.finish();
+    expect(result.totalDamage).toBe(1);
+    expect(result.rows[0].timeMs).toBe(first.timeMs);
+    expect(fork.finish()).toEqual(result);
+    const other={...action.parts[0],skillId:'probe',source:'hero' as const,actor:1,component:{...action.component,castOnly:true,hits:0}};
+    const swap=createRotationRunner({...input,actors:[actor,{...actor,index:1,buffs:undefined}]});
+    swap.step(action);
+    swap.step(other);
+    expect(swap.finish().totalDamage).toBe(simulateRotation(input).totalDamage);
+    expect(swap.currentActor).toBe(1);
+    const limit=simulateRotation({...input,maxMs:first.timeMs-1});
+    expect(limit.totalDamage).toBe(0);
+    const solved=await solveRotation({...input,auto:true,waves:[wave],actions:[{...action,cooldownMs:24000}]});
+    expect(solved.solutions[0]).toMatchObject({order:[action.id],killTimeMs:first.timeMs,totalDamage:1});
+  }
+});
+
 it('裂伤、中毒、燃烧、诅咒和结束段在各自时刻扣血，持续伤害不转移到下一波',()=>{
   for (const [id,name,interval,ticks] of [['500575','裂伤',1000,30],['500602','中毒',1000,30],['500611','燃烧',1000,16],['500095','诅咒',2000,5]] as const) {
     const {input,action}=sample(id);
     const result=simulateRotation(input);
     const dots=result.rows.filter(row=>row.componentName===name);
-    expect(dots.map(r=>r.timeMs)).toEqual(Array.from({length:ticks},(_,i)=>1000+(i+1)*interval));
+    const applied=id==='500602'?1500:1000;
+    expect(dots.map(r=>r.timeMs)).toEqual(Array.from({length:ticks},(_,i)=>applied+(i+1)*interval));
     expect(result.actions).toBe(1);
     expect(result.rows.every((r,i)=>i===0||r.timeMs>=result.rows[i-1].timeMs)).toBe(true);
     if(name==='诅咒') expect(result.rows.at(-1)).toMatchObject({componentName:'诅咒 · 结束',timeMs:11000});

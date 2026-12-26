@@ -383,7 +383,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 26,
+    engine: 27,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -1585,6 +1585,8 @@ export default function Rotation() {
             {team.some(m=>m.heroId==='108003') && ' 米蒂闪电球按 2 秒内均匀放电估算，弱球 6 次，强球和反击球各 12 次。蓄电满蓄力按三箭全中、三球同时放电估算，额外两箭未确认的直伤不计。'}
             {team.some(m=>m.heroId==='108002') && ' 勇气之灵从星决结束起持续 40 秒，降临命中后获得一枚冰印记。按完整动作时长和冷却轮流使用啃咬、撕裂、冰锥，换人后继续攻击，重新召唤替换旧召唤物。选招和命中时点为估算。'}
             {team.some(m=>m.pet==='500124'||m.pet==='500125') && ' 飞绒风场按始终在范围内估算。生成后每 2 秒叠一层，最多 3 层，第 8 秒刷新至第 12 秒。'}
+            {team.some(m=>['500001','500092','500085','500249','500602','500819','500820'].includes(m.pet??'')) && ' 奇波定时攻击从施放结束起算，按原目标持续处于范围内估算。球形闪电在 10 秒内均匀命中，雾气首击施加一次中毒，超过 3 秒的追加伤害在第 3.5 秒结算。'}
+            {team.some(m=>m.pet==='500083') && ' 滚地犰的合击说明写作火属性，此处按攻击配置的地属性计算。'}
             {team.some(m=>['500609','500610','500611'].includes(m.pet??'')) && ' 缘按每只灵狐分别计层，同组取火伤增幅最高的来源。按特技起手前已有九层缘才追加火焰估算。'}
             {' 火印记灼烧与奇波持续伤害按施加时的面板和目标状态估算，按时逐跳扣血，目标阵亡后不转移。奇波同类持续伤害满层后按新层替换最早层估算。'}
             {effects.some(e=>e.kind==='defenseReduction'||e.kind==='flatDefenseReduction') && ' 减防按每条效果的实际层数计算，固定减防与百分比减防各取当前最高值，先扣固定值。'}

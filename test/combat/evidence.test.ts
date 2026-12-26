@@ -117,6 +117,8 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('pet:50075201:5', '受治疗效果')?.reason).toContain('只计一次');
   expect(find('factor:532094:1')?.links).toContain('healingReport');
   expect(find('pet:50000102:5')?.status).toBe('操作假设');
+  expect(find('pet:50000112:5')?.links).toContain('canJointStrike');
+  expect(find('pet:50008304:5')).toMatchObject({status:'配置冲突',links:expect.arrayContaining(['500083041'])});
   expect(find('pet:50000102:1')?.status).toBe('操作假设');
   expect(find('pet:50020901:5', '印记')?.links).toContain('pet-builds:500209:marks:50020901:5');
   expect(find('pet:50051601:5', '印记')?.reason).toContain('实付');

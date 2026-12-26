@@ -992,6 +992,23 @@ test('排轴的嘟噜灵子按星级给艾妮丝回能，卸下后原轴复算',
   await expect.poll(amount).toBeCloseTo(initial, 3);
 });
 
+test('迅狼一次特技在三秒内分六轮命中，重载不追加施放',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+    ['107001','',''].map(heroId=>({heroId,level:100,grade:0,pet:heroId?'500001':null,equipment:[]})))));
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await addSkillRow(page,0,'迅狼 · 奇波特技');
+  const rows=page.locator('.rotation-detail-row');
+  await expect(rows).toHaveCount(18);
+  const before=await readReplay(page);
+  const times=before.rows.map(r=>Number(r.marks.match(/→ ([\d.]+)s/)?.[1]));
+  expect(times).toEqual(Array.from({length:18},(_,i)=>1.92+Math.floor(i/3)*0.5).map(t=>Number(t.toFixed(2))));
+  await page.reload();
+  await expect(page.locator('.axis-seg')).toHaveCount(1);
+  await expect(rows).toHaveCount(18);
+  expect((await readReplay(page)).rows).toEqual(before.rows);
+});
+
 test('飞绒风场在特技结束两秒后生效，最后一次刷新后到期',async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
     ['107001','',''].map(heroId=>({heroId,level:100,grade:0,pet:heroId?'500124':null,equipment:[]})))));

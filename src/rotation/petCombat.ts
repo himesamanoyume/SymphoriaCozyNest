@@ -6,7 +6,7 @@ import { resolvedAttributes } from '../logic/effects';
 import { petEffectAt } from '../logic/petEffects';
 import { executeComponent } from '../logic/petOutput';
 import { addPetAttributes, openingBranches, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
-import { conditionalParts, petContactRules } from '../combat/rules/petHits';
+import { conditionalParts, petContactRules, techniqueTiming } from '../combat/rules/petHits';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { petPrograms } from '../combat/rules/petProgram';
 import { petStates } from '../combat/rules/petStates';
@@ -24,6 +24,30 @@ export interface PetCombat {
 }
 
 export interface PetHistory { casts: number; last: number; contacts: number }
+
+export interface PetCycle {
+  kind:'奇波周期';
+  key:symbol;
+  action:RotationSegment;
+  targets:readonly string[];
+  next:number;
+  interval:number;
+  round:number;
+  rounds:number;
+  cast:number;
+}
+
+export function timedTechnique(part:RotationSegment, time:number, targets:string[], cast:number):PetCycle|undefined {
+  const timing=techniqueTiming(part.skillId,part.component);
+  if (!timing) return;
+  const {rounds,interval,offset}=timing;
+  const hits=part.component.hits/rounds;
+  if (!Number.isInteger(rounds)||rounds<1||!Number.isInteger(hits)||hits<1) throw Error('奇波特技的周期与命中数不符');
+  const component={...part.component,hits,petSpend:undefined,petGain:undefined,requiredMarks:undefined};
+  return {kind:'奇波周期',key:Symbol(),targets,cast,interval,rounds,round:0,next:time+offset+interval,
+    action:{...part,component,parts:undefined,produce:{},consume:{},delayMs:0,durationMs:0,chainMs:0,cooldownMs:0,
+      hitCooldownMs:undefined,energyCost:0,heals:false,requirePayment:false}};
+}
 export function prepareTechnique(config: PetCombat, history: PetHistory, start: number, parts: RotationSegment[], fateReady:boolean) {
   const program = petPrograms[config.skill]?.[config.level-1];
   if (!program) return parts;

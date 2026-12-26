@@ -360,7 +360,17 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'pet') {
       const source = pets.get(id)!;
       const pet = { ...source, descriptions: [source.descriptions[0].slice(0, Number(level))] };
-      if (pet.category !== '特技') return record('明确不适用', '非轴首特技，未自动排入本次模拟');
+      if (pet.category==='合击') {
+        const joint=batch.rotation.joint.skills[id];
+        const value=Number(/([\d.]+)%攻击力/.exec(clause)?.[1]);
+        if (!joint || joint.ratios[Number(level)-1]!==value || owners.some(o=>batch.rotation.joint.pets[o]?.skillId!==id))
+          return record('未覆盖','排轴合击与同档正文或物种不符');
+        if (!clause.includes(`${joint.element}属性`)) return id==='50008304' && joint.element==='地' && clause.includes('火属性')
+          ? record('配置冲突','滚地犰合击正文为火，原生攻击元素为地，按有效攻击配置结算',['500083041','constructPetParsed'])
+          : record('待确认','合击属性与原生攻击不符');
+        return record('操作假设','排轴按合击窗口和奇波独立面板估算；毕业搭配轴首不自动合击',['constructPetParsed','canJointStrike']);
+      }
+      if (pet.category !== '特技') return record('明确不适用', '普通技能不自动施放，仅核算指定的前序次数和资源');
       const program = batch.shared.petTechniques[id][Number(level) - 1];
       if (id === '50012402' || id === '50012502') return record('操作假设', '按交接后持续在场，2、4、6、8秒叠层并刷新4秒，至多3层；无时刻只按一次有效脉冲', ['timedTransfers', 'petTeamBuffs']);
       if (['50071401', '50071501'].includes(id) && clause.startsWith('「蓝结晶」：')) {
@@ -392,7 +402,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['50060901', '50061001', '50061101'].includes(id) && /「缘」|「缘聚」/.test(clause)) {
         return record('操作假设', '每只灵狐施放时获得1层，命中后再获得3层。同组按包含满层加成的火伤增幅取最高。排轴按起手前有效层数判断，不预付9层追加火焰', ['petTeamBuffs', 'techniqueParts', 'hasFate']);
       }
-      if (id === '50009203' && clause.includes('1枚螺旋风刃')) return record('操作假设', '一次发射，按每0.5秒一次、完整3秒共6击，不额外增加首击', ['techniqueParts']);
+      if (['50009203','50000102','50008503','50024901','50060201','50081901','50082001'].includes(id) && /螺旋风刃|风刃每|点燃一片|球形闪电|雾气|吸附在敌方/.test(clause))
+        return record('操作假设','排轴从特技结束起按正文间隔攻击原目标。球形闪电按10秒均分，雾气超过3秒后按第3.5秒追加；毕业搭配合计全中伤害',['techniqueTiming','timedTechnique','techniqueParts']);
       if (['50014701', '50014801', '50014901', '50017302', '50017402', '50017502'].includes(id) && /^「(?:束缚|麻痹)」/.test(clause)) {
         return record('操作假设', '指定消费且实际付费时记录控制持续时间、首个目标与打断间隔，不加算输出', ['petPhase', 'petReports']);
       }

@@ -32,7 +32,7 @@ import { abyssCritical, abyssSetup } from './abyss';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
 import { petAilmentIds } from '../combat/rules/petSecondary';
-import { prepareTechnique, techniqueRoll, type PetHistory } from './petCombat';
+import { prepareTechnique, techniqueRoll, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
 import { periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
@@ -183,7 +183,7 @@ interface SimState {
   echoDue: Map<number, number[]>;
   triggerDue: Map<string, number>;
   follows: Map<number, FollowState>;
-  cycles: Map<number|symbol, SummonCycle|ElectricCycle|SpiritCycle>;
+  cycles: Map<number|symbol, SummonCycle|ElectricCycle|SpiritCycle|PetCycle>;
   dots: TimedDamage[];
   energy: Map<number, ActorEnergy>;
   pets: Map<number,PetHistory>;
@@ -223,7 +223,8 @@ interface PlannedPart {
 
 interface StepOptions {
   incoming?: number;
-  tick?: SummonCycle['kind']|ElectricCycle['kind']|SpiritCycle['kind'];
+  tick?: SummonCycle['kind']|ElectricCycle['kind']|SpiritCycle['kind']|PetCycle['kind'];
+  petCycle?:PetCycle;
   discharge?: ElectricCycle;
   active?: number;
   /** 直接指定动作开始时刻（用于切换瞬间自动触发的星携技） */
@@ -1200,6 +1201,16 @@ export class RotationRunner {
       if (!next) break;
       const at = next.next;
       if (at > Math.min(until,this.maxMs)) break;
+      if (next.kind==='奇波周期') {
+        const live=waveAlive(state,state.waveIndex).some(e=>next.targets.includes(e.instance));
+        if (!live || ++next.round===next.rounds) state.cycles.delete(next.key);
+        else next.next+=next.interval;
+        if (!live || at<state.time) continue;
+        this.recoverUntil(state.time,at,active);
+        state.time=at;
+        this.runStep(next.action,{startMs:at,tick:next.kind,active,petCycle:next});
+        continue;
+      }
       if (next.kind==='勇气之灵') {
         const {part}=next.attacks[next.round++];
         if (next.round===next.attacks.length) state.cycles.delete(next.action.actor);
@@ -1479,7 +1490,7 @@ export class RotationRunner {
     const planned: PlannedPart[] = [];
     const pet = action.source==='pet' && action.skillId===actor.petCombat?.skill ? actor.petCombat : undefined;
     const history = state.pets.get(actor.index) ?? {casts:0,last:0,contacts:0};
-    if (pet) parts = prepareTechnique(pet,history,start,parts,pet.traits.some(t=>fateTraits.includes(t.id)) && hasFate(state,actor.index,start));
+    if (pet && !tick) parts = prepareTechnique(pet,history,start,parts,pet.traits.some(t=>fateTraits.includes(t.id)) && hasFate(state,actor.index,start));
     const spirit=!tick && actor.heroId==='108002' && action.skillId==='10800213' && firstPart.spiritMoves;
     if (spirit) parts=parts.filter(p=>!isSummonHit(p.component));
     else if (action.skillId==='10800213') {
@@ -1815,11 +1826,11 @@ export class RotationRunner {
     }
     expireEnemies(state, end);
     this.recoverUntil(Math.max(start,state.time), end, action.actor);
-    if (energy && action.source === 'pet' && actor.petResources?.afterCast) energy.petBoostUntil = end + 16000;
+    if (!tick && energy && action.source === 'pet' && actor.petResources?.afterCast) energy.petBoostUntil = end + 16000;
     // 沿用排轴的施放事件时刻；周期从事件后第一跳开始，重新施放只刷新同源计时。
     if (!tick && energy && action.source === 'hero' && !follow) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
-    const actCast = state.actions + 1;
+    const actCast = options.petCycle?.cast ?? state.actions + 1;
     if (boxing) forms.enhancedEcho=false;
     if (fire) forms.secondFire=false;
     if (charged) forms.charged=0;
@@ -1839,7 +1850,7 @@ export class RotationRunner {
     }
     if (field) state.cycles.set(actor.index,{kind:'法阵周期',action:fieldPart??heroParts[0],groups:[[{...field,hits:1}]],
       round:0,next:end+1000+(fieldPart?.delayMs??0),stage:1,shocks:0});
-    let partyEnergy = action.source === 'pet' && state.abyssIds.has('1010007') ? 5 : 0;
+    let partyEnergy = !tick && action.source === 'pet' && state.abyssIds.has('1010007') ? 5 : 0;
     if (actionKind === '重击' && state.abyssIds.has('1020004') && state.carryAt !== undefined
       && start - state.carryAt <= 3000 && start >= (state.giftReadyAt ?? 0)) {
       partyEnergy += 10;
@@ -1861,7 +1872,9 @@ export class RotationRunner {
 
     // 施放事件先于本次命中：队友/自身「施放后」增益会作用于后续伤害，并开始计时。
     const carryTarget = carry ?? parts.find(part => part.component.carryPhase)?.component.carryPhase;
-    const selectTargets = (part: RotationSegment) => jointTarget ? [jointTarget] : waveAlive(state, state.waveIndex).slice(0, Math.max(1, part.targets));
+    const selectTargets = (part: RotationSegment) => jointTarget ? [jointTarget] : options.petCycle
+      ? waveAlive(state,state.waveIndex).filter(e=>options.petCycle!.targets.includes(e.instance))
+      : waveAlive(state, state.waveIndex).slice(0, Math.max(1, part.targets));
     const castTargets = selectTargets(parts[0]);
     const instances = (targets: readonly EnemyState[]) => targets.map(enemy => enemy.instance);
     const signal=(kind:Event['kind'],targets=castTargets)=>dispatchBattleEvent(state,actor.index,{kind,skill:action.skillId,action:actionKind,cast:actCast,enemies:instances(targets)});
@@ -1910,7 +1923,7 @@ export class RotationRunner {
         kind: 'heal', action: actionKind, skill: action.skillId, cast: actCast, target: 'main',
       });
     }
-    if (action.source === 'pet') {
+    if (!tick && action.source === 'pet') {
       if (petCrit) applyTimedBuff(state, { id:`petCrit:${actor.index}`, owner:actor.index, scope:'pet',
         name:'木印记 · 暴击伤害提高', attributes:{8:petCrit}, durationMs:16000 }, end);
       if (pet) state.pets.set(actor.index,history);
@@ -1974,6 +1987,15 @@ export class RotationRunner {
       const petStrike = joint && part.source === 'pet';
       const partKind = blooming ? '绽放' : joint ? actionKind : part.component.mark || part.component.markParent ? '印记' : part.component.secondary ? part.component.category : actionKind;
       const partSkillId = part.skillId || action.skillId;
+      if (pet && !tick) {
+        const cycle=timedTechnique(part,end,instances(selectTargets(part)),actCast);
+        if (cycle) {
+          state.cycles.set(cycle.key,cycle);
+          // 只延后命中。手填收支留在施放时，后续每轮不重新扣能、付印或派发施放事件。
+          if (!Object.keys(part.consume).length && !Object.keys(part.produce).length) return;
+          part={...part,component:{...part.component,castOnly:true,hits:0,ratio:0}};
+        }
+      }
       const contacts = contactEvents(partSkillId, part.component, partKind);
       const stageSignal=item.signal;
       if (stageSignal?.afterHit===0) signal(stageSignal.kind);
@@ -2266,7 +2288,8 @@ export class RotationRunner {
             startMs: blooming ? end : start, endMs: end, timeMs: end,
             durationMs: blooming ? 0 : joint ? actionMs : part.durationMs || action.durationMs, chainMs:blooming ? 0 : chainMs,
             delayMs: item === planned[0] ? action.delayMs : part.delayMs, targetCount: targets.length, damage: hitDamage,
-            ...(options.discharge ? {hit:(options.discharge.round-1)*hitCount+hitIndex+1,hitTotal:options.discharge.action.component.hits*hitCount}
+            ...(options.petCycle ? {hit:(options.petCycle.round-1)*hitCount+hitIndex+1,hitTotal:options.petCycle.rounds*hitCount}
+              : options.discharge ? {hit:(options.discharge.round-1)*hitCount+hitIndex+1,hitTotal:options.discharge.action.component.hits*hitCount}
               : hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
             enemies: this.snapshots(end),
             buffs: [...activeBuffs(effects, part.actor, end), ...snapshot.buffs],
@@ -2332,7 +2355,9 @@ export class RotationRunner {
           }
         }
       }
-      if (roll && item===lastDirect) {
+      // 雾气只在第一轮直接命中时施加一次中毒，额外伤害不会重复刷新三十跳。
+      const mistStart=options.petCycle?.round===1 && partSkillId==='50060201' && part.component.petStage===0;
+      if (roll && item===lastDirect && (!options.petCycle || mistStart)) {
         // 附伤只结算实际命中的目标，不转移给旁边的敌人，也不回流到命中、产印或回能。
         for (const enemy of waveAlive(state,state.waveIndex)) {
           if (!roll.direct.has(enemy.instance)) continue;
@@ -2409,7 +2434,7 @@ export class RotationRunner {
       if (cycle) state.cycles.set(actor.index,cycle);
       else state.cycles.delete(actor.index);
     }
-    if (pet) {
+    if (pet && !tick) {
       runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEnd',skillId:pet.skill});
       history.casts++;
       history.last=start;

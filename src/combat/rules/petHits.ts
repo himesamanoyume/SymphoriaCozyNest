@@ -51,7 +51,21 @@ export function conditionalParts(skill: string, program: PetProgram, source: Dam
 
 /** 按已建模的伤害事件触发，不能给无伤害的特技套用命中类易伤。 */
 export const petContactRules = new Set(['5101607', '5101609', '5101643', '520171', '520201', '531019', '533817', '50047001', '50081701',
-  '50022001', '50075301', '50060201', '50075503', '50063901']);
+  '50022001', '50075301', '50060201', '50075503', '50063901','50081901','50082001']);
+
+/** 同一段的轮数和每轮击数分开。五枚球形闪电只有合计倍率与十秒持续时间，按每枚八次等间隔估算。 */
+export function techniqueTiming(skill:string,part:DamageComponent) {
+  if (part.secondary || part.castOnly) return;
+  const stage=part.petStage??0;
+  switch(skill) {
+    case '50000102': case '50009203': return {rounds:6,interval:500,offset:0};
+    case '50008503': if (stage===1) return {rounds:10,interval:1000,offset:0}; break;
+    case '50081901': return {rounds:4,interval:5000,offset:0};
+    case '50082001': return {rounds:5,interval:4000,offset:0};
+    case '50060201': return stage===0 ? {rounds:10,interval:500,offset:0} : {rounds:1,interval:3500,offset:0};
+    case '50024901': if (stage===1) return {rounds:part.hits/5,interval:1250,offset:part.nativeElementId===500249002?2500:0}; break;
+  }
+}
 
 /** 用结算本击之前的命中数，不能把不同阶段的投射物都算成同一状态的来源。 */
 export function contactLayers(id: string, contacts: number, segments: readonly DamageComponent[]) {
