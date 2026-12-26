@@ -110,6 +110,13 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   // 不把弹道出生、表现特效、资源预载、嵌套触发器计为直接命中。
   const resolved = new Map(), candidates = new Map(), excluded = new Set();
   const variants = new Map();
+  const bridges={}, payments={}, charge=[], steps=[], branches=new Map();
+  const gates={101008181:[101008102,101008182],101008183:[101008106,101008184],
+    101008185:[101008111,101008186],101008187:[101008118,101008188],101008189:[101008084,101008190],
+    109001359:[299],109001362:[299],108005175:[699,108005181,199,108005181],
+    109001360:[299],109001361:[799],107002264:[599,799],108002268:[899,399],112002121:[999,699]};
+  const gateOwners=new Set(['10100843','10100813','10900104','10900143','10900149','10800512','10900113','10700213','10800213','11200213']);
+  let gate, earth, earthRef, earthResolved;
   const own=new Map(), summon=[], pulse={}, buffRefs=new Map();
   const butterfly=butterflyEvidence();
   const vitality={frames:[]};
@@ -126,6 +133,42 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
       if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t') && !line.startsWith('values\tskill\t40001128\t')) continue;
       const [kind,source,id,path,state,type,via,text] = line.split('\t');
       if (state !== 'OK') continue;
+      if (source==='skill' && id==='10800512' && path===ownPath(10) && kind==='object') {
+        const f=fields(text);
+        assert.equal(type,'Azur.Core.MMap.ConfigInjectToOwnElementBehaviorData');
+        assert.deepEqual([track.get_mute,track.get_trackGroupIndex,control.get_startFrame,f.get_targetExecutionEnvironment,
+          f.get_frameCount,f.get_timelineGroupIndex],['false','0',f.get_startFrame,'3','1','0']);
+        earth=+f.get_startFrame;
+      }
+      if (kind==='ref' && text.endsWith('/ast_650.asset') && !via.startsWith('row:')) earthRef=index;
+      if (kind==='object' && ref?.index===earthRef && ref?.path===path && ref.id===id) {
+        assert.equal(type,'Azur.Core.MMap.ConfigTStackElementParams');
+        assert.equal(fields(text).get_elementConfigId,'650');
+        earthResolved=earthRef;
+      }
+      if (id==='10800512' && kind==='ref' && path===ownPath(10)+'.get_elementDataList[0]') {
+        assert(text.endsWith('/ast_650.asset'));
+        assert.equal(via,'row:'+earthResolved);
+        assert.equal(earth,101);
+      }
+      // 仅沿直接攻击的自身注入读取已复核的消费包，不把资源目录或其他嵌套效果当成命中。
+      if (kind==='object' && gateOwners.has(id) && behavior?.id===id && type==='Azur.Core.MMap.ConfigTConsumePackElementParams' &&
+        /^\.get_toOwnElement(?:Base)?Datas\[\d+\]\.resolved\.view$/.test(path.slice(behavior.path.length)) && path.startsWith(behavior.path)) {
+        const f=fields(text), key=f.get_elementConfigId;
+        if (gates[key]) {
+          assert(behavior.valid && !branches.has(`${id}:${key}`),`${id}/${key} ${path} ${behavior.valid}`);
+          const held=key.startsWith('101008');
+          assert.deepEqual([f.get_consume,+f.get_consumeLayerNum],held?['false',2]:['true',1]);
+          if (held) assert.equal(f.get_describe,'2地/2光');
+          else {
+            assert.equal(+behavior.player,id==='10900149'?1:0);
+            if (payments[id]) assert.equal(payments[id],behavior.frame);
+            payments[id]=behavior.frame;
+          }
+          gate={path,id,key,held,behavior,children:[]};
+          branches.set(`${id}:${key}`,gate.children);
+        }
+      }
       if (source==='skill' && (id==='40001128'||id==='40006515'||id==='40006535')) butterfly.read(index,kind,id,path,type,via,text);
       if (source==='skill' && id==='10800222' && kind==='object' && path===ownPath(6)) {
         const f=fields(text);
@@ -236,19 +279,46 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
         if (ref.event) append(ref.event,el);
       }
       if (kind==='ref') {
-        const event = behavior && behavior.id===id && path.slice(0,path.lastIndexOf('.'))===behavior.path &&
+        let event = behavior && behavior.id===id && path.slice(0,path.lastIndexOf('.'))===behavior.path &&
           /\.get_element(?:Base|Id)Datas\[\d+\]$/.test(path) ? behavior : undefined;
+        if (gate?.id===id && path.startsWith(gate.path+'.')) {
+          const sub=path.slice(gate.path.length);
+          if (/^\.get_injectElementData(List_[12]\[0\]|Effects\[[01]\]\.get_elements\[[01]\])$/.test(sub)) {
+            gate.children.push(+text.match(/ast_(\d+)\.asset$/)[1]);
+            if (gate.held) {
+              assert.equal(sub,`.get_injectElementDataList_${gate.children.length}[0]`);
+              event=gate.behavior;
+            }
+          }
+        }
         if (via.startsWith('row:')) {
           if (event) append(event,resolved.get(+via.slice(4)));
           if (source==='skill' && /^player\[\d+\]\.track\[\d+\]$/.test(path)) excluded.add(id);
         } else ref={id,index,path:path+'.resolved.view',event};
         continue;
       }
-      if (source!=='skill' || !owners.has(id) || !timings[id] || !path.startsWith('player[')) continue;
+      if (source!=='skill' || (!owners.has(id) && id!=='10100842') || !timings[id] || !path.startsWith('player[')) continue;
       if (type==='Azur.Core.MMap.ConfigBehaviorlineTrackControlData') {
-        track={path,...fields(text)};
+        track={id,path,...fields(text)};
       } else if (type==='Azur.Core.MMap.ConfigBehaviorlineControlData') {
-        control={path,...fields(text)};
+        control={id,path,...fields(text)};
+      } else if (type==='Azur.Core.MMap.ConfigEventBridgeBehaviorData' && /^1\d{7}$/.test(id)) {
+        const f=fields(text), player=+path.match(/^player\[(\d+)\]/)[1], start=+f.get_startFrame, end=+control?.get_endFrame;
+        const length=timings[id].players?.[player]??timings[id].frames;
+        if (control?.id!==id || track?.id!==id || !path.startsWith(control.path+'.get_behaviorList[') ||
+          !control.path.startsWith(track.path+'.get_behaviorlineControl[') || track.get_mute!=='false' ||
+          f.get_timelineGroupIndex!==track.get_trackGroupIndex || f.get_targetExecutionEnvironment!=='3' ||
+          control.get_startFrame!==f.get_startFrame || !(start>0 && start<length && end>start && end===start + +f.get_frameCount) ||
+          f.get_frameIndex!=='0' || f.get_behaviorGroupId!=='0' || f.get_baseOnInput!=='false' || f.get_enableHoldAttack!=='false') continue;
+        const mode=[f.get_bridge,f.get_type,f.get_interruptBehavior].join('');
+        const group=+f.get_timelineGroupIndex,target=f.get_skillId,index=+f.get_skillIndex;
+        const inputs=['Attack','Skill1','Skill2','Skill3'].map((k,i)=>f['get_allow'+k]==='true'?'A123'[i]:'').join('');
+        if (id==='10100842' && !group && mode==='400' && target==='10100843' && index===player) charge[player]=start;
+        if (id==='10100843' && group===2 && mode==='311' && target==='10100842' && index===player+1 && inputs==='1') steps[player]=[start,end];
+        if (group!==0 || !inputs) continue;
+        const direct=['011','301','311'].includes(mode) && timings[target] && target.slice(0,6)===id.slice(0,6);
+        if (!direct && !(mode==='300' && target==='0' && inputs==='A123')) continue;
+        (bridges[id]??=[]).push({player,start,end:Math.min(end,length),inputs,...(direct && {target,index})});
       } else if (type==='Azur.Core.MMap.ConfigInjectToTargetKeyFrameBehaviorData' || type==='Azur.Core.MMap.ConfigInjectToTargetBehaviorV2Data') {
         const f=fields(text), frame=+f.get_startFrame;
         const player=path.match(/^player\[(\d+)\]/)[1];
@@ -301,9 +371,29 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
     assert(frames.at(-1)<=(timings[id].players?.[player]??timings[id].frames),`判定超出播放器 ${id}/${player}`);
   }
   assert.equal(contacts['11200213'][112002105].frames[0],pulse.frame);
+  assert.equal(branches.size,Object.keys(gates).length+1);
+  for (const [pair,children] of branches) assert.deepEqual(children,gates[pair.split(':')[1]],pair);
+  assert.deepEqual(payments,{10900104:29,10900143:13,10900149:29,10900113:183,10800512:86,10700213:143,10800213:192,11200213:164});
+  for (const [id,frame] of Object.entries(payments)) assert(Object.values(contacts[id]).some(t=>t.frames.includes(frame)),id);
+  assert(contacts['10800512'][108005100].frames.includes(earth));
+  assert.deepEqual(charge,[30,30,30,30]);
+  assert.deepEqual(steps,[[25,90],[25,75],[61,125]]);
+  assert.equal(timings['10100842'].fps,timings['10100843'].fps);
+  for (const [id,windows] of Object.entries(bridges)) {
+    // 一条未解析的整轨引用也可能藏有后续命中。同一播放器必须先完成全部直接攻击。
+    const valid=windows.filter(w=>{
+      const tracks=Object.values(contacts[id]??{}).filter(t=>t.player===w.player);
+      return tracks.length && tracks.every(t=>t.frames.at(-1)<w.start);
+    });
+    if (valid.length) bridges[id]=valid.sort((a,b)=>a.start-b.start);
+    else delete bridges[id];
+  }
+  for (const [id,start] of [[10900112,40],[10900121,108],[10900143,33],[10700312,111],[19900112,83]]) {
+    assert(bridges[id]?.some(w=>w.start===start),`缺少衔接 ${id}`);
+  }
   assert.deepEqual(contacts['10800213'][108002041].frames,[192]);
   assert.equal(index,3026641);
-  return {digest,profiles,marks,contacts,buffs,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  return {digest,profiles,marks,contacts,buffs,bridges,payments,earth,balance:{charge,steps},vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }
