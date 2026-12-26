@@ -222,6 +222,7 @@ interface PlannedPart {
 }
 
 interface StepOptions {
+  incoming?: number;
   tick?: SummonCycle['kind']|ElectricCycle['kind']|SpiritCycle['kind'];
   discharge?: ElectricCycle;
   active?: number;
@@ -458,11 +459,14 @@ function advanceBattles(state: SimState, time: number): void {
   for (const battle of state.battles.values()) battle.advance(time / 1000);
 }
 
-function dispatchBattleEvent(state: SimState, sourceActor: number, event: Omit<Event, 'actor'>): void {
+function dispatchBattleEvent(state: SimState, sourceActor: number, event: Omit<Event, 'actor'>,
+  origin:'main'|'pet'|'summon'='main',shieldRecipient=state.prevActor): void {
   for (const [owner, battle] of state.battles) {
-    const events=battle.dispatch({ ...event, actor: owner === sourceActor || event.kind==='inventory' ? 'main' : 'party' });
+    const actor=event.kind==='inventory' ? 'main' : owner===sourceActor ? origin : 'party';
+    const events=battle.dispatch({ ...event, actor });
     for (const emitted of events.slice(1)) if (emitted.kind==='shield' && emitted.target==='party') {
-      for (const [member,recipient] of state.battles) if (member!==owner) recipient.dispatch({...emitted,actor:'party',target:'main'});
+      // 全队获得护盾，只有此时在场的携带者满足「攀高的幼崽」。离场盾按交接给下一人估算。
+      if (shieldRecipient!==undefined && shieldRecipient!==owner) state.battles.get(shieldRecipient)?.dispatch({...emitted,actor:'party',target:'main'});
     }
   }
 }
@@ -1160,7 +1164,7 @@ export class RotationRunner {
     state.totalDamage+=damage;
     enemy.alive=enemy.hp>0;
     if (enemy.alive) syncEnemyBars(enemy,time,this.input.effects);
-    else dispatchBattleEvent(state,part.actor,{kind:'kill',skill:part.skillId,enemies:[enemy.instance]});
+    else dispatchBattleEvent(state,part.actor,{kind:'kill',skill:part.skillId,enemies:[enemy.instance]},part.source==='pet'?'pet':'main');
     if (this.collectRows && dot.calculation) {
       const base=dot.calculation;
       const calc:RotationRowCalculation={wave:base.wave,enemyName:base.enemyName,result:base.result,panel:base.panel,snapshotMs:time-dot.tick*dot.interval,
@@ -1326,7 +1330,7 @@ export class RotationRunner {
       }
       for (const item of (phase==='leave'?outgoing:target).carries ?? []) {
         if (item.phase!==phase || (state.readyAt.get(`${item.segment.actor}:${item.segment.skillId}`)??0)>state.time) continue;
-        const outcome=this.runStep(item.segment,{startMs:state.time,lenient:true,carryTrigger:phase});
+        const outcome=this.runStep(item.segment,{startMs:state.time,lenient:true,carryTrigger:phase,incoming});
         if (state.killed) return {ok:true};
         if (!state.valid || outcome.stopped) return outcome;
       }
@@ -1893,7 +1897,7 @@ export class RotationRunner {
     if (!tick) dispatchBattleEvent(state, action.actor, {
       kind: 'cast', action: actionKind, skill: action.skillId, cast: actCast, inventory: { ...state.marks }, enemies: instances(castTargets),
       ...(carryTarget ? { target: carryTarget } : {}),
-    });
+    },action.source==='pet'?'pet':'main',options.incoming);
     if (!tick) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId }, castTargets);
     const healing = action.source === 'hero' && planned.some(item => !item.skipped && healingCast(action.skillId, actionKind, item.part.component));
     if (healing && energy && energySoul?.id === '1901150' && triggerReady(state, actor.index, energySoul.id, 6, end)) {
@@ -2182,14 +2186,15 @@ export class RotationRunner {
             lastDirect:item===lastDirect && hitIndex+1===hitCount,firstGroupEnd:partIndex===0 && hitIndex+1===hitCount,
             stageEnd: part.component.petStage !== undefined && hitIndex+1 === hitCount && planned[partIndex+1]?.part.component.petStage !== part.component.petStage,
           }, targets);
+          const origin=part.source==='pet'?'pet':isSummonHit(single)?'summon':'main';
           if (brokenTargets.length) {
             dispatchBattleEvent(state, action.actor, {
               kind: 'break', action: partKind, skill: hitSkillId, cast: actCast, hit: thisHit,
               element: hitElement, damageType: part.component.type,enemies:brokenTargets,
-            });
+            },origin);
             dispatchBattleEvent(state, action.actor, { kind: 'broken', skill: hitSkillId, cast: actCast,enemies:brokenTargets });
           }
-          if (killedAny) dispatchBattleEvent(state, action.actor, { kind: 'kill', skill: hitSkillId, cast: actCast, hit: thisHit });
+          if (killedAny) dispatchBattleEvent(state, action.actor, { kind: 'kill', skill: hitSkillId, cast: actCast, hit: thisHit },origin);
           if (electric && part.component.discharge===electric && hitIndex+1===hitCount) {
             // 正文只确定持续两秒。每轮均分时刻，三球同时放电，重复施放可并存；不带到下一波。
             const start=end+(writtenBall?.delayMs??0);
@@ -2235,7 +2240,7 @@ export class RotationRunner {
                 id:'pursuit',name:'趁胜追击',scope:'enemy',owner:actor.index,maxStacks:6,mods:{breakNonOverload:10},
               },end,enemy.debuffs,amount);
             }
-            dispatchBattleEvent(state, action.actor, { kind: 'spend', element, count: amount, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks, enemies: instances(targets) });
+            dispatchBattleEvent(state, action.actor, { kind: 'spend', element, count: amount, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks, enemies: instances(targets) },part.source==='pet'?'pet':'main');
             runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'spend', action: actionKind, skillId: partSkillId, element }, targets);
           }
           for (const [element, amount] of Object.entries(part.produce)) {
@@ -2243,8 +2248,11 @@ export class RotationRunner {
             const gained = (item.marksAfter[element] ?? 0) - (item.marksBefore[element] ?? 0) + (part.consume[element] ?? 0);
             if (gained <= 0) continue;
             for (const member of this.input.actors) if (member.petResources?.perMark) restorePet(state.energy.get(member.index)!,gained * member.petResources.perMark);
-            if (energy && energySoul?.id === '1901020' && part.source === 'hero') restore(energy, energySoul.amount);
-            dispatchBattleEvent(state, action.actor, { kind: 'gain', element, count: gained, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks });
+            // 后台召唤物产印记时，按实际在场者判断获得条件；奇波不代携带者触发个人回能。
+            const recipient=options.active??action.actor;
+            const gainSoul=this.actorMap.get(recipient)?.buffs?.energySoul;
+            if (gainSoul?.id==='1901020' && part.source==='hero') restore(state.energy.get(recipient)!,gainSoul.amount);
+            dispatchBattleEvent(state, recipient, { kind: 'gain', element, count: gained, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks });
             runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'gain', action: actionKind, skillId: partSkillId, element, amount:gained }, targets);
           }
           dispatchBattleEvent(state, action.actor, { kind: 'inventory', action: partKind, skill: partSkillId, cast: actCast, inventory: state.marks });
@@ -2353,7 +2361,7 @@ export class RotationRunner {
             enemy.alive=enemy.hp>0;
             totalDealt+=actual;
             if (enemy.alive) syncEnemyBars(enemy,end,this.input.effects);
-            else dispatchBattleEvent(state,action.actor,{kind:'kill',skill:partSkillId,cast:actCast,hit:hitSeq++});
+            else dispatchBattleEvent(state,action.actor,{kind:'kill',skill:partSkillId,cast:actCast,hit:hitSeq++},'pet');
             if (this.collectRows) state.rows.push({
               index:state.rows.length,segmentId:part.id,actor:part.actor,actorName:actor.name,skillId:partSkillId,skillTitle:part.skillTitle,
               componentName:component.name,element:component.element,type:component.type,category:component.category,derived:'奇波附伤',

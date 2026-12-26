@@ -1412,6 +1412,31 @@ describe('排轴模拟', () => {
     expect(result.rows.slice(2).map(r=>r.damage)).toEqual([1150,1000,1150]);
   });
 
+  it('奇波与召唤物不代携带者触发击杀和破架势，奇波付款也不触发角色消费灵子',()=>{
+    const program=compileAxisEffects(['1901060','1900880','19998221','1901160'].map(id=>({id,level:id==='19998221'?4:5,label:id,text:''})));
+    const main={...actors[0],buffs:buffSetup(actors[0].panel,{program})};
+    const run=(hit:RotationSegment)=>simulateRotation({actors:[main],data,effects:[],segments:[segment('gain',{produce:{雷:1},component:component('gain',0,0,{castOnly:true})}),hit,segment('probe')],
+      waves:[{id:'w',name:'第一波',gapMs:0,enemies:[enemy('e',1),enemy('b',1e6,{toughness:10,toughnessMax:10})]}]}).rows.at(-1)!;
+    const hit=segment('hit',{targets:2,component:component('hit',100,1,{nativeElementId:99})});
+    for(const action of [{...hit,source:'pet' as const,consume:{雷:1}},{...hit,component:{...hit.component,summon:true}}]) {
+      const row=run(action);
+      expect(row.enemies.map(e=>[e.alive,e.broken])).toEqual([[false,false],[true,true]]);
+      expect(row.buffs).toEqual([]);
+    }
+    expect(run({...hit,consume:{雷:1}}).buffs.map(b=>b.name).sort()).toEqual(['1901060','1901160','19998221']);
+  });
+
+  it('耕种之时离场盾只由接手的在场携带者触发攀高，后台第三人不能抢占或续期',()=>{
+    const gear=(index:number,id:string,level:number)=>({...actors[0],index,buffs:buffSetup(actors[0].panel,{
+      program:compileAxisEffects([{id,level,label:`槽位${index}`,text:''}])})});
+    const leave=segment('leave',{kind:'星携技',skillId:'10800222',component:component('leave',0,0,{castOnly:true})});
+    const main={...gear(0,'1900780',1),carries:[{phase:'leave' as const,segment:leave}]};
+    const next=segment('next',{actor:1});
+    const result=simulateRotation({...timed('108002'),actors:[main,gear(1,'1900740',1),gear(2,'1900740',5)],segments:[next,segment('third',{actor:2})]});
+    expect(result.rows.slice(-2).map(r=>r.buffs.map(b=>b.name))).toEqual([['槽位1'],['槽位1']]);
+    expect(result.rows.slice(-2).map(r=>r.damage)).toEqual([1100,1100]);
+  });
+
   it('同款灵子各自计时、同状态只取较强者，到期后恢复弱来源，切换顺序不改变取值',()=>{
     const member=(index:number,level:number)=>({...actors[0],index,buffs:buffSetup(actors[0].panel,{program:compileAxisEffects([
       {id:'1900960',level,label:`未来之星${level}`,text:''}])})});

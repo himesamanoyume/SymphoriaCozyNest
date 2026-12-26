@@ -130,12 +130,17 @@ it('勇气之灵按四招独立计时，降临只产一次冰，换人、重召�
   expect(replaced.rows.filter(r=>r.derived==='勇气之灵').map(r=>r.timeMs)).toEqual([3617,...ticks.map(r=>r.timeMs+3617)]);
   expect(replaced.rows.at(-1)?.marks.冰).toBe(1);
   const ally={...m.input.actors[0],index:1,heroId:'107002'};
-  const input={...m.input,actors:[{...m.input.actors[0],energyInitial:100},ally]};
+  const energySoul={id:'1901020' as const,amount:3.2};
+  const buffs={energySoul,stats:{totals:ally.panel,raw:ally.panel,bundles:[],axisSources:[]} as unknown as import('../../src/logic/stats').StatsResult};
+  const input={...m.input,actors:[{...m.input.actors[0],energyInitial:100,buffs},{...ally,buffs}]};
   const step={...m.action('普攻').parts![0],actor:1,skillId:'10700201',durationMs:5000,chainMs:5000};
   const switched=createRotationRunner(input);
   switched.step({...ult,energyCost:100});
   switched.step(step);
   expect(switched.currentActor).toBe(1);
+  const landing=switched.clone().finish().rows.find(r=>r.componentName.includes('降临'))!;
+  expect(landing.energy[0].hero).toBe(0);
+  expect(landing.energy[1].hero).toBe(3.2);
   expect(switched.finish().rows.filter(r=>r.derived==='勇气之灵').map(r=>r.timeMs)).toEqual(ticks.map(r=>r.timeMs));
   expect(switched.currentActor).toBe(1);
   const hp=rows[0].damage+1;
