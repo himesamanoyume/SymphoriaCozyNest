@@ -164,6 +164,6 @@ describe("本地数据完整性", () => {
 
   it("旧伤害占位表和命中窗口不再随客户端批次发布", () => {
     for (const path of ['public/data/hero-damage.json','public/data/meta.json','src/data/hit-windows.json']) expect(existsSync(path)).toBe(false);
-    expect(read('hero-formulas').source.exportVersion).toBe('4.1.1');
+    expect(read('hero-formulas').source.exportVersion).toBe('4.2.1');
   });
 });

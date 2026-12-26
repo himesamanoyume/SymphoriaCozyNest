@@ -1,5 +1,10 @@
 import type { DamageComponent } from '../../logic/skills';
 import type { Quantities } from '../engine/resources';
+import { markEffects } from '../../data/combatRules';
+
+export function markRatio(element:string) {
+  return element==='火' ? markEffects[196].ratio : element==='光' ? markEffects[997].ratio : 40;
+}
 
 export const MARK_CAP = 5;
 export const MARK_ELEMENTS = ['火', '风', '地', '木', '冰', '水', '雷', '光', '暗'] as const;
@@ -75,7 +80,7 @@ export function paymentClauses(skillId: string, description: string) {
 /** TDElementFormulaTable 107205：只按本次真正支付的对应元素枚数计倍率。 */
 export function markAttack(base: DamageComponent, element: string, count: number): DamageComponent {
   const rule = base.mark!;
-  const ratio = 40 * (rule.perMark ? 1 : count);
+  const ratio = markRatio(element) * (rule.perMark ? 1 : count);
   const hits = rule.perMark ? count : 1;
   if (base.element === element && base.ratio === ratio && base.hits === hits) return base;
   return {

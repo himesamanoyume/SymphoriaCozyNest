@@ -92,7 +92,7 @@ it('星决末击破坏只归实际支援者，已破或不可破没有奖励，�
   const attack = (r: ReturnType<typeof replay>) => r.axisResult.rows.map(row => row.snapshot?.bonuses.find(b => b.sourceId === '11200113')?.attributes['1001']);
   expect(attack(replay(jessie))).toEqual([undefined, undefined, undefined]);
   const self = teamReplay({ ...base, axis: sequence, preparation: { supportFacts: { '112001': { ultimateBreak: true } } } })(jessie);
-  expect(attack(self)).toEqual([3200, 3200, undefined]);
+  expect(attack(self)).toEqual([3150, 3150, undefined]);
   expect(source(self)).toEqual([1, 1, undefined]);
 });
 

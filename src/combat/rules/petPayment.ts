@@ -3,6 +3,7 @@ import type { PetSkill } from '../../logic/team';
 import type { DamageComponent } from '../../logic/skills';
 import type { Quantities } from '../engine/resources';
 import { markExtras } from './markExtras';
+import { markRatio } from './marks';
 import { petProgram } from './petProgram';
 
 export interface PetPayment {
@@ -34,7 +35,7 @@ export function petMarkDamage(payment: PetPayment): DamageComponent[] {
   const { skill, element } = payment;
   const name = `特技 · ${element}印记超限`;
   const component: DamageComponent = { key: `${skill}:paid:${element}`, name, label: name, category: '奇波特技',
-    type: 'overload', ratio: 40, element, hits: 1, canCrit: true, secondary: true, basis: 'ATK', sourceText: '主控奇波实付1枚印记，按奇波自身面板估算。' };
+    type: 'overload', ratio: markRatio(element), element, hits: 1, canCrit: true, secondary: true, basis: 'ATK', sourceText: '主控奇波实付1枚印记，按奇波自身面板估算。' };
   const parts = [component];
   for (const { hits, type, ratio, canCrit } of markExtras(skill, element, payment.count)) {
     const label = element === '火' ? '特技 · 火印记灼烧' : '特技 · 光印记真伤';

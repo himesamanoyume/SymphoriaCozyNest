@@ -1,6 +1,7 @@
 import type { PlannedCast } from '../../logic/team';
 import type { AxisSource, EffectProgram } from './axisEffects';
 import type { Query } from '../engine/events';
+import { propertyBp } from '../../data/combatRules';
 
 /** 只列能跨阶段交接的产物。技能本体、定弦和同技能的不同状态不共用默认时长。 */
 const windows: Record<string, number | 'shield'> = {
@@ -29,10 +30,9 @@ export function transferWindow(id: string, grade: number, stacks?: number) {
 
 /** 主控与支援共用「命中后12秒内破坏」的时限、受益者和等级参数。进入已破状态不算破坏。 */
 export function addBreakReward(program: EffectProgram, source: AxisSource, previous: Query) {
-  const value = Number(/则全队攻击力提高([\d.]+)%/.exec(source.text)?.[1]);
-  if (!Number.isFinite(value)) throw Error(`星决破架势参数缺失 ${source.id} Lv${source.level}`);
+  const amount = propertyBp(112001272,source.level);
   const status = source.member === undefined ? `hero:${source.id}:break` : `transfer:${source.member}:${source.id}:break`;
-  program.bonuses.push({ status, source, attributes: { 1001: value * 100 } });
+  program.bonuses.push({ status, source, attributes: { 1001: amount } });
   const grant = { id: status, max: 1, mode: 'refresh' as const, seconds: 15 };
   // 星决命中者固定，破坏者可为队友。毕业搭配的单目标轴没有实例表；排轴只接受被该星决命中的敌人。
   program.triggers.push({ id: status, on: { kind: 'break', actor: source.member===undefined ? undefined : 'main' },

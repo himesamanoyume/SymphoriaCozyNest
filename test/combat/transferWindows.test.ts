@@ -29,7 +29,7 @@ it('交接技能和独立定弦都必须声明时限，新增来源不能按角�
 });
 
 it('支援星决把授权而非攻击力移交给主控，按施放者选级，入场12秒边界、已破与时刻缺失分开', () => {
-  for (const [delay, level, broken, amount] of [[12000, 1, false, 1500], [0, 12, false, 3200], [12001, 12, false, undefined],
+  for (const [delay, level, broken, amount] of [[12000, 1, false, 1500], [0, 12, false, 3150], [12001, 12, false, undefined],
     [0, 12, true, undefined], [undefined, 12, false, undefined]] as const) {
     const result = teamReplay({ ...base, axis: sample(delay), battle: { broken }, skillSelections: { '112001': { '11200113': level } } })([main, support]);
     const { rows, uncertain } = result.axisResult;

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-// 只核对旁证：无效元素的值与正文相符也不授权攻击、回能或改挂父技能。
+// 属性变更按独立类型和等级覆盖核对，仍禁止作为攻击、回能或改挂父技能。
 export function checkHeroBuffEvidence(batch) {
   const {elements,overrides}=batch['hero-formulas'], tree=batch['hero-skill-tree'].skills;
   const skills=new Map(Object.values(batch['hero-skills']).flatMap(h=>h.skills.map(s=>[s.id,s.levels])));
@@ -10,6 +10,10 @@ export function checkHeroBuffEvidence(batch) {
       const key=`${owner}:${level}:${id}`, row=overrides[key], values=params(level);
       expected.add(key);
       const config=elements[id];
+      if (id!==108002071) {
+        const p=batch.shared.precision?.profiles[id];
+        if (!p || !isDeepStrictEqual(p.levels[level],Object.values(values))) errors.push(`${key}: 属性参数与等级不符`);
+      }
       if (!config || (id===108002071 ? config.type!==5 || config.formulas[1]!==2053 : !config.unresolved) ||
           tree[owner]?.[1]!==String(owner===parent?0:parent) || row?.duration!==0 ||
           !isDeepStrictEqual(row.params,{7:10000,...values})) errors.push(`${key}: 非攻击参数槽或归属变化`);
@@ -30,7 +34,7 @@ export function checkHeroBuffEvidence(batch) {
   for(const [owner,id] of [[19900122,199001049],[19900222,199002266]])
     verify([owner],[id],owner,curve(500),/友方全体攻击力提高([\d.]+)%/);
   verify([48012201],[480122004],10200122,level=>({1:1800+level*100}),/接下来受到的伤害将降低([\d.]+)%/);
-  // 三条仅与取整后的正文吻合，符号、标签或效果归属不足以证明 31.5% 应替换 32%。
+  // 显示说明按整数舍入。计算读取等级表的基点原值，易伤来自属性22的负值。
   verify([10101413],[101014142],10101413,curve(1500),/全队伤害提高([\d.]+)%/,true);
   verify([10700313],[107003263],10700313,curve(-1500),/使敌方受到伤害提高([\d.]+)%/,true);
   verify([11200113],[112001272],11200113,curve(1500),/则全队攻击力提高([\d.]+)%/,true);

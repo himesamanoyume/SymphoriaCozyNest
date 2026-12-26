@@ -1,5 +1,5 @@
 import { computeDamage, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
-import { levelPressure } from '../data/combatRules';
+import { burnTicks, levelPressure, markEffects } from '../data/combatRules';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
@@ -1788,7 +1788,7 @@ export class RotationRunner {
       const last=[...planned].reverse().find(p=>!p.skipped && (p.part.component.mark || p.part.component.nativeElementId===108005129));
       if (last) last.part={...last.part,produce:{...last.part.produce,地:1}};
     }
-    for (const part of petExtras) planned.push({ part, parentOnly:true, burn:part.component.element==='火' && part.component.hits===6,
+    for (const part of petExtras) planned.push({ part, parentOnly:true, burn:part.component.element==='火' && part.component.hits===burnTicks,
       marksBefore: tempMarks, marksAfter: tempMarks });
     if (summon && !present && summon.component.coffinWave) {
       const wave = summon.component.coffinWave;
@@ -2175,7 +2175,8 @@ export class RotationRunner {
             },this.input.attributes,explained.explanation,effects,action.actor,end));
           }
           if (item.burn) {
-            state.dots.push({instance:enemy.instance,part,next:end+1000,interval:1000,tick:0,ticks:hits,fullExpected:damage*hits,settled:0,refreshedAt:0,
+            const interval=markEffects.burn.interval;
+            state.dots.push({instance:enemy.instance,part,next:end+interval,interval,tick:0,ticks:hits,fullExpected:damage*hits,settled:0,refreshedAt:0,
               calculation:calculations[calculations.length-1],buffs:this.collectRows?[...activeBuffs(effects,part.actor,end),...current.buffs]:undefined});
             continue;
           }

@@ -5,6 +5,7 @@ import { mechanismEvidence } from './mechanism-evidence';
 import { gradeMechanism } from './grade-mechanisms';
 import { referenceGap } from '../../src/combat/engine/actionEvidence';
 import { readBatch } from './combat-data.mjs';
+import { propertyProfiles } from '../../src/data/combatRules';
 import type { PetSkillsMap, PetSkill } from '../../src/logic/team';
 import { mutableFactors, type PetBuildData } from '../../src/logic/petBuild';
 import { petPayment } from '../../src/combat/rules/petPayment';
@@ -478,7 +479,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     ({ key, clause: i + 1, owners, text, ...classify(key, text) })));
   const elements = Object.entries(formulas.overrides).map(([key, row]) => {
     const el = key.split(':')[2], config = formulas.elements[el];
-    const evidence = config.unresolved ? record('待确认', row.params[1] < 0 ? '未解析的负值，禁止按攻击套用' : '无有效名称或公式，隔离')
+    const property = propertyProfiles[el];
+    const evidence = config.unresolved && property ? record('交叉核对', `属性变更公式 ${property.formula}，同级参数已核对，不作攻击或回能`)
+      : config.unresolved ? record('待确认', row.params[1] < 0 ? '未解析的负值，禁止按攻击套用' : '无有效名称或公式，隔离')
       : config.formulas[0] !== 1 || config.formulas[1] === 2053 ? record('待确认', '有条件前置或来源面板限制')
         : record('交叉核对', '仅同级倍率、元素类型与公式来源；不表示动作已接入');
     return { key, rows: row.rows, formulas: config.formulas, recovery: config.recovery, ...evidence };

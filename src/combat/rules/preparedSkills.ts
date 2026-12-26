@@ -4,6 +4,7 @@ import type { LayerInput } from '../../logic/layers';
 import type { TeamMods } from '../../logic/damage';
 import type { SupportPayment } from '../optimizer/supportPlan';
 import { coffinBonus, scaleSupport } from './support';
+import { propertyBp } from '../../data/combatRules';
 
 interface SourceSkill {
   id?: string;
@@ -19,6 +20,7 @@ interface Transfer {
   mods?: TeamMods;
 }
 interface Context {
+  skillLevel: number;
   grade: number;
   paid: boolean;
   facts: LayerInput;
@@ -40,7 +42,7 @@ const attributes = (values: Record<string, number>): Rule => ({ resolve: () => (
 const rules: Record<string, Rule> = {
   '10100313': attributes({ 1229: 2400 }),
   '10100713': attributes({ 52: 2000, 54: 2000 }),
-  '10101413': { resolve: ({ percent }) => ({ attributes: { 21: percent(/全队伤害提高([\d.]+)%/) * 100 } }) },
+  '10101413': { resolve: ({ skillLevel }) => ({ attributes: { 21: propertyBp(101014142,skillLevel) } }) },
   '10101461': { trigger: '10101412', resolve: ({ count, coffin }) => {
     const stacks = Math.min(3, count('10101412') + count('10101413'));
     return { stacks, mods: { allElement: stacks * coffin() } };
@@ -52,9 +54,9 @@ const rules: Record<string, Rule> = {
     const stacks = Math.min(4, (facts.pickups?.灵木之种 ?? 0) + (facts.pickups?.蝶生之种 ?? 0));
     return stacks ? { stacks, attributes: scaled(stacks) } : undefined;
   } },
-  '10700313': { resolve: ({ percent }) => ({ mods: { vulnerability: percent(/使敌方受到伤害提高([\d.]+)%/) } }) },
+  '10700313': { resolve: ({ skillLevel }) => ({ mods: { vulnerability: -propertyBp(107003263,skillLevel)/100 } }) },
   '10800212': { resolve: ({ scaled }) => ({ attributes: scaled() }) },
-  '10800213': { resolve: ({ paid, percent }) => paid ? { attributes: { 7: percent(/全队暴击率提高([\d.]+)%/) * 100 } } : undefined },
+  '10800213': { resolve: ({ paid, skillLevel }) => paid ? { attributes: { 7: propertyBp(108002012,skillLevel) } } : undefined },
   '10800261': { trigger: '10800222', resolve: ({ facts, waitForHeal, scaled }) =>
     (facts.skillHeals ? facts.skillHeals['10800222'] : waitForHeal) ? { attributes: scaled() } : undefined },
   '10800313': attributes({ 58: 2000 }),
@@ -69,7 +71,7 @@ const rules: Record<string, Rule> = {
   '11200213': { resolve: ({ paid, grade }) => paid ? { attributes: { 127: grade >= 6 ? 3000 : 1500 } } : undefined },
   '11200222': attributes({ 1001: 800 }),
   '19900112': { resolve: ({ grade }) => ({ attributes: { 29: grade >= 4 ? 1500 : 1000 } }) },
-  '19900122': { resolve: ({ percent }) => ({ attributes: { 1001: percent(/友方全体攻击力提高([\d.]+)%/) * 100 } }) },
+  '19900122': { resolve: ({ skillLevel }) => ({ attributes: { 1001: propertyBp(199001049,skillLevel) } }) },
   '19900161': { trigger: '19900112', resolve: ({ grade }) => ({ mods: { vulnerability: grade >= 4 ? 20 : 10 } }) },
   '19900812': attributes({ 1001: 500 }),
   '19900813': attributes({ 1229: 600 }),
@@ -91,7 +93,7 @@ export function preparedSkills(hero: HeroData, skills: readonly SourceSkill[], l
     const source = selectedSkillLevel(skill, levels);
     if (!source) continue;
     const detail = casts.find(c => c.id === id)?.text ?? source.description;
-    const effect = rule.resolve({ grade, facts, count, waitForHeal, paid: payments.some(p => p.skill === id && p.count > 0),
+    const effect = rule.resolve({ skillLevel: source.level, grade, facts, count, waitForHeal, paid: payments.some(p => p.skill === id && p.count > 0),
       coffin: () => coffinBonus(hero, level, grade),
       scaled: (stacks = 1) => scaleSupport(id, hero, level, grade, stacks),
       percent(pattern) {

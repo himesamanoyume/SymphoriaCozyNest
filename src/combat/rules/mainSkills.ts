@@ -5,6 +5,7 @@ import { coffinBonus, scaleSupport, thornReduction } from './support';
 import { shieldBenefits } from './katalu';
 import { pursuitActions } from './pursuit';
 import { addBreakReward } from './transferWindows';
+import { propertyBp } from '../../data/combatRules';
 
 interface Skill {
   id?: string;
@@ -91,8 +92,8 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant({ kind: 'bond' }, { attributes: { 1229: 2500, ...(grade >= 1 ? { 21: 2000 } : {}) },
       overloadDamage: grade >= 6 ? 30 : 0 }, 10);
   },
-  '10101413': ({ pct, cast, grant }) => {
-    grant(cast, { attributes: { 21: pct(/全队伤害提高([\d.]+)%/) * 100 } }, 24);
+  '10101413': ({ row, cast, grant }) => {
+    grant(cast, { attributes: { 21: propertyBp(101014142,row.level) } }, 24);
   },
   '10101461': ({ hero, level, grade, grant }) => {
     // 每次召唤或升级算一次；星决提升两级不是两次独立升级。无时间戳不追加周期事件。
@@ -142,9 +143,9 @@ const rules: Readonly<Record<string, MainRule>> = {
       grant({ ...cast, action: '星携技' }, { attributes: { 22: 8000 } }, 8);
     }
   },
-  '10700313': ({ grade, pct, cast, hit, grant }) => {
+  '10700313': ({ grade, row, cast, hit, grant }) => {
     if (grade >= 2) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 21: 1200 } }, 10);
-    grant(hit, { vulnerability: pct(/使敌方受到伤害提高([\d.]+)%/) }, 20);
+    grant(hit, { vulnerability: -propertyBp(107003263,row.level)/100 }, 20);
     if (grade >= 6) grant([cast, { kind: 'cast', action: '重击' }], { attributes: { 127: 1800 } }, 24);
   },
   '10800101': ({ grade, program, hero }) => {
@@ -200,8 +201,8 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant({ ...cast, action: '星鸣技' }, { attributes }, grade >= 1 ? 20 : 10);
     if (grade >= 1) grant({ ...cast, action: '星鸣技' }, { attributes: { 8: 2000 } }, 24);
   },
-  '10800213': ({ id, grade, pct, spend, grant }) => {
-    grant(['水', '冰'].map(element => ({ ...spend, element })), { attributes: { 7: pct(/全队暴击率提高([\d.]+)%/) * 100 } }, 24);
+  '10800213': ({ id, grade, row, spend, grant }) => {
+    grant(['水', '冰'].map(element => ({ ...spend, element })), { attributes: { 7: propertyBp(108002012,row.level) } }, 24);
     if (grade >= 6) grant({ kind: 'hit', actor: 'summon', skill: id, damageType: 'normal' }, { defenseReduction: 20 }, 6);
   },
   '10800261': ({ id, hero, level, grade, grant }) => {
@@ -247,8 +248,8 @@ const rules: Readonly<Record<string, MainRule>> = {
   '11100112': ({ hit, grant }) => {
     grant({ ...hit, action: '星鸣技' }, { breakDamage: 15 }, 15);
   },
-  '11100113': ({ id, grade, source, program, pct, hit, spend, grant }) => {
-    grant(spend, { attributes: { 222: pct(/自身架势破坏效率提高([\d.]+)%/) * 100 } }, 15);
+  '11100113': ({ id, grade, source, program, row, hit, spend, grant }) => {
+    grant(spend, { attributes: { 222: propertyBp(111001577,row.level) } }, 15);
     if (grade >= 4) grant(hit, { vulnerability: 15 }, 24);
     if (grade >= 6) for (const element of ['风', '雷']) {
       const status = `hero:${id}:overload:${element}`;
@@ -308,8 +309,8 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 6) triggers.push({ kind: 'cast', skill: '19900113', action: '星决技' });
     if (grade >= 2) grant(triggers, { allElement: 15 }, 24);
   },
-  '19900122': ({ pct, cast, grant }) => {
-    grant({ ...cast, action: '星携技' }, { attributes: { 1001: pct(/友方全体攻击力提高([\d.]+)%/) * 100 } }, 24);
+  '19900122': ({ row, cast, grant }) => {
+    grant({ ...cast, action: '星携技' }, { attributes: { 1001: propertyBp(199001049,row.level) } }, 24);
   },
   '19900161': ({ grade, grant }) => {
     grant({ kind: 'hit', skill: '19900112', action: '星鸣技', damageType: 'normal' }, { vulnerability: grade >= 4 ? 20 : 10 }, 24);

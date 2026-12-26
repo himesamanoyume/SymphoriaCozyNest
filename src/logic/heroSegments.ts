@@ -11,7 +11,7 @@
  * 只有一击不写「击」，没有分段不写「段」。
  */
 import { DataVersionError, dataUrl, fetchJSON } from "../data/client";
-import { equalHitGroups } from '../data/combatRules';
+import { equalHitGroups, propertyProfiles } from '../data/combatRules';
 import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
 import { compileSummons } from '../combat/formulas/summons';
 import { compileFireworks } from '../combat/rules/fireworks';
@@ -326,7 +326,9 @@ export function buildSegments(
     const summonKind = summon ? (/普攻/.test(name) ? "普攻" : /重击/.test(name) ? "重击" : /技能/.test(name) ? "星鸣技" : "") : "";
     for (const [el, ratio] of list) {
       if (seen.has(el)) continue;
-      const entry = data.names.elements[String(el)];
+      // 旧版按排序后的全表分配 seg 键，属性变更行也占一个序号。
+      // 仅在旧键排序时保留占位；下面仍由类型和公式过滤，绝不产生攻击。
+      const entry = data.names.elements[String(el)] ?? (propertyProfiles[el] ? ['<nil>','<nil>'] : undefined);
       if (!entry) continue;
       // 风残响是叠层变体，不是基础段。
       if (/风残响/.test(entry[0])) continue;
@@ -388,7 +390,7 @@ export function buildSegments(
     const index = restored && segment.el === 101014097 ? kept.length : legacyIndex++;
     const { el, owner, ratio } = segment;
     const type = data.attrs.elements[el]?.[1];
-    if (ratio <= 0 || ![1, 2, 6, 7].includes(type) || data.names.elements[el]?.[0] === '<nil>') continue;
+    if (propertyProfiles[el] || ratio <= 0 || ![1, 2, 6, 7].includes(type) || data.names.elements[el]?.[0] === '<nil>') continue;
     segment.legacyIndex = index;
     // 条件轨道与基础轨道同挂在一个星决下，不能把两套命中混为一次施放。
     if (skillId === '10101013' && /风共鸣足够|层数足够/.test(segment.nativeLabel ?? '')) continue;

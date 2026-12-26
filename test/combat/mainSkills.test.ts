@@ -39,7 +39,7 @@ it('姬瑟贝露必须在星决本体命中后12秒内新破坏架势，缺时�
   for (const level of [1, 12]) {
     const program = mainSkillProgram(hero, 100, 0, heroes[hero.id].skills, { '11200113': level });
     const effect = program.bonuses.find(b => b.attributes?.['1001'])!;
-    expect(effect.attributes!['1001']).toBe(level === 1 ? 1500 : 3200);
+    expect(effect.attributes!['1001']).toBe(level === 1 ? 1500 : 3150);
     for (const delay of [undefined, 12, 12.01]) {
       const battle = createBattle(program.triggers);
       battle.dispatch({ actor: 'main', kind: 'break', time: 0 });
@@ -88,8 +88,8 @@ it('阿比的易伤在第一击之后生效，不能按趁胜追击的消费层�
     expect(result.rows[0][0].snapshot.mods.vulnerability).toBeUndefined();
     expect(result.rows[1][0].snapshot.mods.vulnerability).toBeUndefined();
     expect(result.rows[1].map(p => p.component.hits)).toEqual([1, 10]);
-    expect(result.rows[1][1].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 32);
-    expect(result.rows[2][0].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 32);
+    expect(result.rows[1][1].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 31.5);
+    expect(result.rows[2][0].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 31.5);
     expect(result.rows[2][0].snapshot.mods.breakNonOverload).toBe(50);
     expect(result.final.mods.breakNonOverload).toBe(60);
     expect(result.final.modifiers.find(m => m.kind === 'breakNonOverload')?.value).toBe(10);

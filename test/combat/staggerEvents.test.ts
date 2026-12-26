@@ -26,7 +26,7 @@ it('星决命中后12秒内由主控新破坏，破坏当击不吃效果；已�
   expect(parts.map(p => [p.result.component.hits, p.snapshot.broken])).toEqual([[1, false], [2, true]]);
   expect(bonus('1901060', parts[0].snapshot)).toBeUndefined();
   expect(bonus('1901060', parts[1].snapshot)?.attributes['1001']).toBe(3000);
-  expect(bonus('11200113', parts[1].snapshot)?.attributes['1001']).toBe(3200);
+  expect(bonus('11200113', parts[1].snapshot)?.attributes['1001']).toBe(3150);
   expect(bonus('11200113', r.axisResult.final)).toBeUndefined();
   expect(bonus('1901060', r.axisResult.final)).toBeDefined();
   for (const other of [run(axis, true), run(axis, false, false)]) {

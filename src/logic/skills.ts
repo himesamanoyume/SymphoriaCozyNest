@@ -1,7 +1,7 @@
 // 技能描述解析：把文本里的伤害/治疗拆成可计算的段
 // 参考 wiki 伤害计算器的正则思路，但做了归并，便于展示
 
-import { paymentClauses, type MarkRule } from '../combat/rules/marks';
+import { markRatio, paymentClauses, type MarkRule } from '../combat/rules/marks';
 import { markExtras } from '../combat/rules/markExtras';
 
 export type DamageBasis = "ATK" | "DEF" | "MAXHP";
@@ -294,7 +294,7 @@ export function parseSkill(
           label: `${skill.title} · ${name}（${count}枚）`,
           basis: "ATK",
           mark,
-          ratio: mark.perMark ? 40 : 40 * count,
+          ratio: markRatio(element) * (mark.perMark ? 1 : count),
           hits: mark.perMark ? count : 1,
           element,
           type: "overload",

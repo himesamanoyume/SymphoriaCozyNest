@@ -31,6 +31,21 @@ it('源脉必须逐节点核对增量和单位，末节点数值相同也不能�
 });
 
 const batch = readBatch();
+it('恢复批次的二十类属性配置与攻击隔离，火光印记按消耗枚数和独立触发周期核对',()=>{
+  const {profiles,marks,digest}=batch.shared.precision;
+  expect(digest).toBe(batch.rotation.source.recoveryHash);
+  expect(Object.keys(profiles)).toHaveLength(20);
+  for (const [el,profile] of Object.entries(profiles) as [string,{levels:Record<string,number[]>}][]) {
+    expect(Object.keys(profile.levels)).toHaveLength(12);
+    expect(batch['hero-formulas'].elements[el]).toEqual({unresolved:true});
+  }
+  expect(profiles['107003263']).toMatchObject({attribute:22,formula:5,levels:{12:[-3150]}});
+  expect(profiles['112001272']).toMatchObject({attribute:1,mode:2,formula:3,levels:{12:[3150]}});
+  expect(profiles['101014142']).toMatchObject({attribute:21,mode:1,formula:5,levels:{12:[3150]}});
+  expect(marks[197]).toEqual({formula:107205,pack:150,type:10,ratio:10});
+  expect(marks[996]).toEqual({formula:107205,pack:950,type:6,ratio:30});
+  expect(marks.burn).toEqual({interval:1000,duration:6100,immediate:false});
+});
 it('无效攻击的增益旁证逐档核验，不放过中间档、相反符号、上限或父技能漂移',()=>{
   const b=structuredClone(batch);
   expect(checkHeroBuffEvidence(b)).toEqual([]);

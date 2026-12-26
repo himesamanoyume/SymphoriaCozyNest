@@ -11,7 +11,7 @@ import { checkSkillCosts, skillCostRows } from './skill-costs.mjs';
 const [input, game, wanted] = process.argv.slice(2);
 if (!input || !game) throw Error('请指定导出目录、客户端游戏版本和可选的导出批次');
 const dir = resolve(input), version = pickVersion(dir, wanted);
-if (version !== '4.1.1') throw Error('请指定完整的 4.1.1 导出');
+if (version !== '4.2.1') throw Error('请指定已校验的 4.2.1 导出');
 const env = { ...process.env, SYMPHORIA_CLIENT_VERSION: clientVersion(version, game),
   SYMPHORIA_CN_DIR: resolve(process.env.SYMPHORIA_CN_DIR ?? 'tmp/cn-35614636') };
 const tmp = resolve('tmp');

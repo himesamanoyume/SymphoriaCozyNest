@@ -3,6 +3,19 @@ import type { AffixEntry, Equipment, HeroData, MainStat } from '../logic/loadout
 
 // 来自同一批客户端表。两页和求解 Worker 共用，不需为毕业搭配下载整份排轴数据。
 export const combatVersion = rules.version;
+export const propertyProfiles: Readonly<Record<string, {
+  attribute: number; mode: number; formula: number; time: number; levels: Record<number, readonly number[]>;
+}>> = rules.precision.profiles;
+export const contactFrames: Readonly<Record<string, Record<number, { player: number; frames: readonly number[] }>>> = rules.precision.contacts;
+export const markEffects = rules.precision.marks;
+export const burnTicks = Math.floor(markEffects.burn.duration / markEffects.burn.interval);
+
+/** 公式 3、5 分别给百分比和面板原值；两种都以基点传给现有增益规则。 */
+export function propertyBp(element: number, level: number) {
+  const p=propertyProfiles[element], values=p?.levels[level];
+  if (!values || ![3,5].includes(p.formula)) throw Error(`缺少属性变更参数 ${element} Lv${level}`);
+  return values[0];
+}
 export const overloadCritical = rules.overloadCritical;
 const limits:Readonly<Record<string,readonly (number|null)[]>> = rules.limits;
 export function boundedAttribute(id:string, value:number) {

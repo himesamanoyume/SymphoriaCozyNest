@@ -149,7 +149,7 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('pet:50000404:5', '恢复自身')?.links).toContain('selfRecovery');
   expect(find('pet:50057501:5', '自身攻击力')?.reason).toContain('估算一次');
   expect(find('factor:532098:1')?.status).toBe('操作假设');
-  expect(report.elements.find(r => r.key === '10700313:1:107003263')).toMatchObject({ status: '待确认', reason: expect.stringContaining('负值') });
+  expect(report.elements.find(r => r.key === '10700313:1:107003263')).toMatchObject({ status: '交叉核对', reason: expect.stringContaining('属性变更公式 5') });
   expect(new Set(report.clauses.map(x => x.key)).size).toBe(report.sourceCount);
   expect(new Set(report.elements.flatMap(r => r.rows)).size).toBe(bundle.formulas!.source.rows);
 });

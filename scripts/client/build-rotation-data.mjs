@@ -15,11 +15,12 @@ import { passiveRecovery } from './pet-restoration.mjs';
 import { buildEnemies, defenseReference } from './build-enemies.mjs';
 import { buildHeroes, cnTables, checkSkillTables, giftCatalog } from './cn-tables.mjs';
 import { checkClientEffects, compileEffectValues } from './effect-values.mjs';
+import { compilePrecision } from './precision-rules.mjs';
 
 const dir = process.argv[2];
-if (!dir) throw Error('缺少 4.1.1 导出目录');
+if (!dir) throw Error('缺少 4.2.1 导出目录');
 const outFile = process.argv[3] ?? 'public/data/rotation.json';
-const version = '4.1.1';
+const version = '4.2.1';
 const files = readdirSync(dir);
 const report = readFileSync(join(dir, `export-${version}.txt`), 'utf8').replace(/\r/g, '');
 if (!report.startsWith(`SYM DATA EXPORT ${version}\nSCOPE all\nSTATUS COMPLETE\n`)) throw Error('需要完整的全量导出');
@@ -60,20 +61,20 @@ const restraint = Object.fromEntries(elements.map(row => {
 const timings = {};
 let timingOk = 0;
 for (const [id, state, , , , , fpsText, frameText, , , , limited] of rows('skill-timing')) {
-  if (state !== 'OK' || limited === 'true') continue;
+  // 旧时间表的 limited 也包含资源引用预算。动作本身完整时由独立轨道表核对。
+  if (state !== 'OK') continue;
   const fps = Number(fpsText);
   if (!Number.isInteger(fps) || fps <= 0) continue;
   const frames = frameText.split('|').filter(Boolean).map(part => part.split(':').map(Number));
   const count = Math.max(0, ...frames.map(part => part[3] || 0));
   if (!count) continue;
-  timings[id] = { fps, frames: count, seconds: Math.round(count / fps * 1000) / 1000 };
+  timings[id] = { fps, frames: count, seconds: Math.round(count / fps * 1000) / 1000,
+    ...(limited === 'true' && {metadataLimited:true}) };
   timingOk++;
 }
 
 const weakBreak = {};
 const recovery = {};
-
-// 只读取正式导出。没有行为轨道时，不从旧目录补弹数、印记收支或共用技能归属。
 
 // 奇波特技能量：来自 skillsubLogic 的 get_kiBoSpMax / get_kiBoInitialSp / get_spCost。
 // spCost 按上限百分比换算（多数为 100，即充满一次）；回复来自元素配置 get_petRecoverSP。
@@ -96,6 +97,7 @@ const jointIds = new Set();
 const jointCooldown = new Map();
 const logic = new Map();
 const elementRows = rows('skill-element-values');
+const precision=compilePrecision(dir,pages,rows,timings,elementRows);
 const petSpecialIds = new Set();
 const pets = rows('pet').map(fields).filter(pet => pet.get_iconographyshow === '1' && pet.get_isBattle === 'true');
 for (const pet of pets) {
@@ -209,8 +211,7 @@ for (const file of pages('element-config')) {
     if (sp[0] > 0 || sp[1] > 0 || (!joint && sp[2] > 0)) recovery[el] = sp;
   }
 }
-// 这些动作内各组的属性、破韧与回能相同；按全部等级的显示舍入求唯一总击数。
-// 不从总击数反推实际命中帧或各元素出现次序。
+// 按十二档显示舍入求唯一总击数，分组和次序另用同一播放器的注入轨道核对。
 const equalHitGroups = {};
 for (const [skill, slot, owner, elements] of [
   ['19900112', 0, '19900112', [199001013, 199001218]],
@@ -229,6 +230,9 @@ for (const [skill, slot, owner, elements] of [
     max = Math.min(max, Math.floor((total * 100 + 50) / ratios[0]));
   }
   if (min !== max) throw Error(`总击数不唯一 ${skill}`);
+  const contacts=elements.map(el=>precision.contacts[owner]?.[el]);
+  if (!contacts.every(Boolean) || new Set(contacts.map(c=>c.player)).size!==1 ||
+    contacts.reduce((n,c)=>n+c.frames.length,0)!==min) throw Error(`注入帧与等级总倍率不符 ${skill}:${slot}`);
   equalHitGroups[`${skill}:${slot}`] = { elements, hits: min };
 }
 
@@ -376,7 +380,7 @@ const heroProfiles = Object.fromEntries(heroes.map(h => {
   if (!h.get_name || !/^[1-5]$/.test(h.get_position)) throw Error(`角色职业或名称缺失 ${h.get_id}`);
   return [h.get_id, { name: h.get_name, profession: h.get_position }];
 }));
-const shared = { version, cnVersion: cn.version, hashes, restraint, pressure, defenseReference:defenseReference(cn,templates), ...combatLimits(table,cn), heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, gear, growth, petTechniques,
+const shared = { version, cnVersion: cn.version, hashes, restraint, pressure, defenseReference:defenseReference(cn,templates), ...combatLimits(table,cn), heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, precision, soulEffects, soulHash, gear, growth, petTechniques,
   passiveRecovery: passiveRecovery(resources['pet-builds']), petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
   levels: jointPets[p.get_id].levels,
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
@@ -389,6 +393,7 @@ const data = {
   schema: 1,
   source: {
     exportVersion: version,
+    recoveryHash:precision.digest,
     sharedHash,
     sha256: hash(readFileSync(join(dir, `export-${version}.txt`))),
     timingRows: timingOk,

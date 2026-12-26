@@ -6,6 +6,7 @@ import type { EffectAmount } from '../../logic/effects';
 import { resolveAmount } from '../../logic/effects';
 import { supportHealCount } from '../formulas/healing';
 import { echoCharges } from './echo';
+import { propertyProfiles } from '../../data/combatRules';
 
 /** 两种动作同用普攻等级；负数参数 107002294/297 是减防的旁证，不能当作攻击。 */
 export function thornReduction(text: string) {
@@ -22,19 +23,20 @@ export function sharesPanel(id: string, grade: number) {
 interface SupportScale {
   attributes: readonly string[];
   amount: EffectAmount;
-  upgrade?: { grade: number; extra: number };
+  upgrade?: { grade: number; amount: EffectAmount };
 }
 
 // 按技能正文的「基础生命值上限」使用来源白值，不借主控面板。连续缩放仍待实测取整。
-// 107002266/267 与 107002284/285 参数 B、H 分别是 3200/1600、4800/3200。
-const healthScale = (base: number, per: number, cap: number): EffectAmount => ({
-  base, cap, scale: { attribute: '5', basis: 'sourceBase', per, gain: 100 },
-});
+// 2063：min(B, source.MAXHP[4] × A / 10000 + H)。十二档缩放参数相同。
+function healthScale(element:number):EffectAmount {
+  const [gain,cap,base]=propertyProfiles[element].levels[1];
+  return {base,cap,scale:{attribute:'5',basis:'sourceBase',per:10000,gain}};
+}
 const scales: Record<string, SupportScale> = {
-  '10700213': { attributes: ['53', '55'], amount: healthScale(1600, 1000, 3200), upgrade: { grade: 4, extra: 1600 } },
-  '10700261': { attributes: ['53', '55'], amount: healthScale(400, 4000, 800) },
-  '10800212': { attributes: ['7'], amount: healthScale(1000, 1600, 2000) },
-  '10800261': { attributes: ['8'], amount: healthScale(1500, 1000, 3000), upgrade: { grade: 6, extra: 3000 } },
+  '10700213': { attributes: ['53', '55'], amount: healthScale(107002266), upgrade: { grade: 4, amount: healthScale(107002284) } },
+  '10700261': { attributes: ['53', '55'], amount: {base:400,cap:800,scale:{attribute:'5',basis:'sourceBase',per:4000,gain:100}} },
+  '10800212': { attributes: ['7'], amount: healthScale(108002158) },
+  '10800261': { attributes: ['8'], amount: healthScale(108002118), upgrade: { grade: 6, amount: healthScale(480066002) } },
 };
 
 export function scaleSupport(skillId: string, hero: HeroData, level: number, grade: number, stacks = 1): Record<string, number> {
@@ -42,18 +44,19 @@ export function scaleSupport(skillId: string, hero: HeroData, level: number, gra
   const base = hero.base[Math.min(hero.base.length, Math.max(1, level)) - 1]?.['5'];
   if (!rule || base == null) throw Error(`支援技能缺少成长参数 ${skillId} Lv${level}`);
   const hp = hero.grades.reduce((n, g) => n + (g.grade <= grade ? g.attributes['5'] ?? 0 : 0), base);
-  const amount = resolveAmount(rule.amount, { sourceBase: { '5': hp }, sourceTotal: {} });
+  const scaled=rule.upgrade && grade>=rule.upgrade.grade ? rule.upgrade.amount : rule.amount;
+  const amount = resolveAmount(scaled, { sourceBase: { '5': hp }, sourceTotal: {} });
   if (amount === null) throw Error(`支援技能来源数值无效 ${skillId} Lv${level}`);
-  const extra = rule.upgrade && grade >= rule.upgrade.grade ? rule.upgrade.extra : 0;
   // 育树之风先对每层的来源缩放封顶，再乘已拾取层数。
-  return Object.fromEntries(rule.attributes.map(id => [id, (amount + extra) * stacks]));
+  return Object.fromEntries(rule.attributes.map(id => [id, amount * stacks]));
 }
 
 // 101014153/154 的 A=4167、B=1000/2000、H=500/1500 与正文的 1%/240 和六定弦吻合。
 export function coffinBonus(hero: HeroData, level: number, grade: number) {
   const base = hero.base[Math.min(hero.base.length, Math.max(1, level)) - 1]?.['229'] ?? 0;
   const strength = hero.grades.reduce((n, g) => n + (g.grade <= grade ? g.attributes['229'] ?? 0 : 0), base);
-  return Math.min(10, 5 + strength / 240) + (grade >= 6 ? 10 : 0);
+  const [a,b,h]=propertyProfiles[grade>=6?101014154:101014153].levels[1];
+  return Math.min(b,strength*a/10000+h)/100;
 }
 
 // 定弦额外产出必须同时进入准备账本和来源说明。只处理默认动作里确实存在的触发。

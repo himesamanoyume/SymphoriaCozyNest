@@ -444,8 +444,8 @@ it('差额可由多组混合补齐时不擅自放大单段；仅接受唯一整�
   expect(uniqueExtraHits([31.5], 126.5)).toEqual([4]);
 });
 
-it('按 4.1.1 校验共用技能、定弦与克制方向', () => {
-  expect(combatVersion).toBe('4.1.1');
+it('按 4.2.1 校验共用技能、定弦与克制方向', () => {
+  expect(combatVersion).toBe('4.2.1');
   expect(data.source).toMatchObject({ exportVersion: combatVersion, sharedHash });
   expect(Object.keys(heroCosts)).toHaveLength(144);
   expect(heroCosts['10700113']).toEqual({ cooldownMs: 0, energyCost: 100 });
