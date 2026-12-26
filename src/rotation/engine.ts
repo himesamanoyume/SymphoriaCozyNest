@@ -30,6 +30,7 @@ import { abyssCritical, abyssSetup } from './abyss';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { petAilmentIds } from '../combat/rules/petSecondary';
 import { prepareTechnique, techniqueRoll, type PetHistory } from './petCombat';
+import { periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
   isSymphoriaWhisperHit, SYMPHORIA_WIND_MS, type SymphoriaState,
@@ -113,6 +114,28 @@ function withExplanation(calc: RotationRowCalculation, attributes: RotationSimul
   return calc;
 }
 
+/** 随受击实例消失的持续伤害。保留施加时的面板和分支期望；各分支只复制时钟。 */
+interface TimedDamage {
+  instance: string;
+  part: RotationSegment;
+  next: number;
+  interval: number;
+  tick: number;
+  ticks: number;
+  /** 当前层数不变时的整段期望；刷新只改变此后的跳数。 */
+  fullExpected: number;
+  settled: number;
+  refreshedAt: number;
+  stacks?: PeriodicStacks;
+  calculation?: RotationRowCalculation;
+  buffs?: RotationBuffSnapshot[];
+}
+
+// 直接求累计值，避免连续相加 30 次把恰好 x.5 的期望舍低一分。
+function accruedDamage(dot:TimedDamage,tick=dot.tick) {
+  return dot.settled+dot.fullExpected*((tick-dot.refreshedAt)/dot.ticks);
+}
+
 interface SimState {
   time: number;
   waveIndex: number;
@@ -123,6 +146,7 @@ interface SimState {
   triggerDue: Map<string, number>;
   follows: Map<number, FollowState>;
   cycles: Map<number, { kind:'木棺周期'|'法阵周期'; action: RotationSegment; next: number; round: number; stage: number; shocks: number; groups: DamageComponent[][] }>;
+  dots: TimedDamage[];
   energy: Map<number, ActorEnergy>;
   pets: Map<number,PetHistory>;
   critical: Map<number,CriticalState>;
@@ -147,6 +171,7 @@ interface SimState {
 }
 
 interface PlannedPart {
+  burn?: boolean;
   parentOnly?: boolean;
   signal?: HeroAction['signal'];
   markedOnly?: boolean;
@@ -286,6 +311,7 @@ function cloneState(state: SimState): SimState {
     triggerDue: new Map(state.triggerDue),
     follows: new Map(state.follows),
     cycles: new Map([...state.cycles].map(([index, value]) => [index,{ ...value }])),
+    dots: state.dots.map(dot=>({...dot})),
     energy: new Map([...state.energy].map(([index, value]) => [index, { ...value }])),
     pets: new Map([...state.pets].map(([index,value])=>[index,{...value}])),
     critical:new Map(state.critical),
@@ -907,7 +933,7 @@ export class RotationRunner {
         time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: input.actors.find(a => a.index === 0)?.index,
         readyAt: new Map(), echoDue: new Map(), triggerDue: new Map(), follows: new Map(), cycles: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
         battles: initialBattles(input.actors), buffs: initialBuffs(input.actors), buffRevision: 0,
-        marks: {}, totalDamage: 0, pets:new Map(), critical:new Map(),
+        marks: {}, totalDamage: 0, pets:new Map(), critical:new Map(), dots:[],
         rows: [], actions: 0, valid: true, killed: false, killTimeMs: 0,
       };
       for (const { statics } of abyss.values()) for (const def of statics) applyTimedBuff(this.state, def, 0);
@@ -969,7 +995,21 @@ export class RotationRunner {
   }
 
   get pendingAttacks(): boolean {
-    return this.state.cycles.size > 0;
+    return this.state.cycles.size > 0 || this.state.dots.length>0;
+  }
+
+  /** 只剩快照伤害时，先用所有剩余跳数的伤害上界排除无法击杀的分支。召唤物仍须逐击模拟。 */
+  canFinishWithPendingAttacks(): boolean {
+    const {cycles,dots}=this.state;
+    if (cycles.size) return true;
+    if (!dots.length) return false;
+    let remaining=this.remainingHp();
+    for (const dot of dots) {
+      const ticks=Math.min(dot.ticks-dot.tick,1+Math.floor((this.maxMs-dot.next)/dot.interval));
+      if (ticks>0) remaining-=Math.round(accruedDamage(dot,dot.tick+ticks))-Math.round(accruedDamage(dot));
+      if (remaining<=0) return true;
+    }
+    return false;
   }
 
   remainingHp(): number {
@@ -1014,11 +1054,73 @@ export class RotationRunner {
     for (const actor of this.input.actors) if (actor.petResources?.per20Seconds) restorePet(pools.get(actor.index)!, petPulse(actor,from,to));
   }
 
+  private queueAilment(dot:TimedDamage, stacks:PeriodicStacks) {
+    const queue=this.state.dots;
+    for(let i=queue.length-1;i>=0;i--) {
+      const prior=queue[i];
+      if (!prior.stacks || prior.instance!==dot.instance || prior.part.component.name!==dot.part.component.name) continue;
+      prior.stacks=reserveNewStacks(prior.stacks,stacks);
+      const left=remainingOutcomes(prior.stacks);
+      if (!left.length) {queue.splice(i,1);continue;}
+      prior.settled=accruedDamage(prior);
+      prior.refreshedAt=prior.tick;
+      prior.fullExpected=left.reduce((sum,o)=>sum+o.probability*(o.result.expected*prior.ticks),0);
+      if (prior.calculation) prior.calculation={...prior.calculation,result:left[0].result,outcomes:left};
+    }
+    dot.stacks=stacks;
+    queue.push(dot);
+  }
+
+  private applyTick(dot:TimedDamage, enemy:EnemyState, active?:number) {
+    const state=this.state, time=dot.next, part=dot.part, component=part.component;
+    this.recoverUntil(state.time,time,active);
+    advanceBattles(state,time);
+    expireEnemies(state,time);
+    state.time=time;
+    dot.next+=dot.interval;
+    // 分支期望按累计差取整，不能把每跳不足一点的概率伤害全舍去。
+    const before=Math.round(accruedDamage(dot));
+    dot.tick++;
+    const expected=Math.round(accruedDamage(dot))-before;
+    const damage=Math.min(expected,enemy.hp);
+    enemy.hp-=damage;
+    state.totalDamage+=damage;
+    enemy.alive=enemy.hp>0;
+    if (enemy.alive) syncEnemyBars(enemy,time,this.input.effects);
+    else dispatchBattleEvent(state,part.actor,{kind:'kill',skill:part.skillId,enemies:[enemy.instance]});
+    if (this.collectRows && dot.calculation) {
+      const base=dot.calculation;
+      const calc:RotationRowCalculation={wave:base.wave,enemyName:base.enemyName,result:base.result,panel:base.panel,snapshotMs:time-dot.tick*dot.interval,
+        outcomes:base.outcomes,rageReduction:base.rageReduction,actual:damage,expected,buffs:dot.buffs,
+        get explanation(){return base.explanation;}};
+      const effects=part.source==='pet'?this.input.effects.filter(effect=>effect.scope!=='actor'):this.input.effects;
+      const snapshot=evaluateActorSnapshot(state,this.actorMap,part.actor,part,time,part.source==='hero',enemy,active);
+      state.rows.push({index:state.rows.length,segmentId:part.id,actor:part.actor,actorName:this.actorMap.get(part.actor)!.name,
+        skillId:part.skillId,skillTitle:part.skillTitle,componentName:component.name,category:component.category,
+        derived:component.category==='奇波附伤'?'奇波附伤':'火印记灼烧',type:component.type,element:component.element,
+        startMs:time,endMs:time,timeMs:time,durationMs:0,chainMs:0,delayMs:0,targetCount:1,hit:dot.tick,hitTotal:dot.ticks,
+        damage,calculations:[calc],enemies:this.snapshots(time),buffs:[...activeBuffs(effects,part.actor,time),...snapshot.buffs],marks:{...state.marks},marksBefore:{...state.marks},
+        skillStates:skillStatesSnapshot(state,this.input.actors,time),energy:energySnapshot(state)});
+    }
+    advanceWave(state,this.input.waves,time,this.input.effects,this.maxMs);
+    this.recoverUntil(time,state.time,active);
+  }
+
   /** 周期不占施放次数、切人或冷却。每次只取到期的一轮，与手动轴和搜索共用逐击结算。 */
   private flushAttacks(until: number, active = this.state.prevActor) {
     const state = this.state;
-    while (state.cycles.size && !state.killed && state.valid) {
-      const next = [...state.cycles.values()].reduce((a,b) => a.next <= b.next ? a : b);
+    while (this.pendingAttacks && !state.killed && state.valid) {
+      this.input.signal?.throwIfAborted();
+      const next = state.cycles.size ? [...state.cycles.values()].reduce((a,b) => a.next <= b.next ? a : b) : undefined;
+      const dot=state.dots.length ? state.dots.reduce((a,b)=>a.next<=b.next?a:b) : undefined;
+      if (dot && (!next || dot.next<=next.next)) {
+        if (dot.next>Math.min(until,this.maxMs)) break;
+        const enemy=state.waves[state.waveIndex]?.find(e=>e.instance===dot.instance && e.alive);
+        if (enemy && dot.next>=state.time) this.applyTick(dot,enemy,active);
+        if (!enemy?.alive || dot.tick>=dot.ticks || dot.next<state.time) state.dots.splice(state.dots.indexOf(dot),1);
+        continue;
+      }
+      if (!next) break;
       const at = next.next;
       if (at > Math.min(until,this.maxMs)) break;
       const field=next.kind==='法阵周期';
@@ -1239,7 +1341,7 @@ export class RotationRunner {
     const key = `${action.actor}:${action.skillId}`;
     const readyTime = follow ? 0 : isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
     let start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
-    if (!tick && state.cycles.size) {
+    if (!tick && this.pendingAttacks) {
       this.flushAttacks(start);
       if (state.killed) return {ok:true};
       start = Math.max(start,state.time);
@@ -1489,7 +1591,8 @@ export class RotationRunner {
         for (const extra of d.automaticBasic) append(extra,'普攻自动追击');
       }
       if (mark) for (const component of markExtras(mark.skillId, part.component.element, part.consume[part.component.element])) {
-        planned.push({ part: { ...part, component, consume: {}, produce: {}, delayMs: 0 }, marksBefore: after, marksAfter: after });
+        planned.push({ part: { ...part, component, consume: {}, produce: {}, delayMs: 0 }, parentOnly:true,
+          burn:component.element==='火', marksBefore: after, marksAfter: after });
       }
       tempMarks = after;
       if (wood) {
@@ -1504,7 +1607,8 @@ export class RotationRunner {
       const last=[...planned].reverse().find(p=>!p.skipped && (p.part.component.mark || p.part.component.nativeElementId===108005129));
       if (last) last.part={...last.part,produce:{...last.part.produce,地:1}};
     }
-    for (const part of petExtras) planned.push({ part, parentOnly:true, marksBefore: tempMarks, marksAfter: tempMarks });
+    for (const part of petExtras) planned.push({ part, parentOnly:true, burn:part.component.element==='火' && part.component.hits===6,
+      marksBefore: tempMarks, marksAfter: tempMarks });
     if (summon && !present && summon.component.coffinWave) {
       const wave = summon.component.coffinWave;
       planned.push({part:{...summon,component:wave,componentKey:wave.key,delayMs:0,consume:{},produce:{}},
@@ -1584,7 +1688,7 @@ export class RotationRunner {
       else energy.hero = Math.max(0, energy.hero - need);
     }
 
-    if (!tick && state.cycles.size) {
+    if (!tick && this.pendingAttacks) {
       state.time = start;
       this.flushAttacks(end,action.actor);
       if (state.killed) return {ok:true};
@@ -1866,7 +1970,7 @@ export class RotationRunner {
       const igniteCast = !tick && part.source === 'hero' && !isSummonHit(part.component)
         && rememberAction(forms, actor, part, actionKind, end, item === planned[0]);
       if (igniteCast) signal('ignite');
-      const hitCount = Math.max(1, hits);
+      const hitCount = item.burn ? 1 : Math.max(1, hits);
       const combo=(tick==='法阵周期' || hero && !part.component.secondary) && hits && part.component.type==='normal' && !isSummonHit(part.component)
         ? this.input.actors.find(member=>member.heroId==='199008' && (member.index===actor.index || (member.grade??0)>=1)
           && (state.follows.get(member.index)?.combo??0)>end) : undefined;
@@ -1956,6 +2060,11 @@ export class RotationRunner {
               rageReduction: single.type === 'true' ? undefined : enemy.rageReduction,
             },this.input.attributes,explained.explanation,effects,action.actor,end));
           }
+          if (item.burn) {
+            state.dots.push({instance:enemy.instance,part,next:end+1000,interval:1000,tick:0,ticks:hits,fullExpected:damage*hits,settled:0,refreshedAt:0,
+              calculation:calculations[calculations.length-1],buffs:this.collectRows?[...activeBuffs(effects,part.actor,end),...current.buffs]:undefined});
+            continue;
+          }
           enemy.hp = Math.max(0, enemy.hp - damage);
           hitDamage += actual;
           if (enemy.hp <= 0) { enemy.alive = false; killedAny = true; }
@@ -1977,6 +2086,7 @@ export class RotationRunner {
             if (reduce + extra > 0 && reduceToughness(enemy, reduce + extra, end, joint ? 0 : this.input.data.joint?.timerMs ?? 0)) brokeThisHit = true;
           }
         }
+        if (item.burn) continue;
         if (hitAny) {
           if (seeds && !hitIndex) seeds.before({parent:partIndex,time:end/1000,row:part},state.marks);
           applyHitCooldown();
@@ -2190,8 +2300,23 @@ export class RotationRunner {
           const snap=snapshotFor(partKind,enemy);
           const mods=mergeTeamMods(snap.mods,activeTeamMods(undefined,petEffects,part.actor,end));
           const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,enemy.maxHp-enemy.hp,ailments(enemy));
-          for (const {component,damage,outcomes} of extras) {
+          for (const {component,damage,outcomes,periodic} of extras) {
             if (!enemy.alive) break;
+            if (periodic) {
+              const ticks=component.hits;
+              const stacks=periodicStacks(periodic.limit,ticks,outcomes);
+              const fullExpected=outcomes.reduce((sum,o)=>sum+o.probability*o.result.expected,0);
+              const dot:TimedDamage={instance:enemy.instance,part:{...part,component},next:end+periodic.intervalMs,
+                interval:periodic.intervalMs,tick:0,ticks,fullExpected,settled:0,refreshedAt:0};
+              if (this.collectRows) {
+                const branches=stacks.outcomes;
+                dot.buffs=[...activeBuffs(petEffects,part.actor,end),...snap.buffs];
+                dot.calculation={wave:state.waveIndex,enemyName:enemy.name,expected:0,actual:0,panel:snap.panel,result:branches[0].result,
+                  rageReduction:enemy.rageReduction,...(branches.length>1||branches[0].probability!==1?{outcomes:branches}:{})};
+              }
+              this.queueAilment(dot,stacks);
+              continue;
+            }
             const actual=Math.min(damage,Math.max(0,Math.round(enemy.hp)));
             enemy.hp-=actual;
             enemy.alive=enemy.hp>0;

@@ -32,7 +32,7 @@ export function markExtras(skillId: string, element: string, count: number): Dam
     label: fire ? `火印记附加 · 每秒 ${10 * count}% 火超限 ×6（共 ${60 * count}%）` : `光印记附加 · ${30 * count}% 攻击力真实伤害`,
     basis: 'ATK', ratio: (fire ? 10 : 30) * count, hits: fire ? 6 : 1, element,
     type: fire ? 'overload' : 'true', category: '印记', canCrit: fire,
-    sourceText: fire ? '印记表：火 · 消耗 1 枚 → 每秒 10% 火超限，6 跳合计 60%'
-      : '印记表：光 · 消耗 1 枚 → 额外 30% 攻击力的真实伤害（受超限强度修正，不参与会心）',
+    sourceText: fire ? '火印记持续 6 秒，每枚每秒按 10% 火超限估算，6 跳合计 60%'
+      : '每枚光印记按额外 30% 攻击力的真实伤害估算（受常规强度修正，不参与会心）',
   }];
 }

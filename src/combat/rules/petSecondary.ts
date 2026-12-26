@@ -1,7 +1,12 @@
 import type { DamageComponent } from '../../logic/skills';
 import { computeDamage, type DamageResult, type TargetProfile, type TeamMods } from '../../logic/damage';
 
+interface PeriodicExtra {
+  intervalMs: number;
+  limit: number;
+}
 interface Extra {
+  periodic?: PeriodicExtra;
   name: string;
   ratio: number;
   hits: number;
@@ -17,16 +22,18 @@ interface Proc {
   oncePerCast?: boolean;
   incoming?: boolean;
 }
-const bleed: Extra = { name: '裂伤', ratio: 2, hits: 30 };
-const poison: Extra = { name: '中毒', ratio: 0.4, hits: 30, pierce: true };
+const bleed: Extra = { name: '裂伤', ratio: 2, hits: 30, periodic:{intervalMs:1000,limit:3} };
+const poison: Extra = { name: '中毒', ratio: 0.4, hits: 30, periodic:{intervalMs:1000,limit:9}, pierce: true };
+const burning: Extra = { name:'燃烧',ratio:4,hits:16,element:'火',periodic:{intervalMs:1000,limit:1} };
 const procs: Record<string, Proc> = {
-  '5101102': { chance: 0.1, incoming: true, cap: 1, attacks: [{ name: '燃火外壳 · 燃烧', ratio: 4, hits: 16, element: '火' }] },
+  '5101102': { chance: 0.1, incoming: true, cap: 1, attacks: [{...burning,name:'燃火外壳 · 燃烧'}] },
   // 20% 随机四选一。按等概率估算，伤害端只计中毒与裂伤的边际期望，不再逐击抽取。
   '5101604': { chance: 0.05, oncePerCast: true, attacks: [poison, bleed] },
   '5101204': { chance: 0.2, attacks: [{ name: '撕裂之爪', ratio: 46, hits: 1, crit: true }] },
   '5101206': { chance: 'critical', cap: 3, attacks: [bleed] },
-  '5101319': { chance: 0.3, cap: 1, attacks: [{ name: '诅咒', ratio: 4, hits: 5 }, { name: '诅咒 · 结束', ratio: 12, hits: 1 }] },
-  '5101226': { chance: 0.1, cap: 1, attacks: [{ name: '燃烧', ratio: 4, hits: 16, element: '火' }] },
+  '5101319': { chance: 0.3, cap: 1, attacks: [{ name: '诅咒', ratio: 4, hits: 5, periodic:{intervalMs:2000,limit:1} },
+    { name: '诅咒 · 结束', ratio: 12, hits: 1, periodic:{intervalMs:10000,limit:1} }] },
+  '5101226': { chance: 0.1, cap: 1, attacks: [burning] },
   '5101515': { chance: 0.15, cap: 9, element: '木', attacks: [poison] },
 };
 const inflicted: Record<string, Extra> = {
@@ -62,7 +69,7 @@ export function directPetResult(component:DamageComponent,panel:Record<string,nu
 export function directPetExpectation(outcomes:PetOutcome[],hits:number) {
   return hits*Math.round(outcomes.reduce((n,o)=>n+o.result.expected/hits*o.probability,0));
 }
-export interface PetPart { component: DamageComponent; damage: number; outcomes: PetOutcome[]; note?: string }
+export interface PetPart { component: DamageComponent; damage: number; outcomes: PetOutcome[]; note?: string; periodic?: PeriodicExtra }
 type Branch = { panel: Record<string, number>; probability: number };
 
 /** 只从直接攻击派生。周期按完整持续时间结算，不能回流为新的触发源或刷新本次首击面板。 */
@@ -91,7 +98,7 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
     }
     if (!outcomes.length) return;
     const damage = Math.round(outcomes.reduce((n, o) => n + o.probability * o.result.expected, 0)) * times;
-    parts.push({ component, outcomes, damage, note });
+    parts.push({ component, outcomes, damage, note, ...(attack.periodic ? {periodic:attack.periodic} : {}) });
   };
   if (applied) add(skill, applied, branches.map(() => [0, 1]));
   for (const id of rules) {

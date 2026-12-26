@@ -321,6 +321,7 @@ export interface RotationBuffSnapshot {
 }
 
 export interface RotationRowCalculation {
+  snapshotMs?: number;
   outcomes?: import('../combat/rules/petSecondary').PetOutcome[];
   buffs?: RotationBuffSnapshot[];
   wave: number;

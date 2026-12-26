@@ -313,9 +313,78 @@ describe('排轴模拟', () => {
     const cast = segment('cast', { parts: [body, extra] });
     const result = simulateRotation({ actors, effects: [], data, segments: [cast, segment('supply', { produce: { 火: 1 } }), cast, extra],
       waves: [{ id: 'w', name: '第一波', gapMs: 0, enemies: [enemy('e', 50000)] }] });
-    expect(result.rows.map(row => row.damage)).toEqual([1000, 0, 1000, 1000, 400, ...Array(6).fill(100), 0]);
-    expect(result.rows.at(-1)?.skipped).toContain('本体');
+    expect(result.rows.map(row => row.damage)).toEqual([1000, 0, 1000, 1000, 400, 0, ...Array(6).fill(100)]);
+    expect(result.rows[5].skipped).toContain('本体');
+    expect(result.rows.slice(6).map(r=>r.timeMs)).toEqual([4000,5000,6000,7000,8000,9000]);
     expect(result.rows[4].marks.火).toBe(0);
+  });
+
+  it('火印灼烧按目标隔离，等待期间完成击杀，分叉和候选复算不重复计时',async()=>{
+    const rule={skillId:'test',options:{火:1},choice:true,partial:false,perMark:false};
+    const body=segment('body',{produce:{火:1},component:component('body',100,1,{directCost:rule})});
+    const pay=segment('pay',{consume:{火:1},component:component('test:mark:火',40,1,{type:'overload',element:'火',mark:rule})});
+    const cast=segment('cast',{parts:[body,pay],cooldownMs:20000});
+    const target=enemy('e',1650);
+    const input={actors,effects:[],data,segments:[cast],waves:[{id:'w',name:'一',gapMs:0,enemies:[target]}]};
+    const runner=createRotationRunner(input);
+    runner.step(cast);
+    expect(runner.totalDamage).toBe(1400);
+    expect(runner.canFinishWithPendingAttacks()).toBe(true);
+    const fork=runner.clone();
+    fork.step(segment('fast',{durationMs:500,skillId:'other'}));
+    expect(fork.finish().killTimeMs).toBe(1500);
+    const done=runner.finish();
+    expect(done).toMatchObject({totalDamage:1650,actions:1,killTimeMs:4000,killed:true});
+    expect(done.rows.slice(2).map(r=>[r.timeMs,r.damage])).toEqual([[2000,100],[3000,100],[4000,50]]);
+    expect(done.rows.at(-1)!.calculations![0]).toMatchObject({expected:100,actual:50});
+    const auto=await solveRotation({...input,auto:true,actions:[cast]});
+    expect(auto.solutions[0]).toMatchObject({order:['cast'],killTimeMs:4000,totalDamage:1650});
+    const next={...input.waves[0],enemies:[enemy('e',5000)]};
+    for (const waves of [[...input.waves,next],[{...next,enemies:[target,...next.enemies]}]]) {
+      const result=simulateRotation({...input,waves});
+      expect(result.totalDamage).toBe(1650);
+      expect(result.finalEnemies[1].hp).toBe(5000);
+      expect(result.rows.at(-1)?.timeMs).toBe(4000);
+    }
+    const limited=simulateRotation({...input,maxMs:3000});
+    expect(limited.totalDamage).toBe(1600);
+    expect(limited.killed).toBe(false);
+    const nearLimit=createRotationRunner({...input,maxMs:3000});
+    nearLimit.step(cast);
+    expect(nearLimit.canFinishWithPendingAttacks()).toBe(false);
+    const unfinished=await solveRotation({...input,maxMs:3000,auto:true,actions:[cast]});
+    expect(unfinished.solutions[0]).toMatchObject({order:['cast'],killed:false,totalDamage:1600,killTimeMs:3000});
+  });
+
+  it('火印跨角色保留施加者和当时的增伤，当前状态不显示过期增益，末跳可正好在时限击杀',()=>{
+    const rule={skillId:'test',options:{火:1},choice:true,partial:false,perMark:false};
+    const body=segment('body',{produce:{火:1},component:component('body',100,1,{directCost:rule})});
+    const pay=segment('pay',{consume:{火:1},component:component('test:mark:火',40,1,{type:'overload',element:'火',mark:rule})});
+    const cast=segment('cast',{parts:[body,pay],delayMs:593000});
+    const change=segment('change',{actor:1,durationMs:500,component:component('change',0,1,{castOnly:true})});
+    const result=simulateRotation({actors:[...actors,{...actors[0],index:1,name:'队友'}],data,segments:[cast,change],
+      effects:[{id:'amp',name:'短时增伤',scope:'team',kind:'damage',value:100,durationMs:594500,stacks:1}],
+      waves:[{id:'w',name:'一',gapMs:0,enemies:[enemy('e',4000)]}]});
+    expect(result).toMatchObject({killed:true,killTimeMs:600000,actions:2,totalDamage:4000});
+    const dots=result.rows.filter(row=>row.derived==='火印记灼烧');
+    expect(dots).toHaveLength(6);
+    for (const row of dots) {
+      expect(row).toMatchObject({actor:0,damage:200,buffs:[],marks:row.marksBefore});
+      expect(row.calculations![0]).toMatchObject({snapshotMs:594000,buffs:[{id:'amp'}]});
+    }
+  });
+
+  it('火光印记超限击杀后不把附伤转移到同名敌人',()=>{
+    for (const element of ['火','光']) {
+      const cost={[element]:1};
+      const rule={skillId:'test',options:cost,choice:true,partial:false,perMark:false};
+      const body=segment('body',{produce:cost,component:component('body',100,1,{directCost:rule})});
+      const pay=segment('pay',{consume:cost,component:component(`test:mark:${element}`,40,1,{type:'overload',element,mark:rule})});
+      const result=simulateRotation({actors,data,effects:[],segments:[segment('cast',{parts:[body,pay]})],
+        waves:[{id:'w',name:'一',gapMs:0,enemies:[enemy('e',1350),enemy('e',5000)]}]});
+      expect(result.rows.map(row=>row.damage)).toEqual([1000,350]);
+      expect(result.finalEnemies[1].hp).toBe(5000);
+    }
   });
 
   it('同一击按来源与目标等级差分别查伤害和破韧压制，先压制再按偶数取整', () => {

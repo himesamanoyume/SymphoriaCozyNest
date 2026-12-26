@@ -83,8 +83,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const seen = new Set<string>();
     for (const item of beam) {
       if (bestKill !== Infinity && item.runner.timeMs >= bestKill) continue;
-      // 末次召唤可自行完成击杀，不能为推进时钟在输出轴尾部凭空添一次施放。
-      const tail = item.runner.pendingAttacks ? item.runner.clone().finish() : undefined;
+      // 召唤和持续伤害可自行完成击杀，不能为推进时钟在输出轴尾部凭空添一次施放。
+      const tail = item.runner.canFinishWithPendingAttacks() ? item.runner.clone().finish() : undefined;
       if (tail?.killed) {
         found.push({order:item.order, killTimeMs:tail.killTimeMs});
         bestKill = Math.min(bestKill,tail.killTimeMs);
@@ -124,7 +124,9 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         }
       }
       if (!extended && item.order.length && !found.length) {
-        unfinished.push({ order: item.order, damage: tail?.totalDamage ?? item.runner.totalDamage, timeMs: tail?.killTimeMs ?? item.runner.timeMs });
+        // 不再扩展时才需要未击杀轴的完整尾段伤害；此分支不会再参与搜索，可以原地结算。
+        const result=tail ?? (item.runner.pendingAttacks ? item.runner.finish() : undefined);
+        unfinished.push({ order: item.order, damage: result?.totalDamage ?? item.runner.totalDamage, timeMs: result?.killTimeMs ?? item.runner.timeMs });
       }
     }
     if (!expanded.length) break;

@@ -10,6 +10,7 @@ import { createRotationRunner, simulateRotation } from '../../src/rotation/engin
 import { buildCastPlans, paymentVariants } from '../../src/rotation/casts';
 import { parseAxisShare } from '../../src/logic/axis';
 import { solveRotation } from '../../src/rotation/solve';
+import { periodicStacks, remainingOutcomes, reserveNewStacks } from '../../src/rotation/periodic';
 import type { RotationActorBuild, RotationData, RotationSegment } from '../../src/rotation/types';
 import type { ParsedSkill } from '../../src/logic/skills';
 import type { StatsResult } from '../../src/logic/stats';
@@ -147,10 +148,60 @@ it('逐击增幅、概率附伤及收割遵守受益者、上限与命中条件'
   const nebula=simulateRotation(sample('500220').input).rows;
   expect(nebula[18].calculations![0].result.steps.some(s=>s.label==='目标易伤')).toBe(false);
   expect(nebula[19].calculations![0].result.steps.find(s=>s.label==='目标易伤')?.value).toBeCloseTo(1.016,8);
-  expect(nebula.filter(r=>r.derived==='奇波附伤').map(r=>r.calculations![0].outcomes![0].probability)).toEqual([0.05,0.05]);
+  const dots=nebula.filter(r=>r.derived==='奇波附伤');
+  expect(dots.map(r=>r.calculations![0].outcomes![0].probability)).toEqual(Array(60).fill(0.05));
+  expect(dots.map(r=>r.timeMs)).toEqual(Array.from({length:60},(_,i)=>2000+Math.floor(i/2)*1000));
   const execute=simulateRotation(sample('500815').input).rows.at(-1)!;
   expect(execute.componentName).toContain('收割');
   expect(execute.calculations![0].result.component.ratio).toBeCloseTo(366.5-244.3,8);
+});
+
+it('裂伤、中毒、燃烧、诅咒和结束段在各自时刻扣血，持续伤害不转移到下一波',()=>{
+  for (const [id,name,interval,ticks] of [['500575','裂伤',1000,30],['500602','中毒',1000,30],['500611','燃烧',1000,16],['500095','诅咒',2000,5]] as const) {
+    const {input,action}=sample(id);
+    const result=simulateRotation(input);
+    const dots=result.rows.filter(row=>row.componentName===name);
+    expect(dots.map(r=>r.timeMs)).toEqual(Array.from({length:ticks},(_,i)=>1000+(i+1)*interval));
+    expect(result.actions).toBe(1);
+    expect(result.rows.every((r,i)=>i===0||r.timeMs>=result.rows[i-1].timeMs)).toBe(true);
+    if(name==='诅咒') expect(result.rows.at(-1)).toMatchObject({componentName:'诅咒 · 结束',timeMs:11000});
+    const hp=result.rows.filter(row=>row.timeMs===1000).reduce((n,row)=>n+row.damage,0)+1;
+    const wave={...input.waves[0],enemies:[{...foe,hp,maxHp:hp}]};
+    const runner=createRotationRunner({...input,waves:[wave,...input.waves]});
+    runner.step(action);
+    expect(runner.totalDamage).toBe(hp-1);
+    const branch=runner.clone();
+    const hit=runner.finish();
+    expect(hit.totalDamage).toBe(hp);
+    expect(hit.finalEnemies[1].hp).toBe(foe.hp);
+    expect(branch.finish()).toEqual(hit);
+  }
+});
+
+it('同一敌人的裂伤最多三层，独立搜索分支不共享刷新；概率诅咒未触发时保留旧来源',()=>{
+  const {input,action}=sample('500575');
+  const runner=createRotationRunner(input);
+  const cast=(id:string)=>({...action,id,parts:action.parts.map((part,i)=>({...part,id:`${id}:${i}`}))});
+  for(let i=0;i<3;i++) runner.step(cast(`bleed${i}`));
+  const fork=runner.clone();
+  runner.step(cast('bleed3'));
+  const ticks=runner.finish().rows.filter(r=>r.componentName==='裂伤');
+  const last=action.parts.length-1;
+  expect(ticks.filter(r=>r.timeMs===5000).map(r=>r.segmentId)).toEqual([1,2,3].map(i=>`bleed${i}:${last}`));
+  expect(ticks.filter(r=>r.segmentId===`bleed0:${last}`)).toHaveLength(3);
+  expect(fork.finish().rows.filter(r=>r.componentName==='裂伤')).toHaveLength(90);
+  const curse=sample('500095');
+  const result=simulateRotation({...curse.input,segments:[curse.action,{...curse.action,id:'second'}]});
+  const ends=result.rows.filter(r=>r.componentName==='诅咒 · 结束');
+  const p=1-0.7**4;
+  expect(ends.map(r=>r.timeMs)).toEqual([11000,12000]);
+  expect(ends[0].calculations![0].outcomes![0].probability).toBeCloseTo(p*(1-p));
+  expect(ends[1].calculations![0].outcomes![0].probability).toBeCloseTo(p);
+  const hit=ends[1].calculations![0].outcomes![0];
+  const old=periodicStacks(3,1,[{...hit,probability:1,result:{...hit.result,component:{...hit.result.component,hits:3}}}]);
+  const fresh=periodicStacks(3,1,[{...hit,probability:0.5}]);
+  const left=remainingOutcomes(reserveNewStacks(reserveNewStacks(old,fresh),fresh));
+  expect(left.map(o=>[o.result.component.hits,o.probability])).toEqual([[1,0.25],[2,0.5],[3,0.25]]);
 });
 
 it('特技的架势被破坏效率从下一击起只加给对应属性和命中目标',()=>{
