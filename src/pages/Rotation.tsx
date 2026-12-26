@@ -376,7 +376,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 6,
+    engine: 7,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -389,6 +389,7 @@ function rotationSolveKeyFor(
     effects,
     locks,
     buffs: actors.map(actor => actor.buffs?.signature ?? null),
+    petResources: actors.map(actor => actor.petResources ?? null),
     jointPets: actors.map(actor => actor.jointPet ?? null),
     carries: actors.map(actor => actor.carries?.map(item => [
       item.phase, item.segment.skillId, item.segment.componentKey, item.segment.component.ratio,

@@ -147,6 +147,9 @@ export interface RotationBuffDef {
 }
 
 export interface RotationBuffTrigger {
+  partyEvent?: boolean;
+  petStage?: number;
+  stageEnd?: boolean;
   on: 'cast' | 'hit' | 'spend' | 'gain' | 'wind' | 'petCast' | 'enter';
   action?: string;
   skillId?: string;

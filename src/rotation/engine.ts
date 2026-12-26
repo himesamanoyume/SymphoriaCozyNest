@@ -10,6 +10,7 @@ import { petMarkDamage } from '../combat/rules/petPayment';
 import { transact } from '../combat/engine/resources';
 import { isSummonHit } from '../combat/formulas/summons';
 import { contactEvents } from '../combat/rules/contactEvents';
+import type { Bonus } from '../combat/rules/axisEffects';
 import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRule } from '../combat/rules/echo';
 import { skillShield } from '../combat/rules/katalu';
 import { contactRecovery, healingCast } from '../combat/rules/recovery';
@@ -42,6 +43,8 @@ function timeLimitReason(maxMs: number): string {
 }
 
 interface EnemyState extends RotationEnemy {
+  instance: string;
+  debuffs: Map<string, ActiveTimedBuff>;
   alive: boolean;
   brokenUntil: number;
   hpBars: number[];
@@ -190,7 +193,7 @@ function syncEnemyBars(enemy: EnemyState, time: number, effects: RotationSimulat
   }
 }
 
-function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data']): EnemyState {
+function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data'], instance: string): EnemyState {
   const profile = enemy.enemyId ? data.enemyPhases?.[enemy.enemyId] : undefined;
   const hpBars = normalizeBars(enemy.hpBars ?? profile?.hpBars);
   const rageStages = profile?.rageStages ?? enemy.rageStages ?? [];
@@ -198,6 +201,7 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data']): 
   const canBreak = enemy.toughnessMax > 0;
   const state: EnemyState = {
     ...enemy,
+    instance, debuffs: new Map(),
     breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
     joint: profile?.joint,
     jointUntil: 0,
@@ -223,12 +227,13 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data']): 
 }
 
 function cloneWaves(waves: RotationWave[], data: RotationSimulateInput['data']): EnemyState[][] {
-  return waves.map(wave => wave.enemies.map(enemy => cloneEnemy(enemy, data)));
+  return waves.map((wave, w) => wave.enemies.map((enemy, i) => cloneEnemy(enemy, data, `${w}:${i}`)));
 }
 
 function cloneEnemyState(enemy: EnemyState): EnemyState {
   return {
     ...enemy,
+    debuffs: new Map(enemy.debuffs),
     elements: [...enemy.elements],
     hpBars: [...enemy.hpBars],
     rageStages: enemy.rageStages.map(stage => ({ ...stage })),
@@ -269,11 +274,16 @@ function initialEnergy(actors: RotationActorBuild[]): Map<number, ActorEnergy> {
   return map;
 }
 
+function enemyBonus(bonus: Bonus) {
+  return !!(bonus.vulnerability || bonus.vulnerabilityElement || bonus.defenseReduction || bonus.flatDefenseReduction);
+}
+
 function initialBattles(actors: RotationActorBuild[]): Map<number, BattleHandle> {
   const map = new Map<number, BattleHandle>();
   for (const actor of actors) {
     const program = actor.buffs?.program;
-    const battle = createBattle(program?.triggers ?? []);
+    const statuses = new Set(program?.bonuses.filter(enemyBonus).map(b => b.status));
+    const battle = createBattle(program?.triggers ?? [], undefined, undefined, undefined, statuses);
     battle.advance(0);
     battle.dispatch({ kind: 'enter', actor: 'main' });
     battle.dispatch({ kind: 'inventory', actor: 'main', inventory: {} });
@@ -325,14 +335,14 @@ function dispatchBattleEvent(state: SimState, sourceActor: number, event: Omit<E
   }
 }
 
-function applyTimedBuff(state: SimState, def: RotationBuffDef, time: number): void {
+function applyTimedBuff(state: SimState, def: RotationBuffDef, time: number, store = state.buffs): void {
   const key = def.id;
-  const existing = state.buffs.get(key);
+  const existing = store.get(key);
   const active = existing && (existing.expiresAt === undefined || existing.expiresAt > time) ? existing : undefined;
   const maxStacks = Math.max(1, def.maxStacks ?? 1);
   const mode = def.stackMode ?? 'add';
   const stacks = mode === 'add' ? Math.min(maxStacks, (active?.stacks ?? 0) + 1) : 1;
-  state.buffs.set(key, {
+  store.set(key, {
     def,
     stacks,
     ...(def.durationMs && def.durationMs > 0 ? { expiresAt: time + def.durationMs } : {}),
@@ -341,16 +351,24 @@ function applyTimedBuff(state: SimState, def: RotationBuffDef, time: number): vo
 }
 
 function runTriggersForActor(state: SimState, actors: Map<number, RotationActorBuild>, actorIndex: number, time: number,
-  event: { on: RotationBuffTrigger['on']; action?: string; skillId?: string; element?: string; damageType?: RotationBuffTrigger['damageType'] }): void {
+  event: RotationBuffTrigger, targets?: readonly EnemyState[], sharedOnly = false): void {
   const actor = actors.get(actorIndex);
   for (const list of [actor?.buffs?.triggers, state.abyss.get(actorIndex)?.triggers]) for (const item of list ?? []) {
     const trigger = item.trigger;
     if (trigger.on !== event.on) continue;
+    if (sharedOnly && !trigger.partyEvent) continue;
+    if (trigger.petStage !== undefined && trigger.petStage !== event.petStage) continue;
+    if (trigger.stageEnd && !event.stageEnd) continue;
     if (!triggerActionMatch(trigger.action, event.action)) continue;
     if (trigger.skillId && trigger.skillId !== event.skillId) continue;
     if (trigger.element && trigger.element !== event.element) continue;
     if (trigger.damageType && trigger.damageType !== event.damageType) continue;
-    applyTimedBuff(state, item.buff, time);
+    if (item.buff.scope === 'enemy') {
+      for (const enemy of targets ?? waveAlive(state, state.waveIndex)) applyTimedBuff(state, item.buff, time, enemy.debuffs);
+    } else applyTimedBuff(state, item.buff, time);
+  }
+  if (!sharedOnly && event.on === 'gain') for (const owner of actors.keys()) {
+    if (owner !== actorIndex) runTriggersForActor(state, actors, owner, time, event, targets, true);
   }
 }
 
@@ -411,7 +429,7 @@ function scaledAttributes(attrs: Record<string, number> | undefined, multiplier:
 
 function evaluateActorSnapshot(
   state: SimState, actors: Map<number, RotationActorBuild>, actorIndex: number, action: RotationSegment,
-  time: number, heroMode: boolean,
+  time: number, heroMode: boolean, enemy?: EnemyState,
 ): ActorSnapshot {
   const actor = actors.get(actorIndex);
   const kind = actionKindOf(action);
@@ -451,11 +469,13 @@ function evaluateActorSnapshot(
     for (const bonus of program.bonuses) {
       if (bonus.only && bonus.only !== kind) continue;
       if (bonus.blockedBy && battle.stacks(bonus.blockedBy) > 0) continue;
-      const count = battle.stacks(bonus.status);
+      const enemyModifier = enemyBonus(bonus);
+      const instance = enemyModifier ? enemy?.instance : undefined;
+      if (enemyModifier && !instance) continue;
+      const count = battle.stacks(bonus.status, instance);
       if (count < (bonus.threshold ?? 1)) continue;
       const multiplier = bonus.threshold ? 1 : count;
       const partyScope = heroMode && (bonus.recipient === 'party' || bonus.recipient === 'healed');
-      const enemyModifier = !!(bonus.vulnerability || bonus.vulnerabilityElement || bonus.defenseReduction || bonus.flatDefenseReduction);
       const personal = heroMode && owner === actorIndex;
       if (!partyScope && !personal && !enemyModifier) continue;
       const origin = { member: owner, sourceId: bonus.source.id, stacks: count };
@@ -484,7 +504,7 @@ function evaluateActorSnapshot(
       const label = `${bonus.source.label}${count > 1 ? ` · ${count}层` : ''}`;
       pushMods(label, effectMods);
       if (partyScope || personal || enemyModifier) {
-        const seconds = battle.remainingSeconds(bonus.status);
+        const seconds = battle.remainingSeconds(bonus.status, instance);
         addSnapshot({
           id: `program:${owner}:${bonus.source.id}:${bonus.status}`, name: label,
           stacks: count, remainingMs: seconds === null ? null : Math.round(seconds * 1000), kind: primaryKindOfMods(effectMods, attrs), value: valueOfMods(effectMods),
@@ -496,7 +516,7 @@ function evaluateActorSnapshot(
 
   // 技能/奇波/定弦正文触发的限时增益，以及开场常驻增益。
   const applicable = new Map<string, ActiveTimedBuff>();
-  for (const entry of state.buffs.values()) {
+  for (const store of [state.buffs, enemy?.debuffs]) if (store) for (const entry of store.values()) {
     const def = entry.def;
     if (entry.expiresAt !== undefined && entry.expiresAt <= time) continue;
     if (def.recipient !== undefined && (!heroMode || def.recipient !== actorIndex)) continue;
@@ -506,7 +526,7 @@ function evaluateActorSnapshot(
     if (def.onlyAction && def.onlyAction !== kind) continue;
     const key = def.group ?? def.id;
     const previous = applicable.get(key);
-    if (!previous || buffWeight(previous.def) < buffWeight(def)) applicable.set(key, entry);
+    if (!previous || buffWeight(previous.def) * previous.stacks < buffWeight(def) * entry.stacks) applicable.set(key, entry);
   }
   for (const entry of applicable.values()) {
     const def = entry.def;
@@ -1039,7 +1059,7 @@ export class RotationRunner {
       state.time = end;
       if (this.collectRows) {
         const owner = state.prevActor ?? this.input.actors[0]?.index ?? 0;
-        const snapshot = evaluateActorSnapshot(state, this.actorMap, owner, action, end, true);
+        const snapshot = evaluateActorSnapshot(state, this.actorMap, owner, action, end, true, waveAlive(state,state.waveIndex)[0]);
         state.rows.push({
           index: state.rows.length, segmentId: action.id, actor: -1, actorName: "空闲",
           skillId: action.skillId, skillTitle: action.skillTitle, componentName: action.component.name,
@@ -1351,11 +1371,13 @@ export class RotationRunner {
     if (!tick) state.follows.set(actor.index, forms);
     if (!tick && actor.heroId === '101014' && action.source === 'hero') {
       const current = state.coffins.get(actor.index);
-      if (current && (summon || actionKind === '星携技' || parts.some(p => p.component.nativeSkillId === '10101404'))) {
+      if (current && current.stage < 3 && (summon || actionKind === '星携技' || parts.some(p => p.component.nativeSkillId === '10101404'))) {
         current.stage = Math.min(3,current.stage + (actionKind === '星决技' ? 2 : 1));
+        dispatchBattleEvent(state,actor.index,{ kind:'coffinUpgrade',skill:action.skillId,cast:actCast });
       } else if (!current && summon && summon.component.coffinCycles) {
         state.coffins.set(actor.index,{action:summon,groups:summon.component.coffinCycles,round:0,next:end+3000,
           stage:actionKind === '星决技' || (actor.grade ?? 0) >= 4 ? 2 : 1,shocks:summon.component.coffinWave ? 1 : 0});
+        dispatchBattleEvent(state,actor.index,{ kind:'coffinSummon',skill:action.skillId,cast:actCast });
       }
     }
     let partyEnergy = action.source === 'pet' && state.abyssIds.has('1010007') ? 5 : 0;
@@ -1367,12 +1389,12 @@ export class RotationRunner {
     if (partyEnergy) for (const pool of state.energy.values()) pool.hero = Math.min(pool.heroMax, pool.hero + partyEnergy);
     let hitSeq = 1;
     const snapshotCache = new Map<string, ActorSnapshot>();
-    const snapshotFor = (kind: string, segment = action): ActorSnapshot => {
+    const snapshotFor = (kind: string, enemy: EnemyState, segment = action): ActorSnapshot => {
       const rev = [...state.battles.values()].map(battle => battle.revision).join(',');
-      const key = `${action.actor}|${segment.source}|${kind}|${end}|${state.buffRevision}|${rev}`;
+      const key = `${enemy.instance}|${action.actor}|${segment.source}|${kind}|${end}|${state.buffRevision}|${rev}`;
       let snapshot = snapshotCache.get(key);
       if (!snapshot) {
-        snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet');
+        snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet', enemy);
         if (petCrit && segment.source === 'pet') snapshot.panel = { ...snapshot.panel, '8': (snapshot.panel['8'] ?? 15000) + petCrit };
         snapshotCache.set(key, snapshot);
       }
@@ -1389,11 +1411,14 @@ export class RotationRunner {
 
     // 施放事件先于本次命中：队友/自身「施放后」增益会作用于后续伤害，并开始计时。
     const carryTarget = carry ?? parts.find(part => part.component.carryPhase)?.component.carryPhase;
+    const selectTargets = (part: RotationSegment) => jointTarget ? [jointTarget] : waveAlive(state, state.waveIndex).slice(0, Math.max(1, part.targets));
+    const castTargets = selectTargets(action);
+    const instances = (targets: readonly EnemyState[]) => targets.map(enemy => enemy.instance);
     if (!tick) dispatchBattleEvent(state, action.actor, {
-      kind: 'cast', action: actionKind, skill: action.skillId, cast: actCast, inventory: { ...state.marks },
+      kind: 'cast', action: actionKind, skill: action.skillId, cast: actCast, inventory: { ...state.marks }, enemies: instances(castTargets),
       ...(carryTarget ? { target: carryTarget } : {}),
     });
-    if (!tick) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId });
+    if (!tick) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId }, castTargets);
     const healing = action.source === 'hero' && planned.some(item => !item.skipped && healingCast(action.skillId, actionKind, item.part.component));
     if (healing && energy && energySoul?.id === '1901150' && triggerReady(state, actor.index, energySoul.id, 6, end)) {
       restore(energy, energySoul.amount);
@@ -1405,7 +1430,7 @@ export class RotationRunner {
     }
     if (action.source === 'pet') {
       dispatchBattleEvent(state, action.actor, { kind: 'petCast', skill: action.skillId, cast: actCast });
-      runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'petCast', action: '奇波特技', skillId: action.skillId });
+      runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'petCast', action: '奇波特技', skillId: action.skillId }, castTargets);
     }
 
     let sym: SymphoriaState | undefined;
@@ -1436,11 +1461,9 @@ export class RotationRunner {
       actionHit = true;
       if (action.hitCooldownMs !== undefined && action.hitCooldownMs !== action.cooldownMs) setCooldown(action.hitCooldownMs);
     };
-    const accumulateBloomDamage = (part: RotationSegment, triggers: number, snapshot: ActorSnapshot) => {
+    const accumulateBloomDamage = (part: RotationSegment, triggers: number, kind: string) => {
       const bloom = part.component.bloom;
       if (!bloom || triggers <= 0) return;
-      const bloomPanel = snapshot.panel;
-      const bloomMods = modsFor(snapshot);
       for (let trigger = 0; trigger < triggers; trigger++) {
         const alive = waveAlive(state, state.waveIndex);
         if (!alive.length) break;
@@ -1450,6 +1473,9 @@ export class RotationRunner {
         const calculations: NonNullable<RotationRow['calculations']> = [];
         for (const enemy of targets) {
           if (!enemy.alive) continue;
+          const snapshot = snapshotFor(kind, enemy);
+          const bloomPanel = snapshot.panel;
+          const bloomMods = modsFor(snapshot);
           const target: TargetProfile = {
             level: enemy.level,
             defense: enemy.defense,
@@ -1491,7 +1517,7 @@ export class RotationRunner {
             durationMs: part.durationMs || action.durationMs, chainMs,
             delayMs: action.delayMs, targetCount: targets.length, damage: hitDamage, derived: '绽放',
             enemies: this.snapshots(end),
-            buffs: [...activeBuffs(this.input.effects, part.actor, end), ...snapshot.buffs],
+            buffs: [...activeBuffs(this.input.effects, part.actor, end), ...snapshotFor(kind, targets[0]).buffs],
             marks: { ...state.marks }, marksBefore: { ...state.marks }, ...(carry ? { carry } : {}),
             skillStates: skillStatesSnapshot(state, this.input.actors, end),
             energy: energySnapshot(state), calculations,
@@ -1504,7 +1530,7 @@ export class RotationRunner {
     const uncertain = contact ? new Set<string>() : undefined;
     const petEffects = this.input.effects.filter(effect => effect.scope !== 'actor');
     let thorns = false;
-    for (const item of planned) {
+    for (const [partIndex, item] of planned.entries()) {
       const part = item.part;
       if (!waveAlive(state, state.waveIndex).length || (jointTarget && !jointTarget.alive)) break;
       // 同次施放只扣一次动作时间，后续行手填的等待仍在对应行前推进。
@@ -1538,7 +1564,7 @@ export class RotationRunner {
       const thornStart = contacts?.thorns && !thorns;
       if (thornStart) {
         thorns = true;
-        dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'cast', skill: partSkillId, cast: actCast });
+        dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'cast', skill: partSkillId, cast: actCast, enemies: instances(selectTargets(part)) });
       }
       const effects = part.source === 'pet' ? petEffects : this.input.effects;
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
@@ -1552,12 +1578,12 @@ export class RotationRunner {
         ?? (part.component.nativeElementId === undefined ? undefined : this.input.data.recovery?.[String(part.component.nativeElementId)]);
       let bloomTriggers = 0;
       for (let hitIndex = 0; hitIndex < hitCount; hitIndex++) {
-        const alive = waveAlive(state, state.waveIndex);
-        if (!alive.length) break;
         if (jointTarget && !jointTarget.alive) break;
-        const targets = jointTarget ? [jointTarget] : alive.slice(0, Math.max(1, part.targets));
-        const snapshot = snapshotFor(partKind, petStrike ? part : action);
-        const mods = mergeTeamMods(snapshot.mods, activeTeamMods(undefined, effects, action.actor, end));
+        const targets = selectTargets(part);
+        if (!targets.length) break;
+        const source = petStrike ? part : action;
+        const snapshot = snapshotFor(partKind, targets[0], source);
+        const custom = activeTeamMods(undefined, effects, action.actor, end);
         // 架势破坏效率以 1 倍为基准，面板 222 与临时效果都是百分点加成（2000 = +20%）。
         const efficiency = Math.max(0, 1
           + (Number(snapshot.panel['222']) || 0) / 10000
@@ -1587,14 +1613,15 @@ export class RotationRunner {
             enemyCategory: enemy.category,
             enemyElements: enemy.elements,
           };
-          const result = computeDamage(single, snapshot.panel, part.heroLevel, target, mods);
+          const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source);
+          const result = computeDamage(single, current.panel, part.heroLevel, target, mergeTeamMods(current.mods, custom));
           const expected = result.expected;
           const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
           const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
           if (this.collectRows) {
-            const explanation = explanationFor(snapshot, single, effects);
+            const explanation = explanationFor(current, single, effects);
             calculations.push({
-              wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: snapshot.panel, result,
+              wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: current.panel, result,
               rageReduction: single.type === 'true' ? undefined : enemy.rageReduction,
               ...(explanation ? { explanation } : {}),
             });
@@ -1654,14 +1681,19 @@ export class RotationRunner {
           }
           const hitElement = primaryElement(part.component.element);
           const thisHit = hitSeq++;
+          const enemies = instances(targets);
           dispatchBattleEvent(state, action.actor, {
-            kind: 'hit', action: partKind, skill: hitSkillId, cast: actCast, hit: thisHit,
+            kind: 'hit', action: partKind, skill: hitSkillId, cast: actCast, hit: thisHit, enemies,
             damageType: part.component.type, element: hitElement, inventory: { ...state.marks },
           });
-          if (thornStart && !hitIndex) dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'hit', skill: partSkillId, cast: actCast });
+          if (thornStart && !hitIndex) dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'hit', skill: partSkillId, cast: actCast, enemies });
+          if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && thisHit === 1)) {
+            state.battles.get(action.actor)?.dispatch({kind:'soulShadow',actor:'summon',skill:hitSkillId,cast:actCast,hit:thisHit,enemies});
+          }
           runTriggersForActor(state, this.actorMap, action.actor, end, {
-            on: 'hit', action: partKind, skillId: hitSkillId, element: hitElement, damageType: part.component.type,
-          });
+            on: 'hit', action: partKind, skillId: hitSkillId, element: hitElement, damageType: part.component.type, petStage:part.component.petStage,
+            stageEnd: part.component.petStage !== undefined && hitIndex+1 === hitCount && planned[partIndex+1]?.part.component.petStage !== part.component.petStage,
+          }, targets);
           if (brokeThisHit) {
             dispatchBattleEvent(state, action.actor, {
               kind: 'break', action: partKind, skill: hitSkillId, cast: actCast, hit: thisHit,
@@ -1695,8 +1727,8 @@ export class RotationRunner {
           state.marks = { ...item.marksAfter };
           for (const [element, amount] of Object.entries(part.consume)) {
             if (amount <= 0) continue;
-            dispatchBattleEvent(state, action.actor, { kind: 'spend', element, count: amount, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks });
-            runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'spend', action: actionKind, skillId: partSkillId, element });
+            dispatchBattleEvent(state, action.actor, { kind: 'spend', element, count: amount, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks, enemies: instances(targets) });
+            runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'spend', action: actionKind, skillId: partSkillId, element }, targets);
           }
           for (const [element, amount] of Object.entries(part.produce)) {
             if (amount <= 0) continue;
@@ -1705,7 +1737,7 @@ export class RotationRunner {
             for (const member of this.input.actors) if (member.petResources?.perMark) restorePet(state.energy.get(member.index)!,gained * member.petResources.perMark);
             if (energy && energySoul?.id === '1901020' && part.source === 'hero') restore(energy, energySoul.amount);
             dispatchBattleEvent(state, action.actor, { kind: 'gain', element, count: gained, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks });
-            runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'gain', action: actionKind, skillId: partSkillId, element });
+            runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'gain', action: actionKind, skillId: partSkillId, element }, targets);
           }
           dispatchBattleEvent(state, action.actor, { kind: 'inventory', action: partKind, skill: partSkillId, cast: actCast, inventory: state.marks });
         }
@@ -1728,7 +1760,7 @@ export class RotationRunner {
           });
         }
         if (bloomTriggers > 0) {
-          accumulateBloomDamage(part, bloomTriggers, snapshotFor(partKind));
+          accumulateBloomDamage(part, bloomTriggers, partKind);
           bloomTriggers = 0;
         }
       }

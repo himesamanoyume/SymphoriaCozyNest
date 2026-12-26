@@ -8,6 +8,9 @@ import type { PetSkillsMap } from '../../src/logic/team';
 import type { SoulessenceData } from '../../src/logic/soulessence';
 import type { TeamMemberState, HeroSkillSelections } from '../../src/combat/contracts';
 import { heroDamageElements } from '../../src/logic/team';
+import { defaultPetBuild } from '../../src/logic/petBuild';
+import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
+import type { RotationSegment } from '../../src/rotation/types';
 import {
   buildRotationActorBuffs, rotationBondBundle, rotationTeamBonds,
 } from '../../src/rotation/buffs';
@@ -47,6 +50,61 @@ function actorBuffs(index: number, members: TeamMemberState[] = team) {
 }
 
 describe('排轴增益编译', () => {
+  it('兰香子仅由召唤和升级叠加天赋，二定弦暴击与六定弦减防分开处理', () => {
+    const { buffs } = actorBuffs(0,[{heroId:'101014',grade:6,level:100,pet:null,equipment:[]}]);
+    const rules = buffs.program!.triggers.map(t => t.on.kind);
+    expect(rules.filter(k => k === 'coffinSummon')).toHaveLength(2);
+    expect(rules).toContain('coffinUpgrade');
+    expect(rules).toContain('soulShadow');
+    expect(buffs.program!.bonuses.find(b => b.allElement)?.recipient).toBe('party');
+    expect(buffs.triggers?.some(t => t.buff.id.startsWith('skill:10101461:'))).toBe(false);
+    const panel = {1:1000,8:10000};
+    const shadow: RotationSegment = {id:'s',actor:0,skillId:'10101412',componentKey:'s',skillTitle:'木棺',
+      source:'hero',panel,heroLevel:100,consume:{},produce:{},delayMs:0,targets:1,durationMs:1000,cooldownMs:0,
+      component:{key:'s',block:'10101412:3',name:'魂影',label:'魂影',basis:'ATK',type:'normal',category:'召唤物',canCrit:false,sourceText:'',element:'冰',ratio:100,hits:4}};
+    const foe = {id:'e',name:'目标',category:'普通',elements:['无'],level:100,defense:1000,hp:1e6,maxHp:1e6,toughness:0,toughnessMax:0,canBreak:false,
+      broken:false,brokenUntil:0,enraged:false,resistance:0,elementResistance:0};
+    const runner = createRotationRunner({actors:[{index:0,heroId:'101014',grade:6,level:100,name:'兰香子',panel,selfMods:{},buffs}],
+      effects:[],segments:[],data:read<import('../../src/rotation/types').RotationData>('rotation'),waves:[{id:'w',name:'同波',gapMs:0,enemies:[foe,foe]}]});
+    runner.step(shadow);
+    const branch = runner.clone();
+    const follow = {...shadow,targets:2,component:{...shadow.component,block:undefined,hits:1}};
+    branch.step(follow);
+    runner.step({...follow,delayMs:24000});
+    const rows = branch.finish().rows;
+    expect(rows).toHaveLength(5);
+    for (const [i,row] of rows.entries()) expect(row.calculations![0].result.breakdown.defense).toBeCloseTo(1/(2-Math.min(i,3)*0.04),9);
+    expect(rows.at(-1)!.calculations![1].result.breakdown.defense).toBe(0.5);
+    expect(runner.finish().rows.at(-1)!.calculations![0].result.breakdown.defense).toBe(0.5);
+  });
+
+  it('协调要在特技施放后叠层，星光弹逐击叠减防、末发只受益，换波后不保留敌方状态', () => {
+    const member = {...team[0],equipment:[],pet:'500083',petBuild:{...defaultPetBuild(petBuildData.pets['500083']),innate:'532076'}};
+    const setup = actorBuffs(0,[member]).buffs;
+    expect(setup.static?.some(d => d.id.includes('532076'))).toBe(false);
+    expect(setup.triggers?.find(t => t.buff.id.includes('532076'))).toMatchObject({trigger:{on:'petCast'},buff:{maxStacks:3,attributes:{1229:400}}});
+    const {buffs} = actorBuffs(0,[{...team[0],equipment:[],pet:'500753'}]);
+    const panel = {1:1000,8:10000};
+    const part = (stage:number,hits:number):RotationSegment => ({id:`p${stage}`,actor:0,skillId:'50075301',componentKey:`p${stage}`,skillTitle:'流光烬灭',
+      source:'pet',panel,heroLevel:100,consume:{},produce:{},delayMs:0,targets:1,durationMs:1000,cooldownMs:0,
+      component:{key:`p${stage}`,name:'命中',label:'命中',basis:'ATK',type:'normal',category:'奇波特技',canCrit:false,sourceText:'',element:'暗',ratio:100,hits,petStage:stage}});
+    const foe = {id:'e',name:'敌人',category:'普通',elements:['无'],level:100,defense:1000,hp:1e6,maxHp:1e6,toughness:0,toughnessMax:0,canBreak:false,
+      broken:false,brokenUntil:0,enraged:false,resistance:0,elementResistance:0};
+    const input = {actors:[{index:0,level:100,name:'主控',panel,selfMods:{},buffs}],effects:[],data:read<import('../../src/rotation/types').RotationData>('rotation'),
+      waves:[{id:'w',name:'首波',gapMs:0,enemies:[foe]}],segments:[{...part(0,6),parts:[part(0,6),part(1,1)]},part(1,1)]};
+    const rows = simulateRotation(input).rows;
+    expect(rows).toHaveLength(8);
+    for (const [i,row] of rows.entries()) expect(row.calculations![0].result.breakdown.defense).toBeCloseTo(1/(2-Math.min(i,6)*0.016),9);
+    const second = simulateRotation({...input,waves:[{...input.waves[0],enemies:[{...foe,hp:1,maxHp:1,name:'首波'}]},{...input.waves[0],id:'next'}]});
+    expect(second.rows.map(r=>r.calculations?.map(c=>[c.wave,c.enemyName]))).toEqual([[[0,'首波']],[[1,'敌人']]]);
+    expect(second.rows.at(-1)?.calculations?.[0].result.breakdown.defense).toBeCloseTo(0.5,9);
+    const pair = simulateRotation({...input,waves:[{...input.waves[0],enemies:[foe,{...foe,name:'另一只'}]}],
+      segments:[part(0,1),{...part(0,1),targets:2},{...part(1,1),targets:2}]});
+    for (const [i,row] of pair.rows.slice(1).entries()) {
+      expect(row.calculations?.map(c=>c.enemyName)).toEqual(['敌人','另一只']);
+      for (const [j,c] of row.calculations!.entries()) expect(c.result.breakdown.defense).toBeCloseTo(1/(2-(1+i-j)*0.016),9);
+    }
+  });
   it('灵子回能按实际职业和星档编译，职业不符仍计基础属性', () => {
     const withSoul = (heroId: string, id: string, star = 5) => actorBuffs(0, [
       { heroId, level: 100, grade: 0, equipment: [], pet: null, soul: { id, level: 100, star } },

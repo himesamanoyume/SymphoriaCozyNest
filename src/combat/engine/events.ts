@@ -7,6 +7,8 @@ export interface Event {
     | 'heavyContact' | 'detonate' | 'ignite' | 'refill' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'chargeRelease' | 'waterSpirit' | 'thorns' | 'derivedHeavy' | 'fourthBasic' | 'enhancedEcho' | 'will' | 'coffinSummon' | 'coffinUpgrade' | 'soulShadow';
   inventory?: Readonly<Record<string, number>>;
   actor: string;
+  /** 排轴中本事件实际作用的敌人实例；target 另用于区分施放、命中、入离场等语义。 */
+  enemies?: readonly string[];
   target?: string;
   action?: string;
   skill?: string;
@@ -83,7 +85,8 @@ const matches = (event: Event, query: Query) =>
   (query.damageType === undefined || event.damageType === query.damageType);
 
 /** 每次模拟单独实例化。规则和事件可序列化；没有时间戳只保证先后，不捏造秒数。 */
-export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) => void, observe?: (change: StateChange) => void, restore?: BattleSaved) {
+export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) => void, observe?: (change: StateChange) => void, restore?: BattleSaved,
+  enemyStatuses?: ReadonlySet<string>) {
   const states = new Map<string, Instance[]>(restore?.states.map(([id, list]) => [id, list.map(item => ({ ...item }))]));
   const limits = new Map<string, LimitState>(restore?.limits.map(([id, state]) => [id, { ...state, keys: new Set(state.keys) }]));
   const history: Event[] = restore ? [...restore.history] : [];
@@ -103,7 +106,8 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
     list.push(rule);
     byKind.set(rule.on.kind, list);
   }
-  const stacks = (id: string) => states.get(id)?.reduce((n, s) => n + s.amount, 0) ?? 0;
+  const keyFor = (id: string, enemy?: string) => enemy === undefined ? id : `${id}@${enemy}`;
+  const stacks = (id: string, enemy?: string) => states.get(keyFor(id, enemy))?.reduce((n, s) => n + s.amount, 0) ?? 0;
   function previous(query: Query) {
     for (let i = history.length - 1; i >= 0; i--) if (matches(history[i], query)) return history[i];
   }
@@ -221,6 +225,10 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
             if (amount > 0) {
               const status = action.grant.id, before = observe ? stacks(status) : 0;
               grant(action.grant, amount, event.time);
+              // 事件限次和角色自身状态仍按一次命中处理。仅敌方乘区按受击实例单独计层与到期。
+              if (enemyStatuses?.has(status)) for (const enemy of event.enemies ?? []) {
+                grant({ ...action.grant, id: keyFor(status, enemy) }, amount, event.time);
+              }
               observe?.({ status, before, after: stacks(status), event: event.kind, rule: rule.id, time: event.time, cause: 'grant' });
             }
           } else if ('consume' in action) {
@@ -266,13 +274,13 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
   return {
     advance(time: number) { advance(time); clocked = true; },
     dispatch, stacks, test, uncertain,
-    remainingSeconds(id: string) {
-      const entries = states.get(id);
+    remainingSeconds(id: string, enemy?: string) {
+      const entries = states.get(keyFor(id, enemy));
       if (!entries?.length || lastTime === undefined) return null;
       const end = Math.min(...entries.map(item => item.end ?? Infinity));
       return Number.isFinite(end) ? Math.max(0, end - lastTime) : null;
     },
     get revision() { return revision; },
-    clone: () => createBattle(rules, trace, observe, save()),
+    clone: () => createBattle(rules, trace, observe, save(), enemyStatuses),
   };
 }

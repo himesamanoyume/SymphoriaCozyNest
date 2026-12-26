@@ -546,7 +546,7 @@ export function petTeamBuffs(
     if (setup && !explicit) return; // 正式配装只执行具体规则，禁止文字把自身/条件增益发给主控。
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
     const parts = setup?.technique?.damage ?? (setup?.eventAxis ? [] : undefined);
-    const contacts = !petContactRules.has(id) ? undefined : parts
+    const contacts = !petContactRules.has(id) ? undefined : setup?.eventAxis ? 1 : parts
       ? contactLayers(id, parts.reduce((sum, part) => sum + part.hits, 0), parts)
       : techniqueHits(petTechniques(pet, panel?.level)[0], id, facts, setup?.profile.traits);
     if (contacts === 0) return;
