@@ -7,7 +7,7 @@ local precision = require('precision')
 -- 4.0.0：元素配置里 4 个嵌套键（baseEffectParams / formulaParams / baseIntParams /
 -- collectionDamageConfigs1）展开成「字段=值」，其余键仍按 3.0.0 的方式取标量；
 -- 表发现增加 Enemy / Monster / Hit 关键词，把敌人（弱点、架势）和命中相关的表一起推出来。
-local VERSION = "4.2.1"
+local VERSION = "4.2.2"
 local NS = "Azur.Gameplay.Table"
 local EMPTY = {}
 local TABLES = {
@@ -81,6 +81,16 @@ local ROWS_PER_TICK = 6
 local MAX_ITEMS = 40
 local MAX_ERRORS_SHOWN = 24
 local MAX_PAGE_BYTES = 1024 * 1024
+local function timedOut(err)
+  return type(err)=='string' and err:find('Lua callback exceeded its 100 ms execution budget',1,true) ~= nil
+end
+
+-- Optional fields may be absent; a deadline must instead retry the entire row.
+local function optionalRead(fn,...)
+  local ok,value = pcall(fn,...)
+  if not ok and timedOut(value) then error(value,0) end
+  return ok,value
+end
 
 local function invoke(g, target, name, signature, ...)
   return g.invoke(target, name, signature, ...)
@@ -104,7 +114,7 @@ local function add(out, text)
 end
 
 local function count(g, object)
-  local ok, value = pcall(read, g, object, "get_Length")
+  local ok, value = optionalRead(read, g, object, "get_Length")
   if not ok then value = read(g, object, "get_Count") end
   local n = integer(value)
   assert(n >= 0, "negative count")
@@ -114,7 +124,7 @@ end
 local methodCache, fieldCache = {}, {}
 
 local function classOf(g, value)
-  local ok, class = pcall(g.typeof, value)
+  local ok, class = optionalRead(g.typeof, value)
   if ok then return class end
   return nil
 end
@@ -124,7 +134,7 @@ local function methodsOf(g, value)
   if not class then return nil end
   local key = tostring(class)
   if methodCache[key] ~= nil then return methodCache[key] or nil end
-  local ok, list = pcall(g.methods, class)
+  local ok, list = optionalRead(g.methods, class)
   if ok and type(list) == "table" then
     methodCache[key] = list
     return list
@@ -138,7 +148,7 @@ local function fieldsOf(g, value)
   if not class then return nil end
   local key = tostring(class)
   if fieldCache[key] ~= nil then return fieldCache[key] or nil end
-  local ok, list = pcall(g.fields, class)
+  local ok, list = optionalRead(g.fields, class)
   if ok and type(list) == "table" then
     fieldCache[key] = list
     return list
@@ -226,13 +236,14 @@ local function flatten(g, value, depth)
   if kind == "number" or kind == "boolean" then return tostring(value) end
   if kind ~= "userdata" and kind ~= "table" then return "<" .. kind .. ">" end
 
-  local okValue, text = pcall(read, g, value, "get_value")
+  local okValue, text = optionalRead(read, g, value, "get_value")
   if okValue and type(text) == "string" then return escape(text) end
 
-  local okCount, size = pcall(count, g, value)
+  local okCount, size = optionalRead(count, g, value)
   if okCount and size <= MAX_ITEMS then
     if hasMethod(g, value, "ContainsKey", 1) then
       local ok, keys, values = pcall(dictPairs, g, value, size, true)
+      if not ok and timedOut(keys) then error(keys,0) end
       if ok then
         local parts = {}
         for i, key in ipairs(keys) do
@@ -245,12 +256,12 @@ local function flatten(g, value, depth)
     elseif tostring(value):match('%[%]$') or hasMethod(g, value, "get_Item", 1) then
       local items = {}
       for i = 0, size - 1 do
-        local okItem, item = pcall(config.item, g, value, i)
+        local okItem, item = optionalRead(config.item, g, value, i)
         if not okItem then item = '<ERROR>' end
         -- 保留两层列表内的标量（属性克制、定弦、技能资源路径）；不递归展开第三层对象。
         local scalar = type(item) == "number" or type(item) == "boolean" or type(item) == "string"
         if depth >= 2 and not scalar then
-          local okText, str = pcall(read, g, item, "get_value")
+          local okText, str = optionalRead(read, g, item, "get_value")
           items[#items + 1] = okText and type(str) == "string" and escape(str) or "<item>"
         else
           items[#items + 1] = flatten(g, item, depth + 1)
@@ -384,7 +395,7 @@ local function flatRow(g, row, label)
     for _, field in ipairs(fields) do
       if not field.static and not seen[field.name] then
         seen[field.name] = true
-        local ok, value = pcall(g.get, row, field.name)
+        local ok, value = optionalRead(g.get, row, field.name)
         if ok then parts[#parts + 1] = field.name .. "=" .. flatten(g, value, 1) end
       end
     end
@@ -396,7 +407,7 @@ local function flatRow(g, row, label)
       if #m.params == 0 and not m.static and m.name:sub(1, 4) == "get_" and not seen[m.name] then
         taken = taken + 1
         if taken > 160 then break end
-        local ok, value = pcall(read, g, row, m.name)
+        local ok, value = optionalRead(read, g, row, m.name)
         if ok then parts[#parts + 1] = m.name .. "=" .. flatten(g, value, 1) end
       end
     end
@@ -607,7 +618,7 @@ local function rowText(g, job, rawKey, label)
     if job.spec.stem == "skill" then include(label) else include(read(g, row, "get_skillId")) end
     if job.spec.kind == "skill-levels" then include(read(g, row, "get_subSkillId")) end
   end
-  precision.seed(job.precision, job.spec, label, job.key, row, g)
+  if job.spec.kind=='element-values' then precision.seed(job.precision, job.spec, label, job.key, row, g) end
   if job.spec.kind == "element-config" then return elementConfigRow(g, row, label) end
   if job.spec.kind == "element-values" then
     assert(tostring(read(g, row, "get_id")) == tostring(label), "enumerated key does not match get_id")
@@ -617,7 +628,9 @@ local function rowText(g, job, rawKey, label)
     assert(tostring(read(g, row, "get_id")) == tostring(label), "enumerated key does not match get_id")
     return skillLevelRow(g, row, label)
   end
-  return flatRow(g, row, label)
+  local text = flatRow(g, row, label)
+  precision.seed(job.precision, job.spec, label, job.key, row, g)
+  return text
 end
 
 local function problem(job, label, message)
@@ -662,7 +675,7 @@ end
 
 local function page(ctx, job)
   if #job.lines == 0 then return true end
-  local name = string.format("v%s-%s-%04d.tsv", VERSION, job.spec.stem, job.pages + 1)
+  local name = string.format("%s%s-%s-%04d.tsv", job.prefix or 'v', VERSION, job.spec.stem, job.pages + 1)
   local text = (job.spec.header or "rowId\tfields") .. "\n" .. table.concat(job.lines, "\n") .. "\n"
   local ok, result = pcall(ctx.write_state, name, text)
   if not ok or result == false then
@@ -706,15 +719,26 @@ local function collect(g, job)
     job.bytes = job.bytes + #text + 1
     return
   end
-  local moved = read(g, job.enum, "MoveNext")
-  assert(type(moved) == "boolean", "MoveNext did not return a boolean")
-  if not moved then job.exhausted = true; return end
-  assert(job.seen < job.expected, "enumerator exceeded count")
-  job.seen = job.seen + 1
-  local label, key = keyLabel(g, job, read(g, job.enum, "get_Current"))
-  assert(not job.keys[label], "duplicate key: " .. tostring(label))
-  job.keys[label] = true
+  local label,key
+  if job.retry then
+    label,key = job.retry.label,job.retry.key
+  else
+    local moved = read(g, job.enum, "MoveNext")
+    assert(type(moved) == "boolean", "MoveNext did not return a boolean")
+    if not moved then job.exhausted = true; return end
+    assert(job.seen < job.expected, "enumerator exceeded count")
+    job.seen = job.seen + 1
+    label,key = keyLabel(g, job, read(g, job.enum, "get_Current"))
+    assert(not job.keys[label], "duplicate key: " .. tostring(label))
+    job.keys[label] = true
+  end
   local ok, text = pcall(rowText, g, job, key, label)
+  if not ok and job.spec.kind=='flat' and timedOut(text) and (not job.retry or job.retry.attempts < 3) then
+    job.retry = {label=label,key=key,attempts=(job.retry and job.retry.attempts or 0)+1}
+    job.retries = (job.retries or 0)+1
+    return true
+  end
+  job.retry = nil
   if not ok then problem(job, label, text); return end
   if not text then job.filtered = (job.filtered or 0) + 1; return end
   job.lines[#job.lines + 1] = text
@@ -733,6 +757,7 @@ local function status(ctx, s, kind)
     t.OK, t.MISSING, t.EMPTY, t.ERROR, t.LIMIT, t.incomplete)
   local totals = {}
   local p = s.precision
+  if p.retries then out[#out+1] = 'RETRIES precision-data ' .. p.retries end
   out[#out+1] = string.format('PROGRESS %s done=%d total=%d rows=%d errors=%d limits=%d',
     p.phase,p.done,p.total,p.rows,p.errors,p.limits)
   for key, n in pairs(s.precision.counts) do totals[#totals+1] = 'PRECISION ' .. key .. ' ' .. n end
@@ -756,8 +781,9 @@ local function status(ctx, s, kind)
     out[#out + 1] = string.format("TABLE %s %s expected=%d seen=%d written=%d pages=%d errors=%d",
       job.spec.stem, result, job.expected or 0, job.seen, job.written, job.pages, job.errors)
     for _, line in ipairs(job.details) do out[#out + 1] = "ERROR " .. line end
+    if job.retries then out[#out+1] = 'RETRIES ' .. job.spec.stem .. ' ' .. job.retries end
   end
-  local ok, result = pcall(ctx.write_state, "export-" .. VERSION .. ".txt", table.concat(out, "\n") .. "\n")
+  local ok, result = pcall(ctx.write_state, (s.repair and 'repair-' or 'export-') .. VERSION .. ".txt", table.concat(out, "\n") .. "\n")
   return ok and result ~= false
 end
 
@@ -914,7 +940,7 @@ local function step(ctx, s)
     return
   end
 
-  if not s.jobs[s.index] and not s.evidence then
+  if not s.jobs[s.index] and not s.evidence and not s.repair then
     s.evidence = newJob({ stem='precision-data', kind='precision', header=precision.header })
     s.jobs[s.index] = s.evidence
   end
@@ -929,9 +955,10 @@ local function step(ctx, s)
       elseif job.spec.discovered then skipped = skipped + 1
       else partial = partial + 1 end
     end
-    ctx.report(outcome == "COMPLETE" and "active" or "failed",
-      string.format("%s: %d complete, %d empty, %d partially skipped, %d partial; timing %d/%d",
-        outcome, complete, empty, skipped, partial, s.stats.OK, s.timing.expected or 0))
+    local summary = s.repair and string.format('%s: pet repair %d/%d',outcome,s.jobs[1].written,s.jobs[1].expected or 0)
+      or string.format("%s: %d complete, %d empty, %d partially skipped, %d partial; timing %d/%d; field errors=%d",
+        outcome, complete, empty, skipped, partial, s.stats.OK, s.timing.expected or 0,s.precision.errors)
+    ctx.report(outcome == "COMPLETE" and "active" or "failed",summary .. (s.partialReason and '; ' .. s.partialReason or ''))
     s.done = true
     return
   end
@@ -986,7 +1013,7 @@ local function step(ctx, s)
     end
     return
   end
-  local rowsBudget = job.worker and 64 or job.spec.kind == "timing" and 2 or ROWS_PER_TICK
+  local rowsBudget = job.worker and 48 or (job.retry or job.spec.stem=='pet') and 1 or job.spec.kind == "timing" and 2 or ROWS_PER_TICK
   for _ = 1, rowsBudget do
     local ok, err = pcall(collect, ctx.game, job)
     if not ok then problem(job, "enumeration", err); job.stopped = true end
@@ -1043,12 +1070,14 @@ function mod.on_tick(ctx)
       local ok, value = pcall(ctx.setting, "scope", "all")
       if ok and type(value) == "string" and value ~= "" then scope = value end
     end
-    local s = { jobs = {}, index = 1, summary = {}, scope = scope, ids = {}, precision=precision.new(),
+    assert(scope=='all' or scope=='skills' or scope=='repair-pet','unknown export scope')
+    local s = { jobs = {}, index = 1, summary = {}, scope = scope, repair=scope=='repair-pet', ids = {}, precision=precision.new(),
       stats = { OK = 0, EMPTY = 0, MISSING = 0, ERROR = 0, LIMIT = 0, incomplete = 0 },
       tasks = scope == "all" and { { kind = "discoverNames" } } or {}, taskIndex = 1 }
     for _, spec in ipairs(TABLES) do
       local wanted
-      if scope == "skills" then
+      if s.repair then wanted = spec.stem == 'pet'
+      elseif scope == "skills" then
         wanted = spec.kind == "element-config" or spec.kind == "element-values"
           or spec.kind == "skill-levels" or spec.stem == "skill"
       else
@@ -1056,13 +1085,14 @@ function mod.on_tick(ctx)
       end
       if wanted then
         local job = newJob(spec)
+        if s.repair then job.prefix = 'repair-' end
         if spec.stem == "skill" or spec.kind == "skill-levels" or spec.kind == "element-values" then job.ids = s.ids end
         s.jobs[#s.jobs + 1] = job
       end
     end
     s.timing = newJob({ stem = "skill-timing", kind = "timing",
       header = "skillId\tstatus\tdirect\tcontrol\tsource\tactualId\tfps\tframes(player:subSkill:key:count)\tswitchByMoveType\ttracks(player:slot:ref)\tanimations(map:skill:subSkill:state)\tlimited\tdetail\ttrackPaths(player:slot:path)" })
-    s.jobs[#s.jobs + 1] = s.timing
+    if not s.repair then s.jobs[#s.jobs + 1] = s.timing end
     state = s
     if not status(ctx, s, "RUNNING") then
       release(); state = {done=true}

@@ -77,7 +77,7 @@ local function run(p, api, order)
   local units = 0
   local function spend(n)
     units = units + (n or 1)
-    if units >= 240 then units = 0; coroutine.yield() end
+    if units >= 180 then units = 0; coroutine.yield() end
   end
   local function emit(kind, path, status, class, via, data)
     local text = table.concat({kind,cell(source),cell(id),cell(path),status,cell(class),cell(via),cell(data)}, '\t')
@@ -182,9 +182,21 @@ local function run(p, api, order)
   local expanded, cached = {}, 0
   local function reset() active, remaining = {}, 24000 end
   local function visit(path, value, depth, target)
-    local ok, err = pcall(walk,path,value,depth,target)
-    if not ok then emit('field',path,'ERROR',tostring(value),'read',err) end
-    return ok and err == true
+    -- Only retry before the first emitted row. Replaying a partially emitted
+    -- subtree would duplicate edges and invalidate row references.
+    local start, left = p.rows, remaining
+    for attemptNo=1,3 do
+      local ok, result = pcall(walk,path,value,depth,target)
+      if ok then return result == true end
+      if attemptNo==3 or p.rows~=start or not tostring(result):find('Lua callback exceeded its 100 ms execution budget',1,true) then
+        emit('field',path,'ERROR',tostring(value),'read',result)
+        return false
+      end
+      coroutine.yield()
+      for key,ancestor in pairs(active) do if ancestor==path then active[key]=nil end end
+      remaining,units = left,0
+      p.retries = (p.retries or 0)+1
+    end
   end
   local function reference(path, ref, depth)
     spend(9)
@@ -334,7 +346,7 @@ local function run(p, api, order)
     elseif class:match('%[%]$') or api.hasMethod(g,value,'ContainsKey',1) or (api.hasMethod(g,value,'get_Item',1)
       and (api.hasMethod(g,value,'get_Length',0) or api.hasMethod(g,value,'get_Count',0))) then
       collection(path,value,depth,target,api.count(g,value))
-    elseif class:match('^Azur%.Core%.MMap%.Config') then
+    elseif class:match('^Azur%.Core%.MMap%.Config') or class == BIG .. 'MyCurveKeyframe' or class == 'UnityEngine.Vector3Int' then
       return object(path,value,depth,class)
     else emit('field',path,'UNSUPPORTED',class,'type') end
   end

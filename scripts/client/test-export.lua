@@ -24,6 +24,7 @@ local function wrapper(kind,offset)
 end
 local function run(mode)
   local all = mode == 'all'
+  local repair = mode=='repair' or mode=='timeout'
   local g, files, classes, counts = {}, {}, {}, {}
   local state, ticks, stopped, resolving, ready = 'running',0,false,0,false
   local manager = obj('Lens.Gameplay.Modules.BigWorld.SkillConfigManager')
@@ -33,6 +34,7 @@ local function run(mode)
   end
   local function row(props) return obj('TableRow',props) end
   local rows = {
+    TDPetTable = {[500004]=row({get_id=500004}),[500005]=row({get_id=500005}),[500006]=row({get_id=500006})},
     TDSkillsubEleValueTable = {}, TDSkillTable = {[550929]=row({get_id=550929}),[11]=row({get_id=11})},
     TDSkillLevelTable = {[1]=row({get_id=1,get_skillId=550929,get_subSkillId=12,get_level=1,get_coolDown=0,get_spCost=0,get_value=list({0})})},
     TDEnemyTable = {[400121]=row({get_id=400121,get_passiveSkillList=list({550929}),get_switchControlRemoveElements=list({})})},
@@ -98,7 +100,12 @@ local function run(mode)
     if pattern=='Azur.Core.' and mode~='unsupported' then return {class(ns..'ConfigStore')} end
     return {}
   end
-  function g.typeof(v) return class(tostring(v)) end
+  function g.typeof(v)
+    if tostring(v)==ns..'ConfigMyCurve' and not counts.curveTimeout then
+      counts.curveTimeout=true; error('Lua callback exceeded its 100 ms execution budget')
+    end
+    return class(tostring(v))
+  end
   function g.fields(c)
     if tostring(c)==ns..'ConfigKeyframe' then return {{name='time'},{name='value'}} end
     return {}
@@ -121,6 +128,12 @@ local function run(mode)
   end
   function g.new(c) return obj(tostring(c),{fresh=true}) end
   function g.invoke(v,k,sig,arg1)
+    if repair and k=='get_id' and v.get_id==500005 then
+      assert(counts.lastTick~=ticks,'retry must wait for next frame')
+      counts.lastTick=ticks
+      counts.failed=(counts.failed or 0)+1
+      if mode=='timeout' or counts.failed==1 then error('Lua callback exceeded its 100 ms execution budget') end
+    end
     if k=='MoveNext' then v.at=v.at+1; return v.at<=#v.items end
     if k=='get_Current' then return v.items[v.at] end
     if k=='get_Item' or k=='GetValue' then
@@ -187,10 +200,10 @@ local function run(mode)
     if type(value)=='function' then return value(arg1) end
     assert(value~=nil,k); return value
   end
-  local ctx={game=g,setting=function() return all and 'all' or 'skills' end,
+  local ctx={game=g,setting=function() return repair and 'repair-pet' or all and 'all' or 'skills' end,
     report=function(s,msg)
       if msg:find('precision skills',1,true) then counts.progress=msg end
-      state=s; if s=='failed' and mode~='disk' and mode~='guard' then error(msg) end
+      state=s; if s=='failed' and mode~='disk' and mode~='guard' and mode~='timeout' then error(msg) end
     end,
     write_state=function(name,text)
       assert(#text<=4*1024*1024)
@@ -210,17 +223,29 @@ local function run(mode)
   end
   if not stopped then mod.on_tick(ctx) end
   assert(mod.on_stop(ctx))
-  local report=assert(files['export-4.2.1.txt'])
+  if repair then
+    local report=assert(files['repair-4.2.2.txt'])
+    assert(not files['export-4.2.2.txt'] and resolving==0)
+    for key in pairs(files) do assert(not key:match('^v')) end
+    if mode=='timeout' then
+      assert(state=='failed' and counts.failed==4 and report:find('pet PARTIAL expected=3 seen=3 written=2 pages=1 errors=1',1,true))
+    else
+      assert(state=='active' and counts.failed==2 and report:find('RETRIES pet 1',1,true))
+      assert(files['repair-4.2.2-pet-0001.tsv']=='rowId\tfields\n500004\tget_id=500004\n500005\tget_id=500005\n500006\tget_id=500006\n')
+    end
+    return
+  end
+  local report=assert(files['export-4.2.2.txt'])
   if mode=='stop' then assert(stopped and report:find('STATUS STOPPED')); return end
   if mode=='disk' then assert(state=='failed' and report:find('STATUS PARTIAL')); return end
   if mode=='guard' then assert(state=='failed' and report:find('precision safety stop',1,true)); return end
   assert(state=='active' and report:find('STATUS COMPLETE'),report)
   assert(counts.progress:find('/3 |',1,true) and counts.progress:find('errors=',1,true))
   assert(report:find('TIMING ok=1 missing=1 empty=1 errors=0 limited=0 incompleteMetadata=2'),report)
-  assert(files['v4.2.1-skill-timing-0001.tsv']:find('0:0:normal.asset',1,true))
-  assert(files['v4.2.1-element-config-0001.tsv']:find('damageView=UNSUPPORTED',1,true))
+  assert(files['v4.2.2-skill-timing-0001.tsv']:find('0:0:normal.asset',1,true))
+  assert(files['v4.2.2-element-config-0001.tsv']:find('damageView=UNSUPPORTED',1,true))
   local pages={}
-  for i=1,100 do local page=files[('v4.2.1-precision-data-%04d.tsv'):format(i)]; if not page then break end; pages[i]=page end
+  for i=1,100 do local page=files[('v4.2.2-precision-data-%04d.tsv'):format(i)]; if not page then break end; pages[i]=page end
   assert(#pages>=2)
   local text=table.concat(pages)
   local function has(s) assert(text:find(s,1,true),s) end
@@ -233,17 +258,18 @@ local function run(mode)
     has('get_eventFrame\tOK'); has('0=0;1=7'); has('get_startFrame=7'); has('get_bad\tERROR'); has('CONFLICT'); has('request\tbullet\t55')
     has('get_offset.x=_serializedValue:-100'); has('get_offset.y=_serializedValue:0'); has('get_Length._serializedValue=12')
     has('get_Length=1.5'); has('time=0.25;value=4'); has('components\tx=0;y=1;z=2'); has('\trow:')
+    assert(counts.curveTimeout and report:find('RETRIES precision-data 1',1,true))
     assert(not counts.derived and not text:find('get_normalized',1,true))
     assert(report:find('PRECISION field skill ERROR 1\n',1,true),report)
   end
   if all then
     has('request\telement\t400065102'); has('request\telement\t600046\troot\tMISSING'); has('second.asset'); has('550929')
-    local tree=files['v4.2.1-battleBehaviortree-0001.tsv']
+    local tree=files['v4.2.2-battleBehaviortree-0001.tsv']
     for _,s in ipairs({'get_behaviorTree=[boss.asset|a\\tb\\nc]','{stage=[second.asset]}','{enabled=false}','{limit=value}'}) do assert(tree:find(s,1,true),tree) end
-    assert(files['v4.2.1-worldMonsterActionMap-0001.tsv'] and files['v4.2.1-skillTuningPerformance-0001.tsv'] and files['v4.2.1-worldBuff-0001.tsv'])
+    assert(files['v4.2.2-worldMonsterActionMap-0001.tsv'] and files['v4.2.2-skillTuningPerformance-0001.tsv'] and files['v4.2.2-worldBuff-0001.tsv'])
     if arg[1] then for name,content in pairs(files) do local file=assert(io.open(arg[1]..'/'..name,'wb')); file:write(content); file:close() end end
   end
   print(mode,ticks,#pages,'pages')
 end
-for _,mode in ipairs({'stop','disk','guard','unsupported','skills','all'}) do run(mode) end
+for _,mode in ipairs({'repair','timeout','stop','disk','guard','unsupported','skills','all'}) do run(mode) end
 print('export tests passed')
