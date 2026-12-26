@@ -16,7 +16,8 @@ import { petMarkDamage } from '../combat/rules/petPayment';
 import { transact } from '../combat/engine/resources';
 import { isSummonHit } from '../combat/formulas/summons';
 import { contactEvents } from '../combat/rules/contactEvents';
-import { healsAfterHit, immediateHeals } from '../combat/formulas/healing';
+import { healsAfterHit, immediateHeals, selfHealSkills } from '../combat/formulas/healing';
+import { strongestBonuses } from '../combat/rules/supportGear';
 import { periodic } from '../combat/engine/clock';
 import { pursuitActions } from '../combat/rules/pursuit';
 import type { Bonus } from '../combat/rules/axisEffects';
@@ -368,7 +369,18 @@ function initialBattles(actors: RotationActorBuild[]): Map<number, BattleHandle>
   for (const actor of actors) {
     const program = actor.buffs?.program;
     const statuses = new Set(program?.bonuses.filter(enemyBonus).map(b => b.status));
-    const battle = createBattle(program?.triggers ?? [], undefined, undefined, undefined, statuses);
+    const triggers=[...(program?.triggers ?? [])];
+    // 原状态记携带者自己受疗。全队治疗另记一份，后来的自疗不会延长队友的到期时刻。
+    const healed=new Set(program?.bonuses.filter(b=>b.recipient==='healed').map(b=>b.status));
+    if (healed.size && program) for (const trigger of program.triggers) {
+      if (trigger.on.kind!=='heal') continue;
+      for (const action of trigger.actions) if ('grant' in action && healed.has(action.grant.id)) {
+        const teamHeal={not:{any:[...selfHealSkills].map(skill=>({event:{skill}}))}};
+        triggers.push({...trigger,id:`${trigger.id}:team`,when:trigger.when?{all:[trigger.when,teamHeal]}:teamHeal,
+          actions:[{...action,grant:{...action.grant,id:`${action.grant.id}:team`}}]});
+      }
+    }
+    const battle = createBattle(triggers, undefined, undefined, undefined, statuses);
     battle.advance(0);
     battle.dispatch({ kind: 'enter', actor: 'main' });
     battle.dispatch({ kind: 'inventory', actor: 'main', inventory: {} });
@@ -559,7 +571,8 @@ function evaluateActorSnapshot(
     }
   };
 
-  // 装备/灵子/定弦事件规则（每个角色独立战斗状态，recipient=party 的条款作用于全队）。
+  // 先按受益者和命中目标筛选，再沿用毕业搭配的同状态择强规则。每个来源单独计时。
+  const activeBonuses:{owner:number;effect:Bonus;count:number;seconds:number|null}[]=[];
   for (const [owner, build] of actors) {
     const program = build.buffs?.program;
     const battle = state.battles.get(owner);
@@ -570,47 +583,42 @@ function evaluateActorSnapshot(
       const enemyModifier = enemyBonus(bonus);
       const instance = enemyModifier ? enemy?.instance : undefined;
       if (enemyModifier && !instance) continue;
-      const count = bonus.brokenTarget ? Number(!!enemy?.broken) : battle.stacks(bonus.status, instance);
+      if (!enemyModifier && (!heroMode || owner!==actorIndex && !bonus.recipient)) continue;
+      const status=bonus.recipient==='healed' && owner!==actorIndex ? `${bonus.status}:team` : bonus.status;
+      const count = bonus.brokenTarget ? Number(!!enemy?.broken) : battle.stacks(status, instance);
       if (count < (bonus.threshold ?? 1)) continue;
-      const multiplier = bonus.threshold ? 1 : count;
-      const partyScope = heroMode && (bonus.recipient === 'party' || bonus.recipient === 'healed');
-      const personal = heroMode && owner === actorIndex;
-      if (!partyScope && !personal && !enemyModifier) continue;
-      const origin = { member: owner, sourceId: bonus.source.id, stacks: count };
-      const attrs = scaledAttributes(bonus.attributes, multiplier);
-      if (attrs && (partyScope || personal)) {
-        bundles.push({
-          name: `${bonus.source.label}${count > 1 ? ` · ${count}层` : ''}`,
-          attributes: attrs, white: false, ...origin, detail: bonus.source.text,
-        });
-      }
-      const effectMods: TeamMods = {};
-      if (partyScope || personal) {
-        if (bonus.overloadDamage) effectMods.overloadDamage = bonus.overloadDamage * multiplier;
-        if (bonus.allElement) effectMods.allElement = bonus.allElement * multiplier;
-        if (bonus.breakDamage) effectMods.breakDamage = bonus.breakDamage * multiplier;
-        if (bonus.breakNonOverload) effectMods.breakNonOverload = bonus.breakNonOverload * multiplier;
-      }
-      if (bonus.vulnerability) effectMods.vulnerability = bonus.vulnerability * multiplier;
-      if (enemyModifier && bonus.breakDamage) effectMods.breakDamage=bonus.breakDamage*multiplier;
-      if (bonus.defenseReduction) effectMods.defenseReduction = bonus.defenseReduction * multiplier;
-      if (bonus.flatDefenseReduction) effectMods.flatDefenseReduction = bonus.flatDefenseReduction * multiplier;
-      if (bonus.vulnerabilityElement) {
-        effectMods.vulnerabilityElement = Object.fromEntries(Object.entries(bonus.vulnerabilityElement).map(([el, v]) => [el, v * multiplier]));
-      }
-      mods = addEnemyMods(mods, effectMods);
-      mods = addPersonalMods(mods, effectMods);
-      const label = `${bonus.source.label}${count > 1 ? ` · ${count}层` : ''}`;
-      pushMods(label, effectMods);
-      if (partyScope || personal || enemyModifier) {
-        const seconds = bonus.brokenTarget && enemy ? (enemy.brokenUntil-time)/1000 : battle.remainingSeconds(bonus.status, instance);
-        addSnapshot({
-          id: `program:${owner}:${bonus.source.id}:${bonus.status}`, name: label,
-          stacks: count, remainingMs: seconds === null ? null : Math.round(seconds * 1000), kind: primaryKindOfMods(effectMods, attrs), value: valueOfMods(effectMods),
-          ...(bonus.source.text ? { description: bonus.source.text } : {}),
-        });
-      }
+      const seconds = bonus.brokenTarget && enemy ? (enemy.brokenUntil-time)/1000 : battle.remainingSeconds(status, instance);
+      activeBonuses.push({owner,effect:bonus,count,seconds});
     }
+  }
+  const selected=actors.size>1 && activeBonuses.length>1 ? strongestBonuses(activeBonuses) : activeBonuses;
+  for (const {owner,effect:bonus,count,seconds} of selected) {
+    const multiplier = bonus.threshold ? 1 : count;
+    const receives = heroMode && (owner===actorIndex || !!bonus.recipient);
+    const label = `${bonus.source.label}${count > 1 ? ` · ${count}层` : ''}`;
+    const attrs = receives ? scaledAttributes(bonus.attributes, multiplier) : undefined;
+    if (attrs) bundles.push({name:label,attributes:attrs,white:false,member:owner,sourceId:bonus.source.id,stacks:count,detail:bonus.source.text});
+    const effectMods: TeamMods = {};
+    if (receives) {
+      if (bonus.overloadDamage) effectMods.overloadDamage = bonus.overloadDamage * multiplier;
+      if (bonus.allElement) effectMods.allElement = bonus.allElement * multiplier;
+      if (bonus.breakNonOverload) effectMods.breakNonOverload = bonus.breakNonOverload * multiplier;
+    }
+    if (bonus.breakDamage) effectMods.breakDamage=bonus.breakDamage*multiplier;
+    if (bonus.vulnerability) effectMods.vulnerability = bonus.vulnerability * multiplier;
+    if (bonus.defenseReduction) effectMods.defenseReduction = bonus.defenseReduction * multiplier;
+    if (bonus.flatDefenseReduction) effectMods.flatDefenseReduction = bonus.flatDefenseReduction * multiplier;
+    if (bonus.vulnerabilityElement) {
+      effectMods.vulnerabilityElement = Object.fromEntries(Object.entries(bonus.vulnerabilityElement).map(([el, v]) => [el, v * multiplier]));
+    }
+    mods = addEnemyMods(mods, effectMods);
+    mods = addPersonalMods(mods, effectMods);
+    pushMods(label, effectMods);
+    addSnapshot({
+      id: `program:${owner}:${bonus.source.id}:${bonus.status}`, name: label,
+      stacks: count, remainingMs: seconds === null ? null : Math.round(seconds * 1000), kind: primaryKindOfMods(effectMods, attrs), value: valueOfMods(effectMods),
+      ...(bonus.source.text ? { description: bonus.source.text } : {}),
+    });
   }
 
   // 技能/奇波/定弦正文触发的限时增益，以及开场常驻增益。

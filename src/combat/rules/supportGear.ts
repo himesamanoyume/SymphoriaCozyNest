@@ -195,9 +195,9 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
 }
 
 /** 同一状态跨携带者暂取已触发的最高值，不按队伍顺序抢占，也不把不同条款相加成重复收益。 */
-export function strongestBonuses(bonuses: ActiveBonus[]): ActiveBonus[] {
-  const result = new Map<string, ActiveBonus>();
-  const strength = ({ effect, count }: ActiveBonus) => count *
+export function strongestBonuses<T extends Pick<ActiveBonus,'effect'|'count'>>(bonuses: T[]): T[] {
+  const result = new Map<string, T>();
+  const strength = ({ effect, count }: T) => count *
     (effect.allElement ?? effect.overloadDamage ?? Object.values(effect.attributes ?? {})[0] ?? 0);
   for (const bonus of bonuses) {
     const { status, attributes } = bonus.effect;

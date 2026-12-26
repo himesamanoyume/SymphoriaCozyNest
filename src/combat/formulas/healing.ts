@@ -6,6 +6,8 @@ import { igniteGroups } from './hits';
 const healing: Record<string, { el: number; ticks: number }> = {
   '10700213': { el: 107002022, ticks: 5 }, '10700222': { el: 107002240, ticks: 4 },
 };
+/** 忒拉拉的派生重击和屋嘟娃娃只治疗来源本人。 */
+export const selfHealSkills = new Set(['10800101','1900880']);
 const windowsForIgnite = igniteGroups.reduce((sum, [, hits]) => sum + hits, 0);
 export const igniteThrusts = igniteGroups.slice(0,2).reduce((sum, [, hits]) => sum + hits, 0);
 

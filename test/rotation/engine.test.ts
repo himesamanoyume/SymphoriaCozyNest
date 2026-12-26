@@ -1377,6 +1377,35 @@ describe('排轴模拟', () => {
     expect(runner.finish().rows.map(r => r.energy[0].hero)).toEqual([0, 3, 10]);
   });
 
+  it('受疗套装只刷新实际接受治疗的成员，屋嘟娃娃击杀自疗不能给队友续期',()=>{
+    const program=compileAxisEffects([{id:'19998221',level:4,label:'愈伤的慈悲',text:''},{id:'1900880',level:5,label:'屋嘟娃娃',text:''}]);
+    const main={...actors[0],heroId:'112002',buffs:buffSetup(actors[0].panel,{program})};
+    const ally={...actors[0],index:1,buffs:buffSetup(actors[0].panel)};
+    const input={actors:[main,ally],data,effects:[],waves:[{id:'w',name:'一',gapMs:0,enemies:[enemy('e',1),enemy('e',1e6)]}]};
+    const self=segment('kill'),allyHit=segment('ally',{actor:1});
+    const own=simulateRotation({...input,segments:[self,allyHit,self]});
+    expect(own.rows.map(r=>r.damage)).toEqual([1,1000,1150]);
+    const party=segment('heal',{skillId:'11200212',kind:'星鸣技',component:component('heal',0,0,{castOnly:true})});
+    const result=simulateRotation({...input,segments:[party,{...self,delayMs:24000},allyHit,{...allyHit,delayMs:3750},self]});
+    expect(result.rows.map(r=>r.timeMs)).toEqual([1000,26000,27250,32000,33250]);
+    expect(result.rows.map(r=>r.buffs.find(b=>b.name==='愈伤的慈悲')?.remainingMs)).toEqual([30000,5000,3750,undefined,22750]);
+    expect(result.rows.slice(2).map(r=>r.damage)).toEqual([1150,1000,1150]);
+  });
+
+  it('同款灵子各自计时、同状态只取较强者，到期后恢复弱来源，切换顺序不改变取值',()=>{
+    const member=(index:number,level:number)=>({...actors[0],index,buffs:buffSetup(actors[0].panel,{program:compileAxisEffects([
+      {id:'1900960',level,label:`未来之星${level}`,text:''}])})});
+    const a=starCast('108003',0),b={...a,actor:1};
+    const hit=segment('hit',{actor:1});
+    const input={...timed('108003'),actors:[member(0,5),member(1,1)],segments:[a,b,{...hit,delayMs:12750},{...hit,delayMs:250}]};
+    const result=simulateRotation(input);
+    expect(result.rows.map(r=>r.timeMs)).toEqual([1000,2250,16000,17250]);
+    expect(result.rows.map(r=>r.damage)).toEqual([1108,1108,1054,1000]);
+    expect(result.rows[1].buffs.filter(b=>b.name.includes('未来之星'))).toHaveLength(1);
+    expect(result.rows[2].buffs[0]).toMatchObject({name:'未来之星1',remainingMs:1250});
+    expect(simulateRotation({...input,actors:[member(0,1),member(1,5)]}).rows.map(r=>r.damage)).toEqual([1054,1108,1108,1000]);
+  });
+
   it('入场装备从首次切入起算，重复切入分别遵守冷却，后台入战效果不被重开',()=>{
     const sources=['1900920','1901180','19998203','19998207','1022','1023','1901100'].map(id=>({id,level:id.startsWith('1999')?4:5,label:id,text:''}));
     const main=actors[0];

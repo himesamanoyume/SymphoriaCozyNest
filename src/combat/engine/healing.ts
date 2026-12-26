@@ -5,7 +5,7 @@ import { parseSkill, type HealComponent } from '../../logic/skills';
 import type { TeamSolveInput } from '../contracts';
 import { elementsFromTags, petTeamBuffs } from '../../logic/team';
 import { petDuration } from '../../logic/petEffects';
-import { compileHealing, supportHealCount } from '../formulas/healing';
+import { compileHealing, selfHealSkills, supportHealCount } from '../formulas/healing';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
 import type { PartyPanels } from './partyPanels';
@@ -71,7 +71,7 @@ export function healingReport(input: HealingInput,
     if (!count) return;
     const id = team[source].heroId;
     const each = skill === '1900350';
-    const self = skill === '10800101' || skill === '1900880';
+    const self = selfHealSkills.has(skill);
     let label: string, level: number, heal: HealComponent;
     if (star) {
       if (!['1900340', '1900350', '1900880'].includes(skill)) throw Error(`未识别的灵子治疗 ${skill}`);
