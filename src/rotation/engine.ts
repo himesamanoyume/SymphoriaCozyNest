@@ -11,7 +11,7 @@ import { isSummonHit } from '../combat/formulas/summons';
 import { contactEvents } from '../combat/rules/contactEvents';
 import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRule } from '../combat/rules/echo';
 import { skillShield } from '../combat/rules/katalu';
-import { contactRecovery } from '../combat/rules/recovery';
+import { contactRecovery, healingCast } from '../combat/rules/recovery';
 import { applyGains, pulseGains, restore, startPulse, type ActorEnergy } from './energy';
 import { missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
 import { extraWood } from '../combat/rules/symphoria';
@@ -1215,6 +1215,7 @@ export class RotationRunner {
     }
 
     const energy = state.energy.get(action.actor);
+    const energySoul = action.source === 'hero' ? actor.buffs?.energySoul : undefined;
     const waiting = pulseGains(this.input.actors, state.energy, state.prevActor, state.time, start);
     const pool = action.energyPool ?? (action.source === 'pet' ? 'pet' : 'hero');
     const need = Math.max(0, action.energyCost ?? 0);
@@ -1311,6 +1312,10 @@ export class RotationRunner {
       ...(carryTarget ? { target: carryTarget } : {}),
     });
     runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId });
+    const healing = action.source === 'hero' && planned.some(item => !item.skipped && healingCast(action.skillId, actionKind, item.part.component));
+    if (healing && energy && energySoul?.id === '1901150' && triggerReady(state, actor.index, energySoul.id, 6, end)) {
+      restore(energy, energySoul.amount);
+    }
     if (action.heals) {
       dispatchBattleEvent(state, action.actor, {
         kind: 'heal', action: actionKind, skill: action.skillId, cast: actCast, target: 'main',
@@ -1609,6 +1614,7 @@ export class RotationRunner {
             if (amount <= 0) continue;
             const gained = (item.marksAfter[element] ?? 0) - (item.marksBefore[element] ?? 0) + (part.consume[element] ?? 0);
             if (gained <= 0) continue;
+            if (energy && energySoul?.id === '1901020' && part.source === 'hero') restore(energy, energySoul.amount);
             dispatchBattleEvent(state, action.actor, { kind: 'gain', element, count: gained, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks });
             runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'gain', action: actionKind, skillId: partSkillId, element });
           }

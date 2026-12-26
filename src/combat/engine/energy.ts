@@ -3,7 +3,7 @@ import { soulProfessionMatches } from '../../logic/soulessence';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
-import { contactRecovery, pulseRecovery, supportRecovery, travelerRecovery, type RecoveryRow } from '../rules/recovery';
+import { contactRecovery, healingCast, pulseRecovery, supportRecovery, travelerRecovery, type RecoveryRow } from '../rules/recovery';
 import { actionOf, castSequence } from './timeline';
 import { pulseSchedule, supportPulses } from './clock';
 
@@ -161,10 +161,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       every += role * d.hits;
       entries.push({ row: line, element: d.nativeElementId, hits: d.hits, role: role / 10000, pet: pet / 10000, intervalMs });
     }
-    if (start && effect === '1901150' && main.soul && (
-      (action === '星决技' && (skill === '10700213' || skill === '11200213')) || (action === '星鸣技' && skill === '11200212')
-      || (action === '星携技' && (skill === '10700222' || skill === '10800222'))
-      || d.nativeElementId === 112002008 || d.nativeElementId === 112002116 || d.block === '10800101:2')) {
+    if (start && effect === '1901150' && main.soul && healingCast(skill, action, d)) {
       if (ready(effect, 6, row.time, '嘟噜的自我修养 6 秒冷却')) record(line, effect, valuesFor(effect, main.soul.star)[0], '施放含治疗效果的技能');
     }
     contact?.({ row, grade: main.grade, skill, line, start, cast, action, summon, timed, record, party, ready, uncertain });

@@ -913,6 +913,26 @@ test('星临者与阿比星鸣按客户端十二档总倍率各结算九击', as
   }
 });
 
+test('排轴的嘟噜灵子按星级给艾妮丝回能，卸下后原轴复算', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
+    ['112002', '', ''].map(heroId => ({ heroId, level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] })),
+  )));
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await addSkillRow(page, 0, '治疗时间到');
+  const chip = page.locator('.rotation-skill-chip[data-kind="ult"]').first();
+  const amount = async () => Number((await chip.innerText()).match(/星决 ([\d.]+)\//)![1]);
+  const initial = await amount();
+  const soul = page.locator('.soul-main').first();
+  await soul.locator('.cbx-display').click();
+  await soul.locator('.cbx-input').fill('嘟噜的自我修养');
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '嘟噜的自我修养' }).first().click();
+  await expect.poll(amount).toBeCloseTo(initial + 3.2, 3);
+  await soul.locator('.cbx-display').click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '未携带' }).first().click();
+  await expect.poll(amount).toBeCloseTo(initial, 3);
+});
+
 test('艾妮丝星决周期到点回能，空闲超过持续时间也只结算十跳', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
     ['112002', '', ''].map(heroId => ({ heroId, level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] })),

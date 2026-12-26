@@ -162,6 +162,7 @@ export interface RotationTriggeredBuff {
 export interface RotationBuffSetup {
   /** 含装备、词条、套装、灵子、定弦静态属性、好感与奇波牵绊的完整基础面板 */
   stats: StatsResult;
+  energySoul?: { id: '1901020' | '1901150'; amount: number };
   /** 由 stats.axisSources 编译的装备/灵子/定弦事件规则 */
   program?: EffectProgram;
   /** 开场即生效或常驻的增益 */

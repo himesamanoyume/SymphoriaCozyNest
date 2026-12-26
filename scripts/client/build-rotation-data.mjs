@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pagesFor } from './pick-version.mjs';
+import { buildSoulessence } from './build-soulessence.mjs';
 
 const dir = process.argv[2];
 if (!dir) throw Error('缺少 4.1.1 导出目录');
@@ -353,7 +354,13 @@ for (const row of rows('enemy')) {
     ...(points.length && Number.isFinite(toughnessRate) ? { joint: { points, toughnessRate } } : {}) };
 }
 
-const shared = { version, restraint, heroGrades, heroCosts, minCooldownBp, equalHitGroups, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
+const { catalog, effects: soulEffects } = buildSoulessence(stem => rows(stem).map(fields), version);
+const soulHash = hash(JSON.stringify(catalog));
+const heroProfiles = Object.fromEntries(heroes.map(h => {
+  if (!h.get_name || !/^[1-5]$/.test(h.get_position)) throw Error(`角色职业或名称缺失 ${h.get_id}`);
+  return [h.get_id, { name: h.get_name, profession: h.get_position }];
+}));
+const shared = { version, restraint, heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
 }])) };
 const sharedHash = hash(JSON.stringify(shared));
@@ -377,6 +384,12 @@ const data = {
 };
 writeFileSync(outFile, JSON.stringify(data) + '\n', 'utf8');
 if (outFile === 'public/data/rotation.json') {
+  writeFileSync('public/data/soulessence.json', JSON.stringify(catalog) + '\n', 'utf8');
+  const path = 'src/data/combat-manifest.json';
+  const manifest = JSON.parse(readFileSync(path, 'utf8'));
+  manifest.hashes.soulessence = soulHash;
+  manifest.batch = hash(JSON.stringify(manifest.hashes));
+  writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
   writeFileSync('src/data/combat-rules.json', JSON.stringify(shared) + '\n', 'utf8');
   writeFileSync('src/rotation/version.ts',
     `// 由 build-rotation-data.mjs 与 rotation.json 同步生成。\nexport const rotationHash = '${hash(JSON.stringify(data))}';\nexport const sharedHash = '${sharedHash}';\n`, 'utf8');

@@ -1,5 +1,5 @@
 // 灵子（Soul Essence）：角色携带的第三类装备。
-// 数据来自 promilia.wiki 内容接口：基础生命/攻击/防御、一条副属性、一个技能（1–5 星）。
+// 正式客户端 soulessence 系列表提供等级属性、职业及星档，skillEntry 提供各星档的技能说明。
 import { filterTriggerableText, parseBuffText, parseSelfBuffText } from "./team";
 import { estimateLayers, type LayerInput, type LayerResult } from "./layers";
 import type { TeamMods } from "./damage";

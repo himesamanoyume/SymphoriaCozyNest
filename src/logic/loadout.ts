@@ -1,9 +1,9 @@
 // 装备/属性数据加载与类型定义
-// 数据来源：promilia.wiki /content/v2/hero-loadout.json（已精简到 public/data）
+// 客户端主表覆盖角色姓名、职业、定弦及技能费用。基础成长和装备仍走现有资源包。
 
 import { registerEnemy, registerGlossary } from '../glossary';
 import { dataUrl, DataVersionError, fetchJSON } from '../data/client';
-import { heroCosts, heroGrades } from '../data/combatRules';
+import { heroCosts, heroGrades, heroProfiles } from '../data/combatRules';
 
 export interface AttrDef {
   id: string;
@@ -226,8 +226,9 @@ export function normalizeHeroRoster(data: LoadoutData): LoadoutData {
       const traveler = hero.id === STAR_TRAVELER || hero.id === STAR_TRAVELER_ALTERNATE;
       const id = traveler ? STAR_TRAVELER : hero.id;
       const grades = heroGrades[id];
-      if (!grades) throw new DataVersionError('hero-grade');
-      return [{ ...hero, id, name: traveler ? STAR_TRAVELER_NAME : hero.name, grades: Object.values(grades) }];
+      const profile = heroProfiles[id];
+      if (!grades || !profile) throw new DataVersionError('hero-grade');
+      return [{ ...hero, id, ...profile, grades: Object.values(grades) }];
     }),
   };
 }
@@ -236,7 +237,7 @@ export function normalizeHeroSkills(skills: HeroSkillsMap): HeroSkillsMap {
   const { [STAR_TRAVELER]: primary, [STAR_TRAVELER_ALTERNATE]: alternate, ...rest } = skills;
   const entry = primary ?? alternate;
   const roster = entry ? { ...rest, [STAR_TRAVELER]: { ...entry, name: STAR_TRAVELER_NAME, avatar: STAR_TRAVELER_AVATAR } } : rest;
-  return Object.fromEntries(Object.entries(roster).map(([id, hero]) => [id, { ...hero, skills: hero.skills.map(skill => {
+  return Object.fromEntries(Object.entries(roster).map(([id, hero]) => [id, { ...hero, name: heroProfiles[id]?.name ?? hero.name, skills: hero.skills.map(skill => {
     const cost = heroCosts[skill.id];
     if (!cost) throw new DataVersionError('hero-skills');
     return { ...skill, levels: skill.levels.map(lv => ({ ...lv, cooldownSeconds: cost.cooldownMs / 1000, energyCost: cost.energyCost })) };
@@ -298,7 +299,7 @@ export const SLOT_NAMES: Record<number, string> = {
 
 /**
  * 角色职业 id → 名称。
- * 核对过 promilia.wiki 的角色详情（category / 职业）：id 与名称的对应是
+ * hero.position 与 soulessence.validProfession 使用相同编号。
  * 1=爆发、2=破坏、3=猛攻、4=增幅、5=赋予，别按顺序去猜。
  */
 export const PROFESSION_NAMES: Record<string, string> = {

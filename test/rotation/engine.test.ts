@@ -1213,6 +1213,25 @@ describe('排轴模拟', () => {
     expect(skipped.rows.at(-1)?.energy[1].hero).toBe(0);
   });
 
+  it('星之意志按实际到账属性触发，满印、奇波与多击不重复回能', () => {
+    const buffs = buffSetup(actors[0].panel, { energySoul: { id: '1901020', amount: 3.2 } });
+    const gain = segment('gain', { produce: { 火: 5 }, component: component('hit', 100, 3) });
+    const { rows } = simulateRotation({ ...timed('101014'), actors: [{ ...actors[0], buffs }],
+      segments: [gain, gain, segment('pet', { source: 'pet', produce: { 木: 1 } }), segment('double', { produce: { 水: 2, 风: 1 } })] });
+    expect(rows.map(r => r.energy[0].hero)).toEqual([3.2, 3.2, 3.2, 3.2, 3.2, 3.2, 3.2, 9.6]);
+  });
+
+  it('嘟噜只给实际治疗动作回能，六秒边界重开，星决先付款再恢复', () => {
+    const buffs = buffSetup(actors[0].panel, { energySoul: { id: '1901150', amount: 1.6 } });
+    const input = timed('112002');
+    const ult = segment('ult', { kind: '星决技', skillId: '11200213', energyCost: 100, heals: true });
+    const basic = segment('basic', { skillId: '11200201', heals: true });
+    const heal = { ...basic, component: component('heal', 100, 2, { nativeElementId: 112002008 }) };
+    const { rows } = simulateRotation({ ...input, actors: [{ ...input.actors[0], buffs }],
+      segments: [ult, basic, heal, idle(3000), heal] });
+    expect(rows.map(r => r.energy[0].hero)).toEqual([1.6, 1.6, 2.6, 2.6, 3.6, 6.2, 6.2]);
+  });
+
   it('技能行快照记录星鸣技/星决技/奇波特技剩余冷却与当前能量', () => {
     const actor: RotationActorBuild = {
       ...actors[0],

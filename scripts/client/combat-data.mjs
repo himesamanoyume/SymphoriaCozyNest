@@ -28,7 +28,7 @@ export function inspectBatch(batch) {
     && /^[0-9a-f]{64}$/.test(source.sha256), 'hero-formulas: 客户端版本、导出批次或哈希缺失');
   check(batch['hero-damage'].gameVersion === meta.gameVersion, 'hero-damage: Wiki 游戏版本漂移');
   for (const [name, version] of Object.entries({ 'hero-damage': batch['hero-damage'].resourceVersion,
-    'pet-builds': builds.version, soulessence: soulessence.version, windows: windows.wiki, effects: effects.source.version })) {
+    'pet-builds': builds.version, windows: windows.wiki, effects: effects.source.version })) {
     check(version === meta.resourceVersion, `${name}: Wiki 资源版本 ${version} ≠ ${meta.resourceVersion}`);
   }
   check(windows.client === source.sha256, 'hit-windows: 客户端哈希与 hero-formulas 不符');
@@ -139,12 +139,15 @@ export function inspectBatch(batch) {
       sets.set(key, effect.description);
     }
   }
+  const shared = JSON.parse(readFileSync(new URL('../../src/data/combat-rules.json', import.meta.url), 'utf8'));
+  check(soulessence.version === shared.version && hash(soulessence) === shared.soulHash, 'soulessence: 客户端灵子版本或内容不匹配');
   for (const [id, item] of Object.entries(soulessence.items)) {
     const skill = item.skill;
     check(skill?.levels.length === soulessence.maxStar && skill.levels.every((row, i) => row.level === i + 1), `${id}: 灵子星级缺失、重复或乱序`);
     for (const row of skill?.levels ?? []) {
       const key = `${skill.id}:${row.level}`;
-      check(entries.get(key)?.description === row.description && !!effects.levels[key], `${id}/${key}: 灵子与词条或效果表不匹配`);
+      const slots = [...row.description.matchAll(/([\d.]+)(%|点)/g)].map(([, n, unit]) => unit === '%' ? Math.round(Number(n) * 100) : Number(n));
+      check(JSON.stringify(slots) === JSON.stringify(shared.soulEffects[key]), `${id}/${key}: 灵子与客户端效果表不匹配`);
     }
   }
   for (const [key, values] of Object.entries(effects.levels)) {

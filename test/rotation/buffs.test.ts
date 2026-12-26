@@ -47,6 +47,17 @@ function actorBuffs(index: number, members: TeamMemberState[] = team) {
 }
 
 describe('排轴增益编译', () => {
+  it('灵子回能按实际职业和星档编译，职业不符仍计基础属性', () => {
+    const withSoul = (heroId: string, id: string, star = 5) => actorBuffs(0, [
+      { heroId, level: 100, grade: 0, equipment: [], pet: null, soul: { id, level: 100, star } },
+    ]);
+    expect(withSoul('101014', '10253').buffs.energySoul).toEqual({ id: '1901020', amount: 3.2 });
+    const wrong = withSoul('107001', '10253');
+    expect(wrong.buffs.energySoul).toBeUndefined();
+    expect(wrong.stats.bundles.find(b => b.name.includes('星之意志'))?.attributes).toMatchObject({ 1: 475, 3: 100, 5: 2412, 1001: 1680 });
+    expect(withSoul('107001', '10223', 1).buffs.energySoul).toEqual({ id: '1901150', amount: 1.6 });
+  });
+
   it('装备数值、四件套事件程序、奇波牵绊与特技增益都进入排轴配置', () => {
     const naked: TeamMemberState[] = [{ ...team[0], equipment: [null, null, null, null, null], pet: null }];
     const plain = actorBuffs(0, naked).stats;

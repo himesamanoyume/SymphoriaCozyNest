@@ -34,6 +34,13 @@ interface Rule {
 }
 export interface RecoveryState { glowUntil?: number }
 
+/** 嘟噜的自我修养按含治疗的施放触发，同页其他普攻、反击与后续治疗跳数不重复触发。 */
+export function healingCast(skill: string, action: string, d: RecoveryRow['component']) {
+  return (action === '星决技' && (skill === '10700213' || skill === '11200213')) || (action === '星鸣技' && skill === '11200212')
+    || (action === '星携技' && (skill === '10700222' || skill === '10800222'))
+    || d.nativeElementId === 112002008 || d.nativeElementId === 112002116 || d.block === '10800101:2';
+}
+
 export function pulseRecovery(skill: string, grade: number, energy: number, line: number, party: RecordEnergy,
   owner: RecordEnergy, active: RecordEnergy) {
   if (skill === '11200213') party(line, skill, energy, '艾妮丝星决周期治疗');

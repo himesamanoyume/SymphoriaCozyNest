@@ -4,7 +4,9 @@ import { conditionScope } from '../logic/conditions';
 import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
 import { petDuration } from '../logic/petEffects';
 import type { HeroData, HeroSkillsMap, LoadoutData } from '../logic/loadout';
-import { selectedSkillLevel } from '../logic/loadout';
+import { PROFESSION_NAMES, selectedSkillLevel } from '../logic/loadout';
+import { soulProfessionMatches } from '../logic/soulessence';
+import { valuesFor } from '../combat/rules/values';
 import type { StatsResult } from '../logic/stats';
 import type { ParsedSkill } from '../logic/skills';
 import type { TeamMods } from '../logic/damage';
@@ -358,13 +360,17 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
         ...(bonus.attributes ? { recipient: 'party' as const } : {}) });
     }
   }
+  const soul = member.soul && input.soulData?.items[member.soul.id];
+  const id = soul && soulProfessionMatches(soul, PROFESSION_NAMES[hero.profession]) ? soul.skill?.id : undefined;
+  const energySoul: RotationBuffSetup['energySoul'] = member.soul && (id === '1901020' || id === '1901150')
+    ? { id, amount: valuesFor(id, member.soul.star)[0] } : undefined;
   const signature = JSON.stringify([
     owner, hero.id, member.level, member.grade, member.equipment, member.soul,
     stats.totals, stats.selfMods, stats.axisSources, program?.bonuses ?? [], program?.triggers?.length ?? 0,
     dedupStatic.map(def => [def.id, def.attributes, def.mods, def.durationMs]),
     triggers.map(item => [item.trigger, item.buff.id, item.buff.attributes, item.buff.mods, item.buff.durationMs]),
   ]);
-  return { stats, ...(program ? { program } : {}), static: dedupStatic, triggers, signature };
+  return { stats, energySoul, ...(program ? { program } : {}), static: dedupStatic, triggers, signature };
 }
 
 function safeProgram(stats: StatsResult): EffectProgram {
