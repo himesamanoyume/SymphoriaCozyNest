@@ -752,11 +752,11 @@ test('排轴西芙莉雅重击需风息期间累计四层绽放才触发额外�
   await expect(rows.filter({ hasText: '· 绽放' })).toHaveCount(0);
   await expect(page.locator('.rotation-detail-summary')).toContainText('共 14 击');
 
-  // 四次普攻共 12 击叠满 10 层风语进入风息；随后两次重击第 4 击才派生一次绽放。
-  for (let i = 0; i < 4; i++) {
+  // 每轮普攻 1+2+3 击，两轮共 12 击进入风息；随后两次重击第 4 击派生一次绽放。
+  for (let i = 0; i < 2; i++) {
     await addMainSkillRow(page, '疾风之箭', '普攻 第一段');
-    await addMainSkillRow(page, '疾风之箭', '普攻 第二段');
-    await addMainSkillRow(page, '疾风之箭', '普攻 第三段');
+    await addMainSkillRow(page, '疾风之箭', '普攻 第二段 第一击~第二击');
+    await addMainSkillRow(page, '疾风之箭', '普攻 第三段 第一击~第三击');
   }
   await addMainSkillRow(page, '疾风之箭', '重击 第一击~第二击');
   await addMainSkillRow(page, '疾风之箭', '重击 第一击~第二击');
@@ -1047,7 +1047,8 @@ test('切换角色会自动按入场/离场相别触发星携技并写入输出�
   await mainSkill.first().click();
   await allySkill.first().click();
   const rows = page.locator('.rotation-detail-row');
-  await expect(rows).toHaveCount(5, { timeout: 20_000 });
+  // 米砂首组 6 击，离场 1 行，西芙莉雅入场 2 击，普攻首组 1 击。
+  await expect(rows).toHaveCount(10, { timeout: 20_000 });
   await expect(rows.filter({ hasText: '林隙留影' })).toHaveCount(1);
   await expect(rows.filter({ hasText: '余音之痕' }).first()).toBeVisible();
   const leaveRow = rows.filter({ hasText: '林隙留影' }).first();
@@ -1067,7 +1068,7 @@ test('切换角色会自动按入场/离场相别触发星携技并写入输出�
   // 仍在 24 秒冷却内再次切回米砂再切到西芙莉雅：星携技被冷却拦住，不重复插入行。
   await mainSkill.first().click();
   await allySkill.first().click();
-  await expect(rows).toHaveCount(7, { timeout: 20_000 });
+  await expect(rows).toHaveCount(17, { timeout: 20_000 });
   await expect(rows.filter({ hasText: '林隙留影' })).toHaveCount(1);
   await expect(rows.filter({ hasText: '余音之痕' })).toHaveCount(enterCount);
 });

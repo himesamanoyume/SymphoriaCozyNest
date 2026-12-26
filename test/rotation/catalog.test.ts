@@ -5,6 +5,7 @@ import { sharedHash } from '../../src/rotation/version';
 import { expect, it } from 'vitest';
 import { compileSkills } from '../../src/combat/axisCompiler';
 import { buildCastPlans } from '../../src/rotation/casts';
+import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
 import { uniqueExtraHits, type HeroSegmentBundle } from '../../src/logic/heroSegments';
 import type { HeroSkillsMap } from '../../src/logic/loadout';
 import type { RotationData } from '../../src/rotation/types';
@@ -16,6 +17,37 @@ const bundle: HeroSegmentBundle = {
   local: read('hero-damage-local'), formulas: read('hero-formulas'),
   attrs: read('hero-element-attrs'), tree: read('hero-skill-tree'), names: read('hero-element-names'),
 };
+
+it('兰香子木棺每三秒一轮，升级不刷新时钟，分支与原始施放互不修改', () => {
+  const hero = heroes['101014'], panel = {1:1000,7:0,8:10000};
+  const parsed = compileSkills('101014',hero,{},bundle,2);
+  const plans = buildCastPlans(0,parsed,key => ({actor:0,ownerName:hero.name,source:'hero',skillId:key.split(':')[0],skillTitle:hero.name,
+    durationMs:1000,chainMs:1000,panel,heroLevel:100,selfMods:{},energyCost:0,cooldownMs:0,energyPool:'hero'}),() => ({}));
+  const echo = plans.find(p => p.kind === '星鸣技')!.segment, ult = plans.find(p => p.kind === '星决技')!.segment;
+  expect(echo.parts!.every(p => p.component.summonCast)).toBe(true);
+  const before = JSON.stringify(ult);
+  const input = {segments:[echo],actors:[{index:0,heroId:'101014',name:hero.name,grade:2,level:100,panel,selfMods:{},energyInitial:0}],
+    effects:[],data,waves:[{id:'w',name:'测试',gapMs:0,enemies:[{id:'e',name:'目标',category:'普通',elements:['无'],level:100,hp:1e8,maxHp:1e8,
+      defense:0,resistance:0,elementResistance:0,toughness:0,toughnessMax:0,canBreak:false,broken:false,brokenUntil:0,enraged:false}]}]};
+  const runner = createRotationRunner(input);
+  runner.step(echo);
+  const branch = runner.clone();
+  branch.step({...ult,delayMs:3000});
+  const base = runner.finish(), upgraded = branch.finish();
+  const ticks = base.rows.filter(r => r.derived === '木棺周期');
+  expect(ticks).toHaveLength(18);
+  expect([...new Set(ticks.map(r => r.timeMs))]).toEqual([4000,7000,10000,13000,16000,19000]);
+  expect(base.actions).toBe(1);
+  expect(base.rows.filter(r => r.derived === '木棺冲击')).toHaveLength(2);
+  expect(upgraded.actions).toBe(2);
+  expect(upgraded.rows.at(-1)?.timeMs).toBe(19000);
+  expect(upgraded.rows.filter(r => r.derived === '木棺周期')).toHaveLength(3+5*14);
+  expect(upgraded.rows.at(-1)?.energy[0].hero).toBe(12);
+  expect(upgraded.rows.at(-1)?.marks.冰).toBe(4);
+  expect(upgraded.rows.some(r => r.componentName.includes('星决召唤'))).toBe(false);
+  expect(JSON.stringify(ult)).toBe(before);
+  expect(simulateRotation({...input,segments:[echo,{...ult,delayMs:3000}],collectRows:false}).totalDamage).toBe(upgraded.totalDamage);
+});
 
 it('逐角色核对排轴技能目录：每档可编译、键不重复，合击独立，不使用外部命中轨道', () => {
   const errors: string[] = [];

@@ -91,6 +91,7 @@ interface SimState {
   echoDue: Map<number, number[]>;
   triggerDue: Map<string, number>;
   follows: Map<number, FollowState>;
+  coffins: Map<number, { action: RotationSegment; next: number; round: number; stage: number; shocks: number; groups: DamageComponent[][] }>;
   energy: Map<number, ActorEnergy>;
   symphoria: Map<number, SymphoriaState>;
   battles: Map<number, BattleHandle>;
@@ -120,6 +121,7 @@ interface PlannedPart {
 }
 
 interface StepOptions {
+  coffinTick?: boolean;
   /** 本动作开始前需要额外等待的角色切换时间（毫秒） */
   switchMs?: number;
   /** 直接指定动作开始时刻（用于切换瞬间自动触发的星携技） */
@@ -241,6 +243,7 @@ function cloneState(state: SimState): SimState {
     echoDue: new Map([...state.echoDue].map(([actor, due]) => [actor, [...due]])),
     triggerDue: new Map(state.triggerDue),
     follows: new Map(state.follows),
+    coffins: new Map([...state.coffins].map(([index, value]) => [index,{ ...value }])),
     energy: new Map([...state.energy].map(([index, value]) => [index, { ...value }])),
     symphoria: new Map([...state.symphoria].map(([index, value]) => [index, { ...value }])),
     battles: new Map([...state.battles].map(([index, battle]) => [index, battle.clone()])),
@@ -814,7 +817,7 @@ export class RotationRunner {
       this.state = {
         abyss, abyssIds: new Set(input.effects.flatMap(e => e.kind === 'abyss' && e.presetId ? [e.presetId] : [])),
         time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: input.actors.find(a => a.index === 0)?.index,
-        readyAt: new Map(), echoDue: new Map(), triggerDue: new Map(), follows: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
+        readyAt: new Map(), echoDue: new Map(), triggerDue: new Map(), follows: new Map(), coffins: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
         battles: initialBattles(input.actors), buffs: initialBuffs(input.actors), buffRevision: 0,
         marks: {}, totalDamage: 0,
         rows: [], actions: 0, valid: true, killed: false, killTimeMs: 0,
@@ -898,6 +901,31 @@ export class RotationRunner {
     const pools = this.state.energy;
     applyGains(pools, pulseGains(this.input.actors, pools, active, from, to));
     for (const actor of this.input.actors) if (actor.petResources?.per20Seconds) restorePet(pools.get(actor.index)!, petPulse(actor,from,to));
+  }
+
+  /** 周期不占施放次数、切人或冷却。每次只取到期的一轮，与手动轴和搜索共用逐击结算。 */
+  private flushCoffins(until: number, active = this.state.prevActor) {
+    const state = this.state;
+    while (state.coffins.size && !state.killed && state.valid) {
+      const next = [...state.coffins.values()].reduce((a,b) => a.next <= b.next ? a : b);
+      const at = next.next;
+      if (at > Math.min(until,this.maxMs)) break;
+      next.next += 3000;
+      const origin = next.action;
+      if (++next.round === 6) state.coffins.delete(origin.actor);
+      // 换波间隔内没有攻击目标，不把错过的攻击顺延给新一波。
+      if (at < state.time) continue;
+      this.recoverUntil(state.time,at,active);
+      state.time = at;
+      const parts = next.groups[next.stage-1].map(component => {
+        const produce: Record<string,number> = {};
+        if (component.key === '10101412:4' && ++next.shocks % 2 === 0) produce.冰 = 1;
+        return { ...origin, component, componentKey: component.key, skillId:'10101412', skillTitle:'木棺周期', kind:'召唤物',
+          durationMs:0, chainMs:0, delayMs:0, cooldownMs:0, hitCooldownMs:undefined, energyCost:0, consume:{}, produce,
+          heals:false, requirePayment:false, parts:undefined };
+      });
+      if (parts.length) this.runStep({ ...parts[0],parts }, { startMs:at,coffinTick:true });
+    }
   }
 
   private jointTarget(at = this.state.time): EnemyState | undefined {
@@ -991,18 +1019,21 @@ export class RotationRunner {
     this.input.signal?.throwIfAborted();
     const strict = this.strict && !options.lenient;
     const carry = options.carryTrigger;
+    const tick = options.coffinTick;
 
     if (action.source === "idle") {
       const start = state.time;
       const wait = Math.max(0, action.delayMs);
       const end = start + wait;
+      this.flushCoffins(end);
+      if (state.killed || state.time > end) return { ok:true };
       if (end > this.maxMs) {
         state.time = this.maxMs;
         state.valid = false;
         state.invalidReason = timeLimitReason(this.maxMs);
         return { ok: false, stopped: true };
       }
-      this.recoverUntil(start, end);
+      this.recoverUntil(state.time, end);
       advanceBattles(state, end);
       expireEnemies(state, end);
       state.time = end;
@@ -1035,17 +1066,23 @@ export class RotationRunner {
     const actionKind = actionKindOf(action);
     const joint = actionKind === '星结合击';
     const jointPet = joint ? actor.jointPet : undefined;
-    const parts = jointPet ? [...heroParts, { ...jointPet.part, id: heroParts[0].id }] : heroParts;
+    let parts = jointPet ? [...heroParts, { ...jointPet.part, id: heroParts[0].id }] : heroParts;
     const firstPart = heroParts[0].component;
     const follow = action.source === 'hero' && separateFollow(firstPart);
-    const isEcho = !follow && action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
+    const isEcho = !tick && !follow && action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
     const key = `${action.actor}:${action.skillId}`;
     const readyTime = follow ? 0 : isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
-    const start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
+    let start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
+    if (!tick && state.coffins.size) {
+      this.flushCoffins(start);
+      if (state.killed) return {ok:true};
+      start = Math.max(start,state.time);
+    }
     // 只在执行分支上更新派生条件，未施放的候选不能消费许可或改写兄弟分支。
     const forms = { ...state.follows.get(actor.index) };
     if (state.prevActor !== actor.index) forms.previous = undefined;
-    const reason = action.prerequisiteMissing ? `需先执行前置段：${action.prerequisiteMissing}`
+    const reason = tick ? undefined : action.skillId === '10101412' && firstPart.summon && !firstPart.summonCast
+      ? '木棺周期由召唤动作自动结算' : action.prerequisiteMissing ? `需先执行前置段：${action.prerequisiteMissing}`
       : action.source === 'hero' ? missingFollow(forms, actor, firstPart, start) : undefined;
     if (reason) {
       if (strict) {
@@ -1073,6 +1110,12 @@ export class RotationRunner {
     const chainMs = joint || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
     let end = start + chainMs;
+    const summon = !tick && actor.heroId === '101014' && heroParts.find(p => p.component.coffinCycles);
+    const existing = state.coffins.get(actor.index);
+    const present = existing && end < existing.next + (5 - existing.round)*3000;
+    if (summon && present && action.skillId === '10101413') {
+      parts = parts.filter(p => p.component.block !== '10101413:1');
+    }
     let plannedEnd = end;
     let windUntil = priorWind?.windEnd ?? 0;
     let bloomCount = priorWind?.wind && priorWind.windEnd > end ? priorWind.bloom : 0;
@@ -1098,7 +1141,12 @@ export class RotationRunner {
         windUntil = windHits = bloomCount = 0;
         windAwarded = bloomReady = false;
       }
-      let derived: string | undefined;
+      let derived: string | undefined = tick ? '木棺周期' : undefined;
+      if (summon && part === summon && action.skillId === '10101412') {
+        const count = (actor.grade ?? 0) >= 4 ? 2 : 1;
+        const written = parts.reduce((sum,p) => sum + (p.produce.冰 ?? 0),0);
+        if (written < count) part = { ...part,produce:{...part.produce,冰:(part.produce.冰 ?? 0)+count-written} };
+      }
       if (part.component.nativeSkillId === '48005602' || part.component.nativeSkillId === '48005603') {
         if (responded || !planned.some(p => !p.skipped && p.part.component.lumiResponse?.key === part.component.key)) {
           planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: '需先命中对应的重击或星鸣，每次只响应一次' });
@@ -1197,6 +1245,11 @@ export class RotationRunner {
       executable++;
     }
     for (const part of petExtras) planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks });
+    if (summon && !present && summon.component.coffinWave) {
+      const wave = summon.component.coffinWave;
+      planned.push({part:{...summon,component:wave,componentKey:wave.key,delayMs:0,consume:{},produce:{}},
+        marksBefore:tempMarks,marksAfter:tempMarks,derived:'木棺冲击'});
+    }
     if (strict && action.requirePayment && (!paidMarks.size || planned.some(p => p.skipped && p.part.component.mark))) {
       state.valid = false;
       state.invalidReason = '印记不足，无法触发超限';
@@ -1254,6 +1307,8 @@ export class RotationRunner {
       }
     }
     if (end > this.maxMs) {
+      if (!tick) this.flushCoffins(this.maxMs);
+      if (state.killed) return {ok:true};
       state.time = this.maxMs;
       state.valid = false;
       state.invalidReason = timeLimitReason(this.maxMs);
@@ -1263,8 +1318,6 @@ export class RotationRunner {
       jointTarget.jointUntil = 0;
       state.readyAt.set(`${action.actor}:${jointPet.part.skillId}`, start + jointPet.part.cooldownMs);
     }
-    expireEnemies(state, end);
-
     applyGains(state.energy, waiting);
     for (const member of this.input.actors) if (member.petResources?.per20Seconds) restorePet(state.energy.get(member.index)!,petPulse(member,state.time,start));
     if (need > 0 && energy) {
@@ -1272,15 +1325,39 @@ export class RotationRunner {
       else energy.hero = Math.max(0, energy.hero - need);
     }
 
-    this.recoverUntil(start, end, action.actor);
+    if (!tick && state.coffins.size) {
+      state.time = start;
+      const ice = state.marks.冰 ?? 0;
+      this.flushCoffins(end,action.actor);
+      if (state.killed) return {ok:true};
+      if (state.time > end) end = state.time;
+      // 施放前已预算的费用不能借用读条期间新获得的冰印记。
+      const gain = (state.marks.冰 ?? 0) - ice;
+      if (gain) for (const item of planned) {
+        const add = (marks:Record<string,number>) => ({...marks,冰:Math.min(MARK_CAP,(marks.冰 ?? 0)+gain)});
+        item.marksBefore = add(item.marksBefore);
+        item.marksAfter = add(item.marksAfter);
+      }
+    }
+    expireEnemies(state, end);
+    this.recoverUntil(Math.max(start,state.time), end, action.actor);
     if (energy && action.source === 'pet' && actor.petResources?.afterCast) energy.petBoostUntil = end + 16000;
     // 沿用排轴的施放事件时刻；周期从事件后第一跳开始，重新施放只刷新同源计时。
-    if (energy && action.source === 'hero' && !follow) startPulse(energy, action.skillId, actionKind, end);
+    if (!tick && energy && action.source === 'hero' && !follow) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
     const actCast = state.actions + 1;
     if (actionKind === '星携技') state.carryAt = end;
     if (action.source === 'pet') forms.previous = undefined;
-    state.follows.set(actor.index, forms);
+    if (!tick) state.follows.set(actor.index, forms);
+    if (!tick && actor.heroId === '101014' && action.source === 'hero') {
+      const current = state.coffins.get(actor.index);
+      if (current && (summon || actionKind === '星携技' || parts.some(p => p.component.nativeSkillId === '10101404'))) {
+        current.stage = Math.min(3,current.stage + (actionKind === '星决技' ? 2 : 1));
+      } else if (!current && summon && summon.component.coffinCycles) {
+        state.coffins.set(actor.index,{action:summon,groups:summon.component.coffinCycles,round:0,next:end+3000,
+          stage:actionKind === '星决技' || (actor.grade ?? 0) >= 4 ? 2 : 1,shocks:summon.component.coffinWave ? 1 : 0});
+      }
+    }
     let partyEnergy = action.source === 'pet' && state.abyssIds.has('1010007') ? 5 : 0;
     if (actionKind === '重击' && state.abyssIds.has('1020004') && state.carryAt !== undefined
       && start - state.carryAt <= 3000 && start >= (state.giftReadyAt ?? 0)) {
@@ -1312,11 +1389,11 @@ export class RotationRunner {
 
     // 施放事件先于本次命中：队友/自身「施放后」增益会作用于后续伤害，并开始计时。
     const carryTarget = carry ?? parts.find(part => part.component.carryPhase)?.component.carryPhase;
-    dispatchBattleEvent(state, action.actor, {
+    if (!tick) dispatchBattleEvent(state, action.actor, {
       kind: 'cast', action: actionKind, skill: action.skillId, cast: actCast, inventory: { ...state.marks },
       ...(carryTarget ? { target: carryTarget } : {}),
     });
-    runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId });
+    if (!tick) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId });
     const healing = action.source === 'hero' && planned.some(item => !item.skipped && healingCast(action.skillId, actionKind, item.part.component));
     if (healing && energy && energySoul?.id === '1901150' && triggerReady(state, actor.index, energySoul.id, 6, end)) {
       restore(energy, energySoul.amount);
@@ -1352,7 +1429,7 @@ export class RotationRunner {
       else if (duration > 0) state.readyAt.set(key, start + duration);
       else state.readyAt.delete(key);
     };
-    setCooldown(action.cooldownMs);
+    if (!tick) setCooldown(action.cooldownMs);
     let actionHit = false;
     const applyHitCooldown = () => {
       if (actionHit) return;
@@ -1657,9 +1734,9 @@ export class RotationRunner {
       }
     }
     state.time = end;
-    state.prevActor = action.actor;
+    if (!tick) state.prevActor = action.actor;
     state.totalDamage += totalDealt;
-    state.actions++;
+    if (!tick) state.actions++;
     advanceWave(state, this.input.waves, end, this.input.effects, this.maxMs);
     this.recoverUntil(end, state.time);
     return { ok: true };
@@ -1667,6 +1744,7 @@ export class RotationRunner {
 
   finish(): RotationSimulation {
     this.ensureStarted();
+    this.flushCoffins(this.maxMs);
     const state = this.state;
     expireEnemies(state, state.time);
     let valid = state.valid;

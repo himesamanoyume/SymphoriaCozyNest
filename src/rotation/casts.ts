@@ -103,6 +103,8 @@ export function buildCastPlans(
     const components: DamageComponent[] = [];
     for (const component of skill.damage) {
       if (component.reference || component.inactiveVariant || component.pickup) continue;
+      // 木棺自行按当前形态攻击。三个形态不能在星鸣落地时同时施放。
+      if (skill.id === '10101412' && component.summon && !component.summonCast) continue;
       // 绽放由风息期间重击累计 4 层后自动派生，不能当作每次重击都无条件执行的伤害段。
       if (!isPet && isSymphoriaBloomComponent(component)) continue;
       if (seen.has(component.key)) continue;

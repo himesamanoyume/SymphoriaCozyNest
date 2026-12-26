@@ -262,7 +262,12 @@ function buildActorViews(
     if (!hero) return null;
     const bond = bonds[index];
     const petInherited = bond?.pet;
-    const parsed = compileSkills(member.heroId, skillsMap[member.heroId], skillSelections[member.heroId], heroSegments, member.grade);
+    const parsed = compileSkills(member.heroId, skillsMap[member.heroId], skillSelections[member.heroId], heroSegments, member.grade).map(skill => {
+      if (skill.id !== '10101412') return skill;
+      // 自动周期仅由木棺召唤行携带；旧手填键仍可解析，防止再手动结算三种形态。
+      const periodic = skill.damage.filter(d => d.summon && !d.summonCast);
+      return { ...skill, damage: skill.damage.filter(d => !periodic.includes(d)), legacyDamage: [...(skill.legacyDamage ?? []), ...periodic] };
+    });
     const pet = constructPetParsed(index, member, petMap, petBuildData, rotationData, petInherited);
     const allParsed = [...parsed, ...pet.parsed];
     const mainElements = [...elementsFromTags(skillsMap[member.heroId]?.tags)];
