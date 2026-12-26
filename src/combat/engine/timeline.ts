@@ -300,7 +300,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       const count = immediateHeals(skill, action);
       if (count) heals.push({ hp, row: row.parent + 1, skill, time: row.time, count, state: current() });
       for (let i = 0; i < count; i++) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
-      // 没有经过两秒的依据时，不在施放帧预付周期治疗及其触发的装备增益。
+      // 无时间戳时，艾妮丝只计注入帧的首跳，活力之灵不预付首跳。
       if (!timed && ((skill === '11200213' && action === '星决技') || (skill === '10800222' && action === '星携技'))) battle.uncertain.add(`${skill}:healTime`);
       if (row.shield === 'ultimate') battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });

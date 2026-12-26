@@ -1531,10 +1531,10 @@ describe('排轴模拟', () => {
         segment('pay', { actor: 1, skillId: '11200213', component: component('pay', 40, 1, { element: '光', type: 'overload', mark }), consume: { 光: 1 } })] });
     const { rows } = simulateRotation({ ...input, segments: [segment('gain', { produce: { 雷: 1, 光: 1 } }), heavy,
       segment('paid', { consume: { 雷: 1 }, component: component('thunder', 40, 1, { type: 'overload', element: '雷' }) }), ult, idle(20000)] });
-    expect(rows.map(r => r.energy[0].hero)).toEqual([0, 1, 2, 3, 6, 6, 14, 14, 24]);
+    expect(rows.map(r => r.energy[0].hero)).toEqual([0, 1, 2, 3, 6, 7, 15, 15, 24]);
     expect(rows.at(-1)?.energy[1].hero).toBe(18);
     const skipped = simulateRotation({ ...input, segments: [ult] });
-    expect(skipped.rows.at(-1)?.energy[1].hero).toBe(0);
+    expect(skipped.rows.at(-1)?.energy[1].hero).toBe(1);
   });
 
   it('星之意志按实际到账属性触发，满印、奇波与多击不重复回能', () => {
@@ -1553,7 +1553,7 @@ describe('排轴模拟', () => {
     const heal = { ...basic, component: component('heal', 100, 2, { nativeElementId: 112002008 }) };
     const { rows } = simulateRotation({ ...input, actors: [{ ...input.actors[0], buffs }],
       segments: [ult, basic, heal, idle(3000), heal] });
-    expect(rows.map(r => r.energy[0].hero)).toEqual([1.6, 1.6, 2.6, 2.6, 3.6, 6.2, 6.2]);
+    expect(rows.map(r => Math.round(r.energy[0].hero*10))).toEqual([26,26,36,36,46,72,72]);
   });
 
   it('技能行快照记录星鸣技/星决技/奇波特技剩余冷却与当前能量', () => {

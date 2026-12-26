@@ -2,6 +2,7 @@ import type { DamageComponent, HealComponent, ParsedSkill } from '../../logic/sk
 import type { SupportStep } from '../optimizer/supportPlan';
 import { resolveHeroFormula, type HeroFormulas } from './hero';
 import { igniteGroups } from './hits';
+import { healingPulse } from '../../data/combatRules';
 
 const healing: Record<string, { el: number; ticks: number }> = {
   '10700213': { el: 107002022, ticks: 5 }, '10700222': { el: 107002240, ticks: 4 },
@@ -44,18 +45,19 @@ export function healsAfterHit(component: DamageComponent, hit: number): boolean 
 
 /** 施放与逐击分账；米砂离场只有治疗窗，不伪造敌方命中。 */
 export function immediateHeals(skill: string, action: string) {
+  if (skill==='11200213' && action==='星决技' && healingPulse.immediate) return 1;
   if (skill === '11200212' && action === '星鸣技') return 1;
   if (skill === '10700222' && action === '星携技') return healing[skill].ticks;
   return 0;
 }
 
-/** 准备期假设已等到第一次周期治疗；不能在主控施放瞬间复用此假设。 */
+/** 艾妮丝在注入帧立即治疗，活力之灵仍按是否等待首跳处理。 */
 export function supportHealCount(skill: string, waitForTick = true, extension?: string) {
   if (skill === '10800101' && extension === 'igniteHeavy') return windowsForIgnite;
   if (skill === '11200201' && extension === 'lightHeavy') return 1;
   if (healing[skill]) return healing[skill].ticks;
   if (skill === '11200212') return 1;
-  return waitForTick && (skill === '10800222' || skill === '11200213') ? 1 : 0;
+  return skill==='11200213' && healingPulse.immediate || waitForTick && skill==='10800222' ? 1 : 0;
 }
 
 /** 只统计角色动作产生的治疗。种子归拾取，灵子治疗归装备，不能冒充星决或星携。 */

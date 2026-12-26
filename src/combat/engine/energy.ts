@@ -5,7 +5,7 @@ import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
 import { contactRecovery, healingCast, pulseRecovery, supportRecovery, travelerRecovery, type RecoveryRow } from '../rules/recovery';
 import { actionOf, castSequence } from './timeline';
-import { pulseSchedule, supportPulses } from './clock';
+import { periodic, pulseSchedule, supportPulses } from './clock';
 
 export interface EnergyEntry {
   /** 0 = 队友准备，之后为原编辑轴行号，从 1 起。 */
@@ -96,8 +96,9 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       }
     }
     for (const seed of step.seeds ?? []) if (seed.energy) party(0, skill, seed.energy, `拾取${seed.picked}颗${seed.item}`);
-    if (!timed && (skill === '10800312' || (skill === '11200213' && plan?.waitForHeal !== false))) {
-      for (const target of accounts) target.uncertain.add(skill === '11200213' ? '艾妮丝星决每次获治疗全队恢复1点，首次治疗时点与次数待确认' : '队友周期恢复时点');
+    if (periodic[skill]?.immediate && !step.chase && !step.extension) recover(0,member,skill,periodic[skill].energy??0);
+    if (!timed && (skill === '10800312' || skill === '11200213')) {
+      for (const target of accounts) target.uncertain.add(skill === '11200213' ? '艾妮丝星决已计首次治疗回能，后续跳数取决于经过时间' : '队友周期恢复时点');
     }
     if (!timed && skill === '10800222' && actor.grade >= 2 && plan?.waitForHeal !== false) {
       uncertain.add('活力之灵首次治疗时点及当时主控归属，受疗主控可能恢复5点');
@@ -115,7 +116,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     pulseRecovery(skill, team[member].grade, energy, line, party, accounts[member].record, record);
   }
   // 准备期首跳按交接时到账，不能回填到支援星决之前。
-  for (const source of sources) if (source.resolved) recover(0, source.member, source.skill, source.energy);
+  for (const source of sources) if (source.resolved && !periodic[source.skill].immediate) recover(0, source.member, source.skill, source.energy);
   const traveler = team.findIndex((m, i) => m.heroId === '199001' && m.grade >= 2 && (i === mainIndex || plan?.steps?.some(s => s.member === i)));
   const last = new Map<string, number>();
   let travelerMs = 0;
@@ -152,6 +153,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       const source = skills.find(s => s.id === skill && s.kind === '星决技');
       const amount = source && selectedSkillLevel(source, levels)?.energyCost;
       ultimate(line, skill, amount);
+      if (periodic[skill]?.immediate) recover(line,mainIndex,skill,periodic[skill].energy??0);
     }
     if (!summon && d.nativeElementId && d.recovery && (d.recovery[0] || d.recovery[1])) {
       const [base, pet, intervalMs] = d.recovery;

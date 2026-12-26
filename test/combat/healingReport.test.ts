@@ -102,7 +102,7 @@ it('药草按受益者各自生命和施放者治疗加成，唤灵只按来源�
   expect(teamReplay(base)([main, actor('102001', 0, '10107')]).healing).toHaveLength(0);
 });
 
-it('不等首跳时不激活活力之灵天赋、受疗灵子和周期星决灵子，其他即时治疗不变', () => {
+it('不等首跳时活力之灵尚未治疗，艾妮丝星决的即时治疗和灵子正常生效', () => {
   const run = (id: string, waitForHeal: boolean) => teamReplay({ ...base, preparation: { waitForHeal } })([main, actor(id, 4, id === '108002' ? '10132' : '10175')]);
   const water = run('108002', true), off = run('108002', false);
   expect(water.healing).toMatchObject([{ skill: '10800222', ticks: 6, count: 1 }]);
@@ -112,12 +112,12 @@ it('不等首跳时不激活活力之灵天赋、受疗灵子和周期星决灵�
   expect(preparationNotes(off.ctx.support!).join('')).toContain('不等待');
   const light = run('112002', true), noTick = run('112002', false);
   expect(light.healing.filter(h => h.skill === '11200213')).toMatchObject([{ count: 1, ticks: 10 }]);
-  expect(noTick.healing.map(h => h.skill)).toEqual(['11200212']);
-  for (const [a, b, id] of [[water, off, '1900430'], [light, noTick, '1900140']] as const) {
-    expect(a.axisResult.final!.bonuses.some(x => x.sourceId === id)).toBe(true);
-    expect(b.axisResult.final!.bonuses.some(x => x.sourceId === id)).toBe(false);
-    expect(a.score).toBeGreaterThan(b.score);
-  }
+  expect(noTick.healing).toEqual(light.healing);
+  expect(noTick.axisResult.final!.bonuses.some(x=>x.sourceId==='1900140')).toBe(true);
+  expect(noTick.score).toBe(light.score);
+  expect(water.axisResult.final!.bonuses.some(x=>x.sourceId==='1900430')).toBe(true);
+  expect(off.axisResult.final!.bonuses.some(x=>x.sourceId==='1900430')).toBe(false);
+  expect(water.score).toBeGreaterThan(off.score);
 });
 
 it('米砂离场的灵子治疗不冒充星携，拾取不叠六定弦，主控印记增疗只作用于后续窗口', () => {
@@ -137,7 +137,7 @@ it('艾妮丝普攻第三段与合法派生末组各治疗一次，14击、5人�
   const basic = rows(light, ['01:0']).find(r => r.component.nativeElementId === 112002008)!;
   const axis = [basic, ...rows(light, ['01:2', '01:2', '13:0'])];
   const result = teamReplay({ ...base, hero: hero(light.heroId), axis })([light]);
-  expect(result.healing.map(h => [h.row, h.label, h.count])).toEqual([[1, '普攻第三段', 1], [2, '派生重击第二型', 1]]);
+  expect(result.healing.map(h => [h.row, h.label, h.count])).toEqual([[1, '普攻第三段', 1], [2, '派生重击第二型', 1],[4,'治疗时间到',1]]);
   expect(result.axisResult.blockedRows[0].line).toBe(3);
 });
 

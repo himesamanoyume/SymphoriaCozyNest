@@ -982,6 +982,7 @@ test('排轴的嘟噜灵子按星级给艾妮丝回能，卸下后原轴复算',
   const chip = page.locator('.rotation-skill-chip[data-kind="ult"]').first();
   const amount = async () => Number((await chip.innerText()).match(/星决 ([\d.]+)\//)![1]);
   const initial = await amount();
+  expect(initial).toBe(1);
   const soul = page.locator('.soul-main').first();
   await soul.locator('.cbx-display').click();
   await soul.locator('.cbx-input').fill('嘟噜的自我修养');
@@ -1095,13 +1096,13 @@ test('艾妮丝星决周期到点回能，空闲超过持续时间也只结算�
   const amount = async () => Number((await ult.innerText()).match(/星决 ([\d.]+)\//)![1]);
   await page.locator('.rotation-detail-row').last().click();
   const initial = await amount();
+  expect(initial).toBe(1);
   await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
   await page.locator('.cbx-panel .cbx-option').filter({ hasText: '空闲' }).first().click();
   const idle = page.locator('.axis-seg').filter({ hasText: '空闲时间' }).last().locator('.axis-seg-time input');
   const row = page.locator('.rotation-detail-row').filter({ hasText: '空闲' }).last();
-  await row.click();
-  expect(await amount()).toBe(initial);
-  for (const [seconds, gain] of [[2, 1], [19, 9], [25, 10]]) {
+  // 第128帧首跳为2133ms，后摇结束4117ms，距离第二跳还剩16ms。
+  for (const [seconds, gain] of [[0,0],[0.015,0],[0.016,1],[2,1],[16.016,9],[25,9]]) {
     await idle.fill(String(seconds));
     await row.click();
     await expect.poll(amount).toBeCloseTo(initial + gain, 3);

@@ -85,9 +85,9 @@ it('艾妮丝六定弦只在选中付款时提供30%重击并给全队回能，�
   const members = [member('107001'), member('112002', 6), member('108001')];
   const result = teamReplay({ data, hero: data.heroes.find(h => h.id === '107001')!, mainIndex: 0,
     axis: [entries(corrected)[17]], petMap: {}, heroSkills: heroes, targetFor: () => DEFAULT_TARGET, battle: {} })(members);
-  expect(result.energy.knownRecovery).toBe(8);
-  expect(result.energy.supports[0]).toMatchObject({ cost: 100, knownRecovery: 8, uncovered: 100 });
-  expect(result.energy.supports[1]).toMatchObject({ cost: 100, knownRecovery: 17, uncovered: 86 });
+  expect(result.energy.knownRecovery).toBe(9);
+  expect(result.energy.supports[0]).toMatchObject({ cost: 100, knownRecovery: 9, uncovered: 100 });
+  expect(result.energy.supports[1]).toMatchObject({ cost: 100, knownRecovery: 18, uncovered: 85 });
 });
 
 it('璐璐卡蓄力产水在星决前，降临产冰在星决后，减防只读取普攻等级并按最高值算', () => {

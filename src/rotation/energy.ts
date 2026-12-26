@@ -15,7 +15,8 @@ export interface ActorEnergy extends RecoveryState {
 export function startPulse(pool: ActorEnergy, skill: string, kind: string, time: number) {
   if (skill === '10101013') skill = '10101061';
   if (!periodic[skill] || kind !== (skill === '10800222' ? '星携技' : skill === '10800312' ? '星鸣技' : '星决技')) return;
-  pool.pulse = { skill, since: time };
+  // since 为第一个周期边界的前一格。立即触发的首跳由施放事件派发，(from,to] 不会重复计入。
+  pool.pulse = { skill, since: time-(periodic[skill].immediate?periodic[skill].interval*1000:0) };
 }
 
 export function restore(pool: ActorEnergy, amount: number) {

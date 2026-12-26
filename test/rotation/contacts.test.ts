@@ -131,3 +131,16 @@ it('勇气之灵第180帧生成，本体192帧付款，降临195帧产冰，搜�
   const solve=await solveRotation({...input,waves,auto:true,actions:[ult],segments:[],maxMs:3300});
   expect(solve.solutions[0]).toMatchObject({killTimeMs:3250,killed:true,order:[ult.id]});
 });
+
+it('米蒂第0帧启动回能，艾妮丝第128帧立即回能；全队按实际经过时间只收十次',()=>{
+  for(const id of ['108003','112002']) {
+    const {input,cast,plans}=setup(id);
+    const skill=id==='108003'?cast:paymentVariants(plans.find(p=>p.kind==='星决技')!)[0];
+    const actors=[...input.actors,{...input.actors[0],heroId:'101008',index:1}];
+    const wait=(delayMs:number):RotationSegment=>({...cast,actor:-1,source:'idle',delayMs});
+    const left=id==='108003'?550:16;
+    const r=simulateRotation({...input,actors,segments:[skill,wait(left-1),wait(1),wait(25000)]});
+    expect(r.rows[0].energy[1].hero).toBe(id==='108003'?0:1);
+    expect(r.rows.slice(-3).map(row=>row.energy[1].hero)).toEqual(id==='108003'?[2,3,10]:[1,2,10]);
+  }
+});

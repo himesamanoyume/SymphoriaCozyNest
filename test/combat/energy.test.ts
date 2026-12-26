@@ -60,7 +60,7 @@ it('实际到账才触发星之意志，职业不符或溢出都不恢复；嘟�
   expect(setup('107001', '10253').run(entries(corrected)).knownRecovery).toBe(0);
   const healer = setup('112002', '10223');
   const report = healer.run([...healer.rows('12'), ...healer.rows('13')]);
-  expect(report).toMatchObject({ casts: 1, cost: 100, knownRecovery: 3.2, uncovered: 96.8 });
+  expect(report).toMatchObject({ casts: 1, cost: 100, knownRecovery: 4.2, uncovered: 96.8 });
   expect(report.uncertain).toContain('嘟噜的自我修养 6 秒冷却');
 });
 

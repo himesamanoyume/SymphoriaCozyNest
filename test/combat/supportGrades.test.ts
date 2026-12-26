@@ -49,7 +49,7 @@ it('米砂星决五次与离场四次各自可叠层，种子拾取不额外计�
   }
 });
 
-it('智慧、勇气与活力之灵不能互代；艾妮丝只等到星决首跳也能激活四定弦，不等则不能', () => {
+it('智慧、勇气与活力之灵不能互代；艾妮丝星决注入帧立即激活四定弦', () => {
   const water = setups('108002').only;
   const echo = water('10800212'), ult = water('10800213');
   expect(echo.bundles.filter(b => b.sourceId === 'grade:108002:1')).toHaveLength(1);
@@ -62,8 +62,8 @@ it('智慧、勇气与活力之灵不能互代；艾妮丝只等到星决首跳�
     expect(carry.memberLayerInputs[1].kit?.heal).toBe(wait);
     expect(carry.bundles.map(b => b.sourceId)).toEqual(wait ? ['10800261'] : []);
     expect(carry.mods.defenseReduction).toBeUndefined();
-    expect(tick.memberLayerInputs[1].ultimateHeal).toBe(wait);
-    expect(tick.bundles.some(b => b.sourceId === 'grade:112002:4')).toBe(wait);
+    expect(tick.memberLayerInputs[1].ultimateHeal).toBe(true);
+    expect(tick.bundles.some(b => b.sourceId === 'grade:112002:4')).toBe(true);
     expect(light('11200212', wait).bundles.some(b => b.sourceId === 'grade:112002:4')).toBe(true);
   }
 });

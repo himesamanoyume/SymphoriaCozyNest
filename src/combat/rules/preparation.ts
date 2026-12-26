@@ -160,8 +160,7 @@ export function preparationNotes(plan: SupportPlan): string[] {
     if (step.extension === 'thorns') notes.push(`米砂${previous?.skill === '10700212' ? '星鸣' : '星决'}后接一次重击，命中施加一层荆棘，按24秒内未过期估算。`);
     if (step.skill === '10800222') notes.push(plan.waitForHeal === false ? '璐璐卡离场后不等待活力之灵治疗。'
       : '璐璐卡离场后，按主控在活力之灵范围内等到首次治疗估算，不预付后续跳数。');
-    if (step.skill === '11200213') notes.push(plan.waitForHeal === false ? '艾妮丝星决后不等待周期治疗。'
-      : '艾妮丝星决后，按主控等到首次周期治疗估算，不预付后续跳数。');
+    if (step.skill === '11200213') notes.push('艾妮丝星决在首次判定时治疗全队并各恢复1点星决蓄能，后续每2秒一次，共10次。');
     if (step.extension === 'lightHeavy') notes.push('艾妮丝星鸣后长按派生重击第二型，命中施加光易伤。');
     if (step.charge === 1) {
       const name = step.skill === '10100312' ? '寒悠悠' : step.skill === '10800212' ? '璐璐卡' : '末音';

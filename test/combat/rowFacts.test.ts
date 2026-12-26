@@ -25,7 +25,8 @@ it('行前生命按角色继承，主控低血开关不能代替逐人记录；�
     row('01:seg:0', { hp: { '112002': 25 } }, 2000), row('01:seg:0', undefined, 2000)];
   const r = teamReplay({ ...input, axis })([actor, member('102001')]);
   const ticks = r.healing.filter(h => h.skill === '11200213');
-  expect(ticks.map(t => t.recipients.map(p => p.talentBp ?? 0))).toEqual([[0, 3000], [0, 0], [3000, 0]]);
+  expect(ticks.map(t=>t.time)).toEqual([0,2,4,6]);
+  expect(ticks.map(t => t.recipients.map(p => p.talentBp ?? 0))).toEqual([[0, 3000], [0, 3000], [0, 0], [3000, 0]]);
   const hp = r.stats.totals['5'];
   expect(ticks[0].recipients.map(p => p.unit)).toEqual([Math.round(hp * 0.02), Math.round(hp * 0.026)]);
 });

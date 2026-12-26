@@ -347,14 +347,14 @@ it('艾妮丝光地印记互斥，星决实付后六定弦覆盖至30%，真伤�
   const { run, group, row } = setup('112002', 6);
   const ult = group('13:0'), light = row('13:mark:光'), earth = row('13:mark:地');
   const empty = run([...ult, light]);
-  expect(empty.energy.knownRecovery).toBe(0);
-  expect(empty.axisResult.final!.panel['127'] ?? 0).toBe(0);
+  expect(empty.energy.knownRecovery).toBe(1);
+  expect(empty.axisResult.final!.panel['127']).toBe(1000);
   const result = run([{ ...ult[0], produce: { 光: 1, 地: 1 } }, light, row('13:mark:光:true'), earth]);
   expect(result.axisResult.paid).toEqual({ 光: 1 });
   expect(result.axisResult.rows[2].component).toMatchObject({ type: 'true', ratio: 30 });
   expect(result.axisResult.rows[3].blocked).toBeTruthy();
-  expect(result.axisResult.final!.panel['127']).toBe(3000);
-  expect(result.energy).toMatchObject({ knownRecovery: 8, uncovered: 100 });
+  expect(result.axisResult.final!.panel['127']).toBe(4000);
+  expect(result.energy).toMatchObject({ knownRecovery: 9, uncovered: 100 });
 });
 
 it('星临者派生重击只接普攻四或五，两种突刺各认自己的前置，不允许反复施放和回能', () => {

@@ -1230,7 +1230,7 @@ export default function Builds() {
                 : !!axisResult?.uncertain.length && '输出轴没有时间戳，限时增益按触发后未过期估算。'}
               {!!ctx.preparedGear?.active.length && '同一套装或灵子的同一效果暂取已触发的最高值。'}
               {axisResult.uncertain.includes('1901100:time') && '点滴积累缺少经过秒数，未计入叠层。'}
-              {axisResult.uncertain.includes('11200213:healTime') && '艾妮丝星决按完整周期列出治疗，轴内无法确定首次治疗时点，不预付其增益。'}
+              {axisResult.uncertain.includes('11200213:healTime') && '艾妮丝星决已计首跳治疗和全队回能，后续每 2 秒一次，未填时间时不提前计入。'}
               {axisResult.uncertain.includes('critical') && '暴击叠层按每击独立概率计算，面板不展示未确定的层数。'}<br />
               <b>暴击率 / 暴击伤害</b>只作用于常规伤害；<b>超限会心</b>只作用于超限伤害（印记超限），按固定 2 倍暴击结算、不吃暴击伤害。
             </p>

@@ -140,12 +140,13 @@ it('米砂六定弦在同帧攻击结算后逐击计治疗，五人目标不多�
   expect(run([action('13', 'mark:木')]).final.panel['55'] ?? 0).toBe(0);
 });
 
-it('艾妮丝四定弦由实际治疗触发，星决周期不在施放时预支，普通攻击不能冒充第三段', () => {
+it('艾妮丝四定弦由首次治疗触发，星决注入首跳，普通攻击不能冒充第三段', () => {
   const { action, run } = setup('112002', 4);
   const early = action('01', 'seg:0'), third = action('01', 'seg:2');
   const result = run([action('13'), early, third, early]);
   expect(result.uncertain).toContain('11200213:healTime');
-  expect(result.rows.map(r => r[0].snapshot.panel['127'] ?? 0)).toEqual([0, 0, 0, 1000]);
+  expect(result.rows.map(r => r[0].snapshot.panel['127'] ?? 0)).toEqual([1000, 1000, 1000, 1000]);
+  expect(run([early,third,early]).rows.map(r=>r[0].snapshot.panel['127']??0)).toEqual([0,0,1000]);
   expect(run([action('12'), early]).final.panel['127']).toBe(1000);
   expect(run([action('12', '1'), early]).final.panel['127'] ?? 0).toBe(0);
 });

@@ -1898,6 +1898,8 @@ export class RotationRunner {
       else state.readyAt.delete(key);
     };
     setCooldown(action.cooldownMs);
+    const fromStart=nativeClock && native==='10800312' && actionKind==='星鸣技';
+    if (fromStart && energy) startPulse(energy,action.skillId,actionKind,start);
 
     const castWave=state.waveIndex;
     if (summonAt!==undefined && spirit) {
@@ -1934,8 +1936,8 @@ export class RotationRunner {
     expireEnemies(state, end);
     this.recoverUntil(Math.max(start,state.time), end, action.actor);
     if (!tick && energy && action.source === 'pet' && actor.petResources?.afterCast) energy.petBoostUntil = end + 16000;
-    // 沿用排轴的施放事件时刻；周期从事件后第一跳开始，重新施放只刷新同源计时。
-    if (!tick && energy && action.source === 'hero' && !follow) startPulse(energy, action.skillId, actionKind, end);
+    // 米蒂第0帧已启动；艾妮丝与首击同帧注入，首次治疗随施放事件派发。
+    if (!tick && energy && action.source === 'hero' && !follow && !fromStart) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
     const actCast = options.petCycle?.cast ?? state.actions + 1;
     if (boxing) forms.enhancedEcho=false;
@@ -2024,6 +2026,9 @@ export class RotationRunner {
       restore(energy, energySoul.amount);
     }
     const immediate=immediateHeals(action.skillId,actionKind);
+    if (!tick && immediate && periodic[action.skillId]?.immediate) {
+      for (const pool of state.energy.values()) restore(pool,periodic[action.skillId].energy??0);
+    }
     const fallbackHeal=action.heals && !periodic[action.skillId]?.heal && !['10700213','10700222','10800101','11200201','11200212'].includes(action.skillId);
     for (let i=0;i<(immediate || Number(!!fallbackHeal));i++) {
       dispatchBattleEvent(state, action.actor, {

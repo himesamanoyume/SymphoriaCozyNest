@@ -1,6 +1,7 @@
 import type { AxisEntry, AxisLedgerRow } from '../../logic/axis';
 import { actionOf, castSequence } from './casts';
 import type { SupportPlan } from '../optimizer/supportPlan';
+import { healingPulse, mittiPulse } from '../../data/combatRules';
 
 /** 一条记录只消耗一次延迟，所有跟随派生沿用该行时刻。没有显式时间时保留顺序模型。 */
 export function axisClock(entries: readonly AxisEntry[]) {
@@ -23,11 +24,12 @@ interface Pulse {
   heal: boolean;
   energy: number;
 }
-interface Periodic { interval: number; ticks: number; heal?: boolean; energy?: number }
+interface Periodic { interval: number; ticks: number; heal?: boolean; energy?: number; immediate?: boolean }
 export const periodic: Readonly<Record<string, Periodic>> = {
   '10800222': { interval: 2, ticks: 6, heal: true },
-  '11200213': { interval: 2, ticks: 10, heal: true, energy: 1 },
-  '10800312': { interval: 1, ticks: 10, energy: 1 },
+  '11200213': { interval: healingPulse.interval/1000, ticks: Math.ceil(healingPulse.ms/healingPulse.interval),
+    heal: true, energy: healingPulse.energy, immediate:healingPulse.immediate },
+  '10800312': { interval: mittiPulse.interval/1000, ticks: mittiPulse.ms/mittiPulse.interval, energy:1 },
   '10101061': { interval: 1, ticks: 10, energy: 3 },
 };
 
@@ -40,7 +42,7 @@ export function supportPulses(plan?: SupportPlan) {
     const rule = periodic[skill];
     if (!rule || step.chase || step.extension) continue;
     const action = skill === '10800222' ? '星携技' : skill === '10800312' ? '星鸣技' : '星决技';
-    sources.set(`${step.member}:${skill}`, { member: step.member, skill, action, energy: rule.energy ?? 0, resolved: rule.heal && plan?.waitForHeal !== false ? 1 : 0 });
+    sources.set(`${step.member}:${skill}`, { member: step.member, skill, action, energy: rule.energy ?? 0, resolved: rule.immediate || (rule.heal && plan?.waitForHeal !== false) ? 1 : 0 });
   }
   return [...sources.values()];
 }
@@ -76,7 +78,9 @@ export function pulseSchedule(rows: readonly Row[], casts = castSequence(rows.ma
     const skill = row.signal?.kind === 'bond' ? '10101061' : row.component.key.split(':')[0];
     const rule = periodic[skill];
     if (!rule || (skill !== '10101061' && (!start || action !== (skill.endsWith('12') ? '星鸣技' : skill.endsWith('13') ? '星决技' : '星携技')))) continue;
-    pending.set(skill, { fired: 0, base: { skill, action, cast, origin: (row.parent ?? i) + 1, time,
+    // 立即触发的首跳已随本行施放结算。复用与交接相同的计数基准，余下九跳在 2 至 18 秒。
+    const fired=rule.immediate?1:0;
+    pending.set(skill, { fired, base: { skill, action, cast, origin: (row.parent ?? i) + 1, time:time-fired*rule.interval,
       heal: !!rule.heal, energy: rule.energy ?? 0 } });
   }
   return due;
