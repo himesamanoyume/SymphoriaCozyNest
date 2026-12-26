@@ -162,7 +162,7 @@ function eventProbe(id: string, level: number) {
       observed.add(effect.status);
     }
   }
-  for (const kind of ['enter', 'second', 'inventory', 'hurt', 'dodge', 'lowHp', 'kill', 'break', 'brokenHit', 'petCast'] as const) emit(kind);
+  for (const kind of ['enter', 'fieldEnter', 'second', 'inventory', 'hurt', 'dodge', 'lowHp', 'kill', 'break', 'brokenHit', 'petCast'] as const) emit(kind);
   emit('shield', { target: 'main' });
   for (const action of ['精准防御', '普攻', '普攻', '星鸣技', '星携技', '重击', '重击', '重击', '重击', '星决技']) {
     emit('cast', { action, target: 'enter' });
