@@ -162,17 +162,22 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
   // 避免首次操作时拿刷新前的坐标做 FLIP，把段整体推到视野外。
   useEffect(() => {
     const rememberPointer = (event: PointerEvent) => { lastPointerType.current = event.pointerType; };
+    const captureIfMoved = (event: Event) => {
+      // 旁边的结算列表滚动和选中不会移动编辑行，避免每一帧都测量全轴。
+      if (event.target instanceof Element && event.target.closest('.build-settlement')) return;
+      captureRects();
+    };
     document.addEventListener('pointerdown', rememberPointer, true);
-    document.addEventListener('pointerdown', captureRects, true);
-    window.addEventListener('scroll', captureRects, true);
+    document.addEventListener('pointerdown', captureIfMoved, true);
+    window.addEventListener('scroll', captureIfMoved, true);
     window.addEventListener('resize', captureRects);
     const list = listRef.current;
     const observer = list ? new ResizeObserver(captureRects) : null;
     if (list) observer?.observe(list);
     return () => {
       document.removeEventListener('pointerdown', rememberPointer, true);
-      document.removeEventListener('pointerdown', captureRects, true);
-      window.removeEventListener('scroll', captureRects, true);
+      document.removeEventListener('pointerdown', captureIfMoved, true);
+      window.removeEventListener('scroll', captureIfMoved, true);
       window.removeEventListener('resize', captureRects);
       observer?.disconnect();
     };

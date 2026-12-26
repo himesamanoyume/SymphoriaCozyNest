@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readReplay } from './rotation-rows';
 
 async function pickLock(page: Page, label: string, query: string, expected: string) {
   await page.getByRole('button', { name: new RegExp(`^${label}：`) }).click();
@@ -744,7 +745,8 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
 
   const rows = page.locator('.rotation-detail-row');
   await expect(rows.first()).toBeVisible({ timeout: 30_000 });
-  const texts = await rows.allTextContents();
+  const replay = await readReplay(page);
+  const texts = replay.rows.map(row=>row.text);
   const countOf = (name: string) => texts.filter(text => text.includes(name)).length;
   expect(countOf('星结合击')).toBeGreaterThanOrEqual(2);
   for (const name of ['西芙莉雅', '莉莉', '米砂', '炎灼角羊', '炎晶甲', '焰灵偶']) {
@@ -760,16 +762,14 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
   const total = await page.locator('.rotation-detail-summary b').first().innerText();
   await expect(firstSolutionCard.locator('b')).toContainText(`${total} 伤害`);
   await expect(page.locator('.rotation-detail-left .axis-share-total')).toContainText(`总伤 ${total}`);
-  const replayTotal = await rows.locator('.axis-result-damage').evaluateAll(nodes => nodes.reduce((n, node) => n + Number(node.textContent?.replace(/\D/g, '') || 0), 0));
+  const replayTotal = replay.rows.reduce((sum,row)=>sum+row.damage,0);
   expect(replayTotal).toBe(damageNumber(total));
 
-  const starCastStarts = await rows.evaluateAll(nodes => nodes.flatMap(node => {
-    const name = node.querySelector('.axis-result-name')?.textContent?.trim();
+  const starCastStarts = replay.rows.flatMap(({name,marks}) => {
     if (name !== '西芙莉雅 · 穿流之舞 · 星鸣技 第一击') return [];
-    const marks = node.querySelector('.axis-result-marks')?.textContent ?? '';
     const match = /([\d.]+)s →/.exec(marks);
     return match ? [Number(match[1])] : [];
-  }));
+  });
   expect(starCastStarts.length).toBeGreaterThanOrEqual(2);
   for (let i = 1; i < starCastStarts.length; i++) {
     expect(starCastStarts[i] - starCastStarts[i - 1]).toBeGreaterThanOrEqual(17.99);
@@ -779,7 +779,8 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
   expect(JSON.parse(cached!).value.solutions[0]).not.toHaveProperty('segments');
   await page.reload();
   await expect(firstSolutionCard.locator('b')).toContainText(`${total} 伤害`);
-  await expect(rows).toHaveCount(texts.length);
+  await expect(page.locator('.rotation-detail-summary b').nth(2)).toHaveText(String(texts.length));
+  expect((await readReplay(page)).rows).toEqual(replay.rows);
   await expect(page.locator('.rotation-detail-summary b').first()).toHaveText(total);
 });
 

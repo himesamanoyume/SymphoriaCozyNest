@@ -35,7 +35,7 @@ import {
   isSymphoriaWhisperHit, SYMPHORIA_WIND_MS, type SymphoriaState,
 } from './symphoria';
 import type {
-  RotationActorBuild, RotationBuffDef, RotationBuffSnapshot, RotationBuffTrigger, RotationEnergySnapshot, RotationEnemy,
+  RotationActorBuild, RotationBuffDef, RotationBuffSnapshot, RotationBuffTrigger, RotationEnergySnapshot, RotationEnemy, RotationRowCalculation,
   RotationEnemySnapshot, RotationModSource, RotationRow, RotationSegment, RotationSimulateInput, RotationSimulation,
   RotationSkillStateSnapshot, RotationWave,
 } from './types';
@@ -99,6 +99,18 @@ function customEffectSources(effects: RotationSimulateInput['effects'], actor: n
     out.push({ label: `自定义效果 · ${effect.name}`, kind, ...(effect.element ? { element: effect.element } : {}), value });
   }
   return out;
+}
+
+/** 说明只在打开这一击时拆分来源。单独捕获本击数据，避免闭包留住执行器、整条轴或后续时刻。 */
+function withExplanation(calc: RotationRowCalculation, attributes: RotationSimulateInput['attributes'],
+  detail: ActorSnapshot['explanation'], effects: RotationSimulateInput['effects'], actor: number, time: number) {
+  if (!attributes || !detail) return calc;
+  let cached: RotationRowCalculation['explanation'];
+  Object.defineProperty(calc, 'explanation', { enumerable:true, get() {
+    return cached ??= explainDamage(attributes, detail.stats, calc.result.component,
+      [...detail.sources, ...customEffectSources(effects,actor,time)]);
+  } });
+  return calc;
 }
 
 interface SimState {
@@ -1624,13 +1636,6 @@ export class RotationRunner {
       return snapshot;
     };
     const modsFor = (snapshot: ActorSnapshot) => mergeTeamMods(snapshot.mods, activeTeamMods(undefined, this.input.effects, action.actor, end));
-    const explanationFor = (snapshot: ActorSnapshot, targetComponent: DamageComponent, effects = this.input.effects) => {
-      if (!this.input.attributes || !snapshot.explanation) return undefined;
-      return explainDamage(this.input.attributes, snapshot.explanation.stats, targetComponent, [
-        ...snapshot.explanation.sources,
-        ...customEffectSources(effects, action.actor, end),
-      ]);
-    };
 
     // 施放事件先于本次命中：队友/自身「施放后」增益会作用于后续伤害，并开始计时。
     const carryTarget = carry ?? parts.find(part => part.component.carryPhase)?.component.carryPhase;
@@ -1752,12 +1757,10 @@ export class RotationRunner {
           const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
           const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
           if (this.collectRows) {
-            const explanation = explanationFor(snapshot, singleBloom);
-            calculations.push({
+            calculations.push(withExplanation({
               wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel: bloomPanel, result,
               rageReduction: enemy.rageReduction,
-              ...(explanation ? { explanation } : {}),
-            });
+            },this.input.attributes,snapshot.explanation,this.input.effects,action.actor,end));
           }
           enemy.hp = Math.max(0, enemy.hp - damage);
           hitDamage += actual;
@@ -1946,14 +1949,12 @@ export class RotationRunner {
               }
               explained={...current,explanation:{sources,stats:{...detail.stats,bundles:[...detail.stats.bundles,{name,attributes,white:false}]}}};
             }
-            const explanation = explanationFor(explained, single, effects);
-            calculations.push({
+            calculations.push(withExplanation({
               wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel, result,
               ...(targets.length>1 ? {buffs:[...activeBuffs(effects,part.actor,end),...current.buffs]} : {}),
               ...(outcomes && (outcomes.length>1 || branches && outcomes[0].labels.length) ? {outcomes} : {}),
               rageReduction: single.type === 'true' ? undefined : enemy.rageReduction,
-              ...(explanation ? { explanation } : {}),
-            });
+            },this.input.attributes,explained.explanation,effects,action.actor,end));
           }
           enemy.hp = Math.max(0, enemy.hp - damage);
           hitDamage += actual;
@@ -2148,9 +2149,8 @@ export class RotationRunner {
               damage+=actual;
               enemy.hp-=actual;
               if (this.collectRows) {
-                const explanation=snap.explanation && this.input.attributes ? explainDamage(this.input.attributes,snap.explanation.stats,single,
-                  [...snap.explanation.sources,...customEffectSources(effects,owner.index,end)]) : undefined;
-                calculations.push({wave:state.waveIndex,enemyName:enemy.name,expected,actual,panel:snap.panel,result,explanation});
+                calculations.push(withExplanation({wave:state.waveIndex,enemyName:enemy.name,expected,actual,panel:snap.panel,result},
+                  this.input.attributes,snap.explanation,effects,owner.index,end));
                 if (!count) buffs=[...activeBuffs(effects,owner.index,end),...snap.buffs];
               }
               count++;

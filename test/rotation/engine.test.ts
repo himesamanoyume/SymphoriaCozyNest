@@ -1112,7 +1112,10 @@ describe('排轴模拟', () => {
       actors: [buffActor], effects: [], data, attributes, waves: wave,
     });
     expect(buffed.rows[0].damage).toBeGreaterThan(plain.rows[0].damage);
-    const explanation = buffed.rows[0].calculations?.[0]?.explanation;
+    const calc = buffed.rows[0].calculations![0];
+    expect(Object.getOwnPropertyDescriptor(calc,'explanation')?.get).toBeDefined();
+    const explanation = calc.explanation;
+    expect(calc.explanation).toBe(explanation);
     expect(explanation).toBeDefined();
     expect(explanation?.base.some(part => part.label.includes('套装 · 攻击提高'))).toBe(true);
     expect(explanation?.vulnerability.some(part => part.label === '测试易伤' && part.value === 20)).toBe(true);

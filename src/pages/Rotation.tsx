@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   loadHeroSkills, selectedSkillLevel, loadLoadout, loadEnemies, loadEnemyBreak, enemyElements,
@@ -55,7 +55,7 @@ import { IDLE_COMPONENT_KEY, IDLE_SKILL, IDLE_SKILL_ID } from "../rotation/idle"
 import { MARK_ICON } from "../logic/icons";
 import type {
   RotationActorBuild, RotationCustomEffect, RotationData, RotationEffectKind, RotationEnemy,
-  RotationEnemyPhaseData, RotationRow, RotationSegment, RotationSolution, RotationWave,
+  RotationEnemyPhaseData, RotationRow, RotationSegment, RotationSimulation, RotationSolution, RotationWave,
 } from "../rotation/types";
 import "../styles/rotation.css";
 
@@ -763,6 +763,88 @@ function RowDetail({ row, statusActors }: { row: RotationRow | undefined; status
   </div>;
 }
 
+function HitExplanation({row}: {row: RotationRow}) {
+  const calculations = row.calculations ?? [];
+  return (
+    <>
+      {calculations.map((calc, calcIndex) => <span key={`${calc.wave}:${calc.enemyName}:${calcIndex}`}>
+        <b className="dmg-steps-note">W{calc.wave + 1} · {calc.enemyName}{calc.actual < calc.expected ? ` · 按剩余生命截断入账 ${fmtNum(calc.actual)}` : ""}</b>
+        <span className="muted">生效效果：{(calc.buffs ?? row.buffs).map(buff => buff.name).join('、') || '无自定义 Buff / Debuff'}</span>
+        {calc.jointBreak !== undefined && <span className="dmg-steps-note">奇波合击额外削减架势 {fmtNum(calc.jointBreak)}（推算，按剩余架势封顶）</span>}
+        {calc.rageReduction !== undefined && <span className="dmg-steps-note">森彩灵蝶狂暴 · 自定义减伤 {calc.rageReduction}% 已计入通用增伤中的抗性</span>}
+        {calc.outcomes ? <>
+          <b className="dmg-steps-note">按触发概率加权估算 · 期望 {fmtNum(calc.expected)}</b>
+          {calc.outcomes.map((o,i)=><span key={i}><span className="muted">{Number((o.probability*100).toFixed(3))}% · {o.labels.join('、') || '基础分支'}</span>
+            <DamageSteps result={o.result} overloadCritRate={(calc.panel['231'] ?? 0)/1e4} /></span>)}
+        </> : <DamageSteps result={calc.result} explanation={calc.explanation} overloadCritRate={(calc.panel["231"] ?? 0) / 1e4} />}
+      </span>)}
+    </>
+  );
+}
+
+const HitRow = memo(function HitRow({row, selected, onSelect}: {
+  row: RotationRow; selected: boolean; onSelect: (index: number) => void;
+}) {
+  const tone = elementTone(row.element);
+  const calculations = row.calculations ?? [];
+  return <div
+    className={`axis-result-row rotation-detail-row${row.skipped ? " bad" : ""}${selected ? " is-selected" : ""}`}
+    onClick={() => onSelect(row.index)}>
+    <span className="axis-result-order">{row.index + 1}</span>
+    <span className="axis-result-name">{row.actorName} · {row.skillTitle} · {row.componentName}{row.hitTotal ? ` · 第 ${row.hit}/${row.hitTotal} 击` : ""}</span>
+    <span className={`axis-result-element ${tone ? `skill-text-${tone}` : "muted"}`}>{row.element}</span>
+    <span className="axis-result-damage">{row.skipped ? "未触发" : fmtNum(row.damage)}</span>
+    <span className="axis-result-marks">
+      <span className="muted">{fmtTime(row.startMs)} → {fmtTime(row.endMs)}{row.chainMs + 1 < row.durationMs ? ` · 衔接点（动作 ${fmtTime(row.durationMs)}）` : ""}</span>
+      <MarkChangeChips changes={markChanges(row.marksBefore ?? row.marks, row.marks)} />
+      <HeldMarks marks={row.marks} />
+      {row.skipped ? (
+        <Term tip="" content={<span className="dmg-steps">
+          <b className="dmg-steps-note">{row.skipped} · 本段期望伤害 0</b>
+          <span>本段未触发命中、伤害与产印。</span>
+        </span>}>
+          <button type="button" className="axis-result-calc">查看计算过程</button>
+        </Term>
+      ) : calculations.length > 0 ? (
+        <Term tip="" content={<HitExplanation row={row} />}>
+          <button type="button" className="axis-result-calc">查看计算过程</button>
+        </Term>
+      ) : null}
+    </span>
+  </div>;
+});
+
+function RotationDetails({simulation, entries, rows, groups, statusActors}: {
+  simulation: RotationSimulation | null; entries: AxisShareEntry[]; rows: AxisLedgerRow[];
+  groups: AxisGroup[]; statusActors: SkillStatusActor[];
+}) {
+  const [selectedRowIndex, setSelectedRowIndex] = useState(0);
+  useEffect(() => setSelectedRowIndex(0), [simulation]);
+  const selectedRow = simulation?.rows[selectedRowIndex] ?? simulation?.rows[0];
+  return (
+    <Panel className="build-settlement rotation-detail-panel" title="输出轴详细">
+      <div className="rotation-detail-split">
+        <div className="rotation-detail-left">
+          {simulation ? <>
+            <div className="rotation-detail-summary">
+              <span>总伤 <b>{fmtNum(simulation.totalDamage)}</b></span>
+              <span>用时 <b>{fmtTime(simulation.killTimeMs)}</b></span>
+              <span>共 <b>{simulation.rows.length}</b> 击</span>
+              {simulation.killed ? <span className="combat-label ok">已击杀全部敌人</span> : <span className="combat-label warn">未击杀{simulation.invalidReason ? `：${simulation.invalidReason}` : ""}</span>}
+            </div>
+            <AxisShareSummary entries={entries} rows={rows} groups={groups} />
+            <AxisResultList rows={simulation.rows} renderRow={row => <HitRow key={row.index} row={row}
+                selected={selectedRow?.index === row.index} onSelect={setSelectedRowIndex} />} />
+          </> : <p className="muted">当前没有可结算的输出轴或敌人配置。</p>}
+        </div>
+        <div className="rotation-detail-right">
+          <RowDetail row={selectedRow} statusActors={statusActors} />
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
 export default function Rotation() {
   const [data, setData] = useState<LoadoutData | null>(null);
   const [skillsMap, setSkillsMap] = useState<HeroSkillsMap | null>(null);
@@ -784,7 +866,6 @@ export default function Rotation() {
   const [axis, setAxis] = useState<AxisSegmentState[]>(() => savedAxis?.segments ?? []);
   const [axisGroups, setAxisGroups] = useState<AxisGroup[]>(() => savedAxis?.groups ?? []);
   const [ready, setReady] = useState(false);
-  const [selectedRowIndex, setSelectedRowIndex] = useState(0);
   const [solving, setSolving] = useState(false);
   const [solveMsg, setSolveMsg] = useState("");
   const [solveError, setSolveError] = useState("");
@@ -1044,7 +1125,6 @@ export default function Rotation() {
     });
   }, [data, rotationData, segments, simulationActors, waves, effects, resolved]);
 
-  const selectedRow = simulation?.rows.find(row => row.index === selectedRowIndex) ?? simulation?.rows[0];
   const segmentById = useMemo(() => new Map(flatSegments.map(segment => [segment.id, segment])), [flatSegments]);
   const shareData = useMemo(() => {
     const entries: AxisShareEntry[] = [];
@@ -1114,7 +1194,7 @@ export default function Rotation() {
       setAppliedRank(0);
       rotationSolveStore.set(saved => saved && { ...saved, appliedRank: 0 });
     }
-    setAxis(next); setSelectedRowIndex(0);
+    setAxis(next);
   }
   function handleGroupsChange(next: AxisGroup[]) {
     setAxisGroups(next);
@@ -1226,7 +1306,6 @@ export default function Rotation() {
     if (!next.length) return;
     setAxis(next);
     setAppliedRank(solution.rank);
-    setSelectedRowIndex(0);
     persistRotationSolve(solutions, solution.rank);
   }
   function exportAxis() {
@@ -1287,7 +1366,6 @@ export default function Rotation() {
       setFavorability(share.favorability);
       setAxis(share.segments);
       setAxisGroups(share.groups);
-      setSelectedRowIndex(0);
       setAxisIoHint(`导入成功：${share.segments.length} 个伤害段`);
     } catch (error) {
       setAxisIoHint(`导入失败：${error instanceof Error ? error.message : String(error)}`);
@@ -1328,7 +1406,6 @@ export default function Rotation() {
       if (best) {
         setAxis(solutionToAxis(best));
         setAppliedRank(best.rank);
-        setSelectedRowIndex(0);
         persistRotationSolve(output.solutions, best.rank, preparedKey, output.reason);
       } else setSolveError(output.reason);
     } catch (error) {
@@ -1433,7 +1510,6 @@ export default function Rotation() {
         setTeam([newMember(team[0].heroId), newMember(""), newMember("")]);
         setLockedTeammates([null, null]);
         setLockedPets([null, null, null]);
-        setSelectedRowIndex(0);
         clearSolve();
       }}
       onImportNotes={() => {
@@ -1567,65 +1643,7 @@ export default function Rotation() {
           })}
         </div>
 
-        <Panel className="build-settlement rotation-detail-panel" title="输出轴详细">
-          <div className="rotation-detail-split">
-            <div className="rotation-detail-left">
-              {simulation ? <>
-                <div className="rotation-detail-summary">
-                  <span>总伤 <b>{fmtNum(simulation.totalDamage)}</b></span>
-                  <span>用时 <b>{fmtTime(simulation.killTimeMs)}</b></span>
-                  <span>共 <b>{simulation.rows.length}</b> 击</span>
-                  {simulation.killed ? <span className="combat-label ok">已击杀全部敌人</span> : <span className="combat-label warn">未击杀{simulation.invalidReason ? `：${simulation.invalidReason}` : ""}</span>}
-                </div>
-                <AxisShareSummary entries={shareData.entries} rows={shareData.rows} groups={axisGroups} />
-                <AxisResultList rows={simulation.rows.map(row => {
-                  const tone = elementTone(row.element);
-                  const calculations = row.calculations ?? [];
-                  return <div key={row.index}
-                    className={`axis-result-row rotation-detail-row${row.skipped ? " bad" : ""}${selectedRow?.index === row.index ? " is-selected" : ""}`}
-                    onClick={() => setSelectedRowIndex(row.index)}>
-                    <span className="axis-result-order">{row.index + 1}</span>
-                    <span className="axis-result-name">{row.actorName} · {row.skillTitle} · {row.componentName}{row.hitTotal ? ` · 第 ${row.hit}/${row.hitTotal} 击` : ""}</span>
-                    <span className={`axis-result-element ${tone ? `skill-text-${tone}` : "muted"}`}>{row.element}</span>
-                    <span className="axis-result-damage">{row.skipped ? "未触发" : fmtNum(row.damage)}</span>
-                    <span className="axis-result-marks">
-                      <span className="muted">{fmtTime(row.startMs)} → {fmtTime(row.endMs)}{row.chainMs + 1 < row.durationMs ? ` · 衔接点（动作 ${fmtTime(row.durationMs)}）` : ""}</span>
-                      <MarkChangeChips changes={markChanges(row.marksBefore ?? row.marks, row.marks)} />
-                      <HeldMarks marks={row.marks} />
-                      {row.skipped ? (
-                        <Term tip="" content={<span className="dmg-steps">
-                          <b className="dmg-steps-note">{row.skipped} · 本段期望伤害 0</b>
-                          <span>本段未触发命中、伤害与产印。</span>
-                        </span>}>
-                          <button type="button" className="axis-result-calc">查看计算过程</button>
-                        </Term>
-                      ) : calculations.length > 0 ? (
-                        <Term tip="" content={<>
-                          {calculations.map((calc, calcIndex) => <span key={`${calc.wave}:${calc.enemyName}:${calcIndex}`}>
-                            <b className="dmg-steps-note">W{calc.wave + 1} · {calc.enemyName}{calc.actual < calc.expected ? ` · 按剩余生命截断入账 ${fmtNum(calc.actual)}` : ""}</b>
-                            <span className="muted">生效效果：{(calc.buffs ?? row.buffs).map(buff => buff.name).join('、') || '无自定义 Buff / Debuff'}</span>
-                            {calc.jointBreak !== undefined && <span className="dmg-steps-note">奇波合击额外削减架势 {fmtNum(calc.jointBreak)}（推算，按剩余架势封顶）</span>}
-                            {calc.rageReduction !== undefined && <span className="dmg-steps-note">森彩灵蝶狂暴 · 自定义减伤 {calc.rageReduction}% 已计入通用增伤中的抗性</span>}
-                            {calc.outcomes ? <>
-                              <b className="dmg-steps-note">按触发概率加权估算 · 期望 {fmtNum(calc.expected)}</b>
-                              {calc.outcomes.map((o,i)=><span key={i}><span className="muted">{Number((o.probability*100).toFixed(3))}% · {o.labels.join('、') || '基础分支'}</span>
-                                <DamageSteps result={o.result} overloadCritRate={(calc.panel['231'] ?? 0)/1e4} /></span>)}
-                            </> : <DamageSteps result={calc.result} explanation={calc.explanation} overloadCritRate={(calc.panel["231"] ?? 0) / 1e4} />}
-                          </span>)}
-                        </>}>
-                          <button type="button" className="axis-result-calc">查看计算过程</button>
-                        </Term>
-                      ) : null}
-                    </span>
-                  </div>;
-                })} />
-              </> : <p className="muted">当前没有可结算的输出轴或敌人配置。</p>}
-            </div>
-            <div className="rotation-detail-right">
-              <RowDetail row={selectedRow} statusActors={skillStatusActors} />
-            </div>
-          </div>
-        </Panel>
+        <RotationDetails simulation={simulation} entries={shareData.entries} rows={shareData.rows} groups={axisGroups} statusActors={skillStatusActors} />
 
         <SkillColumns actors={actorViews} onAdd={addAction} iconOf={skillIconOf} />
       </section>

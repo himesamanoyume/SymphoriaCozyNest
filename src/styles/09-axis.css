@@ -45,6 +45,11 @@
 .axis-mark-summary { display: grid; gap: 3px; margin-top: 6px; }
 .axis-mark-line { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 9.5px; }
 .axis-result { display: grid; gap: 3px; margin-top: 6px; overflow-y: auto; padding: 2px; }
+.axis-result.axis-result-window { display: block; overflow-anchor: none; scrollbar-gutter: stable; }
+.axis-result-space { position: relative; }
+.axis-result-item { position: absolute; left: 0; width: 100%; }
+.axis-result-window .axis-result-held { flex-wrap: wrap; min-width: 0; }
+.axis-result-window .axis-result-row { grid-template-columns: 26px minmax(0, 1fr) auto auto; }
 /* 输出轴结算顶部：整体伤害占比 */
 .axis-share { display: grid; gap: 5px; margin: 7px 0 8px; }
 .axis-share-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
@@ -69,6 +74,9 @@
   gap: 2px 12px; max-height: 168px; overflow-y: auto;
 }
 .axis-share-legend li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto auto; gap: 5px; align-items: center; font-size: 10px; min-width: 0; }
+.axis-share-window { overflow-anchor: none; }
+.axis-share-window li { height: 16px; }
+.axis-share-window .axis-share-gap { grid-column: 1 / -1; }
 .axis-share-dot { width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
 .axis-share-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-soft); }
 .axis-share-legend b { font-family: var(--mono); font-weight: 600; color: var(--fg); }
