@@ -15,6 +15,19 @@ const current=readBatch();
 const {manifest,errors}=inspectBatch(current);
 if (errors.length) throw Error(errors.join('\n'));
 const cn=cnTables(dir,new Map());
+// 同编号的显示记录仅作旁证。保留与当前技能正文冲突的标签，任意一端变化都应重新判读。
+const buffs=cn.table('buff_info'), labels=buffs.texts['zh-CN'];
+const buffIds=new Map(buffs.rows.map(r=>[r.id,r]));
+for (const [id,name,desc] of [
+  [107002266,'森之祈愿','木属性伤害提高'],[107002267,'森之祈愿','风属性伤害提高'],
+  [107002284,'森之祈愿','木属性伤害提高'],[107002285,'森之祈愿','风属性伤害提高'],
+  [101014153,'鼓起勇气','全队冰属性提高'],[101014154,'鼓起勇气','全队暗属性提高'],
+  [112001272,'女仆的逐客令','击破后暴击率提高'],
+]) {
+  const row=buffIds.get(id);
+  if (labels[row?.name]!==name || labels[row?.desc]!==desc) throw Error(`增益显示归属变化 ${id}`);
+}
+console.log(`双端复建核对增益 ${buffs.rows.length} 条；森之祈愿 4 条，木棺与破架势标签冲突 3 条`);
 // 元素编号的前六位不保证是施放者。擂台元素仅由独立技能引用，不可补给寒悠悠。
 const arena=cn.table('skillsub_ele_value').rows.filter(r=>r.elementId===101003229);
 if (arena.length!==1 || arena[0].skillId!==510200295 || arena[0].level!==1 ||

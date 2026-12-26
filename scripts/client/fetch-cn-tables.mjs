@@ -12,7 +12,7 @@ const names = ['skill_level','skill','hero','hero_favorability_info','hero_favor
   'pet_home_size','pet_feature','pet_favorability','pet_learningenum','pet_rare','pet_color','pet_talent','skillsub_attrup',
   'template_hero','template_petlevel','template_levelpressure','accessory_set','element_type','common_annotation',
   'enemy','enemy_pack','template_difficulty','world_difficulty_obj_level','world_difficulty','game','unit_property',
-  'skillsub_ele_value','skillsub_logic','element_formula','abbys_buff','abbys_buff_group'];
+  'skillsub_ele_value','skillsub_logic','element_formula','abbys_buff','abbys_buff_group','buff_info','buff_displaycontent'];
 const fetch = async url => (await promisify(execFile)('curl.exe', ['-fsSL','--proxy','http://127.0.0.1:7890','--retry','2',
   '--connect-timeout','12','--max-time','100','--compressed', url], { encoding:'buffer', maxBuffer: 32 * 1024 ** 2, windowsHide:true })).stdout;
 const index = process.argv[2] ? readFileSync(process.argv[2]) : await fetch(`https://api.github.com/repos/X-Zero-L/AzurPromiliaData/git/trees/${commit}?recursive=1`);

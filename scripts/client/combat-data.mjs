@@ -5,6 +5,7 @@ import { compilePetPrograms } from './pet-programs.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkClientEffects } from './effect-values.mjs';
+import { checkHeroBuffEvidence } from './hero-buff-evidence.mjs';
 
 const files = ['hero-skills', 'hero-formulas', 'hero-damage-local', 'hero-skill-tree',
   'hero-element-attrs', 'hero-element-names', 'loadout', 'pet-builds', 'pet-skills', 'soulessence', 'enemies', 'enemy-break'];
@@ -36,6 +37,7 @@ export function inspectBatch(batch) {
   check(hash(rotation.petTechniques) === hash(shared.petTechniques), '排轴与毕业搭配特技不一致');
   for (const [name, expected] of Object.entries(shared.hashes)) check(expected === hash(batch[name]),`${name}: 共用资源指纹不符`);
   check(formulas.schema === 1, `hero-formulas: 未支持的结构 ${formulas.schema}`);
+  errors.push(...checkHeroBuffEvidence(batch));
   for (const [name, schema] of Object.entries({ 'hero-damage-local': 1, 'hero-skill-tree': 1, 'hero-element-attrs': 2, 'hero-element-names': 2, 'enemy-break': 1 })) {
     const item = batch[name];
     check(item.schema === schema, `${name}: 未支持的结构 ${item.schema}`);

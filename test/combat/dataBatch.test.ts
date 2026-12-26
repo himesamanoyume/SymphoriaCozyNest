@@ -4,6 +4,7 @@ import { ruleChanges, ruleLock, ruleSources } from '../../scripts/client/rule-so
 import locked from '../../scripts/client/rules.lock.json';
 import { clientVersion, pagesFor } from '../../scripts/client/pick-version.mjs';
 import { pulseBonuses } from '../../scripts/client/build-pets.mjs';
+import { checkHeroBuffEvidence } from '../../scripts/client/hero-buff-evidence.mjs';
 import manifest from '../../src/data/combat-manifest.json';
 import { dataUrl, DataVersionError, fetchJSON } from '../../src/data/client';
 import { resolveHeroFormula } from '../../src/combat/formulas/hero';
@@ -30,6 +31,18 @@ it('源脉必须逐节点核对增量和单位，末节点数值相同也不能�
 });
 
 const batch = readBatch();
+it('无效攻击的增益旁证逐档核验，不放过中间档、相反符号、上限或父技能漂移',()=>{
+  const b=structuredClone(batch);
+  expect(checkHeroBuffEvidence(b)).toEqual([]);
+  const rows=b['hero-formulas'].overrides;
+  rows['10700213:4:107002285'].params[2]=3200;
+  rows['10700313:8:107003263'].params[1]*=-1;
+  b['hero-skill-tree'].skills['48006601'][1]='10800222';
+  const text=b['hero-skills']['112001'].skills.find((s:{id:string})=>s.id==='11200113').levels[11];
+  text.description=text.description.replace('提高32%','提高31.5%');
+  const errors=checkHeroBuffEvidence(b).join('\n');
+  for(const key of ['10700213:4:107002285','10700313:8:107003263','48006601:12:108002071','11200113:12:112001272']) expect(errors).toContain(key);
+});
 it('敌人按基础难度生成 110 级，复用单位属性的巨刺凶鸟也有完整曲线', () => {
   expect(batch.enemies).toHaveLength(387);
   const byId = (id: string) => batch.enemies.find((e: {id:string}) => e.id === id);

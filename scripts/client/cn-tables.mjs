@@ -70,7 +70,18 @@ export function checkSkillTables(cn,rows,table) {
       ['name','simpleDesc1','simpleDesc2'].every(k=>f[`get_${k}`]===abyssText[t[k]]);
   });
   compare('abbys_buff_group',rows('abbysBuffGroup'),'id',(r,t)=>fields(r).get_buffList===`[${t.buffList}]`);
+  const labels=cn.table('buff_info').texts['zh-CN'];
+  const buffs=compare('buff_info',rows('buffInfo'),'id',(r,t)=>{
+    const f=fields(r);
+    return ['id','type','stages','times','displaypriority','tipsRange','tipsCd'].every(k=>Number(f[`get_${k}`])===t[k]) &&
+      ['name','desc','tips'].every(k=>f[`get_${k}`]===(labels[t[k]]??'').replaceAll('\n','\\n'));
+  });
+  compare('buff_displaycontent',rows('buffDisplaycontent'),'id',(r,t)=>{
+    const f=fields(r);
+    return ['buffName','buffDesc','buffResourse'].every(k=>f[`get_${k}`]===t[k] && f[`get_${k}VStr`]===t[k]);
+  });
   const checks={
+    buffs,
     levels:compare('skill_level',rows('skill-levels'),'id',(r,t)=>r[1]===String(t.skillId) && r[2]===String(t.subSkillId)
       && +r[3]===t.level && +r[4]===t.coolDown && +r[5]===t.spCost && r.slice(7).join('|')===t.value),
     elements:compare('skillsub_ele_value',rows('skill-element-values'),'id',(r,t)=>r[1]===String(t.skillId) && r[2]===String(t.elementId)
