@@ -63,7 +63,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       && clause.includes('星鸣技可充能2次')) return record('操作假设', '支援按两次充能均可用分次施放，不追加冷却刷新次数', ['gradedCasts']);
     if (kind === 'skill' && id === '10700212' && clause.includes('拾取后，全队恢复')) return record('操作假设', '主控拾取和支援实际拾取按同一来源计算，全队恢复，六定弦替换为2点', ['seedReceipt', 'energyReport']);
     if (kind === 'skill' && id === '11200113' && clause.includes('12秒内破坏敌方架势')) return record('操作假设', '星决本体命中后12秒内主控明确破坏架势，下一击起生效15秒；支援本人星决末击明确破坏按交接时生效，其他无时刻不预付', ['addBreakReward', 'transferReactions', 'breakAfterHit', 'ultimateBreak']);
-    if (kind === 'skill' && id === '10800213' && /勇气之灵|降临|啃咬|撕裂|冰锥/.test(clause)) return record('操作假设', '星决召唤后40秒内按录入攻击，降临产冰不可反付，嘲讽不折算伤害', ['spiritActions', 'compileSummons']);
+    if (kind === 'skill' && id === '10800213' && /勇气之灵|降临|啃咬|撕裂|冰锥/.test(clause)) return record('操作假设', '毕业搭配按录入攻击；排轴在星决结束后40秒内按完整动作时长、初始冷却和同优先级轮换估算，重召替换。降临产冰不可反付，嘲讽不折算伤害', ['spiritActions', 'compileSummons', 'spiritCycle']);
     if (kind === 'skill' && id === '10700112' && clause.includes('冷却时间增加到18秒')) {
       return record('操作假设', '基础3秒，记录星鸣本体攻击才按18秒估算，露米、合击及实付超限不重复计施放', ['echoReport']);
     }

@@ -101,6 +101,53 @@ it('星临者满印触发随机后不再复制旧属性，星决末击可复制�
   expect(m.run({...supply,produce:{光:1}},{...ult,parts}).at(-1)?.marks).toEqual({光:1,雷:2});
 });
 
+it('勇气之灵按四招独立计时，降临只产一次冰，换人、重召、旧轴与搜索共用同一时钟',async()=>{
+  const m=character('108002'),ult=m.action('星决技');
+  const plan=m.plans.find(p=>p.skillId==='10800213' && p.kind==='星决技')!;
+  expect(ult.parts!.map(p=>p.component.key)).toEqual(['10800213:0']);
+  const old=plan.parts.filter(p=>!p.component.mark && !p.component.markParent);
+  expect(old).toHaveLength(5);
+  const runner=createRotationRunner(m.input);
+  expect(runner.step(ult).ok).toBe(true);
+  const fork=runner.clone();
+  const result=runner.finish(),rows=result.rows;
+  const ticks=rows.filter(r=>r.derived==='勇气之灵');
+  expect(ticks.slice(0,11).map(r=>r.timeMs)).toEqual([3617,...Array(4).fill(6267),8434,...Array(5).fill(12851)]);
+  expect(ticks.map(r=>r.calculations![0].result.component.nativeElementId).slice(0,11))
+    .toEqual([310963005,...Array(4).fill(310963001),310963003,...Array(5).fill(310963013)]);
+  expect(ticks.at(-1)!.timeMs).toBeLessThan(40200);
+  expect(ticks.at(-1)!.timeMs).toBeGreaterThan(36000);
+  expect(result.actions).toBe(1);
+  expect(rows[0].marks).toEqual({});
+  expect(ticks.every(r=>r.marks.冰===1 && !r.durationMs && !r.chainMs)).toBe(true);
+  expect(m.run({...ult,parts:old}).map(r=>[r.timeMs,r.damage,r.marks])).toEqual(rows.map(r=>[r.timeMs,r.damage,r.marks]));
+  expect(m.run(old[1])[0].skipped).toContain('勇气之灵');
+  const paid=paymentVariants(plan).find(s=>s.parts?.some(p=>p.consume.冰))!;
+  expect(simulateRotation({...m.input,strict:true,segments:[paid]}).completed).toBe(false);
+  expect(fork.step({...paid,delayMs:3417}).ok).toBe(true);
+  const replaced=fork.finish();
+  expect(replaced.actions).toBe(2);
+  expect(replaced.rows.filter(r=>r.derived==='勇气之灵').map(r=>r.timeMs)).toEqual([3617,...ticks.map(r=>r.timeMs+3617)]);
+  expect(replaced.rows.at(-1)?.marks.冰).toBe(1);
+  const ally={...m.input.actors[0],index:1,heroId:'107002'};
+  const input={...m.input,actors:[{...m.input.actors[0],energyInitial:100},ally]};
+  const step={...m.action('普攻').parts![0],actor:1,skillId:'10700201',durationMs:5000,chainMs:5000};
+  const switched=createRotationRunner(input);
+  switched.step({...ult,energyCost:100});
+  switched.step(step);
+  expect(switched.currentActor).toBe(1);
+  expect(switched.finish().rows.filter(r=>r.derived==='勇气之灵').map(r=>r.timeMs)).toEqual(ticks.map(r=>r.timeMs));
+  expect(switched.currentActor).toBe(1);
+  const hp=rows[0].damage+1;
+  const wave={...m.input.waves[0],enemies:[{...m.input.waves[0].enemies[0],hp,maxHp:hp}]};
+  const auto=await solveRotation({...input,auto:true,waves:[wave],actions:[{...ult,energyCost:100}]});
+  expect(auto.solutions[0]).toMatchObject({order:[ult.id],killTimeMs:3617,killed:true});
+  const gap=simulateRotation({...input,segments:[ult],waves:[{...wave,gapMs:4000,enemies:[{...wave.enemies[0],hp:1}]},input.waves[0]]});
+  expect(gap.rows.some(r=>r.componentName.includes('降临'))).toBe(false);
+  expect(gap.rows.at(-1)?.marks.冰).toBeUndefined();
+  expect(gap.rows[1].timeMs).toBe(6267);
+});
+
 it('枫糖法阵分十秒结算，和木棺共享时间线；不重复产印、扣费或刷新连击',async()=>{
   const m=character('199008',2), ult=m.action('星决技');
   const runner=createRotationRunner(m.input);

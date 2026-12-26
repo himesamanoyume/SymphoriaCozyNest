@@ -5,6 +5,12 @@ import { actionOf } from '../engine/casts';
 
 /** 只挂同一档的实际段，不能把旧版合计行、相同倍率的其他变体当作派生。 */
 export function bindAutomaticActions(hero: string, skills: ParsedSkill[]) {
+  if (hero==='108002') {
+    const skill=skills.find(s=>s.id==='10800213');
+    const body=skill?.damage.find(d=>d.key==='10800213:0' && !d.reference);
+    const moves=skill?.damage.filter(d=>d.summon && !d.reference && !d.inactiveVariant);
+    if (body && moves?.map(d=>d.nativeSkillId).join(',')==='31096304,31096301,31096302,31096303') body.spiritMoves=moves;
+  }
   if (hero === '107001') {
     for (const skill of skills) {
       const heavy = skill.id === '10700101';

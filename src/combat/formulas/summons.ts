@@ -36,7 +36,7 @@ export function compileSummons(skill: ParsedSkill, data: HeroSegmentBundle | und
     if (!rule) continue;
     const { owner, parts, name } = rule;
     const fallback = { ...text, name, summon: true, summonCast: !!rule.cast,
-      sourceText: `${text.sourceText} · 按角色面板估算。${owner.startsWith('480141') ? '计时轴未手填木棺周期时按每3秒自动攻击。' : '勇气之灵按录入攻击结算。'}` };
+      sourceText: `${text.sourceText} · 按角色面板估算。${owner.startsWith('480141') ? '计时轴未手填木棺周期时按每3秒自动攻击。' : '勇气之灵在毕业搭配按录入攻击结算，排轴模拟按40秒内轮换攻击估算。'}` };
     rows.set(text.key, [fallback]);
     const parent = skill.id;
     if (data?.tree.skills[owner]?.[1] !== parent || !data.formulas) continue;

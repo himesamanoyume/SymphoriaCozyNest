@@ -15,6 +15,7 @@ import { markExtras } from '../combat/rules/markExtras';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { transact } from '../combat/engine/resources';
 import { isSummonHit } from '../combat/formulas/summons';
+import { spiritCycle, type SpiritCycle } from './spirit';
 import { contactEvents } from '../combat/rules/contactEvents';
 import { healsAfterHit, immediateHeals, selfHealSkills } from '../combat/formulas/healing';
 import { strongestBonuses } from '../combat/rules/supportGear';
@@ -167,7 +168,7 @@ interface SimState {
   echoDue: Map<number, number[]>;
   triggerDue: Map<string, number>;
   follows: Map<number, FollowState>;
-  cycles: Map<number|symbol, SummonCycle|ElectricCycle>;
+  cycles: Map<number|symbol, SummonCycle|ElectricCycle|SpiritCycle>;
   dots: TimedDamage[];
   energy: Map<number, ActorEnergy>;
   pets: Map<number,PetHistory>;
@@ -206,7 +207,7 @@ interface PlannedPart {
 }
 
 interface StepOptions {
-  tick?: '木棺周期'|'法阵周期'|'闪电球';
+  tick?: SummonCycle['kind']|ElectricCycle['kind']|SpiritCycle['kind'];
   discharge?: ElectricCycle;
   active?: number;
   /** 直接指定动作开始时刻（用于切换瞬间自动触发的星携技） */
@@ -1158,6 +1159,16 @@ export class RotationRunner {
       if (!next) break;
       const at = next.next;
       if (at > Math.min(until,this.maxMs)) break;
+      if (next.kind==='勇气之灵') {
+        const {part}=next.attacks[next.round++];
+        if (next.round===next.attacks.length) state.cycles.delete(next.action.actor);
+        else next.next=next.attacks[next.round].time;
+        if (at<state.time) continue;
+        this.recoverUntil(state.time,at,active);
+        state.time=at;
+        this.runStep(part,{startMs:at,tick:next.kind,active});
+        continue;
+      }
       if (next.kind==='闪电球') {
         const {action,wave,key,start,count}=next;
         const rounds=action.component.hits;
@@ -1235,6 +1246,16 @@ export class RotationRunner {
 
     // 地上的种子由当前主控拾取，治疗和天赋仍归米砂。只推进用户填的等待时间。
     if (action.component.pickup) return this.pickup(action);
+    if (action.skillId==='10800213' && (action.parts?.[0]??action).component.summon) {
+      const reason='勇气之灵由星决召唤后自动攻击，不能单独施放';
+      if (this.strict) {
+        state.valid=false;
+        state.invalidReason=reason;
+        return {ok:false,stopped:true};
+      }
+      this.recordSkipped(action,this.actorMap.get(action.actor),state.time,reason);
+      return {ok:false,skipped:reason};
+    }
     // 角色切换：离场角色的离场星携先触发，随后入场角色的入场星携触发（已冷却中则跳过）。
     const prev = state.prevActor;
     const incoming = action.actor;
@@ -1418,7 +1439,9 @@ export class RotationRunner {
     const pet = action.source==='pet' && action.skillId===actor.petCombat?.skill ? actor.petCombat : undefined;
     const history = state.pets.get(actor.index) ?? {casts:0,last:0,contacts:0,fate:0};
     if (pet) parts = prepareTechnique(pet,history,start,parts);
-    if (action.skillId==='10800213') {
+    const spirit=!tick && actor.heroId==='108002' && action.skillId==='10800213' && firstPart.spiritMoves;
+    if (spirit) parts=parts.filter(p=>!isSummonHit(p.component));
+    else if (action.skillId==='10800213') {
       // 编辑器与搜索都把可选支付列在技能末尾。星决本体先付费，勇气之灵降临随后产冰。
       const summon = parts.filter(p=>isSummonHit(p.component));
       if (summon.length) parts=[...parts.filter(p=>!isSummonHit(p.component)),...summon];
@@ -1459,7 +1482,7 @@ export class RotationRunner {
     const fieldPart=field && parts.find(p=>p.component.key===field.key);
     if (fieldPart) parts=parts.filter(p=>p!==fieldPart);
     const existing = state.cycles.get(actor.index);
-    const present = existing && end < existing.next + (5 - existing.round)*3000;
+    const present = existing?.kind==='木棺周期' && end < existing.next + (5 - existing.round)*3000;
     if (summon && present && action.skillId === '10101413') {
       parts = parts.filter(p => p.component.block !== '10101413:1');
     }
@@ -2335,6 +2358,11 @@ export class RotationRunner {
         if (sym?.wind && sym.windEnd <= end) { sym.wind = false; sym.whispers = sym.bloom = 0; }
       }
       resolvePart(item,partIndex);
+    }
+    if (spirit) {
+      const cycle=spiritCycle(heroParts[0],spirit,heroParts,end,this.input.data.skills);
+      if (cycle) state.cycles.set(actor.index,cycle);
+      else state.cycles.delete(actor.index);
     }
     if (pet) {
       runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEnd',skillId:pet.skill});

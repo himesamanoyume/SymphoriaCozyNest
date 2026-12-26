@@ -80,7 +80,9 @@ export function opensDerivedPayment(body:DamageComponent, cost:DamageComponent) 
 
 /** 支付动作按实际选中的属性写入轴；二选一不能固定借用列表第一项。 */
 export function paymentVariants(plan: RotationCastPlan): RotationSegment[] {
-  const parts = plan.parts.filter(part => !part.component.mark && !part.component.markParent);
+  // 旧轴仍可按原索引将召唤物行归回本次星决；新轴只保存本体和实际付款。
+  const parts = plan.parts.filter(part => !part.component.mark && !part.component.markParent &&
+    !(plan.segment.component.spiritMoves && part.component.summon));
   if (!parts.length) return [];
   const [first, ...rest] = parts;
   const cost = first.component.petSpend;

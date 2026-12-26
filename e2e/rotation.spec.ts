@@ -992,6 +992,36 @@ test('排轴的嘟噜灵子按星级给艾妮丝回能，卸下后原轴复算',
   await expect.poll(amount).toBeCloseTo(initial, 3);
 });
 
+test('璐璐卡一次星决自动降临与轮换攻击，换人和刷新后保持同一条轴',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('symphoria.heroGrades.v1',JSON.stringify({'108002':6}));
+    if (!localStorage.getItem('symphoria.rotationTeam.v2')) localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+      ['108002','107002',''].map(heroId=>({heroId,level:100,grade:6,pet:null,equipment:[]}))));
+  });
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await addSkillRow(page,0,'万灵的誓约');
+  await expect(page.locator('.rotation-skill-card').first().locator('tbody tr').filter({hasText:'勇气之灵'})).toHaveCount(0);
+  const rows=page.locator('.rotation-detail-row');
+  await expect(rows.filter({hasText:'降临'})).toHaveCount(1);
+  await expect(rows.filter({hasText:'降临'})).toContainText('9.92s');
+  await addSkillRow(page,1,'浮茵');
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+  await expect(rows.filter({hasText:'幽浪之声'})).toHaveCount(1);
+  await expect(rows.filter({hasText:'啃咬'}).first()).toBeVisible();
+  await rows.filter({hasText:'啃咬'}).first().click();
+  await expect(page.locator('.rotation-buff-line').filter({hasText:'万灵的誓约'})).toContainText('剩余 3.35s');
+  await rows.filter({hasText:'啃咬'}).first().locator('.axis-result-calc').click();
+  await expect(page.locator('.term-tip:not([hidden])')).toContainText('降低 20%');
+  await page.keyboard.press('Escape');
+  const replay=await readReplay(page);
+  expect(replay.rows.filter(r=>r.name.includes('冰锥')).length).toBeGreaterThan(5);
+  await page.reload();
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+  await expect(rows.filter({hasText:'降临'})).toHaveCount(1);
+  expect((await readReplay(page)).rows).toEqual(replay.rows);
+});
+
 test('米蒂的手填闪电球与蓄电三箭共用两秒放电，刷新回放不重算施放', async ({page})=>{
   await page.addInitScript(()=>{
     if (!localStorage.getItem('symphoria.rotationTeam.v2')) localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(

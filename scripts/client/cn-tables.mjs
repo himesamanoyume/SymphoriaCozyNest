@@ -62,6 +62,9 @@ export function checkSkillTables(cn,rows,table) {
     }
   }
   const counterCount=counters.size;
+  const spirit=new Map([[31096304,[0,0]],[31096301,[4000,0]],[31096302,[4000,0]],[31096303,[4000,6000]]]);
+  const parents=new Map(cn.table('skill').rows.map(r=>[r.id,r.parentSkill]));
+  for (const id of spirit.keys()) if (parents.get(id)!==10800213) throw Error(`勇气之灵父技能变化 ${id}`);
   if(counterCount!==48) throw Error(`反击槽位数量变化 ${counterCount}`);
   const fields=row=>Object.fromEntries(row.slice(1).map(cell=>[cell.split('=')[0],cell.slice(cell.indexOf('=')+1)]));
   compare('abbys_buff',rows('abbysBuff'),'id',(r,t)=>{
@@ -87,6 +90,14 @@ export function checkSkillTables(cn,rows,table) {
     elements:compare('skillsub_ele_value',rows('skill-element-values'),'id',(r,t)=>r[1]===String(t.skillId) && r[2]===String(t.elementId)
       && +r[3]===t.level && +r[4]===t.overrideDuration && r[5]==='OK' && r[6]===t.valueParam.replaceAll('#','=').replaceAll('|',';')),
     logic:compare('skillsub_logic',table('skillsubLogic'),'skillId',(r,t)=>{
+      const move=spirit.get(t.skillId);
+      if (move) {
+        const expected={coolDown:move[0],coolDownDefault:move[1],castPriority:1,castPriorityWeight:100,
+          rndCoolDownMax:0,rndCoolDownDefaultMax:0,spCost:0,selfCD:0,publicCD:0,GCD:0,aiToken:4,aiTokenResetCD:3000};
+        for(const [k,v] of Object.entries(expected)) if (t[k]!==v || r[k==='GCD'?'get_gCD':`get_${k}`]!==String(v))
+          throw Error(`勇气之灵动作变化 ${t.skillId}/${k}`);
+        spirit.delete(t.skillId);
+      }
       const slot=counters.get(r.get_skillId);
       if (slot) {
         if (!(slot==='207'? t.skillTag==='11' : ['18','19'].includes(t.skillTag)) || r.get_skillTag!==`[${t.skillTag}]` ||
@@ -100,6 +111,7 @@ export function checkSkillTables(cn,rows,table) {
     formulas:compare('element_formula',table('elementFormula'),'id',(r,t)=>r.get_functionOutput===t.functionOutput),
   };
   if (counters.size) throw Error(`缺少反击动作配置 ${[...counters.keys()]}`);
+  if (spirit.size) throw Error(`缺少勇气之灵动作配置 ${[...spirit.keys()]}`);
   return checks;
 }
 
