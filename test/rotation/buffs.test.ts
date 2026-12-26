@@ -50,6 +50,30 @@ function actorBuffs(index: number, members: TeamMemberState[] = team) {
 }
 
 describe('排轴增益编译', () => {
+  it('姬瑟贝露星决后十二秒内队友可破架势，全队从下一击起受益；换波和同名旁目标不能借用',()=>{
+    const members=['112001','107003'].map(heroId=>({heroId,level:100,grade:0,pet:null,equipment:[]}));
+    const actors=members.map((m,index)=>{const {stats,buffs}=actorBuffs(index,members);return {...m,index,name:m.heroId,panel:stats.totals,buffs,selfMods:{}};});
+    const ult:RotationSegment={id:'ult',actor:0,source:'hero',skillTitle:'女仆的逐客令',skillId:'11200113',kind:'星决技',componentKey:'ult',
+      component:{key:'ult',name:'星决',label:'星决',category:'星决技',type:'normal',element:'雷',basis:'ATK',ratio:100,hits:1,canCrit:false,sourceText:''},
+      consume:{},produce:{},panel:actors[0].panel,heroLevel:100,targets:1,delayMs:0,durationMs:1000,cooldownMs:0};
+    const breaker={...ult,actor:1,id:'hit',panel:actors[1].panel,kind:'普攻',skillId:'10700301',targets:2,delayMs:10750,
+      component:{...ult.component,category:'普攻',nativeElementId:99,hits:2}};
+    const foe={id:'e',name:'同名',category:'普通',elements:['无'],level:100,defense:1000,hp:1e7,maxHp:1e7,toughness:1,toughnessMax:1,canBreak:true,
+      broken:false,brokenUntil:0,enraged:false,resistance:0,elementResistance:0};
+    const wave={id:'w',name:'一',gapMs:0,enemies:[foe]};
+    const input={actors,data:{...read<import('../../src/rotation/types').RotationData>('rotation'),weakBreak:{99:10000}},effects:[],waves:[wave],segments:[ult,breaker]};
+    const active=(result:ReturnType<typeof simulateRotation>)=>result.rows.map(row=>row.buffs.find(b=>b.id.endsWith('11200113:break'))?.remainingMs);
+    const next={...ult,skillId:'11200101',kind:'普攻',delayMs:13749};
+    const result=simulateRotation({...input,segments:[ult,breaker,next,{...next,durationMs:1,delayMs:0}]});
+    expect(active(result)).toEqual([undefined,undefined,15000,1,undefined]);
+    expect(result.rows[2].calculations![0].panel['1']).toBeGreaterThan(result.rows[1].calculations![0].panel['1']);
+    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(simulateRotation(input).totalDamage);
+    expect(active(simulateRotation({...input,segments:[ult,{...breaker,delayMs:10751}]})).some(Boolean)).toBe(false);
+    const other={...wave,enemies:[{...foe,toughness:1e6,toughnessMax:1e6},foe]};
+    expect(active(simulateRotation({...input,waves:[other],segments:[ult,{...breaker,actor:0,delayMs:0}]})).some(Boolean)).toBe(false);
+    const first={...wave,enemies:[{...foe,hp:1,maxHp:1}]};
+    expect(active(simulateRotation({...input,waves:[first,wave],segments:[ult,{...breaker,actor:0,delayMs:0}]})).some(Boolean)).toBe(false);
+  });
   it('夏儿六定弦按受击实例检查架势，队友破坏、同次后续命中和恢复都立即生效',()=>{
     const heroId='109002',grade=6;
     const {buffs,stats}=actorBuffs(0,[{heroId,level:100,grade,pet:null,equipment:[]}]);

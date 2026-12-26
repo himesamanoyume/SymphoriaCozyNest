@@ -2047,7 +2047,7 @@ export class RotationRunner {
         const extraEfficiency = efficiencyFor(part.actor);
         let hitDamage = 0;
         let hitAny = false;
-        let brokeThisHit = false;
+        const brokenTargets:string[]=[];
         let hitBroken = false;
         let killedAny = false;
         const calculations: NonNullable<RotationRow['calculations']> = [];
@@ -2118,7 +2118,7 @@ export class RotationRunner {
               extra = roundHalfToEven(enemy.toughnessMax * enemy.joint.toughnessRate / 10000 * jointPet.percent / 10000);
               if (this.collectRows) calculations[calculations.length - 1].jointBreak = Math.min(extra, Math.max(0, enemy.toughness - reduce));
             }
-            if (reduce + extra > 0 && reduceToughness(enemy, reduce + extra, end, joint ? 0 : this.input.data.joint?.timerMs ?? 0)) brokeThisHit = true;
+            if (reduce + extra > 0 && reduceToughness(enemy, reduce + extra, end, joint ? 0 : this.input.data.joint?.timerMs ?? 0)) brokenTargets.push(enemy.instance);
           }
         }
         if (item.burn) continue;
@@ -2202,12 +2202,12 @@ export class RotationRunner {
             lastDirect:item===lastDirect && hitIndex+1===hitCount,firstGroupEnd:partIndex===0 && hitIndex+1===hitCount,
             stageEnd: part.component.petStage !== undefined && hitIndex+1 === hitCount && planned[partIndex+1]?.part.component.petStage !== part.component.petStage,
           }, targets);
-          if (brokeThisHit) {
+          if (brokenTargets.length) {
             dispatchBattleEvent(state, action.actor, {
               kind: 'break', action: partKind, skill: hitSkillId, cast: actCast, hit: thisHit,
-              element: hitElement, damageType: part.component.type,
+              element: hitElement, damageType: part.component.type,enemies:brokenTargets,
             });
-            dispatchBattleEvent(state, action.actor, { kind: 'broken', skill: hitSkillId, cast: actCast });
+            dispatchBattleEvent(state, action.actor, { kind: 'broken', skill: hitSkillId, cast: actCast,enemies:brokenTargets });
           }
           if (killedAny) dispatchBattleEvent(state, action.actor, { kind: 'kill', skill: hitSkillId, cast: actCast, hit: thisHit });
           if (electric && part.component.discharge===electric && hitIndex+1===hitCount) {

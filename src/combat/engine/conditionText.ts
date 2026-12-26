@@ -20,7 +20,7 @@ function describe(q: Query) {
 
 /** 仅在记录被拒绝的触发时解释。沿用事件内核的三值判断，不二次执行触发器。 */
 export function conditionText(condition: Condition, event: Event, test: (c: Condition, e: Event) => Verdict,
-  stacks: (id: string) => number, previous: (query: Query) => Event | undefined): string {
+  stacks: (id: string) => number, previous: (query: Query,enemies?:readonly string[]) => Event | undefined): string {
   if ('all' in condition || 'any' in condition) {
     const all = 'all' in condition;
     return (all ? condition.all : condition.any).filter(c => test(c, event) !== 'yes')
@@ -35,7 +35,7 @@ export function conditionText(condition: Condition, event: Event, test: (c: Cond
     return `${el === '*' ? '合计' : el}印记需${condition.atLeast}枚，${have === undefined ? '库存未知' : `当前${have}枚`}`;
   }
   if ('event' in condition) return `需要${describe(condition.event)}`;
-  const prior = previous(condition.previous), label = describe(condition.previous);
+  const prior = previous(condition.previous,condition.sameEnemy ? event.enemies : undefined), label = describe(condition.previous);
   if (!prior) return `没有前序${label}`;
   if (prior.time === undefined || event.time === undefined) return `${label}与本次事件缺少时刻，无法确认${condition.within}秒窗口`;
   return `距${label}已过${Number((event.time - prior.time).toFixed(3))}秒，超过${condition.within}秒`;

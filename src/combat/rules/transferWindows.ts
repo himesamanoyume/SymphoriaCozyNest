@@ -34,7 +34,9 @@ export function addBreakReward(program: EffectProgram, source: AxisSource, previ
   const status = source.member === undefined ? `hero:${source.id}:break` : `transfer:${source.member}:${source.id}:break`;
   program.bonuses.push({ status, source, attributes: { 1001: value * 100 } });
   const grant = { id: status, max: 1, mode: 'refresh' as const, seconds: 15 };
-  program.triggers.push({ id: status, on: { kind: 'break', actor: 'main' }, when: { previous, within: 12 },
+  // 星决命中者固定，破坏者可为队友。毕业搭配的单目标轴没有实例表；排轴只接受被该星决命中的敌人。
+  program.triggers.push({ id: status, on: { kind: 'break', actor: source.member===undefined ? undefined : 'main' },
+    when: { previous, within: 12, sameEnemy:source.member===undefined },
     actions: [{ grant, amount: 1 }] });
   // 本人星决末击破坏，按同次命中后立即生效。另一位队友的动作间隔未知，不能代触发。
   if (source.member !== undefined) program.triggers.push({ id: `${status}:self`,

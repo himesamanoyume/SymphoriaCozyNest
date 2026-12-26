@@ -24,7 +24,7 @@ export type Condition =
   | { all: Condition[] } | { any: Condition[] } | { not: Condition }
   | { status: string; atLeast: number }
   | { marks: string | '*'; atLeast: number }
-  | { previous: Query; within?: number }
+  | { previous: Query; within?: number; sameEnemy?: boolean }
   | { event: Query };
 export interface Trigger {
   id: string;
@@ -108,8 +108,11 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
   }
   const keyFor = (id: string, enemy?: string) => enemy === undefined ? id : `${id}@${enemy}`;
   const stacks = (id: string, enemy?: string) => states.get(keyFor(id, enemy))?.reduce((n, s) => n + s.amount, 0) ?? 0;
-  function previous(query: Query) {
-    for (let i = history.length - 1; i >= 0; i--) if (matches(history[i], query)) return history[i];
+  function previous(query: Query, enemies?:readonly string[]) {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const prior=history[i];
+      if (matches(prior, query) && (!enemies || prior.enemies?.some(id=>enemies.includes(id)))) return prior;
+    }
   }
   function test(condition: Condition, event: Event): Verdict {
     if ('all' in condition || 'any' in condition) {
@@ -135,7 +138,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
       return count >= condition.atLeast ? 'yes' : 'no';
     }
     if ('event' in condition) return matches(event, condition.event) ? 'yes' : 'no';
-    const prior = previous(condition.previous);
+    const prior = previous(condition.previous,condition.sameEnemy ? event.enemies : undefined);
     if (!prior) return 'no';
     if (condition.within === undefined) return 'yes';
     if (event.time === undefined || prior.time === undefined) return 'unknown';
