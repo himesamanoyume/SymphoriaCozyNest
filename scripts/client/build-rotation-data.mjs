@@ -8,11 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { pagesFor } from './pick-version.mjs';
 import { buildSoulessence } from './build-soulessence.mjs';
 import { buildEquipment } from './build-equipment.mjs';
-import { buildGrowth } from './build-growth.mjs';
+import { buildGrowth, combatLimits } from './build-growth.mjs';
 import { buildPets } from './build-pets.mjs';
 import { compilePetPrograms } from './pet-programs.mjs';
 import { passiveRecovery } from './pet-restoration.mjs';
-import { buildEnemies } from './build-enemies.mjs';
+import { buildEnemies, defenseReference } from './build-enemies.mjs';
 import { buildHeroes, cnTables } from './cn-tables.mjs';
 import { checkClientEffects, compileEffectValues } from './effect-values.mjs';
 
@@ -379,7 +379,7 @@ const heroProfiles = Object.fromEntries(heroes.map(h => {
   if (!h.get_name || !/^[1-5]$/.test(h.get_position)) throw Error(`角色职业或名称缺失 ${h.get_id}`);
   return [h.get_id, { name: h.get_name, profession: h.get_position }];
 }));
-const shared = { version, cnVersion: cn.version, hashes, restraint, pressure, heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, gear, growth, petTechniques,
+const shared = { version, cnVersion: cn.version, hashes, restraint, pressure, defenseReference:defenseReference(cn,templates), ...combatLimits(table,cn), heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, gear, growth, petTechniques,
   passiveRecovery: passiveRecovery(resources['pet-builds']), petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
   levels: jointPets[p.get_id].levels,
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',

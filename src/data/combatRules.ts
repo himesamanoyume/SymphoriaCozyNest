@@ -3,6 +3,16 @@ import type { AffixEntry, Equipment, HeroData, MainStat } from '../logic/loadout
 
 // 来自同一批客户端表。两页和求解 Worker 共用，不需为毕业搭配下载整份排轴数据。
 export const combatVersion = rules.version;
+export const overloadCritical = rules.overloadCritical;
+const limits:Readonly<Record<string,readonly (number|null)[]>> = rules.limits;
+export function boundedAttribute(id:string, value:number) {
+  const range = limits[id];
+  return range ? Math.min(range[1] ?? Infinity, Math.max(range[0] ?? -Infinity,value)) : value;
+}
+/** 防御基准取同级三种敌人共用的成长模板。攻方等级参与防御乘区是估算。 */
+export function defenseReference(level:number) {
+  return rules.defenseReference[Math.max(1,Math.min(rules.defenseReference.length,Math.round(level)))-1];
+}
 export function levelPressure(difference: number, stagger = false) {
   if (!(difference > 0)) return 1;
   const index = Math.min(rules.pressure.length, Math.round(difference)) - 1;

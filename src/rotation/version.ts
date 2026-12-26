@@ -1,3 +1,3 @@
 // 由 build-rotation-data.mjs 与 rotation.json 同步生成。
-export const rotationHash = 'a205850117280eb8f31d109c93b645b1718e4d70f2e4cf4b69005387ee210cf2';
-export const sharedHash = 'c0d7c8a418b11dac1d643063366c1e60678bd7cc7554a84ab1a23f2c303b8752';
+export const rotationHash = 'd777918a59f5f79034335abcb9701e8c8c003c07d00a06cac305f26958e0a4af';
+export const sharedHash = 'd656e93df7d34b495ac27eefe951993f401ea7dbfa349a1a6ca4eaac83258f0d';

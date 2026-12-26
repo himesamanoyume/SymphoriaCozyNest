@@ -8,7 +8,7 @@
 // GPU 只算「取整前的单段伤害」，取整/暴击/期望仍在 JS 侧按同样顺序收尾，
 // 并对每批抽样与 CPU 对拍，超差就整批回退 CPU 并记下原因。
 
-import { levelPressure } from '../data/combatRules';
+import { boundedAttribute, defenseReference, levelPressure, overloadCritical } from '../data/combatRules';
 import {
   ATTR_IDS,
   CATEGORY_ATTR,
@@ -17,6 +17,7 @@ import {
   basisValue,
   critInfo,
   damageScalars,
+  strengthEstimate,
   reducedDefense,
   primaryElement,
   roundHalfUp,
@@ -78,7 +79,7 @@ export function expectedFromDmg(component: DamageComponent, panel: Record<string
   if (component.type !== 'true' && component.canCrit) {
     if (component.type === 'overload') {
       critChance = Math.min(1, Math.max(0, (panel[ATTR_IDS.overloadCritRate] || 0) / 1e4));
-      critMul = 2;
+      critMul = overloadCritical;
     } else {
       critChance = Math.min(1, Math.max(0, (panel[ATTR_IDS.critRate] || 0) / 1e4));
       critMul = Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4);
@@ -136,23 +137,23 @@ export function packPanel(req: DamageRequest): PackedPanel {
   const elementName = primaryElement(component.element);
   const elemAttrId = ELEMENT_ATTR[elementName] || ELEMENT_ATTR['无'];
   const catId = CATEGORY_ATTR[component.category];
-  const catAttr = catId ? panel[catId] || 0 : 0;
+  const catAttr = catId ? boundedAttribute(catId,panel[catId] || 0) : 0;
   return {
     base,
     ratio: component.ratio,
     penPct: panel[ATTR_IDS.penPct] || 0,
     penFlat: panel[ATTR_IDS.penFlat] || 0,
-    elemAttr: panel[elemAttrId] || 0,
-    genericAttr: (panel[ATTR_IDS.damageBonus] || 0) + catAttr,
-    overload: panel[ATTR_IDS.overload] || 0,
-    S: 500 + 5 * heroLevel,
+    elemAttr: boundedAttribute(elemAttrId,panel[elemAttrId] || 0),
+    genericAttr: boundedAttribute('21',panel[ATTR_IDS.damageBonus] || 0) + catAttr,
+    overload: boundedAttribute('229',panel[ATTR_IDS.overload] || 0),
+    S: defenseReference(heroLevel),
     targetDefense: reducedDefense(target, mods),
-    elementOffset: (mods.allElement || 0) / 100 - target.elementResistance / 1e4,
+    elementOffset: (mods.allElement || 0) / 100 - boundedAttribute('61',target.elementResistance) / 1e4,
     genericOffset:
       (mods.damage || 0) / 100 +
       (component.type === "overload" ? (mods.overloadDamage || 0) / 100 : 0) +
       (component.type === "overload" ? (mods.overloadElement?.[elementName] || 0) / 100 : 0) -
-      target.resistance / 1e4,
+      boundedAttribute('22',target.resistance) / 1e4,
     levelSupp: target.suppression ? levelPressure(target.level - heroLevel) : 1,
     // 目标易伤折进 advMul：两者都是「目标侧乘区」，且 true 伤害两条路径都不乘，
     // 这样 CPU 批量与 GPU 着色器不用改布局就能保持一致。
@@ -241,15 +242,15 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
       bases[1] = Math.max(0, panel[ATTR_IDS.def] || 0);
       bases[2] = Math.max(0, panel[ATTR_IDS.hp] || 0);
       const elems = new Array<number>(ELEMENT_IDS.length);
-      for (let k = 0; k < ELEMENT_IDS.length; k++) elems[k] = panel[ELEMENT_IDS[k]] || 0;
+      for (let k = 0; k < ELEMENT_IDS.length; k++) elems[k] = boundedAttribute(ELEMENT_IDS[k],panel[ELEMENT_IDS[k]] || 0);
       const cats = new Array<number>(CATEGORY_IDS.length);
-      for (let k = 0; k < CATEGORY_IDS.length; k++) cats[k] = panel[CATEGORY_IDS[k]] || 0;
+      for (let k = 0; k < CATEGORY_IDS.length; k++) cats[k] = boundedAttribute(CATEGORY_IDS[k],panel[CATEGORY_IDS[k]] || 0);
       pi = {
         bases, elems, cats,
         penPct: panel[ATTR_IDS.penPct] || 0,
         penFlat: panel[ATTR_IDS.penFlat] || 0,
-        damageBonus: panel[ATTR_IDS.damageBonus] || 0,
-        overload: panel[ATTR_IDS.overload] || 0,
+        damageBonus: boundedAttribute('21',panel[ATTR_IDS.damageBonus] || 0),
+        overload: boundedAttribute('229',panel[ATTR_IDS.overload] || 0),
         critDmg: panel[ATTR_IDS.critDmg] || 0,
         critRate: panel[ATTR_IDS.critRate] || 0,
         overloadCritRate: panel[ATTR_IDS.overloadCritRate] || 0,
@@ -261,7 +262,7 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
     if (mode === 1 && mods.overloadElement) overloadElement = mods.overloadElement[ci.elementName] || 0;
     if (mode !== 2 && mods.vulnerabilityElement) vulnElement = mods.vulnerabilityElement[ci.elementName] || 0;
     let critMul = 1;
-    if (mode !== 2 && ci.canCrit) critMul = mode === 1 ? 2 : Math.max(1, pi.critDmg / 1e4);
+    if (mode !== 2 && ci.canCrit) critMul = mode === 1 ? overloadCritical : Math.max(1, pi.critDmg / 1e4);
     let levelSupp = 1;
     if (target.suppression) {
       const delta = target.level - heroLevel;
@@ -275,13 +276,13 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
     out[at + 4] = pi.elems[ci.element];
     out[at + 5] = pi.damageBonus + (ci.category >= 0 ? pi.cats[ci.category] : 0);
     out[at + 6] = pi.overload;
-    out[at + 7] = 500 + 5 * heroLevel;
+    out[at + 7] = defenseReference(heroLevel);
     out[at + 8] = reducedDefense(target, mods);
-    out[at + 9] = (mods.allElement || 0) / 100 - target.elementResistance / 1e4;
+    out[at + 9] = (mods.allElement || 0) / 100 - boundedAttribute('61',target.elementResistance) / 1e4;
     out[at + 10] =
       (mods.damage || 0) / 100 +
       (mode === 1 ? (mods.overloadDamage || 0) / 100 + overloadElement / 100 : 0) -
-      target.resistance / 1e4;
+      boundedAttribute('22',target.resistance) / 1e4;
     out[at + 11] = levelSupp;
     out[at + 12] = advantageMultiplier(target.advantage, target.advantageBonus)
       * Math.max(0, 1 + ((mods.vulnerability || 0) + vulnElement) / 100);
@@ -335,7 +336,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   var v = a.x * a.y / 100.0;
   if (d.y > 1.5) {
     // true 伤害：不吃防御/属性/通用增伤，只吃常规强度
-    v = max(0.0, v * (1.0 + b.z / 4000.0));
+    v = max(0.0, v * (1.0 + b.z / ${strengthEstimate.normal}.0));
   } else {
     let penPct = clamp(a.z / 10000.0, 0.0, 1.0);
     let effDef = max(0.0, c.x - a.w) * (1.0 - penPct);
@@ -346,9 +347,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     v = v * elementMul;
     v = v * genericMul;
     if (d.y > 0.5) {
-      v = v * max(1.0, 1.0 + b.z / 100.0);
+      v = v * max(1.0, 1.0 + b.z / ${strengthEstimate.overload}.0);
     } else {
-      v = v * (1.0 + b.z / 4000.0);
+      v = v * (1.0 + b.z / ${strengthEstimate.normal}.0);
     }
     v = v * c.w;
     v = v * d.x;
@@ -558,7 +559,7 @@ void main() {
   vec4 d = texelFetch(planeD, p, 0);   // advMul, mode, critMul
   float v = a.x * a.y / 100.0;
   if (d.y > 1.5) {
-    v = max(0.0, v * (1.0 + b.z / 4000.0));
+    v = max(0.0, v * (1.0 + b.z / ${strengthEstimate.normal}.0));
   } else {
     float penPct = clamp(a.z / 10000.0, 0.0, 1.0);
     float effDef = max(0.0, c.x - a.w) * (1.0 - penPct);
@@ -569,9 +570,9 @@ void main() {
     v = v * elementMul;
     v = v * genericMul;
     if (d.y > 0.5) {
-      v = v * max(1.0, 1.0 + b.z / 100.0);
+      v = v * max(1.0, 1.0 + b.z / ${strengthEstimate.overload}.0);
     } else {
-      v = v * (1.0 + b.z / 4000.0);
+      v = v * (1.0 + b.z / ${strengthEstimate.normal}.0);
     }
     v = v * c.w;
     v = v * d.x;
@@ -983,7 +984,7 @@ export class DamageBatcher {
           };
           crits.set(panel, pi);
         }
-        if (ci.mode === 1) { critChance = pi.overloadChance; critMul = 2; }
+        if (ci.mode === 1) { critChance = pi.overloadChance; critMul = overloadCritical; }
         else { critChance = pi.chance; critMul = pi.mul; }
       }
       const normal = roundHalfUp(dmg) * ci.hits;

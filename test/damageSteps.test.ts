@@ -25,6 +25,14 @@ const totals = {
 };
 
 describe("伤害计算过程", () => {
+  it('减伤和属性抗性各自限制在正式范围，计算过程显示实际入账值',()=>{
+    const result=computeDamage(component,{...totals,229:-500},60,{...DEFAULT_TARGET,defense:800,resistance:12500,elementResistance:-12000});
+    expect(result.breakdown.defense).toBe(0.5);
+    expect(result.breakdown.generic).toBeCloseTo(0.15,9);
+    expect(result.breakdown.element).toBeCloseTo(2.15,9);
+    expect(result.steps[3].expr).toContain('95%');
+    expect(result.breakdown.strength).toBe(1);
+  });
   it("每一步相乘得到单段伤害，最终与结算一致", () => {
     const result = computeDamage(component, totals, 100, { ...DEFAULT_TARGET, defense: 0 } as TargetProfile, {});
     expect(result.steps.map((step) => step.label)).toEqual(["基础值", "防御", "属性增伤", "通用增伤", "强度"]);
@@ -50,6 +58,7 @@ describe("伤害计算过程", () => {
     const trueDmg = computeDamage({ ...component, type: "true" }, totals, 100, { ...DEFAULT_TARGET, defense: 500 } as TargetProfile, {});
     expect(trueDmg.steps.map((step) => step.label)).toEqual(["基础值", "强度"]);
     expect(trueDmg.normal).toBeGreaterThan(0);
+    expect(trueDmg.breakdown).toMatchObject({defense:1,element:1,generic:1,strength:2});
   });
 
   it("等级压制与属性克制只在实际生效时出现在过程里", () => {

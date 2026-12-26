@@ -1,8 +1,10 @@
-// 伤害计算：公式移植自 promilia.wiki 伤害计算器
-// 伤害 = 基础 × 防御 × 属性增伤 × 通用增伤 × 强度 × 暴击 × 等级压制 × 属性克制 × 破架势 × 趁胜追击
+// 正式表给出了属性范围、成长、克制和压制。伤害乘区组合及强度增幅系数仍按项目算例估计。
 
 import type { DamageBasis, DamageComponent, HealComponent } from "./skills";
-import { restraint, levelPressure } from '../data/combatRules';
+import { boundedAttribute, defenseReference, overloadCritical, restraint, levelPressure } from '../data/combatRules';
+
+// 既有 60 级算例：1000 强度对应常规 1.25 倍、超限 11 倍，客户端只明确两者增幅方向。
+export const strengthEstimate = { normal: 1000 / (1.25 - 1), overload: 1000 / (11 - 1) };
 
 /** 元素 → 对应「属性伤害增幅」属性 id */
 export const ELEMENT_ATTR: Record<string, string> = {
@@ -80,7 +82,7 @@ export interface TargetProfile {
 
 export const DEFAULT_TARGET: TargetProfile = {
   level: 1,
-  defense: 505,
+  defense: defenseReference(1),
   elementResistance: 0,
   resistance: 0,
   suppression: true,
@@ -234,7 +236,7 @@ export function reducedDefense(target: TargetProfile, mods: TeamMods) {
 /** 暴击率和暴伤都是基点。一次换算避免连续除两次 100 在半整数处造成跨后端分歧。 */
 export function critInfo(component: DamageComponent, panel: Record<string, number>) {
   if (component.type === 'true' || !component.canCrit) return { chance: 0, mul: 1 };
-  if (component.type === 'overload') return { chance: clamp01((panel[ATTR_IDS.overloadCritRate] || 0) / 1e4), mul: 2 };
+  if (component.type === 'overload') return { chance: clamp01((panel[ATTR_IDS.overloadCritRate] || 0) / 1e4), mul: overloadCritical };
   return { chance: clamp01((panel[ATTR_IDS.critRate] || 0) / 1e4), mul: Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4) };
 }
 /** 单段取整：四舍六入五取偶（与 GPU 的 roundEven 对齐） */
@@ -274,38 +276,37 @@ export function damageScalars(
       0,
       reducedDefense(target, mods) - (totals[ATTR_IDS.penFlat] || 0)
     ) * (1 - penPct);
-  // Wiki 公式：G = 500 + 5 × 攻击方等级（不是目标等级）。
-  const S = 500 + 5 * heroLevel;
+  const S = defenseReference(heroLevel);
   const defenseMul = S / (S + effectiveDef);
 
   // 属性增伤
   const element = primaryElement(component.element);
   const elemAttrId = ELEMENT_ATTR[element] || ELEMENT_ATTR["无"];
-  const elemAttr = totals[elemAttrId] || 0;
+  const elemAttr = boundedAttribute(elemAttrId,totals[elemAttrId] || 0);
   const elementMul = Math.max(
     0,
     1 +
       elemAttr / 1e4 +
       (mods.allElement || 0) / 100 -
-      target.elementResistance / 1e4
+      boundedAttribute('61',target.elementResistance) / 1e4
   );
 
   // 通用增伤（含类别增伤）
   const catId = CATEGORY_ATTR[component.category];
-  const catAttr = catId ? totals[catId] || 0 : 0;
+  const catAttr = catId ? boundedAttribute(catId,totals[catId] || 0) : 0;
   const genericAttr =
-    (totals[ATTR_IDS.damageBonus] || 0) +
+    boundedAttribute(ATTR_IDS.damageBonus,totals[ATTR_IDS.damageBonus] || 0) +
     catAttr +
     (mods.damage || 0) * 100 +
     (component.type === "overload" ? (mods.overloadDamage || 0) * 100 : 0) +
     (component.type === "overload" ? (mods.overloadElement?.[element] || 0) * 100 : 0);
-  const genericMul = Math.max(0, 1 + genericAttr / 1e4 - target.resistance / 1e4);
+  const genericMul = Math.max(0, 1 + genericAttr / 1e4 - boundedAttribute('22',target.resistance) / 1e4);
 
   // 超限强度
   // computeStats 已把百分比与固定点数折算进总超限强度。
-  const overloadValue = totals[ATTR_IDS.overload] || 0;
-  const normalStrength = 1 + overloadValue / 4000;
-  const overloadStrength = Math.max(1, 1 + overloadValue / 100);
+  const overloadValue = boundedAttribute(ATTR_IDS.overload,totals[ATTR_IDS.overload] || 0);
+  const normalStrength = 1 + overloadValue / strengthEstimate.normal;
+  const overloadStrength = 1 + overloadValue / strengthEstimate.overload;
   // 目标易伤：敌方「受到的伤害提高 X%」，独立乘区（真实伤害不吃，与批量/着色器一致）。
   // 分元素的易伤（「受到的暗属性伤害提高」）只对该元素的段生效，与全属性易伤相加。
   const vulnerabilityBase = (mods.vulnerability || 0) + (mods.vulnerabilityElement?.[element] || 0);
@@ -403,14 +404,14 @@ export function computeDamage(
 
   const breakdown: DamageBreakdown = {
     base: perHitBase,
-    defense: defenseMul,
-    element: elementMul,
-    generic: genericMul,
-    strength: strengthMode === "overload" ? overloadStrength : strengthMode === "normal" ? normalStrength : 1,
+    defense: strengthMode==='true' ? 1 : defenseMul,
+    element: strengthMode==='true' ? 1 : elementMul,
+    generic: strengthMode==='true' ? 1 : genericMul,
+    strength: strengthMode === "overload" ? overloadStrength : normalStrength,
     crit: critMultiplier,
-    levelSuppression,
-    advantage: advantageMul,
-    other: vulnerabilityMul,
+    levelSuppression: strengthMode==='true' ? 1 : levelSuppression,
+    advantage: strengthMode==='true' ? 1 : advantageMul,
+    other: strengthMode==='true' ? 1 : vulnerabilityMul,
   };
 
   // 计算过程：把每一步代入的数字写出来，前端直接按算式展示。
@@ -431,32 +432,30 @@ export function computeDamage(
       label: "防御",
       expr: (mods.flatDefenseReduction ? `目标固定减防 ${mods.flatDefenseReduction} 点；` : '')
         + (mods.defenseReduction ? `敌方防御 ${Math.max(0, target.defense - (mods.flatDefenseReduction ?? 0))} 先降低 ${mods.defenseReduction}%（同类取最高）再计算穿透；` : '')
-        + `500 + 5 × ${heroLevel} = ${S}；有效防御 ${Math.round(effectiveDef)} → ${S} / (${S} + ${Math.round(effectiveDef)})`,
+        + `按攻击方 ${heroLevel} 级的防御基准 ${S} 估算；有效防御 ${Math.round(effectiveDef)} → ${S} / (${S} + ${Math.round(effectiveDef)})`,
       value: defenseMul,
     });
     steps.push({
       label: "属性增伤",
-      expr: `1 + ${elementName}属性增幅 ${pct(elemAttr / 1e4)} + 全属性伤害 ${pct((mods.allElement || 0) / 100)} − 元素抗性 ${pct(target.elementResistance / 1e4)}`,
+      expr: `1 + ${elementName}属性增幅 ${pct(elemAttr / 1e4)} + 全属性伤害 ${pct((mods.allElement || 0) / 100)} − 元素抗性 ${pct(boundedAttribute('61',target.elementResistance) / 1e4)}`,
       value: elementMul,
     });
     const catLabel = component.category ? `${component.category}增伤 ` : "";
     steps.push({
       label: "通用增伤",
-      expr: `1 + 伤害增幅 ${pct((totals[ATTR_IDS.damageBonus] || 0) / 1e4)} + ${catLabel}${pct(catAttr / 1e4)} + 全队增伤 ${pct((mods.damage || 0) / 100)}${component.type === "overload" ? ` + 全队超限 ${pct((mods.overloadDamage || 0) / 100)} + ${elementName}超限 ${pct((mods.overloadElement?.[elementName] || 0) / 100)}` : ""} − 抗性 ${pct(target.resistance / 1e4)}`,
+      expr: `1 + 伤害增幅 ${pct(boundedAttribute('21',totals[ATTR_IDS.damageBonus] || 0) / 1e4)} + ${catLabel}${pct(catAttr / 1e4)} + 全队增伤 ${pct((mods.damage || 0) / 100)}${component.type === "overload" ? ` + 全队超限 ${pct((mods.overloadDamage || 0) / 100)} + ${elementName}超限 ${pct((mods.overloadElement?.[elementName] || 0) / 100)}` : ""} − 抗性 ${pct(boundedAttribute('22',target.resistance) / 1e4)}`,
       value: genericMul,
     });
   }
   steps.push({
     label: "强度",
-    expr: strengthMode === "overload"
-      ? `1 + 超限强度 ${Math.round(overloadValue)} / 100`
-      : `1 + 超限强度 ${Math.round(overloadValue)} / 4000`,
+    expr: `估算：1 + 超限强度 ${Math.round(overloadValue)} / ${strengthEstimate[strengthMode==='overload'?'overload':'normal']}`,
     value: strengthMode === "overload" ? overloadStrength : normalStrength,
   });
   if (breakMul !== 1) {
     steps.push({
       label: "架势破坏",
-      expr: `敌方架势已破坏 → ×${Math.round(breakMul * 10000) / 10000}${component.type === "overload" ? "（超限段只吃 221）" : ""}`,
+      expr: `敌方架势已破坏 → ×${Math.round(breakMul * 10000) / 10000}${component.type === "overload" ? "（仅计全伤害增幅）" : ""}`,
       value: breakMul,
     });
   }
@@ -501,6 +500,6 @@ export function computeHeal(
   extraHealingBp = 0,
 ): number {
   const base = basisValue(basisPanel, component.basis);
-  const bonus = 1 + (totals[ATTR_IDS.healBonus] || 0) / 1e4;
-  return Math.round((base * component.ratio * bonus * (1 + receivedBp / 1e4) * (1 + extraHealingBp / 1e4)) / 100);
+  const bonus = 1 + boundedAttribute('23',totals[ATTR_IDS.healBonus] || 0) / 1e4;
+  return Math.round((base * component.ratio * bonus * (1 + boundedAttribute('24',receivedBp) / 1e4) * (1 + extraHealingBp / 1e4)) / 100);
 }

@@ -26,7 +26,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
             category: i % 5 ? '重击' : '星决技', hits: i % 7 + 1, canCrit: i % 11 !== 0, ratio: [31.5, 40, 168, 10.5, 99.99][i % 5] },
           panel: { 1: 1000 + i / 3, 3: 700 + i, 5: 2345.75, 7: 5500 + i, 8: 16500 + i, 21: 1100, 29: 1120, 53: 1250,
             55: 1080, 107: 90, 127: 1500, 133: 250, 229: 550 + i / 8, 231: 2700 + i },
-          target: { ...DEFAULT_TARGET, level: 95, defense: i % 401, advantage: i % 4 - 1, resistance: 130, elementResistance: 511 },
+          target: { ...DEFAULT_TARGET, level: 95, defense: i % 401, advantage: i % 4 - 1, resistance: i%7 ? 130 : 12500, elementResistance: i%9 ? 511 : -12500 },
           heroLevel: 70 + i % 31,
           mods: { flatDefenseReduction: i % 5 === 0 ? 180 : 0, defenseReduction: i % 3 === 0 ? 20 : 0, vulnerability: 25, vulnerabilityElement: { 木: 10, 风: 6 }, overloadDamage: 18, overloadElement: { 木: 4 }, allElement: 25 },
         }));

@@ -46,7 +46,7 @@ export default function DamageSteps({ result, explanation, overloadCritRate = 0 
 
   return (
     <span className="dmg-steps">
-      {strengthMode === "true" && <b className="dmg-steps-note">真实伤害：不吃防御、属性增伤与通用增伤，只乘强度。</b>}
+      {strengthMode === "true" && <b className="dmg-steps-note">真实伤害：按常规强度与生效中的破架势增幅估算，忽略防御、属性增伤与通用增伤。</b>}
       {!isOverload && component.type !== "true" && overloadCritRate > 0 && (
         <b className="dmg-steps-hint">
           常规伤害：不吃超限会心（{pct(overloadCritRate)}），超限会心只作用于印记超限段。
@@ -88,7 +88,7 @@ export default function DamageSteps({ result, explanation, overloadCritRate = 0 
         <li>
           <span>暴击期望</span>
           <code>
-            {fmt(perHit)} × (1 − {pct(critRate)}) + {fmt(perHit)} × {fmt(critMultiplier, 2)} × {pct(critRate)}
+            {fmt(perHit)} × (1 − {pct(critRate)}) + {fmt(critical / hits)} × {pct(critRate)}
           </code>
           <b>{fmt(expected / hits)}</b>
         </li>

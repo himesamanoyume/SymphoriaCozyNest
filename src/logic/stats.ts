@@ -1,5 +1,5 @@
 // 属性引擎：装备/词条/套装 → 最终面板
-// 逻辑严格移植自 promilia.wiki 伤害计算器（page chunk 的 d() / r() / w()）
+import { boundedAttribute } from '../data/combatRules';
 
 import type {
   AffixEntry,
@@ -426,8 +426,8 @@ export function computeStats(
   const whiteTotals: Record<string, number> = {};
   const sib = siblingMap(data.attributes);
   for (const a of damageOnly ? scoringAttributes(data.attributes) : data.attributes) {
-    totals[a.id] = resolveAttr(raw, a, sib);
-    if (!damageOnly) whiteTotals[a.id] = resolveAttr(whiteRaw, a, sib);
+    totals[a.id] = boundedAttribute(a.id,resolveAttr(raw, a, sib));
+    if (!damageOnly) whiteTotals[a.id] = boundedAttribute(a.id,resolveAttr(whiteRaw, a, sib));
   }
 
   if (preparedGear?.shared) {
@@ -493,6 +493,8 @@ export function scoringPanels() {
       }
       panel[id] = scaledAttribute(base.raw[id] ?? 0, pct, fixed);
     }
+    for (const field of fields) if (field<1000) panel[field]=boundedAttribute(String(field),panel[field]);
+    for (const id of scaled) panel[id]=boundedAttribute(String(id),panel[id]);
     return panel;
   };
 }
@@ -518,8 +520,9 @@ export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[], 
     const pctId = String(1000 + Number(id)), fixedId = String(2000 + Number(id));
     const pct = adjustments?.get(pctId) ?? panel[pctId] ?? base.totals[pctId] ?? 0;
     const fixed = adjustments?.get(fixedId) ?? panel[fixedId] ?? base.totals[fixedId] ?? 0;
-    panel[id] = scaledAttribute(base.raw[id] ?? 0, pct, fixed);
+    panel[id] = boundedAttribute(id,scaledAttribute(base.raw[id] ?? 0, pct, fixed));
   }
+  for (const bundle of bonuses) for (const id of Object.keys(bundle.attributes)) if (Number(id)<1000) panel[id]=boundedAttribute(id,panel[id]);
   return panel;
 }
 

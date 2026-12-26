@@ -9,6 +9,28 @@ export function attributeList(text) {
   return attrs;
 }
 
+export function combatLimits(table, cn) {
+  const reference = new Map(cn.table('battle_info').rows.map(row=>[String(row.attrVal),row]));
+  const annotations = cn.table('common_annotation');
+  const limits = {};
+  let overloadCritical;
+  for (const row of table('battleInfo')) {
+    const id = row.get_attrVal, ref = reference.get(id);
+    if (!ref || ['attrID','useMininumValue','minimumValue','useMaximumValue','maximumValue','infoDesc','isObsolete'].some(k=>String(ref[k])!==row[`get_${k}`])
+      || `[${ref.attrGroup}]`!==row.get_attrGroup) throw Error(`战斗属性分组或上下限不一致 ${id}`);
+    reference.delete(id);
+    if (ref.isObsolete) continue;
+    if (ref.useMininumValue || ref.useMaximumValue) limits[id] = [ref.useMininumValue?ref.minimumValue:null,ref.useMaximumValue?ref.maximumValue:null];
+    if (id==='231') {
+      const annotation=annotations.rows.find(a=>a.id===ref.infoDesc);
+      const desc=annotations.texts['zh-CN'][annotation?.Desc];
+      overloadCritical=Number(/超限伤害变为([\d.]+)倍/.exec(desc)?.[1]);
+    }
+  }
+  if (reference.size || !(overloadCritical>1)) throw Error('战斗属性或超限会心说明缺失');
+  return {limits,overloadCritical};
+}
+
 export function buildGrowth(table, templates, heroes, pets) {
   const attributes = table('battleInfo').filter(r => r.get_isObsolete === 'false').map(r => {
     const group = /^\[(\d+)\|(\d+)\]$/.exec(r.get_attrGroup);

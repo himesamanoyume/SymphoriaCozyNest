@@ -1,6 +1,17 @@
 import { existsSync } from 'node:fs';
 import { splitList } from './cn-tables.mjs';
 
+// 三种敌人均按同一防御成长基准缩放。它给出各级参考值，未给出伤害端取哪一方的等级。
+export function defenseReference(cn,templates) {
+  const rows=cn.table('template_difficulty').rows.filter(r=>r.difficulty===1001 && r.level!==999);
+  return Array.from({length:110},(_,i)=>{
+    const tier=rows.filter(r=>r.level===i+1);
+    const values=tier.map(r=>Number(templates.get(String(r.baseAttribute))?.[3]));
+    if (new Set(tier.map(r=>r.type)).size!==3 || values.length!==3 || !(values[0]>0) || !values.every(v=>v===values[0])) throw Error(`基础防御曲线分化 Lv${i+1}`);
+    return values[0];
+  });
+}
+
 export function buildEnemies(cn, table, templates, phases) {
   const ref = cn.table('enemy'), catalog = new Map(ref.rows.map(r => [String(r.id),r]));
   const units = new Map(cn.table('unit_property').rows.map(r => [String(r.id),String(r.baseAttributeId)]));

@@ -10,7 +10,7 @@
     "sha256": "23e93ef8f889bf35bdd7d7d631e5f50375e4beadb6f4d52196ddec3c42afdecd",
     "rows": 10260
   },
-  "batch": "74acf0b31746b10336eeafdc52af6ea4e7bb6e26f468885707438778238368dd",
+  "batch": "52293046773efd2292db3cfbc60dc034260eca4986739268e346e573ca68db22",
   "hashes": {
     "hero-skills": "91b4b4f22bd7d37ec80b9539349c55ae88fbe017a80993eb4ff652c065b35219",
     "hero-formulas": "aaa655295a23a6ec8603baa1c027e1676a6c38912ae91b2d29df90580f5efb11",
@@ -26,7 +26,7 @@
     "enemy-break": "7b8baf39226125567896913399b166cf2770aa48f682222c0ffd43e68f84dda7",
     "effects": "e68548ebd4cdab1cdddd549c1f63a6e97460888b89020a6fe990a14493fec7a5",
     "bond": "cc8ce3b9cc4d79e794ac290215bc65e02d60c520a3e36444431845a06e0a8c11",
-    "shared": "c0d7c8a418b11dac1d643063366c1e60678bd7cc7554a84ab1a23f2c303b8752"
+    "shared": "d656e93df7d34b495ac27eefe951993f401ea7dbfa349a1a6ca4eaac83258f0d"
   },
   "review": [
     "101003229: 无可用技能等级引用",

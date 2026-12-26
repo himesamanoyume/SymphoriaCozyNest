@@ -29,6 +29,9 @@ export function inspectBatch(batch) {
     && /^[0-9a-f]{64}$/.test(source.sha256), 'hero-formulas: 客户端版本、导出批次或哈希缺失');
   check(builds.version === source.exportVersion, 'pet-builds: 导出批次漂移');
   check(shared?.version === source.exportVersion && shared?.cnVersion === '35614636', '双端资源版本漂移');
+  check(shared.overloadCritical===2 && ['22',...Array.from({length:10},(_,i)=>String(61+i))].every(id=>
+    shared.limits?.[id]?.[0]===-10000 && shared.limits[id][1]===9500), '伤害减免、属性抗性或超限暴击规则变化');
+  check(shared.defenseReference?.length===110 && shared.defenseReference.every((v,i)=>v>0 && (!i||v>shared.defenseReference[i-1])), '基础防御曲线缺档或异常');
   check(rotation.source.sharedHash === hash(shared) && rotation.source.exportVersion === source.exportVersion, '排轴与共用规则指纹不符');
   check(hash(rotation.petTechniques) === hash(shared.petTechniques), '排轴与毕业搭配特技不一致');
   for (const [name, expected] of Object.entries(shared.hashes)) check(expected === hash(batch[name]),`${name}: 共用资源指纹不符`);
