@@ -24,7 +24,11 @@ local data,order,slots,levels,unique = {},{},0,0,{}
 local uid = {__tostring=function() return 'Azur.Core.MMap.UObjectId' end}
 local g = {find_classes=function() return {} end, get=function(x,k) return x[k] end}
 function g.invoke(x,k,_,i)
-  if k=='GetById' then return data[i] end
+  if k=='GetById' then
+    local skill=data[i]
+    data[i]=nil
+    return skill
+  end
   if k=='GetSkillControlConfig' then return nil end
   if k=='GetElement' then return nil end
   if k=='get_Item' then return x[i] end
@@ -54,6 +58,10 @@ read('skill-element-values',function(row)
   precision.seed(p,{kind='element-values',stem='skill-element-values'},row[1],nil,{get_elementId=element},g)
 end)
 local worker=precision.start(p,{game=g,count=count},order)
+-- The fixture prebuilds 115k objects unlike the client. Collect fixture setup
+-- garbage before measuring any of the worker's time slices.
+collectgarbage('collect')
+collectgarbage('generational')
 local rows,ticks,peak=0,0,0
 while coroutine.status(worker)~='dead' do
   local now=os.clock()

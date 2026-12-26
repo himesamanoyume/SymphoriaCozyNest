@@ -5,6 +5,23 @@ local M = { header = 'kind\tsource\tid\tpath\tstatus\ttype\tvia\tdata' }
 local NS, UID, OBJ = 'Azur.Core.MMap.', 'Azur.Core.MMap.UObjectId', 'Azur.Core.MMap.ConfigObject'
 local INT = { 'System.Int32' }
 local MAX_IDS, MAX_ITEMS, MAX_DEPTH = 65536, 1024, 12
+-- Only serialize stored components. E.g. normalized returns a NEW vector on
+-- every call, so neither reference equality nor offset cycle detection helps.
+local BIG = 'Lens.Gameplay.Modules.BigWorld.'
+local components = {
+  [BIG .. 'MyFloat'] = {'_serializedValue'}, [BIG .. 'MyVector3'] = {'x','y','z'},
+  [BIG .. 'MyVector2'] = {'x','y'}, ['UnityEngine.Vector2'] = {'x','y'},
+  ['UnityEngine.Vector3'] = {'x','y','z'}, ['UnityEngine.Vector4'] = {'x','y','z','w'},
+  ['UnityEngine.Quaternion'] = {'x','y','z','w'}, ['UnityEngine.Color'] = {'r','g','b','a'},
+}
+local function component(g, value, name)
+  local number = g.get(value,name)
+  if type(number) ~= 'number' and tostring(number) == BIG .. 'MyFloat' then
+    return '_serializedValue:' .. tostring(assert(g.get(number,'_serializedValue')))
+  end
+  assert(type(number) == 'number','non-numeric component: ' .. name)
+  return tostring(number)
+end
 local roots = {
   enemyPack = { get_bornElement = 'element' },
   enemyPropertyskill = { get_elementId = 'element' },
@@ -43,7 +60,8 @@ end
 -- Only primitive source keys survive the original table pass. Re-read optional
 -- collections in the sliced task so a long list cannot stall a flat table row.
 function M.new()
-  return { seeds = {}, counts = {}, types = {}, lookups = {}, pending = {}, queued = {} }
+  return { seeds = {}, counts = {}, types = {}, lookups = {}, pending = {}, queued = {},
+    phase='schema', done=0, total=0, errors=0, limits=0, rows=0, bytes=0 }
 end
 function M.seed(p, spec, label, key, row, g)
   if spec.kind == 'element-values' then
@@ -66,6 +84,13 @@ local function run(p, api, order)
     if #text > 65536 then
       status = 'LIMIT'
       text = table.concat({kind,cell(source),cell(id),cell(path),status,cell(class),cell(via),'bytes=' .. #text}, '\t')
+    end
+    p.rows, p.bytes = p.rows+1, p.bytes+#text+1
+    if status == 'ERROR' then p.errors = p.errors+1 end
+    if status == 'LIMIT' then p.limits = p.limits+1 end
+    if p.bytes > 2048 * 1024 * 1024 or (p.errors >= 1000 and p.errors*10 > p.rows) then
+      p.abort = 'precision safety stop: rows=' .. p.rows .. ' errors=' .. p.errors .. ' bytes=' .. p.bytes
+      coroutine.yield()
     end
     local key = kind .. ' ' .. source .. ' ' .. status
     p.counts[key] = (p.counts[key] or 0) + 1
@@ -154,10 +179,12 @@ local function run(p, api, order)
   end
 
   local walk, active, remaining
+  local expanded, cached = {}, 0
   local function reset() active, remaining = {}, 24000 end
   local function visit(path, value, depth, target)
     local ok, err = pcall(walk,path,value,depth,target)
     if not ok then emit('field',path,'ERROR',tostring(value),'read',err) end
+    return ok and err == true
   end
   local function reference(path, ref, depth)
     spend(9)
@@ -170,9 +197,22 @@ local function run(p, api, order)
       'assetKey=' .. tostring(key),'assetPath=' .. tostring(pathText)},';')
     if not localId or (not key and not pathText) then emit('field',path,'ERROR',UID,'identity',raw) end
     if attempt(getter,g,ref,'get_isValid') == false then emit('ref',path,'INVALID',UID,'validity',raw); return end
+    -- Keep every source edge. Reuse only complete, shallower or equally deep
+    -- expansions, identified by the full asset token and signed local id.
+    local identity = localId and type(token)=='string' and (token:match('^%x+$') or token:match('^%x+%.%x+$')) and key and raw
+    local first = identity and expanded[identity]
+    if first and first.depth <= depth then emit('ref',path,'OK',UID,'row:' .. first.row,raw); return end
     local wrapper,status,via = resolve(ref)
     emit('ref',path,status,UID,via,raw)
-    if wrapper then visit(path .. '.resolved',wrapper,depth) end
+    if wrapper then
+      local row,errors,limits = p.rows,p.errors,p.limits
+      local good = visit(path .. '.resolved',wrapper,depth)
+      if good and identity and p.errors==errors and p.limits==limits then
+        if cached >= 32768 then expanded,cached = {},0 end
+        expanded[identity]={row=row,depth=depth}
+        cached = cached+1
+      end
+    end
   end
   local function collection(path,value,depth,target,n)
     local class = tostring(value)
@@ -228,30 +268,42 @@ local function run(p, api, order)
       return
     end
     local fields, children, seen = {}, {}, {}
-    local function member(name,fn)
+    local function member(name,isField)
       spend(2)
-      local ok,v = pcall(fn,g,value,name)
+      local ok,v
+      if isField then ok,v = pcall(g.get,value,name) else ok,v = pcall(getter,g,value,name) end
       local sub = path .. '.' .. name
       local target = targets[name:gsub('^get_','')]
-      if not ok then emit('field',sub,'ERROR',class,'getter',v)
+      if not ok then emit('field',sub,'ERROR',class,isField and 'field' or 'getter',v)
       elseif type(v) == 'number' or type(v) == 'boolean' then
         fields[#fields+1] = name .. '=' .. tostring(v)
         if target then link(sub,target,v) end
+      elseif type(v) == 'string' then
+        fields[#fields+1] = name .. '=' .. v:gsub('%%','%%25'):gsub(';','%%3B'):gsub('=','%%3D')
+      elseif components[tostring(v)] then
+        for _,axis in ipairs(components[tostring(v)]) do
+          spend(2)
+          local got,x = pcall(component,g,v,axis)
+          if got then fields[#fields+1] = name .. '.' .. axis .. '=' .. x
+          else emit('field',sub .. '.' .. axis,'ERROR',tostring(v),'component',x) end
+        end
       else children[#children+1] = {sub,v,target} end
     end
     for _,m in ipairs(api.methods(g,value) or {}) do
       if not m.static and #m.params == 0 and m.name:match('^get_') and not seen[m.name]
-        and not m.name:match('VS$') and m.name ~= 'get_fingerprint' then
+        and not m.name:match('VS$') and m.name ~= 'get_fingerprint' and m.name ~= 'get_normalized'
+        and m.name ~= 'get_magnitude' and m.name ~= 'get_sqrMagnitude' then
         seen[m.name] = true
-        member(m.name,getter)
+        member(m.name,false)
       end
     end
     for _,f in ipairs(api.fields(g,value) or {}) do
-      if not f.static and not seen['get_' .. f.name] and f.name ~= '_pointerOffset' then member(f.name,g.get) end
+      if not f.static and not seen['get_' .. f.name] and f.name ~= '_pointerOffset' then member(f.name,true) end
     end
     emit('object',path,#fields+#children > 0 and 'OK' or 'UNSUPPORTED',class,'members',table.concat(fields,';'))
     for _,child in ipairs(children) do visit(child[1],child[2],depth+1,child[3]) end
     active[key] = nil
+    return #fields+#children > 0
   end
   walk = function(path,value,depth,target)
     spend(3)
@@ -272,13 +324,18 @@ local function run(p, api, order)
         view, status = nil, 'CONFLICT'
       end
       emit('view',path,status,name or class,'ConfigObject')
-      if view then visit(path .. '.view',view,depth) end
+      if view then return visit(path .. '.view',view,depth) end
     elseif class == NS .. 'VString' then
       visit(path,getter(g,value,'get_value'),depth+1)
-    elseif class:match('%[%]$') or api.hasMethod(g,value,'get_Count',0) or api.hasMethod(g,value,'get_Length',0) then
+    elseif components[class] then
+      local parts = {}
+      for _,axis in ipairs(components[class]) do parts[#parts+1] = axis .. '=' .. component(g,value,axis) end
+      emit('object',path,'OK',class,'components',table.concat(parts,';'))
+    elseif class:match('%[%]$') or api.hasMethod(g,value,'ContainsKey',1) or (api.hasMethod(g,value,'get_Item',1)
+      and (api.hasMethod(g,value,'get_Length',0) or api.hasMethod(g,value,'get_Count',0))) then
       collection(path,value,depth,target,api.count(g,value))
-    elseif class:match('^Azur%.Core%.MMap%.Config') or class:match('^Lens%.Gameplay%.Modules%.BigWorld%.My') then
-      object(path,value,depth,class)
+    elseif class:match('^Azur%.Core%.MMap%.Config') then
+      return object(path,value,depth,class)
     else emit('field',path,'UNSUPPORTED',class,'type') end
   end
 
@@ -325,7 +382,8 @@ local function run(p, api, order)
       end
     end
   end
-  for _,skillId in ipairs(order) do
+  p.phase,p.done,p.total = 'skills',0,#order
+  for index,skillId in ipairs(order) do
     spend(12)
     source,id = 'skill',skillId
     local ok,err = pcall(skill)
@@ -333,8 +391,10 @@ local function run(p, api, order)
     local found,message = pcall(resourceMaps)
     if not found then emit('field','resources','ERROR','','GetSkillControlConfig',message) end
     emit('endSkill','players',ok and 'OK' or 'ERROR')
+    p.done = index
   end
   local tables = {}
+  p.phase,p.done,p.total = 'sources',0,#p.seeds
   for i,seed in ipairs(p.seeds) do
     spend(4)
     source,id = seed.source,seed.id
@@ -351,12 +411,14 @@ local function run(p, api, order)
       end
     end
     p.seeds[i] = nil
+    p.done = i
   end
   -- Numeric references are deduplicated globally, including back edges. Every
   -- source link is retained even when several levels point to the same object.
   local requests = {element={'GetElement',INT},bullet={'GetBulletConfig',{'System.UInt32'}},
     bulletSource={'GetBulletConfigBySourceId',{'System.Int64'}}}
-  for _,entry in ipairs(p.pending) do
+  p.phase,p.done,p.total = 'effects',0,#p.pending
+  for i,entry in ipairs(p.pending) do
     reset()
     spend(4)
     source,id = entry[1],entry[2]
@@ -364,6 +426,7 @@ local function run(p, api, order)
     local ok,value = pcall(g.invoke,manager,request[1],request[2],id)
     emit('request','root',not ok and 'ERROR' or not value and 'MISSING' or 'OK',ok and tostring(value) or '',request[1],not ok and value or '')
     if ok and value then visit('root',value,0) end
+    p.done,p.total = i,#p.pending
   end
 end
 

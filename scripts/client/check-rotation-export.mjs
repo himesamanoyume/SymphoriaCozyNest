@@ -20,7 +20,7 @@ function* rows(stem) {
     const lines = read(file).replace(/\n$/, '').split('\n');
     if (stem === 'precision-data') {
       assert.equal(lines[0], 'kind\tsource\tid\tpath\tstatus\ttype\tvia\tdata', `精度表头异常 ${file}`);
-      assert(lines.length > 1 && lines.length <= 257, `精度分页大小异常 ${file}`);
+      assert(lines.length > 1 && lines.length <= (version === '4.2.0' ? 257 : 2049), `精度分页大小异常 ${file}`);
     }
     for (const line of lines.slice(1)) {
       count++;
@@ -62,7 +62,7 @@ if (/^SCOPE all$/m.test(status)) {
   assert(read(`rotation-catalog-${version}.tsv`).startsWith('class\tstatus\tstem\n'));
   assert([...rows('enemy')].length, '缺少敌人表');
 }
-if (version === '4.2.0' || /^PRECISION /m.test(status)) {
+if (/^4\.2\./.test(version) || /^PRECISION /m.test(status)) {
   const { checkPrecision } = await import('./check-precision-export.mjs');
   console.log(checkPrecision({ rows, status, levels, timing }));
 }

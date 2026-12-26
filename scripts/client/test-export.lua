@@ -47,6 +47,7 @@ local function run(mode)
     get_level=i,get_overrideDuration=0,get_valueParam=dict(1,i)}) end
   local tracks = {ref(-1214574044936151804),ref(0),ref(2),ref(3)}
   for i=5,157 do tracks[i]=ref(i) end
+  tracks[6]=ref(5)
   local player = obj(ns..'ConfigSkillPlayerData',{get_skillId=12,get_frameCountDict=list({obj('Frame',{get_frameCount=210,get_key=0})}),
     get_skillTrackDataPaths=list({'normal.asset'},'System.String[]'),get_skillTrackDatas=list(tracks)})
   local data = obj(ns..'ConfigSkillControlData',{get_skillId=550929,get_isValidConfig=true,get_framePerSecond=60,
@@ -59,7 +60,11 @@ local function run(mode)
       meta('GetObject',true,{ns..'UObjectId'},ns..'ConfigObject')},
     [ns..'ConfigBehaviorlineTrackControlData']={'get_behaviorlineControl','get_trackGroupIndex'},
     [ns..'ConfigBehaviorlineControlData']={'get_eventFrame','get_behaviorList','get_startFrame','get_endFrame'},
-    [ns..'ConfigSkillBehaviorData']={'get_elementList','get_frameCount','get_bulletId','get_startFrame','get_bad'},
+    [ns..'ConfigSkillBehaviorData']={'get_elementList','get_frameCount','get_bulletId','get_startFrame','get_bad',
+      'get_offset','get_gravityCurve','get_animCurve','get_vectorArray'},
+    ['Lens.Gameplay.Modules.BigWorld.MyVector3']={'get_normalized','get_magnitude','get_sqrMagnitude'},
+    [ns..'ConfigAnimationCurve']={'get_Length','get_keys'},
+    [ns..'ConfigMyCurve']={'get_Length','get_keys'},
     [ns..'ConfigTDamageElementParams']={'get_elementConfigId','get_elementName','get_damageType','get_formulaParams','get_isValidConfig'},
     [ns..'ConfigTBuffElementParams']={'get_duration','get_triggerElementId','get_maxStack','get_cycle','get_empty','get_large'},
     [ns..'ConfigFormulaParams']={'get_function_1','get_function_2'},
@@ -94,7 +99,10 @@ local function run(mode)
     return {}
   end
   function g.typeof(v) return class(tostring(v)) end
-  function g.fields() return {} end
+  function g.fields(c)
+    if tostring(c)==ns..'ConfigKeyframe' then return {{name='time'},{name='value'}} end
+    return {}
+  end
   function g.methods(c)
     local name=tostring(c)
     if name:match('^Azur%.Gameplay%.Table') then return {meta('GetData',true,{'System.Int32'}),meta('HasKey',true,{'System.Int32'})} end
@@ -107,12 +115,16 @@ local function run(mode)
     end
     return result
   end
-  function g.get(v,k) if k=='s_Instance' then return v[k] end; assert(v[k]~=nil,k); return v[k] end
+  function g.get(v,k)
+    assert(v~=g,'game API passed instead of managed object')
+    if k=='s_Instance' then return v[k] end; assert(v[k]~=nil,k); return v[k]
+  end
   function g.new(c) return obj(tostring(c),{fresh=true}) end
   function g.invoke(v,k,sig,arg1)
     if k=='MoveNext' then v.at=v.at+1; return v.at<=#v.items end
     if k=='get_Current' then return v.items[v.at] end
     if k=='get_Item' or k=='GetValue' then
+      if v.fail then error('simulated field error') end
       assert(sig[1]=='System.Int32' and (k=='GetValue')==(tostring(v)=='System.String[]'))
       return v.items[arg1+1]
     end
@@ -133,6 +145,7 @@ local function run(mode)
       assert(sig[1]==ns..'UObjectId')
       if arg1.localId==-1214574044936151804 then return wrapper('ConfigBehaviorlineTrackControlData',100) end
       if arg1.localId==999 then return wrapper('ConfigSkillBehaviorData',101) end
+      if arg1.localId==5 then return wrapper('ConfigBehaviorlineTrackControlData',105) end
       if arg1.localId==2 then error('unavailable') end
       if arg1.localId==3 then local w=wrapper('ConfigSkillBehaviorData',102); w.get_runtimeType.get_FullName=ns..'ConfigUnknown'; return w end
       return nil
@@ -149,23 +162,36 @@ local function run(mode)
       if arg1==100 then
         v.get_trackGroupIndex=0
         v.get_behaviorlineControl=list({obj(ns..'ConfigBehaviorlineControlData',{get_eventFrame=list({0,7}),get_startFrame=0,get_endFrame=60,get_behaviorList=list({ref(999)})})})
-      elseif arg1==101 then v.get_elementList=list({8,7}); v.get_startFrame=7; v.get_frameCount=4; v.get_bulletId=55
+      elseif arg1==105 then v.get_trackGroupIndex=2; v.get_behaviorlineControl=list({})
+      elseif arg1==101 then
+        v.get_elementList=list({8,7}); v.get_startFrame=7; v.get_frameCount=4; v.get_bulletId=55
+        local function fixed(x) return obj('Lens.Gameplay.Modules.BigWorld.MyFloat',{_serializedValue=x}) end
+        v.get_offset=obj('Lens.Gameplay.Modules.BigWorld.MyVector3',{x=fixed(-100),y=fixed(0),z=fixed(23)})
+        v.get_vectorArray=list({v.get_offset,obj('UnityEngine.Vector3',{x=0,y=1,z=2})})
+        local frames=list({obj(ns..'ConfigKeyframe',{time=0.25,value=4})})
+        v.get_gravityCurve=obj(ns..'ConfigMyCurve',{get_Length=fixed(12),get_keys=frames})
+        v.get_animCurve=obj(ns..'ConfigAnimationCurve',{get_Length=1.5,get_keys=frames})
       elseif arg1==7 then
         v.get_elementConfigId=7; v.get_elementName='test'; v.get_damageType=2
         v.get_formulaParams=obj(ns..'ConfigFormulaParams',{get_function_1=1,get_function_2=2053})
       else
         v.get_duration=0; v.get_maxStack=3; v.get_triggerElementId=9; v.get_cycle=v; v.get_empty=list({})
         v.get_large=list({}); v.get_large.get_Length=1025
+        if mode=='guard' then v.get_large.fail=true end
       end
       return
     end
+    if k=='get_normalized' or k=='get_magnitude' or k=='get_sqrMagnitude' then counts.derived=true; error('derived vector') end
     if k=='get_bad' then error('isolated getter') end
     local value=v[k]
     if type(value)=='function' then return value(arg1) end
     assert(value~=nil,k); return value
   end
   local ctx={game=g,setting=function() return all and 'all' or 'skills' end,
-    report=function(s,msg) state=s; if s=='failed' and mode~='disk' then error(msg) end end,
+    report=function(s,msg)
+      if msg:find('precision skills',1,true) then counts.progress=msg end
+      state=s; if s=='failed' and mode~='disk' and mode~='guard' then error(msg) end
+    end,
     write_state=function(name,text)
       assert(#text<=4*1024*1024)
       if mode=='disk' and name:match('precision%-data') then return false end
@@ -183,16 +209,18 @@ local function run(mode)
     if mode=='stop' and resolving>2 then stopped=true; break end
   end
   if not stopped then mod.on_tick(ctx) end
-  assert(mod.on_stop())
-  local report=assert(files['export-4.2.0.txt'])
-  if mode=='stop' then assert(stopped and report:find('STATUS RUNNING')); return end
+  assert(mod.on_stop(ctx))
+  local report=assert(files['export-4.2.1.txt'])
+  if mode=='stop' then assert(stopped and report:find('STATUS STOPPED')); return end
   if mode=='disk' then assert(state=='failed' and report:find('STATUS PARTIAL')); return end
+  if mode=='guard' then assert(state=='failed' and report:find('precision safety stop',1,true)); return end
   assert(state=='active' and report:find('STATUS COMPLETE'),report)
+  assert(counts.progress:find('/3 |',1,true) and counts.progress:find('errors=',1,true))
   assert(report:find('TIMING ok=1 missing=1 empty=1 errors=0 limited=0 incompleteMetadata=2'),report)
-  assert(files['v4.2.0-skill-timing-0001.tsv']:find('0:0:normal.asset',1,true))
-  assert(files['v4.2.0-element-config-0001.tsv']:find('damageView=UNSUPPORTED',1,true))
+  assert(files['v4.2.1-skill-timing-0001.tsv']:find('0:0:normal.asset',1,true))
+  assert(files['v4.2.1-element-config-0001.tsv']:find('damageView=UNSUPPORTED',1,true))
   local pages={}
-  for i=1,100 do local page=files[('v4.2.0-precision-data-%04d.tsv'):format(i)]; if not page then break end; pages[i]=page end
+  for i=1,100 do local page=files[('v4.2.1-precision-data-%04d.tsv'):format(i)]; if not page then break end; pages[i]=page end
   assert(#pages>=2)
   local text=table.concat(pages)
   local function has(s) assert(text:find(s,1,true),s) end
@@ -203,15 +231,19 @@ local function run(mode)
   if mode=='unsupported' then has('UNRESOLVED'); assert(resolving==0)
   else
     has('get_eventFrame\tOK'); has('0=0;1=7'); has('get_startFrame=7'); has('get_bad\tERROR'); has('CONFLICT'); has('request\tbullet\t55')
+    has('get_offset.x=_serializedValue:-100'); has('get_offset.y=_serializedValue:0'); has('get_Length._serializedValue=12')
+    has('get_Length=1.5'); has('time=0.25;value=4'); has('components\tx=0;y=1;z=2'); has('\trow:')
+    assert(not counts.derived and not text:find('get_normalized',1,true))
+    assert(report:find('PRECISION field skill ERROR 1\n',1,true),report)
   end
   if all then
     has('request\telement\t400065102'); has('request\telement\t600046\troot\tMISSING'); has('second.asset'); has('550929')
-    local tree=files['v4.2.0-battleBehaviortree-0001.tsv']
+    local tree=files['v4.2.1-battleBehaviortree-0001.tsv']
     for _,s in ipairs({'get_behaviorTree=[boss.asset|a\\tb\\nc]','{stage=[second.asset]}','{enabled=false}','{limit=value}'}) do assert(tree:find(s,1,true),tree) end
-    assert(files['v4.2.0-worldMonsterActionMap-0001.tsv'] and files['v4.2.0-skillTuningPerformance-0001.tsv'] and files['v4.2.0-worldBuff-0001.tsv'])
+    assert(files['v4.2.1-worldMonsterActionMap-0001.tsv'] and files['v4.2.1-skillTuningPerformance-0001.tsv'] and files['v4.2.1-worldBuff-0001.tsv'])
     if arg[1] then for name,content in pairs(files) do local file=assert(io.open(arg[1]..'/'..name,'wb')); file:write(content); file:close() end end
   end
   print(mode,ticks,#pages,'pages')
 end
-for _,mode in ipairs({'stop','disk','unsupported','skills','all'}) do run(mode) end
+for _,mode in ipairs({'stop','disk','guard','unsupported','skills','all'}) do run(mode) end
 print('export tests passed')

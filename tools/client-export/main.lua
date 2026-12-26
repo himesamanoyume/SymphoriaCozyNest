@@ -7,7 +7,7 @@ local precision = require('precision')
 -- 4.0.0：元素配置里 4 个嵌套键（baseEffectParams / formulaParams / baseIntParams /
 -- collectionDamageConfigs1）展开成「字段=值」，其余键仍按 3.0.0 的方式取标量；
 -- 表发现增加 Enemy / Monster / Hit 关键词，把敌人（弱点、架势）和命中相关的表一起推出来。
-local VERSION = "4.2.0"
+local VERSION = "4.2.1"
 local NS = "Azur.Gameplay.Table"
 local EMPTY = {}
 local TABLES = {
@@ -688,6 +688,7 @@ local function collect(g, job)
   if job.spec.kind == 'precision' then
     local ok, text = coroutine.resume(job.worker)
     if not ok then error(text) end
+    if job.precision.abort then error(job.precision.abort) end
     if coroutine.status(job.worker) == 'dead' then job.exhausted = true; return end
     if not text then return true end -- slice exhausted, resume on the next tick
     job.seen = job.seen + 1
@@ -731,6 +732,9 @@ local function status(ctx, s, kind)
   out[#out + 1] = string.format("TIMING ok=%d missing=%d empty=%d errors=%d limited=%d incompleteMetadata=%d",
     t.OK, t.MISSING, t.EMPTY, t.ERROR, t.LIMIT, t.incomplete)
   local totals = {}
+  local p = s.precision
+  out[#out+1] = string.format('PROGRESS %s done=%d total=%d rows=%d errors=%d limits=%d',
+    p.phase,p.done,p.total,p.rows,p.errors,p.limits)
   for key, n in pairs(s.precision.counts) do totals[#totals+1] = 'PRECISION ' .. key .. ' ' .. n end
   table.sort(totals)
   for _, text in ipairs(totals) do out[#out+1] = text end
@@ -766,8 +770,14 @@ local function progress(ctx, s, job, suffix)
   -- host.report 鍙啓鍐呭瓨锛坰tatus.json 鏈€澶氭瘡 500 ms 钀戒竴娆＄洏锛夛紝鎵€浠ユ瘡涓?tick 閮借兘鍒枫€?
   local total = #s.jobs
   local index = math.min(s.index, total)
+  if job.worker then
+    local p = s.precision
+    ctx.report('running',string.format('%d/%d precision %s %d/%d | %d rows | errors=%d limits=%d',
+      index,total,p.phase,p.done,p.total,job.seen,p.errors,p.limits))
+    return
+  end
   ctx.report("running", string.format("%d/%d %s %d/%s%s", index, total,
-    job.spec.stem, job.seen, job.worker and '?' or tostring(job.expected or 0), suffix or ""))
+    job.spec.stem, job.seen, tostring(job.expected or 0), suffix or ""))
 end
 
 -- 鍚嶅瓧鍙戠幇锛氬厛鍒楀嚭鍏ㄩ儴琛ㄧ被鍚嶏紙涓€娆¤皟鐢級锛屽啀鎶婂懡涓殑绫婚€愪釜纭鏄笉鏄〃绠＄悊鍣ㄣ€?
@@ -948,8 +958,12 @@ local function step(ctx, s)
     progress(ctx, s, job, job.stopped and " open failed" or "")
     return
   end
-  if #job.lines >= PAGE_ROWS or job.bytes >= MAX_PAGE_BYTES or job.exhausted or job.stopped then
+  local pageRows = job.worker and 2048 or PAGE_ROWS
+  if #job.lines >= pageRows or job.bytes >= MAX_PAGE_BYTES or job.exhausted or job.stopped then
     local flushed = page(ctx, job)
+    if job.worker and flushed and job.pages % 8 == 0 and not job.exhausted and not job.stopped then
+      if not status(ctx,s,'RUNNING') then problem(job,'status','checkpoint failed'); job.stopped=true end
+    end
     if not flushed or job.exhausted or job.stopped then
       if not job.exhausted or job.seen ~= job.expected or job.written + (job.filtered or 0) ~= job.expected or job.errors > 0 then
         if job.spec.discovered and flushed then
@@ -976,7 +990,7 @@ local function step(ctx, s)
   for _ = 1, rowsBudget do
     local ok, err = pcall(collect, ctx.game, job)
     if not ok then problem(job, "enumeration", err); job.stopped = true end
-    if err or job.stopped or job.exhausted or #job.lines >= PAGE_ROWS or job.bytes >= MAX_PAGE_BYTES then break end
+    if err or job.stopped or job.exhausted or #job.lines >= pageRows or job.bytes >= MAX_PAGE_BYTES then break end
   end
   progress(ctx, s, job, job.errors > 0 and (" errors=" .. job.errors) or "")
 end
@@ -1060,7 +1074,8 @@ function mod.on_tick(ctx)
   if state.done then release(); state = { done = true } end
 end
 
-function mod.on_stop()
+function mod.on_stop(ctx)
+  if ctx and state and not state.done then status(ctx,state,'STOPPED') end
   release()
   return true
 end

@@ -23,6 +23,7 @@ export function checkPrecision({ rows, status, levels, timing }) {
   }
   let current, player, players, count = 0, tracks = 0, resolver = false;
   let slots = new Set(), refs = new Set();
+  const resolved = new Map();
   function finishPlayer() {
     if (player) assert.equal(player.next, player.size, `技能 ${current} 播放器 ${player.index} 漏导轨道`);
     player = undefined;
@@ -31,6 +32,7 @@ export function checkPrecision({ rows, status, levels, timing }) {
     count++;
     const [kind, source, id, path, state, type, via, data] = row;
     assert(row.length === 8 && kinds.has(kind) && source && id && path && states.has(state), `无效精度行 ${count}`);
+    assert(!path.includes('.get_normalized') && !data.includes('SYMPHORIA.Managed expected, got table'), `值类型异常展开 ${count}`);
     const key = `PRECISION ${kind} ${source} ${state}`;
     totals.set(key, (totals.get(key) ?? 0) + 1);
     if (state !== 'OK') diagnostics[state] = (diagnostics[state] ?? 0) + 1;
@@ -66,6 +68,9 @@ export function checkPrecision({ rows, status, levels, timing }) {
     if (kind === 'ref') {
       references[state] = (references[state] ?? 0) + 1;
       assert(via && data.includes(';localId=') && data.includes(';assetPath='), `引用缺少身份字段 ${id}/${path}`);
+      if (via.startsWith('row:')) {
+        assert(state === 'OK' && resolved.get(Number(via.slice(4))) === data, `重复引用目标错误 ${count}`);
+      } else if (state === 'OK') resolved.set(count, data);
       if (source === 'skill' && /^player\[\d+\]\.track\[\d+\]$/.test(path)) assert(refs.delete(path), `重复或孤立轨道引用 ${id}/${path}`);
     }
     if (kind === 'link') {
