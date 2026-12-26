@@ -1,0 +1,45 @@
+import { existsSync } from 'node:fs';
+import { splitList } from './cn-tables.mjs';
+
+export function buildEnemies(cn, table, templates, phases) {
+  const ref = cn.table('enemy'), catalog = new Map(ref.rows.map(r => [String(r.id),r]));
+  const units = new Map(cn.table('unit_property').rows.map(r => [String(r.id),String(r.baseAttributeId)]));
+  const packs = new Map(cn.table('enemy_pack').rows.map(r => [String(r.id),r]));
+  const world = cn.table('world_difficulty_obj_level').rows;
+  const byEnemy = new Map();
+  for (const row of table('enemyPack')) {
+    const pack = packs.get(row.get_id);
+    if (!pack || pack.enemyId !== +row.get_enemyId || pack.templateID !== +row.get_templateID || pack.levelPolicy !== +row.get_levelPolicy
+        || pack.levelParameter !== +row.get_levelParameter) throw Error(`敌人包关联变化 ${row.get_id}`);
+    const entries = byEnemy.get(row.get_enemyId) ?? [];
+    entries.push(pack);
+    byEnemy.set(row.get_enemyId, entries);
+  }
+  // 计算器没有指定副本。同一敌人可有多套副本模板，统一使用基础难度 1001 的对应敌人类型。
+  const curves = cn.table('template_difficulty').rows.filter(r => r.difficulty === 1001 && r.level !== 999);
+  const enemies = [];
+  for (const row of table('enemy')) {
+    const id = row.get_id, source = catalog.get(id), name = row.get_name;
+    if (!source || ref.texts['zh-CN'][source.name] !== name || source.propertyId !== +row.get_propertyId || source.enemyType !== +row.get_enemyType
+      || `[${source.element}]` !== row.get_element) throw Error(`敌人关联变化 ${id}`);
+    const property = units.get(row.get_propertyId) ?? row.get_propertyId;
+    const base = templates.get(property);
+    if (!base && ['320001','320002','320003'].includes(id)) continue;
+    if (!base || !phases[id]) throw Error(`缺少敌人模板 ${id}/${property}`);
+    if (+base[219] > 0) phases[id].breakDurationMs = +base[219];
+    if (phases[id].joint) phases[id].joint.toughnessRate = +base[224];
+    const levels = curves.filter(r => r.type === source.enemyType).sort((a,b) => a.level-b.level).map(r => {
+      const growth = templates.get(String(r.baseAttribute));
+      return [r.level, Math.round(base[3]*growth[3]/10000), Math.round(base[5]*growth[5]/10000)];
+    });
+    if (levels.length !== 110 || levels.some(([lv,def,hp],i) => lv !== i+1 || !(hp>0 && def>=0))) throw Error(`敌人曲线无效 ${id}`);
+    const groups = new Set((byEnemy.get(id) ?? []).filter(p => p.levelPolicy === 1).map(p => p.levelParameter));
+    const presets = world.filter(w => groups.has(w.groupid)).map(w => ({ map:String(w.mapid),wl:w.difficultLv,lv:w.monsterLevel }));
+    const icon = `/data/media/enemies/${id}.webp`;
+    enemies.push({ id, name, category: ['','Boss','精英','普通'][source.enemyType], element: splitList(source.element).map(n => '无火风地木冰水雷光暗'[n]).join('/'),
+      icon: existsSync(new URL(`../../public${icon}`,import.meta.url)) ? icon : null, maxLevel:levels.length, critRate:+base[7], critDamage:+base[8], levels,
+      world: presets.filter((w,i) => presets.findIndex(r => r.wl === w.wl) === i && !presets.some(r => r.wl === w.wl && r.lv !== w.lv)) });
+  }
+  if (enemies.length !== 387) throw Error('敌人目录变化');
+  return enemies;
+}

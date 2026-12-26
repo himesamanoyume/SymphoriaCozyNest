@@ -1,4 +1,5 @@
 import { computeDamage, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
+import { levelPressure } from '../data/combatRules';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
@@ -1524,7 +1525,7 @@ export class RotationRunner {
           if (enemy.alive && enemy.canBreak && !enemy.broken && enemy.toughness > 0) {
             // 破韧值（230）× 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减。
             // 普通命中仅按来源属性削韧，不按敌人的架势上限扣减。
-            const reduce = weak > 0 && sourceBreak > 0 ? roundHalfToEven(sourceBreak * (weak / 10000) * efficiency) : 0;
+            const reduce = weak > 0 && sourceBreak > 0 ? roundHalfToEven(sourceBreak * (weak / 10000) * efficiency * levelPressure(enemy.level - part.heroLevel, true)) : 0;
             // elementFormula 223：只有合击奇波段另计一次百分比击破，事件绑定为推算。
             let extra = 0;
             if (petStrike && jointPet && enemy.joint && hitIndex === 0) {

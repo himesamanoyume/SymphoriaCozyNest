@@ -30,7 +30,7 @@ import { petOpeningIds } from '../src/combat/rules/petOpening';
 import { techniqueParts } from '../src/combat/rules/petHits';
 import { petProgram, petPrograms } from '../src/combat/rules/petProgram';
 import { petConditionIds } from '../src/combat/rules/petConditions';
-import hitWindows from '../src/data/hit-windows.json';
+import { conditionalRecovery, petRecovery } from '../src/combat/formulas/petRecovery';
 import { petStates } from '../src/combat/rules/petStates';
 import { petAttackDown } from '../src/combat/formulas/petAttackDown';
 import { afterHitTraits } from '../src/combat/formulas/petAfterHit';
@@ -136,13 +136,14 @@ const equipmentIds = new Set(loadout.equipment.flatMap(e => e.entries.map(t => t
 const affixes = loadout.entries.filter(e => equipmentIds.has(e.id));
 const sets = new Map(loadout.equipment.flatMap(eq => (eq.set?.effects ?? []).map(e => [e.id, e])));
 const knownIds = new Set([...equipmentIds, ...sets.keys()]);
-const byId = new Map(loadout.entries.map(e => [`${e.id}:${e.level}`, e]));
+const compiledValues = JSON.parse(readFileSync('src/data/effect-values.json','utf8')).levels;
 for (const item of Object.values(souls.items)) {
   if (!item.skill) continue;
   const id = item.skill.id;
   knownIds.add(id);
   for (const lv of item.skill.levels) {
-    if (byId.get(`${id}:${lv.level}`)?.description !== lv.description) problems.push(`灵子与词条表不一致 ${id}:${lv.level}`);
+    const values = [...lv.description.matchAll(/([\d.]+)(%|点)/g)].map(([,v,u]) => u === '%' ? Math.round(Number(v)*100) : Number(v));
+    if (JSON.stringify(compiledValues[`${id}:${lv.level}`]) !== JSON.stringify(values)) problems.push(`灵子与参数表不一致 ${id}:${lv.level}`);
     if (AXIS_SOULS.has(id)) compileAxisEffects([{ id, label: item.name, text: lv.description, level: lv.level }]);
   }
 }
@@ -160,9 +161,9 @@ const report = (label: string, ids: Set<string>, predicate: (id: string) => bool
   console.log(`${label} ${ids.size - rest.length}/${ids.size}`);
   if (argv.includes('--details')) console.log('其他路径或待核：', rest.join(' '));
 };
-console.log('数据版本', read('meta'), bundle.formulas?.source);
+console.log('数据版本', manifest.cn, bundle.formulas?.source, souls.version);
 console.log({ levels, references, mismatch: review.length, marks, fallback, unresolvedElements: bundle.formulas?.issues.length });
-console.log(`治疗条款 ${heals} 条，客户端同级公式与帧窗交叉核对 ${linkedHeals} 条，其他倍率按正文估算，非实际受疗次数`);
+console.log(`治疗条款 ${heals} 条，客户端同级公式与正文次数交叉核对 ${linkedHeals} 条，其他倍率按正文估算，非实际受疗次数`);
 console.log('命中次数依据（按等级和段计，contacts 与 ratio 属估算）', hitEvidence);
 report('条件词条结算路径（事件、暴击分支或固定分类增伤）', new Set(affixes.filter(e => e.conditional).map(e => e.id)),
   id => AXIS_AFFIXES.has(id) || !!criticalRules[id] || id === '1014' || id === '1015');
@@ -229,8 +230,8 @@ const techniquesWithDamage = new Set<string>();
 let receipts = 0, consumed = 0, control = 0;
 for (const [petId, pet] of Object.entries(pets)) for (const skill of pet.skills.filter(s => s.category === '特技')) {
   const parts = techniqueParts(skill);
-  if (!petProgram(skill) || (!parts.length && !structured(skill.id) && !(skill.id in hitWindows.petRecovery)
-    && !(skill.id in hitWindows.conditionalRecovery))) problems.push(`特技缺少可执行路径 ${petId}/${skill.id}`);
+  if (!petProgram(skill) || (!parts.length && !structured(skill.id) && !petRecovery(skill.id,{},[]).length
+    && !conditionalRecovery(skill.id,{},[]).length)) problems.push(`特技缺少可执行路径 ${petId}/${skill.id}`);
   const text = skill.descriptions[0].at(-1) ?? '';
   const down = petAttackDown(skill, { 1: 500 });
   if (/攻击力下降|攻击力降低/.test(text) || down) {
@@ -241,7 +242,7 @@ for (const [petId, pet] of Object.entries(pets)) for (const skill of pet.skills.
   }
   const profile = builds.pets[petId];
   const mark = profile.marks.find(m => m.skillId === skill.id && m.levels.includes(skill.descriptions[0].length));
-  if (mark?.action === '获得') {
+  if (mark?.action === '获得' || mark?.action === '添加') {
     receipts++;
     if (petTechniqueCasts(pet, profile)[0].produces[mark.element] !== mark.count) problems.push(`特技产印不一致 ${petId}/${skill.id}`);
   } else if (mark) {
@@ -296,7 +297,7 @@ console.log(`证据索引 ${evidence.sourceCount} 档，${evidence.clauses.lengt
 if (argv.includes('--evidence')) {
   mkdirSync('tmp', { recursive: true });
   const path = `tmp/combat-evidence-${manifest.batch.slice(0, 16)}.json`;
-  writeFileSync(path, JSON.stringify({ batch: manifest.batch, client: manifest.client, wiki: manifest.wiki, counts, execution, ...evidence }, null, 2), 'utf8');
+  writeFileSync(path, JSON.stringify({ batch: manifest.batch, client: manifest.client, cn: manifest.cn, counts, execution, ...evidence }, null, 2), 'utf8');
   const witnesses = `tmp/combat-actions-${manifest.batch.slice(0, 16)}.json`;
   writeFileSync(witnesses, JSON.stringify({ batch: manifest.batch, ...actions }), 'utf8');
   console.log(`动作前置样本 ${witnesses}`);

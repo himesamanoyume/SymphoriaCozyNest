@@ -399,6 +399,7 @@ export function buildSegments(
     // 法兰塔正文普攻只有四段；原生第五组属于按键派生，不能放进普攻或按每击触发扬翼。
     if (owner === '11100105') segment.action = '追击';
     if (owner === '10300213' && [103002184,103002185].includes(el)) segment.action = segment.category = '星决技';
+    if (owner === '10800312' && data.attrs.elements[el]?.[2] === '星鸣技') segment.action = segment.category = '星鸣技';
     // 寒悠悠第四、五段由球体和炸弹命中组成，48 前缀在此不是召唤物。
     if (owner === '48005901' || owner === '48006001') segment.stage = owner === '48005901' ? 4 : 5;
     if (owner === '11200110') segment.action = segment.category = '重击';

@@ -3,6 +3,11 @@ import type { AffixEntry, Equipment, HeroData, MainStat } from '../logic/loadout
 
 // 来自同一批客户端表。两页和求解 Worker 共用，不需为毕业搭配下载整份排轴数据。
 export const combatVersion = rules.version;
+export function levelPressure(difference: number, stagger = false) {
+  if (!(difference > 0)) return 1;
+  const index = Math.min(rules.pressure.length, Math.round(difference)) - 1;
+  return rules.pressure[index]?.[stagger ? 1 : 0] ?? 1;
+}
 export const heroProfiles: Readonly<Record<string, { name: string; profession: string }>> = rules.heroProfiles;
 export const minCooldownBp = rules.minCooldownBp;
 export const soulEffects: Readonly<Record<string, readonly number[]>> = rules.soulEffects;

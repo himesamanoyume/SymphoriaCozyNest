@@ -81,7 +81,9 @@ export function checkSupportMarks(heroes: HeroSkillsMap, bundle: HeroSegmentBund
           carries++;
         }
         const times = ['10800212', '10900112'].includes(id) || id === '10100312' && grade >= 2 ? 2 : 1;
-        if (casts.length !== times || casts.some((c, i) => times === 2 && c.charge !== i + 1)) {
+        const stated = /星鸣技可充能(\d+)次/.exec(skill.description);
+        if ((['10800212', '10900112'].includes(id) && Number(stated?.[1]) !== times)
+          || casts.length !== times || casts.some((c, i) => times === 2 && c.charge !== i + 1)) {
           problems.push(`${key} 支援充能次数不符`);
         }
         if (castSequence(body).filter(c => c.start).length !== 1 || ledger.blockedRows.length) problems.push(`${key} 本体施放或动作前置异常`);

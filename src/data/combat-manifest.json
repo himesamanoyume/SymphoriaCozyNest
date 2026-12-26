@@ -1,12 +1,16 @@
 {
   "schema": 1,
+  "cn": {
+    "version": "35614636",
+    "region": "CN"
+  },
   "client": {
     "gameVersion": "1.0.0.30",
     "exportVersion": "4.1.1",
     "sha256": "23e93ef8f889bf35bdd7d7d631e5f50375e4beadb6f4d52196ddec3c42afdecd",
     "rows": 10260
   },
-  "batch": "2a8879f52e40586ca76fc5cf22f3f209dec67b4ea0fa54359ca9dfaf46f4c5f3",
+  "batch": "74acf0b31746b10336eeafdc52af6ea4e7bb6e26f468885707438778238368dd",
   "hashes": {
     "hero-skills": "91b4b4f22bd7d37ec80b9539349c55ae88fbe017a80993eb4ff652c065b35219",
     "hero-formulas": "aaa655295a23a6ec8603baa1c027e1676a6c38912ae91b2d29df90580f5efb11",
@@ -18,11 +22,11 @@
     "pet-builds": "be745b7622f58aec4f42e60501b7e8505be8651d2b873ab6b56c7593819bcdf7",
     "pet-skills": "4e6218927922f0c158f3248109c613d2b832987e6c92ce028d191338095cd117",
     "soulessence": "9dc5ad84877aa2514b5c287c70876431e3d63dcf6a72f1285188a4f85287c098",
-    "enemies": "c8cafa64cc11733758ddf1e68cc2e29e81c72b7085f1564f71bf378efc3242d7",
+    "enemies": "2273d8d6cbfd3fcfe25e7555ea77c79c83617b242a6bad7806c7fa3a7ca11b29",
     "enemy-break": "7b8baf39226125567896913399b166cf2770aa48f682222c0ffd43e68f84dda7",
     "effects": "e68548ebd4cdab1cdddd549c1f63a6e97460888b89020a6fe990a14493fec7a5",
     "bond": "cc8ce3b9cc4d79e794ac290215bc65e02d60c520a3e36444431845a06e0a8c11",
-    "shared": "1add8735e2f4ee84e55135c90404f4dbae3d154665e4143afe316ebd94f1728d"
+    "shared": "c0d7c8a418b11dac1d643063366c1e60678bd7cc7554a84ab1a23f2c303b8752"
   },
   "review": [
     "101003229: 无可用技能等级引用",
@@ -47,9 +51,5 @@
     "199002266: 未解析，禁止按攻击计入",
     "480066002: 未解析，禁止按攻击计入",
     "480122004: 未解析，禁止按攻击计入"
-  ],
-  "cn": {
-    "version": "35614636",
-    "region": "CN"
-  }
+  ]
 }

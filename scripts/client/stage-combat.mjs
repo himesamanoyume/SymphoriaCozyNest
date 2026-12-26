@@ -11,34 +11,20 @@ import { checkSkillCosts, skillCostRows } from './skill-costs.mjs';
 const [input, game, wanted] = process.argv.slice(2);
 if (!input || !game) throw Error('请指定导出目录、客户端游戏版本和可选的导出批次');
 const dir = resolve(input), version = pickVersion(dir, wanted);
-const env = { ...process.env, SYMPHORIA_CLIENT_VERSION: clientVersion(version, game) };
+if (version !== '4.1.1') throw Error('请指定完整的 4.1.1 导出');
+const env = { ...process.env, SYMPHORIA_CLIENT_VERSION: clientVersion(version, game),
+  SYMPHORIA_CN_DIR: resolve(process.env.SYMPHORIA_CN_DIR ?? 'tmp/cn-35614636') };
 const tmp = resolve('tmp');
 mkdirSync(tmp, { recursive: true });
 const stage = mkdtempSync(join(tmp, 'combat-batch-'));
 console.log(`临时批次：${stage}`);
-for (const folder of ['public/data', 'src/data', 'data-wiki']) mkdirSync(join(stage, folder), { recursive: true });
-for (const name of ['meta', 'hero-damage', 'hero-skills', 'loadout', 'pet-builds', 'pet-skills', 'soulessence', 'enemies']) {
-  const path = `public/data/${name}.json`;
-  copyFileSync(path, join(stage, path));
-}
-copyFileSync('src/data/pet-bond.json', join(stage, 'src/data/pet-bond.json'));
-copyFileSync('src/data/combat-rules.json', join(stage, 'src/data/combat-rules.json'));
-// 四件套仍由原有规则包提供；新版词条校验不再重写该包。
-copyFileSync('src/data/effect-values.json', join(stage, 'src/data/effect-values.json'));
-for (const name of ['hero-damage', 'form-tracks', 'pet-tracks']) {
-  const path = `data-wiki/${name}.json`;
-  copyFileSync(path, join(stage, path));
-}
+for (const folder of ['public/data', 'src/data', 'src/rotation']) mkdirSync(join(stage, folder), { recursive: true });
+copyFileSync('src/data/combat-manifest.json', join(stage,'src/data/combat-manifest.json'));
 function run(script, ...args) {
   execFileSync(process.execPath, [resolve('scripts/client', `${script}.mjs`), ...args], { cwd: stage, env, windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });
 }
-run('build-hero-damage-local', dir, 'public/data/hero-damage-local.json', version);
-run('build-hero-skill-tree', dir, 'public/data/hero-skill-tree.json', 'public/data/hero-damage-local.json', version);
-run('build-hero-element-config', dir, version);
-run('build-enemy-break', dir, 'public/data/enemy-break.json', version);
-run('compile-hero-formulas', dir, game, version);
+run('build-rotation-data', dir);
 run('compile-effect-values', '--check');
-run('compile-hit-windows');
 const next = readBatch(stage);
 const { manifest, errors } = inspectBatch(next);
 const changes = diffBatch(readBatch(), next);

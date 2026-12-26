@@ -2,7 +2,7 @@
 // 伤害 = 基础 × 防御 × 属性增伤 × 通用增伤 × 强度 × 暴击 × 等级压制 × 属性克制 × 破架势 × 趁胜追击
 
 import type { DamageBasis, DamageComponent, HealComponent } from "./skills";
-import { restraint } from '../data/combatRules';
+import { restraint, levelPressure } from '../data/combatRules';
 
 /** 元素 → 对应「属性伤害增幅」属性 id */
 export const ELEMENT_ATTR: Record<string, string> = {
@@ -320,9 +320,7 @@ export function damageScalars(
     : 1;
 
   // 等级压制：目标等级高于你时才有惩罚（0.96^Δ）
-  const levelSuppression = target.suppression
-    ? Math.pow(0.96, Math.max(0, target.level - heroLevel))
-    : 1;
+  const levelSuppression = target.suppression ? levelPressure(target.level - heroLevel) : 1;
   const advantageMul = advantageMultiplier(target.advantage, target.advantageBonus);
 
   let dmg = perHitBase;

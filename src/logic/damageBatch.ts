@@ -8,6 +8,7 @@
 // GPU 只算「取整前的单段伤害」，取整/暴击/期望仍在 JS 侧按同样顺序收尾，
 // 并对每批抽样与 CPU 对拍，超差就整批回退 CPU 并记下原因。
 
+import { levelPressure } from '../data/combatRules';
 import {
   ATTR_IDS,
   CATEGORY_ATTR,
@@ -152,7 +153,7 @@ export function packPanel(req: DamageRequest): PackedPanel {
       (component.type === "overload" ? (mods.overloadDamage || 0) / 100 : 0) +
       (component.type === "overload" ? (mods.overloadElement?.[elementName] || 0) / 100 : 0) -
       target.resistance / 1e4,
-    levelSupp: target.suppression ? Math.pow(0.96, Math.max(0, target.level - heroLevel)) : 1,
+    levelSupp: target.suppression ? levelPressure(target.level - heroLevel) : 1,
     // 目标易伤折进 advMul：两者都是「目标侧乘区」，且 true 伤害两条路径都不乘，
     // 这样 CPU 批量与 GPU 着色器不用改布局就能保持一致。
     advMul: advantageMultiplier(target.advantage, target.advantageBonus)
@@ -264,7 +265,7 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
     let levelSupp = 1;
     if (target.suppression) {
       const delta = target.level - heroLevel;
-      if (delta > 0) levelSupp = Math.pow(0.96, delta);
+      if (delta > 0) levelSupp = levelPressure(delta);
     }
     const at = i * PANEL_FLOATS;
     out[at] = pi.bases[ci.basis];

@@ -3,7 +3,7 @@ import { readBatch, inspectBatch, diffBatch } from '../../scripts/client/combat-
 import { ruleChanges, ruleLock, ruleSources } from '../../scripts/client/rule-sources.mjs';
 import locked from '../../scripts/client/rules.lock.json';
 import { clientVersion, pagesFor } from '../../scripts/client/pick-version.mjs';
-import { pulseBonuses } from '../../scripts/wiki/pet-pulse.mjs';
+import { pulseBonuses } from '../../scripts/client/build-pets.mjs';
 import manifest from '../../src/data/combat-manifest.json';
 import { dataUrl, DataVersionError, fetchJSON } from '../../src/data/client';
 import { resolveHeroFormula } from '../../src/combat/formulas/hero';
@@ -18,21 +18,27 @@ it('客户端分页按数字排序，拒绝跨批次补页、近似版本串和�
 });
 
 it('源脉必须逐节点核对增量和单位，末节点数值相同也不能掩盖中途漂移', () => {
-  const bonus = (value: number) => ({ id: '7', value, isRatio: true });
-  const nodes = [4.55, 4.55, 4.65].map((v, i) => ({ id: String(i + 1), bonuses: [bonus(v)], cumulativeBonuses: [bonus([4.55, 9.1, 13.75][i])] }));
-  const run = () => pulseBonuses({ id: 'x', petProgress: { pulse: { stages: [{ nodes }] } } });
+  const nodes = [455,455,465].map((v,i) => ({ id: i+1, attrParam:`7#${v}`, attrSumParam:`7#${[455,910,1375][i]}` }));
+  const run = () => pulseBonuses(nodes);
   expect(run()).toEqual({ 7: 13.75 });
-  nodes[1].cumulativeBonuses[0].value = 9;
-  expect(run).toThrow(/x\/2: 源脉累计差异/);
-  nodes[1].cumulativeBonuses[0].value = 9.1;
-  nodes[0].bonuses[0].isRatio = false;
-  expect(run).toThrow(/单位异常/);
-  nodes[0].bonuses[0].isRatio = true;
+  nodes[1].attrSumParam = '7#900';
+  expect(run).toThrow(/源脉累计差异 2/);
+  nodes[1].attrSumParam = '7#910';
+  expect(pulseBonuses([{ id:1, attrParam:'231#3600|2001#450',attrSumParam:'231#3600|2001#450' }])).toEqual({231:36,2001:450});
   nodes[1].id = nodes[0].id;
   expect(run).toThrow(/重复/);
 });
 
 const batch = readBatch();
+it('敌人按基础难度生成 110 级，复用单位属性的巨刺凶鸟也有完整曲线', () => {
+  expect(batch.enemies).toHaveLength(387);
+  const byId = (id: string) => batch.enemies.find((e: {id:string}) => e.id === id);
+  expect(byId('400094').levels).toEqual(byId('400084').levels);
+  expect(byId('400121').levels[99]).toEqual([100, 1150, 1318776]);
+  expect(byId('400121')).toMatchObject({ name: '森彩灵蝶', category: 'Boss', element: '风/光' });
+  expect(byId('320001')).toBeUndefined();
+  expect(batch.enemies.every((e: {levels:number[][]}) => e.levels.length === 110 && e.levels.every(([lv,def,hp],i) => lv === i+1 && def>=0 && hp>0))).toBe(true);
+});
 afterEach(() => vi.unstubAllGlobals());
 
 it('来源版本独立且运行数据指纹可复现，未归属与未解释的元素不冒充伤害', () => {
@@ -110,10 +116,10 @@ it('奇波印记逐档校验能发现低等级丢行、重复、方向与数量�
   const next = structuredClone(batch);
   const pets = next['pet-builds'].pets;
   pets['500079'].marks.shift();
-  pets['500313'].marks[0].count = 1;
-  pets['500209'].marks[0].action = '消耗';
-  pets['500260'].marks.push(pets['500260'].marks[0]);
-  pets['500751'].marks[0].sentence = '获得3枚木印记';
+  pets['500313'].marks.at(-1).count = 1;
+  pets['500209'].marks.at(-1).action = '消耗';
+  pets['500260'].marks.push(pets['500260'].marks.at(-1));
+  pets['500751'].marks.at(-1).sentence = '获得3枚木印记';
   const issues = inspectBatch(next).errors.join('\n');
   for (const id of ['50007903@1', '50031302@5', '50020901@5', '50026001@5', '50075101@5']) expect(issues).toContain(id);
 });

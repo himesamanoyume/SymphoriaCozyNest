@@ -157,12 +157,12 @@ export interface Enemy {
 
 let enemyPromise: Promise<Enemy[]> | null = null;
 export function loadEnemies(): Promise<Enemy[]> {
-  // Wiki 有 3 条只有名字、没有等级表的占位敌人；选中它们会得到 0 防御，直接排除。
+  // 不允许缺少等级模板的占位敌人按零防御参与计算。
   if (!enemyPromise) enemyPromise = fetchJSON<Enemy[]>(dataUrl("enemies")).then((list) => {
     const enemies = list.filter((e) => e.levels.length > 0);
     for (const e of enemies) registerEnemy(e.id, {
       title: `敌人 · ${e.name}`,
-      body: `【${e.category}】${e.element}属性\n最高等级 ${e.maxLevel}`,
+      body: `【${e.category}】${e.element}属性\n最高等级 ${e.maxLevel}。生命与防御按基础难度估算，具体副本可能不同。`,
     });
     return enemies;
   });

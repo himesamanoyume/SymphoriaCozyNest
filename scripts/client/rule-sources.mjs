@@ -35,6 +35,8 @@ export function ruleSources(batch) {
     const items = owners.get(item.skill.id) ?? new Set();
     items.add(id);
     owners.set(item.skill.id, items);
+    for (const row of item.skill.levels) add(`entry:${item.skill.id}:${row.level}`, row.description,
+      [item.skill.title, true, {}], id);
   }
   for (const row of loadout.entries) for (const owner of owners.get(row.id) ?? ['unlinked']) {
     add(`entry:${row.id}:${row.level}`, row.description, [row.name, row.conditional, row.attributes], owner);

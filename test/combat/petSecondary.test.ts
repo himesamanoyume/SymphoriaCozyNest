@@ -39,7 +39,10 @@ it('钢尾按特技实际暴击率取至多三层，燃烧按重复刷新估算�
   const fire = run('500611').parts.at(-1)!;
   expect(fire.component.hits).toBe(16);
   expect(fire.outcomes[0].probability).toBeCloseTo(1 - 0.9 ** 9);
-  expect(run('500095').parts.slice(1).map(p => [p.component.ratio, p.component.hits, p.outcomes[0].probability])).toEqual([[4, 5, 0.3], [12, 1, 0.3]]);
+  const curse = run('500095').parts;
+  expect(curse[0].component.hits).toBe(4);
+  expect(curse.slice(1).map(p => [p.component.ratio,p.component.hits])).toEqual([[4,5],[12,1]]);
+  for (const row of curse.slice(1)) expect(row.outcomes[0].probability).toBeCloseTo(1 - 0.7 ** 4);
 });
 
 it('中毒按100%穿透，不当作真实伤害；先前命中叠风舞只影响后续段', () => {

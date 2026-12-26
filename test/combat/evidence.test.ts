@@ -67,9 +67,9 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   const report = ruleEvidence(new Map(skills.map(s => [`skill:${s.id}:${s.level}`, s])), new Set());
   const find = (key: string, part = '') => report.clauses.find(r => r.key === key && r.text.includes(part));
   expect(find('skill:10800262:1')).toMatchObject({ status: '配置冲突', links: ['skill:10800261:1', 'scaleSupport'] });
-  expect(find('skill:10700101:12', '至多三段')).toMatchObject({ status: '配置冲突', reason: expect.stringContaining('不补差额') });
+  expect(find('skill:10700101:12', '至多三段')).toMatchObject({ status: '操作假设', reason: expect.stringContaining('全中') });
   expect(find('skill:10700201:12', '拾取后')?.status).toBe('正文回退');
-  expect(find('set:19998209:4')?.reason).toContain('正式效果');
+  expect(find('set:19998209:4')?.reason).toContain('国服四件套技能等级正文');
   expect(find('skill:10100362:1')).toMatchObject({ status: '明确不适用', links: ['skill:10100361:1'] });
   expect(find('skill:10101062:1')?.reason).toBe('空白占位');
   expect(find('skill:10700101:12', '可消耗')?.status).toBe('操作假设');
@@ -96,11 +96,11 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('skill:10300201:12', '10秒内不可重复')?.links).toContain('actionRoutes:reload');
   expect(find('skill:10300213:12', '派生强化普攻连段')?.links).toContain('rubyFollow');
   expect(find('skill:10100801:12', '至多四段的强化重击')?.links).toContain('actionRoutes:balanceChain');
-  expect(find('skill:10100813:1', '2枚及以上')?.reason).toContain('星决首段命中次数仍待确认');
+  expect(find('skill:10100813:1', '2枚及以上')?.reason).toContain('星决首段按同级合计估算');
   expect(find('grade:101008:6')?.links).toContain('10100843');
   expect(find('skill:10800101:12', '至多五段')?.links).toContain('108001120');
   expect(find('skill:10800101:1', '第五段攻击命中')?.links).toContain('igniteWindows');
-  expect(find('skill:10900201:12', '至多六段')?.links).toContain('summerWindows');
+  expect(find('skill:10900201:12', '至多六段')?.links).toContain('groupedHits');
   expect(find('skill:10900201:12', '投枪伤害提高')?.reason).toContain('不独立授权');
   expect(find('skill:10800313:12', '可继承')?.links).toContain('preparedSkills');
   expect(find('grade:108002:4', '第三段蓄力')?.links).toContain('actionRoutes:waterFinal');
@@ -117,7 +117,7 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('pet:50075201:5', '受治疗效果')?.reason).toContain('只计一次');
   expect(find('factor:532094:1')?.links).toContain('healingReport');
   expect(find('pet:50000102:5')?.status).toBe('操作假设');
-  expect(find('pet:50000102:1')?.status).toBe('明确不适用');
+  expect(find('pet:50000102:1')?.status).toBe('操作假设');
   expect(find('pet:50020901:5', '印记')?.links).toContain('pet-builds:500209:marks:50020901:5');
   expect(find('pet:50051601:5', '印记')?.reason).toContain('实付');
   expect(find('pet:50014901:5', '印记')).toMatchObject({ status: '操作假设', links: expect.arrayContaining(['petPhase', 'petReports']) });
@@ -144,8 +144,8 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('trait:520184:1')).toMatchObject({ status: '正文回退', reason: expect.stringContaining('基础生命') });
   expect(find('trait:520184:1', '每场战斗')?.links).toContain('passiveHeal');
   expect(find('factor:532091:1', '每场战斗')?.links).toContain('passiveHeal');
-  expect(find('pet:50000404:5', '恢复自身')?.links).toContain('500004025');
-  expect(find('pet:50057501:5', '自身攻击力')?.reason).toContain('两个治疗窗');
+  expect(find('pet:50000404:5', '恢复自身')?.links).toContain('selfRecovery');
+  expect(find('pet:50057501:5', '自身攻击力')?.reason).toContain('估算一次');
   expect(find('factor:532098:1')?.status).toBe('操作假设');
   expect(report.elements.find(r => r.key === '10700313:1:107003263')).toMatchObject({ status: '待确认', reason: expect.stringContaining('负值') });
   expect(new Set(report.clauses.map(x => x.key)).size).toBe(report.sourceCount);

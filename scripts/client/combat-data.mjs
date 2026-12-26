@@ -1,13 +1,12 @@
-// 离线批次检查。Wiki 与客户端版本独立记录；只在各自来源内部要求同版。
+// 只检查由正式双端客户端生成的战斗批次。
 import { createHash } from 'node:crypto';
-import { dropPools } from '../wiki/pet-drops.mjs';
 import { compilePassiveHeals } from './pet-recovery.mjs';
 import { compilePetPrograms } from './pet-programs.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkClientEffects } from './effect-values.mjs';
 
-const files = ['meta', 'hero-damage', 'hero-skills', 'hero-formulas', 'hero-damage-local', 'hero-skill-tree',
+const files = ['hero-skills', 'hero-formulas', 'hero-damage-local', 'hero-skill-tree',
   'hero-element-attrs', 'hero-element-names', 'loadout', 'pet-builds', 'pet-skills', 'soulessence', 'enemies', 'enemy-break'];
 export function readBatch(root = '.') {
   const read = path => JSON.parse(readFileSync(join(root, path), 'utf8'));
@@ -15,12 +14,12 @@ export function readBatch(root = '.') {
     shared: existsSync(join(root, 'src/data/combat-rules.json')) ? read('src/data/combat-rules.json') : null,
     // 允许 --against 读取尚无牵绊表的历史批次；现行批次在下方严格校验。
     bond: existsSync(join(root, 'src/data/pet-bond.json')) ? read('src/data/pet-bond.json') : null,
-    windows: read('src/data/hit-windows.json'), effects: read('src/data/effect-values.json') };
+    rotation: read('public/data/rotation.json'), effects: read('src/data/effect-values.json') };
 }
 const hash = obj => createHash('sha256').update(JSON.stringify(obj)).digest('hex');
 
 export function inspectBatch(batch) {
-  const { meta, windows, effects, loadout, soulessence } = batch;
+  const { shared, rotation, effects, loadout, soulessence } = batch;
   const formulas = batch['hero-formulas'], source = formulas.source, skills = batch['hero-skills'];
   const local = batch['hero-damage-local'].skills, tree = batch['hero-skill-tree'].skills;
   const builds = batch['pet-builds'], pets = batch['pet-skills'];
@@ -28,12 +27,11 @@ export function inspectBatch(batch) {
   const check = (ok, message) => { if (!ok) errors.push(message); };
   check(/^\d+(?:\.\d+)+$/.test(source.gameVersion) && /^\d+(?:\.\d+)+$/.test(source.exportVersion)
     && /^[0-9a-f]{64}$/.test(source.sha256), 'hero-formulas: 客户端版本、导出批次或哈希缺失');
-  check(batch['hero-damage'].gameVersion === meta.gameVersion, 'hero-damage: Wiki 游戏版本漂移');
-  for (const [name, version] of Object.entries({ 'hero-damage': batch['hero-damage'].resourceVersion,
-    'pet-builds': builds.version, windows: windows.wiki })) {
-    check(version === meta.resourceVersion, `${name}: Wiki 资源版本 ${version} ≠ ${meta.resourceVersion}`);
-  }
-  check(windows.client === source.sha256, 'hit-windows: 客户端哈希与 hero-formulas 不符');
+  check(builds.version === source.exportVersion, 'pet-builds: 导出批次漂移');
+  check(shared?.version === source.exportVersion && shared?.cnVersion === '35614636', '双端资源版本漂移');
+  check(rotation.source.sharedHash === hash(shared) && rotation.source.exportVersion === source.exportVersion, '排轴与共用规则指纹不符');
+  check(hash(rotation.petTechniques) === hash(shared.petTechniques), '排轴与毕业搭配特技不一致');
+  for (const [name, expected] of Object.entries(shared.hashes)) check(expected === hash(batch[name]),`${name}: 共用资源指纹不符`);
   check(formulas.schema === 1, `hero-formulas: 未支持的结构 ${formulas.schema}`);
   for (const [name, schema] of Object.entries({ 'hero-damage-local': 1, 'hero-skill-tree': 1, 'hero-element-attrs': 2, 'hero-element-names': 2, 'enemy-break': 1 })) {
     const item = batch[name];
@@ -157,7 +155,11 @@ export function inspectBatch(batch) {
   // 奇波被动与角色公式使用同一次原始导出，独立计数，不能共享来源行。
   try {
     const passive = compilePassiveHeals(formulas.passiveRecovery, builds, local);
-    check(hash(passive) === hash(windows.passiveRecovery ?? {}), '奇波独立治疗与编译结果不一致');
+    for (const [id, effect] of Object.entries(passive)) {
+      const row = shared.passiveRecovery[id];
+      check(row?.ratio === effect.ratio && row.target === effect.target && row.trigger === effect.trigger
+        && ({ATK:2,baseHP:104,recipientHP:108})[row.basis] === effect.formula,`${id}: 奇波独立治疗与编译结果不一致`);
+    }
     for (const [id, { row, el }] of Object.entries(passive)) {
       check(Number.isSafeInteger(row) && !sourceRows.has(row) && batch['hero-element-attrs'].elements[el]?.[1] === 5,
         `${id}: 奇波独立治疗来源或类型异常`);
@@ -167,15 +169,14 @@ export function inspectBatch(batch) {
   const traits = new Map(), factors = new Set(builds.factors.map(f => f.id));
   const shiny = new Set(builds.factors.filter(f => f.rarity === 6 && !f.unresolved).map(f => f.id));
   const pools = new Set(Object.values(builds.pools).flat());
-  if (builds.shinySource) {
-    const source = JSON.parse(readFileSync(new URL('./shiny-pools.json', import.meta.url), 'utf8'));
-    check(source.wiki === builds.version && hash(source.source) === hash(builds.shinySource), '闪光因子来源或版本变化');
-    for (const id of new Set([...Object.keys(source.pets), ...Object.keys(builds.pets)])) {
-      const ids = builds.pets[id]?.shiny;
-      check(Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(k => pools.has(k) && shiny.has(k))
-        && JSON.stringify(ids) === JSON.stringify(source.pets[id]), `${id}: 闪光池与已核对的物种来源不一致`);
-    }
-  } else errors.push('缺少奇波闪光池来源');
+  for (const [id, profile] of Object.entries(builds.pets)) {
+    const ids = profile.shiny;
+    check(Array.isArray(ids) && new Set(ids).size === ids.length && ids.every(k => pools.has(k) && shiny.has(k))
+      && hash(ids) === hash(pets[id]?.specialFactors.map(f => f.id) ?? []) && (!shared.petSkills[id]?.special || !ids.length), `${id}: 闪光池与物种不一致`);
+    const binding = shared.petSkills[id];
+    check(binding && binding.technique === pets[id]?.skills.find(s => s.category==='特技')?.id && binding.joint === pets[id]?.skills.find(s => s.category==='合击')?.id
+      && hash(binding.levels) === hash(pets[id]?.levels ?? []), `${id}: 奇波技能归属变化`);
+  }
   check(factors.size === builds.factors.length, 'pet-builds: 因子 ID 重复');
   for (const [start, pattern] of [[532086, /奇波特技进行治疗时，造成的治疗效果提高([\d.]+)%/],
     [532098, /每施放1次技能，自身造成的治疗效果提高([\d.]+)%，至多可叠加5层，持续10秒/]]) {
@@ -194,7 +195,7 @@ export function inspectBatch(batch) {
     check(factor && !factor.static && !factor.unresolved && rows.length === count && rows.every(([, amount]) => amount === value),
       `${id}: 负面学习因子等级覆盖变化`);
   }
-  // Wiki 会在资源号不变时更正因子正文。交叉核对已确认单位的参数，不把无名元素当攻击。
+  // 交叉核对已确认单位的参数，不把无名元素当攻击。
   for (const [id, pattern, elements, sign] of [
     ['533803', /各自生命值上限([\d.]+)%/, [533803002], 1],
     ['533817', /全属性伤害提高([\d.]+)%/, Array.from({ length: 10 }, (_, i) => 533817002 + i), -1],
@@ -207,7 +208,18 @@ export function inspectBatch(batch) {
       `${id}: 因子正文与客户端等级参数不符`);
   }
   try {
-    check(hash(compilePetPrograms(pets, builds, windows.techniques)) === hash(windows.petPrograms ?? {}), '奇波特技施放记录与目录不一致');
+    const parsed = compilePetPrograms(pets, builds);
+    for (const [id, levels] of Object.entries(parsed)) for (const [i, {parts,...program}] of levels.entries()) {
+      const { parts: actual, ...compiled } = shared.petTechniques[id][i];
+      check(hash(program) === hash(compiled), `${id}@${i+1}: 奇波特技施放记录与目录不一致`);
+      for (const [stage, expected] of parts.entries()) {
+        const group = actual.filter(p => p.stage === stage);
+        const total = group.reduce((n,p) => n + p.ratio*p.hits,0);
+        const repeats = ['50000502','50000602','50000702'].includes(id) ? 1 : expected.hits;
+        check(Math.abs(total-expected.ratio*repeats)<0.001 && group.every(p => p.element===expected.element && p.basis===expected.basis
+          && (!p.nativeElementId || local[id]?.[i+1]?.some(([el,r]) => el===p.nativeElementId && r===p.ratio))),`${id}@${i+1}: 分段与正文合计不符`);
+      }
+    }
   } catch (error) { errors.push(error.message); }
   for (const id of new Set([...Object.keys(pets), ...Object.keys(builds.pets)])) {
     const profile = builds.pets[id], pet = pets[id];
@@ -223,7 +235,7 @@ export function inspectBatch(batch) {
     for (const mark of profile.marks) {
       const skill = pet.skills.find(s => s.id === mark.skillId);
       const descriptions = skill?.descriptions?.[0];
-      check(skill?.category === '特技' && mark.category === skill.category && mark.levels.length > 0,
+      check(skill?.category === '特技' && mark.levels.length > 0,
         `${id}/${mark.skillId}: 印记所属特技或等级无效`);
       for (const lv of mark.levels) {
         const key = `${mark.skillId}@${lv}`, text = descriptions?.[lv - 1];
@@ -237,11 +249,16 @@ export function inspectBatch(batch) {
       if (!text.includes('印记') && !mark) continue;
       const matches = [...text.matchAll(/(获得|添加|消耗)(\d+)枚([火风地木冰水雷光暗])印记/g)];
       const [phrase, action, count, element] = matches[0] ?? [];
-      check(matches.length === 1 && mark?.sentence?.includes(phrase) && mark.action === (action === '添加' ? '获得' : action)
+      check(matches.length === 1 && mark?.sentence?.includes(phrase) && mark.action === action
         && mark.element === element && mark.count === Number(count) && mark.count > 0, `${id}/${key}: 印记目录与同级正文不符`);
     }
     for (const factor of profile.innate) check(factors.has(factor), `${id}: 先天因子不存在 ${factor}`);
-    try { dropPools(profile.drops, id); } catch (error) { errors.push(error.message); }
+    const drops = new Set();
+    for (const d of profile.drops) {
+      const key = `${d?.rarity}:${d?.mode}:${d?.poolId}`;
+      check(d && d.weight > 0 && /^\d+$/.test(d.poolId) && !drops.has(key), `${id}: 无效或重复掉落池`);
+      drops.add(key);
+    }
   }
   for (const [pool, ids] of Object.entries(builds.pools)) for (const id of ids) check(factors.has(id), `${pool}: 学习因子不存在 ${id}`);
   for (const enemy of batch.enemies) if (enemy.levels.length) check(!!batch['enemy-break'].enemies[enemy.id], `${enemy.id}: 缺少架势记录`);
@@ -252,8 +269,8 @@ export function inspectBatch(batch) {
       && row.hero && Object.keys(row.hero).length === 4 && [2001, 2003, 2005, 2229].every(k => Number.isInteger(row.hero[k]) && row.hero[k] > 0),
     `牵绊 Lv${i + 1}：档位、比例或固定加成字段异常`);
   }
-  const hashes = Object.fromEntries([...files, 'windows', 'effects', 'bond', 'shared'].map(name => [name, hash(batch[name] ?? null)]));
-  const manifest = { schema: 1, wiki: { gameVersion: meta.gameVersion, resourceVersion: meta.resourceVersion, hotfix: meta.hotfix }, client: source,
+  const hashes = Object.fromEntries([...files, 'effects', 'bond', 'shared'].map(name => [name, hash(batch[name] ?? null)]));
+  const manifest = { schema: 1, cn: { version: shared.cnVersion, region: 'CN' }, client: source,
     batch: hash(hashes), hashes, review };
   return { manifest, errors };
 }

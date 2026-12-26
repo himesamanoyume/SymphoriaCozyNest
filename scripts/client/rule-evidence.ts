@@ -133,14 +133,14 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '使用受益者最近一次明确提供的生命比例，低于50%独立乘算30%，不以主控开关代替全队', ['healingReport', 'beforeAction.hp']);
       }
       if (/^【星携技】(?:入场|离场)时触发$/.test(clause)) {
-        return record('操作假设', '准备期每位队友仅按一次入场或离场，主控按实际录入本体；反击与派生不重复切换，Wiki间隔不作已证冷却', ['carryPhase', 'checkSupportMarks', 'echoReport']);
+        return record('操作假设', '准备期每位队友仅按一次入场或离场，主控按实际录入本体；反击与派生不重复切换', ['carryPhase', 'checkSupportMarks', 'echoReport']);
       }
       const skill = compiled.get(key);
       const rows = skill?.damage.filter(d => d.sourceText.includes(clause) || (d.mark && clause.includes(d.sourceText))) ?? [];
       const links = rows.map(d => d.key);
       const heals = skill?.heal.filter(h => h.sourceText.includes(clause)) ?? [];
       if (heals.length) {
-        if (heals.every(h => h.evidence)) return record('交叉核对', '治疗倍率、基准及窗口；生效顺序仍按估算', heals.map(h => h.key));
+        if (heals.every(h => h.evidence)) return record('交叉核对', '治疗倍率、基准与正文次数；生效顺序仍按估算', heals.map(h => h.key));
         const basis = heals.map(h => `${h.trigger} ${h.basis}×${h.ratio}%${h.interval ? `，每${h.interval}秒共${h.ticks}次` : ''}`);
         if (heals.every(h => h.trigger && h.ratio > 0 && (h.ticks ?? 0) > 0)) {
           return record('正文回退', `按治疗正文与已发生的动作结算：${basis.join('；')}。不推断额外帧窗。`, [...heals.map(h => h.key), 'healingReport']);
@@ -162,7 +162,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '星鸣、星决只刷新蓄电，由下一次满蓄力消耗；不按经过时间自动刷新', ['electricActions', 'chargedArrow']);
       }
       if (id === '10900201' && /至多六段多段攻击|普攻第六段|命中敌方后，可获得1枚水印记/.test(clause)) {
-        return record('操作假设', '按普攻2与2.5独立施放、形态1而非66播放器估算六段23击；末段按获得勇毅和1水估算，段序与到账时点未实测', [...links, 'summerWindows', 'courage', '10900205', '852']);
+        return record('操作假设', '按普攻2与2.5独立施放估算六段23击；末段按获得勇毅和1水估算，段序与到账时点未实测', [...links, 'groupedHits', 'courage', '10900205']);
       }
       if (['10900201', '10900221'].includes(id) && clause.includes('可直接施放普攻第五段')) {
         return record('操作假设', '仅在入场或投枪结束后可直接接第五段；支援只排一轮入场接普五、普六，不循环', ['courage', 'actionRoutes:summerFinish']);
@@ -174,7 +174,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '只由本体开启投枪与持印强化窗口，勇毅重复获得只刷新，不增加次数', ['courage']);
       }
       if (id === '10800101' && clause.includes('至多五段多段攻击')) {
-        return record('操作假设', '形态0八组接触与第五段末组标签共25击，分五次施放；逐级合计吻合，未断言实际全中', [...links, 'basicTrack', '108001120']);
+        return record('操作假设', '按五次施放共25击估算，逐级合计吻合，未断言实际全中', [...links, 'groupedHits', '108001120']);
       }
       if (id === '10800101' && /可触发1次派生重击|消耗1枚火印记，造成1次超限伤害/.test(clause)) {
         return record('操作假设', '普五实付授予或刷新一次炽腾，派生重击可另付一次但不再给许可；支援星鸣后至多一轮普攻', ['ignite', 'igniteWindows', '10800105', '10800110']);
@@ -192,7 +192,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '星鸣或星决施放后可用，按15秒未到期估算，不由星结合击开启', ['balance']);
       }
       if (['10100801', '10100813'].includes(id) && clause.includes('拥有2枚及以上地印记或2枚及以上光印记')) {
-        return record('操作假设', '每次施放前分别检查地、光库存，只替换对应地伤；星决首段命中次数仍待确认，不补倍率差', ['compileBalance', 'balance']);
+        return record('操作假设', '每次施放前分别检查地、光库存，只替换对应地伤；星决首段按同级合计估算，实际命中次数仍待确认', ['compileBalance', 'balance']);
       }
       if (id === '10100861' && clause.includes('强化重击命中敌方时')) {
         return record('操作假设', '仅强化组命中后逐层增加自身穿透，最多三层，按15秒未过期估算', ['enhancedHeavy', 'mainSkillProgram']);
@@ -238,7 +238,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '只合计本次星决实付火雷，按每枚5秒、二定弦每枚7秒估算；按行前间隔过期，旧轴只按动作顺序估算', ['ruby']);
       }
       if (id === '10300201' && clause.includes('至多12连段')) {
-        return record('操作假设', '四个子动作的十二组形态按顺序全中，前六段各三击、后六段各四击；逐级倍率合计吻合，连段顺序仍待实测', ['rubyWindows', 'compileRuby', '103002139', '103002140']);
+        return record('操作假设', '四个子动作按十二段全中估算，前六段各三击、后六段各四击；逐级倍率合计吻合，连段顺序仍待实测', ['compileRuby', '103002139', '103002140']);
       }
       if (id.startsWith('103002') && /派生强化普攻连段|闪击不会打断强化普攻连段/.test(clause)) {
         return record('操作假设', '按派生窗口未过期估算，初始弹药未知按0，每次强化普攻消耗一发，闪击保留当前连段；支援只在星决后接一轮，按本人弹药和摧锋剩余层数限制', ['ruby', 'rubyFollow']);
@@ -312,7 +312,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '1900780' || id === '1900740') return record('操作假设',
         '全队盾按来源生命上限估算，离场星携暂按下一位接手时到账，仅在场新获盾触发；继承已有盾不重发', [`${id}:${level}`, 'prepareSupportGear', 'shieldReport']);
       if (kind === 'set' && ['19998207', '19998209', '19998211'].includes(id) && level === '4' && batch.effects.levels[`${id}:4`]) {
-        return record('正文回退', '客户端等级正文缺失，按 Wiki 四件套正式效果正文的幅度、触发和持续时间，不采用内部名称中的旧数值', [`${id}:4`, 'check-catalog', 'compileAxisEffects']);
+        return record('交叉核对', '按国服四件套技能等级正文和电脑端参数核对，不使用旧版内部技能名', [`${id}:4`, 'compileAxisEffects']);
       }
       if (id === '19998215') return record('操作假设', '携带者本人星鸣或重击直击后标记目标架势效率，不写入角色属性或易伤', ['targetStagger']);
       if (criticalRules[id]) return record('操作假设', '暴击按独立概率分支');
@@ -322,7 +322,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['1900770', '1901020', '1901150', '1014', '1015'].includes(id)) return record('推导', '轴首、回能或动作静态专用路径');
       return !fields[1] && Object.keys(fields[2]).length ? record('推导', '静态属性映射') : record('未覆盖', '未关联执行路径');
     }
-    const passive = batch.windows.passiveRecovery[id];
+    const passive = batch.shared.passiveRecovery[id] && { ...batch.shared.passiveRecovery[id], ...batch['hero-formulas'].passiveRecovery[id] };
     if ((kind === 'trait' || kind === 'factor') && passive && ['lowHp', 'defeated'].includes(passive.trigger) && /每场战斗.*触发1次/.test(clause)) {
       return record('操作假设', '只列每场至多一次的条件治疗量，未模拟生命变化，不预付触发', ['passiveHeal', String(passive.el)]);
     }
@@ -358,9 +358,10 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'trait' && id === '5101218') return record('操作假设', '主控奇波按同一施放分支内的逐击暴击率估算至少触发一次的概率，不折算为伤害或自动破架势', ['petAfterHit', '510121802']);
     if (kind === 'trait' && petProcIds.has(id)) return record('操作假设', '轴首按本体命中或暴击概率分支，不递归触发', [id]);
     if (kind === 'pet') {
-      const pet = pets.get(id)!;
+      const source = pets.get(id)!;
+      const pet = { ...source, descriptions: [source.descriptions[0].slice(0, Number(level))] };
       if (pet.category !== '特技') return record('明确不适用', '非轴首特技，未自动排入本次模拟');
-      if (Number(level) !== pet.descriptions[0].length) return record('明确不适用', '当前按最高档特技估算');
+      const program = batch.shared.petTechniques[id][Number(level) - 1];
       if (id === '50012402' || id === '50012502') return record('操作假设', '按交接后持续在场，2、4、6、8秒叠层并刷新4秒，至多3层；无时刻只按一次有效脉冲', ['timedTransfers', 'petTeamBuffs']);
       if (['50071401', '50071501'].includes(id) && clause.startsWith('「蓝结晶」：')) {
         const el = id === '50071401' ? '500714006' : '500715021';
@@ -372,10 +373,10 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '50075001' && clause.includes('攻击力下降·小')) return record('操作假设', '按特技命中后降低敌方攻击力2.5%，不影响主控伤害', ['petAttackDown']);
       if (clause.includes('印记')) {
         const profile = builds.pets[owners[0]];
-        const mark = profile.marks.find(m => m.skillId === id && m.levels.includes(Number(level)) && m.sentence === clause);
+        const mark = profile.marks.find(m => m.skillId === id && m.levels.includes(Number(level)) && m.sentence.includes(clause) && /(?:获得|消耗|添加)\d+枚.印记/.test(clause));
         if (mark) {
           const links = owners.map(owner => `pet-builds:${owner}:marks:${id}:${level}`);
-          if (mark.action === '获得') return record('操作假设', '同档目录和正文一致，按特技全中一次入账，实际受库存上限约束', links);
+          if (mark.action !== '消耗') return record('操作假设', '同档目录和正文一致，按特技全中一次入账，实际受库存上限约束', links);
           const payment = petPayment(pet, profile, { [mark.element]: mark.count });
           if (payment) return record('操作假设', payment.criticalBonus ? '只在先行奇波已产木且选择实付的分支提高暴伤' : '主控奇波可花费先行奇波的印记，火光附伤按实付派生', links);
           if (/「束缚」|「触电」/.test(mark.sentence)) return record('操作假设', '默认不预扣印记；指定 spendMarks 时只用前手库存，实付后触发控制而不追加伤害', [...links, 'petPhase', 'petReports']);
@@ -400,33 +401,32 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['50030501', '50030601'].includes(id) && clause.includes('风舞')) return record('操作假设', '按风暴首段合计一次命中，仅消散段享受一层风舞', ['evaluatePetTechnique']);
       if (['50029301', '50029401', '50029501'].includes(id) && /低热|高热/.test(clause)) return record('操作假设', '按特技前已过时间进入对应形态，高热只替换末段', ['techniqueParts', 'petCondition']);
       if (id === '50081401' && clause.includes('每0.2秒')) return record('操作假设', '按 rollingContacts 明确指定滚动接触次数，不从总时长推算接触', ['techniqueParts']);
-      const self = batch.windows.selfRecovery[id];
+      const self = program.self;
       if (self && /恢复(?:[\d.]+%)?自身/.test(clause)) {
         const reason = self.interval ? '奇波自身每两秒回复，完整五跳；不与全队治疗合并'
-          : self.frames.length > 1 ? '按正文一次自疗估算，两个治疗窗能否同时生效待核' : '自身按常驻攻击力估算一次，不与吸血或角色治疗合并';
-        return record('操作假设', reason, ['selfRecovery', String(self.el), `row:${self.row}`, `formula:${self.formula}`]);
+          : '自身按常驻攻击力估算一次，不与吸血或角色治疗合并';
+        return record('操作假设', reason, ['selfRecovery', `pet:${id}:${level}`]);
       }
-      const conditional = batch.windows.conditionalRecovery[id];
+      const conditional = program.conditional;
       if (conditional && /恢复|治疗/.test(clause)) {
-        const relevant = conditional.filter(r => !r.energyElement || clause.includes(r.trigger));
-        return record('操作假设', '仅展示满足受击、拾取、触碰或范围条件后的理论量，未自动计入主控，能量比例不当作星决点数', relevant.map(r => String(r.el ?? 'description')));
+        return record('操作假设', '仅展示满足受击、拾取、触碰或范围条件后的理论量，未自动计入主控，能量比例不当作星决点数', ['conditionalRecovery', `pet:${id}:${level}`]);
       }
-      const recovery = batch.windows.petRecovery[id];
-      if (recovery?.[0].energyElement && clause.includes('风属性友方恢复')) return record('操作假设',
-        '治疗与风属性能量分开，按每次演奏估算，不把结束治疗当作额外能量', [String(recovery[0].el), String(recovery[0].energyElement)]);
+      const recovery = program.recovery;
+      if (recovery?.[0].energyPercent && clause.includes('风属性友方恢复')) return record('操作假设',
+        '治疗与风属性能量分开，按每次演奏估算，不把结束治疗当作额外能量', ['petRecovery', `pet:${id}:${level}`]);
       if (recovery && /恢复|护盾/.test(clause) && !/能量|恢复自身/.test(clause)) {
         const shields = clause.includes('护盾');
-        const rows = recovery.filter(r => (r.kind === 'shield') === shields);
+        const rows = recovery.filter((r: { kind: string }) => (r.kind === 'shield') === shields);
         if (rows.length) return record('操作假设', shields ? '按来源奇波常驻面板估算护盾，不假定携带者在场'
-          : '按来源奇波常驻面板与全程覆盖估算，非实际治疗量，不触发角色治疗装备', rows.map(r => String(r.el)));
+          : '按来源奇波常驻面板与全程覆盖估算，非实际治疗量，不触发角色治疗装备', ['petRecovery', `pet:${id}:${level}`]);
       }
       if (clause.includes('敌方接触护盾时')) return record('操作假设', '砸地按正文合计，反击爆炸按 shieldContacts 指定接触次数', ['techniqueParts']);
-      if (id === '50075503') return record('操作假设', '形态0四条同帧独立光柱行为，按全部接触并依次结算，首击不享受后续攻击力增幅', ['500755007', 'contactLayers']);
+      if (id === '50075503') return record('操作假设', '光柱按同级合计推算四击，首击不享受后续攻击力增幅', ['contactLayers']);
       if (id === '50075301' && /烬灭|降低1.6%/.test(clause)) return record('操作假设', '六枚星光弹逐击叠减防，末发只受益', ['contactLayers']);
       if (id === '50022001' && /黑暗星云/.test(clause)) return record('操作假设', '漩涡合计按一次命中，之后爆炸受益，随机异常独立按施放处理', ['contactLayers', 'secondaryParts']);
       if (petAilmentIds.has(id) && /裂伤|中毒/.test(clause)) return record('操作假设', '特技直接赋予一次，按完整30跳估算', [id]);
       const parts = techniqueParts(pet).filter(p => p.sourceText.includes(clause));
-      if (parts.length && parts.every(p => p.nativeElementId)) return record('操作假设', '原生形态窗口与各级客户端参数吻合，按全中估算', parts.map(p => String(p.nativeElementId)));
+      if (parts.length && parts.every(p => p.nativeElementId)) return record('操作假设', '同级客户端参数与正文匹配，按全中估算', parts.map(p => String(p.nativeElementId)));
       if (parts.length) return record('操作假设', '轴首特技按全中解析');
     }
     if (kind === 'factor') {

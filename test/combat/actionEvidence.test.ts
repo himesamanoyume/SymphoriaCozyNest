@@ -37,7 +37,9 @@ it('单组投射物按独立子动作、元素和全部十二档正文核实次�
 it('倍率核对只比较基础值；定弦加成与额外轨道不制造缺口，确有差异的本体保留说明', () => {
   const skills = compileSkills('107001', heroes['107001'], {}, bundle, 0);
   const d = skills[0].damage.find(d => d.key === '10700101:seg:0')!;
-  expect(actionEvidence(skills)(d)).toContain('基础倍率合计待核');
+  expect(actionEvidence(skills)(d)).not.toContain('基础倍率合计待核');
+  const missing = { ...skills[0], damage: skills[0].damage.filter(p => p.nativeElementId !== 107001009) };
+  expect(actionEvidence([missing])(d)).toContain('基础倍率合计待核');
   const ref = { ...d, key: d.block!, reference: true, ratio: d.formula!.baseRatio * d.hits };
   expect(referenceGap(ref, [{ ...d, ratio: d.ratio * 2 }, { ...d, inactiveVariant: true }])).toBeUndefined();
   expect(referenceGap(ref, [])).toBe(0);

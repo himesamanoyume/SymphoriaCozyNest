@@ -1,6 +1,7 @@
 import { attributeList } from './build-growth.mjs';
 import { growthAt, splitList } from './cn-tables.mjs';
 import { shinyPools } from './shiny-pools.mjs';
+import { isDeepStrictEqual } from 'node:util';
 
 const byId = rows => new Map(rows.map(r => [String(r.id), r]));
 const labels = (table, field, key = 'id') => new Map(table.rows.map(r => [String(r[key]), table.texts['zh-CN'][r[field]]]));
@@ -16,6 +17,18 @@ function markRules(skill) {
     }
   }
   return marks;
+}
+
+export function pulseBonuses(nodes) {
+  const sums = {}, seen = new Set();
+  for (const node of nodes) {
+    if (seen.has(node.id)) throw Error(`源脉节点重复 ${node.id}`);
+    seen.add(node.id);
+    for (const [id,n] of Object.entries(attributeList(node.attrParam))) sums[id] = (sums[id] ?? 0) + n;
+    if (!isDeepStrictEqual(sums,attributeList(node.attrSumParam))) throw Error(`源脉累计差异 ${node.id}`);
+  }
+  for (const id of ['7','231']) if (id in sums) sums[id] /= 100;
+  return sums;
 }
 
 export function buildPets(cn, table, pets, growth, logic, version) {
@@ -46,8 +59,7 @@ export function buildPets(cn, table, pets, growth, logic, version) {
     return { id, potentials };
   });
   const pulses = new Map(t('pet_starsoul').rows.filter(r => r.type === 3).map(r => {
-    const values = attributeList(r.attrSumParam);
-    for (const id of ['7','231']) if (id in values) values[id] /= 100;
+    const values = pulseBonuses(t('pet_starsoul').rows.filter(n => n.templateId === r.templateId).sort((a,b) => a.id-b.id));
     return [r.templateId, values];
   }));
   const roles = labels(t('battle_tag'), 'title'), races = labels(t('pet_race'), 'raceType', 'ID');

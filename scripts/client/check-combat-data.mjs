@@ -13,7 +13,7 @@ if (args.some(a => !['--write', '--details'].includes(a) && !a.startsWith('--aga
 if (accept && !args.includes('--write')) throw Error('--reviewed 只能与 --write 一起使用');
 const current = readBatch();
 const { manifest, errors } = inspectBatch(current);
-console.log(`战斗批次 ${manifest.batch.slice(0, 16)}：客户端 ${manifest.client.gameVersion}（导出 ${manifest.client.exportVersion}），Wiki ${manifest.wiki.gameVersion}/${manifest.wiki.resourceVersion}`);
+console.log(`战斗批次 ${manifest.batch.slice(0, 16)}：客户端 ${manifest.client.gameVersion}（导出 ${manifest.client.exportVersion}），国服资源 ${manifest.cn.version}`);
 console.log(`来源行 ${manifest.client.rows}，待复核 ${manifest.review.length}，交叉校验错误 ${errors.length}`);
 if (args.includes('--details')) for (const item of manifest.review) console.log(item);
 if (against) {

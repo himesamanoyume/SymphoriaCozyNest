@@ -21,12 +21,12 @@ const run = (id: string, strengthTiming?: PetOpening['strengthTiming']) => evalu
 it('尾火羊与炎灼角羊按正文后置，提前生效的两种假设只放大对应阶段，不把4.5%发给搭档', () => {
   for (const id of ['500038', '500039']) {
     const normal = run(id), middle = run(id, 'beforePayment'), early = run(id, 'beforeTechnique');
-    expect(normal.parts.map(p => p.component.hits)).toEqual([1, 1, 6]);
+    expect(normal.parts.map(p => p.component.hits)).toEqual(id === '500038' ? [2, 1, 1, 6] : [5, 1, 6]);
     expect(normal).toEqual(run(id, 'afterPayment'));
     expect(middle.parts[0]).toEqual(normal.parts[0]);
     expect(early.parts[0].damage).toBeGreaterThan(normal.parts[0].damage);
     const panel = petOutputPanel(builds, id)!;
-    for (const index of [1, 2]) {
+    for (const index of [normal.parts.length - 2, normal.parts.length - 1]) {
       const factor = (out: typeof normal) => out.parts[index].outcomes[0].result.breakdown.strength;
       expect(factor(middle) - factor(normal)).toBeCloseTo(panel.base['229'] * 0.045 / 100);
       expect(factor(early)).toBe(factor(middle));
@@ -49,7 +49,7 @@ it('架势增幅仅列作用对象，不能转为敌方易伤或额外触发破�
   expect(petStateText(skill('500110'))).toContain('生命比例未知');
   expect(petStateText(skill('500814'))).toContain('末段砸地');
   expect(petStateText(skill('500353'))).toContain('自身攻击前');
-  expect(petStateText({ ...skill('500319'), descriptions: [['无伤害']] })).toContain('未确认命中');
+  expect(petStateText({ ...skill('500319'), descriptions: [[]] })).toContain('未确认命中');
 });
 
 it('蓝结晶只读冰刺命中及来源基础攻击，五次恶灵摄取只降攻一次，均不提供减防或易伤', () => {
@@ -65,8 +65,8 @@ it('蓝结晶只读冰刺命中及来源基础攻击，五次恶灵摄取只降�
     expect(attackDownText(s, panel.base)).toContain(`降低 ${expected}%`);
     expect(petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id] }).some(b => b.id === s.id)).toBe(false);
     if (!fixed) {
-      const miss = { ...s, descriptions: [[s.descriptions[0].at(-1)!.split('每枚冰刺')[0]]] };
-      // 只有一档的失配资料不能套用五档特技的预编译倍率。
+      const miss = { ...s, descriptions: [[]] };
+      // 缺档时不能套用五档特技的预编译倍率。
       expect(techniqueHits(miss)).toBe(0);
       expect(petAttackDown(miss, panel.base)).toBeUndefined();
     }

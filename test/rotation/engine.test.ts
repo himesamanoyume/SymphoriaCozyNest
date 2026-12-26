@@ -240,6 +240,17 @@ describe('排轴模拟', () => {
     expect(result.rows[4].marks.火).toBe(0);
   });
 
+  it('同一击按来源与目标等级差分别查伤害和破韧压制，先压制再按偶数取整', () => {
+    const run = (level: number) => simulateRotation({ actors, data, effects: [],
+      segments: [segment('a',{component:component('a',100,1,{nativeElementId:99})})],
+      waves:[{id:'w',name:'测试',gapMs:0,enemies:[enemy('e',100000,{level,toughnessMax:1000,toughness:1000,canBreak:true})]}],
+    }).rows[0];
+    expect(run(100).enemies[0].toughness).toBe(812);
+    expect(run(101).enemies[0].toughness).toBe(820);
+    expect(run(102).enemies[0].toughness).toBe(827);
+    expect(run(101).damage).toBe(960);
+  });
+
   it('普通技能按来源破韧值×技能破韧倍率逐击扣少量架势，不按目标上限百分比', () => {
     const result = simulateRotation({
       segments: [segment('a', {

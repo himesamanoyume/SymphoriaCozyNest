@@ -62,7 +62,7 @@ export function buildHeroes(cn, heroes, growth, gear, heroGrades, heroCosts, ski
         if (!cost || !title || !kinds[index]) throw Error(`角色技能缺失 ${sid}`);
         const levels = Array.from({ length: index < 4 ? 12 : 1 }, (_, i) => ({ level: i + 1,
           description: cn.description(sid, i + 1), cooldownSeconds: cost.cooldownMs / 1000, energyCost: cost.energyCost }));
-        return { id: sid, title, kind: kinds[index], icon: existsSync(`public${icon}`) ? icon : null, body: levels[0].description, levels };
+        return { id: sid, title, kind: kinds[index], icon: existsSync(new URL(`../../public${icon}`,import.meta.url)) ? icon : null, body: levels[0].description, levels };
       }) };
     return { id, name, profession, base, favorability, grades: Object.values(heroGrades[id]), recommendations: [] };
   });

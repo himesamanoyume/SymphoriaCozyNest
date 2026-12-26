@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { pagesFor } from './pick-version.mjs';
 import { buildSoulessence } from './build-soulessence.mjs';
 import { buildEquipment } from './build-equipment.mjs';
@@ -11,6 +12,7 @@ import { buildGrowth } from './build-growth.mjs';
 import { buildPets } from './build-pets.mjs';
 import { compilePetPrograms } from './pet-programs.mjs';
 import { passiveRecovery } from './pet-restoration.mjs';
+import { buildEnemies } from './build-enemies.mjs';
 import { buildHeroes, cnTables } from './cn-tables.mjs';
 import { checkClientEffects, compileEffectValues } from './effect-values.mjs';
 
@@ -360,7 +362,13 @@ const gear = buildEquipment(table, pairs);
 const growth = buildGrowth(table, templates, heroes, pets);
 const cn = cnTables(process.env.SYMPHORIA_CN_DIR ?? 'tmp/cn-35614636', levelIndex);
 const { skills: heroSkills, loadout } = buildHeroes(cn, heroes, growth, gear, heroGrades, heroCosts, skillNames);
-const resources = { 'hero-skills': heroSkills, loadout, soulessence: catalog, ...buildPets(cn, table, pets, growth, logic, version) };
+const resources = { 'hero-skills': heroSkills, loadout, soulessence: catalog, ...buildPets(cn, table, pets, growth, logic, version),
+  enemies: buildEnemies(cn, table, templates, enemyPhases) };
+const pressure = cn.table('template_levelpressure').rows.map((r,i) => {
+  if (r.id !== 1001+i || !(r.levelpressure>0 && r.break_levelpressure>0)) throw Error(`压制曲线异常 ${r.id}`);
+  return [r.levelpressure, r.break_levelpressure];
+});
+if (pressure.length !== 110) throw Error('等级压制表缺档');
 const petTechniques = compilePetPrograms(resources['pet-skills'], resources['pet-builds'], splitTechnique);
 for (const [id, pet] of Object.entries(resources['pet-skills'])) pet.levels = jointPets[id].levels;
 const effects = compileEffectValues(loadout, catalog);
@@ -371,7 +379,7 @@ const heroProfiles = Object.fromEntries(heroes.map(h => {
   if (!h.get_name || !/^[1-5]$/.test(h.get_position)) throw Error(`角色职业或名称缺失 ${h.get_id}`);
   return [h.get_id, { name: h.get_name, profession: h.get_position }];
 }));
-const shared = { version, cnVersion: cn.version, hashes, restraint, heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, gear, growth, petTechniques,
+const shared = { version, cnVersion: cn.version, hashes, restraint, pressure, heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, gear, growth, petTechniques,
   passiveRecovery: passiveRecovery(resources['pet-builds']), petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
   levels: jointPets[p.get_id].levels,
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
@@ -404,7 +412,7 @@ if (outFile === 'public/data/rotation.json') {
   const manifest = JSON.parse(readFileSync(path, 'utf8'));
   // PC 客户端 _index/version 为 1.0.0.30，热更新后的技能表另用导出报告和内容指纹绑定。
   const game = process.env.SYMPHORIA_CLIENT_VERSION ?? '1.0.0.30';
-  const run = (name, ...args) => execFileSync(process.execPath, [`scripts/client/${name}.mjs`,dir,...args], {
+  const run = (name, ...args) => execFileSync(process.execPath, [fileURLToPath(new URL(`./${name}.mjs`,import.meta.url)), dir,...args], {
     windowsHide:true, env: { ...process.env, SYMPHORIA_CLIENT_VERSION: game },
   });
   const localFile = 'public/data/hero-damage-local.json';
