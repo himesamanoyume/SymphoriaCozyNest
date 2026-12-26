@@ -5,7 +5,7 @@ local mod = { manages_status = true }
 -- 4.0.0：元素配置里 4 个嵌套键（baseEffectParams / formulaParams / baseIntParams /
 -- collectionDamageConfigs1）展开成「字段=值」，其余键仍按 3.0.0 的方式取标量；
 -- 表发现增加 Enemy / Monster / Hit 关键词，把敌人（弱点、架势）和命中相关的表一起推出来。
-local VERSION = "4.1.0"
+local VERSION = "4.1.1"
 local NS = "Azur.Gameplay.Table"
 local EMPTY = {}
 local TABLES = {
@@ -49,6 +49,16 @@ local TABLES = {
   { name = "TDAccessorySetTable", stem = "accessorySet", kind = "flat" },
   { name = "TDAccessoryQualityTable", stem = "accessoryQuality", kind = "flat" },
   { name = "TDAccessoryUpgradeTable", stem = "accessoryUpgrade", kind = "flat" },
+  -- 4.1.0 的发现队列在这些表之前已满。显式列出，避免它们再与普通物品争用配额。
+  { name = "TDPetTable", stem = "pet", kind = "flat" },
+  { name = "TDPetDnaTable", stem = "petDna", kind = "flat" },
+  { name = "TDPetFeatureTable", stem = "petFeature", kind = "flat" },
+  { name = "TDPetGradeTable", stem = "petGrade", kind = "flat" },
+  { name = "TDPetFavorabilityTable", stem = "petFavorability", kind = "flat" },
+  { name = "TDWeaponTable", stem = "weapon", kind = "flat" },
+  { name = "TDSoulessenceTable", stem = "soulessence", kind = "flat" },
+  { name = "TDSoulessenceGradeTable", stem = "soulessenceGrade", kind = "flat" },
+  { name = "TDSoulessenceRankTable", stem = "soulessenceRank", kind = "flat" },
 }
 
 -- 鎸夊悕瀛楀彂鐜伴澶栫殑琛細瑁呭/濂囨尝鐨勫畾涔夎〃锛堢墿鍝併€佽瘝鏉°€佸睘鎬э級涓嶅湪涓婇潰鐨勫浐瀹氭竻鍗曢噷锛?
@@ -226,7 +236,14 @@ local function flatten(g, value, depth)
       for i = 0, size - 1 do
         local okItem, item = pcall(invoke, g, value, "get_Item", { "System.Int32" }, i)
         if not okItem then item = invoke(g, value, "get_Item", { "System.Int32" }, i) end
-        items[#items + 1] = depth >= 2 and "<item>" or flatten(g, item, depth + 1)
+        -- 保留两层列表内的标量（属性克制、定弦、技能资源路径）；不递归展开第三层对象。
+        local scalar = type(item) == "number" or type(item) == "boolean" or type(item) == "string"
+        if depth >= 2 and not scalar then
+          local okText, str = pcall(read, g, item, "get_value")
+          items[#items + 1] = okText and type(str) == "string" and escape(str) or "<item>"
+        else
+          items[#items + 1] = flatten(g, item, depth + 1)
+        end
       end
       return "[" .. table.concat(items, "|") .. "]"
     end
@@ -507,7 +524,7 @@ local function timingRow(g, id, stats)
     local ok, nested = pcall(read, g, cfg, "get_skillControlData")
     if ok and nested then data, source = nested, "control" end
   end
-  local frames, refs, animations = {}, {}, {}
+  local frames, refs, animations, paths = {}, {}, {}, {}
   local limited, budget = false, 160
   local function each(obj, key, fn)
     local items = read(g, obj, key)
@@ -559,8 +576,25 @@ local function timingRow(g, id, stats)
     end)
   end) end
   if actual == "" or limited or err or control ~= "OK" then stats.incomplete = stats.incomplete + 1 end
+  -- 使用独立预算，路径缺失不会覆盖原时间记录或把路径误作命中帧。
+  if ok and data then
+    local pathOk = pcall(function()
+      local players = read(g, data, "get_skillPlayers")
+      for i = 0, math.min(count(g, players), 16) - 1 do
+        local player = invoke(g, players, "get_Item", { "System.Int32" }, i)
+        local tracks = read(g, player, "get_skillTrackDataPaths")
+        for slot = 0, count(g, tracks) - 1 do
+          if #paths >= 160 then paths[#paths + 1] = "LIMIT"; return end
+          local path = invoke(g, tracks, "get_Item", { "System.Int32" }, slot)
+          paths[#paths + 1] = i .. ":" .. slot .. ":" .. flatten(g, path, 1)
+        end
+      end
+      if count(g, players) > 16 then paths[#paths + 1] = "LIMIT" end
+    end)
+    if not pathOk then paths[#paths + 1] = "UNAVAILABLE" end
+  end
   return table.concat({id, state, direct, control, source, actual, fps, table.concat(frames, "|"),
-    tostring(switched), table.concat(refs, "|"), table.concat(animations, "|"), tostring(limited), escape(err or ""):sub(1,240)}, "\t")
+    tostring(switched), table.concat(refs, "|"), table.concat(animations, "|"), tostring(limited), escape(err or ""):sub(1,240), table.concat(paths, "|")}, "\t")
 end
 
 local function rowText(g, job, rawKey, label)
@@ -746,6 +780,8 @@ end
 
 local function rotationPriority(ns, name)
   if ns ~= NS or not name:match("^TD%w+Table$") then return end
+  if name == "TDHeroTable" or name == "TDHeroFavorabilityTable" or name == "TDSkillDescTable"
+    or name == "TDSkillDisplayTable" or name == "TDHeroSkillTable" then return 0 end
   if name == "TDGameTable" or name == "TDBattleInfoTable" or name == "TDEnemyPropertyskillTable"
     or name == "TDDungeonEnemyTable" or name:find("Rage", 1, true) then return 0 end
   local lower = name:lower()
@@ -1014,7 +1050,7 @@ function mod.on_tick(ctx)
       end
     end
     s.timing = newJob({ stem = "skill-timing", kind = "timing",
-      header = "skillId\tstatus\tdirect\tcontrol\tsource\tactualId\tfps\tframes(player:subSkill:key:count)\tswitchByMoveType\ttracks(player:slot:ref)\tanimations(map:skill:subSkill:state)\tlimited\tdetail" })
+      header = "skillId\tstatus\tdirect\tcontrol\tsource\tactualId\tfps\tframes(player:subSkill:key:count)\tswitchByMoveType\ttracks(player:slot:ref)\tanimations(map:skill:subSkill:state)\tlimited\tdetail\ttrackPaths(player:slot:path)" })
     s.jobs[#s.jobs + 1] = s.timing
     state = s
     status(ctx, s, "RUNNING")
