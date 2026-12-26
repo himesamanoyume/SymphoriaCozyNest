@@ -70,7 +70,7 @@ export function rememberAction(state: FollowState, actor: RotationActorBuild, pa
     if (kind==='星鸣技' || kind==='星决技' || kind==='星携技' && (actor.grade??0)>=2) state.balanceUntil=time+15000;
     state.balanceNext=d.balanceStage ? d.balanceStage%4+1 : 1;
   }
-  if (first && actor.heroId==='111001') {
+  if (actor.heroId==='111001' && (first || kind==='星鸣技')) {
     if (kind==='追击' && state.wing) state.wing={...state.wing,next:state.wing.next%3+1,remaining:state.wing.remaining-1};
     else {
       const enhanced=(actor.grade??0)>=1 && (kind==='星鸣技'||kind==='星决技');

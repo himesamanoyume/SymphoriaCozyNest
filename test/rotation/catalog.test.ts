@@ -169,6 +169,42 @@ it('红宝石实耗弹药，源千代鬼手实耗业火，分支不会互相扣�
   expect(hands(ghost.run(ghost.action('星鸣技'),basic))).toHaveLength(7);
 });
 
+it('佩佩四段强化按同一动作分配时长，施放前持有两枚同属性印记才引爆，切换后不能跳段',()=>{
+  const m=character('101008',0);
+  const full=data.skills['10100843'].seconds*1000;
+  const plans=buildCastPlans(0,m.skills,key=>({actor:0,ownerName:'佩佩',source:'hero',skillId:key.split(':')[0],skillTitle:'技能',panel:m.input.actors[0].panel,
+    heroLevel:100,selfMods:{},durationMs:full,chainMs:full,energyCost:0,energyPool:'hero',cooldownMs:0}),()=>({}));
+  const stages=plans.filter(p=>p.segment.component.balanceStage).map(p=>p.segment);
+  expect(stages).toHaveLength(4);
+  expect(stages.reduce((n,p)=>n+p.chainMs!,0)).toBeCloseTo(full);
+  const echo=m.action('星鸣技');
+  const rows=m.run(echo,echo,...stages);
+  expect(rows.at(-1)?.timeMs).toBeCloseTo(full+400);
+  expect(rows.filter(r=>r.componentName.includes('引爆'))).toHaveLength(4);
+  expect(rows.at(-1)?.marks.地).toBe(2);
+  expect(m.run(echo,m.action('星决技')).some(r=>r.componentName.includes('引爆'))).toBe(false);
+  expect(m.run(echo,{...stages[0],delayMs:15000}).at(-1)?.skipped).toContain('阴阳聚气');
+  const ally={...m.input.actors[0],index:1,heroId:'111001'};
+  const result=simulateRotation({...m.input,actors:[...m.input.actors,ally],segments:[echo,stages[0],{...m.action('跃击').parts![0],actor:1},stages[1],stages[0]]});
+  expect(result.rows.filter(r=>r.skipped).map(r=>r.skipped)).toEqual(['强化重击需按顺序续接']);
+  expect(result.rows.at(-1)?.damage).toBeGreaterThan(0);
+});
+
+it('法兰塔星鸣从末次命中计时，二、三段各自支付，一定弦最多两轮',()=>{
+  const m=character('111001',0), echo=m.action('星鸣技');
+  const parts=echo.parts!.map((p,i,rows)=>i===rows.length-1?{...p,delayMs:2500}:p);
+  const attacks=m.plans.filter(p=>p.kind==='追击').map(p=>paymentVariants(p));
+  const chase=attacks.map(list=>list.find(a=>a.parts!.some(p=>p.consume.风))??list[0]);
+  const rows=m.run({...echo,parts},...chase,chase[0]);
+  expect(rows.filter(r=>r.type==='overload' && !r.skipped)).toHaveLength(2);
+  expect(rows.at(-1)?.marks.风).toBe(0);
+  expect(rows.at(-1)?.skipped).toContain('追击需要');
+  expect(m.run({...echo,parts},{...chase[0],delayMs:2000}).at(-1)?.skipped).toContain('追击需要');
+  const upgraded=character('111001',1);
+  const cycle=[0,1,2].map(i=>upgraded.action('追击',i));
+  expect(upgraded.run(upgraded.action('星决技'),...cycle,...cycle,cycle[0]).filter(r=>r.skipped)).toHaveLength(1);
+});
+
 it('法兰塔追击必须顺序衔接，涂山小玉强化普攻受结缘窗口限制',()=>{
   const wing=character('111001',0);
   const chase=[0,1,2].map(i=>wing.action('追击',i));

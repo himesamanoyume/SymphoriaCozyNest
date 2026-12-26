@@ -383,7 +383,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 13,
+    engine: 14,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -989,6 +989,10 @@ export default function Rotation() {
         energyCost: meta.energyCost, energyPool: meta.energyPool,
         skillId: meta.skillId, source: meta.source, selfMods: meta.selfMods,
       };
+      if (part.component.balanceStage) {
+        const timing=planPartMap.get(`${meta.actor}:${found.component.key}`)?.plan;
+        if (timing) part.durationMs=part.chainMs=timing.durationMs;
+      }
       if (meta.actor < 0 || meta.source === 'idle') {
         flush();
         out.push(part);
@@ -1495,6 +1499,7 @@ export default function Rotation() {
             按完整动作时长衔接，直接命中在动作结束时依次结算，切换按 0.25 秒估算。命中次数缺失时按动作标签或倍率估算，缺少削韧数据的段只计伤害。有回能间隔的同一伤害元素在一次施放的同一时刻只回复一次。特殊回能、条件派生和取消时机未完全覆盖。搜索仅比较已评估的候选。
             {team.some(m=>m.heroId==='199008') && ' 枫糖法阵按每秒一次、共十次估算，重复施放刷新。继承连击取当前主控攻击力，二定弦爆炸取枫糖面板。'}
             {team.some(m=>m.heroId==='107002') && ' 米砂拾取只计行前等待，搜索按一次拾取同类全部种子估算。'}
+            {team.some(m=>m.heroId==='101008') && ' 佩佩强化重击四段共用一条动作时长，按四段均分估算。'}
             {team.map(m => m.pet && !rotationData?.joint?.pets[m.pet] ? ` ${petMap[m.pet]?.name ?? '所选奇波'}缺少独立技能映射，未计入其特技和合击。` : '')}
           </div>
         </Panel>

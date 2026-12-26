@@ -236,6 +236,12 @@ export function buildCastPlans(
       if (!parts.length) continue;
       const first = parts[0]!;
       const firstMeta = metaOf(group[0]!.key)!;
+      // 佩佩四段共用同一个强化重击动作，只有一条时长记录。按段均分，避免四次扣整套时长。
+      const stages=first.component.balanceStage ? new Set(components.flatMap(d=>d.balanceStage ? [d.balanceStage] : [])).size : 1;
+      if (stages>1) for(const part of parts) {
+        part.durationMs/=stages;
+        part.chainMs=part.durationMs;
+      }
       const durationMs = Math.max(...parts.filter(part => !part.component.mark && !part.component.markParent).map(part => part.durationMs));
       // 当前导出没有命中/取消帧，整次施放按完整动作时长衔接下一动作。
       const chainMs = durationMs;
