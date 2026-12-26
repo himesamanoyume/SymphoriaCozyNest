@@ -147,6 +147,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       const links = rows.map(d => d.key);
       const heals = skill?.heal.filter(h => h.sourceText.includes(clause)) ?? [];
       if (heals.length) {
+        if (id==='10800222' && heals[0].evidence?.elementId===108002071) return record('交叉核对','离场星携第52帧生成480066，战场物施放48006601，治疗108002071六次、公式2053倍率3%；启动延迟与来源面板索引仍为估算',['compileHealing','vitalityTimes','pulseSchedule']);
         if (heals.every(h => h.evidence)) return record('交叉核对', '治疗倍率、基准与正文次数；生效顺序仍按估算', heals.map(h => h.key));
         const basis = heals.map(h => `${h.trigger} ${h.basis}×${h.ratio}%${h.interval ? `，每${h.interval}秒共${h.ticks}次` : ''}`);
         if (heals.every(h => h.trigger && h.ratio > 0 && (h.ticks ?? 0) > 0)) {

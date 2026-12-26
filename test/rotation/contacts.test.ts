@@ -168,3 +168,17 @@ it('仅双血条灵蝶用闹脾气轨道，跨线后一击才减伤、限削韧�
     expect(manual.rows[2].damage).toBe(1000);
   }
 });
+
+it('离场星携按第52帧召唤后立即启动估算，治疗六次，转交前后回能归实际主控',()=>{
+  const {input,plans}=setup('108002',4);
+  const carry=paymentVariants(plans.find(p=>p.skillId==='10800222' && p.kind==='星携技')!)[0];
+  const owner={...input.actors[0],carries:[{phase:'leave' as const,segment:carry}]};
+  const ally={...owner,index:1,heroId:'107003',carries:[]};
+  const hit={...carry,parts:undefined,kind:'普攻',actor:1,skillId:'test',durationMs:1,chainMs:1};
+  const times=[1317,2949,2950,4950,7033,8950,10949,10950,14000];
+  const segments=times.slice(1).map((ms,i)=>({...hit,delayMs:ms-times[i]-1}));
+  const result=simulateRotation({...input,actors:[owner,ally],segments});
+  expect(result.rows.map(r=>r.timeMs)).toEqual(times.map(ms=>ms+250));
+  expect(result.rows.map(r=>r.energy[0].hero)).toEqual([6,6,7,8,9,10,10,11,11]);
+  expect(result.rows.map(r=>r.energy[1].hero)).toEqual([0,0,5,10,15,20,20,25,25]);
+});

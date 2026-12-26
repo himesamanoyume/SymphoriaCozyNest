@@ -14,15 +14,16 @@ const at = (...ms: number[]) => ms.map((n, i) => ({ ...entries(corrected)[2], de
 it('活力之灵从离场延续六跳，续期只归治疗者，回能分给正确成员', () => {
   const team = [main, actor('108002', 4, '10132'), actor('108003')];
   for (const waitForHeal of [true, false]) {
-    const end = waitForHeal ? 10000 : 12000;
-    const params = { ...input, axis: at(0, 1999, 2000, end + 7999, end + 8000, end + 23999, end + 24000), preparation: { waitForHeal } };
+    const times=[1083,2950,4950,7033,8950,10950].map(ms=>ms-(waitForHeal?1083:0));
+    const end = times[5];
+    const params = { ...input, axis: at(0, 1082, 1083, end + 7999, end + 8000, end + 23999, end + 24000), preparation: { waitForHeal } };
     const r = teamReplay(params)(team);
     const active = (id: string) => r.axisResult.rows.map(row => row.snapshot!.bonuses.filter(b => b.sourceId === id && b.member === 1).length);
     const first = Number(waitForHeal);
     expect(active('1900430')).toEqual([first, first, 1, 1, 0, 0, 0]);
     expect(active('10800261')).toEqual([first, first, 1, 1, 1, 1, 0]);
     const water = r.healing.filter(h => h.skill === '10800222');
-    expect(water.map(h => h.time ?? 0)).toEqual(Array.from({ length: 6 }, (_, i) => 2 * (i + 1 - first)));
+    expect(water.map(h => h.time ?? 0)).toEqual(times.map(ms=>ms/1000));
     expect(water.every(h => h.source === 1 && h.recipients[0].unit === water[0].recipients[0].unit)).toBe(true);
     expect(r.energy.knownRecovery).toBe(40);
     expect(r.energy.supports[0].knownRecovery).toBe(16);

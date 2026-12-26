@@ -33,7 +33,7 @@ it('米砂治疗逐级关联客户端原始行，星决五窗与离场四窗独�
 it('周期治疗保留完整跳数，2053 只解析来源语义，不混用星鸣和星携等级', () => {
   expect(heals('11200213')[0]).toMatchObject({ ticks: 10, interval: 2 });
   expect(heals('10800222')[0]).toMatchObject({ ticks: 6, interval: 2, ratio: 3 });
-  expect(heals('10800222')[0].evidence).toBeUndefined();
+  for(let level=1;level<=12;level++) expect(heals('10800222',level)[0].evidence).toMatchObject({formula:2053,elementId:108002071,rows:[7548+level]});
   const ref = { skillId: '48006601', level: 12, elementId: 108002071 };
   expect(resolveHeroFormula(bundle.formulas!, ref, 0)).toMatchObject({ kind: 'heal', owner: 'source', statIndex: 4, ratio: 3, flat: 0 });
   expect(resolveHeroFormula(bundle.formulas!, { ...ref, skillId: '10800222' }, 0)).toBeNull();

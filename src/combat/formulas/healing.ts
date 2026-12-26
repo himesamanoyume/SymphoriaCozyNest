@@ -2,7 +2,7 @@ import type { DamageComponent, HealComponent, ParsedSkill } from '../../logic/sk
 import type { SupportStep } from '../optimizer/supportPlan';
 import { resolveHeroFormula, type HeroFormulas } from './hero';
 import { igniteGroups } from './hits';
-import { healingPulse } from '../../data/combatRules';
+import { healingPulse, vitality } from '../../data/combatRules';
 
 const healing: Record<string, { el: number; ticks: number }> = {
   '10700213': { el: 107002022, ticks: 5 }, '10700222': { el: 107002240, ticks: 4 },
@@ -12,7 +12,7 @@ export const selfHealSkills = new Set(['10800101','1900880']);
 const windowsForIgnite = igniteGroups.reduce((sum, [, hits]) => sum + hits, 0);
 export const igniteThrusts = igniteGroups.slice(0,2).reduce((sum, [, hits]) => sum + hits, 0);
 
-/** 只关联同技能、同等级、同倍率和同基准的治疗。不把 48006601 的 2053 静默改挂到星携。 */
+/** 保留战场物的原生等级键。星携召唤关系由行为轨道证明，父技能字段仍指向星鸣。 */
 export function compileHealing(skill: ParsedSkill, formulas?: HeroFormulas): HealComponent[] {
   return skill.heal.map(heal => {
     const text = heal.sourceText;
@@ -24,6 +24,12 @@ export function compileHealing(skill: ParsedSkill, formulas?: HeroFormulas): Hea
       : skill.id === '10700213' || skill.id === '11200201' ? '每段命中' : '施放';
     const ticks = periodic ? Math.floor(duration / interval) : Number(repeated?.[2] ?? 1);
     const result: HealComponent = { ...heal, ticks, trigger, maximum: !!repeated?.[1], interval: periodic ? interval : undefined };
+    if (formulas && skill.id==='10800222') {
+      const rule=resolveHeroFormula(formulas,{skillId:vitality.skill,elementId:vitality.element,level:skill.level},0);
+      if (rule?.kind!=='heal' || rule.owner!=='source' || rule.statIndex!==4 || rule.flat!==0 || rule.basis!==heal.basis ||
+        rule.ratio!==heal.ratio || ticks!==vitality.frames.length) throw Error(`活力之灵治疗来源不符 Lv${skill.level}`);
+      return {...result,ratio:rule.ratio,evidence:rule.evidence};
+    }
     const track = healing[skill.id];
     if (!formulas || !track) return result;
     const ref = { skillId: skill.id, elementId: track.el, level: skill.level };

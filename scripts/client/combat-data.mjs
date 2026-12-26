@@ -101,7 +101,10 @@ export function inspectBatch(batch) {
     else if (hand) check(p[11] === 450 && p[12] === 2, `${el}: 鬼手普通条件变化`);
     else if (gate === 1007) check(p[9] === 109002438 && p[10] === 0, `${el}: 勇毅投枪正向条件变化`);
     else if (gate === 1008) check(p[11] === 109002438 && p[12] === 1, `${el}: 勇毅投枪反向条件变化`);
-    if (config.type === 5 && formula === 2053 && el === '108002071') review.push(`${el}: 公式 2053 来源面板索引与星携归属待核，不作伤害`);
+    if (config.type === 5 && formula === 2053 && el === '108002071') {
+      check(shared.precision.vitality?.element===+el && shared.precision.vitality?.skill==='48006601',`${el}: 活力之灵治疗归属变化`);
+      review.push(`${el}: 离场星携召唤活力之灵已核实；公式 2053 来源面板索引及战场物启动延迟待核`);
+    }
     else check(config.type === 5 ? formula === 104 : [1, 2, 6, 7].includes(config.type) && [2, 23, 101].includes(formula), `${el}: 未映射类型/公式 ${config.type}/${formula}`);
   }
   for (const id of Object.keys(tree)) {

@@ -3,6 +3,7 @@ import type { AxisLedgerRow } from '../../logic/axis';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { actionOf, castSequence, isChase } from './casts';
 import { jessieFullHit } from '../rules/derivedHeavy';
+import { vitality } from '../../data/combatRules';
 
 export interface UtilityEvent {
   member: number;
@@ -109,7 +110,8 @@ export function utilityReport(team: TeamMemberState[], main: number, plan: Suppo
     if (skill === '10101422') grant('敌方', '冰冻', 1);
     if (skill === '10101412') grant('召唤物', plan?.coffin ? `木棺第${plan.coffin.stage}型` : '木棺', 18);
     if (skill === '10800213') courageSpirit(grant, team[member].grade);
-    if (skill === '10800222') grant('召唤物', '活力之灵', plan?.waitForHeal === false ? 12 : 10);
+    if (skill === '10800222') grant('召唤物', '活力之灵', plan?.waitForHeal === false ? 12 :
+      (vitality.life-Math.round(vitality.frames[0]*1000/vitality.fps))/1000);
     if (skill === '10800212') grant('召唤物', '智慧之灵', team[member].grade >= 1 ? 20 : 10);
   }
   const casts = castSequence(axis.rows.map(r => r.component));

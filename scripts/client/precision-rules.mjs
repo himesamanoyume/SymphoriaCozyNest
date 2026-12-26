@@ -112,6 +112,8 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   const variants = new Map();
   const own=new Map(), summon=[], pulse={}, buffRefs=new Map();
   const butterfly=butterflyEvidence();
+  const vitality={frames:[]};
+  let healingRef;
   const ownPath=(slot)=>`player[0].track[${slot}].resolved.view.get_behaviorlineControl[0].get_behaviorList[0].resolved.view`;
   const pulseRoot=slot=>ownPath(slot)+'.get_elementDataList[0].resolved.view';
   const child='.get_triggerEffectList[0].get_targetElementUID.resolved.view';
@@ -125,6 +127,27 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
       const [kind,source,id,path,state,type,via,text] = line.split('\t');
       if (state !== 'OK') continue;
       if (source==='skill' && (id==='40001128'||id==='40006515'||id==='40006535')) butterfly.read(index,kind,id,path,type,via,text);
+      if (source==='skill' && id==='10800222' && kind==='object' && path===ownPath(6)) {
+        const f=fields(text);
+        assert.equal(type,'Azur.Core.MMap.ConfigSummonBehaviorData');
+        assert.deepEqual([f.get_summonUnitId,f.get_summonDelayTime,f.get_summonCount,f.get_targetExecutionEnvironment],['480066','0','1','3']);
+        vitality.spawn=+f.get_startFrame;
+        vitality.life=+f.get_summonLifeTime;
+      }
+      if (source==='skill' && id==='48006601' && /^player\[0\]\.track\[[3-8]\]\./.test(path)) {
+        if (kind==='object' && type==='Azur.Core.MMap.ConfigInjectToTargetKeyFrameBehaviorData') {
+          const f=fields(text);
+          assert.deepEqual([track.get_mute,track.get_trackGroupIndex,control.get_startFrame,f.get_targetExecutionEnvironment,
+            f.get_frameCount,f.get_interval],['false','1',f.get_startFrame,'3','4','1200']);
+          vitality.frames.push(+f.get_startFrame);
+        } else if (kind==='ref' && path.endsWith('.get_elementBaseDatas[0]')) {
+          assert(text.endsWith('ast_108002071.asset'));
+          if (!healingRef) healingRef=index;
+          else assert.equal(via,`row:${healingRef}`);
+        } else if (kind==='object' && path.endsWith('.get_elementBaseDatas[0].resolved.view')) {
+          vitality.element=+fields(text).get_elementConfigId;
+        }
+      }
       if (source==='skill' && id==='11200213' && (kind==='object'||kind==='values')) {
         for (const slot of [10,11]) {
           const root=pulseRoot(slot),target=root+child;
@@ -264,6 +287,14 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   assert.deepEqual(pulse,{frame:128,10:[112002107,2000,18100,true],11:[112002125,2000,18100,true],
     '10Target':112002001,'11Target':112002126,formula:5,energy:1,heal:112002041,mitti:[0,1000,10000,false]});
   assert.deepEqual(summon,Array(2).fill([310963,180,0,40000,1,3]));
+  const item=rows('battlefieldItem').find(row=>row[0]==='480066');
+  assert(item.includes('get_skillList={1=48006601}') && item.includes('get_param={Delay=8.0}'));
+  assert.equal(formulas.get('2053'),'(source.MAXHP[4]*A)/10000+H');
+  assert.deepEqual(vitality,{spawn:52,life:11500,frames:[13,125,245,370,485,605],element:108002071});
+  assert.equal(timings['10800222'].fps,60);
+  assert.equal(timings['48006601'].fps,60);
+  vitality.fps=timings['48006601'].fps;
+  vitality.skill='48006601';
   const buffs=Object.fromEntries([...own].map(([id,{frame,ms,element}])=>[id,[frame,ms,element]]));
   assert.deepEqual(buffs,{10100812:[0,15000,101008038],10100813:[193,15000,101008038],10900143:[10,8000,109001270]});
   for (const [id,entries] of Object.entries(contacts)) for (const {player,frames} of Object.values(entries)) {
@@ -272,7 +303,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   assert.equal(contacts['11200213'][112002105].frames[0],pulse.frame);
   assert.deepEqual(contacts['10800213'][108002041].frames,[192]);
   assert.equal(index,3026641);
-  return {digest,profiles,marks,contacts,buffs,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  return {digest,profiles,marks,contacts,buffs,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

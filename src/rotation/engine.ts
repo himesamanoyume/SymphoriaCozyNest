@@ -1976,8 +1976,8 @@ export class RotationRunner {
       else state.readyAt.delete(key);
     };
     setCooldown(action.cooldownMs);
-    const fromStart=nativeClock && native==='10800312' && actionKind==='星鸣技';
-    if (fromStart && energy) startPulse(energy,action.skillId,actionKind,start);
+    const fromStart=nativeClock && ((native==='10800312' && actionKind==='星鸣技') || (native==='10800222' && actionKind==='星携技'));
+    if (fromStart && energy) startPulse(energy,action.skillId,actionKind,start,true);
 
     const castWave=state.waveIndex;
     if (summonAt!==undefined && spirit) {

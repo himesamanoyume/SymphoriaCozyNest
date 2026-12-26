@@ -77,6 +77,8 @@ interface BattleSaved {
   clocked: boolean;
 }
 export type BattleHandle = ReturnType<typeof createBattle>;
+/** 消除小数秒相加在到期边界引入的尾差，保留子毫秒时点。 */
+export const endsAt=(time:number,seconds:number)=>Math.round((time+seconds)*1e9)/1e9;
 const matches = (event: Event, query: Query) =>
   (query.kind === undefined || event.kind === query.kind) &&
   (query.actor === undefined || event.actor === query.actor) &&
@@ -149,7 +151,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
   }
   function grant(def: Stack, amount: number, time?: number) {
     const current = stacks(def.id);
-    const end = def.seconds !== undefined && time !== undefined ? time + def.seconds : undefined;
+    const end = def.seconds !== undefined && time !== undefined ? endsAt(time,def.seconds) : undefined;
     if (def.seconds !== undefined && time === undefined) uncertain.add(def.id);
     if (def.independent && def.mode === 'add') {
       const list = [...(states.get(def.id) ?? []), { amount: Math.min(def.max, amount), end }];
@@ -256,7 +258,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
             const active = states.get(action.expireAfter);
             if (!active?.length) continue;
             if (event.time === undefined) uncertain.add(rule.id);
-            else for (const item of active) item.end ??= event.time + action.seconds;
+            else for (const item of active) item.end ??= endsAt(event.time,action.seconds);
           } else if ('remove' in action) {
             const status = action.remove, before = observe ? stacks(status) : 0;
             if (states.delete(status)) revision++;

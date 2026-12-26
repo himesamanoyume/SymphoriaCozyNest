@@ -8,7 +8,9 @@ export const propertyProfiles: Readonly<Record<string, {
 }>> = rules.precision.profiles;
 export const contactFrames: Readonly<Record<string, Record<number, { player: number; frames: readonly number[] }>>> = rules.precision.contacts;
 export const markEffects = rules.precision.marks;
-export const { healingPulse, mittiPulse, spirit: spiritTiming } = rules.precision;
+export const { healingPulse, mittiPulse, spirit: spiritTiming, vitality } = rules.precision;
+// 战场物图的 Delay 单位没有执行证据。按生成时启动子动作估算，分帧先相加后取整。
+export const vitalityTimes=vitality.frames.map(frame=>Math.round((vitality.spawn+frame)*1000/vitality.fps));
 export const buffFrames:Readonly<Record<string,readonly number[]>>=rules.precision.buffs;
 export const burnTicks = Math.floor(markEffects.burn.duration / markEffects.burn.interval);
 

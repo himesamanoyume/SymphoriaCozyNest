@@ -75,7 +75,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('来源版本独立且运行数据指纹可复现，未归属与未解释的元素不冒充伤害', () => {
   expect(inspectBatch(batch)).toEqual({ manifest, errors: [] });
-  expect(manifest.review).toContain('108002071: 公式 2053 来源面板索引与星携归属待核，不作伤害');
+  expect(manifest.review).toContain('108002071: 离场星携召唤活力之灵已核实；公式 2053 来源面板索引及战场物启动延迟待核');
   expect(manifest.review.some(s=>s.startsWith('101003229:'))).toBe(false);
   const changed=structuredClone(batch);
   changed['hero-element-names'].elements['101003229'][0]='引爆伤害';

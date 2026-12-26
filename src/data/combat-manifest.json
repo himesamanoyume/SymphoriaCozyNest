@@ -10,7 +10,7 @@
     "sha256": "cb471a554644c73fb904752c9756f23844aab5df583514d732cd04d8db77b189",
     "rows": 10260
   },
-  "batch": "52c69ebd17b46885f9c65745a00f61d29e88e3549340e1925d0a3b4ad54381b6",
+  "batch": "b2c42973408e44806624ae8cb2b6e51a729a8d5e74eea1dff68572227eb65ef3",
   "hashes": {
     "hero-skills": "91b4b4f22bd7d37ec80b9539349c55ae88fbe017a80993eb4ff652c065b35219",
     "hero-formulas": "3e8371f8b1112cc9f368dd7af45907ac21bd2b5079bff1dccd08e5880c4e3ff7",
@@ -26,9 +26,9 @@
     "enemy-break": "616372819357c36f02ed9bb42f8d397fccc608f78f718ba58ce7c36712fcd986",
     "effects": "163e7ff58eaff82802621bacdb12b4f48b454e87c2c58882276d7f275e4a94f4",
     "bond": "1cbaf536a201f1ba4e859952a23828aeace231ff26798b6fd4a5377999745c51",
-    "shared": "30125da78f1b187c59cf6aba5101c64127c154b2cf2c176d3cf3af12534882b4"
+    "shared": "2a575d3180b1a217cff153458324e0aa407deee42a32098ad42800624a87fd5c"
   },
   "review": [
-    "108002071: 公式 2053 来源面板索引与星携归属待核，不作伤害"
+    "108002071: 离场星携召唤活力之灵已核实；公式 2053 来源面板索引及战场物启动延迟待核"
   ]
 }

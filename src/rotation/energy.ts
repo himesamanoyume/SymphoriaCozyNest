@@ -9,14 +9,14 @@ export interface ActorEnergy extends RecoveryState {
   petMax: number;
   petBoostUntil?: number;
   // 每名角色目前仅一个周期来源。续期替换整个记录，搜索分支可安全共享旧值。
-  pulse?: Readonly<{ skill: string; since: number }>;
+  pulse?: Readonly<{ skill: string; since: number; offsets?:readonly number[] }>;
 }
 
-export function startPulse(pool: ActorEnergy, skill: string, kind: string, time: number) {
+export function startPulse(pool: ActorEnergy, skill: string, kind: string, time: number, native=false) {
   if (skill === '10101013') skill = '10101061';
   if (!periodic[skill] || kind !== (skill === '10800222' ? '星携技' : skill === '10800312' ? '星鸣技' : '星决技')) return;
   // since 为第一个周期边界的前一格。立即触发的首跳由施放事件派发，(from,to] 不会重复计入。
-  pool.pulse = { skill, since: time-(periodic[skill].immediate?periodic[skill].interval*1000:0) };
+  pool.pulse = { skill, since: time-(periodic[skill].immediate?periodic[skill].interval*1000:0),offsets:native?periodic[skill].offsets:undefined };
 }
 
 export function restore(pool: ActorEnergy, amount: number) {
@@ -40,6 +40,10 @@ export function healingPulses(pools: Map<number,ActorEnergy>, from:number, to:nu
     const {since,skill}=pulse;
     const rule=periodic[skill];
     if (!rule?.heal) continue;
+    if (pulse.offsets) {
+      for (const offset of pulse.offsets) if (since+offset>from && since+offset<=to) due.push({owner,skill,time:since+offset});
+      continue;
+    }
     const interval=rule.interval*1000;
     for (let i=Math.max(1,Math.floor((from-since)/interval)+1);i<=rule.ticks && since+i*interval<=to;i++) {
       due.push({owner,skill,time:since+i*interval});
@@ -65,7 +69,8 @@ export function pulseGains(actors: readonly RotationActorBuild[], pools: Map<num
     if (!pulse) continue;
     const { since, skill } = pulse;
     const rule = periodic[skill];
-    const count = (time: number) => Math.min(rule.ticks, Math.max(0, Math.floor((time - since + 1e-6) / (rule.interval * 1000))));
+    const count = (time: number) => pulse.offsets ? pulse.offsets.reduce((n,ms)=>n+Number(since+ms<=time),0)
+      : Math.min(rule.ticks, Math.max(0, Math.floor((time - since + 1e-6) / (rule.interval * 1000))));
     const ticks = count(to) - count(from);
     if (!ticks) continue;
     pulseRecovery(skill, grade, rule.energy ?? 0, 0,

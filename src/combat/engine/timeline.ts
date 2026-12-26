@@ -4,7 +4,7 @@ import { applyBonuses, scoringPanels, type EffectOrigin, type StatsResult, type 
 import type { DamageComponent } from '../../logic/skills';
 import { actionOf, castSequence, isChase } from './casts';
 import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
-import { createBattle, type Trace } from './events';
+import { createBattle, endsAt, type Trace } from './events';
 import { createJournal } from './journal';
 import { pulseSchedule } from './clock';
 import { criticalBranches, type HitGroup } from './critical';
@@ -218,7 +218,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
             if (bonus.effect.source.member !== pulse.member || bonus.refreshOnHeal !== pulse.skill) continue;
             const end = renewed.get(bonus) ?? (bonus.pending ? 0 : bonus.seconds);
             journal?.transfer(bonus, pulse.time, end !== undefined && end <= pulse.time ? 0 : bonus.count, bonus.count);
-            renewed.set(bonus, pulse.time + (bonus.seconds ?? Infinity));
+            renewed.set(bonus, endsAt(pulse.time,bonus.seconds ?? Infinity));
             previous = -1;
           }
         }
