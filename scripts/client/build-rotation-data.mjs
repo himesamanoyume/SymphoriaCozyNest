@@ -13,7 +13,7 @@ import { buildPets } from './build-pets.mjs';
 import { compilePetPrograms } from './pet-programs.mjs';
 import { passiveRecovery } from './pet-restoration.mjs';
 import { buildEnemies, defenseReference } from './build-enemies.mjs';
-import { buildHeroes, cnTables } from './cn-tables.mjs';
+import { buildHeroes, cnTables, checkSkillTables, giftCatalog } from './cn-tables.mjs';
 import { checkClientEffects, compileEffectValues } from './effect-values.mjs';
 
 const dir = process.argv[2];
@@ -361,6 +361,7 @@ const { catalog, effects: soulEffects } = buildSoulessence(table, version);
 const gear = buildEquipment(table, pairs);
 const growth = buildGrowth(table, templates, heroes, pets);
 const cn = cnTables(process.env.SYMPHORIA_CN_DIR ?? 'tmp/cn-35614636', levelIndex);
+const crossChecks=checkSkillTables(cn,rows,table);
 const { skills: heroSkills, loadout } = buildHeroes(cn, heroes, growth, gear, heroGrades, heroCosts, skillNames);
 const resources = { 'hero-skills': heroSkills, loadout, soulessence: catalog, ...buildPets(cn, table, pets, growth, logic, version),
   enemies: buildEnemies(cn, table, templates, enemyPhases) };
@@ -385,6 +386,7 @@ const shared = { version, cnVersion: cn.version, hashes, restraint, pressure, de
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
 }])) };
 const sharedHash = hash(JSON.stringify(shared));
+const gifts=giftCatalog(cn,heroProfiles);
 const errors = checkClientEffects(shared, catalog);
 if (errors.length) throw Error(errors.join('\n'));
 const data = {
@@ -444,10 +446,11 @@ if (outFile === 'public/data/rotation.json') {
   manifest.batch = hash(JSON.stringify(manifest.hashes));
   writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
   writeFileSync('src/data/combat-rules.json', JSON.stringify(shared) + '\n', 'utf8');
+  writeFileSync('src/data/gifts.json', JSON.stringify(gifts) + '\n','utf8');
   writeFileSync('src/rotation/version.ts',
     `// 由 build-rotation-data.mjs 与 rotation.json 同步生成。\nexport const rotationHash = '${hash(JSON.stringify(data))}';\nexport const sharedHash = '${sharedHash}';\n`, 'utf8');
 }
-console.log(JSON.stringify({ outFile, timings: timingOk, weakBreak: Object.keys(weakBreak).length,
+console.log(JSON.stringify({ outFile, crossChecks, timings: timingOk, weakBreak: Object.keys(weakBreak).length,
   recovery: Object.keys(recovery).length, petEnergy: Object.keys(petEnergy).length,
   petDirect: Object.values(petTechniques).filter(tiers => tiers[4].parts.length).length,
   abyssBuffs: abyssBuffs.length,

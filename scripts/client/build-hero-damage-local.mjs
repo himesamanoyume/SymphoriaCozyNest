@@ -1,10 +1,11 @@
 // 本地骨架：用客户端元素行重建「技能 → 等级 → 段」结构。
-// 只写结构（元素 id + 每级倍率），标签/窗口由 hero-damage.json 按元素 id 关联。
+// 只写元素与每级倍率，动作标签取自同批次客户端元素配置。
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { clientVersion, pagesFor, pickVersion } from './pick-version.mjs';
 
-const dir = process.argv[2] ?? 'tmp/runtime-dump-2.3.2';
+const dir = process.argv[2];
+if (!dir) throw Error('请指定客户端导出目录');
 const out = process.argv[3] ?? 'public/data/hero-damage-local.json';
 
 const version = pickVersion(dir, process.argv[4]); // 默认取目录里最高的一批导出

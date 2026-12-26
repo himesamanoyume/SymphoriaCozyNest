@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildSegments, hitLabel, mergeSegments, parseElementLabel, type HeroSegmentBundle } from "../src/logic/heroSegments";
 import { parseSkill } from "../src/logic/skills";
@@ -51,15 +51,16 @@ describe("命中序号", () => {
 });
 
 describe("本地段：西芙莉雅", () => {
-  it("普攻 233% 作参考父行，紧跟第一/二/三段（不再凭空造命中数）", () => {
+  it("普攻按三段六击还原，合计 233.1% 与正文取整一致", () => {
     const { merged } = parse("107001", "10700101", 12);
     const at = merged.findIndex((row) => row.reference && row.ratio === 233);
     expect(at).toBeGreaterThanOrEqual(0);
     expect(merged.slice(at + 1, at + 4).map((row) => [row.name, row.ratio, row.hits])).toEqual([
       ["普攻 第一段", 31.5, 1],
-      ["普攻 第二段", 31.5, 1],
-      ["普攻 第三段", 46.2, 1],
+      ["普攻 第二段 第一击~第二击", 31.5, 2],
+      ["普攻 第三段 第一击~第三击", 46.2, 3],
     ]);
+    expect(merged.slice(at+1,at+4).reduce((sum,d)=>sum+d.ratio*d.hits,0)).toBeCloseTo(233.1,8);
   });
 
   it("重击 100.8% 拆成 50.4%×2，闪击 113% 拆成 37.8%×3", () => {
@@ -132,7 +133,7 @@ describe("本地段：西芙莉雅", () => {
     const { merged } = parse("107001", "10700101", 12);
     const quick = merged.find((row) => row.nativeAction === "闪击");
     expect(quick?.name).toBe("闪击 第一击~第三击");
-    const stage = merged.find((row) => row.name === "普攻 第二段");
+    const stage = merged.find((row) => row.name === "普攻 第二段 第一击~第二击");
     expect(stage?.sourceText).toContain("该攻击第 2 段");
     expect(stage?.sourceText).toContain("至多233%");
   });
@@ -161,9 +162,8 @@ describe("本地数据完整性", () => {
     expect(missing).toBeLessThan(3000);
   });
 
-  it("维基转储已移出运行时数据目录", () => {
-    const wiki = read("hero-damage");
-    expect(wiki.schema).toBe(2);
-    expect(Object.keys(wiki.heroes)).toHaveLength(0);
+  it("旧伤害占位表和命中窗口不再随客户端批次发布", () => {
+    for (const path of ['public/data/hero-damage.json','public/data/meta.json','src/data/hit-windows.json']) expect(existsSync(path)).toBe(false);
+    expect(read('hero-formulas').source.exportVersion).toBe('4.1.1');
   });
 });

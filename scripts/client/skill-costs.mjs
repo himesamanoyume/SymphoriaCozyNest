@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pagesFor } from './pick-version.mjs';
 
-/** 只对照正文技能本体。星携的客户端列为零，不据此删除 Wiki 切换间隔或推断可以连放。 */
+/** 星携的技能等级冷却列为零，切换间隔由技能逻辑表单独给出。 */
 export function checkSkillCosts(heroes, rows) {
   const expected = new Map(), active = new Set(), seen = new Set(), errors = [];
   const counts = { echo: 0, ultimate: 0, carry: 0 };
@@ -33,7 +33,7 @@ export function checkSkillCosts(heroes, rows) {
     const seconds = Number(cd) / 1000;
     if (entry.kind === '星携技') {
       counts.carry++;
-      if (seconds !== entry.cooldownSeconds) carryDifferences.push({ key, sub, seconds, wiki: entry.cooldownSeconds });
+      if (seconds !== entry.cooldownSeconds) carryDifferences.push({ key, sub, seconds, logicSeconds: entry.cooldownSeconds });
       if (seconds !== 0) errors.push(`${key}: 星携冷却列变化，请重新核对切换规则`);
     } else {
       if (seconds !== entry.cooldownSeconds) errors.push(`${key}: 基础冷却 ${seconds} ≠ ${entry.cooldownSeconds}`);

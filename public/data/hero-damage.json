@@ -1,8 +1,0 @@
-{
-  "schema": 2,
-  "source": "https://promilia.wiki",
-  "gameVersion": "1.0.0.30",
-  "resourceVersion": "3217420",
-  "note": "只保留 schema 与版本信息。逐段数值、段名与分组全部来自本地客户端导出：hero-damage-local.json（元素 id + 每次命中百分比）、hero-element-names.json（元素名）、hero-skill-tree.json（技能名与父子关系）、hero-element-attrs.json（属性结构）。维基原始转储留在 data-wiki/hero-damage.json，仅供对照，运行时不读取。",
-  "heroes": {}
-}

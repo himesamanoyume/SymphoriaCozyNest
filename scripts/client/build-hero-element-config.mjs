@@ -1,4 +1,4 @@
-// 从 3.0.0 的元素配置导出生成两份运行时数据：
+// 从同批次的元素配置导出生成两份运行时数据：
 //   hero-element-names.json  elementId → [elementName, describe]
 //   hero-element-attrs.json  elementId → [damageElementalType, damageType, 动作码]
 // 一次导出、一个来源；字段解释见 element-config 表头（反射枚举的全部 getter）。

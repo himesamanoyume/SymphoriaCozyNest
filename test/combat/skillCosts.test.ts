@@ -12,7 +12,7 @@ it('星鸣毫秒、星决费用和星携切换间隔分开检查，不从零值�
   expect(correct.errors).toEqual([]);
   expect(correct.counts).toEqual({ echo: 12, ultimate: 12, carry: 12 });
   expect(correct.carryDifferences).toHaveLength(12);
-  expect(correct.carryDifferences[0]).toEqual({ key: '11200121_1', sub: '11200122', seconds: 0, wiki: 24 });
+  expect(correct.carryDifferences[0]).toEqual({ key: '11200121_1', sub: '11200122', seconds: 0, logicSeconds: 24 });
   rows[1][4] = '16';
   rows[13][5] = '99';
   rows[24][2] = '11200121';

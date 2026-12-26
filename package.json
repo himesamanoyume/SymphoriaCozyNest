@@ -27,8 +27,8 @@
     "audit:combat": "node scripts/client/check-combat-data.mjs && node scripts/client/compile-effect-values.mjs --check && vite-node scripts/audit-combat.ts",
     "bench:axis": "vite-node scripts/bench-axis.ts",
     "audit": "node scripts/audit.mjs",
-    "check:wiki": "node scripts/check-wiki.mjs",
-    "import:pets": "node scripts/import-pet-build-data.mjs",
+    "check:client": "node scripts/client/check-catalog.mjs",
+    "import:combat": "node scripts/client/build-rotation-data.mjs",
     "preview": "vite preview",
     "predev": "node scripts/sync-version.mjs",
     "prebuild": "node scripts/client/check-combat-data.mjs && node scripts/sync-version.mjs"

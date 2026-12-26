@@ -5,7 +5,7 @@ import { actionOf, castSequence } from '../engine/casts';
 import type { HeroAction } from '../engine/heroActions';
 import { resolveHeroFormula } from '../formulas/hero';
 
-/** 二定弦冲击有独立的客户端等级行。Wiki 仍列旧元素 480141014，不用它替代 031。 */
+/** 二定弦冲击有独立的客户端等级行，与第三型周期冲击分开。 */
 export function compileCoffin(skill: ParsedSkill, data: HeroSegmentBundle | null, grade: number) {
   if (grade < 2 || !data?.formulas || !['10101412', '10101413'].includes(skill.id)) return;
   const echo = skill.id === '10101412';

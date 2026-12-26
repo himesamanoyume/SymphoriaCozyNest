@@ -7,11 +7,12 @@ import { join } from 'node:path';
 
 const commit = '152cf1699217f6d2df41fafd1f2a122d3da62e54';
 const folder = 'tmp/cn-35614636';
-const names = ['skill_level','skill','hero','hero_favorability_info','hero_grade','battle_info','battle_tag','profession',
+const names = ['skill_level','skill','hero','hero_favorability_info','hero_favorability_gift','hero_favorability_exp','hero_grade','battle_info','battle_tag','profession',
   'pet','pet_talent_upgrade','pet_starsoul','pet_dna','pet_dnapool','pet_egg','pet_dnadrop','pet_dna_type','pet_race',
   'pet_home_size','pet_feature','pet_favorability','pet_learningenum','pet_rare','pet_color','pet_talent','skillsub_attrup',
   'template_hero','template_petlevel','template_levelpressure','accessory_set','element_type','common_annotation',
-  'enemy','enemy_pack','template_difficulty','world_difficulty_obj_level','world_difficulty','game','unit_property'];
+  'enemy','enemy_pack','template_difficulty','world_difficulty_obj_level','world_difficulty','game','unit_property',
+  'skillsub_ele_value','skillsub_logic','element_formula'];
 const fetch = async url => (await promisify(execFile)('curl.exe', ['-fsSL','--proxy','http://127.0.0.1:7890','--retry','2',
   '--connect-timeout','12','--max-time','100','--compressed', url], { encoding:'buffer', maxBuffer: 32 * 1024 ** 2, windowsHide:true })).stdout;
 const index = process.argv[2] ? readFileSync(process.argv[2]) : await fetch(`https://api.github.com/repos/X-Zero-L/AzurPromiliaData/git/trees/${commit}?recursive=1`);

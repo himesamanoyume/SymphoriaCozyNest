@@ -211,7 +211,7 @@ export function enemyElements(enemy: Enemy): string[] {
 let loadoutPromise: Promise<LoadoutData> | null = null;
 let skillsPromise: Promise<HeroSkillsMap> | null = null;
 
-// Wiki separates the two appearances. Their combat stats and skill levels are identical.
+// 两个星临者外观的成长、技能、定弦和好感经战斗批次检查一致。
 const STAR_TRAVELER = "199001";
 const STAR_TRAVELER_ALTERNATE = "199002";
 const STAR_TRAVELER_NAME = "星临者";

@@ -15,8 +15,7 @@ const roleOf = (heroId: string) => {
 };
 
 describe("角色职业（定位）对照", () => {
-  it("职业 id 与名称的对应和 promilia.wiki 一致", () => {
-    // 维基角色详情的 category / 职业：1=爆发、2=破坏、3=猛攻、4=增幅、5=赋予。
+  it("职业 id 与客户端职业表名称一致", () => {
     // 之前按顺序猜成 1=增幅 … 5=爆发，导致璐璐卡（赋予）被当成爆发，灵子过滤全错。
     expect(PROFESSION_NAMES).toEqual({
       "1": "爆发",
@@ -27,7 +26,7 @@ describe("角色职业（定位）对照", () => {
     });
   });
 
-  it("每个角色的职业都能映射，且抽查与维基一致", () => {
+  it("每个角色的职业都能映射，且抽查与角色主表一致", () => {
     for (const hero of loadout.heroes) {
       expect(PROFESSION_NAMES[hero.profession], `${hero.name} 的职业 id ${hero.profession}`).toBeTruthy();
     }

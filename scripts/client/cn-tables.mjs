@@ -35,6 +35,47 @@ export function cnTables(folder, levelIndex) {
   return { table, description, version: info.resource_versions.default_package };
 }
 
+/** 包括未上场物种和非战斗技能，主键去重后逐行核对。 */
+export function checkSkillTables(cn,rows,table) {
+  function compare(name,records,key,project) {
+    const reference=cn.table(name).rows;
+    const pending=new Map(reference.map(row=>[String(row[key]),row]));
+    if (pending.size!==reference.length || records.length!==pending.size) throw Error(`${name} 双端行数或唯一键变化`);
+    for (const record of records) {
+      const id=record[0]??record[`get_${key}`],ref=pending.get(id);
+      if (!ref || !project(record,ref)) throw Error(`${name} 双端技能参数不符 ${id}`);
+      pending.delete(id);
+    }
+    return records.length;
+  }
+  return {
+    levels:compare('skill_level',rows('skill-levels'),'id',(r,t)=>r[1]===String(t.skillId) && r[2]===String(t.subSkillId)
+      && +r[3]===t.level && +r[4]===t.coolDown && +r[5]===t.spCost && r.slice(7).join('|')===t.value),
+    elements:compare('skillsub_ele_value',rows('skill-element-values'),'id',(r,t)=>r[1]===String(t.skillId) && r[2]===String(t.elementId)
+      && +r[3]===t.level && +r[4]===t.overrideDuration && r[5]==='OK' && r[6]===t.valueParam.replaceAll('#','=').replaceAll('|',';')),
+    logic:compare('skillsub_logic',table('skillsubLogic'),'skillId',(r,t)=>['coolDown','coolDownCount','coolDownCountDefault','kiBoSpMax','kiBoInitialSp','spCost']
+      .every(k=>r[`get_${k}`]===String(t[k]))),
+    formulas:compare('element_formula',table('elementFormula'),'id',(r,t)=>r.get_functionOutput===t.functionOutput),
+  };
+}
+
+export function giftCatalog(cn,profiles) {
+  const table=cn.table('hero_favorability_gift'),partners={},seen=new Set();
+  const gifts=table.rows.map(row=>{
+    const id=String(row.id),name=table.texts['zh-CN'][row.name],heroes=splitList(row.favourHero);
+    const {normalValue,favourValue}=row;
+    if (!name || seen.has(id) || new Set(heroes).size!==heroes.length || !heroes.length || !Number.isInteger(normalValue)
+        || normalValue<=0 || favourValue!==normalValue*1.5) throw Error(`礼物配置重复或数值冲突 ${id}`);
+    seen.add(id);
+    for (const hero of heroes) {
+      if (!profiles[hero]) throw Error(`未收录的礼物对象 ${hero}`);
+      partners[hero]=profiles[hero];
+    }
+    return {id,name,normalValue,favourValue,image:`/data/media/gifts/${id}.webp`,heroes:heroes.sort()};
+  }).sort((a,b)=>a.id.localeCompare(b.id));
+  return {resourceVersion:cn.version,partners,gifts};
+}
+
 export function growthAt(base, growth, id) {
   return base[id] * growth[id] / (['7','8','231'].includes(id) ? 1 : 10000);
 }

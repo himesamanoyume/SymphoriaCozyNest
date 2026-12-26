@@ -38,4 +38,4 @@ for (const rule of rules.slice(0, 20)) console.log(rule.key, rule.kind);
 console.log(`批次 ${version} · 游戏 ${game} · 交叉校验错误 ${errors.length} · 变更 ${changes.length} 项`);
 for (const error of errors.slice(0, 20)) console.error(error);
 for (const change of changes.slice(0, 20)) console.log(change.path, change.kind);
-if (errors.length) process.exitCode = 1;
+if (errors.length || (process.argv.includes('--strict') && (changes.length || rules.length))) process.exitCode = 1;
