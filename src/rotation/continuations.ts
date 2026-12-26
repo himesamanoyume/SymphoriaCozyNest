@@ -55,6 +55,7 @@ export function missingFollow(state: FollowState, actor: RotationActorBuild, d: 
   if (d.key === '19900101:3' && prev?.block !== '19900101:2') return '需要紧接派生重击命中';
   if (d.key === '19900112:1' && prev?.block !== '19900112:0') return '需要紧接星鸣本体命中';
   if (d.nativeElementId === 109001302 && (!prev || prev.skill !== d.key.split(':')[0] || !['星鸣技', '星携技'].includes(prev.kind))) return '需要紧接对应的星鸣或入场星携';
+  if (d.nativeElementId===109001021 && prev?.element!==109001302) return '直接派生普攻第四段需要紧接末音追击';
   if (d.castGroup === '19900812:follow' && time >= (state.second ?? 0)) return '需要在喵喵连击期间先施放星鸣第一段';
   if (block === '11200201:2' && prev?.element !== 112002008 && prev?.kind !== '精准防御' &&
     !(prev?.kind === '星鸣技' && (actor.grade ?? 0) >= 2)) return '重击第二型需紧接普攻第三段、精准防御或二定弦星鸣技';

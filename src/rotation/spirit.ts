@@ -1,6 +1,7 @@
 import type { DamageComponent } from '../logic/skills';
 import type { RotationData, RotationSegment } from './types';
 import { contactOf } from '../combat/formulas/contacts';
+import { spiritTiming } from '../data/combatRules';
 
 export interface SpiritCycle {
   kind: '勇气之灵';
@@ -32,7 +33,7 @@ export function spiritCycle(action:RotationSegment, moves:DamageComponent[], wri
   const attacks:{time:number;part:RotationSegment}[]=[];
   let time=start;
   // 旧轴里附在本次星决上的召唤物行只提供目标数和首次行前等待，不额外再打一轮。
-  while (time<start+40000) {
+  while (time<start+spiritTiming.ms) {
     const earliest=Math.min(...choices.map(m=>m.ready));
     time=Math.max(time,earliest);
     const index=choices.findIndex(m=>m.ready<=time);
@@ -41,7 +42,7 @@ export function spiritCycle(action:RotationSegment, moves:DamageComponent[], wri
     move.wait=0;
     move.ready=time+4000;
     const impact=time+move.hit;
-    if (impact>=start+40000) break;
+    if (impact>=start+spiritTiming.ms) break;
     time+=move.duration;
     if (attacks.length) choices.push(move); // 降临仅一次。
     attacks.push({time:impact,part:move.part});

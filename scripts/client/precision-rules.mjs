@@ -48,15 +48,67 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   // 不把弹道出生、表现特效、资源预载、嵌套触发器计为直接命中。
   const resolved = new Map(), candidates = new Map(), excluded = new Set();
   const variants = new Map();
+  const own=new Map(), summon=[], pulse={}, buffRefs=new Map();
+  const ownPath=(slot)=>`player[0].track[${slot}].resolved.view.get_behaviorlineControl[0].get_behaviorList[0].resolved.view`;
+  const pulseRoot=slot=>ownPath(slot)+'.get_elementDataList[0].resolved.view';
+  const child='.get_triggerEffectList[0].get_targetElementUID.resolved.view';
   let index=0, ref, track, control, behavior, trigger;
   for (const page of pages('precision-data')) {
     const buffer = readFileSync(join(dir,page));
     assert.equal(sha(buffer),files[page]?.sha256,page);
     for (const line of buffer.toString().trimEnd().split('\n').slice(1)) {
       index++;
-      if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t')) continue;
+      if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t')) continue;
       const [kind,source,id,path,state,type,via,text] = line.split('\t');
       if (state !== 'OK') continue;
+      if (source==='skill' && id==='11200213' && (kind==='object'||kind==='values')) {
+        for (const slot of [10,11]) {
+          const root=pulseRoot(slot),target=root+child;
+          if (path===ownPath(slot)) {
+            assert.equal(type,'Azur.Core.MMap.ConfigInjectToOwnElementBehaviorData');
+            const f=fields(text);
+            assert.deepEqual([track.get_mute,track.get_trackGroupIndex,control.get_startFrame,f.get_startFrame,f.get_targetExecutionEnvironment],['false','0','128','128','3']);
+            pulse.frame=+f.get_startFrame;
+          } else if (path===root) {
+            assert.equal(type,'Azur.Core.MMap.ConfigTTriggerElementParams');
+            const f=fields(text);
+            pulse[slot]=[+f.get_elementConfigId,+f.get_triggerParam2,+f.get_duration,f.get_timeExeFirstFrame==='true'];
+          } else if (path===target) pulse[slot+'Target']=+fields(text).get_elementConfigId;
+          else if (slot===10 && path===target+'.get_functionParams') pulse.energy=+fields(text)[0];
+          else if (slot===10 && path===target+'.get_formulaParams') pulse.formula=+fields(text).get_function_2;
+          else if (slot===11 && path===target+'.get_injectElementDataList[0].resolved.view') pulse.heal=+fields(text).get_elementConfigId;
+        }
+      }
+      if (source==='skill' && id==='10800213' && kind==='object' && type==='Azur.Core.MMap.ConfigSummonBehaviorData') {
+        const f=fields(text);
+        assert.equal(track.get_mute,'false');
+        assert.equal(control.get_startFrame,f.get_startFrame);
+        summon.push([+f.get_summonUnitId,+f.get_startFrame,+f.get_summonDelayTime,+f.get_summonLifeTime,+f.get_summonCount,+f.get_targetExecutionEnvironment]);
+      }
+      if (id==='10100812' && kind==='object' && type==='Azur.Core.MMap.ConfigTBuffElementParams' && path===ref?.path) {
+        const f=fields(text);
+        buffRefs.set(ref.index,[+f.get_elementConfigId,+f.get_time]);
+      }
+      if (id==='10800312' && kind==='object' && type==='Azur.Core.MMap.ConfigTTriggerElementParams' && path.startsWith('player[0].') && path.endsWith('.get_elementDataList[0].resolved.view')) {
+        const f=fields(text);
+        if (f.get_elementConfigId==='108003163') {
+          assert.equal(track.get_mute,'false');
+          pulse.mitti=[+control.get_startFrame,+f.get_triggerParam2,+f.get_duration,f.get_timeExeFirstFrame==='true'];
+        }
+      }
+      if (source==='skill' && ['10100812','10100813','10900143'].includes(id) && path.startsWith('player[0].')) {
+        if (kind==='object' && type==='Azur.Core.MMap.ConfigTBuffElementParams' && path.endsWith('.get_elementDataList[0].resolved.view')) {
+          const f=fields(text);
+          if (['101008038','109001270'].includes(f.get_elementConfigId)) {
+            assert.equal(track.get_mute,'false');
+            own.set(id,{frame:+control.get_startFrame,ms:+f.get_time,element:+f.get_elementConfigId});
+          }
+        } else if (id==='10100813' && kind==='ref' && path===ownPath(14)+'.get_elementDataList[0]') {
+          assert.deepEqual(buffRefs.get(+via.slice(4)),[101008038,15000]);
+          assert.equal(track.get_mute,'false');
+          own.set(id,{...own.get('10100812'),frame:+control.get_startFrame});
+        }
+      }
       if (source==='element') {
         if (properties[id] && kind==='object') {
           const profile = profiles[id];
@@ -145,6 +197,18 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
     assert.deepEqual(marks[id],{type,formula:107205,pack,ratio:({196:40,197:10,996:30,997:40})[id]});
   }
   assert.deepEqual(marks.burn,{interval:1000,duration:6100,immediate:false});
+  assert.deepEqual(pulse,{frame:128,10:[112002107,2000,18100,true],11:[112002125,2000,18100,true],
+    '10Target':112002001,'11Target':112002126,formula:5,energy:1,heal:112002041,mitti:[0,1000,10000,false]});
+  assert.deepEqual(summon,Array(2).fill([310963,180,0,40000,1,3]));
+  const buffs=Object.fromEntries([...own].map(([id,{frame,ms,element}])=>[id,[frame,ms,element]]));
+  assert.deepEqual(buffs,{10100812:[0,15000,101008038],10100813:[193,15000,101008038],10900143:[10,8000,109001270]});
+  for (const [id,entries] of Object.entries(contacts)) for (const {player,frames} of Object.values(entries)) {
+    assert(frames.at(-1)<=(timings[id].players?.[player]??timings[id].frames),`判定超出播放器 ${id}/${player}`);
+  }
+  assert.equal(contacts['11200213'][112002105].frames[0],pulse.frame);
+  assert.deepEqual(contacts['10800213'][108002041].frames,[192]);
   assert.equal(index,3026641);
-  return {digest,profiles,marks,contacts};
+  return {digest,profiles,marks,contacts,buffs,spirit:{frame:summon[0][1],ms:summon[0][3]},
+    mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
+    healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

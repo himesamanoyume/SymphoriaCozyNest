@@ -1,5 +1,5 @@
 import { computeDamage, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
-import { burnTicks, levelPressure, markEffects } from '../data/combatRules';
+import { buffFrames, burnTicks, levelPressure, markEffects, spiritTiming } from '../data/combatRules';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
@@ -1631,7 +1631,9 @@ export class RotationRunner {
       }
       let derived: string | undefined = tick;
       const d=part.component;
-      const row:HeroAction={parent,time:plannedEnd/1000,row:part};
+      // 补弹在重击结束时到账；派生、弹药和连段资格在强化普攻起手时检查。
+      const burst=hero==='103002' && (d.nativeElementId===103002139 || d.nativeElementId===103002140);
+      const row:HeroAction={parent,time:(burst ? plannedEnd-chainMs : plannedEnd)/1000,row:part};
       if (form) {
         form.before(row,tempMarks);
         if (row.blocked) {
@@ -1699,8 +1701,11 @@ export class RotationRunner {
       if (mark) {
         const [element, requested] = Object.entries(markCost(part.component, part.consume))[0];
         const count = mark.partial ? Math.min(requested, tempMarks[element] ?? 0) : requested;
+        const fourth=firstPart.nativeElementId===109001021 && !part.delayMs && !part.beforeAction
+          ? contactSchedule(planned,this.input.data.skills,chainMs) : undefined;
+        const paymentAt=fourth ? start+fourth.events[fourth.events.length-1].at : plannedEnd;
         const ready=mark.skillId==='10800512' ? shieldUntil>plannedEnd
-          : hero==='109001' && mark.skillId!=='10900113' ? actionKind==='追击'||(forms.radiance??0)>plannedEnd : true;
+          : hero==='109001' && mark.skillId!=='10900113' ? actionKind==='追击'||(forms.radiance??0)>paymentAt : true;
         const previous = mark.skillId === '10700101' ? bloomReady : ready && planned.some(p => !p.skipped && p.part.skillId === mark.skillId &&
           (p.part.component.directCost || p.part.component.mandatoryMark?.key === part.component.key || opensDerivedPayment(p.part.component,part.component)));
         if (!previous || !count || (tempMarks[element] ?? 0) < count || paidElements.has(element)
@@ -1853,8 +1858,14 @@ export class RotationRunner {
       }
     }
     const recoveryEnd=end;
-    const schedule=!tick && !joint && !carry && !spirit && !summon && !field && !electric && !form && !isSymphoriaHero(hero || undefined)
+    const schedule=!tick && !joint && !summon && !field && !electric && !form && !isSymphoriaHero(hero || undefined)
       ? contactSchedule(planned,this.input.data.skills,chainMs) : undefined;
+    const native=firstPart.nativeSkillId??action.skillId;
+    const timing=this.input.data.skills[native];
+    const nativeClock=!tick && !joint && timing && Math.abs(timing.seconds*1000-chainMs)<0.01;
+    const buff=nativeClock && buffFrames[native];
+    const buffAt=buff ? start+Math.round(buff[0]*1000/timing.fps) : undefined;
+    const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=start+schedule.events[0].at;
     if (end > this.maxMs) {
@@ -1889,8 +1900,25 @@ export class RotationRunner {
     setCooldown(action.cooldownMs);
 
     const castWave=state.waveIndex;
+    if (summonAt!==undefined && spirit) {
+      // 两个条件分组在同一帧生成同一单位。先推进旧召唤，再替换，星决付款在降临之前。
+      state.time=start;
+      this.flushAttacks(summonAt,action.actor);
+      if (state.killed) return {ok:true};
+      const cycle=spiritCycle(heroParts[0],spirit,heroParts,summonAt,this.input.data.skills);
+      if (cycle) state.cycles.set(actor.index,cycle);
+    }
+    if (buffAt!==undefined && native==='10900143' && buffAt<=end) {
+      state.time=Math.max(state.time,start);
+      this.flushAttacks(buffAt,action.actor);
+      if (state.killed) return {ok:true};
+      this.recoverUntil(state.time,buffAt,action.actor);
+      state.time=Math.max(state.time,buffAt);
+      advanceBattles(state,state.time);
+      dispatchBattleEvent(state,actor.index,{kind:'radiance',skill:action.skillId,action:actionKind,cast:state.actions+1});
+    }
     if (!tick && this.pendingAttacks) {
-      state.time = start;
+      state.time = Math.max(state.time,start);
       this.flushAttacks(end,action.actor);
       if (state.killed) return {ok:true};
       if (schedule && state.waveIndex!==castWave) {
@@ -2096,7 +2124,7 @@ export class RotationRunner {
       const effects = part.source === 'pet' ? petEffects : this.input.effects;
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const igniteCast = firstInPart && !blooming && !tick && part.source === 'hero' && !isSummonHit(part.component)
-        && rememberAction(forms, actor, part, actionKind, end, item === planned[0]);
+        && rememberAction(forms, actor, part, actionKind, buffAt??end, item === planned[0]);
       if (igniteCast) signal('ignite');
       const hitCount = item.burn ? 1 : Math.max(1, hits);
       const combo=!blooming && (tick==='法阵周期' || hero && !part.component.secondary) && hits && part.component.type==='normal' && !isSummonHit(part.component)
@@ -2290,7 +2318,7 @@ export class RotationRunner {
               signal(charged?'chargedArrow':'arrow',targets);
               if (charged && grade>=1 && energy) restore(energy,6);
             }
-            if (thisHit===1 && hero==='109001' && ['追击','极限反击'].includes(actionKind)) signal('radiance',targets);
+            if (thisHit===1 && hero==='109001' && buffAt===undefined && ['追击','极限反击'].includes(actionKind)) signal('radiance',targets);
             if (single.type==='normal' && healsAfterHit(part.component,hitIndex+1)) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heal',target:'main'});
             if (contacts?.finish && hitIndex+1===hitCount) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish,action:contacts.enhancedBasic?'强化普攻':partKind});
           }
@@ -2528,6 +2556,13 @@ export class RotationRunner {
         resolvePart(planned[event.index],event.index,event.hit);
         if (!waveAlive(state,wave).length) break;
       }
+      // 命中后立刻付印，随后才推进后摇。降临点和第四段付款点不能挪到施放结束。
+      if ((summonAt!==undefined || firstPart.nativeElementId===109001021) && state.valid && state.waveIndex===wave) {
+        while (schedule.tail<planned.length && waveAlive(state,wave).length) {
+          const index=schedule.tail++;
+          resolvePart(planned[index],index);
+        }
+      }
       // 击杀停在致命一击；换波空档与后摇重叠，剩余判定不转移到新一波。
       if (!state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length) advanceContact(recoveryEnd);
       if (state.killed || !state.valid || state.waveIndex!==wave) {
@@ -2577,7 +2612,7 @@ export class RotationRunner {
       }
       resolvePart(item,partIndex);
     }
-    if (spirit) {
+    if (spirit && summonAt===undefined) {
       const cycle=spiritCycle(heroParts[0],spirit,heroParts,end,this.input.data.skills);
       if (cycle) state.cycles.set(actor.index,cycle);
       else state.cycles.delete(actor.index);

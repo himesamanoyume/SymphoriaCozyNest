@@ -8,6 +8,8 @@ export const propertyProfiles: Readonly<Record<string, {
 }>> = rules.precision.profiles;
 export const contactFrames: Readonly<Record<string, Record<number, { player: number; frames: readonly number[] }>>> = rules.precision.contacts;
 export const markEffects = rules.precision.marks;
+export const { healingPulse, mittiPulse, spirit: spiritTiming } = rules.precision;
+export const buffFrames:Readonly<Record<string,readonly number[]>>=rules.precision.buffs;
 export const burnTicks = Math.floor(markEffects.burn.duration / markEffects.burn.interval);
 
 /** 公式 3、5 分别给百分比和面板原值；两种都以基点传给现有增益规则。 */

@@ -143,7 +143,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 32,
+    engine: 33,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -1230,7 +1230,7 @@ export default function Rotation() {
             {team.some(m=>m.heroId==='199008') && ' 枫糖法阵按每秒一次、共十次估算，重复施放刷新。继承连击取当前主控攻击力，二定弦爆炸取枫糖面板。'}
             {team.some(m=>m.heroId==='107002') && ' 米砂拾取只计行前等待，搜索按一次拾取同类全部种子估算。'}
             {team.some(m=>m.heroId==='108003') && ' 米蒂闪电球按 2 秒内均匀放电估算，弱球 6 次，强球和反击球各 12 次。蓄电满蓄力按三箭全中、三球同时放电估算，额外两箭未确认的直伤不计。'}
-            {team.some(m=>m.heroId==='108002') && ' 勇气之灵从星决结束起持续 40 秒，降临命中后获得一枚冰印记。按完整动作时长和冷却轮流使用啃咬、撕裂、冰锥，换人后继续攻击，重新召唤替换旧召唤物。选招和命中时点为估算。'}
+            {team.some(m=>m.heroId==='108002') && ' 勇气之灵在星决起手 3 秒后生成，持续 40 秒，降临命中后获得一枚冰印记。按完整动作时长和冷却轮流使用啃咬、撕裂、冰锥，换人后继续攻击，重新召唤替换旧召唤物。选招和实际接触时点为估算。'}
             {team.some(m=>m.pet==='500124'||m.pet==='500125') && ' 飞绒风场按始终在范围内估算。生成后每 2 秒叠一层，最多 3 层，第 8 秒刷新至第 12 秒。'}
             {team.some(m=>m.pet==='500305'||m.pet==='500306') && ' 风舞按风暴每击命中后叠一层估算，库库尔上限 10 层、库库尔克上限 15 层。消散段只享受增益。'}
             {team.some(m=>['500001','500092','500085','500249','500602','500819','500820'].includes(m.pet??'')) && ' 奇波定时攻击从施放结束起算，按原目标持续处于范围内估算。球形闪电在 10 秒内均匀命中，雾气首击施加一次中毒和暗易伤，易伤按 5 秒估算，超过 3 秒的追加伤害在第 3.5 秒结算。'}
@@ -1241,7 +1241,7 @@ export default function Rotation() {
             {team.some(m=>['500609','500610','500611'].includes(m.pet??'')) && ' 缘按每只灵狐分别计层，同组取火伤增幅最高的来源。按特技起手前已有九层缘才追加火焰估算。'}
             {' 火印记灼烧与奇波持续伤害按施加时的面板和目标状态估算，按时逐跳扣血，目标阵亡后不转移。奇波同类持续伤害满层后按新层替换最早层估算。'}
             {effects.some(e=>e.kind==='defenseReduction'||e.kind==='flatDefenseReduction') && ' 减防按每条效果的实际层数计算，固定减防与百分比减防各取当前最高值，先扣固定值。'}
-            {team.some(m=>m.heroId==='101008') && ' 佩佩强化重击四段共用一条动作时长，按四段均分估算。'}
+            {team.some(m=>m.heroId==='101008') && ' 佩佩强化重击按四段各自的动作时长衔接，起手时检查阴阳聚气。保留完整后摇时，星鸣后连续施放到第四段会超出 15 秒，星决后可接完四段。'}
             {team.map(m => m.pet && !rotationData?.joint?.pets[m.pet] ? ` ${petMap[m.pet]?.name ?? '所选奇波'}缺少独立技能映射，未计入其特技和合击。` : '')}
           </div>
         </Panel>

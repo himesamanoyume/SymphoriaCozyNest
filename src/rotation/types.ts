@@ -9,6 +9,7 @@ export interface RotationTiming {
   fps: number;
   frames: number;
   seconds: number;
+  players?: Record<number,number>;
 }
 
 export interface RotationRageStage {

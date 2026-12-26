@@ -68,7 +68,14 @@ for (const [id, state, , , , , fpsText, frameText, , , , limited] of rows('skill
   const frames = frameText.split('|').filter(Boolean).map(part => part.split(':').map(Number));
   const count = Math.max(0, ...frames.map(part => part[3] || 0));
   if (!count) continue;
+  // 同一播放器可能列出多个条件分支。只保留所有分支时长一致的播放器。
+  const players={};
+  for (const player of new Set(frames.map(f=>f[0]))) {
+    const lengths=new Set(frames.filter(f=>f[0]===player).map(f=>f[3]));
+    if (lengths.size===1 && [...lengths][0]>0) players[player]=[...lengths][0];
+  }
   timings[id] = { fps, frames: count, seconds: Math.round(count / fps * 1000) / 1000,
+    ...(Object.values(players).some(n=>n!==count) && {players}),
     ...(limited === 'true' && {metadataLimited:true}) };
   timingOk++;
 }

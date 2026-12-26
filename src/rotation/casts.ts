@@ -107,10 +107,19 @@ export function paymentVariants(plan: RotationCastPlan): RotationSegment[] {
       for (let n = min; n <= max; n++) variants.push([...group, { ...payment, consume: { [element]: n } }]);
     }
   }
-  return variants.map(group => group.length ? {
+  const actions=variants.map(group => group.length ? {
     ...plan.segment, id: `${plan.id}:paid:${group.map(p => `${p.component.element}${p.consume[p.component.element]}`).join(',')}`,
     requirePayment: true, parts: [...parts, ...group],
   } : { ...plan.segment, parts });
+  if (plan.skillId==='10900101' && plan.kind==='普攻') {
+    // 追击派生只录入第四段，旧轴从第一段开始的完整普攻仍逐行保留。
+    const fourth=parts.filter(p=>p.component.nativeSkillId==='10900104');
+    if (fourth.length) return [actions[0],...actions.map((a,i)=>({
+      ...a,id:i?a.id:`${plan.id}:fourth`,component:fourth[0].component,componentKey:fourth[0].componentKey,
+      durationMs:fourth[0].durationMs,chainMs:fourth[0].durationMs,parts:[...fourth,...variants[i]],
+    }))];
+  }
+  return actions;
 }
 
 /** 技能正文写明的命中后条件冷却（例如星鸣技触发后续攻击后冷却增加到 18 秒）。 */
@@ -243,12 +252,6 @@ export function buildCastPlans(
       if (!parts.length) continue;
       const first = parts[0]!;
       const firstMeta = metaOf(group[0]!.key)!;
-      // 佩佩四段共用同一个强化重击动作，只有一条时长记录。按段均分，避免四次扣整套时长。
-      const stages=first.component.balanceStage ? new Set(components.flatMap(d=>d.balanceStage ? [d.balanceStage] : [])).size : 1;
-      if (stages>1) for(const part of parts) {
-        part.durationMs/=stages;
-        part.chainMs=part.durationMs;
-      }
       const durationMs = Math.max(...parts.filter(part => !part.component.mark && !part.component.markParent).map(part => part.durationMs));
       // 接触帧与取消帧分开，整次施放按完整动作时长衔接下一动作。
       const chainMs = durationMs;

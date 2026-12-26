@@ -1043,13 +1043,13 @@ test('璐璐卡一次星决自动降临与轮换攻击，换人和刷新后保�
   await expect(page.locator('.rotation-skill-card').first().locator('tbody tr').filter({hasText:'勇气之灵'})).toHaveCount(0);
   const rows=page.locator('.rotation-detail-row');
   await expect(rows.filter({hasText:'降临'})).toHaveCount(1);
-  await expect(rows.filter({hasText:'降临'})).toContainText('9.92s');
+  await expect(rows.filter({hasText:'降临'})).toContainText('3.25s');
   await addSkillRow(page,1,'浮茵');
   await expect(page.locator('.axis-seg')).toHaveCount(2);
   await expect(rows.filter({hasText:'幽浪之声'})).toHaveCount(1);
   await expect(rows.filter({hasText:'啃咬'}).first()).toBeVisible();
   await rows.filter({hasText:'啃咬'}).first().click();
-  await expect(page.locator('.rotation-buff-line').filter({hasText:'万灵的誓约'})).toContainText('剩余 3.35s');
+  await expect(page.locator('.rotation-buff-line').filter({hasText:'万灵的誓约'})).toContainText('剩余 0.18s');
   await rows.filter({hasText:'啃咬'}).first().locator('.axis-result-calc').click();
   await expect(page.locator('.term-tip:not([hidden])')).toContainText('降低 20%');
   await page.keyboard.press('Escape');
