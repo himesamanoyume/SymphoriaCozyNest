@@ -1146,7 +1146,7 @@ export class RotationRunner {
       executable++;
     }
     for (const part of petExtras) planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks });
-    if (strict && action.requirePayment && !paidMarks.size) {
+    if (strict && action.requirePayment && (!paidMarks.size || planned.some(p => p.skipped && p.part.component.mark))) {
       state.valid = false;
       state.invalidReason = '印记不足，无法触发超限';
       return { ok: false, stopped: true };

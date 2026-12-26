@@ -52,6 +52,30 @@ export interface RotationCastPlan {
 // 星携技是角色切换时按入场/离场相别自动触发，不作为自动搜索的独立动作候选。
 const AUTO_KINDS = new Set(['普攻', '重击', '闪击', '跃击', '星鸣技', '星决技']);
 
+/** 支付动作按实际选中的属性写入轴；二选一不能固定借用列表第一项。 */
+export function paymentVariants(plan: RotationCastPlan): RotationSegment[] {
+  const parts = plan.parts.filter(part => !part.component.mark && !part.component.markParent);
+  if (!parts.length) return [];
+  const mandatory = new Set(parts.map(p => p.component.mandatoryMark?.key).filter(Boolean));
+  const choices = plan.parts.filter(p => p.component.mark && !mandatory.has(p.component.key));
+  const variants: RotationSegment[][] = [[]];
+  for (const payment of choices) {
+    const rule = payment.component.mark!;
+    const previous = variants.slice();
+    const element = payment.component.element;
+    const max = rule.options[element];
+    const min = rule.partial && !rule.allOfElement ? 1 : max;
+    for (const group of previous) {
+      if (group.length && (rule.choice || group.some(p => p.component.mark?.choice || p.component.element === element))) continue;
+      for (let n = min; n <= max; n++) variants.push([...group, { ...payment, consume: { [element]: n } }]);
+    }
+  }
+  return variants.map(group => group.length ? {
+    ...plan.segment, id: `${plan.id}:paid:${group.map(p => `${p.component.element}${p.consume[p.component.element]}`).join(',')}`,
+    requirePayment: true, parts: [...parts, ...group],
+  } : { ...plan.segment, parts });
+}
+
 /** 技能正文写明的命中后条件冷却（例如星鸣技触发后续攻击后冷却增加到 18 秒）。 */
 export function conditionalCooldownMs(description: string | undefined): number | undefined {
   if (!description) return undefined;

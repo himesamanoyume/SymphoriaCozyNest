@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCastPlans, type CastActionMeta } from '../../src/rotation/casts';
+import { buildCastPlans, paymentVariants, type CastActionMeta } from '../../src/rotation/casts';
 import type { DamageComponent, ParsedSkill } from '../../src/logic/skills';
 
 const comp = (key: string, name: string, category: string, extra: Partial<DamageComponent> = {}): DamageComponent => ({
@@ -14,6 +14,21 @@ const meta = (actor: number, key: string, extra: Partial<CastActionMeta> = {}): 
 });
 
 describe('排轴施放动作分组', () => {
+  it('二选一分别生成两种付款方案，独立属性可合付，至多两枚允许保留一枚', () => {
+    for (const choice of [true, false]) {
+      const mark = { skillId: 's', options: { 风: 2, 木: 1 }, partial: true, perMark: false, choice };
+      const skill: ParsedSkill = { id: 's', title: '测试', kind: '星决技', description: '', level: 1, heal: [], damage: [
+        comp('s:0', '星决', '星决技', { directCost: mark }),
+        ...['风', '木'].map(element => comp(`s:mark:${element}`, '超限', '星决技', { element, mark })),
+      ] };
+      const [plan] = buildCastPlans(0, [skill], key => meta(0, key), () => ({}));
+      const variants = paymentVariants(plan);
+      expect(new Set(variants.map(v => v.id)).size).toBe(choice ? 4 : 6);
+      expect(variants.map(v => v.parts!.slice(1).map(p => p.consume))).toEqual([
+        [], [{ 风: 1 }], [{ 风: 2 }], [{ 木: 1 }], ...(choice ? [] : [[{ 风: 1 }, { 木: 1 }], [{ 风: 2 }, { 木: 1 }]]),
+      ]);
+    }
+  });
   it('星鸣技的第一击、后续段与露米响应按顺序组成一次施放，并应用条件冷却 18 秒', () => {
     const skill: ParsedSkill = {
       id: '10700112', kind: '星鸣技', title: '穿流之舞', level: 1,

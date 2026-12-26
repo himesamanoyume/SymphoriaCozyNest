@@ -45,7 +45,7 @@ import { ROTATION_BREAK_MS, ROTATION_TIME_LIMIT_MS, simulateRotation } from "../
 import { solveRotation } from "../rotation/solve";
 import { abyssLimit } from '../rotation/abyss';
 import { rotationHash } from '../rotation/version';
-import { buildCastPlans, conditionalCooldownMs, type RotationCastPlan } from "../rotation/casts";
+import { buildCastPlans, conditionalCooldownMs, paymentVariants, type RotationCastPlan } from "../rotation/casts";
 import { buildRotationCarries } from "../rotation/carries";
 import { buildRotationActorBuffs, rotationBondBundle, rotationFavorability, rotationTeamBonds } from "../rotation/buffs";
 import { IDLE_COMPONENT_KEY, IDLE_SKILL, IDLE_SKILL_ID } from "../rotation/idle";
@@ -355,13 +355,7 @@ function selectAutoActions(actorViews: ActorView[], plans: RotationCastPlan[]): 
       .sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id));
     const petPlans = own.filter(plan => plan.source === 'pet');
     const joint = actor.build.jointPet && plans.find(plan => plan.actor === actor.index && plan.kind === '星结合击');
-    for (const plan of [...heroPlans, ...petPlans]) {
-      const parts = plan.parts.filter(part => !part.component.mark && !part.component.markParent);
-      if (!parts.length) continue;
-      actions.push({ ...plan.segment, parts });
-      const payments = plan.parts.filter(part => part.component.mark);
-      if (payments.length) actions.push({ ...plan.segment, id: `${plan.id}:paid`, requirePayment: true, parts: [...parts, ...payments] });
-    }
+    for (const plan of [...heroPlans, ...petPlans]) actions.push(...paymentVariants(plan));
     if (joint) actions.push(joint.segment);
   }
   return actions;
@@ -1527,11 +1521,13 @@ export default function Rotation() {
           {team.map((member, i) => {
             const pet = member.pet ? petMap[member.pet] : undefined;
             const actor = actorViews.find(item => item.index === i);
-            const opts = { elements: actor?.mainElements ?? [], isPartner: i === 0 };
+            const opts = { elements: actor?.mainElements ?? [], isPartner: true };
+            const technique = actor?.parsed.find(skill => skill.kind === '特技');
             return <PetBuildCard key={i} role={i === 0 ? "主控" : `队友 ${i}`}
               petId={member.pet} pet={pet} options={petOptions} data={petBuildData} build={member.petBuild}
               objective={undefined} target={opts} battle={{ breakable: waves.flatMap(w => w.enemies).some(e => e.canBreak) }}
-              bond={actor?.bond} technique={actor?.parsed.find(skill => skill.kind === '特技')} buffs={[]} recipients={[]} delta={null} directAxes
+              bond={actor?.bond} technique={technique} techniqueCooldownMs={technique && rotationData?.petEnergy?.[technique.id]?.cooldownMs}
+              buffs={[]} recipients={[]} delta={null} directAxes
               onPet={(id) => {
                 clearSolveOnly();
                 const petData = id ? petMap[id] : undefined;

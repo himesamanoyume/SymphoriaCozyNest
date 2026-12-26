@@ -47,6 +47,7 @@ interface Props {
   report?: PetReport;
   bond?: PetReport['bond'];
   technique?: import('../logic/skills').ParsedSkill;
+  techniqueCooldownMs?: number;
   recipients: RecoveryRecipient[];
   delta: number | null;
   onPet: (id: string) => void;
@@ -60,13 +61,13 @@ const fmtAxisValue = (id: string, value: number) =>
     ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
     : Math.round(value).toLocaleString("zh-CN");
 
-export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, report, bond = report?.bond, technique, recipients, delta, onPet, onBuild, directAxes = false }: Props) {
+export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, report, bond = report?.bond, technique, techniqueCooldownMs, recipients, delta, onPet, onBuild, directAxes = false }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
   const panel = data && profile && current && computePetPanel(data, profile, current, undefined, bond?.pet);
   const priorities = pet && profile ? trainingAxes(pet, profile) : [];
-  const planned = layersFromCasts(petTechniqueCasts(pet, profile));
+  const planned = layersFromCasts(directAxes ? [] : petTechniqueCasts(pet, profile));
   const petLayers = { ...planned, ...battle, chase: planned.chase, kit: planned.kit };
   // 数值和笔记均取结算面板。字母只标所选潜能，源脉和因子不能抬高训练档位。
   const axisDeltas: Record<string, number> = {};
@@ -115,6 +116,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   })();
 
   const traitStatus = (t: { id: string; title: string; body: string }) => {
+    if (directAxes) return '以逐击详情为准';
     if (buffs.some(b => b.id === t.id)) return '对主控生效';
     if (t.id === '5101604') return '概率附伤';
     if (report?.resource.effects.some(e => e.id === t.id)) return '状态与资源';
@@ -285,7 +287,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
       {/* 常开，不再折叠：只列固有特性、特技与所选因子给的增益。 */}
       <CombatList title="固有特性、特技与因子">
           {profile.traits.map(t => {
-            const heal = passiveHeal(t.id, panel, selected, recipients, report?.facts, report?.elapsed);
+            const heal = directAxes ? undefined : passiveHeal(t.id, panel, selected, recipients, report?.facts, report?.elapsed);
             const after = openingParts && petAfterHit(t.id, openingParts, battle?.breakable);
             const status = heal && !buffs.some(b => b.id === t.id) ? (heal.count ? '理论治疗' : '条件治疗') : traitStatus(t);
             return <CombatItem
@@ -296,7 +298,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               tags={<>
                 <span
                   className={`combat-label ${status === '对主控生效' ? 'ok' : status.includes('未计入') ? 'warn' : ''}`}
-                  onClick={(event) => showHint(unmetCondition(t.body, petLayers)?.reason ?? status, event.currentTarget)}
+                  onClick={directAxes ? undefined : (event) => showHint(unmetCondition(t.body, petLayers)?.reason ?? status, event.currentTarget)}
                 >{status}</span>
               </>}
             />;
@@ -304,14 +306,15 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
           {pet.skills.filter(s => String(s.category) === '特技').map(s => (
             <CombatItem
               key={s.id}
-              title={s.title}
+              title={directAxes ? technique?.damage[0]?.name ?? '未匹配特技' : s.title}
               kind="特技"
-              text={technique?.description ?? (petSkillText(s) + petFactsText(report?.facts) + petRecoveryText(s.id, panel.total, selected, report?.facts) + petStateText(s, battle?.breakable, report?.facts) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'], report?.facts) + petReportText(report))}
+              text={directAxes ? technique?.description ?? '当前缺少可核对的技能归属，未计入排轴。' : (petSkillText(s) + petFactsText(report?.facts) + petRecoveryText(s.id, panel.total, selected, report?.facts) + petStateText(s, battle?.breakable, report?.facts) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'], report?.facts) + petReportText(report))}
               tags={<>
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}
-                {s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
-                {/本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
-                {profile.marks.filter(m => m.skillId === s.id && m.levels.includes(technique?.level ?? s.descriptions[0]?.length ?? 0)).map((m, i) => (
+                {directAxes ? (techniqueCooldownMs ? <span className="combat-label">冷却 {techniqueCooldownMs / 1000} 秒</span> : null)
+                  : s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
+                {!directAxes && /本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
+                {!directAxes && profile.marks.filter(m => m.skillId === s.id && m.levels.includes(technique?.level ?? s.descriptions[0]?.length ?? 0)).map((m, i) => (
                   <span key={`${m.element}:${i}`} className="mark-chip" onClick={(event) => showHint(`${m.action}${m.element}印记 ×${m.count}`, event.currentTarget)}>
                     {MARK_ICON[m.element] && <img className="mark-icon" src={MARK_ICON[m.element]} alt="" />}
                     {m.action}{m.element}印记 <b>×{m.count}</b>
@@ -321,15 +324,15 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             />
           ))}
           {selected.map(f => {
-            const stack = f.id === '536027' ? staggerStacks(technique?.damage.reduce((n, d) => n + d.hits, 0) ?? report?.hits ?? techniqueHits(petTechniques(pet)[0])) : estimateLayers(f.description, petLayers);
+            const stack = directAxes ? undefined : f.id === '536027' ? staggerStacks(report?.hits ?? techniqueHits(petTechniques(pet)[0])) : estimateLayers(f.description, petLayers);
             return <CombatItem
               key={f.id}
               title={f.name}
               kind="因子"
-              text={f.description + passiveHealText(passiveHeal(f.id, panel, selected, recipients, report?.facts, report?.elapsed))}
+              text={directAxes ? f.description : f.description + passiveHealText(passiveHeal(f.id, panel, selected, recipients, report?.facts, report?.elapsed))}
               tags={<>
                 {buffs.some(b => b.id === f.id) && <span className="combat-label ok">对主控生效</span>}
-                {stack.max > 1 && (
+                {stack && stack.max > 1 && (
                   <span className="combat-label ok" onClick={(event) => showHint(stack.reason, event.currentTarget)}>
                     {f.id === '536027' ? '特技结束时预计' : '生效'} {stack.layers} 层
                   </span>
