@@ -390,7 +390,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
           ['petStates', ...(state.elementId ? [`hero-damage-local:${id}:${level}:${state.elementId}`] : [])]);
       }
       if (['50060901', '50061001', '50061101'].includes(id) && /「缘」|「缘聚」/.test(clause)) {
-        return record('操作假设', '每只特技按固有特性1层加特技3层，同组暂取最高，不预付9层追加火焰', ['petTeamBuffs', 'techniqueParts']);
+        return record('操作假设', '每只特技按固有特性1层加命中3层，同组按含满层加成的实际火伤增幅取最高。排轴只在起手前持有有效九层时追加火焰', ['petTeamBuffs', 'techniqueParts', 'hasFate']);
       }
       if (id === '50009203' && clause.includes('1枚螺旋风刃')) return record('操作假设', '一次发射，按每0.5秒一次、完整3秒共6击，不额外增加首击', ['techniqueParts']);
       if (['50014701', '50014801', '50014901', '50017302', '50017402', '50017502'].includes(id) && /^「(?:束缚|麻痹)」/.test(clause)) {

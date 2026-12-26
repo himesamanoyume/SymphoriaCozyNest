@@ -992,6 +992,23 @@ test('排轴的嘟噜灵子按星级给艾妮丝回能，卸下后原轴复算',
   await expect.poll(amount).toBeCloseTo(initial, 3);
 });
 
+test('飞绒风场在特技结束两秒后生效，最后一次刷新后到期',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+    ['107001','',''].map(heroId=>({heroId,level:100,grade:0,pet:heroId?'500124':null,equipment:[]})))));
+  await page.goto('/rotation');
+  await addSkillRow(page,0,'风灵朵 · 奇波特技');
+  await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
+  await page.locator('.cbx-panel .cbx-option').filter({hasText:'空闲'}).first().click();
+  const idle=page.locator('.axis-seg').last().locator('.axis-seg-time input');
+  const buff=page.locator('.rotation-buff-line').filter({hasText:'飞绒风域'});
+  for(const [seconds,count] of [[0,0],[2,1],[4,2],[6,3],[8,3],[12,0]]) {
+    await idle.fill(String(seconds));
+    await page.locator('.rotation-detail-row').last().click();
+    if (count) await expect(buff).toContainText(`层数 ${count} · 剩余 4.00s`);
+    else await expect(buff).toHaveCount(0);
+  }
+});
+
 test('璐璐卡一次星决自动降临与轮换攻击，换人和刷新后保持同一条轴',async({page})=>{
   await page.addInitScript(()=>{
     localStorage.setItem('symphoria.heroGrades.v1',JSON.stringify({'108002':6}));

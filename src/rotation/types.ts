@@ -141,6 +141,9 @@ export interface RotationBuffDef {
   mods?: TeamMods;
   /** 未填写表示常驻；填写后从触发时刻起持续 */
   durationMs?: number;
+  /** 从施放事件到首个有效窗口的延迟，计入 durationMs。 */
+  beginsMs?: number;
+  windowStacks?: number;
   maxStacks?: number;
   stackMode?: 'add' | 'refresh' | 'strongest';
   /** 仅对指定动作类型生效（如 普攻/重击） */

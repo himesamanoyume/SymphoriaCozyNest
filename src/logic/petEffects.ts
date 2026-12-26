@@ -242,8 +242,10 @@ for (const [id, label, target, attributes, duration] of traits) {
     effects: Object.entries(attributes).map(([attribute, amount]) => ({ kind: 'attribute', target, attribute, amount, duration,
       maxStacks: id === '5101304' || id === '5101308' ? 10 : id === '5101601' ? 6 : id === '5101313' ? 2 : undefined })) };
 }
-for (const id of ['520190', '520189', '520174']) {
-  extraEffects[id] = { id, label:'缘聚', text:'每次施放技能，使友方全体获得「缘」效果，提高造成的火属性伤害；叠满后额外提高5%。', reference: petSource + '500820', effects:[
+export const fateTraits = ['520174','520189','520190'];
+export const fateGroup = `${fateTraits[0]}:52`;
+for (const id of fateTraits) {
+  extraEffects[id] = { id, label:'缘聚', text:'每次施放技能，使友方全体获得「缘」效果，提高造成的火属性伤害；叠满后额外提高5%。', reference: `pet-builds:traits:${id}`, effects:[
     { kind:'attribute', target:party, attribute:'52', duration:16, maxStacks:9,
       amount:{ base:30, scale:{ basis:'sourceTotal', attribute:'229', per:100, gain:20 }, cap:300 } },
   ] };
@@ -296,10 +298,14 @@ const effectGroups = [
   // 彩虹之雨和涟漪同为「受治疗效果提高·小」4%。领域另有防御，二者同时命中时保留领域。
   ['50000202','50000302','50000404','50075201'], ['50007903','50008003','50008102'],
   ['50035701','50035801','50054401'],
-  ['520174','520189','520190'], ['50011502','50011602'], ['50093201','50093301'], ['50005701','50009101'],
+  fateTraits, ['50011502','50011602'], ['50093201','50093301'], ['50005701','50009101'],
 ];
 const groupById = new Map(effectGroups.flatMap(group => group.map(id => [id, group[0]] as const)));
 export const petEffectGroup = (id: string) => groupById.get(id) ?? id;
+
+/** 从风场生成时起算，单位秒。第 8 秒刷新一次，最后一层在第 12 秒失效。 */
+export const windFieldWindows = [2,4,6,8].map((begins,i)=>({begins,seconds:begins+4,count:Math.min(i+1,3)}));
+export const isWindField = (id:string) => id==='50012402' || id==='50012502';
 
 /** 同一次特技的领域属性和命中易伤可以有不同期限。 */
 export function petDuration(id: string, attribute?: string) {

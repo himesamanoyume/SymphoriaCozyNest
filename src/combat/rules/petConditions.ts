@@ -94,13 +94,13 @@ export function techniqueCooldownMs(base: number, efficiency: number) {
 /** 普通技能和特技分账。效率按间隔除以 1 + 效率估算，刷新不授权额外特技。 */
 export function petResources(pet: PetSkillData, traits: readonly { id: string }[], factors: readonly FactorDef[],
   facts: PetCastFacts = {}, teamCooldown = false, target?: TargetProfile) {
-  let efficiency = teamCooldown ? 10 : 0, speed = 0, energy = 0, energyPercent = 0, healthCost = 0, refresh = false;
+  const {speed,afterCast}=petResourceRules(traits,factors);
+  let efficiency = teamCooldown ? 10 : 0, energy = 0, energyPercent = 0, healthCost = 0, refresh = false;
   const effects: { id: string; effect: PetCondition }[] = [];
   const defense: Record<string, number> = {}, post: Record<string, number> = {};
   let movement = 0;
   for (const f of factors) if (f.static) {
     const attr = f.attributes;
-    speed += (attr['105'] ?? 0) / 100;
     movement += (attr['35'] ?? 0) / 100;
     if (attr['22']) defense.全部 = (defense.全部 ?? 0) + attr['22'] / 100;
     for (const [i, el] of ['无', '火', '风', '地', '木', '冰', '水', '雷', '光', '暗'].entries()) {
@@ -110,11 +110,9 @@ export function petResources(pet: PetSkillData, traits: readonly { id: string }[
   }
   for (const source of [...traits, ...factors]) {
     const effect = petCondition(source.id, facts, target);
-    if (source.id === '5101302') speed += 12;
     if (!effect) continue;
     effects.push({ id: source.id, effect });
     if (source.id !== '533805' || !teamCooldown) efficiency += effect.cooldown ?? 0;
-    speed += effect.speed ?? 0;
     energy += effect.energy ?? 0;
     energyPercent += effect.energyPercent ?? 0;
     healthCost += effect.healthCost ?? 0;
@@ -123,5 +121,5 @@ export function petResources(pet: PetSkillData, traits: readonly { id: string }[
   }
   const skills = pet.skills.flatMap(skill => skill.category === '技能' && skill.cooldown
     ? [{ id: skill.id, title: skill.title, base: skill.cooldown, seconds: Math.round(skill.cooldown * 10000 / (100 + efficiency)) / 100 }] : []);
-  return { efficiency, speed, energy, energyPercent, healthCost, refresh, skills, effects, movement, defense, post };
+  return { efficiency, speed, afterCast, energy, energyPercent, healthCost, refresh, skills, effects, movement, defense, post };
 }

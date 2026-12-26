@@ -30,6 +30,7 @@ import { interruptFollow, missingFollow, rememberAction, separateFollow, type Fo
 import { extraWood } from '../combat/rules/symphoria';
 import { abyssCritical, abyssSetup } from './abyss';
 import { addPetAttributes } from '../combat/rules/petOpening';
+import { fateGroup, fateTraits } from '../logic/petEffects';
 import { petAilmentIds } from '../combat/rules/petSecondary';
 import { prepareTechnique, techniqueRoll, type PetHistory } from './petCombat';
 import { periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
@@ -75,9 +76,10 @@ interface EnemyState extends RotationEnemy {
 }
 
 interface ActiveTimedBuff {
-  def: RotationBuffDef;
-  stacks: number;
-  expiresAt?: number;
+  readonly def: RotationBuffDef;
+  readonly stacks: number;
+  readonly beginsAt?: number;
+  readonly expiresAt?: number;
 }
 
 interface ActorSnapshot {
@@ -339,7 +341,7 @@ function cloneState(state: SimState): SimState {
     critical:new Map(state.critical),
     symphoria: new Map([...state.symphoria].map(([index, value]) => [index, { ...value }])),
     battles: new Map([...state.battles].map(([index, battle]) => [index, battle.clone()])),
-    buffs: new Map([...state.buffs].map(([id, value]) => [id, { def: value.def, stacks: value.stacks, expiresAt: value.expiresAt }])),
+    buffs: new Map(state.buffs), // 条目只在触发时整条替换，分叉共享只读窗口。
     marks: { ...state.marks },
     rows: [...state.rows],
   };
@@ -404,14 +406,30 @@ function initialBuffs(actors: RotationActorBuild[]): Map<string, ActiveTimedBuff
   return map;
 }
 
-function buffWeight(def: RotationBuffDef): number {
+function buffWeight({def,stacks}: ActiveTimedBuff): number {
   let total = def.stagger?.percent ?? 0;
   for (const value of Object.values(def.attributes ?? {})) total += Math.abs(value);
   if (def.mods) for (const value of Object.values(def.mods)) {
     if (typeof value === 'number') total += Math.abs(value);
     else if (value && typeof value === 'object') for (const nested of Object.values(value as Record<string, number>)) total += Math.abs(nested);
   }
+  total*=stacks;
+  if (stacks===def.maxStacks && def.fullAttributes) for (const value of Object.values(def.fullAttributes)) total+=Math.abs(value);
   return total;
+}
+
+function inWindow(entry:ActiveTimedBuff,time:number) {
+  return (entry.beginsAt===undefined || entry.beginsAt<=time) && (entry.expiresAt===undefined || time<entry.expiresAt);
+}
+
+// 「已获得」在本次起手前判断。按持有者取实际生效来源，三只灵狐各自计层和续期。
+function hasFate(state:SimState,recipient:number,time:number) {
+  let best:ActiveTimedBuff|undefined;
+  for (const entry of state.buffs.values()) {
+    if (entry.def.group!==fateGroup || entry.def.recipient!==recipient || !inWindow(entry,time)) continue;
+    if (!best || buffWeight(best)<buffWeight(entry)) best=entry;
+  }
+  return !!best && best.stacks===best.def.maxStacks;
 }
 
 function actionKindOf(action: RotationSegment): string {
@@ -445,7 +463,8 @@ function applyTimedBuff(state: SimState, def: RotationBuffDef, time: number, sto
   const stacks = mode === 'add' ? Math.min(maxStacks, (active?.stacks ?? 0) + (def.perEvent ?? amount)) : 1;
   store.set(key, {
     def,
-    stacks,
+    stacks:def.windowStacks??stacks,
+    ...(def.beginsMs ? {beginsAt:time+def.beginsMs} : {}),
     ...(def.durationMs && def.durationMs > 0 ? { expiresAt: time + def.durationMs } : {}),
   });
   state.buffRevision++;
@@ -627,7 +646,7 @@ function evaluateActorSnapshot(
   const stagger: Record<string,number> = {};
   for (const store of [state.buffs, enemy?.debuffs]) if (store) for (const entry of store.values()) {
     const def = entry.def;
-    if (entry.expiresAt !== undefined && entry.expiresAt <= time) continue;
+    if (!inWindow(entry,time)) continue;
     if (def.recipient !== undefined && (!heroMode || def.recipient !== actorIndex)) continue;
     if (def.scope === 'self' && (!heroMode || def.owner !== actorIndex)) continue;
     if (def.scope === 'pet' && (heroMode || def.owner !== actorIndex)) continue;
@@ -636,7 +655,8 @@ function evaluateActorSnapshot(
     if (def.onlyAction && def.onlyAction !== kind) continue;
     const key = def.group ?? def.id;
     const previous = applicable.get(key);
-    if (!previous || buffWeight(previous.def) * previous.stacks < buffWeight(def) * entry.stacks) applicable.set(key, entry);
+    if (!previous || buffWeight(previous) < buffWeight(entry) ||
+      (def.windowStacks && previous.def.owner===def.owner && entry.stacks===previous.stacks && (entry.beginsAt??0)>(previous.beginsAt??0))) applicable.set(key, entry);
   }
   for (const entry of applicable.values()) {
     const def = entry.def;
@@ -1437,8 +1457,8 @@ export class RotationRunner {
     // 先按施放顺序预算印记，严格模式缺印时整个施放不启动且不改动状态。
     const planned: PlannedPart[] = [];
     const pet = action.source==='pet' && action.skillId===actor.petCombat?.skill ? actor.petCombat : undefined;
-    const history = state.pets.get(actor.index) ?? {casts:0,last:0,contacts:0,fate:0};
-    if (pet) parts = prepareTechnique(pet,history,start,parts);
+    const history = state.pets.get(actor.index) ?? {casts:0,last:0,contacts:0};
+    if (pet) parts = prepareTechnique(pet,history,start,parts,pet.traits.some(t=>fateTraits.includes(t.id)) && hasFate(state,actor.index,start));
     const spirit=!tick && actor.heroId==='108002' && action.skillId==='10800213' && firstPart.spiritMoves;
     if (spirit) parts=parts.filter(p=>!isSummonHit(p.component));
     else if (action.skillId==='10800213') {
@@ -2366,7 +2386,6 @@ export class RotationRunner {
     }
     if (pet) {
       runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEnd',skillId:pet.skill});
-      history.fate=Math.min(9,(start-history.last<16000?history.fate:0)+1+(petContacts?3:0));
       history.casts++;
       history.last=start;
     }

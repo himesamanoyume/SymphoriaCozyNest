@@ -3,7 +3,7 @@ import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { willProgram } from '../combat/rules/will';
 import { conditionScope } from '../logic/conditions';
 import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
-import { petDuration, petEffectAt } from '../logic/petEffects';
+import { fateTraits, isWindField, windFieldWindows, petDuration, petEffectAt } from '../logic/petEffects';
 import { petContactRules } from '../combat/rules/petHits';
 import { petCombatTriggers } from './petCombat';
 import { hasTargetSet, targetSet } from '../combat/rules/equipment';
@@ -244,7 +244,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
   const triggers: RotationTriggeredBuff[] = [];
   const baseName = `${petName} · ${buff.title}`;
   const onContact = petContactRules.has(buff.id);
-  const onCast = /施放奇波特技(?:时|后)/.test(buff.text) || ['533820','520190','520189','520174'].includes(buff.id);
+  const onCast = /施放奇波特技(?:时|后)/.test(buff.text) || buff.id==='533820' || fateTraits.includes(buff.id);
   const trigger: RotationBuffTrigger | undefined = buff.id === '5101307' ? { on: 'gain', element: '木', partyEvent: true }
     : onContact && petSkillId ? { on:'hit', skillId:petSkillId, damageType:'normal' }
     : !technique && onCast && petSkillId ? { on:'petCast',skillId:petSkillId }
@@ -258,7 +258,12 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
       full.maxStacks = rule.maxStacks;
       full.stackMode = 'add';
     }
-    if (['520190','520189','520174'].includes(buff.id)) {
+    if (isWindField(buff.id) && suffix==='53') {
+      for (const {begins,seconds,count} of windFieldWindows) triggers.push({trigger:{on:'petCast',skillId:petSkillId},
+        buff:{...full,id:`${id}:${begins}`,beginsMs:begins*1000,durationMs:seconds*1000,windowStacks:count,stackMode:'refresh'}});
+      return;
+    }
+    if (fateTraits.includes(buff.id)) {
       full.fullAttributes = {52:500};
       triggers.push({trigger:{on:'hit',skillId:petSkillId,firstGroupEnd:true,directOnly:true},buff:{...full,perEvent:3}});
     }

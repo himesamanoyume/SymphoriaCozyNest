@@ -93,6 +93,7 @@ export function petReportText(report?: PetReport) {
   if (resource.efficiency) notes.push(`普通技能冷却效率 +${Number(resource.efficiency.toFixed(2))}%：${resource.skills.map(s => `${s.title} ${s.seconds}秒`).join('、')}，不增加特技次数。`);
   if (resource.refresh) notes.push('本次特技后刷新普通技能冷却，不重置特技。');
   if (resource.speed) notes.push(`奇波回能速度 +${Number(resource.speed.toFixed(2))}%。`);
+  if (resource.afterCast) notes.push(`施放特技后 16 秒内，奇波自身回能速度额外提高 ${resource.afterCast}%。固定回能不受影响。`);
   if (resource.energy || resource.energyPercent) notes.push(`奇波回能 ${resource.energy} 点${resource.energyPercent ? `，另恢复上限的${resource.energyPercent}%` : ''}，不计为角色星决蓄能。`);
   if (resource.healthCost) notes.push(`消耗本奇波当前生命的 ${resource.healthCost}%。`);
   if (resource.movement) notes.push(`本奇波移动速度 ${resource.movement}%。`);

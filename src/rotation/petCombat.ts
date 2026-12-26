@@ -23,14 +23,14 @@ export interface PetCombat {
   opening: PetOpening;
 }
 
-export interface PetHistory { casts: number; last: number; contacts: number; fate: number }
-export function prepareTechnique(config: PetCombat, history: PetHistory, start: number, parts: RotationSegment[]) {
+export interface PetHistory { casts: number; last: number; contacts: number }
+export function prepareTechnique(config: PetCombat, history: PetHistory, start: number, parts: RotationSegment[], fateReady:boolean) {
   const program = petPrograms[config.skill]?.[config.level-1];
   if (!program) return parts;
   // 星光在战斗时钟每个20秒节点增加，释放清空，节点本身不重置。
   const starElapsed = (Math.floor(start/20000)-Math.floor(history.last/20000))*20;
   const components = conditionalParts(config.skill,program,parts.map(p=>p.component),{
-    elapsed:start/1000,fateReady:history.fate>=9 && start-history.last<16000,followReady:history.casts>0 && history.casts<=4,
+    elapsed:start/1000,fateReady,followReady:history.casts>0 && history.casts<=4,
   },config.traits,starElapsed);
   return components.map((component,i)=>i<parts.length ? {...parts[i],component} : {
     ...parts[parts.length-1],component,componentKey:component.key,consume:{},produce:{},delayMs:0,

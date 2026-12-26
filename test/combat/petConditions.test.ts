@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { petCondition, petResources } from '../../src/combat/rules/petConditions';
+import { petCondition, petResourceRules, petResources } from '../../src/combat/rules/petConditions';
 import { techniqueParts } from '../../src/combat/rules/petHits';
 import { petReportText } from '../../src/combat/engine/petReport';
 import { petRecovery } from '../../src/combat/formulas/petRecovery';
@@ -39,6 +39,13 @@ it('特技前星光和周期因子按指定时刻结算，不向轴首借未来�
   const r = petResources(pets['500005'], [], [factor('532078'), factor('533809')], { elapsed: 44 }, true);
   expect(r).toMatchObject({ efficiency: 20, speed: 11, energy: 12 });
   expect(r.skills[0].seconds).toBeCloseTo(r.skills[0].base / 1.2, 2);
+});
+
+it('星光引力只在施放后限时提高回能，普通技能冷却和刷新不挪给特技',()=>{
+  const traits=[{id:'5101302'}],factors=['533090','536001','533809','533810','536015','532079'].map(factor);
+  const report=petResources(pets['500005'],traits,factors,{elapsed:40},true);
+  expect(report).toMatchObject({speed:31,afterCast:19,efficiency:27.5,refresh:true,energy:16});
+  expect(petResourceRules(traits,factors)).toMatchObject({speed:31,afterCast:19,cooldown:10,per20Seconds:8});
 });
 
 it('回放输出独立奇波资源和控制账；只统计实际到账，不预扣纯控制印记', () => {

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { read } from '../combat/fixtures/data';
 import { defaultPetBuild, type PetBuildData } from '../../src/logic/petBuild';
 import { evaluatePetTechnique, petOutputPanel } from '../../src/logic/petOutput';
-import { petTechniques, type PetSkillsMap } from '../../src/logic/team';
+import { petTeamBuffs, petTechniques, type PetSkillsMap } from '../../src/logic/team';
 import { techniqueParts } from '../../src/combat/rules/petHits';
 import { buildRotationPetBuffs } from '../../src/rotation/buffs';
 import { petCombatTriggers } from '../../src/rotation/petCombat';
@@ -138,6 +138,55 @@ it('高热只替换末段；缘聚与同伴撞击只对后续施放授权',()=>{
   const follow=sample('500748');
   expect(simulateRotation({...follow.input,segments:[follow.action,follow.action]}).rows).toHaveLength(11);
   expect(simulateRotation({...follow.input,segments:Array(6).fill(follow.action)}).rows).toHaveLength(34);
+});
+
+it('缘在实际生效后计时，按受益人择强，施放前已满九层才追加，糖葫芦只给持有者后四次',()=>{
+  const fox=sample('500609'),mate=sample('500610'),candy=sample('500748');
+  const {action,input}=fox;
+  const runner=createRotationRunner(input);
+  for(let i=0;i<3;i++) runner.step(action);
+  const expired=runner.clone(),early=runner.clone();
+  early.step({...action,delayMs:15999});
+  expired.step({...action,delayMs:16000});
+  expect(early.finish().rows).toHaveLength(6);
+  expect(expired.finish().rows).toHaveLength(4);
+  const probe:RotationSegment={...action.parts[0],source:'idle',actor:-1,delayMs:0};
+  runner.step(probe);
+  expect(runner.finish().rows.at(-1)?.buffs.find(b=>b.name.includes('缘聚'))).toMatchObject({stacks:9,remainingMs:16000});
+  const other=(s:ReturnType<typeof sample>)=>({...s.action,actor:1,parts:s.action.parts.map(p=>({...p,actor:1}))});
+  const mateAction=other(mate);
+  const ally={...mate.actor,index:1,buffs:undefined};
+  const buffs=buildRotationPetBuffs(0,{heroId:'107001',level:100,pet:'500609',petBuild:fox.build,equipment:[],grade:0},pets,builds,['火'],{},undefined,1);
+  const actors=[{...fox.actor,buffs:{...fox.actor.buffs!,triggers:[...fox.actor.buffs!.triggers!,...buffs.triggers]}},ally];
+  const run=(n:number)=>simulateRotation({...input,actors,segments:[...Array(n).fill(action),mateAction]}).rows.filter(r=>r.actor===1);
+  expect(run(2)).toHaveLength(3);
+  expect(run(3)).toHaveLength(6);
+  const noBuff=simulateRotation({...input,actors:[{...fox.actor,buffs:undefined}],segments:Array(4).fill(action)});
+  expect(noBuff.rows).toHaveLength(4);
+  const withCandy=simulateRotation({...input,actors:[candy.actor,{...candy.actor,index:1,buffs:undefined}],segments:[candy.action,other(candy),...Array(5).fill(candy.action)]});
+  expect(withCandy.rows.filter(r=>r.actor===1)).toHaveLength(5);
+  expect(withCandy.rows.filter(r=>r.actor===0)).toHaveLength(34);
+});
+
+it('两种飞绒风场按交接后第2、4、6秒增层，第8秒刷新到12秒，重放与搜索分叉互不覆盖',()=>{
+  for(const id of ['500124','500125']) {
+    const {input,skill,build,pet}=sample(id);
+    const part=sample('500609').action.parts[0];
+    const cast:RotationSegment={...part,skillId:skill.id,component:{...part.component,nativeElementId:undefined,castOnly:true,hits:0,ratio:0}};
+    const hero:RotationSegment={...part,skillId:'probe',source:'hero',component:{...part.component,element:'风'},durationMs:0};
+    const runner=createRotationRunner(input);
+    runner.step(cast);
+    const copy=runner.clone();
+    for(const delayMs of [0,1999,1,2000,2000,2000,3999,1]) runner.step({...hero,delayMs});
+    const rows=runner.finish().rows.slice(1);
+    const buff=petTeamBuffs(pet,{}, {data:builds,profile:builds.pets[id],build}).find(b=>b.id===skill.id)!;
+    expect(rows.map(r=>r.buffs.find(b=>b.name.includes('飞绒'))?.stacks??0)).toEqual([0,0,1,2,3,3,3,0]);
+    expect(rows.map(r=>r.buffs.find(b=>b.name.includes('飞绒'))?.remainingMs??0)).toEqual([0,0,4000,4000,4000,4000,1,0]);
+    for (const [i,n] of [0,0,1,2,3,3,3,0].entries()) expect(rows[i].calculations![0].panel['53']??0).toBeCloseTo(n*buff.attributes['53']);
+    copy.step({...cast,delayMs:5000});
+    copy.step({...hero,delayMs:2000});
+    expect(copy.finish().rows.at(-1)?.buffs.find(b=>b.name.includes('飞绒'))?.stacks).toBe(1);
+  }
 });
 
 it('逐击增幅、概率附伤及收割遵守受益者、上限与命中条件',()=>{
