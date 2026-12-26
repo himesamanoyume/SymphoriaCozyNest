@@ -1,0 +1,92 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { attributeList } from './build-growth.mjs';
+
+export const splitList = value => value ? value.split('|') : [];
+export const cleanText = text => text.replace(/<[^>]+>/g, '').replace(/\r/g, '').replace(/[ \t]+(?=\n|[。，])/g, '').trim();
+export function cnTables(folder, levelIndex) {
+  const json = file => JSON.parse(readFileSync(join(folder, file), 'utf8'));
+  const info = json('version.json');
+  if (info.region !== 'CN' || info.platform !== 'android' || info.resource_versions.default_package !== '35614636') throw Error('需要已核验的国服 35614636 配置');
+  const cache = new Map();
+  function table(name) {
+    if (!cache.has(name)) {
+      const t = json(`tables/${name}.json`);
+      if (t.name !== name || !t.rows?.length) throw Error(`表名或行数异常 ${name}`);
+      cache.set(name, t);
+    }
+    return cache.get(name);
+  }
+  const levels = table('skill_level');
+  const index = new Map(levels.rows.map(row => [row.id, row]));
+  const text = levels.texts['zh-CN'];
+  function description(id, level, detail = false) {
+    const key = `${id}_${level}`, row = index.get(key), pc = levelIndex.get(key);
+    if (!row || !pc || String(row.skillId) !== pc[1] || String(row.subSkillId) !== pc[2] || row.level !== +pc[3]
+      || row.coolDown !== +pc[4] || row.spCost !== +pc[5] || row.value !== pc.slice(7).join('|')) throw Error(`双端技能参数不符 ${key}`);
+    const source = (detail && text[row.skillDescribeDetail]) || text[row.skillDescribe];
+    if (!source && !String(id).endsWith('62')) throw Error(`无技能说明 ${key}`);
+    return cleanText(source ?? '').replace(/\{(\d+)\}/g, (_, i) => {
+      const value = pc[7 + Number(i)];
+      if (!value || value === '%') throw Error(`缺少技能占位值 ${key}/${i}`);
+      return value;
+    });
+  }
+  return { table, description, version: info.resource_versions.default_package };
+}
+
+export function growthAt(base, growth, id) {
+  return base[id] * growth[id] / (['7','8','231'].includes(id) ? 1 : 10000);
+}
+
+export function buildHeroes(cn, heroes, growth, gear, heroGrades, heroCosts, skillNames) {
+  const fav = cn.table('hero_favorability_info').rows;
+  const roles = cn.table('profession');
+  const names = new Map(roles.rows.map(r => [String(r.id), roles.texts['zh-CN'][r.name]]));
+  const roster = new Map(cn.table('hero').rows.map(r => [String(r.id), r]));
+  const skills = {}, kinds = ['普攻','星鸣技','星决技','星携技','天赋技','天赋技'];
+  const list = heroes.map(h => {
+    const id = h.get_id, name = h.get_name, profession = h.get_position, ref = roster.get(id);
+    if (!ref || String(ref.position) !== profession || ref.skillSystem !== h.get_skillSystem.slice(1,-1) ||
+      String(ref.levelUpType) !== h.get_levelUpType || String(ref.propertyId) !== h.get_propertyId) throw Error(`角色关联变化 ${id}`);
+    const { type, attributes } = growth.heroBase[id];
+    const base = growth.heroLevels[type].map(row => Object.fromEntries(Object.keys(attributes).map(key => [key, growthAt(attributes, row, key)])));
+    const favorability = fav.filter(r => String(r.heroId) === id).map(r => ({ level: r.favorabilityLevel, attributes: attributeList(r.levelUpAttribute) })).sort((a,b) => a.level - b.level);
+    if (favorability.length !== (Number(h.get_favor) ? 10 : 0) || favorability.some((r,i) => r.level !== i + 1)) throw Error(`好感档位不完整 ${id}`);
+    const category = names.get(profession);
+    const elements = [h.get_element, ...(h.get_subElement === '0' ? [] : [h.get_subElement])].map(el => '无火风地木冰水雷光暗'[el]);
+    const avatar = `/data/media/heroes/${id}.webp`;
+    skills[id] = { name, category, tags: [`${Number(h.get_rarity) + 1}星`, category, ...elements], avatar, image: avatar,
+      skills: splitList(ref.skillSystem).map((sid, index) => {
+        const cost = heroCosts[sid], title = skillNames.get(sid), icon = `/data/media/skills/${sid}.png`;
+        if (!cost || !title || !kinds[index]) throw Error(`角色技能缺失 ${sid}`);
+        const levels = Array.from({ length: index < 4 ? 12 : 1 }, (_, i) => ({ level: i + 1,
+          description: cn.description(sid, i + 1), cooldownSeconds: cost.cooldownMs / 1000, energyCost: cost.energyCost }));
+        return { id: sid, title, kind: kinds[index], icon: existsSync(`public${icon}`) ? icon : null, body: levels[0].description, levels };
+      }) };
+    return { id, name, profession, base, favorability, grades: Object.values(heroGrades[id]), recommendations: [] };
+  });
+  const sets = {};
+  for (const [id, set] of Object.entries(gear.sets)) {
+    const pair = cn.description(set.pair, 1), full = cn.description(set.full, 1);
+    const [[key, value]] = Object.entries(set.attributes);
+    const ratio = growth.attributes.find(a => a.id === key).ratio;
+    if (!pair.includes(ratio ? `${value / 100}%` : `${value}点`)) throw Error(`两件套静态属性与正式正文不符 ${id}`);
+    set.description = pair;
+    set.fullDescription = full;
+    gear.effects[`${set.full}:4`] = [...full.matchAll(/([\d.]+)(%|点)/g)].map(([, n, unit]) => unit === '%' ? Math.round(Number(n)*100) : Number(n));
+    if (!gear.effects[`${set.full}:4`].length) throw Error(`四件套效果缺失 ${id}`);
+    sets[id] = { id, name: set.name, effects: [
+      { pieces: 2, id: set.pair, name: set.name, description: pair, attributes: set.attributes, conditional: false },
+      { pieces: 4, id: set.full, name: set.name, description: full, attributes: {}, conditional: true },
+    ] };
+  }
+  const equipment = Object.entries(gear.items).map(([id, item]) => {
+    const { setId, main: curves, ...profile } = item;
+    const main = curves.map(({ values, ...stat }) => ({ ...stat, levels: values.map((value, level) => ({ level, value })) }));
+    const icon = `/data/media/equipment/${id}.webp`;
+    return { ...profile, id, main, set: sets[setId] ?? null, quality: gear.quality, attributeNames: main.map(m => m.name),
+      professionName: '全职业通用', professionMatch: null, image: icon, icon };
+  });
+  return { skills, loadout: { attributes: growth.attributes, heroes: list, equipment, entries: gear.entries } };
+}

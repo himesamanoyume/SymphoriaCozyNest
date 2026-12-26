@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { checkClientEffects, compileEffectValues } from '../../scripts/client/effect-values.mjs';
+import { checkClientEffects, clientGear as clientGearFor, compileEffectValues } from '../../scripts/client/effect-values.mjs';
 import { readFileSync } from 'node:fs';
 import { ruleChanges, ruleLock, ruleSources } from '../../scripts/client/rule-sources.mjs';
 import { createBattle } from '../../src/combat/engine/events';
@@ -23,7 +23,7 @@ it('隔离演练新增五档灵子：来源锁识别、缺规则拦截、只填�
     'hero-skills': {}, 'pet-builds': { pets: {}, factors: [] }, 'pet-skills': {} };
   const before = ruleLock(ruleSources(batch));
   const { soulessence: souls, loadout } = batch;
-  const clientGear = { entries: batch.shared.gear.entries, equipment: Object.values(batch.shared.gear.items) };
+  const clientGear = clientGearFor(shared.gear);
   expect(compileEffectValues(clientGear, souls).levels).toEqual({ ...batch.shared.soulEffects, ...batch.shared.gear.effects });
   const template = souls.items['10240'];
   const levels = template.skill.levels.map(({ level }: { level: number }) => ({ level,

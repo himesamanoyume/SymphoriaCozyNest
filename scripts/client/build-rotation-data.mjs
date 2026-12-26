@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { pagesFor } from './pick-version.mjs';
 import { buildSoulessence } from './build-soulessence.mjs';
 import { buildEquipment } from './build-equipment.mjs';
-import { checkClientEffects } from './effect-values.mjs';
+import { buildGrowth } from './build-growth.mjs';
+import { buildHeroes, cnTables } from './cn-tables.mjs';
+import { checkClientEffects, compileEffectValues } from './effect-values.mjs';
 
 const dir = process.argv[2];
 if (!dir) throw Error('缺少 4.1.1 导出目录');
@@ -359,12 +361,19 @@ for (const row of rows('enemy')) {
 const table = stem => rows(stem).map(fields);
 const { catalog, effects: soulEffects } = buildSoulessence(table, version);
 const gear = buildEquipment(table, pairs);
+const growth = buildGrowth(table, templates, heroes, pets);
+const cn = cnTables(process.env.SYMPHORIA_CN_DIR ?? 'tmp/cn-35614636', levelIndex);
+const { skills: heroSkills, loadout } = buildHeroes(cn, heroes, growth, gear, heroGrades, heroCosts, skillNames);
+const resources = { 'hero-skills': heroSkills, loadout, soulessence: catalog };
+const effects = compileEffectValues(loadout, catalog);
+const bond = { source: `PC ${version} petFavorability`, levels: growth.bond };
+const hashes = Object.fromEntries(Object.entries(resources).map(([name, value]) => [name, hash(JSON.stringify(value))]));
 const soulHash = hash(JSON.stringify(catalog));
 const heroProfiles = Object.fromEntries(heroes.map(h => {
   if (!h.get_name || !/^[1-5]$/.test(h.get_position)) throw Error(`角色职业或名称缺失 ${h.get_id}`);
   return [h.get_id, { name: h.get_name, profession: h.get_position }];
 }));
-const shared = { version, restraint, heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, gear, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
+const shared = { version, cnVersion: cn.version, hashes, restraint, heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, gear, growth, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
 }])) };
 const sharedHash = hash(JSON.stringify(shared));
@@ -390,10 +399,14 @@ const data = {
 };
 writeFileSync(outFile, JSON.stringify(data) + '\n', 'utf8');
 if (outFile === 'public/data/rotation.json') {
-  writeFileSync('public/data/soulessence.json', JSON.stringify(catalog) + '\n', 'utf8');
+  for (const [name, value] of Object.entries(resources)) writeFileSync(`public/data/${name}.json`, JSON.stringify(value) + '\n', 'utf8');
   const path = 'src/data/combat-manifest.json';
   const manifest = JSON.parse(readFileSync(path, 'utf8'));
-  manifest.hashes.soulessence = soulHash;
+  Object.assign(manifest.hashes, hashes);
+  for (const [key, file, payload] of [['effects', 'effect-values', effects], ['bond', 'pet-bond', bond]]) {
+    writeFileSync(`src/data/${file}.json`, JSON.stringify(payload) + '\n', 'utf8');
+    manifest.hashes[key] = hash(JSON.stringify(payload));
+  }
   manifest.hashes.shared = sharedHash;
   manifest.batch = hash(JSON.stringify(manifest.hashes));
   writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n', 'utf8');

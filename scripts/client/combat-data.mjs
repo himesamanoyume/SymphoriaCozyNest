@@ -30,7 +30,7 @@ export function inspectBatch(batch) {
     && /^[0-9a-f]{64}$/.test(source.sha256), 'hero-formulas: 客户端版本、导出批次或哈希缺失');
   check(batch['hero-damage'].gameVersion === meta.gameVersion, 'hero-damage: Wiki 游戏版本漂移');
   for (const [name, version] of Object.entries({ 'hero-damage': batch['hero-damage'].resourceVersion,
-    'pet-builds': builds.version, windows: windows.wiki, effects: effects.source.version })) {
+    'pet-builds': builds.version, windows: windows.wiki })) {
     check(version === meta.resourceVersion, `${name}: Wiki 资源版本 ${version} ≠ ${meta.resourceVersion}`);
   }
   check(windows.client === source.sha256, 'hit-windows: 客户端哈希与 hero-formulas 不符');
@@ -142,6 +142,10 @@ export function inspectBatch(batch) {
     }
   }
   errors.push(...checkClientEffects(batch.shared, soulessence));
+  check(effects.source.version === batch.shared?.version, '装备与客户端批次不一致');
+  for (const item of Object.values(soulessence.items)) for (const row of item.skill?.levels ?? []) {
+    entries.set(`${item.skill.id}:${row.level}`, row);
+  }
   for (const [key, values] of Object.entries(effects.levels)) {
     const text = entries.get(key)?.description ?? sets.get(key);
     const slots = [...(text ?? '').matchAll(/([\d.]+)(%|点)/g)];

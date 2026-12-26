@@ -28,7 +28,10 @@ it('正式灵子主表、职业及等级成长独立校验，五档文字槽与�
 it('装备按主表关联等级曲线和升星组，词条优先用实际属性，两件套不取技能名中的旧数值', () => {
   expect(roster.equipment).toHaveLength(147);
   expect(roster.entries).toHaveLength(254);
-  expect(Object.keys(gear.effects)).toHaveLength(68);
+  expect(Object.keys(gear.effects)).toHaveLength(78);
+  expect(valuesFor('19998201', 4)).toEqual([800]);
+  expect(valuesFor('19998209', 4)).toEqual([2500]);
+  expect(valuesFor('19998213', 4)).toEqual([250]);
   expect(roster.entries.find(e => e.id === '1008' && e.level === 1)).toMatchObject({ attributes: { 231: 175 }, description: '超限会心率提高1.75%' });
   expect(roster.entries.find(e => e.id === '1018' && e.level === 1)?.attributes).toEqual({ 1005: -100, 29: 350 });
   expect(valuesFor('1001', 10)).toEqual([390, 120]);
@@ -55,4 +58,15 @@ it('灵子全部五档的顺序和单位一致，固定点数不放大一百倍'
   expect(valuesFor('1901150', 1)).toEqual([1.6]);
   expect(valuesFor('1024', 2)).toEqual([36, 600]);
   expect(() => valuesFor('1024', 4)).toThrow(/缺少效果参数/);
+});
+it('角色成长使用突破后的实际等级模板，满级不重复追加突破，星临者无好感加成', () => {
+  const hero = roster.heroes.find(h => h.id === '107001')!;
+  expect(hero.base).toHaveLength(100);
+  expect(hero.base[49]['1']).toBe(10194 * 306 / 10000);
+  expect(hero.base[50]['1']).toBe(10194 * 314 / 10000);
+  expect(hero.base[99]).toMatchObject({ 1: 740.0844, 3: 153.008, 5: 3544.2, 7: 500, 8: 15000, 229: 422.4, 230: 375 });
+  expect(hero.favorability[0]).toEqual({ level: 1, attributes: { 2001: 6 } });
+  expect(roster.heroes.find(h => h.id === '199001')?.favorability).toEqual([]);
+  expect(roster.attributes.find(a => a.id === '230')?.ratio).toBe(false);
+  expect(roster.attributes.find(a => a.id === '118')?.ratio).toBe(true);
 });

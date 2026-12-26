@@ -1,11 +1,11 @@
 // node scripts/client/compile-effect-values.mjs [--check] [--client=.../table-TDSkillEntryTable.txt]
 // 数值槽按描述中的出现顺序；客户端参数索引可能不同（例如药草大丰收）。
 import { readFileSync } from 'node:fs';
-import { checkClientEffects, compileEffectValues } from './effect-values.mjs';
+import { checkClientEffects, clientGear, compileEffectValues } from './effect-values.mjs';
 
 const json = name => JSON.parse(readFileSync(`public/data/${name}.json`, 'utf8'));
 const shared = JSON.parse(readFileSync('src/data/combat-rules.json', 'utf8'));
-const loadout = { entries: shared.gear.entries, equipment: Object.values(shared.gear.items) };
+const loadout = clientGear(shared.gear);
 const souls = json('soulessence');
 const client = process.argv.find(arg => arg.startsWith('--client='))?.slice(9);
 const originals = new Map();

@@ -15,7 +15,7 @@ export function checkClientEffects(shared, souls) {
     }
   }
   if (badStars) return errors;
-  const loadout = { entries: shared.gear.entries, equipment: Object.values(shared.gear.items) };
+  const loadout = clientGear(shared.gear);
   try {
     const { levels } = compileEffectValues(loadout, souls);
     const expected = { ...shared.soulEffects, ...shared.gear.effects };
@@ -24,6 +24,13 @@ export function checkClientEffects(shared, souls) {
     }
   } catch (error) { errors.push(error.message); }
   return errors;
+}
+
+export function clientGear(gear) {
+  return { entries: gear.entries, equipment: Object.values(gear.items).map(item => {
+    const set = gear.sets[item.setId];
+    return { entries: item.entries, set: set && { effects: [{ id: set.full, pieces: 4, description: set.fullDescription }] } };
+  }) };
 }
 
 /** 纯编译步骤：离线候选批次、变异测试与生产生成共用，不访问文件或更改源数据。 */

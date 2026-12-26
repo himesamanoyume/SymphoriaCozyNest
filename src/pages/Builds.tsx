@@ -353,7 +353,7 @@ export default function Builds() {
   /** 属性 id → 名称与单位（百分比 / 固定值） */
   const attrIndex = useMemo(() => {
     const m = new Map<string, { name: string; pct: boolean }>();
-    for (const a of data?.attributes ?? []) m.set(a.id, { name: a.name, pct: a.groupType === 0 || a.groupType === 2 });
+    for (const a of data?.attributes ?? []) m.set(a.id, { name: a.name, pct: a.ratio });
     return m;
   }, [data]);
 
