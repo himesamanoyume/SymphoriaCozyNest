@@ -5,7 +5,6 @@ import { actionOf, castSequence } from '../engine/casts';
 import { isSummonHit } from '../formulas/summons';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { resolveHeroFormula, type HeroFormulas } from '../formulas/hero';
-import { observedHits } from '../formulas/hits';
 
 const first = '19900812:cast', explicit = '19900801:2';
 const burstId = 199008412;
@@ -23,7 +22,7 @@ export function inheritedCombo(plan: SupportPlan, team: readonly { heroId: strin
   }
 }
 
-/** 199008302/403 的 Wiki 公式2分别为200/300基点，12档正文均为2%，一定弦提高50%。
+/** 12档正文均为2%，一定弦提高50%。
  * 继承者暂按主控攻击力计。枫糖星决自身已命中，二定弦爆炸属于准备期，不给主控重置冷却。 */
 export function applyInheritedCombo(ledger: ReturnType<typeof prepareAxis>) {
   const rows: typeof ledger.rows = [];
@@ -47,7 +46,7 @@ export function applyInheritedCombo(ledger: ReturnType<typeof prepareAxis>) {
   return { ...ledger, rows };
 }
 
-/** 首段无伤害，第二段才有七击。连击真伤来自普攻正文；二定弦爆炸为独立的 4 个接触窗。 */
+/** 星鸣首段无伤害。二定弦爆炸按正文合计和单击倍率推算。 */
 export function compileMaple(skills: ParsedSkill[], grade: number, formulas?: HeroFormulas) {
   const basic = skills.find(s => s.id === '19900801');
   const echo = skills.find(s => s.id === '19900812');
@@ -72,14 +71,14 @@ export function compileMaple(skills: ParsedSkill[], grade: number, formulas?: He
   if (grade >= 2 && formulas) {
     const owner = '19900842', level = basic.level;
     const result = resolveHeroFormula(formulas, { skillId: owner, level, elementId: burstId }, grade);
-    const hits = observedHits(owner, burstId, level);
-    if (!hits || result?.kind !== 'damage' || result.ratio * hits !== 250 || formulas.elements[burstId].type !== 6) {
-      throw Error(`枫糖二定弦爆炸轨道不符 Lv${level}`);
+    const hits = result?.kind === 'damage' ? 250 / result.ratio : 0;
+    if (hits !== 4 || result?.kind !== 'damage' || formulas.elements[burstId].type !== 6) {
+      throw Error(`枫糖二定弦爆炸倍率不符 Lv${level}`);
     }
     burst = { ...hit, key: '19900801:combo:burst', native: true, nativeSkillId: owner, nativeElementId: burstId,
       recovery: formulas.elements[burstId].recovery,
-      name: '喵喵连击 · 二定弦爆炸', label: '二定弦爆炸 · 62.5% ×4', ratio: result.ratio, hits, hitEvidence: 'contacts',
-      sourceText: '二定弦真伤按4个接触窗全中估算。无时间戳仅计首次，不预付10秒冷却后的触发。',
+      name: '喵喵连击 · 二定弦爆炸', label: '二定弦爆炸 · 62.5% ×4', ratio: result.ratio, hits, hitEvidence: 'ratio',
+      sourceText: '二定弦合计250%真伤按4击估算。无时间戳仅计首次，不预付10秒冷却后的触发。',
       formula: { id: result.evidence.formula, rows: result.evidence.rows, ratio: result.ratio, baseRatio: result.baseRatio, gradeBonusBp: result.gradeBonusBp } };
   }
   for (const skill of skills) {

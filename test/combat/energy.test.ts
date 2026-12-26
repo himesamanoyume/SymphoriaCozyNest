@@ -31,9 +31,9 @@ it('原生角色与奇波SP分列，按两种触发假设展示，不冒充已�
   const axis = entries(corrected);
   const { configured, knownRecovery, uncovered } = run(axis, { 风: 4, 木: 4 });
   expect(configured.entries[0]).toMatchObject({ row: 1, element: 107001209, role: 0.3499, pet: 1.3799, intervalMs: 9999 });
-  expect(configured.beforeUltimate).toEqual([3.9594, 6.279]);
+  expect(configured.beforeUltimate).toEqual([3.9594, 7.0388]);
   expect(configured.oncePerElementCast).toBeCloseTo(3.9594 + 18 * 0.6299);
-  expect(configured.perHit).toBeCloseTo(6.279 + 30 * 0.6299);
+  expect(configured.perHit).toBeCloseTo(7.0388 + 30 * 0.6299);
   expect(run(axis.map(r => ({ ...r, hits: 1 }))).configured).toEqual(configured);
   expect(knownRecovery).toBe(0);
   expect(uncovered).toBe(100);

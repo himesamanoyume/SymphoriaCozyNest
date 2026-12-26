@@ -29,7 +29,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     const rec = selectedSkillLevel(skill, levels);
     if (!rec) return [];
     const parsed = parseSkill(skill, rec.description, rec.level);
-    parsed.heal = compileHealing(parsed, bundle?.localOnly ? undefined : bundle?.formulas);
+    parsed.heal = compileHealing(parsed, bundle?.formulas);
     if (skill.id === '10101001' && grade >= 6) {
       const wind = parsed.damage.find(d => d.key === '10101001:mark:风');
       if (wind?.mark) {
@@ -44,7 +44,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       const segments = buildSegments(heroId, skill.id, rec.level, parsed, bundle, hero.name, grade);
       const damage = mergeSegments(parsed, segments, bundle, grade);
       if (heroId === '101008' && bundle.formulas) compileBalance(parsed, damage);
-      if (!bundle.localOnly && skill.id === '10900201' && bundle.formulas) compileCourage(parsed, damage, bundle.formulas, grade);
+      if (skill.id === '10900201' && bundle.formulas) compileCourage(parsed, damage, bundle.formulas, grade);
       // 旧版允许直接添加并列的引爆分支、未定档的蓄力散段。保留原键和公式，但不再作为额外攻击推荐。
       const legacy = damage.filter(d => !d.block && d.native && (
         d.nativeElementId === 107003424 || d.nativeElementId === 111001334 || d.nativeSkillId === '11100105'
@@ -53,6 +53,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
         || (heroId === '101008' && d.nativeLabel?.includes('引爆'))
         || [108001257, 108001258, 108001265, 108001266, 108001263].includes(d.nativeElementId ?? 0)
         || d.nativeElementId === 109002349 || d.nativeElementId === 109002351
+        || (d.nativeSkillId === '10101042' && d.category === '重击')
         || (d.nativeSkillId === '10900241' && d.nativeElementId !== 109002096)
         || d.nativeSkillId === '10700310' || d.nativeSkillId === '11200141' || d.nativeSkillId === '11200110'));
       // 并列轨道即使排在本体前，也不能占掉本体的施放起点、星决开销或下一次强化。
@@ -132,7 +133,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       echo.damage = echo.damage.filter(d => !initial.includes(d));
     }
   }
-  if (heroId === '199008') compileMaple(compiled, grade, bundle?.localOnly ? undefined : bundle?.formulas);
+  if (heroId === '199008') compileMaple(compiled, grade, bundle?.formulas);
   if (heroId === '199003') {
     const basic = compiled.find(s => s.id === '19900301');
     const last = basic?.damage.find(d => d.nativeElementId === 199003213);

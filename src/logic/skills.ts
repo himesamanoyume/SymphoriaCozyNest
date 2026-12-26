@@ -103,7 +103,7 @@ export interface HealComponent {
   ticks?: number;
   interval?: number;
   maximum?: boolean;
-  evidence?: { formula: number; elementId: number; rows: number[]; frames: number[] };
+  evidence?: { formula: number; elementId: number; rows: number[] };
 }
 
 export interface ParsedSkill {

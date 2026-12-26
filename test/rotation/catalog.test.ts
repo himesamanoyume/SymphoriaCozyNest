@@ -13,7 +13,7 @@ const read = (name: string) => JSON.parse(readFileSync(`public/data/${name}.json
 const heroes: HeroSkillsMap = read('hero-skills');
 const data: RotationData = read('rotation');
 const bundle: HeroSegmentBundle = {
-  localOnly: true, local: read('hero-damage-local'), formulas: read('hero-formulas'),
+  local: read('hero-damage-local'), formulas: read('hero-formulas'),
   attrs: read('hero-element-attrs'), tree: read('hero-skill-tree'), names: read('hero-element-names'),
 };
 

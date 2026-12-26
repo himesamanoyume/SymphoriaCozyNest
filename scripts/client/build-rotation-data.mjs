@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { pagesFor } from './pick-version.mjs';
 import { buildSoulessence } from './build-soulessence.mjs';
 import { buildEquipment } from './build-equipment.mjs';
@@ -401,6 +402,31 @@ if (outFile === 'public/data/rotation.json') {
   for (const [name, value] of Object.entries(resources)) writeFileSync(`public/data/${name}.json`, JSON.stringify(value) + '\n', 'utf8');
   const path = 'src/data/combat-manifest.json';
   const manifest = JSON.parse(readFileSync(path, 'utf8'));
+  // PC 客户端 _index/version 为 1.0.0.30，热更新后的技能表另用导出报告和内容指纹绑定。
+  const game = process.env.SYMPHORIA_CLIENT_VERSION ?? '1.0.0.30';
+  const run = (name, ...args) => execFileSync(process.execPath, [`scripts/client/${name}.mjs`,dir,...args], {
+    windowsHide:true, env: { ...process.env, SYMPHORIA_CLIENT_VERSION: game },
+  });
+  const localFile = 'public/data/hero-damage-local.json';
+  run('build-hero-damage-local',localFile,version);
+  run('build-hero-skill-tree','public/data/hero-skill-tree.json',localFile,version);
+  run('build-hero-element-config',version);
+  run('compile-hero-formulas',game,version);
+  run('build-enemy-break','public/data/enemy-break.json',version);
+  for (const key of ['hero-damage-local','hero-skill-tree','hero-element-names','hero-element-attrs','hero-formulas','enemy-break']) {
+    const payload = JSON.parse(readFileSync(`public/data/${key}.json`,'utf8'));
+    manifest.hashes[key] = hash(JSON.stringify(payload));
+    if (key === 'hero-formulas') {
+      manifest.client = payload.source;
+      for (const [id, item] of Object.entries(shared.passiveRecovery)) {
+        const row = payload.passiveRecovery[id];
+        if (!row || row.amount !== Math.round(item.ratio*100) || row.formula !== ({ ATK:2, baseHP:104, recipientHP:108 })[item.basis]) throw Error(`奇波被动回复与实际公式不符 ${id}`);
+      }
+    }
+  }
+  manifest.cn = { version: cn.version, region: 'CN' };
+  delete manifest.wiki;
+  for (const key of ['windows','hero-damage','meta']) delete manifest.hashes[key];
   Object.assign(manifest.hashes, hashes);
   for (const [key, file, payload] of [['effects', 'effect-values', effects], ['bond', 'pet-bond', bond]]) {
     writeFileSync(`src/data/${file}.json`, JSON.stringify(payload) + '\n', 'utf8');

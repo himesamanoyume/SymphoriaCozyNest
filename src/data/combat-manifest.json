@@ -1,37 +1,25 @@
 {
   "schema": 1,
-  "wiki": {
-    "gameVersion": "1.0.0.30",
-    "resourceVersion": "3217420",
-    "hotfix": {
-      "resourceVersion": "35102511",
-      "defaultPackage": "35089360",
-      "date": "2026-12-17"
-    }
-  },
   "client": {
     "gameVersion": "1.0.0.30",
-    "exportVersion": "4.0.0",
-    "sha256": "a91bd72069c87edc6c175f2d2d72252edc2df9a48639d22861bc649133fb85a6",
+    "exportVersion": "4.1.1",
+    "sha256": "23e93ef8f889bf35bdd7d7d631e5f50375e4beadb6f4d52196ddec3c42afdecd",
     "rows": 10260
   },
-  "batch": "4dc70fb5d7291fe049cedff6f563d885e006159a0103645b4499e971ee6c2838",
+  "batch": "2a8879f52e40586ca76fc5cf22f3f209dec67b4ea0fa54359ca9dfaf46f4c5f3",
   "hashes": {
-    "meta": "3ea5bd8832fc3353225cbdab8c905eb7675f4ff851e24d690ad2cda63b1af6c4",
-    "hero-damage": "649143114fa382c1f1e39e1e9d36dce58f09b93f6c16707fd87fa16ae9a2d02f",
     "hero-skills": "91b4b4f22bd7d37ec80b9539349c55ae88fbe017a80993eb4ff652c065b35219",
-    "hero-formulas": "1e96d479e266ee8f6bbc483ed89f790b2c5fce94a14a7f44f5bdf193a24867ca",
-    "hero-damage-local": "dc63eb2095370756940e21f99d13482b4b989ced9eb1f0a908dd7e936d2367b7",
-    "hero-skill-tree": "bbbcad204759f072bf9692a2926f86203a6c06d501b4d602b50c2fc8b5150777",
-    "hero-element-attrs": "a5cb96a983b601929d2ad6fd9a5da62b5a62b28324b312077ce32c6e315a1bc9",
-    "hero-element-names": "296931d8f25e4b952c8e1ca92f16d20cc36b1cb54c225c0b8434f0cd5bc5533d",
+    "hero-formulas": "aaa655295a23a6ec8603baa1c027e1676a6c38912ae91b2d29df90580f5efb11",
+    "hero-damage-local": "3ee205a3573da6365869438060c8aa3ca52210bc00b2b936b4827d4a2a3ba987",
+    "hero-skill-tree": "c5a92a170ebab2ba7bf7918b2fbc911bf0bb6270b15cceb6ea76cb204dfb9f09",
+    "hero-element-attrs": "24df2183461dcfea0b6af4a01f632034ecfc6f403271aa5f039b1b713e7c311b",
+    "hero-element-names": "3fd8357fe9d317bb019711a67f065f10cb593a440cc4688f7ce80b13c0fcc652",
     "loadout": "3cffa22b2156ea95ade8d08c046b4698bde2c29a2ed32e4c5026698d20f28b66",
     "pet-builds": "be745b7622f58aec4f42e60501b7e8505be8651d2b873ab6b56c7593819bcdf7",
     "pet-skills": "4e6218927922f0c158f3248109c613d2b832987e6c92ce028d191338095cd117",
     "soulessence": "9dc5ad84877aa2514b5c287c70876431e3d63dcf6a72f1285188a4f85287c098",
     "enemies": "c8cafa64cc11733758ddf1e68cc2e29e81c72b7085f1564f71bf378efc3242d7",
-    "enemy-break": "f9cd84a0ddc2169015dca95253faf509f99ce7d0e73da023917709664a9b7ed4",
-    "windows": "e2d4e540365286975374515fff180e46b79396a88a5730ab926ddbf10c38e1e0",
+    "enemy-break": "7b8baf39226125567896913399b166cf2770aa48f682222c0ffd43e68f84dda7",
     "effects": "e68548ebd4cdab1cdddd549c1f63a6e97460888b89020a6fe990a14493fec7a5",
     "bond": "cc8ce3b9cc4d79e794ac290215bc65e02d60c520a3e36444431845a06e0a8c11",
     "shared": "1add8735e2f4ee84e55135c90404f4dbae3d154665e4143afe316ebd94f1728d"
@@ -59,5 +47,9 @@
     "199002266: 未解析，禁止按攻击计入",
     "480066002: 未解析，禁止按攻击计入",
     "480122004: 未解析，禁止按攻击计入"
-  ]
+  ],
+  "cn": {
+    "version": "35614636",
+    "region": "CN"
+  }
 }

@@ -72,10 +72,11 @@ it('长按只补剩余攻击组；芃芃可中途转派生，小玉结缘切换�
   const heavy = ['01:seg:13', '01:seg:14'];
   expect(bond(heavy.slice(0, 1))).toEqual(heavy.slice(1));
   expect(bond(heavy)).toEqual(heavy);
-  const chain = bond([...heavy, ...heavy, ...heavy, ...heavy]);
+  // 一轮完整重击为 15%×5 + 35%×2，三轮已达到 100 点，第四轮普通重击会被拒绝。
+  const chain = bond([...heavy, ...heavy, ...heavy]);
   expect(chain).toEqual(['01:seg:0', '01:seg:3', '01:seg:1', '01:seg:2', '01:seg:4', '01:seg:17', '01:5']);
-  expect(bond([...heavy, ...heavy, ...heavy, ...heavy, ...chain.slice(0, 4)])).toEqual(chain.slice(4));
-  expect(bond([...heavy, ...heavy, ...heavy, ...heavy, chain[0]], 10000)).toEqual([]);
+  expect(bond([...heavy, ...heavy, ...heavy, ...chain.slice(0, 4)])).toEqual(chain.slice(4));
+  expect(bond([...heavy, ...heavy, ...heavy, chain[0]], 10000)).toEqual([]);
 });
 
 it('红宝石长按读取实付、跳段、弹药余量和闪击时限，不从星决名字或未付超限猜测', () => {

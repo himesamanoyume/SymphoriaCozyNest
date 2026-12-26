@@ -473,9 +473,11 @@ it('结缘前后两套普攻分开，六组归到三次施放；普通重击的�
     expect(parts.map(d => d.hits)).toEqual([6, 3, 2, 2, 8, 5]);
     expect(parts.reduce((n, d) => n + d.hits * d.ratio, 0)).toBeCloseTo(s.damage.find(d => d.key === '10101001:1')!.ratio);
     expect(axisFacts(parts.map(component => ({ component }))).casts).toBe(3);
-    expect(s.damage.filter(d => d.block === '10101001:2').map(d => d.hits)).toEqual([5, 1]);
+    const heavy = s.damage.filter(d => d.block === '10101001:2');
+    expect(heavy.map(d => d.hits)).toEqual([5, 2]);
+    expect(Math.abs(heavy.reduce((sum,d) => sum + d.ratio*d.hits,0) - s.damage.find(d => d.key === '10101001:2')!.ratio)).toBeLessThanOrEqual(0.501);
     const wind = compileSkills('108001', heroes['108001'], { '10800113': level }, bundle, 0).find(s => s.id === '10800113')!;
-    expect(wind.damage.filter(d => d.block === '10800113:1').map(d => d.hits)).toEqual([7]);
+    expect(wind.damage.filter(d => d.block === '10800113:1').map(d => d.hits)).toEqual([8]);
     expect(wind.legacyDamage?.some(d => d.nativeElementId === 108001266)).toBe(true);
   }
   const { group, run } = setup('101010');

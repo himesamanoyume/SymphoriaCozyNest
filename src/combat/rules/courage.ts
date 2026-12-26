@@ -1,6 +1,5 @@
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 import { resolveHeroFormula, type HeroFormulas } from '../formulas/hero';
-import { observedHits } from '../formulas/hits';
 
 /** 同一投枪的 hit3 有并列元素。1007/1008 检查同一状态的正反条件，不能把两条引爆相加。
  * 109002439 与普通 377 的差逐级等于正文的持印增量；状态 438 与实战时间窗口的对应仍是估算。 */
@@ -21,7 +20,7 @@ export function compileCourage(skill: ParsedSkill, damage: DamageComponent[], fo
     return { key: `10900201:spear:${elementId}`, name, label: `${name} · ${rule.ratio}% ×${hits}`,
       category: '重击', type: 'normal', basis: rule.basis, canCrit: true, element: '光', ratio: rule.ratio, hits,
       native: true, nativeSkillId: skillId, nativeElementId: elementId, recovery: config.recovery, nativeAction: '重击',
-      hitEvidence: 'contacts', block: base.block, secondary, sourceText: `投枪 · 元素 ${elementId}，使用同级公式，按完整命中估算。`,
+      hitEvidence: 'ratio', block: base.block, secondary, sourceText: '投枪按同级公式与完整命中估算。',
       formula: { id: rule.evidence.formula, rows: rule.evidence.rows, ratio: rule.ratio, baseRatio: rule.baseRatio, gradeBonusBp: rule.gradeBonusBp } };
   };
   const upgraded = part(109002439, 1, '勇毅 · 投枪强化引爆');
@@ -32,9 +31,8 @@ export function compileCourage(skill: ParsedSkill, damage: DamageComponent[], fo
   base.heldVariant = held;
   base.chargedVariant = upgraded;
   if (grade < 1) return;
-  const hits = observedHits(skillId, 109002420, level);
-  if (hits !== 4) throw Error(`一定弦连击窗口不符 Lv${level}`);
-  const extra = [part(109002420, hits, '投枪连击 · 四击', true), part(109002421, 1, '投枪连击 · 光伤', true)];
+  // 正式元素名 hit2/4~6，加上独立的 hit3。
+  const extra = [part(109002420, 4, '投枪连击 · 四击', true), part(109002421, 1, '投枪连击 · 光伤', true)];
   // 一定弦正文200%是一级数值，实际使用对应普攻等级覆盖。422/440 与421同倍率，只取一次。
   if (Math.abs(extra.reduce((n, d) => n + d.formula!.baseRatio * d.hits, 0) - 200 * (1 + (level - 1) / 10)) > 0.001) {
     throw Error(`一定弦连击倍率不符 Lv${level}`);

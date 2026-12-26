@@ -1,6 +1,4 @@
 import { expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { summerWindows } from '../../scripts/client/summer-windows.mjs';
 import { compileSkills, resolveAxis } from '../../src/combat/axisCompiler';
 import { axisFacts, mainLedger } from '../../src/combat/engine/axisFacts';
 import { teamReplay } from '../../src/combat/replayTeam';
@@ -9,6 +7,12 @@ import { planSupports, type TeamMemberState } from '../../src/logic/teamSolve';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
 import { bundle, data, entries, heroes } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';
+
+it('夏儿投枪与普攻分支不接受错误同级倍率', () => {
+  const changed = structuredClone(bundle);
+  changed.formulas!.overrides['10900241:1:109002439'].params[1] += 100;
+  expect(() => compileSkills('109002', heroes['109002'], { '10900201': 1 }, changed, 1)).toThrow(/投枪增量/);
+});
 
 const id = '109002';
 function summer(level = 12, grade = 0) {
@@ -77,18 +81,4 @@ it('夏儿支援入场接一轮普五普六，四定弦投枪星决后才回能�
   expect(result.echo.changes).toMatchObject([{ source: 1, change: 1, lockout: 10, targets: [1] }]);
   expect(preparationNotes(result.ctx.support!).join('')).toContain('段序待实测');
   expect(planSupports(axis, 0, heroes, {}, undefined, {}, { alternate: false })(team)[0].opening).toEqual({ 光: 1 });
-});
-
-it('普攻2.5的实际播放器、关联水元素和命中帧必须独立核对，不能只凭总倍率通过', () => {
-  const groups = JSON.parse(readFileSync('data-wiki/hero-damage.json', 'utf8')).heroes[id].skills['10900201'].levels[1].groups;
-  const tracks = JSON.parse(readFileSync('data-wiki/form-tracks.json', 'utf8')).tracks;
-  const text = heroes[id].skills[0].levels[0].description;
-  const run = () => summerWindows(groups, 1, bundle.formulas, (g: { s: string; el: number }) => tracks[`10900201:${g.s}:${g.el}`].frames, text);
-  expect(run()).toHaveLength(14);
-  const end = tracks['10900201:10900202:109002099'].frames[0];
-  end[2] = '66';
-  expect(run).toThrow(/接触窗/);
-  end[2] = '3';
-  groups.find((g: { el: number }) => g.el === 852).s = '10900204';
-  expect(run).toThrow(/水属性归属/);
 });

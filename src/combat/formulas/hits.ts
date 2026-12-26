@@ -1,13 +1,102 @@
-import evidence from '../../data/hit-windows.json';
-import type { DamageComponent, ParsedSkill } from '../../logic/skills';
+import type { DamageComponent } from '../../logic/skills';
 
-const windows: Readonly<Record<string, { hits: number; levels: number }>> = evidence.rows;
-const observed: Readonly<Record<string, { owner: string; frames: number[]; levels: number }>> = evidence.observed;
+// 炽腾派生：一级合计 360%，末击 60%，其余 15 击各 20%。左右戳刺均分，余三击归收尾，组内分配为估算。
+export const igniteGroups = [[108001185,6],[108001187,6],[108001206,3],[108001186,1]] as const;
 
-/** 单元素可核窗口不代表整招已核齐，缺少子弹次数的动作继续保留合计差异。 */
-export function observedHits(owner: string, el: number, level: number) {
-  const row = observed[el];
-  if (row?.owner === owner && (row.levels & (1 << level))) return row.frames.length;
+// 夏儿普通连段不含两个引爆变体。第 2 与 2.5 分开，第四个子动作 hit1 至 hit5 用相同倍率。
+// 第一个子动作的 hit2~4 暂按单击，后三个重复组按标签上限，逐档约束完整连段总倍率。
+const summer = [[109002002,1,1],[109002221,1,1],[109002342,1,2],[109002343,1,2],
+  [109002007,1,3],[109002329,1,3],[109002099,1,3],[109002100,1,4],[109002179,1,4],
+  [109002021,4,5],[109002102,1,5],[109002029,3,6],[109002344,1,6],[109002326,5,6]] as const;
+const grouped: Record<string, readonly (readonly [number, number, number?])[]> = {
+  '10900201:0': summer, '10800101:2': igniteGroups,
+  '10800112:0': [[108001062,4],[108001026,1],[108001178,4]],
+  '10700213:0': [[107002290,5]],
+  '10900201:3': [[109002136,1],[109002339,4],[109002377,1]],
+  // 第二型两个 40% 元素有相同破韧、回能和 hit2~3 标签。第三型由单独的三段正文计算。
+  '10700301:1': [[107003192,2],[107003045,2]],
+  '10700301:2': [[107003047,2],[107003212,2]],
+  '10700313:0': [[107003084,11],[107003150,1]],
+  // 普攻子动作 05 同时容纳三组追击。引爆、未引爆互斥，基础组按标签和每段总倍率估算。
+  '11100101:chase:1': [[111001028,1],[111001025,4]],
+  '11100101:chase:2': [[111001221,6],[111001502,1],[111001280,4]],
+  '11100101:1': [[111001505,1],[111001222,3]],
+  '11200101:1': [[112001151,2],[112001262,1],[112001154,2]],
+  '11200101:2': [[112001207,2],[112001263,1],[112001161,2]],
+  '11200112:0': [[112001056,3],[112001061,1],[112001064,2]],
+  '10101001:2': [[101010004,5],[101010108,2]],
+  '10101001:3': [[101010109,3],[101010111,2]],
+  '10101021:0': [[101010178,7],[101010177,1]],
+  '10101021:2': [[101010176,11],[101010175,1]],
+  // 星决的法阵按独立正文执行十跳；大招本体只取 039 与爆炸 040。
+  '19900813:0': [[199008039,6],[199008040,1]],
+  '19900801:0': [[199008000,2],[199008001,2],[199008002,6],[199008003,4],[199008004,2],[199008005,8],[199008006,1]],
+  '10300213:0': [[103002008,16],[103002267,1],[103002266,3],[103002184,1],[103002185,4]],
+  '10100701:1': [[101007098,2],[101007029,1],[101007104,1]],
+  '10100701:2': [[101007022,2],[101007123,2],[101007188,1]],
+  '10100712:0': [[101007087,7],[101007122,1],[101007086,1]],
+  '10100713:0': [[101007121,4],[101007127,4],[101007120,1]],
+  '10800101:1': [[108001020,4],[108001024,1]],
+  '10800121:0': [[108001252,3],[108001254,3],[108001255,3]],
+  '10700101:0': [[107001001,1],[107001010,2],[107001009,3]],
+  '10700212:0': [[107002252,2],[107002253,16]],
+  '10900112:0': [[109001033,2],[109001121,2]],
+  '10900121:0': [[109001349,2],[109001350,2]],
+  '10800512:0': [[108005065,4],[108005100,4],[108005129,5]],
+  '10200101:1': [[102001085,2],[102001086,2]],
+  '10200113:0': [[102001126,6],[102001123,1],[102001059,5]],
+  '10100821:0': [[101008060,1],[101008061,3]],
+  // 同倍率、同一动作的组内先后无法由等级表唯一确定。以下按攻击顺序和完整命中估算，逐档检查总额。
+  '10100301:0': [[101003087,1],[101003046,2],[101003037,3],[101003156,1],[101003182,3],[101003157,1],[101003179,3]],
+  '10100701:0': [[101007088,1],[101007007,2],[101007100,1],[101007012,1],[101007152,2],[101007017,15],[101007116,5],[101007204,7],[101007185,1]],
+  '10100801:0': [[101008000,1],[101008006,1],[101008009,1],[101008011,3],[101008013,1],[101008016,2],[101008019,1],[101008022,4]],
+  '10100801:2': [[101008102,1],[101008106,1],[101008110,2],[101008111,1],[101008116,2],[101008117,1],[101008118,1]],
+  '10100801:3': [[101008103,1],[101008107,1],[101008112,2],[101008125,3],[101008119,2]],
+  '10100813:0': [[101008080,7],[101008084,1],[101008088,1]],
+  '10101001:0': [[101010000,1],[101010084,2],[101010150,3],[101010091,10],[101010107,3],[101010099,8]],
+  '10101001:1': [[101010124,6],[101010134,3],[101010125,2],[101010126,2],[101010127,8],[101010128,5]],
+  '10101013:0': [[101010162,7],[101010165,3],[101010166,3]],
+  '10200101:0': [[102001149,3],[102001002,3],[102001113,3],[102001102,2],[102001015,4],[102001091,1],[102001101,2],[102001024,2],[102001028,4],[102001103,1]],
+  '10200122:1': [[102001193,1],[102001194,4]],
+  '10700201:0': [[107002137,6],[107002248,1],[107002082,12],[107002212,6],[107002242,6]],
+  '10700222:1': [[107002237,5],[107002263,3]],
+  '10700301:0': [[107003003,1],[107003122,1],[107003008,2],[107003010,2],[107003116,3],[107003202,1],[107003252,1],[107003132,1]],
+  '10700321:0': [[107003239,2],[107003244,1]],
+  '10800101:0': [[108001097,2],[108001004,2],[108001118,2],[108001103,4],[108001105,3],[108001107,4],[108001119,4],[108001113,3],[108001120,1]],
+  '10800121:2': [[108001233,2],[108001236,2]],
+  '10800501:0': [[108005000,2],[108005004,2],[108005007,1],[108005097,3],[108005128,1]],
+  '10800513:0': [[108005152,1],[108005154,2],[108005158,4]],
+  '10800522:2': [[108005156,3],[108005157,4]],
+  '10900101:0': [[109001081,1],[109001018,3],[109001134,4],[109001135,1],[109001328,3],[109001313,3],[109001117,5]],
+  '10900101:1': [[109001306,1],[109001137,1],[109001280,5],[109001021,3],[109001285,2]],
+  '10900113:0': [[109001133,11],[109001173,1]],
+  '10900121:2': [[109001335,3],[109001336,1],[109001337,3]],
+  '11100101:0': [[111001003,2],[111001006,3],[111001008,1],[111001024,1],[111001325,1],[111001013,5],[111001019,1],[111001021,4]],
+  '11200101:0': [[112001000,1],[112001005,1],[112001006,1],[112001018,1],[112001019,2],[112001026,1],[112001029,1],[112001032,4],[112001036,1],[112001205,1],[112001034,1]],
+  '11200101:6': [[112001198,2],[112001202,1]],
+  '11200121:2': [[112001234,4],[112001236,1],[112001237,1],[112001239,2]],
+  '19900101:0': [[199001011,1],[199001016,2],[199001124,2],[199001017,2],[199001125,1],[199001076,2],[199001126,2],[199001127,2],
+    [199001018,1],[199001062,1],[199001079,1],[199001019,2],[199001083,1],[199001063,1]],
+};
+
+export function groupedHits(text: DamageComponent, children: DamageComponent[], available: number[]) {
+  const rows = grouped[text.key];
+  if (!rows || !available.length) return;
+  const block = rows.map(([el]) => available.find(i => children[i].nativeElementId === el) ?? -1);
+  if (block.includes(-1)) throw Error(`动作缺少同级元素 ${text.key}`);
+  const total = block.reduce((n, index, i) => n + children[index].ratio * rows[i][1],0);
+  if (Math.abs(total - text.ratio) > 0.501) throw Error(`整次动作与同级倍率不符 ${text.key}：${total}/${text.ratio}`);
+  block.forEach((index,i) => {
+    const child = children[index], [, hits, stage] = rows[i];
+    if (stage) {
+      child.basicStage = stage;
+      child.castGroup = `${text.key}:stage:${stage}`;
+    }
+    if (text.tag === '追击') child.castGroup = text.key;
+    child.hits = hits;
+    child.hitEvidence = 'ratio';
+  });
+  return block;
 }
 
 // 只保留已明确区分归属的投射物推导。次数是对同一动作各级正文的假设，不把每级商取整当证据。
@@ -48,63 +137,4 @@ export function arrowHits(text: DamageComponent, children: DamageComponent[], in
   if (block.includes(-1) || counts.some(n => !n)) return;
   const total = block.reduce((sum, index, i) => sum + counts[i] * children[index].ratio, 0);
   if (Math.abs(total - text.ratio) <= 0.501) return { block, counts };
-}
-
-// 每组依次为元素、接触数、可选子动作、可选正文段号。一个子动作可能含多个独立施放形态。
-const tracks: Record<string, { owner: string; sequence: number[][]; levels: number }> = evidence.contacts;
-/** 原生轨道的接触窗口不等于一定命中；只在整套接触倍率吻合时按全部命中估算。 */
-export function contactHits(skill: ParsedSkill, text: DamageComponent, children: DamageComponent[], indexes: number[]) {
-  const track = tracks[text.key];
-  if (!track || !(track.levels & (1 << skill.level)) || text.hits !== 1 || text.mark || text.markParent) return;
-  const block = track.sequence.map(([el, , owner]) => indexes.find(i => children[i].nativeSkillId === String(owner ?? track.owner)
-    && children[i].nativeElementId === el) ?? -1);
-  if (block.includes(-1)) return;
-  const counts = track.sequence.map(([, count]) => count);
-  const total = block.reduce((sum, index, i) => sum + counts[i] * children[index].ratio, 0);
-  if (Math.abs(total - text.ratio) > 0.501) return;
-  return { block, counts, groupedByOwner: track.sequence.every(part => part.length >= 3), stages: track.sequence.map(part => part[3]) };
-}
-
-type HitTracks = Record<string, { owner: string; levels: number; sequence: number[][] }>;
-const ordered: HitTracks = evidence.ordered, interleaved: HitTracks = evidence.interleaved;
-
-export function interleavedFrames(row: DamageComponent, level: number) {
-  const track = row.block && interleaved[row.block];
-  if (!track || track.owner !== row.nativeSkillId || !(track.levels & (1 << level))) return;
-  const group = track.sequence.find(([el]) => el === row.nativeElementId);
-  if (!group) return;
-  if (group.length !== row.hits + 1 || !['windows', 'contacts'].includes(row.hitEvidence ?? '')) {
-    throw Error(`交错组与实际段不符 ${row.key} Lv${level}`);
-  }
-  return group.slice(1);
-}
-
-/** 旧键按动作生成，不能按排序后的下标重编。只对同一轨道上完整且不交错的命中组调整目录顺序。 */
-function windowOrder(skill: ParsedSkill, text: DamageComponent, children: DamageComponent[], indexes: number[]) {
-  const order = ordered[text.key];
-  if (!order || !(order.levels & (1 << skill.level))) return indexes;
-  const block = order.sequence.map(([el, ...frames]) => indexes.find(i => {
-    const child = children[i];
-    return child.nativeSkillId === order.owner && child.nativeElementId === el
-      && windows[`${skill.id}:${order.owner}:${el}`]?.hits === frames.length;
-  }) ?? -1);
-  if (block.length !== indexes.length || block.includes(-1)) throw Error(`命中组与动作不符 ${text.key} Lv${skill.level}`);
-  return block;
-}
-
-/** 必须完整覆盖同一种动作的候选且与本级正文吻合，拒绝随意拼接不同形态。 */
-export function verifiedHits(skill: ParsedSkill, text: DamageComponent, children: DamageComponent[], indexes: number[]) {
-  if (!indexes.length || text.hits !== 1 || text.mark || text.markParent) return;
-  const block = windowOrder(skill, text, children, indexes);
-  const counts: number[] = [];
-  let sum = 0;
-  for (const index of block) {
-    const child = children[index];
-    const row = windows[`${skill.id}:${child.nativeSkillId}:${child.nativeElementId}`];
-    if (!row || !(row.levels & (1 << skill.level))) return;
-    counts.push(row.hits);
-    sum += child.ratio * row.hits;
-  }
-  if (Math.abs(sum - text.ratio) > 0.501) return;
-  return { block, counts };
 }

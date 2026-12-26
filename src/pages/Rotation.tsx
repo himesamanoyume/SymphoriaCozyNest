@@ -792,7 +792,7 @@ export default function Rotation() {
       setData(loadout); setSkillsMap(skills);
       setPetMap(pets); setPetBuildData(builds);
       if (!segments) throw new Error('角色动作数据加载失败，请刷新重试。');
-      setSoulData(souls); setHeroSegments({ ...segments, localOnly: true }); setEnemies(enemyList); setEnemyBreak(breaks); setRotationData(rotation);
+      setSoulData(souls); setHeroSegments(segments); setEnemies(enemyList); setEnemyBreak(breaks); setRotationData(rotation);
       const fallback = loadout.heroes.find(h => h.id === "107001")?.id ?? loadout.heroes[0]?.id ?? "";
       const restored = savedAxis && loadout.heroes.some(h => h.id === savedAxis.heroId) ? savedAxis.heroId : fallback;
       const own = loadTeamConfig('rotation');

@@ -3,11 +3,14 @@ import { compileSkills, resolveAxis } from '../../src/combat/axisCompiler';
 import { axisFacts, mainLedger } from '../../src/combat/engine/axisFacts';
 import { teamReplay } from '../../src/combat/replayTeam';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
-import { rubyWindows } from '../../scripts/client/ruby-windows.mjs';
 import { bundle, heroes, data } from './fixtures/data';
-import { readFileSync } from 'node:fs';
 
 const id = '103002', hero = data.heroes.find(h => h.id === id)!;
+it('强化普攻按同级公式校验，缺失中间子动作拒绝复用其他段', () => {
+  const changed = structuredClone(bundle);
+  delete changed.formulas!.overrides['10300203:12:103002139'];
+  expect(() => compileSkills(id, heroes[id], { '10300201': 12 }, changed, 6)).toThrow(/强化普攻公式/);
+});
 function ruby(grade: number, level = 12) {
   const skills = compileSkills(id, heroes[id], { '10300201': level }, bundle, grade);
   const all = skills.flatMap(s => s.damage);
@@ -121,21 +124,4 @@ it('旧键按原来的三击和四击读取，不混入新十二段或改写分�
   expect(resolved.unresolvedAxis).toEqual([]);
   expect(mainLedger(resolved.axisEntries, {}, id, 0).rows.map(r => r.component.hits)).toEqual([0, 3, 0, 4]);
   expect(saved).toEqual(copy);
-});
-
-it('并列形态窗口、播放器编号或客户端倍率变化时拒绝沿用旧连段', () => {
-  const wiki = JSON.parse(readFileSync('data-wiki/hero-damage.json', 'utf8'));
-  const forms = JSON.parse(readFileSync('data-wiki/form-tracks.json', 'utf8')).tracks;
-  const groups = wiki.heroes[id].skills['10300201'].levels[12].groups;
-  const run = () => rubyWindows(groups, 12, bundle.formulas, (g: { s: string; el: number }) => forms[`10300201:${g.s}:${g.el}`].frames);
-  expect(run()).toHaveLength(12);
-  const track = forms['10300201:10300203:103002139'].frames;
-  track[0][2] = '1';
-  expect(run).toThrow(/接触窗|第7段/);
-  track[0][2] = '7';
-  track[0][0] = track[1][0];
-  expect(run).toThrow(/接触窗/);
-  track[0][0] = 17;
-  groups.find((g: { el: number }) => g.el === 103002139).r++;
-  expect(run).toThrow(/公式/);
 });

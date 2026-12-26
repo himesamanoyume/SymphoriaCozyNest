@@ -22,8 +22,9 @@ it('忒拉拉每击恢复 2% 攻击力，后面的 756% 是伤害而不是第二
 it('米砂治疗逐级关联客户端原始行，星决五窗与离场四窗独立，拾取不预付', () => {
   for (let level = 1; level <= 12; level++) {
     const [ult] = heals('10700213', level), [carry] = heals('10700222', level);
-    expect(ult).toMatchObject({ ticks: 5, maximum: true, evidence: { formula: 104, elementId: 107002022, rows: [8388 + level], frames: [143,155,167,181,193] } });
-    expect(carry).toMatchObject({ ticks: 4, maximum: false, evidence: { formula: 104, elementId: 107002240, rows: [8472 + level], frames: [46,61,79,98] } });
+    expect(ult).toMatchObject({ ticks: 5, maximum: true, evidence: { formula: 104, elementId: 107002022, rows: [8388 + level] } });
+    expect(carry).toMatchObject({ ticks: 4, maximum: false, evidence: { formula: 104, elementId: 107002240, rows: [8472 + level] } });
+    expect(ult.evidence).not.toHaveProperty('frames');
     expect(computeHeal(ult, { 5: 10000 })).toBe(600 + (level - 1) * 60);
   }
   expect(heals('10700201')[0]).toMatchObject({ trigger: '每次拾取', ticks: 1 });
