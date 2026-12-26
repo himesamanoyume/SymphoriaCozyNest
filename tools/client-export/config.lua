@@ -2,6 +2,8 @@
 local config = {}
 local NS = 'Azur.Core.MMap'
 local I32 = { 'System.Int32' }
+local classes = {}
+function config.release() classes = {} end
 local function read(g, obj, name) return g.invoke(obj, name, {}) end
 
 function config.item(g, items, i)
@@ -32,7 +34,9 @@ function config.view(g, wrapper, required)
   if not short or (required and name ~= required) then return nil, 'UNSUPPORTED', name end
   local offset = g.get(wrapper, 'pointerOffset')
   if math.type(offset) ~= 'integer' or offset <= 0 then return nil, 'INVALID', name end
-  local class = g.find(NS, short)
+  -- Host lookup can fall back to enumerating every assembly. Cache for one run.
+  if classes[name] == nil then classes[name] = g.find(NS, short) or false end
+  local class = classes[name]
   if not class then return nil, 'UNSUPPORTED', name end
   local view = g.new(class, {})
   if not view or tostring(view) ~= name then return nil, 'CONFLICT', name end

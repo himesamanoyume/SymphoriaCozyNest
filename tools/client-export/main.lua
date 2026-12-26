@@ -3,6 +3,7 @@
 -- update means adding one line here. No scene objects or writes to existing objects.
 local mod = { manages_status = true }
 local config = require('config')
+local precision = require('precision')
 -- 4.0.0：元素配置里 4 个嵌套键（baseEffectParams / formulaParams / baseIntParams /
 -- collectionDamageConfigs1）展开成「字段=值」，其余键仍按 3.0.0 的方式取标量；
 -- 表发现增加 Enemy / Monster / Hit 关键词，把敌人（弱点、架势）和命中相关的表一起推出来。
@@ -606,6 +607,7 @@ local function rowText(g, job, rawKey, label)
     if job.spec.stem == "skill" then include(label) else include(read(g, row, "get_skillId")) end
     if job.spec.kind == "skill-levels" then include(read(g, row, "get_subSkillId")) end
   end
+  precision.seed(job.precision, job.spec, label, job.key, row, g)
   if job.spec.kind == "element-config" then return elementConfigRow(g, row, label) end
   if job.spec.kind == "element-values" then
     assert(tostring(read(g, row, "get_id")) == tostring(label), "enumerated key does not match get_id")
@@ -683,6 +685,17 @@ local function keyLabel(g, job, key)
 end
 
 local function collect(g, job)
+  if job.spec.kind == 'precision' then
+    local ok, text = coroutine.resume(job.worker)
+    if not ok then error(text) end
+    if coroutine.status(job.worker) == 'dead' then job.exhausted = true; return end
+    if not text then return true end -- slice exhausted, resume on the next tick
+    job.seen = job.seen + 1
+    job.expected = job.seen
+    job.lines[#job.lines + 1] = text
+    job.bytes = job.bytes + #text + 1
+    return
+  end
   if job.spec.kind == "timing" then
     local id = job.order[job.seen + 1]
     if not id then job.exhausted = true; return end
@@ -717,6 +730,10 @@ local function status(ctx, s, kind)
   local t = s.stats
   out[#out + 1] = string.format("TIMING ok=%d missing=%d empty=%d errors=%d limited=%d incompleteMetadata=%d",
     t.OK, t.MISSING, t.EMPTY, t.ERROR, t.LIMIT, t.incomplete)
+  local totals = {}
+  for key, n in pairs(s.precision.counts) do totals[#totals+1] = 'PRECISION ' .. key .. ' ' .. n end
+  table.sort(totals)
+  for _, text in ipairs(totals) do out[#out+1] = text end
   if s.partialReason then out[#out + 1] = "PARTIAL_REASON " .. s.partialReason end
   for _, job in ipairs(s.jobs) do
     local result
@@ -749,8 +766,8 @@ local function progress(ctx, s, job, suffix)
   -- host.report 鍙啓鍐呭瓨锛坰tatus.json 鏈€澶氭瘡 500 ms 钀戒竴娆＄洏锛夛紝鎵€浠ユ瘡涓?tick 閮借兘鍒枫€?
   local total = #s.jobs
   local index = math.min(s.index, total)
-  ctx.report("running", string.format("%d/%d %s %d/%d%s", index, total,
-    job.spec.stem, job.seen, job.expected or 0, suffix or ""))
+  ctx.report("running", string.format("%d/%d %s %d/%s%s", index, total,
+    job.spec.stem, job.seen, job.worker and '?' or tostring(job.expected or 0), suffix or ""))
 end
 
 -- 鍚嶅瓧鍙戠幇锛氬厛鍒楀嚭鍏ㄩ儴琛ㄧ被鍚嶏紙涓€娆¤皟鐢級锛屽啀鎶婂懡涓殑绫婚€愪釜纭鏄笉鏄〃绠＄悊鍣ㄣ€?
@@ -887,6 +904,10 @@ local function step(ctx, s)
     return
   end
 
+  if not s.jobs[s.index] and not s.evidence then
+    s.evidence = newJob({ stem='precision-data', kind='precision', header=precision.header })
+    s.jobs[s.index] = s.evidence
+  end
   local job = s.jobs[s.index]
   if not job then
     local outcome = s.partial and "PARTIAL" or "COMPLETE"
@@ -906,10 +927,18 @@ local function step(ctx, s)
   end
   if not job.opened then
     job.opened = true
+    job.precision = s.precision
+    if job == s.evidence then
+      job.expected = 0
+      job.worker = precision.start(s.precision, {game=ctx.game, manager=skillManager(ctx.game),
+        methods=methodsOf, fields=fieldsOf, hasMethod=hasMethod, count=count}, s.order or {})
+      return
+    end
     if job.spec.kind == "timing" then
       job.order, job.stats = {}, s.stats
       for id in pairs(s.ids) do job.order[#job.order + 1] = id end
       table.sort(job.order)
+      s.order = job.order
       job.expected = #job.order
       progress(ctx, s, job)
       return
@@ -923,7 +952,7 @@ local function step(ctx, s)
     local flushed = page(ctx, job)
     if not flushed or job.exhausted or job.stopped then
       if not job.exhausted or job.seen ~= job.expected or job.written + (job.filtered or 0) ~= job.expected or job.errors > 0 then
-        if job.spec.discovered then
+        if job.spec.discovered and flushed then
           add(s.summary, "SKIP discovered " .. job.spec.stem)
         else
           s.partial = true
@@ -936,17 +965,18 @@ local function step(ctx, s)
         s.partial, s.partialReason = true, "no usable skill timing; check skill configuration readiness"
       end
       job.class, job.instance, job.enum, job.keys, job.order, job.lines = nil, nil, nil, nil, nil, nil
+      job.worker, job.precision = nil, nil
       s.index = s.index + 1
-      status(ctx, s, "RUNNING")
+      if not status(ctx, s, "RUNNING") then s.partial, s.partialReason = true, 'status write failed' end
       if s.index <= #s.jobs then progress(ctx, s, s.jobs[s.index], "") end
     end
     return
   end
-  local rowsBudget = job.spec.kind == "timing" and 2 or ROWS_PER_TICK
+  local rowsBudget = job.worker and 64 or job.spec.kind == "timing" and 2 or ROWS_PER_TICK
   for _ = 1, rowsBudget do
     local ok, err = pcall(collect, ctx.game, job)
     if not ok then problem(job, "enumeration", err); job.stopped = true end
-    if job.stopped or job.exhausted or #job.lines >= PAGE_ROWS or job.bytes >= MAX_PAGE_BYTES then break end
+    if err or job.stopped or job.exhausted or #job.lines >= PAGE_ROWS or job.bytes >= MAX_PAGE_BYTES then break end
   end
   progress(ctx, s, job, job.errors > 0 and (" errors=" .. job.errors) or "")
 end
@@ -969,6 +999,7 @@ local function tablesReady(g)
 end
 
 local function release()
+  config.release()
   methodCache, fieldCache, elementConfigCache = {}, {}, {}
   skillManagerClass = nil
   state = nil
@@ -998,7 +1029,7 @@ function mod.on_tick(ctx)
       local ok, value = pcall(ctx.setting, "scope", "all")
       if ok and type(value) == "string" and value ~= "" then scope = value end
     end
-    local s = { jobs = {}, index = 1, summary = {}, scope = scope, ids = {},
+    local s = { jobs = {}, index = 1, summary = {}, scope = scope, ids = {}, precision=precision.new(),
       stats = { OK = 0, EMPTY = 0, MISSING = 0, ERROR = 0, LIMIT = 0, incomplete = 0 },
       tasks = scope == "all" and { { kind = "discoverNames" } } or {}, taskIndex = 1 }
     for _, spec in ipairs(TABLES) do
@@ -1019,7 +1050,10 @@ function mod.on_tick(ctx)
       header = "skillId\tstatus\tdirect\tcontrol\tsource\tactualId\tfps\tframes(player:subSkill:key:count)\tswitchByMoveType\ttracks(player:slot:ref)\tanimations(map:skill:subSkill:state)\tlimited\tdetail\ttrackPaths(player:slot:path)" })
     s.jobs[#s.jobs + 1] = s.timing
     state = s
-    status(ctx, s, "RUNNING")
+    if not status(ctx, s, "RUNNING") then
+      release(); state = {done=true}
+      ctx.report('failed','cannot initialize export report')
+    end
     return
   end
   step(ctx, state)
