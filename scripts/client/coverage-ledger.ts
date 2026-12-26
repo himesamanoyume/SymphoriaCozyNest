@@ -26,7 +26,7 @@ export const systems = [
   ['毕业搭配主控、支援、资源和配装','已估算实现','test/combat/replay.test.ts','支援按准备期交接，条件与前置见动作样本'],
   ['角色派生和奇波技能施放','已估算实现','scripts/client/rotation-execution.ts','全中、完整动作衔接；不给未归属元素补削韧或回能'],
   ['持续伤害、召唤物与多目标','已估算实现','test/rotation/petCombat.test.ts','按快照、覆盖范围及静态间隔估算，不把死亡目标的持续伤害转移'],
-  ['架势、合击与狂暴','已估算实现','test/rotation/engine.test.ts','按剩余架势下穿节点、10秒窗口和公式223估算；临时狂暴单列'],
+  ['架势、合击与狂暴','已估算实现','test/rotation/contacts.test.ts','按剩余架势下穿节点、10秒窗口和公式223估算；双血条灵蝶按换血条时立即触发闹脾气，900帧取自身注入轨道'],
   ['深渊触发、受益人及到期','已估算实现','scripts/client/abyss-execution.ts','锐进按暴击概率，谐动按命中前同属性持印；援护只验减伤面板'],
   ['配装与排轴候选比较','已估算实现','test/combat/candidates.test.ts','只比较已评估的候选；CPU 束搜索不保证全局最优'],
   ['候选保存、重排和逐击回放','已完整实现','test/rotation/teamReplay.test.ts','同一动作序列的简算、JSON恢复、重放及分组核对'],
@@ -34,6 +34,6 @@ export const systems = [
   ['预设、施放与详情','已完整实现','e2e/rotation.spec.ts','空闲、自动星携、JSON、刷新和前50名'],
   ['长回放窗口','已完整实现','e2e/rotation-window.spec.ts','逐窗读取核对全量明细与汇总'],
   ['批量计算后端','已完整实现','e2e/combat-backend.spec.ts','毕业搭配 WebGL2、WebGPU 对拍 CPU；排轴逐击用 CPU'],
-  ['命中和取消帧、行为树选招','静态证据不足','scripts/client/check-rotation-export.mjs','不据动作长度声称精确帧，也不把未导出的普通技能行为当作自动施放'],
+  ['弹道接触和取消帧、行为树选招','静态证据不足','scripts/client/check-rotation-export.mjs','直接攻击采用有效注入帧；缺弹道飞行、取消和完整选招条件'],
   ['实际承伤与生命变化','明确不适用','src/combat/engine/rowFacts.ts','只读指定行前条件；不凭技能文本生成敌人攻击、外部击杀或拾取者'],
 ].map(([name,status,path,scope])=>({name,status,path,scope}));

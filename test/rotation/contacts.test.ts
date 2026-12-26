@@ -144,3 +144,27 @@ it('米蒂第0帧启动回能，艾妮丝第128帧立即回能；全队按实际
     expect(r.rows.slice(-3).map(row=>row.energy[1].hero)).toEqual(id==='108003'?[2,3,10]:[1,2,10]);
   }
 });
+
+it('仅双血条灵蝶用闹脾气轨道，跨线后一击才减伤、限削韧并关闭合击，15秒边界复原',()=>{
+  const {input,cast}=setup('107003');
+  const {panel}=input.actors[0];
+  const hit=(durationMs:number,weak=1):RotationSegment=>({...cast,skillId:'test',kind:'普攻',parts:undefined,durationMs,chainMs:durationMs,
+    panel:{...panel,229:0,230:100},component:{...cast.component,hits:1,ratio:100,canCrit:false,nativeSkillId:undefined,nativeElementId:weak}});
+  const simulation={...input,data:{...data,weakBreak:{1:10000,2:1000000}},actors:[{...input.actors[0],panel:{...panel,229:0,230:100}}],
+    segments:[hit(100),hit(500),hit(14499,2),hit(1)]};
+  expect(data.enemyPhases!['400101'].rageStages.some(s=>s.rage)).toBe(false);
+  for (const id of ['400065','400078','400121']) {
+    const boss={...target,enemyId:id,hp:6000,maxHp:10000,toughness:800,toughnessMax:1000,canBreak:true};
+    const waves=[{...input.waves[0],enemies:[boss]}];
+    const result=simulateRotation({...simulation,waves});
+    expect(result.rows.map(r=>r.damage)).toEqual([1000,200,200,1000]);
+    expect(result.rows.map(r=>r.enemies[0].toughness)).toEqual([700,680,5,0]);
+    expect(result.rows.map(r=>r.enemies[0].rageRemainingMs)).toEqual([15000,14500,1,undefined]);
+    expect(result.rows.every(r=>!r.enemies[0].jointRemainingMs)).toBe(true);
+    expect(result.rows[3].enemies[0].brokenRemainingMs).toBe(11000);
+    expect(simulateRotation({...simulation,waves,collectRows:false}).totalDamage).toBe(result.totalDamage);
+    const manual=simulateRotation({...simulation,waves,effects:[{id:'override',name:'手填',kind:'butterflyReduction',scope:'enemy',durationMs:501,value:75,stacks:1}]});
+    expect(manual.rows[1].damage).toBe(250);
+    expect(manual.rows[2].damage).toBe(1000);
+  }
+});

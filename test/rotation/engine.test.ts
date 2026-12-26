@@ -619,6 +619,14 @@ describe('排轴模拟', () => {
     expect(result.rows[1].enemies.find(e => e.id === 'e2')?.hp).toBe(0);
   });
 
+  it('后续波的初始破架势从入场开始，前一波和换波等待不会提前耗尽',()=>{
+    const result=simulateRotation({actors,data,effects:[],segments:[segment('a',{durationMs:16000}),segment('b'),segment('c',{durationMs:10000})],
+      waves:[{id:'w1',name:'第一波',gapMs:2000,enemies:[enemy('e1',1)]},
+        {id:'w2',name:'第二波',gapMs:0,enemies:[enemy('e2',10000,{toughness:0,toughnessMax:1000,canBreak:true})]}]});
+    expect(result.rows.map(r=>r.enemies[1].brokenRemainingMs)).toEqual([11000,10000,0]);
+    expect(result.rows[2].enemies[1].toughness).toBe(1000);
+  });
+
   it('奇波每20秒回能只在到期后可付，空闲与施放延迟不重复计同一跳', () => {
     const actor = { ...actors[0], petResources:{ speed:0, afterCast:0, per20Seconds:8, perMark:0, cooldown:0 } };
     const pet = segment('pet',{ source:'pet',energyPool:'pet',energyCost:5,skillId:'petSkill',durationMs:500 });

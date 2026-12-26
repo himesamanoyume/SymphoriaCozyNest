@@ -5,6 +5,68 @@ import { join } from 'node:path';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
 const fields = text => Object.fromEntries(text.split(';').map(pair => pair.split('=')));
+
+// 接收正式批次的行引用；资源表只用来解析被活跃行为直接引用的对象。
+function butterflyEvidence() {
+  const refs=new Map(), effects={}, injected=[], tracks={};
+  const root='resources.get_skillResourceMaps[0].get_elements[10].resolved.view';
+  function read(index,kind,id,path,type,via,text) {
+    if (id==='40006535') {
+      const match=/^player\[0\]\.track\[(0|53)\]\.resolved\.view(.*)$/.exec(path);
+      if (!match) return;
+      const [,slot,rest]=match, track=tracks[slot]??={};
+      const behavior='.get_behaviorlineControl[0].get_behaviorList[0].resolved.view';
+      const f=fields(text);
+      if (!rest) track.enabled=f.get_mute==='false' && f.get_trackGroupIndex==='0';
+      if (rest==='.get_behaviorlineControl[0]') track.end=+f.get_endFrame;
+      if (rest===behavior) {
+        assert.equal(type,'Azur.Core.MMap.ConfigInjectToOwnElementBehaviorData');
+        assert.deepEqual([f.get_startFrame,f.get_targetExecutionEnvironment,f.get_timelineGroupIndex],['0','3','0']);
+        track.frames=+f.get_frameCount;
+        track.remove=f.get_removeElementOnEnd==='true';
+      }
+      if (kind==='ref' && rest.startsWith(behavior+'.get_elementDataList[')) {
+        const ref=refs.get(+via.slice(4));
+        assert(ref && via.startsWith('row:') && ref.token===f.token && ref.assetKey===f.assetKey);
+        injected.push([+slot,ref.id]);
+      }
+      return;
+    }
+    if (kind==='ref' && /^resources\.get_skillResourceMaps\[0\]\.get_elements\[\d+\]$/.test(path)) refs.set(index,{...fields(text),path});
+    const ref=refs.get(index-2);
+    if (ref && path===ref.path+'.resolved.view') ref.id=+fields(text).get_elementConfigId;
+    if (id!=='40001128' || !path.startsWith(root+'.get_injectElementDataList[')) return;
+    const match=/^\.get_injectElementDataList\[([123])\]\.resolved\.view(.*)$/.exec(path.slice(root.length));
+    if (!match) return;
+    const [,slot,rest]=match, f=fields(text), effect=effects[slot]??={};
+    if (!rest) {
+      effect.id=+f.get_elementConfigId;
+      if (slot==='3') {
+        assert.equal(type,'Azur.Core.MMap.ConfigTSpecialElementParams');
+        effect.floor=+f.get_lockBreakPercent;
+        assert.equal(f.get_canBreak,'false');
+        assert(f.get_describe.includes('不可合击'));
+      } else {
+        assert.equal(type,'Azur.Core.MMap.ConfigTChangePropertyElementParams');
+        effect.attribute=+f.get_attributeID;
+        effect.mode=+f.get_calculateType;
+      }
+    } else if (slot!=='3' && rest==='.get_formulaParams') effect.formula=+f.get_function_2;
+    else if (slot!=='3' && rest==='.get_functionParams' && kind==='values') effect.value=+f[0];
+  }
+  function finish(timings) {
+    assert.deepEqual(injected,[[0,400065009],[0,400065028],[53,600030]]);
+    assert.deepEqual(tracks,{0:{enabled:true,end:1,frames:1,remove:false},53:{enabled:true,end:900,frames:900,remove:true}});
+    assert.deepEqual(effects,{1:{id:600078,attribute:22,mode:0,formula:5,value:8000},
+      2:{id:600047,attribute:202,mode:1,formula:5,value:-8000},3:{id:600079,floor:50}});
+    const timing=timings['40006535'];
+    assert.equal(timing.fps,60);
+    assert(tracks[53].end<timing.players[0]);
+    return {skill:'40006535',durationMs:tracks[53].frames*1000/timing.fps,resistance:effects[1].value,
+      breakRate:10000+effects[2].value,breakFloor:effects[3].floor};
+  }
+  return {read,finish};
+}
 // 属性编号、计算方式、公式。只接受同一元素的独立查找结果和对应等级覆盖。
 const properties = {
   101014142:[21,1,5], 107003263:[22,1,5], 112001272:[1,2,3],
@@ -49,6 +111,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   const resolved = new Map(), candidates = new Map(), excluded = new Set();
   const variants = new Map();
   const own=new Map(), summon=[], pulse={}, buffRefs=new Map();
+  const butterfly=butterflyEvidence();
   const ownPath=(slot)=>`player[0].track[${slot}].resolved.view.get_behaviorlineControl[0].get_behaviorList[0].resolved.view`;
   const pulseRoot=slot=>ownPath(slot)+'.get_elementDataList[0].resolved.view';
   const child='.get_triggerEffectList[0].get_targetElementUID.resolved.view';
@@ -58,9 +121,10 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
     assert.equal(sha(buffer),files[page]?.sha256,page);
     for (const line of buffer.toString().trimEnd().split('\n').slice(1)) {
       index++;
-      if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t')) continue;
+      if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t') && !line.startsWith('values\tskill\t40001128\t')) continue;
       const [kind,source,id,path,state,type,via,text] = line.split('\t');
       if (state !== 'OK') continue;
+      if (source==='skill' && (id==='40001128'||id==='40006515'||id==='40006535')) butterfly.read(index,kind,id,path,type,via,text);
       if (source==='skill' && id==='11200213' && (kind==='object'||kind==='values')) {
         for (const slot of [10,11]) {
           const root=pulseRoot(slot),target=root+child;
@@ -208,7 +272,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   assert.equal(contacts['11200213'][112002105].frames[0],pulse.frame);
   assert.deepEqual(contacts['10800213'][108002041].frames,[192]);
   assert.equal(index,3026641);
-  return {digest,profiles,marks,contacts,buffs,spirit:{frame:summon[0][1],ms:summon[0][3]},
+  return {digest,profiles,marks,contacts,buffs,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

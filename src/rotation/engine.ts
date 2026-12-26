@@ -74,6 +74,8 @@ interface EnemyState extends RotationEnemy {
   rageStart?: number;
   rageUntil?: number;
   rageReduction?: number;
+  rageCustom?: boolean;
+  rage?: NonNullable<RotationEnemy['rageStages']>[number]['rage'];
 }
 
 interface ActiveTimedBuff {
@@ -281,12 +283,15 @@ function syncEnemyBars(enemy: EnemyState, time: number, effects: RotationSimulat
     enemy.barIndex = bar;
     if (!stage) continue;
     if (stage.temporaryReduction) {
-      // 时长未确认时只记转阶段事件，不假定永久狂暴。自定义效果从该敌人换血条的一击之后开始。
+      // 换血条后按立即施放闹脾气估算；手填值沿用旧口径，覆盖同一次狂暴。
       const effect = effects.find(item => item.kind === 'butterflyReduction' && item.scope === 'enemy'
         && item.durationMs > 0 && item.value > 0);
       enemy.rageStart = time;
-      enemy.rageUntil = time + (effect?.durationMs ?? 0);
-      enemy.rageReduction = effect ? Math.min(95, effect.value * Math.max(1, effect.stacks)) : undefined;
+      enemy.rage=stage.rage;
+      enemy.rageCustom=!!effect;
+      enemy.rageUntil = time + (effect?.durationMs ?? stage.rage?.durationMs ?? 0);
+      enemy.rageReduction = effect ? Math.min(95, effect.value * Math.max(1, effect.stacks)) : stage.rage && stage.rage.resistance/100;
+      if (enemy.rage) enemy.jointUntil=0;
     }
     enemy.enraged = true;
     enemy.enrageStageId = stage.id;
@@ -910,7 +915,7 @@ export function rotationEnemySnapshot(enemy: EnemyState, wave: number, timeMs: n
     enraged: enemy.enraged && (enemy.rageUntil === undefined || enemy.rageUntil > timeMs),
     ...(enemy.rageStart !== undefined && enemy.rageStart === enemy.rageUntil ? { rageTriggered: true } : {}),
     ...(enemy.rageUntil !== undefined && enemy.rageUntil > timeMs
-      ? { rageRemainingMs: enemy.rageUntil - timeMs, rageReduction: enemy.rageReduction } : {}),
+      ? { rageRemainingMs: enemy.rageUntil - timeMs, rageReduction: enemy.rageReduction, rageCustom:enemy.rageCustom } : {}),
     barIndex: enemy.barIndex,
     barCount: enemy.hpBars.length,
     enrageStageId: enemy.enrageStageId,
@@ -921,13 +926,19 @@ export function rotationEnemySnapshot(enemy: EnemyState, wave: number, timeMs: n
 }
 
 function snapshotAll(state: SimState, timeMs: number): RotationEnemySnapshot[] {
-  return state.waves.flatMap((wave, waveIndex) => wave.map(enemy => rotationEnemySnapshot(enemy, waveIndex, timeMs)));
+  return state.waves.flatMap((wave, waveIndex) => wave.map(enemy => rotationEnemySnapshot(enemy, waveIndex, waveIndex>state.waveIndex?0:timeMs)));
 }
 
 // kinsAtkPoint 仅在可破架势的目标上配置。导出缺少判断方向与计时器调用点，
 // 暂按剩余架势下穿节点时打开一次机会，已破架势或复原后不沿用旧机会。
 function reduceToughness(enemy: EnemyState, amount: number, time: number, timerMs: number): boolean {
   const before = enemy.toughness;
+  if (enemy.rage) {
+    // 锁定下限只阻止继续扣减，不给已经低于下限的目标回填架势。
+    const floor=Math.ceil(enemy.toughnessMax*enemy.rage.breakFloor/10000);
+    enemy.toughness=Math.max(Math.min(before,floor),before-roundHalfToEven(amount*enemy.rage.breakRate/10000));
+    return false;
+  }
   enemy.toughness = Math.max(0, before - amount);
   if (enemy.toughness === 0) {
     enemy.jointUntil = 0;
@@ -943,10 +954,12 @@ function reduceToughness(enemy: EnemyState, amount: number, time: number, timerM
 }
 
 function expireEnemies(state: SimState, timeMs: number): void {
-  for (const wave of state.waves) for (const enemy of wave) {
+  for (const enemy of state.waves[state.waveIndex]??[]) {
     if (enemy.rageUntil !== undefined && enemy.rageUntil <= timeMs) {
       enemy.enraged = false;
       enemy.rageReduction = undefined;
+      enemy.rage=undefined;
+      enemy.rageCustom=undefined;
     }
     if (enemy.broken && enemy.brokenUntil <= timeMs) {
       if (enemy.debuffs.delete('pursuit')) state.buffRevision++;
@@ -963,7 +976,7 @@ function waveAlive(state: SimState, index: number): EnemyState[] {
 
 function damageTarget(enemy:EnemyState, element:string, advantageBonus?:number):TargetProfile {
   return { level:enemy.level,defense:enemy.defense,elementResistance:enemy.elementResistance,
-    resistance:enemy.resistance+(enemy.rageReduction??0)*100,suppression:true,
+    resistance:enemy.rage && !enemy.rageCustom ? enemy.rage.resistance : enemy.resistance+(enemy.rageReduction??0)*100,suppression:true,
     advantage:elementAdvantage(primaryElement(element),enemy.elements),advantageBonus,
     broken:enemy.broken && enemy.canBreak,canBreak:enemy.canBreak,enemyCategory:enemy.category,enemyElements:enemy.elements };
 }
@@ -979,7 +992,10 @@ function advanceWave(state: SimState, waves: RotationWave[], timeMs: number, eff
   }
   if (timeMs > 0) state.time = Math.min(maxMs, timeMs + Math.max(0, waves[state.waveIndex]?.gapMs ?? 0));
   state.waveIndex = next;
-  for (const enemy of state.waves[next]) syncEnemyBars(enemy, state.time, effects);
+  for (const enemy of state.waves[next]) {
+    if (enemy.broken) enemy.brokenUntil+=state.time;
+    syncEnemyBars(enemy, state.time, effects);
+  }
   return false;
 }
 
@@ -1221,7 +1237,7 @@ export class RotationRunner {
     if (this.collectRows && dot.calculation) {
       const base=dot.calculation;
       const calc:RotationRowCalculation={wave:base.wave,enemyName:base.enemyName,result:base.result,panel:base.panel,snapshotMs:time-dot.tick*dot.interval,
-        outcomes:base.outcomes,rageReduction:base.rageReduction,actual:damage,expected,buffs:dot.buffs,
+        outcomes:base.outcomes,rageReduction:base.rageReduction,rageCustom:base.rageCustom,actual:damage,expected,buffs:dot.buffs,
         get explanation(){return base.explanation;}};
       const effects=part.source==='pet'?this.input.effects.filter(effect=>effect.scope!=='actor'):this.input.effects;
       const snapshot=evaluateActorSnapshot(state,this.actorMap,part.actor,part,time,part.source==='hero',enemy,active);
@@ -2221,7 +2237,7 @@ export class RotationRunner {
               wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel, result,
               ...(targets.length>1 ? {buffs:[...activeBuffs(effects,part.actor,end),...current.buffs]} : {}),
               ...(outcomes && (outcomes.length>1 || branches && outcomes[0].labels.length) ? {outcomes} : {}),
-              rageReduction: single.type === 'true' ? undefined : enemy.rageReduction,
+              rageReduction: single.type === 'true' ? undefined : enemy.rageReduction,rageCustom:enemy.rageCustom,
             },this.input.attributes,explained.explanation,effects,action.actor,end));
           }
           if (item.burn) {
@@ -2233,7 +2249,6 @@ export class RotationRunner {
           enemy.hp = Math.max(0, enemy.hp - damage);
           hitDamage += actual;
           if (enemy.hp <= 0) { enemy.alive = false; killedAny = true; }
-          else syncEnemyBars(enemy, end, this.input.effects);
           if (enemy.alive && enemy.canBreak && !enemy.broken && enemy.toughness > 0) {
             const sourceBreak = Number(panel['230'] ?? 0);
             // 同组先择强，不同来源与面板效率按百分点加算估计，受击后才影响下一击。
@@ -2244,12 +2259,13 @@ export class RotationRunner {
             const reduce = weak > 0 && sourceBreak > 0 ? roundHalfToEven(sourceBreak * (weak / 10000) * efficiency * levelPressure(enemy.level - part.heroLevel, true)) : 0;
             // elementFormula 223：只有合击奇波段另计一次百分比击破，事件绑定为推算。
             let extra = 0;
-            if (petStrike && jointPet && enemy.joint && hitIndex === 0) {
+            if (petStrike && jointPet && enemy.joint && !enemy.rage && hitIndex === 0) {
               extra = roundHalfToEven(enemy.toughnessMax * enemy.joint.toughnessRate / 10000 * jointPet.percent / 10000);
               if (this.collectRows) calculations[calculations.length - 1].jointBreak = Math.min(extra, Math.max(0, enemy.toughness - reduce));
             }
             if (reduce + extra > 0 && reduceToughness(enemy, reduce + extra, end, joint ? 0 : this.input.data.joint?.timerMs ?? 0)) brokenTargets.push(enemy.instance);
           }
+          if (enemy.alive) syncEnemyBars(enemy,end,this.input.effects);
         }
         if (item.burn) continue;
         if (hitAny) {
@@ -2461,7 +2477,6 @@ export class RotationRunner {
                 enemy.alive=false;
                 dispatchBattleEvent(state,owner.index,{kind:'kill',skill:'19900801',cast:actCast});
               } else {
-                syncEnemyBars(enemy,end,effects);
                 const weak=single.nativeElementId && this.input.data.weakBreak[single.nativeElementId];
                 if (weak && enemy.canBreak && !enemy.broken) {
                   const reduction=roundHalfToEven((snap.panel['230']??0)*weak/10000*Math.max(0,1+(snap.panel['222']??0)/10000+
@@ -2470,6 +2485,7 @@ export class RotationRunner {
                     dispatchBattleEvent(state,owner.index,{kind:'break',skill:'19900801',cast:actCast,enemies:[enemy.instance]});
                   }
                 }
+                syncEnemyBars(enemy,end,effects);
               }
             }
             if (!count) return false;
@@ -2507,7 +2523,7 @@ export class RotationRunner {
                 const branches=stacks.outcomes;
                 dot.buffs=[...activeBuffs(petEffects,part.actor,end),...snap.buffs];
                 dot.calculation={wave:state.waveIndex,enemyName:enemy.name,expected:0,actual:0,panel:snap.panel,result:branches[0].result,
-                  rageReduction:enemy.rageReduction,...(branches.length>1||branches[0].probability!==1?{outcomes:branches}:{})};
+                  rageReduction:component.type==='true'?undefined:enemy.rageReduction,rageCustom:enemy.rageCustom,...(branches.length>1||branches[0].probability!==1?{outcomes:branches}:{})};
               }
               this.queueAilment(dot,stacks);
               continue;

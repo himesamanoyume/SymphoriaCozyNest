@@ -24,6 +24,8 @@ export interface RotationRageStage {
   thresholdRatio?: number;
   /** 观察到换血条时临时减伤，缺少具体数值时只标记触发。 */
   temporaryReduction?: boolean;
+  /** 对应技能的狂暴注入。换血条时立即施放是模拟假设。 */
+  rage?: {skill:string;durationMs:number;resistance:number;breakRate:number;breakFloor:number};
 }
 
 export interface RotationEnemyPhaseData {
@@ -305,6 +307,7 @@ export interface RotationEnemySnapshot {
   rageRemainingMs?: number;
   rageReduction?: number;
   rageTriggered?: boolean;
+  rageCustom?: boolean;
   enraged: boolean;
   /** 当前血条索引与血条总数（解包 get_hpIndex 权重）。 */
   barIndex: number;
@@ -336,6 +339,7 @@ export interface RotationRowCalculation {
   actual: number;
   jointBreak?: number;
   rageReduction?: number;
+  rageCustom?: boolean;
   panel: Record<string, number>;
   result: DamageResult;
   explanation?: DamageExplain;

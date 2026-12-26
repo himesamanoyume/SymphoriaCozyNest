@@ -457,14 +457,15 @@ test('森彩灵蝶第二管血显示狂暴触发，按自定义时长和比例�
   await page.locator('.cbx-panel .cbx-option').filter({ hasText: '森彩灵蝶' }).last().click();
   const plan = page.locator('.rotation-rage-plan');
   await expect(plan).not.toContainText('吸血');
-  await expect(plan).toContainText('减伤比例和持续时间待确认');
+  await expect(plan).toContainText('狂暴 15 秒，伤害减免设为 80%');
+  await expect(plan).toContainText('架势下限 0.5%，期间无法合击');
   const add = page.locator('.rotation-skill-card .skill-add-cell button').first();
   await add.click();
   const rows = page.locator('.rotation-detail-row');
   const damage = damageNumber(await rows.first().locator('.axis-result-damage').textContent());
   expect(damage).toBeGreaterThan(10);
   await page.locator('.rotation-enemy-fields input').nth(1).fill(String(damage * 2));
-  await expect(page.locator('.rotation-row-detail')).toContainText('已触发狂暴 · 减伤待确认');
+  await expect(page.locator('.rotation-row-detail')).toContainText('闹脾气减伤 80% · 剩余 15.00s');
   await page.getByRole('button', { name: '添加自定义效果' }).click();
   const effect = page.locator('.rotation-effect-row');
   await effect.locator('.rotation-effect-kind .cbx-display').click();

@@ -348,13 +348,13 @@ for (const row of rows('enemy')) {
     const total = hpBars.reduce((sum, value) => sum + value, 0);
     for (let barIndex = 1; barIndex < hpBars.length; barIndex += 1) {
       const remaining = hpBars.slice(barIndex).reduce((sum, value) => sum + value, 0);
-      // 402 是独立的开场特性。两管血的森彩灵蝶换阶段减伤由玩家观察确认，
-      // 导出没有给出减伤的事件参数，不能把技能动画长度当作状态持续时间。
-      const butterfly = f.get_name === '森彩灵蝶' && hpBars.length === 2 && barIndex === 1;
+      // 同名 400101 的技能槽不同。仅对同时具备二阶段标记和狂暴注入的三份模板推算触发。
+      const butterfly = ['400065','400078','400121'].includes(id) && barIndex === 1;
+      if (butterfly && (f.get_name!=='森彩灵蝶' || hpBars.join()!=='1,1' || !f.get_skillList.includes(`,101=${precision.butterfly.skill},`))) throw Error(`转阶段技能变化 ${id}`);
       rageStages.push({
         id: `bar-${barIndex}`, name: `狂暴 · 第 ${barIndex + 1} 阶段`,
-        description: butterfly ? '进入第二管血时触发短暂减伤。' : '',
-        ...(butterfly ? { temporaryReduction: true } : {}),
+        description: butterfly ? '按进入第二管血时立即施放「闹脾气」估算。' : '',
+        ...(butterfly ? { temporaryReduction: true, rage:precision.butterfly } : {}),
         trigger: 'bar', barIndex, thresholdRatio: Math.round(remaining / total * 10000) / 10000,
       });
     }

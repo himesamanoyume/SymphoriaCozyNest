@@ -260,7 +260,7 @@ function EffectEditor({ effects, onChange, data }: {
       <NumberField className="rotation-inline-field" label="层数" min={1} value={effect.stacks} onChange={value => update(effect.id, { stacks: Math.max(1, Math.round(Number(value) || 1)) })} />
       </>}
       <button type="button" className="axis-tab-close" aria-label={`删除效果 ${effect.name}`} onClick={() => onChange(effects.filter(item => item.id !== effect.id))}>×</button>
-      {effect.kind === 'butterflyReduction' && <p className="rotation-effect-desc">仅对两管血的森彩灵蝶生效。每只进入第二管血后独立计时，减伤计入特殊抗性，叠层上限 95%。数值和持续秒数均大于 0 时才参与模拟。</p>}
+      {effect.kind === 'butterflyReduction' && <p className="rotation-effect-desc">仅对两管血的森彩灵蝶生效。数值和持续秒数均大于 0 时覆盖默认狂暴，手填减伤叠加到目标抗性，叠层上限 95%。锁架势和禁止合击采用同一时长。</p>}
       {effect.description && <p className="rotation-effect-desc">{effect.description}{effect.kind === 'abyss' && abyssLimit(effect.presetId ?? '')}</p>}
     </div>)}
   </div>;
@@ -371,7 +371,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
                 const taken = Math.max(0, Math.min(1, 1 - ratio));
                 return <span key={stage.id}>
                   第 {stage.barIndex} 条血条耗尽（累计伤害 {(taken * 100).toFixed(1)}% / 剩余总生命 {(ratio * 100).toFixed(1)}%；血条权重 {phase.hpBars.join(" : ")}）→ <b>{stage.name}</b>。{stage.description}
-                  {stage.temporaryReduction && '减伤比例和持续时间待确认，默认只标记触发。可在自定义效果中选择「森彩灵蝶转阶段减伤 %」模拟。'}
+                  {stage.rage && `狂暴 ${stage.rage.durationMs/1000} 秒，伤害减免设为 ${stage.rage.resistance/100}%，削韧按 ${stage.rage.breakRate/100}% 估算，架势下限 ${stage.rage.breakFloor/100}%，期间无法合击。可自定义覆盖。`}
                 </span>;
               })}
             </div>
@@ -492,7 +492,7 @@ function RowDetail({ row, statusActors }: { row: RotationRow | undefined; status
           <span>W{enemy.wave + 1} · {enemy.name}</span>
           <span className="muted">血条 {enemy.barIndex + 1}/{enemy.barCount}</span>
           <span className="muted">{enemy.alive ? "存活" : "已击杀"}</span>
-          {enemy.enraged && <span className="combat-label warn">{enemy.enrageName ?? "狂暴"}{enemy.rageRemainingMs !== undefined && ` · 自定义减伤 ${enemy.rageReduction}% · 剩余 ${fmtTime(enemy.rageRemainingMs)}`}</span>}
+          {enemy.enraged && <span className="combat-label warn">{enemy.enrageName ?? "狂暴"}{enemy.rageRemainingMs !== undefined && ` · ${enemy.rageCustom?'自定义减伤':'闹脾气减伤'} ${enemy.rageReduction}% · 剩余 ${fmtTime(enemy.rageRemainingMs)}`}</span>}
           {enemy.rageTriggered && !enemy.enraged && <span className="combat-label warn">已触发狂暴 · 减伤待确认，未计入</span>}
           {enemy.broken && <span className="combat-label warn">已破韧 · 剩余 {fmtTime(enemy.brokenRemainingMs)}</span>}
           {!!enemy.jointRemainingMs && <span className="combat-label ok">星结合击机会（推算） · 剩余 {fmtTime(enemy.jointRemainingMs)}</span>}
@@ -534,7 +534,7 @@ function HitExplanation({row}: {row: RotationRow}) {
         {calc.snapshotMs!==undefined && <span className="dmg-steps-note">按 {fmtTime(calc.snapshotMs)} 施加时的面板和目标状态估算{row.derived==='火印记灼烧'?'，每枚火印记每秒按 10% 火超限计算，共 6 跳':calc.outcomes?'，每跳按累计期望取整后的差额入账':''}。</span>}
         <span className="muted">{calc.snapshotMs!==undefined?'施加时':'生效'}效果：{(calc.buffs ?? row.buffs).map(buff => buff.name).join('、') || '无自定义 Buff / Debuff'}</span>
         {calc.jointBreak !== undefined && <span className="dmg-steps-note">奇波合击额外削减架势 {fmtNum(calc.jointBreak)}（推算，按剩余架势封顶）</span>}
-        {calc.rageReduction !== undefined && <span className="dmg-steps-note">森彩灵蝶狂暴 · 自定义减伤 {calc.rageReduction}% 已计入通用增伤中的抗性</span>}
+        {calc.rageReduction !== undefined && <span className="dmg-steps-note">森彩灵蝶狂暴 · {calc.rageCustom?'自定义减伤':'闹脾气减伤'} {calc.rageReduction}% 已计入通用增伤中的抗性</span>}
         {calc.outcomes ? <>
           <b className="dmg-steps-note">按触发概率加权估算 · 期望 {fmtNum(calc.expected)}</b>
           {calc.outcomes.map((o,i)=><span key={i}><span className="muted">{Number((o.probability*100).toFixed(3))}% · {o.labels.join('、') || '基础分支'}</span>
