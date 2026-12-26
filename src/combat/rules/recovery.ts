@@ -14,6 +14,8 @@ interface RecoveryContext {
 }
 interface Contact extends RecoveryContext {
   row: RecoveryRow;
+  /** 排轴逐击调用；未传时整组结算。 */
+  hit?: { index: number; total: number };
   skill: string;
   line: number;
   start: boolean;
@@ -27,19 +29,35 @@ interface Rule {
   support?: (ctx: Support) => void;
   contact?: (ctx: Contact) => void;
   /** 仅本次回放持有命中组、限时状态等可变数据。 */
-  create?: () => (ctx: Contact) => void;
+  create?: (state: RecoveryState) => (ctx: Contact) => void;
+}
+export interface RecoveryState { glowUntil?: number }
+
+export function pulseRecovery(skill: string, grade: number, energy: number, line: number, party: RecordEnergy,
+  owner: RecordEnergy, active: RecordEnergy) {
+  if (skill === '11200213') party(line, skill, energy, '艾妮丝星决周期治疗');
+  if (skill === '10800312') party(line, skill, energy, '米蒂星鸣周期回能');
+  if (skill === '10101061' && grade >= 4) owner(line, skill, energy, '与君结缘期间每秒恢复');
+  if (skill === '10800222') {
+    if (grade >= 2) active(line, skill, 5, '活力之灵治疗主控');
+    if (grade >= 4) owner(line, skill, 1, '活力之灵治疗自身额外恢复');
+  }
+}
+
+export function travelerRecovery(heroId: string | undefined, grade: number, fromMs: number, toMs: number) {
+  if (grade < 2 || (heroId !== '199001' && heroId !== '199002')) return 0;
+  return 2 * Math.max(0, Math.floor(toMs / 5000) - Math.floor(fromMs / 5000));
 }
 const direct = (ctx: Contact) => !ctx.summon && ctx.row.component.type === 'normal';
 
 const rules: Record<string, Rule> = {
-  '101003': { create() {
-    let glowUntil = -1;
+  '101003': { create(state) {
     return ctx => {
       if (!direct(ctx) || ctx.grade < 4) return;
       const { action, start, row, skill, record, line } = ctx;
       const d = row.component, now = row.time ?? 0;
-      if (glowUntil > now && (d.nativeSkillId === '48006001' || action === '精准防御')) record(line, skill, 5 * d.hits, '灼灼期间普攻第五段或精准防御命中');
-      if ((start && ['星鸣技', '星决技', '精准防御'].includes(action)) || d.nativeElementId === 101003110 || d.nativeElementId === 101003111) glowUntil = now + 24;
+      if ((state.glowUntil ?? -1) > now && (d.nativeSkillId === '48006001' || action === '精准防御')) record(line, skill, 5 * d.hits, '灼灼期间普攻第五段或精准防御命中');
+      if ((start && ['星鸣技', '星决技', '精准防御'].includes(action)) || d.nativeElementId === 101003110 || d.nativeElementId === 101003111) state.glowUntil = now + 24;
     };
   } },
   '101007': {
@@ -56,9 +74,9 @@ const rules: Record<string, Rule> = {
   },
   '101014': {
     support({ grade, skill, party }) { if (skill === '10101412' && grade >= 2) party(0, skill, 2, '召唤木棺触发二定弦冲击'); },
-    contact({ grade, row, skill, line, party }) {
+    contact({ grade, row, skill, line, party, hit }) {
       const id = row.component.nativeElementId;
-      if (grade >= 1 && (id === 480141014 || id === 480141031 || id === 480141037)) party(line, skill, 2, '木棺施放冲击');
+      if (!hit?.index && grade >= 1 && (id === 480141014 || id === 480141031 || id === 480141037)) party(line, skill, 2, '木棺施放冲击');
     },
   },
   '107003': {
@@ -76,10 +94,11 @@ const rules: Record<string, Rule> = {
         if (!direct(ctx)) return;
         const { row, skill, cast, action, start, grade, line, record, ready, timed } = ctx;
         const d = row.component, id = d.nativeElementId;
-        if (skill === '10700312' && action === '星鸣技' && id) {
+        if (skill === '10700312' && action === '星鸣技' && id && (!ctx.hit || ctx.hit.index + 1 === ctx.hit.total)) {
           const seen = echoParts.get(cast) ?? new Set<number>();
           echoParts.set(cast, seen);
-          if ((id === 107003063 && d.hits === 5) || (id === 107003113 && d.hits === 1) || (id === 107003153 && d.hits === 3)) seen.add(id);
+          const hits = ctx.hit?.total ?? d.hits;
+          if ((id === 107003063 && hits === 5) || (id === 107003113 && hits === 1) || (id === 107003153 && hits === 3)) seen.add(id);
           if (seen.size === 3 && !completed.has(cast)) {
             completed.add(cast);
             record(line, skill, 5, '星鸣本体全部命中');
@@ -127,8 +146,8 @@ const rules: Record<string, Rule> = {
   },
   '112002': {
     support({ grade, step, skill, party }) { if (skill === '11200213' && grade >= 6 && step.paid.length) party(0, skill, 8, '艾妮丝六定弦星决超限'); },
-    contact({ grade, row, line, skill, party }) {
-      if (row.component.mark?.skillId === '11200213' && grade >= 6 && row.component.type === 'overload') party(line, skill, 8, '六定弦星决超限后全队恢复');
+    contact({ grade, row, line, skill, party, hit }) {
+      if (!hit?.index && row.component.mark?.skillId === '11200213' && grade >= 6 && row.component.type === 'overload') party(line, skill, 8, '六定弦星决超限后全队恢复');
     },
   },
   '199001': {
@@ -143,10 +162,10 @@ const rules: Record<string, Rule> = {
       const { row, grade, skill, action, record, line } = ctx, d = row.component;
       if (grade >= 1 && d.nativeSkillId === '19900112' && action === '星鸣技') record(line, skill, d.hits, '一定弦星鸣命中');
       if (grade >= 1 && d.block === '19900101:2') record(line, skill, d.hits, '一定弦派生重击命中');
-      if (grade >= 6 && d.nativeElementId === 199001071) record(line, skill, 5, '六定弦星决首击命中');
+      if (!ctx.hit?.index && grade >= 6 && d.nativeElementId === 199001071) record(line, skill, 5, '六定弦星决首击命中');
     },
   },
 };
 
 export function supportRecovery(hero: string, ctx: Support) { rules[hero]?.support?.(ctx); }
-export function contactRecovery(hero: string) { return rules[hero]?.create?.() ?? rules[hero]?.contact; }
+export function contactRecovery(hero: string, state: RecoveryState = {}) { return rules[hero]?.create?.(state) ?? rules[hero]?.contact; }

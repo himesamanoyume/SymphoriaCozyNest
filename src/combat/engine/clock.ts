@@ -24,7 +24,7 @@ interface Pulse {
   energy: number;
 }
 interface Periodic { interval: number; ticks: number; heal?: boolean; energy?: number }
-const periodic: Record<string, Periodic> = {
+export const periodic: Readonly<Record<string, Periodic>> = {
   '10800222': { interval: 2, ticks: 6, heal: true },
   '11200213': { interval: 2, ticks: 10, heal: true, energy: 1 },
   '10800312': { interval: 1, ticks: 10, energy: 1 },

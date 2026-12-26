@@ -1075,6 +1075,101 @@ describe('排轴模拟', () => {
     expect(before.rows.at(-1)?.startMs).toBe(17250);
   });
 
+  it('星临者周期在起手前才能支付，跳过动作不预支，星决首击只恢复一次', () => {
+    const input = timed('199001', 6);
+    input.actors[0].energyInitial = 98;
+    const ult = segment('ult', { skillId: '19900113', kind: '星决技', energyCost: 100,
+      component: component('ult', 100, 2, { nativeElementId: 199001071 }) });
+    const { rows } = simulateRotation({ ...input, segments: [{ ...ult, delayMs: 4999 }, { ...ult, delayMs: 5000 }, idle(4000)] });
+    expect(rows[0].skipped).toContain('98/100');
+    expect(rows.map(r => r.energy[0].hero)).toEqual([98, 5, 5, 7]);
+    expect(rows.map(r => r.startMs)).toEqual([0, 5000, 5000, 6000]);
+    const full = timed('199001', 2);
+    const after = simulateRotation({ ...full, segments: [{ ...ult, delayMs: 4999 }] });
+    expect(after.rows[0].energy[0].hero).toBe(2);
+  });
+
+  it('星临者逐击定弦与基础回能分开，换人、波次间隔和中途击杀均按已发生事件结算', () => {
+    const input = timed('199001', 2);
+    input.actors[0].energyInitial = 0;
+    input.actors.push({ ...timed('107002').actors[0], index: 1, energyInitial: 0 });
+    input.waves = [{ id: 'w1', name: 'w1', gapMs: 9000, enemies: [enemy('e', 3000)] }, ...input.waves];
+    const s = { ...starCast('199001'), component: component('star', 100, 9,
+      { nativeSkillId: '19900112', nativeElementId: 199001013, recovery: [2000, 0, 9999] }) };
+    const { rows } = simulateRotation({ ...input, segments: [s, segment('other', { actor: 1 }), idle(3750)] });
+    expect(rows.map(r => r.energy[0].hero)).toEqual([1.2, 2.2, 3.2, 7.2, 9.2]);
+    expect(rows.every(r => r.energy[1].hero === 0)).toBe(true);
+  });
+
+  it('阿比星鸣全中才获得额外5点，四定弦20秒限一次，宠物和未命中不触发', () => {
+    const input = timed('107003', 4);
+    input.actors[0].energyInitial = 0;
+    const parts = [107003063, 107003113, 107003153].map((nativeElementId, i) => segment(`p${i}`, {
+      skillId: '10700312', component: component(`p${i}`, 100, [5, 1, 3][i], { nativeElementId }) }));
+    const s = { ...starCast('107003'), parts };
+    const { rows } = simulateRotation({ ...input, segments: [segment('pet', { source: 'pet' }), s,
+      segment('hit', { delayMs: 18999, durationMs: 1000 }), segment('hit', { durationMs: 1 })] });
+    expect(rows.map(r => r.energy[0].hero)).toEqual([0, 15, 15, 15, 15, 15, 15, 15, 15, 20, 20, 35]);
+    input.waves[0].enemies = [enemy('e', 8000)];
+    expect(simulateRotation({ ...input, segments: [s] }).rows.at(-1)?.energy[0].hero).toBe(15);
+  });
+
+  it('夏儿重击第二型回能和减秒同步限时，诺诺只在第三段蓄力减秒', () => {
+    const input = timed('109002', 4);
+    input.actors[0].energyInitial = 0;
+    const heavy = (block: string) => segment('heavy', { kind: '重击', component: component('h', 100, 2, { block }) });
+    const spear = heavy('10900201:3');
+    const { rows } = simulateRotation({ ...input, segments: [starCast('109002'), heavy('10900201:2'), spear, spear, idle(8000), spear] });
+    expect(rows.map(r => r.energy[0].hero)).toEqual([0, 0, 0, 3, 3, 3, 3, 3, 6, 6]);
+    expect(rows.at(-1)?.skillStates![0].starRemainingMs).toBe(9000);
+    const nono = simulateRotation({ ...timed('199003', 4), segments: [starCast('199003'), heavy('19900301:charge:2'), heavy('19900301:charge:3')] });
+    expect(nono.rows.at(-1)?.skillStates![0].starRemainingMs).toBe(20000);
+  });
+
+  it('米蒂的周期按到点全队恢复，重放刷新、分支复制和施放内部延迟不重复计入', () => {
+    const input = timed('108003');
+    input.actors[0].energyInitial = 0;
+    input.actors.push({ ...timed('107002').actors[0], index: 1, energyInitial: 0 });
+    const runner = createRotationRunner({ ...input, segments: [] });
+    const s = { ...starCast('108003', 0), parts: [segment('one'), segment('two', { delayMs: 3000 })] };
+    runner.step(s);
+    const fork = runner.clone();
+    fork.step(s);
+    fork.step(idle(20000));
+    runner.step(idle(20000));
+    expect(fork.finish().rows.map(r => r.energy[1].hero)).toEqual([0, 3, 4, 7, 14]);
+    expect(runner.finish().rows.map(r => r.energy[0].hero)).toEqual([0, 3, 10]);
+  });
+
+  it('璐璐卡离场治疗给当前主控回5点，自身回1点；涂山小玉结缘只回本人', () => {
+    const input = timed('108002', 4);
+    input.actors[0].energyInitial = 0;
+    const carry = segment('leave', { kind: '星携技', skillId: '10800222', component: component('carry', 0, 0, { castOnly: true }) });
+    const ally = { ...timed('101010', 4).actors[0], index: 1 };
+    const ult = segment('ult', { actor: 1, kind: '星决技', skillId: '10101013', energyCost: 100 });
+    const { rows } = simulateRotation({ ...input, actors: [{ ...input.actors[0], carries: [{ phase: 'leave', segment: carry }] }, ally],
+      segments: [ult, idle(999), idle(1), idle(20000)] });
+    expect(rows.map(r => r.energy[0].hero)).toEqual([0, 0, 0, 1, 6]);
+    expect(rows.map(r => r.energy[1].hero)).toEqual([100, 0, 0, 8, 60]);
+  });
+
+  it('末音持雷重击逐击回能，艾妮丝星决超限首次实付才给全队8点', () => {
+    const input = timed('109001', 2);
+    input.actors[0].energyInitial = 0;
+    input.actors.push({ ...timed('112002', 6).actors[0], index: 1 });
+    const heavy = segment('heavy', { skillId: '10900101', kind: '重击', component: component('h', 100, 3) });
+    const mark = { skillId: '11200213', options: { 光: 1 }, choice: false, partial: false, perMark: false };
+    const ult = segment('ult', { actor: 1, skillId: '11200213', kind: '星决技', energyCost: 100,
+      parts: [segment('base', { actor: 1, skillId: '11200213', component: component('base', 100, 1, { directCost: mark }) }),
+        segment('pay', { actor: 1, skillId: '11200213', component: component('pay', 40, 1, { element: '光', type: 'overload', mark }), consume: { 光: 1 } })] });
+    const { rows } = simulateRotation({ ...input, segments: [segment('gain', { produce: { 雷: 1, 光: 1 } }), heavy,
+      segment('paid', { consume: { 雷: 1 }, component: component('thunder', 40, 1, { type: 'overload', element: '雷' }) }), ult, idle(20000)] });
+    expect(rows.map(r => r.energy[0].hero)).toEqual([0, 1, 2, 3, 6, 6, 14, 14, 24]);
+    expect(rows.at(-1)?.energy[1].hero).toBe(18);
+    const skipped = simulateRotation({ ...input, segments: [ult] });
+    expect(skipped.rows.at(-1)?.energy[1].hero).toBe(0);
+  });
+
   it('技能行快照记录星鸣技/星决技/奇波特技剩余冷却与当前能量', () => {
     const actor: RotationActorBuild = {
       ...actors[0],

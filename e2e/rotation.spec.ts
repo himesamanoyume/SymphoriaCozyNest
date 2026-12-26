@@ -900,6 +900,30 @@ test('排轴会计算装备数值与奇波牵绊/固有增益并显示在详情�
   await expect(snapshot).toContainText('森林祝福');
 });
 
+test('艾妮丝星决周期到点回能，空闲超过持续时间也只结算十跳', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
+    ['112002', '', ''].map(heroId => ({ heroId, level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] })),
+  )));
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await addSkillRow(page, 0, '治疗时间到');
+  const ult = page.locator('.rotation-skill-chip[data-kind="ult"]').first();
+  const amount = async () => Number((await ult.innerText()).match(/星决 ([\d.]+)\//)![1]);
+  await page.locator('.rotation-detail-row').last().click();
+  const initial = await amount();
+  await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '空闲' }).first().click();
+  const idle = page.locator('.axis-seg').filter({ hasText: '空闲时间' }).last().locator('.axis-seg-time input');
+  const row = page.locator('.rotation-detail-row').filter({ hasText: '空闲' }).last();
+  await row.click();
+  expect(await amount()).toBe(initial);
+  for (const [seconds, gain] of [[2, 1], [19, 9], [25, 10]]) {
+    await idle.fill(String(seconds));
+    await row.click();
+    await expect.poll(amount).toBeCloseTo(initial + gain, 3);
+  }
+});
+
 test('末音连续两次星鸣耗尽充能，星决后两格恢复，刷新重放一致', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
     ['109001', '', ''].map(heroId => ({ heroId, level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] })),

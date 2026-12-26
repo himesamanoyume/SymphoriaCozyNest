@@ -1,0 +1,54 @@
+import { periodic } from '../combat/engine/clock';
+import { pulseRecovery, travelerRecovery, type RecoveryState } from '../combat/rules/recovery';
+import type { RotationActorBuild } from './types';
+
+export interface ActorEnergy extends RecoveryState {
+  hero: number;
+  heroMax: number;
+  pet: number;
+  petMax: number;
+  // 每名角色目前仅一个周期来源。续期替换整个记录，搜索分支可安全共享旧值。
+  pulse?: Readonly<{ skill: string; since: number }>;
+}
+
+export function startPulse(pool: ActorEnergy, skill: string, kind: string, time: number) {
+  if (skill === '10101013') skill = '10101061';
+  if (!periodic[skill] || kind !== (skill === '10800222' ? '星携技' : skill === '10800312' ? '星鸣技' : '星决技')) return;
+  pool.pulse = { skill, since: time };
+}
+
+export function restore(pool: ActorEnergy, amount: number) {
+  pool.hero = Math.min(pool.heroMax, pool.hero + amount);
+}
+
+/** 只计算 (from, to] 内已到点的回能，起手校验可预览，不给跳过的动作预付时间或能量。 */
+export function pulseGains(actors: readonly RotationActorBuild[], pools: Map<number, ActorEnergy>,
+  active: number | undefined, from: number, to: number) {
+  if (to <= from) return;
+  let gains: Record<number, number> | undefined;
+  const add = (index: number, amount: number) => {
+    gains ??= {};
+    gains[index] = (gains[index] ?? 0) + amount;
+  };
+  for (const actor of actors) {
+    const grade = actor.grade ?? 0, owner = actor.index;
+    const passive = travelerRecovery(actor.heroId, grade, from, to);
+    if (passive) add(owner, passive);
+    const pulse = pools.get(owner)?.pulse;
+    if (!pulse) continue;
+    const { since, skill } = pulse;
+    const rule = periodic[skill];
+    const count = (time: number) => Math.min(rule.ticks, Math.max(0, Math.floor((time - since + 1e-6) / (rule.interval * 1000))));
+    const ticks = count(to) - count(from);
+    if (!ticks) continue;
+    pulseRecovery(skill, grade, rule.energy ?? 0, 0,
+      (_, __, n) => { for (const member of actors) add(member.index, ticks * n); },
+      (_, __, n) => add(owner, ticks * n),
+      (_, __, n) => { if (active !== undefined) add(active, ticks * n); });
+  }
+  return gains;
+}
+
+export function applyGains(pools: Map<number, ActorEnergy>, gains: ReturnType<typeof pulseGains>) {
+  if (gains) for (const [index, amount] of Object.entries(gains)) restore(pools.get(Number(index))!, amount);
+}

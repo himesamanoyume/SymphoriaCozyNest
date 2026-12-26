@@ -11,6 +11,8 @@ import { isSummonHit } from '../combat/formulas/summons';
 import { contactEvents } from '../combat/rules/contactEvents';
 import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRule } from '../combat/rules/echo';
 import { skillShield } from '../combat/rules/katalu';
+import { contactRecovery } from '../combat/rules/recovery';
+import { applyGains, pulseGains, restore, startPulse, type ActorEnergy } from './energy';
 import { extraWood } from '../combat/rules/symphoria';
 import { abyssSetup } from './abyss';
 import {
@@ -48,13 +50,6 @@ interface EnemyState extends RotationEnemy {
   rageStart?: number;
   rageUntil?: number;
   rageReduction?: number;
-}
-
-interface ActorEnergy {
-  hero: number;
-  heroMax: number;
-  pet: number;
-  petMax: number;
 }
 
 interface ActiveTimedBuff {
@@ -895,6 +890,11 @@ export class RotationRunner {
     return snapshotAll(this.state, timeMs);
   }
 
+  private recoverUntil(from: number, to: number, active = this.state.prevActor) {
+    const pools = this.state.energy;
+    applyGains(pools, pulseGains(this.input.actors, pools, active, from, to));
+  }
+
   private jointTarget(at = this.state.time): EnemyState | undefined {
     return this.state.waves[this.state.waveIndex]?.find(enemy => enemy.alive && enemy.canBreak
       && !enemy.broken && enemy.jointUntil > at);
@@ -997,6 +997,7 @@ export class RotationRunner {
         state.invalidReason = timeLimitReason(this.maxMs);
         return { ok: false, stopped: true };
       }
+      this.recoverUntil(start, end);
       advanceBattles(state, end);
       expireEnemies(state, end);
       state.time = end;
@@ -1205,10 +1206,11 @@ export class RotationRunner {
     }
 
     const energy = state.energy.get(action.actor);
+    const waiting = pulseGains(this.input.actors, state.energy, state.prevActor, state.time, start);
     const pool = action.energyPool ?? (action.source === 'pet' ? 'pet' : 'hero');
     const need = Math.max(0, action.energyCost ?? 0);
     if (need > 0 && energy) {
-      const current = pool === 'pet' ? energy.pet : energy.hero;
+      const current = pool === 'pet' ? energy.pet : Math.min(energy.heroMax, energy.hero + (waiting?.[action.actor] ?? 0));
       if (current + 1e-9 < need) {
         const label = pool === 'pet' ? '奇波特技能量' : '星决能量';
         const reason = `${label}不足 ${Math.round(current * 10) / 10}/${Math.round(need * 10) / 10}`;
@@ -1250,11 +1252,15 @@ export class RotationRunner {
     }
     expireEnemies(state, end);
 
+    applyGains(state.energy, waiting);
     if (need > 0 && energy) {
       if (pool === 'pet') energy.pet = Math.max(0, energy.pet - need);
       else energy.hero = Math.max(0, energy.hero - need);
     }
 
+    this.recoverUntil(start, end, action.actor);
+    // 沿用排轴的施放事件时刻；周期从事件后第一跳开始，重新施放只刷新同源计时。
+    if (energy && action.source === 'hero') startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
     const actCast = state.actions + 1;
     if (actionKind === '星携技') state.carryAt = end;
@@ -1395,6 +1401,8 @@ export class RotationRunner {
       }
     };
     const recovered = new Map<number, number>();
+    const contact = action.source === 'hero' && actor.heroId && energy ? contactRecovery(actor.heroId, energy) : undefined;
+    const uncertain = contact ? new Set<string>() : undefined;
     const petEffects = this.input.effects.filter(effect => effect.scope !== 'actor');
     let thorns = false;
     for (const item of planned) {
@@ -1402,6 +1410,7 @@ export class RotationRunner {
       if (!waveAlive(state, state.waveIndex).length || (jointTarget && !jointTarget.alive)) break;
       // 同次施放只扣一次动作时间，后续行手填的等待仍在对应行前推进。
       if (item !== planned[0] && part.delayMs > 0) {
+        const previous = end;
         end += part.delayMs;
         if (end > this.maxMs) {
           state.time = this.maxMs;
@@ -1410,6 +1419,7 @@ export class RotationRunner {
           state.invalidReason = timeLimitReason(this.maxMs);
           return { ok: false, stopped: true };
         }
+        this.recoverUntil(previous, end, action.actor);
         advanceBattles(state, end);
         expireEnemies(state, end);
         if (sym?.wind && sym.windEnd <= end) { sym.wind = false; sym.whispers = sym.bloom = 0; }
@@ -1523,6 +1533,15 @@ export class RotationRunner {
             if (recovery[1] > 0) energy.pet = Math.min(energy.petMax, energy.pet + recovery[1] / 10000);
           }
           const hitSkillId = part.skillId || action.skillId;
+          if (contact && energy && part.source === 'hero' && !joint) {
+            contact({ row: { component: single, before: state.marks, time: end / 1000 },
+              hit: { index: hitIndex, total: hits }, skill: hitSkillId, action: actionKind, grade: actorGrade,
+              start: hitSeq === 1, cast: actCast, line: hitSeq, summon: isSummonHit(single), timed: true, uncertain: uncertain!,
+              ready: (id, seconds) => triggerReady(state, actor.index, id, seconds, end),
+              record: (_, __, amount) => restore(energy, amount),
+              party: (_, __, amount) => { for (const member of state.energy.values()) restore(member, amount); },
+            });
+          }
           const hitElement = primaryElement(part.component.element);
           const thisHit = hitSeq++;
           dispatchBattleEvent(state, action.actor, {
@@ -1607,6 +1626,7 @@ export class RotationRunner {
     state.totalDamage += totalDealt;
     state.actions++;
     advanceWave(state, this.input.waves, end, this.input.effects, this.maxMs);
+    this.recoverUntil(end, state.time);
     return { ok: true };
   }
 

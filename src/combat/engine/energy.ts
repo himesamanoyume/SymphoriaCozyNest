@@ -3,7 +3,7 @@ import { soulProfessionMatches } from '../../logic/soulessence';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
-import { contactRecovery, supportRecovery, type RecoveryRow } from '../rules/recovery';
+import { contactRecovery, pulseRecovery, supportRecovery, travelerRecovery, type RecoveryRow } from '../rules/recovery';
 import { actionOf, castSequence } from './timeline';
 import { pulseSchedule, supportPulses } from './clock';
 
@@ -112,20 +112,13 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   const sources = timed ? supportPulses(plan) : [];
   const pulses = timed ? pulseSchedule(ledger.rows, sequence, sources) : undefined;
   function recover(line: number, member: number, skill: string, energy: number) {
-    const grade = team[member].grade;
-    if (skill === '11200213') party(line, skill, energy, '艾妮丝星决周期治疗');
-    if (skill === '10800312') party(line, skill, energy, '米蒂星鸣周期回能');
-    if (skill === '10101061' && grade >= 4) accounts[member].record(line, skill, energy, '与君结缘期间每秒恢复');
-    if (skill === '10800222') {
-      if (grade >= 2) record(line, skill, 5, '活力之灵治疗主控');
-      if (grade >= 4) accounts[member].record(line, skill, 1, '活力之灵治疗自身额外恢复');
-    }
+    pulseRecovery(skill, team[member].grade, energy, line, party, accounts[member].record, record);
   }
   // 准备期首跳按交接时到账，不能回填到支援星决之前。
   for (const source of sources) if (source.resolved) recover(0, source.member, source.skill, source.energy);
   const traveler = team.findIndex((m, i) => m.heroId === '199001' && m.grade >= 2 && (i === mainIndex || plan?.steps?.some(s => s.member === i)));
   const last = new Map<string, number>();
-  let travelerTicks = 0;
+  let travelerMs = 0;
   function ready(id: string, seconds: number, time: number | undefined, reason: string) {
     const before = last.get(id);
     if (before !== undefined && time === undefined) { uncertain.add(reason); return false; }
@@ -138,9 +131,10 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     const d = row.component, action = actionOf(d), { start, cast, summon } = sequence[index];
     const skill = d.key.split(':')[0], line = (row.parent ?? index) + 1;
     if (traveler >= 0 && row.time !== undefined) {
-      const ticks = Math.floor(row.time / 5);
-      if (ticks > travelerTicks) accounts[traveler].record(line, '199001:2', (ticks - travelerTicks) * 2, '入战每5秒恢复');
-      travelerTicks = ticks;
+      const { heroId, grade } = team[traveler];
+      const gain = travelerRecovery(heroId, grade, travelerMs, row.time * 1000);
+      if (gain) accounts[traveler].record(line, '199001:2', gain, '入战每5秒恢复');
+      travelerMs = row.time * 1000;
     }
     for (const tick of pulses?.get(index) ?? []) recover(line, tick.member ?? mainIndex, tick.skill, tick.energy);
     for (const impact of row.impacts ?? []) if (impact.source.grade >= 1) {
