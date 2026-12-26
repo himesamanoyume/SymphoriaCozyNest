@@ -1007,6 +1007,74 @@ describe('排轴模拟', () => {
     expect(plain.rows[0].calculations?.[0]?.explanation?.vulnerability).toHaveLength(0);
   });
 
+  const timed = (heroId: string, grade = 0) => ({
+    actors: [{ ...actors[0], heroId, grade, energyInitial: 100, skills: { starSkillId: `${heroId}12`, ultSkillId: `${heroId}13` } }],
+    effects: [], data, waves: [{ id: 'w', name: '第一波', gapMs: 0, enemies: [enemy('e', 1_000_000)] }],
+  });
+  const starCast = (heroId: string, cooldownMs = 24000) => segment('star', { kind: '星鸣技', skillId: `${heroId}12`, cooldownMs });
+  const idle = (delayMs: number) => segment('idle', { source: 'idle', actor: -1, delayMs });
+
+  it('末音、璐璐卡、寒悠悠按格独立冷却，多击只用一次，空闲后回满', () => {
+    for (const [id, grade, cd] of [['109001', 0, 15000], ['108002', 0, 24000], ['101003', 2, 24000]] as const) {
+      const s = { ...starCast(id, cd), component: component('echo', 100, 3) };
+      const { rows } = simulateRotation({ ...timed(id, grade), segments: [s, s, s, idle(cd)] });
+      expect(rows.map(r => r.startMs)).toEqual([0, 0, 0, 1000, 1000, 1000, cd, cd, cd, cd + 1000]);
+      expect(rows.map(r => r.skillStates![0].starCharges)).toEqual([1, 1, 1, 0, 0, 0, 1, 1, 1, 2]);
+      expect(rows[5].skillStates![0].starRemainingMs).toBe(cd - 2000);
+    }
+    const s = starCast('101003');
+    expect(simulateRotation({ ...timed('101003', 1), segments: [s, s] }).rows[1].startMs).toBe(24000);
+  });
+
+  it('艾妮丝定弦、通用与星鸣减冷却只影响本人星鸣，命中覆盖后仍保留四分之一', () => {
+    const input = timed('112002', 1);
+    const s = starCast('112002');
+    input.actors[0].panel = { ...actors[0].panel, 115: 1000, 118: 250 };
+    const pet = segment('pet', { source: 'pet', skillId: 'pet', cooldownMs: 24000 });
+    expect(simulateRotation({ ...input, segments: [s, s, pet, pet] }).rows.map(r => r.startMs)).toEqual([0, 17160, 18160, 42160]);
+    input.actors[0].panel['115'] = 9000;
+    const conditional = { ...s, cooldownMs: 3000, hitCooldownMs: 18000 };
+    expect(simulateRotation({ ...input, segments: [conditional, s] }).rows[1].startMs).toBe(4500);
+  });
+
+  it('末音星决刷新两格和星携，搜索分支互不污染，三次连放与回放计时相同', async () => {
+    const input = timed('109001');
+    const s = starCast('109001', 15000);
+    const enter = segment('enter', { skillId: '10900121', kind: '星携技', cooldownMs: 24000 });
+    const ult = segment('ult', { skillId: '10900113', kind: '星决技', energyCost: 100 });
+    const runner = createRotationRunner({ ...input, segments: [] });
+    for (const part of [enter, s, s]) runner.step(part);
+    const fork = runner.clone();
+    for (const part of [ult, s, s, enter]) fork.step(part);
+    expect(fork.finish().rows[3].skillStates![0].starCharges).toBe(2);
+    expect(fork.timeMs).toBe(7000);
+    runner.step(s);
+    expect(runner.timeMs).toBe(17000);
+    runner.step(enter);
+    expect(runner.timeMs).toBe(25000);
+    input.waves[0].enemies = [enemy('e', 3000)];
+    const { solutions } = await solveRotation({ ...input, auto: true, segments: [], actions: [s], maxMs: 16000 });
+    expect(solutions[0]).toMatchObject({ killed: true, killTimeMs: 16000, order: ['star', 'star', 'star'] });
+    expect(simulateRotation({ ...input, segments: solutions[0].segments }).killTimeMs).toBe(16000);
+  });
+
+  it('阿比超限只减已用充能，15秒内不重复，队友两格同减且不影响其他分支', () => {
+    const input = timed('107003', 2);
+    input.actors.push({ ...timed('109001').actors[0], index: 1 });
+    const s = { ...starCast('109001', 15000), actor: 1 };
+    const paid = segment('paid', { skillId: '10700301', consume: { 风: 1 }, component: component('hit', 40, 3, { type: 'overload' }) });
+    const gain = segment('gain', { produce: { 风: 3 } });
+    const runner = createRotationRunner({ ...input, segments: [] });
+    for (const a of [gain, s, s]) runner.step(a);
+    const fork = runner.clone();
+    for (const a of [paid, paid, s, s]) fork.step(a);
+    expect(fork.finish().rows.slice(-2).map(r => r.startMs)).toEqual([13250, 14250]);
+    runner.step(s);
+    expect(runner.finish().rows.at(-1)?.startMs).toBe(16250);
+    const before = simulateRotation({ ...input, segments: [gain, paid, s, s, paid, s] });
+    expect(before.rows.at(-1)?.startMs).toBe(17250);
+  });
+
   it('技能行快照记录星鸣技/星决技/奇波特技剩余冷却与当前能量', () => {
     const actor: RotationActorBuild = {
       ...actors[0],

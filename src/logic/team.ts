@@ -13,7 +13,8 @@ import { CATEGORY_ATTR, type TeamMods } from './damage';
 import { selectedSkillLevel } from './loadout';
 import { conditionMet, detectCondition, namedLayerCounts, scanKit } from './conditions';
 import { dataUrl, DataVersionError, fetchJSON } from '../data/client';
-import { petSkills } from '../data/combatRules';
+import { heroCosts, petSkills } from '../data/combatRules';
+import { echoCharges } from '../combat/rules/echo';
 
 export interface PetFactor {
   id: string;
@@ -419,7 +420,7 @@ export function directMarks(id: string | undefined, text: string) {
   return { ...parseMarks(source).produces };
 }
 
-/** 星鸣技与星决技各用一次；已知充能次数按所选技能等级的原文。 */
+/** 已收录的星鸣技按技能表取初始充能，定弦额外次数在 gradedCasts 中处理。 */
 export function teammateCasts(skills: readonly { id?: string; title: string; kind?: string; levels: { level: number; description: string; cooldownSeconds?: number | null }[] }[], levels?: Readonly<Record<string, number>>): PlannedCast[] {
   return ['星鸣技', '星决技'].flatMap(kind => {
     const skill = skills.find(s => s.kind === kind && !/^被动技能\d+$/.test(s.title));
@@ -427,7 +428,7 @@ export function teammateCasts(skills: readonly { id?: string; title: string; kin
     if (!skill || !rec) return [];
     // 枫糖的星鸣第二段需要先获得喵喵连击，准备顺序中尚未放星决或重击。
     const text = skill.id === '19900812' ? rec.description.split('在「喵喵连击」')[0] : rec.description;
-    const times = plannedCastCount(kind, text);
+    const times = kind === '星鸣技' && skill.id && heroCosts[skill.id] ? echoCharges(skill.id, 0) : plannedCastCount(kind, text);
     return [{ id: skill.id, title: skill.title, kind, text, times, produces: scaledMarks(directMarks(skill.id, text), times), cooldown: rec.cooldownSeconds, level: rec.level }];
   });
 }

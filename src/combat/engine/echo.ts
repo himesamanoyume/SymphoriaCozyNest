@@ -2,8 +2,8 @@ import type { AxisLedgerRow } from '../../logic/axis';
 import { selectedSkillLevel } from '../../logic/loadout';
 import type { TeamSolveInput } from '../contracts';
 import type { SupportPlan } from '../optimizer/supportPlan';
-import { isDerivedHeavy, jessieFullHit } from '../rules/derivedHeavy';
-import { echoCharges } from '../rules/support';
+import { isDerivedHeavy } from '../rules/derivedHeavy';
+import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRule } from '../rules/echo';
 import { supportShield } from '../rules/katalu';
 import { actionOf, carryPhase, castSequence, type CarryPhase } from './casts';
 import type { PartyPanels } from './partyPanels';
@@ -76,13 +76,9 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
       const base = source.cooldownSeconds;
       // 支援按完整本体命中；主控只有本体攻击组才进入这里，不由露米、超限或合击反推施放。
       const duration = id === '10700112' ? 18 : base;
-      // CD_SKILL 和 CD_SKILL_3 分列。按同一携带者加算，SKILL_MIN_CD_PER 暂按基础时间的 25% 保底。
-      const { totals } = panel(member);
-      const generalBp = totals['115'] ?? 0, panelBp = totals['118'] ?? 0;
-      const gradeBp = id === '11200212' && grade >= 1 ? 1600 : 0;
-      const seconds = duration * Math.max(2500, 10000 - generalBp - panelBp - gradeBp) / 10000;
+      const { generalBp, panelBp, gradeBp, adjusted: seconds } = echoCooldown(id, grade, panel(member).totals, duration);
       timing = { member, skill: id, level: source.level, base, duration, seconds, generalBp, panelBp, gradeBp,
-        charges: echoCharges(id, grade, source.description), casts: 0, follows: 0, unproven: [] };
+        charges: echoCharges(id, grade), casts: 0, follows: 0, unproven: [] };
       skills.push(timing);
     }
     if (follow) { timing.follows++; return; }
@@ -102,7 +98,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     }
     pending.add(member);
   }
-  function change(source: number, row: number, reason: string, change: EchoChange['change'], lockout?: number, shared = false) {
+  function change(source: number, row: number, { reason, change, lockout, shared }: EchoChangeRule) {
     const before = triggered.get(source);
     const uncertain = !!lockout && before !== undefined && now === undefined;
     if (lockout && before !== undefined && now !== undefined && now - before < lockout) return;
@@ -118,13 +114,10 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     if (change === 'refresh') pending.delete(source);
     changes.push({ source, row, reason, change, targets, lockout, uncertain });
   }
-  const shield = (member: number, row: number) => change(member, row, '卡塔露技能获盾 · 全队', 1, 10, true);
-  const refresh = (member: number, row: number) => change(member, row, '末音星决（同时刷新星携）', 'refresh');
-  const overload = (member: number, row: number) => change(member, row, '阿比二定弦超限命中', 3, 15, true);
-  const fullHit = (member: number, row: number) => change(member, row, '姬瑟贝露满蓄命中', 3);
-  const charged = (member: number, row: number) => change(member, row, '诺诺四定弦第三段蓄力', 1);
-  const heavy = (member: number, row: number) => change(member, row, '芃芃派生重击命中（每次施放暂计一次）', 1);
-  const spear = (member: number, row: number) => change(member, row, '夏儿四定弦重击第二型', 1, 10);
+  const apply = (rule: EchoChangeRule) => (member: number, row: number) => change(member, row, rule);
+  const shield = apply(echoChanges.shield), refresh = apply(echoChanges.refresh), overload = apply(echoChanges.overload);
+  const fullHit = apply(echoChanges.fullHit), charged = apply(echoChanges.charged);
+  const heavy = apply(echoChanges.heavy), spear = apply(echoChanges.spear);
   for (const step of plan?.steps ?? []) {
     const { member, skill, extension } = step;
     if (!step.chase && skill === `${team[member].heroId}12`) cast(member, 0, extension === 'mapleFollow');
@@ -148,15 +141,9 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     const d = entry.component, row = (entry.parent ?? i) + 1, { start, summon } = sequence[i];
     if (start && d.carryPhase && actionOf(d) === '星携技') carry(main, d.key.split(':')[0], row);
     if (start && actionOf(d) === '星鸣技' && d.key.startsWith(`${heroId}12:`)) cast(main, row, entry.signal?.kind === 'comboFollow');
-    if (summon || d.secondary) continue;
-    if (heroId === '107003' && grade >= 2 && d.type === 'overload' && d.hits && entry.resources?.paid[d.element]) overload(main, row);
-    if (d.type !== 'normal') continue;
-    if (entry.shield) shield(main, row);
-    if (start && heroId === '109001' && actionOf(d) === '星决技') refresh(main, row);
-    if (start && heroId === '199003' && grade >= 4 && entry.signal?.kind === 'fullCharge') charged(main, row);
-    if (start && d.block === '10100701:2' && d.hits) heavy(main, row);
-    if (start && d.block === '10900201:3' && grade >= 4) spear(main, row);
-    if (heroId === '112001' && jessieFullHit(d)) fullHit(main, row);
+    if (summon) continue;
+    const trigger = echoTrigger(heroId, grade, d, actionOf(d), start, !!entry.shield, !!entry.resources?.paid[d.element]);
+    if (trigger) change(main, row, echoChanges[trigger]);
   }
   return { skills, changes, carries };
 }

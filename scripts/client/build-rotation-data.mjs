@@ -68,7 +68,12 @@ const recovery = {};
 // spCost 按上限百分比换算（多数为 100，即充满一次）；回复来自元素配置 get_petRecoverSP。
 const petEnergy = {};
 const skillNames = new Map(rows('skill').map(row => [row[0], fields(row).get_name]));
-const globals = Object.fromEntries(rows('game').map(row => [row[0], Number(fields(row).get_intVal)]));
+const game = rows('game');
+const globals = Object.fromEntries(game.map(row => [row[0], Number(fields(row).get_intVal)]));
+const minimum = fields(game.find(row => row[0] === 'SKILL_MIN_CD_PER') ?? []).get_listVal;
+// 三类技能当前相同；若以后分化，必须先确认位置对应关系。
+const minCooldownBp = Number(/^\[(\d+)\|\1\|\1\]$/.exec(minimum)?.[1]);
+if (!(minCooldownBp > 0 && minCooldownBp <= 10000)) throw Error(`需要核对技能冷却下限 ${minimum}`);
 if (!globals.PET_BREAKSKILLLIST || !(globals.PET_BREAKSKILL_TIMER > 0)) throw Error('缺少合击槽位或计时配置');
 const jointFormula = fields(rows('elementFormula').find(row => row[0] === '223') ?? []).get_functionOutput;
 if (jointFormula !== 'target.WEAKNESS_POINT_MAX[0]*target.WP_BREAK_TOUGH[0]/10000*self.WP_BREAK_PERCENT[0]/10000') {
@@ -125,7 +130,8 @@ for (const {get_skillList: slots, get_skillSystem: system} of heroes) {
     heroIds.add(id);
     if (id === carry) carryIds.add(id);
     const charges = Number(source.get_coolDownCount);
-    if (![0, 1, 2].includes(charges)) throw Error(`技能充能格数变化 ${id}`);
+    // 10300221、10900221 星携没有充能槽，但默认字段为 3，不能当成三格。
+    if (![0, 1, 2].includes(charges) || (charges > 0 && charges !== Number(source.get_coolDownCountDefault))) throw Error(`技能初始充能或格数变化 ${id}`);
     heroCosts[id] = { cooldownMs, energyCost, ...(charges > 1 && { charges }) };
   }
 }
@@ -324,7 +330,7 @@ for (const row of rows('enemy')) {
     ...(points.length && Number.isFinite(toughnessRate) ? { joint: { points, toughnessRate } } : {}) };
 }
 
-const shared = { version, restraint, heroGrades, heroCosts, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
+const shared = { version, restraint, heroGrades, heroCosts, minCooldownBp, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
 }])) };
 const sharedHash = hash(JSON.stringify(shared));

@@ -183,6 +183,8 @@ export interface RotationSkillStateSnapshot {
   actor: number;
   starSkillId?: string;
   starRemainingMs: number;
+  starCharges?: number;
+  starMaxCharges?: number;
   ultSkillId?: string;
   ultRemainingMs: number;
   petSkillId?: string;

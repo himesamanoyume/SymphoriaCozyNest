@@ -5,6 +5,7 @@ import type { TeamMods } from '../../logic/damage';
 import type { EffectAmount } from '../../logic/effects';
 import { resolveAmount } from '../../logic/effects';
 import { supportHealCount } from '../formulas/healing';
+import { echoCharges } from './echo';
 
 /** 两种动作同用普攻等级；负数参数 107002294/297 是减防的旁证，不能当作攻击。 */
 export function thornReduction(text: string) {
@@ -60,10 +61,6 @@ const extraMarks: Record<string, [number, string, number]> = {
   '10100713': [6, '地', 1], '10101021': [2, '风', 1], '10101013': [4, '光', 1],
   '10101412': [4, '冰', 1], '10700112': [1, '风', 1], '10800112': [2, '风', 1], '19900321': [2, '地', 2],
 };
-export function echoCharges(skill: string, grade: number, text: string) {
-  if (skill === '10100312' && grade >= 2) return 2;
-  return (skill === '10800212' || skill === '10900112') && text.includes('星鸣技可充能2次') ? 2 : 1;
-}
 export function gradedCasts(plan: PlannedCast[], grade: number): PlannedCast[] {
   const graded = !grade ? plan : plan.map(cast => {
     if (cast.id === '10100312' && grade >= 2 && cast.times === 1) {
@@ -78,7 +75,7 @@ export function gradedCasts(plan: PlannedCast[], grade: number): PlannedCast[] {
   // 星鸣各充能有独立的到账、溢出和派生窗口。teammateCasts 中的产印是所有施放之和，
   // 这里只拆已核对的逐次产出，不把一次施放的多段命中或星决刷新当作额外充能。
   return graded.flatMap(cast => {
-    if (cast.times !== 2 || echoCharges(cast.id ?? '', grade, cast.text) !== 2) return [cast];
+    if (cast.times !== 2 || echoCharges(cast.id ?? '', grade) !== 2) return [cast];
     const produces = Object.fromEntries(Object.entries(cast.produces).map(([el, total]) => [el, total / cast.times]));
     return [1, 2].map(charge => ({ ...cast, title: `${cast.title} · 第${charge}次`, charge, times: 1, produces }));
   });

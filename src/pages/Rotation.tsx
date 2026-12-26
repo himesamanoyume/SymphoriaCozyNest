@@ -369,7 +369,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 3,
+    engine: 4,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -678,7 +678,8 @@ function RowDetail({ row, statusActors }: { row: RotationRow | undefined; status
       </span>;
     };
     if (actor.star && state.starSkillId) {
-      chips.push(chip("star", actor.star.icon, actor.star.title, state.starRemainingMs, true));
+      const charges = state.starMaxCharges && state.starMaxCharges > 1 ? `充能 ${state.starCharges}/${state.starMaxCharges}` : undefined;
+      chips.push(chip("star", actor.star.icon, actor.star.title, state.starRemainingMs, true, charges));
     }
     if (actor.ult && state.ultSkillId) {
       chips.push(chip("ult", actor.ult.icon, actor.ult.title, state.ultRemainingMs,

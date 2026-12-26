@@ -900,6 +900,28 @@ test('排轴会计算装备数值与奇波牵绊/固有增益并显示在详情�
   await expect(snapshot).toContainText('森林祝福');
 });
 
+test('末音连续两次星鸣耗尽充能，星决后两格恢复，刷新重放一致', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
+    ['109001', '', ''].map(heroId => ({ heroId, level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] })),
+  )));
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  const chip = page.locator('.rotation-skill-chip[data-kind="star"]').first();
+  const rows = page.locator('.rotation-detail-row');
+  await addSkillRow(page, 0, '涌雷动之跃');
+  await expect(chip).toContainText('可用 · 充能 1/2');
+  await addSkillRow(page, 0, '涌雷动之跃');
+  await rows.last().click();
+  await expect(chip).toContainText('充能 0/2');
+  await expect(chip).toHaveAttribute('data-ready', 'false');
+  await addSkillRow(page, 0, '绽华章之舞');
+  await rows.last().click();
+  await expect(chip).toContainText('可用 · 充能 2/2');
+  await page.reload();
+  await rows.last().click();
+  await expect(chip).toContainText('可用 · 充能 2/2');
+});
+
 test('排轴详情用图标集中展示技能冷却与能量，并用站点印记组件展示变化与持有', async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/rotation');

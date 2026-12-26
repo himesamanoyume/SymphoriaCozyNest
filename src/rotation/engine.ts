@@ -9,6 +9,8 @@ import { petMarkDamage } from '../combat/rules/petPayment';
 import { transact } from '../combat/engine/resources';
 import { isSummonHit } from '../combat/formulas/summons';
 import { contactEvents } from '../combat/rules/contactEvents';
+import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRule } from '../combat/rules/echo';
+import { skillShield } from '../combat/rules/katalu';
 import { extraWood } from '../combat/rules/symphoria';
 import { abyssSetup } from './abyss';
 import {
@@ -89,6 +91,8 @@ interface SimState {
   waves: EnemyState[][];
   prevActor: number | undefined;
   readyAt: Map<string, number>;
+  echoDue: Map<number, number[]>;
+  triggerDue: Map<string, number>;
   energy: Map<number, ActorEnergy>;
   symphoria: Map<number, SymphoriaState>;
   battles: Map<number, BattleHandle>;
@@ -236,6 +240,8 @@ function cloneState(state: SimState): SimState {
     ...state,
     waves: state.waves.map(wave => wave.map(cloneEnemyState)),
     readyAt: new Map(state.readyAt),
+    echoDue: new Map([...state.echoDue].map(([actor, due]) => [actor, [...due]])),
+    triggerDue: new Map(state.triggerDue),
     energy: new Map([...state.energy].map(([index, value]) => [index, { ...value }])),
     symphoria: new Map([...state.symphoria].map(([index, value]) => [index, { ...value }])),
     battles: new Map([...state.battles].map(([index, battle]) => [index, battle.clone()])),
@@ -586,17 +592,47 @@ function energySnapshot(state: SimState): Record<number, RotationEnergySnapshot>
   return out;
 }
 
+function echoStatus(state: SimState, actor: RotationActorBuild, skill: string, timeMs: number) {
+  const max = echoCharges(skill, actor.grade ?? 0);
+  const pending = (state.echoDue.get(actor.index) ?? []).filter(t => t > timeMs);
+  return { available: max - pending.length, max, readyAt: pending.length < max ? 0 : Math.min(...pending) };
+}
+
+function triggerReady(state: SimState, actor: number, name: string, seconds: number, time: number) {
+  const key = `${actor}:${name}`;
+  if (time < (state.triggerDue.get(key) ?? 0)) return false;
+  state.triggerDue.set(key, time + seconds * 1000);
+  return true;
+}
+
+function changeEcho(state: SimState, actor: RotationActorBuild, time: number, trigger: keyof typeof echoChanges) {
+  const { change, lockout, shared }: EchoChangeRule = echoChanges[trigger];
+  if (lockout && !triggerReady(state, actor.index, trigger, lockout, time)) return;
+  if (change === 'refresh') {
+    // 与毕业搭配计时轴一致，按刷新全部充能估算。末音星携同时恢复，不自动触发切换。
+    state.echoDue.delete(actor.index);
+    state.readyAt.delete(`${actor.index}:10900121`);
+    return;
+  }
+  for (const [owner, due] of state.echoDue) {
+    if (!shared && owner !== actor.index) continue;
+    for (let i = 0; i < due.length; i++) if (due[i] > time) due[i] = Math.max(time, due[i] - change * 1000);
+  }
+}
+
 function skillStatesSnapshot(state: SimState, actors: RotationActorBuild[], timeMs: number): RotationSkillStateSnapshot[] {
   return actors.map(actor => {
     const remaining = (skillId: string | undefined) => skillId
       ? Math.max(0, Math.round(((state.readyAt.get(`${actor.index}:${skillId}`) ?? 0) - timeMs) * 1000) / 1000)
       : 0;
     const starSkillId = actor.skills?.starSkillId;
+    const star = starSkillId && echoStatus(state, actor, starSkillId, timeMs);
     const ultSkillId = actor.skills?.ultSkillId;
     const petSkillId = actor.skills?.petSkillId;
     return {
       actor: actor.index,
-      starRemainingMs: remaining(starSkillId),
+      starRemainingMs: star ? Math.max(0, Math.round((star.readyAt - timeMs) * 1000) / 1000) : 0,
+      ...(star && star.max > 1 ? { starCharges: star.available, starMaxCharges: star.max } : {}),
       ultRemainingMs: remaining(ultSkillId),
       petRemainingMs: remaining(petSkillId),
       ...(starSkillId ? { starSkillId } : {}),
@@ -779,7 +815,7 @@ export class RotationRunner {
       this.state = {
         abyss, abyssIds: new Set(input.effects.flatMap(e => e.kind === 'abyss' && e.presetId ? [e.presetId] : [])),
         time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: input.actors.find(a => a.index === 0)?.index,
-        readyAt: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
+        readyAt: new Map(), echoDue: new Map(), triggerDue: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
         battles: initialBattles(input.actors), buffs: initialBuffs(input.actors), buffRevision: 0,
         marks: {}, totalDamage: 0,
         rows: [], actions: 0, valid: true, killed: false, killTimeMs: 0,
@@ -1016,7 +1052,10 @@ export class RotationRunner {
     let windHits = priorWind?.wind ? 0 : priorWind?.whispers ?? 0;
     let windAwarded = false;
     let echoAwarded = false;
-    const readyTime = state.readyAt.get(`${action.actor}:${action.skillId}`) ?? 0;
+    const actionKind = actionKindOf(action);
+    const isEcho = action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
+    const key = `${action.actor}:${action.skillId}`;
+    const readyTime = isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
     const start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
     const actionMs = Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
     const chainMs = joint || action.chainMs === undefined || !Number.isFinite(action.chainMs)
@@ -1184,7 +1223,6 @@ export class RotationRunner {
       }
     }
 
-    const key = `${action.actor}:${action.skillId}`;
     const jointTarget = joint ? this.jointTarget(start) : undefined;
     if (joint) {
       const reason = !jointPet ? '未携带可合击的奇波'
@@ -1219,7 +1257,6 @@ export class RotationRunner {
 
     advanceBattles(state, end);
     const actCast = state.actions + 1;
-    const actionKind = actionKindOf(action);
     if (actionKind === '星携技') state.carryAt = end;
     let partyEnergy = action.source === 'pet' && state.abyssIds.has('1010007') ? 5 : 0;
     if (actionKind === '重击' && state.abyssIds.has('1020004') && state.carryAt !== undefined
@@ -1278,14 +1315,21 @@ export class RotationRunner {
     const actorGrade = actor.grade ?? 0;
     const advantageBonus = state.abyssIds.has('1101001') || state.abyssIds.has('1101101') ? 0.15 : undefined;
     let totalDealt = 0;
-    let actionHit = false;
-    // 先写入本次施放的基础冷却，命中后再按条件覆盖（例如西芙莉雅星鸣技 3s → 18s），行快照读取当前值。
-    if (action.cooldownMs > 0) state.readyAt.set(key, start + action.cooldownMs);
-    else state.readyAt.delete(key);
-    const applyHitCooldown = () => {
-      const hitCooldown = action.hitCooldownMs ?? action.cooldownMs;
-      if (hitCooldown > 0) state.readyAt.set(key, start + hitCooldown);
+    // 每格从施放时独立计时。只为本次施放保留一个位置，首次命中替换后不再重写。
+    const due = isEcho ? (state.echoDue.get(actor.index) ?? []).filter(t => t > start) : undefined;
+    const slot = due?.length ?? 0;
+    if (due) state.echoDue.set(actor.index, due);
+    const setCooldown = (duration: number) => {
+      if (due) due[slot] = start + echoCooldown(action.skillId, actorGrade, actor.panel, duration).adjusted;
+      else if (duration > 0) state.readyAt.set(key, start + duration);
       else state.readyAt.delete(key);
+    };
+    setCooldown(action.cooldownMs);
+    let actionHit = false;
+    const applyHitCooldown = () => {
+      if (actionHit) return;
+      actionHit = true;
+      if (action.hitCooldownMs !== undefined && action.hitCooldownMs !== action.cooldownMs) setCooldown(action.hitCooldownMs);
     };
     const accumulateBloomDamage = (part: RotationSegment, triggers: number, snapshot: ActorSnapshot) => {
       const bloom = part.component.bloom;
@@ -1331,7 +1375,6 @@ export class RotationRunner {
           if (enemy.hp <= 0) enemy.alive = false;
           else syncEnemyBars(enemy, end, this.input.effects);
         }
-        actionHit = true;
         applyHitCooldown();
         totalDealt += hitDamage;
         if (this.collectRows) {
@@ -1463,8 +1506,13 @@ export class RotationRunner {
           }
         }
         if (hitAny) {
-          actionHit = true;
           applyHitCooldown();
+          if (!hitIndex && part.source === 'hero' && actor.heroId && !isSummonHit(part.component)) {
+            const first = hitSeq === 1;
+            const trigger = echoTrigger(actor.heroId, actorGrade, part.component, actionKind, first,
+              !!skillShield(part.component, first), !!part.consume[part.component.element]);
+            if (trigger) changeEcho(state, actor, end, trigger);
+          }
           totalDealt += hitDamage;
           const el = part.component.nativeElementId;
           // 同次施放同元素的同刻命中按导出间隔去重。缺少命中帧，不将间隔外推到下一次施放。
@@ -1557,9 +1605,6 @@ export class RotationRunner {
     state.time = end;
     state.prevActor = action.actor;
     state.totalDamage += totalDealt;
-    const cooldownMs = actionHit ? (action.hitCooldownMs ?? action.cooldownMs) : action.cooldownMs;
-    if (cooldownMs > 0) state.readyAt.set(key, start + cooldownMs);
-    else state.readyAt.delete(key);
     state.actions++;
     advanceWave(state, this.input.waves, end, this.input.effects, this.maxMs);
     return { ok: true };
