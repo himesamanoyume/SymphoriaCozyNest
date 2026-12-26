@@ -77,6 +77,15 @@ export function opensDerivedPayment(body:DamageComponent, cost:DamageComponent) 
 export function paymentVariants(plan: RotationCastPlan): RotationSegment[] {
   const parts = plan.parts.filter(part => !part.component.mark && !part.component.markParent);
   if (!parts.length) return [];
+  const [first, ...rest] = parts;
+  const cost = first.component.petSpend;
+  if (plan.source === 'pet' && cost && (cost.kind === 'critical' || cost.kind === 'overload')) {
+    return [
+      { ...plan.segment, parts: [{ ...first, keepPetMarks: true, consume: {} }, ...rest] },
+      { ...plan.segment, id: `${plan.id}:paid:${cost.element}${cost.count}`, requirePayment: true,
+        parts: [{ ...first, consume: { [cost.element]: cost.count } }, ...rest] },
+    ];
+  }
   const mandatory = new Set(parts.map(p => p.component.mandatoryMark?.key).filter(Boolean));
   const choices = plan.parts.filter(p => p.component.mark && !mandatory.has(p.component.key));
   const variants: RotationSegment[][] = [[]];

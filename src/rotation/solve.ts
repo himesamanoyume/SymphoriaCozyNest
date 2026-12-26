@@ -25,7 +25,8 @@ function orderKey(pool: readonly RotationSegment[], order: string[]): string {
   const byId = new Map(pool.map(segment => [segment.id, segment]));
   return order.map(id => {
     const segment = byId.get(id);
-    return JSON.stringify([segment?.actor, segment?.componentKey, segment?.targets, segment?.delayMs, segment?.consume, segment?.produce]);
+    const key = (part:RotationSegment) => [part.componentKey,part.targets,part.delayMs,part.consume,part.produce,part.keepPetMarks];
+    return segment && JSON.stringify([segment.actor, key(segment), segment.parts?.map(key)]);
   }).join('|');
 }
 

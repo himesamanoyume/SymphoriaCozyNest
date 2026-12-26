@@ -110,7 +110,8 @@ export default function AxisSegmentRow({
           />
           <span className="axis-seg-hits-unit">次</span>
         </label>
-        <AxisMarkEditor label="消耗" value={segment.consume} onChange={handlers.onConsume} />
+        <AxisMarkEditor label="消耗" value={found.component.petSpend && !segment.keepPetMarks && found.component.requiredMarks
+          ? found.component.requiredMarks : segment.consume} onChange={handlers.onConsume} />
         <AxisMarkEditor label="产出" value={segment.produce} onChange={handlers.onProduce} />
       </div>
     </div>

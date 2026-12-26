@@ -7,6 +7,9 @@ import { techniqueParts } from '../../src/combat/rules/petHits';
 import { buildRotationPetBuffs } from '../../src/rotation/buffs';
 import { petCombatTriggers } from '../../src/rotation/petCombat';
 import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
+import { buildCastPlans, paymentVariants } from '../../src/rotation/casts';
+import { parseAxisShare } from '../../src/logic/axis';
+import { solveRotation } from '../../src/rotation/solve';
 import type { RotationActorBuild, RotationData, RotationSegment } from '../../src/rotation/types';
 import type { ParsedSkill } from '../../src/logic/skills';
 import type { StatsResult } from '../../src/logic/stats';
@@ -50,6 +53,65 @@ it('两页逐档对照全部直伤奇波的首发期望，排轴另结算命中�
   }
   expect(count).toBe(900);
   expect(mismatches).toEqual([]);
+});
+
+it('特技可保留印记或实付，逐档核对两页伤害、缺印回退和分享轴重放',()=>{
+  let checked=0;
+  const errors:string[]=[];
+  for (const id of Object.keys(builds.pets)) for (const level of [1,21,41,61,81]) {
+    const skill=petTechniques(pets[id],level)[0];
+    const cost=data.petTechniques?.[skill?.id]?.[skill?.descriptions[0].length-1]?.spend;
+    if (!cost || !['overload','critical'].includes(cost.kind)) continue;
+    const {input,action,pet,build,panel}=sample(id,level);
+    const damage=action.parts.map(p=>p.component);
+    damage[0]={...damage[0],petSpend:cost};
+    const [plan]=buildCastPlans(0,[{id:skill.id,title:skill.title,kind:'特技',description:'',level:skill.descriptions[0].length,damage,heal:[]}],
+      ()=>({...action,ownerName:pet.name,panel:panel.totals,chainMs:1000,energyCost:0,energyPool:'pet'}),()=>({}));
+    const [keep,pay]=paymentVariants(plan);
+    expect(keep.id).not.toBe(pay.id);
+    const give:RotationSegment={...action.parts[0],source:'hero',skillId:'gain',produce:{[cost.element]:1},component:{...damage[0],castOnly:true}};
+    expect(simulateRotation({...input,strict:true,segments:[pay]}).completed).toBe(false);
+    const missed=simulateRotation({...input,segments:[pay]});
+    expect(missed.totalDamage).toBe(simulateRotation({...input,segments:[keep]}).totalDamage);
+    for(const segment of [keep,pay]) {
+      const paid=segment===pay;
+      const share=parseAxisShare({version:1,heroId:'107001',segments:segment.parts});
+      expect(!!share?.segments[0].keepPetMarks).toBe(!paid);
+      // 排轴在末段之后才结算收割。毕业搭配按同一时刻、同一目标的已损生命输入。
+      const direct=evaluatePetTechnique(builds,id,pet,build,()=>target,{attributes:{},allElement:0,facts:{elapsed:0}});
+      const expected=evaluatePetTechnique(builds,id,pet,build,()=>target,{attributes:{},allElement:0,facts:{elapsed:0,targetLostHp:direct.total},
+        payment:paid?{skill:skill.id,...cost}:undefined});
+      const result=simulateRotation({...input,strict:true,segments:[give,segment]});
+      expect(result.completed).toBe(true);
+      expect(result.rows.at(-1)?.marks[cost.element]??0).toBe(paid?0:1);
+      if(result.totalDamage!==expected.total) errors.push(`${id}@${level}:${paid}:${result.totalDamage}/${expected.total}`);
+    }
+    if (cost.kind==='critical') {
+      const result=simulateRotation({...input,segments:[give,pay,keep,{...keep,delayMs:14000}]});
+      expect(result.rows.filter(r=>r.buffs.some(b=>b.id==='petCrit:0'))).toHaveLength(2*missed.rows.length);
+    }
+    checked++;
+  }
+  expect(checked).toBe(85);
+  expect(errors).toEqual([]);
+});
+
+it('搜索能把火印记留给后续主控，奇波超限和灼烧不跳到未命中的目标',async()=>{
+  const {input,action,skill,pet}=sample('500038');
+  const damage=action.parts.map(p=>p.component);
+  damage[0]={...damage[0],petSpend:data.petTechniques![skill.id][4].spend};
+  const [plan]=buildCastPlans(0,[{id:skill.id,title:skill.title,kind:'特技',description:'',level:5,damage,heal:[]}],
+    ()=>({...action,ownerName:pet.name,chainMs:1000,energyCost:0,energyPool:'pet'}),()=>({}));
+  const [keep,pay]=paymentVariants(plan);
+  const give:RotationSegment={...action.parts[0],id:'gain',source:'hero',skillId:'gain',produce:{火:1},component:{...damage[0],castOnly:true}};
+  const spend:RotationSegment={...give,id:'end',skillId:'end',consume:{火:1},produce:{},panel:{1:1e6},component:{...damage[0],ratio:100,hits:1}};
+  const solve=await solveRotation({...input,actors:[{...input.actors[0],buffs:undefined}],auto:true,actions:[give,keep,pay,spend],segments:[],maxMs:3000,beamWidth:32});
+  expect(solve.solutions.map(s=>s.order)).toContainEqual(['gain',keep.id,'end']);
+  expect(solve.solutions.map(s=>s.order)).not.toContainEqual(['gain',pay.id,'end']);
+  const hp=simulateRotation(input).totalDamage;
+  const result=simulateRotation({...input,segments:[give,pay],waves:[{...input.waves[0],enemies:[{...foe,hp,maxHp:hp},foe]}]});
+  expect(result.totalDamage).toBe(hp);
+  expect(result.rows.at(-1)?.marks.火??0).toBe(0);
 });
 
 it('星光每二十秒到账、最多两层，施放清空，分支和原技能不共享可变计数',()=>{

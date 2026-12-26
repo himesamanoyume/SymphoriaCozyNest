@@ -349,6 +349,30 @@ test('排轴普通普攻按来源破韧值扣少量架势，不再按目标架�
   await expect(page.locator('.rotation-row-detail')).toContainText('已破韧 · 剩余 11.00s');
 });
 
+test('奇波实付与保留沿用印记编辑器，导入和刷新后保持选择', async ({page})=>{
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('10000000');
+  await pickLock(page,'主控奇波锁定','尾火羊','尾火羊');
+  await addMainSkillRow(page,'疾风之箭','普攻 第一段');
+  await addSkillRow(page,0,'尾火羊 · 奇波特技');
+  await page.getByRole('button',{name:'导出输出轴'}).click();
+  const io=page.locator('.io-panel.axis-io');
+  const share=JSON.parse(await io.locator('textarea').inputValue());
+  share.segments[0].produce={火:1};
+  await page.getByRole('button',{name:'导入输出轴'}).click();
+  await io.locator('textarea').fill(JSON.stringify(share));
+  await io.getByRole('button',{name:'确认导入'}).click();
+  const paid=page.locator('.rotation-detail-row').filter({hasText:'火印记超限'});
+  await expect(paid).toHaveCount(1);
+  await page.getByRole('button',{name:'移除消耗火印记'}).click();
+  await expect(paid).toHaveCount(0);
+  await page.getByRole('button',{name:'导出输出轴'}).click();
+  expect(JSON.parse(await io.locator('textarea').inputValue()).segments[1].keepPetMarks).toBe(true);
+  await page.reload();
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+  await expect(paid).toHaveCount(0);
+});
+
 test('苗鸡和菜鸡按各自绑定的共用特技加入排轴，刷新后能重放', async ({ page }) => {
   await page.goto('/rotation');
   await page.locator('.rotation-enemy-fields input').nth(1).fill('1000000');

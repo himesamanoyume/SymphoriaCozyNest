@@ -135,6 +135,7 @@ interface SimState {
 }
 
 interface PlannedPart {
+  parentOnly?: boolean;
   signal?: HeroAction['signal'];
   seed?: HeroAction['seed'];
   markedOnly?: boolean;
@@ -1346,12 +1347,15 @@ export class RotationRunner {
         part = { ...part, component, consume: { [element]: count }, produce: mark.refund && count >= mark.refund.threshold
           ? { [mark.refund.element]: mark.refund.count } : {} };
       }
-      if (petSpend && part.source === 'pet' && (tempMarks[petSpend.element] ?? 0) >= petSpend.count &&
-        (petSpend.kind === 'overload' || petSpend.kind === 'critical')) {
-        part = { ...part, consume: { [petSpend.element]: petSpend.count } };
-        petCrit = petSpend.criticalBonus ?? 0;
-        if (petSpend.kind === 'overload') for (const component of petMarkDamage({ skill: part.skillId, ...petSpend })) {
-          petExtras.push({ ...part, component, consume: {}, produce: {}, delayMs: 0 });
+      if (petSpend && part.source === 'pet' && (petSpend.kind === 'overload' || petSpend.kind === 'critical')) {
+        const pay = !part.keepPetMarks && (tempMarks[petSpend.element] ?? 0) >= petSpend.count;
+        part = { ...part, consume: pay ? { [petSpend.element]: petSpend.count } : {} };
+        if (pay) {
+          paidMarks.add(part.component.key);
+          petCrit = petSpend.criticalBonus ?? 0;
+          if (petSpend.kind === 'overload') for (const component of petMarkDamage({ skill: part.skillId, ...petSpend })) {
+            petExtras.push({ ...part, component, consume: {}, produce: {}, delayMs: 0 });
+          }
         }
       }
       const cost = Object.entries(part.consume ?? {}).filter(([, value]) => value > 0);
@@ -1420,7 +1424,7 @@ export class RotationRunner {
       const last=[...planned].reverse().find(p=>!p.skipped && (p.part.component.mark || p.part.component.nativeElementId===108005129));
       if (last) last.part={...last.part,produce:{...last.part.produce,地:1}};
     }
-    for (const part of petExtras) planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks });
+    for (const part of petExtras) planned.push({ part, parentOnly:true, marksBefore: tempMarks, marksAfter: tempMarks });
     if (summon && !present && summon.component.coffinWave) {
       const wave = summon.component.coffinWave;
       planned.push({part:{...summon,component:wave,componentKey:wave.key,delayMs:0,consume:{},produce:{}},
@@ -1428,7 +1432,7 @@ export class RotationRunner {
     }
     if (strict && action.requirePayment && (!paidMarks.size || planned.some(p => p.skipped && p.part.component.mark))) {
       state.valid = false;
-      state.invalidReason = '印记不足，无法触发超限';
+      state.invalidReason = action.source==='pet' ? '印记不足，无法支付奇波特技费用' : '印记不足，无法触发超限';
       return { ok: false, stopped: true };
     }
     if (!executable) {
@@ -1545,7 +1549,6 @@ export class RotationRunner {
       let snapshot = snapshotCache.get(key);
       if (!snapshot) {
         snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet', enemy);
-        if (petCrit && segment.source === 'pet') snapshot.panel = { ...snapshot.panel, '8': (snapshot.panel['8'] ?? 15000) + petCrit };
         snapshotCache.set(key, snapshot);
       }
       return snapshot;
@@ -1606,6 +1609,8 @@ export class RotationRunner {
       });
     }
     if (action.source === 'pet') {
+      if (petCrit) applyTimedBuff(state, { id:`petCrit:${actor.index}`, owner:actor.index, scope:'pet',
+        name:'木印记 · 暴击伤害提高', attributes:{8:petCrit}, durationMs:16000 }, end);
       if (pet) state.pets.set(actor.index,history);
       dispatchBattleEvent(state, action.actor, { kind: 'petCast', skill: action.skillId, cast: actCast });
       runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'petCast', action: '奇波特技', skillId: action.skillId }, castTargets);
@@ -1804,7 +1809,7 @@ export class RotationRunner {
       let bloomTriggers = 0;
       for (let hitIndex = 0; hitIndex < hitCount; hitIndex++) {
         if (jointTarget && !jointTarget.alive) break;
-        const selected = item.markedOnly || ['连击爆炸','喵喵连击','继承连击'].includes(item.derived??'')
+        const selected = item.markedOnly || item.parentOnly || ['连击爆炸','喵喵连击','继承连击'].includes(item.derived??'')
           ? parentTargets.filter(e=>e.alive) : selectTargets(part);
         const targets = item.markedOnly ? selected.filter(e=>(e.fireworkUntil??0)>end) : selected;
         if (!targets.length) break;

@@ -29,6 +29,8 @@ export interface AxisEventInput {
   breakAfterHit?: number;
 }
 export interface AxisSegmentState extends AxisEventInput {
+  /** 旧轴未指定时，计分特技在库存足够时自动付款。 */
+  keepPetMarks?: boolean;
   /** 可选行前间隔（毫秒），移动、复制时跟随原行。没有间隔字段的旧轴不猜时间。 */
   delayMs?: number;
   id: string;
@@ -83,6 +85,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     if (s.delayMs !== undefined && (typeof s.delayMs !== 'number' || !Number.isSafeInteger(s.delayMs) || s.delayMs < 0 || s.delayMs > 86_400_000)) return null;
     if (s.beforeAction !== undefined && !validRowFacts(s.beforeAction)) return null;
     if (s.restoreBefore !== undefined && typeof s.restoreBefore !== 'boolean') return null;
+    if (s.keepPetMarks !== undefined && typeof s.keepPetMarks !== 'boolean') return null;
     if (s.breakAfterHit !== undefined && (typeof s.breakAfterHit !== 'number' || !Number.isSafeInteger(s.breakAfterHit) || s.breakAfterHit < 1)) return null;
     ids.add(s.id);
     const hits = typeof s.hits === 'number' && Number.isFinite(s.hits)
@@ -91,6 +94,7 @@ export function parseAxisShare(value: unknown): AxisShare | null {
     segments.push({
       id: s.id,
       componentKey: s.componentKey,
+      ...(s.keepPetMarks === true ? { keepPetMarks: true } : {}),
       ...(s.beforeAction ? { beforeAction: s.beforeAction } : {}),
       ...(s.restoreBefore === true ? { restoreBefore: true } : {}),
       ...(typeof s.breakAfterHit === 'number' ? { breakAfterHit: s.breakAfterHit } : {}),

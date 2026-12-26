@@ -876,7 +876,12 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
             setSelected(prev => { const next = new Set(prev); next.delete(segment.id); return next; });
           },
           onHits: hits => update(segment.id, { hits: Math.min(20, Math.max(1, Math.round(hits))) }),
-          onConsume: consume => update(segment.id, { consume }),
+          onConsume: consume => {
+            const cost = found.component.petSpend;
+            if (!cost || (cost.kind !== 'overload' && cost.kind !== 'critical')) return update(segment.id, { consume });
+            const pay = !!consume[cost.element];
+            update(segment.id, { consume: pay ? { [cost.element]: cost.count } : {}, keepPetMarks: !pay });
+          },
           onProduce: produce => update(segment.id, { produce }),
           onDelayMs: delayMs => update(segment.id, { delayMs }),
         }}

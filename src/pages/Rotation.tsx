@@ -210,13 +210,17 @@ function constructPetParsed(
   const program = rotationData?.petTechniques?.[petSkill.id]?.[tier];
   if (!program) return { parsed: [], meta, jointPet };
   const text = pet.skills.find(s => s.id === petSkill.id)?.descriptions[0]?.[tier] ?? petSkill.title;
-  const description = text + (program.parts.length ? '\n按全中估算，未能拆分的合计倍率按一段计。' : '\n此特技没有直接伤害。');
+  const cost = program.spend;
+  const optional = cost && (cost.kind === 'overload' || cost.kind === 'critical');
+  const description = text + (program.parts.length ? '\n按全中估算，未能拆分的合计倍率按一段计。' : '\n此特技没有直接伤害。')
+    + (optional ? `\n首段库存足够时消耗${cost.count}枚${cost.element}印记。移除消耗可保留印记，缺印时仍施放本体。` : '');
   const parts = program.parts.length ? program.parts : [{ basis: 'ATK' as const, ratio: 0, hits: 0, element: '无' }];
   const constructed: DamageComponent[] = parts.map((component, index) => ({
     ...component, petStage: component.stage, key: `pet:${actorIndex}:${petSkill.id}:${index}`, type: 'normal', category: '奇波特技',
     name: component.hits ? petSkill.title : `${petSkill.title}（仅施放）`, label: petSkill.title, sourceText: description, canCrit: component.hits > 0,
     castOnly: !component.hits, nativeSkillId: petSkill.id,
     ...(index === 0 ? { petGain: program.gain, petSpend: program.spend } : {}),
+    ...(index === 0 && optional ? { requiredMarks: { [cost.element]: cost.count } } : {}),
   }));
   const skill: ParsedSkill = {
     id: petSkill.id, kind: "特技", title: `${pet.name} · 奇波特技`, level: tier + 1,
@@ -379,14 +383,14 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 9,
+    engine: 10,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
       action.panel, action.selfMods, action.heroLevel, action.durationMs, action.chainMs, action.cooldownMs, action.hitCooldownMs,
       action.energyCost, action.energyPool,
       action.consume, action.produce,
-      action.parts?.map(part => [part.componentKey, part.component.ratio, part.component.hits, part.component.type, part.component.element, part.cooldownMs, part.hitCooldownMs, part.consume, part.produce]),
+      action.parts?.map(part => [part.componentKey, part.component.ratio, part.component.hits, part.component.type, part.component.element, part.cooldownMs, part.hitCooldownMs, part.consume, part.produce, part.keepPetMarks]),
     ]),
     waves,
     effects,
@@ -979,6 +983,7 @@ export default function Rotation() {
         id: segment.id, actor: meta.actor, componentKey: segment.componentKey, component: found.component,
         skillTitle: meta.skillTitle, kind: found.component.category, panel: meta.panel, heroLevel: meta.heroLevel,
         consume: segment.consume, produce: segment.produce, delayMs: segment.delayMs ?? 0,
+        keepPetMarks: segment.keepPetMarks,
         targets: segment.hits ?? 1, durationMs: meta.durationMs, chainMs: meta.chainMs, cooldownMs: meta.cooldownMs,
         hitCooldownMs: meta.hitCooldownMs ?? meta.cooldownMs,
         energyCost: meta.energyCost, energyPool: meta.energyPool,
@@ -1205,6 +1210,7 @@ export default function Rotation() {
         componentKey: segment.componentKey,
         hits: segment.targets ?? 1,
         consume: { ...segment.consume },
+        ...(segment.keepPetMarks ? { keepPetMarks: true } : {}),
         produce: { ...segment.produce },
         groupId: null,
         delayMs: segment.delayMs ?? 0,

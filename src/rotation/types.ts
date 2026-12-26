@@ -244,6 +244,7 @@ export interface RotationActorBuild {
 
 export interface RotationSegment {
   requirePayment?: boolean;
+  keepPetMarks?: boolean;
   id: string;
   actor: number;
   /** 用于保存与重排的原始段键 */
