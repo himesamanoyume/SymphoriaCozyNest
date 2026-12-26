@@ -786,6 +786,33 @@ describe('排轴模拟', () => {
     expect(result.solutions[0].order).toEqual(['charge', 'ult']);
   });
 
+  it('自动等待星临者或奇波逐次回能，缺口不能在上一毫秒支付',async()=>{
+    const actor={...actors[0],heroId:'199001',grade:2,petResources:{speed:0,afterCast:0,per20Seconds:4,perMark:0,cooldown:0}};
+    const waves=[{id:'w',name:'测试',gapMs:0,enemies:[enemy('e',500)]}];
+    for (const [source,ms] of [['hero',15000],['pet',40000]] as const) {
+      const action=segment('pay',{source,energyPool:source,energyCost:5});
+      const input={actors:[actor],effects:[],data,waves,strict:true};
+      const result=await solveRotation({...input,segments:[],auto:true,actions:[action]});
+      expect(result.solutions[0].segments[0].delayMs).toBe(ms);
+      expect(result.solutions[0].killTimeMs).toBe(ms+1000);
+      expect(simulateRotation({...input,segments:[{...action,delayMs:ms-1}]}).completed).toBe(false);
+    }
+  });
+
+  it('狂暴结束时首击命中优于提前消耗冷却，重复动作合并后与小规模逐毫秒穷举一致',async()=>{
+    const profile={hpBars:[1,1],rageStages:[{id:'bar',trigger:'bar' as const,barIndex:1,name:'转场',description:'',temporaryReduction:true,
+      rage:{skill:'test',durationMs:120,resistance:8000,breakFloor:50,breakRate:2000}}]};
+    const waves=[{id:'w',name:'测试',gapMs:0,enemies:[enemy('boss',1000,{maxHp:2000})]}];
+    const input={actors,data:{...data,enemyPhases:{boss:profile}},effects:[],waves,maxMs:200,strict:true};
+    const actions=[segment('a',{durationMs:30,cooldownMs:300}),segment('b',{durationMs:35,cooldownMs:300,component:component('b',75)})];
+    const brute=actions.flatMap(a=>Array.from({length:121},(_,delayMs)=>simulateRotation({...input,segments:[{...a,delayMs}]})))
+      .filter(r=>r.killed).map(r=>r.killTimeMs);
+    const result=await solveRotation({...input,segments:[],auto:true,actions:[...actions,{...actions[0],id:'same'}]});
+    expect(result.solutions[0].killTimeMs).toBe(Math.min(...brute));
+    expect(result.solutions[0].segments[0].delayMs).toBe(90);
+    expect(result.solutions.some(s=>s.order.includes('same'))).toBe(false);
+  });
+
   it('星鸣技条件冷却：命中时用覆盖的 18 秒，未命中时用基础 3 秒', () => {
     const hit = simulateRotation({
       segments: [

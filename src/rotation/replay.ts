@@ -5,6 +5,21 @@ import type { RotationCastPlan } from './casts';
 import type { ActionMeta } from './team';
 import type { RotationSegment, RotationSolution } from './types';
 
+/** 自动搜索的等待附在起手行。存档仍只需保存施放编号，旧编号直接按原动作解析。 */
+export function delayedCast(action:RotationSegment,delayMs:number):RotationSegment {
+  return {...action,id:`wait:${delayMs}:${action.id}`,delayMs,
+    parts:action.parts?.map((part,index)=>index ? part : {...part,delayMs})};
+}
+
+export function restoreCast(id:string,actions:ReadonlyMap<string,RotationSegment>) {
+  const original=actions.get(id);
+  if (original) return original;
+  const match=typeof id==='string' && /^wait:([1-9]\d{0,7}):(.+)$/.exec(id);
+  if (!match) return;
+  const base=actions.get(match[2]),delay=Number(match[1]);
+  if (base && delay>base.delayMs && delay<=86400000 && !base.component.pickup) return delayedCast(base,delay);
+}
+
 export function editableSkill(skill:ParsedSkill) {
   if (!skill.damage.some(d=>d.spiritMoves)) return skill;
   return {...skill,damage:skill.damage.filter(d=>!d.summon),legacyDamage:[...(skill.legacyDamage??[]),...skill.damage.filter(d=>d.summon)]};

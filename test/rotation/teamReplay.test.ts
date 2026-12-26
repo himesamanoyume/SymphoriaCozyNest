@@ -7,6 +7,7 @@ import type {RotationSegment} from '../../src/rotation/types';
 import {solutionToAxis} from '../../src/rotation/replay';
 import {maxChoice} from '../../src/combat/optimizer/candidates';
 import {solveRotation} from '../../src/rotation/solve';
+import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
@@ -39,6 +40,25 @@ it('等待期间的风刃可开启合击，求解与详细回放按同一时刻�
   const solved=await solveRotation({...input,auto:true,actions:input.segments});
   expect(solved.solutions[0].order).toEqual([pet.id,joint.id]);
   expect(solved.solutions[0].totalDamage).toBe(replay.totalDamage);
+});
+
+it('未手填等待时自动等到第一轮风刃，候选存档、分享回填与重新结算一致',async()=>{
+  const {actors,pet,joint,replay}=example('500001');
+  const input={actors,segments:[],waves:targetWave(),data:catalog.data,effects:[],maxMs:9000};
+  const actions=[pet,joint];
+  const {solutions}=await solveRotation({...input,auto:true,actions});
+  expect(solutions[0].segments.map(a=>a.delayMs)).toEqual([0,500]);
+  expect(joint.delayMs).toBe(0);
+  const saved={key:'probe',appliedRank:1,skillSelections:{},effects:[],waves:input.waves,solutions:solutions.map(s=>({...s,order:s.order}))};
+  const [restored]=restoreRotationSolutions(JSON.parse(JSON.stringify(saved)),actions);
+  const segments=replay(restored.segments);
+  expect(segments[1].delayMs).toBe(500);
+  const result=simulateRotation({...input,segments});
+  expect(result.rows.some(row=>row.derived==='奇波合击')).toBe(true);
+  expect(result).toMatchObject({totalDamage:solutions[0].totalDamage,killTimeMs:solutions[0].killTimeMs});
+  for (const id of [`wait:-1:${joint.id}`,`wait:99999999:${joint.id}`,'wait:500:不存在']) {
+    expect(restoreRotationSolutions({...saved,solutions:[{...solutions[0],order:[id]}]},actions)).toEqual([]);
+  }
 });
 
 it('导入行前生命、受击与闪避按本人和实际时刻触发，派生段不重复派发',()=>{

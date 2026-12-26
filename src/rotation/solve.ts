@@ -1,4 +1,6 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
+import { delayedCast, restoreCast } from './replay';
+import { contactSchedule } from './contacts';
 import type {
   RotationSegment, RotationSolution, RotationSolveInput, RotationSolveOutput, RotationSimulation,
 } from './types';
@@ -34,8 +36,9 @@ function simulateOrder(input: RotationSolveInput, pool: readonly RotationSegment
   const byId = new Map(pool.map(segment => [segment.id, segment]));
   const segments: RotationSegment[] = [];
   for (const id of order) {
-    const segment = byId.get(id);
-    if (segment) segments.push(segment);
+    const segment = restoreCast(id,byId);
+    if (!segment) throw Error(`无法恢复施放：${id}`);
+    segments.push(segment);
   }
   const maxMs = input.maxMs ?? ROTATION_TIME_LIMIT_MS;
   return simulateRotation({
@@ -56,9 +59,22 @@ function makeSolution(order: string[], segments: RotationSegment[], result: Rota
 
 /** 自动模式：从 t=0 连续生成动作段（可重复施放同一动作，受冷却/能量约束），直到击杀或达到搜索上限。 */
 async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSolveOutput> {
-  const actions = (input.actions ?? []).filter(action => action.component.pickup || (action.chainMs ?? action.durationMs) > 0 || action.delayMs > 0);
+  // 仅合并内容完全相同、只有施放编号不同的动作。资源、来源和延迟都保留在比较中。
+  const unique=new Set<string>();
+  const actions = (input.actions ?? []).filter(action => {
+    if (!action.component.pickup && (action.chainMs ?? action.durationMs)<=0 && action.delayMs<=0) return false;
+    const key=JSON.stringify({...action,id:undefined,parts:action.parts?.map(p=>({...p,id:undefined}))});
+    if (unique.has(key)) return false;
+    unique.add(key);
+    return true;
+  });
   if (!actions.length) return { solutions: [], evaluated: 0, reason: '当前队伍没有可供搜索的伤害动作。' };
   const byId = new Map(actions.map(action => [action.id, action]));
+  const impact=new Map(actions.map(a=>{
+    const duration=a.chainMs??a.durationMs;
+    const schedule=contactSchedule((a.parts??[a]).map(part=>({part})),input.data.skills,duration);
+    return [a.id,schedule?.events[0].at??duration];
+  }));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));
   const maxResults = Math.max(1, input.maxResults ?? 50);
   let evaluated = 0;
@@ -90,13 +106,35 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         bestKill = Math.min(bestKill,tail.killTimeMs);
       }
       let extended = false;
+      const limit=Math.min(bestKill,item.runner.maxMs), rageEnd=item.runner.rageEnd();
+      const candidates:RotationSegment[]=[];
+      const waits=new Map<string,number|undefined>();
       for (const action of actions) {
-        input.signal?.throwIfAborted();
-        // 星携可能在切换期间开启合击或产印，跨角色时交给完整状态机判断。
-        if (item.runner.currentActor === action.actor && action.kind === '星结合击' && !item.runner.canJointStrike(action.actor)
-          && !(action.delayMs>0 && item.runner.pendingAttacks)) continue;
-        // 只有成功取走现存物品的动作允许零耗时，不能靠反复拾取空库存无限扩展。
         if (action.component.pickup && !item.runner.canPickup(action)) continue;
+        if (item.runner.currentActor!==action.actor || action.component.pickup || action.delayMs) {
+          candidates.push(action);
+          continue;
+        }
+        if (action.kind==='星结合击' && !item.runner.canJointStrike(action.actor)) {
+          const wait=item.runner.jointWait(action.actor,limit);
+          if (wait) candidates.push(delayedCast(action,wait));
+          continue;
+        }
+        candidates.push(action);
+        let wait:number|undefined;
+        if (action.energyCost) {
+          const key=`${action.energyPool??action.source}:${action.energyCost}`;
+          if (!waits.has(key)) waits.set(key,item.runner.energyWait(action,limit));
+          wait=waits.get(key);
+          if (wait && item.runner.timeMs+wait>item.runner.nextStart(action)) candidates.push(delayedCast(action,wait));
+        }
+        if (rageEnd && rageEnd<limit && action.component.type!=='true') {
+          const delay=Math.ceil(rageEnd-item.runner.timeMs-impact.get(action.id)!);
+          if (delay>(wait??0) && item.runner.timeMs+delay>item.runner.nextStart(action)) candidates.push(delayedCast(action,delay));
+        }
+      }
+      for (const action of candidates) {
+        input.signal?.throwIfAborted();
         const beforeTime = item.runner.timeMs;
         const runner = item.runner.clone();
         const outcome = runner.step(action);
@@ -148,11 +186,38 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
 
   const picked = found.length ? found.sort((a, b) => a.killTimeMs - b.killTimeMs)
     : unfinished.sort((a, b) => b.damage - a.damage || a.timeMs - b.timeMs);
+  // 在短轴前列尝试邻位互换。只接纳完整重放成功的改进，末击之后不写入多余动作。
+  const tried=new Set(picked.map(p=>p.order.join('|')));
+  for (const seed of picked.slice(0,3)) {
+    if (seed.order.length>24 || seed.order.some(id=>!byId.has(id))) continue;
+    for (let i=1;i<seed.order.length;i++) {
+      input.signal?.throwIfAborted();
+      const order=seed.order.slice();
+      [order[i-1],order[i]]=[order[i],order[i-1]];
+      const key=order.join('|');
+      if (tried.has(key)) continue;
+      tried.add(key);
+      const runner=createRotationRunner(runnerInput);
+      for (const [j,id] of order.entries()) {
+        const outcome=runner.step(byId.get(id)!);
+        evaluated++;
+        if (!outcome.ok) break;
+        if (runner.killed) {order.length=j+1;break;}
+      }
+      const result=runner.finish();
+      if (result.completed && result.killed && result.killTimeMs<bestKill) {
+        bestKill=result.killTimeMs;
+        found.push({order,killTimeMs:bestKill});
+      }
+      if (performance.now()-lastYield>=16) {await yieldTick();lastYield=performance.now();}
+    }
+  }
+  if (found.length) found.sort((a,b)=>a.killTimeMs-b.killTimeMs);
   const solutions: RotationSolution[] = [];
   const seenSolutions = new Set<string>();
-  for (const item of picked) {
+  for (const item of found.length?found:picked) {
     input.signal?.throwIfAborted();
-    const ordered = item.order.map(id => byId.get(id)).filter((segment): segment is RotationSegment => !!segment);
+    const ordered = item.order.map(id => restoreCast(id,byId)).filter((segment): segment is RotationSegment => !!segment);
     if (ordered.length !== item.order.length) continue;
     const result = simulateOrder(input, actions, item.order);
     evaluated++;

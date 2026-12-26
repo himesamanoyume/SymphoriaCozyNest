@@ -1329,6 +1329,68 @@ export class RotationRunner {
     return !!pet && !!this.jointTarget() && (this.state.readyAt.get(`${actor}:${pet.part.skillId}`) ?? 0) <= this.state.time;
   }
 
+  /** 预测同一角色的最早起手，避免显式等待与自动等冷却产生完全相同的分支。 */
+  nextStart(action:RotationSegment) {
+    const actor=this.actorMap.get(action.actor);
+    if (!actor || action.source!=='hero' || isCounter(actionKindOf(action)) || separateFollow(action.component)) return this.timeMs;
+    const due=action.skillId===actor.skills?.starSkillId || actionKindOf(action)==='星鸣技'
+      ? echoStatus(this.state,actor,action.skillId,this.timeMs).readyAt
+      : this.state.readyAt.get(`${action.actor}:${action.skillId}`)??0;
+    return Math.max(this.timeMs,due);
+  }
+
+  /** 只预览确定性周期收入。施放时仍逐事件检查资源、换波和前置。 */
+  energyWait(action:RotationSegment,limit:number) {
+    const cost=action.energyCost??0;
+    if (!cost || action.actor!==this.currentActor) return;
+    const actor=this.actorMap.get(action.actor)!,pools=this.state.energy,energy=pools.get(action.actor);
+    const pet=(action.energyPool??action.source)==='pet';
+    if (!energy || cost>(pet?energy.petMax:energy.heroMax)) return;
+    const missing=cost-(pet?energy.pet:energy.hero);
+    if (missing<=1e-9) return;
+    const now=this.timeMs;
+    if (pet) {
+      const amount=actor.petResources?.per20Seconds;
+      if (!amount) return;
+      const delay=(Math.floor(now/20000)+Math.ceil((missing-1e-9)/amount))*20000-now;
+      return delay>action.delayMs && now+delay<limit ? Math.ceil(delay) : undefined;
+    }
+    const enough=(delay:number)=>(pulseGains(this.input.actors,pools,action.actor,now,now+delay)?.[action.actor]??0)+1e-9>=missing;
+    let low=action.delayMs,high=Math.floor(limit-now);
+    if (high<=low || !enough(high) || enough(low)) return;
+    while (high-low>1) {
+      const mid=Math.floor((low+high)/2);
+      if (enough(mid)) high=mid;
+      else low=mid;
+    }
+    return high;
+  }
+
+  /** 后台攻击可能在下一次主动施放前打开合击。克隆推进，直到开放、击杀或时限。 */
+  jointWait(actor:number,limit:number) {
+    const pet=this.actorMap.get(actor)?.jointPet;
+    if (!pet || actor!==this.currentActor || this.canJointStrike(actor)) return;
+    if (!this.state.waves[this.state.waveIndex]?.some(e=>e.alive && e.joint)) return;
+    const ready=this.state.readyAt.get(`${actor}:${pet.part.skillId}`)??0;
+    if (ready>=limit || (!this.state.cycles.size && !this.jointTarget(Math.max(ready,this.timeMs)))) return;
+    const probe=this.clone();
+    let at=Math.max(ready,this.timeMs);
+    while (at<limit) {
+      probe.flushAttacks(at,actor);
+      if (probe.done || probe.state.waveIndex!==this.state.waveIndex) return;
+      if (probe.jointTarget(at)) return Math.ceil(at-this.timeMs);
+      const next=Math.min(...[...probe.state.cycles.values()].map(c=>c.next));
+      if (!(next>at)) return;
+      at=next;
+    }
+  }
+
+  rageEnd() {
+    this.ensureStarted();
+    const enemy=this.state.waves[this.state.waveIndex]?.find(e=>e.alive);
+    return enemy?.rageReduction && enemy.rageUntil && enemy.rageUntil>this.timeMs ? enemy.rageUntil : undefined;
+  }
+
   private recordSkipped(
     segment: RotationSegment,
     actor: RotationActorBuild | undefined,

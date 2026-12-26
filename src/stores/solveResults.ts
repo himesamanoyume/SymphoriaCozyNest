@@ -5,6 +5,7 @@ import type { TargetProfile } from "../logic/damage";
 import type { BattleState } from "../logic/conditions";
 import type { ComputeBackend } from "../logic/computeBackend";
 import type { RotationCustomEffect, RotationSegment, RotationSolution, RotationWave } from "../rotation/types";
+import { restoreCast } from '../rotation/replay';
 
 export interface BuildSolveSummary {
   score: number;
@@ -54,9 +55,11 @@ export function restoreRotationSolutions(saved: SavedRotationSolve, actions: Rot
   const byId = new Map(actions.map(action => [action.id, action]));
   const solutions: RotationSolution[] = [];
   for (const solution of saved.solutions) {
-    if (!solution || !Array.isArray(solution.order) || !solution.order.length || !solution.order.every(id => byId.has(id)) ||
+    if (!solution || !Array.isArray(solution.order) || !solution.order.length ||
       ![solution.totalDamage, solution.remainingHp, solution.killTimeMs, solution.rank].every(Number.isFinite)) return [];
-    solutions.push({ ...solution, segments: solution.order.map(id => byId.get(id)!) });
+    const segments=solution.order.map(id=>restoreCast(id,byId));
+    if (!segments.every((s):s is RotationSegment=>!!s)) return [];
+    solutions.push({ ...solution, segments });
   }
   return solutions;
 }
