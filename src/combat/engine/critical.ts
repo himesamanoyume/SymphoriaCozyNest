@@ -9,13 +9,14 @@ import { criticalRules } from '../rules/gear';
 export interface HitGroup { component: DamageComponent; snapshot: Snapshot; probability: number }
 
 interface Branch { counts: number[]; probability: number; ends?: number[] }
+export interface CriticalState { branches:Branch[]; now?:number }
 
 /** 普通暴击触发效果：用同一个暴击事件更新所有关联状态，不将多个效果独立掷骰。
  * 无时间戳时延续未过期假设。目标数不额外产生施放或独立的暴击抽样。
  * 这三种奖励均不改变自身暴击率；装备、状态带来的基础暴击率仍取逐击快照。 */
-export function criticalBranches(stats: StatsResult, sources: AxisSource[], damageOnly = false) {
+export function criticalBranches(stats: StatsResult, sources: AxisSource[], damageOnly = false, restore?:CriticalState) {
   const rules = sources.map(source => ({ ...criticalRules[source.id], source, values: valuesFor(source.id, source.level) }));
-  let branches: Branch[] = [{ counts: rules.map(() => 0), probability: 1 }];
+  let branches: Branch[] = restore?.branches ?? [{ counts: rules.map(() => 0), probability: 1 }];
   const panels = new WeakMap<Snapshot, Map<string, Snapshot>>();
   function snapshotFor(base: Snapshot, counts: number[]) {
     if (!counts.some(Boolean)) return base;
@@ -35,7 +36,7 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[], dama
     return result;
   }
   // 同组叠层暴击共享刷新，满层再次暴击也需要延长该分支的期限。
-  let now: number | undefined;
+  let now: number | undefined=restore?.now;
   function accumulate(next: Map<string, Branch>, counts: number[], probability: number, ends?: number[]) {
     if (!probability) return;
     const key = ends ? `${counts.join(':')}@${ends.join(':')}` : counts.join(':');
@@ -81,5 +82,6 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[], dama
     }
     return result;
   }
-  return { split, advanceTime, final: (base: Snapshot) => branches.length === 1 ? snapshotFor(base, branches[0].counts) : base };
+  // advance 和 advanceTime 总是新建下一份分布，搜索分支可以共享上一击的不可变结果。
+  return { split, advanceTime, save:():CriticalState=>({branches,now}), final: (base: Snapshot) => branches.length === 1 ? snapshotFor(base, branches[0].counts) : base };
 }

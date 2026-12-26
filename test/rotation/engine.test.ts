@@ -63,6 +63,20 @@ const buffSetup = (panel: Record<string, number>, overrides: Partial<RotationBuf
 });
 
 describe('排轴模拟', () => {
+  it('暴击后装备共用一次抽样：多目标不重复叠层，跨动作和分支独立续期',()=>{
+    const panel={1:1000,7:5000,8:20000};
+    const stats={...statsOf(panel),axisSources:[{id:'1901050',level:5,label:'暴击增伤',text:''}]};
+    const hit=segment('crit',{panel,targets:2,component:component('crit',100,1,{canCrit:true})});
+    const runner=createRotationRunner({actors:[{...actors[0],panel,buffs:{stats}}],data,effects:[],segments:[],
+      waves:[{id:'w',name:'同波',gapMs:0,enemies:[enemy('a',1e7),enemy('b',1e7)]}]});
+    runner.step(hit);
+    const fork=runner.clone();
+    runner.step(hit);
+    fork.step({...hit,delayMs:14000});
+    expect(runner.finish().rows.map(r=>r.damage)).toEqual([3000,3150]);
+    expect(fork.finish().rows.map(r=>r.damage)).toEqual([3000,3000]);
+    expect(runner.finish().rows[1].calculations?.map(c=>c.outcomes?.map(o=>o.probability))).toEqual([[0.5,0.5],[0.5,0.5]]);
+  });
   it('趁胜追击按实付枚数叠加，破架势前保留，恢复时清零，其他目标不继承',()=>{
     const target=enemy('e',1e7,{toughness:100,toughnessMax:100,breakDurationMs:3000});
     const breaker=segment('break',{component:component('break',100,1,{nativeElementId:99})});

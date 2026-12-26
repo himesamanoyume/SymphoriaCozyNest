@@ -9,6 +9,8 @@ import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { opensDerivedPayment } from './casts';
 import { heavyChain } from '../combat/rules/derivedHeavy';
+import { criticalBranches, type CriticalState } from '../combat/engine/critical';
+import { criticalRules } from '../combat/rules/gear';
 import { markExtras } from '../combat/rules/markExtras';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { transact } from '../combat/engine/resources';
@@ -76,6 +78,7 @@ interface ActiveTimedBuff {
 }
 
 interface ActorSnapshot {
+  bonuses:StatBundle[];
   stagger: Record<string,number>;
   panel: Record<string, number>;
   mods: TeamMods;
@@ -110,6 +113,7 @@ interface SimState {
   coffins: Map<number, { action: RotationSegment; next: number; round: number; stage: number; shocks: number; groups: DamageComponent[][] }>;
   energy: Map<number, ActorEnergy>;
   pets: Map<number,PetHistory>;
+  critical: Map<number,CriticalState>;
   symphoria: Map<number, SymphoriaState>;
   battles: Map<number, BattleHandle>;
   buffs: Map<string, ActiveTimedBuff>;
@@ -271,6 +275,7 @@ function cloneState(state: SimState): SimState {
     coffins: new Map([...state.coffins].map(([index, value]) => [index,{ ...value }])),
     energy: new Map([...state.energy].map(([index, value]) => [index, { ...value }])),
     pets: new Map([...state.pets].map(([index,value])=>[index,{...value}])),
+    critical:new Map(state.critical),
     symphoria: new Map([...state.symphoria].map(([index, value]) => [index, { ...value }])),
     battles: new Map([...state.battles].map(([index, battle]) => [index, battle.clone()])),
     buffs: new Map([...state.buffs].map(([id, value]) => [id, { def: value.def, stacks: value.stacks, expiresAt: value.expiresAt }])),
@@ -634,7 +639,7 @@ function evaluateActorSnapshot(
       }
     }
   }
-  return { panel, mods, stagger, buffs: snapshots, ...(explanation ? { explanation } : {}) };
+  return { panel, mods, stagger, bonuses:bundles, buffs: snapshots, ...(explanation ? { explanation } : {}) };
 }
 
 function energySnapshot(state: SimState): Record<number, RotationEnergySnapshot> {
@@ -883,7 +888,7 @@ export class RotationRunner {
         time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: input.actors.find(a => a.index === 0)?.index,
         readyAt: new Map(), echoDue: new Map(), triggerDue: new Map(), follows: new Map(), coffins: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
         battles: initialBattles(input.actors), buffs: initialBuffs(input.actors), buffRevision: 0,
-        marks: {}, totalDamage: 0, pets:new Map(),
+        marks: {}, totalDamage: 0, pets:new Map(), critical:new Map(),
         rows: [], actions: 0, valid: true, killed: false, killTimeMs: 0,
       };
       for (const { statics } of abyss.values()) for (const def of statics) applyTimedBuff(this.state, def, 0);
@@ -1702,6 +1707,8 @@ export class RotationRunner {
     const contact = action.source === 'hero' && actor.heroId && energy ? contactRecovery(actor.heroId, energy) : undefined;
     const uncertain = contact ? new Set<string>() : undefined;
     const petEffects = this.input.effects.filter(effect => effect.scope !== 'actor');
+    const stats=actor.buffs?.stats;
+    const criticalSources=action.source==='hero' && stats?.axisSources?.filter(s=>criticalRules[s.id]);
     const lastDirect = [...planned].reverse().find(p=>!p.skipped && !p.part.component.secondary && !p.part.component.castOnly);
     const ailments = (enemy:EnemyState)=>[...enemy.ailments].filter(([,until])=>until>end).map(([id])=>id);
     let petContacts=0;
@@ -1804,6 +1811,15 @@ export class RotationRunner {
         if (!part.component.secondary) parentTargets=targets;
         const source = petStrike ? part : action;
         const snapshot = snapshotFor(partKind, targets[0], source);
+        // 一个命中事件只抽一次暴击触发，所有受击目标共享结果。每击结束后保存，允许木棺插入和搜索分叉。
+        let branches:ReturnType<ReturnType<typeof criticalBranches>['split']>|undefined;
+        if (stats && criticalSources && criticalSources.length && part.source==='hero' && !single.castOnly) {
+          const distribution=criticalBranches(stats,criticalSources,false,state.critical.get(actor.index));
+          distribution.advanceTime(end/1000);
+          branches=distribution.split({component:single,probability:1,snapshot:{panel:snapshot.panel,mods:snapshot.mods,
+            bonuses:snapshot.bonuses,modifiers:[],allElement:0,overloadDamage:0}});
+          state.critical.set(actor.index,distribution.save());
+        }
         const custom = activeTeamMods(undefined, effects, action.actor, end);
         const extraEfficiency = effects.filter(effect => (effect.scope === 'team' || (effect.scope === 'actor' && effect.actor === part.actor))
             && effect.kind === 'efficiency' && activeAt(effect.durationMs, end))
@@ -1824,9 +1840,12 @@ export class RotationRunner {
           const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source);
           const mods = mergeTeamMods(current.mods, custom);
           const strike = roll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts);
-          const panel = strike?.panel ?? current.panel;
-          const result = strike?.outcomes[0].result ?? computeDamage(single, panel, part.heroLevel, target, mods);
-          const expected = strike?.damage ?? result.expected;
+          const panel = strike?.panel ?? branches?.[0].snapshot.panel ?? current.panel;
+          const outcomes = strike?.outcomes ?? branches?.map(branch=>({probability:branch.probability,
+            labels:branch.snapshot.bonuses.slice(snapshot.bonuses.length).map(b=>b.name),
+            result:computeDamage(single,branch.snapshot.panel,part.heroLevel,target,mods)}));
+          const result = outcomes?.[0].result ?? computeDamage(single, panel, part.heroLevel, target, mods);
+          const expected = strike?.damage ?? (outcomes ? outcomes.reduce((n,o)=>n+o.probability*o.result.expected,0) : result.expected);
           const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
           const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
           if (this.collectRows) {
@@ -1846,7 +1865,7 @@ export class RotationRunner {
             calculations.push({
               wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel, result,
               ...(targets.length>1 ? {buffs:[...activeBuffs(effects,part.actor,end),...current.buffs]} : {}),
-              ...(strike && strike.outcomes.length>1 ? {outcomes:strike.outcomes} : {}),
+              ...(outcomes && (outcomes.length>1 || branches && outcomes[0].labels.length) ? {outcomes} : {}),
               rageReduction: single.type === 'true' ? undefined : enemy.rageReduction,
               ...(explanation ? { explanation } : {}),
             });
