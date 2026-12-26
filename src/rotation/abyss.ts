@@ -6,7 +6,7 @@ export function abyssLimit(id: string) {
     case '1010005': return '模拟采用暴击期望，无法判定单次暴击，未计入。';
     case '1020007': return '只减少队伍受到的伤害，当前不模拟敌方攻击。';
     case '2030003': return '印记属性伤害的适用范围待确认，未计入。';
-    case '1101001': case '1101101': return '已计入风、暗易伤；克制倍率替换暂未计入。';
+    case '1101001': case '1101101': return '双属性目标按净克制层数估算，每层正克制加成按 15% 计算。';
     default: return '';
   }
 }

@@ -41,9 +41,9 @@ it('星携按所选正文与实际本体分列，反击、追击、同招多组�
   const team = [member('112001'), member('103002'), member('107002')];
   const result = run([...body, ...counter, ...body], team);
   expect(result.echo.carries).toEqual([
-    { member: 1, skill: '10300221', phase: 'enter', level: 12, wikiSeconds: 16, rows: [0] },
-    { member: 2, skill: '10700222', phase: 'leave', level: 12, wikiSeconds: 24, rows: [0] },
-    { member: 0, skill: '11200121', phase: 'enter', level: 12, wikiSeconds: 24, rows: [1, body.length + counter.length + 1] },
+    { member: 1, skill: '10300221', phase: 'enter', level: 12, cooldownSeconds: 16, rows: [0] },
+    { member: 2, skill: '10700222', phase: 'leave', level: 12, cooldownSeconds: 24, rows: [0] },
+    { member: 0, skill: '11200121', phase: 'enter', level: 12, cooldownSeconds: 24, rows: [1, body.length + counter.length + 1] },
   ]);
   const leave = setup('107002');
   expect(leave.run(leave.group('22:cast')).echo.carries).toMatchObject([{ phase: 'leave', rows: [1] }]);

@@ -1,4 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { combatVersion, heroCosts, heroGrades, petSkills } from '../../src/data/combatRules';
+import { elementAdvantage } from '../../src/logic/damage';
+import { sharedHash } from '../../src/rotation/version';
 import { expect, it } from 'vitest';
 import { compileSkills } from '../../src/combat/axisCompiler';
 import { buildCastPlans } from '../../src/rotation/casts';
@@ -40,15 +43,27 @@ it('逐角色核对排轴技能目录：每档可编译、键不重复，合击�
   expect(errors).toEqual([]);
 }, 30000);
 
-it('按 4.1.0 校验特技、联动、时长、空节点与固定特性', () => {
-  expect(Object.keys(data.heroCosts!)).toHaveLength(144);
-  expect(data.heroCosts!['10700113']).toEqual({ cooldownMs: 0, energyCost: 100 });
-  expect(data.heroGrades!['107001'][4].description).toContain('消耗1枚木印记');
+it('按 4.1.1 校验共用技能、定弦与克制方向', () => {
+  expect(combatVersion).toBe('4.1.1');
+  expect(data.source).toMatchObject({ exportVersion: combatVersion, sharedHash });
+  expect(Object.keys(heroCosts)).toHaveLength(144);
+  expect(heroCosts['10700113']).toEqual({ cooldownMs: 0, energyCost: 100 });
+  expect(heroGrades['107001'][4].description).toContain('消耗1枚木印记');
+  expect(heroGrades['107001'][3].attributes).toEqual({ 53: 600, 229: 40 });
+  expect(elementAdvantage('风', ['冰', '地'])).toBe(2);
+  expect(elementAdvantage('风', ['木', '木'])).toBe(-1);
+  expect(elementAdvantage('光', ['暗'])).toBe(1);
+  expect(elementAdvantage('暗', ['光'])).toBe(1);
+});
+
+it('按图鉴物种读取特技与合击槽，共用技能保留各自升级表', () => {
   expect(data.petEnergy!['50000102'].cooldownMs).toBe(18000);
-  expect(Object.keys(data.joint!.pets)).toHaveLength(214);
+  expect(Object.keys(data.joint!.pets)).toHaveLength(216);
+  expect(data.joint!.pets['500297']).toMatchObject({ skillId: '50002305', techniqueId: '50002304' });
+  expect(data.joint!.pets['500298']).toMatchObject({ skillId: '50002415', techniqueId: '50002404' });
+  expect(data.joint!.pets['500544'].levels).toEqual([1]);
   for (const [id, pet] of Object.entries(data.joint!.pets)) {
-    expect(pet.skillId.slice(0, 6)).toBe(id);
-    expect(pet.techniqueId.slice(0, 6)).toBe(id);
+    expect(petSkills[id]).toMatchObject({ technique: pet.techniqueId, joint: pet.skillId });
     expect(data.petTechniques![pet.techniqueId]).toHaveLength(5);
     expect(data.petEnergy![pet.techniqueId].max).toBeGreaterThan(0);
   }
@@ -64,7 +79,7 @@ it('按 4.1.0 校验特技、联动、时长、空节点与固定特性', () => 
   expect(data.petTechniques!['50000702'][4].parts[0]).toMatchObject({ hits: 3, ratio: 618.5 });
   expect(data.petTechniques!['50003801'][4].parts.map(p => [p.hits, p.ratio])).toEqual([[2, 324.2], [1, 972.5]]);
   expect(data.petTechniques!['50000202'][4]).toEqual({ parts: [] });
-  expect(data.carryCooldownMs!['10400121']).toBe(24000);
+  expect(heroCosts['10400121'].cooldownMs).toBe(24000);
   expect(data.enemyPhases!['400121']).toMatchObject({ breakDurationMs: 11000, joint: { points: [7000], toughnessRate: 8000 } });
   expect(data.enemyPhases!['400084'].breakDurationMs).toBe(19000);
   expect(data.enemyPhases!['400093'].joint?.points).toEqual([6000]);

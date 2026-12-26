@@ -12,7 +12,7 @@ const component = (key: string, ratio = 100, hits = 1, extra: Partial<DamageComp
 });
 
 const data: RotationData = {
-  schema: 1, source: { exportVersion: '4.1.0', sha256: 'test', timingRows: 1 },
+  schema: 1, source: { exportVersion: '4.1.1', sha256: 'test', timingRows: 1 },
   skills: {}, weakBreak: { 99: 5000 }, abyssBuffs: [], buffGroups: [],
   recovery: { 99: [1000000, 100000, 9999] },
   petEnergy: { petSkill: { max: 10, initial: 0, cost: 5 } },
@@ -190,6 +190,19 @@ describe('排轴模拟', () => {
       expect(rows.at(-1)).toMatchObject({ derived: '光隙透影', marks: { 木: 4, 风: 0 } });
     }
     expect(simulateRotation({ ...input, segments: [linked] }).rows[0].skipped).toContain('需先命中');
+  });
+
+  it('晦风只替换正克制，风暗易伤独立生效，双属性按净层数计算', () => {
+    for (const id of ['1101001', '1101101']) {
+      const calc = (elements: string[]) => simulateRotation({ actors, data, segments: [segment('wind')],
+        effects: [{ id, kind: 'abyss', presetId: id, scope: 'team', name: '晦风', value: 0, stacks: 1, durationMs: 0 }],
+        waves: [{ id: 'w', name: '测试', gapMs: 0, enemies: [enemy('e', 100000, { elements })] }],
+      });
+      expect(calc(['冰']).totalDamage).toBe(1380);
+      expect(calc(['冰', '地']).totalDamage).toBe(1560);
+      expect(calc(['木']).totalDamage).toBe(900);
+      expect(calc(['木', '冰']).totalDamage).toBe(1200);
+    }
   });
 
   it('深渊增益按元素、暴击、破架势、实际得印和施放事件分别生效', () => {

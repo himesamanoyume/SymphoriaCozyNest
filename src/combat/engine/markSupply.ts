@@ -28,14 +28,14 @@ export function markSupply(input: Pick<TeamSolveInput, 'petMap' | 'heroSkills'>,
     const actor = team[member];
     if (row.phase === 'pet') {
       const cast = petTechniques(input.petMap[actor.pet!]).find(s => s.id === skill);
-      return { seconds: cast?.cooldown, condition: '特技按 Wiki 间隔和命中估算，另需奇波蓄能' };
+      return { seconds: cast?.cooldown, condition: '特技按基础冷却和命中估算，另需奇波蓄能' };
     }
     if (row.phase === 'derived') return { condition: '须先支付本体费用' };
     const step = plan.steps![index++];
     if (step.copy) return { condition: '依赖上次到账属性及空位' };
     if (step.extension || step.chase) return { condition: '需满足前置动作' };
     const kind = input.heroSkills[actor.heroId]?.skills.find(s => s.id === skill)?.kind;
-    if (kind === '星携技') return { condition: '需实际切换，参考间隔不作冷却' };
+    if (kind === '星携技') return { condition: '需实际切换，不按基础冷却外推次数' };
     if (kind === '星决技') return { condition: step.ultimateMarks !== undefined ? '需蓄能，按所选命中数估算' : '需星决蓄能' };
     const timing = echo.skills.find(s => s.member === member && s.skill === skill);
     return { seconds: timing?.seconds, condition: timing ? `星鸣按本次动作全中${timing.charges > 1 ? '，按单次充能比较，不累加' : ''}` : '缺少本次冷却依据' };

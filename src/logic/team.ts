@@ -12,7 +12,8 @@ import { computePetPanel, defaultPetBuild, petSkillText, selectedFactors, type P
 import { CATEGORY_ATTR, type TeamMods } from './damage';
 import { selectedSkillLevel } from './loadout';
 import { conditionMet, detectCondition, namedLayerCounts, scanKit } from './conditions';
-import { dataUrl, fetchJSON } from '../data/client';
+import { dataUrl, DataVersionError, fetchJSON } from '../data/client';
+import { petSkills } from '../data/combatRules';
 
 export interface PetFactor {
   id: string;
@@ -44,7 +45,16 @@ export type PetSkillsMap = Record<string, PetSkillData>;
 
 let promise: Promise<PetSkillsMap> | null = null;
 export function loadPetSkills(): Promise<PetSkillsMap> {
-  if (!promise) promise = fetchJSON<PetSkillsMap>(dataUrl("pet-skills"));
+  if (!promise) promise = fetchJSON<PetSkillsMap>(dataUrl("pet-skills")).then(map => {
+    for (const [id, pet] of Object.entries(map)) {
+      const binding = petSkills[id];
+      const technique = pet.skills.find(s => s.category === '特技');
+      const joint = pet.skills.find(s => s.category === '合击');
+      if (!binding || !technique || technique.id !== binding.technique || joint?.id !== binding.joint) throw new DataVersionError('pet-skills');
+      technique.cooldown = binding.cooldown;
+    }
+    return map;
+  });
   return promise;
 }
 

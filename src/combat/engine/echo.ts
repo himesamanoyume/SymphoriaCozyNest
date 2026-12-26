@@ -41,8 +41,8 @@ interface CarryTiming {
   skill: string;
   phase: CarryPhase;
   level: number;
-  /** Wiki 切换间隔，非已证实的技能冷却。0 行为准备期，重复施放不能由时间轴证明。 */
-  wikiSeconds: number | null;
+  /** 技能逻辑表的基础冷却。0 行为准备期，重复施放仍需切换。 */
+  cooldownSeconds: number | null;
   rows: number[];
 }
 export interface EchoReport { skills: EchoTiming[]; changes: EchoChange[]; carries: CarryTiming[] }
@@ -60,7 +60,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
     const skill = input.heroSkills[heroId]?.skills.find(s => s.id === id && s.kind === '星携技');
     const source = skill && selectedSkillLevel(skill, input.skillSelections?.[heroId]);
     const phase = source && carryPhase(source.description);
-    if (source && phase) carries.push({ member, skill: id, phase, level: source.level, wikiSeconds: source.cooldownSeconds || null, rows: [row] });
+    if (source && phase) carries.push({ member, skill: id, phase, level: source.level, cooldownSeconds: source.cooldownSeconds ?? null, rows: [row] });
   }
   const pending = new Set<number>(), triggered = new Map<number, number>();
   const charges = new Map<number, number[]>();

@@ -1,4 +1,4 @@
-// 从数据导出模组 4.1.0 的 state 目录生成排轴模拟使用的紧凑静态数据。
+// 从同一批只读导出生成两页共用的战斗参数与排轴模拟数据。
 // 用法：node scripts/client/build-rotation-data.mjs <导出目录> [输出文件]
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -6,11 +6,21 @@ import { join } from 'node:path';
 import { pagesFor } from './pick-version.mjs';
 
 const dir = process.argv[2];
-if (!dir) throw Error('缺少 4.1.0 导出目录');
+if (!dir) throw Error('缺少 4.1.1 导出目录');
 const outFile = process.argv[3] ?? 'public/data/rotation.json';
-const version = '4.1.0';
+const version = '4.1.1';
 const files = readdirSync(dir);
-const rows = stem => pagesFor(files, version, stem).flatMap(file =>
+const report = readFileSync(join(dir, `export-${version}.txt`), 'utf8').replace(/\r/g, '');
+if (!report.startsWith(`SYM DATA EXPORT ${version}\nSCOPE all\nSTATUS COMPLETE\n`)) throw Error('需要完整的全量导出');
+function pages(stem) {
+  const pages = pagesFor(files, version, stem);
+  const summary = report.split('\n').find(line => line.startsWith(`TABLE ${stem} `));
+  if (!summary?.startsWith(`TABLE ${stem} ${stem === 'game' ? 'FILTERED' : 'COMPLETE'} `) || !summary.endsWith(`pages=${pages.length} errors=0`)) {
+    throw Error(`${stem} 分片与完整导出清单不一致`);
+  }
+  return pages;
+}
+const rows = stem => pages(stem).flatMap(file =>
   readFileSync(join(dir, file), 'utf8').replace(/\r/g, '').trimEnd().split('\n').slice(1).map(line => line.split('\t')));
 const hash = value => createHash('sha256').update(value).digest('hex');
 
@@ -18,6 +28,22 @@ const hash = value => createHash('sha256').update(value).digest('hex');
 const fields = row => Object.fromEntries(row.slice(1).filter(cell => cell.includes('=')).map(cell => {
   const at = cell.indexOf('=');
   return [cell.slice(0, at), cell.slice(at + 1)];
+}));
+
+function pairs(text) {
+  if (text === '[]') return {};
+  if (!/^\[\[\d+\|-?\d+\](?:\|\[\d+\|-?\d+\])*\]$/.test(text)) throw Error(`无效属性配置 ${text}`);
+  const entries = [...text.matchAll(/\[(\d+)\|(-?\d+)\]/g)].map(([, id, n]) => [id, Number(n)]);
+  const result = Object.fromEntries(entries);
+  if (Object.keys(result).length !== entries.length) throw Error(`重复属性 ${text}`);
+  return result;
+}
+const elements = rows('elementType').map(fields);
+const names = new Map(elements.map(r => [r.get_id, r.get_abbrName]));
+const restraint = Object.fromEntries(elements.map(row => {
+  const values = Object.entries(pairs(row.get_restraint));
+  if (values.length !== 10 || values.some(([id, n]) => !names.has(id) || ![-2500, 0, 2500].includes(n))) throw Error('克制表变化');
+  return [row.get_abbrName, Object.fromEntries(values.map(([id, n]) => [names.get(id), n]))];
 }));
 
 const timings = {};
@@ -54,21 +80,29 @@ const jointIds = new Set();
 const jointCooldown = new Map();
 const logic = new Map();
 const elementRows = rows('skill-element-values');
-const withElements = new Set(elementRows.map(row => row[1]));
 const petSpecialIds = new Set();
+const pets = rows('pet').map(fields).filter(pet => pet.get_iconographyshow === '1' && pet.get_isBattle === 'true');
+for (const pet of pets) {
+  const technique = /^\[\[1\|(\d+)\|1\]\]$/.exec(pet.get_signatureSkillList)?.[1];
+  const joint = new RegExp(`^\\{${globals.PET_BREAKSKILLLIST}=(\\d+)\\}$`).exec(pet.get_breakSkillList)?.[1];
+  if (!technique || !joint) throw Error(`缺少奇波技能 ${pet.get_id}`);
+  pet.technique = technique;
+  pet.joint = joint;
+  petSpecialIds.add(technique);
+  jointIds.add(joint);
+}
 for (const row of rows('skillsubLogic')) {
   const f = fields(row), id = f.get_skillId;
   logic.set(id, f);
-  if (id.startsWith('5') && f.get_skillTag === '[15]' && levelIndex.has(`${id}_5`)) {
-    jointIds.add(id);
+  if (jointIds.has(id)) {
+    if (f.get_skillTag !== '[15]') throw Error(`合击槽位与技能标签不一致 ${id}`);
     jointCooldown.set(id, Number(f.get_coolDown));
   }
-  if (!id.startsWith('5') || f.get_skillTag !== '[14]' || !levelIndex.has(`${id}_5`) || !withElements.has(id) || !(Number(f.get_spCost) > 0)) continue;
-  petSpecialIds.add(id);
+  if (!petSpecialIds.has(id)) continue;
+  if (f.get_skillTag !== '[14]') throw Error(`特技槽位与技能标签不一致 ${id}`);
   const max = Number(f.get_kiBoSpMax) || 0;
   const initial = Number(f.get_kiBoInitialSp) || 0;
   const rawCost = Number(f.get_spCost) || 0;
-  if (!max && !rawCost) continue;
   const cost = max > 0 && rawCost > 0 ? Math.min(max, Math.round(max * rawCost) / 100) : rawCost;
   const cooldownMs = Number(f.get_coolDown);
   if (![cooldownMs, max, initial, cost].every(n => Number.isFinite(n) && n >= 0) || !max) throw Error(`特技逻辑变化 ${id}`);
@@ -80,33 +114,37 @@ const levelRatios = new Map(levelRows.filter(row => jointIds.has(row[1]) && row[
   .map(row => [row[0], Math.round(parseFloat(row[7]) * 100)]));
 const heroIds = new Set();
 const heroCosts = {};
-const carryCooldownMs = {};
-for (const row of rows('heroBattleInfo')) {
-  const { get_skillList: slots, get_skillSystem: system } = fields(row);
-  if (!slots?.includes('208=')) continue;
+const carryIds = new Set();
+const heroes = rows('hero').map(fields).filter(h => h.get_isUsable === '1');
+for (const {get_skillList: slots, get_skillSystem: system} of heroes) {
   const carry = /(?:201|203)=(\d+)/.exec(slots)?.[1];
   for (const id of system.slice(1, -1).split('|')) {
     const source = logic.get(id);
     const cooldownMs = Number(source?.get_coolDown), energyCost = Number(source?.get_spCost);
     if (![cooldownMs, energyCost].every(n => Number.isFinite(n) && n >= 0)) throw Error(`技能逻辑缺失 ${id}`);
     heroIds.add(id);
-    if (id === carry) carryCooldownMs[id] = cooldownMs;
-    heroCosts[id] = { cooldownMs, energyCost };
+    if (id === carry) carryIds.add(id);
+    const charges = Number(source.get_coolDownCount);
+    if (![0, 1, 2].includes(charges)) throw Error(`技能充能格数变化 ${id}`);
+    heroCosts[id] = { cooldownMs, energyCost, ...(charges > 1 && { charges }) };
   }
 }
 let checkedLevels = 0;
 for (const [, id, , lv, cd, cost] of levelRows) if (heroIds.has(id)) {
   const { cooldownMs, energyCost } = heroCosts[id];
-  if ((carryCooldownMs[id] === undefined && cooldownMs !== Number(cd)) || energyCost !== Number(cost)) throw Error(`技能冷却或耗能变化 ${id}/${lv}`);
+  if ((!carryIds.has(id) && cooldownMs !== Number(cd)) || energyCost !== Number(cost)) throw Error(`技能冷却或耗能变化 ${id}/${lv}`);
   checkedLevels++;
 }
 const heroGrades = {};
 for (const row of rows('hero-grade')) {
   const f = fields(row);
   if (!Number(f.get_grade)) continue;
-  (heroGrades[f.get_heroId] ??= {})[f.get_grade] = { name: f.get_title, description: f.get_text.replace(/\\n/g, '\n') };
+  (heroGrades[f.get_heroId] ??= {})[f.get_grade] = { grade: Number(f.get_grade), name: f.get_title,
+    description: f.get_text.replace(/\\n/g, '\n'), attributes: pairs(f.get_mainAttr) };
 }
-if (heroIds.size !== 144 || checkedLevels !== 1200 || Object.keys(heroGrades).length !== 24 || jointIds.size !== 214 || petSpecialIds.size !== 214) throw Error('4.1.0 技能或定弦目录不完整');
+if (heroIds.size !== 144 || checkedLevels !== 1200 || carryIds.size !== 24 || heroes.length !== 24 ||
+    heroes.some(h => Object.keys(heroGrades[h.get_id] ?? {}).length !== 6) || pets.length !== 216 ||
+    jointIds.size !== 214 || petSpecialIds.size !== 214 || Object.keys(petEnergy).length !== 214) throw Error(`${version} 技能或定弦目录不完整`);
 const specialElements = new Map();
 const jointSkills = {};
 const jointElements = new Map();
@@ -130,7 +168,7 @@ for (const [, id, el, lv, , status, params] of elementRows) {
 }
 const petRows = new Map();
 const seenElements = new Set();
-for (const file of pagesFor(files, version, 'element-config')) {
+for (const file of pages('element-config')) {
   for (const line of readFileSync(join(dir, file), 'utf8').split(/\r?\n/).slice(1)) {
     const [, el] = line.split('\t', 2);
     const joint = jointElements.get(el);
@@ -244,10 +282,8 @@ const templates = new Map(rows('template-value').map(row => [row[0], Object.from
   (fields(row).get_baseAttribute ?? '').split('|').map(pair => pair.split('#')),
 )]));
 const jointPets = {};
-const techniqueByPet = new Map([...petSpecialIds].map(id => [id.slice(0, 6), id]));
-for (const skillId of jointIds) {
-  const id = skillId.slice(0, 6), techniqueId = techniqueByPet.get(id);
-  const percent = Number(templates.get(id)?.[223]);
+for (const {get_id: id, get_propertyId: property, technique: techniqueId, joint: skillId} of pets) {
+  const percent = Number(templates.get(property)?.[223]);
   if (jointPets[id] || !techniqueId || !Number.isFinite(percent)) throw Error(`特技或合击归属不完整 ${id}`);
   jointPets[id] = { skillId, techniqueId, title: skillNames.get(skillId), techniqueTitle: skillNames.get(techniqueId), percent, levels: [1] };
 }
@@ -270,7 +306,7 @@ for (const row of rows('enemy')) {
     for (let barIndex = 1; barIndex < hpBars.length; barIndex += 1) {
       const remaining = hpBars.slice(barIndex).reduce((sum, value) => sum + value, 0);
       // 402 是独立的开场特性。两管血的森彩灵蝶换阶段减伤由玩家观察确认，
-      // 4.1.0 没有给出减伤的事件参数，不能把技能动画长度当作状态持续时间。
+      // 导出没有给出减伤的事件参数，不能把技能动画长度当作状态持续时间。
       const butterfly = f.get_name === '森彩灵蝶' && hpBars.length === 2 && barIndex === 1;
       rageStages.push({
         id: `bar-${barIndex}`, name: `狂暴 · 第 ${barIndex + 1} 阶段`,
@@ -288,10 +324,15 @@ for (const row of rows('enemy')) {
     ...(points.length && Number.isFinite(toughnessRate) ? { joint: { points, toughnessRate } } : {}) };
 }
 
+const shared = { version, restraint, heroGrades, heroCosts, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
+  technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
+}])) };
+const sharedHash = hash(JSON.stringify(shared));
 const data = {
   schema: 1,
   source: {
     exportVersion: version,
+    sharedHash,
     sha256: hash(readFileSync(join(dir, `export-${version}.txt`))),
     timingRows: timingOk,
   },
@@ -299,18 +340,18 @@ const data = {
   weakBreak,
   recovery,
   petEnergy,
-  heroCosts,
-  heroGrades,
   petTechniques,
-  carryCooldownMs,
   joint: { timerMs: globals.PET_BREAKSKILL_TIMER, skills: jointSkills, pets: jointPets },
   abyssBuffs,
   buffGroups,
   enemyPhases,
 };
 writeFileSync(outFile, JSON.stringify(data) + '\n', 'utf8');
-if (outFile === 'public/data/rotation.json') writeFileSync('src/rotation/version.ts',
-  `// 由 build-rotation-data.mjs 与 rotation.json 同步生成。\nexport const rotationHash = '${hash(JSON.stringify(data))}';\n`, 'utf8');
+if (outFile === 'public/data/rotation.json') {
+  writeFileSync('src/data/combat-rules.json', JSON.stringify(shared) + '\n', 'utf8');
+  writeFileSync('src/rotation/version.ts',
+    `// 由 build-rotation-data.mjs 与 rotation.json 同步生成。\nexport const rotationHash = '${hash(JSON.stringify(data))}';\nexport const sharedHash = '${sharedHash}';\n`, 'utf8');
+}
 console.log(JSON.stringify({ outFile, timings: timingOk, weakBreak: Object.keys(weakBreak).length,
   recovery: Object.keys(recovery).length, petEnergy: Object.keys(petEnergy).length,
   petDirect: Object.values(petTechniques).filter(tiers => tiers[4].parts.length).length,

@@ -302,7 +302,7 @@ function buildSimulationActors(
       const skill = heroSkills.find(item => item.id === skillId);
       const rec = skill ? selectedSkillLevel(skill, skillSelections[actor.member.heroId]) : undefined;
       return {
-        cooldownMs: rotationData.carryCooldownMs?.[skillId] ?? Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000),
+        cooldownMs: Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000),
         energyCost: Math.max(0, rec?.energyCost ?? 0),
       };
     });
@@ -331,7 +331,7 @@ function buildActionMeta(
         const nativeTiming = component.nativeSkillId ? rotationData.skills[component.nativeSkillId] : undefined;
         const timing = nativeTiming ?? rotationData.skills[skill.id];
         const durationMs = Math.max(isPet ? 200 : 150, (timing?.seconds ?? 0.8) * 1000);
-        // 当前仅使用 4.1.0 导出：没有命中/取消帧数据，衔接时间按完整动作时长。
+        // 缺少命中与取消帧时按完整动作时长衔接。
         const chainMs = durationMs;
         const cooldownMs = isPet ? 0 : Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000);
         const hitOverride = isPet ? undefined : conditionalCooldownMs(rec?.description ?? skill.description);
@@ -789,14 +789,7 @@ export default function Rotation() {
       loadLoadout(), loadHeroSkills(), loadPetSkills(), loadEnemies(), loadPetBuildData(), loadSoulessence(),
       loadHeroSegments(), enemyData, loadRotationData(),
     ]).then(([loadout, skills, pets, enemyList, builds, souls, segments, breaks, rotation]) => {
-      // 只覆盖排轴的数据副本，避免改写毕业搭配的共用加载缓存。
-      setData({ ...loadout, heroes: loadout.heroes.map(hero => ({ ...hero, grades: hero.grades.map(grade =>
-        ({ ...grade, ...rotation.heroGrades?.[hero.id]?.[grade.grade] })) })) });
-      setSkillsMap(Object.fromEntries(Object.entries(skills).map(([id, hero]) => [id, { ...hero, skills: hero.skills.map(skill => {
-        const cost = rotation.heroCosts?.[skill.id];
-        if (!cost) throw new DataVersionError('rotation');
-        return { ...skill, levels: skill.levels.map(lv => ({ ...lv, cooldownSeconds: cost.cooldownMs / 1000, energyCost: cost.energyCost })) };
-      }) }])));
+      setData(loadout); setSkillsMap(skills);
       setPetMap(pets); setPetBuildData(builds);
       if (!segments) throw new Error('角色动作数据加载失败，请刷新重试。');
       setSoulData(souls); setHeroSegments({ ...segments, localOnly: true }); setEnemies(enemyList); setEnemyBreak(breaks); setRotationData(rotation);
@@ -923,7 +916,7 @@ export default function Rotation() {
       const rec = heroSkill ? selectedSkillLevel(heroSkill, skillSelections[actor.member.heroId]) : undefined;
       return {
         description: rec?.description ?? skill.description,
-        cooldownSeconds: rotationData.carryCooldownMs?.[skill.id] !== undefined ? rotationData.carryCooldownMs[skill.id] / 1000 : rec?.cooldownSeconds,
+        cooldownSeconds: rec?.cooldownSeconds,
         energyCost: rec?.energyCost,
         heals: skill.heal.length > 0,
       };

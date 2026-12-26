@@ -349,6 +349,23 @@ test('排轴普通普攻按来源破韧值扣少量架势，不再按目标架�
   await expect(page.locator('.rotation-row-detail')).toContainText('已破韧 · 剩余 11.00s');
 });
 
+test('苗鸡和菜鸡按各自绑定的共用特技加入排轴，刷新后能重放', async ({ page }) => {
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('1000000');
+  await pickLock(page, '主控奇波锁定', '苗鸡', '苗鸡');
+  await pickLock(page, '锁定队友1', '米砂', '米砂');
+  await pickLock(page, '队友1奇波锁定', '菜鸡', '菜鸡');
+  await addSkillRow(page, 0, '苗鸡 · 奇波特技');
+  await addSkillRow(page, 1, '菜鸡 · 奇波特技');
+  const rows = page.locator('.rotation-detail-row');
+  await expect(rows.filter({ hasText: '苗鸡 · 奇波特技 · 扑通变菜' })).toHaveCount(3);
+  await expect(rows.filter({ hasText: '菜鸡 · 奇波特技 · 鸡飞叶跳' })).toHaveCount(3);
+  const total = await page.locator('.rotation-detail-summary b').first().innerText();
+  expect(damageNumber(total)).toBeGreaterThan(0);
+  await page.reload();
+  await expect(page.locator('.rotation-detail-summary b').first()).toHaveText(total);
+});
+
 test('排轴森彩灵蝶的合击机会可用一次，英雄和迅狼各结算一击', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
     ['107001', '', ''].map((heroId, i) => ({ heroId, level: 100, grade: 0, pet: i ? null : '500001', equipment: [null, null, null, null, null] })),

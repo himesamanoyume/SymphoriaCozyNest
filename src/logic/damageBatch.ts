@@ -12,6 +12,7 @@ import {
   ATTR_IDS,
   CATEGORY_ATTR,
   ELEMENT_ATTR,
+  advantageMultiplier,
   basisValue,
   critInfo,
   damageScalars,
@@ -154,7 +155,7 @@ export function packPanel(req: DamageRequest): PackedPanel {
     levelSupp: target.suppression ? Math.pow(0.96, Math.max(0, target.level - heroLevel)) : 1,
     // 目标易伤折进 advMul：两者都是「目标侧乘区」，且 true 伤害两条路径都不乘，
     // 这样 CPU 批量与 GPU 着色器不用改布局就能保持一致。
-    advMul: Math.max(0, 1 + 0.25 * target.advantage)
+    advMul: advantageMultiplier(target.advantage, target.advantageBonus)
       * Math.max(0, 1 + ((mods.vulnerability || 0) + (mods.vulnerabilityElement?.[elementName] || 0)) / 100),
     mode: component.type === "overload" ? 1 : component.type === "true" ? 2 : 0,
     critMul: critInfo(component, panel).mul,
@@ -281,7 +282,7 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
       (mode === 1 ? (mods.overloadDamage || 0) / 100 + overloadElement / 100 : 0) -
       target.resistance / 1e4;
     out[at + 11] = levelSupp;
-    out[at + 12] = Math.max(0, 1 + 0.25 * target.advantage)
+    out[at + 12] = advantageMultiplier(target.advantage, target.advantageBonus)
       * Math.max(0, 1 + ((mods.vulnerability || 0) + vulnElement) / 100);
     out[at + 13] = mode;
     out[at + 14] = critMul;

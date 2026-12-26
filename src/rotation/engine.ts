@@ -22,7 +22,7 @@ import type {
 } from './types';
 
 export const ROTATION_SWITCH_MS = 250;
-/** 未关联模板的敌人沿用 4.1.0 最常见的 WP_BREAK_TIME。 */
+/** 未关联模板的敌人沿用最常见的 WP_BREAK_TIME。 */
 export const ROTATION_BREAK_MS = 11_000;
 export const ROTATION_TIME_LIMIT_MS = 10 * 60_000;
 /** 角色星决能量默认上限；消耗值来自技能等级 energyCost（星决技为 100）。 */
@@ -1276,6 +1276,7 @@ export class RotationRunner {
       }
     }
     const actorGrade = actor.grade ?? 0;
+    const advantageBonus = state.abyssIds.has('1101001') || state.abyssIds.has('1101101') ? 0.15 : undefined;
     let totalDealt = 0;
     let actionHit = false;
     // 先写入本次施放的基础冷却，命中后再按条件覆盖（例如西芙莉雅星鸣技 3s → 18s），行快照读取当前值。
@@ -1307,6 +1308,7 @@ export class RotationRunner {
             resistance: enemy.resistance + (enemy.rageReduction ?? 0) * 100,
             suppression: true,
             advantage: elementAdvantage(primaryElement(singleBloom.element), enemy.elements),
+            advantageBonus,
             broken: enemy.broken && enemy.canBreak,
             canBreak: enemy.canBreak,
             enemyCategory: enemy.category,
@@ -1425,6 +1427,7 @@ export class RotationRunner {
             resistance: enemy.resistance + (enemy.rageReduction ?? 0) * 100,
             suppression: true,
             advantage: elementAdvantage(primaryElement(single.element), enemy.elements),
+            advantageBonus,
             broken: enemy.broken && enemy.canBreak,
             canBreak: enemy.canBreak,
             enemyCategory: enemy.category,

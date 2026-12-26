@@ -1,5 +1,6 @@
 import type { PetSkillData } from './team';
 import { dataUrl, fetchJSON } from '../data/client';
+import { petSkills } from '../data/combatRules';
 
 export interface FactorDef {
   id: string;
@@ -58,7 +59,10 @@ export interface PetBuild {
 
 let request: Promise<PetBuildData> | undefined;
 export function loadPetBuildData() {
-  return (request ??= fetchJSON<PetBuildData>(dataUrl('pet-builds')));
+  return (request ??= fetchJSON<PetBuildData>(dataUrl('pet-builds')).then(data => {
+    for (const [id, profile] of Object.entries(data.pets)) if (petSkills[id]?.special) profile.shiny = [];
+    return data;
+  }));
 }
 
 const indexCache = new WeakMap<PetBuildData, Map<string, FactorDef>>();

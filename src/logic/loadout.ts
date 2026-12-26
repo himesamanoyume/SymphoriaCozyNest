@@ -2,7 +2,8 @@
 // 数据来源：promilia.wiki /content/v2/hero-loadout.json（已精简到 public/data）
 
 import { registerEnemy, registerGlossary } from '../glossary';
-import { dataUrl, fetchJSON } from '../data/client';
+import { dataUrl, DataVersionError, fetchJSON } from '../data/client';
+import { heroCosts, heroGrades } from '../data/combatRules';
 
 export interface AttrDef {
   id: string;
@@ -222,8 +223,11 @@ export function normalizeHeroRoster(data: LoadoutData): LoadoutData {
     ...data,
     heroes: data.heroes.flatMap((hero) => {
       if (hero.id === STAR_TRAVELER_ALTERNATE && hasPrimary) return [];
-      if (hero.id !== STAR_TRAVELER && hero.id !== STAR_TRAVELER_ALTERNATE) return [hero];
-      return [{ ...hero, id: STAR_TRAVELER, name: STAR_TRAVELER_NAME }];
+      const traveler = hero.id === STAR_TRAVELER || hero.id === STAR_TRAVELER_ALTERNATE;
+      const id = traveler ? STAR_TRAVELER : hero.id;
+      const grades = heroGrades[id];
+      if (!grades) throw new DataVersionError('hero-grade');
+      return [{ ...hero, id, name: traveler ? STAR_TRAVELER_NAME : hero.name, grades: Object.values(grades) }];
     }),
   };
 }
@@ -231,7 +235,12 @@ export function normalizeHeroRoster(data: LoadoutData): LoadoutData {
 export function normalizeHeroSkills(skills: HeroSkillsMap): HeroSkillsMap {
   const { [STAR_TRAVELER]: primary, [STAR_TRAVELER_ALTERNATE]: alternate, ...rest } = skills;
   const entry = primary ?? alternate;
-  return entry ? { ...rest, [STAR_TRAVELER]: { ...entry, name: STAR_TRAVELER_NAME, avatar: STAR_TRAVELER_AVATAR } } : rest;
+  const roster = entry ? { ...rest, [STAR_TRAVELER]: { ...entry, name: STAR_TRAVELER_NAME, avatar: STAR_TRAVELER_AVATAR } } : rest;
+  return Object.fromEntries(Object.entries(roster).map(([id, hero]) => [id, { ...hero, skills: hero.skills.map(skill => {
+    const cost = heroCosts[skill.id];
+    if (!cost) throw new DataVersionError('hero-skills');
+    return { ...skill, levels: skill.levels.map(lv => ({ ...lv, cooldownSeconds: cost.cooldownMs / 1000, energyCost: cost.energyCost })) };
+  }) }]));
 }
 
 export function heroGlossaryEntry({ name, profession }: Pick<HeroData, 'name' | 'profession'>) {

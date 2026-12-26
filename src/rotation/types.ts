@@ -36,16 +36,13 @@ export interface RotationEnemyPhaseData {
 
 export interface RotationData {
   schema: 1;
-  source: { exportVersion: string; gameVersion?: string; sha256: string; timingRows: number };
+  source: { exportVersion: string; gameVersion?: string; sha256: string; sharedHash?: string; timingRows: number };
   skills: Record<string, RotationTiming>;
   weakBreak: Record<string, number>;
   /** 元素配置的 SP 回复：[角色 SP/10000, 奇波 SP/10000, 间隔毫秒]。 */
   recovery?: Record<string, [number, number, number]>;
   /** 奇波特技能量：key 为特技 skillId。 */
   petEnergy?: Record<string, { max: number; initial: number; cost: number; cooldownMs?: number }>;
-  heroCosts?: Record<string, { cooldownMs: number; energyCost: number }>;
-  heroGrades?: Record<string, Record<number, { name: string; description: string }>>;
-  carryCooldownMs?: Record<string, number>;
   petTechniques?: Record<string, Array<{
     parts: Array<Pick<DamageComponent, 'basis' | 'element' | 'ratio' | 'hits' | 'nativeElementId'>>;
     gain?: Record<string, number>;

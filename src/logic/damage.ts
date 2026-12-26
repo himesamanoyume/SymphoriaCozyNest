@@ -2,6 +2,7 @@
 // 伤害 = 基础 × 防御 × 属性增伤 × 通用增伤 × 强度 × 暴击 × 等级压制 × 属性克制 × 破架势 × 趁胜追击
 
 import type { DamageBasis, DamageComponent, HealComponent } from "./skills";
+import { restraint } from '../data/combatRules';
 
 /** 元素 → 对应「属性伤害增幅」属性 id */
 export const ELEMENT_ATTR: Record<string, string> = {
@@ -43,32 +44,18 @@ export const ATTR_IDS = {
   shield: "111",
 } as const;
 
-/** 元素克制：每个属性克制两个，也被两个克制；光暗互克；无属性无关系 */
-export const ELEMENT_COUNTERS: Record<string, string[]> = {
-  火: ["冰", "木"],
-  水: ["火", "地"],
-  冰: ["木", "雷"],
-  风: ["冰", "地"],
-  木: ["水", "风"],
-  地: ["火", "雷"],
-  雷: ["水", "风"],
-  光: ["暗"],
-  暗: ["光"],
-  无: [],
-};
+/** 普通战斗使用 elementType.restraint；直接读取攻方行，光暗双向均为正。 */
+export const ELEMENT_COUNTERS = Object.fromEntries(Object.entries(restraint).map(([name, row]) =>
+  [name, Object.keys(row).filter(target => row[target] > 0)]));
 
 /**
  * 计算攻击方对目标属性组合的克制层数：
  * +1 表示克制一层、-1 表示被克制一层，双属性可叠加。
  */
 export function elementAdvantage(attacker: string, targetElements: string[]): number {
-  const mine = ELEMENT_COUNTERS[attacker] ?? [];
+  const row = restraint[attacker];
   let adv = 0;
-  for (const el of targetElements) {
-    if (!el || el === "无" || el === attacker) continue;
-    if (mine.includes(el)) adv += 1;
-    else if ((ELEMENT_COUNTERS[el] ?? []).includes(attacker)) adv -= 1;
-  }
+  for (const el of new Set(targetElements)) adv += (row?.[el] ?? 0) / 2500;
   return adv;
 }
 
@@ -81,6 +68,8 @@ export interface TargetProfile {
   suppression: boolean;
   /** -1 被克制 / 0 无 / +1 克制 */
   advantage: number;
+  /** 深渊晦风只替换正克制加成，不改变被克制的减伤。 */
+  advantageBonus?: number;
   /** 架势已被破坏（Break）：吃 Break 增伤 */
   broken?: boolean;
   canBreak?: boolean;
@@ -102,8 +91,8 @@ export const DEFAULT_TARGET: TargetProfile = {
 };
 
 /** 元素克制层数 → 乘区（1 + 0.25 × 层数） */
-export function advantageMultiplier(adv: number): number {
-  return Math.max(0, 1 + 0.25 * adv);
+export function advantageMultiplier(adv: number, bonus = 0.25): number {
+  return Math.max(0, 1 + (adv > 0 ? bonus : 0.25) * adv);
 }
 
 export interface DamageBreakdown {
@@ -334,7 +323,7 @@ export function damageScalars(
   const levelSuppression = target.suppression
     ? Math.pow(0.96, Math.max(0, target.level - heroLevel))
     : 1;
-  const advantageMul = advantageMultiplier(target.advantage);
+  const advantageMul = advantageMultiplier(target.advantage, target.advantageBonus);
 
   let dmg = perHitBase;
   let strengthMode: "normal" | "overload" | "true" = "normal";
@@ -486,7 +475,7 @@ export function computeDamage(
   if (component.type !== "true" && advantageMul !== 1) {
     steps.push({
       label: "属性克制",
-      expr: `${target.advantage > 0 ? "克制" : "被克制"} ${Math.abs(target.advantage)} 层 → 1 + 0.25 × ${target.advantage}`,
+      expr: `${target.advantage > 0 ? "克制" : "被克制"} ${Math.abs(target.advantage)} 层 → 1 + ${target.advantage > 0 ? target.advantageBonus ?? 0.25 : 0.25} × ${target.advantage}`,
       value: advantageMul,
     });
   }

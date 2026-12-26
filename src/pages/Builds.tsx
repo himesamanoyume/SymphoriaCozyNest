@@ -17,6 +17,7 @@ import {
 } from "../logic/loadout";
 import { computeStats } from '../logic/stats';
 import { DataVersionError } from '../data/client';
+import { sharedHash } from '../rotation/version';
 import type { DamageComponent, ParsedSkill } from '../logic/skills';
 import { compileSkills, pinLevelKeys, resolveAxis, suggestedProduction } from '../combat/axisCompiler';
 import { shortfallText } from '../combat/engine/shortfall';
@@ -236,7 +237,7 @@ export default function Builds() {
         const savedSolve = buildSolveStore.get();
         const canRestore = !!savedSolve && savedSolve.heroId === restored &&
           savedSolve.team.every(member => !member.heroId || l.heroes.some(h => h.id === member.heroId));
-        const ownTeam = loadTeamConfig('builds');
+        const ownTeam = loadTeamConfig('builds')?.map(m => ({ ...m, grade: gradeFor(m.heroId) }));
         const canRestoreOwn = !!ownTeam && ownTeam.every(member => !member.heroId || l.heroes.some(h => h.id === member.heroId));
         const savedTarget = buildTargetStore.get();
         const validTarget = savedTarget && (savedTarget.enemyId === "" || e.some(x => x.id === savedTarget.enemyId))
@@ -253,7 +254,8 @@ export default function Builds() {
           setBattleStates(fallbackTarget.battleStates);
         }
         if (savedSolve && canRestore) {
-          setTeam(savedSolve.team);
+          const restoredTeam = savedSolve.team.map(m => ({ ...m, grade: gradeFor(m.heroId) }));
+          setTeam(restoredTeam);
           setSkillSelections(savedSolve.skillSelections);
           // 恢复存档里保存的锁定约束；旧存档没有锁定时才按队伍槽位推导，避免与保存键不一致而清空结果。
           setLockedTeammates(savedSolve.lockedTeammates
@@ -266,7 +268,7 @@ export default function Builds() {
           setTeamResult({
             ...savedSolve.summary,
             blockedRows: savedSolve.summary.blockedRows ?? [],
-            team: savedSolve.team,
+            team: restoredTeam,
             axisKey: savedSolve.axisKey,
             targetKey: savedSolve.targetKey,
             skillSelections: savedSolve.skillSelections,
@@ -414,7 +416,7 @@ export default function Builds() {
     lockPets: [string | null, string | null, string | null],
   ) {
     const nextTargetKey = JSON.stringify([
-      enemyId, enemyLevel, target, battle, heroGrades, teamNext?.[active]?.level,
+      sharedHash, enemyId, enemyLevel, target, battle, heroGrades, teamNext?.[active]?.level,
       petFacts, supportFacts, favorability, lockTeammates, lockPets,
     ]);
     return {
@@ -1341,7 +1343,7 @@ export default function Builds() {
                 }),
                 ...echo.carries.map(c => {
                   const when = c.rows[0] === 0 ? '准备期' : `第 ${c.rows.join('、')} 行`;
-                  const interval = c.wikiSeconds ? `参考间隔 ${c.wikiSeconds} 秒` : '间隔未知';
+                  const interval = c.cooldownSeconds ? `基础冷却 ${c.cooldownSeconds} 秒` : '间隔未知';
                   return `${heroName(team[c.member].heroId)} · ${c.phase === 'enter' ? '入场' : '离场'}星携 Lv${c.level}：${when}，${interval}。`;
                 }),
                 ...(echo.carries.length ? ['重复施放星携需要切换角色，星鸣减秒不抵扣星携间隔。'] : []),
