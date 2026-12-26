@@ -112,8 +112,21 @@ function withExplanation(calc: RotationRowCalculation, attributes: RotationSimul
   if (!attributes || !detail) return calc;
   let cached: RotationRowCalculation['explanation'];
   Object.defineProperty(calc, 'explanation', { enumerable:true, get() {
-    return cached ??= explainDamage(attributes, detail.stats, calc.result.component,
-      [...detail.sources, ...customEffectSources(effects,actor,time)]);
+    if (cached) return cached;
+    // 排轴保留的是每个来源的完整数值。和实际乘区一致，固定与百分比减防各只归给最高的一项。
+    const sources=[...detail.sources,...customEffectSources(effects,actor,time)];
+    const selfMods={...detail.stats.selfMods};
+    const winners=new Set<RotationModSource>();
+    for (const kind of ['defenseReduction','flatDefenseReduction'] as const) {
+      let best:RotationModSource|undefined;
+      for(const entry of sources) if(entry.kind===kind && entry.value>(best?.value??selfMods[kind]??0)) best=entry;
+      if(best) {
+        winners.add(best);
+        delete selfMods[kind];
+      }
+    }
+    return cached=explainDamage(attributes,{...detail.stats,selfMods},calc.result.component,
+      sources.filter(s=>s.kind!=='defenseReduction' && s.kind!=='flatDefenseReduction' || winners.has(s)));
   } });
   return calc;
 }
@@ -823,6 +836,10 @@ export function activeTeamMods(
   if (base?.overloadElement) out.overloadElement = { ...base.overloadElement };
   const add = (kind: keyof TeamMods, value: number) => {
     if (kind === 'vulnerabilityElement' || kind === 'overloadElement') return;
+    if (kind==='defenseReduction' || kind==='flatDefenseReduction') {
+      out[kind]=Math.max(out[kind]??0,value);
+      return;
+    }
     (out[kind] as number) = (Number(out[kind]) || 0) + value;
   };
   for (const effect of effects) {

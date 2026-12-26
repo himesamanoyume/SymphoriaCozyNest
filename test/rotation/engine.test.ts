@@ -64,6 +64,26 @@ const buffSetup = (panel: Record<string, number>, overrides: Partial<RotationBuf
 });
 
 describe('排轴模拟', () => {
+  it('自定义减防与常驻来源分类型择强，强项过期后弱项接替，逐击说明只归因实际生效值',()=>{
+    const actor={...actors[0],selfMods:{defenseReduction:8,flatDefenseReduction:60},buffs:buffSetup(actors[0].panel,{
+      static:[{id:'pet',owner:0,name:'奇波减防',scope:'enemy',mods:{defenseReduction:12,flatDefenseReduction:80},durationMs:4000}],
+    })};
+    const effect=(name:string,kind:'defenseReduction'|'flatDefenseReduction'|'vulnerability',value:number,stacks:number,durationMs:number)=>
+      ({id:name,name,scope:'enemy' as const,kind,value,stacks,durationMs});
+    const effects=[effect('低档','defenseReduction',15,1,3000),effect('多层','defenseReduction',10,2,2000),
+      effect('固定一','flatDefenseReduction',100,1,2000),effect('固定二','flatDefenseReduction',90,1,3000),
+      effect('易伤一','vulnerability',3,2,0),effect('易伤二','vulnerability',4,1,0)];
+    const play=(list:typeof effects)=>simulateRotation({actors:[actor],segments:Array(4).fill(segment('strike')),effects:list,data,attributes:[],
+      waves:[{id:'w',name:'目标',gapMs:0,enemies:[enemy('e',1e7,{level:100,defense:1000})]}]});
+    const result=play(effects);
+    expect(result.totalDamage).toBe(play([...effects].reverse()).totalDamage);
+    for (const [i,[pct,flat]] of [[20,100],[15,90],[12,80],[8,60]].entries()) {
+      const calc=result.rows[i].calculations![0];
+      expect(calc.result.breakdown.defense).toBeCloseTo(1000/(1000+(1000-flat)*(1-pct/100)),10);
+      expect(calc.explanation?.defense.map(x=>[x.unit,x.value])).toEqual([['flat',flat],['pct',pct]]);
+      expect(calc.explanation?.vulnerability.map(x=>x.value)).toEqual([6,4]);
+    }
+  });
   it('暴击后装备共用一次抽样：多目标不重复叠层，跨动作和分支独立续期',()=>{
     const panel={1:1000,7:5000,8:20000};
     const stats={...statsOf(panel),axisSources:[{id:'1901050',level:5,label:'暴击增伤',text:''}]};

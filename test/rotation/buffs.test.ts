@@ -10,6 +10,9 @@ import type { TeamMemberState, HeroSkillSelections } from '../../src/combat/cont
 import { heroDamageElements } from '../../src/logic/team';
 import { defaultPetBuild } from '../../src/logic/petBuild';
 import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
+import { compileSkills } from '../../src/combat/axisCompiler';
+import { buildCastPlans, paymentVariants } from '../../src/rotation/casts';
+import { bundle } from '../combat/fixtures/data';
 import type { RotationSegment } from '../../src/rotation/types';
 import {
   buildRotationActorBuffs, rotationBondBundle, rotationTeamBonds,
@@ -50,6 +53,35 @@ function actorBuffs(index: number, members: TeamMemberState[] = team) {
 }
 
 describe('排轴增益编译', () => {
+  it('佩佩和璐璐卡同队减防只计20%，同一目标到期交接，旁目标和第三人不继承个人效果',()=>{
+    const members=['107001','101008','108002'].map((heroId,i)=>({heroId,level:100,grade:[0,1,6][i],pet:null,equipment:[]}));
+    const actors=members.map((m,index)=>{const {stats,buffs}=actorBuffs(index,members);return {...m,index,name:m.heroId,panel:stats.totals,buffs,selfMods:{}};});
+    function action(index:number,kind:string) {
+      const {heroId,grade,panel}=actors[index];
+      const parsed=compileSkills(heroId,heroSkills[heroId],{},bundle,grade);
+      const plans=buildCastPlans(index,parsed,key=>({actor:index,ownerName:heroId,source:'hero',skillId:key.split(':')[0],skillTitle:kind,panel,heroLevel:100,
+        selfMods:{},durationMs:200,chainMs:200,energyCost:0,energyPool:'hero',cooldownMs:0}),()=>({}));
+      return paymentVariants(plans.find(p=>p.kind===kind)!)[0];
+    }
+    const petal=action(1,'星鸣技'),spirit=action(2,'星决技'),strike={...action(0,'普攻').parts![0],targets:2,durationMs:200,chainMs:200};
+    const foe={id:'e',name:'同名',category:'普通',elements:['无'],level:100,defense:1000,hp:1e8,maxHp:1e8,toughness:0,toughnessMax:0,canBreak:false,
+      broken:false,brokenUntil:0,enraged:false,resistance:0,elementResistance:0};
+    const input={actors,data:read<import('../../src/rotation/types').RotationData>('rotation'),attributes:data.attributes,effects:[],
+      waves:[{id:'w',name:'首波',gapMs:0,enemies:[foe,foe]}],segments:[petal,spirit,{...strike,delayMs:4000},{...strike,delayMs:6000},{...strike,delayMs:40000}]};
+    const result=simulateRotation(input);
+    const probes=result.rows.filter(r=>r.actor===0);
+    expect(probes).toHaveLength(3);
+    for (const [i,row] of probes.entries()) {
+      const [first,other]=row.calculations!;
+      expect(first.panel['1']).toBe(actors[0].panel['1']);
+      expect(first.result.breakdown.defense).toBeCloseTo(i===2?0.5:1/1.8,9);
+      expect(other.result.breakdown.defense).toBe(0.5);
+      expect(first.explanation?.defense.filter(x=>x.label.includes('敌方防御降低')).map(x=>x.value)).toEqual(i===2?[]:[20]);
+      expect(other.explanation?.defense.filter(x=>x.label.includes('敌方防御降低'))).toEqual([]);
+    }
+    expect(probes[1].calculations![0].explanation?.defense.some(x=>x.label.includes('万灵的誓约'))).toBe(true);
+    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
+  });
   it('姬瑟贝露星决后十二秒内队友可破架势，全队从下一击起受益；换波和同名旁目标不能借用',()=>{
     const members=['112001','107003'].map(heroId=>({heroId,level:100,grade:0,pet:null,equipment:[]}));
     const actors=members.map((m,index)=>{const {stats,buffs}=actorBuffs(index,members);return {...m,index,name:m.heroId,panel:stats.totals,buffs,selfMods:{}};});
