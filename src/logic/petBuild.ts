@@ -140,7 +140,7 @@ export function selectedFactors(data: PetBuildData, profile: PetProfile, build: 
 const permanentPenalties: Record<string, Record<string, number>> = { '531123': { 1001: -150 }, '531159': { 2003: -45 } };
 export const permanentPenaltyIds = new Set(Object.keys(permanentPenalties));
 
-/** Wiki 培养面板：基础值先应用潜能；因子是额外值，不偷偷并入「基础」。 */
+/** 基础值先应用潜能，因子只增加总值。 */
 export function computePetPanel(data: PetBuildData, profile: PetProfile, build: PetBuild, factors = selectedFactors(data, profile, build),
   inherited?: Readonly<Record<string, number>>) {
   const level = Math.max(1, Math.min(profile.maxLevel ?? 100, Math.trunc(build.level) || 1));

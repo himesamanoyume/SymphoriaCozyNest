@@ -7,6 +7,7 @@ import { pagesFor } from './pick-version.mjs';
 import { buildSoulessence } from './build-soulessence.mjs';
 import { buildEquipment } from './build-equipment.mjs';
 import { buildGrowth } from './build-growth.mjs';
+import { buildPets } from './build-pets.mjs';
 import { buildHeroes, cnTables } from './cn-tables.mjs';
 import { checkClientEffects, compileEffectValues } from './effect-values.mjs';
 
@@ -364,7 +365,7 @@ const gear = buildEquipment(table, pairs);
 const growth = buildGrowth(table, templates, heroes, pets);
 const cn = cnTables(process.env.SYMPHORIA_CN_DIR ?? 'tmp/cn-35614636', levelIndex);
 const { skills: heroSkills, loadout } = buildHeroes(cn, heroes, growth, gear, heroGrades, heroCosts, skillNames);
-const resources = { 'hero-skills': heroSkills, loadout, soulessence: catalog };
+const resources = { 'hero-skills': heroSkills, loadout, soulessence: catalog, ...buildPets(cn, table, pets, growth, logic, version) };
 const effects = compileEffectValues(loadout, catalog);
 const bond = { source: `PC ${version} petFavorability`, levels: growth.bond };
 const hashes = Object.fromEntries(Object.entries(resources).map(([name, value]) => [name, hash(JSON.stringify(value))]));

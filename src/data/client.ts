@@ -36,7 +36,7 @@ export async function fetchJSON<T>(url: string): Promise<T> {
   if (name && hashes[name]) {
     // 非安全 HTTP 上没有 SubtleCrypto；此时仍核对可用的来源版本字段。
     if (name === 'hero-formulas' && data?.source?.sha256 !== manifest.client.sha256) throw new DataVersionError(name);
-    if (name === 'pet-builds' && data?.version !== manifest.wiki.resourceVersion) throw new DataVersionError(name);
+    if (name === 'pet-builds' && data?.version !== combatVersion) throw new DataVersionError(name);
     if (name === 'soulessence' && (data?.version !== combatVersion || hashes[name] !== soulHash)) throw new DataVersionError(name);
     if (globalThis.crypto?.subtle) {
       const bytes = new TextEncoder().encode(JSON.stringify(data));

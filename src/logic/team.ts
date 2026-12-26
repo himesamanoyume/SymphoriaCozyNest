@@ -463,7 +463,7 @@ export function petTechniqueCasts(pet: PetSkillData | undefined, profile?: PetPr
     // 缺少编译记录的兼容预览只读取档案。正式目录按整次施放给印，不按命中再乘。
     const produces = { ...program?.gain };
     if (!program) for (const m of profile?.marks ?? []) {
-      if (m.action === '获得' && m.skillId === s.id && m.levels.includes(level)) produces[m.element] = m.count;
+      if (['获得', '添加'].includes(m.action) && m.skillId === s.id && m.levels.includes(level)) produces[m.element] = m.count;
     }
     return { id: s.id, title: s.title, kind: '奇波特技', text, times: 1, produces, cooldown: s.cooldown, level };
   });

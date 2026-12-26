@@ -1,14 +1,14 @@
 import type { EffectSource, Recipient } from './effects';
 import { petStates } from '../combat/rules/petStates';
 
-const wiki = 'https://promilia.wiki/pet/';
+const petSource = 'pet-skills:';
 const party: Recipient = { scope: 'party', kind: 'hero' };
 const partner: Recipient = { scope: 'partner', kind: 'hero' };
 const enemy: Recipient = { scope: 'enemy' };
 const petSelf: Recipient = { scope: 'self', kind: 'pet' };
 
 function scaling(id: string, label: string, attribute: string, target: Recipient, base: number, stat: string, per: number, gain: number, cap: number, duration: number, maxStacks = 1): EffectSource {
-  return { id, label, text: '', reference: wiki + id.slice(0, 6), effects: [{
+  return { id, label, text: '', reference: petSource + id.slice(0, 6), effects: [{
     kind: 'attribute', attribute, target, duration, maxStacks,
     // 技能写「基础超限强度」时，实际吃的是奇波面板（含潜能/源脉/因子）的永久总值，
     // 不是等级表裸值；用 sourceTotal 才能对上森彩灵蝶 1500 点≈26.7% 的常见毕业线。
@@ -31,7 +31,7 @@ function vuln(
   base: number, stat: string, per: number, gain: number, cap: number, duration?: number,
 ): EffectSource {
   return {
-    id, label, text: '', reference: wiki + id.slice(0, 6),
+    id, label, text: '', reference: petSource + id.slice(0, 6),
     effects: [{
       kind: 'vulnerability', target: enemy,
       ...(element ? { element } : {}),
@@ -44,7 +44,7 @@ function vuln(
 /** 刺激性烟雾：敌方全属性易伤 + 友方架势破坏效率 + 自身按破韧值缩放。 */
 function smoke(id: string, label: string): EffectSource {
   return {
-    id, label, text: '', reference: wiki + id.slice(0, 6),
+    id, label, text: '', reference: petSource + id.slice(0, 6),
     effects: [
       { kind: 'vulnerability', target: enemy, amount: 2, duration: 5 },
       { kind: 'attribute', target: party, attribute: '222', amount: 750, duration: 5 },
@@ -58,7 +58,7 @@ function smoke(id: string, label: string): EffectSource {
 
 /** 彩虹之雨：领域内友方防御力（按奇波基础防御缩放）+ 受治疗效果。 */
 const gaia: EffectSource = {
-  id: '50075201', label: '彩虹之雨', text: '', reference: wiki + '500752',
+  id: '50075201', label: '彩虹之雨', text: '', reference: petSource + '500752',
   effects: [
     {
       kind: 'attribute', target: party, attribute: '1003', duration: 10,
@@ -71,7 +71,7 @@ const gaia: EffectSource = {
 const nebula = scaling('50022001', '星云连射', '1001', { ...party, elements: ['暗'] }, 150, '1', 100, 50, 1500, 16);
 nebula.effects = [...nebula.effects, { kind: 'vulnerability', target: enemy, element: '暗', amount: 1.6, duration: 12, maxStacks: 10 }];
 const starlight: EffectSource = {
-  id: '50075301', label: '流光烬灭', text: '', reference: wiki + '500753',
+  id: '50075301', label: '流光烬灭', text: '', reference: petSource + '500753',
   effects: [{ kind: 'defenseReduction', target: enemy, amount: 1.6, maxStacks: 10, duration: 16 }],
 };
 const mixed = scaling('50053701', '丰收领域', '1001', party, 150, '5', 1000, 40, 1500, 7.5);
@@ -80,12 +80,12 @@ const aqua = scaling('50036401', '辉光甘泉', '57', party, 270, '5', 1000, 70
 aqua.effects = [...aqua.effects, ...scaling('50036401', '辉光甘泉', '59', party, 270, '5', 1000, 70, 2700, 16).effects];
 
 function fixedVulnerability(id: string, label: string, amount: number, element?: string): EffectSource {
-  return { id, label, reference: wiki + id.slice(0, 6), text: '', effects: [
+  return { id, label, reference: petSource + id.slice(0, 6), text: '', effects: [
     { kind: 'vulnerability', target: enemy, amount, element, duration: 16 },
   ] };
 }
 function partnerBonus(id: string, label: string, attributes: Record<string, number>, before = false): EffectSource {
-  return { id, label, reference: wiki + id.slice(0, 6), text: '', effects: Object.entries(attributes).flatMap(([attribute, amount]) =>
+  return { id, label, reference: petSource + id.slice(0, 6), text: '', effects: Object.entries(attributes).flatMap(([attribute, amount]) =>
     (before ? [partner, petSelf] : [partner]).map(target => ({ kind: 'attribute' as const, target, attribute, amount, duration: 16 }))) };
 }
 
@@ -95,17 +95,17 @@ function selfAndPartner(id: string, label: string, attribute: string, element: s
   return { ...source, effects: [...source.effects, { ...source.effects[0], target: petSelf }] };
 }
 function openingEffect(id: string, label: string, attribute: string, amount: number, target = petSelf): EffectSource {
-  return { id, label, reference: wiki + id.slice(0, 6), text: '', effects: [
+  return { id, label, reference: petSource + id.slice(0, 6), text: '', effects: [
     { kind: 'attribute', target, attribute, amount, duration: 16 },
   ] };
 }
 
 // 降低目标攻击力只影响敌方输出，不是减防，也不是对主控的增益。蓝结晶的无名参数只佐证基础值与上限。
 const attackDown: EffectSource[] = [
-  ...['50071401', '50071501'].map((id): EffectSource => ({ id, label: '蓝结晶', reference: wiki + id.slice(0, 6), text: '',
+  ...['50071401', '50071501'].map((id): EffectSource => ({ id, label: '蓝结晶', reference: petSource + id.slice(0, 6), text: '',
     effects: [{ kind: 'attackReduction', target: enemy, trigger: 'iceSpike', duration: 16,
       amount: { base: 1.5, scale: { basis: 'sourceBase', attribute: '1', per: 100, gain: 0.5 }, cap: 15 } }] })),
-  { id: '50075001', label: '攻击力下降·小', reference: wiki + '500750', text: '',
+  { id: '50075001', label: '攻击力下降·小', reference: petSource + '500750', text: '',
     effects: [{ kind: 'attackReduction', target: enemy, trigger: 'hit', amount: 2.5, duration: 16 }] },
 ];
 
@@ -147,7 +147,7 @@ export const petSkillEffects = new Map([
   ...group([['50017901','音波'], ['50018001','喧哗音波'], ['50018101','汹涌音波']], '1001', {...party,elements:['暗']}, 90, '1', 100, 30, 900, 16),
   scaling('50020601','震地回响','1001',party,90,'5',1000,20,900,8),
   nebula, starlight,
-  { id: '50075503', label: '绒心光线', text: '', reference: wiki + '500755', effects: [
+  { id: '50075503', label: '绒心光线', text: '', reference: petSource + '500755', effects: [
     { kind: 'attribute', target: petSelf, attribute: '1001', amount: 180, maxStacks: 20 },
   ] } as EffectSource,
   ...group([['50024401','焰哞冲击'], ['50024501','焰牛冲击'], ['50024601','烈焰冲击']], '1001', partner, 90, '1', 100, 30, 900, 16),
@@ -186,37 +186,37 @@ const extraEffects: Record<string, EffectSource> = {
   '533817': { id: '533817', label: '灵巧聪慧', reference: 'pet-builds:factors:533817', text: '', effects: [
     { kind: 'vulnerability', target: enemy, amount: 15, duration: 10 },
   ] },
-  '520171': { id: '520171', label: '神圣惩戒', reference: wiki + '500309', text: '', effects: [
+  '520171': { id: '520171', label: '神圣惩戒', reference: petSource + '500309', text: '', effects: [
     { kind: 'vulnerability', target: enemy, element: '光', amount: 1.4, maxStacks: 10, duration: 24 },
   ] },
-  '5101609': { id: '5101609', label: '暗焰侵蚀', reference: wiki + '500321', text: '', effects: [
+  '5101609': { id: '5101609', label: '暗焰侵蚀', reference: petSource + '500321', text: '', effects: [
     { kind: 'attribute', target: petSelf, attribute: '1001', amount: 50, maxStacks: 10, duration: 10 },
     ...['暗', '火'].map(element => ({ kind: 'vulnerability' as const, target: enemy, element, amount: 0.4, maxStacks: 10, duration: 10 })),
   ] },
-  '520201': { id: '520201', label: '弹跳甜心', reference: wiki + '500313', text: '', effects: [
+  '520201': { id: '520201', label: '弹跳甜心', reference: petSource + '500313', text: '', effects: [
     { kind: 'attribute', target: petSelf, attribute: '1001', amount: 80, maxStacks: 20, duration: 16 },
   ] },
-  '5101643': { id: '5101643', label: '极寒王威', reference: wiki + '500871', text: '', effects: [
+  '5101643': { id: '5101643', label: '极寒王威', reference: petSource + '500871', text: '', effects: [
     { kind: 'vulnerability', target: enemy, element: '冰', maxStacks: 5, duration: 16,
       amount: { base: 0.5, scale: { basis: 'sourceTotal', attribute: '229', per: 100, gain: 0.2 }, cap: 2.7 } },
   ] },
-  '5101309': { id:'5101309', label:'磐岩护甲', text:'提高地属性友方攻击力，增幅为30%本奇波基础防御力。', reference: wiki + '500083', effects:[
+  '5101309': { id:'5101309', label:'磐岩护甲', text:'提高地属性友方攻击力，增幅为30%本奇波基础防御力。', reference: petSource + '500083', effects:[
     { kind:'attribute', target:{scope:'party', elements:['地']}, attribute:'2001', amount:{ base:0, scale:{ basis:'sourceTotal', attribute:'3', per:100, gain:30 } } },
   ] },
-  '5101607': { id:'5101607', label:'层浪', text:'自身每次造成伤害，使水与光属性友方造成的伤害提高0.7%，至多提高7%，持续5秒。', reference: wiki + '500097', effects:[
+  '5101607': { id:'5101607', label:'层浪', text:'自身每次造成伤害，使水与光属性友方造成的伤害提高0.7%，至多提高7%，持续5秒。', reference: petSource + '500097', effects:[
     { kind:'attribute', target:{scope:'party', elements:['水','光']}, attribute:'21', amount:70, maxStacks:10, duration:5 },
   ] },
-  '50076601': { id:'50076601', label:'龙炎降世', text:'使自身及火属性搭档获得「燎焰」效果，暴击率提高16%，暴击伤害提高30%，持续16秒。', reference: wiki + '500766', effects:[
+  '50076601': { id:'50076601', label:'龙炎降世', text:'使自身及火属性搭档获得「燎焰」效果，暴击率提高16%，暴击伤害提高30%，持续16秒。', reference: petSource + '500766', effects:[
     { kind:'attribute', target:{...partner,elements:['火']}, attribute:'7', amount:1600, duration:16 },
     { kind:'attribute', target:{...partner,elements:['火']}, attribute:'8', amount:3000, duration:16 },
     { kind:'attribute', target:petSelf, attribute:'7', amount:1600, duration:16 },
     { kind:'attribute', target:petSelf, attribute:'8', amount:3000, duration:16 },
   ] },
-  '5101318': { id:'5101318', label:'花灵', text:'自身造成的暴击伤害降低10%，自身与搭档的超限强度提高13%。', reference: wiki + '500123', effects:[
+  '5101318': { id:'5101318', label:'花灵', text:'自身造成的暴击伤害降低10%，自身与搭档的超限强度提高13%。', reference: petSource + '500123', effects:[
     { kind:'attribute', target:partner, attribute:'1229', amount:1300 },
   ] },
-  '5101111': { id:'5101111', label:'华贵皮毛', text:'施放奇波特技后友方全体造成的暴击伤害与超限会心率提高6.5%，持续15秒。', reference: wiki + '500258', effects:['8','231'].map(attribute=>({kind:'attribute', target:party, attribute, amount:650, duration:15, condition:'施放奇波特技后'})) },
-  '533820': { id:'533820', label:'越战越勇', text:'自身施放技能时，使搭档造成的暴击伤害提高10%，至多可叠加5层，持续10秒。', reference:'https://promilia.wiki/pet/factors', effects:[
+  '5101111': { id:'5101111', label:'华贵皮毛', text:'施放奇波特技后友方全体造成的暴击伤害与超限会心率提高6.5%，持续15秒。', reference: petSource + '500258', effects:['8','231'].map(attribute=>({kind:'attribute', target:party, attribute, amount:650, duration:15, condition:'施放奇波特技后'})) },
+  '533820': { id:'533820', label:'越战越勇', text:'自身施放技能时，使搭档造成的暴击伤害提高10%，至多可叠加5层，持续10秒。', reference:'pet-builds:factors:533820', effects:[
     { kind:'attribute', target:partner, attribute:'8', amount:1000, maxStacks:5, duration:10, condition:'施放技能' },
   ] },
 };
@@ -242,7 +242,7 @@ for (const [id, label, target, attributes, duration] of traits) {
       maxStacks: id === '5101304' || id === '5101308' ? 10 : id === '5101601' ? 6 : id === '5101313' ? 2 : undefined })) };
 }
 for (const id of ['520190', '520189', '520174']) {
-  extraEffects[id] = { id, label:'缘聚', text:'每次施放技能，使友方全体获得「缘」效果，提高造成的火属性伤害；叠满后额外提高5%。', reference: wiki + '500820', effects:[
+  extraEffects[id] = { id, label:'缘聚', text:'每次施放技能，使友方全体获得「缘」效果，提高造成的火属性伤害；叠满后额外提高5%。', reference: petSource + '500820', effects:[
     { kind:'attribute', target:party, attribute:'52', duration:16, maxStacks:9,
       amount:{ base:30, scale:{ basis:'sourceTotal', attribute:'229', per:100, gain:20 }, cap:300 } },
   ] };
