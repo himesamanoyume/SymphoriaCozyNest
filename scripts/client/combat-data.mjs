@@ -268,7 +268,12 @@ export function inspectBatch(batch) {
     }
   }
   for (const [pool, ids] of Object.entries(builds.pools)) for (const id of ids) check(factors.has(id), `${pool}: 学习因子不存在 ${id}`);
-  for (const enemy of batch.enemies) if (enemy.levels.length) check(!!batch['enemy-break'].enemies[enemy.id], `${enemy.id}: 缺少架势记录`);
+  for (const {id,levels} of batch.enemies) {
+    const bar=batch['enemy-break'].enemies[id],phase=rotation.enemyPhases?.[id];
+    check(levels.length===110 && levels.every(([lv,def,hp],i)=>lv===i+1 && Number.isFinite(def) && def>=0 && Number.isFinite(hp) && hp>0),`${id}: 敌人等级曲线不完整`);
+    check(bar && bar.canBreak===(bar.break>0) && phase?.breakDurationMs>0,`${id}: 缺少架势记录或时长`);
+    check(bar && JSON.stringify(bar.kins)===JSON.stringify(phase?.joint?.points??[]) && (!bar.kins.length||phase.joint.toughnessRate>0),`${id}: 合击节点或削韧系数缺失`);
+  }
   const bond = batch.bond;
   check(!!bond?.source && Array.isArray(bond.levels) && bond.levels.length === 10, '牵绊配置缺少来源或档位');
   if (Array.isArray(bond?.levels)) for (const [i, row] of bond.levels.entries()) {

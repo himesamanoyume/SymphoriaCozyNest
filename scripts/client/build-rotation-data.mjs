@@ -348,12 +348,8 @@ for (const row of rows('enemy')) {
       });
     }
   }
-  const template = templates.get(f.get_propertyId) ?? templates.get(id);
-  const breakDurationMs = Number(template?.[219]);
-  const points = numberList(f.get_kinsAtkPoint);
-  const toughnessRate = Number(template?.[224]);
-  enemyPhases[id] = { hpBars, rageStages, ...(breakDurationMs > 0 ? { breakDurationMs } : {}),
-    ...(points.length && Number.isFinite(toughnessRate) ? { joint: { points, toughnessRate } } : {}) };
+  // 破架势时长和合击系数统一在 buildEnemies 解析 unit_property 后写入。
+  enemyPhases[id] = { hpBars, rageStages };
 }
 
 const table = stem => rows(stem).map(fields);

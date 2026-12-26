@@ -38,7 +38,14 @@ export function buildEnemies(cn, table, templates, phases) {
     if (!base && ['320001','320002','320003'].includes(id)) continue;
     if (!base || !phases[id]) throw Error(`缺少敌人模板 ${id}/${property}`);
     if (+base[219] > 0) phases[id].breakDurationMs = +base[219];
-    if (phases[id].joint) phases[id].joint.toughnessRate = +base[224];
+    // 节点在敌人表，削韧系数在共用属性模板。巨刺凶鸟 400094 实际引用 400084。
+    const points=splitList(source.kinsAtkPoint).map(Number);
+    if (`[${source.kinsAtkPoint}]`!==row.get_kinsAtkPoint || source.breakPoint!==+row.get_breakPoint ||
+        points.some(n=>!Number.isInteger(n)||n<=0||n>=10000)) throw Error(`敌人架势或合击节点变化 ${id}`);
+    if (points.length) {
+      if (!(+base[224]>0)) throw Error(`缺少合击削韧系数 ${id}/${property}`);
+      phases[id].joint={points,toughnessRate:+base[224]};
+    }
     const levels = curves.filter(r => r.type === source.enemyType).sort((a,b) => a.level-b.level).map(r => {
       const growth = templates.get(String(r.baseAttribute));
       return [r.level, Math.round(base[3]*growth[3]/10000), Math.round(base[5]*growth[5]/10000)];

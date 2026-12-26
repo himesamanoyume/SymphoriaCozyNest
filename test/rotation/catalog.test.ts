@@ -477,6 +477,7 @@ it('按图鉴物种读取特技与合击槽，共用技能保留各自升级表'
   expect(heroCosts['10400121'].cooldownMs).toBe(24000);
   expect(data.enemyPhases!['400121']).toMatchObject({ breakDurationMs: 11000, joint: { points: [7000], toughnessRate: 8000 } });
   expect(data.enemyPhases!['400084'].breakDurationMs).toBe(19000);
+  expect(data.enemyPhases!['400094'].joint).toEqual(data.enemyPhases!['400084'].joint);
   expect(data.enemyPhases!['400093'].joint?.points).toEqual([6000]);
   expect(data.enemyPhases!['400068'].joint).toBeUndefined();
   expect(data.enemyPhases!['400121'].rageStages[0].description).not.toContain('吸血');
