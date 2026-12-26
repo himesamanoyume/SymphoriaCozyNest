@@ -1119,11 +1119,54 @@ describe('排轴模拟', () => {
     input.actors[0].energyInitial = 0;
     const heavy = (block: string) => segment('heavy', { kind: '重击', component: component('h', 100, 2, { block }) });
     const spear = heavy('10900201:3');
-    const { rows } = simulateRotation({ ...input, segments: [starCast('109002'), heavy('10900201:2'), spear, spear, idle(8000), spear] });
-    expect(rows.map(r => r.energy[0].hero)).toEqual([0, 0, 0, 3, 3, 3, 3, 3, 6, 6]);
+    const sixth = segment('sixth', { component: component('sixth', 100, 1, { nativeElementId: 109002326 }) });
+    const { rows } = simulateRotation({ ...input, segments: [starCast('109002'), heavy('10900201:2'), spear, spear, sixth, spear, idle(6000), sixth, spear] });
+    expect(rows[5].skipped).toContain('勇毅');
+    expect(rows.map(r => r.energy[0].hero)).toEqual([0, 0, 0, 3, 3, 3, 3, 3, 3, 3, 3, 6, 6]);
     expect(rows.at(-1)?.skillStates![0].starRemainingMs).toBe(9000);
     const nono = simulateRotation({ ...timed('199003', 4), segments: [starCast('199003'), heavy('19900301:charge:2'), heavy('19900301:charge:3')] });
     expect(nono.rows.at(-1)?.skillStates![0].starRemainingMs).toBe(20000);
+  });
+
+  it('末音星鸣追击和星临者突刺只接一次，不重开冷却也不消耗另一格', () => {
+    for (const hero of ['109001', '199001']) {
+      const echo = { ...starCast(hero), component: component('echo', 100, 1, { block: `${hero}12:0` }) };
+      const follow = { ...echo, kind: hero === '109001' ? '追击' : '突刺',
+        component: component(`${hero}12:1`, 100, 1, hero === '109001' ? { nativeElementId: 109001302 } : {}) };
+      const { rows } = simulateRotation({ ...timed(hero), segments: [follow, echo, follow, follow, echo] });
+      expect(rows.map(r => !!r.skipped)).toEqual([true, false, false, true, false]);
+      expect(rows[2].startMs).toBe(1000);
+      expect(rows[4].startMs).toBe(hero === '109001' ? 2000 : 24000);
+    }
+  });
+
+  it('枫糖在连击期间先施放星鸣第一段，第二段仅开放十秒且不再扣充能', () => {
+    const first = { ...starCast('199008'), component: component('19900812:cast', 0, 0, { castOnly: true }) };
+    const second = { ...first, component: component('19900812:0', 100, 1, { castGroup: '19900812:follow' }) };
+    const runner = createRotationRunner({ ...timed('199008'), segments: [] });
+    runner.step(segment('heavy', { kind: '重击' }));
+    runner.step(first);
+    const late = runner.clone();
+    late.step(idle(10000));
+    expect(late.step(second).ok).toBe(false);
+    expect(runner.step(second).ok).toBe(true);
+    expect(runner.timeMs).toBe(3000);
+    expect(runner.step(second).ok).toBe(false);
+    expect(runner.finish().rows.at(-1)?.skillStates![0].starRemainingMs).toBe(22000);
+  });
+
+  it('派生重击需实际前置，不能独立复读；自动求解与手动重放使用相同许可', async () => {
+    const input = timed('107003');
+    input.actors[0].energyInitial = 0;
+    const echo = starCast('107003');
+    const heavy = segment('heavy', { skillId: '10700301', kind: '重击', component: component('10700301:2', 200) });
+    const rows = simulateRotation({ ...input, segments: [heavy, echo, heavy, heavy] }).rows;
+    expect(rows.map(r => r.damage)).toEqual([0, 1000, 2000, 0]);
+    expect(rows.at(-1)?.energy[0].hero).toBe(3);
+    input.waves[0].enemies = [enemy('e', 3000)];
+    const result = await solveRotation({ ...input, segments: [], actions: [heavy, echo], auto: true, maxMs: 2000 });
+    expect(result.solutions[0].order).toEqual(['star', 'heavy']);
+    expect(simulateRotation({ ...input, segments: result.solutions[0].segments }).killTimeMs).toBe(2000);
   });
 
   it('米蒂的周期按到点全队恢复，重放刷新、分支复制和施放内部延迟不重复计入', () => {

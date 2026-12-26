@@ -3,6 +3,7 @@ import { suggestedProduction } from '../combat/axisCompiler';
 import type { DamageComponent, ParsedSkill } from '../logic/skills';
 import type { TeamMods } from '../logic/damage';
 import { isSymphoriaBloomComponent } from './symphoria';
+import { separateFollow } from './continuations';
 import type { RotationSegment } from './types';
 
 /** 与页面 ActionMeta 结构对齐的最小字段集；冷却/能量由施放级统一记账。 */
@@ -198,12 +199,13 @@ export function buildCastPlans(
       // 当前导出没有命中/取消帧，整次施放按完整动作时长衔接下一动作。
       const chainMs = durationMs;
       const isPrimaryKind = kind === skill.kind;
-      const cooldownMs = joint ? 0 : isPet ? Math.max(0, firstMeta.cooldownMs) : baseCooldown;
-      const hitCooldownMs = !isPet && isPrimaryKind && overrideCooldown !== undefined
+      const follow = !isPet && separateFollow(first.component);
+      const cooldownMs = joint || follow ? 0 : isPet ? Math.max(0, firstMeta.cooldownMs) : baseCooldown;
+      const hitCooldownMs = !isPet && !follow && isPrimaryKind && overrideCooldown !== undefined
         ? Math.max(cooldownMs, overrideCooldown)
         : cooldownMs;
       const auto = isPet || (
-        AUTO_KINDS.has(kind) &&
+        (AUTO_KINDS.has(kind) || follow || first.component.key === '19900101:3') &&
         !(kind === '普攻' && hasCombo && group[0].block !== primaryBlock)
       );
       const weight = parts.reduce((sum, part) => sum

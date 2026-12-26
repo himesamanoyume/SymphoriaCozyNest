@@ -947,6 +947,12 @@ test('末音连续两次星鸣耗尽充能，星决后两格恢复，刷新重�
   const rows = page.locator('.rotation-detail-row');
   await addSkillRow(page, 0, '涌雷动之跃');
   await expect(chip).toContainText('可用 · 充能 1/2');
+  const chase = page.locator('.rotation-skill-card').first().locator('.skill-block').filter({ hasText: '涌雷动之跃' })
+    .locator('tr').filter({ hasText: '追击' }).getByRole('button', { name: '加入轴' }).first();
+  await chase.click();
+  await rows.last().click();
+  await expect(rows.last()).toContainText('追击');
+  await expect(chip).toContainText('可用 · 充能 1/2');
   await addSkillRow(page, 0, '涌雷动之跃');
   await rows.last().click();
   await expect(chip).toContainText('充能 0/2');

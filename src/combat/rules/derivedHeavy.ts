@@ -50,13 +50,17 @@ const jessie: Chain = {
   payable: jessieFullHit,
 };
 
+export function heavyChain(hero: string) {
+  return hero === abby.hero ? abby : hero === jessie.hero ? jessie : undefined;
+}
+
 export function isDerivedHeavy(step: SupportStep) {
   return step.extension === 'heavyII' || step.extension === 'heavyIII';
 }
 
 /** 一次准备限入场、星鸣、星决各一个窗口。先保留不接的选择，不能把后续产印借给入场。 */
 export function heavyRoutes(base: SupportAction[], hero: string, grade: number, basic: string) {
-  const chain = hero === abby.hero ? abby : hero === jessie.hero ? jessie : undefined;
+  const chain = heavyChain(hero);
   if (!chain || !basic) return [base];
   const skill = `${hero}01`, clauses = paymentClauses(skill, basic);
   if (clauses.length !== (chain === abby ? 1 : 2)) throw Error(`派生重击费用变化 ${skill}`);

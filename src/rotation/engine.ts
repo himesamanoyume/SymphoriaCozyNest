@@ -13,6 +13,7 @@ import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRul
 import { skillShield } from '../combat/rules/katalu';
 import { contactRecovery } from '../combat/rules/recovery';
 import { applyGains, pulseGains, restore, startPulse, type ActorEnergy } from './energy';
+import { missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
 import { extraWood } from '../combat/rules/symphoria';
 import { abyssSetup } from './abyss';
 import {
@@ -88,6 +89,7 @@ interface SimState {
   readyAt: Map<string, number>;
   echoDue: Map<number, number[]>;
   triggerDue: Map<string, number>;
+  follows: Map<number, FollowState>;
   energy: Map<number, ActorEnergy>;
   symphoria: Map<number, SymphoriaState>;
   battles: Map<number, BattleHandle>;
@@ -237,6 +239,7 @@ function cloneState(state: SimState): SimState {
     readyAt: new Map(state.readyAt),
     echoDue: new Map([...state.echoDue].map(([actor, due]) => [actor, [...due]])),
     triggerDue: new Map(state.triggerDue),
+    follows: new Map(state.follows),
     energy: new Map([...state.energy].map(([index, value]) => [index, { ...value }])),
     symphoria: new Map([...state.symphoria].map(([index, value]) => [index, { ...value }])),
     battles: new Map([...state.battles].map(([index, battle]) => [index, battle.clone()])),
@@ -810,7 +813,7 @@ export class RotationRunner {
       this.state = {
         abyss, abyssIds: new Set(input.effects.flatMap(e => e.kind === 'abyss' && e.presetId ? [e.presetId] : [])),
         time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: input.actors.find(a => a.index === 0)?.index,
-        readyAt: new Map(), echoDue: new Map(), triggerDue: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
+        readyAt: new Map(), echoDue: new Map(), triggerDue: new Map(), follows: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
         battles: initialBattles(input.actors), buffs: initialBuffs(input.actors), buffRevision: 0,
         marks: {}, totalDamage: 0,
         rows: [], actions: 0, valid: true, killed: false, killTimeMs: 0,
@@ -1027,11 +1030,22 @@ export class RotationRunner {
       return { ok: false, stopped: true };
     }
     const heroParts = action.parts?.length ? action.parts : [action];
-    const joint = actionKindOf(action) === '星结合击';
+    const actionKind = actionKindOf(action);
+    const joint = actionKind === '星结合击';
     const jointPet = joint ? actor.jointPet : undefined;
     const parts = jointPet ? [...heroParts, { ...jointPet.part, id: heroParts[0].id }] : heroParts;
-    if (action.prerequisiteMissing) {
-      const reason = `需先执行前置段：${action.prerequisiteMissing}`;
+    const firstPart = heroParts[0].component;
+    const follow = action.source === 'hero' && separateFollow(firstPart);
+    const isEcho = !follow && action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
+    const key = `${action.actor}:${action.skillId}`;
+    const readyTime = follow ? 0 : isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
+    const start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
+    // 只在执行分支上更新派生条件，未施放的候选不能消费许可或改写兄弟分支。
+    const forms = { ...state.follows.get(actor.index) };
+    if (state.prevActor !== actor.index) forms.previous = undefined;
+    const reason = action.prerequisiteMissing ? `需先执行前置段：${action.prerequisiteMissing}`
+      : action.source === 'hero' ? missingFollow(forms, actor, firstPart, start) : undefined;
+    if (reason) {
       if (strict) {
         state.valid = false;
         state.invalidReason = `${action.skillTitle} ${reason}`;
@@ -1053,11 +1067,6 @@ export class RotationRunner {
     let windHits = priorWind?.wind ? 0 : priorWind?.whispers ?? 0;
     let windAwarded = false;
     let echoAwarded = false;
-    const actionKind = actionKindOf(action);
-    const isEcho = action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
-    const key = `${action.actor}:${action.skillId}`;
-    const readyTime = isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
-    const start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
     const actionMs = Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
     const chainMs = joint || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
@@ -1260,10 +1269,12 @@ export class RotationRunner {
 
     this.recoverUntil(start, end, action.actor);
     // 沿用排轴的施放事件时刻；周期从事件后第一跳开始，重新施放只刷新同源计时。
-    if (energy && action.source === 'hero') startPulse(energy, action.skillId, actionKind, end);
+    if (energy && action.source === 'hero' && !follow) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
     const actCast = state.actions + 1;
     if (actionKind === '星携技') state.carryAt = end;
+    if (action.source === 'pet') forms.previous = undefined;
+    state.follows.set(actor.index, forms);
     let partyEnergy = action.source === 'pet' && state.abyssIds.has('1010007') ? 5 : 0;
     if (actionKind === '重击' && state.abyssIds.has('1020004') && state.carryAt !== undefined
       && start - state.carryAt <= 3000 && start >= (state.giftReadyAt ?? 0)) {
@@ -1326,6 +1337,7 @@ export class RotationRunner {
     const slot = due?.length ?? 0;
     if (due) state.echoDue.set(actor.index, due);
     const setCooldown = (duration: number) => {
+      if (follow) return;
       if (due) due[slot] = start + echoCooldown(action.skillId, actorGrade, actor.panel, duration).adjusted;
       else if (duration > 0) state.readyAt.set(key, start + duration);
       else state.readyAt.delete(key);
@@ -1443,6 +1455,8 @@ export class RotationRunner {
       }
       const effects = part.source === 'pet' ? petEffects : this.input.effects;
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
+      const igniteCast = part.source === 'hero' && !isSummonHit(part.component)
+        && rememberAction(forms, actor, part, actionKind, end, item === planned[0]);
       const hitCount = Math.max(1, hits);
       const single = { ...part.component, hits: 1 };
       const weak = part.component.nativeElementId === undefined ? 0
@@ -1534,7 +1548,10 @@ export class RotationRunner {
           }
           const hitSkillId = part.skillId || action.skillId;
           if (contact && energy && part.source === 'hero' && !joint) {
-            contact({ row: { component: single, before: state.marks, time: end / 1000 },
+            const ignitePaid = !hitIndex && single.mark?.skillId === '10800101' && part.consume.火 && forms.previous?.owner === '10800105';
+            if (ignitePaid) forms.ignite = end + 15000;
+            const ignite = ignitePaid || (igniteCast && !hitIndex);
+            contact({ row: { component: single, before: state.marks, time: end / 1000, ...(ignite ? { signal: { kind: 'ignite' as const } } : {}) },
               hit: { index: hitIndex, total: hits }, skill: hitSkillId, action: actionKind, grade: actorGrade,
               start: hitSeq === 1, cast: actCast, line: hitSeq, summon: isSummonHit(single), timed: true, uncertain: uncertain!,
               ready: (id, seconds) => triggerReady(state, actor.index, id, seconds, end),
