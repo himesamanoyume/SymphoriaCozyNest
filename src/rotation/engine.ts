@@ -34,6 +34,8 @@ interface EnemyState extends RotationEnemy {
   hpBars: number[];
   rageStages: NonNullable<RotationEnemy['rageStages']>;
   barIndex: number;
+  joint?: { points: number[]; toughnessRate: number };
+  jointUntil: number;
 }
 
 interface ActorEnergy {
@@ -167,6 +169,8 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data']): 
   const state: EnemyState = {
     ...enemy,
     breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
+    joint: profile?.joint,
+    jointUntil: 0,
     canBreak,
     hpBars,
     rageStages,
@@ -647,6 +651,7 @@ export function rotationEnemySnapshot(enemy: EnemyState, wave: number, timeMs: n
     toughnessMax: enemy.canBreak ? Math.round(enemy.toughnessMax) : 0,
     broken: enemy.broken && enemy.brokenUntil > timeMs,
     brokenRemainingMs,
+    ...(enemy.alive && enemy.jointUntil > timeMs && !enemy.broken ? { jointRemainingMs: enemy.jointUntil - timeMs } : {}),
     enraged: enemy.enraged,
     barIndex: enemy.barIndex,
     barCount: enemy.hpBars.length,
@@ -659,6 +664,24 @@ export function rotationEnemySnapshot(enemy: EnemyState, wave: number, timeMs: n
 
 function snapshotAll(state: SimState, timeMs: number): RotationEnemySnapshot[] {
   return state.waves.flatMap((wave, waveIndex) => wave.map(enemy => rotationEnemySnapshot(enemy, waveIndex, timeMs)));
+}
+
+// kinsAtkPoint 仅在可破架势的目标上配置。导出缺少判断方向与计时器调用点，
+// 暂按剩余架势下穿节点时打开一次机会，已破架势或复原后不沿用旧机会。
+function reduceToughness(enemy: EnemyState, amount: number, time: number, timerMs: number): boolean {
+  const before = enemy.toughness;
+  enemy.toughness = Math.max(0, before - amount);
+  if (enemy.toughness === 0) {
+    enemy.jointUntil = 0;
+    enemy.broken = true;
+    enemy.brokenUntil = time + (enemy.breakDurationMs ?? ROTATION_BREAK_MS);
+    return true;
+  }
+  if (timerMs > 0 && enemy.joint?.points.some(point => {
+    const threshold = enemy.toughnessMax * point / 10000;
+    return before > threshold && enemy.toughness <= threshold;
+  })) enemy.jointUntil = time + timerMs;
+  return false;
 }
 
 function expireEnemies(state: SimState, timeMs: number): void {
@@ -793,6 +816,16 @@ export class RotationRunner {
     return snapshotAll(this.state, timeMs);
   }
 
+  private jointTarget(at = this.state.time): EnemyState | undefined {
+    return this.state.waves[this.state.waveIndex]?.find(enemy => enemy.alive && enemy.canBreak
+      && !enemy.broken && enemy.jointUntil > at);
+  }
+
+  canJointStrike(actor: number): boolean {
+    const pet = this.actorMap.get(actor)?.jointPet;
+    return !!pet && !!this.jointTarget() && (this.state.readyAt.get(`${actor}:${pet.part.skillId}`) ?? 0) <= this.state.time;
+  }
+
   private recordSkipped(
     segment: RotationSegment,
     actor: RotationActorBuild | undefined,
@@ -904,7 +937,10 @@ export class RotationRunner {
       state.invalidReason = `角色 ${action.actor} 不在队伍中`;
       return { ok: false, stopped: true };
     }
-    const parts = action.parts?.length ? action.parts : [action];
+    const heroParts = action.parts?.length ? action.parts : [action];
+    const joint = actionKindOf(action) === '星结合击';
+    const jointPet = joint ? actor.jointPet : undefined;
+    const parts = jointPet ? [...heroParts, { ...jointPet.part, id: heroParts[0].id }] : heroParts;
     if (action.prerequisiteMissing) {
       const reason = `需先执行前置段：${action.prerequisiteMissing}`;
       if (strict) {
@@ -976,8 +1012,23 @@ export class RotationRunner {
     const key = `${action.actor}:${action.skillId}`;
     const ready = state.readyAt.get(key) ?? 0;
     const start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs), ready) + (options.switchMs ?? 0);
-    const actionMs = Math.max(0, action.durationMs);
-    const chainMs = action.chainMs === undefined || !Number.isFinite(action.chainMs)
+    const jointTarget = joint ? this.jointTarget(start) : undefined;
+    if (joint) {
+      const reason = !jointPet ? '未携带可合击的奇波'
+        : !jointTarget ? '当前没有星结合击机会'
+        : (state.readyAt.get(`${action.actor}:${jointPet.part.skillId}`) ?? 0) > start ? '奇波合击冷却中' : '';
+      if (reason) {
+        if (strict) {
+          state.valid = false;
+          state.invalidReason = reason;
+          return { ok: false, stopped: true };
+        }
+        this.recordSkipped(parts[0], actor, state.time, reason);
+        return { ok: false, skipped: reason };
+      }
+    }
+    const actionMs = Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
+    const chainMs = joint || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
     // 命中与快照发生在动作可衔接点；下一次施放立即从这里开始，不等完整动作时长。
     const end = start + chainMs;
@@ -986,6 +1037,10 @@ export class RotationRunner {
       state.valid = false;
       state.invalidReason = timeLimitReason(this.maxMs);
       return { ok: false, stopped: true };
+    }
+    if (jointTarget && jointPet) {
+      jointTarget.jointUntil = 0;
+      state.readyAt.set(`${action.actor}:${jointPet.part.skillId}`, start + jointPet.part.cooldownMs);
     }
     expireEnemies(state, end);
 
@@ -997,15 +1052,14 @@ export class RotationRunner {
     advanceBattles(state, end);
     const actCast = state.actions + 1;
     const actionKind = actionKindOf(action);
-    const heroMode = action.source !== 'pet';
     let hitSeq = 1;
     const snapshotCache = new Map<string, ActorSnapshot>();
-    const snapshotFor = (kind: string): ActorSnapshot => {
+    const snapshotFor = (kind: string, segment = action): ActorSnapshot => {
       const rev = [...state.battles.values()].map(battle => battle.revision).join(',');
-      const key = `${action.actor}|${kind}|${end}|${state.buffRevision}|${rev}`;
+      const key = `${action.actor}|${segment.source}|${kind}|${end}|${state.buffRevision}|${rev}`;
       let snapshot = snapshotCache.get(key);
       if (!snapshot) {
-        snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, action, end, heroMode);
+        snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet');
         snapshotCache.set(key, snapshot);
       }
       return snapshot;
@@ -1127,7 +1181,8 @@ export class RotationRunner {
         this.recordSkipped(part, actor, end, '需在风息期间用重击累计 4 层绽放后自动触发', item.marksBefore, carry);
         continue;
       }
-      const partKind = part.component.category || actionKind;
+      const petStrike = joint && part.source === 'pet';
+      const partKind = joint ? actionKind : part.component.category || actionKind;
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const hitCount = Math.max(1, hits);
       const single = { ...part.component, hits: 1 };
@@ -1140,8 +1195,9 @@ export class RotationRunner {
       for (let hitIndex = 0; hitIndex < hitCount; hitIndex++) {
         const alive = waveAlive(state, state.waveIndex);
         if (!alive.length) break;
-        const targets = part.targets > 0 ? alive.slice(0, part.targets) : alive.slice(0, 1);
-        const snapshot = snapshotFor(partKind);
+        if (jointTarget && !jointTarget.alive) break;
+        const targets = jointTarget ? [jointTarget] : alive.slice(0, Math.max(1, part.targets));
+        const snapshot = snapshotFor(partKind, petStrike ? part : action);
         lastSnapshot = snapshot;
         const mods = modsFor(snapshot);
         // 架势破坏效率以 1 倍为基准，面板 222 与临时效果都是百分点加成（2000 = +20%）。
@@ -1186,16 +1242,17 @@ export class RotationRunner {
           hitDamage += actual;
           if (enemy.hp <= 0) { enemy.alive = false; killedAny = true; }
           else syncEnemyBars(enemy);
-          if (enemy.alive && enemy.canBreak && !enemy.broken && weak > 0 && sourceBreak > 0 && enemy.toughness > 0) {
+          if (enemy.alive && enemy.canBreak && !enemy.broken && enemy.toughness > 0) {
             // 破韧值（230）× 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减。
-            // 不是目标架势上限的百分比：普通技能只按来源破韧值扣少量，破坏职业、奇波与星结合击由各自破韧值和倍率决定。
-            const reduce = roundHalfToEven(sourceBreak * (weak / 10000) * efficiency);
-            enemy.toughness = Math.max(0, enemy.toughness - reduce);
-            if (enemy.toughness <= 0) {
-              enemy.broken = true;
-              enemy.brokenUntil = end + (enemy.breakDurationMs ?? ROTATION_BREAK_MS);
-              brokeThisHit = true;
+            // 普通命中仅按来源属性削韧，不按敌人的架势上限扣减。
+            const reduce = weak > 0 && sourceBreak > 0 ? roundHalfToEven(sourceBreak * (weak / 10000) * efficiency) : 0;
+            // elementFormula 223：只有合击奇波段另计一次百分比击破，事件绑定为推算。
+            let extra = 0;
+            if (petStrike && jointPet && enemy.joint && hitIndex === 0) {
+              extra = roundHalfToEven(enemy.toughnessMax * enemy.joint.toughnessRate / 10000 * jointPet.percent / 10000);
+              if (this.collectRows) calculations[calculations.length - 1].jointBreak = Math.min(extra, Math.max(0, enemy.toughness - reduce));
             }
+            if (reduce + extra > 0 && reduceToughness(enemy, reduce + extra, end, joint ? 0 : this.input.data.joint?.timerMs ?? 0)) brokeThisHit = true;
           }
         }
         if (hitAny) {
@@ -1249,9 +1306,10 @@ export class RotationRunner {
           state.rows.push({
             index: state.rows.length, segmentId: part.id, actor: part.actor, actorName: actor.name,
             skillId: part.skillId, skillTitle: part.skillTitle, componentName: part.component.name,
+            ...(petStrike ? { derived: '奇波合击' } : {}),
             element: part.component.element, type: part.component.type, category: part.component.category,
             startMs: start, endMs: end, timeMs: end,
-            durationMs: part.durationMs || action.durationMs, chainMs,
+            durationMs: joint ? actionMs : part.durationMs || action.durationMs, chainMs,
             delayMs: action.delayMs, targetCount: targets.length, damage: hitDamage,
             ...(hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
             enemies: this.snapshots(end),

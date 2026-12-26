@@ -25,6 +25,8 @@ export interface RotationRageStage {
 
 export interface RotationEnemyPhaseData {
   breakDurationMs?: number;
+  /** kinsAtkPoint 和 WP_BREAK_TOUGH，均保留万分比原值。 */
+  joint?: { points: number[]; toughnessRate: number };
   /** 解包 get_hpIndex 的血条权重；每项占最大生命的比例份额 */
   hpBars: number[];
   rageStages: RotationRageStage[];
@@ -39,6 +41,11 @@ export interface RotationData {
   recovery?: Record<string, [number, number, number]>;
   /** 奇波特技能量：key 为特技 skillId。 */
   petEnergy?: Record<string, { max: number; initial: number; cost: number }>;
+  joint?: {
+    timerMs: number;
+    skills: Record<string, { elementId: number; element: string; ratios: number[]; cooldownMs: number }>;
+    pets: Record<string, { skillId: string; percent: number; levels: number[] }>;
+  };
   abyssBuffs: { id: string; name: string; text: string; effect?: RotationPresetEffect }[];
   buffGroups: { id: string; buffs: string[] }[];
   /** 敌人 ID → 解包多血条与狂暴阶段配置 */
@@ -205,6 +212,8 @@ export interface RotationActorBuild {
   };
   /** 切换角色时按入场/离场相别自动触发的星携技。 */
   carries?: RotationCarryAction[];
+  /** 与英雄星结合击一起结算的奇波段，不占用奇波特技。 */
+  jointPet?: { part: RotationSegment; percent: number };
 }
 
 export interface RotationSegment {
@@ -257,6 +266,7 @@ export interface RotationEnemySnapshot {
   toughnessMax: number;
   broken: boolean;
   brokenRemainingMs: number;
+  jointRemainingMs?: number;
   enraged: boolean;
   /** 当前血条索引与血条总数（解包 get_hpIndex 权重）。 */
   barIndex: number;
@@ -283,6 +293,7 @@ export interface RotationRowCalculation {
   enemyName: string;
   expected: number;
   actual: number;
+  jointBreak?: number;
   panel: Record<string, number>;
   result: DamageResult;
   explanation?: DamageExplain;

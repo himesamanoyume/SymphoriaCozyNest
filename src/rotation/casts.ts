@@ -122,6 +122,10 @@ export function buildCastPlans(
     for (const [groupIndex, group] of groups.entries()) {
       if (!group.length) continue;
       const kind = isPet ? '特技' : actionOf(group[0]);
+      const joint = kind === '星结合击';
+      // 208 槽的 24 个合击子技能在 skillsubLogic 都为零耗能、零冷却。
+      const skillId = joint ? group[0].nativeSkillId ?? `${skill.id}:joint` : skill.id;
+      const skillTitle = joint ? '星结合击' : skill.title;
       const castId = `${actorIndex}:${skill.id}:${groupIndex}`;
       const parts: RotationSegment[] = [];
       let previous: DamageComponent[] = [];
@@ -133,11 +137,11 @@ export function buildCastPlans(
           actor: actorIndex,
           componentKey: component.key,
           component,
-          skillTitle: skill.title,
+          skillTitle,
           panel: meta.panel,
           heroLevel: meta.heroLevel,
-          consume: { ...(component.requiredMarks ?? {}) },
-          produce: suggestedProduction(skill, component, previous),
+          consume: joint ? {} : { ...(component.requiredMarks ?? {}) },
+          produce: joint ? {} : suggestedProduction(skill, component, previous),
           delayMs: 0,
           targets: 1,
           durationMs: meta.durationMs,
@@ -145,7 +149,7 @@ export function buildCastPlans(
           cooldownMs: 0,
           energyCost: 0,
           energyPool: meta.energyPool,
-          skillId: meta.skillId,
+          skillId: joint ? skillId : meta.skillId,
           source: meta.source,
           selfMods: meta.selfMods,
         });
@@ -158,7 +162,7 @@ export function buildCastPlans(
       // 当前导出没有命中/取消帧，整次施放按完整动作时长衔接下一动作。
       const chainMs = durationMs;
       const isPrimaryKind = kind === skill.kind;
-      const cooldownMs = isPet ? Math.max(0, firstMeta.cooldownMs) : baseCooldown;
+      const cooldownMs = joint ? 0 : isPet ? Math.max(0, firstMeta.cooldownMs) : baseCooldown;
       const hitCooldownMs = !isPet && isPrimaryKind && overrideCooldown !== undefined
         ? Math.max(cooldownMs, overrideCooldown)
         : cooldownMs;
@@ -169,16 +173,16 @@ export function buildCastPlans(
       const weight = parts.reduce((sum, part) => sum
         + Math.max(0, part.component.ratio) * Math.max(1, part.component.hits)
         * (part.component.type === 'overload' ? 1.25 : 1), 0);
-      const energyCost = isPet ? Math.max(0, firstMeta.energyCost) : Math.max(0, options.energyCost ?? 0);
+      const energyCost = joint ? 0 : isPet ? Math.max(0, firstMeta.energyCost) : Math.max(0, options.energyCost ?? 0);
       const energyPool = isPet ? 'pet' as const : 'hero' as const;
       const segment: RotationSegment = {
         id: castId,
         actor: actorIndex,
         componentKey: first.componentKey,
         component: first.component,
-        skillTitle: skill.title,
+        skillTitle,
         kind,
-        ...(options.heals ? { heals: true } : {}),
+        ...(options.heals && !joint ? { heals: true } : {}),
         panel: first.panel,
         heroLevel: first.heroLevel,
         consume: {},
@@ -191,13 +195,13 @@ export function buildCastPlans(
         hitCooldownMs,
         energyCost,
         energyPool,
-        skillId: skill.id,
+        skillId,
         source: isPet ? 'pet' : 'hero',
         selfMods: first.selfMods,
         parts,
       };
       plans.push({
-        id: castId, actor: actorIndex, skillId: skill.id, skillTitle: skill.title, kind,
+        id: castId, actor: actorIndex, skillId, skillTitle, kind,
         source: isPet ? 'pet' : 'hero', cooldownMs, hitCooldownMs, energyCost,
         energyPool, durationMs, chainMs, weight, auto,
         firstPartName: first.component.name, parts, segment,

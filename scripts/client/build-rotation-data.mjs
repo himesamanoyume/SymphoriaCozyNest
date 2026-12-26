@@ -33,16 +33,8 @@ for (const [id, state, , , , , fpsText, frameText, , , , limited] of rows('skill
   timingOk++;
 }
 
-const formulas = JSON.parse(readFileSync('public/data/hero-formulas.json', 'utf8'));
 const weakBreak = {};
 const recovery = {};
-for (const [elementId, row] of Object.entries(formulas.elements)) {
-  if (!row.unresolved && Number.isFinite(row.weakBreak) && row.weakBreak > 0) weakBreak[elementId] = row.weakBreak;
-  // 装备/技能元素配置的 SP 回复：角色 SP/10000、奇波 SP/10000、间隔毫秒。
-  if (!row.unresolved && Array.isArray(row.recovery) && row.recovery.some(value => value > 0)) {
-    recovery[elementId] = row.recovery;
-  }
-}
 
 // 当前只用 4.1.0 导出数据：没有导出命中/取消帧，衔接时间按完整动作时长处理。
 // 不读取任何 promilia.wiki 快照或派生数据。
@@ -51,10 +43,20 @@ for (const [elementId, row] of Object.entries(formulas.elements)) {
 // spCost 按上限百分比换算（多数为 100，即充满一次）；回复来自元素配置 get_petRecoverSP。
 const petEnergy = {};
 const petSkills = JSON.parse(readFileSync('public/data/pet-skills.json', 'utf8'));
+const globals = Object.fromEntries(rows('game').map(row => [row[0], Number(fields(row).get_intVal)]));
+if (!globals.PET_BREAKSKILLLIST || !(globals.PET_BREAKSKILL_TIMER > 0)) throw Error('缺少合击槽位或计时配置');
+const jointFormula = fields(rows('elementFormula').find(row => row[0] === '223') ?? []).get_functionOutput;
+if (jointFormula !== 'target.WEAKNESS_POINT_MAX[0]*target.WP_BREAK_TOUGH[0]/10000*self.WP_BREAK_PERCENT[0]/10000') {
+  throw Error('击破公式发生变化，请核对排轴结算');
+}
+const jointIds = new Set(Object.values(petSkills).flatMap(pet => pet.skills
+  .filter(skill => skill.category === '合击' && skill.slot === globals.PET_BREAKSKILLLIST).map(skill => skill.id)));
+const jointCooldown = new Map();
 const petSpecialIds = new Set(Object.values(petSkills).flatMap(pet =>
   (pet.skills ?? []).filter(skill => String(skill.category) === '特技').map(skill => String(skill.id))));
 for (const row of rows('skillsubLogic')) {
   const f = fields(row), id = f.get_skillId;
+  if (jointIds.has(id)) jointCooldown.set(id, Number(f.get_coolDown));
   if (!id || !petSpecialIds.has(id)) continue;
   const max = Number(f.get_kiBoSpMax) || 0;
   const initial = Number(f.get_kiBoInitialSp) || 0;
@@ -62,6 +64,43 @@ for (const row of rows('skillsubLogic')) {
   if (!max && !rawCost) continue;
   const cost = max > 0 && rawCost > 0 ? Math.min(max, Math.round(max * rawCost) / 100) : rawCost;
   petEnergy[id] = { max, initial, cost };
+}
+
+// 按技能等级表的显示倍率筛掉同技能下的辅助元素，再用元素配置核实属性和破韧倍率。
+const levelRatios = new Map(rows('skill-levels').filter(row => jointIds.has(row[1]) && row[6] === 'OK')
+  .map(row => [row[0], Math.round(parseFloat(row[7]) * 100)]));
+const jointSkills = {};
+const jointElements = new Map();
+for (const [, id, el, lv, , status, params] of rows('skill-element-values')) {
+  if (!jointIds.has(id) || status !== 'OK') continue;
+  const ratio = Number(/(?:^|;)1=(\d+)(?:;|$)/.exec(params)?.[1]);
+  if (ratio !== levelRatios.get(`${id}_${lv}`)) continue;
+  const skill = jointSkills[id] ??= { elementId: Number(el), ratios: [], cooldownMs: jointCooldown.get(id) };
+  if (skill.elementId !== Number(el) || skill.ratios[lv - 1] !== undefined) throw Error(`合击倍率冲突 ${id}/${lv}`);
+  skill.ratios[lv - 1] = ratio / 100;
+  jointElements.set(el, skill);
+}
+// 旧英雄公式目录仅用作可选元素索引；结算数值一律取本次导出，逐页处理大表。
+const heroElements = JSON.parse(readFileSync('public/data/hero-formulas.json', 'utf8')).elements;
+const seenElements = new Set();
+for (const file of pagesFor(files, version, 'element-config')) {
+  for (const line of readFileSync(join(dir, file), 'utf8').split(/\r?\n/).slice(1)) {
+    const [, el] = line.split('\t', 2);
+    const joint = jointElements.get(el);
+    if (seenElements.has(el) || (!joint && !heroElements[el])) continue;
+    const f = fields(line.split('\t'));
+    if (f.get_isValidConfig !== 'true' || f.get_elementConfigId !== el || !f.get_elementName || f.get_elementName === '<nil>') continue;
+    seenElements.add(el);
+    if (joint) joint.element = '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)];
+    const rate = Number(f.get_weakBreakDamageRate);
+    if (rate > 0) weakBreak[el] = rate;
+    const sp = [f.get_recoverSP, f.get_petRecoverSP, f.get_recoverInterval].map(Number);
+    if (sp[0] > 0 || sp[1] > 0 || (!joint && sp[2] > 0)) recovery[el] = sp;
+  }
+}
+for (const id of jointIds) {
+  const skill = jointSkills[id];
+  if (!skill?.element || !Number.isFinite(skill.cooldownMs) || skill.ratios.filter(Number.isFinite).length !== 5 || !weakBreak[skill.elementId]) throw Error(`合击数据不完整 ${id}`);
 }
 
 // 深渊增益先按静态正文直观归类；只有能以本站现有乘区明确表达的才给出建议字段，
@@ -117,6 +156,16 @@ for (const row of rows('enemyPack')) {
 const templates = new Map(rows('template-value').map(row => [row[0], Object.fromEntries(
   (fields(row).get_baseAttribute ?? '').split('|').map(pair => pair.split('#')),
 )]));
+const jointPets = {};
+for (const [id, pet] of Object.entries(petSkills)) {
+  const skill = pet.skills.find(item => jointIds.has(item.id));
+  const percent = Number(templates.get(id)?.[223]);
+  if (skill && Number.isFinite(percent)) jointPets[id] = { skillId: skill.id, percent, levels: [1] };
+}
+for (const row of rows('pet-skill')) {
+  const f = fields(row), pet = jointPets[f.get_petId];
+  if (pet) pet.levels[Number(f.get_skillLevel) - 1] = Number(f.get_petLevel);
+}
 const enemyPhases = {};
 for (const row of rows('enemy')) {
   const id = row[0], f = fields(row);
@@ -139,14 +188,16 @@ for (const row of rows('enemy')) {
   }
   const template = templates.get(f.get_propertyId) ?? templates.get(id);
   const breakDurationMs = Number(template?.[219]);
-  enemyPhases[id] = { hpBars, rageStages, ...(breakDurationMs > 0 ? { breakDurationMs } : {}) };
+  const points = numberList(f.get_kinsAtkPoint);
+  const toughnessRate = Number(template?.[224]);
+  enemyPhases[id] = { hpBars, rageStages, ...(breakDurationMs > 0 ? { breakDurationMs } : {}),
+    ...(points.length && Number.isFinite(toughnessRate) ? { joint: { points, toughnessRate } } : {}) };
 }
 
 const data = {
   schema: 1,
   source: {
     exportVersion: version,
-    gameVersion: formulas.source?.gameVersion,
     sha256: hash(readFileSync(join(dir, 'export-4.1.0.txt'))),
     timingRows: timingOk,
   },
@@ -154,6 +205,7 @@ const data = {
   weakBreak,
   recovery,
   petEnergy,
+  joint: { timerMs: globals.PET_BREAKSKILL_TIMER, skills: jointSkills, pets: jointPets },
   abyssBuffs,
   buffGroups,
   enemyPhases,

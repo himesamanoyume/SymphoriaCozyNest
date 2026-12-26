@@ -103,6 +103,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       if (bestKill !== Infinity && item.runner.timeMs >= bestKill) continue;
       for (const action of actions) {
         input.signal?.throwIfAborted();
+        if (action.kind === '星结合击' && !item.runner.canJointStrike(action.actor)) continue;
         const beforeTime = item.runner.timeMs;
         const runner = item.runner.clone();
         const outcome = runner.step(action);

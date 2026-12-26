@@ -63,6 +63,61 @@ const buffSetup = (panel: Record<string, number>, overrides: Partial<RotationBuf
 });
 
 describe('排轴模拟', () => {
+  const jointData: RotationData = {
+    ...data, weakBreak: { 99: 10000, 107001148: 4166, 500001017: 1000 }, recovery: {},
+    joint: { timerMs: 10000, pets: {}, skills: {} },
+    enemyPhases: { boss: { hpBars: [1], rageStages: [], joint: { points: [7000], toughnessRate: 8000 } } },
+  };
+  const jointActor: RotationActorBuild = { ...actors[0], skills: { starSkillId: 'star' }, jointPet: {
+    percent: 4000, part: segment('pet', { skillId: '50000112', source: 'pet', panel: { '1': 200, '230': 160 },
+      component: component('迅狼咬', 100, 1, { category: '星结合击', nativeElementId: 500001017 }), cooldownMs: 5000 }),
+  } };
+  const open = segment('star', { skillId: 'star', cooldownMs: 18000, component: component('star', 100, 1, { nativeElementId: 99 }) });
+  const joint = segment('joint', { skillId: '10700126', kind: '星结合击',
+    component: component('joint', 84, 1, { category: '星结合击', nativeElementId: 107001148 }) });
+  const jointInput = { actors: [jointActor], effects: [], data: jointData,
+    waves: [{ id: 'w', name: '首领', gapMs: 0, enemies: [enemy('boss', 100000, { toughnessMax: 2750, toughness: 2300, canBreak: true })] }] };
+
+  it('合击节点只开放一次，英雄与奇波用各自面板，额外击破只算一次，星鸣冷却独立', () => {
+    const result = simulateRotation({ ...jointInput, segments: [joint, open, joint, joint] });
+    expect(result.rows.map(r => r.damage)).toEqual([0, 1000, 840, 200, 0]);
+    expect(result.rows[0].skipped).toContain('没有星结合击机会');
+    expect(result.rows[1].enemies[0].jointRemainingMs).toBe(10000);
+    expect(result.rows[2].enemies[0].toughness).toBe(1925 - 156);
+    expect(result.rows[3].enemies[0].toughness).toBe(1925 - 156 - 16 - 880);
+    expect(result.rows[3].calculations?.[0].jointBreak).toBe(880);
+    expect(result.rows[3].skillStates?.[0].starRemainingMs).toBe(16000);
+    expect(result.rows[3].energy[0].pet).toBe(0);
+    expect(result.rows[4].skipped).toContain('没有星结合击机会');
+    expect(result.killTimeMs).toBe(2000);
+  });
+
+  it('合击机会到期、无奇波、没有节点或已击破时不能施放；克隆独立消费', () => {
+    const runner = createRotationRunner({ ...jointInput, segments: [] });
+    runner.step(open);
+    const fork = runner.clone();
+    expect(fork.step(joint).ok).toBe(true);
+    expect(runner.canJointStrike(0)).toBe(true);
+    expect(runner.step({ ...joint, delayMs: 10000 }).ok).toBe(false);
+    for (const input of [{ ...jointInput, actors }, { ...jointInput, data },
+      { ...jointInput, data: { ...jointData, weakBreak: { 99: 100000 } } }]) {
+      const result = simulateRotation({ ...input, segments: [open, joint], strict: true });
+      expect(result.valid).toBe(false);
+      expect(result.rows).toHaveLength(1);
+    }
+  });
+
+  it('搜索在合击机会内可选用合击，候选重放不重复追加奇波段', async () => {
+    const input = { ...jointInput, waves: [{ ...jointInput.waves[0], enemies: [{ ...jointInput.waves[0].enemies[0], hp: 2000, maxHp: 2000 }] }] };
+    const output = await solveRotation({ ...input, auto: true, segments: [], actions: [open, joint], maxMs: 5000 });
+    const best = output.solutions[0];
+    expect(best.order).toEqual(['star', 'joint']);
+    const replay = simulateRotation({ ...input, segments: best.segments });
+    expect(replay.rows.map(row => row.skillId)).toEqual(['star', '10700126', '50000112']);
+    expect(replay.killTimeMs).toBe(best.killTimeMs);
+    expect(replay.totalDamage).toBe(2000);
+  });
+
   it('按动作时长从 t=0 连续执行到击杀，并记录逐段快照', () => {
     const result = simulateRotation({
       segments: [segment('a'), segment('a'), segment('a')], actors, effects: [], data,

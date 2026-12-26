@@ -339,6 +339,30 @@ test('排轴普通普攻按来源破韧值扣少量架势，不再按目标架�
   await expect(page.locator('.rotation-row-detail')).toContainText('已破韧 · 剩余 11.00s');
 });
 
+test('排轴森彩灵蝶的合击机会可用一次，英雄和迅狼各结算一击', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
+    ['107001', '', ''].map((heroId, i) => ({ heroId, level: 100, grade: 0, pet: i ? null : '500001', equipment: [null, null, null, null, null] })),
+  )));
+  await page.goto('/rotation');
+  const head = page.locator('.rotation-enemy-head').first();
+  await head.locator('.rotation-enemy-combo .cbx-display').click();
+  await head.locator('.rotation-enemy-combo .cbx-input').fill('森彩灵蝶');
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '森彩灵蝶' }).last().click();
+  await expect(page.locator('.rotation-rage-plan')).toContainText('剩余架势降至 70%');
+  await page.locator('.rotation-enemy-fields input').nth(4).fill('1930');
+  await page.locator('.rotation-skill-card .skill-add-cell button').first().click();
+  await expect(page.locator('.rotation-row-detail')).toContainText('星结合击机会（推算）');
+  await addMainSkillRow(page, '穿流之舞', '星结合击');
+  const rows = page.locator('.rotation-detail-row');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(2)).toContainText('迅狼 · 星结合击 · 迅狼咬');
+  await rows.nth(2).locator('.axis-result-calc').click();
+  await expect(page.getByText(/奇波合击额外削减架势 880/)).toBeVisible();
+  await addMainSkillRow(page, '穿流之舞', '星结合击');
+  await expect(rows.nth(3)).toContainText('未触发');
+  await expect(rows).toHaveCount(4);
+});
+
 test('排轴目标敌人的狂暴阶段来自解包血条权重，选择框与删除按钮同高', async ({ page }) => {
   await page.goto('/rotation');
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });

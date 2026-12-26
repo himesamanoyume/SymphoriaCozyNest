@@ -91,6 +91,7 @@ function enemyPhaseFor(enemy: RotationEnemy, data: RotationData | null): Rotatio
   const bars = (enemy.hpBars ?? profile?.hpBars ?? []).map(Number).filter(value => Number.isFinite(value) && value > 0);
   return {
     hpBars: bars.length ? bars : [1],
+    joint: profile?.joint,
     breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
     rageStages: enemy.rageStages ?? profile?.rageStages ?? [],
   };
@@ -166,19 +167,41 @@ type ActionMeta = {
 function constructPetParsed(
   actorIndex: number, member: Member, petMap: PetSkillsMap, petBuildData: PetBuildData | null,
   rotationData: RotationData | null, inherited?: Readonly<Record<string, number>>,
-): { parsed: ParsedSkill[]; meta: Map<string, ActionMeta> } {
+): { parsed: ParsedSkill[]; meta: Map<string, ActionMeta>; jointPet?: RotationActorBuild['jointPet'] } {
   const meta = new Map<string, ActionMeta>();
   if (!member.pet || !petMap[member.pet] || !petBuildData) return { parsed: [], meta };
   const pet = petMap[member.pet];
   const petSkill = pet.skills.find(skill => String(skill.category) === "特技");
-  if (!petSkill) return { parsed: [], meta };
   const profile = petBuildData.pets[member.pet];
   if (!profile) return { parsed: [], meta };
   const build = member.petBuild ?? defaultPetBuild(profile);
   // 使用与奇波卡一致的当前面板（含奇波牵绊继承与直接填写的六维覆盖）。
   const outputPanel = petOutputPanelSafe(petBuildData, member.pet, build, inherited);
+  if (!outputPanel) return { parsed: [], meta };
+  const joint = rotationData?.joint?.pets[member.pet];
+  const spec = joint && rotationData?.joint?.skills[joint.skillId];
+  const linked = pet.skills.find(skill => skill.id === joint?.skillId);
+  let jointPet: RotationActorBuild['jointPet'];
+  if (joint && spec && linked) {
+    // 缺少升级表的雪绒花保留基础档，不套用别的奇波的升级表。
+    const tier = joint.levels.filter(level => level <= outputPanel.level).length - 1;
+    const key = `pet:${actorIndex}:${linked.id}:joint`;
+    const component: DamageComponent = {
+      key, name: linked.title, label: linked.title, category: '星结合击', basis: 'ATK', hits: 1,
+      ratio: spec.ratios[tier], element: spec.element, type: 'normal', canCrit: true,
+      native: true, nativeSkillId: linked.id, nativeElementId: spec.elementId,
+      sourceText: linked.descriptions[0]?.[tier] ?? '',
+    };
+    jointPet = { percent: joint.percent, part: {
+      id: key, componentKey: key, component, actor: actorIndex, source: 'pet', kind: '星结合击',
+      skillId: linked.id, skillTitle: `${pet.name} · 星结合击`, heroLevel: outputPanel.level,
+      panel: outputPanel.totals, consume: {}, produce: {}, targets: 1, delayMs: 0,
+      durationMs: (rotationData?.skills[linked.id]?.seconds ?? 0) * 1000, cooldownMs: spec.cooldownMs,
+    } };
+  }
+  if (!petSkill) return { parsed: [], meta, jointPet };
   const components = petTechniqueDamageSafe(pet);
-  if (!components.length || !outputPanel) return { parsed: [], meta };
+  if (!components.length) return { parsed: [], meta, jointPet };
   const constructed: DamageComponent[] = components.map((component, index) => ({
     ...component, key: `pet:${actorIndex}:${petSkill.id}:${index}`,
   }));
@@ -198,7 +221,7 @@ function constructPetParsed(
       energyCost, energyPool: "pet",
     });
   }
-  return { parsed: [skill], meta };
+  return { parsed: [skill], meta, jointPet };
 }
 
 // 这两个包装避免在数据未齐时让整个页面构建失败。
@@ -252,6 +275,7 @@ function buildActorViews(
       name: skillsMap[member.heroId]?.name ?? hero.name, level: member.level,
       panel: stats.totals, selfMods: stats.selfMods,
       skills: buildActorSkillMeta(member, skillsMap, petMap),
+      jointPet: pet.jointPet,
       // 深渊默认三名角色与三只奇波开场能量全满。
       energyMax: 100, energyInitial: 100,
       ...(petEnergy ? { petEnergyMax: petEnergy.max, petEnergyInitial: petEnergy.max } : {}),
@@ -328,7 +352,9 @@ function selectAutoActions(actorViews: ActorView[], plans: RotationCastPlan[]): 
       .sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id))
       .slice(0, 7);
     const petPlans = own.filter(plan => plan.source === 'pet');
+    const joint = actor.build.jointPet && plans.find(plan => plan.actor === actor.index && plan.kind === '星结合击');
     for (const plan of [...heroPlans, ...petPlans]) actions.push(plan.segment);
+    if (joint) actions.push(joint.segment);
   }
   return actions;
 }
@@ -351,6 +377,7 @@ function rotationSolveKeyFor(
     effects,
     locks,
     buffs: actors.map(actor => actor.buffs?.signature ?? null),
+    jointPets: actors.map(actor => actor.jointPet ?? null),
     carries: actors.map(actor => actor.carries?.map(item => [
       item.phase, item.segment.skillId, item.segment.componentKey, item.segment.component.ratio,
       item.segment.component.hits, item.segment.component.element, item.segment.cooldownMs,
@@ -544,6 +571,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
             <span className="battle-states-label">狂暴阶段</span>
             <div className="rotation-rage-lines">
               {enemy.canBreak && <span>破架势持续 {(phase.breakDurationMs ?? ROTATION_BREAK_MS) / 1000} 秒{!phase.breakDurationMs && "（按常见时长估算）"}，结束后恢复架势。</span>}
+              {enemy.canBreak && phase.joint && data?.joint && <span>星结合击（推算）：剩余架势降至 {phase.joint.points.map(point => `${point / 100}%`).join("、")} 时提示，{data.joint.timerMs / 1000} 秒内可用一次。奇波额外削减按架势上限 × {phase.joint.toughnessRate / 100}% × 奇波击破比例估算。</span>}
               {phase.rageStages.length === 0 && <span className="muted">
                 解包配置：{phase.hpBars.length} 条血条（权重 {phase.hpBars.join(" : ")}），无额外狂暴阶段，不自动进入狂暴。
               </span>}
@@ -706,6 +734,7 @@ function RowDetail({ row, statusActors }: { row: RotationRow | undefined; status
           <span className="muted">{enemy.alive ? "存活" : "已击杀"}</span>
           {enemy.enraged && <span className="combat-label warn">{enemy.enrageName ?? "狂暴"}</span>}
           {enemy.broken && <span className="combat-label warn">已破韧 · 剩余 {fmtTime(enemy.brokenRemainingMs)}</span>}
+          {!!enemy.jointRemainingMs && <span className="combat-label ok">星结合击机会（推算） · 剩余 {fmtTime(enemy.jointRemainingMs)}</span>}
         </div>
         {enemy.enraged && enemy.enrageDescription && <p className="rotation-enrage-desc muted">{enemy.enrageDescription}</p>}
         <div className="rotation-bar-row"><span>生命</span><div className="rotation-bar"><i style={{ width: `${Math.max(0, Math.min(100, enemy.hp / Math.max(1, enemy.maxHp) * 100))}%` }} /></div><b>{fmtNum(enemy.hp)} / {fmtNum(enemy.maxHp)}</b></div>
@@ -922,11 +951,11 @@ export default function Rotation() {
       out.push({
         id: `cast:${first.id}`, actor: plan.actor, componentKey: first.componentKey, component: first.component,
         skillTitle: plan.skillTitle, kind: plan.kind, panel: first.panel, heroLevel: first.heroLevel,
-        consume: {}, produce: {}, delayMs: 0, targets: 1,
+        consume: {}, produce: {}, delayMs: first.delayMs, targets: 1,
         durationMs: plan.durationMs, chainMs: plan.chainMs, cooldownMs: plan.cooldownMs, hitCooldownMs: plan.hitCooldownMs,
         energyCost: plan.energyCost, energyPool: plan.energyPool,
         skillId: plan.skillId, source: plan.source, selfMods: first.selfMods,
-        parts: current.parts,
+        parts: plan.kind === '星结合击' ? current.parts.map(part => ({ ...part, skillId: plan.skillId, skillTitle: plan.skillTitle, consume: {}, produce: {} })) : current.parts,
         ...(current.startIndex > 0 ? { prerequisiteMissing: plan.firstPartName } : {}),
       });
       current = null;
@@ -1001,14 +1030,15 @@ export default function Rotation() {
     for (const row of simulation.rows) {
       const segment = segmentById.get(row.segmentId);
       if (!segment) continue;
+      const component = row.derived === '奇波合击' ? row.calculations?.[0]?.result.component ?? segment.component : segment.component;
       entries.push({
-        component: segment.component,
+        component,
         groupId: axisById.get(row.segmentId)?.groupId ?? null,
         skillTitle: row.skillTitle,
         rowNumber: row.index + 1,
       });
       rows.push({
-        component: segment.component,
+        component,
         damage: row.damage,
         before: {},
         after: row.marks,
@@ -1563,6 +1593,7 @@ export default function Rotation() {
                           <p className="muted">生效效果：{row.buffs.length ? row.buffs.map(buff => `${buff.name}${buff.stacks > 1 ? ` ×${buff.stacks}` : ""}`).join("、") : "无自定义 Buff / Debuff"}</p>
                           {calculations.map((calc, calcIndex) => <span key={`${calc.wave}:${calc.enemyName}:${calcIndex}`}>
                             <b className="dmg-steps-note">W{calc.wave + 1} · {calc.enemyName}{calc.actual < calc.expected ? ` · 按剩余生命截断入账 ${fmtNum(calc.actual)}` : ""}</b>
+                            {calc.jointBreak !== undefined && <span className="dmg-steps-note">奇波合击额外削减架势 {fmtNum(calc.jointBreak)}（推算，按剩余架势封顶）</span>}
                             <DamageSteps result={calc.result} explanation={calc.explanation} overloadCritRate={(calc.panel["231"] ?? 0) / 1e4} />
                           </span>)}
                         </>}>

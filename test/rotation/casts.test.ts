@@ -40,8 +40,10 @@ describe('排轴施放动作分组', () => {
     expect(plans[0].parts[2].component.hits).toBe(5);
     expect(plans[1].kind).toBe('星结合击');
     expect(plans[1].auto).toBe(false);
-    expect(plans[1].cooldownMs).toBe(3000);
-    expect(plans[1].hitCooldownMs).toBe(3000);
+    expect(plans[1].skillId).toBe('10700126');
+    expect(plans[1].parts[0].skillId).toBe('10700126');
+    expect(plans[1].cooldownMs).toBe(0);
+    expect(plans[1].hitCooldownMs).toBe(0);
   });
 
   it('重击施放不把绽放当无条件伤害段，绽放由风息期间四层命中自动派生', () => {
