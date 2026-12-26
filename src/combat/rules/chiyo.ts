@@ -73,8 +73,8 @@ export function compileChiyo(skill: ParsedSkill, bundle: HeroSegmentBundle, grad
 }
 
 /** 业火是主控个人资源，和全队共享的暗印记分别记账。协同为可选操作，未录入不代按。 */
-export function chiyoForm(grade: number, casts: { start: boolean; cast: number }[]): FormRule {
-  let fire = 0, remaining = 0;
+export function chiyoForm(grade: number, casts: { start: boolean; cast: number }[],memory?:{fire?:number}): FormRule {
+  let fire = memory?.fire??0, remaining = 0;
   let window: DamageComponent['ghostHand'];
   return { before(action, inventory) {
     const d = action.row.component, kind = actionOf(d), hand = d.ghostHand;
@@ -107,6 +107,7 @@ export function chiyoForm(grade: number, casts: { start: boolean; cast: number }
     }
     if (!spend && !gain) return;
     fire = Math.min(6, fire - spend + gain);
+    if (memory) memory.fire=fire;
     action.signal = { kind: 'hellfire', spent: spend, gained: fire - before + spend };
     action.note = `业火 ${before} → ${fire} 层。${hand && (inventory.暗 ?? 0) >= 2 ? '持有至少两枚暗印记，鬼手伤害提高50%，不消耗暗印记。' : ''}`;
   } };

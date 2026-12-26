@@ -10,7 +10,14 @@ import { skillShield } from './katalu';
 import { copiedMark, lastReceipt } from './marks';
 
 type Casts = ReturnType<typeof castSequence>;
-type RuleFactory = (grade: number, casts: Casts, entries: readonly AxisEntry[], lastMark?: string) => FormRule;
+/** 排轴每次施放都新建局部行号，只有可跨施放的资源写回分支。 */
+export interface FormMemory {
+  ruby?: {charges:number;unlimited:number;supplyAt:number;next:number;chain:boolean;reloadUntil:number;seventhUntil:number;started:boolean;unlimitedEnd:number};
+  bond?: {charge:number;bonded:boolean;until:number;canFollow:boolean};
+  fire?:number;
+  seeds?:import('./seeds').SeedInventory;
+}
+type RuleFactory = (grade: number, casts: Casts, entries: readonly AxisEntry[], lastMark?: string, memory?:FormMemory) => FormRule;
 
 function addMark(action: HeroAction, element: string, count: number) {
   const row = action.row;
@@ -66,9 +73,9 @@ const ignite: RuleFactory = (grade, casts) => {
   };
 };
 
-const bond: RuleFactory = (grade, casts) => {
-  let charge = 0, bonded = false, ordinaryCast = -1, until = 0;
-  let canFollow = false, special = -1, parry = -1;
+const bond: RuleFactory = (grade, casts,_entries,_last,memory) => {
+  let {charge,bonded,until,canFollow}=memory?.bond??{charge:0,bonded:false,until:0,canFollow:false};
+  let ordinaryCast=-1,special=-1,parry=-1;
   return {
     before(action) {
       if (bonded && (action.time ?? 0) >= until) { bonded = false; charge = 0; canFollow = false; }
@@ -114,6 +121,7 @@ const bond: RuleFactory = (grade, casts) => {
       action.note = `缘结值 ${before} → ${charge}${full ? '（按全中上限估算）' : ''}${bonded ? '，达到阈值后获得与君结缘，按获得2枚风印记估算' : ''}。`;
     },
     after(action, receipt) {
+      if (memory) memory.bond={charge,bonded,until,canFollow};
       if (action.row.component.mark?.skillId === '10101001' && receipt.paid['风']) special = -1;
     },
   };
@@ -285,10 +293,10 @@ const healingOverload: RuleFactory = (grade, casts) => {
   };
 };
 
-const ruby: RuleFactory = (grade, casts) => {
-  let charges = 0, unlimited = 0, supplyAt = 0, next = 1, chain = false;
-  let reloadUntil = Infinity, seventhUntil = -1, started = false;
-  let ultimateCast = -1, ultimatePaid = 0, unlimitedEnd = 0;
+const ruby: RuleFactory = (grade, casts,_entries,_last,memory) => {
+  let {charges,unlimited,supplyAt,next,chain,reloadUntil,seventhUntil,started,unlimitedEnd}=memory?.ruby??{
+    charges:0,unlimited:0,supplyAt:0,next:1,chain:false,reloadUntil:Infinity,seventhUntil:-1,started:false,unlimitedEnd:0};
+  let ultimateCast = -1, ultimatePaid = 0;
   return {
     before(action) {
       const d = action.row.component, step = casts[action.parent];
@@ -342,6 +350,7 @@ const ruby: RuleFactory = (grade, casts) => {
       const now = action.time ?? 0;
       // 可选连按按当前时刻、实际弹药和本轮段序给出。时长不折算为可凭空追加的轮数。
       function offer() {
+        if (memory) memory.ruby={charges,unlimited,supplyAt,next,chain,reloadUntil,seventhUntil,started,unlimitedEnd};
         if (!chain || (!started && now >= reloadUntil)) return;
         const first = started ? next : now < seventhUntil ? 7 : 1;
         const last = now < unlimitedEnd ? 12 : Math.min(12, first + charges - 1);
@@ -484,12 +493,15 @@ const traveler: RuleFactory = (_, casts, _entries, lastMark) => {
 };
 
 const rules: Record<string, RuleFactory> = {
-  '104001': chiyoForm,
-  ...heavyRules, '101007': boxing, '111001': wing, '107002': seedActions, '108002': spiritActions,
+  '104001': (grade,casts,_entries,_last,memory)=>chiyoForm(grade,casts,memory),
+  ...heavyRules, '101007': boxing, '111001': wing, '107002': (grade,casts,_entries,_last,memory)=>{
+    if (memory) memory.seeds={灵木之种:memory.seeds?.灵木之种.map(l=>({...l}))??[],蝶生之种:memory.seeds?.蝶生之种.map(l=>({...l}))??[]};
+    return seedActions(grade,casts,memory?.seeds);
+  }, '108002': spiritActions,
   '108001': ignite, '101010': bond, '109002': courage, '109001': radiance, '108005': shield, '199003': charged,
   '112002': healingOverload, '101008': balance, '103002': ruby,
   '199001': traveler,
 };
-export function createFormRule(hero: string, grade: number, entries: readonly AxisEntry[], lastMark?: string): FormRule | undefined {
-  return rules[hero]?.(grade, castSequence(entries.map(e => e.component)), entries, lastMark);
+export function createFormRule(hero: string, grade: number, entries: readonly AxisEntry[], lastMark?: string,memory?:FormMemory): FormRule | undefined {
+  return rules[hero]?.(grade, castSequence(entries.map(e => e.component)), entries, lastMark,memory);
 }

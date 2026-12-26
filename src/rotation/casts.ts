@@ -4,6 +4,7 @@ import type { DamageComponent, ParsedSkill } from '../logic/skills';
 import type { TeamMods } from '../logic/damage';
 import { isSymphoriaBloomComponent } from './symphoria';
 import { separateFollow } from './continuations';
+import { heavyChain } from '../combat/rules/derivedHeavy';
 import type { RotationSegment } from './types';
 
 /** 与页面 ActionMeta 结构对齐的最小字段集；冷却/能量由施放级统一记账。 */
@@ -52,6 +53,25 @@ export interface RotationCastPlan {
 
 // 星携技是角色切换时按入场/离场相别自动触发，不作为自动搜索的独立动作候选。
 const AUTO_KINDS = new Set(['普攻', '重击', '闪击', '跃击', '星鸣技', '星决技']);
+
+/** 同一条超限可被多个合法动作使用。具体状态和实付库存留到执行时核对。 */
+export function opensDerivedPayment(body:DamageComponent, cost:DamageComponent) {
+  const id=cost.mark?.skillId;
+  if (!id || body.mark || body.markParent || body.secondary) return false;
+  const block=body.block??body.key;
+  const chain=heavyChain(id.slice(0,6));
+  if (chain && id.endsWith('01')) return chain.stage(body)===chain.payment(cost) && chain.payable(body);
+  switch(id) {
+    case '10101001': return block==='10101001:4'||block==='10101001:5';
+    case '10800101': return body.nativeSkillId==='10800105' || block==='10800101:2';
+    case '10800512': return body.nativeElementId===108005129;
+    case '10900101': return body.nativeSkillId==='10900104';
+    case '10900112': return body.nativeElementId===109001302;
+    case '10900121': return actionOf(body)==='完美招架';
+    case '11100101': return block==='11100101:chase:2'||block==='11100101:1';
+    default: return false;
+  }
+}
 
 /** 支付动作按实际选中的属性写入轴；二选一不能固定借用列表第一项。 */
 export function paymentVariants(plan: RotationCastPlan): RotationSegment[] {
@@ -132,13 +152,16 @@ export function buildCastPlans(
         const group = raw[cast - 1] ?? (raw[cast - 1] = []);
         group.push(component);
       });
-      let combo: DamageComponent[] | null = null;
+      const combos=new Map<string,DamageComponent[]>();
       for (const group of raw.filter(Boolean)) {
         const first = group[0];
-        const isComboGroup = hasCombo && actionOf(first) === '普攻' && first.block === primaryBlock;
+        const isComboGroup = hasCombo && actionOf(first) === '普攻' && (first.block === primaryBlock || skill.id==='10900101' || first.block==='10101001:1');
         if (isComboGroup) {
+          const key=first.block==='10101001:1' ? 'bond' : 'base';
+          let combo=combos.get(key);
           if (!combo) {
             combo = [];
+            combos.set(key,combo);
             groups.push(combo);
           }
           combo.push(...group);
@@ -148,11 +171,11 @@ export function buildCastPlans(
       }
       for (const component of components) {
         if (!component.mark && !component.markParent) continue;
-        const group = groups.find(parts => component.markParent
+        const matches = groups.filter(parts => component.markParent
           ? parts.some(part => part.key === component.markParent)
           : component.mark?.skillId === '10700101' ? parts.some(part => part.bloom)
-          : actionOf(parts[0]) === component.category && parts.some(part => part.directCost || part.mandatoryMark?.key === component.key));
-        group?.push(component);
+          : parts.some(part=>opensDerivedPayment(part,component)) || (actionOf(parts[0]) === component.category && parts.some(part => part.directCost || part.mandatoryMark?.key === component.key)));
+        for (const group of matches) group.push({...component,category:actionOf(group[0])});
       }
     }
 
@@ -207,8 +230,8 @@ export function buildCastPlans(
         ? Math.max(cooldownMs, overrideCooldown)
         : cooldownMs;
       const auto = isPet || (
-        (AUTO_KINDS.has(kind) || follow || first.component.key === '19900101:3') &&
-        !(kind === '普攻' && hasCombo && group[0].block !== primaryBlock)
+        (AUTO_KINDS.has(kind) || follow || first.component.key === '19900101:3' || (kind==='追击' && skill.id==='11100101')) &&
+        !(kind === '普攻' && hasCombo && group[0].block !== primaryBlock && group[0].block!=='10101001:1' && !group[0].rubyStage)
       );
       const weight = parts.reduce((sum, part) => sum
         + Math.max(0, part.component.ratio) * Math.max(1, part.component.hits)

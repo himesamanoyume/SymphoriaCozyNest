@@ -4,7 +4,11 @@ import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats'
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
 import { createBattle, type BattleHandle, type Event } from '../combat/engine/events';
-import { MARK_CAP, markAttack, markCost } from '../combat/rules/marks';
+import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt } from '../combat/rules/marks';
+import { createFormRule } from '../combat/rules/forms';
+import type { HeroAction } from '../combat/engine/heroActions';
+import { opensDerivedPayment } from './casts';
+import { heavyChain } from '../combat/rules/derivedHeavy';
 import { markExtras } from '../combat/rules/markExtras';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { transact } from '../combat/engine/resources';
@@ -52,6 +56,7 @@ interface EnemyState extends RotationEnemy {
   instance: string;
   debuffs: Map<string, ActiveTimedBuff>;
   ailments: Map<string,number>;
+  fireworkUntil?: number;
   alive: boolean;
   brokenUntil: number;
   hpBars: number[];
@@ -114,6 +119,8 @@ interface SimState {
   giftReadyAt?: number;
   buffRevision: number;
   marks: Record<string, number>;
+  lastMark?: string;
+  will?: {owner:number;until:number};
   totalDamage: number;
   rows: RotationRow[];
   actions: number;
@@ -124,6 +131,9 @@ interface SimState {
 }
 
 interface PlannedPart {
+  signal?: HeroAction['signal'];
+  seed?: HeroAction['seed'];
+  markedOnly?: boolean;
   derived?: string;
   part: RotationSegment;
   marksBefore: Record<string, number>;
@@ -286,7 +296,7 @@ function initialEnergy(actors: RotationActorBuild[]): Map<number, ActorEnergy> {
 }
 
 function enemyBonus(bonus: Bonus) {
-  return !!(bonus.vulnerability || bonus.vulnerabilityElement || bonus.defenseReduction || bonus.flatDefenseReduction);
+  return !!(bonus.vulnerability || bonus.vulnerabilityElement || bonus.defenseReduction || bonus.flatDefenseReduction || bonus.source.id==='11100112');
 }
 
 function initialBattles(actors: RotationActorBuild[]): Map<number, BattleHandle> {
@@ -513,6 +523,7 @@ function evaluateActorSnapshot(
         if (bonus.breakNonOverload) effectMods.breakNonOverload = bonus.breakNonOverload * multiplier;
       }
       if (bonus.vulnerability) effectMods.vulnerability = bonus.vulnerability * multiplier;
+      if (enemyModifier && bonus.breakDamage) effectMods.breakDamage=bonus.breakDamage*multiplier;
       if (bonus.defenseReduction) effectMods.defenseReduction = bonus.defenseReduction * multiplier;
       if (bonus.flatDefenseReduction) effectMods.flatDefenseReduction = bonus.flatDefenseReduction * multiplier;
       if (bonus.vulnerabilityElement) {
@@ -1139,9 +1150,9 @@ export class RotationRunner {
     let parts = jointPet ? [...heroParts, { ...jointPet.part, id: heroParts[0].id }] : heroParts;
     const firstPart = heroParts[0].component;
     const follow = action.source === 'hero' && separateFollow(firstPart);
-    const isEcho = !tick && !follow && action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
+    const isEcho = !tick && !follow && !firstPart.pickup && action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
     const key = `${action.actor}:${action.skillId}`;
-    const readyTime = follow ? 0 : isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
+    const readyTime = follow || firstPart.pickup ? 0 : isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
     let start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
     if (!tick && state.coffins.size) {
       this.flushCoffins(start);
@@ -1150,7 +1161,12 @@ export class RotationRunner {
     }
     // 只在执行分支上更新派生条件，未施放的候选不能消费许可或改写兄弟分支。
     const forms = { ...state.follows.get(actor.index) };
-    if (state.prevActor !== actor.index) forms.previous = undefined;
+    if (state.prevActor !== actor.index || action.source==='pet') {
+      forms.previous = undefined;
+      forms.wing=undefined;
+      if (forms.bond) forms.bond={...forms.bond,canFollow:false};
+      if (forms.ruby) forms.ruby={...forms.ruby,chain:false};
+    }
     const lightHeavy=actor.heroId==='112002' && (actor.grade??0)>=2 && forms.previous?.kind==='星鸣技' && (firstPart.block??firstPart.key)==='11200201:2';
     const reason = tick ? undefined : action.skillId === '10101412' && firstPart.summon && !firstPart.summonCast
       ? '木棺周期由召唤动作自动结算' : action.prerequisiteMissing ? `需先执行前置段：${action.prerequisiteMissing}`
@@ -1190,6 +1206,19 @@ export class RotationRunner {
     const chainMs = joint || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
     let end = start + chainMs;
+    const hero=action.source==='hero' && !tick && !joint ? actor.heroId : undefined;
+    const grade=actor.grade??0;
+    const will=hero && state.will && state.will.until>end && ['精准防御','完美招架'].includes(actionKind) ? state.will : undefined;
+    const charged=hero==='108003' && firstPart.nativeElementId===108003126 && (forms.charged??0)>start;
+    const boxing=hero==='101007' && actionKind==='星鸣技' && forms.enhancedEcho;
+    const fire=hero==='101003' && forms.secondFire && firstPart.nativeElementId===101003105;
+    const protectedEcho=hero==='108005' && action.skillId==='10800512' && !!parts.find(p=>p.component.nativeElementId===108005129);
+    const activeCombo=hero==='199008' && (forms.combo??0)>end;
+    if (hero==='109001' && actionKind==='普攻') {
+      // 雷印只在第五段到账，第四段的可选超限必须排在它之前。
+      const fifth=parts.filter(p=>p.component.nativeSkillId==='10900105');
+      parts=[...parts.filter(p=>!fifth.includes(p)),...fifth];
+    }
     const summon = !tick && actor.heroId === '101014' && heroParts.find(p => p.component.coffinCycles);
     const existing = state.coffins.get(actor.index);
     const present = existing && end < existing.next + (5 - existing.round)*3000;
@@ -1214,7 +1243,8 @@ export class RotationRunner {
       }
       return [part];
     });
-    for (const original of sequence) {
+    const form=hero && ['101010','103002','104001','107002'].includes(hero) ? createFormRule(hero,grade,sequence,undefined,forms) : undefined;
+    for (const [parent,original] of sequence.entries()) {
       let part = original;
       if (original !== sequence[0]) plannedEnd += Math.max(0, original.delayMs);
       if (windUntil && plannedEnd >= windUntil) {
@@ -1222,6 +1252,46 @@ export class RotationRunner {
         windAwarded = bloomReady = false;
       }
       let derived: string | undefined = tick ? '木棺周期' : undefined;
+      const d=part.component;
+      const row:HeroAction={parent,time:plannedEnd/1000,row:part};
+      if (form) {
+        form.before(row,tempMarks);
+        if (row.blocked) {
+          planned.push({part,marksBefore:tempMarks,marksAfter:tempMarks,skipped:row.blocked});
+          continue;
+        }
+        if (row.row!==part) part={...part,...row.row};
+      }
+      const produce=(el:string,count=1)=>{
+        if (!part.produce[el]) part={...part,produce:{...part.produce,[el]:count}};
+      };
+      if (!parent) {
+        if (charged) produce('雷');
+        if (fire) produce('火');
+        if (boxing) {
+          const written=parts.reduce((sum,p)=>sum+(p.produce.地??0),0);
+          if (written<2) part={...part,produce:{...part.produce,地:(part.produce.地??0)+2-written}};
+        }
+        if (will && !parts.some(p=>p.produce.风)) produce('风',2);
+        if (hero==='108001' && grade>=2 && actionKind==='星鸣技') produce('风');
+        if (hero==='199003' && grade>=2 && actionKind==='星携技') produce('地',2);
+      }
+      if (hero==='199001' && (d.nativeElementId===199001013 || d.nativeElementId===199001130 || d.key==='19900122:cast') && !Object.values(part.produce).some(Boolean)) {
+        const copy=copiedMark(state.lastMark,tempMarks);
+        if (copy) produce(copy);
+      }
+      if (hero==='101007' && grade>=6 && d.nativeElementId===101007120) produce('地');
+      if (hero==='109001' && d.nativeElementId===109001117) produce('雷');
+      if (hero==='109002' && d.nativeElementId===109002326) produce('水');
+      if (hero==='109002' && d.heldVariant && (state.marks.水>=2 || state.marks.光>=2)) {
+        part={...part,component:(forms.skillUntil??0)>start && d.chargedVariant ? d.chargedVariant : d.heldVariant};
+      }
+      if (hero==='101008' && d.chargedVariant && (state.marks.地>=2 || state.marks.光>=2)) part={...part,component:d.chargedVariant};
+      if (protectedEcho && part.produce.地) {
+        const gains={...part.produce};
+        delete gains.地;
+        part={...part,produce:gains};
+      }
       if (summon && part === summon && action.skillId === '10101412') {
         const count = (actor.grade ?? 0) >= 4 ? 2 : 1;
         const written = parts.reduce((sum,p) => sum + (p.produce.冰 ?? 0),0);
@@ -1255,11 +1325,14 @@ export class RotationRunner {
       if (mark) {
         const [element, requested] = Object.entries(markCost(part.component, part.consume))[0];
         const count = mark.partial ? Math.min(requested, tempMarks[element] ?? 0) : requested;
-        const previous = mark.skillId === '10700101' ? bloomReady : planned.some(p => !p.skipped && p.part.skillId === mark.skillId &&
-          (p.part.component.directCost || p.part.component.mandatoryMark?.key === part.component.key));
+        const ready=mark.skillId==='10800512' ? (forms.shield??0)>plannedEnd
+          : hero==='109001' && mark.skillId!=='10900113' ? actionKind==='追击'||(forms.radiance??0)>plannedEnd : true;
+        const previous = mark.skillId === '10700101' ? bloomReady : ready && planned.some(p => !p.skipped && p.part.skillId === mark.skillId &&
+          (p.part.component.directCost || p.part.component.mandatoryMark?.key === part.component.key || opensDerivedPayment(p.part.component,part.component)));
         if (!previous || !count || (tempMarks[element] ?? 0) < count || paidElements.has(element)
           || (mark.choice && paidElements.size > 0)) {
-          planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: previous ? '印记不足或本次已经支付' : '需先命中对应技能本体' });
+          const reason=!ready ? mark.skillId==='10800512' ? '需要卡塔露技能护盾' : '需要璀璨效果' : previous ? '印记不足或本次已经支付' : '需先命中对应技能本体';
+          planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped:reason });
           continue;
         }
         const component = markAttack(part.component, element, count);
@@ -1309,9 +1382,23 @@ export class RotationRunner {
       }
       const wood = actor.heroId === '107001' && (actor.grade ?? 0) >= 4 && action.skillId === '10700113' && part.consume.风 > 0 && !paidElements.has('风');
       if (wood) part = { ...part, produce: { ...part.produce, 木: Math.max(1, part.produce.木 ?? 0) } };
-      const { after, paid } = transact(tempMarks, part.consume, part.produce, MARK_CAP);
+      const receipt=transact(tempMarks, part.consume, part.produce, MARK_CAP);
+      const {after,paid}=receipt;
+      form?.after?.(row,receipt);
       if (mark || part.component.directCost) for (const el of Object.keys(paid)) paidElements.add(el);
-      planned.push({ part, marksBefore: tempMarks, marksAfter: after, windHit, derived });
+      planned.push({ part, marksBefore: tempMarks, marksAfter: after, windHit, derived,signal:row.signal,seed:row.seed });
+      const append=(component:DamageComponent,name:string,markedOnly=false)=>planned.push({
+        part:{...part,component,componentKey:component.key,consume:{},produce:{},delayMs:0},derived:name,marksBefore:after,marksAfter:after,markedOnly,
+      });
+      for (const extra of d.followHits??[]) append(extra,'投枪连击');
+      if (d.discharge) {
+        const written=parts.some(p=>p.component.key===d.discharge?.key);
+        for(let n=written?1:0;n<(charged?3:1);n++) append(d.discharge,'闪电球');
+      }
+      if (d.firework) append(d.firework,'焰火引爆',true);
+      if (d.automaticBasic && !parts.some(p=>p.component.nativeSkillId==='10100702')) {
+        for (const extra of d.automaticBasic) append(extra,'普攻自动追击');
+      }
       if (mark) for (const component of markExtras(mark.skillId, part.component.element, part.consume[part.component.element])) {
         planned.push({ part: { ...part, component, consume: {}, produce: {}, delayMs: 0 }, marksBefore: after, marksAfter: after });
       }
@@ -1323,6 +1410,10 @@ export class RotationRunner {
           marksBefore: after, marksAfter: tempMarks, derived: '光隙透影' });
       }
       executable++;
+    }
+    if (protectedEcho) {
+      const last=[...planned].reverse().find(p=>!p.skipped && (p.part.component.mark || p.part.component.nativeElementId===108005129));
+      if (last) last.part={...last.part,produce:{...last.part.produce,地:1}};
     }
     for (const part of petExtras) planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks });
     if (summon && !present && summon.component.coffinWave) {
@@ -1417,6 +1508,9 @@ export class RotationRunner {
     if (!tick && energy && action.source === 'hero' && !follow) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
     const actCast = state.actions + 1;
+    if (boxing) forms.enhancedEcho=false;
+    if (fire) forms.secondFire=false;
+    if (charged) forms.charged=0;
     if (actionKind === '星携技') state.carryAt = end;
     if (action.source === 'pet') forms.previous = undefined;
     if (!tick) state.follows.set(actor.index, forms);
@@ -1463,13 +1557,38 @@ export class RotationRunner {
     // 施放事件先于本次命中：队友/自身「施放后」增益会作用于后续伤害，并开始计时。
     const carryTarget = carry ?? parts.find(part => part.component.carryPhase)?.component.carryPhase;
     const selectTargets = (part: RotationSegment) => jointTarget ? [jointTarget] : waveAlive(state, state.waveIndex).slice(0, Math.max(1, part.targets));
-    const castTargets = selectTargets(action);
+    const castTargets = selectTargets(parts[0]);
     const instances = (targets: readonly EnemyState[]) => targets.map(enemy => enemy.instance);
-    if (!tick) dispatchBattleEvent(state, action.actor, {
+    const signal=(kind:Event['kind'],targets=castTargets)=>dispatchBattleEvent(state,actor.index,{kind,skill:action.skillId,action:actionKind,cast:actCast,enemies:instances(targets)});
+    if (will) {
+      dispatchBattleEvent(state,will.owner,{kind:'will',skill:'10200161',cast:actCast,enemies:instances(castTargets)});
+      state.will=undefined;
+    }
+    if (hero==='102001' && ['星鸣技','星决技'].includes(actionKind)) state.will={owner:actor.index,until:grade>=1?Infinity:end+24000};
+    const grantShield=()=>{
+      forms.shield=grade>=1?Infinity:end+24000;
+      dispatchBattleEvent(state,actor.index,{kind:'shield',action:'卡塔露护盾',skill:action.skillId,cast:actCast,target:'main'});
+    };
+    if (hero==='108005' && skillShield(firstPart,true)==='ultimate') grantShield();
+    if (hero==='108005' && actionKind==='星携技' && (forms.shield??0)>end) {
+      const defense=grade>=6?actor.buffs?.stats.whiteTotals['3']??actor.panel['3']:actor.panel['3'];
+      if (defense) applyTimedBuff(state,{id:`shield:${actor.index}`,owner:actor.index,scope:'leader',name:'卡塔露 · 护盾交接',
+        attributes:{2001:defense*(grade>=6?0.4:0.2)},durationMs:24000},end);
+    }
+    if (boxing) signal('enhancedEcho');
+    if (hero==='199001' && firstPart.block==='19900101:2' || hero==='199003' && firstPart.block==='19900301:charge:3') signal('fullCharge');
+    if (hero==='111001' && ['追击','星携技'].includes(actionKind)) signal('chase');
+    if (hero==='109002' && ['星鸣技','星决技'].includes(actionKind)) signal('courage');
+    if (hero==='199008') {
+      if (firstPart.castGroup==='19900812:follow') signal('comboFollow');
+      else if (activeCombo && ['星鸣技','星决技'].includes(actionKind)) signal('comboCast');
+      else if (['星决技','重击','极限反击','完美招架'].includes(actionKind)) signal('combo');
+    }
+    if (!tick && !firstPart.pickup) dispatchBattleEvent(state, action.actor, {
       kind: 'cast', action: actionKind, skill: action.skillId, cast: actCast, inventory: { ...state.marks }, enemies: instances(castTargets),
       ...(carryTarget ? { target: carryTarget } : {}),
     });
-    if (!tick) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId }, castTargets);
+    if (!tick && !firstPart.pickup) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId }, castTargets);
     const healing = action.source === 'hero' && planned.some(item => !item.skipped && healingCast(action.skillId, actionKind, item.part.component));
     if (healing && energy && energySoul?.id === '1901150' && triggerReady(state, actor.index, energySoul.id, 6, end)) {
       restore(energy, energySoul.amount);
@@ -1508,7 +1627,7 @@ export class RotationRunner {
       else if (duration > 0) state.readyAt.set(key, start + duration);
       else state.readyAt.delete(key);
     };
-    if (!tick) setCooldown(action.cooldownMs);
+    if (!tick && !firstPart.pickup) setCooldown(action.cooldownMs);
     let actionHit = false;
     const applyHitCooldown = () => {
       if (actionHit) return;
@@ -1587,6 +1706,8 @@ export class RotationRunner {
     const ailments = (enemy:EnemyState)=>[...enemy.ailments].filter(([,until])=>until>end).map(([id])=>id);
     let petContacts=0;
     let thorns = false;
+    let sixth=false;
+    let parentTargets:EnemyState[]=[];
     for (const [partIndex, item] of planned.entries()) {
       const part = item.part;
       if (!waveAlive(state, state.waveIndex).length || (jointTarget && !jointTarget.alive)) break;
@@ -1627,9 +1748,23 @@ export class RotationRunner {
         continue;
       }
       const petStrike = joint && part.source === 'pet';
-      const partKind = joint ? actionKind : part.component.mark || part.component.markParent ? '印记' : part.component.category || actionKind;
+      const partKind = joint ? actionKind : part.component.mark || part.component.markParent ? '印记' : part.component.secondary ? part.component.category : actionKind;
+      const comboOwner=hero && !part.component.secondary && part.component.type==='normal' && !part.component.castOnly && !isSummonHit(part.component)
+        ? this.input.actors.find(member=>member.heroId==='199008' && (member.index===actor.index || (member.grade??0)>=1)
+          && (state.follows.get(member.index)?.combo??0)>end) : undefined;
       const partSkillId = part.skillId || action.skillId;
       const contacts = contactEvents(partSkillId, part.component, partKind);
+      const stageSignal=item.signal;
+      if (item.seed) {
+        for (let i=0;i<item.seed.picked;i++) {
+          dispatchBattleEvent(state,actor.index,{kind:'pickup',target:item.seed.item,skill:partSkillId,cast:actCast});
+          if (item.seed.heals) dispatchBattleEvent(state,actor.index,{kind:'heal',target:'main',skill:partSkillId,cast:actCast});
+        }
+        if (item.seed.energy) for (const pool of state.energy.values()) restore(pool,item.seed.energy);
+      }
+      if (stageSignal?.afterHit===0) signal(stageSignal.kind);
+      if (contacts?.enhancedBasic) signal('enhancedBasic');
+      if (hero==='109002' && part.component.basicStage===6 && !sixth) { signal('courage'); sixth=true; }
       const thornStart = contacts?.thorns && !thorns;
       if (thornStart) {
         thorns = true;
@@ -1639,7 +1774,21 @@ export class RotationRunner {
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const igniteCast = part.source === 'hero' && !isSummonHit(part.component)
         && rememberAction(forms, actor, part, actionKind, end, item === planned[0]);
+      if (igniteCast) signal('ignite');
       const hitCount = Math.max(1, hits);
+      const combo=comboOwner ?? (hero==='199008' && (forms.combo??0)>end ? actor : undefined);
+      if (combo && hits && !part.component.secondary && part.component.type==='normal' && !isSummonHit(part.component)) {
+        const own=combo.index===actor.index;
+        const extra=own ? part.component.combo?.hit : {key:'19900801:inherited',name:'枫糖 · 喵喵连击',label:'继承连击',
+          type:'true' as const,basis:'ATK' as const,category:'附加伤害',ratio:3,hits,element:'无',secondary:true,canCrit:false,sourceText:'按主控本体命中追加真伤估算。'};
+        if (extra) {
+          const burst=own && part.component.combo?.burst;
+          const extraHits=[{...extra,hits}];
+          if (burst && triggerReady(state,actor.index,'mapleBurst',10,end)) extraHits.push(burst);
+          planned.splice(partIndex+1,0,...extraHits.map((component,i)=>({part:{...part,component,componentKey:component.key,consume:{},produce:{},delayMs:0},
+            derived:i?'连击爆炸':own?'喵喵连击':'继承连击',marksBefore:state.marks,marksAfter:state.marks})));
+        }
+      }
       const single = { ...part.component, hits: 1 };
       const weak = part.component.nativeElementId === undefined ? 0
         : (this.input.data.weakBreak[String(part.component.nativeElementId)] ?? 0);
@@ -1648,8 +1797,11 @@ export class RotationRunner {
       let bloomTriggers = 0;
       for (let hitIndex = 0; hitIndex < hitCount; hitIndex++) {
         if (jointTarget && !jointTarget.alive) break;
-        const targets = selectTargets(part);
+        const selected = item.markedOnly || ['连击爆炸','喵喵连击','继承连击'].includes(item.derived??'')
+          ? parentTargets.filter(e=>e.alive) : selectTargets(part);
+        const targets = item.markedOnly ? selected.filter(e=>(e.fireworkUntil??0)>end) : selected;
         if (!targets.length) break;
+        if (!part.component.secondary) parentTargets=targets;
         const source = petStrike ? part : action;
         const snapshot = snapshotFor(partKind, targets[0], source);
         const custom = activeTeamMods(undefined, effects, action.actor, end);
@@ -1666,6 +1818,7 @@ export class RotationRunner {
           if (!enemy.alive) continue;
           if (single.castOnly) continue;
           hitAny = true;
+          if (hero==='101003' && actionKind==='星鸣技' && single.nativeSkillId==='10100312') enemy.fireworkUntil=end+10000;
           const target = damageTarget(enemy,single.element,advantageBonus);
           if (target.broken) hitBroken=true;
           const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source);
@@ -1745,7 +1898,7 @@ export class RotationRunner {
           const hitSkillId = part.skillId || action.skillId;
           if (contact && energy && part.source === 'hero' && !joint) {
             const ignitePaid = !hitIndex && single.mark?.skillId === '10800101' && part.consume.火 && forms.previous?.owner === '10800105';
-            if (ignitePaid) forms.ignite = end + 15000;
+            if (ignitePaid) {forms.ignite = end + 15000;signal('ignite',targets);}
             const ignite = ignitePaid || (igniteCast && !hitIndex);
             contact({ row: { component: single, before: state.marks, time: end / 1000, ...(ignite ? { signal: { kind: 'ignite' as const } } : {}) },
               hit: { index: hitIndex, total: hits }, skill: hitSkillId, action: actionKind, grade: actorGrade,
@@ -1763,14 +1916,26 @@ export class RotationRunner {
             kind: 'hit', action: partKind, skill: hitSkillId, cast: actCast, hit: thisHit, enemies,
             damageType: part.component.type, element: hitElement, inventory: { ...state.marks },
           } as const;
-          if (isSummonHit(single) || part.source==='pet') state.battles.get(action.actor)?.dispatch({ ...hitEvent, actor: part.source==='pet'?'pet':'summon' });
+          if (isSummonHit(single) || part.source==='pet' || single.secondary && !contacts?.finish) state.battles.get(action.actor)?.dispatch({ ...hitEvent, actor: part.source==='pet'?'pet':isSummonHit(single)?'summon':'secondary' });
           else {
             dispatchBattleEvent(state, action.actor, hitEvent);
             if (hitBroken) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'brokenHit'});
             if (partKind==='重击' && single.type==='normal' && !single.secondary) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heavyContact'});
-            if (lightHeavy && thisHit===1) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'derivedHeavy'});
+            if ((lightHeavy || heavyChain(hero??'')?.stage(firstPart)) && thisHit===1) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'derivedHeavy'});
+            if (contacts?.fourthBasic) signal('fourthBasic',targets);
+            if (contacts?.enhancedHeavy) signal('enhancedHeavy',targets);
+            if (stageSignal?.afterHit===hitIndex+1) {
+              signal(stageSignal.kind,targets);
+              if (stageSignal.kind==='bond' && energy) startPulse(energy,'10101061','星决技',end);
+            }
+            if (hitIndex+1===hitCount && hero==='108005' && ['heavy','guard'].includes(skillShield(part.component,false)??'')) grantShield();
+            if (hitIndex+1===hitCount && hero==='108003' && single.nativeElementId===108003126) {
+              signal(charged?'chargedArrow':'arrow',targets);
+              if (charged && grade>=1 && energy) restore(energy,6);
+            }
+            if (thisHit===1 && hero==='109001' && ['追击','极限反击'].includes(actionKind)) signal('radiance',targets);
             if (single.type==='normal' && healsAfterHit(part.component,hitIndex+1)) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heal',target:'main'});
-            if (contacts?.finish && hitIndex+1===hitCount) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish});
+            if (contacts?.finish && hitIndex+1===hitCount) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish,action:contacts.enhancedBasic?'强化普攻':partKind});
           }
           if (thornStart && !hitIndex) dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'hit', skill: partSkillId, cast: actCast, enemies });
           if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && thisHit === 1)) {
@@ -1811,8 +1976,14 @@ export class RotationRunner {
           }
         }
         const gainHit = item.windHit ?? 1;
+        if (stageSignal && stageSignal.afterHit===undefined && hitIndex+1===hitCount) {
+          if (stageSignal.kind==='hellfire') {
+            for (const target of ['spent','gained'] as const) if (stageSignal[target]) dispatchBattleEvent(state,action.actor,{kind:'hellfire',target,count:stageSignal[target],cast:actCast,skill:partSkillId});
+          } else signal(stageSignal.kind,targets);
+        }
         if (hitIndex + 1 === gainHit) {
           state.marks = { ...item.marksAfter };
+          if (Object.keys(part.produce).length) state.lastMark=lastReceipt(state.lastMark,transact(item.marksBefore,part.consume,part.produce,MARK_CAP).gained);
           for (const [element, amount] of Object.entries(part.consume)) {
             if (amount <= 0) continue;
             if (part.source==='hero' && pursuitActions(actor.heroId??'')?.includes(partSkillId)) {

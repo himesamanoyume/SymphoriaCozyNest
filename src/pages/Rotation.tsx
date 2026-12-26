@@ -379,7 +379,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 8,
+    engine: 9,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -960,7 +960,7 @@ export default function Rotation() {
       out.push({
         id: `cast:${first.id}`, actor: plan.actor, componentKey: first.componentKey, component: first.component,
         skillTitle: plan.skillTitle, kind: plan.kind, panel: first.panel, heroLevel: first.heroLevel,
-        consume: {}, produce: {}, delayMs: first.delayMs, targets: 1,
+        consume: {}, produce: {}, delayMs: first.delayMs, targets: first.targets,
         durationMs: plan.durationMs, chainMs: plan.chainMs, cooldownMs: plan.cooldownMs, hitCooldownMs: plan.hitCooldownMs,
         energyCost: plan.energyCost, energyPool: plan.energyPool,
         skillId: plan.skillId, source: plan.source, selfMods: first.selfMods, heals: plan.segment.heals,
@@ -989,13 +989,16 @@ export default function Rotation() {
         out.push(part);
         continue;
       }
-      const info = planPartMap.get(`${meta.actor}:${found.component.key}`);
+      const currentPlan:RotationCastPlan|undefined=(current as Group|null)?.plan;
+      const paymentIndex:number=(found.component.mark || found.component.markParent) && currentPlan?.actor===meta.actor
+        ? currentPlan.parts.findIndex(p=>p.componentKey===found.component.key) : -1;
+      const info: {plan:RotationCastPlan;index:number}|undefined = currentPlan && paymentIndex>=0 ? {plan:currentPlan,index:paymentIndex} : planPartMap.get(`${meta.actor}:${found.component.key}`);
       if (!info) {
         flush();
         out.push(part);
         continue;
       }
-      const samePayment = current?.plan.id === info.plan.id && (found.component.mark || found.component.markParent)
+      const samePayment = current && current.plan.id === info.plan.id && (found.component.mark || found.component.markParent)
         && info.index >= current.nextIndex;
       if (!current || current.plan.id !== info.plan.id || (!samePayment && current.nextIndex !== info.index)) {
         flush();

@@ -1,5 +1,6 @@
 import { compileAxisEffects, type EffectProgram } from '../combat/rules/axisEffects';
 import { mainSkillProgram } from '../combat/rules/mainSkills';
+import { willProgram } from '../combat/rules/will';
 import { conditionScope } from '../logic/conditions';
 import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
 import { petDuration, petEffectAt } from '../logic/petEffects';
@@ -343,16 +344,13 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
   const heroData = heroSkills[hero.id];
   const elements = [...new Set(team.flatMap(item => item.heroId ? [...heroDamageElements(heroSkills[item.heroId])] : []))];
   if (!elements.length) elements.push(...heroDamageElements(heroData));
-  const text = extractRotationTextBuffs({
-    owner, hero, member, heroSkillsData: heroData, levels, elements, grade,
-  });
-  // 米砂的生命缩放、荆棘与治疗层数，以及莉莉星鸣命中由共用事件规则负责，不能再叠加正文首个数值。
+  // 已编译的技能完全交给事件规则，不能再从正文重复发放。
   const misha = hero.id === '107002';
   const coffin = hero.id === '101014';
-  const fullProgram = misha || coffin || hero.id==='108002' || hero.id==='112002';
-  const typed = (def: RotationBuffDef) => fullProgram || def.id.startsWith('skill:10200112:');
-  const staticBuffs: RotationBuffDef[] = (text.static ?? []).filter(def => !typed(def));
-  const triggers = (text.triggers ?? []).filter(item => !typed(item.buff));
+  const fullProgram = hero.id!=='107001' && hero.id!=='199002';
+  const text = fullProgram ? {} : extractRotationTextBuffs({owner, hero, member, heroSkillsData:heroData, levels, elements, grade});
+  const staticBuffs: RotationBuffDef[] = text.static ?? [];
+  const triggers = text.triggers ?? [];
   const stagger = (id:string,name:string,percent:number,seconds:number,trigger:RotationBuffTrigger,maxStacks=1) => {
     triggers.push({trigger:{...trigger,on:'hit',directOnly:true,source:'hero'},buff:{id:`stagger:${id}`,owner,name,scope:'enemy',
       stagger:{percent},durationMs:seconds*1000,maxStacks}});
@@ -386,12 +384,30 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
   // 同组不同来源必须保留各自的有效期，在每击结算时再择强。
   const dedupStatic = [...new Map(staticBuffs.map(def => [def.id, def])).values()];
   const program = safeProgram(stats);
-  if (fullProgram || hero.id === '102001') {
-    const skills = mainSkillProgram(hero, member.level, grade, heroData?.skills.filter(s => fullProgram || s.id === '10200112') ?? [], levels);
+  if (fullProgram) {
+    const skills = mainSkillProgram(hero, member.level, grade, heroData?.skills ?? [], levels);
+    if (hero.id==='102001') {
+      const will=willProgram({grade});
+      skills.triggers.push(...will.triggers);
+      skills.bonuses.push(...will.bonuses);
+    }
     program.triggers.push(...skills.triggers);
     for (const bonus of skills.bonuses) {
-      program.bonuses.push({ ...bonus, source: { ...bonus.source, label: bonus.source.label.replace(/^主控 · /, '') },
-        ...(bonus.attributes && !bonus.only || coffin && bonus.allElement ? { recipient: 'party' as const } : {}) });
+      if (bonus.breakNonOverload) continue; // 趁胜追击由目标统一累计，不按角色分别加算。
+      const key=bonus.source.id, attrs=bonus.attributes;
+      const shared=misha || coffin || ['108002','112002','199001','102001'].includes(hero.id) && !bonus.only
+        || key==='10100313' || key==='10100361' || key==='10100761' || key==='10100712' || key==='10100713' && !attrs?.['1001']
+        || key==='10700313' && attrs?.['127'] || key==='10800361' || key==='10800313'
+        || key==='108005:protected' || key==='11100161' && attrs?.['8'] || key==='11200101' || key==='11200113'
+        || key==='19900361' && attrs?.['1001'] || hero.id==='199008' && !(key==='19900861' && attrs?.['1001']);
+      const source={ ...bonus.source, label: bonus.source.label.replace(/^主控 · /, '') };
+      if (attrs && bonus.defenseReduction) {
+        // 佩佩星鸣命中后，自身加攻随人，减防留在原目标。
+        program.bonuses.push({source,status:bonus.status,attributes:attrs},{source,status:bonus.status,defenseReduction:bonus.defenseReduction});
+        continue;
+      }
+      program.bonuses.push({ ...bonus, source,
+        ...(shared ? { recipient: 'party' as const } : {}) });
     }
   }
   const soul = member.soul && input.soulData?.items[member.soul.id];

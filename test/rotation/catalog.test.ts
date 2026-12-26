@@ -4,12 +4,12 @@ import { elementAdvantage } from '../../src/logic/damage';
 import { sharedHash } from '../../src/rotation/version';
 import { expect, it } from 'vitest';
 import { compileSkills } from '../../src/combat/axisCompiler';
-import { buildCastPlans } from '../../src/rotation/casts';
+import { buildCastPlans, paymentVariants } from '../../src/rotation/casts';
 import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
 import { solveRotation } from '../../src/rotation/solve';
 import { uniqueExtraHits, type HeroSegmentBundle } from '../../src/logic/heroSegments';
 import type { HeroSkillsMap } from '../../src/logic/loadout';
-import type { RotationData } from '../../src/rotation/types';
+import type { RotationData, RotationSegment } from '../../src/rotation/types';
 
 const read = (name: string) => JSON.parse(readFileSync(`public/data/${name}.json`, 'utf8'));
 const heroes: HeroSkillsMap = read('hero-skills');
@@ -18,6 +18,80 @@ const bundle: HeroSegmentBundle = {
   local: read('hero-damage-local'), formulas: read('hero-formulas'),
   attrs: read('hero-element-attrs'), tree: read('hero-skill-tree'), names: read('hero-element-names'),
 };
+
+function character(heroId:string,grade=6) {
+  const hero=heroes[heroId],panel={1:1000,3:500,5:10000,7:0,8:15000,229:100,230:10};
+  const skills=compileSkills(heroId,hero,{},bundle,grade);
+  const plans=buildCastPlans(0,skills,key=>({actor:0,ownerName:hero.name,source:'hero',skillId:key.split(':')[0],skillTitle:'技能',panel,heroLevel:100,
+    selfMods:{},durationMs:200,chainMs:200,energyCost:0,energyPool:'hero',cooldownMs:0}),()=>({}));
+  const action=(kind:string,index=0)=>paymentVariants(plans.filter(p=>p.kind===kind)[index])[0];
+  const input={actors:[{index:0,name:hero.name,heroId,grade,level:100,panel,selfMods:{},energyInitial:0}],segments:[],data,effects:[],
+    waves:[{id:'one',name:'一',gapMs:0,enemies:[{id:'e',name:'目标',category:'普通',elements:['无'],level:100,defense:0,hp:1e8,maxHp:1e8,
+      resistance:0,elementResistance:0,canBreak:false,toughness:0,toughnessMax:0,broken:false,brokenUntil:0,enraged:false}]}]};
+  function run(...segments:RotationSegment[]) {
+    const result=simulateRotation({...input,segments});
+    expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(result.totalDamage);
+    return result.rows;
+  }
+  return {skills,plans,action,input,run};
+}
+
+it('卡塔露只有持盾后才能在末击实付，星鸣自身产地不能倒借',()=>{
+  const {plans,action,run}=character('108005',0);
+  const echo=plans.find(p=>p.kind==='星鸣技')!;
+  const cost=paymentVariants(echo).find(s=>s.parts?.some(p=>p.consume.地))!;
+  expect(cost).toBeDefined();
+  const noShield=run(cost,cost);
+  expect(noShield.filter(r=>r.type==='overload'&&!r.skipped)).toHaveLength(0);
+  expect(noShield.at(-1)?.marks.地).toBe(2);
+  const rows=run(action('重击'),cost,cost);
+  expect(rows.filter(r=>r.type==='overload'&&!r.skipped)).toHaveLength(1);
+  expect(rows.at(-1)?.marks.地).toBe(1);
+});
+
+it('米蒂蓄电只消耗一次，枫糖跟随真伤不回流，寒悠悠焰火只在命中后的窗口内引爆',()=>{
+  const m=character('108003');
+  const full=m.action('重击',2);
+  const electric=m.run(m.action('星鸣技'),full,full);
+  expect(electric.filter(r=>r.category==='闪电球')).toHaveLength(48);
+  expect(electric.at(-1)?.marks.雷).toBe(2);
+  const maple=character('199008');
+  const combo=maple.run(maple.action('重击'),maple.action('普攻'));
+  expect(combo.filter(r=>r.derived==='连击爆炸')).toHaveLength(4);
+  expect(combo.filter(r=>r.derived==='喵喵连击')).toHaveLength(combo.filter(r=>r.type==='normal').length);
+  const fire=character('101003');
+  const heavy=fire.action('重击');
+  const detonations=fire.run(heavy,fire.action('星鸣技'),heavy,{...heavy,delayMs:10000});
+  expect(detonations.filter(r=>r.derived==='焰火引爆')).toHaveLength(5);
+});
+
+it('红宝石实耗弹药，源千代鬼手实耗业火，分支不会互相扣费',()=>{
+  const ruby=character('103002',0);
+  const first=ruby.action('普攻',1),reload=ruby.action('重击');
+  expect(ruby.run(first)[0].skipped).toContain('弹药');
+  const runner=createRotationRunner(ruby.input);
+  runner.step(reload);
+  const fork=runner.clone();
+  expect(runner.step(first).ok).toBe(true);
+  expect(runner.step(ruby.action('普攻',2)).ok).toBe(false);
+  expect(fork.step(first).ok).toBe(true);
+  const ghost=character('104001',0);
+  const basic=ghost.action('普攻');
+  const hands=(rows:ReturnType<typeof ghost.run>)=>rows.filter(r=>r.componentName.includes('鬼手') && !r.skipped);
+  expect(hands(ghost.run(basic))).toHaveLength(0);
+  expect(hands(ghost.run(ghost.action('星鸣技'),basic))).toHaveLength(7);
+});
+
+it('法兰塔追击必须顺序衔接，涂山小玉强化普攻受结缘窗口限制',()=>{
+  const wing=character('111001',0);
+  const chase=[0,1,2].map(i=>wing.action('追击',i));
+  expect(wing.run(chase[1])[0].skipped).toBeTruthy();
+  expect(wing.run(wing.action('普攻'),...chase).some(r=>r.skipped)).toBe(false);
+  const bond=character('101010');
+  const enhanced=bond.action('普攻',1);
+  expect(bond.run(enhanced).some(r=>r.damage)).toBe(false);
+  expect(bond.run(bond.action('星决技'),enhanced).at(-1)?.damage).toBeGreaterThan(0);
+});
 
 it('兰香子木棺每三秒一轮，升级不刷新时钟，分支与原始施放互不修改', async () => {
   const hero = heroes['101014'], panel = {1:1000,7:0,8:10000};
@@ -90,6 +164,7 @@ it('逐角色核对排轴技能目录：每档可编译、键不重复，合击�
           durationMs, chainMs: durationMs, panel: {}, heroLevel: 100, selfMods: {}, energyCost: 0, cooldownMs: 0, energyPool: 'hero' };
       }, () => ({}));
       if (!plans.some(p => p.auto && p.kind === '普攻')) throw Error('无普攻');
+      for(const row of rows) if(row.mark && !plans.some(p=>p.parts.some(part=>part.componentKey===row.key))) throw Error(`没有施放动作可使用 ${row.key}`);
       const joints = plans.filter(p => p.kind === '星结合击');
       if (joints.length !== 1 || joints[0].skillId !== `${id}26`) throw Error(`合击归属 ${joints.map(p => p.skillId)}`);
       for (const plan of plans) if (plan.parts.some(p => p.component.mark && p.component.category !== plan.kind)) throw Error('印记挂错动作');

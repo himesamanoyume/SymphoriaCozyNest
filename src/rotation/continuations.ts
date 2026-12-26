@@ -1,11 +1,22 @@
 import { heavyChain } from '../combat/rules/derivedHeavy';
+import { actionOf } from '../combat/engine/casts';
+import type { FormMemory } from '../combat/rules/forms';
 import type { DamageComponent } from '../logic/skills';
 import type { RotationActorBuild, RotationSegment } from './types';
 
 /** 紧接动作只保留最后一次施放。限时形态单独记录，不受后台队友出手影响。 */
-export interface FollowState {
+export interface FollowState extends FormMemory {
   previous?: { actor: number; kind: string; skill: string; owner?: string; block: string; element?: number };
   courage?: number;
+  skillUntil?: number;
+  shield?: number;
+  radiance?: number;
+  charged?: number;
+  wing?: {next:number;remaining:number;until:number};
+  enhancedEcho?: boolean;
+  secondFire?: boolean;
+  balanceUntil?: number;
+  balanceNext?: number;
   ignite?: number;
   combo?: number;
   second?: number;
@@ -20,6 +31,14 @@ export function missingFollow(state: FollowState, actor: RotationActorBuild, d: 
   const block = d.block ?? d.key;
   const chain = heavyChain(actor.heroId ?? '');
   const stage = chain?.stage(d);
+  if (d.balanceStage) {
+    if (time >= (state.balanceUntil??0)) return '强化重击需要阴阳聚气';
+    if (d.balanceStage!==1 && d.balanceStage!==state.balanceNext) return '强化重击需按顺序续接';
+  }
+  if (actor.heroId==='111001' && actionOf(d)==='追击') {
+    const step=block==='11100101:chase:1'?1:block==='11100101:chase:2'?2:3;
+    if (!state.wing || state.wing.next!==step || state.wing.until<=time || !state.wing.remaining) return '追击需要前置动作、连按次数与有效窗口';
+  }
   if (stage && chain && (!prev || !chain.next(prev.kind, actor.grade ?? 0, prev.owner).includes(stage))) {
     return `重击第${stage === 2 ? '二' : '三'}型需要对应的前置动作，每次只能派生一次`;
   }
@@ -42,9 +61,26 @@ export function rememberAction(state: FollowState, actor: RotationActorBuild, pa
   const block = d.block ?? d.key;
   state.previous = { actor: actor.index, kind, skill: part.skillId, owner: d.nativeSkillId, block, element: d.nativeElementId };
   if (actor.heroId === '109002') {
+    if (first && (kind==='星鸣技'||kind==='星决技')) state.skillUntil=time+8000;
     if ((first && (kind === '星鸣技' || kind === '星决技')) || d.basicStage === 6 || d.nativeElementId === 109002326) state.courage = time + 8000;
     if (block === '10900201:3') state.courage = 0;
   }
+  if (first && actor.heroId==='101008') {
+    if (kind==='星鸣技' || kind==='星决技' || kind==='星携技' && (actor.grade??0)>=2) state.balanceUntil=time+15000;
+    state.balanceNext=d.balanceStage ? d.balanceStage%4+1 : 1;
+  }
+  if (first && actor.heroId==='111001') {
+    if (kind==='追击' && state.wing) state.wing={...state.wing,next:state.wing.next%3+1,remaining:state.wing.remaining-1};
+    else {
+      const enhanced=(actor.grade??0)>=1 && (kind==='星鸣技'||kind==='星决技');
+      state.wing={next:1,remaining:enhanced?6:['普攻','星鸣技','星携技','完美招架'].includes(kind)?3:0,
+        until:enhanced?time+20000:kind==='星鸣技'?time+2000:Infinity};
+    }
+  }
+  if (actor.heroId==='101007' && block==='10100701:2') state.enhancedEcho=true;
+  if (actor.heroId==='101003' && kind==='星鸣技') state.secondFire=true;
+  if (actor.heroId==='108003' && (kind==='星鸣技'||kind==='星决技')) state.charged=time+24000;
+  if (actor.heroId==='109001' && (kind==='追击'||kind==='极限反击')) state.radiance=time+8000;
   if (actor.heroId === '108001') {
     if (block === '10800101:2') state.ignite = 0;
     if (first && ['星鸣技', '星决技', '星携技', '精准防御'].includes(kind)) {

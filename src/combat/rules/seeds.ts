@@ -30,8 +30,8 @@ export function compilePickups(skill: ParsedSkill) {
 }
 
 interface Lot { count: number; end: number; ordinary: boolean }
-export function seedActions(grade: number, casts: ReturnType<typeof castSequence>): FormRule {
-  const held: Record<Seed, Lot[]> = { 灵木之种: [], 蝶生之种: [] };
+export type SeedInventory = Record<Seed,Lot[]>;
+export function seedActions(grade: number, casts: ReturnType<typeof castSequence>, held:SeedInventory={ 灵木之种: [], 蝶生之种: [] }): FormRule {
   let fastHeavy = false;
   const total = (item: Seed, ordinary = false) => held[item].reduce((n, lot) => n + (!ordinary || lot.ordinary ? lot.count : 0), 0);
   return { before(action) {
