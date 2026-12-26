@@ -32,8 +32,8 @@ import Term from "../components/Term";
 import { NumberField } from "../ui/NumberField";
 import { Panel } from "../ui/Panel";
 import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
-import { readRotationAxisShare, saveRotationAxisShare } from "../stores/rotationAxis";
-import { rotationSolveStore } from "../stores/solveResults";
+import { readRotationAxisShare, saveRotationAxisShare, rotationSkillStore } from "../stores/rotationAxis";
+import { restoreRotationSolutions, rotationSolveStore, type SavedRotationSolve } from "../stores/solveResults";
 import { rotationTargetStore } from "../stores/targetConfig";
 import { parseAxisShare, type AxisGroup, type AxisLedgerRow, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import type { AxisShareEntry } from "../logic/axisShare";
@@ -373,6 +373,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
+    engine: 2,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -481,9 +482,9 @@ function EffectEditor({ effects, onChange, data }: {
         options={["无", "火", "风", "地", "木", "冰", "水", "雷", "光", "暗"].map(element => ({ value: element, label: element }))}
         onChange={(value) => update(effect.id, { element: value })}
       />}
-      <label className="rotation-inline-field">数值<input type="number" value={effect.value} onChange={(event) => update(effect.id, { value: Number(event.target.value) || 0 })} /></label>
-      <label className="rotation-inline-field">持续秒<input type="number" min={0} value={effect.durationMs / 1000} onChange={(event) => update(effect.id, { durationMs: Math.max(0, Math.round((Number(event.target.value) || 0) * 1000)) })} /></label>
-      <label className="rotation-inline-field">层数<input type="number" min={1} value={effect.stacks} onChange={(event) => update(effect.id, { stacks: Math.max(1, Math.round(Number(event.target.value) || 1)) })} /></label>
+      <NumberField className="rotation-inline-field" label="数值" min={-Number.MAX_VALUE} step={0.01} value={effect.value} onChange={value => update(effect.id, { value: Number(value) || 0 })} />
+      <NumberField className="rotation-inline-field" label="持续秒" step={0.001} value={effect.durationMs / 1000} onChange={value => update(effect.id, { durationMs: Math.max(0, Math.round((Number(value) || 0) * 1000)) })} />
+      <NumberField className="rotation-inline-field" label="层数" min={1} value={effect.stacks} onChange={value => update(effect.id, { stacks: Math.max(1, Math.round(Number(value) || 1)) })} />
       </>}
       <button type="button" className="axis-tab-close" aria-label={`删除效果 ${effect.name}`} onClick={() => onChange(effects.filter(item => item.id !== effect.id))}>×</button>
       {effect.kind === 'butterflyReduction' && <p className="rotation-effect-desc">仅对两管血的森彩灵蝶生效。每只进入第二管血后独立计时，减伤计入特殊抗性，叠层上限 95%。数值和持续秒数均大于 0 时才参与模拟。</p>}
@@ -511,9 +512,8 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
     {waves.map((wave, waveIndex) => <div key={wave.id} className="rotation-wave">
       <div className="rotation-wave-head">
         <b>第 {waveIndex + 1} 波</b>
-        <span className="muted">波次间隔</span>
-        <input className="rotation-small-input" type="number" min={0} step={0.1} value={wave.gapMs / 1000}
-          onChange={(event) => updateWave(wave.id, { gapMs: Math.max(0, Math.round((Number(event.target.value) || 0) * 1000)) })} />
+        <NumberField className="rotation-inline-field" label="波次间隔" step={0.1} value={wave.gapMs / 1000}
+          onChange={value => updateWave(wave.id, { gapMs: Math.max(0, Math.round((Number(value) || 0) * 1000)) })} />
         <span className="muted">秒</span>
         <button type="button" className="axis-mini" onClick={() => onChange(waves.filter(item => item.id !== wave.id))} disabled={waves.length <= 1}>删除波次</button>
       </div>
@@ -783,7 +783,7 @@ export default function Rotation() {
   const [favorability, setFavorability] = useState<AxisShare["favorability"]>(() => savedAxis?.favorability);
   const solveVersion = useRef(0);
   const solveController = useRef<AbortController | null>(null);
-  const restoreSolveRef = useRef<{ key: string } | null>(null);
+  const restoreSolveRef = useRef<SavedRotationSolve | null>(null);
   const solveKeyRef = useRef<string | null>(null);
   const heroGrades = useHeroGrades();
 
@@ -800,7 +800,7 @@ export default function Rotation() {
       const restored = savedAxis && loadout.heroes.some(h => h.id === savedAxis.heroId) ? savedAxis.heroId : fallback;
       const own = loadTeamConfig('rotation');
       const validOwn = own && own.every(member => !member.heroId || loadout.heroes.some(h => h.id === member.heroId));
-      const initialTeam = validOwn ? own : [newMember(restored), newMember(""), newMember("")];
+      const initialTeam = validOwn ? own.map(m => ({ ...m, grade: gradeFor(m.heroId) })) : [newMember(restored), newMember(""), newMember("")];
       setTeam(initialTeam);
       // 锁定与角色/奇波卡双向对应：以恢复出的队伍槽位为准。
       setLockedTeammates([initialTeam[1]?.heroId || null, initialTeam[2]?.heroId || null]);
@@ -827,14 +827,9 @@ export default function Rotation() {
         const def = enemyList.find(e => e.name === "迅狼") ?? enemyList[0];
         if (def) setWaves([{ id: newId("wave"), name: "波次 1", enemies: [makeEnemy(def, 60, breaks, rotation.enemyPhases)], gapMs: 1000 }]);
       }
-      if (savedSolve && savedSolve.waves.length > 0) {
-        setSkillSelections(savedSolve.skillSelections);
-        setSolutions(savedSolve.solutions);
-        setAppliedRank(savedSolve.appliedRank);
-        restoreSolveRef.current = { key: savedSolve.key };
-      } else if (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels) {
-        setSkillSelections({ [restored]: savedAxis.skillLevels });
-      }
+      setSkillSelections(rotationSkillStore.get() ?? savedSolve?.skillSelections ??
+        (savedAxis && restored === savedAxis.heroId && savedAxis.skillLevels ? { [restored]: savedAxis.skillLevels } : {}));
+      restoreSolveRef.current = savedSolve;
       setReady(true);
     }).catch(error => setErr(String(error)));
   }, [savedAxis]);
@@ -885,6 +880,7 @@ export default function Rotation() {
 
   useEffect(() => {
     if (!ready || !mainHeroId) return;
+    rotationSkillStore.set(skillSelections);
     saveRotationAxisShare({
       version: 1, heroId: mainHeroId, heroName: skillsMap?.[mainHeroId]?.name,
       skillLevels: skillSelections[mainHeroId], favorability, segments: axis, groups: axisGroups,
@@ -1067,10 +1063,14 @@ export default function Rotation() {
       solveKeyRef.current = rotationSolveKey;
       const restored = restoreSolveRef.current;
       restoreSolveRef.current = null;
-      if (restored && restored.key !== rotationSolveKey) {
-        cancelSolve();
-        setSolving(false); setSolveMsg(""); setSolveError(""); setSolutions([]); setAppliedRank(0);
-        rotationSolveStore.set(null);
+      if (restored) {
+        const cached = restored.key === rotationSolveKey ? restoreRotationSolutions(restored, autoActions) : [];
+        if (!cached.length) rotationSolveStore.set(null);
+        else {
+          setSolutions(cached);
+          setAppliedRank(restored.appliedRank);
+          setSolveMsg(restored.reason ?? '');
+        }
       }
       return;
     }
@@ -1079,9 +1079,14 @@ export default function Rotation() {
     cancelSolve();
     setSolving(false); setSolveMsg(""); setSolveError(""); setSolutions([]); setAppliedRank(0);
     rotationSolveStore.set(null);
-  }, [ready, rotationSolveKey]);
+  }, [ready, rotationSolveKey, autoActions]);
 
   function handleAxisChange(next: AxisSegmentState[]) {
+    if (solving) clearSolve();
+    if (appliedRank) {
+      setAppliedRank(0);
+      rotationSolveStore.set(saved => saved && { ...saved, appliedRank: 0 });
+    }
     setAxis(next); setSelectedRowIndex(0);
   }
   function handleGroupsChange(next: AxisGroup[]) {
@@ -1156,15 +1161,16 @@ export default function Rotation() {
   }
   function persistRotationSolve(
     solutionsNext: RotationSolution[], rank: number,
-    key = rotationSolveKey, wavesNext = waves, effectsNext = effects, selections = skillSelections,
+    key = rotationSolveKey, reason = solveMsg,
   ) {
     rotationSolveStore.set({
       key,
-      solutions: solutionsNext,
+      // 动作和面板在当前版本的队伍中只构建一次，长轴只存施放编号与结果摘要。
+      solutions: solutionsNext.map(({ rank, order, killTimeMs, totalDamage, killed, totalMs, remainingHp }) =>
+        ({ rank, order, killTimeMs, totalDamage, killed, totalMs, remainingHp })),
+      reason,
       appliedRank: rank,
-      waves: wavesNext,
-      effects: effectsNext,
-      skillSelections: selections,
+      waves, effects, skillSelections,
       lockedTeammates,
       lockedPets,
     });
@@ -1294,8 +1300,8 @@ export default function Rotation() {
         setAxis(solutionToAxis(best));
         setAppliedRank(best.rank);
         setSelectedRowIndex(0);
-        persistRotationSolve(output.solutions, best.rank, preparedKey);
-      }
+        persistRotationSolve(output.solutions, best.rank, preparedKey, output.reason);
+      } else setSolveError(output.reason);
     } catch (error) {
       if (version !== solveVersion.current) return;
       if ((error as Error).name === "AbortError" || controller.signal.aborted) return;

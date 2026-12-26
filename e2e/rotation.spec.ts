@@ -112,6 +112,12 @@ test('排轴模拟：独立分页、三人技能列、敌人编辑、详细回�
   await page.getByRole('button', { name: '添加自定义效果' }).click();
   await expect(page.locator('.rotation-effect-row')).toHaveCount(2);
   await expect(page.locator('.rotation-effect-row .axis-tab-close')).toHaveCount(2);
+  for (const selector of ['.rotation-wave-head', '.rotation-inline-actions', '.rotation-effect-row']) {
+    const heights = await page.locator(selector).last().locator('input, button').evaluateAll(nodes =>
+      nodes.map(n => n.getBoundingClientRect().height).filter(Boolean));
+    expect(heights.length).toBeGreaterThan(1);
+    expect(new Set(heights).size, `${selector} 同行高度 ${heights}`).toBe(1);
+  }
   const effectDeleteLayout = await page.locator('.rotation-effect-row').evaluateAll(rows => rows.map(row => {
     const box = row.getBoundingClientRect();
     const close = row.querySelector('.axis-tab-close')!.getBoundingClientRect();
@@ -590,6 +596,19 @@ test('排轴奇波六维图按实际数值与上下限绘制，而非只看因�
   expect(at1260).not.toBe(at1200);
 });
 
+test('未求解的队友技能等级独立保存，切换全局定弦后重新进入不会沿用旧档', async ({ page }) => {
+  await page.goto('/rotation');
+  await pickLock(page, '锁定队友1', '米砂', '米砂');
+  const combo = page.getByRole('group', { name: '米砂的技能等级' }).locator('.member-skill-combo .cbx-display').first();
+  await combo.click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: /^Lv2$/ }).first().click();
+  await expect(combo).toContainText('Lv2');
+  await page.evaluate(() => localStorage.setItem('symphoria.heroGrades.v1', JSON.stringify({ '107002': 3 })));
+  await page.reload();
+  await expect(combo).toContainText('Lv2');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('symphoria.rotationTeam.v2')!)[1].grade)).toBe(3);
+});
+
 test('排轴模拟的求解结果在刷新和切页后保留，清空配装后清除', async ({ page }) => {
   test.setTimeout(75_000);
   await page.goto('/rotation');
@@ -633,6 +652,7 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
   ];
   await page.addInitScript(teamValue => {
     localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(teamValue));
+    localStorage.setItem('symphoria.heroGrades.v1', JSON.stringify(Object.fromEntries(teamValue.map(m => [m.heroId, m.grade]))));
   }, team);
   await page.goto('/rotation');
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
@@ -692,6 +712,13 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
   for (let i = 1; i < starCastStarts.length; i++) {
     expect(starCastStarts[i] - starCastStarts[i - 1]).toBeGreaterThanOrEqual(17.99);
   }
+  const cached = await page.evaluate(() => localStorage.getItem('symphoria.rotationSolve.v1'));
+  expect(cached?.length).toBeLessThan(1_000_000);
+  expect(JSON.parse(cached!).value.solutions[0]).not.toHaveProperty('segments');
+  await page.reload();
+  await expect(firstSolutionCard.locator('b')).toContainText(`${total} 伤害`);
+  await expect(rows).toHaveCount(texts.length);
+  await expect(page.locator('.rotation-detail-summary b').first()).toHaveText(total);
 });
 
 test('排轴西芙莉雅重击需风息期间累计四层绽放才触发额外伤害', async ({ page }) => {

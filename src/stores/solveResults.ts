@@ -4,7 +4,7 @@ import type { AxisIssue } from "../logic/axis";
 import type { TargetProfile } from "../logic/damage";
 import type { BattleState } from "../logic/conditions";
 import type { ComputeBackend } from "../logic/computeBackend";
-import type { RotationCustomEffect, RotationSolution, RotationWave } from "../rotation/types";
+import type { RotationCustomEffect, RotationSegment, RotationSolution, RotationWave } from "../rotation/types";
 
 export interface BuildSolveSummary {
   score: number;
@@ -37,7 +37,8 @@ export interface SavedBuildSolve {
 
 export interface SavedRotationSolve {
   key: string;
-  solutions: RotationSolution[];
+  solutions: Omit<RotationSolution, 'segments'>[];
+  reason?: string;
   appliedRank: number;
   waves: RotationWave[];
   effects: RotationCustomEffect[];
@@ -48,6 +49,17 @@ export interface SavedRotationSolve {
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
+
+export function restoreRotationSolutions(saved: SavedRotationSolve, actions: RotationSegment[]): RotationSolution[] {
+  const byId = new Map(actions.map(action => [action.id, action]));
+  const solutions: RotationSolution[] = [];
+  for (const solution of saved.solutions) {
+    if (!solution || !Array.isArray(solution.order) || !solution.order.length || !solution.order.every(id => byId.has(id)) ||
+      ![solution.totalDamage, solution.remainingHp, solution.killTimeMs, solution.rank].every(Number.isFinite)) return [];
+    solutions.push({ ...solution, segments: solution.order.map(id => byId.get(id)!) });
+  }
+  return solutions;
+}
 
 export const buildSolveStore = createPersistentStore<SavedBuildSolve | null>({
   key: "symphoria.buildSolve.v1",

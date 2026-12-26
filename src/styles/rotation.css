@@ -14,7 +14,7 @@
 .rotation-enemy-head .rotation-enemy-delete { flex: 0 0 auto; height: 30px; min-height: 30px; min-width: 52px; padding: 0 13px; border-radius: 7px; font-size: 11px; line-height: 1; }
 .rotation-enemy-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 7px; }
 .rotation-enemy-fields label { display: flex; align-items: center; justify-content: space-between; gap: 4px; color: var(--fg-faint); font-size: 9.5px; }
-.rotation-enemy-fields input, .rotation-inline-field input, .rotation-effect-row input, .rotation-small-input {
+.rotation-enemy-fields input, .rotation-inline-field input, .rotation-effect-row input {
   min-width: 0; width: 66px; height: 21px; padding: 0 4px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-soft); color: var(--fg); font: inherit; font-size: 10px;
 }
 .rotation-enemy-states { margin-top: 0; gap: 4px; }
@@ -41,7 +41,7 @@
 .rotation-effect-combo { flex: 0 0 auto; width: auto; }
 .rotation-effect-combo .cbx-display { width: auto; min-width: 52px; max-width: 118px; }
 .rotation-effect-kind .cbx-display { max-width: 138px; }
-.rotation-small-input { width: 46px; height: 22px; }
+.rotation-wave-head .rotation-inline-field input { width: 46px; height: 22px; }
 .rotation-effect-row .axis-tab-close { height: 21px; }
 .rotation-inline-field { display: inline-flex; align-items: center; gap: 3px; color: var(--fg-faint); white-space: nowrap; }
 .rotation-inline-field input { width: 42px; }
