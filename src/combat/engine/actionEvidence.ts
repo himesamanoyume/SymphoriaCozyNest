@@ -9,7 +9,7 @@ export function referenceGap(reference: DamageComponent, rows: readonly DamageCo
 }
 
 const hits: Record<NonNullable<DamageComponent['hitEvidence']>, string> = {
-  windows: '命中按动作帧窗', contacts: '接触窗口按全中估算', label: '命中按动作标签估算',
+  windows: '按客户端判定起始帧估算全中', contacts: '接触窗口按全中估算', label: '命中按动作标签估算',
   ratio: '次数按同动作单枚倍率与合计推导', description: '次数按技能正文估算',
 };
 

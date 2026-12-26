@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { combatVersion, equalHitGroups, heroCosts, heroGrades, petSkills } from '../../src/data/combatRules';
+import { combatVersion, contactFrames, equalHitGroups, heroCosts, heroGrades, petSkills } from '../../src/data/combatRules';
 import { elementAdvantage } from '../../src/logic/damage';
 import { sharedHash } from '../../src/rotation/version';
 import { expect, it } from 'vitest';
@@ -112,11 +112,11 @@ it('勇气之灵按四招独立计时，降临只产一次冰，换人、重召�
   const fork=runner.clone();
   const result=runner.finish(),rows=result.rows;
   const ticks=rows.filter(r=>r.derived==='勇气之灵');
-  expect(ticks.slice(0,11).map(r=>r.timeMs)).toEqual([3617,...Array(4).fill(6267),8434,...Array(5).fill(12851)]);
+  expect(ticks.slice(0,11).map(r=>r.timeMs)).toEqual([450,...Array(4).fill(6267),7234,...Array(5).fill(12851)]);
   expect(ticks.map(r=>r.calculations![0].result.component.nativeElementId).slice(0,11))
     .toEqual([310963005,...Array(4).fill(310963001),310963003,...Array(5).fill(310963013)]);
   expect(ticks.at(-1)!.timeMs).toBeLessThan(40200);
-  expect(ticks.at(-1)!.timeMs).toBeGreaterThan(36000);
+  expect(ticks.at(-1)!.timeMs).toBe(34936);
   expect(result.actions).toBe(1);
   expect(rows[0].marks).toEqual({});
   expect(ticks.every(r=>r.marks.冰===1 && !r.durationMs && !r.chainMs)).toBe(true);
@@ -127,7 +127,7 @@ it('勇气之灵按四招独立计时，降临只产一次冰，换人、重召�
   expect(fork.step({...paid,delayMs:3417}).ok).toBe(true);
   const replaced=fork.finish();
   expect(replaced.actions).toBe(2);
-  expect(replaced.rows.filter(r=>r.derived==='勇气之灵').map(r=>r.timeMs)).toEqual([3617,...ticks.map(r=>r.timeMs+3617)]);
+  expect(replaced.rows.filter(r=>r.derived==='勇气之灵').map(r=>r.timeMs)).toEqual([450,...ticks.map(r=>r.timeMs+3617)]);
   expect(replaced.rows.at(-1)?.marks.冰).toBe(1);
   const ally={...m.input.actors[0],index:1,heroId:'107002'};
   const energySoul={id:'1901020' as const,amount:3.2};
@@ -139,14 +139,20 @@ it('勇气之灵按四招独立计时，降临只产一次冰，换人、重召�
   switched.step(step);
   expect(switched.currentActor).toBe(1);
   const landing=switched.clone().finish().rows.find(r=>r.componentName.includes('降临'))!;
-  expect(landing.energy[0].hero).toBe(0);
-  expect(landing.energy[1].hero).toBe(3.2);
+  // 降临在第15帧，正好是250ms换人边界；先结算该时刻的攻击，再交接主控。
+  expect(landing.timeMs).toBe(450);
+  expect(landing.energy[0].hero).toBe(3.2);
+  expect(landing.energy[1].hero).toBe(0);
+  const late=simulateRotation({...input,segments:[{...ult,energyCost:100,parts:old.map((part,i)=>i===1?{...part,delayMs:1}:part)},step]});
+  const after=late.rows.find(r=>r.componentName.includes('降临'))!;
+  expect(after.timeMs).toBe(451);
+  expect(after.energy[1].hero).toBe(3.2);
   expect(switched.finish().rows.filter(r=>r.derived==='勇气之灵').map(r=>r.timeMs)).toEqual(ticks.map(r=>r.timeMs));
   expect(switched.currentActor).toBe(1);
   const hp=rows[0].damage+1;
   const wave={...m.input.waves[0],enemies:[{...m.input.waves[0].enemies[0],hp,maxHp:hp}]};
   const auto=await solveRotation({...input,auto:true,waves:[wave],actions:[{...ult,energyCost:100}]});
-  expect(auto.solutions[0]).toMatchObject({order:[ult.id],killTimeMs:3617,killed:true});
+  expect(auto.solutions[0]).toMatchObject({order:[ult.id],killTimeMs:450,killed:true});
   const gap=simulateRotation({...input,segments:[ult],waves:[{...wave,gapMs:4000,enemies:[{...wave.enemies[0],hp:1}]},input.waves[0]]});
   expect(gap.rows.some(r=>r.componentName.includes('降临'))).toBe(false);
   expect(gap.rows.at(-1)?.marks.冰).toBeUndefined();
@@ -401,12 +407,19 @@ it('逐角色核对排轴技能目录：每档可编译、键不重复，合击�
       const rows = parsed.flatMap(s => s.damage);
       const byKey = new Map(rows.map(d => [d.key, d]));
       if (byKey.size !== rows.length) throw Error('重复动作键');
-      if (rows.some(d => d.hitFrames || d.hitEvidence === 'windows' || !Number.isFinite(d.ratio) || !Number.isFinite(d.hits))) throw Error('非本地轨道或非法数值');
+      for (const d of rows) {
+        if (!Number.isFinite(d.ratio) || !Number.isFinite(d.hits)) throw Error('非法数值');
+        if (d.hitFrames || d.hitEvidence==='windows') {
+          const expected=contactFrames[d.nativeSkillId!]?.[d.nativeElementId!]?.frames;
+          if (!expected || expected!==d.hitFrames || expected.length!==d.hits || d.hitEvidence!=='windows') throw Error(`轨道与组件不符 ${d.key}`);
+        }
+      }
       for (const [key, group] of Object.entries(equalHitGroups)) if (key.startsWith(id)) {
         const parts = rows.filter(d => d.block === key);
         expect(parts.map(d => d.nativeElementId)).toEqual(group.elements);
         expect(parts.reduce((n, d) => n + d.hits, 0)).toBe(9);
-        expect(parts.every(d => d.hitEvidence === 'ratio' && d.sourceText.includes('推算共9击'))).toBe(true);
+        expect(parts.every(d => d.hitEvidence === 'windows' && d.sourceText.includes('判定起始帧'))).toBe(true);
+        expect(parts.map(d=>d.hits)).toEqual(key==='10700312:0'?[5,1,3]:[5,4]);
       }
       if (id === '101007' || id === '101010') expect(rows.filter(d => d.block === `${id}01:0`).every(d => d.hits < 30)).toBe(true);
       const plans = buildCastPlans(0, parsed, key => {

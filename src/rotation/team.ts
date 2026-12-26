@@ -2,6 +2,7 @@ import { IDLE_COMPONENT_KEY, IDLE_SKILL, IDLE_SKILL_ID } from './idle';
 import { selectedSkillLevel, type HeroData, type HeroSkillsMap, type LoadoutData } from '../logic/loadout';
 import { computeStats, type StatsResult } from '../logic/stats';
 import { compileSkills } from '../combat/axisCompiler';
+import { bindContactFrames } from '../combat/formulas/contacts';
 import { elementsFromTags, heroDamageElements, type PetSkillsMap } from '../logic/team';
 import type { ParsedSkill, DamageComponent } from '../logic/skills';
 import type { HeroSkillSelections, TeamMemberState as Member } from '../combat/contracts';
@@ -108,6 +109,7 @@ function constructPetParsed(
   const cooldownMs = techniqueCooldownMs(rotationData?.petEnergy?.[petSkill.id]?.cooldownMs ?? 0, resources.cooldown);
   const energyCost = rotationData?.petEnergy?.[String(petSkill.id)]?.cost ?? 0;
   for (const component of constructed) {
+    bindContactFrames(component);
     meta.set(component.key, {
       actor: actorIndex, ownerName: `${pet.name}（奇波特技）`, source: "pet", skillId: petSkill.id,
       skillTitle: skill.title, panel: outputPanel.totals, heroLevel: outputPanel.level,
@@ -222,7 +224,7 @@ export function buildActionMeta(
         const nativeTiming = component.nativeSkillId ? rotationData.skills[component.nativeSkillId] : undefined;
         const timing = nativeTiming ?? rotationData.skills[skill.id];
         const durationMs = Math.max(isPet ? 200 : 150, (timing?.seconds ?? 0.8) * 1000);
-        // 缺少命中与取消帧时按完整动作时长衔接。
+        // 接触帧只决定命中时点，不能用来缩短动作。
         const chainMs = durationMs;
         const cooldownMs = isPet ? 0 : Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000);
         const hitOverride = isPet ? undefined : conditionalCooldownMs(rec?.description ?? skill.description);

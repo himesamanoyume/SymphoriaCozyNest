@@ -5,10 +5,11 @@ import { timelineCache } from '../../src/combat/engine/timeline';
 import { computeStats } from '../../src/logic/stats';
 import { bundle, data, heroes } from './fixtures/data';
 
-it('用合成的交错命中验证暴击叠层，连击复用父击，反序或手填产印不跨行', () => {
+it('用本地普攻第五段交错判定验证暴击叠层，连击复用父击，反序或手填产印不跨行', () => {
   const hero = data.heroes.find(h => h.id === '102001')!;
   const axis = compileSkills(hero.id, heroes[hero.id], {}, bundle, 0).flatMap(s => s.damage)
-    .filter(d => d.nativeSkillId === '10200105' ).map((d,i) => ({ component: { ...d, hitFrames: i ? [2] : [1,3,4,5] }, consume: {}, produce: {} }));
+    .filter(d => d.nativeSkillId === '10200105' ).map(component => ({ component, consume: {}, produce: {} }));
+  expect(axis.map(row=>row.component.hitFrames)).toEqual([[20,28,32,36],[24]]);
   const stats = computeStats(data, hero, { level: 100, grade: 0, favorability: 1, equipment: [] });
   stats.totals['7'] = 10000;
   stats.axisSources.push({ id: '1901050', label: '暴击叠层', level: 5, text: '' });
@@ -24,7 +25,7 @@ it('用合成的交错命中验证暴击叠层，连击复用父击，反序或�
   expect(axis.map(e => e.component.hits)).toEqual([4, 1]);
 });
 
-it('同级倍率分组保留旧键、原始自定义顺序和单次施放，不声称有帧证据', () => {
+it('同级倍率分组保留旧键、原始自定义顺序和单次施放，仅逐击匹配才使用帧窗', () => {
   for (const [id, part, order] of [
     ['10100821', 1, [[2, 101008160, 1], [3, 101008163, 2]]],
     ['10700321', 1, [[2, 107003200, 3], [3, 107003259, 1]]],
@@ -36,7 +37,8 @@ it('同级倍率分组保留旧键、原始自定义顺序和单次施放，不�
     const damage = skills.find(s => s.id === id)!.damage, block = `${id}:${part}`;
     const rows = damage.filter(d => d.block === block);
     expect(rows.map(d => [Number(d.key.split(':').at(-1)), d.nativeElementId, d.hits])).toEqual(order);
-    expect(rows.every(d => d.hitEvidence === 'ratio' && !d.hitFrames)).toBe(true);
+    if (id==='10800112') expect(rows.map(d=>d.hitFrames)).toEqual([[19,23,27,31],[52],[57,62,67,72]]);
+    expect(rows.every(d => d.hitFrames ? d.hitEvidence==='windows' && d.hitFrames.length===d.hits : d.hitEvidence==='ratio')).toBe(true);
     expect(axisFacts(rows.map(component => ({ component }))).casts).toBe(1);
     expect(Math.abs(rows.reduce((v, r) => v + r.ratio * r.hits, 0) - damage.find(d => d.key === block)!.ratio)).toBeLessThanOrEqual(0.501);
     const legacy = [...order].sort(([a], [b]) => a - b);

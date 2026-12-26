@@ -250,7 +250,7 @@ export function buildCastPlans(
         part.chainMs=part.durationMs;
       }
       const durationMs = Math.max(...parts.filter(part => !part.component.mark && !part.component.markParent).map(part => part.durationMs));
-      // 当前导出没有命中/取消帧，整次施放按完整动作时长衔接下一动作。
+      // 接触帧与取消帧分开，整次施放按完整动作时长衔接下一动作。
       const chainMs = durationMs;
       const isPrimaryKind = kind === skill.kind;
       const follow = !isPet && separateFollow(first.component);

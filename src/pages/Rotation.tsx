@@ -143,7 +143,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 31,
+    engine: 32,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -1226,7 +1226,7 @@ export default function Rotation() {
                 : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            按完整动作时长衔接，直接命中在动作结束时依次结算，切换按 0.25 秒估算。命中次数缺失时按动作标签或倍率估算，缺少削韧数据的段只计伤害。有回能间隔的同一伤害元素在一次施放的同一时刻只回复一次。特殊回能、条件派生和取消时机未完全覆盖。搜索仅比较已评估的候选。
+            同一动作的直接攻击能逐击对应时，按判定起始帧估算全中，击杀计至致命一击。弹道、混合动作及手填段间等待等按动作结束依次结算。下一招仍需等完整动作结束，切换按 0.25 秒估算。同次施放按各段回能间隔结算。搜索仅比较已评估的候选。
             {team.some(m=>m.heroId==='199008') && ' 枫糖法阵按每秒一次、共十次估算，重复施放刷新。继承连击取当前主控攻击力，二定弦爆炸取枫糖面板。'}
             {team.some(m=>m.heroId==='107002') && ' 米砂拾取只计行前等待，搜索按一次拾取同类全部种子估算。'}
             {team.some(m=>m.heroId==='108003') && ' 米蒂闪电球按 2 秒内均匀放电估算，弱球 6 次，强球和反击球各 12 次。蓄电满蓄力按三箭全中、三球同时放电估算，额外两箭未确认的直伤不计。'}

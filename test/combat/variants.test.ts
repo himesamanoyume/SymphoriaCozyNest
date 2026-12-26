@@ -38,7 +38,8 @@ it('同一段的多组交替命中共用施放，形态0以外的接触不叠加
   for (const [id, casts, hits] of [['10700301', 4, 12], ['11200101', 5, 15]] as const) {
     const basic = compile(id).damage.filter(d => d.block === `${id}:0`);
     expect(axisFacts(basic.map(entry))).toMatchObject({ castsByKind: { 普攻: casts }, hits });
-    expect(basic.every(d => d.hitEvidence === 'ratio' && !d.hitFrames)).toBe(true);
+    expect(basic.every(d => d.hitFrames ? d.hitEvidence==='windows' && d.hitFrames.length===d.hits : d.hitEvidence==='ratio')).toBe(true);
+    if (id==='10700301') expect(basic[0].hitFrames).toEqual([9]);
     expect(basic.find(d => d.nativeElementId === (casts === 4 ? 107003132 : 112001000))?.hits).toBe(1);
   }
   const heavy = compile('11200101').damage.filter(d => d.block === '11200101:2');

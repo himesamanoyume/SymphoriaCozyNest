@@ -2,6 +2,7 @@ import type { prepareAxis } from '../../logic/axis';
 import type { DamageComponent } from '../../logic/skills';
 import type { HitGroup } from './critical';
 import { actionOf, type castSequence } from './casts';
+import { contactOf } from '../formulas/contacts';
 
 type Rows = ReturnType<typeof prepareAxis>['rows'];
 type Casts = ReturnType<typeof castSequence>;
@@ -15,7 +16,7 @@ export function interleavedPair(rows: Rows, casts: Casts, index: number) {
   const second = rows[next];
   if (!second || first.time !== second.time || casts[index].cast !== casts[next].cast || second.parent !== first.parent + 1) return;
   const a = first.component, b = second.component;
-  if (!a.hitFrames || !b.hitFrames || a.hitFrames[0] >= b.hitFrames[0] || a.hitFrames[a.hitFrames.length - 1] <= b.hitFrames[0]
+  if (!a.hitFrames || !b.hitFrames || contactOf(a)?.player!==contactOf(b)?.player || a.hitFrames[0] >= b.hitFrames[0] || a.hitFrames[a.hitFrames.length - 1] <= b.hitFrames[0]
     || a.block !== b.block || a.nativeSkillId !== b.nativeSkillId || a.nativeElementId === b.nativeElementId
     || a.element !== b.element || a.canCrit !== b.canCrit || actionOf(a) !== actionOf(b)) return;
   for (const i of [index, next]) {

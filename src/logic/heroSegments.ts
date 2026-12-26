@@ -11,7 +11,8 @@
  * 只有一击不写「击」，没有分段不写「段」。
  */
 import { DataVersionError, dataUrl, fetchJSON } from "../data/client";
-import { equalHitGroups, propertyProfiles } from '../data/combatRules';
+import { contactFrames, equalHitGroups, propertyProfiles } from '../data/combatRules';
+import { bindContactFrames } from '../combat/formulas/contacts';
 import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
 import { compileSummons } from '../combat/formulas/summons';
 import { compileFireworks } from '../combat/rules/fireworks';
@@ -721,10 +722,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     if (equal) {
       const indexes = equal.elements.map(el => available.find(i => children[i].nativeElementId === el));
       if (indexes.every(i => i !== undefined) && indexes.every(i => Math.abs(children[i].ratio * equal.hits - text.ratio) <= 0.501)) {
-        // 星鸣奇偶、重击左右按交替分组；阿比的等倍率组只确认合计，均分用于保留原有轴键。
-        indexes.forEach((index, i) => {
-          children[index].hits = Math.floor((equal.hits + indexes.length - 1 - i) / indexes.length);
-          children[index].hitEvidence = 'ratio';
+        // 十二档总倍率只能证明总数，按同一播放器内各元素实际注入次数分配。
+        indexes.forEach(index => {
+          const child=children[index];
+          child.hits=contactFrames[child.nativeSkillId!][child.nativeElementId!].frames.length;
           used.add(index);
         });
         groups.set(row, indexes);
@@ -925,11 +926,9 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   }
   // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
   const result = out.map(row => {
-    if (row.hitEvidence === 'ratio') {
-      const group = row.block && equalHitGroups[row.block];
-      row.sourceText += group ? ` · 由十二档倍率推算共${group.hits}击，${group.elements.length === 3 ? '同倍率组按均分估算' : '按交替命中估算'}，实际命中顺序未知。`
-        : ' · 按单击倍率与动作合计估算，分组和先后顺序未实测。';
-    }
+    bindContactFrames(row);
+    if (row.hitFrames) row.sourceText += ` · 本组判定起始帧：${row.hitFrames.join('、')}，按首次接触全中估算。`;
+    else if (row.hitEvidence === 'ratio') row.sourceText += ' · 按单击倍率与动作合计估算，分组和先后顺序未实测。';
     if (!row.formula?.gradeBonusBp) return row;
     const ratio = row.formula.ratio;
     return { ...row, ratio, label: `${row.name} · ${ratio}%${row.hits > 1 ? ` ×${row.hits}` : ''}` };

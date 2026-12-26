@@ -21,7 +21,7 @@ export function compileRuby(skill: ParsedSkill, damage: DamageComponent[], formu
     }
     const stage = i + 1, hits = stage <= 6 ? 3 : 4, name = `强化普攻 第${stage}段${stage === 12 ? '（终结）' : ''}`;
     return { ...template, key: `10300201:burst:${stage}`, name, label: `${name} · ${rule.ratio}% ×${hits}`,
-      ratio: rule.ratio, hits, hitEvidence: 'ratio', rubyStage: stage, nativeSkillId: owner,
+      ratio: rule.ratio, hits, hitFrames: undefined, hitEvidence: 'ratio', rubyStage: stage, nativeSkillId: owner,
       formula: { id: rule.evidence.formula, rows: rule.evidence.rows, ratio: rule.ratio, baseRatio: rule.baseRatio, gradeBonusBp: rule.gradeBonusBp },
       sourceText: `${parent.sourceText} · 按整套合计与终结倍率推算，本段按${hits}击估算。` };
   });
