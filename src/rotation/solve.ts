@@ -5,22 +5,8 @@ import type {
 
 const yieldTick = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
-function isMissingMarks(result: RotationSimulation): boolean {
-  const reason = result.invalidReason ?? '';
-  return reason.includes('印记不足') || (reason.includes('缺少') && reason.includes('印记'));
-}
-
-function isMissingEnergy(result: RotationSimulation): boolean {
-  return (result.invalidReason ?? '').includes('能量不足');
-}
-
-function isStructuralFailure(result: RotationSimulation): boolean {
-  const reason = result.invalidReason ?? '';
-  return reason.startsWith('角色') || reason.startsWith('没有') || reason.startsWith('输出轴为空');
-}
-
 function candidateUsable(result: RotationSimulation): boolean {
-  return !isMissingMarks(result) && !isMissingEnergy(result) && !isStructuralFailure(result);
+  return result.completed === true;
 }
 
 function scoreOf(result: RotationSimulation): number {
@@ -29,26 +15,21 @@ function scoreOf(result: RotationSimulation): number {
   return result.totalDamage - remaining * 0.25 - result.killTimeMs * 0.001;
 }
 
-function scoreOfRunner(runner: RotationRunner): number {
-  if (runner.killed) return 1e12 - runner.killTimeMs;
-  return runner.totalDamage - runner.remainingHp() * 0.25 - runner.timeMs * 0.001;
-}
-
 function sortSolutions(a: RotationSolution, b: RotationSolution): number {
   if (a.killed !== b.killed) return a.killed ? -1 : 1;
   if (a.killed && b.killed) return a.killTimeMs - b.killTimeMs || a.totalDamage - b.totalDamage;
-  return b.totalDamage - a.totalDamage || a.remainingHp - b.remainingHp || a.killTimeMs - b.killTimeMs;
+  return a.remainingHp - b.remainingHp || b.totalDamage - a.totalDamage || a.killTimeMs - b.killTimeMs;
 }
 
 function orderKey(pool: readonly RotationSegment[], order: string[]): string {
   const byId = new Map(pool.map(segment => [segment.id, segment]));
   return order.map(id => {
     const segment = byId.get(id);
-    return `${segment?.actor ?? ''}:${segment?.componentKey ?? ''}:${segment?.targets ?? ''}`;
+    return JSON.stringify([segment?.actor, segment?.componentKey, segment?.targets, segment?.delayMs, segment?.consume, segment?.produce]);
   }).join('|');
 }
 
-function simulateOrder(input: RotationSolveInput, pool: readonly RotationSegment[], order: string[], full: boolean): RotationSimulation {
+function simulateOrder(input: RotationSolveInput, pool: readonly RotationSegment[], order: string[]): RotationSimulation {
   const byId = new Map(pool.map(segment => [segment.id, segment]));
   const segments: RotationSegment[] = [];
   for (const id of order) {
@@ -58,24 +39,23 @@ function simulateOrder(input: RotationSolveInput, pool: readonly RotationSegment
   const maxMs = input.maxMs ?? ROTATION_TIME_LIMIT_MS;
   return simulateRotation({
     segments, actors: input.actors, waves: input.waves, effects: input.effects, data: input.data,
-    maxMs: full ? maxMs : Math.min(maxMs, 45_000),
+    maxMs,
     collectRows: false, strict: true, signal: input.signal,
   });
 }
 
 function makeSolution(order: string[], segments: RotationSegment[], result: RotationSimulation): RotationSolution {
-  // 应用候选时输出轴需要逐段展示第一击、后续段与派生段，所以展平施放内的 parts。
-  const flat = segments.flatMap(segment => segment.parts?.length ? segment.parts : [segment]);
+  // 保留整次施放供复算，只有写入可编辑输出轴时才展平。
   return {
     rank: 0, order, killTimeMs: result.killTimeMs, totalDamage: result.totalDamage,
     killed: result.killed, totalMs: result.killTimeMs,
-    remainingHp: remainingEnemyHp(result.finalEnemies), segments: flat,
+    remainingHp: remainingEnemyHp(result.finalEnemies), segments,
   };
 }
 
 /** 自动模式：从 t=0 连续生成动作段（可重复施放同一动作，受冷却/能量约束），直到击杀或达到搜索上限。 */
 async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSolveOutput> {
-  const actions = input.actions ?? [];
+  const actions = (input.actions ?? []).filter(action => (action.chainMs ?? action.durationMs) > 0 || action.delayMs > 0);
   if (!actions.length) return { solutions: [], evaluated: 0, reason: '当前队伍没有可供搜索的伤害动作。' };
   const byId = new Map(actions.map(action => [action.id, action]));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));
@@ -84,7 +64,9 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   let lastReason = '';
   let bestKill = Infinity;
   type BeamItem = { order: string[]; runner: RotationRunner; score: number; key: string };
-  const found = new Map<string, { order: string[]; score: number; killTimeMs: number }>();
+  const found: { order: string[]; killTimeMs: number }[] = [];
+  const unfinished: { order: string[]; damage: number; timeMs: number }[] = [];
+  let lastYield = performance.now();
   const runnerInput = {
     ...input, segments: [] as RotationSegment[], collectRows: false, strict: true,
     maxMs: input.maxMs ?? ROTATION_TIME_LIMIT_MS,
@@ -98,78 +80,75 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     input.signal?.throwIfAborted();
     const expanded: BeamItem[] = [];
     const seen = new Set<string>();
-    let progressed = false;
     for (const item of beam) {
       if (bestKill !== Infinity && item.runner.timeMs >= bestKill) continue;
+      let extended = false;
       for (const action of actions) {
         input.signal?.throwIfAborted();
-        if (action.kind === '星结合击' && !item.runner.canJointStrike(action.actor)) continue;
-        if (action.requirePayment && !item.runner.canPayMark(action)) continue;
+        // 星携可能在切换期间开启合击或产印，跨角色时交给完整状态机判断。
+        if (item.runner.currentActor === action.actor && action.kind === '星结合击' && !item.runner.canJointStrike(action.actor)) continue;
         const beforeTime = item.runner.timeMs;
         const runner = item.runner.clone();
         const outcome = runner.step(action);
         evaluated++;
-        if (outcome.ok) {
-          if (runner.timeMs > beforeTime) progressed = true;
+        if (outcome.ok && runner.timeMs > beforeTime) {
+          extended = true;
           const order = [...item.order, action.id];
           const key = `${item.key}|${action.id}`;
           if (runner.killed) {
-            const score = scoreOfRunner(runner);
-            const previous = found.get(key);
-            if (!previous || score > previous.score) {
-              found.set(key, { order, score, killTimeMs: runner.killTimeMs });
-            }
+            found.push({ order, killTimeMs: runner.killTimeMs });
             if (runner.killTimeMs < bestKill) bestKill = runner.killTimeMs;
           } else if (!runner.done && !seen.has(key)) {
             seen.add(key);
-            expanded.push({ order, runner, score: scoreOfRunner(runner), key });
+            // 同一施放深度可能差几十秒，按实际耗时（含切换、波次与等冷却）比较有效伤害率。
+            expanded.push({ order, runner, score: runner.totalDamage / runner.timeMs, key });
           }
         } else if (runner.invalidReason) {
           lastReason = runner.invalidReason;
         }
-        if (evaluated % 24 === 0) {
+        if (evaluated % 16 === 0 && performance.now() - lastYield >= 16) {
           input.onProgress?.(`正在连续生成最短击杀轴 · 已评估 ${evaluated.toLocaleString('zh-CN')} 个动作序列`);
           await yieldTick();
+          lastYield = performance.now();
           input.signal?.throwIfAborted();
         }
       }
+      if (!extended && item.order.length && !found.length) {
+        unfinished.push({ order: item.order, damage: item.runner.totalDamage, timeMs: item.runner.timeMs });
+      }
     }
-    expanded.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
-    await yieldTick();
-    if (!expanded.length || !progressed) {
-      // 所有动作都无法继续（例如到达 10 分钟时限或资源不足）时：若没有击杀轴，保留上一层合法候选作为未击杀结果，不能清空成零结果。
-      if (found.size > 0) beam = [];
-      input.onProgress?.(`已连续生成 ${depth - 1} 次施放 · 没有可继续的合法动作 · 保留 ${beam.length} 个未击杀候选`);
-      break;
-    }
+    if (!expanded.length) break;
+    expanded.sort((a, b) => b.score - a.score || a.runner.timeMs - b.runner.timeMs || a.key.localeCompare(b.key));
     // 连续生成越往后越收紧束宽，保证能一直算到击杀或时限而不会指数爆炸。
     const keep = depth <= 32 ? beamWidth : depth <= 80 ? Math.max(4, Math.ceil(beamWidth / 2)) : Math.max(2, Math.ceil(beamWidth / 4));
     beam = expanded.slice(0, keep);
-    input.onProgress?.(`已连续生成 ${depth} 次施放 · 保留 ${beam.length} 个候选 · 找到 ${found.size} 个击杀轴`);
-    await yieldTick();
+    // 另留一条本层累计伤害最高的分支，避免只看短时爆发而失去能在时限内完成的长动作。
+    const mostDamage = expanded.reduce((a, b) => a.runner.totalDamage >= b.runner.totalDamage ? a : b);
+    if (!beam.includes(mostDamage)) beam[beam.length - 1] = mostDamage;
+    if (depth === 1 || performance.now() - lastYield >= 16) {
+      input.onProgress?.(`已连续生成 ${depth} 次施放 · 保留 ${beam.length} 个候选 · 找到 ${found.length} 个击杀轴`);
+      await yieldTick();
+      lastYield = performance.now();
+    }
     if (bestKill !== Infinity && beam.every(item => item.runner.timeMs >= bestKill)) break;
   }
 
-  const killedCandidates = [...found.values()].sort((a, b) =>
-    a.killTimeMs - b.killTimeMs || b.score - a.score);
-  const unfinished = beam
-    .map(item => ({ order: item.order, score: item.score }))
-    .sort((a, b) => b.score - a.score);
-  const picked = [...killedCandidates, ...unfinished]
-    .slice(0, Math.max(maxResults * 2, beamWidth));
+  const picked = found.length ? found.sort((a, b) => a.killTimeMs - b.killTimeMs)
+    : unfinished.sort((a, b) => b.damage - a.damage || a.timeMs - b.timeMs);
   const solutions: RotationSolution[] = [];
   const seenSolutions = new Set<string>();
   for (const item of picked) {
     input.signal?.throwIfAborted();
     const ordered = item.order.map(id => byId.get(id)).filter((segment): segment is RotationSegment => !!segment);
     if (ordered.length !== item.order.length) continue;
-    const result = simulateOrder(input, actions, item.order, true);
+    const result = simulateOrder(input, actions, item.order);
     evaluated++;
     if (!candidateUsable(result)) { lastReason = result.invalidReason ?? ''; continue; }
     const key = item.order.join('|');
     if (seenSolutions.has(key)) continue;
     seenSolutions.add(key);
     solutions.push(makeSolution(item.order, ordered, result));
+    if (solutions.length >= maxResults) break;
     if (evaluated % 8 === 0) {
       input.onProgress?.(`正在复算击杀时间 · 已评估 ${evaluated.toLocaleString('zh-CN')} 个`);
       await yieldTick();
@@ -186,13 +165,15 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     reason: limited.length
       ? limited.some(solution => solution.killed)
         ? `从 ${actions.length} 个可用动作连续生成了 ${evaluated.toLocaleString('zh-CN')} 个动作序列，前 ${limited.length} 个按击杀时间排序。`
-        : `在 ${limitText}时限内未能击杀全部敌人，返回 ${limited.length} 个已生成的最长候选（未击杀），可按剩余生命与总伤害比较。`
+        : `在 ${limitText}时限内未能击杀全部敌人，返回 ${limited.length} 个未击杀候选，按剩余生命与总伤害比较。`
       : `没有找到可用的击杀轴${lastReason ? `：${lastReason}` : ''}`,
   };
 }
 
 /** 在已有输出轴的段集合上搜索顺序排列；自动模式则从当前队伍动作池连续生成完整输出轴。 */
 export async function solveRotation(input: RotationSolveInput): Promise<RotationSolveOutput> {
+  input.signal?.throwIfAborted();
+  if (!input.waves.some(wave => wave.enemies.some(enemy => enemy.hp > 0))) return { solutions: [], evaluated: 0, reason: '没有存活的敌人。' };
   if (input.auto) return solveAutoRotation(input);
   const segments = input.segments;
   if (!segments.length) return { solutions: [], evaluated: 0, reason: '输出轴为空，无法搜索排轴。' };
@@ -213,7 +194,7 @@ export async function solveRotation(input: RotationSolveInput): Promise<Rotation
       for (let i = 0; i < total; i++) {
         if (item.mask & (1 << i)) continue;
         const order = [...item.order, segments[i].id];
-        const prefix = simulateOrder(input, segments, order, false);
+        const prefix = simulateOrder(input, segments, order);
         evaluated++;
         if (!candidateUsable(prefix)) { lastReason = prefix.invalidReason ?? ''; continue; }
         expanded.push({ order, mask: item.mask | (1 << i), score: scoreOf(prefix) });
@@ -231,10 +212,7 @@ export async function solveRotation(input: RotationSolveInput): Promise<Rotation
     const seenKeys = new Set<string>();
     beam = [];
     for (const item of expanded) {
-      const key = item.order.map(id => {
-        const seg = segments.find(s => s.id === id)!;
-        return `${seg.actor}:${seg.componentKey}:${seg.targets}`;
-      }).join('|');
+      const key = orderKey(segments, item.order);
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
       beam.push(item);
@@ -250,7 +228,7 @@ export async function solveRotation(input: RotationSolveInput): Promise<Rotation
     const key = orderKey(segments, item.order);
     if (seenOrders.has(key)) continue;
     seenOrders.add(key);
-    const result = simulateOrder(input, segments, item.order, true);
+    const result = simulateOrder(input, segments, item.order);
     evaluated++;
     if (!candidateUsable(result)) { lastReason = result.invalidReason ?? ''; continue; }
     const ordered = item.order.map(id => segments.find(segment => segment.id === id)!);

@@ -1493,7 +1493,7 @@ export default function Rotation() {
               <b>{solution.killed ? fmtTime(solution.killTimeMs) : "未击杀"} · {fmtNum(solution.totalDamage)} 伤害</b>
               <span className="solution-team">{solutionTeamNames}</span>
               <span className="solution-pets">{solutionPetNames}</span>
-              <span className="solution-pets rotation-solution-stats">共 {solution.segments.length} 段 · 剩余生命 {fmtNum(solution.remainingHp)}</span>
+              <span className="solution-pets rotation-solution-stats">共 {solution.segments.reduce((n, cast) => n + (cast.parts?.length || 1), 0)} 段 · 剩余生命 {fmtNum(solution.remainingHp)}</span>
             </button>)}
           </div>}
         </section>

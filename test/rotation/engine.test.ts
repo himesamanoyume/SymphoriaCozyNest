@@ -442,6 +442,42 @@ describe('排轴模拟', () => {
     expect(result.solutions[0].killTimeMs).toBe(100);
   });
 
+  it('搜索保留短动作填充冷却，排除零时长、前置缺失和超时动作', async () => {
+    const waves = [{ id: 'w', name: '测试', gapMs: 0, enemies: [enemy('e', 3000)] }];
+    const bad = segment('bad', { prerequisiteMissing: '第一击' });
+    const quick = segment('quick', { skillId: 'quick', durationMs: 100, component: component('quick', 50) });
+    const slow = Array.from({ length: 6 }, (_, i) => segment(`slow${i}`, { durationMs: 1500, component: component('slow', 180) }));
+    const input = { actors, effects: [], waves, data, beamWidth: 4, maxMs: 2000 };
+    const result = await solveRotation({ ...input, auto: true, segments: [], actions: [
+      ...slow, bad, quick, segment('zero', { durationMs: 0 }), segment('burst', { skillId: 'burst', durationMs: 100, cooldownMs: 1500 }),
+    ] });
+    expect(result.solutions[0].killTimeMs).toBe(500);
+    expect(result.solutions[0].order.filter(id => id === 'quick')).toHaveLength(4);
+    expect(result.solutions.every(s => s.killed && !s.order.includes('zero'))).toBe(true);
+    for (const segments of [[bad], [segment('long', { durationMs: 2001 })]]) {
+      expect((await solveRotation({ ...input, segments })).solutions).toHaveLength(0);
+    }
+    const controller = new AbortController();
+    await expect(solveRotation({ ...input, auto: true, segments: [], actions: [quick], signal: controller.signal,
+      onProgress: () => controller.abort() })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('保留较早耗尽时间的高伤候选，整次施放回放不重复扣费，跨波等待不超过时限', async () => {
+    const waves = [{ id: 'w', name: '测试', gapMs: 0, enemies: [enemy('e', 9000)] }];
+    const parts = [segment('one'), segment('two')];
+    const combo = segment('combo', { parts, durationMs: 1000, cooldownMs: 4000 });
+    const quick = segment('quick', { component: component('quick', 20), durationMs: 250, skillId: 'quick' });
+    const input = { actors, effects: [], waves, data, maxMs: 1000 };
+    const result = await solveRotation({ ...input, segments: [], actions: [quick, combo], auto: true });
+    expect(result.solutions.map(s => s.totalDamage)).toEqual([2000, 800]);
+    for (const solution of result.solutions) {
+      expect(simulateRotation({ ...input, segments: solution.segments })).toMatchObject({ totalDamage: solution.totalDamage, killTimeMs: solution.killTimeMs });
+    }
+    const next = simulateRotation({ ...input, waves: [{ ...waves[0], gapMs: 4000, enemies: [enemy('first', 1)] }, ...waves], segments: [quick] });
+    expect(next.killTimeMs).toBe(1000);
+    expect(next.finalEnemies[1].hp).toBe(9000);
+  });
+
   it('自动搜索会重复施放同一动作并生成到击杀的完整连续序列，没有循环模板', async () => {
     const result = await solveRotation({
       segments: [], auto: true,
@@ -1048,6 +1084,10 @@ describe('排轴模拟', () => {
       }],
     };
     const ally: RotationActorBuild = { ...actors[0], index: 1, name: '队友' };
+    const opening = simulateRotation({ actors: [main, ally], data, effects: [],
+      segments: [segment('ally', { actor: 1 })], waves: [{ id: 'w', name: '测试', gapMs: 0, enemies: [enemy('e', 5000)] }] });
+    expect(opening.rows[0]).toMatchObject({ actor: 0, carry: 'leave', startMs: 250 });
+    expect(opening.rows[1]).toMatchObject({ actor: 1, startMs: 750 });
     const output = await solveRotation({
       segments: [], auto: true,
       actions: [

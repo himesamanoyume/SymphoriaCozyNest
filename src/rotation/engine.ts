@@ -732,7 +732,7 @@ function waveAlive(state: SimState, index: number): EnemyState[] {
   return state.waves[index]?.filter(enemy => enemy.alive) ?? [];
 }
 
-function advanceWave(state: SimState, waves: RotationWave[], timeMs: number, effects: RotationSimulateInput['effects']): boolean {
+function advanceWave(state: SimState, waves: RotationWave[], timeMs: number, effects: RotationSimulateInput['effects'], maxMs: number): boolean {
   if (waveAlive(state, state.waveIndex).length > 0) return false;
   let next = state.waveIndex + 1;
   while (next < state.waves.length && waveAlive(state, next).length === 0) next++;
@@ -741,7 +741,7 @@ function advanceWave(state: SimState, waves: RotationWave[], timeMs: number, eff
     state.killTimeMs = timeMs;
     return true;
   }
-  state.time += Math.max(0, waves[state.waveIndex]?.gapMs ?? 0);
+  if (timeMs > 0) state.time = Math.min(maxMs, timeMs + Math.max(0, waves[state.waveIndex]?.gapMs ?? 0));
   state.waveIndex = next;
   for (const enemy of state.waves[next]) syncEnemyBars(enemy, state.time, effects);
   return false;
@@ -777,7 +777,7 @@ export class RotationRunner {
       const abyss = new Map(input.actors.map((actor, i) => [actor.index, abyssSetup(input.effects, actor.index, i === 0)]));
       this.state = {
         abyss, abyssIds: new Set(input.effects.flatMap(e => e.kind === 'abyss' && e.presetId ? [e.presetId] : [])),
-        time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: undefined,
+        time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: input.actors.find(a => a.index === 0)?.index,
         readyAt: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
         battles: initialBattles(input.actors), buffs: initialBuffs(input.actors), buffRevision: 0,
         marks: {}, totalDamage: 0,
@@ -797,7 +797,7 @@ export class RotationRunner {
     this.started = true;
     // 清空开场已全灭的波次不消耗时间。
     for (const enemy of this.state.waves[0] ?? []) syncEnemyBars(enemy, 0, this.input.effects);
-    advanceWave(this.state, this.input.waves, 0, this.input.effects);
+    advanceWave(this.state, this.input.waves, 0, this.input.effects, this.maxMs);
   }
 
   get done(): boolean {
@@ -819,6 +819,8 @@ export class RotationRunner {
   get timeMs(): number {
     return this.state.time;
   }
+
+  get currentActor() { return this.state.prevActor; }
 
   get totalDamage(): number {
     return this.state.totalDamage;
@@ -974,7 +976,7 @@ export class RotationRunner {
         });
       }
       state.actions++;
-      advanceWave(state, this.input.waves, end, this.input.effects);
+      advanceWave(state, this.input.waves, end, this.input.effects, this.maxMs);
       return { ok: true };
     }
 
@@ -1011,7 +1013,7 @@ export class RotationRunner {
     let windAwarded = false;
     let echoAwarded = false;
     const readyTime = state.readyAt.get(`${action.actor}:${action.skillId}`) ?? 0;
-    const start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs), readyTime) + (options.switchMs ?? 0);
+    const start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
     const actionMs = Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
     const chainMs = joint || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
@@ -1098,6 +1100,11 @@ export class RotationRunner {
       }
       state.actions++;
       const reason = planned.find(item => item.skipped)?.skipped;
+      if (strict) {
+        state.valid = false;
+        state.invalidReason = reason ?? '没有可执行的技能段';
+        return { ok: false, stopped: true };
+      }
       return { ok: false, skipped: reason };
     }
 
@@ -1471,7 +1478,7 @@ export class RotationRunner {
     if (cooldownMs > 0) state.readyAt.set(key, start + cooldownMs);
     else state.readyAt.delete(key);
     state.actions++;
-    advanceWave(state, this.input.waves, end, this.input.effects);
+    advanceWave(state, this.input.waves, end, this.input.effects, this.maxMs);
     return { ok: true };
   }
 
@@ -1489,6 +1496,7 @@ export class RotationRunner {
     }
     return {
       rows: state.rows,
+      completed: state.valid,
       totalDamage: state.totalDamage,
       killTimeMs: state.killed ? state.killTimeMs : state.time,
       actions: state.actions,
