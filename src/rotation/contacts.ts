@@ -1,5 +1,5 @@
 import { contactOf } from '../combat/formulas/contacts';
-import { balanceTiming, bridgeWindows, paymentFrames, type BridgeWindow } from '../data/combatRules';
+import { balanceTiming, bridgeWindows, contactFrames, forest, paymentFrames, type BridgeWindow } from '../data/combatRules';
 import { techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
 import type { RotationData, RotationSegment, RotationTiming } from './types';
@@ -27,9 +27,18 @@ interface Contact { at:number; index:number; hit:number }
 export function contactSchedule(parts:readonly {part:RotationSegment; skipped?:string; derived?:string}[],
   timings:RotationData['skills'], duration:number) {
   const owner=parts[0]?.part.component.nativeSkillId;
-  if (!owner || !parts[0].part.component.hitFrames) return;
+  if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  // 森境鹿的第二击来自静止区域，按目标已在范围内估算。不要把出生帧混入直接攻击表。
+  if (owner==='50020901' && parts.length===1 && parts[0].part.source==='pet' && !parts[0].skipped &&
+      parts[0].part.component.nativeElementId===forest.element && parts[0].part.component.hits===2 &&
+      timing.fps===forest.fps && duration===playerDuration(timing,0)) {
+    const frames=[contactFrames[owner][forest.element].frames[0],forest.spawn];
+    return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,
+      events:frames.map((frame,hit)=>({index:0,hit,at:Math.round(frame*1000/timing.fps)}))};
+  }
+  if (!parts[0].part.component.hitFrames) return;
   const charge=chargeMs(parts[0].part.component,timing);
   const events:Contact[]=[];
   let player:number|undefined, previous=-1;

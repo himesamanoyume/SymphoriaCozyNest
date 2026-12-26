@@ -120,6 +120,8 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   const own=new Map(), summon=[], pulse={}, buffRefs=new Map();
   const butterfly=butterflyEvidence();
   const vitality={frames:[]};
+  const grove={};
+  const projectileRoots={valid:0,invalid:0};
   let healingRef;
   const ownPath=(slot)=>`player[0].track[${slot}].resolved.view.get_behaviorlineControl[0].get_behaviorList[0].resolved.view`;
   const pulseRoot=slot=>ownPath(slot)+'.get_elementDataList[0].resolved.view';
@@ -132,7 +134,40 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
       index++;
       if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t') && !line.startsWith('values\tskill\t40001128\t')) continue;
       const [kind,source,id,path,state,type,via,text] = line.split('\t');
+      if (source==='bullet' && kind==='object' && path==='root') {
+        if (state==='OK') projectileRoots.valid++;
+        if (state==='INVALID') projectileRoots.invalid++;
+      }
       if (state !== 'OK') continue;
+      if (id==='50020901' && source==='skill') {
+        const slot=[3,6,8,9].find(n=>path===ownPath(n));
+        if (slot && kind==='object') {
+          const f=fields(text);
+          assert.equal(type,`Azur.Core.MMap.Config${slot===3?'CreateBullet':'InjectToOwnElement'}BehaviorData`);
+          assert.deepEqual([track.id,track.get_mute,track.get_trackGroupIndex,control.get_startFrame,f.get_targetExecutionEnvironment,
+            f.get_frameCount,f.get_timelineGroupIndex],[id,'false','0',f.get_startFrame,'3','1','0']);
+          grove[slot]=+f.get_startFrame;
+        }
+        const shoot=ownPath(3)+'.get_bulletShootDataConfigs[0]';
+        if (path===shoot && kind==='object') grove.count=+fields(text).get_bulletCount;
+        if (path===shoot+'.get_bullets[0]' && kind==='object') {
+          const f=fields(text);
+          grove.projectile=[+f.get_bulletId,+f.get_delayTime];
+        }
+        if (kind==='ref' && path===ownPath(6)+'.get_elementDataList[0]') grove.wood=text.endsWith('/ast_550.asset');
+        if (kind==='object' && path===pulseRoot(8)) {
+          const f=fields(text);
+          grove.attack=[+f.get_elementConfigId,+f.get_attributeID,+f.get_time];
+        }
+        if (kind==='ref' && path===ownPath(9)+'.get_elementDataList[0]') grove.team=text.endsWith('/ast_500209010.asset');
+      }
+      if (source==='bullet' && id==='50020901' && kind==='object') {
+        const f=fields(text),root='root.get_bulletLogicObjects[1]',action=root+'.get_actionObjects[0]';
+        if (path==='root') grove.area=[+f.get_speed,f.get_collision,+f.get_repeatTime,+f.get_effectDuration];
+        if (path===root+'.get_conditionObjects[0]') grove.collision=[+f.get_conditionType,+f.get_collisionEntityType,+f.get_delayTime];
+        if (path===action) grove.inject=[+f.get_actionType,+f.get_doDelayActionTime];
+        if (path===action+'.get_actionElementParameter.get_elementInfos[1]') grove.element=+f.get_elementId;
+      }
       if (source==='skill' && id==='10800512' && path===ownPath(10) && kind==='object') {
         const f=fields(text);
         assert.equal(type,'Azur.Core.MMap.ConfigInjectToOwnElementBehaviorData');
@@ -393,7 +428,11 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   }
   assert.deepEqual(contacts['10800213'][108002041].frames,[192]);
   assert.equal(index,3026641);
-  return {digest,profiles,marks,contacts,buffs,bridges,payments,earth,balance:{charge,steps},vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  assert.deepEqual(grove,{3:30,6:30,8:33,9:33,count:1,projectile:[50020901,0],wood:true,attack:[500209010,1,8000],team:true,
+    area:[0,'true',6000,3000],collision:[12,7,0],inject:[0,0],element:500209001});
+  assert.deepEqual(contacts['50020901'][grove.element],{player:0,frames:[28]});
+  const forest={element:grove.element,spawn:grove[3],wood:grove[6],buff:grove[8],fps:timings['50020901'].fps};
+  return {digest,profiles,marks,contacts,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

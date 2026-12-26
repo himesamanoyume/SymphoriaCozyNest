@@ -11,6 +11,21 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('森境束缚直接攻击后才生成静止区域，第二击产木，33帧起八秒攻击增益',()=>{
+  const team=assembleTeam(catalog,[{heroId:'107002',level:100,grade:0,pet:'500209',equipment:[]}]);
+  const pet=team.actions.find(a=>a.kind==='特技')!;
+  const run=(segments:RotationSegment[],maxMs=600000)=>simulateRotation({actors:team.actors,segments,waves:targetWave(),data:catalog.data,effects:[],strict:true,maxMs});
+  const result=run([pet]);
+  expect(result.rows.map(r=>[r.timeMs,r.marks.木??0])).toEqual([[467,0],[500,1]]);
+  expect(result.killTimeMs).toBe(1583);
+  expect(run([pet],499).rows).toHaveLength(1);
+  expect(run(team.replay([pet])).totalDamage).toBe(result.totalDamage);
+  const idle=(delayMs:number):RotationSegment=>({...pet,source:'idle',actor:-1,delayMs});
+  const rows=run([pet,idle(8549-1583),idle(1)]).rows;
+  const remaining=rows.map(r=>r.buffs.find(b=>b.id.includes(':50020901:'))?.remainingMs);
+  expect(remaining).toEqual([undefined,undefined,1,undefined]);
+});
+
 it('六招先攻击后获得的搭档增益仅作用于后续合击，五秒雾气不被后续中毒延长',()=>{
   for (const id of ['500055','500244','500245','500246','500932','500933']) {
     const {run,pet,joint,base}=example(id);

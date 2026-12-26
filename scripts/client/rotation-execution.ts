@@ -123,8 +123,10 @@ export async function probeRotation(c:Catalog) {
     const direct=timing && tracks.length && tracks.every((t,j)=>t && t.player===tracks[0].player &&
       t.frames.length===program.parts[j].hits && (!j||t.frames[0]>=tracks[j-1].frames[0]) && !techniqueTiming(pet.skillId,pet.parts![j].component));
     const expected=direct?tracks.flatMap(t=>t.frames.map(n=>Math.round(n*1000/timing.fps))).sort((a,b)=>a-b):[];
-    const firstAt=expected[0]??pet.durationMs;
-    if (expected.length && !same(expected,r.rows.filter(row=>!row.derived).map(row=>row.timeMs))) problems.push(`${key} 特技判定帧不符`);
+    const mixed=pet.skillId==='50020901'?[467,500]:undefined;
+    const contacts=mixed??expected,firstAt=contacts[0]??pet.durationMs;
+    if (contacts.length && !same(contacts,r.rows.filter(row=>!row.derived).map(row=>row.timeMs))) problems.push(`${key} 特技判定帧不符`);
+    if (mixed && (first.marks.木 || r.rows[1]?.marks.木!==1)) problems.push(`${key} 森境束缚产印帧不符`);
     if(first?.timeMs!==firstAt || r.killTimeMs<pet.durationMs || first.energy[0].pet!==energy.max-energy.cost ||
       first.skillStates?.[0].petRemainingMs!==Math.max(0,(energy.cooldownMs??0)-firstAt)) problems.push(`${key} 施放时间、扣能或冷却错误 ${firstAt}/${first?.timeMs}`);
     if(program.spend && ['critical','overload'].includes(program.spend.kind)) {
@@ -151,7 +153,7 @@ export async function probeRotation(c:Catalog) {
     const extra=Math.min(Math.round(1e6*0.8*link.percent/10000),Math.max(0,before-rounded));
     if(!j.completed||strikes.length!==1||strikes[0].skillId!==link.skillId||linked?.result.component.ratio!==data.joint!.skills[link.skillId].ratios[i]
       || linked.jointBreak!==extra || strikes[0].enemies[0].toughness!==Math.max(0,before-rounded-extra)) problems.push(`${key} 合击 ${linked?.jointBreak}/${extra} ${before}/${reduction}`);
-    petRuns.push({id,level,tier:i+1,skill:pet.skillId,damage:r.totalDamage,rows:r.rows.length,first:first?.timeMs,duration:pet.durationMs,directMs:expected,
+    petRuns.push({id,level,tier:i+1,skill:pet.skillId,damage:r.totalDamage,rows:r.rows.length,first:first?.timeMs,duration:pet.durationMs,directMs:expected,mixedMs:mixed,
       energy:first?.energy[0],cooldown:first?.skillStates?.[0].petRemainingMs,marks:r.rows.at(-1)?.marks,
       joint:link.skillId,jointDamage:strikes[0]?.damage,extra:linked?.jointBreak});
   }

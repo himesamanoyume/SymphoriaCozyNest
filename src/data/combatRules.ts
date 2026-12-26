@@ -8,7 +8,7 @@ export const propertyProfiles: Readonly<Record<string, {
 }>> = rules.precision.profiles;
 export const contactFrames: Readonly<Record<string, Record<number, { player: number; frames: readonly number[] }>>> = rules.precision.contacts;
 export const paymentFrames:Readonly<Record<string,number>>=rules.precision.payments;
-export const {earth:earthFrame,balance:balanceTiming}=rules.precision;
+export const {earth:earthFrame,balance:balanceTiming,forest,projectileRoots}=rules.precision;
 export interface BridgeWindow { player:number; start:number; end:number; inputs:string; target?:string; index?:number }
 export const bridgeWindows:Readonly<Record<string,readonly BridgeWindow[]>>=rules.precision.bridges;
 export const markEffects = rules.precision.marks;

@@ -1,5 +1,5 @@
 import { computeDamage, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
-import { buffFrames, burnTicks, earthFrame, levelPressure, markEffects, paymentFrames, spiritTiming } from '../data/combatRules';
+import { buffFrames, burnTicks, earthFrame, forest, levelPressure, markEffects, paymentFrames, spiritTiming } from '../data/combatRules';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
@@ -2215,7 +2215,11 @@ export class RotationRunner {
       let part = item.part;
       const firstInPart=!onlyHit;
       const gainEarth=earthHit && earthHit.index===partIndex && earthHit.hit===onlyHit;
+      const grove=schedule?.owner==='50020901' && part.component.nativeElementId===forest.element;
+      const gainWood=grove && onlyHit===1 && part.produce.木;
       if (gainEarth) part={...part,consume:{},produce:{地:1}};
+      else if (gainWood) part={...part,consume:{},produce:{木:gainWood}};
+      else if (grove && firstInPart && part.produce.木) part={...part,produce:{...part.produce,木:0}};
       // 预检只授权本次施放可用的费用。按实时库存重新结算已获授权的收支，保留段间到账并逐次判断溢出。
       // 星临者在星鸣首击、星决末击或离场才复制，段间木棺可能改变最近到账属性。
       const d=part.component;
@@ -2226,7 +2230,7 @@ export class RotationRunner {
         else state.lastMark=undefined;
       }
       item.marksBefore = state.marks;
-      item.marksAfter = item.skipped || (!firstInPart && !gainEarth) ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
+      item.marksAfter = item.skipped || (!firstInPart && !gainEarth && !gainWood) ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
       if (item.skipped) {
         this.recordSkipped(part, actor, end, item.skipped, item.marksBefore, carry);
         return;
@@ -2509,7 +2513,7 @@ export class RotationRunner {
             }
           }
         }
-        const gainHit = gainEarth ? hitIndex+1 : item.windHit ?? 1;
+        const gainHit = gainEarth || gainWood ? hitIndex+1 : item.windHit ?? 1;
         if (stageSignal && stageSignal.afterHit===undefined && hitIndex+1===hitCount) {
           if (stageSignal.kind==='hellfire') {
             for (const target of ['spent','gained'] as const) if (stageSignal[target]) dispatchBattleEvent(state,action.actor,{kind:'hellfire',target,count:stageSignal[target],cast:actCast,skill:partSkillId});
