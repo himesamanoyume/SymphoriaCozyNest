@@ -395,6 +395,18 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
     for (const bonus of skills.bonuses) {
       if (bonus.breakNonOverload) continue; // 趁胜追击由目标统一累计，不按角色分别加算。
       const key=bonus.source.id, attrs=bonus.attributes;
+      if (key==='19900112' && bonus.allElement) {
+        // 星鸣只给本人；六定弦星决另开队友窗口。本人共用原状态以免重叠时重复加算。
+        program.bonuses.push(bonus);
+        if (grade>=6) team.forEach((member,recipient)=>{
+          if (!member.heroId || recipient===owner) return;
+          triggers.push({trigger:{on:'cast',action:'星决技',skillId:'19900113'},buff:{
+            id:`traveler:${owner}:${recipient}`,owner,recipient,scope:'party',name:'星临者 · 星临时刻',
+            durationMs:24000,mods:{allElement:bonus.allElement},
+          }});
+        });
+        continue;
+      }
       const shared=misha || coffin || ['108002','112002','199001','102001'].includes(hero.id) && !bonus.only
         || key==='10100313' || key==='10100361' || key==='10100761' || key==='10100712' || key==='10100713' && !attrs?.['1001']
         || key==='10700313' && attrs?.['127'] || key==='10800361' || key==='10800313'

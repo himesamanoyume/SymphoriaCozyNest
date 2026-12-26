@@ -50,6 +50,42 @@ function actorBuffs(index: number, members: TeamMemberState[] = team) {
 }
 
 describe('排轴增益编译', () => {
+  it('夏儿六定弦按受击实例检查架势，队友破坏、同次后续命中和恢复都立即生效',()=>{
+    const heroId='109002',grade=6;
+    const {buffs,stats}=actorBuffs(0,[{heroId,level:100,grade,pet:null,equipment:[]}]);
+    const base=stats.totals['21']??0;
+    stats.axisSources.push({id:'1901050',level:5,label:'暴击增伤',text:''});
+    const hit:RotationSegment={id:'hit',actor:0,source:'hero',skillTitle:'普攻',skillId:'10900201',kind:'普攻',componentKey:'hit',
+      component:{key:'hit',name:'普攻',label:'普攻',category:'普攻',type:'normal',element:'水',basis:'ATK',ratio:100,hits:1,canCrit:true,sourceText:''},
+      consume:{},produce:{},panel:stats.totals,heroLevel:100,targets:2,delayMs:0,durationMs:1000,cooldownMs:0};
+    const foe={id:'e',name:'目标',category:'普通',elements:['无'],level:100,defense:1000,hp:1e7,maxHp:1e7,toughness:1,toughnessMax:1,canBreak:true,
+      broken:false,brokenUntil:0,breakDurationMs:3000,enraged:false,resistance:0,elementResistance:0};
+    const data=read<import('../../src/rotation/types').RotationData>('rotation');
+    const breaker={...hit,targets:1,component:{...hit.component,nativeElementId:99,hits:2}};
+    const input={actors:[{index:0,heroId,grade,name:'夏儿',level:100,panel:stats.totals,selfMods:{},buffs},
+      {index:1,heroId:'111001',grade:0,name:'队友',level:100,panel:{1:100,230:10},selfMods:{}}],
+      data:{...data,weakBreak:{99:10000}},effects:[],waves:[{id:'w',name:'一',gapMs:0,enemies:[foe,foe]}]};
+    for(const actor of [0,1]) {
+      const rows=simulateRotation({...input,segments:[{...breaker,actor,panel:input.actors[actor].panel},hit,{...hit,delayMs:1000}]}).rows;
+      const values=rows.map(r=>r.calculations!.map(c=>c.panel['21']-base));
+      if (!actor) expect(values.slice(0,2)).toEqual([[2000],[4000]]);
+      expect(values.slice(2)).toEqual([[4000,2000],[2000,2000]]);
+    }
+  });
+  it('星临时刻的星鸣个人窗口与星决全队窗口分别到期',()=>{
+    const members=['199001','107002'].map(heroId=>({heroId,level:100,grade:6,pet:null,equipment:[]}));
+    const actors=members.map((m,index)=>{const {stats,buffs}=actorBuffs(index,members);return {...m,index,name:m.heroId,panel:stats.totals,buffs,selfMods:{}};});
+    const cast=(actor:number,kind:string,skillId:string,delayMs=0):RotationSegment=>({id:skillId,actor,source:'hero',skillTitle:kind,skillId,kind,componentKey:skillId,
+      component:{key:skillId,name:kind,label:kind,category:kind,type:'normal',element:'木',basis:'ATK',ratio:100,hits:1,canCrit:false,sourceText:''},
+      consume:{},produce:{},panel:actors[actor].panel,heroLevel:100,targets:1,delayMs,durationMs:1000,cooldownMs:0});
+    const foe={id:'e',name:'目标',category:'普通',elements:['无'],level:100,defense:1000,hp:1e7,maxHp:1e7,toughness:0,toughnessMax:0,canBreak:false,
+      broken:false,brokenUntil:0,enraged:false,resistance:0,elementResistance:0};
+    const echo=cast(0,'星鸣技','19900112'),ally=cast(1,'普攻','10700201');
+    const rows=simulateRotation({actors,waves:[{id:'w',name:'一',gapMs:0,enemies:[foe]}],data:read<import('../../src/rotation/types').RotationData>('rotation'),effects:[],
+      segments:[echo,ally,cast(0,'星决技','19900113'),ally,{...echo,delayMs:20250},ally]}).rows;
+    expect(rows[5].timeMs-rows[2].timeMs).toBe(24000);
+    expect(rows.map(r=>r.buffs.filter(b=>b.kind==='allElement'&&b.value===15).length)).toEqual([1,0,1,1,1,0]);
+  });
   it('璐璐卡离场后每两秒才触发治疗，最后一跳刷新二十四秒；米砂一次离场有四次治疗',()=>{
     const simulate=(heroId:string,grade:number)=>{
       const {buffs,stats}=actorBuffs(0,[{heroId,level:100,grade,pet:null,equipment:[]}]);

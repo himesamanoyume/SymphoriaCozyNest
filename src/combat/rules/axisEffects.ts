@@ -22,6 +22,8 @@ export interface Bonus {
   breakDamage?: number;
   breakNonOverload?: number;
   only?: string;
+  /** 多目标排轴直接以当前受击者的架势判定；单目标轴沿用破坏和恢复事件。 */
+  brokenTarget?: boolean;
   /** 只有明确面向队友的条款才可离场交接。 */
   recipient?: 'party' | 'healed';
   threshold?: number;

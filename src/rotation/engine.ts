@@ -506,7 +506,7 @@ function evaluateActorSnapshot(
       const enemyModifier = enemyBonus(bonus);
       const instance = enemyModifier ? enemy?.instance : undefined;
       if (enemyModifier && !instance) continue;
-      const count = battle.stacks(bonus.status, instance);
+      const count = bonus.brokenTarget ? Number(!!enemy?.broken) : battle.stacks(bonus.status, instance);
       if (count < (bonus.threshold ?? 1)) continue;
       const multiplier = bonus.threshold ? 1 : count;
       const partyScope = heroMode && (bonus.recipient === 'party' || bonus.recipient === 'healed');
@@ -539,7 +539,7 @@ function evaluateActorSnapshot(
       const label = `${bonus.source.label}${count > 1 ? ` · ${count}层` : ''}`;
       pushMods(label, effectMods);
       if (partyScope || personal || enemyModifier) {
-        const seconds = battle.remainingSeconds(bonus.status, instance);
+        const seconds = bonus.brokenTarget && enemy ? (enemy.brokenUntil-time)/1000 : battle.remainingSeconds(bonus.status, instance);
         addSnapshot({
           id: `program:${owner}:${bonus.source.id}:${bonus.status}`, name: label,
           stacks: count, remainingMs: seconds === null ? null : Math.round(seconds * 1000), kind: primaryKindOfMods(effectMods, attrs), value: valueOfMods(effectMods),
@@ -1342,10 +1342,6 @@ export class RotationRunner {
         if (hero==='108001' && grade>=2 && actionKind==='星鸣技') produce('风');
         if (hero==='199003' && grade>=2 && actionKind==='星携技') produce('地',2);
       }
-      if (hero==='199001' && (d.nativeElementId===199001013 || d.nativeElementId===199001130 || d.key==='19900122:cast') && !Object.values(part.produce).some(Boolean)) {
-        const copy=copiedMark(state.lastMark,tempMarks);
-        if (copy) produce(copy);
-      }
       if (hero==='101007' && grade>=6 && d.nativeElementId===101007120) produce('地');
       if (hero==='109001' && d.nativeElementId===109001117) produce('雷');
       if (hero==='109002' && d.nativeElementId===109002326) produce('水');
@@ -1605,7 +1601,7 @@ export class RotationRunner {
     const snapshotCache = new Map<string, ActorSnapshot>();
     const snapshotFor = (kind: string, enemy: EnemyState, segment = action): ActorSnapshot => {
       const rev = [...state.battles.values()].map(battle => battle.revision).join(',');
-      const key = `${enemy.instance}|${action.actor}|${segment.source}|${kind}|${end}|${state.buffRevision}|${rev}`;
+      const key = `${enemy.instance}|${enemy.broken}|${action.actor}|${segment.source}|${kind}|${end}|${state.buffRevision}|${rev}`;
       let snapshot = snapshotCache.get(key);
       if (!snapshot) {
         snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet', enemy);
@@ -1782,7 +1778,7 @@ export class RotationRunner {
     let parentTargets:EnemyState[]=[];
     const seeds=hero==='107002' ? createFormRule(hero,grade,planned.map(item=>item.part),undefined,forms) : undefined;
     for (const [partIndex, item] of planned.entries()) {
-      const part = item.part;
+      let part = item.part;
       if (!waveAlive(state, state.waveIndex).length || (jointTarget && !jointTarget.alive)) break;
       // 同次施放只扣一次动作时间，后续行手填的等待仍在对应行前推进。
       if (item !== planned[0] && part.delayMs > 0) {
@@ -1810,6 +1806,14 @@ export class RotationRunner {
         if (sym?.wind && sym.windEnd <= end) { sym.wind = false; sym.whispers = sym.bloom = 0; }
       }
       // 预检只授权本次施放可用的费用。按实时库存重新结算已获授权的收支，保留段间到账并逐次判断溢出。
+      // 星临者在星鸣首击、星决末击或离场才复制，段间木棺可能改变最近到账属性。
+      const d=part.component;
+      if (!item.skipped && hero==='199001' && (d.nativeElementId===199001013 || d.nativeElementId===199001130 || d.key==='19900122:cast')
+        && !Object.values(part.produce).some(Boolean)) {
+        const copy=copiedMark(state.lastMark,state.marks);
+        if (copy) part={...part,produce:{[copy]:1}};
+        else state.lastMark=undefined;
+      }
       item.marksBefore = state.marks;
       item.marksAfter = item.skipped ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
       if (item.skipped) {
@@ -1899,10 +1903,14 @@ export class RotationRunner {
           const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source);
           const mods = mergeTeamMods(current.mods, custom);
           const strike = roll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts);
-          const panel = strike?.panel ?? branches?.[0].snapshot.panel ?? current.panel;
-          const outcomes = strike?.outcomes ?? branches?.map(branch=>({probability:branch.probability,
-            labels:branch.snapshot.bonuses.slice(snapshot.bonuses.length).map(b=>b.name),
-            result:computeDamage(single,branch.snapshot.panel,part.heroLevel,target,mods)}));
+          // 同一击共享暴击概率和装备叠层，但按每个敌人自己的破架势条件重算面板。
+          let panel = strike?.panel ?? current.panel;
+          const outcomes = strike?.outcomes ?? branches?.map((branch,index)=>{
+            const extra=branch.snapshot.bonuses.slice(snapshot.bonuses.length);
+            const branchPanel=current===snapshot ? branch.snapshot.panel : extra.length ? applyBonuses(stats!,[...current.bonuses,...extra]) : current.panel;
+            if (!index) panel=branchPanel;
+            return {probability:branch.probability,labels:extra.map(b=>b.name),result:computeDamage(single,branchPanel,part.heroLevel,target,mods)};
+          });
           const result = outcomes?.[0].result ?? computeDamage(single, panel, part.heroLevel, target, mods);
           const expected = strike?.damage ?? (outcomes ? outcomes.reduce((n,o)=>n+o.probability*o.result.expected,0) : result.expected);
           const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;

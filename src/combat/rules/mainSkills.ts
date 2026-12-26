@@ -187,7 +187,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 4) grant({ kind: 'enter' }, { attributes: { 127: 1000 } });
     if (grade >= 6) {
       grant({ kind: 'enter' }, { attributes: { 21: 2000 } });
-      const status = grant({ kind: 'broken' }, { attributes: { 21: 2000 } });
+      const status = grant({ kind: 'broken' }, { attributes: { 21: 2000 }, brokenTarget:true });
       program.triggers.push({ id: `${status}:end`, on: { kind: 'restored' }, actions: [{ remove: status }] });
     }
   },

@@ -65,6 +65,17 @@ it('米砂拾取不切人、不占施放和冷却，兄弟分支独立，自动�
   expect(solved.solutions.map(s=>s.order)).toContainEqual([echo.id,pickup.id,finisher.id]);
 });
 
+it('星临者满印触发随机后不再复制旧属性，星决末击可复制段间实际到账的印记',()=>{
+  const m=character('199001');
+  const echo=m.action('星鸣技');
+  const supply={...m.action('跃击').parts![0],produce:{风:5}};
+  const spend={...supply,consume:{风:1},produce:{}};
+  expect(m.run(supply,echo,spend,echo).at(-1)?.marks.风).toBe(4);
+  const ult=m.action('星决技');
+  const parts=ult.parts!.map((p,i)=>i===2?{...p,produce:{雷:1}}:p);
+  expect(m.run({...supply,produce:{光:1}},{...ult,parts}).at(-1)?.marks).toEqual({光:1,雷:2});
+});
+
 it('卡塔露只有持盾后才能在末击实付，星鸣自身产地不能倒借',()=>{
   const {plans,action,run}=character('108005',0);
   const echo=plans.find(p=>p.kind==='星鸣技')!;
