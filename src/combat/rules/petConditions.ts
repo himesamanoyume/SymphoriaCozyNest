@@ -2,6 +2,7 @@ import type { PetCastFacts } from './petProgram';
 import type { TargetProfile } from '../../logic/damage';
 import type { FactorDef } from '../../logic/petBuild';
 import type { PetSkillData } from '../../logic/team';
+import { minCooldownBp } from '../../data/combatRules';
 
 export interface PetCondition {
   attributes?: Record<string, number>;
@@ -63,13 +64,31 @@ const spells: Record<string, Condition> = {
   '533809': fixed({ cooldown: 10, speed: 11 }), '533810': fixed({ refresh: true }),
   '533812': fixed({ healthCost: 4 }), '533814': fixed({ attributes: { 222: 25000 } }),
   '533816': fixed({ cooldown: 10 }), '533823': fixed({ cooldown: 21 }),
-  '536001': fixed({ speed: 19 }), '536028': f => low(f.hpPercent) ? { attributes: { 1001: 2850 } } : undefined,
+  '536001': fixed({ speed: 19 }), '536015': fixed({ cooldown: 7.5 }), '536028': f => low(f.hpPercent) ? { attributes: { 1001: 2850 } } : undefined,
   '50074702': f => (f.hpPercent ?? 0) > 80 ? { attributes: { 7: 250 } } : undefined,
 };
 
 export const petConditionIds = new Set(Object.keys(spells));
 export function petCondition(id: string, state: PetCastFacts = {}, target?: TargetProfile) {
   return spells[id]?.(state, Math.max(0, state.elapsed ?? 0), target);
+}
+
+/** 仅明确写明「奇波特技」的冷却效率用于特技。固定回能点数与命中回复分账。 */
+export function petResourceRules(traits: readonly { id: string }[], factors: readonly FactorDef[]) {
+  const ids = new Set(traits.map(t => t.id));
+  let cooldown = 0, speed = ids.has('5101302') ? 12 : 0, afterCast = 0, per20Seconds = 0;
+  for (const f of factors) {
+    const effect = petCondition(f.id, { elapsed: 20 });
+    if (['533040','533041','533042','533809','533823'].includes(f.id)) cooldown += effect?.cooldown ?? 0;
+    if (f.id === '536001') afterCast += effect?.speed ?? 0;
+    else speed += (f.attributes['105'] ?? 0) / 100 + (effect?.speed ?? 0);
+    if (['532077','532078','532079'].includes(f.id)) per20Seconds += effect?.energy ?? 0;
+  }
+  return { cooldown, speed, afterCast, per20Seconds, perMark: ids.has('5101502') ? 1 : 0 };
+}
+
+export function techniqueCooldownMs(base: number, efficiency: number) {
+  return Math.round(base * Math.max(minCooldownBp / 10000, 100 / (100 + efficiency)));
 }
 
 /** 普通技能和特技分账。效率按间隔除以 1 + 效率估算，刷新不授权额外特技。 */

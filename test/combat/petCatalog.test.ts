@@ -4,9 +4,21 @@ import { readFileSync } from 'node:fs';
 import { computePetPanel, defaultPetBuild, factorIndex, type PetBuildData } from '../../src/logic/petBuild';
 import type { PetSkillsMap } from '../../src/logic/team';
 import rules from '../../src/data/combat-rules.json';
+import { petResourceRules, techniqueCooldownMs } from '../../src/combat/rules/petConditions';
+import { selectedFactors } from '../../src/logic/petBuild';
 
 const read = (name: string) => JSON.parse(readFileSync(`public/data/${name}.json`, 'utf8'));
 const builds: PetBuildData = read('pet-builds'), pets: PetSkillsMap = read('pet-skills');
+
+it('灵巧与心急如焚对特技生效，悠闲仅提高回能，明确的固定回能不乘百分比', () => {
+  const profile = builds.pets['500007'];
+  const factors = selectedFactors(builds,profile,{...defaultPetBuild(profile),shiny:true,shinyFactor:'533823',innate:'532079',learned:['533042','533090']});
+  const resource = petResourceRules(profile.traits,factors);
+  expect(profile.traits.some(t => t.id === '5101302')).toBe(true);
+  expect(resource).toMatchObject({cooldown:37.8,speed:12+8,per20Seconds:8});
+  expect(techniqueCooldownMs(18000,resource.cooldown)).toBe(Math.round(18000/1.378));
+  expect(techniqueCooldownMs(18000,500)).toBe(4500);
+});
 
 it('双端奇波档案和技能同批生成，名册、普通技能槽和固有特性完整', () => {
   for (const [key, data] of [['pet-builds', builds], ['pet-skills', pets]] as const) {

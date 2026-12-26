@@ -1,5 +1,7 @@
 import type { AxisResult } from '../../logic/axis';
 import { petTechniques } from '../../logic/team';
+import { selectedFactors } from '../../logic/petBuild';
+import { petResourceRules, techniqueCooldownMs } from '../rules/petConditions';
 import { MARK_ELEMENTS } from '../rules/marks';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import type { SupportPlan } from '../optimizer/supportPlan';
@@ -20,15 +22,19 @@ interface SupplySource {
 }
 
 /** 仅展开最终路线。每个冷却窗口按一次施放比较，不把初始充能、派生或星决换算成稳定的每分钟产量。 */
-export function markSupply(input: Pick<TeamSolveInput, 'petMap' | 'heroSkills'>, team: TeamMemberState[], plan: SupportPlan,
+export function markSupply(input: Pick<TeamSolveInput, 'petMap' | 'heroSkills' | 'petBuildData'>, team: TeamMemberState[], plan: SupportPlan,
   axis: AxisResult, resources: Resources, echo: EchoReport) {
   let index = 0;
   const actions = resources.preparation.map(row => {
     const { member, skill } = row;
     const actor = team[member];
     if (row.phase === 'pet') {
-      const cast = petTechniques(input.petMap[actor.pet!]).find(s => s.id === skill);
-      return { seconds: cast?.cooldown, condition: '特技按基础冷却和命中估算，另需奇波蓄能' };
+      const cast = petTechniques(input.petMap[actor.pet!],actor.petBuild?.level).find(s => s.id === skill);
+      const data = input.petBuildData, profile = data?.pets[actor.pet!];
+      const factors = data && profile && actor.petBuild ? selectedFactors(data,profile,actor.petBuild) : [];
+      const efficiency = petResourceRules(profile?.traits ?? [],factors).cooldown;
+      const seconds = cast?.cooldown ? techniqueCooldownMs(cast.cooldown*1000,efficiency)/1000 : undefined;
+      return { seconds, condition: '特技按冷却效率和命中估算，另需奇波蓄能' };
     }
     if (row.phase === 'derived') return { condition: '须先支付本体费用' };
     const step = plan.steps![index++];

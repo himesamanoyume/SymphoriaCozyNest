@@ -214,6 +214,7 @@ export interface RotationActorBuild {
   /** 携带奇波的技能力量上限/开场值；没有奇波特技时不填（默认开场满能量）。 */
   petEnergyMax?: number;
   petEnergyInitial?: number;
+  petResources?: ReturnType<typeof import('../combat/rules/petConditions').petResourceRules>;
   /** 装备、灵子、定弦、奇波与技能提供的增益配置；旧测试不传时退回白板面板。 */
   buffs?: RotationBuffSetup;
   /** 星鸣技/星决技/奇波特技编号，用于行详情展示冷却与可用状态。 */

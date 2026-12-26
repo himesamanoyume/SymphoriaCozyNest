@@ -12,6 +12,7 @@ import type { ParsedSkill, DamageComponent } from "../logic/skills";
 import type { HeroSkillSelections, TeamMemberState } from "../combat/contracts";
 import { loadPetBuildData, defaultPetBuild, type PetBuildData } from "../logic/petBuild";
 import { petOutputPanel } from "../logic/petOutput";
+import { petResourceRules, techniqueCooldownMs } from '../combat/rules/petConditions';
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { loadHeroSegments, type HeroSegmentBundle } from "../logic/heroSegments";
 import { gradeFor, setHeroGrade, useHeroGrades } from "../stores/heroGrades";
@@ -172,7 +173,7 @@ type ActionMeta = {
 function constructPetParsed(
   actorIndex: number, member: Member, petMap: PetSkillsMap, petBuildData: PetBuildData | null,
   rotationData: RotationData | null, inherited?: Readonly<Record<string, number>>,
-): { parsed: ParsedSkill[]; meta: Map<string, ActionMeta>; jointPet?: RotationActorBuild['jointPet'] } {
+): { parsed: ParsedSkill[]; meta: Map<string, ActionMeta>; jointPet?: RotationActorBuild['jointPet']; resources?: RotationActorBuild['petResources'] } {
   const meta = new Map<string, ActionMeta>();
   if (!member.pet || !petMap[member.pet] || !petBuildData) return { parsed: [], meta };
   const pet = petMap[member.pet];
@@ -222,7 +223,8 @@ function constructPetParsed(
   };
   const timed = rotationData?.skills[petSkill.id];
   const durationMs = Math.max(200, (timed?.seconds ?? 1) * 1000);
-  const cooldownMs = rotationData?.petEnergy?.[petSkill.id]?.cooldownMs ?? 0;
+  const resources = petResourceRules(profile.traits,outputPanel.factors);
+  const cooldownMs = techniqueCooldownMs(rotationData?.petEnergy?.[petSkill.id]?.cooldownMs ?? 0, resources.cooldown);
   const energyCost = rotationData?.petEnergy?.[String(petSkill.id)]?.cost ?? 0;
   for (const component of constructed) {
     meta.set(component.key, {
@@ -232,7 +234,7 @@ function constructPetParsed(
       energyCost, energyPool: "pet",
     });
   }
-  return { parsed: [skill], meta, jointPet };
+  return { parsed: [skill], meta, jointPet, resources };
 }
 
 function buildActorSkillMeta(
@@ -278,6 +280,7 @@ function buildActorViews(
       panel: stats.totals, selfMods: stats.selfMods,
       skills: buildActorSkillMeta(member, skillsMap, petSpecial?.id),
       jointPet: pet.jointPet,
+      petResources: pet.resources,
       // 深渊默认三名角色与三只奇波开场能量全满。
       energyMax: 100, energyInitial: 100,
       ...(petEnergy ? { petEnergyMax: petEnergy.max, petEnergyInitial: petEnergy.max } : {}),
@@ -1520,7 +1523,7 @@ export default function Rotation() {
             return <PetBuildCard key={i} role={i === 0 ? "主控" : `队友 ${i}`}
               petId={member.pet} pet={pet} options={petOptions} data={petBuildData} build={member.petBuild}
               objective={undefined} target={opts} battle={{ breakable: waves.flatMap(w => w.enemies).some(e => e.canBreak) }}
-              bond={actor?.bond} technique={technique} techniqueCooldownMs={technique && rotationData?.petEnergy?.[technique.id]?.cooldownMs}
+              bond={actor?.bond} technique={technique} techniqueCooldownMs={technique && actor?.petMeta.get(technique.damage[0]?.key)?.cooldownMs}
               buffs={[]} recipients={[]} delta={null} directAxes
               onPet={(id) => {
                 clearSolveOnly();

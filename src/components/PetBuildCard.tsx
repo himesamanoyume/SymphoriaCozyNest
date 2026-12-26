@@ -19,6 +19,7 @@ import { petReportText, type PetReport } from '../combat/engine/petReport';
 import { bondText } from '../combat/engine/petBond';
 import Term from './Term';
 import { passiveHeal, passiveHealText, petRecoveryText, type RecoveryRecipient } from '../combat/formulas/petRecovery';
+import { petResourceRules, techniqueCooldownMs as adjustedTechniqueMs } from '../combat/rules/petConditions';
 import { attrIcon, MARK_ICON } from '../logic/icons';
 import { petSkillText } from '../logic/petBuild';
 import { petExtraEffects, petSkillEffects } from '../logic/petEffects';
@@ -79,6 +80,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
     axisGrades[id] = AXIS_GRADE_LETTERS[rank - 1] ?? null;
   }
   const selected = data && profile && current ? selectedFactors(data, profile, current) : [];
+  const techniqueEfficiency = petResourceRules(profile?.traits ?? [], selected).cooldown;
   const axisDisplayAt = (axisId: string, rank: number) => data && profile && current
     ? petAxisDisplayAtPotential(data, profile, current, axisId, rank, bond?.pet)
     : 0;
@@ -313,7 +315,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               tags={<>
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}
                 {directAxes ? (techniqueCooldownMs ? <span className="combat-label">冷却 {techniqueCooldownMs / 1000} 秒</span> : null)
-                  : s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
+                  : s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {adjustedTechniqueMs(s.cooldown * 1000, techniqueEfficiency) / 1000} 秒</span> : null}
                 {!directAxes && /本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
                 {!directAxes && profile.marks.filter(m => m.skillId === s.id && m.levels.includes(technique?.level ?? s.descriptions[0]?.length ?? 0)).map((m, i) => (
                   <span key={`${m.element}:${i}`} className="mark-chip" onClick={(event) => showHint(`${m.action}${m.element}印记 ×${m.count}`, event.currentTarget)}>

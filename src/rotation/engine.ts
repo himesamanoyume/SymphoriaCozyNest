@@ -13,7 +13,7 @@ import { contactEvents } from '../combat/rules/contactEvents';
 import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRule } from '../combat/rules/echo';
 import { skillShield } from '../combat/rules/katalu';
 import { contactRecovery, healingCast } from '../combat/rules/recovery';
-import { applyGains, pulseGains, restore, startPulse, type ActorEnergy } from './energy';
+import { applyGains, petPulse, pulseGains, restore, restorePet, startPulse, type ActorEnergy } from './energy';
 import { missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
 import { extraWood } from '../combat/rules/symphoria';
 import { abyssSetup } from './abyss';
@@ -897,6 +897,7 @@ export class RotationRunner {
   private recoverUntil(from: number, to: number, active = this.state.prevActor) {
     const pools = this.state.energy;
     applyGains(pools, pulseGains(this.input.actors, pools, active, from, to));
+    for (const actor of this.input.actors) if (actor.petResources?.per20Seconds) restorePet(pools.get(actor.index)!, petPulse(actor,from,to));
   }
 
   private jointTarget(at = this.state.time): EnemyState | undefined {
@@ -1221,7 +1222,8 @@ export class RotationRunner {
     const pool = action.energyPool ?? (action.source === 'pet' ? 'pet' : 'hero');
     const need = Math.max(0, action.energyCost ?? 0);
     if (need > 0 && energy) {
-      const current = pool === 'pet' ? energy.pet : Math.min(energy.heroMax, energy.hero + (waiting?.[action.actor] ?? 0));
+      const current = pool === 'pet' ? Math.min(energy.petMax, energy.pet + petPulse(actor,state.time,start))
+        : Math.min(energy.heroMax, energy.hero + (waiting?.[action.actor] ?? 0));
       if (current + 1e-9 < need) {
         const label = pool === 'pet' ? '奇波特技能量' : '星决能量';
         const reason = `${label}不足 ${Math.round(current * 10) / 10}/${Math.round(need * 10) / 10}`;
@@ -1264,12 +1266,14 @@ export class RotationRunner {
     expireEnemies(state, end);
 
     applyGains(state.energy, waiting);
+    for (const member of this.input.actors) if (member.petResources?.per20Seconds) restorePet(state.energy.get(member.index)!,petPulse(member,state.time,start));
     if (need > 0 && energy) {
       if (pool === 'pet') energy.pet = Math.max(0, energy.pet - need);
       else energy.hero = Math.max(0, energy.hero - need);
     }
 
     this.recoverUntil(start, end, action.actor);
+    if (energy && action.source === 'pet' && actor.petResources?.afterCast) energy.petBoostUntil = end + 16000;
     // 沿用排轴的施放事件时刻；周期从事件后第一跳开始，重新施放只刷新同源计时。
     if (energy && action.source === 'hero' && !follow) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
@@ -1549,8 +1553,14 @@ export class RotationRunner {
           if (energy && !isSummonHit(part.component) && recovery &&
             (el === undefined || !recovery[2] || end >= (recovered.get(el) ?? 0))) {
             if (el !== undefined && recovery[2] > 0) recovered.set(el, end + recovery[2]);
-            if (recovery[0] > 0) energy.hero = Math.min(energy.heroMax, energy.hero + recovery[0] / 10000);
-            if (recovery[1] > 0) energy.pet = Math.min(energy.petMax, energy.pet + recovery[1] / 10000);
+            if (recovery[0] > 0) {
+              const rolePanel = part.source === 'hero' ? snapshot.panel : actor.panel;
+              restore(energy, recovery[0] / 10000 * Math.max(0, 1 + (rolePanel['105'] ?? 0) / 10000));
+            }
+            if (recovery[1] > 0) {
+              const speed = (actor.petResources?.speed ?? 0) + ((energy.petBoostUntil ?? 0) > end ? actor.petResources?.afterCast ?? 0 : 0);
+              restorePet(energy,recovery[1] / 10000 * (1 + speed / 100));
+            }
           }
           const hitSkillId = part.skillId || action.skillId;
           if (contact && energy && part.source === 'hero' && !joint) {
@@ -1615,6 +1625,7 @@ export class RotationRunner {
             if (amount <= 0) continue;
             const gained = (item.marksAfter[element] ?? 0) - (item.marksBefore[element] ?? 0) + (part.consume[element] ?? 0);
             if (gained <= 0) continue;
+            for (const member of this.input.actors) if (member.petResources?.perMark) restorePet(state.energy.get(member.index)!,gained * member.petResources.perMark);
             if (energy && energySoul?.id === '1901020' && part.source === 'hero') restore(energy, energySoul.amount);
             dispatchBattleEvent(state, action.actor, { kind: 'gain', element, count: gained, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks });
             runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'gain', action: actionKind, skillId: partSkillId, element });

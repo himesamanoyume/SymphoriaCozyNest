@@ -7,6 +7,7 @@ export interface ActorEnergy extends RecoveryState {
   heroMax: number;
   pet: number;
   petMax: number;
+  petBoostUntil?: number;
   // 每名角色目前仅一个周期来源。续期替换整个记录，搜索分支可安全共享旧值。
   pulse?: Readonly<{ skill: string; since: number }>;
 }
@@ -19,6 +20,14 @@ export function startPulse(pool: ActorEnergy, skill: string, kind: string, time:
 
 export function restore(pool: ActorEnergy, amount: number) {
   pool.hero = Math.min(pool.heroMax, pool.hero + amount);
+}
+
+export function petPulse(actor: RotationActorBuild, from: number, to: number) {
+  return (actor.petResources?.per20Seconds ?? 0) * Math.max(0, Math.floor(to / 20000) - Math.floor(from / 20000));
+}
+
+export function restorePet(pool: ActorEnergy, amount: number) {
+  pool.pet = Math.min(pool.petMax, pool.pet + amount);
 }
 
 /** 只计算 (from, to] 内已到点的回能，起手校验可预览，不给跳过的动作预付时间或能量。 */

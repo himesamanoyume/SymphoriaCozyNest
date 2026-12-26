@@ -59,7 +59,7 @@ function account() {
   return { record, ultimate, uncertain, report: (): EnergyLedger => ({ events, casts, cost: cost / 100, knownRecovery: recovery / 100,
     uncovered: uncovered / 100, uncertain: [...uncertain] }) };
 }
-type Ledger = { rows: RecoveryRow[] };
+type Ledger = { rows: (RecoveryRow & { snapshot?: { panel: Record<string,number> } })[] };
 
 /** 星决蓄能与元素印记分账。没有开场蓄能、自然恢复和间隔证据时，只列已知收支，不扣伤害、不据此降名次。 */
 export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: SupportPlan | undefined, ledger: Ledger): EnergyReport {
@@ -154,7 +154,8 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       ultimate(line, skill, amount);
     }
     if (!summon && d.nativeElementId && d.recovery && (d.recovery[0] || d.recovery[1])) {
-      const [role, pet, intervalMs] = d.recovery;
+      const [base, pet, intervalMs] = d.recovery;
+      const role = base * Math.max(0, 1 + (row.snapshot?.panel['105'] ?? 0) / 10000);
       const key = `${cast}:${d.nativeElementId}`;
       if (!recovered.has(key)) once += role;
       recovered.add(key);

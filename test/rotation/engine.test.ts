@@ -451,6 +451,30 @@ describe('排轴模拟', () => {
     expect(result.rows[1].enemies.find(e => e.id === 'e2')?.hp).toBe(0);
   });
 
+  it('奇波每20秒回能只在到期后可付，空闲与施放延迟不重复计同一跳', () => {
+    const actor = { ...actors[0], petResources:{ speed:0, afterCast:0, per20Seconds:8, perMark:0, cooldown:0 } };
+    const pet = segment('pet',{ source:'pet',energyPool:'pet',energyCost:5,skillId:'petSkill',durationMs:500 });
+    const play = (segments: RotationSegment[]) => simulateRotation({ actors:[actor], effects:[],data,segments,
+      waves:[{id:'w', name:'回能', gapMs:0,enemies:[enemy('e',1e6)]}] });
+    expect(play([{...pet,delayMs:19999}]).rows[0].skipped).toContain('能量不足');
+    expect(play([{...pet,delayMs:20000}]).rows[0].energy[0].pet).toBe(3);
+    const rows = play([segment('wait',{source:'idle',delayMs:20000}),pet,pet]).rows;
+    expect(rows[1].energy[0].pet).toBe(3);
+    expect(rows[2].skipped).toContain('能量不足');
+  });
+
+  it('能量回复增幅分开作用于角色和奇波，聚能花纹只按实际到账回能', () => {
+    const actor = { ...actors[0], petEnergyMax:100,petResources:{ speed:8, afterCast:19, per20Seconds:0, perMark:1, cooldown:0 } };
+    const strike = segment('hit',{ panel:{...actor.panel,105:1200}, component:component('hit',100,2,{nativeElementId:77,recovery:[100000,100000,9999]}),produce:{风:2} });
+    const result = simulateRotation({actors:[actor], effects:[],data,segments:[strike,segment('pet',{source:'pet'}),strike,{...strike,delayMs:16000}],
+      waves:[{id:'w',name:'回能',gapMs:0,enemies:[enemy('e',1e6)]}]});
+    expect(result.rows[0].energy[0]).toMatchObject({hero:11.2,pet:12.8});
+    expect(result.rows[1].energy[0].pet).toBe(12.8);
+    expect(result.rows[3].energy[0].pet).toBe(27.5);
+    expect(result.rows[5].marks.风).toBe(5);
+    expect(result.rows[5].energy[0].pet).toBe(39.3);
+  });
+
   it('逐击按破韧值×倍率消耗架势条，破韧后记录剩余时间；可自定义 buff 按时到期', () => {
     const result = simulateRotation({
       segments: [segment('a', { component: component('a', 100, 1, { nativeElementId: 99 }) }),
