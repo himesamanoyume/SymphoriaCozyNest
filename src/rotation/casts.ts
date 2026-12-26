@@ -130,8 +130,13 @@ export function buildCastPlans(
     const options = optionsOf(skill);
     const seen = new Set<string>();
     const components: DamageComponent[] = [];
+    const pickups: DamageComponent[] = [];
     for (const component of skill.damage) {
-      if (component.reference || component.inactiveVariant || component.pickup) continue;
+      if (component.reference || component.inactiveVariant) continue;
+      if (component.pickup) {
+        if (metaOf(component.key)) pickups.push(component);
+        continue;
+      }
       // 木棺自行按当前形态攻击。三个形态不能在星鸣落地时同时施放。
       if (skill.id === '10101412' && component.summon && !component.summonCast) continue;
       // 绽放由风息期间重击累计 4 层后自动派生，不能当作每次重击都无条件执行的伤害段。
@@ -141,7 +146,7 @@ export function buildCastPlans(
       seen.add(component.key);
       components.push(component);
     }
-    if (!components.length) continue;
+    if (!components.length && !pickups.length) continue;
 
     const primaryBlock = `${skill.id}:0`;
     const hasCombo = !isPet && components.some(component =>
@@ -188,12 +193,14 @@ export function buildCastPlans(
       }
     }
 
+    for (const pickup of pickups) groups.push([pickup]);
     const baseCooldown = isPet ? 0 : Math.max(0, (options.cooldownSeconds ?? 0) * 1000);
     const overrideCooldown = conditionalCooldownMs(options.description);
     for (const [groupIndex, group] of groups.entries()) {
       if (!group.length) continue;
       const kind = isPet ? '特技' : actionOf(group[0]);
       const joint = kind === '星结合击';
+      const pickup = group[0].pickup;
       // 208 槽的 24 个合击子技能在 skillsubLogic 都为零耗能、零冷却。
       const skillId = joint ? group[0].nativeSkillId ?? `${skill.id}:joint` : skill.id;
       const skillTitle = joint ? '星结合击' : skill.title;
@@ -215,8 +222,8 @@ export function buildCastPlans(
           produce: joint ? {} : suggestedProduction(skill, component, previous),
           delayMs: 0,
           targets: 1,
-          durationMs: meta.durationMs,
-          chainMs: meta.chainMs,
+          durationMs: pickup ? 0 : meta.durationMs,
+          chainMs: pickup ? 0 : meta.chainMs,
           cooldownMs: 0,
           energyCost: 0,
           energyPool: meta.energyPool,
@@ -234,18 +241,18 @@ export function buildCastPlans(
       const chainMs = durationMs;
       const isPrimaryKind = kind === skill.kind;
       const follow = !isPet && separateFollow(first.component);
-      const cooldownMs = joint || follow ? 0 : isPet ? Math.max(0, firstMeta.cooldownMs) : baseCooldown;
+      const cooldownMs = joint || follow || pickup ? 0 : isPet ? Math.max(0, firstMeta.cooldownMs) : baseCooldown;
       const hitCooldownMs = !isPet && !follow && isPrimaryKind && overrideCooldown !== undefined
         ? Math.max(cooldownMs, overrideCooldown)
         : cooldownMs;
-      const auto = isPet || (
+      const auto = isPet || !!pickup?.all || (
         (AUTO_KINDS.has(kind) || follow || first.component.key === '19900101:3' || (kind==='追击' && skill.id==='11100101')) &&
         !(kind === '普攻' && hasCombo && group[0].block !== primaryBlock && group[0].block!=='10101001:1' && !group[0].rubyStage)
       );
       const weight = parts.reduce((sum, part) => sum
         + Math.max(0, part.component.ratio) * Math.max(1, part.component.hits)
         * (part.component.type === 'overload' ? 1.25 : 1), 0);
-      const energyCost = joint ? 0 : isPet ? Math.max(0, firstMeta.energyCost) : Math.max(0, options.energyCost ?? 0);
+      const energyCost = joint || pickup ? 0 : isPet ? Math.max(0, firstMeta.energyCost) : Math.max(0, options.energyCost ?? 0);
       const energyPool = isPet ? 'pet' as const : 'hero' as const;
       const segment: RotationSegment = {
         id: castId,
@@ -254,7 +261,7 @@ export function buildCastPlans(
         component: first.component,
         skillTitle,
         kind,
-        ...(options.heals && !joint ? { heals: true } : {}),
+        ...(options.heals && !joint && !pickup ? { heals: true } : {}),
         panel: first.panel,
         heroLevel: first.heroLevel,
         consume: {},

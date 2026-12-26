@@ -36,6 +36,35 @@ function character(heroId:string,grade=6) {
   return {skills,plans,action,input,run};
 }
 
+it('米砂拾取不切人、不占施放和冷却，兄弟分支独立，自动搜索可用到账的蓄能',async()=>{
+  const m=character('107002');
+  const echo={...m.action('星鸣技'),cooldownMs:24000,hitCooldownMs:24000};
+  const pickup=m.plans.find(p=>p.auto && p.segment.component.pickup?.item==='灵木之种')!.segment;
+  const flower=m.plans.find(p=>p.auto && p.segment.component.pickup?.item==='蝶生之种')!.segment;
+  const mate={...m.input.actors[0],index:1,heroId:'111001',name:'法兰塔'};
+  const input={...m.input,actors:[{...m.input.actors[0],skills:{starSkillId:echo.skillId}},mate]};
+  const runner=createRotationRunner(input);
+  runner.step(echo);
+  runner.step({...m.action('重击'),actor:1});
+  const fork=runner.clone(), before=runner.timeMs;
+  expect(runner.step({...pickup,delayMs:100,durationMs:6000,energyCost:100}).ok).toBe(true);
+  expect(runner.currentActor).toBe(1);
+  expect(runner.actions).toBe(2);
+  expect(runner.timeMs).toBe(before+100);
+  expect(runner.step(pickup).ok).toBe(false);
+  expect(fork.step(pickup).ok).toBe(true);
+  const rows=runner.finish().rows;
+  const pick=rows.at(-2)!;
+  expect(pick).toMatchObject({componentName:'拾取4颗灵木之种',durationMs:0,targetCount:0,damage:0});
+  expect(pick.energy[1].hero-rows.at(-3)!.energy[1].hero).toBeCloseTo(8);
+  expect(pick.skillStates![0].starRemainingMs).toBe(24000-before-100);
+  expect(m.run(m.action('普攻'),{...flower,delayMs:14999}).at(-1)?.componentName).toBe('拾取1颗蝶生之种');
+  expect(m.run(m.action('普攻'),{...flower,delayMs:15000}).at(-1)?.skipped).toContain('没有可拾取');
+  const finisher={...m.action('星决技'),actor:1,energyCost:8};
+  const solved=await solveRotation({...input,auto:true,actions:[echo,pickup,finisher],maxMs:700});
+  expect(solved.solutions.map(s=>s.order)).toContainEqual([echo.id,pickup.id,finisher.id]);
+});
+
 it('卡塔露只有持盾后才能在末击实付，星鸣自身产地不能倒借',()=>{
   const {plans,action,run}=character('108005',0);
   const echo=plans.find(p=>p.kind==='星鸣技')!;

@@ -56,7 +56,7 @@ function makeSolution(order: string[], segments: RotationSegment[], result: Rota
 
 /** 自动模式：从 t=0 连续生成动作段（可重复施放同一动作，受冷却/能量约束），直到击杀或达到搜索上限。 */
 async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSolveOutput> {
-  const actions = (input.actions ?? []).filter(action => (action.chainMs ?? action.durationMs) > 0 || action.delayMs > 0);
+  const actions = (input.actions ?? []).filter(action => action.component.pickup || (action.chainMs ?? action.durationMs) > 0 || action.delayMs > 0);
   if (!actions.length) return { solutions: [], evaluated: 0, reason: '当前队伍没有可供搜索的伤害动作。' };
   const byId = new Map(actions.map(action => [action.id, action]));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));
@@ -94,11 +94,13 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         input.signal?.throwIfAborted();
         // 星携可能在切换期间开启合击或产印，跨角色时交给完整状态机判断。
         if (item.runner.currentActor === action.actor && action.kind === '星结合击' && !item.runner.canJointStrike(action.actor)) continue;
+        // 只有成功取走现存物品的动作允许零耗时，不能靠反复拾取空库存无限扩展。
+        if (action.component.pickup && !item.runner.canPickup(action)) continue;
         const beforeTime = item.runner.timeMs;
         const runner = item.runner.clone();
         const outcome = runner.step(action);
         evaluated++;
-        if (outcome.ok && runner.timeMs > beforeTime) {
+        if (outcome.ok && (runner.timeMs > beforeTime || action.component.pickup && runner.timeMs > 0)) {
           extended = true;
           const order = [...item.order, action.id];
           const key = `${item.key}|${action.id}`;
@@ -134,7 +136,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const mostDamage = expanded.reduce((a, b) => a.runner.totalDamage >= b.runner.totalDamage ? a : b);
     if (!beam.includes(mostDamage)) beam[beam.length - 1] = mostDamage;
     if (depth === 1 || performance.now() - lastYield >= 16) {
-      input.onProgress?.(`已连续生成 ${depth} 次施放 · 保留 ${beam.length} 个候选 · 找到 ${found.length} 个击杀轴`);
+      input.onProgress?.(`已连续生成 ${depth} 个动作 · 保留 ${beam.length} 个候选 · 找到 ${found.length} 个击杀轴`);
       await yieldTick();
       lastYield = performance.now();
     }

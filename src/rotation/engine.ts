@@ -137,7 +137,6 @@ interface SimState {
 interface PlannedPart {
   parentOnly?: boolean;
   signal?: HeroAction['signal'];
-  seed?: HeroAction['seed'];
   markedOnly?: boolean;
   derived?: string;
   part: RotationSegment;
@@ -932,6 +931,12 @@ export class RotationRunner {
 
   get currentActor() { return this.state.prevActor; }
 
+  canPickup(action: RotationSegment) {
+    const pickup=action.component.pickup;
+    return !!pickup && !!this.state.follows.get(action.actor)?.seeds?.[pickup.item]
+      .some(lot=>lot.count>0 && lot.end*1000>this.state.time+action.delayMs);
+  }
+
   get totalDamage(): number {
     return this.state.totalDamage;
   }
@@ -1060,6 +1065,8 @@ export class RotationRunner {
       return { ok: false, stopped: true };
     }
 
+    // 地上的种子由当前主控拾取，治疗和天赋仍归米砂。只推进用户填的等待时间。
+    if (action.component.pickup) return this.pickup(action);
     // 角色切换：离场角色的离场星携先触发，随后入场角色的入场星携触发（已冷却中则跳过）。
     const prev = state.prevActor;
     const incoming = action.actor;
@@ -1099,6 +1106,58 @@ export class RotationRunner {
     if (state.killed) return { ok: true };
     if (!entered) runTriggersForActor(state, this.actorMap, incoming, state.time + switchMs, { on: 'enter' });
     return this.runStep(action, { switchMs });
+  }
+
+  private pickup(action: RotationSegment): RotationStepOutcome {
+    const state=this.state, actor=this.actorMap.get(action.actor);
+    if (!actor || actor.heroId!=='107002' || action.source!=='hero') {
+      state.valid=false;
+      state.invalidReason='队伍中缺少种子来源';
+      return {ok:false,stopped:true};
+    }
+    const until=state.time+Math.max(0,action.delayMs);
+    this.flushCoffins(until);
+    if (state.killed) return {ok:true};
+    if (until>this.maxMs) {
+      state.time=this.maxMs;
+      state.valid=false;
+      state.invalidReason=timeLimitReason(this.maxMs);
+      return {ok:false,stopped:true};
+    }
+    const time=Math.max(until,state.time);
+    this.recoverUntil(state.time,time);
+    advanceBattles(state,time);
+    expireEnemies(state,time);
+    state.time=time;
+    const forms={...state.follows.get(actor.index)};
+    const row:HeroAction={parent:0,time:time/1000,row:action};
+    createFormRule(actor.heroId,actor.grade??0,[action],undefined,forms)!.before(row,state.marks);
+    if (!row.seed) {
+      const reason=row.blocked??'没有可拾取的种子';
+      if (this.strict) {
+        state.valid=false;
+        state.invalidReason=reason;
+        return {ok:false,stopped:true};
+      }
+      this.recordSkipped({...action,durationMs:0},actor,time,reason);
+      return {ok:false,skipped:reason};
+    }
+    state.follows.set(actor.index,forms);
+    const seed=row.seed;
+    for (let i=0;i<seed.picked;i++) {
+      dispatchBattleEvent(state,actor.index,{kind:'pickup',target:seed.item,skill:action.skillId});
+      if (seed.heals) dispatchBattleEvent(state,actor.index,{kind:'heal',target:'main',skill:action.skillId});
+    }
+    if (seed.energy) for (const pool of state.energy.values()) restore(pool,seed.energy);
+    if (this.collectRows) {
+      const snapshot=evaluateActorSnapshot(state,this.actorMap,actor.index,action,time,true,waveAlive(state,state.waveIndex)[0]);
+      state.rows.push({index:state.rows.length,segmentId:action.id,actor:actor.index,actorName:actor.name,
+        skillId:action.skillId,skillTitle:action.skillTitle,componentName:`拾取${seed.picked}颗${seed.item}`,
+        element:'无',type:'normal',category:'拾取',startMs:time,endMs:time,timeMs:time,durationMs:0,chainMs:0,
+        delayMs:action.delayMs,targetCount:0,damage:0,enemies:this.snapshots(time),buffs:[...activeBuffs(this.input.effects,actor.index,time),...snapshot.buffs],
+        marks:{...state.marks},marksBefore:{...state.marks},skillStates:skillStatesSnapshot(state,this.input.actors,time),energy:energySnapshot(state)});
+    }
+    return {ok:true};
   }
 
   private runStep(action: RotationSegment, options: StepOptions): RotationStepOutcome {
@@ -1156,9 +1215,9 @@ export class RotationRunner {
     let parts = jointPet ? [...heroParts, { ...jointPet.part, id: heroParts[0].id }] : heroParts;
     const firstPart = heroParts[0].component;
     const follow = action.source === 'hero' && separateFollow(firstPart);
-    const isEcho = !tick && !follow && !firstPart.pickup && action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
+    const isEcho = !tick && !follow && action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
     const key = `${action.actor}:${action.skillId}`;
-    const readyTime = follow || firstPart.pickup ? 0 : isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
+    const readyTime = follow ? 0 : isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
     let start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
     if (!tick && state.coffins.size) {
       this.flushCoffins(start);
@@ -1169,6 +1228,7 @@ export class RotationRunner {
     const forms = { ...state.follows.get(actor.index) };
     if (state.prevActor !== actor.index || action.source==='pet') {
       forms.previous = undefined;
+      forms.balanceNext=1;
       forms.wing=undefined;
       if (forms.bond) forms.bond={...forms.bond,canFollow:false};
       if (forms.ruby) forms.ruby={...forms.ruby,chain:false};
@@ -1249,7 +1309,7 @@ export class RotationRunner {
       }
       return [part];
     });
-    const form=hero && ['101010','103002','104001','107002'].includes(hero) ? createFormRule(hero,grade,sequence,undefined,forms) : undefined;
+    const form=hero && ['101010','103002','104001'].includes(hero) ? createFormRule(hero,grade,sequence,undefined,forms) : undefined;
     for (const [parent,original] of sequence.entries()) {
       let part = original;
       if (original !== sequence[0]) plannedEnd += Math.max(0, original.delayMs);
@@ -1395,7 +1455,7 @@ export class RotationRunner {
       const {after,paid}=receipt;
       form?.after?.(row,receipt);
       if (mark || part.component.directCost) for (const el of Object.keys(paid)) paidElements.add(el);
-      planned.push({ part, marksBefore: tempMarks, marksAfter: after, windHit, derived,signal:row.signal,seed:row.seed });
+      planned.push({ part, marksBefore: tempMarks, marksAfter: after, windHit, derived,signal:row.signal });
       const append=(component:DamageComponent,name:string,markedOnly=false)=>planned.push({
         part:{...part,component,componentKey:component.key,consume:{},produce:{},delayMs:0},derived:name,marksBefore:after,marksAfter:after,markedOnly,
       });
@@ -1592,11 +1652,11 @@ export class RotationRunner {
       else if (activeCombo && ['星鸣技','星决技'].includes(actionKind)) signal('comboCast');
       else if (['星决技','重击','极限反击','完美招架'].includes(actionKind)) signal('combo');
     }
-    if (!tick && !firstPart.pickup) dispatchBattleEvent(state, action.actor, {
+    if (!tick) dispatchBattleEvent(state, action.actor, {
       kind: 'cast', action: actionKind, skill: action.skillId, cast: actCast, inventory: { ...state.marks }, enemies: instances(castTargets),
       ...(carryTarget ? { target: carryTarget } : {}),
     });
-    if (!tick && !firstPart.pickup) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId }, castTargets);
+    if (!tick) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId }, castTargets);
     const healing = action.source === 'hero' && planned.some(item => !item.skipped && healingCast(action.skillId, actionKind, item.part.component));
     if (healing && energy && energySoul?.id === '1901150' && triggerReady(state, actor.index, energySoul.id, 6, end)) {
       restore(energy, energySoul.amount);
@@ -1637,7 +1697,7 @@ export class RotationRunner {
       else if (duration > 0) state.readyAt.set(key, start + duration);
       else state.readyAt.delete(key);
     };
-    if (!tick && !firstPart.pickup) setCooldown(action.cooldownMs);
+    if (!tick) setCooldown(action.cooldownMs);
     let actionHit = false;
     const applyHitCooldown = () => {
       if (actionHit) return;
@@ -1720,6 +1780,7 @@ export class RotationRunner {
     let thorns = false;
     let sixth=false;
     let parentTargets:EnemyState[]=[];
+    const seeds=hero==='107002' ? createFormRule(hero,grade,planned.map(item=>item.part),undefined,forms) : undefined;
     for (const [partIndex, item] of planned.entries()) {
       const part = item.part;
       if (!waveAlive(state, state.waveIndex).length || (jointTarget && !jointTarget.alive)) break;
@@ -1767,13 +1828,6 @@ export class RotationRunner {
       const partSkillId = part.skillId || action.skillId;
       const contacts = contactEvents(partSkillId, part.component, partKind);
       const stageSignal=item.signal;
-      if (item.seed) {
-        for (let i=0;i<item.seed.picked;i++) {
-          dispatchBattleEvent(state,actor.index,{kind:'pickup',target:item.seed.item,skill:partSkillId,cast:actCast});
-          if (item.seed.heals) dispatchBattleEvent(state,actor.index,{kind:'heal',target:'main',skill:partSkillId,cast:actCast});
-        }
-        if (item.seed.energy) for (const pool of state.energy.values()) restore(pool,item.seed.energy);
-      }
       if (stageSignal?.afterHit===0) signal(stageSignal.kind);
       if (contacts?.enhancedBasic) signal('enhancedBasic');
       if (hero==='109002' && part.component.basicStage===6 && !sixth) { signal('courage'); sixth=true; }
@@ -1897,6 +1951,7 @@ export class RotationRunner {
           }
         }
         if (hitAny) {
+          if (seeds && !hitIndex) seeds.before({parent:partIndex,time:end/1000,row:part},state.marks);
           applyHitCooldown();
           if (!hitIndex && part.source === 'hero' && actor.heroId && !isSummonHit(part.component)) {
             const first = hitSeq === 1;
