@@ -31,8 +31,8 @@ export function prefixFor(id:string,grade:number,a:RotationSegment,actions:Rotat
       if(key==='12:1') previous.push(echo);
       break;
     case '101008':
-      // 星鸣从第 0 帧起算，保留完整后摇时不能接到第四段。星决在第 193 帧刷新聚气。
-      previous.push(a.component.balanceStage===4?ult:echo);
+      // 两种聚气起手均覆盖第四段，实队分档交替验证。
+      previous.push(a.component.balanceStage===4 && grade%2?ult:echo);
       for(let n=1;n<(a.component.balanceStage??1);n++) previous.push(actions.find(x=>x.component.balanceStage===n)!);
       break;
     case '101010':

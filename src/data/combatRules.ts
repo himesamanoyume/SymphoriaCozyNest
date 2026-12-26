@@ -7,6 +7,10 @@ export const propertyProfiles: Readonly<Record<string, {
   attribute: number; mode: number; formula: number; time: number; levels: Record<number, readonly number[]>;
 }>> = rules.precision.profiles;
 export const contactFrames: Readonly<Record<string, Record<number, { player: number; frames: readonly number[] }>>> = rules.precision.contacts;
+export const paymentFrames:Readonly<Record<string,number>>=rules.precision.payments;
+export const {earth:earthFrame,balance:balanceTiming}=rules.precision;
+export interface BridgeWindow { player:number; start:number; end:number; inputs:string; target?:string; index?:number }
+export const bridgeWindows:Readonly<Record<string,readonly BridgeWindow[]>>=rules.precision.bridges;
 export const markEffects = rules.precision.marks;
 export const { healingPulse, mittiPulse, spirit: spiritTiming, vitality } = rules.precision;
 // 战场物图的 Delay 单位没有执行证据。按生成时启动子动作估算，分帧先相加后取整。

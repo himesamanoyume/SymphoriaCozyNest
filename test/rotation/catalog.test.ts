@@ -308,16 +308,16 @@ it('红宝石实耗弹药，源千代鬼手实耗业火，分支不会互相扣�
 
 it('佩佩四段强化使用独立播放器，施放前持有两枚同属性印记才引爆，切换后不能跳段',()=>{
   const m=character('101008',0);
-  const full=4050+2883+5283+5417;
+  const full=4550+3383+5783+5917;
   const durations=new Map(m.skills.flatMap(s=>s.damage.filter(d=>d.balanceStage).map(d=>[d.key,componentDuration(d,data.skills['10100843'])])));
   const plans=buildCastPlans(0,m.skills,key=>({actor:0,ownerName:'佩佩',source:'hero',skillId:key.split(':')[0],skillTitle:'技能',panel:m.input.actors[0].panel,
     heroLevel:100,selfMods:{},durationMs:durations.get(key)??200,chainMs:durations.get(key)??200,energyCost:0,energyPool:'hero',cooldownMs:0}),()=>({}));
   const stages=plans.filter(p=>p.segment.component.balanceStage).map(p=>p.segment);
-  expect(stages.map(p=>p.durationMs)).toEqual([4050,2883,5283,5417]);
+  expect(stages.map(p=>p.durationMs)).toEqual([4550,3383,5783,5917]);
   expect(stages.reduce((n,p)=>n+p.chainMs!,0)).toBeCloseTo(full);
   const echo=m.action('星鸣技');
   const rows=m.run(echo,echo,...stages);
-  expect(rows.at(-1)?.timeMs).toBeCloseTo(full+400);
+  expect(rows.at(-1)?.timeMs).toBe(400+917+917+1517+500+1417);
   expect(rows.filter(r=>r.componentName.includes('引爆'))).toHaveLength(4);
   expect(rows.at(-1)?.marks.地).toBe(2);
   expect(m.run(echo,m.action('星决技')).some(r=>r.componentName.includes('引爆'))).toBe(false);

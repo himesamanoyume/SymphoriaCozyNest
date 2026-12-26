@@ -98,7 +98,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const expanded: BeamItem[] = [];
     const seen = new Set<string>();
     for (const item of beam) {
-      if (bestKill !== Infinity && item.runner.timeMs >= bestKill) continue;
+      if (bestKill !== Infinity && item.runner.earliestMs >= bestKill) continue;
       // 召唤和持续伤害可自行完成击杀，不能为推进时钟在输出轴尾部凭空添一次施放。
       const tail = item.runner.canFinishWithPendingAttacks() ? item.runner.clone().finish() : undefined;
       if (tail?.killed) {
@@ -135,11 +135,11 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       }
       for (const action of candidates) {
         input.signal?.throwIfAborted();
-        const beforeTime = item.runner.timeMs;
+        const beforeTime = item.runner.earliestMs;
         const runner = item.runner.clone();
         const outcome = runner.step(action);
         evaluated++;
-        if (outcome.ok && (runner.timeMs > beforeTime || action.component.pickup && runner.timeMs > 0)) {
+        if (outcome.ok && (runner.earliestMs > beforeTime || action.component.pickup && runner.timeMs > 0)) {
           extended = true;
           const order = [...item.order, action.id];
           const key = `${item.key}|${action.id}`;
@@ -150,7 +150,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
           } else if (!runner.done && !seen.has(key)) {
             seen.add(key);
             // 同一施放深度可能差几十秒，按实际耗时（含切换、波次与等冷却）比较有效伤害率。
-            expanded.push({ order, runner, score: runner.totalDamage / runner.timeMs, key });
+            expanded.push({ order, runner, score: runner.totalDamage / runner.earliestMs, key });
           }
         } else if (runner.invalidReason) {
           lastReason = runner.invalidReason;
@@ -164,12 +164,12 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       }
       if (!extended && item.order.length && !found.length) {
         // 不再扩展时才需要未击杀轴的完整尾段伤害；此分支不会再参与搜索，可以原地结算。
-        const result=tail ?? (item.runner.pendingAttacks ? item.runner.finish() : undefined);
+        const result=tail ?? (item.runner.pendingAttacks || item.runner.timeMs>limit ? item.runner.finish() : undefined);
         unfinished.push({ order: item.order, damage: result?.totalDamage ?? item.runner.totalDamage, timeMs: result?.killTimeMs ?? item.runner.timeMs });
       }
     }
     if (!expanded.length) break;
-    expanded.sort((a, b) => b.score - a.score || a.runner.timeMs - b.runner.timeMs || a.key.localeCompare(b.key));
+    expanded.sort((a, b) => b.score - a.score || a.runner.earliestMs - b.runner.earliestMs || a.key.localeCompare(b.key));
     // 连续生成越往后越收紧束宽，保证能一直算到击杀或时限而不会指数爆炸。
     const keep = depth <= 32 ? beamWidth : depth <= 80 ? Math.max(4, Math.ceil(beamWidth / 2)) : Math.max(2, Math.ceil(beamWidth / 4));
     beam = expanded.slice(0, keep);
@@ -181,7 +181,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       await yieldTick();
       lastYield = performance.now();
     }
-    if (bestKill !== Infinity && beam.every(item => item.runner.timeMs >= bestKill)) break;
+    if (bestKill !== Infinity && beam.every(item => item.runner.earliestMs >= bestKill)) break;
   }
 
   const picked = found.length ? found.sort((a, b) => a.killTimeMs - b.killTimeMs)
@@ -262,8 +262,8 @@ export async function solveRotation(input: RotationSolveInput): Promise<Rotation
   const maxResults = Math.max(1, input.maxResults ?? 50);
   const total = segments.length;
   let evaluated = 0;
-  type BeamItem = { order: string[]; mask: number; score: number };
-  let beam: BeamItem[] = [{ order: [], mask: 0, score: 0 }];
+  type BeamItem = { order: string[]; mask: number; score: number; runner:RotationRunner };
+  let beam: BeamItem[] = [{ order: [], mask: 0, score: 0,runner:createRotationRunner({...input,segments:[],strict:true,collectRows:false}) }];
   let lastReason = '';
   for (let depth = 0; depth < total; depth++) {
     input.signal?.throwIfAborted();
@@ -272,10 +272,14 @@ export async function solveRotation(input: RotationSolveInput): Promise<Rotation
       for (let i = 0; i < total; i++) {
         if (item.mask & (1 << i)) continue;
         const order = [...item.order, segments[i].id];
-        const prefix = simulateOrder(input, segments, order);
+        // 未排完的前缀保留后继选择；提前 finish 会把后摇与周期结算到末尾再参与排序。
+        const runner=item.runner.clone();
+        if (!runner.done) runner.step(segments[i]);
         evaluated++;
-        if (!candidateUsable(prefix)) { lastReason = prefix.invalidReason ?? ''; continue; }
-        expanded.push({ order, mask: item.mask | (1 << i), score: scoreOf(prefix) });
+        if (!runner.valid) { lastReason = runner.invalidReason ?? ''; continue; }
+        const score=depth+1===total ? scoreOf(runner.finish()) : runner.killed ? 1e12-runner.killTimeMs
+          : runner.totalDamage-runner.remainingHp()*0.25-runner.earliestMs*0.001;
+        expanded.push({ order, mask: item.mask | (1 << i), score,runner });
         if (evaluated % 24 === 0) {
           input.onProgress?.(`正在搜索排轴候选 · 已评估 ${evaluated.toLocaleString('zh-CN')} 个`);
           await yieldTick();

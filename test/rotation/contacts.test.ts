@@ -85,7 +85,7 @@ it('红宝石四秒检查强化普攻起手，后摇不占用前置窗口，单�
   expect(run(4000)[1].skipped).toContain('4秒');
 });
 
-it('末音追击后可只接第四段，按第53帧支付，璀璨第10帧起算，不能借第五段的雷',()=>{
+it('末音第40帧接追击，追击第33帧派生普四，各在13和29帧支付，不能借第五段的雷',()=>{
   const {plans,input,cast,skills,meta}=setup('109001');
   const chase=paymentVariants(plans.find(p=>p.kind==='追击'&&p.skillId==='10900112')!)[0];
   const [full,fourth,paid]=paymentVariants(plans.find(p=>p.kind==='普攻')!);
@@ -96,25 +96,92 @@ it('末音追击后可只接第四段，按第53帧支付，璀璨第10帧起算
   expect(run([cast,chase,full]).rows.at(-1)?.marks.雷).toBe(1);
   const sequence=[give,chase,paid];
   const result=run(sequence);
-  const from=cast.durationMs+3833;
-  expect(result.rows.slice(-8).map(r=>r.timeMs-from)).toEqual([117,183,250,483,750,817,883,883]);
-  expect(result.rows.at(-1)).toMatchObject({type:'overload',marksBefore:{雷:1}});
+  const from=667+550;
+  expect(result.rows.slice(-8).map(r=>r.timeMs-from)).toEqual([117,183,250,483,483,750,817,883]);
+  expect(result.rows.at(-4)).toMatchObject({type:'overload',marksBefore:{雷:1},marks:{雷:0}});
+  expect(result.rows.at(-1)?.marks.雷).toBe(0);
+  const paidChase=paymentVariants(plans.find(p=>p.kind==='追击'&&p.skillId==='10900112')!)[1];
+  expect(run([give,paidChase]).rows.find(r=>r.type==='overload')).toMatchObject({timeMs:667+217,marks:{雷:0}});
+  expect(run([give,paidChase,paid]).completed).toBe(false);
   expect(result.killTimeMs).toBe(from+4167);
   const axis=solutionToAxis({segments:sequence},'fourth');
   const restored=assembleAxis(JSON.parse(JSON.stringify(axis)),skills,meta,indexCastParts(plans));
   expect(run(restored.segments)).toMatchObject({completed:true,killTimeMs:result.killTimeMs,totalDamage:result.totalDamage});
-  const limit=8000+167-3833-883;
+  const limit=8000+167-3833-483;
   expect(run([give,chase,{...paid,delayMs:limit-1}]).completed).toBe(true);
   expect(run([give,chase,{...paid,delayMs:limit}]).completed).toBe(false);
 });
 
-it('佩佩星鸣从第0帧聚气，星决从第193帧聚气，第四段只校验起手',()=>{
+it('佩佩每段蓄力30帧，选择下一段才走连段分支，星鸣与星决均可接完四段',()=>{
   const {input,cast,plans}=setup('101008');
   const ult=paymentVariants(plans.find(p=>p.kind==='星决技')!)[0];
   const stages=plans.filter(p=>p.segment.component.balanceStage).map(p=>paymentVariants(p)[0]);
   const run=(first:RotationSegment)=>simulateRotation({...input,segments:[first,...stages],strict:true});
-  expect(run(cast).invalidReason).toContain('聚气');
-  expect(run(ult)).toMatchObject({completed:true,killTimeMs:5500+4050+2883+5283+5417});
+  const echo=run(cast);
+  expect(echo).toMatchObject({completed:true,killTimeMs:1667+917+917+1517+5917});
+  expect(run(ult)).toMatchObject({completed:true,killTimeMs:5500+917+917+1517+5917});
+  const attacks=echo.rows.filter(r=>r.startMs>0);
+  expect(attacks.map(r=>r.timeMs-r.startMs)).toEqual([17,23,16,22,13,25,50,54,58,24,35,41,47,53,59,77,81,85].map(f=>500+Math.round(f*1000/60)));
+  const one=simulateRotation({...input,segments:[cast,stages[0]]});
+  expect(one.killTimeMs).toBe(1667+4550);
+  expect(one.rows.at(-1)?.chainMs).toBe(4550);
+});
+
+it('只用相符的打断输入和播放器，后摇保留给单招、跨角色、手动等待与冷却未好的动作',()=>{
+  const {input,cast,plans}=setup('107003');
+  const heavy=plans.filter(p=>p.kind==='重击').map(p=>paymentVariants(p)[0]);
+  const runner=createRotationRunner(input);
+  runner.step(cast);
+  const fork=runner.clone();
+  fork.step(heavy[1]);
+  const chain=fork.finish();
+  expect(chain.rows[0].chainMs).toBe(1850);
+  expect(chain.rows[9]).toMatchObject({startMs:1850,timeMs:2317});
+  expect(runner.clone().finish().rows[0].chainMs).toBe(5133);
+  runner.step(heavy[0]);
+  expect(runner.finish().rows[9].startMs).toBe(5133);
+  const star=setup('199001',1);
+  const next=(cooldownMs:number,delayMs=0)=>simulateRotation({...star.input,segments:[{...star.cast,cooldownMs,hitCooldownMs:cooldownMs},{...star.cast,delayMs}]}).rows[9];
+  expect(next(0).startMs).toBe(1383);
+  expect(next(1950).startMs).toBe(1950);
+  expect(next(5000).startMs).toBe(5000);
+  expect(next(0,10).startMs).toBe(3177);
+  const ally={...star.input.actors[0],index:1};
+  const incoming={...star.cast,actor:1,parts:star.cast.parts!.map(p=>({...p,actor:1}))};
+  expect(simulateRotation({...star.input,actors:[...star.input.actors,ally],segments:[star.cast,incoming]}).rows[9].startMs).toBe(3417);
+});
+
+it('完整后摇超过时限也能从合法窗口击杀，搜索、克隆和回填一致',async()=>{
+  const {input,cast,plans,skills,meta}=setup('109001');
+  const chase=paymentVariants(plans.find(p=>p.kind==='追击'&&p.skillId==='10900112')!)[0];
+  const hp=simulateRotation(input).totalDamage+1;
+  const waves=[{...input.waves[0],enemies:[{...target,hp,maxHp:hp}]}];
+  const search=await solveRotation({...input,waves,auto:true,actions:[cast,chase],segments:[],maxMs:900});
+  expect(search.solutions[0]).toMatchObject({killed:true,killTimeMs:884,order:[cast.id,chase.id]});
+  const manual=await solveRotation({...input,waves,segments:[chase,cast],maxMs:900});
+  expect(manual.solutions[0]).toMatchObject({killed:true,killTimeMs:884,order:[cast.id,chase.id]});
+  const unfinished=await solveRotation({...input,auto:true,actions:[cast],segments:[],maxMs:900});
+  expect(unfinished.solutions[0]).toMatchObject({killed:false,killTimeMs:900,order:[cast.id],totalDamage:hp-1});
+  const {segments}=assembleAxis(solutionToAxis(search.solutions[0],'bridge'),skills,meta,indexCastParts(plans));
+  expect(simulateRotation({...input,waves,segments})).toMatchObject({killed:true,killTimeMs:884,totalDamage:hp});
+});
+
+it('卡塔露星鸣按第86帧持盾实付，第101帧才产地，火超限保留六跳',()=>{
+  const {input,cast,plans}=setup('108005');
+  const ult=paymentVariants(plans.find(p=>p.kind==='星决技')!)[0];
+  const variants=paymentVariants(plans.find(p=>p.kind==='星鸣技')!);
+  for (const el of ['地','火']) {
+    const paid=variants.find(a=>a.parts?.some(p=>p.consume[el]))!;
+    const give={...ult,parts:ult.parts!.map((p,i)=>i?p:{...p,produce:{[el]:1}})};
+    const result=simulateRotation({...input,segments:[give,paid],strict:true});
+    const rows=result.rows.filter(r=>r.skillId===cast.skillId);
+    expect(result.completed).toBe(true);
+    const cost=rows.find(r=>r.type==='overload')!;
+    expect(cost.timeMs-cost.startMs).toBe(1433);
+    expect(cost.marks[el]).toBe(0);
+    expect(rows.find(r=>r.timeMs-r.startMs===1683)?.marks.地).toBe(1);
+    if (el==='火') expect(rows.filter(r=>r.type==='overload').map(r=>r.timeMs-cost.timeMs)).toEqual([0,1000,2000,3000,4000,5000,6000]);
+  }
 });
 
 it('勇气之灵第180帧生成，本体192帧付款，降临195帧产冰，搜索能在后摇内击杀',async()=>{

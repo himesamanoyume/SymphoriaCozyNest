@@ -253,7 +253,7 @@ export function buildCastPlans(
       const first = parts[0]!;
       const firstMeta = metaOf(group[0]!.key)!;
       const durationMs = Math.max(...parts.filter(part => !part.component.mark && !part.component.markParent).map(part => part.durationMs));
-      // 接触帧与取消帧分开，整次施放按完整动作时长衔接下一动作。
+      // 计划保存完整时长。执行时由后继输入、冷却和剩余判定选择衔接窗口。
       const chainMs = durationMs;
       const isPrimaryKind = kind === skill.kind;
       const follow = !isPet && separateFollow(first.component);
