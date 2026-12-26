@@ -247,6 +247,7 @@ export interface RotationActorBuild {
 }
 
 export interface RotationSegment {
+  beforeAction?: import('../combat/engine/rowFacts').RowFacts;
   requirePayment?: boolean;
   keepPetMarks?: boolean;
   id: string;

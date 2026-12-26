@@ -1019,7 +1019,8 @@ export default function Rotation() {
       setFavorability(share.favorability);
       setAxis(share.segments);
       setAxisGroups(share.groups);
-      setAxisIoHint(`导入成功：${share.segments.length} 个伤害段`);
+      const automatic=share.segments.some(s=>s.beforeAction?.kill||s.restoreBefore||s.breakAfterHit);
+      setAxisIoHint(`导入成功：${share.segments.length} 个伤害段${automatic?'。击杀、破架势和恢复架势由目标实际状态判定，忽略对应的手填事件。':''}`);
     } catch (error) {
       setAxisIoHint(`导入失败：${error instanceof Error ? error.message : String(error)}`);
     }

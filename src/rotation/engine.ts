@@ -179,6 +179,7 @@ interface SimState {
   waveIndex: number;
   waves: EnemyState[][];
   prevActor: number | undefined;
+  hpFacts?:Readonly<Record<string,number>>;
   readyAt: Map<string, number>;
   echoDue: Map<number, number[]>;
   triggerDue: Map<string, number>;
@@ -1047,6 +1048,37 @@ export class RotationRunner {
     runTriggersForActor(state,this.actorMap,actor,state.time,{on:'enter'});
   }
 
+  /** 分享轴已明确记录的行前事件。敌方生命和架势仍由本页逐击决定。 */
+  private beforeRow(facts:RotationSegment['beforeAction'],active=this.state.prevActor,time=this.state.time) {
+    if (!facts) return;
+    const state=this.state;
+    if(facts.hp) {
+      for(const {heroId,index} of this.input.actors) {
+        if (!heroId || facts.hp[heroId]===undefined) continue;
+        const hp=facts.hp[heroId];
+        dispatchBattleEvent(state,index,{kind:hp>=80?'highHp':'notHighHp'});
+        if(hp<20&&(state.hpFacts?.[heroId]??100)>=20) dispatchBattleEvent(state,index,{kind:'lowHp'});
+      }
+      state.hpFacts={...state.hpFacts,...facts.hp};
+    }
+    if(active===undefined) return;
+    if(facts.shieldLost) {
+      const lost=new Set([active]);
+      for(const [id,entry] of state.buffs) if(id.startsWith('shield:') && inWindow(entry,time)) {
+        lost.add(entry.def.owner);
+        state.buffs.delete(id);
+        state.buffRevision++;
+      }
+      for(const owner of lost) {
+        const form=state.follows.get(owner);
+        if(form?.shield) state.follows.set(owner,{...form,shield:0});
+        dispatchBattleEvent(state,owner,{kind:'shieldLost'});
+      }
+    }
+    if(facts.hurt) dispatchBattleEvent(state,active,{kind:'hurt'});
+    if(facts.dodge) dispatchBattleEvent(state,active,{kind:'dodge'});
+  }
+
   get done(): boolean {
     return this.state.killed || !this.state.valid;
   }
@@ -1389,6 +1421,7 @@ export class RotationRunner {
     advanceBattles(state,time);
     expireEnemies(state,time);
     state.time=time;
+    this.beforeRow(source.beforeAction);
     const forms={...state.follows.get(actor.index)};
     const row:HeroAction={parent:0,time:time/1000,row:action};
     createFormRule(actor.heroId,actor.grade??0,[action],undefined,forms)!.before(row,state.marks);
@@ -1443,6 +1476,7 @@ export class RotationRunner {
       advanceBattles(state, end);
       expireEnemies(state, end);
       state.time = end;
+      this.beforeRow(action.beforeAction);
       if (this.collectRows) {
         const owner = state.prevActor ?? this.input.actors[0]?.index ?? 0;
         const snapshot = evaluateActorSnapshot(state, this.actorMap, owner, action, end, true, waveAlive(state,state.waveIndex)[0]);
@@ -1484,6 +1518,13 @@ export class RotationRunner {
       this.flushAttacks(start);
       if (state.killed) return {ok:true};
       start = Math.max(start,state.time);
+    }
+    const firstFacts=heroParts[0].beforeAction??action.beforeAction;
+    if (!tick && firstFacts && start<=this.maxMs) {
+      this.recoverUntil(state.time,start);
+      state.time=start;
+      advanceBattles(state,start);
+      this.beforeRow(firstFacts,actor.index);
     }
     // 只在执行分支上更新派生条件，未施放的候选不能消费许可或改写兄弟分支。
     const previous=state.follows.get(actor.index);
@@ -1559,6 +1600,7 @@ export class RotationRunner {
       parts = parts.filter(p => p.component.block !== '10101413:1');
     }
     let plannedEnd = end;
+    let shieldUntil=forms.shield??0;
     let windUntil = priorWind?.windEnd ?? 0;
     let bloomCount = priorWind?.wind && priorWind.windEnd > end ? priorWind.bloom : 0;
     let bloomReady = false;
@@ -1579,6 +1621,7 @@ export class RotationRunner {
     const form=hero && ['101010','103002','104001'].includes(hero) ? createFormRule(hero,grade,sequence,undefined,forms) : undefined;
     for (const [parent,original] of sequence.entries()) {
       let part = original;
+      if (part.beforeAction?.shieldLost) shieldUntil=0;
       if (original !== sequence[0]) plannedEnd += Math.max(0, original.delayMs);
       if (windUntil && plannedEnd >= windUntil) {
         windUntil = windHits = bloomCount = 0;
@@ -1654,7 +1697,7 @@ export class RotationRunner {
       if (mark) {
         const [element, requested] = Object.entries(markCost(part.component, part.consume))[0];
         const count = mark.partial ? Math.min(requested, tempMarks[element] ?? 0) : requested;
-        const ready=mark.skillId==='10800512' ? (forms.shield??0)>plannedEnd
+        const ready=mark.skillId==='10800512' ? shieldUntil>plannedEnd
           : hero==='109001' && mark.skillId!=='10900113' ? actionKind==='追击'||(forms.radiance??0)>plannedEnd : true;
         const previous = mark.skillId === '10700101' ? bloomReady : ready && planned.some(p => !p.skipped && p.part.skillId === mark.skillId &&
           (p.part.component.directCost || p.part.component.mandatoryMark?.key === part.component.key || opensDerivedPayment(p.part.component,part.component)));
@@ -2439,6 +2482,8 @@ export class RotationRunner {
         }
       }
     };
+    const pendingFacts=!tick && heroParts.some((p,i)=>i>0&&p.beforeAction)
+      ? new Map(heroParts.slice(1).filter(p=>p.beforeAction).map(p=>[p.id,p.beforeAction!])) : undefined;
     for (const [partIndex, item] of planned.entries()) {
       if (!waveAlive(state, state.waveIndex).length || (jointTarget && !jointTarget.alive)) break;
       // 同次施放只扣一次动作时间，后续行手填的等待仍在对应行前推进。
@@ -2464,6 +2509,13 @@ export class RotationRunner {
         advanceBattles(state, end);
         expireEnemies(state, end);
         if (sym?.wind && sym.windEnd <= end) { sym.wind = false; sym.whispers = sym.bloom = 0; }
+      }
+      const facts=pendingFacts?.get(item.part.id);
+      if(facts) {
+        pendingFacts!.delete(item.part.id);
+        this.beforeRow(facts,actor.index,end);
+        if(facts.shieldLost) forms.shield=0;
+        snapshotCache.clear();
       }
       resolvePart(item,partIndex);
     }

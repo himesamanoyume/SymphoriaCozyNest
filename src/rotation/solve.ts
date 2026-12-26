@@ -25,7 +25,7 @@ function orderKey(pool: readonly RotationSegment[], order: string[]): string {
   const byId = new Map(pool.map(segment => [segment.id, segment]));
   return order.map(id => {
     const segment = byId.get(id);
-    const key = (part:RotationSegment) => [part.componentKey,part.targets,part.delayMs,part.consume,part.produce,part.keepPetMarks];
+    const key = (part:RotationSegment) => [part.componentKey,part.targets,part.delayMs,part.consume,part.produce,part.keepPetMarks,part.beforeAction];
     return segment && JSON.stringify([segment.actor, key(segment), segment.parts?.map(key)]);
   }).join('|');
 }
@@ -93,7 +93,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       for (const action of actions) {
         input.signal?.throwIfAborted();
         // 星携可能在切换期间开启合击或产印，跨角色时交给完整状态机判断。
-        if (item.runner.currentActor === action.actor && action.kind === '星结合击' && !item.runner.canJointStrike(action.actor)) continue;
+        if (item.runner.currentActor === action.actor && action.kind === '星结合击' && !item.runner.canJointStrike(action.actor)
+          && !(action.delayMs>0 && item.runner.pendingAttacks)) continue;
         // 只有成功取走现存物品的动作允许零耗时，不能靠反复拾取空库存无限扩展。
         if (action.component.pickup && !item.runner.canPickup(action)) continue;
         const beforeTime = item.runner.timeMs;

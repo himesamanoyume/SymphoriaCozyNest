@@ -5,8 +5,48 @@ import {defaultPetBuild} from '../../src/logic/petBuild';
 import {simulateRotation} from '../../src/rotation/engine';
 import type {RotationSegment} from '../../src/rotation/types';
 import {solutionToAxis} from '../../src/rotation/replay';
+import {maxChoice} from '../../src/combat/optimizer/candidates';
+import {solveRotation} from '../../src/rotation/solve';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
+
+it('等待期间的风刃可开启合击，求解与详细回放按同一时刻判定',async()=>{
+  const {actors,pet,joint}=example('500001');
+  const delayed={...joint,delayMs:501};
+  const input={actors,segments:[pet,delayed],waves:targetWave(),data:catalog.data,effects:[],maxMs:9000};
+  const replay=simulateRotation(input);
+  expect(replay.rows.some(r=>r.derived==='奇波合击')).toBe(true);
+  const solved=await solveRotation({...input,auto:true,actions:input.segments});
+  expect(solved.solutions[0].order).toEqual([pet.id,joint.id]);
+  expect(solved.solutions[0].totalDamage).toBe(replay.totalDamage);
+});
+
+it('导入行前生命、受击与闪避按本人和实际时刻触发，派生段不重复派发',()=>{
+  const gear=loadout.equipment.find(e=>e.id==='1460711')!;
+  const team=assembleTeam(catalog,[{heroId:'108001',level:100,grade:1,pet:null,equipment:[null,null,null,null,maxChoice(gear)],
+    soul:{id:'10217',level:1,star:1}}]);
+  const basic=team.actions.find(a=>a.kind==='普攻'&&!a.requirePayment)!;
+  const parts=basic.parts!.map((p,i)=>({...p,beforeAction:i===0?{hp:{'108001':80},hurt:true,dodge:true}:i===1?{hp:{'108001':79}}:undefined}));
+  const segments=team.replay([{...basic,parts},{...basic,parts:basic.parts!.map((p,i)=>i?p:{...p,delayMs:15000})}]);
+  const result=simulateRotation({actors:team.actors,segments,data:catalog.data,waves:targetWave(),effects:[]});
+  const first=result.rows[0],second=result.rows.find(r=>r.segmentId==='probe-1')!,last=result.rows.at(-1)!;
+  expect(first.buffs.some(b=>b.id.includes('grade:108001:1'))).toBe(true);
+  expect(second.buffs.some(b=>b.id.includes('grade:108001:1'))).toBe(false);
+  expect(second.buffs.find(b=>b.id.includes(':1020:'))?.stacks).toBe(1);
+  expect(second.buffs.some(b=>b.id.includes('1901140'))).toBe(true);
+  expect(last.buffs.some(b=>b.id.includes('1901140')||b.id.includes(':1020:'))).toBe(false);
+});
+
+it('行前破盾撤销卡塔露星鸣付款，击杀和架势不接受手填覆盖',()=>{
+  const team=assembleTeam(catalog,[{heroId:'108005',level:100,grade:1,pet:null,equipment:[]}]);
+  const ult=team.actions.find(a=>a.kind==='星决技')!;
+  const echo=team.actions.find(a=>a.kind==='星鸣技'&&a.id.includes('paid:地'))!;
+  const segments=team.replay([ult,{...echo,parts:echo.parts!.map((p,i)=>i?p:{...p,beforeAction:{shieldLost:true,kill:true}})}]);
+  const result=simulateRotation({actors:team.actors,segments,data:catalog.data,waves:targetWave(),effects:[]});
+  expect(result.rows.some(r=>r.skipped?.includes('护盾'))).toBe(true);
+  expect(result.rows.at(-1)!.buffs.some(b=>b.id.includes('108005:protected'))).toBe(false);
+  expect(result.killed).toBe(false);
+});
 function example(id:string,soul?:string,shiny?:string,innate?:string) {
   const owner={heroId:'107001',level:100,grade:0,pet:id,equipment:[],soul:soul?{id:soul,level:1,star:1}:null,
     petBuild:{...defaultPetBuild(catalog.builds.pets[id]),innate:innate??null,shiny:!!shiny,shinyFactor:shiny??null}};
