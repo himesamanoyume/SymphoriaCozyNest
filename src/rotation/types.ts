@@ -42,7 +42,9 @@ export interface RotationData {
   /** 元素配置的 SP 回复：[角色 SP/10000, 奇波 SP/10000, 间隔毫秒]。 */
   recovery?: Record<string, [number, number, number]>;
   /** 奇波特技能量：key 为特技 skillId。 */
-  petEnergy?: Record<string, { max: number; initial: number; cost: number }>;
+  petEnergy?: Record<string, { max: number; initial: number; cost: number; cooldownMs?: number }>;
+  heroCosts?: Record<string, { cooldownMs: number; energyCost: number }>;
+  heroGrades?: Record<string, Record<number, { name: string; description: string }>>;
   carryCooldownMs?: Record<string, number>;
   petTechniques?: Record<string, Array<{
     parts: Array<Pick<DamageComponent, 'basis' | 'element' | 'ratio' | 'hits' | 'nativeElementId'>>;
@@ -52,7 +54,7 @@ export interface RotationData {
   joint?: {
     timerMs: number;
     skills: Record<string, { elementId: number; element: string; ratios: number[]; cooldownMs: number }>;
-    pets: Record<string, { skillId: string; percent: number; levels: number[] }>;
+    pets: Record<string, { skillId: string; techniqueId: string; title: string; techniqueTitle: string; percent: number; levels: number[] }>;
   };
   abyssBuffs: { id: string; name: string; text: string; effect?: RotationPresetEffect }[];
   buffGroups: { id: string; buffs: string[] }[];

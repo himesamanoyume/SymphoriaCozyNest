@@ -175,7 +175,6 @@ function constructPetParsed(
   const meta = new Map<string, ActionMeta>();
   if (!member.pet || !petMap[member.pet] || !petBuildData) return { parsed: [], meta };
   const pet = petMap[member.pet];
-  const petSkill = pet.skills.find(skill => String(skill.category) === "特技");
   const profile = petBuildData.pets[member.pet];
   if (!profile) return { parsed: [], meta };
   const build = member.petBuild ?? defaultPetBuild(profile);
@@ -184,7 +183,8 @@ function constructPetParsed(
   if (!outputPanel) return { parsed: [], meta };
   const joint = rotationData?.joint?.pets[member.pet];
   const spec = joint && rotationData?.joint?.skills[joint.skillId];
-  const linked = pet.skills.find(skill => skill.id === joint?.skillId);
+  const linked = joint && { id: joint.skillId, title: joint.title };
+  const petSkill = joint && { id: joint.techniqueId, title: joint.techniqueTitle };
   const tier = (joint?.levels ?? [1]).filter(level => level <= outputPanel.level).length - 1;
   let jointPet: RotationActorBuild['jointPet'];
   if (joint && spec && linked) {
@@ -194,7 +194,7 @@ function constructPetParsed(
       key, name: linked.title, label: linked.title, category: '星结合击', basis: 'ATK', hits: 1,
       ratio: spec.ratios[tier], element: spec.element, type: 'normal', canCrit: true,
       native: true, nativeSkillId: linked.id, nativeElementId: spec.elementId,
-      sourceText: linked.descriptions[0]?.[tier] ?? '',
+      sourceText: `${linked.title} · ${spec.element}属性，按奇波攻击力的 ${spec.ratios[tier]}% 计算。`,
     };
     jointPet = { percent: joint.percent, part: {
       id: key, componentKey: key, component, actor: actorIndex, source: 'pet', kind: '星结合击',
@@ -206,11 +206,13 @@ function constructPetParsed(
   if (!petSkill) return { parsed: [], meta, jointPet };
   const program = rotationData?.petTechniques?.[petSkill.id]?.[tier];
   if (!program) return { parsed: [], meta, jointPet };
-  const description = petSkill.descriptions[0]?.[tier] ?? '';
+  const description = program.parts.length
+    ? `${petSkill.title} · 按同级倍率与伤害元素估算。未确认的重复命中和印记收支未计入。`
+    : `${petSkill.title} · 暂无可核对的直接伤害段，仅记录施放。`;
   const parts = program.parts.length ? program.parts : [{ basis: 'ATK' as const, ratio: 0, hits: 0, element: '无' }];
   const constructed: DamageComponent[] = parts.map((component, index) => ({
     ...component, key: `pet:${actorIndex}:${petSkill.id}:${index}`, type: 'normal', category: '奇波特技',
-    name: petSkill.title, label: petSkill.title, sourceText: description, canCrit: component.hits > 0,
+    name: component.hits ? petSkill.title : `${petSkill.title}（仅施放）`, label: petSkill.title, sourceText: description, canCrit: component.hits > 0,
     castOnly: !component.hits, nativeSkillId: petSkill.id,
     ...(index === 0 ? { petGain: program.gain, petSpend: program.spend } : {}),
   }));
@@ -220,7 +222,7 @@ function constructPetParsed(
   };
   const timed = rotationData?.skills[petSkill.id];
   const durationMs = Math.max(200, (timed?.seconds ?? 1) * 1000);
-  const cooldownMs = Math.max(0, (petSkill.cooldown ?? 0) * 1000);
+  const cooldownMs = rotationData?.petEnergy?.[petSkill.id]?.cooldownMs ?? 0;
   const energyCost = rotationData?.petEnergy?.[String(petSkill.id)]?.cost ?? 0;
   for (const component of constructed) {
     meta.set(component.key, {
@@ -234,16 +236,15 @@ function constructPetParsed(
 }
 
 function buildActorSkillMeta(
-  member: Member, skillsMap: HeroSkillsMap, petMap: PetSkillsMap,
+  member: Member, skillsMap: HeroSkillsMap, petSkillId?: string,
 ): NonNullable<RotationActorBuild["skills"]> {
   const heroSkills = skillsMap[member.heroId]?.skills ?? [];
   const star = heroSkills.find(skill => skill.kind === "星鸣技");
   const ult = heroSkills.find(skill => skill.kind === "星决技");
-  const petSkill = member.pet ? petMap[member.pet]?.skills.find(skill => String(skill.category) === "特技") : undefined;
   return {
     ...(star?.id ? { starSkillId: star.id } : {}),
     ...(ult?.id ? { ultSkillId: ult.id } : {}),
-    ...(petSkill?.id ? { petSkillId: petSkill.id } : {}),
+    ...(petSkillId ? { petSkillId } : {}),
   };
 }
 
@@ -265,7 +266,7 @@ function buildActorViews(
     const mainElements = [...elementsFromTags(skillsMap[member.heroId]?.tags)];
     const stats = computeStats(data, hero, { ...member, favorability: rotationFavorability(hero, favorability) },
       bond ? [rotationBondBundle(bond)] : [], soulData, heroDamageElements(skillsMap[member.heroId]), { eventAxis: true });
-    const petSpecial = member.pet ? petMap[member.pet]?.skills.find(item => String(item.category) === "特技") : undefined;
+    const petSpecial = pet.parsed[0];
     const petEnergy = petSpecial ? rotationData.petEnergy?.[String(petSpecial.id)] : undefined;
     const buffs = buildRotationActorBuffs({
       owner: index, hero, member, heroSkills: skillsMap, levels: skillSelections[member.heroId], grade: member.grade,
@@ -275,7 +276,7 @@ function buildActorViews(
       index, heroId: member.heroId, grade: member.grade,
       name: skillsMap[member.heroId]?.name ?? hero.name, level: member.level,
       panel: stats.totals, selfMods: stats.selfMods,
-      skills: buildActorSkillMeta(member, skillsMap, petMap),
+      skills: buildActorSkillMeta(member, skillsMap, petSpecial?.id),
       jointPet: pet.jointPet,
       // 深渊默认三名角色与三只奇波开场能量全满。
       energyMax: 100, energyInitial: 100,
@@ -793,7 +794,15 @@ export default function Rotation() {
       loadLoadout(), loadHeroSkills(), loadPetSkills(), loadEnemies(), loadPetBuildData(), loadSoulessence(),
       loadHeroSegments(), enemyData, loadRotationData(),
     ]).then(([loadout, skills, pets, enemyList, builds, souls, segments, breaks, rotation]) => {
-      setData(loadout); setSkillsMap(skills); setPetMap(pets); setPetBuildData(builds);
+      // 只覆盖排轴的数据副本，避免改写毕业搭配的共用加载缓存。
+      setData({ ...loadout, heroes: loadout.heroes.map(hero => ({ ...hero, grades: hero.grades.map(grade =>
+        ({ ...grade, ...rotation.heroGrades?.[hero.id]?.[grade.grade] })) })) });
+      setSkillsMap(Object.fromEntries(Object.entries(skills).map(([id, hero]) => [id, { ...hero, skills: hero.skills.map(skill => {
+        const cost = rotation.heroCosts?.[skill.id];
+        if (!cost) throw new DataVersionError('rotation');
+        return { ...skill, levels: skill.levels.map(lv => ({ ...lv, cooldownSeconds: cost.cooldownMs / 1000, energyCost: cost.energyCost })) };
+      }) }])));
+      setPetMap(pets); setPetBuildData(builds);
       if (!segments) throw new Error('角色动作数据加载失败，请刷新重试。');
       setSoulData(souls); setHeroSegments({ ...segments, localOnly: true }); setEnemies(enemyList); setEnemyBreak(breaks); setRotationData(rotation);
       const fallback = loadout.heroes.find(h => h.id === "107001")?.id ?? loadout.heroes[0]?.id ?? "";
@@ -1342,15 +1351,15 @@ export default function Rotation() {
     const levels = skillSelections[member.heroId] ?? {};
     const ultLevel = ult ? selectedSkillLevel(ult, levels) : undefined;
     const pet = member.pet ? petMap[member.pet] : undefined;
-    const petSkill = pet?.skills.find(skill => String(skill.category) === "特技");
-    const petCost = petSkill ? rotationData?.petEnergy?.[String(petSkill.id)]?.cost ?? 0 : 0;
+    const petSkill = member.pet ? rotationData?.joint?.pets[member.pet] : undefined;
+    const petCost = petSkill ? rotationData?.petEnergy?.[petSkill.techniqueId]?.cost ?? 0 : 0;
     return {
       index,
       label: actor?.name ?? heroName(member.heroId),
       ...(star ? { star: { title: star.title, icon: star.icon ?? skillIconOf(star.id) } } : {}),
       ...(ult ? { ult: { title: ult.title, icon: ult.icon ?? skillIconOf(ult.id), energyCost: Math.max(0, ultLevel?.energyCost ?? 0) } } : {}),
       ...(petSkill && member.pet ? {
-        pet: { title: petSkill.title || `${pet?.name ?? "奇波"} · 奇波特技`, icon: `/data/media/pets/${member.pet}.webp`, energyCost: petCost },
+        pet: { title: petSkill.techniqueTitle || `${pet?.name ?? "奇波"} · 奇波特技`, icon: `/data/media/pets/${member.pet}.webp`, energyCost: petCost },
       } : {}),
     };
   });
@@ -1473,7 +1482,8 @@ export default function Rotation() {
                 : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            按完整动作时长衔接，各击在动作结束时依次结算。切换耗时按 0.25 秒估算。命中次数缺失时按动作标签或说明估算，缺少削韧数据的段只计伤害。有回能间隔的同一伤害元素在一次施放的同一时刻只回复一次。特殊回能、条件派生和取消时机未完全覆盖。搜索仅比较已评估的候选。
+            按完整动作时长衔接，各击在动作结束时依次结算。切换耗时按 0.25 秒估算。命中次数缺失时按动作标签或倍率估算，缺少削韧数据的段只计伤害。有回能间隔的同一伤害元素在一次施放的同一时刻只回复一次。奇波特技未确认的弹数、印记收支与条件伤害暂未计入；特殊回能、条件派生和取消时机未完全覆盖。搜索仅比较已评估的候选。
+            {team.map(m => m.pet && !rotationData?.joint?.pets[m.pet] ? ` ${petMap[m.pet]?.name ?? '所选奇波'}缺少独立技能映射，未计入其特技和合击。` : '')}
           </div>
         </Panel>
       </section>

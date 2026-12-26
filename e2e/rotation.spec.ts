@@ -871,9 +871,16 @@ test('排轴会计算装备数值与奇波牵绊/固有增益并显示在详情�
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });
   await expect(rows).toHaveCount(1);
   await rows.first().click();
-  await expect(page.locator('.rotation-row-detail .rotation-buffs-snapshot')).toContainText('森境鹿 · 固有特性');
+  const snapshot = page.locator('.rotation-row-detail .rotation-buffs-snapshot');
+  await expect(snapshot).not.toContainText('森林祝福');
   const equippedDamage = damageNumber(await rows.first().locator('.axis-result-damage').textContent());
   expect(equippedDamage).toBeGreaterThan(bareDamage * 1.2);
+  await addSkillRow(page, 0, '余音之痕');
+  await addMainSkillRow(page, '疾风之箭', '普攻 第一段');
+  await expect(rows).toHaveCount(3);
+  await rows.last().click();
+  await expect(snapshot).toContainText('森境鹿 · 固有特性');
+  await expect(snapshot).toContainText('森林祝福');
 });
 
 test('排轴详情用图标集中展示技能冷却与能量，并用站点印记组件展示变化与持有', async ({ page }) => {

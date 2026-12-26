@@ -55,7 +55,9 @@ describe('排轴增益编译', () => {
     expect(stats.totals['5']).toBeGreaterThan(plain.totals['5']);
     expect(buffs?.program?.bonuses.some(bonus => bonus.source.id === '19998201' && bonus.overloadDamage === 8)).toBe(true);
     expect(buffs?.program?.bonuses.some(bonus => bonus.source.id === '10700161')).toBe(true);
-    expect(buffs?.static?.some(def => def.name.includes('森境鹿') && def.attributes?.['231'] === 700)).toBe(true);
+    expect(buffs?.static?.some(def => def.name.includes('森林祝福'))).toBe(false);
+    expect(buffs?.triggers?.some(({ trigger, buff }) => trigger.on === 'gain' && trigger.element === '木'
+      && buff.recipient === 0 && buff.name.includes('森境鹿') && buff.attributes?.['231'] === 700)).toBe(true);
     expect(buffs?.triggers?.some(item => item.trigger.on === 'hit' && item.trigger.skillId === '50020901'
       && Object.keys(item.buff.attributes ?? {}).length > 0)).toBe(true);
   });

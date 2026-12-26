@@ -5,7 +5,7 @@ import type { RotationData } from './types';
 let request: Promise<RotationData> | undefined;
 export function loadRotationData(): Promise<RotationData> {
   return (request ??= fetchJSON<RotationData>(`/data/rotation.json?v=${rotationHash.slice(0, 16)}`).then(async data => {
-    if (!data.petTechniques || !data.joint || data.source?.exportVersion !== '4.1.0') throw new DataVersionError('rotation');
+    if (!data.heroCosts || !data.heroGrades || !data.petTechniques || !data.joint || data.source?.exportVersion !== '4.1.0') throw new DataVersionError('rotation');
     if (globalThis.crypto?.subtle) {
       const bytes = new TextEncoder().encode(JSON.stringify(data));
       const digest = await crypto.subtle.digest('SHA-256', bytes);

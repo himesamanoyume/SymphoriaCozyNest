@@ -41,17 +41,29 @@ it('逐角色核对排轴技能目录：每档可编译、键不重复，合击�
 }, 30000);
 
 it('按 4.1.0 校验特技、联动、时长、空节点与固定特性', () => {
-  expect(Object.keys(data.joint!.pets)).toHaveLength(216);
+  expect(Object.keys(data.heroCosts!)).toHaveLength(144);
+  expect(data.heroCosts!['10700113']).toEqual({ cooldownMs: 0, energyCost: 100 });
+  expect(data.heroGrades!['107001'][4].description).toContain('消耗1枚木印记');
+  expect(data.petEnergy!['50000102'].cooldownMs).toBe(18000);
+  expect(Object.keys(data.joint!.pets)).toHaveLength(214);
+  for (const [id, pet] of Object.entries(data.joint!.pets)) {
+    expect(pet.skillId.slice(0, 6)).toBe(id);
+    expect(pet.techniqueId.slice(0, 6)).toBe(id);
+    expect(data.petTechniques![pet.techniqueId]).toHaveLength(5);
+    expect(data.petEnergy![pet.techniqueId].max).toBeGreaterThan(0);
+  }
   expect(Object.keys(data.joint!.skills)).toHaveLength(214);
   expect(Object.values(data.petTechniques!).flat()).toHaveLength(1070);
   for (const tiers of Object.values(data.petTechniques!)) for (const { parts } of tiers) for (const p of parts) {
     expect(p.ratio).toBeGreaterThan(0);
     expect(Number.isInteger(p.hits) && p.hits > 0).toBe(true);
   }
-  expect(data.petTechniques!['50000102'][4].parts[0]).toMatchObject({ hits: 18, ratio: 116.3, nativeElementId: 500001032 });
+  // 仅导出单次倍率，没有轨道证明弹数。
+  expect(data.petTechniques!['50000102'][4].parts[0]).toMatchObject({ hits: 1, ratio: 116.3, nativeElementId: 500001032 });
   expect(data.weakBreak['500001032']).toBe(580);
   expect(data.petTechniques!['50000702'][4].parts[0]).toMatchObject({ hits: 3, ratio: 618.5 });
-  expect(data.petTechniques!['50000202'][4]).toEqual({ parts: [], gain: { 水: 1 } });
+  expect(data.petTechniques!['50003801'][4].parts.map(p => [p.hits, p.ratio])).toEqual([[2, 324.2], [1, 972.5]]);
+  expect(data.petTechniques!['50000202'][4]).toEqual({ parts: [] });
   expect(data.carryCooldownMs!['10400121']).toBe(24000);
   expect(data.enemyPhases!['400121']).toMatchObject({ breakDurationMs: 11000, joint: { points: [7000], toughnessRate: 8000 } });
   expect(data.enemyPhases!['400084'].breakDurationMs).toBe(19000);

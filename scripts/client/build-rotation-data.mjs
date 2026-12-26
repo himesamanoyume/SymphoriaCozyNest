@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pagesFor } from './pick-version.mjs';
-import { compilePetPrograms } from './pet-programs.mjs';
 
 const dir = process.argv[2];
 if (!dir) throw Error('缺少 4.1.0 导出目录');
@@ -37,61 +36,85 @@ for (const [id, state, , , , , fpsText, frameText, , , , limited] of rows('skill
 const weakBreak = {};
 const recovery = {};
 
-// 当前只用 4.1.0 导出数据：没有导出命中/取消帧，衔接时间按完整动作时长处理。
-// 不读取任何 promilia.wiki 快照或派生数据。
+// 只读取正式导出。没有行为轨道时，不从旧目录补弹数、印记收支或共用技能归属。
 
 // 奇波特技能量：来自 skillsubLogic 的 get_kiBoSpMax / get_kiBoInitialSp / get_spCost。
 // spCost 按上限百分比换算（多数为 100，即充满一次）；回复来自元素配置 get_petRecoverSP。
 const petEnergy = {};
-const petSkills = JSON.parse(readFileSync('public/data/pet-skills.json', 'utf8'));
-const petBuilds = JSON.parse(readFileSync('public/data/pet-builds.json', 'utf8'));
+const skillNames = new Map(rows('skill').map(row => [row[0], fields(row).get_name]));
 const globals = Object.fromEntries(rows('game').map(row => [row[0], Number(fields(row).get_intVal)]));
 if (!globals.PET_BREAKSKILLLIST || !(globals.PET_BREAKSKILL_TIMER > 0)) throw Error('缺少合击槽位或计时配置');
 const jointFormula = fields(rows('elementFormula').find(row => row[0] === '223') ?? []).get_functionOutput;
 if (jointFormula !== 'target.WEAKNESS_POINT_MAX[0]*target.WP_BREAK_TOUGH[0]/10000*self.WP_BREAK_PERCENT[0]/10000') {
   throw Error('击破公式发生变化，请核对排轴结算');
 }
-const jointIds = new Set(Object.values(petSkills).flatMap(pet => pet.skills
-  .filter(skill => skill.category === '合击' && skill.slot === globals.PET_BREAKSKILLLIST).map(skill => skill.id)));
+const levelRows = rows('skill-levels');
+const levelIndex = new Map(levelRows.map(row => [row[0], row]));
+const jointIds = new Set();
 const jointCooldown = new Map();
 const logic = new Map();
-const petSpecialIds = new Set(Object.values(petSkills).flatMap(pet =>
-  (pet.skills ?? []).filter(skill => String(skill.category) === '特技').map(skill => String(skill.id))));
+const elementRows = rows('skill-element-values');
+const withElements = new Set(elementRows.map(row => row[1]));
+const petSpecialIds = new Set();
 for (const row of rows('skillsubLogic')) {
   const f = fields(row), id = f.get_skillId;
   logic.set(id, f);
-  if (jointIds.has(id)) jointCooldown.set(id, Number(f.get_coolDown));
-  if (!id || !petSpecialIds.has(id)) continue;
+  if (id.startsWith('5') && f.get_skillTag === '[15]' && levelIndex.has(`${id}_5`)) {
+    jointIds.add(id);
+    jointCooldown.set(id, Number(f.get_coolDown));
+  }
+  if (!id.startsWith('5') || f.get_skillTag !== '[14]' || !levelIndex.has(`${id}_5`) || !withElements.has(id) || !(Number(f.get_spCost) > 0)) continue;
+  petSpecialIds.add(id);
   const max = Number(f.get_kiBoSpMax) || 0;
   const initial = Number(f.get_kiBoInitialSp) || 0;
   const rawCost = Number(f.get_spCost) || 0;
   if (!max && !rawCost) continue;
   const cost = max > 0 && rawCost > 0 ? Math.min(max, Math.round(max * rawCost) / 100) : rawCost;
-  petEnergy[id] = { max, initial, cost };
+  const cooldownMs = Number(f.get_coolDown);
+  if (![cooldownMs, max, initial, cost].every(n => Number.isFinite(n) && n >= 0) || !max) throw Error(`特技逻辑变化 ${id}`);
+  petEnergy[id] = { max, initial, cost, cooldownMs };
 }
 
 // 按技能等级表的显示倍率筛掉同技能下的辅助元素，再用元素配置核实属性和破韧倍率。
-const levelRows = rows('skill-levels');
-const levelIndex = new Map(levelRows.map(row => [row[0], row]));
 const levelRatios = new Map(levelRows.filter(row => jointIds.has(row[1]) && row[6] === 'OK')
   .map(row => [row[0], Math.round(parseFloat(row[7]) * 100)]));
-const heroSkills = JSON.parse(readFileSync('public/data/hero-skills.json', 'utf8'));
+const heroIds = new Set();
+const heroCosts = {};
 const carryCooldownMs = {};
-for (const hero of Object.values(heroSkills)) for (const skill of hero.skills) for (const lv of skill.levels) {
-  const row = levelIndex.get(`${skill.id}_${lv.level}`);
-  if (skill.kind === '星携技') carryCooldownMs[skill.id] = Number(logic.get(skill.id)?.get_coolDown);
-  if (!row || (skill.kind !== '星携技' && Number(row[4]) !== Number(lv.cooldownSeconds) * 1000)
-    || Number(row[5]) !== Number(lv.energyCost)) throw Error(`技能冷却或耗能变化 ${skill.id}/${lv.level}`);
+for (const row of rows('heroBattleInfo')) {
+  const { get_skillList: slots, get_skillSystem: system } = fields(row);
+  if (!slots?.includes('208=')) continue;
+  const carry = /(?:201|203)=(\d+)/.exec(slots)?.[1];
+  for (const id of system.slice(1, -1).split('|')) {
+    const source = logic.get(id);
+    const cooldownMs = Number(source?.get_coolDown), energyCost = Number(source?.get_spCost);
+    if (![cooldownMs, energyCost].every(n => Number.isFinite(n) && n >= 0)) throw Error(`技能逻辑缺失 ${id}`);
+    heroIds.add(id);
+    if (id === carry) carryCooldownMs[id] = cooldownMs;
+    heroCosts[id] = { cooldownMs, energyCost };
+  }
 }
+let checkedLevels = 0;
+for (const [, id, , lv, cd, cost] of levelRows) if (heroIds.has(id)) {
+  const { cooldownMs, energyCost } = heroCosts[id];
+  if ((carryCooldownMs[id] === undefined && cooldownMs !== Number(cd)) || energyCost !== Number(cost)) throw Error(`技能冷却或耗能变化 ${id}/${lv}`);
+  checkedLevels++;
+}
+const heroGrades = {};
+for (const row of rows('hero-grade')) {
+  const f = fields(row);
+  if (!Number(f.get_grade)) continue;
+  (heroGrades[f.get_heroId] ??= {})[f.get_grade] = { name: f.get_title, description: f.get_text.replace(/\\n/g, '\n') };
+}
+if (heroIds.size !== 144 || checkedLevels !== 1200 || Object.keys(heroGrades).length !== 24 || jointIds.size !== 214 || petSpecialIds.size !== 214) throw Error('4.1.0 技能或定弦目录不完整');
 const specialElements = new Map();
 const jointSkills = {};
 const jointElements = new Map();
-const formulas = JSON.parse(readFileSync('public/data/hero-formulas.json', 'utf8'));
-const checked = new Set();
-for (const [, id, el, lv, , status, params] of rows('skill-element-values')) {
-  const key = `${id}:${lv}:${el}`;
-  const previous = formulas.overrides[key];
-  if (previous && status === 'OK' && Object.entries(previous.params).every(([i, n]) => params.split(';').includes(`${i}=${n}`))) checked.add(key);
+const heroPrefixes = new Set([...heroIds].map(id => id.slice(0, 6)));
+const childIds = new Set(rows('skill').filter(row => heroPrefixes.has(fields(row).get_parentSkill?.slice(0, 6))).map(row => row[0]));
+const heroElements = new Set();
+for (const [, id, el, lv, , status, params] of elementRows) {
+  if (heroPrefixes.has(id.slice(0, 6)) || id.startsWith('48') || childIds.has(id)) heroElements.add(el);
   if (petSpecialIds.has(id) && status === 'OK') {
     const values = specialElements.get(el) ?? { id, ratios: [] };
     values.ratios[lv - 1] = Number(/(?:^|;)1=(\d+)(?:;|$)/.exec(params)?.[1]) / 100;
@@ -105,9 +128,6 @@ for (const [, id, el, lv, , status, params] of rows('skill-element-values')) {
   skill.ratios[lv - 1] = ratio / 100;
   jointElements.set(el, skill);
 }
-if (checked.size !== Object.keys(formulas.overrides).length) throw Error('角色元素等级参数与 4.1.0 不一致');
-// 旧英雄公式目录仅用作可选元素索引；结算数值一律取本次导出，逐页处理大表。
-const heroElements = formulas.elements;
 const petRows = new Map();
 const seenElements = new Set();
 for (const file of pagesFor(files, version, 'element-config')) {
@@ -115,14 +135,16 @@ for (const file of pagesFor(files, version, 'element-config')) {
     const [, el] = line.split('\t', 2);
     const joint = jointElements.get(el);
     const special = specialElements.get(el);
-    if (seenElements.has(el) || (!joint && !heroElements[el] && !special)) continue;
+    if (seenElements.has(el) || (!joint && !heroElements.has(el) && !special)) continue;
     const f = fields(line.split('\t'));
     if (f.get_isValidConfig !== 'true' || f.get_elementConfigId !== el || !f.get_elementName || f.get_elementName === '<nil>') continue;
     seenElements.add(el);
     if (joint) joint.element = '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)];
     const rate = Number(f.get_weakBreakDamageRate);
-    if (special && !joint && !heroElements[el]) {
+    if (special && !joint && !heroElements.has(el)) {
       if (!/\b310\b/.test(f.get_types) || /擂台/.test(f.get_elementName) || !['1', '2'].includes(f.get_damageType)) continue;
+      const formula = Number(/get_function_2=(\d+)/.exec(f.get_formulaParams)?.[1]);
+      if (![2, 101].includes(formula)) continue; // 已损生命等条件公式不能折算为固定攻击倍率。
       const list = petRows.get(special.id) ?? [];
       list.push({ el: Number(el), element: '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)], rate, ratios: special.ratios });
       petRows.set(special.id, list);
@@ -132,31 +154,50 @@ for (const file of pagesFor(files, version, 'element-config')) {
     if (sp[0] > 0 || sp[1] > 0 || (!joint && sp[2] > 0)) recovery[el] = sp;
   }
 }
-// 复用技能正文和印记编译器，不传任何历史轨道。单击倍率必须逐档与本地表吻合。
+// 五档共用一套击数，按 0.1% 的整数单位精确校验。多段合计仅接受唯一解；
+// 同倍率变体合并为一组，削韧或回能不一致时不挂具体元素。
 const petTechniques = {};
-for (let lv = 1; lv <= 5; lv++) {
-  const pets = Object.fromEntries(Object.entries(petSkills).map(([id, pet]) => [id, { skills: pet.skills
-    .filter(s => s.category === '特技').map(s => ({ ...s, descriptions: [s.descriptions[0].slice(0, lv)] })) }]));
-  for (const [id, program] of Object.entries(compilePetPrograms(pets, petBuilds, {}))) {
-    const displayed = levelIndex.get(`${id}_${lv}`)?.slice(7).map(parseFloat);
-    const parts = program.parts.map(part => {
-      if (!displayed?.includes(part.ratio)) throw Error(`奇波特技倍率变化 ${id}/${lv}`);
-      const candidates = (petRows.get(id) ?? []).filter(r => r.element === part.element && r.ratios[lv - 1] > 0);
-      const exact = candidates.filter(r => r.ratios[lv - 1] === part.ratio);
-      const choices = exact.length ? exact : candidates.filter(r => {
-        const n = part.ratio / r.ratios[lv - 1];
-        return n > 1 && n <= 60 && Math.abs(n - Math.round(n)) < 1e-6;
-      });
-      if (!choices.length || choices.some(r => r.rate !== choices[0].rate || r.ratios[lv - 1] !== choices[0].ratios[lv - 1])) return part;
-      const ratio = choices[0].ratios[lv - 1];
-      const repeat = Math.round(part.ratio / ratio);
-      // 火环正文已将 3 击合计列为倍率；头甲撞击的「四次」为中文数字。
-      const hits = ['50000502', '50000602', '50000702'].includes(id) ? repeat
-        : ['50005102', '50005202', '50005302'].includes(id) ? 4 : part.hits * repeat;
-      return { ...part, ratio, hits, nativeElementId: choices[0].el };
-    });
-    (petTechniques[id] ??= []).push({ parts, ...(program.gain && { gain: program.gain }), ...(program.spend && { spend: program.spend }) });
+const tiers = [1, 2, 3, 4, 5];
+function splitDamage(rows, totals) {
+  if (!totals.every(n => Number.isFinite(n) && n > 0)) return;
+  const target = totals.map(v => Math.round(v * 10));
+  const possible = rows.filter(row => row.ratios.length === 5 && tiers.every((_, i) =>
+    row.ratios[i] > 0 && row.ratios[i] <= totals[i] && Number.isInteger(row.ratios[i] * 10)));
+  if (!possible.length || possible.length > 8) return;
+  const matches = [];
+  let budget = 20000;
+  function visit(index, remaining, parts) {
+    if (--budget < 0 || matches.length > 1) return;
+    if (remaining.every(n => n === 0)) { matches.push(parts); return; }
+    if (index >= possible.length) return;
+    const row = possible[index];
+    const max = Math.min(60, ...remaining.map((n, i) => Math.floor(n / (row.ratios[i] * 10))));
+    for (let hits = 0; hits <= max && budget >= 0 && matches.length <= 1; hits++) {
+      visit(index + 1, remaining.map((n, i) => n - hits * (row.ratios[i] * 10)), hits ? [...parts, { ...row, hits }] : parts);
+    }
   }
+  visit(0, target, []);
+  return budget >= 0 && matches.length === 1 ? matches[0] : undefined;
+}
+for (const id of petSpecialIds) {
+  const display = tiers.map(lv => levelIndex.get(`${id}_${lv}`).slice(7).map(parseFloat));
+  const parts = tiers.map(() => ({ parts: [] }));
+  const groups = new Map();
+  for (const row of petRows.get(id) ?? []) {
+    const key = `${row.element}:${row.ratios.join(',')}`;
+    const group = groups.get(key);
+    if (!group) groups.set(key, { ...row, key, unique: true });
+    else if (row.rate !== group.rate || JSON.stringify(recovery[row.el]) !== JSON.stringify(recovery[group.el])) group.unique = false;
+  }
+  for (let i = 0; i < display[0].length; i++) {
+    const matches = splitDamage([...groups.values()], display.map(values => values[i]));
+    for (const chosen of matches ?? []) {
+      groups.delete(chosen.key);
+      parts.forEach((tier, n) => tier.parts.push({ basis: 'ATK', ratio: chosen.ratios[n], hits: chosen.hits, element: chosen.element,
+        ...(chosen.unique ? { nativeElementId: chosen.el } : {}) }));
+    }
+  }
+  petTechniques[id] = parts;
 }
 for (const id of jointIds) {
   const skill = jointSkills[id];
@@ -203,10 +244,12 @@ const templates = new Map(rows('template-value').map(row => [row[0], Object.from
   (fields(row).get_baseAttribute ?? '').split('|').map(pair => pair.split('#')),
 )]));
 const jointPets = {};
-for (const [id, pet] of Object.entries(petSkills)) {
-  const skill = pet.skills.find(item => jointIds.has(item.id));
+const techniqueByPet = new Map([...petSpecialIds].map(id => [id.slice(0, 6), id]));
+for (const skillId of jointIds) {
+  const id = skillId.slice(0, 6), techniqueId = techniqueByPet.get(id);
   const percent = Number(templates.get(id)?.[223]);
-  if (skill && Number.isFinite(percent)) jointPets[id] = { skillId: skill.id, percent, levels: [1] };
+  if (jointPets[id] || !techniqueId || !Number.isFinite(percent)) throw Error(`特技或合击归属不完整 ${id}`);
+  jointPets[id] = { skillId, techniqueId, title: skillNames.get(skillId), techniqueTitle: skillNames.get(techniqueId), percent, levels: [1] };
 }
 for (const row of rows('pet-skill')) {
   const f = fields(row), pet = jointPets[f.get_petId];
@@ -249,13 +292,15 @@ const data = {
   schema: 1,
   source: {
     exportVersion: version,
-    sha256: hash(readFileSync(join(dir, 'export-4.1.0.txt'))),
+    sha256: hash(readFileSync(join(dir, `export-${version}.txt`))),
     timingRows: timingOk,
   },
   skills: timings,
   weakBreak,
   recovery,
   petEnergy,
+  heroCosts,
+  heroGrades,
   petTechniques,
   carryCooldownMs,
   joint: { timerMs: globals.PET_BREAKSKILL_TIMER, skills: jointSkills, pets: jointPets },
@@ -268,6 +313,7 @@ if (outFile === 'public/data/rotation.json') writeFileSync('src/rotation/version
   `// 由 build-rotation-data.mjs 与 rotation.json 同步生成。\nexport const rotationHash = '${hash(JSON.stringify(data))}';\n`, 'utf8');
 console.log(JSON.stringify({ outFile, timings: timingOk, weakBreak: Object.keys(weakBreak).length,
   recovery: Object.keys(recovery).length, petEnergy: Object.keys(petEnergy).length,
+  petDirect: Object.values(petTechniques).filter(tiers => tiers[4].parts.length).length,
   abyssBuffs: abyssBuffs.length,
   buffGroups: buffGroups.length, enemyPhases: Object.keys(enemyPhases).length,
   multiBarEnemies: Object.values(enemyPhases).filter(item => item.hpBars.length > 1).length,

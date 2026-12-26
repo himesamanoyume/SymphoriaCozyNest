@@ -496,13 +496,13 @@ function petSourceId(source: PetBuildData | PetProfile) {
 export function petTeamBuffs(
   pet: PetSkillData | undefined,
   opts?: BuffParseOptions,
-  setup?: { data: PetBuildData; profile: PetProfile; build?: PetBuild; facts?: PetCastFacts; inherited?: Readonly<Record<string, number>>; technique?: import('./skills').ParsedSkill },
+  setup?: { data: PetBuildData; profile: PetProfile; build?: PetBuild; facts?: PetCastFacts; inherited?: Readonly<Record<string, number>>; technique?: import('./skills').ParsedSkill; eventAxis?: boolean },
   battle?: { broken?: boolean; breakable?: boolean },
 ): TeamBuff[] {
   if (!pet) return [];
   let cache = petBuffCache.get(pet);
   if (!cache) petBuffCache.set(pet, cache = new Map());
-  const cacheKey = `${opts?.isMain !== false}:${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([petSourceId(setup.data), petSourceId(setup.profile), setup.build ?? null, setup.facts, setup.inherited, setup.technique?.level]) : 'legacy'}`;
+  const cacheKey = `${opts?.isMain !== false}:${opts?.isPartner !== false}:${(opts?.elements || []).join(",")}:${battle ? JSON.stringify(battle) : '-'}:${setup ? JSON.stringify([petSourceId(setup.data), petSourceId(setup.profile), setup.build ?? null, setup.facts, setup.inherited, setup.technique?.level, setup.eventAxis]) : 'legacy'}`;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
   const out: TeamBuff[] = [];
@@ -528,12 +528,12 @@ export function petTeamBuffs(
     // 未迁移的六维缩放不再按上限冒充实际数值。
     if (setup && !explicit) return; // 正式配装只执行具体规则，禁止文字把自身/条件增益发给主控。
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
-    const parts = setup?.technique?.damage;
+    const parts = setup?.technique?.damage ?? (setup?.eventAxis ? [] : undefined);
     const contacts = !petContactRules.has(id) ? undefined : parts
       ? contactLayers(id, parts.reduce((sum, part) => sum + part.hits, 0), parts)
       : techniqueHits(petTechniques(pet)[0], id, facts, setup?.profile.traits);
     if (contacts === 0) return;
-    if (id === '5101307' && !(parts ? parts.some(p => p.petGain?.木) : petTechniqueCasts(pet, setup?.profile).some(c => c.produces['木']))) return;
+    if (id === '5101307' && !setup?.eventAxis && !(parts ? parts.some(p => p.petGain?.木) : petTechniqueCasts(pet, setup?.profile).some(c => c.produces['木']))) return;
     if (['532071', '532072', '532073'].includes(id) && (facts?.elapsed ?? 0) >= 10) return;
     const priorCasts = facts?.normalCasts ?? 0, techniques = 1 + (facts?.priorTechniques ?? 0);
     if (id === '5101304' && !priorCasts) return;

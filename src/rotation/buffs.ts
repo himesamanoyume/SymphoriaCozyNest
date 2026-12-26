@@ -236,7 +236,8 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
   const statics: RotationBuffDef[] = [];
   const triggers: RotationTriggeredBuff[] = [];
   const baseName = `${petName} · ${buff.title}`;
-  const trigger: RotationBuffTrigger | undefined = technique && petSkillId ? { on: castOnly ? 'petCast' : 'hit', skillId: petSkillId } : undefined;
+  const trigger: RotationBuffTrigger | undefined = buff.id === '5101307' ? { on: 'gain', element: '木' }
+    : technique && petSkillId ? { on: castOnly ? 'petCast' : 'hit', skillId: petSkillId } : undefined;
   const push = (suffix: string, scope: RotationBuffDef['scope'], def: Omit<RotationBuffDef, 'id' | 'owner' | 'name' | 'scope'> & { durationMs?: number }) => {
     const id = `pet:${owner}:${buff.id}:${buff.group}:${suffix}`;
     const full: RotationBuffDef = { id, owner, name: baseName, scope, ...def };
@@ -277,7 +278,7 @@ export function buildRotationPetBuffs(
   const build = member.petBuild ?? defaultPetBuild(profile);
   const technique = pet.skills.find(skill => String(skill.category) === '特技');
   const buffs = petTeamBuffs(pet, { elements: teamElements, isPartner: owner === recipient, isMain: true },
-    { data: petBuildData, profile, build, inherited, technique: parsed }, { broken: false });
+    { data: petBuildData, profile, build, inherited, technique: parsed, eventAxis: true }, { broken: false });
   const statics: RotationBuffDef[] = [];
   const triggers: RotationTriggeredBuff[] = [];
   for (const buff of buffs) {
