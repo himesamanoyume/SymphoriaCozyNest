@@ -88,7 +88,7 @@ local function run(mode)
       for i=1,50 do out[#out+1]=class('Azur.Gameplay.Table.TDBattleSample'..i..'Table') end
       return out
     end
-    if pattern==ns and mode~='unsupported' then return {class(ns..'ConfigStore')} end
+    if pattern=='Azur.Core.' and mode~='unsupported' then return {class(ns..'ConfigStore')} end
     return {}
   end
   function g.typeof(v) return class(tostring(v)) end

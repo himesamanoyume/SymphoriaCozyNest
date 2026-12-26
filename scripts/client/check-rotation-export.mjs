@@ -17,7 +17,11 @@ function* rows(stem) {
   assert.equal(pages.length, Number(summary[4]), `${stem} 页数不符，检查残留旧页`);
   let count = 0;
   for (const file of pages) {
-    const lines = read(file).trimEnd().split('\n');
+    const lines = read(file).replace(/\n$/, '').split('\n');
+    if (stem === 'precision-data') {
+      assert.equal(lines[0], 'kind\tsource\tid\tpath\tstatus\ttype\tvia\tdata', `精度表头异常 ${file}`);
+      assert(lines.length > 1 && lines.length <= 257, `精度分页大小异常 ${file}`);
+    }
     for (const line of lines.slice(1)) {
       count++;
       yield line.split('\t');
@@ -25,19 +29,24 @@ function* rows(stem) {
   }
   for (const n of summary.slice(1, 4)) assert.equal(count, Number(n), `${stem} 行数不符`);
 }
-const ids = new Set();
+const ids = new Set(), levels = new Map(), timing = new Map();
 function include(id) {
   assert(/^\d+$/.test(id), `无效技能编号 ${id}`);
   if (+id > 0) ids.add(id);
 }
 for (const [id] of rows('skill')) include(id);
 for (const [, id, sub] of rows('skill-levels')) { include(id); include(sub); }
-for (const [, id] of rows('skill-element-values')) include(id);
+for (const [row, id, element] of rows('skill-element-values')) {
+  include(id);
+  assert(!levels.has(row), `重复等级行 ${row}`);
+  levels.set(row, element);
+}
 const expected = ids.size;
 const counts = { OK: 0, MISSING: 0, EMPTY: 0, ERROR: 0, LIMIT: 0 };
 let incompleteMetadata = 0;
-for (const [id, state, , control, , actual, fps, frames, , , , limited, detail] of rows('skill-timing')) {
+for (const [id, state, , control, , actual, fps, frames, , tracks, , limited, detail] of rows('skill-timing')) {
   assert(ids.delete(id), `意外或重复的技能 ${id}`);
+  timing.set(id, tracks ? tracks.split('|').map(t => t.split(':', 2).join(':')) : []);
   assert(Object.hasOwn(counts, state) && ['true','false'].includes(limited), `无效时间记录 ${id}`);
   counts[state]++;
   if (limited === 'true' || detail || control !== 'OK' || !actual) incompleteMetadata++;
@@ -52,5 +61,9 @@ assert(status.split('\n').includes(totals), '时间表覆盖率汇总不符');
 if (/^SCOPE all$/m.test(status)) {
   assert(read(`rotation-catalog-${version}.tsv`).startsWith('class\tstatus\tstem\n'));
   assert([...rows('enemy')].length, '缺少敌人表');
+}
+if (version === '4.2.0' || /^PRECISION /m.test(status)) {
+  const { checkPrecision } = await import('./check-precision-export.mjs');
+  console.log(checkPrecision({ rows, status, levels, timing }));
 }
 console.log({ version, expected, ...counts, incompleteMetadata });

@@ -84,12 +84,12 @@ local function run(p, api, order)
     local methods, fields = attempt(g.methods,class), attempt(g.fields,class)
     if not methods or not fields then emit('schema',name,'ERROR',name,'reflection'); return end
     local parts = {}
-    local mmap = name:sub(1,#NS) == NS or name:match('^Azur%.Core%.Collection%.')
+    local mmap = name:match('^Azur%.Core%.') ~= nil
     for _,f in ipairs(fields) do
       if not f.static then parts[#parts+1] = f.name .. ':' .. f.type end
-      if mmap and f.static and f.type:find('Dictionary<',1,true)
-        and f.type:find(UID,1,true) and f.type:find(OBJ,1,true) then
+      if mmap and f.static and f.type:gsub(' ',''):find('Dictionary<' .. UID .. ',' .. OBJ .. '>',1,true) then
         p.lookups[#p.lookups+1] = {class=class,field=f.name,via=name .. '.' .. f.name}
+        parts[#parts+1] = 'static ' .. f.name .. ':' .. f.type
       end
     end
     for _,m in ipairs(methods) do
@@ -106,7 +106,7 @@ local function run(p, api, order)
     end
     emit('schema',name,'OK',name,'signatures',table.concat(parts,';'))
   end
-  for _,pattern in ipairs({'Azur.Core.MMap.', 'Azur.Core.Collection.', 'Lens.Gameplay.Modules.BigWorld.'}) do
+  for _,pattern in ipairs({'Azur.Core.', 'Lens.Gameplay.Modules.BigWorld.'}) do
     coroutine.yield()
     local classes = attempt(g.find_classes,pattern)
     coroutine.yield()
@@ -115,7 +115,7 @@ local function run(p, api, order)
     for _,class in ipairs(classes or {}) do
       spend()
       local name = tostring(class)
-      if name:sub(1,#pattern) == pattern and (pattern == NS or name:find('Config') or name:find('Damage')
+      if name:sub(1,#pattern) == pattern and (name:sub(1,#NS) == NS or name:find('MMap') or name:find('Config') or name:find('Damage')
         or name:find('Formula') or name:find('Buff') or name:find('Break') or name:find('BehaviorTree')
         or name:find('UObject') or name:find('SkillState') or name:find('Summon')) then
         if scanned == 4096 then emit('schema',pattern,'LIMIT',pattern,'classes',#classes); break end
@@ -182,11 +182,17 @@ local function run(p, api, order)
         local pair = getter(g,index,'get_Current')
         visit(child .. '.key',getter(g,pair,'get_Key'),depth+1)
         item = getter(g,pair,'get_Value')
-      else item = config.item(g,value,i) end
+      else
+        local ok
+        ok,item = pcall(config.item,g,value,i)
+        if not ok then emit('field',child,'ERROR',class,'index',item) end
+        if not ok then goto continue end
+      end
       if type(item) == 'number' or type(item) == 'boolean' then
         values[#values+1] = i .. '=' .. tostring(item)
         if target then link(child,target,item) end
       else visit(child,item,depth+1,target) end
+      ::continue::
     end
     if #values > 0 then emit('values',path,'OK',class,'index',table.concat(values,';')) end
   end
@@ -238,6 +244,10 @@ local function run(p, api, order)
     if class == OBJ then
       spend(12)
       local view, status, name = config.view(g,value)
+      if view and source == 'element' and path == 'root' and api.hasMethod(g,view,'get_elementConfigId',0)
+        and getter(g,view,'get_elementConfigId') ~= id then
+        view, status = nil, 'CONFLICT'
+      end
       emit('view',path,status,name or class,'ConfigObject')
       if view then visit(path .. '.view',view,depth) end
     elseif class == NS .. 'VString' then
@@ -293,7 +303,7 @@ local function run(p, api, order)
     if seed.element then link('get_elementId','element',seed.element)
     else
       reset()
-      tables[source] = tables[source] or attempt(g.find,'Azur.Gameplay.Table',seed.name)
+      if not tables[source] then tables[source] = attempt(g.find,'Azur.Gameplay.Table',seed.name); coroutine.yield() end
       local row = attempt(g.invoke,tables[source],'GetData',{seed.key},id)
       for name,target in pairs(roots[source]) do
         spend(2)
