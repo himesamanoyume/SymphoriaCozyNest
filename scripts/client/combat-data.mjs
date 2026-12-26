@@ -72,7 +72,9 @@ export function inspectBatch(batch) {
   const issues = new Set(formulas.issues.map(issue => issue.el));
   for (const el of issues) check(formulas.elements[el]?.unresolved, `${el}: 残留的未知元素记录`);
   for (const [el, config] of Object.entries(formulas.elements)) {
-    if (!referenced.has(el)) review.push(`${el}: 无可用技能等级引用`);
+    if (el==='101003229') {
+      check(!referenced.has(el) && batch['hero-element-names'].elements[el]?.[0].startsWith('【擂台】'),`${el}: 擂台专用元素被误用为角色攻击或名称变化`);
+    } else if (!referenced.has(el)) review.push(`${el}: 无可用技能等级引用`);
     if (config.unresolved) {
       check(issues.has(el), `${el}: 未登记的未知元素`);
       check(!config.recovery, `${el}: 未解析元素不可携带回能`);

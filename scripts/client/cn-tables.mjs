@@ -48,6 +48,14 @@ export function checkSkillTables(cn,rows,table) {
     }
     return records.length;
   }
+  const abyssText=cn.table('abbys_buff').texts['zh-CN'];
+  const fields=row=>Object.fromEntries(row.slice(1).map(cell=>[cell.split('=')[0],cell.slice(cell.indexOf('=')+1)]));
+  compare('abbys_buff',rows('abbysBuff'),'id',(r,t)=>{
+    const f=fields(r);
+    return ['buffid','monsterbuffid'].every(k=>f[`get_${k}`]===String(t[k])) &&
+      ['name','simpleDesc1','simpleDesc2'].every(k=>f[`get_${k}`]===abyssText[t[k]]);
+  });
+  compare('abbys_buff_group',rows('abbysBuffGroup'),'id',(r,t)=>fields(r).get_buffList===`[${t.buffList}]`);
   return {
     levels:compare('skill_level',rows('skill-levels'),'id',(r,t)=>r[1]===String(t.skillId) && r[2]===String(t.subSkillId)
       && +r[3]===t.level && +r[4]===t.coolDown && +r[5]===t.spCost && r.slice(7).join('|')===t.value),

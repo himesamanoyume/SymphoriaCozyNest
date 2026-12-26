@@ -15,6 +15,10 @@ const current=readBatch();
 const {manifest,errors}=inspectBatch(current);
 if (errors.length) throw Error(errors.join('\n'));
 const cn=cnTables(dir,new Map());
+// 元素编号的前六位不保证是施放者。擂台元素仅由独立技能引用，不可补给寒悠悠。
+const arena=cn.table('skillsub_ele_value').rows.filter(r=>r.elementId===101003229);
+if (arena.length!==1 || arena[0].skillId!==510200295 || arena[0].level!==1 ||
+    !current['hero-element-names'].elements['101003229']?.[0].startsWith('【擂台】')) throw Error('擂台引爆元素归属变化，请复核角色伤害目录');
 const json=file=>JSON.parse(readFileSync(file,'utf8'));
 if (!isDeepStrictEqual(giftCatalog(cn,current.shared.heroProfiles),json('src/data/gifts.json'))) throw Error('礼物偏好与角色主表不符');
 const roster=new Map(cn.table('pet').rows.map(r=>[String(r.id),r]));

@@ -173,8 +173,8 @@ const soulIds = new Set(Object.values(souls.items).flatMap(item => item.skill ? 
 report('主控灵子动态规则', soulIds, id => AXIS_SOULS.has(id));
 console.log('静态灵子', [...soulIds].filter(id => staticSouls[id]).length);
 console.log('暴击概率分支（套装、词条、灵子）', Object.keys(criticalRules));
-const paths: Record<string, string> = { '1900770': '奇波轴首专用', '1901150': '治疗施放首触发列入蓄能账，冷却待核', '1901020': '按实际到账事件列入蓄能账',
-  '1901100': '等待秒数证据，不预付', '1900880': '击杀后自疗事件，未模拟生命值' };
+const paths: Record<string, string> = { '1900770': '奇波轴首专用', '1901150': '含治疗技能施放时回能，计时轴按6秒冷却，无时间戳只计首次', '1901020': '按实际到账事件列入蓄能账',
+  '1901100': '计时轴每秒叠一层，最多五层；无时间戳不预付，未推定脱战', '1900880': '击杀后自疗事件，未模拟生命值' };
 for (const item of Object.values(souls.items)) if (item.skill) {
   const id = item.skill.id;
   if (paths[id]) console.log(item.name, paths[id]);
@@ -266,9 +266,9 @@ console.log('未关联词条', [...new Set(loadout.entries.filter(e => !knownIds
 console.log('待核因子', builds.factors.filter(f => f.unresolved).map(f => f.id));
 for (const id of techniqueFactorIds) if (!builds.factors.some(f => f.id === id && !f.unresolved && f.talentDnaType === 1)
   || !Object.values(builds.pets).some(pet => pet.innate.includes(id))) problems.push(`轴首先天因子无对应物种 ${id}`);
-report('因子至少有一项静态或结构化规则（含未解冲突，不代表完整生效）', new Set(builds.factors.map(f => f.id)),
-  id => structured(id) || petOpeningIds.has(id) || techniqueFactorIds.has(id) || petConditionIds.has(id) || permanentPenaltyIds.has(id) || passiveHealIds.has(id) || id === '536027'
-    || recoveryBoostIds.has(id) || builds.factors.some(f => f.id === id && f.static));
+const factorCovered = (id:string) => structured(id) || petOpeningIds.has(id) || techniqueFactorIds.has(id) || petConditionIds.has(id)
+  || permanentPenaltyIds.has(id) || passiveHealIds.has(id) || id === '536027' || recoveryBoostIds.has(id) || builds.factors.some(f => f.id === id && f.static);
+report('因子至少有一项静态或结构化规则（含未解冲突，不代表完整生效）', new Set(builds.factors.map(f => f.id)), factorCovered);
 console.log('静态差异与正文回退（按动作键和类型分组）', byAction.size);
 if (argv.includes('--grouped')) for (const [key, levels] of byAction) console.log(`${key} Lv${levels.join(',')}`);
 if (argv.includes('--details')) console.log(review.join('\n'));
@@ -281,7 +281,12 @@ console.log(`可选动作：逐档反查编辑键并以满库存构造合法前�
 const execution = [...gearProbe.results, ...petProbe.results, ...gradeProbe.results];
 const missing = [...gearProbe.problems, ...petProbe.problems, ...gradeProbe.problems];
 problems.push(...missing);
-const excluded = petProbe.results.filter(r => r.paths.includes('无合法槽位')).length;
+const noSlot = new Set(petProbe.results.filter(r => r.paths.includes('无合法槽位')).map(r=>r.source.slice('factor:'.length)));
+const excluded = noSlot.size;
+const selectable = builds.factors.filter(f=>!noSlot.has(f.id));
+const unmodeled = selectable.filter(f=>!factorCovered(f.id));
+console.log(`当前有合法槽位且至少有一项规则的因子 ${selectable.length-unmodeled.length}/${selectable.length}，无合法槽位且无规则 ${[...noSlot].filter(id=>!factorCovered(id)).length} 项`);
+for(const f of unmodeled) problems.push(`因子 ${f.id} ${f.name} 已有合法槽位，缺少结算规则`);
 console.log(`执行探针：角色和装备 ${gearProbe.results.length} 条，定弦 ${gradeProbe.results.length} 档，奇波 ${petProbe.results.length} 条（其中 ${excluded} 个因子无合法槽位），`
   + `未观察到产物 ${missing.length} 条；单一情景有产物不等于所有条款已完成。`);
 const evidence = ruleEvidence(compiled, mainSources);
