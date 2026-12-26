@@ -131,7 +131,10 @@ export interface RotationBuffDef {
   name: string;
   detail?: string;
   /** self 只作用于来源角色；party 作用于全队；leader 只作用于主控；enemy 作用于敌方修正 */
-  scope: 'self' | 'party' | 'leader' | 'enemy';
+  scope: 'self' | 'party' | 'leader' | 'enemy' | 'pet';
+  stagger?: { percent: number; element?: string };
+  perEvent?: number;
+  fullAttributes?: Record<string, number>;
   /** 逐个角色按搭档、元素条件编译的受益槽位，不扩散到其他成员或奇波。 */
   recipient?: number;
   attributes?: Record<string, number>;
@@ -147,10 +150,16 @@ export interface RotationBuffDef {
 }
 
 export interface RotationBuffTrigger {
+  source?: RotationSegment['source'];
   partyEvent?: boolean;
+  directOnly?: boolean;
+  lastDirect?: boolean;
+  firstGroupEnd?: boolean;
+  hitsEvery?: number;
+  amount?: number;
   petStage?: number;
   stageEnd?: boolean;
-  on: 'cast' | 'hit' | 'spend' | 'gain' | 'wind' | 'petCast' | 'enter';
+  on: 'cast' | 'hit' | 'spend' | 'gain' | 'wind' | 'petCast' | 'petEnd' | 'enter';
   action?: string;
   skillId?: string;
   element?: string;
@@ -218,6 +227,7 @@ export interface RotationActorBuild {
   petEnergyMax?: number;
   petEnergyInitial?: number;
   petResources?: ReturnType<typeof import('../combat/rules/petConditions').petResourceRules>;
+  petCombat?: import('./petCombat').PetCombat;
   /** 装备、灵子、定弦、奇波与技能提供的增益配置；旧测试不传时退回白板面板。 */
   buffs?: RotationBuffSetup;
   /** 星鸣技/星决技/奇波特技编号，用于行详情展示冷却与可用状态。 */
@@ -309,6 +319,8 @@ export interface RotationBuffSnapshot {
 }
 
 export interface RotationRowCalculation {
+  outcomes?: import('../combat/rules/petSecondary').PetOutcome[];
+  buffs?: RotationBuffSnapshot[];
   wave: number;
   enemyName: string;
   expected: number;

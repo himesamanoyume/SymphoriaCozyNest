@@ -1,7 +1,7 @@
 import type { DamageComponent } from '../../logic/skills';
 import type { PetSkill } from '../../logic/team';
 import { petSkillText } from '../../logic/petBuild';
-import { petProgram, type PetCastFacts } from './petProgram';
+import { petProgram, type PetCastFacts, type PetProgram } from './petProgram';
 import { petCondition } from './petConditions';
 
 const starTrait: Record<string, string> = { '50011701': '520180', '50011801': '520173', '50075301': '520181' };
@@ -19,14 +19,21 @@ export function techniqueParts(skill?: PetSkill, facts?: PetCastFacts, traits?: 
     ...make(part, String(i), `${lines[line] ?? ''} · ${split ? '按同级倍率拆分，命中顺序按全中估算。' : '按技能说明估算，未拆分的总倍率按一段计。'}`),
     native: !!part.nativeElementId, nativeSkillId: skill.id, petStage: stage, hitEvidence: split ? 'ratio' : 'description',
   }));
-  if (!facts) return parts;
-  const star = starTrait[skill.id];
-  const shots = star && (!traits || traits.some(t => t.id === star)) && petCondition(star, facts)?.extraShots;
-  if (shots && parts[0]) parts[0] = { ...parts[0], hits: parts[0].hits + shots,
+  return facts ? conditionalParts(skill.id,program,parts,facts,traits) : parts;
+}
+
+/** 对一次施放的副本应用条件，保留手填段键及各段的命中目标。 */
+export function conditionalParts(skill: string, program: PetProgram, source: DamageComponent[], facts: PetCastFacts,
+  traits?: readonly {id:string}[], starElapsed = facts.elapsed) {
+  const parts = source.map(part=>({...part}));
+  const star = starTrait[skill];
+  const shots = star && (!traits || traits.some(t => t.id === star)) && petCondition(star, {elapsed:starElapsed})?.extraShots;
+  if (shots && parts[0]?.petStage === 0) parts[0] = { ...parts[0], hits: parts[0].hits + shots,
     sourceText: `${parts[0].sourceText} · 星光在施放前增加${shots}枚星光弹，不增加末发。` };
-  const extra = (key: string, ratio: number, hits: number, note: string) => make({ basis: 'ATK', element: '火', hits, ratio }, key, note);
+  const extra = (key: string, ratio: number, hits: number, note: string): DamageComponent => ({ key:`${skill}:technique:${key}`,
+    name:parts[0]?.name ?? '奇波特技',label:parts[0]?.label ?? '奇波特技',basis:'ATK',element:'火',hits,ratio,type:'normal',category:'奇波特技',canCrit:true,sourceText:note });
   if (program.hot && (facts.elapsed ?? 0) >= 40 && parts.length) {
-    const stage = parts[parts.length - 1].petStage;
+    const stage = program.parts[program.parts.length-1]?.stage;
     for (const part of parts) if (part.petStage === stage) {
       part.element = '火';
       part.sourceText = '高热：末段撞击替换为同倍率火伤。';

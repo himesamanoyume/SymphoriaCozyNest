@@ -4,6 +4,8 @@ import { conditionScope } from '../logic/conditions';
 import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
 import { petDuration, petEffectAt } from '../logic/petEffects';
 import { petContactRules } from '../combat/rules/petHits';
+import { petCombatTriggers } from './petCombat';
+import { hasTargetSet, targetSet } from '../combat/rules/equipment';
 import type { HeroData, HeroSkillsMap, LoadoutData } from '../logic/loadout';
 import { PROFESSION_NAMES, selectedSkillLevel } from '../logic/loadout';
 import { soulProfessionMatches } from '../logic/soulessence';
@@ -250,12 +252,18 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
     const full: RotationBuffDef = { id, owner, name: baseName, scope, ...def };
     const rules = petEffectAt(buff.id,1)?.effects ?? [];
     const rule = rules.find(r => r.target.scope !== 'self' && (suffix === 'mods' ? r.kind !== 'attribute' : r.kind === 'attribute' && r.attribute === suffix));
-    if ((onContact || !technique && onCast) && rule?.maxStacks && rule.maxStacks > 1 && !['520190','520189','520174'].includes(buff.id)) {
+    if ((onContact || !technique && onCast) && rule?.maxStacks && rule.maxStacks > 1) {
       full.maxStacks = rule.maxStacks;
       full.stackMode = 'add';
     }
+    if (['520190','520189','520174'].includes(buff.id)) {
+      full.fullAttributes = {52:500};
+      triggers.push({trigger:{on:'hit',skillId:petSkillId,firstGroupEnd:true,directOnly:true},buff:{...full,perEvent:3}});
+    }
     const stage = buff.id === '50075301' ? 0 : buff.id === '50022001' && suffix === 'mods' ? 1 : undefined;
-    if (trigger) triggers.push({ trigger: { ...trigger, ...(stage !== undefined ? { petStage:stage, stageEnd:buff.id === '50022001' } : {}) }, buff: full });
+    if (trigger) triggers.push({ trigger: { ...trigger, directOnly:trigger.on==='hit',
+      lastDirect: technique && trigger.on==='hit' && (!onContact || (buff.id==='50022001' && suffix!=='mods')),
+      ...(stage !== undefined ? { petStage:stage, stageEnd:buff.id === '50022001' } : {}) }, buff: full });
     else statics.push(full);
   };
   for (const [attribute, value] of Object.entries(buff.attributes)) {
@@ -343,6 +351,15 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
   const typed = (def: RotationBuffDef) => misha || coffin || def.id.startsWith('skill:10200112:');
   const staticBuffs: RotationBuffDef[] = (text.static ?? []).filter(def => !typed(def));
   const triggers = (text.triggers ?? []).filter(item => !typed(item.buff));
+  const stagger = (id:string,name:string,percent:number,seconds:number,trigger:RotationBuffTrigger,maxStacks=1) => {
+    triggers.push({trigger:{...trigger,on:'hit',directOnly:true,source:'hero'},buff:{id:`stagger:${id}`,owner,name,scope:'enemy',
+      stagger:{percent},durationMs:seconds*1000,maxStacks}});
+  };
+  if (hasTargetSet(input.data,member)) for (const action of ['星鸣技','重击']) {
+    stagger(targetSet,'隙间锐影',valuesFor(targetSet,4)[0]/100,30,{on:'hit',action,damageType:'normal'});
+  }
+  if (hero.id==='107003') stagger('10700361','阿比 · 重击',30,24,{on:'hit',action:'重击',damageType:'normal'});
+  if (hero.id==='112001' && grade>=4) stagger('112001:4','姬瑟贝露 · 四定弦',6,24,{on:'hit',damageType:'overload'},3);
 
   if (member.pet && petMap[member.pet] && petBuildData) {
     const profile = petBuildData.pets[member.pet];
@@ -351,6 +368,8 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
       const petInherited = input.petInherited ?? input.bonds[owner]?.pet;
       const petPanel = safePetPanel(petBuildData, member.pet, build, petInherited);
       if (petPanel) {
+        const technique = petMap[member.pet].skills.find(s=>s.category==='特技');
+        if (technique) triggers.push(...petCombatTriggers(owner,technique.id,profile.traits,petPanel.factors));
         team.forEach((target, recipient) => {
           if (!target.heroId) return;
           const targetElements = [...heroDamageElements(heroSkills[target.heroId])];

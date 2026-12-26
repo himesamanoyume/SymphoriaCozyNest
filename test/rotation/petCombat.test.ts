@@ -1,0 +1,112 @@
+import { expect, it } from 'vitest';
+import { read } from '../combat/fixtures/data';
+import { defaultPetBuild, type PetBuildData } from '../../src/logic/petBuild';
+import { evaluatePetTechnique, petOutputPanel } from '../../src/logic/petOutput';
+import { petTechniques, type PetSkillsMap } from '../../src/logic/team';
+import { techniqueParts } from '../../src/combat/rules/petHits';
+import { buildRotationPetBuffs } from '../../src/rotation/buffs';
+import { petCombatTriggers } from '../../src/rotation/petCombat';
+import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
+import type { RotationActorBuild, RotationData, RotationSegment } from '../../src/rotation/types';
+import type { ParsedSkill } from '../../src/logic/skills';
+import type { StatsResult } from '../../src/logic/stats';
+
+const pets:PetSkillsMap=read('pet-skills'),builds:PetBuildData=read('pet-builds'),data:RotationData=read('rotation');
+const foe={id:'e',name:'同一目标',category:'普通',elements:['无'],level:100,defense:1000,hp:1e9,maxHp:1e9,toughness:0,toughnessMax:0,
+  canBreak:false,broken:false,brokenUntil:0,enraged:false,resistance:0,elementResistance:0};
+const target={...foe,advantage:0,suppression:true,enemyCategory:foe.category,enemyElements:foe.elements};
+function sample(id:string,level=100,innate:string|null=null,shinyFactor:string|null=null) {
+  const profile=builds.pets[id], pet=pets[id];
+  const build={...defaultPetBuild(profile),level,innate,shiny:!!shinyFactor,shinyFactor};
+  const panel=petOutputPanel(builds,id,build)!;
+  const skill=petTechniques(pet,panel.level)[0];
+  const damage=techniqueParts(skill);
+  const parsed:ParsedSkill={id:skill.id,title:skill.title,kind:'特技',level:skill.descriptions[0].length,description:'',damage,heal:[]};
+  const setup=buildRotationPetBuffs(0,{heroId:'107001',level:100,pet:id,petBuild:build,equipment:[],grade:0},pets,builds,['风'],{},parsed);
+  const actor:RotationActorBuild={index:0,name:'测试',panel:{},selfMods:{},level:100,
+    petCombat:{skill:skill.id,level:parsed.level,elements:pet.element.split('/'),traits:profile.traits,factors:panel.factors,
+      base:panel.base,opening:{attributes:{},allElement:0}},
+    buffs:{stats:{raw:{},totals:{},bundles:[]} as unknown as StatsResult,static:setup.static,
+      triggers:[...setup.triggers,...petCombatTriggers(0,skill.id,profile.traits,panel.factors)]}};
+  const parts=damage.map((component):RotationSegment=>({id:component.key,componentKey:component.key,skillId:skill.id,skillTitle:skill.title,actor:0,
+    component,panel:panel.totals,heroLevel:panel.level,consume:{},produce:{},delayMs:0,targets:1,durationMs:1000,cooldownMs:0,source:'pet'}));
+  const action={...parts[0],parts};
+  const input={segments:[action],actors:[actor],waves:[{id:'w',name:'第一波',gapMs:0,enemies:[foe]}],effects:[],data};
+  return {input,action,actor,build,pet,skill,panel};
+}
+
+it('两页逐档对照全部直伤奇波的首发期望，排轴另结算命中时已有生命差的收割',()=>{
+  const mismatches:string[]=[];
+  let count=0;
+  for (const id of Object.keys(builds.pets)) for (const level of [1,21,41,61,81]) {
+    const {input,action,build,pet}=sample(id,level);
+    if (!action.parts.length) continue;
+    count++;
+    const expected=evaluatePetTechnique(builds,id,pet,build,()=>target,{attributes:{},allElement:0,facts:{elapsed:0}});
+    const result=simulateRotation(input);
+    const actual=result.rows.filter(r=>!r.componentName.startsWith('收割')).reduce((n,r)=>n+r.damage,0);
+    if (actual!==expected.total) mismatches.push(`${id}@${level}:${actual}/${expected.total}`);
+    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
+  }
+  expect(count).toBe(900);
+  expect(mismatches).toEqual([]);
+});
+
+it('星光每二十秒到账、最多两层，施放清空，分支和原技能不共享可变计数',()=>{
+  const {input,action}=sample('500753');
+  const runner=createRotationRunner(input);
+  runner.step({...action,delayMs:20000});
+  const branch=runner.clone();
+  runner.step(action);
+  branch.step({...action,delayMs:39000});
+  expect(runner.finish().rows).toHaveLength(13+7);
+  expect(branch.finish().rows).toHaveLength(13+19);
+  expect(action.parts[0].component.hits).toBe(6);
+  expect(runner.finish().rows[12].calculations![0].result.breakdown.defense).toBeCloseTo(1/1.84,9);
+});
+
+it('高热只替换末段；缘聚与同伴撞击只对后续施放授权',()=>{
+  const hot=sample('500295');
+  const rows=simulateRotation({...hot.input,segments:[{...hot.action,delayMs:40000}]}).rows;
+  expect(rows.map(r=>r.element)).toEqual(['水','水',...Array(6).fill('火')]);
+  const fate=sample('500609');
+  expect(simulateRotation({...fate.input,segments:Array(4).fill(fate.action)}).rows).toHaveLength(6);
+  expect(simulateRotation({...fate.input,segments:[...Array(3).fill(fate.action),{...fate.action,delayMs:16000}]}).rows).toHaveLength(4);
+  const follow=sample('500748');
+  expect(simulateRotation({...follow.input,segments:[follow.action,follow.action]}).rows).toHaveLength(11);
+  expect(simulateRotation({...follow.input,segments:Array(6).fill(follow.action)}).rows).toHaveLength(34);
+});
+
+it('逐击增幅、概率附伤及收割遵守受益者、上限与命中条件',()=>{
+  const cat=sample('500321',100,'532040');
+  const rows=simulateRotation(cat.input).rows;
+  expect(rows[1].calculations![0].panel['1']-rows[0].calculations![0].panel['1']).toBeCloseTo(cat.panel.base['1']*0.005,8);
+  expect(rows[1].calculations![0].result.steps.find(s=>s.label==='目标易伤')?.value).toBeCloseTo(1.004,8);
+  const nebula=simulateRotation(sample('500220').input).rows;
+  expect(nebula[18].calculations![0].result.steps.some(s=>s.label==='目标易伤')).toBe(false);
+  expect(nebula[19].calculations![0].result.steps.find(s=>s.label==='目标易伤')?.value).toBeCloseTo(1.016,8);
+  expect(nebula.filter(r=>r.derived==='奇波附伤').map(r=>r.calculations![0].outcomes![0].probability)).toEqual([0.05,0.05]);
+  const execute=simulateRotation(sample('500815').input).rows.at(-1)!;
+  expect(execute.componentName).toContain('收割');
+  expect(execute.calculations![0].result.component.ratio).toBeCloseTo(366.5-244.3,8);
+});
+
+it('特技的架势被破坏效率从下一击起只加给对应属性和命中目标',()=>{
+  const {input,action}=sample('500321');
+  const id=action.component.nativeElementId!;
+  const enemy={...foe,toughness:10000,toughnessMax:10000,canBreak:true};
+  const one={...action.parts[0],panel:{...action.panel,230:100},component:{...action.component,hits:1}};
+  const two={...one,targets:2};
+  const result=simulateRotation({...input,waves:[{...input.waves[0],enemies:[enemy,enemy]}],data:{...data,weakBreak:{[id]:10000}},
+    segments:[one,two,{...two,component:{...two.component,element:'火'}},{...two,delayMs:16000}]});
+  expect(result.rows.map(r=>r.enemies.map(e=>e.toughness))).toEqual([[9900,10000],[9775,9900],[9675,9800],[9575,9700]]);
+});
+
+it('两页同配置的概率与叠层因子首发期望一致',()=>{
+  for(const [id,innate,shiny] of [['500933',null,'533824'],['500755','536005',null],['500293','532043',null],['500209',null,'533817']] as const){
+    const {input,build,pet,panel}=sample(id,100,innate,shiny);
+    expect(panel.factors.map(f=>f.id)).toContain(innate??shiny);
+    const expected=evaluatePetTechnique(builds,id,pet,build,()=>target,{attributes:{},allElement:0,facts:{elapsed:0}});
+    expect(simulateRotation(input).totalDamage,id).toBe(expected.total);
+  }
+});

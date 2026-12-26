@@ -12,6 +12,7 @@ import type { ParsedSkill, DamageComponent } from "../logic/skills";
 import type { HeroSkillSelections, TeamMemberState } from "../combat/contracts";
 import { loadPetBuildData, defaultPetBuild, type PetBuildData } from "../logic/petBuild";
 import { petOutputPanel } from "../logic/petOutput";
+import { openingBonuses } from '../combat/rules/petOpening';
 import { petResourceRules, techniqueCooldownMs } from '../combat/rules/petConditions';
 import { loadSoulessence, SOUL_MAX_STAR, type SoulessenceData, type SoulChoice } from "../logic/soulessence";
 import { loadHeroSegments, type HeroSegmentBundle } from "../logic/heroSegments";
@@ -173,7 +174,7 @@ type ActionMeta = {
 function constructPetParsed(
   actorIndex: number, member: Member, petMap: PetSkillsMap, petBuildData: PetBuildData | null,
   rotationData: RotationData | null, inherited?: Readonly<Record<string, number>>,
-): { parsed: ParsedSkill[]; meta: Map<string, ActionMeta>; jointPet?: RotationActorBuild['jointPet']; resources?: RotationActorBuild['petResources'] } {
+): { parsed: ParsedSkill[]; meta: Map<string, ActionMeta>; jointPet?: RotationActorBuild['jointPet']; resources?: RotationActorBuild['petResources']; combat?: Omit<NonNullable<RotationActorBuild['petCombat']>,'opening'> } {
   const meta = new Map<string, ActionMeta>();
   if (!member.pet || !petMap[member.pet] || !petBuildData) return { parsed: [], meta };
   const pet = petMap[member.pet];
@@ -234,7 +235,8 @@ function constructPetParsed(
       energyCost, energyPool: "pet",
     });
   }
-  return { parsed: [skill], meta, jointPet, resources };
+  return { parsed: [skill], meta, jointPet, resources, combat:{skill:skill.id,level:tier+1,elements:pet.element.split(/[、/]/),
+    traits:profile.traits,base:outputPanel.base,factors:outputPanel.factors} };
 }
 
 function buildActorSkillMeta(
@@ -286,6 +288,7 @@ function buildActorViews(
       skills: buildActorSkillMeta(member, skillsMap, petSpecial?.id),
       jointPet: pet.jointPet,
       petResources: pet.resources,
+      petCombat: pet.combat && {...pet.combat,opening:openingBonuses(members,index,petBuildData,soulData)},
       // 深渊默认三名角色与三只奇波开场能量全满。
       energyMax: 100, energyInitial: 100,
       ...(petEnergy ? { petEnergyMax: petEnergy.max, petEnergyInitial: petEnergy.max } : {}),
@@ -376,7 +379,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 7,
+    engine: 8,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -390,6 +393,7 @@ function rotationSolveKeyFor(
     locks,
     buffs: actors.map(actor => actor.buffs?.signature ?? null),
     petResources: actors.map(actor => actor.petResources ?? null),
+    petCombat: actors.map(({petCombat:p})=>p && [p.skill,p.level,p.base,p.factors.map(f=>f.id),p.traits.map(t=>t.id),p.opening]),
     jointPets: actors.map(actor => actor.jointPet ?? null),
     carries: actors.map(actor => actor.carries?.map(item => [
       item.phase, item.segment.skillId, item.segment.componentKey, item.segment.component.ratio,
@@ -1581,12 +1585,16 @@ export default function Rotation() {
                         </Term>
                       ) : calculations.length > 0 ? (
                         <Term tip="" content={<>
-                          <p className="muted">生效效果：{row.buffs.length ? row.buffs.map(buff => `${buff.name}${buff.stacks > 1 ? ` ×${buff.stacks}` : ""}`).join("、") : "无自定义 Buff / Debuff"}</p>
                           {calculations.map((calc, calcIndex) => <span key={`${calc.wave}:${calc.enemyName}:${calcIndex}`}>
                             <b className="dmg-steps-note">W{calc.wave + 1} · {calc.enemyName}{calc.actual < calc.expected ? ` · 按剩余生命截断入账 ${fmtNum(calc.actual)}` : ""}</b>
+                            <span className="muted">生效效果：{(calc.buffs ?? row.buffs).map(buff => buff.name).join('、') || '无自定义 Buff / Debuff'}</span>
                             {calc.jointBreak !== undefined && <span className="dmg-steps-note">奇波合击额外削减架势 {fmtNum(calc.jointBreak)}（推算，按剩余架势封顶）</span>}
                             {calc.rageReduction !== undefined && <span className="dmg-steps-note">森彩灵蝶狂暴 · 自定义减伤 {calc.rageReduction}% 已计入通用增伤中的抗性</span>}
-                            <DamageSteps result={calc.result} explanation={calc.explanation} overloadCritRate={(calc.panel["231"] ?? 0) / 1e4} />
+                            {calc.outcomes ? <>
+                              <b className="dmg-steps-note">按触发概率加权估算 · 期望 {fmtNum(calc.expected)}</b>
+                              {calc.outcomes.map((o,i)=><span key={i}><span className="muted">{Number((o.probability*100).toFixed(3))}% · {o.labels.join('、') || '基础分支'}</span>
+                                <DamageSteps result={o.result} overloadCritRate={(calc.panel['231'] ?? 0)/1e4} /></span>)}
+                            </> : <DamageSteps result={calc.result} explanation={calc.explanation} overloadCritRate={(calc.panel["231"] ?? 0) / 1e4} />}
                           </span>)}
                         </>}>
                           <button type="button" className="axis-result-calc">查看计算过程</button>

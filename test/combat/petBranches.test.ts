@@ -31,7 +31,8 @@ it('同一施放的两段共用聪慧眼神和闪光因子概率分支，不把�
     expect(outcomes[1].result.breakdown.strength - outcomes[0].result.breakdown.strength)
       .toBeCloseTo(petOutputPanel(builds, '500933')!.base['229'] * 0.3 / 4000);
     expect(outcomes[2].result.breakdown.generic - outcomes[0].result.breakdown.generic).toBeCloseTo(0.2);
-    expect(damage).toBe(Math.round(outcomes.reduce((n, o) => n + o.probability * o.result.expected, 0)));
+    const hits=outcomes[0].result.component.hits;
+    expect(damage).toBe(hits*Math.round(outcomes.reduce((n,o)=>n+o.probability*(o.result.expected/hits),0)));
     expect(damage).toBeGreaterThan(outcomes[0].result.expected);
     expect(damage).toBeLessThan(outcomes[3].result.expected);
   }

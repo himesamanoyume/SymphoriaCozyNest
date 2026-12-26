@@ -4,6 +4,8 @@ import { petTechniques, type PetSkillData } from './team';
 import { petProgram } from '../combat/rules/petProgram';
 import { petCondition } from '../combat/rules/petConditions';
 import { computeDamage, mergeTeamMods, type TargetProfile, type TeamMods } from './damage';
+import type { PetProgram } from '../combat/rules/petProgram';
+import { directPetResult, directPetExpectation } from '../combat/rules/petSecondary';
 import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { petStates } from '../combat/rules/petStates';
@@ -34,6 +36,14 @@ export function petOutputPanel(data: PetBuildData, id: string, input?: PetBuild,
     }
   }
   return { level: panel.level, totals, base: panel.base, factors };
+}
+
+export function executeComponent(skill: string, execute: NonNullable<PetProgram['execute']>, last: DamageComponent, lost: number, attack: number): DamageComponent | undefined {
+  const cap = execute.cap - (execute.combined ? last.ratio : 0);
+  if (!(cap > 0 && attack > 0 && Number.isFinite(lost) && lost > 0)) return;
+  const ratio = Math.min(cap, lost * execute.percent / attack);
+  return { ...last, key: `${skill}:execute`, name: '收割 · 已损生命', label: '收割',
+    hits: 1, ratio, secondary: true, sourceText: `已损生命 ${lost} × ${execute.percent}%，按攻击力 ${Number(cap.toFixed(3))}% 封顶。` };
 }
 
 /** 轴首的奇波特技用奇波自身的面板。攻击后叠加的特性、易伤只作用于后续命中。 */
@@ -139,10 +149,10 @@ export function evaluatePetTechnique(
       const outcomes = branches.map((branch, i) => {
         const totals = contactAttributes.length ? { ...branch.panel } : branch.panel;
         for (const attrs of contactAttributes) addPetAttributes(totals, panel.base, attrs);
-        const result = computeDamage(component, totals, panel.level, target, mods);
+        const result = directPetResult(component, totals, panel.level, target, mods);
         return { result, labels: factor && bonus ? [...branchLabels[i], `${factor.name} · 攻击力+${bonus / 100}%`] : branchLabels[i], probability: branch.probability };
       });
-      const damage = Math.round(outcomes.reduce((n, b) => n + b.result.expected * b.probability, 0)) * times;
+      const damage = directPetExpectation(outcomes,hits) * times;
       parts.push({ component, damage, outcomes });
       contacts += hits;
       left -= hits;
@@ -168,12 +178,9 @@ export function evaluatePetTechnique(
   if (execute && Number.isFinite(lost) && lost > 0) {
     // 收割只读取本次命中前已损生命，不把队友总伤、目标数量或事后伤害当成可用生命差。
     const last = segments[segments.length - 1];
-    const cap = execute.cap - (execute.combined ? last.ratio : 0);
     const outcomes = branches.flatMap((branch, i) => {
-      if (!(cap > 0 && branch.panel['1'] > 0)) return [];
-      const ratio = Math.min(cap, lost * execute.percent / branch.panel['1']);
-      const component: DamageComponent = { ...last, key: `${skill.id}:execute`, name: '收割 · 已损生命', label: '收割',
-        hits: 1, ratio, secondary: true, sourceText: `已损生命 ${lost} × ${execute.percent}%，按攻击力 ${Number(cap.toFixed(3))}% 封顶。` };
+      const component = executeComponent(skill.id,execute,last,lost,branch.panel['1']);
+      if (!component) return [];
       return [{ probability: branch.probability, labels: branchLabels[i], result: computeDamage(component, branch.panel, panel.level, targetAtCast(last.element), after) }];
     });
     if (outcomes.length) parts.push({ component: outcomes[0].result.component, outcomes,
@@ -191,8 +198,8 @@ export function evaluatePetTechnique(
     const mods = overloadDamage ? mergeTeamMods(after, { overloadDamage }) : after;
     const outcomes = branches.map((branch, i) => ({ probability: branch.probability,
       labels: overloadDamage && factor ? [...branchLabels[i], factor.name] : branchLabels[i],
-      result: computeDamage(component, branch.panel, panel.level, target, mods) }));
-    const damage = Math.round(outcomes.reduce((n, o) => n + o.probability * o.result.expected, 0));
+        result: directPetResult(component, branch.panel, panel.level, target, mods) }));
+    const damage = directPetExpectation(outcomes,component.hits);
     parts.push({ component, outcomes, damage });
   }
   return { parts, total: parts.reduce((sum, part) => sum + part.damage, 0) };
