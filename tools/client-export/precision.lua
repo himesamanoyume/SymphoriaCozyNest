@@ -19,7 +19,15 @@ local targets = {
   elementId = 'element', elementList = 'element', elementIds = 'element', elementIdList = 'element',
   triggerElementId = 'element', triggerElementList = 'element', addElementList = 'element',
   removeElementList = 'element', targetElementList = 'element', ownElementList = 'element',
+  bulletElements = 'element',
   bulletId = 'bullet', bulletID = 'bullet', bulletIdList = 'bullet', bulletSourceId = 'bulletSource',
+}
+-- ConfigResourceMap has per-player and aggregate variants. Paths and preload
+-- counts describe assets, not attack counts. Only bulletElements carries IDs.
+local resources = {
+  'get_elements','get_bulletElements','get_bullets','get_bulletExtraPreloadCounts',
+  'get_allSummonInfos','get_summonItemUnitID','get_summonUnitID','get_extraSkills',
+  'get_henShinInfos','get_graphs','get_timelines','get_allSkillAnimations',
 }
 local function getter(g, value, name) return g.invoke(value, name, {}) end
 local function attempt(fn, ...)
@@ -204,6 +212,21 @@ local function run(p, api, order)
       emit('object',path,'INVALID',class,'validity'); return
     end
     active[key] = path
+    if class == NS .. 'ConfigResourceMap' then
+      local empty = {}
+      for _,name in ipairs(resources) do
+        spend(3)
+        if api.hasMethod(g,value,name,0) then
+          local ok,items = pcall(getter,g,value,name)
+          if not ok then emit('field',path .. '.' .. name,'ERROR',class,'getter',items)
+          elseif not scalar(items) and attempt(api.count,g,items) == 0 then empty[#empty+1] = name
+          else visit(path .. '.' .. name,items,depth+1,targets[name:sub(5)]) end
+        end
+      end
+      emit('object',path,'OK',class,'emptyLists',table.concat(empty,';'))
+      active[key] = nil
+      return
+    end
     local fields, children, seen = {}, {}, {}
     local function member(name,fn)
       spend(2)
@@ -259,6 +282,19 @@ local function run(p, api, order)
     else emit('field',path,'UNSUPPORTED',class,'type') end
   end
 
+  local function resourceMaps()
+    spend(6)
+    local control = g.invoke(manager,'GetSkillControlConfig',INT,id)
+    if not control or getter(g,control,'get_isValidConfig') ~= true then
+      emit('field','resources','MISSING','','GetSkillControlConfig'); return
+    end
+    for _,name in ipairs({'get_skillResourceMaps','get_skillResourceMap'}) do
+      reset()
+      local ok,value = pcall(getter,g,control,name)
+      if ok then visit('resources.' .. name,value,0)
+      else emit('field','resources.' .. name,'ERROR',tostring(control),'getter',value) end
+    end
+  end
   local function skill()
     local direct,data = pcall(g.invoke,manager,'GetById',INT,id)
     if not direct then emit('field','direct','ERROR','','GetById',data); data=nil end
@@ -294,6 +330,8 @@ local function run(p, api, order)
     source,id = 'skill',skillId
     local ok,err = pcall(skill)
     if not ok then emit('field','players','ERROR','','skill',err) end
+    local found,message = pcall(resourceMaps)
+    if not found then emit('field','resources','ERROR','','GetSkillControlConfig',message) end
     emit('endSkill','players',ok and 'OK' or 'ERROR')
   end
   local tables = {}

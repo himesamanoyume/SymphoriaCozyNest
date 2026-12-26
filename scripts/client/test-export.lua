@@ -64,6 +64,8 @@ local function run(mode)
     [ns..'ConfigTBuffElementParams']={'get_duration','get_triggerElementId','get_maxStack','get_cycle','get_empty','get_large'},
     [ns..'ConfigFormulaParams']={'get_function_1','get_function_2'},
     [ns..'ConfigBulletConfig']={'get_elementList'},
+    [ns..'ConfigResourceMap']={'get_elements','get_bulletElements','get_bullets','get_allSummonInfos','get_extraSkills','get_allSkillAnimations'},
+    [ns..'ConfigSummonInfo']={'get_summonUnitID','get_inheritType'},
     ['Dictionary']={'get_Count',meta('ContainsKey',false,{'System.String'})},
     ['Azur.Core.Collection.ConfigArray`1']={'get_Length',meta('get_Item',false,{'System.Int32'})},
   }
@@ -116,8 +118,14 @@ local function run(mode)
     end
     if k=='GetById' then if arg1==550929 then return data end; return nil end
     if k=='GetSkillControlConfig' then
-      if arg1==12 then return obj('Control',{get_isValidConfig=true,get_skillControlData=obj('Empty',{
-        get_skillPlayers=list({}),get_framePerSecond=60,get_skillId=12,get_isValidConfig=true,get_switchByMoveType=false}),get_skillResourceMaps=list({})}) end
+      if arg1==12 then
+        local map=obj(ns..'ConfigResourceMap',{get_elements=list({ref(65)}),get_bulletElements=list({720,8}),
+          get_bullets=list({str('Config/Battle/BulletList/ast_bullet_107001011.asset')}),get_extraSkills=list({}),
+          get_allSkillAnimations=list({}),get_allSummonInfos=list({obj(ns..'ConfigSummonInfo',{get_summonUnitID=99,get_inheritType=3})})})
+        return obj('Control',{get_isValidConfig=true,get_skillControlData=obj('Empty',{
+          get_skillPlayers=list({}),get_framePerSecond=60,get_skillId=12,get_isValidConfig=true,get_switchByMoveType=false}),
+          get_skillResourceMaps=list({map}),get_skillResourceMap=map})
+      end
       return nil
     end
     if k=='GetObject' then
@@ -172,7 +180,7 @@ local function run(mode)
     local before=resolving
     mod.on_tick(ctx)
     assert(resolving-before<40,'unbounded reference work')
-    if mode=='stop' and resolving>0 then stopped=true; break end
+    if mode=='stop' and resolving>2 then stopped=true; break end
   end
   if not stopped then mod.on_tick(ctx) end
   assert(mod.on_stop())
@@ -190,6 +198,8 @@ local function run(mode)
   local function has(s) assert(text:find(s,1,true),s) end
   has('localId=-1214574044936151804'); has('get_duration=0'); has('get_maxStack=3'); has('get_function_2=2053')
   has('CYCLE'); has('LIMIT'); has('EMPTY'); has('request\telement\t9\troot\tOK'); assert(counts[9]==1)
+  has('resources.get_skillResourceMaps[0].get_bullets[0]'); has('resources.get_skillResourceMap.get_elements[0]')
+  has('get_summonUnitID=99'); has('get_inheritType=3'); has('ast_bullet_107001011.asset'); assert(counts[720]==1 and not counts[107001011])
   if mode=='unsupported' then has('UNRESOLVED'); assert(resolving==0)
   else
     has('get_eventFrame\tOK'); has('0=0;1=7'); has('get_startFrame=7'); has('get_bad\tERROR'); has('CONFLICT'); has('request\tbullet\t55')
