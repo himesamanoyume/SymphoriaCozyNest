@@ -13,7 +13,7 @@ import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext, type EffectSource } from './effects';
 import { petEffectAt, petEffectGroup, petExtraEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
-import { contactLayers, petContactRules, techniqueParts } from '../combat/rules/petHits';
+import { contactLayers, petContactRules, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
 
 export function petTechniqueDamage(pet: PetSkillData, facts?: PetOpening['facts']): DamageComponent[] {
   return techniqueParts(petTechniques(pet)[0], facts);
@@ -110,7 +110,8 @@ export function evaluatePetTechnique(
   ]);
   const triggers = [...traits, ...panel.factors, skill].map(s => s.id).filter(id => petContactRules.has(id))
     .map(id => id === skill.id ? source : petExtraEffects.get(id)).filter((e): e is EffectSource => !!e);
-  const max = Math.max(factor?.limit ?? 0, ...triggers.flatMap(s => s.effects.map(e => e.maxStacks ?? 1)));
+  const dance=windDanceCaps[skill.id]??0;
+  const max = Math.max(dance,factor?.limit ?? 0, ...triggers.flatMap(s => s.effects.map(e => e.maxStacks ?? 1)));
   const times = 1; // 轴首仅施放一次；多枚、连段与周期已经在施放记录中展开。
   let contacts = 0;
   for (const [index, segment] of segments.entries()) {
@@ -125,12 +126,6 @@ export function evaluatePetTechnique(
     const nextStage = segment.petStage === 1 && segments[index-1]?.petStage === 0;
     if (skill.id === '50005601' && nextStage) for (const branch of branches) {
       addPetAttributes(branch.panel, panel.base, { 7: 500 });
-    }
-    if ((skill.id === '50030501' || skill.id === '50030601') && nextStage) {
-      for (const [i, branch] of branches.entries()) {
-        addPetAttributes(branch.panel, panel.base, { 1001: 120 });
-        branchLabels[i] = [...branchLabels[i], '风舞（首段合计按一次命中）'];
-      }
     }
     for (let left = segment.hits; left > 0;) {
       const hits = contacts < max ? 1 : left;
@@ -154,6 +149,12 @@ export function evaluatePetTechnique(
       });
       const damage = directPetExpectation(outcomes,hits) * times;
       parts.push({ component, damage, outcomes });
+      if (dance && segment.petStage===0 && contacts<dance) {
+        for (const [i,branch] of branches.entries()) {
+          addPetAttributes(branch.panel,panel.base,{1001:120});
+          branchLabels[i]=[...branchLabels[i].filter(label=>!label.startsWith('风舞 · ')),`风舞 · ${contacts+1}层（按风暴逐击估算）`];
+        }
+      }
       contacts += hits;
       left -= hits;
     }

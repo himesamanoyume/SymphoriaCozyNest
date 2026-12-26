@@ -409,7 +409,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (id === '50074702' && clause.includes('自身生命值高于80%')) return record('操作假设', '按奇波自身生命高于80%时在本次特技前提高暴击率', ['petCondition', 'evaluatePetTechnique']);
       if (id === '50054401' && clause.includes('移动速度')) return record('明确不适用', '不模拟移动耗时，移动速度不折算为伤害');
-      if (['50030501', '50030601'].includes(id) && clause.includes('风舞')) return record('操作假设', '按风暴首段合计一次命中，仅消散段享受一层风舞', ['evaluatePetTechnique']);
+      if (['50030501', '50030601'].includes(id) && clause.includes('风舞')) return record('操作假设', '按同级倍率拆分风暴，每击后叠一层，消散段只受益。库库尔上限10层，库库尔克15层，持续16秒', ['windDanceCaps','evaluatePetTechnique','petCombatTriggers']);
       if (['50029301', '50029401', '50029501'].includes(id) && /低热|高热/.test(clause)) return record('操作假设', '按特技前已过时间进入对应形态，高热只替换末段', ['techniqueParts', 'petCondition']);
       if (id === '50081401' && clause.includes('每0.2秒')) return record('操作假设', '按 rollingContacts 明确指定滚动接触次数，不从总时长推算接触', ['techniqueParts']);
       const self = program.self;

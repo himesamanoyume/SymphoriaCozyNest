@@ -49,6 +49,9 @@ export function conditionalParts(skill: string, program: PetProgram, source: Dam
   return parts;
 }
 
+/** 风暴正文写明命中后获得；按同级倍率拆出的风暴击数叠层，消散段只受益。 */
+export const windDanceCaps:Readonly<Record<string,number>>={'50030501':10,'50030601':15};
+
 /** 按已建模的伤害事件触发，不能给无伤害的特技套用命中类易伤。 */
 export const petContactRules = new Set(['5101607', '5101609', '5101643', '520171', '520201', '531019', '533817', '50047001', '50081701',
   '50022001', '50075301', '50060201', '50075503', '50063901','50081901','50082001']);

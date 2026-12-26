@@ -53,9 +53,12 @@ it('中毒按100%穿透，不当作真实伤害；先前命中叠风舞只影响
   const poison = run('500897').parts.at(-1)!;
   expect(poison.outcomes).toHaveLength(3);
   expect(poison.outcomes[2].probability).toBeCloseTo(0.15 ** 3);
-  const storm = run('500306').parts, panel = petOutputPanel(builds, '500306')!;
-  const atk = storm.map(p => p.outcomes[0].result.breakdown.base * 100 / p.component.ratio);
-  expect(atk[1] - atk[0]).toBeCloseTo(panel.base['1'] * 0.012);
+  for(const [id,cap,hits] of [['500305',10,20],['500306',15,28]] as const) {
+    const storm=run(id).parts.filter(p=>!p.component.secondary),panel=petOutputPanel(builds,id)!;
+    const atk=storm.flatMap(p=>Array<number>(p.component.hits).fill(p.outcomes[0].result.breakdown.base*100/p.component.ratio));
+    expect(atk).toHaveLength(hits+4);
+    for(const [i,n] of atk.entries()) expect(n-atk[0]).toBeCloseTo(panel.base[1]*0.012*Math.min(i,cap));
+  }
 });
 
 it('折光表皮只提高光超限，重复来源与正文不能再加一次', () => {

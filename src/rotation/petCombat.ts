@@ -6,7 +6,7 @@ import { resolvedAttributes } from '../logic/effects';
 import { petEffectAt } from '../logic/petEffects';
 import { executeComponent } from '../logic/petOutput';
 import { addPetAttributes, openingBranches, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
-import { conditionalParts, petContactRules, techniqueTiming } from '../combat/rules/petHits';
+import { conditionalParts, petContactRules, techniqueTiming, windDanceCaps } from '../combat/rules/petHits';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { petPrograms } from '../combat/rules/petProgram';
 import { petCondition } from '../combat/rules/petConditions';
@@ -138,7 +138,7 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
   if (state?.attribute==='overloadStrength') add(skillId,'超限强度提高',{on:'petEnd',skillId},{1229:state.percent*100},state.seconds);
   if (skillId==='50005601') add(skillId,'疾风圣羽',{...hit,petStage:0,stageEnd:true},{7:500},16);
   if (['50013001','50013101'].includes(skillId)) add(skillId,'暴击伤害提高',{...hit,firstGroupEnd:true},{8:450},16);
-  if (['50030501','50030601'].includes(skillId)) add(skillId,'风舞',{...hit,petStage:0,stageEnd:true},{1001:120},16,10);
+  if (windDanceCaps[skillId]) add(skillId,'风舞',{...hit,petStage:0},{1001:120},16,windDanceCaps[skillId]);
   return triggers;
 }
 
