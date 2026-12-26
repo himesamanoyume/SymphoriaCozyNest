@@ -383,7 +383,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 16,
+    engine: 17,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -1576,6 +1576,7 @@ export default function Rotation() {
             按完整动作时长衔接，直接命中在动作结束时依次结算，切换按 0.25 秒估算。命中次数缺失时按动作标签或倍率估算，缺少削韧数据的段只计伤害。有回能间隔的同一伤害元素在一次施放的同一时刻只回复一次。特殊回能、条件派生和取消时机未完全覆盖。搜索仅比较已评估的候选。
             {team.some(m=>m.heroId==='199008') && ' 枫糖法阵按每秒一次、共十次估算，重复施放刷新。继承连击取当前主控攻击力，二定弦爆炸取枫糖面板。'}
             {team.some(m=>m.heroId==='107002') && ' 米砂拾取只计行前等待，搜索按一次拾取同类全部种子估算。'}
+            {team.some(m=>m.heroId==='108003') && ' 米蒂闪电球按 2 秒内均匀放电估算，弱球 6 次，强球和反击球各 12 次。蓄电满蓄力按三箭全中、三球同时放电估算，额外两箭未确认的直伤不计。'}
             {' 火印记灼烧与奇波持续伤害按施加时的面板和目标状态估算，按时逐跳扣血，目标阵亡后不转移。奇波同类持续伤害满层后按新层替换最早层估算。'}
             {team.some(m=>m.heroId==='101008') && ' 佩佩强化重击四段共用一条动作时长，按四段均分估算。'}
             {team.map(m => m.pet && !rotationData?.joint?.pets[m.pet] ? ` ${petMap[m.pet]?.name ?? '所选奇波'}缺少独立技能映射，未计入其特技和合击。` : '')}

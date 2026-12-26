@@ -136,6 +136,27 @@ function accruedDamage(dot:TimedDamage,tick=dot.tick) {
   return dot.settled+dot.fullExpected*((tick-dot.refreshedAt)/dot.ticks);
 }
 
+interface SummonCycle {
+  kind:'木棺周期'|'法阵周期';
+  action: RotationSegment;
+  next: number;
+  round: number;
+  stage: number;
+  shocks: number;
+  groups: DamageComponent[][];
+}
+
+interface ElectricCycle {
+  kind:'闪电球';
+  action: RotationSegment;
+  next: number;
+  round: number;
+  start: number;
+  wave: number;
+  count: number;
+  key: symbol;
+}
+
 interface SimState {
   time: number;
   waveIndex: number;
@@ -145,7 +166,7 @@ interface SimState {
   echoDue: Map<number, number[]>;
   triggerDue: Map<string, number>;
   follows: Map<number, FollowState>;
-  cycles: Map<number, { kind:'木棺周期'|'法阵周期'; action: RotationSegment; next: number; round: number; stage: number; shocks: number; groups: DamageComponent[][] }>;
+  cycles: Map<number|symbol, SummonCycle|ElectricCycle>;
   dots: TimedDamage[];
   energy: Map<number, ActorEnergy>;
   pets: Map<number,PetHistory>;
@@ -184,7 +205,8 @@ interface PlannedPart {
 }
 
 interface StepOptions {
-  tick?: '木棺周期'|'法阵周期';
+  tick?: '木棺周期'|'法阵周期'|'闪电球';
+  discharge?: ElectricCycle;
   active?: number;
   /** 本动作开始前需要额外等待的角色切换时间（毫秒） */
   switchMs?: number;
@@ -1123,6 +1145,17 @@ export class RotationRunner {
       if (!next) break;
       const at = next.next;
       if (at > Math.min(until,this.maxMs)) break;
+      if (next.kind==='闪电球') {
+        const {action,wave,key,start,count}=next;
+        const rounds=action.component.hits;
+        if (++next.round===rounds || wave!==state.waveIndex) state.cycles.delete(key);
+        else next.next=start+Math.round(2000*(next.round+1)/rounds);
+        if (wave!==state.waveIndex || at<state.time) continue;
+        this.recoverUntil(state.time,at,active);
+        state.time=at;
+        this.runStep({...action,component:{...action.component,hits:count}}, {startMs:at,tick:next.kind,active,discharge:next});
+        continue;
+      }
       const field=next.kind==='法阵周期';
       next.next += field ? 1000 : 3000;
       const origin = next.action;
@@ -1356,7 +1389,8 @@ export class RotationRunner {
       if (forms.ruby) forms.ruby={...forms.ruby,chain:false};
     }
     const lightHeavy=actor.heroId==='112002' && (actor.grade??0)>=2 && forms.previous?.kind==='星鸣技' && (firstPart.block??firstPart.key)==='11200201:2';
-    const reason = tick ? undefined : firstPart.nativeElementId===199008038 || firstPart.key==='19900813:1' ? '法阵由星决自动生成'
+    const reason = tick ? undefined : firstPart.category==='闪电球' ? '闪电球需要对应的蓄力或精准防御反击箭命中'
+      : firstPart.nativeElementId===199008038 || firstPart.key==='19900813:1' ? '法阵由星决自动生成'
       : action.skillId === '10101412' && firstPart.summon && !firstPart.summonCast
       ? '木棺周期由召唤动作自动结算' : action.prerequisiteMissing ? `需先执行前置段：${action.prerequisiteMissing}`
       : action.source === 'hero' ? missingFollow(forms, actor, firstPart, start) : undefined;
@@ -1399,6 +1433,10 @@ export class RotationRunner {
     const grade=actor.grade??0;
     const will=hero && state.will && state.will.until>end && ['精准防御','完美招架'].includes(actionKind) ? state.will : undefined;
     const charged=hero==='108003' && firstPart.nativeElementId===108003126 && (forms.charged??0)>start;
+    // 手填的放电行只提供等待、目标数及伤害组。倍率与跳数一律取对应箭矢的同级配置。
+    const electric=hero==='108003' ? firstPart.discharge : undefined;
+    const writtenBall=electric && parts.find(p=>p.component.key===electric.key);
+    if (electric) parts=parts.filter(p=>p.component.category!=='闪电球');
     const boxing=hero==='101007' && actionKind==='星鸣技' && forms.enhancedEcho;
     const fire=hero==='101003' && forms.secondFire && firstPart.nativeElementId===101003105;
     const protectedEcho=hero==='108005' && action.skillId==='10800512' && !!parts.find(p=>p.component.nativeElementId===108005129);
@@ -1582,10 +1620,6 @@ export class RotationRunner {
         part:{...part,component,componentKey:component.key,consume:{},produce:{},delayMs:0},derived:name,marksBefore:after,marksAfter:after,markedOnly,
       });
       for (const extra of d.followHits??[]) append(extra,'投枪连击');
-      if (d.discharge) {
-        const written=parts.some(p=>p.component.key===d.discharge?.key);
-        for(let n=written?1:0;n<(charged?3:1);n++) append(d.discharge,'闪电球');
-      }
       if (d.firework) append(d.firework,'焰火引爆',true);
       if (d.automaticBasic && !parts.some(p=>p.component.nativeSkillId==='10100702')) {
         for (const extra of d.automaticBasic) append(extra,'普攻自动追击');
@@ -1709,7 +1743,7 @@ export class RotationRunner {
     if (!tick) state.follows.set(actor.index, forms);
     if (!tick && actor.heroId === '101014' && action.source === 'hero') {
       const current = state.cycles.get(actor.index);
-      if (current && current.stage < 3 && (summon || actionKind === '星携技' || parts.some(p => p.component.nativeSkillId === '10101404'))) {
+      if (current?.kind==='木棺周期' && current.stage < 3 && (summon || actionKind === '星携技' || parts.some(p => p.component.nativeSkillId === '10101404'))) {
         current.stage = Math.min(3,current.stage + (actionKind === '星决技' ? 2 : 1));
         dispatchBattleEvent(state,actor.index,{ kind:'coffinUpgrade',skill:action.skillId,cast:actCast });
       } else if (!current && summon && summon.component.coffinCycles) {
@@ -2136,7 +2170,11 @@ export class RotationRunner {
           else {
             dispatchBattleEvent(state, action.actor, hitEvent);
             if (hitBroken) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'brokenHit'});
-            if (partKind==='重击' && single.type==='normal' && !single.secondary) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heavyContact'});
+            if (partKind==='重击' && single.type==='normal' && !single.secondary) {
+              // 蓄电三箭共读产印前的库存，额外箭矢只有直击触发，不自行复制本体伤害。
+              const arrows=charged && hitIndex===0 && single.nativeElementId===108003126 ? 3 : 1;
+              for(let i=0;i<arrows;i++) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heavyContact',hit:i?hitSeq++:thisHit});
+            }
             if ((lightHeavy || heavyChain(hero??'')?.stage(firstPart)) && thisHit===1) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'derivedHeavy'});
             if (contacts?.fourthBasic) signal('fourthBasic',targets);
             if (contacts?.enhancedHeavy) signal('enhancedHeavy',targets);
@@ -2171,6 +2209,15 @@ export class RotationRunner {
             dispatchBattleEvent(state, action.actor, { kind: 'broken', skill: hitSkillId, cast: actCast });
           }
           if (killedAny) dispatchBattleEvent(state, action.actor, { kind: 'kill', skill: hitSkillId, cast: actCast, hit: thisHit });
+          if (electric && part.component.discharge===electric && hitIndex+1===hitCount) {
+            // 正文只确定持续两秒。每轮均分时刻，三球同时放电，重复施放可并存；不带到下一波。
+            const start=end+(writtenBall?.delayMs??0);
+            const key=Symbol();
+            state.cycles.set(key,{kind:'闪电球',key,start,wave:state.waveIndex,round:0,count:charged?3:1,
+              next:start+Math.round(2000/electric.hits),action:{...(writtenBall??part),component:electric,componentKey:electric.key,
+                kind:'闪电球',durationMs:0,chainMs:0,delayMs:0,cooldownMs:0,hitCooldownMs:undefined,energyCost:0,
+                consume:{},produce:{},heals:false,requirePayment:false,parts:undefined}});
+          }
           if (sym && part.source === 'hero') {
             if (!sym.wind && isSymphoriaWhisperHit(part.component.nativeElementId, actorGrade)) {
               sym.whispers += 1;
@@ -2230,7 +2277,8 @@ export class RotationRunner {
             startMs: start, endMs: end, timeMs: end,
             durationMs: joint ? actionMs : part.durationMs || action.durationMs, chainMs,
             delayMs: item === planned[0] ? action.delayMs : part.delayMs, targetCount: targets.length, damage: hitDamage,
-            ...(hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
+            ...(options.discharge ? {hit:(options.discharge.round-1)*hitCount+hitIndex+1,hitTotal:options.discharge.action.component.hits*hitCount}
+              : hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
             enemies: this.snapshots(end),
             buffs: [...activeBuffs(effects, part.actor, end), ...snapshot.buffs],
             marks: { ...(hitIndex + 1 < gainHit ? item.marksBefore : item.marksAfter) },

@@ -992,6 +992,29 @@ test('排轴的嘟噜灵子按星级给艾妮丝回能，卸下后原轴复算',
   await expect.poll(amount).toBeCloseTo(initial, 3);
 });
 
+test('米蒂的手填闪电球与蓄电三箭共用两秒放电，刷新回放不重算施放', async ({page})=>{
+  await page.addInitScript(()=>{
+    if (!localStorage.getItem('symphoria.rotationTeam.v2')) localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+      ['108003','',''].map(heroId=>({heroId,level:100,grade:0,pet:null,equipment:[]}))));
+  });
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await addSkillRow(page,0,'迅风箭');
+  await addMainSkillRow(page,'破空箭','重击 第三击');
+  await addMainSkillRow(page,'破空箭','闪电球');
+  await page.locator('.axis-seg').last().locator('.axis-seg-time input').fill('0.5');
+  const rows=page.locator('.rotation-detail-row');
+  const ticks=rows.filter({hasText:'闪电球'});
+  await expect(ticks).toHaveCount(36);
+  const endTime=(text:string)=>Number(text.match(/→ (\d+\.\d+)s/)?.[1]);
+  const arrow=endTime(await rows.filter({hasNotText:'闪电球'}).last().innerText());
+  expect(endTime(await ticks.last().innerText())-arrow).toBeCloseTo(2.5);
+  const replay=await readReplay(page);
+  await page.reload();
+  await expect(ticks).toHaveCount(36);
+  expect((await readReplay(page)).rows).toEqual(replay.rows);
+});
+
 test('艾妮丝星决周期到点回能，空闲超过持续时间也只结算十跳', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
     ['112002', '', ''].map(heroId => ({ heroId, level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] })),

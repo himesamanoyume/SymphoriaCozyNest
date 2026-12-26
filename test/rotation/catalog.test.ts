@@ -4,6 +4,7 @@ import { elementAdvantage } from '../../src/logic/damage';
 import { sharedHash } from '../../src/rotation/version';
 import { expect, it } from 'vitest';
 import { compileSkills } from '../../src/combat/axisCompiler';
+import { compileAxisEffects } from '../../src/combat/rules/axisEffects';
 import { buildCastPlans, paymentVariants } from '../../src/rotation/casts';
 import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
 import { solveRotation } from '../../src/rotation/solve';
@@ -134,6 +135,59 @@ it('卡塔露只有持盾后才能在末击实付，星鸣自身产地不能倒�
   const rows=run(action('重击'),cost,cost);
   expect(rows.filter(r=>r.type==='overload'&&!r.skipped)).toHaveLength(1);
   expect(rows.at(-1)?.marks.地).toBe(1);
+});
+
+it('米蒂三类闪电球均在两秒内逐次放电，可重叠、跨动作和独立击杀，不转移到下一波',async()=>{
+  const m=character('108003',0);
+  const full=m.action('重击',2);
+  for(const [cast,count] of [[m.action('重击',1),6],[full,12],[m.action('精准防御'),12]] as const) {
+    const [arrow,ball]=cast.parts!;
+    const runner=createRotationRunner(m.input);
+    runner.step(cast);
+    const fork=runner.clone();
+    const result=runner.finish();
+    expect(result.actions).toBe(1);
+    const ticks=result.rows.filter(r=>r.category==='闪电球');
+    expect(ticks.map(r=>r.timeMs)).toEqual(Array.from({length:count},(_,i)=>200+Math.round(2000*(i+1)/count)));
+    expect(ticks.map(r=>r.hit)).toEqual(Array.from({length:count},(_,i)=>i+1));
+    expect(ticks.every(r=>r.segmentId===ball.id && r.durationMs===0 && r.hitTotal===count)).toBe(true);
+    expect(m.run({...cast,parts:[arrow]}).map(r=>r.damage)).toEqual(result.rows.map(r=>r.damage));
+    expect(m.run(ball)[0].skipped).toContain('闪电球');
+    const delayed=m.run({...cast,parts:[arrow,{...ball,delayMs:750,produce:{雷:3}}]});
+    expect(delayed.at(-1)).toMatchObject({timeMs:2950,marks:result.rows[0].marks});
+    fork.step(cast);
+    expect(fork.finish().rows.filter(r=>r.category==='闪电球')).toHaveLength(count*2);
+    expect(runner.finish()).toEqual(result);
+  }
+  const [arrow]=m.run(full);
+  const hp=arrow.damage+1;
+  const one={...m.input.waves[0],enemies:[{...m.input.waves[0].enemies[0],hp,maxHp:hp}]};
+  const solved=await solveRotation({...m.input,auto:true,actions:[{...full,cooldownMs:10000,hitCooldownMs:10000}],waves:[one]});
+  expect(solved.solutions[0]).toMatchObject({order:[full.id],killTimeMs:367,totalDamage:hp});
+  const two=simulateRotation({...m.input,segments:[full],waves:[one,...m.input.waves]});
+  expect(two.totalDamage).toBe(hp);
+  expect(two.rows).toHaveLength(2);
+  const expiring=simulateRotation({...m.input,segments:[full],effects:[{id:'a',name:'增伤',kind:'damage',scope:'team',durationMs:1201,stacks:1,value:100}]});
+  expect(expiring.rows[6].timeMs).toBe(1200);
+  expect(expiring.rows[6].damage).toBeGreaterThan(expiring.rows[7].damage);
+});
+
+it('米蒂蓄电三箭按产印前的雷库存触发飞行试验，放电不重复叠层',()=>{
+  const m=character('108003',1), actor=m.input.actors[0];
+  const program=compileAxisEffects([{id:'1900400',level:5,label:'飞行试验',text:''}]);
+  const stats={raw:actor.panel,totals:actor.panel,axisSources:[],bundles:[],selfMods:{}};
+  const echo=m.action('星鸣技');
+  const full=m.action('重击',2);
+  for(const 雷 of [1,2]) {
+    const start={...echo,parts:echo.parts!.map((part,i)=>({...part,produce:{雷:i===0?雷:0}}))};
+    const result=simulateRotation({...m.input,actors:[{...actor,buffs:{stats,program}}],segments:[start,full]});
+    const ticks=result.rows.filter(r=>r.category==='闪电球');
+    expect(result.actions).toBe(2);
+    expect(ticks).toHaveLength(36);
+    expect(ticks.map(r=>r.timeMs)).toEqual(Array.from({length:36},(_,i)=>400+Math.round(2000*(1+Math.floor(i/3))/12)));
+    expect(ticks.every(r=>(r.calculations![0].panel['58']??0)===(雷===2?1680:0))).toBe(true);
+    expect(ticks.at(-1)?.marks.雷).toBe(雷+1);
+  }
 });
 
 it('米蒂蓄电只消耗一次，枫糖跟随真伤不回流，寒悠悠焰火只在命中后的窗口内引爆',()=>{
