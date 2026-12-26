@@ -9,6 +9,8 @@ import { addPetAttributes, openingBranches, priorTechnique, type PetOpening } fr
 import { conditionalParts, petContactRules, techniqueTiming } from '../combat/rules/petHits';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { petPrograms } from '../combat/rules/petProgram';
+import { petCondition } from '../combat/rules/petConditions';
+import { afterHitTraits } from '../combat/formulas/petAfterHit';
 import { petStates } from '../combat/rules/petStates';
 import { directPetExpectation, secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import type { RotationBuffTrigger, RotationSegment, RotationTriggeredBuff } from './types';
@@ -23,7 +25,23 @@ export interface PetCombat {
   opening: PetOpening;
 }
 
-export interface PetHistory { casts: number; last: number; contacts: number }
+export interface PetHistory {
+  casts: number; last: number; contacts: number;
+  hoof?: readonly {until:number;miss:number}[];
+}
+
+/** 同时命中多只敌人只计一次抽样。按近五秒至少一次暴击的概率估算后续削韧。 */
+export function hoofEfficiency(history:PetHistory,time:number) {
+  const miss=history.hoof?.reduce((p,h)=>time<h.until?p*h.miss:p,1)??1;
+  return (1-miss)*afterHitTraits['5101218'].percent;
+}
+
+export function recordHoof(history:PetHistory,time:number,chance:number) {
+  const events=(history.hoof??[]).filter(h=>h.until>time);
+  const last=events[events.length-1];
+  if (last?.until===time+5000) events.pop();
+  history.hoof=[...events,{until:time+5000,miss:(1-chance)*(last?.until===time+5000?last.miss:1)}];
+}
 
 export interface PetCycle {
   kind:'奇波周期';
@@ -72,6 +90,10 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
   };
   for (const source of [...traits,...factors]) {
     const {id}=source, name='title' in source ? source.title : source.name;
+    const condition=petCondition(id);
+    if (condition?.post && condition.postSeconds) add(id,name,{on:'petEnd',skillId},condition.post,condition.postSeconds);
+    if (id==='531096') triggers.push({trigger:{on:'petKill'},buff:{id:`petSelf:${owner}:${id}`,owner,scope:'pet',name,
+      mods:{allElement:petCondition(id,{defeatedEnemy:true})!.allElement},stackMode:'refresh'}});
     if (petContactRules.has(id)) {
       const effect=petEffectAt(id,1);
       if (!effect) continue;

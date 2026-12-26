@@ -32,7 +32,7 @@ import { abyssCritical, abyssSetup } from './abyss';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
 import { petAilmentIds } from '../combat/rules/petSecondary';
-import { prepareTechnique, techniqueRoll, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
+import { hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
 import { periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
@@ -588,6 +588,15 @@ function evaluateActorSnapshot(
     snapshots.push(item);
   };
   const modSources: RotationModSource[] = [];
+  const hoof=heroMode?undefined:state.pets.get(actorIndex)?.hoof;
+  if (hoof?.length) {
+    const value=hoofEfficiency(state.pets.get(actorIndex)!,time);
+    if (value>0) {
+      const name=`铁蹄 · 期望架势破坏效率 +${Number(value.toFixed(2))}%`;
+      bundles.push({name,sourceId:'5101218',white:false,attributes:{222:value*100}});
+      addSnapshot({id:`hoof:${actorIndex}`,name,kind:'efficiency',value,stacks:1,remainingMs:hoof[hoof.length-1].until-time});
+    }
+  }
   if (harmony) {
     const label=`深渊 · 谐动（${harmony}印记）`;
     bundles.push({name:label,sourceId:'2030003',attributes:{125:3000},white:false});
@@ -1165,7 +1174,10 @@ export class RotationRunner {
     state.totalDamage+=damage;
     enemy.alive=enemy.hp>0;
     if (enemy.alive) syncEnemyBars(enemy,time,this.input.effects);
-    else dispatchBattleEvent(state,part.actor,{kind:'kill',skill:part.skillId,enemies:[enemy.instance]},part.source==='pet'?'pet':'main');
+    else {
+      dispatchBattleEvent(state,part.actor,{kind:'kill',skill:part.skillId,enemies:[enemy.instance]},part.source==='pet'?'pet':'main');
+      if (part.source==='pet') runTriggersForActor(state,this.actorMap,part.actor,time,{on:'petKill'});
+    }
     if (this.collectRows && dot.calculation) {
       const base=dot.calculation;
       const calc:RotationRowCalculation={wave:base.wave,enemyName:base.enemyName,result:base.result,panel:base.panel,snapshotMs:time-dot.tick*dot.interval,
@@ -1489,7 +1501,8 @@ export class RotationRunner {
     // 先按施放顺序预算印记，严格模式缺印时整个施放不启动且不改动状态。
     const planned: PlannedPart[] = [];
     const pet = action.source==='pet' && action.skillId===actor.petCombat?.skill ? actor.petCombat : undefined;
-    const history = state.pets.get(actor.index) ?? {casts:0,last:0,contacts:0};
+    const history:PetHistory = state.pets.get(actor.index) ?? {casts:0,last:0,contacts:0};
+    const hoof=actor.petCombat?.traits.some(t=>t.id==='5101218');
     if (pet && !tick) parts = prepareTechnique(pet,history,start,parts,pet.traits.some(t=>fateTraits.includes(t.id)) && hasFate(state,actor.index,start));
     const spirit=!tick && actor.heroId==='108002' && action.skillId==='10800213' && firstPart.spiritMoves;
     if (spirit) parts=parts.filter(p=>!isSummonHit(p.component));
@@ -2056,6 +2069,7 @@ export class RotationRunner {
         const brokenTargets:string[]=[];
         let hitBroken = false;
         let killedAny = false;
+        let hoofChance=0;
         const calculations: NonNullable<RotationRow['calculations']> = [];
         const comboTargets=comboHit ? new Map<EnemyState,ActorSnapshot>() : undefined;
         for (const enemy of targets) {
@@ -2078,6 +2092,8 @@ export class RotationRunner {
             return {probability:branch.probability,labels:extra.map(b=>b.name),result:computeDamage(single,branchPanel,part.heroLevel,target,mods)};
           });
           const result = outcomes?.[0].result ?? computeDamage(single, panel, part.heroLevel, target, mods);
+          if (hoof && part.source==='pet' && !single.secondary && enemy===targets[0])
+            hoofChance=outcomes?.reduce((n,o)=>n+o.probability*o.result.critRate,0)??result.critRate;
           const expected = strike?.damage ?? (outcomes ? outcomes.reduce((n,o)=>n+o.probability*o.result.expected,0) : result.expected);
           const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
           const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
@@ -2168,6 +2184,11 @@ export class RotationRunner {
           const hitElement = primaryElement(part.component.element);
           const thisHit = hitSeq++;
           if (pet && !single.secondary) { history.contacts++; petContacts++; }
+          if (hoofChance>0) {
+            recordHoof(history,end,hoofChance);
+            state.pets.set(actor.index,history);
+            state.buffRevision++;
+          }
           const enemies = instances(targets);
           const hitEvent = {
             kind: 'hit', action: partKind, skill: hitSkillId, cast: actCast, hit: thisHit, enemies,
@@ -2217,6 +2238,7 @@ export class RotationRunner {
             dispatchBattleEvent(state, action.actor, { kind: 'broken', skill: hitSkillId, cast: actCast,enemies:brokenTargets });
           }
           if (killedAny) dispatchBattleEvent(state, action.actor, { kind: 'kill', skill: hitSkillId, cast: actCast, hit: thisHit },origin);
+          if (killedAny && origin==='pet') runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petKill'});
           if (electric && part.component.discharge===electric && hitIndex+1===hitCount) {
             // 正文只确定持续两秒。每轮均分时刻，三球同时放电，重复施放可并存；不带到下一波。
             const start=end+(writtenBall?.delayMs??0);
@@ -2386,7 +2408,10 @@ export class RotationRunner {
             enemy.alive=enemy.hp>0;
             totalDealt+=actual;
             if (enemy.alive) syncEnemyBars(enemy,end,this.input.effects);
-            else dispatchBattleEvent(state,action.actor,{kind:'kill',skill:partSkillId,cast:actCast,hit:hitSeq++},'pet');
+            else {
+              dispatchBattleEvent(state,action.actor,{kind:'kill',skill:partSkillId,cast:actCast,hit:hitSeq++},'pet');
+              runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petKill'});
+            }
             if (this.collectRows) state.rows.push({
               index:state.rows.length,segmentId:part.id,actor:part.actor,actorName:actor.name,skillId:partSkillId,skillTitle:part.skillTitle,
               componentName:component.name,element:component.element,type:component.type,category:component.category,derived:'奇波附伤',

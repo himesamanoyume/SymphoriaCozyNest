@@ -355,7 +355,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       return record('操作假设', '按受益者的受疗加成24计入角色与装备治疗，同组取最高，治疗加成23另乘，乘区及取整未实测', ['healingReport', `hero-damage-local:${id}:1`]);
     }
     if (kind === 'trait' && id === '5101210') return record('操作假设', '仅按主控奇波已计分特技直伤期望的7%估算自身吸血，不含附伤和超限，非角色治疗', ['petAfterHit', '510121001']);
-    if (kind === 'trait' && id === '5101218') return record('操作假设', '主控奇波按同一施放分支内的逐击暴击率估算至少触发一次的概率，不折算为伤害或自动破架势', ['petAfterHit', '510121802']);
+    if (kind === 'trait' && id === '5101218') return record('操作假设', '毕业搭配按分支逐击估算至少一次暴击概率；排轴按过去5秒的暴击概率估算后续削韧，不折算为伤害或自动破架势', ['petAfterHit','hoofEfficiency','510121802']);
     if (kind === 'trait' && petProcIds.has(id)) return record('操作假设', '轴首按本体命中或暴击概率分支，不递归触发', [id]);
     if (kind === 'pet') {
       const source = pets.get(id)!;
@@ -450,7 +450,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '536001') return record('操作假设', '施放后仅改变奇波自身能量恢复速度，不预付下一次特技或角色星决蓄能', ['petResources']);
       if (['531019', '531053', '531123', '531124', '531159'].includes(id)) return record('操作假设',
         '无名元素只用正文与等级参数确定的单位；常驻、进战和伤害后分开估算', [`hero-damage-local:${id}:1`]);
-      if (['531067', '531068', '531069'].includes(id)) return record('明确不适用', '特技结束后才降低属性，不倒灌已结算的轴首特技');
+      if (['531067', '531068', '531069'].includes(id)) return record('操作假设', '特技结束后8秒内降低奇波属性，不倒灌已结算的轴首特技', ['petCondition','petCombatTriggers']);
       if (['531035', '532095', '532096', '532097', '536028'].includes(id)) return record('操作假设', '只读奇波自身 hpPercent，缺省不借用主控生命开关', ['petCondition']);
       if (['532062', '532063', '532064', '532077', '532078', '532079', '533802'].includes(id)) return record('操作假设', '按明确经过秒数与指定随机分支计周期性攻击、能量或减益，旧轴不预付', ['petCondition', 'timedTransfers']);
       if (['532098', '532099', '532100'].includes(id)) return record('操作假设', '等级覆盖与正文吻合，原生配置无名；轴首施放按治疗前获得一层耐心估算，不按跳数叠加', ['petRecovery']);

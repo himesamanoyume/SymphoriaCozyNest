@@ -19,6 +19,7 @@ export interface PetCondition {
   skillDamage?: number;
   extraShots?: number;
   post?: Record<string, number>;
+  postSeconds?: number;
   debuff?: 'defense' | 'attack' | 'vulnerability';
 }
 
@@ -44,11 +45,13 @@ const spells: Record<string, Condition> = {
   '5101304': f => f.normalCasts ? { post: { 1229: Math.min(f.normalCasts, 10) * 130 } } : undefined,
   '5101111': fixed({ immune: ['控制'] }),
   '5101103': fixed({ reduceTaken: { 全属性: 7 } }),
-  '5101219': fixed({ post: { 1001: 2000 } }),
+  '5101219': fixed({ post: { 1001: 2000 }, postSeconds:6 }),
+  '5101322': fixed({ post: { 53: 900 }, postSeconds:8 }),
+  '5101312': fixed({ post: { 60: 1400 }, postSeconds:15 }),
   '520168': (_, s) => s >= 20 ? { attributes: { 7: s >= 40 ? 1000 : 500 } } : undefined,
   '520180': shots(3), '520173': shots(6), '520181': shots(6),
   '531035': f => f.hpPercent === 100 ? { attributes: { 7: -170 } } : undefined,
-  '531067': fixed({ post: { 1001: -150 } }), '531068': fixed({ post: { 21: -250 } }), '531069': fixed({ post: { 7: -170 } }),
+  '531067': fixed({ post: { 1001: -150 },postSeconds:8 }), '531068': fixed({ post: { 21: -250 },postSeconds:8 }), '531069': fixed({ post: { 7: -170 },postSeconds:8 }),
   '531096': f => f.defeatedEnemy ? { allElement: -2.5 } : undefined,
   '532062': surge(500), '532063': surge(750), '532064': surge(1000),
   '532068': f => ({ energyPercent: (f.normalCasts ?? 0) * 0.6 }),

@@ -20,9 +20,9 @@ const pets:PetSkillsMap=read('pet-skills'),builds:PetBuildData=read('pet-builds'
 const foe={id:'e',name:'同一目标',category:'普通',elements:['无'],level:100,defense:1000,hp:1e9,maxHp:1e9,toughness:0,toughnessMax:0,
   canBreak:false,broken:false,brokenUntil:0,enraged:false,resistance:0,elementResistance:0};
 const target={...foe,advantage:0,suppression:true,enemyCategory:foe.category,enemyElements:foe.elements};
-function sample(id:string,level=100,innate:string|null=null,shinyFactor:string|null=null) {
+function sample(id:string,level=100,innate:string|null=null,shinyFactor:string|null=null,learned:string[]=[]) {
   const profile=builds.pets[id], pet=pets[id];
-  const build={...defaultPetBuild(profile),level,innate,shiny:!!shinyFactor,shinyFactor};
+  const build={...defaultPetBuild(profile),level,innate,shiny:!!shinyFactor,shinyFactor,learned};
   const panel=petOutputPanel(builds,id,build)!;
   const skill=petTechniques(pet,panel.level)[0];
   const damage=techniqueParts(skill);
@@ -328,6 +328,47 @@ it('特技的架势被破坏效率从下一击起只加给对应属性和命中�
   const result=simulateRotation({...input,waves:[{...input.waves[0],enemies:[enemy,enemy]}],data:{...data,weakBreak:{[id]:10000}},
     segments:[one,two,{...two,component:{...two.component,element:'火'}},{...two,delayMs:16000}]});
   expect(result.rows.map(r=>r.enemies.map(e=>e.toughness))).toEqual([[9900,10000],[9775,9900],[9675,9800],[9575,9700]]);
+});
+
+it('特技后自身状态按各自时限生效，首发不预付，节能模式只认本奇波击败',()=>{
+  for (const [id,attr,amount,ms] of [['500023','1',0.2,6000],['500056','53',900,8000],['500213','60',1400,15000]] as const) {
+    const {input,panel,action}=sample(id);
+    const runner=createRotationRunner(input);
+    runner.step(action);
+    const fork=runner.clone();
+    runner.step({...action,delayMs:ms-1001});
+    fork.step({...action,delayMs:ms-1000});
+    const first=(r:typeof runner)=>r.finish().rows.filter(row=>row.timeMs>1000)[0].calculations![0].panel[attr]??0;
+    const base=panel.totals[attr]??0;
+    expect(first(runner)).toBeCloseTo(base+(attr==='1'?panel.base['1']*amount:amount));
+    expect(first(fork)).toBeCloseTo(base);
+  }
+  const {input,action,panel}=sample('500023',100,null,null,['531067','531068','531069','531096']);
+  expect(panel.factors).toHaveLength(4);
+  const waves=[{...input.waves[0],enemies:[{...foe,hp:1,maxHp:1}]},input.waves[0]];
+  const own=simulateRotation({...input,waves,segments:[action,action]}).rows;
+  const hero=simulateRotation({...input,waves,segments:[{...action.parts[0],source:'hero',skillId:'test'},action]}).rows;
+  expect(own[0].calculations![0].panel['1']).toBe(panel.totals['1']);
+  expect(own[1].calculations![0].panel['1']).toBeCloseTo(panel.totals['1']+panel.base['1']*0.185);
+  expect(own[1].calculations![0].panel['21']).toBe(-250);
+  expect(own[1].calculations![0].panel['7']).toBeCloseTo(panel.totals['7']-170);
+  expect(own[1].calculations![0].result.breakdown.element).toBeCloseTo(0.975);
+  expect(hero[1].calculations![0].result.breakdown.element).toBe(1);
+});
+
+it('铁蹄按前序暴击概率从下一击提高削韧，同击两个目标共享，五秒到期',()=>{
+  const {input,action}=sample('500468');
+  const enemy={...foe,toughness:1e6,toughnessMax:1e6,canBreak:true};
+  const hit={...action.parts[0],targets:2,panel:{...action.panel,7:5000,230:100},component:{...action.component,hits:1}};
+  const runner=createRotationRunner({...input,waves:[{...input.waves[0],enemies:[enemy,enemy]}],data:{...data,weakBreak:{[hit.component.nativeElementId!]:10000}}});
+  runner.step(hit);
+  const fork=runner.clone();
+  runner.step(hit);runner.step(hit);
+  const rows=runner.finish().rows;
+  expect(rows.map(r=>r.calculations![0].panel['222']??0)).toEqual([0,1500,2250]);
+  expect(rows.map(r=>r.enemies.map(e=>e.toughness))).toEqual([[999900,999900],[999760,999760],[999612,999612]]);
+  fork.step({...hit,delayMs:4000});
+  expect(fork.finish().rows[1].calculations![0].panel['222']??0).toBe(0);
 });
 
 it('两页同配置的概率与叠层因子首发期望一致',()=>{
