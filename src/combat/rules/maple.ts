@@ -88,6 +88,11 @@ export function compileMaple(skills: ParsedSkill[], grade: number, formulas?: He
       skill.damage = skill.damage.filter(d => !legacy.includes(d));
     }
     for (const d of skill.damage) if (!d.castOnly && !d.mark && !d.markParent && d.type === 'normal') d.combo = { hit, burst };
+    if (skill.id === '19900813') {
+      const field = skill.damage.find(d => d.nativeElementId === 199008038 || d.key === '19900813:1');
+      const body = skill.damage.find(d => !d.reference && d !== field && !d.secondary);
+      if (body && field) body.mapleField = field;
+    }
   }
 }
 

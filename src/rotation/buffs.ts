@@ -395,6 +395,8 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
     for (const bonus of skills.bonuses) {
       if (bonus.breakNonOverload) continue; // 趁胜追击由目标统一累计，不按角色分别加算。
       const key=bonus.source.id, attrs=bonus.attributes;
+      // 连击的固定攻击由实际持有者和枫糖常驻面板决定，星鸣不续期。
+      if (key==='19900861' && attrs?.['1001']) continue;
       if (key==='19900112' && bonus.allElement) {
         // 星鸣只给本人；六定弦星决另开队友窗口。本人共用原状态以免重叠时重复加算。
         program.bonuses.push(bonus);
@@ -411,7 +413,7 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
         || key==='10100313' || key==='10100361' || key==='10100761' || key==='10100712' || key==='10100713' && !attrs?.['1001']
         || key==='10700313' && attrs?.['127'] || key==='10800361' || key==='10800313'
         || key==='108005:protected' || key==='11100161' && attrs?.['8'] || key==='11200101' || key==='11200113'
-        || key==='19900361' && attrs?.['1001'] || hero.id==='199008' && !(key==='19900861' && attrs?.['1001']);
+        || key==='19900361' && attrs?.['1001'] || hero.id==='199008';
       const source={ ...bonus.source, label: bonus.source.label.replace(/^主控 · /, '') };
       if (attrs && bonus.defenseReduction) {
         // 佩佩星鸣命中后，自身加攻随人，减防留在原目标。

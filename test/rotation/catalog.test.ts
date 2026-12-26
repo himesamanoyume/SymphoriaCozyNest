@@ -76,6 +76,53 @@ it('星临者满印触发随机后不再复制旧属性，星决末击可复制�
   expect(m.run({...supply,produce:{光:1}},{...ult,parts}).at(-1)?.marks).toEqual({光:1,雷:2});
 });
 
+it('枫糖法阵分十秒结算，和木棺共享时间线；不重复产印、扣费或刷新连击',async()=>{
+  const m=character('199008',2), ult=m.action('星决技');
+  const runner=createRotationRunner(m.input);
+  runner.step(ult);
+  const branch=runner.clone();
+  const result=runner.finish();
+  expect(result.actions).toBe(1);
+  expect(result.rows.filter(r=>r.derived==='法阵周期').map(r=>r.timeMs)).toEqual(Array.from({length:10},(_,i)=>1200+1000*i));
+  expect(result.rows.filter(r=>r.derived==='连击爆炸').map(r=>r.timeMs)).toEqual([200,200,200,200,10200,10200,10200,10200]);
+  expect(result.rows.at(-1)?.marks).toEqual({光:2,木:1});
+  const firstOnly={...ult,parts:ult.parts!.slice(0,1)};
+  expect(m.run(firstOnly).filter(r=>r.derived==='法阵周期')).toHaveLength(10);
+  branch.step({...ult,delayMs:3000});
+  expect(branch.finish().rows.filter(r=>r.derived==='法阵周期')).toHaveLength(13);
+  expect(runner.finish()).toEqual(result);
+  const hp=result.rows.filter(r=>r.timeMs===200).reduce((n,r)=>n+r.damage,0)+1;
+  const waves=[{...m.input.waves[0],enemies:[{...m.input.waves[0].enemies[0],hp,maxHp:hp}]}];
+  const auto=await solveRotation({...m.input,auto:true,actions:[{...ult,cooldownMs:24000,hitCooldownMs:24000}],waves});
+  expect(auto.solutions[0]).toMatchObject({order:[ult.id],killTimeMs:1200,killed:true});
+  const coffin=character('101014',0),echo=coffin.action('星鸣技');
+  const input={...m.input,actors:[...m.input.actors,{...coffin.input.actors[0],index:1}],
+    segments:[ult,{...echo,actor:1,parts:echo.parts!.map(p=>({...p,actor:1}))}]};
+  const mixed=simulateRotation(input);
+  expect(mixed.actions).toBe(2);
+  expect(mixed.rows.filter(r=>r.derived==='法阵周期')).toHaveLength(10);
+  expect(mixed.rows.filter(r=>r.derived==='木棺周期')).toHaveLength(18);
+  expect(mixed.rows.every((r,i)=>!i || r.timeMs>=mixed.rows[i-1].timeMs)).toBe(true);
+  expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(mixed.totalDamage);
+});
+
+it('枫糖继承连击逐击跟随，固定攻击取枫糖面板，爆炸共用十秒冷却并归枫糖',()=>{
+  const m=character('199008',2), heavy=m.action('重击');
+  const panel={1:3000,7:0,8:10000};
+  const ally={...m.input.actors[0],name:'队友',heroId:'111001',index:1,panel,buffs:{stats:{raw:panel,totals:panel,axisSources:[],bundles:[],selfMods:{}}}};
+  const part=character('111001').action('普攻').parts![0];
+  const hit={...part,actor:1,panel,component:{...part.component,hits:2}};
+  const input={...m.input,actors:[...m.input.actors,ally],segments:[heavy,hit,{...hit,delayMs:9350},{...hit,delayMs:13800}]};
+  const result=simulateRotation(input);
+  const attacks=result.rows.filter(r=>r.actor===1);
+  expect(attacks.map(r=>r.derived)).toEqual([undefined,'继承连击',undefined,'继承连击',undefined,'继承连击',undefined,'继承连击',undefined,undefined]);
+  expect(attacks.map(r=>r.calculations![0].panel['1'])).toEqual([...Array(8).fill(3080),3000,3000]);
+  const bursts=result.rows.filter(r=>r.derived==='连击爆炸');
+  expect(bursts.map(r=>r.timeMs)).toEqual([200,200,200,200,10200,10200,10200,10200]);
+  expect(bursts.every(r=>r.actor===0 && r.calculations![0].panel['1']<1200)).toBe(true);
+  expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
+});
+
 it('卡塔露只有持盾后才能在末击实付，星鸣自身产地不能倒借',()=>{
   const {plans,action,run}=character('108005',0);
   const echo=plans.find(p=>p.kind==='星鸣技')!;

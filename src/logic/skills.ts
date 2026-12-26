@@ -81,6 +81,7 @@ export interface DamageComponent {
   pickup?: { item: import('../combat/rules/seeds').Seed; all: boolean };
   /** 枫糖连击：按普攻所选档和二定弦的独立子动作取值。 */
   combo?: { hit: DamageComponent; burst?: DamageComponent };
+  mapleField?: DamageComponent;
   /** 命中即消费的附加段；与「可消耗」不同。 */
   mandatoryMark?: DamageComponent;
   /** 佩佩和夏儿持印时替换对应伤害，不重复命中。 */

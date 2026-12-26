@@ -19,6 +19,7 @@ export interface FollowState extends FormMemory {
   balanceNext?: number;
   ignite?: number;
   combo?: number;
+  comboBurst?: DamageComponent;
   second?: number;
 }
 
@@ -89,7 +90,10 @@ export function rememberAction(state: FollowState, actor: RotationActorBuild, pa
     }
   }
   if (actor.heroId === '199008' && first) {
-    if (['星决技', '重击', '极限反击', '完美招架'].includes(kind)) state.combo = time + ((actor.grade ?? 0) >= 1 ? 24000 : 10000);
+    if (['星决技', '重击', '极限反击', '完美招架'].includes(kind)) {
+      state.combo = time + ((actor.grade ?? 0) >= 1 ? 24000 : 10000);
+      state.comboBurst = d.combo?.burst;
+    }
     if (d.key === '19900812:cast') state.second = time < (state.combo ?? 0) ? time + 10000 : 0;
     if (d.castGroup === '19900812:follow') state.second = 0;
   }
