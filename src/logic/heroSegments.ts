@@ -254,6 +254,8 @@ function pickVariants(segments: Segment[]) {
 }
 
 export type HeroSegmentBundle = {
+  /** 当批导出没有逐击轨道时，只使用动作标签、技能正文与同级倍率。 */
+  localOnly?: boolean;
   local: LocalDamageData;
   names: ElementNames;
   tree: SkillTree;
@@ -353,7 +355,7 @@ export function buildSegments(
         category = summonKind;
       }
       // 芃芃、莉莉缺 314 动作标签；只放行逐级核过 Wiki 跃击归属与命中帧的两行。
-      const verifiedFall = (sid === '10100711' && el === 101007094) || (sid === '10200111' && el === 102001048);
+      const verifiedFall = !data.localOnly && ((sid === '10100711' && el === 101007094) || (sid === '10200111' && el === 102001048));
       if (verifiedFall) action = category = '跃击';
       if (!action) continue;
       // 下落攻击是全角色通用动作：不受「生活技能」和子树归属的限制。
@@ -583,6 +585,7 @@ const actionParts: Readonly<Record<string, number>> = {
  * - 正文行在本地没有对应 → 原样保留（露米、印记超限这类机制段）。
  */
 export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: ElementAttrs | HeroSegmentBundle, grade = 0): DamageComponent[] {
+  const localOnly = 'localOnly' in data && data.localOnly;
   if (parsed.id.startsWith('104001') && 'attrs' in data && data.formulas) return compileChiyo(parsed, data, grade);
   const attrs = 'attrs' in data ? data.attrs : data;
   const legacy = new Map<number, string>();
@@ -599,7 +602,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   for (const child of children) {
     const el = child.nativeElementId!, owner = child.nativeSkillId!;
     if ('attrs' in data && child.formula) child.recovery = data.formulas?.elements[el]?.recovery;
-    const count = observedHits(owner, el, parsed.level);
+    const count = localOnly ? undefined : observedHits(owner, el, parsed.level);
     if (count) {
       child.hits = count;
       child.hitEvidence = 'contacts';
@@ -685,7 +688,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   const groups = new Map<number, number[]>();
   for (const [row, text] of parsed.damage.entries()) {
     const available = children.flatMap((child, i) => !used.has(i) && compatible(text, child) ? [i] : []);
-    const contact = contactHits(parsed, text, children, available);
+    const contact = localOnly ? undefined : contactHits(parsed, text, children, available);
     if (contact) {
       contact.block.forEach((index, i) => {
         if (contact.stages[i]) {
@@ -756,7 +759,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         return;
       }
     }
-    if (['10900101', '19900801', '10800501', '19900101'].includes(parsed.id) && text.category === '普攻') {
+    if (!localOnly && ['10900101', '19900801', '10800501', '19900101'].includes(parsed.id) && text.category === '普攻') {
       // 末音风雷、枫糖不同动作的原生 hit 编号并非完整窗口数。
       const block = candidates.filter(i => children[i].hitEvidence === 'contacts');
       if (parsed.id === '19900101') {
@@ -774,7 +777,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     if (parsed.id === '10101021' && text.tag === '完美招架') {
       candidates.sort((a, b) => Number(children[a].nativeElementId === 101010175) - Number(children[b].nativeElementId === 101010175));
     }
-    if (parsed.id === '10101001' && text.category === '普攻') {
+    if (!localOnly && parsed.id === '10101001' && text.category === '普攻') {
       const enhanced = text.key === '10101001:1';
       const order = enhanced ? bondedChain : [101010000, 101010084, 101010150, 101010091, 101010107, 101010099];
       const block = order.map(el => candidates.find(i => children[i].nativeElementId === el) ?? -1);
@@ -798,7 +801,18 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     }
     const arrows = arrowHits(text, children, candidates);
     if (arrows) return attach(arrows.block, arrows.counts, 'description');
-    for (const block of [candidates, owned]) {
+    if (localOnly && text.hits === 1 && !text.mark && !text.markParent) {
+      // 若只有一个元素需要重复才与正文相符，则据总倍率估算命中次数。无法唯一拆分时保留原生标签。
+      const sum = candidates.reduce((n, i) => n + children[i].hits * children[i].ratio, 0);
+      const extra = text.ratio - sum;
+      const possible = candidates.filter(i => {
+        const n = Math.round(extra / children[i].ratio);
+        return n > 0 && n < 100 && Math.abs(extra - n * children[i].ratio) <= 0.501;
+      });
+      if (possible.length === 1) return attach(candidates, candidates.map(i => children[i].hits +
+        (i === possible[0] ? Math.round(extra / children[i].ratio) : 0)), 'ratio');
+    }
+    if (!localOnly) for (const block of [candidates, owned]) {
       const verified = verifiedHits(parsed, text, children, block);
       if (verified) return attach(verified.block, verified.counts, 'windows');
     }
@@ -918,7 +932,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   }
   // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
   const result = out.map(row => {
-    const frames = interleavedFrames(row, parsed.level);
+    const frames = localOnly ? undefined : interleavedFrames(row, parsed.level);
     if (frames) row.hitFrames = frames;
     if (row.hitEvidence === 'contacts') row.sourceText += ' · 按动作接触窗口全部命中估算；无帧窗的配套元素暂计一次，组序非逐击实测。';
     if (row.hitEvidence === 'ratio') row.sourceText += ' · 投射物次数由本动作单枚倍率与正文合计推导，非逐击实测。';
@@ -926,7 +940,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     const ratio = row.formula.ratio;
     return { ...row, ratio, label: `${row.name} · ${ratio}%${row.hits > 1 ? ` ×${row.hits}` : ''}` };
   });
-  if (parsed.id === '10300201' && 'attrs' in data && data.formulas) compileRuby(parsed, result, data.formulas, grade);
+  if (!localOnly && parsed.id === '10300201' && 'attrs' in data && data.formulas) compileRuby(parsed, result, data.formulas, grade);
   return result;
 }
 

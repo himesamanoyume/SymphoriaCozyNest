@@ -46,6 +46,7 @@ interface Props {
   openingParts?: readonly PetPart[];
   report?: PetReport;
   bond?: PetReport['bond'];
+  technique?: import('../logic/skills').ParsedSkill;
   recipients: RecoveryRecipient[];
   delta: number | null;
   onPet: (id: string) => void;
@@ -59,7 +60,7 @@ const fmtAxisValue = (id: string, value: number) =>
     ? `${(value / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
     : Math.round(value).toLocaleString("zh-CN");
 
-export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, report, bond = report?.bond, recipients, delta, onPet, onBuild, directAxes = false }: Props) {
+export default function PetBuildCard({ role, petId, pet, options, data, build, target, battle, buffs, openingParts, report, bond = report?.bond, technique, recipients, delta, onPet, onBuild, directAxes = false }: Props) {
   const profile = petId ? data?.pets[petId] : undefined;
   const current = build ?? (profile ? defaultPetBuild(profile) : undefined);
   const index = data && factorIndex(data);
@@ -305,12 +306,12 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               key={s.id}
               title={s.title}
               kind="特技"
-              text={petSkillText(s) + petFactsText(report?.facts) + petRecoveryText(s.id, panel.total, selected, report?.facts) + petStateText(s, battle?.breakable, report?.facts) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'], report?.facts) + petReportText(report)}
+              text={technique?.description ?? (petSkillText(s) + petFactsText(report?.facts) + petRecoveryText(s.id, panel.total, selected, report?.facts) + petStateText(s, battle?.breakable, report?.facts) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'], report?.facts) + petReportText(report))}
               tags={<>
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}
                 {s.cooldown && s.cooldown > 0 ? <span className="combat-label">冷却 {s.cooldown} 秒</span> : null}
                 {/本奇波每有/.test(petSkillText(s)) && !petSkillEffects.has(s.id) && <span className="combat-label">六维缩放待核，未计入</span>}
-                {profile.marks.filter(m => m.skillId === s.id && m.levels.includes(s.descriptions[0]?.length ?? 0)).map((m, i) => (
+                {profile.marks.filter(m => m.skillId === s.id && m.levels.includes(technique?.level ?? s.descriptions[0]?.length ?? 0)).map((m, i) => (
                   <span key={`${m.element}:${i}`} className="mark-chip" onClick={(event) => showHint(`${m.action}${m.element}印记 ×${m.count}`, event.currentTarget)}>
                     {MARK_ICON[m.element] && <img className="mark-icon" src={MARK_ICON[m.element]} alt="" />}
                     {m.action}{m.element}印记 <b>×{m.count}</b>
@@ -320,7 +321,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
             />
           ))}
           {selected.map(f => {
-            const stack = f.id === '536027' ? staggerStacks(report?.hits ?? techniqueHits(petTechniques(pet)[0])) : estimateLayers(f.description, petLayers);
+            const stack = f.id === '536027' ? staggerStacks(technique?.damage.reduce((n, d) => n + d.hits, 0) ?? report?.hits ?? techniqueHits(petTechniques(pet)[0])) : estimateLayers(f.description, petLayers);
             return <CombatItem
               key={f.id}
               title={f.name}

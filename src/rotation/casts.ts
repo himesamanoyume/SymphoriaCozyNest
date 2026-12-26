@@ -77,7 +77,7 @@ export function buildCastPlans(
     const seen = new Set<string>();
     const components: DamageComponent[] = [];
     for (const component of skill.damage) {
-      if (component.reference || component.inactiveVariant || component.castOnly) continue;
+      if (component.reference || component.inactiveVariant || component.pickup) continue;
       // 绽放由风息期间重击累计 4 层后自动派生，不能当作每次重击都无条件执行的伤害段。
       if (!isPet && isSymphoriaBloomComponent(component)) continue;
       if (seen.has(component.key)) continue;
@@ -97,7 +97,11 @@ export function buildCastPlans(
       const sequence = castSequence(components);
       const raw: DamageComponent[][] = [];
       components.forEach((component, index) => {
+        // 正文解析把印记条款附在技能页末尾，末尾可能是合击、跃击或反击。
+        // 付费与附伤按触发动作绑定，不能沿用上一行的施放编号。
+        if (component.mark || component.markParent) return;
         const cast = sequence[index].cast;
+        if (!cast) return;
         const group = raw[cast - 1] ?? (raw[cast - 1] = []);
         group.push(component);
       });
@@ -114,6 +118,13 @@ export function buildCastPlans(
         } else {
           groups.push(group);
         }
+      }
+      for (const component of components) {
+        if (!component.mark && !component.markParent) continue;
+        const group = groups.find(parts => component.markParent
+          ? parts.some(part => part.key === component.markParent)
+          : actionOf(parts[0]) === component.category && parts.some(part => part.directCost || part.mandatoryMark?.key === component.key));
+        group?.push(component);
       }
     }
 
@@ -158,7 +169,7 @@ export function buildCastPlans(
       if (!parts.length) continue;
       const first = parts[0]!;
       const firstMeta = metaOf(group[0]!.key)!;
-      const durationMs = Math.max(...parts.map(part => part.durationMs));
+      const durationMs = Math.max(...parts.filter(part => !part.component.mark && !part.component.markParent).map(part => part.durationMs));
       // 当前导出没有命中/取消帧，整次施放按完整动作时长衔接下一动作。
       const chainMs = durationMs;
       const isPrimaryKind = kind === skill.kind;

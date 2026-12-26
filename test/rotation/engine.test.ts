@@ -132,6 +132,26 @@ describe('排轴模拟', () => {
     expect('cycles' in result).toBe(false);
   });
 
+  it('仅施放类奇波特技只产印，不吃最低伤害，不触发命中回能', () => {
+    const result = simulateRotation({ actors, effects: [], data,
+      segments: [segment('heal', { source: 'pet', produce: { 水: 1 }, component: component('heal', 0, 0, { castOnly: true, nativeElementId: 99 }) })],
+      waves: [{ id: 'w', name: '第一波', gapMs: 0, enemies: [enemy('e', 5000)] }] });
+    expect(result.rows[0]).toMatchObject({ damage: 0, marks: { 水: 1 }, energy: { 0: { hero: 0, pet: 0 } } });
+    expect(result.totalDamage).toBe(0);
+  });
+
+  it('实付一枚火印记只触发一次超限和六跳灼烧，缺印保留本体，附伤不能独立施放', () => {
+    const rule = { skillId: 'test', options: { 火: 2 }, choice: false, partial: true, perMark: false };
+    const body = segment('base', { component: component('base', 100, 1, { directCost: rule }) });
+    const extra = segment('pay', { consume: { 火: 2 }, component: component('test:mark:火', 80, 1, { type: 'overload', mark: rule, element: '火' }) });
+    const cast = segment('cast', { parts: [body, extra] });
+    const result = simulateRotation({ actors, effects: [], data, segments: [cast, segment('supply', { produce: { 火: 1 } }), cast, extra],
+      waves: [{ id: 'w', name: '第一波', gapMs: 0, enemies: [enemy('e', 50000)] }] });
+    expect(result.rows.map(row => row.damage)).toEqual([1000, 0, 1000, 1000, 400, ...Array(6).fill(100), 0]);
+    expect(result.rows.at(-1)?.skipped).toContain('本体');
+    expect(result.rows[4].marks.火).toBe(0);
+  });
+
   it('普通技能按来源破韧值×技能破韧倍率逐击扣少量架势，不按目标上限百分比', () => {
     const result = simulateRotation({
       segments: [segment('a', {

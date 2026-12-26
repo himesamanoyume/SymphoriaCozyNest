@@ -3,7 +3,10 @@ import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats'
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
 import { createBattle, type BattleHandle, type Event } from '../combat/engine/events';
-import { MARK_CAP } from '../combat/rules/marks';
+import { MARK_CAP, markAttack, markCost } from '../combat/rules/marks';
+import { markExtras } from '../combat/rules/markExtras';
+import { petMarkDamage } from '../combat/rules/petPayment';
+import { transact } from '../combat/engine/resources';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
   isSymphoriaWhisperHit, SYMPHORIA_WIND_MS, type SymphoriaState,
@@ -193,14 +196,15 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data']): 
     enrageDescription: startStage?.description,
     hp: Math.max(0, enemy.hp),
     maxHp: Math.max(1, enemy.maxHp),
-    toughness: canBreak ? Math.max(0, enemy.toughness) : 0,
+    toughness: canBreak ? Math.min(enemy.toughnessMax, Math.max(0, enemy.toughness)) : 0,
     toughnessMax: canBreak ? Math.max(0, enemy.toughnessMax) : 0,
     elements: [...enemy.elements],
     alive: enemy.hp > 0,
-    broken: canBreak && enemy.broken,
+    broken: canBreak && (enemy.broken || enemy.toughness <= 0),
     brokenUntil: canBreak && enemy.broken ? enemy.brokenUntil : 0,
     enraged: !!startStage,
   };
+  if (state.broken && state.brokenUntil <= 0) state.brokenUntil = state.breakDurationMs ?? ROTATION_BREAK_MS;
   return state;
 }
 
@@ -849,6 +853,11 @@ export class RotationRunner {
     return !!pet && !!this.jointTarget() && (this.state.readyAt.get(`${actor}:${pet.part.skillId}`) ?? 0) <= this.state.time;
   }
 
+  canPayMark(action: RotationSegment): boolean {
+    return !!action.parts?.some(({ component }) => component.mark &&
+      (this.state.marks[component.element] ?? 0) >= (component.mark.partial ? 1 : component.mark.options[component.element]));
+  }
+
   private recordSkipped(
     segment: RotationSegment,
     actor: RotationActorBuild | undefined,
@@ -978,9 +987,45 @@ export class RotationRunner {
 
     // 先按施放顺序预算印记，严格模式缺印时整个施放不启动且不改动状态。
     const planned: PlannedPart[] = [];
+    const paidMarks = new Set<string>();
+    const petExtras: RotationSegment[] = [];
+    let petCrit = 0;
     let tempMarks = { ...state.marks };
     let executable = 0;
-    for (const part of parts) {
+    for (const original of parts) {
+      let part = original;
+      const { mark, markParent, petSpend } = part.component;
+      if (part.component.reference || part.component.inactiveVariant) {
+        planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: '参考行或未生效的形态不参与结算' });
+        continue;
+      }
+      if (markParent) {
+        if (!paidMarks.has(markParent)) planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: '本次没有支付对应印记' });
+        continue; // 实付后统一生成，避免手填附伤重复计入。
+      }
+      if (mark) {
+        const [element, requested] = Object.entries(markCost(part.component, part.consume))[0];
+        const count = mark.partial ? Math.min(requested, tempMarks[element] ?? 0) : requested;
+        const previous = planned.some(p => !p.skipped && p.part.skillId === mark.skillId &&
+          (p.part.component.directCost || p.part.component.mandatoryMark?.key === part.component.key));
+        if (!previous || count <= 0 || (tempMarks[element] ?? 0) < count || paidMarks.has(`${mark.skillId}:mark:${element}`)
+          || (mark.choice && paidMarks.size > 0)) {
+          planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: previous ? '印记不足或本次已经支付' : '需先命中对应技能本体' });
+          continue;
+        }
+        const component = markAttack(part.component, element, count);
+        paidMarks.add(component.key);
+        part = { ...part, component, consume: { [element]: count }, produce: mark.refund && count >= mark.refund.threshold
+          ? { [mark.refund.element]: mark.refund.count } : {} };
+      }
+      if (petSpend && part.source === 'pet' && (tempMarks[petSpend.element] ?? 0) >= petSpend.count &&
+        (petSpend.kind === 'overload' || petSpend.kind === 'critical')) {
+        part = { ...part, consume: { [petSpend.element]: petSpend.count } };
+        petCrit = petSpend.criticalBonus ?? 0;
+        if (petSpend.kind === 'overload') for (const component of petMarkDamage({ skill: part.skillId, ...petSpend })) {
+          petExtras.push({ ...part, component, consume: {}, produce: {} });
+        }
+      }
       const cost = Object.entries(part.consume ?? {}).filter(([, value]) => value > 0);
       const short = cost.find(([element, amount]) => (tempMarks[element] ?? 0) < amount);
       if (short) {
@@ -993,16 +1038,19 @@ export class RotationRunner {
         planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: reason });
         continue;
       }
-      const after = { ...tempMarks };
-      for (const [element, amount] of Object.entries(part.consume ?? {})) {
-        if (amount > 0) after[element] = Math.max(0, (after[element] ?? 0) - amount);
-      }
-      for (const [element, amount] of Object.entries(part.produce ?? {})) {
-        if (amount > 0) after[element] = Math.min(MARK_CAP, (after[element] ?? 0) + amount);
-      }
+      const { after } = transact(tempMarks, part.consume, part.produce, MARK_CAP);
       planned.push({ part, marksBefore: tempMarks, marksAfter: after });
+      if (mark) for (const component of markExtras(mark.skillId, part.component.element, part.consume[part.component.element])) {
+        planned.push({ part: { ...part, component, consume: {}, produce: {} }, marksBefore: after, marksAfter: after });
+      }
       tempMarks = after;
       executable++;
+    }
+    for (const part of petExtras) planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks });
+    if (strict && action.requirePayment && !paidMarks.size) {
+      state.valid = false;
+      state.invalidReason = '印记不足，无法触发超限';
+      return { ok: false, stopped: true };
     }
     if (!executable) {
       for (const item of planned) {
@@ -1083,6 +1131,7 @@ export class RotationRunner {
       let snapshot = snapshotCache.get(key);
       if (!snapshot) {
         snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet');
+        if (petCrit && segment.source === 'pet') snapshot.panel = { ...snapshot.panel, '8': (snapshot.panel['8'] ?? 15000) + petCrit };
         snapshotCache.set(key, snapshot);
       }
       return snapshot;
@@ -1206,7 +1255,7 @@ export class RotationRunner {
         continue;
       }
       const petStrike = joint && part.source === 'pet';
-      const partKind = joint ? actionKind : part.component.category || actionKind;
+      const partKind = joint ? actionKind : part.component.mark || part.component.markParent ? '印记' : part.component.category || actionKind;
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const hitCount = Math.max(1, hits);
       const single = { ...part.component, hits: 1 };
@@ -1238,7 +1287,8 @@ export class RotationRunner {
         const calculations: NonNullable<RotationRow['calculations']> = [];
         for (const enemy of targets) {
           if (!enemy.alive) continue;
-          if (!single.castOnly) hitAny = true;
+          if (single.castOnly) continue;
+          hitAny = true;
           const target: TargetProfile = {
             level: enemy.level,
             defense: enemy.defense,
@@ -1339,7 +1389,7 @@ export class RotationRunner {
             ...(hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
             enemies: this.snapshots(end),
             buffs: [...activeBuffs(this.input.effects, part.actor, end), ...snapshot.buffs],
-            marks: { ...item.marksAfter }, marksBefore: { ...item.marksBefore }, ...(carry ? { carry } : {}),
+            marks: { ...item.marksAfter }, marksBefore: { ...(hitIndex ? item.marksAfter : item.marksBefore) }, ...(carry ? { carry } : {}),
             skillStates: skillStatesSnapshot(state, this.input.actors, end),
             energy: energySnapshot(state), calculations,
           });

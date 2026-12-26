@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pagesFor } from './pick-version.mjs';
+import { compilePetPrograms } from './pet-programs.mjs';
 
 const dir = process.argv[2];
 if (!dir) throw Error('缺少 4.1.0 导出目录');
@@ -43,6 +44,7 @@ const recovery = {};
 // spCost 按上限百分比换算（多数为 100，即充满一次）；回复来自元素配置 get_petRecoverSP。
 const petEnergy = {};
 const petSkills = JSON.parse(readFileSync('public/data/pet-skills.json', 'utf8'));
+const petBuilds = JSON.parse(readFileSync('public/data/pet-builds.json', 'utf8'));
 const globals = Object.fromEntries(rows('game').map(row => [row[0], Number(fields(row).get_intVal)]));
 if (!globals.PET_BREAKSKILLLIST || !(globals.PET_BREAKSKILL_TIMER > 0)) throw Error('缺少合击槽位或计时配置');
 const jointFormula = fields(rows('elementFormula').find(row => row[0] === '223') ?? []).get_functionOutput;
@@ -52,10 +54,12 @@ if (jointFormula !== 'target.WEAKNESS_POINT_MAX[0]*target.WP_BREAK_TOUGH[0]/1000
 const jointIds = new Set(Object.values(petSkills).flatMap(pet => pet.skills
   .filter(skill => skill.category === '合击' && skill.slot === globals.PET_BREAKSKILLLIST).map(skill => skill.id)));
 const jointCooldown = new Map();
+const logic = new Map();
 const petSpecialIds = new Set(Object.values(petSkills).flatMap(pet =>
   (pet.skills ?? []).filter(skill => String(skill.category) === '特技').map(skill => String(skill.id))));
 for (const row of rows('skillsubLogic')) {
   const f = fields(row), id = f.get_skillId;
+  logic.set(id, f);
   if (jointIds.has(id)) jointCooldown.set(id, Number(f.get_coolDown));
   if (!id || !petSpecialIds.has(id)) continue;
   const max = Number(f.get_kiBoSpMax) || 0;
@@ -67,11 +71,32 @@ for (const row of rows('skillsubLogic')) {
 }
 
 // 按技能等级表的显示倍率筛掉同技能下的辅助元素，再用元素配置核实属性和破韧倍率。
-const levelRatios = new Map(rows('skill-levels').filter(row => jointIds.has(row[1]) && row[6] === 'OK')
+const levelRows = rows('skill-levels');
+const levelIndex = new Map(levelRows.map(row => [row[0], row]));
+const levelRatios = new Map(levelRows.filter(row => jointIds.has(row[1]) && row[6] === 'OK')
   .map(row => [row[0], Math.round(parseFloat(row[7]) * 100)]));
+const heroSkills = JSON.parse(readFileSync('public/data/hero-skills.json', 'utf8'));
+const carryCooldownMs = {};
+for (const hero of Object.values(heroSkills)) for (const skill of hero.skills) for (const lv of skill.levels) {
+  const row = levelIndex.get(`${skill.id}_${lv.level}`);
+  if (skill.kind === '星携技') carryCooldownMs[skill.id] = Number(logic.get(skill.id)?.get_coolDown);
+  if (!row || (skill.kind !== '星携技' && Number(row[4]) !== Number(lv.cooldownSeconds) * 1000)
+    || Number(row[5]) !== Number(lv.energyCost)) throw Error(`技能冷却或耗能变化 ${skill.id}/${lv.level}`);
+}
+const specialElements = new Map();
 const jointSkills = {};
 const jointElements = new Map();
+const formulas = JSON.parse(readFileSync('public/data/hero-formulas.json', 'utf8'));
+const checked = new Set();
 for (const [, id, el, lv, , status, params] of rows('skill-element-values')) {
+  const key = `${id}:${lv}:${el}`;
+  const previous = formulas.overrides[key];
+  if (previous && status === 'OK' && Object.entries(previous.params).every(([i, n]) => params.split(';').includes(`${i}=${n}`))) checked.add(key);
+  if (petSpecialIds.has(id) && status === 'OK') {
+    const values = specialElements.get(el) ?? { id, ratios: [] };
+    values.ratios[lv - 1] = Number(/(?:^|;)1=(\d+)(?:;|$)/.exec(params)?.[1]) / 100;
+    specialElements.set(el, values);
+  }
   if (!jointIds.has(id) || status !== 'OK') continue;
   const ratio = Number(/(?:^|;)1=(\d+)(?:;|$)/.exec(params)?.[1]);
   if (ratio !== levelRatios.get(`${id}_${lv}`)) continue;
@@ -80,22 +105,57 @@ for (const [, id, el, lv, , status, params] of rows('skill-element-values')) {
   skill.ratios[lv - 1] = ratio / 100;
   jointElements.set(el, skill);
 }
+if (checked.size !== Object.keys(formulas.overrides).length) throw Error('角色元素等级参数与 4.1.0 不一致');
 // 旧英雄公式目录仅用作可选元素索引；结算数值一律取本次导出，逐页处理大表。
-const heroElements = JSON.parse(readFileSync('public/data/hero-formulas.json', 'utf8')).elements;
+const heroElements = formulas.elements;
+const petRows = new Map();
 const seenElements = new Set();
 for (const file of pagesFor(files, version, 'element-config')) {
   for (const line of readFileSync(join(dir, file), 'utf8').split(/\r?\n/).slice(1)) {
     const [, el] = line.split('\t', 2);
     const joint = jointElements.get(el);
-    if (seenElements.has(el) || (!joint && !heroElements[el])) continue;
+    const special = specialElements.get(el);
+    if (seenElements.has(el) || (!joint && !heroElements[el] && !special)) continue;
     const f = fields(line.split('\t'));
     if (f.get_isValidConfig !== 'true' || f.get_elementConfigId !== el || !f.get_elementName || f.get_elementName === '<nil>') continue;
     seenElements.add(el);
     if (joint) joint.element = '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)];
     const rate = Number(f.get_weakBreakDamageRate);
+    if (special && !joint && !heroElements[el]) {
+      if (!/\b310\b/.test(f.get_types) || /擂台/.test(f.get_elementName) || !['1', '2'].includes(f.get_damageType)) continue;
+      const list = petRows.get(special.id) ?? [];
+      list.push({ el: Number(el), element: '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)], rate, ratios: special.ratios });
+      petRows.set(special.id, list);
+    }
     if (rate > 0) weakBreak[el] = rate;
     const sp = [f.get_recoverSP, f.get_petRecoverSP, f.get_recoverInterval].map(Number);
     if (sp[0] > 0 || sp[1] > 0 || (!joint && sp[2] > 0)) recovery[el] = sp;
+  }
+}
+// 复用技能正文和印记编译器，不传任何历史轨道。单击倍率必须逐档与本地表吻合。
+const petTechniques = {};
+for (let lv = 1; lv <= 5; lv++) {
+  const pets = Object.fromEntries(Object.entries(petSkills).map(([id, pet]) => [id, { skills: pet.skills
+    .filter(s => s.category === '特技').map(s => ({ ...s, descriptions: [s.descriptions[0].slice(0, lv)] })) }]));
+  for (const [id, program] of Object.entries(compilePetPrograms(pets, petBuilds, {}))) {
+    const displayed = levelIndex.get(`${id}_${lv}`)?.slice(7).map(parseFloat);
+    const parts = program.parts.map(part => {
+      if (!displayed?.includes(part.ratio)) throw Error(`奇波特技倍率变化 ${id}/${lv}`);
+      const candidates = (petRows.get(id) ?? []).filter(r => r.element === part.element && r.ratios[lv - 1] > 0);
+      const exact = candidates.filter(r => r.ratios[lv - 1] === part.ratio);
+      const choices = exact.length ? exact : candidates.filter(r => {
+        const n = part.ratio / r.ratios[lv - 1];
+        return n > 1 && n <= 60 && Math.abs(n - Math.round(n)) < 1e-6;
+      });
+      if (!choices.length || choices.some(r => r.rate !== choices[0].rate || r.ratios[lv - 1] !== choices[0].ratios[lv - 1])) return part;
+      const ratio = choices[0].ratios[lv - 1];
+      const repeat = Math.round(part.ratio / ratio);
+      // 火环正文已将 3 击合计列为倍率；头甲撞击的「四次」为中文数字。
+      const hits = ['50000502', '50000602', '50000702'].includes(id) ? repeat
+        : ['50005102', '50005202', '50005302'].includes(id) ? 4 : part.hits * repeat;
+      return { ...part, ratio, hits, nativeElementId: choices[0].el };
+    });
+    (petTechniques[id] ??= []).push({ parts, ...(program.gain && { gain: program.gain }), ...(program.spend && { spend: program.spend }) });
   }
 }
 for (const id of jointIds) {
@@ -210,12 +270,16 @@ const data = {
   weakBreak,
   recovery,
   petEnergy,
+  petTechniques,
+  carryCooldownMs,
   joint: { timerMs: globals.PET_BREAKSKILL_TIMER, skills: jointSkills, pets: jointPets },
   abyssBuffs,
   buffGroups,
   enemyPhases,
 };
 writeFileSync(outFile, JSON.stringify(data) + '\n', 'utf8');
+if (outFile === 'public/data/rotation.json') writeFileSync('src/rotation/version.ts',
+  `// 由 build-rotation-data.mjs 与 rotation.json 同步生成。\nexport const rotationHash = '${hash(JSON.stringify(data))}';\n`, 'utf8');
 console.log(JSON.stringify({ outFile, timings: timingOk, weakBreak: Object.keys(weakBreak).length,
   recovery: Object.keys(recovery).length, petEnergy: Object.keys(petEnergy).length,
   abyssBuffs: abyssBuffs.length, mappedBuffs: abyssBuffs.filter(b => b.effect).length,

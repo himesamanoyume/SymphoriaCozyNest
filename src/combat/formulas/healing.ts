@@ -20,7 +20,7 @@ export function compileHealing(skill: ParsedSkill, formulas?: HeroFormulas): Hea
       : skill.id === '10700213' || skill.id === '11200201' ? '每段命中' : '施放';
     const ticks = periodic ? Math.floor(duration / interval) : Number(repeated?.[2] ?? 1);
     const result: HealComponent = { ...heal, ticks, trigger, maximum: !!repeated?.[1], interval: periodic ? interval : undefined };
-    const track = windows[skill.id];
+    const track = formulas && windows[skill.id];
     if (!formulas || !track || !(track.levels & (1 << skill.level))) return result;
     const ref = { skillId: skill.id, elementId: track.el, level: skill.level };
     const rule = resolveHeroFormula(formulas, ref, 0);

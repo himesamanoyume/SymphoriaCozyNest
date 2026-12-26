@@ -41,7 +41,8 @@ export default function SkillDamageCard({ skill, icon, damageOf, healOf, onAdd }
           {skill.damage.map((d) => {
             if (d.castOnly) return <tr key={d.key}>
               <td><Term tip={d.sourceText}>{d.name}</Term></td>
-              <td colSpan={columns - 1}>{d.pickup ? "拾取物品，不施放技能" : "仅施放，无命中伤害"}</td>
+              <td colSpan={columns - (onAdd ? 2 : 1)}>{d.pickup ? "拾取物品，不施放技能" : "仅施放，无命中伤害"}</td>
+              {onAdd && <td className="skill-add-cell"><button type="button" className="axis-mini" onClick={() => onAdd(skill, d)}>加入轴</button></td>}
             </tr>;
             const result = damageOf?.(d);
             const canAdd = !d.reference && !d.inactiveVariant;

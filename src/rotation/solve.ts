@@ -104,6 +104,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       for (const action of actions) {
         input.signal?.throwIfAborted();
         if (action.kind === '星结合击' && !item.runner.canJointStrike(action.actor)) continue;
+        if (action.requirePayment && !item.runner.canPayMark(action)) continue;
         const beforeTime = item.runner.timeMs;
         const runner = item.runner.clone();
         const outcome = runner.step(action);
@@ -111,7 +112,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         if (outcome.ok) {
           if (runner.timeMs > beforeTime) progressed = true;
           const order = [...item.order, action.id];
-          const key = orderKey(actions, order);
+          const key = `${item.key}|${action.id}`;
           if (runner.killed) {
             const score = scoreOfRunner(runner);
             const previous = found.get(key);
@@ -165,7 +166,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const result = simulateOrder(input, actions, item.order, true);
     evaluated++;
     if (!candidateUsable(result)) { lastReason = result.invalidReason ?? ''; continue; }
-    const key = orderKey(actions, item.order);
+    const key = item.order.join('|');
     if (seenSolutions.has(key)) continue;
     seenSolutions.add(key);
     solutions.push(makeSolution(item.order, ordered, result));
