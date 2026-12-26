@@ -24,7 +24,7 @@ import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRul
 import { skillShield } from '../combat/rules/katalu';
 import { contactRecovery, healingCast } from '../combat/rules/recovery';
 import { applyGains, healingPulses, petPulse, pulseGains, restore, restorePet, startPulse, type ActorEnergy } from './energy';
-import { missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
+import { interruptFollow, missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
 import { extraWood } from '../combat/rules/symphoria';
 import { abyssCritical, abyssSetup } from './abyss';
 import { addPetAttributes } from '../combat/rules/petOpening';
@@ -208,8 +208,6 @@ interface StepOptions {
   tick?: '木棺周期'|'法阵周期'|'闪电球';
   discharge?: ElectricCycle;
   active?: number;
-  /** 本动作开始前需要额外等待的角色切换时间（毫秒） */
-  switchMs?: number;
   /** 直接指定动作开始时刻（用于切换瞬间自动触发的星携技） */
   startMs?: number;
   /** 自动触发的星携技缺印/缺能量时跳过而不是判为整个轴非法 */
@@ -970,10 +968,17 @@ export class RotationRunner {
   private ensureStarted(): void {
     if (this.started) return;
     this.started = true;
-    if (this.state.prevActor !== undefined) runTriggersForActor(this.state, this.actorMap, this.state.prevActor, 0, { on: 'enter' });
+    if (this.state.prevActor !== undefined) this.enterField(this.state.prevActor);
     // 清空开场已全灭的波次不消耗时间。
     for (const enemy of this.state.waves[0] ?? []) syncEnemyBars(enemy, 0, this.input.effects);
     advanceWave(this.state, this.input.waves, 0, this.input.effects, this.maxMs);
+  }
+
+  private enterField(actor:number) {
+    const state=this.state;
+    state.prevActor=actor;
+    state.battles.get(actor)?.dispatch({kind:'fieldEnter',actor:'main'});
+    runTriggersForActor(state,this.actorMap,actor,state.time,{on:'enter'});
   }
 
   get done(): boolean {
@@ -1233,34 +1238,34 @@ export class RotationRunner {
     const target = this.actorMap.get(incoming)!;
     // 用户手动排入的星携技本身已代表这次入场，不再重复自动触发同一个技能。
     const targetIsOwnCarry = action.kind === "星携技" && action.source === "hero";
-    const carryItems: { trigger: "enter" | "leave"; segment: RotationSegment }[] = [];
-    for (const item of outgoing.carries ?? []) {
-      if (item.phase === "leave") carryItems.push({ trigger: "leave", segment: item.segment });
-    }
-    if (!targetIsOwnCarry) {
-      for (const item of target.carries ?? []) {
-        if (item.phase === "enter") carryItems.push({ trigger: "enter", segment: item.segment });
+    // 切换和离场动作期间仍是原主控；进入下一人的行前等待或冷却等待后，按新人结算周期回复。
+    const switchingUntil=Math.min(state.time+ROTATION_SWITCH_MS,this.maxMs);
+    this.flushAttacks(switchingUntil);
+    if (state.killed) return {ok:true};
+    this.recoverUntil(state.time,switchingUntil);
+    state.time=Math.max(state.time,switchingUntil);
+    for (const phase of ['leave','enter'] as const) {
+      if (state.time>=this.maxMs) {
+        state.valid=false;
+        state.invalidReason=timeLimitReason(this.maxMs);
+        return {ok:false,stopped:true};
+      }
+      advanceBattles(state,state.time);
+      expireEnemies(state,state.time);
+      if (phase==='enter') {
+        const prior=state.follows.get(incoming);
+        if(prior) state.follows.set(incoming,interruptFollow(prior));
+        this.enterField(incoming);
+        if (targetIsOwnCarry) break;
+      }
+      for (const item of (phase==='leave'?outgoing:target).carries ?? []) {
+        if (item.phase!==phase || (state.readyAt.get(`${item.segment.actor}:${item.segment.skillId}`)??0)>state.time) continue;
+        const outcome=this.runStep(item.segment,{startMs:state.time,lenient:true,carryTrigger:phase});
+        if (state.killed) return {ok:true};
+        if (!state.valid || outcome.stopped) return outcome;
       }
     }
-    let switchMs = ROTATION_SWITCH_MS;
-    let entered = false;
-    for (const item of carryItems) {
-      const start = state.time + switchMs;
-      if (item.trigger === 'enter' && !entered) {
-        runTriggersForActor(state, this.actorMap, incoming, start, { on: 'enter' });
-        entered = true;
-      }
-      const key = `${item.segment.actor}:${item.segment.skillId}`;
-      if ((state.readyAt.get(key) ?? 0) > start) continue;
-      const outcome = this.runStep(item.segment, { startMs: start, lenient: true, carryTrigger: item.trigger });
-      if (!outcome.ok && outcome.stopped) return outcome;
-      if (outcome.ok || state.time > start) switchMs = 0;
-      if (state.killed) return { ok: true };
-      if (!state.valid) return outcome;
-    }
-    if (state.killed) return { ok: true };
-    if (!entered) runTriggersForActor(state, this.actorMap, incoming, state.time + switchMs, { on: 'enter' });
-    return this.runStep(action, { switchMs });
+    return this.runStep(action, {});
   }
 
   private pickup(action: RotationSegment): RotationStepOutcome {
@@ -1374,21 +1379,15 @@ export class RotationRunner {
     const isEcho = !tick && !independent && action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
     const key = `${action.actor}:${action.skillId}`;
     const readyTime = independent ? 0 : isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
-    let start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
+    let start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs), readyTime);
     if (!tick && this.pendingAttacks) {
       this.flushAttacks(start);
       if (state.killed) return {ok:true};
       start = Math.max(start,state.time);
     }
     // 只在执行分支上更新派生条件，未施放的候选不能消费许可或改写兄弟分支。
-    const forms = { ...state.follows.get(actor.index) };
-    if (state.prevActor !== actor.index || action.source==='pet') {
-      forms.previous = undefined;
-      forms.balanceNext=1;
-      forms.wing=undefined;
-      if (forms.bond) forms.bond={...forms.bond,canFollow:false};
-      if (forms.ruby) forms.ruby={...forms.ruby,chain:false};
-    }
+    const previous=state.follows.get(actor.index);
+    const forms = state.prevActor !== actor.index || action.source==='pet' ? interruptFollow(previous) : {...previous};
     const lightHeavy=actor.heroId==='112002' && (actor.grade??0)>=2 && forms.previous?.kind==='星鸣技' && (firstPart.block??firstPart.key)==='11200201:2';
     const reason = tick ? undefined : firstPart.category==='闪电球' ? '闪电球需要对应的蓄力或精准防御反击箭命中'
       : firstPart.nativeElementId===199008038 || firstPart.key==='19900813:1' ? '法阵由星决自动生成'
@@ -1723,6 +1722,19 @@ export class RotationRunner {
       else energy.hero = Math.max(0, energy.hero - need);
     }
 
+    // 扣费与占用冷却格都在起手，动作中的周期行也应看到。首次命中时只改这一格的到期时刻。
+    const actorGrade = actor.grade ?? 0;
+    const due = isEcho ? (state.echoDue.get(actor.index) ?? []).filter(t => t > start) : undefined;
+    const slot = due?.length ?? 0;
+    if (due) state.echoDue.set(actor.index, due);
+    const setCooldown = (duration: number) => {
+      if (independent || tick) return;
+      if (due) due[slot] = start + echoCooldown(action.skillId, actorGrade, actor.panel, duration).adjusted;
+      else if (duration > 0) state.readyAt.set(key, start + duration);
+      else state.readyAt.delete(key);
+    };
+    setCooldown(action.cooldownMs);
+
     if (!tick && this.pendingAttacks) {
       state.time = start;
       this.flushAttacks(end,action.actor);
@@ -1843,20 +1855,8 @@ export class RotationRunner {
         sym.wind = false; sym.whispers = 0; sym.bloom = 0; sym.windEnd = 0;
       }
     }
-    const actorGrade = actor.grade ?? 0;
     const advantageBonus = state.abyssIds.has('1101001') || state.abyssIds.has('1101101') ? 0.15 : undefined;
     let totalDealt = 0;
-    // 每格从施放时独立计时。只为本次施放保留一个位置，首次命中替换后不再重写。
-    const due = isEcho ? (state.echoDue.get(actor.index) ?? []).filter(t => t > start) : undefined;
-    const slot = due?.length ?? 0;
-    if (due) state.echoDue.set(actor.index, due);
-    const setCooldown = (duration: number) => {
-      if (independent) return;
-      if (due) due[slot] = start + echoCooldown(action.skillId, actorGrade, actor.panel, duration).adjusted;
-      else if (duration > 0) state.readyAt.set(key, start + duration);
-      else state.readyAt.delete(key);
-    };
-    if (!tick) setCooldown(action.cooldownMs);
     let actionHit = false;
     const applyHitCooldown = () => {
       if (actionHit) return;

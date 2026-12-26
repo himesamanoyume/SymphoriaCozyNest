@@ -78,6 +78,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     for (const element of prepared.gained) battle.dispatch({ kind: 'gain', actor: 'party', element });
   }
   battle.dispatch({ kind: 'enter', actor });
+  battle.dispatch({ kind: 'fieldEnter', actor });
   // 只转发交接后当场收到的全队盾；后台获盾或继承已有护盾不重新触发「攀高的幼崽」。
   for (const shield of prepared?.shields ?? []) if (shield.active === 'main') {
     battle.dispatch({ kind: 'shield', actor: 'party', skill: '1900780', target: actor });

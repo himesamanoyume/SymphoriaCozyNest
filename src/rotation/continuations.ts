@@ -23,6 +23,11 @@ export interface FollowState extends FormMemory {
   second?: number;
 }
 
+export function interruptFollow(prior:FollowState={}):FollowState {
+  return {...prior,previous:undefined,balanceNext:1,wing:undefined,
+    bond:prior.bond && {...prior.bond,canFollow:false},ruby:prior.ruby && {...prior.ruby,chain:false}};
+}
+
 export function separateFollow(d: DamageComponent) {
   return d.castGroup === '19900812:follow' || d.key === '19900112:1' || d.nativeElementId === 109001302;
 }

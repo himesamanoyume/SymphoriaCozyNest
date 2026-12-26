@@ -190,7 +190,7 @@ function define(program: EffectProgram, source: AxisSource) {
     }
     case '1020': case '1022': case '1023': {
       const effect = stack(key, key === '1020' ? 3 : 1, 15);
-      on({ kind: key === '1020' ? 'dodge' : 'enter' }, effect);
+      on({ kind: key === '1020' ? 'dodge' : 'fieldEnter' }, effect);
       add(effect, key === '1020' ? { '1001': numbers[0] } : key === '1022'
         ? { '7': numbers[0], '8': numbers[1] } : { '2229': numbers[0], '231': numbers[1] });
       break;

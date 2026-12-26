@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
 import { solveRotation } from '../../src/rotation/solve';
+import { compileAxisEffects } from '../../src/combat/rules/axisEffects';
 import type { RotationActorBuild, RotationBuffSetup, RotationData, RotationSegment, RotationWave } from '../../src/rotation/types';
 import type { DamageComponent } from '../../src/logic/skills';
 import type { StatsResult } from '../../src/logic/stats';
@@ -1367,6 +1368,63 @@ describe('排轴模拟', () => {
     runner.step(idle(20000));
     expect(fork.finish().rows.map(r => r.energy[1].hero)).toEqual([0, 3, 4, 7, 14]);
     expect(runner.finish().rows.map(r => r.energy[0].hero)).toEqual([0, 3, 10]);
+  });
+
+  it('入场装备从首次切入起算，重复切入分别遵守冷却，后台入战效果不被重开',()=>{
+    const sources=['1900920','1901180','19998203','19998207','1022','1023','1901100'].map(id=>({id,level:id.startsWith('1999')?4:5,label:id,text:''}));
+    const main=actors[0];
+    const ally={...main,index:1,buffs:buffSetup(main.panel,{program:compileAxisEffects(sources)})};
+    const next=segment('next',{actor:1,durationMs:500});
+    const back=segment('back',{durationMs:500});
+    const runner=createRotationRunner({...timed('108002'),actors:[main,ally],segments:[]});
+    runner.step(idle(32000));
+    runner.step(next);
+    const fork=runner.clone();
+    runner.step(back);
+    runner.step(next);
+    fork.step(back);
+    fork.step(idle(10500));
+    fork.step(next);
+    const remaining=(row:ReturnType<typeof runner.finish>['rows'][number],id:string)=>row.buffs.find(b=>b.name.startsWith(id))?.remainingMs;
+    const rows=runner.finish().rows;
+    expect(rows[1].timeMs).toBe(32750);
+    expect(sources.map(s=>remaining(rows[1],s.id))).toEqual([7500,14500,29500,29500,14500,14500,null]);
+    expect(rows[1].buffs.find(b=>b.name.startsWith('1901100'))?.stacks).toBe(5);
+    expect(remaining(rows[3],'1900920')).toBe(7500);
+    expect(remaining(rows[3],'1901180')).toBe(13000);
+    expect(remaining(fork.finish().rows.at(-1)!,'1901180')).toBe(14500);
+  });
+
+  it('动作途中穿插的持续伤害能看到起手扣费和充能占用，后续命中再覆盖基础冷却',()=>{
+    const rule={skillId:'test',options:{火:1},choice:true,partial:false,perMark:false};
+    const body=segment('body',{produce:{火:1},component:component('body',100,1,{directCost:rule})});
+    const pay=segment('pay',{consume:{火:1},component:component('test:mark:火',40,1,{type:'overload',element:'火',mark:rule})});
+    const cast=segment('cast',{parts:[body,pay]});
+    const star={...starCast('107001',3000),hitCooldownMs:18000,durationMs:1500};
+    const ult=segment('ult',{kind:'星决技',skillId:'10700113',energyCost:100,durationMs:1250,cooldownMs:20000});
+    const {rows}=simulateRotation({...timed('107001'),segments:[cast,star,ult]});
+    expect(rows.find(r=>r.timeMs===2000)?.skillStates![0].starRemainingMs).toBe(2000);
+    expect(rows.find(r=>r.timeMs===2500)?.skillStates![0].starRemainingMs).toBe(16500);
+    const during=rows.find(r=>r.timeMs===3000)!;
+    expect(during.skillStates![0].ultRemainingMs).toBe(19500);
+    expect(during.energy[0].hero).toBe(0);
+    const twin=simulateRotation({...timed('101003',2),segments:[cast,{...starCast('101003',24000),durationMs:1500}]});
+    expect(twin.rows.find(r=>r.timeMs===2000)?.skillStates![0].starCharges).toBe(1);
+  });
+
+  it('璐璐卡离场后在队友行前等待和等冷却期间，治疗回能可以支付队友星决',()=>{
+    const carry=segment('carry',{kind:'星携技',skillId:'10800222',cooldownMs:24000,component:component('carry',0,0,{castOnly:true})});
+    const main:RotationActorBuild={...actors[0],heroId:'108002',grade:4,carries:[{phase:'leave',segment:carry}]};
+    const ally={...actors[0],index:1,heroId:'107003',energyInitial:95};
+    const ult=segment('ult',{actor:1,skillId:'10700313',kind:'星决技',energyCost:100,delayMs:2000});
+    const input={...timed('108002'),actors:[main,ally],strict:true};
+    const ready=simulateRotation({...input,segments:[ult]});
+    expect(ready.completed).toBe(true);
+    expect(ready.rows.map(r=>[r.timeMs,r.energy[0].hero,r.energy[1].hero])).toEqual([[1250,0,95],[4250,1,0]]);
+    expect(simulateRotation({...input,segments:[{...ult,delayMs:1999}]}).completed).toBe(false);
+    const echo={...starCast('107003',5000),actor:1};
+    const waiting=simulateRotation({...input,actors:[main,{...ally,energyInitial:0}],segments:[echo,segment('back'),echo]});
+    expect(waiting.rows.at(-1)?.energy[1].hero).toBe(10);
   });
 
   it('璐璐卡离场治疗给当前主控回5点，自身回1点；涂山小玉结缘只回本人', () => {

@@ -1107,6 +1107,35 @@ test('排轴详情用图标集中展示技能冷却与能量，并用站点印�
   await expect(ult).toHaveAttribute('data-ready', 'true');
 });
 
+test('后台队友等待超过入场增益时长后，首次切入和星携冷却中再次切入都能触发璇枢',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(['107002','107001',''].map((heroId,i)=>({
+      heroId,level:100,grade:0,pet:null,equipment:[],...(i===1?{soul:{id:'10048',level:100,star:5}}:{}),
+    }))));
+  });
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  const wait=async()=>{
+    await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
+    await page.locator('.cbx-panel .cbx-option').filter({hasText:'空闲'}).first().click();
+    await page.locator('.axis-seg').last().locator('.axis-seg-time input').fill('9');
+  };
+  const rows=page.locator('.rotation-detail-row');
+  const detail=page.locator('.rotation-row-detail .rotation-buffs-snapshot');
+  await wait();
+  await addSkillRow(page,1,'疾风之箭','普攻 第一段');
+  await rows.filter({hasText:'余音之痕'}).first().click();
+  await expect(detail).toContainText('璇枢');
+  // 星携 4.17 秒加普攻 4.50 秒，已超过璇枢的 8 秒；切回再切入仍在星携的 24 秒冷却内。
+  await rows.last().click();
+  await expect(detail).not.toContainText('璇枢');
+  await addSkillRow(page,0,'轻语');
+  await addSkillRow(page,1,'疾风之箭','普攻 第一段');
+  await rows.last().click();
+  await expect(detail).toContainText('璇枢');
+  await expect(rows.filter({hasText:'余音之痕'})).toHaveCount(2);
+});
+
 test('切换角色会自动按入场/离场相别触发星携技并写入输出轴详细，冷却内不重复', async ({ page }) => {
   test.setTimeout(90_000);
   const team = [
