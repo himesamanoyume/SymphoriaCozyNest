@@ -49,7 +49,9 @@ it('夜栖鸮语用星决前星鸣技获得的印记，按星级逐层给会心'
 it('燎焰炽龙三段特技直伤合计，并保留它给火属性主控的增益', () => {
   const pet = pets['500766'];
   const result = evaluatePetTechnique(builds, '500766', pet, undefined, () => DEFAULT_TARGET);
-  expect(result.parts.map(p => p.component.ratio)).toEqual([814.3, 1086.1, 814.4]);
+  const stages=[0,1,2].map(stage=>result.parts.filter(p=>p.component.petStage===stage));
+  expect(stages.map(parts=>parts.reduce((n,p)=>n+p.component.hits,0))).toEqual([5,15,5]);
+  expect(stages.map(parts=>parts.reduce((n,p)=>n+Math.round(p.component.ratio*10)*p.component.hits,0)/10)).toEqual([814.3,1086.1,814.4]);
   expect(result.total).toBe(result.parts.reduce((n, p) => n + p.damage, 0));
   expect(result.total).toBeGreaterThan(0);
   expect(petTeamBuffs(pet, { elements: ['火'], isPartner: true }, { data: builds, profile: builds.pets['500766'] })

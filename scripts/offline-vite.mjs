@@ -6,6 +6,6 @@ export function offlineVite() {
     configFile: false,
     publicDir: false,
     optimizeDeps: { noDiscovery: true, include: [] },
-    server: { middlewareMode: true, hmr: false, watch: null, preTransformRequests: false },
+    server: { middlewareMode: true, ws: false, hmr: false, watch: null, preTransformRequests: false },
   });
 }

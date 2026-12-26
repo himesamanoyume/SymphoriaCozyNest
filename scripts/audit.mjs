@@ -207,7 +207,7 @@ try {
   push('保底蛋清单', pityEggs.length === 7 && pityBad.length === 0, `${pityEggs.length} 种；异常 ${pityBad.length}；每只都要求六次保底且有对应奇波`);
   const unresolvedPets = Object.values(builds.pets).filter((p) => (p.unresolved ?? []).length);
   const unresolvedIds = new Set(unresolvedPets.flatMap((p) => p.unresolved));
-  push('Wiki 未解析因子引用', true, `${unresolvedPets.length} 只、${unresolvedIds.size} 个 ID（每只 3 条专属基础 ID；不在可选池，已排除）`);
+  push('未解析因子引用', unresolvedIds.size===0, `${unresolvedPets.length} 只、${unresolvedIds.size} 个 ID`);
 
   console.table(rows);
   console.log(`\n${rows.filter((r) => r.ok).length}/${rows.length} 项通过`);

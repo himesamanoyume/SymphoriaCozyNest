@@ -148,7 +148,9 @@ try {
   assert.ok(Math.abs(actions.reduce((sum, action) => sum + action.weight, 0) - 1) < 1e-9);
   const alternatives = actions.flatMap(a => a.parts).find(parts => parts.length === 2);
   assert.deepEqual(alternatives.map(d => d.element), ['风', '木']);
-  assert.deepEqual(petTechniqueDamage(petMap['500185']).map(d => [d.ratio, d.hits, d.element]), [[3723.2, 1, '风']]);
+  const butterflyHits=petTechniqueDamage(petMap['500185']);
+  assert.deepEqual(butterflyHits.map(d => [d.ratio, d.hits, d.element]), [[465.4, 8, '风']]);
+  assert.equal(butterflyHits[0].ratio*butterflyHits[0].hits,3723.2);
   assert.equal(petTechniqueDamage(petMap['500751']).length, 0);
   assert.ok(petOutputPanel(buildData, '500185').totals['1'] > 0);
 
