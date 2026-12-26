@@ -339,8 +339,17 @@ it('逐角色核对排轴技能目录：每档可编译、键不重复，合击�
         const durationMs = (data.skills[component.nativeSkillId ?? skillId]?.seconds ?? 1) * 1000;
         return { actor: 0, ownerName: hero.name, source: 'hero', skillId, skillTitle: hero.name,
           durationMs, chainMs: durationMs, panel: {}, heroLevel: 100, selfMods: {}, energyCost: 0, cooldownMs: 0, energyPool: 'hero' };
-      }, () => ({}));
+      }, skill => ({cooldownSeconds:heroCosts[skill.id]?.cooldownMs/1000,energyCost:heroCosts[skill.id]?.energyCost,heals:skill.heal.length>0}));
       if (!plans.some(p => p.auto && p.kind === '普攻')) throw Error('无普攻');
+      const carry=hero.skills.find(s=>s.kind==='星携技')!;
+      const page=plans.filter(p=>p.skillId===carry.id);
+      for(const kind of ['极限反击',carry.levels[0].description.includes('【精准防御】')?'精准防御':'完美招架']) {
+        const actions=page.filter(p=>p.kind===kind);
+        if(!actions.length || actions.some(p=>p.cooldownMs || p.hitCooldownMs || p.energyCost || p.segment.heals || p.auto)) {
+          throw Error(`${kind} 费用或归属不符：${page.map(p=>p.kind)}`);
+        }
+      }
+      if(page.some(p=>p.kind==='星携技' && p.cooldownMs!==heroCosts[carry.id].cooldownMs)) throw Error('星携冷却被覆盖');
       for(const row of rows) if(row.mark && !plans.some(p=>p.parts.some(part=>part.componentKey===row.key))) throw Error(`没有施放动作可使用 ${row.key}`);
       const joints = plans.filter(p => p.kind === '星结合击');
       if (joints.length !== 1 || joints[0].skillId !== `${id}26`) throw Error(`合击归属 ${joints.map(p => p.skillId)}`);

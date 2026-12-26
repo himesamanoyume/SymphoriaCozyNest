@@ -54,6 +54,11 @@ export interface RotationCastPlan {
 // 星携技是角色切换时按入场/离场相别自动触发，不作为自动搜索的独立动作候选。
 const AUTO_KINDS = new Set(['普攻', '重击', '闪击', '跃击', '星鸣技', '星决技']);
 
+/** 207/209 槽独立零耗零冷却。保留原技能页编号用于正文事件，不能读写该页星携的冷却。 */
+export function isCounter(kind:string) {
+  return kind==='极限反击'||kind==='精准防御'||kind==='完美招架'||kind==='魔女闪反击';
+}
+
 /** 同一条超限可被多个合法动作使用。具体状态和实付库存留到执行时核对。 */
 export function opensDerivedPayment(body:DamageComponent, cost:DamageComponent) {
   const id=cost.mark?.skillId;
@@ -247,7 +252,8 @@ export function buildCastPlans(
       const chainMs = durationMs;
       const isPrimaryKind = kind === skill.kind;
       const follow = !isPet && separateFollow(first.component);
-      const cooldownMs = joint || follow || pickup ? 0 : isPet ? Math.max(0, firstMeta.cooldownMs) : baseCooldown;
+      const counter=isCounter(kind);
+      const cooldownMs = joint || follow || pickup || counter ? 0 : isPet ? Math.max(0, firstMeta.cooldownMs) : baseCooldown;
       const hitCooldownMs = !isPet && !follow && isPrimaryKind && overrideCooldown !== undefined
         ? Math.max(cooldownMs, overrideCooldown)
         : cooldownMs;
@@ -258,7 +264,7 @@ export function buildCastPlans(
       const weight = parts.reduce((sum, part) => sum
         + Math.max(0, part.component.ratio) * Math.max(1, part.component.hits)
         * (part.component.type === 'overload' ? 1.25 : 1), 0);
-      const energyCost = joint || pickup ? 0 : isPet ? Math.max(0, firstMeta.energyCost) : Math.max(0, options.energyCost ?? 0);
+      const energyCost = joint || pickup || counter ? 0 : isPet ? Math.max(0, firstMeta.energyCost) : Math.max(0, options.energyCost ?? 0);
       const energyPool = isPet ? 'pet' as const : 'hero' as const;
       const segment: RotationSegment = {
         id: castId,
@@ -267,7 +273,7 @@ export function buildCastPlans(
         component: first.component,
         skillTitle,
         kind,
-        ...(options.heals && !joint && !pickup ? { heals: true } : {}),
+        ...(options.heals && !joint && !pickup && !counter ? { heals: true } : {}),
         panel: first.panel,
         heroLevel: first.heroLevel,
         consume: {},

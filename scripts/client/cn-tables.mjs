@@ -49,6 +49,20 @@ export function checkSkillTables(cn,rows,table) {
     return records.length;
   }
   const abyssText=cn.table('abbys_buff').texts['zh-CN'];
+  // 同页的极限反击、格挡与招架使用独立动作槽，不能继承星携技的冷却。
+  const heroes=new Map(cn.table('hero').rows.filter(h=>h.isUsable===1).map(h=>[String(h.id),h]));
+  const counters=new Map();
+  for (const hero of table('hero').filter(h=>h.get_isUsable==='1')) {
+    const ref=heroes.get(hero.get_id);
+    const slots=new Map(splitList(ref?.skillList).map(s=>s.split('#')));
+    for (const slot of ['207','209']) {
+      const id=slots.get(slot);
+      if (!id || !hero.get_skillList.slice(1,-1).split(',').includes(`${slot}=${id}`)) throw Error(`反击槽位不符 ${hero.get_id}/${slot}`);
+      counters.set(id,slot);
+    }
+  }
+  const counterCount=counters.size;
+  if(counterCount!==48) throw Error(`反击槽位数量变化 ${counterCount}`);
   const fields=row=>Object.fromEntries(row.slice(1).map(cell=>[cell.split('=')[0],cell.slice(cell.indexOf('=')+1)]));
   compare('abbys_buff',rows('abbysBuff'),'id',(r,t)=>{
     const f=fields(r);
@@ -56,15 +70,26 @@ export function checkSkillTables(cn,rows,table) {
       ['name','simpleDesc1','simpleDesc2'].every(k=>f[`get_${k}`]===abyssText[t[k]]);
   });
   compare('abbys_buff_group',rows('abbysBuffGroup'),'id',(r,t)=>fields(r).get_buffList===`[${t.buffList}]`);
-  return {
+  const checks={
     levels:compare('skill_level',rows('skill-levels'),'id',(r,t)=>r[1]===String(t.skillId) && r[2]===String(t.subSkillId)
       && +r[3]===t.level && +r[4]===t.coolDown && +r[5]===t.spCost && r.slice(7).join('|')===t.value),
     elements:compare('skillsub_ele_value',rows('skill-element-values'),'id',(r,t)=>r[1]===String(t.skillId) && r[2]===String(t.elementId)
       && +r[3]===t.level && +r[4]===t.overrideDuration && r[5]==='OK' && r[6]===t.valueParam.replaceAll('#','=').replaceAll('|',';')),
-    logic:compare('skillsub_logic',table('skillsubLogic'),'skillId',(r,t)=>['coolDown','coolDownCount','coolDownCountDefault','kiBoSpMax','kiBoInitialSp','spCost']
-      .every(k=>r[`get_${k}`]===String(t[k]))),
+    logic:compare('skillsub_logic',table('skillsubLogic'),'skillId',(r,t)=>{
+      const slot=counters.get(r.get_skillId);
+      if (slot) {
+        if (!(slot==='207'? t.skillTag==='11' : ['18','19'].includes(t.skillTag)) || r.get_skillTag!==`[${t.skillTag}]` ||
+            !['coolDown','spCost','selfCDGroup','selfCD','publicCDGroup','publicCD','GCD'].every(k=>
+              t[k]===0 && r[k==='GCD'?'get_gCD':`get_${k}`]==='0')) throw Error(`反击费用或冷却组变化 ${r.get_skillId}`);
+        counters.delete(r.get_skillId);
+      }
+      return ['coolDown','coolDownCount','coolDownCountDefault','kiBoSpMax','kiBoInitialSp','spCost'].every(k=>r[`get_${k}`]===String(t[k]));
+    }),
+    counters:counterCount,
     formulas:compare('element_formula',table('elementFormula'),'id',(r,t)=>r.get_functionOutput===t.functionOutput),
   };
+  if (counters.size) throw Error(`缺少反击动作配置 ${[...counters.keys()]}`);
+  return checks;
 }
 
 export function giftCatalog(cn,profiles) {

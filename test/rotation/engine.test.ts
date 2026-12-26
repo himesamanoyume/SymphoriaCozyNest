@@ -1472,6 +1472,21 @@ describe('排轴模拟', () => {
     expect(result.rows[1].marks.火 ?? 0).toBe(0);
   });
 
+  it('同页反击和格挡不占用、等待或清除星携冷却；只有星携动作产生治疗脉冲',()=>{
+    const shared={skillId:'10800222',cooldownMs:24000,durationMs:250};
+    const carry=segment('carry',{...shared,kind:'星携技',component:component('carry',0,0,{castOnly:true,category:'星携技'})});
+    const main:RotationActorBuild={...actors[0],heroId:'108002',grade:4,carries:[{phase:'leave',segment:carry}]};
+    const ally={...actors[0],index:1,name:'队友'};
+    const counter=segment('counter',{...shared,kind:'极限反击'});
+    const guard=segment('guard',{...shared,kind:'精准防御'});
+    const next=segment('next',{actor:1,durationMs:250});
+    const result=simulateRotation({actors:[main,ally],effects:[],data,segments:[counter,next,guard,next,segment('idle',{source:'idle',delayMs:1000})],
+      waves:[{id:'w',name:'一',gapMs:0,enemies:[enemy('e',1e6)]}]});
+    expect(result.rows.map(r=>[r.segmentId,r.timeMs])).toEqual([['counter',250],['carry',750],['next',1000],['guard',1500],['next',2000],['idle',3000]]);
+    expect(result.rows.at(-1)?.energy[0].hero).toBe(1);
+    expect(result.rows.at(-1)?.energy[1].hero).toBe(5);
+  });
+
   it('切换角色按离场/入场相别自动触发星携技，并在冷却内不重复触发', () => {
     const carryOf = (actor: number, phase: 'enter' | 'leave', skillId: string, ratio: number): RotationActorBuild['carries'] => [{
       phase,

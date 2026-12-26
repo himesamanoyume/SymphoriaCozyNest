@@ -7,7 +7,7 @@ import { createBattle, type BattleHandle, type Event } from '../combat/engine/ev
 import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt } from '../combat/rules/marks';
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
-import { opensDerivedPayment } from './casts';
+import { isCounter, opensDerivedPayment } from './casts';
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import { criticalBranches, type CriticalState } from '../combat/engine/critical';
 import { criticalRules } from '../combat/rules/gear';
@@ -1370,9 +1370,10 @@ export class RotationRunner {
     let parts = jointPet ? [...heroParts, { ...jointPet.part, id: heroParts[0].id }] : heroParts;
     const firstPart = heroParts[0].component;
     const follow = action.source === 'hero' && separateFollow(firstPart);
-    const isEcho = !tick && !follow && action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
+    const independent=follow || isCounter(actionKind);
+    const isEcho = !tick && !independent && action.source === 'hero' && (action.skillId === actor.skills?.starSkillId || actionKind === '星鸣技');
     const key = `${action.actor}:${action.skillId}`;
-    const readyTime = follow ? 0 : isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
+    const readyTime = independent ? 0 : isEcho ? echoStatus(state, actor, action.skillId, state.time).readyAt : state.readyAt.get(key) ?? 0;
     let start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs) + (options.switchMs ?? 0), readyTime);
     if (!tick && this.pendingAttacks) {
       this.flushAttacks(start);
@@ -1850,7 +1851,7 @@ export class RotationRunner {
     const slot = due?.length ?? 0;
     if (due) state.echoDue.set(actor.index, due);
     const setCooldown = (duration: number) => {
-      if (follow) return;
+      if (independent) return;
       if (due) due[slot] = start + echoCooldown(action.skillId, actorGrade, actor.panel, duration).adjusted;
       else if (duration > 0) state.readyAt.set(key, start + duration);
       else state.readyAt.delete(key);
