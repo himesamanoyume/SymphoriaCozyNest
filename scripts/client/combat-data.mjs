@@ -5,12 +5,14 @@ import { compilePassiveHeals } from './pet-recovery.mjs';
 import { compilePetPrograms } from './pet-programs.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { checkClientEffects } from './effect-values.mjs';
 
 const files = ['meta', 'hero-damage', 'hero-skills', 'hero-formulas', 'hero-damage-local', 'hero-skill-tree',
   'hero-element-attrs', 'hero-element-names', 'loadout', 'pet-builds', 'pet-skills', 'soulessence', 'enemies', 'enemy-break'];
 export function readBatch(root = '.') {
   const read = path => JSON.parse(readFileSync(join(root, path), 'utf8'));
   return { ...Object.fromEntries(files.map(name => [name, read(`public/data/${name}.json`)])),
+    shared: existsSync(join(root, 'src/data/combat-rules.json')) ? read('src/data/combat-rules.json') : null,
     // 允许 --against 读取尚无牵绊表的历史批次；现行批次在下方严格校验。
     bond: existsSync(join(root, 'src/data/pet-bond.json')) ? read('src/data/pet-bond.json') : null,
     windows: read('src/data/hit-windows.json'), effects: read('src/data/effect-values.json') };
@@ -139,17 +141,7 @@ export function inspectBatch(batch) {
       sets.set(key, effect.description);
     }
   }
-  const shared = JSON.parse(readFileSync(new URL('../../src/data/combat-rules.json', import.meta.url), 'utf8'));
-  check(soulessence.version === shared.version && hash(soulessence) === shared.soulHash, 'soulessence: 客户端灵子版本或内容不匹配');
-  for (const [id, item] of Object.entries(soulessence.items)) {
-    const skill = item.skill;
-    check(skill?.levels.length === soulessence.maxStar && skill.levels.every((row, i) => row.level === i + 1), `${id}: 灵子星级缺失、重复或乱序`);
-    for (const row of skill?.levels ?? []) {
-      const key = `${skill.id}:${row.level}`;
-      const slots = [...row.description.matchAll(/([\d.]+)(%|点)/g)].map(([, n, unit]) => unit === '%' ? Math.round(Number(n) * 100) : Number(n));
-      check(JSON.stringify(slots) === JSON.stringify(shared.soulEffects[key]), `${id}/${key}: 灵子与客户端效果表不匹配`);
-    }
-  }
+  errors.push(...checkClientEffects(batch.shared, soulessence));
   for (const [key, values] of Object.entries(effects.levels)) {
     const text = entries.get(key)?.description ?? sets.get(key);
     const slots = [...(text ?? '').matchAll(/([\d.]+)(%|点)/g)];
@@ -256,7 +248,7 @@ export function inspectBatch(batch) {
       && row.hero && Object.keys(row.hero).length === 4 && [2001, 2003, 2005, 2229].every(k => Number.isInteger(row.hero[k]) && row.hero[k] > 0),
     `牵绊 Lv${i + 1}：档位、比例或固定加成字段异常`);
   }
-  const hashes = Object.fromEntries([...files, 'windows', 'effects', 'bond'].map(name => [name, hash(batch[name] ?? null)]));
+  const hashes = Object.fromEntries([...files, 'windows', 'effects', 'bond', 'shared'].map(name => [name, hash(batch[name] ?? null)]));
   const manifest = { schema: 1, wiki: { gameVersion: meta.gameVersion, resourceVersion: meta.resourceVersion, hotfix: meta.hotfix }, client: source,
     batch: hash(hashes), hashes, review };
   return { manifest, errors };

@@ -15,7 +15,7 @@
     "sha256": "a91bd72069c87edc6c175f2d2d72252edc2df9a48639d22861bc649133fb85a6",
     "rows": 10260
   },
-  "batch": "5aa041e2cd81c0e6ea50deefebf1fe668ba6c1ccb21fa2637349b3c0ab7f5914",
+  "batch": "5d105c5d796250409d8923f65a9d09287e08f0924224559c9ca0dd1bd6b2cbc0",
   "hashes": {
     "meta": "3ea5bd8832fc3353225cbdab8c905eb7675f4ff851e24d690ad2cda63b1af6c4",
     "hero-damage": "649143114fa382c1f1e39e1e9d36dce58f09b93f6c16707fd87fa16ae9a2d02f",
@@ -33,7 +33,8 @@
     "enemy-break": "f9cd84a0ddc2169015dca95253faf509f99ce7d0e73da023917709664a9b7ed4",
     "windows": "e2d4e540365286975374515fff180e46b79396a88a5730ab926ddbf10c38e1e0",
     "effects": "833ff51b59801de0891aba1aec1a124cc1c070164c03f20216b6b44c6c86c4e6",
-    "bond": "e8d0e6397e3d2db0f2d8caefb533df4a79174db92550d6160ec127acc53e14c9"
+    "bond": "e8d0e6397e3d2db0f2d8caefb533df4a79174db92550d6160ec127acc53e14c9",
+    "shared": "4c28f556cf7762494921dbe8bfd4bea8c58d969d4886dc3891e4abd992760b6e"
   },
   "review": [
     "101003229: 无可用技能等级引用",

@@ -22,6 +22,9 @@ for (const name of ['meta', 'hero-damage', 'hero-skills', 'loadout', 'pet-builds
   copyFileSync(path, join(stage, path));
 }
 copyFileSync('src/data/pet-bond.json', join(stage, 'src/data/pet-bond.json'));
+copyFileSync('src/data/combat-rules.json', join(stage, 'src/data/combat-rules.json'));
+// 四件套仍由原有规则包提供；新版词条校验不再重写该包。
+copyFileSync('src/data/effect-values.json', join(stage, 'src/data/effect-values.json'));
 for (const name of ['hero-damage', 'form-tracks', 'pet-tracks']) {
   const path = `data-wiki/${name}.json`;
   copyFileSync(path, join(stage, path));
@@ -34,7 +37,7 @@ run('build-hero-skill-tree', dir, 'public/data/hero-skill-tree.json', 'public/da
 run('build-hero-element-config', dir, version);
 run('build-enemy-break', dir, 'public/data/enemy-break.json', version);
 run('compile-hero-formulas', dir, game, version);
-run('compile-effect-values');
+run('compile-effect-values', '--check');
 run('compile-hit-windows');
 const next = readBatch(stage);
 const { manifest, errors } = inspectBatch(next);

@@ -1,5 +1,31 @@
 import { createHash } from 'node:crypto';
 
+/** 逐批校验，不读取其他工作树或当前生产目录。 */
+export function checkClientEffects(shared, souls) {
+  const errors = [];
+  if (!shared?.gear || !shared.soulEffects) return ['缺少客户端装备和灵子共用规则'];
+  if (shared.version !== souls.version || createHash('sha256').update(JSON.stringify(souls)).digest('hex') !== shared.soulHash) {
+    errors.push('soulessence: 客户端灵子版本或内容不匹配');
+  }
+  let badStars = false;
+  for (const [id, item] of Object.entries(souls.items)) {
+    if (!Array.isArray(item.skill?.levels) || item.skill.levels.length !== souls.maxStar || !item.skill.levels.every((row, i) => row.level === i + 1)) {
+      errors.push(`${id}: 灵子星级缺失、重复或乱序`);
+      badStars = true;
+    }
+  }
+  if (badStars) return errors;
+  const loadout = { entries: shared.gear.entries, equipment: Object.values(shared.gear.items) };
+  try {
+    const { levels } = compileEffectValues(loadout, souls);
+    const expected = { ...shared.soulEffects, ...shared.gear.effects };
+    for (const key of new Set([...Object.keys(expected), ...Object.keys(levels)])) {
+      if (JSON.stringify(expected[key]) !== JSON.stringify(levels[key])) errors.push(`${key}: 客户端参数与说明不一致`);
+    }
+  } catch (error) { errors.push(error.message); }
+  return errors;
+}
+
 /** 纯编译步骤：离线候选批次、变异测试与生产生成共用，不访问文件或更改源数据。 */
 export function compileEffectValues(loadout, souls, originals) {
   const levels = {}, units = {}, templates = {};
@@ -27,13 +53,10 @@ export function compileEffectValues(loadout, souls, originals) {
     levels[key] = values;
     digest.update(key).update(text);
   }
-  const entries = new Map(loadout.entries.map(e => [`${e.id}:${e.level}`, e]));
   for (const item of Object.values(souls.items)) {
     const { id, levels } = item.skill;
     if (levels.length !== souls.maxStar || !levels.every((lv, i) => lv.level === i + 1)) throw Error(`${id} 灵子星级缺失、重复或乱序`);
     for (const lv of levels) {
-      const entry = entries.get(`${id}:${lv.level}`);
-      if (entry?.description !== lv.description) throw Error(`${item.name} ${id}:${lv.level} 与词条表不一致`);
       record(id, lv.level, lv.description, true);
     }
   }

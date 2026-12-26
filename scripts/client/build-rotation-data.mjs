@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { pagesFor } from './pick-version.mjs';
 import { buildSoulessence } from './build-soulessence.mjs';
 import { buildEquipment } from './build-equipment.mjs';
+import { checkClientEffects } from './effect-values.mjs';
 
 const dir = process.argv[2];
 if (!dir) throw Error('缺少 4.1.1 导出目录');
@@ -367,6 +368,8 @@ const shared = { version, restraint, heroProfiles, heroGrades, heroCosts, minCoo
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
 }])) };
 const sharedHash = hash(JSON.stringify(shared));
+const errors = checkClientEffects(shared, catalog);
+if (errors.length) throw Error(errors.join('\n'));
 const data = {
   schema: 1,
   source: {
@@ -391,6 +394,7 @@ if (outFile === 'public/data/rotation.json') {
   const path = 'src/data/combat-manifest.json';
   const manifest = JSON.parse(readFileSync(path, 'utf8'));
   manifest.hashes.soulessence = soulHash;
+  manifest.hashes.shared = sharedHash;
   manifest.batch = hash(JSON.stringify(manifest.hashes));
   writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
   writeFileSync('src/data/combat-rules.json', JSON.stringify(shared) + '\n', 'utf8');

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
-import { compileEffectValues } from '../../scripts/client/effect-values.mjs';
-import { readBatch, inspectBatch } from '../../scripts/client/combat-data.mjs';
+import { createHash } from 'node:crypto';
+import { checkClientEffects, compileEffectValues } from '../../scripts/client/effect-values.mjs';
+import { readFileSync } from 'node:fs';
 import { ruleChanges, ruleLock, ruleSources } from '../../scripts/client/rule-sources.mjs';
 import { createBattle } from '../../src/combat/engine/events';
 import { compileTimeline } from '../../src/combat/engine/timeline';
@@ -16,23 +17,29 @@ const rule: TimedBonus = { on: { kind: 'cast', action: '星鸣技' }, recipient:
 const source = { id, label: '模拟新增', text: '', level: 1 };
 
 it('隔离演练新增五档灵子：来源锁识别、缺规则拦截、只填常规条款即可结算主控与队友', () => {
-  const batch = readBatch();
+  const shared = JSON.parse(readFileSync('src/data/combat-rules.json', 'utf8'));
+  const batch = { shared, soulessence: JSON.parse(readFileSync('public/data/soulessence.json', 'utf8')),
+    loadout: { entries: [...shared.gear.entries], equipment: Object.values(shared.gear.items), heroes: [] },
+    'hero-skills': {}, 'pet-builds': { pets: {}, factors: [] }, 'pet-skills': {} };
   const before = ruleLock(ruleSources(batch));
   const { soulessence: souls, loadout } = batch;
-  expect(compileEffectValues(loadout, souls)).toEqual(batch.effects);
+  const clientGear = { entries: batch.shared.gear.entries, equipment: Object.values(batch.shared.gear.items) };
+  expect(compileEffectValues(clientGear, souls).levels).toEqual({ ...batch.shared.soulEffects, ...batch.shared.gear.effects });
   const template = souls.items['10240'];
   const levels = template.skill.levels.map(({ level }: { level: number }) => ({ level,
     description: `携带者施放星鸣技时，全队重击伤害提高${level * 1.5}%，持续12秒，可叠加2层。` }));
   souls.items['19999'] = { ...template, name: source.label, skill: { id, title: source.label, levels } };
   loadout.entries.push(...levels.map((lv: { level: number }) => ({ ...lv, id, name: source.label, conditional: true, attributes: {} })));
   expect(ruleChanges(before, ruleLock(ruleSources(batch)))).toEqual([1, 2, 3, 4, 5].map(i => ({ key: `entry:${id}:${i}`, kind: '新增' })));
-  expect(inspectBatch(batch).errors.join()).toContain(`${id}:1`);
-  batch.effects = compileEffectValues(loadout, souls);
-  expect(inspectBatch(batch).errors).toEqual([]);
+  expect(checkClientEffects(shared, souls).join()).toContain(`${id}:1`);
+  const compiled = compileEffectValues(clientGear, souls);
+  for (const { level } of levels) batch.shared.soulEffects[`${id}:${level}`] = compiled.levels[`${id}:${level}`];
+  batch.shared.soulHash = createHash('sha256').update(JSON.stringify(souls)).digest('hex');
+  expect(checkClientEffects(shared, souls)).toEqual([]);
   expect(AXIS_SOULS.has(id)).toBe(false);
   expect(() => compileAxisEffects([source])).toThrow(/缺少效果参数/);
   expect(() => compileAxisEffects([{ ...source, id: '1901270' }])).toThrow(/缺少效果规则/);
-  const catalog = timedCatalog({ [id]: [rule] }, (skill, level) => batch.effects.levels[`${skill}:${level}`]);
+  const catalog = timedCatalog({ [id]: [rule] }, (skill, level) => batch.shared.soulEffects[`${skill}:${level}`]);
   expect(catalog.timedIds).toEqual([id]);
   expect(catalog.partyTimedIds).toEqual([id]);
   const compile = (sources: readonly AxisSource[]) => {
@@ -61,7 +68,7 @@ it('隔离演练新增五档灵子：来源锁识别、缺规则拦截、只填�
   expect(supportGearIds.has(id)).toBe(false);
   levels.reverse();
   expect(() => compileEffectValues(loadout, souls)).toThrow(/星级/);
-  expect(inspectBatch(batch).errors.join()).toContain('19999: 灵子星级');
+  expect(checkClientEffects(shared, souls).join()).toContain('19999: 灵子星级');
 });
 
 it('缺失条款、错误受益者、参数槽、层数与持续时间均不留下半份已注册规则', () => {
