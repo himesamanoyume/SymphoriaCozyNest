@@ -158,6 +158,7 @@ export interface RotationBuffTrigger {
   directOnly?: boolean;
   lastDirect?: boolean;
   firstGroupEnd?: boolean;
+  firstRound?: boolean;
   hitsEvery?: number;
   amount?: number;
   petStage?: number;

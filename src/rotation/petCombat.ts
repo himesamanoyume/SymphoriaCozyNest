@@ -142,13 +142,16 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
   return triggers;
 }
 
-/** 特技起手获得的限时自身属性可以覆盖后续合击，不能每击重新叠一份。 */
-export function techniqueWindows(owner:number,config:PetCombat,panel:Record<string,number>):RotationBuffDef[] {
+// 这六招先攻击，再给自身和搭档同一增益。搭档路径已在命中后派发，奇波只读取同档的数值。
+const afterStrike=new Set(['50005504','50024401','50024501','50024601','50093201','50093301']);
+/** 自身限时属性可以覆盖后续合击，不能每击重新叠一份。 */
+export function techniqueWindows(owner:number,config:PetCombat,panel:Record<string,number>,after=false):RotationBuffDef[] {
+  if (afterStrike.has(config.skill)!==after) return [];
   const source=petEffectAt(config.skill,config.level);
   if (!source || petContactRules.has(source.id)) return [];
   return source.effects.flatMap(effect=>{
-    if (effect.target.scope!=='self'||effect.kind!=='attribute'||!effect.duration) return [];
-    const attributes=resolvedAttributes({...source,effects:[effect]},{targetKind:'pet',isSelf:true,
+    if (effect.target.scope!==(after?'partner':'self')||effect.kind!=='attribute'||!effect.duration) return [];
+    const attributes=resolvedAttributes({...source,effects:[effect]},{targetKind:after?'hero':'pet',isPartner:after,isSelf:!after,
       targetElements:config.elements,sourceBase:config.base,sourceTotal:panel});
     return [{id:`petCast:${owner}:${source.id}:${effect.attribute}`,owner,scope:'pet',name:source.label,
       attributes,durationMs:effect.duration*1000,stackMode:'refresh'}];

@@ -267,8 +267,9 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
       full.fullAttributes = {52:500};
       triggers.push({trigger:{on:'hit',skillId:petSkillId,firstGroupEnd:true,directOnly:true},buff:{...full,perEvent:3}});
     }
-    const stage = buff.id === '50075301' ? 0 : buff.id === '50022001' && suffix === 'mods' ? 1 : undefined;
+    const stage = buff.id === '50075301' || buff.id==='50060201' ? 0 : buff.id === '50022001' && suffix === 'mods' ? 1 : undefined;
     if (trigger) triggers.push({ trigger: { ...trigger, directOnly:trigger.on==='hit',
+      firstRound:buff.id==='50060201',
       lastDirect: technique && trigger.on==='hit' && (!onContact || (buff.id==='50022001' && suffix!=='mods')),
       ...(stage !== undefined ? { petStage:stage, stageEnd:buff.id === '50022001' } : {}) }, buff: full });
     else statics.push(full);

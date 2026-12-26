@@ -502,6 +502,7 @@ function runTriggersForActor(state: SimState, actors: Map<number, RotationActorB
     if (trigger.directOnly && !event.directOnly) continue;
     if (trigger.lastDirect && !event.lastDirect) continue;
     if (trigger.firstGroupEnd && !event.firstGroupEnd) continue;
+    if (trigger.firstRound && !event.firstRound) continue;
     if (trigger.hitsEvery && (state.pets.get(actorIndex)?.contacts ?? 0)%trigger.hitsEvery) continue;
     if (!triggerActionMatch(trigger.action, event.action)) continue;
     if (trigger.skillId && trigger.skillId !== event.skillId) continue;
@@ -2283,6 +2284,7 @@ export class RotationRunner {
             on: 'hit', source:part.source,action: partKind, skillId: hitSkillId, element: hitElement, damageType: part.component.type, petStage:part.component.petStage,
             directOnly: !blooming && !single.secondary && !isSummonHit(single),
             lastDirect:item===lastDirect && hitIndex+1===hitCount,firstGroupEnd:partIndex===0 && hitIndex+1===hitCount,
+            firstRound:options.petCycle?.round===1,
             stageEnd: part.component.petStage !== undefined && hitIndex+1 === hitCount && planned[partIndex+1]?.part.component.petStage !== part.component.petStage,
           }, targets);
           const origin=part.source==='pet'?'pet':isSummonHit(single)?'summon':'main';
@@ -2525,6 +2527,7 @@ export class RotationRunner {
       else state.cycles.delete(actor.index);
     }
     if (pet && !tick) {
+      for (const buff of techniqueWindows(actor.index,pet,action.panel,true)) applyTimedBuff(state,buff,end);
       runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEnd',skillId:pet.skill});
       history.casts++;
       history.last=start;

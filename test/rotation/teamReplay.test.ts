@@ -10,6 +10,26 @@ import {solveRotation} from '../../src/rotation/solve';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('六招先攻击后获得的搭档增益仅作用于后续合击，五秒雾气不被后续中毒延长',()=>{
+  for (const id of ['500055','500244','500245','500246','500932','500933']) {
+    const {run,pet,joint,base}=example(id);
+    const rows=run([pet,joint]).rows;
+    const attr=id==='500055'?7:id.startsWith('5002')?1:8;
+    expect(rows[0].calculations![0].panel[attr]??0,id).toBe(base[attr]??0);
+    const hit=rows.find(r=>r.derived==='奇波合击')!;
+    expect(hit.calculations![0].panel[attr],id).toBeGreaterThan(base[attr]??0);
+    expect(hit.buffs.find(b=>b.id.startsWith(`petCast:0:${pet.skillId}:`))?.remainingMs,id).toBe(16000-joint.durationMs);
+  }
+  const mist=example('500602');
+  const rows=mist.run([mist.pet]).rows;
+  const debuff=(r:typeof rows[number])=>r.buffs.find(b=>b.id.includes(':50060201:'));
+  const ticks=rows.filter(r=>r.derived==='奇波周期');
+  expect(debuff(ticks[0])).toBeUndefined();
+  expect(debuff(ticks.at(-1)!)?.remainingMs).toBe(500);
+  expect(debuff(rows.at(-1)!)).toBeUndefined();
+  expect(rows.filter(r=>r.componentName==='中毒')).toHaveLength(30);
+});
+
 it('等待期间的风刃可开启合击，求解与详细回放按同一时刻判定',async()=>{
   const {actors,pet,joint}=example('500001');
   const delayed={...joint,delayMs:501};
