@@ -1,4 +1,5 @@
 import { compileAxisEffects, type EffectProgram } from '../combat/rules/axisEffects';
+import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { conditionScope } from '../logic/conditions';
 import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
 import { petDuration } from '../logic/petEffects';
@@ -94,26 +95,20 @@ function triggerFromText(text: string, fallbackKind?: string): RotationBuffTrigg
   const head = conditionScope(text) || text;
   const triggers: RotationBuffTrigger[] = [];
   const actions = actionsInText(head);
-  if (/命中|攻击敌方|攻击命中|造成伤害/.test(head)) {
-    if (actions.length) for (const action of actions) triggers.push({ on: 'hit', action });
-    else if (fallbackKind) triggers.push({ on: 'hit', action: fallbackKind });
-    else triggers.push({ on: 'hit' });
-    if (/造成(?:一次)?超限伤害|超限伤害时/.test(head)) triggers.push({ on: 'hit', damageType: 'overload' });
-  } else if (/(?:施放|释放|使用|进行|触发|每次)/.test(head)) {
-    if (actions.length) for (const action of actions) triggers.push({ on: 'cast', action });
-    else if (fallbackKind) triggers.push({ on: 'cast', action: fallbackKind });
-    if (/造成(?:一次)?超限伤害/.test(head)) triggers.push({ on: 'hit', damageType: 'overload' });
-  } else if (/造成(?:一次)?超限伤害|造成超限伤害/.test(head)) {
-    triggers.push({ on: 'hit', damageType: 'overload' });
-  }
-  if (/消耗[^。；\n]{0,12}印记/.test(head)) {
+  const spend = /消耗[^。；\n]{0,18}印记/.test(head);
+  const gain = /(?:获得|赋予|添加)[^。；\n]{0,12}印记/.test(head);
+  const overload = /造成(?:一次)?(?:[火风地木冰水雷光暗]属性)?超限伤害|超限伤害时/.test(head);
+  const kinds = actions.length ? actions : [fallbackKind];
+  if (spend || gain) {
     const elements = [...new Set([...head.matchAll(/([火风地木冰水雷光暗])印记/g)].map(match => match[1]))];
-    triggers.push({ on: 'spend', ...(elements.length === 1 ? { element: elements[0] } : {}) });
-  }
-  if (/进入战斗后|入场时/.test(head)) triggers.push({ on: 'enter' });
-  if (/(?:获得|赋予)[^。；\n]{0,8}印记/.test(head)) {
-    const elements = [...new Set([...head.matchAll(/([火风地木冰水雷光暗])印记/g)].map(match => match[1]))];
-    triggers.push({ on: 'gain', ...(elements.length === 1 ? { element: elements[0] } : {}) });
+    for (const action of kinds) for (const element of elements.length ? elements : [undefined]) {
+      triggers.push({ on: spend ? 'spend' : 'gain', action, element });
+    }
+  } else if (overload || /命中|攻击敌方|造成伤害/.test(head)) {
+    for (const action of kinds) triggers.push({ on: 'hit', action, ...(overload ? { damageType: 'overload' } : {}) });
+  } else if (/入场时/.test(head)) triggers.push({ on: 'enter' });
+  else if (/(?:施放|释放|使用|进行|触发|每次)/.test(head)) {
+    for (const action of kinds) if (action) triggers.push({ on: 'cast', action });
   }
   if (!triggers.length && fallbackKind && ALLOWED_ACTIONS.has(fallbackKind)) {
     triggers.push({ on: /命中/.test(text) ? 'hit' : 'cast', action: fallbackKind });
@@ -189,7 +184,7 @@ function extractTextSource(
         detail: sentence, scope, ...(attrs ? { attributes: attrs } : {}), ...(cleanMods ? { mods: cleanMods } : {}),
         ...(durationMs ? { durationMs } : {}), maxStacks: maxStacks ?? 1, stackMode,
       };
-      if (/^进入战斗后|入场时/.test(conditionScope(sentence) || sentence)) statics.push(def);
+      if (/^进入战斗后/.test(conditionScope(sentence) || sentence)) statics.push(def);
       else for (const trigger of triggersForSentence) triggers.push({ trigger, buff: def });
     };
     const teamScope: RotationBuffDef['scope'] = /主控/.test(sentence) && !/全队|友方全体|队伍|全体/.test(sentence) ? 'leader' : 'party';
@@ -243,7 +238,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
   const baseName = `${petName} · ${buff.title}`;
   const trigger: RotationBuffTrigger | undefined = technique && petSkillId ? { on: castOnly ? 'petCast' : 'hit', skillId: petSkillId } : undefined;
   const push = (suffix: string, scope: RotationBuffDef['scope'], def: Omit<RotationBuffDef, 'id' | 'owner' | 'name' | 'scope'> & { durationMs?: number }) => {
-    const id = `pet:${owner}:${buff.group}:${suffix}`;
+    const id = `pet:${owner}:${buff.id}:${buff.group}:${suffix}`;
     const full: RotationBuffDef = { id, owner, name: baseName, scope, ...def };
     if (trigger) triggers.push({ trigger: { ...trigger }, buff: full });
     else statics.push(full);
@@ -273,7 +268,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
 
 export function buildRotationPetBuffs(
   owner: number, member: TeamMemberState, petMap: PetSkillsMap, petBuildData: PetBuildData | null,
-  teamElements: string[], inherited?: Readonly<Record<string, number>>, parsed?: ParsedSkill,
+  teamElements: string[], inherited?: Readonly<Record<string, number>>, parsed?: ParsedSkill, recipient = owner,
 ): { static: RotationBuffDef[]; triggers: RotationTriggeredBuff[] } {
   if (!member.pet || !petBuildData || !petMap[member.pet]) return { static: [], triggers: [] };
   const pet = petMap[member.pet];
@@ -281,15 +276,21 @@ export function buildRotationPetBuffs(
   if (!profile) return { static: [], triggers: [] };
   const build = member.petBuild ?? defaultPetBuild(profile);
   const technique = pet.skills.find(skill => String(skill.category) === '特技');
-  const buffs = petTeamBuffs(pet, { elements: teamElements, isPartner: true, isMain: owner === 0 },
+  const buffs = petTeamBuffs(pet, { elements: teamElements, isPartner: owner === recipient, isMain: true },
     { data: petBuildData, profile, build, inherited, technique: parsed }, { broken: false });
   const statics: RotationBuffDef[] = [];
   const triggers: RotationTriggeredBuff[] = [];
   for (const buff of buffs) {
     const isTechnique = !!technique && (buff.id === technique.id || buff.title === technique.title);
     const converted = teamBuffToDefs(owner, pet.name, technique?.id, buff, isTechnique, !!parsed?.damage[0]?.castOnly);
-    statics.push(...converted.static);
-    triggers.push(...converted.triggers);
+    const restrict = (def: RotationBuffDef) => {
+      if (def.scope === 'enemy') return recipient === owner;
+      def.recipient = recipient;
+      def.id += `:to:${recipient}`;
+      return true;
+    };
+    statics.push(...converted.static.filter(restrict));
+    triggers.push(...converted.triggers.filter(item => restrict(item.buff)));
   }
   return { static: statics, triggers };
 }
@@ -321,8 +322,11 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
   const text = extractRotationTextBuffs({
     owner, hero, member, heroSkillsData: heroData, levels, elements, grade,
   });
-  const staticBuffs: RotationBuffDef[] = [...(text.static ?? [])];
-  const triggers: RotationTriggeredBuff[] = [...(text.triggers ?? [])];
+  // 米砂的生命缩放、荆棘与治疗层数，以及莉莉星鸣命中由共用事件规则负责，不能再叠加正文首个数值。
+  const misha = hero.id === '107002';
+  const typed = (def: RotationBuffDef) => misha || def.id.startsWith('skill:10200112:');
+  const staticBuffs: RotationBuffDef[] = (text.static ?? []).filter(def => !typed(def));
+  const triggers = (text.triggers ?? []).filter(item => !typed(item.buff));
 
   if (member.pet && petMap[member.pet] && petBuildData) {
     const profile = petBuildData.pets[member.pet];
@@ -331,16 +335,28 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
       const petInherited = input.petInherited ?? input.bonds[owner]?.pet;
       const petPanel = safePetPanel(petBuildData, member.pet, build, petInherited);
       if (petPanel) {
-        const petBuffs = buildRotationPetBuffs(owner, member, petMap, petBuildData, elements, petInherited, input.technique);
-        staticBuffs.push(...petBuffs.static);
-        triggers.push(...petBuffs.triggers);
+        team.forEach((target, recipient) => {
+          if (!target.heroId) return;
+          const targetElements = [...heroDamageElements(heroSkills[target.heroId])];
+          const petBuffs = buildRotationPetBuffs(owner, member, petMap, petBuildData, targetElements, petInherited, input.technique, recipient);
+          staticBuffs.push(...petBuffs.static);
+          triggers.push(...petBuffs.triggers);
+        });
       }
     }
   }
 
-  // 同一奇波效果组按较强项保留，避免多只奇波同组效果叠加。
-  const dedupStatic = dedupBuffDefs(staticBuffs);
+  // 同组不同来源必须保留各自的有效期，在每击结算时再择强。
+  const dedupStatic = [...new Map(staticBuffs.map(def => [def.id, def])).values()];
   const program = safeProgram(stats);
+  if (misha || hero.id === '102001') {
+    const skills = mainSkillProgram(hero, member.level, grade, heroData?.skills.filter(s => misha || s.id === '10200112') ?? [], levels);
+    program.triggers.push(...skills.triggers);
+    for (const bonus of skills.bonuses) {
+      program.bonuses.push({ ...bonus, source: { ...bonus.source, label: bonus.source.label.replace(/^主控 · /, '') },
+        ...(bonus.attributes ? { recipient: 'party' as const } : {}) });
+    }
+  }
   const signature = JSON.stringify([
     owner, hero.id, member.level, member.grade, member.equipment, member.soul,
     stats.totals, stats.selfMods, stats.axisSources, program?.bonuses ?? [], program?.triggers?.length ?? 0,
@@ -356,25 +372,6 @@ function safeProgram(stats: StatsResult): EffectProgram {
 
 function safePetPanel(data: PetBuildData, id: string, build: PetBuild, inherited?: Readonly<Record<string, number>>) {
   try { return petOutputPanel(data, id, build, inherited); } catch { return null; }
-}
-
-function dedupBuffDefs(defs: RotationBuffDef[]): RotationBuffDef[] {
-  const chosen = new Map<string, RotationBuffDef>();
-  const weight = (def: RotationBuffDef) => {
-    let total = 0;
-    for (const value of Object.values(def.attributes ?? {})) total += Math.abs(value);
-    if (def.mods) for (const value of Object.values(def.mods)) {
-      if (typeof value === 'number') total += Math.abs(value);
-      else if (value && typeof value === 'object') for (const nested of Object.values(value as Record<string, number>)) total += Math.abs(nested);
-    }
-    return total;
-  };
-  for (const def of defs) {
-    const key = def.group ?? def.id;
-    const previous = chosen.get(key);
-    if (!previous || weight(def) > weight(previous)) chosen.set(key, def);
-  }
-  return [...chosen.values()];
 }
 
 /** 页面构建完整队伍面板：补上装备/灵子/定弦静态属性、好感、奇波牵绊与队友增益。 */

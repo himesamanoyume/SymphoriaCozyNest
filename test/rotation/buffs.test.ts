@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { computeStats } from '../../src/logic/stats';
+import { scaleSupport } from '../../src/combat/rules/support';
 import type { HeroSkillsMap, LoadoutData } from '../../src/logic/loadout';
 import type { PetBuildData } from '../../src/logic/petBuild';
 import type { PetSkillsMap } from '../../src/logic/team';
@@ -61,20 +62,23 @@ describe('排轴增益编译', () => {
 
   it('队友技能增益按施放/命中/消耗事件挂载，且元素易伤不会被重复记为全易伤', () => {
     const misha = actorBuffs(1).buffs;
-    const ult = misha?.triggers?.find(item => item.buff.name.includes('森之祈愿') && item.trigger.on === 'spend');
-    expect(ult?.buff.attributes).toMatchObject({ '53': 1600, '55': 1600 });
-    expect(ult?.trigger.element).toBeUndefined();
-    const grade = misha?.triggers?.filter(item => item.buff.name.includes('枝叶于渴望')) ?? [];
+    const ult = misha.program?.bonuses.find(item => item.source.id === '10700213');
+    const hero = data.heroes.find(h => h.id === '107002')!;
+    expect(ult?.attributes).toEqual(scaleSupport('10700213', hero, 100, 6));
+    expect(ult?.recipient).toBe('party');
+    expect(misha.program?.triggers.filter(t => t.on.kind === 'spend' && t.on.skill === '10700213').map(t => t.on.element)).toEqual(['风', '木']);
+    expect(misha.triggers?.some(t => t.buff.name.includes('森之祈愿'))).toBe(false);
+    const grade = misha.program?.bonuses.filter(item => item.vulnerabilityElement) ?? [];
     expect(grade.length).toBeGreaterThan(0);
     for (const item of grade) {
-      expect(item.buff.mods?.vulnerability).toBeUndefined();
-      expect(item.buff.mods?.vulnerabilityElement).toMatchObject({ 木: 15, 风: 15 });
+      expect(item.vulnerability).toBeUndefined();
+      expect(item.vulnerabilityElement).toMatchObject({ 木: 15, 风: 15 });
     }
 
     const lily = actorBuffs(2).buffs;
-    const unyielding = lily?.triggers?.filter(item => item.buff.name.includes('不屈之心')) ?? [];
+    const unyielding = lily.program?.triggers.filter(item => item.on.skill === '10200112') ?? [];
     expect(unyielding.length).toBe(1);
-    expect(unyielding[0].trigger.on).toBe('hit');
-    expect(unyielding[0].buff.attributes).toMatchObject({ '53': 2000 });
+    expect(unyielding[0].on.kind).toBe('hit');
+    expect(lily.program?.bonuses.find(b => b.source.id === '10200112')).toMatchObject({ attributes: { '53': 2000 }, recipient: 'party' });
   });
 });

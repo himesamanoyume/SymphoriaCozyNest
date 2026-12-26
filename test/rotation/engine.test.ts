@@ -140,6 +140,58 @@ describe('排轴模拟', () => {
     expect(result.totalDamage).toBe(0);
   });
 
+  it('同组增益分别计时，强项到期后弱项恢复，角色专属效果不传给奇波', () => {
+    const base = { scope: 'party' as const, owner: 0, group: 'same', stackMode: 'strongest' as const };
+    const weak = { ...base, id: 'weak', name: '弱', attributes: { 21: 1000 } };
+    const strong = { ...base, id: 'strong', name: '强', attributes: { 21: 3000 }, durationMs: 2000 };
+    const input = { actors: [{ ...actors[0], buffs: buffSetup(actors[0].panel, { static: [weak], triggers: [
+      { trigger: { on: 'cast' as const, skillId: 'grant' }, buff: strong },
+    ] }) }], data, waves: [{ id: 'w', name: '目标', gapMs: 0, enemies: [enemy('e', 100000)] }] };
+    const rows = simulateRotation({ ...input, effects: [], segments: [segment('a', { skillId: 'grant' }), segment('b'), segment('c')] }).rows;
+    expect(rows.map(row => row.damage)).toEqual([1300, 1300, 1100]);
+    expect(rows.map(row => row.buffs.map(b => b.name))).toEqual([['强'], ['强'], ['弱']]);
+    const pet = simulateRotation({ ...input, actors, effects: [{ id: 'personal', name: '单角色', kind: 'damage', scope: 'actor', actor: 0,
+      value: 50, stacks: 1, durationMs: 0 }], segments: [segment('hero'), segment('pet', { source: 'pet' })] });
+    expect(pet.rows.map(row => row.damage)).toEqual([1500, 1000]);
+    expect(pet.rows[1].buffs).toHaveLength(0);
+  });
+
+  it('回能间隔在同一施放内按元素生效，后续等待会推进时钟，下一次施放独立', () => {
+    const hit = segment('a', { component: component('a', 10, 2, { nativeElementId: 88, recovery: [10000, 10000, 100] }) });
+    const cast = segment('cast', { parts: [hit, { ...hit, delayMs: 99 }, { ...hit, delayMs: 1 }] });
+    const input = { actors, data, effects: [], segments: [cast, hit], waves: [{ id: 'w', name: '目标', gapMs: 0, enemies: [enemy('e', 100000)] }] };
+    const rows = simulateRotation(input).rows;
+    expect(rows.map(r => r.endMs)).toEqual([1000,1000,1099,1099,1100,1100,2100,2100]);
+    expect(rows.map(r => r.energy[0].hero)).toEqual([1,1,1,1,2,2,3,3]);
+    expect(simulateRotation({ ...input, maxMs: 1099 })).toMatchObject({ totalDamage: 400, completed: false, killTimeMs: 1099 });
+  });
+
+  it('提前清波不预发风印记，风息第十击产印后下一击即享受增益', () => {
+    const arrow = segment('arrow', { component: component('arrow', 100, 11, { nativeElementId: 107001001 }) });
+    const input = { data, actors: [{ ...actors[0], heroId: '107001', buffs: buffSetup(actors[0].panel) }],
+      effects: [{ id: 'gain', name: '同调', scope: 'team' as const, kind: 'abyss' as const, presetId: '1010006', value: 0, durationMs: 0, stacks: 1 }],
+      waves: [{ id: 'w', name: '目标', gapMs: 0, enemies: [enemy('e', 100000)] }] };
+    const rows = simulateRotation({ ...input, segments: [arrow] }).rows;
+    expect(rows.slice(9).map(r => r.damage)).toEqual([1000, 1080]);
+    const next = simulateRotation({ ...input, segments: [arrow, segment('hit')], waves: [{ ...input.waves[0], enemies: [enemy('first', 1)] }, ...input.waves] });
+    expect(next.rows[1]).toMatchObject({ damage: 1000, marks: {} });
+  });
+
+  it('露米响应只跟随本体一次，四定弦星决实付风后先加木再扣木', () => {
+    const response = component('lumi', 10, 1, { nativeSkillId: '48005602' });
+    const owner = segment('heavy', { component: component('heavy', 100, 1, { lumiResponse: response }) });
+    const linked = segment('lumi', { component: response });
+    const ult = segment('ult', { skillId: '10700113', kind: '星决技', consume: { 风: 1 } });
+    const input = { actors: [{ ...actors[0], heroId: '107001', grade: 4 }], data, effects: [],
+      waves: [{ id: 'w', name: '目标', gapMs: 0, enemies: [enemy('e', 100000)] }] };
+    for (const parts of [[owner], [owner, linked]]) {
+      const rows = simulateRotation({ ...input, segments: [{ ...owner, parts }, segment('produce', { produce: { 风: 1, 木: 5 } }), ult] }).rows;
+      expect(rows.filter(r => r.derived === '露米响应')).toHaveLength(1);
+      expect(rows.at(-1)).toMatchObject({ derived: '光隙透影', marks: { 木: 4, 风: 0 } });
+    }
+    expect(simulateRotation({ ...input, segments: [linked] }).rows[0].skipped).toContain('需先命中');
+  });
+
   it('深渊增益按元素、暴击、破架势、实际得印和施放事件分别生效', () => {
     const run = (ids: string[], segments: RotationSegment[], broken = false) => simulateRotation({
       actors: [{ ...actors[0], buffs: buffSetup(actors[0].panel) }], data, segments,

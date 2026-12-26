@@ -729,10 +729,11 @@ test('排轴西芙莉雅重击需风息期间累计四层绽放才触发额外�
   await addMainSkillRow(page, '疾风之箭', '重击 第一击~第二击');
   await addMainSkillRow(page, '疾风之箭', '重击 第一击~第二击');
   const rows = page.locator('.rotation-detail-row');
-  // 未叠风语进入风息前，两次重击共 4 击只产生重击本身，不会触发绽放。
-  await expect(rows).toHaveCount(4);
+  // 每次重击本体两击，另有一次五击的露米响应。露米不参与绽放叠层。
+  await expect(rows.filter({ hasText: '· 重击' })).toHaveCount(4);
+  await expect(rows.filter({ hasText: '· 露米' })).toHaveCount(10);
   await expect(rows.filter({ hasText: '· 绽放' })).toHaveCount(0);
-  await expect(page.locator('.rotation-detail-summary')).toContainText('共 4 击');
+  await expect(page.locator('.rotation-detail-summary')).toContainText('共 14 击');
 
   // 四次普攻共 12 击叠满 10 层风语进入风息；随后两次重击第 4 击才派生一次绽放。
   for (let i = 0; i < 4; i++) {
@@ -742,11 +743,12 @@ test('排轴西芙莉雅重击需风息期间累计四层绽放才触发额外�
   }
   await addMainSkillRow(page, '疾风之箭', '重击 第一击~第二击');
   await addMainSkillRow(page, '疾风之箭', '重击 第一击~第二击');
-  await expect(rows).toHaveCount(21);
+  await expect(rows.filter({ hasText: '· 重击' })).toHaveCount(8);
+  await expect(rows.filter({ hasText: '· 露米' })).toHaveCount(20);
   const bloomRows = rows.filter({ hasText: '· 绽放' });
   await expect(bloomRows).toHaveCount(1);
   await expect(bloomRows.first()).toContainText('木');
-  await expect(page.locator('.rotation-detail-summary')).toContainText('共 21 击');
+  await expect(page.locator('.rotation-detail-summary')).toContainText('共 41 击');
 });
 
 test('排轴输出轴支持导出、校验与导入 JSON 并刷新保留', async ({ page }) => {
@@ -894,8 +896,10 @@ test('排轴详情用图标集中展示技能冷却与能量，并用站点印�
 
   // 第二段为星鸣技：选中后右侧按角色列出星鸣技/星决技图标与剩余冷却、当前星决能量。
   await addSkillRow(page, 0, '穿流之舞', '星鸣技 第一击');
-  await expect(page.locator('.rotation-detail-row')).toHaveCount(2);
-  await page.locator('.rotation-detail-row').last().click();
+  const echo = page.locator('.rotation-detail-row').filter({ hasText: '穿流之舞 · 星鸣技 第一击' });
+  await expect(echo).toHaveCount(1);
+  await expect(page.locator('.rotation-detail-row').filter({ hasText: '穿流之舞 · 露米' })).toHaveCount(5);
+  await echo.click();
   const status = detail.locator('.rotation-skill-status-section');
   await expect(status).toBeVisible();
   await expect(status).toContainText('技能冷却与能量');

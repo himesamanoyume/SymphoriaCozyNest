@@ -133,6 +133,8 @@ export interface RotationBuffDef {
   detail?: string;
   /** self 只作用于来源角色；party 作用于全队；leader 只作用于主控；enemy 作用于敌方修正 */
   scope: 'self' | 'party' | 'leader' | 'enemy';
+  /** 逐个角色按搭档、元素条件编译的受益槽位，不扩散到其他成员或奇波。 */
+  recipient?: number;
   attributes?: Record<string, number>;
   mods?: TeamMods;
   /** 未填写表示常驻；填写后从触发时刻起持续 */

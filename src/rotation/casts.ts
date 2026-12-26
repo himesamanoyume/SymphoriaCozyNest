@@ -123,6 +123,7 @@ export function buildCastPlans(
         if (!component.mark && !component.markParent) continue;
         const group = groups.find(parts => component.markParent
           ? parts.some(part => part.key === component.markParent)
+          : component.mark?.skillId === '10700101' ? parts.some(part => part.bloom)
           : actionOf(parts[0]) === component.category && parts.some(part => part.directCost || part.mandatoryMark?.key === component.key));
         group?.push(component);
       }

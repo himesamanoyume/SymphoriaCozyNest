@@ -6,7 +6,7 @@ import {
 } from "../logic/loadout";
 import { computeStats, type StatsResult } from "../logic/stats";
 import { DataVersionError } from "../data/client";
-import { compileSkills, resolveAxis, suggestedProduction } from "../combat/axisCompiler";
+import { compileSkills, pinLevelKeys, resolveAxis, suggestedProduction } from "../combat/axisCompiler";
 import { elementsFromTags, heroDamageElements, loadPetSkills, type PetSkillsMap } from "../logic/team";
 import type { ParsedSkill, DamageComponent } from "../logic/skills";
 import type { HeroSkillSelections, TeamMemberState } from "../combat/contracts";
@@ -373,7 +373,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 2,
+    engine: 3,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -933,7 +933,12 @@ export default function Rotation() {
     return map;
   }, [castPlans]);
 
-  const resolved = useMemo(() => resolveAxis(axis, rotationParsed), [axis, rotationParsed]);
+  const resolved = useMemo(() => {
+    const result = resolveAxis(axis, rotationParsed);
+    // 旧键可以由编译器映射到新行，但旧形态、参考行和失效技能不能从回放中静默消失。
+    const unsupported = result.resolvedAxis.filter(item => !actionMeta.has(item.component.key));
+    return { ...result, unresolvedAxis: [...result.unresolvedAxis, ...unsupported] };
+  }, [axis, rotationParsed, actionMeta]);
   const segments = useMemo<RotationSegment[]>(() => {
     type Group = { plan: RotationCastPlan; startIndex: number; nextIndex: number; parts: RotationSegment[] };
     const out: RotationSegment[] = [];
@@ -958,7 +963,7 @@ export default function Rotation() {
     for (const segment of axis) {
       const found = byId.get(segment.id);
       if (!found) continue;
-      const meta = actionMeta.get(segment.componentKey);
+      const meta = actionMeta.get(found.component.key);
       if (!meta) continue;
       const part: RotationSegment = {
         id: segment.id, actor: meta.actor, componentKey: segment.componentKey, component: found.component,
@@ -974,7 +979,7 @@ export default function Rotation() {
         out.push(part);
         continue;
       }
-      const info = planPartMap.get(`${meta.actor}:${segment.componentKey}`);
+      const info = planPartMap.get(`${meta.actor}:${found.component.key}`);
       if (!info) {
         flush();
         out.push(part);
@@ -1106,6 +1111,7 @@ export default function Rotation() {
   }
   function changeSkillLevel(heroId: string, skillId: string, level: string) {
     clearSolveOnly();
+    if (skillId === '10101422') setAxis(current => pinLevelKeys(current, allParsed));
     setSkillSelections(current => ({ ...current, [heroId]: { ...current[heroId], [skillId]: Number(level) } }));
   }
   function setEquip(index: number, slot: number, id: string) {
@@ -1351,7 +1357,7 @@ export default function Rotation() {
   const equipOptions = (slot: number) => data.equipment.filter(eq => eq.slot === slot)
     .sort((a, b) => Number((b.rarityLabel || "").replace(/[^\d]/g, "")) - Number((a.rarityLabel || "").replace(/[^\d]/g, "")) || a.name.localeCompare(b.name, "zh-CN"));
   const memberStat = (index: number) => actorViews.find(actor => actor.index === index)?.stats ?? null;
-  const unresolved = axis.length - resolved.resolvedAxis.length;
+  const unresolved = resolved.unresolvedAxis.length;
 
   const renderMember = (member: Member, index: number, selectionOnly = false, extra?: ReactNode) => {
     const actor = actorViews.find(item => item.index === index);
@@ -1467,7 +1473,7 @@ export default function Rotation() {
                 : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            按完整动作时长衔接，各击在动作结束时依次结算。无法确认命中次数时按动作标签或说明估算，缺少削韧数据的段只计伤害。特殊回能、条件派生和取消时机未完全覆盖。搜索仅比较已评估的候选。
+            按完整动作时长衔接，各击在动作结束时依次结算。切换耗时按 0.25 秒估算。命中次数缺失时按动作标签或说明估算，缺少削韧数据的段只计伤害。有回能间隔的同一伤害元素在一次施放的同一时刻只回复一次。特殊回能、条件派生和取消时机未完全覆盖。搜索仅比较已评估的候选。
           </div>
         </Panel>
       </section>
