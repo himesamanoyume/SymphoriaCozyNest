@@ -17,6 +17,7 @@ import { checkPreparedSkills } from './client/prepared-evidence';
 import { checkSupportGrades } from './client/support-grade-evidence';
 import type { ParsedSkill } from '../src/logic/skills';
 import manifest from '../src/data/combat-manifest.json';
+import { propertyProfiles } from '../src/data/combatRules';
 import { argv } from 'node:process';
 import process from 'node:process';
 import { normalizeHeroRoster, normalizeHeroSkills } from '../src/logic/loadout';
@@ -166,7 +167,10 @@ const report = (label: string, ids: Set<string>, predicate: (id: string) => bool
   if (argv.includes('--details')) console.log('其他路径或待核：', rest.join(' '));
 };
 console.log('数据版本', manifest.cn, bundle.formulas?.source, souls.version);
-console.log({ levels, references, mismatch: review.length, marks, fallback, unresolvedElements: bundle.formulas?.issues.length });
+const placeholders=bundle.formulas?.issues??[];
+const properties=placeholders.filter(issue=>propertyProfiles[issue.el]);
+console.log({ levels, references, mismatch: review.length, marks, fallback, propertyElements:properties.length,
+  unresolvedElements:placeholders.length-properties.length, review:manifest.review });
 console.log(`治疗条款 ${heals} 条，客户端同级公式与正文次数交叉核对 ${linkedHeals} 条，其他倍率按正文估算，非实际受疗次数`);
 console.log('命中次数依据（按等级和段计，contacts 与 ratio 属估算）', hitEvidence);
 report('条件词条结算路径（事件、暴击分支或固定分类增伤）', new Set(affixes.filter(e => e.conditional).map(e => e.id)),
@@ -312,7 +316,7 @@ for (const row of evidence.clauses) {
 }
 if (new Set(evidence.clauses.map(r => r.key)).size !== evidence.sourceCount || evidence.elements.reduce((sum, r) => sum + r.rows.length, 0) !== manifest.client.rows) problems.push('证据索引遗漏来源');
 console.log(`证据索引 ${evidence.sourceCount} 档，${evidence.clauses.length} 句，${evidence.elements.length} 条等级公式`, counts);
-const reportData=coverageReport(catalog,evidence.clauses,execution,rotation,assembly,abyss,problems);
+const reportData=coverageReport(catalog,evidence.clauses,execution,rotation,assembly,abyss,problems,hitEvidence);
 problems.push(...reportData.problems.slice(problems.length));
 const {initial,added,closed,remaining}=reportData.ledger;
 console.log(`开发台账：初查 ${initial} 项，新增 ${added} 项，修复 ${closed} 项，剩余 ${remaining} 项；静态取值疑点另列`,reportData.counts);

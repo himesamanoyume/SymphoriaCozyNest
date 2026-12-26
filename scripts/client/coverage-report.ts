@@ -2,6 +2,7 @@ import {existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import manifest from '../../src/data/combat-manifest.json';
 import {rotationHash,sharedHash} from '../../src/rotation/version';
+import {contactFrames,propertyProfiles,healingPulse,mittiPulse,spiritTiming,vitality} from '../../src/data/combatRules';
 import {staticSouls} from '../../src/combat/rules/gear';
 import {repairs,systems} from './coverage-ledger';
 import type {Catalog,probeRotation} from './rotation-execution';
@@ -19,7 +20,8 @@ const paths:Record<string,string>={skill:'test/rotation/catalog.test.ts',grade:'
 
 /** 状态对应本句在该页的职责。试穿、事件样本、整轴执行另列，不能从伤害大于零推定每条条件都已触发。 */
 export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:string;paths:string[]}[],
-  rotation:Awaited<ReturnType<typeof probeRotation>>,assembly:ReturnType<typeof probeAssembly>,abyss:ReturnType<typeof probeAbyss>,errors:string[]) {
+  rotation:Awaited<ReturnType<typeof probeRotation>>,assembly:ReturnType<typeof probeAssembly>,abyss:ReturnType<typeof probeAbyss>,errors:string[],
+  hitEvidence:Record<string,number>) {
   const problems=[...errors];
   const byKey=new Map<string,number[]>();
   const link=(key:string,index:number)=>{const group=byKey.get(key)??[];group.push(index);byKey.set(key,group);};
@@ -37,6 +39,24 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
   const ids=new Set(rotation.enemies.map(e=>e.id));
   const missingTemplates=Object.keys(c.data.enemyPhases!).filter(id=>!ids.has(id)).sort();
   const temporary=rotation.enemies.filter(e=>e.stages?.some(stage=>stage.temporaryReduction)).map(e=>e.id);
+  const rage=temporary.map(id=>({id,...c.data.enemyPhases![id].rageStages.find(stage=>stage.temporaryReduction)?.rage}));
+  if (temporary.slice().sort().join()!=='400065,400078,400121' || rage.some(s=>s.skill!=='40006535'||s.durationMs!==15000||s.resistance!==8000||s.breakFloor!==50||s.breakRate!==2000)) problems.push('灵蝶阶段参数或适用模板变化');
+  const directPets=rotation.petRuns.filter(r=>r.directMs.length);
+  const precision={
+    scope:'按证据种类分级。同一技能的配置、触发条件、数值换算可分属不同级别。未用游戏实战结果标定。',
+    A:{meaning:'实际执行逻辑及参数均已核实',items:[]},
+    B:{meaning:'可由正式客户端静态表、公式或直接注入轨道复核',
+      propertyElements:Object.keys(propertyProfiles).length,skillsWithContacts:Object.keys(contactFrames).length,
+      elementTracks:Object.values(contactFrames).reduce((n,group)=>n+Object.keys(group).length,0),
+      heroComponentsByLevel:hitEvidence,petRunsWithContacts:directPets.length,petSkillsWithContacts:new Set(directPets.map(p=>p.skill)).size,
+      healingPulse,mittiPulse,spiritTiming,vitality,rage},
+    C:{meaning:'配置之外的模拟假设',items:['以判定起始帧作为首次接触，全中并保留完整动作后摇',
+      '勇气之灵按可用招式轮换，活力之灵按生成即启动，范围内全员受疗',
+      '双血条灵蝶跨线后立即施放闹脾气；按当前削韧乘区计算，下限向上取整',
+      '防御按攻方等级，强度与超限强度按现有样例，合击提示与额外削韧按推算',
+      '自动轴比较已评估候选；仅同一主控尝试主动等待，短轴尝试邻位交换']},
+    D:{meaning:'缺失或冲突，未作为已知参数使用',items:[...manifest.review,'动作取消、弹道飞行、行为树选招与实际受击条件']},
+  };
   const ambiguous=Object.entries(c.data.petTechniques!).flatMap(([skill,levels])=>levels.flatMap((p,i)=>
     p.parts.some(x=>x.nativeElementId===undefined)?[`pet:${skill}:${i+1}`]:[]));
   const hash=createHash('sha256').update(JSON.stringify(c.data)).digest('hex');
@@ -105,5 +125,5 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
     ledger:{baseline:'bd3269b',initial,added:repairs.length-initial+open.size,closed,remaining:repairs.length-closed+open.size,open:[...open],repairs},
     limits:{isolated:manifest.review,missingTemplates,temporary,ambiguous,unreachable:assembly.unreachable,
       assumptions:['完整动作时长、全中与召唤选招','攻方等级防御基准、普通及超限强度换算','破架势节点方向、提示窗口与额外削韧','雾气首击后五秒、风舞逐击叠层、条件概率与奇波随搭档交接']},
-    systems,rows,execution,assembly:assembly.samples,abyss:abyss.results,groups:c.data.buffGroups,...rotation,problems};
+    precision,systems,rows,execution,assembly:assembly.samples,abyss:abyss.results,groups:c.data.buffGroups,...rotation,problems};
 }

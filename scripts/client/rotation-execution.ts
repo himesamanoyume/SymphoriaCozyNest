@@ -51,8 +51,8 @@ export function targetWave(hp=1e9,enemyId='400094',point=7000):RotationWave[] {
 }
 const summary = (r:RotationSimulation)=>[r.completed,r.killed,r.killTimeMs,r.totalDamage,remainingEnemyHp(r.finalEnemies),r.actions];
 const same = (a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
-const cast = (a:RotationSegment)=>[a.actor,a.source,a.kind,a.skillId,a.durationMs,a.cooldownMs,a.hitCooldownMs,a.energyCost,
-  a.parts?.map(p=>[p.component.key,p.consume,p.produce,!!p.keepPetMarks,p.targets])];
+const cast = (a:RotationSegment)=>[a.actor,a.source,a.kind,a.skillId,a.durationMs,a.chainMs,a.delayMs,a.cooldownMs,a.hitCooldownMs,a.energyCost,
+  a.parts?.map(p=>[p.component.key,p.consume,p.produce,!!p.keepPetMarks,p.targets,p.delayMs,p.beforeAction])];
 
 /** 分开记录编辑器能恢复的动作、空库存下可独立使用的动作和有实队前置的组合。 */
 export async function probeRotation(c:Catalog) {
@@ -151,7 +151,7 @@ export async function probeRotation(c:Catalog) {
     const extra=Math.min(Math.round(1e6*0.8*link.percent/10000),Math.max(0,before-rounded));
     if(!j.completed||strikes.length!==1||strikes[0].skillId!==link.skillId||linked?.result.component.ratio!==data.joint!.skills[link.skillId].ratios[i]
       || linked.jointBreak!==extra || strikes[0].enemies[0].toughness!==Math.max(0,before-rounded-extra)) problems.push(`${key} 合击 ${linked?.jointBreak}/${extra} ${before}/${reduction}`);
-    petRuns.push({id,level,tier:i+1,skill:pet.skillId,damage:r.totalDamage,rows:r.rows.length,first:first?.timeMs,
+    petRuns.push({id,level,tier:i+1,skill:pet.skillId,damage:r.totalDamage,rows:r.rows.length,first:first?.timeMs,duration:pet.durationMs,directMs:expected,
       energy:first?.energy[0],cooldown:first?.skillStates?.[0].petRemainingMs,marks:r.rows.at(-1)?.marks,
       joint:link.skillId,jointDamage:strikes[0]?.damage,extra:linked?.jointBreak});
   }
