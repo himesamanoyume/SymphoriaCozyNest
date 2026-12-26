@@ -30,6 +30,23 @@ export function restorePet(pool: ActorEnergy, amount: number) {
   pool.pet = Math.min(pool.petMax, pool.pet + amount);
 }
 
+/** 多个治疗源共用时间线。预览能量时不派发，只有实际推进时间才提交事件。 */
+export function healingPulses(pools: Map<number,ActorEnergy>, from:number, to:number) {
+  const due: {time:number; owner:number; skill:string}[]=[];
+  if (to<=from) return due;
+  for (const [owner,{pulse}] of pools) {
+    if (!pulse) continue;
+    const {since,skill}=pulse;
+    const rule=periodic[skill];
+    if (!rule?.heal) continue;
+    const interval=rule.interval*1000;
+    for (let i=Math.max(1,Math.floor((from-since)/interval)+1);i<=rule.ticks && since+i*interval<=to;i++) {
+      due.push({owner,skill,time:since+i*interval});
+    }
+  }
+  return due.sort((a,b)=>a.time-b.time);
+}
+
 /** 只计算 (from, to] 内已到点的回能，起手校验可预览，不给跳过的动作预付时间或能量。 */
 export function pulseGains(actors: readonly RotationActorBuild[], pools: Map<number, ActorEnergy>,
   active: number | undefined, from: number, to: number) {

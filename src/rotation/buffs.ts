@@ -161,6 +161,7 @@ function extractTextSource(
   const sourceTriggers = sourceFallbackTriggers ?? (unique.size === 1 ? [...unique.values()] : []);
   const opts = { elements: options.elements, isPartner: true, isMain: true };
   for (const sentence of sentences) {
+    if (sentence.includes('趁胜追击')) continue;
     if (/^【(?:星鸣技|星决技|星携技|星结合击|重击|普攻|闪击)】/.test(sentence) && sentence.length < 10) continue;
     const parsedTriggers = triggerFromText(sentence, fallbackKind);
     const triggersForSentence = parsedTriggers.length ? parsedTriggers : sourceTriggers;
@@ -348,7 +349,8 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
   // 米砂的生命缩放、荆棘与治疗层数，以及莉莉星鸣命中由共用事件规则负责，不能再叠加正文首个数值。
   const misha = hero.id === '107002';
   const coffin = hero.id === '101014';
-  const typed = (def: RotationBuffDef) => misha || coffin || def.id.startsWith('skill:10200112:');
+  const fullProgram = misha || coffin || hero.id==='108002' || hero.id==='112002';
+  const typed = (def: RotationBuffDef) => fullProgram || def.id.startsWith('skill:10200112:');
   const staticBuffs: RotationBuffDef[] = (text.static ?? []).filter(def => !typed(def));
   const triggers = (text.triggers ?? []).filter(item => !typed(item.buff));
   const stagger = (id:string,name:string,percent:number,seconds:number,trigger:RotationBuffTrigger,maxStacks=1) => {
@@ -384,12 +386,12 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
   // 同组不同来源必须保留各自的有效期，在每击结算时再择强。
   const dedupStatic = [...new Map(staticBuffs.map(def => [def.id, def])).values()];
   const program = safeProgram(stats);
-  if (misha || coffin || hero.id === '102001') {
-    const skills = mainSkillProgram(hero, member.level, grade, heroData?.skills.filter(s => misha || coffin || s.id === '10200112') ?? [], levels);
+  if (fullProgram || hero.id === '102001') {
+    const skills = mainSkillProgram(hero, member.level, grade, heroData?.skills.filter(s => fullProgram || s.id === '10200112') ?? [], levels);
     program.triggers.push(...skills.triggers);
     for (const bonus of skills.bonuses) {
       program.bonuses.push({ ...bonus, source: { ...bonus.source, label: bonus.source.label.replace(/^主控 · /, '') },
-        ...(bonus.attributes || coffin && bonus.allElement ? { recipient: 'party' as const } : {}) });
+        ...(bonus.attributes && !bonus.only || coffin && bonus.allElement ? { recipient: 'party' as const } : {}) });
     }
   }
   const soul = member.soul && input.soulData?.items[member.soul.id];

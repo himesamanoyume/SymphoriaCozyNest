@@ -50,6 +50,22 @@ function actorBuffs(index: number, members: TeamMemberState[] = team) {
 }
 
 describe('排轴增益编译', () => {
+  it('璐璐卡离场后每两秒才触发治疗，最后一跳刷新二十四秒；米砂一次离场有四次治疗',()=>{
+    const simulate=(heroId:string,grade:number)=>{
+      const {buffs,stats}=actorBuffs(0,[{heroId,level:100,grade,pet:null,equipment:[]}]);
+      const carry:RotationSegment={id:'cast',actor:0,source:'hero',skillTitle:'离场',skillId:`${heroId}22`,kind:'星携技',componentKey:'cast',
+        component:{key:'cast',name:'离场',label:'离场',category:'星携技',type:'normal',element:'无',basis:'ATK',ratio:0,hits:0,castOnly:true,canCrit:false,sourceText:''},
+        consume:{},produce:{},panel:stats.totals,heroLevel:100,targets:1,delayMs:0,durationMs:1000,cooldownMs:0,heals:true};
+      const idle=(delayMs:number):RotationSegment=>({...carry,source:'idle',actor:-1,delayMs});
+      const foe = {id:'e',name:'目标',category:'普通',elements:['无'],level:100,defense:1000,hp:1e6,maxHp:1e6,toughness:0,toughnessMax:0,canBreak:false,
+        broken:false,brokenUntil:0,enraged:false,resistance:0,elementResistance:0};
+      return simulateRotation({actors:[{index:0,heroId,grade,name:'主控',level:100,panel:stats.totals,selfMods:{},buffs}],waves:[{id:'w',name:'一',gapMs:0,enemies:[foe]}],
+        data:read<import('../../src/rotation/types').RotationData>('rotation'),effects:[],segments:[carry,idle(1999),idle(1),idle(10000),idle(23999),idle(1)]}).rows;
+    };
+    const rows=simulate('108002',0);
+    expect(rows.map(r=>r.buffs.find(b=>b.id.includes('10800261'))?.remainingMs)).toEqual([undefined,undefined,24000,24000,1,undefined]);
+    expect(simulate('107002',6)[0].buffs.find(b=>b.id.includes('10700213'))?.stacks).toBe(4);
+  });
   it('兰香子仅由召唤和升级叠加天赋，二定弦暴击与六定弦减防分开处理', () => {
     const { buffs } = actorBuffs(0,[{heroId:'101014',grade:6,level:100,pet:null,equipment:[]}]);
     const rules = buffs.program!.triggers.map(t => t.on.kind);

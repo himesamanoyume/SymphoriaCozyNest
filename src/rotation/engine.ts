@@ -10,11 +10,14 @@ import { petMarkDamage } from '../combat/rules/petPayment';
 import { transact } from '../combat/engine/resources';
 import { isSummonHit } from '../combat/formulas/summons';
 import { contactEvents } from '../combat/rules/contactEvents';
+import { healsAfterHit, immediateHeals } from '../combat/formulas/healing';
+import { periodic } from '../combat/engine/clock';
+import { pursuitActions } from '../combat/rules/pursuit';
 import type { Bonus } from '../combat/rules/axisEffects';
 import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRule } from '../combat/rules/echo';
 import { skillShield } from '../combat/rules/katalu';
 import { contactRecovery, healingCast } from '../combat/rules/recovery';
-import { applyGains, petPulse, pulseGains, restore, restorePet, startPulse, type ActorEnergy } from './energy';
+import { applyGains, healingPulses, petPulse, pulseGains, restore, restorePet, startPulse, type ActorEnergy } from './energy';
 import { missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
 import { extraWood } from '../combat/rules/symphoria';
 import { abyssSetup } from './abyss';
@@ -339,7 +342,10 @@ function advanceBattles(state: SimState, time: number): void {
 
 function dispatchBattleEvent(state: SimState, sourceActor: number, event: Omit<Event, 'actor'>): void {
   for (const [owner, battle] of state.battles) {
-    battle.dispatch({ ...event, actor: owner === sourceActor ? 'main' : 'party' });
+    const events=battle.dispatch({ ...event, actor: owner === sourceActor || event.kind==='inventory' ? 'main' : 'party' });
+    for (const emitted of events.slice(1)) if (emitted.kind==='shield' && emitted.target==='party') {
+      for (const [member,recipient] of state.battles) if (member!==owner) recipient.dispatch({...emitted,actor:'party',target:'main'});
+    }
   }
 }
 
@@ -799,6 +805,7 @@ function expireEnemies(state: SimState, timeMs: number): void {
       enemy.rageReduction = undefined;
     }
     if (enemy.broken && enemy.brokenUntil <= timeMs) {
+      if (enemy.debuffs.delete('pursuit')) state.buffRevision++;
       enemy.broken = false;
       enemy.brokenUntil = 0;
       enemy.toughness = enemy.toughnessMax;
@@ -949,6 +956,19 @@ export class RotationRunner {
 
   private recoverUntil(from: number, to: number, active = this.state.prevActor) {
     const pools = this.state.energy;
+    if (to<=from) return;
+    const ticks=healingPulses(pools,from,to);
+    for (const {time,owner,skill} of ticks) {
+      advanceBattles(this.state,time);
+      dispatchBattleEvent(this.state,owner,{kind:'heal',skill,action:skill==='10800222'?'星携技':'星决技',target:'main'});
+    }
+    const seconds=Math.min(5,Math.floor(to/1000))-Math.min(5,Math.floor(from/1000));
+    if (seconds>0) for (const actor of this.input.actors) {
+      if (actor.buffs?.program?.triggers.some(t=>t.on.kind==='second')) {
+        const battle=this.state.battles.get(actor.index)!;
+        for (let i=0;i<seconds;i++) battle.dispatch({kind:'second',actor:'main'});
+      }
+    }
     applyGains(pools, pulseGains(this.input.actors, pools, active, from, to));
     for (const actor of this.input.actors) if (actor.petResources?.per20Seconds) restorePet(pools.get(actor.index)!, petPulse(actor,from,to));
   }
@@ -1131,6 +1151,7 @@ export class RotationRunner {
     // 只在执行分支上更新派生条件，未施放的候选不能消费许可或改写兄弟分支。
     const forms = { ...state.follows.get(actor.index) };
     if (state.prevActor !== actor.index) forms.previous = undefined;
+    const lightHeavy=actor.heroId==='112002' && (actor.grade??0)>=2 && forms.previous?.kind==='星鸣技' && (firstPart.block??firstPart.key)==='11200201:2';
     const reason = tick ? undefined : action.skillId === '10101412' && firstPart.summon && !firstPart.summonCast
       ? '木棺周期由召唤动作自动结算' : action.prerequisiteMissing ? `需先执行前置段：${action.prerequisiteMissing}`
       : action.source === 'hero' ? missingFollow(forms, actor, firstPart, start) : undefined;
@@ -1150,6 +1171,11 @@ export class RotationRunner {
     const pet = action.source==='pet' && action.skillId===actor.petCombat?.skill ? actor.petCombat : undefined;
     const history = state.pets.get(actor.index) ?? {casts:0,last:0,contacts:0,fate:0};
     if (pet) parts = prepareTechnique(pet,history,start,parts);
+    if (action.skillId==='10800213') {
+      // 编辑器与搜索都把可选支付列在技能末尾。星决本体先付费，勇气之灵降临随后产冰。
+      const summon = parts.filter(p=>isSummonHit(p.component));
+      if (summon.length) parts=[...parts.filter(p=>!isSummonHit(p.component)),...summon];
+    }
     const roll = pet && techniqueRoll(pet,history,start,state.marks);
     const paidMarks = new Set<string>();
     const paidElements = new Set<string>();
@@ -1372,8 +1398,7 @@ export class RotationRunner {
       jointTarget.jointUntil = 0;
       state.readyAt.set(`${action.actor}:${jointPet.part.skillId}`, start + jointPet.part.cooldownMs);
     }
-    applyGains(state.energy, waiting);
-    for (const member of this.input.actors) if (member.petResources?.per20Seconds) restorePet(state.energy.get(member.index)!,petPulse(member,state.time,start));
+    this.recoverUntil(state.time,start);
     if (need > 0 && energy) {
       if (pool === 'pet') energy.pet = Math.max(0, energy.pet - need);
       else energy.hero = Math.max(0, energy.hero - need);
@@ -1449,7 +1474,9 @@ export class RotationRunner {
     if (healing && energy && energySoul?.id === '1901150' && triggerReady(state, actor.index, energySoul.id, 6, end)) {
       restore(energy, energySoul.amount);
     }
-    if (action.heals) {
+    const immediate=immediateHeals(action.skillId,actionKind);
+    const fallbackHeal=action.heals && !periodic[action.skillId]?.heal && !['10700213','10700222','10800101','11200201','11200212'].includes(action.skillId);
+    for (let i=0;i<(immediate || Number(!!fallbackHeal));i++) {
       dispatchBattleEvent(state, action.actor, {
         kind: 'heal', action: actionKind, skill: action.skillId, cast: actCast, target: 'main',
       });
@@ -1632,6 +1659,7 @@ export class RotationRunner {
         let hitDamage = 0;
         let hitAny = false;
         let brokeThisHit = false;
+        let hitBroken = false;
         let killedAny = false;
         const calculations: NonNullable<RotationRow['calculations']> = [];
         for (const enemy of targets) {
@@ -1639,6 +1667,7 @@ export class RotationRunner {
           if (single.castOnly) continue;
           hitAny = true;
           const target = damageTarget(enemy,single.element,advantageBonus);
+          if (target.broken) hitBroken=true;
           const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source);
           const mods = mergeTeamMods(current.mods, custom);
           const strike = roll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts);
@@ -1735,7 +1764,14 @@ export class RotationRunner {
             damageType: part.component.type, element: hitElement, inventory: { ...state.marks },
           } as const;
           if (isSummonHit(single) || part.source==='pet') state.battles.get(action.actor)?.dispatch({ ...hitEvent, actor: part.source==='pet'?'pet':'summon' });
-          else dispatchBattleEvent(state, action.actor, hitEvent);
+          else {
+            dispatchBattleEvent(state, action.actor, hitEvent);
+            if (hitBroken) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'brokenHit'});
+            if (partKind==='重击' && single.type==='normal' && !single.secondary) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heavyContact'});
+            if (lightHeavy && thisHit===1) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'derivedHeavy'});
+            if (single.type==='normal' && healsAfterHit(part.component,hitIndex+1)) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heal',target:'main'});
+            if (contacts?.finish && hitIndex+1===hitCount) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish});
+          }
           if (thornStart && !hitIndex) dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'hit', skill: partSkillId, cast: actCast, enemies });
           if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && thisHit === 1)) {
             state.battles.get(action.actor)?.dispatch({kind:'soulShadow',actor:'summon',skill:hitSkillId,cast:actCast,hit:thisHit,enemies});
@@ -1779,6 +1815,11 @@ export class RotationRunner {
           state.marks = { ...item.marksAfter };
           for (const [element, amount] of Object.entries(part.consume)) {
             if (amount <= 0) continue;
+            if (part.source==='hero' && pursuitActions(actor.heroId??'')?.includes(partSkillId)) {
+              for (const enemy of targets) if (enemy.alive && enemy.canBreak) applyTimedBuff(state,{
+                id:'pursuit',name:'趁胜追击',scope:'enemy',owner:actor.index,maxStacks:6,mods:{breakNonOverload:10},
+              },end,enemy.debuffs,amount);
+            }
             dispatchBattleEvent(state, action.actor, { kind: 'spend', element, count: amount, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks, enemies: instances(targets) });
             runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'spend', action: actionKind, skillId: partSkillId, element }, targets);
           }

@@ -63,6 +63,27 @@ const buffSetup = (panel: Record<string, number>, overrides: Partial<RotationBuf
 });
 
 describe('排轴模拟', () => {
+  it('趁胜追击按实付枚数叠加，破架势前保留，恢复时清零，其他目标不继承',()=>{
+    const target=enemy('e',1e7,{toughness:100,toughnessMax:100,breakDurationMs:3000});
+    const breaker=segment('break',{component:component('break',100,1,{nativeElementId:99})});
+    const paid=segment('pay',{skillId:'10700313',consume:{火:4,水:3},component:component('pay',40,1,{type:'overload'})});
+    const hit=segment('hit',{targets:2});
+    const result=simulateRotation({actors:[{...actors[0],heroId:'107003'}],data,effects:[],waves:[{id:'w',name:'一',gapMs:0,enemies:[target,target]}],
+      segments:[segment('gain',{produce:{火:4,水:3}}),paid,breaker,hit,{...hit,delayMs:1000}]});
+    expect(result.rows[2].damage).toBe(1000);
+    expect(result.rows[3].calculations?.map(c=>c.actual)).toEqual([1600,1000]);
+    expect(result.rows[4].buffs.some(b=>b.id==='pursuit')).toBe(false);
+  });
+  it('璐璐卡星决费不能挪用随后降临给的冰印记',()=>{
+    const mark={skillId:'10800213',options:{冰:1,水:1},choice:true,partial:false,perMark:false};
+    const part=(id:string,extra:Partial<DamageComponent>)=>segment(id,{skillId:mark.skillId,component:component(id,100,1,extra)});
+    const ult=segment('ult',{skillId:mark.skillId,kind:'星决技',parts:[part('body',{directCost:mark}),{...part('arrival',{summon:true}),produce:{冰:1}},
+      {...part('ice',{mark,type:'overload',element:'冰'}),consume:{冰:1}}]});
+    const result=simulateRotation({actors:[{...actors[0],heroId:'108002'}],data,effects:[],waves:[{id:'w',name:'一',gapMs:0,enemies:[enemy('e',1e7)]}],segments:[ult,ult]});
+    expect(result.rows.filter(r=>r.skipped)).toHaveLength(1);
+    expect(result.rows.filter(r=>r.type==='overload' && r.damage)).toHaveLength(1);
+    expect(result.rows.at(-1)?.marks.冰).toBe(1);
+  });
   const jointData: RotationData = {
     ...data, weakBreak: { 99: 10000, 107001148: 4166, 500001017: 1000 }, recovery: {},
     joint: { timerMs: 10000, pets: {}, skills: {} },
