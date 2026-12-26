@@ -112,6 +112,11 @@ for (const row of rows('enemyPack')) {
   if (!fixedProps.has(enemyId)) fixedProps.set(enemyId, new Set());
   for (const id of numberList(f.get_fixPropertySkillList)) fixedProps.get(enemyId).add(id);
 }
+// TDEnemy.propertyId 关联模板。219 是 Break 本身的毫秒数，220 是结束动作，
+// BATTLE_WEAKBREAK_SAFETIME 也不属于这个计时。
+const templates = new Map(rows('template-value').map(row => [row[0], Object.fromEntries(
+  (fields(row).get_baseAttribute ?? '').split('|').map(pair => pair.split('#')),
+)]));
 const enemyPhases = {};
 for (const row of rows('enemy')) {
   const id = row[0], f = fields(row);
@@ -132,7 +137,9 @@ for (const row of rows('enemy')) {
       });
     }
   }
-  enemyPhases[id] = { hpBars, rageStages };
+  const template = templates.get(f.get_propertyId) ?? templates.get(id);
+  const breakDurationMs = Number(template?.[219]);
+  enemyPhases[id] = { hpBars, rageStages, ...(breakDurationMs > 0 ? { breakDurationMs } : {}) };
 }
 
 const data = {

@@ -41,7 +41,7 @@ import { importTeamToNotes } from "../logic/teamNotes";
 import { copyText } from "../ui/clipboard";
 import { elementTone } from "../logic/richText";
 import { loadRotationData } from "../rotation/data";
-import { ROTATION_TIME_LIMIT_MS, simulateRotation } from "../rotation/engine";
+import { ROTATION_BREAK_MS, ROTATION_TIME_LIMIT_MS, simulateRotation } from "../rotation/engine";
 import { solveRotation } from "../rotation/solve";
 import { buildCastPlans, conditionalCooldownMs, type RotationCastPlan } from "../rotation/casts";
 import { buildRotationCarries } from "../rotation/carries";
@@ -91,6 +91,7 @@ function enemyPhaseFor(enemy: RotationEnemy, data: RotationData | null): Rotatio
   const bars = (enemy.hpBars ?? profile?.hpBars ?? []).map(Number).filter(value => Number.isFinite(value) && value > 0);
   return {
     hpBars: bars.length ? bars : [1],
+    breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
     rageStages: enemy.rageStages ?? profile?.rageStages ?? [],
   };
 }
@@ -108,6 +109,7 @@ function makeEnemy(enemy: Enemy, level: number, breaks: Record<string, EnemyBrea
     elements: enemyElements(enemy), level: stat.level, hp: stat.hp, maxHp: stat.hp, defense: stat.defense,
     elementResistance: 0, resistance: 0, toughness: toughnessMax, toughnessMax, canBreak: toughnessMax > 0,
     broken: false, brokenUntil: 0, enraged: !!startStage,
+    breakDurationMs: profile?.breakDurationMs,
     hpBars: hpBars.length ? hpBars : [1], rageStages, barIndex: 0,
     enrageStageId: startStage?.id, enrageName: startStage?.name, enrageDescription: startStage?.description,
   };
@@ -120,6 +122,7 @@ function hydrateEnemyPhases(waves: RotationWave[], phases?: Record<string, Rotat
       if (!profile) return enemy;
       return {
         ...enemy,
+        breakDurationMs: profile.breakDurationMs,
         hpBars: enemy.hpBars ?? profile.hpBars,
         rageStages: enemy.rageStages ?? profile.rageStages,
       };
@@ -540,6 +543,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
           return <div className="rotation-rage-plan" aria-label={`${enemy.name}狂暴阶段`}>
             <span className="battle-states-label">狂暴阶段</span>
             <div className="rotation-rage-lines">
+              {enemy.canBreak && <span>破架势持续 {(phase.breakDurationMs ?? ROTATION_BREAK_MS) / 1000} 秒{!phase.breakDurationMs && "（按常见时长估算）"}，结束后恢复架势。</span>}
               {phase.rageStages.length === 0 && <span className="muted">
                 解包配置：{phase.hpBars.length} 条血条（权重 {phase.hpBars.join(" : ")}），无额外狂暴阶段，不自动进入狂暴。
               </span>}

@@ -296,7 +296,20 @@ describe('排轴模拟', () => {
     expect(result.rows[0].enemies[0].toughness).toBe(50);
     expect(result.rows[1].enemies[0].toughness).toBe(0);
     expect(result.rows[1].enemies[0].broken).toBe(true);
-    expect(result.rows[1].enemies[0].brokenRemainingMs).toBe(1500);
+    expect(result.rows[1].enemies[0].brokenRemainingMs).toBe(11000);
+  });
+
+  it.each([['400121', 11000], ['400084', 19000]] as const)('按 %s 模板持续破架势，到期当击先恢复再削韧', (id, ms) => {
+    const strike = segment('击破', { component: component('击破', 100, 1, { nativeElementId: 99 }) });
+    const result = simulateRotation({
+      segments: [strike, segment('窗口内', { durationMs: ms - 1 }), { ...strike, durationMs: 1 }], actors,
+      effects: [{ id: 'break', name: '击破增伤', scope: 'team', kind: 'breakDamage', value: 50, durationMs: 0, stacks: 1 }],
+      data: { ...data, enemyPhases: { [id]: { hpBars: [1], rageStages: [], breakDurationMs: ms } } },
+      waves: [{ id: 'w', name: '首领', gapMs: 0, enemies: [enemy(id, 10000, { toughness: 1, toughnessMax: 2750, canBreak: true })] }],
+    });
+    expect(result.rows.map(row => row.enemies[0].brokenRemainingMs)).toEqual([ms, 1, 0]);
+    expect(result.rows.map(row => row.damage)).toEqual([1000, 1500, 1000]);
+    expect(result.rows[2].enemies[0].toughness).toBe(2750 - 188);
   });
 
   it('印记不足时严格搜索拒绝，手动结算记录未触发', () => {

@@ -24,6 +24,7 @@ export interface RotationRageStage {
 }
 
 export interface RotationEnemyPhaseData {
+  breakDurationMs?: number;
   /** 解包 get_hpIndex 的血条权重；每项占最大生命的比例份额 */
   hpBars: number[];
   rageStages: RotationRageStage[];
@@ -87,6 +88,7 @@ export interface RotationEnemy {
   canBreak: boolean;
   broken: boolean;
   brokenUntil: number;
+  breakDurationMs?: number;
   enraged: boolean;
   /** 解包血条权重（多血条 Boss），默认 [1]。 */
   hpBars?: number[];

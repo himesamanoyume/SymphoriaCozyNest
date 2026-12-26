@@ -15,7 +15,8 @@ import type {
 } from './types';
 
 export const ROTATION_SWITCH_MS = 250;
-export const ROTATION_BREAK_MS = 1500;
+/** 未关联模板的敌人沿用 4.1.0 最常见的 WP_BREAK_TIME。 */
+export const ROTATION_BREAK_MS = 11_000;
 export const ROTATION_TIME_LIMIT_MS = 10 * 60_000;
 /** 角色星决能量默认上限；消耗值来自技能等级 energyCost（星决技为 100）。 */
 export const ROTATION_HERO_ENERGY_MAX = 100;
@@ -165,6 +166,8 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data']): 
   const canBreak = enemy.toughnessMax > 0;
   const state: EnemyState = {
     ...enemy,
+    breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
+    canBreak,
     hpBars,
     rageStages,
     barIndex: 0,
@@ -1190,7 +1193,7 @@ export class RotationRunner {
             enemy.toughness = Math.max(0, enemy.toughness - reduce);
             if (enemy.toughness <= 0) {
               enemy.broken = true;
-              enemy.brokenUntil = end + ROTATION_BREAK_MS;
+              enemy.brokenUntil = end + (enemy.breakDurationMs ?? ROTATION_BREAK_MS);
               brokeThisHit = true;
             }
           }
@@ -1299,6 +1302,7 @@ export class RotationRunner {
   finish(): RotationSimulation {
     this.ensureStarted();
     const state = this.state;
+    expireEnemies(state, state.time);
     let valid = state.valid;
     let invalidReason = state.invalidReason;
     if (!state.killed && valid) {
