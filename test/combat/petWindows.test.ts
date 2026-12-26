@@ -1,26 +1,43 @@
 import { expect, it } from 'vitest';
-import { compilePetWindows } from '../../scripts/client/pet-windows.mjs';
-import source from '../../data-wiki/pet-tracks.json';
-import compiled from '../../src/data/hit-windows.json';
+import { compilePetPrograms } from '../../scripts/client/pet-programs.mjs';
+import { petPrograms, petProgram } from '../../src/combat/rules/petProgram';
+import { petTechniques, type PetSkillsMap } from '../../src/logic/team';
+import { petEffectAt } from '../../src/logic/petEffects';
 import { read } from './fixtures/data';
 
-const pets = read('pet-skills'), local = read('hero-damage-local').skills;
-const compile = (evidence = source) => compilePetWindows(evidence, pets, local, compiled.wiki);
+const pets: PetSkillsMap = read('pet-skills'), builds = read('pet-builds');
 
-it('奇波按形态0、同级原生来源和帧序重建，非满级变化也要阻止继续套用', () => {
-  expect(compile()).toEqual(compiled.techniques);
-  const stale = structuredClone(source);
-  stale.skills['50032101'][2][0].ratio++;
-  expect(() => compile(stale)).toThrow(/同级元素冲突 50032101\/2/);
-  const duplicate = structuredClone(source);
-  const frames = duplicate.skills['50013101'][1][0].frames;
-  frames[1][3] = frames[0][3];
-  expect(() => compile(duplicate)).toThrow(/命中轨道不符 50013101@1/);
-  const concurrent = structuredClone(source);
-  const claw = concurrent.skills['50021601'][2][0].behaviors;
-  claw[1] = claw[0];
-  expect(() => compile(concurrent)).toThrow(/同帧行为冲突 50021601@2/);
-  const other = structuredClone(source);
-  other.skills['50036001'][1][0].frames[0][0] = 1;
-  expect(() => compile(other)).toThrow(/动作分组变化 50036001@1/);
+it('214 个特技五档与两页一致，178 个有直接伤害，91 个有印记条款', () => {
+  const tiers = Object.values(petPrograms);
+  expect(read('rotation').petTechniques).toEqual(petPrograms);
+  expect(tiers).toHaveLength(214);
+  for (const i of [0, 1, 2, 3, 4]) {
+    const rows = tiers.map(t => t[i]);
+    expect(rows.filter(r => r.parts.length)).toHaveLength(178);
+    expect(rows.filter(r => r.gain)).toHaveLength(68);
+    expect(rows.filter(r => r.spend)).toHaveLength(23);
+  }
+  expect(petPrograms['50018502'][0].gain).toEqual({ 风: 1 });
+  expect(petPrograms['50051801'][4].spend).toMatchObject({ kind: 'critical', element: '木', criticalBonus: 900 });
+  expect(petPrograms['50005801'][4].spend).toEqual({ kind: 'overload', element: '火', count: 1 });
+});
+
+it('正文次数只乘对应组，明确合计的火环不重复；低档变动不能静默套用', () => {
+  for (const [id, hits] of [['50000102',[18]], ['50008503',[3,10]], ['50009203',[6]], ['50054401',[6]], ['50000702',[3]], ['50035601',[27,1,1]], ['50081901',[4]], ['50082001',[5]]] as const) {
+    for (const row of petPrograms[id]) expect(row.parts.map(p => p.hits),id).toEqual(hits);
+  }
+  const stale = structuredClone(pets['500001']);
+  stale.skills[0].descriptions[0][1] = stale.skills[0].descriptions[0][1].replace('3枚','4枚');
+  expect(() => compilePetPrograms({ '500001': stale }, builds)).toThrow(/档位错位/);
+});
+
+it('等级到 21 才用二档，雪绒花保留基础档，辅助缩放和暴击按档读取', () => {
+  const level = (id: string, n: number) => petProgram(petTechniques(pets[id],n)[0])!;
+  expect(level('500001',20).level).toBe(1);
+  expect(level('500001',21).level).toBe(2);
+  expect(level('500544',100).parts[0]).toMatchObject({ ratio:407.2, hits:6 });
+  expect(petEffectAt('50000602',1)?.effects[0]).toMatchObject({ amount: { base:150, cap:750, scale:{gain:40} } });
+  expect(petEffectAt('50000602',5)?.effects[0]).toMatchObject({ amount: { base:150, cap:1500, scale:{gain:90} } });
+  expect(petEffectAt('50076601',1)?.effects[0]).toMatchObject({ amount:800 });
+  expect(petEffectAt('50022001',1)?.effects[1]).toMatchObject({ amount:0.8 });
 });

@@ -8,6 +8,8 @@ import { buildSoulessence } from './build-soulessence.mjs';
 import { buildEquipment } from './build-equipment.mjs';
 import { buildGrowth } from './build-growth.mjs';
 import { buildPets } from './build-pets.mjs';
+import { compilePetPrograms } from './pet-programs.mjs';
+import { passiveRecovery } from './pet-restoration.mjs';
 import { buildHeroes, cnTables } from './cn-tables.mjs';
 import { checkClientEffects, compileEffectValues } from './effect-values.mjs';
 
@@ -229,7 +231,6 @@ for (const [skill, slot, owner, elements] of [
 
 // 五档共用一套击数，按 0.1% 的整数单位精确校验。多段合计仅接受唯一解；
 // 同倍率变体合并为一组，削韧或回能不一致时不挂具体元素。
-const petTechniques = {};
 const tiers = [1, 2, 3, 4, 5];
 function splitDamage(rows, totals) {
   if (!totals.every(n => Number.isFinite(n) && n > 0)) return;
@@ -252,25 +253,18 @@ function splitDamage(rows, totals) {
   visit(0, target, []);
   return budget >= 0 && matches.length === 1 ? matches[0] : undefined;
 }
-for (const id of petSpecialIds) {
-  const display = tiers.map(lv => levelIndex.get(`${id}_${lv}`).slice(7).map(parseFloat));
-  const parts = tiers.map(() => ({ parts: [] }));
+function splitTechnique(id, element, totals) {
   const groups = new Map();
   for (const row of petRows.get(id) ?? []) {
+    if (row.element !== element) continue;
     const key = `${row.element}:${row.ratios.join(',')}`;
     const group = groups.get(key);
     if (!group) groups.set(key, { ...row, key, unique: true });
     else if (row.rate !== group.rate || JSON.stringify(recovery[row.el]) !== JSON.stringify(recovery[group.el])) group.unique = false;
   }
-  for (let i = 0; i < display[0].length; i++) {
-    const matches = splitDamage([...groups.values()], display.map(values => values[i]));
-    for (const chosen of matches ?? []) {
-      groups.delete(chosen.key);
-      parts.forEach((tier, n) => tier.parts.push({ basis: 'ATK', ratio: chosen.ratios[n], hits: chosen.hits, element: chosen.element,
-        ...(chosen.unique ? { nativeElementId: chosen.el } : {}) }));
-    }
-  }
-  petTechniques[id] = parts;
+  const rows = [...groups.values()];
+  const exact = rows.find(r => totals.every((n,i) => r.ratios[i] === n));
+  return exact ? [{ ...exact, hits: 1 }] : splitDamage(rows, totals);
 }
 for (const id of jointIds) {
   const skill = jointSkills[id];
@@ -366,6 +360,8 @@ const growth = buildGrowth(table, templates, heroes, pets);
 const cn = cnTables(process.env.SYMPHORIA_CN_DIR ?? 'tmp/cn-35614636', levelIndex);
 const { skills: heroSkills, loadout } = buildHeroes(cn, heroes, growth, gear, heroGrades, heroCosts, skillNames);
 const resources = { 'hero-skills': heroSkills, loadout, soulessence: catalog, ...buildPets(cn, table, pets, growth, logic, version) };
+const petTechniques = compilePetPrograms(resources['pet-skills'], resources['pet-builds'], splitTechnique);
+for (const [id, pet] of Object.entries(resources['pet-skills'])) pet.levels = jointPets[id].levels;
 const effects = compileEffectValues(loadout, catalog);
 const bond = { source: `PC ${version} petFavorability`, levels: growth.bond };
 const hashes = Object.fromEntries(Object.entries(resources).map(([name, value]) => [name, hash(JSON.stringify(value))]));
@@ -374,7 +370,9 @@ const heroProfiles = Object.fromEntries(heroes.map(h => {
   if (!h.get_name || !/^[1-5]$/.test(h.get_position)) throw Error(`角色职业或名称缺失 ${h.get_id}`);
   return [h.get_id, { name: h.get_name, profession: h.get_position }];
 }));
-const shared = { version, cnVersion: cn.version, hashes, restraint, heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, gear, growth, petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
+const shared = { version, cnVersion: cn.version, hashes, restraint, heroProfiles, heroGrades, heroCosts, minCooldownBp, equalHitGroups, soulEffects, soulHash, gear, growth, petTechniques,
+  passiveRecovery: passiveRecovery(resources['pet-builds']), petSkills: Object.fromEntries(pets.map(p => [p.get_id, {
+  levels: jointPets[p.get_id].levels,
   technique: p.technique, joint: p.joint, cooldown: petEnergy[p.technique].cooldownMs / 1000, special: p.get_isSpecial === '1',
 }])) };
 const sharedHash = hash(JSON.stringify(shared));

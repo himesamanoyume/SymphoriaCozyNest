@@ -203,7 +203,7 @@ export function collectTeamContext(
       let info = cache?.pets.get(key);
       if (!info) {
         const profile = petBuildData?.pets[m.pet];
-        const casts = petTechniqueCasts(pet, profile);
+        const casts = petTechniqueCasts(pet, profile, m.petBuild?.level);
         const setup = petBuildData && profile ? { data: petBuildData, profile, build: m.petBuild, facts, inherited } : undefined;
         info = { casts, layers: setup ? {} : layersFromCasts(casts), buffs: petTeamBuffs(pet, { ...opts, isPartner: mi === mainIndex }, setup, battle) };
         // 换装会产生大量不同的三维继承组合，只缓存最近的批次，不长期保留每套配装的特技快照。

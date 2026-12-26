@@ -67,7 +67,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
   const index = data && factorIndex(data);
   const panel = data && profile && current && computePetPanel(data, profile, current, undefined, bond?.pet);
   const priorities = pet && profile ? trainingAxes(pet, profile) : [];
-  const planned = layersFromCasts(directAxes ? [] : petTechniqueCasts(pet, profile));
+  const planned = layersFromCasts(directAxes ? [] : petTechniqueCasts(pet, profile, current?.level));
   const petLayers = { ...planned, ...battle, chase: planned.chase, kit: planned.kit };
   // 数值和笔记均取结算面板。字母只标所选潜能，源脉和因子不能抬高训练档位。
   const axisDeltas: Record<string, number> = {};
@@ -303,12 +303,13 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               </>}
             />;
           })}
-          {pet.skills.filter(s => String(s.category) === '特技').map(s => (
+          {petTechniques(pet, current.level).map(s => (
             <CombatItem
               key={s.id}
               title={directAxes ? technique?.damage[0]?.name ?? '未匹配特技' : s.title}
               kind="特技"
-              text={directAxes ? technique?.description ?? '当前缺少可核对的技能归属，未计入排轴。' : (petSkillText(s) + petFactsText(report?.facts) + petRecoveryText(s.id, panel.total, selected, report?.facts) + petStateText(s, battle?.breakable, report?.facts) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'], report?.facts) + petReportText(report))}
+              text={(directAxes ? technique?.description ?? '当前缺少可核对的技能归属，未计入排轴。' : (petSkillText(s) + petFactsText(report?.facts) + petStateText(s, battle?.breakable, report?.facts) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'], report?.facts) + petReportText(report)))
+                + petRecoveryText(s.id, panel.total, selected, report?.facts, s.descriptions[0].length)}
               tags={<>
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}
                 {directAxes ? (techniqueCooldownMs ? <span className="combat-label">冷却 {techniqueCooldownMs / 1000} 秒</span> : null)

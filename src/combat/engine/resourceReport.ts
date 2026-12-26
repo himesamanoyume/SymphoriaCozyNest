@@ -33,7 +33,7 @@ export function resourceReport(input: Pick<TeamSolveInput, 'heroSkills' | 'petMa
   const preparation: PreparationEntry[] = [];
   const gained: Quantities = {}, paid: Quantities = {}, overflow: Quantities = {};
   for (const { member, skill, receipt } of plan.petReceipts ?? []) {
-    const pet = input.petMap[team[member].pet!], cast = petTechniques(pet).find(s => s.id === skill);
+    const pet = input.petMap[team[member].pet!], cast = petTechniques(pet, team[member].petBuild?.level).find(s => s.id === skill);
     const cost = cast && petProgram(cast)?.spend;
     const label = `${member === input.mainIndex ? '主控' : `队友${member}`}奇波 · ${pet?.name ?? '未知奇波'} · ${cast?.title ?? '特技'}`;
     const reason = cost && !receipt.paid[cost.element] ? (receipt.before[cost.element] ?? 0) < cost.count

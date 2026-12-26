@@ -19,6 +19,7 @@ export interface PetProfile {
   alternate: boolean | null;
   race?: string | null;
   stage?: string | null;
+  stageId?: number;
   size?: string | null;
   tags?: string[];
   maxLevel: number | null;

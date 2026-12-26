@@ -1,11 +1,11 @@
 import { resolveAmount } from '../../logic/effects';
-import { petSkillEffects } from '../../logic/petEffects';
+import { petEffectAt } from '../../logic/petEffects';
 import type { PetSkill } from '../../logic/team';
 import { techniqueParts } from '../rules/petHits';
 
 /** 只估算一次特技命中后的目标攻击力变化。没有敌方攻击时间线，不折成减伤、减防或输出分数。 */
 export function petAttackDown(skill: PetSkill, sourceBase: Record<string, number>) {
-  const source = petSkillEffects.get(skill.id);
+  const source = petEffectAt(skill.id, skill.descriptions[0].length);
   const effect = source?.effects.find(e => e.kind === 'attackReduction');
   if (!source || effect?.kind !== 'attackReduction' || effect.target.scope !== 'enemy') return;
   const spike = effect.trigger === 'iceSpike';

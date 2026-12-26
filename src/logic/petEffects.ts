@@ -1,5 +1,6 @@
 import type { EffectSource, Recipient } from './effects';
 import { petStates } from '../combat/rules/petStates';
+import { petPrograms } from '../combat/rules/petProgram';
 
 const petSource = 'pet-skills:';
 const party: Recipient = { scope: 'party', kind: 'hero' };
@@ -16,7 +17,7 @@ function scaling(id: string, label: string, attribute: string, target: Recipient
   }] };
 }
 
-// 数值为技能最高等级；百分比统一用基点。按技能 ID 明确覆盖旧文本解析。
+// 静态定义负责作用域和触发条件，随等级变化的参数由 petEffectAt 读取。
 function group(rows: readonly (readonly [string, string])[], ...effect: Parameters<typeof scaling> extends [string, string, ...infer Rest] ? Rest : never) {
   return rows.map(([id, label]) => scaling(id, label, ...effect));
 }
@@ -246,6 +247,23 @@ for (const id of ['520190', '520189', '520174']) {
     { kind:'attribute', target:party, attribute:'52', duration:16, maxStacks:9,
       amount:{ base:30, scale:{ basis:'sourceTotal', attribute:'229', per:100, gain:20 }, cap:300 } },
   ] };
+}
+
+/** 每档复用同一套受益人和叠层规则。属性值用基点，易伤和降低攻击力用百分数。 */
+export function petEffectAt(id: string, level: number): EffectSource | undefined {
+  const source = petSkillEffects.get(id) ?? petExtraEffects.get(id);
+  const program = petPrograms[id]?.[level - 1];
+  if (!source || !program || (!program.scales && !program.fire)) return source;
+  return { ...source, effects: source.effects.map(effect => {
+    if (effect.kind === 'attribute' && program.fire?.[effect.attribute]) return { ...effect, amount: program.fire[effect.attribute] };
+    if (effect.kind === 'vulnerability' && program.nebula) return { ...effect, amount: program.nebula };
+    if ((effect.kind !== 'attribute' && effect.kind !== 'vulnerability' && effect.kind !== 'attackReduction') || typeof effect.amount === 'number') return effect;
+    const values = program.scales?.[id === '50053701' && effect.kind === 'attribute' && effect.attribute === '1003' ? 1 : 0];
+    if (!values) return effect;
+    const unit = (v: number) => effect.kind === 'attribute' ? Math.round(v * 100) : v;
+    const base = id === '50089601' || id === '50089701' ? values.gain : values.base;
+    return { ...effect, amount: { base: unit(base), cap: unit(values.cap), scale: { ...effect.amount.scale, per: values.per, gain: unit(values.gain) } } };
+  }) };
 }
 
 // 仅向英雄发放明确的搭档和全队部分。奇波自身的特技面板另由 techniqueFactor 计算。

@@ -4,7 +4,7 @@ import { carryPhase } from '../combat/engine/casts';
 export { parseMarks };
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext } from './effects';
 import { estimateLayers, type KitFacts, type LayerInput } from './layers';
-import { petEffectGroup, petExtraEffects, petSkillEffects } from './petEffects';
+import { petEffectAt, petEffectGroup, petSkillEffects } from './petEffects';
 import { contactLayers, petContactRules, techniqueHits } from '../combat/rules/petHits';
 import { petProgram, type PetCastFacts } from '../combat/rules/petProgram';
 import { petCondition } from '../combat/rules/petConditions';
@@ -35,6 +35,7 @@ export interface PetSkill {
 }
 
 export interface PetSkillData {
+  levels?: number[];
   name: string;
   element: string;
   factors: PetFactor[];
@@ -453,10 +454,15 @@ export function supportCasts(skills: Parameters<typeof teammateCasts>[0], levels
   return plan;
 }
 
-export const petTechniques = (pet: PetSkillData | undefined) => (pet?.skills ?? []).filter(s => s.category === '特技');
+export function petTechniques(pet: PetSkillData | undefined, level = 100) {
+  const skills = (pet?.skills ?? []).filter(s => s.category === '特技');
+  if (!pet?.levels) return skills;
+  const count = Math.max(1, pet.levels.filter(min => min <= level).length);
+  return skills.map(s => count >= s.descriptions[0].length ? s : { ...s, descriptions: [s.descriptions[0].slice(0, count)] });
+}
 
-export function petTechniqueCasts(pet: PetSkillData | undefined, profile?: PetProfile): PlannedCast[] {
-  return petTechniques(pet).slice(0, 1).map(s => {
+export function petTechniqueCasts(pet: PetSkillData | undefined, profile?: PetProfile, petLevel?: number): PlannedCast[] {
+  return petTechniques(pet, petLevel).slice(0, 1).map(s => {
     const text = petSkillText(s);
     const level = s.descriptions?.[0]?.length ?? 0;
     const program = petProgram(s);
@@ -493,7 +499,7 @@ function kitOf(texts: readonly string[]): { chase: number; kit: KitFacts } {
 }
 
 /** 汇总一只奇波能提供的团队增益 */
-// 相同 Wiki 版本也可能修订源脉或因子。让每份培养数据和物种档案各有自己的缓存，
+// 同一版本也可能修订源脉或因子。让每份培养数据和物种档案各有自己的缓存，
 // 旧版无培养资料的预览不与实际面板共用。数据快照只读，切换后允许整批被回收。
 const petBuffCache = new WeakMap<PetSkillData, Map<string, TeamBuff[]>>();
 const petSourceIds = new WeakMap<PetBuildData | PetProfile, number>();
@@ -526,7 +532,7 @@ export function petTeamBuffs(
     targetKind: 'hero', targetElements: opts?.elements ?? [], isPartner: opts?.isPartner !== false, isMain: opts?.isMain !== false,
     sourceBase: panel?.base ?? {}, sourceTotal: panel?.total ?? {},
   };
-  const addSource = (title: string, text: string, id: string) => {
+  const addSource = (title: string, text: string, id: string, level = 1) => {
     if (['50060901', '50061001', '50061101'].includes(id)) return; // 「缘」由固有特性统一结算
     const facts = setup?.facts;
     if (id === '533802') {
@@ -535,14 +541,14 @@ export function petTeamBuffs(
         ...(choice === 'defense' ? { flatDefenseReduction: 480 } : { vulnerability: { all: 10, elements: {} } }) });
       return;
     }
-    const explicit = petSkillEffects.get(id) ?? petExtraEffects.get(id);
+    const explicit = petEffectAt(id, level);
     // 未迁移的六维缩放不再按上限冒充实际数值。
     if (setup && !explicit) return; // 正式配装只执行具体规则，禁止文字把自身/条件增益发给主控。
     const structured = Boolean(explicit && (panel || !petSkillEffects.has(id)));
     const parts = setup?.technique?.damage ?? (setup?.eventAxis ? [] : undefined);
     const contacts = !petContactRules.has(id) ? undefined : parts
       ? contactLayers(id, parts.reduce((sum, part) => sum + part.hits, 0), parts)
-      : techniqueHits(petTechniques(pet)[0], id, facts, setup?.profile.traits);
+      : techniqueHits(petTechniques(pet, panel?.level)[0], id, facts, setup?.profile.traits);
     if (contacts === 0) return;
     if (id === '5101307' && !setup?.eventAxis && !(parts ? parts.some(p => p.petGain?.木) : petTechniqueCasts(pet, setup?.profile).some(c => c.produces['木']))) return;
     if (['532071', '532072', '532073'].includes(id) && (facts?.elapsed ?? 0) >= 10) return;
@@ -590,7 +596,7 @@ export function petTeamBuffs(
 
   for (const f of factors ?? family.values()) addSource(`因子 · ${f.name}`, f.description, f.id);
   for (const t of setup?.profile.traits ?? []) addSource(`固有特性 · ${t.title}`, t.body, t.id);
-  for (const s of petTechniques(pet).slice(0, 1)) addSource(s.title, petSkillText(s), s.id);
+  for (const s of petTechniques(pet, panel?.level).slice(0, 1)) addSource(s.title, petSkillText(s), s.id, s.descriptions[0].length);
 
   if (cache.size >= 128) cache.clear();
   cache.set(cacheKey, out);

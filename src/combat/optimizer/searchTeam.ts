@@ -331,7 +331,9 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     return score;
   };
   const basePetIds = Object.keys(petMap).filter((id) => {
-    const stage = input.petBuildData?.pets[id]?.stage;
+    const profile = input.petBuildData?.pets[id];
+    if (profile?.stageId !== undefined) return profile.stageId === 3 || profile.stageId === 4;
+    const stage = profile?.stage;
     return !stage || stage === "成熟期" || stage === "超限体";
   });
   const lockedPetIds = [0, 1, 2].map(lockPetAt).filter((id): id is string => !!id && !!petMap[id]);

@@ -76,7 +76,8 @@ export function buildPets(cn, table, pets, growth, logic, version) {
       return { id: key, title: names.get(key), body: cn.description(key,1,true) };
     });
     builds.pets[id] = { role: roles.get(ref.battleTag), alternate: Boolean(ref.petSpecial), race: splitList(ref.race).map(k => races.get(k)).join('/'),
-      stage: `第${ref.petStage}阶段`, size: null, maxLevel: growth.petLevels.length, recommended: splitList(ref.attrRecommend),
+      stage: ['幼年期','成长期','成熟期','超限体'][ref.petStage - 1], stageId: ref.petStage,
+      size: null, maxLevel: growth.petLevels.length, recommended: splitList(ref.attrRecommend),
       axes: dimensions.map(({ id: key, potentials }) => ({ id: key, potentials, levels: growth.petLevels.map(row => growthAt(growth.petBase[id],row,key)) })),
       pulse, innate, suggested, traits, marks: markRules(technique), unresolved: [],
       drops: t('pet_dnadrop').rows.filter(r => r.petId === ref.id && r.weight > 0).map(r => ({ rarity: r.rarity, mode: r.mod, poolId: String(r.dnaPoolId), weight: r.weight })) };

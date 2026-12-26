@@ -15,6 +15,8 @@ it('双端奇波档案和技能同批生成，名册、普通技能槽和固有�
   expect(builds.version).toBe(rules.version);
   const rows = Object.values(builds.pets);
   expect(rows).toHaveLength(216);
+  expect(rows.filter(r => r.stageId === 3 && r.stage === '成熟期')).toHaveLength(90);
+  expect(rows.filter(r => r.stageId === 4 && r.stage === '超限体')).toHaveLength(8);
   expect(Object.keys(pets)).toEqual(Object.keys(builds.pets));
   expect(new Set(rows.flatMap(r => r.traits.map(t => t.id))).size).toBe(72);
   expect(rows.filter(r => r.traits.length === 2)).toHaveLength(22);

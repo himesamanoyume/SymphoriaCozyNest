@@ -32,7 +32,7 @@ export function targetStagger(input: Pick<TeamSolveInput, 'mainIndex' | 'petMap'
   if (breakable === false || !axis.rows.length) return [];
   for (const [member, m] of team.entries()) {
     if (!m.heroId || !m.pet) continue;
-    const pet = input.petMap[m.pet], skill = petTechniques(pet)[0];
+    const pet = input.petMap[m.pet], skill = petTechniques(pet, m.petBuild?.level)[0];
     const state = skill && petStates[skill.id];
     if (state?.target !== 'enemy' || !techniqueHits(skill, undefined, input.preparation?.petFacts?.[m.pet])) continue;
     const key = `pet:${state.element ?? '*'}`;

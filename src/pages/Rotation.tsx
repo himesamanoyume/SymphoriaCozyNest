@@ -207,12 +207,11 @@ function constructPetParsed(
   if (!petSkill) return { parsed: [], meta, jointPet };
   const program = rotationData?.petTechniques?.[petSkill.id]?.[tier];
   if (!program) return { parsed: [], meta, jointPet };
-  const description = program.parts.length
-    ? `${petSkill.title} · 按同级倍率与伤害元素估算。未确认的重复命中和印记收支未计入。`
-    : `${petSkill.title} · 暂无可核对的直接伤害段，仅记录施放。`;
+  const text = pet.skills.find(s => s.id === petSkill.id)?.descriptions[0]?.[tier] ?? petSkill.title;
+  const description = text + (program.parts.length ? '\n按全中估算，未能拆分的合计倍率按一段计。' : '\n此特技没有直接伤害。');
   const parts = program.parts.length ? program.parts : [{ basis: 'ATK' as const, ratio: 0, hits: 0, element: '无' }];
   const constructed: DamageComponent[] = parts.map((component, index) => ({
-    ...component, key: `pet:${actorIndex}:${petSkill.id}:${index}`, type: 'normal', category: '奇波特技',
+    ...component, petStage: component.stage, key: `pet:${actorIndex}:${petSkill.id}:${index}`, type: 'normal', category: '奇波特技',
     name: component.hits ? petSkill.title : `${petSkill.title}（仅施放）`, label: petSkill.title, sourceText: description, canCrit: component.hits > 0,
     castOnly: !component.hits, nativeSkillId: petSkill.id,
     ...(index === 0 ? { petGain: program.gain, petSpend: program.spend } : {}),

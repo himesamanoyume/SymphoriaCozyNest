@@ -9,7 +9,7 @@ import { petMarkDamage } from '../combat/rules/petPayment';
 import { petStates } from '../combat/rules/petStates';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext, type EffectSource } from './effects';
-import { petEffectGroup, petExtraEffects, petSkillEffects } from './petEffects';
+import { petEffectAt, petEffectGroup, petExtraEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
 import { contactLayers, petContactRules, techniqueParts } from '../combat/rules/petHits';
 
@@ -47,14 +47,14 @@ export function evaluatePetTechnique(
 ) {
   const parts: PetPart[] = [];
   const panel = data && id ? petOutputPanel(data, id, build, opening.inherited) : null;
-  const skill = pet && petTechniques(pet)[0];
+  const skill = pet && petTechniques(pet, panel?.level)[0];
   if (!panel || !skill || !pet || !id || !data) return { parts, total: 0 };
   const traits = data.pets[id].traits;
   const context: EffectContext = { targetKind: 'pet', targetElements: pet.element.split(/[、/]/), isSelf: true,
     sourceBase: panel.base, sourceTotal: { ...panel.totals } };
   const segments = techniqueParts(skill, opening.facts, traits);
   if (!segments.length) return { parts, total: 0 };
-  const source = petSkillEffects.get(skill.id) ?? petExtraEffects.get(skill.id);
+  const source = petEffectAt(skill.id, skill.descriptions[0].length);
   // 命中后才叠加的特技效果不能在施放时预付第一层。
   const own = source && !petContactRules.has(skill.id) ? resolvedAttributes(source, context) : {};
   const conditional = petCondition(skill.id, opening.facts);
@@ -99,7 +99,7 @@ export function evaluatePetTechnique(
     ...(prank ? [`捣蛋鬼 · ${prank === 'defense' ? '目标防御降低480' : prank === 'attack' ? '目标攻击降低260' : '全属性易伤10%'}`] : []),
   ]);
   const triggers = [...traits, ...panel.factors, skill].map(s => s.id).filter(id => petContactRules.has(id))
-    .map(id => petExtraEffects.get(id) ?? petSkillEffects.get(id)).filter((e): e is EffectSource => !!e);
+    .map(id => id === skill.id ? source : petExtraEffects.get(id)).filter((e): e is EffectSource => !!e);
   const max = Math.max(factor?.limit ?? 0, ...triggers.flatMap(s => s.effects.map(e => e.maxStacks ?? 1)));
   const times = 1; // 轴首仅施放一次；多枚、连段与周期已经在施放记录中展开。
   let contacts = 0;
@@ -112,10 +112,11 @@ export function evaluatePetTechnique(
       }
     }
     // 疾风圣羽先发射再引爆，只有第二段享受本次特技的暴击率。
-    if (skill.id === '50005601' && index === 1) for (const branch of branches) {
+    const nextStage = segment.petStage === 1 && segments[index-1]?.petStage === 0;
+    if (skill.id === '50005601' && nextStage) for (const branch of branches) {
       addPetAttributes(branch.panel, panel.base, { 7: 500 });
     }
-    if ((skill.id === '50030501' || skill.id === '50030601') && index === 1) {
+    if ((skill.id === '50030501' || skill.id === '50030601') && nextStage) {
       for (const [i, branch] of branches.entries()) {
         addPetAttributes(branch.panel, panel.base, { 1001: 120 });
         branchLabels[i] = [...branchLabels[i], '风舞（首段合计按一次命中）'];

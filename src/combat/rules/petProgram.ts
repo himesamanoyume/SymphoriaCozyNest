@@ -1,11 +1,14 @@
 import type { PetSkill } from '../../logic/team';
 import type { DamageBasis } from '../../logic/skills';
-import evidence from '../../data/hit-windows.json';
+import rules from '../../data/combat-rules.json';
 
-interface PetStage { line: number; basis: DamageBasis; ratio: number; hits: number; element: string }
+interface PetStage { line: number; stage: number; basis: DamageBasis; ratio: number; hits: number; element: string; nativeElementId?: number; split?: boolean }
 export interface PetProgram {
   level: number;
   parts: readonly PetStage[];
+  scales?: { base: number; per: number; gain: number; cap: number }[];
+  nebula?: number;
+  fire?: Record<string, number>;
   gain?: Record<string, number>;
   spend?: { element: string; count: number; kind: 'critical' | 'overload' | 'shock' | 'bind'; criticalBonus?: number };
   counter?: number;
@@ -16,12 +19,11 @@ export interface PetProgram {
   follow?: number;
 }
 
-// 现有计算器只提供最高档特技。缺档资料不套用其他等级参数。
-export const petPrograms = evidence.petPrograms as Record<string, PetProgram>;
+export const petPrograms = rules.petTechniques as Record<string, PetProgram[]>;
 export function petProgram(skill?: PetSkill) {
   if (!skill) return;
-  const program = petPrograms[skill.id];
-  if (program?.level === skill.descriptions[0]?.length) return program;
+  const level = skill.descriptions[0]?.length;
+  return petPrograms[skill.id]?.[level - 1];
 }
 
 export interface PetCastFacts {

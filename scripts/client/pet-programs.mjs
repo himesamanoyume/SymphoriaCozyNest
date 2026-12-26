@@ -1,15 +1,15 @@
-// 将正文适配限制在导入端。运行时按技能 ID 读取一次施放的直伤、条件段和收支，
-// 原生命中轨道只替换对应正文组，绝不把合计倍率和原生组一起计伤。
-const projectiles = {
-  '50005401': [6], '50005504': [6], '50005601': [9, 9], '50005801': [7],
-  '50006701': [6, 1], '50006801': [8, 1], '50011701': [3, 1], '50011801': [6, 1],
-  '50007903': [4], '50008003': [4], '50008102': [7], '50009101': [3], '50016801': [3, 1],
-  '50013801': [3], '50013901': [6], '50014001': [12], '50022001': [10, 1, 1],
-  '50024901': [1, 5], '50051601': [8], '50051701': [8, 1], '50051801': [15, 1],
-  '50035401': [3], '50035601': [27, 1, 1], '50081601': [1, 2, 1],
-  '50054401': [6], '50060901': [1], '50061001': [3], '50061101': [9], '50075301': [6, 1],
-  '50087101': [1, 13, 1], '50089701': [2, 1],
-};
+import { restoration } from './pet-restoration.mjs';
+
+// 将正文适配限制在导入端。运行时按技能 ID 读取一次施放的直伤、条件段和收支。
+// 区分「每支」「每次」「前两次合计」，同一句有多个倍率时只看当前段的前文。
+function repetitions(prefix, text) {
+  if (prefix.includes('前2次每次')) return 2;
+  const per = /(\d+)([支枚颗道片团次])[^。；]*?每[击支枚颗道片团次]/.exec(prefix);
+  if (per) return Number(per[1]) * (prefix.includes('三轮冰锥') ? 3 : 1);
+  if (prefix.includes('引爆场上的羽毛，每支')) return Number(/(\d+)支羽毛/.exec(text)?.[1]);
+  if (prefix.includes('前两次砸地都会')) return 2;
+  return Number(/(\d+)道冰束/.exec(prefix)?.[1] ?? 1);
+}
 
 function periodicHits(line) {
   const interval = /每(?:隔)?([\d.]+)?秒/.exec(line);
@@ -18,15 +18,22 @@ function periodicHits(line) {
   if (limit) return Number(limit[1]);
   const duration = /持续([\d.]+)秒/.exec(line);
   if (!duration || Number(interval[1]) === 0) return 0;
-  const shots = /放出(\d+)枚[^，]+，攻击同一敌方，每枚/.exec(line);
-  return Math.floor(Number(duration[1]) / Number(interval[1] ?? 1)) * Number(shots?.[1] ?? 1);
+  return Math.floor(Number(duration[1]) / Number(interval[1] ?? 1));
 }
 
 function stages(id, text) {
   const parts = [], extra = {};
+  const scales = [...text.matchAll(/([\d.]+)%，(?:本奇波|自身|赋予者)每有(\d+)(点|%)基础[^。；]*?额外(?:提高|降低)([\d.]+)%，(?:至多|上限)?不超过([\d.]+)%/g)]
+    .map(([,base,per,unit,gain,cap]) => ({ base: Number(base), per: Number(per) * (unit === '%' ? 100 : 1), gain: Number(gain), cap: Number(cap) }));
+  if (text.includes('每有') && scales.length !== text.split('每有').length-1) throw Error(`特技缩放未匹配 ${id}`);
+  if (scales.length) extra.scales = scales;
+  const nebula = /「黑暗星云」：每层使持有者受到的暗属性伤害提高([\d.]+)%/.exec(text);
+  if (nebula) extra.nebula = Number(nebula[1]);
+  const fire = /「燎焰」效果，暴击率提高([\d.]+)%，暴击伤害提高([\d.]+)%/.exec(text);
+  if (fire) extra.fire = { 7: Math.round(Number(fire[1])*100), 8: Math.round(Number(fire[2])*100) };
   for (const [line, sentence] of text.split(/[。；\n]/).entries()) {
     if (/若已获得「缘聚」/.test(sentence)) {
-      extra.fate = { ratio: Number(/([\d.]+)%攻击力/.exec(sentence)?.[1]), hits: id === '50060901' ? 2 : 3 };
+      extra.fate = { ratio: Number(/([\d.]+)%攻击力/.exec(sentence)?.[1]), hits: [...sentence.matchAll(/(\d+)团/g)].reduce((n,m) => n + Number(m[1]),0) };
       continue;
     }
     if (sentence.includes('「糖葫芦」：')) extra.follow = Number(/([\d.]+)%攻击力/.exec(sentence)?.[1]);
@@ -40,7 +47,8 @@ function stages(id, text) {
     const lost = /已损失生命值([\d.]+)%.*?不超过(?:自身)?攻击力的([\d.]+)%/.exec(direct);
     if (lost) extra.execute = { percent: Number(lost[1]), cap: Number(lost[2]), combined: direct.includes('伤害合计') };
     const ticks = periodicHits(direct);
-    for (const m of direct.matchAll(/(?:(\d+)次\s*)?(\d+(?:\.\d+)?)\s*%\s*(?:自身)?(攻击力|防御力|生命值上限)的?(?:大范围|范围|直线)?([火风地木冰水雷光暗无])属性伤害/g)) {
+    let start = 0;
+    for (const m of direct.matchAll(/(?:(\d+|四)次\s*)?(\d+(?:\.\d+)?)\s*%\s*(?:自身)?(攻击力|防御力|生命值上限)的?(?:大范围|范围|直线)?([火风地木冰水雷光暗无])属性伤害/g)) {
       const ratio = Number(m[2]), element = m[4];
       if (!ticks) {
         if (id !== '50081401') throw Error(`周期特技缺少计数策略 ${id}`);
@@ -48,10 +56,13 @@ function stages(id, text) {
         continue;
       }
       const basis = m[3] === '攻击力' ? 'ATK' : m[3] === '防御力' ? 'DEF' : 'MAXHP';
-      parts.push({ line, basis, ratio, hits: Number(m[1] ?? 1) * ticks * (projectiles[id]?.[parts.length] ?? 1), element });
+      const prefix = direct.slice(start,m.index);
+      start = m.index + m[0].length;
+      const hits = (m[1] === '四' ? 4 : Number(m[1] ?? 1)) * ticks * repetitions(prefix,text);
+      if (!Number.isSafeInteger(hits) || hits < 1 || ratio <= 0) throw Error(`无效奇波伤害 ${id}/${sentence}`);
+      parts.push({ line, basis, ratio, hits, element });
     }
   }
-  if (projectiles[id] && projectiles[id].length !== parts.length) throw Error(`特技弹数与正文组不一致 ${id}`);
   if (JSON.stringify(extra).includes('null')) throw Error(`特技条件参数不完整 ${id}`);
   return { parts, ...extra };
 }
@@ -59,7 +70,7 @@ function stages(id, text) {
 function cost(mark) {
   if (!mark) return;
   const { element, count, sentence } = mark;
-  if (mark.action === '获得') return { gain: { [element]: count } };
+  if (mark.action === '获得' || mark.action === '添加') return { gain: { [element]: count } };
   const critical = /暴击伤害提高([\d.]+)%/.exec(sentence);
   const kind = critical ? 'critical' : sentence.includes('造成1次超限伤害') ? 'overload'
     : sentence.includes('束缚') ? 'bind' : sentence.includes('触电') ? 'shock' : undefined;
@@ -67,18 +78,31 @@ function cost(mark) {
   return { spend: { element, count, kind, ...(critical ? { criticalBonus: Math.round(Number(critical[1]) * 100) } : {}) } };
 }
 
-export function compilePetPrograms(pets, builds, tracks) {
+export function compilePetPrograms(pets, builds, split) {
   const result = {};
   for (const [owner, pet] of Object.entries(pets)) {
     const [skill, duplicate] = pet.skills.filter(s => s.category === '特技');
     if (!skill || duplicate) throw Error(`特技来源不唯一 ${owner}`);
-    const { id } = skill, levels = skill.descriptions[0], level = levels.length;
-    const marks = builds.pets[owner].marks.filter(m => m.skillId === id && m.levels.includes(level));
-    if (marks.length > 1) throw Error(`特技多重费用未映射 ${id}`);
-    const record = { level, ...stages(id, levels[level - 1]), ...cost(marks[0]) };
-    const track = tracks[id];
-    if (track && (track.level !== level || track.sequence.some(({ stage, element }) => record.parts[stage]?.element !== element
-      || record.parts[stage].basis !== 'ATK'))) throw Error(`奇波特技正文轨道错位 ${id}`);
+    const { id } = skill, levels = skill.descriptions[0];
+    const record = levels.map((text,i) => {
+      const level = i + 1, marks = builds.pets[owner].marks.filter(m => m.skillId === id && m.levels.includes(level));
+      if (marks.length > 1 || text.includes('印记') !== !!marks.length) throw Error(`特技印记条款变化 ${id}`);
+      return { level, ...stages(id, text), ...cost(marks[0]), ...restoration(text) };
+    });
+    if (record.length !== 5 || record.some(r => r.parts.length !== record[0].parts.length)) throw Error(`奇波档位变化 ${id}`);
+    const groups = record[0].parts.map((part,i) => {
+      const rows = record.map(r => r.parts[i]);
+      if (rows.some(r => r.hits !== part.hits || r.element !== part.element || r.basis !== part.basis)) throw Error(`奇波档位错位 ${id}`);
+      return part.basis === 'ATK' && split?.(id, part.element, rows.map(r => r.ratio));
+    });
+    for (const [lv, row] of record.entries()) row.parts = row.parts.flatMap((part,i) => {
+      const matches = groups[i];
+      if (!matches) return [{ ...part, stage: i }];
+      // 原生多击之和已等于显示值时，整组仅结算一次。逐枚引爆等明确的独立攻击仍按每枚结算。
+      const total = matches.reduce((n,m) => n + m.hits,0);
+      const repeat = total === 1 || /每(?:支羽毛|枚球形闪电|次至多)/.test(levels[lv].split(/[。；\n]/)[part.line]) ? part.hits : 1;
+      return matches.map(m => ({ ...part, stage: i, ratio: m.ratios[lv], hits: m.hits * repeat, ...(m.unique ? { nativeElementId: m.el } : {}), split: true }));
+    });
     if (result[id] && JSON.stringify(record) !== JSON.stringify(result[id])) throw Error(`同特技不同物种冲突 ${id}`);
     result[id] = record;
   }

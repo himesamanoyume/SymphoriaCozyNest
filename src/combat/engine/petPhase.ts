@@ -38,7 +38,7 @@ export function petPhase(team: readonly TeamMemberState[], mainIndex: number, pe
   for (const member of ordered) {
     const { heroId, pet } = team[member];
     if (!heroId || !pet) continue;
-    const skill = petTechniques(pets[pet])[0];
+    const skill = petTechniques(pets[pet], team[member].petBuild?.level)[0];
     if (!skill) continue;
     const profile = builds?.pets[pet];
     const request = policy.petFacts?.[pet]?.spendMarks;
@@ -47,17 +47,17 @@ export function petPhase(team: readonly TeamMemberState[], mainIndex: number, pe
     if (cost) requests.push({ member, main: member === mainIndex, skill: skill.id, element: cost.element, count: cost.count, payment: paid });
     if (member === mainIndex) continue;
     priorSkills.push(skill.id);
-    const production = petTechniqueCasts(pets[pet], profile)[0]?.produces ?? {};
+    const production = petTechniqueCasts(pets[pet], profile, team[member].petBuild?.level)[0]?.produces ?? {};
     const receipt = transact(available, paid ? { [paid.element]: paid.count } : {}, production, MARK_CAP, true);
     allies.push({ member, skill: skill.id, receipt });
     available = receipt.after;
     for (const [el, n] of Object.entries(receipt.gained)) gains[el] = (gains[el] ?? 0) + n;
   }
   const own = main.pet && pets[main.pet], profile = main.pet && builds?.pets[main.pet];
-  const partner = own ? petTechniqueCasts(own, profile || undefined)[0] : undefined;
+  const partner = own ? petTechniqueCasts(own, profile || undefined, main.petBuild?.level)[0] : undefined;
   const explicit = requests.find(r => r.member === mainIndex);
   const payment = explicit?.payment ?? (main.pet && policy.petSpend !== false && policy.petFacts?.[main.pet]?.spendMarks !== false
-    ? petPayment(petTechniques(pets[main.pet])[0], builds?.pets[main.pet], available) : undefined);
+    ? petPayment(petTechniques(pets[main.pet], main.petBuild?.level)[0], builds?.pets[main.pet], available) : undefined);
   const plans = supportPlans(available, [], payment);
   // 可执行的显式付款优先于自动留印策略；实际无法支付则保留本体并说明原因。
   if (explicit?.payment) plans.shift();

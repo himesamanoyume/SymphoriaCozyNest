@@ -33,7 +33,7 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
   const builds = team.map(m => {
     const profile = m.heroId && m.pet && data?.pets[m.pet];
     if (!data || !profile || !m.pet) return;
-    const pet = input.petMap[m.pet], skill = petTechniques(pet)[0];
+    const pet = input.petMap[m.pet], skill = petTechniques(pet, m.petBuild?.level)[0];
     if (!pet || !skill) return;
     const build = m.petBuild ?? defaultPetBuild(profile);
     return { id: m.pet, pet, skill, profile, build, factors: selectedFactors(data, profile, build) };

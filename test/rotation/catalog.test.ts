@@ -89,12 +89,11 @@ it('按图鉴物种读取特技与合击槽，共用技能保留各自升级表'
     expect(p.ratio).toBeGreaterThan(0);
     expect(Number.isInteger(p.hits) && p.hits > 0).toBe(true);
   }
-  // 仅导出单次倍率，没有轨道证明弹数。
-  expect(data.petTechniques!['50000102'][4].parts[0]).toMatchObject({ hits: 1, ratio: 116.3, nativeElementId: 500001032 });
+  expect(data.petTechniques!['50000102'][4].parts[0]).toMatchObject({ hits: 18, ratio: 116.3, nativeElementId: 500001032 });
   expect(data.weakBreak['500001032']).toBe(580);
   expect(data.petTechniques!['50000702'][4].parts[0]).toMatchObject({ hits: 3, ratio: 618.5 });
   expect(data.petTechniques!['50003801'][4].parts.map(p => [p.hits, p.ratio])).toEqual([[2, 324.2], [1, 972.5]]);
-  expect(data.petTechniques!['50000202'][4]).toEqual({ parts: [] });
+  expect(data.petTechniques!['50000202'][4]).toMatchObject({ parts: [], gain: { 水: 1 } });
   expect(heroCosts['10400121'].cooldownMs).toBe(24000);
   expect(data.enemyPhases!['400121']).toMatchObject({ breakDurationMs: 11000, joint: { points: [7000], toughnessRate: 8000 } });
   expect(data.enemyPhases!['400084'].breakDurationMs).toBe(19000);

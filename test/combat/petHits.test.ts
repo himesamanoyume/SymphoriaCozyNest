@@ -13,27 +13,27 @@ const ctx = (...team: ReturnType<typeof member>[]) => collectTeamContext(data, t
 const evaluate = (id: string, factor: string | null = null) => evaluatePetTechnique(builds, id, pets[id], member(id, factor).petBuild, () => DEFAULT_TARGET);
 
 it('范围与自身攻击力不能漏掉，逐轮冰锥与每次冲刺不重复乘合计段', () => {
-  for (const [id, hits] of [['500064', [1]], ['500490', [1, 3]], ['500871', [1, 13, 1]], ['500356', [27, 1, 1]], ['500168', [3, 1]], ['500081', [7]], ['500816', [1, 2, 1]]] as const) {
+  for (const [id, hits] of [['500064', [1]], ['500490', [1, 3]], ['500871', [1, 13, 1]], ['500356', [27, 1, 1]], ['500168', [3, 1, 3]], ['500081', [7]]] as const) {
     expect(petTechniqueDamage(pets[id]).map(d => d.hits), id).toEqual(hits);
   }
+  const harvest = petTechniqueDamage(pets['500816']);
+  expect(harvest.reduce((n,d) => n + d.hits*d.ratio,0)).toBeCloseTo(1027.5 + 2*532.5 + 614);
 });
 it('火环正文总额不再乘三，四次撞击取单击值；并列形态和无窗口的额外段不能入账', () => {
   for (const [id, ratio, hits] of [['500005', 407.2, 3], ['500006', 463.9, 3], ['500007', 618.5, 3],
     ['500051', 261.3, 4], ['500052', 392, 4], ['500053', 522.7, 4]] as const) {
-    expect(petTechniqueDamage(pets[id])).toMatchObject([{ ratio, hits, hitEvidence: 'contacts' }]);
+    expect(petTechniqueDamage(pets[id])).toMatchObject([{ ratio, hits, hitEvidence: 'ratio' }]);
   }
   expect(petTechniqueDamage(pets['500360']).map(d => [d.nativeElementId, d.hits])).toEqual([[500360001, 6], [500360004, 4]]);
-  expect(petTechniqueDamage(pets['500131']).map(d => [d.nativeElementId, d.hits])).toEqual([
-    [500131010, 3], [500131008, 2], [500131002, 2], [500131005, 1], [500131002, 3],
-  ]);
+  expect(petTechniqueDamage(pets['500131']).map(d => [d.ratio, d.hits])).toEqual([[296.1,11]]);
   expect(petTechniqueDamage(pets['500751'])).toEqual([]);
 });
 
-it('同帧不同原生行为保留各自命中，普通放电与高压放电不能共用次数', () => {
+it('多组元素分别用同级合计核对，普通放电与高压放电使用独立倍率', () => {
   for (const [id, hits] of [['500098', [3]], ['500216', [1, 6]], ['500135', [1, 3]], ['500247', [6, 1]], ['500755', [4]]] as const) {
     expect(petTechniqueDamage(pets[id]).map(d => d.hits), id).toEqual(hits);
   }
-  expect(petTechniqueDamage(pets['500248']).map(d => d.hits)).toEqual([1]);
+  expect(petTechniqueDamage(pets['500248']).map(d => [d.hits,d.ratio])).toEqual([[6,380.1],[1,977.3]]);
   const burn = evaluate('500216').parts.find(p => p.component.name === '燃烧')!;
   expect(burn.outcomes[0].probability).toBeCloseTo(1 - 0.9 ** 7);
   const parts = evaluate('500755').parts;
@@ -48,8 +48,8 @@ it('夜猫鸮前两砸已经是合计，火岩反击必须由接触护盾触发�
   expect(owl.map(d => [d.ratio, d.hits])).toEqual([[378.8, 4], [378.8, 1], [420.9, 3]]);
   expect(owl.reduce((n, d) => n + d.ratio * d.hits, 0)).toBeCloseTo(1515.2 + 1641.5);
   for (const [id, ratio] of [['500211', 437.7], ['500212', 583.5]] as const) {
-    expect(petTechniqueDamage(pets[id]).map(d => d.ratio)).toEqual([ratio]);
-    expect(evaluate(id, '533817').parts).toHaveLength(1);
+    expect(petTechniqueDamage(pets[id]).reduce((n,d) => n+d.ratio*d.hits,0)).toBeCloseTo(ratio);
+    expect(evaluate(id, '533817').parts.every(p => !p.component.key.includes('counter'))).toBe(true);
   }
 });
 
@@ -97,7 +97,7 @@ it('黑暗星云只有漩涡赋予一层，先前十枚飞弹不能预付，暗�
   const parts = result.parts.filter(p => !p.component.secondary);
   expect(result.parts.filter(p => p.component.secondary).map(p => [p.component.name, p.outcomes[0].probability, p.component.hits]))
     .toEqual([['中毒', 0.05, 30], ['裂伤', 0.05, 30]]);
-  expect(parts.reduce((n, p) => n + p.component.hits, 0)).toBe(12);
+  expect(parts.reduce((n, p) => n + p.component.hits, 0)).toBe(20);
   expect(parts.slice(0, -1).every(p => p.outcomes[0].result.breakdown.other === 1)).toBe(true);
   expect(parts.at(-1)!.outcomes[0].result.breakdown.other).toBeCloseTo(1.016);
   const support = ctx(member('500220'));

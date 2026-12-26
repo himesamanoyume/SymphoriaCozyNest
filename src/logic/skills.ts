@@ -76,6 +76,7 @@ export interface DamageComponent {
   castOnly?: boolean;
   /** 奇波特技每次施放只在一个段上结算印记。 */
   petGain?: Record<string, number>;
+  petStage?: number;
   petSpend?: import('../combat/rules/petProgram').PetProgram['spend'];
   pickup?: { item: import('../combat/rules/seeds').Seed; all: boolean };
   /** 枫糖连击：按普攻所选档和二定弦的独立子动作取值。 */

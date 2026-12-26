@@ -1,24 +1,20 @@
 import { expect, it } from 'vitest';
-import { compileConditionalRecovery, compilePetRecovery, compileSelfRecovery } from '../../scripts/client/pet-recovery.mjs';
+import { restoration } from '../../scripts/client/pet-restoration.mjs';
 import { conditionalRecovery, passiveHeal, passiveHealText, petRecovery, petRecoveryText, selfRecovery } from '../../src/combat/formulas/petRecovery';
 import { computePetPanel, defaultPetBuild, selectedFactors, type PetBuildData } from '../../src/logic/petBuild';
 import { petTechniqueDamage } from '../../src/logic/petOutput';
 import { collectTeamContext } from '../../src/logic/teamSolve';
-import source from '../../data-wiki/pet-tracks.json';
-import compiled from '../../src/data/hit-windows.json';
 import { data, heroes, read } from './fixtures/data';
 
-const pets = read('pet-skills'), local = read('hero-damage-local').skills;
+const pets = read('pet-skills');
 const builds: PetBuildData = read('pet-builds');
 const panel = { 1: 2000, 3: 400, 5: 10000 };
 
-it('同一播放帧的重复治疗只计一次，期间治疗和结束额外治疗分别结算', () => {
-  expect(compilePetRecovery(source, pets, local)).toEqual(compiled.petRecovery);
-  const stale = structuredClone(source);
-  stale.skills['50037001'][2][0].frames[0][3] = 6;
-  expect(() => compilePetRecovery(stale, pets, local)).toThrow(/治疗帧数不符/);
+it('期间治疗和结束额外治疗分别结算，不借护盾的持续时间', () => {
+  expect(() => restoration('使友方全体恢复本奇波生命值上限未知的生命值。')).toThrow(/回复条款/);
+  expect(petRecovery('50036703', panel, []).map(r => [r.kind,r.ticks])).toEqual([['shield',1],['estimate',4],['estimate',1]]);
   const frog = petRecovery('50037001', panel, []);
-  expect(frog.map(r => [r.ticks, r.total, r.frames?.length])).toEqual([[5, 250, 5], [1, 100, 1]]);
+  expect(frog.map(r => [r.ticks, r.total, r.interval])).toEqual([[5, 250, 1], [1, 100, 0]]);
   expect(petRecovery('50036901', panel, [])[0].ticks).toBe(7);
   expect(petRecovery('50009305', panel, [])[0]).toMatchObject({ basis: 'ATK', unit: 652, ticks: 5 });
   expect(petRecovery('50053701', panel, [])[0]).toMatchObject({ kind: 'estimate', unit: 110, ticks: 15 });
@@ -74,16 +70,13 @@ it('耐心只按一次施放估算，不按治疗次数叠满；低血、被击�
 });
 
 it('麦种成熟前后只列单粒两种结果，医疗包五跳与条件自疗不当作直接治疗', () => {
-  expect(compileConditionalRecovery(source, pets, local)).toEqual(compiled.conditionalRecovery);
   const seed = conditionalRecovery('50042101', panel, []);
   expect(seed.map(row => [row.trigger, row.unit, row.energyPercent])).toEqual([['拾取未成熟麦种', 140, 2], ['拾取成熟麦种', 190, 4]]);
   expect(petRecoveryText('50042101', panel, [])).toContain('二选一');
   expect(conditionalRecovery('50060602', panel, [factor('533075')])[0]).toMatchObject({ ticks: 5, unit: 348, total: 1740 });
   expect(conditionalRecovery('50003503', panel, [])[0]).toMatchObject({ unit: 650, ticks: 1, trigger: '受击自疗' });
   expect(conditionalRecovery('50060502', panel, [])[0]).toMatchObject({ estimate: true, ticks: 3, total: 1080 });
-  const wrong = structuredClone(source);
-  wrong.skills['50042101'][1][0].formulas[1] = 108;
-  expect(() => compileConditionalRecovery(wrong, pets, local)).toThrow(/50042101@1/);
+  expect(() => restoration('拾取麦种后恢复能量。')).toThrow(/回复条款/);
 });
 
 it('乐曲只给风属性友方恢复能量，结束额外治疗不多计一次能量', () => {
@@ -93,28 +86,20 @@ it('乐曲只给风属性友方恢复能量，结束额外治疗不多计一次�
     expect(rows.slice(1).every(r => !r.energyPercent)).toBe(true);
     expect(petRecoveryText(skill, panel, [])).toContain(`风属性友方每次恢复${energy}%能量`);
   }
-  const stale = structuredClone(local);
-  stale['50037001'][2].find(([el]: number[]) => el === 500370000)[1] = 1;
-  expect(() => compilePetRecovery(source, pets, stale)).toThrow(/50037001@2/);
+  expect(petRecovery('50009305', panel, [], undefined, 1)[0].unit).toBe(326);
+  expect(petRecovery('50009305', panel, [], undefined, 6)).toEqual([]);
 });
 
-it('四种特技自疗与全队治疗分账：汐灵偶五跳，影蝠两个治疗窗暂按一次，错误等级或帧窗拒绝编译', () => {
-  expect(compileSelfRecovery(source, pets, local)).toEqual(compiled.selfRecovery);
+it('四种特技自疗与全队治疗分账：汐灵偶五跳，影蝠按正文一次', () => {
   expect(selfRecovery('50000404', panel, [])).toMatchObject({ basis: 'MAXHP', unit: 140, interval: 2, ticks: 5, total: 700 });
   expect(petRecoveryText('50000404', panel, [])).toContain('每人治疗 680；奇波自疗 140，每2秒一次，共5次，合计 700');
   for (const id of ['50036001', '50057401', '50057501']) {
     expect(selfRecovery(id, panel, [factor('533075')])).toMatchObject({ basis: 'ATK', unit: 2400, ticks: 1, total: 2400 });
     expect(petRecoveryText(id, panel, [])).not.toContain('每人治疗');
   }
-  expect(selfRecovery('50057501', panel, [])?.frames).toEqual([70, 140]);
-  expect(petRecoveryText('50057501', panel, [])).toContain('暂按一次治疗估算');
+  expect(selfRecovery('50057501', panel, [])?.ticks).toBe(1);
   expect(selfRecovery('50055701', panel, [])).toBeUndefined();
-  const stale = structuredClone(source);
-  stale.skills['50057501'][4].find(g => g.el === 500575004)!.frames.pop();
-  expect(() => compileSelfRecovery(stale, pets, local)).toThrow(/帧窗变化 50057501@4/);
-  const changed = structuredClone(local);
-  changed['50000404'][2].find(([el]: number[]) => el === 500004025)[1] = 9;
-  expect(() => compileSelfRecovery(source, pets, changed)).toThrow(/来源变化 50000404@2/);
+  expect(() => restoration('同时10秒内每2秒恢复自身生命上限的生命值。')).toThrow(/回复条款/);
 });
 
 it('不把奇波自疗、受击、拾取或医疗包自动记给主控；涟漪受疗增幅要求水属性且同组取一次', () => {
