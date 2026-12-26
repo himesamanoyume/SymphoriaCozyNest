@@ -38,6 +38,26 @@ it('复合条件不能借未来事件；没有时间信息时窗口判定未知'
   expect(battle.test(condition, { ...hit, time: 16 })).toBe('no');
 });
 
+it('长轴分叉复用历史但分别追加命中，前序按同一目标取最近一次，限次和到期独立',()=>{
+  const battle=createBattle([{...rule,limit:{oncePer:'cast'}}]);
+  const condition={previous:{kind:'hit' as const,actor:'a'},within:12,sameEnemy:true};
+  const check=(enemy:string,time:number)=>({...hit,kind:'break' as const,enemies:[enemy],time});
+  battle.dispatch({...hit,time:1,enemies:['A']});
+  for(let i=0;i<3000;i++)battle.dispatch({kind:'gain',actor:'a',time:2});
+  const fork=battle.clone();
+  fork.dispatch({...hit,time:3,cast:2,enemies:['B']});
+  expect(fork.test(condition,check('A',13))).toBe('yes');
+  expect(fork.test(condition,check('A',13.001))).toBe('no');
+  expect(fork.test(condition,check('B',15))).toBe('yes');
+  expect(battle.test(condition,check('B',3))).toBe('no');
+  battle.dispatch({...hit,time:4,cast:2,enemies:['C']});
+  expect(fork.test(condition,check('C',5))).toBe('no');
+  expect(battle.stacks('buff')).toBe(2);
+  fork.advance(8);
+  expect(fork.stacks('buff')).toBe(0);
+  expect(battle.stacks('buff')).toBe(2);
+});
+
 it('衍生事件按因果顺序执行，防止规则递归', () => {
   const seen: string[] = [];
   const battle = createBattle([rule, { id: 'cast', on: { kind: 'cast' }, actions: [{ emit: { kind: 'hit' } }] }], t => seen.push(t.rule));
