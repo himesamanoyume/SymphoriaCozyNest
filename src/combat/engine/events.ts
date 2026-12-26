@@ -84,8 +84,8 @@ const matches = (event: Event, query: Query) =>
 
 /** 每次模拟单独实例化。规则和事件可序列化；没有时间戳只保证先后，不捏造秒数。 */
 export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) => void, observe?: (change: StateChange) => void, restore?: BattleSaved) {
-  let states = new Map<string, Instance[]>(restore?.states.map(([id, list]) => [id, list.map(item => ({ ...item }))]));
-  let limits = new Map<string, LimitState>(restore?.limits.map(([id, state]) => [id, { ...state, keys: new Set(state.keys) }]));
+  const states = new Map<string, Instance[]>(restore?.states.map(([id, list]) => [id, list.map(item => ({ ...item }))]));
+  const limits = new Map<string, LimitState>(restore?.limits.map(([id, state]) => [id, { ...state, keys: new Set(state.keys) }]));
   const history: Event[] = restore ? [...restore.history] : [];
   const uncertain = new Set<string>(restore?.uncertain ?? []);
   const byKind = new Map<Event['kind'], Trigger[]>();
@@ -266,6 +266,12 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
   return {
     advance(time: number) { advance(time); clocked = true; },
     dispatch, stacks, test, uncertain,
+    remainingSeconds(id: string) {
+      const entries = states.get(id);
+      if (!entries?.length || lastTime === undefined) return null;
+      const end = Math.min(...entries.map(item => item.end ?? Infinity));
+      return Number.isFinite(end) ? Math.max(0, end - lastTime) : null;
+    },
     get revision() { return revision; },
     clone: () => createBattle(rules, trace, observe, save()),
   };

@@ -140,6 +140,29 @@ describe('排轴模拟', () => {
     expect(result.totalDamage).toBe(0);
   });
 
+  it('深渊增益按元素、暴击、破架势、实际得印和施放事件分别生效', () => {
+    const run = (ids: string[], segments: RotationSegment[], broken = false) => simulateRotation({
+      actors: [{ ...actors[0], buffs: buffSetup(actors[0].panel) }], data, segments,
+      effects: ids.map(id => ({ id, name: id, kind: 'abyss' as const, scope: 'team' as const, value: 0, durationMs: 0, stacks: 1, presetId: id })),
+      waves: [{ id: 'w', name: '测试', gapMs: 0, enemies: [enemy('e', 100000, { toughnessMax: 100, toughness: broken ? 0 : 100, canBreak: true })] }],
+    }).rows;
+    const wind = segment('wind');
+    const fire = segment('fire', { component: component('fire', 100, 1, { element: '火' }) });
+    expect(run(['1010001'], [wind, fire]).map(r => r.damage)).toEqual([1200, 1000]);
+    expect(run(['1020001'], [wind, fire]).map(r => r.damage)).toEqual([1250, 1250]);
+    expect(run(['1010004'], [wind])[0].calculations?.[0].panel).toMatchObject({ 7: 1500, 8: 13000 });
+    expect(run(['1020002'], [wind])[0].damage).toBe(1000);
+    expect(run(['1020002'], [wind], true)[0].damage).toBe(2200);
+    const gain = segment('gain', { produce: { 风: 1 } });
+    expect(run(['1010006'], [gain, gain, gain, gain, wind, { ...wind, durationMs: 24000 }]).map(r => r.damage))
+      .toEqual([1000, 1080, 1160, 1240, 1240, 1000]);
+    const pet = segment('pet', { source: 'pet', component: component('pet', 0, 0, { castOnly: true }) });
+    const rows = run(['1010007', '2101003'], [wind, pet, wind]);
+    expect(rows.map(r => r.damage)).toEqual([1000, 0, 1120]);
+    expect(rows.map(r => r.energy[0].hero)).toEqual([0, 5, 5]);
+    expect(run(['1020003'], [wind])[0].calculations?.[0].panel['229']).toBe(200);
+  });
+
   it('实付一枚火印记只触发一次超限和六跳灼烧，缺印保留本体，附伤不能独立施放', () => {
     const rule = { skillId: 'test', options: { 火: 2 }, choice: false, partial: true, perMark: false };
     const body = segment('base', { component: component('base', 100, 1, { directCost: rule }) });
@@ -492,9 +515,13 @@ describe('排轴模拟', () => {
       durationMs: 100,
     });
     const result = simulateRotation({
-      segments: [ult, pet], actors: [full], effects: [], data,
+      segments: [0, 1, 2].flatMap(actor => [{ ...ult, actor }, { ...pet, actor }]), actors: [0, 1, 2].map(index => ({ ...full, index })), effects: [], data,
       waves: [{ id: 'w1', name: '第一波', gapMs: 0, enemies: [enemy('e', 10000)] }],
     });
+    expect(result.rows).toHaveLength(6);
+    expect(result.rows.every(row => !row.skipped)).toBe(true);
+    expect(result.rows[0].energy[2]).toMatchObject({ hero: 100, pet: 10 });
+    expect(result.rows[5].energy[2]).toMatchObject({ hero: 0, pet: 5 });
     expect(result.rows[0].damage).toBeGreaterThan(0);
     expect(result.rows[1].damage).toBeGreaterThan(0);
     expect(result.rows[1].energy[0].hero).toBe(0);
@@ -524,6 +551,8 @@ describe('排轴模拟', () => {
     });
     // 10 下普攻后第 11 行开始重击；第一次重击 2 击只有 2 层绽放，第二次重击第 2 击达到 4 层才派生绽放。
     expect(result.rows.slice(0, 10).every(row => row.componentName.includes('basic'))).toBe(true);
+    expect(result.rows[8].marks.风 ?? 0).toBe(0);
+    expect(result.rows[9].marks.风).toBe(1);
     expect(result.rows.filter(row => row.derived === '绽放')).toHaveLength(1);
     expect(result.rows.findIndex(row => row.derived === '绽放')).toBe(14);
     const bloomRow = result.rows.find(row => row.derived === '绽放')!;
@@ -813,6 +842,7 @@ describe('排轴模拟', () => {
     expect(result.rows[1].damage).toBe(result.rows[0].damage);
     expect(result.rows[1].buffs.some(item => item.name.includes('测试套装') && item.description?.includes('全队攻击提高'))).toBe(true);
     expect(result.rows[1].buffs.some(item => item.name.includes('测试易伤'))).toBe(true);
+    expect(result.rows[1].buffs.find(item => item.name.includes('测试套装'))?.remainingMs).toBe(8750);
   });
 
   it('自动搜索克隆事件状态后仍保留施放触发的装备增益', async () => {

@@ -63,7 +63,7 @@ export interface RotationData {
 export type RotationEffectKind =
   | 'damage' | 'allElement' | 'overloadDamage' | 'vulnerability' | 'vulnerabilityElement'
   | 'overloadElement' | 'defenseReduction' | 'flatDefenseReduction'
-  | 'breakDamage' | 'breakNonOverload' | 'efficiency' | 'butterflyReduction';
+  | 'breakDamage' | 'breakNonOverload' | 'efficiency' | 'butterflyReduction' | 'abyss';
 
 export interface RotationPresetEffect {
   kind: RotationEffectKind;

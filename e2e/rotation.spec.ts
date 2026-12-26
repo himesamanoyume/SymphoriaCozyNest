@@ -641,6 +641,18 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
   await head.locator('.rotation-enemy-combo .cbx-input').fill('森彩灵蝶');
   await page.locator('.cbx-panel .cbx-option').filter({ hasText: '森彩灵蝶' }).last().click();
   await page.locator('.rotation-enemy-fields input').nth(0).fill('100');
+  await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
+  await page.locator('.cbx-panel .cbx-option').filter({ hasText: '空闲' }).first().click();
+  const status = page.locator('.rotation-row-detail .rotation-skill-chip');
+  await expect(status.locator('xpath=self::*[@data-ready="true"]')).toHaveCount(9);
+  const energy = await status.locator('.rotation-skill-chip-state').allInnerTexts();
+  const pools = energy.flatMap(text => text.match(/\d+\/\d+/g) ?? []);
+  expect(pools).toHaveLength(6);
+  for (const pool of pools) {
+    const [current, max] = pool.split('/').map(Number);
+    expect(current).toBeGreaterThan(0);
+    expect(current).toBe(max);
+  }
   await page.waitForTimeout(300);
   await page.locator('.axis-solve-row button').first().click();
   const firstSolutionCard = page.locator('.rotation-solution-card').first();
@@ -661,8 +673,13 @@ test('排轴自动求解默认满能量并让三名角色与三只奇波参与�
   const firstMainPet = texts.findIndex(text => text.includes('炎灼角羊 · 奇波特技'));
   expect(firstMainPet).toBeGreaterThanOrEqual(0);
   expect(firstMainPet).toBeLessThan(Math.max(10, Math.floor(texts.length / 4)));
-  // 满能量让角色开场就能施放星决技；在不击杀的长时间轴中总会用到星决或奇波特技。
-  expect(texts.slice(0, 40).some(text => text.includes('星决技'))).toBe(true);
+  // 分段数随真实多弹特技而变；检查实际星决施放和候选、逐击、占比三处的总伤一致。
+  expect(texts.some(text => text.includes('星决技'))).toBe(true);
+  const total = await page.locator('.rotation-detail-summary b').first().innerText();
+  await expect(firstSolutionCard.locator('b')).toContainText(`${total} 伤害`);
+  await expect(page.locator('.rotation-detail-left .axis-share-total')).toContainText(`总伤 ${total}`);
+  const replayTotal = await rows.locator('.axis-result-damage').evaluateAll(nodes => nodes.reduce((n, node) => n + Number(node.textContent?.replace(/\D/g, '') || 0), 0));
+  expect(replayTotal).toBe(damageNumber(total));
 
   const starCastStarts = await rows.evaluateAll(nodes => nodes.flatMap(node => {
     const name = node.querySelector('.axis-result-name')?.textContent?.trim();

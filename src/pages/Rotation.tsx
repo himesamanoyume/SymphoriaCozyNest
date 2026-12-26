@@ -43,6 +43,8 @@ import { elementTone } from "../logic/richText";
 import { loadRotationData } from "../rotation/data";
 import { ROTATION_BREAK_MS, ROTATION_TIME_LIMIT_MS, simulateRotation } from "../rotation/engine";
 import { solveRotation } from "../rotation/solve";
+import { abyssLimit } from '../rotation/abyss';
+import { rotationHash } from '../rotation/version';
 import { buildCastPlans, conditionalCooldownMs, type RotationCastPlan } from "../rotation/casts";
 import { buildRotationCarries } from "../rotation/carries";
 import { buildRotationActorBuffs, rotationBondBundle, rotationFavorability, rotationTeamBonds } from "../rotation/buffs";
@@ -370,6 +372,7 @@ function rotationSolveKeyFor(
   actors: RotationActorBuild[] = [],
 ): string {
   return JSON.stringify({
+    rotationHash,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -402,11 +405,10 @@ function EffectEditor({ effects, onChange, data }: {
   const update = (id: string, patch: Partial<RotationCustomEffect>) => onChange(effects.map(effect => effect.id === id ? { ...effect, ...patch } : effect));
   const addPreset = (id: string) => {
     const preset = presets.find(item => item.id === id);
-    if (!preset) return;
+    if (!preset || effects.some(e => e.presetId === id && e.kind === 'abyss')) return;
     const effect: RotationCustomEffect = {
       id: newId("effect"), name: preset.name, scope: "team",
-      kind: preset.effect?.kind ?? "damage", ...(preset.effect?.element ? { element: preset.effect.element } : {}),
-      value: preset.effect?.value ?? 0, durationMs: 0, stacks: 1, presetId: preset.id, description: preset.text,
+      kind: 'abyss', value: 0, durationMs: 0, stacks: 1, presetId: preset.id, description: preset.text,
     };
     onChange([...effects, effect]);
   };
@@ -445,11 +447,14 @@ function EffectEditor({ effects, onChange, data }: {
         compact
         className="rotation-effect-combo"
         ariaLabel="作用对象"
-        value={effect.scope}
-        options={scopeOptions}
-        onChange={(value) => update(effect.id, { scope: value as RotationCustomEffect["scope"],
+        value={effect.kind === 'abyss' ? 'preset' : effect.scope}
+        options={effect.kind === 'abyss' ? [{ value: 'preset', label: '按预设条件' }, ...scopeOptions] : scopeOptions}
+        onChange={(value) => value !== 'preset' && update(effect.id, { scope: value as RotationCustomEffect["scope"],
+          ...(effect.kind === 'abyss' && value !== 'preset' ? { kind: 'damage', value: 0, presetId: undefined, description: undefined } : {}),
+          ...(value === 'actor' ? { actor: effect.actor ?? 0 } : {}),
           ...(value !== 'enemy' && effect.kind === 'butterflyReduction' ? { kind: 'damage', value: 0 } : {}) })}
       />
+      {effect.kind !== 'abyss' && <>
       {effect.scope === "actor" && <Combobox
         compact
         className="rotation-effect-combo"
@@ -479,9 +484,10 @@ function EffectEditor({ effects, onChange, data }: {
       <label className="rotation-inline-field">数值<input type="number" value={effect.value} onChange={(event) => update(effect.id, { value: Number(event.target.value) || 0 })} /></label>
       <label className="rotation-inline-field">持续秒<input type="number" min={0} value={effect.durationMs / 1000} onChange={(event) => update(effect.id, { durationMs: Math.max(0, Math.round((Number(event.target.value) || 0) * 1000)) })} /></label>
       <label className="rotation-inline-field">层数<input type="number" min={1} value={effect.stacks} onChange={(event) => update(effect.id, { stacks: Math.max(1, Math.round(Number(event.target.value) || 1)) })} /></label>
+      </>}
       <button type="button" className="axis-tab-close" aria-label={`删除效果 ${effect.name}`} onClick={() => onChange(effects.filter(item => item.id !== effect.id))}>×</button>
       {effect.kind === 'butterflyReduction' && <p className="rotation-effect-desc">仅对两管血的森彩灵蝶生效。每只进入第二管血后独立计时，减伤计入特殊抗性，叠层上限 95%。数值和持续秒数均大于 0 时才参与模拟。</p>}
-      {effect.description && <p className="rotation-effect-desc">{effect.description}</p>}
+      {effect.description && <p className="rotation-effect-desc">{effect.description}{effect.kind === 'abyss' && abyssLimit(effect.presetId ?? '')}</p>}
     </div>)}
   </div>;
 }
@@ -516,7 +522,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
         <div className="rotation-enemy-head">
           <Combobox
             value={enemy.enemyId ?? ""}
-            options={enemies.map(item => ({ value: item.id, label: item.name, icon: item.icon, hint: `${item.category} · ${item.element}`, keywords: `${item.category} ${item.element}` }))}
+            options={enemies.map(item => ({ value: item.id, enemyId: item.id, label: item.name, icon: item.icon, hint: `${item.category} · ${item.element}`, keywords: `${item.category} ${item.element}` }))}
             onChange={(id) => {
               const found = enemies.find(item => item.id === id);
               if (found) {
@@ -805,7 +811,18 @@ export default function Rotation() {
       const targetWaves = targetFromSave ? savedTarget.waves : savedSolve?.waves ?? [];
       if (targetWaves.length > 0) {
         setWaves(hydrateEnemyPhases(targetWaves, rotation.enemyPhases));
-        setEffects(targetFromSave ? savedTarget.effects : savedSolve?.effects ?? []);
+        const savedEffects = targetFromSave ? savedTarget.effects : savedSolve?.effects ?? [];
+        setEffects(savedEffects.map(effect => {
+          if (!effect.presetId || effect.kind === 'abyss') return effect;
+          const preset = rotation.abyssBuffs.find(item => item.id === effect.presetId);
+          const legacy = Number(/([\d.]+)%/.exec(preset?.text ?? '')?.[1]);
+          // 仅迁移旧版自动填入的数值。已经手改的参数作为自定义效果保留。
+          if (preset && effect.scope === 'team' && !effect.durationMs && effect.stacks === 1 &&
+            (effect.value === 0 || (['damage', 'efficiency'].includes(effect.kind) && effect.value === legacy))) {
+            return { ...effect, kind: 'abyss', value: 0, description: preset.text };
+          }
+          return { ...effect, presetId: undefined };
+        }));
       } else {
         const def = enemyList.find(e => e.name === "迅狼") ?? enemyList[0];
         if (def) setWaves([{ id: newId("wave"), name: "波次 1", enemies: [makeEnemy(def, 60, breaks, rotation.enemyPhases)], gapMs: 1000 }]);
@@ -1444,7 +1461,7 @@ export default function Rotation() {
                 : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            动作完整时长、技能冷却与星决/奇波能量来自 4.1.0 导出配置；当前导出没有命中/取消帧，下一动作按完整动作时长衔接。技能按整次施放顺序结算（第一击→后续段→派生段），冷却按施放扣一次；多段伤害逐击结算架势与回能，破架势按来源破韧值 × 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减，不再按目标架势上限的百分比直接扣除。复杂特殊回能规则未全部覆盖。
+            按完整动作时长衔接，各击在动作结束时依次结算。无法确认命中次数时按动作标签或说明估算，缺少削韧数据的段只计伤害。特殊回能、条件派生和取消时机未完全覆盖。搜索仅比较已评估的候选。
           </div>
         </Panel>
       </section>

@@ -163,26 +163,12 @@ for (const id of jointIds) {
   if (!skill?.element || !Number.isFinite(skill.cooldownMs) || skill.ratios.filter(Number.isFinite).length !== 5 || !weakBreak[skill.elementId]) throw Error(`合击数据不完整 ${id}`);
 }
 
-// 深渊增益先按静态正文直观归类；只有能以本站现有乘区明确表达的才给出建议字段，
-// 其余保留原文供查看，不伪造精确效果。数值单位：百分比字段为百分点，防御降低同。
+// 深渊按完整条款编译，不能把第一处百分比当作无条件全伤。
 const abyssBuffs = rows('abbysBuff').map(row => {
   const f = fields(row), id = row[0], name = f.get_name ?? id;
   const desc = f.get_simpleDesc1 || f.get_simpleDesc2 || '';
   const text = desc.replace(/<[^>]+>/g, '');
-  const percent = Number(/(\d+(?:\.\d+)?)\s*%/.exec(text)?.[1] ?? 0);
-  const element = /(火|风|地|木|冰|水|雷|光|暗)属性/.exec(text)?.[1];
-  let effect = null;
-  if (percent) {
-    if (/敌方.*易伤|受到.*伤害提升/.test(text)) effect = element
-      ? { kind: 'vulnerabilityElement', element, value: percent } : { kind: 'vulnerability', value: percent };
-    else if (/全队.*伤害提升|全队.*伤害提高|造成伤害提升|造成伤害提高/.test(text)) effect =
-      { kind: 'damage', value: percent };
-    else if (/超限伤害提升|超限伤害提高/.test(text)) effect = { kind: 'overloadDamage', value: percent };
-    else if (/全属性伤害提升|全属性伤害提高/.test(text)) effect = { kind: 'allElement', value: percent };
-  }
-  const breakPercent = Number(/架势破坏效率(?:提升|提高)\s*(\d+(?:\.\d+)?)\s*%/.exec(text)?.[1] ?? 0);
-  if (!effect && breakPercent) effect = { kind: 'efficiency', value: breakPercent };
-  return { id, name: name.trim(), text: text.trim(), ...(effect ? { effect } : {}) };
+  return { id, name: name.trim(), text: text.trim() };
 });
 const buffGroups = rows('abbysBuffGroup').map(row => {
   const f = fields(row), id = row[0], list = f.get_buffList ?? '';
@@ -282,7 +268,7 @@ if (outFile === 'public/data/rotation.json') writeFileSync('src/rotation/version
   `// 由 build-rotation-data.mjs 与 rotation.json 同步生成。\nexport const rotationHash = '${hash(JSON.stringify(data))}';\n`, 'utf8');
 console.log(JSON.stringify({ outFile, timings: timingOk, weakBreak: Object.keys(weakBreak).length,
   recovery: Object.keys(recovery).length, petEnergy: Object.keys(petEnergy).length,
-  abyssBuffs: abyssBuffs.length, mappedBuffs: abyssBuffs.filter(b => b.effect).length,
+  abyssBuffs: abyssBuffs.length,
   buffGroups: buffGroups.length, enemyPhases: Object.keys(enemyPhases).length,
   multiBarEnemies: Object.values(enemyPhases).filter(item => item.hpBars.length > 1).length,
   rageEnemies: Object.values(enemyPhases).filter(item => item.rageStages.length > 0).length,

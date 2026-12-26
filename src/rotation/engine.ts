@@ -7,6 +7,8 @@ import { MARK_CAP, markAttack, markCost } from '../combat/rules/marks';
 import { markExtras } from '../combat/rules/markExtras';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { transact } from '../combat/engine/resources';
+import { isSummonHit } from '../combat/formulas/summons';
+import { abyssSetup } from './abyss';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
   isSymphoriaWhisperHit, SYMPHORIA_WIND_MS, type SymphoriaState,
@@ -67,7 +69,7 @@ interface ActorSnapshot {
 function customEffectSources(effects: RotationSimulateInput['effects'], actor: number, timeMs: number): RotationModSource[] {
   const out: RotationModSource[] = [];
   for (const effect of effects) {
-    if (effect.kind === 'butterflyReduction') continue;
+    if (effect.kind === 'butterflyReduction' || effect.kind === 'abyss') continue;
     if (effect.scope === 'actor' && effect.actor !== actor) continue;
     if (effect.scope === 'team' && actor < 0) continue;
     if (!activeAt(effect.durationMs, timeMs)) continue;
@@ -89,6 +91,10 @@ interface SimState {
   symphoria: Map<number, SymphoriaState>;
   battles: Map<number, BattleHandle>;
   buffs: Map<string, ActiveTimedBuff>;
+  abyss: Map<number, ReturnType<typeof abyssSetup>>;
+  abyssIds: Set<string>;
+  carryAt?: number;
+  giftReadyAt?: number;
   buffRevision: number;
   marks: Record<string, number>;
   totalDamage: number;
@@ -105,6 +111,7 @@ interface PlannedPart {
   marksBefore: Record<string, number>;
   marksAfter: Record<string, number>;
   skipped?: string;
+  windHit?: number;
 }
 
 interface StepOptions {
@@ -317,8 +324,8 @@ function applyTimedBuff(state: SimState, def: RotationBuffDef, time: number): vo
   const active = existing && (existing.expiresAt === undefined || existing.expiresAt > time) ? existing : undefined;
   const maxStacks = Math.max(1, def.maxStacks ?? 1);
   const mode = def.stackMode ?? 'add';
-  const stacks = mode === 'add' ? Math.min(maxStacks, (active?.stacks ?? 0) + 1)
-    : mode === 'strongest' ? 1 : 1;
+  if (mode === 'strongest' && active && buffWeight(active.def) > buffWeight(def)) return;
+  const stacks = mode === 'add' ? Math.min(maxStacks, (active?.stacks ?? 0) + 1) : 1;
   state.buffs.set(key, {
     def: def.group ? { ...def, id: key } : def,
     stacks,
@@ -330,7 +337,7 @@ function applyTimedBuff(state: SimState, def: RotationBuffDef, time: number): vo
 function runTriggersForActor(state: SimState, actors: Map<number, RotationActorBuild>, actorIndex: number, time: number,
   event: { on: RotationBuffTrigger['on']; action?: string; skillId?: string; element?: string; damageType?: RotationBuffTrigger['damageType'] }): void {
   const actor = actors.get(actorIndex);
-  for (const item of actor?.buffs?.triggers ?? []) {
+  for (const list of [actor?.buffs?.triggers, state.abyss.get(actorIndex)?.triggers]) for (const item of list ?? []) {
     const trigger = item.trigger;
     if (trigger.on !== event.on) continue;
     if (!triggerActionMatch(trigger.action, event.action)) continue;
@@ -449,7 +456,7 @@ function evaluateActorSnapshot(
       const multiplier = bonus.threshold ? 1 : count;
       const partyScope = bonus.recipient === 'party' || bonus.recipient === 'healed';
       const enemyModifier = !!(bonus.vulnerability || bonus.vulnerabilityElement || bonus.defenseReduction || bonus.flatDefenseReduction);
-      const personal = owner === actorIndex;
+      const personal = heroMode && owner === actorIndex;
       if (!partyScope && !personal && !enemyModifier) continue;
       const origin = { member: owner, sourceId: bonus.source.id, stacks: count };
       const attrs = scaledAttributes(bonus.attributes, multiplier);
@@ -477,9 +484,10 @@ function evaluateActorSnapshot(
       const label = `${bonus.source.label}${count > 1 ? ` · ${count}层` : ''}`;
       pushMods(label, effectMods);
       if (partyScope || personal || enemyModifier) {
+        const seconds = battle.remainingSeconds(bonus.status);
         addSnapshot({
           id: `program:${owner}:${bonus.source.id}:${bonus.status}`, name: label,
-          stacks: count, remainingMs: null, kind: primaryKindOfMods(effectMods, attrs), value: valueOfMods(effectMods),
+          stacks: count, remainingMs: seconds === null ? null : Math.round(seconds * 1000), kind: primaryKindOfMods(effectMods, attrs), value: valueOfMods(effectMods),
           ...(bonus.source.text ? { description: bonus.source.text } : {}),
         });
       }
@@ -491,6 +499,7 @@ function evaluateActorSnapshot(
     const def = entry.def;
     if (entry.expiresAt !== undefined && entry.expiresAt <= time) continue;
     if (!scopeMatches(def, actorIndex)) continue;
+    if (!heroMode && (def.scope === 'self' || def.scope === 'leader')) continue;
     if (def.onlyAction && def.onlyAction !== kind) continue;
     const multiplier = def.stackMode === 'strongest' ? 1 : entry.stacks;
     const attrs = scaledAttributes(def.attributes, multiplier);
@@ -633,7 +642,7 @@ export function activeTeamMods(
       addVulnerability(out.vulnerabilityElement ??= {}, effect.element || '无', amount);
     } else if (effect.kind === 'overloadElement') {
       addOverload(out.overloadElement ??= {}, effect.element || '无', amount);
-    } else if (effect.kind !== 'efficiency') {
+    } else if (effect.kind !== 'efficiency' && effect.kind !== 'abyss') {
       add(effect.kind, amount);
     }
   }
@@ -642,7 +651,7 @@ export function activeTeamMods(
 
 export function activeBuffs(effects: RotationSimulateInput['effects'], actor: number, timeMs: number): RotationBuffSnapshot[] {
   return effects.flatMap(effect => {
-    if (effect.kind === 'butterflyReduction') return [];
+    if (effect.kind === 'butterflyReduction' || effect.kind === 'abyss') return [];
     if (effect.scope === 'actor' && effect.actor !== actor) return [];
     if (!activeAt(effect.durationMs, timeMs)) return [];
     return [{
@@ -765,13 +774,16 @@ export class RotationRunner {
       this.state = state;
       this.started = started;
     } else {
+      const abyss = new Map(input.actors.map((actor, i) => [actor.index, abyssSetup(input.effects, actor.index, i === 0)]));
       this.state = {
+        abyss, abyssIds: new Set(input.effects.flatMap(e => e.kind === 'abyss' && e.presetId ? [e.presetId] : [])),
         time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: undefined,
         readyAt: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
         battles: initialBattles(input.actors), buffs: initialBuffs(input.actors), buffRevision: 0,
         marks: {}, totalDamage: 0,
         rows: [], actions: 0, valid: true, killed: false, killTimeMs: 0,
       };
+      for (const { statics } of abyss.values()) for (const def of statics) applyTimedBuff(this.state, def, 0);
       this.started = false;
     }
   }
@@ -944,15 +956,18 @@ export class RotationRunner {
         state.invalidReason = timeLimitReason(this.maxMs);
         return { ok: false, stopped: true };
       }
+      advanceBattles(state, end);
       expireEnemies(state, end);
       state.time = end;
       if (this.collectRows) {
+        const owner = state.prevActor ?? this.input.actors[0]?.index ?? 0;
+        const snapshot = evaluateActorSnapshot(state, this.actorMap, owner, action, end, true);
         state.rows.push({
           index: state.rows.length, segmentId: action.id, actor: -1, actorName: "空闲",
           skillId: action.skillId, skillTitle: action.skillTitle, componentName: action.component.name,
           element: action.component.element, type: action.component.type, category: action.component.category,
           startMs: start, endMs: end, timeMs: end, durationMs: wait, chainMs: wait, delayMs: wait, targetCount: 0,
-          damage: 0, enemies: this.snapshots(end), buffs: activeBuffs(this.input.effects, 0, end),
+          damage: 0, enemies: this.snapshots(end), buffs: [...activeBuffs(this.input.effects, owner, end), ...snapshot.buffs],
           marks: { ...state.marks }, marksBefore: { ...state.marks },
           skillStates: skillStatesSnapshot(state, this.input.actors, end),
           energy: energySnapshot(state),
@@ -991,9 +1006,20 @@ export class RotationRunner {
     const petExtras: RotationSegment[] = [];
     let petCrit = 0;
     let tempMarks = { ...state.marks };
+    const priorWind = state.symphoria.get(action.actor);
+    let windHits = priorWind?.wind ? 0 : priorWind?.whispers ?? 0;
+    let windAwarded = false;
+    let echoAwarded = false;
+    const readyTime = state.readyAt.get(`${action.actor}:${action.skillId}`) ?? 0;
+    const start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs), readyTime) + (options.switchMs ?? 0);
+    const actionMs = Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
+    const chainMs = joint || action.chainMs === undefined || !Number.isFinite(action.chainMs)
+      ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
+    const end = start + chainMs;
     let executable = 0;
     for (const original of parts) {
       let part = original;
+      let windHit: number | undefined;
       const { mark, markParent, petSpend } = part.component;
       if (part.component.reference || part.component.inactiveVariant) {
         planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: '参考行或未生效的形态不参与结算' });
@@ -1038,8 +1064,22 @@ export class RotationRunner {
         planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: reason });
         continue;
       }
+      if (isSymphoriaHero(actor.heroId) && part.source === 'hero' && !part.component.castOnly) {
+        if (!windAwarded && (!priorWind?.wind || priorWind.windEnd <= end) && isSymphoriaWhisperHit(part.component.nativeElementId, actor.grade)) {
+          windHits += part.component.hits;
+          if (windHits >= 10) {
+            windAwarded = true;
+            windHit = 10 - (windHits - part.component.hits);
+            if (!part.produce.风) part = { ...part, produce: { ...part.produce, 风: 1 } };
+          }
+        }
+        if (!echoAwarded && (actor.grade ?? 0) >= 1 && part.component.nativeSkillId === '10700142' && !joint) {
+          echoAwarded = true;
+          if (!parts.some(p => p.produce.风)) part = { ...part, produce: { ...part.produce, 风: 1 } };
+        }
+      }
       const { after } = transact(tempMarks, part.consume, part.produce, MARK_CAP);
-      planned.push({ part, marksBefore: tempMarks, marksAfter: after });
+      planned.push({ part, marksBefore: tempMarks, marksAfter: after, windHit });
       if (mark) for (const component of markExtras(mark.skillId, part.component.element, part.consume[part.component.element])) {
         planned.push({ part: { ...part, component, consume: {}, produce: {} }, marksBefore: after, marksAfter: after });
       }
@@ -1081,8 +1121,6 @@ export class RotationRunner {
     }
 
     const key = `${action.actor}:${action.skillId}`;
-    const ready = state.readyAt.get(key) ?? 0;
-    const start = options.startMs ?? Math.max(state.time + Math.max(0, action.delayMs), ready) + (options.switchMs ?? 0);
     const jointTarget = joint ? this.jointTarget(start) : undefined;
     if (joint) {
       const reason = !jointPet ? '未携带可合击的奇波'
@@ -1098,11 +1136,6 @@ export class RotationRunner {
         return { ok: false, skipped: reason };
       }
     }
-    const actionMs = Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
-    const chainMs = joint || action.chainMs === undefined || !Number.isFinite(action.chainMs)
-      ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
-    // 命中与快照发生在动作可衔接点；下一次施放立即从这里开始，不等完整动作时长。
-    const end = start + chainMs;
     if (end > this.maxMs) {
       state.time = this.maxMs;
       state.valid = false;
@@ -1123,6 +1156,14 @@ export class RotationRunner {
     advanceBattles(state, end);
     const actCast = state.actions + 1;
     const actionKind = actionKindOf(action);
+    if (actionKind === '星携技') state.carryAt = end;
+    let partyEnergy = action.source === 'pet' && state.abyssIds.has('1010007') ? 5 : 0;
+    if (actionKind === '重击' && state.abyssIds.has('1020004') && state.carryAt !== undefined
+      && start - state.carryAt <= 3000 && start >= (state.giftReadyAt ?? 0)) {
+      partyEnergy += 10;
+      state.giftReadyAt = start + 30000;
+    }
+    if (partyEnergy) for (const pool of state.energy.values()) pool.hero = Math.min(pool.heroMax, pool.hero + partyEnergy);
     let hitSeq = 1;
     const snapshotCache = new Map<string, ActorSnapshot>();
     const snapshotFor = (kind: string, segment = action): ActorSnapshot => {
@@ -1334,7 +1375,7 @@ export class RotationRunner {
           actionHit = true;
           applyHitCooldown();
           totalDealt += hitDamage;
-          if (energy && !part.component.summon && recovery) {
+          if (energy && !isSummonHit(part.component) && recovery) {
             // 每一击分别回能；不再按整组命中一次性结算。
             if (recovery[0] > 0) energy.hero = Math.min(energy.heroMax, energy.hero + recovery[0] / 10000);
             if (recovery[1] > 0) energy.pet = Math.min(energy.petMax, energy.pet + recovery[1] / 10000);
@@ -1378,6 +1419,7 @@ export class RotationRunner {
           }
         }
         if (this.collectRows && (hitAny || hitCount === 1)) {
+          const gainHit = item.windHit ?? 1;
           state.rows.push({
             index: state.rows.length, segmentId: part.id, actor: part.actor, actorName: actor.name,
             skillId: part.skillId, skillTitle: part.skillTitle, componentName: part.component.name,
@@ -1389,7 +1431,8 @@ export class RotationRunner {
             ...(hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
             enemies: this.snapshots(end),
             buffs: [...activeBuffs(this.input.effects, part.actor, end), ...snapshot.buffs],
-            marks: { ...item.marksAfter }, marksBefore: { ...(hitIndex ? item.marksAfter : item.marksBefore) }, ...(carry ? { carry } : {}),
+            marks: { ...(hitIndex + 1 < gainHit ? item.marksBefore : item.marksAfter) },
+            marksBefore: { ...(hitIndex < gainHit ? item.marksBefore : item.marksAfter) }, ...(carry ? { carry } : {}),
             skillStates: skillStatesSnapshot(state, this.input.actors, end),
             energy: energySnapshot(state), calculations,
           });
@@ -1406,7 +1449,7 @@ export class RotationRunner {
       }
       for (const [element, amount] of Object.entries(part.produce ?? {})) {
         if (amount <= 0) continue;
-        const gained = Math.max(0, (item.marksAfter[element] ?? 0) - (item.marksBefore[element] ?? 0));
+        const gained = Math.max(0, (item.marksAfter[element] ?? 0) - (item.marksBefore[element] ?? 0) + (part.consume[element] ?? 0));
         if (!gained) continue;
         dispatchBattleEvent(state, action.actor, {
           kind: 'gain', element, count: gained, action: partKind, skill: partSkillId, cast: actCast, inventory: { ...state.marks },
