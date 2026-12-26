@@ -19,7 +19,7 @@ function example(id:string,soul?:string,shiny?:string,innate?:string) {
 }
 
 it('合击按搭档灵子与龙族血脉计算，龙炎只加特技，燎焰仅在特技后生效',()=>{
-  const {open,joint,pet,strike,base,actors}=example('500766','10197');
+  const {open,joint,pet,strike,base,actors,run}=example('500766','10197');
   const before=strike(open,joint),after=strike(pet,open,joint);
   expect(before.panel[1]).toBeCloseTo(base[1]+actors[0].petCombat!.base[1]*0.047);
   expect(before.panel[21]).toBe(1400);
@@ -29,10 +29,23 @@ it('合击按搭档灵子与龙族血脉计算，龙炎只加特技，燎焰仅�
   expect(after.panel[21]).toBe(1400);
   // 让特技结算后尚余节点上方一点，避免等待时合击机会先过期。
   const waves=targetWave();
-  const afterPet=example('500766','10197').run([pet]).finalEnemies[0].toughness;
+  const afterPet=run([pet]).finalEnemies[0].toughness;
   waves[0].enemies[0].toughness+=waves[0].enemies[0].toughness-afterPet;
   const expired=simulateRotation({actors,waves,segments:[pet,{...open,delayMs:16000},joint],effects:[],data:catalog.data});
   expect(expired.rows.find(r=>r.derived==='奇波合击')?.calculations?.[0].panel[7]).toBe(base[7]);
+});
+
+it('米砂有种子与无种子时，拾取详情均绑定原编辑行',()=>{
+  const {actions,actors,replay}=assembleTeam(catalog,[{heroId:'107002',level:100,grade:0,pet:null,equipment:[]}]);
+  const ult=actions.find(a=>a.kind==='星决技'&&!a.requirePayment)!;
+  for(const pickup of actions.filter(a=>a.component.pickup)) {
+    for(const ordered of [[pickup],[ult,pickup]]) {
+      const segments=replay(ordered);
+      const result=simulateRotation({actors,segments,waves:targetWave(),data:catalog.data,effects:[]});
+      expect(result.rows.at(-1)!.segmentId).toBe(segments.at(-1)!.parts![0].id);
+      expect(!!result.rows.at(-1)!.skipped).toBe(ordered.length===1);
+    }
+  }
 });
 
 it('星之种由星鸣或特技激活，八秒到期；合击不启动特技或刷新其冷却',()=>{

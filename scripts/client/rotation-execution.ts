@@ -14,6 +14,7 @@ import { solveRotation } from '../../src/rotation/solve';
 import { buildActionMeta, buildActorViews, buildSimulationActors, buildTeamPlans, selectAutoActions } from '../../src/rotation/team';
 import type { RotationData, RotationSegment, RotationSimulation, RotationWave } from '../../src/rotation/types';
 import { restoreRotationSolutions } from '../../src/stores/solveResults';
+import { prefixFor, suppliers } from './rotation-routes';
 
 export interface Catalog {
   loadout: LoadoutData; heroes: HeroSkillsMap; pets: PetSkillsMap; builds: PetBuildData;
@@ -78,11 +79,24 @@ export async function probeRotation(c:Catalog) {
     const team=assembleTeam(c,[member(id,grade)],{[id]:levels});
     const key=`${id}/${grade}/${level}`;
     const available=[],conditional=[];
+    const [one,two,pet]=suppliers(id);
+    let party:ReturnType<typeof assembleTeam>|undefined;
     if(new Set(team.actions.map(a=>a.id)).size!==team.actions.length) problems.push(`${key} 动作编号重复`);
     for(const a of team.actions) {
       const r=check(`${key}/${a.id}`,team,[a]);
       if(r.completed) available.push({id:a.id,skill:a.skillId,damage:r.totalDamage,rows:r.rows.length,time:r.killTimeMs,marks:r.rows.at(-1)?.marks});
-      else conditional.push({id:a.id,reason:r.invalidReason});
+      else {
+        party??=assembleTeam(c,[member(id,grade),member(one),member(two,0,pet)],{[id]:levels});
+        const action=party.actions.find(x=>x.id===a.id)!;
+        const prefix=prefixFor(id,grade,action,party.actions);
+        const actual=check(`${key}/${a.id} 前置`,party,[...prefix,action]);
+        const offset=prefix.reduce((sum,x)=>sum+(x.parts?.length||1),0);
+        const own=actual.rows.filter(row=>!row.skipped&&row.actor===0&&!row.carry&&row.skillId===a.skillId&&
+          row.segmentId.startsWith('probe-')&&Number(row.segmentId.slice(6))>=offset);
+        if(!actual.completed || !own.length || (a.requirePayment&&!own.some(row=>row.type==='overload')))
+          problems.push(`${key}/${a.id} 实队前置失败 ${actual.invalidReason} ${own.length}`);
+        conditional.push({id:a.id,reason:r.invalidReason,team:[id,one,two,pet],prefix:prefix.map(x=>x.id),damage:actual.totalDamage,time:actual.killTimeMs});
+      }
     }
     if(!available.length) problems.push(`${key} 没有能独立施放的动作`);
     heroRuns.push({id,grade,level,available,conditional});

@@ -1369,6 +1369,7 @@ export class RotationRunner {
 
   private pickup(action: RotationSegment): RotationStepOutcome {
     const state=this.state, actor=this.actorMap.get(action.actor);
+    const source=action.parts?.[0]??action;
     if (!actor || actor.heroId!=='107002' || action.source!=='hero') {
       state.valid=false;
       state.invalidReason='队伍中缺少种子来源';
@@ -1398,7 +1399,7 @@ export class RotationRunner {
         state.invalidReason=reason;
         return {ok:false,stopped:true};
       }
-      this.recordSkipped({...action,durationMs:0},actor,time,reason);
+      this.recordSkipped({...source,durationMs:0},actor,time,reason);
       return {ok:false,skipped:reason};
     }
     state.follows.set(actor.index,forms);
@@ -1410,7 +1411,7 @@ export class RotationRunner {
     if (seed.energy) for (const pool of state.energy.values()) restore(pool,seed.energy);
     if (this.collectRows) {
       const snapshot=evaluateActorSnapshot(state,this.actorMap,actor.index,action,time,true,waveAlive(state,state.waveIndex)[0],state.prevActor);
-      state.rows.push({index:state.rows.length,segmentId:action.id,actor:actor.index,actorName:actor.name,
+      state.rows.push({index:state.rows.length,segmentId:source.id,actor:actor.index,actorName:actor.name,
         skillId:action.skillId,skillTitle:action.skillTitle,componentName:`拾取${seed.picked}颗${seed.item}`,
         element:'无',type:'normal',category:'拾取',startMs:time,endMs:time,timeMs:time,durationMs:0,chainMs:0,
         delayMs:action.delayMs,targetCount:0,damage:0,enemies:this.snapshots(time),buffs:[...activeBuffs(this.input.effects,actor.index,time),...snapshot.buffs],
