@@ -43,12 +43,10 @@ export interface SoulChoice {
   star: number;
 }
 
-let cache: SoulessenceData | null = null;
+let request: Promise<SoulessenceData> | undefined;
 
-export async function loadSoulessence(): Promise<SoulessenceData> {
-  if (!cache) {
-    const data = await fetchJSON<SoulessenceData>(dataUrl("soulessence"));
-    cache = data;
+export function loadSoulessence(): Promise<SoulessenceData> {
+  return (request ??= fetchJSON<SoulessenceData>(dataUrl("soulessence")).then(data => {
     const items = Object.values(data.items).map((item) => {
       const last = item.skill?.levels[item.skill.levels.length - 1];
       const skill = last?.description ? `\n${last.description}` : "";
@@ -59,8 +57,10 @@ export async function loadSoulessence(): Promise<SoulessenceData> {
     });
     registerGlossary(items);
     return data;
-  }
-  return cache;
+  }).catch(error => {
+    request = undefined;
+    throw error;
+  }));
 }
 
 export const SOUL_MAX_STAR = 5;

@@ -46,6 +46,7 @@ import {
 import { SolverCancelledError, solveTeamInWorker, type SolverRun } from "../logic/solveWorker";
 import type { ComputeBackend } from "../logic/computeBackend";
 import SolveStatusSummary from "../components/SolveStatusSummary";
+import CombatLoading from '../components/CombatLoading';
 import { copyText } from "../ui/clipboard";
 import { gradeFor, setHeroGrade, useHeroGrades } from "../stores/heroGrades";
 import Combobox from "../components/Combobox";
@@ -744,7 +745,7 @@ export default function Builds() {
   }
 
   if (err) return <div className="empty">数据加载失败：{err}</div>;
-  if (!data || !skillsMap || !petMap || !team || !soulData) return <div className="empty">正在加载装备、角色、奇波与灵子数据…</div>;
+  if (!data || !skillsMap || !petMap || !team || !soulData) return <CombatLoading page="builds" />;
 
   const heroName = (id: string) => skillsMap[id]?.name || data.heroes.find((h) => h.id === id)?.name || "—";
   if (!evaluation || !evaluateTeam) return <div className="empty">没有可用的主控角色数据</div>;

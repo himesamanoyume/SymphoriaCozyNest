@@ -1,4 +1,5 @@
 import { DataVersionError, fetchJSON } from '../data/client';
+import { combatResourceReady } from '../data/combatLoading';
 import { rotationHash } from './version';
 import type { RotationData } from './types';
 
@@ -11,6 +12,7 @@ export function loadRotationData(): Promise<RotationData> {
       const digest = await crypto.subtle.digest('SHA-256', bytes);
       if (Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') !== rotationHash) throw new DataVersionError('rotation');
     }
+    combatResourceReady('rotation');
     return data;
   }));
 }

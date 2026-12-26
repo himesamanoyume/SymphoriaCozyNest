@@ -4,6 +4,7 @@ import { APP_VERSION } from "./version";
 import Combobox from "./components/Combobox";
 import Hint from "./ui/Hint";
 import ErrorBoundary from "./components/ErrorBoundary";
+import CombatLoading from './components/CombatLoading';
 import { useStoreValue } from "./stores/persist";
 import { themeStore } from "./stores/theme";
 import { useDismiss } from "./hooks/useDismiss";
@@ -129,7 +130,9 @@ export default function App() {
       </header>
 
       <main className="main">
-        <Suspense fallback={<div className="empty">正在加载页面…</div>}>
+        <Suspense fallback={location.pathname === '/builds' ? <CombatLoading page="builds" />
+          : location.pathname === '/rotation' ? <CombatLoading page="rotation" />
+            : <div className="empty">正在加载页面…</div>}>
           <ErrorBoundary key={location.pathname}>
             <Routes>
               <Route path="/" element={<Overview world={world} />} />

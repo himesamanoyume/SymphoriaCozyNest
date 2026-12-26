@@ -26,6 +26,7 @@ import HeroGradesPanel from "../components/HeroGradesPanel";
 import TeamToolbar from "../components/TeamToolbar";
 import TeamLocks from "../components/TeamLocks";
 import SolveStatusSummary from "../components/SolveStatusSummary";
+import CombatLoading from '../components/CombatLoading';
 import { DetailSelect } from "../components/FactorSelect";
 import DamageSteps from "../components/DamageSteps";
 import Term from "../components/Term";
@@ -1324,7 +1325,7 @@ export default function Rotation() {
   }
 
   if (err) return <div className="empty">数据加载失败：{err}</div>;
-  if (!data || !skillsMap || !petMap || !team || !soulData || !ready) return <div className="empty">正在加载排轴模拟数据…</div>;
+  if (!data || !skillsMap || !petMap || !team || !soulData || !ready) return <CombatLoading page="rotation" />;
   const heroName = (id: string) => skillsMap[id]?.name || data.heroes.find(h => h.id === id)?.name || "—";
   const h2prof = (id: string) => { const hero = data.heroes.find(h => h.id === id); return (hero && PROFESSION_NAMES[hero.profession]) || ""; };
   // 可选技能段来自三名角色与各自奇波：图标必须按全队技能编号查找，不能只看主控。

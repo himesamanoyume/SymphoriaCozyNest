@@ -1,4 +1,5 @@
 import manifest from './combat-manifest.json';
+import { combatResourceReady } from './combatLoading';
 
 // JSON 内容指纹随数据变化，不依赖站点版本号或手填递增号。
 const hashes: Readonly<Record<string, string>> = manifest.hashes;
@@ -42,5 +43,7 @@ export async function fetchJSON<T>(url: string): Promise<T> {
       if (actual !== hashes[name]) throw new DataVersionError(name);
     }
   }
+  // rotation 有单独的数据契约与指纹检查，由其加载器在通过后通知。
+  if (name && name !== 'rotation') combatResourceReady(name);
   return data as T;
 }
