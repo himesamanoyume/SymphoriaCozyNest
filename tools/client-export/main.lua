@@ -1,11 +1,12 @@
--- One read-only exporter for the data the site needs: skills, equipment, 濂囨尝.
+-- One read-only exporter for skills, equipment and pets.
 -- Every table is listed in TABLES with a row kind; adding a table on a game
--- update means adding one line here. No scene objects, no setters.
+-- update means adding one line here. No scene objects or writes to existing objects.
 local mod = { manages_status = true }
+local config = require('config')
 -- 4.0.0：元素配置里 4 个嵌套键（baseEffectParams / formulaParams / baseIntParams /
 -- collectionDamageConfigs1）展开成「字段=值」，其余键仍按 3.0.0 的方式取标量；
 -- 表发现增加 Enemy / Monster / Hit 关键词，把敌人（弱点、架势）和命中相关的表一起推出来。
-local VERSION = "4.1.1"
+local VERSION = "4.2.0"
 local NS = "Azur.Gameplay.Table"
 local EMPTY = {}
 local TABLES = {
@@ -71,7 +72,8 @@ local ROTATION_TOKENS = { "Break", "Stagger", "Tough", "Poise", "Enrage", "Berse
   "SkillModule", "SkillEntry", "Skillsub", "Buff", "Abyss", "DungeonWave", "Fight", "Action", "Combo",
   "Skill", "DungeonEnemy", "MonsterLevel", "EnemyLevel" }
 local DISCOVER_MAX = 40
-local ROTATION_MAX = 48
+-- 4.1.1 有 62 张候选表，最后 14 张（含世界怪物动作、增益、技能调试表现）未排入。
+local ROTATION_MAX = 96
 
 local PAGE_ROWS = 256
 local ROWS_PER_TICK = 6
@@ -154,13 +156,17 @@ local function hasMethod(g, object, name, nargs)
 end
 
 -- Dictionaries carry their real keys; never treat them as positional arrays.
-local function dictPairs(g, dict, size)
+local function dictPairs(g, dict, size, flexible)
   local entries = assert(read(g, dict, "GetEnumerator"), "dictionary enumerator missing")
   local keys, values = {}, {}
   for _ = 1, size do
     assert(read(g, entries, "MoveNext") == true, "dictionary ended before Count")
     local item = assert(read(g, entries, "get_Current"), "dictionary entry missing")
-    local key = integer(read(g, item, "get_Key"))
+    local key = read(g, item, "get_Key")
+    if not flexible then key = integer(key)
+    elseif type(key) ~= 'number' and type(key) ~= 'string' and type(key) ~= 'boolean' then
+      key = assert(read(g, key, 'get_value'), 'unsupported dictionary key')
+    end
     assert(values[key] == nil, "duplicate dictionary key: " .. key)
     keys[#keys + 1] = key
     values[key] = read(g, item, "get_Value")
@@ -207,7 +213,7 @@ local function displayText(g, row)
   local size = count(g, values)
   assert(size <= MAX_ITEMS, "display count exceeds limit: " .. size)
   local out = {}
-  for i = 0, size - 1 do out[i + 1] = escape(invoke(g, values, "get_Item", { "System.Int32" }, i)) end
+  for i = 0, size - 1 do out[i + 1] = escape(config.item(g, values, i)) end
   return (size == 0 and "EMPTY" or "OK"), table.concat(out, "\t")
 end
 
@@ -225,17 +231,21 @@ local function flatten(g, value, depth)
   local okCount, size = pcall(count, g, value)
   if okCount and size <= MAX_ITEMS then
     if hasMethod(g, value, "ContainsKey", 1) then
-      local ok, keys, values = pcall(dictPairs, g, value, size)
+      local ok, keys, values = pcall(dictPairs, g, value, size, true)
       if ok then
         local parts = {}
-        for i, key in ipairs(keys) do parts[i] = tostring(key) .. "=" .. escape(values[key]) end
+        for i, key in ipairs(keys) do
+          local member = values[key]
+          local nested = type(member) == 'userdata' or type(member) == 'table'
+          parts[i] = escape(key) .. '=' .. (depth >= 2 and nested and '<LIMIT>' or flatten(g, member, depth + 1))
+        end
         return "{" .. table.concat(parts, ",") .. "}"
       end
-    elseif hasMethod(g, value, "get_Item", 1) then
+    elseif tostring(value):match('%[%]$') or hasMethod(g, value, "get_Item", 1) then
       local items = {}
       for i = 0, size - 1 do
-        local okItem, item = pcall(invoke, g, value, "get_Item", { "System.Int32" }, i)
-        if not okItem then item = invoke(g, value, "get_Item", { "System.Int32" }, i) end
+        local okItem, item = pcall(config.item, g, value, i)
+        if not okItem then item = '<ERROR>' end
         -- 保留两层列表内的标量（属性克制、定弦、技能资源路径）；不递归展开第三层对象。
         local scalar = type(item) == "number" or type(item) == "boolean" or type(item) == "string"
         if depth >= 2 and not scalar then
@@ -299,23 +309,23 @@ detail = function(g, value, depth, budget)
   local okCount, size = pcall(count, g, value)
   if okCount and size <= MAX_ITEMS then
     if hasMethod(g, value, "ContainsKey", 1) then
-      local ok, keys, values = pcall(dictPairs, g, value, size)
+      local ok, keys, values = pcall(dictPairs, g, value, size, true)
       if ok then
         local parts = {}
         for i, key in ipairs(keys) do
           if budget.left <= 0 then break end
           budget.left = budget.left - 1
-          parts[i] = tostring(key) .. "=" .. detail(g, values[key], depth - 1, budget)
+          parts[i] = escape(key) .. "=" .. detail(g, values[key], depth - 1, budget)
         end
         return "{" .. table.concat(parts, ",") .. "}"
       end
-    elseif hasMethod(g, value, "get_Item", 1) then
+    elseif tostring(value):match('%[%]$') or hasMethod(g, value, "get_Item", 1) then
       local items = {}
       for i = 0, size - 1 do
         if budget.left <= 0 then break end
         budget.left = budget.left - 1
-        local okItem, item = pcall(invoke, g, value, "get_Item", { "System.Int32" }, i)
-        if not okItem then break end
+        local okItem, item = pcall(config.item, g, value, i)
+        if not okItem then item = '<ERROR>' end
         items[#items + 1] = detail(g, item, depth - 1, budget)
       end
       return "[" .. table.concat(items, "|") .. "]"
@@ -403,18 +413,7 @@ local function skillManager(g)
   return nil
 end
 
--- 鍏冪礌琛屾湰韬病鏈夊悕瀛楋紱鍚嶅瓧鍦ㄥ厓绱犻厤缃璞′笂锛岀敤 SkillConfigManager.GetElement 鍙栥€?
-local elementView = nil
-
-local function elementViewClass(g)
-  if elementView ~= nil then return elementView or nil end
-  local ok, class = pcall(g.find, "Azur.Core.MMap", "ConfigTDamageElementParams")
-  if ok and class ~= nil then elementView = class; return class end
-  elementView = false
-  return nil
-end
-
--- 鍏冪礌閰嶇疆瀵硅薄鐨勫叏閮ㄥ瓧娈碉細鍙嶅皠鏋氫妇 getter锛屽€间竴寰?flatten銆?
+-- Legacy damage columns are only valid for the declared damage type.
 local function viewFields(g, view)
   local parts, seen = {}, {}
   local fields = fieldsOf(g, view)
@@ -453,20 +452,16 @@ local function elementConfigRow(g, row, label)
   local elementId = tostring(integer(read(g, row, "get_elementId")))
   local cached = elementConfigCache[elementId]
   if cached == nil then
-    cached = ""
-    local class = skillManager(g)
-    local viewClass = elementViewClass(g)
-    if class ~= nil and viewClass ~= nil then
-      local ok, wrapper = pcall(invoke, g, class, "GetElement", { "System.Int32" }, tonumber(elementId))
-      if ok and wrapper ~= nil then
-        local okOffset, offset = pcall(g.get, wrapper, "pointerOffset")
-        if okOffset and type(offset) == "number" then
-          local okNew, view = pcall(g.new, viewClass, {})
-          if okNew and view ~= nil and pcall(invoke, g, view, "set_pointerOffset", { "System.Int32" }, offset) then
-            cached = viewFields(g, view)
-          end
-        end
-      end
+    local ok, view, status, name = pcall(function()
+      local wrapper = invoke(g, skillManager(g), "GetElement", { "System.Int32" }, tonumber(elementId))
+      return config.view(g, wrapper, 'Azur.Core.MMap.ConfigTDamageElementParams')
+    end)
+    if ok and view and read(g, view, 'get_elementConfigId') == tonumber(elementId) then
+      cached = viewFields(g, view)
+    else
+      -- Keep the level row joinable. Actual non-damage fields go to precision-data.
+      cached = 'damageView=' .. (not ok and 'ERROR' or view and 'CONFLICT' or status)
+        .. '\tconfigType=' .. escape(name or '')
     end
     elementConfigCache[elementId] = cached
   end
@@ -532,7 +527,7 @@ local function timingRow(g, id, stats)
     for i = 0, n - 1 do
       if budget == 0 then limited = true; break end
       budget = budget - 1
-      fn(assert(invoke(g, items, "get_Item", { "System.Int32" }, i)), i)
+      fn(assert(config.item(g, items, i)), i)
     end
   end
   local fps, actual, switched = "", "", ""
@@ -581,11 +576,11 @@ local function timingRow(g, id, stats)
     local pathOk = pcall(function()
       local players = read(g, data, "get_skillPlayers")
       for i = 0, math.min(count(g, players), 16) - 1 do
-        local player = invoke(g, players, "get_Item", { "System.Int32" }, i)
+        local player = config.item(g, players, i)
         local tracks = read(g, player, "get_skillTrackDataPaths")
         for slot = 0, count(g, tracks) - 1 do
           if #paths >= 160 then paths[#paths + 1] = "LIMIT"; return end
-          local path = invoke(g, tracks, "get_Item", { "System.Int32" }, slot)
+          local path = config.item(g, tracks, slot)
           paths[#paths + 1] = i .. ":" .. slot .. ":" .. flatten(g, path, 1)
         end
       end
@@ -973,37 +968,9 @@ local function tablesReady(g)
   return true, "rows=" .. tostring(rows)
 end
 
--- 鍗′綇鏃剁敤锛氭妸 loader 鐨?world_ready 鏉′欢閫愭潯璇讳竴閬嶏紝鎸囧嚭鍝竴鏉′笉鎴愮珛銆?
-local function worldProbe(g)
-  local steps = {}
-  local function step(name, fn)
-    local ok, value = pcall(fn)
-    if ok then
-      steps[#steps + 1] = name .. "=" .. tostring(value)
-      return value
-    end
-    steps[#steps + 1] = name .. "=ERR(" .. tostring(value):gsub("[\r\n]", " "):sub(1, 80) .. ")"
-    return nil
-  end
-  local world = step("findAzurWorld", function() return g.find("Lens.Gameplay.Modules.Azur", "AzurWorld") end)
-  if world == nil then return table.concat(steps, " ") end
-  step("WorldCreated", function() return read(g, world, "get_WorldCreated") end)
-  local instance = step("Instance", function() return read(g, world, "get_Instance") end)
-  if instance ~= nil then step("inGame", function() return read(g, instance, "get_inGame") end) end
-  local manager = step("playerMgr", function() return read(g, world, "get_playerMgr") end)
-  if manager ~= nil then
-    step("myPlayerUnit", function() return read(g, manager, "get_myPlayerUnit") end)
-    local player = step("myPlayerData", function() return read(g, manager, "get_myPlayerData") end)
-    if player ~= nil then
-      step("mainControlEntityId", function() return read(g, player, "get_mainControlEntityId") end)
-    end
-  end
-  return table.concat(steps, " ")
-end
-
 local function release()
   methodCache, fieldCache, elementConfigCache = {}, {}, {}
-  skillManagerClass, elementView = nil, nil
+  skillManagerClass = nil
   state = nil
 end
 
@@ -1020,9 +987,8 @@ function mod.on_tick(ctx)
     if not ready then
       waitTicks = waitTicks + 1
       if waitTicks % 10 == 0 then
-        local world = worldProbe(ctx.game)
         pcall(ctx.write_state, "waiting.txt",
-          "STATUS WAITING\nTABLES " .. tostring(how) .. "\nWORLD " .. world .. "\n")
+          "STATUS WAITING\nTABLES " .. tostring(how) .. "\n")
         ctx.report("running", "waiting " .. tostring(waitTicks) .. " ticks: " .. tostring(how))
       end
       return

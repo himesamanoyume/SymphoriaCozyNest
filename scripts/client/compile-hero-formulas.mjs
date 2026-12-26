@@ -48,6 +48,14 @@ for (const [row, el, ...cells] of rows('element-config')) {
     const at = c.indexOf('=');
     return [c.slice(0, at), c.slice(at + 1)];
   }));
+  // 4.2.0 不再将非伤害或缺失配置投射到伤害结构。保留关联，禁止填造攻击参数。
+  if (d.damageView) {
+    if (healingIds.has(el) || config.has(row)) throw Error(`治疗配置缺失或重复来源行 ${row}/${el}`);
+    if (!elements[el]) issues.push({ el, reason: `damageView:${d.damageView}` });
+    insert(elements, el, { unresolved: true });
+    config.set(row, el);
+    continue;
+  }
   const ids = [1, 2].map(n => integer(new RegExp(`get_function_${n}=(-?\\d+)`).exec(d.get_formulaParams)?.[1] ?? '0'));
   ids.push(integer(d.get_function_3));
   if (healingIds.has(el)) {
