@@ -82,7 +82,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   let evaluated = 0;
   let lastReason = '';
   let bestKill = Infinity;
-  type BeamItem = { order: string[]; runner: RotationRunner; score: number; key: string; deferred?:boolean };
+  type BeamItem = { order: string[]; runner: RotationRunner; score: number; key: string; deferred?:boolean; tail?:RotationSimulation };
   const found: { order: string[]; killTimeMs: number }[] = [];
   const unfinished: { order: string[]; damage: number; timeMs: number }[] = [];
   let lastYield = performance.now();
@@ -102,8 +102,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     for (const item of beam) {
       if (bestKill !== Infinity && item.runner.earliestMs >= bestKill) continue;
       // 召唤和持续伤害可自行完成击杀，不能为推进时钟在输出轴尾部凭空添一次施放。
-      const tail = item.runner.canFinishWithPendingAttacks() ? item.runner.clone().finish() : undefined;
-      if (tail?.killed) {
+      const tail = item.tail ?? (item.runner.canFinishWithPendingAttacks() ? item.runner.clone().finish() : undefined);
+      if (!item.tail && tail?.killed) {
         found.push({order:item.order, killTimeMs:tail.killTimeMs});
         bestKill = Math.min(bestKill,tail.killTimeMs);
       }
@@ -199,15 +199,22 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     // 即时伤害为零的风刃、法阵等可能在下一击前就自行击杀。首层逐个检查；
     // 深层同一动作只复算被淘汰分支中评分最高的一条，不给每个前缀重放整段召唤。
     const checked=new Set<string>();
+    let continuation:BeamItem|undefined;
     for (const item of expanded) {
       if (!item.deferred || item.runner.earliestMs>=bestKill || beam.includes(item)) continue;
       const id=item.order[item.order.length-1];
       if (checked.has(id)) continue;
       checked.add(id);
       input.signal?.throwIfAborted();
-      // 已淘汰的执行器不再分叉，直接跑完尾段。保留原始施放序列，回填不追加空动作。
-      const result=item.runner.finish();
+      // 在副本上计算停手结果，原分支仍可在首轮周期命中时接合击或切人。
+      const result=item.runner.clone().finish();
       evaluated++;
+      if (result.completed && result.totalDamage>item.runner.totalDamage &&
+          (!continuation?.tail || result.totalDamage>continuation.tail.totalDamage ||
+          (result.totalDamage===continuation.tail.totalDamage && result.killTimeMs<continuation.tail.killTimeMs))) {
+        continuation=item;
+        item.tail=result;
+      }
       if (result.completed && result.killed) {
         found.push({order:item.order,killTimeMs:result.killTimeMs});
         bestKill=Math.min(bestKill,result.killTimeMs);
@@ -216,6 +223,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       }
       if (performance.now()-lastYield>=16) {await yieldTick();lastYield=performance.now();}
     }
+    // 最多额外保留一个已验证的周期分支，不挤掉原先保留的速攻和高总伤候选。
+    if (continuation && continuation.runner.earliestMs<bestKill) beam.push(continuation);
     if (depth === 1 || performance.now() - lastYield >= 16) {
       input.onProgress?.(`已连续生成 ${depth} 个动作 · 保留 ${beam.length} 个候选 · 找到 ${found.length} 个击杀轴`);
       await yieldTick();

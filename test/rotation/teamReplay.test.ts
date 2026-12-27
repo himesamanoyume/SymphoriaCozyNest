@@ -89,6 +89,29 @@ it('木棺在星鸣后摇内开放合击，自动搜索在后摇末直接起手�
   expect(simulateRotation({...input,segments:replay(best.segments)}).totalDamage).toBe(2300);
 });
 
+it('窄束保留迅狼后续分支，首轮风刃接合击比原地等待更快，未击杀时可继续切人',async()=>{
+  const team=assembleTeam(catalog,[['107001','500001'],['108002','500602'],['101014','500249']].map(([heroId,pet])=>({heroId,level:100,grade:6,pet,equipment:[]})));
+  const wolf=team.actions.find(a=>a.actor===0 && a.source==='pet')!;
+  const other=team.actions.find(a=>a.actor===2 && a.source==='pet'&&!a.requirePayment)!;
+  for(const [hp,maxMs] of [[25000,30000],[1e9,9000]]) {
+    const config={actors:team.actors,waves:targetWave(hp),data:catalog.data,effects:[],strict:true,maxMs};
+    const result=await solveRotation({...config,segments:[],actions:team.actions,auto:true,beamWidth:4});
+    const best=result.solutions[0];
+    const replay=simulateRotation({...config,segments:team.replay(best.segments)});
+    expect(replay).toMatchObject({completed:true,killed:best.killed,killTimeMs:best.killTimeMs,totalDamage:best.totalDamage});
+    if(hp===25000) {
+      expect(simulateRotation({...config,segments:[wolf]}).killTimeMs).toBe(3917);
+      expect(best).toMatchObject({killed:true,killTimeMs:2917});
+      expect(best.order[0]).toBe(wolf.id);
+      expect(replay.rows.some(row=>row.derived==='奇波合击')).toBe(true);
+    } else {
+      const witness=simulateRotation({...config,segments:[wolf,other]});
+      expect(witness.totalDamage).toBe(57577);
+      expect(best.totalDamage).toBeGreaterThanOrEqual(witness.totalDamage);
+    }
+  }
+});
+
 it('未手填等待时自动等到第一轮风刃，候选存档、分享回填与重新结算一致',async()=>{
   const {actors,pet,joint,replay}=example('500001');
   const input={actors,segments:[],waves:targetWave(),data:catalog.data,effects:[],maxMs:9000};
