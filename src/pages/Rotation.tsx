@@ -147,7 +147,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 46,
+    engine: 47,
     segmentRevision,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,

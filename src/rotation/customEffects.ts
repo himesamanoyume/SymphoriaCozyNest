@@ -36,7 +36,7 @@ export const eventOptions = (Object.keys(eventNames) as Event['kind'][])
 export function triggerFields(event?:string) {
   const kind=event??'';
   const direct=['hit','critical','brokenHit','break','lastHit'].includes(kind);
-  const hit=direct||['heavyContact','finishHit','soulShadow','derivedHeavy'].includes(kind);
+  const hit=direct||['heavyContact','finishHit','spearImpact','soulShadow','derivedHeavy'].includes(kind);
   const marks=kind==='gain'||kind==='spend';
   const pet=direct||['cast','spend','kill'].includes(kind);
   const summon=direct&&kind!=='lastHit'||kind==='kill';
@@ -50,6 +50,7 @@ const casts=['普攻','重击','闪击','跃击','星鸣技','星决技','星携
 export function triggerActions(t:EffectTrigger) {
   if(t.event==='heavyContact'||t.event==='derivedHeavy')return ['重击'];
   if(t.event==='finishHit')return ['强化普攻','重击','星鸣技','星决技'];
+  if(t.event==='spearImpact')return ['星鸣技'];
   if(t.event==='soulShadow')return ['重击','星鸣技','星携技','召唤物'];
   const hit=triggerFields(t.event).hit&&t.event!=='lastHit';
   if(t.source==='pet')return t.event==='cast'||t.event==='spend'?['奇波特技']:['奇波特技','星结合击',...hit?['印记']:[]];

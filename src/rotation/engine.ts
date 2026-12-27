@@ -226,6 +226,34 @@ interface PlannedPart {
   windHit?: number;
 }
 
+// 默认产印仍按旧键保存。只有所有同槽命中都在本次施放内，才把默认合计移到对应的逐击结算。
+const directDeposits:Record<string,[string,number,number[],number[]]>={
+  '10100313':['火',101003122,[193,207,223],[101003118,101003118,101003122]],
+  '10100322':['火',101003071,[57],[101003074]],
+  '10700312':['水',107003063,[21,94],[107003063,107003113]],
+  '10400113':['暗',104001095,[100,110],[104001095,104001095]],
+  '10100713':['地',101007121,[157,171,240],[101007121,101007127,101007121]],
+  '10900213':['光',109002151,[156],[109002151]],
+};
+function contactDeposits(owner:string,parts:PlannedPart[],events:readonly {index:number;hit:number;at:number}[]) {
+  const rule=directDeposits[owner];
+  if(!rule)return;
+  const [element,source,frames,elements]=rule;
+  const from=parts.find(p=>p.part.component.nativeElementId===source&&!p.skipped);
+  if(!from||from.part.produce[element]!==frames.length||parts.some(p=>p.part.consume[element]))return;
+  const result=new Map<number,Map<number,string>>();
+  for(const [i,frame] of frames.entries()) {
+    const event=events.find(e=>e.at===Math.round(frame*1000/60)&&parts[e.index].part.component.nativeElementId===elements[i]);
+    if(!event||parts[event.index]!==from&&parts[event.index].part.produce[element])return;
+    if(!result.has(event.index))result.set(event.index,new Map());
+    result.get(event.index)!.set(event.hit,element);
+  }
+  const produce={...from.part.produce};
+  delete produce[element];
+  from.part={...from.part,produce};
+  return result;
+}
+
 interface StepOptions {
   incoming?: number;
   tick?: SummonCycle['kind']|ElectricCycle['kind']|SpiritCycle['kind']|PetCycle['kind'];
@@ -1929,10 +1957,7 @@ export class RotationRunner {
       if (hero==='101007' && grade>=6 && d.nativeElementId===101007120) produce('地');
       // 109001049 与普四消费包均用 102100 检查同一层晶石。保留玩家明确录入的收支。
       if (hero==='109001' && d.nativeElementId===109001117 && (forms.radiance??0)>(radiant?.receipt!==undefined?start+radiant.receipt:plannedEnd)) produce('雷');
-      if (hero==='109002' && d.nativeElementId===109002326) produce('水');
-      if (hero==='109002' && d.heldVariant && (state.marks.水>=2 || state.marks.光>=2)) {
-        part={...part,component:(forms.skillUntil??0)>start && d.chargedVariant ? d.chargedVariant : d.heldVariant};
-      }
+      if (hero==='109002' && d.nativeElementId===109002344 && !parts.some(p=>p.component.basicStage===6&&p.produce.水)) produce('水');
       if (hero==='101008' && d.chargedVariant && (state.marks.地>=2 || state.marks.光>=2)) part={...part,component:d.chargedVariant};
       if (protectedEcho && part.produce.地) {
         const gains={...part.produce};
@@ -2128,10 +2153,14 @@ export class RotationRunner {
     const ignite=split?.owner==='10800113';
     const schedule=wisdom ? {owner:action.skillId,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]}
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
-      : split || coffin || (!tick && !summon && !field && !electric && (!form || form.useContactFrames)
+      : split || coffin || (!tick && !summon && !field && !electric && (!form || form.useContactFrames || hero==='103002'&&actionKind==='普攻')
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
+    const deposits=schedule&&schedule.player===0&&hero?contactDeposits(schedule.owner,planned,schedule.events):undefined;
+    // 状态注入与直接攻击是两个独立事件。普六只授予勇毅，不延长技能强化。
+    const grantFrame=schedule?.owner==='10900213'?220:schedule?.owner==='10900125'?31:
+      schedule?.owner==='10900205'&&'baseFrame' in schedule?Number(schedule.baseFrame):undefined;
     const petFrames=schedule && pet ? petEventFrames[native] : undefined;
     // 旧编辑行仍把可选费用、产印写在首行。只有确实存在对应攻击的轴才按轨道挪动。
     const petPayment=pet && schedule?.paidAt && petExtras.length
@@ -2171,6 +2200,7 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
+      schedule.owner==='10900212'?start:Infinity,
       receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
@@ -2330,7 +2360,12 @@ export class RotationRunner {
     if (boxing) signal('enhancedEcho');
     if (hero==='199001' && firstPart.block==='19900101:2' || hero==='199003' && firstPart.block==='19900301:charge:3') signal('fullCharge');
     if (hero && (actionKind==='追击'||isChase(firstPart))) signal('chase');
-    if (hero==='109002' && ['星鸣技','星决技'].includes(actionKind)) signal('courage');
+    const courage=(skill:boolean)=>{
+      forms.courage=end+8000;
+      if(skill)forms.skillUntil=forms.courage;
+      signal('courage');
+    };
+    if (hero==='109002' && (actionKind==='星鸣技'||actionKind==='星决技'&&grantFrame===undefined)) courage(true);
     if (hero==='199008') {
       if (grade>=2 && ['星决技','重击','极限反击','完美招架'].includes(actionKind)) {
         const attack=actor.buffs?.stats.totals['1']??actor.panel['1'];
@@ -2474,6 +2509,12 @@ export class RotationRunner {
         sym.wind=false; sym.whispers=0; sym.bloom=0; sym.windEnd=0;
       }
       const firstInPart=!onlyHit;
+      if(hero==='109002'&&part.component.heldVariant&&(state.marks.水>=2||state.marks.光>=2)) {
+        const d=part.component;
+        part={...part,component:(forms.skillUntil??0)>end&&d.chargedVariant?d.chargedVariant:d.heldVariant!};
+      }
+      const deposit=deposits?.get(partIndex)?.get(onlyHit??0);
+      if(deposit)part={...part,produce:{...firstInPart&&part.produce,[deposit]:1},consume:firstInPart?part.consume:{}};
       const payPet=petPayment && !petPayment.execute && petPayment.index===partIndex && petPayment.hit===onlyHit;
       const gainSecond=splitMark && !part.component.mark && end-start===Math.round((splitMark==='地'?31:73)*1000/60);
       const perMark=(bond||schedule?.owner==='11200113'||schedule?.owner==='11200141'&&schedule.player===3) && part.component.mark && onlyHit!==undefined;
@@ -2497,7 +2538,7 @@ export class RotationRunner {
       }
       item.marksBefore = state.marks;
       const settled=beforeReceipt && item===planned[0];
-      item.marksAfter = settled || item.skipped || (!firstInPart && !gainEarth && !gainWood && !gainSecond && !perMark && !payPet) ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
+      item.marksAfter = settled || item.skipped || (!firstInPart && !deposit && !gainEarth && !gainWood && !gainSecond && !perMark && !payPet) ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
       if (item.skipped) {
         this.recordSkipped(part, actor, end, item.skipped, item.marksBefore, carry);
         return;
@@ -2524,7 +2565,7 @@ export class RotationRunner {
       const stageSignal=item.signal;
       if (firstInPart && stageSignal?.afterHit===0 && !bond) signal(stageSignal.kind);
       if (firstInPart && contacts?.enhancedBasic) signal('enhancedBasic');
-      if (hero==='109002' && part.component.basicStage===6 && !sixth) { signal('courage'); sixth=true; }
+      if (hero==='109002' && (part.component.basicStage===6||part.component.nativeElementId===109002326) && !sixth && grantFrame===undefined) { courage(false); sixth=true; }
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const igniteCast = firstInPart && !blooming && !tick && part.source === 'hero' && !isSummonHit(part.component)
         && rememberAction(forms, actor, part, actionKind, ignite?start+split.cast:buffAt??end, item === planned[0]);
@@ -2781,7 +2822,7 @@ export class RotationRunner {
               signal(charged?'chargedArrow':'arrow',targets);
               if (charged && grade>=1 && energy) restore(energy,6);
             }
-            if (thisHit===1 && hero==='109001' && buffAt===undefined && ['追击','极限反击'].includes(actionKind)) signal('radiance',targets);
+            if (thisHit===1 && hero==='109001' && grantFrame===undefined && buffAt===undefined && ['追击','极限反击'].includes(actionKind)) {forms.radiance=end+8000;signal('radiance',targets);}
             if (single.type==='normal' && healsAfterHit(part.component,hitIndex+1)) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heal',target:'main'});
             if (contacts?.finish && hitIndex+1===hitCount) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish,action:contacts.enhancedBasic?'强化普攻':partKind});
           }
@@ -2838,7 +2879,7 @@ export class RotationRunner {
             }
           }
         }
-        const gainHit = gainEarth || gainWood || gainSecond || perMark || payPet ? hitIndex+1 : item.windHit ?? 1;
+        const gainHit = deposit || gainEarth || gainWood || gainSecond || perMark || payPet ? hitIndex+1 : item.windHit ?? 1;
         if (stageSignal && stageSignal.afterHit===undefined && hitIndex+1===hitCount) {
           if (stageSignal.kind==='hellfire') {
             for (const target of ['spent','gained'] as const) if (stageSignal[target]) dispatchBattleEvent(state,action.actor,{kind:'hellfire',target,count:stageSignal[target],cast:actCast,skill:partSkillId});
@@ -3012,6 +3053,7 @@ export class RotationRunner {
         return true;
       };
       let pendingSpawn=coffin ? start+coffin.spawn : undefined;
+      let pendingGrant=grantFrame===undefined?undefined:start+Math.round(grantFrame*1000/60);
       // 264 帧为嵌套状态，271 帧直接注入；以可确认的直接注入为结缘起点。
       let pendingBond=bond ? start+Math.round(271*1000/60) : undefined;
       const applyBond=()=>{
@@ -3028,6 +3070,12 @@ export class RotationRunner {
         pendingBuff=undefined;
       };
       for (const event of schedule.events) {
+        if(pendingGrant!==undefined&&pendingGrant<=start+event.at){
+          if(!advanceContact(pendingGrant))break;
+          if(schedule.owner==='10900125'){forms.radiance=end+8000;signal('radiance');}
+          else courage(schedule.owner==='10900213');
+          pendingGrant=undefined;
+        }
         if (pendingBond!==undefined && pendingBond<=start+event.at) {
           if (!advanceContact(pendingBond)) break;
           applyBond();

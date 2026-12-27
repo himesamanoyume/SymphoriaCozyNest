@@ -65,18 +65,19 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
       current.parts.push({...plan.parts[1],id:first.id,targets:first.targets});
     }
     const fourth=first.component.nativeElementId===109001021 && plan.skillId==='10900101';
+    const fifth=first.component.nativeElementId===109002021&&basicClock(parts)?.duration;
     const partial=plan.kind==='普攻'&&parts.length<plan.parts.length&&basicClock(plan.parts)&&!basicClock(parts);
-    const duration=fourth && current.parts.every(p=>p.component.nativeSkillId==='10900104'||p.component.mark)
-      ? first.durationMs : partial?Math.max(...plan.parts.filter(p=>!p.component.mark&&!p.component.markParent).map(p=>p.durationMs)):plan.durationMs;
+    const duration=fifth|| (fourth && current.parts.every(p=>p.component.nativeSkillId==='10900104'||p.component.mark)
+      ? first.durationMs : partial?Math.max(...plan.parts.filter(p=>!p.component.mark&&!p.component.markParent).map(p=>p.durationMs)):plan.durationMs);
     out.push({
       id: `cast:${first.id}`, actor: plan.actor, componentKey: first.componentKey, component: first.component,
       skillTitle: plan.skillTitle, kind: plan.kind, panel: first.panel, heroLevel: first.heroLevel,
       consume: {}, produce: {}, delayMs: first.delayMs, targets: first.targets,
-      durationMs: duration, chainMs: fourth||partial?duration:plan.chainMs, cooldownMs: plan.cooldownMs, hitCooldownMs: plan.hitCooldownMs,
+      durationMs: duration, chainMs: fourth||partial||fifth?duration:plan.chainMs, cooldownMs: plan.cooldownMs, hitCooldownMs: plan.hitCooldownMs,
       energyCost: plan.energyCost, energyPool: plan.energyPool,
       skillId: plan.skillId, source: plan.source, selfMods: first.selfMods, heals: plan.segment.heals,
       parts: plan.kind === '星结合击' ? current.parts.map(part => ({ ...part, skillId: plan.skillId, skillTitle: plan.skillTitle, consume: {}, produce: {} })) : current.parts,
-      ...(current.startIndex > 0 && !fourth && !old ? { prerequisiteMissing: plan.firstPartName } : {}),
+      ...(current.startIndex > 0 && !fourth && !fifth && !old ? { prerequisiteMissing: plan.firstPartName } : {}),
     });
     current = null;
   };

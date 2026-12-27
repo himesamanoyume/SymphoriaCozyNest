@@ -8,12 +8,13 @@ interface Contacts {
   fourthBasic?: boolean;
   shadow?: 'each' | 'first';
   enhancedHeavy?: boolean;
-  finish?: 'fullCharge' | 'waterSpirit' | 'chargeRelease' | 'detonate' | 'finishHit';
+  finish?: 'fullCharge' | 'waterSpirit' | 'chargeRelease' | 'detonate' | 'finishHit' | 'spearImpact';
 }
 export function isElectricRelease(d: DamageComponent) {
   return d.nativeElementId === 108003124 || d.nativeElementId === 108003125 || d.nativeElementId === 108003126;
 }
 const rules: Record<string, (d: DamageComponent, action: string) => Contacts | undefined> = {
+  '10900212': d=>d.nativeElementId===109002116?{finish:'spearImpact'}:undefined,
   '10100301': d => d.nativeElementId === 101003110 || d.nativeElementId === 101003111 ? { finish: 'detonate' } : undefined,
   '10100701': d => d.nativeSkillId === '10100704' && d.nativeElementId!==101007185 ? { fourthBasic: true } : undefined,
   '10700313': d => d.nativeElementId===107003150 || d.nativeElementId===107003424 ? terminal : undefined,

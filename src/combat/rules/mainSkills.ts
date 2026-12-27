@@ -181,7 +181,8 @@ const rules: Readonly<Record<string, MainRule>> = {
     }
   },
   '10900261': ({ grade, program, grant }) => {
-    grant({ kind: 'finishHit', skill: '10900212', action: '星鸣技' }, { attributes: { 1001: 2000 } }, 16);
+    // 正文写最后一击，实际 181→182 由第70帧槽23注入。第90帧仍独立派发终结事件。
+    grant({ kind: 'spearImpact', skill: '10900212', action: '星鸣技' }, { attributes: { 1001: 2000 } }, 16);
     if (grade >= 1) grant({ kind: 'enter' }, { attributes: { 7: 1000 }, only: '重击' });
     if (grade >= 2) grant({ kind: 'courage' }, { attributes: { 59: 1000 } }, 15);
     if (grade >= 4) grant({ kind: 'enter' }, { attributes: { 127: 1000 } });

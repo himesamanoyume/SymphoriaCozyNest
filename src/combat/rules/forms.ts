@@ -150,9 +150,9 @@ const courage: RuleFactory = (_, casts, entries) => {
         if (stage === 6 && step.start) {
           license.gain(action.time);
           action.signal = { kind: 'courage', afterHit: 0 };
-          if (!written.has(step.cast)) addMark(action, '水', 1);
-          action.note = `按普攻2.5为第三段、末轮九击为第六段估算，获得勇毅；${written.has(step.cast) ? '产水沿用手填值' : '命中产水一次'}，段序待实测。`;
+          action.note = `第六段起手获得勇毅；${written.has(step.cast) ? '产水沿用手填值' : '第四击命中产水一次'}。`;
         }
+        if (d.nativeElementId===109002344&&!written.has(step.cast))addMark(action,'水',1);
         return;
       }
       if (step.start && (kind === '星鸣技' || kind === '星决技')) {

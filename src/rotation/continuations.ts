@@ -51,6 +51,7 @@ export function missingFollow(state: FollowState, actor: RotationActorBuild, d: 
     return `重击第${stage === 2 ? '二' : '三'}型需要对应的前置动作，每次只能派生一次`;
   }
   if (block === '10900201:3' && time >= (state.courage ?? 0)) return '重击第二型需要勇毅';
+  if(d.nativeElementId===109002021&&prev?.block!=='10900201:3'&&prev?.owner!=='10900221')return '直接派生普攻第五段需紧接投枪或入场星携';
   if (block === '10800101:2' && time >= (state.ignite ?? 0)) return '派生重击需要炽腾';
   if (block === '10100701:2' && prev?.owner !== '10100704') return '派生重击需紧接普攻第四段';
   if (block === '19900101:2' && prev?.owner !== '19900104' && prev?.owner !== '19900105') return '派生重击需紧接普攻第四或第五段';
@@ -70,8 +71,6 @@ export function rememberAction(state: FollowState, actor: RotationActorBuild, pa
   const block = d.block ?? d.key;
   state.previous = { actor: actor.index, kind, skill: part.skillId, owner: d.nativeSkillId, block, element: d.nativeElementId };
   if (actor.heroId === '109002') {
-    if (first && (kind==='星鸣技'||kind==='星决技')) state.skillUntil=time+8000;
-    if ((first && (kind === '星鸣技' || kind === '星决技')) || d.basicStage === 6 || d.nativeElementId === 109002326) state.courage = time + 8000;
     if (block === '10900201:3') state.courage = 0;
   }
   if (first && actor.heroId==='101008') {
@@ -89,7 +88,7 @@ export function rememberAction(state: FollowState, actor: RotationActorBuild, pa
   if (actor.heroId==='101007' && block==='10100701:2') state.enhancedEcho=true;
   if (actor.heroId==='101003' && kind==='星鸣技') state.secondFire=true;
   if (actor.heroId==='108003' && (kind==='星鸣技'||kind==='星决技')) state.charged=time+24000;
-  if (actor.heroId==='109001' && (kind==='追击'||kind==='极限反击')) state.radiance=time+8000;
+  if (actor.heroId==='109001' && kind==='追击' && first) state.radiance=time+8000;
   if (actor.heroId === '108001') {
     if (block === '10800101:2') state.ignite = 0;
     if (first && ['星鸣技', '星决技', '星携技', '精准防御'].includes(kind)) {

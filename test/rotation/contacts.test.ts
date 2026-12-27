@@ -211,6 +211,7 @@ it('红宝石四秒检查强化普攻起手，后摇不占用前置窗口，单�
   const reload=get('10300201:reload'),first=get('10300201:burst:1'),second=get('10300201:burst:2');
   const run=(delayMs:number)=>simulateRotation({...input,segments:[reload,{...first,delayMs},second]}).rows;
   expect(run(3999).slice(1,4).every(r=>r.damage>0)).toBe(true);
+  expect(run(3999).slice(1,4).map(r=>r.timeMs-r.startMs)).toEqual([283,350,433]);
   expect(run(3999).at(-1)?.skipped).toContain('弹药');
   expect(run(4000)[1].skipped).toContain('4秒');
 });
@@ -219,6 +220,8 @@ it('完整普攻按子动作连续输入，末段保留完整时长，分享回�
   for(const [id,hits,first,last,end] of [
     ['102001',23,6,169,426],['107003',14,9,124,290],['108001',25,11,214,430],['109001',32,12,251,500],
     ['111001',18,8,148,334],['112001',17,8,223,352],['199001',20,9,180,367],['199002',20,10,180,372],
+    ['109002',23,5,231,439],['101008',14,11,186,399],['199003',18,11,198,347],['199008',25,12,155,266],
+    ['108003',9,12,143,287],['112002',12,7,112,290],['103002',4,11,61,298],
   ] as const){
     const {plans,input,skills,meta}=setup(id);
     const action=paymentVariants(plans.find(p=>p.kind==='普攻')!)[0];
@@ -235,6 +238,46 @@ it('完整普攻按子动作连续输入，末段保留完整时长，分享回�
     expect(kill.rows).toHaveLength(1);
     const delayed=action.parts!.map((part,i)=>i===1?{...part,delayMs:300}:part);
     expect(contactSchedule(delayed.map(part=>({part})),data.skills,action.durationMs)).toBeUndefined();
+  }
+});
+
+it('直接产印逐次在同槽命中后到账，提前击杀和手填不会获得未来的默认合计',()=>{
+  for(const [id,kind,element,frames] of [
+    ['101003','星决技','火',[193,207,223]],['104001','星决技','暗',[100,110]],['101007','星决技','地',[157,171,240,261]],
+    ['109002','星决技','光',[156]],['107003','星鸣技','水',[21,94]],['101003','星携技','火',[57]],['109002','普攻','水',[206]],
+  ] as const){
+    const {input,plans}=setup(id,6);
+    const action=paymentVariants(plans.find(p=>p.kind===kind)!)[0];
+    const gain=(a:RotationSegment,hp=1e8)=>simulateRotation({...input,segments:[a],waves:[{...input.waves[0],enemies:[{...target,hp,maxHp:hp}]}]}).rows
+      .filter(r=>(r.marks[element]??0)>(r.marksBefore[element]??0)).map(r=>[r.timeMs,r.marks[element]]);
+    expect(gain(action),id+kind).toEqual(frames.map((f,i)=>[Math.round(f*1000/60),i+1]));
+    expect(gain(action,1),id).toHaveLength(['104001','101007','107003'].includes(id)?1:0);
+    if(kind==='普攻')expect(gain({...action,parts:action.parts!.map((p,i,all)=>i===all.length-1?{...p,produce:{水:2}}:p)})).toEqual([[3517,2]]);
+  }
+});
+
+it('夏儿投枪按54帧库存和技能强化期限选档，连击后从偏移8进入普五，分享保留前置',()=>{
+  for(const grade of [0,1]){
+    const {input,plans,skills,meta,cast}=setup('109002',grade);
+    const echo={...cast,parts:cast.parts!.map((p,i)=>i?p:{...p,produce:{水:2}})};
+    const spear=paymentVariants(plans.find(p=>p.segment.component.block==='10900201:3')!)[0];
+    const [,tail]=paymentVariants(plans.find(p=>p.kind==='普攻')!);
+    const run=(segments:RotationSegment[])=>simulateRotation({...input,segments,strict:true});
+    expect(run([tail]).completed).toBe(false);
+    const order=[echo,spear,tail];
+    for(const segments of [order,assembleAxis(solutionToAxis({segments:order},'summer'),skills,meta,indexCastParts(plans)).segments]){
+      const result=run(segments);
+      const throws=result.rows.filter(r=>r.category==='重击'||r.derived==='投枪连击');
+      expect(throws.map(r=>r.timeMs-r.startMs)).toEqual([6,49,54,59,64,69,...grade?[94,99,104,109,114]:[]].map(f=>Math.round(f*1000/60)));
+      expect(throws[2].calculations![0].result.component.nativeElementId).toBe(109002439);
+      const fifth=result.rows.find(r=>r.category==='普攻')!;
+      expect([fifth.startMs-throws[0].startMs,fifth.timeMs-fifth.startMs]).toEqual([grade?2467:1717,150]);
+    }
+    for(const delayMs of [2099,2100]){
+      const r=run([echo,{...spear,delayMs}]);
+      expect(r.rows.filter(t=>t.category==='重击')[2].calculations![0].result.component.nativeElementId).toBe(delayMs===2099?109002439:109002394);
+    }
+    expect(run([echo,{...spear,delayMs:3000}]).completed).toBe(false);
   }
 });
 

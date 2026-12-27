@@ -384,7 +384,7 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
-  if(owner.endsWith('01')&&parts[0].part.component.category==='普攻'&&parts.length>1){
+  if((owner.endsWith('01')||owner==='10900204')&&parts[0].part.component.category==='普攻'&&parts.length>1){
     const basic=basicSchedule(parts,duration);
     if(basic&&parts.every(({part:{component:d}})=>d.mark||d.markParent||timings[d.nativeSkillId!]?.fps===60))return basic;
   }
@@ -420,6 +420,20 @@ export function contactSchedule(parts:readonly Part[],
   if(parts[0].part.source==='pet' && (repeatWindows[owner] || petEventFrames[owner]?.shots || petEventFrames[owner]?.bursts || ['50003801','50003901','50024801','50024901'].includes(owner)))
     return petWindowSchedule(owner,parts,timing,duration);
   if (owner==='11200113') return jessieSchedule(parts,duration,timing);
+  if(owner==='10900241'&&parts[0].part.component.block==='10900201:3') {
+    const player=parts.length===5?2:1;
+    if(timing.fps!==60||duration!==playerDuration(timing,player)||parts.length!==(player===2?5:3))return;
+    const frames=[[6],[49,59,64,69],[54],[94,104,109,114],[99]];
+    const events:Contact[]=[];
+    for(const [index,{part,skipped,derived}] of parts.entries()) {
+      const d=part.component;
+      if(skipped||index&&(part.beforeAction||part.delayMs)||d.nativeSkillId!==owner||d.hits!==frames[index].length||
+        d.nativeElementId!==[109002136,109002339,109002377,109002420,109002421][index]||!!derived!==(index>=3))return;
+      for(const [hit,f] of frames[index].entries())events.push({index,hit,at:Math.round(f*1000/60)});
+    }
+    events.sort((a,b)=>a.at-b.at);
+    return {owner,player,charge:0,tail:parts.length,last:events[events.length-1].index,paidAt:undefined,events};
+  }
   if (owner==='10700201'||owner==='10700212') return misaSchedule(owner==='10700212',parts,timings,duration);
   if (owner==='10700210' && parts.length===1 && !parts[0].skipped && !parts[0].derived && parts[0].part.source==='hero') {
     const d=parts[0].part.component,player=Number(fastHeavy),frames=misaTiming.heavy[player];
@@ -460,7 +474,7 @@ export function contactSchedule(parts:readonly Part[],
     if (derived || d.nativeSkillId!==owner || isSummonHit(d) || d.discharge || d.coffinCycles
       || d.mapleField || d.bloom || d.secondary || !d.hitFrames || part.source==='pet' && techniqueTiming(part.skillId,d)) return;
     const track=contactOf(d);
-    if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !d.nativeHits && d.hitPlayer===undefined && owner!=='11100113' && owner!=='19900313') return;
+    if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !d.nativeHits && d.hitPlayer===undefined && owner!=='11100113' && owner!=='19900313' && owner!=='10900213') return;
     player=track.player;
     previous=track.frames[0];
     for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:(d.key==='11200101:4'?0:charge)+Math.round(frame*1000/timing.fps)});
@@ -496,14 +510,19 @@ export function contactSchedule(parts:readonly Part[],
     const {consume,produce}=parts[e.index].part;
     return Object.values(consume).some(Boolean) || Object.values(produce).some(Boolean);
   }) ? at : undefined;
-  return {events,tail,last:last.index,owner,player,charge,paidAt};
+  return {events,tail,last:last.index,owner,player,charge,paidAt,rubyStage:parts[0].part.component.rubyStage};
 }
 
 /** 只在已排完实际判定和费用后保留可选窗口。佩佩的组 2 仅对应主动续接下一段蓄力。 */
 export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSchedule>> & {inputMs?:number;baseFrame?:number},fps:number) {
   const {owner,player,charge,events}=schedule;
   const step=owner==='10100843' && charge && balanceTiming.steps[player];
-  const windows:readonly BridgeWindow[]=owner==='10101412' ? [{player:0,start:coffinTiming.cancel,end:coffinTiming.end,inputs:'A123'}]
+  const ruby='rubyStage' in schedule&&schedule.rubyStage;
+  // 组一 A 对应已切换的下一段。等本段最后一次判定完成，再允许消耗下一发。
+  const windows:readonly BridgeWindow[]=ruby&&ruby<12 ? [{player,start:[24,24,32,24,24,32,18,18,28,18,37][ruby-1],end:[210,224,248,210,234,255,229,228,256,228,249][ruby-1],target:'10300201',index:ruby+1,inputs:'A'}]
+    : owner==='10900241'&&(player===1||player===2)?[{player,start:player===1?103:148,end:player===1?251:296,target:'10900204',index:0,inputs:'A'}]
+    : owner==='10900221'?[{player:0,start:154,end:445,target:'10900204',index:0,inputs:'A'},...bridgeWindows[owner]??[]]
+    : owner==='10101412' ? [{player:0,start:coffinTiming.cancel,end:coffinTiming.end,inputs:'A123'}]
     : owner==='10900105' ? [{player:0,start:78,end:320,inputs:'A123'}]
     : owner==='10800503' ? [{player:0,start:62,end:185,inputs:'A123'}]
     : owner==='10100704' && player===5 ? [{player,start:0,end:83,target:'10100705',index:0,inputs:'1'}]
@@ -522,6 +541,7 @@ export function matchesBridge(w:BridgeWindow,next:RotationSegment) {
   const d=next.parts?.[0]?.component??next.component;
   if (next.source!=='hero' || next.delayMs || next.prerequisiteMissing || d.pickup || d.mark || d.secondary) return false;
   if(w.target==='10100705')return d.block==='10100701:2';
+  if(w.target==='10300201'&&w.index&&w.index>=2)return d.rubyStage===w.index;
   if(w.target==='10100341')return d.launchHit?.skill==='10100341';
   if (w.target==='10100842') return d.nativeSkillId==='10100843' && d.balanceStage===w.index!+1;
   if (w.target==='19900343' && w.index===1) return d.nativeSkillId==='19900343' && d.nativeElementId===199003148;
