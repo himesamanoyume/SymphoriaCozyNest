@@ -80,17 +80,18 @@ it('法兰塔二定弦由入场与按键追击共用10秒护盾冷却，六定�
   expect([count('风'), count('雷')]).toEqual([4, 0]);
 });
 
-it('阿比的易伤在第一击之后生效，不能按趁胜追击的消费层数放大', () => {
+it('阿比末击后才降低减免，不能按趁胜追击的消费层数放大', () => {
   for (const level of [1, 12]) {
     const { action, run } = setup('107003', 0, level);
     const basic = action('01'), ult = action('13'), spend = action('13', 'mark:水');
-    const result = run([basic, ult, spend, basic], { 水: 2 }, { breakNonOverload: 50 });
+    const last=compileSkills('107003',heroes['107003'],{'10700313':level},bundle,0).flatMap(s=>s.damage).find(d=>d.nativeElementId===107003150)!;
+    const result = run([basic, ult, {...ult,component:last}, spend, basic], { 水: 2 }, { breakNonOverload: 50 });
     expect(result.rows[0][0].snapshot.mods.vulnerability).toBeUndefined();
     expect(result.rows[1][0].snapshot.mods.vulnerability).toBeUndefined();
-    expect(result.rows[1].map(p => p.component.hits)).toEqual([1, 10]);
-    expect(result.rows[1][1].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 31.5);
-    expect(result.rows[2][0].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 31.5);
-    expect(result.rows[2][0].snapshot.mods.breakNonOverload).toBe(50);
+    expect(result.rows[1].map(p => p.component.hits)).toEqual([11]);
+    expect(result.rows[2][0].snapshot.mods.vulnerability).toBeUndefined();
+    expect(result.rows[3][0].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 31.5);
+    expect(result.rows[3][0].snapshot.mods.breakNonOverload).toBe(50);
     expect(result.final.mods.breakNonOverload).toBe(60);
     expect(result.final.modifiers.find(m => m.kind === 'breakNonOverload')?.value).toBe(10);
     expect(run([spend, basic]).final.mods.breakNonOverload).toBeUndefined();

@@ -518,6 +518,7 @@ function runTriggersForActor(state: SimState, actors: Map<number, RotationActorB
     if (trigger.directOnly && !event.directOnly) continue;
     if (trigger.lastDirect && !event.lastDirect) continue;
     if (trigger.firstGroupEnd && !event.firstGroupEnd) continue;
+    if (trigger.firstContact && !event.firstContact) continue;
     if (trigger.firstRound && !event.firstRound) continue;
     if (trigger.hitsEvery && (state.pets.get(actorIndex)?.contacts ?? 0)%trigger.hitsEvery) continue;
     if (!triggerActionMatch(trigger.action, event.action)) continue;
@@ -2103,6 +2104,25 @@ export class RotationRunner {
     const native=coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
     const petFrames=schedule && pet ? petEventFrames[native] : undefined;
+    // 旧编辑行仍把可选费用、产印写在首行。只有确实存在对应攻击的轴才按轨道挪动。
+    if (pet && schedule?.paidAt && petExtras.length && ['50006701','50006801'].includes(native)) {
+      const paid=schedule.events.find(e=>e.at===schedule.paidAt && !e.hit);
+      const first=planned[0],dest=paid && planned[paid.index];
+      if(dest && dest!==first && !Object.values(dest.part.consume).some(Boolean)) {
+        dest.part={...dest.part,consume:first.part.consume};
+        first.part={...first.part,consume:{}};
+      }
+    }
+    const receiptFrame=({50012901:33,50013101:28,50059903:114,50060003:126,50060103:15} as Record<string,number>)[native];
+    const gain=firstPart.petGain;
+    const receipt=pet && schedule && receiptFrame && gain && Object.entries(gain).every(([el,n])=>planned[0].part.produce[el]===n) &&
+      !planned.slice(1).some(p=>Object.values(p.part.consume).some(Boolean) || Object.values(p.part.produce).some(Boolean)) &&
+      Math.round(receiptFrame*1000/timing.fps)<=schedule.events[schedule.events.length-1].at ? gain : undefined;
+    if(receipt) {
+      const produce={...planned[0].part.produce};
+      for(const el of Object.keys(receipt)) delete produce[el];
+      planned[0].part={...planned[0].part,produce};
+    }
     const earlyMark=coffin?.cast??(petFrames?.mark ? Math.round(petFrames.mark*1000/timing.fps) : undefined);
     const petBuffAt=petFrames?.buff ? start+Math.round(petFrames.buff*1000/timing.fps) : undefined;
     // 星鸣的地印是独立的自身注入，晚于付款；不写进预检库存，也不重复派发本组首击的手填收支。
@@ -2444,12 +2464,14 @@ export class RotationRunner {
       const inherited=combo && combo.index!==actor.index;
       const comboHit:DamageComponent|undefined=combo && (inherited ? {key:'19900801:inherited',name:'枫糖 · 喵喵连击',label:'继承连击',
         type:'true',basis:'ATK',category:'附加伤害',ratio:3,hits:1,element:'无',secondary:true,canCrit:false,sourceText:'按主控本体命中追加真伤估算。'} : part.component.combo?.hit);
-      const single = { ...part.component, hits: 1 };
-      const weak = part.component.nativeElementId === undefined ? 0
-        : (this.input.data.weakBreak[String(part.component.nativeElementId)] ?? 0);
-      const recovery = part.component.recovery
-        ?? (part.component.nativeElementId === undefined ? undefined : this.input.data.recovery?.[String(part.component.nativeElementId)]);
+      const baseHit = { ...part.component, hits: 1 };
+      const paidVariant=paidElements.size && (baseHit.nativeElementId===107003150 ? 107003424 : baseHit.nativeElementId===111001333 ? 111001334 : undefined);
+      if(paidVariant) baseHit.nativeElementId=paidVariant;
       for (let hitIndex = onlyHit ?? 0; hitIndex < (onlyHit===undefined ? hitCount : onlyHit+1); hitIndex++) {
+        const native=part.component.nativeHits?.[hitIndex];
+        const single=native ? {...baseHit,nativeElementId:native[1],ratio:native[2],nativeHits:undefined,hitFrames:[native[0]]} : baseHit;
+        const weak=single.nativeElementId ? this.input.data.weakBreak[single.nativeElementId]??0 : 0;
+        const recovery=single.recovery??(single.nativeElementId?this.input.data.recovery?.[single.nativeElementId]:undefined);
         let bloomReady=false;
         if (jointTarget && !jointTarget.alive) break;
         const selected = item.markedOnly || item.parentOnly
@@ -2581,7 +2603,7 @@ export class RotationRunner {
             if (trigger) changeEcho(state, actor, end, trigger);
           }
           totalDealt += hitDamage;
-          const el = part.component.nativeElementId;
+          const el = single.nativeElementId;
           // 同一施放按真实经过的间隔去重，不跨施放共享定时器。
           if (energy && !isSummonHit(part.component) && recovery &&
             (el === undefined || !recovery[2] || end >= (recovered.get(el) ?? 0))) {
@@ -2653,7 +2675,7 @@ export class RotationRunner {
           runTriggersForActor(state, this.actorMap, action.actor, end, {
             on: 'hit', source:part.source,action: partKind, skillId: hitSkillId, element: hitElement, damageType: part.component.type, petStage:part.component.petStage,
             directOnly: !blooming && !single.secondary && !isSummonHit(single),
-            lastDirect:item===lastDirect && hitIndex+1===hitCount,firstGroupEnd:partIndex===0 && hitIndex+1===hitCount,
+            lastDirect:item===lastDirect && hitIndex+1===hitCount,firstGroupEnd:partIndex===0 && hitIndex+1===hitCount,firstContact:thisHit===1,
             firstRound:options.petCycle?.round===1,
             stageEnd: part.component.petStage !== undefined && hitIndex+1 === hitCount && planned[partIndex+1]?.part.component.petStage !== part.component.petStage,
           }, targets);
@@ -2852,7 +2874,14 @@ export class RotationRunner {
       };
       let pendingSpawn=coffin ? start+coffin.spawn : undefined;
       let pendingBuff=petBuffAt;
+      let pendingReceipt=receipt ? start+Math.round(receiptFrame*1000/timing.fps) : undefined;
       for (const event of schedule.events) {
+        if (receipt && pendingReceipt!==undefined && pendingReceipt<=start+event.at) {
+          if(!advanceContact(pendingReceipt)) break;
+          const part={...planned[0].part,consume:{},produce:receipt};
+          settleMarks({part,marksBefore:state.marks,marksAfter:transact(state.marks,{},receipt,MARK_CAP).after},part,actionKind,castTargets);
+          pendingReceipt=undefined;
+        }
         if (pendingSpawn!==undefined && pendingSpawn<=start+event.at) {
           if (!advanceContact(pendingSpawn)) break;
           updateCoffin();

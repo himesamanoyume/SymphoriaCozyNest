@@ -42,7 +42,7 @@ it('水岩卫只采纳同一对象的整轨引用，组一判定限于已核实�
   expect(contacts['10100726'][101007154].frames).toEqual([40]);
   expect(contacts['11200126'][112001251].frames).toEqual([40]);
   expect(contacts['10900226']).toBeUndefined();
-  expect(contacts['50007204']).toBeUndefined();
+  expect(contacts['50007204']).toEqual({500072007:{player:0,frames:[40]}});
   expect(Object.keys(joint.locks).sort()).toEqual(Object.keys(batch.rotation.joint.skills).sort());
   expect([50,69,70,72].map(n=>Object.values(joint.locks).filter(v=>v===n).length)).toEqual([203,6,3,2]);
   const audit=jointTiming(new Set(['50009804']),new Map(),{});

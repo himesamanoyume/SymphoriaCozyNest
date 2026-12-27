@@ -142,9 +142,9 @@ const rules: Readonly<Record<string, MainRule>> = {
       grant({ ...cast, action: '星携技' }, { attributes: { 22: 8000 } }, 8);
     }
   },
-  '10700313': ({ grade, row, cast, hit, grant }) => {
+  '10700313': ({ grade, row, cast, grant }) => {
     if (grade >= 2) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 21: 1200 } }, 10);
-    grant(hit, { vulnerability: -propertyBp(107003263,row.level)/100 }, 20);
+    grant({kind:'finishHit',skill:'10700313'}, { vulnerability: -propertyBp(107003263,row.level)/100 }, 20);
     if (grade >= 6) grant([cast, { kind: 'cast', action: '重击' }], { attributes: { 127: 1800 } }, 24);
   },
   '10800101': ({ grade, program, hero }) => {

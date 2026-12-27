@@ -2,7 +2,7 @@ import type { PetSkill } from '../../logic/team';
 import type { DamageBasis } from '../../logic/skills';
 import rules from '../../data/combat-rules.json';
 
-interface PetStage { line: number; stage: number; basis: DamageBasis; ratio: number; hits: number; element: string; nativeElementId?: number; split?: boolean }
+interface PetStage { line: number; stage: number; basis: DamageBasis; ratio: number; hits: number; element: string; nativeElementId?: number; nativeHits?: import('../../logic/skills').DamageComponent['nativeHits']; split?: boolean }
 export interface PetProgram {
   level: number;
   parts: readonly PetStage[];
@@ -19,7 +19,8 @@ export interface PetProgram {
   follow?: number;
 }
 
-export const petPrograms = rules.petTechniques as Record<string, PetProgram[]>;
+// JSON 导入把已由 combat-data 逐档核对的 [帧,元素,倍率] 元组推断成 number[]。
+export const petPrograms = rules.petTechniques as unknown as Record<string, PetProgram[]>;
 export function petProgram(skill?: PetSkill) {
   if (!skill) return;
   const level = skill.descriptions[0]?.length;

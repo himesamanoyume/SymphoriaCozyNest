@@ -229,7 +229,10 @@ export function inspectBatch(batch) {
         const total = group.reduce((n,p) => n + p.ratio*p.hits,0);
         const repeats = ['50000502','50000602','50000702'].includes(id) ? 1 : expected.hits;
         check(Math.abs(total-expected.ratio*repeats)<0.001 && group.every(p => p.element===expected.element && p.basis===expected.basis
-          && (!p.nativeElementId || local[id]?.[i+1]?.some(([el,r]) => el===p.nativeElementId && r===p.ratio))),`${id}@${i+1}: 分段与正文合计不符`);
+          && (p.nativeHits ? p.nativeHits.length===p.hits && p.nativeHits[0]?.[1]===p.nativeElementId &&
+            Math.abs(p.nativeHits.reduce((s,h)=>s+h[2],0)-p.ratio*p.hits)<0.001 &&
+            p.nativeHits.every(([frame,element,ratio])=>frame>0 && frame<=rotation.skills[id].frames && local[id]?.[i+1]?.some(([el,r])=>el===element && r===ratio))
+            : !p.nativeElementId || local[id]?.[i+1]?.some(([el,r]) => el===p.nativeElementId && r===p.ratio))),`${id}@${i+1}: 分段与正文合计不符`);
       }
     }
   } catch (error) { errors.push(error.message); }

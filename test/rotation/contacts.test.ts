@@ -78,6 +78,21 @@ it('阿比第五击后限时增益到期，第九击才回复额外能量，行�
   expect(simulateRotation({...input,segments:[{...cast,parts}]}).rows.map(r=>r.timeMs)).toEqual([...Array(5).fill(5133),...Array(4).fill(5633)]);
 });
 
+it('阿比、法兰塔的费用在各自消费包判定后结算，只执行一份同倍率本体',()=>{
+  for (const [id,element,frame,normal,paid] of [['107003','水',227,107003150,107003424],['111001','风',212,111001333,111001334]] as const) {
+    const {plans,input,cast}=setup(id);
+    const give={...cast,parts:cast.parts!.map((p,i)=>i?p:{...p,produce:{[element]:2}})};
+    const variants=paymentVariants(plans.find(p=>p.kind==='星决技')!);
+    for(const pay of [false,true]) {
+      const ult=variants.find(v=>pay?v.parts!.some(p=>p.component.mark&&p.component.element===element):!v.requirePayment)!;
+      const rows=simulateRotation({...input,segments:[give,ult]}).rows.filter(r=>r.skillId===ult.skillId);
+      const at=rows.filter(r=>r.timeMs-r.startMs===Math.round(frame*1000/60));
+      expect(at.map(r=>r.calculations?.[0].result.component.nativeElementId),id).toEqual(pay?[paid,undefined]:[normal]);
+      expect(at.at(-1)?.marks[element]??0).toBe(pay?0:2);
+    }
+  }
+});
+
 it('火灵仔三道判定采用23、27、31帧，命中数被条件改变后保留估算',()=>{
   const {input,cast}=setup('107003');
   const component={...cast.component,nativeSkillId:'50000502',nativeElementId:500005067,hits:3,category:'奇波特技'};

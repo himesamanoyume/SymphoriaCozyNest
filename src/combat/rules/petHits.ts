@@ -19,7 +19,12 @@ export function techniqueParts(skill?: PetSkill, facts?: PetCastFacts, traits?: 
     ...make(part, String(i), `${lines[line] ?? ''} · ${split ? '按同级倍率拆分，命中顺序按全中估算。' : '按技能说明估算，未拆分的总倍率按一段计。'}`),
     native: !!part.nativeElementId, nativeSkillId: skill.id, petStage: stage, hitEvidence: split ? 'ratio' : 'description',
   }));
-  return facts ? conditionalParts(skill.id,program,parts,facts,traits) : parts;
+  const resolved=facts ? conditionalParts(skill.id,program,parts,facts,traits) : parts;
+  if (!resolved.some(p=>p.nativeHits)) return resolved;
+  // 编辑器保留原行，毕业搭配的直接伤害和附伤按实际命中顺序读取。
+  return resolved.flatMap(p=>p.nativeHits ? p.nativeHits.map(([frame,nativeElementId,ratio],i)=>({frame,
+    part:{...p,key:`${p.key}:${i}`,hits:1,ratio,nativeElementId,nativeHits:undefined,hitFrames:[frame]}})) : [{frame:0,part:p}])
+    .sort((a,b)=>a.frame-b.frame).map(x=>x.part);
 }
 
 /** 对一次施放的副本应用条件，保留手填段键及各段的命中目标。 */

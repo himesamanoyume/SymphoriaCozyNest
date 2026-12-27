@@ -50,6 +50,8 @@ export interface DamageComponent {
   nativeElementId?: number;
   /** 同一子动作内可核对的交错帧，仅用于实际录入完整相邻组时的快照分配。 */
   hitFrames?: readonly number[];
+  /** 旧特技行内的逐击帧、原生元素和倍率。行倍率仅作平均值展示。 */
+  nativeHits?: readonly (readonly [number,number,number])[];
   recovery?: [number, number, number];
   /** 原始元素名用于区分强化和追击变体，不能由同类技能描述推断。 */
   nativeLabel?: string;

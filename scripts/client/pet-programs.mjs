@@ -78,6 +78,38 @@ function cost(mark) {
   return { spend: { element, count, kind, ...(critical ? { criticalBonus: Math.round(Number(critical[1]) * 100) } : {}) } };
 }
 
+// 仅接入能在同一个播放器内逐档、逐阶段还原的攻击。保留旧编辑行，避免同倍率
+// 分组拆开后改变旧轴的目标数、等待和支付。个别行跨越其他行，按帧合并执行。
+export function bindPetHits(programs, frames, petRows) {
+  const reviewed=[50006701,50006801,50009801,50012901,50013001,50013101,50013501,50018101,50018702,50021601,50024501,
+    50025501,50026202,50032101,50035401,50035501,50059903,50060003,50060103,50063901,50075503,50081401];
+  for(const id of reviewed) {
+    const source=petRows.get(String(id));
+    const tracks=frames[id].map(([frame,el])=>({frame,row:source?.find(d=>d.el===el)})).sort((a,b)=>a.frame-b.frame);
+    if(tracks.some(t=>!t.row)) throw Error(`特技伤害未关联 ${id}`);
+    const levels=programs[id];
+    const count=levels[0].parts.map(p=>p.hits);
+    if(id===50025501) count.splice(0,1,10);
+    if(id===50063901) count.splice(0,2,5,4);
+    for(const [lv,level] of levels.entries()) {
+      const pool=tracks.slice();
+      for(const [i,part] of level.parts.entries()) {
+        const hits=count[i],mixed=id===50025501||id===50063901;
+        const items=Array.from({length:hits},()=>{
+          const index=mixed?0:pool.findIndex(t=>t.row.ratios[lv]===part.ratio);
+          const t=index>=0 && pool.splice(index,1)[0];
+          if(!t || t.row.element!==part.element || part.basis!=='ATK') throw Error(`特技命中归属 ${id}/${lv+1}/${i}`);
+          return [t.frame,t.row.el,t.row.ratios[lv]];
+        });
+        const total=items.reduce((n,t)=>n+Math.round(t[2]*100),0);
+        if(total!==Math.round(part.ratio*part.hits*100)) throw Error(`特技命中合计 ${id}/${lv+1}/${i}`);
+        Object.assign(part,{nativeHits:items,hits,ratio:total/100/hits,nativeElementId:items[0][1],split:true});
+      }
+      if(pool.length) throw Error(`遗漏攻击 ${id}`);
+    }
+  }
+}
+
 export function compilePetPrograms(pets, builds, split) {
   const result = {};
   for (const [owner, pet] of Object.entries(pets)) {

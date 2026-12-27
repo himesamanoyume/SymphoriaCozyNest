@@ -116,10 +116,10 @@ export function evaluatePetTechnique(
   let contacts = 0;
   for (const [index, segment] of segments.entries()) {
     const target = targetAtCast(segment.element);
-    if ((skill.id === '50013001' || skill.id === '50013101') && index === 1) {
+    if ((skill.id === '50013001' && index===1 || skill.id==='50013101' && !index)) {
       for (const [i, branch] of branches.entries()) {
         addPetAttributes(branch.panel, panel.base, { 8: 450 });
-        branchLabels[i] = [...branchLabels[i], '首次攻击组后暴击伤害提高4.5%'];
+        branchLabels[i] = [...branchLabels[i], '暴击伤害提高4.5%'];
       }
     }
     // 疾风圣羽先发射再引爆，只有第二段享受本次特技的暴击率。

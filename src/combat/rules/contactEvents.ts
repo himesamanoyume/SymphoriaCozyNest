@@ -15,7 +15,8 @@ export function isElectricRelease(d: DamageComponent) {
 }
 const rules: Record<string, (d: DamageComponent, action: string) => Contacts | undefined> = {
   '10100301': d => d.nativeElementId === 101003110 || d.nativeElementId === 101003111 ? { finish: 'detonate' } : undefined,
-  '10100701': d => d.nativeSkillId === '10100704' ? { fourthBasic: true } : undefined,
+  '10100701': d => d.nativeSkillId === '10100704' && d.nativeElementId!==101007185 ? { fourthBasic: true } : undefined,
+  '10700313': d => d.nativeElementId===107003150 || d.nativeElementId===107003424 ? terminal : undefined,
   '10100801': d => d.balanceStage || d.nativeLabel?.startsWith('强化重击') ? { enhancedHeavy: true } : undefined,
   // 重击同时召唤魂影与魄影，未能区分分组归属，按首次命中触发一次魂影，不将七击全部算成魂影。
   '10101401': d => d.nativeSkillId === '10101410' ? { shadow: 'first' } : undefined,

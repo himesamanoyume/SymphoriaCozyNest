@@ -141,9 +141,9 @@ export async function probeRotation(c:Catalog) {
     const energy=data.petEnergy![link.techniqueId];
     // 独立从导出的原生元素组合还原预期时钟，不调用排轴调度器。
     const timing=data.skills[pet.skillId];
-    const tracks=program.parts.map(d=>contactFrames[pet.skillId]?.[d.nativeElementId!]);
+    const tracks=program.parts.map(d=>d.nativeHits?{player:0,frames:d.nativeHits.map(t=>t[0])}:contactFrames[pet.skillId]?.[d.nativeElementId!]);
     const direct=timing && tracks.length && tracks.every((t,j)=>t && t.player===tracks[0].player &&
-      t.frames.length===program.parts[j].hits && (!j||t.frames[0]>=tracks[j-1].frames[0]) && !techniqueTiming(pet.skillId,pet.parts![j].component));
+      t.frames.length===program.parts[j].hits && (!j||program.parts[j].nativeHits||t.frames[0]>=tracks[j-1].frames[0]) && !techniqueTiming(pet.skillId,pet.parts![j].component));
     const expected=direct?tracks.flatMap(t=>t.frames.map(n=>Math.round(n*1000/timing.fps))).sort((a,b)=>a-b):[];
     const mixed: number[]|undefined=({
       '50000102':[1417,...Array.from({length:6},(_,r)=>[1917,1947,1977].map(at=>at+500*r)).flat()],
@@ -165,7 +165,8 @@ export async function probeRotation(c:Catalog) {
       if(choices.length!==2) problems.push(`${key} 支付候选数 ${choices.length}`);
       for(const choice of choices) {
         const paid=check(`${key} ${choice.id}`,pair,[give,choice]);
-        const hit=paid.rows.find(row=>row.skillId===pet.skillId);
+        const frame=({50006701:77,50006801:101} as Record<string,number>)[pet.skillId];
+        const hit=paid.rows.find(row=>row.skillId===pet.skillId && (!frame || row.timeMs-row.startMs===Math.round(frame*1000/60)));
         if(!paid.completed||!hit||(hit.marksBefore?.[element]??0)-(hit.marks[element]??0)!==(choice.requirePayment?count:0)) problems.push(`${key} 实队产印与实付错误 ${choice.id}`);
         payments.push({id,tier:i+1,donor,element,paid:!!choice.requirePayment,before:hit?.marksBefore,after:hit?.marks});
       }

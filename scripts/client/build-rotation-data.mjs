@@ -10,7 +10,7 @@ import { buildSoulessence } from './build-soulessence.mjs';
 import { buildEquipment } from './build-equipment.mjs';
 import { buildGrowth, combatLimits } from './build-growth.mjs';
 import { buildPets } from './build-pets.mjs';
-import { compilePetPrograms } from './pet-programs.mjs';
+import { bindPetHits, compilePetPrograms } from './pet-programs.mjs';
 import { passiveRecovery } from './pet-restoration.mjs';
 import { buildEnemies, defenseReference } from './build-enemies.mjs';
 import { buildHeroes, cnTables, checkSkillTables, giftCatalog } from './cn-tables.mjs';
@@ -209,7 +209,8 @@ for (const file of pages('element-config')) {
     if (special && !joint && !heroElements.has(el)) {
       // 布鲁达收尾无 310 标签，三个同播放器攻击框与冲锋六击的五档合计均吻合。
       const finisher=special.id==='50018602' && el==='500186002' && precision.contacts[special.id]?.[el]?.frames.length===3;
-      if ((!/\b310\b/.test(f.get_types) && !finisher) || /擂台/.test(f.get_elementName) || !['1', '2'].includes(f.get_damageType)) continue;
+      const slash=special.id==='50063901' && /^50063900[2378]$/.test(el) && precision.contacts[special.id]?.[el];
+      if ((!/\b310\b/.test(f.get_types) && !finisher && !slash) || /擂台/.test(f.get_elementName) || !['1', '2'].includes(f.get_damageType)) continue;
       const formula = Number(/get_function_2=(\d+)/.exec(f.get_formulaParams)?.[1]);
       if (![2, 101].includes(formula)) continue; // 已损生命等条件公式不能折算为固定攻击倍率。
       const list = petRows.get(special.id) ?? [];
@@ -272,6 +273,7 @@ function splitDamage(rows, totals) {
 }
 function splitTechnique(id, element, totals) {
   const groups = new Map();
+  if(id==='50063901') return; // 旧轴两个阶段，按阶段内的原生判定分解。
   for (const row of petRows.get(id) ?? []) {
     if (row.element !== element) continue;
     const key = `${row.element}:${row.ratios.join(',')}`;
@@ -382,6 +384,8 @@ const pressure = cn.table('template_levelpressure').rows.map((r,i) => {
 });
 if (pressure.length !== 110) throw Error('等级压制表缺档');
 const petTechniques = compilePetPrograms(resources['pet-skills'], resources['pet-builds'], splitTechnique);
+bindPetHits(petTechniques,precision.petFrames,petRows);
+delete precision.petFrames;
 for (const {parts} of petTechniques['50018602']) {
   if (parts.length!==2 || parts.some((p,i)=>p.nativeElementId!==500186001+i || p.hits!==precision.contacts['50018602'][p.nativeElementId].frames.length)) throw Error('布鲁达冲锋与收尾未通过逐档核对');
 }

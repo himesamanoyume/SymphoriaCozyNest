@@ -210,11 +210,11 @@ export function contactSchedule(parts:readonly Part[],
   for (const [index,{part,skipped,derived}] of parts.entries()) {
     const d=part.component;
     if (index && (part.delayMs || part.beforeAction)) return;
-    if (d.mark || d.markParent || skipped) break;
+    if (d.mark || d.markParent || skipped || part.source==='pet' && d.secondary) break;
     if (derived || d.nativeSkillId!==owner || isSummonHit(d) || d.discharge || d.coffinCycles
       || d.mapleField || d.bloom || d.secondary || !d.hitFrames || part.source==='pet' && techniqueTiming(part.skillId,d)) return;
     const track=contactOf(d);
-    if (!track || player!==undefined && track.player!==player || track.frames[0]<previous) return;
+    if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !d.nativeHits && owner!=='11100113') return;
     player=track.player;
     previous=track.frames[0];
     for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:charge+Math.round(frame*1000/timing.fps)});
@@ -226,7 +226,7 @@ export function contactSchedule(parts:readonly Part[],
   events.sort((a,b)=>a.at-b.at);
   const last=events[events.length-1];
   if (last.at>Math.round(duration) || events[0].at<=0) return;
-  const payment=paymentFrames[owner], at=Math.round(payment*1000/timing.fps);
+  const payment=paymentFrames[owner]??({50006701:77,50006801:101} as Record<string,number>)[owner], at=Math.round(payment*1000/timing.fps);
   // 费用跟在对应命中后。若用户给更晚的攻击填了收支，保留录入顺序，不能借用未来库存。
   const paidAt=payment && player===(owner==='10900149'?1:0) && events.some(e=>e.at===at) && !events.some(e=>{
     if (e.at<=at || e.hit) return false;

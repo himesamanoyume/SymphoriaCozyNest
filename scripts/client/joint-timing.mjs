@@ -9,7 +9,13 @@ const grouped={10100726:[5,101007154],11200126:[6,112001251]};
 // 同帧碰撞、资源目录或第 40 帧的自身特效当作本次攻击。
 export function jointTiming(ids,owners,timings) {
   const shared=new Map(),active=new Map(),unmasked=new Set(),locks={},groups={};
+  const story=[];
   function read(index,kind,id,path,type,via,text) {
+    if (['40007562','40007563'].includes(id) && kind==='ref' && text.endsWith('/ast_500072017.asset') && path.startsWith('player[0].')) story.push([id,path.split('.resolved.view.').at(-1)]);
+    if (id==='40007562' && path.startsWith('player[0].') && type.endsWith('ConfigTSwitchSkillIndexElementParams') && kind==='object') {
+      const f=fields(text);
+      if(f.get_elementConfigId==='500072017') story.push([f.get_elementName,f.get_skillID,f.get_subSkillIndex]);
+    }
     if (!ids.has(id) && id!=='50009802' && !grouped[id]) return;
     if (kind==='ref' && slot.test(path)) {
       if (id==='50009802') shared.set(index,{path,text,rows:[]});
@@ -55,6 +61,10 @@ export function jointTiming(ids,owners,timings) {
     return true;
   }
   function finish(contacts) {
+    // 乌尔的播放器 1 由剧情专用技能切入，普通合击不叠加剧情吼叫。
+    assert.deepEqual(story,[['40007562','get_elementDataList[0]'],['剧情用合击','50007204','1'],['40007563','get_elementDataList[0]']]);
+    assert.deepEqual(timings['50007204'].players,{0:130,1:219});
+    assert.deepEqual(contacts['50007204']?.[500072007],{player:0,frames:[40]});
     assert.equal(active.size,8);
     const id='50009804';
     for (const [path,source] of active) {

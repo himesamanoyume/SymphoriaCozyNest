@@ -11,6 +11,27 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('保留原奇波行键，逐框还原同倍率、交错和同帧攻击，收尾不漏削韧',()=>{
+  for(const [id,frames,els] of [
+    ['500181',[22,34,46,58,70,82,94,121,132,135,138],[1,5,1,5,1,5,1,6,2,2,2]],
+    ['500255',[31,34,92,95,98,149,154,159,164,169],[0,0,2,2,2,4,4,4,4,4]],
+    ['500639',[24,29,34,105,126,172,183,186,189],[2,2,2,3,3,7,8,8,8]],
+    ['500262',[24,49,61,112,144,149,154],[2,2,11,10,4,4,4]],
+    ['500067',[20,20,34,34,48,48,77],[2,2,2,2,2,2,1]],
+    ['500601',[14,19,28,93,117,122,125,128,198,205,212,220,227],[0,0,5,1,2,3,3,3,6,6,6,6,6]],
+  ] as const) {
+    const {pet,run,replay}=example(id);
+    for(const axis of [[pet],replay([pet])]) {
+      const rows=run(axis).rows.filter(r=>!r.derived);
+      expect(rows.map(r=>r.timeMs),id).toEqual(frames.map(f=>Math.round(f*1000/60)));
+      expect(rows.map(r=>r.calculations![0].result.component.nativeElementId),id).toEqual(els.map(n=>+id*1000+n));
+      expect(rows.at(-1)!.enemies[0].toughness,id).toBeLessThan(rows[0].enemies[0].toughness);
+      if(id==='500255') expect(rows.map(r=>r.calculations![0].result.component.ratio)).toEqual([...Array(5).fill(204),...Array(5).fill(136)]);
+      if(id==='500601')expect(rows.slice(0,2).map(r=>r.marks.地??0)).toEqual([0,1]);
+    }
+  }
+});
+
 it('布鲁达第13帧获得架势效率，六击冲锋三击收尾，旧合计行与新轴均只施放一次',()=>{
   const {pet,run,replay}=example('500186');
   const r=run([pet]);
@@ -355,7 +376,7 @@ it('米砂有种子与无种子时，拾取详情均绑定原编辑行',()=>{
 });
 
 it('合击同帧先英雄，异帧各算命中，弹道退到自身动作末；等待与完整后摇只计算一次',()=>{
-  for (const [id,ms] of [['500001',667],['500066',733],['500181',750],['500002',1550],['500098',667],['500072',3650]] as const) {
+  for (const [id,ms] of [['500001',667],['500066',733],['500181',750],['500002',1550],['500098',667],['500072',667]] as const) {
     const {open,joint,run,replay}=example(id);
     const start=open.durationMs+100;
     const segments=[open,{...joint,delayMs:100,parts:joint.parts!.map(p=>({...p,delayMs:100}))}];
@@ -371,7 +392,7 @@ it('合击同帧先英雄，异帧各算命中，弹道退到自身动作末；�
 it('合击衔接取双方命中、英雄全输入和奇波按键屏蔽的最晚时点，未知形态保留动作末',()=>{
   for (const [heroId,pet,ms] of [['101003','500098',833],['101003','500125',1150],['101003','500814',1167],['101003','500001',1200],
     ['102001','500098',833],['112001','500098',1033],['107002','500098',1417],['101007','500098',5767],['109002','500098',3217],
-    ['101003','500072',4133],['101003','500002',4133]] as const) {
+    ['101003','500072',833],['101003','500002',4133]] as const) {
     const team=assembleTeam(catalog,[{heroId,level:100,grade:0,pet,equipment:[]}]);
     const action=(kind:string)=>team.actions.find(a=>a.kind===kind&&!a.requirePayment)!;
     const basic=action('普攻'),joint=action('星结合击'),echo=action('星鸣技');

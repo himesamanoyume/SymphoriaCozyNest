@@ -117,7 +117,11 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     101008185:[101008111,101008186],101008187:[101008118,101008188],101008189:[101008084,101008190],
     109001359:[299],109001362:[299],108005175:[699,108005181,199,108005181],
     109001360:[299],109001361:[799],107002264:[599,799],108002268:[899,399],112002121:[999,699]};
-  const gateOwners=new Set(['10100843','10100813','10900104','10900143','10900149','10800512','10900113','10700213','10800213','11200213']);
+  gates[107003167]=[107003150,899,98,599,95,107003424];
+  gates[111001332]=[111001333,799,111001569,299,111001570,111001334];
+  const gateOwners=new Set(['10100843','10100813','10900104','10900143','10900149','10800512','10900113','10700213','10800213','11200213','10700313']);
+  const petFrames={},storyHits=[];
+  gateOwners.add('11100113');
   let gate, earth, earthRef, earthResolved;
   const own=new Map(), summon=[], pulse={}, buffRefs=new Map();
   const butterfly=butterflyEvidence();
@@ -204,7 +208,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
         if (gates[key]) {
           assert(behavior.valid && !branches.has(`${id}:${key}`),`${id}/${key} ${path} ${behavior.valid}`);
           const held=key.startsWith('101008');
-          assert.deepEqual([f.get_consume,+f.get_consumeLayerNum],held?['false',2]:['true',1]);
+          assert.deepEqual([f.get_consume,+f.get_consumeLayerNum],held?['false',2]:['true',key==='111001332'?2:1]);
           if (held) assert.equal(f.get_describe,'2地/2光');
           else {
             assert.equal(+behavior.player,id==='10900149'?1:0);
@@ -331,6 +335,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
           const sub=path.slice(gate.path.length);
           if (/^\.get_injectElementData(List_[12]\[0\]|Effects\[[01]\]\.get_elements\[[01]\])$/.test(sub)) {
             gate.children.push(+text.match(/ast_(\d+)\.asset$/)[1]);
+            if (['107003167','111001332'].includes(gate.key) && sub.startsWith('.get_injectElementDataList_')) event=gate.behavior;
             if (gate.held) {
               assert.equal(sub,`.get_injectElementDataList_${gate.children.length}[0]`);
               event=gate.behavior;
@@ -378,6 +383,11 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   }
   function append({id,player,frame,valid},el) {
     if (!owners.get(id)?.has(el)) return;
+    if(id==='50007204' && el===500072007 && valid) {
+      storyHits.push([+player,frame]);
+      if(player==='1')return;
+    }
+    if (valid && player==='0' && id.startsWith('5')) (petFrames[id]??=[]).push([frame,el]);
     const key=`${id}:${el}`;
     if (!valid || (variants.has(key) && variants.get(key)!==player)) excluded.add(key);
     variants.set(key,player);
@@ -389,6 +399,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     if (excluded.has(id) || excluded.has(key) || new Set(frames).size!==frames.length) continue;
     (contacts[id] ??= {})[el]={player:+variants.get(key), frames:frames.sort((a,b)=>a-b)};
   }
+  assert.deepEqual(storyHits,[[0,40],[1,118]]);
   const jointEvidence=joint.finish(contacts);
   for (const [id,expected] of Object.entries(properties)) {
     const p=profiles[id];
@@ -420,7 +431,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   assert.equal(contacts['11200213'][112002105].frames[0],pulse.frame);
   assert.equal(branches.size,Object.keys(gates).length+1);
   for (const [pair,children] of branches) assert.deepEqual(children,gates[pair.split(':')[1]],pair);
-  assert.deepEqual(payments,{10900104:29,10900143:13,10900149:29,10900113:183,10800512:86,10700213:143,10800213:192,11200213:164});
+  assert.deepEqual(payments,{10900104:29,10900143:13,10900149:29,10900113:183,10800512:86,10700213:143,10800213:192,11200213:164,10700313:227,11100113:212});
   for (const [id,frame] of Object.entries(payments)) assert(Object.values(contacts[id]).some(t=>t.frames.includes(frame)),id);
   assert(contacts['10800512'][108005100].frames.includes(earth));
   assert.deepEqual(charge,[30,30,30,30]);
@@ -449,7 +460,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     area:[0,'true',6000,3000],collision:[12,7,0],inject:[0,0],element:500209001});
   assert.deepEqual(contacts['50020901'][grove.element],{player:0,frames:[28]});
   const forest={element:grove.element,spawn:grove[3],wood:grove[6],buff:grove[8],fps:timings['50020901'].fps};
-  return {digest,profiles,marks,contacts,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attacks.finish(contacts),vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  return {digest,profiles,marks,contacts,petFrames,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attacks.finish(contacts),vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }
