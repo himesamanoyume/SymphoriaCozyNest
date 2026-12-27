@@ -275,6 +275,36 @@ for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=1
   }
   heroBuilds++;
 }
+// 触发包下两条互斥子路径均包含首击，只取一次；其他直接判定从原始轨道读入。
+const multiPayments=[];
+for(const [id,gates] of [[10800113,[[108001267,'火'],[108001262,'风']]],[10300213,[[103002273,'雷'],[103002274,'火']]],[10101013,[[101010210,'风'],[101010209,'光']]]] as const) {
+  const expected=raw.tracks.filter(t=>t.skill===id&&t.enabled&&!t.group&&!t.player&&references.has(`${id}:${t.el}`)).map(t=>[t.frame,t.el]);
+  if(id===10800113)for(const el of [108001029,108001246]) {
+    const pair=refs(el,id,0).filter(t=>t.route.includes('.get_injectElementDataList_'));
+    verify(pair.length===2 && pair[0].frame===pair[1].frame && pair.every((t,i)=>t.route.endsWith(`List_${i+1}[0]`)),`忒拉拉互斥首击 ${el}`);
+    expected.push([pair[0].frame,el]);
+  }
+  if(id===10300213)for(const player of [0,1]) {
+    const buff=object(103002420);
+    verify(same(refs(103002420,id,player).map(t=>t.frame),[300]) && buff.attr===1 && buff.params[0]===1000 && +buff.time===30000 && buff.params[11]===2,'红宝石二弦爆炸后加攻');
+    verify(same(raw.tracks.filter(t=>t.skill===id&&t.enabled&&!t.group&&t.player===player&&references.has(`${id}:${t.el}`)).map(t=>[t.frame,t.el]),expected),'红宝石两播放器');
+  }
+  expected.sort((a,b)=>a[0]-b[0]);
+  const costs=gates.flatMap(([el,element])=>refs(el,id,0).map(t=>({frame:t.frame,element,el})));
+  const team=assembleTeam(catalog,[{heroId:String(id).slice(0,6),grade:0,level:100,pet:null,equipment:[]}]);
+  const give=team.actions.find(a=>a.kind==='星鸣技'&&!a.requirePayment)!;
+  const gift={...give,parts:give.parts!.map((p,i)=>i?p:{...p,produce:{火:2,雷:1,光:3,风:3}})};
+  for(const action of team.actions.filter(a=>a.skillId===String(id)&&a.kind==='星决技')) {
+    const payment=action.parts!.filter(p=>p.component.mark);
+    const paid=gates.flatMap(([,el])=>costs.filter(c=>c.element===el).slice(0,payment.find(p=>p.component.element===el)?.consume[el]??0));
+    const result=simulateRotation({actors:team.actors,data,effects:[],waves:targetWave(),segments:[gift,...team.replay([action])],strict:true});
+    const rows=result.rows.filter(r=>r.skillId===String(id)&&!r.derived);
+    const at=(f:number)=>Math.round(f*1000/60);
+    verify(!!result.completed&&same(rows.filter(r=>r.type==='normal').map(r=>[r.timeMs-r.startMs,r.calculations?.[0].result.component.nativeElementId]),expected.map(([f,el])=>[at(f),el])),`星决原始判定 ${action.id}`);
+    verify(same(rows.filter(r=>r.type==='overload').map(r=>[r.timeMs-r.startMs,r.element]),paid.map(c=>[at(c.frame),c.element])),`星决原始支付 ${action.id}`);
+    multiPayments.push({id,variant:action.id,expected,paid});
+  }
+}
 const hitRows=new Map<string,number[]>(),petAudit=[];
 const damageIds=new Set<number>(raw.inventory.filter(e=>e.type==='ConfigTDamageElementParams'&&[2,101].includes(e.formula)).map(e=>e.el));
 const bySkill=group(levels,x=>String(x.skillId));
@@ -534,7 +564,7 @@ for(const maxMs of [1916,1917,1946,1947,1977,2417,4476,4477]) {
 }
 const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{...levelReport,unresolved:levelReport.unresolved.size},
   groups:distribution(tracks,x=>x.status),timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
-  heroBuilds,checkedFrames,patternFrames,aggregateChecks,wisdomHits,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
+  heroBuilds,checkedFrames,patternFrames,aggregateChecks,wisdomHits,multiPayments:multiPayments.length,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
   resistanceSamples:resistances.length,gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
   heavyChecks:heavyChecks.length,heavyHits:heavyChecks.reduce((n,v)=>n+v.hits,0),switchChecks:switchChecks.length,
   propertyRefs:distribution(statusEffects,s=>s.evidence),switchRefs:distribution(switches,s=>classifyReference(s.refs)),petPayments:distribution(petPayments,s=>s.scope),
@@ -544,7 +574,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  petAudit,rings,resistances,grades,costs,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,
+  petAudit,rings,resistances,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,validBulletRoots:raw.bullets,
   statusEffects,switches,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});

@@ -107,8 +107,8 @@ it('红宝石普通攻击不开红温，星决按定弦获得六或九层，不�
     expect(first.panel['21'] ?? 0).toBe(0);
     expect(next.panel['21'] ?? 0).toBe(grade ? 1800 : 0);
     expect(next.panel['1001'] ?? 0).toBe(0); // 仅第一段不是星决末击
-    const finisher = compileSkills('103002', heroes['103002'], {}, bundle, grade).flatMap(s => s.damage).find(d => d.nativeElementId === 103002185)!;
-    const result = run([{ component: finisher, consume: {}, produce: {} }, action('01')]);
+    const damage = compileSkills('103002', heroes['103002'], {}, bundle, grade).flatMap(s => s.damage);
+    const result = run([103002184,103002185].map(el=>({component:damage.find(d=>d.nativeElementId===el)!,consume:{},produce:{}})));
     expect(result.rows[0][0].snapshot.panel['1001'] ?? 0).toBe(0);
     expect(result.rows[1][0].snapshot.panel['1001'] ?? 0).toBe(grade ? 1000 : 0);
   }

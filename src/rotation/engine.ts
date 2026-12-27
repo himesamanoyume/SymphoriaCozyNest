@@ -10,7 +10,7 @@ import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt } from '../comb
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
-import { coffinSchedule, contactSchedule, enhancedBoxing, jointSchedule, matchesBridge, playerDuration, recoveryWindows, volleyTimes } from './contacts';
+import { coffinSchedule, contactSchedule, enhancedBoxing, jointSchedule, matchesBridge, playerDuration, recoveryWindows, splitUltimate, volleyTimes } from './contacts';
 import {paidVariants} from '../data/combatRules';
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import { criticalBranches, type CriticalState } from '../combat/engine/critical';
@@ -2115,9 +2115,12 @@ export class RotationRunner {
     let recoveryEnd=end;
     const rowStart=state.rows.length;
     const coffin=coffinPreview ? coffinSchedule(planned,this.input.data.skills,chainMs) : undefined;
+    const split=hero && actionKind==='星决技' ? splitUltimate(action.skillId,planned,this.input.data.skills[action.skillId],chainMs) : undefined;
+    const bond=split?.owner==='10101013';
+    const ignite=split?.owner==='10800113';
     const schedule=wisdom ? {owner:action.skillId,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]}
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
-      : coffin || (!tick && !summon && !field && !electric && (!form || form.useContactFrames)
+      : split || coffin || (!tick && !summon && !field && !electric && (!form || form.useContactFrames)
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
     const native=wisdom ? action.skillId : coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
@@ -2156,7 +2159,7 @@ export class RotationRunner {
     const buffAt=buff ? start+Math.round(buff[0]*1000/timing.fps) : undefined;
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
-    if (schedule) end=Math.min(start+(earlyMark??schedule.events[0].at),petBuffAt??Infinity,
+    if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
     if (end > this.maxMs) {
@@ -2228,7 +2231,7 @@ export class RotationRunner {
     this.recoverUntil(Math.max(start,state.time), end, action.actor);
     if (!tick && energy && action.source === 'pet' && actor.petResources?.afterCast) energy.petBoostUntil = end + 16000;
     // 米蒂第0帧已启动；艾妮丝与首击同帧注入，首次治疗随施放事件派发。
-    if (!tick && energy && action.source === 'hero' && !follow && !fromStart) startPulse(energy, action.skillId, actionKind, end);
+    if (!tick && energy && action.source === 'hero' && !follow && !fromStart && !bond) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
     const actCast = options.summonHit?.cast ?? options.petCycle?.cast ?? state.actions + 1;
     if (wisdom) {
@@ -2329,6 +2332,15 @@ export class RotationRunner {
       ...(carryTarget ? { target: carryTarget } : {}),
     },action.source==='pet'?'pet':'main',options.incoming);
     if (!tick) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId }, castTargets);
+    if (ignite) signal('ignite');
+    if (split?.owner==='10300213' && forms.ruby) {
+      const paid=planned.filter(p=>!p.skipped&&p.part.component.mark);
+      if(paid.length) {
+        // 303/304 帧检查实付层数；无限弹药起点按检查时刻估算。
+        forms.ruby.unlimitedEnd=(start+Math.round((grade>=2?304:303)*1000/60))/1000+forms.ruby.unlimited;
+        if(grade>=1)forms.ruby.seventhUntil=(start+Math.round((paid.some(p=>p.part.component.element==='火')?300:173)*1000/60))/1000+15;
+      }
+    }
     const healing = action.source === 'hero' && planned.some(item => !item.skipped && healingCast(action.skillId, actionKind, item.part.component));
     if (healing && energy && energySoul?.id === '1901150' && triggerReady(state, actor.index, energySoul.id, 6, end)) {
       restore(energy, energySoul.amount);
@@ -2441,7 +2453,7 @@ export class RotationRunner {
       const firstInPart=!onlyHit;
       const payPet=petPayment && !petPayment.execute && petPayment.index===partIndex && petPayment.hit===onlyHit;
       const gainSecond=splitMark && !part.component.mark && end-start===Math.round((splitMark==='地'?31:73)*1000/60);
-      const perMark=(schedule?.owner==='11200113'||schedule?.owner==='11200141'&&schedule.player===3) && part.component.mark && onlyHit!==undefined;
+      const perMark=(bond||schedule?.owner==='11200113'||schedule?.owner==='11200141'&&schedule.player===3) && part.component.mark && onlyHit!==undefined;
       if(perMark) part={...part,consume:{[part.component.element]:1}};
       if(payPet)part={...part,consume:{...part.consume,...petCost},produce:firstInPart?part.produce:{}};
       if(gainSecond)part={...part,produce:{...firstInPart&&part.produce,[splitMark]:1},consume:firstInPart?part.consume:{}};
@@ -2487,14 +2499,14 @@ export class RotationRunner {
       }
       const contacts = contactEvents(partSkillId, part.component, partKind);
       const stageSignal=item.signal;
-      if (firstInPart && stageSignal?.afterHit===0) signal(stageSignal.kind);
+      if (firstInPart && stageSignal?.afterHit===0 && !bond) signal(stageSignal.kind);
       if (firstInPart && contacts?.enhancedBasic) signal('enhancedBasic');
       if (hero==='109002' && part.component.basicStage===6 && !sixth) { signal('courage'); sixth=true; }
       const effects = part.source === 'pet' ? petEffects : this.input.effects;
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const igniteCast = firstInPart && !blooming && !tick && part.source === 'hero' && !isSummonHit(part.component)
-        && rememberAction(forms, actor, part, actionKind, buffAt??end, item === planned[0]);
-      if (igniteCast) signal('ignite');
+        && rememberAction(forms, actor, part, actionKind, ignite?start+split.cast:buffAt??end, item === planned[0]);
+      if (igniteCast && !ignite) signal('ignite');
       const hitCount = item.burn ? 1 : Math.max(1, hits);
       const combo=!blooming && (tick==='法阵周期' || hero && !part.component.secondary) && hits && part.component.type==='normal' && !isSummonHit(part.component)
         ? this.input.actors.find(member=>member.heroId==='199008' && (member.index===actor.index || (member.grade??0)>=1)
@@ -2942,9 +2954,21 @@ export class RotationRunner {
         return true;
       };
       let pendingSpawn=coffin ? start+coffin.spawn : undefined;
+      // 264 帧为嵌套状态，271 帧直接注入；以可确认的直接注入为结缘起点。
+      let pendingBond=bond ? start+Math.round(271*1000/60) : undefined;
+      const applyBond=()=>{
+        signal('bond');
+        if (energy) startPulse(energy,'10101061','星决技',end);
+        if (forms.bond) forms.bond.until=end/1000+10;
+        pendingBond=undefined;
+      };
       let pendingBuff=petBuffAt;
       let pendingReceipt=receipt ? start+Math.round(receiptFrame*1000/timing.fps) : undefined;
       for (const event of schedule.events) {
+        if (pendingBond!==undefined && pendingBond<=start+event.at) {
+          if (!advanceContact(pendingBond)) break;
+          applyBond();
+        }
         if (receipt && pendingReceipt!==undefined && pendingReceipt<=start+event.at) {
           if(!advanceContact(pendingReceipt)) break;
           const part={...planned[0].part,consume:{},produce:receipt};
@@ -2962,7 +2986,11 @@ export class RotationRunner {
           pendingBuff=undefined;
         }
         if (!advanceContact(start+event.at) || (jointTarget && !jointTarget.alive)) break;
-        if('execute' in event && event.execute)resolvePetExtras(planned[event.index].part,actionKind);
+        if (bond && planned[event.index].part.component.markParent) {
+          const item=planned[event.index];
+          const [component]=markExtras(action.skillId,'光',1);
+          resolvePart({...item,part:{...item.part,component}},event.index,0);
+        } else if('execute' in event && event.execute)resolvePetExtras(planned[event.index].part,actionKind);
         else resolvePart(planned[event.index],event.index,event.hit);
         // 同一攻击框先命中，再按实付触发超限和附伤。其余直接判定继续沿原播放器推进。
         if (schedule.paidAt===event.at) {
@@ -2974,6 +3002,7 @@ export class RotationRunner {
         }
         if (!waveAlive(state,wave).length) break;
       }
+      if (pendingBond!==undefined && !cutoff && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingBond)) applyBond();
       // 击杀停在致命一击；换波空档与后摇重叠，剩余判定不转移到新一波。
       if (!cutoff && pendingSpawn!==undefined && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingSpawn)) updateCoffin();
       if (!cutoff && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length) {

@@ -32,7 +32,8 @@ const rules: Record<string, (d: DamageComponent, action: string) => Contacts | u
 };
 // 仅这些末组可证明终结击命中，不能按编辑行的相邻关系猜测。
 const finishes: Record<string, number> = {
-  '10100713': 101007120, '10300213': 103002185, '10800101': 108001186, '10900212': 109002155, '19900301': 199003213,
+  // 红宝石二定弦 103002420 在两套播放器均挂第300帧爆炸，后面四击已受益。
+  '10100713': 101007120, '10300213': 103002184, '10800101': 108001186, '10900212': 109002155, '19900301': 199003213,
 };
 const terminal: Contacts = { finish: 'finishHit' };
 export function contactEvents(skill: string, d: DamageComponent, action: string) {

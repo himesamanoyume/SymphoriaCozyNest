@@ -310,6 +310,40 @@ it('星决在对应攻击帧付印，末音双属性同帧各一次，后续命�
   }
 });
 
+it('消费包中的首击按两分支择一，星决实付逐属性落在对应判定，提前截止不扣后续印记',()=>{
+  for(const [id,expected,frames] of [
+    ['108001',[98,128,138,148,158,168,178,188,198],[98,128]],
+    ['103002',[117,125,133,141,149,157,165,173,181,189,197,205,213,221,229,237,261,284,288,292,300,307,313,319,325],[173,300]],
+    ['101010',[136,145,151,157,163,219,225,231,237,272,278,284],[219,225,231,272,278,284]],
+  ] as const){
+    const {input,plans,cast,meta,skills}=setup(id);
+    const variants=paymentVariants(plans.find(p=>p.kind==='星决技')!);
+    const paid=variants.at(-1)!;
+    const give={...cast,parts:cast.parts!.map((p,i)=>i?p:{...p,produce:{风:3,光:3,火:2,雷:1}})};
+    const ms=(f:number)=>Math.round(f*1000/60);
+    const restored=assembleAxis(solutionToAxis({segments:[paid]},'paid'),skills,meta,indexCastParts(plans)).segments[0];
+    for(const ult of [variants[0],paid,restored]) {
+      const segments=[give,ult];
+      const result=simulateRotation({...input,segments,strict:true});
+      expect(result.completed,result.invalidReason).toBe(true);
+      const rows=result.rows.filter(r=>r.skillId===ult.skillId);
+      expect(rows.filter(r=>r.type==='normal').map(r=>r.timeMs-r.startMs),id).toEqual(expected.map(ms));
+      const costs=rows.filter(r=>r.type==='overload'&&!r.derived);
+      if(ult===variants[0]) {expect(costs).toHaveLength(0);continue;}
+      expect(costs.map(r=>r.timeMs-r.startMs),id).toEqual(frames.map(ms));
+      if(id==='101010') {
+        expect(rows.filter(r=>r.type==='true').map(r=>r.timeMs-r.startMs)).toEqual([272,278,284].map(ms));
+        expect(costs.map(r=>r.marks[r.element])).toEqual([2,1,0,2,1,0]);
+      } else {
+        const fire=costs.find(r=>r.element==='火')!;
+        expect(rows.filter(r=>r.derived&&r.type==='overload').map(r=>r.timeMs-fire.timeMs)).toEqual([1000,2000,3000,4000,5000,6000]);
+      }
+      const short=simulateRotation({...input,segments,maxMs:costs[1].timeMs-1});
+      expect(short.rows.filter(r=>r.skillId===ult.skillId&&r.type==='overload'&&!r.derived)).toHaveLength(1);
+    }
+  }
+});
+
 it('勇气之灵第180帧生成，本体192帧付款，降临195帧产冰，搜索能在后摇内击杀',async()=>{
   const {plans,input}=setup('108002');
   const variants=paymentVariants(plans.find(p=>p.kind==='星决技')!);

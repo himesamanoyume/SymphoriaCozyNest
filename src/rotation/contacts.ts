@@ -252,6 +252,41 @@ function misaSchedule(echo:boolean,parts:readonly Part[],timings:RotationData['s
   return {owner,player:0,charge:ms(base),events,last:last.index,tail:parts.length,paidAt:undefined};
 }
 
+// 各属性独立注入，保留同帧本体→超限→附伤的顺序。红宝石两播放器判定相同；
+// 忒拉拉的两个消费包无论是否实付都注入同一首击，不能再加一次未付款分支。
+const splitUltimates:Record<string,{body:Record<number,number[]>;cost:Record<string,number[]>;cast:number}>={
+  '10800113':{body:{108001029:[98],108001246:[128,138,148,158,168,178,188,198]},cost:{火:[98],风:[128]},cast:95},
+  '10300213':{body:{103002008:Array.from({length:16},(_,i)=>117+i*8),103002267:[261],103002266:[284,288,292],103002184:[300],103002185:[307,313,319,325]},cost:{雷:[173],火:[300]},cast:114},
+  '10101013':{body:{101010162:[136,145,151,157,163],101010165:[219,225,231,237],101010166:[272,278,284]},cost:{风:[219,225,231],光:[272,278,284]},cast:1},
+};
+
+export function splitUltimate(owner:string,parts:readonly Part[],timing:RotationTiming,duration:number) {
+  const rule=splitUltimates[owner];
+  if (!rule || timing?.fps!==60 || duration!==playerDuration(timing,0)) return;
+  const ms=(frame:number)=>Math.round(frame*1000/60);
+  const events:Contact[]=[], payments=new Map<string,number[]>();
+  let last=-1;
+  for (const [index,{part,derived,skipped}] of parts.entries()) {
+    const d=part.component;
+    if (part.skillId!==owner || part.source!=='hero' || derived || index && (part.delayMs || part.beforeAction)) return;
+    if (d.mark || d.markParent) {
+      const frames=d.markParent ? payments.get(d.markParent) : rule.cost[d.element]?.slice(0,skipped?1:d.hits);
+      if (!frames?.length || !skipped && d.mark && frames.length!==d.hits) return;
+      if (d.mark) payments.set(d.key,frames);
+      for(const [hit,frame] of frames.entries())events.push({index,hit,at:ms(frame)});
+      continue;
+    }
+    const frames=rule.body[d.nativeElementId!];
+    if (skipped || d.nativeSkillId!==owner || frames?.length!==d.hits || index &&
+        (Object.values(part.produce).some(Boolean)||Object.values(part.consume).some(Boolean)))return;
+    for(const [hit,frame] of frames.entries())events.push({index,hit,at:ms(frame)});
+    last=index;
+  }
+  if(last<0)return;
+  events.sort((a,b)=>a.at-b.at);
+  return {owner,player:0,charge:0,events,last,tail:parts.length,paidAt:undefined,cast:ms(rule.cast)};
+}
+
 /** 一次施放只用一套播放器和时钟。已录入行间等待、分支未对齐、弹道混合或
  * 多个普攻子动作时保留原有顺序；不把彼此独立的第 0 帧当作同时开始。 */
 export function contactSchedule(parts:readonly Part[],
