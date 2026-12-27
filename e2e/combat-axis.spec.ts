@@ -236,6 +236,20 @@ test('缓存返回不同批次的技能公式时显示具体文件，不把正�
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('symphoria.axis.v1')!).segments)).toEqual(corrected.segments);
 });
 
+test('璐璐卡星鸣旧键可选加速蓄力，追加后仅保存真实动作',async({page})=>{
+  const share={...corrected,heroId:'108002',heroName:'璐璐卡',groups:[],
+    segments:[{...corrected.segments[0],componentKey:'10800212:0',produce:{},consume:{},groupId:null}]};
+  await page.addInitScript(value=>localStorage.setItem('symphoria.axis.v1',JSON.stringify(value)),share);
+  await page.goto('/builds');
+  await expect(page.locator('.axis-seg')).toHaveCount(1);
+  await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
+  await page.locator('.cbx-panel .cbx-option').filter({hasText:'星鸣后加速二段蓄力'}).click();
+  await expect(page.locator('.axis-seg')).toHaveCount(3);
+  const keys=await page.evaluate(()=>JSON.parse(localStorage.getItem('symphoria.axis.v1')!).value.segments.map((s:{componentKey:string})=>s.componentKey));
+  expect(keys[0]).toBe('10800212:0');
+  expect(keys.slice(1).every((k:string)=>k.startsWith('10800201:seg:'))).toBe(true);
+});
+
 test('反击后沿用原下拉选接完整普攻，保存实际段和支援条件，不保存快捷选项', async ({ page }) => {
   const supportFacts = { '107002': { ultimateToHeavyMs: 3000 } };
   const share = { ...corrected, heroId: '112001', heroName: '姬瑟贝露', groups: [], supportFacts, favorability: { '112001': 10, '107002': 0 },

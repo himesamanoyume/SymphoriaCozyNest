@@ -84,7 +84,7 @@ export function continuations(skills: readonly ParsedSkill[], rows: readonly Row
     if (row.skipped && !d.mark && !d.markParent) { active = undefined; savedStage = 0; result.delete(index); continue; }
     if (row.signal?.kind === 'bond') bondUntil = now + 10;
     if (casts[i].start || (!row.derived && actionOf(d) === '突刺')) active = undefined;
-    if (!row.derived && !d.mark && !d.markParent && !d.secondary && !isSummonHit(d)) {
+    if (!row.derived && !d.mark && !d.markParent && !d.secondary && (!isSummonHit(d) || (d.summonCast && casts[i].start))) {
       const skill = d.key.split(':')[0], kind = actionOf(d);
       let follow = rules[skill]?.(d, kind);
       if (kind === '极限反击' && skill === '10400121') follow = block('10400101:5', '极限反击后派生跃击');
