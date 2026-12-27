@@ -5,6 +5,7 @@ import locked from '../../scripts/client/rules.lock.json';
 import { clientVersion, pagesFor } from '../../scripts/client/pick-version.mjs';
 import { pulseBonuses } from '../../scripts/client/build-pets.mjs';
 import { masteryConstants } from '../../scripts/client/build-growth.mjs';
+import { projectileAudit } from '../../scripts/client/check-precision-export.mjs';
 import { checkHeroBuffEvidence } from '../../scripts/client/hero-buff-evidence.mjs';
 import manifest from '../../src/data/combat-manifest.json';
 import { dataUrl, DataVersionError, fetchJSON } from '../../src/data/client';
@@ -59,6 +60,22 @@ it('无效攻击的增益旁证逐档核验，不放过中间档、相反符号�
   const errors=checkHeroBuffEvidence(b).join('\n');
   for(const key of ['10700213:4:107002285','10700313:8:107003263','48006601:12:108002071','11200113:12:112001272']) expect(errors).toContain(key);
 });
+it('弹道按对象身份验收，环形与普通发射只认相同技能和播放器的资源路径',()=>{
+  const audit=projectileAudit(),type='Azur.Core.MMap.ConfigBulletConfig';
+  for (const id of ['1','2','3','4','5']) {
+    const slot=id==='2'?'get_ringShootDataConfig':'get_bullets[0]';
+    audit.read(['link','skill','10',`player[1].track[2].resolved.view.get_bulletShootDataConfigs[0].${slot}.get_bulletId`,'OK','bullet','id',id]);
+    audit.read(['field','skill',id==='3'?'11':'10',`resources.get_skillResourceMaps[${id==='4'?0:1}].get_bullets[0]`,'OK','string','value',`Config/Battle/BulletList/ast_bullet_${id}.asset`]);
+    audit.read(['request','bullet',id,'root','OK',type,'GetBulletConfig','']);
+    audit.read(['object','bullet',id,'root',id==='5'?'OK':'INVALID',type,'members',id==='5'?'get_bulletId=5;get_isValidConfig=true':'']);
+  }
+  expect(audit.finish()).toEqual({requested:5,valid:1,invalid:4,invalidWithPlayerAsset:2,invalidWithoutPlayerAsset:2,other:0});
+  audit.read(['request','bullet','6','root','OK',type,'GetBulletConfig','']);
+  expect(()=>audit.read(['object','bullet','6','root','OK',type,'members','get_bulletId=5;get_isValidConfig=true'])).toThrow(/身份冲突/);
+  audit.read(['request','bullet','7','root','MISSING','','GetBulletConfig','']);
+  expect(audit.finish()).toMatchObject({requested:7,other:2,valid:1});
+});
+
 it('强度常量按配置键取值，拒绝缺项、重复、反向和异常值',()=>{
   const rows=[{title:'MASTERY_CONSTANT_1',type:'float',value:'4000'},{title:'MASTERY_CONSTANT',type:'float',value:'100'}];
   const desc='超限伤害增幅越显著；同时，小幅提高非超限伤害。';

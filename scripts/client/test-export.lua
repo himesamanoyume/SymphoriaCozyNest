@@ -70,7 +70,7 @@ local function run(mode)
     [ns..'ConfigTDamageElementParams']={'get_elementConfigId','get_elementName','get_damageType','get_formulaParams','get_isValidConfig'},
     [ns..'ConfigTBuffElementParams']={'get_duration','get_triggerElementId','get_maxStack','get_cycle','get_empty','get_large'},
     [ns..'ConfigFormulaParams']={'get_function_1','get_function_2'},
-    [ns..'ConfigBulletConfig']={'get_elementList'},
+    [ns..'ConfigBulletConfig']={'get_elementList','get_bulletId','get_isValidConfig'},
     [ns..'ConfigResourceMap']={'get_elements','get_bulletElements','get_bullets','get_allSummonInfos','get_extraSkills','get_allSkillAnimations'},
     [ns..'ConfigSummonInfo']={'get_summonUnitID','get_inheritType'},
     ['Dictionary']={'get_Count',meta('ContainsKey',false,{'System.String'})},
@@ -168,7 +168,7 @@ local function run(mode)
       if arg1==600046 then return nil end
       return wrapper(arg1==7 and 'ConfigTDamageElementParams' or 'ConfigTBuffElementParams',arg1)
     end
-    if k=='GetBulletConfig' then assert(sig[1]=='System.UInt32'); return obj(ns..'ConfigBulletConfig',{get_elementList=list({8})}) end
+    if k=='GetBulletConfig' then assert(sig[1]=='System.UInt32'); return obj(ns..'ConfigBulletConfig',{get_bulletId=arg1,get_isValidConfig=true,get_elementList=list({8})}) end
     if k=='set_pointerOffset' then
       assert(v.fresh and arg1~=102,'only fresh typed views may be bound')
       v.get_pointerOffset,v.get_isValidConfig=arg1,true
