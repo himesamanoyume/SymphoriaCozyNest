@@ -23,6 +23,24 @@ function chargeMs(d:DamageComponent,timing:RotationTiming) {
 interface Contact { at:number; index:number; hit:number }
 type Part={part:RotationSegment; skipped?:string; derived?:string};
 
+/** 合击按双方同时起手估算。各自匹配原生元素与播放器；弹道或条件组不明的一方
+ * 只退到自己的动作末尾。同帧先英雄后奇波，整次施放仍占用较长一方的动作。 */
+export function jointSchedule(parts:readonly Part[],timings:RotationData['skills'],duration:number) {
+  if (parts.length!==2 || parts[0].part.source!=='hero' || parts[1].part.source!=='pet' || parts[1].part.delayMs) return;
+  const events:Contact[]=[];
+  for (const [index,{part,skipped,derived}] of parts.entries()) {
+    const d=part.component,timing=timings[part.skillId];
+    if (skipped || derived || d.hits!==1 || d.castOnly || d.nativeSkillId!==part.skillId || !d.nativeElementId || !timing || !(timing.fps>0)) return;
+    const track=contactOf(d);
+    const length=track ? playerDuration(timing,track.player) : Math.round(timing.seconds*1000);
+    const at=track ? Math.round(track.frames[0]*1000/timing.fps) : length;
+    if (Math.abs(length-part.durationMs)>0.01 || at<=0 || at>length || length>duration+0.01) return;
+    events.push({index,hit:0,at});
+  }
+  events.sort((a,b)=>a.at-b.at);
+  return {events,tail:2,last:events[1].index,owner:parts[0].part.skillId,player:0,charge:0,paidAt:undefined};
+}
+
 /** 木棺砸地和二定弦冲击从战场物生成时起算，不能与兰香子的第 0 帧对齐。 */
 export function coffinSchedule(parts:readonly Part[],timings:RotationData['skills'],duration:number) {
   const owner=parts[0]?.part.skillId;

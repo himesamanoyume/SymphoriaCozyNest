@@ -51,7 +51,7 @@ it('六招先攻击后获得的搭档增益仅作用于后续合击，五秒雾�
     expect(rows[0].calculations![0].panel[attr]??0,id).toBe(base[attr]??0);
     const hit=rows.find(r=>r.derived==='奇波合击')!;
     expect(hit.calculations![0].panel[attr],id).toBeGreaterThan(base[attr]??0);
-    expect(hit.buffs.find(b=>b.id.startsWith(`petCast:0:${pet.skillId}:`))?.remainingMs,id).toBe(16000-joint.durationMs);
+    expect(hit.buffs.find(b=>b.id.startsWith(`petCast:0:${pet.skillId}:`))?.remainingMs,id).toBe(16000-667);
   }
   const mist=example('500602');
   const rows=mist.run([mist.pet]).rows;
@@ -160,9 +160,50 @@ it('米砂有种子与无种子时，拾取详情均绑定原编辑行',()=>{
   }
 });
 
+it('合击同帧先英雄，异帧各算命中，弹道退到自身动作末；等待与完整后摇只计算一次',()=>{
+  for (const [id,ms] of [['500001',667],['500066',733],['500181',750],['500002',1550]] as const) {
+    const {open,joint,run,replay}=example(id);
+    const start=open.durationMs+100;
+    const segments=[open,{...joint,delayMs:100,parts:joint.parts!.map(p=>({...p,delayMs:100}))}];
+    for (const order of [segments,replay(segments)]) {
+      const r=run(order);
+      expect(r.rows.slice(-2).map(x=>[x.derived,x.startMs,x.timeMs]),id).toEqual([[undefined,start,start+667],['奇波合击',start,start+ms]]);
+      expect(r.killTimeMs).toBe(start+4333);
+      expect(r.actions).toBe(2);
+    }
+  }
+});
+
+it('合击首击致死不补奇波段、不转移目标；末击恰好在时限内可被搜索并回填',async()=>{
+  const {actors,open,joint,run,replay}=example('500066');
+  const full=run([open,joint]);
+  const base=run([open]).totalDamage;
+  const hero=full.rows.at(-2)!.damage;
+  const input={actors,segments:[open,joint],data:catalog.data,effects:[],strict:true};
+  const waves=targetWave(base+hero);
+  const first=simulateRotation({...input,waves,maxMs:5284});
+  expect([first.killed,first.killTimeMs,first.rows.at(-1)?.skillId]).toEqual([true,5284,'10700126']);
+  for (const next of [true,false]) {
+    const more=targetWave(base+hero);
+    const other={...targetWave()[0].enemies[0],id:'other'};
+    if (next) more.push({...more[0],id:'new',enemies:[other]});
+    else more[0].enemies.push(other);
+    const r=simulateRotation({...input,waves:more});
+    expect(r.totalDamage).toBe(base+hero);
+    expect(r.rows.at(-1)?.skillId).toBe('10700126');
+    expect(r.killTimeMs).toBe(8950);
+  }
+  const config={...input,waves:targetWave(base+hero+1),maxMs:5350};
+  const best=(await solveRotation({...config,segments:[],auto:true,actions:input.segments})).solutions[0];
+  expect(best.order).toEqual([open.id,joint.id]);
+  expect(best.killTimeMs).toBe(5350);
+  expect(simulateRotation({...config,segments:replay(best.segments)}).killTimeMs).toBe(5350);
+  expect(simulateRotation({...config,maxMs:5349}).killed).toBe(false);
+});
+
 it('星之种由星鸣或特技激活，八秒到期；合击不启动特技或刷新其冷却',()=>{
   const {open,joint,pet,basic,strike,run}=example('500764','10198');
-  const duration=Math.max(joint.durationMs,catalog.data.skills['50076404'].seconds*1000);
+  const duration=667; // 奇波第40帧，增益按命中时刻检查。
   expect(strike(basic,joint).panel[52]??0).toBe(0);
   expect(strike(open,{...joint,delayMs:7999-duration}).panel[52]).toBe(700);
   expect(strike(open,{...joint,delayMs:8000-duration}).panel[52]??0).toBe(0);

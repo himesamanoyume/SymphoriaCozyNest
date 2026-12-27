@@ -8,7 +8,7 @@ import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt } from '../comb
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
-import { coffinSchedule, contactSchedule, matchesBridge, recoveryWindows, volleyTimes } from './contacts';
+import { coffinSchedule, contactSchedule, jointSchedule, matchesBridge, recoveryWindows, volleyTimes } from './contacts';
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import { criticalBranches, type CriticalState } from '../combat/engine/critical';
 import { criticalRules } from '../combat/rules/gear';
@@ -2007,7 +2007,8 @@ export class RotationRunner {
     let recoveryEnd=end;
     const rowStart=state.rows.length;
     const coffin=coffinPreview ? coffinSchedule(planned,this.input.data.skills,chainMs) : undefined;
-    const schedule=coffin || (!tick && !joint && !summon && !field && !electric && !form && !isSymphoriaHero(hero || undefined)
+    const schedule=joint ? jointSchedule(planned,this.input.data.skills,chainMs)
+      : coffin || (!tick && !summon && !field && !electric && !form && !isSymphoriaHero(hero || undefined)
       ? contactSchedule(planned,this.input.data.skills,chainMs) : undefined);
     const native=coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
@@ -2210,7 +2211,6 @@ export class RotationRunner {
     }
 
     const roll = pet && techniqueRoll(pet,history,start,castMarks,false,end);
-    const jointRoll = jointPet && actor.petCombat && techniqueRoll(actor.petCombat,history,start,castMarks,true,end);
     let sym: SymphoriaState | undefined;
     if (isSymphoriaHero(actor.heroId)) {
       sym = state.symphoria.get(action.actor);
@@ -2309,6 +2309,7 @@ export class RotationRunner {
         return;
       }
       const petStrike = joint && part.source === 'pet';
+      const jointRoll = petStrike && actor.petCombat ? techniqueRoll(actor.petCombat,history,start,castMarks,true,end) : undefined;
       const partKind = blooming ? '绽放' : joint ? actionKind : part.component.mark || part.component.markParent ? '印记' : part.component.secondary ? part.component.category : actionKind;
       const partSkillId = part.skillId || action.skillId;
       if (pet && !tick) {
@@ -2748,7 +2749,7 @@ export class RotationRunner {
           runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEffect',skillId:action.skillId},castTargets);
           pendingBuff=undefined;
         }
-        if (!advanceContact(start+event.at)) break;
+        if (!advanceContact(start+event.at) || (jointTarget && !jointTarget.alive)) break;
         resolvePart(planned[event.index],event.index,event.hit);
         // 同一攻击框先命中，再按实付触发超限和附伤。其余直接判定继续沿原播放器推进。
         if (schedule.paidAt===event.at) {

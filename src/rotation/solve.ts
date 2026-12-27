@@ -1,6 +1,6 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
 import { delayedCast, restoreCast } from './replay';
-import { contactSchedule } from './contacts';
+import { contactSchedule, jointSchedule } from './contacts';
 import type {
   RotationSegment, RotationSolution, RotationSolveInput, RotationSolveOutput, RotationSimulation,
 } from './types';
@@ -71,8 +71,10 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   if (!actions.length) return { solutions: [], evaluated: 0, reason: '当前队伍没有可供搜索的伤害动作。' };
   const byId = new Map(actions.map(action => [action.id, action]));
   const impact=new Map(actions.map(a=>{
-    const duration=a.chainMs??a.durationMs;
-    const schedule=contactSchedule((a.parts??[a]).map(part=>({part})),input.data.skills,duration);
+    const pet=a.kind==='星结合击' ? input.actors.find(actor=>actor.index===a.actor)?.jointPet?.part : undefined;
+    const duration=pet ? Math.max(a.durationMs,pet.durationMs) : a.chainMs??a.durationMs;
+    const parts=(a.parts??[a]).map(part=>({part}));
+    const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : contactSchedule(parts,input.data.skills,duration);
     return [a.id,schedule?.events[0].at??duration];
   }));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));

@@ -442,6 +442,11 @@ test('排轴森彩灵蝶的合击机会可用一次，英雄和迅狼各结算�
   const rows = page.locator('.rotation-detail-row');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(2)).toContainText('迅狼 · 星结合击 · 迅狼咬');
+  for (const i of [1,2]) {
+    const time=await rows.nth(i).locator('.axis-result-marks > .muted').first().innerText();
+    const [start,end]=time.split(' → ').map(parseFloat);
+    expect(end-start).toBeCloseTo(40/60,1);
+  }
   await rows.nth(2).locator('.axis-result-calc').click();
   await expect(page.getByText(/奇波合击额外削减架势 880/)).toBeVisible();
   await addMainSkillRow(page, '穿流之舞', '星结合击');
