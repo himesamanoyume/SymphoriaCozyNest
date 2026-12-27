@@ -13,15 +13,16 @@ const entry = (component: DamageComponent) => ({ component, consume: {}, produce
 
 it('阿比、姬瑟贝露、米砂和涂山小玉各级按动作轨道核对，不能叠加两个并列形态', () => {
   for (let level = 1; level <= 12; level++) for (const [id, groups] of [
-    ['19900101', { 0: [1, 1, 3, 2, 1, 2, 2, 2, 1, 1, 1, 2, 1, 1], 1: [1, 1, 1], 2: [5, 4] }],
+    ['19900101', { 0: [1, 1, 3, 2, 1, 1, 1, 1, 1, 1, 2, 1, 2, 2], 1: [1, 1, 1], 2: [5, 4] }],
     ['10800501', { 0: [2, 2, 1, 3, 1], 1: [4] }],
     ['19900301', { 'charge:1': [1, 3], 'charge:2': [1, 1, 3], 'charge:3': [1, 1, 3] }],
     ['10800101', { 0: [2, 2, 2, 4, 3, 4, 4, 3, 1], 1: [4, 1], 2: [6, 6, 3, 1] }], ['10900201', { 3: [1, 4, 1] }],
-    ['10200101', { 0: [3, 3, 3, 2, 4, 1, 2, 2, 4, 1], 1: [2, 2] }],
+    ['11100101', { 0: [2, 5, 1, 1, 1, 3, 1, 4] }],
+    ['10200101', { 0: [1, 2, 3, 1, 5, 1, 1, 4, 4, 1], 1: [2, 2] }],
     ['10200113', { 0: [4, 1, 7] }], ['10200122', { 0: [1, 1, 1], 1: [1, 4] }],
     ['10700313', { 0: [11, 1] }], ['11200113', { 0: [3, 3, 1, 1] }], ['10700201', { 0:[2,4,11,8,1], 1: [7] }], ['10700212',{0:[12,6]}],
     ['10700301', { 0: [1, 1, 2, 2, 3, 1, 1, 1], 1: [1, 3], 2: [1, 3] }],
-    ['11200101', { 0: [1, 1, 1, 1, 2, 1, 1, 4, 1, 1, 1], 1: [2, 1, 2], 2: [2, 1, 2], 3: [3], 5: [3], 6:[1,2] }], ['10101001', { 3: [1, 4] }],
+    ['11200101', { 0: [1, 1, 1, 2, 1, 2, 1, 4, 1, 2, 1], 1: [2, 1, 2], 2: [2, 1, 2], 3: [3], 5: [3], 6:[1,2] }], ['10101001', { 3: [1, 4] }],
     ['10700321',{0:[1,3]}],['10700222',{1:[8,1]}],['10900121',{0:[3,1]}],
   ] as const) {
     const rows = compile(id, level).damage;
@@ -36,7 +37,7 @@ it('阿比、姬瑟贝露、米砂和涂山小玉各级按动作轨道核对，�
 });
 
 it('同一段的多组交替命中共用施放，形态0以外的接触不叠加', () => {
-  for (const [id, casts, hits] of [['10700301', 4, 12], ['11200101', 5, 15]] as const) {
+  for (const [id, casts, hits] of [['10700301', 4, 12], ['11200101', 5, 17]] as const) {
     const basic = compile(id).damage.filter(d => d.block === `${id}:0`);
     expect(axisFacts(basic.map(entry))).toMatchObject({ castsByKind: { 普攻: casts }, hits });
     expect(basic.every(d => d.hitFrames ? d.hitEvidence==='windows' && d.hitFrames.length===d.hits : d.hitEvidence==='ratio')).toBe(true);
@@ -76,7 +77,7 @@ it('法兰塔四段普攻与三次可选追击分开，每次追击只记一次�
   for (let level = 1; level <= 12; level++) {
     const { damage } = compile('11100101', level);
     const basic = damage.filter(d => d.block === '11100101:0');
-    expect(basic.map(d => d.hits)).toEqual([2, 3, 1, 1, 1, 5, 1, 4]);
+    expect(basic.map(d => d.hits)).toEqual([2, 5, 1, 1, 1, 3, 1, 4]);
     expect(axisFacts(basic.map(entry))).toMatchObject({ casts: 4, chase: 0 });
     const chase = damage.filter(d => d.tag === '追击' && !d.reference);
     expect(chase.map(d => d.hits)).toEqual([1, 4, 3, 1, 7, 1, 3]);

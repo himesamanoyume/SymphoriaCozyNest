@@ -13,7 +13,7 @@ it('非连续命中序号不补虚构的中间击', () => {
 });
 
 it('原生窗口与本级总倍率同时吻合，不按标签命中上限或重复形态计数', () => {
-  for (const level of [1, 6, 12]) for (const [skill, count] of [['11200112', 6], ['10300213', 25], ['10200101', 25], ['10200113', 12]] as const) {
+  for (const level of [1, 6, 12]) for (const [skill, count] of [['11200112', 6], ['10300213', 25], ['10200101', 23], ['10200113', 12]] as const) {
     const { text, rows } = compile(skill, level);
     const children = rows.filter(r => r.block === text.damage[0].key);
     expect(children.every(d => d.hitFrames ? d.hitEvidence==='windows' && d.hitFrames.length===d.hits : d.hitEvidence==='ratio'), `${skill}@${level}`).toBe(true);

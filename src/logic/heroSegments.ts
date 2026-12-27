@@ -628,7 +628,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   for (const child of children) {
     const el = child.nativeElementId!, owner = child.nativeSkillId!;
     if ('attrs' in data && child.formula) child.recovery = data.formulas?.elements[el]?.recovery;
-    if (['10900101', '19900801', '10800501', '19900301', '19900101', '10100801', '10700201', '11100101', '10200101', '10100701', '10700301', '11200101'].includes(parsed.id)
+    if (['10900101', '19900801', '10800501', '19900301', '19900101', '19900201', '10100801', '10700201', '11100101', '10200101', '10100701', '10700301', '11200101'].includes(parsed.id)
       && child.category === '普攻' && child.nativeAction !== '追击') child.castGroup = owner;
     if (parsed.id === '10101401' && (child.category === '普攻' || child.category === '重击')) child.castGroup = owner;
     if (parsed.id === '10101001' && child.category === '普攻') {
@@ -681,6 +681,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     if (parsed.id === '10101001' && text.category === '普攻') {
       return child.category === '普攻' && (text.key === '10101001:1') === bondedChain.includes(child.nativeElementId!);
     }
+    if (parsed.id === '19900201' && (child.nativeElementId === 199002006 || text.key === '19900201:3')) return false;
     if (parsed.id === '19900101') {
       if (child.nativeElementId === 199001075 || text.key === '19900101:3') return false;
       if (text.key === '19900101:1') return [199001095, 199001121, 199001054].includes(child.nativeElementId!);

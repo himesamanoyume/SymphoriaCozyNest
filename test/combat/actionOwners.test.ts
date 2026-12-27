@@ -76,7 +76,7 @@ it('芃芃与莉莉的跃击与同级正文核对，莉莉普攻按五次施放�
       expect(jump[0]).toMatchObject({ nativeElementId: el, hits: 1 });
     }
     const { group } = skill('10200101', level);
-    expect(axisFacts(group(0).map(component => ({ component })))).toMatchObject({ hits: 25, casts: 5 });
+    expect(axisFacts(group(0).map(component => ({ component })))).toMatchObject({ hits: 23, casts: 5 });
     expect(group(0).map(d => d.nativeElementId)).toEqual([102001149, 102001002, 102001113, 102001102, 102001015,
       102001091, 102001101, 102001024, 102001028, 102001103]);
     expect(group(1).map(d => d.key)).toEqual(['10200101:seg:10', '10200101:seg:11']);

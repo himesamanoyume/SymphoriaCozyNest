@@ -165,11 +165,29 @@ function add(d:Pick<DamageComponent,'nativeSkillId'|'nativeElementId'|'hits'>) {
   if(!compiled.has(key)) compiled.set(key,new Set());compiled.get(key)!.add(d.hits);
 }
 const fpsBySkill=new Map(Array.from(db.rows('skill-timing'),r=>[+r[0],+r[6]]));
-let heroBuilds=0;
+// 原始轨道按动作、播放器、元素分别数，不让两组同倍率的错配被总和抵消。
+const directBasics = new Set(['102001','111001','112001','199001','199002']);
+let heroBuilds=0, checkedFrames=0;
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
   if(id==='107003'||id==='112001')checkHeavy(id,grade,lv,damage);
+  if(directBasics.has(id)) {
+    const rows=damage.filter(d=>d.block===`${id}01:0`);
+    const byStage=new Map<string,number>();
+    for(const d of rows) {
+      const owner=d.nativeSkillId!;
+      const frames=direct.get(`${owner}:${d.nativeElementId}`)?.filter(t=>t.player===0).map(t=>t.frame).sort((a,b)=>a-b)??[];
+      if(owner===id+'01' && id!=='102001' && id!=='111001') verify(d.hits===1,`首段 ${id}`);
+      else {
+        verify(frames.length>0 && d.hits===frames.length && same(frames,d.hitFrames),`普攻判定 ${owner}/${d.nativeElementId}@${lv}:${grade}`);
+        checkedFrames+=frames.length;
+      }
+      byStage.set(owner,(byStage.get(owner)??0)+d.hits);
+    }
+    const stages=id==='102001'?[3,4,6,5,5]:id==='111001'?[2,6,5,5]:id==='112001'?[1,2,3,3,8]:[1,4,6,4,5];
+    verify(same([...byStage.values()],stages),`普攻阶段 ${id}@${lv}:${grade}`);
+  }
   for(const d of damage) if(!d.reference&&!d.inactiveVariant) {
     if(!d.nativeHits)add(d);
     else for(const [el,rows] of group(d.nativeHits.map(t=>t[1]),String))add({nativeSkillId:[112001169,112001180].includes(+el)?'11200110':d.nativeSkillId,nativeElementId:+el,hits:rows.length});
@@ -433,7 +451,7 @@ for(const maxMs of [1916,1917,1946,1947,1977,2417,4476,4477]) {
 }
 const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{...levelReport,unresolved:levelReport.unresolved.size},
   groups:distribution(tracks,x=>x.status),timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
-  heroBuilds,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
+  heroBuilds,checkedFrames,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
   resistanceSamples:resistances.length,gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
   heavyChecks:heavyChecks.length,heavyHits:heavyChecks.reduce((n,v)=>n+v.hits,0),switchChecks:switchChecks.length,
   propertyRefs:distribution(statusEffects,s=>s.evidence),switchRefs:distribution(switches,s=>classifyReference(s.refs)),petPayments:distribution(petPayments,s=>s.scope),
