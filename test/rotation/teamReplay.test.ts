@@ -4,7 +4,7 @@ import {assembleTeam,targetWave,type Catalog} from '../../scripts/client/rotatio
 import {defaultPetBuild} from '../../src/logic/petBuild';
 import {createRotationRunner,simulateRotation} from '../../src/rotation/engine';
 import type {RotationSegment} from '../../src/rotation/types';
-import {solutionToAxis} from '../../src/rotation/replay';
+import {delayedCast,solutionToAxis} from '../../src/rotation/replay';
 import {maxChoice} from '../../src/combat/optimizer/candidates';
 import {solveRotation} from '../../src/rotation/solve';
 import {restoreRotationSolutions} from '../../src/stores/solveResults';
@@ -657,6 +657,55 @@ it('合击衔接取双方命中、英雄全输入和奇波按键屏蔽的最晚�
       expect(hits.map(h=>h.chainMs),`${heroId}/${pet}`).toEqual([ms,ms]);
       expect(hits.find(h=>h.skillId===joint.skillId)?.timeMs).toBe(basic.durationMs+(heroId==='109002'?3217:667));
       expect(r.rows.find(row=>row.skillId===echo.skillId)?.startMs).toBe(basic.durationMs+ms);
+    }
+  }
+});
+
+it('三种星光逐轮加发，清理节点之前到账的层数不会进入下一次，旧轴不固化播放器',async()=>{
+  for(const [id,n,lengths,reset] of [['500117',3,[291,332,388],153],['500118',6,[315,370,425],139],['500753',6,[315,370,425],139]] as const) {
+    const {pet,actors,run,replay}=example(id);
+    for(const delay of [0,19999,20000,39999,40000]) {
+      const player=Math.floor(delay/20000),duration=Math.round(lengths[player]*1000/60);
+      const offsets=[700,1617,2533].slice(0,player+1);
+      const expected=[...offsets.flatMap(t=>Array(n).fill(delay+duration+t-offsets[player])),delay+duration];
+      const cast=delay?delayedCast(pet,delay):pet;
+      for(const segments of [[cast],replay([cast])]) {
+        const r=run(segments);
+        expect(r.rows.map(t=>t.timeMs),id).toEqual(expected);
+        expect(r.killTimeMs).toBe(delay+duration);
+      }
+    }
+    const free={...pet,cooldownMs:0,energyCost:0,hitCooldownMs:undefined};
+    for(const diff of [-1,0,1]) {
+      const start=20000-Math.round(reset*1000/60)+diff;
+      const r=run([delayedCast(free,start),free]);
+      expect(r.rows.length,id).toBe(2*(n+1)+(diff<0?n:0));
+    }
+    const hp=run([pet]).totalDamage+1;
+    const best=(await solveRotation({auto:true,actors,actions:[pet],segments:[],waves:targetWave(hp),data:catalog.data,effects:[],maxMs:30000})).solutions[0];
+    expect(best.killed,id).toBe(true);
+    expect(best.segments[0].delayMs,id).toBe(20000);
+    expect(simulateRotation({actors,data:catalog.data,effects:[],segments:replay(best.segments),waves:targetWave(hp)}).killTimeMs).toBe(best.killTimeMs);
+  }
+});
+
+it('灵狐在各自的注入帧叠层，起手前满层才增加火焰，第一轮普通火焰不借用后续的强化弹',()=>{
+  for(const [id,frame,normal,extra,el,duration] of [
+    ['500609',40,[1533],[1633,1633],500609000,4050],['500610',55,[1867,2000,2000],[2133,2133,2917],500610003,3733],
+    ['500611',70,[2250,2383,2383,2517,2517,2650,2650,2783,2783],[5933,5933,5933],500611002,5933],
+  ] as const) {
+    const {pet,run,basic}=example(id);
+    const free={...pet,cooldownMs:0,energyCost:0,hitCooldownMs:undefined};
+    const all=run([free,free,free,free]);
+    const rows=all.rows.filter(t=>t.skillId===pet.skillId&&t.type==='normal'&&!t.derived);
+    expect(rows.map(t=>t.timeMs-t.startMs),id).toEqual([...Array(4).fill(normal).flat(),...extra]);
+    expect(rows.slice(-extra.length).every(t=>t.calculations![0].result.component.nativeElementId===el&&t.durationMs===duration)).toBe(true);
+    const hero=run([free,basic]).rows.find(t=>t.skillId===basic.skillId)!;
+    expect(hero.buffs.find(b=>b.name.includes('缘聚'))).toMatchObject({stacks:4,remainingMs:16000+Math.round(frame*1000/60)-hero.timeMs});
+    const wait=16000+Math.round(frame*1000/60)-pet.durationMs;
+    for(const gap of [wait-1,wait]) {
+      const r=run([free,free,free,delayedCast(free,gap)]);
+      expect(r.rows.filter(t=>!t.derived&&t.type==='normal').length,id).toBe(4*normal.length+(gap<wait?extra.length:0));
     }
   }
 });

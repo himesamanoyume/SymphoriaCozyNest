@@ -146,6 +146,8 @@ export async function probeRotation(c:Catalog) {
       t.frames.length===program.parts[j].hits && (!j||program.parts[j].nativeHits||t.frames[0]>=tracks[j-1].frames[0]) && !techniqueTiming(pet.skillId,pet.parts![j].component));
     const expected=direct?tracks.flatMap(t=>t.frames.map(n=>Math.round(n*1000/timing.fps))).sort((a,b)=>a-b):[];
     const mixed: number[]|undefined=({
+      '50011701':Array(4).fill(4850),'50011801':Array(7).fill(5250),'50075301':Array(7).fill(5250),
+      '50060901':[1533],'50061001':[1867,2000,2000],'50061101':[2250,2383,2383,2517,2517,2650,2650,2783,2783],
       '50005504':Array(6).fill(1017),'50005601':[567,567,617,617,617,667,667,667,667,...Array(27).fill(2333)],
       '50008201':[750,900,950,1833],'50008503':[917,1000,1083,...Array.from({length:10},(_,i)=>1917+i*1000)],
       '50015702':[1800,...Array(9).fill(3783)],'50015802':[1750,...Array(9).fill(4000)],

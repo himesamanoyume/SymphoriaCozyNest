@@ -59,7 +59,11 @@ export function conditionalParts(skill: string, program: PetProgram, source: Dam
     count(facts.rollingContacts), `滚动冲锋，按每${program.rolling.interval}秒一次接触。`));
   if (program.counter && count(facts.shieldContacts)) parts.push(extra('counter', program.counter,
     count(facts.shieldContacts), '敌方接触护盾触发反击爆炸。'));
-  if (program.fate && facts.fateReady) parts.push(extra('fate', program.fate.ratio, program.fate.hits, '已有缘聚，额外发射灵狐火焰。'));
+  if (program.fate && facts.fateReady) {
+    const nativeElementId=({50060901:500609000,50061001:500610003,50061101:500611002} as Record<string,number>)[skill];
+    parts.push({...extra('fate', program.fate.ratio, program.fate.hits, '已有缘聚，追加火焰按正文全中、同档倍率估算。'),
+      nativeSkillId:skill,nativeElementId,petStage:1});
+  }
   if (program.follow && facts.followReady) parts.push(extra('follow', program.follow, 1, '已有糖葫芦，追加一次同伴撞击。'));
   return parts;
 }

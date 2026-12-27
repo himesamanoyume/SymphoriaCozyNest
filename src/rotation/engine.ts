@@ -10,7 +10,7 @@ import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt } from '../comb
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
-import { coffinSchedule, contactSchedule, enhancedBoxing, jointSchedule, matchesBridge, playerDuration, recoveryWindows, splitUltimate, volleyTimes } from './contacts';
+import { coffinSchedule, contactSchedule, enhancedBoxing, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, splitUltimate, volleyTimes } from './contacts';
 import {paidVariants} from '../data/combatRules';
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import { criticalBranches, type CriticalState } from '../combat/engine/critical';
@@ -1156,6 +1156,7 @@ export class RotationRunner {
   get currentActor() { return this.state.prevActor; }
 
   hasFastHeavy(actor:number) { return !!this.state.follows.get(actor)?.fastHeavy; }
+  starReset(actor:number) { return this.state.pets.get(actor)?.last??0; }
   hasBoxing(actor:number) { return !!this.state.follows.get(actor)?.enhancedEcho; }
   waterChargeUntil(actor:number) {return this.state.follows.get(actor)?.waterCharge??0;}
 
@@ -1829,8 +1830,12 @@ export class RotationRunner {
     const timedBoxing=boxing && firstPart.nativeSkillId==='10100712' && this.input.data.skills['10100712']?.players?.[1];
     if(timedBoxing)parts=enhancedBoxing(parts);
     const water=!tick && actor.heroId==='108002' && firstPart.block==='10800201:3' && start<(forms.waterCharge??0) && this.input.data.skills['10800242'];
-    const actionMs = water ? playerDuration(water,0) : timedBoxing ? playerDuration(this.input.data.skills['10100712'],1) : Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
-    const chainMs = joint || water || timedBoxing || action.chainMs === undefined || !Number.isFinite(action.chainMs)
+    const petClock=pet && !tick ? this.input.data.skills[pet.skill] : undefined;
+    const player=petClock && action.durationMs===playerDuration(petClock,0) && (action.chainMs??action.durationMs)===action.durationMs
+      ? petPlayer(action.skillId,parts) : undefined;
+    const branchMs=player!==undefined && player>=0 ? playerDuration(petClock!,player) : undefined;
+    const actionMs = water ? playerDuration(water,0) : timedBoxing ? playerDuration(this.input.data.skills['10100712'],1) : branchMs??Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
+    const chainMs = joint || water || timedBoxing || branchMs!==undefined || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
     let end = start + chainMs;
     const hero=action.source==='hero' && !tick && !joint ? actor.heroId : undefined;
@@ -3091,7 +3096,8 @@ export class RotationRunner {
       if(!petFrames?.bursts || !petBuffAt)for (const buff of techniqueWindows(actor.index,pet,action.panel,true)) applyTimedBuff(state,buff,end);
       runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEnd',skillId:pet.skill});
       history.casts++;
-      history.last=start;
+      const reset=schedule && petFrames?.reset?.[schedule.player];
+      history.last=reset ? start+Math.round(reset*1000/timing.fps) : start;
     }
     state.time = end;
     if (!tick) state.prevActor = action.actor;

@@ -12,6 +12,7 @@ export function playerDuration(timing:RotationTiming,player:number) {
 }
 
 export function componentDuration(d:DamageComponent,timing:RotationTiming) {
+  if(d.nativeSkillId && (petEventFrames[d.nativeSkillId]?.bursts?.length??0)>1)return playerDuration(timing,0);
   if (d.nativeSkillId==='10100704' && timing.fps===60 && timing.players?.[5]) return Math.round((boxingTail+timing.players[5])*1000/60);
   if (d.nativeSkillId==='10800503' && d.category==='普攻' && timing.fps===60) return Math.round((84+timing.frames)*1000/60);
   if (d.nativeSkillId==='50013701' && d.nativeHits && timing.players?.[1]) return Math.round((62+timing.players[1])*1000/timing.fps);
@@ -61,6 +62,29 @@ function boxingSchedule(parts:readonly Part[],timings:RotationData['skills'],dur
   return {owner,player:5,charge:Math.round(boxingTail*1000/60),events,tail:parts.length,last:parts.length-1,paidAt:undefined};
 }
 
+// 星光的每个档位增加一轮小弹，大弹只在最后一轮发射。灵狐的追加行只由已授权的条件生成。
+export function petPlayer(owner:string,parts:readonly RotationSegment[]) {
+  const nodes=petEventFrames[owner];
+  if(!nodes?.bursts || nodes.bursts.length<2)return;
+  if(nodes.reset)return nodes.bursts.findIndex(shots=>shots.length===parts[0].component.hits+1);
+  return Number(parts.some(p=>p.component.key===`${owner}:technique:fate`));
+}
+
+export function petBranchTimes(owner:string,timing:RotationTiming,player:number) {
+  const nodes=petEventFrames[owner],shots=nodes?.bursts?.[player];
+  if(!shots)return;
+  const duration=playerDuration(timing,player);
+  if(nodes.reset) {
+    const flight=duration-shots[shots.length-1];
+    return [shots.slice(0,-1).map(t=>t+flight),[duration]];
+  }
+  if(!player)return [shots];
+  // 梦华九尾第76帧只生成一个母弹，三团爆炸时间不明；保留正文次数，估在动作末。
+  if(owner==='50061101')return [shots.slice(1),[duration,duration,duration]];
+  const count=nodes.bursts![0].length;
+  return [shots.slice(0,count),shots.slice(count)];
+}
+
 // 仅在正文能区分阶段时使用发射时间。混合攻击按近身接触，单一弹道缺碰撞时仍在动作末结算。
 function petBurstTimes(owner:string,index:number,hits:number,shots:readonly number[],duration:number,timing:RotationTiming) {
   const nodes=petEventFrames[owner];
@@ -94,7 +118,9 @@ function petBurstTimes(owner:string,index:number,hits:number,shots:readonly numb
 // 8000ms 间隔的框按单目标只中第一个估算，后面的独立爆发全部保留。
 function petWindowSchedule(owner:string,parts:readonly Part[],timing:RotationTiming,duration:number) {
   const nodes=petEventFrames[owner], windows=repeatWindows[owner];
-  if(duration!==playerDuration(timing,0) || !nodes?.bursts && timing.fps!==60)return;
+  const player=nodes?.bursts && nodes.bursts.length>1 ? petPlayer(owner,parts.map(p=>p.part))! : 0;
+  if(player<0 || duration!==playerDuration(timing,player) || !nodes?.bursts && timing.fps!==60)return;
+  const branches=nodes?.bursts && nodes.bursts.length>1 ? petBranchTimes(owner,timing,player):undefined;
   const discharge=owner==='50024801'||owner==='50024901';
   const ms=(frame:number)=>Math.round(frame*1000/timing.fps);
   const events:Contact[]=[];
@@ -106,7 +132,7 @@ function petWindowSchedule(owner:string,parts:readonly Part[],timing:RotationTim
     if(d.secondary)break;
     if(!el||d.nativeSkillId!==owner||!d.hits)return;
     const window=windows?.[el];
-    const burst=nodes?.bursts && petBurstTimes(owner,index,d.hits,nodes.bursts[0],duration,timing);
+    const burst=branches?branches[index]:nodes?.bursts && petBurstTimes(owner,index,d.hits,nodes.bursts[0],duration,timing);
     if(burst) {
       const cycle=techniqueTiming(owner,d);
       if(burst.length!==(cycle?1:d.hits))return;
@@ -145,7 +171,7 @@ function petWindowSchedule(owner:string,parts:readonly Part[],timing:RotationTim
   events.sort((a,b)=>a.at-b.at);
   const paidAt=nodes?.payment?ms(nodes.payment):undefined;
   if(events[events.length-1].at>duration||paidAt!==undefined&&!events.some(e=>e.at===paidAt))return;
-  return {owner,player:0,events,charge:0,tail,last,paidAt};
+  return {owner,player,events,charge:0,tail,last,paidAt};
 }
 
 // 同一旧行键对应两套等倍率判定。切换时只改本次分支，不写回计划或共享组件。
@@ -387,7 +413,7 @@ export function contactSchedule(parts:readonly Part[],
   if (owner==='50082001' && parts.length===1 && !parts[0].skipped && parts[0].part.source==='pet' &&
       parts[0].part.component.nativeElementId===500820001 && timing.fps===60 && duration===playerDuration(timing,0))
     return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]};
-  if(parts[0].part.source==='pet' && (repeatWindows[owner] || petEventFrames[owner]?.shots || petEventFrames[owner]?.bursts?.length===1 || ['50003801','50003901','50024801','50024901'].includes(owner)))
+  if(parts[0].part.source==='pet' && (repeatWindows[owner] || petEventFrames[owner]?.shots || petEventFrames[owner]?.bursts || ['50003801','50003901','50024801','50024901'].includes(owner)))
     return petWindowSchedule(owner,parts,timing,duration);
   if (owner==='11200113') return jessieSchedule(parts,duration,timing);
   if (owner==='10700201'||owner==='10700212') return misaSchedule(owner==='10700212',parts,timings,duration);

@@ -274,7 +274,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
     }
     if (fateTraits.includes(buff.id)) {
       full.fullAttributes = {52:500};
-      triggers.push({trigger:{on:'hit',skillId:petSkillId,firstGroupEnd:true,directOnly:true},buff:{...full,perEvent:3}});
+      triggers.push({trigger:{on:'petEffect',skillId:petSkillId},buff:{...full,perEvent:3}});
     }
     const stage = buff.id === '50075301' || buff.id==='50060201' ? 0 : buff.id === '50022001' && suffix === 'mods' ? 1 : undefined;
     // 同段后续攻击可能只有伤害。放电前冲三个重叠框按一次接触估算，155帧对应第七击。

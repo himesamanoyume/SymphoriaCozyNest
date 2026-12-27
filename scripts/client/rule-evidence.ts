@@ -351,7 +351,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'trait' && ['5101209', '5101615', '5101616', '5101620', '5101512', '5101639'].includes(id) && /印记|裂伤|持续伤害/.test(clause)) {
       return record('操作假设', '队友奇波先放，仅使用先前特技实际提供的印记或确定施加的持续伤害，不从本次攻击倒推', ['priorTechnique']);
     }
-    if (kind === 'trait' && ['520180', '520173', '520181'].includes(id)) return record('操作假设', '按特技前已过20秒或40秒增加星光弹，不借用后续行时钟', ['petCondition', 'techniqueParts']);
+    if (kind === 'trait' && ['520180', '520173', '520181'].includes(id)) return record('操作假设', '按20秒全局节点增加星光，起手选取对应播放器。排轴按各档清理帧清空，发射时差保留，末发估在动作末', ['petCondition', 'techniqueParts','petBranchTimes']);
     if (kind === 'trait' && ['5101404', '5101401', '520168'].includes(id)) return record('操作假设', '按奇波状态中的已过时间处理清除、属性或形态，不预付未来秒数', ['petCondition']);
     if (kind === 'trait' && ['5101105', '5101109', '5101502', '5101602', '5101314'].includes(id)) {
       return record('操作假设', '读取奇波自身条件和全队实际到账，减伤、免疫、能量不折算伤害', ['petCondition', 'petReports']);
@@ -412,7 +412,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
           ['petStates', ...(state.elementId ? [`hero-damage-local:${id}:${level}:${state.elementId}`] : [])]);
       }
       if (['50060901', '50061001', '50061101'].includes(id) && /「缘」|「缘聚」/.test(clause)) {
-        return record('操作假设', '每只灵狐施放时获得1层，命中后再获得3层。同组按包含满层加成的火伤增幅取最高。排轴按起手前有效层数判断，不预付9层追加火焰', ['petTeamBuffs', 'techniqueParts', 'hasFate']);
+        return record('操作假设', '每只灵狐施放计1层，按第40、55或70帧直接注入另3层。同组按包含满层加成的火伤增幅取最高。起手前已有9层才追加，梦华九尾母弹按动作末三击估算', ['petTeamBuffs', 'techniqueParts', 'hasFate']);
       }
       if (['50081901','50082001'].includes(id) && clause.includes('吸附在敌方')) return record('操作假设','吸附即首跳。雷云种子第30帧挂载，噼啪种子接触估在动作末，减抗从首跳后起算16秒',['techniqueTiming','timedTechnique','contactLayers']);
       if (['50009203','50000102','50008503','50024901','50060201'].includes(id) && /螺旋风刃|风刃每|点燃一片|球形闪电|雾气/.test(clause))

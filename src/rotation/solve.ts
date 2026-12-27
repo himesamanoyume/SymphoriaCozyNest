@@ -1,6 +1,7 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
 import { delayedCast, restoreCast } from './replay';
-import { contactSchedule, enhancedBoxing, jointSchedule, playerDuration, splitUltimate } from './contacts';
+import { contactSchedule, enhancedBoxing, jointSchedule, petBranchTimes, playerDuration, splitUltimate } from './contacts';
+import { petEventFrames } from '../data/combatRules';
 import { bladeDelays } from './petCombat';
 import { techniqueTiming } from '../combat/rules/petHits';
 import type {
@@ -77,6 +78,11 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const pet=a.kind==='星结合击' ? input.actors.find(actor=>actor.index===a.actor)?.jointPet?.part : undefined;
     const duration=pet ? Math.max(a.durationMs,pet.durationMs) : a.chainMs??a.durationMs;
     const parts=(a.parts??[a]).map(part=>({part}));
+    const bursts=a.source==='pet' && petEventFrames[a.skillId]?.bursts;
+    if(bursts && bursts.length>1 && duration===playerDuration(input.data.skills[a.skillId],0)) {
+      const times=bursts.flatMap((_,i)=>petBranchTimes(a.skillId,input.data.skills[a.skillId],i)!.flat());
+      return [a.id,[...new Set(times)]];
+    }
     if (a.component.nativeSkillId==='10700210') {
       const fast=contactSchedule(parts,input.data.skills,duration,true);
       if (fast) fastImpact.set(a.id,fast.events.map(e=>e.at));
@@ -157,6 +163,10 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         candidates.push(action);
         const delays=new Set<number>();
         const ready=runner.nextStart(action);
+        if(action.source==='pet' && petEventFrames[action.skillId]?.reset) {
+          const cleared=Math.floor(runner.starReset(action.actor)/20000);
+          for(const at of [(cleared+1)*20000,(cleared+2)*20000])if(at>ready&&at<limit)delays.add(at-runner.timeMs);
+        }
         if (action.energyCost) {
           const key=`${action.actor}:${action.energyPool??action.source}:${action.energyCost}`;
           if (!waits.has(key)) waits.set(key,runner.energyWait(action,limit));
