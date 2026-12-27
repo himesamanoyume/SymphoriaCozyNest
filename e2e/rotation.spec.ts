@@ -412,6 +412,15 @@ test('自定义事件编辑器按命中叠层、支持主控暴击与星携筛�
   await pick('触发事件','施放奇波特技');
   await pick('生效条件','敌方架势被破坏期间');
   await pick('作用对象','本次目标');
+  await pick('冷却方式','各目标独立');
+  await page.reload();
+  await expect(card).toContainText('各目标独立');
+  await pick('触发事件','施放最后一击');
+  await pick('触发来源','奇波');
+  await pick('技能类别','奇波特技');
+  await pick('触发来源','角色本体');
+  await expect(card).toContainText('不限技能');
+  await expect(card).toContainText('最后一次直接命中');
   for(const width of [1280,390]) {
     await page.setViewportSize({width,height:900});
     const layout=await card.evaluate(node=>({overflow:node.scrollWidth-node.clientWidth,

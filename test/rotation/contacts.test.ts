@@ -270,7 +270,9 @@ it('末音整套普四付款与普五收印分开核对璀璨，手填库存和�
   expect(result.completed).toBe(true);
   const rows=result.rows.filter(r=>r.skillId==='10900101');
   expect(rows.filter(r=>r.type==='overload').map(r=>[r.timeMs-r.startMs,r.marks.雷])).toEqual([[2417,0]]);
-  expect(rows.filter(r=>r.marks.雷>r.marksBefore.雷).map(r=>r.timeMs-r.startMs)).toEqual([3783]);
+  expect(rows.filter(r=>r.marks.雷>(r.marksBefore?.雷??0)).map(r=>r.timeMs-r.startMs)).toEqual([3783]);
+  const pursuit=simulateRotation({...input,segments:sequence,effects:[{id:'chase',name:'追击增伤',kind:'damage',value:10,scope:'team',stacks:3,durationMs:0,trigger:{event:'chase'}}]});
+  expect(pursuit.rows.at(-1)?.buffs.find(b=>b.id==='chase')?.stacks).toBe(1);
   const axis=solutionToAxis({segments:sequence},'paid');
   const restored=assembleAxis(axis,skills,meta,indexCastParts(plans));
   expect(run(restored.segments)).toMatchObject({completed:true,totalDamage:result.totalDamage,killTimeMs:result.killTimeMs});

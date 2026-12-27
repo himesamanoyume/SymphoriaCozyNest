@@ -4,7 +4,7 @@ export type Verdict = 'yes' | 'no' | 'unknown';
 export interface Event {
   kind: 'enter' | 'fieldEnter' | 'cast' | 'hit' | 'spend' | 'gain' | 'heal' | 'break' | 'broken' | 'restored' | 'dodge' | 'hurt' | 'hellfire'
     | 'shield' | 'shieldLost' | 'pickup' | 'highHp' | 'notHighHp' | 'lowHp' | 'inventory' | 'critical' | 'petCast' | 'brokenHit' | 'wind' | 'kill' | 'second' | 'chase' | 'enhancedBasic' | 'enhancedHeavy' | 'finishHit'
-    | 'heavyContact' | 'detonate' | 'ignite' | 'refill' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'chargeRelease' | 'waterSpirit' | 'thorns' | 'derivedHeavy' | 'fourthBasic' | 'enhancedEcho' | 'will' | 'coffinSummon' | 'coffinUpgrade' | 'soulShadow';
+    | 'lastHit' | 'heavyContact' | 'detonate' | 'ignite' | 'refill' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'chargeRelease' | 'waterSpirit' | 'thorns' | 'derivedHeavy' | 'fourthBasic' | 'enhancedEcho' | 'will' | 'coffinSummon' | 'coffinUpgrade' | 'soulShadow';
   inventory?: Readonly<Record<string, number>>;
   actor: string;
   owner?: number;
@@ -34,7 +34,9 @@ export interface Trigger {
   id: string;
   on: Query;
   when?: Condition;
-  limit?: { oncePer?: 'cast' | 'hit' | 'target'; maximum?: number; cooldown?: number };
+  limit?: { oncePer?: 'cast' | 'hit' | 'target'; maximum?: number; cooldown?: number; cooldownPerEnemy?:boolean };
+  /** 只授予事件命中的实例；没有目标时不消耗限次或冷却。 */
+  targetsOnly?:boolean;
   actions: Action[];
 }
 export interface Stack {
@@ -68,7 +70,7 @@ export interface StateChange {
   reason?: string;
 }
 interface Instance { amount: number; end?: number }
-interface LimitState { count: number; keys: Set<string>; last?: number }
+interface LimitState { count: number; keys: Set<string>; last?: number; targets?:Map<string,number> }
 /** 分叉后只追加本分支的事件。已派发事件和公共前缀均只读，查找前序命中从最近一击开始。 */
 interface EventHistory { readonly event:Event; readonly prior?:EventHistory }
 interface BattleSaved {
@@ -107,7 +109,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
   let clocked = restore?.clocked ?? false;
   if (restore) {
     for (const [id,list] of restore.states) if (list.length) states.set(id,list.map(item=>({...item})));
-    for (const [id,state] of restore.limits) limits.set(id,{...state,keys:new Set(state.keys)});
+    for (const [id,state] of restore.limits) limits.set(id,{...state,keys:new Set(state.keys),targets:state.targets&&new Map(state.targets)});
   }
   for (const rule of rules) {
     if (!restore && limits.has(rule.id)) throw Error(`重复规则 ${rule.id}`);
@@ -209,8 +211,12 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
         if (!matches(event, rule.on)) continue;
         const limit = rule.limit, state = limits.get(rule.id)!;
         const required=rule.perEnemy && rule.when && 'status' in rule.when ? rule.when : undefined;
-        const eligible=required && event.enemies?.filter(id=>stacks(required.status,id)>=required.atLeast);
+        let eligible=required && event.enemies?.filter(id=>stacks(required.status,id)>=required.atLeast);
         let verdict:Verdict = eligible ? eligible.length?'yes':'no' : rule.when ? test(rule.when, event) : 'yes';
+        if(rule.targetsOnly) {
+          eligible=[...new Set(eligible??event.enemies)];
+          if(!eligible.length)verdict='no';
+        }
         let reason = verdict !== 'yes' && rule.when && (observe || trace)
           ? conditionText(rule.when, event, test, stacks, previous) : undefined;
         let key: string | undefined;
@@ -220,6 +226,16 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
           else if (per) key = per === 'hit' ? `${event.cast}:${event.hit}` : String(event[per]);
           if ((key && state.keys.has(key)) || state.count >= (limit.maximum ?? Infinity)) {
             verdict = 'no'; reason = '次数限制';
+          } else if(limit.cooldown&&limit.cooldownPerEnemy&&eligible) {
+            const {time}=event,cd=limit.cooldown;
+            if(time===undefined){verdict='unknown';reason='缺少冷却时间依据';}
+            else {
+              eligible=eligible.filter(id=>{
+                const last=state.targets?.get(id);
+                return last===undefined||time>=endsAt(last,cd);
+              });
+              if(!eligible.length){verdict='no';reason='冷却中';}
+            }
           } else if (limit.cooldown && state.count) {
             if (state.last === undefined || event.time === undefined) { verdict = 'unknown'; reason = '缺少冷却时间依据'; }
             else if (event.time < endsAt(state.last,limit.cooldown)) { verdict = 'no'; reason = '冷却中'; }
@@ -237,14 +253,15 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
         if (key) state.keys.add(key);
         state.count++;
         state.last = event.time;
+        if(limit?.cooldownPerEnemy&&limit.cooldown&&eligible)for(const id of eligible)(state.targets??=new Map()).set(id,event.time!);
         for (const action of rule.actions) {
           if ('grant' in action) {
             const amount = typeof action.amount === 'object' ? stacks(action.amount.from) : action.amount === 'event' ? event.count ?? 1 : action.amount;
             if (amount > 0) {
               const status = action.grant.id, before = observe ? stacks(status) : 0;
-              grant(action.grant, amount, event.time);
+              if(!rule.targetsOnly)grant(action.grant, amount, event.time);
               // 事件限次和角色自身状态仍按一次命中处理。仅敌方乘区按受击实例单独计层与到期。
-              if (scoped.has(status)) for (const enemy of eligible??event.enemies??[]) {
+              if (rule.targetsOnly||scoped.has(status)) for (const enemy of eligible??event.enemies??[]) {
                 grant({ ...action.grant, id: keyFor(status, enemy) }, amount, event.time);
               }
               observe?.({ status, before, after: stacks(status), event: event.kind, rule: rule.id, time: event.time, cause: 'grant' });
@@ -284,7 +301,17 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
   return {
     advance(time: number) { advance(time); clocked = true; },
     dispatch, stacks, test, uncertain,
-    lastTrigger(id:string) { return limits.get(id)?.last; },
+    lastTrigger(id:string,enemy?:string) {
+      const state=limits.get(id);
+      return enemy===undefined?state?.last:state?.targets?.get(enemy);
+    },
+    /** 排轴自定义目标状态使用波次内的唯一实例，不跨波继承。 */
+    forgetEnemies(enemies:readonly string[]) {
+      for(const enemy of enemies) {
+        for(const id of scoped)if(states.delete(keyFor(id,enemy)))revision++;
+        for(const state of limits.values())state.targets?.delete(enemy);
+      }
+    },
     remainingSeconds(id: string, enemy?: string) {
       const entries = states.get(keyFor(id, enemy));
       if (!entries?.length || lastTime === undefined) return null;
@@ -292,11 +319,18 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
       return Number.isFinite(end) ? Math.max(0, end - lastTime) : null;
     },
     get revision() { return revision; },
+    grantCounts() {
+      return JSON.stringify([...states].filter(([,list])=>list.length).map(([id])=>[id,stacks(id)]).sort());
+    },
     /** 仅用于没有 previous、oncePer、maximum 的暴击授予规则。过冷却后可合并同态历史。 */
     grantKey() {
       const active=[...states].filter(([,items])=>items.length).sort(([a],[b])=>a<b?-1:a>b?1:0);
       const due=rules.map(rule=>{
-        const last=limits.get(rule.id)?.last,cd=rule.limit?.cooldown;
+        const limit=limits.get(rule.id),last=limit?.last,cd=rule.limit?.cooldown;
+        if(cd&&rule.limit?.cooldownPerEnemy)return [...limit?.targets??[]].flatMap(([id,at])=>{
+          const end=endsAt(at,cd);
+          return end>(lastTime??0)?[[id,end]]:[];
+        }).sort();
         const end=last!==undefined&&cd?endsAt(last,cd):0;
         return end>(lastTime??0)?end:0;
       });

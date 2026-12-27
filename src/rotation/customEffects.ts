@@ -25,12 +25,40 @@ export type EffectTrigger={
   event: Exclude<Event['kind'],'enter'|'inventory'|'broken'>;
   source?: 'leader'|'main'|'pet'|'summon'|'secondary'|number;
   action?: string; element?: string; damageType?: string; phase?:'enter'|'leave';
-  cooldownMs?: number; independent?: boolean; perEvent?:number; perMark?:boolean;
+  cooldownMs?: number; cooldownPerEnemy?:boolean; independent?: boolean; perEvent?:number; perMark?:boolean;
   marks?:string; minimum?:number;
 };
 export const eventOptions = (Object.keys(eventNames) as Event['kind'][])
   .filter(k=>k!=='enter'&&k!=='inventory'&&k!=='broken')
   .map(value=>({value,label:({cast:'施放技能',petCast:'施放奇波特技',second:'每秒',critical:'暴击',fieldEnter:'初始或切换入场'} as Record<string,string>)[value]??eventNames[value]}));
+
+// 只开放事件载荷实际提供的字段。获得印记看受领者，实付印记看付费动作的来源。
+export function triggerFields(event?:string) {
+  const kind=event??'';
+  const direct=['hit','critical','brokenHit','break','lastHit'].includes(kind);
+  const hit=direct||['heavyContact','finishHit','soulShadow','derivedHeavy'].includes(kind);
+  const marks=kind==='gain'||kind==='spend';
+  const pet=direct||['cast','spend','kill'].includes(kind);
+  const summon=direct&&kind!=='lastHit'||kind==='kill';
+  const secondary=['hit','critical','brokenHit'].includes(kind);
+  const target=hit||marks||['cast','petCast','restored','thorns'].includes(kind);
+  return {hit,marks,pet,summon,secondary,target,main:kind!=='petCast'&&kind!=='soulShadow',
+    source:!['second','restored'].includes(kind),action:hit||marks||kind==='cast'};
+}
+
+const casts=['普攻','重击','闪击','跃击','星鸣技','星决技','星携技','奇波特技','星结合击','极限反击','精准防御','完美招架','魔女闪反击','追击','突刺'];
+export function triggerActions(t:EffectTrigger) {
+  if(t.event==='heavyContact'||t.event==='derivedHeavy')return ['重击'];
+  if(t.event==='finishHit')return ['强化普攻','重击','星鸣技','星决技'];
+  if(t.event==='soulShadow')return ['重击','星鸣技','星携技','召唤物'];
+  const hit=triggerFields(t.event).hit&&t.event!=='lastHit';
+  if(t.source==='pet')return t.event==='cast'||t.event==='spend'?['奇波特技']:['奇波特技','星结合击',...hit?['印记']:[]];
+  if(t.source==='summon')return ['召唤物','星鸣技','星决技','星携技','重击'];
+  const list=t.source==='main'||t.source==='leader'?casts.filter(k=>k!=='奇波特技'||t.event==='gain'):casts;
+  if(!hit)return t.event==='gain'?[...list,'召唤物']:list;
+  if(t.source==='secondary')return ['印记','附加伤害','闪电球','星鸣技','星决技'];
+  return [...list,'印记','绽放',...t.source==='main'||t.source==='leader'?[]:['召唤物','附加伤害','闪电球']];
+}
 
 export function effectQuery(t:EffectTrigger):Query {
   return {kind:t.event,action:t.action,element:t.element,damageType:t.damageType,target:t.phase,
@@ -63,11 +91,13 @@ export function receives(e:Effect,owner:number,active:number,hero:boolean,enemy?
   }
 }
 
-function grantRule({id,trigger:t,durationMs,stacks}:Effect):Trigger {
+function grantRule({id,trigger:t,durationMs,stacks,scope}:Effect):Trigger {
   const max=Math.max(1,Math.floor(stacks));
+  const targetsOnly=scope==='target'&&!!t;
   return {id,on:t?effectQuery(t):{kind:'enter'},
+    targetsOnly,
     when:t?.marks?{marks:t.marks,atLeast:t.minimum??1}:undefined,
-    limit:t?.cooldownMs?{cooldown:t.cooldownMs/1000}:undefined,
+    limit:t?.cooldownMs?{cooldown:t.cooldownMs/1000,cooldownPerEnemy:targetsOnly&&t.cooldownPerEnemy}:undefined,
     actions:[{grant:{id,mode:'add',max,seconds:durationMs>0?durationMs/1000:undefined,independent:t?.independent},
       amount:!t?max:t.perMark?'event':Math.max(1,t.perEvent??1)}]};
 }
@@ -96,7 +126,7 @@ export function compileCustomEffects(effects:Effect[],actors:RotationActorBuild[
     when:{any:[{event:{actor:'main'}},{event:{actor:'secondary'}}]},
     actions:[{grant:{id,mode:'add',max:bonus.maximum,seconds:15},amount:1}]});
   const branches=critical.length?[{state:createBattle(critRules,undefined,undefined,undefined,scoped),probability:1}]:[];
-  return {battle,regular,scoped,critical,gear,branches,listens,now:0};
+  return {battle,regular,scoped,critical,gear,branches,listens,now:0,approximations:0};
 }
 
 type Custom=NonNullable<ReturnType<typeof compileCustomEffects>>;
@@ -110,7 +140,7 @@ export function triggerCritical(custom:Custom,event:Event,chances:Map<BattleHand
     const next=state.clone();
     next.dispatch(event);
     return next;
-  },state=>state.grantKey());
+  },state=>state.grantKey(),256,()=>custom.approximations++,state=>state.grantCounts());
 }
 
 /** 只压缩本击相同的面板。每组内的实际到期时间、冷却与后续触发仍各自保留。 */

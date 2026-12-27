@@ -403,6 +403,7 @@ export interface RotationRow {
 }
 
 export interface RotationSimulation {
+  criticalApproximations?:number;
   /** 输入已合法执行完毕或提前击杀；区别于未击杀、缺资源和越时中断。 */
   completed?: boolean;
   rows: RotationRow[];

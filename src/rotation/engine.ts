@@ -10,6 +10,7 @@ import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt } from '../comb
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
+import { isChase } from '../combat/engine/casts';
 import { coffinSchedule, contactSchedule, enhancedBoxing, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, splitUltimate, volleyTimes } from './contacts';
 import { basicClock } from './basicChain';
 import {paidVariants} from '../data/combatRules';
@@ -18,6 +19,7 @@ import { criticalBranches, type CriticalState } from '../combat/engine/critical'
 import { criticalRules } from '../combat/rules/gear';
 import { markExtras } from '../combat/rules/markExtras';
 import { petMarkDamage } from '../combat/rules/petPayment';
+import { techniqueTiming } from '../combat/rules/petHits';
 import { transact } from '../combat/engine/resources';
 import { isSummonHit } from '../combat/formulas/summons';
 import { spiritCycle, wisdomCycle, type SpiritCycle, type SpiritAttack } from './spirit';
@@ -995,6 +997,11 @@ function advanceWave(state: SimState, waves: RotationWave[], timeMs: number, eff
     return true;
   }
   if (timeMs > 0) state.time = Math.min(maxMs, timeMs + Math.max(0, waves[state.waveIndex]?.gapMs ?? 0));
+  if(state.custom?.scoped.size) {
+    const old=state.waves[state.waveIndex].map(e=>e.instance);
+    state.custom.battle.forgetEnemies(old);
+    for(const branch of state.custom.branches)branch.state.forgetEnemies(old);
+  }
   state.waveIndex = next;
   for (const enemy of state.waves[next]) {
     if (enemy.broken) enemy.brokenUntil+=state.time;
@@ -1420,21 +1427,27 @@ export class RotationRunner {
     this.ensureStarted();
     const ends=new Set<number>();
     const custom=this.state.custom;
-    for (const enemy of this.state.waves[this.state.waveIndex]??[]) {
+    const live=waveAlive(this.state,this.state.waveIndex);
+    for (const enemy of live) {
       if (enemy.alive && enemy.rageReduction && enemy.rageUntil && enemy.rageUntil>this.timeMs) ends.add(enemy.rageUntil);
       if (enemy.alive&&enemy.broken&&enemy.brokenUntil>this.timeMs&&custom&&
-        (custom.listens.has('restored')||custom.regular.some(e=>e.condition==='intact')))ends.add(enemy.brokenUntil);
+        (custom.listens.has('restored')||[...custom.regular,...custom.critical].some(e=>e.condition==='intact'||e.condition==='broken'&&e.value<0)))ends.add(enemy.brokenUntil);
     }
-    if(custom)for(const e of custom.regular) {
-      const last=custom.battle.lastTrigger(e.id),cooldown=e.trigger?.cooldownMs??0;
-      const ready=last===undefined?0:Math.round(last*1000)+cooldown;
-      if(e.trigger?.event==='second') {
-        if(custom.battle.stacks(e.id)<e.stacks||e.durationMs)ends.add(Math.max(Math.floor(this.timeMs/1000)+1,Math.ceil(ready/1000))*1000);
-      } else if(ready>this.timeMs)ends.add(ready);
-      if(e.value<0&&e.durationMs) {
-        const remaining=custom.battle.remainingSeconds(e.id);
-        const expiry=remaining===null?0:custom.now+Math.round(remaining*1000);
-        if(expiry>this.timeMs)ends.add(expiry);
+    if(custom)for(const e of [...custom.regular,...custom.critical]) {
+      if(!e.trigger?.cooldownMs&&e.trigger?.event!=='second'&&!(e.value<0&&e.durationMs))continue;
+      const states=e.trigger?.event==='critical'?custom.branches.map(b=>b.state):[custom.battle];
+      const targets=custom.scoped.has(e.id)?live.map(t=>t.instance):[undefined];
+      for(const battle of states)for(const target of targets) {
+        const last=battle.lastTrigger(e.id,e.trigger?.cooldownPerEnemy?target:undefined),cooldown=e.trigger?.cooldownMs??0;
+        const ready=last===undefined?0:Math.round(last*1000)+cooldown;
+        if(e.trigger?.event==='second') {
+          if(battle.stacks(e.id)<e.stacks||e.durationMs)ends.add(Math.max(Math.floor(this.timeMs/1000)+1,Math.ceil(ready/1000))*1000);
+        } else if(ready>this.timeMs)ends.add(ready);
+        if(e.value<0&&e.durationMs) {
+          const remaining=battle.remainingSeconds(e.id,target);
+          const expiry=remaining===null?0:custom.now+Math.round(remaining*1000);
+          if(expiry>this.timeMs)ends.add(expiry);
+        }
       }
     }
     return [...ends];
@@ -2316,7 +2329,7 @@ export class RotationRunner {
     }
     if (boxing) signal('enhancedEcho');
     if (hero==='199001' && firstPart.block==='19900101:2' || hero==='199003' && firstPart.block==='19900301:charge:3') signal('fullCharge');
-    if (hero==='111001' && ['追击','星携技'].includes(actionKind)) signal('chase');
+    if (hero && (actionKind==='追击'||isChase(firstPart))) signal('chase');
     if (hero==='109002' && ['星鸣技','星决技'].includes(actionKind)) signal('courage');
     if (hero==='199008') {
       if (grade>=2 && ['星决技','重击','极限反击','完美招架'].includes(actionKind)) {
@@ -2398,6 +2411,16 @@ export class RotationRunner {
     const criticalSources=stats?.axisSources?.filter(s=>criticalRules[s.id])??[];
     const lastDirect = schedule ? planned[schedule.last]
       : [...planned].reverse().find(p=>!p.skipped && !p.part.component.secondary && !p.part.component.castOnly);
+    let finalContact:PlannedPart|undefined;
+    if(!tick&&state.custom?.listens.has('lastHit')) {
+      const direct=({skipped,part}:PlannedPart)=>{
+        const d=part.component;
+        return !skipped&&!d.castOnly&&!d.mark&&!d.markParent&&!d.secondary&&!isSummonHit(d)&&
+          !(part.source==='pet'&&techniqueTiming(part.skillId,d));
+      };
+      // 施放顺序和实际命中顺序可能不同；消费包、额外收割、周期登记不属于直接攻击。
+      finalContact=schedule?[...schedule.events].reverse().map(e=>planned[e.index]).find(direct):[...planned].reverse().find(direct);
+    }
     const ailments = (enemy:EnemyState)=>[...enemy.ailments].filter(([,until])=>until>end).map(([id])=>id);
     let petContacts=0;
     let sixth=false;
@@ -2433,7 +2456,7 @@ export class RotationRunner {
         const recipient=options.active??action.actor;
         const gainSoul=this.actorMap.get(recipient)?.buffs?.energySoul;
         if (gainSoul?.id==='1901020' && part.source==='hero') restore(state.energy.get(recipient)!,gainSoul.amount);
-        dispatchBattleEvent(state,recipient,{kind:'gain',element,count:gained,action:actionKind,skill,cast:actCast,inventory:state.marks});
+        dispatchBattleEvent(state,recipient,{kind:'gain',element,count:gained,action:actionKind,skill,cast:actCast,inventory:state.marks,enemies:instances(targets)});
         runTriggersForActor(state,this.actorMap,action.actor,end,{on:'gain',action:actionKind,skillId:skill,element,amount:gained},targets);
       }
       dispatchBattleEvent(state,action.actor,{kind:'inventory',action:partKind,skill,cast:actCast,inventory:state.marks});
@@ -2729,6 +2752,9 @@ export class RotationRunner {
             kind: 'hit', action: partKind, skill: hitSkillId, cast: actCast, hit: thisHit, enemies,
             damageType: part.component.type, element: hitElement, inventory: { ...state.marks },
           } as const;
+          // 自定义末击按施放最后一个直接伤害判定。天赋的专用终结组仍用各自的命中条件。
+          if(item===finalContact&&hitIndex+1===hitCount)
+            customEvent(state,action.actor,{...hitEvent,kind:'lastHit'},part.source==='pet'?'pet':'main');
           if (isSummonHit(single) || part.source==='pet' || single.secondary && !contacts?.finish) {
             const origin=part.source==='pet'?'pet':isSummonHit(single)?'summon':'secondary';
             state.battles.get(action.actor)?.dispatch({ ...hitEvent, actor:origin });
@@ -3142,6 +3168,7 @@ export class RotationRunner {
     return {
       rows: state.rows,
       completed: state.valid,
+      ...(state.custom?.approximations?{criticalApproximations:state.custom.approximations}:{}),
       totalDamage: state.totalDamage,
       killTimeMs: state.killed ? state.killTimeMs : state.time,
       actions: state.actions,

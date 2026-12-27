@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
 import { solveRotation } from '../../src/rotation/solve';
+import { triggerActions, triggerFields } from '../../src/rotation/customEffects';
 import { compileAxisEffects } from '../../src/combat/rules/axisEffects';
 import type { RotationActorBuild, RotationBuffSetup, RotationData, RotationSegment, RotationWave } from '../../src/rotation/types';
 import type { DamageComponent } from '../../src/logic/skills';
@@ -69,6 +70,72 @@ describe('排轴模拟', () => {
     const target=enemy('a',1e7,{toughness:100,toughnessMax:100,breakDurationMs:1500});
     const input={actors,data,waves:[{id:'w',name:'一',gapMs:0,enemies:[target,target]}],segments:[]};
     const hit=segment('hit');
+    it('普通命中与暴击均按实际受击实例独立冷却，保留旧版共享选项和分叉',()=>{
+      const crit={...hit,panel:{1:1000,7:10000,8:10000},component:component('c',100,1,{canCrit:true})};
+      const both={...crit,targets:2};
+      for(const event of ['hit','critical'] as const)for(const cooldownPerEnemy of [false,true]) {
+        const effects=[{...base,scope:'target' as const,trigger:{event,cooldownMs:2000,cooldownPerEnemy}}];
+        const runner=createRotationRunner({...input,effects});
+        runner.step(crit);
+        const fork=runner.clone();
+        runner.step(both);
+        expect(runner.effectBoundaries().sort()).toEqual(cooldownPerEnemy?[3000,4000]:[3000]);
+        runner.step(both);runner.step(both);
+        const result=runner.finish();
+        expect(result.rows.map(r=>r.calculations!.map(c=>c.actual))).toEqual([[1000],[1100,1000],[1100,cooldownPerEnemy?1100:1000],[1200,1100]]);
+        fork.step({...both,delayMs:1000});fork.step(both);
+        expect(fork.finish().rows.at(-1)?.damage).toBe(2300);
+        expect(simulateRotation({...input,effects,segments:[crit,both,both,both],collectRows:false}).totalDamage).toBe(result.totalDamage);
+      }
+    });
+    it('独立冷却跨波重置，共享冷却不因换波消失；获印按原目标授予',()=>{
+      const waves=[{...input.waves[0],enemies:[enemy('同名',1)]},{...input.waves[0],id:'next'}];
+      for(const cooldownPerEnemy of [true,false]) {
+        const effects=[{...base,scope:'target' as const,trigger:{event:'hit' as const,cooldownMs:5000,cooldownPerEnemy}}];
+        const result=simulateRotation({...input,waves,effects,segments:[hit,hit,hit]});
+        expect(result.rows.map(r=>r.damage)).toEqual([1,1000,cooldownPerEnemy?1100:1000]);
+      }
+      const effects=[{...base,scope:'target' as const,trigger:{event:'gain' as const,action:'奇波特技',perMark:true}}];
+      const result=simulateRotation({...input,effects,segments:[{...hit,kind:'特技',source:'pet',produce:{风:2}},{...hit,targets:2}]});
+      expect(result.rows[1].calculations?.map(c=>c.actual)).toEqual([1200,1000]);
+    });
+    it('最后一击只触发一次，召唤与附加伤害不顶替本体，触发筛选与事件匹配',()=>{
+      const main={...hit,component:component('body',100,2)};
+      const summons={...hit,component:component('随从',100,1,{summon:true})};
+      const extra={...hit,component:component('附加',100,1,{secondary:true})};
+      const effects=[{...base,trigger:{event:'lastHit' as const}}];
+      const r=simulateRotation({...input,effects,segments:[{...main,parts:[main,summons,extra]},hit]});
+      expect(r.rows.map(t=>t.damage)).toEqual([1000,1000,1100,1100,1100]);
+      expect(triggerFields('heavyContact')).toMatchObject({summon:false,pet:false});
+      expect(triggerFields('soulShadow').main).toBe(false);
+      expect(triggerActions({event:'finishHit'})).toContain('强化普攻');
+      expect(triggerActions({event:'cast',source:'pet'})).toEqual(['奇波特技']);
+      expect(triggerActions({event:'hit',source:'summon'})).toContain('召唤物');
+      expect(triggerActions({event:'lastHit'})).not.toContain('印记');
+    });
+    it('九次相隔一秒的独立暴击产生512条历史，压缩后各层概率仍符合二项分布',()=>{
+      const crit={...hit,panel:{1:1000,7:5000,8:10000},component:component('c',100,1,{canCrit:true})};
+      const effects=[{...base,durationMs:15000,stacks:10,trigger:{event:'critical' as const,independent:true}}];
+      const args={...input,effects,segments:[...Array(9).fill(crit),hit]};
+      const r=simulateRotation(args);
+      expect(r.criticalApproximations).toBe(1);
+      const last=r.rows.at(-1)!;
+      expect(last.damage).toBe(1450);
+      expect(last.buffs[0].stacks).toBeCloseTo(4.5,10);
+      const probabilities=last.calculations![0].outcomes!.sort((a,b)=>a.result.expected-b.result.expected).map(t=>t.probability*512);
+      [1,9,36,84,126,126,84,36,9,1].forEach((n,i)=>expect(probabilities[i]).toBeCloseTo(n,8));
+      expect(simulateRotation({...args,collectRows:false}).totalDamage).toBe(r.totalDamage);
+      expect(simulateRotation({...args,segments:Array(8).fill(crit)}).criticalApproximations).toBeUndefined();
+    });
+    it('暴击负面状态和冷却按分支向求解器提供等待时点，目标用自己的到期时间',()=>{
+      const crit={...hit,panel:{1:1000,7:5000,8:10000},component:component('c',100,1,{canCrit:true})};
+      const effects=[{...base,value:-10,durationMs:2600,scope:'target' as const,trigger:{event:'critical' as const,cooldownMs:2100,cooldownPerEnemy:true}}];
+      const runner=createRotationRunner({...input,effects});
+      runner.step(crit);runner.step({...crit,targets:2});
+      expect(runner.effectBoundaries().sort()).toEqual([3100,3600,4100,4600]);
+      runner.step({...hit,targets:2,durationMs:1600});
+      expect(runner.finish().rows.at(-1)?.calculations?.map(c=>c.actual)).toEqual([975,950]);
+    });
     it('求解主动等待整秒、触发冷却和负面状态到期，回填仍为同一时点',async()=>{
       const quick={...hit,durationMs:600,cooldownMs:5000};
       for(const e of [{...base,trigger:{event:'second' as const},value:100,stacks:1},

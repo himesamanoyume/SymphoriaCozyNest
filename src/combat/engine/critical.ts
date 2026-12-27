@@ -25,7 +25,7 @@ export function gearCriticalBonuses(sources:AxisSource[]):CriticalBonus[] {
 
 /** 多个限时效果共用一次暴击；相同层数但到期或冷却不同的分支不能提前合并。 */
 export function splitCritical<T>(prior:readonly {state:T;probability:number}[],chance:(state:T)=>number,
-  onCritical:(state:T)=>T,key:(state:T)=>string,limit=256) {
+  onCritical:(state:T)=>T,key:(state:T)=>string,limit=256,onApproximate?:(size:number)=>void,groupKey?:(state:T)=>string) {
   const next=new Map<string,{state:T;probability:number}>();
   function add(state:T,probability:number) {
     if(!probability)return;
@@ -39,14 +39,37 @@ export function splitCritical<T>(prior:readonly {state:T;probability:number}[],c
     if(p)add(onCritical(branch.state),branch.probability*p);
   }
   if(next.size<=limit)return [...next.values()];
-  // 等概率分层取中点。只在独立到期/多条冷却造成历史组合过多时近似，回放和搜索保持确定性。
-  const result=[];
-  let total=0,used=0;
-  for(const {state,probability} of next.values()) {
-    total+=probability;
-    const n=Math.round(total*limit)-used;
-    if(n)result.push({state,probability:n/limit});
-    used+=n;
+  onApproximate?.(next.size);
+  // 交替排列的未暴击/暴击分支若直接等距取样，50% 时可能整批只剩未暴击。
+  // 先按当前层数分层，容量足够时保留各层的全部概率，只近似层内不同的到期/冷却历史。
+  type Entry={state:T;probability:number};
+  const groups=new Map<string,{rows:Entry[];mass:number}>();
+  for(const row of next.values()) {
+    const id=groupKey?.(row.state)??'';
+    const group=groups.get(id)??{rows:[],mass:0};
+    group.rows.push(row);group.mass+=row.probability;groups.set(id,group);
+  }
+  const result:Entry[]=[];
+  function sample(rows:Entry[],mass:number,count:number) {
+    if(count>=rows.length){result.push(...rows);return;}
+    let total=0,used=0;
+    for(const {state,probability} of rows) {
+      total+=probability;
+      const n=Math.round(total/mass*count)-used;
+      if(n)result.push({state,probability:n*mass/count});
+      used+=n;
+    }
+  }
+  const strata=[...groups.values()];
+  if(strata.length>limit)sample(strata.flatMap(g=>g.rows),strata.reduce((n,g)=>n+g.mass,0),limit);
+  else {
+    const slots=strata.map(()=>1);
+    for(let i=strata.length;i<limit;i++) {
+      let best=-1,weight=-1;
+      for(const [k,g] of strata.entries())if(slots[k]<g.rows.length&&g.mass/slots[k]>weight){best=k;weight=g.mass/slots[k];}
+      slots[best]++;
+    }
+    strata.forEach((g,i)=>sample(g.rows,g.mass,slots[i]));
   }
   return result;
 }

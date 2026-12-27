@@ -182,7 +182,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '只由本体开启投枪与持印强化窗口，勇毅重复获得只刷新，不增加次数', ['courage']);
       }
       if (id === '10800101' && clause.includes('至多五段多段攻击')) {
-        return record('操作假设', '按五次施放共25击估算，逐级合计吻合，未断言实际全中', [...links, 'groupedHits', '108001120']);
+        return record('操作假设', '按连续输入共25击估算，第五段第56帧的消费包两路共用一次判定，未断言实际全中', [...links, 'groupedHits', '108001120','108001293']);
       }
       if (id === '10800101' && /可触发1次派生重击|消耗1枚火印记，造成1次超限伤害/.test(clause)) {
         return record('操作假设', '普五实付授予或刷新一次炽腾，派生重击可另付一次但不再给许可；支援星鸣后至多一轮普攻', ['ignite', 'igniteWindows', '10800105', '10800110']);
@@ -221,7 +221,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '入场与两次充能各有一个追击窗口；只在选择追击后接普攻第四段，不按追击重复施放本体', ['radianceWindows', 'replayCasts']);
       }
       if (id === '10900101' && clause.includes('第五段攻击命中后，获得1枚雷印记')) {
-        return record('操作假设', '完整第五段末组命中才获得雷印记，不为同轮追击或第四段预付', ['109001117', 'radianceWindows']);
+        return record('操作假设', '第五段第47帧的产印与普四消费均检查璀璨，按当时仍有效才获得雷印记，不为同轮追击或第四段预付', ['109001117','109001049','109001270','102100','radianceWindows']);
       }
       if (['19900101', '19900112'].includes(id) && clause.includes('可派生突刺')) {
         return record('操作假设', '派生重击和星鸣均可转普攻播放器1，第9帧判定；按触发技能所选等级估算，不重复施放、复制或触发一定弦回能', [...links, 'traveler', '199001075']);
