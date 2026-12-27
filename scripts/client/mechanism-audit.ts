@@ -10,6 +10,9 @@ import {assembleTeam,targetWave,type Catalog} from './rotation-execution';
 import {simulateRotation} from '../../src/rotation/engine';
 import {solveRotation} from '../../src/rotation/solve';
 import {computeDamage,DEFAULT_TARGET} from '../../src/logic/damage';
+import {executeComponent} from '../../src/logic/petOutput';
+import {petPrograms} from '../../src/combat/rules/petProgram';
+import {bridgeWindows} from '../../src/data/combatRules';
 import {packPanel} from '../../src/logic/damageBatch';
 import {petEffectAt} from '../../src/logic/petEffects';
 import {resolvedVulnerability} from '../../src/logic/effects';
@@ -55,7 +58,7 @@ const pcFormula=db.table('elementFormula');
 for(const row of cn('element_formula')) verify(pcFormula.get(+row.id)?.functionOutput===row.functionOutput,`公式 ${row.id}`);
 const levelReport={raw:0,linked:0,checks:0,unresolved:new Set<number>(),outside:0};
 const levels=cn('skillsub_ele_value'), levelIndex=new Map(levels.map(x=>[+x.id,x]));
-const references=new Set<string>(), resourceElements=new Set<number>();
+const references=new Set<string>(), resourceElements=new Set<number>(),ratios=new Map<string,number>();
 for(const [row,skill,el,lv,duration,state,params] of db.rows('skill-element-values')) {
   levelReport.raw++;
   const record=levelIndex.get(+row),key=`${skill}:${lv}:${el}`;
@@ -81,6 +84,7 @@ for(const [row,skill,el,lv,duration,state,params] of db.rows('skill-element-valu
     const basis=cfg.formula===23?'DEF':[104,2053].includes(cfg.formula)?'MAXHP':'ATK';
     const bonus=cfg.formula===2?((grade>=1?n(17):0)+(grade>=2?n(18):0)+(grade>=4?n(19):0)+(grade>=6?n(21):0)):0;
     const ratio=n(1)/100*(1+bonus/10000);
+    ratios.set(`${key}:${grade}`,ratio);
     verify(cfg.el===+el && [2,23,101,104,2053].includes(cfg.formula) && actual?.basis===basis && Math.abs(actual.ratio-ratio)<1e-8 &&
       actual.evidence.formula===cfg.formula && actual.evidence.rows.includes(+row),`独立反算 ${key} 弦${grade}`);
     levelReport.checks++;
@@ -129,19 +133,50 @@ verify(same(missing.slice().sort(),[320001,320002,320003]) && curves===387*110 &
 const active=(skill:number)=>['hero','technique','joint','field'].includes(raw.groups[skill]);
 const direct=group(raw.tracks.filter(t=>active(t.skill)&&references.has(`${t.skill}:${t.el}`)&&t.enabled&&t.group===0),t=>`${t.skill}:${t.el}`);
 const compiled=new Map<string,Set<number>>();
+const object=(el:number)=>raw.inventory.find(e=>e.el===el)!;
+type Ref=typeof raw.tracks[number];
+const refs=(el:number,skill:number,player:number):Ref[]=>object(el).refs.filter((r:Ref)=>r.enabled&&r.skill===skill&&r.player===player);
+const heavyChecks:{id:string;grade:number;lv:number;hits:number}[]=[];
+const release=Math.max(...refs(112001169,11200110,3).map(r=>r.frame));
+verify(release===92 && raw.bridges.some(r=>r.enabled&&r.skill===11200110&&r.player===3&&r.target===11200141&&r.index===3&&r.frame<=release&&release<r.end),'满蓄松键窗口');
+verify(raw.bridges.some(r=>r.skill===11200113&&r.target===11200110&&r.offset===8)&&
+  !bridgeWindows['11200113']?.some(w=>w.target==='11200110'),'星决重击偏移不可作零帧衔接');
+function checkHeavy(id:string,grade:number,lv:number,damage:DamageComponent[]) {
+  const abby=id==='107003';
+  const actual=damage.filter(d=>abby?d.castGroup==='10700301:3':d.key==='11200101:4').flatMap(d=>d.nativeHits??[]);
+  const groups=abby?[[10700310,107003042,10],[10700310,107003154,6],[10700310,107003125,4]]:
+    [[11200110,112001180,1],[11200110,112001169,8],[11200141,112001190,1],[11200141,112001264,1],[11200141,112001196,2]];
+  const expected=groups.flatMap(([skill,el,count])=>{
+    const sources=refs(el,skill,abby?2:3).filter(r=>!r.route.includes('List_2'));
+    const fps=fpsBySkill.get(skill)!,offset=skill===11200141?release:0;
+    const frames=sources.flatMap(r=>{
+      if(sources.length===count)return [r.frame];
+      verify(sources.length===1 && (count-1)*r.interval*fps<r.frames*1000,`满蓄持续接触 ${el}`);
+      return Array.from({length:count},(_,i)=>r.frame+i*r.interval*fps/1000);
+    });
+    return frames.map(frame=>[frame+offset,el,ratios.get(`${skill}:${lv}:${el}:${grade}`)!]);
+  });
+  verify(actual.length===expected.length && expected.every(([f,el,n],i)=>actual[i][1]===el && Math.abs(actual[i][0]-f)<1e-7 && Math.abs(actual[i][2]-n)<1e-7),`满蓄逐击 ${id}/${lv}/${grade}`);
+  heavyChecks.push({id,grade,lv,hits:actual.length});
+}
 function add(d:Pick<DamageComponent,'nativeSkillId'|'nativeElementId'|'hits'>) {
   if(!d.nativeSkillId||!d.nativeElementId) return;
   const key=`${d.nativeSkillId}:${d.nativeElementId}`;
   if(!compiled.has(key)) compiled.set(key,new Set());compiled.get(key)!.add(d.hits);
 }
+const fpsBySkill=new Map(Array.from(db.rows('skill-timing'),r=>[+r[0],+r[6]]));
 let heroBuilds=0;
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
-  for(const skill of compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade)) for(const d of skill.damage) if(!d.reference&&!d.inactiveVariant)add(d);
+  const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
+  if(id==='107003'||id==='112001')checkHeavy(id,grade,lv,damage);
+  for(const d of damage) if(!d.reference&&!d.inactiveVariant) {
+    if(!d.nativeHits)add(d);
+    else for(const [el,rows] of group(d.nativeHits.map(t=>t[1]),String))add({nativeSkillId:[112001169,112001180].includes(+el)?'11200110':d.nativeSkillId,nativeElementId:+el,hits:rows.length});
+  }
   heroBuilds++;
 }
 const hitRows=new Map<string,number[]>(),petAudit=[];
-const fpsBySkill=new Map(Array.from(db.rows('skill-timing'),r=>[+r[0],+r[6]]));
 const damageIds=new Set<number>(raw.inventory.filter(e=>e.type==='ConfigTDamageElementParams'&&[2,101].includes(e.formula)).map(e=>e.el));
 const bySkill=group(levels,x=>String(x.skillId));
 for(const id of raw.techniques) {
@@ -151,15 +186,26 @@ for(const id of raw.techniques) {
   const evidence=programs[0].parts.some(p=>p.nativeHits);
   const link=Object.entries(data.joint!.pets).find(([,p])=>p.techniqueId===String(id))!;
   const [pet,profile]=link;
+  const repeat=Object.hasOwn(rules.precision.repeatWindows,id),harvest=[50081501,50081601].includes(id);
+  const discharge=[50024801,50024901].includes(id);
+  const fps=fpsBySkill.get(id)!;
   const branches=[...candidates].map(([player,rows])=>{
-    const direct=rows.filter(t=>t.frames===1||t.interval>t.frames*1000/data.skills[id].fps).sort((a,b)=>a.frame-b.frame);
+    const direct=rows.flatMap(t=>{
+      if(discharge && t.interval===8000 && t.frame!==Math.min(...rows.filter(s=>s.interval===8000).map(s=>s.frame)))return [];
+      if(t.frames===1||t.interval>t.frames*1000/fps)return [t];
+      if(!t.interval || (!repeat&&!harvest))return [];
+      const capacity=Math.ceil(t.frames*1000/(fps*t.interval));
+      const count=harvest?capacity:programs[0].parts.find(p=>p.nativeElementId===t.el)?.hits??0;
+      verify(count>0&&count<=capacity,`接触窗口上限 ${id}/${t.el}`);
+      return Array.from({length:count},(_,k)=>({...t,frame:t.frame+k*t.interval*fps/1000}));
+    }).sort((a,b)=>a.frame-b.frame);
     const expected=programs.map((lv,i)=>direct.map(r=>[r.frame,r.el,values(String(definitions.find(x=>+x.elementId===r.el&&+x.level===i+1)?.valueParam),'#')[1]/100]));
-    const agrees=expected.every((hits,i)=>hits.length>0&&Math.abs(hits.reduce((n,t)=>n+t[2],0)-programs[i].parts.reduce((n,p)=>n+p.hits*p.ratio,0))<1e-6);
-    return {player:+player,agrees,expected,rows:direct.map(r=>r.row),repeatable:rows.length-direct.length};
+    const agrees=expected.every((hits,i)=>hits.length>0&&Math.abs(hits.reduce((n,t)=>n+t[2],0)-programs[i].parts.filter(p=>!discharge||p.stage===0).reduce((n,p)=>n+p.hits*p.ratio,0))<1e-6);
+    return {player:+player,agrees,expected,rows:direct.map(r=>r.row),repeatable:rows.filter(t=>t.frames>1&&t.interval<=t.frames*1000/fps).length};
   });
   const branch=branches.find(b=>b.agrees&&b.player===0);
   const checked=[];
-  if(evidence)verify(!!branch,`特技原始五档 ${id}`);
+  if(evidence||repeat||discharge)verify(!!branch,`特技原始五档 ${id}`);
   for(const [i,lv] of programs.entries()) {
     const expanded=lv.parts.flatMap(p=>p.nativeHits??[]).sort((a,b)=>a[0]-b[0]);
     if(!expanded.length){for(const p of lv.parts)add({...p,nativeSkillId:String(id)});if(!branch)continue;}
@@ -176,9 +222,27 @@ for(const id of raw.techniques) {
     const r=simulateRotation({actors:team.actors,data,waves:targetWave(),effects:[],segments:team.replay([action]),strict:true});
     const hits=r.rows.filter(row=>!row.derived&&row.type==='normal').map(row=>[row.timeMs,row.calculations?.[0].result.component.nativeElementId,row.calculations?.[0].result.component.ratio]);
     verify(!!r.completed&&same(hits,expected.map(([f,el,n])=>[Math.round(f*1000/fpsBySkill.get(id)!),el,n])),`实队原始帧 ${id}/${i+1}`);
+    if(harvest) {
+      const el=id===50081501?500815001:500816003;
+      const p=values(String(definitions.find(v=>+v.elementId===el&&+v.level===i+1)!.valueParam),'#');
+      const finish=r.rows.filter(t=>t.componentName.startsWith('收割'));
+      verify(finish.length===1&&finish[0].timeMs===Math.round(refs(el,id,0)[0].frame*1000/fps)&&object(el).formula===50081601,`额外收割 ${id}/${i+1}`);
+      for(const lost of [0,100,1e8]) {
+        const n=executeComponent(String(id),petPrograms[id][i].execute!,action.component,lost,1000)?.ratio??0;
+        verify(Math.abs(n-Math.min(p[2]/100,lost*p[1]/100000))<1e-8,`独立收割上限 ${id}/${i+1}/${lost}`);
+      }
+    }
+    if(id===50024901) {
+      const shots=raw.shots.filter(t=>t.skill===id&&t.enabled&&!t.group&&t.bullet===500249001);
+      const ticks=r.rows.filter(t=>t.derived==='奇波周期');
+      verify(shots.length===5 && ticks.length===40 && ticks.every((t,j)=>t.timeMs===Math.round(shots[j%5].frame*1000/fps)+(1+Math.floor(j/5))*1250 &&
+        t.calculations?.[0].result.component.nativeElementId===(j<10?500249001:500249002)),`球形闪电 ${i+1}`);
+    }
     checked.push(hits.length);
   }
-  petAudit.push({id,pet,checked,branches,scope:branch?`原始判定与分享回放${checked.length}档`:programs[0].parts.length?'需另查分支、周期或弹道':'无轴首直伤'});
+  if(harvest)add({nativeSkillId:String(id),nativeElementId:id===50081501?500815001:500816003,hits:1});
+  const pending=raw.shots.some(s=>s.skill===id&&s.enabled&&s.bullet)?'有发射，需另核碰撞或混合攻击':!candidates.size?'无同级默认组直接判定':candidates.size>1?'多播放器未唯一对应':'单播放器，需核重复、条件或同倍率拆分';
+  petAudit.push({id,pet,checked,branches,scope:branch?`${repeat||harvest||discharge?'接触估算与原始窗口':'原始判定'}及分享回放${checked.length}档`:programs[0].parts.length?pending:'无轴首直伤'});
 }
 for(const id of raw.joint)add({nativeSkillId:String(id),nativeElementId:data.joint!.skills[id].elementId,hits:1});
 const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=>{
@@ -195,13 +259,19 @@ const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=
 const switches=raw.inventory.filter(e=>e.type==='ConfigTSwitchSkillIndexElementParams');
 const properties=raw.inventory.filter(e=>e.type==='ConfigTChangePropertyElementParams');
 const debuffs=properties.filter(e=>[3,22,61,62,63,64,65,66,67,68,69,70].includes(e.attr));
+function classifyReference(refs:Ref[]) {
+  const live=refs.filter(r=>r.enabled&&active(r.skill));
+  if(live.some(r=>/^get_(?:element(?:Base|Id)Datas|elementDataList|toOwnElement(?:Base)?Datas)\[\d+\]$/.test(r.route)))return '玩家或战场物直接引用，待核条件';
+  if(live.some(r=>!r.route.includes('get_notDelElementDataList')))return '嵌套效果，需父级授权';
+  if(live.length)return '仅保留名单，不能视作施加';
+  return refs.length?'其他单位或关闭的轨道':'未见轨道引用';
+}
 const statusEffects=debuffs.map(({el,id,path,attr,formula,condition,params,max,time,refs,row,mode})=>({el,id,path,attr,formula,condition,max,time,row,mode,
   defaultA:params?.[0],levels:levels.filter(v=>+v.elementId===el).map(v=>[v.skillId,v.level,v.valueParam]),
-  owners:unique(refs.filter((r:{enabled:boolean})=>r.enabled).map((r:{skill:number})=>r.skill)),evidence:refs.some((r:{enabled:boolean})=>r.enabled)?'有轨道引用，须核条件':'仅配置或预载'}));
+  owners:unique(refs.filter((r:Ref)=>r.enabled).map((r:Ref)=>r.skill)),evidence:classifyReference(refs)}));
 const summonObjects=raw.inventory.filter(e=>e.type==='ConfigTSummonElementParams');
 const field=db.table('battlefieldItem');
 const summons=[...raw.summons,...summonObjects].map(t=>({...t,field:field.get(+t.unit)?.skillList}));
-const object=(el:number)=>raw.inventory.find(e=>e.el===el)!;
 const resistances=[];
 for(const e of statusEffects.filter(e=>raw.techniques.includes(e.id)&&[2081,2085].includes(e.formula)&&e.attr>=61&&e.attr<=70&&!object(e.el).name.includes('废弃'))) {
   const element='无火风地木冰水雷光暗'[e.attr-61];
@@ -234,7 +304,30 @@ const clock=object(600030).refs.find((r:{skill:number})=>r.skill===40006535);
 verify(clock.enabled && clock.frame===0 && clock.frames*1000/60===rage.durationMs && object(600078).params[0]===rage.resistance &&
   10000+object(600047).params[0]===rage.breakRate && +object(600079).floor===rage.breakFloor && object(600079).canBreak==='false','灵蝶减伤时限、锁定与下限');
 verify(+object(111001510).counter===1&&+object(111001512).time===15000&&object(111001512).attr===22,'烙印次数与时长');
+verify(same(refs(111001510,11100112,0).map(r=>r.frame),[11,29,38,46,69,73])&&!refs(111001510,11100112,1).length,'仅普通星鸣六个烙印注入点');
+const switchChecks=[];
+for(const [el,skill,index,ms,grade,owner,frame] of [[101007198,10100712,1,-1,0,10100705,0],[101007198,10100712,1,-1,0,10100721,0],
+  [107002276,10700210,1,-1,2,10700213,102],[108002284,10800242,0,4000,4,10800213,221]]) {
+  const e=object(el),source=refs(el,owner,0).filter(r=>r.route==='get_elementDataList[0]');
+  verify(same(source.map(r=>r.frame),[frame])&&+e.skill===skill&&+e.index===index&&+e.time===ms&&
+    (grade?e.condition===107214&&e.params[11]===grade:e.condition===1),`切换授权 ${el}/${owner}`);
+  switchChecks.push({el,skill,index,ms,grade,owner,frame});
+}
+for(const [id,trigger,frame] of [[50003801,500038009,64],[50003901,500039114,65]]) {
+  const strength=object(540072);
+  verify(object(trigger).immediate==='true' && refs(trigger,id,0).some(t=>t.route.endsWith('get_injectElementDataList_2[0]')&&t.frame===frame) &&
+    refs(540072,id,0).some(t=>t.route.endsWith('get_triggerEffectList[0].get_targetElementUID')&&t.frame===frame) &&
+    strength.attr===229&&strength.formula===3&&strength.mode==='2'&&+strength.time===16000&&strength.params[0]===450,`实付强化 ${id}`);
+}
 const spawns=raw.summons.filter(s=>s.enabled&&['hero','technique'].includes(raw.groups[s.skill]));
+const spawnEvidence=spawns.map(s=>{
+  const keys=nums(field.get(s.unit)?.skillList??'').filter((_,i)=>i%2===1);
+  const skillRows=keys.map(skill=>({skill,rows:raw.tracks.filter(t=>t.enabled&&t.skill===skill).map(t=>t.row)}));
+  const scope=[310963,480066,480141,480041,480042].includes(s.unit)?'已对照生成帧与寿命':
+    [480155,480156].includes(s.unit)?'护盾反击需外部接触':!keys.length?'战场物未列技能':'已定位子技能，执行条件另核';
+  if(s.unit!==310963)verify(field.has(s.unit)&&s.delay===0&&s.count>0&&s.cap>=s.count,`战场物来源 ${s.skill}/${s.unit}`);
+  return {...s,scope,skillRows};
+});
 for(const s of spawns) {
   const p=rules.precision;
   if(s.unit===310963)verify(s.frame===p.spirit.frame&&s.life===p.spirit.ms&&s.cap===1,'勇气之灵');
@@ -244,15 +337,36 @@ for(const s of spawns) {
   if([480041,480042].includes(s.unit))verify(s.frame===p.wind.ultSpawn&&s.life===15000&&s.cap===6,'星决种子');
 }
 verify(spawns.length===15,'玩家技能直接召唤分母');
+verify(same(spawns.filter(s=>s.unit===310963).map(t=>t.group).sort(),[10,16]),'两个条件组不能生成两只勇气之灵');
+for(const [skill,unit,frame] of [[50021101,480155,38],[50021201,480156,75]]) {
+  const shield=spawns.find(t=>t.unit===unit);
+  verify(shield?.skill===skill&&shield.frame===frame&&shield.life===7000&&shield.cap===1,'护盾反击时限 '+skill);
+  for(const [i,p] of petPrograms[skill].entries()) {
+    const level=levels.find(r=>+r.skillId===unit*100+1&&+r.level===i+1);
+    if(level)verify(values(String(level.valueParam),'#')[1]===Math.round(p.counter!*100),`护盾反击 ${skill}/${i+1}`);
+  }
+}
 const costs=raw.inventory.filter(e=>e.type==='ConfigTConsumePackElementParams').flatMap(e=>e.refs.filter((r:typeof raw.tracks[number])=>r.enabled&&active(r.skill)&&/^get_toOwnElement(Base)?Datas\[\d+\]$/.test(r.route)).map((r:typeof raw.tracks[number])=>({...r,consume:e.consume,min:e.minimum,max:e.maximum})));
-const changedBranches=Object.entries(rules.precision.paidVariants).map(([base,paid])=>{
+const changedBranches=Object.entries({...rules.precision.paidVariants,107003125:107003423,112001196:112001270}).map(([base,paid])=>{
   const source=object(+base),replacement=object(paid);
   const slots=(obj:typeof source)=>obj.refs.filter((r:typeof raw.tracks[number])=>r.enabled&&active(r.skill)).map((r:typeof raw.tracks[number])=>[r.skill,r.player,r.frame].join(':'));
   const intersection=unique<string>(slots(source).filter((s:string)=>slots(replacement).includes(s)));
   verify(intersection.length>0&&data.weakBreak[base]<data.weakBreak[paid],`引爆替换 ${base}/${paid}`);
   return {base,paid,intersection};
 });
-verify(changedBranches.length===9,'实付替换分母');
+verify(changedBranches.length===11,'实付替换分母');
+for(const [el,skill,player,min,...frames] of [[107003190,10700310,2,2,207],[112001268,11200141,3,1,39,46],[112001260,11200113,0,1,234,240]]) {
+  verify(same(costs.filter(r=>r.el===el&&r.player===player&&r.skill===skill&&r.consume==='true'&&+r.min===min&&+r.max===min).map(r=>r.frame),frames),`逐枚实扣 ${el}`);
+}
+const petPayments=raw.techniques.flatMap(id=>{
+  const spend=data.petTechniques![id][0].spend;
+  if(!spend)return [];
+  const refs=costs.filter(r=>r.skill===id&&r.consume==='true');
+  const scope=['bind','shock'].includes(spend.kind)?'纯控制，默认不扣':refs.length?'有直接消费包':'弹道碰撞未定位';
+  verify(refs.every(r=>+r.min===spend.count&&+r.max===spend.count),`奇波消耗数量 ${id}`);
+  return [{id,spend,scope,refs}];
+});
+verify(petPayments.length===23&&same(petPayments.filter(p=>!p.refs.length).map(p=>p.id).sort(),[50005801,50011701,50011801]),'奇波消费包分母');
 const playerClocks=Array.from(db.rows('skill-timing')).filter(r=>r[1]==='OK' && +r[6]>0 && r[7]).map(r=>{
   const frames=r[7].split('|').map(x=>x.split(':').map(Number)),duration=Math.max(...frames.map(f=>f[3]));
   if(duration>0)verify(data.skills[r[0]]?.frames===duration && data.skills[r[0]]?.fps===+r[6],`播放器时长 ${r[0]}`);
@@ -270,34 +384,55 @@ for(const element of ['风','火']) for(const type of ['normal','true','overload
   const packed=packPanel({component,panel,heroLevel:100,target,mods});
   verify(damage.normal===expected && packed.elementOffset===offset && packed.genericOffset===0.03,`交互 ${element}/${type}/${resist}`);interactions++;
 }
-// 使用小动作池，独立枚举首发和两次施放，时限使第三次动作无法进入；预期按各前缀实际致命时点比较。
+// 小动作池枚举一到三步前缀，不以搜索过程生成的分支作为比较集。
 const team=assembleTeam(catalog,[{heroId:'107002',level:100,grade:2,pet:null,equipment:[]}]);
 const actions=team.actions.filter(a=>['重击','星鸣技'].includes(a.kind!)&&!a.requirePayment);
 const search=[];
-for(const hp of [1,1000,3000,4600,7500,1e9]) {
-  const config={actors:team.actors,data,waves:targetWave(hp),effects:[],maxMs:3100,strict:true};
-  const all=actions.flatMap(a=>[[a],...actions.map(b=>[a,b])]).map(segments=>simulateRotation({...config,segments}));
+for(const [hp,maxMs,gap] of [[1,3100,-1],[1000,3100,-1],[3000,3100,-1],[4600,3100,-1],[7500,3100,-1],[1e9,3100,-1],
+  [1e9,333,-1],[1e9,482,-1],[1e9,483,-1],[1,3100,0],[1,3100,1800],[1500,3100,250]]) {
+  const waves=targetWave(hp);
+  if(gap>=0){waves[0].gapMs=gap;waves.push({...targetWave(hp)[0],id:'w2'});}
+  const config={actors:team.actors,data,waves,effects:[],maxMs,strict:true};
+  const all=actions.flatMap(a=>[[a],...actions.flatMap(b=>[[a,b],...actions.map(c=>[a,b,c])])]).map(segments=>simulateRotation({...config,segments}));
   const best=all.filter(r=>r.killed).sort((a,b)=>a.killTimeMs-b.killTimeMs)[0];
   const damage=Math.max(...all.filter(r=>r.completed).map(r=>r.totalDamage));
   const actual=(await solveRotation({...config,segments:[],auto:true,actions,beamWidth:4})).solutions[0];
-  if(best)verify(actual?.killed && best.killTimeMs===actual.killTimeMs,`两步击杀 ${hp}`);
+  if(best)verify(actual?.killed && best.killTimeMs===actual.killTimeMs,`小池击杀 ${hp}/${maxMs}/${gap}`);
   else verify(!!actual && !actual.killed && actual.totalDamage>=damage,`未击杀候选 ${hp}`);
-  search.push({hp,combinations:all.length,kill:best?.killTimeMs,damage,returned:actual?.killTimeMs,returnedDamage:actual?.totalDamage});
+  if(actual) {
+    const replay=simulateRotation({...config,segments:team.replay(actual.segments)});
+    verify(replay.completed===true&&replay.killTimeMs===actual.killTimeMs&&replay.totalDamage===actual.totalDamage&&replay.rows.every(r=>r.timeMs<=maxMs),`时限与换波回放 ${hp}/${maxMs}/${gap}`);
+  }
+  search.push({hp,maxMs,gap,combinations:all.length,kill:best?.killTimeMs,damage,returned:actual?.killTimeMs,returnedDamage:actual?.totalDamage});
+}
+const periodic=assembleTeam(catalog,[{heroId:'107001',level:100,grade:0,pet:'500001',equipment:[]}]);
+const wolf=periodic.actions.find(a=>a.source==='pet')!;
+const cycleChecks=[];
+for(const maxMs of [1916,1917,1946,1947,1977,2417,4476,4477]) {
+  const config={actors:periodic.actors,data,waves:targetWave(),effects:[],maxMs,strict:true};
+  const times=Array.from({length:6},(_,k)=>[1917,1947,1977].map(ms=>ms+k*500)).flat().filter(t=>t<=maxMs);
+  const r=simulateRotation({...config,segments:[wolf]});
+  const actual=(await solveRotation({...config,segments:[],actions:[wolf],auto:true})).solutions[0];
+  const ticks=r.rows.filter(t=>t.derived==='奇波周期');
+  verify(same(times,ticks.map(t=>t.timeMs)) && (!times.length || actual?.totalDamage===r.totalDamage&&actual.order.length===1),`周期截止 ${maxMs}`);
+  cycleChecks.push({maxMs,times,damage:r.totalDamage,returned:actual?.totalDamage});
 }
 const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{...levelReport,unresolved:levelReport.unresolved.size},
   groups:distribution(tracks,x=>x.status),timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
   heroBuilds,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
   resistanceSamples:resistances.length,gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
+  heavyChecks:heavyChecks.length,heavyHits:heavyChecks.reduce((n,v)=>n+v.hits,0),switchChecks:switchChecks.length,
+  propertyRefs:distribution(statusEffects,s=>s.evidence),switchRefs:distribution(switches,s=>classifyReference(s.refs)),petPayments:distribution(petPayments,s=>s.scope),
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
-  interactions,search:search.length,errors:errors.length};
+  spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
 const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  petAudit,resistances,grades,costs,changedBranches,spawns,
+  petAudit,resistances,grades,costs,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,validBulletRoots:raw.bullets,
   statusEffects,switches,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');
-console.log(counts,search,errors.slice(0,10));
+console.log(counts,errors.slice(0,20));
 if(errors.length)process.exitCode=1;

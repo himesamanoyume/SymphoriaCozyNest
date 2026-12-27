@@ -74,7 +74,7 @@ export function collectMechanisms(db) {
       if(!el) continue;
       const obj={el,source,id:+id,row,type:type.split('.').at(-1),path,name:f.elementName,attr:+f.attributeID||undefined,
         mode:f.calculateType,time:f.time??f.duration,max:f.combineNumber,skill:f.skillID,index:f.subSkillIndex,
-        floor:f.lockBreakPercent,canBreak:f.canBreak,counter:f.triggerCounter,consume:f.consume,minimum:f.consumeLayerNum,maximum:f.consumeLayerMaxNum,
+        floor:f.lockBreakPercent,canBreak:f.canBreak,counter:f.triggerCounter,immediate:f.timeExeFirstFrame,consume:f.consume,minimum:f.consumeLayerNum,maximum:f.consumeLayerMaxNum,
         unit:f.summonUnitId,life:f.summonLifeTime,count:f.summonCount,delay:f.summonDelayTime,cap:f.summonTotalMaxCount};
       nodes.set(`${source}:${id}:${path}`,obj);
       const key=`${el}:${f.pointerOffset}:${type}`;
@@ -92,7 +92,7 @@ export function collectMechanisms(db) {
       const f=fields(text.split(';')), [player,slot]=nums(path);
       const info={skill:+id,player,slot,frame:+f.startFrame,group:+f.timelineGroupIndex,enabled:track?.mute==='false' && f.targetExecutionEnvironment==='3' && f.timelineGroupIndex===track.trackGroupIndex,row};
       behavior={id,path,...info,frames:+f.frameCount,interval:+f.interval,target:/ConfigInjectToTarget(KeyFrame|BehaviorV2)/.test(type)};
-      if(type.endsWith('ConfigEventBridgeBehaviorData')) bridges.push({...info,end:+f.startFrame + +f.frameCount,target:+f.skillId,index:+f.skillIndex,mode:[f.bridge,f.type,f.interruptBehavior].join(''),inputs:['Attack','Skill1','Skill2','Skill3'].map((k,i)=>f['allow'+k]==='true'?'A123'[i]:'').join('')});
+      if(type.endsWith('ConfigEventBridgeBehaviorData')) bridges.push({...info,end:+f.startFrame + +f.frameCount,target:+f.skillId,index:+f.skillIndex,offset:+f.frameIndex,mode:[f.bridge,f.type,f.interruptBehavior].join(''),inputs:['Attack','Skill1','Skill2','Skill3'].map((k,i)=>f['allow'+k]==='true'?'A123'[i]:'').join('')});
       if(type.endsWith('ConfigSummonBehaviorData')) summons.push({...info,unit:+f.summonUnitId,life:+f.summonLifeTime,count:+f.summonCount,delay:+f.summonDelayTime,cap:+f.summonTotalMaxCount});
     }
     if(type.endsWith('ConfigBulletBornConfig') && behavior?.id===id && path.startsWith(behavior.path+'.')) {
