@@ -33,7 +33,7 @@ it('枫糖先星决后星鸣才开放一次第二段，印记到账和施放次�
   const plans = routes('199008', 6);
   expect(plans.map(c => c.support!.opening['光'])).toEqual([4, 4, 5]);
   expect(plans.map(c => c.memberLayerInputs[1].castsByKind?.['星鸣技'])).toEqual([1, 1, 2]);
-  expect(plans.map(c => c.bundles.find(b => b.sourceId === '19900861')?.stacks)).toEqual([undefined, 1, 2]);
+  expect(plans.map(c => c.bundles.find(b => b.sourceId === '19900861')?.stacks)).toEqual([1, 2, 3]);
   expect(plans[2].marks['光']).toBe(5);
   expect(plans[2].bundles.filter(b => b.attributes['21']).map(b => b.attributes['21'])).toEqual([500]);
   const notes = preparationNotes(plans[2].support!);

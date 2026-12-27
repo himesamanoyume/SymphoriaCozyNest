@@ -49,10 +49,9 @@ const combo: Rule = ({ plan, member, panel, grant }) => {
 const mapleEcho: Rule = ({ casts, grant }) => {
   const ultimate = casts.findIndex(c => c.id === '19900813');
   if (ultimate < 0) return;
-  const count = Math.min(2, casts.slice(ultimate + 1).filter(c => c.id === '19900812').length);
-  if (!count) return;
-  grant('19900861', '喵呜斗志', { 55: 600 * count, 59: 600 * count }, '星决后已有喵喵连击，按实际施放的星鸣段数各叠一次。', count);
-  if (count > 1) grant('19900812', '闪亮旋风 · 第二段', { 21: 500 }, '额外施放第二段，全队伤害提高5%。');
+  const count = 1 + Math.min(2, casts.slice(ultimate + 1).filter(c => c.id === '19900812').length);
+  grant('19900861', '喵呜斗志', { 55: 600 * count, 59: 600 * count }, '星决末击后先获得连击再检查天赋，后续星鸣每段各叠一次。', count);
+  if (count === 3) grant('19900812', '闪亮旋风 · 第二段', { 21: 500 }, '额外施放第二段，全队伤害提高5%。');
 };
 const thorns: Rule = ctx => {
   const { actor, casts, modify } = ctx;

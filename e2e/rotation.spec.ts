@@ -1208,6 +1208,46 @@ test('排轴的嘟噜灵子按星级给艾妮丝回能，卸下后原轴复算',
   await expect.poll(amount).toBeCloseTo(initial, 3);
 });
 
+test('法兰塔零定弦星鸣接三段追击，导入刷新后不被两秒入口截断',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+    ['111001','',''].map(heroId=>({heroId,level:100,grade:0,pet:null,equipment:[]})))));
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await page.getByRole('button',{name:'导入输出轴'}).click();
+  const io=page.locator('.io-panel.axis-io');
+  const keys=['12:seg:0','12:seg:1','12:seg:2',...[8,9,15,20,21,18,22].map(i=>`01:seg:${i}`)];
+  const segments=keys.map((key,i)=>({id:`wing-${i}`,componentKey:`111001${key}`,consume:{},produce:i?{}:{风:2},hits:1,groupId:null}));
+  await io.locator('textarea').fill(JSON.stringify({version:1,heroId:'111001',groups:[],segments}));
+  await io.getByRole('button',{name:'确认导入'}).click();
+  await expect(io.locator('.io-foot')).toContainText('导入成功：10 个伤害段');
+  await expect(page.locator('.rotation-detail-summary')).toContainText('共 26 击');
+  const {rows}=await readReplay(page);
+  expect(rows.slice(-4).every(r=>r.damage>0)).toBe(true);
+  await page.reload();
+  await expect(page.locator('.rotation-detail-summary')).toContainText('共 26 击');
+  expect((await readReplay(page)).rows).toEqual(rows);
+});
+
+test('枫糖星决本体七击之后再结算法阵十跳和连击爆炸四击，刷新不增发',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('symphoria.heroGrades.v1',JSON.stringify({'199008':2}));
+    localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(['199008','',''].map(heroId=>({heroId,level:100,grade:2,pet:null,equipment:[]}))));
+  });
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  const block=page.locator('.rotation-skill-card').first().locator('.skill-block').filter({hasText:'肉垫冲击'});
+  for(let i=0;i<2;i++)await block.getByRole('button',{name:'加入轴'}).nth(i).click();
+  await expect(page.locator('.rotation-detail-summary')).toContainText('共 31 击');
+  const {rows}=await readReplay(page);
+  const at=(r:typeof rows[number])=>r.marks.match(/→ ([\d.]+)s/)?.[1];
+  expect([0,6,7,29].map(i=>at(rows[i]))).toEqual(['2.00','2.30','3.18','12.18']);
+  expect(rows.filter(r=>r.name.includes('二定弦爆炸')).map(at)).toEqual(['4.10','4.15','4.20','4.25']);
+  expect(rows.slice(9,15).map(at)).toEqual(['4.10','4.15','4.18','4.18','4.20','4.25']);
+  await page.reload();
+  await expect(page.locator('.rotation-detail-summary')).toContainText('共 31 击');
+  expect((await readReplay(page)).rows).toEqual(rows);
+});
+
 test('米砂旧轴导入保留四段普攻、星鸣逐击和两种拾取，刷新后时钟不变',async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
     ['107002','',''].map(heroId=>({heroId,level:100,grade:0,pet:null,equipment:[]})))));

@@ -424,10 +424,19 @@ export function splitUltimate(owner:string,parts:readonly Part[],timing:Rotation
 export function contactSchedule(parts:readonly Part[],
   timings:RotationData['skills'], duration:number,fastHeavy=false) {
   if (parts[0]?.part.component.coffinCycles) return coffinSchedule(parts,timings,duration);
-  const owner=parts[0]?.part.component.nativeSkillId;
+  const mapleFirst=parts[0]?.part.component.key==='19900812:cast';
+  const owner=mapleFirst?'19900812':parts[0]?.part.component.nativeSkillId;
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if(mapleFirst&&parts.length===1&&!parts[0].skipped&&timing.fps===60&&duration===playerDuration(timing,0))
+    return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:867}]};
+  // 连击标记有独立的施加帧。弹道仅有一次发射，没有五次接触的间隔，伤害保留动作末估算。
+  if((owner==='19900810'||owner==='19900849')&&parts.length===1&&!parts[0].skipped&&timing.fps===60&&
+    duration===Math.round(timing.seconds*1000)&&parts[0].part.component.hits===5&&
+    parts[0].part.component.nativeElementId===(owner==='19900810'?199008007:199008042))
+    return {owner,player:owner==='19900810'?0:1,charge:0,tail:1,last:0,paidAt:undefined,
+      events:Array.from({length:5},(_,hit)=>({index:0,hit,at:duration}))};
   if(parts[0].part.source==='pet'&&parts.length===1&&parts[0].part.component.castOnly&&supportFrames[owner]&&
     timing.fps===60&&duration===playerDuration(timing,0)&&!parts[0].skipped&&!parts[0].derived){
     const events=supportFrames[owner].map((frame,hit)=>({at:Math.round(frame*1000/60),index:0,hit}));
@@ -534,7 +543,7 @@ export function contactSchedule(parts:readonly Part[],
     if (index && (part.delayMs || part.beforeAction)) return;
     if (d.mark || d.markParent || skipped || part.source==='pet' && d.secondary) break;
     if (derived || d.nativeSkillId!==owner || isSummonHit(d) || d.discharge || d.coffinCycles
-      || d.mapleField || d.bloom || d.secondary || !d.hitFrames || part.source==='pet' && techniqueTiming(part.skillId,d)) return;
+      || d.bloom || d.secondary || !d.hitFrames || part.source==='pet' && techniqueTiming(part.skillId,d)) return;
     const track=contactOf(d);
     if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !d.nativeHits && d.hitPlayer===undefined && owner!=='11100113' && owner!=='19900313' && owner!=='10900213') return;
     player=track.player;
@@ -543,6 +552,7 @@ export function contactSchedule(parts:readonly Part[],
   }
   const length=owner==='50013701'?componentDuration(parts[0].part.component,timing):playerDuration(timing,player??0)+charge;
   if (!events.length || player===undefined || Math.abs(length-duration)>0.01) return;
+  if(owner==='19900813'&&(parts.length!==2||parts[0].part.component.nativeElementId!==199008039||parts[1].part.component.nativeElementId!==199008040||events.length!==7))return;
   const tail=events[events.length-1].index+1;
   if (parts.slice(tail).some(({part,skipped})=>part.delayMs || part.beforeAction ||
     !skipped && !part.component.mark && !part.component.markParent && !(part.component.secondary && part.source==='pet'))) return;
@@ -584,6 +594,7 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
   const windows:readonly BridgeWindow[]=ruby&&ruby<12 ? [{player,start:[24,24,32,24,24,32,18,18,28,18,37][ruby-1],end:[210,224,248,210,234,255,229,228,256,228,249][ruby-1],target:'10300201',index:ruby+1,inputs:'A'}]
     : owner==='10900226'?[{player:0,start:55,end:198,inputs:'A123'}]
     : owner==='10100749'&&player===1?[{player,start:43,end:118,target:'10100703',index:0,inputs:'A123'}]
+    : owner==='19900812'&&!player?[{player,start:60,end:245,inputs:'A123'}]
     : owner==='11100105'&&player<2?[{player,start:player?74:34,end:player?109:69,target:'11100105',index:player+1,inputs:'A'},...bridgeWindows[owner]??[]]
     : owner==='10900241'&&(player===1||player===2)?[{player,start:player===1?103:148,end:player===1?251:296,target:'10900204',index:0,inputs:'A'}]
     : owner==='10900221'?[{player:0,start:154,end:445,target:'10900204',index:0,inputs:'A'},...bridgeWindows[owner]??[]]

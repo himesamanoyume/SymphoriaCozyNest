@@ -97,7 +97,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       return record('操作假设', '支援星决后离场，按24秒内主控本体每击追加3%主控攻击力真伤，不含召唤和附伤', ['inheritedCombo', 'applyInheritedCombo', '199008403']);
     }
     if (kind === 'grade' && id === '199008' && level === '2' && clause.includes('枫糖自身攻击力')) {
-      return record('操作假设', clause.includes('额外受到') ? '二定弦爆炸按准备期已触发，不预付10秒冷却，主控枫糖只计首次四击'
+      return record('操作假设', clause.includes('额外受到') ? '准备期按法阵已触发爆炸；主控十秒内限一次，排轴按触发后子动作第55、58、61、64帧各一击'
         : '支援按枫糖常驻攻击力的8%提供固定攻击，主控枫糖按自身基础攻击估算', ['inheritedCombo', 'mapleActions']);
     }
     if (kind === 'grade' && id === '107001' && level === '4' && clause.includes('消耗风印记时')) {

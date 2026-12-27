@@ -198,7 +198,7 @@ it('枫糖法阵分十秒结算，和木棺共享时间线；不重复产印、�
   const result=runner.finish();
   expect(result.actions).toBe(1);
   expect(result.rows.filter(r=>r.derived==='法阵周期').map(r=>r.timeMs)).toEqual(Array.from({length:10},(_,i)=>1200+1000*i));
-  expect(result.rows.filter(r=>r.derived==='连击爆炸').map(r=>r.timeMs)).toEqual([200,200,200,200,10200,10200,10200,10200]);
+  expect(result.rows.filter(r=>r.derived==='连击爆炸').map(r=>r.timeMs)).toEqual([1117,1167,1217,1267,11117,11167,11217,11267]);
   expect(result.rows.at(-1)?.marks).toEqual({光:2,木:1});
   const firstOnly={...ult,parts:ult.parts!.slice(0,1)};
   expect(m.run(firstOnly).filter(r=>r.derived==='法阵周期')).toHaveLength(10);
@@ -208,7 +208,7 @@ it('枫糖法阵分十秒结算，和木棺共享时间线；不重复产印、�
   const hp=result.rows.filter(r=>r.timeMs===200).reduce((n,r)=>n+r.damage,0)+1;
   const waves=[{...m.input.waves[0],enemies:[{...m.input.waves[0].enemies[0],hp,maxHp:hp}]}];
   const auto=await solveRotation({...m.input,auto:true,actions:[{...ult,cooldownMs:24000,hitCooldownMs:24000}],waves});
-  expect(auto.solutions[0]).toMatchObject({order:[ult.id],killTimeMs:1200,killed:true});
+  expect(auto.solutions[0]).toMatchObject({order:[ult.id],killTimeMs:1117,killed:true});
   const coffin=character('101014',0),echo=coffin.action('星鸣技');
   const input={...m.input,actors:[...m.input.actors,{...coffin.input.actors[0],index:1}],
     segments:[ult,{...echo,actor:1,parts:echo.parts!.map(p=>({...p,actor:1}))}]};
@@ -232,7 +232,7 @@ it('枫糖继承连击逐击跟随，固定攻击取枫糖面板，爆炸共用�
   expect(attacks.map(r=>r.derived)).toEqual([undefined,'继承连击',undefined,'继承连击',undefined,'继承连击',undefined,'继承连击',undefined,undefined]);
   expect(attacks.map(r=>r.calculations![0].panel['1'])).toEqual([...Array(8).fill(3080),3000,3000]);
   const bursts=result.rows.filter(r=>r.derived==='连击爆炸');
-  expect(bursts.map(r=>r.timeMs)).toEqual([200,200,200,200,10200,10200,10200,10200]);
+  expect(bursts.map(r=>r.timeMs)).toEqual([1117,1167,1217,1267,11117,11167,11217,11267]);
   expect(bursts.every(r=>r.actor===0 && r.calculations![0].panel['1']<1200)).toBe(true);
   expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
 });

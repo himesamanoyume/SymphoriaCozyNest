@@ -327,12 +327,12 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 6) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 1001: 500 } }, 24, 3);
   },
   '19900812': ({ grade, cast, grant }) => {
-    grant({ ...cast, action: '星鸣技' }, { attributes: { 1001: 500 } }, 24);
-    grant({ kind: 'comboFollow' }, { attributes: { 21: 500 } }, 24);
+    grant({ kind: 'mapleAttack' }, { attributes: { 1001: 500 } }, 24);
+    grant({ kind: 'mapleDamage' }, { attributes: { 21: 500 } }, 24);
     if (grade >= 6) grant({ ...cast, action: '星鸣技' }, { attributes: { 1229: 600 } }, 20, 2);
   },
-  '19900813': ({ cast, grant }) => {
-    grant(cast, { attributes: { 1229: 600 } }, 10);
+  '19900813': ({ grant }) => {
+    grant({kind:'mapleField'}, { attributes: { 1229: 600 } }, 10);
   },
   '19900822': ({ grade, hit, grant }) => {
     if (grade >= 4) grant({ ...hit, action: '星携技' }, { resistanceReduction: { 光: 8 } }, 24);

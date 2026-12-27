@@ -139,6 +139,43 @@ it('芃芃派生重击切入第二套九击，分时产地；法兰塔的烙印�
   }
 });
 
+it('枫糖首次星决先七击，再获得连击和天赋；法阵与二定弦子动作分时，截止和换波不补发',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'199008',level:100,grade:2,pet:null,equipment:[]}]);
+  const ult=actions.find(a=>a.kind==='星决技')!;
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true,segments:replay([ult])};
+  const r=simulateRotation(input);
+  expect(r.completed).toBe(true);
+  const body=r.rows.filter(t=>!t.derived);
+  expect(body.map(t=>t.timeMs)).toEqual([2000,2050,2100,2150,2200,2250,2300]);
+  expect(body.map(t=>t.marks)).toEqual([...Array(6).fill({木:1}),{木:1,光:2}]);
+  expect(r.rows.filter(t=>t.derived==='喵喵连击').map(t=>t.timeMs)).toEqual(Array.from({length:10},(_,i)=>3183+1000*i));
+  expect(r.rows.filter(t=>t.derived==='连击爆炸').map(t=>t.timeMs)).toEqual([4100,4150,4200,4250]);
+  expect(r.rows.find(t=>t.derived==='法阵周期')!.buffs.some(b=>b.name.includes('喵呜斗志'))).toBe(true);
+  expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(r.totalDamage);
+  expect(simulateRotation({...input,maxMs:4099}).rows.some(t=>t.derived==='连击爆炸')).toBe(false);
+  const hp=r.rows.filter(t=>t.timeMs<4100).reduce((n,t)=>n+t.damage,0)+1;
+  const waves=[...targetWave(hp),{...targetWave()[0],id:'next'}];
+  expect(simulateRotation({...input,waves}).rows.filter(t=>t.derived==='连击爆炸').map(t=>t.timeMs)).toEqual([4100]);
+});
+
+it('枫糖星鸣首段起手后一帧检查连击，第二段末击产光，增伤不得回溯七击',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'199008',level:100,grade:0,pet:null,equipment:[]}]);
+  const find=(key:string)=>actions.find(a=>a.id===`0:199008${key}`)!;
+  const ult=find('13:0'),first=find('12:0'),second=find('12:1');
+  const run=(...segments:RotationSegment[])=>simulateRotation({actors,data:catalog.data,waves:targetWave(),effects:[],strict:true,segments:replay(segments)});
+  const r=run(ult,first,second,find('01:0'));
+  const echo=r.rows.filter(t=>t.skillId==='19900812');
+  expect(echo.map(t=>t.timeMs-t.startMs)).toEqual([867,300,383,467,550,633,717,883]);
+  expect(echo.map(t=>t.marks.光)).toEqual([3,3,3,3,3,3,3,4]);
+  expect(echo[1].startMs-echo[0].startMs).toBe(1000);
+  expect(echo.slice(1).every(t=>t.buffs.filter(b=>b.name.includes('闪亮旋风')).length===1)).toBe(true);
+  expect(r.rows.find(t=>t.category==='普攻')!.buffs.filter(b=>b.name.includes('闪亮旋风'))).toHaveLength(2);
+  for(const wait of [5933,5934])expect(run(ult,first,delayedCast(second,wait)).completed).toBe(wait===5933);
+  // 重击第41帧获得连击，五次实际接触仍保留动作末；第一段第1帧读取连击。
+  const heavy=find('01:1');
+  for(const wait of [6798,6799])expect(run(heavy,delayedCast(first,wait),second).completed).toBe(wait===6798);
+});
+
 it('璐璐卡四定弦在第221帧起四秒内可直接施放第三段，等待走完整后摇，授权只用一次',()=>{
   for(const grade of [3,4]) {
     const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108002',level:100,grade,pet:null,equipment:[]}]);

@@ -100,7 +100,9 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     if(a.component.key==='10800212:0' && a.component.nativeHits)
       return [a.id,a.component.nativeHits.map(([f])=>500+Math.round(f*1000/60))];
     const split=a.kind==='星决技'?splitUltimate(a.skillId,parts,input.data.skills[a.skillId],duration):undefined;
-    const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : split??contactSchedule(parts,input.data.skills,duration);
+    const body=a.component.mapleField?parts.filter(p=>p.part.component.key!==a.component.mapleField!.key):parts;
+    const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : split??contactSchedule(body,input.data.skills,duration);
+    if(schedule?.owner==='19900813')return [a.id,[...schedule.events.map(e=>e.at),...Array.from({length:10},(_,i)=>3183+i*1000)]];
     const pulse=a.source==='pet' && techniqueTiming(a.skillId,parts[0].part.component);
     if(pulse && pulse.immediate)return [a.id,Array.from({length:pulse.rounds},(_,i)=>(schedule?.events[0].at??duration)+i*pulse.interval)];
     return [a.id,schedule ? [...new Set(schedule.events.map(e=>e.at))] : [duration]];

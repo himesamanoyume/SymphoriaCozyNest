@@ -50,6 +50,15 @@ it('星鸣第一段不计伤、不命中，第二段必须在连击期间先施�
   expect(r.final!.panel['21']).toBe(500);
 });
 
+it('枫糖首次星决本体不能提前触发连击，末击后的法阵获得天赋和连击',()=>{
+  const {run}=setup(0);
+  const result=run(ult,'13:seg:2',field).axisResult;
+  expect(result.rows.filter(r=>r.derived==='喵喵连击').map(r=>r.component.hits)).toEqual([10]);
+  expect(result.rows[0].snapshot!.panel['59']??0).toBe(0);
+  expect(result.final!.panel['59']).toBe(600);
+  expect(result.final!.panel['55']).toBe(600);
+});
+
 it('法阵保留十跳，旧真伤键与自动派生不叠加，不借用后续状态或预付冷却', () => {
   const { run } = setup(2);
   const automatic = run(heavy, ult, '13:seg:2', field).axisResult;

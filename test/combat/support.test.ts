@@ -44,7 +44,8 @@ it('定弦产出同时出现在印记来源和准备账本，枫糖不预支第�
   }
   const maple = prepared('199008', 0)[0];
   expect(maple.support!.opening).toEqual({ 光: 4, 木: 1 });
-  expect(maple.bundles.some(b => b.attributes['21'] || b.attributes['55'])).toBe(false);
+  expect(maple.bundles.some(b => b.attributes['21'])).toBe(false);
+  expect(maple.bundles.filter(b=>b.sourceId==='19900861')).toMatchObject([{stacks:1,attributes:{55:600,59:600}}]);
 });
 it('趁胜追击按实付跨队友累计，阿比星决易伤始终只取一次', () => {
   const results = prepared('111001', 6, '107003');

@@ -93,11 +93,13 @@ it('勇气之灵只接受真实星决，每次降临一次，后续攻击不得�
   expect(prepareAxis([cast, pay, land], {}).missing).toEqual({ 冰: 1 });
 });
 
-it('法兰塔连按按星鸣末击计时，二定弦盾按独立冷却逐次记录', () => {
-  for (const [grade, limit] of [[0, 2000], [2, 20000]]) {
+it('法兰塔零定弦从星鸣末击计入口，高定弦从起手计六次保证，护盾另计冷却', () => {
+  for (const [grade, limit] of [[0, 2000], [2, 19000]]) {
     const { row, run } = setup('111001', grade);
     const r = run([row('12:seg:0'), row('12:seg:2', 1000), row('01:seg:8', limit - 1), row('01:seg:15', 1)]);
-    expect(r.blockedRows.map(x => x.line)).toEqual([4]);
+    expect(r.blockedRows.map(x => x.line)).toEqual(grade?[4]:[]);
+    const late = run([row('12:seg:0'), row('12:seg:2', 1000), row('01:seg:8', limit)]);
+    expect(late.blockedRows.map(x=>x.line)).toEqual([3]);
   }
   const { row, run } = setup('111001', 2);
   const r = run([row('21:seg:0'), row('12:seg:0'), row('01:seg:8', 9999), row('01:seg:15', 1)]);

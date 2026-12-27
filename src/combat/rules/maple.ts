@@ -101,7 +101,7 @@ export function mapleActions(entries: AxisEntry[], grade = 0, clock?: readonly n
   const result: HeroAction[] = [];
   const sequence = castSequence(entries.map(r => r.component));
   let combo = false, second = false, field = false;
-  let comboEnd = 0, secondEnd = 0, nextBurst = 0;
+  let comboEnd = 0, secondEnd = 0, nextBurst = 0, pendingCombo = false;
   for (let parent = 0; parent < entries.length; parent++) {
     const now = clock?.[parent] ?? 0;
     if (now >= comboEnd) combo = false;
@@ -127,21 +127,27 @@ export function mapleActions(entries: AxisEntry[], grade = 0, clock?: readonly n
       action.signal = { kind: 'comboFollow', afterHit: 0 };
       action.note = '按第一段后10秒内施放估算，消耗一次第二段机会。';
     }
+    const body=kind==='星决技'&&(d.nativeElementId===199008039||d.nativeElementId===199008040);
+    const before=combo;
     if (d.nativeElementId === 199008038 || d.key === '19900813:1') {
       if (!field) { action.blocked = '需要先施放星决，每个法阵只结算一次完整十跳'; continue; }
+      if(pendingCombo)action.signal={kind:'combo',afterHit:0};
+      pendingCombo=false;
       field = false;
-    } else if (start && kind === '星决技') {
-      action.signal = { kind: combo ? 'comboCast' : 'combo', afterHit: 0 };
-      action.note = '星决按首击前获得喵喵连击估算；施放前已有连击才叠加天赋。';
-      field = combo = true;
+    } else if (body) {
+      if(start){field=true;pendingCombo=true;}
+      // 星决本体 120–138 帧，连击第 139 帧才授予，141 帧检查持有层数。
+      if(d.nativeElementId===199008040){action.signal={kind:'comboCast'};pendingCombo=false;}
+      action.note = '星决本体只使用此前的连击，末击后获得连击并触发喵呜斗志。';
     } else if (start && ['重击', '极限反击', '完美招架'].includes(kind)) {
       action.signal = { kind: 'combo', afterHit: 0 };
       combo = true;
     }
-    if (action.signal?.kind === 'combo' || (start && kind === '星决技' && action.signal?.kind === 'comboCast')) {
+    if (action.signal?.kind === 'combo' || body&&d.nativeElementId===199008040) {
+      combo=true;
       comboEnd = now + (grade >= 1 ? 24 : 10);
     }
-    if (!combo || !d.combo || !d.hits) continue;
+    if (!(body?before:combo) || !d.combo || !d.hits) continue;
     const append = (component: DamageComponent, derived: HeroAction['derived'], manual: boolean) => {
       const targets = row.hits ?? 1;
       if (manual) {

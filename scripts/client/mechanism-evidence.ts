@@ -14,7 +14,7 @@ const shield = bind(/^切换主控角色时，可继承该护盾$/, '显式支�
 const chase = bind(/^(?:发起攻击后，在恰当的时机按攻击键，可|命中敌方后，在恰当的时机按攻击键，可|命中后2秒内连按攻击键，必定)触发追击，至多可连续触发3次$/, '星鸣命中后两秒内进入第一段，再按连按窗口接续；一定弦星鸣或星决起手后20秒内两轮六次，入场独立，第二三段分别实付', 'wing', 'preparation', 'actionRoutes');
 const heavy = bind(/^(?:普攻第[二三四五/]+段(?:后长按攻击键，可派生重击第[二三]型|后长按攻击键，重击变为派生重击|可派生重击第二型，普攻第四\/五段可派生重击第三型)|在普攻第二\/三\/四\/五段时施放重击，派生特殊重击|重击第[二三]型：(?:由)?普攻第[二三四五/]+段(?:后重击|重击)?派生)$/, '按各自普攻段号授权第二或第三型，下一次重击用完机会；只有对应终结命中才允许付款', 'derivedHeavy', 'jessieFullHit');
 const faster = bind(/^(?:普攻第三段后长按攻击键|施放星鸣技后一段时间内，长按攻击键派生重击)，可加快重击蓄力速度$/, '紧接前置时标记加速，仍按选择的蓄力段命中，不推算节省帧数', 'spiritActions', 'continuations');
-const combo = bind(/^(?:施放重击时，|同时，自身)获得「喵喵连击」效果，持续10秒$/, '施放时刷新，按10秒、一定弦24秒；主控逐击追加，队友只有满足继承条件才移交', 'mapleActions', 'inheritedCombo');
+const combo = bind(/^(?:施放重击时，|同时，自身)获得「喵喵连击」效果，持续10秒$/, '重击第41帧、星决第139帧授予，持续10秒、一定弦24秒；星决本体只用此前连击，队友需满足继承条件', 'mapleActions', 'inheritedCombo');
 const marks = bind(/^(?:命中敌方时，)?获得(?:1枚(?:地|雷|光|木)|3枚雷)印记(?:与1枚风印记)?$/, '编辑器按本体建议产出；支援按实际动作逐次到账，反击和附伤不重复计算', 'directMarks', 'suggestedProduction', 'checkSupportMarks');
 const bySkill: Record<string, Binding[]> = {
   '10100322': [bind(/^施放后，获得1层「灼灼」效果，全队超限强度提高8%，持续24秒，至多可叠加2层$/, '精准防御施放叠一层，与星决、引爆和四定弦星鸣共用两层上限', 'mainSkillProgram:10100313', 'contactRecovery')],
@@ -58,7 +58,7 @@ const bySkill: Record<string, Binding[]> = {
   '19900312': [motion], '19900313': [motion, bind(/^施放后一段时间内按攻击键，可派生重击第三段蓄力攻击$/, '按立即接满蓄估算，结束命中仍需扣地', 'continuations', 'mandatoryCharges')], '19900321': [posture],
   '19900361': [bind(/^重击第三段蓄力攻击命中敌方时，全队攻击力提高15%，持续24秒$/, '第三段终结命中后授予24秒攻击，前段不追溯', '199003213', 'contactEvents', 'mainSkillProgram:19900361')],
   '19900801': [combo], '19900812': [bind(/^获得1枚光印记$/, '第一段与连击授权的第二段各产一光，第二段未执行不产', 'mapleActions', 'suggestedProduction', 'actionRoutes')], '19900813': [combo],
-  '19900861': [bind(/^获得「喵喵连击」效果时，施放星鸣技或星决技/, '按施放前已持连击才叠加，星鸣两段各一次，最多三层', 'mapleActions', 'mainSkillProgram:19900861', 'mapleEcho')],
+  '19900861': [bind(/^获得「喵喵连击」效果时，施放星鸣技或星决技/, '星决139帧授予连击，141帧检查持有层数；连击期间星鸣两段各一次，最多三层', 'mapleActions', 'mainSkillProgram:19900861', 'mapleEcho')],
 };
 
 export function mechanismEvidence(id: string, clause: string) {

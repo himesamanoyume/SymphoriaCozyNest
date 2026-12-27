@@ -1,5 +1,5 @@
 import { computeDamage, damageScalars, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
-import { buffFrames, burnTicks, earthFrame, vineElement, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
+import { buffFrames, burnTicks, contactFrames, earthFrame, vineElement, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
 import { spawnSeeds } from '../combat/rules/seeds';
 import { finalHit } from '../combat/formulas/segmentGroups';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
@@ -166,6 +166,10 @@ interface SummonCycle {
 interface CoffinHits {
   kind:'木棺追踪'; key:symbol; next:number; round:number; wave:number; attacks:readonly SpiritAttack[];
 }
+interface ComboBurst {
+  kind:'连击爆炸'; key:symbol; next:number; round:number; start:number; frames:readonly number[];
+  targets:string[]; action:RotationSegment;
+}
 
 interface ElectricCycle {
   kind:'闪电球';
@@ -190,7 +194,7 @@ interface SimState {
   echoDue: Map<number, number[]>;
   triggerDue: Map<string, number>;
   follows: Map<number, FollowState>;
-  cycles: Map<number|symbol, SummonCycle|ElectricCycle|SpiritCycle|PetCycle|CoffinHits>;
+  cycles: Map<number|symbol, SummonCycle|ElectricCycle|SpiritCycle|PetCycle|CoffinHits|ComboBurst>;
   dots: TimedDamage[];
   energy: Map<number, ActorEnergy>;
   pets: Map<number,PetHistory>;
@@ -237,6 +241,7 @@ const directDeposits:Record<string,[string,number,number[],number[]]>={
   '10100713':['地',101007121,[157,171,240],[101007121,101007127,101007121]],
   '10900213':['光',109002151,[156],[109002151]],
   '10100813':['地',101008080,[208],[101008081]],
+  '19900812':['光',199008030,[53],[199008030]],
 };
 function contactDeposits(owner:string,parts:PlannedPart[],events:readonly {index:number;hit:number;at:number}[]) {
   const rule=directDeposits[owner];
@@ -259,7 +264,8 @@ function contactDeposits(owner:string,parts:PlannedPart[],events:readonly {index
 
 interface StepOptions {
   incoming?: number;
-  tick?: SummonCycle['kind']|ElectricCycle['kind']|SpiritCycle['kind']|PetCycle['kind'];
+  tick?: SummonCycle['kind']|ElectricCycle['kind']|SpiritCycle['kind']|PetCycle['kind']|ComboBurst['kind'];
+  burst?:ComboBurst;
   petCycle?:PetCycle;
   discharge?: ElectricCycle;
   summonHit?:SpiritAttack;
@@ -1324,6 +1330,16 @@ export class RotationRunner {
       if (!next) break;
       const at = next.next;
       if (at > Math.min(until,this.maxMs)) break;
+      if(next.kind==='连击爆炸'){
+        const live=waveAlive(state,state.waveIndex).some(e=>next.targets.includes(e.instance));
+        if(!live||++next.round===next.frames.length)state.cycles.delete(next.key);
+        else next.next=next.start+Math.round(next.frames[next.round]*1000/60);
+        if(!live||at<state.time)continue;
+        this.recoverUntil(state.time,at,active);
+        state.time=at;
+        this.runStep(next.action,{startMs:at,tick:next.kind,active,burst:next});
+        continue;
+      }
       if (next.kind==='奇波周期') {
         const live=waveAlive(state,state.waveIndex).some(e=>next.targets.includes(e.instance));
         if (!live || advancePetCycle(next)) state.cycles.delete(next.key);
@@ -1882,7 +1898,6 @@ export class RotationRunner {
     if (electric) parts=parts.filter(p=>p.component.category!=='闪电球');
     const fire=hero==='101003' && forms.secondFire && firstPart.nativeElementId===101003105;
     const protectedEcho=hero==='108005' && action.skillId==='10800512' && !!parts.find(p=>p.component.nativeElementId===108005129);
-    const activeCombo=hero==='199008' && (forms.combo??0)>end;
     const radiant=hero==='109001' && actionKind==='普攻' && !parts.some((p,i)=>i&&(p.delayMs||p.beforeAction)) ? basicClock(parts) : undefined;
     if (hero==='109001' && actionKind==='普攻') {
       // 雷印只在第五段到账，第四段的可选超限必须排在它之前。
@@ -2151,11 +2166,25 @@ export class RotationRunner {
     const ignite=split?.owner==='10800113';
     const schedule=wisdom ? {owner:action.skillId,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]}
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
-      : split || coffin || (!tick && !summon && !field && !electric && (!form || form.useContactFrames || actionKind==='普攻')
+      : split || coffin || (!tick && !summon && !electric && (!form || form.useContactFrames || actionKind==='普攻')
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
-    const deposits=schedule&&schedule.player===0&&hero?contactDeposits(schedule.owner,planned,schedule.events):undefined;
+    const mapleUlt=!!field&&schedule?.owner==='19900813';
+    const mapleFirst=schedule?.owner==='19900812'&&!schedule.player&&firstPart.key==='19900812:cast';
+    const mapleSecond=schedule?.owner==='19900812'&&schedule.player===1&&firstPart.castGroup==='19900812:follow';
+    const mapleGrant=schedule?.owner==='19900810'?41:schedule?.owner==='19900849'?19:undefined;
+    const mapleClock=mapleFirst||mapleSecond||mapleUlt||mapleGrant!==undefined;
+    const activeCombo=hero==='199008' && (forms.combo??0)>(mapleFirst?start+17:end);
+    const mapleGain=mapleUlt&&planned[0].part.produce.木===1&&planned[0].part.produce.光===2&&
+      !planned.some(p=>p.part.consume.木||p.part.consume.光)&&!planned[1].part.produce.光;
+    if(mapleGain){
+      const produce={...planned[0].part.produce};
+      delete produce.木;delete produce.光;
+      planned[0].part={...planned[0].part,produce};
+      planned[1].part={...planned[1].part,produce:{...planned[1].part.produce,光:2}};
+    }
+    const deposits=schedule&&(schedule.player===0||mapleSecond)&&hero?contactDeposits(schedule.owner,planned,schedule.events):undefined;
     // 状态注入与直接攻击是两个独立事件。普六只授予勇毅，不延长技能强化。
     const grantFrame=schedule?.owner==='10900213'?220:schedule?.owner==='10900125'?31:
       schedule?.owner==='10900205'&&'baseFrame' in schedule?Number(schedule.baseFrame):undefined;
@@ -2203,7 +2232,7 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
-      openingEcho||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
+      openingEcho||mapleClock||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
       receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
@@ -2314,8 +2343,6 @@ export class RotationRunner {
     };
     const upgradeAt=schedule?.owner==='10101404'&&'baseFrame' in schedule?start+Math.round((Number(schedule.baseFrame)+28)*1000/60):undefined;
     if (!tick && !coffin && upgradeAt===undefined && actor.heroId==='101014' && action.source==='hero') updateCoffin();
-    if (field) state.cycles.set(actor.index,{kind:'法阵周期',action:fieldPart??heroParts[0],groups:[[{...field,hits:1}]],
-      round:0,next:end+1000+(fieldPart?.delayMs??0),stage:1,shocks:0});
     let partyEnergy = !tick && action.source === 'pet' && state.abyssIds.has('1010007') ? 5 : 0;
     if (actionKind === '重击' && state.abyssIds.has('1020004') && state.carryAt !== undefined
       && start - state.carryAt <= 3000 && start >= (state.giftReadyAt ?? 0)) {
@@ -2341,7 +2368,8 @@ export class RotationRunner {
 
     // 施放事件先于本次命中：队友/自身「施放后」增益会作用于后续伤害，并开始计时。
     const carryTarget = carry ?? parts.find(part => part.component.carryPhase)?.component.carryPhase;
-    const selectTargets = (part: RotationSegment) => jointTarget ? [jointTarget] : options.petCycle
+    const selectTargets = (part: RotationSegment) => jointTarget ? [jointTarget] : options.burst
+      ? waveAlive(state,state.waveIndex).filter(e=>options.burst!.targets.includes(e.instance)) : options.petCycle
       ? waveAlive(state,state.waveIndex).filter(e=>options.petCycle!.targets.includes(e.instance))
       : waveAlive(state, state.waveIndex).slice(0, Math.max(1, part.targets));
     const castTargets = selectTargets(parts[0]);
@@ -2372,14 +2400,25 @@ export class RotationRunner {
     };
     if (hero==='109002' && (actionKind==='星鸣技'||actionKind==='星决技'&&grantFrame===undefined)) courage(true);
     if(hero==='101008'&&actionKind==='星决技'&&schedule?.owner!=='10100813')forms.balanceUntil=end+15000;
-    if (hero==='199008') {
-      if (grade>=2 && ['星决技','重击','极限反击','完美招架'].includes(actionKind)) {
+    const mapleField=()=>{
+      if(!field)return;
+      state.cycles.set(actor.index,{kind:'法阵周期',action:fieldPart??heroParts[0],groups:[[{...field,hits:1}]],
+        round:0,next:end+1000+(fieldPart?.delayMs??0),stage:1,shocks:0});
+      signal('mapleField');
+    };
+    const mapleAttack=()=>{
+      if (grade>=2) {
         const attack=actor.buffs?.stats.totals['1']??actor.panel['1'];
         if (attack) applyTimedBuff(state,{id:`maple:${actor.index}`,owner:actor.index,scope:'leader',name:'枫糖 · 喵喵连击',
           attributes:{2001:attack*0.08},durationMs:24000,detail:'按枫糖常驻攻击力的8%提高当前主控攻击力。'},end);
       }
+    };
+    if (hero==='199008'&&!mapleUlt&&mapleGrant===undefined) {
+      if (['星决技','重击','极限反击','完美招架'].includes(actionKind)) mapleAttack();
+      if(field)mapleField();
+      if(firstPart.key==='19900812:cast'&&!mapleFirst)signal('mapleAttack');
       if (firstPart.castGroup==='19900812:follow') signal('comboFollow');
-      else if (activeCombo && ['星鸣技','星决技'].includes(actionKind)) signal('comboCast');
+      else if (activeCombo && !mapleFirst && ['星鸣技','星决技'].includes(actionKind)) signal('comboCast');
       else if (['星决技','重击','极限反击','完美招架'].includes(actionKind)) signal('combo');
     }
     if (!tick) dispatchBattleEvent(state, action.actor, {
@@ -2575,8 +2614,8 @@ export class RotationRunner {
       if (hero==='109002' && (part.component.basicStage===6||part.component.nativeElementId===109002326) && !sixth && grantFrame===undefined) { courage(false); sixth=true; }
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const wingStart=hero==='111001' && (actionKind==='追击'||grade>=1&&(actionKind==='星鸣技'||actionKind==='星决技'));
-      const igniteCast = firstInPart && !blooming && !tick && part.source === 'hero' && !isSummonHit(part.component)
-        && rememberAction(forms, actor, part, actionKind, ignite?start+split.cast:wingStart||schedule?.owner==='10100812'?start:buffAt??end, item === planned[0]);
+      const igniteCast = firstInPart && !blooming && !tick && !mapleUlt && mapleGrant===undefined && part.source === 'hero' && !isSummonHit(part.component)
+        && rememberAction(forms, actor, part, actionKind, mapleFirst?start+17:ignite?start+split.cast:wingStart||schedule?.owner==='10100812'?start:buffAt??end, item === planned[0]);
       if (igniteCast && !ignite) signal('ignite');
       const hitCount = item.burn ? 1 : Math.max(1, hits);
       const combo=!blooming && (tick==='法阵周期' || hero && !part.component.secondary) && hits && part.component.type==='normal' && !isSummonHit(part.component)
@@ -2916,7 +2955,7 @@ export class RotationRunner {
             startMs: blooming ? end : start, endMs: end, timeMs: end,
             durationMs: blooming ? 0 : joint || schedule || water ? actionMs : part.durationMs || action.durationMs, chainMs:blooming ? 0 : chainMs,
             delayMs: item === planned[0] ? action.delayMs : part.delayMs, targetCount: targets.length, damage: hitDamage,
-            ...(options.summonHit && options.summonHit.total>1 ? {hit:options.summonHit.hit,hitTotal:options.summonHit.total}
+            ...(options.burst?{hit:options.burst.round,hitTotal:options.burst.frames.length}:options.summonHit && options.summonHit.total>1 ? {hit:options.summonHit.hit,hitTotal:options.summonHit.total}
               : options.petCycle ? {hit:(options.petCycle.round-1)*hitCount+hitIndex+1,hitTotal:options.petCycle.rounds*hitCount}
               : options.discharge ? {hit:(options.discharge.round-1)*hitCount+hitIndex+1,hitTotal:options.discharge.action.component.hits*hitCount}
               : hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
@@ -2980,7 +3019,15 @@ export class RotationRunner {
           };
           const burst=state.follows.get(combo.index)?.comboBurst;
           if (extra(comboHit,actor,inherited?'继承连击':'喵喵连击') && burst && triggerReady(state,combo.index,'mapleBurst',10,end)) {
-            for (let i=0;i<burst.hits;i++) if (!extra(burst,combo,'连击爆炸')) break;
+            const frames=contactFrames['19900842']?.[burst.nativeElementId!]?.frames;
+            if(frames?.length===burst.hits&&this.input.data.skills['19900842']?.fps===60){
+              const key=Symbol(),component={...burst,hits:1};
+              const attack:RotationSegment={...part,actor:combo.index,panel:combo.panel,heroLevel:combo.level,selfMods:combo.selfMods,
+                component,componentKey:component.key,kind:'附加伤害',skillTitle:'喵喵连击',skillId:'19900801',parts:undefined,delayMs:0,
+                durationMs:0,chainMs:0,energyCost:0,cooldownMs:0,hitCooldownMs:undefined,consume:{},produce:{},requirePayment:false,heals:false,beforeAction:undefined};
+              state.cycles.set(key,{kind:'连击爆炸',key,start:end,next:end+Math.round(frames[0]*1000/60),round:0,frames,
+                targets:instances([...comboTargets.keys()].filter(e=>e.alive)),action:attack});
+            }else for (let i=0;i<burst.hits;i++) if (!extra(burst,combo,'连击爆炸')) break;
           }
         }
       }
@@ -3066,7 +3113,7 @@ export class RotationRunner {
         state.time=end=until;
         if (at>this.maxMs) {
           // 限时内已命中的前缀仍可回放。截断后不得继续执行尾部付款、附伤或到期后的产印。
-          if((totalDealt>0 || wisdom || support || schedule.owner==='50082001') && !carry) {cutoff=true;return false;}
+          if((totalDealt>0 || wisdom || support || mapleFirst || schedule.owner==='50082001') && !carry) {cutoff=true;return false;}
           state.valid=false;
           state.invalidReason=timeLimitReason(this.maxMs);
           return false;
@@ -3085,6 +3132,25 @@ export class RotationRunner {
         pendingBond=undefined;
       };
       let pendingBuff=petBuffAt;
+      const mapleEvents=mapleUlt?[116,131,139,141]:mapleFirst?[1,54]:mapleSecond?[53]:mapleGrant?[mapleGrant]:[];
+      const advanceMaple=(through:number)=>{
+        while(mapleEvents.length&&mapleEvents[0]<=through){
+          const frame=mapleEvents.shift()!;
+          if(!advanceContact(start+Math.round(frame*1000/60)))return false;
+          if(frame===1&&activeCombo)signal('comboCast');
+          if(frame===54)signal('mapleAttack');
+          if(frame===53)signal('mapleDamage');
+          if(frame===116&&mapleGain){
+            const part={...planned[0].part,consume:{},produce:{木:1}};
+            settleMarks({part,marksBefore:state.marks,marksAfter:transact(state.marks,{},part.produce,MARK_CAP).after},part,actionKind,castTargets);
+          }
+          // 131 帧为发射；按法阵立即落地、满一秒后第一跳估算。
+          if(frame===131)mapleField();
+          if(frame===139||frame===mapleGrant){rememberAction(forms,actor,planned[0].part,actionKind,end,true);mapleAttack();signal('combo');}
+          if(frame===141)signal('comboCast');
+        }
+        return true;
+      };
       let pendingReceipt=receipt ? start+Math.round(receiptFrame*1000/timing.fps) : undefined;
       const applyPetEffect=()=>{
         runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEffect',skillId:action.skillId},castTargets);
@@ -3092,6 +3158,7 @@ export class RotationRunner {
         pendingBuff=undefined;
       };
       for (const event of schedule.events) {
+        if(mapleClock&&!advanceMaple(Math.round(event.at*.06)-1))break;
         if(balanceAt!==undefined&&balanceAt<=start+event.at){
           if(!advanceContact(balanceAt))break;
           forms.balanceUntil=end+15000;
@@ -3141,6 +3208,7 @@ export class RotationRunner {
           resolvePart({...item,part:{...item.part,component}},event.index,0);
         } else if('execute' in event && event.execute)resolvePetExtras(planned[event.index].part,actionKind);
         else resolvePart(planned[event.index],event.index,event.hit);
+        if(mapleSecond&&waveAlive(state,wave).length&&!advanceMaple(Math.round(event.at*.06)))break;
         // 同一攻击框先命中，再按实付触发超限和附伤。其余直接判定继续沿原播放器推进。
         if (schedule.paidAt===event.at&&(!petPayment||petPayment===event)) {
           while (schedule.tail<planned.length && waveAlive(state,wave).length) {
@@ -3151,6 +3219,8 @@ export class RotationRunner {
         }
         if (!waveAlive(state,wave).length) break;
       }
+      if(mapleClock&&!cutoff&&!state.killed&&state.valid&&state.waveIndex===wave&&waveAlive(state,wave).length)advanceMaple(Infinity);
+      if(!mapleSecond&&firstPart.castGroup==='19900812:follow'&&!cutoff&&state.waveIndex===wave)signal('mapleDamage');
       if (pendingBond!==undefined && !cutoff && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingBond)) applyBond();
       // 击杀停在致命一击；换波空档与后摇重叠，剩余判定不转移到新一波。
       if (!cutoff && pendingSpawn!==undefined && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingSpawn)) updateCoffin();
@@ -3211,6 +3281,7 @@ export class RotationRunner {
       }
       resolvePart(item,partIndex,options.petCycle?.shot);
     }
+    if(!schedule&&firstPart.castGroup==='19900812:follow')signal('mapleDamage');
     if (spirit && summonAt===undefined) {
       const cycle=spiritCycle(heroParts[0],spirit,heroParts,end,this.input.data.skills);
       if (cycle) state.cycles.set(actor.index,cycle);

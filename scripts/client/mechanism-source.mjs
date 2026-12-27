@@ -43,7 +43,7 @@ export function collectMechanisms(db) {
     return id.startsWith('48')?'field':'other';
   }
   const nodes=new Map(),refs=new Map(),tracks=[],summons=[],bridges=[],shots=[],bullets=[],diagnostics={};
-  const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[],collisions=[];
+  const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[],collisions=[],triggerSkills=[];
   let row=0,track,behavior,slotCount=0;
   for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
     row++;
@@ -75,6 +75,10 @@ export function collectMechanisms(db) {
       continue;
     }
     if(kind!=='object') continue;
+    if(source==='skill'&&type.endsWith('.ConfigTriggerElementEffect')&&text.includes('get_effectType=1;')) {
+      const f=fields(text.split(';'));
+      if(+f.param1>0)triggerSkills.push({skill:+id,path,row,target:+f.param1,player:+f.param2,interrupt:f.considerInterrupt});
+    }
     if(type.endsWith('ElementParams') && text.includes('get_elementConfigId=')) {
       const f=fields(text.split(';')),el=+f.elementConfigId;
       if(!el) continue;
@@ -120,5 +124,5 @@ export function collectMechanisms(db) {
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
   const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
   return {row,slotCount,diagnostics,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
-    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,inventory};
+    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,inventory,triggerSkills};
 }

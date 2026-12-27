@@ -327,6 +327,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const thorns=pair && contactEvents(skill,plan.rows[pair.next].component,action)?.thorns===1
       ? pair.slots.findIndex(s=>s.index===pair.next)+1 : interleaved?.has(index) ? undefined : contacts?.thorns;
     if (signal?.afterHit === 0) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
+    if(!row.skipped&&component.key==='19900812:cast') battle.dispatch({kind:'mapleAttack',actor,cast,action,skill});
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
     const parts: Part[] = [];
     if (!row.skipped) {
@@ -392,6 +393,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       }
     }
     journal?.hit();
+    if(!row.skipped&&component.castGroup==='19900812:follow') battle.dispatch({kind:'mapleDamage',actor,cast,action,skill});
+    if(!row.skipped&&component.nativeElementId===199008040)battle.dispatch({kind:'mapleField',actor,cast,action,skill});
     for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action, skill });
     if (signal?.kind === 'hellfire') {
       if (signal.spent) battle.dispatch({ kind: 'hellfire', actor, cast, action, skill, target: 'spent', count: signal.spent });

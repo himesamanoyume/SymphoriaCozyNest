@@ -219,6 +219,25 @@ const paths:Record<number,number[]>={101003:[1,2,3,4,5],101007:[1,2,3,4,4.1,4.2,
 const roots=new Map(raw.inventory.map(e=>[e.el,e]));
 const basicDamage=raw.tracks.filter(t=>t.enabled&&roots.get(t.el)?.type==='ConfigTDamageElementParams');
 const ms60=(f:number)=>Math.round(f*1000/60);
+const mapleClock={
+  body:basicDamage.filter(t=>t.skill===19900813&&!t.player).map(t=>[t.frame,t.el]),
+  field:raw.shots.filter(t=>t.skill===19900813&&t.enabled),
+  burst:raw.triggerSkills.filter(t=>t.skill===19900810&&t.path.startsWith(object(199008413).path+'.get_triggerEffectList[')),
+  blast:refs(199008412,19900842,0).map(t=>t.frame),
+};
+verify(same(mapleClock.body.map(t=>t[0]),[120,123,126,129,132,135,138])&&
+  same(mapleClock.field.map(t=>[t.frame,t.delay,t.bullet]),[[131,0,199008015]])&&
+  same(raw.bulletElements.filter(r=>r.skill===19900813).map(r=>r.el),[199008038,199008312])&&
+  same(refs(550,19900813,0).map(t=>t.frame),[116])&&same(refs(950,19900813,0).map(t=>t.frame),[138,138]),'枫糖星决逐击、法阵发射和产印');
+verify(same(mapleClock.burst.map(t=>[t.target,t.player,t.interrupt]),[[19900842,0,'true']])&&same(mapleClock.blast,[55,58,61,64])&&
+  +object(199008414).time===10000&&object(199008413).params[12]===199008414,'枫糖二定弦子技能、冷却和爆炸四击');
+verify([199008300,199008401].every((el,i)=>+object(el).time===[10000,24000][i]&&refs(el,19900813,0)[0].frame===139&&refs(el,19900810,0)[0].frame===41)&&
+  [199008314,199008315].every(el=>object(el).condition===107217&&same(object(el).params.slice(12,14),[199008300,199008401])&&refs(el,19900813,0)[0].frame===141)&&
+  pcFormula.get(107217)?.functionOutput==='source.ELEMENT_LAYERS[M]+source.ELEMENT_LAYERS[N]','枫糖连击先于星决天赋');
+verify(refs(199008023,19900812,0)[0].frame===1&&+object(199008023).time===10000&&refs(199008024,19900812,1)[0].frame===0&&
+  [0,1].every(p=>refs(950,19900812,p)[0].frame===52+p&&refs(199008409,19900812,p)[0].frame===0&&
+    refs(p?199008028:199008026,19900812,p)[0].frame===54-p)&&raw.bridges.some(r=>r.enabled&&r.skill===19900812&&!r.player&&r.inputs==='A123'&&r.frame===60),
+  '枫糖星鸣第一段授权、两段印记、增益与连按');
 for(const [key,route] of [...Object.entries(paths),['101010',[1.1,4.1,5.1]] as const]){
   const hero=+key,enhanced=route[0]===1.1,expected:number[][]=[],links:number[]=[],sources:number[]=[];
   let offset=0,duration=0;
@@ -1209,7 +1228,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,sharedHits,basicChains,timedReceipts,abbyEnergy,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
