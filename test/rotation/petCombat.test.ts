@@ -223,7 +223,7 @@ it('逐击增幅、概率附伤及收割遵守受益者、上限与命中条件'
   expect(dots.map(r=>r.timeMs)).toEqual(Array.from({length:60},(_,i)=>2000+Math.floor(i/2)*1000));
   const execute=simulateRotation(sample('500815').input).rows.at(-1)!;
   expect(execute.componentName).toContain('收割');
-  expect(execute.calculations![0].result.component.ratio).toBeCloseTo(366.5-244.3,8);
+  expect(execute.calculations![0].result.component.ratio).toBeCloseTo(366.5,8);
 });
 
 it('七个定时特技逐档按时命中，只有本体花费能量和触发共鸣，雾气与球形闪电分开计时',()=>{

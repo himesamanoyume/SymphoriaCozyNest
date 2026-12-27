@@ -158,7 +158,7 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
     id:`petStagger:${owner}:${skillId}`,name:`${state.element ? `${state.element}属性` : ''}架势被破坏效率`,scope:'enemy',owner,
     group:`stagger:pet:${state.element??'*'}`,stagger:{percent:state.percent,element:state.element},durationMs:state.seconds*1000,
   }});
-  if (state?.attribute==='overloadStrength') add(skillId,'超限强度提高',{on:'petEnd',skillId},{1229:state.percent*100},state.seconds);
+  if (state?.attribute==='overloadStrength') add(skillId,'超限强度提高',{on:'petPaid',skillId},{1229:state.percent*100},state.seconds);
   if (skillId==='50005601') add(skillId,'疾风圣羽',{...hit,petStage:0,stageEnd:true},{7:500},16);
   if (skillId==='50013001') add(skillId,'暴击伤害提高',{...hit,firstContact:true},{8:450},16);
   if (skillId==='50013101') add(skillId,'暴击伤害提高',cast,{8:450},16);

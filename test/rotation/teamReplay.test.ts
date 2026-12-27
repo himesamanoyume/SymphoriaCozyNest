@@ -253,6 +253,41 @@ it('放电在冲锋之后实付，提前截止不扣印，五枚球形闪电从�
   }
 });
 
+it('收割独立终结框前不预付，火羊只有实付后才强化，种子在首帧付印',()=>{
+  for(const [id,el,frame,normal] of [['500815','暗',184,9],['500816','暗',200,15],['500038','火',64,3],['500039','火',65,5],['500517','木',1,9],['500518','木',1,16]] as const) {
+    const team=assembleTeam(catalog,[{heroId:'107001',pet:id,level:100,grade:0,equipment:[]}]);
+    const basic=team.actions.find(a=>a.kind==='普攻')!;
+    const give={...basic,parts:basic.parts!.map((p,i)=>i?p:{...p,produce:{[el]:1}})};
+    for(const pet of team.actions.filter(a=>a.source==='pet')) {
+      const input={actors:team.actors,segments:team.replay([give,pet]),data:catalog.data,waves:targetWave(),effects:[],strict:true};
+      const r=simulateRotation(input),rows=r.rows.filter(row=>row.skillId===pet.skillId);
+      const direct=rows.filter(row=>row.type==='normal'&&!row.derived);
+      expect(direct,id).toHaveLength(normal);
+      expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(r.totalDamage);
+      const at=direct[0].startMs+Math.round(frame*1000/60);
+      const paid=!!pet.requirePayment;
+      if(el==='木') {
+        const buff=direct[0].buffs.find(b=>b.id==='petCrit:0');
+        expect(buff?.remainingMs).toBe(paid?16000+at-direct[0].timeMs:undefined);
+        continue;
+      }
+      expect(rows.find(row=>row.type==='overload')?.timeMs).toBe(paid?at:undefined);
+      const short=simulateRotation({...input,maxMs:at-1});
+      expect(short.rows.at(-1)?.marks[el]).toBe(1);
+      if(el==='暗') {
+        const execute=rows.filter(row=>row.componentName.startsWith('收割'));
+        expect(execute.map(row=>row.timeMs)).toEqual([at]);
+        expect(execute[0].calculations![0].result.component.nativeElementId).toBe(id==='500815'?500815001:500816003);
+        expect(short.rows.some(row=>row.componentName.startsWith('收割'))).toBe(false);
+      } else {
+        const buff=direct.at(-1)!.buffs.find(b=>b.id===`petSelf:0:${pet.skillId}`);
+        expect(buff?.remainingMs).toBe(paid?16000+at-direct.at(-1)!.timeMs:undefined);
+        expect(rows.filter(row=>row.type==='overload')).toHaveLength(paid?7:0);
+      }
+    }
+  }
+});
+
 it('未手填等待时自动等到第一轮风刃，候选存档、分享回填与重新结算一致',async()=>{
   const {actors,pet,joint,replay}=example('500001');
   const input={actors,segments:[],waves:targetWave(),data:catalog.data,effects:[],maxMs:9000};

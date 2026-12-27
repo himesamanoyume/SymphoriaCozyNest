@@ -124,9 +124,11 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   const petFrames={},storyHits=[];
   const repeatSkills=new Set([50002504,50005701,50009501,50009601,50009701,50012002,50013202,50017302,50017402,50017901,
     50021101,50021201,50029301,50029401,50029501,50055801,50057401,50071301,50081201,50081701]);
-  const repeatWindows={},petNodes={},ballShots=[];
+  const repeatWindows={},petNodes={},ballShots=[],harvest={},seedShots=[];
+  const paidPets=new Set([50003801,50003901,50024801,50024901,50051701,50051801,50081501,50081601]);
   const nodeTypes={500025022:'buff',500057005:'buff',500097007:'buff',500179005:'buff',500558019:'buff',
-    850:'mark',450:'mark',150:'mark',500120011:'payment',500248009:'payment',500249018:'payment',500249006:'debuff'};
+    850:'mark',450:'mark',150:'mark',500120011:'payment',500248009:'payment',500249018:'payment',500249006:'debuff',
+    500038007:'payment',500039112:'payment',500517013:'mark',500518011:'mark',500815003:'payment'};
   gateOwners.add('11100113');
   let gate, earth, earthRef, earthResolved;
   const own=new Map(), summon=[], pulse={}, buffRefs=new Map();
@@ -156,10 +158,14 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
       if (state !== 'OK') continue;
       if (source==='bullet' && kind==='object') attacks.projectile(id,path,text);
       if (source==='skill') {
-        if((repeatSkills.has(+id)||id==='50024801'||id==='50024901') && path.startsWith('player[0].') && track?.id===id && control?.id===id &&
+        if((repeatSkills.has(+id)||paidPets.has(+id)) && path.startsWith('player[0].') && track?.id===id && control?.id===id &&
           path.startsWith(control.path+'.get_behaviorList[') && track.get_mute==='false' && track.get_trackGroupIndex==='0') {
           if(kind==='ref' && /\.get_behaviorList\[\d+\]\.resolved\.view\.get_(?:elementDataList|elementIdDatas|toOwnElement(?:Base)?Datas)\[\d+\]$/.test(path)) {
             const el=+text.match(/ast_(\d+)\.asset$/)?.[1],type=nodeTypes[el];
+            if((id==='50081501'||id==='50081601') && owners.get(id)?.has(el) && path.includes('.get_elementIdDatas[')) {
+              assert(behavior?.id===id && path.startsWith(behavior.path+'.') && (behavior.valid||behavior.harvest));
+              (harvest[id]??=[]).push([el,behavior.frame,behavior.harvest??0]);
+            }
             if(type) {
               const nodes=petNodes[id]??={};
               if(nodes[type]!==undefined)assert.equal(nodes[type],+control.get_startFrame);
@@ -169,6 +175,10 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
           if(id==='50024901' && kind==='object' && type.endsWith('.ConfigBulletBornConfig')) {
             const f=fields(text);
             ballShots.push([+control.get_startFrame,+f.get_bulletId,+f.get_delayTime]);
+          }
+          if((id==='50051701'||id==='50051801') && kind==='object' && type.endsWith('.ConfigBulletBornConfig')) {
+            const f=fields(text);
+            seedShots.push([+id,+control.get_startFrame,+f.get_delayTime]);
           }
         }
         conditional.read(kind,id,path,type,via,text,track,control,index);
@@ -401,7 +411,8 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
           && control.get_startFrame===f.get_startFrame && frame>0 && frame<=timings[id].frames && +f.get_frameCount>0;
         const valid=active && (+f.get_frameCount===1 || +f.get_interval>1000*+f.get_frameCount/timings[id].fps);
         const repeat=active && !valid && repeatSkills.has(+id) && player==='0' && f.get_timelineGroupIndex==='0' && +f.get_interval>0;
-        behavior={id,path,player,frame,valid,window:repeat?{frame,frames:+f.get_frameCount,interval:+f.get_interval}:undefined};
+        const harvest=active && !valid && (id==='50081501'||id==='50081601') && player==='0' && +f.get_interval===200 ? +f.get_frameCount : undefined;
+        behavior={id,path,player,frame,valid,harvest,window:repeat?{frame,frames:+f.get_frameCount,interval:+f.get_interval}:undefined};
       }
     }
   }
@@ -493,12 +504,28 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   const forest={element:grove.element,spawn:grove[3],wood:grove[6],buff:grove[8],fps:timings['50020901'].fps};
   assert.deepEqual(Object.keys(repeatWindows).map(Number),[...repeatSkills]);
   assert.deepEqual(ballShots,Array(5).fill([175,500249001,0]));
+  assert.deepEqual(seedShots,[...Array(8).fill([50051701,39,0]),...Array.from({length:7},(_,i)=>[50051801,27,150*i]),
+    ...[0,100,200,300,300,200,100,0].map(delay=>[50051801,191,delay])]);
+  assert.deepEqual(harvest[50081501],[[500815007,17,0],[500815004,34,0],[500815007,49,0],[500815008,64,0],[500815005,80,0],
+    [500815009,127,36],[500815002,171,0],[500815001,184,0]]);
+  assert.deepEqual(harvest[50081601].sort((a,b)=>a[1]-b[1]),[[500816000,17,13],[500816005,31,0],[500816000,35,0],[500816005,39,0],[500816001,45,0],
+    [500816005,87,0],[500816000,89,0],[500816006,94,0],[500816005,132,0],[500816000,134,0],[500816006,139,0],
+    [500816005,189,0],[500816000,191,0],[500816002,194,0],[500816003,200,0]]);
+  assert.equal(formulas.get('50081601'),'F_MIN((self.ATK[0]*B)/10000,(target.MAXHP[0]-target.CURRENT_HEALTH)*A/10000)');
   assert.deepEqual(petNodes,{50002504:{buff:24},50005701:{buff:15},50009701:{mark:19,buff:17},50012002:{payment:18},50017901:{mark:20,buff:20},
+    50003801:{payment:64},50003901:{payment:65},50051701:{mark:1},50051801:{mark:1},50081501:{payment:184},50081601:{payment:200},
     50021101:{mark:10},50021201:{mark:10},50024801:{payment:115},50024901:{payment:105,debuff:155},50029301:{mark:26},50029401:{mark:28},
     50029501:{mark:22},50055801:{mark:23,buff:23}});
   const attackData=attacks.finish(contacts);
   Object.assign(attackData.petEvents,petNodes);
   attackData.petEvents[50024901].launch=ballShots[0][0];
+  for(const id of [50051701,50051801])attackData.petEvents[id].shots=seedShots.filter(s=>s[0]===id).map(([,frame,delay])=>Math.round(frame*1000/timings[id].fps)+delay).sort((a,b)=>a-b);
+  for(const [id,rows] of Object.entries(harvest)) {
+    const [element,frame]=rows.pop();
+    assert.equal(frame,petNodes[id].payment);
+    attackData.petEvents[id].execute=element;
+    attackData.petEvents[id].hits=rows.flatMap(([el,f,length])=>Array.from({length:length?Math.ceil(length/12):1},(_,i)=>[f+i*12,el]));
+  }
   return {digest,profiles,marks,contacts,paidVariants,petFrames,repeatWindows,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attackData,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};

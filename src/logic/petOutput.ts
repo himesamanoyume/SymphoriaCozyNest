@@ -39,10 +39,12 @@ export function petOutputPanel(data: PetBuildData, id: string, input?: PetBuild,
 }
 
 export function executeComponent(skill: string, execute: NonNullable<PetProgram['execute']>, last: DamageComponent, lost: number, attack: number): DamageComponent | undefined {
-  const cap = execute.cap - (execute.combined ? last.ratio : 0);
+  // 500815001 与 500816003 都直接用公式 50081601 的 B，镰刀是更早一次独立攻击。
+  const cap = execute.cap;
   if (!(cap > 0 && attack > 0 && Number.isFinite(lost) && lost > 0)) return;
   const ratio = Math.min(cap, lost * execute.percent / attack);
   return { ...last, key: `${skill}:execute`, name: '收割 · 已损生命', label: '收割',
+    nativeElementId:skill==='50081501'?500815001:500816003,hitFrames:undefined,nativeHits:undefined,
     hits: 1, ratio, secondary: true, sourceText: `已损生命 ${lost} × ${execute.percent}%，按攻击力 ${Number(cap.toFixed(3))}% 封顶。` };
 }
 

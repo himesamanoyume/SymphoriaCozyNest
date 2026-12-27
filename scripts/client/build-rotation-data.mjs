@@ -398,6 +398,26 @@ for(const [i,{parts}] of petTechniques[50024901].entries()) {
   parts[2].nativeElementId=ball.el;
 }
 delete precision.petFrames;
+for(const id of ['50081501','50081601']) {
+  const {execute,hits}=precision.petEvents[id];
+  const source=petRows.get(id);
+  for(const [i,program] of petTechniques[id].entries()) {
+    const row=elementRows.find(r=>r[1]===id&&+r[2]===execute&&+r[3]===i+1);
+    const params=Object.fromEntries(row[6].split(';').map(s=>s.split('=')));
+    if(+params[1]!==program.execute.percent*100 || +params[2]!==Math.round(program.execute.cap*100))throw Error(`收割上限不符 ${id}`);
+    const pool=hits.slice();
+    for(const p of program.parts) {
+      p.nativeHits=Array.from({length:p.hits},()=>{
+        const index=pool.findIndex(([,el])=>source.find(r=>r.el===el)?.ratios[i]===p.ratio);
+        if(index<0)throw Error(`收割连段不符 ${id}/${i+1}`);
+        return [...pool.splice(index,1)[0],p.ratio];
+      });
+      p.nativeElementId=p.nativeHits[0][1];
+    }
+    if(pool.length)throw Error(`收割漏段 ${id}`);
+  }
+  delete precision.petEvents[id].hits;
+}
 for (const {parts} of petTechniques['50018602']) {
   if (parts.length!==2 || parts.some((p,i)=>p.nativeElementId!==500186001+i || p.hits!==precision.contacts['50018602'][p.nativeElementId].frames.length)) throw Error('布鲁达冲锋与收尾未通过逐档核对');
 }

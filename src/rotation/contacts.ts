@@ -31,7 +31,7 @@ function chargeMs(d:DamageComponent,timing:RotationTiming) {
   return d.nativeSkillId==='10100843' && d.balanceStage ? Math.round(balanceTiming.charge[d.balanceStage-1]*1000/timing.fps) : 0;
 }
 
-interface Contact { at:number; index:number; hit:number }
+interface Contact { at:number; index:number; hit:number; execute?:boolean }
 type Part={part:RotationSegment; skipped?:string; derived?:string};
 
 // 单个持续判定从首次接触起按原始毫秒间隔推进，上限取同档正文。放电前冲三个
@@ -50,7 +50,20 @@ function petWindowSchedule(owner:string,parts:readonly Part[],timing:RotationTim
     if(d.secondary)break;
     if(!el||d.nativeSkillId!==owner||!d.hits)return;
     const window=windows?.[el];
-    if(window) {
+    if(nodes?.shots) {
+      const shots=nodes.shots;
+      if(index===0 && d.hits===shots.length) {
+        const offset=duration-shots[shots.length-1];
+        if(offset<0)return;
+        for(const [hit,time] of shots.entries())events.push({index,hit,at:time+offset});
+      } else if(index===1&&d.hits===1)events.push({index,hit:0,at:duration});
+      else return;
+    } else if(owner==='50003801'||owner==='50003901') {
+      // 两次直接踩踏，其余爆炸缺碰撞记录，按动作末命中。
+      const frames=contactFrames[owner]?.[el]?.frames;
+      if(!index && frames?.length!==2)return;
+      for(let hit=0;hit<d.hits;hit++)events.push({index,hit,at:frames?.[hit]?ms(frames[hit]):duration});
+    } else if(window) {
       if((d.hits-1)*window.interval*timing.fps>=window.frames*1000)return;
       for(let hit=0;hit<d.hits;hit++)events.push({index,hit,at:ms(window.frame)+hit*window.interval});
     } else if(nodes?.launch && techniqueTiming(owner,d)) {
@@ -248,7 +261,7 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
-  if(parts[0].part.source==='pet' && (repeatWindows[owner] || owner==='50024801'||owner==='50024901'))
+  if(parts[0].part.source==='pet' && (repeatWindows[owner] || petEventFrames[owner]?.shots || ['50003801','50003901','50024801','50024901'].includes(owner)))
     return petWindowSchedule(owner,parts,timing,duration);
   if (owner==='11200113') return jessieSchedule(parts,duration,timing);
   if (owner==='10700201'||owner==='10700212') return misaSchedule(owner==='10700212',parts,timings,duration);
@@ -302,6 +315,13 @@ export function contactSchedule(parts:readonly Part[],
   events.sort((a,b)=>a.at-b.at);
   const last=events[events.length-1];
   if (last.at>Math.round(duration) || events[0].at<=0) return;
+  const harvest=petEventFrames[owner];
+  if(harvest?.execute && harvest.payment) {
+    const paidAt=Math.round(harvest.payment*1000/timing.fps);
+    if(last.at>=paidAt || paidAt>duration || parts.slice(0,tail).some(({part},i)=>i && (Object.values(part.consume).some(Boolean)||Object.values(part.produce).some(Boolean))))return;
+    events.push({...last,at:paidAt,execute:true});
+    return {events,tail,last:last.index,owner,player,charge,paidAt};
+  }
   const payment=paymentFrames[owner]??(owner==='11100105' ? [0,60,25][player] : ({50006701:77,50006801:101,50024701:108,11200141:45,19900313:94,19900343:78,10700310:207} as Record<string,number>)[owner]);
   const at=(owner==='11200141'?charge:0)+Math.round(payment*1000/timing.fps);
   if(owner==='11200141' && player===3 && parts[0].part.component.key==='11200101:4') {

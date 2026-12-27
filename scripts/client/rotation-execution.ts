@@ -146,6 +146,8 @@ export async function probeRotation(c:Catalog) {
       t.frames.length===program.parts[j].hits && (!j||program.parts[j].nativeHits||t.frames[0]>=tracks[j-1].frames[0]) && !techniqueTiming(pet.skillId,pet.parts![j].component));
     const expected=direct?tracks.flatMap(t=>t.frames.map(n=>Math.round(n*1000/timing.fps))).sort((a,b)=>a-b):[];
     const mixed: number[]|undefined=({
+      '50003801':[1000,1067,1900],'50003901':[1000,1083,1900,1900,1900],
+      '50051701':Array(9).fill(2333),'50051801':[3134,3284,3434,3584,3734,3884,4034,5867,5867,5967,5967,6067,6067,6167,6167,6167],
       '50000102':[1417,...Array.from({length:6},(_,r)=>[1917,1947,1977].map(at=>at+500*r)).flat()],
       '50020901':[467,500], '50018502':[1300,1300,1800,1800,2300,2300,2800,2800],
       '50013801':[1600,1700,1750], '50013901':[1250,1350,1450,1550,1650,1750],
@@ -172,7 +174,7 @@ export async function probeRotation(c:Catalog) {
       if(choices.length!==2) problems.push(`${key} 支付候选数 ${choices.length}`);
       for(const choice of choices) {
         const paid=check(`${key} ${choice.id}`,pair,[give,choice]);
-        const frame=({50006701:77,50006801:101,50012002:18,50024701:108,50024801:115,50024901:105} as Record<string,number>)[pet.skillId];
+        const frame=({50003801:64,50003901:65,50006701:77,50006801:101,50012002:18,50024701:108,50024801:115,50024901:105,50081501:184,50081601:200} as Record<string,number>)[pet.skillId];
         const hit=paid.rows.find(row=>row.skillId===pet.skillId && (!frame || row.timeMs-row.startMs===Math.round(frame*1000/60)));
         if(!paid.completed||!hit||(hit.marksBefore?.[element]??0)-(hit.marks[element]??0)!==(choice.requirePayment?count:0)) problems.push(`${key} 实队产印与实付错误 ${choice.id}`);
         payments.push({id,tier:i+1,donor,element,paid:!!choice.requirePayment,before:hit?.marksBefore,after:hit?.marks});

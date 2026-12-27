@@ -31,7 +31,7 @@ export const petStates: Readonly<Record<string, State>> = {
 export function petStateText(skill: PetSkill, breakable?: boolean, facts?: import('./petProgram').PetCastFacts) {
   const state = petStates[skill.id];
   if (!state) return '';
-  if (state.trigger === 'afterPayment') return '\n按特技直伤与可选超限之后生效估算，灼烧沿用超限快照，不提前计入本次伤害。';
+  if (state.trigger === 'afterPayment') return '\n只在实付火印记后获得强化，按同帧超限结算后生效估算，灼烧沿用超限快照。';
   if (breakable === false) return '\n当前目标没有可破坏的架势条，不折算为伤害。';
   if (state.trigger === 'highHp') return facts?.hpPercent === undefined ? '\n奇波自身生命比例未知，不预付架势增幅。'
     : facts.hpPercent > 80 ? `\n奇波生命高于80%，自身架势效率提高${state.percent}%。` : '\n奇波生命未高于80%，不计架势增幅。';

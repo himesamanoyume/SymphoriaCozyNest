@@ -39,8 +39,8 @@ it('高热替换、已有缘聚、后续撞击、滚动与反击均由明确状�
   expect(run('500211', { shieldContacts: 2 }).total).toBeGreaterThan(run('500211', {}).total);
 });
 
-it('收割按已损生命和各分支攻击力封顶，合计上限只扣本次镰刀倍率', () => {
-  for (const [id, cap] of [['500815', 122.2], ['500816', 488.6]] as const) {
+it('两种收割额外一击都按公式50081601独立封顶，不能再次扣除镰刀倍率', () => {
+  for (const [id, cap] of [['500815', 366.5], ['500816', 488.6]] as const) {
     const execute = (targetLostHp: number) => run(id, { targetLostHp }).parts.find(p => p.component.key.endsWith(':execute'));
     expect(execute(0)).toBeUndefined();
     expect(execute(100)?.outcomes[0].result.breakdown.base).toBeCloseTo(32);

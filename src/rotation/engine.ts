@@ -2429,7 +2429,7 @@ export class RotationRunner {
         sym.wind=false; sym.whispers=0; sym.bloom=0; sym.windEnd=0;
       }
       const firstInPart=!onlyHit;
-      const payPet=petPayment && petPayment.index===partIndex && petPayment.hit===onlyHit;
+      const payPet=petPayment && !petPayment.execute && petPayment.index===partIndex && petPayment.hit===onlyHit;
       const gainSecond=splitMark && !part.component.mark && end-start===Math.round((splitMark==='地'?31:73)*1000/60);
       const perMark=(schedule?.owner==='11200113'||schedule?.owner==='11200141'&&schedule.player===3) && part.component.mark && onlyHit!==undefined;
       if(perMark) part={...part,consume:{[part.component.element]:1}};
@@ -2843,13 +2843,28 @@ export class RotationRunner {
       }
       // 雾气只在第一轮直接命中时施加一次中毒，额外伤害不会重复刷新三十跳。
       const mistStart=options.petCycle?.round===1 && partSkillId==='50060201' && part.component.petStage===0;
-      if (roll && item===lastDirect && (onlyHit===undefined || onlyHit+1===hitCount) && (!options.petCycle || mistStart)) {
+      if (roll && !petFrames?.execute && item===lastDirect && (onlyHit===undefined || onlyHit+1===hitCount) && (!options.petCycle || mistStart)) {
+        resolvePetExtras(part,partKind);
+      }
+    };
+    const resolvePetExtras=(part:RotationSegment,partKind:string)=>{
+      if(roll) {
+        const partSkillId=part.skillId;
+        // 收割和暗印记由同一终结框注入，不能让先前命中过的其他敌人也承受收割。
+        const harvest=petFrames?.execute;
+        let paymentBefore:Record<string,number>|undefined;
+        if(harvest && petCost && parentTargets.some(e=>e.alive)) {
+          const cost={...part,consume:petCost,produce:{}};
+          paymentBefore=state.marks;
+          settleMarks({part:cost,marksBefore:paymentBefore,marksAfter:transact(paymentBefore,petCost,{},MARK_CAP).after},cost,partKind,parentTargets);
+        }
         // 附伤只结算实际命中的目标，不转移给旁边的敌人，也不回流到命中、产印或回能。
         for (const enemy of waveAlive(state,state.waveIndex)) {
           if (!roll.direct.has(enemy.instance)) continue;
           const snap=snapshotFor(partKind,enemy);
           const mods=mergeTeamMods(snap.mods,activeTeamMods(undefined,petEffects,part.actor,end));
-          const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,enemy.maxHp-enemy.hp,ailments(enemy));
+          const lost=harvest && !parentTargets.includes(enemy)?0:enemy.maxHp-enemy.hp;
+          const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,ailments(enemy));
           for (const {component,damage,outcomes,periodic} of extras) {
             if (!enemy.alive) break;
             if (periodic) {
@@ -2879,12 +2894,13 @@ export class RotationRunner {
             if (this.collectRows) state.rows.push({
               index:state.rows.length,segmentId:part.id,actor:part.actor,actorName:actor.name,skillId:partSkillId,skillTitle:part.skillTitle,
               componentName:component.name,element:component.element,type:component.type,category:component.category,derived:'奇波附伤',
-              startMs:end,endMs:end,timeMs:end,durationMs:0,chainMs:0,delayMs:0,targetCount:1,damage:actual,enemies:this.snapshots(end),
-              buffs:[...activeBuffs(petEffects,part.actor,end),...snap.buffs],marks:{...state.marks},marksBefore:{...state.marks},
+              startMs:harvest?start:end,endMs:end,timeMs:end,durationMs:0,chainMs:0,delayMs:0,targetCount:1,damage:actual,enemies:this.snapshots(end),
+              buffs:[...activeBuffs(petEffects,part.actor,end),...snap.buffs],marks:{...state.marks},marksBefore:{...paymentBefore??state.marks},
               skillStates:skillStatesSnapshot(state,this.input.actors,end),energy:energySnapshot(state),
               calculations:[{wave:state.waveIndex,enemyName:enemy.name,expected:damage,actual,panel:snap.panel,result:outcomes[0].result,
                 ...(outcomes.length>1 || outcomes[0].probability!==1 ? {outcomes} : {})}],
             });
+            paymentBefore=undefined;
           }
           if (petAilmentIds.has(partSkillId)) enemy.ailments.set(partSkillId,end+30000);
         }
@@ -2935,13 +2951,15 @@ export class RotationRunner {
           pendingBuff=undefined;
         }
         if (!advanceContact(start+event.at) || (jointTarget && !jointTarget.alive)) break;
-        resolvePart(planned[event.index],event.index,event.hit);
+        if('execute' in event && event.execute)resolvePetExtras(planned[event.index].part,actionKind);
+        else resolvePart(planned[event.index],event.index,event.hit);
         // 同一攻击框先命中，再按实付触发超限和附伤。其余直接判定继续沿原播放器推进。
         if (schedule.paidAt===event.at) {
           while (schedule.tail<planned.length && waveAlive(state,wave).length) {
             const index=schedule.tail++;
             resolvePart(planned[index],index);
           }
+          if(petPayment===event)runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petPaid',skillId:action.skillId});
         }
         if (!waveAlive(state,wave).length) break;
       }
@@ -3008,6 +3026,7 @@ export class RotationRunner {
       else state.cycles.delete(actor.index);
     }
     if (pet && !tick) {
+      if(!schedule && petExtras.length)runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petPaid',skillId:pet.skill});
       for (const buff of techniqueWindows(actor.index,pet,action.panel,true)) applyTimedBuff(state,buff,end);
       runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEnd',skillId:pet.skill});
       history.casts++;

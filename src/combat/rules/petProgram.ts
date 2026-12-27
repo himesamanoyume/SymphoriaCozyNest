@@ -60,7 +60,7 @@ export function conditionalTechniqueText(skill: PetSkill, attack: number, facts?
   const notes: string[] = [];
   if (p.counter) notes.push(`护盾受接触后每次反击基础伤害 ${Math.round(attack * p.counter / 100)}，未发生接触时不计。`);
   if (p.rolling) notes.push(`每次滚动接触基础伤害 ${Math.round(attack * p.rolling.ratio / 100)}，间隔 ${p.rolling.interval} 秒；未指定接触次数时仅计砸地。`);
-  if (p.execute) notes.push(`收割按目标已损生命的 ${p.execute.percent}% 估算，${p.execute.combined ? '与镰刀一击合计' : '额外一击'}上限 ${Math.round(attack * p.execute.cap / 100)}。轴首未知已损生命时不预付额外伤害。`);
+  if (p.execute) notes.push(`收割按目标已损生命的 ${p.execute.percent}% 估算，额外一击上限 ${Math.round(attack * p.execute.cap / 100)}。${p.execute.combined?'正文写合计上限，按独立伤害公式取值。':''}轴首未知已损生命时不预付额外伤害。`);
   if (p.hot) notes.push((facts?.elapsed ?? 0) >= 40 ? '高热：最后一段撞击已替换为火伤。' : '轴首尚未高热；高热时只替换最后一段撞击，不叠加水火两份。');
   if (p.fate) notes.push(facts?.fateReady ? '已有缘聚，计入额外灵狐火焰。' : '轴首未叠满九层缘，不预付缘聚追加攻击。');
   if (p.follow) notes.push(facts?.followReady ? '已有糖葫芦，计入同伴撞击。' : '本次施放后才获得糖葫芦，首次不计后续撞击。');

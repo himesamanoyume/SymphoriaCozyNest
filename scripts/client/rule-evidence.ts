@@ -382,6 +382,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (pet.category !== '特技') return record('明确不适用', '普通技能不自动施放，仅核算指定的前序次数和资源');
       const program = batch.shared.petTechniques[id][Number(level) - 1];
+      if(program.execute && clause.includes('已损失生命值'))return record(program.execute.combined?'配置冲突':'操作假设',
+        '同级公式50081601对额外伤害单独封顶，镰刀先命中。排轴按终结框前的生命差，毕业搭配按填写的生命差；幽幽稻草人正文写合计上限，取独立公式。',['executeComponent',id]);
       if (id === '50012402' || id === '50012502') return record('操作假设', '按交接后持续在场，2、4、6、8秒叠层并刷新4秒，至多3层；无时刻只按一次有效脉冲', ['timedTransfers', 'petTeamBuffs']);
       if (['50071401', '50071501'].includes(id) && clause.startsWith('「蓝结晶」：')) {
         const el = id === '50071401' ? '500714006' : '500715021';
@@ -405,7 +407,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       const state = petStates[id];
       if (state && /架势被?破坏效率提高|超限强度提高·小/.test(clause)) {
         if (state.trigger === 'highHp') return record('操作假设', '按奇波自身 hpPercent 高于80%登记架势增幅，缺省不预付', ['petReports']);
-        if (state.trigger === 'afterPayment') return record('操作假设', '正文顺序按可选超限后获得，灼烧沿用父段快照，实际生效时点待核', ['petStates', id]);
+        if (state.trigger === 'afterPayment') return record('操作假设', '仅实付分支注入强化，按同帧超限后获得，灼烧沿用父段快照，实际生效时点待核', ['petStates', id]);
         return record('操作假设', '仅记录架势效率与生效对象，不作为易伤或自动破架势；仅部分数值有同级参数',
           ['petStates', ...(state.elementId ? [`hero-damage-local:${id}:${level}:${state.elementId}`] : [])]);
       }
@@ -413,7 +415,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '每只灵狐施放时获得1层，命中后再获得3层。同组按包含满层加成的火伤增幅取最高。排轴按起手前有效层数判断，不预付9层追加火焰', ['petTeamBuffs', 'techniqueParts', 'hasFate']);
       }
       if (['50009203','50000102','50008503','50024901','50060201','50081901','50082001'].includes(id) && /螺旋风刃|风刃每|点燃一片|球形闪电|雾气|吸附在敌方/.test(clause))
-        return record('操作假设','排轴从特技结束起按正文间隔攻击原目标。球形闪电按10秒均分，雾气超过3秒后按第3.5秒追加；毕业搭配合计全中伤害',['techniqueTiming','timedTechnique','techniqueParts']);
+        return record('操作假设','排轴球形闪电从第175帧发射起按10秒均分八轮，其他周期从特技结束起算，雾气超过3秒后按第3.5秒追加；毕业搭配合计全中伤害',['techniqueTiming','timedTechnique','techniqueParts']);
       if (['50014701', '50014801', '50014901', '50017302', '50017402', '50017502'].includes(id) && /^「(?:束缚|麻痹)」/.test(clause)) {
         return record('操作假设', '指定消费且实际付费时记录控制持续时间、首个目标与打断间隔，不加算输出', ['petPhase', 'petReports']);
       }
