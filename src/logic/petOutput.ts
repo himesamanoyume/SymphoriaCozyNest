@@ -10,7 +10,7 @@ import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { petStates } from '../combat/rules/petStates';
 import { techniqueFactor } from '../combat/rules/petFactors';
-import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext, type EffectSource } from './effects';
+import { resolvedAttributes, resolvedReduction, resolvedVulnerability, targetMods, type EffectContext, type EffectSource } from './effects';
 import { petEffectAt, petEffectGroup, petExtraEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
 import { contactLayers, petContactRules, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
@@ -91,17 +91,16 @@ export function evaluatePetTechnique(
   let initial: TeamMods = { allElement };
   if (prank === 'defense') initial.flatDefenseReduction = 480;
   if (prank === 'vulnerability' && !priorDebuffs.some(b => b.group === '533802:vulnerability')) initial.vulnerability = 10;
-  for (const effect of priorDebuffs) initial = mergeTeamMods(initial, { vulnerability: effect.vulnerability?.all,
-    vulnerabilityElement: effect.vulnerability?.elements, defenseReduction: effect.defenseReduction, flatDefenseReduction: effect.flatDefenseReduction });
+  for (const effect of priorDebuffs) initial = mergeTeamMods(initial, { ...effect.vulnerability && targetMods(effect.vulnerability),
+    defenseReduction: effect.defenseReduction, flatDefenseReduction: effect.flatDefenseReduction });
   function onContact(effect: EffectSource, layers: number): TeamMods {
-    const { all, elements } = resolvedVulnerability(effect, { ...context, layers });
+    const debuff = resolvedVulnerability(effect, { ...context, layers });
     const prior = priorDebuffs.find(b => b.group === petEffectGroup(effect.id))?.vulnerability;
-    if (prior) for (const el of Object.keys(elements)) elements[el] = Math.max(0, elements[el] - (prior.elements[el] ?? 0));
-    return { vulnerability: Math.max(0, all - (prior?.all ?? 0)), vulnerabilityElement: elements,
+    return { ...targetMods(debuff,prior),
       defenseReduction: resolvedReduction(effect, layers) };
   }
   const branchLabels = branches.map(b => [
-    ...priorDebuffs.filter(b => b.vulnerability?.all || b.defenseReduction || b.flatDefenseReduction || segments.some(s => b.vulnerability?.elements[s.element]))
+    ...priorDebuffs.filter(b => b.vulnerability?.all || b.vulnerability?.mitigationReduction || b.defenseReduction || b.flatDefenseReduction || segments.some(s => b.vulnerability?.elements[s.element] || b.vulnerability?.resistanceReduction?.[s.element]))
       .map(b => `队友奇波 · ${b.source} · ${b.title}`),
     ...b.applied.map(id => labels.get(id) ?? id), ...(Object.keys(own).length ? [skill.title] : []),
     ...(prior ? [prior.label] : []), ...(factor?.opening ? [factor.name] : []),
@@ -111,7 +110,7 @@ export function evaluatePetTechnique(
   const triggers = [...traits, ...panel.factors, skill].map(s => s.id).filter(id => petContactRules.has(id))
     .map(id => id === skill.id ? source : petExtraEffects.get(id)).filter((e): e is EffectSource => !!e);
   const dance=windDanceCaps[skill.id]??0;
-  const max = Math.max(dance,factor?.limit ?? 0, ...triggers.flatMap(s => s.effects.map(e => e.maxStacks ?? 1)));
+  const max = Math.max(dance,skill.id==='50024901'?7:0,factor?.limit ?? 0, ...triggers.flatMap(s => s.effects.map(e => e.maxStacks ?? 1)));
   const times = 1; // 轴首仅施放一次；多枚、连段与周期已经在施放记录中展开。
   let contacts = 0;
   for (const [index, segment] of segments.entries()) {

@@ -68,7 +68,7 @@ const detonate: Rule = ({ casts, actor, grant, modify }) => {
   const echo = casts.findIndex(c => c.id === '10100312');
   if (echo < 0 || !casts.slice(echo + 1).some(c => c.id === '10100301' && c.kind === '重击')) return;
   grant('10100361', '来点好玩的！', { 52: 1000 }, '重击引爆焰火，切换主控继承火属性伤害提高10%，持续24秒。');
-  if (actor.grade >= 1) modify('10100301', '一定弦', { vulnerabilityElement: { 火: 12 } },
+  if (actor.grade >= 1) modify('10100301', '一定弦', { resistanceReduction: { 火: 12 } },
     '被引爆焰火的目标受到的火属性伤害提高12%，持续24秒。');
 };
 const water: Rule = ctx => {
@@ -79,7 +79,7 @@ const water: Rule = ctx => {
 };
 const electric: Rule = ({ casts, actor, grant, modify }) => {
   if (!casts.some(c => c.id === '10800301' && c.kind === '重击')) return;
-  modify('10800301', '追猎', { vulnerabilityElement: { 雷: 18 } }, '消耗蓄电的满蓄力按三箭全中估算，雷易伤至多3层。', 3);
+  modify('10800301', '追猎', { resistanceReduction: { 雷: 18 } }, '消耗蓄电的满蓄力按三箭全中估算，雷减抗至多3层。', 3);
   const ultimate = casts.findIndex(c => c.id === '10800313');
   if (actor.grade >= 4 && ultimate >= 0 && casts.slice(ultimate + 1).some(c => c.id === '10800301' && c.kind === '重击')) {
     grant('10800313', '星决后蓄力', { 1229: 1500 }, '四定弦：星决后的下一次蓄力重击已施放。');
@@ -93,7 +93,7 @@ const boxing: Rule = ({ casts, actor, grant, modify }) => {
     const bp = actor.grade >= 2 ? 1800 : 1000;
     grant('10100712', '强化蛟龙戏珠', { 52: bp, 54: bp }, '派生重击后强化星鸣，二定弦额外提高8%。');
   }
-  if (actor.grade >= 4) modify('10100701', '第四段命中', { vulnerabilityElement: { 地: 2, 火: 2 } }, '按首次命中估算，未假定持续连按。');
+  if (actor.grade >= 4) modify('10100701', '第四段命中', { resistanceReduction: { 地: 2, 火: 2 } }, '按首次命中估算，未假定持续连按。');
 };
 const charged: Rule = ({ plan, member, grant }) => {
   if (plan.steps?.some(s => s.member === member && s.extension === 'charged' && s.paid.some(p => p.element === '地' && p.count))) {

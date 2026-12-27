@@ -25,19 +25,19 @@ it('两次星鸣分别到账和触发，寒悠悠第二段产火不挤占前一�
   const [plain, single, both] = plans('101003', 2);
   expect(plain.plan.steps?.map(s => s.gained)).toEqual([{ 火: 1 }, { 火: 1 }, { 火: 3 }, {}]);
   expect(plain.energy).toMatchObject({ knownRecovery: 9.6, uncovered: 93.6 });
-  expect(plain.ctx.mods.vulnerabilityElement).toBeUndefined();
+  expect(plain.ctx.mods.resistanceReduction).toBeUndefined();
   expect(single.facts.castsByKind).toMatchObject({ 星鸣技: 2, 重击: 2 });
   expect(both.plan.steps?.map(s => s.gained)).toEqual([{ 火: 1 }, { 火: 1 }, { 火: 1 }, { 火: 1 }, { 火: 1 }, {}]);
   expect(both.energy).toMatchObject({ knownRecovery: 16, uncovered: 87.2 });
   expect(both.facts).toMatchObject({ marksGained: 5, marksBeforeUltimate: 4, castsByKind: { 星鸣技: 2, 重击: 4 } });
-  expect(both.ctx.mods.vulnerabilityElement).toEqual({ 火: 12 });
+  expect(both.ctx.mods.resistanceReduction).toEqual({ 火: 12 });
   expect(both.ctx.bundles.filter(b => b.sourceId === '10100361').map(b => b.attributes)).toEqual([{ 52: 1000 }]);
   expect(both.ctx.bundles.filter(b => b.sourceId === '10100313').map(b => b.attributes['1229'])).toEqual([1600, 2400]);
   expect(both.ctx.preparedGear!.active.find(b => b.effect.source.id === '19998213')?.count).toBe(4);
   expect(both.notes).toContain('第2次星鸣');
   const [off] = plans('101003', 2, {}, false, '10200');
   expect(off.ctx.preparedGear!.active.find(b => b.effect.source.id === '1900960')?.count).toBe(2);
-  expect(plans('101003', 0).map(p => p.ctx.mods.vulnerabilityElement)).toEqual([undefined, undefined]);
+  expect(plans('101003', 0).map(p => p.ctx.mods.resistanceReduction)).toEqual([undefined, undefined]);
 });
 
 it('璐璐卡每次星鸣各开一个蓄力窗口，四定弦追加第五击产水只供后续使用', () => {

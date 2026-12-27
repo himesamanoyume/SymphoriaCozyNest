@@ -90,9 +90,10 @@ it('先行奇波的目标减益影响首击，同组刷新只取一次；队友�
   const ally = pet('107003', '500260', true);
   const alone = replay([head, member('107003', null), member('107002', null)]);
   expect(alone.ctx.mods.defenseReduction).toBe(21);
-  expect(alone.technique.parts.map(p => p.outcomes[0].result.breakdown.other)).toEqual([1, 1.15]);
+  const baseline=alone.technique.parts[0].outcomes[0].result.breakdown.element;
+  expect(alone.technique.parts[1].outcomes[0].result.breakdown.element-baseline).toBeCloseTo(0.15);
   const both = replay([head, ally, pet('107002', '500260', true)]);
-  expect(both.technique.parts.map(p => p.outcomes[0].result.breakdown.other)).toEqual([1.15, 1.15]);
+  for(const part of both.technique.parts) expect(part.outcomes[0].result.breakdown.element-baseline).toBeCloseTo(0.15);
   expect(both.technique.parts[0].outcomes[0].result.breakdown.defense).toBe(alone.technique.parts[0].outcomes[0].result.breakdown.defense);
   expect(both.technique.parts[0].outcomes[0].labels.join('')).toContain('灵巧聪慧');
   const star = replay([head, ally, pet('107002', '500753')]);

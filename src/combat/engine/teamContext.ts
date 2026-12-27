@@ -10,6 +10,7 @@ import { compileAxisEffects, type AxisSource } from '../rules/axisEffects';
 import { permanentTeamSoul } from '../rules/gear';
 import { equippedSets } from '../rules/equipment';
 import { prepareSupportGear, supportGearIds, withTransfers } from '../rules/supportGear';
+import {targetMods} from '../../logic/effects';
 import { supportLayers } from './supportLayers';
 import { timedTransfers } from './transfers';
 import { applySupportActions } from '../rules/supportActions';
@@ -94,6 +95,7 @@ export function collectTeamContext(
   const petWindows: { member: number; buff: TeamBuff }[] = [];
   const strength = (buff: TeamBuff) => (buff.vulnerability?.all ?? 0) + (buff.defenseReduction ?? 0) + (buff.flatDefenseReduction ?? 0)
     + Object.values(buff.vulnerability?.elements ?? {}).reduce((a, b) => a + b, 0)
+    + (buff.vulnerability?.mitigationReduction??0) + Object.values(buff.vulnerability?.resistanceReduction??{}).reduce((a,b)=>a+b,0)
     + Object.values(buff.attributes).reduce((a, b) => a + b, 0) / 100;
   const claimBuff = mainLayers.eventAxis && originalPlan ? undefined : previewClaim();
 
@@ -151,7 +153,7 @@ export function collectTeamContext(
   if (originalPlan) cache?.casts.set(originalPlan, plans);
 
   const mergeMods = (m: TeamMods, label: string, detail: string, origin?: EffectOrigin) => {
-    for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
+    for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "mitigationReduction", "breakDamage", "breakNonOverload"] as const) {
       const value = m[kind];
       if (!value) continue;
       mods[kind] = (mods[kind] ?? 0) + value;
@@ -372,7 +374,7 @@ export function collectTeamContext(
     petBuffs[member].push(buff);
     const origin = { member, sourceId: buff.id };
     if ((!reductions || !buff.structured) && Object.keys(buff.attributes).length) bundles.push({ ...origin, name: label, attributes: buff.attributes, white: false, detail: buff.text });
-    if (buff.vulnerability) mergeMods({ vulnerability: buff.vulnerability.all, vulnerabilityElement: buff.vulnerability.elements }, label, buff.text, origin);
+    if (buff.vulnerability) mergeMods(targetMods(buff.vulnerability), label, buff.text, origin);
     if (buff.flatDefenseReduction) {
       mods.flatDefenseReduction = buff.flatDefenseReduction;
       modEntries.push({ ...origin, label, kind: 'flatDefenseReduction', value: buff.flatDefenseReduction, detail: buff.text });

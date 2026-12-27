@@ -25,13 +25,15 @@ it('火环正文总额不再乘三，四次撞击取单击值；并列形态和�
     expect(petTechniqueDamage(pets[id])).toMatchObject([{ ratio, hits, hitEvidence: 'ratio' }]);
   }
   expect(petTechniqueDamage(pets['500360']).map(d => [d.nativeElementId, d.hits])).toEqual([[500360001, 6], [500360004, 4]]);
-  expect(petTechniqueDamage(pets['500131']).map(d => [d.ratio, d.hits])).toEqual([[296.1,11]]);
+  expect(petTechniqueDamage(pets['500131']).map(d => [d.ratio, d.hits])).toEqual(Array(11).fill([296.1,1]));
   expect(petTechniqueDamage(pets['500751'])).toEqual([]);
 });
 
 it('多组元素分别用同级合计核对，普通放电与高压放电使用独立倍率', () => {
   for (const [id, hits] of [['500098', [3]], ['500216', [1, 6]], ['500135', [1, 3]], ['500247', [6, 1]], ['500755', [4]]] as const) {
-    expect(petTechniqueDamage(pets[id]).map(d => d.hits), id).toEqual(hits);
+    const counts=new Map<number,number>();
+    for(const d of petTechniqueDamage(pets[id])) counts.set(d.nativeElementId!, (counts.get(d.nativeElementId!)??0)+d.hits);
+    expect([...counts.values()],id).toEqual(hits);
   }
   expect(petTechniqueDamage(pets['500248']).map(d => [d.hits,d.ratio])).toEqual([[6,380.1],[1,977.3]]);
   const burn = evaluate('500216').parts.find(p => p.component.name === '燃烧')!;
@@ -45,7 +47,7 @@ it('多组元素分别用同级合计核对，普通放电与高压放电使用�
 
 it('夜猫鸮前两砸已经是合计，火岩反击必须由接触护盾触发，不能随砸地一起预付', () => {
   const owl = petTechniqueDamage(pets['500355']);
-  expect(owl.map(d => [d.ratio, d.hits])).toEqual([[378.8, 4], [378.8, 1], [420.9, 3]]);
+  expect(owl.map(d => [d.ratio,d.petStage])).toEqual([...Array(4).fill([378.8,0]),[378.8,1],...Array(3).fill([420.9,1])]);
   expect(owl.reduce((n, d) => n + d.ratio * d.hits, 0)).toBeCloseTo(1515.2 + 1641.5);
   for (const [id, ratio] of [['500211', 437.7], ['500212', 583.5]] as const) {
     expect(petTechniqueDamage(pets[id]).reduce((n,d) => n+d.ratio*d.hits,0)).toBeCloseTo(ratio);
@@ -55,8 +57,8 @@ it('夜猫鸮前两砸已经是合计，火岩反击必须由接触护盾触发�
 
 it('灵巧聪慧在第一击之后才给易伤，纯辅助不能触发，重复来源不叠加', () => {
   const support = member('500751', '533817'), hit = member('500209', '533817');
-  expect(ctx(support).mods.vulnerability).toBeUndefined();
-  expect(ctx(support, hit, hit).mods.vulnerability).toBe(15);
+  expect(ctx(support).mods.resistanceReduction).toBeUndefined();
+  expect(ctx(support, hit, hit).mods.resistanceReduction).toEqual(Object.fromEntries([...'无火风地木冰水雷光暗'].map(el=>[el,15])));
   const result = evaluate('500209', '533817');
   expect(result.parts).toHaveLength(2);
   const baseline = evaluate('500209').parts[0].outcomes[0].result;
@@ -67,13 +69,13 @@ it('灵巧聪慧在第一击之后才给易伤，纯辅助不能触发，重复�
   expect(result.parts[1].damage).toBeGreaterThan(result.parts[0].damage);
 });
 it('暗焰侵蚀按两个阶段十次接触叠加，极寒王威五层封顶，光束不凭空给十层', () => {
-  expect(ctx(member('500321')).mods.vulnerabilityElement).toEqual({ 暗: 4, 火: 4 });
+  expect(ctx(member('500321')).mods.resistanceReduction).toEqual({ 暗: 4, 火: 4 });
   const ghost = evaluate('500321').parts;
   expect(ghost).toHaveLength(10);
   expect(ghost[0].outcomes[0].result.breakdown.other).toBe(1);
-  expect(ghost[9].outcomes[0].result.breakdown.other).toBeCloseTo(1.036);
-  expect(ctx(member('500309')).mods.vulnerabilityElement).toEqual({ 光: 1.4 });
-  const ice = ctx(member('500871')).mods.vulnerabilityElement!.冰;
+  expect(ghost[9].outcomes[0].result.breakdown.element-ghost[0].outcomes[0].result.breakdown.element).toBeCloseTo(0.036);
+  expect(ctx(member('500309')).mods.resistanceReduction).toEqual({ 光: 1.4 });
+  const ice = ctx(member('500871')).mods.resistanceReduction!.冰;
   expect(ice).toBeGreaterThan(2.5);
   expect(ice).toBeLessThanOrEqual(13.5);
   const snap = evaluate('500871');
@@ -99,15 +101,15 @@ it('黑暗星云只有漩涡赋予一层，先前十枚飞弹不能预付，暗�
     .toEqual([['中毒', 0.05, 30], ['裂伤', 0.05, 30]]);
   expect(parts.reduce((n, p) => n + p.component.hits, 0)).toBe(20);
   expect(parts.slice(0, -1).every(p => p.outcomes[0].result.breakdown.other === 1)).toBe(true);
-  expect(parts.at(-1)!.outcomes[0].result.breakdown.other).toBeCloseTo(1.016);
+  expect(parts.at(-1)!.outcomes[0].result.breakdown.element-parts[0].outcomes[0].result.breakdown.element).toBeCloseTo(0.016);
   const support = ctx(member('500220'));
-  expect(support.mods.vulnerabilityElement).toEqual({ 暗: 1.6 });
+  expect(support.mods.resistanceReduction).toEqual({ 暗: 1.6 });
   expect(support.petBuffs[0].find(b => b.id === '50022001')?.attributes).toEqual({});
   const mist = evaluate('500602').parts.filter(p => !p.component.secondary);
   expect(mist.map(p => p.component.hits)).toEqual([1, 9, 1]);
   expect(mist[0].outcomes[0].result.breakdown.other).toBe(1);
-  expect(mist[1].outcomes[0].result.breakdown.other).toBeGreaterThan(1);
-  expect(mist[2].outcomes[0].result.breakdown.other).toBe(mist[1].outcomes[0].result.breakdown.other);
+  expect(mist[1].outcomes[0].result.breakdown.element).toBeGreaterThan(mist[0].outcomes[0].result.breakdown.element);
+  expect(mist[2].outcomes[0].result.breakdown.element).toBe(mist[1].outcomes[0].result.breakdown.element);
 });
 
 it('同族因子取已生效的最高档，卡片和结算指向同一来源，保留各自产印', () => {

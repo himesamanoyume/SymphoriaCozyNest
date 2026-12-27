@@ -62,7 +62,7 @@ it('卡塔露指定反击盾授权星鸣，不能提前花星鸣和星决的地�
     expect(bare.echo.changes.map(c => c.uncertain)).toEqual([false, true]);
     const paid = run([main, { ...member('108005'), pet: '500140' }]);
     expect(paid.ctx.support?.payments).toMatchObject([{ skill: '10800512', element: '火', count: 1 }]);
-    expect(paid.ctx.mods.vulnerability).toBe(10);
+    expect(paid.ctx.mods.mitigationReduction).toBe(10);
     expect(paid.resources.imbalance).toEqual([]);
     expect(paid.ctx.bundles.filter(b => b.sourceId === '10800522')).toHaveLength(1);
   }

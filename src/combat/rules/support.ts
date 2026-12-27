@@ -106,12 +106,12 @@ export const supportGradeRules: readonly SupportBonus[] = [
   { skill: '11100113', alternate: ['11100101'], grade: 6, needs: 'payment' },
   { skill: '11200113', grade: 6, needs: 'payment', attributes: { '7': 800, '8': 1600 } },
   { skill: '19900313', alternate: ['19900301'], grade: 6, needs: 'payment', attributes: { '1001': 500 } },
-  { skill: '19900822', grade: 4, mods: { vulnerabilityElement: { 光: 8 } } },
-  { skill: '10800322', grade: 2, mods: { vulnerabilityElement: { 雷: 15 } } },
+  { skill: '19900822', grade: 4, mods: { resistanceReduction: { 光: 8 } } },
+  { skill: '10800322', grade: 2, mods: { resistanceReduction: { 雷: 15 } } },
   { skill: '10700313', alternate: ['10700301'], grade: 6, attributes: { '127': 1800 } },
   { skill: '10800212', grade: 1, attributes: { '8': 2000 } },
-  { skill: '11100113', grade: 4, mods: { vulnerability: 15 } },
-  { skill: '11200201', grade: 2, mods: { vulnerabilityElement: { 光: 8 } } },
+  { skill: '11100113', grade: 4, mods: { mitigationReduction: 15 } },
+  { skill: '11200201', grade: 2, mods: { resistanceReduction: { 光: 8 } } },
   { skill: '11200212', alternate: ['11200201', '11200213'], grade: 4, needs: 'heal', attributes: { '127': 1000 } },
   { skill: '19900113', grade: 6, mods: { allElement: 15 } },
   { skill: '19900812', grade: 6, attributes: { '1229': 600 } },
@@ -132,10 +132,10 @@ export function supportGrades(hero: HeroData, grade: number, casts: readonly Pla
       if (!paid.length) continue;
       if (rule.skill === '19900313') stacks = Math.min(3, paid.length);
       if (rule.skill === '11100113') {
-        const vulnerabilityElement: Record<string, number> = {};
-        for (const { element } of paid) vulnerabilityElement[element] = Math.min(20, (vulnerabilityElement[element] ?? 0) + 4);
-        mods = { vulnerabilityElement };
-        stacks = Math.max(...Object.values(vulnerabilityElement)) / 4;
+        const resistanceReduction: Record<string, number> = {};
+        for (const { element } of paid) resistanceReduction[element] = Math.min(20, (resistanceReduction[element] ?? 0) + 4);
+        mods = { resistanceReduction };
+        stacks = Math.max(...Object.values(resistanceReduction)) / 4;
       }
     } else {
       const selected = casts.filter(c => c.id && matches(c.id));

@@ -47,6 +47,13 @@ it('支援星决把授权而非攻击力移交给主控，按施放者选级，�
   }
 });
 
+it('队友法兰塔移交烙印，等待二十秒后击破才启动十五秒，入场已破不会补发',()=>{
+  for(const broken of [false,true]) {
+    const result=teamReplay({...base,axis:sample(20000),battle:{broken}})([main,member('111001')]);
+    expect(result.axisResult.rows.map(r=>r.snapshot?.mods.mitigationReduction??0)).toEqual([0,broken?0:15,0]);
+  }
+});
+
 it('换站位和重用候选缓存不串用队友的响应程序', async () => {
   const axis = sample(500);
   const input = { ...base, axis, target: DEFAULT_TARGET, component: basic.component, grade: 0, level: 100, onlyMatched: false,

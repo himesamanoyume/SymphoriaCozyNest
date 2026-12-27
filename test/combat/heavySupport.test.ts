@@ -54,7 +54,7 @@ it('入场不能预支自己的星鸣；阿比入场用2水、星鸣后再付2�
   expect(paid.payments.map(p => [p.skill, p.count])).toEqual([['10700301', 2], ['10700313', 2]]);
   expect(paid.opening.水).toBe(0);
   const ctx = context(member('107003', 6, '10147'), paid);
-  expect(ctx.mods).toMatchObject({ vulnerability: 31.5, breakNonOverload: 40 });
+  expect(ctx.mods).toMatchObject({ mitigationReduction: 31.5, breakNonOverload: 40 });
   expect(ctx.bundles.filter(b => b.attributes['127'] === 1800)).toHaveLength(1);
   expect(ctx.preparedGear!.active.map(b => b.effect.attributes)).toEqual([{ 127: 2800 }]);
   expect(preparationNotes(paid).join('')).toContain('阿比入场后长按派生重击第三型');
@@ -88,7 +88,7 @@ it('阿比先花四枚，姬瑟贝露星决占最后两层，星决后的重击�
   const ctx = collectTeamContext(data, team, {}, heroes, 1, undefined, souls, {}, { eventAxis: true }, { broken: true }, plan);
   expect(ctx.modEntries.filter(x => x.kind === 'breakNonOverload').map(x => [x.member, x.sourceId, x.stacks, x.value]))
     .toEqual([[0, '10700301', 2, 20], [0, '10700313', 2, 20], [2, '11200113', 2, 20]]);
-  expect(ctx.mods).toMatchObject({ breakNonOverload: 60, vulnerability: 31.5 });
+  expect(ctx.mods).toMatchObject({ breakNonOverload: 60, mitigationReduction: 31.5 });
   const input = { mainIndex: 1, petMap: read('pet-skills') };
   const members = team.map((m, i) => ({ ...m, pet: ['500319', '500321', '500814'][i] }));
   const ledger = { rows: axis };

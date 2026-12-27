@@ -28,13 +28,13 @@ it('各级按正文区分四击、六击和两个五击引爆，原技能的火�
     expect(result.production).toEqual({ 火: 1 });
   }
 });
-it('灼灼每次引爆只加一层，火易伤不污染其他元素，不提前吃天赋或重复算星决层数', () => {
+it('灼灼每次引爆只加一层，火减抗不污染其他元素，不提前吃天赋或重复算星决层数', () => {
   const { replay } = actions(12, 1);
   const result = replay([first, echo, first, second, second, '13:seg:0']);
   expect(result.production).toEqual({ 火: 1 });
   expect(result.rows[0].snapshot!.panel['52'] ?? 0).toBe(0);
-  expect(result.rows[3].snapshot!.mods.vulnerabilityElement).toBeUndefined();
-  expect(result.rows[4].snapshot!.mods.vulnerabilityElement).toEqual({ 火: 12 });
+  expect(result.rows[3].snapshot!.mods.resistanceReduction).toBeUndefined();
+  expect(result.rows[4].snapshot!.mods.resistanceReduction).toEqual({ 火: 12 });
   expect(result.rows[4].snapshot!.panel['52']).toBe(1000);
   expect(result.rows[4].snapshot!.panel['1229']).toBe(800);
   expect(result.rows[6].snapshot!.panel['1229']).toBe(1600);

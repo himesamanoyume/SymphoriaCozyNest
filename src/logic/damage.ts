@@ -133,6 +133,8 @@ export interface TeamMods {
   vulnerabilityElement?: Record<string, number>;
   /** 目标对应属性的伤害减免降低，百分数；先扣再套用属性上下限。 */
   resistanceReduction?: Record<string, number>;
+  /** 目标通用伤害减免（属性22）下降，单位为百分点。 */
+  mitigationReduction?: number;
   /** Break：架势被破坏期间受到的伤害提高 %（所有伤害类型） */
   breakDamage?: number;
   /** Break：架势被破坏期间受到的非超限伤害提高 %（超限段不吃） */
@@ -150,7 +152,7 @@ export function mergeTeamMods(team?: TeamMods, self?: TeamMods): TeamMods {
   const out: TeamMods = { ...team };
   if (self.flatDefenseReduction) out.flatDefenseReduction = Math.max(out.flatDefenseReduction ?? 0, self.flatDefenseReduction);
   if (self.defenseReduction) out.defenseReduction = Math.max(out.defenseReduction ?? 0, self.defenseReduction);
-  for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "breakDamage", "breakNonOverload"] as const) {
+  for (const kind of ["damage", "overloadDamage", "allElement", "vulnerability", "mitigationReduction", "breakDamage", "breakNonOverload"] as const) {
     const value = self[kind];
     if (value) out[kind] = (out[kind] || 0) + value;
   }
@@ -168,6 +170,10 @@ export function mergeTeamMods(team?: TeamMods, self?: TeamMods): TeamMods {
     }
   }
   return out;
+}
+
+export function effectiveMitigation(target:TargetProfile,mods:TeamMods) {
+  return boundedAttribute('22',target.resistance-(mods.mitigationReduction??0)*100);
 }
 
 export function effectiveResistance(target:TargetProfile, mods:TeamMods, element:string) {
@@ -308,7 +314,7 @@ export function damageScalars(
     (mods.damage || 0) * 100 +
     (component.type === "overload" ? (mods.overloadDamage || 0) * 100 : 0) +
     (component.type === "overload" ? (mods.overloadElement?.[element] || 0) * 100 : 0);
-  const genericMul = Math.max(0, 1 + genericAttr / 1e4 - boundedAttribute('22',target.resistance) / 1e4);
+  const genericMul = Math.max(0, 1 + genericAttr / 1e4 - effectiveMitigation(target,mods) / 1e4);
 
   // 超限强度
   // computeStats 已把百分比与固定点数折算进总超限强度。
@@ -452,7 +458,8 @@ export function computeDamage(
     const catLabel = component.category ? `${component.category}增伤 ` : "";
     steps.push({
       label: "通用增伤",
-      expr: `1 + 伤害增幅 ${pct(boundedAttribute('21',totals[ATTR_IDS.damageBonus] || 0) / 1e4)} + ${catLabel}${pct(catAttr / 1e4)} + 全队增伤 ${pct((mods.damage || 0) / 100)}${component.type === "overload" ? ` + 全队超限 ${pct((mods.overloadDamage || 0) / 100)} + ${elementName}超限 ${pct((mods.overloadElement?.[elementName] || 0) / 100)}` : ""} − 抗性 ${pct(boundedAttribute('22',target.resistance) / 1e4)}`,
+      expr: (mods.mitigationReduction ? `敌方通用伤害减免降低 ${mods.mitigationReduction}%；` : '')
+        + `1 + 伤害增幅 ${pct(boundedAttribute('21',totals[ATTR_IDS.damageBonus] || 0) / 1e4)} + ${catLabel}${pct(catAttr / 1e4)} + 全队增伤 ${pct((mods.damage || 0) / 100)}${component.type === "overload" ? ` + 全队超限 ${pct((mods.overloadDamage || 0) / 100)} + ${elementName}超限 ${pct((mods.overloadElement?.[elementName] || 0) / 100)}` : ""} − 通用减免 ${pct(effectiveMitigation(target,mods) / 1e4)}`,
       value: genericMul,
     });
   }

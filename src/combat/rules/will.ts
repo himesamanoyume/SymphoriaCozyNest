@@ -37,12 +37,12 @@ export function willTriggers(entries: readonly AxisEntry[], source: WillSource, 
 /** 增益在自动防御触发时生效，先于反击。一定弦只取消时限，仍在触发后移除意志。 */
 export function willProgram({ grade, member }: WillSource): EffectProgram {
   const source = { id: '10200161', level: 1, member, label: `${member === undefined ? '主控' : `队友${member}`} · 莉莉 · 精准命中`,
-    text: '意志触发时，敌方风易伤提高15%，持续15秒。四定弦提高主控攻击力10%，六定弦替换为15%，持续24秒。' };
+    text: '意志触发时，敌方风属性抗性降低15%，持续15秒。四定弦提高主控攻击力10%，六定弦替换为15%，持续24秒。' };
   const program: EffectProgram = { bonuses: [], triggers: [] };
   const on = { kind: 'will', actor: 'main' } as const;
   if (grade >= 1) {
     const status = '10200161:wind';
-    program.bonuses.push({ source, status, vulnerabilityElement: { 风: 15 } });
+    program.bonuses.push({ source, status, resistanceReduction: { 风: 15 } });
     program.triggers.push({ id: status, on, actions: [{ grant: { id: status, mode: 'replace', max: 1, seconds: 15 }, amount: 1 }] });
   }
   if (grade >= 4) {

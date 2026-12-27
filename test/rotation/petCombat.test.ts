@@ -213,10 +213,11 @@ it('逐击增幅、概率附伤及收割遵守受益者、上限与命中条件'
   const cat=sample('500321',100,'532040');
   const rows=simulateRotation(cat.input).rows;
   expect(rows[1].calculations![0].panel['1']-rows[0].calculations![0].panel['1']).toBeCloseTo(cat.panel.base['1']*0.005,8);
-  expect(rows[1].calculations![0].result.steps.find(s=>s.label==='目标易伤')?.value).toBeCloseTo(1.004,8);
+  const element=(row:typeof rows[number])=>row.calculations![0].result.breakdown.element;
+  expect(element(rows[1])-element(rows[0])).toBeCloseTo(0.004,8);
   const nebula=simulateRotation(sample('500220').input).rows;
   expect(nebula[18].calculations![0].result.steps.some(s=>s.label==='目标易伤')).toBe(false);
-  expect(nebula[19].calculations![0].result.steps.find(s=>s.label==='目标易伤')?.value).toBeCloseTo(1.016,8);
+  expect(element(nebula[19])-element(nebula[18])).toBeCloseTo(0.016,8);
   const dots=nebula.filter(r=>r.derived==='奇波附伤');
   expect(dots.map(r=>r.calculations![0].outcomes![0].probability)).toEqual(Array(60).fill(0.05));
   expect(dots.map(r=>r.timeMs)).toEqual(Array.from({length:60},(_,i)=>2000+Math.floor(i/2)*1000));

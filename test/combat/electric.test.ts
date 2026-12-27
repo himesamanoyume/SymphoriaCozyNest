@@ -34,8 +34,8 @@ it('蓄电只被下一次满蓄力消耗，追猎在命中后生效，不把目�
   expect(result.axisResult.production).toEqual({ 雷: 1 });
   const shots = result.axisResult.rows.filter(r => r.component.nativeElementId === full);
   expect(shots.map(r => r.component.hits)).toEqual([1, 1]);
-  expect(shots[0].snapshot!.mods.vulnerabilityElement).toBeUndefined();
-  expect(shots[1].snapshot!.mods.vulnerabilityElement).toEqual({ 雷: 18 });
+  expect(shots[0].snapshot!.mods.resistanceReduction).toBeUndefined();
+  expect(shots[1].snapshot!.mods.resistanceReduction).toEqual({ 雷: 18 });
   expect(shots[0].snapshot!.panel['58'] - shots[1].snapshot!.panel['58']).toBe(2000);
   expect(result.axisResult.rows.filter(r => r.component.nativeElementId === ball)).toHaveLength(4);
   expect(run(echo, full, ball, ball, ball).axisResult.total).toBe(run(echo, full).axisResult.total);
@@ -58,6 +58,6 @@ it('四定弦在星决后的蓄力伤害结算后增幅，星携二定弦不由�
   const result = run(ult, full).axisResult;
   expect(result.rows[1].snapshot!.panel['1229'] ?? 0).toBe(0);
   expect(result.rows[2].snapshot!.panel['1229']).toBe(1500);
-  expect(run(108003024).axisResult.final!.mods.vulnerabilityElement).toBeUndefined();
-  expect(run(108003140).axisResult.final!.mods.vulnerabilityElement).toEqual({ 雷: 15 });
+  expect(run(108003024).axisResult.final!.mods.resistanceReduction).toBeUndefined();
+  expect(run(108003140).axisResult.final!.mods.resistanceReduction).toEqual({ 雷: 15 });
 });

@@ -152,6 +152,7 @@ export function explainDamage(
       ...contributionsOf(stats, attributes, ATTR_IDS.damageBonus, "pct", " · 伤害增幅"),
       ...(categoryId ? contributionsOf(stats, attributes, categoryId, "pct", ` · ${component.category}增伤`) : []),
       ...fromMods(allEntries, "damage"),
+      ...fromMods(allEntries, 'mitigationReduction').map(c=>({...c,label:`${c.label} · 敌方通用伤害减免降低`})),
       ...(isOverload ? fromMods(allEntries, "overloadDamage") : []),
       ...(isOverload ? fromMods(allEntries, "overloadElement", element) : []),
     ]),

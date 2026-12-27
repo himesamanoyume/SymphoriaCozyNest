@@ -91,7 +91,7 @@ it('森境束缚直接攻击后才生成静止区域，第二击产木，33帧�
   expect(remaining).toEqual([undefined,undefined,1,undefined]);
 });
 
-it('六招先攻击后获得的搭档增益仅作用于后续合击，五秒雾气不被后续中毒延长',()=>{
+it('六招先攻击后获得的搭档增益仅作用于后续合击，五秒雾气与十秒减抗、三十秒中毒分开',()=>{
   for (const id of ['500055','500244','500245','500246','500932','500933']) {
     const {run,pet,joint,base}=example(id);
     const rows=run([pet,joint]).rows;
@@ -106,7 +106,7 @@ it('六招先攻击后获得的搭档增益仅作用于后续合击，五秒雾�
   const debuff=(r:typeof rows[number])=>r.buffs.find(b=>b.id.includes(':50060201:'));
   const ticks=rows.filter(r=>r.derived==='奇波周期');
   expect(debuff(ticks[0])).toBeUndefined();
-  expect(debuff(ticks.at(-1)!)?.remainingMs).toBe(500);
+  expect(debuff(ticks.at(-1)!)?.remainingMs).toBe(5500);
   expect(debuff(rows.at(-1)!)).toBeUndefined();
   expect(rows.filter(r=>r.componentName==='中毒')).toHaveLength(30);
 });
@@ -175,7 +175,7 @@ it('窄束保留迅狼后续分支，首轮风刃接合击比原地等待更快�
       expect(replay.rows.some(row=>row.derived==='奇波合击')).toBe(true);
     } else {
       const witness=simulateRotation({...config,segments:[wolf,other]});
-      expect(witness.totalDamage).toBe(57577);
+      expect(witness.totalDamage).toBe(58140);
       expect(best.totalDamage).toBeGreaterThanOrEqual(witness.totalDamage);
     }
   }

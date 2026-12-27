@@ -4,7 +4,7 @@ import type { Query, Trigger } from '../engine/events';
 import { coffinBonus, scaleSupport, thornReduction } from './support';
 import { shieldBenefits } from './katalu';
 import { pursuitActions } from './pursuit';
-import { addBreakReward } from './transferWindows';
+import { addBrand,addBreakReward } from './transferWindows';
 import { misaResistance,propertyBp } from '../../data/combatRules';
 
 interface Skill {
@@ -56,12 +56,12 @@ const rules: Readonly<Record<string, MainRule>> = {
   },
   '10100361': ({ grade, grant }) => {
     grant({ kind: 'detonate' }, { attributes: { 52: 1000 } }, 24);
-    if (grade >= 1) grant({ kind: 'detonate' }, { vulnerabilityElement: { 火: 12 } }, 24);
+    if (grade >= 1) grant({ kind: 'detonate' }, { resistanceReduction: { 火: 12 } }, 24);
   },
   '10100761': ({ grade, grant }) => {
-    // 连珠拳按进入第四段计算，四定弦地火易伤才是逐击。
+    // 连珠拳按进入第四段计算，四定弦地火减抗才是逐击。
     grant({ kind: 'fourthBasic' }, { attributes: { 127: 600 } }, 24, 3, grade >= 1 ? 2 : 1, undefined, { oncePer: 'cast' });
-    if (grade >= 4) grant({ kind: 'fourthBasic' }, { vulnerabilityElement: { 地: 2, 火: 2 } }, 24, 8);
+    if (grade >= 4) grant({ kind: 'fourthBasic' }, { resistanceReduction: { 地: 2, 火: 2 } }, 24, 8);
   },
   '10100712': ({ grade, grant }) => {
     const bonus = grade >= 2 ? 1800 : 1000;
@@ -144,7 +144,7 @@ const rules: Readonly<Record<string, MainRule>> = {
   },
   '10700313': ({ grade, row, cast, grant }) => {
     if (grade >= 2) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 21: 1200 } }, 10);
-    grant({kind:'finishHit',skill:'10700313'}, { vulnerability: -propertyBp(107003263,row.level)/100 }, 20);
+    grant({kind:'finishHit',skill:'10700313'}, { mitigationReduction: -propertyBp(107003263,row.level)/100 }, 20);
     if (grade >= 6) grant([cast, { kind: 'cast', action: '重击' }], { attributes: { 127: 1800 } }, 24);
   },
   '10800101': ({ grade, program, hero }) => {
@@ -208,7 +208,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant({ kind: 'heal', skill: '10800222' }, { attributes: scaleSupport(id, hero, level, grade) }, 24);
   },
   '10800301': ({ id, grade, program, grant }) => {
-    const hunt = grant({ kind: 'arrow' }, { vulnerabilityElement: { 雷: 6 } }, 24, 3);
+    const hunt = grant({ kind: 'arrow' }, { resistanceReduction: { 雷: 6 } }, 24, 3);
     program.triggers.push({ id: `${id}:three`, on: { actor: 'main', kind: 'chargedArrow' },
       actions: [{ grant: { id: hunt, max: 3, mode: 'add', seconds: 24 }, amount: 3 }] });
     if (grade >= 6) {
@@ -226,13 +226,13 @@ const rules: Readonly<Record<string, MainRule>> = {
     }
   },
   '10800322': ({ grade, hit, grant }) => {
-    if (grade >= 2) grant({ ...hit, action: '星携技' }, { vulnerabilityElement: { 雷: 15 } }, 24);
+    if (grade >= 2) grant({ ...hit, action: '星携技' }, { resistanceReduction: { 雷: 15 } }, 24);
   },
   '10800361': ({ grant }) => {
     grant({ kind: 'cast', skill: '10800312', action: '星鸣技' }, { attributes: { 1001: 1000 } }, 24);
   },
   '10800512': ({ grade, spend, grant }) => {
-    grant(spend, { vulnerability: grade >= 6 ? 20 : 10 }, 24, 1, 1, { previous: { kind: 'shield', actor: 'main', action: '卡塔露护盾' } });
+    grant(spend, { mitigationReduction: grade >= 6 ? 20 : 10 }, 24, 1, 1, { previous: { kind: 'shield', actor: 'main', action: '卡塔露护盾' } });
   },
   '10800561': ({ hero, grade, program }) => {
     if (grade < 1) return;
@@ -244,15 +244,15 @@ const rules: Readonly<Record<string, MainRule>> = {
     program.bonuses.push({ status, attributes: shieldBenefits(grade), source: { id: status, level: grade,
       label: `主控 · ${hero.name} · 持盾定弦`, text: grades.map(g => g.description).join('\n') } });
   },
-  '11100112': ({ hit, grant }) => {
-    grant({ ...hit, action: '星鸣技' }, { breakDamage: 15 }, 15);
+  '11100112': ({ hit, program,source }) => {
+    addBrand(program,source,{...hit,actor:'main',action:'星鸣技'});
   },
   '11100113': ({ id, grade, source, program, row, hit, spend, grant }) => {
     grant(spend, { attributes: { 222: propertyBp(111001577,row.level) } }, 15);
-    if (grade >= 4) grant(hit, { vulnerability: 15 }, 24);
+    if (grade >= 4) grant(hit, { mitigationReduction: 15 }, 24);
     if (grade >= 6) for (const element of ['风', '雷']) {
       const status = `hero:${id}:overload:${element}`;
-      program.bonuses.push({ source, status, vulnerabilityElement: { [element]: 4 } });
+      program.bonuses.push({ source, status, resistanceReduction: { [element]: 4 } });
       program.triggers.push({ id: status, on: { actor: 'main', kind: 'hit', damageType: 'overload', element },
         actions: [{ grant: { id: status, max: 5, seconds: 20, mode: 'add', independent: true }, amount: 1 }] });
     }
@@ -288,7 +288,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 6) grant(spend, { attributes: { 7: 800, 8: 1600 } }, 24);
   },
   '11200201': ({ id, grade, grant }) => {
-    if (grade >= 2) grant({ kind: 'derivedHeavy', skill: id }, { vulnerabilityElement: { 光: 8 } }, 24);
+    if (grade >= 2) grant({ kind: 'derivedHeavy', skill: id }, { resistanceReduction: { 光: 8 } }, 24);
   },
   '11200222': ({ cast, grant }) => {
     grant({ ...cast, action: '星携技' }, { attributes: { 1001: 800 } }, 24);
@@ -334,7 +334,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant(cast, { attributes: { 1229: 600 } }, 10);
   },
   '19900822': ({ grade, hit, grant }) => {
-    if (grade >= 4) grant({ ...hit, action: '星携技' }, { vulnerabilityElement: { 光: 8 } }, 24);
+    if (grade >= 4) grant({ ...hit, action: '星携技' }, { resistanceReduction: { 光: 8 } }, 24);
   },
   '19900861': ({ grade, grant }) => {
     grant([{ kind: 'comboCast' }, { kind: 'comboFollow' }], { attributes: { 59: 600, 55: 600 } }, 24, 3);

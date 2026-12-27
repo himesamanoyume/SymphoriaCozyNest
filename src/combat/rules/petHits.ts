@@ -59,6 +59,7 @@ export const windDanceCaps:Readonly<Record<string,number>>={'50030501':10,'50030
 
 /** 按已建模的伤害事件触发，不能给无伤害的特技套用命中类易伤。 */
 export const petContactRules = new Set(['5101607', '5101609', '5101643', '520171', '520201', '531019', '533817', '50047001', '50081701',
+  '50009501','50009601','50021301','50035401','50035501','50081801','50016801','50018001','50018101','50024701','50024901',
   '50022001', '50075301', '50060201', '50075503', '50063901','50081901','50082001']);
 
 /** 同一段的轮数和每轮击数分开。五枚球形闪电只有合计倍率与十秒持续时间，按每枚八次等间隔估算。 */
@@ -77,6 +78,7 @@ export function techniqueTiming(skill:string,part:DamageComponent) {
 
 /** 用结算本击之前的命中数，不能把不同阶段的投射物都算成同一状态的来源。 */
 export function contactLayers(id: string, contacts: number, segments: readonly DamageComponent[]) {
+  if (id==='50024901') return Number(contacts>=7);
   if (id === '50075301') return Math.min(contacts, segments[0]?.hits ?? 0);
   if (id === '50022001') return segments.length > 1 && contacts >= segments.filter(p => p.petStage !== 2).reduce((n,p) => n + p.hits, 0) ? 1 : 0;
   return contacts;

@@ -21,10 +21,10 @@ it('星决先开盾才允许卡塔露星鸣付款，自己的星鸣产出在付�
     const paid = plans.find(c => c.support!.payments.length)!;
     const echo = paid.support!.steps!.find(s => s.skill === '10800512');
     expect(echo).toMatchObject({ before: { 地: 1 }, paid: [{ element: '地', count: 1 }], gained: {}, later: { 地: 1 } });
-    expect(paid.mods.vulnerability).toBe(grade ? 20 : 10);
+    expect(paid.mods.mitigationReduction).toBe(grade ? 20 : 10);
     const shield = paid.bundles.find(b => b.sourceId === '10800522')!;
     expect(shield.attributes['2001']).toBeCloseTo(grade ? 271.664 * 0.4 : 171.664 * 0.2);
-    expect(plans[0].mods.vulnerability).toBeUndefined();
+    expect(plans[0].mods.mitigationReduction).toBeUndefined();
     expect(routes('108005', grade, 2).every(c => c.support!.payments.length === 0)).toBe(true);
   }
 });
@@ -65,13 +65,13 @@ it('兰香子准备期首次召唤冲击全队回能一次，离场魂影仅施�
   }
 });
 
-it('艾妮丝支援只在二定弦星鸣派生路线提供8%光易伤，星决付款与派生独立', () => {
+it('艾妮丝支援只在二定弦星鸣派生路线提供8%光减抗，星决付款与派生独立', () => {
   expect(routes('112002', 1)).toHaveLength(2);
   const plans = routes('112002', 2);
   expect(plans).toHaveLength(4);
   for (const ctx of plans) {
     const heavy = ctx.support!.steps!.some(s => s.extension === 'lightHeavy');
-    expect(ctx.mods.vulnerabilityElement?.光 ?? 0).toBe(heavy ? 8 : 0);
+    expect(ctx.mods.resistanceReduction?.光 ?? 0).toBe(heavy ? 8 : 0);
     expect(preparationNotes(ctx.support!).some(n => n.includes('重击第二型'))).toBe(heavy);
     expect(ctx.memberLayerInputs[1].castsByKind?.['重击'] ?? 0).toBe(Number(heavy));
     expect(ctx.support!.opening['光']).toBe(1 - ctx.support!.payments.length);
@@ -109,13 +109,13 @@ it('米蒂两个蓄电窗口与芃芃四段派生只计算入选的动作、到�
   const electric = routes('108003', 4);
   const both = electric.find(c => c.memberLayerInputs[1].castsByKind?.['重击'] === 2)!;
   expect(both.marks['雷'] - electric[0].marks['雷']).toBe(2);
-  expect(both.mods.vulnerabilityElement).toEqual({ 雷: 33 });
+  expect(both.mods.resistanceReduction).toEqual({ 雷: 33 });
   expect(both.bundles.some(b => b.attributes['1229'] === 1500)).toBe(true);
   const [none, active] = routes('101007', 4);
   expect(none.bundles.some(b => b.sourceId === '10100761')).toBe(false);
   expect(active.memberLayerInputs[1].castsByKind).toMatchObject({ 普攻: 4, 重击: 1, 星鸣技: 1, 星决技: 1 });
   expect(active.bundles.find(b => b.sourceId === '10100761')?.attributes['127']).toBe(1200);
-  expect(active.mods.vulnerabilityElement).toEqual({ 地: 2, 火: 2 });
+  expect(active.mods.resistanceReduction).toEqual({ 地: 2, 火: 2 });
   expect(active.marks['地'] - none.marks['地']).toBe(1);
 });
 

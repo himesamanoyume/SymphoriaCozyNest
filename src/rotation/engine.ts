@@ -396,7 +396,7 @@ function initialEnergy(actors: RotationActorBuild[]): Map<number, ActorEnergy> {
 }
 
 function enemyBonus(bonus: Bonus) {
-  return !!(bonus.vulnerability || bonus.vulnerabilityElement || bonus.resistanceReduction || bonus.defenseReduction || bonus.flatDefenseReduction || bonus.source.id==='11100112');
+  return !!(bonus.vulnerability || bonus.vulnerabilityElement || bonus.resistanceReduction || bonus.mitigationReduction || bonus.defenseReduction || bonus.flatDefenseReduction);
 }
 
 function initialBattles(actors: RotationActorBuild[]): Map<number, BattleHandle> {
@@ -519,6 +519,7 @@ function runTriggersForActor(state: SimState, actors: Map<number, RotationActorB
     if (trigger.lastDirect && !event.lastDirect) continue;
     if (trigger.firstGroupEnd && !event.firstGroupEnd) continue;
     if (trigger.firstContact && !event.firstContact) continue;
+    if (trigger.contacts && !trigger.contacts.includes(event.contact??0)) continue;
     if (trigger.firstRound && !event.firstRound) continue;
     if (trigger.hitsEvery && (state.pets.get(actorIndex)?.contacts ?? 0)%trigger.hitsEvery) continue;
     if (!triggerActionMatch(trigger.action, event.action)) continue;
@@ -536,6 +537,7 @@ function runTriggersForActor(state: SimState, actors: Map<number, RotationActorB
 
 function primaryKindOfMods(mods: TeamMods, attrs?: Record<string, number>): RotationBuffSnapshot['kind'] {
   if (mods.resistanceReduction) return 'resistanceReduction';
+  if (mods.mitigationReduction) return 'mitigationReduction';
   if (mods.vulnerability !== undefined || mods.vulnerabilityElement) return 'vulnerability';
   if (mods.flatDefenseReduction) return 'flatDefenseReduction';
   if (mods.defenseReduction) return 'defenseReduction';
@@ -553,7 +555,7 @@ function primaryKindOfMods(mods: TeamMods, attrs?: Record<string, number>): Rota
 
 function valueOfMods(mods: TeamMods): number {
   if (mods.resistanceReduction) return Math.max(0,...Object.values(mods.resistanceReduction));
-  return mods.vulnerability ?? mods.allElement ?? mods.overloadDamage ?? mods.breakDamage ?? mods.breakNonOverload
+  return mods.vulnerability ?? mods.mitigationReduction ?? mods.allElement ?? mods.overloadDamage ?? mods.breakDamage ?? mods.breakNonOverload
     ?? mods.damage ?? mods.defenseReduction ?? mods.flatDefenseReduction ?? 0;
 }
 
@@ -564,6 +566,7 @@ function addEnemyMods(mods: TeamMods, source: TeamMods | undefined): TeamMods {
   if (source.vulnerability) enemy.vulnerability = source.vulnerability;
   if (source.vulnerabilityElement) enemy.vulnerabilityElement = source.vulnerabilityElement;
   if (source.resistanceReduction) enemy.resistanceReduction = source.resistanceReduction;
+  if (source.mitigationReduction) enemy.mitigationReduction=source.mitigationReduction;
   if (source.defenseReduction) enemy.defenseReduction = source.defenseReduction;
   if (source.flatDefenseReduction) enemy.flatDefenseReduction = source.flatDefenseReduction;
   if (hasTeamMods(enemy)) next = mergeTeamMods(next, enemy);
@@ -631,6 +634,7 @@ function evaluateActorSnapshot(
       if (value) modSources.push({ label, kind, value });
     }
     if (source.vulnerability) modSources.push({ label, kind: 'vulnerability', value: source.vulnerability });
+    if (source.mitigationReduction) modSources.push({label,kind:'mitigationReduction',value:source.mitigationReduction});
     if (source.defenseReduction) modSources.push({ label, kind: 'defenseReduction', value: source.defenseReduction });
     if (source.flatDefenseReduction) modSources.push({ label, kind: 'flatDefenseReduction', value: source.flatDefenseReduction });
     for (const [element, value] of Object.entries(source.vulnerabilityElement ?? {})) {
@@ -668,7 +672,8 @@ function evaluateActorSnapshot(
   for (const {owner,effect:bonus,count,seconds} of selected) {
     const multiplier = bonus.threshold ? 1 : count;
     const receives = heroMode && (owner===actorIndex || !!bonus.recipient);
-    const label = `${bonus.source.label}${bonus.resistanceReduction?' · 风木减抗':''}${count > 1 ? ` · ${count}层` : ''}`;
+    const suffix=bonus.resistanceReduction?` · ${Object.keys(bonus.resistanceReduction).sort().join('')}减抗`:bonus.mitigationReduction?' · 通用减免降低':'';
+    const label = `${bonus.source.label}${suffix}${count > 1 ? ` · ${count}层` : ''}`;
     const attrs = receives ? scaledAttributes(bonus.attributes, multiplier) : undefined;
     if (attrs) bundles.push({name:label,attributes:attrs,white:false,member:owner,sourceId:bonus.source.id,stacks:count,detail:bonus.source.text});
     const effectMods: TeamMods = {};
@@ -679,6 +684,7 @@ function evaluateActorSnapshot(
     }
     if (bonus.breakDamage) effectMods.breakDamage=bonus.breakDamage*multiplier;
     if (bonus.vulnerability) effectMods.vulnerability = bonus.vulnerability * multiplier;
+    if (bonus.mitigationReduction) effectMods.mitigationReduction=bonus.mitigationReduction*multiplier;
     if (bonus.defenseReduction) effectMods.defenseReduction = bonus.defenseReduction * multiplier;
     if (bonus.flatDefenseReduction) effectMods.flatDefenseReduction = bonus.flatDefenseReduction * multiplier;
     if (bonus.vulnerabilityElement) {
@@ -692,7 +698,7 @@ function evaluateActorSnapshot(
     addSnapshot({
       id: `program:${owner}:${bonus.source.id}:${bonus.status}`, name: label,
       stacks: count, remainingMs: seconds === null ? null : Math.round(seconds * 1000), kind: primaryKindOfMods(effectMods, attrs), value: valueOfMods(effectMods),
-      ...(bonus.resistanceReduction ? {description:'二定弦：命中后降低目标风、木属性抗性各 15%，持续 24 秒。'}
+      ...(bonus.resistanceReduction && bonus.source.id.startsWith('107002') ? {description:'二定弦：命中后降低目标风、木属性抗性各 15%，持续 24 秒。'}
         : bonus.source.text ? { description: bonus.source.text } : {}),
     });
   }
@@ -737,6 +743,8 @@ function evaluateActorSnapshot(
     if (def.mods) {
       const scaledMods: TeamMods = {};
       if (def.mods.vulnerability) scaledMods.vulnerability = def.mods.vulnerability * multiplier;
+      if (def.mods.mitigationReduction) scaledMods.mitigationReduction=def.mods.mitigationReduction*multiplier;
+      if (def.mods.resistanceReduction) scaledMods.resistanceReduction=Object.fromEntries(Object.entries(def.mods.resistanceReduction).map(([el,v])=>[el,v*multiplier]));
       if (def.mods.vulnerabilityElement) scaledMods.vulnerabilityElement = Object.fromEntries(Object.entries(def.mods.vulnerabilityElement).map(([el, v]) => [el, v * multiplier]));
       if (def.mods.defenseReduction) scaledMods.defenseReduction = def.mods.defenseReduction * multiplier;
       if (def.mods.flatDefenseReduction) scaledMods.flatDefenseReduction = def.mods.flatDefenseReduction * multiplier;
@@ -753,7 +761,7 @@ function evaluateActorSnapshot(
     if (detail) addSnapshot({
       id: def.id, name: `${def.name}${entry.stacks > 1 ? ` · ${entry.stacks}层` : ''}`, stacks: entry.stacks,
       remainingMs: entry.expiresAt !== undefined ? Math.max(0, entry.expiresAt - time) : null,
-      kind: def.stagger ? 'efficiency' : primaryKindOfMods(def.mods ?? {}, attrs), value: def.stagger?.percent ?? valueOfMods(def.mods ?? {}),
+      kind: def.stagger ? 'efficiency' : primaryKindOfMods(def.mods ?? {}, attrs), value: def.stagger?.percent ?? valueOfMods(def.mods ?? {})*multiplier,
       ...(def.detail ? { description: def.detail } : {}),
     });
   }
@@ -2676,7 +2684,7 @@ export class RotationRunner {
             on: 'hit', source:part.source,action: partKind, skillId: hitSkillId, element: hitElement, damageType: part.component.type, petStage:part.component.petStage,
             directOnly: !blooming && !single.secondary && !isSummonHit(single),
             lastDirect:item===lastDirect && hitIndex+1===hitCount,firstGroupEnd:partIndex===0 && hitIndex+1===hitCount,firstContact:thisHit===1,
-            firstRound:options.petCycle?.round===1,
+            firstRound:options.petCycle?.round===1,contact:petContacts,
             stageEnd: part.component.petStage !== undefined && hitIndex+1 === hitCount && planned[partIndex+1]?.part.component.petStage !== part.component.petStage,
           }, targets);
           const origin=part.source==='pet'?'pet':isSummonHit(single)?'summon':'main';

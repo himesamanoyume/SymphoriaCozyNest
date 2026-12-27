@@ -22,8 +22,8 @@ const member = (heroId: string, grade = 0) => ({ heroId, grade, level: 100, equi
 const withSupport = (id: string, grade: number) => collectTeamContext(data, [member('107001'), member(id, grade)], {}, heroes, 0);
 
 it('队友定弦在达到门槛且安排对应施放后才改变主控收益', () => {
-  expect(withSupport('111001', 3).mods.vulnerability).toBeUndefined();
-  expect(withSupport('111001', 4).mods.vulnerability).toBe(15);
+  expect(withSupport('111001', 3).mods.mitigationReduction).toBeUndefined();
+  expect(withSupport('111001', 4).mods.mitigationReduction).toBe(15);
   expect(withSupport('107003', 5).bundles.some(b => b.attributes['127'])).toBe(false);
   expect(withSupport('107003', 6).bundles.some(b => b.attributes['127'] === 1800)).toBe(true);
   expect(withSupport('108002', 1).bundles.some(b => b.attributes['8'] === 2000)).toBe(true);
@@ -51,9 +51,9 @@ it('趁胜追击按实付跨队友累计，阿比星决易伤始终只取一次'
   expect(results.some(ctx => ctx.support!.payments.filter(p => p.skill === '11100101').length === 2)).toBe(true);
   for (const ctx of results) {
     const payments = ctx.support!.payments;
-    expect(ctx.mods.vulnerability).toBe(15+31.5);
+    expect(ctx.mods.mitigationReduction).toBe(15+31.5);
     expect(ctx.mods.breakNonOverload ?? 0).toBe(Math.min(60, payments.reduce((sum, p) => sum + p.count * 10, 0)));
-    expect(ctx.mods.vulnerabilityElement?.['风'] ?? 0).toBe(payments.filter(p => p.member === 1 && p.element === '风').length * 4);
+    expect(ctx.mods.resistanceReduction?.['风'] ?? 0).toBe(payments.filter(p => p.member === 1 && p.element === '风').length * 4);
   }
 });
 it('未执行的普攻、派生和满蓄力不能为主控增加属性', () => {

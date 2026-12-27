@@ -68,7 +68,7 @@ export interface TeamBuff {
   text: string;
   attributes: Record<string, number>;
   /** 结构化易伤使用百分数（1.5 表示 1.5%），面板属性用基点。 */
-  vulnerability?: { all: number; elements: Record<string, number> };
+  vulnerability?: import('./effects').TargetDebuffs;
   defenseReduction?: number;
   flatDefenseReduction?: number;
   overloadElement?: Record<string, number>;
@@ -563,9 +563,8 @@ export function petTeamBuffs(
     const attributes = structured && explicit ? resolvedAttributes(explicit, context)
       : (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts, petLayers).attributes;
     if (fate && layers >= 9 && structured) attributes['52'] = (attributes['52'] ?? 0) + 500;
-    // 结构化效果里的「敌方受到 X 伤害提高」要走易伤通道，属性通道装不下。
-    const vulnerability = structured && explicit ? resolvedVulnerability(explicit, context) : { all: 0, elements: {} };
-    const hasVulnerability = vulnerability.all !== 0 || Object.keys(vulnerability.elements).length > 0;
+    const vulnerability = structured && explicit ? resolvedVulnerability(explicit, context) : undefined;
+    const hasVulnerability = vulnerability && (vulnerability.all || vulnerability.mitigationReduction || vulnerability.resistanceReduction || Object.keys(vulnerability.elements).length);
     const defenseReduction = structured && explicit ? resolvedReduction(explicit, layers) : 0;
     const overloadElement: Record<string, number> = {};
     if (structured) for (const effect of explicit!.effects) if (effect.kind === 'overloadElement' && effect.target.scope === 'party' && effect.target.kind === 'hero') {

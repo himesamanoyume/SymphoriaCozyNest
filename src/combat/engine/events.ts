@@ -27,6 +27,8 @@ export type Condition =
   | { previous: Query; within?: number; sameEnemy?: boolean }
   | { event: Query };
 export interface Trigger {
+  /** 对有标记的各受击实例分别授予并消耗。单目标毕业轴沿用无实例的状态。 */
+  perEnemy?:boolean;
   id: string;
   on: Query;
   when?: Condition;
@@ -112,6 +114,8 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
     byKind.set(rule.on.kind, list);
   }
   const keyFor = (id: string, enemy?: string) => enemy === undefined ? id : `${id}@${enemy}`;
+  const scoped=new Set(enemyStatuses);
+  for(const rule of rules) if(rule.perEnemy && rule.when && 'status' in rule.when) scoped.add(rule.when.status);
   const stacks = (id: string, enemy?: string) => states.get(keyFor(id, enemy))?.reduce((n, s) => n + s.amount, 0) ?? 0;
   function previous(query: Query, enemies?:readonly string[]) {
     for (let node=history;node;node=node.prior) {
@@ -200,7 +204,9 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
       for (const rule of byKind.get(event.kind) ?? []) {
         if (!matches(event, rule.on)) continue;
         const limit = rule.limit, state = limits.get(rule.id)!;
-        let verdict = rule.when ? test(rule.when, event) : 'yes';
+        const required=rule.perEnemy && rule.when && 'status' in rule.when ? rule.when : undefined;
+        const eligible=required && event.enemies?.filter(id=>stacks(required.status,id)>=required.atLeast);
+        let verdict:Verdict = eligible ? eligible.length?'yes':'no' : rule.when ? test(rule.when, event) : 'yes';
         let reason = verdict !== 'yes' && rule.when && (observe || trace)
           ? conditionText(rule.when, event, test, stacks, previous) : undefined;
         let key: string | undefined;
@@ -234,7 +240,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
               const status = action.grant.id, before = observe ? stacks(status) : 0;
               grant(action.grant, amount, event.time);
               // 事件限次和角色自身状态仍按一次命中处理。仅敌方乘区按受击实例单独计层与到期。
-              if (enemyStatuses?.has(status)) for (const enemy of event.enemies ?? []) {
+              if (scoped.has(status)) for (const enemy of eligible??event.enemies??[]) {
                 grant({ ...action.grant, id: keyFor(status, enemy) }, amount, event.time);
               }
               observe?.({ status, before, after: stacks(status), event: event.kind, rule: rule.id, time: event.time, cause: 'grant' });
@@ -261,6 +267,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
             else for (const item of active) item.end ??= endsAt(event.time,action.seconds);
           } else if ('remove' in action) {
             const status = action.remove, before = observe ? stacks(status) : 0;
+            if(eligible) for(const enemy of eligible) if(states.delete(keyFor(status,enemy))) revision++;
             if (states.delete(status)) revision++;
             if (before) observe?.({ status, before, after: 0, event: event.kind, rule: rule.id, time: event.time, cause: 'remove' });
           } else queue.push({ ...event, ...action.emit });

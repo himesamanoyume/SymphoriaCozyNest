@@ -28,7 +28,7 @@ export interface Snapshot {
   bonuses: StatBundle[];
   overloadDamage: number;
   allElement: number;
-  modifiers: (EffectOrigin & { label: string; element?: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'resistanceReduction' | 'defenseReduction' | 'flatDefenseReduction' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
+  modifiers: (EffectOrigin & { label: string; element?: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'resistanceReduction' | 'mitigationReduction' | 'defenseReduction' | 'flatDefenseReduction' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
 }
 
 export interface TimelineOptions {
@@ -147,7 +147,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       const origin = { member: effect.source.member, sourceId: effect.source.id, stacks: count };
       overloadDamage += multiplier * (effect.overloadDamage ?? 0);
       allElement += multiplier * (effect.allElement ?? 0);
-      for (const kind of ['overloadDamage', 'allElement', 'vulnerability', 'defenseReduction', 'flatDefenseReduction', 'breakDamage', 'breakNonOverload'] as const) {
+      for (const kind of ['overloadDamage', 'allElement', 'vulnerability', 'mitigationReduction', 'defenseReduction', 'flatDefenseReduction', 'breakDamage', 'breakNonOverload'] as const) {
         const value = effect[kind];
         if (value) modifiers.push({ ...origin, label: `${effect.source.label} · ${count}层`, kind, value: value * multiplier, detail: effect.source.text });
       }

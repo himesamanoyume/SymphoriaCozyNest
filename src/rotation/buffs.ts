@@ -274,7 +274,13 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
       triggers.push({trigger:{on:'hit',skillId:petSkillId,firstGroupEnd:true,directOnly:true},buff:{...full,perEvent:3}});
     }
     const stage = buff.id === '50075301' || buff.id==='50060201' ? 0 : buff.id === '50022001' && suffix === 'mods' ? 1 : undefined;
+    // 同段后续攻击可能只有伤害。放电前冲三个重叠框按一次接触估算，155帧对应第七击。
+    const contacts=({50018101:[1,2,3,4,5,6,7],50016801:[1,2,3,4],50063901:[1,2,3,6],50024701:[1],50024901:[7],
+      50021301:[1],50081701:[1]} as Record<string,number[]>)[buff.id];
     if (trigger) triggers.push({ trigger: { ...trigger, directOnly:trigger.on==='hit',
+      ...(contacts && suffix==='mods'?{contacts}:{}),
+      ...(buff.id==='50024901'?{petStage:0}:{}),
+      ...(['50018001','50018101'].includes(buff.id)&&suffix!=='mods'?{firstContact:true}:{}),
       firstRound:buff.id==='50060201',
       lastDirect: technique && trigger.on==='hit' && (!onContact || (buff.id==='50022001' && suffix!=='mods')),
       ...(stage !== undefined ? { petStage:stage, stageEnd:buff.id === '50022001' } : {}) }, buff: full });
@@ -285,12 +291,13 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
     const durationMs = petBuffDuration(buff, attribute);
     push(attribute, petScope(buff, false), { attributes: { [attribute]: value }, detail: buff.text, ...(durationMs ? { durationMs } : {}), maxStacks: 1, stackMode: 'strongest', group: `${buff.group}:${attribute}` });
   }
-  const mods: TeamMods = {};
-  if (buff.vulnerability) {
-    if (buff.vulnerability.all) mods.vulnerability = buff.vulnerability.all;
-    if (Object.values(buff.vulnerability.elements ?? {}).some(Boolean)) {
-      mods.vulnerabilityElement = Object.fromEntries(Object.entries(buff.vulnerability.elements).filter(([, v]) => v));
-    }
+  const mods:TeamMods={};
+  if(buff.vulnerability) {
+    const {all,elements,mitigationReduction,resistanceReduction}=buff.vulnerability;
+    if(all)mods.vulnerability=all;
+    if(Object.keys(elements).length)mods.vulnerabilityElement=elements;
+    if(mitigationReduction)mods.mitigationReduction=mitigationReduction;
+    if(resistanceReduction)mods.resistanceReduction=resistanceReduction;
   }
   if (buff.defenseReduction) mods.defenseReduction = buff.defenseReduction;
   if (buff.flatDefenseReduction) mods.flatDefenseReduction = buff.flatDefenseReduction;

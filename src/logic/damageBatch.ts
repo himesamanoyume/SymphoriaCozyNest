@@ -20,6 +20,7 @@ import {
   strengthEstimate,
   reducedDefense,
   effectiveResistance,
+  effectiveMitigation,
   primaryElement,
   roundHalfUp,
   type TargetProfile,
@@ -154,7 +155,7 @@ export function packPanel(req: DamageRequest): PackedPanel {
       (mods.damage || 0) / 100 +
       (component.type === "overload" ? (mods.overloadDamage || 0) / 100 : 0) +
       (component.type === "overload" ? (mods.overloadElement?.[elementName] || 0) / 100 : 0) -
-      boundedAttribute('22',target.resistance) / 1e4,
+      effectiveMitigation(target,mods) / 1e4,
     levelSupp: target.suppression ? levelPressure(target.level - heroLevel) : 1,
     // 目标易伤折进 advMul：两者都是「目标侧乘区」，且 true 伤害两条路径都不乘，
     // 这样 CPU 批量与 GPU 着色器不用改布局就能保持一致。
@@ -283,7 +284,7 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
     out[at + 10] =
       (mods.damage || 0) / 100 +
       (mode === 1 ? (mods.overloadDamage || 0) / 100 + overloadElement / 100 : 0) -
-      boundedAttribute('22',target.resistance) / 1e4;
+      effectiveMitigation(target,mods) / 1e4;
     out[at + 11] = levelSupp;
     out[at + 12] = advantageMultiplier(target.advantage, target.advantageBonus)
       * Math.max(0, 1 + ((mods.vulnerability || 0) + vulnElement) / 100);

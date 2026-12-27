@@ -55,9 +55,9 @@ it('意志由星鸣或星决刷新，合击和极限反击不触发，定弦只�
     const before = [...group('星结合击'), ...defense, ...echo, ...group('星决技'), ...group('极限反击')];
     const r = replay([...before, ...defense, ...defense, ...echo, ...defense, ...group('星携技')]).axisResult;
     expect(r.gained).toEqual({ 风: 4 });
-    expect(r.rows[before.length - 1].snapshot!.mods.vulnerabilityElement).toBeUndefined();
+    expect(r.rows[before.length - 1].snapshot!.mods.resistanceReduction).toBeUndefined();
     const first = r.rows[before.length].snapshot!;
-    expect(first.mods.vulnerabilityElement?.风 ?? 0).toBe(grade >= 1 ? 15 : 0);
+    expect(first.mods.resistanceReduction?.风 ?? 0).toBe(grade >= 1 ? 15 : 0);
     expect(first.panel['1001'] ?? 0).toBe(grade >= 6 ? 1500 : grade >= 4 ? 1000 : 0);
     expect(first.panel['53']).toBe(2000);
     expect(r.final!.panel['53']).toBe(grade >= 2 ? 3500 : 2000);
@@ -78,7 +78,7 @@ it('意志从莉莉继承到主控完美招架，不预支给先前消费，双�
   expect(r.opening).toEqual({ 风: 4 });
   expect(r.axisResult.gained).toEqual({ 风: 2 });
   expect(r.coverage).toBe(1);
-  expect(r.axisResult.rows[0].snapshot!.mods.vulnerabilityElement).toBeUndefined();
+  expect(r.axisResult.rows[0].snapshot!.mods.resistanceReduction).toBeUndefined();
   expect(r.utility.filter(e => e.source === '10200161')).toMatchObject([{ member: 1, line: 2, target: '主控', seconds: 7 }]);
   expect(r.axisResult.rows[1].snapshot!.bonuses.find(b => b.sourceId === '10200161')).toMatchObject({ member: 1, attributes: { 1001: 1500 } });
   expect(replay([first, first], [lily]).axisResult.gained).toEqual({});

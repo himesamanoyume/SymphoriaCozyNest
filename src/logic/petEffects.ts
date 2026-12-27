@@ -22,22 +22,16 @@ function group(rows: readonly (readonly [string, string])[], ...effect: Paramete
   return rows.map(([id, label]) => scaling(id, label, ...effect));
 }
 
-/**
- * 敌方易伤：「使敌方受到的<元素>伤害提高 base，本奇波每有 per 点 <stat> 追加 gain」。
- * element 省略 = 全属性易伤。
- * 注意单位：TeamMods 的易伤用百分数（1.5 = 1.5%），与属性效果的基点不同。
- */
-function vuln(
-  id: string, label: string, element: string | undefined,
-  base: number, stat: string, per: number, gain: number, cap: number, duration?: number,
-): EffectSource {
+// 2085/2081 的负值 F_MAX 等价于正减抗量取上限。正文只保留一位小数，不能反推 A。
+function reductionScale(stat:string,level:number) {
+  const a=(stat==='1'?[2308,2885,3769,4615,5192]:[4000,5000,6533,8000,9000])[level-1];
+  return {base:1.5,scale:{basis:'sourceTotal' as const,attribute:stat,per:100,gain:a/10000},cap:[7.5,9,11.3,13.5,15][level-1]};
+}
+function scaledResistance(id:string,label:string,element:string,stat:string,duration=16): EffectSource {
   return {
     id, label, text: '', reference: petSource + id.slice(0, 6),
     effects: [{
-      kind: 'vulnerability', target: enemy,
-      ...(element ? { element } : {}),
-      ...(duration ? { duration } : {}),
-      amount: { base, scale: { basis: 'sourceTotal', attribute: stat, per, gain }, cap },
+      kind:'resistanceReduction',target:enemy,element,duration,amount:reductionScale(stat,5),
     }],
   };
 }
@@ -47,7 +41,7 @@ function smoke(id: string, label: string): EffectSource {
   return {
     id, label, text: '', reference: petSource + id.slice(0, 6),
     effects: [
-      { kind: 'vulnerability', target: enemy, amount: 2, duration: 5 },
+      { kind: 'mitigationReduction', target: enemy, amount: 2, duration: 5 },
       { kind: 'attribute', target: party, attribute: '222', amount: 750, duration: 5 },
       {
         kind: 'attribute', target: petSelf, attribute: '222',
@@ -70,7 +64,7 @@ const gaia: EffectSource = {
 };
 
 const nebula = scaling('50022001', '星云连射', '1001', { ...party, elements: ['暗'] }, 150, '1', 100, 50, 1500, 16);
-nebula.effects = [...nebula.effects, { kind: 'vulnerability', target: enemy, element: '暗', amount: 1.6, duration: 12, maxStacks: 10 }];
+nebula.effects = [...nebula.effects, { kind: 'resistanceReduction', target: enemy, element: '暗', amount: 1.6, duration: 12, maxStacks: 10 }];
 const starlight: EffectSource = {
   id: '50075301', label: '流光烬灭', text: '', reference: petSource + '500753',
   effects: [{ kind: 'defenseReduction', target: enemy, amount: 1.6, maxStacks: 10, duration: 16 }],
@@ -82,7 +76,8 @@ aqua.effects = [...aqua.effects, ...scaling('50036401', '辉光甘泉', '59', pa
 
 function fixedVulnerability(id: string, label: string, amount: number, element?: string): EffectSource {
   return { id, label, reference: petSource + id.slice(0, 6), text: '', effects: [
-    { kind: 'vulnerability', target: enemy, amount, element, duration: 16 },
+    element ? {kind:'resistanceReduction',target:enemy,amount,element,duration:16}
+      : {kind:id==='50016701'?'vulnerability':'mitigationReduction',target:enemy,amount,duration:16},
   ] };
 }
 function partnerBonus(id: string, label: string, attributes: Record<string, number>, before = false): EffectSource {
@@ -133,8 +128,8 @@ export const petSkillEffects = new Map([
   fixedVulnerability('50011502', '冰灵寒气', 4.5, '冰'), fixedVulnerability('50011602', '霜灵寒域', 4.5, '冰'),
   fixedVulnerability('50016701', '引雷', 2), fixedVulnerability('50016801', '雷霆闪击', 4),
   fixedVulnerability('50047001', '镰舞风暴', 4.5, '地'), fixedVulnerability('50074801', '呼朋引伴', 4.5, '火'),
-  vuln('50035501', '暗影下压', '暗', 1.5, '229', 100, 0.9, 15, 16),
-  vuln('50081701', '太燃了', '火', 1.5, '229', 100, 0.9, 15, 16),
+  scaledResistance('50035501', '暗影下压', '暗','229'),
+  scaledResistance('50081701', '太燃了', '火','229'),
   ...group([['50000602','灵偶火环'], ['50000702','灼焰火环']], '52', party, 150, '229', 100, 90, 1500, 16),
   ...group([['50002504','拉加冲锋'], ['50005701','猪突猛进'], ['50009101','猪突猛进'], ['50023101','霸主奔袭']], '58', party, 210, '229', 100, 130, 2100, 16),
   selfAndPartner('50004202', '角斗重锤', '1001', '地'),
@@ -164,20 +159,25 @@ export const petSkillEffects = new Map([
   ...[['50020701', '林木之力'], ['50020801', '松野囚笼'], ['50020901', '森境束缚']].map(([id, name]) => scaling(id, name, '1001', { ...party, elements: ['木'] }, 90, '1', 100, 30, 900, 8)),
   scaling('50055701', '恶灵吸取', '8', party, 150, '7', 1000, 190, 1500, 12),
   scaling('50055801', '摄灵领域', '8', party, 150, '7', 1000, 190, 1500, 16),
-  // 敌方易伤（分元素）：1.5% 起，每 100 点基础攻击力/超限强度再加 0.5%/0.9%，上限 15%。
-  vuln('50009501', '烟雾毒舌', '暗', 1.5, '1', 100, 0.5, 15, 16),
-  vuln('50009601', '雾球毒舌', '暗', 1.5, '1', 100, 0.5, 15, 16),
-  vuln('50021301', '菇噜噜噜', '暗', 1.5, '1', 100, 0.5, 15, 16),
-  vuln('50035401', '下压', '暗', 1.5, '229', 100, 0.9, 15, 16),
-  // 暗易伤没有单独时长，按五秒雾气覆盖估算，不能读取下一句中毒的三十秒。
-  vuln('50060201', '幽幽雾气', '暗', 1.5, '1', 100, 0.5, 15, 5),
-  vuln('50081801', '燃尽了', '火', 1.5, '229', 100, 0.9, 15, 16),
-  vuln('50081901', '噼啪种子', '雷', 1.5, '1', 100, 0.5, 15, 16),
-  vuln('50082001', '雷云种子', '雷', 1.5, '1', 100, 0.5, 15, 16),
+  scaledResistance('50009501', '烟雾毒舌', '暗','1'),
+  scaledResistance('50009601', '雾球毒舌', '暗','1'),
+  scaledResistance('50021301', '菇噜噜噜', '暗','1'),
+  scaledResistance('50035401', '下压', '暗','229'),
+  // 500602018 仅预载；按正文首轮接触注入一次，独立于五秒雾气、三十秒中毒。
+  scaledResistance('50060201', '幽幽雾气', '暗','1',10),
+  scaledResistance('50081801', '燃尽了', '火','229'),
+  scaledResistance('50081901', '噼啪种子', '雷','1'),
+  scaledResistance('50082001', '雷云种子', '雷','1'),
   smoke('50089601', '蒜香四溢'),
   smoke('50089701', '充分入味'),
   gaia,
 ].map(e => [e.id, e]));
+
+// 有直接攻击注入但正文未列。只取本技能覆盖，不能读擂台 50018105 的 -2000。
+for (const [id,element,amount,duration] of [['50018001','暗',4.5,16],['50018101','暗',9,16],['50024701','雷',3.1,12],['50024901','雷',4.1,12]] as const) {
+  const source=petSkillEffects.get(id)??{id,label:'放电',text:'',reference:petSource+id.slice(0,6),effects:[]};
+  petSkillEffects.set(id,{...source,effects:[...source.effects,{kind:'resistanceReduction',target:enemy,element,amount,duration}]});
+}
 
 const extraEffects: Record<string, EffectSource> = {
   '5101311': { id: '5101311', label: '折光表皮', reference: 'pet-builds:traits:5101311', text: '', effects: [
@@ -186,20 +186,21 @@ const extraEffects: Record<string, EffectSource> = {
   '531019': { id: '531019', label: '心理阴影', reference: 'pet-builds:factors:531019', text: '', effects:
     Array.from({ length: 10 }, (_, i) => ({ kind: 'attribute', target: petSelf, attribute: String(51 + i), amount: -50, maxStacks: 5, duration: 8 })) },
   '533817': { id: '533817', label: '灵巧聪慧', reference: 'pet-builds:factors:533817', text: '', effects: [
-    { kind: 'vulnerability', target: enemy, amount: 15, duration: 10 },
+    ...[...'无火风地木冰水雷光暗'].map(element=>({kind:'resistanceReduction' as const,element,target:enemy,amount:15,duration:10})),
   ] },
   '520171': { id: '520171', label: '神圣惩戒', reference: petSource + '500309', text: '', effects: [
-    { kind: 'vulnerability', target: enemy, element: '光', amount: 1.4, maxStacks: 10, duration: 24 },
+    { kind: 'resistanceReduction', target: enemy, element: '光', amount: 1.4, maxStacks: 10, duration: 24 },
   ] },
   '5101609': { id: '5101609', label: '暗焰侵蚀', reference: petSource + '500321', text: '', effects: [
     { kind: 'attribute', target: petSelf, attribute: '1001', amount: 50, maxStacks: 10, duration: 10 },
-    ...['暗', '火'].map(element => ({ kind: 'vulnerability' as const, target: enemy, element, amount: 0.4, maxStacks: 10, duration: 10 })),
+    ...['暗', '火'].map(element => ({ kind: 'resistanceReduction' as const, target: enemy, element, amount: 0.4, maxStacks: 10, duration: 10 })),
   ] },
   '520201': { id: '520201', label: '弹跳甜心', reference: petSource + '500313', text: '', effects: [
     { kind: 'attribute', target: petSelf, attribute: '1001', amount: 80, maxStacks: 20, duration: 16 },
   ] },
   '5101643': { id: '5101643', label: '极寒王威', reference: petSource + '500871', text: '', effects: [
-    { kind: 'vulnerability', target: enemy, element: '冰', maxStacks: 5, duration: 16,
+    // 2061 对负参数取 F_MIN 与正文上限方向相反，倍率和上限暂按正文估算。
+    { kind: 'resistanceReduction', target: enemy, element: '冰', maxStacks: 5, duration: 16,
       amount: { base: 0.5, scale: { basis: 'sourceTotal', attribute: '229', per: 100, gain: 0.2 }, cap: 2.7 } },
   ] },
   '5101309': { id:'5101309', label:'磐岩护甲', text:'提高地属性友方攻击力，增幅为30%本奇波基础防御力。', reference: petSource + '500083', effects:[
@@ -256,10 +257,11 @@ for (const id of fateTraits) {
 export function petEffectAt(id: string, level: number): EffectSource | undefined {
   const source = petSkillEffects.get(id) ?? petExtraEffects.get(id);
   const program = petPrograms[id]?.[level - 1];
-  if (!source || !program || (!program.scales && !program.fire)) return source;
+  if (!source || !program || (!program.scales && !program.fire && !program.nebula)) return source;
   return { ...source, effects: source.effects.map(effect => {
     if (effect.kind === 'attribute' && program.fire?.[effect.attribute]) return { ...effect, amount: program.fire[effect.attribute] };
-    if (effect.kind === 'vulnerability' && program.nebula) return { ...effect, amount: program.nebula };
+    if (effect.kind === 'resistanceReduction' && program.nebula) return { ...effect, amount: program.nebula };
+    if (effect.kind==='resistanceReduction' && typeof effect.amount!=='number') return {...effect,amount:reductionScale(effect.amount.scale.attribute,level)};
     if ((effect.kind !== 'attribute' && effect.kind !== 'vulnerability' && effect.kind !== 'attackReduction') || typeof effect.amount === 'number') return effect;
     const values = program.scales?.[id === '50053701' && effect.kind === 'attribute' && effect.attribute === '1003' ? 1 : 0];
     if (!values) return effect;
@@ -312,5 +314,5 @@ export const isWindField = (id:string) => id==='50012402' || id==='50012502';
 export function petDuration(id: string, attribute?: string) {
   const definition = petSkillEffects.get(id) ?? petExtraEffects.get(id);
   return definition?.effects.find(e => e.target.scope !== 'self' && (attribute
-    ? e.kind === 'attribute' && e.attribute === attribute : e.kind === 'vulnerability' || e.kind === 'defenseReduction'))?.duration;
+    ? e.kind === 'attribute' && e.attribute === attribute : e.kind === 'vulnerability' || e.kind==='resistanceReduction' || e.kind==='mitigationReduction' || e.kind === 'defenseReduction'))?.duration;
 }

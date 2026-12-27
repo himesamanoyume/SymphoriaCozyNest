@@ -86,11 +86,11 @@ it('阿比末击后才降低减免，不能按趁胜追击的消费层数放大'
     const basic = action('01'), ult = action('13'), spend = action('13', 'mark:水');
     const last=compileSkills('107003',heroes['107003'],{'10700313':level},bundle,0).flatMap(s=>s.damage).find(d=>d.nativeElementId===107003150)!;
     const result = run([basic, ult, {...ult,component:last}, spend, basic], { 水: 2 }, { breakNonOverload: 50 });
-    expect(result.rows[0][0].snapshot.mods.vulnerability).toBeUndefined();
-    expect(result.rows[1][0].snapshot.mods.vulnerability).toBeUndefined();
+    expect(result.rows[0][0].snapshot.mods.mitigationReduction).toBeUndefined();
+    expect(result.rows[1][0].snapshot.mods.mitigationReduction).toBeUndefined();
     expect(result.rows[1].map(p => p.component.hits)).toEqual([11]);
-    expect(result.rows[2][0].snapshot.mods.vulnerability).toBeUndefined();
-    expect(result.rows[3][0].snapshot.mods.vulnerability).toBe(level === 1 ? 15 : 31.5);
+    expect(result.rows[2][0].snapshot.mods.mitigationReduction).toBeUndefined();
+    expect(result.rows[3][0].snapshot.mods.mitigationReduction).toBe(level === 1 ? 15 : 31.5);
     expect(result.rows[3][0].snapshot.mods.breakNonOverload).toBe(50);
     expect(result.final.mods.breakNonOverload).toBe(60);
     expect(result.final.modifiers.find(m => m.kind === 'breakNonOverload')?.value).toBe(10);
@@ -186,8 +186,23 @@ it('星结合击不是星鸣，完美招架不是入场；法兰塔入场只发�
   const joint = action('12', '1'), counter = action('21', 'seg:7');
   expect(axisFacts([joint, counter]).castsByKind).toEqual({ 星结合击: 1, 完美招架: 1 });
   expect(run([joint, counter]).final.mods.breakDamage).toBeUndefined();
-  expect(run([carry, echo]).final.mods.breakDamage).toBe(15);
+  expect(run([carry, echo]).final.mods.mitigationReduction).toBeUndefined();
+  expect(run([carry,{...echo,breakAfterHit:1}]).final.mods.mitigationReduction).toBe(15);
   expect(run([carry, echo]).final.bonuses.filter(b => b.name.includes('扬翼')).map(b => b.attributes['8'])).toEqual([800]);
+});
+it('烙印按受击实例等待一次真实破坏，跨角色成立，已破与同名下一波不能代触发',()=>{
+  const hero=data.heroes.find(h=>h.id==='111001')!;
+  const program=mainSkillProgram(hero,100,0,heroes[hero.id].skills);
+  const status=program.bonuses.find(b=>b.source.id==='11100112')!.status;
+  const battle=createBattle(program.triggers,undefined,undefined,undefined,new Set([status]));
+  battle.dispatch({kind:'hit',actor:'main',action:'星鸣技',skill:'11100112',damageType:'normal',enemies:['a','b'],time:0});
+  battle.dispatch({kind:'broken',actor:'party',enemies:['a'],time:1});
+  expect(battle.stacks(status,'a')).toBe(0);
+  battle.dispatch({kind:'break',actor:'party',enemies:['a','c'],time:20});
+  expect(['a','b','c'].map(k=>battle.stacks(status,k))).toEqual([1,0,0]);
+  battle.dispatch({kind:'break',actor:'pet',enemies:['a','b','a:2'],time:34});
+  battle.advance(35);
+  expect(['a','b','a:2'].map(k=>battle.stacks(status,k))).toEqual([0,1,0]);
 });
 it('旧预览读取实际消费与到账，不预付缺口或溢出', () => {
   const { action } = setup('107002');

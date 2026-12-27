@@ -104,8 +104,8 @@ it('芃芃第四段持续连按只进入一次，逐击易伤最多八层；派�
   const late = run([full[4], ...heavy, echo[0], { ...echo[1], produce: { 地: 1 } }]);
   expect(late.axisResult.gained).toEqual({ 地: 2 });
   expect(late.axisResult.rows[4].after).toEqual({ 地: 1 });
-  expect(out.axisResult.rows[4].parts!.map(p => p.snapshot.mods.vulnerabilityElement?.火 ?? 0)).toEqual([0, 2]);
-  expect(out.axisResult.final!.mods.vulnerabilityElement).toEqual({ 火: 16, 地: 16 });
+  expect(out.axisResult.rows[4].parts!.map(p => p.snapshot.mods.resistanceReduction?.火 ?? 0)).toEqual([0, 2]);
+  expect(out.axisResult.final!.mods.resistanceReduction).toEqual({ 火: 16, 地: 16 });
   expect(out.axisResult.final!.panel['127']).toBe(1200);
   expect(out.axisResult.final!.panel['52']).toBe(1800);
   expect(run([...full, ...full]).axisResult.final!.panel['127']).toBe(1800);
@@ -146,10 +146,10 @@ it('法兰塔入场独立触发扬翼，三次追击按顺序授权，第二第�
   expect(ok.axisResult.paid).toEqual({ 风: 1, 雷: 1 });
   expect(ok.blockedRows.map(x => x.line)).toEqual([4, 9, 13, 14]);
   expect(ok.axisResult.final!.bonuses.find(b => b.sourceId === '11100161')?.stacks).toBe(4);
-  expect(ok.axisResult.final!.mods.vulnerabilityElement).toEqual({ 风: 4, 雷: 4 });
+  expect(ok.axisResult.final!.mods.resistanceReduction).toEqual({ 风: 4, 雷: 4 });
   expect(ok.axisResult.final!.mods.breakNonOverload).toBe(20);
-  expect(ok.axisResult.rows[7].snapshot!.mods.vulnerabilityElement).toBeUndefined();
-  expect(ok.axisResult.rows[9].snapshot!.mods.vulnerabilityElement).toEqual({ 风: 4 });
+  expect(ok.axisResult.rows[7].snapshot!.mods.resistanceReduction).toBeUndefined();
+  expect(ok.axisResult.rows[9].snapshot!.mods.resistanceReduction).toEqual({ 风: 4 });
 });
 
 it('法兰塔一定弦星鸣和星决各开二十秒六次保证追击，按三段一轮，不给入场或普攻追加窗口', () => {
@@ -179,7 +179,7 @@ it('法兰塔星决两枚合一击，只叠一层六定弦；一定弦允许星�
   const ok = run([ult, row('13:mark:风'), row('13:mark:雷'), ...first]);
   expect(ok.axisResult.paid).toEqual({ 风: 2 });
   expect(ok.blockedRows.map(x => x.line)).toEqual([3]);
-  expect(ok.axisResult.final!.mods.vulnerabilityElement).toEqual({ 风: 4 });
+  expect(ok.axisResult.final!.mods.resistanceReduction).toEqual({ 风: 4 });
   expect(ok.axisResult.final!.mods.breakNonOverload).toBe(20);
   expect(ok.axisResult.rows[3].snapshot!.panel['222']).toBe(5000);
   expect(ok.axisResult.final!.panel['222']).toBe(7000);
@@ -260,7 +260,7 @@ it('卡塔露星鸣末段有护盾才允许付款，自己的地印记后到账�
   const unshielded = run([...echo, mark]).axisResult;
   expect(unshielded.paid).toEqual({});
   expect(unshielded.gained).toEqual({ 地: 1 });
-  expect(unshielded.final!.mods.vulnerability).toBeUndefined();
+  expect(unshielded.final!.mods.mitigationReduction).toBeUndefined();
   const empty = run([...shield, ...echo, mark]).axisResult;
   expect(empty.rows.at(-1)?.before['地'] ?? 0).toBe(0);
   expect(empty.gained).toEqual({ 地: 1 });
@@ -269,7 +269,7 @@ it('卡塔露星鸣末段有护盾才允许付款，自己的地印记后到账�
   const good = run([...shield, ...echo, mark, mark]).axisResult;
   expect(good.paid).toEqual({ 地: 1 });
   expect(good.gained).toEqual({ 地: 2 });
-  expect(good.final!.mods.vulnerability).toBe(20);
+  expect(good.final!.mods.mitigationReduction).toBe(20);
   expect(good.rows.at(-1)?.blocked).toBeTruthy();
   expect(run([...shield, echo[0], mark]).axisResult.paid).toEqual({});
   expect(echo[0].produce).toEqual({ 地: 1 });
@@ -334,12 +334,12 @@ it('艾妮丝三种合法派生只授权一次，只有二定弦星鸣派生的�
     const result = run([start, ...heavy, ...heavy]);
     expect(result.blockedRows.map(b => b.line)).toEqual([3]);
     expect(result.axisResult.final!.panel['127']).toBe(1000);
-    expect(result.axisResult.final!.mods.vulnerabilityElement).toBeUndefined();
+    expect(result.axisResult.final!.mods.resistanceReduction).toBeUndefined();
   }
   expect(setup('112002', 1).run([...echo, ...heavy]).blockedRows).toHaveLength(1);
   const good = run([...echo, ...heavy, ...heavy]);
   expect(good.blockedRows.map(b => b.line)).toEqual([5]);
-  expect(good.axisResult.rows[3].parts!.map(p => [p.result.component.hits, p.snapshot.mods.vulnerabilityElement?.光 ?? 0]))
+  expect(good.axisResult.rows[3].parts!.map(p => [p.result.component.hits, p.snapshot.mods.resistanceReduction?.光 ?? 0]))
     .toEqual([[1, 0], [13, 8]]);
 });
 

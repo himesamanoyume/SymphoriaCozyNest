@@ -162,6 +162,8 @@ export interface RotationBuffTrigger {
   lastDirect?: boolean;
   firstGroupEnd?: boolean;
   firstContact?: boolean;
+  contact?: number;
+  contacts?: readonly number[];
   firstRound?: boolean;
   hitsEvery?: number;
   amount?: number;
@@ -325,7 +327,7 @@ export interface RotationBuffSnapshot {
   name: string;
   stacks: number;
   remainingMs: number | null;
-  kind: RotationEffectKind | 'resistanceReduction';
+  kind: RotationEffectKind | 'resistanceReduction' | 'mitigationReduction';
   value: number;
   description?: string;
 }

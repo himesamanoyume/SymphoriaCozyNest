@@ -20,6 +20,8 @@ export type CombatEffect = {
 } & (
   | { kind: 'attribute'; attribute: string; amount: EffectAmount }
   | { kind: 'vulnerability'; amount: EffectAmount; element?: string }
+  | { kind: 'resistanceReduction'; amount: EffectAmount; element: string }
+  | { kind: 'mitigationReduction'; amount: EffectAmount }
   | { kind: 'defenseReduction'; amount: number }
   | { kind: 'attackReduction'; amount: EffectAmount; trigger: 'iceSpike' | 'hit' }
   | { kind: 'overloadElement'; amount: number; element: string }
@@ -81,20 +83,35 @@ export function resolvedReduction(source: EffectSource, layers: number): number 
   return reduction;
 }
 
-/**
- * 敌方易伤：目标受到的伤害提高。
- * 不分元素的进 all，写了元素的进 elements（按元素名），两者在伤害公式里相加。
- */
-export function resolvedVulnerability(source: EffectSource, ctx: EffectContext): { all: number; elements: Record<string, number> } {
-  const out = { all: 0, elements: {} as Record<string, number> };
+/** 三类目标属性分开交接；只有缺少原生归属的正文估算仍用独立易伤。 */
+export interface TargetDebuffs {
+  all:number;
+  elements:Record<string,number>;
+  resistanceReduction?:Record<string,number>;
+  mitigationReduction?:number;
+}
+export function resolvedVulnerability(source: EffectSource, ctx: EffectContext): TargetDebuffs {
+  const out:TargetDebuffs = { all: 0, elements: {} };
   for (const e of source.effects) {
-    if (e.kind !== 'vulnerability') continue;
+    if (e.kind !== 'vulnerability' && e.kind!=='resistanceReduction' && e.kind!=='mitigationReduction') continue;
     if (e.target.scope !== 'enemy') continue;
     const value = resolveAmount(e.amount, ctx);
     if (value === null) continue;
     const total = value * Math.min(e.maxStacks ?? 1, ctx.layers ?? 1);
-    if (e.element) out.elements[e.element] = (out.elements[e.element] ?? 0) + total;
+    if(e.kind==='resistanceReduction') {
+      const map=out.resistanceReduction??={};
+      map[e.element]=(map[e.element]??0)+total;
+    } else if(e.kind==='mitigationReduction') out.mitigationReduction=(out.mitigationReduction??0)+total;
+    else if (e.element) out.elements[e.element] = (out.elements[e.element] ?? 0) + total;
     else out.all += total;
   }
   return out;
+}
+
+export function targetMods(buff:TargetDebuffs,prior?:TargetDebuffs) {
+  const delta=(map:Record<string,number>,old?:Record<string,number>)=>Object.fromEntries(Object.entries(map)
+    .map(([el,n])=>[el,Math.max(0,n-(old?.[el]??0))]).filter(([,value])=>value));
+  return { vulnerability:Math.max(0,buff.all-(prior?.all??0)), vulnerabilityElement:delta(buff.elements,prior?.elements),
+    mitigationReduction:Math.max(0,(buff.mitigationReduction??0)-(prior?.mitigationReduction??0)),
+    resistanceReduction:buff.resistanceReduction && delta(buff.resistanceReduction,prior?.resistanceReduction) };
 }

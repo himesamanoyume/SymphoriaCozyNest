@@ -187,7 +187,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       active.push({ effect, count, seconds: durationOf(program, effect.status), ...(effect.source.id === '1901060' && { requiresBreak: true }) });
     }
   }
-  const reactions = plan.steps?.some(step => step.skill === '11200113') ? transferReactions(casts) : undefined;
+  const reactions = plan.steps?.some(step => step.skill === '11200113'||step.skill==='11100112') ? transferReactions(casts) : undefined;
   const key = JSON.stringify([active.map(({ effect, count }) => [effect.status, effect.source.level, effect.source.label, count]),
     shared?.label, [...gained], [...uncertain], shields?.some(s => s.active === 'main') || false,
     reactions?.bonuses.map(b => [b.status, b.source.level, b.attributes]), breaker]);

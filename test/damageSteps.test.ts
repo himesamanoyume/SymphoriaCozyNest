@@ -26,6 +26,21 @@ const totals = {
 };
 
 describe("伤害计算过程", () => {
+  it('通用减免与元素抗性、独立易伤各自取值，先扣再封顶，着色器两种入口都保留',()=>{
+    for(const [resistance,offset] of [[2000,-0.05],[-9900,1],[10500,-0.9]]) {
+      const mods={mitigationReduction:15,resistanceReduction:{风:12},vulnerability:20};
+      const target={...DEFAULT_TARGET,resistance,elementResistance:2200};
+      const req={component,target,panel:totals,heroLevel:100,mods};
+      const result=computeDamage(component,totals,100,target,mods);
+      expect(result.breakdown.generic).toBeCloseTo(1.1+offset);
+      expect(result.breakdown.element).toBeCloseTo(1.05);
+      expect(result.breakdown.other).toBe(1.2);
+      expect(packPanel(req).genericOffset).toBeCloseTo(offset);
+      const packed=new Float32Array(16);
+      packRequestsInto([req],packed);
+      expect(packed[10]).toBeCloseTo(offset);
+    }
+  });
   it('风木减抗先降低目标抗性再封顶，与易伤分开，两种批量打包一致',()=>{
     const mods={resistanceReduction:{风:15,木:15},vulnerability:20};
     for(const [element,raw,offset] of [['风',3000,-0.15],['木',-9500,1],['火',3000,-0.3]] as const) {

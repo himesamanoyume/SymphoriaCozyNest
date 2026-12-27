@@ -54,15 +54,15 @@ const rules: Record<string, Rule> = {
     const stacks = Math.min(4, (facts.pickups?.灵木之种 ?? 0) + (facts.pickups?.蝶生之种 ?? 0));
     return stacks ? { stacks, attributes: scaled(stacks) } : undefined;
   } },
-  '10700313': { resolve: ({ skillLevel }) => ({ mods: { vulnerability: -propertyBp(107003263,skillLevel)/100 } }) },
+  '10700313': { resolve: ({ skillLevel }) => ({ mods: { mitigationReduction: -propertyBp(107003263,skillLevel)/100 } }) },
   '10800212': { resolve: ({ scaled }) => ({ attributes: scaled() }) },
   '10800213': { resolve: ({ paid, skillLevel }) => paid ? { attributes: { 7: propertyBp(108002012,skillLevel) } } : undefined },
   '10800261': { trigger: '10800222', resolve: ({ facts, waitForHeal, scaled }) =>
     (facts.skillHeals ? facts.skillHeals['10800222'] : waitForHeal) ? { attributes: scaled() } : undefined },
   '10800313': attributes({ 58: 2000 }),
   '10800361': { trigger: '10800312', ...attributes({ 1001: 1000 }) },
-  '10800512': { resolve: ({ paid, grade }) => paid ? { mods: { vulnerability: grade >= 6 ? 20 : 10 } } : undefined },
-  '11100112': { resolve: () => ({ mods: { breakDamage: 15 } }) },
+  '10800512': { resolve: ({ paid, grade }) => paid ? { mods: { mitigationReduction: grade >= 6 ? 20 : 10 } } : undefined },
+  '11100112': { resolve: () => ({}) }, // 交接烙印授权，实际破坏由 transferReactions 判定。
   '11100161': { trigger: ['11100121', '11100112'], resolve: ({ facts }) => {
     const stacks = Math.min(6, facts.chase ?? 0);
     return stacks ? { stacks, attributes: { 8: 800 * stacks } } : undefined;

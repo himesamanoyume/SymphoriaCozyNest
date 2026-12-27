@@ -91,7 +91,7 @@ it('追击仅第二、三段可付款；已付的印记不能给星决再花，�
   for (const [plan, value] of [[ult, 4], [both, 8]] as const) {
     const ctx = context(plan);
     expect(ctx.mods.breakNonOverload).toBe(20);
-    expect(ctx.mods.vulnerabilityElement).toEqual({ 风: value });
+    expect(ctx.mods.resistanceReduction).toEqual({ 风: value });
     expect(ctx.preparedGear!.active.filter(b => b.effect.source.id === '1901160').map(b => b.count)).toEqual([1]);
   }
 });

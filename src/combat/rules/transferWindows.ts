@@ -43,11 +43,25 @@ export function addBreakReward(program: EffectProgram, source: AxisSource, previ
     on: { kind: 'break', actor: 'party', skill: source.id }, actions: [{ grant, amount: 1 }] });
 }
 
+// 111001510 常驻目标，触发一次后移除；111001512 从新破坏起独立持续15秒。
+export function addBrand(program:EffectProgram,source:AxisSource,on:Query) {
+  const mark=`brand:${source.member??'self'}`,status=mark+':active';
+  program.triggers.push({id:mark,on,actions:[{grant:{id:mark,max:1,mode:'replace'},amount:1}]},
+    {id:status,on:{kind:'break'},when:{status:mark,atLeast:1},perEnemy:true,
+      actions:[{grant:{id:status,max:1,mode:'refresh',seconds:15},amount:1},{remove:mark}]});
+  program.bonuses.push({source,status,mitigationReduction:15});
+}
+
 /** 只从获选步骤重建授权。准备阶段没有精确时刻，按最后一次命中在交接零点估算，
  * 不注入虚构的主控星决命中，避免触发主控自身的装备、回能或天赋。 */
 export function transferReactions(casts: readonly PlannedCast[][]) {
   let program: EffectProgram | undefined;
   for (const [member, actions] of casts.entries()) {
+    const wing=actions.find(c=>c.id==='11100112' && c.kind==='星鸣技' && c.times>0);
+    if(wing) {
+      program??={triggers:[],bonuses:[]};
+      addBrand(program,{member,id:'11100112',level:wing.level??1,label:`队友${member} · 法兰塔 · 烙印`,text:wing.text},{kind:'enter',actor:'main'});
+    }
     const cast = actions.find(c => c.id === '11200113' && c.kind === '星决技' && c.times > 0);
     if (!cast) continue;
     program ??= { triggers: [], bonuses: [] };
