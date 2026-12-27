@@ -113,11 +113,13 @@ it('勇气之灵按四招独立计时，降临只产一次冰，换人、重召�
   const fork=runner.clone();
   const result=runner.finish(),rows=result.rows;
   const ticks=rows.filter(r=>r.derived==='勇气之灵');
-  expect(ticks.slice(0,11).map(r=>r.timeMs)).toEqual([450,...Array(4).fill(6267),7234,...Array(5).fill(12851)]);
+  expect(ticks.slice(0,11).map(r=>r.timeMs)).toEqual([450,4517,6267,6267,6267,7234,12371,12491,12611,12731,12851]);
+  expect(ticks.slice(1,5).map(r=>r.hit)).toEqual([1,2,3,4]);
   expect(ticks.map(r=>r.calculations![0].result.component.nativeElementId).slice(0,11))
     .toEqual([310963005,...Array(4).fill(310963001),310963003,...Array(5).fill(310963013)]);
   expect(ticks.at(-1)!.timeMs).toBeLessThan(40200);
-  expect(ticks.at(-1)!.timeMs).toBe(34936);
+  // 第四轮冰锥前两枚在寿命内，第三枚起已超过 40200ms。
+  expect(ticks.slice(-2).map(r=>[r.timeMs,r.hit,r.hitTotal])).toEqual([[40073,1,5],[40193,2,5]]);
   expect(result.actions).toBe(1);
   expect(rows[0].marks).toEqual({});
   expect(ticks.every(r=>r.marks.冰===1 && !r.durationMs && !r.chainMs)).toBe(true);
@@ -157,7 +159,7 @@ it('勇气之灵按四招独立计时，降临只产一次冰，换人、重召�
   const gap=simulateRotation({...input,segments:[ult],waves:[{...wave,gapMs:4000,enemies:[{...wave.enemies[0],hp:1}]},input.waves[0]]});
   expect(gap.rows.some(r=>r.componentName.includes('降临'))).toBe(false);
   expect(gap.rows.at(-1)?.marks.冰).toBeUndefined();
-  expect(gap.rows[1].timeMs).toBe(6267);
+  expect(gap.rows[1].timeMs).toBe(4517);
 });
 
 it('枫糖法阵分十秒结算，和木棺共享时间线；不重复产印、扣费或刷新连击',async()=>{

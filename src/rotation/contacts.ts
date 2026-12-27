@@ -1,5 +1,5 @@
 import { contactOf } from '../combat/formulas/contacts';
-import { balanceTiming, bridgeWindows, contactFrames, forest, paymentFrames, type BridgeWindow } from '../data/combatRules';
+import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, launchTracks, paymentFrames, type BridgeWindow } from '../data/combatRules';
 import { techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
 import type { RotationData, RotationSegment, RotationTiming } from './types';
@@ -12,7 +12,7 @@ export function playerDuration(timing:RotationTiming,player:number) {
 
 export function componentDuration(d:DamageComponent,timing:RotationTiming) {
   // 佩佩四段各自有独立的直接判定，持印替换沿用同段时钟。
-  const player=d.nativeSkillId==='10100843' && d.balanceStage ? d.balanceStage-1 : contactOf(d)?.player;
+  const player=d.nativeSkillId==='10100843' && d.balanceStage ? d.balanceStage-1 : contactOf(d)?.player??volleyOf(d)?.player;
   return player===undefined ? Math.round(timing.seconds*1000) : playerDuration(timing,player)+chargeMs(d,timing);
 }
 
@@ -21,15 +21,60 @@ function chargeMs(d:DamageComponent,timing:RotationTiming) {
 }
 
 interface Contact { at:number; index:number; hit:number }
+type Part={part:RotationSegment; skipped?:string; derived?:string};
+
+/** 木棺砸地和二定弦冲击从战场物生成时起算，不能与兰香子的第 0 帧对齐。 */
+export function coffinSchedule(parts:readonly Part[],timings:RotationData['skills'],duration:number) {
+  const owner=parts[0]?.part.skillId;
+  if (owner!=='10101412' && owner!=='10101413') return;
+  const timing=timings[owner];
+  if (!timing || timing.fps!==60 || duration!==playerDuration(timing,0)) return;
+  const spawn=coffinTiming[owner],events:Contact[]=[];
+  const base=owner==='10101412'?'48014101':'48014102';
+  const wave=owner==='10101412'?'48014107':'48014108';
+  for(const [index,{part,skipped,derived}] of parts.entries()) {
+    const d=part.component,skill=d.nativeSkillId;
+    if (skipped || derived && derived!=='木棺冲击' || !skill || !d.nativeElementId || index && (part.delayMs||part.beforeAction)) return;
+    if (skill!==base && skill!==wave && skill!==owner) return;
+    const track=contactFrames[skill]?.[d.nativeElementId];
+    if (!track || track.player!==0 || track.frames.length!==d.hits || timings[skill]?.fps!==timing.fps) return;
+    for(const [hit,frame] of track.frames.entries()) events.push({index,hit,at:Math.round((frame+(skill===owner?0:spawn))*1000/timing.fps)});
+  }
+  events.sort((a,b)=>a.at-b.at);
+  if (!events.length || events[events.length-1].at>duration) return;
+  return {owner,player:0,charge:0,events,last:events[events.length-1].index,tail:parts.length,paidAt:undefined,
+    spawn:Math.round(spawn*1000/timing.fps),cast:Math.round((owner==='10101412'?spawn:coffinTiming.buff)*1000/timing.fps)};
+}
+
+function volleyOf(d:DamageComponent) {
+  if (!d.nativeSkillId || d.secondary || d.castOnly || d.inactiveVariant || d.reference) return;
+  const track=launchTracks[d.nativeSkillId];
+  if (track && track.element===d.nativeElementId && track.shots.length===d.hits) return track;
+}
+
+/** 发射时差有配置，飞行距离没有。按同批等飞行时间、末发在动作结束时命中估算。 */
+export function volleyTimes(d:DamageComponent,timing:RotationTiming,duration:number) {
+  const track=volleyOf(d);
+  if (!track || !(timing.fps>0) || duration!==playerDuration(timing,track.player)) return;
+  const times=track.shots.map(s=>Math.round(s.frame*1000/timing.fps)+s.delay);
+  const flight=duration-times[times.length-1];
+  if (flight>0) return times.map(ms=>ms+flight);
+}
 
 /** 一次施放只用一套播放器和时钟。已录入行间等待、分支未对齐、弹道混合或
  * 多个普攻子动作时保留原有顺序；不把彼此独立的第 0 帧当作同时开始。 */
-export function contactSchedule(parts:readonly {part:RotationSegment; skipped?:string; derived?:string}[],
+export function contactSchedule(parts:readonly Part[],
   timings:RotationData['skills'], duration:number) {
+  if (parts[0]?.part.component.coffinCycles) return coffinSchedule(parts,timings,duration);
   const owner=parts[0]?.part.component.nativeSkillId;
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if (parts.length===1 && !parts[0].skipped && !parts[0].derived && !isSummonHit(parts[0].part.component)) {
+    const times=volleyTimes(parts[0].part.component,timing,duration);
+    if (times) return {owner,player:launchTracks[owner].player,charge:0,tail:1,last:0,paidAt:undefined,
+      events:times.map((at,hit)=>({index:0,hit,at}))};
+  }
   // 森境鹿的第二击来自静止区域，按目标已在范围内估算。不要把出生帧混入直接攻击表。
   if (owner==='50020901' && parts.length===1 && parts[0].part.source==='pet' && !parts[0].skipped &&
       parts[0].part.component.nativeElementId===forest.element && parts[0].part.component.hits===2 &&
@@ -75,11 +120,14 @@ export function contactSchedule(parts:readonly {part:RotationSegment; skipped?:s
 export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSchedule>>,fps:number) {
   const {owner,player,charge,events}=schedule;
   const step=charge && balanceTiming.steps[player];
-  const windows:readonly BridgeWindow[]=step ? [{player,start:step[0],end:step[1],target:'10100842',index:player+1,inputs:'1'}]
+  const windows:readonly BridgeWindow[]=owner==='10101412' ? [{player:0,start:coffinTiming.cancel,end:coffinTiming.end,inputs:'A123'}]
+    : step ? [{player,start:step[0],end:step[1],target:'10100842',index:player+1,inputs:'1'}]
     : bridgeWindows[owner]??[];
   const ms=(frame:number)=>charge+Math.round(frame*1000/fps);
-  return windows.filter(w=>w.player===player && ms(w.start)>=events[events.length-1].at)
-    .map(w=>({...w,start:ms(w.start),end:ms(w.end)}));
+  // 木棺子动作可能越过本体窗口起点。等已排入的最后一击完成，窗口仍开放时才衔接。
+  return windows.filter(w=>w.player===player)
+    .map(w=>({...w,start:Math.max(ms(w.start),events[events.length-1].at),end:ms(w.end)}))
+    .filter(w=>w.start<w.end);
 }
 
 export function matchesBridge(w:BridgeWindow,next:RotationSegment) {

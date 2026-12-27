@@ -166,7 +166,7 @@ export interface RotationBuffTrigger {
   amount?: number;
   petStage?: number;
   stageEnd?: boolean;
-  on: 'cast' | 'hit' | 'spend' | 'gain' | 'wind' | 'petCast' | 'petEnd' | 'petKill' | 'enter';
+  on: 'cast' | 'hit' | 'spend' | 'gain' | 'wind' | 'petCast' | 'petEffect' | 'petEnd' | 'petKill' | 'enter';
   action?: string;
   skillId?: string;
   element?: string;

@@ -10,7 +10,7 @@
     "sha256": "cb471a554644c73fb904752c9756f23844aab5df583514d732cd04d8db77b189",
     "rows": 10260
   },
-  "batch": "8a4ee3f36d1c76da18b4295ca5a93f1e995885bd59628780f1474fd03b50362c",
+  "batch": "4e6a64536db569fe2b68a9f5db5599d03ae1c81c464aa7efa4ff0ddeb8ff9cf0",
   "hashes": {
     "hero-skills": "91b4b4f22bd7d37ec80b9539349c55ae88fbe017a80993eb4ff652c065b35219",
     "hero-formulas": "3e8371f8b1112cc9f368dd7af45907ac21bd2b5079bff1dccd08e5880c4e3ff7",
@@ -26,7 +26,7 @@
     "enemy-break": "616372819357c36f02ed9bb42f8d397fccc608f78f718ba58ce7c36712fcd986",
     "effects": "163e7ff58eaff82802621bacdb12b4f48b454e87c2c58882276d7f275e4a94f4",
     "bond": "1cbaf536a201f1ba4e859952a23828aeace231ff26798b6fd4a5377999745c51",
-    "shared": "77f2b0165b7c6021a063c48c0874156e0a74927171accec445a18e5e4f5b0a31"
+    "shared": "ab1aa150800d963b7e38e3bf70e4df917b0e0c9875d4094a0eb9a884f26cb305"
   },
   "review": [
     "108002071: 离场星携召唤活力之灵已核实；公式 2053 来源面板索引及战场物启动延迟待核"

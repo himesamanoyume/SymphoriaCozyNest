@@ -123,10 +123,13 @@ export async function probeRotation(c:Catalog) {
     const direct=timing && tracks.length && tracks.every((t,j)=>t && t.player===tracks[0].player &&
       t.frames.length===program.parts[j].hits && (!j||t.frames[0]>=tracks[j-1].frames[0]) && !techniqueTiming(pet.skillId,pet.parts![j].component));
     const expected=direct?tracks.flatMap(t=>t.frames.map(n=>Math.round(n*1000/timing.fps))).sort((a,b)=>a-b):[];
-    const mixed=pet.skillId==='50020901'?[467,500]:undefined;
+    const mixed: number[]|undefined=({
+      '50020901':[467,500], '50013801':[1600,1700,1750], '50013901':[1250,1350,1450,1550,1650,1750],
+      '50051601':[1567,1567,1667,1667,1767,1767,1867,1867], '50074801':[3150,3200,3900,3983,4033],
+    } as Record<string,number[]>)[pet.skillId];
     const contacts=mixed??expected,firstAt=contacts[0]??pet.durationMs;
     if (contacts.length && !same(contacts,r.rows.filter(row=>!row.derived).map(row=>row.timeMs))) problems.push(`${key} 特技判定帧不符`);
-    if (mixed && (first.marks.木 || r.rows[1]?.marks.木!==1)) problems.push(`${key} 森境束缚产印帧不符`);
+    if (pet.skillId==='50020901' && (first.marks.木 || r.rows[1]?.marks.木!==1)) problems.push(`${key} 森境束缚产印帧不符`);
     if(first?.timeMs!==firstAt || r.killTimeMs<pet.durationMs || first.energy[0].pet!==energy.max-energy.cost ||
       first.skillStates?.[0].petRemainingMs!==Math.max(0,(energy.cooldownMs??0)-firstAt)) problems.push(`${key} 施放时间、扣能或冷却错误 ${firstAt}/${first?.timeMs}`);
     if(program.spend && ['critical','overload'].includes(program.spend.kind)) {

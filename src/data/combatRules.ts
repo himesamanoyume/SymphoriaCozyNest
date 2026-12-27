@@ -9,6 +9,9 @@ export const propertyProfiles: Readonly<Record<string, {
 export const contactFrames: Readonly<Record<string, Record<number, { player: number; frames: readonly number[] }>>> = rules.precision.contacts;
 export const paymentFrames:Readonly<Record<string,number>>=rules.precision.payments;
 export const {earth:earthFrame,balance:balanceTiming,forest,projectileRoots}=rules.precision;
+export const {coffin:coffinTiming,behavior:summonBehavior}=rules.precision;
+export const petEventFrames:Readonly<Record<string,{buff?:number;mark?:number}>>=rules.precision.petEvents;
+export const launchTracks:Readonly<Record<string,{player:number;element:number;shots:readonly {frame:number;delay:number;bullet:number}[]}>>=rules.precision.launches;
 export interface BridgeWindow { player:number; start:number; end:number; inputs:string; target?:string; index?:number }
 export const bridgeWindows:Readonly<Record<string,readonly BridgeWindow[]>>=rules.precision.bridges;
 export const markEffects = rules.precision.marks;

@@ -1069,7 +1069,7 @@ test('璐璐卡一次星决自动降临与轮换攻击，换人和刷新后保�
   await expect(rows.filter({hasText:'幽浪之声'})).toHaveCount(1);
   await expect(rows.filter({hasText:'啃咬'}).first()).toBeVisible();
   await rows.filter({hasText:'啃咬'}).first().click();
-  await expect(page.locator('.rotation-buff-line').filter({hasText:'万灵的誓约'})).toContainText('剩余 0.18s');
+  await expect(page.locator('.rotation-buff-line').filter({hasText:'万灵的誓约'})).toContainText('剩余 1.93s');
   await rows.filter({hasText:'啃咬'}).first().locator('.axis-result-calc').click();
   await expect(page.locator('.term-tip:not([hidden])')).toContainText('降低 20%');
   await page.keyboard.press('Escape');

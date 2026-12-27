@@ -11,6 +11,23 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('四种单组奇波按发射时差结算，首发与回填一致，火系队友增益在独立时刻生效',()=>{
+  for (const [id,times,buffAt] of [['500138',[1600,1700,1750],750],['500139',[1250,1350,1450,1550,1650,1750],983],
+    ['500516',[1567,1567,1667,1667,1767,1767,1867,1867],0],['500748',[3150,3200,3900,3983,4033],0]] as const) {
+    const team=assembleTeam(catalog,[{heroId:'101003',level:100,grade:0,pet:id,equipment:[]}]);
+    const pet=team.actions.find(a=>a.kind==='特技'&&!a.requirePayment)!;
+    const run=(segments:RotationSegment[])=>simulateRotation({actors:team.actors,segments,waves:targetWave(),data:catalog.data,effects:[],strict:true});
+    const result=run([pet]);
+    expect(result.rows.filter(r=>!r.derived).map(r=>r.timeMs),id).toEqual(times);
+    expect(run(team.replay([pet])).totalDamage).toBe(result.totalDamage);
+    if (id==='500139') expect(result.rows.map(r=>r.marks.火)).toEqual(Array(6).fill(1));
+    if (!buffAt) continue;
+    const idle=(delayMs:number):RotationSegment=>({...pet,source:'idle',actor:-1,delayMs});
+    const rows=run([pet,idle(buffAt+15999-pet.durationMs),idle(1)]).rows;
+    expect(rows.slice(-2).map(row=>row.buffs.find(b=>b.id.includes(`:${pet.skillId}:`))?.remainingMs),id).toEqual([1,undefined]);
+  }
+});
+
 it('森境束缚直接攻击后才生成静止区域，第二击产木，33帧起八秒攻击增益',()=>{
   const team=assembleTeam(catalog,[{heroId:'107002',level:100,grade:0,pet:'500209',equipment:[]}]);
   const pet=team.actions.find(a=>a.kind==='特技')!;

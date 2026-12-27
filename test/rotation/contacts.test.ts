@@ -16,7 +16,7 @@ const target={id:'one',name:'目标',category:'普通',elements:['无'],level:10
 function setup(id:string,grade=0) {
   const hero=heroes[id], skills=compileSkills(id,hero,{},bundle,grade);
   const meta=new Map(skills.flatMap(s=>s.damage.map(d=>{
-    const timing=data.skills[d.nativeSkillId??s.id];
+    const timing=data.skills[d.summonCast && s.id==='10101412'?s.id:d.nativeSkillId??s.id];
     const ms=timing ? componentDuration(d,timing) : 1000;
     return [d.key,{actor:0,ownerName:hero.name,source:'hero' as const,skillId:s.id,skillTitle:s.title,panel,heroLevel:100,
       selfMods:{},durationMs:ms,chainMs:ms,energyCost:0,energyPool:'hero' as const,cooldownMs:0}] as const;
@@ -203,7 +203,11 @@ it('勇气之灵第180帧生成，本体192帧付款，降临195帧产冰，搜�
   const variants=paymentVariants(plans.find(p=>p.kind==='星决技')!);
   const [ult]=variants;
   const result=simulateRotation({...input,segments:[ult]});
-  expect(result.rows.slice(0,3).map(r=>r.timeMs)).toEqual([3200,3250,9067]);
+  expect(result.rows.slice(0,6).map(r=>r.timeMs)).toEqual([3200,3250,7317,9067,9067,9067]);
+  const biteHp=result.rows[0].damage+result.rows[1].damage+1;
+  const next=simulateRotation({...input,segments:[ult],waves:[{...input.waves[0],enemies:[{...target,hp:biteHp,maxHp:biteHp}]},input.waves[0]]});
+  expect(next.rows[2].timeMs).toBe(7317);
+  expect(next.rows[3].componentName).toContain('撕裂');
   expect(result.rows[1].marks.冰).toBe(1);
   const paid=variants.find(p=>p.parts?.some(s=>s.consume.冰))!;
   expect(simulateRotation({...input,strict:true,segments:[paid]}).completed).toBe(false);
@@ -211,6 +215,51 @@ it('勇气之灵第180帧生成，本体192帧付款，降临195帧产冰，搜�
   const waves=[{...input.waves[0],enemies:[{...target,hp,maxHp:hp}]}];
   const solve=await solveRotation({...input,waves,auto:true,actions:[ult],segments:[],maxMs:3300});
   expect(solve.solutions[0]).toMatchObject({killTimeMs:3250,killed:true,order:[ult.id]});
+});
+
+it('闪击与反击按同一播放器的逐发时差分开，末发锚定动作结束，跨波不转移',()=>{
+  for (const [id,kind,times] of [['107002','闪击',[2267,2292,2317]],['108003','闪击',[1917,1942,1967]],
+    ['112002','极限反击',[4243,4303,4363,4423,4483]],['112002','精准防御',[4075,4150,4225,4300]]] as const) {
+    const {input,plans}=setup(id);
+    const segment=paymentVariants(plans.find(p=>p.kind===kind)!)[0];
+    const result=simulateRotation({...input,segments:[segment]});
+    expect(result.rows.map(r=>r.timeMs),id).toEqual(times);
+    const kill=simulateRotation({...input,segments:[segment],waves:[{...input.waves[0],enemies:[{...target,hp:1}]}]});
+    expect(kill.killTimeMs).toBe(times[0]);
+    expect(result.rows.at(-1)?.energy[0].hero).toBe(result.rows[0].energy[0].hero);
+  }
+});
+
+it('兰香子第5帧召唤，星决第252帧检查已有木棺，独立二定弦冲击只结算一次',()=>{
+  const {input,cast,plans}=setup('101014',2);
+  const ult=paymentVariants(plans.find(p=>p.kind==='星决技')!)[0];
+  const run=(...segments:RotationSegment[])=>simulateRotation({...input,segments,strict:true});
+  const echo=run(cast),alone=run(ult),chain=run(cast,ult);
+  expect(echo.rows.slice(0,6).map(r=>r.timeMs)).toEqual([350,433,517,600,1367,1550]);
+  expect(echo.rows[0].marks.冰).toBe(1);
+  expect(echo.rows[5].energy[0].hero).toBe(2);
+  const pulses=echo.rows.filter(r=>r.derived==='木棺周期');
+  expect(pulses).toHaveLength(18);
+  expect(pulses.slice(0,3).map(r=>r.timeMs)).toEqual([3933,4000,4083]);
+  expect(pulses.at(-1)?.timeMs).toBe(19083);
+  expect(alone.rows.slice(0,13).map(r=>r.timeMs)).toEqual([196,200,205,210,215,220,225,230,235,241,246,251,256].map(f=>Math.round(f*1000/60)));
+  expect(alone.rows.slice(13,19).map(r=>r.timeMs)).toEqual([4583,4700,4817,4933,6250,6433]);
+  expect(chain.rows.filter(r=>r.derived==='木棺冲击')).toHaveLength(2);
+  expect(chain.rows[0].chainMs).toBe(1550);
+  expect(chain.rows.filter(r=>r.derived==='木棺周期')).toHaveLength(3+5*14);
+  const shock=chain.rows.filter(r=>r.derived==='木棺周期'&&r.componentName.includes('冲击'));
+  expect(shock.slice(0,2).map(r=>r.timeMs)).toEqual([6583,6766]);
+  expect(shock[1].energy[0].hero).toBe(shock[0].energy[0].hero);
+  expect(chain.rows.at(-1)?.marks.冰).toBe(4);
+  expect(chain.rows.some(r=>r.componentName.includes('星决召唤'))).toBe(false);
+  expect(chain.rows.every((r,i)=>!i||chain.rows[i-1].timeMs<=r.timeMs)).toBe(true);
+  const base=setup('101014');
+  const basic=paymentVariants(base.plans.find(p=>p.kind==='普攻')!)[0];
+  const linked=simulateRotation({...base.input,segments:[base.cast,basic]});
+  expect(linked.rows[0].chainMs).toBe(1000);
+  const beforeExpiry=18083-cast.durationMs-4200;
+  expect(run(cast,{...ult,delayMs:beforeExpiry-1}).rows.some(r=>r.componentName.includes('星决召唤'))).toBe(false);
+  expect(run(cast,{...ult,delayMs:beforeExpiry}).rows.some(r=>r.componentName.includes('星决召唤'))).toBe(true);
 });
 
 it('米蒂第0帧启动回能，艾妮丝第128帧立即回能；全队按实际经过时间只收十次',()=>{

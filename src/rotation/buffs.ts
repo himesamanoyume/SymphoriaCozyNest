@@ -5,7 +5,7 @@ import { conditionScope } from '../logic/conditions';
 import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
 import { fateTraits, isWindField, windFieldWindows, petDuration, petEffectAt } from '../logic/petEffects';
 import { petContactRules } from '../combat/rules/petHits';
-import { forest } from '../data/combatRules';
+import { forest, petEventFrames } from '../data/combatRules';
 import { petCombatTriggers, petDamageTrigger } from './petCombat';
 import { hasTargetSet, targetSet } from '../combat/rules/equipment';
 import type { HeroData, HeroSkillsMap, LoadoutData } from '../logic/loadout';
@@ -249,7 +249,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
   const trigger: RotationBuffTrigger | undefined = buff.id === '5101307' ? { on: 'gain', element: '木', partyEvent: true }
     : onContact && petSkillId ? petDamageTrigger(buff.id,petSkillId)
     : !technique && onCast && petSkillId ? { on:'petCast',skillId:petSkillId }
-    : technique && petSkillId ? { on: castOnly ? 'petCast' : 'hit', skillId: petSkillId } : undefined;
+    : technique && petSkillId ? { on: castOnly ? 'petCast' : petEventFrames[buff.id]?.buff ? 'petEffect' : 'hit', skillId: petSkillId } : undefined;
   const push = (suffix: string, scope: RotationBuffDef['scope'], def: Omit<RotationBuffDef, 'id' | 'owner' | 'name' | 'scope'> & { durationMs?: number }) => {
     const id = `pet:${owner}:${buff.id}:${buff.group}:${suffix}`;
     const full: RotationBuffDef = { id, owner, name: baseName, scope, ...def };

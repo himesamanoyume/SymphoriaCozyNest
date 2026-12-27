@@ -16,6 +16,7 @@ import { buildEnemies, defenseReference } from './build-enemies.mjs';
 import { buildHeroes, cnTables, checkSkillTables, giftCatalog } from './cn-tables.mjs';
 import { checkClientEffects, compileEffectValues } from './effect-values.mjs';
 import { compilePrecision } from './precision-rules.mjs';
+import { summonBehavior } from './attack-timing.mjs';
 
 const dir = process.argv[2];
 if (!dir) throw Error('缺少 4.2.1 导出目录');
@@ -369,6 +370,7 @@ const gear = buildEquipment(table, pairs);
 const growth = buildGrowth(table, templates, heroes, pets);
 const cn = cnTables(process.env.SYMPHORIA_CN_DIR ?? 'tmp/cn-35614636', levelIndex);
 const crossChecks=checkSkillTables(cn,rows,table);
+precision.behavior=summonBehavior(cn,table);
 const { skills: heroSkills, loadout } = buildHeroes(cn, heroes, growth, gear, heroGrades, heroCosts, skillNames);
 const resources = { 'hero-skills': heroSkills, loadout, soulessence: catalog, ...buildPets(cn, table, pets, growth, logic, version),
   enemies: buildEnemies(cn, table, templates, enemyPhases) };

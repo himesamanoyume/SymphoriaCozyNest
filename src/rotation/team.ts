@@ -222,7 +222,8 @@ export function buildActionMeta(
           if (petMeta) map.set(component.key, petMeta);
           continue;
         }
-        const nativeTiming = component.nativeSkillId ? rotationData.skills[component.nativeSkillId] : undefined;
+        const nativeTiming = component.summonCast && skill.id==='10101412' ? rotationData.skills[skill.id]
+          : component.nativeSkillId ? rotationData.skills[component.nativeSkillId] : undefined;
         const timing = nativeTiming ?? rotationData.skills[skill.id];
         const durationMs = Math.max(150, nativeTiming ? componentDuration(component,nativeTiming) : Math.round((timing?.seconds ?? 0.8) * 1000));
         // 接触帧只决定命中时点，不能用来缩短动作。

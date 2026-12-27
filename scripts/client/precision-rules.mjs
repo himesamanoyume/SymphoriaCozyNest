@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { attackTiming } from './attack-timing.mjs';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
 const fields = text => Object.fromEntries(text.split(';').map(pair => pair.split('=')));
@@ -122,6 +123,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   const vitality={frames:[]};
   const grove={};
   const projectileRoots={valid:0,invalid:0};
+  const attacks=attackTiming(timings,owners);
   let healingRef;
   const ownPath=(slot)=>`player[0].track[${slot}].resolved.view.get_behaviorlineControl[0].get_behaviorList[0].resolved.view`;
   const pulseRoot=slot=>ownPath(slot)+'.get_elementDataList[0].resolved.view';
@@ -132,13 +134,15 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
     assert.equal(sha(buffer),files[page]?.sha256,page);
     for (const line of buffer.toString().trimEnd().split('\n').slice(1)) {
       index++;
-      if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t') && !line.startsWith('values\tskill\t40001128\t')) continue;
+      if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t') && !line.startsWith('values\tskill\t40001128\t') && !(line.startsWith('link\tskill\t') && line.includes('.get_bulletElements['))) continue;
       const [kind,source,id,path,state,type,via,text] = line.split('\t');
       if (source==='bullet' && kind==='object' && path==='root') {
         if (state==='OK') projectileRoots.valid++;
         if (state==='INVALID') projectileRoots.invalid++;
       }
       if (state !== 'OK') continue;
+      if (source==='skill') attacks.read(kind,id,path,type,text,track,control);
+      if (kind==='link') continue;
       if (id==='50020901' && source==='skill') {
         const slot=[3,6,8,9].find(n=>path===ownPath(n));
         if (slot && kind==='object') {
@@ -332,7 +336,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
         } else ref={id,index,path:path+'.resolved.view',event};
         continue;
       }
-      if (source!=='skill' || (!owners.has(id) && id!=='10100842') || !timings[id] || !path.startsWith('player[')) continue;
+      if (source!=='skill' || (!owners.has(id) && id!=='10100842' && id!=='10101412') || !timings[id] || !path.startsWith('player[')) continue;
       if (type==='Azur.Core.MMap.ConfigBehaviorlineTrackControlData') {
         track={id,path,...fields(text)};
       } else if (type==='Azur.Core.MMap.ConfigBehaviorlineControlData') {
@@ -432,7 +436,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
     area:[0,'true',6000,3000],collision:[12,7,0],inject:[0,0],element:500209001});
   assert.deepEqual(contacts['50020901'][grove.element],{player:0,frames:[28]});
   const forest={element:grove.element,spawn:grove[3],wood:grove[6],buff:grove[8],fps:timings['50020901'].fps};
-  return {digest,profiles,marks,contacts,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  return {digest,profiles,marks,contacts,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attacks.finish(contacts),vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

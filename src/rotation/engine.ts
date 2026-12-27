@@ -1,5 +1,5 @@
 import { computeDamage, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
-import { buffFrames, burnTicks, earthFrame, forest, levelPressure, markEffects, paymentFrames, spiritTiming } from '../data/combatRules';
+import { buffFrames, burnTicks, earthFrame, forest, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior } from '../data/combatRules';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
@@ -8,7 +8,7 @@ import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt } from '../comb
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
-import { contactSchedule, matchesBridge, recoveryWindows } from './contacts';
+import { coffinSchedule, contactSchedule, matchesBridge, recoveryWindows, volleyTimes } from './contacts';
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import { criticalBranches, type CriticalState } from '../combat/engine/critical';
 import { criticalRules } from '../combat/rules/gear';
@@ -16,7 +16,7 @@ import { markExtras } from '../combat/rules/markExtras';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { transact } from '../combat/engine/resources';
 import { isSummonHit } from '../combat/formulas/summons';
-import { spiritCycle, type SpiritCycle } from './spirit';
+import { spiritCycle, type SpiritCycle, type SpiritAttack } from './spirit';
 import { contactEvents } from '../combat/rules/contactEvents';
 import { healsAfterHit, immediateHeals, selfHealSkills } from '../combat/formulas/healing';
 import { strongestBonuses } from '../combat/rules/supportGear';
@@ -164,6 +164,11 @@ interface SummonCycle {
   stage: number;
   shocks: number;
   groups: DamageComponent[][];
+  timed?:boolean;
+}
+
+interface CoffinHits {
+  kind:'木棺追踪'; key:symbol; next:number; round:number; wave:number; attacks:readonly SpiritAttack[];
 }
 
 interface ElectricCycle {
@@ -188,7 +193,7 @@ interface SimState {
   echoDue: Map<number, number[]>;
   triggerDue: Map<string, number>;
   follows: Map<number, FollowState>;
-  cycles: Map<number|symbol, SummonCycle|ElectricCycle|SpiritCycle|PetCycle>;
+  cycles: Map<number|symbol, SummonCycle|ElectricCycle|SpiritCycle|PetCycle|CoffinHits>;
   dots: TimedDamage[];
   energy: Map<number, ActorEnergy>;
   pets: Map<number,PetHistory>;
@@ -231,6 +236,7 @@ interface StepOptions {
   tick?: SummonCycle['kind']|ElectricCycle['kind']|SpiritCycle['kind']|PetCycle['kind'];
   petCycle?:PetCycle;
   discharge?: ElectricCycle;
+  summonHit?:SpiritAttack;
   active?: number;
   /** 直接指定动作开始时刻（用于切换瞬间自动触发的星携技） */
   startMs?: number;
@@ -1283,14 +1289,16 @@ export class RotationRunner {
         this.runStep(next.action,{startMs:at,tick:next.kind,active,petCycle:next});
         continue;
       }
-      if (next.kind==='勇气之灵') {
-        const {part}=next.attacks[next.round++];
-        if (next.round===next.attacks.length) state.cycles.delete(next.action.actor);
+      if (next.kind==='勇气之灵' || next.kind==='木棺追踪') {
+        const attack=next.attacks[next.round++];
+        const spirit=next.kind==='勇气之灵';
+        if (next.round===next.attacks.length) state.cycles.delete(spirit?next.action.actor:next.key);
         else next.next=next.attacks[next.round].time;
-        if (at<state.time) continue;
+        if (spirit && attack.hit===1) next.wave=at<state.time ? undefined : state.waveIndex;
+        if (at<state.time || next.wave!==state.waveIndex) continue;
         this.recoverUntil(state.time,at,active);
         state.time=at;
-        this.runStep(part,{startMs:at,tick:next.kind,active});
+        this.runStep(attack.part,{startMs:at,tick:spirit?'勇气之灵':'木棺周期',active,summonHit:attack});
         continue;
       }
       if (next.kind==='闪电球') {
@@ -1305,13 +1313,11 @@ export class RotationRunner {
         continue;
       }
       const field=next.kind==='法阵周期';
-      next.next += field ? 1000 : 3000;
+      next.next += field ? 1000 : summonBehavior.coffinIntervalMs;
       const origin = next.action;
       if (++next.round === (field ? 10 : 6)) state.cycles.delete(origin.actor);
       // 换波间隔内没有攻击目标，不把错过的攻击顺延给新一波。
       if (at < state.time) continue;
-      this.recoverUntil(state.time,at,active);
-      state.time = at;
       const parts = next.groups[next.stage-1].map(component => {
         const produce: Record<string,number> = {};
         if (component.key === '10101412:4' && ++next.shocks % 2 === 0) produce.冰 = 1;
@@ -1319,6 +1325,23 @@ export class RotationRunner {
           durationMs:0, chainMs:0, delayMs:0, cooldownMs:0, hitCooldownMs:undefined, energyCost:0, consume:{}, produce,
           heals:false, requirePayment:false, parts:undefined };
       });
+      if (!field && next.timed && parts.length) {
+        // 每三秒选一次形态；已发出的这一轮不随升级改变，换波不转移。第三型魂影缺少分裂时点，仍按子动作结束计。
+        const attacks:SpiritAttack[]=[];
+        for (const part of parts) {
+          const d=part.component,timing=this.input.data.skills[d.nativeSkillId!];
+          const duration=timing?Math.round(timing.seconds*1000):0;
+          const times=(timing && (volleyTimes(d,timing,duration)??d.hitFrames?.map(frame=>Math.round(frame*1000/timing.fps))))??Array<number>(d.hits).fill(duration);
+          for (const [index,offset] of times.entries()) attacks.push({time:at+offset,hit:index+1,total:d.hits,
+            part:{...part,component:{...d,hits:1},produce:index?{}:part.produce}});
+        }
+        attacks.sort((a,b)=>a.time-b.time);
+        const key=Symbol();
+        state.cycles.set(key,{kind:'木棺追踪',key,next:attacks[0].time,round:0,wave:state.waveIndex,attacks});
+        continue;
+      }
+      this.recoverUntil(state.time,at,active);
+      state.time = at;
       if (parts.length) this.runStep({ ...parts[0],parts }, { startMs:at,tick:next.kind,active });
     }
   }
@@ -1723,7 +1746,9 @@ export class RotationRunner {
     const fieldPart=field && parts.find(p=>p.component.key===field.key);
     if (fieldPart) parts=parts.filter(p=>p!==fieldPart);
     const existing = state.cycles.get(actor.index);
-    const present = existing?.kind==='木棺周期' && end < existing.next + (5 - existing.round)*3000;
+    const coffinPreview=summon && coffinSchedule(parts.map(part=>({part})),this.input.data.skills,chainMs);
+    const checkAt=coffinPreview?start+coffinPreview.spawn:end;
+    const present = existing?.kind==='木棺周期' && checkAt < existing.next + (5 - existing.round)*summonBehavior.coffinIntervalMs;
     if (summon && present && action.skillId === '10101413') {
       parts = parts.filter(p => p.component.block !== '10101413:1');
     }
@@ -1981,10 +2006,14 @@ export class RotationRunner {
     }
     let recoveryEnd=end;
     const rowStart=state.rows.length;
-    const schedule=!tick && !joint && !summon && !field && !electric && !form && !isSymphoriaHero(hero || undefined)
-      ? contactSchedule(planned,this.input.data.skills,chainMs) : undefined;
-    const native=firstPart.nativeSkillId??action.skillId;
+    const coffin=coffinPreview ? coffinSchedule(planned,this.input.data.skills,chainMs) : undefined;
+    const schedule=coffin || (!tick && !joint && !summon && !field && !electric && !form && !isSymphoriaHero(hero || undefined)
+      ? contactSchedule(planned,this.input.data.skills,chainMs) : undefined);
+    const native=coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
+    const petFrames=schedule && pet ? petEventFrames[native] : undefined;
+    const earlyMark=coffin?.cast??(petFrames?.mark ? Math.round(petFrames.mark*1000/timing.fps) : undefined);
+    const petBuffAt=petFrames?.buff ? start+Math.round(petFrames.buff*1000/timing.fps) : undefined;
     // 星鸣的地印是独立的自身注入，晚于付款；不写进预检库存，也不重复派发本组首击的手填收支。
     const earthHit=protectedEcho && schedule?.paidAt!==undefined && schedule.events.find(e=>
       e.at===Math.round(earthFrame*1000/timing.fps) && planned[e.index].part.component.nativeElementId===108005100);
@@ -1997,7 +2026,7 @@ export class RotationRunner {
     const buffAt=buff ? start+Math.round(buff[0]*1000/timing.fps) : undefined;
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
-    if (schedule) end=start+schedule.events[0].at;
+    if (schedule) end=Math.min(start+(earlyMark??schedule.events[0].at),petBuffAt??Infinity);
     if (end > this.maxMs) {
       if (!tick) this.flushAttacks(this.maxMs);
       if (state.killed) return {ok:true};
@@ -2076,17 +2105,18 @@ export class RotationRunner {
     if (actionKind === '星携技') state.carryAt = end;
     if (action.source === 'pet') forms.previous = undefined;
     if (!tick) state.follows.set(actor.index, forms);
-    if (!tick && actor.heroId === '101014' && action.source === 'hero') {
+    const updateCoffin=()=>{
       const current = state.cycles.get(actor.index);
       if (current?.kind==='木棺周期' && current.stage < 3 && (summon || actionKind === '星携技' || parts.some(p => p.component.nativeSkillId === '10101404'))) {
         current.stage = Math.min(3,current.stage + (actionKind === '星决技' ? 2 : 1));
         dispatchBattleEvent(state,actor.index,{ kind:'coffinUpgrade',skill:action.skillId,cast:actCast });
       } else if (!current && summon && summon.component.coffinCycles) {
-        state.cycles.set(actor.index,{kind:'木棺周期',action:summon,groups:summon.component.coffinCycles,round:0,next:end+3000,
+        state.cycles.set(actor.index,{kind:'木棺周期',action:summon,groups:summon.component.coffinCycles,timed:!!coffin,round:0,next:end+summonBehavior.coffinIntervalMs,
           stage:actionKind === '星决技' || (actor.grade ?? 0) >= 4 ? 2 : 1,shocks:summon.component.coffinWave ? 1 : 0});
         dispatchBattleEvent(state,actor.index,{ kind:'coffinSummon',skill:action.skillId,cast:actCast });
       }
-    }
+    };
+    if (!tick && !coffin && actor.heroId==='101014' && action.source==='hero') updateCoffin();
     if (field) state.cycles.set(actor.index,{kind:'法阵周期',action:fieldPart??heroParts[0],groups:[[{...field,hits:1}]],
       round:0,next:end+1000+(fieldPart?.delayMs??0),stage:1,shocks:0});
     let partyEnergy = !tick && action.source === 'pet' && state.abyssIds.has('1010007') ? 5 : 0;
@@ -2096,7 +2126,7 @@ export class RotationRunner {
       state.giftReadyAt = start + 30000;
     }
     if (partyEnergy) for (const pool of state.energy.values()) pool.hero = Math.min(pool.heroMax, pool.hero + partyEnergy);
-    let hitSeq = 1;
+    let hitSeq = options.summonHit?.hit??1;
     const snapshotCache = new Map<string, ActorSnapshot>();
     const snapshotFor = (kind: string, enemy: EnemyState, segment = action, harmony?:string): ActorSnapshot => {
       const rev = [...state.battles.values()].map(battle => battle.revision).join(',');
@@ -2175,6 +2205,8 @@ export class RotationRunner {
       }
       dispatchBattleEvent(state, action.actor, { kind: 'petCast', skill: action.skillId, cast: actCast });
       runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'petCast', action: '奇波特技', skillId: action.skillId }, castTargets);
+      if (petBuffAt===undefined && petEventFrames[action.skillId]?.buff)
+        runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEffect',skillId:action.skillId},castTargets);
     }
 
     const roll = pet && techniqueRoll(pet,history,start,castMarks,false,end);
@@ -2211,6 +2243,41 @@ export class RotationRunner {
     let sixth=false;
     let parentTargets:EnemyState[]=[];
     const seeds=hero==='107002' ? createFormRule(hero,grade,planned.map(item=>item.part),undefined,forms) : undefined;
+    const settleMarks=(item:PlannedPart,part:RotationSegment,partKind:string,targets:EnemyState[])=>{
+      const skill=part.skillId||action.skillId;
+      state.marks={...item.marksAfter};
+      if (Object.keys(part.produce).length) state.lastMark=lastReceipt(state.lastMark,transact(item.marksBefore,part.consume,part.produce,MARK_CAP).gained);
+      for (const [element,amount] of Object.entries(part.consume)) {
+        if (amount<=0) continue;
+        if (part.source==='hero' && pursuitActions(actor.heroId??'')?.includes(skill)) {
+          for (const enemy of targets) if (enemy.alive && enemy.canBreak) applyTimedBuff(state,{
+            id:'pursuit',name:'趁胜追击',scope:'enemy',owner:actor.index,maxStacks:6,mods:{breakNonOverload:10},
+          },end,enemy.debuffs,amount);
+        }
+        dispatchBattleEvent(state,action.actor,{kind:'spend',element,count:amount,action:actionKind,skill,cast:actCast,inventory:state.marks,enemies:instances(targets)},part.source==='pet'?'pet':'main');
+        runTriggersForActor(state,this.actorMap,action.actor,end,{on:'spend',action:actionKind,skillId:skill,element},targets);
+      }
+      for (const [element,amount] of Object.entries(part.produce)) {
+        if (amount<=0) continue;
+        const gained=(item.marksAfter[element]??0)-(item.marksBefore[element]??0)+(part.consume[element]??0);
+        if (gained<=0) continue;
+        for (const member of this.input.actors) if (member.petResources?.perMark) restorePet(state.energy.get(member.index)!,gained*member.petResources.perMark);
+        // 后台召唤物产印记时，按实际在场者判断获得条件；奇波不代携带者触发个人回能。
+        const recipient=options.active??action.actor;
+        const gainSoul=this.actorMap.get(recipient)?.buffs?.energySoul;
+        if (gainSoul?.id==='1901020' && part.source==='hero') restore(state.energy.get(recipient)!,gainSoul.amount);
+        dispatchBattleEvent(state,recipient,{kind:'gain',element,count:gained,action:actionKind,skill,cast:actCast,inventory:state.marks});
+        runTriggersForActor(state,this.actorMap,action.actor,end,{on:'gain',action:actionKind,skillId:skill,element,amount:gained},targets);
+      }
+      dispatchBattleEvent(state,action.actor,{kind:'inventory',action:partKind,skill,cast:actCast,inventory:state.marks});
+    };
+    const beforeReceipt=earlyMark!==undefined?state.marks:undefined;
+    if (beforeReceipt) {
+      const item=planned[0];
+      item.marksBefore=beforeReceipt;
+      item.marksAfter=transact(beforeReceipt,item.part.consume,item.part.produce,MARK_CAP).after;
+      settleMarks(item,item.part,actionKind,castTargets);
+    }
     const resolvePart=(item:PlannedPart,partIndex:number,onlyHit?:number):void=>{
       let part = item.part;
       const firstInPart=!onlyHit;
@@ -2230,7 +2297,8 @@ export class RotationRunner {
         else state.lastMark=undefined;
       }
       item.marksBefore = state.marks;
-      item.marksAfter = item.skipped || (!firstInPart && !gainEarth && !gainWood) ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
+      const settled=beforeReceipt && item===planned[0];
+      item.marksAfter = settled || item.skipped || (!firstInPart && !gainEarth && !gainWood) ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
       if (item.skipped) {
         this.recordSkipped(part, actor, end, item.skipped, item.marksBefore, carry);
         return;
@@ -2418,7 +2486,7 @@ export class RotationRunner {
             if (ignitePaid) {forms.ignite = end + 15000;signal('ignite',targets);}
             const ignite = ignitePaid || (igniteCast && !hitIndex);
             contact({ row: { component: single, before: state.marks, time: end / 1000, ...(ignite ? { signal: { kind: 'ignite' as const } } : {}) },
-              hit: { index: hitIndex, total: hits }, skill: hitSkillId, action: actionKind, grade: actorGrade,
+              hit: options.summonHit ? {index:options.summonHit.hit-1,total:options.summonHit.total} : { index: hitIndex, total: hits }, skill: hitSkillId, action: actionKind, grade: actorGrade,
               start: hitSeq === 1, cast: actCast, line: hitSeq, summon: isSummonHit(single), timed: true, uncertain: uncertain!,
               ready: (id, seconds) => triggerReady(state, actor.index, id, seconds, end),
               record: (_, __, amount) => restore(energy, amount),
@@ -2519,33 +2587,7 @@ export class RotationRunner {
             for (const target of ['spent','gained'] as const) if (stageSignal[target]) dispatchBattleEvent(state,action.actor,{kind:'hellfire',target,count:stageSignal[target],cast:actCast,skill:partSkillId});
           } else signal(stageSignal.kind,targets);
         }
-        if (!blooming && hitIndex + 1 === gainHit) {
-          state.marks = { ...item.marksAfter };
-          if (Object.keys(part.produce).length) state.lastMark=lastReceipt(state.lastMark,transact(item.marksBefore,part.consume,part.produce,MARK_CAP).gained);
-          for (const [element, amount] of Object.entries(part.consume)) {
-            if (amount <= 0) continue;
-            if (part.source==='hero' && pursuitActions(actor.heroId??'')?.includes(partSkillId)) {
-              for (const enemy of targets) if (enemy.alive && enemy.canBreak) applyTimedBuff(state,{
-                id:'pursuit',name:'趁胜追击',scope:'enemy',owner:actor.index,maxStacks:6,mods:{breakNonOverload:10},
-              },end,enemy.debuffs,amount);
-            }
-            dispatchBattleEvent(state, action.actor, { kind: 'spend', element, count: amount, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks, enemies: instances(targets) },part.source==='pet'?'pet':'main');
-            runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'spend', action: actionKind, skillId: partSkillId, element }, targets);
-          }
-          for (const [element, amount] of Object.entries(part.produce)) {
-            if (amount <= 0) continue;
-            const gained = (item.marksAfter[element] ?? 0) - (item.marksBefore[element] ?? 0) + (part.consume[element] ?? 0);
-            if (gained <= 0) continue;
-            for (const member of this.input.actors) if (member.petResources?.perMark) restorePet(state.energy.get(member.index)!,gained * member.petResources.perMark);
-            // 后台召唤物产印记时，按实际在场者判断获得条件；奇波不代携带者触发个人回能。
-            const recipient=options.active??action.actor;
-            const gainSoul=this.actorMap.get(recipient)?.buffs?.energySoul;
-            if (gainSoul?.id==='1901020' && part.source==='hero') restore(state.energy.get(recipient)!,gainSoul.amount);
-            dispatchBattleEvent(state, recipient, { kind: 'gain', element, count: gained, action: actionKind, skill: partSkillId, cast: actCast, inventory: state.marks });
-            runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'gain', action: actionKind, skillId: partSkillId, element, amount:gained }, targets);
-          }
-          dispatchBattleEvent(state, action.actor, { kind: 'inventory', action: partKind, skill: partSkillId, cast: actCast, inventory: state.marks });
-        }
+        if (!blooming && !settled && hitIndex+1===gainHit) settleMarks(item,part,partKind,targets);
         if (this.collectRows && (hitAny || hitCount === 1)) {
           state.rows.push({
             index: state.rows.length, segmentId: part.id, actor: part.actor, actorName: actor.name,
@@ -2555,13 +2597,14 @@ export class RotationRunner {
             startMs: blooming ? end : start, endMs: end, timeMs: end,
             durationMs: blooming ? 0 : joint || schedule ? actionMs : part.durationMs || action.durationMs, chainMs:blooming ? 0 : chainMs,
             delayMs: item === planned[0] ? action.delayMs : part.delayMs, targetCount: targets.length, damage: hitDamage,
-            ...(options.petCycle ? {hit:(options.petCycle.round-1)*hitCount+hitIndex+1,hitTotal:options.petCycle.rounds*hitCount}
+            ...(options.summonHit && options.summonHit.total>1 ? {hit:options.summonHit.hit,hitTotal:options.summonHit.total}
+              : options.petCycle ? {hit:(options.petCycle.round-1)*hitCount+hitIndex+1,hitTotal:options.petCycle.rounds*hitCount}
               : options.discharge ? {hit:(options.discharge.round-1)*hitCount+hitIndex+1,hitTotal:options.discharge.action.component.hits*hitCount}
               : hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
             enemies: this.snapshots(end),
             buffs: [...activeBuffs(effects, part.actor, end), ...snapshot.buffs],
             marks: { ...(hitIndex + 1 < gainHit ? item.marksBefore : item.marksAfter) },
-            marksBefore: { ...(hitIndex < gainHit ? item.marksBefore : item.marksAfter) }, ...(carry ? { carry } : {}),
+            marksBefore: { ...(settled && !hitIndex ? beforeReceipt : hitIndex < gainHit ? item.marksBefore : item.marksAfter) }, ...(carry ? { carry } : {}),
             skillStates: skillStatesSnapshot(state, this.input.actors, end),
             energy: energySnapshot(state), calculations,
           });
@@ -2692,7 +2735,19 @@ export class RotationRunner {
         }
         return true;
       };
+      let pendingSpawn=coffin ? start+coffin.spawn : undefined;
+      let pendingBuff=petBuffAt;
       for (const event of schedule.events) {
+        if (pendingSpawn!==undefined && pendingSpawn<=start+event.at) {
+          if (!advanceContact(pendingSpawn)) break;
+          updateCoffin();
+          pendingSpawn=undefined;
+        }
+        if (pendingBuff!==undefined && pendingBuff<=start+event.at) {
+          if (!advanceContact(pendingBuff)) break;
+          runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEffect',skillId:action.skillId},castTargets);
+          pendingBuff=undefined;
+        }
         if (!advanceContact(start+event.at)) break;
         resolvePart(planned[event.index],event.index,event.hit);
         // 同一攻击框先命中，再按实付触发超限和附伤。其余直接判定继续沿原播放器推进。
@@ -2705,6 +2760,7 @@ export class RotationRunner {
         if (!waveAlive(state,wave).length) break;
       }
       // 击杀停在致命一击；换波空档与后摇重叠，剩余判定不转移到新一波。
+      if (pendingSpawn!==undefined && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingSpawn)) updateCoffin();
       if (!state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length) {
         const windows=hero && schedule.tail===planned.length && carry!=='leave' ? recoveryWindows(schedule,timing.fps) : [];
         const earliest=windows.length ? start+windows[0].start : recoveryEnd;
