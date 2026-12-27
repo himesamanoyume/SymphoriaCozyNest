@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { attackTiming } from './attack-timing.mjs';
 import { jointTiming } from './joint-timing.mjs';
+import { petProjectiles } from './pet-projectiles.mjs';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
 const fields = text => Object.fromEntries(text.split(';').map(pair => pair.split('=')));
@@ -123,7 +124,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   const gateOwners=new Set(['10100843','10100813','10900104','10900143','10900149','10800512','10900113','10700213','10800213','11200213','10700313']);
   const petFrames={},storyHits=[];
   const repeatSkills=new Set([50002504,50005701,50009501,50009601,50009701,50012002,50013202,50017302,50017402,50017901,
-    50021101,50021201,50029301,50029401,50029501,50055801,50057401,50071301,50081201,50081701]);
+    50018001,50021101,50021201,50029301,50029401,50029501,50055801,50057401,50057501,50071301,50071401,50071501,50081201,50081701]);
   const repeatWindows={},petNodes={},ballShots=[],harvest={},seedShots=[];
   const multiSkills=new Set([50006901,50032001,50046903,50047001,50093301]);
   const multi={},rings=[];
@@ -153,6 +154,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   const grove={};
   const projectileRoots={valid:0,invalid:0};
   const attacks=attackTiming(timings,owners);
+  const projectiles=petProjectiles(timings,fields);
   const joint=jointTiming(jointIds,owners,timings);
   const conditional=conditionalHits(timings,elementRows);
   let healingRef;
@@ -174,6 +176,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
       if (state !== 'OK') continue;
       if (source==='bullet' && kind==='object') attacks.projectile(id,path,text);
       if (source==='skill') {
+        projectiles.read(kind,id,path,type,text,track,control);
         if (kind==='link' && ['50003901','50020701','50020801','50020901'].includes(id) && path.startsWith('resources.get_skillResourceMaps[0].get_bulletElements[')) (bulletLinks[id]??=[]).push(+text);
         if(id==='50030901' && kind==='link' && path==='resources.get_skillResourceMaps[0].get_bulletElements[0]')beamElement=+text;
         if(id==='50030901' && kind==='object' && type.endsWith('.ConfigRingShootDataConfig') && path.startsWith('player[0].')) {
@@ -550,12 +553,13 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     [500816005,189,0],[500816000,191,0],[500816002,194,0],[500816003,200,0]]);
   assert.equal(formulas.get('50081601'),'F_MIN((self.ATK[0]*B)/10000,(target.MAXHP[0]-target.CURRENT_HEALTH)*A/10000)');
   assert.deepEqual(petNodes,{50002504:{buff:24},50005701:{buff:15},50009701:{mark:19,buff:17},50012002:{payment:18},50017901:{mark:20,buff:20},
-    50006901:{buff:41},
+    50006901:{buff:41},50018001:{mark:20},
     50003801:{payment:64},50003901:{payment:65},50051701:{mark:1},50051801:{mark:1},50081501:{payment:184},50081601:{payment:200},
     50021101:{mark:10},50021201:{mark:10},50024801:{payment:115},50024901:{payment:105,debuff:155},50029301:{mark:26},50029401:{mark:28},
     50029501:{mark:22},50055801:{mark:23,buff:23}});
   const attackData=attacks.finish(contacts);
   Object.assign(attackData.petEvents,petNodes);
+  projectiles.finish(attackData.petEvents,petFrames);
   assert.deepEqual(bulletLinks,{50003901:[500039018,500039004],50020701:[500207001],50020801:[500208001,500208003],50020901:[500209002,500209001]});
   Object.assign(attackData.petEvents,{50007001:{mark:7,buff:7},50007201:{self:24},50009101:{buff:16},50013701:{self:23},
     50014001:{mark:20,buff:45},50023101:{buff:31},50055701:{mark:20,buff:20}});

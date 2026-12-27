@@ -17,6 +17,7 @@ export const {coffin:coffinTiming,behavior:summonBehavior}=rules.precision;
 export const petEventFrames:Readonly<Record<string,{
   buff?:number; mark?:number; self?:number; payment?:number; launch?:number; debuff?:number; execute?:number;
   shots?:readonly number[]; rings?:readonly (readonly number[])[]; beamElement?:number;
+  bursts?:readonly (readonly number[])[]; impact?:number; reset?:readonly number[];
 }>>=rules.precision.petEvents;
 export const repeatWindows:Readonly<Record<string,Record<number,{frame:number;frames:number;interval:number}>>>=rules.precision.repeatWindows;
 export const {wind:windTiming,collision:projectileContacts}=rules.precision;

@@ -6,6 +6,16 @@ import { petCondition } from './petConditions';
 
 const starTrait: Record<string, string> = { '50011701': '520180', '50011801': '520173', '50075301': '520181' };
 
+export const petHitNotes:Readonly<Record<string,string>>={
+  '50031302':'按25枚小炸弹全部命中的上限估算，巨大炸弹只算一次，共4击。',
+  '50008102':'七支冰矛按首击的削韧估算，后六击的判定尚不明确。',
+  '50008201':'环形散射按同一目标接触一枚能量球估算。',
+  '50071401':'地面冰刺按同一目标接触一枚估算。','50071501':'地面冰刺按同一目标接触一枚估算。',
+  '50051701':'种子按全中、落地荆棘按同一目标接触一次估算。','50051801':'种子按全中、落地荆棘按同一目标接触一次估算。',
+  '50017502':'按说明上限8击估算，单目标判定窗口只能还原6击。',
+  '50076601':'砸地和喷射的次数与判定窗口不完全吻合，按说明合计估算。',
+};
+
 /** 逐档编译的分段已含正文次数，条件附伤只在满足前置时追加。 */
 export function techniqueParts(skill?: PetSkill, facts?: PetCastFacts, traits?: readonly { id: string }[]): DamageComponent[] {
   const program = petProgram(skill);
@@ -16,7 +26,7 @@ export function techniqueParts(skill?: PetSkill, facts?: PetCastFacts, traits?: 
     type: 'normal', category: '奇波特技', canCrit: true, sourceText,
   });
   const parts: DamageComponent[] = program.parts.map(({ line, split, stage, ...part }, i) => ({
-    ...make(part, String(i), `${lines[line] ?? ''} · ${split ? '按同级倍率拆分，命中顺序按全中估算。' : '按技能说明估算，未拆分的总倍率按一段计。'}`),
+    ...make(part, String(i), `${lines[line] ?? ''} · ${petHitNotes[skill.id]??(split ? '按同级倍率拆分，命中顺序按全中估算。' : '按技能说明估算，未拆分的总倍率按一段计。')}`),
     native: !!part.nativeElementId, nativeSkillId: skill.id, petStage: stage, hitEvidence: split ? 'ratio' : 'description',
   }));
   const resolved=facts ? conditionalParts(skill.id,program,parts,facts,traits) : parts;

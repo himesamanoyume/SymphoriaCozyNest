@@ -22,6 +22,20 @@ it('214 个特技五档与两页一致，178 个有直接伤害，91 个有印�
   expect(petPrograms['50005801'][4].spend).toEqual({ kind: 'overload', element: '火', count: 1 });
 });
 
+it('五档星云飞弹、碎冰兔冰矛按本技能资源取削韧，绒心小弹逐枚计算且只引爆一次巨弹',()=>{
+  const {weakBreak,recovery}=read('rotation');
+  expect(weakBreak[500220002]).toBe(480);
+  expect(recovery[500220002]).toEqual([0,0,9999]);
+  expect(weakBreak[500081036]).toBe(2310);
+  for(let i=0;i<5;i++) {
+    expect(petPrograms[50022001][i].parts[0]).toMatchObject({nativeElementId:500220002,hits:10,ratio:[77.3,92.7,115.9,139.1,154.6][i]});
+    expect(petPrograms[50008102][i].parts[0]).toMatchObject({nativeElementId:500081036,hits:7});
+    expect(petPrograms[50031302][i].parts.map(p=>[p.nativeElementId,p.hits,p.ratio])).toEqual([
+      [500313001,25,[33.3,40,50,60,66.7][i]],[500313002,4,[50,60,75,90,100][i]],
+    ]);
+  }
+});
+
 it('正文次数只乘对应组，明确合计的火环不重复；低档变动不能静默套用', () => {
   for (const [id, hits] of [['50000102',[18]], ['50008503',[3,10]], ['50009203',[6]], ['50054401',[6]], ['50000702',[3]], ['50035601',[27,1,1]], ['50081901',[4]], ['50082001',[5]]] as const) {
     for (const row of petPrograms[id]) expect(row.parts.map(p => p.hits),id).toEqual(hits);

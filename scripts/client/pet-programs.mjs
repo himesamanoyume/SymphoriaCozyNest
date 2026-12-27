@@ -58,7 +58,9 @@ function stages(id, text) {
       const basis = m[3] === '攻击力' ? 'ATK' : m[3] === '防御力' ? 'DEF' : 'MAXHP';
       const prefix = direct.slice(start,m.index);
       start = m.index + m[0].length;
-      const hits = (m[1] === '四' ? 4 : Number(m[1] ?? 1)) * ticks * repetitions(prefix,text);
+      // 大量小炸弹没有正文总数。导入轨道另核 11+10+4 枚，巨大炸弹只计一次。
+      const bombs=id==='50031302' && prefix.includes('每枚炸弹命中敌方时');
+      const hits = (m[1] === '四' ? 4 : Number(m[1] ?? 1)) * ticks * (bombs?25:repetitions(prefix,text));
       if (!Number.isSafeInteger(hits) || hits < 1 || ratio <= 0) throw Error(`无效奇波伤害 ${id}/${sentence}`);
       parts.push({ line, basis, ratio, hits, element });
     }

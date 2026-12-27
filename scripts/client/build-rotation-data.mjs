@@ -210,7 +210,9 @@ for (const file of pages('element-config')) {
       // 布鲁达收尾无 310 标签，三个同播放器攻击框与冲锋六击的五档合计均吻合。
       const finisher=special.id==='50018602' && el==='500186002' && precision.contacts[special.id]?.[el]?.frames.length===3;
       const slash=special.id==='50063901' && /^50063900[2378]$/.test(el) && precision.contacts[special.id]?.[el];
-      if ((!/\b310\b/.test(f.get_types) && !finisher && !slash) || /擂台/.test(f.get_elementName) || !['1', '2'].includes(f.get_damageType)) continue;
+      // 星云连弹仅标 22/39；必须同时有十发、同播放器资源及匹配的五档伤害。
+      const missile=special.id==='50022001' && el==='500220002' && precision.petEvents[special.id].bursts[0].length===11 && rate===480;
+      if ((!/\b310\b/.test(f.get_types) && !finisher && !slash && !missile) || /擂台/.test(f.get_elementName) || !['1', '2'].includes(f.get_damageType)) continue;
       const formula = Number(/get_function_2=(\d+)/.exec(f.get_formulaParams)?.[1]);
       if (![2, 101].includes(formula)) continue; // 已损生命等条件公式不能折算为固定攻击倍率。
       const list = petRows.get(special.id) ?? [];
@@ -384,6 +386,15 @@ const pressure = cn.table('template_levelpressure').rows.map((r,i) => {
 });
 if (pressure.length !== 110) throw Error('等级压制表缺档');
 const petTechniques = compilePetPrograms(resources['pet-skills'], resources['pet-builds'], splitTechnique);
+for(const [id,el,count] of [[50022001,500220002,10],[50031302,500313001,25]]) {
+  if(petTechniques[id].some(p=>p.parts[0].nativeElementId!==el || p.parts[0].hits!==count))throw Error(`弹道伤害归属变化 ${id}`);
+}
+// 024 属于另一招。当前资源只有第一段高击飞 036，后续六击缺父子弹证据，暂按同一资源估算。
+for(const [i,{parts}] of petTechniques[50008102].entries()) {
+  const row=petRows.get('50008102').find(p=>p.el===500081036);
+  if(row.rate!==2310 || row.ratios[i]!==parts[0].ratio || parts[0].hits!==7)throw Error('碎冰兔冰矛归属变化');
+  parts[0].nativeElementId=row.el;
+}
 bindPetHits(petTechniques,precision.petFrames,petRows);
 for(const [id,windows] of Object.entries(precision.repeatWindows)) for(const {parts} of petTechniques[id]) {
   for(const [el,window] of Object.entries(windows)) {
