@@ -18,7 +18,7 @@ import { actionNames, alternateOnly, bindCast, chargedName, fallElements, labelS
 import { bindDerived, expandStages, segmentPlan } from '../combat/rules/segmentPatterns';
 import { withReferences } from '../combat/formulas/segmentGroups';
 import { bindHeavyHits } from '../combat/rules/derivedHeavy';
-import { arrowHits, groupedHits, hitSequence, projectileHits } from '../combat/formulas/hits';
+import { arrowHits, directGroup, groupedHits, hitSequence, projectileHits } from '../combat/formulas/hits';
 import type { DamageComponent, DamageType, ParsedSkill } from "./skills";
 
 export interface LocalDamageData {
@@ -671,6 +671,10 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     candidates = orderCandidates(parsed.id, text, children, candidates, byCategory);
     const arrows = arrowHits(text, children, candidates);
     if (arrows) return attach(arrows.block, arrows.counts, 'description');
+    if(!equalHitGroups[text.key]&&bundle?.formulas&&candidates.every(i=>bundle.formulas!.elements[children[i].nativeElementId!]?.formulas[0]===1)) {
+      const direct=directGroup(text,children,candidates);
+      if(direct)return attach(candidates,direct,'windows');
+    }
     if (text.hits === 1 && !text.mark && !text.markParent) {
       const sum = candidates.reduce((n, i) => n + children[i].hits * children[i].ratio, 0);
       const extra = uniqueExtraHits(candidates.map(i => children[i].ratio), text.ratio - sum);

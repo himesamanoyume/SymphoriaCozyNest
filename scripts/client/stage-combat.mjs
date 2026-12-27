@@ -8,6 +8,7 @@ import { combatSource } from './combat-source.mjs';
 import { readBatch, inspectBatch, diffBatch } from './combat-data.mjs';
 import { ruleSources, ruleLock, ruleChanges } from './rule-sources.mjs';
 import { checkSkillCosts, skillCostRows } from './skill-costs.mjs';
+import { extensionReview } from './roster.mjs';
 
 const [input, game, wanted] = process.argv.slice(2);
 if (!input || !game) throw Error('请指定导出目录、客户端游戏版本和可选的导出批次');
@@ -22,17 +23,25 @@ console.log(`临时批次：${stage}`);
 for (const folder of ['public/data', 'src/data', 'src/rotation']) mkdirSync(join(stage, folder), { recursive: true });
 copyFileSync('src/data/combat-manifest.json', join(stage,'src/data/combat-manifest.json'));
 function run(script, ...args) {
-  execFileSync(process.execPath, [resolve('scripts/client', `${script}.mjs`), ...args], { cwd: stage, env, windowsHide: true, stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync(process.execPath, [resolve('scripts/client', `${script}.mjs`), ...args], { cwd: stage, env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
 }
-run('build-rotation-data', dir);
-run('compile-effect-values', '--check');
+try {
+  run('build-rotation-data', dir);
+  run('compile-effect-values', '--check');
+} catch(error) {
+  writeFileSync(join(stage,'review.json'),JSON.stringify({version,game,errors:[error.stderr?.toString()||error.message],incomplete:true},null,2),'utf8');
+  throw error;
+}
 const next = readBatch(stage);
 const { manifest, errors } = inspectBatch(next);
-const changes = diffBatch(readBatch(), next);
+const before=readBatch();
+const changes = diffBatch(before, next);
 const rules = ruleChanges(JSON.parse(readFileSync('scripts/client/rules.lock.json', 'utf8')), ruleLock(ruleSources(next)));
 const costs = checkSkillCosts(next['hero-skills'], skillCostRows(dir, version));
 errors.push(...costs.errors);
-writeFileSync(join(stage, 'review.json'), JSON.stringify({ manifest, errors, changes, rules, costs }, null, 2), 'utf8');
+const extension=extensionReview(before,next,rules);
+writeFileSync(join(stage, 'review.json'), JSON.stringify({ manifest, errors, changes, rules, costs,extension }, null, 2), 'utf8');
+console.log(`新增角色 ${extension.heroes.length}，新增奇波 ${extension.pets.length}，技能或定弦需审阅 ${extension.review.length} 档`);
 console.log(`主动技能（含星临者双外观）：星鸣 ${costs.counts.echo}、星决 ${costs.counts.ultimate}、星携 ${costs.counts.carry} 档；星携冷却口径不同 ${costs.carryDifferences.length} 档，单列待核`);
 console.log(`需复核规则 ${rules.length} 档；候选指纹 ${manifest.batch}`);
 for (const rule of rules.slice(0, 20)) console.log(rule.key, rule.kind);

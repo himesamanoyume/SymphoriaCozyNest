@@ -121,7 +121,7 @@ for (const pet of pets) {
 const {unlocks,counters,heroSkills:heroIds,techniques:petSpecialIds,joints:jointIds}=verifyRoster({heroes,pets,cn,grades,
   levels:levelRows,upgrades:table('pet-skill'),baseOnly:combatSource.baseOnly});
 const crossChecks=checkSkillTables(cn,rows,table,counters);
-const {compilePetScales,...precision}=compilePrecision(dir,pages,rows,timings,elementRows,jointIds);
+const {compilePetScales,mixedTracks,...precision}=compilePrecision(dir,pages,rows,timings,elementRows,jointIds);
 for (const row of rows('skillsubLogic')) {
   const f = fields(row), id = f.get_skillId;
   logic.set(id, f);
@@ -213,7 +213,8 @@ for (const file of pages('element-config')) {
       const formula = Number(/get_function_2=(\d+)/.exec(f.get_formulaParams)?.[1]);
       if (![2, 101].includes(formula)) continue; // 已损生命等条件公式不能折算为固定攻击倍率。
       const list = petRows.get(special.id) ?? [];
-      list.push({ el: Number(el), element: '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)], rate, ratios: special.ratios });
+      const direct=/\bget_function_1=1\b/.test(f.get_formulaParams)&&f.get_damageType==='1';
+      list.push({ el: Number(el), element: '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)], rate, ratios: special.ratios,direct });
       petRows.set(special.id, list);
     }
     if (rate > 0) weakBreak[el] = rate;
@@ -386,7 +387,7 @@ for(const [i,{parts}] of petTechniques[50008102].entries()) {
   if(row.rate!==2310 || row.ratios[i]!==parts[0].ratio || parts[0].hits!==7)throw Error('碎冰兔冰矛归属变化');
   parts[0].nativeElementId=row.el;
 }
-bindPetHits(petTechniques,precision.petFrames,petRows);
+bindPetHits(petTechniques,precision.petFrames,petRows,precision.contacts,mixedTracks);
 for(const [id,windows] of Object.entries(precision.repeatWindows)) for(const {parts} of petTechniques[id]) {
   for(const [el,window] of Object.entries(windows)) {
     const rows=parts.filter(p=>p.nativeElementId===+el);

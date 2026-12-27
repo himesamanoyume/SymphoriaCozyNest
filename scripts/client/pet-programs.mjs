@@ -82,7 +82,7 @@ function cost(mark) {
 
 // 仅接入能在同一个播放器内逐档、逐阶段还原的攻击。保留旧编辑行，避免同倍率
 // 分组拆开后改变旧轴的目标数、等待和支付。个别行跨越其他行，按帧合并执行。
-export function bindPetHits(programs, frames, petRows) {
+export function bindPetHits(programs, frames, petRows, contacts={},mixedTracks=new Set()) {
   const reviewed=[50002616,50006701,50006801,50009801,50012901,50013001,50013101,50013501,50018101,50018702,50021601,50024501,
     50025501,50026202,50032101,50035401,50035501,50059903,50060003,50060103,50063901,50075503,50081401];
   for(const id of reviewed) {
@@ -110,6 +110,43 @@ export function bindPetHits(programs, frames, petRows) {
       if(pool.length) throw Error(`遗漏攻击 ${id}`);
     }
   }
+  bindDirectPrograms(programs,frames,petRows,contacts,mixedTracks,new Set(reviewed.map(String)));
+}
+
+export function bindDirectPrograms(programs,frames,petRows,contacts,mixedTracks,reviewed=new Set()) {
+  for(const [id,levels] of Object.entries(programs)) {
+    if(reviewed.has(id)||mixedTracks.has(id)||!frames[id]||!contacts[id])continue;
+    const rows=petRows.get(id)??[];
+    const hits=directPetGroups(levels,frames[id],rows,contacts[id]);
+    if(!hits)continue;
+    for(const [i,level] of levels.entries())for(const [j,part] of level.parts.entries()) {
+      const nativeHits=hits[i][j];
+      // 已有单一元素可直接读同一轨道，不改旧产物和轴键。
+      if(nativeHits.every(([,el])=>part.nativeElementId===el))continue;
+      Object.assign(part,{nativeHits,nativeElementId:nativeHits[0][1],split:true});
+    }
+  }
+}
+
+// 用完整五档向量确认元素身份。只接入直接攻击，混合弹道、多播放器、重复接触和条件组留待独立核查。
+export function directPetGroups(levels,frames,rows,contacts) {
+  if(levels.length!==5||!frames.length||!levels[0].parts.length||levels.some(p=>p.parts.length!==levels[0].parts.length))return;
+  const tracks=frames.slice().sort((a,b)=>a[0]-b[0]);
+  const expected=Object.entries(contacts).flatMap(([el,t])=>t.player===0?t.frames.map(f=>[f,+el]):[[0,0]]).sort((a,b)=>a[0]-b[0]);
+  if(JSON.stringify(expected)!==JSON.stringify(tracks)||tracks.some(([frame],i)=>frame<=0||frame===tracks[i-1]?.[0]))return;
+  const pool=tracks.map(([frame,el])=>({frame,row:rows.find(r=>r.el===el)}));
+  if(pool.some(t=>!t.row||!t.row.direct||t.row.ratios.length!==5)||new Set(pool.map(t=>t.row.el)).size!==rows.length)return;
+  const result=levels.map(()=>[]);
+  for(const [j,part] of levels[0].parts.entries()) {
+    if(!Number.isSafeInteger(part.hits)||part.hits<1||part.hits>pool.length)return;
+    const group=pool.splice(0,part.hits);
+    for(const [lv,level] of levels.entries()) {
+      const p=level.parts[j];
+      if(p.hits!==part.hits||p.basis!=='ATK'||p.element!==part.element||group.some(t=>t.row.element!==p.element||t.row.ratios[lv]!==p.ratio))return;
+      result[lv].push(group.map(t=>[t.frame,t.row.el,t.row.ratios[lv]]));
+    }
+  }
+  if(!pool.length)return result;
 }
 
 export function compilePetPrograms(pets, builds, split) {

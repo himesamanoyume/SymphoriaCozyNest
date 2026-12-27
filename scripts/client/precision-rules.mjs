@@ -124,7 +124,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   gates[107003167]=[107003150,899,98,599,95,107003424];
   gates[111001332]=[111001333,799,111001569,299,111001570,111001334];
   const gateOwners=new Set(['10100843','10100813','10900104','10900143','10900149','10800512','10900113','10700213','10800213','11200213','10700313']);
-  const petFrames={},storyHits=[];
+  const petFrames={},storyHits=[],mixedTracks=new Set();
   const repeatSkills=new Set([50002504,50005701,50009501,50009601,50009701,50012002,50013202,50017302,50017402,50017901,
     50018001,50021101,50021201,50029301,50029401,50029501,50055801,50057401,50057501,50071301,50071401,50071501,50081201,50081701]);
   const repeatWindows={},petNodes={},ballShots=[],harvest={},seedShots=[];
@@ -172,6 +172,9 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
       index++;
       if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t') && !line.startsWith('values\tskill\t40001128\t') && !line.startsWith('values\tskill\t107002') && !(line.startsWith('link\tskill\t') && line.includes('.get_bulletElements['))) continue;
       const [kind,source,id,path,state,type,via,text] = line.split('\t');
+      if(source==='skill'&&id.startsWith('5')&&path.startsWith('player[')&&
+        (state!=='OK'||!path.startsWith('player[0]')||/Config(CreateBullet|Summon|TConsumePack|TSwitchSkillIndex)/.test(type)||
+          /get_(?:timelineGroupIndex|trackGroupIndex)=[1-9]/.test(text)))mixedTracks.add(id);
       if (source==='bullet' && kind==='object' && path==='root') {
         if (state==='OK') projectileRoots.valid++;
         if (state==='INVALID') projectileRoots.invalid++;
@@ -594,7 +597,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     attackData.petEvents[id].execute=element;
     attackData.petEvents[id].hits=rows.flatMap(([el,f,length])=>Array.from({length:length?Math.ceil(length/12):1},(_,i)=>[f+i*12,el]));
   }
-  return {digest,profiles,marks,contacts,paidVariants,petFrames,compilePetScales:scales.finish,repeatWindows,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attackData,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  return {digest,profiles,marks,contacts,paidVariants,petFrames,mixedTracks,compilePetScales:scales.finish,repeatWindows,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attackData,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

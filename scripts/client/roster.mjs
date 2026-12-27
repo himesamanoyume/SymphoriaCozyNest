@@ -81,3 +81,42 @@ export function verifyRoster({heroes,pets,cn,grades,levels,upgrades,baseOnly}) {
   }
   return {unlocks,counters,heroSkills,techniques,joints};
 }
+
+/** 规则锁包含持有者。新增共用技能的物种不改变技能编号，仍需核对升级、受益者与组合条件。 */
+export function extensionReview(before,next,changes) {
+  const added=name=>Object.keys(next[name]).filter(id=>!before[name][id]);
+  const heroes=added('hero-skills'),pets=added('pet-skills');
+  const owners=new Map();
+  for(const [id,hero] of Object.entries(next['hero-skills']))for(const skill of hero.skills)owners.set(skill.id,id);
+  const links=new Map();
+  for(const [pet,profile] of Object.entries(next['pet-skills']))for(const skill of profile.skills) {
+    if(!links.has(skill.id))links.set(skill.id,[]);
+    links.get(skill.id).push(pet);
+  }
+  const review=[];
+  for(const change of changes) {
+    const [type,id,level]=change.key.split(':');
+    if(!['skill','grade','pet','trait','factor'].includes(type))continue;
+    const program=type==='pet'?next.shared.petTechniques[id]?.[level-1]:undefined;
+    const reasons=[];
+    if(type==='skill'||type==='grade')reasons.push('核对动作、定弦门槛、支付、状态与交接');
+    const owner=owners.get(id);
+    const row=type==='skill'&&owner?next['hero-skills'][owner].skills.find(s=>s.id===id)?.levels?.find(l=>l.level===+level):undefined;
+    const clauses=row?.description.split(/[。；\n]+/).filter(Boolean)??[];
+    if(clauses.some(s=>/若|仅|持有|条件|有概率|触发|叠加|层|期间|召唤|每隔|替换/.test(s)))reasons.push('存在条件或派生，需核对实际授权，不按无条件效果放行');
+    if(type==='trait'||type==='factor')reasons.push('核对属性、触发与适用对象');
+    if(type==='pet') {
+      if(!program)reasons.push('核对合击、普通技能或已移除来源');
+      else {
+        if(!program.parts.length)reasons.push('无已编译直伤，核对治疗、控制或未识别伤害');
+        if(program.parts.some(p=>!p.nativeHits&&next.shared.precision.contacts[id]?.[p.nativeElementId]?.frames.length!==p.hits))
+          reasons.push('判定不完整，核对弹道、分支和重复接触');
+        if(program.scales)reasons.push('核对缩放属性及受益者');
+        if(program.gain||program.spend)reasons.push('核对产印与实付时点');
+        reasons.push('核对附加条件、同目标次数及共用物种');
+      }
+    }
+    review.push({...change,owners:type==='pet'?links.get(id):type==='skill'&&owner?[owner]:type==='grade'?[id]:undefined,reasons,clauses});
+  }
+  return {heroes,pets,review};
+}

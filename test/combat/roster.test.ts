@@ -1,5 +1,16 @@
 import {expect,it} from 'vitest';
-import {verifyRoster} from '../../scripts/client/roster.mjs';
+import {extensionReview,verifyRoster} from '../../scripts/client/roster.mjs';
+import {bindDirectPrograms,compilePetPrograms,directPetGroups} from '../../scripts/client/pet-programs.mjs';
+import {simpleCastBonus} from '../../src/combat/rules/mainSkills';
+import {directGroup} from '../../src/combat/formulas/hits';
+import {compileSkills} from '../../src/combat/axisCompiler';
+import {teamReplay} from '../../src/combat/replayTeam';
+import {DEFAULT_TARGET} from '../../src/logic/damage';
+import {contactFrames} from '../../src/data/combatRules';
+import {petPrograms} from '../../src/combat/rules/petProgram';
+import {simulateRotation} from '../../src/rotation/engine';
+import {assembleTeam,targetWave,type Catalog} from '../../scripts/client/rotation-execution';
+import {bundle,data,heroes,read} from './fixtures/data';
 import {verifyScaleRows} from '../../scripts/client/pet-scales.mjs';
 
 function sample() {
@@ -36,4 +47,84 @@ it('同一缩放正文可绑定多个属性，跨档换绑、歧义或缺句不�
   expect(()=>verifyScaleRows('new',[{scales:[a,a]}],{1:{...first,levels:first.levels.slice(0,1)}})).toThrow();
   programs[2].scales.reverse();
   expect(()=>verifyScaleRows('new',programs,{1:first,3:second})).toThrow();
+});
+
+it('新角色与新奇波不用专属分支，直接框同倍率分组、施放增益和实际回放均可用',()=>{
+  const id='198765',skill=id+'12',pet='598765',technique=pet+'01';
+  const hero={...data.heroes.find(h=>h.id==='102001')!,name:'试验员',id,grades:[]};
+  const levels=Array.from({length:12},(_,i)=>({level:i+1,cooldownSeconds:2,energyCost:0,
+    description:`【星鸣技】造成${(20+i)*3}%攻击力的风属性伤害。施放星鸣技后，自身暴击率提高10%，持续3秒。`}));
+  const profile={...heroes['102001'],name:hero.name,skills:[{id:skill,kind:'星鸣技',title:'试验风场',body:levels[0].description,levels}]};
+  const source=structuredClone(bundle),formula=source.formulas!,els=[198765001,198765002];
+  source.tree.skills[skill]=['试验风场','0',1];
+  source.local.skills[skill]={};
+  for(const [i,el] of els.entries()) {
+    formula.elements[el]={...formula.elements[102001043],params:Array(26).fill(0)};
+    source.names.elements[el]=[`小技能 第${i+1}组`,'直接伤害'];source.attrs.elements[el]=[2,1,'星鸣技'];
+    for(const {level} of levels) {
+      (source.local.skills[skill][level]??=[]).push([el,19+level]);
+      formula.overrides[`${skill}:${level}:${el}`]={rows:[100000+level*2+i],duration:0,params:{1:(19+level)*100}};
+    }
+  }
+  const contacts={ [els[0]]:{player:0,frames:[6,12]},[els[1]]:{player:0,frames:[24]} };
+  const petData=read('pet-skills'),builds=read('pet-builds'),rotation=read('rotation');
+  const petSkill={...petData['500573'].skills[0],id:technique,descriptions:[[1,2,3,4,5].map(i=>`造成3次${i*10}%攻击力的暗属性伤害。`)]};
+  const nextPet={...petData['500573'],skills:[petSkill,petData['500573'].skills.at(-1)]};
+  builds.pets[pet]={...builds.pets['500573'],traits:[],marks:[]};
+  const programs=compilePetPrograms({[pet]:nextPet},builds,undefined) as typeof petPrograms;
+  const ids=[598765001,598765002],ratios=[10,20,30,40,50];
+  const rows=ids.map(el=>({el,ratios,element:'暗',direct:true}));
+  const frames=[[6,ids[0]],[12,ids[1]],[18,ids[1]]];
+  const tracks={[ids[0]]:{player:0,frames:[6]},[ids[1]]:{player:0,frames:[12,18]}};
+  const hits=directPetGroups(programs[technique],frames,rows,tracks)!;
+  expect(hits[4][0]).toEqual([[6,598765001,50],[12,598765002,50],[18,598765002,50]]);
+  expect(directPetGroups(programs[technique],frames,[rows[0],{...rows[1],direct:false}],tracks)).toBeUndefined();
+  expect(directPetGroups(programs[technique],frames,rows,{...tracks,[ids[1]]:{...tracks[ids[1]],player:1}})).toBeUndefined();
+  expect(directPetGroups(programs[technique],frames,[rows[0],{...rows[1],ratios:[10,20,31,40,50]}],tracks)).toBeUndefined();
+  const bind=(mixed:Set<string>)=>bindDirectPrograms(programs,{[technique]:frames},new Map([[technique,rows]]),{[technique]:tracks},mixed);
+  bind(new Set([technique]));
+  expect(programs[technique][0].parts[0].nativeHits).toBeUndefined();
+  bind(new Set());
+  expect(programs[technique].map(p=>p.parts[0].nativeHits)).toEqual(hits.map((p:number[][][])=>p[0]));
+  rotation.joint.pets[pet]={...rotation.joint.pets['500573'],techniqueId:technique};
+  rotation.petTechniques[technique]=programs[technique];
+  rotation.petEnergy[technique]={max:10,initial:10,cost:10,cooldownMs:5000};
+  rotation.skills[technique]=rotation.skills[skill]={frames:60,fps:60,seconds:1};
+  const catalog:Catalog={heroes:{[id]:profile},loadout:{...data,heroes:[hero]},pets:{[pet]:nextPet},builds,bundle:source,data:rotation,souls:read('soulessence')};
+  expect(contactFrames[skill]).toBeUndefined();expect(petPrograms[technique]).toBeUndefined();
+  // 模拟新批次装载，只在本用例注入两张共用数据表，结束后恢复。
+  const registry=contactFrames as Record<string,typeof contacts>;
+  registry[skill]=contacts;petPrograms[technique]=programs[technique];
+  try {
+    const member={heroId:id,level:100,grade:0,pet,equipment:[]};
+    for(const {level} of levels) {
+      const selected={[skill]:level};
+      const compiled=compileSkills(id,profile,selected,source,0)[0].damage.filter(d=>!d.reference);
+      expect(compiled.map(d=>[d.nativeElementId,d.hits,d.ratio])).toEqual([[els[0],2,19+level],[els[1],1,19+level]]);
+      expect(directGroup({...compiled[0],hits:1,ratio:(19+level)*3},compiled,[0,1],{[skill]:{...contacts,[els[1]]:{player:1,frames:[24]}}})).toBeUndefined();
+      const result=teamReplay({data:catalog.loadout,hero,heroSkills:catalog.heroes,mainIndex:0,petMap:catalog.pets,petBuildData:builds,
+        skillSelections:{[id]:selected},axis:compiled.map(component=>({component,consume:{},produce:{}})),battle:{},targetFor:()=>DEFAULT_TARGET})([member]);
+      expect(result.axisResult.total).toBeGreaterThan(0);
+      expect(result.axisResult.rows[0].snapshot!.bonuses.find(b=>b.sourceId===skill)?.attributes).toEqual({7:1000});
+      expect(result.technique.parts.map(p=>p.component.nativeElementId)).toEqual([ids[0],ids[1],ids[1]]);
+      const team=assembleTeam(catalog,[member],{[id]:selected});
+      const segments=team.replay([skill,technique].map(key=>team.actions.find(a=>a.skillId===key)!));
+      const run=simulateRotation({actors:team.actors,data:rotation,segments,waves:targetWave(),effects:[],strict:true});
+      expect(run.completed).toBe(true);
+      expect(run.rows.map(r=>r.timeMs-r.startMs)).toEqual([100,200,400,100,200,300]);
+      expect(run.rows.map(r=>r.calculations![0].result.component.ratio)).toEqual([19+level,19+level,19+level,50,50,50]);
+      expect(run.rows[0].buffs.some(b=>b.name.includes('试验风场'))).toBe(true);
+    }
+  } finally {delete registry[skill];delete petPrograms[technique];}
+});
+
+it('未知前提不按无条件施放发放，新物种共用特技仍有逐档审阅记录',()=>{
+  expect(simpleCastBonus('施放星鸣技后，全队防御力提高12.5%，持续8秒')).toMatchObject({party:true,attributes:{1003:1250}});
+  expect(simpleCastBonus('仅持有两枚暗印记时，施放星鸣技后，全队防御力提高12.5%，持续8秒')).toBeUndefined();
+  const before={'hero-skills':{},'pet-skills':{'500573':{skills:[{id:'50057301'}]}}};
+  const next={'hero-skills':{198765:{skills:[{id:'19876512'}]}},'pet-skills':{...before['pet-skills'],598765:{skills:[{id:'50057301'}]}},
+    shared:{petTechniques:{50057301:[{parts:[]}]},precision:{contacts:{}}}};
+  const r=extensionReview(before,next,[{key:'pet:50057301:1',kind:'变化'},{key:'skill:19876512:1',kind:'新增'}]);
+  expect(r.heroes).toEqual(['198765']);expect(r.pets).toEqual(['598765']);
+  expect(r.review[0].owners).toEqual(['500573','598765']);expect(r.review[0].reasons[0]).toContain('未识别');
 });

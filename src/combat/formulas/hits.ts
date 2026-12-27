@@ -126,6 +126,26 @@ export function groupedHits(text: DamageComponent, children: DamageComponent[], 
   return block;
 }
 
+/** 常规单动作的完整判定。所有候选均须直接来自同一播放器；不从若干子集中凑合计。 */
+export function directGroup(text:DamageComponent,children:DamageComponent[],available:number[],tracks=contactFrames) {
+  if(!available.length||text.hits!==1||text.type!=='normal'||text.secondary||text.mark||text.markParent)return;
+  const first=children[available[0]],owner=first.nativeSkillId;
+  if(!owner||!tracks[owner]||available.length!==Object.keys(tracks[owner]).length)return;
+  let total=0,previous=-1;
+  const counts:number[]=[];
+  for(const i of available) {
+    const part=children[i],track=tracks[owner][part.nativeElementId!];
+    if(part.nativeSkillId!==owner||part.nativeAction!==first.nativeAction||part.secondary||part.summon||!part.formula||
+      !track||track.player!==0||!track.frames.length||track.frames.some((frame,j)=>!Number.isInteger(frame)||frame<1||j&&frame<=track.frames[j-1])||
+      track.frames[0]<=previous)return;
+    previous=track.frames[track.frames.length-1];
+    counts.push(track.frames.length);
+    total+=part.formula.baseRatio*track.frames.length;
+  }
+  if(Math.abs(total-text.ratio)>0.501)return;
+  return counts;
+}
+
 // 只保留已明确区分归属的投射物推导。次数是对同一动作各级正文的假设，不把每级商取整当证据。
 const projectileCounts: Record<string, number> = {
   '48005601:107001099': 3, '48005602:107001137': 5, '48005603:107001138': 5,

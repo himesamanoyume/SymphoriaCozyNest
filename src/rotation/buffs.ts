@@ -369,8 +369,8 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
   // 已编译的技能完全交给事件规则，不能再从正文重复发放。
   const misha = hero.id === '107002';
   const coffin = hero.id === '101014';
-  const fullProgram = hero.id!=='107001' && hero.id!=='199002';
-  const text = fullProgram ? {} : extractRotationTextBuffs({owner, hero, member, heroSkillsData:heroData, levels, elements, grade});
+  const legacyText = hero.id==='107001' || hero.id==='199002';
+  const text = legacyText ? extractRotationTextBuffs({owner, hero, member, heroSkillsData:heroData, levels, elements, grade}) : {};
   const staticBuffs: RotationBuffDef[] = text.static ?? [];
   const triggers = text.triggers ?? [];
   const stagger = (id:string,name:string,percent:number,seconds:number,trigger:RotationBuffTrigger,maxStacks=1) => {
@@ -406,7 +406,7 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
   // 同组不同来源必须保留各自的有效期，在每击结算时再择强。
   const dedupStatic = [...new Map(staticBuffs.map(def => [def.id, def])).values()];
   const program = safeProgram(stats);
-  if (fullProgram) {
+  if (!legacyText) {
     const skills = mainSkillProgram(hero, member.level, grade, heroData?.skills ?? [], levels);
     if (hero.id==='102001') {
       const will=willProgram({grade});

@@ -343,6 +343,17 @@ const rules: Readonly<Record<string, MainRule>> = {
   },
 };
 export const mainSkillIds = new Set(Object.keys(rules));
+const mainSkillOwners = new Set([...mainSkillIds].map(id=>id.slice(0,6)));
+
+/** 仅接受完整、无附加前提的常见施放句。未知条件保留在导入审阅，不按关键词套常驻。 */
+export function simpleCastBonus(sentence:string) {
+  const match=/^(?:【(?:星鸣技|星决技|星携技)】)?施放(星鸣技|星决技|星携技)后，(自身|全队)(攻击力|防御力|暴击率|暴击伤害|强度)提高(\d+(?:\.\d+)?)%，持续(\d+(?:\.\d+)?)秒$/.exec(sentence.trim());
+  if(!match)return;
+  const [,action,scope,stat,gain,duration]=match;
+  const attr=({攻击力:'1001',防御力:'1003',暴击率:'7',暴击伤害:'8',强度:'1229'} as Record<string,string>)[stat];
+  if(!(+duration>0&&+gain>0))return;
+  return {action,party:scope==='全队',attributes:{[attr]:Math.round(+gain*100)},seconds:+duration};
+}
 
 // 同一技能有多条描述时只读与该触发对应的数值。与队友相同，攻击/强度等面板用基点，易伤用百分数。
 export function mainSkillProgram(hero: HeroData, level: number, grade: number, skills: readonly Skill[], selections?: Readonly<Record<string, number>>) {
@@ -374,6 +385,13 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
       return status;
     }
     rules[id]?.({ id, hero, level, grade, row, source, program, pct, cast, hit, spend, grant });
+    if(!mainSkillOwners.has(hero.id)&&hero.id!=='107001'&&hero.id!=='199002'&&
+      !/若|仅|持有|条件|概率|触发|叠加|层|期间|召唤|每隔|替换/.test(row.description)) {
+      for(const sentence of new Set(row.description.split(/[。；\n]/))) {
+        const bonus=simpleCastBonus(sentence);
+        if(bonus)grant({kind:'cast',action:bonus.action},{attributes:bonus.attributes,...bonus.party&&{recipient:'party' as const}},bonus.seconds);
+      }
+    }
     const pursuit = id.endsWith('13') && pursuitActions(hero.id);
     if (pursuit) {
       const status = grant(pursuit.map(skill => ({ kind: 'spend', skill })), { breakNonOverload: 10 }, undefined, 6, 'event');
