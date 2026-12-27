@@ -280,11 +280,11 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         }
         if (id==='11200101'&&rows.some(d=>d.key==='11200101:4')) return record('操作假设','第三型满蓄按蓄力九击后接释放四击，松键估在第92帧，提前释放只取播放器2的三击',[...links,'bindHeavyHits','11200110','11200141']);
         if (id==='10700301'&&rows.some(d=>d.castGroup==='10700301:3')) return record('操作假设','第三型持续接触按正文上限十击与六击，末段四击，207帧选择引爆分支',[...links,'bindHeavyHits','10700310']);
+        if (rows.some(d=>d.key==='10800212:0' && d.nativeHits)) return record('操作假设','智慧之灵按生成即启动和继承角色面板全中估算，基础40击，一定弦延长至80击',[...links,'48006801','48006101']);
         if (rows.some(d => d.hitEvidence === 'contacts' || d.hitEvidence === 'ratio' || d.summon)) return record('操作假设', '按全中或召唤继承估算，不是实测', links);
         const fallback = rows.filter(d => !d.reference && !d.native && !d.nativeHits);
         if (fallback.length) {
           const sources: Record<string, string> = {
-            '10800212:0': '智慧之灵撞击按本次召唤正文计伤，不补召唤期间的额外攻击',
             '10900121:1': '星携派生追击使用本级正文，须满足追击窗口',
             '19900801:2': '喵喵连击按已触发的本体命中派生真伤，不能单独施放',
           };

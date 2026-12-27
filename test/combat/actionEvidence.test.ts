@@ -14,7 +14,7 @@ it('伤害来源使用实际引爆变体、印记条款及同档公式，不能�
   const x = skills('101010'), evidence = actionEvidence(x);
   expect(evidence(x[0].damage.find(d => d.key === '10101001:4')!)).toContain('次数按同动作单枚倍率与合计推导');
   const water = skills('108002');
-  expect(actionEvidence(water)(water.flatMap(s=>s.damage).find(d=>d.key==='10800212:0')!)).toContain('按技能正文估算');
+  expect(actionEvidence(water)(water.flatMap(s=>s.damage).find(d=>d.key==='10800212:0')!)).toContain('一定弦延长至80击');
   expect(evidence(x[0].damage.find(d => d.mark)!)).toContain('合并为一次命中');
   expect(evidence(x.find(s => s.id === '10101013')!.damage.find(d => d.mark)!)).toContain('每枚单算');
   expect(evidence(markExtras('10101013', '火', 1)[0])).toContain('6 跳');

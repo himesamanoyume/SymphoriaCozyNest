@@ -4,15 +4,25 @@ import { contactOf } from '../combat/formulas/contacts';
 import { contactFrames, launchTracks, spiritTiming, summonBehavior } from '../data/combatRules';
 import { volleyTimes } from './contacts';
 
-export interface SpiritAttack { time:number; part:RotationSegment; hit:number; total:number }
+export interface SpiritAttack { time:number; part:RotationSegment; hit:number; total:number; cast?:number }
 
-export interface SpiritCycle {
-  kind: '勇气之灵';
+export type SpiritCycle = ({kind:'勇气之灵'} | {kind:'智慧之灵';key:symbol}) & {
   action: RotationSegment;
   next: number;
   round: number;
   readonly attacks: readonly SpiritAttack[];
   wave?: number;
+}
+
+/** 图腾组按出生即启动、每轮重新选敌估算。手填收支、行前条件和充能只属于本体。 */
+export function wisdomCycle(action:RotationSegment, born:number, cast:number, hits:NonNullable<DamageComponent['nativeHits']>):SpiritCycle {
+  const attacks=hits.map(([frame,nativeElementId,ratio],index)=>{
+    const component={...action.component,hits:1,nativeHits:undefined,hitFrames:[frame],nativeElementId,ratio,summonCast:false};
+    const part:RotationSegment={...action,component,kind:'召唤物',parts:undefined,beforeAction:undefined,
+      requirePayment:false,heals:false,durationMs:0,chainMs:0,cooldownMs:0,hitCooldownMs:undefined,energyCost:0,consume:{},produce:{},delayMs:0};
+    return {part,cast,time:born+Math.round(frame*1000/60),hit:index+1,total:hits.length};
+  });
+  return {kind:'智慧之灵',key:Symbol(),action,attacks,round:0,next:attacks[0].time};
 }
 
 /** 四招的动作时长来自同级原生动作，冷却和初始等待由双端校验器核对。

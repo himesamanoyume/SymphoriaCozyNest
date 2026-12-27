@@ -31,6 +31,7 @@ export function actionEvidence(skills: readonly ParsedSkill[]) {
     else if (d.inactiveVariant) source.push('旧轴并列轨道，不另计伤。');
     else if (d.markParent) source.push(`印记附伤 · ${d.sourceText}`);
     else if (d.mark) source.push(`印记超限 · 按实际付款，${d.mark.perMark ? '每枚单算一次命中' : '同属性合并为一次命中'}。`);
+    else if (d.key==='10800212:0' && d.nativeHits) source.push('六种同级元素交替，按生成后立即启动、继承角色面板估算。正文合计为前40击，一定弦延长至80击。');
     else if (d.formula) {
       const rows = d.formula.rows.length ? `，来源行 ${d.formula.rows.join('、')}` : '';
       source.push(`客户端公式 ${d.formula.id}，子动作 ${d.nativeSkillId}，元素 ${d.nativeElementId}${rows}。`);

@@ -28,10 +28,34 @@ const attacks: Record<string, Attack> = {
   '10800213:4': { name: '勇气之灵 · 冰锥', owner: '31096303', parts: [[310963013, 5]] },
 };
 
+// 两套播放器的图腾与直接判定是平行路径。只取播放器 0，第三轮第一束比等间隔早一帧。
+function wisdom(skill: ParsedSkill, data: HeroSegmentBundle, grade: number, text: DamageComponent): SegmentGroup | undefined {
+  const owner = grade >= 1 ? '48006101' : '48006801';
+  const name = '智慧之灵 · 撞击';
+  const hits = grade >= 1 ? 80 : 40;
+  const groups = [[42,108002122],[83,108002125],[162,108002139],[203,108002143],[281,108002147],[323,108002151]];
+  const streams = groups.map(([,el]) => nativeAttack(skill,data,grade,text,owner,el,hits,text.key,name));
+  const head = streams[0];
+  if (!head || streams.some(s => !s || s.ratio !== head.ratio || s.formula.baseRatio !== head.formula.baseRatio)
+      || !matchesTotal(head.formula.baseRatio * 40, text.ratio)) return;
+  const nativeHits = Array.from({length:hits}, (_,i) => {
+    const [frame,el] = groups[Math.floor(i/4)%6];
+    return [360*Math.floor(i/24)+frame+2*(i%4),el,head.ratio] as const;
+  });
+  const sourceText = `${text.sourceText} · 基础合计为前40击，一定弦延长至80击。按生成后立即启动、继承角色面板且全中估算。`;
+  return { text:{...text,name,sourceText}, parts:[{...text,...head,sourceText,nativeHits,baseTotal:head.formula.baseRatio*40,
+    hitFrames:nativeHits.map(h=>h[0]),summon:true,summonCast:true,hitEvidence:'windows',nativeAction:name}] };
+}
+
 /** 保留旧轴的原生元素键。跨页的星决召唤仍按星决所选等级编译，而不是沿用星鸣等级。 */
 export function compileSummons(skill: ParsedSkill, data: HeroSegmentBundle | undefined, grade: number, legacy: Map<number, string>) {
   const rows = new Map<string, SegmentGroup>();
   for (const text of skill.damage) {
+    if (text.key==='10800212:0' && data?.formulas) {
+      const group=wisdom(skill,data,grade,text);
+      if (group) rows.set(text.key,group);
+      continue;
+    }
     const rule = attacks[text.key];
     if (!rule) continue;
     const { owner, parts, name } = rule;

@@ -173,7 +173,15 @@ for(const owner of [19900101,19900201]) for(const parent of [owner+9,owner+11]) 
   verify(raw.bridges.some(w=>w.enabled && w.skill===parent && w.target===owner && w.index===1 && w.inputs==='A' && !w.offset),`突刺衔接 ${parent}`);
 }
 verify(same(raw.shots.filter(s=>s.skill===10101042&&s.enabled&&!s.group).map(s=>[s.player,s.frame,s.bullet]),[[0,53,101010015],[1,31,101010016]]),'特殊重击两种发射源');
-let heroBuilds=0, checkedFrames=0, patternFrames=0, aggregateChecks=0;
+let heroBuilds=0, checkedFrames=0, patternFrames=0, aggregateChecks=0, wisdomHits=0;
+const wisdomTracks=raw.summons.filter(s=>s.enabled&&s.skill===10800212&&s.player===0).map(s=>{
+  const owner=s.unit*100+1;
+  const track=raw.tracks.filter(t=>t.enabled&&t.skill===owner&&t.player===0).sort((a,b)=>a.frame-b.frame);
+  verify(s.frame===30&&s.cap===2&&s.count===1&&!s.delay&&track.length===(s.group===10?40:80)&&
+    track.every(t=>t.frames===1&&object(t.el).formula===2&&t.frame*1000/60<s.life),`智慧之灵来源 ${owner}`);
+  return {owner,track,group:s.group};
+}).sort((a,b)=>a.group-b.group);
+verify(same(wisdomTracks.map(t=>t.owner),[48006801,48006101]),'智慧之灵两组互斥召唤');
 // 先从对敌注入反查完整分支，不从页面候选推断该分支应有的元素。
 const selectedTracks: [string,number,number][] = [
   ['01:0',1,0],['01:0',2,0],['01:0',3,0],['01:0',3,1],['01:0',3,2],['01:0',3,3],['01:0',4,0],['01:0',5,0],
@@ -193,11 +201,18 @@ for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=1
   for(const ref of totals) {
     const parts=damage.filter(d=>!d.reference && (d.referenceKey??d.block)===ref.key);
     const total=parts.reduce((n,d)=>{
+      if(d.key==='10800212:0')return n+wisdomTracks[0].track.reduce((s,t)=>s+ratios.get(`${t.skill}:${lv}:${t.el}:0`)!,0);
       if(d.nativeHits) return n+d.nativeHits.reduce((s,[,el])=>s+ratios.get(`${[112001169,112001180].includes(el)?11200110:d.nativeSkillId}:${lv}:${el}:0`)!,0);
       return n+ratios.get(`${d.nativeSkillId}:${lv}:${d.nativeElementId}:0`)!*d.hits;
     },0);
     verify(parts.length>0 && (parts.length>1||parts[0].hits>1) && Math.abs(total-ref.ratio)<=0.501,`正文独立反算 ${ref.key}@${lv}:${grade} ${total}/${ref.ratio}`);
     aggregateChecks++;
+  }
+  if(id==='108002') {
+    const d=damage.find(d=>d.key==='10800212:0');
+    const {owner,track}=wisdomTracks[grade?1:0];
+    verify(d?.nativeSkillId===String(owner)&&d.hits===track.length&&!!d.summonCast&&same(d.nativeHits,track.map(t=>[t.frame,t.el,ratios.get(`${owner}:${lv}:${t.el}:${grade}`)])),`智慧之灵 ${grade}/${lv}`);
+    wisdomHits+=track.length;
   }
   if(id==='104001') {
     const actual=damage.filter(d=>!d.reference&&!d.secondary);
@@ -421,7 +436,7 @@ const spawns=raw.summons.filter(s=>s.enabled&&['hero','technique'].includes(raw.
 const spawnEvidence=spawns.map(s=>{
   const keys=nums(field.get(s.unit)?.skillList??'').filter((_,i)=>i%2===1);
   const skillRows=keys.map(skill=>({skill,rows:raw.tracks.filter(t=>t.enabled&&t.skill===skill).map(t=>t.row)}));
-  const scope=[310963,480066,480141,480041,480042].includes(s.unit)?'已对照生成帧与寿命':
+  const scope=[310963,480066,480141,480041,480042,480068,480061].includes(s.unit)?'已对照生成帧与寿命':
     [480155,480156].includes(s.unit)?'护盾反击需外部接触':!keys.length?'战场物未列技能':'已定位子技能，执行条件另核';
   if(s.unit!==310963)verify(field.has(s.unit)&&s.delay===0&&s.count>0&&s.cap>=s.count,`战场物来源 ${s.skill}/${s.unit}`);
   return {...s,scope,skillRows};
@@ -429,6 +444,8 @@ const spawnEvidence=spawns.map(s=>{
 for(const s of spawns) {
   const p=rules.precision;
   if(s.unit===310963)verify(s.frame===p.spirit.frame&&s.life===p.spirit.ms&&s.cap===1,'勇气之灵');
+  if(s.unit===480068||s.unit===480061)verify(s.frame===30&&s.cap===2&&s.life===(s.unit===480068?12000:22000)&&
+    nums(field.get(s.unit)?.skillList??'')[1]===s.unit*100+1,'智慧之灵图腾与寿命');
   if(s.unit===480066)verify(s.frame===p.vitality.spawn&&s.life===p.vitality.life&&s.cap===1,'活力之灵');
   if(s.unit===480141)verify(s.frame===p.coffin[String(s.skill) as '10101412'|'10101413']&&s.cap===1&&s.life===21000&&
     s.life===7*p.behavior.coffinIntervalMs,'木棺生成；正文18秒，配置21秒');
@@ -517,7 +534,7 @@ for(const maxMs of [1916,1917,1946,1947,1977,2417,4476,4477]) {
 }
 const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{...levelReport,unresolved:levelReport.unresolved.size},
   groups:distribution(tracks,x=>x.status),timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
-  heroBuilds,checkedFrames,patternFrames,aggregateChecks,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
+  heroBuilds,checkedFrames,patternFrames,aggregateChecks,wisdomHits,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
   resistanceSamples:resistances.length,gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
   heavyChecks:heavyChecks.length,heavyHits:heavyChecks.reduce((n,v)=>n+v.hits,0),switchChecks:switchChecks.length,
   propertyRefs:distribution(statusEffects,s=>s.evidence),switchRefs:distribution(switches,s=>classifyReference(s.refs)),petPayments:distribution(petPayments,s=>s.scope),

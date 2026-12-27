@@ -11,6 +11,19 @@ import { bundle, data, heroes } from './fixtures/data';
 const entry = (component: DamageComponent) => ({ component, consume: {}, produce: {} });
 const get = (id: string, level = 12, grade = 0) => compileSkills(id.slice(0, 6), heroes[id.slice(0, 6)], { [id]: level }, bundle, grade).find(s => s.id === id)!;
 
+it('智慧之灵保留星鸣旧键，正文仅核前40击，延长分支不重复施放或触发角色命中',()=>{
+  for(const grade of [0,1,6]) for(let level=1;level<=12;level++) {
+    const skill=get('10800212',level,grade);
+    const d=skill.damage.find(d=>d.key==='10800212:0')!;
+    expect(d).toMatchObject({hits:grade?80:40,summon:true,summonCast:true,nativeSkillId:grade?'48006101':'48006801'});
+    expect(d.baseTotal).toBeCloseTo(160+16*(level-1));
+    expect(d.nativeHits!.at(-1)?.[0]).toBe(grade?1169:569);
+    expect(axisFacts([entry(d),entry(d)])).toMatchObject({castsByKind:{星鸣技:2},hits:0});
+    const timeline=compileTimeline(prepareAxis([entry(d)],{}),compileAxisEffects([]));
+    expect(timeline.rows[0]).toHaveLength(d.hits);
+  }
+});
+
 it('勇气之灵四招逐级绑定公式，只有降临建议产冰，不能充当星决施放或角色命中', () => {
   for (let level = 1; level <= 12; level++) {
     const skill = get('10800213', level);

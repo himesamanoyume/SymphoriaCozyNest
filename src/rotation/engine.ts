@@ -19,7 +19,7 @@ import { markExtras } from '../combat/rules/markExtras';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { transact } from '../combat/engine/resources';
 import { isSummonHit } from '../combat/formulas/summons';
-import { spiritCycle, type SpiritCycle, type SpiritAttack } from './spirit';
+import { spiritCycle, wisdomCycle, type SpiritCycle, type SpiritAttack } from './spirit';
 import { contactEvents } from '../combat/rules/contactEvents';
 import { healsAfterHit, immediateHeals, selfHealSkills } from '../combat/formulas/healing';
 import { strongestBonuses } from '../combat/rules/supportGear';
@@ -1318,16 +1318,16 @@ export class RotationRunner {
         this.runStep(next.action,{startMs:at,tick:next.kind,active,petCycle:next});
         continue;
       }
-      if (next.kind==='勇气之灵' || next.kind==='木棺追踪') {
+      if (next.kind==='勇气之灵' || next.kind==='智慧之灵' || next.kind==='木棺追踪') {
         const attack=next.attacks[next.round++];
         const spirit=next.kind==='勇气之灵';
         if (next.round===next.attacks.length) state.cycles.delete(spirit?next.action.actor:next.key);
         else next.next=next.attacks[next.round].time;
-        if (spirit && attack.hit===1) next.wave=at<state.time ? undefined : state.waveIndex;
+        if ((spirit && attack.hit===1) || (next.kind==='智慧之灵' && attack.hit%8===1)) next.wave=at<state.time ? undefined : state.waveIndex;
         if (at<state.time || next.wave!==state.waveIndex) continue;
         this.recoverUntil(state.time,at,active);
         state.time=at;
-        this.runStep(attack.part,{startMs:at,tick:spirit?'勇气之灵':'木棺周期',active,summonHit:attack});
+        this.runStep(attack.part,{startMs:at,tick:next.kind==='木棺追踪'?'木棺周期':next.kind,active,summonHit:attack});
         continue;
       }
       if (next.kind==='闪电球') {
@@ -1807,6 +1807,8 @@ export class RotationRunner {
     const hoof=actor.petCombat?.traits.some(t=>t.id==='5101218');
     if (pet && !tick) parts = prepareTechnique(pet,history,start,parts,pet.traits.some(t=>fateTraits.includes(t.id)) && hasFate(state,actor.index,start));
     const spirit=!tick && actor.heroId==='108002' && action.skillId==='10800213' && firstPart.spiritMoves;
+    const wisdom=isEcho && firstPart.key==='10800212:0' && firstPart.summonCast && firstPart.nativeHits;
+    if (wisdom) parts=[{...parts[0],component:{...firstPart,castOnly:true,hits:0,nativeHits:undefined,summon:false}}];
     if (spirit) parts=parts.filter(p=>!isSummonHit(p.component));
     else if (action.skillId==='10800213') {
       // 编辑器与搜索都把可选支付列在技能末尾。星决本体先付费，勇气之灵降临随后产冰。
@@ -2113,10 +2115,11 @@ export class RotationRunner {
     let recoveryEnd=end;
     const rowStart=state.rows.length;
     const coffin=coffinPreview ? coffinSchedule(planned,this.input.data.skills,chainMs) : undefined;
-    const schedule=joint ? jointSchedule(planned,this.input.data.skills,chainMs)
+    const schedule=wisdom ? {owner:action.skillId,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]}
+      : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
       : coffin || (!tick && !summon && !field && !electric && (!form || form.useContactFrames)
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
-    const native=coffin?.owner??firstPart.nativeSkillId??action.skillId;
+    const native=wisdom ? action.skillId : coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
     const petFrames=schedule && pet ? petEventFrames[native] : undefined;
     // 旧编辑行仍把可选费用、产印写在首行。只有确实存在对应攻击的轴才按轨道挪动。
@@ -2227,7 +2230,13 @@ export class RotationRunner {
     // 米蒂第0帧已启动；艾妮丝与首击同帧注入，首次治疗随施放事件派发。
     if (!tick && energy && action.source === 'hero' && !follow && !fromStart) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
-    const actCast = options.petCycle?.cast ?? state.actions + 1;
+    const actCast = options.summonHit?.cast ?? options.petCycle?.cast ?? state.actions + 1;
+    if (wisdom) {
+      const prior=[...state.cycles.values()].filter(c=>c.kind==='智慧之灵' && c.action.actor===actor.index);
+      if (prior.length>=2 && prior[0].kind==='智慧之灵') state.cycles.delete(prior[0].key);
+      const cycle=wisdomCycle(heroParts[0],end,actCast,wisdom);
+      if (cycle.kind==='智慧之灵') state.cycles.set(cycle.key,cycle);
+    }
     if (boxing) forms.enhancedEcho=false;
     if (hero==='101007' && actionKind==='星携技' && native==='10100721') forms.enhancedEcho=true;
     // 221 帧授权，按起手检查，四秒边界不含终点；弹道接触仍按替换动作末估算。
@@ -2925,7 +2934,7 @@ export class RotationRunner {
         state.time=end=until;
         if (at>this.maxMs) {
           // 限时内已命中的前缀仍可回放。截断后不得继续执行尾部付款、附伤或到期后的产印。
-          if(totalDealt>0 && !carry) {cutoff=true;return false;}
+          if((totalDealt>0 || wisdom) && !carry) {cutoff=true;return false;}
           state.valid=false;
           state.invalidReason=timeLimitReason(this.maxMs);
           return false;

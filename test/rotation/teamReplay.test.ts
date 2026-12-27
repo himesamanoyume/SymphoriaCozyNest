@@ -11,6 +11,34 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('智慧之灵两次充能独立攻击，换人和勇气之灵不覆盖，限时与致死精确截止',()=>{
+  for(const grade of [0,1]) {
+    const {actors,actions,replay}=assembleTeam(catalog,['108002','101007'].map(heroId=>({heroId,level:100,grade,pet:null,equipment:[]})));
+    const echo=actions.find(a=>a.skillId==='10800212' && a.kind==='星鸣技')!;
+    expect(echo.durationMs).toBe(3867);
+    const other=actions.find(a=>a.actor===1&&a.kind==='普攻')!;
+    const ult=actions.find(a=>a.skillId==='10800213'&&!a.requirePayment)!;
+    const input={actors,data:catalog.data,effects:[],waves:targetWave(),strict:true,segments:[echo]};
+    const one=simulateRotation(input);
+    expect(one.actions).toBe(1);
+    expect(one.rows[0]).toMatchObject({timeMs:500,damage:0});
+    expect(one.rows.slice(1,5).map(r=>r.timeMs)).toEqual([1200,1233,1267,1300]);
+    expect(one.rows.at(-1)?.timeMs).toBe(grade?19983:9983);
+    expect(simulateRotation({...input,maxMs:1199}).totalDamage).toBe(0);
+    expect(simulateRotation({...input,maxMs:1200}).totalDamage).toBe(one.rows[1].damage);
+    expect(simulateRotation({...input,waves:targetWave(1)})).toMatchObject({killed:true,killTimeMs:1200,actions:1});
+    for(const sequence of [[echo,echo,other],[echo,ult]]) for(const segments of [sequence,replay(sequence)]) {
+      const result=simulateRotation({...input,segments});
+      expect(result.completed,result.invalidReason).toBe(true);
+      const hits=result.rows.filter(r=>r.derived==='智慧之灵');
+      expect(hits).toHaveLength((grade?80:40)*(sequence.length===3?2:1));
+      expect(hits.every((r,i)=>!i||r.timeMs>=hits[i-1].timeMs)).toBe(true);
+      if(sequence.length===2)expect(result.rows.some(r=>r.derived==='勇气之灵')).toBe(true);
+      expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(result.totalDamage);
+    }
+  }
+});
+
 it('芃芃派生重击切入第二套九击，分时产地；法兰塔的烙印和风印使用普通星鸣轨道',()=>{
   for(const heroId of ['101007','111001']) {
     const {actors,actions,replay}=assembleTeam(catalog,[{heroId,level:100,grade:0,pet:null,equipment:[]}]);

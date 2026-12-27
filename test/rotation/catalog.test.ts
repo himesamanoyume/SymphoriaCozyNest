@@ -445,7 +445,12 @@ it('逐角色核对排轴技能目录：每档可编译、键不重复，合击�
           expect(d.hitFrames).toEqual(d.nativeHits.map(h=>h[0]));
           expect(d.hits).toBe(d.nativeHits.length);
           expect(d.nativeHits.reduce((n,h)=>n+h[2],0)).toBeCloseTo(d.ratio*d.hits,7);
-          for(const [,el] of d.nativeHits)expect(data.weakBreak[el]).toBeGreaterThan(0);
+          for(const [,el] of d.nativeHits) {
+            if(d.key==='10800212:0') {
+              expect(bundle.formulas!.elements[el].weakBreak).toBe(0);
+              expect(data.weakBreak[el]??0).toBe(0);
+            } else expect(data.weakBreak[el]).toBeGreaterThan(0);
+          }
         } else if (d.finalElement) {
           expect(d.hitFrames).toBeUndefined();
           expect(d.hitEvidence).toBe('ratio');

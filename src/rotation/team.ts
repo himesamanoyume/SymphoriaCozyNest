@@ -224,7 +224,7 @@ export function buildActionMeta(
           if (petMeta) map.set(component.key, petMeta);
           continue;
         }
-        const nativeTiming = component.summonCast && skill.id==='10101412' ? rotationData.skills[skill.id]
+        const nativeTiming = component.summonCast ? rotationData.skills[skill.id]
           : component.nativeSkillId ? rotationData.skills[component.nativeSkillId] : undefined;
         const timing = nativeTiming ?? rotationData.skills[skill.id];
         const durationMs = nativeTiming?.fps===60 && component.nativeSkillId==='10700204' ? misaBasicDuration(nativeTiming)
