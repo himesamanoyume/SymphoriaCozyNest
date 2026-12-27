@@ -4,6 +4,7 @@ import type { ParsedSkill } from '../logic/skills';
 import type { RotationCastPlan } from './casts';
 import type { ActionMeta } from './team';
 import type { RotationSegment, RotationSolution } from './types';
+import { basicClock } from './basicChain';
 
 /** 自动搜索的等待附在起手行。存档仍只需保存施放编号，旧编号直接按原动作解析。 */
 export function delayedCast(action:RotationSegment,delayMs:number):RotationSegment {
@@ -64,13 +65,14 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
       current.parts.push({...plan.parts[1],id:first.id,targets:first.targets});
     }
     const fourth=first.component.nativeElementId===109001021 && plan.skillId==='10900101';
+    const partial=plan.kind==='普攻'&&parts.length<plan.parts.length&&basicClock(plan.parts)&&!basicClock(parts);
     const duration=fourth && current.parts.every(p=>p.component.nativeSkillId==='10900104'||p.component.mark)
-      ? first.durationMs : plan.durationMs;
+      ? first.durationMs : partial?Math.max(...plan.parts.filter(p=>!p.component.mark&&!p.component.markParent).map(p=>p.durationMs)):plan.durationMs;
     out.push({
       id: `cast:${first.id}`, actor: plan.actor, componentKey: first.componentKey, component: first.component,
       skillTitle: plan.skillTitle, kind: plan.kind, panel: first.panel, heroLevel: first.heroLevel,
       consume: {}, produce: {}, delayMs: first.delayMs, targets: first.targets,
-      durationMs: duration, chainMs: fourth?duration:plan.chainMs, cooldownMs: plan.cooldownMs, hitCooldownMs: plan.hitCooldownMs,
+      durationMs: duration, chainMs: fourth||partial?duration:plan.chainMs, cooldownMs: plan.cooldownMs, hitCooldownMs: plan.hitCooldownMs,
       energyCost: plan.energyCost, energyPool: plan.energyPool,
       skillId: plan.skillId, source: plan.source, selfMods: first.selfMods, heals: plan.segment.heals,
       parts: plan.kind === '星结合击' ? current.parts.map(part => ({ ...part, skillId: plan.skillId, skillTitle: plan.skillTitle, consume: {}, produce: {} })) : current.parts,

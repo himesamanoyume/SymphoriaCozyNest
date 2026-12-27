@@ -218,7 +218,7 @@ it('普攻第五段后的火印记实付才给炽腾，派生后的再付款不�
   expect(repeated.axisResult.paid).toEqual({ 火: 1 });
 });
 
-it('末音五段普攻按风雷动作窗逐级对齐，双元素共用五次施放，末段只产一次雷', () => {
+it('末音五段普攻按风雷动作窗逐级对齐，双元素共用五次施放，末段只在璀璨时产一次雷', () => {
   for (let level = 1; level <= 12; level++) {
     const skill = compileSkills('109001', heroes['109001'], { '10900101': level }, bundle, 0)[0];
     const basic = skill.damage.filter(d => d.block === '10900101:0' || d.block === '10900101:1');
@@ -229,7 +229,9 @@ it('末音五段普攻按风雷动作窗逐级对齐，双元素共用五次施�
     }
     const axis = basic.map(component => ({ component, consume: {}, produce: {} }));
     expect(axisFacts(axis).casts).toBe(5);
-    expect(mainLedger(axis, {}, '109001', 0).gained).toEqual({ 雷: 1 });
+    expect(mainLedger(axis, {}, '109001', 0).gained).toEqual({});
+    const counter=compileSkills('109001',heroes['109001'],{},bundle,0).flatMap(s=>s.damage).find(d=>!d.reference&&d.nativeElementId===109001251)!;
+    expect(mainLedger([{component:counter,consume:{},produce:{}},...axis], {}, '109001', 0).gained).toEqual({ 雷: 1 });
   }
 });
 

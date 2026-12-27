@@ -116,7 +116,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   // 不把弹道出生、表现特效、资源预载、嵌套触发器计为直接命中。
   const resolved = new Map(), candidates = new Map(), excluded = new Set();
   const variants = new Map();
-  const bridges={}, payments={}, charge=[], steps=[], branches=new Map();
+  const bridges={}, basicLinks={}, payments={}, charge=[], steps=[], branches=new Map();
   const gates={101008181:[101008102,101008182],101008183:[101008106,101008184],
     101008185:[101008111,101008186],101008187:[101008118,101008188],101008189:[101008084,101008190],
     109001359:[299],109001362:[299],108005175:[699,108005181,199,108005181],
@@ -435,6 +435,10 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
         const mode=[f.get_bridge,f.get_type,f.get_interruptBehavior].join('');
         const group=+f.get_timelineGroupIndex,target=f.get_skillId,index=+f.get_skillIndex;
         const inputs=['Attack','Skill1','Skill2','Skill3'].map((k,i)=>f['get_allow'+k]==='true'?'A123'[i]:'').join('');
+        // 010 指向下一个子动作，allowAttack 可以为空。只记录连段候选，不能当作自由取消窗口。
+        if(mode==='010' && !player && !index && +target===+id+1 && target.slice(0,6)===id.slice(0,6) &&
+          timings[target]?.fps===timings[id].fps && /0[1-8]$/.test(id))
+          (basicLinks[id]??=[]).push({target,start,group});
         if (id==='10100842' && !group && mode==='400' && target==='10100843' && index===player) charge[player]=start;
         if (id==='10100843' && group===2 && mode==='311' && target==='10100842' && index===player+1 && inputs==='1') steps[player]=[start,end];
         if (group!==0 && !(id==='10100712' && player===1 && group===1) || !inputs) continue;
@@ -597,7 +601,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     attackData.petEvents[id].execute=element;
     attackData.petEvents[id].hits=rows.flatMap(([el,f,length])=>Array.from({length:length?Math.ceil(length/12):1},(_,i)=>[f+i*12,el]));
   }
-  return {digest,profiles,marks,contacts,paidVariants,petFrames,mixedTracks,compilePetScales:scales.finish,repeatWindows,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attackData,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  return {digest,profiles,marks,contacts,paidVariants,petFrames,mixedTracks,compilePetScales:scales.finish,repeatWindows,joint:jointEvidence,buffs,bridges,basicLinks,payments,earth,balance:{charge,steps},forest,projectileRoots,...attackData,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

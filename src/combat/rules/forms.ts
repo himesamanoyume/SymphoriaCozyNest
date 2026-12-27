@@ -207,7 +207,7 @@ const radiance: RuleFactory = (_, casts) => {
         action.note = '命中后获得璀璨，按8秒内未过期估算。';
       }
       if (kind === '完美招架' || d.nativeSkillId === '10900104') payment = skill;
-      if (d.nativeElementId === 109001117) addMark(action, '雷', 1);
+      if (d.nativeElementId === 109001117 && active) addMark(action, '雷', 1);
     },
     after(action, receipt) {
       const d = action.row.component;

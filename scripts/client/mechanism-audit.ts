@@ -131,7 +131,9 @@ const enemyRecords=cn('enemy').map(e=>{
   }
   return {id,property,points,thresholds,excluded:!base?'缺属性模板，原始合击节点不可用':undefined};
 });
-verify(same(missing.slice().sort(),[320001,320002,320003]) && curves===387*110 && enemies.size===387,'敌人可用名册');
+const usableEnemies=enemyRecords.filter(r=>!r.excluded).map(r=>r.id);
+verify(same(missing.slice().sort(),[320001,320002,320003]) && curves===usableEnemies.length*110 &&
+  same(new Set(usableEnemies),new Set(enemies.keys()))&&asset('enemies').length===usableEnemies.length,'敌人可用名册');
 const active=(skill:number)=>['hero','technique','joint','field'].includes(raw.groups[skill]);
 const direct=group(raw.tracks.filter(t=>active(t.skill)&&references.has(`${t.skill}:${t.el}`)&&t.enabled&&t.group===0),t=>`${t.skill}:${t.el}`);
 const compiled=new Map<string,Set<number>>();
@@ -168,6 +170,47 @@ function add(d:Pick<DamageComponent,'nativeSkillId'|'nativeElementId'|'hits'>) {
 }
 const fpsBySkill=new Map(Array.from(db.rows('skill-timing'),r=>[+r[0],+r[6]]));
 const rawLengths=new Map(Array.from(db.rows('skill-timing'),r=>[+r[0],new Map((r[7]||'').split('|').map(s=>{const [player,,,frames]=s.split(':').map(Number);return [player,frames] as const;}))]));
+// 互斥路径须属于同一次自身注入；排除保留名单、子触发器和未展开的其他播放器引用。
+const injected:Ref[]=raw.inventory.filter(t=>t.type==='ConfigTDamageElementParams').flatMap(t=>t.refs.filter((r:Ref)=>r.enabled&&active(r.skill)&&r.route.includes('get_injectElementDataList_')));
+const byParent=group(injected,t=>[t.skill,t.player,t.group,t.slot,t.frame,t.el,t.route.split('.resolved.view.get_injectElementDataList_')[0]].join(':'));
+const sharedHits=[...byParent.values()].filter(list=>[1,2].every(i=>list.some(r=>r.route.includes(`get_injectElementDataList_${i}[`)))).map(list=>{
+  const {skill,player,slot,frame,el,route}=list[0];
+  const root=route.split('.')[0];
+  const parents=raw.inventory.filter(t=>t.type==='ConfigTConsumePackElementParams'&&t.refs.some((r:Ref)=>r.enabled&&r.skill===skill&&r.player===player&&r.slot===slot&&r.frame===frame&&r.route===root));
+  verify(parents.length===1&&parents[0].consume==='true'&&+parents[0].minimum===1&&list.length===2&&list.every(r=>/^get_toOwnElement(Base)?Datas\[\d+\]\.resolved\.view\.get_injectElementDataList_[12]\[\d+\]$/.test(r.route)),`两路共同伤害 ${skill}/${el}`);
+  if(skill!==10800113)verify(+parents[0]?.maximum===1&&refs(199,skill,player).some(t=>t.slot===slot&&t.frame===frame&&t.route===root+'.resolved.view.get_injectElementDataList_2[0]'),`实付火超限 ${skill}`);
+  return {skill,player,frame,el,gate:parents[0]?.el,rows:list.map(t=>t.row)};
+});
+verify(same(sharedHits.map(t=>[t.skill,t.player,t.frame,t.el,t.gate]).sort(),[
+  [10800105,0,56,108001120,108001293],[10800110,1,153,108001186,108001268],[10800113,0,98,108001029,108001267],[10800113,0,128,108001246,108001262],
+].sort()),'消费包共同伤害需逐项核实');
+verify(pcFormula.get(102100)?.functionOutput==='IF(self.ELEMENT_LAYERS[M]>I,T,F)'&&+object(109001270).time===8000&&
+  [109001049,109001362].every(el=>object(el).condition===102100&&object(el).params[12]===109001270&&!object(el).params[8])&&
+  same(refs(250,10900105,0).map(t=>[t.slot,t.frame,t.route]),[[10,47,'get_toOwnElementBaseDatas[0].resolved.view.get_injectElementDataList[0]']])&&
+  same(refs(109001049,10900105,0).map(t=>[t.slot,t.frame]),[[10,47]]),'末音普四消费及普五产印须有璀璨');
+const basicChains=[];
+for(const hero of [102001,107003,108001,109001,111001,112001,199001,199002]) {
+  const first=hero*100+1,last=first+([107003,111001].includes(hero)?3:4),expected:number[][]=[],links:number[]=[];
+  let offset=0;
+  for(let skill=first;skill<=last;skill++) {
+    const hits=[...raw.tracks.filter(t=>t.enabled&&t.skill===skill&&!t.player&&object(t.el)?.type==='ConfigTDamageElementParams'),...sharedHits.filter(t=>t.skill===skill)];
+    verify(hits.length>0&&fpsBySkill.get(skill)===60,`普攻来源 ${skill}`);
+    for(const t of hits)expected.push([offset+t.frame,skill,t.el]);
+    if(skill===last)break;
+    const bridge=raw.bridges.filter(t=>t.skill===skill&&t.enabled&&!t.player&&!t.offset&&t.target===skill+1&&!t.index&&t.mode==='010');
+    verify(bridge.length===1&&hits.every(h=>h.frame<=bridge[0].frame),`普攻连续输入 ${skill}`);
+    links.push(bridge[0].row);offset+=bridge[0].frame;
+  }
+  expected.sort((a,b)=>a[0]-b[0]);
+  const duration=Math.round((offset+rawLengths.get(last)!.get(0)!)*1000/60);
+  const team=assembleTeam(catalog,[{heroId:String(hero),grade:0,level:100,pet:null,equipment:[]}]);
+  const basic=team.actions.find(a=>a.skillId===String(first)&&a.kind==='普攻'&&!a.requirePayment)!;
+  const result=simulateRotation({actors:team.actors,data,effects:[],waves:targetWave(),segments:team.replay([basic]),strict:true});
+  const actual=result.rows.filter(r=>r.type==='normal'&&!r.derived).map(r=>[r.timeMs,Number(r.calculations![0].result.component.nativeSkillId),r.calculations![0].result.component.nativeElementId]);
+  verify(!!result.completed&&duration===result.killTimeMs&&same(actual,expected.map(([f,s,e])=>[Math.round(f*1000/60),s,e])),`完整连段回放 ${hero}`);
+  basicChains.push({hero,duration,links,expected});
+}
+const heavyThrust=[...raw.tracks.filter(t=>t.skill===10800110&&t.player===1&&t.enabled&&object(t.el)?.type==='ConfigTDamageElementParams'),...sharedHits.filter(t=>t.skill===10800110)].sort((a,b)=>a.frame-b.frame);
 // 原始轨道按动作、播放器、元素分别数，不让两组同倍率的错配被总和抵消。
 const directBasics = new Set(['102001','111001','112001','199001','199002']);
 const groupedTracks=group(raw.tracks.filter(t=>t.enabled&&t.group!==0&&raw.groups[t.skill]==='hero'&&object(t.el)?.type==='ConfigTDamageElementParams'),
@@ -223,6 +266,10 @@ const byElement=group([...groupedTracks.keys()],key=>{const [skill,,,el]=key.spl
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
+  if(id==='108001') {
+    const actual=damage.filter(d=>d.block==='10800101:2'&&!d.reference).flatMap(d=>d.hitFrames?.map(f=>[f,d.nativeElementId,d.hitPlayer,d.ratio])??[]).sort((a,b)=>a[0]!-b[0]!);
+    verify(same(actual,heavyThrust.map(t=>[t.frame,t.el,t.player,ratios.get(`${t.skill}:${lv}:${t.el}:${grade}`)])),`炽腾长按 ${lv}/${grade}`);
+  }
   for(const {skill,player,frames} of branchInputs) if(Math.floor(skill/100)===+id){
     const actual=damage.filter(d=>!d.reference&&d.nativeSkillId===String(skill)).flatMap(d=>d.hitFrames?.map(f=>[d.hitPlayer,f,d.nativeElementId])??[]);
     verify(frames.length>0&&same(actual,frames.map(t=>[player,t.frame,t.el])),`非默认组 ${skill}@${lv}:${grade}`);
@@ -328,7 +375,12 @@ for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=1
         if(source[0].player!==(player??0))continue;
         const expected=ratios.get(`${skill}:${lv}:${el}:${grade}`);
         const actual=hits.filter(t=>t[1]===el);
-        if(source.every(t=>actual.some(h=>h[0]===t.frame&&Math.abs(h[2]-expected!)<1e-7))) {
+        const available=actual.slice();
+        if(source.every(t=>{
+          const index=available.findIndex(h=>h[0]===t.frame&&Math.abs(h[2]-expected!)<1e-7);
+          if(index<0)return false;
+          available.splice(index,1);return true;
+        })) {
           if(!boundGroups.has(key))boundGroups.set(key,new Set());
           boundGroups.get(key)!.add(`${lv}:${grade}`);
         }
@@ -868,6 +920,7 @@ for(const maxMs of [1916,1917,1946,1947,1977,2417,4476,4477]) {
   cycleChecks.push({maxMs,times,damage:r.totalDamage,returned:actual?.totalDamage});
 }
 const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{...levelReport,unresolved:levelReport.unresolved.size},
+  injected:injected.length,sharedHits:sharedHits.length,basicChains:basicChains.length,basicHits:basicChains.reduce((n,c)=>n+c.expected.length,0),
   groups:distribution(tracks,x=>x.status),conditionalGroups:distribution(conditionalGroups,x=>x.scope),branchHits,fireHits,timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
   heroBuilds,checkedFrames,patternFrames,aggregateChecks,wisdomHits,handHits,multiPayments:multiPayments.length,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
   resistanceSamples:resistances.length,scaleRows:scaleChecks.length,scaleSamples:scaleChecks.reduce((n,c)=>n+c.samples.length,0),gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
@@ -876,7 +929,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,
+const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,sharedHits,basicChains,heavyThrust,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

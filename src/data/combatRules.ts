@@ -29,6 +29,7 @@ export const misaResistance={木:-misaTiming.resistance[0].param/100,风:-misaTi
 export const launchTracks:Readonly<Record<string,{player:number;element:number;shots:readonly {frame:number;delay:number;bullet:number}[]}>>=rules.precision.launches;
 export interface BridgeWindow { player:number; start:number; end:number; inputs:string; target?:string; index?:number }
 export const bridgeWindows:Readonly<Record<string,readonly BridgeWindow[]>>=rules.precision.bridges;
+export const basicLinks:Readonly<Record<string,readonly {target:string;start:number;group:number}[]>>=rules.precision.basicLinks;
 export const jointInputFrames:Readonly<Record<string,number>>=rules.precision.joint.locks;
 export const jointTrackGroups:Readonly<Record<string,number>>=rules.precision.joint.groups;
 export const markEffects = rules.precision.marks;

@@ -6,6 +6,7 @@ import { isSymphoriaBloomComponent } from './symphoria';
 import { separateFollow } from './continuations';
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import type { RotationSegment } from './types';
+import { basicClock } from './basicChain';
 
 /** 与页面 ActionMeta 结构对齐的最小字段集；冷却/能量由施放级统一记账。 */
 export interface CastActionMeta {
@@ -117,7 +118,7 @@ export function paymentVariants(plan: RotationCastPlan): RotationSegment[] {
     if (fourth.length) return [actions[0],...actions.map((a,i)=>({
       ...a,id:i?a.id:`${plan.id}:fourth`,component:fourth[0].component,componentKey:fourth[0].componentKey,
       durationMs:fourth[0].durationMs,chainMs:fourth[0].durationMs,parts:[...fourth,...variants[i]],
-    }))];
+    })),...actions.slice(1).map(a=>({...a,id:`${a.id}:full`}))];
   }
   return actions;
 }
@@ -252,7 +253,7 @@ export function buildCastPlans(
       if (!parts.length) continue;
       const first = parts[0]!;
       const firstMeta = metaOf(group[0]!.key)!;
-      const durationMs = Math.max(...parts.filter(part => !part.component.mark && !part.component.markParent).map(part => part.durationMs));
+      const durationMs = basicClock(parts)?.duration ?? Math.max(...parts.filter(part => !part.component.mark && !part.component.markParent).map(part => part.durationMs));
       // 计划保存完整时长。执行时由后继输入、冷却和剩余判定选择衔接窗口。
       const chainMs = durationMs;
       const isPrimaryKind = kind === skill.kind;

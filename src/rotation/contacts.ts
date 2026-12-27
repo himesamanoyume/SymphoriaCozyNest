@@ -1,4 +1,5 @@
 import { contactOf } from '../combat/formulas/contacts';
+import { basicSchedule } from './basicChain';
 import { petEventFrames, repeatWindows, vineElement } from '../data/combatRules';
 import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, misaTiming, paymentFrames, projectileContacts, windTiming, type BridgeWindow } from '../data/combatRules';
 import { techniqueTiming } from '../combat/rules/petHits';
@@ -375,8 +376,7 @@ export function splitUltimate(owner:string,parts:readonly Part[],timing:Rotation
   return {owner,player:0,charge:0,events,last,tail:parts.length,paidAt:undefined,cast:ms(rule.cast)};
 }
 
-/** 一次施放只用一套播放器和时钟。已录入行间等待、分支未对齐、弹道混合或
- * 多个普攻子动作时保留原有顺序；不把彼此独立的第 0 帧当作同时开始。 */
+/** 已录入行间等待、分支未对齐或缺少衔接证据时保留原有顺序。 */
 export function contactSchedule(parts:readonly Part[],
   timings:RotationData['skills'], duration:number,fastHeavy=false) {
   if (parts[0]?.part.component.coffinCycles) return coffinSchedule(parts,timings,duration);
@@ -384,6 +384,10 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if(owner.endsWith('01')&&parts[0].part.component.category==='普攻'&&parts.length>1){
+    const basic=basicSchedule(parts,duration);
+    if(basic&&parts.every(({part:{component:d}})=>d.mark||d.markParent||timings[d.nativeSkillId!]?.fps===60))return basic;
+  }
   if(owner==='10100701')return boxingSchedule(parts,timings,duration);
   if(owner==='10800501' && parts.length===6 && timing.fps===60 && timings['10800503']?.fps===60 && duration===Math.round((84+timings['10800503'].frames)*1000/60)) {
     const events:Contact[]=[];
@@ -476,7 +480,7 @@ export function contactSchedule(parts:readonly Part[],
     events.push({...last,at:paidAt,execute:true});
     return {events,tail,last:last.index,owner,player,charge,paidAt};
   }
-  const payment=paymentFrames[owner]??(owner==='11100105' ? [0,60,25][player] : ({50006701:77,50006801:101,50024701:108,11200141:45,19900313:94,19900343:78,10700310:207} as Record<string,number>)[owner]);
+  const payment=paymentFrames[owner]??(owner==='11100105' ? [0,60,25][player] : ({50006701:77,50006801:101,50024701:108,11200141:45,19900313:94,19900343:78,10700310:207,10800110:153} as Record<string,number>)[owner]);
   const at=(owner==='11200141'?charge:0)+Math.round(payment*1000/timing.fps);
   if(owner==='11200141' && player===3 && parts[0].part.component.key==='11200101:4') {
     const mark=parts[tail];
@@ -487,7 +491,7 @@ export function contactSchedule(parts:readonly Part[],
     }
   }
   // 费用跟在对应命中后。若用户给更晚的攻击填了收支，保留录入顺序，不能借用未来库存。
-  const paidAt=payment && (owner==='11100105'||player===(owner==='10700310'?2:owner==='10900149'||owner==='11200141'?1:0)) && events.some(e=>e.at===at) && !events.some(e=>{
+  const paidAt=payment && (owner==='11100105'||player===(owner==='10700310'?2:owner==='10900149'||owner==='11200141'||owner==='10800110'?1:0)) && events.some(e=>e.at===at) && !events.some(e=>{
     if (e.at<=at || e.hit) return false;
     const {consume,produce}=parts[e.index].part;
     return Object.values(consume).some(Boolean) || Object.values(produce).some(Boolean);
@@ -496,17 +500,18 @@ export function contactSchedule(parts:readonly Part[],
 }
 
 /** 只在已排完实际判定和费用后保留可选窗口。佩佩的组 2 仅对应主动续接下一段蓄力。 */
-export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSchedule>> & {inputMs?:number},fps:number) {
+export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSchedule>> & {inputMs?:number;baseFrame?:number},fps:number) {
   const {owner,player,charge,events}=schedule;
   const step=owner==='10100843' && charge && balanceTiming.steps[player];
   const windows:readonly BridgeWindow[]=owner==='10101412' ? [{player:0,start:coffinTiming.cancel,end:coffinTiming.end,inputs:'A123'}]
+    : owner==='10900105' ? [{player:0,start:78,end:320,inputs:'A123'}]
     : owner==='10800503' ? [{player:0,start:62,end:185,inputs:'A123'}]
     : owner==='10100704' && player===5 ? [{player,start:0,end:83,target:'10100705',index:0,inputs:'1'}]
     : owner==='10100310' ? [{player:0,start:61,end:188,target:'10100341',index:0,inputs:'A'}]
     : owner==='10100341' ? [{player:0,start:71,end:211,inputs:'A123'}]
     : step ? [{player,start:step[0],end:step[1],target:'10100842',index:player+1,inputs:'1'}]
     : bridgeWindows[owner]??[];
-  const ms=(frame:number)=>charge+Math.round(frame*1000/fps);
+  const ms=(frame:number)=>schedule.baseFrame!==undefined ? Math.round((schedule.baseFrame+frame)*1000/fps) : charge+Math.round(frame*1000/fps);
   // 木棺子动作可能越过本体窗口起点。等已排入的最后一击完成，窗口仍开放时才衔接。
   return windows.filter(w=>w.player===player)
     .map(w=>({...w,start:Math.max(ms(w.start),events[events.length-1].at,schedule.inputMs??0),end:ms(w.end)}))

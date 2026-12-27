@@ -14,7 +14,7 @@ const panel={1:1000,3:500,5:10000,7:0,8:15000,229:100,230:10};
 const target={id:'one',name:'目标',category:'普通',elements:['无'],level:100,defense:0,hp:1e8,maxHp:1e8,
   resistance:0,elementResistance:0,canBreak:false,toughness:0,toughnessMax:0,broken:false,brokenUntil:0,enraged:false};
 function setup(id:string,grade=0) {
-  const hero=heroes[id], skills=compileSkills(id,hero,{},bundle,grade);
+  const hero=heroes[id]??read('hero-skills')[id], skills=compileSkills(id,hero,{},bundle,grade);
   const meta=new Map(skills.flatMap(s=>s.damage.map(d=>{
     const timing=data.skills[d.summonCast && s.id==='10101412'?s.id:d.nativeSkillId??s.id];
     const ms=timing ? componentDuration(d,timing) : 1000;
@@ -213,6 +213,70 @@ it('红宝石四秒检查强化普攻起手，后摇不占用前置窗口，单�
   expect(run(3999).slice(1,4).every(r=>r.damage>0)).toBe(true);
   expect(run(3999).at(-1)?.skipped).toContain('弹药');
   expect(run(4000)[1].skipped).toContain('4秒');
+});
+
+it('完整普攻按子动作连续输入，末段保留完整时长，分享回放与首击击杀不借未来判定',()=>{
+  for(const [id,hits,first,last,end] of [
+    ['102001',23,6,169,426],['107003',14,9,124,290],['108001',25,11,214,430],['109001',32,12,251,500],
+    ['111001',18,8,148,334],['112001',17,8,223,352],['199001',20,9,180,367],['199002',20,10,180,372],
+  ] as const){
+    const {plans,input,skills,meta}=setup(id);
+    const action=paymentVariants(plans.find(p=>p.kind==='普攻')!)[0];
+    const ms=(f:number)=>Math.round(f*1000/60);
+    const run=(segments:RotationSegment[])=>simulateRotation({...input,segments,strict:true});
+    const result=run([action]);
+    expect([action.durationMs,result.rows.length,result.rows[0]?.timeMs,result.rows.at(-1)?.timeMs,result.killTimeMs],id)
+      .toEqual([ms(end),hits,ms(first),ms(last),ms(end)]);
+    const axis=solutionToAxis({segments:[action]},'chain');
+    const restore=assembleAxis(axis,skills,meta,indexCastParts(plans));
+    expect(run(restore.segments).rows.map(r=>[r.timeMs,r.damage])).toEqual(result.rows.map(r=>[r.timeMs,r.damage]));
+    const kill=simulateRotation({...input,segments:[action],waves:[{...input.waves[0],enemies:[{...target,hp:1,maxHp:1}]}]});
+    expect(kill.killTimeMs,id).toBe(ms(first));
+    expect(kill.rows).toHaveLength(1);
+    const delayed=action.parts!.map((part,i)=>i===1?{...part,delayMs:300}:part);
+    expect(contactSchedule(delayed.map(part=>({part})),data.skills,action.durationMs)).toBeUndefined();
+  }
+});
+
+it('忒拉拉普五实付后才可派生，长按的第153帧消费包先命中后支付，三次收尾不重扣',()=>{
+  const {plans,input}=setup('108001');
+  const [basic,paid]=paymentVariants(plans.find(p=>p.kind==='普攻')!);
+  const [heavy,cost]=paymentVariants(plans.find(p=>p.segment.component.block==='10800101:2')!);
+  const give={...paid,parts:paid.parts!.map((p,i)=>i?p:{...p,produce:{火:2}})};
+  const run=(segments:RotationSegment[])=>simulateRotation({...input,segments,strict:true});
+  expect(run([basic,heavy]).completed).toBe(false);
+  expect(run([paid]).completed).toBe(false);
+  const result=run([give,cost]);
+  expect(result.completed).toBe(true);
+  const rows=result.rows.filter(r=>!r.derived);
+  expect(rows.filter(r=>r.type==='overload').map(r=>[r.startMs,r.timeMs-r.startMs,r.marks.火])).toEqual([[0,3567,1],[3867,2550,0]]);
+  const strikes=rows.filter(r=>r.category==='重击'&&r.type==='normal');
+  expect(strikes.map(r=>r.timeMs-r.startMs)).toEqual([19,28,37,46,55,64,73,82,91,100,109,118,153,159,163,167].map(f=>Math.round(f*1000/60)));
+  expect(strikes[12].calculations![0].result.component.nativeElementId).toBe(108001186);
+  expect(run([give,heavy]).rows.filter(r=>r.category==='重击'&&r.type==='normal')).toHaveLength(16);
+});
+
+it('末音整套普四付款与普五收印分开核对璀璨，手填库存和回放不变',()=>{
+  const {plans,input,cast,skills,meta}=setup('109001');
+  const chase=paymentVariants(plans.find(p=>p.kind==='追击'&&p.skillId==='10900112')!)[0];
+  const [full,,,paid]=paymentVariants(plans.find(p=>p.kind==='普攻')!);
+  const give={...cast,parts:cast.parts!.map((p,i)=>i?p:{...p,produce:{雷:1}})};
+  const run=(segments:RotationSegment[])=>simulateRotation({...input,segments,strict:true});
+  expect(run([full]).rows.at(-1)?.marks.雷??0).toBe(0);
+  expect(run([give,paid]).completed).toBe(false);
+  expect(run([cast,chase,paid]).completed).toBe(false);
+  const sequence=[give,chase,paid];
+  const result=run(sequence);
+  expect(result.completed).toBe(true);
+  const rows=result.rows.filter(r=>r.skillId==='10900101');
+  expect(rows.filter(r=>r.type==='overload').map(r=>[r.timeMs-r.startMs,r.marks.雷])).toEqual([[2417,0]]);
+  expect(rows.filter(r=>r.marks.雷>r.marksBefore.雷).map(r=>r.timeMs-r.startMs)).toEqual([3783]);
+  const axis=solutionToAxis({segments:sequence},'paid');
+  const restored=assembleAxis(axis,skills,meta,indexCastParts(plans));
+  expect(run(restored.segments)).toMatchObject({completed:true,totalDamage:result.totalDamage,killTimeMs:result.killTimeMs});
+  const bound=8000+167-3833-3783;
+  expect(run([give,chase,{...paid,delayMs:bound-1}]).rows.at(-1)?.marks.雷).toBe(1);
+  expect(run([give,chase,{...paid,delayMs:bound}]).rows.at(-1)?.marks.雷).toBe(0);
 });
 
 it('末音第40帧接追击，追击第33帧派生普四，各在13和29帧支付，不能借第五段的雷',()=>{

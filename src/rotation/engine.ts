@@ -11,6 +11,7 @@ import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
 import { coffinSchedule, contactSchedule, enhancedBoxing, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, splitUltimate, volleyTimes } from './contacts';
+import { basicClock } from './basicChain';
 import {paidVariants} from '../data/combatRules';
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import { criticalBranches, type CriticalState } from '../combat/engine/critical';
@@ -1836,6 +1837,7 @@ export class RotationRunner {
     const fire=hero==='101003' && forms.secondFire && firstPart.nativeElementId===101003105;
     const protectedEcho=hero==='108005' && action.skillId==='10800512' && !!parts.find(p=>p.component.nativeElementId===108005129);
     const activeCombo=hero==='199008' && (forms.combo??0)>end;
+    const radiant=hero==='109001' && actionKind==='普攻' && !parts.some((p,i)=>i&&(p.delayMs||p.beforeAction)) ? basicClock(parts) : undefined;
     if (hero==='109001' && actionKind==='普攻') {
       // 雷印只在第五段到账，第四段的可选超限必须排在它之前。
       const fifth=parts.filter(p=>p.component.nativeSkillId==='10900105');
@@ -1912,7 +1914,8 @@ export class RotationRunner {
         if (hero==='199003' && grade>=2 && actionKind==='星携技') produce('地',2);
       }
       if (hero==='101007' && grade>=6 && d.nativeElementId===101007120) produce('地');
-      if (hero==='109001' && d.nativeElementId===109001117) produce('雷');
+      // 109001049 与普四消费包均用 102100 检查同一层晶石。保留玩家明确录入的收支。
+      if (hero==='109001' && d.nativeElementId===109001117 && (forms.radiance??0)>(radiant?.receipt!==undefined?start+radiant.receipt:plannedEnd)) produce('雷');
       if (hero==='109002' && d.nativeElementId===109002326) produce('水');
       if (hero==='109002' && d.heldVariant && (state.marks.水>=2 || state.marks.光>=2)) {
         part={...part,component:(forms.skillUntil??0)>start && d.chargedVariant ? d.chargedVariant : d.heldVariant};
@@ -1952,8 +1955,8 @@ export class RotationRunner {
       if (mark) {
         const [element, requested] = Object.entries(markCost(part.component, part.consume))[0];
         const count = mark.partial ? Math.min(requested, tempMarks[element] ?? 0) : requested;
-        const at=firstPart.nativeSkillId && paymentFrames[firstPart.nativeSkillId] && !part.delayMs && !part.beforeAction
-          ? contactSchedule(planned,this.input.data.skills,chainMs)?.paidAt : undefined;
+        const at=radiant?.paidAt??(firstPart.nativeSkillId && paymentFrames[firstPart.nativeSkillId] && !part.delayMs && !part.beforeAction
+          ? contactSchedule(planned,this.input.data.skills,chainMs)?.paidAt : undefined);
         const paymentAt=at!==undefined ? start+at : plannedEnd;
         const ready=mark.skillId==='10800512' ? shieldUntil>paymentAt
           : hero==='109001' && mark.skillId!=='10900113' ? actionKind==='追击'||(forms.radiance??0)>paymentAt : true;

@@ -18,13 +18,13 @@ const base = entries(corrected)[2];
 const gear = (effect: string) => [null, ...supportSets(data).find(set => set[0].set!.effects.some(e => e.id === effect))!
   .map(e => ({ id: e.id, star: 0, level: 1, quality: 1 }))];
 
-it('忒拉拉五段25击，四段只取形态0，末组只有标签依据；旧键仍在原子动作，普五两组只能付款一次', () => {
+it('忒拉拉五段25击，四段只取形态0，消耗包两路末组相同；旧键仍在原子动作，普五两组只能付款一次', () => {
   for (let level = 1; level <= 12; level++) {
     const skill = compileSkills(id, heroes[id], { '10800101': level }, bundle, 0)[0];
     const chain = skill.damage.filter(d => d.block === '10800101:0').map(component => ({ component, consume: {}, produce: {} }));
     expect(chain.map(r => r.component.key.slice(-1))).toEqual(['1', '0', '6', '2', '3', '4', '7', '5', '8']);
     expect(chain.map(r => r.component.hits)).toEqual([2, 2, 2, 4, 3, 4, 4, 3, 1]);
-    expect(chain.at(-1)!.component).toMatchObject({ nativeElementId: 108001120, hitEvidence: 'label' });
+    expect(chain.at(-1)!.component).toMatchObject({ nativeElementId: 108001120, hitEvidence: 'windows',hitFrames:[56] });
     expect(axisFacts(chain)).toMatchObject({ hits: 25, casts: 5 });
     const pay = { component: skill.damage.find(d => d.mark)!, consume: {}, produce: {} };
     const result = mainLedger([...chain.slice(0, 8), pay, chain[8], pay], { 火: 2 }, id, 0);
