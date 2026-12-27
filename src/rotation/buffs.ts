@@ -246,11 +246,14 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
   const baseName = `${petName} · ${buff.title}`;
   const onContact = petContactRules.has(buff.id);
   const onCast = /施放奇波特技(?:时|后)/.test(buff.text) || buff.id==='533820' || fateTraits.includes(buff.id);
-  const trigger: RotationBuffTrigger | undefined = buff.id === '5101307' ? { on: 'gain', element: '木', partyEvent: true }
+  const baseTrigger: RotationBuffTrigger | undefined = buff.id === '5101307' ? { on: 'gain', element: '木', partyEvent: true }
     : onContact && petSkillId ? petDamageTrigger(buff.id,petSkillId)
     : !technique && onCast && petSkillId ? { on:'petCast',skillId:petSkillId }
     : technique && petSkillId ? { on: castOnly ? 'petCast' : petEventFrames[buff.id]?.buff ? 'petEffect' : 'hit', skillId: petSkillId } : undefined;
   const push = (suffix: string, scope: RotationBuffDef['scope'], def: Omit<RotationBuffDef, 'id' | 'owner' | 'name' | 'scope'> & { durationMs?: number }) => {
+    // 同一招的队伍加攻来自自身轨道，目标减抗仍由接触派发。
+    const trigger:RotationBuffTrigger|undefined=technique && suffix!=='mods' && petEventFrames[buff.id]?.buff
+      ? {on:'petEffect',skillId:petSkillId} : baseTrigger;
     const id = `pet:${owner}:${buff.id}:${buff.group}:${suffix}`;
     const full: RotationBuffDef = { id, owner, name: baseName, scope, ...def };
     if (technique && vineElement(buff.id) && full.durationMs) {
@@ -275,12 +278,12 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
     }
     const stage = buff.id === '50075301' || buff.id==='50060201' ? 0 : buff.id === '50022001' && suffix === 'mods' ? 1 : undefined;
     // 同段后续攻击可能只有伤害。放电前冲三个重叠框按一次接触估算，155帧对应第七击。
-    const contacts=({50018101:[1,2,3,4,5,6,7],50016801:[1,2,3,4],50063901:[1,2,3,6],50024701:[1],50024901:[7],
+    const contacts=({50018001:[1,2,3,4,5,6],50018101:[1,2,3,4,5,6,7],50016801:[1,2,3,4],50063901:[1,2,3,6],50024701:[1],50024901:[7],
       50021301:[1],50081701:[1]} as Record<string,number[]>)[buff.id];
     if (trigger) triggers.push({ trigger: { ...trigger, directOnly:trigger.on==='hit',
       ...(contacts && suffix==='mods'?{contacts}:{}),
       ...(buff.id==='50024901'?{petStage:0}:{}),
-      ...(['50018001','50018101'].includes(buff.id)&&suffix!=='mods'?{firstContact:true}:{}),
+      ...(buff.id==='50018101'&&suffix!=='mods'?{firstContact:true}:{}),
       firstRound:['50060201','50081901','50082001'].includes(buff.id),
       lastDirect: technique && trigger.on==='hit' && (!onContact || (buff.id==='50022001' && suffix!=='mods')),
       ...(stage !== undefined ? { petStage:stage, stageEnd:buff.id === '50022001' } : {}) }, buff: full });

@@ -2134,9 +2134,11 @@ export class RotationRunner {
     const splitMark=timedBoxing && schedule?.player===1 && planned[0].part.produce.地===2 && schedule.events.some(e=>e.at===517) ? '地'
       : schedule?.owner==='11100112' && planned[0].part.produce.风===2 && schedule.events.some(e=>e.at===1217) ? '风' : undefined;
     if(splitMark)planned[0].part={...planned[0].part,produce:{...planned[0].part.produce,[splitMark]:1}};
-    const lateMark=petFrames?.mark && schedule && Math.round(petFrames.mark*1000/timing.fps)>schedule.events[0].at ? petFrames.mark : undefined;
-    const receiptFrame=lateMark??({50012901:33,50013101:28,50059903:114,50060003:126,50060103:15} as Record<string,number>)[native];
     const gain=firstPart.petGain;
+    // 增益和产印即使同属一次施放也可能不同帧。仅从默认产印拆出原始节点，手填收支仍随原行。
+    const burstGain=petFrames?.bursts && gain;
+    const lateMark=petFrames?.mark && schedule && (burstGain || Math.round(petFrames.mark*1000/timing.fps)>schedule.events[0].at) ? petFrames.mark : undefined;
+    const receiptFrame=lateMark??({50012901:33,50013101:28,50059903:114,50060003:126,50060103:15} as Record<string,number>)[native];
     const receipt=pet && schedule && receiptFrame && gain && Object.entries(gain).every(([el,n])=>planned[0].part.produce[el]===n) &&
       !planned.slice(1).some(p=>Object.values(p.part.consume).some(Boolean) || Object.values(p.part.produce).some(Boolean)) &&
       Math.round(receiptFrame*1000/timing.fps)<=schedule.events[schedule.events.length-1].at ? gain : undefined;
@@ -2161,6 +2163,7 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
+      receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
     if (end > this.maxMs) {
@@ -2360,13 +2363,13 @@ export class RotationRunner {
       if (petCrit) applyTimedBuff(state, { id:`petCrit:${actor.index}`, owner:actor.index, scope:'pet',
         name:'木印记 · 暴击伤害提高', attributes:{8:petCrit}, durationMs:16000 }, end);
       if (pet) {
-        for (const buff of techniqueWindows(actor.index,pet,action.panel)) applyTimedBuff(state,buff,end);
+        if(!petFrames?.bursts || !petBuffAt)for (const buff of techniqueWindows(actor.index,pet,action.panel)) applyTimedBuff(state,buff,end);
         if (pet.factors.some(f=>f.id==='533824')) history.luckyUntil=[...(history.luckyUntil??[]).filter(t=>t>end),end+10000];
         state.pets.set(actor.index,history);
       }
       dispatchBattleEvent(state, action.actor, { kind: 'petCast', skill: action.skillId, cast: actCast });
       runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'petCast', action: '奇波特技', skillId: action.skillId }, castTargets);
-      if (petBuffAt===undefined && petEventFrames[action.skillId]?.buff)
+      if (petBuffAt===undefined && petEventFrames[action.skillId]?.buff && action.skillId!=='50005601')
         runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEffect',skillId:action.skillId},castTargets);
     }
 
@@ -2747,6 +2750,8 @@ export class RotationRunner {
             firstRound:options.petCycle?.round===1,contact:petContacts,
             stageEnd: part.component.petStage !== undefined && hitIndex+1 === hitCount && planned[partIndex+1]?.part.component.petStage !== part.component.petStage,
           }, targets);
+          if(!schedule && !tick && partSkillId==='50005601' && partIndex===0 && hitIndex+1===hitCount)
+            runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEffect',skillId:partSkillId},targets);
           const origin=part.source==='pet'?'pet':isSummonHit(single)?'summon':'main';
           if (brokenTargets.length) {
             dispatchBattleEvent(state, action.actor, {
@@ -2970,10 +2975,19 @@ export class RotationRunner {
       };
       let pendingBuff=petBuffAt;
       let pendingReceipt=receipt ? start+Math.round(receiptFrame*1000/timing.fps) : undefined;
+      const applyPetEffect=()=>{
+        runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEffect',skillId:action.skillId},castTargets);
+        if(pet && petFrames?.bursts)for(const buff of techniqueWindows(actor.index,pet,action.panel,pet.skill==='50005504'))applyTimedBuff(state,buff,end);
+        pendingBuff=undefined;
+      };
       for (const event of schedule.events) {
         if (pendingBond!==undefined && pendingBond<=start+event.at) {
           if (!advanceContact(pendingBond)) break;
           applyBond();
+        }
+        if(pendingBuff!==undefined && pendingReceipt!==undefined && pendingBuff<pendingReceipt && pendingBuff<=start+event.at) {
+          if(!advanceContact(pendingBuff))break;
+          applyPetEffect();
         }
         if (receipt && pendingReceipt!==undefined && pendingReceipt<=start+event.at) {
           if(!advanceContact(pendingReceipt)) break;
@@ -2988,8 +3002,7 @@ export class RotationRunner {
         }
         if (pendingBuff!==undefined && pendingBuff<=start+event.at) {
           if (!advanceContact(pendingBuff)) break;
-          runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEffect',skillId:action.skillId},castTargets);
-          pendingBuff=undefined;
+          applyPetEffect();
         }
         if (!advanceContact(start+event.at) || (jointTarget && !jointTarget.alive)) break;
         if (bond && planned[event.index].part.component.markParent) {
@@ -3011,6 +3024,8 @@ export class RotationRunner {
       if (pendingBond!==undefined && !cutoff && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingBond)) applyBond();
       // 击杀停在致命一击；换波空档与后摇重叠，剩余判定不转移到新一波。
       if (!cutoff && pendingSpawn!==undefined && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingSpawn)) updateCoffin();
+      // 飞羽和砸地的增益晚于最后一个直接框。死亡、换波或提前截止均不能获得后续节点。
+      if (!cutoff && pendingBuff!==undefined && pendingBuff<=recoveryEnd && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingBuff)) applyPetEffect();
       if (!cutoff && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length) {
         const windows=(hero || joint) && schedule.tail===planned.length && carry!=='leave' ? recoveryWindows(schedule,timing.fps) : [];
         const earliest=windows.length ? start+windows[0].start : recoveryEnd;
@@ -3073,7 +3088,7 @@ export class RotationRunner {
     }
     if (pet && !tick) {
       if(!schedule && petExtras.length)runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petPaid',skillId:pet.skill});
-      for (const buff of techniqueWindows(actor.index,pet,action.panel,true)) applyTimedBuff(state,buff,end);
+      if(!petFrames?.bursts || !petBuffAt)for (const buff of techniqueWindows(actor.index,pet,action.panel,true)) applyTimedBuff(state,buff,end);
       runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEnd',skillId:pet.skill});
       history.casts++;
       history.last=start;

@@ -416,7 +416,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (['50081901','50082001'].includes(id) && clause.includes('吸附在敌方')) return record('操作假设','吸附即首跳。雷云种子第30帧挂载，噼啪种子接触估在动作末，减抗从首跳后起算16秒',['techniqueTiming','timedTechnique','contactLayers']);
       if (['50009203','50000102','50008503','50024901','50060201'].includes(id) && /螺旋风刃|风刃每|点燃一片|球形闪电|雾气/.test(clause))
-        return record('操作假设','排轴球形闪电从第175帧发射起按10秒均分八轮，其他周期从特技结束起算，雾气超过3秒后按第3.5秒追加；毕业搭配合计全中伤害',['techniqueTiming','timedTechnique','techniqueParts']);
+        return record('操作假设','球形闪电从第175帧起按10秒均分八轮，炽火陨星从第55帧生成区域起每秒一跳，其他周期从特技结束起算，雾气超过3秒后按第3.5秒追加；毕业搭配合计全中伤害',['techniqueTiming','timedTechnique','techniqueParts']);
       if (['50014701', '50014801', '50014901', '50017302', '50017402', '50017502'].includes(id) && /^「(?:束缚|麻痹)」/.test(clause)) {
         return record('操作假设', '指定消费且实际付费时记录控制持续时间、首个目标与打断间隔，不加算输出', ['petPhase', 'petReports']);
       }
@@ -447,7 +447,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (clause.includes('敌方接触护盾时')) return record('操作假设', '砸地按正文合计，反击爆炸按 shieldContacts 指定接触次数', ['techniqueParts']);
       if (id === '50075503') return record('操作假设', '光柱按同级合计推算四击，首击不享受后续攻击力增幅', ['contactLayers']);
       if (id === '50075301' && /烬灭|降低1.6%/.test(clause)) return record('操作假设', '六枚星光弹逐击叠减防，末发只受益', ['contactLayers']);
-      if (id === '50022001' && /黑暗星云/.test(clause)) return record('操作假设', '漩涡合计按一次命中，之后爆炸受益，随机异常独立按施放处理', ['contactLayers', 'secondaryParts']);
+      if (id === '50022001' && /黑暗星云/.test(clause)) return record('操作假设', '十枚飞弹近身接触，第134帧加攻，漩涡九击按动作末估算并合计施加一层减抗，之后爆炸受益', ['contactLayers', 'secondaryParts']);
       if (petAilmentIds.has(id) && /裂伤|中毒/.test(clause)) return record('操作假设', '特技直接赋予一次，按完整30跳估算', [id]);
       const parts = techniqueParts(pet).filter(p => p.sourceText.includes(clause));
       if (parts.length && parts.every(p => p.nativeElementId)) return record('操作假设', '同级客户端参数与正文匹配，按全中估算', parts.map(p => String(p.nativeElementId)));

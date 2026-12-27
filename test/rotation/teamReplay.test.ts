@@ -197,6 +197,57 @@ it.each(['500207','500208','500209'])('鹿类特技 %s 直接攻击后才生成�
   expect(remaining).toEqual([undefined,undefined,1,undefined]);
 });
 
+it('散射逐枚、双注入与持续接触分别计时，合击、分享轴和时限内的简算保留相同前缀',()=>{
+  for(const [id,times] of [
+    ['500180',[333,483,633,783,933,1083,1417]],['500575',[767,827,887,947,1007,1067,1127,1187,1247,1950]],
+    ['500714',[550,750,950,1267,3567]],['500715',[533,733,933,1133,1483,5217]],
+    ['500747',[700,750,800,850,900,1750,1750]],['500082',[750,900,950,1833]],['500260',[750,1250,1750]],
+    ['500220',[833,867,883,917,950,1033,1067,1083,1117,1150,...Array(10).fill(3783)]],
+    ['500313',[400,466,650,700,867,933,1083,1083,1217,1250,1283,1367,1400,1417,1517,1517,1667,1700,1717,1767,1817,1833,1967,2017,2017,4017,4017,4017,4017]],
+  ] as const) {
+    const {actors,pet,run,replay}=example(id);
+    const direct=run([pet]).rows.filter(r=>!r.derived&&r.type==='normal');
+    expect(direct.map(r=>r.timeMs),id).toEqual(times);
+    const input={actors,data:catalog.data,effects:[],segments:replay([pet]),waves:targetWave(),strict:true};
+    expect(simulateRotation(input).totalDamage,id).toBe(run([pet]).totalDamage);
+    expect(simulateRotation({...input,waves:targetWave(1)}).killTimeMs,id).toBe(times[0]);
+    for(const maxMs of [times[0]-1,times[0],times[1]-1,times[1]]) {
+      const result=simulateRotation({...input,maxMs});
+      expect(result.rows.map(r=>r.timeMs),id).toEqual(times.filter(t=>t<=maxMs));
+      expect(simulateRotation({...input,maxMs,collectRows:false}).totalDamage,id).toBe(result.totalDamage);
+    }
+    if(id==='500313') {
+      expect(direct[0].marks.光).toBe(2);
+      const attack=direct.map(r=>r.calculations![0].panel[1]);
+      expect(attack[20]).toBeGreaterThan(attack[19]);
+      expect(attack.slice(20)).toEqual(Array(9).fill(attack[20]));
+    }
+    if(id==='500220')expect(direct[9].enemies[0].toughness).toBeLessThan(direct[0].enemies[0].toughness);
+  }
+});
+
+it('自身攻击、搭档暴击和区域燃烧按独立注入帧生效，风舞在消散前封顶',()=>{
+  for(const [id,frame,amount] of [['500157',36,0.025],['500158',25,0.05]] as const) {
+    const {pet,run,actors}=example(id);
+    const row=run([pet]).rows[0];
+    expect(row.marks.火).toBe(1);
+    expect(row.buffs.find(b=>b.id===`petCast:0:${pet.skillId}:1001`)?.remainingMs).toBe(16000+Math.round(frame*1000/60)-row.timeMs);
+    expect(row.calculations![0].panel[1]).toBeCloseTo(pet.panel[1]+amount*actors[0].petCombat!.base[1]);
+  }
+  const wings=example('500056'),hits=wings.run([wings.pet]).rows;
+  expect(hits.map(r=>r.timeMs)).toEqual([567,567,617,617,617,667,667,667,667,...Array(27).fill(2333)]);
+  expect(hits[9].calculations![0].panel[7]-hits[8].calculations![0].panel[7]).toBe(500);
+  const fire=example('500085'),rows=fire.run([fire.pet,fire.basic]).rows;
+  expect(rows.filter(r=>r.derived==='奇波周期').map(r=>r.timeMs)).toEqual(Array.from({length:10},(_,k)=>1917+k*1000));
+  const hero=rows.find(r=>r.skillId===fire.basic.skillId)!;
+  expect(hero.buffs.find(b=>b.id.includes(':50008503:'))?.remainingMs).toBe(17500-hero.timeMs);
+  for(const [id,cap,end] of [['500305',10,[4217,4300,4383,4467]],['500306',15,[6333,6450,6533,6617]]] as const) {
+    const storm=example(id),rows=storm.run([storm.pet]).rows.filter(r=>!r.derived&&r.type==='normal');
+    expect(rows.slice(-4).map(r=>r.timeMs)).toEqual(end);
+    expect(rows.slice(-4).map(r=>r.buffs.find(b=>b.id===`petSelf:0:${storm.pet.skillId}`)?.stacks)).toEqual(Array(4).fill(cap));
+  }
+});
+
 it('六招先攻击后获得的搭档增益仅作用于后续合击，五秒雾气与十秒减抗、三十秒中毒分开',()=>{
   for (const id of ['500055','500244','500245','500246','500932','500933']) {
     const {run,pet,joint,base}=example(id);
@@ -205,7 +256,8 @@ it('六招先攻击后获得的搭档增益仅作用于后续合击，五秒雾�
     expect(rows[0].calculations![0].panel[attr]??0,id).toBe(base[attr]??0);
     const hit=rows.find(r=>r.derived==='奇波合击')!;
     expect(hit.calculations![0].panel[attr],id).toBeGreaterThan(base[attr]??0);
-    expect(hit.buffs.find(b=>b.id.startsWith(`petCast:0:${pet.skillId}:`))?.remainingMs,id).toBe(16000-667);
+    // 暴风翎羽第172帧注入，动作298帧，后摇已占用2100毫秒。
+    expect(hit.buffs.find(b=>b.id.startsWith(`petCast:0:${pet.skillId}:`))?.remainingMs,id).toBe(16000-667-(id==='500055'?2100:0));
   }
   const mist=example('500602');
   const rows=mist.run([mist.pet]).rows;

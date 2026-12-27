@@ -114,6 +114,8 @@ export const petSkillEffects = new Map([
   openingEffect('50035701', '迅愈之风', '35', 500, party),
   openingEffect('50035801', '风绒守护', '35', 1000, party),
   openingEffect('50054401', '羽翼攻击', '35', 500, party),
+  // 火龙卷自身直接注入 540004/540005，属性 1、模式 2、公式 3，非搭档加攻。
+  openingEffect('50015702','火龙卷 · 攻击增益','1001',250),openingEffect('50015802','火龙卷 · 攻击增益','1001',500),
   openingEffect('50025401', '冰牙连刺', '7', 250), openingEffect('50025501', '冰牙爆袭', '7', 250),
   openingEffect('50025601', '冰牙横扫', '7', 250),
   ...Object.entries(petStates).flatMap(([id, rule]) => rule.trigger === 'start'

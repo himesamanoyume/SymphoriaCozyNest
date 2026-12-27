@@ -146,6 +146,18 @@ export async function probeRotation(c:Catalog) {
       t.frames.length===program.parts[j].hits && (!j||program.parts[j].nativeHits||t.frames[0]>=tracks[j-1].frames[0]) && !techniqueTiming(pet.skillId,pet.parts![j].component));
     const expected=direct?tracks.flatMap(t=>t.frames.map(n=>Math.round(n*1000/timing.fps))).sort((a,b)=>a-b):[];
     const mixed: number[]|undefined=({
+      '50005504':Array(6).fill(1017),'50005601':[567,567,617,617,617,667,667,667,667,...Array(27).fill(2333)],
+      '50008201':[750,900,950,1833],'50008503':[917,1000,1083,...Array.from({length:10},(_,i)=>1917+i*1000)],
+      '50015702':[1800,...Array(9).fill(3783)],'50015802':[1750,...Array(9).fill(4000)],
+      '50022001':[833,867,883,917,950,1033,1067,1083,1117,1150,...Array(10).fill(3783)],
+      '50026001':[750,1250,1750],
+      '50030401':[...Array.from({length:10},(_,i)=>500+i*270),3200,3317,3400,3483],
+      '50030501':[...Array.from({length:10},(_,i)=>333+i*150),...Array.from({length:10},(_,i)=>1833+Math.round(i*238.4)),4217,4300,4383,4467],
+      '50030601':[...Array.from({length:14},(_,i)=>333+Math.round(i*2167/14)),...Array.from({length:14},(_,i)=>2500+Math.round(i*3833/14)),6333,6450,6533,6617],
+      '50031302':[400,466,650,700,867,933,1083,1083,1217,1250,1283,1367,1400,1417,1517,1517,1667,1700,1717,1767,1817,1833,1967,2017,2017,4017,4017,4017,4017],
+      '50035601':[...Array(9).fill(500),...Array(9).fill(917),...Array(9).fill(1333),1817,4167],
+      '50071401':[550,750,950,1267,3567],'50071501':[533,733,933,1133,1483,5217],
+      '50074702':[700,750,800,850,900,1750,1750],'50087101':[900,...Array(14).fill(4333)],
       '50003801':[1000,1067,1900],'50003901':[1000,1083,1900,1900,1900],
       '50051701':Array(9).fill(2333),'50051801':[3134,3284,3434,3584,3734,3884,4034,5867,5867,5967,5967,6067,6067,6167,6167,6167],
       '50000102':[1417,...Array.from({length:6},(_,r)=>[1917,1947,1977].map(at=>at+500*r)).flat()],
@@ -157,7 +169,7 @@ export async function probeRotation(c:Catalog) {
       '50051601':[1567,1567,1667,1667,1767,1767,1867,1867], '50074801':[3150,3200,3900,3983,4033],
     } as Record<string,number[]>)[pet.skillId];
     const windows=repeatWindows[pet.skillId];
-    const repeated=windows && program.parts.flatMap((d,j)=>{
+    const repeated=mixed?undefined:windows && program.parts.flatMap((d,j)=>{
       const w=windows[d.nativeElementId!];
       return w?Array.from({length:d.hits},(_,k)=>Math.round(w.frame*1000/timing.fps)+k*w.interval):tracks[j].frames.map(f=>Math.round(f*1000/timing.fps));
     });
