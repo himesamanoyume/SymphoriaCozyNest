@@ -281,6 +281,15 @@ const timedReceipts=[[10100313,150,193,207,223],[10100322,150,57],[10400113,450,
 });
 verify(+object(101014134).frequency===2&&+object(101014134).period===125&&object(101014134).immediate==='false'&&refs(101014133,10101449,1)[0].frame===18,'兰香子精准防御追击');
 verify(refs(101014086,10101404,0)[0].frame===28&&refs(109001270,10900125,0)[0].frame===31,'木棺与璀璨注入');
+const abbyEnergy=[107003163,107003164].flatMap(el=>refs(el,10700312,0).map(t=>{
+  const e=object(el);
+  verify(e.condition===1&&e.formula===3&&basicDamage.some(b=>b.skill===t.skill&&b.slot===t.slot&&b.frame===t.frame&&!b.player),'阿比星鸣同槽额外回能');
+  return [t.frame,e.params[0]/10000];
+})).sort((a,b)=>a[0]-b[0]);
+verify(same(abbyEnergy.map(t=>t[1]),[.5,.5,.5,.5,.5,1,.5,.5,.5])&&abbyEnergy[5][0]===94,'阿比星鸣九次额外蓄能');
+verify([1,2].every(p=>[109002425,109002407,109002426].every(el=>refs(el,10900241,p)[0]?.frame===0))&&+object(109002426).time===10000&&
+  [109002425,109002407].every(el=>object(el).condition===107212&&object(el).params[13]===109002426)&&refs(109001171,10900113,0)[0].frame===0&&
+  [0,1].every(p=>refs(199003407,19900343,p)[0].frame===0),'夏儿四弦起手回能与共享冷却、末音刷新及诺诺减秒');
 verify(refs(101008189,10100813,0)[0].frame===214&&object(101008189).snapshot==='false'&&object(101008189).consume==='false'&&+object(101008189).minimum===2,'星决产地后检查两枚同属性印记');
 verify(refs(109002182,10900212,0)[0].slot===refs(109002116,10900212,0)[0].slot&&object(109002182).params[0]===2000&&+object(109002181).time===16000&&object(109002181).params[9]===109002180,'夏儿第七击后攻击提升');
 for(const el of [109002157,109002438])verify(+object(el).time===8000&&refs(el,10900212,0)[0].frame===0&&refs(el,10900213,0)[0].frame===220,'夏儿技能后8秒 '+el);
@@ -1111,7 +1120,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,sharedHits,basicChains,timedReceipts,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,sharedHits,basicChains,timedReceipts,abbyEnergy,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

@@ -902,6 +902,8 @@ function triggerReady(state: SimState, actor: number, name: string, seconds: num
 function changeEcho(state: SimState, actor: RotationActorBuild, time: number, trigger: keyof typeof echoChanges) {
   const { change, lockout, shared }: EchoChangeRule = echoChanges[trigger];
   if (lockout && !triggerReady(state, actor.index, trigger, lockout, time)) return;
+  // 夏儿的回能与减秒共用同一个十秒判定，旧轴回退到命中时也沿用该判定。
+  if (trigger === 'spear') restore(state.energy.get(actor.index)!, 3);
   if (change === 'refresh') {
     // 与毕业搭配计时轴一致，按刷新全部充能估算。末音星携同时恢复，不自动触发切换。
     state.echoDue.delete(actor.index);
@@ -2157,6 +2159,8 @@ export class RotationRunner {
     // 状态注入与直接攻击是两个独立事件。普六只授予勇毅，不延长技能强化。
     const grantFrame=schedule?.owner==='10900213'?220:schedule?.owner==='10900125'?31:
       schedule?.owner==='10900205'&&'baseFrame' in schedule?Number(schedule.baseFrame):undefined;
+    const openingEcho=schedule&&(schedule.owner==='10900113'||schedule.owner==='19900343'||schedule.owner==='10900241'&&schedule.player>0)
+      ?echoTrigger(hero??'',grade,firstPart,actionKind,true,false,false):undefined;
     const petFrames=schedule && pet ? petEventFrames[native] : undefined;
     // 旧编辑行仍把可选费用、产印写在首行。只有确实存在对应攻击的轴才按轨道挪动。
     const petPayment=pet && schedule?.paidAt && petExtras.length
@@ -2199,7 +2203,7 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
-      schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
+      openingEcho||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
       receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
@@ -2233,6 +2237,7 @@ export class RotationRunner {
       else state.readyAt.delete(key);
     };
     setCooldown(action.cooldownMs);
+    if (openingEcho) changeEcho(state,actor,start,openingEcho);
     const fromStart=nativeClock && ((native==='10800312' && actionKind==='星鸣技') || (native==='10800222' && actionKind==='星携技'));
     if (fromStart && energy) startPulse(energy,action.skillId,actionKind,start,true);
 
@@ -2752,7 +2757,7 @@ export class RotationRunner {
             const first = hitSeq === 1;
             const trigger = echoTrigger(actor.heroId, actorGrade, part.component, actionKind, first,
               !!skillShield(part.component, first), !!part.consume[part.component.element]);
-            if (trigger) changeEcho(state, actor, end, trigger);
+            if (trigger&&trigger!==openingEcho) changeEcho(state, actor, end, trigger);
           }
           totalDealt += hitDamage;
           const el = single.nativeElementId;
@@ -2777,7 +2782,8 @@ export class RotationRunner {
             contact({ row: { component: single, before: state.marks, time: end / 1000, ...(ignite ? { signal: { kind: 'ignite' as const } } : {}) },
               hit: options.summonHit ? {index:options.summonHit.hit-1,total:options.summonHit.total} : { index: hitIndex, total: hits }, skill: hitSkillId, action: actionKind, grade: actorGrade,
               start: hitSeq === 1, cast: actCast, line: hitSeq, summon: isSummonHit(single), timed: true, uncertain: uncertain!,
-              ready: (id, seconds) => triggerReady(state, actor.index, id, seconds, end),
+              // 投枪的两项奖励均由 changeEcho 处理，毕业搭配的独立能量账本仍使用 contactRecovery。
+              ready: (id, seconds) => id!=='summer' && triggerReady(state, actor.index, id, seconds, end),
               record: (_, __, amount) => restore(energy, amount),
               party: (_, __, amount) => { for (const member of state.energy.values()) restore(member, amount); },
             });

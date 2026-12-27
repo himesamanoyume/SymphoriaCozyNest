@@ -2,7 +2,6 @@ import type { AxisLedgerRow } from '../../logic/axis';
 import type { SupportStep } from '../optimizer/supportPlan';
 import { igniteThrusts } from '../formulas/healing';
 import { supportHeavyHits } from './preparation';
-import { equalHitGroups } from '../../data/combatRules';
 
 export type RecoveryRow = Pick<AxisLedgerRow, 'component' | 'parent' | 'skipped' | 'before' | 'resources' | 'signal' | 'time' | 'seed' | 'impacts'>;
 type RecordEnergy = (line: number, skill: string, amount: number, reason: string) => void;
@@ -96,29 +95,19 @@ const rules: Record<string, Rule> = {
         uncertain.add('阿比四定弦20秒冷却');
       }
     },
-    create() {
-      const echoParts = new Map<number, Map<number, number>>();
-      return ctx => {
-        if (!direct(ctx)) return;
-        const { row, skill, cast, action, start, grade, line, record, ready, timed } = ctx;
-        const d = row.component, id = d.nativeElementId;
-        if (skill === '10700312' && action === '星鸣技' && id && (!ctx.hit || ctx.hit.index + 1 === ctx.hit.total)) {
-          const seen = echoParts.get(cast) ?? new Map<number, number>();
-          const group = equalHitGroups['10700312:0'];
-          if (group.elements.includes(id) && !seen.has(id)) {
-            echoParts.set(cast, seen);
-            seen.set(id, ctx.hit?.total ?? d.hits);
-            if (seen.size === group.elements.length && [...seen.values()].reduce((n, v) => n + v, 0) === group.hits) {
-              record(line, skill, 5, '星鸣本体全部命中');
-            }
-          }
-        }
-        if (start && (d.block ?? d.key) === '10700301:2') record(line, skill, 3, '重击第二型');
-        if (skill === '10700321' && start && action === '完美招架') record(line, skill, 3, '完美招架反击');
-        if (grade >= 4 && action !== '星结合击' && !d.secondary && d.hits && ready('abby', 20, row.time, '阿比四定弦20秒冷却')) {
-          record(line, '10700361', 15, timed ? '四定弦冷却后首次命中' : '四定弦首次攻击命中');
-        }
-      };
+    contact(ctx) {
+      if (!direct(ctx)) return;
+      const { row, skill, action, start, grade, line, record, ready, timed } = ctx;
+      const d = row.component, id = d.nativeElementId;
+      // 同槽注入 163/164 的公式为 A/10000，独立于攻击框的 recoverSP。八次0.5加一次1正好五点。
+      if (skill === '10700312' && action === '星鸣技' && !d.secondary && (id===107003063||id===107003113||id===107003153)) {
+        record(line,skill,(id===107003113?1:.5)*d.hits,'星鸣命中额外恢复');
+      }
+      if (start && (d.block ?? d.key) === '10700301:2') record(line, skill, 3, '重击第二型');
+      if (skill === '10700321' && start && action === '完美招架') record(line, skill, 3, '完美招架反击');
+      if (grade >= 4 && action !== '星结合击' && !d.secondary && d.hits && ready('abby', 20, row.time, '阿比四定弦20秒冷却')) {
+        record(line, '10700361', 15, timed ? '四定弦冷却后首次命中' : '四定弦首次攻击命中');
+      }
     },
   },
   '108001': {

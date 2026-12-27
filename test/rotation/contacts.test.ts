@@ -119,12 +119,14 @@ it('星鸣第二击对齐狂暴结束比整招推迟更快，搜索与逐毫秒�
   expect(best).toMatchObject({killed:true,killTimeMs:400,order:[`wait:33:${cast.id}`]});
 });
 
-it('阿比第五击后限时增益到期，第九击才回复额外能量，行间手填延迟优先',()=>{
+it('阿比第五击后限时增益到期，第六击额外恢复一点，其他各半点，行间手填延迟优先',()=>{
   const {input,cast}=setup('107003');
   const base=simulateRotation(input);
   expect(base.rows.map(r=>r.timeMs)).toEqual([350,583,733,917,1050,1567,1633,1717,1800]);
   expect(base.rows.map(r=>r.hitTotal??1)).toEqual([5,5,5,5,5,1,3,3,3]);
-  expect(base.rows[8].energy[0].hero-base.rows[7].energy[0].hero).toBeCloseTo(5);
+  // 三组攻击各自首击还恢复0.46，不能把它并进同槽的五点额外恢复。
+  expect(base.rows.map(r=>r.energy[0].hero)).toEqual([.96,1.46,1.96,2.46,2.96,4.42,5.38,5.88,6.38]);
+  expect(simulateRotation({...input,maxMs:1566}).rows.at(-1)?.energy[0].hero).toBe(2.96);
   const result=simulateRotation({...input,effects:[{id:'window',name:'增伤',scope:'team',kind:'damage',value:100,stacks:1,durationMs:1567}]});
   expect(result.rows.map((r,i)=>r.damage>base.rows[i].damage)).toEqual([true,true,true,true,true,false,false,false,false]);
   const parts=cast.parts!.map((p,i)=>i===1?{...p,delayMs:500}:p);
@@ -280,6 +282,33 @@ it('夏儿投枪按54帧库存和技能强化期限选档，连击后从偏移8�
     }
     expect(run([echo,{...spear,delayMs:3000}]).completed).toBe(false);
   }
+});
+
+it('夏儿投枪四定弦回能与减秒共用起手十秒，首击跨过冷却也不补发，预检不能借本次回能',()=>{
+  const {input,cast,plans}=setup('109002',4);
+  const actors=[{...input.actors[0],skills:{starSkillId:'10900212'}}];
+  const echo={...cast,cooldownMs:8000,hitCooldownMs:8000};
+  const spear=paymentVariants(plans.find(p=>p.segment.component.block==='10900201:3')!)[0];
+  const run=(segments:RotationSegment[])=>simulateRotation({...input,actors,segments});
+  // 手填非零等待以保留完整后摇；零等待允许走输入窗口，不能用同一个时间差推算。
+  const once=run([echo,spear,echo,{...spear,delayMs:1}]);
+  const starts=[...new Set(once.rows.filter(r=>r.category==='重击').map(r=>r.startMs))];
+  expect(starts).toHaveLength(2);
+  const gap=starts[1]-starts[0]-1;
+  expect(gap).toBeLessThan(9999);
+  for(const ms of [9999,10000]){
+    const result=run([echo,spear,echo,{...spear,delayMs:ms-gap}]);
+    const first=result.rows.find(r=>r.category==='重击'&&r.startMs>starts[0])!;
+    expect(first.startMs-starts[0]).toBe(ms);
+    expect(first.timeMs-first.startMs).toBe(100);
+    const previous=result.rows[first.index-1];
+    expect(first.energy[0].hero-previous.energy[0].hero).toBeCloseTo(.6899+(ms===10000?3:0),3);
+    expect(first.skillStates![0].starRemainingMs+first.timeMs-previous.startMs).toBe(ms===10000?7000:8000);
+  }
+  const before=run([echo]).rows.at(-1)!.energy[0].hero;
+  const denied=run([echo,{...spear,energyCost:before+1},spear]);
+  expect(denied.rows.find(r=>r.skipped)?.skipped).toContain('星决能量不足');
+  expect(denied.rows.find(r=>r.category==='重击'&&!r.skipped)?.energy[0].hero).toBeCloseTo(before+3.6899,3);
 });
 
 it('西芙莉雅分帧普攻跨越风息期限时，从到期后的第一发重新累计，实收风印只记在第十击',()=>{

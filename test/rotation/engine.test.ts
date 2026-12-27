@@ -1539,7 +1539,7 @@ describe('排轴模拟', () => {
     expect(rows.every(r => r.energy[1].hero === 0)).toBe(true);
   });
 
-  it('阿比星鸣全中才获得额外5点，四定弦20秒限一次，宠物和未命中不触发', () => {
+  it('阿比星鸣逐击额外恢复合计5点，四定弦20秒限一次，奇波和未命中不触发', () => {
     const input = timed('107003', 4);
     input.actors[0].energyInitial = 0;
     const parts = [107003063, 107003113, 107003153].map((nativeElementId, i) => segment(`p${i}`, {
@@ -1547,9 +1547,9 @@ describe('排轴模拟', () => {
     const s = { ...starCast('107003'), parts };
     const { rows } = simulateRotation({ ...input, segments: [segment('pet', { source: 'pet' }), s,
       segment('hit', { delayMs: 18999, durationMs: 1000 }), segment('hit', { durationMs: 1 })] });
-    expect(rows.map(r => r.energy[0].hero)).toEqual([0, 15, 15, 15, 15, 15, 15, 15, 15, 20, 20, 35]);
+    expect(rows.map(r => r.energy[0].hero)).toEqual([0,15.5,16,16.5,17,17.5,18.5,19,19.5,20,20,35]);
     input.waves[0].enemies = [enemy('e', 8000)];
-    expect(simulateRotation({ ...input, segments: [s] }).rows.at(-1)?.energy[0].hero).toBe(15);
+    expect(simulateRotation({ ...input, segments: [s] }).rows.at(-1)?.energy[0].hero).toBe(19.5);
   });
 
   it('夏儿重击第二型回能和减秒同步限时，诺诺只在第三段蓄力减秒', () => {

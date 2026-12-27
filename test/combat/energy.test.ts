@@ -41,15 +41,15 @@ it('原生角色与奇波SP分列，按两种触发假设展示，不冒充已�
   expect(blocked.run(blocked.rows('01').filter(r => r.component.block === '10800101:2')).configured.entries).toEqual([]);
 });
 
-it('阿比全中才回能，合击不能补齐星鸣，星决之后的回能不倒贴此前的开销', () => {
+it('阿比星鸣逐组回能，合击不能补齐星鸣，星决之后的回能不倒贴此前的开销', () => {
   const { rows, run } = setup('107003');
   const echo = rows('12'), ult = rows('13');
-  expect(run([echo[0], echo[1], echo.at(-1)!]).knownRecovery).toBe(0);
+  expect(run([echo[0], echo[1], echo.at(-1)!]).knownRecovery).toBe(3.5);
   expect(run([...echo, ...ult])).toMatchObject({ cost: 100, knownRecovery: 5, uncovered: 95 });
   expect(run([...ult, ...echo])).toMatchObject({ cost: 100, knownRecovery: 5, uncovered: 100 });
   const second = rows('01').filter(r => r.component.block === '10700301:2');
   expect(run(second).knownRecovery).toBe(0);
-  expect(run([echo[0], ...second, ...second]).knownRecovery).toBe(3);
+  expect(run([echo[0], ...second, ...second]).knownRecovery).toBe(5.5);
 });
 
 it('实际到账才触发星之意志，职业不符或溢出都不恢复；嘟噜不预支未知冷却', () => {

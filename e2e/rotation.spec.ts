@@ -1161,6 +1161,32 @@ test('星临者与阿比星鸣按客户端十二档总倍率各结算九击', as
   }
 });
 
+test('阿比先花掉开场能量后，星鸣逐击显示额外蓄能，刷新保留九击',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+    ['107003','',''].map(heroId=>({heroId,level:100,grade:0,pet:null,equipment:[]})))));
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await addSkillRow(page,0,'饿龙吐息');
+  const echo=page.locator('.rotation-skill-card').first().locator('.skill-block').filter({hasText:'阿比突击'});
+  for(let i=0;i<3;i++)await echo.getByRole('button',{name:'加入轴'}).nth(i).click();
+  const hits=page.locator('.rotation-detail-row').filter({hasText:'阿比突击'});
+  const ult=page.locator('.rotation-skill-chip[data-kind="ult"]').first();
+  const energy=async(i:number)=>{
+    await hits.nth(i).click();
+    return Number((await ult.innerText()).match(/星决 ([\d.]+)\//)![1]);
+  };
+  await expect(hits).toHaveCount(9);
+  const first=await energy(0);
+  expect(await energy(4)-first).toBeCloseTo(2,3);
+  // 第六和第七击各开启一个新攻击框，框内回能相同，额外回能相差半点。
+  const sixth=await energy(5),seventh=await energy(6);
+  expect((sixth-first-2)-(seventh-sixth)).toBeCloseTo(.5,2);
+  expect(await energy(8)-seventh).toBeCloseTo(1,3);
+  await page.reload();
+  await expect(hits).toHaveCount(9);
+  expect(await energy(5)).toBe(sixth);
+});
+
 test('排轴的嘟噜灵子按星级给艾妮丝回能，卸下后原轴复算', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('symphoria.rotationTeam.v2', JSON.stringify(
     ['112002', '', ''].map(heroId => ({ heroId, level: 100, grade: 0, pet: null, equipment: [null, null, null, null, null] })),

@@ -262,7 +262,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '按一次本体完整命中比较主控编辑建议与支援产出，逐击到账时点未实测', ['checkSupportMarks', 'suggestedProduction', 'supportCasts']);
       }
       if (id === '10700312' && clause.includes('获得2枚水印记，所有攻击全部命中时')) {
-        return record('操作假设', '一次星鸣产水2枚，回能另需三组本体全部命中；支援按全中估算', ['checkSupportMarks', 'energyReport']);
+        return record('操作假设', '一次星鸣产水2枚，按同槽回能八击各0.5点、第六击1点，全中共5点；支援按全中估算', ['107003163','107003164','checkSupportMarks', 'energyReport']);
       }
       if (['19900112', '19900113', '19900122'].includes(id) && clause.includes('全队上次获得的印记')) {
         return record('操作假设', '仅复制上次实际到账的明确属性；同批多属性、满仓随机不预付', ['copiedMark', 'lastReceipt']);
