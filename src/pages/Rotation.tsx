@@ -43,6 +43,7 @@ import { loadRotationData } from "../rotation/data";
 import { ROTATION_BREAK_MS, ROTATION_TIME_LIMIT_MS, simulateRotation } from "../rotation/engine";
 import { solveRotation } from "../rotation/solve";
 import { abyssLimit } from '../rotation/abyss';
+import { attributeKinds, eventOptions, type AttributeKind, type EffectTrigger } from '../rotation/customEffects';
 import { rotationHash } from '../rotation/version';
 import { assembleAxis, editableSkill, indexCastParts, solutionToAxis } from '../rotation/replay';
 import { buildActorViews, buildActionMeta, buildTeamPlans, buildSimulationActors, selectAutoActions, type ActorView, type ActionMeta } from '../rotation/team';
@@ -59,6 +60,7 @@ const fmtNum = (value: number) => Math.round(value).toLocaleString("zh-CN");
 const fmtTime = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
 const EFFECT_KINDS: { value: RotationEffectKind; label: string }[] = [
   { value: "damage", label: "造成伤害 +%" },
+  ...Object.entries(attributeKinds).map(([value,[label]])=>({value:value as AttributeKind,label})),
   { value: "allElement", label: "全属性伤害 +%" },
   { value: "overloadDamage", label: "超限伤害 +%" },
   { value: "vulnerability", label: "敌方全易伤 +%" },
@@ -66,6 +68,8 @@ const EFFECT_KINDS: { value: RotationEffectKind; label: string }[] = [
   { value: "overloadElement", label: "敌方元素超限易伤 +%" },
   { value: "defenseReduction", label: "敌方减防 +%" },
   { value: "flatDefenseReduction", label: "敌方固定减防" },
+  { value: "resistanceReduction", label: "敌方元素减抗 +%" },
+  { value: "mitigationReduction", label: "敌方通用减免降低 +%" },
   { value: "breakDamage", label: "破架势增伤 +%" },
   { value: "breakNonOverload", label: "破架势非超限增伤 +%" },
   { value: "efficiency", label: "架势破坏效率 +%" },
@@ -143,7 +147,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 43,
+    engine: 44,
     segmentRevision,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
@@ -176,7 +180,7 @@ function EffectEditor({ effects, onChange, data }: {
   data: RotationData | null;
 }) {
   const presets = data?.abyssBuffs ?? [];
-  const elementKinds = new Set<RotationEffectKind>(["vulnerabilityElement", "overloadElement"]);
+  const elementKinds = new Set<RotationEffectKind>(["vulnerabilityElement", "overloadElement", "elementDamage", "resistanceReduction"]);
   const update = (id: string, patch: Partial<RotationCustomEffect>) => onChange(effects.map(effect => effect.id === id ? { ...effect, ...patch } : effect));
   const addPreset = (id: string) => {
     const preset = presets.find(item => item.id === id);
@@ -189,10 +193,21 @@ function EffectEditor({ effects, onChange, data }: {
   };
   const scopeOptions = [
     { value: "team", label: "全队" },
+    { value: "leader", label: "当前主控" },
+    { value: "heroes", label: "全体角色" },
+    { value: "pets", label: "全体奇波" },
     { value: "actor", label: "单个角色" },
     { value: "enemy", label: "敌方" },
   ];
-  const actorOptions = [0, 1, 2].map(i => ({ value: String(i), label: i === 0 ? "主控" : `队友 ${i}` }));
+  const actorOptions = [0, 1, 2].map(i => ({ value: String(i), label: i === 0 ? "首发位" : `队友 ${i}` }));
+  const options=(labels:string[])=>labels.map(value=>({value,label:value}));
+  const elements=options([...'无火风地木冰水雷光暗']);
+  const actions=options(['普攻','重击','跃击','星鸣技','星决技','星携技','奇波特技','星结合击','极限反击','精准防御','完美招架','追击','印记','绽放']);
+  const conditions=[{value:'',label:'不限状态'},{value:'broken',label:'敌方架势被破坏期间'},{value:'intact',label:'敌方架势未破坏'},
+    {value:'enraged',label:'敌方狂暴期间'},{value:'boss',label:'仅首领'}];
+  const canTarget=(event?:string)=>['cast','petCast','hit','critical','break','brokenHit','restored','spend','finishHit','heavyContact','thorns','soulShadow'].includes(event??'');
+  const seconds=(v:string)=>Math.max(0,Math.round((Number(v)||0)*1000));
+  const layers=(v:string)=>Math.max(1,Math.round(Number(v)||1));
   return <div className="rotation-effects">
     <div className="rotation-inline-actions">
       <DetailSelect
@@ -216,14 +231,48 @@ function EffectEditor({ effects, onChange, data }: {
       }])}>添加自定义效果</button>
     </div>
     {effects.length === 0 && <p className="muted rotation-empty">未添加自定义 Buff / Debuff。展开「从深渊增益添加」可搜索全部 {presets.length} 条深渊增益并查看完整效果与触发条件；也可手动添加自定义效果。</p>}
-    {effects.map(effect => <div key={effect.id} className="rotation-effect-row">
+    {effects.map(effect => {
+      const t=effect.trigger;
+      const changeTrigger=(patch:Partial<EffectTrigger>)=>t&&update(effect.id,{trigger:{...t,...patch}});
+      const hit=t&&['hit','critical','brokenHit','break','heavyContact','finishHit'].includes(t.event);
+      const marks=t&&(t.event==='gain'||t.event==='spend');
+      const sources=[{value:'',label:'不限来源'},...actorOptions];
+      if(t?.event!=='petCast')sources.splice(1,0,{value:'leader',label:'当前主控'},{value:'main',label:'角色本体'});
+      if(hit||t?.event==='cast'||t?.event==='spend'||t?.event==='kill')sources.push({value:'pet',label:'奇波'});
+      if(hit||t?.event==='kill')sources.push({value:'summon',label:'召唤物'});
+      if(t?.event==='hit'||t?.event==='critical')sources.push({value:'secondary',label:'附加伤害'});
+      const scopes=canTarget(t?.event)?[...scopeOptions,{value:'target',label:'本次目标'}]:scopeOptions;
+      const combo=(label:string,value:string|undefined,items:{value:string;label:string}[],select:(v:string)=>void,search=false)=><Combobox
+        compact={!search} className={`rotation-effect-combo${search?' rotation-effect-search':''}`} ariaLabel={label} value={value??''} options={items} onChange={select}/>;
+      return <div key={effect.id} className="rotation-effect-row">
+      <div className="rotation-effect-group">
       <input className="rotation-name-input" value={effect.name} onChange={(event) => update(effect.id, { name: event.target.value })} aria-label="效果名称" />
+      {effect.kind!=='abyss'&&effect.kind!=='butterflyReduction'&&<>
+        {combo('触发事件',t?.event,[{value:'',label:'开场生效'},...eventOptions],event=>update(effect.id,{
+          trigger:event?{event:event as EffectTrigger['event'],cooldownMs:t?.cooldownMs,perEvent:t?.perEvent,independent:t?.independent}:undefined,
+          ...(effect.scope==='target'&&!canTarget(event)?{scope:'enemy'}:{})}),true)}
+        {combo('生效条件',effect.condition,conditions,v=>update(effect.id,{condition:(v||undefined) as RotationCustomEffect['condition']}))}
+      </>}
+      </div>
+      {t&&<div className="rotation-effect-group">
+        <span className="rotation-effect-caption">触发</span>
+        {!['second','restored'].includes(t.event)&&combo('触发来源',String(t.source??''),sources,v=>changeTrigger({source:(v===''?undefined:/^\d$/.test(v)?Number(v):v) as EffectTrigger['source']}))}
+        {(hit||marks||t.event==='cast')&&combo('技能类别',t.action,[{value:'',label:'不限技能'},...actions],v=>changeTrigger({action:v||undefined,phase:undefined}))}
+        {t.event==='cast'&&t.action==='星携技'&&combo('施放相别',t.phase,[{value:'',label:'入场与离场'},{value:'enter',label:'仅入场'},{value:'leave',label:'仅离场'}],v=>changeTrigger({phase:(v||undefined) as EffectTrigger['phase']}))}
+        {(hit||marks)&&combo('触发元素',t.element,[{value:'',label:'不限元素'},...(marks?elements.slice(1):elements)],v=>changeTrigger({element:v||undefined}))}
+        {hit&&combo('伤害类型',t.damageType,[{value:'',label:'不限伤害'},{value:'normal',label:'普通伤害'},{value:'overload',label:'超限伤害'},
+          ...t.event==='critical'?[]:[{value:'true',label:'真实伤害'}]],v=>changeTrigger({damageType:v||undefined}))}
+        {combo('持印条件',t.marks,[{value:'',label:'不限持印'},{value:'*',label:'持印总数'},...elements.slice(1).map(o=>({...o,label:`持有${o.value}印记`}))],v=>changeTrigger({marks:v||undefined}))}
+        {t.marks&&<NumberField className="rotation-inline-field" label="至少" min={1} value={t.minimum??1} onChange={v=>changeTrigger({minimum:layers(v)})}/>}
+      </div>}
+      <div className="rotation-effect-group">
+      <span className="rotation-effect-caption">效果</span>
       <Combobox
         compact
         className="rotation-effect-combo"
         ariaLabel="作用对象"
         value={effect.kind === 'abyss' ? 'preset' : effect.scope}
-        options={effect.kind === 'abyss' ? [{ value: 'preset', label: '按预设条件' }, ...scopeOptions] : scopeOptions}
+        options={effect.kind === 'abyss' ? [{ value: 'preset', label: '按预设条件' }, ...scopeOptions] : scopes}
         onChange={(value) => value !== 'preset' && update(effect.id, { scope: value as RotationCustomEffect["scope"],
           ...(effect.kind === 'abyss' && value !== 'preset' ? { kind: 'damage', value: 0, presetId: undefined, description: undefined } : {}),
           ...(value === 'actor' ? { actor: effect.actor ?? 0 } : {}),
@@ -239,31 +288,40 @@ function EffectEditor({ effects, onChange, data }: {
         onChange={(value) => update(effect.id, { actor: Number(value) })}
       />}
       <Combobox
-        compact
-        className="rotation-effect-combo rotation-effect-kind"
+        className="rotation-effect-combo rotation-effect-kind rotation-effect-search"
         ariaLabel="效果类型"
         value={effect.kind}
         options={EFFECT_KINDS.filter(kind => kind.value !== 'butterflyReduction' || effect.kind === kind.value ||
           !effects.some(other => other.kind === kind.value)).map(kind => ({ value: kind.value, label: kind.label }))}
         onChange={(value) => update(effect.id, { kind: value as RotationEffectKind,
-          ...(value === 'butterflyReduction' ? { scope: 'enemy', value: 0, durationMs: 0, stacks: 1 } : {}) })}
+          ...(value === 'butterflyReduction' ? { scope: 'enemy', value: 0, durationMs: 0, stacks: 1, trigger:undefined, condition:undefined } : {}) })}
       />
       {elementKinds.has(effect.kind) && <Combobox
         compact
         className="rotation-effect-combo"
         ariaLabel="元素"
         value={effect.element ?? "无"}
-        options={["无", "火", "风", "地", "木", "冰", "水", "雷", "光", "暗"].map(element => ({ value: element, label: element }))}
+        options={elements}
         onChange={(value) => update(effect.id, { element: value })}
       />}
       <NumberField className="rotation-inline-field" label="数值" min={-Number.MAX_VALUE} step={0.01} value={effect.value} onChange={value => update(effect.id, { value: Number(value) || 0 })} />
-      <NumberField className="rotation-inline-field" label="持续秒" step={0.001} value={effect.durationMs / 1000} onChange={value => update(effect.id, { durationMs: Math.max(0, Math.round((Number(value) || 0) * 1000)) })} />
-      <NumberField className="rotation-inline-field" label="层数" min={1} value={effect.stacks} onChange={value => update(effect.id, { stacks: Math.max(1, Math.round(Number(value) || 1)) })} />
       </>}
+      </div>
+      {effect.kind!=='abyss'&&<div className="rotation-effect-group">
+        <span className="rotation-effect-caption"><Term tip="持续秒为 0 表示不计时。触发型从零层开始，数值按每层填写。冷却从成功触发时开始，冷却期间不刷新。独立计时满层后替换最早的一层。">时限</Term></span>
+        <NumberField className="rotation-inline-field" label="持续秒" step={0.001} value={effect.durationMs/1000} onChange={v=>update(effect.id,{durationMs:seconds(v)})}/>
+        {t&&<NumberField className="rotation-inline-field" label="冷却秒" step={0.001} value={(t.cooldownMs??0)/1000} onChange={v=>changeTrigger({cooldownMs:seconds(v)})}/>}
+        {marks&&combo('叠层依据',t.perMark?'marks':'event',[{value:'event',label:'按事件'},{value:'marks',label:'每枚一层'}],v=>changeTrigger({perMark:v==='marks'}))}
+        {t&&!t.perMark&&<NumberField className="rotation-inline-field" label="每次叠层" min={1} value={t.perEvent??1} onChange={v=>changeTrigger({perEvent:layers(v)})}/>}
+        <NumberField className="rotation-inline-field" label={t?'层数上限':'层数'} min={1} value={effect.stacks} onChange={v=>update(effect.id,{stacks:layers(v)})}/>
+        {t&&effect.stacks>1&&effect.durationMs>0&&combo('叠层计时',t.independent?'independent':'refresh',[{value:'refresh',label:'整组刷新'},{value:'independent',label:'各层独立'}],v=>changeTrigger({independent:v==='independent'}))}
+      </div>}
+      {t?.event==='critical'&&<p className="rotation-effect-desc">暴击后从下一击生效。<Term tip="同一击按首个目标的暴击率抽样，装备与自定义效果共享结果。直伤按概率加权；超过 256 条历史时分层近似。削韧、回能及奇波附伤采用期望层数估算。">概率与估算说明</Term></p>}
+      {t&&['hurt','dodge','shieldLost','highHp','notHighHp','lowHp'].includes(t.event)&&<p className="rotation-effect-desc">需要输出轴记录对应行前事件或生命值。</p>}
       <button type="button" className="axis-tab-close" aria-label={`删除效果 ${effect.name}`} onClick={() => onChange(effects.filter(item => item.id !== effect.id))}>×</button>
       {effect.kind === 'butterflyReduction' && <p className="rotation-effect-desc">仅对两管血的森彩灵蝶生效。数值和持续秒数均大于 0 时覆盖默认狂暴，手填减伤叠加到目标抗性，叠层上限 95%。锁架势和禁止合击采用同一时长。</p>}
       {effect.description && <p className="rotation-effect-desc">{effect.description}{effect.kind === 'abyss' && abyssLimit(effect.presetId ?? '')}</p>}
-    </div>)}
+    </div>;})}
   </div>;
 }
 
@@ -507,7 +565,7 @@ function RowDetail({ row, statusActors }: { row: RotationRow | undefined; status
       <div className="rotation-detail-subtitle">当前生效 Buff / Debuff</div>
       {row.buffs.length === 0 ? <span className="muted">当前无生效中的 Buff / Debuff</span> : row.buffs.map(buff => <div key={buff.id} className="rotation-buff-line">
         <span>{buff.name}</span>
-        <span className="muted">层数 {buff.stacks} · 剩余 {buff.remainingMs === null ? "全程" : fmtTime(buff.remainingMs)}</span>
+        <span className="muted">{buff.expectedStacks?`期望 ${Number(buff.stacks.toFixed(3))} 层 · 按分支计时`:`层数 ${buff.stacks} · 剩余 ${buff.remainingMs === null ? "全程" : fmtTime(buff.remainingMs)}`}</span>
       </div>)}
     </div>
     <div className="rotation-marks-snapshot rotation-mark-ledger">
@@ -539,7 +597,7 @@ function HitExplanation({row}: {row: RotationRow}) {
         {calc.outcomes ? <>
           <b className="dmg-steps-note">按触发概率加权估算 · 期望 {fmtNum(calc.expected)}</b>
           {calc.outcomes.map((o,i)=><span key={i}><span className="muted">{Number((o.probability*100).toFixed(3))}% · {o.labels.join('、') || '基础分支'}</span>
-            <DamageSteps result={o.result} overloadCritRate={(calc.panel['231'] ?? 0)/1e4} /></span>)}
+            <DamageSteps result={o.result} overloadCritRate={o.result.component.type==='overload'?o.result.critRate:(calc.panel['231'] ?? 0)/1e4} /></span>)}
         </> : <DamageSteps result={calc.result} explanation={calc.explanation} overloadCritRate={(calc.panel["231"] ?? 0) / 1e4} />}
       </span>)}
     </>
@@ -1192,7 +1250,7 @@ export default function Rotation() {
         <Panel title="目标敌人" className="build-target rotation-enemy-panel">
           <EnemyEditor enemies={enemies} breaks={enemyBreak} waves={waves} onChange={changeWaves} onEdit={clearSolveOnly} data={rotationData} />
           <div className="rotation-effect-section">
-            <div className="rotation-effect-title">自定义 Buff / Debuff</div>
+            <div className="rotation-effect-title">自定义 Buff / Debuff · <Term tip="开场效果直接按填写层数生效。施放在该技能命中前触发；命中和暴击影响后续攻击。获印只计实际到账，持印条件读取事件发生时的库存。全队含奇波，当前主控随切人变化。本次目标只对事件涉及的敌人生效，换波不继承。架势、狂暴等生效条件按每一击的实际目标判断。">触发说明</Term></div>
             <EffectEditor effects={effects} onChange={changeEffects} data={rotationData} />
           </div>
         </Panel>

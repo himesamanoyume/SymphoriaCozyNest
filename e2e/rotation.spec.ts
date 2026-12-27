@@ -367,6 +367,62 @@ test('排轴普通普攻按来源破韧值扣少量架势，不再按目标架�
   await expect(page.locator('.rotation-row-detail')).toContainText('已破韧 · 剩余 11.00s');
 });
 
+test('自定义事件编辑器按命中叠层、支持主控暴击与星携筛选并刷新恢复',async({page})=>{
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('10000000');
+  await page.getByRole('button',{name:'添加自定义效果'}).click();
+  const card=page.locator('.rotation-effect-row');
+  const pick=async (label:string,value:string)=>{
+    await card.getByRole('button',{name:new RegExp('^'+label+'：')}).click();
+    await page.getByRole('option',{name:value,exact:true}).click();
+  };
+  await card.getByLabel('效果名称').fill('风箭叠层');
+  await pick('触发事件','命中');
+  await pick('触发来源','当前主控');
+  await pick('技能类别','普攻');
+  await pick('触发元素','风');
+  await pick('效果类型','攻击力 +%');
+  await card.getByLabel('持续秒').fill('12.5');
+  await card.getByLabel('冷却秒').fill('0.1');
+  await card.getByLabel('层数上限').fill('3');
+  await pick('叠层计时','各层独立');
+  await addMainSkillRow(page,'疾风之箭','普攻 第一段');
+  await addMainSkillRow(page,'疾风之箭','普攻 第一段');
+  await page.reload();
+  await expect(card.getByLabel('冷却秒')).toHaveValue('0.1');
+  await expect(card).toContainText('各层独立');
+  const rows=page.locator('.rotation-detail-row');
+  await rows.first().click();
+  await expect(page.locator('.rotation-row-detail')).not.toContainText('风箭叠层');
+  await rows.last().click();
+  await expect(page.locator('.rotation-row-detail')).toContainText('风箭叠层');
+  const damage=await rows.locator('.axis-result-damage').allTextContents();
+  expect(damageNumber(damage[1])).toBeGreaterThan(damageNumber(damage[0]));
+  await pick('触发事件','暴击');
+  await pick('触发来源','当前主控');
+  await rows.last().click();
+  await expect(page.locator('.rotation-row-detail')).toContainText('期望');
+  await pick('触发事件','施放技能');
+  await pick('技能类别','星携技');
+  await pick('施放相别','仅离场');
+  await rows.last().click();
+  await expect(page.locator('.rotation-row-detail')).not.toContainText('风箭叠层');
+  await pick('触发事件','获得印记');
+  await pick('叠层依据','每枚一层');
+  await pick('触发事件','施放奇波特技');
+  await pick('生效条件','敌方架势被破坏期间');
+  await pick('作用对象','本次目标');
+  for(const width of [1280,390]) {
+    await page.setViewportSize({width,height:900});
+    const layout=await card.evaluate(node=>({overflow:node.scrollWidth-node.clientWidth,
+      heights:[...new Set([...node.querySelectorAll('input,button')].map(n=>n.getBoundingClientRect().height).filter(Boolean))]}));
+    expect(layout.overflow).toBeLessThanOrEqual(1);
+    expect(layout.heights).toHaveLength(1);
+  }
+  await card.getByRole('button',{name:/删除效果/}).click();
+  await expect(card).toHaveCount(0);
+});
+
 test('深渊锐进显示逐击概率分支，谐动只在获得风印后的同属性普攻生效',async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('symphoria.heroGrades.v1',JSON.stringify({'107001':1})));
   await page.goto('/rotation');

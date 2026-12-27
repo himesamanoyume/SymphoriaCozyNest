@@ -36,6 +36,13 @@
 .rotation-inline-actions .axis-mini { height: 30px; padding: 0 9px; font-size: 10px; white-space: nowrap; }
 .rotation-effect-row { position: relative; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 5px 30px 5px 5px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-soft); }
 .rotation-effect-row .rotation-name-input { flex: 1 1 85px; min-width: 65px; }
+.rotation-effect-group { display:flex; flex:1 0 100%; min-width:0; align-items:center; flex-wrap:wrap; gap:5px; }
+.rotation-effect-group + .rotation-effect-group { border-top:1px dashed var(--border); padding-top:5px; }
+.rotation-effect-caption { font-size:10px; font-weight:600; color:var(--fg-soft); }
+.rotation-effect-row .rotation-effect-search { width:124px; max-width:100%; }
+.rotation-effect-row .rotation-effect-search .cbx-display, .rotation-effect-row .rotation-effect-search .cbx-input { width:100%; max-width:none; }
+.rotation-effect-search .cbx-letter { display:none; }
+.rotation-effect-row .rotation-inline-field input { width:49px; }
 .rotation-effect-row .cbx-display, .rotation-effect-row .cbx-input { height: 21px; min-height: 21px; padding: 0 3px; gap: 2px; border-radius: 5px; font-size: 10px; }
 .rotation-effect-desc { flex: 1 0 100%; margin: 0; padding-top: 3px; border-top: 1px dashed var(--border); color: var(--fg-soft); font-size: 9.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .rotation-effect-combo { flex: 0 0 auto; width: auto; }

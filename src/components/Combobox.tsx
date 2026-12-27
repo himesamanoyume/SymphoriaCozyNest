@@ -172,7 +172,7 @@ export default function Combobox({
             {o.icon ? (
               <img className="cbx-icon" src={o.icon} alt="" loading="lazy" />
             ) : (
-              !compact && <span className="cbx-letter">{o.label.slice(0, 1)}</span>
+              !compact && <span className="cbx-letter" aria-hidden="true">{o.label.slice(0, 1)}</span>
             )}
             <span className={`cbx-label ${o.labelClassName ?? ''}`} data-enemy-id={o.enemyId} data-hero-name={o.hero || undefined}>{o.label}</span>
             {o.hint && <span className="cbx-hint">{o.hint}</span>}
