@@ -70,7 +70,7 @@ const rules: Record<string, Rule> = {
   } },
   '101007': {
     support({ step, skill, party }) { if (step.extension === 'enhanceEcho') party(0, skill, 2, '芃芃派生重击'); },
-    contact(ctx) { if (direct(ctx) && ctx.start && ctx.row.component.block === '10100701:2') ctx.party(ctx.line, ctx.skill, 2, '派生重击'); },
+    contact(ctx) { if (direct(ctx) && ctx.row.component.nativeElementId===101007188) ctx.party(ctx.line, ctx.skill, 2, '派生重击'); },
   },
   '101010': {
     support({ timed, grade, skill, uncertain }) {

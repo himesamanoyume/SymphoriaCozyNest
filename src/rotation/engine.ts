@@ -2122,7 +2122,7 @@ export class RotationRunner {
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
       : split || coffin || (!tick && !summon && !field && !electric && (!form || form.useContactFrames)
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
-    const native=wisdom ? action.skillId : coffin?.owner??firstPart.nativeSkillId??action.skillId;
+    const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
     const petFrames=schedule && pet ? petEventFrames[native] : undefined;
     // 旧编辑行仍把可选费用、产印写在首行。只有确实存在对应攻击的轴才按轨道挪动。
@@ -2145,7 +2145,8 @@ export class RotationRunner {
       for(const el of Object.keys(receipt)) delete produce[el];
       planned[0].part={...planned[0].part,produce};
     }
-    const earlyMark=coffin?.cast??(splitMark==='风' && !Object.values(planned[0].part.consume).some(Boolean) ? 0 : petFrames?.mark && !lateMark ? Math.round(petFrames.mark*1000/timing.fps) : undefined);
+    const earlyMark=fire && schedule?.owner==='10100341' && !Object.values(planned[0].part.consume).some(Boolean) && Object.keys(planned[0].part.produce).length===1
+      ? Math.round(2*1000/60) : coffin?.cast??(splitMark==='风' && !Object.values(planned[0].part.consume).some(Boolean) ? 0 : petFrames?.mark && !lateMark ? Math.round(petFrames.mark*1000/timing.fps) : undefined);
     const petBuffAt=petFrames?.buff ? start+Math.round(petFrames.buff*1000/timing.fps) : undefined;
     // 星鸣的地印是独立的自身注入，晚于付款；不写进预检库存，也不重复派发本组首击的手填收支。
     const earthHit=protectedEcho && schedule?.paidAt!==undefined && schedule.events.find(e=>
@@ -2526,6 +2527,11 @@ export class RotationRunner {
         const single=native ? {...baseHit,nativeElementId:native[1],ratio:native[2],nativeHits:undefined,hitFrames:[native[0]]}
           : baseHit.finalElement && hitIndex+1===hitCount ? finalHit(baseHit) : baseHit;
         if(native && part.source==='hero') {
+          if(!hitIndex && baseHit.launchHit) {
+            single.nativeSkillId=baseHit.launchHit.skill;
+            single.formula=baseHit.launchHit.formula;
+          }
+          single.recovery=baseHit.hitRecovery?.[native[1]]??single.recovery;
           if(native[1]===112001180||native[1]===112001169)single.nativeSkillId='11200110';
           if(native[1]===107003125 && !hitIndex && paidElements.size)single.nativeElementId=107003423;
           if(native[1]===112001196 && hitIndex-11<(planned.find(p=>!p.skipped&&p.part.component.mark)?.part.component.hits??0))single.nativeElementId=112001270;

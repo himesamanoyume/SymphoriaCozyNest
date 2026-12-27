@@ -167,6 +167,22 @@ function add(d:Pick<DamageComponent,'nativeSkillId'|'nativeElementId'|'hits'>) {
 const fpsBySkill=new Map(Array.from(db.rows('skill-timing'),r=>[+r[0],+r[6]]));
 // 原始轨道按动作、播放器、元素分别数，不让两组同倍率的错配被总和抵消。
 const directBasics = new Set(['102001','111001','112001','199001','199002']);
+const groupedTracks=group(raw.tracks.filter(t=>t.enabled&&t.group!==0&&raw.groups[t.skill]==='hero'&&object(t.el)?.type==='ConfigTDamageElementParams'),
+  t=>[t.skill,t.player,t.group,t.el].join(':'));
+const branchInputs=[[10100705,0],[10100749,1],[10800149,1],[10800501,0],[10800502,0],[10800503,0],[11200121,0]].map(([skill,player])=>({skill,player,
+  frames:raw.tracks.filter(t=>t.enabled&&t.skill===skill&&t.player===player&&references.has(`${skill}:${t.el}`)).sort((a,b)=>a.frame-b.frame)}));
+let branchHits=0, fireHits=0;
+const fireSources=[[10100310,101003066,101003103,48012401,101003104,101003110],[10100341,101003017,101003107,48012501,101003105,101003111]].map(([skill,ball,spawn,owner,ground,burst])=>{
+  const launch=raw.shots.filter(t=>t.enabled&&t.skill===skill&&!t.player);
+  const links=raw.bulletElements.filter(t=>t.skill===skill&&!t.player).map(t=>t.el);
+  verify(launch.length===1&&!launch[0].delay&&same(links,[ball,spawn])&&+object(spawn).unit*100+1===owner&&+object(spawn).life===2500,`球体生成 ${skill}`);
+  const start=launch[0].frame;
+  const frames=(el:number)=>raw.tracks.filter(t=>t.enabled&&t.skill===owner&&t.el===el&&!t.player).map(t=>t.frame+start).sort((a,b)=>a-b);
+  return {skill,ball,owner,ground,burst,start,frames:frames(ground),extra:frames(burst)};
+});
+const boxingBridges=raw.bridges.filter(t=>t.enabled&&t.skill===10100704&&t.target===10100704&&t.mode==='010');
+verify(same(boxingBridges.map(t=>[t.player,t.frame,t.index]),[[0,13,1],[1,36,2],[2,28,3],[3,28,4],[4,28,5]]),'芃芃连续输入五个阶段');
+verify([101007219,101007225].every(el=>refs(el,10100705,0).some(t=>t.frame===41))&&object(101007219).params[0]===-1&&object(101007225).params[0]===20000,'派生重击冷却与回能注入');
 const fourthShots=raw.shots.filter(s=>s.skill===10101004 && s.player===0 && !s.group && s.enabled && s.bullet===101010001);
 verify(same(fourthShots.map(s=>s.frame),[10,14,18,22]),'涂山小玉第四段发射次数');
 for(const owner of [19900101,19900201]) for(const parent of [owner+9,owner+11]) {
@@ -197,6 +213,23 @@ const expectedTracks=selectedTracks.map(([block,suffix,player])=>{
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
+  for(const {skill,player,frames} of branchInputs) if(Math.floor(skill/100)===+id){
+    const actual=damage.filter(d=>!d.reference&&d.nativeSkillId===String(skill)).flatMap(d=>d.hitFrames?.map(f=>[d.hitPlayer,f,d.nativeElementId])??[]);
+    verify(frames.length>0&&same(actual,frames.map(t=>[player,t.frame,t.el])),`非默认组 ${skill}@${lv}:${grade}`);
+    branchHits+=actual.length;
+  }
+  if(id==='101003')for(const {skill,ball,owner,ground,burst,start,frames,extra} of fireSources){
+    const row=damage.find(d=>d.nativeElementId===ground && !d.reference);
+    const attacks=[[start,ball,ratios.get(`${skill}:${lv}:${ball}:${grade}`)],...frames.map(f=>[f,ground,ratios.get(`${owner}:${lv}:${ground}:${grade}`)])];
+    verify(row?.launchHit?.skill===String(skill)&&same(row.nativeHits,attacks)&&row.firework?.nativeElementId===burst&&same(row.firework.hitFrames,extra)&&
+      extra.length===5&&object(burst).condition===101100,`球体与条件引爆 ${skill}@${lv}:${grade}`);
+    fireHits+=attacks.length+extra.length;
+  }
+  if(id==='101007') {
+    const sources=raw.tracks.filter(t=>t.skill===10100704&&t.enabled&&references.has(`${t.skill}:${t.el}`)).sort((a,b)=>a.player-b.player||a.frame-b.frame);
+    const actual=damage.filter(d=>d.nativeSkillId==='10100704'&&!d.reference).flatMap(d=>Array(d.hits).fill(d.nativeElementId));
+    verify(same(actual,sources.map(t=>t.el))&&actual.length===30,`芃芃六播放器 ${grade}/${lv}`);
+  }
   const totals=damage.filter(d=>d.reference);
   for(const ref of totals) {
     const parts=damage.filter(d=>!d.reference && (d.referenceKey??d.block)===ref.key);
@@ -271,7 +304,8 @@ for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=1
       add({...d,hits:d.hits-1});
       add({...d,nativeElementId:d.finalElement.id,hits:1});
     } else if(!d.nativeHits)add(d);
-    else for(const [el,rows] of group(d.nativeHits.map(t=>t[1]),String))add({nativeSkillId:[112001169,112001180].includes(+el)?'11200110':d.nativeSkillId,nativeElementId:+el,hits:rows.length});
+    else for(const [el,rows] of group(d.nativeHits.map(t=>t[1]),String))add({nativeSkillId:[112001169,112001180].includes(+el)?'11200110':
+      d.launchHit && +el===d.nativeHits[0][1]?d.launchHit.skill:d.nativeSkillId,nativeElementId:+el,hits:rows.length});
   }
   heroBuilds++;
 }
@@ -445,6 +479,21 @@ const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=
       same(actual?.frames,players[0].frames)?'直接帧和次数吻合':'次数吻合，时钟另核';
   return {key,status,counts,players};
 });
+// 直接框覆盖和完整施放分开统计。一个同名元素在多播放器或子弹上重复出现不自动判错。
+const conditionalGroups=[...groupedTracks].map(([key,rows])=>{
+  const {skill,el,player}=rows[0],counts=[...compiled.get(`${skill}:${el}`)??[]];
+  return {key,rows:rows.map(t=>t.row),counts,scope:branchInputs.some(t=>t.skill===skill&&t.player===player)?'已逐档比较选中播放器':
+    skill===10100704?'按六播放器连续输入核对':!counts.length?'非独立可选段或未绑定':counts.includes(rows.length)?'单组次数相符，条件另核':'单组与合计不同，按分支另核'};
+});
+const specialGroups:Record<string,string>={
+  '10100704:101007017':'播放器1、2、3各五击；连续输入估算', '10800113:108001246':'消费包两分支共用首击，随后七击',
+  '31096301:310963001':'首击加同帧三枚发射，飞行估算','48005603:107001138':'首击加四个风残响判断，基础分支；另一分支的判断语义待核',
+  '50020701:500207001':'直接攻击加藤蔓，按出生接触','50020801:500208001':'直接攻击加藤蔓，另一个资源用于控制',
+  '50020901:500209001':'直接攻击加静止区域，按出生接触','50024801:500248000':'前冲三框按同目标一次', '50024901:500249000':'前冲三框按同目标一次',
+};
+for(const t of tracks)if(t.status==='分组待查')verify(!!specialGroups[t.key],`未解释的分组差异 ${t.key}`);
+verify(same(refs(107001158,48005603,0).map(t=>t.frame),[85,90,95,100])&&object(107001158).consume==='false'&&
+  refs(107001159,48005603,0).some(t=>t.route.endsWith('get_injectElementDataList_2[0]')),'露米不消耗风印的条件分支');
 const switches=raw.inventory.filter(e=>e.type==='ConfigTSwitchSkillIndexElementParams');
 const properties=raw.inventory.filter(e=>e.type==='ConfigTChangePropertyElementParams');
 const debuffs=properties.filter(e=>[3,22,61,62,63,64,65,66,67,68,69,70].includes(e.attr));
@@ -609,7 +658,7 @@ for(const maxMs of [1916,1917,1946,1947,1977,2417,4476,4477]) {
   cycleChecks.push({maxMs,times,damage:r.totalDamage,returned:actual?.totalDamage});
 }
 const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{...levelReport,unresolved:levelReport.unresolved.size},
-  groups:distribution(tracks,x=>x.status),timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
+  groups:distribution(tracks,x=>x.status),conditionalGroups:distribution(conditionalGroups,x=>x.scope),branchHits,fireHits,timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
   heroBuilds,checkedFrames,patternFrames,aggregateChecks,wisdomHits,multiPayments:multiPayments.length,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
   resistanceSamples:resistances.length,gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
   heavyChecks:heavyChecks.length,heavyHits:heavyChecks.reduce((n,v)=>n+v.hits,0),switchChecks:switchChecks.length,
@@ -620,7 +669,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  petAudit,rings,resistances,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,
+  petAudit,rings,resistances,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   statusEffects,switches,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});

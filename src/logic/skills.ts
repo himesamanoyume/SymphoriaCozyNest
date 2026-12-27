@@ -61,6 +61,8 @@ export interface DamageComponent {
   /** 同一编辑行内的逐击帧、原生元素和倍率。行倍率只用于合计。 */
   nativeHits?: readonly (readonly [number,number,number])[];
   hitRecovery?:Record<number,[number,number,number]>;
+  /** 首击来自发射动作，随后为地面子技能。 */
+  launchHit?: {skill:string;formula:NonNullable<DamageComponent['formula']>};
   recovery?: [number, number, number];
   /** 原始元素名用于区分强化和追击变体，不能由同类技能描述推断。 */
   nativeLabel?: string;

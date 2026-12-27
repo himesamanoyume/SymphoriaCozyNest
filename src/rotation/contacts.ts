@@ -12,6 +12,8 @@ export function playerDuration(timing:RotationTiming,player:number) {
 }
 
 export function componentDuration(d:DamageComponent,timing:RotationTiming) {
+  if (d.nativeSkillId==='10100704' && timing.fps===60 && timing.players?.[5]) return Math.round((boxingTail+timing.players[5])*1000/60);
+  if (d.nativeSkillId==='10800503' && d.category==='普攻' && timing.fps===60) return Math.round((84+timing.frames)*1000/60);
   if (d.nativeSkillId==='50013701' && d.nativeHits && timing.players?.[1]) return Math.round((62+timing.players[1])*1000/timing.fps);
   if (d.nativeSkillId==='10700212' && d.nativeElementId===107002252 && d.hits===launchTracks['10700212'].shots.length*2)
     return playerDuration(timing,0);
@@ -34,6 +36,30 @@ function chargeMs(d:DamageComponent,timing:RotationTiming) {
 
 interface Contact { at:number; index:number; hit:number; execute?:boolean }
 type Part={part:RotationSegment; skipped?:string; derived?:string};
+
+// 首发按近身命中后立即追击，之后逐次取连续输入窗口起点。第四段横跨六套播放器。
+const boxingOffsets=[6,31,31,13,36,28,28,28].reduce<number[]>((out,n)=>[...out,out[out.length-1]+n],[0]);
+const boxingTail=boxingOffsets[8];
+function boxingSchedule(parts:readonly Part[],timings:RotationData['skills'],duration:number) {
+  const owner='10100704', timing=timings[owner];
+  if(!timing?.players?.[5] || timing.fps!==60 || duration!==Math.round((boxingTail+timing.players[5])*1000/60))return;
+  const [first,second,third,fourth,fifth,sixth]=boxingOffsets.slice(3);
+  const phases:[number,number,number[]][]=[
+    [101007088,0,[6]],[101007007,boxingOffsets[1],[21,24]],[101007100,boxingOffsets[1],[27]],[101007012,boxingOffsets[2],[14]],
+    [101007152,first,[7,10]],[101007017,second,[8,14,20,26,32]],[101007017,third,[3,7,12,18,24]],
+    [101007017,fourth,[0,6,12,18,24]],[101007116,fifth,[3,7,12,18,24]],[101007204,sixth,[0,6,12,18,24]],[101007185,sixth,[49,54,59]],
+  ];
+  const elements=[...new Set(phases.map(p=>p[0]))];
+  if(parts.length!==elements.length)return;
+  const events:Contact[]=[];
+  for (const [index,{part,skipped,derived}] of parts.entries()) {
+    if(skipped||derived||part.component.nativeElementId!==elements[index]||index&&(part.delayMs||part.beforeAction))return;
+    const frames=phases.filter(([el])=>el===elements[index]).flatMap(([,base,frames])=>frames.map(f=>base+f));
+    if(part.component.hits!==frames.length)return;
+    for(const [hit,f] of frames.entries())events.push({index,hit,at:Math.round(f*1000/60)});
+  }
+  return {owner,player:5,charge:Math.round(boxingTail*1000/60),events,tail:parts.length,last:parts.length-1,paidAt:undefined};
+}
 
 // 单个持续判定从首次接触起按原始毫秒间隔推进，上限取同档正文。放电前冲三个
 // 8000ms 间隔的框按单目标只中第一个估算，后面的独立爆发全部保留。
@@ -297,6 +323,31 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if(owner==='10100701')return boxingSchedule(parts,timings,duration);
+  if(owner==='10800501' && parts.length===6 && timing.fps===60 && timings['10800503']?.fps===60 && duration===Math.round((84+timings['10800503'].frames)*1000/60)) {
+    const events:Contact[]=[];
+    for(const [index,{part,skipped,derived}] of parts.entries()) {
+      const d=part.component;
+      if(skipped||derived||!d.hitFrames||index&&(part.delayMs||part.beforeAction)||
+          d.nativeElementId!==[108005000,108005004,108005007,108005097,108005128,108005094][index])return;
+      const base=index===0?0:index<3?32:84;
+      for(const [hit,f] of d.hitFrames.entries())events.push({index,hit,at:Math.round((base+f)*1000/60)});
+    }
+    return {owner:'10800503',player:0,charge:1400,events,tail:6,last:5,paidAt:undefined};
+  }
+  const main=parts[0].part.component;
+  if(main.launchHit && main.nativeHits && !parts[0].skipped) {
+    const launcher=main.launchHit.skill,clock=timings[launcher];
+    if(clock?.fps!==60 || timing.fps!==60 || duration!==playerDuration(clock,0) || parts.length>2)return;
+    const events:Contact[]=main.nativeHits.map(([frame],hit)=>({index:0,hit,at:Math.round(frame*1000/60)}));
+    if(parts[1]) {
+      const {part,skipped,derived}=parts[1];
+      if (skipped||derived!=='焰火引爆'||part.component!==main.firework||!part.component.hitFrames)return;
+      for(const [hit,frame] of part.component.hitFrames.entries())events.push({index:1,hit,at:Math.round(frame*1000/60)});
+      events.sort((a,b)=>a.at-b.at);
+    }
+    return {owner:launcher,player:0,charge:0,tail:parts.length,last:0,paidAt:undefined,events};
+  }
   // 雷云种子直接把触发器挂到目标。噼啪种子走弹道，碰撞仍估在动作末。
   if (owner==='50082001' && parts.length===1 && !parts[0].skipped && parts[0].part.source==='pet' &&
       parts[0].part.component.nativeElementId===500820001 && timing.fps===60 && duration===playerDuration(timing,0))
@@ -388,6 +439,10 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
   const {owner,player,charge,events}=schedule;
   const step=owner==='10100843' && charge && balanceTiming.steps[player];
   const windows:readonly BridgeWindow[]=owner==='10101412' ? [{player:0,start:coffinTiming.cancel,end:coffinTiming.end,inputs:'A123'}]
+    : owner==='10800503' ? [{player:0,start:62,end:185,inputs:'A123'}]
+    : owner==='10100704' && player===5 ? [{player,start:0,end:83,target:'10100705',index:0,inputs:'1'}]
+    : owner==='10100310' ? [{player:0,start:61,end:188,target:'10100341',index:0,inputs:'A'}]
+    : owner==='10100341' ? [{player:0,start:71,end:211,inputs:'A123'}]
     : step ? [{player,start:step[0],end:step[1],target:'10100842',index:player+1,inputs:'1'}]
     : bridgeWindows[owner]??[];
   const ms=(frame:number)=>charge+Math.round(frame*1000/fps);
@@ -400,6 +455,8 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
 export function matchesBridge(w:BridgeWindow,next:RotationSegment) {
   const d=next.parts?.[0]?.component??next.component;
   if (next.source!=='hero' || next.delayMs || next.prerequisiteMissing || d.pickup || d.mark || d.secondary) return false;
+  if(w.target==='10100705')return d.block==='10100701:2';
+  if(w.target==='10100341')return d.launchHit?.skill==='10100341';
   if (w.target==='10100842') return d.nativeSkillId==='10100843' && d.balanceStage===w.index!+1;
   if (w.target==='19900343' && w.index===1) return d.nativeSkillId==='19900343' && d.nativeElementId===199003148;
   if (w.target) return d.nativeSkillId===w.target && contactOf(d)?.player===w.index;

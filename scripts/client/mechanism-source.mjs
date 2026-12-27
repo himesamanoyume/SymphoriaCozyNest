@@ -47,7 +47,7 @@ export function collectMechanisms(db) {
     row++;
     if(state!=='OK') {diagnostics[state]=(diagnostics[state]??0)+1;continue;}
     if(kind==='track') {slotCount++;track=undefined;behavior=undefined;}
-    if(kind==='link'&&source==='skill'&&path.includes('.get_bulletElements[')&&techniques.has(+id)) {
+    if(kind==='link'&&source==='skill'&&path.includes('.get_bulletElements[')&&(techniques.has(+id)||family(id)==='hero'||family(id)==='field')) {
       bulletElements.push({skill:+id,player:nums(path)[0],el:+text,row});
     }
     if(kind==='ref') {

@@ -170,7 +170,36 @@ export function chargedName(id: string, text: DamageComponent) {
   return charge ? `重击 ${charge}段蓄力` : undefined;
 }
 
+// 唯一符合正文的播放器。芃芃精准防御的四个历史键按命中顺序保留，后三击共用同一元素。
+const groupFrames:Record<number,[number,...number[]]>={
+  101007022:[0,22],101007188:[0,41],101007123:[0,45,49,53],
+  108001233:[1,9,16,23,30],108001236:[1,51],
+  108005000:[0,15,21],108005004:[0,7,12,17],108005007:[0,37,43],108005097:[0,18],108005128:[0,38],108005094:[0,45,50,55,60],
+  112001216:[0,7,15,24,33,42,51],112001221:[0,73],112001266:[0,86],112001227:[0,93,100],
+};
+
 export function labelStages(id: string, out: DamageComponent[], cn: (n: number) => string) {
+  for(const d of out) {
+    const source=groupFrames[d.nativeElementId!];
+    if(!source)continue;
+    const [player,...frames]=source;
+    if(frames.length!==d.hits)throw Error(`条件判定次数变化 ${d.key}`);
+    d.hitPlayer=player;
+    d.hitFrames=frames;
+  }
+  if(id==='10100722') {
+    const defense=out.filter(d=>d.block==='10100722:2');
+    const [first,later]=[101007196,101007197].map(el=>defense.find(d=>d.nativeElementId===el));
+    if(first&&later&&defense.length===4){
+      const sources=[{...first},{...later}];
+      defense.forEach((d,i)=>{
+        const src=sources[Number(i>0)];
+        if(d.ratio!==src.ratio || d.hits!==1)throw Error(`精准防御倍率变化 ${d.key}`);
+        Object.assign(d,{nativeElementId:src.nativeElementId,formula:src.formula,recovery:src.recovery,nativeLabel:src.nativeLabel,
+          hitPlayer:1,hitFrames:[[19,24,30,36][i]]});
+      });
+    }
+  }
   if (id === '10100701') {
     for (const d of out) if (d.block === '10100701:0') {
       const stage = Number(d.nativeSkillId!.slice(-2));
@@ -179,7 +208,7 @@ export function labelStages(id: string, out: DamageComponent[], cn: (n: number) 
         : stage === 2 ? (d.nativeElementId === 101007007 ? '前两击' : '末击') : '';
       d.name = `普攻 第${cn(stage)}段${suffix ? ` · ${suffix}` : ''}`;
       d.label = `${d.name} · ${d.ratio}% ×${d.hits}`;
-      if (phase >= 0) d.sourceText += ' · 第四段按持续连按至收尾估算，实际连按次数不唯一。';
+      if (phase >= 0) d.sourceText += ' · 第四段按持续连按至收尾估算，前三轮各五击。完整普攻按首发近身命中后立即追击、连续输入估算。';
     }
   }
   if (id === '10800101' || id === '10900201') {

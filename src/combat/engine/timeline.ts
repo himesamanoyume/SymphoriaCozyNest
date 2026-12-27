@@ -369,7 +369,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         if(component.nativeHits) {
           const [frame,nativeElementId,ratio]=component.nativeHits[hit-1];
           parts.push({component:{...component,hits:1,ratio,nativeElementId,nativeHits:undefined,hitFrames:[frame],
-            nativeSkillId:[112001180,112001169].includes(nativeElementId)?'11200110':component.nativeSkillId},state});
+            nativeSkillId:[112001180,112001169].includes(nativeElementId)?'11200110':component.nativeSkillId,
+            recovery:component.hitRecovery?.[nativeElementId]??component.recovery,
+            ...(hit===1&&component.launchHit?{nativeSkillId:component.launchHit.skill,formula:component.launchHit.formula}:{})},state});
           state=next;
         } else if (component.finalElement && hit === component.hits) {
           parts.push({component:finalHit(component),state});

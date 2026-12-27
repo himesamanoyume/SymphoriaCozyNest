@@ -33,9 +33,13 @@ export function indexCastParts(castPlans: RotationCastPlan[]) {
   return map;
 }
 
-const legacyUltimate = [95, 572, 11, 14].map(el => `10400113:0:hit:${el}`);
+const legacyOrders = [
+  [95,572,11,14].map(el=>`10400113:0:hit:${el}`),
+  [8,12,15].map(i=>`10100701:seg:${i}`),
+  [0,1,2,3].map(i=>`11200121:seg:${i}`),
+];
 function legacyCastNext(parts: RotationSegment[], key: string) {
-  return legacyUltimate[parts.length] === key && parts.every((p, i) => p.component.key === legacyUltimate[i]);
+  return legacyOrders.some(order=>order[parts.length]===key && parts.every((p,i)=>p.component.key===order[i]));
 }
 
 /** 手填、导入和自动候选遵循同一施放分组、前置和付印规则。 */
@@ -52,6 +56,9 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
     if (!current) return;
     const plan = current.plan;
     const first = current.parts[0];
+    // 仅恢复施放边界；执行器按帧排序，编辑行顺序、行号、等待与目标数不变。
+    const {parts}=current;
+    const old=legacyOrders.some(order=>parts.length===order.length&&parts.every((p,i)=>p.component.key===order[i]));
     // 旧版激浪旋冲的 :0 保存整招。仅录入这一行时按相同目标数补收尾，仍绑定原行。
     if (plan.skillId==='50018602' && !current.startIndex && current.parts.length===1 && plan.parts.length===2) {
       current.parts.push({...plan.parts[1],id:first.id,targets:first.targets});
@@ -67,7 +74,7 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
       energyCost: plan.energyCost, energyPool: plan.energyPool,
       skillId: plan.skillId, source: plan.source, selfMods: first.selfMods, heals: plan.segment.heals,
       parts: plan.kind === '星结合击' ? current.parts.map(part => ({ ...part, skillId: plan.skillId, skillTitle: plan.skillTitle, consume: {}, produce: {} })) : current.parts,
-      ...(current.startIndex > 0 && !fourth ? { prerequisiteMissing: plan.firstPartName } : {}),
+      ...(current.startIndex > 0 && !fourth && !old ? { prerequisiteMissing: plan.firstPartName } : {}),
     });
     current = null;
   };

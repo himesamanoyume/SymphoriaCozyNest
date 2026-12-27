@@ -39,6 +39,48 @@ it('智慧之灵两次充能独立攻击，换人和勇气之灵不覆盖，限�
   }
 });
 
+it('寒悠悠两次踢球与地爆分开回能，焰火引爆有独立时刻，手填间隔保留完整后摇',()=>{
+  const team=assembleTeam(catalog,[{heroId:'101003',level:100,grade:0,pet:null,equipment:[]}]);
+  const [a,b]=[1,2].map(n=>team.actions.find(a=>a.component.key===`10100301:heavy:${n}`)!);
+  const echo=team.actions.find(a=>a.kind==='星鸣技')!;
+  const input={actors:team.actors.map(a=>({...a,energyInitial:0})),data:catalog.data,effects:[],waves:targetWave(),strict:true};
+  for(const segments of [[a,b],team.replay([a,b])]) {
+    const {rows}=simulateRotation({...input,segments});
+    expect(rows.map(r=>r.timeMs-r.startMs)).toEqual([28,30,40,51,24,27,35,43,53,66].map(f=>Math.round(f*1000/60)));
+    expect(rows.map(r=>r.calculations![0].result.component.nativeElementId)).toEqual([101003066,...Array(3).fill(101003104),101003017,...Array(5).fill(101003105)]);
+    expect(rows[4].startMs).toBe(1067);
+    expect(rows[1].energy[0].hero).toBeGreaterThan(rows[0].energy[0].hero);
+    expect(rows[3].energy[0].hero).toBe(rows[1].energy[0].hero);
+  }
+  const full=simulateRotation({...input,segments:[echo,a,b]});
+  expect(full.rows.filter(r=>r.derived==='焰火引爆').map(r=>r.timeMs-r.startMs)).toEqual([30,54,57,61,64,28,52,55,59,62].map(f=>Math.round(f*1000/60)));
+  expect(simulateRotation({...input,segments:[a,{...b,delayMs:1}]}).rows[4].startMs).toBe(4134);
+});
+
+it('芃芃第四段三组五击按衔接逐轮推进，收尾才转派生重击',()=>{
+  const team=assembleTeam(catalog,[{heroId:'101007',level:100,grade:4,pet:null,equipment:[]}]);
+  const basic=team.actions.find(a=>a.kind==='普攻')!,heavy=team.actions.find(a=>a.component.block==='10100701:2')!;
+  for(const segments of [[basic,heavy],team.replay([basic,heavy])]) {
+    const result=simulateRotation({actors:team.actors,data:catalog.data,segments,effects:[],waves:targetWave(),strict:true});
+    expect(result.completed,result.invalidReason).toBe(true);
+    const rows=result.rows.filter(r=>r.category==='普攻');
+    expect(rows).toHaveLength(35);
+    expect(rows.slice(7,22).map(r=>r.timeMs)).toEqual([89,95,101,107,113,120,124,129,135,141,145,151,157,163,169].map(f=>Math.round(f*1000/60)));
+    expect(rows.at(-1)?.timeMs).toBe(4333);
+    expect(result.rows[35].startMs).toBe(4333);
+    expect(result.rows.slice(35).map(r=>r.timeMs-r.startMs)).toEqual([367,683,750,817,883]);
+  }
+});
+
+it('卡塔露三段普通攻击逐击分属火九击和地四击，末组有完整后摇',()=>{
+  const team=assembleTeam(catalog,[{heroId:'108005',level:100,grade:0,pet:null,equipment:[]}]);
+  const basic=team.actions.find(a=>a.kind==='普攻')!;
+  const result=simulateRotation({actors:team.actors,data:catalog.data,segments:team.replay([basic]),effects:[],waves:targetWave(),strict:true});
+  expect(result.rows.map(r=>r.timeMs)).toEqual([15,21,39,44,49,69,75,102,122,129,134,139,144].map(f=>Math.round(f*1000/60)));
+  expect(result.rows.map(r=>r.element).join('')).toBe('火'.repeat(9)+'地'.repeat(4));
+  expect(result.killTimeMs).toBe(4483);
+});
+
 it('芃芃派生重击切入第二套九击，分时产地；法兰塔的烙印和风印使用普通星鸣轨道',()=>{
   for(const heroId of ['101007','111001']) {
     const {actors,actions,replay}=assembleTeam(catalog,[{heroId,level:100,grade:0,pet:null,equipment:[]}]);

@@ -28,6 +28,24 @@ function setup(id:string,grade=0) {
   return {input,cast,skills,plans,meta};
 }
 
+it('旧版星携和派生重击行序仍属一次施放，按所选播放器命中并保留旧行号',()=>{
+  for(const [id,skill,keys,frames] of [
+    ['112001','11200121',[0,1,2,3],[7,15,24,33,42,51,73,86,93,100]],
+    ['101007','10100701',[8,12,15],[22,41,45,49,53]],
+  ] as const) {
+    const {skills,meta,input,plans}=setup(id);
+    const saved=keys.map((k,i)=>({id:String(i),componentKey:`${skill}:seg:${k}`,hits:1,groupId:null,consume:{},produce:{}}));
+    const restored=assembleAxis(saved,skills,meta,indexCastParts(plans));
+    expect(restored.segments).toHaveLength(1);
+    const [action]=restored.segments;
+    expect(action.parts!.map(p=>p.id)).toEqual(saved.map(p=>p.id));
+    expect(action.prerequisiteMissing).toBeUndefined();
+    const segments=id==='101007'?[plans.find(p=>p.kind==='普攻')!.segment,action]:[action];
+    const rows=simulateRotation({...input,segments}).rows.filter(r=>r.category===action.kind);
+    expect(rows.map(r=>r.timeMs-r.startMs)).toEqual(frames.map(f=>Math.round(f*1000/60)));
+  }
+});
+
 it('源千代旧星决顺序只扣一次费用，按默认播放器逐击回放，参考行不可执行',()=>{
   const {skills,plans,meta,input}=setup('104001');
   const index=indexCastParts(plans);

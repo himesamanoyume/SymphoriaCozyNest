@@ -1,18 +1,20 @@
 import type { AxisEntry } from '../../logic/axis';
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
-import type { HeroFormulas } from '../formulas/hero';
+import { resolveHeroFormula, type HeroFormulas } from '../formulas/hero';
 import type { HeroAction } from '../engine/heroActions';
 
 // 五个元素同倍率，旧版数字键实际绑定了引爆或散段。新动作单独命名，不把旧存档的五击改成四击。
 const stages = [
-  { owner: '48012401', normal: 101003104, burst: 101003110, ordinal: '一', hits: 4 },
-  { owner: '48012501', normal: 101003105, burst: 101003111, ordinal: '二', hits: 6 },
+  { owner: '48012401', normal: 101003104, burst: 101003110, ordinal: '一', hits: 4,
+    launcher:'10100310', ball:101003066, launch:28, ground:[2,12,23], detonate:[2,26,29,33,36] },
+  { owner: '48012501', normal: 101003105, burst: 101003111, ordinal: '二', hits: 6,
+    launcher:'10100341', ball:101003017, launch:24, ground:[3,11,19,29,42], detonate:[4,28,31,35,38] },
 ] as const;
 const oldKeys: Record<number, string> = {
   101003110: '1', 101003111: '2', 101003104: '3', 101003066: 'seg:10', 101003105: 'seg:11',
 };
 
-/** 次数来自各级正文，倍率取子技能等级覆盖。第二段缺独立球体行，不将其伪装成另一条已验证的公式。 */
+/** 球体和地爆共享旧编辑键，原生元素各自计算回能间隔。碰撞与地爆启动按近身估算。 */
 export function compileFireworks(skill: ParsedSkill, children: DamageComponent[], formulas?: HeroFormulas) {
   const heavy = children.filter(d => d.nativeElementId && oldKeys[d.nativeElementId]);
   const legacy = heavy.map(d => ({ ...d, key: `${skill.id}:${oldKeys[d.nativeElementId!]}`,
@@ -34,9 +36,22 @@ export function compileFireworks(skill: ParsedSkill, children: DamageComponent[]
     const firework: DamageComponent = { ...burst, key: `${skill.id}:firework:${i + 1}`, name: detonation,
       label: `${detonation} · ${burst.ratio}% ×5`, hits: 5, hitEvidence: 'description', summon: false, secondary: true,
       sourceText: `${explosion.sourceText} · 仅在焰火存在时由对应重击派生，次数来自技能正文。` };
-    actions.push({ ...normal, key: `${skill.id}:heavy:${i + 1}`, name, label: `${name} · ${normal.ratio}% ×${text.hits}`,
+    const action:DamageComponent={ ...normal, key: `${skill.id}:heavy:${i + 1}`, name, label: `${name} · ${normal.ratio}% ×${text.hits}`,
       hits: text.hits, hitEvidence: 'description', summon: false, firework,
-      sourceText: `${text.sourceText} · 按正文完整次数、同级单击倍率估算；命中带焰火目标时另计引爆。` });
+      sourceText: `${text.sourceText} · 按球体近身命中后立即生成地爆估算；命中带焰火目标时另计引爆。` };
+    if(formulas) {
+      const ball=resolveHeroFormula(formulas,{skillId:stage.launcher,elementId:stage.ball,level:skill.level},0);
+      const config=formulas.elements[stage.ball];
+      if(ball?.kind!=='damage'||ball.basis!=='ATK'||ball.ratio!==normal.ratio||config.element!==1||!config.recovery||!normal.recovery)
+        throw Error(`重击球体与地爆不符 ${stage.launcher}/${skill.level}`);
+      action.hitRecovery={[stage.ball]:config.recovery,[stage.normal]:normal.recovery};
+      action.hitFrames=[stage.launch,...stage.ground.map(f=>stage.launch+f)];
+      action.nativeHits=action.hitFrames.map((f,i)=>[f,i?stage.normal:stage.ball,i?normal.ratio:ball.ratio]);
+      action.hitEvidence='contacts';
+      action.launchHit={skill:stage.launcher,formula:{id:ball.evidence.formula,rows:ball.evidence.rows,ratio:ball.ratio,baseRatio:ball.baseRatio,gradeBonusBp:0}};
+      firework.hitFrames=stage.detonate.map(f=>stage.launch+f);
+    }
+    actions.push(action);
   }
   return { actions, legacy, heavy };
 }

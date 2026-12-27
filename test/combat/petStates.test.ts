@@ -21,7 +21,8 @@ const run = (id: string, strengthTiming?: PetOpening['strengthTiming']) => evalu
 it('尾火羊与炎灼角羊按正文后置，提前生效的两种假设只放大对应阶段，不把4.5%发给搭档', () => {
   for (const id of ['500038', '500039']) {
     const normal = run(id), middle = run(id, 'beforePayment'), early = run(id, 'beforeTechnique');
-    expect(normal.parts.map(p => p.component.hits)).toEqual(id === '500038' ? [2, 1, 1, 6] : [5, 1, 6]);
+    expect(normal.parts.map(p => p.component.hits)).toEqual(id === '500038' ? [2, 1, 1, 6] : [1,1,1,1,1,1,6]);
+    if(id==='500039')expect(normal.parts.slice(0,5).map(p=>p.component.nativeElementId)).toEqual([500039003,500039003,500039004,500039004,500039004]);
     expect(normal).toEqual(run(id, 'afterPayment'));
     expect(middle.parts[0]).toEqual(normal.parts[0]);
     expect(early.parts[0].damage).toBeGreaterThan(normal.parts[0].damage);

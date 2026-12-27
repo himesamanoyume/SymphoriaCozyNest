@@ -225,6 +225,7 @@ export function buildActionMeta(
           continue;
         }
         const nativeTiming = component.summonCast ? rotationData.skills[skill.id]
+          : component.launchHit ? rotationData.skills[component.launchHit.skill]
           : component.nativeSkillId ? rotationData.skills[component.nativeSkillId] : undefined;
         const timing = nativeTiming ?? rotationData.skills[skill.id];
         const durationMs = nativeTiming?.fps===60 && component.nativeSkillId==='10700204' ? misaBasicDuration(nativeTiming)

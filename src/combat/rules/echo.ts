@@ -40,7 +40,7 @@ export function echoTrigger(hero: string, grade: number, d: DamageComponent, act
   if (shield) return 'shield';
   if (start && hero === '109001' && action === '星决技') return 'refresh';
   if (start && hero === '199003' && grade >= 4 && (d.block ?? d.key) === '19900301:charge:3') return 'charged';
-  if (start && d.block === '10100701:2' && d.hits) return 'heavy';
+  if (d.block === '10100701:2' && d.nativeElementId===101007188 && d.hits) return 'heavy';
   if (start && d.block === '10900201:3' && grade >= 4) return 'spear';
   if (hero === '112001' && jessieFullHit(d)) return 'fullHit';
 }
