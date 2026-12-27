@@ -1,4 +1,5 @@
 import type { prepareAxis } from '../../logic/axis';
+import { finalHit } from '../formulas/segmentGroups';
 import type { TargetProfile, TeamMods } from '../../logic/damage';
 import { applyBonuses, scoringPanels, type EffectOrigin, type StatsResult, type StatBundle } from '../../logic/stats';
 import type { DamageComponent } from '../../logic/skills';
@@ -370,9 +371,12 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           parts.push({component:{...component,hits:1,ratio,nativeElementId,nativeHits:undefined,hitFrames:[frame],
             nativeSkillId:[112001180,112001169].includes(nativeElementId)?'11200110':component.nativeSkillId},state});
           state=next;
-        } else if (state !== next || hit === component.hits) {
+        } else if (component.finalElement && hit === component.hits) {
+          parts.push({component:finalHit(component),state});
+          state=next;
+        } else if (state !== next || hit === component.hits || (component.finalElement && hit === component.hits-1)) {
           const hits = hit - first + 1;
-          parts.push({ component: hits === component.hits ? component : { ...component, hits }, state });
+          parts.push({ component: hits === component.hits ? component : { ...component, hits, finalElement: undefined }, state });
           first = hit + 1;
           state = next;
         }

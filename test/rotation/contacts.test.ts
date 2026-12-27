@@ -50,6 +50,19 @@ it('源千代旧星决顺序只扣一次费用，按默认播放器逐击回放�
   expect(bad.segments).toHaveLength(0);
 });
 
+it('涂山小玉特殊重击仅占一行，普通与强化分别按旧键结算，末击不再复用前段元素',()=>{
+  const {input,plans}=setup('101010');
+  const actors=[{...input.actors[0],energyInitial:100,energyMax:100}];
+  for(const [start,key,count,body,last] of [['星鸣技','10101001:4',8,101010130,101010157],['星决技','10101001:5',12,101010155,101010156]] as const) {
+    const before=plans.find(p=>p.kind===start)!.segment;
+    const action=plans.find(p=>p.segment.component.key===key)!.segment;
+    const result=simulateRotation({...input,actors,segments:[before,action]});
+    const hits=result.rows.filter(r=>r.segmentId===action.parts![0].id && !r.skipped);
+    expect(hits.map(r=>r.calculations![0].result.component.nativeElementId)).toEqual([...Array(count-1).fill(body),last]);
+    expect(new Set(hits.map(r=>r.timeMs)).size).toBe(1);
+  }
+});
+
 it('星临者星鸣按真实奇偶帧交错，致命一击截停，手填、搜索与复算使用同一时钟',async()=>{
   const {cast,input,skills,plans,meta}=setup('199001',1);
   const runner=createRotationRunner(input);

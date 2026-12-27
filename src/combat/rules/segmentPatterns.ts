@@ -1,6 +1,6 @@
 import type { HeroSegmentBundle, Segment } from '../../logic/heroSegments';
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
-import { nativeAttack, type SegmentGroup } from '../formulas/segmentGroups';
+import { matchesTotal, nativeAttack, type SegmentGroup } from '../formulas/segmentGroups';
 import { compileSummons } from '../formulas/summons';
 import { chiyoPatterns, handOptions } from './chiyo';
 import { compileFireworks } from './fireworks';
@@ -17,6 +17,39 @@ export interface AttackPattern {
 }
 
 const patterns: Record<string, AttackPattern[]> = { ...chiyoPatterns };
+
+// 同一弹道的普通命中与末击有相同伤害、削韧及回复量。缺少碰撞时间，不以发射帧充当命中帧。
+const repeated: Record<string, { owner: string; elements: [number, number]; hits: number; player: number; name: string }> = {
+  '10101001:4': { owner: '10101042', elements: [101010130, 101010157], hits: 8, player: 0, name: '特殊重击' },
+  '10101001:5': { owner: '10101042', elements: [101010155, 101010156], hits: 12, player: 1, name: '强化特殊重击' },
+};
+
+function bindRepeated(skill: ParsedSkill, bundle: HeroSegmentBundle, grade: number, text: DamageComponent): SegmentGroup {
+  const { owner, elements, name, hits, player } = repeated[text.key];
+  const [first, last] = elements.map(el => nativeAttack(skill, bundle, grade, text, owner, el, hits, text.key, name));
+  if (!first || !last || first.formula.baseRatio !== last.formula.baseRatio || first.ratio !== last.ratio ||
+      bundle.formulas!.elements[elements[0]].weakBreak !== bundle.formulas!.elements[elements[1]].weakBreak) {
+    throw Error(`同倍率投射物的末击发生变化 ${text.key}@${skill.level}`);
+  }
+  const part: DamageComponent = { ...text, ...first, nativeAction: text.category, hitEvidence: 'ratio', hitPlayer: player,
+    finalElement: { id: elements[1], recovery: last.recovery, formula: last.formula },
+    sourceText: `${text.sourceText} · 按同级倍率与整招合计估算全中${hits}击，末击单独取值，实际接触间隔未知。` };
+  return { text: { ...text, name }, parts: [part] };
+}
+
+// 星鸣和派生重击都能跳转到普攻播放器 1。保留触发技能自己的等级、条件及编辑键。
+const thrusts: Record<string, number> = { '19900101:3': 199001075, '19900112:1': 199001075,
+  '19900201:3': 199002006, '19900212:1': 199002006 };
+
+function bindThrust(skill: ParsedSkill, bundle: HeroSegmentBundle, grade: number, text: DamageComponent): SegmentGroup {
+  const owner = `${skill.id.slice(0, 6)}01`;
+  const name = `${skill.kind === '星鸣技' ? '星鸣' : '派生重击'}后突刺`;
+  const attack = nativeAttack(skill, bundle, grade, text, owner, thrusts[text.key], 1, text.key, name, owner);
+  if (!attack || !text.sourceText.includes('可派生突刺') || !matchesTotal(attack.formula.baseRatio, text.ratio)) {
+    throw Error(`突刺分支与同级正文不符 ${text.key}@${skill.level}`);
+  }
+  return { text, parts: [{ ...text, ...attack, tag: '突刺', nativeAction: '突刺' }] };
+}
 
 /** 明确动作可复用同一个元素或选择不同播放器，不能按元素编号去重。 */
 function bindPatterns(skill: ParsedSkill, bundle: HeroSegmentBundle, grade: number, groups: Map<string, SegmentGroup>) {
@@ -78,6 +111,10 @@ export function segmentPlan(skill: ParsedSkill, candidates: Segment[], bundle: H
     return false;
   });
   const groups = compileSummons(skill, bundle, grade, legacy);
+  if (bundle?.formulas) for (const text of skill.damage) {
+    if (repeated[text.key]) groups.set(text.key, bindRepeated(skill, bundle, grade, text));
+    if (thrusts[text.key]) groups.set(text.key, bindThrust(skill, bundle, grade, text));
+  }
   const attached = explicit ? bindPatterns(skill, bundle!, grade, groups) : undefined;
   return { segments, groups, attached };
 }

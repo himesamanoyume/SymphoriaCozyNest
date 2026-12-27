@@ -15,7 +15,7 @@ export function componentDuration(d:DamageComponent,timing:RotationTiming) {
   if (d.nativeSkillId==='10700212' && d.nativeElementId===107002252 && d.hits===launchTracks['10700212'].shots.length*2)
     return playerDuration(timing,0);
   // 佩佩四段各自有独立的直接判定，持印替换沿用同段时钟。
-  const player=d.nativeSkillId==='10100843' && d.balanceStage ? d.balanceStage-1 : contactOf(d)?.player??volleyOf(d)?.player;
+  const player=d.nativeSkillId==='10100843' && d.balanceStage ? d.balanceStage-1 : d.hitPlayer??contactOf(d)?.player??volleyOf(d)?.player;
   return player===undefined ? Math.round(timing.seconds*1000) : playerDuration(timing,player)+chargeMs(d,timing);
 }
 

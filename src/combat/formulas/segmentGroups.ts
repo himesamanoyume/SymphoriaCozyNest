@@ -20,8 +20,8 @@ export function matchesTotal(total: number, ratio: number) {
 
 /** 显式指定子动作的分支和召唤物也必须在同级等级表、父键和公式三处一致。 */
 export function nativeAttack(skill: ParsedSkill, data: HeroSegmentBundle, grade: number, text: DamageComponent,
-  owner: string, elementId: number, hits: number, key: string, name: string) {
-  if (!data.formulas || (owner !== skill.id && data.tree.skills[owner]?.[1] !== skill.id)) return;
+  owner: string, elementId: number, hits: number, key: string, name: string, source = skill.id) {
+  if (!data.formulas || (owner !== source && data.tree.skills[owner]?.[1] !== source)) return;
   const f = resolveHeroFormula(data.formulas, { skillId: owner, elementId, level: skill.level }, grade);
   const local = data.local.skills[owner]?.[skill.level]?.find(([id]) => id === elementId);
   const config = data.formulas.elements[elementId];
@@ -32,6 +32,12 @@ export function nativeAttack(skill: ParsedSkill, data: HeroSegmentBundle, grade:
     native: true, nativeSkillId: owner, nativeElementId: elementId, recovery: config.recovery,
     formula: { id: f.evidence.formula, rows: f.evidence.rows, baseRatio: f.baseRatio, ratio: f.ratio, gradeBonusBp: f.gradeBonusBp },
   };
+}
+
+/** 键、动作归属和付款留在同一编辑行，末击只替换实际命中的原生元素。 */
+export function finalHit(d: DamageComponent): DamageComponent {
+  const last = d.finalElement;
+  return last ? { ...d, hits: 1, finalElement: undefined, nativeElementId: last.id, recovery: last.recovery, formula: last.formula } : d;
 }
 
 /** 一次性生成所有参考行。旧动作可能已占用正文键，展示行此时使用独立键。

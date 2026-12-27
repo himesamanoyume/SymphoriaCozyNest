@@ -155,7 +155,8 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       ultimate(line, skill, amount);
       if (periodic[skill]?.immediate) recover(line,mainIndex,skill,periodic[skill].energy??0);
     }
-    const groups=d.hitRecovery && d.nativeHits ? Object.entries(d.hitRecovery).map(([el,recovery])=>({nativeElementId:+el,recovery,
+    const groups=d.finalElement ? [{...d,hits:d.hits-1},{nativeElementId:d.finalElement.id,recovery:d.finalElement.recovery,hits:1}]
+      : d.hitRecovery && d.nativeHits ? Object.entries(d.hitRecovery).map(([el,recovery])=>({nativeElementId:+el,recovery,
       hits:d.nativeHits!.filter(h=>h[1]===+el).length})) : [d];
     for(const part of groups) if (!summon && part.nativeElementId && part.recovery && (part.recovery[0] || part.recovery[1])) {
       const [base, pet, intervalMs] = part.recovery;

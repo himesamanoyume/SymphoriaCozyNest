@@ -34,6 +34,9 @@ export function actionEvidence(skills: readonly ParsedSkill[]) {
     else if (d.formula) {
       const rows = d.formula.rows.length ? `，来源行 ${d.formula.rows.join('、')}` : '';
       source.push(`客户端公式 ${d.formula.id}，子动作 ${d.nativeSkillId}，元素 ${d.nativeElementId}${rows}。`);
+      if (d.finalElement) source.push(`末击元素 ${d.finalElement.id}，按末击一次估算，碰撞间隔未知。`);
+    } else if (d.nativeHits) {
+      source.push(`按同级原生元素逐击计算，共 ${d.nativeHits.length} 击。`);
     } else if (d.secondary) source.push(d.sourceText);
     else if (!d.castOnly) source.push('倍率按技能正文估算，缺少可单独归属的同级原生公式。');
     if (d.hitEvidence) source.push(`${hits[d.hitEvidence]}，本组 ${d.hits} 击。`);

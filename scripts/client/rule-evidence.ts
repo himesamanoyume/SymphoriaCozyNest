@@ -224,7 +224,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '完整第五段末组命中才获得雷印记，不为同轮追击或第四段预付', ['109001117', 'radianceWindows']);
       }
       if (['19900101', '19900112'].includes(id) && clause.includes('可派生突刺')) {
-        return record('正文回退', '突刺仅紧接对应派生重击或星鸣本体命中，按同级正文独立计伤，不重复施放、复制或回能', [...links, 'traveler']);
+        return record('操作假设', '派生重击和星鸣均可转普攻播放器1，第9帧判定；按触发技能所选等级估算，不重复施放、复制或触发一定弦回能', [...links, 'traveler', '199001075']);
       }
       if (id === '19900101' && clause.includes('第四/五段普攻后')) {
         return record('操作假设', '紧接普攻四或五，支援仅排一轮，派生重击按九击全中；辉映与星鸣刷新不叠加', ['traveler', 'travelerHeavy', '199001151', '199001152']);

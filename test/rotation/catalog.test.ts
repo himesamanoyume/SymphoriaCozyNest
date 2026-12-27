@@ -446,6 +446,11 @@ it('逐角色核对排轴技能目录：每档可编译、键不重复，合击�
           expect(d.hits).toBe(d.nativeHits.length);
           expect(d.nativeHits.reduce((n,h)=>n+h[2],0)).toBeCloseTo(d.ratio*d.hits,7);
           for(const [,el] of d.nativeHits)expect(data.weakBreak[el]).toBeGreaterThan(0);
+        } else if (d.finalElement) {
+          expect(d.hitFrames).toBeUndefined();
+          expect(d.hitEvidence).toBe('ratio');
+          expect(d.hitPlayer).toBe(d.hits===8?0:1);
+          expect(d.finalElement.formula.baseRatio).toBe(d.formula?.baseRatio);
         } else if (d.hitPlayer !== undefined) {
           expect(d.hitFrames).toHaveLength(d.hits);
           expect(d.hitEvidence).toBe('windows');

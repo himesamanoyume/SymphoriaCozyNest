@@ -169,6 +169,10 @@ const fpsBySkill=new Map(Array.from(db.rows('skill-timing'),r=>[+r[0],+r[6]]));
 const directBasics = new Set(['102001','111001','112001','199001','199002']);
 const fourthShots=raw.shots.filter(s=>s.skill===10101004 && s.player===0 && !s.group && s.enabled && s.bullet===101010001);
 verify(same(fourthShots.map(s=>s.frame),[10,14,18,22]),'涂山小玉第四段发射次数');
+for(const owner of [19900101,19900201]) for(const parent of [owner+9,owner+11]) {
+  verify(raw.bridges.some(w=>w.enabled && w.skill===parent && w.target===owner && w.index===1 && w.inputs==='A' && !w.offset),`突刺衔接 ${parent}`);
+}
+verify(same(raw.shots.filter(s=>s.skill===10101042&&s.enabled&&!s.group).map(s=>[s.player,s.frame,s.bullet]),[[0,53,101010015],[1,31,101010016]]),'特殊重击两种发射源');
 let heroBuilds=0, checkedFrames=0, patternFrames=0, aggregateChecks=0;
 // 先从对敌注入反查完整分支，不从页面候选推断该分支应有的元素。
 const selectedTracks: [string,number,number][] = [
@@ -206,7 +210,21 @@ for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=1
     verify(actual.reduce((n,d)=>n+d.hits,0)===expectedTracks.reduce((n,t)=>n+t.events.length,0),`源千代额外判定 ${lv}:${grade}`);
   }
   if(id==='107003'||id==='112001')checkHeavy(id,grade,lv,damage);
-  if(id==='101010') verify(damage.find(d=>d.nativeElementId===101010107)?.hits===fourthShots.length,'第四段按每发一次接触估算');
+  if(id==='199001'||id==='199002') {
+    const el=id==='199001'?199001075:199002006;
+    const frames=direct.get(`${id}01:${el}`)?.filter(t=>t.player===1).map(t=>t.frame);
+    const stabs=damage.filter(d=>d.tag==='突刺'&&!d.reference);
+    verify(stabs.length===2 && stabs.every(d=>d.nativeElementId===el && d.hits===1 && same(d.hitFrames,frames) &&
+      d.ratio===ratios.get(`${id}01:${lv}:${el}:${grade}`)),`突刺归属 ${id}/${lv}/${grade}`);
+  }
+  if(id==='101010') {
+    verify(damage.find(d=>d.nativeElementId===101010107)?.hits===fourthShots.length,'第四段按每发一次接触估算');
+    for(const [index,first,last,hits] of [[4,101010130,101010157,8],[5,101010155,101010156,12]]) {
+      const row=damage.find(d=>d.key===`10101001:${index}`);
+      verify(row?.hits===hits && row.nativeElementId===first && row.finalElement?.id===last && !row.hitFrames &&
+        [first,last].every(el=>Math.abs(row.ratio-ratios.get(`10101042:${lv}:${el}:${grade}`)!)<1e-7),`特殊重击估算分组 ${index}/${lv}/${grade}`);
+    }
+  }
   if(id==='101007'||id==='107003'||id==='101010') {
     const groups = id==='101007' ? [[10100710,1,0,[101007098,101007029,101007104]]] as const
       : id==='101010' ? [[10101002,0,0,[101010084,101010150]]] as const
@@ -234,7 +252,10 @@ for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=1
     verify(same([...byStage.values()],stages),`普攻阶段 ${id}@${lv}:${grade}`);
   }
   for(const d of damage) if(!d.reference&&!d.inactiveVariant) {
-    if(!d.nativeHits)add(d);
+    if(d.finalElement) {
+      add({...d,hits:d.hits-1});
+      add({...d,nativeElementId:d.finalElement.id,hits:1});
+    } else if(!d.nativeHits)add(d);
     else for(const [el,rows] of group(d.nativeHits.map(t=>t[1]),String))add({nativeSkillId:[112001169,112001180].includes(+el)?'11200110':d.nativeSkillId,nativeElementId:+el,hits:rows.length});
   }
   heroBuilds++;

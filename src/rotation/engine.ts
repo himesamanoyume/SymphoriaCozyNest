@@ -1,6 +1,7 @@
 import { computeDamage, damageScalars, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
 import { buffFrames, burnTicks, earthFrame, forest, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
 import { spawnSeeds } from '../combat/rules/seeds';
+import { finalHit } from '../combat/formulas/segmentGroups';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
@@ -2501,7 +2502,8 @@ export class RotationRunner {
       }
       for (let hitIndex = onlyHit ?? 0; hitIndex < (onlyHit===undefined ? hitCount : onlyHit+1); hitIndex++) {
         const native=part.component.nativeHits?.[hitIndex];
-        const single=native ? {...baseHit,nativeElementId:native[1],ratio:native[2],nativeHits:undefined,hitFrames:[native[0]]} : baseHit;
+        const single=native ? {...baseHit,nativeElementId:native[1],ratio:native[2],nativeHits:undefined,hitFrames:[native[0]]}
+          : baseHit.finalElement && hitIndex+1===hitCount ? finalHit(baseHit) : baseHit;
         if(native && part.source==='hero') {
           if(native[1]===112001180||native[1]===112001169)single.nativeSkillId='11200110';
           if(native[1]===107003125 && !hitIndex && paidElements.size)single.nativeElementId=107003423;

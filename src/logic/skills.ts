@@ -40,6 +40,8 @@ export interface DamageComponent {
   referenceKey?: string;
   /** 分支存在多个播放器时，由已核实的动作选择具体轨道，帧号相对该播放器。 */
   hitPlayer?: number;
+  /** 同倍率多击的终结元素，碰撞时点未知时仍单独记录来源和回能。 */
+  finalElement?: { id: number; recovery?: [number, number, number]; formula: NonNullable<DamageComponent['formula']> };
   /** 逐击使用不同元素的单行合计，按未应用定弦的数值校验。 */
   baseTotal?: number;
   /** 正文里最近的【标签】，用于把段挂回子动作（极限反击、精准防御…）。 */

@@ -4,6 +4,35 @@ import { buildSegments, mergeSegments } from '../../src/logic/heroSegments';
 import { parseMarks } from '../../src/logic/team';
 import { bundle, heroes } from './fixtures/data';
 import { hitSequence } from '../../src/combat/formulas/hits';
+import { compileSkills } from '../../src/combat/axisCompiler';
+import { referenceGap } from '../../src/combat/engine/actionEvidence';
+
+it('交叉换级时突刺取触发页倍率，补齐的单击不会额外生成参考行',()=>{
+  const id='199001';
+  const skills=compileSkills(id,heroes[id],{'19900101':2,'19900112':12},bundle,6);
+  const rows=skills.flatMap(s=>s.damage).filter(d=>d.tag==='突刺');
+  expect(rows.map(d=>[d.key,d.ratio,d.hitFrames,d.reference])).toEqual([
+    ['19900101:3',16.5,[9],undefined],['19900112:1',31.5,[9],undefined],
+  ]);
+});
+
+it('全部角色参考行指向独立多击，定弦隐藏的形态不留孤立合计；单次倍率与持续跳数不相乘生成合计',()=>{
+  for(const [id,hero] of Object.entries(heroes)) for(const grade of [0,4,6]) {
+    for(const skill of compileSkills(id,hero,{},bundle,grade)) {
+      const rows=skill.damage;
+      for(const ref of rows.filter(d=>d.reference)) {
+        const parts=rows.filter(d=>(d.referenceKey??d.block)===ref.key);
+        expect(parts.reduce((sum,d)=>sum+d.hits,0),ref.key).toBeGreaterThan(1);
+        expect(referenceGap(ref,rows),ref.key).toBeUndefined();
+        expect(parts.some(d=>d.reference||d.mark||d.castOnly||d.inactiveVariant)).toBe(false);
+      }
+      for(const part of rows.filter(d=>d.referenceKey)) expect(rows.some(r=>r.reference&&r.key===part.referenceKey)).toBe(true);
+      if(skill.id==='10101401') expect(rows.find(d=>d.key==='10101401:heavy')).toMatchObject({reference:true,ratio:126});
+      if(skill.id==='19900813') expect(rows.find(d=>d.key==='19900813:1')?.referenceKey).toBeUndefined();
+      if(skill.id==='10800301') expect(rows.find(d=>d.key==='10800301:5')?.referenceKey).toBeUndefined();
+    }
+  }
+});
 
 it('非连续命中序号不补虚构的中间击', () => {
   expect(hitSequence('入场技 hit2/4~6')).toEqual([2, 4, 5, 6]);

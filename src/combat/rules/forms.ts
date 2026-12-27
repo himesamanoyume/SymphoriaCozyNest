@@ -467,7 +467,7 @@ const traveler: RuleFactory = (_, casts, _entries, lastMark) => {
       }
       if (d.key === '19900101:3' || d.key === '19900112:1') {
         if (previous !== d.key) action.blocked = d.key === '19900101:3' ? '需要紧接派生重击命中' : '需要紧接星鸣本体命中';
-        else action.note = '按本次命中后接一次突刺估算，倍率取对应技能正文，不重复触发原技能施放。';
+        else action.note = '按本次命中后接一次突刺估算，沿用触发技能等级，不重复触发原技能施放。';
         return;
       }
       if (block === '19900101:2') {
