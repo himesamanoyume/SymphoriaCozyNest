@@ -3,6 +3,7 @@
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {isDeepStrictEqual as same} from 'node:util';
 import {sourceTables,collectMechanisms} from './mechanism-source.mjs';
+import {combatSource} from './combat-source.mjs';
 import {resolveHeroFormula} from '../../src/combat/formulas/hero';
 import {compileSkills} from '../../src/combat/axisCompiler';
 import type {DamageComponent} from '../../src/logic/skills';
@@ -25,8 +26,8 @@ import rules from '../../src/data/combat-rules.json';
 
 const read=(p:string)=>JSON.parse(readFileSync(p,'utf8'));
 const asset=(name:string)=>read(`public/data/${name}.json`);
-const cn=(name:string):Record<string,string|number>[]=>read(`tmp/cn-35614636/tables/${name}.json`).rows;
-const db=sourceTables('tmp/client-export-4.2.1-recovered');
+const cn=(name:string):Record<string,string|number>[]=>read(`${process.env.SYMPHORIA_CN_DIR??`tmp/cn-${combatSource.cn}`}/tables/${name}.json`).rows;
+const db=sourceTables(combatSource.directory);
 const raw=collectMechanisms(db);
 const formulas=asset('hero-formulas');
 const catalog:Catalog={heroes:asset('hero-skills'),pets:asset('pet-skills'),builds:asset('pet-builds'),data:asset('rotation'),
@@ -44,7 +45,7 @@ const group=<T>(rows:T[],key:(v:T)=>string)=>{
   return map;
 };
 const distribution=<T>(rows:T[],key:(v:T)=>string)=>Object.fromEntries([...group(rows,key)].map(([k,v])=>[k,v.length]));
-verify(raw.row===3026641 && raw.slotCount===119633,'精度分母');
+verify(raw.row===combatSource.precisionRows && raw.slotCount===combatSource.slots,'精度分母');
 verify(same([...raw.heroes].sort(),Object.keys(catalog.heroes).sort()),'角色名册');
 verify(same(raw.techniques.map(String).sort(),Object.keys(data.petTechniques!).sort()),'奇波特技名册');
 verify(same(raw.joint.map(String).sort(),Object.keys(data.joint!.skills).sort()),'奇波合击名册');

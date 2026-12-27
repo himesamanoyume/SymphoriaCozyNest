@@ -1,4 +1,6 @@
 import {existsSync} from 'node:fs';
+import {readBatch} from './combat-data.mjs';
+import {ruleSources} from './rule-sources.mjs';
 import {createHash} from 'node:crypto';
 import manifest from '../../src/data/combat-manifest.json';
 import {rotationHash,sharedHash} from '../../src/rotation/version';
@@ -110,7 +112,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       if(kind==='factor'&&row.text.includes('奇波对决中不生效')) return skip('本次两页均未采用奇波对决规则');
       if(noSlot) return skip('按现有五槽与各星级解锁，不能组合到该档');
       if(isJoint&&page==='毕业搭配') return skip('无合击机会时钟，不把合击加入轴首');
-      if(kind==='pet' && row.owners.every(o=>o==='500544')&&Number(lv)>1) return result('静态证据不足','雪绒花缺升级表，仅基础档可用');
+      if(kind==='pet' && row.owners.every(o=>c.data.joint?.pets[o]?.levels.length===1)&&Number(lv)>1) return result('静态证据不足','缺升级表，仅基础档可用');
       if(row.status==='未覆盖') return result('尚未实现',row.reason);
       if(row.status==='待确认'||row.status==='配置冲突') return result('静态证据不足',row.reason);
       if(!paths[kind] || (kind==='pet'&&!indexes) || (hero&&!roster.has(`${hero}:${kind==='grade'?lv:0}:${kind==='skill'?lv:1}`))
@@ -145,9 +147,27 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       heroRuns:hero?{id:hero,grade:kind==='grade'?Number(lv):undefined,level:kind==='skill'?Number(lv):undefined}:undefined};
   });
   for(const path of [...Object.values(paths),...systems.map(s=>s.path),...repairs.map(r=>r.test)]) if(!existsSync(path)) problems.push(`回归路径不存在 ${path}`);
-  const unique=new Set(rows.map(r=>`${r.key}#${r.clause}`));
-  if(unique.size!==rows.length||rows.length!==13433||new Set(rows.map(r=>r.key)).size!==5239) problems.push('规则分母或逐句身份变化');
-  if(roster.size!==1932||rotation.petRuns.length!==1076||rotation.payments.length!==170||ids.size!==387||rotation.enemies.filter(e=>e.points.length).length!==162) problems.push('运行名册或实队覆盖分母变化');
+  function compare(label:string,expected:string[],actual:string[]) {
+    const pending=new Set(expected);
+    if(!pending.size||pending.size!==expected.length)problems.push(`${label} 来源为空或重复`);
+    for(const key of actual)if(!pending.delete(key))problems.push(`${label} 额外或重复 ${key}`);
+    for(const key of pending)problems.push(`${label} 缺少 ${key}`);
+  }
+  const batch=readBatch() as ReturnType<typeof readBatch>&{enemies:{id:string}[]};
+  const sources=ruleSources(batch) as Map<string,{clauses:string[]}>;
+  compare('逐句来源',[...sources].flatMap(([key,r])=>(r.clauses.length?r.clauses:['']).map((text,i)=>`${key}#${i+1}:${text}`)),
+    rows.map(r=>`${r.key}#${r.clause}:${r.text}`));
+  compare('角色档位',c.loadout.heroes.flatMap(h=>[0,...h.grades.map(g=>g.grade)].flatMap(grade=>
+    c.heroes[h.id].skills[0].levels.map(l=>`${h.id}:${grade}:${l.level}`))),rotation.heroRuns.map(r=>`${r.id}:${r.grade}:${r.level}`));
+  const pets=Object.entries(c.pets).flatMap(([id,pet])=>{
+    const skill=pet.skills.find(s=>s.category==='特技')!.id,joint=pet.skills.find(s=>s.category==='合击')!.id;
+    return c.data.joint!.pets[id].levels.map((level,i)=>({id,skill,joint,level,tier:i+1,spend:c.data.petTechniques![skill][i].spend}));
+  });
+  const identity=(r:{id:string;skill:string;joint:string;level:number;tier:number})=>`${r.id}:${r.skill}:${r.joint}:${r.level}:${r.tier}`;
+  compare('物种特技和合击',pets.map(identity),rotation.petRuns.map(identity));
+  compare('支付与保留',pets.flatMap(p=>p.spend&&['critical','overload'].includes(p.spend.kind)?[true,false].map(paid=>`${p.id}:${p.tier}:${paid}`):[]),
+    rotation.payments.map(r=>`${r.id}:${r.tier}:${r.paid}`));
+  compare('敌人及节点',batch.enemies.map((e:{id:string})=>`${e.id}:${c.data.enemyPhases?.[e.id].joint?.points??[]}`),rotation.enemies.map(r=>`${r.id}:${r.points}`));
   problems.push(...unclassified);
   const initial=repairs.filter(x=>x.phase==='初查').length,closed=repairs.filter(x=>x.commit&&existsSync(x.test)).length;
   const open=new Set(rows.filter(r=>r.axis.status==='尚未实现'||r.build.status==='尚未实现').map(r=>`${r.key}#${r.clause}`));

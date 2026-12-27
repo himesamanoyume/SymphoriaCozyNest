@@ -7,8 +7,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { readBatch, inspectBatch } from './combat-data.mjs';
 import { cnTables, giftCatalog } from './cn-tables.mjs';
 import { pulseBonuses } from './build-pets.mjs';
+import {combatSource} from './combat-source.mjs';
 
-const [pc,folder=process.env.SYMPHORIA_CN_DIR??'tmp/cn-35614636']=process.argv.slice(2);
+const [pc,folder=process.env.SYMPHORIA_CN_DIR??`tmp/cn-${combatSource.cn}`]=process.argv.slice(2);
 if (!pc) throw Error('请指定 PC 客户端导出目录');
 const dir=resolve(basename(resolve(folder))==='tables'?dirname(resolve(folder)):folder);
 const current=readBatch();

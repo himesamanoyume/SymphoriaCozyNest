@@ -3,6 +3,8 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
+import {combatSource} from './combat-source.mjs';
+import {pagesFor} from './pick-version.mjs';
 
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const fields=cells=>Object.fromEntries(cells.filter(s=>s.includes('=')).map(s=>{
@@ -10,11 +12,11 @@ const fields=cells=>Object.fromEntries(cells.filter(s=>s.includes('=')).map(s=>{
 }));
 const nums=s=>(s?.match(/-?\d+/g)??[]).map(Number);
 export function sourceTables(dir) {
-  const manifest=readFileSync(join(dir,'recovery.json'));
-  assert.equal(hash(manifest),'809233eeefff567656786e9e7e2a34808c33aace81262867bb1858b316337de8');
+  const manifest=readFileSync(join(dir,combatSource.manifest));
+  assert.equal(hash(manifest),combatSource.digest);
   const {files}=JSON.parse(manifest),used=new Set();
   function* rows(name) {
-    const pages=Object.keys(files).filter(f=>f.startsWith(`v4.2.1-${name}-`) && /^\d{4}\.tsv$/.test(f.slice(name.length+8))).sort();
+    const pages=pagesFor(Object.keys(files),combatSource.version,name);
     assert(pages.length,`无数据页 ${name}`);
     for(const file of pages) {
       const buf=readFileSync(join(dir,file));

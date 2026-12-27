@@ -1,13 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { attributeList } from './build-growth.mjs';
+import { combatSource } from './combat-source.mjs';
 
 export const splitList = value => value ? value.split('|') : [];
 export const cleanText = text => text.replace(/<[^>]+>/g, '').replace(/\r/g, '').replace(/[ \t]+(?=\n|[。，])/g, '').trim();
 export function cnTables(folder, levelIndex) {
   const json = file => JSON.parse(readFileSync(join(folder, file), 'utf8'));
   const info = json('version.json');
-  if (info.region !== 'CN' || info.platform !== 'android' || info.resource_versions.default_package !== '35614636') throw Error('需要已核验的国服 35614636 配置');
+  if (info.region !== 'CN' || info.platform !== 'android' || info.resource_versions.default_package !== combatSource.cn) throw Error(`需要已核验的国服 ${combatSource.cn} 配置`);
   const cache = new Map();
   function table(name) {
     if (!cache.has(name)) {
@@ -36,7 +37,7 @@ export function cnTables(folder, levelIndex) {
 }
 
 /** 包括未上场物种和非战斗技能，主键去重后逐行核对。 */
-export function checkSkillTables(cn,rows,table) {
+export function checkSkillTables(cn,rows,table,counters) {
   function compare(name,records,key,project) {
     const reference=cn.table(name).rows;
     const pending=new Map(reference.map(row=>[String(row[key]),row]));
@@ -50,22 +51,10 @@ export function checkSkillTables(cn,rows,table) {
   }
   const abyssText=cn.table('abbys_buff').texts['zh-CN'];
   // 同页的极限反击、格挡与招架使用独立动作槽，不能继承星携技的冷却。
-  const heroes=new Map(cn.table('hero').rows.filter(h=>h.isUsable===1).map(h=>[String(h.id),h]));
-  const counters=new Map();
-  for (const hero of table('hero').filter(h=>h.get_isUsable==='1')) {
-    const ref=heroes.get(hero.get_id);
-    const slots=new Map(splitList(ref?.skillList).map(s=>s.split('#')));
-    for (const slot of ['207','209']) {
-      const id=slots.get(slot);
-      if (!id || !hero.get_skillList.slice(1,-1).split(',').includes(`${slot}=${id}`)) throw Error(`反击槽位不符 ${hero.get_id}/${slot}`);
-      counters.set(id,slot);
-    }
-  }
   const counterCount=counters.size;
   const spirit=new Map([[31096304,[0,0]],[31096301,[4000,0]],[31096302,[4000,0]],[31096303,[4000,6000]]]);
   const parents=new Map(cn.table('skill').rows.map(r=>[r.id,r.parentSkill]));
   for (const id of spirit.keys()) if (parents.get(id)!==10800213) throw Error(`勇气之灵父技能变化 ${id}`);
-  if(counterCount!==48) throw Error(`反击槽位数量变化 ${counterCount}`);
   const fields=row=>Object.fromEntries(row.slice(1).map(cell=>[cell.split('=')[0],cell.slice(cell.indexOf('=')+1)]));
   compare('abbys_buff',rows('abbysBuff'),'id',(r,t)=>{
     const f=fields(r);

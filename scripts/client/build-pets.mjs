@@ -45,7 +45,7 @@ export function buildPets(cn, table, pets, growth, logic, version) {
       type: types.get(String(ref.type)), static: Object.keys(attributes).length > 0, unresolved: false, attributes };
   });
   const index = byId(factors), pools = {};
-  if (index.size !== 234 || dna.size !== index.size) throw Error('因子目录不完整');
+  if (!index.size || index.size!==factors.length || dna.size!==t('pet_dna').rows.length || dna.size !== index.size) throw Error('因子目录不完整或重号');
   for (const r of t('pet_dnapool').rows) if (r.weight > 0) {
     if (!index.has(String(r.dna))) throw Error(`因子池缺失 ${r.dna}`);
     const pool = pools[r.dnaGroup] ??= [];

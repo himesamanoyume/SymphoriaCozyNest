@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { pagesFor } from './pick-version.mjs';
+import { combatSource } from './combat-source.mjs';
+import { verifyRoster } from './roster.mjs';
 import { buildSoulessence } from './build-soulessence.mjs';
 import { buildEquipment } from './build-equipment.mjs';
 import { buildGrowth, combatLimits } from './build-growth.mjs';
@@ -19,9 +21,9 @@ import { compilePrecision } from './precision-rules.mjs';
 import { summonBehavior } from './attack-timing.mjs';
 
 const dir = process.argv[2];
-if (!dir) throw Error('缺少 4.2.1 导出目录');
+if (!dir) throw Error('缺少客户端导出目录');
 const outFile = process.argv[3] ?? 'public/data/rotation.json';
-const version = '4.2.1';
+const {version}=combatSource;
 const files = readdirSync(dir);
 const report = readFileSync(join(dir, `export-${version}.txt`), 'utf8').replace(/\r/g, '');
 if (!report.startsWith(`SYM DATA EXPORT ${version}\nSCOPE all\nSTATUS COMPLETE\n`)) throw Error('需要完整的全量导出');
@@ -101,11 +103,13 @@ if (jointFormula !== 'target.WEAKNESS_POINT_MAX[0]*target.WP_BREAK_TOUGH[0]/1000
 }
 const levelRows = rows('skill-levels');
 const levelIndex = new Map(levelRows.map(row => [row[0], row]));
-const jointIds = new Set();
 const jointCooldown = new Map();
 const logic = new Map();
 const elementRows = rows('skill-element-values');
-const petSpecialIds = new Set();
+const table = stem => rows(stem).map(fields);
+const cn = cnTables(process.env.SYMPHORIA_CN_DIR ?? `tmp/cn-${combatSource.cn}`, levelIndex);
+const heroes = table('hero').filter(h => h.get_isUsable === '1');
+const grades=table('hero-grade');
 const pets = rows('pet').map(fields).filter(pet => pet.get_iconographyshow === '1' && pet.get_isBattle === 'true');
 for (const pet of pets) {
   const technique = /^\[\[1\|(\d+)\|1\]\]$/.exec(pet.get_signatureSkillList)?.[1];
@@ -113,9 +117,10 @@ for (const pet of pets) {
   if (!technique || !joint) throw Error(`缺少奇波技能 ${pet.get_id}`);
   pet.technique = technique;
   pet.joint = joint;
-  petSpecialIds.add(technique);
-  jointIds.add(joint);
 }
+const {unlocks,counters,heroSkills:heroIds,techniques:petSpecialIds,joints:jointIds}=verifyRoster({heroes,pets,cn,grades,
+  levels:levelRows,upgrades:table('pet-skill'),baseOnly:combatSource.baseOnly});
+const crossChecks=checkSkillTables(cn,rows,table,counters);
 const {compilePetScales,...precision}=compilePrecision(dir,pages,rows,timings,elementRows,jointIds);
 for (const row of rows('skillsubLogic')) {
   const f = fields(row), id = f.get_skillId;
@@ -138,17 +143,14 @@ for (const row of rows('skillsubLogic')) {
 // 按技能等级表的显示倍率筛掉同技能下的辅助元素，再用元素配置核实属性和破韧倍率。
 const levelRatios = new Map(levelRows.filter(row => jointIds.has(row[1]) && row[6] === 'OK')
   .map(row => [row[0], Math.round(parseFloat(row[7]) * 100)]));
-const heroIds = new Set();
 const heroCosts = {};
 const carryIds = new Set();
-const heroes = rows('hero').map(fields).filter(h => h.get_isUsable === '1');
 for (const {get_skillList: slots, get_skillSystem: system} of heroes) {
   const carry = /(?:201|203)=(\d+)/.exec(slots)?.[1];
   for (const id of system.slice(1, -1).split('|')) {
     const source = logic.get(id);
     const cooldownMs = Number(source?.get_coolDown), energyCost = Number(source?.get_spCost);
     if (![cooldownMs, energyCost].every(n => Number.isFinite(n) && n >= 0)) throw Error(`技能逻辑缺失 ${id}`);
-    heroIds.add(id);
     if (id === carry) carryIds.add(id);
     const charges = Number(source.get_coolDownCount);
     // 10300221、10900221 星携没有充能槽，但默认字段为 3，不能当成三格。
@@ -156,22 +158,17 @@ for (const {get_skillList: slots, get_skillSystem: system} of heroes) {
     heroCosts[id] = { cooldownMs, energyCost, ...(charges > 1 && { charges }) };
   }
 }
-let checkedLevels = 0;
 for (const [, id, , lv, cd, cost] of levelRows) if (heroIds.has(id)) {
   const { cooldownMs, energyCost } = heroCosts[id];
   if ((!carryIds.has(id) && cooldownMs !== Number(cd)) || energyCost !== Number(cost)) throw Error(`技能冷却或耗能变化 ${id}/${lv}`);
-  checkedLevels++;
 }
 const heroGrades = {};
-for (const row of rows('hero-grade')) {
-  const f = fields(row);
+for (const f of grades) {
   if (!Number(f.get_grade)) continue;
   (heroGrades[f.get_heroId] ??= {})[f.get_grade] = { grade: Number(f.get_grade), name: f.get_title,
     description: f.get_text.replace(/\\n/g, '\n'), attributes: pairs(f.get_mainAttr) };
 }
-if (heroIds.size !== 144 || checkedLevels !== 1200 || carryIds.size !== 24 || heroes.length !== 24 ||
-    heroes.some(h => Object.keys(heroGrades[h.get_id] ?? {}).length !== 6) || pets.length !== 216 ||
-    jointIds.size !== 214 || petSpecialIds.size !== 214 || Object.keys(petEnergy).length !== 214) throw Error(`${version} 技能或定弦目录不完整`);
+for(const id of petSpecialIds)if(!petEnergy[id])throw Error(`缺少特技能量 ${id}`);
 const specialElements = new Map();
 const jointSkills = {};
 const jointElements = new Map();
@@ -335,11 +332,7 @@ const jointPets = {};
 for (const {get_id: id, get_propertyId: property, technique: techniqueId, joint: skillId} of pets) {
   const percent = Number(templates.get(property)?.[223]);
   if (jointPets[id] || !techniqueId || !Number.isFinite(percent)) throw Error(`特技或合击归属不完整 ${id}`);
-  jointPets[id] = { skillId, techniqueId, title: skillNames.get(skillId), techniqueTitle: skillNames.get(techniqueId), percent, levels: [1] };
-}
-for (const row of rows('pet-skill')) {
-  const f = fields(row), pet = jointPets[f.get_petId];
-  if (pet) pet.levels[Number(f.get_skillLevel) - 1] = Number(f.get_petLevel);
+  jointPets[id] = { skillId, techniqueId, title: skillNames.get(skillId), techniqueTitle: skillNames.get(techniqueId), percent, levels: unlocks.get(id) };
 }
 const enemyPhases = {};
 for (const row of rows('enemy')) {
@@ -370,12 +363,9 @@ for (const row of rows('enemy')) {
   enemyPhases[id] = { hpBars, rageStages };
 }
 
-const table = stem => rows(stem).map(fields);
 const { catalog, effects: soulEffects } = buildSoulessence(table, version);
 const gear = buildEquipment(table, pairs);
 const growth = buildGrowth(table, templates, heroes, pets);
-const cn = cnTables(process.env.SYMPHORIA_CN_DIR ?? 'tmp/cn-35614636', levelIndex);
-const crossChecks=checkSkillTables(cn,rows,table);
 precision.behavior=summonBehavior(cn,table);
 const { skills: heroSkills, loadout } = buildHeroes(cn, heroes, growth, gear, heroGrades, heroCosts, skillNames);
 const resources = { 'hero-skills': heroSkills, loadout, soulessence: catalog, ...buildPets(cn, table, pets, growth, logic, version),
@@ -506,7 +496,7 @@ if (outFile === 'public/data/rotation.json') {
   const path = 'src/data/combat-manifest.json';
   const manifest = JSON.parse(readFileSync(path, 'utf8'));
   // PC 客户端 _index/version 为 1.0.0.30，热更新后的技能表另用导出报告和内容指纹绑定。
-  const game = process.env.SYMPHORIA_CLIENT_VERSION ?? '1.0.0.30';
+  const game = process.env.SYMPHORIA_CLIENT_VERSION ?? combatSource.game;
   const run = (name, ...args) => execFileSync(process.execPath, [fileURLToPath(new URL(`./${name}.mjs`,import.meta.url)), dir,...args], {
     windowsHide:true, env: { ...process.env, SYMPHORIA_CLIENT_VERSION: game },
   });

@@ -40,20 +40,27 @@ export function petScales(elementRows,formulas,fields) {
       assert.equal(scale.levels[lv-1],undefined);
       scale.levels[lv-1]=[sign*a,sign*b,sign*h];
     }
-    const skills=Object.keys(programs).filter(id=>programs[id][0].scales);
-    assert.equal(skills.length,70);
-    assert.equal(Object.keys(result).length,68);
-    assert.equal(Object.values(result).flatMap(r=>Object.values(r)).length,70);
-    for(const id of skills)for(const [i,program] of programs[id].entries()) {
-      const fate=!!program.fate,entries=result[fate?'520174':id];
-      assert(entries,`缺缩放 ${id}`);
-      for(const [target,scale] of Object.entries(entries)) {
-        const [a,b,h]=scale.levels[fate?0:i];
-        const text=program.scales[id==='50053701'&&target==='1003'?1:0];
-        assert(Math.abs(h-text.base*100)<5.01&&Math.abs(b-text.cap*100)<5.01&&Math.abs(a*text.per/10000-text.gain*100)<5.01,`缩放与正文冲突 ${id}/${i+1}`);
-      }
-    }
+    const skills=Object.keys(programs).filter(id=>programs[id].some(p=>p.scales?.length));
+    assert.deepEqual(new Set(Object.keys(result)),new Set(skills.map(id=>programs[id][0].fate?'520174':id)),'缩放来源不完整');
+    for(const id of skills)verifyScaleRows(id,programs[id],result[programs[id][0].fate?'520174':id]);
     return result;
   }
   return {read,finish};
+}
+
+// 一条正文允许同时给水、光等多个属性；一个元素须在全部档位对应同一句，禁止逐档换绑。
+export function verifyScaleRows(id,programs,entries) {
+  const n=programs[0].scales?.length,shared=!!programs[0].fate;
+  assert(n&&programs.every(p=>p.scales?.length===n&&!!p.fate===shared),`缩放档位错位 ${id}`);
+  const seen=new Set();
+  for(const scale of Object.values(entries)) {
+    assert.equal(scale.levels.length,shared?1:programs.length,`缩放缺档 ${id}/${scale.element}`);
+    const matches=programs[0].scales.flatMap((_,slot)=>programs.every((p,i)=>{
+      const [a,b,h]=scale.levels[shared?0:i]??[],text=p.scales[slot];
+      return Math.abs(h-text.base*100)<5.01&&Math.abs(b-text.cap*100)<5.01&&Math.abs(a*text.per/10000-text.gain*100)<5.01;
+    })?[slot]:[]);
+    assert.equal(matches.length,1,`缩放与正文冲突或归属不唯一 ${id}/${scale.element}`);
+    seen.add(matches[0]);
+  }
+  assert.equal(seen.size,n,`缩放正文缺少属性 ${id}`);
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { combatSource } from './combat-source.mjs';
 import {conditionalHits} from './conditional-hits.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -84,9 +85,9 @@ const properties = {
 };
 
 export function compilePrecision(dir, pages, rows, timings, elementRows, jointIds) {
-  const recovery = readFileSync(join(dir,'recovery.json'));
+  const recovery = readFileSync(join(dir,combatSource.manifest));
   const digest = sha(recovery);
-  assert.equal(digest,'809233eeefff567656786e9e7e2a34808c33aace81262867bb1858b316337de8','需要核验过的恢复副本');
+  assert.equal(digest,combatSource.digest,'需要已核验的来源清单');
   const files = JSON.parse(recovery).files;
   for (const [file,record] of Object.entries(files)) {
     if (!file.includes('-precision-data-')) assert.equal(sha(readFileSync(join(dir,file))),record.sha256,file);
@@ -540,7 +541,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     assert(bridges[id]?.some(w=>w.start===start),`缺少衔接 ${id}`);
   }
   assert.deepEqual(contacts['10800213'][108002041].frames,[192]);
-  assert.equal(index,3026641);
+  assert.equal(index,combatSource.precisionRows);
   assert.deepEqual(grove,{3:30,6:30,8:33,9:33,count:1,projectile:[50020901,0],wood:true,attack:[500209010,1,8000],team:true,
     area:[0,'true',6000,3000],collision:[12,7,0],inject:[0,0],element:500209001});
   assert.deepEqual(contacts['50020901'][grove.element],{player:0,frames:[28]});

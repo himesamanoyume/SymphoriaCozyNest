@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkClientEffects } from './effect-values.mjs';
 import { checkHeroBuffEvidence } from './hero-buff-evidence.mjs';
+import { combatSource } from './combat-source.mjs';
 
 const files = ['hero-skills', 'hero-formulas', 'hero-damage-local', 'hero-skill-tree',
   'hero-element-attrs', 'hero-element-names', 'loadout', 'pet-builds', 'pet-skills', 'soulessence', 'enemies', 'enemy-break'];
@@ -29,7 +30,8 @@ export function inspectBatch(batch) {
   check(/^\d+(?:\.\d+)+$/.test(source.gameVersion) && /^\d+(?:\.\d+)+$/.test(source.exportVersion)
     && /^[0-9a-f]{64}$/.test(source.sha256), 'hero-formulas: 客户端版本、导出批次或哈希缺失');
   check(builds.version === source.exportVersion, 'pet-builds: 导出批次漂移');
-  check(shared?.version === source.exportVersion && shared?.cnVersion === '35614636', '双端资源版本漂移');
+  check(shared?.version === source.exportVersion && shared?.cnVersion === combatSource.cn && source.exportVersion===combatSource.version &&
+    source.gameVersion===combatSource.game && shared.precision?.digest===combatSource.digest, '双端资源版本漂移');
   check(shared.overloadCritical===2 && ['22',...Array.from({length:10},(_,i)=>String(61+i))].every(id=>
     shared.limits?.[id]?.[0]===-10000 && shared.limits[id][1]===9500), '伤害减免、属性抗性或超限暴击规则变化');
   check(shared.defenseReference?.length===110 && shared.defenseReference.every((v,i)=>v>0 && (!i||v>shared.defenseReference[i-1])), '基础防御曲线缺档或异常');
