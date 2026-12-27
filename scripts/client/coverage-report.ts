@@ -42,6 +42,8 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
   const rage=temporary.map(id=>({id,...c.data.enemyPhases![id].rageStages.find(stage=>stage.temporaryReduction)?.rage}));
   if (temporary.slice().sort().join()!=='400065,400078,400121' || rage.some(s=>s.skill!=='40006535'||s.durationMs!==15000||s.resistance!==8000||s.breakFloor!==50||s.breakRate!==2000)) problems.push('灵蝶阶段参数或适用模板变化');
   const directPets=rotation.petRuns.filter(r=>r.directMs.length);
+  const jointContacts=rotation.petRuns.filter(r=>r.jointFrame!==undefined);
+  const jointFallback=Object.keys(joint).filter(id=>!contactFrames[id]?.[joint[id].elementId]);
   const precision={
     scope:'按证据种类分级。同一技能的配置、触发条件、数值换算可分属不同级别。未用游戏实战结果标定。',
     A:{meaning:'实际执行逻辑及参数均已核实',items:[]},
@@ -49,6 +51,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       propertyElements:Object.keys(propertyProfiles).length,skillsWithContacts:Object.keys(contactFrames).length,
       elementTracks:Object.values(contactFrames).reduce((n,group)=>n+Object.keys(group).length,0),
       heroComponentsByLevel:hitEvidence,petRunsWithContacts:directPets.length,petSkillsWithContacts:new Set(directPets.map(p=>p.skill)).size,
+      jointPetSkillsWithContacts:new Set(jointContacts.map(p=>p.joint)).size,jointPetRunsWithContacts:jointContacts.length,
       bridgeSkills:Object.keys(bridgeWindows).length,bridgeCandidates:Object.values(bridgeWindows).flat().length,
       globalConstants:{source:'CN 35614636 game；PC 4.2.1 未采这两项',MASTERY_CONSTANT:mastery.overload,MASTERY_CONSTANT_1:mastery.normal},
       launches:{skills:Object.keys(launchTracks).length,shots:Object.values(launchTracks).reduce((n,t)=>n+t.shots.length,0),tracks:launchTracks},
@@ -62,8 +65,9 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       '木棺与活力之灵按生成即启动；木棺按正文18秒内发出六轮，第三型魂影分裂仍按子动作结束，活力之灵按范围内全员受疗',
       '双血条灵蝶跨线后立即施放闹脾气；按当前削韧乘区计算，下限向上取整',
       '防御按攻方等级，两项强度常量按属性说明与算例映射至非超限和超限，线性增幅、合击提示与额外削韧仍为推算',
-      '自动轴比较已评估候选；仅同一主控尝试主动等待，短轴尝试邻位交换']},
-    D:{meaning:'缺失或冲突，未作为已知参数使用',items:[...manifest.review,'条件组切换、实际按键与弹道接触、行为树选招及实际受击条件']},
+      '合击按双方同时起手、同帧英雄优先估算，无法唯一匹配直接判定的一方按自身动作末命中',
+      '自动轴比较已评估候选；在后摇与交接后尝试等能量、产印、合击及各目标逐击减伤边界，短轴保留等待尝试邻位交换']},
+    D:{meaning:'缺失或冲突，未作为已知参数使用',jointPetSkillsWithoutUniqueContact:jointFallback,items:[...manifest.review,'条件组切换、实际按键与弹道接触、行为树选招及实际受击条件']},
   };
   const ambiguous=Object.entries(c.data.petTechniques!).flatMap(([skill,levels])=>levels.flatMap((p,i)=>
     p.parts.some(x=>x.nativeElementId===undefined)?[`pet:${skill}:${i+1}`]:[]));

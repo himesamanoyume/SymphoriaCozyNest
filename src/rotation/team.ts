@@ -77,11 +77,12 @@ function constructPetParsed(
       native: true, nativeSkillId: linked.id, nativeElementId: spec.elementId,
       sourceText: `${linked.title} · ${spec.element}属性，按奇波攻击力的 ${spec.ratios[tier]}% 计算。`,
     };
+    const timing=rotationData?.skills[linked.id];
     jointPet = { percent: joint.percent, part: {
       id: key, componentKey: key, component, actor: actorIndex, source: 'pet', kind: '星结合击',
       skillId: linked.id, skillTitle: `${pet.name} · 星结合击`, heroLevel: outputPanel.level,
       panel: outputPanel.totals, consume: {}, produce: {}, targets: 1, delayMs: 0,
-      durationMs: (rotationData?.skills[linked.id]?.seconds ?? 0) * 1000, cooldownMs: spec.cooldownMs,
+      durationMs: timing ? componentDuration(component,timing) : 0, cooldownMs: spec.cooldownMs,
     } };
   }
   if (!petSkill) return { parsed: [], meta, jointPet };

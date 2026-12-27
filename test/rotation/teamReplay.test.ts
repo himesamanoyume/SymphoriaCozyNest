@@ -189,6 +189,16 @@ it('合击同帧先英雄，异帧各算命中，弹道退到自身动作末；�
   }
 });
 
+it('合击只用判定所属播放器的后摇，六只多动作奇波不会被其他形态拖长',()=>{
+  for (const [id,duration] of [['500064',1750],['500117',1500],['500118',1500],['500304',1583],['500360',2150],['500753',1500]] as const) {
+    const {open,joint,actors,run}=example(id);
+    expect(actors[0].jointPet?.part.durationMs,id).toBe(duration);
+    const r=run([open,joint]);
+    expect(r.rows.slice(-2).map(x=>x.timeMs),id).toEqual([5284,5284]);
+    expect(r.killTimeMs,id).toBe(8950);
+  }
+});
+
 it('合击首击致死不补奇波段、不转移目标；末击恰好在时限内可被搜索并回填',async()=>{
   const {actors,open,joint,run,replay}=example('500066');
   const full=run([open,joint]);

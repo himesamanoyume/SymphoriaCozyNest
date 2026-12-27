@@ -150,10 +150,14 @@ export async function probeRotation(c:Catalog) {
     const strikes=j.rows.filter(x=>x.derived==='奇波合击');
     const heroHit=j.rows.find(x=>x.skillId===joint.skillId);
     const jointTiming=data.skills[link.skillId];
-    const frame=contactFrames[link.skillId]?.[data.joint!.skills[link.skillId].elementId]?.frames[0];
-    const offset=frame ? Math.round(1000*frame/jointTiming.fps) : Math.round(jointTiming.seconds*1000);
-    if (heroHit?.timeMs!==open.durationMs+667 || strikes[0]?.timeMs!==open.durationMs+offset ||
-      j.killTimeMs!==open.durationMs+Math.max(joint.durationMs,Math.round(jointTiming.seconds*1000))) problems.push(`${key} 合击时序错误`);
+    const track=contactFrames[link.skillId]?.[data.joint!.skills[link.skillId].elementId];
+    const frame=track?.frames[0];
+    const frames=(track && jointTiming.players?.[track.player])??jointTiming.frames;
+    const duration=Math.round(1000*frames/jointTiming.fps);
+    const offset=Math.round(1000*(frame??frames)/jointTiming.fps);
+    const jointMs=strikes[0]?.timeMs-open.durationMs;
+    if (heroHit?.timeMs!==open.durationMs+667 || jointMs!==offset || team.actors[0].jointPet?.part.durationMs!==duration ||
+      j.killTimeMs!==open.durationMs+Math.max(joint.durationMs,duration)) problems.push(`${key} 合击时序错误 ${jointMs}/${offset}，结束 ${j.killTimeMs}`);
     const linked=strikes[0]?.calculations?.[0];
     const before=j.rows[j.rows.indexOf(strikes[0])-1]?.enemies[0].toughness;
     const panel=linked?.panel??{};
@@ -164,7 +168,7 @@ export async function probeRotation(c:Catalog) {
       || linked.jointBreak!==extra || strikes[0].enemies[0].toughness!==Math.max(0,before-rounded-extra)) problems.push(`${key} 合击 ${linked?.jointBreak}/${extra} ${before}/${reduction}`);
     petRuns.push({id,level,tier:i+1,skill:pet.skillId,damage:r.totalDamage,rows:r.rows.length,first:first?.timeMs,duration:pet.durationMs,directMs:expected,mixedMs:mixed,
       energy:first?.energy[0],cooldown:first?.skillStates?.[0].petRemainingMs,marks:r.rows.at(-1)?.marks,
-      joint:link.skillId,jointFrame:frame,jointMs:offset,jointDamage:strikes[0]?.damage,extra:linked?.jointBreak});
+      joint:link.skillId,jointFrame:frame,jointMs,jointDuration:duration,jointDamage:strikes[0]?.damage,extra:linked?.jointBreak});
   }
   const real=assembleTeam(c,[member('107001',6,'500001'),member('108002',6,'500602'),member('101014',6,'500249')]);
   const open=real.actions.find(a=>a.actor===0&&a.kind==='星鸣技'&&!a.requirePayment)!;
