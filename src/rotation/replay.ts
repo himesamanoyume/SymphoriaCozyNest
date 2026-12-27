@@ -115,9 +115,12 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
     }
     const samePayment = current && current.plan.id === info.plan.id && (found.component.mark || found.component.markParent)
       && info.index >= current.nextIndex;
+    // 重复第三段的同一编辑键是继续连按。仍在同次施放，业火、最多四次和强化按每次操作检查。
+    const repeatHand=current?.plan.id===info.plan.id&&found.component.ghostHand==='third'&&current.nextIndex===info.index+1&&
+      current.parts[current.parts.length-1]?.component.ghostHand==='third';
     // v1 的整套星决按 95、572、11、14 保存。保留每行的键和手填条件，只按旧顺序识别同一次施放。
     const legacyNext = current?.plan.id === info.plan.id && legacyCastNext(current.parts, found.component.key);
-    if (!current || current.plan.id !== info.plan.id || (!samePayment && !legacyNext && current.nextIndex !== info.index)) {
+    if (!current || current.plan.id !== info.plan.id || (!samePayment && !legacyNext && !repeatHand && current.nextIndex !== info.index)) {
       flush();
       current = { plan: info.plan, startIndex: info.index, nextIndex: info.index, parts: [] };
     }

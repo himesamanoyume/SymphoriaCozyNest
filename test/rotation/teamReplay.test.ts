@@ -11,6 +11,19 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('旧轴同键连按不拆成新施放，第四次鬼手分三击且第五次拒绝',()=>{
+  const team=assembleTeam(catalog,[{heroId:'104001',level:100,grade:0,pet:null,equipment:[]}]);
+  const ult=team.actions.find(a=>a.kind==='星决技')!,basic=team.actions.find(a=>a.kind==='普攻')!;
+  const index=basic.parts!.findIndex(p=>p.component.ghostHand==='third');
+  const parts=[...basic.parts!.slice(0,index),...Array(5).fill(basic.parts![index])];
+  const restored=team.replay([ult,{...basic,parts}]);
+  expect(restored).toHaveLength(2);
+  const result=simulateRotation({actors:team.actors,data:catalog.data,segments:restored,effects:[],waves:targetWave()});
+  const hands=result.rows.filter(r=>r.componentName.includes('鬼手'));
+  expect(hands.filter(r=>!r.skipped).map(r=>r.calculations![0].result.component.nativeElementId)).toEqual([104001586,104001609,104001610,104001589,104001622,104001622]);
+  expect(hands.at(-1)?.skipped).toContain('连按');
+});
+
 it('智慧之灵两次充能独立攻击，换人和勇气之灵不覆盖，限时与致死精确截止',()=>{
   for(const grade of [0,1]) {
     const {actors,actions,replay}=assembleTeam(catalog,['108002','101007'].map(heroId=>({heroId,level:100,grade,pet:null,equipment:[]})));

@@ -85,12 +85,21 @@ function bindPatterns(skill: ParsedSkill, bundle: HeroSegmentBundle, grade: numb
       const option = handOptions[after];
       const source = skill.damage.find(t => t.key === `${skill.id}:${option.row}`);
       if (!source?.sourceText.includes('鬼手')) throw Error(`鬼手协同正文缺失 ${owner}`);
-      const hand = (el: number, suffix = '') => ({
-        ...make(source, el, option.hits, `${skill.id}:hand:${after}`, `鬼手 · ${option.name}${suffix}`), secondary: true, ghostHand: after,
+      const handStages=option.stages.map((hits,player)=>{
+        const hand=(slot:1|2):DamageComponent=>{
+          const label=`鬼手 · ${option.name}${slot===2?'（强化）':''}`;
+          const rows=hits.map(hit=>make(source,hit[slot],hits.length,`${skill.id}:hand:${after}`,label));
+          const first=rows[0];
+          if(rows.some(p=>p.ratio!==first.ratio || String(p.recovery)!==String(first.recovery)))throw Error(`鬼手组内倍率或回能变化 ${owner}`);
+          return {...first,secondary:true,ghostHand:after,hitPlayer:after==='jump'?1:player,
+            nativeHits:rows.map((p,i)=>[hits[i][0],p.nativeElementId!,p.ratio]),hitFrames:hits.map(h=>h[0]),
+            sourceText:source.sourceText+(after==='third'?' · 按连按顺序取第一至第四组，第四次分三击结算。':'')};
+        };
+        const normal=hand(1),strong=hand(2);
+        if(!matchesTotal(normal.ratio*normal.hits,source.ratio)||Math.abs(normal.ratio*1.5-strong.ratio)>0.001)throw Error(`鬼手强化倍率变化 Lv${skill.level}`);
+        return {...normal,chargedVariant:strong};
       });
-      const normal = hand(option.normal), strong = hand(option.strong, '（强化）');
-      if (Math.abs(normal.ratio * 1.5 - strong.ratio) > 0.001) throw Error(`鬼手强化倍率变化 Lv${skill.level}`);
-      const optional = { ...normal, chargedVariant: strong };
+      const optional = { ...handStages[0], handStages };
       const group = groups.get(source.key) ?? { text: source, parts: [], alternatives: true };
       group.parts.push(optional);
       groups.set(source.key, group);

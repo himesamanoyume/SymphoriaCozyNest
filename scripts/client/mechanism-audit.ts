@@ -213,6 +213,13 @@ const expectedTracks=selectedTracks.map(([block,suffix,player])=>{
     .sort((a,b)=>a.frame-b.frame).map(t=>[t.el,t.frame]);
   return {block:`104001${block}`,owner:String(owner),player,events};
 });
+const hands=[[10400103,0],[10400103,1],[10400103,2],[10400103,3],[10400104,0],[10400105,0],[10400111,1]].map(([skill,player],i)=>({
+  skill,player,stage:i<4?i:0,window:['third','third','third','third','fourth','fifth','jump'][i],
+  events:raw.tracks.filter(t=>t.skill===skill&&t.enabled&&t.player===player&&t.group===1).sort((a,b)=>a.frame-b.frame),
+}));
+let handHits=0;
+const boundGroups=new Map<string,Set<string>>();
+const byElement=group([...groupedTracks.keys()],key=>{const [skill,,,el]=key.split(':');return `${skill}:${el}`;});
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
@@ -251,6 +258,14 @@ for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=1
     wisdomHits+=track.length;
   }
   if(id==='104001') {
+    for(const {skill,player,stage,window,events} of hands)for(const condition of [1008,1007]) {
+      const normal=damage.find(d=>d.ghostHand===window)?.handStages?.[stage];
+      const chosen=condition===1007?normal?.chargedVariant:normal;
+      const frames=events.filter(t=>object(t.el)?.condition===condition);
+      const expected=frames.map(t=>[t.frame,t.el,ratios.get(`${skill}:${lv}:${t.el}:${grade}`)]);
+      verify(frames.length>0&&chosen?.hitPlayer===player&&same(chosen.nativeHits,expected),`鬼手 ${skill}/${player}/${condition}@${lv}:${grade}`);
+      handHits+=frames.length;
+    }
     const actual=damage.filter(d=>!d.reference&&!d.secondary);
     for(const {owner,player,block,events} of expectedTracks) {
       const rows=actual.filter(d=>d.block===block&&d.nativeSkillId===owner && (d.hitPlayer??contactFrames[owner]?.[d.nativeElementId!]?.player)===player);
@@ -303,6 +318,22 @@ for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=1
     verify(same([...byStage.values()],stages),`普攻阶段 ${id}@${lv}:${grade}`);
   }
   for(const d of damage) if(!d.reference&&!d.inactiveVariant) {
+    // 独立按播放器、元素和帧核对，合计横跨多个组时只比较该组在整条轨道的实际位置。
+    for(const part of d.handStages?.flatMap(p=>[p,p.chargedVariant!])??[d]) {
+      const skill=part.nativeSkillId,player=part.hitPlayer??contactFrames[skill!]?.[part.nativeElementId!]?.player;
+      const hits=part.nativeHits??part.hitFrames?.map(f=>[f,part.nativeElementId!,part.ratio] as const);
+      if(!skill||!hits)continue;
+      for(const el of unique(hits.map(h=>h[1])))for(const key of byElement.get(`${skill}:${el}`)??[]) {
+        const source=groupedTracks.get(key)!;
+        if(source[0].player!==(player??0))continue;
+        const expected=ratios.get(`${skill}:${lv}:${el}:${grade}`);
+        const actual=hits.filter(t=>t[1]===el);
+        if(source.every(t=>actual.some(h=>h[0]===t.frame&&Math.abs(h[2]-expected!)<1e-7))) {
+          if(!boundGroups.has(key))boundGroups.set(key,new Set());
+          boundGroups.get(key)!.add(`${lv}:${grade}`);
+        }
+      }
+    }
     if(d.finalElement) {
       add({...d,hits:d.hits-1});
       add({...d,nativeElementId:d.finalElement.id,hits:1});
@@ -609,7 +640,12 @@ const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=
 // 直接框覆盖和完整施放分开统计。一个同名元素在多播放器或子弹上重复出现不自动判错。
 const conditionalGroups=[...groupedTracks].map(([key,rows])=>{
   const {skill,el,player}=rows[0],counts=[...compiled.get(`${skill}:${el}`)??[]];
-  return {key,rows:rows.map(t=>t.row),counts,scope:branchInputs.some(t=>t.skill===skill&&t.player===player)?'已逐档比较选中播放器':
+  const samples=boundGroups.get(key)?.size??0;
+  const alternatives=raw.tracks.filter(t=>t.skill===skill&&t.el===el&&t.enabled&&t.player!==player);
+  const frames=rows.map(t=>t.frame).sort((a,b)=>a-b);
+  const variants=unique(alternatives.map(t=>t.player)).map(p=>({player:p,frames:alternatives.filter(t=>t.player===p).map(t=>t.frame).sort((a,b)=>a-b)}));
+  return {key,rows:rows.map(t=>t.row),counts,frames,variants,samples,condition:object(el).condition,scope:
+    samples?`按播放器、帧与同档倍率核对${samples}组`:branchInputs.some(t=>t.skill===skill&&t.player===player)?'已逐档比较选中播放器':
     skill===10100704?'按六播放器连续输入核对':!counts.length?'非独立可选段或未绑定':counts.includes(rows.length)?'单组次数相符，条件另核':'单组与合计不同，按分支另核'};
 });
 const specialGroups:Record<string,string>={
@@ -833,7 +869,7 @@ for(const maxMs of [1916,1917,1946,1947,1977,2417,4476,4477]) {
 }
 const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{...levelReport,unresolved:levelReport.unresolved.size},
   groups:distribution(tracks,x=>x.status),conditionalGroups:distribution(conditionalGroups,x=>x.scope),branchHits,fireHits,timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
-  heroBuilds,checkedFrames,patternFrames,aggregateChecks,wisdomHits,multiPayments:multiPayments.length,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
+  heroBuilds,checkedFrames,patternFrames,aggregateChecks,wisdomHits,handHits,multiPayments:multiPayments.length,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
   resistanceSamples:resistances.length,scaleRows:scaleChecks.length,scaleSamples:scaleChecks.reduce((n,c)=>n+c.samples.length,0),gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
   heavyChecks:heavyChecks.length,heavyHits:heavyChecks.reduce((n,v)=>n+v.hits,0),switchChecks:switchChecks.length,
   propertyRefs:distribution(statusEffects,s=>s.evidence),switchRefs:distribution(switches,s=>classifyReference(s.refs)),petPayments:distribution(petPayments,s=>s.scope),

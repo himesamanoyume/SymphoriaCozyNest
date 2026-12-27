@@ -334,6 +334,12 @@ it('红宝石实耗弹药，源千代鬼手实耗业火，分支不会互相扣�
   const hands=(rows:ReturnType<typeof ghost.run>)=>rows.filter(r=>r.componentName.includes('鬼手') && !r.skipped);
   expect(hands(ghost.run(basic))).toHaveLength(0);
   expect(hands(ghost.run(ghost.action('星鸣技'),basic))).toHaveLength(7);
+  const third=basic.parts!.findIndex(p=>p.component.ghostHand==='third');
+  const repeated={...basic,parts:[...basic.parts!.slice(0,third),...Array(5).fill(basic.parts![third])]};
+  const rows=ghost.run(ghost.action('星决技'),repeated);
+  expect(hands(rows)[0].marksBefore?.暗).toBe(2);
+  expect(hands(rows).map(r=>r.calculations![0].result.component.nativeElementId)).toEqual([104001586,104001609,104001610,104001589,104001622,104001622]);
+  expect(rows.filter(r=>r.skipped?.includes('连按'))).toHaveLength(1);
 });
 
 it('佩佩四段强化使用独立播放器，施放前持有两枚同属性印记才引爆，切换后不能跳段',()=>{

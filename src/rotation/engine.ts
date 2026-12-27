@@ -483,7 +483,8 @@ function advanceBattles(state: SimState, time: number): void {
 
 function customEvent(state:SimState,owner:number,event:Omit<Event,'actor'>,actor='main') {
   if(!state.custom?.listens.has(event.kind))return;
-  state.custom.battle.dispatch({...event,actor,owner,controlled:owner===(state.prevActor??owner),inventory:event.inventory??state.marks});
+  state.custom.battle.dispatch({...event,actor,owner,controlled:owner===(state.prevActor??owner),inventory:event.inventory??state.marks,
+    action:event.action==='特技'?'奇波特技':event.action});
 }
 
 function dispatchBattleEvent(state: SimState, sourceActor: number, event: Omit<Event, 'actor'>,
@@ -2646,7 +2647,7 @@ export class RotationRunner {
         if (hitAny) {
           if(shared&&chances)triggerCritical(shared,{kind:'critical',owner:action.actor,controlled:(options.active??state.prevActor??action.actor)===action.actor,
             actor:part.source==='pet'?'pet':isSummonHit(single)?'summon':single.secondary?'secondary':'main',
-            element:primaryElement(single.element),damageType:single.type,action:partKind,skill:single.category,inventory:state.marks,enemies:instances(targets),time:end/1000},chances);
+            element:primaryElement(single.element),damageType:single.type,action:partKind==='特技'?'奇波特技':partKind,skill:single.category,inventory:state.marks,enemies:instances(targets),time:end/1000},chances);
           if (seeds) {
             const id=part.component.nativeElementId;
             if (schedule && (id===107002082 || id===107002253)) {

@@ -63,6 +63,10 @@ it('鬼手按实际业火和行前暗印结算，三段限四次，满蓄只发�
   expect(ordinary.gained).toEqual({ 暗: 1 });
   expect(ordinary.rows[3].component.ratio).toBe(189);
   expect(strong.rows[3].component.ratio).toBe(283.5);
+  expect(ordinary.rows.slice(3,7).flatMap(r=>r.component.nativeHits)).toEqual([
+    [35,104001608,189],[36,104001587,189],[25,104001588,189],[37,104001611,63],[40,104001590,63],[43,104001590,63]]);
+  expect(strong.rows.slice(3,7).flatMap(r=>r.component.nativeHits)).toEqual([
+    [35,104001586,283.5],[36,104001609,283.5],[25,104001610,283.5],[37,104001589,94.5],[40,104001622,94.5],[43,104001622,94.5]]);
   expect(strong.rows.at(-1)?.after).toEqual({ 暗: 2 });
   expect(strong.blockedRows.map(x => x.line)).toEqual([8]);
   expect(mainLedger([basic, hand], {}, id, 4).blockedRows).toHaveLength(1);

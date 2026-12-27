@@ -11,6 +11,7 @@ export interface DamageComponent {
   heldVariant?: DamageComponent;
   chiyoThird?: boolean;
   ghostHand?: 'third' | 'fourth' | 'fifth' | 'jump';
+  handStages?: readonly DamageComponent[];
   key: string;
   /** 游戏内的段名：绽放、露米、印记超限等；取不到时退回类别。 */
   name: string;
