@@ -83,7 +83,19 @@ export function checkSkillTables(cn,rows,table) {
     const f=fields(r);
     return ['buffName','buffDesc','buffResourse'].every(k=>f[`get_${k}`]===t[k] && f[`get_${k}VStr`]===t[k]);
   });
+  const globals=new Map(cn.table('game').rows.map(r=>[r.title,r]));
+  const pcGlobals=table('game');
+  for (const f of pcGlobals) {
+    const ref=globals.get(f.get_title);
+    if (!ref || ref.type!==f.get_type || ref.value!==f.get_value) throw Error(`全局参数不符 ${f.get_title}`);
+    globals.delete(f.get_title);
+  }
   const checks={
+    globals:pcGlobals.length,
+    templates:compare('template_value',table('template-value'),'id',(r,t)=>r.get_baseAttribute===t.baseAttribute),
+    defaults:compare('battle_info_default',table('battleInfoDefault'),'id',(r,t)=>r.get_attrDefault===String(t.attrDefault)),
+    trees:compare('battle_behaviortree',table('battleBehaviortree'),'id',(r,t)=>r.get_behaviorTree===`[${t.behaviorTree}]`),
+    items:compare('battlefield_item',table('battlefieldItem'),'id',(r,t)=>r.get_path===`[${t.path}]`),
     buffs,
     levels:compare('skill_level',rows('skill-levels'),'id',(r,t)=>r[1]===String(t.skillId) && r[2]===String(t.subSkillId)
       && +r[3]===t.level && +r[4]===t.coolDown && +r[5]===t.spCost && r.slice(7).join('|')===t.value),

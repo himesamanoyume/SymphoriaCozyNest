@@ -30,7 +30,7 @@ import { favorabilityOf } from '../combat/rules/favorability';
 import { bondBundle } from '../combat/engine/petBond';
 import { elementTone } from "../logic/richText";
 import { explainDamage } from "../logic/damageExplain";
-import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, type TargetProfile } from "../logic/damage";
+import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, strengthEstimate, type TargetProfile } from "../logic/damage";
 import {
   elementsFromTags,
   heroDamageElements,
@@ -88,7 +88,7 @@ const ATTR_ROWS: { id: string; label: string; pct?: boolean; tip?: string }[] = 
   { id: "5", label: "生命" },
   { id: "7", label: "暴击率", pct: true, tip: "常规伤害的暴击概率。超限伤害不看暴击率，只看超限会心。" },
   { id: "8", label: "暴击伤害", pct: true, tip: "常规伤害暴击时的倍率（150% 即 ×1.5）。超限伤害固定 ×2，不吃暴击伤害。" },
-  { id: "229", label: "超限强度", tip: "超限强度会提高超限伤害，小幅提高常规伤害。当前按常规伤害 1 + 强度 / 4000、超限伤害 1 + 强度 / 100 估算。" },
+  { id: "229", label: "超限强度", tip: `超限强度会提高超限伤害，小幅提高常规伤害。采用国服配置常量，按常规伤害 1 + 强度 / ${strengthEstimate.normal}、超限伤害 1 + 强度 / ${strengthEstimate.overload} 估算。` },
   { id: "231", label: "超限会心", pct: true, tip: "超限伤害（印记超限）的暴击概率，超限伤害固定 ×2。只作用于超限伤害段，不作用于常规伤害。" },
   { id: "230", label: "破韧值" },
   { id: "21", label: "伤害增幅", pct: true },

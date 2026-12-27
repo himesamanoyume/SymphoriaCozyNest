@@ -9,11 +9,26 @@ export function attributeList(text) {
   return attrs;
 }
 
+// PC 4.2.1 的全局表按键名前缀过滤，没有导出 MASTERY_CONSTANT 系列。
+// 同批国服完整表提供数值；映射依据属性 229 的强弱描述，线性乘区仍按算例估算。
+export function masteryConstants(rows, description) {
+  const read=title=>{
+    const matches=rows.filter(r=>r.title===title);
+    if (matches.length!==1 || matches[0].type!=='float' || !Number.isSafeInteger(+matches[0].value) || +matches[0].value<=0)
+      throw Error(`强度常量缺失、重复或格式变化 ${title}`);
+    return +matches[0].value;
+  };
+  const overload=read('MASTERY_CONSTANT'), normal=read('MASTERY_CONSTANT_1');
+  if (overload>=normal || !description?.includes('超限伤害增幅越显著') || !description.includes('小幅提高非超限伤害'))
+    throw Error('强度常量与常规、超限伤害说明不符');
+  return {normal,overload};
+}
+
 export function combatLimits(table, cn) {
   const reference = new Map(cn.table('battle_info').rows.map(row=>[String(row.attrVal),row]));
   const annotations = cn.table('common_annotation');
   const limits = {};
-  let overloadCritical;
+  let overloadCritical, mastery;
   for (const row of table('battleInfo')) {
     const id = row.get_attrVal, ref = reference.get(id);
     if (!ref || ['attrID','useMininumValue','minimumValue','useMaximumValue','maximumValue','infoDesc','isObsolete'].some(k=>String(ref[k])!==row[`get_${k}`])
@@ -21,14 +36,18 @@ export function combatLimits(table, cn) {
     reference.delete(id);
     if (ref.isObsolete) continue;
     if (ref.useMininumValue || ref.useMaximumValue) limits[id] = [ref.useMininumValue?ref.minimumValue:null,ref.useMaximumValue?ref.maximumValue:null];
+    if (id==='229' && ref.attrID==='MASTERY') {
+      const annotation=annotations.rows.find(a=>a.id===ref.infoDesc);
+      mastery=masteryConstants(cn.table('game').rows,annotations.texts['zh-CN'][annotation?.Desc]);
+    }
     if (id==='231') {
       const annotation=annotations.rows.find(a=>a.id===ref.infoDesc);
       const desc=annotations.texts['zh-CN'][annotation?.Desc];
       overloadCritical=Number(/超限伤害变为([\d.]+)倍/.exec(desc)?.[1]);
     }
   }
-  if (reference.size || !(overloadCritical>1)) throw Error('战斗属性或超限会心说明缺失');
-  return {limits,overloadCritical};
+  if (reference.size || !mastery || !(overloadCritical>1)) throw Error('战斗属性、强度或超限会心说明缺失');
+  return {limits,overloadCritical,mastery};
 }
 
 export function buildGrowth(table, templates, heroes, pets) {

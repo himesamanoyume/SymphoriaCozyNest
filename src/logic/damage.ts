@@ -1,10 +1,10 @@
-// 正式表给出了属性范围、成长、克制和压制。伤害乘区组合及强度增幅系数仍按项目算例估计。
+// 正式表提供属性范围、成长、克制、压制和强度常量；乘区组合仍为估算。
 
 import type { DamageBasis, DamageComponent, HealComponent } from "./skills";
-import { boundedAttribute, defenseReference, overloadCritical, restraint, levelPressure } from '../data/combatRules';
+import { boundedAttribute, defenseReference, overloadCritical, restraint, levelPressure, mastery } from '../data/combatRules';
 
-// 既有 60 级算例：1000 强度对应常规 1.25 倍、超限 11 倍，客户端只明确两者增幅方向。
-export const strengthEstimate = { normal: 1000 / (1.25 - 1), overload: 1000 / (11 - 1) };
+// 国服 game 两项常量与既有 1000 强度算例一致；常规/超限对应关系和线性公式按说明推定。
+export const strengthEstimate = mastery;
 
 /** 元素 → 对应「属性伤害增幅」属性 id */
 export const ELEMENT_ATTR: Record<string, string> = {

@@ -4,6 +4,7 @@ import { ruleChanges, ruleLock, ruleSources } from '../../scripts/client/rule-so
 import locked from '../../scripts/client/rules.lock.json';
 import { clientVersion, pagesFor } from '../../scripts/client/pick-version.mjs';
 import { pulseBonuses } from '../../scripts/client/build-pets.mjs';
+import { masteryConstants } from '../../scripts/client/build-growth.mjs';
 import { checkHeroBuffEvidence } from '../../scripts/client/hero-buff-evidence.mjs';
 import manifest from '../../src/data/combat-manifest.json';
 import { dataUrl, DataVersionError, fetchJSON } from '../../src/data/client';
@@ -57,6 +58,14 @@ it('无效攻击的增益旁证逐档核验，不放过中间档、相反符号�
   text.description=text.description.replace('提高32%','提高31.5%');
   const errors=checkHeroBuffEvidence(b).join('\n');
   for(const key of ['10700213:4:107002285','10700313:8:107003263','48006601:12:108002071','11200113:12:112001272']) expect(errors).toContain(key);
+});
+it('强度常量按配置键取值，拒绝缺项、重复、反向和异常值',()=>{
+  const rows=[{title:'MASTERY_CONSTANT_1',type:'float',value:'4000'},{title:'MASTERY_CONSTANT',type:'float',value:'100'}];
+  const desc='超限伤害增幅越显著；同时，小幅提高非超限伤害。';
+  expect(masteryConstants(rows,desc)).toEqual(batch.shared.mastery);
+  for(const input of [[rows[0]],[...rows,rows[1]],...[0,5000,Infinity].map(value=>[rows[0],{...rows[1],value:String(value)}])])
+    expect(()=>masteryConstants(input,desc)).toThrow(/强度常量/);
+  expect(()=>masteryConstants(rows,'')).toThrow(/强度常量/);
 });
 it('敌人按基础难度生成 110 级，复用单位属性的巨刺凶鸟也有完整曲线', () => {
   expect(batch.enemies).toHaveLength(387);

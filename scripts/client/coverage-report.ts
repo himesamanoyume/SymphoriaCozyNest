@@ -2,7 +2,7 @@ import {existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import manifest from '../../src/data/combat-manifest.json';
 import {rotationHash,sharedHash} from '../../src/rotation/version';
-import {contactFrames,propertyProfiles,healingPulse,mittiPulse,spiritTiming,vitality,bridgeWindows,paymentFrames,earthFrame,balanceTiming,forest,projectileRoots} from '../../src/data/combatRules';
+import {contactFrames,propertyProfiles,healingPulse,mittiPulse,spiritTiming,vitality,bridgeWindows,paymentFrames,earthFrame,balanceTiming,forest,projectileRoots,mastery} from '../../src/data/combatRules';
 import {staticSouls} from '../../src/combat/rules/gear';
 import {repairs,systems} from './coverage-ledger';
 import type {Catalog,probeRotation} from './rotation-execution';
@@ -50,13 +50,14 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       elementTracks:Object.values(contactFrames).reduce((n,group)=>n+Object.keys(group).length,0),
       heroComponentsByLevel:hitEvidence,petRunsWithContacts:directPets.length,petSkillsWithContacts:new Set(directPets.map(p=>p.skill)).size,
       bridgeSkills:Object.keys(bridgeWindows).length,bridgeCandidates:Object.values(bridgeWindows).flat().length,
+      globalConstants:{source:'CN 35614636 game；PC 4.2.1 未采这两项',MASTERY_CONSTANT:mastery.overload,MASTERY_CONSTANT_1:mastery.normal},
       paymentFrames,earthFrame,balanceTiming,forest,projectileRoots,healingPulse,mittiPulse,spiritTiming,vitality,rage},
     C:{meaning:'配置之外的模拟假设',items:['以判定起始帧作为首次接触；同角色连续施放按匹配窗口衔接，手填等待与未知分支保留后摇',
       '佩佩按蓄力30帧、选择续段时进入组2估算；森境鹿第二击按静止区域生成时目标已在范围内估算',
       '卡塔露正文为最后一击，排轴按第86帧攻击框支付、101帧产地；毕业搭配按录入组序先付后产',
       '勇气之灵按可用招式轮换，活力之灵按生成即启动，范围内全员受疗',
       '双血条灵蝶跨线后立即施放闹脾气；按当前削韧乘区计算，下限向上取整',
-      '防御按攻方等级，强度与超限强度按现有样例，合击提示与额外削韧按推算',
+      '防御按攻方等级，两项强度常量按属性说明与算例映射至非超限和超限，线性增幅、合击提示与额外削韧仍为推算',
       '自动轴比较已评估候选；仅同一主控尝试主动等待，短轴尝试邻位交换']},
     D:{meaning:'缺失或冲突，未作为已知参数使用',items:[...manifest.review,'条件组切换、实际按键与弹道接触、行为树选招及实际受击条件']},
   };

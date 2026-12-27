@@ -25,6 +25,7 @@ export function propertyBp(element: number, level: number) {
   return values[0];
 }
 export const overloadCritical = rules.overloadCritical;
+export const mastery=rules.mastery;
 const limits:Readonly<Record<string,readonly (number|null)[]>> = rules.limits;
 export function boundedAttribute(id:string, value:number) {
   const range = limits[id];

@@ -33,6 +33,7 @@ export function inspectBatch(batch) {
   check(shared.overloadCritical===2 && ['22',...Array.from({length:10},(_,i)=>String(61+i))].every(id=>
     shared.limits?.[id]?.[0]===-10000 && shared.limits[id][1]===9500), '伤害减免、属性抗性或超限暴击规则变化');
   check(shared.defenseReference?.length===110 && shared.defenseReference.every((v,i)=>v>0 && (!i||v>shared.defenseReference[i-1])), '基础防御曲线缺档或异常');
+  check(shared.mastery?.normal===4000 && shared.mastery?.overload===100,'国服强度常量变化，需重新核对常规与超限乘区');
   check(rotation.source.sharedHash === hash(shared) && rotation.source.exportVersion === source.exportVersion, '排轴与共用规则指纹不符');
   check(rotation.source.recoveryHash===shared.precision?.digest && !!shared.precision?.digest, '精度表与恢复批次不符');
   check(hash(rotation.petTechniques) === hash(shared.petTechniques), '排轴与毕业搭配特技不一致');
