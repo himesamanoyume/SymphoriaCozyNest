@@ -282,6 +282,34 @@ it('夏儿投枪按54帧库存和技能强化期限选档，连击后从偏移8�
   }
 });
 
+it('西芙莉雅分帧普攻跨越风息期限时，从到期后的第一发重新累计，实收风印只记在第十击',()=>{
+  const {input,plans}=setup('107001');
+  const basic=paymentVariants(plans.find(p=>p.kind==='普攻')!)[0];
+  const run=(segments:RotationSegment[])=>simulateRotation({...input,segments,strict:true}).rows;
+  const rows=run(Array(7).fill(basic));
+  // 第五套前三击在 21.983 秒以前，仍处于风息。末三击、下一套六击和第七套首击才是十次。
+  expect(rows.filter(r=>(r.marks.风??0)>(r.marksBefore?.风??0)).map(r=>r.index)).toEqual([9,36]);
+  expect(rows[9].timeMs).toBe(5150+1833);
+});
+
+it('芃芃精准防御可跳过前两段，手填跳段须满足前置，法兰塔连按等当前段全中',()=>{
+  const {input,plans,skills,meta}=setup('101007');
+  const basic=plans.find(p=>p.kind==='普攻')!.segment;
+  const guard=plans.find(p=>p.kind==='精准防御')!.segment;
+  const tail={...basic,parts:basic.parts!.slice(3)};
+  const restore=(order:RotationSegment[])=>assembleAxis(solutionToAxis({segments:order},'quick'),skills,meta,indexCastParts(plans)).segments;
+  expect(simulateRotation({...input,segments:restore([tail]),strict:true}).completed).toBe(false);
+  const result=simulateRotation({...input,segments:restore([guard,tail]),strict:true});
+  expect(result.rows.slice(0,4).map(r=>r.timeMs)).toEqual([317,400,500,600]);
+  expect(result.rows[4]).toMatchObject({startMs:717,timeMs:950});
+  expect(result.rows).toHaveLength(35);
+  const wing=setup('111001');
+  const chase=wing.plans.filter(p=>p.kind==='追击').map(p=>paymentVariants(p)[0]);
+  const seq=simulateRotation({...wing.input,segments:[wing.plans.find(p=>p.kind==='普攻')!.segment,...chase],strict:true});
+  const times=[...new Set(seq.rows.filter(r=>r.calculations?.[0].result.component.nativeSkillId==='11100105').map(r=>r.startMs))];
+  expect(times.map(t=>t-times[0])).toEqual([0,583,2166]);
+});
+
 it('忒拉拉普五实付后才可派生，长按的第153帧消费包先命中后支付，三次收尾不重扣',()=>{
   const {plans,input}=setup('108001');
   const [basic,paid]=paymentVariants(plans.find(p=>p.kind==='普攻')!);

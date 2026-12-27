@@ -883,8 +883,9 @@ export default function AxisPanel({ segments, groups, parsed, ledger, heroSkills
           onHits: hits => update(segment.id, { hits: Math.min(20, Math.max(1, Math.round(hits))) }),
           onConsume: consume => {
             const cost = found.component.petSpend;
-            if (!cost || (cost.kind !== 'overload' && cost.kind !== 'critical')) return update(segment.id, { consume });
+            if (!cost) return update(segment.id, { consume });
             const pay = !!consume[cost.element];
+            if(cost.kind==='bind'||cost.kind==='shock')return update(segment.id,{consume,keepPetMarks:!pay});
             update(segment.id, { consume: pay ? { [cost.element]: cost.count } : {}, keepPetMarks: !pay });
           },
           onProduce: produce => update(segment.id, { produce }),

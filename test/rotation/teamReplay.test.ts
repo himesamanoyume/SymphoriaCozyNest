@@ -687,14 +687,15 @@ it('米砂有种子与无种子时，拾取详情均绑定原编辑行',()=>{
   }
 });
 
-it('合击同帧先英雄，异帧各算命中，弹道退到自身动作末；等待与完整后摇只计算一次',()=>{
-  for (const [id,ms] of [['500001',667],['500066',733],['500181',750],['500002',1550],['500098',667],['500072',667]] as const) {
+it('合击同帧先英雄，异帧按实际次序，单发弹道按近身估算；等待与完整后摇只计算一次',()=>{
+  for (const [id,ms] of [['500001',667],['500066',733],['500181',750],['500002',650],['500098',667],['500072',667]] as const) {
     const {open,joint,run,replay}=example(id);
     const start=open.durationMs+100;
     const segments=[open,{...joint,delayMs:100,parts:joint.parts!.map(p=>({...p,delayMs:100}))}];
     for (const order of [segments,replay(segments)]) {
       const r=run(order);
-      expect(r.rows.slice(-2).map(x=>[x.derived,x.startMs,x.timeMs]),id).toEqual([[undefined,start,start+667],['奇波合击',start,start+ms]]);
+      const expected=[[undefined,start,start+667],['奇波合击',start,start+ms]];
+      expect(r.rows.slice(-2).map(x=>[x.derived,x.startMs,x.timeMs]),id).toEqual(ms<667?expected.reverse():expected);
       expect(r.killTimeMs).toBe(start+4333);
       expect(r.actions).toBe(2);
     }
@@ -703,8 +704,8 @@ it('合击同帧先英雄，异帧各算命中，弹道退到自身动作末；�
 
 it('合击衔接取双方命中、英雄全输入和奇波按键屏蔽的最晚时点，未知形态保留动作末',()=>{
   for (const [heroId,pet,ms] of [['101003','500098',833],['101003','500125',1150],['101003','500814',1167],['101003','500001',1200],
-    ['102001','500098',833],['112001','500098',1033],['107002','500098',1417],['101007','500098',5767],['109002','500098',3217],
-    ['101003','500072',833],['101003','500002',4133]] as const) {
+    ['102001','500098',833],['112001','500098',1033],['107002','500098',1417],['101007','500098',5767],['109002','500098',917],
+    ['101003','500072',833],['101003','500002',833]] as const) {
     const team=assembleTeam(catalog,[{heroId,level:100,grade:0,pet,equipment:[]}]);
     const action=(kind:string)=>team.actions.find(a=>a.kind===kind&&!a.requirePayment)!;
     const basic=action('普攻'),joint=action('星结合击'),echo=action('星鸣技');
@@ -721,7 +722,7 @@ it('合击衔接取双方命中、英雄全输入和奇波按键屏蔽的最晚�
     for (const r of [runner.finish(),simulateRotation({...input,segments:team.replay([basic,joint,echo])})]) {
       const hits=r.rows.filter(row=>row.skillId===joint.skillId || row.derived==='奇波合击');
       expect(hits.map(h=>h.chainMs),`${heroId}/${pet}`).toEqual([ms,ms]);
-      expect(hits.find(h=>h.skillId===joint.skillId)?.timeMs).toBe(basic.durationMs+(heroId==='109002'?3217:667));
+      expect(hits.find(h=>h.skillId===joint.skillId)?.timeMs).toBe(basic.durationMs+667);
       expect(r.rows.find(row=>row.skillId===echo.skillId)?.startMs).toBe(basic.durationMs+ms);
     }
   }

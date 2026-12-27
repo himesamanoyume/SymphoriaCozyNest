@@ -170,7 +170,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '星鸣、星决只刷新蓄电，由下一次满蓄力消耗；不按经过时间自动刷新', ['electricActions', 'chargedArrow']);
       }
       if (id === '10900201' && /至多六段多段攻击|普攻第六段|命中敌方后，可获得1枚水印记/.test(clause)) {
-        return record('操作假设', '按普攻2与2.5独立施放估算六段23击；末段按获得勇毅和1水估算，段序与到账时点未实测', [...links, 'groupedHits', 'courage', '10900205']);
+        return record('操作假设', '第二段跨播放器衔接，六段23击。末段起手获得勇毅，第26帧第四击产水，连续输入按窗口起点估算', [...links, 'groupedHits', 'courage', '10900205']);
       }
       if (['10900201', '10900221'].includes(id) && clause.includes('可直接施放普攻第五段')) {
         return record('操作假设', '仅在入场或投枪结束后可直接接第五段；支援只排一轮入场接普五、普六，不循环', ['courage', 'actionRoutes:summerFinish']);
@@ -200,7 +200,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('操作假设', '星鸣或星决施放后可用，按15秒未到期估算，不由星结合击开启', ['balance']);
       }
       if (['10100801', '10100813'].includes(id) && clause.includes('拥有2枚及以上地印记或2枚及以上光印记')) {
-        return record('操作假设', '每次施放前分别检查地、光库存，只替换对应地伤；星决首段按同级合计估算，实际命中次数仍待确认', ['compileBalance', 'balance']);
+        return record('操作假设', '判断包所在行检查地、光库存。星决第208帧先产地，第214帧再检查；首发七次接触按近身同批估算', ['compileBalance', 'balance']);
       }
       if (id === '10100861' && clause.includes('强化重击命中敌方时')) {
         return record('操作假设', '仅强化组命中后逐层增加自身穿透，最多三层，按15秒未过期估算', ['enhancedHeavy', 'mainSkillProgram']);

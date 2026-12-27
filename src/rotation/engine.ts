@@ -1857,8 +1857,6 @@ export class RotationRunner {
     let petCrit = 0;
     let tempMarks = { ...state.marks };
     const priorWind = state.symphoria.get(action.actor);
-    let windHits = priorWind?.wind ? 0 : priorWind?.whispers ?? 0;
-    let windAwarded = false;
     let echoAwarded = false;
     const boxing=!tick && action.source==='hero' && actor.heroId==='101007' && actionKind==='星鸣技' && forms.enhancedEcho;
     const timedBoxing=boxing && firstPart.nativeSkillId==='10100712' && this.input.data.skills['10100712']?.players?.[1];
@@ -1929,8 +1927,8 @@ export class RotationRunner {
       if (part.beforeAction?.shieldLost) shieldUntil=0;
       if (original !== sequence[0]) plannedEnd += Math.max(0, original.delayMs);
       if (windUntil && plannedEnd >= windUntil) {
-        windUntil = windHits = bloomCount = 0;
-        windAwarded = bloomReady = false;
+        windUntil = bloomCount = 0;
+        bloomReady = false;
       }
       let derived: string | undefined = tick;
       const d=part.component;
@@ -1988,7 +1986,6 @@ export class RotationRunner {
         delete consume[mandatory.element];
         part = { ...part, consume };
       }
-      let windHit: number | undefined;
       const { mark, markParent, petSpend } = part.component;
       if (markParent) {
         if (!paidMarks.has(markParent)) planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: '本次没有支付对应印记' });
@@ -2048,15 +2045,6 @@ export class RotationRunner {
           bloomCount += part.component.hits;
           if (bloomCount >= 4) bloomReady = true;
         }
-        if (!windAwarded && windUntil <= plannedEnd && isSymphoriaWhisperHit(part.component.nativeElementId, actor.grade)) {
-          windHits += part.component.hits;
-          if (windHits >= 10) {
-            windAwarded = true;
-            windUntil = plannedEnd + SYMPHORIA_WIND_MS;
-            windHit = 10 - (windHits - part.component.hits);
-            if (!part.produce.风) part = { ...part, produce: { ...part.produce, 风: 1 } };
-          }
-        }
         if (!echoAwarded && (actor.grade ?? 0) >= 1 && part.component.nativeSkillId === '10700142' && !joint) {
           echoAwarded = true;
           if (!parts.some(p => p.produce.风)) part = { ...part, produce: { ...part.produce, 风: 1 } };
@@ -2068,7 +2056,7 @@ export class RotationRunner {
       const {after,paid}=receipt;
       form?.after?.(row,receipt);
       if (mark || part.component.directCost) for (const el of Object.keys(paid)) paidElements.add(el);
-      planned.push({ part, marksBefore: tempMarks, marksAfter: after, windHit, derived,signal:row.signal });
+      planned.push({ part, marksBefore: tempMarks, marksAfter: after, derived,signal:row.signal });
       const append=(component:DamageComponent,name:string,markedOnly=false)=>planned.push({
         part:{...part,component,componentKey:component.key,consume:{},produce:{},delayMs:0},derived:name,marksBefore:after,marksAfter:after,markedOnly,
       });
@@ -2877,6 +2865,13 @@ export class RotationRunner {
                 sym.wind = true;
                 sym.windEnd = end + SYMPHORIA_WIND_MS;
                 sym.bloom = 0;
+                // 只在真实第十击到账。单行多击和逐帧回放共用同一次结算，不能在预检时预发。
+                if(!item.part.produce.风){
+                  item.windHit=hitIndex+1;
+                  part={...part,consume:hitIndex?{}:part.consume,produce:{...!hitIndex&&part.produce,风:1}};
+                  if(hitIndex)item.marksBefore=state.marks;
+                  item.marksAfter=transact(item.marksBefore,part.consume,part.produce,MARK_CAP).after;
+                }
                 dispatchBattleEvent(state, action.actor, { kind: 'wind', skill: action.skillId, cast: actCast });
                 runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'wind', skillId: action.skillId });
               }

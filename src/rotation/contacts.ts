@@ -44,23 +44,24 @@ const boxingOffsets=[6,31,31,13,36,28,28,28].reduce<number[]>((out,n)=>[...out,o
 const boxingTail=boxingOffsets[8];
 function boxingSchedule(parts:readonly Part[],timings:RotationData['skills'],duration:number) {
   const owner='10100704', timing=timings[owner];
-  if(!timing?.players?.[5] || timing.fps!==60 || duration!==Math.round((boxingTail+timing.players[5])*1000/60))return;
+  const skip=parts[0].part.component.nativeElementId===101007012?boxingOffsets[2]:0;
+  if(!timing?.players?.[5] || timing.fps!==60 || duration!==Math.round((boxingTail-skip+timing.players[5])*1000/60))return;
   const [first,second,third,fourth,fifth,sixth]=boxingOffsets.slice(3);
   const phases:[number,number,number[]][]=[
     [101007088,0,[6]],[101007007,boxingOffsets[1],[21,24]],[101007100,boxingOffsets[1],[27]],[101007012,boxingOffsets[2],[14]],
     [101007152,first,[7,10]],[101007017,second,[8,14,20,26,32]],[101007017,third,[3,7,12,18,24]],
     [101007017,fourth,[0,6,12,18,24]],[101007116,fifth,[3,7,12,18,24]],[101007204,sixth,[0,6,12,18,24]],[101007185,sixth,[49,54,59]],
   ];
-  const elements=[...new Set(phases.map(p=>p[0]))];
+  const elements=[...new Set(phases.filter(p=>p[1]>=skip).map(p=>p[0]))];
   if(parts.length!==elements.length)return;
   const events:Contact[]=[];
   for (const [index,{part,skipped,derived}] of parts.entries()) {
     if(skipped||derived||part.component.nativeElementId!==elements[index]||index&&(part.delayMs||part.beforeAction))return;
     const frames=phases.filter(([el])=>el===elements[index]).flatMap(([,base,frames])=>frames.map(f=>base+f));
     if(part.component.hits!==frames.length)return;
-    for(const [hit,f] of frames.entries())events.push({index,hit,at:Math.round(f*1000/60)});
+    for(const [hit,f] of frames.entries())events.push({index,hit,at:Math.round((f-skip)*1000/60)});
   }
-  return {owner,player:5,charge:Math.round(boxingTail*1000/60),events,tail:parts.length,last:parts.length-1,paidAt:undefined};
+  return {owner,player:5,charge:Math.round((boxingTail-skip)*1000/60),baseFrame:boxingTail-skip,events,tail:parts.length,last:parts.length-1,paidAt:undefined};
 }
 
 // 星光的每个档位增加一轮小弹，大弹只在最后一轮发射。灵狐的追加行只由已授权的条件生成。
@@ -233,15 +234,25 @@ function jessieSchedule(parts:readonly Part[],duration:number,timing:RotationTim
   return {owner,player:0,events,charge:0,tail:parts[4]?.skipped?4:parts.length,last:1,paidAt:undefined};
 }
 
-/** 合击按双方同时起手估算。各自匹配原生元素与播放器；弹道或条件组不明的一方
- * 只退到自己的动作末尾。同帧先英雄后奇波，未衔接时保留较长一方的动作。 */
+// 仅有一个发射器且播放器0的子弹资源唯一指向合击元素。按近身估算，不写成直接判定。
+const jointShots:Record<string,[number,number]>={
+  50000203:[500002008,39],50000303:[500003008,39],50000417:[500004030,39],50002004:[500020002,39],50003501:[500035026,39],
+  50014704:[500147001,37],50014804:[500148001,35],50014904:[500149001,35],50015604:[500156003,37],50015704:[500157007,37],
+  50016703:[500167002,40],50049003:[500490003,40],50051804:[500518009,37],50060505:[500605004,37],50060605:[500606012,39],50074704:[500747107,37],
+};
+/** 双方同时起手，同帧先英雄。夏儿两套动作均193帧，同一元素分别在40/35帧，取基础形态。 */
 export function jointSchedule(parts:readonly Part[],timings:RotationData['skills'],duration:number) {
   if (parts.length!==2 || parts[0].part.source!=='hero' || parts[1].part.source!=='pet' || parts[1].part.delayMs) return;
   const events:Contact[]=[];
+  let heroPlayer:number|undefined,petPlayer:number|undefined;
   for (const [index,{part,skipped,derived}] of parts.entries()) {
     const d=part.component,timing=timings[part.skillId];
     if (skipped || derived || d.hits!==1 || d.castOnly || d.nativeSkillId!==part.skillId || !d.nativeElementId || !timing || !(timing.fps>0)) return;
-    const track=contactOf(d);
+    const shot=jointShots[part.skillId];
+    const estimate=timing.fps===60&&(part.source==='pet'&&shot&&d.nativeElementId===shot[0]?shot[1]:
+      part.source==='hero'&&part.skillId==='10900226'&&d.nativeElementId===109002176?40:undefined);
+    const track=contactOf(d)??(estimate?{player:0,frames:[estimate]}:undefined);
+    if(index)petPlayer=track?.player;else heroPlayer=track?.player;
     const length=track ? playerDuration(timing,track.player) : Math.round(timing.seconds*1000);
     const at=track ? Math.round(track.frames[0]*1000/timing.fps) : length;
     if (Math.abs(length-part.durationMs)>0.01 || at<=0 || at>length || length>duration+0.01) return;
@@ -249,10 +260,9 @@ export function jointSchedule(parts:readonly Part[],timings:RotationData['skills
   }
   events.sort((a,b)=>a.at-b.at);
   const hero=parts[0].part,pet=parts[1].part;
-  const player=contactOf(hero.component)?.player;
-  // 已逐条核验的是奇波播放器 0。未知弹道、分支或按键屏蔽时长不开放提前输入。
+  const player=heroPlayer;
   const lock=jointInputFrames[pet.skillId];
-  const inputMs=player!==undefined && contactOf(pet.component)?.player===0 && lock>0
+  const inputMs=player!==undefined && petPlayer===0 && lock>0
     ? Math.round(lock*1000/timings[pet.skillId].fps) : Infinity;
   return {events,tail:2,last:events[1].index,owner:hero.skillId,player:player??0,charge:0,paidAt:undefined,inputMs};
 }
@@ -415,7 +425,7 @@ export function contactSchedule(parts:readonly Part[],
     const basic=basicSchedule(parts,duration);
     if(basic&&parts.every(({part:{component:d}})=>d.mark||d.markParent||timings[d.nativeSkillId!]?.fps===60))return basic;
   }
-  if(owner==='10100701')return boxingSchedule(parts,timings,duration);
+  if(owner==='10100701'||owner==='10100703')return boxingSchedule(parts,timings,duration);
   if(owner==='10800501' && parts.length===6 && timing.fps===60 && timings['10800503']?.fps===60 && duration===Math.round((84+timings['10800503'].frames)*1000/60)) {
     const events:Contact[]=[];
     for(const [index,{part,skipped,derived}] of parts.entries()) {
@@ -560,6 +570,9 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
   const ruby='rubyStage' in schedule&&schedule.rubyStage;
   // 组一 A 对应已切换的下一段。等本段最后一次判定完成，再允许消耗下一发。
   const windows:readonly BridgeWindow[]=ruby&&ruby<12 ? [{player,start:[24,24,32,24,24,32,18,18,28,18,37][ruby-1],end:[210,224,248,210,234,255,229,228,256,228,249][ruby-1],target:'10300201',index:ruby+1,inputs:'A'}]
+    : owner==='10900226'?[{player:0,start:55,end:198,inputs:'A123'}]
+    : owner==='10100749'&&player===1?[{player,start:43,end:118,target:'10100703',index:0,inputs:'A123'}]
+    : owner==='11100105'&&player<2?[{player,start:player?74:34,end:player?109:69,target:'11100105',index:player+1,inputs:'A'},...bridgeWindows[owner]??[]]
     : owner==='10900241'&&(player===1||player===2)?[{player,start:player===1?103:148,end:player===1?251:296,target:'10900204',index:0,inputs:'A'}]
     : owner==='10900221'?[{player:0,start:154,end:445,target:'10900204',index:0,inputs:'A'},...bridgeWindows[owner]??[]]
     : owner==='10101412' ? [{player:0,start:coffinTiming.cancel,end:coffinTiming.end,inputs:'A123'}]

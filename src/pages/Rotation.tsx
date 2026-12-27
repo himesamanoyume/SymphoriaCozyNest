@@ -425,7 +425,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
             <span className="battle-states-label">狂暴阶段</span>
             <div className="rotation-rage-lines">
               {enemy.canBreak && <span>破架势持续 {(phase.breakDurationMs ?? ROTATION_BREAK_MS) / 1000} 秒{!phase.breakDurationMs && "（按常见时长估算）"}，结束后恢复架势。</span>}
-              {enemy.canBreak && phase.joint && data?.joint && <span>星结合击（推算）：剩余架势降至 {phase.joint.points.map(point => `${point / 100}%`).join("、")} 时提示，{data.joint.timerMs / 1000} 秒内可用一次。双方按同时起手、各自首次判定命中估算，缺少明确判定时按自身动作结束计。双方命中且奇波解除按键屏蔽后，按英雄的输入窗口衔接下一招。奇波额外削减按架势上限 × {phase.joint.toughnessRate / 100}% × 奇波击破比例估算。</span>}
+              {enemy.canBreak && phase.joint && data?.joint && <span>星结合击（推算）：剩余架势降至 {phase.joint.points.map(point => `${point / 100}%`).join("、")} 时提示，{data.joint.timerMs / 1000} 秒内可用一次。双方按同时起手估算，单发弹道按近身命中，夏儿取基础形态。双方命中且奇波解除按键屏蔽后，按英雄的输入窗口衔接下一招。奇波额外削减按架势上限 × {phase.joint.toughnessRate / 100}% × 奇波击破比例估算。</span>}
               {phase.rageStages.length === 0 && <span className="muted">
                 解包配置：{phase.hpBars.length} 条血条（权重 {phase.hpBars.join(" : ")}），无额外狂暴阶段，不自动进入狂暴。
               </span>}
@@ -1295,7 +1295,7 @@ export default function Rotation() {
                 : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            直接攻击按判定起始帧估算全中，击杀计至致命一击。同一角色连续出招时，按末击后允许下一招的窗口尽早衔接。手填行前等待从完整动作结束起算，切换另计 0.25 秒。能逐发对应的弹道按相同飞行时间估算，保留发射间隔，末发按动作结束时命中。无法对应的攻击或手填段间等待按动作结束依次结算。搜索会尝试等回能、召唤产印或合击机会，也会让不同击次对齐狂暴结束。等待时间写入对应动作的首行。仅比较已评估的候选。
+            直接攻击按判定起始帧估算全中，击杀计至致命一击。同一角色连续出招时，按末击后允许下一招的窗口尽早衔接。手填行前等待从完整动作结束起算，切换另计 0.25 秒。完整普攻和单次齐射的弹道按近身命中估算，部分多轮弹道按末发在动作结束时命中倒推。无法对应的攻击或手填段间等待按动作结束依次结算。搜索会尝试等回能、召唤产印或合击机会，也会让不同击次对齐狂暴结束。等待时间写入对应动作的首行。仅比较已评估的候选。
             {team.some(m=>m.heroId==='101014') && ' 木棺按生成后立即启动砸地动作估算，每 3 秒按当时形态发动一轮，共六轮。升级不刷新计时，已发出的攻击不会随升级改变。'}
             {team.some(m=>m.heroId==='199008') && ' 枫糖法阵按每秒一次、共十次估算，重复施放刷新。继承连击取当前主控攻击力，二定弦爆炸取枫糖面板。'}
             {team.some(m=>m.heroId==='107002') && ' 米砂普攻连段和星鸣按近身全中估算，分裂弹紧随母弹命中。普攻第三段最多生成 6 颗蝶生之种，星鸣分 4 次生成灵木之种。两类种子各自保留 15 秒，星决额外生成的种子不占普通上限。拾取只计行前等待，搜索按一次拾取同类全部种子估算。'}

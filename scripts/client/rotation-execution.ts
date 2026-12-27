@@ -116,8 +116,8 @@ export async function probeRotation(c:Catalog) {
     const next=sample.rows.find(row=>row.segmentId===nextId && row.skillId===basic.skillId);
     const track=contactFrames[joint.skillId]?.[joint.component.nativeElementId!];
     const window=bridgeWindows[joint.skillId]?.find(w=>w.player===track?.player && w.inputs==='A123' && !w.target);
-    const start=window ? Math.round(Math.max(window.start,jointInputFrames['50009804'])*1000/60) : joint.durationMs;
-    if (!sample.completed || !hero || !pet || !next || hero.timeMs-hero.startMs!==(track?667:joint.durationMs) ||
+    const start=id==='109002'?917:window ? Math.round(Math.max(window.start,jointInputFrames['50009804'])*1000/60) : joint.durationMs;
+    if (!sample.completed || !hero || !pet || !next || hero.timeMs-hero.startMs!==667 ||
         pet.timeMs-hero.startMs!==667 || hero.chainMs!==start || pet.chainMs!==start || next.startMs-hero.startMs!==start) {
       problems.push(`${id} 合击衔接 ${hero?.chainMs}/${start} ${sample.invalidReason}`);
     }
@@ -212,7 +212,9 @@ export async function probeRotation(c:Catalog) {
     const frame=track?.frames[0];
     const frames=(track && jointTiming.players?.[track.player])??jointTiming.frames;
     const duration=Math.round(1000*frames/jointTiming.fps);
-    const offset=Math.round(1000*(frame??frames)/jointTiming.fps);
+    const flight=[50014804,50014904].includes(+link.skillId)?35:[50014704,50015604,50015704,50051804,50060505,50074704].includes(+link.skillId)?37:
+      [50000203,50000303,50000417,50002004,50003501,50060605].includes(+link.skillId)?39:[50016703,50049003].includes(+link.skillId)?40:undefined;
+    const offset=Math.round(1000*(frame??flight??frames)/jointTiming.fps);
     const jointMs=strikes[0]?.timeMs-open.durationMs;
     if (heroHit?.timeMs!==open.durationMs+667 || jointMs!==offset || team.actors[0].jointPet?.part.durationMs!==duration ||
       j.killTimeMs!==open.durationMs+Math.max(joint.durationMs,duration)) problems.push(`${key} 合击时序错误 ${jointMs}/${offset}，结束 ${j.killTimeMs}`);
@@ -226,7 +228,7 @@ export async function probeRotation(c:Catalog) {
       || linked.jointBreak!==extra || strikes[0].enemies[0].toughness!==Math.max(0,before-rounded-extra)) problems.push(`${key} 合击 ${linked?.jointBreak}/${extra} ${before}/${reduction}`);
     petRuns.push({id,level,tier:i+1,skill:pet.skillId,damage:r.totalDamage,rows:r.rows.length,first:first?.timeMs,duration:pet.durationMs,directMs:expected,mixedMs:mixed,
       energy:first?.energy[0],cooldown:first?.skillStates?.[0].petRemainingMs,marks:r.rows.at(-1)?.marks,
-      joint:link.skillId,jointFrame:frame,jointMs,jointDuration:duration,jointDamage:strikes[0]?.damage,extra:linked?.jointBreak});
+      joint:link.skillId,jointFrame:frame,launchFrame:flight,jointMs,jointDuration:duration,jointDamage:strikes[0]?.damage,extra:linked?.jointBreak});
   }
   const real=assembleTeam(c,[member('107001',6,'500001'),member('108002',6,'500602'),member('101014',6,'500249')]);
   const open=real.actions.find(a=>a.actor===0&&a.kind==='星鸣技'&&!a.requirePayment)!;
