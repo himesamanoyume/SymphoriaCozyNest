@@ -1,6 +1,7 @@
 import type { EffectSource, Recipient } from './effects';
 import { petStates } from '../combat/rules/petStates';
 import { petPrograms } from '../combat/rules/petProgram';
+import { petScales } from '../data/combatRules';
 
 const petSource = 'pet-skills:';
 const party: Recipient = { scope: 'party', kind: 'hero' };
@@ -8,12 +9,11 @@ const partner: Recipient = { scope: 'partner', kind: 'hero' };
 const enemy: Recipient = { scope: 'enemy' };
 const petSelf: Recipient = { scope: 'self', kind: 'pet' };
 
-function scaling(id: string, label: string, attribute: string, target: Recipient, base: number, stat: string, per: number, gain: number, cap: number, duration: number, maxStacks = 1): EffectSource {
+function scaling(id: string, label: string, attribute: string, target: Recipient, duration: number, maxStacks = 1): EffectSource {
   return { id, label, text: '', reference: petSource + id.slice(0, 6), effects: [{
     kind: 'attribute', attribute, target, duration, maxStacks,
-    // 技能写「基础超限强度」时，实际吃的是奇波面板（含潜能/源脉/因子）的永久总值，
-    // 不是等级表裸值；用 sourceTotal 才能对上森彩灵蝶 1500 点≈26.7% 的常见毕业线。
-    amount: { base, scale: { basis: 'sourceTotal', attribute: stat, per, gain }, cap },
+    // 来源索引 4 沿用培养后常驻面板估算。目录默认最高档，实算取所选等级。
+    amount:nativeScale(id,attribute,5),
   }] };
 }
 
@@ -22,16 +22,18 @@ function group(rows: readonly (readonly [string, string])[], ...effect: Paramete
   return rows.map(([id, label]) => scaling(id, label, ...effect));
 }
 
-// 2085/2081 的负值 F_MAX 等价于正减抗量取上限。正文只保留一位小数，不能反推 A。
-function reductionScale(stat:string,level:number) {
-  const a=(stat==='1'?[2308,2885,3769,4615,5192]:[4000,5000,6533,8000,9000])[level-1];
-  return {base:1.5,scale:{basis:'sourceTotal' as const,attribute:stat,per:100,gain:a/10000},cap:[7.5,9,11.3,13.5,15][level-1]};
+// 原生 A 为每点面板的万分系数。负数 F_MAX 取绝对值后按正数封顶，减抗和降攻用百分数。
+function nativeScale(id:string,key:string,level:number,per=100) {
+  const entry=petScales[id][key], [a,b,h]=entry.levels[level-1];
+  const unit=key==='resistanceReduction'||key==='attackReduction'?100:1;
+  return {base:h/unit,cap:b/unit,scale:{basis:key==='attackReduction'?'sourceBase' as const:'sourceTotal' as const,
+    attribute:entry.source,per,gain:a*per/(10000*unit)}};
 }
-function scaledResistance(id:string,label:string,element:string,stat:string,duration=16): EffectSource {
+function scaledResistance(id:string,label:string,element:string,duration=16): EffectSource {
   return {
     id, label, text: '', reference: petSource + id.slice(0, 6),
     effects: [{
-      kind:'resistanceReduction',target:enemy,element,duration,amount:reductionScale(stat,5),
+      kind:'resistanceReduction',target:enemy,element,duration,amount:nativeScale(id,'resistanceReduction',5),
     }],
   };
 }
@@ -45,7 +47,7 @@ function smoke(id: string, label: string): EffectSource {
       { kind: 'attribute', target: party, attribute: '222', amount: 750, duration: 5 },
       {
         kind: 'attribute', target: petSelf, attribute: '222',
-        amount: { base: 560, scale: { basis: 'sourceTotal', attribute: '230', per: 100, gain: 560 }, cap: 7500 },
+        amount:nativeScale(id,'222',5),
       },
     ],
   };
@@ -57,22 +59,22 @@ const gaia: EffectSource = {
   effects: [
     {
       kind: 'attribute', target: party, attribute: '1003', duration: 10,
-      amount: { base: 360, scale: { basis: 'sourceTotal', attribute: '3', per: 100, gain: 410 }, cap: 3600 },
+      amount:nativeScale('50075201','1003',5),
     },
     { kind: 'attribute', target: party, attribute: '24', amount: 400, duration: 10 },
   ],
 };
 
-const nebula = scaling('50022001', '星云连射', '1001', { ...party, elements: ['暗'] }, 150, '1', 100, 50, 1500, 16);
+const nebula = scaling('50022001', '星云连射', '1001', { ...party, elements: ['暗'] }, 16);
 nebula.effects = [...nebula.effects, { kind: 'resistanceReduction', target: enemy, element: '暗', amount: 1.6, duration: 12, maxStacks: 10 }];
 const starlight: EffectSource = {
   id: '50075301', label: '流光烬灭', text: '', reference: petSource + '500753',
   effects: [{ kind: 'defenseReduction', target: enemy, amount: 1.6, maxStacks: 10, duration: 16 }],
 };
-const mixed = scaling('50053701', '丰收领域', '1001', party, 150, '5', 1000, 40, 1500, 7.5);
-mixed.effects = [...mixed.effects, ...scaling('50053701', '丰收领域', '1003', party, 360, '5', 1000, 90, 3600, 7.5).effects];
-const aqua = scaling('50036401', '辉光甘泉', '57', party, 270, '5', 1000, 70, 2700, 16);
-aqua.effects = [...aqua.effects, ...scaling('50036401', '辉光甘泉', '59', party, 270, '5', 1000, 70, 2700, 16).effects];
+const mixed = scaling('50053701', '丰收领域', '1001', party, 7.5);
+mixed.effects = [...mixed.effects, ...scaling('50053701', '丰收领域', '1003', party, 7.5).effects];
+const aqua = scaling('50036401', '辉光甘泉', '57', party, 16);
+aqua.effects = [...aqua.effects, ...scaling('50036401', '辉光甘泉', '59', party, 16).effects];
 
 function fixedVulnerability(id: string, label: string, amount: number, element?: string): EffectSource {
   return { id, label, reference: petSource + id.slice(0, 6), text: '', effects: [
@@ -87,7 +89,7 @@ function partnerBonus(id: string, label: string, attributes: Record<string, numb
 
 /** 先获得自身增益，随后才造成伤害。搭档的元素限制不影响奇波自身。 */
 function selfAndPartner(id: string, label: string, attribute: string, element: string) {
-  const source = scaling(id, label, attribute, { ...partner, elements: [element] }, 150, '1', 100, 50, 1500, 16);
+  const source = scaling(id, label, attribute, { ...partner, elements: [element] }, 16);
   return { ...source, effects: [...source.effects, { ...source.effects[0], target: petSelf }] };
 }
 function openingEffect(id: string, label: string, attribute: string, amount: number, target = petSelf): EffectSource {
@@ -96,11 +98,11 @@ function openingEffect(id: string, label: string, attribute: string, amount: num
   ] };
 }
 
-// 降低目标攻击力只影响敌方输出，不是减防，也不是对主控的增益。蓝结晶的无名参数只佐证基础值与上限。
+// 蓝结晶按 2091 降攻，仅列入说明，不折算成减防或主控增益。
 const attackDown: EffectSource[] = [
   ...['50071401', '50071501'].map((id): EffectSource => ({ id, label: '蓝结晶', reference: petSource + id.slice(0, 6), text: '',
     effects: [{ kind: 'attackReduction', target: enemy, trigger: 'iceSpike', duration: 16,
-      amount: { base: 1.5, scale: { basis: 'sourceBase', attribute: '1', per: 100, gain: 0.5 }, cap: 15 } }] })),
+      amount:nativeScale(id,'attackReduction',5) }] })),
   { id: '50075001', label: '攻击力下降·小', reference: petSource + '500750', text: '',
     effects: [{ kind: 'attackReduction', target: enemy, trigger: 'hit', amount: 2.5, duration: 16 }] },
 ];
@@ -123,53 +125,53 @@ export const petSkillEffects = new Map([
   openingEffect('50007903', '雪言', '222', 1250, { ...party, elements: ['冰'] }),
   openingEffect('50008003', '雪咒', '222', 1250, { ...party, elements: ['冰'] }),
   openingEffect('50008102', '雪律', '222', 2500, { ...party, elements: ['冰'] }),
-  ...group([['50004401', '浮蝶磷粉'], ['50004501', '幻蝶磷粉']], '1229', { ...partner, elements: ['风'] }, 210, '229', 100, 130, 2100, 16),
+  ...group([['50004401', '浮蝶磷粉'], ['50004501', '幻蝶磷粉']], '1229', { ...partner, elements: ['风'] }, 16),
   partnerBonus('50005504', '暴风翎羽', { 7: 250 }), partnerBonus('50005601', '疾风圣羽', { 7: 500 }),
   partnerBonus('50035601', '冰锥风暴', { 56: 450 }, true),
   partnerBonus('50093201', '耶罗冲刺', { 59: 1500, 8: 1500 }), partnerBonus('50093301', '睿智勾拳', { 59: 1500, 8: 1500 }),
   fixedVulnerability('50011502', '冰灵寒气', 4.5, '冰'), fixedVulnerability('50011602', '霜灵寒域', 4.5, '冰'),
   fixedVulnerability('50016701', '引雷', 2), fixedVulnerability('50016801', '雷霆闪击', 4),
   fixedVulnerability('50047001', '镰舞风暴', 4.5, '地'), fixedVulnerability('50074801', '呼朋引伴', 4.5, '火'),
-  scaledResistance('50035501', '暗影下压', '暗','229'),
-  scaledResistance('50081701', '太燃了', '火','229'),
-  ...group([['50000602','灵偶火环'], ['50000702','灼焰火环']], '52', party, 150, '229', 100, 90, 1500, 16),
-  ...group([['50002504','拉加冲锋'], ['50005701','猪突猛进'], ['50009101','猪突猛进'], ['50023101','霸主奔袭']], '58', party, 210, '229', 100, 130, 2100, 16),
+  scaledResistance('50035501', '暗影下压', '暗'),
+  scaledResistance('50081701', '太燃了', '火'),
+  ...group([['50000602','灵偶火环'], ['50000702','灼焰火环']], '52', party, 16),
+  ...group([['50002504','拉加冲锋'], ['50005701','猪突猛进'], ['50009101','猪突猛进'], ['50023101','霸主奔袭']], '58', party, 16),
   selfAndPartner('50004202', '角斗重锤', '1001', '地'),
-  ...group([['50005102','岩甲突击'], ['50005202','穿甲突击'], ['50005302','钻山猛击']], '1003', party, 360, '5', 1000, 90, 3600, 16),
-  ...group([['50006901','稚气回旋'], ['50007001','雷暴旋风']], '231', {...partner,elements:['雷']}, 150, '229', 100, 110, 1800, 16),
-  ...group([['50008303','火热跃击'], ['50008403','炎火跃击'], ['50008503','炽火陨星']], '1003', party, 360, '3', 100, 410, 3600, 16),
-  ...group([['50009701','水波冲击'], ['50009801','水波奔涌']], '1003', {...party,elements:['水']}, 360, '3', 100, 410, 3600, 16),
-  ...group([['50013302','援护之助'], ['50013402','援护之域']], '1003', party, 360, '3', 100, 410, 3600, 15),
-  ...group([['50013801','宝石飞射'], ['50013901','赤晶飞射'], ['50014001','炎晶爆袭']], '1229', {...party,elements:['火']}, 150, '5', 1000, 40, 1500, 16),
-  ...group([['50016402','雷灵旋律'], ['50016502','雷鸣协奏'], ['50016602','雷音乐章']], '58', party, 150, '229', 100, 90, 1500, 16),
-  ...group([['50017901','音波'], ['50018001','喧哗音波'], ['50018101','汹涌音波']], '1001', {...party,elements:['暗']}, 90, '1', 100, 30, 900, 16),
-  scaling('50020601','震地回响','1001',party,90,'5',1000,20,900,8),
+  ...group([['50005102','岩甲突击'], ['50005202','穿甲突击'], ['50005302','钻山猛击']], '1003', party, 16),
+  ...group([['50006901','稚气回旋'], ['50007001','雷暴旋风']], '231', {...partner,elements:['雷']}, 16),
+  ...group([['50008303','火热跃击'], ['50008403','炎火跃击'], ['50008503','炽火陨星']], '1003', party, 16),
+  ...group([['50009701','水波冲击'], ['50009801','水波奔涌']], '1003', {...party,elements:['水']}, 16),
+  ...group([['50013302','援护之助'], ['50013402','援护之域']], '1003', party, 15),
+  ...group([['50013801','宝石飞射'], ['50013901','赤晶飞射'], ['50014001','炎晶爆袭']], '1229', {...party,elements:['火']}, 16),
+  ...group([['50016402','雷灵旋律'], ['50016502','雷鸣协奏'], ['50016602','雷音乐章']], '58', party, 16),
+  ...group([['50017901','音波'], ['50018001','喧哗音波'], ['50018101','汹涌音波']], '1001', {...party,elements:['暗']}, 16),
+  scaling('50020601','震地回响','1001',party, 8),
   nebula, starlight,
   { id: '50075503', label: '绒心光线', text: '', reference: petSource + '500755', effects: [
     { kind: 'attribute', target: petSelf, attribute: '1001', amount: 180, maxStacks: 20 },
   ] } as EffectSource,
-  ...group([['50024401','焰哞冲击'], ['50024501','焰牛冲击'], ['50024601','烈焰冲击']], '1001', partner, 90, '1', 100, 30, 900, 16),
+  ...group([['50024401','焰哞冲击'], ['50024501','焰牛冲击'], ['50024601','烈焰冲击']], '1001', partner, 16),
   selfAndPartner('50036001', '暗影爪袭', '7', '暗'),
-  scaling('50037101','摩空速运','1229',party,150,'229',100,90,1500,16),
-  scaling('50075101','森境祝福','55',party,150,'229',100,90,1500,16),
+  scaling('50037101','摩空速运','1229',party, 16),
+  scaling('50075101','森境祝福','55',party, 16),
   mixed, aqua,
-  scaling('50012302', '飞绒风苞', '53', party, 150, '229', 100, 90, 1500, 10),
-  scaling('50012402', '飞绒风域', '53', party, 50, '229', 100, 30, 500, 4, 3),
-  scaling('50012502', '飞绒漫舞', '53', party, 50, '229', 100, 30, 500, 4, 3),
-  scaling('50018502', '幻惑之风', '1229', { ...partner, elements: ['风'] }, 270, '229', 100, 160, 2700, 16),
-  ...[['50025801', '芽之息'], ['50025901', '蓬尾之息'], ['50026001', '萝冠之息']].map(([id, name]) => scaling(id, name, '7', party, 90, '7', 1000, 120, 900, 16)),
-  ...[['50020701', '林木之力'], ['50020801', '松野囚笼'], ['50020901', '森境束缚']].map(([id, name]) => scaling(id, name, '1001', { ...party, elements: ['木'] }, 90, '1', 100, 30, 900, 8)),
-  scaling('50055701', '恶灵吸取', '8', party, 150, '7', 1000, 190, 1500, 12),
-  scaling('50055801', '摄灵领域', '8', party, 150, '7', 1000, 190, 1500, 16),
-  scaledResistance('50009501', '烟雾毒舌', '暗','1'),
-  scaledResistance('50009601', '雾球毒舌', '暗','1'),
-  scaledResistance('50021301', '菇噜噜噜', '暗','1'),
-  scaledResistance('50035401', '下压', '暗','229'),
+  scaling('50012302', '飞绒风苞', '53', party, 10),
+  scaling('50012402', '飞绒风域', '53', party, 4, 3),
+  scaling('50012502', '飞绒漫舞', '53', party, 4, 3),
+  scaling('50018502', '幻惑之风', '1229', { ...partner, elements: ['风'] }, 16),
+  ...[['50025801', '芽之息'], ['50025901', '蓬尾之息'], ['50026001', '萝冠之息']].map(([id, name]) => scaling(id, name, '7', party, 16)),
+  ...[['50020701', '林木之力'], ['50020801', '松野囚笼'], ['50020901', '森境束缚']].map(([id, name]) => scaling(id, name, '1001', { ...party, elements: ['木'] }, 8)),
+  scaling('50055701', '恶灵吸取', '8', party, 12),
+  scaling('50055801', '摄灵领域', '8', party, 16),
+  scaledResistance('50009501', '烟雾毒舌', '暗'),
+  scaledResistance('50009601', '雾球毒舌', '暗'),
+  scaledResistance('50021301', '菇噜噜噜', '暗'),
+  scaledResistance('50035401', '下压', '暗'),
   // 500602018 仅预载；按正文首轮接触注入一次，独立于五秒雾气、三十秒中毒。
-  scaledResistance('50060201', '幽幽雾气', '暗','1',10),
-  scaledResistance('50081801', '燃尽了', '火','229'),
-  scaledResistance('50081901', '噼啪种子', '雷','1'),
-  scaledResistance('50082001', '雷云种子', '雷','1'),
+  scaledResistance('50060201', '幽幽雾气', '暗',10),
+  scaledResistance('50081801', '燃尽了', '火'),
+  scaledResistance('50081901', '噼啪种子', '雷'),
+  scaledResistance('50082001', '雷云种子', '雷'),
   smoke('50089601', '蒜香四溢'),
   smoke('50089701', '充分入味'),
   gaia,
@@ -251,7 +253,7 @@ export const fateGroup = `${fateTraits[0]}:52`;
 for (const id of fateTraits) {
   extraEffects[id] = { id, label:'缘聚', text:'每次施放技能，使友方全体获得「缘」效果，提高造成的火属性伤害；叠满后额外提高5%。', reference: `pet-builds:traits:${id}`, effects:[
     { kind:'attribute', target:party, attribute:'52', duration:16, maxStacks:9,
-      amount:{ base:30, scale:{ basis:'sourceTotal', attribute:'229', per:100, gain:20 }, cap:300 } },
+      amount:nativeScale('520174','52',1) },
   ] };
 }
 
@@ -263,13 +265,9 @@ export function petEffectAt(id: string, level: number): EffectSource | undefined
   return { ...source, effects: source.effects.map(effect => {
     if (effect.kind === 'attribute' && program.fire?.[effect.attribute]) return { ...effect, amount: program.fire[effect.attribute] };
     if (effect.kind === 'resistanceReduction' && program.nebula) return { ...effect, amount: program.nebula };
-    if (effect.kind==='resistanceReduction' && typeof effect.amount!=='number') return {...effect,amount:reductionScale(effect.amount.scale.attribute,level)};
-    if ((effect.kind !== 'attribute' && effect.kind !== 'vulnerability' && effect.kind !== 'attackReduction') || typeof effect.amount === 'number') return effect;
-    const values = program.scales?.[id === '50053701' && effect.kind === 'attribute' && effect.attribute === '1003' ? 1 : 0];
-    if (!values) return effect;
-    const unit = (v: number) => effect.kind === 'attribute' ? Math.round(v * 100) : v;
-    const base = id === '50089601' || id === '50089701' ? values.gain : values.base;
-    return { ...effect, amount: { base: unit(base), cap: unit(values.cap), scale: { ...effect.amount.scale, per: values.per, gain: unit(values.gain) } } };
+    if ((effect.kind !== 'attribute' && effect.kind !== 'resistanceReduction' && effect.kind !== 'attackReduction') || typeof effect.amount === 'number') return effect;
+    const key=effect.kind==='attribute'?effect.attribute:effect.kind;
+    return { ...effect, amount:nativeScale(id,key,level,effect.amount.scale.per) };
   }) };
 }
 

@@ -54,15 +54,16 @@ it('架势增幅仅列作用对象，不能转为敌方易伤或额外触发破�
 });
 
 it('蓝结晶只读冰刺命中及来源基础攻击，五次恶灵摄取只降攻一次，均不提供减防或易伤', () => {
-  for (const [id, expected] of [['500714', 7.43], ['500715', 7.73], ['500750', 2.5]] as const) {
+  for (const id of ['500714','500715','500750']) {
     const s = skill(id), source = petSkillEffects.get(s.id)!;
     const fixed = id === '500750';
-    expect(petAttackDown(s, { 1: 500 })).toMatchObject({ percent: fixed ? 2.5 : 4, seconds: 16 });
+    expect(petAttackDown(s, { 1: 500 })).toMatchObject({ percent: fixed ? 2.5 : 4.096, seconds: 16 });
     expect(petAttackDown(s, { 1: 10000 })?.percent).toBe(fixed ? 2.5 : 15);
     expect(petAttackDown(s, {})?.percent).toBe(fixed ? 2.5 : undefined);
     expect(resolvedReduction(source, 5)).toBe(0);
     expect(resolvedVulnerability(source, { targetKind: 'hero', targetElements: [], sourceBase: {}, sourceTotal: {} })).toEqual({ all: 0, elements: {} });
     const panel = petOutputPanel(builds, id)!;
+    const expected=fixed?2.5:Number(((150+panel.base[1]*5192/10000)/100).toFixed(2));
     expect(attackDownText(s, panel.base)).toContain(`降低 ${expected}%`);
     expect(petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id] }).some(b => b.id === s.id)).toBe(false);
     if (!fixed) {

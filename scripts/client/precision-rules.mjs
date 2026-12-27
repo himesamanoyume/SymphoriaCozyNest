@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { attackTiming } from './attack-timing.mjs';
 import { jointTiming } from './joint-timing.mjs';
 import { petProjectiles } from './pet-projectiles.mjs';
+import { petScales } from './pet-scales.mjs';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
 const fields = text => Object.fromEntries(text.split(';').map(pair => pair.split('=')));
@@ -155,6 +156,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   const projectileRoots={valid:0,invalid:0};
   const attacks=attackTiming(timings,owners);
   const projectiles=petProjectiles(timings,fields);
+  const scales=petScales(elementRows,formulas,fields);
   const joint=jointTiming(jointIds,owners,timings);
   const conditional=conditionalHits(timings,elementRows);
   let healingRef;
@@ -176,6 +178,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
       if (state !== 'OK') continue;
       if (source==='bullet' && kind==='object') attacks.projectile(id,path,text);
       if (source==='skill') {
+        if(kind==='object')scales.read(id,path,type,text);
         projectiles.read(kind,id,path,type,text,track,control);
         if (kind==='link' && ['50003901','50020701','50020801','50020901'].includes(id) && path.startsWith('resources.get_skillResourceMaps[0].get_bulletElements[')) (bulletLinks[id]??=[]).push(+text);
         if(id==='50030901' && kind==='link' && path==='resources.get_skillResourceMaps[0].get_bulletElements[0]')beamElement=+text;
@@ -590,7 +593,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     attackData.petEvents[id].execute=element;
     attackData.petEvents[id].hits=rows.flatMap(([el,f,length])=>Array.from({length:length?Math.ceil(length/12):1},(_,i)=>[f+i*12,el]));
   }
-  return {digest,profiles,marks,contacts,paidVariants,petFrames,repeatWindows,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attackData,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  return {digest,profiles,marks,contacts,paidVariants,petFrames,compilePetScales:scales.finish,repeatWindows,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attackData,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

@@ -3,6 +3,7 @@ import { compilePetPrograms } from '../../scripts/client/pet-programs.mjs';
 import { petPrograms, petProgram } from '../../src/combat/rules/petProgram';
 import { petTechniques, type PetSkillsMap } from '../../src/logic/team';
 import { petEffectAt } from '../../src/logic/petEffects';
+import { resolvedAttributes } from '../../src/logic/effects';
 import { read } from './fixtures/data';
 
 const pets: PetSkillsMap = read('pet-skills'), builds = read('pet-builds');
@@ -43,6 +44,20 @@ it('正文次数只乘对应组，明确合计的火环不重复；低档变动�
   const stale = structuredClone(pets['500001']);
   stale.skills[0].descriptions[0][1] = stale.skills[0].descriptions[0][1].replace('3枚','4枚');
   expect(() => compilePetPrograms({ '500001': stale }, builds)).toThrow(/档位错位/);
+});
+
+it('星云、双属性领域、烟雾和缘聚用原始系数，正文只显示一位小数',()=>{
+  const amount=(id:string,lv:number,sourceTotal:Record<string,number>,self=false)=>resolvedAttributes(petEffectAt(id,lv)!,{
+    targetKind:self?'pet':'hero',targetElements:['暗','风'],isPartner:true,isSelf:self,sourceBase:{},sourceTotal,
+  });
+  expect(amount('50022001',1,{1:1000})[1001]).toBeCloseTo(380.8);
+  expect(amount('50018502',5,{229:1499})[1229]).toBeCloseTo(2698.38);
+  expect(amount('50018502',5,{229:1501})[1229]).toBe(2700);
+  expect(amount('50053701',1,{5:10000})).toMatchObject({1001:321,1003:771});
+  expect(amount('50089601',1,{230:100},true)[222]).toBe(1000);
+  expect(amount('50089701',5,{230:100},true)[222]).toBe(1312.5);
+  expect(amount('50012402',3,{229:100000})[53]).toBe(377);
+  for(const trait of ['520174','520189','520190'])expect(amount(trait,1,{229:1000})[52]).toBe(210);
 });
 
 it('等级到 21 才用二档，雪绒花保留基础档，辅助缩放和暴击按档读取', () => {

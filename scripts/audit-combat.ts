@@ -245,7 +245,8 @@ for (const [petId, pet] of Object.entries(pets)) for (const skill of pet.skills.
   if (/攻击力下降|攻击力降低/.test(text) || down) {
     const expected = text.includes('「蓝结晶」') ? '攻击力降低1.5%，赋予者每有100点基础攻击力，额外降低0.5%，上限不超过15%，持续16秒' : '敌方的攻击力下降2.5%，持续16秒';
     const spike = text.includes('「蓝结晶」');
-    if (!text.includes(expected) || !down || down.spike !== spike || down.seconds !== 16 || down.percent !== (spike ? 4 : 2.5)
+    // 2091 五档 A=-5192，正文「每100点降低0.5%」只保留一位小数。
+    if (!text.includes(expected) || !down || down.spike !== spike || down.seconds !== 16 || down.percent !== (spike ? 4.096 : 2.5)
       || petAttackDown(skill, { 1: 3000 })?.percent !== (spike ? 15 : 2.5)) problems.push(`奇波目标降攻来源或参数变化 ${skill.id}`);
   }
   const profile = builds.pets[petId];

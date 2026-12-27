@@ -116,7 +116,7 @@ for (const pet of pets) {
   petSpecialIds.add(technique);
   jointIds.add(joint);
 }
-const precision=compilePrecision(dir,pages,rows,timings,elementRows,jointIds);
+const {compilePetScales,...precision}=compilePrecision(dir,pages,rows,timings,elementRows,jointIds);
 for (const row of rows('skillsubLogic')) {
   const f = fields(row), id = f.get_skillId;
   logic.set(id, f);
@@ -386,6 +386,7 @@ const pressure = cn.table('template_levelpressure').rows.map((r,i) => {
 });
 if (pressure.length !== 110) throw Error('等级压制表缺档');
 const petTechniques = compilePetPrograms(resources['pet-skills'], resources['pet-builds'], splitTechnique);
+precision.petScales=compilePetScales(petTechniques);
 for(const [id,el,count] of [[50022001,500220002,10],[50031302,500313001,25]]) {
   if(petTechniques[id].some(p=>p.parts[0].nativeElementId!==el || p.parts[0].hits!==count))throw Error(`弹道伤害归属变化 ${id}`);
 }

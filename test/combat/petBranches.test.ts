@@ -42,7 +42,7 @@ it('角斗重锤先按永久面板缩放，再加首领与破架势条件，不�
   const id = '500042';
   const base = petOutputPanel(builds, id)!;
   const normal = run(id).parts[0].outcomes[0].result;
-  const expected = base.totals['1'] + base.base['1'] * Math.min(1500, 150 + base.totals['1'] / 100 * 50) / 10000;
+  const expected = base.totals['1'] + base.base['1'] * Math.min(1500, 150 + base.totals['1'] * 5192 / 10000) / 10000;
   expect(normal.breakdown.base).toBeCloseTo(expected * normal.component.ratio / 100, 5);
   const buffs = (element: string) => petTeamBuffs(pets[id], { isPartner: true, elements: [element] }, { data: builds, profile: builds.pets[id] });
   expect(buffs('风').some(b => b.id === '50004202')).toBe(false);

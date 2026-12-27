@@ -51,8 +51,8 @@ it('资源版本相同而培养档案或因子表更新时，不沿用之前的�
   const rate = (table: PetBuildData, pet = profile) => petTeamBuffs(pets[id], {}, { data: table, profile: pet, build })
     .find(b => b.id === '50026001')!.attributes['7'];
   expect(rate(data)).toBe(900);
-  expect(rate(data, noPulse)).toBeCloseTo(90 + (3156 + 1340) * 0.12);
-  expect(rate(updated, noPulse)).toBeCloseTo(90 + (3156 + 100) * 0.12);
+  expect(rate(data, noPulse)).toBeCloseTo(90 + (3156 + 1340) * 1157 / 10000);
+  expect(rate(updated, noPulse)).toBeCloseTo(90 + (3156 + 100) * 1157 / 10000);
   expect(rate(data)).toBe(900);
 });
 
@@ -60,6 +60,6 @@ it('萝冠之息按实际来源暴击率封顶，不把源脉作为团队平加�
   const id = '500260', profile = data.pets[id];
   const rate = (rank: number) => petTeamBuffs(pets[id], {}, { data, profile,
     build: { ...defaultPetBuild(profile), potentials: { 7: rank } } }).find(b => b.id === '50026001')!.attributes['7'];
-  expect(rate(1)).toBeCloseTo(90 + (3156 + 3375) * 120 / 1000);
+  expect(rate(1)).toBeCloseTo(90 + (3156 + 3375) * 1157 / 10000);
   expect(rate(9)).toBe(900);
 });

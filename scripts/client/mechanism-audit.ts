@@ -16,7 +16,7 @@ import {petPrograms} from '../../src/combat/rules/petProgram';
 import {bridgeWindows,contactFrames} from '../../src/data/combatRules';
 import {packPanel} from '../../src/logic/damageBatch';
 import {petEffectAt} from '../../src/logic/petEffects';
-import {resolvedVulnerability} from '../../src/logic/effects';
+import {resolveAmount,resolvedVulnerability} from '../../src/logic/effects';
 import {mainSkillProgram} from '../../src/combat/rules/mainSkills';
 import {willProgram} from '../../src/combat/rules/will';
 import {defaultPetBuild} from '../../src/logic/petBuild';
@@ -651,6 +651,53 @@ for(const e of statusEffects.filter(e=>raw.techniques.includes(e.id)&&[2081,2085
   }
 }
 verify(resistances.length===150,'减抗缩放分母');
+// 不读编译后的缩放表。按原始对象的目标属性、计算模式和公式，独立取国服同档 A/B/H。
+const scaleChecks=[];
+const axes:Record<string,string>={ATK:'1',DEF:'3',MAXHP:'5',CRI:'7',MASTERY:'229',BREAK_VALUE:'230'};
+const scalingSkills=new Set(raw.techniques.filter(id=>{
+  const skill=Object.values(catalog.pets).flatMap(p=>p.skills).find(s=>s.id===String(id));
+  return skill?.descriptions[0][0].includes('每有');
+}));
+const propertyById=new Map(properties.map(p=>[p.el,p]));
+const unusedFixed=[];
+for(const row of levels) {
+  const id=+row.skillId,el=+row.elementId,level=+row.level,property=propertyById.get(el);
+  const fate=el===520174002&&id===520174;
+  if(!property||(!raw.techniques.includes(id)&&!fate))continue;
+  const p=values(String(row.valueParam),'#');
+  if(!p[8]||!p[2])continue;
+  const formula=pcFormula.get(property.formula)!.functionOutput;
+  // 仅等级表携带 B、H 不足以证明是缩放。盖娅与炽龙另有未被当前技能引用的固定属性。
+  if(formula==='A') {
+    const active=raw.bulletElements.filter(t=>t.skill===id&&!t.player).map(t=>t.el);
+    verify(!property.refs.length&&!active.includes(el)&&property.source==='element',`固定属性归属变化 ${id}/${el}`);
+    if(id===50075201)verify(active.includes(500752008)&&active.includes(540079)&&object(540079).attr===24&&object(540079).params[0]===400,'彩虹之雨受疗与防御对象');
+    if(id===50076601)verify(refs(500766066,id,0).some(r=>r.frame===0)&&object(500766066).attr===8,'燎焰暴伤来源');
+    unusedFixed.push({id,el,level,formula});
+    continue;
+  }
+  verify(scalingSkills.has(id)||fate,`缩放未查 ${id}/${el}`);
+  const axis=axes[/source\.(\w+)\[4\]/.exec(formula)?.[1]??''];
+  const key=p[1]<0?(property.attr===1?'attackReduction':'resistanceReduction'):String(property.attr+(property.mode==='2'?1000:0));
+  const source=petEffectAt(String(id),level)!;
+  const effects=source.effects.filter(e=>(e.kind==='attribute'?e.attribute:e.kind)===key && 'amount' in e&&typeof e.amount!=='number');
+  verify(!!axis&&effects.length>0&&property.condition===1,`缩放源属性 ${id}/${el}`);
+  const threshold=(p[2]-p[8])*10000/p[1];
+  const samples=[0,501,threshold-1,threshold,threshold+1,100000].map(stat=>{
+    const value=stat*p[1]/10000+p[8];
+    const expected=p[1]<0?-Math.max(value,p[2])/100:Math.min(value,p[2]);
+    for(const e of effects) {
+      if(!('amount' in e)||typeof e.amount==='number')continue;
+      const actual=resolveAmount(e.amount,{sourceTotal:{[axis]:stat},sourceBase:{[axis]:stat}});
+      verify(actual!==null&&Math.abs(actual-expected)<1e-7,`原始公式 ${id}/${el}/${level}/${stat}`);
+    }
+    return [stat,expected];
+  });
+  if(fate)for(const alias of ['520189','520190'])verify(same(petEffectAt(alias,1)?.effects,source.effects),`缘聚共用公式 ${alias}`);
+  scaleChecks.push({id,el,level,key,axis,formula,cap:property.formula===2051?'同档正文与B推算':'公式',samples});
+}
+verify(scalingSkills.size===70&&scaleChecks.length===346&&scaleChecks.filter(c=>c.cap!=='公式').length===30,'奇波缩放分母');
+verify(same(unusedFixed.map(t=>t.el).sort(),[500752006,...Array(5).fill(500766059)]),'多参数固定属性分母');
 const grades=[];
 for(const [el,id,min] of [[101003215,101003,1],[101007407,101007,4],[101007408,101007,4],[102001402,102001,1],[107002281,107002,2],
   [107002280,107002,2],[108003171,108003,2],[108003209,108003,0],[111001569,111001,6],[111001570,111001,6],[112002416,112002,2],[199008407,199008,4],[111001567,111001,4]]) {
@@ -786,7 +833,7 @@ for(const maxMs of [1916,1917,1946,1947,1977,2417,4476,4477]) {
 const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{...levelReport,unresolved:levelReport.unresolved.size},
   groups:distribution(tracks,x=>x.status),conditionalGroups:distribution(conditionalGroups,x=>x.scope),branchHits,fireHits,timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
   heroBuilds,checkedFrames,patternFrames,aggregateChecks,wisdomHits,multiPayments:multiPayments.length,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
-  resistanceSamples:resistances.length,gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
+  resistanceSamples:resistances.length,scaleRows:scaleChecks.length,scaleSamples:scaleChecks.reduce((n,c)=>n+c.samples.length,0),gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
   heavyChecks:heavyChecks.length,heavyHits:heavyChecks.reduce((n,v)=>n+v.hits,0),switchChecks:switchChecks.length,
   propertyRefs:distribution(statusEffects,s=>s.evidence),switchRefs:distribution(switches,s=>classifyReference(s.refs)),petPayments:distribution(petPayments,s=>s.scope),
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
@@ -795,7 +842,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  petAudit,burstAudit,branchChecks,rings,resistances,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
+  petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   statusEffects,switches,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});

@@ -15,7 +15,7 @@ import { criticalRules, staticSouls } from '../../src/combat/rules/gear';
 import { petSkillEffects, petExtraEffects } from '../../src/logic/petEffects';
 import { petOpeningIds } from '../../src/combat/rules/petOpening';
 import { techniqueFactorIds } from '../../src/combat/rules/petFactors';
-import { techniqueParts } from '../../src/combat/rules/petHits';
+import { petHitNotes, techniqueParts } from '../../src/combat/rules/petHits';
 import { petStates } from '../../src/combat/rules/petStates';
 import { petAilmentIds, petProcIds } from '../../src/combat/rules/petSecondary';
 import type { DamageComponent, HealComponent } from '../../src/logic/skills';
@@ -387,7 +387,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '50012402' || id === '50012502') return record('操作假设', '按交接后持续在场，2、4、6、8秒叠层并刷新4秒，至多3层；无时刻只按一次有效脉冲', ['timedTransfers', 'petTeamBuffs']);
       if (['50071401', '50071501'].includes(id) && clause.startsWith('「蓝结晶」：')) {
         const el = id === '50071401' ? '500714006' : '500715021';
-        return record('操作假设', '仅冰刺命中时按最高档正文和奇波基础攻击估算降攻；客户端B、H对应上限和基础值，公式与斜率取整未核实。不计减防或易伤', ['petAttackDown', `hero-damage-local:${id}:${level}:${el}`]);
+        return record('操作假设', '仅冰刺命中时按公式2091及同档A、B、H计算降攻，来源取奇波基础攻击估算。不计减防或易伤', ['petAttackDown', `hero-damage-local:${id}:${level}:${el}`]);
       }
       if (['50000202', '50000302', '50000404', '50075201'].includes(id) && clause.includes('受治疗效果提高·小')) {
         return record('操作假设', '涟漪限定水属性，彩虹之雨按领域内估算；同名受疗4%只计一次，仅用于后续角色与装备治疗，不倒灌轴首奇波回复', ['petEffectGroup', 'healingReport']);
@@ -450,7 +450,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '50022001' && /黑暗星云/.test(clause)) return record('操作假设', '十枚飞弹近身接触，第134帧加攻，漩涡九击按动作末估算并合计施加一层减抗，之后爆炸受益', ['contactLayers', 'secondaryParts']);
       if (petAilmentIds.has(id) && /裂伤|中毒/.test(clause)) return record('操作假设', '特技直接赋予一次，按完整30跳估算', [id]);
       const parts = techniqueParts(pet).filter(p => p.sourceText.includes(clause));
-      if (parts.length && parts.every(p => p.nativeElementId)) return record('操作假设', '同级客户端参数与正文匹配，按全中估算', parts.map(p => String(p.nativeElementId)));
+      if (parts.length && parts.every(p => p.nativeElementId)) return record('操作假设', petHitNotes[id]??'同级客户端参数与正文匹配，按全中估算', parts.map(p => String(p.nativeElementId)));
       if (parts.length) return record('操作假设', '轴首特技按全中解析');
     }
     if (kind === 'factor') {
