@@ -63,6 +63,7 @@ export interface RotationData {
 }
 
 export type RotationEffectKind =
+  | import('./customEffects').AttributeKind | 'resistanceReduction' | 'mitigationReduction'
   | 'damage' | 'allElement' | 'overloadDamage' | 'vulnerability' | 'vulnerabilityElement'
   | 'overloadElement' | 'defenseReduction' | 'flatDefenseReduction'
   | 'breakDamage' | 'breakNonOverload' | 'efficiency' | 'butterflyReduction' | 'abyss';
@@ -76,7 +77,10 @@ export interface RotationPresetEffect {
 export interface RotationCustomEffect {
   id: string;
   name: string;
-  scope: 'team' | 'actor' | 'enemy';
+  scope: 'team' | 'actor' | 'enemy' | 'leader' | 'heroes' | 'pets' | 'target';
+  /** 缺省等同旧存档：开场已有指定层数。触发型从零开始，stacks 表示上限。 */
+  trigger?: import('./customEffects').EffectTrigger;
+  condition?: 'broken' | 'intact' | 'enraged' | 'boss';
   actor?: number;
   kind: RotationEffectKind;
   element?: string;
@@ -327,6 +331,7 @@ export interface RotationBuffSnapshot {
   name: string;
   stacks: number;
   remainingMs: number | null;
+  expectedStacks?: boolean;
   kind: RotationEffectKind | 'resistanceReduction' | 'mitigationReduction';
   value: number;
   description?: string;

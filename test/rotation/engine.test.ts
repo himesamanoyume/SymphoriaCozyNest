@@ -64,6 +64,62 @@ const buffSetup = (panel: Record<string, number>, overrides: Partial<RotationBuf
 });
 
 describe('排轴模拟', () => {
+  describe('自定义事件',()=>{
+    const base={id:'custom',name:'试验',kind:'damage' as const,scope:'team' as const,value:10,stacks:3,durationMs:0};
+    const target=enemy('a',1e7,{toughness:100,toughnessMax:100,breakDurationMs:1500});
+    const input={actors,data,waves:[{id:'w',name:'一',gapMs:0,enemies:[target,target]}],segments:[]};
+    const hit=segment('hit');
+    it('最早到期、整组刷新、满层替换和冷却等号分别计时，分叉不串层',()=>{
+      for(const independent of [true,false]) {
+        const effects=[{...base,stacks:2,trigger:{event:'hit' as const,cooldownMs:1100,independent},durationMs:2400}];
+        const runner=createRotationRunner({...input,effects});
+        const strike={...hit,durationMs:1100};
+        runner.step(strike);
+        const fork=runner.clone();
+        runner.step(strike);
+        runner.step(strike);
+        runner.step({...hit,durationMs:1400});
+        expect(runner.finish().rows.map(r=>r.damage)).toEqual([1000,1100,1200,independent?1100:1200]);
+        fork.step(hit);
+        fork.step(hit);
+        expect(fork.finish().rows.map(r=>r.damage)).toEqual([1000,1100,1100]);
+      }
+    });
+    it('破坏期间逐目标生效，恢复事件从实际到期时刻起算，无架势目标不借用',()=>{
+      const effects=[{...base,condition:'broken' as const,stacks:1},
+        {...base,id:'恢复',scope:'target' as const,trigger:{event:'restored' as const},durationMs:1500,value:25}];
+      const both={...hit,targets:2};
+      const args={...input,effects,segments:[segment('break',{component:component('break',100,1,{nativeElementId:99})}),both,both,both]};
+      const r=simulateRotation(args);
+      expect(r.rows.map(row=>row.calculations?.map(c=>c.actual))).toEqual([[1000],[1100,1000],[1250,1000],[1000,1000]]);
+      expect(r.rows[1].buffs[0].remainingMs).toBe(500);
+      expect(r.rows[2].buffs[0].remainingMs).toBe(1000);
+      expect(simulateRotation({...args,collectRows:false}).totalDamage).toBe(7350);
+    });
+    it('获印按实收枚数，满库存和旁元素不触发；每次施放只算一次',()=>{
+      const gain={...hit,produce:{风:3,火:1}};
+      const effects=[{...base,stacks:10,trigger:{event:'gain' as const,element:'风',perMark:true}}];
+      const r=simulateRotation({...input,effects,segments:[gain,gain,gain,hit]});
+      expect(r.rows.map(row=>row.damage)).toEqual([1000,1300,1500,1500]);
+      const casts=simulateRotation({...input,effects:[{...base,trigger:{event:'cast',source:'leader',action:'星携技'}}],
+        segments:[hit,{...hit,kind:'星携技',component:component('c',100,2)},hit]});
+      expect(casts.rows.map(r=>r.damage)).toEqual([1000,1100,1100,1100]);
+    });
+    it('特技给全队加攻击，命中只标记实际目标；切换主控后只给在场角色加元素伤害',()=>{
+      const r=simulateRotation({...input,actors:[...actors,{...actors[0],index:1}],effects:[
+        {...base,kind:'attack',trigger:{event:'petCast'}},
+        {...base,id:'点名',kind:'vulnerability',scope:'target',trigger:{event:'hit',source:'pet'}},
+        {...base,id:'主控',kind:'elementDamage',scope:'leader',element:'风',stacks:1}],
+        segments:[{...hit,source:'pet'}, {...hit,actor:1,targets:2}]});
+      expect(r.rows.map(row=>row.calculations?.map(c=>c.actual))).toEqual([[1100],[1331,1210]]);
+    });
+    it('每秒在空闲期间继续触发，行前事件叠层不乘队员人数，时限不含终点',()=>{
+      const r=simulateRotation({...input,actors:[...actors,{...actors[0],index:1}],effects:[
+        {...base,trigger:{event:'second'},durationMs:1000},
+        {...base,id:'闪避',trigger:{event:'dodge'},durationMs:2000}],segments:[{...hit,source:'idle',delayMs:6000,beforeAction:{dodge:true}},hit,hit]});
+      expect(r.rows.map(row=>row.damage)).toEqual([0,1200,1100]);
+    });
+  });
   it('自定义减防与常驻来源分类型择强，强项过期后弱项接替，逐击说明只归因实际生效值',()=>{
     const actor={...actors[0],selfMods:{defenseReduction:8,flatDefenseReduction:60},buffs:buffSetup(actors[0].panel,{
       static:[{id:'pet',owner:0,name:'奇波减防',scope:'enemy',mods:{defenseReduction:12,flatDefenseReduction:80},durationMs:4000}],

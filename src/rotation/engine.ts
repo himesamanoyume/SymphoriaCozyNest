@@ -33,6 +33,7 @@ import { applyGains, healingPulses, petPulse, pulseGains, restore, restorePet, s
 import { interruptFollow, missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
 import { extraWood } from '../combat/rules/symphoria';
 import { abyssCritical, abyssSetup } from './abyss';
+import { compileCustomEffects, effectValue, receives } from './customEffects';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
 import { petAilmentIds } from '../combat/rules/petSecondary';
@@ -99,30 +100,15 @@ interface ActorSnapshot {
   explanation?: { stats: StatsResult; sources: RotationModSource[] };
 }
 
-function customEffectSources(effects: RotationSimulateInput['effects'], actor: number, timeMs: number): RotationModSource[] {
-  const out: RotationModSource[] = [];
-  for (const effect of effects) {
-    if (effect.kind === 'butterflyReduction' || effect.kind === 'abyss') continue;
-    if (effect.scope === 'actor' && effect.actor !== actor) continue;
-    if (effect.scope === 'team' && actor < 0) continue;
-    if (!activeAt(effect.durationMs, timeMs)) continue;
-    const value = effect.value * Math.max(1, effect.stacks);
-    if (!Number.isFinite(value) || value === 0 || effect.kind === 'efficiency') continue;
-    const kind = effect.kind === 'vulnerabilityElement' ? 'vulnerability' : effect.kind;
-    out.push({ label: `自定义效果 · ${effect.name}`, kind, ...(effect.element ? { element: effect.element } : {}), value });
-  }
-  return out;
-}
-
 /** 说明只在打开这一击时拆分来源。单独捕获本击数据，避免闭包留住执行器、整条轴或后续时刻。 */
 function withExplanation(calc: RotationRowCalculation, attributes: RotationSimulateInput['attributes'],
-  detail: ActorSnapshot['explanation'], effects: RotationSimulateInput['effects'], actor: number, time: number) {
+  detail: ActorSnapshot['explanation']) {
   if (!attributes || !detail) return calc;
   let cached: RotationRowCalculation['explanation'];
   Object.defineProperty(calc, 'explanation', { enumerable:true, get() {
     if (cached) return cached;
     // 排轴保留的是每个来源的完整数值。和实际乘区一致，固定与百分比减防各只归给最高的一项。
-    const sources=[...detail.sources,...customEffectSources(effects,actor,time)];
+    const sources=detail.sources;
     const selfMods={...detail.stats.selfMods};
     const winners=new Set<RotationModSource>();
     for (const kind of ['defenseReduction','flatDefenseReduction'] as const) {
@@ -188,6 +174,7 @@ interface ElectricCycle {
 }
 
 interface SimState {
+  custom?:ReturnType<typeof compileCustomEffects>;
   time: number;
   recovery?:{start:number;end:number;actor:number;row:number;windows:ReturnType<typeof recoveryWindows>};
   waveIndex: number;
@@ -363,6 +350,7 @@ function cloneEnemyState(enemy: EnemyState): EnemyState {
 function cloneState(state: SimState): SimState {
   return {
     ...state,
+    custom:state.custom && {...state.custom,battle:state.custom.battle.clone()},
     waves: state.waves.map(wave => wave.map(cloneEnemyState)),
     readyAt: new Map(state.readyAt),
     echoDue: new Map([...state.echoDue].map(([actor, due]) => [actor, [...due]])),
@@ -477,13 +465,32 @@ function triggerActionMatch(triggerAction: string | undefined, action: string | 
 function advanceBattles(state: SimState, time: number): void {
   // 事件程序的 Stack.seconds 以秒为单位，而排轴时钟以毫秒推进。
   for (const battle of state.battles.values()) battle.advance(time / 1000);
+  const custom=state.custom;
+  if (!custom || time===custom.now) return;
+  const pending:{time:number;kind:'second'|'restored';enemies?:string[]}[]=[];
+  if(custom.listens.has('second')) for(let t=(Math.floor(custom.now/1000)+1)*1000;t<=time;t+=1000)pending.push({time:t,kind:'second'});
+  if(custom.listens.has('restored')) for(const enemy of state.waves[state.waveIndex]??[]) {
+    if(enemy.alive&&enemy.broken&&enemy.brokenUntil>custom.now&&enemy.brokenUntil<=time)
+      pending.push({time:enemy.brokenUntil,kind:'restored',enemies:[enemy.instance]});
+  }
+  for(const entry of pending.sort((a,b)=>a.time-b.time))custom.battle.dispatch({...entry,time:entry.time/1000,
+    actor:'main',owner:state.prevActor,controlled:true,inventory:state.marks});
+  custom.battle.advance(time/1000);
+  custom.now=time;
+}
+
+function customEvent(state:SimState,owner:number,event:Omit<Event,'actor'>,actor='main') {
+  if(!state.custom?.listens.has(event.kind))return;
+  state.custom.battle.dispatch({...event,actor,owner,controlled:owner===(state.prevActor??owner),inventory:event.inventory??state.marks});
 }
 
 function dispatchBattleEvent(state: SimState, sourceActor: number, event: Omit<Event, 'actor'>,
   origin:'main'|'pet'|'summon'='main',shieldRecipient=state.prevActor): void {
+  customEvent(state,sourceActor,event,event.kind==='petCast'?'pet':origin);
   for (const [owner, battle] of state.battles) {
     const actor=event.kind==='inventory' ? 'main' : owner===sourceActor ? origin : 'party';
     const events=battle.dispatch({ ...event, actor });
+    if(state.custom)for(const emitted of events.slice(1))customEvent(state,owner,emitted);
     for (const emitted of events.slice(1)) if (emitted.kind==='shield' && emitted.target==='party') {
       // 全队获得护盾，只有此时在场的携带者满足「攀高的幼崽」。离场盾按交接给下一人估算。
       if (shieldRecipient!==undefined && shieldRecipient!==owner) state.battles.get(shieldRecipient)?.dispatch({...emitted,actor:'party',target:'main'});
@@ -708,6 +715,27 @@ function evaluateActorSnapshot(
   // 技能/奇波/定弦正文触发的限时增益，以及开场常驻增益。
   const applicable = new Map<string, ActiveTimedBuff>();
   const stagger: Record<string,number> = {};
+  if(state.custom) {
+    const {battle,regular,scoped}=state.custom;
+    for(const effect of regular) {
+      if(!receives(effect,actorIndex,active,heroMode,enemy))continue;
+      const instance=scoped.has(effect.id)?enemy?.instance:undefined;
+      const count=battle.stacks(effect.id,instance);
+      if(!count)continue;
+      const {attributes,mods:extra,efficiency}=effectValue(effect,count);
+      const label=`自定义效果 · ${effect.name}`;
+      if(attributes)bundles.push({name:label,attributes,white:false,stacks:count});
+      if(efficiency)stagger['*']=(stagger['*']??0)+efficiency;
+      if(extra)mods=mergeTeamMods(mods,extra);
+      if(!detail)continue;
+      if(extra)pushMods(label,extra);
+      const seconds=battle.remainingSeconds(effect.id,instance);
+      const until=effect.condition==='broken'?enemy?.brokenUntil:effect.condition==='enraged'?enemy?.rageUntil:undefined;
+      const remaining=Math.min(seconds===null?Infinity:Math.round(seconds*1000),until===undefined?Infinity:until-time);
+      addSnapshot({id:effect.id,name:effect.name,stacks:count,remainingMs:Number.isFinite(remaining)?remaining:null,
+        kind:effect.kind,value:effect.value,description:effect.description});
+    }
+  }
   for (const store of [state.buffs, enemy?.debuffs]) if (store) for (const entry of store.values()) {
     const def = entry.def;
     if (!detail) {
@@ -793,13 +821,7 @@ function evaluateActorSnapshot(
     };
   } else {
     panel = { ...basePanel };
-    for (const bundle of bundles) {
-      for (const [id, value] of Object.entries(bundle.attributes)) {
-        if (id === '2001') { panel['1']=(panel['1']??0)+value; continue; }
-        if (id === '1001' || id === '1003' || id === '1005' || id === '1229') continue;
-        panel[id] = (panel[id] ?? 0) + value;
-      }
-    }
+    for (const bundle of bundles) addPetAttributes(panel,basePanel,bundle.attributes);
   }
   return { panel, mods, stagger, validUntil, bonuses:bundles, buffs: snapshots, ...(explanation ? { explanation } : {}) };
 }
@@ -864,71 +886,6 @@ function skillStatesSnapshot(state: SimState, actors: RotationActorBuild[], time
       ...(ultSkillId ? { ultSkillId } : {}),
       ...(petSkillId ? { petSkillId } : {}),
     };
-  });
-}
-
-function activeAt(effectMs: number, timeMs: number): boolean {
-  return effectMs === 0 || timeMs < effectMs;
-}
-
-function addVulnerability(map: Record<string, number>, element: string, value: number): void {
-  map[element] = (map[element] || 0) + value;
-}
-
-function addOverload(map: Record<string, number>, element: string, value: number): void {
-  map[element] = (map[element] || 0) + value;
-}
-
-/** 将自定义 Buff/Debuff 按生效时刻合并到基础 TeamMods。 */
-export function activeTeamMods(
-  base: TeamMods | undefined,
-  effects: RotationSimulateInput['effects'],
-  actor: number,
-  timeMs: number,
-): TeamMods {
-  const out: TeamMods = { ...(base ?? {}) };
-  if (base?.vulnerabilityElement) out.vulnerabilityElement = { ...base.vulnerabilityElement };
-  if (base?.overloadElement) out.overloadElement = { ...base.overloadElement };
-  const add = (kind: keyof TeamMods, value: number) => {
-    if (kind === 'vulnerabilityElement' || kind === 'overloadElement' || kind==='resistanceReduction') return;
-    if (kind==='defenseReduction' || kind==='flatDefenseReduction') {
-      out[kind]=Math.max(out[kind]??0,value);
-      return;
-    }
-    (out[kind] as number) = (Number(out[kind]) || 0) + value;
-  };
-  for (const effect of effects) {
-    if (effect.kind === 'butterflyReduction') continue;
-    if (effect.scope === 'actor' && effect.actor !== actor) continue;
-    if (effect.scope === 'team' && actor < 0) continue;
-    if (!activeAt(effect.durationMs, timeMs)) continue;
-    const amount = effect.value * Math.max(1, effect.stacks);
-    if (!Number.isFinite(amount) || amount === 0) continue;
-    if (effect.kind === 'vulnerabilityElement') {
-      addVulnerability(out.vulnerabilityElement ??= {}, effect.element || '无', amount);
-    } else if (effect.kind === 'overloadElement') {
-      addOverload(out.overloadElement ??= {}, effect.element || '无', amount);
-    } else if (effect.kind !== 'efficiency' && effect.kind !== 'abyss') {
-      add(effect.kind, amount);
-    }
-  }
-  return out;
-}
-
-export function activeBuffs(effects: RotationSimulateInput['effects'], actor: number, timeMs: number): RotationBuffSnapshot[] {
-  return effects.flatMap(effect => {
-    if (effect.kind === 'butterflyReduction' || effect.kind === 'abyss') return [];
-    if (effect.scope === 'actor' && effect.actor !== actor) return [];
-    if (!activeAt(effect.durationMs, timeMs)) return [];
-    return [{
-      id: effect.id,
-      name: effect.name,
-      stacks: Math.max(1, effect.stacks),
-      remainingMs: effect.durationMs > 0 ? Math.max(0, effect.durationMs - timeMs) : null,
-      kind: effect.kind,
-      value: effect.value,
-      ...(effect.description ? { description: effect.description } : {}),
-    }];
   });
 }
 
@@ -1061,6 +1018,7 @@ export class RotationRunner {
     } else {
       const abyss = new Map(input.actors.map((actor, i) => [actor.index, abyssSetup(input.effects, actor.index, i === 0,actor.profession)]));
       this.state = {
+        custom:compileCustomEffects(input.effects),
         abyss, abyssIds: new Set(input.effects.flatMap(e => e.kind === 'abyss' && e.presetId ? [e.presetId] : [])),
         time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: input.actors.find(a => a.index === 0)?.index,
         readyAt: new Map(), echoDue: new Map(), triggerDue: new Map(), follows: new Map(), cycles: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
@@ -1096,6 +1054,7 @@ export class RotationRunner {
       state.pets.set(actor,history);
     }
     state.battles.get(actor)?.dispatch({kind:'fieldEnter',actor:'main'});
+    customEvent(state,actor,{kind:'fieldEnter'});
     runTriggersForActor(state,this.actorMap,actor,state.time,{on:'enter'});
   }
 
@@ -1280,13 +1239,12 @@ export class RotationRunner {
       const calc:RotationRowCalculation={wave:base.wave,enemyName:base.enemyName,result:base.result,panel:base.panel,snapshotMs:time-dot.tick*dot.interval,
         outcomes:base.outcomes,rageReduction:base.rageReduction,rageCustom:base.rageCustom,actual:damage,expected,buffs:dot.buffs,
         get explanation(){return base.explanation;}};
-      const effects=part.source==='pet'?this.input.effects.filter(effect=>effect.scope!=='actor'):this.input.effects;
       const snapshot=evaluateActorSnapshot(state,this.actorMap,part.actor,part,time,part.source==='hero',enemy,active);
       state.rows.push({index:state.rows.length,segmentId:part.id,actor:part.actor,actorName:this.actorMap.get(part.actor)!.name,
         skillId:part.skillId,skillTitle:part.skillTitle,componentName:component.name,category:component.category,
         derived:component.category==='奇波附伤'?'奇波附伤':'火印记灼烧',type:component.type,element:component.element,
         startMs:time,endMs:time,timeMs:time,durationMs:0,chainMs:0,delayMs:0,targetCount:1,hit:dot.tick,hitTotal:dot.ticks,
-        damage,calculations:[calc],enemies:this.snapshots(time),buffs:[...activeBuffs(effects,part.actor,time),...snapshot.buffs],marks:{...state.marks},marksBefore:{...state.marks},
+        damage,calculations:[calc],enemies:this.snapshots(time),buffs:snapshot.buffs,marks:{...state.marks},marksBefore:{...state.marks},
         skillStates:skillStatesSnapshot(state,this.input.actors,time),energy:energySnapshot(state)});
     }
     advanceWave(state,this.input.waves,time,this.input.effects,this.maxMs);
@@ -1529,7 +1487,7 @@ export class RotationRunner {
       type: segment.component.type, category: segment.component.category,
       startMs: timeMs, endMs: timeMs, timeMs, durationMs: segment.durationMs, chainMs: 0,
       delayMs: segment.delayMs, targetCount: 0, damage: 0, skipped: reason,
-      enemies: this.snapshots(timeMs), buffs: activeBuffs(this.input.effects, segment.actor, timeMs),
+      enemies: this.snapshots(timeMs), buffs: evaluateActorSnapshot(state,this.actorMap,segment.actor,segment,timeMs,segment.source!=='pet',waveAlive(state,state.waveIndex)[0],state.prevActor).buffs,
       marks: { ...marks }, marksBefore: { ...marks }, ...(carry ? { carry } : {}),
       skillStates: skillStatesSnapshot(state, this.input.actors, timeMs),
       energy: energySnapshot(state),
@@ -1702,7 +1660,7 @@ export class RotationRunner {
       state.rows.push({index:state.rows.length,segmentId:source.id,actor:actor.index,actorName:actor.name,
         skillId:action.skillId,skillTitle:action.skillTitle,componentName:`拾取${seed.picked}颗${seed.item}`,
         element:'无',type:'normal',category:'拾取',startMs:time,endMs:time,timeMs:time,durationMs:0,chainMs:0,
-        delayMs:action.delayMs,targetCount:0,damage:0,enemies:this.snapshots(time),buffs:[...activeBuffs(this.input.effects,actor.index,time),...snapshot.buffs],
+        delayMs:action.delayMs,targetCount:0,damage:0,enemies:this.snapshots(time),buffs:snapshot.buffs,
         marks:{...state.marks},marksBefore:{...state.marks},skillStates:skillStatesSnapshot(state,this.input.actors,time),energy:energySnapshot(state)});
     }
     return {ok:true};
@@ -1740,7 +1698,7 @@ export class RotationRunner {
           skillId: action.skillId, skillTitle: action.skillTitle, componentName: action.component.name,
           element: action.component.element, type: action.component.type, category: action.component.category,
           startMs: start, endMs: end, timeMs: end, durationMs: wait, chainMs: wait, delayMs: wait, targetCount: 0,
-          damage: 0, enemies: this.snapshots(end), buffs: [...activeBuffs(this.input.effects, owner, end), ...snapshot.buffs],
+          damage: 0, enemies: this.snapshots(end), buffs: snapshot.buffs,
           marks: { ...state.marks }, marksBefore: { ...state.marks },
           skillStates: skillStatesSnapshot(state, this.input.actors, end),
           energy: energySnapshot(state),
@@ -2236,12 +2194,12 @@ export class RotationRunner {
       }
       if (state.time > end) end = state.time;
     }
-    expireEnemies(state, end);
     this.recoverUntil(Math.max(start,state.time), end, action.actor);
     if (!tick && energy && action.source === 'pet' && actor.petResources?.afterCast) energy.petBoostUntil = end + 16000;
     // 米蒂第0帧已启动；艾妮丝与首击同帧注入，首次治疗随施放事件派发。
     if (!tick && energy && action.source === 'hero' && !follow && !fromStart && !bond) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
+    expireEnemies(state, end);
     const actCast = options.summonHit?.cast ?? options.petCycle?.cast ?? state.actions + 1;
     if (wisdom) {
       const prior=[...state.cycles.values()].filter(c=>c.kind==='智慧之灵' && c.action.actor===actor.index);
@@ -2290,10 +2248,10 @@ export class RotationRunner {
     const snapshotFor = (kind: string, enemy: EnemyState, segment = action, harmony?:string): ActorSnapshot => {
       const rev = [...state.battles.values()].map(battle => battle.revision).join(',');
       // 战斗程序在层数改变和到期时递增 revision。展示行还需要精确的剩余时长，仍按每个时点取快照。
-      const key = `${enemy.instance}|${enemy.broken}|${action.actor}|${segment.source}|${kind}|${harmony??''}|${this.collectRows?end:0}|${state.buffRevision}|${rev}`;
+      const key = `${enemy.instance}|${enemy.broken}|${enemy.enraged}|${action.actor}|${segment.source}|${kind}|${harmony??''}|${this.collectRows?end:0}|${state.buffRevision}|${rev}|${state.custom?.battle.revision??0}`;
       let snapshot = snapshotCache.get(key);
       if (!snapshot || !this.collectRows && end>=snapshot.validUntil) {
-        snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet', enemy,options.active,harmony,this.collectRows);
+        snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet', enemy,options.active??state.prevActor,harmony,this.collectRows);
         snapshotCache.set(key, snapshot);
       }
       return snapshot;
@@ -2372,7 +2330,7 @@ export class RotationRunner {
         if (pet.factors.some(f=>f.id==='533824')) history.luckyUntil=[...(history.luckyUntil??[]).filter(t=>t>end),end+10000];
         state.pets.set(actor.index,history);
       }
-      dispatchBattleEvent(state, action.actor, { kind: 'petCast', skill: action.skillId, cast: actCast });
+      dispatchBattleEvent(state, action.actor, { kind: 'petCast', skill: action.skillId, cast: actCast,enemies:instances(castTargets) });
       runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'petCast', action: '奇波特技', skillId: action.skillId }, castTargets);
       if (petBuffAt===undefined && petEventFrames[action.skillId]?.buff && action.skillId!=='50005601')
         runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEffect',skillId:action.skillId},castTargets);
@@ -2400,7 +2358,6 @@ export class RotationRunner {
       planned.find(p=>!p.skipped && p.part.component.mark)?.part.consume.地??0:0;
     const contact = action.source === 'hero' && actor.heroId && energy ? contactRecovery(actor.heroId, energy) : undefined;
     const uncertain = contact ? new Set<string>() : undefined;
-    const petEffects = this.input.effects.filter(effect => effect.scope !== 'actor');
     const keen=state.abyssIds.has('1010005') && action.source==='hero';
     const stats:StatsResult|undefined=actor.buffs?.stats ?? (keen ? {raw:actor.panel,totals:actor.panel,whiteTotals:actor.panel,
       axisSources:[],bundles:[],equipment:[],sets:[],effects:[],affixLevels:{},selfMods:actor.selfMods} : undefined);
@@ -2511,7 +2468,6 @@ export class RotationRunner {
       if (firstInPart && stageSignal?.afterHit===0 && !bond) signal(stageSignal.kind);
       if (firstInPart && contacts?.enhancedBasic) signal('enhancedBasic');
       if (hero==='109002' && part.component.basicStage===6 && !sixth) { signal('courage'); sixth=true; }
-      const effects = part.source === 'pet' ? petEffects : this.input.effects;
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const igniteCast = firstInPart && !blooming && !tick && part.source === 'hero' && !isSummonHit(part.component)
         && rememberAction(forms, actor, part, actionKind, ignite?start+split.cast:buffAt??end, item === planned[0]);
@@ -2568,15 +2524,10 @@ export class RotationRunner {
             bonuses:snapshot.bonuses,modifiers:[],allElement:0,overloadDamage:0}});
           state.critical.set(actor.index,distribution.save());
         }
-        const custom = activeTeamMods(undefined, effects, action.actor, end);
-        const efficiencyFor = (index:number) => effects.filter(effect => (effect.scope === 'team' || (effect.scope === 'actor' && effect.actor === index))
-            && effect.kind === 'efficiency' && activeAt(effect.durationMs, end))
-            .reduce((sum, effect) => sum + effect.value * Math.max(1, effect.stacks) / 100, 0);
-        const extraEfficiency = efficiencyFor(part.actor);
         let hitDamage = 0;
         let hitAny = false;
         const brokenTargets:string[]=[];
-        let hitBroken = false;
+        const alreadyBroken:string[]=[];
         let killedAny = false;
         let hoofChance=0;
         const calculations: NonNullable<RotationRow['calculations']> = [];
@@ -2587,10 +2538,10 @@ export class RotationRunner {
           hitAny = true;
           if (hero==='101003' && actionKind==='星鸣技' && single.nativeSkillId==='10100312') enemy.fireworkUntil=end+10000;
           const target = damageTarget(enemy,single.element,advantageBonus);
-          if (target.broken) hitBroken=true;
+          if (target.broken) alreadyBroken.push(enemy.instance);
           const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source,harmony);
           comboTargets?.set(enemy,current);
-          const mods = mergeTeamMods(current.mods, custom);
+          const mods = current.mods;
           const strike = (petStrike?jointRoll:roll)?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts);
           // 同一击共享暴击概率和装备叠层，但按每个敌人自己的破架势条件重算面板。
           let panel = strike?.panel ?? current.panel;
@@ -2623,15 +2574,15 @@ export class RotationRunner {
             }
             calculations.push(withExplanation({
               wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel, result:result!,
-              ...(targets.length>1 ? {buffs:[...activeBuffs(effects,part.actor,end),...current.buffs]} : {}),
+              ...(targets.length>1 ? {buffs:current.buffs} : {}),
               ...(outcomes && (outcomes.length>1 || branches && outcomes[0].labels.length) ? {outcomes} : {}),
               rageReduction: single.type === 'true' ? undefined : enemy.rageReduction,rageCustom:enemy.rageCustom,
-            },this.input.attributes,explained.explanation,effects,action.actor,end));
+            },this.input.attributes,explained.explanation));
           }
           if (item.burn) {
             const interval=markEffects.burn.interval;
             state.dots.push({instance:enemy.instance,part,next:end+interval,interval,tick:0,ticks:hits,fullExpected:damage*hits,settled:0,refreshedAt:0,
-              calculation:calculations[calculations.length-1],buffs:this.collectRows?[...activeBuffs(effects,part.actor,end),...current.buffs]:undefined});
+              calculation:calculations[calculations.length-1],buffs:this.collectRows?current.buffs:undefined});
             continue;
           }
           enemy.hp = Math.max(0, enemy.hp - damage);
@@ -2640,7 +2591,7 @@ export class RotationRunner {
           if (enemy.alive && enemy.canBreak && !enemy.broken && enemy.toughness > 0) {
             const sourceBreak = Number(panel['230'] ?? 0);
             // 同组先择强，不同来源与面板效率按百分点加算估计，受击后才影响下一击。
-            const efficiency = Math.max(0,1+(panel['222']??0)/10000+extraEfficiency+
+            const efficiency = Math.max(0,1+(panel['222']??0)/10000+
               ((current.stagger['*']??0)+(current.stagger[primaryElement(single.element)]??0))/100);
             // 破韧值（230）× 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减。
             // 普通命中仅按来源属性削韧，不按敌人的架势上限扣减。
@@ -2719,10 +2670,15 @@ export class RotationRunner {
             kind: 'hit', action: partKind, skill: hitSkillId, cast: actCast, hit: thisHit, enemies,
             damageType: part.component.type, element: hitElement, inventory: { ...state.marks },
           } as const;
-          if (isSummonHit(single) || part.source==='pet' || single.secondary && !contacts?.finish) state.battles.get(action.actor)?.dispatch({ ...hitEvent, actor: part.source==='pet'?'pet':isSummonHit(single)?'summon':'secondary' });
+          if (isSummonHit(single) || part.source==='pet' || single.secondary && !contacts?.finish) {
+            const origin=part.source==='pet'?'pet':isSummonHit(single)?'summon':'secondary';
+            state.battles.get(action.actor)?.dispatch({ ...hitEvent, actor:origin });
+            customEvent(state,action.actor,hitEvent,origin);
+            if(alreadyBroken.length)customEvent(state,action.actor,{...hitEvent,kind:'brokenHit',enemies:alreadyBroken},origin);
+          }
           else {
             dispatchBattleEvent(state, action.actor, hitEvent);
-            if (hitBroken) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'brokenHit'});
+            if (alreadyBroken.length) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'brokenHit',enemies:alreadyBroken});
             if (partKind==='重击' && single.type==='normal' && !single.secondary) {
               // 蓄电三箭共读产印前的库存，额外箭矢只有直击触发，不自行复制本体伤害。
               const arrows=charged && hitIndex===0 && single.nativeElementId===108003126 ? 3 : 1;
@@ -2747,6 +2703,7 @@ export class RotationRunner {
           if (contacts?.thorns===hitIndex+1) dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'hit', skill: partSkillId, cast: actCast, enemies });
           if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && thisHit === 1)) {
             state.battles.get(action.actor)?.dispatch({kind:'soulShadow',actor:'summon',skill:hitSkillId,cast:actCast,hit:thisHit,enemies});
+            customEvent(state,action.actor,{...hitEvent,kind:'soulShadow'},'summon');
           }
           runTriggersForActor(state, this.actorMap, action.actor, end, {
             on: 'hit', source:part.source,action: partKind, skillId: hitSkillId, element: hitElement, damageType: part.component.type, petStage:part.component.petStage,
@@ -2817,7 +2774,7 @@ export class RotationRunner {
               : options.discharge ? {hit:(options.discharge.round-1)*hitCount+hitIndex+1,hitTotal:options.discharge.action.component.hits*hitCount}
               : hitCount > 1 ? { hit: hitIndex + 1, hitTotal: hitCount } : {}),
             enemies: this.snapshots(end),
-            buffs: [...activeBuffs(effects, part.actor, end), ...snapshot.buffs],
+            buffs: snapshot.buffs,
             marks: { ...(hitIndex + 1 < gainHit ? item.marksBefore : item.marksAfter) },
             marksBefore: { ...(settled && !hitIndex ? beforeReceipt : hitIndex < gainHit ? item.marksBefore : item.marksAfter) }, ...(carry ? { carry } : {}),
             skillStates: skillStatesSnapshot(state, this.input.actors, end),
@@ -2840,15 +2797,15 @@ export class RotationRunner {
               if (!enemy.alive) continue;
               const snap=owner.index===actor.index ? parent : evaluateActorSnapshot(state,this.actorMap,owner.index,
                 {...part,actor:owner.index,panel:owner.panel,selfMods:owner.selfMods,kind:'附加伤害'},end,true,enemy,actor.index);
-              const mods=mergeTeamMods(snap.mods,activeTeamMods(undefined,effects,owner.index,end));
+              const mods=snap.mods;
               const result=computeDamage(single,snap.panel,owner.level,damageTarget(enemy,single.element,advantageBonus),mods);
               const expected=Math.max(0,Math.round(result.expected)),actual=Math.min(expected,enemy.hp);
               damage+=actual;
               enemy.hp-=actual;
               if (this.collectRows) {
                 calculations.push(withExplanation({wave:state.waveIndex,enemyName:enemy.name,expected,actual,panel:snap.panel,result},
-                  this.input.attributes,snap.explanation,effects,owner.index,end));
-                if (!count) buffs=[...activeBuffs(effects,owner.index,end),...snap.buffs];
+                  this.input.attributes,snap.explanation));
+                if (!count) buffs=snap.buffs;
               }
               count++;
               if (enemy.hp<=0) {
@@ -2858,12 +2815,12 @@ export class RotationRunner {
                 const weak=single.nativeElementId && this.input.data.weakBreak[single.nativeElementId];
                 if (weak && enemy.canBreak && !enemy.broken) {
                   const reduction=roundHalfToEven((snap.panel['230']??0)*weak/10000*Math.max(0,1+(snap.panel['222']??0)/10000+
-                    (snap.stagger['*']??0)/100+efficiencyFor(owner.index))*levelPressure(enemy.level-owner.level,true));
+                    (snap.stagger['*']??0)/100)*levelPressure(enemy.level-owner.level,true));
                   if (reduction && reduceToughness(enemy,reduction,end,this.input.data.joint?.timerMs??0)) {
                     dispatchBattleEvent(state,owner.index,{kind:'break',skill:'19900801',cast:actCast,enemies:[enemy.instance]});
                   }
                 }
-                syncEnemyBars(enemy,end,effects);
+                syncEnemyBars(enemy,end,this.input.effects);
               }
             }
             if (!count) return false;
@@ -2901,7 +2858,7 @@ export class RotationRunner {
         for (const enemy of waveAlive(state,state.waveIndex)) {
           if (!roll.direct.has(enemy.instance)) continue;
           const snap=snapshotFor(partKind,enemy);
-          const mods=mergeTeamMods(snap.mods,activeTeamMods(undefined,petEffects,part.actor,end));
+          const mods=snap.mods;
           const lost=harvest && !parentTargets.includes(enemy)?0:enemy.maxHp-enemy.hp;
           const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,ailments(enemy));
           for (const {component,damage,outcomes,periodic} of extras) {
@@ -2914,7 +2871,7 @@ export class RotationRunner {
                 interval:periodic.intervalMs,tick:0,ticks,fullExpected,settled:0,refreshedAt:0};
               if (this.collectRows) {
                 const branches=stacks.outcomes;
-                dot.buffs=[...activeBuffs(petEffects,part.actor,end),...snap.buffs];
+                dot.buffs=snap.buffs;
                 dot.calculation={wave:state.waveIndex,enemyName:enemy.name,expected:0,actual:0,panel:snap.panel,result:branches[0].result,
                   rageReduction:component.type==='true'?undefined:enemy.rageReduction,rageCustom:enemy.rageCustom,...(branches.length>1||branches[0].probability!==1?{outcomes:branches}:{})};
               }
@@ -2934,7 +2891,7 @@ export class RotationRunner {
               index:state.rows.length,segmentId:part.id,actor:part.actor,actorName:actor.name,skillId:partSkillId,skillTitle:part.skillTitle,
               componentName:component.name,element:component.element,type:component.type,category:component.category,derived:'奇波附伤',
               startMs:harvest?start:end,endMs:end,timeMs:end,durationMs:0,chainMs:0,delayMs:0,targetCount:1,damage:actual,enemies:this.snapshots(end),
-              buffs:[...activeBuffs(petEffects,part.actor,end),...snap.buffs],marks:{...state.marks},marksBefore:{...paymentBefore??state.marks},
+              buffs:snap.buffs,marks:{...state.marks},marksBefore:{...paymentBefore??state.marks},
               skillStates:skillStatesSnapshot(state,this.input.actors,end),energy:energySnapshot(state),
               calculations:[{wave:state.waveIndex,enemyName:enemy.name,expected:damage,actual,panel:snap.panel,result:outcomes[0].result,
                 ...(outcomes.length>1 || outcomes[0].probability!==1 ? {outcomes} : {})}],

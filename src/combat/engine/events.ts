@@ -7,6 +7,8 @@ export interface Event {
     | 'heavyContact' | 'detonate' | 'ignite' | 'refill' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'chargeRelease' | 'waterSpirit' | 'thorns' | 'derivedHeavy' | 'fourthBasic' | 'enhancedEcho' | 'will' | 'coffinSummon' | 'coffinUpgrade' | 'soulShadow';
   inventory?: Readonly<Record<string, number>>;
   actor: string;
+  owner?: number;
+  controlled?: boolean;
   /** 排轴中本事件实际作用的敌人实例；target 另用于区分施放、命中、入离场等语义。 */
   enemies?: readonly string[];
   target?: string;
@@ -19,7 +21,7 @@ export interface Event {
   count?: number;
   time?: number;
 }
-export type Query = Partial<Pick<Event, 'kind' | 'actor' | 'target' | 'element' | 'action' | 'skill' | 'damageType'>>;
+export type Query = Partial<Pick<Event, 'kind' | 'actor' | 'owner' | 'controlled' | 'target' | 'element' | 'action' | 'skill' | 'damageType'>>;
 export type Condition =
   | { all: Condition[] } | { any: Condition[] } | { not: Condition }
   | { status: string; atLeast: number }
@@ -81,8 +83,10 @@ interface BattleSaved {
 export type BattleHandle = ReturnType<typeof createBattle>;
 /** 消除小数秒相加在到期边界引入的尾差，保留子毫秒时点。 */
 export const endsAt=(time:number,seconds:number)=>Math.round((time+seconds)*1e9)/1e9;
-const matches = (event: Event, query: Query) =>
+export const matches = (event: Event, query: Query) =>
   (query.kind === undefined || event.kind === query.kind) &&
+  (query.owner === undefined || event.owner === query.owner) &&
+  (query.controlled === undefined || event.controlled === query.controlled) &&
   (query.actor === undefined || event.actor === query.actor) &&
   (query.target === undefined || event.target === query.target) &&
   (query.element === undefined || event.element === query.element) &&
@@ -218,7 +222,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
             verdict = 'no'; reason = '次数限制';
           } else if (limit.cooldown && state.count) {
             if (state.last === undefined || event.time === undefined) { verdict = 'unknown'; reason = '缺少冷却时间依据'; }
-            else if (event.time - state.last < limit.cooldown) { verdict = 'no'; reason = '冷却中'; }
+            else if (event.time < endsAt(state.last,limit.cooldown)) { verdict = 'no'; reason = '冷却中'; }
           }
         }
         trace?.({ event, rule: rule.id, verdict, reason });
