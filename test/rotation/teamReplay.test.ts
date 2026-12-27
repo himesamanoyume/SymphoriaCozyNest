@@ -176,7 +176,7 @@ it('米砂有种子与无种子时，拾取详情均绑定原编辑行',()=>{
 });
 
 it('合击同帧先英雄，异帧各算命中，弹道退到自身动作末；等待与完整后摇只计算一次',()=>{
-  for (const [id,ms] of [['500001',667],['500066',733],['500181',750],['500002',1550]] as const) {
+  for (const [id,ms] of [['500001',667],['500066',733],['500181',750],['500002',1550],['500098',667],['500072',3650]] as const) {
     const {open,joint,run,replay}=example(id);
     const start=open.durationMs+100;
     const segments=[open,{...joint,delayMs:100,parts:joint.parts!.map(p=>({...p,delayMs:100}))}];

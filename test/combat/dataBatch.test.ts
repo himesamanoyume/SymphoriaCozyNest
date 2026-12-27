@@ -6,6 +6,7 @@ import { clientVersion, pagesFor } from '../../scripts/client/pick-version.mjs';
 import { pulseBonuses } from '../../scripts/client/build-pets.mjs';
 import { masteryConstants } from '../../scripts/client/build-growth.mjs';
 import { projectileAudit } from '../../scripts/client/check-precision-export.mjs';
+import { jointTiming } from '../../scripts/client/joint-timing.mjs';
 import { checkHeroBuffEvidence } from '../../scripts/client/hero-buff-evidence.mjs';
 import manifest from '../../src/data/combat-manifest.json';
 import { dataUrl, DataVersionError, fetchJSON } from '../../src/data/client';
@@ -33,6 +34,25 @@ it('源脉必须逐节点核对增量和单位，末节点数值相同也不能�
 });
 
 const batch = readBatch();
+it('水岩卫只采纳同一对象的整轨引用，组一判定限于已核实的合击，不扩展到其他动作',()=>{
+  const {contacts,joint}=batch.shared.precision;
+  expect(contacts['50009804']).toEqual({500098000:{player:0,frames:[40]}});
+  expect(contacts['50009802']).toBeUndefined();
+  expect(joint.groups).toEqual({10100726:1,11200126:1});
+  expect(contacts['10100726'][101007154].frames).toEqual([40]);
+  expect(contacts['11200126'][112001251].frames).toEqual([40]);
+  expect(contacts['10900226']).toBeUndefined();
+  expect(contacts['50007204']).toBeUndefined();
+  expect(Object.keys(joint.locks).sort()).toEqual(Object.keys(batch.rotation.joint.skills).sort());
+  expect([50,69,70,72].map(n=>Object.values(joint.locks).filter(v=>v===n).length)).toEqual([203,6,3,2]);
+  const audit=jointTiming(new Set(['50009804']),new Map(),{});
+  const ref=(via:string,identity:string)=>audit.read(100,'ref','50009804','player[0].track[2]','UObjectId',via,identity);
+  audit.read(10,'ref','50009802','player[0].track[3]','UObjectId','lookup','token=one;localId=15');
+  expect(()=>ref('row:11','token=one;localId=15')).toThrow(/整轨引用冲突/);
+  expect(()=>ref('row:10','token=one;localId=16')).toThrow(/整轨引用冲突/);
+  ref('row:10','token=one;localId=15');
+  expect(()=>ref('row:10','token=one;localId=15')).toThrow(/整轨引用冲突/);
+});
 it('恢复批次的二十类属性配置与攻击隔离，火光印记按消耗枚数和独立触发周期核对',()=>{
   const {profiles,marks,digest}=batch.shared.precision;
   expect(digest).toBe(batch.rotation.source.recoveryHash);

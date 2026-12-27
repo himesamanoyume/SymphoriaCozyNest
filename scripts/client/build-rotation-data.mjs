@@ -105,7 +105,6 @@ const jointIds = new Set();
 const jointCooldown = new Map();
 const logic = new Map();
 const elementRows = rows('skill-element-values');
-const precision=compilePrecision(dir,pages,rows,timings,elementRows);
 const petSpecialIds = new Set();
 const pets = rows('pet').map(fields).filter(pet => pet.get_iconographyshow === '1' && pet.get_isBattle === 'true');
 for (const pet of pets) {
@@ -117,6 +116,7 @@ for (const pet of pets) {
   petSpecialIds.add(technique);
   jointIds.add(joint);
 }
+const precision=compilePrecision(dir,pages,rows,timings,elementRows,jointIds);
 for (const row of rows('skillsubLogic')) {
   const f = fields(row), id = f.get_skillId;
   logic.set(id, f);

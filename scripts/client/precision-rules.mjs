@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { attackTiming } from './attack-timing.mjs';
+import { jointTiming } from './joint-timing.mjs';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
 const fields = text => Object.fromEntries(text.split(';').map(pair => pair.split('=')));
@@ -79,7 +80,7 @@ const properties = {
   101014153:[0,1,2061], 101014154:[0,1,2061],
 };
 
-export function compilePrecision(dir, pages, rows, timings, elementRows) {
+export function compilePrecision(dir, pages, rows, timings, elementRows, jointIds) {
   const recovery = readFileSync(join(dir,'recovery.json'));
   const digest = sha(recovery);
   assert.equal(digest,'809233eeefff567656786e9e7e2a34808c33aace81262867bb1858b316337de8','需要核验过的恢复副本');
@@ -124,6 +125,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
   const grove={};
   const projectileRoots={valid:0,invalid:0};
   const attacks=attackTiming(timings,owners);
+  const joint=jointTiming(jointIds,owners,timings);
   let healingRef;
   const ownPath=(slot)=>`player[0].track[${slot}].resolved.view.get_behaviorlineControl[0].get_behaviorList[0].resolved.view`;
   const pulseRoot=slot=>ownPath(slot)+'.get_elementDataList[0].resolved.view';
@@ -141,7 +143,11 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
         if (state==='INVALID') projectileRoots.invalid++;
       }
       if (state !== 'OK') continue;
-      if (source==='skill') attacks.read(kind,id,path,type,text,track,control);
+      if (source==='skill') {
+        attacks.read(kind,id,path,type,text,track,control);
+        joint.read(index,kind,id,path,type,via,text);
+        if (kind==='object') joint.check(id,path,type,text,track,control);
+      }
       if (kind==='link') continue;
       if (id==='50020901' && source==='skill') {
         const slot=[3,6,8,9].find(n=>path===ownPath(n));
@@ -362,7 +368,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
         const f=fields(text), frame=+f.get_startFrame;
         const player=path.match(/^player\[(\d+)\]/)[1];
         const valid=path.startsWith(control?.path+'.get_behaviorList[') && control.path.startsWith(track?.path+'.get_behaviorlineControl[')
-          && track.get_mute==='false' && track.get_trackGroupIndex==='0' && f.get_targetExecutionEnvironment==='3'
+          && track.get_mute==='false' && (track.get_trackGroupIndex==='0' || joint.enabledGroup(id,path,type,f,track,control)) && f.get_targetExecutionEnvironment==='3'
           && control.get_startFrame===f.get_startFrame && frame>0 && frame<=timings[id].frames && +f.get_frameCount>0
           && (+f.get_frameCount===1 || +f.get_interval>1000*+f.get_frameCount/timings[id].fps);
         behavior={id,path,player,frame,valid};
@@ -382,6 +388,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
     if (excluded.has(id) || excluded.has(key) || new Set(frames).size!==frames.length) continue;
     (contacts[id] ??= {})[el]={player:+variants.get(key), frames:frames.sort((a,b)=>a-b)};
   }
+  const jointEvidence=joint.finish(contacts);
   for (const [id,expected] of Object.entries(properties)) {
     const p=profiles[id];
     assert.deepEqual([p.attribute,p.mode,p.formula],expected,id);
@@ -436,7 +443,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows) {
     area:[0,'true',6000,3000],collision:[12,7,0],inject:[0,0],element:500209001});
   assert.deepEqual(contacts['50020901'][grove.element],{player:0,frames:[28]});
   const forest={element:grove.element,spawn:grove[3],wood:grove[6],buff:grove[8],fps:timings['50020901'].fps};
-  return {digest,profiles,marks,contacts,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attacks.finish(contacts),vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  return {digest,profiles,marks,contacts,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attacks.finish(contacts),vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }
