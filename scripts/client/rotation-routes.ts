@@ -54,7 +54,10 @@ export function prefixFor(id:string,grade:number,a:RotationSegment,actions:Rotat
       if(key==='01:2') previous.push(echo);
       if(key==='01:3') previous.push(basic);
       break;
-    case '108001':case '109002': if(key==='01:2'||key==='01:3') previous.push(echo); break;
+    case '108001':case '109002':
+      if(a.id.endsWith(':fifth'))previous.push(echo,byId('01:3'));
+      else if(key==='01:2'||key==='01:3') previous.push(echo);
+      break;
     case '108005': previous.push(ult); break;
     case '109001':
       if(key==='21:1') previous.push(ally(1,'普攻'));

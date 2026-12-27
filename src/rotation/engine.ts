@@ -234,6 +234,7 @@ const directDeposits:Record<string,[string,number,number[],number[]]>={
   '10400113':['暗',104001095,[100,110],[104001095,104001095]],
   '10100713':['地',101007121,[157,171,240],[101007121,101007127,101007121]],
   '10900213':['光',109002151,[156],[109002151]],
+  '10100813':['地',101008080,[208],[101008081]],
 };
 function contactDeposits(owner:string,parts:PlannedPart[],events:readonly {index:number;hit:number;at:number}[]) {
   const rule=directDeposits[owner];
@@ -1931,7 +1932,7 @@ export class RotationRunner {
       const d=part.component;
       // 补弹在重击结束时到账；派生、弹药和连段资格在强化普攻起手时检查。
       const burst=hero==='103002' && (d.nativeElementId===103002139 || d.nativeElementId===103002140);
-      const row:HeroAction={parent,time:(burst ? plannedEnd-chainMs : plannedEnd)/1000,row:part};
+      const row:HeroAction={parent,time:(burst||hero==='101010'&&actionKind==='普攻' ? plannedEnd-chainMs : plannedEnd)/1000,row:part};
       if (form) {
         form.before(row,tempMarks);
         if (row.blocked) {
@@ -1958,7 +1959,6 @@ export class RotationRunner {
       // 109001049 与普四消费包均用 102100 检查同一层晶石。保留玩家明确录入的收支。
       if (hero==='109001' && d.nativeElementId===109001117 && (forms.radiance??0)>(radiant?.receipt!==undefined?start+radiant.receipt:plannedEnd)) produce('雷');
       if (hero==='109002' && d.nativeElementId===109002344 && !parts.some(p=>p.component.basicStage===6&&p.produce.水)) produce('水');
-      if (hero==='101008' && d.chargedVariant && (state.marks.地>=2 || state.marks.光>=2)) part={...part,component:d.chargedVariant};
       if (protectedEcho && part.produce.地) {
         const gains={...part.produce};
         delete gains.地;
@@ -2153,7 +2153,7 @@ export class RotationRunner {
     const ignite=split?.owner==='10800113';
     const schedule=wisdom ? {owner:action.skillId,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]}
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
-      : split || coffin || (!tick && !summon && !field && !electric && (!form || form.useContactFrames || hero==='103002'&&actionKind==='普攻')
+      : split || coffin || (!tick && !summon && !field && !electric && (!form || form.useContactFrames || actionKind==='普攻')
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
@@ -2200,7 +2200,7 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
-      schedule.owner==='10900212'?start:Infinity,
+      schedule.owner==='10900212'||schedule.owner==='10100812'?start:Infinity,
       receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
@@ -2308,7 +2308,8 @@ export class RotationRunner {
         dispatchBattleEvent(state,actor.index,{ kind:'coffinSummon',skill:action.skillId,cast:actCast });
       }
     };
-    if (!tick && !coffin && actor.heroId==='101014' && action.source==='hero') updateCoffin();
+    const upgradeAt=schedule?.owner==='10101404'&&'baseFrame' in schedule?start+Math.round((Number(schedule.baseFrame)+28)*1000/60):undefined;
+    if (!tick && !coffin && upgradeAt===undefined && actor.heroId==='101014' && action.source==='hero') updateCoffin();
     if (field) state.cycles.set(actor.index,{kind:'法阵周期',action:fieldPart??heroParts[0],groups:[[{...field,hits:1}]],
       round:0,next:end+1000+(fieldPart?.delayMs??0),stage:1,shocks:0});
     let partyEnergy = !tick && action.source === 'pet' && state.abyssIds.has('1010007') ? 5 : 0;
@@ -2366,6 +2367,7 @@ export class RotationRunner {
       signal('courage');
     };
     if (hero==='109002' && (actionKind==='星鸣技'||actionKind==='星决技'&&grantFrame===undefined)) courage(true);
+    if(hero==='101008'&&actionKind==='星决技'&&schedule?.owner!=='10100813')forms.balanceUntil=end+15000;
     if (hero==='199008') {
       if (grade>=2 && ['星决技','重击','极限反击','完美招架'].includes(actionKind)) {
         const attack=actor.buffs?.stats.totals['1']??actor.panel['1'];
@@ -2509,6 +2511,7 @@ export class RotationRunner {
         sym.wind=false; sym.whispers=0; sym.bloom=0; sym.windEnd=0;
       }
       const firstInPart=!onlyHit;
+      if(hero==='101008'&&part.component.chargedVariant&&(state.marks.地>=2||state.marks.光>=2))part={...part,component:part.component.chargedVariant};
       if(hero==='109002'&&part.component.heldVariant&&(state.marks.水>=2||state.marks.光>=2)) {
         const d=part.component;
         part={...part,component:(forms.skillUntil??0)>end&&d.chargedVariant?d.chargedVariant:d.heldVariant!};
@@ -2568,7 +2571,7 @@ export class RotationRunner {
       if (hero==='109002' && (part.component.basicStage===6||part.component.nativeElementId===109002326) && !sixth && grantFrame===undefined) { courage(false); sixth=true; }
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const igniteCast = firstInPart && !blooming && !tick && part.source === 'hero' && !isSummonHit(part.component)
-        && rememberAction(forms, actor, part, actionKind, ignite?start+split.cast:buffAt??end, item === planned[0]);
+        && rememberAction(forms, actor, part, actionKind, ignite?start+split.cast:schedule?.owner==='10100812'?start:buffAt??end, item === planned[0]);
       if (igniteCast && !ignite) signal('ignite');
       const hitCount = item.burn ? 1 : Math.max(1, hits);
       const combo=!blooming && (tick==='法阵周期' || hero && !part.component.secondary) && hits && part.component.type==='normal' && !isSummonHit(part.component)
@@ -3052,8 +3055,9 @@ export class RotationRunner {
         }
         return true;
       };
-      let pendingSpawn=coffin ? start+coffin.spawn : undefined;
+      let pendingSpawn=coffin ? start+coffin.spawn : upgradeAt;
       let pendingGrant=grantFrame===undefined?undefined:start+Math.round(grantFrame*1000/60);
+      let balanceAt=schedule.owner==='10100813'?start+Math.round(193*1000/60):undefined;
       // 264 帧为嵌套状态，271 帧直接注入；以可确认的直接注入为结缘起点。
       let pendingBond=bond ? start+Math.round(271*1000/60) : undefined;
       const applyBond=()=>{
@@ -3070,6 +3074,11 @@ export class RotationRunner {
         pendingBuff=undefined;
       };
       for (const event of schedule.events) {
+        if(balanceAt!==undefined&&balanceAt<=start+event.at){
+          if(!advanceContact(balanceAt))break;
+          forms.balanceUntil=end+15000;
+          balanceAt=undefined;
+        }
         if(pendingGrant!==undefined&&pendingGrant<=start+event.at){
           if(!advanceContact(pendingGrant))break;
           if(schedule.owner==='10900125'){forms.radiance=end+8000;signal('radiance');}

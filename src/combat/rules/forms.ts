@@ -203,8 +203,8 @@ const radiance: RuleFactory = (_, casts) => {
       follow = kind === '星鸣技' || kind === '星携技' ? skill : '';
       if (kind === '追击' || kind === '极限反击') {
         activeUntil = (action.time ?? 0) + 8;
-        action.signal = { kind: 'radiance', afterHit: d.hits };
-        action.note = '命中后获得璀璨，按8秒内未过期估算。';
+        action.signal = { kind: 'radiance', afterHit: d.nativeSkillId==='10900125'?1:d.nativeSkillId==='10900143'?0:d.hits };
+        action.note = '按动作内注入时点获得璀璨，持续8秒。';
       }
       if (kind === '完美招架' || d.nativeSkillId === '10900104') payment = skill;
       if (d.nativeElementId === 109001117 && active) addMark(action, '雷', 1);

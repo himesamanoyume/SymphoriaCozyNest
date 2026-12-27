@@ -74,7 +74,7 @@ export function rememberAction(state: FollowState, actor: RotationActorBuild, pa
     if (block === '10900201:3') state.courage = 0;
   }
   if (first && actor.heroId==='101008') {
-    if (kind==='星鸣技' || kind==='星决技' || kind==='星携技' && (actor.grade??0)>=2) state.balanceUntil=time+15000;
+    if (kind==='星鸣技' || kind==='星携技' && (actor.grade??0)>=2) state.balanceUntil=time+15000;
     state.balanceNext=d.balanceStage ? d.balanceStage%4+1 : 1;
   }
   if (actor.heroId==='111001' && (first || kind==='星鸣技')) {

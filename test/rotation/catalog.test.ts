@@ -356,7 +356,7 @@ it('佩佩四段强化使用独立播放器，施放前持有两枚同属性印�
   expect(rows.at(-1)?.timeMs).toBe(400+917+917+1517+500+1417);
   expect(rows.filter(r=>r.componentName.includes('引爆'))).toHaveLength(4);
   expect(rows.at(-1)?.marks.地).toBe(2);
-  expect(m.run(echo,m.action('星决技')).some(r=>r.componentName.includes('引爆'))).toBe(false);
+  expect(m.run(echo,m.action('星决技')).filter(r=>r.componentName.includes('引爆'))).toHaveLength(1);
   expect(m.run(echo,{...stages[0],delayMs:15000}).at(-1)?.skipped).toContain('阴阳聚气');
   const ally={...m.input.actors[0],index:1,heroId:'111001'};
   const result=simulateRotation({...m.input,actors:[...m.input.actors,ally],segments:[echo,stages[0],{...m.action('跃击').parts![0],actor:1},stages[1],stages[0]]});

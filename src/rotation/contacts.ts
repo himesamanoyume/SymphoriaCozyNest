@@ -384,7 +384,7 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
-  if((owner.endsWith('01')||owner==='10900204')&&parts[0].part.component.category==='普攻'&&parts.length>1){
+  if((owner.endsWith('01')||owner==='10900204'||owner==='10800203')&&parts[0].part.component.category==='普攻'&&parts.length>1){
     const basic=basicSchedule(parts,duration);
     if(basic&&parts.every(({part:{component:d}})=>d.mark||d.markParent||timings[d.nativeSkillId!]?.fps===60))return basic;
   }
@@ -420,6 +420,18 @@ export function contactSchedule(parts:readonly Part[],
   if(parts[0].part.source==='pet' && (repeatWindows[owner] || petEventFrames[owner]?.shots || petEventFrames[owner]?.bursts || ['50003801','50003901','50024801','50024901'].includes(owner)))
     return petWindowSchedule(owner,parts,timing,duration);
   if (owner==='11200113') return jessieSchedule(parts,duration,timing);
+  if(owner==='10100813'&&parts.length===5&&timing.fps===60&&duration===playerDuration(timing,0)){
+    // 首发只有一个弹道资源，七次接触按近身同批估算；其余四次为独立判定。
+    const events:Contact[]=[];
+    for(const [index,{part,skipped,derived}] of parts.entries()){
+      const d=part.component;
+      if(skipped||derived||index&&(part.delayMs||part.beforeAction)||d.nativeSkillId!==owner||
+        d.nativeElementId!==[101008080,101008081,101008084,101008087,101008088][index]||d.hits!==(index?1:7))return;
+      const at=Math.round([140,208,214,220,226][index]*1000/60);
+      for(let hit=0;hit<d.hits;hit++)events.push({index,hit,at});
+    }
+    return {owner,player:0,charge:0,tail:5,last:4,events,paidAt:undefined};
+  }
   if(owner==='10900241'&&parts[0].part.component.block==='10900201:3') {
     const player=parts.length===5?2:1;
     if(timing.fps!==60||duration!==playerDuration(timing,player)||parts.length!==(player===2?5:3))return;

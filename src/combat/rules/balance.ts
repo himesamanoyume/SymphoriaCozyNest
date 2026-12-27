@@ -49,7 +49,7 @@ export function compileBalance(skill: ParsedSkill, damage: DamageComponent[]) {
 /** 每段允许只记命中的部分攻击组，不替玩家补伤害。按四个形态依次释放估算；
  * 聚气是持续状态，不消耗。重新从第一段起手或施放其他动作时，不沿用上一轮的段号。 */
 export function balance(grade: number, casts: ReturnType<typeof castSequence>): FormRule {
-  let readyUntil = -1, next = 1, allowed = -1, held = false;
+  let readyUntil = -1, next = 1, allowed = -1;
   return {
     before(action, inventory) {
       const d = action.row.component, kind = actionOf(d), { start, cast, summon } = casts[action.parent];
@@ -57,7 +57,6 @@ export function balance(grade: number, casts: ReturnType<typeof castSequence>): 
       if (d.nativeLabel?.includes('引爆')) { action.blocked = '持印变体只替换对应地伤，不额外施放'; return; }
       const stage = d.balanceStage;
       if (start) {
-        held = (inventory.地 ?? 0) >= 2 || (inventory.光 ?? 0) >= 2;
         if (!stage) next = 1;
         if (kind === '星鸣技' || kind === '星决技' || (kind === '星携技' && grade >= 2)) {
           readyUntil = (action.time ?? 0) + 15;
@@ -73,9 +72,10 @@ export function balance(grade: number, casts: ReturnType<typeof castSequence>): 
         action.blocked = (action.time ?? 0) >= readyUntil ? '未获得阴阳聚气或已过期' : `强化重击缺少第${stage - 1}段前置，请从第一段起手或按顺序续接`;
         return;
       }
-      if (held && d.chargedVariant) {
+      // 星决 208 帧产地，214 帧才检查两枚同属性印记。其他形态也按判断所在行读取。
+      if (d.chargedVariant&&((inventory.地??0)>=2||(inventory.光??0)>=2)) {
         action.row = { ...action.row, component: d.chargedVariant };
-        action.note = (action.note ?? '') + '施放时持有至少2枚地或光印记，按同级引爆轨道替换地伤，不消耗印记。';
+        action.note = (action.note ?? '') + '判定时持有至少2枚地或光印记，按同级引爆轨道替换地伤，不消耗印记。';
       }
     },
   };

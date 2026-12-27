@@ -222,9 +222,10 @@ it('完整普攻按子动作连续输入，末段保留完整时长，分享回�
     ['111001',18,8,148,334],['112001',17,8,223,352],['199001',20,9,180,367],['199002',20,10,180,372],
     ['109002',23,5,231,439],['101008',14,11,186,399],['199003',18,11,198,347],['199008',25,12,155,266],
     ['108003',9,12,143,287],['112002',12,7,112,290],['103002',4,11,61,298],
+    ['101003',14,13,222,319],['101014',17,12,142,337],['101010',27,12,205,372],['108002',14,16,137,202],['107001',6,12,110,309],
   ] as const){
     const {plans,input,skills,meta}=setup(id);
-    const action=paymentVariants(plans.find(p=>p.kind==='普攻')!)[0];
+    const action=paymentVariants(plans.find(p=>p.kind==='普攻'&&p.segment.component.block!=='10101001:1')!)[0];
     const ms=(f:number)=>Math.round(f*1000/60);
     const run=(segments:RotationSegment[])=>simulateRotation({...input,segments,strict:true});
     const result=run([action]);
@@ -358,7 +359,11 @@ it('佩佩每段蓄力30帧，选择下一段才走连段分支，星鸣与星�
   const run=(first:RotationSegment)=>simulateRotation({...input,segments:[first,...stages],strict:true});
   const echo=run(cast);
   expect(echo).toMatchObject({completed:true,killTimeMs:1667+917+917+1517+5917});
-  expect(run(ult)).toMatchObject({completed:true,killTimeMs:5500+917+917+1517+5917});
+  expect(run(ult)).toMatchObject({completed:true,killTimeMs:3917+917+917+1517+5917});
+  const afterEcho=simulateRotation({...input,segments:[cast,ult]}).rows.filter(r=>r.category==='星决技');
+  expect(afterEcho.map(r=>r.timeMs-r.startMs)).toEqual([...Array(7).fill(2333),3467,3567,3667,3767]);
+  expect(afterEcho.map(r=>r.marks.地)).toEqual([...Array(7).fill(1),2,2,2,2]);
+  expect(afterEcho[8].calculations![0].result.component.nativeElementId).toBe(101008190);
   const attacks=echo.rows.filter(r=>r.startMs>0);
   expect(attacks.map(r=>r.timeMs-r.startMs)).toEqual([17,23,16,22,13,25,50,54,58,24,35,41,47,53,59,77,81,85].map(f=>500+Math.round(f*1000/60)));
   const one=simulateRotation({...input,segments:[cast,stages[0]]});

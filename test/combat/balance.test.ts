@@ -41,7 +41,7 @@ it('佩佩每级常规重击和四段强化分离，地和光合计分别核对�
   }
 });
 
-it('阴阳聚气不由合击或普通重击获得，穿透在命中之后逐层生效；星决不能借用自己的产出', () => {
+it('阴阳聚气不由合击或普通重击获得，星决在产印后检查引爆，不能借后续行的印记', () => {
   const { get, enhanced, run, rows } = setup();
   expect(run([get(101008140), get(101008050), ...enhanced]).blockedRows).toHaveLength(enhanced.length);
   expect(run([get(101008060), enhanced[0]]).blockedRows).toHaveLength(1);
@@ -50,11 +50,13 @@ it('阴阳聚气不由合击或普通重击获得，穿透在命中之后逐层�
   const ult = rows.filter(r => r.component.nativeSkillId === '10100813');
   ult[0].produce = { 地: 1 };
   const first = mainLedger([...ult, ...ult], { 地: 1 }, hero.id, 0);
-  expect(first.rows.filter(r => [101008084, 101008190].includes(r.component.nativeElementId!)).map(r => r.component.ratio)).toEqual([630, 1228.5]);
+  expect(first.rows.filter(r => [101008084, 101008190].includes(r.component.nativeElementId!)).map(r => r.component.ratio)).toEqual([1228.5, 1228.5]);
+  const late=mainLedger(ult.map((r,i)=>({...r,produce:i===4?{地:1}:{}})),{地:1},hero.id,0);
+  expect(late.rows[2].component.nativeElementId).toBe(101008084);
   expect(first.rows).toHaveLength(10);
 });
 
-it('四个形态按顺序授权，地光组共享前置与持印快照，漏击不补伤害，跳段不推进或产印', () => {
+it('四个形态按顺序授权，第三段先到账再检查持印，漏击不补伤害，跳段不推进或产印', () => {
   const { get, enhanced, run } = setup(12, 6);
   const stages = [1, 2, 3, 4].map(n => enhanced.filter(e => e.component.balanceStage === n));
   expect(stages.map(group => group.length)).toEqual([2, 2, 3, 5]);
@@ -69,7 +71,7 @@ it('四个形态按顺序授权，地光组共享前置与持印快照，漏击�
   const axis = [echo, a[1], b[1], { ...c[0], produce: { 地: 1 } }, c[1], d[3], a[0]];
   const actual = mainLedger(axis, { 地: 1, 光: 1 }, hero.id, 6);
   expect(actual.blockedRows).toEqual([]);
-  expect(actual.rows.map(r => r.component.nativeElementId)).toEqual([101008027, 101008103, 101008107, 101008110, 101008111, 101008188, 101008182]);
+  expect(actual.rows.map(r => r.component.nativeElementId)).toEqual([101008027, 101008103, 101008107, 101008110, 101008186, 101008188, 101008182]);
   expect(actual.rows.map(r => r.component.key)).toEqual(axis.map(e => e.component.key));
   expect(actual.paid).toEqual({});
   expect(axisFacts(actual.rows).castsByKind).toEqual({ 星鸣技: 1, 重击: 5 });

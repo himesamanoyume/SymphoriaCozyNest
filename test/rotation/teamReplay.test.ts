@@ -44,6 +44,12 @@ it('旧轴同键连按不拆成新施放，第四次鬼手分三击且第五次�
   const hands=result.rows.filter(r=>r.componentName.includes('鬼手'));
   expect(hands.filter(r=>!r.skipped).map(r=>r.calculations![0].result.component.nativeElementId)).toEqual([104001586,104001609,104001610,104001589,104001622,104001622]);
   expect(hands.at(-1)?.skipped).toContain('连按');
+  const full=team.replay([ult,{...basic,parts:[...parts,...basic.parts!.slice(index+1)]}]);
+  const run=simulateRotation({actors:team.actors,data:catalog.data,segments:full,effects:[],waves:targetWave()});
+  const follow=run.rows.filter(r=>r.componentName.includes('鬼手')&&!r.skipped);
+  expect(follow.map(r=>r.timeMs-r.startMs)).toEqual([91,124,141,173,176,179].map(f=>Math.round(f*1000/60)));
+  expect(run.rows.filter(r=>r.componentName.includes('鬼手')&&r.skipped)).toHaveLength(3);
+  expect(run.rows.every((r,i)=>!i||r.timeMs>=run.rows[i-1].timeMs)).toBe(true);
 });
 
 it('智慧之灵两次充能独立攻击，换人和勇气之灵不覆盖，限时与致死精确截止',()=>{
