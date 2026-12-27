@@ -127,7 +127,7 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('pet:50032101:5', '架势被破坏')?.links).toContain('hero-damage-local:50032101:5:500321010');
   expect(find('pet:50011001:5', '高于80%')?.links).toContain('petReports');
   expect(find('pet:50003901:5', '超限强度提高')?.reason).toContain('父段快照');
-  expect(find('pet:50061101:5', '若已获得')?.reason).toContain('不预付9层');
+  expect(find('pet:50061101:5', '若已获得')?.reason).toContain('起手前已有9层才追加');
   expect(find('factor:536027:1')?.links).toContain('staggerStacks');
   expect(find('pet:50071501:5', '使持有者攻击力降低')?.links).toContain('petAttackDown');
   expect(find('pet:50075001:5', '攻击力下降')?.links).toContain('petAttackDown');

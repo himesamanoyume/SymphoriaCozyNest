@@ -41,7 +41,7 @@ export function collectMechanisms(db) {
     return id.startsWith('48')?'field':'other';
   }
   const nodes=new Map(),refs=new Map(),tracks=[],summons=[],bridges=[],shots=[],bullets=[],diagnostics={};
-  const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[];
+  const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[],collisions=[];
   let row=0,track,behavior,slotCount=0;
   for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
     row++;
@@ -88,7 +88,11 @@ export function collectMechanisms(db) {
       const node=nodes.get(`${source}:${id}:${path.slice(0,-18)}`);
       if(node) {const f=fields(text.split(';'));node.condition=+f.function_1;node.formula=+f.function_2;}
     }
-    if (source==='bullet' && path==='root') bullets.push(+id);
+    if (source==='bullet' && path==='root') {
+      bullets.push(+id);
+      const f=fields(text.split(';'));
+      if(f.collision==='true')collisions.push({bullet:+id,repeat:+f.repeatTime,row});
+    }
     if (source!=='skill'||!path.startsWith('player[')) continue;
     if(type.endsWith('ConfigBehaviorlineTrackControlData')) {track=fields(text.split(';'));continue;}
     if (/\.get_behaviorList\[\d+\]\.resolved\.view$/.test(path)) {
@@ -111,5 +115,5 @@ export function collectMechanisms(db) {
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
   const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
   return {row,slotCount,diagnostics,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
-    tracks,summons,bridges,shots,rings,bullets,bulletElements,inventory};
+    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,inventory};
 }

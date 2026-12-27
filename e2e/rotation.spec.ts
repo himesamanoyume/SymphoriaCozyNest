@@ -1127,6 +1127,25 @@ test('米砂二弦切换重击播放器，第四击详情展示风木减抗，�
   await expect(buffs).toContainText('风木减抗');
 });
 
+test('绒心炸弹保留两行旧轴，逐枚展示小弹和巨大炸弹，刷新不重复施放',async({page})=>{
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await pickLock(page,'主控奇波锁定','绒心布里尼','绒心布里尼');
+  const block=page.locator('.rotation-skill-card').first().locator('.skill-block').filter({hasText:'绒心布里尼 · 奇波特技'});
+  const add=block.getByRole('button',{name:'加入轴'});
+  await add.first().click();
+  if(await page.locator('.axis-seg').count()===1)await add.nth(1).click();
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+  await expect(page.locator('.rotation-detail-summary b').nth(2)).toHaveText('29');
+  const {rows}=await readReplay(page);
+  expect(rows[0].marks).toContain('0.00s → 0.40s');
+  expect(rows[24].name).toContain('第 25/25 击');
+  expect(rows.slice(25).every(r=>r.marks.includes('0.00s → 4.02s')&&r.damage>0)).toBe(true);
+  await page.reload();
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+  expect((await readReplay(page)).rows).toEqual(rows);
+});
+
 test('迅狼一次特技分六轮命中，每轮三枚间隔三十毫秒，重载不追加施放',async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
     ['107001','',''].map(heroId=>({heroId,level:100,grade:0,pet:heroId?'500001':null,equipment:[]})))));
