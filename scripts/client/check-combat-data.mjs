@@ -2,8 +2,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { readBatch, inspectBatch, diffBatch } from './combat-data.mjs';
 import { ruleSources, ruleLock, ruleChanges } from './rule-sources.mjs';
+import {readMechanismLock,formatMechanismLock} from './mechanism-lock.mjs';
+import {combatSource} from './combat-source.mjs';
 
 const rulesPath = 'scripts/client/rules.lock.json';
+const tracksPath='scripts/client/mechanisms.lock.json';
 
 const output = 'src/data/combat-manifest.json';
 const args = process.argv.slice(2);
@@ -24,6 +27,9 @@ if (against) {
 const sources = ruleSources(current);
 const lock = ruleLock(sources);
 const changes = ruleChanges(JSON.parse(readFileSync(rulesPath, 'utf8')), lock);
+const tracks=JSON.parse(readFileSync(tracksPath,'utf8'));
+const changedOrigin=tracks.digest!==current.shared.precision.digest;
+if(changedOrigin&&accept!==manifest.batch)errors.push(`原始轨道来源已变，先检查隔离报告的 extension.mechanisms，再用 --write --reviewed=${manifest.batch}`);
 console.log(`规则来源 ${sources.size} 档，变化 ${changes.length} 档`);
 for (const { key, kind } of args.includes('--details') ? changes : changes.slice(0, 40)) console.log(`${kind} ${key}`);
 if (changes.length && accept !== manifest.batch) errors.push(`规则已变，请逐档复核后使用 --write --reviewed=${manifest.batch}`);
@@ -32,6 +38,7 @@ if (errors.length) {
   for (const message of args.includes('--details') ? errors : errors.slice(0, 40)) console.error(message);
   process.exitCode = 1;
 } else if (args.includes('--write')) {
+  if(changedOrigin)writeFileSync(tracksPath,formatMechanismLock(readMechanismLock(combatSource.directory,current)),'utf8');
   if (changes.length) writeFileSync(rulesPath, '{\n' + Object.entries(lock).map(([key, levels]) =>
     `  ${JSON.stringify(key)}: ${JSON.stringify(levels)}`).join(',\n') + '\n}\n', 'utf8');
   writeFileSync(output, JSON.stringify(manifest, null, 2) + '\n', 'utf8');

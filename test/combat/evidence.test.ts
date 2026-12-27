@@ -96,7 +96,7 @@ it('证据按句和档位区分：副本冲突、空白、估算、未解析负�
   expect(find('skill:10300201:12', '10秒内不可重复')?.links).toContain('actionRoutes:reload');
   expect(find('skill:10300213:12', '派生强化普攻连段')?.links).toContain('rubyFollow');
   expect(find('skill:10100801:12', '至多四段的强化重击')?.links).toContain('actionRoutes:balanceChain');
-  expect(find('skill:10100813:1', '2枚及以上')?.reason).toContain('星决首段按同级合计估算');
+  expect(find('skill:10100813:1', '2枚及以上')?.reason).toMatch(/208帧先产地.*214帧再检查.*估算/);
   expect(find('grade:101008:6')?.links).toContain('10100843');
   expect(find('skill:10800101:12', '至多五段')?.links).toContain('108001120');
   expect(find('skill:10800101:1', '第五段攻击命中')?.links).toContain('igniteWindows');

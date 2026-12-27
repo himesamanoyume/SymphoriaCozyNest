@@ -107,7 +107,7 @@ export function verifyRoster({heroes,pets,cn,grades,levels,upgrades,baseOnly}) {
 }
 
 /** 规则锁包含持有者。新增共用技能的物种不改变技能编号，仍需核对升级、受益者与组合条件。 */
-export function extensionReview(before,next,changes) {
+export function extensionReview(before,next,changes,previousTracks={},currentTracks={}) {
   const added=name=>Object.keys(next[name]).filter(id=>!before[name][id]);
   const heroes=added('hero-skills'),pets=added('pet-skills');
   const owners=new Map();
@@ -122,13 +122,29 @@ export function extensionReview(before,next,changes) {
   const collections=b=>({equipment:b.shared?.gear?.items,sets:b.shared?.gear?.sets,quality:index(b.shared?.gear?.quality,r=>r.grade),
     entries:index(b.loadout?.entries,r=>`${r.id}:${r.level}`),souls:b.soulessence?.items,attributes:index(b.loadout?.attributes),
     enemies:index(b.enemies),phases:b.rotation?.enemyPhases,abyss:index(b.rotation?.abyssBuffs),groups:index(b.rotation?.buffGroups),
-    basicLinks:b.shared?.precision?.basicLinks});
+    basicLinks:b.shared?.precision?.basicLinks,skillTree:b['hero-skill-tree']?.skills,timings:b.rotation?.skills,
+    heroCosts:b.shared?.heroCosts,petEnergy:b.rotation?.petEnergy,petPrograms:b.rotation?.petTechniques,joints:b.rotation?.joint?.skills,
+    petLinks:b.rotation?.joint?.pets,weakBreak:b.rotation?.weakBreak,recovery:b.rotation?.recovery,
+    formulas:b['hero-formulas']?.elements,levels:b['hero-formulas']?.overrides,attributesByElement:b['hero-element-attrs']?.elements,
+    growth:b.shared?.growth,precision:Object.fromEntries(Object.entries(b.shared?.precision??{}).filter(([k])=>!['digest','basicLinks'].includes(k)))});
   const old=collections(before),fresh=collections(next);
   for(const [name,rows] of Object.entries(fresh)) {
     const prev=old[name]??{},after=rows??{};
     const delta={added:Object.keys(after).filter(k=>!Object.hasOwn(prev,k)),removed:Object.keys(prev).filter(k=>!Object.hasOwn(after,k)),
       changed:Object.keys(after).filter(k=>Object.hasOwn(prev,k)&&!isDeepStrictEqual(prev[k],after[k]))};
     if(Object.values(delta).some(ids=>ids.length))catalogs[name]=delta;
+  }
+  const mechanisms=[];
+  const ownership=(batch,id)=>{
+    const tree=batch['hero-skill-tree']?.skills,chain=new Set();
+    while(id&&id!=='0'&&!chain.has(id)){chain.add(id);id=String(tree?.[id]?.[1]??'');}
+    return ['hero-skills','pet-skills'].flatMap(k=>Object.entries(batch[k]).filter(([,p])=>p.skills.some(s=>chain.has(String(s.id)))).map(([owner])=>owner));
+  };
+  for(const id of new Set([...Object.keys(previousTracks),...Object.keys(currentTracks)])){
+    const a=previousTracks[id]??{},b=currentTracks[id]??{};
+    const fields=[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>a[k]!==b[k]);
+    if(fields.length)mechanisms.push({id,kind:!previousTracks[id]?'新增':!currentTracks[id]?'移除':'变化',fields,
+      before:ownership(before,id),after:ownership(next,id)});
   }
   const review=[];
   for(const change of changes) {
@@ -156,5 +172,5 @@ export function extensionReview(before,next,changes) {
     }
     review.push({...change,owners:type==='pet'?links.get(id):type==='skill'&&owner?[owner]:type==='grade'?[id]:undefined,reasons,clauses});
   }
-  return {heroes,pets,review,catalogs};
+  return {heroes,pets,review,catalogs,mechanisms};
 }

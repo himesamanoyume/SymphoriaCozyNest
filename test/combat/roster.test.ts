@@ -1,5 +1,6 @@
 import {expect,it} from 'vitest';
 import {extensionReview,verifyRoster,verifyExportRows,identicalIds} from '../../scripts/client/roster.mjs';
+import {mechanismLock} from '../../scripts/client/mechanism-lock.mjs';
 import {buildEquipment} from '../../scripts/client/build-equipment.mjs';
 import {buildSoulessence} from '../../scripts/client/build-soulessence.mjs';
 import {bindDirectPrograms,compilePetPrograms,directPetGroups} from '../../scripts/client/pet-programs.mjs';
@@ -51,6 +52,29 @@ it('导出行数、行键、等量替换和目录差异按各自来源判定',()
   const result=extensionReview(base,next,[{key:'entry:799:1',kind:'新增'}]);
   expect(result.catalogs).toEqual({enemies:{added:['3'],removed:['9'],changed:['2']},abyss:{added:[],removed:[],changed:['1']},souls:{added:['99001'],removed:[],changed:[]}});
   expect(result.review[0].reasons[0]).toContain('灵子');
+});
+
+it('正文不变的跨播放器、消费、触发、弹道和共享资源漂移定位到前后持有者，行号漂移不误报',()=>{
+  const base={'hero-skills':{198765:{skills:[{id:'19876501'}]}},'pet-skills':{598765:{skills:[{id:'59876501'}]},598766:{skills:[{id:'59876501'}]}},
+    'hero-skill-tree':{skills:{48099901:['子动作','19876501',0]}},rotation:{weakBreak:{999:200},petEnergy:{59876501:{max:50}}}};
+  const row=(id:string,type:string,value:string,source='skill')=>['object',source,id,'player[1].track[2]','OK',type,'row:123',value];
+  const rows=[row('48099901','ConfigTTriggerElementParams','get_triggerFrequency=2;get_pointerOffset=50'),
+    row('48099901','ConfigTConsumePackElementParams','get_consume=false'),row('48099901','ConfigSummonBehaviorData','get_summonLifeTime=9000'),
+    row('59876501','ConfigBulletBornConfig','get_bulletId=120'),row('120','ConfigBullet','get_repeatTime=300','bullet')];
+  const lock=(r:string[][])=>mechanismLock(r,new Set(['48099901','59876501'])).entries;
+  const old=lock(rows);
+  const updated=structuredClone(rows);
+  updated[0][6]='row:246';updated[0][7]=updated[0][7].replace('50','99');
+  expect(lock(updated)).toEqual(old);
+  updated[0][3]='player[0].track[2]';updated[1][7]='get_consume=true';updated[2][7]='get_summonLifeTime=8000';updated[4][7]='get_repeatTime=400';
+  const next=structuredClone(base);next.rotation.weakBreak[999]=300;next.rotation.petEnergy[59876501].max=100;
+  const result=extensionReview(base,next,[],old,lock(updated));
+  expect(result.review).toEqual([]);
+  expect(result.catalogs).toMatchObject({weakBreak:{changed:['999']},petEnergy:{changed:['59876501']}});
+  expect(result.mechanisms).toContainEqual({id:'48099901',kind:'变化',fields:expect.arrayContaining(['消费分支','触发器','召唤']),before:['198765'],after:['198765']});
+  expect(result.mechanisms).toContainEqual({id:'59876501',kind:'变化',fields:['弹道'],before:['598765','598766'],after:['598765','598766']});
+  expect(extensionReview(base,next,[],old,{}).mechanisms.every(m=>m.kind==='移除')).toBe(true);
+  expect(extensionReview(base,next,[],{},old).mechanisms.every(m=>m.kind==='新增')).toBe(true);
 });
 
 it('新装备和灵子沿用等级结构，等量错挂、成长跳档、未识别词条和孤立星级拒收',()=>{
