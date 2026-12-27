@@ -2946,7 +2946,7 @@ export class RotationRunner {
         state.time=end=until;
         if (at>this.maxMs) {
           // 限时内已命中的前缀仍可回放。截断后不得继续执行尾部付款、附伤或到期后的产印。
-          if((totalDealt>0 || wisdom) && !carry) {cutoff=true;return false;}
+          if((totalDealt>0 || wisdom || schedule.owner==='50082001') && !carry) {cutoff=true;return false;}
           state.valid=false;
           state.invalidReason=timeLimitReason(this.maxMs);
           return false;

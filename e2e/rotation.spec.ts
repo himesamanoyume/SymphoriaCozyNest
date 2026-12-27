@@ -1166,6 +1166,26 @@ test('飞绒风场在特技结束两秒后生效，最后一次刷新后到期',
   }
 });
 
+test('璐璐卡两次星鸣只保存两个动作，延长的两只智慧之灵共160击且刷新不重复',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('symphoria.heroGrades.v1',JSON.stringify({'108002':1}));
+    if(!localStorage.getItem('symphoria.rotationTeam.v2'))localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+      ['108002','',''].map(heroId=>({heroId,level:100,grade:1,pet:null,equipment:[]}))));
+  });
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await addSkillRow(page,0,'洑流之源');
+  await addSkillRow(page,0,'洑流之源');
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+  await expect(page.locator('.rotation-detail-summary b').nth(2)).toHaveText('162');
+  const {rows}=await readReplay(page);
+  expect(rows.filter(r=>r.damage>0)).toHaveLength(160);
+  expect(rows[1].text).toContain('1.20s');
+  await page.reload();
+  await expect(page.locator('.axis-seg')).toHaveCount(2);
+  expect((await readReplay(page)).rows).toEqual(rows);
+});
+
 test('璐璐卡一次星决自动降临与轮换攻击，换人和刷新后保持同一条轴',async({page})=>{
   await page.addInitScript(()=>{
     localStorage.setItem('symphoria.heroGrades.v1',JSON.stringify({'108002':6}));

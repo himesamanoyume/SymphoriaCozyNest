@@ -328,6 +328,17 @@ for(const id of raw.techniques) {
   const discharge=[50024801,50024901].includes(id);
   const fps=fpsBySkill.get(id)!;
   const flight=flightIds.includes(id),mixed=mixedIds.includes(id);
+  const seed=id===50081901||id===50082001;
+  if(seed) {
+    const el=Math.floor(id/100)*1000, trigger=object(el);
+    const start=id===50082001?refs(el,id,0)[0].frame:data.skills[id].frames;
+    const nested=object(el+1);
+    verify(trigger.immediate==='true'&&nested.path.startsWith(trigger.path+'.get_triggerEffectList[')&&
+      (id===50081901?raw.bulletElements.some(t=>t.skill===id&&t.el===el):start===30&&refs(500820008,id,0)[0].frame===start),`雷种子触发来源 ${id}`);
+    const interval=+trigger.period,duration=+trigger.time;
+    verify(interval>0&&Math.ceil(duration/interval)===(id===50081901?4:5),`种子时长 ${id}`);
+    candidates.set('0',Array.from({length:Math.ceil(duration/interval)},(_,i)=>({...refs(el,id,0)[0],el:el+1,frame:start+i*interval*fps/1000,frames:1,row:trigger.row})));
+  }
   const shots=raw.shots.filter(t=>t.skill===id&&t.enabled&&!t.group&&!t.player&&t.bullet);
   const links=raw.bulletElements.filter(t=>t.skill===id&&!t.player&&damageIds.has(t.el)&&references.has(`${id}:${t.el}`));
   if(flight||mixed)verify(links.length===1&&shots.length>0,`弹道独立来源 ${id}`);
@@ -383,7 +394,7 @@ for(const id of raw.techniques) {
   });
   const branch=branches.find(b=>b.agrees&&b.player===0);
   const checked=[];
-  if(evidence||repeat||discharge||mixed||flight||capped)verify(!!branch,`特技原始五档 ${id}`);
+  if(evidence||repeat||discharge||mixed||flight||capped||seed)verify(!!branch,`特技原始五档 ${id}`);
   for(const [i,lv] of programs.entries()) {
     const expanded=lv.parts.flatMap(p=>p.nativeHits??[]).sort((a,b)=>a[0]-b[0]);
     if(!expanded.length){for(const p of lv.parts)add({...p,nativeSkillId:String(id)});if(!branch)continue;}
@@ -398,7 +409,7 @@ for(const id of raw.techniques) {
     const team=assembleTeam(catalog,[member]);
     const action=team.actions.find(a=>a.source==='pet'&&!a.requirePayment)!;
     const r=simulateRotation({actors:team.actors,data,waves:targetWave(),effects:[],segments:team.replay([action]),strict:true});
-    const hits=r.rows.filter(row=>!row.derived&&row.type==='normal').map(row=>[row.timeMs,row.calculations?.[0].result.component.nativeElementId,row.calculations?.[0].result.component.ratio]);
+    const hits=r.rows.filter(row=>seed?row.derived==='奇波周期':!row.derived&&row.type==='normal').map(row=>[row.timeMs,row.calculations?.[0].result.component.nativeElementId,row.calculations?.[0].result.component.ratio]);
     verify(!!r.completed&&same(hits,expected.map(([f,el,n])=>[Math.round(f*1000/fpsBySkill.get(id)!),el,n])),`实队原始帧 ${id}/${i+1}`);
     if(harvest) {
       const el=id===50081501?500815001:500816003;
@@ -420,7 +431,7 @@ for(const id of raw.techniques) {
   }
   if(harvest)add({nativeSkillId:String(id),nativeElementId:id===50081501?500815001:500816003,hits:1});
   const pending=raw.shots.some(s=>s.skill===id&&s.enabled&&s.bullet)?'有发射，需另核碰撞或混合攻击':!candidates.size?'无同级默认组直接判定':candidates.size>1?'多播放器未唯一对应':'单播放器，需核重复、条件或同倍率拆分';
-  petAudit.push({id,pet,checked,branches,scope:branch?`${flight||mixed?'弹道时差或混合接触估算':repeat||harvest||discharge||fullWindow||capped||id===50030901?'接触估算与原始窗口':'原始判定'}及分享回放${checked.length}档`:programs[0].parts.length?pending:'无轴首直伤'});
+  petAudit.push({id,pet,checked,branches,scope:branch?`${seed?'定时触发与吸附估算':flight||mixed?'弹道时差或混合接触估算':repeat||harvest||discharge||fullWindow||capped||id===50030901?'接触估算与原始窗口':'原始判定'}及分享回放${checked.length}档`:programs[0].parts.length?pending:'无轴首直伤'});
 }
 for(const id of raw.joint)add({nativeSkillId:String(id),nativeElementId:data.joint!.skills[id].elementId,hits:1});
 const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=>{

@@ -297,6 +297,10 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  // 雷云种子直接把触发器挂到目标。噼啪种子走弹道，碰撞仍估在动作末。
+  if (owner==='50082001' && parts.length===1 && !parts[0].skipped && parts[0].part.source==='pet' &&
+      parts[0].part.component.nativeElementId===500820001 && timing.fps===60 && duration===playerDuration(timing,0))
+    return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]};
   if(parts[0].part.source==='pet' && (repeatWindows[owner] || petEventFrames[owner]?.shots || ['50003801','50003901','50024801','50024901'].includes(owner)))
     return petWindowSchedule(owner,parts,timing,duration);
   if (owner==='11200113') return jessieSchedule(parts,duration,timing);

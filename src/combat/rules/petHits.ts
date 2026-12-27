@@ -69,8 +69,9 @@ export function techniqueTiming(skill:string,part:DamageComponent) {
   switch(skill) {
     case '50000102': case '50009203': return {rounds:6,interval:500,offset:0};
     case '50008503': if (stage===1) return {rounds:10,interval:1000,offset:0}; break;
-    case '50081901': return {rounds:4,interval:5000,offset:0};
-    case '50082001': return {rounds:5,interval:4000,offset:0};
+    // 两种种子都在吸附时首跳。持续 15500/16500ms，刚好容纳四轮与五轮。
+    case '50081901': return {rounds:4,interval:5000,offset:0,immediate:true};
+    case '50082001': return {rounds:5,interval:4000,offset:0,immediate:true};
     case '50060201': return stage===0 ? {rounds:10,interval:500,offset:0} : {rounds:1,interval:3500,offset:0};
     case '50024901': if (stage===1) return {rounds:part.hits/5,interval:1250,offset:part.nativeElementId===500249002?2500:0}; break;
   }
@@ -78,6 +79,7 @@ export function techniqueTiming(skill:string,part:DamageComponent) {
 
 /** 用结算本击之前的命中数，不能把不同阶段的投射物都算成同一状态的来源。 */
 export function contactLayers(id: string, contacts: number, segments: readonly DamageComponent[]) {
+  if (id==='50082001') return Number(contacts>0 && contacts<4); // 16秒边界已过期
   if (id==='50024901') return Number(contacts>=7);
   if (id === '50075301') return Math.min(contacts, segments[0]?.hits ?? 0);
   if (id === '50022001') return segments.length > 1 && contacts >= segments.filter(p => p.petStage !== 2).reduce((n,p) => n + p.hits, 0) ? 1 : 0;

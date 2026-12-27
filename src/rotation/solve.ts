@@ -1,6 +1,6 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
 import { delayedCast, restoreCast } from './replay';
-import { contactSchedule, enhancedBoxing, jointSchedule, playerDuration } from './contacts';
+import { contactSchedule, enhancedBoxing, jointSchedule, playerDuration, splitUltimate } from './contacts';
 import { bladeDelays } from './petCombat';
 import { techniqueTiming } from '../combat/rules/petHits';
 import type {
@@ -91,7 +91,12 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const {rounds,interval}=techniqueTiming(a.skillId,parts[0].part.component)!;
       return [a.id,Array.from({length:rounds},(_,r)=>delays.map(d=>duration+(r+1)*interval+d)).flat()];
     }
-    const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : contactSchedule(parts,input.data.skills,duration);
+    if(a.component.key==='10800212:0' && a.component.nativeHits)
+      return [a.id,a.component.nativeHits.map(([f])=>500+Math.round(f*1000/60))];
+    const split=a.kind==='星决技'?splitUltimate(a.skillId,parts,input.data.skills[a.skillId],duration):undefined;
+    const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : split??contactSchedule(parts,input.data.skills,duration);
+    const pulse=a.source==='pet' && techniqueTiming(a.skillId,parts[0].part.component);
+    if(pulse && pulse.immediate)return [a.id,Array.from({length:pulse.rounds},(_,i)=>(schedule?.events[0].at??duration)+i*pulse.interval)];
     return [a.id,schedule ? [...new Set(schedule.events.map(e=>e.at))] : [duration]];
   }));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));

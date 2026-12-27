@@ -665,7 +665,21 @@ it('概率因子在十秒内延续到合击和周期命中，不复用聪慧眼�
   expect(branches[1].probability).toBeCloseTo(0.3);
   const seeds=example('500819',undefined,'533824');
   const ticks=seeds.run([seeds.pet]).rows.filter(r=>r.derived==='奇波周期');
-  expect(ticks.map(r=>r.calculations![0].outcomes?.length??1)).toEqual([2,1,1,1]);
+  expect(ticks.map(r=>r.calculations![0].outcomes?.length??1)).toEqual([2,2,1,1]);
+});
+
+it('雷云种子附着即攻击，减抗仅在首次挂载，十六秒整的第五击已过期',async()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'107001',level:100,grade:0,pet:'500820',equipment:[]}]);
+  const pet=actions.find(a=>a.source==='pet')!;
+  const input={actors,data:catalog.data,effects:[],waves:targetWave(),segments:replay([pet]),strict:true};
+  const ticks=simulateRotation(input).rows.filter(r=>r.derived==='奇波周期');
+  expect(ticks.map(t=>t.timeMs)).toEqual([500,4500,8500,12500,16500]);
+  expect(ticks[0].damage).toBe(ticks[4].damage);
+  expect(ticks[1].damage).toBeGreaterThan(ticks[0].damage);
+  expect(simulateRotation({...input,maxMs:499}).totalDamage).toBe(0);
+  expect(simulateRotation({...input,maxMs:500}).totalDamage).toBe(ticks[0].damage);
+  const solution=(await solveRotation({...input,waves:targetWave(1),maxMs:500,auto:true,actions:[pet]})).solutions[0];
+  expect(solution).toMatchObject({killTimeMs:500,killed:true});
 });
 
 it('候选重复施放时每次生成独立行号，分享后整段回放和简算一致',()=>{

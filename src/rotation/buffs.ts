@@ -281,7 +281,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
       ...(contacts && suffix==='mods'?{contacts}:{}),
       ...(buff.id==='50024901'?{petStage:0}:{}),
       ...(['50018001','50018101'].includes(buff.id)&&suffix!=='mods'?{firstContact:true}:{}),
-      firstRound:buff.id==='50060201',
+      firstRound:['50060201','50081901','50082001'].includes(buff.id),
       lastDirect: technique && trigger.on==='hit' && (!onContact || (buff.id==='50022001' && suffix!=='mods')),
       ...(stage !== undefined ? { petStage:stage, stageEnd:buff.id === '50022001' } : {}) }, buff: full });
     else statics.push(full);

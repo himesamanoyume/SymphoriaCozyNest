@@ -112,7 +112,7 @@ export function evaluatePetTechnique(
   const triggers = [...traits, ...panel.factors, skill].map(s => s.id).filter(id => petContactRules.has(id))
     .map(id => id === skill.id ? source : petExtraEffects.get(id)).filter((e): e is EffectSource => !!e);
   const dance=windDanceCaps[skill.id]??0;
-  const max = Math.max(dance,skill.id==='50024901'?7:0,factor?.limit ?? 0, ...triggers.flatMap(s => s.effects.map(e => e.maxStacks ?? 1)));
+  const max = Math.max(dance,skill.id==='50024901'?7:skill.id==='50082001'?4:0,factor?.limit ?? 0, ...triggers.flatMap(s => s.effects.map(e => e.maxStacks ?? 1)));
   const times = 1; // 轴首仅施放一次；多枚、连段与周期已经在施放记录中展开。
   let contacts = 0;
   for (const [index, segment] of segments.entries()) {

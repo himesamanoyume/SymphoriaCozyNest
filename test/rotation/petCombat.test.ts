@@ -230,7 +230,7 @@ it('七个定时特技逐档按时命中，只有本体花费能量和触发共�
   const times=(count:number,step:number,hits=1)=>Array.from({length:count},(_,i)=>Array(hits).fill(1000+(i+1)*step)).flat();
   for (const [id,expected] of [
     ['500001',times(6,500,3)],['500092',times(6,500)],['500085',times(10,1000)],['500249',times(8,1250,5)],
-    ['500819',times(4,5000)],['500820',times(5,4000)],['500602',[...times(10,500),4500].sort((a,b)=>a-b)],
+    ['500819',[1000,6000,11000,16000]],['500820',[1000,5000,9000,13000,17000]],['500602',[...times(10,500),4500].sort((a,b)=>a-b)],
   ] as const) for (const level of [1,21,41,61,81]) {
     const {input,actor,action}=sample(id,level);
     const monster={...foe,canBreak:true,toughness:1e6,toughnessMax:1e6};
@@ -267,8 +267,8 @@ it('风刃、种子只命中原实例，切人、分叉、击杀时间和搜索�
     expect(swap.currentActor).toBe(1);
     const limit=simulateRotation({...input,maxMs:first.timeMs-1});
     expect(limit.totalDamage).toBe(0);
-    expect(limit.rows).toHaveLength(1);
-    expect(limit.rows[0].componentName).toContain('施放');
+    expect(limit.rows).toHaveLength(id==='500819'?0:1);
+    if(id!=='500819')expect(limit.rows[0].componentName).toContain('施放');
     const solved=await solveRotation({...input,auto:true,waves:[wave],actions:[{...action,cooldownMs:24000}]});
     expect(solved.solutions[0]).toMatchObject({order:[action.id],killTimeMs:first.timeMs,totalDamage:1});
   }

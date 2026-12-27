@@ -414,7 +414,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['50060901', '50061001', '50061101'].includes(id) && /「缘」|「缘聚」/.test(clause)) {
         return record('操作假设', '每只灵狐施放时获得1层，命中后再获得3层。同组按包含满层加成的火伤增幅取最高。排轴按起手前有效层数判断，不预付9层追加火焰', ['petTeamBuffs', 'techniqueParts', 'hasFate']);
       }
-      if (['50009203','50000102','50008503','50024901','50060201','50081901','50082001'].includes(id) && /螺旋风刃|风刃每|点燃一片|球形闪电|雾气|吸附在敌方/.test(clause))
+      if (['50081901','50082001'].includes(id) && clause.includes('吸附在敌方')) return record('操作假设','吸附即首跳。雷云种子第30帧挂载，噼啪种子接触估在动作末，减抗从首跳后起算16秒',['techniqueTiming','timedTechnique','contactLayers']);
+      if (['50009203','50000102','50008503','50024901','50060201'].includes(id) && /螺旋风刃|风刃每|点燃一片|球形闪电|雾气/.test(clause))
         return record('操作假设','排轴球形闪电从第175帧发射起按10秒均分八轮，其他周期从特技结束起算，雾气超过3秒后按第3.5秒追加；毕业搭配合计全中伤害',['techniqueTiming','timedTechnique','techniqueParts']);
       if (['50014701', '50014801', '50014901', '50017302', '50017402', '50017502'].includes(id) && /^「(?:束缚|麻痹)」/.test(clause)) {
         return record('操作假设', '指定消费且实际付费时记录控制持续时间、首个目标与打断间隔，不加算输出', ['petPhase', 'petReports']);

@@ -88,7 +88,7 @@ export function timedTechnique(part:RotationSegment, time:number, targets:string
   const hits=part.component.hits/rounds;
   if (!Number.isInteger(rounds)||rounds<1||!Number.isInteger(hits)||hits<1) throw Error('奇波特技的周期与命中数不符');
   const component={...part.component,hits,petSpend:undefined,petGain:undefined,requiredMarks:undefined};
-  return {kind:'奇波周期',key:Symbol(),targets,cast,interval,rounds,round:0,next:time+offset+interval,delays:bladeDelays(part,clock),
+  return {kind:'奇波周期',key:Symbol(),targets,cast,interval,rounds,round:0,next:time+offset+(timing.immediate?0:interval),delays:bladeDelays(part,clock),
     action:{...part,component,parts:undefined,produce:{},consume:{},delayMs:0,durationMs:0,chainMs:0,cooldownMs:0,
       hitCooldownMs:undefined,energyCost:0,heals:false,requirePayment:false}};
 }
