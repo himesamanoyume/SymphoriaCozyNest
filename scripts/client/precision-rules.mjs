@@ -122,6 +122,11 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   gates[111001332]=[111001333,799,111001569,299,111001570,111001334];
   const gateOwners=new Set(['10100843','10100813','10900104','10900143','10900149','10800512','10900113','10700213','10800213','11200213','10700313']);
   const petFrames={},storyHits=[];
+  const repeatSkills=new Set([50002504,50005701,50009501,50009601,50009701,50012002,50013202,50017302,50017402,50017901,
+    50021101,50021201,50029301,50029401,50029501,50055801,50057401,50071301,50081201,50081701]);
+  const repeatWindows={},petNodes={},ballShots=[];
+  const nodeTypes={500025022:'buff',500057005:'buff',500097007:'buff',500179005:'buff',500558019:'buff',
+    850:'mark',450:'mark',150:'mark',500120011:'payment',500248009:'payment',500249018:'payment',500249006:'debuff'};
   gateOwners.add('11100113');
   let gate, earth, earthRef, earthResolved;
   const own=new Map(), summon=[], pulse={}, buffRefs=new Map();
@@ -151,6 +156,21 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
       if (state !== 'OK') continue;
       if (source==='bullet' && kind==='object') attacks.projectile(id,path,text);
       if (source==='skill') {
+        if((repeatSkills.has(+id)||id==='50024801'||id==='50024901') && path.startsWith('player[0].') && track?.id===id && control?.id===id &&
+          path.startsWith(control.path+'.get_behaviorList[') && track.get_mute==='false' && track.get_trackGroupIndex==='0') {
+          if(kind==='ref' && /\.get_behaviorList\[\d+\]\.resolved\.view\.get_(?:elementDataList|elementIdDatas|toOwnElement(?:Base)?Datas)\[\d+\]$/.test(path)) {
+            const el=+text.match(/ast_(\d+)\.asset$/)?.[1],type=nodeTypes[el];
+            if(type) {
+              const nodes=petNodes[id]??={};
+              if(nodes[type]!==undefined)assert.equal(nodes[type],+control.get_startFrame);
+              nodes[type]=+control.get_startFrame;
+            }
+          }
+          if(id==='50024901' && kind==='object' && type.endsWith('.ConfigBulletBornConfig')) {
+            const f=fields(text);
+            ballShots.push([+control.get_startFrame,+f.get_bulletId,+f.get_delayTime]);
+          }
+        }
         conditional.read(kind,id,path,type,via,text,track,control,index);
         if (attacks.read(kind,id,path,type,text,track,control,index,via)) continue;
         joint.read(index,kind,id,path,type,via,text);
@@ -376,16 +396,22 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
       } else if (type==='Azur.Core.MMap.ConfigInjectToTargetKeyFrameBehaviorData' || type==='Azur.Core.MMap.ConfigInjectToTargetBehaviorV2Data') {
         const f=fields(text), frame=+f.get_startFrame;
         const player=path.match(/^player\[(\d+)\]/)[1];
-        const valid=path.startsWith(control?.path+'.get_behaviorList[') && control.path.startsWith(track?.path+'.get_behaviorlineControl[')
+        const active=path.startsWith(control?.path+'.get_behaviorList[') && control.path.startsWith(track?.path+'.get_behaviorlineControl[')
           && track.get_mute==='false' && (track.get_trackGroupIndex==='0' || joint.enabledGroup(id,path,type,f,track,control)) && f.get_targetExecutionEnvironment==='3'
-          && control.get_startFrame===f.get_startFrame && frame>0 && frame<=timings[id].frames && +f.get_frameCount>0
-          && (+f.get_frameCount===1 || +f.get_interval>1000*+f.get_frameCount/timings[id].fps);
-        behavior={id,path,player,frame,valid};
+          && control.get_startFrame===f.get_startFrame && frame>0 && frame<=timings[id].frames && +f.get_frameCount>0;
+        const valid=active && (+f.get_frameCount===1 || +f.get_interval>1000*+f.get_frameCount/timings[id].fps);
+        const repeat=active && !valid && repeatSkills.has(+id) && player==='0' && f.get_timelineGroupIndex==='0' && +f.get_interval>0;
+        behavior={id,path,player,frame,valid,window:repeat?{frame,frames:+f.get_frameCount,interval:+f.get_interval}:undefined};
       }
     }
   }
-  function append({id,player,frame,valid},el) {
+  function append({id,player,frame,valid,window},el) {
     if (!owners.get(id)?.has(el)) return;
+    if(window) {
+      const windows=repeatWindows[id]??={};
+      assert(!windows[el],`重复接触区不唯一 ${id}/${el}`);
+      windows[el]=window;
+    }
     if(id==='50007204' && el===500072007 && valid) {
       storyHits.push([+player,frame]);
       if(player==='1')return;
@@ -465,7 +491,15 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     area:[0,'true',6000,3000],collision:[12,7,0],inject:[0,0],element:500209001});
   assert.deepEqual(contacts['50020901'][grove.element],{player:0,frames:[28]});
   const forest={element:grove.element,spawn:grove[3],wood:grove[6],buff:grove[8],fps:timings['50020901'].fps};
-  return {digest,profiles,marks,contacts,paidVariants,petFrames,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attacks.finish(contacts),vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  assert.deepEqual(Object.keys(repeatWindows).map(Number),[...repeatSkills]);
+  assert.deepEqual(ballShots,Array(5).fill([175,500249001,0]));
+  assert.deepEqual(petNodes,{50002504:{buff:24},50005701:{buff:15},50009701:{mark:19,buff:17},50012002:{payment:18},50017901:{mark:20,buff:20},
+    50021101:{mark:10},50021201:{mark:10},50024801:{payment:115},50024901:{payment:105,debuff:155},50029301:{mark:26},50029401:{mark:28},
+    50029501:{mark:22},50055801:{mark:23,buff:23}});
+  const attackData=attacks.finish(contacts);
+  Object.assign(attackData.petEvents,petNodes);
+  attackData.petEvents[50024901].launch=ballShots[0][0];
+  return {digest,profiles,marks,contacts,paidVariants,petFrames,repeatWindows,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attackData,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

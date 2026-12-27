@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { bridgeWindows, contactFrames, jointInputFrames, levelPressure } from '../../src/data/combatRules';
+import { bridgeWindows, contactFrames, jointInputFrames, levelPressure, repeatWindows } from '../../src/data/combatRules';
 import { techniqueTiming } from '../../src/combat/rules/petHits';
 import type { HeroSkillSelections, TeamMemberState } from '../../src/combat/contracts';
 import { parseAxisShare } from '../../src/logic/axis';
@@ -151,7 +151,14 @@ export async function probeRotation(c:Catalog) {
       '50013801':[1600,1700,1750], '50013901':[1250,1350,1450,1550,1650,1750],
       '50051601':[1567,1567,1667,1667,1767,1767,1867,1867], '50074801':[3150,3200,3900,3983,4033],
     } as Record<string,number[]>)[pet.skillId];
-    const contacts=mixed??expected,firstAt=contacts[0]??pet.durationMs;
+    const windows=repeatWindows[pet.skillId];
+    const repeated=windows && program.parts.flatMap((d,j)=>{
+      const w=windows[d.nativeElementId!];
+      return w?Array.from({length:d.hits},(_,k)=>Math.round(w.frame*1000/timing.fps)+k*w.interval):tracks[j].frames.map(f=>Math.round(f*1000/timing.fps));
+    });
+    const discharge=pet.skillId==='50024801'?[1100,1917,2083,2250,2417,2583,2750]:pet.skillId==='50024901'?
+      [850,1750,1917,2083,2250,2417,2583,2750,2917,...Array.from({length:40},(_,k)=>2917+(1+Math.floor(k/5))*1250)]:undefined;
+    const contacts=discharge??repeated??mixed??expected,firstAt=contacts[0]??pet.durationMs;
     if (contacts.length && !same(contacts,r.rows.filter(row=>!row.derived || row.derived==='奇波周期').map(row=>row.timeMs))) problems.push(`${key} 特技判定帧不符`);
     if (pet.skillId==='50020901' && (first.marks.木 || r.rows[1]?.marks.木!==1)) problems.push(`${key} 森境束缚产印帧不符`);
     if(first?.timeMs!==firstAt || r.killTimeMs<pet.durationMs || first.energy[0].pet!==energy.max-energy.cost ||
@@ -165,7 +172,7 @@ export async function probeRotation(c:Catalog) {
       if(choices.length!==2) problems.push(`${key} 支付候选数 ${choices.length}`);
       for(const choice of choices) {
         const paid=check(`${key} ${choice.id}`,pair,[give,choice]);
-        const frame=({50006701:77,50006801:101,50024701:108} as Record<string,number>)[pet.skillId];
+        const frame=({50006701:77,50006801:101,50012002:18,50024701:108,50024801:115,50024901:105} as Record<string,number>)[pet.skillId];
         const hit=paid.rows.find(row=>row.skillId===pet.skillId && (!frame || row.timeMs-row.startMs===Math.round(frame*1000/60)));
         if(!paid.completed||!hit||(hit.marksBefore?.[element]??0)-(hit.marks[element]??0)!==(choice.requirePayment?count:0)) problems.push(`${key} 实队产印与实付错误 ${choice.id}`);
         payments.push({id,tier:i+1,donor,element,paid:!!choice.requirePayment,before:hit?.marksBefore,after:hit?.marks});

@@ -2119,7 +2119,7 @@ export class RotationRunner {
     const timing=this.input.data.skills[native];
     const petFrames=schedule && pet ? petEventFrames[native] : undefined;
     // 旧编辑行仍把可选费用、产印写在首行。只有确实存在对应攻击的轴才按轨道挪动。
-    const petPayment=pet && schedule?.paidAt && petExtras.length && ['50006701','50006801','50024701'].includes(native)
+    const petPayment=pet && schedule?.paidAt && petExtras.length
       ?schedule.events.find(e=>e.at===schedule.paidAt):undefined;
     const petCost=petPayment && planned[0].part.consume;
     if(petCost)planned[0].part={...planned[0].part,consume:{}};
@@ -2127,7 +2127,8 @@ export class RotationRunner {
     const splitMark=timedBoxing && schedule?.player===1 && planned[0].part.produce.地===2 && schedule.events.some(e=>e.at===517) ? '地'
       : schedule?.owner==='11100112' && planned[0].part.produce.风===2 && schedule.events.some(e=>e.at===1217) ? '风' : undefined;
     if(splitMark)planned[0].part={...planned[0].part,produce:{...planned[0].part.produce,[splitMark]:1}};
-    const receiptFrame=({50012901:33,50013101:28,50059903:114,50060003:126,50060103:15} as Record<string,number>)[native];
+    const lateMark=petFrames?.mark && schedule && Math.round(petFrames.mark*1000/timing.fps)>schedule.events[0].at ? petFrames.mark : undefined;
+    const receiptFrame=lateMark??({50012901:33,50013101:28,50059903:114,50060003:126,50060103:15} as Record<string,number>)[native];
     const gain=firstPart.petGain;
     const receipt=pet && schedule && receiptFrame && gain && Object.entries(gain).every(([el,n])=>planned[0].part.produce[el]===n) &&
       !planned.slice(1).some(p=>Object.values(p.part.consume).some(Boolean) || Object.values(p.part.produce).some(Boolean)) &&
@@ -2137,7 +2138,7 @@ export class RotationRunner {
       for(const el of Object.keys(receipt)) delete produce[el];
       planned[0].part={...planned[0].part,produce};
     }
-    const earlyMark=coffin?.cast??(splitMark==='风' && !Object.values(planned[0].part.consume).some(Boolean) ? 0 : petFrames?.mark ? Math.round(petFrames.mark*1000/timing.fps) : undefined);
+    const earlyMark=coffin?.cast??(splitMark==='风' && !Object.values(planned[0].part.consume).some(Boolean) ? 0 : petFrames?.mark && !lateMark ? Math.round(petFrames.mark*1000/timing.fps) : undefined);
     const petBuffAt=petFrames?.buff ? start+Math.round(petFrames.buff*1000/timing.fps) : undefined;
     // 星鸣的地印是独立的自身注入，晚于付款；不写进预检库存，也不重复派发本组首击的手填收支。
     const earthHit=protectedEcho && schedule?.paidAt!==undefined && schedule.events.find(e=>

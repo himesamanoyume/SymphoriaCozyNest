@@ -1,4 +1,5 @@
 import { contactOf } from '../combat/formulas/contacts';
+import { petEventFrames, repeatWindows } from '../data/combatRules';
 import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, misaTiming, paymentFrames, projectileContacts, windTiming, type BridgeWindow } from '../data/combatRules';
 import { techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
@@ -32,6 +33,45 @@ function chargeMs(d:DamageComponent,timing:RotationTiming) {
 
 interface Contact { at:number; index:number; hit:number }
 type Part={part:RotationSegment; skipped?:string; derived?:string};
+
+// 单个持续判定从首次接触起按原始毫秒间隔推进，上限取同档正文。放电前冲三个
+// 8000ms 间隔的框按单目标只中第一个估算，后面的独立爆发全部保留。
+function petWindowSchedule(owner:string,parts:readonly Part[],timing:RotationTiming,duration:number) {
+  if(duration!==playerDuration(timing,0) || timing.fps!==60)return;
+  const nodes=petEventFrames[owner], windows=repeatWindows[owner];
+  const discharge=owner==='50024801'||owner==='50024901';
+  const ms=(frame:number)=>Math.round(frame*1000/timing.fps);
+  const events:Contact[]=[];
+  let last=0,tail=0;
+  for(const [index,{part,skipped,derived}] of parts.entries()) {
+    const d=part.component,el=d.nativeElementId;
+    if(skipped || derived || part.source!=='pet'||part.skillId!==owner || index && (part.delayMs||part.beforeAction||
+      Object.values(part.consume).some(Boolean)||Object.values(part.produce).some(Boolean)))return;
+    if(d.secondary)break;
+    if(!el||d.nativeSkillId!==owner||!d.hits)return;
+    const window=windows?.[el];
+    if(window) {
+      if((d.hits-1)*window.interval*timing.fps>=window.frames*1000)return;
+      for(let hit=0;hit<d.hits;hit++)events.push({index,hit,at:ms(window.frame)+hit*window.interval});
+    } else if(nodes?.launch && techniqueTiming(owner,d)) {
+      // 第175帧五枚同时发射，沿用八轮等间隔；周期登记不占用一击，也不提前结算。
+      events.push({index,hit:0,at:ms(nodes.launch)});
+      tail++;continue;
+    } else {
+      const track=contactFrames[owner]?.[el];
+      if(!track||track.player!==0)return;
+      const frames=discharge&&index===0?[track.frames[0],...track.frames.slice(3)]:track.frames;
+      if(frames.length!==d.hits)return;
+      for(const [hit,frame] of frames.entries())events.push({index,hit,at:ms(frame)});
+    }
+    last=index;tail++;
+  }
+  if(!events.length||parts.slice(tail).some(p=>!p.part.component.secondary||p.part.delayMs||p.part.beforeAction))return;
+  events.sort((a,b)=>a.at-b.at);
+  const paidAt=nodes?.payment?ms(nodes.payment):undefined;
+  if(events[events.length-1].at>duration||paidAt!==undefined&&!events.some(e=>e.at===paidAt))return;
+  return {owner,player:0,events,charge:0,tail,last,paidAt};
+}
 
 // 同一旧行键对应两套等倍率判定。切换时只改本次分支，不写回计划或共享组件。
 const boxingElements:Record<number,number>={101007087:101007220,101007122:101007141,101007086:101007144};
@@ -208,6 +248,8 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if(parts[0].part.source==='pet' && (repeatWindows[owner] || owner==='50024801'||owner==='50024901'))
+    return petWindowSchedule(owner,parts,timing,duration);
   if (owner==='11200113') return jessieSchedule(parts,duration,timing);
   if (owner==='10700201'||owner==='10700212') return misaSchedule(owner==='10700212',parts,timings,duration);
   if (owner==='10700210' && parts.length===1 && !parts[0].skipped && !parts[0].derived && parts[0].part.source==='hero') {

@@ -211,8 +211,44 @@ it('窄束保留迅狼后续分支，首轮风刃接合击比原地等待更快�
       expect(replay.rows.some(row=>row.derived==='奇波合击')).toBe(true);
     } else {
       const witness=simulateRotation({...config,segments:[wolf,other]});
-      expect(witness.totalDamage).toBe(58140);
+      const ticks=witness.rows.filter(r=>r.derived==='奇波周期' && r.skillId===other.skillId);
+      expect(ticks.map(r=>r.timeMs)).toEqual([5834,7084,8334].flatMap(ms=>Array(5).fill(ms)));
+      expect(witness.totalDamage).toBe(18*1820+7*1584+1649+4398+10*1649+5*3298);
       expect(best.totalDamage).toBeGreaterThanOrEqual(witness.totalDamage);
+    }
+  }
+});
+
+it('持续攻击按接触间隔和同档上限结算，水印在首次接触以后到账',()=>{
+  for(const [id,times] of [['500097',[283,333,383,433]],['500120',[300,450,600,750,900,1050,1200]],
+    ['500173',[433,933,1433,1933]],['500295',[1833,1893,2617,2667,2717,2767,2817,2867]]] as const) {
+    const {pet,run,replay}=example(id);
+    const rows=run(replay([pet])).rows.filter(r=>!r.derived);
+    expect(rows.map(r=>r.timeMs)).toEqual(times);
+    if(id==='500097')expect(rows.map(r=>r.marks.水??0)).toEqual([0,1,1,1]);
+  }
+});
+
+it('放电在冲锋之后实付，提前截止不扣印，五枚球形闪电从第175帧起算',()=>{
+  for(const [id,at] of [['500248',1917],['500249',1750]] as const) {
+    const t=assembleTeam(catalog,[{heroId:'107001',pet:id,level:100,grade:0,equipment:[]}]);
+    const basic=t.actions.find(a=>a.kind==='普攻')!;
+    const give={...basic,parts:basic.parts!.map((p,i)=>i?p:{...p,produce:{雷:1}})};
+    for(const pet of t.actions.filter(a=>a.source==='pet')) {
+      const input={actors:t.actors,segments:t.replay([give,pet]),data:catalog.data,waves:targetWave(),effects:[],strict:true};
+      const rows=simulateRotation(input).rows.filter(r=>r.skillId===pet.skillId);
+      const start=rows[0].startMs;
+      expect(rows[0].marks.雷).toBe(1);
+      expect(rows.filter(r=>r.type==='overload').map(r=>r.timeMs-start)).toEqual(pet.requirePayment?[at]:[]);
+      expect(rows[1].marks.雷).toBe(pet.requirePayment?0:1);
+      const short=simulateRotation({...input,maxMs:start+at-1});
+      expect(short.rows.at(-1)?.marks.雷).toBe(1);
+      expect(short.rows.filter(r=>r.skillId===pet.skillId)).toHaveLength(1);
+      if(id==='500249') {
+        const ticks=rows.filter(r=>r.derived==='奇波周期');
+        expect(ticks.map(r=>r.timeMs-start)).toEqual(Array.from({length:8},(_,i)=>Array(5).fill(2917+(i+1)*1250)).flat());
+        expect(ticks.map(r=>r.calculations![0].result.component.nativeElementId)).toEqual([...Array(10).fill(500249001),...Array(30).fill(500249002)]);
+      }
     }
   }
 });

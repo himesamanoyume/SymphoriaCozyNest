@@ -385,6 +385,18 @@ const pressure = cn.table('template_levelpressure').rows.map((r,i) => {
 if (pressure.length !== 110) throw Error('等级压制表缺档');
 const petTechniques = compilePetPrograms(resources['pet-skills'], resources['pet-builds'], splitTechnique);
 bindPetHits(petTechniques,precision.petFrames,petRows);
+for(const [id,windows] of Object.entries(precision.repeatWindows)) for(const {parts} of petTechniques[id]) {
+  for(const [el,window] of Object.entries(windows)) {
+    const rows=parts.filter(p=>p.nativeElementId===+el);
+    if(rows.length!==1 || (rows[0].hits-1)*window.interval*timings[id].fps>=window.frames*1000) throw Error(`持续判定与显示次数不符 ${id}/${el}`);
+  }
+}
+// 过载放电的球形闪电和冲击五档同倍率，发射的是 500249001。后续电流仍按同级合计估算。
+for(const [i,{parts}] of petTechniques[50024901].entries()) {
+  const ball=petRows.get('50024901').find(p=>p.el===500249001);
+  if(parts[2].stage!==1 || parts[2].ratio!==ball.ratios[i] || parts[2].hits!==10) throw Error('球形闪电五档对应变化');
+  parts[2].nativeElementId=ball.el;
+}
 delete precision.petFrames;
 for (const {parts} of petTechniques['50018602']) {
   if (parts.length!==2 || parts.some((p,i)=>p.nativeElementId!==500186001+i || p.hits!==precision.contacts['50018602'][p.nativeElementId].frames.length)) throw Error('布鲁达冲锋与收尾未通过逐档核对');
