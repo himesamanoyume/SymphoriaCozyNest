@@ -346,10 +346,81 @@ const hands=[[10400103,0],[10400103,1],[10400103,2],[10400103,3],[10400104,0],[1
 }));
 let handHits=0;
 const boundGroups=new Map<string,Set<string>>();
+// 对跨播放器、旧键拆行和实付替换，从原始事件重新拼完整路径，再与实队分享回放逐击对照。
+// 仅在整条路径通过时登记该档位，时钟相同的其他播放器不随之登记。
+const replayGroups=new Map<string,Set<string>>();
+const boxingChain=basicChains.find(c=>c.hero===101007)!.expected.filter(([,s])=>s===10100704);
+const enhancedHits=basicDamage.filter(t=>t.skill===10100712&&t.player===1).map(t=>[t.frame,t.skill,t.el]);
+const guardHits=basicDamage.filter(t=>t.skill===10100749&&t.player===1).map(t=>[t.frame,t.skill,t.el]);
+const fullCharge=basicDamage.filter(t=>t.player===3&&(t.skill===11200110||t.skill===11200141))
+  .map(t=>[t.frame+(t.skill===11200141?release:0),t.skill,t.el]);
+for(const t of refs(112001196,11200141,3).filter(t=>t.route.includes('List_1')))fullCharge.push([release+t.frame,t.skill,t.el]);
+const secondBall=fireSources[1];
+const groundHits=[...secondBall.frames.map(f=>[f,secondBall.owner,secondBall.ground]),...secondBall.extra.map(f=>[f,secondBall.owner,secondBall.burst])].sort((a,b)=>a[0]-b[0]);
+const wingSwitch=object(111001500),wingGrant=object(111001553);
+verify(+wingSwitch.time===2000&&+wingSwitch.skill===11100105&&+wingSwitch.index===3&&
+  same(refs(111001500,11100112,0).map(t=>t.frame),[11,29,38,46,69,73])&&refs(111001578,11100105,3)[0].frame===0&&
+  +wingGrant.time===20000&&+wingGrant.max===6&&[11100112,11100113].every(s=>refs(111001550,s,0)[0].frame===0),'追击入口替换及一定弦起手层数');
+const wingLinks=raw.bridges.filter(t=>t.enabled&&t.skill===11100105&&t.player>=3&&t.target===11100105&&t.inputs==='A'&&!t.offset);
+verify(same(wingLinks.map(t=>[t.player,t.index,t.frame,t.end]),[[3,4,31,69],[4,5,73,109]]),'星鸣追击后两段输入窗口');
+const wingFrames=(p:number)=>basicDamage.filter(t=>t.skill===11100105&&t.player===p).map(t=>[t.frame,t.group,t.el]);
+verify([0,1,2].every(p=>same(wingFrames(p),wingFrames(p+3))&&rawLengths.get(11100105)!.get(p)===rawLengths.get(11100105)!.get(p+3))&&
+  [111001501,111001502,111001503,111001504,111001505,111001506].every(el=>{
+    const p=el<111001504?1:2;
+    return [p,p+3].every(n=>same(refs(el,11100105,n).map(t=>t.frame),[p===1?60:25]));
+  }),'两套追击时钟、实付判断及分支一致');
+const chaseHits=[2,5].flatMap(player=>[1,2].map(group=>{
+  const root=refs(111001504,11100105,player)[0];
+  const first=refs(group===1?111001505:111001506,11100105,player).filter(t=>t.slot===root.slot&&t.route.includes(`List_${group}[`));
+  verify(first.length===1&&first[0].frame===root.frame&&root.frame===25,'第三段追击消费与首击');
+  const hits=[...first,...basicDamage.filter(t=>t.skill===11100105&&t.player===player&&t.group===group)].map(t=>[t.frame,t.skill,t.el]);
+  return {player,group,hits};
+}));
+function checkGroupReplay(id:string,lv:number,grade:number,selected:Record<string,number>){
+  const team=assembleTeam(catalog,[{heroId:id,grade,level:100,pet:null,equipment:[]}],{[id]:selected});
+  const run=(...ids:string[])=>{
+    const segments=team.replay(ids.map(s=>team.actions.find(a=>a.id===`0:${id}${s}`)!));
+    const result=simulateRotation({actors:team.actors,data,effects:[],waves:targetWave(),segments,strict:true});
+    verify(!!result.completed,`条件组实队 ${id}/${lv}/${grade} ${ids}`);
+    return result.rows.filter(t=>!t.skipped&&t.type==='normal');
+  };
+  function compare(rows:ReturnType<typeof run>,expected:number[][],groups:string[]){
+    const sources=new Set(expected.map(([,s])=>s));
+    const actual=rows.flatMap(r=>{
+      const d=r.calculations?.[0]?.result.component;
+      return d&&sources.has(Number(d.nativeSkillId))?[[r.timeMs-r.startMs,Number(d.nativeSkillId),d.nativeElementId,d.ratio]]:[];
+    });
+    const ok=actual.length===expected.length&&expected.length>0&&expected.every(([frame,skill,el],i)=>{
+      const [at,owner,element,ratio]=actual[i];
+      return ms60(frame)===at&&skill===owner&&el===element&&Math.abs(ratio!-ratios.get(`${skill}:${lv}:${el}:${grade}`)!)<1e-7;
+    });
+    verify(ok,`条件组回放 ${groups} ${lv}/${grade} ${actual.length}/${expected.length}`);
+    if(!ok)return;
+    for(const key of groups){
+      const source=groupedTracks.get(key);
+      if(!source||!source.every(t=>expected.some(([,s,el])=>t.el===el&&s===t.skill))){verify(false,`条件来源 ${key}`);continue;}
+      if(!replayGroups.has(key))replayGroups.set(key,new Set());
+      replayGroups.get(key)!.add(`${lv}:${grade}`);
+    }
+  }
+  if(id==='101007'){
+    const rows=run('01:0','01:2','12:0');
+    compare(rows,boxingChain,['2:1:101007017','3:1:101007017','4:1:101007116','5:1:101007204','5:1:101007185'].map(k=>`10100704:${k}`));
+    compare(rows,enhancedHits,[101007220,101007141,101007144].map(el=>`10100712:1:1:${el}`));
+  } else if(id==='101003')compare(run('12:0','01:2'),groundHits,['48012501:0:1:101003105','48012501:0:2:101003111']);
+  else if(id==='112001')compare(run('13:0','01:4'),fullCharge,['11200110:3:1:112001180','11200141:3:1:112001190','11200141:3:1:112001264']);
+  else for(const {player,group,hits} of chaseHits){
+    if(player===5&&grade)continue;
+    const rows=run('12:0',...(!grade&&player===2?['01:0']:[]),'01:1','01:2',group===2?'01:3:paid:风1':'01:3');
+    const start=rows.at(-1)!.startMs;
+    compare(rows.filter(r=>r.startMs===start),hits,[`11100105:${player}:${group}:${group===2?111001250:111001222}`]);
+  }
+}
 const byElement=group([...groupedTracks.keys()],key=>{const [skill,,,el]=key.split(':');return `${skill}:${el}`;});
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
+  if(['101003','101007','111001','112001'].includes(id))checkGroupReplay(id,lv,grade,selected);
   if(id==='103002'){
     const burst=damage.filter(d=>d.rubyStage&&!d.reference);
     verify(burst.length===12&&burst.every((d,i)=>{
@@ -379,6 +450,14 @@ for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=1
     fireHits+=attacks.length+extra.length;
   }
   if(id==='101007') {
+    const guard=damage.filter(d=>!d.reference&&d.nativeSkillId==='10100749').flatMap(d=>d.hitFrames?.map(f=>[f,d.nativeElementId,d.ratio])??[]);
+    const valid=guard.length===4&&guardHits.length===4&&guardHits.every(([frame,skill,el],i)=>guard[i][0]===frame&&guard[i][1]===el&&Math.abs(guard[i][2]!-ratios.get(`${skill}:${lv}:${el}:${grade}`)!)<1e-7);
+    verify(valid,`精准防御四个旧键 ${lv}/${grade}`);
+    if(valid)for(const el of [101007196,101007197]){
+      const key=`10100749:1:1:${el}`;
+      if(!boundGroups.has(key))boundGroups.set(key,new Set());
+      boundGroups.get(key)!.add(`${lv}:${grade}`);
+    }
     const sources=raw.tracks.filter(t=>t.skill===10100704&&t.enabled&&references.has(`${t.skill}:${t.el}`)).sort((a,b)=>a.player-b.player||a.frame-b.frame);
     const actual=damage.filter(d=>d.nativeSkillId==='10100704'&&!d.reference).flatMap(d=>Array(d.hits).fill(d.nativeElementId));
     verify(same(actual,sources.map(t=>t.el))&&actual.length===30,`芃芃六播放器 ${grade}/${lv}`);
@@ -844,6 +923,11 @@ const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=
       same(actual?.frames,players[0].frames)?'直接帧和次数吻合':'次数吻合，时钟另核';
   return {key,status,counts,players};
 });
+for(const [key,samples] of replayGroups){
+  verify(samples.size===(key.startsWith('11100105:5:')?12:84),`条件组实队档位不全 ${key}`);
+  boundGroups.set(key,new Set([...(boundGroups.get(key)??[]),...samples]));
+}
+verify(replayGroups.size===17,'条件组实队回放分母');
 // 直接框覆盖和完整施放分开统计。一个同名元素在多播放器或子弹上重复出现不自动判错。
 const conditionalGroups=[...groupedTracks].map(([key,rows])=>{
   const {skill,el,player}=rows[0],counts=[...compiled.get(`${skill}:${el}`)??[]];
@@ -852,7 +936,7 @@ const conditionalGroups=[...groupedTracks].map(([key,rows])=>{
   const frames=rows.map(t=>t.frame).sort((a,b)=>a-b);
   const variants=unique(alternatives.map(t=>t.player)).map(p=>({player:p,frames:alternatives.filter(t=>t.player===p).map(t=>t.frame).sort((a,b)=>a-b)}));
   const interpretation=conditionalReason(skill,player,el);
-  return {key,rows:rows.map(t=>t.row),counts,frames,variants,samples,condition:object(el).condition,interpretation,scope:
+  return {key,rows:rows.map(t=>t.row),counts,frames,variants,samples,replaySamples:replayGroups.get(key)?.size??0,condition:object(el).condition,interpretation,scope:
     samples?`按播放器、帧与同档倍率核对${samples}组`:branchInputs.some(t=>t.skill===skill&&t.player===player)?'已逐档比较选中播放器':
     skill===10100704?'按六播放器连续输入核对':!counts.length?'非独立可选段或未绑定':counts.includes(rows.length)?'单组次数相符，条件另核':'单组与合计不同，按分支另核'};
 });
@@ -1040,6 +1124,11 @@ const changedBranches=Object.entries({...rules.precision.paidVariants,107003125:
   const source=object(+base),replacement=object(paid);
   const slots=(obj:typeof source)=>obj.refs.filter((r:typeof raw.tracks[number])=>r.enabled&&active(r.skill)).map((r:typeof raw.tracks[number])=>[r.skill,r.player,r.frame].join(':'));
   const intersection=unique<string>(slots(source).filter((s:string)=>slots(replacement).includes(s)));
+  const tiers=levels.filter(t=>+t.elementId===+base);
+  verify(tiers.length===12&&tiers.every(t=>Array.from({length:7},(_,grade)=>{
+    const ratio=(el:string)=>ratios.get(`${t.skillId}:${t.level}:${el}:${grade}`);
+    return ratio(base)!==undefined&&ratio(base)===ratio(String(paid));
+  }).every(Boolean))&&same(data.recovery?.[base],data.recovery?.[paid]),`引爆替换同档倍率、回能 ${base}/${paid}`);
   verify(intersection.length>0&&data.weakBreak[base]<data.weakBreak[paid],`引爆替换 ${base}/${paid}`);
   return {base,paid,intersection};
 });

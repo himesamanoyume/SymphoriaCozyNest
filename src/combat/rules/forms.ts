@@ -412,9 +412,16 @@ const boxing: RuleFactory = (grade, casts, entries) => {
   };
 };
 
+// 111001500 只替换追击首段，首段起手清除。之后按 3→4→5 的连续输入窗口判断。
+// 两页均按当前段起手计时，右端帧不含；没有时间戳的手填轴仍按连续输入估算。
+export function wingFollowEnd(stage:number) {
+  return Math.round((stage===1?69:109)*1000/60);
+}
+
 // 入场本身是一次追击，但不等于后续按键的第一段。星鸣/普攻/完美招架各开启一次三段窗口。
 const wing: RuleFactory = (grade, casts) => {
   let next = 0, valid = -1, payable = -1, paid = -1, until = Infinity, remaining = 0;
+  let echoChain = false;
   return {
     before(action) {
       const d = action.row.component, { start, cast, summon } = casts[action.parent];
@@ -432,17 +439,20 @@ const wing: RuleFactory = (grade, casts) => {
           valid = cast;
           remaining--;
           next = remaining ? stage % 3 + 1 : 0;
+          if (echoChain && next) until = ((action.time ?? 0)*1000 + wingFollowEnd(stage))/1000;
           if (stage >= 2) payable = cast;
           action.note = `按按键时机正确估算追击第${stage}段，本窗口剩余${remaining}次。`;
         }
         if (valid !== cast) action.blocked = stage === 1 ? '需要先发起攻击或开启追击窗口' : '缺少前一段追击或已超出连按上限';
         return;
       }
-      // 星鸣末次命中开启两秒连按；一定弦星决或星鸣开启二十秒保证追击。其他前置仍按正确按键估算。
-      if (kind === '星鸣技' || (grade >= 1 && kind === '星决技')) until = (action.time ?? 0) + (grade >= 1 ? 20 : 2);
+      // 星鸣每击刷新两秒入口；一定弦的六次保证从施放开始，不随末击延期。
+      if (!grade && kind === '星鸣技') until = (action.time ?? 0) + 2;
       else if (start) until = Infinity;
       if (!start) return;
       const guaranteed = grade >= 1 && (kind === '星鸣技' || kind === '星决技');
+      if (guaranteed) until = (action.time ?? 0) + 20;
+      echoChain = !grade && kind === '星鸣技';
       remaining = guaranteed ? 6 : ['普攻', '星鸣技', '星携技', '完美招架'].includes(kind) ? 3 : 0;
       next = remaining ? 1 : 0;
     },

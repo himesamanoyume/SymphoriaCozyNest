@@ -339,6 +339,24 @@ it('芃芃精准防御可跳过前两段，手填跳段须满足前置，法兰�
   expect(times.map(t=>t-times[0])).toEqual([0,583,2166]);
 });
 
+it('法兰塔零定弦星鸣两秒限制首段，后两段连续输入可跨过两秒，不能等完后摇再续',()=>{
+  const {input,plans,cast,skills,meta}=setup('111001');
+  const chase=plans.filter(p=>p.kind==='追击').map(p=>paymentVariants(p)[0]);
+  const run=(segments:RotationSegment[])=>simulateRotation({...input,segments,strict:true});
+  const order=[cast,...chase];
+  for(const seq of [order,assembleAxis(solutionToAxis({segments:order},'wing'),skills,meta,indexCastParts(plans)).segments]){
+    const result=run(seq);
+    expect(result.completed).toBe(true);
+    const rows=result.rows.filter(r=>r.calculations?.[0].result.component.nativeSkillId==='11100105');
+    expect([...new Set(rows.map(r=>r.startMs))]).toEqual([1667,2250,3833]);
+    expect(rows).toHaveLength(20);
+  }
+  for(let i=1;i<=3;i++)expect(run(order.map((a,j)=>i===j?{...a,delayMs:1}:a)).completed).toBe(false);
+  const high=setup('111001',1);
+  const one=high.plans.find(p=>p.kind==='追击')!.segment;
+  for(const ms of [19999,20000])expect(simulateRotation({...high.input,strict:true,segments:[high.cast,{...one,delayMs:ms-high.cast.durationMs}]}).completed).toBe(ms===19999);
+});
+
 it('忒拉拉普五实付后才可派生，长按的第153帧消费包先命中后支付，三次收尾不重扣',()=>{
   const {plans,input}=setup('108001');
   const [basic,paid]=paymentVariants(plans.find(p=>p.kind==='普攻')!);

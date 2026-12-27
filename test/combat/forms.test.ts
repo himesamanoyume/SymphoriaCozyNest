@@ -173,6 +173,17 @@ it('法兰塔一定弦星鸣和星决各开二十秒六次保证追击，按三�
   }
 });
 
+it('法兰塔星鸣末击后两秒只检查首次追击；后两段分别遵守连按窗口',()=>{
+  const {run,group,row}=setup('111001');
+  const one=group('01:chase:1')[0],two=group('01:chase:2')[0],three=group('01:1')[0];
+  const echo=row('12:seg:0');
+  const attempt=(a:number,b:number,c:number)=>run([echo,{...one,delayMs:a},{...two,delayMs:b},{...three,delayMs:c}]).blockedRows.map(t=>t.line);
+  expect(attempt(1999,1149,1816)).toEqual([]);
+  expect(attempt(2000,0,0)).toEqual([2,3,4]);
+  expect(attempt(1999,1150,0)).toEqual([3,4]);
+  expect(attempt(1999,1149,1817)).toEqual([4]);
+});
+
 it('法兰塔星决两枚合一击，只叠一层六定弦；一定弦允许星决后重新开始追击', () => {
   const { run, row, group } = setup('111001', 6);
   const ult = { ...row('13:seg:0'), produce: { 风: 2, 雷: 2 } };

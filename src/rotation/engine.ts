@@ -2574,8 +2574,9 @@ export class RotationRunner {
       if (firstInPart && contacts?.enhancedBasic) signal('enhancedBasic');
       if (hero==='109002' && (part.component.basicStage===6||part.component.nativeElementId===109002326) && !sixth && grantFrame===undefined) { courage(false); sixth=true; }
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
+      const wingStart=hero==='111001' && (actionKind==='追击'||grade>=1&&(actionKind==='星鸣技'||actionKind==='星决技'));
       const igniteCast = firstInPart && !blooming && !tick && part.source === 'hero' && !isSummonHit(part.component)
-        && rememberAction(forms, actor, part, actionKind, ignite?start+split.cast:schedule?.owner==='10100812'?start:buffAt??end, item === planned[0]);
+        && rememberAction(forms, actor, part, actionKind, ignite?start+split.cast:wingStart||schedule?.owner==='10100812'?start:buffAt??end, item === planned[0]);
       if (igniteCast && !ignite) signal('ignite');
       const hitCount = item.burn ? 1 : Math.max(1, hits);
       const combo=!blooming && (tick==='法阵周期' || hero && !part.component.secondary) && hits && part.component.type==='normal' && !isSummonHit(part.component)

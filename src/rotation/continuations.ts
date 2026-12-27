@@ -1,6 +1,6 @@
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import { actionOf } from '../combat/engine/casts';
-import type { FormMemory } from '../combat/rules/forms';
+import { wingFollowEnd, type FormMemory } from '../combat/rules/forms';
 import type { DamageComponent } from '../logic/skills';
 import type { RotationActorBuild, RotationSegment } from './types';
 
@@ -14,7 +14,7 @@ export interface FollowState extends FormMemory {
   shield?: number;
   radiance?: number;
   charged?: number;
-  wing?: {next:number;remaining:number;until:number};
+  wing?: {next:number;remaining:number;until:number;echoChain:boolean};
   enhancedEcho?: boolean;
   secondFire?: boolean;
   balanceUntil?: number;
@@ -78,11 +78,14 @@ export function rememberAction(state: FollowState, actor: RotationActorBuild, pa
     if (kind==='星鸣技' || kind==='星携技' && (actor.grade??0)>=2) state.balanceUntil=time+15000;
     state.balanceNext=d.balanceStage ? d.balanceStage%4+1 : 1;
   }
-  if (actor.heroId==='111001' && (first || kind==='星鸣技')) {
-    if (kind==='追击' && state.wing) state.wing={...state.wing,next:state.wing.next%3+1,remaining:state.wing.remaining-1};
+  if (actor.heroId==='111001' && (first || kind==='星鸣技'&&!actor.grade)) {
+    if (kind==='追击' && state.wing) {
+      const {next,remaining,until,echoChain}=state.wing;
+      state.wing={next:next%3+1,remaining:remaining-1,echoChain,until:echoChain&&next<3?time+wingFollowEnd(next):until};
+    }
     else {
       const enhanced=(actor.grade??0)>=1 && (kind==='星鸣技'||kind==='星决技');
-      state.wing={next:1,remaining:enhanced?6:['普攻','星鸣技','星携技','完美招架'].includes(kind)?3:0,
+      state.wing={next:1,echoChain:!enhanced&&kind==='星鸣技',remaining:enhanced?6:['普攻','星鸣技','星携技','完美招架'].includes(kind)?3:0,
         until:enhanced?time+20000:kind==='星鸣技'?time+2000:Infinity};
     }
   }
