@@ -229,6 +229,23 @@ it('持续攻击按接触间隔和同档上限结算，水印在首次接触以�
   }
 });
 
+it('多窗口交错时保留原施放，光耀连袭在第十一击首次享受十层神圣惩戒',()=>{
+  for(const [id,times] of [['500069',[1100,1180,1433,1513,1750]],['500320',[117,900,1250,1567,2017,2150,2283,2300]],
+    ['500469',[450,633,817,999,1183,1365,2300,2367]],['500470',[650,1150,1450,1650,1850,1933,3000,3350,3417,3483]],
+    ['500933',[517,617,1917,2117,2283,3283,3333,3383,3433]],
+    ['500309',[733,1050,...Array.from({length:40},(_,i)=>Math.round(1400+i*62.5)),4467]]] as const) {
+    const {pet,run,replay}=example(id);
+    const result=run(replay([pet])),rows=result.rows.filter(r=>!r.derived);
+    expect(result.actions).toBe(1);
+    expect(rows.map(r=>r.timeMs),id).toEqual(times);
+    if(id==='500309') {
+      expect(pet.parts).toHaveLength(1);
+      const factor=(i:number)=>rows[i].calculations![0].result.breakdown.element;
+      for(const i of [1,9,10,42])expect(factor(i)-factor(0)).toBeCloseTo(0.014*Math.min(i,10));
+    }
+  }
+});
+
 it('放电在冲锋之后实付，提前截止不扣印，五枚球形闪电从第175帧起算',()=>{
   for(const [id,at] of [['500248',1917],['500249',1750]] as const) {
     const t=assembleTeam(catalog,[{heroId:'107001',pet:id,level:100,grade:0,equipment:[]}]);

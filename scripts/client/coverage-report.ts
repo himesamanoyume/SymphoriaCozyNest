@@ -61,6 +61,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       coffinTiming,summonBehavior,petEventFrames,projectileContacts,windTiming,misaTiming,
       paymentFrames,earthFrame,balanceTiming,forest,projectileRoots,healingPulse,mittiPulse,spiritTiming,vitality,rage},
     C:{meaning:'配置之外的模拟假设',items:['以判定起始帧作为首次接触；同角色连续施放按匹配窗口衔接，手填等待与未知分支保留后摇',
+      '洛伊莱五档扣除三个直接框后均余四十次光柱倍率。第84帧启动两个环形发射模板，按2.5秒内均分四十击估算；模板生成间隔不等同于目标碰撞间隔。神圣惩戒命中后逐层叠加，至多十层',
       '奇波单一持续判定按全程接触，取同档次数上限。球飞鼠与绒翼鼠前冲三个判定按单目标仅首框命中，后续放电全中。绒翼鼠从第175帧发射五枚起估算八轮，前两轮按球形闪电，后六轮按电流',
       '尾火羊与炎灼角羊实付后按同帧超限先结算，爆炸按动作末估算。散射荆棘按等飞行时间、末发与荆棘在动作末接触。暗夜守望者按能匹配全部阶段的播放器0，幽幽稻草人正文合计上限与独立公式冲突，取公式50081601',
       '法兰塔星鸣按附带烙印和两次风印的播放器0，目标新破坏后计时15秒。追击同帧分支按实付选取，第二段3+1+7。诺诺星决同帧先按地印枚数增加本体削韧效率，持续2秒',

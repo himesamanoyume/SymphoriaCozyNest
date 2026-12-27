@@ -58,6 +58,7 @@ export function conditionalTechniqueText(skill: PetSkill, attack: number, facts?
   const p = petProgram(skill);
   if (!p) return '\n当前档位没有对应的施放记录。';
   const notes: string[] = [];
+  if(skill.id==='50030901')notes.push('按两次起手、四十次光柱和一次收尾全中估算，神圣惩戒在命中后叠加。');
   if (p.counter) notes.push(`护盾受接触后每次反击基础伤害 ${Math.round(attack * p.counter / 100)}，未发生接触时不计。`);
   if (p.rolling) notes.push(`每次滚动接触基础伤害 ${Math.round(attack * p.rolling.ratio / 100)}，间隔 ${p.rolling.interval} 秒；未指定接触次数时仅计砸地。`);
   if (p.execute) notes.push(`收割按目标已损生命的 ${p.execute.percent}% 估算，额外一击上限 ${Math.round(attack * p.execute.cap / 100)}。${p.execute.combined?'正文写合计上限，按独立伤害公式取值。':''}轴首未知已损生命时不预付额外伤害。`);

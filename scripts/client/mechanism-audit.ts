@@ -179,6 +179,8 @@ for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=1
 const hitRows=new Map<string,number[]>(),petAudit=[];
 const damageIds=new Set<number>(raw.inventory.filter(e=>e.type==='ConfigTDamageElementParams'&&[2,101].includes(e.formula)).map(e=>e.el));
 const bySkill=group(levels,x=>String(x.skillId));
+const rings=raw.rings.filter(s=>raw.techniques.includes(s.skill)&&s.enabled);
+verify(same(rings.map(s=>[s.skill,s.frame,s.bullet,s.interval,s.duration,s.perShot]),[[50030901,84,500309011,250,2500,1],[50030901,84,500309013,400,2500,1]]),'奇波环形发射分母');
 for(const id of raw.techniques) {
   const definitions=bySkill.get(String(id))??[];
   const candidates=group(raw.tracks.filter(t=>t.skill===id&&t.enabled&&!t.group&&damageIds.has(t.el)&&references.has(`${id}:${t.el}`)),t=>String(t.player));
@@ -187,19 +189,31 @@ for(const id of raw.techniques) {
   const link=Object.entries(data.joint!.pets).find(([,p])=>p.techniqueId===String(id))!;
   const [pet,profile]=link;
   const repeat=Object.hasOwn(rules.precision.repeatWindows,id),harvest=[50081501,50081601].includes(id);
+  const fullWindow=[50006901,50032001,50046903,50047001,50093301].includes(id);
   const discharge=[50024801,50024901].includes(id);
   const fps=fpsBySkill.get(id)!;
   const branches=[...candidates].map(([player,rows])=>{
     const direct=rows.flatMap(t=>{
       if(discharge && t.interval===8000 && t.frame!==Math.min(...rows.filter(s=>s.interval===8000).map(s=>s.frame)))return [];
       if(t.frames===1||t.interval>t.frames*1000/fps)return [t];
-      if(!t.interval || (!repeat&&!harvest))return [];
+      if(!t.interval || (!repeat&&!harvest&&!fullWindow))return [];
       const capacity=Math.ceil(t.frames*1000/(fps*t.interval));
-      const count=harvest?capacity:programs[0].parts.find(p=>p.nativeElementId===t.el)?.hits??0;
+      const count=harvest||fullWindow?capacity:programs[0].parts.find(p=>p.nativeElementId===t.el)?.hits??0;
       verify(count>0&&count<=capacity,`接触窗口上限 ${id}/${t.el}`);
       return Array.from({length:count},(_,k)=>({...t,frame:t.frame+k*t.interval*fps/1000}));
     }).sort((a,b)=>a.frame-b.frame);
-    const expected=programs.map((lv,i)=>direct.map(r=>[r.frame,r.el,values(String(definitions.find(x=>+x.elementId===r.el&&+x.level===i+1)?.valueParam),'#')[1]/100]));
+    const expected=programs.map((_,i)=>{
+      const rate=(el:number)=>values(String(definitions.find(x=>+x.elementId===el&&+x.level===i+1)?.valueParam),'#')[1]/100;
+      const hits=direct.map(r=>[r.frame,r.el,rate(r.el)]);
+      if(id===50030901) {
+        const total=Number(/([\d.]+)%攻击力/.exec(catalog.pets[pet].skills.find(s=>s.id===String(id))!.descriptions[0][i])?.[1]);
+        const remaining=(total-hits.reduce((sum,h)=>sum+h[2],0))/rate(500309000);
+        verify(Math.abs(remaining-40)<1e-6,`光柱逐档余量 ${i+1}`);
+        for(let k=0;k<40;k++)hits.push([rings[0].frame+k*rings[0].duration*fps/40000,500309000,rate(500309000)]);
+        hits.sort((a,b)=>a[0]-b[0]);
+      }
+      return hits;
+    });
     const agrees=expected.every((hits,i)=>hits.length>0&&Math.abs(hits.reduce((n,t)=>n+t[2],0)-programs[i].parts.filter(p=>!discharge||p.stage===0).reduce((n,p)=>n+p.hits*p.ratio,0))<1e-6);
     return {player:+player,agrees,expected,rows:direct.map(r=>r.row),repeatable:rows.filter(t=>t.frames>1&&t.interval<=t.frames*1000/fps).length};
   });
@@ -242,7 +256,7 @@ for(const id of raw.techniques) {
   }
   if(harvest)add({nativeSkillId:String(id),nativeElementId:id===50081501?500815001:500816003,hits:1});
   const pending=raw.shots.some(s=>s.skill===id&&s.enabled&&s.bullet)?'有发射，需另核碰撞或混合攻击':!candidates.size?'无同级默认组直接判定':candidates.size>1?'多播放器未唯一对应':'单播放器，需核重复、条件或同倍率拆分';
-  petAudit.push({id,pet,checked,branches,scope:branch?`${repeat||harvest||discharge?'接触估算与原始窗口':'原始判定'}及分享回放${checked.length}档`:programs[0].parts.length?pending:'无轴首直伤'});
+  petAudit.push({id,pet,checked,branches,scope:branch?`${repeat||harvest||discharge||fullWindow||id===50030901?'接触估算与原始窗口':'原始判定'}及分享回放${checked.length}档`:programs[0].parts.length?pending:'无轴首直伤'});
 }
 for(const id of raw.joint)add({nativeSkillId:String(id),nativeElementId:data.joint!.skills[id].elementId,hits:1});
 const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=>{
@@ -343,7 +357,7 @@ for(const [skill,unit,frame] of [[50021101,480155,38],[50021201,480156,75]]) {
   verify(shield?.skill===skill&&shield.frame===frame&&shield.life===7000&&shield.cap===1,'护盾反击时限 '+skill);
   for(const [i,p] of petPrograms[skill].entries()) {
     const level=levels.find(r=>+r.skillId===unit*100+1&&+r.level===i+1);
-    if(level)verify(values(String(level.valueParam),'#')[1]===Math.round(p.counter!*100),`护盾反击 ${skill}/${i+1}`);
+    verify(!!level && values(String(level.valueParam),'#')[1]===Math.round(p.counter!*100),`护盾反击 ${skill}/${i+1}`);
   }
 }
 const costs=raw.inventory.filter(e=>e.type==='ConfigTConsumePackElementParams').flatMap(e=>e.refs.filter((r:typeof raw.tracks[number])=>r.enabled&&active(r.skill)&&/^get_toOwnElement(Base)?Datas\[\d+\]$/.test(r.route)).map((r:typeof raw.tracks[number])=>({...r,consume:e.consume,min:e.minimum,max:e.maximum})));
@@ -429,7 +443,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  petAudit,resistances,grades,costs,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,
+  petAudit,rings,resistances,grades,costs,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,validBulletRoots:raw.bullets,
   statusEffects,switches,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});

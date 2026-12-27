@@ -68,13 +68,16 @@ it('灵巧聪慧在第一击之后才给易伤，纯辅助不能触发，重复�
   expect(result.parts[0].outcomes[0].result.critRate).toBe(baseline.critRate);
   expect(result.parts[1].damage).toBeGreaterThan(result.parts[0].damage);
 });
-it('暗焰侵蚀按两个阶段十次接触叠加，极寒王威五层封顶，光束不凭空给十层', () => {
+it('暗焰侵蚀按两个阶段十次接触叠加，极寒王威五层封顶，神圣惩戒第十一击才吃满十层', () => {
   expect(ctx(member('500321')).mods.resistanceReduction).toEqual({ 暗: 4, 火: 4 });
   const ghost = evaluate('500321').parts;
   expect(ghost).toHaveLength(10);
   expect(ghost[0].outcomes[0].result.breakdown.other).toBe(1);
   expect(ghost[9].outcomes[0].result.breakdown.element-ghost[0].outcomes[0].result.breakdown.element).toBeCloseTo(0.036);
-  expect(ctx(member('500309')).mods.resistanceReduction).toEqual({ 光: 1.4 });
+  expect(ctx(member('500309')).mods.resistanceReduction).toEqual({ 光: 14 });
+  const rays=evaluate('500309').parts;
+  expect(rays).toHaveLength(43);
+  for(const i of [0,1,9,10,42])expect(rays[i].outcomes[0].result.breakdown.element-rays[0].outcomes[0].result.breakdown.element).toBeCloseTo(Math.min(10,i)*0.014);
   const ice = ctx(member('500871')).mods.resistanceReduction!.冰;
   expect(ice).toBeGreaterThan(2.5);
   expect(ice).toBeLessThanOrEqual(13.5);

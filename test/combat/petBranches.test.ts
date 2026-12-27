@@ -22,7 +22,7 @@ it('潜行系列轴首未高热，水伤和替换火伤不会同时结算；三�
 
 it('同一施放的两段共用聪慧眼神和闪光因子概率分支，不把概率增益当成必定触发', () => {
   const { parts } = run('500933', {}, '533824');
-  expect(parts).toHaveLength(2);
+  expect(parts.map(p=>p.component.nativeElementId)).toEqual([500933000,500933000,500933005,500933005,500933006,...Array(4).fill(500933001)]);
   for (const { outcomes, damage } of parts) {
     expect(outcomes.map(o => Math.round(o.probability * 100))).toEqual([56, 24, 14, 6]);
     expect(outcomes.map(o => o.labels.length)).toEqual([0, 1, 1, 2]);

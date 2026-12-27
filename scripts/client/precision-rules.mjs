@@ -125,6 +125,9 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   const repeatSkills=new Set([50002504,50005701,50009501,50009601,50009701,50012002,50013202,50017302,50017402,50017901,
     50021101,50021201,50029301,50029401,50029501,50055801,50057401,50071301,50081201,50081701]);
   const repeatWindows={},petNodes={},ballShots=[],harvest={},seedShots=[];
+  const multiSkills=new Set([50006901,50032001,50046903,50047001,50093301]);
+  const multi={},rings=[];
+  let beamElement;
   const paidPets=new Set([50003801,50003901,50024801,50024901,50051701,50051801,50081501,50081601]);
   const nodeTypes={500025022:'buff',500057005:'buff',500097007:'buff',500179005:'buff',500558019:'buff',
     850:'mark',450:'mark',150:'mark',500120011:'payment',500248009:'payment',500249018:'payment',500249006:'debuff',
@@ -158,6 +161,17 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
       if (state !== 'OK') continue;
       if (source==='bullet' && kind==='object') attacks.projectile(id,path,text);
       if (source==='skill') {
+        if(id==='50030901' && kind==='link' && path==='resources.get_skillResourceMaps[0].get_bulletElements[0]')beamElement=+text;
+        if(id==='50030901' && kind==='object' && type.endsWith('.ConfigRingShootDataConfig') && path.startsWith('player[0].')) {
+          const f=fields(text);
+          assert.deepEqual([track.id,track.get_mute,track.get_trackGroupIndex,control.id],[id,'false','0',id]);
+          rings.push([+control.get_startFrame,+f.get_bulletId,+f.get_shotTotalTime,+f.get_shotTimeInterval,+f.get_shotOnceBulletCount]);
+        }
+        if(id==='50006901' && kind==='object' && type.endsWith('.ConfigTTriggerElementParams') && path===pulseRoot(14)) {
+          const f=fields(text);
+          assert.deepEqual([track.get_mute,f.get_elementConfigId,f.get_timeExeFirstFrame],['false','500069013','true']);
+          petNodes[id]={buff:+control.get_startFrame};
+        }
         if((repeatSkills.has(+id)||paidPets.has(+id)) && path.startsWith('player[0].') && track?.id===id && control?.id===id &&
           path.startsWith(control.path+'.get_behaviorList[') && track.get_mute==='false' && track.get_trackGroupIndex==='0') {
           if(kind==='ref' && /\.get_behaviorList\[\d+\]\.resolved\.view\.get_(?:elementDataList|elementIdDatas|toOwnElement(?:Base)?Datas)\[\d+\]$/.test(path)) {
@@ -412,12 +426,19 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
         const valid=active && (+f.get_frameCount===1 || +f.get_interval>1000*+f.get_frameCount/timings[id].fps);
         const repeat=active && !valid && repeatSkills.has(+id) && player==='0' && f.get_timelineGroupIndex==='0' && +f.get_interval>0;
         const harvest=active && !valid && (id==='50081501'||id==='50081601') && player==='0' && +f.get_interval===200 ? +f.get_frameCount : undefined;
-        behavior={id,path,player,frame,valid,harvest,window:repeat?{frame,frames:+f.get_frameCount,interval:+f.get_interval}:undefined};
+        const span=active && player==='0' && multiSkills.has(+id) && f.get_timelineGroupIndex==='0' ? [+f.get_frameCount,+f.get_interval] : undefined;
+        behavior={id,path,player,frame,valid,harvest,span,window:repeat?{frame,frames:+f.get_frameCount,interval:+f.get_interval}:undefined};
       }
     }
   }
-  function append({id,player,frame,valid,window},el) {
+  function append({id,player,frame,valid,window,span},el) {
     if (!owners.get(id)?.has(el)) return;
+    if(span) {
+      const [length,interval]=span;
+      assert(interval>0 && timings[id].fps===60);
+      const hits=multi[id]??=[];
+      for(let ms=0;ms*60<length*1000;ms+=interval)hits.push([frame+ms*60/1000,el]);
+    }
     if(window) {
       const windows=repeatWindows[id]??={};
       assert(!windows[el],`重复接触区不唯一 ${id}/${el}`);
@@ -513,11 +534,18 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     [500816005,189,0],[500816000,191,0],[500816002,194,0],[500816003,200,0]]);
   assert.equal(formulas.get('50081601'),'F_MIN((self.ATK[0]*B)/10000,(target.MAXHP[0]-target.CURRENT_HEALTH)*A/10000)');
   assert.deepEqual(petNodes,{50002504:{buff:24},50005701:{buff:15},50009701:{mark:19,buff:17},50012002:{payment:18},50017901:{mark:20,buff:20},
+    50006901:{buff:41},
     50003801:{payment:64},50003901:{payment:65},50051701:{mark:1},50051801:{mark:1},50081501:{payment:184},50081601:{payment:200},
     50021101:{mark:10},50021201:{mark:10},50024801:{payment:115},50024901:{payment:105,debuff:155},50029301:{mark:26},50029401:{mark:28},
     50029501:{mark:22},50055801:{mark:23,buff:23}});
   const attackData=attacks.finish(contacts);
   Object.assign(attackData.petEvents,petNodes);
+  assert.deepEqual(Object.keys(multi).map(Number),[...multiSkills]);
+  for(const [id,hits] of Object.entries(multi)) (attackData.petEvents[id]??={}).hits=hits.sort((a,b)=>a[0]-b[0]);
+  assert.equal(beamElement,500309000);
+  assert.deepEqual(rings,[[84,500309011,2500,250,1],[84,500309013,2500,400,1]]);
+  assert.deepEqual(contacts[50030901],{500309052:{player:0,frames:[44,63]},500309050:{player:0,frames:[268]}});
+  attackData.petEvents[50030901]={rings,beamElement};
   attackData.petEvents[50024901].launch=ballShots[0][0];
   for(const id of [50051701,50051801])attackData.petEvents[id].shots=seedShots.filter(s=>s[0]===id).map(([,frame,delay])=>Math.round(frame*1000/timings[id].fps)+delay).sort((a,b)=>a-b);
   for(const [id,rows] of Object.entries(harvest)) {

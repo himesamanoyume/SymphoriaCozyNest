@@ -398,25 +398,43 @@ for(const [i,{parts}] of petTechniques[50024901].entries()) {
   parts[2].nativeElementId=ball.el;
 }
 delete precision.petFrames;
-for(const id of ['50081501','50081601']) {
-  const {execute,hits}=precision.petEvents[id];
+for(const [id,nodes] of Object.entries(precision.petEvents)) {
+  const {execute,hits}=nodes;
+  if(!hits)continue;
   const source=petRows.get(id);
   for(const [i,program] of petTechniques[id].entries()) {
-    const row=elementRows.find(r=>r[1]===id&&+r[2]===execute&&+r[3]===i+1);
-    const params=Object.fromEntries(row[6].split(';').map(s=>s.split('=')));
-    if(+params[1]!==program.execute.percent*100 || +params[2]!==Math.round(program.execute.cap*100))throw Error(`收割上限不符 ${id}`);
+    if(execute) {
+      const row=elementRows.find(r=>r[1]===id&&+r[2]===execute&&+r[3]===i+1);
+      const params=Object.fromEntries(row[6].split(';').map(s=>s.split('=')));
+      if(+params[1]!==program.execute.percent*100 || +params[2]!==Math.round(program.execute.cap*100))throw Error(`收割上限不符 ${id}`);
+    }
     const pool=hits.slice();
     for(const p of program.parts) {
       p.nativeHits=Array.from({length:p.hits},()=>{
         const index=pool.findIndex(([,el])=>source.find(r=>r.el===el)?.ratios[i]===p.ratio);
-        if(index<0)throw Error(`收割连段不符 ${id}/${i+1}`);
+        if(index<0)throw Error(`多窗口连段不符 ${id}/${i+1}`);
         return [...pool.splice(index,1)[0],p.ratio];
       });
       p.nativeElementId=p.nativeHits[0][1];
     }
-    if(pool.length)throw Error(`收割漏段 ${id}`);
+    if(pool.length)throw Error(`多窗口漏段 ${id}`);
   }
   delete precision.petEvents[id].hits;
+}
+// 三个直接判定之外仅有一个同级弹道倍率。五档余量均等于四十击；两个环形模板
+// 给出的是区域持续时间和生成间隔，不代表单目标碰撞次数。用均分时间估算接触。
+for(const [i,program] of petTechniques[50030901].entries()) {
+  const {rings,beamElement}=precision.petEvents[50030901], [start,,ms]=rings[0];
+  const rate=el=>petRows.get('50030901').find(r=>r.el===el).ratios[i];
+  const part=program.parts[0];
+  if(program.parts.length!==1 || part.hits!==1)throw Error('光束旧合计行变化');
+  const direct=Object.entries(precision.contacts[50030901]).flatMap(([el,t])=>t.frames.map(f=>[f,+el,rate(+el)]));
+  const count=Math.round((part.ratio-direct.reduce((n,h)=>n+h[2],0))/rate(beamElement));
+  if(count!==40)throw Error('光束次数变化');
+  const beams=Array.from({length:count},(_,k)=>[start+k*ms*timings[50030901].fps/1000/count,beamElement,rate(beamElement)]);
+  const nativeHits=[...direct,...beams].sort((a,b)=>a[0]-b[0]);
+  if(Math.abs(nativeHits.reduce((n,h)=>n+h[2],0)-part.ratio)>1e-6)throw Error('光束总倍率变化');
+  Object.assign(part,{nativeHits,nativeElementId:nativeHits[0][1],hits:nativeHits.length,ratio:part.ratio/nativeHits.length,split:true});
 }
 for (const {parts} of petTechniques['50018602']) {
   if (parts.length!==2 || parts.some((p,i)=>p.nativeElementId!==500186001+i || p.hits!==precision.contacts['50018602'][p.nativeElementId].frames.length)) throw Error('布鲁达冲锋与收尾未通过逐档核对');

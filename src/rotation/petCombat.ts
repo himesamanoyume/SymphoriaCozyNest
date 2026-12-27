@@ -154,7 +154,8 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
     if (factor.opening && /^53205[345]$/.test(id)) add(id,name,gain,factor.opening,15);
   }
   const state=petStates[skillId];
-  if (state?.target==='enemy') triggers.push({trigger:{...hit,lastDirect:state.trigger==='slam'},buff:{
+  if (state?.target==='enemy') triggers.push({trigger:{...hit,lastDirect:state.trigger==='slam',
+    ...(skillId==='50032001'?{contacts:[1,2,3,4]}:{})},buff:{
     id:`petStagger:${owner}:${skillId}`,name:`${state.element ? `${state.element}属性` : ''}架势被破坏效率`,scope:'enemy',owner,
     group:`stagger:pet:${state.element??'*'}`,stagger:{percent:state.percent,element:state.element},durationMs:state.seconds*1000,
   }});

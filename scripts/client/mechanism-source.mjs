@@ -41,7 +41,7 @@ export function collectMechanisms(db) {
     return id.startsWith('48')?'field':'other';
   }
   const nodes=new Map(),refs=new Map(),tracks=[],summons=[],bridges=[],shots=[],bullets=[],diagnostics={};
-  const effects=new Map(),contexts=new Map();
+  const effects=new Map(),contexts=new Map(),rings=[];
   let row=0,track,behavior,slotCount=0;
   for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
     row++;
@@ -99,9 +99,14 @@ export function collectMechanisms(db) {
       const f=fields(text.split(';'));
       shots.push({skill:+id,player:behavior.player,slot:behavior.slot,frame:behavior.frame,enabled:behavior.enabled,group:behavior.group,bullet:+f.bulletId,delay:+f.delayTime,row});
     }
+    if(type.endsWith('ConfigRingShootDataConfig') && behavior?.id===id && path.startsWith(behavior.path+'.')) {
+      const f=fields(text.split(';'));
+      if(+f.bulletId>0)rings.push({skill:+id,player:behavior.player,frame:behavior.frame,enabled:behavior.enabled,group:behavior.group,
+        bullet:+f.bulletId,interval:+f.shotTimeInterval,duration:+f.shotTotalTime,perShot:+f.shotOnceBulletCount,row});
+    }
   }
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
   const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
   return {row,slotCount,diagnostics,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
-    tracks,summons,bridges,shots,bullets,inventory};
+    tracks,summons,bridges,shots,rings,bullets,inventory};
 }
