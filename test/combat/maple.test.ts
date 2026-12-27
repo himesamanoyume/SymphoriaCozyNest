@@ -4,6 +4,7 @@ import { axisFacts } from '../../src/combat/engine/axisFacts';
 import { teamReplay } from '../../src/combat/replayTeam';
 import { computeDamage, DEFAULT_TARGET } from '../../src/logic/damage';
 import { bundle, data, heroes } from './fixtures/data';
+import { actionWitnesses } from '../../scripts/client/action-execution';
 
 const id = '199008', hero = data.heroes.find(h => h.id === id)!;
 function setup(grade: number, level = 12) {
@@ -51,7 +52,12 @@ it('星鸣第一段不计伤、不命中，第二段必须在连击期间先施�
 });
 
 it('枫糖首次星决本体不能提前触发连击，末击后的法阵获得天赋和连击',()=>{
-  const {run}=setup(0);
+  const {run,skills}=setup(0);
+  expect(run(ult,cast,follow).blockedRows.map(r=>r.line)).toEqual([3]);
+  expect(run(ult,'13:seg:2',cast,follow).blockedRows).toEqual([]);
+  const witness=actionWitnesses(id,0,skills);
+  expect(witness.problems).toEqual([]);
+  expect(witness.results.find(row=>row.key===id+follow)?.before).toEqual([id+ult,id+'13:seg:2',id+cast]);
   const result=run(ult,'13:seg:2',field).axisResult;
   expect(result.rows.filter(r=>r.derived==='喵喵连击').map(r=>r.component.hits)).toEqual([10]);
   expect(result.rows[0].snapshot!.panel['59']??0).toBe(0);

@@ -62,7 +62,8 @@ function prefixes(id: string, actions: DamageComponent[]) {
     case '112002': add(find('精准防御')); break;
     case '199001': add(owner('04')); add(owner('04'), ...group('01:2')); break;
     case '199003': add(el(199003213)); break;
-    case '199008': add(ult, echo); break;
+    // 星决第六击尚未获连击。必须经过第七击，再由星鸣第一段开出第二段。
+    case '199008': add(el(199008039), el(199008040), echo); break;
   }
   return result;
 }
