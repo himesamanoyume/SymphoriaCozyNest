@@ -10,12 +10,27 @@ const sizes = [
 ];
 const modes = ['陆行', '背骑飞行', '悬挂飞行', '游泳', '滑翔伞'];
 
-export const mountCount = mounts.length;
-const entries = mounts.flatMap(mount => {
+export const mountCatalog = mounts.map(mount => {
   const pet = PET_BY_ID.get(mount.id)!;
   const size = sizes.find(s => mount.cm <= s.upper)!;
-  return mount.speeds.map(speed => ({ ...mount, ...speed, pet, size }));
+  return { ...mount, pet, size };
 });
+export const mountCount = mountCatalog.length;
+export const mountById = new Map(mountCatalog.map(m => [m.id, m]));
+const entries = mountCatalog.flatMap(mount => mount.speeds.map(speed => ({ ...mount, ...speed })));
+
+export function speedDisplay(mount: typeof mountCatalog[number], speed: typeof mount.speeds[number]) {
+  const { mode, min, max } = speed;
+  if (mode === '游泳' && mount.id === '500295') return {
+    upper: '约 1000', range: `约 ${min}–1000`, hint: '速度推算', target: 1000,
+    note: '按游泳倍率推算为 1001，取整规则待确认，推荐目标取 1000。',
+  };
+  if (mode === '游泳' && mount.id === '500263') return {
+    upper: `约 ${max}`, range: `约 ${min}–${max}`, hint: '速度推算', target: max,
+    note: `按 120% 游泳倍率推算，游泳速度上界为 ${max}。`,
+  };
+  return { upper: max, range: mount.fixed ? `固定 ${max}` : `${min}–${max}`, target: max };
+}
 
 export const mountGroups = modes.flatMap(mode => sizes.flatMap(size => {
   const rows = entries.filter(row => row.mode === mode && row.size === size)

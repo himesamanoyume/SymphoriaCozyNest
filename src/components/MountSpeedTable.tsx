@@ -1,32 +1,20 @@
 import { useState } from 'react';
 import { AVAL_LABEL, petImage, SIZE_NAME } from '../logic';
-import { mountCount, mountGroups, type MountGroup, type MountRow } from '../logic/mounts';
+import { mountCount, mountGroups, speedDisplay, type MountGroup, type MountRow } from '../logic/mounts';
 import { Button } from '../ui/Button';
 import { Card, CardHead } from '../ui/Card';
 import Term from './Term';
 
-function speedDisplay(row: MountRow, speed: MountRow['speeds'][number] = row) {
-  const { mode, min, max } = speed;
-  if (mode === '游泳' && row.id === '500295') return {
-    upper: '约 1000', range: `约 ${min}–1000`, hint: '速度推算',
-    note: '图鉴参考上界为 1000，按游泳倍率推算为 1001，取整规则待确认。',
-  };
-  if (mode === '游泳' && row.id === '500263') return {
-    upper: `约 ${max}`, range: `约 ${min}–${max}`, hint: '速度推算',
-    note: '按 120% 游泳倍率推算，游泳速度上界为 924。',
-  };
-  return { upper: max, range: row.fixed ? `固定 ${max}` : `${min}–${max}` };
-}
-
 function MountEntry({ row }: { row: MountRow }) {
   const { pet, cm, fixed, mode, speeds, skill, description, obtain } = row;
   const other = speeds.find(s => s.mode !== mode);
-  const source = fixed ? '特殊' : obtain ? '进化' : AVAL_LABEL[pet.avail];
-  const { upper, range, hint, note } = speedDisplay(row);
+  const source = fixed ? '特殊' : pet.avail === 3 && obtain ? '进化' : AVAL_LABEL[pet.avail];
+  const { upper, range, hint, note } = speedDisplay(row, row);
   const info = [
     `${pet.name} · ${mode} ${range}`,
     `图鉴身高 ${cm} cm · 家园体型：${SIZE_NAME[pet.sizeType]}`,
-    obtain ?? `${source} · ${pet.maps}`,
+    !fixed && source !== '进化' && `${source} · ${pet.maps}`,
+    obtain,
     other && `也可${other.mode}：${speedDisplay(row, other).range}`,
     mode === '滑翔伞' && '滑翔伞列出面板速度，实际滑翔还受耐力和操作影响。',
     note,

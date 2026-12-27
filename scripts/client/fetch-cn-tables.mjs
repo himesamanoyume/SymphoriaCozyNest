@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const commit = '152cf1699217f6d2df41fafd1f2a122d3da62e54';
 const folder = 'tmp/cn-35614636';
 const names = ['skill_level','skill','hero','hero_favorability_info','hero_favorability_gift','hero_favorability_exp','hero_grade','battle_info','battle_tag','profession',
-  'pet','pet_talent_upgrade','pet_starsoul','pet_dna','pet_dnapool','pet_egg','pet_dnadrop','pet_dna_type','pet_race',
+  'pet','pet_rank','char_kibo','mount','mount_speed','pet_talent_upgrade','pet_starsoul','pet_dna','pet_dnapool','pet_egg','pet_dnadrop','pet_dna_type','pet_race',
   'pet_home_size','pet_feature','pet_favorability','pet_learningenum','pet_rare','pet_color','pet_talent','skillsub_attrup',
   'template_hero','template_petlevel','template_levelpressure','template_value','accessory_set','element_type','common_annotation',
   'battle_behaviortree','battlefield_item','battle_info_default',
