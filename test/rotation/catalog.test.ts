@@ -223,7 +223,7 @@ it('枫糖法阵分十秒结算，和木棺共享时间线；不重复产印、�
 it('枫糖继承连击逐击跟随，固定攻击取枫糖面板，爆炸共用十秒冷却并归枫糖',()=>{
   const m=character('199008',2), heavy=m.action('重击');
   const panel={1:3000,7:0,8:10000};
-  const ally={...m.input.actors[0],name:'队友',heroId:'111001',index:1,panel,buffs:{stats:{raw:panel,totals:panel,axisSources:[],bundles:[],selfMods:{}}}};
+  const ally={...m.input.actors[0],name:'队友',heroId:'111001',index:1,panel,buffs:{stats:{raw:panel,totals:panel,whiteTotals:panel,effects:[],equipment:[],sets:[],affixLevels:{},axisSources:[],bundles:[],selfMods:{}}}};
   const part=character('111001').action('普攻').parts![0];
   const hit={...part,actor:1,panel,component:{...part.component,hits:2}};
   const input={...m.input,actors:[...m.input.actors,ally],segments:[heavy,hit,{...hit,delayMs:9350},{...hit,delayMs:13800}]};
@@ -288,7 +288,7 @@ it('米蒂三类闪电球均在两秒内逐次放电，可重叠、跨动作和�
 it('米蒂蓄电三箭按产印前的雷库存触发飞行试验，放电不重复叠层',()=>{
   const m=character('108003',1), actor=m.input.actors[0];
   const program=compileAxisEffects([{id:'1900400',level:5,label:'飞行试验',text:''}]);
-  const stats={raw:actor.panel,totals:actor.panel,axisSources:[],bundles:[],selfMods:{}};
+  const stats={raw:actor.panel,totals:actor.panel,whiteTotals:actor.panel,effects:[],equipment:[],sets:[],affixLevels:{},axisSources:[],bundles:[],selfMods:{}};
   const echo=m.action('星鸣技');
   const full=m.action('重击',2);
   for(const 雷 of [1,2]) {

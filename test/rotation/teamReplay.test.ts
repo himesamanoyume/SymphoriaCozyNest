@@ -382,6 +382,24 @@ it('窄束保留迅狼后续分支，首轮风刃接合击比原地等待更快�
   }
 });
 
+it('乐曲分别筛选风角色与风奇波，逐次恢复各自上限，额外治疗不回能且时限后不补发',()=>{
+  for(const [pet,frames,rate] of [['500368',[37,153],1],['500369',[34,94,154,214,274,334,426],1],['500370',[14,74,134,194,254],1.6]] as const){
+    const team=assembleTeam(catalog,[{heroId:'101003',pet,grade:0,level:100,equipment:[]},{heroId:'107001',pet:'500002',grade:0,level:100,equipment:[]}]);
+    const actors=team.actors.map(a=>({...a,energyInitial:0,petEnergyInitial:a.index?0:100,energyMax:80}));
+    const segments=team.replay([team.actions.find(a=>!a.actor&&a.source==='pet')!]);
+    const run=(maxMs=60000)=>simulateRotation({actors,data:catalog.data,waves:targetWave(),segments,effects:[],strict:true,maxMs});
+    const rows=run().rows;
+    expect(rows.map(r=>r.timeMs)).toEqual(frames.map(f=>Math.round(f*1000/60)));
+    for(const [i,r] of rows.entries()){
+      expect(r.energy[0].hero).toBe(0);expect(r.energy[0].pet).toBeCloseTo(rate*(i+1));
+      expect(r.energy[1].hero).toBeCloseTo(.8*rate*(i+1));expect(r.energy[1].pet).toBe(0);
+      expect(r.marks.风).toBe(1);expect(r.damage).toBe(0);
+    }
+    expect(run(rows[1].timeMs-1).rows).toHaveLength(1);
+    expect(run(rows[1].timeMs).rows).toHaveLength(2);
+  }
+});
+
 it('奇波控制只在实付时生效，雷环只给首个命中目标，旧轴空收支仍保留印记',()=>{
   for(const [id,element,duration] of [['500147','木',1000],['500148','木',1500],['500149','木',3000],['500173','雷',9000],['500174','雷',9000],['500175','雷',9000]] as const){
     const team=assembleTeam(catalog,[{heroId:'107001',pet:id,level:100,grade:0,equipment:[]}]);

@@ -118,6 +118,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       if(!paths[kind] || (kind==='pet'&&!indexes) || (hero&&!roster.has(`${hero}:${kind==='grade'?lv:0}:${kind==='skill'?lv:1}`))
         || (!hero&&kind!=='pet'&&!sample)) return result('未审','缺少对应档位的组装或执行记录');
       if(page==='排轴模拟') {
+        if(kind==='pet'&&row.text.includes('可消耗')&&/触电|束缚/.test(row.text))return result('已估算实现','首击实付和保留分支分开，按目标记录控制时限，未模拟移动或打断');
         if(kind==='factor'&&/治疗|恢复.*生命值/.test(row.text)&&!/攻击力|伤害提高|受治疗效果/.test(row.text)) return skip('奇波治疗量由毕业搭配单列，排轴不模拟实际承伤和受疗量');
         if(row.links?.includes('utilityReport')&&/韧性|无敌|格挡|打断/.test(row.text)&&!/造成|获得.*印记|提高.*伤害/.test(row.text)) return skip('辅助动作报告由毕业搭配列示，排轴不模拟受击硬直及无敌帧');
         if(kind==='pet'&&(/^(「(冰冻|束缚|麻痹|蓝结晶)」：|嘲讽范围内敌方，持续|立刻解除友方全体)/.test(row.text)
@@ -126,7 +127,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
         if(['5101404','5101109','5101105','5101602','5101314','520184','5101304','5101210','5101403','11200261','532068','532069','532070','531035','532089','532090','532091','532095','532096','532097','536028'].includes(id)||kind==='pet'&&row.text.includes('自身生命值高于80%'))
           return skip('排轴不模拟奇波自身生命、受击、有效治疗、普通技能或清除条件，不预设触发');
         if(['5101219','5101405','5101102'].includes(id)) return result('已估算实现','仅计确定的自身属性，治疗或受击附伤由毕业搭配按条件单列');
-        if(kind==='pet'&&row.text.includes('风属性友方恢复')) return result('静态证据不足','百分比能量未明确对应星决或奇波能量池，毕业搭配单列理论量');
+        if(kind==='pet'&&row.text.includes('风属性友方恢复')) return result('已估算实现','按双路注入和风属性筛选，逐次按角色及奇波各自上限恢复，结束治疗不重复回能');
         if(id==='533810'&&row.text.includes('刷新')) return skip('仅刷新普通技能，不允许额外施放特技');
       }
       if(kind==='entry'&&(row.reason==='静态属性映射'||staticSouls[id]||['1014','1015'].includes(id))&&sample)

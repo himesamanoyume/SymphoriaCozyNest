@@ -9,6 +9,7 @@ import {compileSkills} from '../../src/combat/axisCompiler';
 import type {DamageComponent} from '../../src/logic/skills';
 import {assembleTeam,targetWave,type Catalog} from './rotation-execution';
 import {simulateRotation} from '../../src/rotation/engine';
+import {supportFrames} from '../../src/rotation/contacts';
 import {delayedCast} from '../../src/rotation/replay';
 import {solveRotation} from '../../src/rotation/solve';
 import {computeDamage,DEFAULT_TARGET} from '../../src/logic/damage';
@@ -514,6 +515,30 @@ for(const [id,gates] of [[10800113,[[108001267,'火'],[108001262,'风']]],[10300
 const hitRows=new Map<string,number[]>(),petAudit=[];
 const damageIds=new Set<number>(raw.inventory.filter(e=>e.type==='ConfigTDamageElementParams'&&[2,101].includes(e.formula)).map(e=>e.el));
 const bySkill=group(levels,x=>String(x.skillId));
+const utilityMarks=raw.techniques.filter(id=>!data.petTechniques![id][0].parts.length&&data.petTechniques![id][0].gain).map(id=>{
+  const rows=raw.inventory.filter(e=>e.el<1000&&e.type==='ConfigTStackElementParams').flatMap(e=>refs(e.el,id,0).filter(r=>r.route==='get_elementDataList[0]'));
+  verify(rows.length===1&&rows[0].frame===supportFrames[id]?.[0]&&rows[0].recipient==='1',`辅助特技产印 ${id}`);
+  return {id,rows};
+});
+verify(utilityMarks.length===17,'无直伤特技产印分母');
+const songChecks=[];
+for(const id of [50036801,50036901,50037001]){
+  const el=(id-1)*10,sp=object(el),hits=refs(el,id,0);
+  const recipients=[3,4].map(who=>hits.filter(h=>Number(h.recipient)===who).map(h=>h.frame));
+  verify(sp.type==='ConfigTSpElementParams'&&sp.formula===3&&hits.every(h=>h.elementMask==='4'&&h.route==='get_elementDataList[0]')&&
+    same(recipients,[supportFrames[id],supportFrames[id]]),`风属性双路回能 ${id}`);
+  for(const [tier,program] of data.petTechniques![id].entries()){
+    const row=bySkill.get(String(id))!.find(v=>+v.level===tier+1&&+v.elementId===el)!;
+    const amount=values(String(row.valueParam),'#')[1]/10000;
+    const pet=String(Math.floor(id/100)),level=data.joint!.pets[pet].levels[tier];
+    const team=assembleTeam(catalog,[{heroId:'107001',grade:0,level:100,pet,equipment:[],petBuild:{...defaultPetBuild(catalog.builds.pets[pet]),level}}]);
+    const action=team.actions.find(t=>t.source==='pet')!;
+    const r=simulateRotation({actors:team.actors.map(a=>({...a,energyInitial:0})),segments:team.replay([action]),data,effects:[],waves:targetWave(),strict:true});
+    verify(program.recovery?.[0].energyPercent===amount&&same(r.rows.map(t=>t.timeMs),recipients[0].map(ms60))&&r.rows.every((t,i)=>
+      t.marks.风===1&&!t.damage&&Math.abs(t.energy[0].hero-amount*(i+1))<1e-6&&Math.abs(t.energy[0].pet-amount*(i+1))<1e-6),`乐曲逐档回放 ${id}/${tier+1}`);
+    songChecks.push({id,el,tier:tier+1,amount,recipients});
+  }
+}
 // 根据正文上限在同名判定框间等分，余数先给较早的窗口。每一框都另按长度与间隔检查容量。
 const capByElement:Record<number,number>={500070001:6,500070002:4,500070003:1,500072001:3,500091005:3,
   500137001:1,500137009:3,500319001:7,500764010:1,500764014:12,500764016:1,500764022:2,
@@ -1086,7 +1111,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,sharedHits,basicChains,timedReceipts,heavyThrust,trackGroups,jointShots,
+const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,sharedHits,basicChains,timedReceipts,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

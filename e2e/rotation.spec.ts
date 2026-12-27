@@ -490,6 +490,43 @@ test('奇波实付与保留沿用印记编辑器，导入和刷新后保持选�
   await expect(paid).toHaveCount(0);
 });
 
+test('音霸蛙按五个演奏时点回能，刷新后不重复产风，结束治疗不多发一跳',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+    ['107001','',''].map(heroId=>({heroId,level:100,grade:0,pet:heroId?'500370':null,equipment:[]})))));
+  await page.goto('/rotation');
+  await addSkillRow(page,0,'音霸蛙 · 奇波特技');
+  const rows=page.locator('.rotation-detail-row');
+  await expect(rows).toHaveCount(5);
+  const before=await readReplay(page);
+  expect(before.rows.map(r=>r.marks.match(/→ ([\d.]+)s/)?.[1])).toEqual(['0.23','1.23','2.23','3.23','4.23']);
+  await rows.last().click();
+  await expect(page.locator('.rotation-skill-chip[data-kind="pet"][data-actor="0"]')).toContainText('奇波 8/100');
+  await page.reload();
+  await expect(rows).toHaveCount(5);
+  expect((await readReplay(page)).rows).toEqual(before.rows);
+});
+
+test('电灵偶实付雷印只给首个目标标记麻痹，保留分支不产生控制',async({page})=>{
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('10000000');
+  await pickLock(page,'主控奇波锁定','电灵偶','电灵偶');
+  await addMainSkillRow(page,'疾风之箭','普攻 第一段');
+  await addSkillRow(page,0,'电灵偶 · 奇波特技');
+  await page.getByRole('button',{name:'导出输出轴'}).click();
+  const io=page.locator('.io-panel.axis-io');
+  const share=JSON.parse(await io.locator('textarea').inputValue());
+  share.segments[0].produce={雷:1};share.segments[1].consume={雷:1};
+  await page.getByRole('button',{name:'导入输出轴'}).click();
+  await io.locator('textarea').fill(JSON.stringify(share));
+  await io.getByRole('button',{name:'确认导入'}).click();
+  const first=page.locator('.rotation-detail-row').filter({hasText:'电灵偶'}).first();
+  await first.click();
+  await expect(page.locator('.rotation-enemy-snapshots')).toContainText('麻痹剩余 9.00s');
+  await page.getByRole('button',{name:'移除消耗雷印记'}).click();
+  await first.click();
+  await expect(page.locator('.rotation-enemy-snapshots')).not.toContainText('麻痹剩余');
+});
+
 test('苗鸡和菜鸡按各自绑定的共用特技加入排轴，刷新后能重放', async ({ page }) => {
   await page.goto('/rotation');
   await page.locator('.rotation-enemy-fields input').nth(1).fill('1000000');

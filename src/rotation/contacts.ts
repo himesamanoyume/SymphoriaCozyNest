@@ -37,6 +37,13 @@ function chargeMs(d:DamageComponent,timing:RotationTiming) {
 }
 
 interface Contact { at:number; index:number; hit:number; execute?:boolean }
+// 仅登记直接注入；演奏结束的额外治疗不在回能数组中。其余无直伤特技的产印各一次。
+export const supportFrames:Readonly<Record<string,readonly number[]>>={
+  50000202:[27],50000302:[20],50000404:[22],50013302:[15],50013402:[19],50016402:[20],50016502:[20],50016602:[25],
+  50036503:[0],50036603:[0],50036703:[0],50036801:[37,153],50036901:[34,94,154,214,274,334,426],50037001:[14,74,134,194,254],
+  50039901:[85],50075101:[30],50075401:[15],50036401:[51],50037101:[74],50053701:[122],
+};
+export const supportBuffFrame:Readonly<Record<string,number>>={50000202:25,50000404:18,50013302:20,50013402:43,50075101:18};
 type Part={part:RotationSegment; skipped?:string; derived?:string};
 
 // 首发按近身命中后立即追击，之后逐次取连续输入窗口起点。第四段横跨六套播放器。
@@ -421,6 +428,11 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if(parts[0].part.source==='pet'&&parts.length===1&&parts[0].part.component.castOnly&&supportFrames[owner]&&
+    timing.fps===60&&duration===playerDuration(timing,0)&&!parts[0].skipped&&!parts[0].derived){
+    const events=supportFrames[owner].map((frame,hit)=>({at:Math.round(frame*1000/60),index:0,hit}));
+    if(events[events.length-1].at<=duration)return {owner,events,player:0,charge:0,tail:1,last:0,paidAt:undefined};
+  }
   if((owner.endsWith('01')||owner==='10900204'||owner==='10800203')&&parts[0].part.component.category==='普攻'&&parts.length>1){
     const basic=basicSchedule(parts,duration);
     if(basic&&parts.every(({part:{component:d}})=>d.mark||d.markParent||timings[d.nativeSkillId!]?.fps===60))return basic;

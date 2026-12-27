@@ -77,7 +77,7 @@ function routeClock(parts:readonly RotationSegment[],route:typeof routes[number]
 /** 先加帧再转毫秒。同一技能内换播放器时，后一段也从独立的零帧开始。 */
 export function basicClock(parts:readonly RotationSegment[]) {
   const first=parts[0]?.component.nativeSkillId;
-  const route=routes[parts[0]?.component.nativeElementId!];
+  const route=routes[parts[0]?.component.nativeElementId??0];
   if(route&&parts[0].component.category==='普攻')return routeClock(parts,route);
   if(!first||!stages[first]||parts[0].component.category!=='普攻')return;
   const counts=stages[first];

@@ -31,6 +31,15 @@ export function restorePet(pool: ActorEnergy, amount: number) {
   pool.pet = Math.min(pool.petMax, pool.pet + amount);
 }
 
+// 同一演奏在目标3和4各注入一次，元素掩码4。两边独立筛风属性，不按搭档属性代替奇波。
+export function restoreSong(actors:readonly RotationActorBuild[],pools:Map<number,ActorEnergy>,percent:number){
+  for(const member of actors){
+    const pool=pools.get(member.index)!;
+    if(member.heroElements?.includes('风'))restore(pool,pool.heroMax*percent/100);
+    if(member.petCombat?.elements.includes('风'))restorePet(pool,pool.petMax*percent/100);
+  }
+}
+
 /** 多个治疗源共用时间线。预览能量时不派发，只有实际推进时间才提交事件。 */
 export function healingPulses(pools: Map<number,ActorEnergy>, from:number, to:number) {
   const due: {time:number; owner:number; skill:string}[]=[];

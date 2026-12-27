@@ -180,10 +180,14 @@ export async function probeRotation(c:Catalog) {
     });
     const discharge=pet.skillId==='50024801'?[1100,1917,2083,2250,2417,2583,2750]:pet.skillId==='50024901'?
       [850,1750,1917,2083,2250,2417,2583,2750,2917,...Array.from({length:40},(_,k)=>2917+(1+Math.floor(k/5))*1250)]:undefined;
-    const contacts=discharge??repeated??mixed??expected,firstAt=contacts[0]??pet.durationMs;
+    const support=({50000202:27,50000302:20,50000404:22,50013302:15,50013402:19,50016402:20,50016502:20,50016602:25,
+      50036503:0,50036603:0,50036703:0,50036801:37,50036901:34,50037001:14,50039901:85,50075101:30,50075401:15,
+      50036401:51,50037101:74,50053701:122} as Record<string,number>)[pet.skillId];
+    const contacts=discharge??repeated??mixed??expected,firstAt=contacts[0]??(support===undefined?pet.durationMs:Math.round(support*1000/60));
     if (contacts.length && !same(contacts,r.rows.filter(row=>!row.derived || row.derived==='奇波周期').map(row=>row.timeMs))) problems.push(`${key} 特技判定帧不符`);
     if (['50020701','50020801','50020901'].includes(pet.skillId) && (first.marks.木 || r.rows[1]?.marks.木!==1)) problems.push(`${key} 藤蔓产印帧不符`);
-    if(first?.timeMs!==firstAt || r.killTimeMs<pet.durationMs || first.energy[0].pet!==energy.max-energy.cost ||
+    const song=program.recovery?.[0]?.energyPercent??0;
+    if(first?.timeMs!==firstAt || r.killTimeMs<pet.durationMs || Math.abs(first.energy[0].pet-(energy.max-energy.cost+song*energy.max/100))>1e-6 ||
       first.skillStates?.[0].petRemainingMs!==Math.max(0,(energy.cooldownMs??0)-firstAt)) problems.push(`${key} 施放时间、扣能或冷却错误 ${firstAt}/${first?.timeMs}`);
     if(program.spend) {
       const {element,count}=program.spend;

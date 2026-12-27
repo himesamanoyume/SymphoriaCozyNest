@@ -11,7 +11,7 @@ import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
 import { isChase } from '../combat/engine/casts';
-import { coffinSchedule, contactSchedule, enhancedBoxing, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, splitUltimate, volleyTimes } from './contacts';
+import { coffinSchedule, contactSchedule, enhancedBoxing, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, splitUltimate, supportBuffFrame, supportFrames, volleyTimes } from './contacts';
 import { basicClock } from './basicChain';
 import {paidVariants} from '../data/combatRules';
 import { heavyChain } from '../combat/rules/derivedHeavy';
@@ -32,7 +32,7 @@ import type { Bonus } from '../combat/rules/axisEffects';
 import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRule } from '../combat/rules/echo';
 import { skillShield } from '../combat/rules/katalu';
 import { contactRecovery, healingCast } from '../combat/rules/recovery';
-import { applyGains, healingPulses, petPulse, pulseGains, restore, restorePet, startPulse, type ActorEnergy } from './energy';
+import { applyGains, healingPulses, petPulse, pulseGains, restore, restorePet, restoreSong, startPulse, type ActorEnergy } from './energy';
 import { interruptFollow, missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
 import { extraWood } from '../combat/rules/symphoria';
 import { abyssCritical, abyssSetup } from './abyss';
@@ -2182,7 +2182,10 @@ export class RotationRunner {
     }
     const earlyMark=fire && schedule?.owner==='10100341' && !Object.values(planned[0].part.consume).some(Boolean) && Object.keys(planned[0].part.produce).length===1
       ? Math.round(2*1000/60) : coffin?.cast??(splitMark==='风' && !Object.values(planned[0].part.consume).some(Boolean) ? 0 : petFrames?.mark && !lateMark ? Math.round(petFrames.mark*1000/timing.fps) : undefined);
-    const petBuffAt=petFrames?.buff ? start+Math.round(petFrames.buff*1000/timing.fps) : undefined;
+    const support=pet&&schedule&&firstPart.castOnly?supportFrames[native]:undefined;
+    const song=support&&pet?this.input.data.petTechniques?.[native]?.[pet.level-1]?.recovery?.[0]:undefined;
+    const effectFrame=support?supportBuffFrame[native]:petFrames?.buff;
+    const petBuffAt=effectFrame ? start+Math.round(effectFrame*1000/timing.fps) : undefined;
     // 星鸣的地印是独立的自身注入，晚于付款；不写进预检库存，也不重复派发本组首击的手填收支。
     const earthHit=protectedEcho && schedule?.paidAt!==undefined && schedule.events.find(e=>
       e.at===Math.round(earthFrame*1000/timing.fps) && planned[e.index].part.component.nativeElementId===108005100);
@@ -3056,7 +3059,7 @@ export class RotationRunner {
         state.time=end=until;
         if (at>this.maxMs) {
           // 限时内已命中的前缀仍可回放。截断后不得继续执行尾部付款、附伤或到期后的产印。
-          if((totalDealt>0 || wisdom || schedule.owner==='50082001') && !carry) {cutoff=true;return false;}
+          if((totalDealt>0 || wisdom || support || schedule.owner==='50082001') && !carry) {cutoff=true;return false;}
           state.valid=false;
           state.invalidReason=timeLimitReason(this.maxMs);
           return false;
@@ -3117,7 +3120,15 @@ export class RotationRunner {
           applyPetEffect();
         }
         if (!advanceContact(start+event.at) || (jointTarget && !jointTarget.alive)) break;
-        if (bond && planned[event.index].part.component.markParent) {
+        if(support){
+          if(song?.energyPercent&&event.hit<song.ticks)restoreSong(this.input.actors,state.energy,song.energyPercent);
+          const item=planned[event.index];
+          if(!event.hit)resolvePart(item,event.index,0);
+          else {
+            const part={...item.part,consume:{},produce:{},component:{...item.part.component,name:`${action.skillTitle} · 演奏回能 ${event.hit+1}`}};
+            resolvePart({...item,part,derived:'演奏回能'},event.index,0);
+          }
+        } else if (bond && planned[event.index].part.component.markParent) {
           const item=planned[event.index];
           const [component]=markExtras(action.skillId,'光',1);
           resolvePart({...item,part:{...item.part,component}},event.index,0);

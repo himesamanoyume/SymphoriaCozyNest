@@ -169,7 +169,7 @@ export function buildActorViews(
       stats, team: members, data, petMap, petBuildData, soulData, favorability, bonds, petInherited, technique: pet.parsed[0],
     });
     const build: RotationActorBuild = {
-      index, heroId: member.heroId, grade: member.grade, profession:hero.profession,
+      index, heroId: member.heroId, heroElements:mainElements, grade: member.grade, profession:hero.profession,
       name: skillsMap[member.heroId]?.name ?? hero.name, level: member.level,
       panel: stats.totals, selfMods: stats.selfMods,
       skills: buildActorSkillMeta(member, skillsMap, petSpecial?.id),

@@ -61,7 +61,8 @@ export function collectMechanisms(db) {
       if (source==='skill' && behavior?.id===id && path.startsWith(behavior.path+'.')) {
         const suffix=path.slice(behavior.path.length+1);
         const record={skill:+id,player:behavior.player,frame:behavior.frame,group:behavior.group,enabled:behavior.enabled,
-          el,row,slot:behavior.slot,via:prior?+via.slice(4):row,route:suffix,frames:behavior.frames,interval:behavior.interval};
+          el,row,slot:behavior.slot,via:prior?+via.slice(4):row,route:suffix,frames:behavior.frames,interval:behavior.interval,
+          recipient:behavior.recipient,elementMask:behavior.elementMask};
         if (!contexts.has(el)) contexts.set(el,[]);
         contexts.get(el).push(record);
         if (/^get_element(Base|Id)Datas\[\d+\]$/.test(suffix) && behavior.target) tracks.push(record);
@@ -101,7 +102,8 @@ export function collectMechanisms(db) {
     if (/\.get_behaviorList\[\d+\]\.resolved\.view$/.test(path)) {
       const f=fields(text.split(';')), [player,slot]=nums(path);
       const info={skill:+id,player,slot,frame:+f.startFrame,group:+f.timelineGroupIndex,enabled:track?.mute==='false' && f.targetExecutionEnvironment==='3' && f.timelineGroupIndex===track.trackGroupIndex,row};
-      behavior={id,path,...info,frames:+f.frameCount,interval:+f.interval,target:/ConfigInjectToTarget(KeyFrame|BehaviorV2)/.test(type)};
+      behavior={id,path,...info,frames:+f.frameCount,interval:+f.interval,target:/ConfigInjectToTarget(KeyFrame|BehaviorV2)/.test(type),
+        recipient:f.directInjectTargetType,elementMask:f.elementalType};
       if(type.endsWith('ConfigEventBridgeBehaviorData')) bridges.push({...info,end:+f.startFrame + +f.frameCount,target:+f.skillId,index:+f.skillIndex,offset:+f.frameIndex,mode:[f.bridge,f.type,f.interruptBehavior].join(''),inputs:['Attack','Skill1','Skill2','Skill3'].map((k,i)=>f['allow'+k]==='true'?'A123'[i]:'').join('')});
       if(type.endsWith('ConfigSummonBehaviorData')) summons.push({...info,unit:+f.summonUnitId,life:+f.summonLifeTime,count:+f.summonCount,delay:+f.summonDelayTime,cap:+f.summonTotalMaxCount});
     }

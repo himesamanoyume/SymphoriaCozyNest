@@ -47,6 +47,7 @@ export interface RotationData {
   /** 奇波特技能量：key 为特技 skillId。 */
   petEnergy?: Record<string, { max: number; initial: number; cost: number; cooldownMs?: number }>;
   petTechniques?: Record<string, Array<{
+    recovery?: readonly {energyPercent?:number;ticks:number}[];
     parts: Array<Pick<DamageComponent, 'basis' | 'element' | 'ratio' | 'hits' | 'nativeElementId' | 'nativeHits'> & { stage?: number }>;
     gain?: Record<string, number>;
     spend?: import('../combat/rules/petProgram').PetProgram['spend'];
@@ -227,6 +228,7 @@ export interface RotationCarryAction {
 
 export interface RotationActorBuild {
   index: number;
+  heroElements?:readonly string[];
   heroId?: string;
   profession?: string;
   grade?: number;
