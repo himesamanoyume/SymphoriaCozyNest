@@ -11,6 +11,33 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('布鲁达第13帧获得架势效率，六击冲锋三击收尾，旧合计行与新轴均只施放一次',()=>{
+  const {pet,run,replay}=example('500186');
+  const r=run([pet]);
+  expect(r.rows.map(x=>x.timeMs)).toEqual([417,450,500,533,567,600,817,883,950]);
+  expect(r.rows.map(x=>x.calculations![0].result.component.nativeElementId)).toEqual([...Array(6).fill(500186001),...Array(3).fill(500186002)]);
+  expect(r.rows[0].buffs.find(b=>b.id==='petCast:0:50018602:222')?.remainingMs).toBe(15800);
+  expect(r.rows[8].enemies[0].toughness).toBeLessThan(r.rows[5].enemies[0].toughness);
+  for (const parts of [pet.parts!,pet.parts!.slice(0,1)]) {
+    const restored=run(replay([{...pet,parts}]));
+    expect(restored).toMatchObject({completed:true,actions:1,totalDamage:r.totalDamage,killTimeMs:2300});
+    expect(restored.rows.map(x=>x.timeMs)).toEqual(r.rows.map(x=>x.timeMs));
+  }
+});
+
+it('幻惑之风第68帧给搭档增益和风印，双股按重复碰撞间隔各结算四次',()=>{
+  const {pet,actors,run,replay}=example('500185');
+  const r=run([pet]);
+  expect(r.rows.map(x=>x.timeMs)).toEqual([1300,1300,1800,1800,2300,2300,2800,2800]);
+  expect(r.rows.map(x=>x.marks.风)).toEqual(Array(8).fill(1));
+  const partial=simulateRotation({actors,segments:[pet],waves:targetWave(),data:catalog.data,effects:[],maxMs:2299});
+  expect(partial.rows).toHaveLength(4);
+  expect(run(replay([pet])).totalDamage).toBe(r.totalDamage);
+  const idle=(delayMs:number):RotationSegment=>({...pet,source:'idle',actor:-1,delayMs});
+  const last=run([pet,idle(17132-2800),idle(1)]).rows.slice(-2);
+  expect(last.map(x=>x.buffs.find(b=>b.id.includes(':50018502:'))?.remainingMs)).toEqual([1,undefined]);
+});
+
 it('四种单组奇波按发射时差结算，首发与回填一致，火系队友增益在独立时刻生效',()=>{
   for (const [id,times,buffAt] of [['500138',[1600,1700,1750],750],['500139',[1250,1350,1450,1550,1650,1750],983],
     ['500516',[1567,1567,1667,1667,1767,1767,1867,1867],0],['500748',[3150,3200,3900,3983,4033],0]] as const) {

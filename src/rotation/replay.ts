@@ -47,6 +47,10 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
     if (!current) return;
     const plan = current.plan;
     const first = current.parts[0];
+    // 旧版激浪旋冲的 :0 保存整招。仅录入这一行时按相同目标数补收尾，仍绑定原行。
+    if (plan.skillId==='50018602' && !current.startIndex && current.parts.length===1 && plan.parts.length===2) {
+      current.parts.push({...plan.parts[1],id:first.id,targets:first.targets});
+    }
     const fourth=first.component.nativeElementId===109001021 && plan.skillId==='10900101';
     const duration=fourth && current.parts.every(p=>p.component.nativeSkillId==='10900104'||p.component.mark)
       ? first.durationMs : plan.durationMs;

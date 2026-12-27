@@ -2101,7 +2101,8 @@ export class RotationRunner {
     const buffAt=buff ? start+Math.round(buff[0]*1000/timing.fps) : undefined;
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
-    if (schedule) end=Math.min(start+(earlyMark??schedule.events[0].at),petBuffAt??Infinity);
+    if (schedule) end=Math.min(start+(earlyMark??schedule.events[0].at),petBuffAt??Infinity,
+      petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
     if (end > this.maxMs) {
       if (!tick) this.flushAttacks(this.maxMs);
       if (state.killed) return {ok:true};

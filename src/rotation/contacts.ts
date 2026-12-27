@@ -1,5 +1,5 @@
 import { contactOf } from '../combat/formulas/contacts';
-import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, paymentFrames, type BridgeWindow } from '../data/combatRules';
+import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, paymentFrames, projectileContacts, type BridgeWindow } from '../data/combatRules';
 import { techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
 import type { RotationData, RotationSegment, RotationTiming } from './types';
@@ -94,6 +94,14 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  // 幻惑之风两股同时发射，每股四次接触。用同一目标的重复间隔倒排，末轮按动作末估算。
+  if (owner==='50018502' && parts.length===1 && !parts[0].skipped && parts[0].part.source==='pet' &&
+    parts[0].part.component.nativeElementId===500185003 && parts[0].part.component.hits===8 && duration===playerDuration(timing,0)) {
+    const gap=projectileContacts[500185021].repeat;
+    const events=Array.from({length:8},(_,hit)=>({index:0,hit,at:duration-(3-Math.floor(hit/2))*gap}));
+    if (events[0].at>=Math.round(launchTracks[owner].shots[0].frame*1000/timing.fps))
+      return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,events};
+  }
   if (parts.length===1 && !parts[0].skipped && !parts[0].derived && !isSummonHit(parts[0].part.component)) {
     const times=volleyTimes(parts[0].part.component,timing,duration);
     if (times) return {owner,player:launchTracks[owner].player,charge:0,tail:1,last:0,paidAt:undefined,

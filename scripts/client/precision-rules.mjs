@@ -143,8 +143,9 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
         if (state==='INVALID') projectileRoots.invalid++;
       }
       if (state !== 'OK') continue;
+      if (source==='bullet' && kind==='object') attacks.projectile(id,path,text);
       if (source==='skill') {
-        attacks.read(kind,id,path,type,text,track,control);
+        if (attacks.read(kind,id,path,type,text,track,control,index,via)) continue;
         joint.read(index,kind,id,path,type,via,text);
         if (kind==='object') joint.check(id,path,type,text,track,control);
       }
@@ -342,7 +343,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
         } else ref={id,index,path:path+'.resolved.view',event};
         continue;
       }
-      if (source!=='skill' || (!owners.has(id) && id!=='10100842' && id!=='10101412') || !timings[id] || !path.startsWith('player[')) continue;
+      if (source!=='skill' || (!owners.has(id) && id!=='10100842' && id!=='10101412' && id!=='10700162') || !timings[id] || !path.startsWith('player[')) continue;
       if (type==='Azur.Core.MMap.ConfigBehaviorlineTrackControlData') {
         track={id,path,...fields(text)};
       } else if (type==='Azur.Core.MMap.ConfigBehaviorlineControlData') {

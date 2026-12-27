@@ -207,7 +207,9 @@ for (const file of pages('element-config')) {
     if (joint) joint.element = '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)];
     const rate = Number(f.get_weakBreakDamageRate);
     if (special && !joint && !heroElements.has(el)) {
-      if (!/\b310\b/.test(f.get_types) || /擂台/.test(f.get_elementName) || !['1', '2'].includes(f.get_damageType)) continue;
+      // 布鲁达收尾无 310 标签，三个同播放器攻击框与冲锋六击的五档合计均吻合。
+      const finisher=special.id==='50018602' && el==='500186002' && precision.contacts[special.id]?.[el]?.frames.length===3;
+      if ((!/\b310\b/.test(f.get_types) && !finisher) || /擂台/.test(f.get_elementName) || !['1', '2'].includes(f.get_damageType)) continue;
       const formula = Number(/get_function_2=(\d+)/.exec(f.get_formulaParams)?.[1]);
       if (![2, 101].includes(formula)) continue; // 已损生命等条件公式不能折算为固定攻击倍率。
       const list = petRows.get(special.id) ?? [];
@@ -380,6 +382,9 @@ const pressure = cn.table('template_levelpressure').rows.map((r,i) => {
 });
 if (pressure.length !== 110) throw Error('等级压制表缺档');
 const petTechniques = compilePetPrograms(resources['pet-skills'], resources['pet-builds'], splitTechnique);
+for (const {parts} of petTechniques['50018602']) {
+  if (parts.length!==2 || parts.some((p,i)=>p.nativeElementId!==500186001+i || p.hits!==precision.contacts['50018602'][p.nativeElementId].frames.length)) throw Error('布鲁达冲锋与收尾未通过逐档核对');
+}
 for (const [id, pet] of Object.entries(resources['pet-skills'])) pet.levels = jointPets[id].levels;
 const effects = compileEffectValues(loadout, catalog);
 const bond = { source: `PC ${version} petFavorability`, levels: growth.bond };
