@@ -13,7 +13,69 @@ const volleys={
 const fields=text=>Object.fromEntries(text.split(';').map(s=>s.split('=')));
 const behaviorPath=/^player\[(\d+)\]\.track\[\d+\]\.resolved\.view\.get_behaviorlineControl\[\d+\]\.get_behaviorList\[\d+\]\.resolved\.view$/;
 
+// 重击两个播放器共用伤害和状态包，必须保留两套独立时钟。按 row 引用验证授权和移除指向同一切换元素。
+function misaEffects() {
+  const heavy=[[],[]],packages=[],switches=[],refs=new Map(),gates=[],resistance=[];
+  let injection;
+  function read(kind,id,path,type,text,track,control,index,via) {
+    if (!['10700204','10700210','10700213','10700249'].includes(id)) return;
+    const player=+path.match(/^player\[(\d+)\]/)?.[1];
+    if (kind==='object' && behaviorPath.test(path)) {
+      injection=undefined;
+      if (!/ConfigInjectTo(TargetKeyFrame|OwnElement)BehaviorData$/.test(type)) return;
+      const f=fields(text);
+      injection={id,path,frame:+f.get_startFrame,valid:track.id===id && track.get_mute==='false' && track.get_trackGroupIndex==='0' &&
+        control.get_startFrame===f.get_startFrame && f.get_targetExecutionEnvironment==='3' && f.get_timelineGroupIndex==='0'};
+    }
+    if (kind==='ref') {
+      const el=+text.match(/ast_(\d+)\.asset$/)?.[1];
+      if (![107002224,107002256,107002296,107002279,107002276].includes(el)) return;
+      if (via.startsWith('row:')) assert.equal(refs.get(+via.slice(4)),text);
+      else refs.set(index,text);
+      if (injection?.id!==id || !path.startsWith(injection.path+'.')) return;
+      const {frame,valid}=injection;
+      assert(valid,path);
+      if (el===107002276) { switches.push([+id,player,frame]);return; }
+      if (!/^\.get_elementBaseDatas\[\d+\]$/.test(path.slice(injection.path.length))) return;
+      if (el===107002224) heavy[player].push(frame);
+      else packages.push([+id,player,frame,el]);
+    }
+    if (kind==='object' && type.endsWith('ConfigTSwitchSkillIndexElementParams') && text.includes('get_elementConfigId=107002276;')) {
+      const f=fields(text);
+      assert.deepEqual([f.get_skillID,f.get_subSkillIndex,f.get_duration,f.get_pointerOffset],['10700210','1','-1','2106884']);
+    }
+    if (!path.startsWith('player[')) return;
+    const root=id==='10700204' && path.startsWith('player[0].track[18]') && /get_elementBaseDatas\[[234]\]\.resolved\.view/.test(path);
+    const toggle=id==='10700210' && path.startsWith('player[0].track[22]') && path.includes('.get_elementDataList[0].resolved.view.get_elementDataList[0].resolved.view');
+    if (!root && !toggle) return;
+    if (kind==='object' && (type.endsWith('ConfigTBuffElementParams') || type.endsWith('ConfigTSwitchSkillIndexElementParams') || type.endsWith('ConfigTChangePropertyElementParams'))) {
+      const f=fields(text),el=+f.get_elementConfigId;
+      if ([107002280,107002281].includes(el)) resistance.push({el,attr:+f.get_attributeID,mode:+f.get_calculateType});
+      if (type.endsWith('ConfigTBuffElementParams') || toggle) gates.push({el,time:+(f.get_time??f.get_duration),max:+f.get_combineNumber});
+    }
+    const target=path.includes('.get_injectElementDataList[');
+    if (target && !path.includes('.get_elementBaseDatas[2]')) return;
+    const record=target?resistance.at(-1):gates.at(-1);
+    if (kind==='object' && path.endsWith('.get_formulaParams')) record.formula=+fields(text)[target?'get_function_2':'get_function_1'];
+    if (kind==='values' && path.endsWith('.get_functionParams')) record.param=+fields(text)[target?0:11];
+  }
+  function finish(contacts,timings) {
+    assert.deepEqual(heavy,[[48,51,63,69,76,83,90],[17,20,32,38,45,52,59]]);
+    assert.deepEqual([timings['10700210'].fps,timings['10700210'].frames],[60,330]);
+    assert.deepEqual(switches,[[10700210,0,1],[10700210,1,1],[10700213,0,102]]);
+    assert.deepEqual(packages,[[10700204,0,84,107002279],[10700204,0,84,107002256],[10700204,0,84,107002296],
+      ...heavy.flatMap((frames,i)=>[107002256,107002296,107002279].map(el=>[10700210,i,frames[2],el])),[10700249,2,62,107002279]]);
+    assert.deepEqual(contacts['10700249'][107002263],{player:2,frames:[62]});
+    assert.deepEqual(gates.map(r=>[r.el,r.time,r.max,r.formula,r.param]),[[107002279,24000,-1,107214,2],[107002256,24000,1,107215,1],
+      [107002296,24000,2,107214,1],[107002276,-1,0,107214,2]]);
+    assert.deepEqual(resistance.map(r=>[r.el,r.attr,r.mode,r.formula,r.param]),[[107002281,65,1,5,-1500],[107002280,63,1,5,-1500]]);
+    return {heavy,switches,packages,gates,resistance};
+  }
+  return {read,finish};
+}
+
 export function attackTiming(timings,owners) {
+  const misa=misaEffects();
   const launches={}, effects={}, groups=new Map(), coffin={},petEvents={};
   const collision={},seeds=[],wind={},spend={},lumi=[];
   const basic=[],flowers=[];
@@ -42,6 +104,7 @@ export function attackTiming(timings,owners) {
     }
   }
   function read(kind,id,path,type,text,track,control,index,via) {
+    if (id.startsWith('107002')) misa.read(kind,id,path,type,text,track,control,index,via);
     // 激浪旋冲仅复用了同源的纯动画轨道。检查身份与所有行为后才放行其余九个攻击框。
     if (id==='50018601' && path.startsWith('player[0].track[0]')) {
       if (path==='player[0].track[0]' && kind==='ref') animation={index,text,types:[]};
@@ -231,7 +294,7 @@ export function attackTiming(timings,owners) {
       assert.deepEqual(contacts[id][el],{player:0,frames});
       assert.equal(timings[id].fps,60);
     }
-    return {launches,coffin,petEvents,collision,wind:{...wind,seeds,basic,flowers,lumi:lumi.map(([frame])=>frame),
+    return {launches,coffin,petEvents,collision,misa:misa.finish(contacts,timings),wind:{...wind,seeds,basic,flowers,lumi:lumi.map(([frame])=>frame),
       echoWood:spend[107001276][0],ultWind:spend[107001277][0],ultWood:spend[107001278][0]}};
   }
   return {read,projectile,finish};

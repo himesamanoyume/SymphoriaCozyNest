@@ -112,21 +112,24 @@ it('红宝石普通攻击不开红温，星决按定弦获得六或九层，不�
     expect(result.rows[1][0].snapshot.panel['1001'] ?? 0).toBe(grade ? 1000 : 0);
   }
 });
-it('米砂荆棘按普攻等级，零定弦首击后生效，一定弦每次施放一层，第四段的两组不是两次施放', () => {
+it('米砂重击第三击和普攻第四段第六击之后注入荆棘，精准防御只降抗性', () => {
   for (const level of [1, 12]) {
     const { action, run } = setup('107002', 0, level);
     const heavy = { ...action('01', 'seg:5'), hits: 5 };
     const result = run([action('01', 'seg:2'), heavy, heavy]);
-    expect(result.rows[1].map(p => [p.component.hits, p.snapshot.mods.defenseReduction])).toEqual([[1, undefined], [6, level + 9]]);
+    expect(result.rows[1].map(p => [p.component.hits, p.snapshot.mods.defenseReduction])).toEqual([[3, undefined], [4, level + 9]]);
     expect(result.final.mods.defenseReduction).toBe(level + 9);
     const upgraded = setup('107002', 2, level);
     const fourth = ['seg:3', 'seg:4'].map(k => upgraded.action('01', k));
     const replay = upgraded.run([...fourth, heavy, heavy]);
-    expect(replay.rows.map(parts => parts[0].snapshot.mods.defenseReduction)).toEqual([1, 1, 2, 2].map(n => n * (level + 9)));
-    expect(replay.final.mods.vulnerabilityElement).toEqual({ 木: 15, 风: 15 });
-    const counter = upgraded.run([upgraded.action('22', 'seg:2')]);
+    expect(replay.rows[0].map(p=>[p.component.hits,p.snapshot.mods.defenseReduction])).toEqual([[5,undefined],[3,level+9]]);
+    expect(replay.rows.map(parts => parts[0].snapshot.mods.defenseReduction)).toEqual([undefined,undefined,level+9,2*(level+9)]);
+    expect(replay.final.mods.resistanceReduction).toEqual({ 木: 15, 风: 15 });
+    expect(replay.final.mods.vulnerabilityElement).toBeUndefined();
+    expect(upgraded.run(fourth.slice(0,1)).final.mods.defenseReduction).toBeUndefined();
+    const counter = upgraded.run([upgraded.action('22', 'seg:2'),upgraded.action('22','seg:3')]);
     expect(counter.final.mods.defenseReduction).toBeUndefined();
-    expect(counter.final.mods.vulnerabilityElement).toEqual({ 木: 15, 风: 15 });
+    expect(counter.final.mods.resistanceReduction).toEqual({ 木: 15, 风: 15 });
   }
 });
 

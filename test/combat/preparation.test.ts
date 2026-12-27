@@ -58,7 +58,7 @@ it('米砂只对选中的重击计荆棘，按自身普攻等级、定弦和施�
       const ctx = collectTeamContext(data, team, pets, heroes, 0, builds, null, levels, { eventAxis: true }, {}, plan);
       expect(ctx.modEntries.filter(b => b.sourceId === '10700201' && b.kind === 'defenseReduction').map(b => b.value)).toEqual(count ? [12 * count] : []);
       expect(ctx.memberLayerInputs[1].castsByKind?.['重击'] ?? 0).toBe(count);
-      expect(ctx.modEntries.filter(b => b.sourceId === '10700201' && b.kind === 'vulnerability').map(b => b.value)).toEqual(grade >= 2 && count ? [15, 15] : []);
+      expect(ctx.modEntries.filter(b => b.sourceId === '10700201' && b.kind === 'resistanceReduction').map(b => b.value)).toEqual(grade >= 2 && count ? [15, 15] : []);
       expect(preparationNotes(plan).filter(n => n.includes('荆棘'))).toHaveLength(count);
       expect(plan.opening).toEqual({ 风: 4, 木: 4 });
       expect(plan.payments).toEqual([]);

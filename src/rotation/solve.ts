@@ -72,10 +72,15 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   });
   if (!actions.length) return { solutions: [], evaluated: 0, reason: '当前队伍没有可供搜索的伤害动作。' };
   const byId = new Map(actions.map(action => [action.id, action]));
+  const fastImpact=new Map<string,number[]>();
   const impact=new Map(actions.map(a=>{
     const pet=a.kind==='星结合击' ? input.actors.find(actor=>actor.index===a.actor)?.jointPet?.part : undefined;
     const duration=pet ? Math.max(a.durationMs,pet.durationMs) : a.chainMs??a.durationMs;
     const parts=(a.parts??[a]).map(part=>({part}));
+    if (a.component.nativeSkillId==='10700210') {
+      const fast=contactSchedule(parts,input.data.skills,duration,true);
+      if (fast) fastImpact.set(a.id,fast.events.map(e=>e.at));
+    }
     const delays=bladeDelays(parts[0].part,input.data.skills[a.skillId]);
     if (delays) {
       const {rounds,interval}=techniqueTiming(a.skillId,parts[0].part.component)!;
@@ -152,7 +157,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         if (income && runner.timeMs+income>ready) delays.add(income);
         // 后一击也可能恰好越过减伤边界；等到第一击才出狂暴会浪费前面的伤害。
         for (const end of ends) if (end<=limit) {
-          for (const at of impact.get(action.id)!) {
+          const accelerated=fastImpact.has(action.id) && runner.hasFastHeavy(action.actor);
+          for (const at of (accelerated?fastImpact:impact).get(action.id)!) {
             const delay=Math.ceil(end-runner.timeMs-at);
             if (delay>0 && runner.timeMs+delay>ready) delays.add(delay);
           }

@@ -19,6 +19,7 @@ import {
   damageScalars,
   strengthEstimate,
   reducedDefense,
+  effectiveResistance,
   primaryElement,
   roundHalfUp,
   type TargetProfile,
@@ -148,7 +149,7 @@ export function packPanel(req: DamageRequest): PackedPanel {
     overload: boundedAttribute('229',panel[ATTR_IDS.overload] || 0),
     S: defenseReference(heroLevel),
     targetDefense: reducedDefense(target, mods),
-    elementOffset: (mods.allElement || 0) / 100 - boundedAttribute('61',target.elementResistance) / 1e4,
+    elementOffset: (mods.allElement || 0) / 100 - effectiveResistance(target,mods,elementName) / 1e4,
     genericOffset:
       (mods.damage || 0) / 100 +
       (component.type === "overload" ? (mods.overloadDamage || 0) / 100 : 0) +
@@ -278,7 +279,7 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
     out[at + 6] = pi.overload;
     out[at + 7] = defenseReference(heroLevel);
     out[at + 8] = reducedDefense(target, mods);
-    out[at + 9] = (mods.allElement || 0) / 100 - boundedAttribute('61',target.elementResistance) / 1e4;
+    out[at + 9] = (mods.allElement || 0) / 100 - effectiveResistance(target,mods,ci.elementName) / 1e4;
     out[at + 10] =
       (mods.damage || 0) / 100 +
       (mode === 1 ? (mods.overloadDamage || 0) / 100 + overloadElement / 100 : 0) -

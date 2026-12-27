@@ -247,11 +247,12 @@ describe('排轴增益编译', () => {
     expect(ult?.recipient).toBe('party');
     expect(misha.program?.triggers.filter(t => t.on.kind === 'spend' && t.on.skill === '10700213').map(t => t.on.element)).toEqual(['风', '木']);
     expect(misha.triggers?.some(t => t.buff.name.includes('森之祈愿'))).toBe(false);
-    const grade = misha.program?.bonuses.filter(item => item.vulnerabilityElement) ?? [];
+    const grade = misha.program?.bonuses.filter(item => item.resistanceReduction) ?? [];
     expect(grade.length).toBeGreaterThan(0);
     for (const item of grade) {
       expect(item.vulnerability).toBeUndefined();
-      expect(item.vulnerabilityElement).toMatchObject({ 木: 15, 风: 15 });
+      expect(item.vulnerabilityElement).toBeUndefined();
+      expect(item.resistanceReduction).toMatchObject({ 木: 15, 风: 15 });
     }
 
     const lily = actorBuffs(2).buffs;

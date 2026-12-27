@@ -7,6 +7,7 @@ import type { SupportPlan } from '../optimizer/supportPlan';
 import { inheritedShield, shieldAmount, shieldBenefits } from './katalu';
 import { isDerivedHeavy } from './derivedHeavy';
 import { thornReduction } from './support';
+import { misaResistance } from '../../data/combatRules';
 
 /** 派生交接只读本成员的实际施放和分支。回调延迟读取常驻面板，不在规则中访问候选池。 */
 interface ActionContext {
@@ -60,8 +61,8 @@ const thorns: Rule = ctx => {
   const text = description(ctx, '10700201');
   if (!text) return;
   modify('10700201', `荆棘 · ${stacks}层`, { defenseReduction: thornReduction(text) * stacks }, text, stacks);
-  if (actor.grade >= 2) modify('10700201', '二定弦', { vulnerabilityElement: { 风: 15, 木: 15 } },
-    '施放重击后，敌方受到的木、风属性伤害提高15%，持续24秒。');
+  if (actor.grade >= 2) modify('10700201', '二定弦', {resistanceReduction:misaResistance},
+    '重击第三击后，敌方木、风属性抗性降低15%，持续24秒。');
 };
 const detonate: Rule = ({ casts, actor, grant, modify }) => {
   const echo = casts.findIndex(c => c.id === '10100312');

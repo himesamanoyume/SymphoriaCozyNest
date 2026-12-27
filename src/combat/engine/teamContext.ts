@@ -174,6 +174,11 @@ export function collectTeamContext(
       mods.vulnerabilityElement[element] = (mods.vulnerabilityElement[element] || 0) + value;
       modEntries.push({ ...origin, label, kind: "vulnerability", element, value, detail });
     }
+    for (const [element,value] of Object.entries(m.resistanceReduction??{})) {
+      mods.resistanceReduction??={};
+      mods.resistanceReduction[element]=(mods.resistanceReduction[element]??0)+value;
+      modEntries.push({...origin,label,kind:'resistanceReduction',element,value,detail});
+    }
   };
   const mergeMarks = (detail: string, label: string, cooldown?: number | null, explicit?: Record<string, number>, skillLevel?: number,
     fromMainSkill = false, echoMember?: number, carry = false) => {

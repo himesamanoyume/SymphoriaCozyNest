@@ -28,7 +28,7 @@ export interface Snapshot {
   bonuses: StatBundle[];
   overloadDamage: number;
   allElement: number;
-  modifiers: (EffectOrigin & { label: string; element?: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'defenseReduction' | 'flatDefenseReduction' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
+  modifiers: (EffectOrigin & { label: string; element?: string; kind: 'allElement' | 'overloadDamage' | 'vulnerability' | 'resistanceReduction' | 'defenseReduction' | 'flatDefenseReduction' | 'breakDamage' | 'breakNonOverload'; value: number; detail: string })[];
 }
 
 export interface TimelineOptions {
@@ -153,6 +153,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       }
       if (effect.vulnerabilityElement) for (const [element, value] of Object.entries(effect.vulnerabilityElement)) {
         modifiers.push({ ...origin, label: effect.source.label, kind: 'vulnerability', element, value: value * multiplier, detail: effect.source.text });
+      }
+      if (effect.resistanceReduction) for (const [element,value] of Object.entries(effect.resistanceReduction)) {
+        modifiers.push({...origin,label:effect.source.label,kind:'resistanceReduction',element,value:value*multiplier,detail:effect.source.text});
       }
       if (effect.attributes) {
         let levels = scaled.get(effect);
@@ -317,8 +320,11 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         battle.dispatch({ kind: 'heal', actor, skill, action, target: actor });
       }
     }
-    const thorns = contacts?.thorns;
-    if (start && thorns && !row.skipped) battle.dispatch({ kind: 'thorns', actor, cast, action, skill, target: 'cast' });
+    // 第四段和精准防御的状态包在第二组唯一的一击上。交错重放时按帧序推进，
+    // 再把快照分回原行；手填错开时间或只录入部分行时只认实际录入的状态包。
+    const pair=pairs?.get(index);
+    const thorns=pair && contactEvents(skill,plan.rows[pair.next].component,action)?.thorns===1
+      ? pair.slots.findIndex(s=>s.index===pair.next)+1 : interleaved?.has(index) ? undefined : contacts?.thorns;
     if (signal?.afterHit === 0) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
     const parts: Part[] = [];
@@ -337,7 +343,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         if (events.length > 1 && events.some(e => e.kind === 'shield' && e.skill === '11100132')) {
           chaseShieldRows.push(row.parent + 1);
         }
-        if (thorns && start && hit === 1) battle.dispatch({ kind: 'thorns', ...contact, target: 'hit' });
+        if (hit===thorns) battle.dispatch({ kind: 'thorns', ...contact, target: 'hit' });
         if (contacts?.fourthBasic) battle.dispatch({ kind: 'fourthBasic', ...contact });
         if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && start && hit === 1)) {
           battle.dispatch({ kind: 'soulShadow', ...contact, actor: 'summon' });
@@ -426,9 +432,10 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
       let modifiers = state.modifiers;
       for (const entry of state.modifiers) {
         const { kind, value } = entry;
-        if (kind === 'vulnerability' && entry.element) {
-          const map = combined.vulnerabilityElement;
-          combined.vulnerabilityElement = { ...map, [entry.element]: (map?.[entry.element] ?? 0) + value };
+        if (kind==='resistanceReduction' || kind==='vulnerability' && entry.element) {
+          const key=kind==='resistanceReduction'?kind:'vulnerabilityElement';
+          const map=combined[key],element=entry.element!;
+          combined[key] = { ...map, [element]: (map?.[element] ?? 0) + value };
           continue;
         }
         const current = combined[kind] ?? 0;

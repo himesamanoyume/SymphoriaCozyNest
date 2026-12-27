@@ -143,7 +143,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 40,
+    engine: 41,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -1230,6 +1230,7 @@ export default function Rotation() {
             {team.some(m=>m.heroId==='101014') && ' 木棺按生成后立即启动砸地动作估算，每 3 秒按当时形态发动一轮，共六轮。升级不刷新计时，已发出的攻击不会随升级改变。'}
             {team.some(m=>m.heroId==='199008') && ' 枫糖法阵按每秒一次、共十次估算，重复施放刷新。继承连击取当前主控攻击力，二定弦爆炸取枫糖面板。'}
             {team.some(m=>m.heroId==='107002') && ' 米砂普攻连段和星鸣按近身全中估算，分裂弹紧随母弹命中。普攻第三段最多生成 6 颗蝶生之种，星鸣分 4 次生成灵木之种。两类种子各自保留 15 秒，星决额外生成的种子不占普通上限。拾取只计行前等待，搜索按一次拾取同类全部种子估算。'}
+            {team.some(m=>m.heroId==='107002' && m.grade>=2) && ' 米砂二定弦星决后的首次重击提前 31 帧。普攻第四段第六击、重击第三击和精准防御反击第六击后，按敌方风木抗性各降低 15% 估算。'}
             {team.some(m=>m.heroId==='107001') && ' 西芙莉雅星鸣按露米收到指令后立即响应估算，五枚箭矢按动作结束时命中。'}
             {team.some(m=>m.pet==='500001') && ' 迅狼风刃按特技结束 0.5 秒后首次命中估算，每轮三枚依次相隔 0.03 秒，共六轮。'}
             {team.some(m=>m.heroId==='108003') && ' 米蒂闪电球按 2 秒内均匀放电估算，弱球 6 次，强球和反击球各 12 次。蓄电满蓄力按三箭全中、三球同时放电估算，额外两箭未确认的直伤不计。'}

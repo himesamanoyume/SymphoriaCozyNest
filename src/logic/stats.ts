@@ -256,7 +256,7 @@ export function computeStats(
       pushBundle(`定弦 ${g.grade} · ${g.name} · ${highHealth ? '生命值不低于80%' : '文字'}`, fromText.attributes, false);
     }
     for (const [kind, value] of Object.entries(fromText.mods) as [keyof TeamMods, number][]) {
-      if (kind === "overloadElement" || kind === "vulnerabilityElement" || !value) continue;
+      if (kind === "overloadElement" || kind === "vulnerabilityElement" || kind==='resistanceReduction' || !value) continue;
       selfMods[kind] = (selfMods[kind] || 0) + value;
     }
     effects.push({
@@ -392,7 +392,7 @@ export function computeStats(
       const self = parseSelfBuffText(e.description, layers);
       const attributes = { ...self.attributes, ...e.attributes };
       for (const [kind, value] of Object.entries(self.mods) as [keyof TeamMods, number][]) {
-        if (kind === "overloadElement" || kind === "vulnerabilityElement" || !value) continue;
+        if (kind === "overloadElement" || kind === "vulnerabilityElement" || kind==='resistanceReduction' || !value) continue;
         selfMods[kind] = (selfMods[kind] || 0) + value;
       }
       for (const [element, value] of Object.entries(self.mods.overloadElement ?? {})) {

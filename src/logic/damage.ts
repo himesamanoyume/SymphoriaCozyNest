@@ -131,6 +131,8 @@ export interface TeamMods {
   vulnerability?: number;
   /** 目标易伤（按元素）：敌方「受到的火属性伤害提高 %」，与 vulnerability 相加 */
   vulnerabilityElement?: Record<string, number>;
+  /** 目标对应属性的伤害减免降低，百分数；先扣再套用属性上下限。 */
+  resistanceReduction?: Record<string, number>;
   /** Break：架势被破坏期间受到的伤害提高 %（所有伤害类型） */
   breakDamage?: number;
   /** Break：架势被破坏期间受到的非超限伤害提高 %（超限段不吃） */
@@ -158,13 +160,19 @@ export function mergeTeamMods(team?: TeamMods, self?: TeamMods): TeamMods {
       out.overloadElement[element] = (out.overloadElement[element] || 0) + value;
     }
   }
-  if (self.vulnerabilityElement) {
-    out.vulnerabilityElement = { ...(team.vulnerabilityElement ?? {}) };
-    for (const [element, value] of Object.entries(self.vulnerabilityElement)) {
-      out.vulnerabilityElement[element] = (out.vulnerabilityElement[element] || 0) + value;
+  for (const kind of ['vulnerabilityElement','resistanceReduction'] as const) {
+    if (!self[kind]) continue;
+    const map = out[kind] = { ...team[kind] };
+    for (const [element, value] of Object.entries(self[kind])) {
+      map[element] = (map[element] || 0) + value;
     }
   }
   return out;
+}
+
+export function effectiveResistance(target:TargetProfile, mods:TeamMods, element:string) {
+  const reduction=mods.resistanceReduction?.[element]??0;
+  return boundedAttribute(reduction ? String(10+Number(ELEMENT_ATTR[element]??51)) : '61',target.elementResistance-reduction*100);
 }
 
 export interface DamageResult {
@@ -288,7 +296,7 @@ export function damageScalars(
     1 +
       elemAttr / 1e4 +
       (mods.allElement || 0) / 100 -
-      boundedAttribute('61',target.elementResistance) / 1e4
+      effectiveResistance(target,mods,element) / 1e4
   );
 
   // 通用增伤（含类别增伤）
@@ -437,7 +445,8 @@ export function computeDamage(
     });
     steps.push({
       label: "属性增伤",
-      expr: `1 + ${elementName}属性增幅 ${pct(elemAttr / 1e4)} + 全属性伤害 ${pct((mods.allElement || 0) / 100)} − 元素抗性 ${pct(boundedAttribute('61',target.elementResistance) / 1e4)}`,
+      expr: (mods.resistanceReduction?.[elementName] ? `敌方${elementName}属性抗性降低 ${mods.resistanceReduction[elementName]}%；` : '')
+        + `1 + ${elementName}属性增幅 ${pct(elemAttr / 1e4)} + 全属性伤害 ${pct((mods.allElement || 0) / 100)} − 元素抗性 ${pct(effectiveResistance(target,mods,elementName) / 1e4)}`,
       value: elementMul,
     });
     const catLabel = component.category ? `${component.category}增伤 ` : "";

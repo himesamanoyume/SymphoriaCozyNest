@@ -89,7 +89,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     if (!file.includes('-precision-data-')) assert.equal(sha(readFileSync(join(dir,file))),record.sha256,file);
   }
   const formulas = new Map(rows('elementFormula').map(([id,...row]) => [id,row.find(s=>s.startsWith('get_functionOutput='))?.slice(19)]));
-  for (const [id,expr] of Object.entries({3:'A/10000',5:'A',2061:'F_MIN(B,(source.MASTERY[4]*A)/10000+H)',
+  for (const [id,expr] of Object.entries({3:'A/10000',5:'A',107214:'IF(source.HERO_GRADE>=L,1,0)',107215:'IF(source.HERO_GRADE<L,1,0)',2061:'F_MIN(B,(source.MASTERY[4]*A)/10000+H)',
     2063:'F_MIN(B,(source.MAXHP[4]*A)/10000+H)',107205:'source.CONSUME_PACK_ELEMENT_COUNT [M]*source.ATK[0]*A/10000'})) {
     assert.equal(formulas.get(id),expr,`效果公式变化 ${id}`);
   }
@@ -136,7 +136,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     assert.equal(sha(buffer),files[page]?.sha256,page);
     for (const line of buffer.toString().trimEnd().split('\n').slice(1)) {
       index++;
-      if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t') && !line.startsWith('values\tskill\t40001128\t') && !(line.startsWith('link\tskill\t') && line.includes('.get_bulletElements['))) continue;
+      if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t') && !line.startsWith('values\tskill\t40001128\t') && !line.startsWith('values\tskill\t107002') && !(line.startsWith('link\tskill\t') && line.includes('.get_bulletElements['))) continue;
       const [kind,source,id,path,state,type,via,text] = line.split('\t');
       if (source==='bullet' && kind==='object' && path==='root') {
         if (state==='OK') projectileRoots.valid++;
@@ -429,6 +429,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   for (const [id,windows] of Object.entries(bridges)) {
     // 一条未解析的整轨引用也可能藏有后续命中。同一播放器必须先完成全部直接攻击。
     const valid=windows.filter(w=>{
+      if (id==='10700210') return w.inputs==='A123' && !w.target && w.start===[96,65][w.player];
       const tracks=Object.values(contacts[id]??{}).filter(t=>t.player===w.player);
       // 米砂两组已逐项核对。窗口虽提前开放，末击后仍有效；运行时必须等全部接触结算。
       const overlap=w.player===0 && w.inputs==='A123' && !w.target &&
@@ -438,6 +439,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     if (valid.length) bridges[id]=valid.sort((a,b)=>a.start-b.start);
     else delete bridges[id];
   }
+  assert.deepEqual(bridges['10700210']?.map(w=>[w.player,w.start,w.end]),[[1,65,309],[0,96,330]]);
   for (const [id,start] of [[10900112,40],[10900121,108],[10900143,33],[10700312,111],[19900112,83],[10700204,96],[10700212,104]]) {
     assert(bridges[id]?.some(w=>w.start===start),`缺少衔接 ${id}`);
   }

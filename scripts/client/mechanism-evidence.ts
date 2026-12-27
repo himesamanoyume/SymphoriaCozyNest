@@ -35,7 +35,7 @@ const bySkill: Record<string, Binding[]> = {
   '10300261': [heat, bind(/^自身每次消耗印记时，补充12发弹药$/, '以本人实际付款数计算补弹，放弃或失败不补', 'ruby', 'rubyFollow')],
   '10700112': [motion], '10700161': [bind(/^「露米」会持续跟随西芙莉雅，并响应不同的行为$/, '重击和星鸣按本次动作手填优先，漏填补一次；普攻只按实际录入次数', 'bindAutomaticActions', 'symphoriaActions')],
   '10700201': [bind(/^(?:普攻第一段结束后，自身浮空|浮空时可移动)$/, '第一段后报告可移动，不额外计攻击或产印', 'utilityReport'),
-    bind(/^(?:普攻第四段命中敌方时，赋予敌方「荆棘」效果|赋予被命中的敌方「荆棘」效果$)/, '普攻第四段或重击按施放一次，零定弦在首击后，一定弦起在施放时叠至两层', 'contactEvents', 'thornReduction', 'mainSkillProgram:10700201')],
+    bind(/^(?:普攻第四段命中敌方时，赋予敌方「荆棘」效果|赋予被命中的敌方「荆棘」效果$)/, '普攻第四段第六击或重击第三击后注入荆棘，零定弦一层，一定弦起最多两层', 'contactEvents', 'thornReduction', 'mainSkillProgram:10700201')],
   '10700212': [bind(/^【星鸣技】自身浮空，浮空时可移动$/, '星鸣本体记录浮空，不将移动计为拾取', 'utilityReport')],
   '10700213': [marks, bind(/^不计入上限$/, '星决生成的两类种子与星鸣普通种子分账，不占普通六格', 'seedActions', 'preparation')], '10700222': [guard],
   '10700301': [heavy], '10700313': [motion], '10800101': [posture],

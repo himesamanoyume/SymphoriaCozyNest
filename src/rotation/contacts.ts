@@ -1,5 +1,5 @@
 import { contactOf } from '../combat/formulas/contacts';
-import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, paymentFrames, projectileContacts, windTiming, type BridgeWindow } from '../data/combatRules';
+import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, misaTiming, paymentFrames, projectileContacts, windTiming, type BridgeWindow } from '../data/combatRules';
 import { techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
 import type { RotationData, RotationSegment, RotationTiming } from './types';
@@ -169,13 +169,18 @@ function misaSchedule(echo:boolean,parts:readonly Part[],timings:RotationData['s
 /** 一次施放只用一套播放器和时钟。已录入行间等待、分支未对齐、弹道混合或
  * 多个普攻子动作时保留原有顺序；不把彼此独立的第 0 帧当作同时开始。 */
 export function contactSchedule(parts:readonly Part[],
-  timings:RotationData['skills'], duration:number) {
+  timings:RotationData['skills'], duration:number,fastHeavy=false) {
   if (parts[0]?.part.component.coffinCycles) return coffinSchedule(parts,timings,duration);
   const owner=parts[0]?.part.component.nativeSkillId;
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
   if (owner==='10700201'||owner==='10700212') return misaSchedule(owner==='10700212',parts,timings,duration);
+  if (owner==='10700210' && parts.length===1 && !parts[0].skipped && !parts[0].derived && parts[0].part.source==='hero') {
+    const d=parts[0].part.component,player=Number(fastHeavy),frames=misaTiming.heavy[player];
+    if (timing.fps===60 && duration===playerDuration(timing,player) && d.nativeElementId===107002224 && d.hits===frames.length)
+      return {owner,player,charge:0,tail:1,last:0,paidAt:undefined,events:frames.map((frame,hit)=>({index:0,hit,at:Math.round(frame*1000/timing.fps)}))};
+  }
   if (owner==='10700142' || owner==='10700113') return symphoriaSchedule(owner,parts,timings,duration);
   // 幻惑之风两股同时发射，每股四次接触。用同一目标的重复间隔倒排，末轮按动作末估算。
   if (owner==='50018502' && parts.length===1 && !parts[0].skipped && parts[0].part.source==='pet' &&

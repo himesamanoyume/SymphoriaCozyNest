@@ -1160,6 +1160,7 @@ export default function Builds() {
                                 : m.kind === "overloadElement"
                                   ? `${m.element}超限伤害`
                                   : m.kind === 'defenseReduction' || m.kind === 'flatDefenseReduction' ? '敌方防御降低'
+                                  : m.kind === 'resistanceReduction' ? `敌方${m.element}属性抗性降低`
                                   : m.kind === "vulnerability"
                                     ? `${'element' in m ? m.element ?? '' : ''}敌方易伤`
                                     : m.kind === "breakDamage"

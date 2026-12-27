@@ -51,6 +51,7 @@ export function timedTransfers(ctx: TeamContext, team: TeamMemberState[], reduct
     // 交接的一层与木棺后续魂影共用来源，首次周期全中时直接刷新到三层，不叠两份减防。
     if (sourceId === 'grade:101014:6' && ctx.support?.coffin?.stage === 3 && kind === 'defenseReduction') continue;
     const values = kind === 'vulnerability' && element ? { vulnerabilityElement: { [element]: value } }
+      : kind==='resistanceReduction' && element ? {resistanceReduction:{[element]:value}}
       : kind === 'overloadElement' && element ? { overloadElement: { [element]: value } } : { [kind]: value };
     if (end && kind !== 'overloadElement' && kind !== 'damage') transfer(entry, entry.label, end, values);
     else { mods = mergeTeamMods(mods, values); modEntries.push(entry); }

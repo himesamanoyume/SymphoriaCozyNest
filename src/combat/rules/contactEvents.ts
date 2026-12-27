@@ -4,7 +4,7 @@ import { jessieFullHit } from './derivedHeavy';
 /** 在已授权的动作上标记施放、逐击和终结事件。每组只解析一次，命中循环不再识别角色 ID。 */
 interface Contacts {
   enhancedBasic?: boolean;
-  thorns?: boolean;
+  thorns?: number;
   fourthBasic?: boolean;
   shadow?: 'each' | 'first';
   enhancedHeavy?: boolean;
@@ -23,7 +23,8 @@ const rules: Record<string, (d: DamageComponent, action: string) => Contacts | u
   '10101422': d => d.nativeElementId === 101014097 ? { shadow: 'each' } : undefined,
   '10300201': (d, action) => action === '普攻' && (d.rubyStage || d.nativeAction === '强化普攻' || d.nativeLabel?.includes('爆发普攻'))
     ? { enhancedBasic: true, finish: 'finishHit' } : undefined,
-  '10700201': (d, action) => d.nativeSkillId === '10700204' || action === '重击' ? { thorns: true } : undefined,
+  '10700201': d => d.nativeElementId===107002242 ? {thorns:1} : d.nativeElementId===107002224 ? {thorns:3} : undefined,
+  '10700222': d => d.nativeElementId===107002263 ? {thorns:1} : undefined,
   '10800201': d => d.nativeElementId === 108002238 || d.nativeElementId === 108002253 ? { finish: 'waterSpirit' } : undefined,
   '10800301': d => isElectricRelease(d) ? { finish: 'chargeRelease' } : undefined,
   '11200101': d => jessieFullHit(d) ? { finish: 'fullCharge' } : undefined,

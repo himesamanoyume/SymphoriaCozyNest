@@ -2,7 +2,7 @@ import {existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import manifest from '../../src/data/combat-manifest.json';
 import {rotationHash,sharedHash} from '../../src/rotation/version';
-import {jointInputFrames,jointTrackGroups,projectileContacts,windTiming} from '../../src/data/combatRules';
+import {jointInputFrames,jointTrackGroups,projectileContacts,windTiming,misaTiming} from '../../src/data/combatRules';
 import {contactFrames,propertyProfiles,healingPulse,mittiPulse,spiritTiming,vitality,bridgeWindows,paymentFrames,earthFrame,balanceTiming,forest,projectileRoots,mastery,launchTracks,coffinTiming,summonBehavior,petEventFrames} from '../../src/data/combatRules';
 import {staticSouls} from '../../src/combat/rules/gear';
 import {repairs,systems} from './coverage-ledger';
@@ -58,13 +58,14 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       bridgeSkills:Object.keys(bridgeWindows).length,bridgeCandidates:Object.values(bridgeWindows).flat().length,
       globalConstants:{source:'CN 35614636 game；PC 4.2.1 未采这两项',MASTERY_CONSTANT:mastery.overload,MASTERY_CONSTANT_1:mastery.normal},
       launches:{skills:Object.keys(launchTracks).length,shots:Object.values(launchTracks).reduce((n,t)=>n+t.shots.length,0),tracks:launchTracks},
-      coffinTiming,summonBehavior,petEventFrames,projectileContacts,windTiming,
+      coffinTiming,summonBehavior,petEventFrames,projectileContacts,windTiming,misaTiming,
       paymentFrames,earthFrame,balanceTiming,forest,projectileRoots,healingPulse,mittiPulse,spiritTiming,vitality,rage},
     C:{meaning:'配置之外的模拟假设',items:['以判定起始帧作为首次接触；同角色连续施放按匹配窗口衔接，手填等待与未知分支保留后摇',
       '佩佩按蓄力30帧、选择续段时进入组2估算；森境鹿第二击按静止区域生成时目标已在范围内估算',
       '卡塔露正文为最后一击，排轴按第86帧攻击框支付、101帧产地；毕业搭配按录入组序先付后产',
       '单组弹道按同批等飞行时间、末发在动作结束时命中，无法逐发关联的附加分支保留动作末估算',
       '米砂完整普攻按最早连段输入，保留第三段剩余攻击。普攻和星鸣按近身接触、母子弹同刻全中；星鸣采用有完整伤害和生成轨道的播放器0。毕业搭配按录入行时刻生成种子，排轴逐次生成，满额时不替换旧种子',
+      '米砂定弦正文写施放，按目标注入轨道上伤害在前、荆棘及风木减抗随后生效估算。二弦星决后首次重击按播放器1，切人保留许可。减抗与属性增幅的合并方式沿用估算公式',
       '西芙莉雅星鸣一弦按正文首次命中产风，露米按第53帧广播后立即启动基础五击。星决四弦额外木付款按子动作启动后26帧估算',
       '幻惑之风按双股各四轮、末轮在动作结束时接触。迅狼首枚按特技结束后500毫秒首次命中，其余两枚沿用发射时差',
       '勇气之灵按可用招式轮换，啃咬首击第54帧、冰锥选播放器0。行为树等待、移动和接敌权重不直接折算成固定间隔',

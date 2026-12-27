@@ -394,7 +394,7 @@ function initialEnergy(actors: RotationActorBuild[]): Map<number, ActorEnergy> {
 }
 
 function enemyBonus(bonus: Bonus) {
-  return !!(bonus.vulnerability || bonus.vulnerabilityElement || bonus.defenseReduction || bonus.flatDefenseReduction || bonus.source.id==='11100112');
+  return !!(bonus.vulnerability || bonus.vulnerabilityElement || bonus.resistanceReduction || bonus.defenseReduction || bonus.flatDefenseReduction || bonus.source.id==='11100112');
 }
 
 function initialBattles(actors: RotationActorBuild[]): Map<number, BattleHandle> {
@@ -532,6 +532,7 @@ function runTriggersForActor(state: SimState, actors: Map<number, RotationActorB
 }
 
 function primaryKindOfMods(mods: TeamMods, attrs?: Record<string, number>): RotationBuffSnapshot['kind'] {
+  if (mods.resistanceReduction) return 'resistanceReduction';
   if (mods.vulnerability !== undefined || mods.vulnerabilityElement) return 'vulnerability';
   if (mods.flatDefenseReduction) return 'flatDefenseReduction';
   if (mods.defenseReduction) return 'defenseReduction';
@@ -548,6 +549,7 @@ function primaryKindOfMods(mods: TeamMods, attrs?: Record<string, number>): Rota
 }
 
 function valueOfMods(mods: TeamMods): number {
+  if (mods.resistanceReduction) return Math.max(0,...Object.values(mods.resistanceReduction));
   return mods.vulnerability ?? mods.allElement ?? mods.overloadDamage ?? mods.breakDamage ?? mods.breakNonOverload
     ?? mods.damage ?? mods.defenseReduction ?? mods.flatDefenseReduction ?? 0;
 }
@@ -558,6 +560,7 @@ function addEnemyMods(mods: TeamMods, source: TeamMods | undefined): TeamMods {
   const enemy: TeamMods = {};
   if (source.vulnerability) enemy.vulnerability = source.vulnerability;
   if (source.vulnerabilityElement) enemy.vulnerabilityElement = source.vulnerabilityElement;
+  if (source.resistanceReduction) enemy.resistanceReduction = source.resistanceReduction;
   if (source.defenseReduction) enemy.defenseReduction = source.defenseReduction;
   if (source.flatDefenseReduction) enemy.flatDefenseReduction = source.flatDefenseReduction;
   if (hasTeamMods(enemy)) next = mergeTeamMods(next, enemy);
@@ -629,6 +632,9 @@ function evaluateActorSnapshot(
     for (const [element, value] of Object.entries(source.vulnerabilityElement ?? {})) {
       if (value) modSources.push({ label, kind: 'vulnerability', element, value });
     }
+    for (const [element,value] of Object.entries(source.resistanceReduction??{})) {
+      if (value) modSources.push({label,kind:'resistanceReduction',element,value});
+    }
     for (const [element, value] of Object.entries(source.overloadElement ?? {})) {
       if (value) modSources.push({ label, kind: 'overloadElement', element, value });
     }
@@ -658,7 +664,7 @@ function evaluateActorSnapshot(
   for (const {owner,effect:bonus,count,seconds} of selected) {
     const multiplier = bonus.threshold ? 1 : count;
     const receives = heroMode && (owner===actorIndex || !!bonus.recipient);
-    const label = `${bonus.source.label}${count > 1 ? ` · ${count}层` : ''}`;
+    const label = `${bonus.source.label}${bonus.resistanceReduction?' · 风木减抗':''}${count > 1 ? ` · ${count}层` : ''}`;
     const attrs = receives ? scaledAttributes(bonus.attributes, multiplier) : undefined;
     if (attrs) bundles.push({name:label,attributes:attrs,white:false,member:owner,sourceId:bonus.source.id,stacks:count,detail:bonus.source.text});
     const effectMods: TeamMods = {};
@@ -674,13 +680,15 @@ function evaluateActorSnapshot(
     if (bonus.vulnerabilityElement) {
       effectMods.vulnerabilityElement = Object.fromEntries(Object.entries(bonus.vulnerabilityElement).map(([el, v]) => [el, v * multiplier]));
     }
+    if (bonus.resistanceReduction) effectMods.resistanceReduction=Object.fromEntries(Object.entries(bonus.resistanceReduction).map(([el,v])=>[el,v*multiplier]));
     mods = addEnemyMods(mods, effectMods);
     mods = addPersonalMods(mods, effectMods);
     pushMods(label, effectMods);
     addSnapshot({
       id: `program:${owner}:${bonus.source.id}:${bonus.status}`, name: label,
       stacks: count, remainingMs: seconds === null ? null : Math.round(seconds * 1000), kind: primaryKindOfMods(effectMods, attrs), value: valueOfMods(effectMods),
-      ...(bonus.source.text ? { description: bonus.source.text } : {}),
+      ...(bonus.resistanceReduction ? {description:'二定弦：命中后降低目标风、木属性抗性各 15%，持续 24 秒。'}
+        : bonus.source.text ? { description: bonus.source.text } : {}),
     });
   }
 
@@ -865,7 +873,7 @@ export function activeTeamMods(
   if (base?.vulnerabilityElement) out.vulnerabilityElement = { ...base.vulnerabilityElement };
   if (base?.overloadElement) out.overloadElement = { ...base.overloadElement };
   const add = (kind: keyof TeamMods, value: number) => {
-    if (kind === 'vulnerabilityElement' || kind === 'overloadElement') return;
+    if (kind === 'vulnerabilityElement' || kind === 'overloadElement' || kind==='resistanceReduction') return;
     if (kind==='defenseReduction' || kind==='flatDefenseReduction') {
       out[kind]=Math.max(out[kind]??0,value);
       return;
@@ -1129,6 +1137,8 @@ export class RotationRunner {
   get earliestMs() { return this.state.time; }
 
   get currentActor() { return this.state.prevActor; }
+
+  hasFastHeavy(actor:number) { return !!this.state.follows.get(actor)?.fastHeavy; }
 
   canPickup(action: RotationSegment) {
     const pickup=action.component.pickup;
@@ -2083,7 +2093,7 @@ export class RotationRunner {
     const coffin=coffinPreview ? coffinSchedule(planned,this.input.data.skills,chainMs) : undefined;
     const schedule=joint ? jointSchedule(planned,this.input.data.skills,chainMs)
       : coffin || (!tick && !summon && !field && !electric && !form
-      ? contactSchedule(planned,this.input.data.skills,chainMs) : undefined);
+      ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
     const native=coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
     const petFrames=schedule && pet ? petEventFrames[native] : undefined;
@@ -2178,6 +2188,11 @@ export class RotationRunner {
     if (boxing) forms.enhancedEcho=false;
     if (fire) forms.secondFire=false;
     if (charged) forms.charged=0;
+    if (hero==='107002' && grade>=2) {
+      // 星决第102帧切换到播放器1；两套重击均在第1帧清除该切换。拾取不消耗。
+      if (firstPart.nativeSkillId==='10700213') forms.fastHeavy=true;
+      if (firstPart.nativeSkillId==='10700210') forms.fastHeavy=false;
+    }
     if (actionKind === '星携技') state.carryAt = end;
     if (action.source === 'pet') forms.previous = undefined;
     if (!tick) state.follows.set(actor.index, forms);
@@ -2314,7 +2329,6 @@ export class RotationRunner {
       : [...planned].reverse().find(p=>!p.skipped && !p.part.component.secondary && !p.part.component.castOnly);
     const ailments = (enemy:EnemyState)=>[...enemy.ailments].filter(([,until])=>until>end).map(([id])=>id);
     let petContacts=0;
-    let thorns = false;
     let sixth=false;
     let parentTargets:EnemyState[]=[];
     const seeds=hero==='107002' ? createFormRule(hero,grade,planned.map(item=>item.part),undefined,forms) : undefined;
@@ -2411,11 +2425,6 @@ export class RotationRunner {
       if (firstInPart && stageSignal?.afterHit===0) signal(stageSignal.kind);
       if (firstInPart && contacts?.enhancedBasic) signal('enhancedBasic');
       if (hero==='109002' && part.component.basicStage===6 && !sixth) { signal('courage'); sixth=true; }
-      const thornStart = contacts?.thorns && !thorns;
-      if (thornStart) {
-        thorns = true;
-        dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'cast', skill: partSkillId, cast: actCast, enemies: instances(selectTargets(part)) });
-      }
       const effects = part.source === 'pet' ? petEffects : this.input.effects;
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const igniteCast = firstInPart && !blooming && !tick && part.source === 'hero' && !isSummonHit(part.component)
@@ -2628,7 +2637,7 @@ export class RotationRunner {
             if (single.type==='normal' && healsAfterHit(part.component,hitIndex+1)) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heal',target:'main'});
             if (contacts?.finish && hitIndex+1===hitCount) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish,action:contacts.enhancedBasic?'强化普攻':partKind});
           }
-          if (thornStart && !hitIndex) dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'hit', skill: partSkillId, cast: actCast, enemies });
+          if (contacts?.thorns===hitIndex+1) dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'hit', skill: partSkillId, cast: actCast, enemies });
           if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && thisHit === 1)) {
             state.battles.get(action.actor)?.dispatch({kind:'soulShadow',actor:'summon',skill:hitSkillId,cast:actCast,hit:thisHit,enemies});
           }

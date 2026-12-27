@@ -23,6 +23,8 @@ it('交接效果分时到期：奇波领域、支援装备、技能与同类减�
   // 佩佩10秒后由米砂一级荆棘接替；24秒后两者均到期。
   expect(snaps.map(s => s.mods.defenseReduction ?? 0)).toEqual([20, 10, 0, 0]);
   expect(teamReplay(input, 'page')(team).score).toBe(result.score);
+  const upgraded=teamReplay(input)(team.map((m,i)=>i===1?{...m,grade:2}:m));
+  expect(upgraded.axisResult.rows.map(r=>r.snapshot!.mods.resistanceReduction)).toEqual([{木:15,风:15},{木:15,风:15},undefined,undefined]);
 });
 import { corrected } from './fixtures/symphoria';
 

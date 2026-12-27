@@ -54,7 +54,7 @@ it('事件明细报告前置拒绝、限次、逐层到期与移除，不改变�
   expect(battle.stacks('test')).toBe(0);
 });
 
-it('同一来源在首击后生效、下一行到期；延后治疗的刷新归属治疗者而非受益者', () => {
+it('米砂重击第三击后施加荆棘，下一行到期；延后治疗的刷新归属治疗者而非受益者', () => {
   const id = '107002', hero = data.heroes.find(h => h.id === id)!;
   const heavy = compileSkills(id, heroes[id], {}, bundle, 0)[0].damage.find(d => d.nativeElementId === 107002224)!;
   const axis = [0, 24000].map(delayMs => ({ component: heavy, consume: {}, produce: {}, delayMs }));
@@ -62,10 +62,10 @@ it('同一来源在首击后生效、下一行到期；延后治疗的刷新归�
   const team = [id, '108002', '102001'].map(heroId => ({ heroId, grade: 0, level: 100, equipment: [], pet: null }));
   const actual = teamReplay(input, 'page')(team);
   const [first, last] = actual.axisResult.rows;
-  expect(first.changes?.find(c => c.source?.id === '10700201')).toMatchObject({ before: 0, after: 1, cause: 'grant', localHit: 1 });
+  expect(first.changes?.find(c => c.source?.id === '10700201')).toMatchObject({ before: 0, after: 1, cause: 'grant', localHit: 3 });
   expect(last.changes?.find(c => c.source?.id === '10700201')).toMatchObject({ before: 1, after: 0, time: 24, cause: 'expire' });
   expect(last.changes?.filter(c => c.source?.member === 1 && c.event === 'heal')).toHaveLength(5);
-  expect(changeNotes(first.changes).join('')).toContain('第1击后');
+  expect(changeNotes(first.changes).join('')).toContain('第3击后');
   expect(changeNotes(last.changes).join('')).toContain('到期');
   expect(actual).toEqual(teamReplay(input)(team));
 });

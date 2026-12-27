@@ -259,6 +259,41 @@ it('米砂四段按桥接合并时钟，保留第三段全部判定和第四段�
   expect(solved.solutions[0]).toMatchObject({killed:true,killTimeMs:167,order:[basic.id]});
 });
 
+it('米砂二弦星决只加速下一次重击，第三击结算后才获得减防和风木减抗，分叉与拾取不消耗许可',()=>{
+  for(const grade of [0,1,2,6]) {
+    const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'107002',level:100,grade,pet:null,equipment:[]}]);
+    const get=(kind:string)=>actions.find(a=>a.kind===kind&&!a.requirePayment)!;
+    const [heavy,ult,basic]=['重击','星决技','普攻'].map(get);
+    const pick=actions.find(a=>a.component.pickup?.item==='灵木之种')!;
+    const config={actors,waves:targetWave(),data:catalog.data,attributes:loadout.attributes,effects:[],strict:true};
+    const run=(segments:RotationSegment[])=>simulateRotation({...config,segments});
+    const plain=run([heavy]);
+    expect(plain.rows.map(r=>r.timeMs)).toEqual([800,850,1050,1150,1267,1383,1500]);
+    expect(plain.rows.map(r=>r.buffs.some(b=>b.kind==='defenseReduction'))).toEqual([false,false,false,true,true,true,true]);
+    const after=plain.rows[3].calculations![0];
+    expect(after.explanation!.element.some(c=>c.label.includes('抗性降低'))).toBe(grade>=2);
+    expect(after.result.breakdown.other).toBe(1);
+    const combo=run([basic]);
+    expect(combo.rows.findIndex(r=>r.buffs.some(b=>b.kind==='defenseReduction'))).toBe(23);
+    const runner=createRotationRunner({...config,segments:[]});
+    runner.step(ult);
+    const fork=runner.clone();
+    runner.step(pick);
+    runner.step(heavy);
+    expect(runner.hasFastHeavy(0)).toBe(false);
+    expect(fork.hasFastHeavy(0)).toBe(grade>=2);
+    const order=[ult,pick,heavy,heavy];
+    for (const result of [run(order),run(replay(order))]) {
+      const rows=result.rows.filter(r=>r.category==='重击');
+      expect(rows).toHaveLength(14);
+      expect(rows.slice(0,7).map(r=>r.timeMs-r.startMs)).toEqual(grade>=2?[283,333,533,633,750,867,983]:plain.rows.map(r=>r.timeMs));
+      expect(rows[7].startMs-rows[0].startMs).toBe(grade>=2?1083:1600);
+      expect(rows[7].timeMs-rows[7].startMs).toBe(800);
+      expect(rows[10].buffs.find(b=>b.kind==='defenseReduction')?.stacks).toBe(grade?2:1);
+    }
+  }
+});
+
 it('米砂多目标只生成一份，普通与额外种子按各自生成帧满十五秒逐颗失效',()=>{
   const {actions,actors,replay}=assembleTeam(catalog,[{heroId:'107002',level:100,grade:6,pet:null,equipment:[]}]);
   const waves=targetWave();

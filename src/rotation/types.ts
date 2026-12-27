@@ -324,7 +324,7 @@ export interface RotationBuffSnapshot {
   name: string;
   stacks: number;
   remainingMs: number | null;
-  kind: RotationEffectKind;
+  kind: RotationEffectKind | 'resistanceReduction';
   value: number;
   description?: string;
 }

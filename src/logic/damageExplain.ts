@@ -146,6 +146,7 @@ export function explainDamage(
     element: uniqueTop([
       ...contributionsOf(stats, attributes, elementId, "pct", ` · ${element}属性增幅`),
       ...fromMods(allEntries, "allElement"),
+      ...fromMods(allEntries, 'resistanceReduction',element).map(c=>({...c,label:`${c.label} · 敌方${element}属性抗性降低`})),
     ]),
     generic: uniqueTop([
       ...contributionsOf(stats, attributes, ATTR_IDS.damageBonus, "pct", " · 伤害增幅"),

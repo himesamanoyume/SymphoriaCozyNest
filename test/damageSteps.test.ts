@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeDamage, DEFAULT_TARGET, type TargetProfile } from "../src/logic/damage";
+import {packPanel,packRequestsInto} from '../src/logic/damageBatch';
 
 const component = {
   key: "k",
@@ -25,6 +26,20 @@ const totals = {
 };
 
 describe("伤害计算过程", () => {
+  it('风木减抗先降低目标抗性再封顶，与易伤分开，两种批量打包一致',()=>{
+    const mods={resistanceReduction:{风:15,木:15},vulnerability:20};
+    for(const [element,raw,offset] of [['风',3000,-0.15],['木',-9500,1],['火',3000,-0.3]] as const) {
+      const target={...DEFAULT_TARGET,elementResistance:raw};
+      const req={component:{...component,element},target,panel:totals,heroLevel:100,mods};
+      const result=computeDamage(req.component,totals,100,target,mods);
+      expect(result.breakdown.element).toBeCloseTo(1+offset+(element==='风'?0.15:0));
+      expect(result.breakdown.other).toBe(1.2);
+      expect(packPanel(req).elementOffset).toBeCloseTo(offset);
+      const packed=new Float32Array(16);
+      packRequestsInto([req],packed);
+      expect(packed[9]).toBeCloseTo(offset);
+    }
+  });
   it('减伤和属性抗性各自限制在正式范围，计算过程显示实际入账值',()=>{
     const result=computeDamage(component,{...totals,229:-500},60,{...DEFAULT_TARGET,defense:800,resistance:12500,elementResistance:-12000});
     expect(result.breakdown.defense).toBe(0.5);

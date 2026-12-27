@@ -5,7 +5,7 @@ import { coffinBonus, scaleSupport, thornReduction } from './support';
 import { shieldBenefits } from './katalu';
 import { pursuitActions } from './pursuit';
 import { addBreakReward } from './transferWindows';
-import { propertyBp } from '../../data/combatRules';
+import { misaResistance,propertyBp } from '../../data/combatRules';
 
 interface Skill {
   id?: string;
@@ -122,11 +122,10 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 6) grant({ kind: 'finishHit', skill: '10300201', action: '强化普攻' }, { attributes: { 29: 60 } }, undefined, 50);
   },
   '10700201': ({ id, grade, row, grant }) => {
-    // 每次成功的普攻第四段或重击仅赋予一层。一、二定弦写的是施放，零定弦在首次命中后才生效。
-    const start: Query = { kind: 'thorns', target: 'cast', skill: id };
-    grant({ ...start, target: grade >= 1 ? 'cast' : 'hit' }, { defenseReduction: thornReduction(row.description) }, 24, grade >= 1 ? 2 : 1);
-    if (grade >= 2) grant([start, { kind: 'cast', action: '精准防御', skill: '10700222' }],
-      { vulnerabilityElement: { 风: 15, 木: 15 } }, 24);
+    // 减防与风木抗性包同属一个攻击框，按伤害元素在前、状态随后注入估算。
+    const hit: Query = { kind: 'thorns', skill: id };
+    grant(hit, { defenseReduction: thornReduction(row.description) }, 24, grade >= 1 ? 2 : 1);
+    if (grade >= 2) grant([hit, { kind: 'thorns', skill: '10700222' }],{resistanceReduction:misaResistance},24);
   },
   '10700261': ({ id, hero, level, grade, grant }) => {
     grant({ kind: 'pickup' }, { attributes: scaleSupport(id, hero, level, grade) }, 24, 4);
