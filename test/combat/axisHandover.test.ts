@@ -60,14 +60,18 @@ it('米砂二定弦星决只加速下一次重击，拾取不吃许可也不改�
 
 it('星决额外种子不占六颗容量，蝶生之种按生成时间到期，治疗可触发受疗灵子但不能冒充星决', () => {
   const { row, run } = setup('107002', 6);
-  const echo = row('12:seg:0'), flower = row('01:pickup:all');
+  const echo = row('12:seg:1'), flower = row('01:pickup:all');
   const r = run([echo, echo, row('13:seg:5'), row('12:pickup:all'), row('01:seg:2', 14000), { ...flower, delayMs: 1000 }, flower]);
   expect(r.energy.knownRecovery).toBe(18);
-  expect(r.healing.filter(h => h.skill === '10700201')).toMatchObject([{ count: 1, row: 6 }]);
+  expect(r.healing.filter(h => h.skill === '10700201')).toMatchObject([{ count: 6, row: 6 }]);
   expect(r.blockedRows.map(x => x.line)).toEqual([7]);
   expect(r.axisResult.final!.bonuses.find(b => b.sourceId === '10700213' && b.attributes['53'] === 2000)?.stacks).toBe(5);
   const actual = run([row('01:seg:2'), flower], '10132');
-  expect(actual.healing).toMatchObject([{ label: '拾取蝶生之种', count: 1 }]);
+  expect(actual.healing).toMatchObject([{ label: '拾取蝶生之种', count: 6 }]);
+  const wood=row('12:pickup:all');
+  expect(run([row('12:seg:0'),wood]).blockedRows.map(x=>x.line)).toEqual([2]);
+  expect(run([echo,{...wood,delayMs:14999}]).energy.knownRecovery).toBe(8);
+  expect(run([echo,{...wood,delayMs:15000}]).blockedRows.map(x=>x.line)).toEqual([2]);
   expect(actual.axisResult.final!.bonuses.some(b => b.sourceId === '1900430')).toBe(true);
   expect(run([row('01:seg:2'), flower], '10175').axisResult.final!.bonuses.some(b => b.sourceId === '1900140')).toBe(false);
 });

@@ -60,7 +60,7 @@ it('米砂拾取不切人、不占施放和冷却，兄弟分支独立，自动�
   expect(pick).toMatchObject({componentName:'拾取4颗灵木之种',durationMs:0,targetCount:0,damage:0});
   expect(pick.energy[1].hero-rows.at(-3)!.energy[1].hero).toBeCloseTo(8);
   expect(pick.skillStates![0].starRemainingMs).toBe(24000-before-100);
-  expect(m.run(m.action('普攻'),{...flower,delayMs:14999}).at(-1)?.componentName).toBe('拾取1颗蝶生之种');
+  expect(m.run(m.action('普攻'),{...flower,delayMs:14999}).at(-1)?.componentName).toBe('拾取6颗蝶生之种');
   expect(m.run(m.action('普攻'),{...flower,delayMs:15000}).at(-1)?.skipped).toContain('没有可拾取');
   const finisher={...m.action('星决技'),actor:1,energyCost:8};
   const solved=await solveRotation({...input,auto:true,actions:[echo,pickup,finisher],maxMs:700});

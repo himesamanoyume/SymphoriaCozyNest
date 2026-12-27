@@ -212,6 +212,60 @@ it('合击按搭档灵子与龙族血脉计算，龙炎只加特技，燎焰仅�
   expect(expired.rows.find(r=>r.derived==='奇波合击')?.calculations?.[0].panel[7]).toBe(base[7]);
 });
 
+it('米砂四段按桥接合并时钟，保留第三段全部判定和第四段交错末击；星鸣母子弹不提前产风',async()=>{
+  const {actions,actors,replay}=assembleTeam(catalog,[{heroId:'107002',level:100,grade:0,pet:null,equipment:[]}]);
+  const basic=actions.find(a=>a.kind==='普攻')!,echo=actions.find(a=>a.kind==='星鸣技')!;
+  const input={actors,waves:targetWave(),data:catalog.data,effects:[],strict:true};
+  expect([basic.durationMs,echo.durationMs]).toEqual([8050,5600]);
+  const ms=(frame:number)=>Math.round(frame*1000/60);
+  for (const segments of [[basic,echo,basic],replay([basic,echo,basic])]) {
+    const result=simulateRotation({...input,segments});
+    expect(result).toMatchObject({completed:true,actions:3});
+    const rows=result.rows.slice(0,26);
+    expect(rows.map(r=>r.timeMs)).toEqual([167,217,717,767,1183,1283,
+      ...Array.from({length:11},(_,i)=>ms(147+6*i)),...[49,56,63,70,77,84,90,96,102].map(f=>ms(194+f))]);
+    expect(rows[22].calculations![0].result.component.nativeElementId).toBe(107002242);
+    const star=result.rows.slice(26,44);
+    expect(star.map(r=>r.timeMs-ms(296))).toEqual([...[20,25,29,33,37,42].flatMap(f=>[ms(f),ms(f)]),...[74,82,90,99,107,114].map(ms)]);
+    expect(star.map(r=>r.marks.风??0)).toEqual([...Array(12).fill(0),...Array(6).fill(1)]);
+    expect(result.rows[44].startMs).toBe(ms(296)+1900);
+  }
+  const delayed=replay([{...echo,parts:echo.parts!.map((p,i)=>i?{...p,delayMs:250}:{...p,produce:{木:2}})}]);
+  const manual=simulateRotation({...input,segments:delayed}).rows;
+  expect(manual.map(r=>r.timeMs)).toEqual([...Array(12).fill(5600),...Array(6).fill(5850)]);
+  expect(manual.at(-1)!.marks).toMatchObject({木:2});
+  const solved=await solveRotation({...input,auto:true,actions:[basic,echo],segments:[],maxMs:167,waves:targetWave(1)});
+  expect(solved.solutions[0]).toMatchObject({killed:true,killTimeMs:167,order:[basic.id]});
+});
+
+it('米砂多目标只生成一份，普通与额外种子按各自生成帧满十五秒逐颗失效',()=>{
+  const {actions,actors,replay}=assembleTeam(catalog,[{heroId:'107002',level:100,grade:6,pet:null,equipment:[]}]);
+  const waves=targetWave();
+  waves[0].enemies.push({...waves[0].enemies[0],id:'b'});
+  for (const [kind,item,frames] of [['普攻','蝶生之种',[147,153,159,165,171,177]],['星鸣技','灵木之种',[74,82,90,99]],
+    ['星决技','蝶生之种',[135,135,135]],['星决技','灵木之种',[135,135,135]]] as const) {
+    const action=actions.find(a=>a.kind===kind&&!a.requirePayment)!;
+    const cast={...action,parts:action.parts!.map(p=>({...p,targets:2}))};
+    const pick=actions.find(a=>a.component.pickup?.item===item)!;
+    const input={actors,waves,data:catalog.data,effects:[],segments:[]};
+    const runner=createRotationRunner(input);
+    runner.step(cast);
+    for (const frame of new Set(frames)) for(const offset of [-1,0]) {
+      const at=Math.round(frame*1000/60)+15000+offset, delayMs=at-action.durationMs;
+      const left=frames.filter(f=>Math.round(f*1000/60)+15000>at).length;
+      const pickup={...pick,delayMs,parts:pick.parts!.map(p=>({...p,delayMs}))};
+      const fork=runner.clone();
+      expect(fork.canPickup(pickup)).toBe(!!left);
+      expect(fork.step(pickup).ok).toBe(!!left);
+      for (const result of [fork.finish(),simulateRotation({...input,segments:replay([cast,pickup])})]) {
+        expect(result.rows[0].targetCount).toBe(2);
+        if (left) expect(result.rows.at(-1)).toMatchObject({componentName:`拾取${left}颗${item}`,timeMs:at});
+        else expect(result.rows.at(-1)?.skipped).toContain('没有可拾取');
+      }
+    }
+  }
+});
+
 it('米砂有种子与无种子时，拾取详情均绑定原编辑行',()=>{
   const {actions,actors,replay}=assembleTeam(catalog,[{heroId:'107002',level:100,grade:0,pet:null,equipment:[]}]);
   const ult=actions.find(a=>a.kind==='星决技'&&!a.requirePayment)!;

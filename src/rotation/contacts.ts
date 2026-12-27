@@ -11,9 +11,17 @@ export function playerDuration(timing:RotationTiming,player:number) {
 }
 
 export function componentDuration(d:DamageComponent,timing:RotationTiming) {
+  if (d.nativeSkillId==='10700212' && d.nativeElementId===107002252 && d.hits===launchTracks['10700212'].shots.length*2)
+    return playerDuration(timing,0);
   // 佩佩四段各自有独立的直接判定，持印替换沿用同段时钟。
   const player=d.nativeSkillId==='10100843' && d.balanceStage ? d.balanceStage-1 : contactOf(d)?.player??volleyOf(d)?.player;
   return player===undefined ? Math.round(timing.seconds*1000) : playerDuration(timing,player)+chargeMs(d,timing);
+}
+
+// 四段连续输入时，末段的完整后摇从三次衔接之后开始计。中间子动作的后摇不再相加。
+const misaFourth=windTiming.basic.reduce((a,b)=>a+b,0);
+export function misaBasicDuration(timing:RotationTiming) {
+  return Math.round((misaFourth+timing.frames)*1000/timing.fps);
 }
 
 function chargeMs(d:DamageComponent,timing:RotationTiming) {
@@ -126,6 +134,38 @@ function symphoriaSchedule(owner:string,parts:readonly Part[],timings:RotationDa
   return {owner,player:0,charge:0,events,last,tail:parts.length,paidAt:undefined};
 }
 
+/** 连段和混合攻击按近身全中估算，发射后立即接触，分裂弹紧随母弹。
+ * 第三段最后三个判定晚于第四段起点，保留全部判定，最终只用第四段的后摇窗口。 */
+function misaSchedule(echo:boolean,parts:readonly Part[],timings:RotationData['skills'],duration:number) {
+  const owner=echo?'10700212':'10700204', timing=timings[owner];
+  if (!timing || duration!==(echo?playerDuration(timing,0):misaBasicDuration(timing))) return;
+  const elements=echo?[107002252,107002253]:[107002137,107002248,107002082,107002212,107002242];
+  if (parts.length!==elements.length) return;
+  const events:Contact[]=[],ms=(frame:number)=>Math.round(frame*1000/60);
+  let base=0;
+  for (const [index,{part,skipped,derived}] of parts.entries()) {
+    const d=part.component,skill=echo?owner:String(10700201+Math.min(3,index));
+    if (skipped || derived || part.source!=='hero' || index && (part.delayMs || part.beforeAction) ||
+      d.nativeSkillId!==skill || d.nativeElementId!==elements[index] || timings[skill]?.fps!==60 || d.secondary || d.castOnly) return;
+    const launch=launchTracks[skill];
+    if (launch && launch.element===d.nativeElementId) {
+      const count=echo?1+projectileContacts[107002012].count:1;
+      if (d.hits!==launch.shots.length*count) return;
+      for (const [i,shot] of launch.shots.entries()) for (let j=0;j<count;j++)
+        events.push({index,hit:i*count+j,at:ms(base+shot.frame)+shot.delay});
+    } else {
+      const track=contactOf(d);
+      if (track?.player!==0) return;
+      for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:ms(base+frame)});
+    }
+    if (!echo && index<3) base+=windTiming.basic[index];
+  }
+  events.sort((a,b)=>a.at-b.at);
+  const last=events[events.length-1];
+  if (last.at>duration) return;
+  return {owner,player:0,charge:ms(base),events,last:last.index,tail:parts.length,paidAt:undefined};
+}
+
 /** 一次施放只用一套播放器和时钟。已录入行间等待、分支未对齐、弹道混合或
  * 多个普攻子动作时保留原有顺序；不把彼此独立的第 0 帧当作同时开始。 */
 export function contactSchedule(parts:readonly Part[],
@@ -135,6 +175,7 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if (owner==='10700201'||owner==='10700212') return misaSchedule(owner==='10700212',parts,timings,duration);
   if (owner==='10700142' || owner==='10700113') return symphoriaSchedule(owner,parts,timings,duration);
   // 幻惑之风两股同时发射，每股四次接触。用同一目标的重复间隔倒排，末轮按动作末估算。
   if (owner==='50018502' && parts.length===1 && !parts[0].skipped && parts[0].part.source==='pet' &&
@@ -193,7 +234,7 @@ export function contactSchedule(parts:readonly Part[],
 /** 只在已排完实际判定和费用后保留可选窗口。佩佩的组 2 仅对应主动续接下一段蓄力。 */
 export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSchedule>> & {inputMs?:number},fps:number) {
   const {owner,player,charge,events}=schedule;
-  const step=charge && balanceTiming.steps[player];
+  const step=owner==='10100843' && charge && balanceTiming.steps[player];
   const windows:readonly BridgeWindow[]=owner==='10101412' ? [{player:0,start:coffinTiming.cancel,end:coffinTiming.end,inputs:'A123'}]
     : step ? [{player,start:step[0],end:step[1],target:'10100842',index:player+1,inputs:'1'}]
     : bridgeWindows[owner]??[];

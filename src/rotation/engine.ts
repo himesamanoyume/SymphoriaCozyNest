@@ -1,5 +1,6 @@
 import { computeDamage, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
-import { buffFrames, burnTicks, earthFrame, forest, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior } from '../data/combatRules';
+import { buffFrames, burnTicks, earthFrame, forest, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
+import { spawnSeeds } from '../combat/rules/seeds';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
@@ -1132,7 +1133,7 @@ export class RotationRunner {
   canPickup(action: RotationSegment) {
     const pickup=action.component.pickup;
     return !!pickup && !!this.state.follows.get(action.actor)?.seeds?.[pickup.item]
-      .some(lot=>lot.count>0 && lot.end*1000>this.timeMs+action.delayMs);
+      .some(lot=>lot.count>0 && lot.endMs>this.timeMs+action.delayMs);
   }
 
   get totalDamage(): number {
@@ -2318,6 +2319,13 @@ export class RotationRunner {
     let sixth=false;
     let parentTargets:EnemyState[]=[];
     const seeds=hero==='107002' ? createFormRule(hero,grade,planned.map(item=>item.part),undefined,forms) : undefined;
+    // 星鸣的默认风印由直接攻击框注入，不随较早的母弹到账。手填其他收支仍在原行。
+    if (seeds && schedule?.owner==='10700212' && planned[0].part.produce.风===1 &&
+      !planned[1].part.produce.风 && !planned[1].part.consume.风 && schedule.events.some(e=>e.index===1 && !e.hit && e.at===Math.round(windTiming.misa*1000/timing.fps))) {
+      const [shot,contact]=planned;
+      shot.part={...shot.part,produce:{...shot.part.produce,风:0}};
+      contact.part={...contact.part,produce:{...contact.part.produce,风:1}};
+    }
     const settleMarks=(item:PlannedPart,part:RotationSegment,partKind:string,targets:EnemyState[])=>{
       const skill=part.skillId||action.skillId;
       state.marks={...item.marksAfter};
@@ -2536,7 +2544,18 @@ export class RotationRunner {
         }
         if (item.burn) continue;
         if (hitAny) {
-          if (seeds && !hitIndex) seeds.before({parent:partIndex,time:end/1000,row:part},state.marks);
+          if (seeds) {
+            const id=part.component.nativeElementId;
+            if (schedule && (id===107002082 || id===107002253)) {
+              const flower=id===107002082,frame=part.component.hitFrames?.[hitIndex];
+              if (frame!==undefined && (flower?windTiming.flowers:windTiming.seeds).includes(frame))
+                spawnSeeds(forms.seeds!,flower?'蝶生之种':'灵木之种',1,true,end);
+            } else if (!hitIndex) {
+              // 星决生成早于首击；两者之间没有可插入的拾取操作，按生成帧登记寿命。
+              const at=schedule?.owner==='10700213' ? start+Math.round(windTiming.ultSpawn*1000/timing.fps) : end;
+              seeds.before({parent:partIndex,time:at/1000,row:part},state.marks);
+            }
+          }
           applyHitCooldown();
           if (!hitIndex && part.source === 'hero' && actor.heroId && !isSummonHit(part.component)) {
             const first = hitSeq === 1;

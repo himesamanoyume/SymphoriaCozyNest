@@ -430,12 +430,15 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     // 一条未解析的整轨引用也可能藏有后续命中。同一播放器必须先完成全部直接攻击。
     const valid=windows.filter(w=>{
       const tracks=Object.values(contacts[id]??{}).filter(t=>t.player===w.player);
-      return tracks.length && tracks.every(t=>t.frames.at(-1)<w.start);
+      // 米砂两组已逐项核对。窗口虽提前开放，末击后仍有效；运行时必须等全部接触结算。
+      const overlap=w.player===0 && w.inputs==='A123' && !w.target &&
+        (id==='10700204' && w.start===96 || id==='10700212' && w.start===104);
+      return tracks.length && tracks.every(t=>t.frames.at(-1)<(overlap?w.end:w.start));
     });
     if (valid.length) bridges[id]=valid.sort((a,b)=>a.start-b.start);
     else delete bridges[id];
   }
-  for (const [id,start] of [[10900112,40],[10900121,108],[10900143,33],[10700312,111],[19900112,83]]) {
+  for (const [id,start] of [[10900112,40],[10900121,108],[10900143,33],[10700312,111],[19900112,83],[10700204,96],[10700212,104]]) {
     assert(bridges[id]?.some(w=>w.start===start),`缺少衔接 ${id}`);
   }
   assert.deepEqual(contacts['10800213'][108002041].frames,[192]);

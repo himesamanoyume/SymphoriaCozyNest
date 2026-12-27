@@ -15,7 +15,7 @@ import type { HeroSegmentBundle } from '../logic/heroSegments';
 import type { AxisShare } from '../logic/axis';
 import { buildCastPlans, conditionalCooldownMs, paymentVariants, type RotationCastPlan } from './casts';
 import { buildRotationCarries } from './carries';
-import { componentDuration } from './contacts';
+import { componentDuration, misaBasicDuration } from './contacts';
 import { buildRotationActorBuffs, rotationBondBundle, rotationFavorability, rotationTeamBonds } from './buffs';
 import type { RotationActorBuild, RotationData, RotationSegment } from './types';
 
@@ -226,7 +226,8 @@ export function buildActionMeta(
         const nativeTiming = component.summonCast && skill.id==='10101412' ? rotationData.skills[skill.id]
           : component.nativeSkillId ? rotationData.skills[component.nativeSkillId] : undefined;
         const timing = nativeTiming ?? rotationData.skills[skill.id];
-        const durationMs = Math.max(150, nativeTiming ? componentDuration(component,nativeTiming) : Math.round((timing?.seconds ?? 0.8) * 1000));
+        const durationMs = nativeTiming?.fps===60 && component.nativeSkillId==='10700204' ? misaBasicDuration(nativeTiming)
+          : Math.max(150, nativeTiming ? componentDuration(component,nativeTiming) : Math.round((timing?.seconds ?? 0.8) * 1000));
         // 接触帧只决定命中时点，不能用来缩短动作。
         const chainMs = durationMs;
         const cooldownMs = isPet ? 0 : Math.max(0, (rec?.cooldownSeconds ?? 0) * 1000);

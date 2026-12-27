@@ -97,14 +97,15 @@ export function attackTiming(timings,owners) {
     if (id==='10700213' && type.endsWith('.ConfigSummonBehaviorData')) {
       const f=fields(text);
       if (['480041','480042'].includes(f.get_summonUnitId)) {
-        assert.deepEqual([track.get_mute,track.get_trackGroupIndex,f.get_startFrame,f.get_summonDelayTime,f.get_summonLifeTime,f.get_summonCount],
-          ['false','0','135','0','15000','3']);
+        assert.deepEqual([track.get_mute,track.get_trackGroupIndex,f.get_startFrame,f.get_summonDelayTime,f.get_summonLifeTime,f.get_summonCount,f.get_summonCountType],
+          ['false','0','135','0','15000','3','1']);
         (wind.ultSeeds??=[]).push(+f.get_summonUnitId);
         wind.ultSpawn=+f.get_startFrame;
       }
     }
     if ((id==='10700212'||id==='10700203') && type.endsWith('.ConfigTSummonElementParams') && path.endsWith('get_toOwnElementBaseDatas[0].resolved.view')) {
       const f=fields(text);
+      if (['107002214','107002220'].includes(f.get_elementConfigId)) assert.equal(f.get_summonCountType,'2');
       if (f.get_elementConfigId==='107002214') wind.seed=[+f.get_summonUnitId,+f.get_summonCount,+f.get_summonTotalMaxCount,+f.get_summonLifeTime,+f.get_summonDelayTime];
       if (f.get_elementConfigId==='107002220') wind.flower=[+f.get_summonUnitId,+f.get_summonCount,+f.get_summonTotalMaxCount,+f.get_summonLifeTime,+f.get_summonDelayTime];
     }
@@ -209,6 +210,8 @@ export function attackTiming(timings,owners) {
     assert.deepEqual([split.trigger,split.spawn,split.count,split.child],[[12,7,0],[3,0,1],1,[107002013,0]]);
     assert.equal(collision[500185021].repeat,500);
     assert.deepEqual(launches['50000102'].shots.map(s=>s.delay),[0,30,60]);
+    assert.deepEqual(launches['10700201'].shots.map(s=>[s.frame,s.delay]),[[7,50],[7,100]]);
+    assert.deepEqual(launches['10700202'].shots.map(s=>[s.frame,s.delay]),[[29,0],[29,50],[57,0],[57,100]]);
     assert.deepEqual(launches['10700212'].shots.map(s=>s.frame),[20,25,29,33,37,42]);
     assert.deepEqual(contacts['10700212'][107002253],{player:0,frames:[74,82,90,99,107,114]});
     assert.deepEqual(seeds.sort((a,b)=>a-b),[74,82,90,99]);
