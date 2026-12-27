@@ -51,7 +51,7 @@ it('阴阳聚气不由合击或普通重击获得，星决在产印后检查引�
   ult[0].produce = { 地: 1 };
   const first = mainLedger([...ult, ...ult], { 地: 1 }, hero.id, 0);
   expect(first.rows.filter(r => [101008084, 101008190].includes(r.component.nativeElementId!)).map(r => r.component.ratio)).toEqual([1228.5, 1228.5]);
-  const late=mainLedger(ult.map((r,i)=>({...r,produce:i===4?{地:1}:{}})),{地:1},hero.id,0);
+  const late=mainLedger(ult.map((r,i)=>({...r,produce:i===4?{地:1}:{} as Record<string,number>})),{地:1},hero.id,0);
   expect(late.rows[2].component.nativeElementId).toBe(101008084);
   expect(first.rows).toHaveLength(10);
 });

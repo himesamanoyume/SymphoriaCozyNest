@@ -249,7 +249,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
   const baseTrigger: RotationBuffTrigger | undefined = buff.id === '5101307' ? { on: 'gain', element: '木', partyEvent: true }
     : onContact && petSkillId ? petDamageTrigger(buff.id,petSkillId)
     : !technique && onCast && petSkillId ? { on:'petCast',skillId:petSkillId }
-    : technique && petSkillId ? { on: castOnly ? 'petCast' : petEventFrames[buff.id]?.buff ? 'petEffect' : 'hit', skillId: petSkillId } : undefined;
+    : technique && petSkillId ? { on: castOnly||buff.id==='50076601' ? 'petCast' : petEventFrames[buff.id]?.buff ? 'petEffect' : 'hit', skillId: petSkillId } : undefined;
   const push = (suffix: string, scope: RotationBuffDef['scope'], def: Omit<RotationBuffDef, 'id' | 'owner' | 'name' | 'scope'> & { durationMs?: number }) => {
     // 同一招的队伍加攻来自自身轨道，目标减抗仍由接触派发。
     const trigger:RotationBuffTrigger|undefined=technique && suffix!=='mods' && petEventFrames[buff.id]?.buff

@@ -86,7 +86,7 @@ export function petBranchTimes(owner:string,timing:RotationTiming,player:number)
   return [shots.slice(0,count),shots.slice(count)];
 }
 
-// 仅在正文能区分阶段时使用发射时间。混合攻击按近身接触，单一弹道缺碰撞时仍在动作末结算。
+// 发射数与正文一致时按近身全中。单发多次接触缺间隔时仍在动作末结算。
 function petBurstTimes(owner:string,index:number,hits:number,shots:readonly number[],duration:number,timing:RotationTiming) {
   const nodes=petEventFrames[owner];
   const together=(at=duration)=>Array<number>(hits).fill(at);
@@ -96,7 +96,8 @@ function petBurstTimes(owner:string,index:number,hits:number,shots:readonly numb
     case '50008503': return index===1?[shots[0]]:undefined; // 只登记一次燃烧周期。
     case '50015702': case '50015802': return index===1?together():undefined;
     case '50074702': return index===0?shots:together(Math.round(nodes.impact!*1000/timing.fps));
-    case '50005504': return shots;
+    case '50004401': case '50005504': case '50054401': return shots;
+    case '50025901': return shots.slice(0,2); // 两轮各取中心光束，第二轮两侧延迟250毫秒，不另计。
     case '50005601': return index===0?shots:together(Math.round(nodes.buff!*1000/timing.fps));
     case '50022001': return index===0?shots.slice(0,-1):together();
     case '50031302': return index===0?shots.slice(0,-2):together();
@@ -113,6 +114,32 @@ function petBurstTimes(owner:string,index:number,hits:number,shots:readonly numb
     }
     default: return together();
   }
+}
+
+// 未进入多轮发射表的单次齐射，以及正文与窗口冲突的两招。时间按各自动作帧率折算。
+// 电灵偶只有六次可定位，另两次保留在动作末；炽龙砸地缺两击放在该阶段结束，
+// 喷射按两轮各框分摊正文次数，不再叠加同档同削韧的另一条喷射分支。
+const petPhases:Record<string,[number,number[]][]>= {
+  50004302:[[500043007,[21]]],50005401:[[500054000,Array(6).fill(29)]],50005801:[[500058004,Array(7).fill(20)]],
+  50046701:[[500467003,[42]]],50089601:[[500896000,[75]]],
+  50017502:[[500175010,[51,57,108,114,168,174,240,240]]],
+  50076601:[[500766032,[86]],[500766040,[86,92,98,98]],[500766014,[112]],[500766023,[112,130,186,204]],
+    [500766042,[112,130,148,186,186,186,204,204,204,222]],[500766024,[288,300]],[500766041,[288,294,300]]],
+};
+function phaseSchedule(owner:string,parts:readonly Part[],timing:RotationTiming,duration:number) {
+  const phases=petPhases[owner];
+  if(timing.fps!==(owner==='50005801'?120:60)||duration!==playerDuration(timing,0)||parts.length<phases.length)return;
+  const events:Contact[]=[];
+  for(const [index,{part,skipped,derived}] of parts.entries()){
+    if(skipped||derived||part.source!=='pet'||part.skillId!==owner||index&&(part.delayMs||part.beforeAction))return;
+    if(index>=phases.length){if(!part.component.secondary||owner!=='50005801')return;continue;}
+    const [el,frames]=phases[index];
+    if(part.component.nativeElementId!==el||part.component.hits!==frames.length)return;
+    for(const [hit,frame] of frames.entries())events.push({index,hit,at:Math.round(frame*1000/timing.fps)});
+  }
+  events.sort((a,b)=>a.at-b.at);
+  if(events[events.length-1].at>duration)return;
+  return {owner,player:0,charge:0,events,tail:phases.length,last:events[events.length-1].index,paidAt:owner==='50005801'?events[3].at:undefined};
 }
 
 // 单个持续判定从首次接触起按原始毫秒间隔推进，上限取同档正文。放电前冲三个
@@ -142,7 +169,7 @@ function petWindowSchedule(owner:string,parts:readonly Part[],timing:RotationTim
     } else if(nodes?.shots) {
       const shots=nodes.shots;
       if(index===0 && d.hits===shots.length) {
-        const offset=duration-shots[shots.length-1];
+        const offset=owner==='50051701'?0:duration-shots[shots.length-1];
         if(offset<0)return;
         for(const [hit,time] of shots.entries())events.push({index,hit,at:time+offset});
       } else if(index===1&&d.hits===1)events.push({index,hit:0,at:duration});
@@ -417,6 +444,7 @@ export function contactSchedule(parts:readonly Part[],
   if (owner==='50082001' && parts.length===1 && !parts[0].skipped && parts[0].part.source==='pet' &&
       parts[0].part.component.nativeElementId===500820001 && timing.fps===60 && duration===playerDuration(timing,0))
     return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]};
+  if(parts[0].part.source==='pet'&&petPhases[owner])return phaseSchedule(owner,parts,timing,duration);
   if(parts[0].part.source==='pet' && (repeatWindows[owner] || petEventFrames[owner]?.shots || petEventFrames[owner]?.bursts || ['50003801','50003901','50024801','50024901'].includes(owner)))
     return petWindowSchedule(owner,parts,timing,duration);
   if (owner==='11200113') return jessieSchedule(parts,duration,timing);

@@ -71,6 +71,8 @@ interface EnemyState extends RotationEnemy {
   debuffs: Map<string, ActiveTimedBuff>;
   ailments: Map<string,number>;
   fireworkUntil?: number;
+  bindUntil?:number;
+  shockUntil?:number;
   alive: boolean;
   brokenUntil: number;
   hpBars: number[];
@@ -947,6 +949,8 @@ export function rotationEnemySnapshot(enemy: EnemyState, wave: number, timeMs: n
     broken: enemy.broken && enemy.brokenUntil > timeMs,
     brokenRemainingMs,
     ...(enemy.alive && enemy.jointUntil > timeMs && !enemy.broken ? { jointRemainingMs: enemy.jointUntil - timeMs } : {}),
+    ...(enemy.alive&&enemy.bindUntil&&enemy.bindUntil>timeMs?{bindRemainingMs:enemy.bindUntil-timeMs}:{}),
+    ...(enemy.alive&&enemy.shockUntil&&enemy.shockUntil>timeMs?{shockRemainingMs:enemy.shockUntil-timeMs}:{}),
     enraged: enemy.enraged && (enemy.rageUntil === undefined || enemy.rageUntil > timeMs),
     ...(enemy.rageStart !== undefined && enemy.rageStart === enemy.rageUntil ? { rageTriggered: true } : {}),
     ...(enemy.rageUntil !== undefined && enemy.rageUntil > timeMs
@@ -2012,9 +2016,13 @@ export class RotationRunner {
         part = { ...part, component, consume: { [element]: count }, produce: mark.refund && count >= mark.refund.threshold
           ? { [mark.refund.element]: mark.refund.count } : {} };
       }
-      if (petSpend && part.source === 'pet' && (petSpend.kind === 'overload' || petSpend.kind === 'critical')) {
-        const pay = !part.keepPetMarks && (tempMarks[petSpend.element] ?? 0) >= petSpend.count;
-        part = { ...part, consume: pay ? { [petSpend.element]: petSpend.count } : {} };
+      if (petSpend && part.source === 'pet') {
+        const control=petSpend.kind==='shock'||petSpend.kind==='bind';
+        const pay = !part.keepPetMarks && (!control||!!part.consume[petSpend.element]) && (tempMarks[petSpend.element] ?? 0) >= petSpend.count;
+        const consume={...part.consume};
+        if(pay)consume[petSpend.element]=petSpend.count;
+        else delete consume[petSpend.element];
+        part = { ...part, consume };
         if (pay) {
           paidMarks.add(part.component.key);
           petCrit = petSpend.criticalBonus ?? 0;
@@ -2164,7 +2172,7 @@ export class RotationRunner {
     const petFrames=schedule && pet ? petEventFrames[native] : undefined;
     // 旧编辑行仍把可选费用、产印写在首行。只有确实存在对应攻击的轴才按轨道挪动。
     const petPayment=pet && schedule?.paidAt && petExtras.length
-      ?schedule.events.find(e=>e.at===schedule.paidAt):undefined;
+      ?native==='50005801'?schedule.events[3]:schedule.events.find(e=>e.at===schedule.paidAt):undefined;
     const petCost=petPayment && planned[0].part.consume;
     if(petCost)planned[0].part={...planned[0].part,consume:{}};
     // 两个独立注入点不预付第二枚；玩家在其他行手填的收支原样保留。
@@ -2200,7 +2208,7 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
-      schedule.owner==='10900212'||schedule.owner==='10100812'?start:Infinity,
+      schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
       receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
@@ -2889,6 +2897,11 @@ export class RotationRunner {
           } else signal(stageSignal.kind,targets);
         }
         if (!blooming && !settled && hitIndex+1===gainHit) settleMarks(item,part,partKind,targets);
+        const control=part.component.petSpend;
+        if(!hitIndex&&part.source==='pet'&&control&&part.consume[control.element]===control.count){
+          if(control.kind==='shock')targets[0].shockUntil=end+9000;
+          if(control.kind==='bind')for(const target of targets)target.bindUntil=end+({50014701:1000,50014801:1500,50014901:3000} as Record<string,number>)[partSkillId];
+        }
         if (this.collectRows && (hitAny || hitCount === 1)) {
           state.rows.push({
             index: state.rows.length, segmentId: part.id, actor: part.actor, actorName: actor.name,
@@ -3116,7 +3129,7 @@ export class RotationRunner {
         } else if('execute' in event && event.execute)resolvePetExtras(planned[event.index].part,actionKind);
         else resolvePart(planned[event.index],event.index,event.hit);
         // 同一攻击框先命中，再按实付触发超限和附伤。其余直接判定继续沿原播放器推进。
-        if (schedule.paidAt===event.at) {
+        if (schedule.paidAt===event.at&&(!petPayment||petPayment===event)) {
           while (schedule.tail<planned.length && waveAlive(state,wave).length) {
             const index=schedule.tail++;
             resolvePart(planned[index],index);

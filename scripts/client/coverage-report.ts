@@ -165,7 +165,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
   });
   const identity=(r:{id:string;skill:string;joint:string;level:number;tier:number})=>`${r.id}:${r.skill}:${r.joint}:${r.level}:${r.tier}`;
   compare('物种特技和合击',pets.map(identity),rotation.petRuns.map(identity));
-  compare('支付与保留',pets.flatMap(p=>p.spend&&['critical','overload'].includes(p.spend.kind)?[true,false].map(paid=>`${p.id}:${p.tier}:${paid}`):[]),
+  compare('支付与保留',pets.flatMap(p=>p.spend?[true,false].map(paid=>`${p.id}:${p.tier}:${paid}`):[]),
     rotation.payments.map(r=>`${r.id}:${r.tier}:${r.paid}`));
   compare('敌人及节点',batch.enemies.map((e:{id:string})=>`${e.id}:${c.data.enemyPhases?.[e.id].joint?.points??[]}`),rotation.enemies.map(r=>`${r.id}:${r.points}`));
   problems.push(...unclassified);

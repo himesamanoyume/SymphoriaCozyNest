@@ -93,6 +93,7 @@ function constructPetParsed(
   const cost = program.spend;
   const optional = cost && (cost.kind === 'overload' || cost.kind === 'critical');
   const description = text + '\n' + (petHitNotes[petSkill.id]??(program.parts.length ? '按全中估算，未能拆分的合计倍率按一段计。' : '此特技没有直接伤害。'))
+    + (cost&&!optional?`\n默认保留印记。可在首段填入${cost.count}枚${cost.element}印记触发控制，缺印时仍施放本体。仅记录控制时限，不模拟敌方移动和打断。`:'')
     + (petSkill.id==='50030901'?'\n按两次起手、2.5 秒内均分 40 次光柱和一次收尾估算。':'')
     + (optional ? `\n首段库存足够时消耗${cost.count}枚${cost.element}印记。移除消耗可保留印记，缺印时仍施放本体。` : '');
   const parts = program.parts.length ? program.parts : [{ basis: 'ATK' as const, ratio: 0, hits: 0, element: '无' }];

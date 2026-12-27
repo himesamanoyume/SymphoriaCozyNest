@@ -210,6 +210,80 @@ for(const hero of [102001,107003,108001,109001,111001,112001,199001,199002]) {
   verify(!!result.completed&&duration===result.killTimeMs&&same(actual,expected.map(([f,s,e])=>[Math.round(f*1000/60),s,e])),`完整连段回放 ${hero}`);
   basicChains.push({hero,duration,links,expected});
 }
+// 其余普攻从选定的输入路径反推。只指定动作、播放器和无法从发射数量唯一决定的次数，
+// 不读运行时帧表。过渡动作参与时长，未选择可移动攻击时不叠加其伤害。
+const paths:Record<number,number[]>={101003:[1,2,3,4,5],101007:[1,2,3,4,4.1,4.2,4.3,4.4,4.5],101008:[1,2,3,4],
+  101010:[1,2,3,4,5],101014:[1,2,3,4],103002:[1,2,3],104001:[1,2,3,3.1,3.2,3.3,4,5],107001:[1,2.4,3,3.4],107002:[1,2,3,4],
+  108002:[1,2,3],108003:[1,2,3],108005:[1,2,3],109002:[1,2,2.1,3,4,5],112002:[1,2,3],199003:[1,2,3,4,5],199008:[1,2,3,4]};
+const roots=new Map(raw.inventory.map(e=>[e.el,e]));
+const basicDamage=raw.tracks.filter(t=>t.enabled&&roots.get(t.el)?.type==='ConfigTDamageElementParams');
+const ms60=(f:number)=>Math.round(f*1000/60);
+for(const [key,route] of [...Object.entries(paths),['101010',[1.1,4.1,5.1]] as const]){
+  const hero=+key,enhanced=route[0]===1.1,expected:number[][]=[],links:number[]=[],sources:number[]=[];
+  let offset=0,duration=0;
+  for(const [i,node] of route.entries()){
+    const id=(n:number)=>hero*100+Math.floor(n),track=(n:number)=>Math.round(n*10)%10;
+    const skill=id(node),player=track(node),next=route[i+1];
+    const boxes=basicDamage.filter(t=>t.skill===skill&&t.player===player&&(hero!==104001||!t.group));
+    for(const b of boxes)expected.push([offset+b.frame,skill,b.el]);
+    const shots=raw.shots.filter(t=>t.enabled&&t.skill===skill&&t.player===player&&t.bullet);
+    const resources=raw.bulletElements.filter(r=>r.skill===skill&&r.player===player);
+    for(const s of shots){
+      if(skill===19900804){verify(!resources.length&&boxes.length===9&&s.frame===11,'枫糖普四无独立弹道伤害资源');continue;}
+      if(skill===10700103&&!player)continue;
+      sources.push(s.row);
+      const at=offset+s.frame+s.delay*0.06;
+      if(skill===10100304||skill===10100305){
+        const spawn=resources.map(t=>roots.get(t.el)).find(t=>t?.type==='ConfigTSummonElementParams')!;
+        verify(+spawn.life===2500&&!Number(spawn.delay),`普攻地爆 ${skill}`);
+        for(const r of basicDamage.filter(t=>t.skill===Number(spawn.unit)*100+1&&!t.player))expected.push([at+r.frame,r.skill,r.el]);
+      }else{
+        const attacks=resources.filter(t=>roots.get(t.el)?.type==='ConfigTDamageElementParams'&&references.has(`${skill}:${t.el}`));
+        verify(attacks.length===(skill===10101404?2:1),`普攻弹道资源 ${skill}/${player}`);
+        for(const {el} of attacks){
+          const n=({101010091:10,101014032:3,108002002:2,108002005:2} as Record<number,number>)[el]??1;
+          for(let j=0;j<n;j++)expected.push([at,skill,el]);
+        }
+      }
+    }
+    if(skill===10100804){
+      const source=object(101008023),parent=refs(101008023,skill,0)[0],child=refs(101008022,skill,0)[0];
+      verify(source.immediate==='false'&&+source.frequency===4&&+source.period===100&&parent.slot===child.slot&&child.route.startsWith(parent.route+'.resolved.view.get_triggerEffectList'),'佩佩定时追击');
+      for(let j=1;j<=+source.frequency;j++)expected.push([offset+parent.frame+j*+source.period*.06,skill,child.el]);
+    }
+    verify(fpsBySkill.get(skill)===60&&!!(shots.length+boxes.length),`连段输入 ${skill}/${player}`);
+    if(next===undefined){duration=ms60(offset+rawLengths.get(skill)!.get(player)!);break;}
+    if(skill===10100701){offset+=shots[0].frame;continue;}
+    const options=raw.bridges.filter(t=>t.enabled&&t.skill===skill&&t.player===player&&t.target===id(next)&&t.index===track(next)&&!t.offset&&(!t.inputs||t.inputs.includes('A')));
+    verify(options.length===1,`连段入口 ${skill}/${player}→${next}`);
+    const bridge=options[0];
+    if(!bridge)continue;
+    const wait=skill===10101403||skill===10101004&&enhanced?Math.max(...boxes.map(t=>t.frame)):0;
+    verify(wait<bridge.end,`连段后半 ${skill}`);
+    links.push(bridge.row);offset+=Math.max(bridge.frame,wait);
+  }
+  const team=assembleTeam(catalog,[{heroId:key,grade:0,level:100,pet:null,equipment:[]}]);
+  const basic=team.actions.find(a=>a.kind==='普攻'&&!a.component.rubyStage&&!a.requirePayment&&(a.component.block==='10101001:1')===enhanced)!;
+  const segments=team.replay(enhanced?[team.actions.find(a=>a.kind==='星决技'&&!a.requirePayment)!,basic]:[basic]);
+  const result=simulateRotation({actors:team.actors,data,effects:[],waves:targetWave(),segments,strict:true});
+  const actual=result.rows.filter(r=>r.category==='普攻'&&!r.skipped&&!r.derived&&r.type==='normal').map(r=>[r.timeMs-r.startMs,Number(r.calculations![0].result.component.nativeSkillId),r.calculations![0].result.component.nativeElementId]);
+  expected.sort((a,b)=>a[0]-b[0]);
+  verify(!!result.completed&&basic.durationMs===duration&&same(actual,expected.map(([f,s,e])=>[ms60(f),s,e])),`完整连段 ${key}/${enhanced} ${actual.length}/${expected.length} ${basic.durationMs}/${duration}`);
+  basicChains.push({hero,enhanced,duration,links,expected,sources});
+}
+verify(same(new Set(basicChains.map(c=>String(c.hero))),new Set(raw.heroes)),'全角色基础普攻回放名册');
+const timedReceipts=[[10100313,150,193,207,223],[10100322,150,57],[10400113,450,100,110],[10100713,650,157,171,240],
+  [10700312,850,21,94],[10900205,850,26],[10900213,950,156],[10100813,650,208],[10101005,750,31]].map(([skill,el,...frames])=>{
+  const direct=refs(el,skill,0).filter(t=>/^get_toOwnElement(Base)?Datas\[\d+\]$/.test(t.route));
+  verify(same(direct.map(t=>t.frame),frames)&&direct.every(t=>basicDamage.some(b=>b.skill===skill&&!b.player&&b.slot===t.slot&&b.frame===t.frame)),`同槽产印 ${skill}`);
+  return {skill,el,frames,rows:direct.map(t=>t.row)};
+});
+verify(+object(101014134).frequency===2&&+object(101014134).period===125&&object(101014134).immediate==='false'&&refs(101014133,10101449,1)[0].frame===18,'兰香子精准防御追击');
+verify(refs(101014086,10101404,0)[0].frame===28&&refs(109001270,10900125,0)[0].frame===31,'木棺与璀璨注入');
+verify(refs(101008189,10100813,0)[0].frame===214&&object(101008189).snapshot==='false'&&object(101008189).consume==='false'&&+object(101008189).minimum===2,'星决产地后检查两枚同属性印记');
+verify(refs(109002182,10900212,0)[0].slot===refs(109002116,10900212,0)[0].slot&&object(109002182).params[0]===2000&&+object(109002181).time===16000&&object(109002181).params[9]===109002180,'夏儿第七击后攻击提升');
+for(const el of [109002157,109002438])verify(+object(el).time===8000&&refs(el,10900212,0)[0].frame===0&&refs(el,10900213,0)[0].frame===220,'夏儿技能后8秒 '+el);
+for(const player of [1,2])verify(refs(109002375,10900241,player)[0].frame===54&&raw.bridges.some(b=>b.enabled&&b.skill===10900241&&b.player===player&&b.target===10900204&&b.offset===8&&b.frame===(player===1?103:148)),'投枪持印及衔接 '+player);
 const heavyThrust=[...raw.tracks.filter(t=>t.skill===10800110&&t.player===1&&t.enabled&&object(t.el)?.type==='ConfigTDamageElementParams'),...sharedHits.filter(t=>t.skill===10800110)].sort((a,b)=>a.frame-b.frame);
 // 原始轨道按动作、播放器、元素分别数，不让两组同倍率的错配被总和抵消。
 const directBasics = new Set(['102001','111001','112001','199001','199002']);
@@ -266,6 +340,18 @@ const byElement=group([...groupedTracks.keys()],key=>{const [skill,,,el]=key.spl
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
+  if(id==='103002'){
+    const burst=damage.filter(d=>d.rubyStage&&!d.reference);
+    verify(burst.length===12&&burst.every((d,i)=>{
+      const skill=Number(d.nativeSkillId),player=d.hitPlayer!;
+      const frames=basicDamage.filter(t=>t.skill===skill&&t.player===player).map(t=>[t.frame,t.el]);
+      const next=burst[i+1];
+      return same(frames,d.hitFrames?.map(f=>[f,d.nativeElementId]))&&(!next||[208,209].every(n=>{
+        const change=object(103002000+n+2*i);
+        return change.skill===next.nativeSkillId&&+change.index===next.hitPlayer&&refs(change.el,skill,player).some(t=>!t.route.includes('notDel'));
+      }));
+    }),`红宝石十二段 ${grade}/${lv}`);
+  }
   if(id==='108001') {
     const actual=damage.filter(d=>d.block==='10800101:2'&&!d.reference).flatMap(d=>d.hitFrames?.map(f=>[f,d.nativeElementId,d.hitPlayer,d.ratio])??[]).sort((a,b)=>a[0]!-b[0]!);
     verify(same(actual,heavyThrust.map(t=>[t.frame,t.el,t.player,ratios.get(`${t.skill}:${lv}:${t.el}:${grade}`)])),`炽腾长按 ${lv}/${grade}`);
@@ -475,7 +561,13 @@ function projectileEvidence(id:number,pet:string,player=0) {
   const contacts=stages.map(([suffix,n],j)=>{
     const el=base+suffix,boxes=direct.filter(t=>t.el===el).sort((a,b)=>a.frame-b.frame);
     verify(references.has(`${id}:${el}`)&&damageIds.has(el)&&(!!boxes.length||resources.some(t=>t.el===el)),`弹道或直接元素 ${id}/${el}`);
-    if(conflict)return repeat(n,duration);
+    if(conflict){
+      // 与执行端分离：用各框起点、有效时长和间隔推导容量，轮流取各框直至该阶段正文上限。
+      const rounds=boxes.map(b=>Array.from({length:Math.ceil(b.frames*1000/fps/b.interval)},(_,k)=>ms(b.frame)+k*b.interval));
+      const possible=Array.from({length:Math.max(...rounds.map(r=>r.length))},(_,k)=>rounds.flatMap(r=>r.slice(k,k+1))).flat().slice(0,n);
+      const fallback=id===50017502?duration:ms(boxes[0].frame+boxes[0].frames);
+      return [...possible,...repeat(n-possible.length,fallback)].sort((a,b)=>a-b);
+    }
     if(boxes.length) {
       if(boxes.length===n)return boxes.map(t=>ms(t.frame));
       verify(boxes.length===1&&capacity(el)>=n&&boxes[0].interval>0,`重复接触容量 ${id}/${el}`);
@@ -492,9 +584,15 @@ function projectileEvidence(id:number,pet:string,player=0) {
     if(id===50022001&&!j)return shots.filter(s=>s.bullet===50022002).map(s=>ms(s.frame)+s.delay);
     if(id===50031302&&!j)return shots.filter(s=>[500313002,500313003,500313004].includes(s.bullet)).map(s=>ms(s.frame)+s.delay);
     if(id===50035601&&j<2)return shots.filter(s=>(s.bullet===500356002)===!!j).map(s=>ms(s.frame)+s.delay);
+    if(id===50025901){
+      verify(same(shots.map(s=>[s.frame,s.delay]),[[21,0],[31,0],[31,250],[31,250]]),'蓬尾狐两轮与侧翼延迟');
+      return shots.filter(t=>!t.delay).map(t=>ms(t.frame));
+    }
+    if([50004302,50004401,50005401,50005801,50046701,50054401,50089601].includes(id))return launch;
     if(id===50026001)return unique(launch);
     if(id===50087101&&!j)return [ms(shots.find(s=>s.bullet===500871020)!.frame)];
-    if([50051701,50051801].includes(id)&&!j)return launch.map(t=>duration-launch.at(-1)!+t);
+    if(id===50051701&&!j)return launch;
+    if(id===50051801&&!j)return launch.map(t=>duration-launch.at(-1)!+t);
     if([50030401,50030501,50030601].includes(id)) {
       const stop=ms(Math.min(...direct.map(t=>t.frame)));
       return Array.from({length:n},(_,k)=>{
@@ -558,7 +656,7 @@ for(const id of raw.techniques) {
         else (base.conflict?fallback:checked).push(hits.length);
       }
     }
-    const scope=base.conflict?'窗口冲突，仅核正文与回退':base.collision.length?'原生碰撞间隔，首击估算':
+    const scope=base.conflict?'单目标容量与正文冲突，按窗口分摊并补估两击':base.collision.length?'原生碰撞间隔，首击估算':
       [50018001,50057501].includes(id)?'接触估算与原始窗口':base.windows.length?'直接框与弹道混合估算':
       [50000102,50009203,50060201].includes(id)?'周期与起点估算':star||fox?'条件播放器与接触估算':
       base.expected[0].every(h=>h[0]===base.duration)?'仅资源与次数，接触回退动作末':'分批发射与接触估算';
@@ -882,7 +980,7 @@ const petPayments=raw.techniques.flatMap(id=>{
   const spend=data.petTechniques![id][0].spend;
   if(!spend)return [];
   const refs=costs.filter(r=>r.skill===id&&r.consume==='true');
-  const scope=['bind','shock'].includes(spend.kind)?'纯控制，默认不扣':refs.length?'有直接消费包':'弹道碰撞未定位';
+  const scope=['bind','shock'].includes(spend.kind)?'可选控制，首击检查实付':refs.length?'有直接消费包':'弹道碰撞未定位';
   verify(refs.every(r=>+r.min===spend.count&&+r.max===spend.count),`奇波消耗数量 ${id}`);
   return [{id,spend,scope,refs}];
 });
@@ -949,7 +1047,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,sharedHits,basicChains,heavyThrust,
+const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,sharedHits,basicChains,timedReceipts,heavyThrust,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

@@ -311,6 +311,8 @@ export interface RotationEnemySnapshot {
   broken: boolean;
   brokenRemainingMs: number;
   jointRemainingMs?: number;
+  bindRemainingMs?:number;
+  shockRemainingMs?:number;
   rageRemainingMs?: number;
   rageReduction?: number;
   rageTriggered?: boolean;

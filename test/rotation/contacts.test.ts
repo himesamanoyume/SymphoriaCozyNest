@@ -250,7 +250,7 @@ it('直接产印逐次在同槽命中后到账，提前击杀和手填不会获�
     const {input,plans}=setup(id,6);
     const action=paymentVariants(plans.find(p=>p.kind===kind)!)[0];
     const gain=(a:RotationSegment,hp=1e8)=>simulateRotation({...input,segments:[a],waves:[{...input.waves[0],enemies:[{...target,hp,maxHp:hp}]}]}).rows
-      .filter(r=>(r.marks[element]??0)>(r.marksBefore[element]??0)).map(r=>[r.timeMs,r.marks[element]]);
+      .filter(r=>(r.marks[element]??0)>(r.marksBefore?.[element]??0)).map(r=>[r.timeMs,r.marks[element]]);
     expect(gain(action),id+kind).toEqual(frames.map((f,i)=>[Math.round(f*1000/60),i+1]));
     expect(gain(action,1),id).toHaveLength(['104001','101007','107003'].includes(id)?1:0);
     if(kind==='普攻')expect(gain({...action,parts:action.parts!.map((p,i,all)=>i===all.length-1?{...p,produce:{水:2}}:p)})).toEqual([[3517,2]]);

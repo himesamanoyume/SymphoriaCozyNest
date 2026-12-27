@@ -562,6 +562,8 @@ function RowDetail({ row, statusActors }: { row: RotationRow | undefined; status
           {enemy.rageTriggered && !enemy.enraged && <span className="combat-label warn">已触发狂暴 · 减伤待确认，未计入</span>}
           {enemy.broken && <span className="combat-label warn">已破韧 · 剩余 {fmtTime(enemy.brokenRemainingMs)}</span>}
           {!!enemy.jointRemainingMs && <span className="combat-label ok">星结合击机会（推算） · 剩余 {fmtTime(enemy.jointRemainingMs)}</span>}
+          {!!enemy.bindRemainingMs && <span className="combat-label">束缚 · 剩余 {fmtTime(enemy.bindRemainingMs)}</span>}
+          {!!enemy.shockRemainingMs && <span className="combat-label">触电 10 层 · 麻痹剩余 {fmtTime(enemy.shockRemainingMs)}</span>}
         </div>
         {enemy.enraged && enemy.enrageDescription && <p className="rotation-enrage-desc muted">{enemy.enrageDescription}</p>}
         <div className="rotation-bar-row"><span>生命</span><div className="rotation-bar"><i style={{ width: `${Math.max(0, Math.min(100, enemy.hp / Math.max(1, enemy.maxHp) * 100))}%` }} /></div><b>{fmtNum(enemy.hp)} / {fmtNum(enemy.maxHp)}</b></div>
@@ -1313,7 +1315,8 @@ export default function Rotation() {
             {team.some(m=>['500609','500610','500611'].includes(m.pet??'')) && ' 缘按每只灵狐分别计层，同组取火伤增幅最高的来源。按特技起手前已有九层缘才追加火焰估算。'}
             {' 火印记灼烧与奇波持续伤害按施加时的面板和目标状态估算，按时逐跳扣血，目标阵亡后不转移。奇波同类持续伤害满层后按新层替换最早层估算。'}
             {effects.some(e=>e.kind==='defenseReduction'||e.kind==='flatDefenseReduction') && ' 减防按每条效果的实际层数计算，固定减防与百分比减防各取当前最高值，先扣固定值。'}
-            {team.some(m=>m.heroId==='101008') && ' 佩佩强化重击每段按蓄力 0.5 秒后松开估算，起手时检查阴阳聚气。连续输入时星鸣、星决均可接完四段。'}
+            {team.some(m=>m.heroId==='101008') && ' 佩佩强化重击每段按蓄力 0.5 秒后松开估算，起手时检查阴阳聚气。星决先产地印，再检查引爆。连续输入时星鸣、星决均可接完四段。'}
+            {team.some(m=>m.heroId==='109002') && ' 夏儿星鸣的攻击提升按第七击后生效，早于说明中的最后一击。投枪在引爆时检查持印和技能强化，起手消耗勇毅。'}
             {team.some(m=>m.heroId==='108005') && ' 卡塔露星鸣说明写作最后一击消耗印记。这里按攻击配置估算，约 1.43 秒时持盾可支付，约 1.68 秒时获得地印记。'}
             {team.some(m=>m.pet==='500209') && ' 森境束缚首击约在 0.47 秒，第二击按 0.5 秒时目标已在草丛内估算，同时获得木印记。'}
             {team.map(m => m.pet && !rotationData?.joint?.pets[m.pet] ? ` ${petMap[m.pet]?.name ?? '所选奇波'}缺少独立技能映射，未计入其特技和合击。` : '')}

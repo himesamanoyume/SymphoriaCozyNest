@@ -152,7 +152,10 @@ export async function probeRotation(c:Catalog) {
       '50008201':[750,900,950,1833],'50008503':[917,1000,1083,...Array.from({length:10},(_,i)=>1917+i*1000)],
       '50015702':[1800,...Array(9).fill(3783)],'50015802':[1750,...Array(9).fill(4000)],
       '50022001':[833,867,883,917,950,1033,1067,1083,1117,1150,...Array(10).fill(3783)],
-      '50026001':[750,1250,1750],
+      '50004302':[350],'50004401':[333],'50005401':Array(6).fill(483),'50005801':Array(7).fill(167),
+      '50025901':[350,517],'50026001':[750,1250,1750],'50046701':[700],'50054401':Array(6).fill(483),'50089601':[1250],
+      '50017502':[850,950,1800,1900,2800,2900,4000,4000],
+      '50076601':[86,86,92,98,98,112,112,112,130,130,148,186,186,186,186,204,204,204,204,222,288,288,294,300,300].map(f=>Math.round(f*1000/60)),
       '50030401':[...Array.from({length:10},(_,i)=>500+i*270),3200,3317,3400,3483],
       '50030501':[...Array.from({length:10},(_,i)=>333+i*150),...Array.from({length:10},(_,i)=>1833+Math.round(i*238.4)),4217,4300,4383,4467],
       '50030601':[...Array.from({length:14},(_,i)=>333+Math.round(i*2167/14)),...Array.from({length:14},(_,i)=>2500+Math.round(i*3833/14)),6333,6450,6533,6617],
@@ -161,7 +164,7 @@ export async function probeRotation(c:Catalog) {
       '50071401':[550,750,950,1267,3567],'50071501':[533,733,933,1133,1483,5217],
       '50074702':[700,750,800,850,900,1750,1750],'50087101':[900,...Array(14).fill(4333)],
       '50003801':[1000,1067,1900],'50003901':[1000,1083,1900,1900,1900],
-      '50051701':Array(9).fill(2333),'50051801':[3134,3284,3434,3584,3734,3884,4034,5867,5867,5967,5967,6067,6067,6167,6167,6167],
+      '50051701':[...Array(8).fill(650),2333],'50051801':[3134,3284,3434,3584,3734,3884,4034,5867,5867,5967,5967,6067,6067,6167,6167,6167],
       '50000102':[1417,...Array.from({length:6},(_,r)=>[1917,1947,1977].map(at=>at+500*r)).flat()],
       '50020701':[467,500],'50020801':[467,500],'50020901':[467,500], '50018502':[1300,1300,1800,1800,2300,2300,2800,2800],
       '50014001':[1451,1551,1601,1617,1701,1751,1767,1767,1801,1817,1867,1917],
@@ -182,7 +185,7 @@ export async function probeRotation(c:Catalog) {
     if (['50020701','50020801','50020901'].includes(pet.skillId) && (first.marks.木 || r.rows[1]?.marks.木!==1)) problems.push(`${key} 藤蔓产印帧不符`);
     if(first?.timeMs!==firstAt || r.killTimeMs<pet.durationMs || first.energy[0].pet!==energy.max-energy.cost ||
       first.skillStates?.[0].petRemainingMs!==Math.max(0,(energy.cooldownMs??0)-firstAt)) problems.push(`${key} 施放时间、扣能或冷却错误 ${firstAt}/${first?.timeMs}`);
-    if(program.spend && ['critical','overload'].includes(program.spend.kind)) {
+    if(program.spend) {
       const {element,count}=program.spend;
       const donor=Object.entries(data.joint!.pets).find(([other,s])=>other!==id&&data.petTechniques![s.techniqueId][4]?.gain?.[element]===count)![0];
       const pair=assembleTeam(c,[member('107001',0,donor),{...owner,heroId:'108002'}]);
@@ -192,7 +195,11 @@ export async function probeRotation(c:Catalog) {
       for(const choice of choices) {
         const paid=check(`${key} ${choice.id}`,pair,[give,choice]);
         const frame=({50003801:64,50003901:65,50006701:77,50006801:101,50012002:18,50024701:108,50024801:115,50024901:105,50081501:184,50081601:200} as Record<string,number>)[pet.skillId];
-        const hit=paid.rows.find(row=>row.skillId===pet.skillId && (!frame || row.timeMs-row.startMs===Math.round(frame*1000/60)));
+        const hit=paid.rows.find(row=>row.skillId===pet.skillId && (pet.skillId==='50005801'?row.hit===4:!frame || row.timeMs-row.startMs===Math.round(frame*1000/60)));
+        if(program.spend.kind==='bind'||program.spend.kind==='shock'){
+          const control=program.spend.kind==='bind'?hit?.enemies[0]?.bindRemainingMs:hit?.enemies[0]?.shockRemainingMs;
+          if(!!control!==!!choice.requirePayment)problems.push(`${key} 首击控制状态错误 ${choice.id}`);
+        }
         if(!paid.completed||!hit||(hit.marksBefore?.[element]??0)-(hit.marks[element]??0)!==(choice.requirePayment?count:0)) problems.push(`${key} 实队产印与实付错误 ${choice.id}`);
         payments.push({id,tier:i+1,donor,element,paid:!!choice.requirePayment,before:hit?.marksBefore,after:hit?.marks});
       }

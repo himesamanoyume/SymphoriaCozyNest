@@ -382,6 +382,31 @@ it('窄束保留迅狼后续分支，首轮风刃接合击比原地等待更快�
   }
 });
 
+it('奇波控制只在实付时生效，雷环只给首个命中目标，旧轴空收支仍保留印记',()=>{
+  for(const [id,element,duration] of [['500147','木',1000],['500148','木',1500],['500149','木',3000],['500173','雷',9000],['500174','雷',9000],['500175','雷',9000]] as const){
+    const team=assembleTeam(catalog,[{heroId:'107001',pet:id,level:100,grade:0,equipment:[]}]);
+    const [keep,pay]=team.actions.filter(p=>p.source==='pet');
+    const waves=targetWave();waves[0].enemies.push({...waves[0].enemies[0],id:'second'});
+    const basic=team.actions.find(p=>p.kind==='普攻')!;
+    const give={...basic,parts:basic.parts!.map((p,i)=>i?p:{...p,produce:{[element]:1}})};
+    for(const action of [keep,pay,{...keep,parts:keep.parts!.map(p=>({...p,keepPetMarks:undefined}))}]){
+      const segments=team.replay([give,{...action,parts:action.parts!.map(p=>({...p,targets:2}))}]);
+      const result=simulateRotation({actors:team.actors,data:catalog.data,effects:[],waves,segments});
+      const first=result.rows.find(r=>r.skillId===pay.skillId)!;
+      expect(first.marks[element]).toBe(action===pay?0:1);
+      expect(first.enemies.map(e=>e.bindRemainingMs??e.shockRemainingMs??0)).toEqual(action===pay?[duration,element==='雷'?0:duration]:[0,0]);
+    }
+  }
+});
+
+it('多轮光束、种子落地和窗口冲突保留时限内实际前缀',()=>{
+  for(const [id,times] of [['500259',[350,517]],['500517',[...Array(8).fill(650),2333]],['500175',[850,950,1800,1900,2800,2900,4000,4000]],
+    ['500766',[86,86,92,98,98,112,112,112,130,130,148,186,186,186,186,204,204,204,204,222,288,288,294,300,300].map(f=>Math.round(f*1000/60))]] as const){
+    const {pet,run,replay}=example(id);
+    expect(run(replay([pet])).rows.filter(r=>!r.derived).map(r=>r.timeMs),id).toEqual(times);
+  }
+});
+
 it('持续攻击按接触间隔和同档上限结算，水印在首次接触以后到账',()=>{
   for(const [id,times] of [['500097',[283,333,383,433]],['500120',[300,450,600,750,900,1050,1200]],
     ['500173',[433,933,1433,1933]],['500295',[1833,1893,2617,2667,2717,2767,2817,2867]]] as const) {

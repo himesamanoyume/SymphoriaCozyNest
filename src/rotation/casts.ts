@@ -87,7 +87,7 @@ export function paymentVariants(plan: RotationCastPlan): RotationSegment[] {
   if (!parts.length) return [];
   const [first, ...rest] = parts;
   const cost = first.component.petSpend;
-  if (plan.source === 'pet' && cost && (cost.kind === 'critical' || cost.kind === 'overload')) {
+  if (plan.source === 'pet' && cost) {
     return [
       { ...plan.segment, parts: [{ ...first, keepPetMarks: true, consume: {} }, ...rest] },
       { ...plan.segment, id: `${plan.id}:paid:${cost.element}${cost.count}`, requirePayment: true,
