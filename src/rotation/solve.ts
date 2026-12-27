@@ -111,7 +111,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const limit=Math.min(bestKill,item.runner.maxMs);
       const candidates:RotationSegment[]=[];
       const waits=new Map<string,number|undefined>();
-      const previews=new Map<number,{runner:RotationRunner;ends:number[]}>();
+      const previews=new Map<number,{runner:RotationRunner;ends:number[];income?:ReturnType<RotationRunner['incomeEvents']>}>();
       for (const action of actions) {
         if (action.component.pickup && !item.runner.canPickup(action)) continue;
         if (action.component.pickup || action.delayMs || action.kind==='星携技' || action.source==='idle') {
@@ -141,6 +141,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
           const wait=waits.get(key);
           if (wait && runner.timeMs+wait>ready) delays.add(wait);
         }
+        const income=runner.incomeWait(action,limit,()=>preview.income??=runner.incomeEvents(limit));
+        if (income && runner.timeMs+income>ready) delays.add(income);
         // 后一击也可能恰好越过减伤边界；等到第一击才出狂暴会浪费前面的伤害。
         for (const end of ends) if (end<=limit) {
           for (const at of impact.get(action.id)!) {

@@ -143,7 +143,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 37,
+    engine: 38,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,
@@ -1226,7 +1226,7 @@ export default function Rotation() {
                 : "当前输出轴会按顺序连续执行，用完仍未击杀会停止并提示；点击「搜索最短击杀轴」会从当前队伍与奇波的可用动作连续生成下一段，直到击杀全部敌人。"}
           </div>
           <div className="muted" style={{ marginTop: 4, fontSize: 10 }}>
-            直接攻击按判定起始帧估算全中，击杀计至致命一击。同一角色连续出招时，按末击后允许下一招的窗口尽早衔接。手填行前等待从完整动作结束起算，切换另计 0.25 秒。能逐发对应的弹道按相同飞行时间估算，保留发射间隔，末发按动作结束时命中。无法对应的攻击或手填段间等待按动作结束依次结算。搜索会尝试等回能、合击机会或狂暴结束，等待时间写入对应动作的首行。仅比较已评估的候选。
+            直接攻击按判定起始帧估算全中，击杀计至致命一击。同一角色连续出招时，按末击后允许下一招的窗口尽早衔接。手填行前等待从完整动作结束起算，切换另计 0.25 秒。能逐发对应的弹道按相同飞行时间估算，保留发射间隔，末发按动作结束时命中。无法对应的攻击或手填段间等待按动作结束依次结算。搜索会尝试等回能、召唤产印或合击机会，也会让不同击次对齐狂暴结束。等待时间写入对应动作的首行。仅比较已评估的候选。
             {team.some(m=>m.heroId==='101014') && ' 木棺按生成后立即启动砸地动作估算，每 3 秒按当时形态发动一轮，共六轮。升级不刷新计时，已发出的攻击不会随升级改变。'}
             {team.some(m=>m.heroId==='199008') && ' 枫糖法阵按每秒一次、共十次估算，重复施放刷新。继承连击取当前主控攻击力，二定弦爆炸取枫糖面板。'}
             {team.some(m=>m.heroId==='107002') && ' 米砂拾取只计行前等待，搜索按一次拾取同类全部种子估算。'}

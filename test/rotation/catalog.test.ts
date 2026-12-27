@@ -162,6 +162,34 @@ it('勇气之灵按四招独立计时，降临只产一次冰，换人、重召�
   expect(gap.rows[1].timeMs).toBe(4517);
 });
 
+it('勇气之灵降临产冰与灵子回能在同一毫秒可付，搜索不借用下一次施放的收入',async()=>{
+  const m=character('108002'),ult=m.action('星决技');
+  const plan=m.plans.find(p=>p.skillId==='10800213' && p.kind==='星决技')!;
+  const paid=paymentVariants(plan).find(s=>s.parts?.some(p=>p.consume.冰))!;
+  const actor=m.input.actors[0];
+  const buffs={energySoul:{id:'1901020' as const,amount:3.2},stats:{totals:actor.panel,raw:actor.panel,bundles:[],axisSources:[]} as unknown as import('../../src/logic/stats').StatsResult};
+  const input={...m.input,actors:[{...actor,buffs}],maxMs:650,strict:true};
+  for (const pay of [paid,{...paid,energyCost:3.2},{...ult,id:'energy',energyCost:3.2,component:{...ult.component,ratio:1000},parts:undefined}]) {
+    const order=[ult,{...pay,delayMs:250}];
+    const r=simulateRotation({...input,segments:order});
+    expect(r.completed).toBe(true);
+    expect(simulateRotation({...input,segments:[ult,{...pay,delayMs:249}]}).completed).toBe(false);
+    const result=await solveRotation({...input,auto:true,actions:[ult,pay]});
+    const match=result.solutions.find(s=>s.order[1]===`wait:250:${pay.id}`);
+    expect(match).toMatchObject({killTimeMs:650,totalDamage:r.totalDamage});
+  }
+  const owner={...actor,buffs,petResources:{speed:0,per20Seconds:2,afterCast:0,perMark:3,cooldown:0},petEnergyMax:5,petEnergyInitial:0};
+  const mixed={...input,actors:[owner],maxMs:20200};
+  const spend:RotationSegment={...ult.parts![0],id:'pet',source:'pet',skillId:'pet',energyPool:'pet',energyCost:5,
+    component:{...ult.component,spiritMoves:undefined},consume:{冰:1}};
+  const runner=createRotationRunner(mixed);
+  runner.step(ult);
+  const delay=runner.incomeWait(spend,20200,()=>runner.incomeEvents(20200));
+  expect(delay).toBe(19800);
+  expect(runner.clone().step({...spend,delayMs:19799}).ok).toBe(false);
+  expect(runner.step({...spend,delayMs:19800}).ok).toBe(true);
+});
+
 it('枫糖法阵分十秒结算，和木棺共享时间线；不重复产印、扣费或刷新连击',async()=>{
   const m=character('199008',2), ult=m.action('星决技');
   const runner=createRotationRunner(m.input);

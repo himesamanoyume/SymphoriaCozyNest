@@ -1368,22 +1368,22 @@ export class RotationRunner {
   }
 
   /** 只预览确定性周期收入。施放时仍逐事件检查资源、换波和前置。 */
-  energyWait(action:RotationSegment,limit:number) {
+  energyWait(action:RotationSegment,limit:number,from=this.state.time,available?:number) {
     const cost=action.energyCost??0;
     if (!cost || action.actor!==this.currentActor) return;
     const actor=this.actorMap.get(action.actor)!,pools=this.state.energy,energy=pools.get(action.actor);
     const pet=(action.energyPool??action.source)==='pet';
     if (!energy || cost>(pet?energy.petMax:energy.heroMax)) return;
-    const missing=cost-(pet?energy.pet:energy.hero);
+    const missing=cost-(available??(pet?energy.pet:energy.hero));
     if (missing<=1e-9) return;
     const now=this.timeMs;
     if (pet) {
       const amount=actor.petResources?.per20Seconds;
       if (!amount) return;
-      const delay=(Math.floor(this.state.time/20000)+Math.ceil((missing-1e-9)/amount))*20000-now;
+      const delay=(Math.floor(from/20000)+Math.ceil((missing-1e-9)/amount))*20000-now;
       return delay>action.delayMs && now+delay<limit ? Math.ceil(delay) : undefined;
     }
-    const enough=(delay:number)=>(pulseGains(this.input.actors,pools,action.actor,this.state.time,now+delay)?.[action.actor]??0)+1e-9>=missing;
+    const enough=(delay:number)=>(pulseGains(this.input.actors,pools,action.actor,from,now+delay)?.[action.actor]??0)+1e-9>=missing;
     let low=action.delayMs,high=Math.floor(limit-now);
     if (high<=low || !enough(high) || enough(low)) return;
     while (high-low>1) {
@@ -1432,6 +1432,56 @@ export class RotationRunner {
     return probe;
   }
 
+  /** 同一分支、同一主控只预演一次后台攻击。只记录实际增加的库存与能量，
+   * 独立的周期回复仍用 energyWait 求边界，不能把召唤动作开始当作命中。 */
+  incomeEvents(limit:number) {
+    const events:{delay:number;marks:Record<string,number>;hero:number;pet:number}[]=[];
+    const actor=this.currentActor;
+    if (actor===undefined || !this.state.cycles.size) return events;
+    const probe=this.clone(),state=probe.state,pool=state.energy.get(actor)!;
+    while (state.cycles.size && !probe.done) {
+      const at=Math.min(...[...state.cycles.values()].map(c=>c.next));
+      if (!(at<limit && at<=this.maxMs)) break;
+      const {hero,pet}=pool,marks=state.marks;
+      probe.flushAttacks(at,actor);
+      if (probe.done || state.waveIndex!==this.state.waveIndex) break;
+      if (pool.hero>hero || pool.pet>pet || Object.keys(state.marks).some(k=>state.marks[k]>(marks[k]??0))) {
+        events.push({delay:Math.ceil(at-this.timeMs),marks:state.marks,hero:pool.hero,pet:pool.pet});
+      }
+    }
+    return events;
+  }
+
+  /** 按施放内的先后顺序模拟手填收支，后段产出不能补前段缺口。最终支付由 runStep 校验。 */
+  private enoughMarks(action:RotationSegment,marks:Record<string,number>) {
+    for (const part of action.parts??[action]) {
+      if (Object.entries(part.consume).some(([element,n])=>n>(marks[element]??0))) return false;
+      if (Object.keys(part.consume).length || Object.keys(part.produce).length) marks=transact(marks,part.consume,part.produce,MARK_CAP).after;
+    }
+    return true;
+  }
+
+  incomeWait(action:RotationSegment,limit:number,events:()=>ReturnType<RotationRunner['incomeEvents']>) {
+    const pool=this.state.energy.get(action.actor);
+    if (!pool || !this.state.cycles.size) return;
+    const kind=action.energyPool??action.source;
+    const cost=action.energyCost??0;
+    const needsEnergy=cost>(kind==='pet'?pool.pet:pool.hero)+1e-9;
+    const needsMarks=!this.enoughMarks(action,this.state.marks);
+    if (!needsEnergy && !needsMarks) return;
+    let earliest=limit-this.timeMs;
+    for (const event of events()) {
+      if (event.delay>=earliest) break;
+      if (needsMarks && !this.enoughMarks(action,event.marks)) continue;
+      const energy=kind==='pet'?event.pet:event.hero;
+      if (cost<=energy+1e-9) return event.delay;
+      // 攻击先回一部分，余量可能在下一次独立治疗或奇波的二十秒边界到账。
+      const delay=this.energyWait(action,this.timeMs+earliest,this.timeMs+event.delay,energy);
+      if (delay) earliest=delay;
+    }
+    if (this.timeMs+earliest<limit) return earliest;
+  }
+
   private recordSkipped(
     segment: RotationSegment,
     actor: RotationActorBuild | undefined,
@@ -1468,10 +1518,16 @@ export class RotationRunner {
       for (const w of windows) {
         let at=Math.max(start+w.start,ready);
         if (at>=start+w.end || at>=until || !matchesBridge(w,next)) continue;
-        if (next.energyCost) {
-          const wait=this.energyWait(next,Math.min(until,start+w.end));
-          if (wait) at=Math.max(at,state.time+wait);
-          if ((state.energy.get(actor)?.hero??0)+(pulseGains(this.input.actors,state.energy,actor,state.time,at)?.[actor]??0)+1e-9<next.energyCost) continue;
+        const limit=Math.min(until,start+w.end);
+        const short=(state.energy.get(actor)?.hero??0)+1e-9<(next.energyCost??0);
+        const markShort=state.cycles.size && !this.enoughMarks(next,state.marks);
+        if (short || markShort) {
+          const income=this.incomeWait(next,limit,()=>this.incomeEvents(limit));
+          const passive=short && !markShort ? this.energyWait(next,limit) : undefined;
+          const wait=Math.min(income??Infinity,passive??Infinity);
+          if (state.time+wait>=limit) {
+            if (short) continue;
+          } else at=Math.max(at,state.time+wait);
         }
         if (missingFollow(state.follows.get(actor)??{},owner,next.parts?.[0]?.component??next.component,at)) continue;
         until=at;

@@ -74,6 +74,21 @@ it('等待期间的风刃可开启合击，求解与详细回放按同一时刻�
   expect(solved.solutions[0].totalDamage).toBe(replay.totalDamage);
 });
 
+it('木棺在星鸣后摇内开放合击，自动搜索在后摇末直接起手且无需额外等待',async()=>{
+  const {actions,actors,replay}=assembleTeam(catalog,[{heroId:'101014',level:100,grade:0,pet:'500001',equipment:[]}]);
+  const open=actions.find(a=>a.kind==='星鸣技'&&!a.requirePayment)!;
+  const joint=actions.find(a=>a.kind==='星结合击')!;
+  const waves=targetWave(2300);
+  waves[0].enemies[0].toughness=700200;
+  const input={actors,waves,data:catalog.data,effects:[],strict:true,maxMs:5750};
+  const r=simulateRotation({...input,segments:[open,joint]});
+  expect(r.rows.find(row=>row.enemies[0].jointRemainingMs)?.timeMs).toBe(3933);
+  expect(r.rows.at(-1)).toMatchObject({startMs:5083,timeMs:5750});
+  const best=(await solveRotation({...input,segments:[],auto:true,actions:[open,joint]})).solutions[0];
+  expect(best).toMatchObject({order:[open.id,joint.id],killTimeMs:5750,killed:true});
+  expect(simulateRotation({...input,segments:replay(best.segments)}).totalDamage).toBe(2300);
+});
+
 it('未手填等待时自动等到第一轮风刃，候选存档、分享回填与重新结算一致',async()=>{
   const {actors,pet,joint,replay}=example('500001');
   const input={actors,segments:[],waves:targetWave(),data:catalog.data,effects:[],maxMs:9000};
