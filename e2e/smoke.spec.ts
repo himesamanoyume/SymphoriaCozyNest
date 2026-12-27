@@ -2,13 +2,15 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Locator } from "@playwright/test";
 import type { LoadoutData } from "../src/logic/loadout";
 
-test("四个页面能加载且没有页面错误", async ({ page }) => {
+test("五个页面能加载，排轴模拟可从导航进入并刷新，页脚版本与发布版本一致", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
   await page.goto("/");
   await expect(page.locator(".card").first()).toBeVisible();
   const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+  expect([lock.version, lock.packages[''].version]).toEqual([version, version]);
   await expect(page.locator('footer .ver-badge')).toHaveText(`v${version}`);
   await expect(page.locator('.nav a')).toHaveText(['毕业牛马', '礼物偏好', '毕业搭配', '排轴模拟', '精灵笔记']);
   await page.getByRole('link', { name: '礼物偏好' }).click();
@@ -23,6 +25,13 @@ test("四个页面能加载且没有页面错误", async ({ page }) => {
 
   await page.goto("/builds");
   await expect(page.locator(".member-card").first()).toBeVisible();
+
+  await page.getByRole('link', { name: '排轴模拟' }).click();
+  await expect(page).toHaveURL(/\/rotation$/);
+  await expect(page.locator('.rotation-skill-card')).toHaveCount(3);
+  await page.reload();
+  await expect(page.locator('.rotation-page')).toBeVisible();
+  await expect(page.locator('footer .ver-badge')).toHaveText(`v${version}`);
 
   expect(errors).toEqual([]);
 });
@@ -78,6 +87,8 @@ test('直达礼物偏好即可悬停和固定角色吐司，头像不触发', as
 });
 
 test("输出轴：添加伤害段、彩色吐司与 Worker 求解", async ({ page }) => {
+  // 完整配装求解可能超过默认的 60 秒，给页面加载和 Worker 初始化留出时间。
+  test.setTimeout(150_000);
   await page.goto("/builds");
   await page.locator(".axis-add-tab .cbx-display").last().click();
   await page.locator(".cbx-input").fill("余音");
@@ -90,7 +101,7 @@ test("输出轴：添加伤害段、彩色吐司与 Worker 求解", async ({ pag
 
   await page.getByRole("button", { name: "搜索最优解" }).click();
   await expect(page.locator(".build-axis .solve-summary")).toHaveCount(0);
-  await expect(page.locator(".solution-row .solve-summary")).toContainText("输出轴总伤", { timeout: 90_000 });
+  await expect(page.locator(".solution-row .solve-summary")).toContainText("输出轴总伤", { timeout: 120_000 });
 });
 
 test("印记有缺口时「印记供给」面板描红", async ({ page }) => {
