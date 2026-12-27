@@ -304,12 +304,43 @@ it('合击首击致死不补奇波段、不转移目标；末击恰好在时限�
 
 it('星之种由星鸣或特技激活，八秒到期；合击不启动特技或刷新其冷却',()=>{
   const {open,joint,pet,basic,strike,run}=example('500764','10198');
-  const duration=667; // 奇波第40帧，增益按命中时刻检查。
+  const duration=open.durationMs-167+667; // 星鸣第10帧开启增益，合击从完整后摇后起手，奇波第40帧命中。
   expect(strike(basic,joint).panel[52]??0).toBe(0);
   expect(strike(open,{...joint,delayMs:7999-duration}).panel[52]).toBe(700);
   expect(strike(open,{...joint,delayMs:8000-duration}).panel[52]??0).toBe(0);
   expect(strike(pet,joint).panel[52]).toBe(700);
   expect(run([open,joint]).rows.at(-1)?.skillStates?.[0].petRemainingMs).toBe(0);
+});
+
+it('西芙莉雅星鸣首击付木，露米从第53帧广播开始；星决首尾分付风木，四弦木超限独立延后',async()=>{
+  const team=assembleTeam(catalog,[{heroId:'107001',level:100,grade:4,pet:null,equipment:[]}]);
+  const basic=team.actions.find(a=>a.kind==='普攻')!;
+  const supply={...basic,parts:basic.parts!.map((p,i)=>i?p:{...p,produce:{风:2,木:2}})};
+  const echo=team.actions.find(a=>a.id.endsWith('paid:木1')&&a.kind==='星鸣技')!;
+  const ult=team.actions.find(a=>a.id.endsWith('paid:风2,木2'))!;
+  const input={actors:team.actors,waves:targetWave(),data:catalog.data,effects:[],strict:true};
+  for(const a of [echo,ult]) for (const segments of [[supply,a],team.replay([supply,a])]) {
+    const r=simulateRotation({...input,segments});
+    expect(r.completed).toBe(true);
+    const rows=r.rows.filter(x=>x.skillId===a.skillId);
+    const times=rows.map(x=>x.timeMs-supply.durationMs);
+    if (a===echo) {
+      expect(times).toEqual([167,167,350,650,950,2217,2300,2383,2467,2550,...Array(5).fill(4617)]);
+      expect(rows[1]).toMatchObject({type:'overload',marks:{风:3,木:1}});
+      expect(rows.filter(x=>x.derived==='露米响应')).toHaveLength(5);
+      expect(rows[0].skillStates![0].starRemainingMs).toBe(17833);
+    } else {
+      expect(times).toEqual([2217,2217,2350,2450,2550,2650,2650,2750,2750]);
+      expect(rows[1].marks).toMatchObject({风:0,木:3});
+      expect(rows[6]).toMatchObject({derived:'光隙透影',marks:{风:0,木:2}});
+      expect(rows[8].marks).toMatchObject({风:0,木:0});
+    }
+  }
+  const free=team.actions.find(a=>a.kind==='星鸣技'&&!a.requirePayment)!;
+  const fast=await solveRotation({...input,auto:true,actions:[free],segments:[],maxMs:167,waves:targetWave(1)});
+  expect(fast.solutions[0]).toMatchObject({killed:true,killTimeMs:167});
+  const flash=team.actions.find(a=>a.kind==='闪击')!;
+  expect(simulateRotation({...input,segments:[flash]}).rows.map(r=>r.timeMs)).toEqual([3184,3217,3250]);
 });
 
 it('光合叶片按本次在场秒数累积，切回时清空；机灵可爱重新入场生效',()=>{

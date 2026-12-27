@@ -1,5 +1,5 @@
 import { contactOf } from '../combat/formulas/contacts';
-import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, paymentFrames, projectileContacts, type BridgeWindow } from '../data/combatRules';
+import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, paymentFrames, projectileContacts, windTiming, type BridgeWindow } from '../data/combatRules';
 import { techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
 import type { RotationData, RotationSegment, RotationTiming } from './types';
@@ -85,6 +85,47 @@ export function volleyTimes(d:DamageComponent,timing:RotationTiming,duration:num
   if (flight>0) return times.map(ms=>ms+flight);
 }
 
+/** 西芙莉雅有两次独立付款，不能把全部印记行一起移到第一击。露米按响应广播
+ * 立即启动子动作，星鸣的五枚同帧弹道仍按动作末接触。只对已核实的形态启用。 */
+function symphoriaSchedule(owner:string,parts:readonly Part[],timings:RotationData['skills'],duration:number) {
+  const timing=timings[owner],echo=owner==='10700142';
+  if (timing.fps!==60 || duration!==playerDuration(timing,0)) return;
+  const ms=(frame:number)=>Math.round(frame*1000/timing.fps);
+  const events:Contact[]=[];
+  let last=0,hasWind=false,hasWood=false;
+  for (const [index,{part,skipped,derived}] of parts.entries()) {
+    const d=part.component;
+    if (index && (part.delayMs || part.beforeAction) || d.markParent || d.castOnly) return;
+    if (d.mark) {
+      const frame=derived==='光隙透影' ? windTiming.ultWind+windTiming.extra : echo ? windTiming.echoWood
+        : d.element==='风' ? windTiming.ultWind : windTiming.ultWood;
+      if ((frame===windTiming.ultWood ? !hasWood : !hasWind) || d.hits!==1) return;
+      events.push({index,hit:0,at:ms(frame)});
+      continue;
+    }
+    if (skipped || index && (Object.values(part.consume).some(Boolean) || Object.values(part.produce).some(Boolean))) return;
+    if (echo && d.nativeSkillId==='48005603' && d.nativeElementId===107001138 && d.hits===windTiming.lumi.length && timings['48005603']?.fps===timing.fps) {
+      for (const [hit,frame] of windTiming.lumi.entries()) events.push({index,hit,at:ms(windTiming.response+frame)});
+      continue;
+    }
+    if (d.nativeSkillId!==owner || derived || d.secondary) return;
+    const track=contactOf(d);
+    if (track?.player===0) {
+      for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:ms(frame)});
+      if (track.frames.includes(echo?windTiming.echoWood:windTiming.ultWind)) hasWind=true;
+      if (!echo && track.frames.includes(windTiming.ultWood)) hasWood=true;
+    } else {
+      const times=echo && volleyTimes(d,timing,duration);
+      if (!times) return;
+      for (const [hit,at] of times.entries()) events.push({index,hit,at});
+    }
+    last=index;
+  }
+  events.sort((a,b)=>a.at-b.at);
+  if (!events.length || events[events.length-1].at>duration) return;
+  return {owner,player:0,charge:0,events,last,tail:parts.length,paidAt:undefined};
+}
+
 /** 一次施放只用一套播放器和时钟。已录入行间等待、分支未对齐、弹道混合或
  * 多个普攻子动作时保留原有顺序；不把彼此独立的第 0 帧当作同时开始。 */
 export function contactSchedule(parts:readonly Part[],
@@ -94,6 +135,7 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if (owner==='10700142' || owner==='10700113') return symphoriaSchedule(owner,parts,timings,duration);
   // 幻惑之风两股同时发射，每股四次接触。用同一目标的重复间隔倒排，末轮按动作末估算。
   if (owner==='50018502' && parts.length===1 && !parts[0].skipped && parts[0].part.source==='pet' &&
     parts[0].part.component.nativeElementId===500185003 && parts[0].part.component.hits===8 && duration===playerDuration(timing,0)) {

@@ -2082,7 +2082,7 @@ export class RotationRunner {
     const rowStart=state.rows.length;
     const coffin=coffinPreview ? coffinSchedule(planned,this.input.data.skills,chainMs) : undefined;
     const schedule=joint ? jointSchedule(planned,this.input.data.skills,chainMs)
-      : coffin || (!tick && !summon && !field && !electric && !form && !isSymphoriaHero(hero || undefined)
+      : coffin || (!tick && !summon && !field && !electric && !form
       ? contactSchedule(planned,this.input.data.skills,chainMs) : undefined);
     const native=coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
@@ -2355,6 +2355,9 @@ export class RotationRunner {
     }
     const resolvePart=(item:PlannedPart,partIndex:number,onlyHit?:number):void=>{
       let part = item.part;
+      if (sym?.wind && sym.windEnd<=end) {
+        sym.wind=false; sym.whispers=0; sym.bloom=0; sym.windEnd=0;
+      }
       const firstInPart=!onlyHit;
       const gainEarth=earthHit && earthHit.index===partIndex && earthHit.hit===onlyHit;
       const grove=schedule?.owner==='50020901' && part.component.nativeElementId===forest.element;
