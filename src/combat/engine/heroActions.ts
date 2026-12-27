@@ -39,6 +39,8 @@ export interface HeroAction {
   note?: string;
 }
 export interface FormRule {
+  /** 预检不会合并、替换时钟时，可按同一播放器的命中逐次结算。 */
+  useContactFrames?: boolean;
   before(action: HeroAction, inventory: Readonly<Record<string, number>>): void;
   after?(action: HeroAction, receipt: ResourceChange): void;
   partyGain?(receipt: ResourceChange): void;

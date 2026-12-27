@@ -131,9 +131,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         if (/切换主控角色时不打断|蓄力所需时间减少|无敌状态|跳起时按攻击键|格挡敌方/.test(clause)) {
           return record('操作假设', '极限反击后可接跃击；蓄力加快、切换和无敌不额外折算伤害或自动改写间隔', ['utilityReport', 'continuations']);
         }
-        if (/业火|鬼手|普攻第三段|获得[12]枚暗印记/.test(clause)) return record('操作假设', '手动添加鬼手，每次实付一层业火；两暗选择同级强化分支，不扣暗印。命中产印由编辑器及支援准备处理', ['chiyoForm', 'compileChiyo', 'suggestedProduction']);
+        if (/业火|鬼手|普攻第三段|获得[12]枚暗印记/.test(clause)) return record('操作假设', '手动添加鬼手，每次实付一层业火；两暗选择同级强化分支，不扣暗印。命中产印由编辑器及支援准备处理', ['chiyoForm', 'chiyoPatterns', 'suggestedProduction']);
         if (/攻击力的|二段蓄力/.test(clause) && compiled.get(key)?.damage.some(d => d.formula)) {
-          return record('操作假设', '同级暗伤公式逐组取值，按技能正文总倍率校验全中估算，非独立帧证据', ['compileChiyo', 'resolveHeroFormula']);
+          return record('操作假设', '同级暗伤公式逐组取值，按播放器判定逐组校验，普三按四次连按、满蓄与星决按默认播放器全中估算', ['chiyoPatterns', 'resolveHeroFormula']);
         }
       }
       if (id === '11200261' && clause === '生命值低于50%的角色受治疗时，治疗效果提高30%') {
@@ -271,8 +271,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         for (const d of rows) if (d.reference) {
           const total = referenceGap(d, skill!.damage);
           if (total === undefined) continue;
-          const parts = skill!.damage.filter(part => part.block === d.key && !part.inactiveVariant);
-          if (!parts.length || parts.some(part => !part.formula || !part.native || !(part.hits > 0))) {
+          const parts = skill!.damage.filter(part => (part.referenceKey ?? part.block) === d.key && !part.reference && !part.inactiveVariant);
+          if (!parts.length || parts.some(part => (!part.nativeHits && (!part.formula || !part.native)) || !(part.hits > 0))) {
             return record('待确认', '参考合计缺少可归属的原生子段', links);
           }
           return record('配置冲突', `正文 ${d.ratio}% 与原生合计 ${Number(total.toFixed(3))}% 不符，只计所选子段，不补差额`,
@@ -281,7 +281,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         if (id==='11200101'&&rows.some(d=>d.key==='11200101:4')) return record('操作假设','第三型满蓄按蓄力九击后接释放四击，松键估在第92帧，提前释放只取播放器2的三击',[...links,'bindHeavyHits','11200110','11200141']);
         if (id==='10700301'&&rows.some(d=>d.castGroup==='10700301:3')) return record('操作假设','第三型持续接触按正文上限十击与六击，末段四击，207帧选择引爆分支',[...links,'bindHeavyHits','10700310']);
         if (rows.some(d => d.hitEvidence === 'contacts' || d.hitEvidence === 'ratio' || d.summon)) return record('操作假设', '按全中或召唤继承估算，不是实测', links);
-        const fallback = rows.filter(d => !d.reference && !d.native);
+        const fallback = rows.filter(d => !d.reference && !d.native && !d.nativeHits);
         if (fallback.length) {
           const sources: Record<string, string> = {
             '10800212:0': '智慧之灵撞击按本次召唤正文计伤，不补召唤期间的额外攻击',

@@ -36,6 +36,12 @@ export interface DamageComponent {
   native?: boolean;
   /** true = 该类别已有原生逐段时，正文合计只作参考，不计入输出轴。 */
   reference?: boolean;
+  /** 独立合计键只关联展示及校验，不改变旧轴动作键、施放分组和形态。 */
+  referenceKey?: string;
+  /** 分支存在多个播放器时，由已核实的动作选择具体轨道，帧号相对该播放器。 */
+  hitPlayer?: number;
+  /** 逐击使用不同元素的单行合计，按未应用定弦的数值校验。 */
+  baseTotal?: number;
   /** 正文里最近的【标签】，用于把段挂回子动作（极限反击、精准防御…）。 */
   tag?: string;
   /** 本地段所属的参考父行 key，未核对齐的合计另列入战斗审计。 */
@@ -257,6 +263,12 @@ export function parseSkill(
     idx++;
   }
 
+  // 兰香子重击省略基准。三组同级元素都是公式 2，独立命名以免后续旧键移位。
+  if (skill.id === '10101401') {
+    const heavy = /【重击】召唤魂影及魄影攻击敌方，并造成([\d.]+)%冰属性伤害/.exec(desc);
+    if (heavy) damage.push({ key: `${skill.id}:heavy`, name: '重击', label: `重击 · ${heavy[1]}%`, ratio: Number(heavy[1]),
+      basis: 'ATK', hits: 1, element: '冰', type: 'normal', category: '重击', tag: '重击', canCrit: true, sourceText: heavy[0] });
+  }
   // 诺诺只写「总伤害…%」，只能结合对应蓄力子技能的公式确认基准，不能全局默认攻击力。
   if (skill.id === '19900301') {
     const stages: DamageComponent[] = [];

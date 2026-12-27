@@ -1879,6 +1879,10 @@ export class RotationRunner {
     const form=hero && ['101010','103002','104001'].includes(hero) ? createFormRule(hero,grade,sequence,undefined,forms) : undefined;
     for (const [parent,original] of sequence.entries()) {
       let part = original;
+      if (part.component.reference || part.component.inactiveVariant) {
+        planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: '参考行或未生效的形态不参与结算' });
+        continue;
+      }
       if (part.beforeAction?.shieldLost) shieldUntil=0;
       if (original !== sequence[0]) plannedEnd += Math.max(0, original.delayMs);
       if (windUntil && plannedEnd >= windUntil) {
@@ -1946,10 +1950,6 @@ export class RotationRunner {
       }
       let windHit: number | undefined;
       const { mark, markParent, petSpend } = part.component;
-      if (part.component.reference || part.component.inactiveVariant) {
-        planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: '参考行或未生效的形态不参与结算' });
-        continue;
-      }
       if (markParent) {
         if (!paidMarks.has(markParent)) planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: '本次没有支付对应印记' });
         continue; // 实付后统一生成，避免手填附伤重复计入。
@@ -2113,7 +2113,7 @@ export class RotationRunner {
     const rowStart=state.rows.length;
     const coffin=coffinPreview ? coffinSchedule(planned,this.input.data.skills,chainMs) : undefined;
     const schedule=joint ? jointSchedule(planned,this.input.data.skills,chainMs)
-      : coffin || (!tick && !summon && !field && !electric && !form
+      : coffin || (!tick && !summon && !field && !electric && (!form || form.useContactFrames)
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
     const native=coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];

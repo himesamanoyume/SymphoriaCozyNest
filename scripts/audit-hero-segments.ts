@@ -7,20 +7,23 @@
  *   1. 有伤害正文、但一个本地段都没挂上的技能
  *   2. 正文行在本地没有对应（按「类别 · 名称」汇总）
  *   3. 本地段缺名字 / 缺属性结构
- *   4. 参考父行与子段总和对不上（超过 1%）
+ *   4. 参考父行与子段基础倍率不符（超出正文取整容差）
  */
 import { readFileSync } from "node:fs";
 import { buildSegments, mergeSegments, type HeroSegmentBundle } from "../src/logic/heroSegments";
 import { parseSkill } from "../src/logic/skills";
+import { referenceGap } from '../src/combat/engine/actionEvidence';
+import type { HeroSkillsMap } from '../src/logic/loadout';
 
 const read = (name: string) => JSON.parse(readFileSync(`public/data/${name}.json`, "utf8"));
 
-const skills = read("hero-skills");
+const skills: HeroSkillsMap = read("hero-skills");
 const bundle: HeroSegmentBundle = {
   local: read("hero-damage-local"),
   names: read("hero-element-names"),
   tree: read("hero-skill-tree"),
   attrs: read("hero-element-attrs"),
+  formulas: read('hero-formulas'),
 };
 
 const noSegments: string[] = [];
@@ -33,13 +36,13 @@ let textRows = 0;
 let segments = 0;
 
 for (const [heroId, hero] of Object.entries(skills)) {
-  for (const skill of (hero as { skills: { id: string; title: string; levels: { level: number; description: string }[] }[] }).skills) {
+  for (const skill of hero.skills) {
     const level = skill.levels[skill.levels.length - 1];
     const text = parseSkill(skill, level.description, level.level);
     if (!text.damage.length) continue;
     skillCount += 1;
     textRows += text.damage.length;
-    const found = buildSegments(heroId, skill.id, level.level, text, bundle, (hero as { name: string }).name);
+    const found = buildSegments(heroId, skill.id, level.level, text, bundle, hero.name);
     segments += found.length;
     for (const segment of found) {
       if (!bundle.names.elements[String(segment.el)]) noName.add(segment.el);
@@ -55,7 +58,7 @@ for (const [heroId, hero] of Object.entries(skills)) {
     }
     const merged = mergeSegments(text, found, bundle);
     for (const row of merged) {
-      if (row.native || row.reference) continue;
+      if (row.native || row.nativeHits || row.reference) continue;
       // 印记超限 / 灼烧 / 真伤 是自成一体的机制行，本来就是正文数值，不算缺口。
       if (row.type !== "normal" || /印记|灼烧|真伤|超限/.test(row.name)) continue;
       const key = `${row.category} · ${row.name}`;
@@ -63,9 +66,8 @@ for (const [heroId, hero] of Object.entries(skills)) {
     }
     for (let i = 0; i < merged.length; i += 1) {
       if (!merged[i].reference) continue;
-      let total = 0;
-      for (const row of merged) if (row.block === merged[i].key) total += row.ratio * row.hits;
-      if (Math.abs(total - merged[i].ratio) > Math.max(0.5, merged[i].ratio * 0.01)) {
+      const total = referenceGap(merged[i], merged);
+      if (total !== undefined) {
         mismatch.push(`${heroId}/${skill.id} 「${merged[i].name}」正文 ${merged[i].ratio}% ↔ 子段 ${total.toFixed(1)}%`);
       }
     }

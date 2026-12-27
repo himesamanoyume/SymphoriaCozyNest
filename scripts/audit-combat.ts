@@ -107,7 +107,7 @@ for (const [id, hero] of Object.entries(heroes)) for (const skill of hero.skills
         review.push(`${key} ${d.key} ${d.name} 正文 ${d.ratio} 子段 ${sum.toFixed(2)}`);
         track('合计差异', d.key, d.tag ?? d.category, row.level);
       }
-    } else if (!d.native && !d.mark && !d.markParent) {
+    } else if (!d.native && !d.nativeHits && !d.mark && !d.markParent) {
       fallback++;
       track('正文回退', d.key, d.tag ?? d.category, row.level);
       if (argv.includes('--details')) console.log(`正文回退 ${key} ${d.key} ${d.name}`);

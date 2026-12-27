@@ -6,6 +6,8 @@ import type { DamageComponent } from '../../logic/skills';
 export const alternateOnly = new Set([107001244, 107001233, 107001237, 107001241, 108001263, 108001261, 109002439]);
 
 export function skipSource(skill: string, owner: string) {
+  // 反击正文提到可派生跃击，跃击和鬼手仍由普攻页单独选择。
+  if (skill === '10400121' && owner === '10400111') return true;
   // 智慧之灵的图腾和冲刺是并列行为，不能三套图腾同时归入星鸣本体。
   return skill === '10800212' && (owner === '48006101' || owner.startsWith('480068'));
 }
@@ -210,4 +212,8 @@ export function labelStages(id: string, out: DamageComponent[], cn: (n: number) 
     let next = 0;
     for (const [i, d] of out.entries()) if (basic.includes(d)) out[i] = basic[next++];
   }
+}
+
+export function retainSegmentKey(child: DamageComponent) {
+  return child.nativeElementId === 112002053;
 }

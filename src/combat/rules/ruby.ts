@@ -1,13 +1,11 @@
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 import { resolveHeroFormula, type HeroFormulas } from '../formulas/hero';
+import { bindContactFrames } from '../formulas/contacts';
 
 /** 同一元素 139 在四个子动作内复用。以子动作和形态区分实际段，不能将 12 次施放折为一次，
  * 也不能把 10300205 下无等级覆盖、无窗口的终结副本算进来。旧键保留原来的独立段语义。 */
-export function compileRuby(skill: ParsedSkill, damage: DamageComponent[], formulas: HeroFormulas, grade: number) {
-  const block = '10300201:1';
-  const parent = damage.find(d => d.key === block && d.reference);
-  const old = damage.filter(d => d.block === block);
-  if (!parent || old.length !== 2 || !skill.description.includes('至多12连段')) {
+export function compileRuby(skill: ParsedSkill, parent: DamageComponent, old: DamageComponent[], formulas: HeroFormulas, grade: number) {
+  if (old.length !== 2 || !skill.description.includes('至多12连段')) {
     throw Error(`红宝石强化普攻缺少动作或正文 Lv${skill.level}`);
   }
   // 终结标签 hit1~4；其余 11 段共 (920-4×40)/20=38 击。
@@ -25,10 +23,8 @@ export function compileRuby(skill: ParsedSkill, damage: DamageComponent[], formu
       formula: { id: rule.evidence.formula, rows: rule.evidence.rows, ratio: rule.ratio, baseRatio: rule.baseRatio, gradeBonusBp: rule.gradeBonusBp },
       sourceText: `${parent.sourceText} · 按整套合计与终结倍率推算，本段按${hits}击估算。` };
   });
-  const total = chain.reduce((sum, d) => sum + d.formula!.baseRatio * d.hits, 0);
-  if (Math.abs(total - parent.ratio) > 0.001) throw Error(`红宝石强化普攻合计不符 Lv${skill.level}`);
-  skill.legacyDamage = [...(skill.legacyDamage ?? []), ...old];
-  const at = damage.indexOf(old[0]);
-  if (damage[at + 1] !== old[1]) throw Error('红宝石旧版强化段顺序变化');
-  damage.splice(at, old.length, ...chain);
+  for (const d of old) bindContactFrames(d);
+  skill.legacyDamage = [...(skill.legacyDamage ?? []), ...old.map(d => ({ ...d, ratio: d.formula!.ratio,
+    label: `${d.name} · ${d.formula!.ratio}% ×${d.hits}` }))];
+  return chain;
 }

@@ -33,12 +33,17 @@ export function indexCastParts(castPlans: RotationCastPlan[]) {
   return map;
 }
 
+const legacyUltimate = [95, 572, 11, 14].map(el => `10400113:0:hit:${el}`);
+function legacyCastNext(parts: RotationSegment[], key: string) {
+  return legacyUltimate[parts.length] === key && parts.every((p, i) => p.component.key === legacyUltimate[i]);
+}
+
 /** 手填、导入和自动候选遵循同一施放分组、前置和付印规则。 */
 export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSkill[], actionMeta: Map<string, ActionMeta>,
   planPartMap: ReturnType<typeof indexCastParts>) {
   const result = resolveAxis(axis, rotationParsed);
   // 旧键可以由编译器映射到新行，但旧形态、参考行和失效技能不能从回放中静默消失。
-  const unsupported = result.resolvedAxis.filter(item => !actionMeta.has(item.component.key));
+  const unsupported = result.resolvedAxis.filter(item => item.component.reference || item.component.inactiveVariant || !actionMeta.has(item.component.key));
   const resolved = { ...result, unresolvedAxis: [...result.unresolvedAxis, ...unsupported] };
   type Group = { plan: RotationCastPlan; startIndex: number; nextIndex: number; parts: RotationSegment[] };
   const out: RotationSegment[] = [];
@@ -69,7 +74,7 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
   const byId = new Map(resolved.resolvedAxis.map(item => [item.id, item]));
   for (const segment of axis) {
     const found = byId.get(segment.id);
-    if (!found) continue;
+    if (!found || found.component.reference || found.component.inactiveVariant) continue;
     const meta = actionMeta.get(found.component.key);
     if (!meta) continue;
     const part: RotationSegment = {
@@ -103,12 +108,14 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
     }
     const samePayment = current && current.plan.id === info.plan.id && (found.component.mark || found.component.markParent)
       && info.index >= current.nextIndex;
-    if (!current || current.plan.id !== info.plan.id || (!samePayment && current.nextIndex !== info.index)) {
+    // v1 的整套星决按 95、572、11、14 保存。保留每行的键和手填条件，只按旧顺序识别同一次施放。
+    const legacyNext = current?.plan.id === info.plan.id && legacyCastNext(current.parts, found.component.key);
+    if (!current || current.plan.id !== info.plan.id || (!samePayment && !legacyNext && current.nextIndex !== info.index)) {
       flush();
       current = { plan: info.plan, startIndex: info.index, nextIndex: info.index, parts: [] };
     }
     current.parts.push(part);
-    current.nextIndex = info.index + 1;
+    current.nextIndex = legacyNext ? current.plan.parts.length : info.index + 1;
   }
   flush();
   return { resolved, segments: out };

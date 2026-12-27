@@ -12,7 +12,7 @@ import {solveRotation} from '../../src/rotation/solve';
 import {computeDamage,DEFAULT_TARGET} from '../../src/logic/damage';
 import {executeComponent} from '../../src/logic/petOutput';
 import {petPrograms} from '../../src/combat/rules/petProgram';
-import {bridgeWindows} from '../../src/data/combatRules';
+import {bridgeWindows,contactFrames} from '../../src/data/combatRules';
 import {packPanel} from '../../src/logic/damageBatch';
 import {petEffectAt} from '../../src/logic/petEffects';
 import {resolvedVulnerability} from '../../src/logic/effects';
@@ -167,11 +167,56 @@ function add(d:Pick<DamageComponent,'nativeSkillId'|'nativeElementId'|'hits'>) {
 const fpsBySkill=new Map(Array.from(db.rows('skill-timing'),r=>[+r[0],+r[6]]));
 // 原始轨道按动作、播放器、元素分别数，不让两组同倍率的错配被总和抵消。
 const directBasics = new Set(['102001','111001','112001','199001','199002']);
-let heroBuilds=0, checkedFrames=0;
+const fourthShots=raw.shots.filter(s=>s.skill===10101004 && s.player===0 && !s.group && s.enabled && s.bullet===101010001);
+verify(same(fourthShots.map(s=>s.frame),[10,14,18,22]),'涂山小玉第四段发射次数');
+let heroBuilds=0, checkedFrames=0, patternFrames=0, aggregateChecks=0;
+// 先从对敌注入反查完整分支，不从页面候选推断该分支应有的元素。
+const selectedTracks: [string,number,number][] = [
+  ['01:0',1,0],['01:0',2,0],['01:0',3,0],['01:0',3,1],['01:0',3,2],['01:0',3,3],['01:0',4,0],['01:0',5,0],
+  ['01:2',10,1],['01:3',10,0],['01:4',15,0],['01:5',11,0],['12:0',12,0],['12:1',26,0],['13:0',13,0],
+  ['21:0',21,0],['21:1',25,0],['21:2',49,1],
+];
+const expectedTracks=selectedTracks.map(([block,suffix,player])=>{
+  const owner=10400100+suffix;
+  const events=raw.tracks.filter(t=>t.skill===owner && t.enabled && t.group===0 && t.player===player && references.has(`${owner}:${t.el}`))
+    .sort((a,b)=>a.frame-b.frame).map(t=>[t.el,t.frame]);
+  return {block:`104001${block}`,owner:String(owner),player,events};
+});
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
+  const totals=damage.filter(d=>d.reference);
+  for(const ref of totals) {
+    const parts=damage.filter(d=>!d.reference && (d.referenceKey??d.block)===ref.key);
+    const total=parts.reduce((n,d)=>{
+      if(d.nativeHits) return n+d.nativeHits.reduce((s,[,el])=>s+ratios.get(`${[112001169,112001180].includes(el)?11200110:d.nativeSkillId}:${lv}:${el}:0`)!,0);
+      return n+ratios.get(`${d.nativeSkillId}:${lv}:${d.nativeElementId}:0`)!*d.hits;
+    },0);
+    verify(parts.length>0 && (parts.length>1||parts[0].hits>1) && Math.abs(total-ref.ratio)<=0.501,`正文独立反算 ${ref.key}@${lv}:${grade} ${total}/${ref.ratio}`);
+    aggregateChecks++;
+  }
+  if(id==='104001') {
+    const actual=damage.filter(d=>!d.reference&&!d.secondary);
+    for(const {owner,player,block,events} of expectedTracks) {
+      const rows=actual.filter(d=>d.block===block&&d.nativeSkillId===owner && (d.hitPlayer??contactFrames[owner]?.[d.nativeElementId!]?.player)===player);
+      const compiledHits=rows.flatMap(d=>d.hitFrames?.map(frame=>[d.nativeElementId,frame])??[]);
+      verify(events.length>0 && same(events,compiledHits),`源千代分支 ${block}/${owner}/${player}@${lv}:${grade}`);
+      patternFrames+=events.length;
+    }
+    verify(actual.reduce((n,d)=>n+d.hits,0)===expectedTracks.reduce((n,t)=>n+t.events.length,0),`源千代额外判定 ${lv}:${grade}`);
+  }
   if(id==='107003'||id==='112001')checkHeavy(id,grade,lv,damage);
+  if(id==='101010') verify(damage.find(d=>d.nativeElementId===101010107)?.hits===fourthShots.length,'第四段按每发一次接触估算');
+  if(id==='101007'||id==='107003'||id==='101010') {
+    const groups = id==='101007' ? [[10100710,1,0,[101007098,101007029,101007104]]] as const
+      : id==='101010' ? [[10101002,0,0,[101010084,101010150]]] as const
+      : [[10700301,0,1,[107003122]],[10700302,0,0,[107003008,107003010]],[10700303,0,0,[107003116,107003202]]] as const;
+    for(const [owner,player,trackGroup,els] of groups) for(const el of els) {
+      const frames=object(el).refs.filter((r:Ref)=>r.enabled&&r.player===player&&r.group===trackGroup&&r.skill===owner&&/^get_element(Base|Id)Datas\[\d+\]$/.test(r.route));
+      const row=damage.find(d=>d.nativeSkillId===String(owner)&&d.nativeElementId===el);
+      verify(frames.length>0&&frames.length===row?.hits,`分支命中 ${owner}/${el}@${lv}:${grade}`);
+    }
+  }
   if(directBasics.has(id)) {
     const rows=damage.filter(d=>d.block===`${id}01:0`);
     const byStage=new Map<string,number>();
@@ -451,7 +496,7 @@ for(const maxMs of [1916,1917,1946,1947,1977,2417,4476,4477]) {
 }
 const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{...levelReport,unresolved:levelReport.unresolved.size},
   groups:distribution(tracks,x=>x.status),timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
-  heroBuilds,checkedFrames,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
+  heroBuilds,checkedFrames,patternFrames,aggregateChecks,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
   resistanceSamples:resistances.length,gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
   heavyChecks:heavyChecks.length,heavyHits:heavyChecks.reduce((n,v)=>n+v.hits,0),switchChecks:switchChecks.length,
   propertyRefs:distribution(statusEffects,s=>s.evidence),switchRefs:distribution(switches,s=>classifyReference(s.refs)),petPayments:distribution(petPayments,s=>s.scope),

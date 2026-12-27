@@ -183,6 +183,23 @@ test('排轴模拟的输出轴预设与毕业搭配完全隔离', async ({ page 
   expect(stores).toEqual({ builds: ['毕业预设U'], rotation: ['排轴预设R'] });
 });
 
+test('排轴源千代的正文合计不可加入轴，真实攻击可录入并刷新', async ({ page }) => {
+  await page.goto('/rotation');
+  const main = page.getByRole('region', {name:'排轴设置'});
+  await main.getByRole('button', {name:/西芙莉雅/}).first().click();
+  await page.locator('.cbx-input').fill('源千代');
+  await page.getByRole('option').filter({ hasText: '源千代' }).first().click();
+  const card = page.locator('.rotation-skill-card').first();
+  await expect(card.locator('.is-reference')).toHaveCount(11);
+  await expect(card.locator('.is-reference button')).toHaveCount(0);
+  await expect(card.locator('.is-reference').first()).toContainText('1241%');
+  await addMainSkillRow(page, '百斩·一瞬', '星鸣技 · 第1组');
+  await expect(page.locator('.axis-seg')).toHaveCount(1);
+  await expect(page.locator('.axis-seg')).toContainText('星鸣技 · 第1组');
+  await page.reload();
+  await expect(page.locator('.axis-seg')).toContainText('星鸣技 · 第1组');
+});
+
 test('队友技能在技能列和添加伤害段菜单中匹配到各自图标', async ({ page }) => {
   await page.goto('/rotation');
   await expect(page.locator('.rotation-page')).toBeVisible({ timeout: 20_000 });

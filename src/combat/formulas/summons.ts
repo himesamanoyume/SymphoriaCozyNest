@@ -1,6 +1,6 @@
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 import type { HeroSegmentBundle } from '../../logic/heroSegments';
-import { resolveHeroFormula } from './hero';
+import { baseTotal, matchesTotal, nativeAttack, type SegmentGroup } from './segmentGroups';
 
 export function isSummonHit(d: DamageComponent): boolean {
   return d.summon ?? (!!d.nativeSkillId?.startsWith('48') || d.nativeAction === '露米' || d.name === '露米');
@@ -30,40 +30,30 @@ const attacks: Record<string, Attack> = {
 
 /** 保留旧轴的原生元素键。跨页的星决召唤仍按星决所选等级编译，而不是沿用星鸣等级。 */
 export function compileSummons(skill: ParsedSkill, data: HeroSegmentBundle | undefined, grade: number, legacy: Map<number, string>) {
-  const rows = new Map<string, DamageComponent[]>();
+  const rows = new Map<string, SegmentGroup>();
   for (const text of skill.damage) {
     const rule = attacks[text.key];
     if (!rule) continue;
     const { owner, parts, name } = rule;
     const fallback = { ...text, name, summon: true, summonCast: !!rule.cast,
       sourceText: `${text.sourceText} · 按角色面板估算。${owner.startsWith('480141') ? '计时轴未手填木棺周期时按每3秒自动攻击。' : '勇气之灵在毕业搭配按录入攻击结算，排轴模拟按40秒内轮换攻击估算。'}` };
-    rows.set(text.key, [fallback]);
+    rows.set(text.key, { text: fallback, parts: [] });
     const parent = skill.id;
     if (data?.tree.skills[owner]?.[1] !== parent || !data.formulas) continue;
     const children: DamageComponent[] = [];
-    let sum = 0;
     for (const [elementId, hits] of parts) {
-      const ref = { skillId: owner, level: skill.level, elementId };
-      const formula = resolveHeroFormula(data.formulas, ref, grade);
-      const local = data.local.skills[owner]?.[skill.level]?.find(([id]) => id === elementId);
-      const config = data.formulas.elements[elementId];
-      const element = ['无','火','风','地','木','冰','水','雷','光','暗'][config?.element];
-      if (!local || formula?.kind !== 'damage' || formula.baseRatio !== local[1] || element !== text.element
-        || formula.basis !== text.basis || ![1, 2].includes(config.type)) break;
       const partName = parts.length > 1 ? `${name} · 第${children.length + 1}组` : name;
       const oldKey = legacy.get(elementId);
       const moved = owner === '48014102' ? `10101412:seg:${elementId === 480141018 ? 2 : 3}` : undefined;
       const key = parts.length === 1 ? text.key : oldKey ?? `${skill.id}:summon:${elementId}`;
-      sum += formula.baseRatio * hits;
-      children.push({ ...fallback, key, name: partName, hits, native: true, nativeAction: name,
-        label: `${partName} · ${formula.ratio}%${hits > 1 ? ` ×${hits}` : ''}`,
+      const attack = nativeAttack(skill, data, grade, text, owner, elementId, hits, key, partName);
+      if (!attack) break;
+      children.push({ ...fallback, ...attack, nativeAction: name, nativeLabel: data.names.elements[elementId]?.[0],
         legacyKey: moved ?? (oldKey && key !== oldKey ? oldKey : undefined), block: parts.length > 1 ? text.key : undefined,
-        nativeSkillId: owner, nativeElementId: elementId, recovery: config.recovery, nativeLabel: data.names.elements[elementId]?.[0],
-        hitEvidence: rule.evidence ?? 'label', ratio: formula.ratio, formula: { id: formula.evidence.formula,
-          rows: formula.evidence.rows, ratio: formula.ratio, baseRatio: formula.baseRatio, gradeBonusBp: formula.gradeBonusBp } });
+        hitEvidence: rule.evidence ?? 'label' });
     }
-    if (children.length !== parts.length || Math.abs(sum - text.ratio) > 0.501) continue;
-    rows.set(text.key, parts.length > 1 ? [{ ...fallback, reference: true }, ...children] : children);
+    if (children.length !== parts.length || !matchesTotal(baseTotal(children), text.ratio)) continue;
+    rows.set(text.key, { text: fallback, parts: children });
   }
   return rows;
 }

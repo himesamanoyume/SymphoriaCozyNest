@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { compileSkills, suggestedProduction } from '../../src/combat/axisCompiler';
 import { mainLedger } from '../../src/combat/engine/axisFacts';
+import { referenceGap } from '../../src/combat/engine/actionEvidence';
 import { teamReplay } from '../../src/combat/replayTeam';
 import { DEFAULT_TARGET } from '../../src/logic/damage';
 import { planSupports } from '../../src/logic/teamSolve';
@@ -22,7 +23,8 @@ it('源千代十二级：五段普攻、蓄力分档、鬼手强化和星决倍�
     const { all, skills } = setup(grade, level);
     const sum = (k: string) => all.filter(d => d.block === id + k).reduce((n,d) => n + d.ratio * d.hits, 0);
     const scale = (9 + level) / 10;
-    expect(sum('01:0')).toBeCloseTo((591 + (grade === 6 ? 451 : 0)) * scale);
+    // 前两段 20 + 15 + 15 + 20；六定弦只翻倍其余 521%。
+    expect(sum('01:0')).toBeCloseTo((591 + (grade === 6 ? 521 : 0)) * scale);
     expect(sum('01:2')).toBeCloseTo(90 * scale * (grade >= 2 ? 2 : 1));
     expect(sum('01:3')).toBeCloseTo(265 * scale * (grade >= 2 ? 2 : 1));
     expect(sum('12:0')).toBeCloseTo(370 * scale);
@@ -33,8 +35,23 @@ it('源千代十二级：五段普攻、蓄力分档、鬼手强化和星决倍�
       expect(d.chargedVariant!.ratio).toBeCloseTo(d.ratio * 1.5);
     }
     const echo = skills.find(s => s.id === '10400112')!;
-    expect(echo.damage.map((d, i) => suggestedProduction(echo, d, echo.damage.slice(0, i)))).toEqual([{ 暗: 1 }, {}, {}]);
+    expect(echo.damage.map((d, i) => suggestedProduction(echo, d, echo.damage.slice(0, i)))).toEqual([{}, { 暗: 1 }, {}, {}]);
   }
+});
+
+it('正文只核对本分支，鬼手按键之间独立，星携不会把派生跃击当成额外攻击', () => {
+  const { skills, all } = setup(6);
+  const refs=all.filter(d=>d.reference);
+  expect(refs).toHaveLength(11);
+  expect(refs.filter(d=>d.key.includes(':hand:')).map(d=>d.ratio)).toEqual([189,189,252]);
+  expect(all.filter(d=>d.block==='10400101:0').reduce((n,d)=>n+d.hits,0)).toBe(31);
+  expect(all.filter(d=>d.block==='10400121:0').map(d=>d.hits)).toEqual([1,8]);
+  expect(skills.find(s=>s.id==='10400121')!.damage.filter(d=>!d.reference)).toHaveLength(4);
+  expect(all.filter(d=>d.block==='10400101:2').map(d=>[d.key,d.nativeElementId,d.hits])).toEqual([['10400101:2:hit:115',104001116,3]]);
+  expect(all.filter(d=>d.block==='10400101:3').flatMap(d=>d.hitFrames!)).toEqual([120,126,132,180,187,194,201,208,215]);
+  for(const ref of refs) expect(referenceGap(ref,all)).toBeUndefined();
+  const basic=refs.find(d=>d.key==='10400101:0')!;
+  expect(referenceGap({...basic,ratio:1243},all)).toBeCloseTo(1241.1);
 });
 
 it('鬼手按实际业火和行前暗印结算，三段限四次，满蓄只发一次定弦奖励', () => {

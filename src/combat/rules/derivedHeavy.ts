@@ -43,8 +43,10 @@ export function bindHeavyHits(d:DamageComponent,formulas:HeroFormulas,level:numb
   d.hits=hits.length;
   const total=Number(hits.reduce((n,t)=>n+t[2],0).toFixed(6));
   d.ratio=total/d.hits;
+  d.baseTotal = base;
   d.label=`${d.name} · 合计${total}%（${d.hits}击）`;
   d.sourceText+=abby?' · 按持续接触至本段上限估算，末段首击判定付款。':' · 蓄力九击后接释放四击，按第92帧松键估算。';
+  return true;
 }
 
 type Form = 2 | 3;

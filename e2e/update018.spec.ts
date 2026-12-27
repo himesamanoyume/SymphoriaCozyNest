@@ -33,6 +33,13 @@ test('源千代主控、薄金鬼和新灵子可配置、结算并导入笔记',
   }
   await pick('.build-left .member-hero button', '源千代');
   await expect(page.locator('.build-left .member-hero')).toContainText('源千代');
+  const basic = page.locator('.skill-block').filter({ hasText: '乱刀·断界' }).first();
+  await expect(basic.locator('.is-reference')).toHaveCount(6);
+  await expect(basic.locator('.is-reference').first()).toContainText('普攻');
+  await expect(basic.locator('.is-reference').first()).toContainText('1241%');
+  await basic.locator('.is-reference .term').first().click();
+  await expect(page.locator('.term-tip.is-pinned')).toContainText('不会重复计入输出轴');
+  await page.keyboard.press('Escape');
   await pick('.axis-dock .cbx-display', '百斩·一瞬');
   await pick('.axis-dock .cbx-display', '普攻第三段 · 第1组');
   await pick('.axis-dock .cbx-display', '鬼手 · 普攻第三段');

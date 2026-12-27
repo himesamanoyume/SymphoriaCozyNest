@@ -28,6 +28,28 @@ function setup(id:string,grade=0) {
   return {input,cast,skills,plans,meta};
 }
 
+it('源千代旧星决顺序只扣一次费用，按默认播放器逐击回放，参考行不可执行',()=>{
+  const {skills,plans,meta,input}=setup('104001');
+  const index=indexCastParts(plans);
+  const saved=[95,572,11,14].map((el,i)=>({id:String(i),componentKey:`10400113:0:hit:${el}`,hits:1,groupId:null,consume:{},produce:{}}));
+  const old=assembleAxis(saved,skills,meta,index);
+  expect(old.resolved.unresolvedAxis).toEqual([]);
+  expect(old.segments).toHaveLength(1);
+  expect(old.segments[0].parts?.map(p=>p.id)).toEqual(['0','1','2','3']);
+  const actors=[{...input.actors[0],energyInitial:100,energyMax:100}];
+  const actual=simulateRotation({...input,actors,segments:[{...old.segments[0],energyCost:60}]});
+  const current=simulateRotation({...input,actors,segments:[{...plans.find(p=>p.kind==='星决技')!.segment,energyCost:60}]});
+  for(const result of [actual,current]) {
+    expect(result.rows.map(r=>r.timeMs)).toEqual([1667,1833,2017,2200,2400,3533,4667]);
+    expect(result.rows.at(-1)!.energy[0].hero).toBeCloseTo(40);
+    expect(result.rows.map(r=>r.calculations![0].result.component.nativeElementId)).toEqual([104001095,104001095,104001095,104001095,104001014,104001572,104001011]);
+  }
+  expect(actual.totalDamage).toBe(current.totalDamage);
+  const bad=assembleAxis([{...saved[0],componentKey:'10400113:0'}],skills,meta,index);
+  expect(bad.resolved.unresolvedAxis).toHaveLength(1);
+  expect(bad.segments).toHaveLength(0);
+});
+
 it('星临者星鸣按真实奇偶帧交错，致命一击截停，手填、搜索与复算使用同一时钟',async()=>{
   const {cast,input,skills,plans,meta}=setup('199001',1);
   const runner=createRotationRunner(input);

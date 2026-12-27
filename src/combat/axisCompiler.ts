@@ -8,7 +8,6 @@ import { compileCoffin } from './rules/coffin';
 import { compileBalance } from './rules/balance';
 import { compileCourage } from './rules/courage';
 import { compileElectric } from './rules/electric';
-import {bindHeavyHits} from './rules/derivedHeavy';
 import { gradedSpecialHeavy } from './rules/marks';
 import { bindDirectCost } from './rules/paymentWindow';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
@@ -63,11 +62,9 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       parsed.damage = legacy.length ? damage.filter(d => !legacy.includes(d)) : damage;
     } else {
       const summons = compileSummons(parsed, undefined, grade, new Map());
-      parsed.damage = parsed.damage.flatMap(d => summons.get(d.key) ?? [d]);
+      parsed.damage = parsed.damage.flatMap(d => summons.get(d.key)?.text ?? d);
     }
-    if (bundle?.formulas && (skill.id==='10700301'||skill.id==='11200101')) {
-      for(const d of parsed.damage)bindHeavyHits(d,bundle.formulas,rec.level,grade);
-    } else if (skill.id === '10700301' && grade >= 4) {
+    if (!bundle?.formulas && skill.id === '10700301' && grade >= 4) {
       for (const d of parsed.damage) if (!d.native && d.castGroup === '10700301:3') {
         d.ratio = Math.round(d.ratio * 110) / 100;
         d.label = `${d.name} · ${d.ratio}%`;
@@ -130,7 +127,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
   if (heroId === '101014' && grade >= 4) {
     const echo = compiled.find(s => s.id === '10101412');
     if (echo) {
-      const initial = echo.damage.filter(d => (d.block ?? d.key) === '10101412:1');
+      const initial = echo.damage.filter(d => (d.block ?? d.key) === '10101412:1' || d.key === '10101412:1:total');
       echo.legacyDamage = [...(echo.legacyDamage ?? []), ...initial];
       echo.damage = echo.damage.filter(d => !initial.includes(d));
     }
@@ -154,6 +151,7 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
 
 /** 仅在编辑器新增时建议产出，不修写手填数据。子动作不能借用同页其他招式的印记。 */
 export function suggestedProduction(skill: ParsedSkill, component: DamageComponent, previous: DamageComponent[]) {
+  if (component.reference || component.inactiveVariant) return {};
   if (component.petGain) return { ...component.petGain };
   if (component.mark || component.markParent || component.secondary) return {};
   const capped = cappedUltimate(skill.id, skill.description);

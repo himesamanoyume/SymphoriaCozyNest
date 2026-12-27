@@ -21,7 +21,7 @@ it('阿比、姬瑟贝露、米砂和涂山小玉各级按动作轨道核对，�
     ['10200101', { 0: [1, 2, 3, 1, 5, 1, 1, 4, 4, 1], 1: [2, 2] }],
     ['10200113', { 0: [4, 1, 7] }], ['10200122', { 0: [1, 1, 1], 1: [1, 4] }],
     ['10700313', { 0: [11, 1] }], ['11200113', { 0: [3, 3, 1, 1] }], ['10700201', { 0:[2,4,11,8,1], 1: [7] }], ['10700212',{0:[12,6]}],
-    ['10700301', { 0: [1, 1, 2, 2, 3, 1, 1, 1], 1: [1, 3], 2: [1, 3] }],
+    ['10700301', { 0: [1, 2, 4, 2, 2, 1, 1, 1], 1: [1, 3], 2: [1, 3] }],
     ['11200101', { 0: [1, 1, 1, 2, 1, 2, 1, 4, 1, 2, 1], 1: [2, 1, 2], 2: [2, 1, 2], 3: [3], 5: [3], 6:[1,2] }], ['10101001', { 3: [1, 4] }],
     ['10700321',{0:[1,3]}],['10700222',{1:[8,1]}],['10900121',{0:[3,1]}],
   ] as const) {
@@ -37,7 +37,7 @@ it('阿比、姬瑟贝露、米砂和涂山小玉各级按动作轨道核对，�
 });
 
 it('同一段的多组交替命中共用施放，形态0以外的接触不叠加', () => {
-  for (const [id, casts, hits] of [['10700301', 4, 12], ['11200101', 5, 17]] as const) {
+  for (const [id, casts, hits] of [['10700301', 4, 14], ['11200101', 5, 17]] as const) {
     const basic = compile(id).damage.filter(d => d.block === `${id}:0`);
     expect(axisFacts(basic.map(entry))).toMatchObject({ castsByKind: { 普攻: casts }, hits });
     expect(basic.every(d => d.hitFrames ? d.hitEvidence==='windows' && d.hitFrames.length===d.hits : d.hitEvidence==='ratio')).toBe(true);
@@ -87,7 +87,8 @@ it('法兰塔四段普攻与三次可选追击分开，每次追击只记一次�
 
 it('阿比第三型保留三段独立倍率与原末段键，不额外计入蓄力轨道', () => {
   const { damage } = compile('10700301');
-  const rows = damage.filter(d => d.name.startsWith('重击第三型'));
+  const rows = damage.filter(d => d.name.startsWith('重击第三型') && !d.reference);
+  expect(damage.filter(d => d.name.startsWith('重击第三型') && d.reference).map(d => d.ratio)).toEqual([252, 378, 672]);
   expect(rows.map(d => d.ratio*d.hits)).toEqual([252, 378, 672]);
   expect(rows.map(d=>d.hits)).toEqual([10,6,4]);
   expect(rows[2].key).toBe('10700301:3');

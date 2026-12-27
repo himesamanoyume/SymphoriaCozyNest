@@ -14,7 +14,8 @@ const get = (id: string, level = 12, grade = 0) => compileSkills(id.slice(0, 6),
 it('勇气之灵四招逐级绑定公式，只有降临建议产冰，不能充当星决施放或角色命中', () => {
   for (let level = 1; level <= 12; level++) {
     const skill = get('10800213', level);
-    const spirit = skill.damage.filter(d => d.summon);
+    const spirit = skill.damage.filter(d => d.summon && !d.reference);
+    expect(skill.damage.filter(d => d.summon && d.reference).map(d => d.key)).toEqual(['10800213:2:total', '10800213:4:total']);
     expect(spirit.map(d => d.nativeSkillId)).toEqual(['31096304', '31096301', '31096302', '31096303']);
     expect(spirit.map(d => d.hits)).toEqual([1, 4, 1, 5]);
     expect(spirit.map(d => suggestedProduction(skill, d, []))).toEqual([{ 冰: 1 }, {}, {}, {}]);

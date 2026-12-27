@@ -303,7 +303,7 @@ export function contactSchedule(parts:readonly Part[],
     if (derived || d.nativeSkillId!==owner || isSummonHit(d) || d.discharge || d.coffinCycles
       || d.mapleField || d.bloom || d.secondary || !d.hitFrames || part.source==='pet' && techniqueTiming(part.skillId,d)) return;
     const track=contactOf(d);
-    if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !d.nativeHits && owner!=='11100113' && owner!=='19900313') return;
+    if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !d.nativeHits && d.hitPlayer===undefined && owner!=='11100113' && owner!=='19900313') return;
     player=track.player;
     previous=track.frames[0];
     for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:(d.key==='11200101:4'?0:charge)+Math.round(frame*1000/timing.fps)});

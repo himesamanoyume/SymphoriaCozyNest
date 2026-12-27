@@ -14,11 +14,10 @@ import { DataVersionError, dataUrl, fetchJSON } from "../data/client";
 import { contactFrames, equalHitGroups, propertyProfiles } from '../data/combatRules';
 import { bindContactFrames } from '../combat/formulas/contacts';
 import { resolveHeroFormula, type HeroFormulas } from "../combat/formulas/hero";
-import { actionNames, alternateOnly, bindCast, chargedName, fallElements, labelStages, matchesSource, orderCandidates, orderSources, restoredElement, selectSource, skipSource } from '../combat/rules/segmentSources';
-import { compileSummons } from '../combat/formulas/summons';
-import { compileFireworks } from '../combat/rules/fireworks';
-import { compileRuby } from '../combat/rules/ruby';
-import { compileChiyo } from '../combat/rules/chiyo';
+import { actionNames, alternateOnly, bindCast, chargedName, fallElements, labelStages, matchesSource, orderCandidates, orderSources, restoredElement, retainSegmentKey, selectSource, skipSource } from '../combat/rules/segmentSources';
+import { bindDerived, expandStages, segmentPlan } from '../combat/rules/segmentPatterns';
+import { withReferences } from '../combat/formulas/segmentGroups';
+import { bindHeavyHits } from '../combat/rules/derivedHeavy';
 import { arrowHits, groupedHits, hitSequence, projectileHits } from '../combat/formulas/hits';
 import type { DamageComponent, DamageType, ParsedSkill } from "./skills";
 
@@ -563,17 +562,10 @@ export function uniqueExtraHits(ratios: number[], extra: number): number[] | und
  * - 正文行在本地没有对应 → 原样保留（露米、印记超限这类机制段）。
  */
 export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: ElementAttrs | HeroSegmentBundle, grade = 0): DamageComponent[] {
-  if (parsed.id.startsWith('104001') && 'attrs' in data && data.formulas) return compileChiyo(parsed, data, grade);
+  const bundle = 'attrs' in data ? data : undefined;
   const attrs = 'attrs' in data ? data.attrs : data;
-  const legacy = new Map<number, string>();
-  if (parsed.id === '10101412' || parsed.id === '10101413') {
-    segments = segments.filter(s => {
-      if (!s.owner.startsWith('480141')) return true;
-      if (parsed.id === '10101412' && s.legacyIndex !== undefined) legacy.set(s.el, `${parsed.id}:seg:${s.legacyIndex}`);
-      return false;
-    });
-  }
-  const summons = compileSummons(parsed, 'attrs' in data ? data : undefined, grade, legacy);
+  const plan = segmentPlan(parsed, segments, bundle, grade);
+  segments = plan.segments;
   const children = segments.map((segment, index) => asComponent(parsed.id, segment, index, attrs));
   children.forEach((child, i) => {
     if ('attrs' in data && child.formula) child.recovery = data.formulas?.elements[child.nativeElementId!]?.recovery;
@@ -588,14 +580,11 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   }
   const used = new Set<number>();
   const rowFor = new Map<number, DamageComponent>();
-  const fireworks = parsed.id === '10100301' ? compileFireworks(parsed, children, 'attrs' in data ? data.formulas : undefined) : undefined;
-  if (fireworks) {
-    children.forEach((d, i) => { if (fireworks.heavy.includes(d)) used.add(i); });
-    parsed.legacyDamage = fireworks.legacy;
-  }
+  const derived = bindDerived(parsed, children, used, bundle);
+  const assigned = (text: DamageComponent) => plan.groups.has(text.key) || derived.has(text.key);
 
   const compatible = (text: DamageComponent, child: DamageComponent) => {
-    if (summons.has(text.key) || text.type !== child.type || text.element !== child.element || (child.formula && text.basis !== child.basis)) return false;
+    if (text.type !== child.type || text.element !== child.element || (child.formula && text.basis !== child.basis)) return false;
     const match = matchesSource(parsed.id, text, child);
     if (match !== undefined) return match;
     if (text.tag === '星结合击' || child.nativeAction === '星结合击') return text.tag === child.nativeAction;
@@ -607,6 +596,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   // 先按动作归属匹配可核对整组倍率的分段。
   const groups = new Map<number, number[]>();
   for (const [row, text] of parsed.damage.entries()) {
+    if (assigned(text) || text.mark || text.markParent) continue;
     const available = children.flatMap((child, i) => !used.has(i) && compatible(text, child) ? [i] : []);
     const block = groupedHits(text,children,available);
     if (block) {
@@ -632,13 +622,13 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   }
   // 机制段只由消费规则产生，不能仅凭相近倍率吸收普通攻击或持续伤害。
   parsed.damage.forEach((text, row) => {
-    if (groups.has(row) || text.key.includes(':mark:')) return;
+    if (assigned(text) || groups.has(row) || text.key.includes(':mark:')) return;
     const pool = children
       .map((child, index) => ({ child, index }))
       .filter(({ child, index }) => !used.has(index) && compatible(text, child));
     if (pool.length !== 1 || !near(pool[0].child.ratio, text.ratio)) return;
     const { child, index: exact } = pool[0];
-    if (child.nativeElementId === 112002053) child.legacyKey = child.key;
+    if (retainSegmentKey(child)) child.legacyKey = child.key;
     if (text.secondary) {
       Object.assign(child, { secondary: true, name: text.name, hits: text.hits, hitEvidence: text.hitEvidence,
         label: `${text.name} · ${child.ratio}% ×${text.hits}` });
@@ -654,7 +644,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
 
   // 第二遍：按动作归属挂靠整组。未能对齐的合计保留在审计中，不按倍率选择子集。
   parsed.damage.forEach((text, row) => {
-    if (groups.has(row) || rowFor.has(row)) return;
+    if (assigned(text) || groups.has(row) || rowFor.has(row)) return;
     // 印记超限是自成一体的机制段，不吸收任何动作段。
     if (text.type === "overload" || text.key.includes(':mark:')) return;
     // 正文行本身就是动作名（普攻/露米/重击…）时，只挂同名动作的段，
@@ -695,16 +685,22 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   const out: DamageComponent[] = [];
   const staged = stagedActions(segments, parsed.description);
   parsed.damage.forEach((text, row) => {
-    if (fireworks && text.category === '重击') {
-      if (text.key === '10100301:1') out.push(...fireworks.actions);
+    const linked = plan.groups.get(text.key);
+    if (linked) {
+      if (!linked.parts.length) out.push(linked.text);
+      if (!linked.alternatives) for (const part of linked.parts) {
+        out.push(part);
+        const extra = plan.attached?.get(part);
+        if (extra) out.push(extra);
+      }
       return;
     }
-    const summon = summons.get(text.key);
-    if (summon) { out.push(...summon); return; }
+    const actions = derived.get(text.key);
+    if (actions) { out.push(...actions); return; }
     const rowChildren = groups.get(row);
     if (rowChildren) {
       const hits = rowChildren.map((index) => children[index].hits);
-      out.push({ ...text, reference: true });
+      const parts: DamageComponent[] = [];
       // 分组按元素而非逐帧排序。多组的局部编号可能重复或交替，不能一律从第一击重新编号。
       let nextHit = 1;
       const groupedHits = hits.some(n => n > 1) && rowChildren.some((index, i) => {
@@ -723,7 +719,7 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
         const name = (equalHitGroups[text.key] || (groupedHits && forceHit && child.hitEvidence === 'ratio'))
           ? `${action} 第${cn(at + 1)}组（${hits[at]}击）`
           : displayName(segment, hits[at], forceHit || hits[at] > 1, action, at + 1, staged.has(segment.action));
-        out.push({
+        parts.push({
           ...child,
           name,
           label: `${name} · ${child.ratio}%${hits[at] > 1 ? ` ×${hits[at]}` : ""}`,
@@ -737,11 +733,23 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
             : text.sourceText,
         });
       });
+      const expanded = expandStages(parsed, text, parts, bundle, grade);
+      plan.groups.set(text.key, { text, parts: expanded });
+      out.push(...expanded);
       return;
     }
     const result = rowFor.get(row) ?? text;
     const name = actionNames[text.key];
-    out.push(name ? { ...result, name, label: `${name} · ${result.ratio}%` } : result);
+    const rowValue = name ? { ...result, name, label: `${name} · ${result.ratio}%` } : result;
+    if (bundle?.formulas && !rowValue.native && !rowValue.mark && !rowValue.markParent) {
+      const heavy = { ...rowValue };
+      if (bindHeavyHits(heavy, bundle.formulas, parsed.level, grade)) {
+        plan.groups.set(text.key, { text: rowValue, parts: [heavy] });
+        out.push(heavy);
+        return;
+      }
+    }
+    out.push(rowValue);
   });
 
   // 剩下没挂上任何正文行的段：插到同类目最后一行后面，保持分组不散落。
@@ -760,7 +768,9 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
   });
   labelStages(parsed.id, out, cn);
   // 定弦只修正已识别攻击的倍率，不改变基础倍率匹配、命中次数和轴键。
-  const result = out.map(row => {
+  const result = withReferences(out, plan.groups.values(), !!bundle?.formulas);
+  return result.map(row => {
+    if (row.reference || row.nativeHits) return row;
     bindContactFrames(row);
     if (row.hitFrames) row.sourceText += ` · 本组判定起始帧：${row.hitFrames.join('、')}，按首次接触全中估算。`;
     else if (row.hitEvidence === 'ratio') row.sourceText += ' · 按单击倍率与动作合计估算，分组和先后顺序未实测。';
@@ -768,8 +778,6 @@ export function mergeSegments(parsed: ParsedSkill, segments: Segment[], data: El
     const ratio = row.formula.ratio;
     return { ...row, ratio, label: `${row.name} · ${ratio}%${row.hits > 1 ? ` ×${row.hits}` : ''}` };
   });
-  if (parsed.id === '10300201' && 'attrs' in data && data.formulas) compileRuby(parsed, result, data.formulas, grade);
-  return result;
 }
 
 let bundlePromise: Promise<HeroSegmentBundle | null> | null = null;

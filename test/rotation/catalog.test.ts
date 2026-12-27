@@ -446,6 +446,10 @@ it('逐角色核对排轴技能目录：每档可编译、键不重复，合击�
           expect(d.hits).toBe(d.nativeHits.length);
           expect(d.nativeHits.reduce((n,h)=>n+h[2],0)).toBeCloseTo(d.ratio*d.hits,7);
           for(const [,el] of d.nativeHits)expect(data.weakBreak[el]).toBeGreaterThan(0);
+        } else if (d.hitPlayer !== undefined) {
+          expect(d.hitFrames).toHaveLength(d.hits);
+          expect(d.hitEvidence).toBe('windows');
+          expect(d.hitFrames!.every(f=>f>0 && f<=data.skills[d.nativeSkillId!].frames)).toBe(true);
         } else if (d.hitFrames || d.hitEvidence==='windows') {
           const expected=contactFrames[d.nativeSkillId!]?.[d.nativeElementId!]?.frames;
           if (!expected || expected!==d.hitFrames || expected.length!==d.hits || d.hitEvidence!=='windows') throw Error(`轨道与组件不符 ${d.key}`);

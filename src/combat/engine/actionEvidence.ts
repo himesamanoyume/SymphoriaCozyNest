@@ -1,11 +1,12 @@
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
+import { baseTotal, matchesTotal } from '../formulas/segmentGroups';
 
 /** 只核对零定弦合计，不能用倍率差选择动作、补段或反推命中。 */
 export function referenceGap(reference: DamageComponent, rows: readonly DamageComponent[]) {
   if (!reference.reference) return;
-  const total = rows.reduce((sum, d) => d.block === reference.key && !d.inactiveVariant
-    ? sum + (d.formula?.baseRatio ?? d.ratio) * d.hits : sum, 0);
-  if (Math.abs(total - reference.ratio) > Math.max(0.5, reference.ratio * 0.01)) return total;
+  const parts = rows.filter(d => (d.referenceKey ?? d.block) === reference.key && !d.reference && !d.inactiveVariant);
+  const total = baseTotal(parts);
+  if (!parts.length || !matchesTotal(total, reference.ratio)) return total;
 }
 
 const hits: Record<NonNullable<DamageComponent['hitEvidence']>, string> = {
@@ -36,7 +37,7 @@ export function actionEvidence(skills: readonly ParsedSkill[]) {
     } else if (d.secondary) source.push(d.sourceText);
     else if (!d.castOnly) source.push('倍率按技能正文估算，缺少可单独归属的同级原生公式。');
     if (d.hitEvidence) source.push(`${hits[d.hitEvidence]}，本组 ${d.hits} 击。`);
-    const gap = gaps.get(d.block ?? d.key);
+    const gap = gaps.get(d.referenceKey ?? d.block ?? d.key);
     if (gap) source.push(gap);
     return source.join('\n');
   };
