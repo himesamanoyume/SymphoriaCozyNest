@@ -69,6 +69,31 @@ describe('排轴模拟', () => {
     const target=enemy('a',1e7,{toughness:100,toughnessMax:100,breakDurationMs:1500});
     const input={actors,data,waves:[{id:'w',name:'一',gapMs:0,enemies:[target,target]}],segments:[]};
     const hit=segment('hit');
+    it('暴击共用一次抽样，装备与自定义增益同支，影响后续暴击率并可传给队友和奇波',()=>{
+      const panel={1:1000,7:5000,8:20000};
+      const stats={...statsOf(panel),axisSources:[{id:'1901050',level:5,label:'暴击增伤',text:''}]};
+      const trigger={event:'critical' as const,source:'leader' as const,element:'风'};
+      const effects=[{...base,stacks:1,trigger,value:100},{...base,id:'暴击',kind:'criticalRate' as const,trigger,stacks:1,value:50}];
+      const crit={...hit,panel,targets:2,component:component('crit',100,1,{canCrit:true})};
+      const args={...input,effects,actors:[{...actors[0],panel,buffs:{stats}},{...actors[0],index:1}],segments:[crit,crit,{...hit,actor:1},{...hit,source:'pet' as const,actor:1}]};
+      const r=simulateRotation(args);
+      // 第二击每目标 (1500 + 4200)/2；两击后一击都没暴击的概率 1/4。
+      expect(r.rows.map(row=>row.damage)).toEqual([3000,5700,1750,1750]);
+      expect(r.rows[1].calculations?.[0].outcomes?.map(o=>o.probability)).toEqual([.5,.5]);
+      expect(r.rows[1].buffs[0]).toMatchObject({expectedStacks:true,stacks:.5});
+      expect(simulateRotation({...args,collectRows:false}).totalDamage).toBe(12200);
+    });
+    it('暴击独立到期与触发冷却按毫秒计算，分叉等待不改原历史',()=>{
+      const crit={...hit,panel:{1:1000,7:10000,8:10000},component:component('c',100,1,{canCrit:true})};
+      const effects=[{...base,durationMs:3000,trigger:{event:'critical' as const,cooldownMs:2000,independent:true}}];
+      const runner=createRotationRunner({...input,effects});
+      runner.step(crit);
+      const fork=runner.clone();
+      fork.step({...crit,delayMs:2000});
+      expect(fork.finish().rows.map(row=>row.damage)).toEqual([1000,1000]);
+      runner.step(crit);runner.step(crit);runner.step({...crit,durationMs:500});runner.step({...crit,durationMs:500});
+      expect(runner.finish().rows.map(row=>row.damage)).toEqual([1000,1100,1100,1200,1100]);
+    });
     it('最早到期、整组刷新、满层替换和冷却等号分别计时，分叉不串层',()=>{
       for(const independent of [true,false]) {
         const effects=[{...base,stacks:2,trigger:{event:'hit' as const,cooldownMs:1100,independent},durationMs:2400}];

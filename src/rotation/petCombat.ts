@@ -212,7 +212,7 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
     const {branches,allElement}=openingBranches(total,base,sources,{...opening,facts},target,{'533824':1-0.7**attempts});
     return {branches,mods:mergeTeamMods(mods,{allElement,overloadDamage:factor?.overload(target)})};
   };
-  function strike(key:string,part:DamageComponent,panel:Record<string,number>,target:TargetProfile,mods:TeamMods,heroLevel:number,ailments:string[],contacts:number) {
+  function strike(key:string,part:DamageComponent,panel:Record<string,number>,target:TargetProfile,mods:TeamMods,heroLevel:number,ailments:string[],contacts:number,record=true) {
     const values=calculate(panel,target,mods,ailments);
     const outcomes=values.branches.map(branch=>{
       if (!part.secondary && skill==='50075503' && source) addPetAttributes(branch.panel,base,resolvedAttributes(source,{
@@ -222,7 +222,7 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
       return {result,probability:branch.probability,labels:branch.applied.map(id=>labels.get(id)??'奇波增益')};
     });
     const damage=directPetExpectation(outcomes,1);
-    if (!part.secondary) {
+    if (record && !part.secondary) {
       const hits=direct.get(key)??[];
       hits.push({component:part,damage,outcomes});
       direct.set(key,hits);

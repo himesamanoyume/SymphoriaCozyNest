@@ -291,6 +291,16 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
       return Number.isFinite(end) ? Math.max(0, end - lastTime) : null;
     },
     get revision() { return revision; },
+    /** 仅用于没有 previous、oncePer、maximum 的暴击授予规则。过冷却后可合并同态历史。 */
+    grantKey() {
+      const active=[...states].filter(([,items])=>items.length).sort(([a],[b])=>a<b?-1:a>b?1:0);
+      const due=rules.map(rule=>{
+        const last=limits.get(rule.id)?.last,cd=rule.limit?.cooldown;
+        const end=last!==undefined&&cd?endsAt(last,cd):0;
+        return end>(lastTime??0)?end:0;
+      });
+      return JSON.stringify([active,due]);
+    },
     clone: () => createBattle(rules, trace, observe, {states,limits,history,uncertain,lastTime,revision,clocked}, enemyStatuses),
   };
 }

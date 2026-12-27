@@ -1,7 +1,10 @@
 import { eventNames } from '../combat/engine/conditionText';
-import { createBattle, type Event, type Query, type Trigger } from '../combat/engine/events';
+import { createBattle, type BattleHandle, type Event, type Query, type Trigger } from '../combat/engine/events';
+import { gearCriticalBonuses, splitCritical } from '../combat/engine/critical';
+import { criticalRules } from '../combat/rules/gear';
+import { abyssCritical } from './abyss';
 import { CATEGORY_ATTR, ELEMENT_ATTR, type TeamMods } from '../logic/damage';
-import type { RotationCustomEffect as Effect, RotationEnemy } from './types';
+import type { RotationActorBuild, RotationCustomEffect as Effect, RotationEnemy } from './types';
 
 // [显示名，面板字段，每一显示单位对应的底层数值]。按属性而非角色登记。
 export const attributeKinds = {
@@ -60,25 +63,65 @@ export function receives(e:Effect,owner:number,active:number,hero:boolean,enemy?
   }
 }
 
+function grantRule({id,trigger:t,durationMs,stacks}:Effect):Trigger {
+  const max=Math.max(1,Math.floor(stacks));
+  return {id,on:t?effectQuery(t):{kind:'enter'},
+    when:t?.marks?{marks:t.marks,atLeast:t.minimum??1}:undefined,
+    limit:t?.cooldownMs?{cooldown:t.cooldownMs/1000}:undefined,
+    actions:[{grant:{id,mode:'add',max,seconds:durationMs>0?durationMs/1000:undefined,independent:t?.independent},
+      amount:!t?max:t.perMark?'event':Math.max(1,t.perEvent??1)}]};
+}
+
 /** 共用战斗状态机只接收原始事件一次，避免每名队员各叠一层。 */
-export function compileCustomEffects(effects:Effect[]) {
+export function compileCustomEffects(effects:Effect[],actors:RotationActorBuild[]) {
   const entries=effects.filter(e=>e.kind!=='abyss'&&e.kind!=='butterflyReduction'&&Number.isFinite(e.value)&&e.value!==0);
   if(!entries.length)return;
   const critical=entries.filter(e=>e.trigger?.event==='critical');
   const regular=entries.filter(e=>e.trigger?.event!=='critical');
-  const scoped=new Set<string>();
-  const rules:Trigger[]=regular.map(({id,trigger:t,scope,durationMs,stacks})=>{
-    if(scope==='target'&&t)scoped.add(id);
-    const max=Math.max(1,Math.floor(stacks));
-    return {id,on:t?effectQuery(t):{kind:'enter'},
-      when:t?.marks?{marks:t.marks,atLeast:t.minimum??1}:undefined,
-      limit:t?.cooldownMs?{cooldown:t.cooldownMs/1000}:undefined,
-      actions:[{grant:{id,mode:'add',max,seconds:durationMs>0?durationMs/1000:undefined,independent:t?.independent},
-        amount:!t?max:t.perMark?'event':Math.max(1,t.perEvent??1)}]};
-  });
+  const scoped=new Set(entries.filter(e=>e.scope==='target'&&e.trigger).map(e=>e.id));
+  const rules=regular.map(grantRule);
   const battle=createBattle(rules,undefined,undefined,undefined,scoped);
   battle.advance(0);
   battle.dispatch({kind:'enter',actor:'main'});
   const listens=new Set(rules.map(r=>r.on.kind));
-  return {battle,regular,scoped,critical,listens,now:0};
+  const keen=effects.some(e=>e.kind==='abyss'&&e.presetId==='1010005');
+  const gear=critical.length?actors.flatMap(actor=>{
+    const bonuses=gearCriticalBonuses(actor.buffs?.stats.axisSources?.filter(s=>criticalRules[s.id])??[]);
+    if(keen)bonuses.push(abyssCritical);
+    return bonuses.map((bonus,i)=>({bonus,owner:actor.index,id:`gear:${actor.index}:${i}`}));
+  }):[];
+  const critRules=critical.map(grantRule);
+  for(const {bonus,owner,id} of gear)critRules.push({id,on:{kind:'critical',owner,damageType:'normal',
+    controlled:bonus===abyssCritical?true:undefined,skill:bonus.action},
+    when:{any:[{event:{actor:'main'}},{event:{actor:'secondary'}}]},
+    actions:[{grant:{id,mode:'add',max:bonus.maximum,seconds:15},amount:1}]});
+  const branches=critical.length?[{state:createBattle(critRules,undefined,undefined,undefined,scoped),probability:1}]:[];
+  return {battle,regular,scoped,critical,gear,branches,listens,now:0};
+}
+
+type Custom=NonNullable<ReturnType<typeof compileCustomEffects>>;
+export function advanceCritical(custom:Custom,time:number) {
+  if(!custom.branches.length)return;
+  for(const branch of custom.branches)branch.state.advance(time/1000);
+}
+
+export function triggerCritical(custom:Custom,event:Event,chances:Map<BattleHandle,number>) {
+  custom.branches=splitCritical(custom.branches,state=>chances.get(state)??0,state=>{
+    const next=state.clone();
+    next.dispatch(event);
+    return next;
+  },state=>state.grantKey());
+}
+
+/** 只压缩本击相同的面板。每组内的实际到期时间、冷却与后续触发仍各自保留。 */
+export function criticalPanels(custom:Custom,instance:string) {
+  const groups=new Map<string,{branch:BattleHandle;states:BattleHandle[];probability:number}>();
+  for(const {state,probability} of custom.branches) {
+    const key=[...custom.critical.map(e=>state.stacks(e.id,custom.scoped.has(e.id)?instance:undefined)),
+      ...custom.gear.map(e=>state.stacks(e.id))].join(':');
+    const group=groups.get(key);
+    if(group){group.probability+=probability;group.states.push(state);}
+    else groups.set(key,{branch:state,states:[state],probability});
+  }
+  return [...groups.values()];
 }

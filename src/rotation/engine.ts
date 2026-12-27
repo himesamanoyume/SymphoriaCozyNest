@@ -33,7 +33,7 @@ import { applyGains, healingPulses, petPulse, pulseGains, restore, restorePet, s
 import { interruptFollow, missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
 import { extraWood } from '../combat/rules/symphoria';
 import { abyssCritical, abyssSetup } from './abyss';
-import { compileCustomEffects, effectValue, receives } from './customEffects';
+import { advanceCritical, compileCustomEffects, criticalPanels, effectValue, receives, triggerCritical } from './customEffects';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
 import { petAilmentIds } from '../combat/rules/petSecondary';
@@ -350,7 +350,8 @@ function cloneEnemyState(enemy: EnemyState): EnemyState {
 function cloneState(state: SimState): SimState {
   return {
     ...state,
-    custom:state.custom && {...state.custom,battle:state.custom.battle.clone()},
+    custom:state.custom && {...state.custom,battle:state.custom.battle.clone(),
+      branches:state.custom.branches.map(({state,probability})=>({state:state.clone(),probability}))},
     waves: state.waves.map(wave => wave.map(cloneEnemyState)),
     readyAt: new Map(state.readyAt),
     echoDue: new Map([...state.echoDue].map(([actor, due]) => [actor, [...due]])),
@@ -476,6 +477,7 @@ function advanceBattles(state: SimState, time: number): void {
   for(const entry of pending.sort((a,b)=>a.time-b.time))custom.battle.dispatch({...entry,time:entry.time/1000,
     actor:'main',owner:state.prevActor,controlled:true,inventory:state.marks});
   custom.battle.advance(time/1000);
+  advanceCritical(custom,time);
   custom.now=time;
 }
 
@@ -606,7 +608,7 @@ function scaledAttributes(attrs: Record<string, number> | undefined, multiplier:
 
 function evaluateActorSnapshot(
   state: SimState, actors: Map<number, RotationActorBuild>, actorIndex: number, action: RotationSegment,
-  time: number, heroMode: boolean, enemy?: EnemyState, active=actorIndex, harmony?: string, detail=true,
+  time: number, heroMode: boolean, enemy?: EnemyState, active=actorIndex, harmony?: string, detail=true, critical?:BattleHandle,
 ): ActorSnapshot {
   const actor = actors.get(actorIndex);
   const kind = actionKindOf(action);
@@ -716,11 +718,12 @@ function evaluateActorSnapshot(
   const applicable = new Map<string, ActiveTimedBuff>();
   const stagger: Record<string,number> = {};
   if(state.custom) {
-    const {battle,regular,scoped}=state.custom;
-    for(const effect of regular) {
+    const {battle,regular,scoped,branches,gear}=state.custom;
+    for(const effect of branches.length?[...regular,...state.custom.critical]:regular) {
       if(!receives(effect,actorIndex,active,heroMode,enemy))continue;
       const instance=scoped.has(effect.id)?enemy?.instance:undefined;
-      const count=battle.stacks(effect.id,instance);
+      const source=effect.trigger?.event==='critical'?critical:battle;
+      const count=source?source.stacks(effect.id,instance):branches.reduce((sum,b)=>sum+b.probability*b.state.stacks(effect.id,instance),0);
       if(!count)continue;
       const {attributes,mods:extra,efficiency}=effectValue(effect,count);
       const label=`自定义效果 · ${effect.name}`;
@@ -729,11 +732,20 @@ function evaluateActorSnapshot(
       if(extra)mods=mergeTeamMods(mods,extra);
       if(!detail)continue;
       if(extra)pushMods(label,extra);
-      const seconds=battle.remainingSeconds(effect.id,instance);
+      const seconds=source?.remainingSeconds(effect.id,instance)??null;
+      const expectedStacks=!source&&branches.some(b=>b.state.stacks(effect.id,instance)!==Math.round(count)||
+        b.state.remainingSeconds(effect.id,instance)!==branches[0].state.remainingSeconds(effect.id,instance));
+      const window=source?seconds:branches[0].state.remainingSeconds(effect.id,instance);
       const until=effect.condition==='broken'?enemy?.brokenUntil:effect.condition==='enraged'?enemy?.rageUntil:undefined;
-      const remaining=Math.min(seconds===null?Infinity:Math.round(seconds*1000),until===undefined?Infinity:until-time);
-      addSnapshot({id:effect.id,name:effect.name,stacks:count,remainingMs:Number.isFinite(remaining)?remaining:null,
+      const remaining=Math.min(window===null?Infinity:Math.round(window*1000),until===undefined?Infinity:until-time);
+      addSnapshot({id:effect.id,name:effect.name,stacks:expectedStacks?count:Math.round(count),expectedStacks,remainingMs:Number.isFinite(remaining)?remaining:null,
         kind:effect.kind,value:effect.value,description:effect.description});
+    }
+    if(critical&&heroMode)for(const {bonus,owner,id} of gear) {
+      const stacks=critical.stacks(id);
+      if(owner!==actorIndex||!stacks)continue;
+      bundles.push({name:`${bonus.source.label} · ${stacks}层`,white:false,sourceId:bonus.source.id,stacks,
+        attributes:Object.fromEntries(bonus.attrs.map((attr,i)=>[attr,bonus.values[i]*stacks]))});
     }
   }
   for (const store of [state.buffs, enemy?.debuffs]) if (store) for (const entry of store.values()) {
@@ -1018,7 +1030,7 @@ export class RotationRunner {
     } else {
       const abyss = new Map(input.actors.map((actor, i) => [actor.index, abyssSetup(input.effects, actor.index, i === 0,actor.profession)]));
       this.state = {
-        custom:compileCustomEffects(input.effects),
+        custom:compileCustomEffects(input.effects,input.actors),
         abyss, abyssIds: new Set(input.effects.flatMap(e => e.kind === 'abyss' && e.presetId ? [e.presetId] : [])),
         time: 0, waveIndex: 0, waves: cloneWaves(input.waves, input.data), prevActor: input.actors.find(a => a.index === 0)?.index,
         readyAt: new Map(), echoDue: new Map(), triggerDue: new Map(), follows: new Map(), cycles: new Map(), energy: initialEnergy(input.actors), symphoria: new Map(),
@@ -2246,6 +2258,8 @@ export class RotationRunner {
     let hitSeq = options.summonHit?.hit??1;
     const snapshotCache = new Map<string, ActorSnapshot>();
     const snapshotFor = (kind: string, enemy: EnemyState, segment = action, harmony?:string): ActorSnapshot => {
+      if(state.custom?.branches.length)return evaluateActorSnapshot(state,this.actorMap,action.actor,segment,end,segment.source!=='pet',enemy,
+        options.active??state.prevActor,harmony,this.collectRows);
       const rev = [...state.battles.values()].map(battle => battle.revision).join(',');
       // 战斗程序在层数改变和到期时递增 revision。展示行还需要精确的剩余时长，仍按每个时点取快照。
       const key = `${enemy.instance}|${enemy.broken}|${enemy.enraged}|${action.actor}|${segment.source}|${kind}|${harmony??''}|${this.collectRows?end:0}|${state.buffRevision}|${rev}|${state.custom?.battle.revision??0}`;
@@ -2516,7 +2530,9 @@ export class RotationRunner {
         const snapshot = snapshotFor(partKind, targets[0], source,harmony);
         // 一个命中事件只抽一次暴击触发，所有受击目标共享结果。每击结束后保存，允许木棺插入和搜索分叉。
         let branches:ReturnType<ReturnType<typeof criticalBranches>['split']>|undefined;
-        if (stats && (keen || criticalSources.length) && part.source==='hero' && !single.castOnly) {
+        const shared=state.custom?.branches.length?state.custom:undefined;
+        const chances=shared?new Map<BattleHandle,number>():undefined;
+        if (!shared && stats && (keen || criticalSources.length) && part.source==='hero' && !single.castOnly) {
           const bonus=keen ? options.active!==undefined && options.active!==actor.index ? {...abyssCritical,inactive:true} : abyssCritical : undefined;
           const distribution=criticalBranches(stats,criticalSources,false,state.critical.get(actor.index),bonus);
           distribution.advanceTime(end/1000);
@@ -2542,10 +2558,29 @@ export class RotationRunner {
           const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source,harmony);
           comboTargets?.set(enemy,current);
           const mods = current.mods;
-          const strike = (petStrike?jointRoll:roll)?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts);
+          const petRoll=petStrike?jointRoll:roll;
+          const strike = petRoll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts);
           // 同一击共享暴击概率和装备叠层，但按每个敌人自己的破架势条件重算面板。
           let panel = strike?.panel ?? current.panel;
-          const outcomes = strike?.outcomes ?? branches?.map((branch,index)=>{
+          let explained = current;
+          const outcomes = (shared && criticalPanels(shared,enemy.instance).flatMap(({branch,states,probability},index)=>{
+            const snap=evaluateActorSnapshot(state,this.actorMap,action.actor,source,end,part.source!=='pet',enemy,
+              options.active??state.prevActor,harmony,this.collectRows&&!index,branch);
+            const labels=shared.critical.flatMap(effect=>{
+              const stacks=branch.stacks(effect.id,shared.scoped.has(effect.id)?enemy.instance:undefined);
+              return stacks&&receives(effect,action.actor,options.active??state.prevActor??action.actor,part.source!=='pet',enemy)?[`${effect.name} · ${stacks}层`]:[];
+            });
+            for(const {owner,bonus,id} of shared.gear)if(owner===action.actor&&part.source==='hero'&&branch.stacks(id))
+              labels.push(`${bonus.source.label} · ${branch.stacks(id)}层`);
+            const rolled=petRoll?.strike(enemy.instance,single,snap.panel,target,snap.mods,part.heroLevel,ailments(enemy),petContacts,false);
+            if(!index) {panel=rolled?.panel??snap.panel;explained=snap;}
+            const values=rolled?.outcomes??[{probability:1,labels:[],result:computeDamage(single,snap.panel,part.heroLevel,target,snap.mods)}];
+            if(enemy===targets[0]) {
+              const chance=values.reduce((sum,v)=>sum+v.probability*v.result.critRate,0);
+              for(const member of states)chances!.set(member,chance);
+            }
+            return values.map(v=>({...v,labels:[...labels,...v.labels],probability:v.probability*probability}));
+          })) ?? strike?.outcomes ?? branches?.map((branch,index)=>{
             const extra=branch.snapshot.bonuses.slice(snapshot.bonuses.length);
             const branchPanel=current===snapshot ? branch.snapshot.panel : extra.length ? applyBonuses(stats!,[...current.bonuses,...extra]) : current.panel;
             if (!index) panel=branchPanel;
@@ -2556,13 +2591,12 @@ export class RotationRunner {
           const scalar=result ? undefined : damageScalars(single,panel,part.heroLevel,target,mods);
           if (hoof && part.source==='pet' && !single.secondary && enemy===targets[0])
             hoofChance=outcomes?.reduce((n,o)=>n+o.probability*o.result.critRate,0)??result?.critRate??scalar!.critChance;
-          const expected = strike?.damage ?? (outcomes ? outcomes.reduce((n,o)=>n+o.probability*o.result.expected,0) : result?.expected??scalar!.expected);
+          const expected = outcomes ? outcomes.reduce((n,o)=>n+o.probability*o.result.expected,0) : result?.expected??scalar!.expected;
           const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
           const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
           if (this.collectRows) {
-            const detail = current.explanation;
-            let explained = current;
-            if (strike && detail && strike.outcomes.length===1) {
+            const detail = explained.explanation;
+            if (!shared && strike && detail && strike.outcomes.length===1) {
               const attributes = Object.fromEntries(Object.entries(panel).map(([id,value])=>[id,value-(current.panel[id]??0)]).filter(([,n])=>n));
               const name = strike.outcomes[0].labels.join('、') || (petStrike?'奇波合击与因子':'奇波特技与因子');
               const sources=[...detail.sources];
@@ -2575,7 +2609,7 @@ export class RotationRunner {
             calculations.push(withExplanation({
               wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel, result:result!,
               ...(targets.length>1 ? {buffs:current.buffs} : {}),
-              ...(outcomes && (outcomes.length>1 || branches && outcomes[0].labels.length) ? {outcomes} : {}),
+              ...(outcomes && (outcomes.length>1 || (shared||branches) && outcomes[0].labels.length) ? {outcomes} : {}),
               rageReduction: single.type === 'true' ? undefined : enemy.rageReduction,rageCustom:enemy.rageCustom,
             },this.input.attributes,explained.explanation));
           }
@@ -2589,9 +2623,9 @@ export class RotationRunner {
           hitDamage += actual;
           if (enemy.hp <= 0) { enemy.alive = false; killedAny = true; }
           if (enemy.alive && enemy.canBreak && !enemy.broken && enemy.toughness > 0) {
-            const sourceBreak = Number(panel['230'] ?? 0);
+            const sourceBreak = Number(current.panel['230'] ?? 0);
             // 同组先择强，不同来源与面板效率按百分点加算估计，受击后才影响下一击。
-            const efficiency = Math.max(0,1+(panel['222']??0)/10000+
+            const efficiency = Math.max(0,1+(current.panel['222']??0)/10000+
               ((current.stagger['*']??0)+(current.stagger[primaryElement(single.element)]??0))/100);
             // 破韧值（230）× 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减。
             // 普通命中仅按来源属性削韧，不按敌人的架势上限扣减。
@@ -2610,6 +2644,9 @@ export class RotationRunner {
         }
         if (item.burn) continue;
         if (hitAny) {
+          if(shared&&chances)triggerCritical(shared,{kind:'critical',owner:action.actor,controlled:(options.active??state.prevActor??action.actor)===action.actor,
+            actor:part.source==='pet'?'pet':isSummonHit(single)?'summon':single.secondary?'secondary':'main',
+            element:primaryElement(single.element),damageType:single.type,action:partKind,skill:single.category,inventory:state.marks,enemies:instances(targets),time:end/1000},chances);
           if (seeds) {
             const id=part.component.nativeElementId;
             if (schedule && (id===107002082 || id===107002253)) {

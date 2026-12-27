@@ -19,11 +19,43 @@ export interface CriticalBonus {
   inactive?: boolean;
 }
 
+export function gearCriticalBonuses(sources:AxisSource[]):CriticalBonus[] {
+  return sources.map(source=>({...criticalRules[source.id],source,values:valuesFor(source.id,source.level)}));
+}
+
+/** 多个限时效果共用一次暴击；相同层数但到期或冷却不同的分支不能提前合并。 */
+export function splitCritical<T>(prior:readonly {state:T;probability:number}[],chance:(state:T)=>number,
+  onCritical:(state:T)=>T,key:(state:T)=>string,limit=256) {
+  const next=new Map<string,{state:T;probability:number}>();
+  function add(state:T,probability:number) {
+    if(!probability)return;
+    const id=key(state),known=next.get(id);
+    if(known)known.probability+=probability;
+    else next.set(id,{state,probability});
+  }
+  for(const branch of prior) {
+    const p=chance(branch.state);
+    add(branch.state,branch.probability*(1-p));
+    if(p)add(onCritical(branch.state),branch.probability*p);
+  }
+  if(next.size<=limit)return [...next.values()];
+  // 等概率分层取中点。只在独立到期/多条冷却造成历史组合过多时近似，回放和搜索保持确定性。
+  const result=[];
+  let total=0,used=0;
+  for(const {state,probability} of next.values()) {
+    total+=probability;
+    const n=Math.round(total*limit)-used;
+    if(n)result.push({state,probability:n/limit});
+    used+=n;
+  }
+  return result;
+}
+
 /** 普通暴击触发效果：用同一个暴击事件更新所有关联状态，不将多个效果独立掷骰。
  * 无时间戳时延续未过期假设。目标数不额外产生施放或独立的暴击抽样。
  * 叠层奖励均不改变自身暴击率；装备、状态带来的基础暴击率仍取逐击快照。 */
 export function criticalBranches(stats: StatsResult, sources: AxisSource[], damageOnly = false, restore?:CriticalState, bonus?:CriticalBonus) {
-  const rules:CriticalBonus[] = sources.map(source => ({ ...criticalRules[source.id], source, values: valuesFor(source.id, source.level) }));
+  const rules=gearCriticalBonuses(sources);
   if (bonus) rules.push(bonus);
   let branches: Branch[] = restore?.branches ?? [{ counts: rules.map(() => 0), probability: 1 }];
   const panels = new WeakMap<Snapshot, Map<string, Snapshot>>();
