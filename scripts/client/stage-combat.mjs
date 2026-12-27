@@ -41,7 +41,7 @@ const costs = checkSkillCosts(next['hero-skills'], skillCostRows(dir, version));
 errors.push(...costs.errors);
 const extension=extensionReview(before,next,rules);
 writeFileSync(join(stage, 'review.json'), JSON.stringify({ manifest, errors, changes, rules, costs,extension }, null, 2), 'utf8');
-console.log(`新增角色 ${extension.heroes.length}，新增奇波 ${extension.pets.length}，技能或定弦需审阅 ${extension.review.length} 档`);
+console.log(`新增角色 ${extension.heroes.length}，新增奇波 ${extension.pets.length}，规则需审阅 ${extension.review.length} 档，关联目录变化 ${Object.keys(extension.catalogs).length} 类`);
 console.log(`主动技能（含星临者双外观）：星鸣 ${costs.counts.echo}、星决 ${costs.counts.ultimate}、星携 ${costs.counts.carry} 档；星携冷却口径不同 ${costs.carryDifferences.length} 档，单列待核`);
 console.log(`需复核规则 ${rules.length} 档；候选指纹 ${manifest.batch}`);
 for (const rule of rules.slice(0, 20)) console.log(rule.key, rule.kind);

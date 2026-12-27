@@ -676,7 +676,16 @@ for(const id of raw.techniques) {
   const pending=raw.shots.some(s=>s.skill===id&&s.enabled&&s.bullet)?'有发射，需另核碰撞或混合攻击':!candidates.size?'无同级默认组直接判定':candidates.size>1?'多播放器未唯一对应':'单播放器，需核重复、条件或同倍率拆分';
   petAudit.push({id,pet,checked,branches,scope:branch?`${seed?'定时触发与吸附估算':flight||mixed?'弹道时差或混合接触估算':repeat||harvest||discharge||fullWindow||capped||id===50030901?'接触估算与原始窗口':'原始判定'}及分享回放${checked.length}档`:programs[0].parts.length?pending:'无轴首直伤'});
 }
-verify(burstAudit.length===51&&branchChecks.length===45&&petAudit.filter(a=>a.checked.length).length===176,'弹道、分支与可核特技分母');
+verify(same(burstAudit.map(t=>t.id).sort(),Object.keys({...projectileStages,...conflicts}).map(Number).sort()),'逐招弹道审阅清单');
+const extraPlayers:Record<number,number[]>={50011701:[1,2],50011801:[1,2],50075301:[1,2],50060901:[1],50061001:[1],50061101:[1]};
+const expectedBranches:string[]=[];
+for(const {id,pet,checked} of petAudit) {
+  const tiers=data.joint!.pets[pet].levels;
+  const direct=data.petTechniques![id][0].parts.length>0;
+  verify(checked.length===(direct&&!conflicts[id]?tiers.length:0),`逐档接触或回退未核 ${id}`);
+  for(const p of extraPlayers[id]??[])tiers.forEach((_,i)=>expectedBranches.push(`${id}:${p}:${i+1}`));
+}
+verify(same(branchChecks.map(b=>`${b.id}:${b.player}:${b.level}`).sort(),expectedBranches.sort()),'条件播放器档位');
 for(const id of raw.joint)add({nativeSkillId:String(id),nativeElementId:data.joint!.skills[id].elementId,hits:1});
 const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=>{
   const [id,el]=key.split(':').map(Number),rows=direct.get(key)??[],fps=data.skills[id]?.fps;
@@ -739,7 +748,9 @@ for(const e of statusEffects.filter(e=>raw.techniques.includes(e.id)&&[2081,2085
     resistances.push({id:e.id,el:e.el,lv,stat,expected,actual:actual.resistanceReduction?.[element]});
   }
 }
-verify(resistances.length===150,'减抗缩放分母');
+const scaled=Object.entries(rules.precision.petScales).flatMap(([id,attributes])=>Object.values(attributes).flatMap(t=>
+  t.levels.map((_,i)=>({key:`${id}:${t.element}:${i+1}`,formula:t.formula}))));
+verify(same(resistances.map(r=>`${r.id}:${r.el}:${r.lv}:${r.stat}`).sort(),scaled.filter(t=>[2081,2085].includes(t.formula)).flatMap(t=>[0,501,100000].map(n=>`${t.key}:${n}`)).sort()),'减抗属性与逐档样本');
 // 不读编译后的缩放表。按原始对象的目标属性、计算模式和公式，独立取国服同档 A/B/H。
 const scaleChecks=[];
 const axes:Record<string,string>={ATK:'1',DEF:'3',MAXHP:'5',CRI:'7',MASTERY:'229',BREAK_VALUE:'230'};
@@ -785,7 +796,9 @@ for(const row of levels) {
   if(fate)for(const alias of ['520189','520190'])verify(same(petEffectAt(alias,1)?.effects,source.effects),`缘聚共用公式 ${alias}`);
   scaleChecks.push({id,el,level,key,axis,formula,cap:property.formula===2051?'同档正文与B推算':'公式',samples});
 }
-verify(scalingSkills.size===70&&scaleChecks.length===346&&scaleChecks.filter(c=>c.cap!=='公式').length===30,'奇波缩放分母');
+verify(same(scaleChecks.map(r=>`${r.id}:${r.el}:${r.level}`).sort(),scaled.map(r=>r.key).sort()),'奇波缩放来源与运行档位');
+verify(same(scalingSkills,new Set([...scaleChecks.filter(r=>r.id!==520174).map(r=>r.id),50060901,50061001,50061101])),'缩放正文与缘聚共用效果');
+verify(same(unique(scaleChecks.filter(c=>c.cap!=='公式').map(c=>c.id)).sort(),[50012302,50012402,50012502,50016402,50016502,50016602]),'2051 上限适用招式变化');
 verify(same(unusedFixed.map(t=>t.el).sort(),[500752006,...Array(5).fill(500766059)]),'多参数固定属性分母');
 const grades=[];
 for(const [el,id,min] of [[101003215,101003,1],[101007407,101007,4],[101007408,101007,4],[102001402,102001,1],[107002281,107002,2],
@@ -838,7 +851,10 @@ for(const s of spawns) {
     s.life===7*p.behavior.coffinIntervalMs,'木棺生成；正文18秒，配置21秒');
   if([480041,480042].includes(s.unit))verify(s.frame===p.wind.ultSpawn&&s.life===15000&&s.cap===6,'星决种子');
 }
-verify(spawns.length===15,'玩家技能直接召唤分母');
+const reviewedSpawns=['10101412:480141','10101413:480141','10200122:480122','10700213:480042','10700213:480041',
+  '10800212:480068','10800212:480061','10800212:480184','10800213:310963','10800213:310963','10800222:480066',
+  '19900322:480070','19900351:480107','50021101:480155','50021201:480156'];
+verify(same(spawns.map(s=>`${s.skill}:${s.unit}`).sort(),reviewedSpawns.sort()),'玩家直接召唤的技能或战场物变化');
 verify(same(spawns.filter(s=>s.unit===310963).map(t=>t.group).sort(),[10,16]),'两个条件组不能生成两只勇气之灵');
 for(const [skill,unit,frame] of [[50021101,480155,38],[50021201,480156,75]]) {
   const shield=spawns.find(t=>t.unit===unit);
@@ -856,7 +872,9 @@ const changedBranches=Object.entries({...rules.precision.paidVariants,107003125:
   verify(intersection.length>0&&data.weakBreak[base]<data.weakBreak[paid],`引爆替换 ${base}/${paid}`);
   return {base,paid,intersection};
 });
-verify(changedBranches.length===11,'实付替换分母');
+verify(same(changedBranches.map(v=>`${v.base}:${v.paid}`).sort(),['107003125:107003423','107003150:107003424','111001222:111001250',
+  '111001333:111001334','111001502:111001503','111001505:111001506','112001196:112001270','112001263:112001304',
+  '112001265:112001261','199003151:199003152','199003423:199003424']),'实付替换元素变化');
 for(const [el,skill,player,min,...frames] of [[107003190,10700310,2,2,207],[112001268,11200141,3,1,39,46],[112001260,11200113,0,1,234,240]]) {
   verify(same(costs.filter(r=>r.el===el&&r.player===player&&r.skill===skill&&r.consume==='true'&&+r.min===min&&+r.max===min).map(r=>r.frame),frames),`逐枚实扣 ${el}`);
 }
@@ -868,7 +886,9 @@ const petPayments=raw.techniques.flatMap(id=>{
   verify(refs.every(r=>+r.min===spend.count&&+r.max===spend.count),`奇波消耗数量 ${id}`);
   return [{id,spend,scope,refs}];
 });
-verify(petPayments.length===23&&same(petPayments.filter(p=>!p.refs.length).map(p=>p.id).sort(),[50005801,50011701,50011801]),'奇波消费包分母');
+const directCosts=new Set(costs.filter(t=>raw.techniques.includes(t.skill)&&t.consume==='true').map(t=>t.skill));
+verify(same(new Set(petPayments.filter(p=>p.refs.length).map(p=>p.id)),directCosts)&&
+  same(petPayments.filter(p=>!p.refs.length).map(p=>p.id).sort(),[50005801,50011701,50011801]),'奇波消费包与弹道例外');
 const playerClocks=Array.from(db.rows('skill-timing')).filter(r=>r[1]==='OK' && +r[6]>0 && r[7]).map(r=>{
   const frames=r[7].split('|').map(x=>x.split(':').map(Number)),duration=Math.max(...frames.map(f=>f[3]));
   if(duration>0)verify(data.skills[r[0]]?.frames===duration && data.skills[r[0]]?.fps===+r[6],`播放器时长 ${r[0]}`);

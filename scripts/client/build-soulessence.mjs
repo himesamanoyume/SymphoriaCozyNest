@@ -1,3 +1,5 @@
+import { identicalIds } from './roster.mjs';
+
 // 「药草大丰收」等词条的正文先用 {1} 再用 {0}。规则按正文顺序读取，不按参数下标排序。
 export function skillEntryText(entry) {
   const params = entry.get_skillParam.slice(1, -1).split('|');
@@ -22,14 +24,16 @@ export function buildSoulessence(table, version) {
   const values = new Map(table('soulessence-value').map(r => [r.get_id, r.get_baseAttribute]));
   const ranks = table('soulessenceRank');
   const grades = table('soulessenceGrade');
-  const entries = new Map(table('skillEntry').map(r => [`${r.get_skillEntryId}:${r.get_skillLv}`, r]));
+  const skills=table('skillEntry');
+  const entries = new Map(skills.map(r => [`${r.get_skillEntryId}:${r.get_skillLv}`, r]));
+  if(entries.size!==skills.length||skills.some(r=>!['1','2'].includes(r.get_skillType)))throw Error('技能词条重复或类型未识别');
   const professions = ['全职业通用', '爆发', '破坏', '猛攻', '增幅', '赋予'];
   const items = {}, effects = {};
   for (const soul of table('soulessence')) {
     const id = soul.get_id, profession = professions[Number(soul.get_validProfession)];
-    const limits = ranks.filter(r => r.get_relatedId === id);
+    const limits = ranks.filter(r => r.get_relatedId === id).sort((a,b)=>a.get_rank-b.get_rank);
     const maxLevel = Math.max(...limits.map(r => Number(r.get_rankLevelLimit)));
-    if (items[id] || !profession || maxLevel !== 100 || limits.some(r => r.get_rankUpAttributeAll || r.get_rankUpAttribute)) {
+    if (items[id] || !profession || maxLevel !== 100 || limits.some((r,i) => +r.get_rank!==i+1 || !(+r.get_rankLevelLimit>(i?+limits[i-1].get_rankLevelLimit:0)) || r.get_rankUpAttributeAll || r.get_rankUpAttribute)) {
       throw Error(`灵子成长或突破表发生变化 ${id}`);
     }
     const base = { 1: [], 3: [], 5: [] };
@@ -57,7 +61,7 @@ export function buildSoulessence(table, version) {
       const level = index + 1, key = `${skillId}:${level}`;
       const entry = entries.get(key);
       if (Number(row.get_grade) !== index || Number(row.get_skillLv) !== level || row.get_skillId !== skillId ||
-        entry?.get_skillId !== skillId || !entry.get_skillDesc || entry.get_mainAttr !== '[]' || effects[key]) throw Error(`灵子技能错位 ${id}/${key}`);
+        entry?.get_skillId !== skillId || entry.get_skillType!=='2' || !entry.get_skillDesc || entry.get_mainAttr !== '[]' || effects[key]) throw Error(`灵子技能错位 ${id}/${key}`);
       const { description, slots } = skillEntryText(entry);
       effects[key] = slots;
       return { level, description };
@@ -65,6 +69,8 @@ export function buildSoulessence(table, version) {
     items[id] = { name: soul.get_name, rarity: Number(soul.get_rarity), profession, icon: `/data/media/soulessence/${id}.webp`,
       maxLevel, base, substat, skill: { id: skillId, title: entries.get(`${skillId}:1`).get_skillName, levels } };
   }
-  if (Object.keys(items).length !== 80 || Object.keys(effects).length !== 400) throw Error('灵子目录不完整');
+  identicalIds('灵子突破',Object.keys(items),[...new Set(ranks.map(r=>r.get_relatedId))]);
+  identicalIds('灵子星级',Object.keys(items),[...new Set(grades.map(r=>r.get_soulessenceId))]);
+  identicalIds('灵子技能',Object.keys(effects),skills.filter(r=>r.get_skillType==='2').map(r=>`${r.get_skillEntryId}:${r.get_skillLv}`));
   return { catalog: { version, maxStar: 5, items }, effects };
 }

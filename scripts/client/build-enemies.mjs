@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { splitList } from './cn-tables.mjs';
+import { identicalIds } from './roster.mjs';
 
 // 三种敌人均按同一防御成长基准缩放。它给出各级参考值，未给出伤害端取哪一方的等级。
 export function defenseReference(cn,templates) {
@@ -18,6 +19,8 @@ export function buildEnemies(cn, table, templates, phases) {
   const packs = new Map(cn.table('enemy_pack').rows.map(r => [String(r.id),r]));
   const world = cn.table('world_difficulty_obj_level').rows;
   const byEnemy = new Map();
+  identicalIds('双端敌人包',table('enemyPack').map(r=>r.get_id),cn.table('enemy_pack').rows.map(r=>String(r.id)));
+  identicalIds('双端敌人',table('enemy').map(r=>r.get_id),ref.rows.map(r=>String(r.id)));
   for (const row of table('enemyPack')) {
     const pack = packs.get(row.get_id);
     if (!pack || pack.enemyId !== +row.get_enemyId || pack.templateID !== +row.get_templateID || pack.levelPolicy !== +row.get_levelPolicy
@@ -58,6 +61,6 @@ export function buildEnemies(cn, table, templates, phases) {
       icon: existsSync(new URL(`../../public${icon}`,import.meta.url)) ? icon : null, maxLevel:levels.length, critRate:+base[7], critDamage:+base[8], levels,
       world: presets.filter((w,i) => presets.findIndex(r => r.wl === w.wl) === i && !presets.some(r => r.wl === w.wl && r.lv !== w.lv)) });
   }
-  if (enemies.length !== 387) throw Error('敌人目录变化');
+  identicalIds('可选敌人',enemies.map(r=>r.id),[...catalog.keys()].filter(id=>!['320001','320002','320003'].includes(id)));
   return enemies;
 }

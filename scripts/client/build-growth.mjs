@@ -25,7 +25,9 @@ export function masteryConstants(rows, description) {
 }
 
 export function combatLimits(table, cn) {
-  const reference = new Map(cn.table('battle_info').rows.map(row=>[String(row.attrVal),row]));
+  const rows=cn.table('battle_info').rows;
+  const reference = new Map(rows.map(row=>[String(row.attrVal),row]));
+  if(reference.size!==rows.length)throw Error('国服战斗属性重号');
   const annotations = cn.table('common_annotation');
   const limits = {};
   let overloadCritical, mastery;
@@ -79,6 +81,6 @@ export function buildGrowth(table, templates, heroes, pets) {
   const petLevels = curve(lv => String(5001000 + lv), petIds);
   const bond = table('petFavorability').map(r => ({ level: Number(r.get_level), bp: Number(r.get_levelEffect), hero: attributeList(r.get_levelEffectHero) }));
   if (bond.length !== 10 || bond.some((r, i) => r.level !== i + 1 || !r.bp || ![2001, 2003, 2005, 2229].every(id => r.hero[id] > 0))) throw Error('奇波牵绊配置不完整');
-  if (attributes.length !== 193 || new Set(attributes.map(r => r.id)).size !== attributes.length) throw Error('战斗属性目录变化');
+  if (!attributes.length || new Set(attributes.map(r => r.id)).size !== attributes.length) throw Error('战斗属性目录缺失或重号');
   return { attributes, heroBase, heroLevels, petBase, petLevels, bond };
 }

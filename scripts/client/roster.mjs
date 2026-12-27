@@ -1,4 +1,28 @@
 import assert from 'node:assert/strict';
+import {isDeepStrictEqual} from 'node:util';
+
+const keyed=new Set(['accessory','accessory-level','accessory-entry','accessoryUpgrade','accessoryMain','accessoryQuality','accessorySet',
+  'skillEntry','soulessence','soulessence-value','soulessenceGrade','soulessenceRank','battleInfo','enemy','enemyPack','abbysBuff','abbysBuffGroup']);
+
+// 分片哈希之外，另查少解析一行、等量重号和行键错挂。
+export function verifyExportRows(name,summary,rows) {
+  const counts=/ expected=(\d+) seen=(\d+) written=(\d+) /.exec(summary);
+  assert(counts&&counts[1]===counts[2]&&+counts[3]===rows.length&&(name==='game'||counts[2]===counts[3]),`${name} 导出与实际行数不符`);
+  if(!keyed.has(name))return;
+  const field=name==='battleInfo'?'get_attrVal=':'get_id=';
+  const ids=new Set();
+  for(const [id,...cells] of rows) {
+    assert(/^\d+$/.test(id)&&!ids.has(id)&&cells.filter(s=>s.startsWith(field)).join()===field+id,`${name} 行键错挂或重复 ${id}`);
+    ids.add(id);
+  }
+  assert(ids.size,`${name} 名册为空`);
+}
+
+export function identicalIds(label,actual,expected) {
+  const a=new Set(actual),b=new Set(expected);
+  assert(a.size&&a.size===actual.length&&b.size===expected.length,`${label} 空表或重复编号`);
+  assert.deepEqual(a,b,`${label} 来源与产物编号不符`);
+}
 
 function unique(rows,key,label) {
   const index=new Map();
@@ -93,10 +117,23 @@ export function extensionReview(before,next,changes) {
     if(!links.has(skill.id))links.set(skill.id,[]);
     links.get(skill.id).push(pet);
   }
+  const catalogs={};
+  const index=(rows,key=r=>r.id)=>Object.fromEntries((rows??[]).map(row=>[key(row),row]));
+  const collections=b=>({equipment:b.shared?.gear?.items,sets:b.shared?.gear?.sets,quality:index(b.shared?.gear?.quality,r=>r.grade),
+    entries:index(b.loadout?.entries,r=>`${r.id}:${r.level}`),souls:b.soulessence?.items,attributes:index(b.loadout?.attributes),
+    enemies:index(b.enemies),phases:b.rotation?.enemyPhases,abyss:index(b.rotation?.abyssBuffs),groups:index(b.rotation?.buffGroups),
+    basicLinks:b.shared?.precision?.basicLinks});
+  const old=collections(before),fresh=collections(next);
+  for(const [name,rows] of Object.entries(fresh)) {
+    const prev=old[name]??{},after=rows??{};
+    const delta={added:Object.keys(after).filter(k=>!Object.hasOwn(prev,k)),removed:Object.keys(prev).filter(k=>!Object.hasOwn(after,k)),
+      changed:Object.keys(after).filter(k=>Object.hasOwn(prev,k)&&!isDeepStrictEqual(prev[k],after[k]))};
+    if(Object.values(delta).some(ids=>ids.length))catalogs[name]=delta;
+  }
   const review=[];
   for(const change of changes) {
     const [type,id,level]=change.key.split(':');
-    if(!['skill','grade','pet','trait','factor'].includes(type))continue;
+    if(!['skill','grade','pet','trait','factor','entry','set'].includes(type))continue;
     const program=type==='pet'?next.shared.petTechniques[id]?.[level-1]:undefined;
     const reasons=[];
     if(type==='skill'||type==='grade')reasons.push('核对动作、定弦门槛、支付、状态与交接');
@@ -105,6 +142,7 @@ export function extensionReview(before,next,changes) {
     const clauses=row?.description.split(/[。；\n]+/).filter(Boolean)??[];
     if(clauses.some(s=>/若|仅|持有|条件|有概率|触发|叠加|层|期间|召唤|每隔|替换/.test(s)))reasons.push('存在条件或派生，需核对实际授权，不按无条件效果放行');
     if(type==='trait'||type==='factor')reasons.push('核对属性、触发与适用对象');
+    if(type==='entry'||type==='set')reasons.push('核对装备、灵子持有者及技能档位，验证触发条件与实际受益对象');
     if(type==='pet') {
       if(!program)reasons.push('核对合击、普通技能或已移除来源');
       else {
@@ -118,5 +156,5 @@ export function extensionReview(before,next,changes) {
     }
     review.push({...change,owners:type==='pet'?links.get(id):type==='skill'&&owner?[owner]:type==='grade'?[id]:undefined,reasons,clauses});
   }
-  return {heroes,pets,review};
+  return {heroes,pets,review,catalogs};
 }

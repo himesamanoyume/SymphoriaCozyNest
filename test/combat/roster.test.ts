@@ -1,5 +1,7 @@
 import {expect,it} from 'vitest';
-import {extensionReview,verifyRoster} from '../../scripts/client/roster.mjs';
+import {extensionReview,verifyRoster,verifyExportRows,identicalIds} from '../../scripts/client/roster.mjs';
+import {buildEquipment} from '../../scripts/client/build-equipment.mjs';
+import {buildSoulessence} from '../../scripts/client/build-soulessence.mjs';
 import {bindDirectPrograms,compilePetPrograms,directPetGroups} from '../../scripts/client/pet-programs.mjs';
 import {simpleCastBonus} from '../../src/combat/rules/mainSkills';
 import {directGroup} from '../../src/combat/formulas/hits';
@@ -38,6 +40,47 @@ it('未知编号和共用技能按双方名册关联，单侧缺行、等量重�
     const s=sample();corrupt(s);expect(()=>verifyRoster(s)).toThrow();
   }
 });
+it('导出行数、行键、等量替换和目录差异按各自来源判定',()=>{
+  const summary='TABLE accessory COMPLETE expected=2 seen=2 written=2 pages=1 errors=0';
+  const rows=[['11','get_id=11'],['12','get_id=12']];
+  verifyExportRows('accessory',summary,rows);
+  for(const bad of [rows.slice(1),[rows[0],rows[0]],[rows[0],['12','get_id=11']]])expect(()=>verifyExportRows('accessory',summary,bad)).toThrow();
+  expect(()=>identicalIds('敌人',['1','2'],['1','3'])).toThrow();
+  const base={'hero-skills':{},'pet-skills':{},enemies:[{id:'9'},{id:'2',hp:10}],rotation:{abyssBuffs:[{id:'1',text:'旧'}]}};
+  const next={...base,enemies:[{id:'2',hp:50},{id:'3'}],rotation:{abyssBuffs:[{id:'1',text:'新'}]},soulessence:{items:{99001:{}}}};
+  const result=extensionReview(base,next,[{key:'entry:799:1',kind:'新增'}]);
+  expect(result.catalogs).toEqual({enemies:{added:['3'],removed:['9'],changed:['2']},abyss:{added:[],removed:[],changed:['1']},souls:{added:['99001'],removed:[],changed:[]}});
+  expect(result.review[0].reasons[0]).toContain('灵子');
+});
+
+it('新装备和灵子沿用等级结构，等量错挂、成长跳档、未识别词条和孤立星级拒收',()=>{
+  const entry={get_skillName:'测试',get_skillParam:'[0.1]',get_skillDesc:'攻击力提高{0}',get_mainAttr:'[]'};
+  const sample={battleInfo:[{get_attrVal:'1',get_name:'攻'},{get_attrVal:'7',get_name:'暴击率'}],
+    skillEntry:[{...entry,get_skillEntryId:'801',get_skillType:'1',get_skillLv:'1',get_skillId:'0'},
+      ...Array.from({length:5},(_,i)=>({...entry,get_skillEntryId:'9901',get_skillType:'2',get_skillLv:String(i+1),get_skillId:'9901'}))],
+    soulessence:[{get_id:'99001',get_validProfession:'1',get_attribute:'33',get_rarity:'3'}],
+    'soulessence-value':Array.from({length:100},(_,i)=>({get_id:`33${String(i+1).padStart(3,'0')}`,get_baseAttribute:'1#10|3#1|5#100|7#2'})),
+    soulessenceRank:[{get_relatedId:'99001',get_rank:'1',get_rankLevelLimit:'100'}],
+    soulessenceGrade:Array.from({length:5},(_,i)=>({get_soulessenceId:'99001',get_grade:String(i),get_skillId:'9901',get_skillLv:String(i+1)})),
+    accessory:[{get_id:'98001',get_setId:'1',get_type:'2',get_position:'0',get_rarity:'3',get_mainAttr:'5',get_elementAttr:'0',get_subAttr:'4'}],
+    accessorySet:[{get_id:'1',get_skill:'pair'}],skillsubAttrup:[{get_id:'91',get_attributeList:'1#10'}],
+    accessoryQuality:[{get_id:'1',get_name:'优',get_value:'50'}],accessoryUpgrade:[{get_rarity:'3',get_grade:'1'}],
+    'accessory-entry':[{get_groupId:'4',get_star:'1',get_skillId:'801',get_skillLv:'1'}],
+    'accessory-level':['1','0'].map(get_level=>({get_level,get_accessoryId:'98001',get_rarity:'3',get_slot:'2'})),
+    accessoryMain:['0','1'].map(get_level=>({get_level,get_groupId:'5',get_mainAttrId:'1',get_battleInfo:'[1]',get_value:'10'}))};
+  const build=(s:typeof sample)=>{
+    const table=(key:keyof typeof sample)=>s[key];
+    return [buildSoulessence(table,'test').catalog.items,buildEquipment(table,(t:string)=>t==='pair'?{2:91,4:92}:{}).items];
+  };
+  const [souls,gear]=build(sample);
+  expect(Object.keys(souls)).toEqual(['99001']);expect(Object.keys(gear)).toEqual(['98001']);
+  for(const corrupt of [s=>s.soulessenceGrade[1].get_soulessenceId='2',s=>s.skillEntry[3].get_skillType='3',
+    s=>s['accessory-level'][1].get_level='1',s=>s.accessoryMain[0].get_level='2',s=>s.soulessenceRank[0].get_rank='2',
+    s=>s.skillEntry.push({...s.skillEntry[1],get_skillEntryId:'45'}),s=>s['accessory-entry'][0].get_skillId='809'] as ((s:typeof sample)=>unknown)[]){
+    const s=structuredClone(sample);corrupt(s);expect(()=>build(s)).toThrow();
+  }
+});
+
 it('同一缩放正文可绑定多个属性，跨档换绑、歧义或缺句不能靠数量通过',()=>{
   const a={per:1000,gain:0.3,base:1,cap:5},b={...a,base:2,cap:10};
   const programs=Array.from({length:5},()=>({scales:[a,b]}));

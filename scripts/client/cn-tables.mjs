@@ -62,6 +62,11 @@ export function checkSkillTables(cn,rows,table,counters) {
       ['name','simpleDesc1','simpleDesc2'].every(k=>f[`get_${k}`]===abyssText[t[k]]);
   });
   compare('abbys_buff_group',rows('abbysBuffGroup'),'id',(r,t)=>fields(r).get_buffList===`[${t.buffList}]`);
+  const setText=cn.table('accessory_set').texts['zh-CN'];
+  compare('accessory_set',rows('accessorySet'),'id',(r,t)=>{
+    const f=fields(r);
+    return f.get_name===setText[t.name]&&f.get_skill===`[${t.skill.split('|').map(p=>`[${p.replace('#','|')}]`).join('|')}]`;
+  });
   const labels=cn.table('buff_info').texts['zh-CN'];
   const buffs=compare('buff_info',rows('buffInfo'),'id',(r,t)=>{
     const f=fields(r);

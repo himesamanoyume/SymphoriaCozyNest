@@ -75,7 +75,8 @@ export function probeAbyss(data:RotationData) {
     if(!checks.length) problems.push(`深渊未审 ${id}`);
     return {id,name,text,checks};
   });
-  if(results.length!==26||new Set(results.map(r=>r.id)).size!==26||data.buffGroups.length!==7||
-    data.buffGroups.some(g=>g.buffs.some(id=>!results.some(r=>r.id===id)))) problems.push('深渊名册或分组变化');
+  const ids=new Set(results.map(r=>r.id));
+  if(!ids.size||ids.size!==results.length||!data.buffGroups.length||new Set(data.buffGroups.map(g=>g.id)).size!==data.buffGroups.length||
+    data.buffGroups.some(g=>!g.buffs.length||new Set(g.buffs).size!==g.buffs.length||g.buffs.some(id=>!ids.has(id)))) problems.push('深渊名册重复、分组为空或引用缺失');
   return {results,problems};
 }

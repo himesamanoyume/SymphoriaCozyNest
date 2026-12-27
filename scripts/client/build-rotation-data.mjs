@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { pagesFor } from './pick-version.mjs';
 import { combatSource } from './combat-source.mjs';
-import { verifyRoster } from './roster.mjs';
+import { verifyExportRows, verifyRoster } from './roster.mjs';
 import { buildSoulessence } from './build-soulessence.mjs';
 import { buildEquipment } from './build-equipment.mjs';
 import { buildGrowth, combatLimits } from './build-growth.mjs';
@@ -35,8 +35,11 @@ function pages(stem) {
   }
   return pages;
 }
-const rows = stem => pages(stem).flatMap(file =>
-  readFileSync(join(dir, file), 'utf8').replace(/\r/g, '').trimEnd().split('\n').slice(1).map(line => line.split('\t')));
+const rows = stem => {
+  const records=pages(stem).flatMap(file=>readFileSync(join(dir,file),'utf8').replace(/\r/g,'').trimEnd().split('\n').slice(1).map(line=>line.split('\t')));
+  verifyExportRows(stem,report.split('\n').find(line=>line.startsWith(`TABLE ${stem} `)),records);
+  return records;
+};
 const hash = value => createHash('sha256').update(value).digest('hex');
 
 // skillsubLogic 等表以 rowId + 多段 get_xxx=值 的单元格存储。
@@ -300,7 +303,9 @@ const abyssBuffs = rows('abbysBuff').map(row => {
 const buffGroups = rows('abbysBuffGroup').map(row => {
   const f = fields(row), id = row[0], list = f.get_buffList ?? '';
   return { id, buffs: list.replace(/^\[|\]$/g, '').split('|').filter(Boolean) };
-}).filter(group => group.buffs.length);
+});
+const abyssIds=new Set(abyssBuffs.map(b=>b.id));
+for(const {id,buffs} of buffGroups)if(!buffs.length||new Set(buffs).size!==buffs.length||buffs.some(k=>!abyssIds.has(k)))throw Error(`深渊分组缺失或重复 ${id}`);
 
 const numberList = text => String(text ?? '').replace(/^\[|\]$/g, '').trim()
   .split('|').map(Number).filter(value => Number.isFinite(value) && value > 0);
