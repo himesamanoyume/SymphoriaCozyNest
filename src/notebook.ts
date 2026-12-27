@@ -1,4 +1,5 @@
 import { DEFAULT_POTENTIAL_RANK, type PetBuild } from './logic/petBuild';
+import { mountById, speedDisplay } from './logic/mounts';
 import type { EquipChoice } from './logic/stats';
 import type { SoulChoice } from './logic/soulessence';
 import type { TrackedFacility } from './types';
@@ -25,14 +26,28 @@ export interface HeroGoal {
   equipment: (EquipChoice | null)[];
   soul: SoulChoice | null;
 }
+export interface MountGoal {
+  level: string;
+  bond: string;
+  shiny: PetGoal['shiny'];
+  speeds: Fields;
+}
 export type Note = { id: string } & (
   | { kind: 'egg'; eggId: string; attempts: number; obtained: boolean }
   | { kind: 'pet'; petId: string; current: PetGoal; target: PetGoal }
+  | { kind: 'mount'; mountId: string; obtained: boolean; current: MountGoal; target: MountGoal }
   | { kind: 'hero'; heroId: string; current: HeroGoal; target: HeroGoal }
 );
 export const blankPetGoal = (): PetGoal => ({ level: '', shiny: '', grades: {}, stats: {}, factors: Array(8).fill(''), potentials: {} });
 export const blankHeroGoal = (): HeroGoal => ({ level: '', grade: '', skills: {}, equipment: Array(5).fill(null), soul: null });
 export const noteId = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+export function mountNote(mountId = '', id = noteId()): Extract<Note, { kind: 'mount' }> {
+  const mount = mountById.get(mountId);
+  const speeds = mount && !mount.fixed ? Object.fromEntries(mount.speeds.map(s => [s.mode, String(speedDisplay(mount, s).target)])) : {};
+  const current: MountGoal = { level: '', bond: '', shiny: '', speeds: {} };
+  return { kind: 'mount', id, mountId, obtained: false, current, target: { ...current, speeds } };
+}
 
 export function petGoalFromBuild(build: PetBuild, totals: Record<string, number>): PetGoal {
   const statIds = ['5', '1', '3', '230', '7', '229'];
@@ -61,10 +76,24 @@ const petGoal = (x: unknown) => object(x) && numericFields({ level: x.level }) &
 const heroGoal = (x: unknown) => object(x) && numericFields({ level: x.level, grade: x.grade }) && numericFields(x.skills) &&
   Array.isArray(x.equipment) && x.equipment.length === 5 && x.equipment.every(v => v === null || choice(v, true)) && (x.soul === null || choice(x.soul, false));
 
+function validMountGoal(x: unknown, id: string) {
+  const mount = mountById.get(id);
+  if (!object(x) || !fields(x.speeds) || (!mount && id !== '')) return false;
+  const number = (v: unknown, max: number) => v === '' || (typeof v === 'string' && /^\d+$/.test(v) && +v >= 1 && +v <= max);
+  if (!number(x.level, 100) || !number(x.bond, 10)) return false;
+  if (x.shiny !== '' && (mount?.fixed || (x.shiny !== 'yes' && x.shiny !== 'no'))) return false;
+  return Object.entries(x.speeds).every(([mode, value]) => {
+    const speed = mount?.speeds.find(s => s.mode === mode);
+    return speed && !mount?.fixed && number(value, speed.max);
+  });
+}
+
 function isNote(x: unknown): x is Note {
   if (!object(x) || typeof x.id !== 'string') return false;
   if (x.kind === 'egg') return typeof x.eggId === 'string' && Number.isInteger(x.attempts) && Number(x.attempts) >= 0 && typeof x.obtained === 'boolean';
   if (x.kind === 'pet') return typeof x.petId === 'string' && petGoal(x.current) && petGoal(x.target);
+  if (x.kind === 'mount') return typeof x.mountId === 'string' && typeof x.obtained === 'boolean' &&
+    validMountGoal(x.current, x.mountId) && validMountGoal(x.target, x.mountId);
   return x.kind === 'hero' && typeof x.heroId === 'string' && heroGoal(x.current) && heroGoal(x.target);
 }
 

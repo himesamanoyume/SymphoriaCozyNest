@@ -2,9 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { candidatesFor, FACILITY_BY_ID, facilities, gradeSlot } from "../logic";
 import { useProgress } from "../store";
 import FacilityCard from "../components/FacilityCard";
-import { EggNote, HeroNote, PetNote, pityEggs, type NotebookData } from "../components/NotebookCards";
-import { heroGoalGaps, petGoalGaps } from "../logic/notebookGoals";
-import { appendNotes, blankHeroGoal, blankPetGoal, decodeNotebook, noteId, replaceNotes, useNotes } from "../notebook";
+import { EggNote, HeroNote, MountNote, PetNote, pityEggs, type NotebookData } from "../components/NotebookCards";
+import { heroGoalGaps, mountGoalGaps, petGoalGaps } from "../logic/notebookGoals";
+import { appendNotes, blankHeroGoal, blankPetGoal, decodeNotebook, mountNote, noteId, replaceNotes, useNotes } from "../notebook";
 import { loadHeroSkills, loadLoadout } from "../logic/loadout";
 import { loadPetBuildData } from "../logic/petBuild";
 import { loadPetSkills } from "../logic/team";
@@ -186,12 +186,16 @@ export default function Progress({ world }: Props) {
   const pct = stats.petSlots ? Math.round((stats.doneSlots / stats.petSlots) * 100) : 0;
 
   const noteStats = useMemo(() => {
-    const result = { eggs: 0, atPity: 0, petGoals: 0, heroGoals: 0, donePets: 0, doneHeroes: 0 };
+    const result = { eggs: 0, atPity: 0, petGoals: 0, heroGoals: 0, donePets: 0, doneHeroes: 0, mountGoals: 0, doneMounts: 0 };
     for (const note of notebook) {
       if (note.kind === 'egg') {
         result.eggs++;
         const egg = pityEggs.find(e => e.id === note.eggId);
         if (egg && note.attempts >= egg.limit - 1) result.atPity++;
+      } else if (note.kind === 'mount') {
+        result.mountGoals++;
+        const { gaps, hasTarget } = mountGoalGaps(note);
+        if (hasTarget && !gaps.length) result.doneMounts++;
       } else {
         if (note.kind === 'pet') result.petGoals++;
         else result.heroGoals++;
@@ -250,6 +254,8 @@ export default function Progress({ world }: Props) {
       const key = noteKey(note.id);
       if (note.kind === "egg") {
         cards.set(key, <EggNote note={note} dragHandle={dragHandleFor(key)} />);
+      } else if (note.kind === 'mount') {
+        cards.set(key, <MountNote note={note} dragHandle={dragHandleFor(key)} />);
       } else if (noteData) {
         cards.set(
           key,
@@ -292,7 +298,7 @@ export default function Progress({ world }: Props) {
   return (
     <>
       <p className="lede">
-        记录孵蛋保底、奇波与角色培养目标，以及<b>实际建好的设施</b>。设施资质与天赋达到理论上界即显示「毕业」。
+        记录孵蛋保底、奇波、坐骑与角色培养目标，以及<b>实际建好的设施</b>。设施资质与天赋达到理论上界即显示「毕业」。
         点卡片可选中，Ctrl / ⌘ 点击多选后拖动任意一张即可整组换位；拖动还能用顶/底的滚动带。所有记录只存在本浏览器，可用「导出笔记」备份。
       </p>
 
@@ -324,6 +330,14 @@ export default function Progress({ world }: Props) {
         <div className="stat">
           <span className="stat-value">{noteStats.donePets}</span>
           <span className="stat-label">已毕业奇波</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{noteStats.mountGoals}</span>
+          <span className="stat-label">坐骑目标</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{noteStats.doneMounts}</span>
+          <span className="stat-label">已毕业坐骑</span>
         </div>
         <div className="stat">
           <span className="stat-value">{noteStats.heroGoals}</span>
@@ -389,6 +403,9 @@ export default function Progress({ world }: Props) {
               <button type="button" className="picker-item" onClick={() => appendNotes([{ id: noteId(), kind: 'pet', petId: '', current: blankPetGoal(), target: blankPetGoal() }])}>
                 <span>奇波培养目标</span><span className="picker-add">＋</span>
               </button>
+              <button type="button" className="picker-item" onClick={() => appendNotes([mountNote()])}>
+                <span>坐骑培养目标</span><span className="picker-add">＋</span>
+              </button>
               <button type="button" className="picker-item" onClick={() => appendNotes([{ id: noteId(), kind: 'hero', heroId: '', current: blankHeroGoal(), target: blankHeroGoal() }])}>
                 <span>角色培养目标</span><span className="picker-add">＋</span>
               </button>
@@ -435,7 +452,7 @@ export default function Progress({ world }: Props) {
           {!prog.items.length && !notebook.length && (
             <div className="empty">从左侧添加孵蛋、培养目标或设施，也可以从毕业搭配与毕业牛马导入。</div>
           )}
-          {!noteData && notebook.some(n => n.kind !== 'egg') && (
+          {!noteData && notebook.some(n => n.kind === 'pet' || n.kind === 'hero') && (
             <div className="empty">{noteError ? `培养数据加载失败：${noteError}` : '正在加载培养资料…'}</div>
           )}
           {dragKeys.length > 0 && zoneRect && (

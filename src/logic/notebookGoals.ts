@@ -4,6 +4,7 @@ import { AXIS_GRADE_LETTERS, factorIndex, type PetBuildData } from "./petBuild";
 import type { SoulessenceData } from "./soulessence";
 import type { PetSkillsMap } from "./team";
 import { numericGap, type Note } from "../notebook";
+import { mountById } from './mounts';
 
 export interface NotebookData {
   loadout: LoadoutData;
@@ -11,6 +12,20 @@ export interface NotebookData {
   pets: PetSkillsMap;
   cultivation: PetBuildData;
   souls: SoulessenceData;
+}
+
+export function mountGoalGaps({ mountId, obtained, current, target }: Extract<Note, { kind: 'mount' }>) {
+  const mount = mountById.get(mountId);
+  if (!mount) return { hasTarget: false, gaps: [] };
+  const rows = [
+    mount.fixed && !obtained ? '尚未获得坐骑' : null,
+    ...mount.speeds.map(({ mode }) => numericGap(`${mode}速度`, current.speeds[mode] ?? '', target.speeds[mode] ?? '')),
+    numericGap('等级', current.level, target.level),
+    numericGap('牵绊', current.bond, target.bond),
+    target.shiny && target.shiny !== current.shiny ? (target.shiny === 'yes' ? '需要闪光个体' : '需确认非闪光') : null,
+  ];
+  const hasTarget = !!(mount.fixed || target.level || target.bond || target.shiny || mount.speeds.some(s => target.speeds[s.mode]));
+  return { hasTarget, gaps: rows.filter((x): x is string => !!x) };
 }
 
 function potentialGap(name: string, current: string, target: string) {

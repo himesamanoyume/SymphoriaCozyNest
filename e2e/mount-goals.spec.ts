@@ -1,0 +1,74 @@
+import { expect, test } from '@playwright/test';
+
+test('坐骑目标按移动方式计算，导出、删除与重新导入保留进度', async ({ page }) => {
+  await page.goto('/progress');
+  await page.getByRole('button', { name: '孵蛋记录' }).click();
+  await page.getByRole('button', { name: '坐骑培养目标' }).click();
+  const card = page.locator('.notebook-card').filter({ hasText: '坐骑培养目标' });
+  const done = page.locator('.stat').filter({ hasText: '已毕业坐骑' }).locator('.stat-value');
+  await expect(card.locator('.t-status')).toHaveText('未设定');
+  await card.getByRole('button', { name: /^目标坐骑：/ }).click();
+  await expect(page.getByRole('option')).toHaveCount(51);
+  await page.getByRole('textbox', { name: '目标坐骑' }).fill('星鳐');
+  await page.getByRole('option', { name: /星鳐/ }).click();
+  await expect(card.getByLabel('目标背骑飞行速度')).toHaveValue('660');
+  await expect(card.getByLabel('目标游泳速度')).toHaveValue('959');
+  await card.getByLabel('当前背骑飞行速度').fill('651');
+  await card.getByLabel('当前游泳速度').fill('959');
+  await expect(card.locator('.t-gap')).toHaveText('距目标：背骑飞行速度差 9');
+  const flight = card.getByLabel('目标背骑飞行速度');
+  await flight.clear();
+  await expect(done).toHaveText('1');
+  await flight.pressSequentially('650');
+  await expect(flight).toHaveValue('650');
+  await expect(done).toHaveText('1');
+  await card.getByRole('button', { name: /^目标坐骑闪光状态/ }).click();
+  await page.getByRole('option', { name: '闪光', exact: true }).click();
+  await expect(done).toHaveText('0');
+  await card.getByRole('button', { name: /^当前坐骑闪光状态/ }).click();
+  await page.getByRole('option', { name: '闪光', exact: true }).click();
+  await card.getByLabel('当前坐骑牵绊').fill('999');
+  await page.reload();
+  await expect(done).toHaveText('1');
+  await expect(card.getByLabel('当前坐骑牵绊')).toHaveValue('10');
+  await expect(card.getByLabel('当前背骑飞行速度')).toHaveValue('651');
+  await page.getByRole('button', { name: '导出笔记' }).click();
+  const text = await page.locator('.io-panel textarea').inputValue();
+  expect(JSON.parse(text).notes.map((n: {kind:string}) => n.kind)).toEqual(['mount','egg']);
+  await card.getByRole('button', { name: '移除坐骑培养目标' }).click();
+  await expect(done).toHaveText('0');
+  await page.getByRole('button', { name: '确认导入' }).click();
+  await expect(card.locator('.t-status')).toHaveText('已达成');
+  await expect(done).toHaveText('1');
+  await expect(page.locator('.stat').filter({ hasText: '已毕业奇波' }).locator('.stat-value')).toHaveText('0');
+});
+
+test('窄屏同名坐骑区分特殊个体，固定速度与闪光限制随切换重置', async ({ page }) => {
+  await page.setViewportSize({width:320,height:760});
+  await page.goto('/progress');
+  await page.getByRole('button', {name:'坐骑培养目标'}).click();
+  const card=page.locator('.notebook-card');
+  const choose=async (name:RegExp) => {
+    await card.getByRole('button',{name:/^目标坐骑：/}).click();
+    await page.getByRole('textbox',{name:'目标坐骑'}).fill('苗鸡');
+    await expect(page.getByRole('option')).toHaveCount(2);
+    await page.getByRole('option',{name}).click();
+  };
+  await choose(/苗鸡（特殊）/);
+  await expect(card).toContainText('滑翔伞 350（固定）');
+  await expect(card.getByRole('button',{name:/闪光/})).toHaveCount(0);
+  await card.getByRole('button',{name:'标记已获得'}).click();
+  await expect(card.locator('.t-status')).toHaveText('已达成');
+  await card.getByLabel('目标坐骑牵绊').fill('6');
+  await expect(card.locator('.t-status')).toHaveText('未达成');
+  await choose(/^苗鸡\s*滑翔伞/);
+  await expect(card.getByLabel('目标坐骑牵绊')).toHaveValue('');
+  await expect(card.getByLabel('目标滑翔伞速度')).toHaveValue('495');
+  await card.getByText('小直升鸡',{exact:true}).click();
+  await expect(page.locator('.term-tip.is-pinned')).toContainText('垂直上升');
+  await page.keyboard.press('Escape');
+  await expect(card.locator('select,input[type=checkbox]')).toHaveCount(0);
+  expect(await card.locator('.note-compare-row:not(.note-compare-head)').evaluateAll(rows=>rows.map(row=>
+    Array.from(row.querySelectorAll('input,.cbx-display'),e=>e.getBoundingClientRect().height)))).toEqual(Array(4).fill([28,28]));
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});

@@ -3,6 +3,8 @@ import Combobox from './Combobox';
 import FactorSelect from './FactorSelect';
 import PetCompareHexagon from './PetCompareHexagon';
 import PotentialSelect from './PotentialSelect';
+import Term from './Term';
+import { mountById, mountCatalog, speedDisplay } from '../logic/mounts';
 import TrackedCardFrame, { type CardDragHandle, type TrackedStatus } from './TrackedCard';
 import eggs from '../data/pity-eggs.json';
 import { petImage, talents, TALENT_BY_ID } from '../logic';
@@ -13,14 +15,17 @@ import {
   blankHeroGoal,
   blankPetGoal,
   changeNote,
+  mountNote,
   removeNote,
   type HeroGoal,
+  type MountGoal,
   type Note,
   type PetGoal,
 } from '../notebook';
 import {
   heroGoalGaps,
   heroGoalSkills,
+  mountGoalGaps,
   petGoalGaps,
   type NotebookData,
 } from '../logic/notebookGoals';
@@ -33,15 +38,14 @@ function NoteCard({ id, title, status, children, dragHandle }: { id: string; tit
   </TrackedCardFrame>;
 }
 
-function Numeric({ label, value, onChange, max, min = 0, step = 1 }: { label: string; value: string; onChange: (v: string) => void; min?: number; max?: number; step?: number }) {
+function Numeric({ label, value, onChange, max, min = 0, step = 1, clampOnChange = false }: { label: string; value: string; onChange: (v: string) => void; min?: number; max?: number; step?: number; clampOnChange?: boolean }) {
+  const clamp = (raw: string) => {
+    const n = Number(raw);
+    return raw === '' || !Number.isFinite(n) ? '' : String(Math.min(max ?? Infinity, Math.max(min, step === 1 ? Math.trunc(n) : n)));
+  };
   return <input aria-label={label} type="number" min={min} max={max} step={step} value={value} placeholder="—"
-    onChange={e => onChange(e.target.value)}
-    onBlur={e => {
-      if (e.target.value === '') return;
-      const n = Number(e.target.value);
-      if (!Number.isFinite(n)) return onChange('');
-      onChange(String(Math.min(max ?? Infinity, Math.max(min, step === 1 ? Math.trunc(n) : n))));
-    }} />;
+    onChange={e => onChange(clampOnChange ? clamp(e.target.value) : e.target.value)}
+    onBlur={e => { if (e.target.value && !clampOnChange) onChange(clamp(e.target.value)); }} />;
 }
 
 function Compare({ title, children }: { title: string; children: ReactNode }) {
@@ -49,7 +53,7 @@ function Compare({ title, children }: { title: string; children: ReactNode }) {
     <div className="note-compare-row note-compare-head"><span>{title}</span><span>当前</span><span>目标</span></div>{children}
   </div>;
 }
-function CompareRow({ label, current, target }: { label: string; current: ReactNode; target: ReactNode }) {
+function CompareRow({ label, current, target }: { label: ReactNode; current: ReactNode; target: ReactNode }) {
   return <div className="note-compare-row"><span>{label}</span>{current}{target}</div>;
 }
 const phases = ['current', 'target'] as const;
@@ -84,6 +88,53 @@ export function EggNote({ note, dragHandle }: { note: Extract<Note, { kind: 'egg
         {atPity ? `已到保底：第 ${egg.limit} 次必定孵出${egg.target}` : `已记录 ${note.attempts} / ${cap} 次；再 ${cap - note.attempts} 次进入保底（第 ${egg.limit} 次必出）`}
       </p>
     </>}
+  </NoteCard>;
+}
+
+const mountOptions = mountCatalog.map(({ id, pet, speeds, fixed, skill }) => ({
+  value: id, label: fixed ? `${pet.name}（特殊）` : pet.name, icon: petImage(id),
+  hint: speeds.map(s => s.mode).join(' / '), keywords: skill,
+}));
+
+export function MountNote({ note, dragHandle }: { note: Extract<Note, { kind: 'mount' }>; dragHandle?: CardDragHandle }) {
+  const mount = mountById.get(note.mountId);
+  const { gaps, hasTarget } = mountGoalGaps(note);
+  const status: TrackedStatus = { label: hasTarget ? (gaps.length ? '未达成' : '已达成') : '未设定', ok: hasTarget && !gaps.length, idle: !hasTarget };
+  const patch = (phase: typeof phases[number], next: Partial<MountGoal>) => changeNote({ ...note, [phase]: { ...note[phase], ...next } });
+  const number = (phase: typeof phases[number], key: 'level' | 'bond', label: string, max: number) =>
+    <Numeric clampOnChange label={`${phaseLabel[phase]}坐骑${label}`} value={note[phase][key]} min={1} max={max} onChange={value => patch(phase, { [key]: value })} />;
+  const shiny = (phase: typeof phases[number]) => <Combobox compact ariaLabel={`${phaseLabel[phase]}坐骑闪光状态`} value={note[phase].shiny}
+    options={[{ value: 'yes', label: '闪光' }, { value: 'no', label: '非闪光' }]} emptyLabel={phase === 'target' ? '不限' : '未选择'}
+    onChange={v => patch(phase, { shiny: v === 'yes' || v === 'no' ? v : '' })} />;
+  return <NoteCard id={note.id} title="坐骑培养目标" status={status} dragHandle={dragHandle}>
+    <Combobox ariaLabel="目标坐骑" value={note.mountId} options={mountOptions} placeholder="选择坐骑" emptyLabel="未选择"
+      onChange={id => { if (id !== note.mountId) changeNote(mountNote(id, note.id)); }} />
+    {mount && <div className="note-body">
+      <p className="t-target">{mount.size.name} · {mount.cm} cm · <Term tip={`骑乘技能 · ${mount.skill}\n${mount.description}`}>{mount.skill}</Term>
+        {mount.obtain && <> · <Term tip={mount.obtain}>{mount.fixed ? '获取方式' : '进化条件'}</Term></>}
+      </p>
+      {mount.fixed ? <div className="note-egg-controls">
+        <span>{mount.speeds.map(s => `${s.mode} ${s.max}`).join(' · ')}（固定）</span>
+        <button type="button" className={`pill-toggle${note.obtained ? ' on' : ''}`} aria-pressed={note.obtained} onClick={() => changeNote({ ...note, obtained: !note.obtained })}>
+          {note.obtained ? '已获得' : '标记已获得'}
+        </button>
+      </div> : <Compare title="骑乘速度">
+        {mount.speeds.map(speed => {
+          const { mode, max } = speed;
+          const { range, note: hint } = speedDisplay(mount, speed);
+          const control = (phase: typeof phases[number]) => <Numeric clampOnChange label={`${phaseLabel[phase]}${mode}速度`} min={1} max={max}
+            value={note[phase].speeds[mode] ?? ''} onChange={v => patch(phase, { speeds: { ...note[phase].speeds, [mode]: v } })} />;
+          return <CompareRow key={mode} label={<>{mode}<small className="note-speed-range">{hint ? <Term tip={hint}>{range}</Term> : range}</small></>}
+            current={control('current')} target={control('target')} />;
+        })}
+      </Compare>}
+      <Compare title="个体">
+        <CompareRow label="等级" current={number('current','level','等级',100)} target={number('target','level','等级',100)} />
+        <CompareRow label="牵绊" current={number('current','bond','牵绊',10)} target={number('target','bond','牵绊',10)} />
+        {!mount.fixed && <CompareRow label="闪光" current={shiny('current')} target={shiny('target')} />}
+      </Compare>
+      <Gap rows={gaps} hasTarget={hasTarget} />
+    </div>}
   </NoteCard>;
 }
 

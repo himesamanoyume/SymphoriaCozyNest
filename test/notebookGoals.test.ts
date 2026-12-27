@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { heroGoalGaps, petGoalGaps, type NotebookData } from "../src/logic/notebookGoals";
-import type { Note } from "../src/notebook";
+import { heroGoalGaps, mountGoalGaps, petGoalGaps, type NotebookData } from "../src/logic/notebookGoals";
+import { decodeNotebook, mountNote, type Note } from "../src/notebook";
+import { mountCatalog } from '../src/logic/mounts';
 
 const data = {
   loadout: { heroes: [{ id: "h1" }], equipment: [] },
@@ -21,6 +22,46 @@ const emptyPetGoal = {
 };
 
 describe("笔记目标差距", () => {
+  it('每种坐骑只出现一次，多模式分别比较，清空目标后不再算毕业', () => {
+    expect(mountCatalog).toHaveLength(50);
+    expect(mountGoalGaps(mountNote()).hasTarget).toBe(false);
+    const note = mountNote('500068');
+    expect(note.target.speeds).toEqual({ 背骑飞行: '660', 游泳: '959' });
+    note.current.speeds = { 背骑飞行: '650', 游泳: '959' };
+    expect(mountGoalGaps(note).gaps).toEqual(['背骑飞行速度差 10']);
+    note.target.speeds = { 背骑飞行: '640' };
+    expect(mountGoalGaps(note)).toEqual({ hasTarget: true, gaps: [] });
+    note.target.speeds = {};
+    expect(mountGoalGaps(note).hasTarget).toBe(false);
+    Object.assign(note.target, { level: '80', bond: '6', shiny: 'yes' });
+    Object.assign(note.current, { level: '75', bond: '5', shiny: 'no' });
+    expect(mountGoalGaps(note).gaps).toEqual(['等级差 5', '牵绊差 1', '需要闪光个体']);
+    expect(mountNote('500295').target.speeds.游泳).toBe('1000');
+  });
+
+  it('固定坐骑只需标记一次获得，附加培养要求仍需分别满足', () => {
+    const note = mountNote('500309');
+    expect(note.target.speeds).toEqual({});
+    expect(mountGoalGaps(note).gaps).toEqual(['尚未获得坐骑']);
+    note.obtained = true;
+    expect(mountGoalGaps(note)).toEqual({ hasTarget: true, gaps: [] });
+    note.target.level = '60';
+    expect(mountGoalGaps(note).gaps).toEqual(['等级待填写（目标 60）']);
+  });
+
+  it('新旧笔记可混合导入，拒绝不存在的坐骑、错位模式与特殊形态闪光', () => {
+    const notes = mountCatalog.map(m => mountNote(m.id, `m-${m.id}`));
+    const egg = { kind: 'egg', id: 'egg', attempts: 0, obtained: false, eggId: '' };
+    const backup = { version: 1, facilities: [], notes: [egg, ...notes, mountNote()] };
+    expect(decodeNotebook(JSON.parse(JSON.stringify(backup)))).toEqual({ facilities: [], notes: backup.notes });
+    expect(decodeNotebook([])).toEqual({ facilities: [] });
+    const normal = mountNote('500023'), fixed = mountNote('500297');
+    for (const invalid of [mountNote('500613'), { ...normal, target: { ...normal.target, speeds: { 陆行: '1' } } },
+      { ...normal, current: { ...normal.current, bond: '11' } }, { ...fixed, target: { ...fixed.target, shiny: 'yes' } }]) {
+      expect(() => decodeNotebook({ ...backup, notes: [egg, invalid] })).toThrow();
+    }
+  });
+
   it("角色：目标低于当前算达成，高于当前列出差距", () => {
     const reached = {
       id: "n1",

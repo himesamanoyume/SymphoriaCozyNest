@@ -1,6 +1,7 @@
 /* ---------- 精灵笔记 ---------- */
 .notebook-card { container-type: inline-size; }
 .note-body { display: grid; gap: 8px; }
+.note-speed-range { display: block; font-size: 9px; line-height: 1.4; color: var(--fg-soft); }
 .note-egg-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 10px; color: var(--fg-faint); }
 .note-egg-controls label { display: flex; align-items: center; gap: 4px; }
 .note-egg-controls input[type="number"] { width: 58px; height: 28px; padding: 2px 5px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-soft); color: var(--fg); text-align: right; }
