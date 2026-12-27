@@ -273,6 +273,26 @@ it('风刃、种子只命中原实例，切人、分叉、击杀时间和搜索�
   }
 });
 
+it('迅狼起手零直伤时，窄束搜索也会核验首轮风刃能否在时限内击杀',async()=>{
+  const {input,action}=sample('500001');
+  const pet={...action,cooldownMs:24000};
+  const tick=simulateRotation(input).rows.find(row=>row.derived==='奇波周期')!;
+  // 一轮风刃可同帧命中多次，取首轮完整伤害设定击杀分界。
+  const hp=simulateRotation({...input,maxMs:tick.timeMs}).totalDamage;
+  const fillers=Array.from({length:5},(_,i):RotationSegment=>({...action.parts[0],id:`fill${i}`,skillId:`fill${i}`,source:'hero',
+    durationMs:1000,cooldownMs:24000,panel:{1:100},component:{...action.component,nativeSkillId:undefined,nativeElementId:undefined,
+      key:`fill${i}`,type:'normal',basis:'ATK',ratio:10+i,hits:1}}));
+  const actions=[...fillers,pet];
+  for(const extra of [0,1]) {
+    const config={...input,waves:[{...input.waves[0],enemies:[{...foe,hp:hp+extra,maxHp:hp+extra}]}],maxMs:tick.timeMs,strict:true};
+    const all=actions.map(a=>simulateRotation({...config,segments:[a]}));
+    expect(all.slice(0,-1).every(r=>r.totalDamage>0 && r.totalDamage<hp)).toBe(true);
+    expect(all.at(-1)).toMatchObject({totalDamage:hp,killed:!extra});
+    const result=await solveRotation({...config,auto:true,segments:[],actions,beamWidth:4,maxResults:1});
+    expect(result.solutions[0]).toMatchObject({order:[pet.id],killed:!extra,killTimeMs:tick.timeMs,totalDamage:Math.max(...all.map(r=>r.totalDamage))});
+  }
+});
+
 it('裂伤、中毒、燃烧、诅咒和结束段在各自时刻扣血，持续伤害不转移到下一波',()=>{
   for (const [id,name,interval,ticks] of [['500575','裂伤',1000,30],['500602','中毒',1000,30],['500611','燃烧',1000,16],['500095','诅咒',2000,5]] as const) {
     const {input,action}=sample(id);

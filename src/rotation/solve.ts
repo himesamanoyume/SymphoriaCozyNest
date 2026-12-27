@@ -82,7 +82,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   let evaluated = 0;
   let lastReason = '';
   let bestKill = Infinity;
-  type BeamItem = { order: string[]; runner: RotationRunner; score: number; key: string };
+  type BeamItem = { order: string[]; runner: RotationRunner; score: number; key: string; deferred?:boolean };
   const found: { order: string[]; killTimeMs: number }[] = [];
   const unfinished: { order: string[]; damage: number; timeMs: number }[] = [];
   let lastYield = performance.now();
@@ -169,7 +169,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
           } else if (!runner.done && !seen.has(key)) {
             seen.add(key);
             // 同一施放深度可能差几十秒，按实际耗时（含切换、波次与等冷却）比较有效伤害率。
-            expanded.push({ order, runner, score: runner.totalDamage / runner.earliestMs, key });
+            expanded.push({ order, runner, score: runner.totalDamage / runner.earliestMs, key,
+              deferred:runner.pendingAttacks && (depth===1 || !item.runner.pendingAttacks || runner.totalDamage===item.runner.totalDamage) });
           }
         } else if (runner.invalidReason) {
           lastReason = runner.invalidReason;
@@ -195,6 +196,26 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     // 另留一条本层累计伤害最高的分支，避免只看短时爆发而失去能在时限内完成的长动作。
     const mostDamage = expanded.reduce((a, b) => a.runner.totalDamage >= b.runner.totalDamage ? a : b);
     if (!beam.includes(mostDamage)) beam[beam.length - 1] = mostDamage;
+    // 即时伤害为零的风刃、法阵等可能在下一击前就自行击杀。首层逐个检查；
+    // 深层同一动作只复算被淘汰分支中评分最高的一条，不给每个前缀重放整段召唤。
+    const checked=new Set<string>();
+    for (const item of expanded) {
+      if (!item.deferred || item.runner.earliestMs>=bestKill || beam.includes(item)) continue;
+      const id=item.order[item.order.length-1];
+      if (checked.has(id)) continue;
+      checked.add(id);
+      input.signal?.throwIfAborted();
+      // 已淘汰的执行器不再分叉，直接跑完尾段。保留原始施放序列，回填不追加空动作。
+      const result=item.runner.finish();
+      evaluated++;
+      if (result.completed && result.killed) {
+        found.push({order:item.order,killTimeMs:result.killTimeMs});
+        bestKill=Math.min(bestKill,result.killTimeMs);
+      } else if (result.completed && !found.length && (depth===1 || result.killTimeMs>=item.runner.maxMs)) {
+        unfinished.push({order:item.order,damage:result.totalDamage,timeMs:result.killTimeMs});
+      }
+      if (performance.now()-lastYield>=16) {await yieldTick();lastYield=performance.now();}
+    }
     if (depth === 1 || performance.now() - lastYield >= 16) {
       input.onProgress?.(`已连续生成 ${depth} 个动作 · 保留 ${beam.length} 个候选 · 找到 ${found.length} 个击杀轴`);
       await yieldTick();
