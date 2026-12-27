@@ -9,7 +9,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci --no-audit --no-fund
 
-COPY tsconfig.json vite.config.ts index.html ./
+COPY tsconfig.json vite.config.ts index.html LICENSE ./
 # prebuild 校验战斗数据及规则锁，依赖 scripts/client 和 scripts/wiki 的相对导入。
 COPY scripts ./scripts
 COPY public ./public
@@ -19,6 +19,7 @@ RUN npm run build && printf 'server_tokens off;\n' > /app/00-tokens.conf
 
 # ---------- 运行 ----------
 FROM nginx:1.27-alpine AS runtime
+LABEL org.opencontainers.image.licenses="LicenseRef-MITNC-1.1"
 
 # 只替换 server 配置，保留官方镜像的 mime.types 等
 COPY nginx.conf /etc/nginx/conf.d/default.conf

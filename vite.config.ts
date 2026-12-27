@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -8,7 +9,13 @@ const ALLOWED_HOSTS = [
 ];
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: "include-project-license",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "LICENSE", source: readFileSync(new URL("./LICENSE", import.meta.url)) });
+    },
+  }],
   // 监听 0.0.0.0，局域网内其他设备可直接访问 http://<本机IP>:5173
   server: {
     host: "0.0.0.0",
