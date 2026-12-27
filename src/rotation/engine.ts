@@ -2624,9 +2624,11 @@ export class RotationRunner {
           hitDamage += actual;
           if (enemy.hp <= 0) { enemy.alive = false; killedAny = true; }
           if (enemy.alive && enemy.canBreak && !enemy.broken && enemy.toughness > 0) {
-            const sourceBreak = Number(current.panel['230'] ?? 0);
+            // 奇波开场特性和因子在 strike 中加入；资源结算使用含特性的期望面板，不取首个暴击分支。
+            const breakPanel=strike?.panel??current.panel;
+            const sourceBreak = Number(breakPanel['230'] ?? 0);
             // 同组先择强，不同来源与面板效率按百分点加算估计，受击后才影响下一击。
-            const efficiency = Math.max(0,1+(current.panel['222']??0)/10000+
+            const efficiency = Math.max(0,1+(breakPanel['222']??0)/10000+
               ((current.stagger['*']??0)+(current.stagger[primaryElement(single.element)]??0))/100);
             // 破韧值（230）× 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减。
             // 普通命中仅按来源属性削韧，不按敌人的架势上限扣减。

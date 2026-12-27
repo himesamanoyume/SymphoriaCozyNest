@@ -11,6 +11,28 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('奇波特技与合击削韧保留开场特性，暴击分支不替换结算面板',()=>{
+  for(const [pet,bonus] of [['500064',13],['500080',14]] as const) {
+    const {actors,actions}=assembleTeam(catalog,[{heroId:'107001',level:100,grade:0,pet,equipment:[]}]);
+    const open=actions.find(a=>a.kind==='星鸣技'&&!a.requirePayment)!,joint=actions.find(a=>a.kind==='星结合击')!;
+    const technique=actions.find(a=>a.source==='pet'&&!a.requirePayment)!;
+    for(const segments of [[open,joint],[technique]])for(const critical of [true,false]) {
+      const effects=critical?[{id:'crit',name:'暴击',value:10,kind:'damage' as const,stacks:1,durationMs:0,scope:'team' as const,trigger:{event:'critical' as const}}]:[];
+      const waves=targetWave();
+      const result=simulateRotation({actors,data:catalog.data,segments,effects,waves});
+      const row=result.rows.find(r=>r.derived==='奇波合击'||r.skillId===technique.skillId&&r.calculations?.length)!;
+      const calc=row.calculations![0];
+      const base=segments.length===1?technique.panel:actors[0].jointPet!.part.panel;
+      const rate=catalog.data.weakBreak[calc.result.component.nativeElementId!]??0;
+      // 鹰眼持有者蓄势待发额外给自身 12.5%；雪咒只给冰属性角色。
+      const efficiency=bonus+(segments.length===1&&pet==='500064'?12.5:0);
+      expect(calc.panel['222'],`${pet} ${segments.length}`).toBe((base['222']??0)+efficiency*100);
+      const before=result.rows[row.index-1]?.enemies[0].toughness??waves[0].enemies[0].toughness;
+      expect(before-row.enemies[0].toughness-(calc.jointBreak??0)).toBe(Math.round(base['230']*rate/10000*(1+(base['222']??0)/10000+efficiency/100)));
+    }
+  }
+});
+
 it('旧轴同键连按不拆成新施放，第四次鬼手分三击且第五次拒绝',()=>{
   const team=assembleTeam(catalog,[{heroId:'104001',level:100,grade:0,pet:null,equipment:[]}]);
   const ult=team.actions.find(a=>a.kind==='星决技')!,basic=team.actions.find(a=>a.kind==='普攻')!;
