@@ -1044,7 +1044,30 @@ test('排轴的嘟噜灵子按星级给艾妮丝回能，卸下后原轴复算',
   await expect.poll(amount).toBeCloseTo(initial, 3);
 });
 
-test('迅狼一次特技在三秒内分六轮命中，重载不追加施放',async({page})=>{
+test('米砂旧轴导入保留四段普攻、星鸣逐击和两种拾取，刷新后时钟不变',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+    ['107002','',''].map(heroId=>({heroId,level:100,grade:0,pet:null,equipment:[]})))));
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await page.getByRole('button',{name:'导入输出轴'}).click();
+  const io=page.locator('.io-panel.axis-io');
+  const keys=[...Array.from({length:5},(_,i)=>`01:seg:${i}`),'12:seg:0','12:seg:1','01:pickup:all','12:pickup:all'];
+  const segments=keys.map((key,i)=>({id:`misa-${i}`,componentKey:`107002${key}`,consume:{},produce:i===5?{风:1}:{},hits:1,groupId:null}));
+  await io.locator('textarea').fill(JSON.stringify({version:1,heroId:'107002',groups:[],segments}));
+  await io.getByRole('button',{name:'确认导入'}).click();
+  await expect(io.locator('.io-foot')).toContainText('导入成功：9 个伤害段');
+  const summary=page.locator('.rotation-detail-summary');
+  await expect(summary).toContainText('共 46 击');
+  const {rows}=await readReplay(page);
+  expect([0,25,26,38,43].map(i=>rows[i].marks.match(/→ ([\d.]+)s/)?.[1])).toEqual(['0.17','4.93','5.27','6.17','6.83']);
+  expect(rows[44].name).toContain('拾取6颗蝶生之种');
+  expect(rows[45].name).toContain('拾取4颗灵木之种');
+  await page.reload();
+  await expect(summary).toContainText('共 46 击');
+  expect((await readReplay(page)).rows).toEqual(rows);
+});
+
+test('迅狼一次特技分六轮命中，每轮三枚间隔三十毫秒，重载不追加施放',async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
     ['107001','',''].map(heroId=>({heroId,level:100,grade:0,pet:heroId?'500001':null,equipment:[]})))));
   await page.goto('/rotation');
@@ -1059,7 +1082,7 @@ test('迅狼一次特技在三秒内分六轮命中，重载不追加施放',asy
   expect(cast.marks).toContain('0.00s → 1.42s');
   expect(hits.every((r,i)=>r.name.includes(`第 ${i+1}/18 击`)&&r.damage>0)).toBe(true);
   const times=hits.map(r=>Number(r.marks.match(/→ ([\d.]+)s/)?.[1]));
-  expect(times).toEqual(Array.from({length:18},(_,i)=>1.92+Math.floor(i/3)*0.5).map(t=>Number(t.toFixed(2))));
+  expect(times).toEqual(Array.from({length:18},(_,i)=>(192+Math.floor(i/3)*50+(i%3)*3)/100));
   await page.reload();
   await expect(page.locator('.axis-seg')).toHaveCount(1);
   await expect(rows).toHaveCount(19);
@@ -1279,8 +1302,9 @@ test('切换角色会自动按入场/离场相别触发星携技并写入输出�
   await mainSkill.first().click();
   await allySkill.first().click();
   const rows = page.locator('.rotation-detail-row');
-  // 米砂首组 6 击，离场 1 行，西芙莉雅入场 2 击，普攻首组 1 击。
-  await expect(rows).toHaveCount(10, { timeout: 20_000 });
+  // 米砂首组 2 击，离场 1 行，西芙莉雅入场 2 击，普攻首组 1 击。
+  await expect(rows).toHaveCount(6, { timeout: 20_000 });
+  await expect(rows.filter({hasText:'轻语'})).toHaveCount(2);
   await expect(rows.filter({ hasText: '林隙留影' })).toHaveCount(1);
   await expect(rows.filter({ hasText: '余音之痕' }).first()).toBeVisible();
   const leaveRow = rows.filter({ hasText: '林隙留影' }).first();
@@ -1300,7 +1324,8 @@ test('切换角色会自动按入场/离场相别触发星携技并写入输出�
   // 仍在 24 秒冷却内再次切回米砂再切到西芙莉雅：星携技被冷却拦住，不重复插入行。
   await mainSkill.first().click();
   await allySkill.first().click();
-  await expect(rows).toHaveCount(17, { timeout: 20_000 });
+  await expect(rows).toHaveCount(9, { timeout: 20_000 });
+  await expect(rows.filter({hasText:'轻语'})).toHaveCount(4);
   await expect(rows.filter({ hasText: '林隙留影' })).toHaveCount(1);
   await expect(rows.filter({ hasText: '余音之痕' })).toHaveCount(enterCount);
 });

@@ -34,7 +34,7 @@ import { abyssCritical, abyssSetup } from './abyss';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
 import { petAilmentIds } from '../combat/rules/petSecondary';
-import { hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
+import { advancePetCycle, hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
 import { periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
@@ -1282,8 +1282,7 @@ export class RotationRunner {
       if (at > Math.min(until,this.maxMs)) break;
       if (next.kind==='奇波周期') {
         const live=waveAlive(state,state.waveIndex).some(e=>next.targets.includes(e.instance));
-        if (!live || ++next.round===next.rounds) state.cycles.delete(next.key);
-        else next.next+=next.interval;
+        if (!live || advancePetCycle(next)) state.cycles.delete(next.key);
         if (!live || at<state.time) continue;
         this.recoverUntil(state.time,at,active);
         state.time=at;
@@ -2399,7 +2398,7 @@ export class RotationRunner {
       const partKind = blooming ? '绽放' : joint ? actionKind : part.component.mark || part.component.markParent ? '印记' : part.component.secondary ? part.component.category : actionKind;
       const partSkillId = part.skillId || action.skillId;
       if (pet && !tick) {
-        const cycle=timedTechnique(part,end,instances(selectTargets(part)),actCast);
+        const cycle=timedTechnique(part,end,instances(selectTargets(part)),actCast,this.input.data.skills[partSkillId]);
         if (cycle) {
           state.cycles.set(cycle.key,cycle);
           // 只延后命中。手填收支留在施放时，后续每轮不重新扣能、付印或派发施放事件。
@@ -2912,7 +2911,7 @@ export class RotationRunner {
         if(facts.shieldLost) forms.shield=0;
         snapshotCache.clear();
       }
-      resolvePart(item,partIndex);
+      resolvePart(item,partIndex,options.petCycle?.shot);
     }
     if (spirit && summonAt===undefined) {
       const cycle=spiritCycle(heroParts[0],spirit,heroParts,end,this.input.data.skills);

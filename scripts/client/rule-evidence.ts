@@ -294,7 +294,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id.startsWith('101014') && /木棺|每两次施放冲击|每3秒攻击附近敌方/.test(clause)) return record('操作假设', '计时轴每3秒按当时形态结算，共六轮；已有手填周期或缺时刻时按所选攻击，不重复召唤', ['coffinActions']);
       if (id === '10100701' && clause.includes('自动追击，触发普攻第二段')) return record('操作假设', '第一段命中自动接第二段，手填任意第二段攻击组优先', ['boxingActions']);
       if (id.startsWith('107001') && /「风语」|「风息」|「绽放」/.test(clause)) return record('操作假设', '风语按有效命中累计，绽放按第4击估算', ['symphoriaActions']);
-      if (id.startsWith('107002') && /生成.*之种/.test(clause)) return record('操作假设', '主控可逐颗或全部拾取，普通与星决额外容量分账；支援默认拾取4颗灵木之种', ['seedActions', 'preparation']);
+      if (id.startsWith('107002') && /生成.*之种/.test(clause)) return record('操作假设', '普攻第三段六次、星鸣四次生成，两类种子各保留15秒，星决各三颗不占普通六格。主控可逐颗或全部拾取，支援默认拾取4颗灵木之种', ['seedActions', 'preparation']);
       const mechanism = mechanismEvidence(id, clause);
       if (mechanism) return mechanism;
       if (mainSources.has(id)) return record('待确认', '同技能有事件条款，本句需单独核验', [id]);

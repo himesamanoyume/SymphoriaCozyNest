@@ -90,6 +90,25 @@ it('六招先攻击后获得的搭档增益仅作用于后续合击，五秒雾�
   expect(rows.filter(r=>r.componentName==='中毒')).toHaveLength(30);
 });
 
+it('迅狼逐发保留六轮的发射时差，第二枚跨节点时允许合击，击杀与时限精确到单枚',async()=>{
+  const {actors,pet,joint,run,replay}=example('500001');
+  const r=run([pet]);
+  const [cast,...hits]=r.rows;
+  expect([r.actions,cast.timeMs,cast.damage]).toEqual([1,1417,0]);
+  expect(hits.map(h=>h.timeMs)).toEqual(Array.from({length:18},(_,i)=>1917+Math.floor(i/3)*500+i%3*30));
+  expect(hits.every((h,i)=>h.hit===i+1 && h.hitTotal===18 && h.energy[0].pet===0 && h.skillStates![0].petRemainingMs===18000-h.timeMs)).toBe(true);
+  const input={actors,segments:[pet],waves:targetWave(hits[0].damage+1),data:catalog.data,effects:[],strict:true};
+  expect(simulateRotation({...input,maxMs:1946})).toMatchObject({killed:false,totalDamage:hits[0].damage});
+  expect(simulateRotation({...input,maxMs:1947})).toMatchObject({killed:true,killTimeMs:1947});
+  const waves=targetWave();
+  waves[0].enemies[0].toughness+=cast.enemies[0].toughness-hits[0].enemies[0].toughness;
+  const result=await solveRotation({...input,waves,auto:true,actions:[pet,joint],segments:[],maxMs:9000});
+  expect(result.solutions[0].segments[1].delayMs).toBe(530);
+  const restored=simulateRotation({...input,waves,segments:replay(result.solutions[0].segments)});
+  expect(restored.rows.find(row=>row.derived==='奇波合击')?.startMs).toBe(1947);
+  expect(restored.totalDamage).toBe(result.solutions[0].totalDamage);
+});
+
 it('等待期间的风刃可开启合击，求解与详细回放按同一时刻判定',async()=>{
   const {actors,pet,joint}=example('500001');
   const delayed={...joint,delayMs:501};
@@ -127,8 +146,10 @@ it('窄束保留迅狼后续分支，首轮风刃接合击比原地等待更快�
     const replay=simulateRotation({...config,segments:team.replay(best.segments)});
     expect(replay).toMatchObject({completed:true,killed:best.killed,killTimeMs:best.killTimeMs,totalDamage:best.totalDamage});
     if(hp===25000) {
-      expect(simulateRotation({...config,segments:[wolf]}).killTimeMs).toBe(3917);
-      expect(best).toMatchObject({killed:true,killTimeMs:2917});
+      const solo=simulateRotation({...config,segments:[wolf]});
+      expect(solo.rows.at(-1)).toMatchObject({hit:14,timeMs:3947});
+      expect(best).toMatchObject({killed:true,killTimeMs:2947});
+      expect(replay.rows.at(-1)).toMatchObject({hit:8,timeMs:2947});
       expect(best.order[0]).toBe(wolf.id);
       expect(replay.rows.some(row=>row.derived==='奇波合击')).toBe(true);
     } else {

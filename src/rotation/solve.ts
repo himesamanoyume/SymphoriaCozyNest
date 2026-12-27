@@ -1,6 +1,8 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
 import { delayedCast, restoreCast } from './replay';
 import { contactSchedule, jointSchedule } from './contacts';
+import { bladeDelays } from './petCombat';
+import { techniqueTiming } from '../combat/rules/petHits';
 import type {
   RotationSegment, RotationSolution, RotationSolveInput, RotationSolveOutput, RotationSimulation,
 } from './types';
@@ -74,6 +76,11 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const pet=a.kind==='星结合击' ? input.actors.find(actor=>actor.index===a.actor)?.jointPet?.part : undefined;
     const duration=pet ? Math.max(a.durationMs,pet.durationMs) : a.chainMs??a.durationMs;
     const parts=(a.parts??[a]).map(part=>({part}));
+    const delays=bladeDelays(parts[0].part,input.data.skills[a.skillId]);
+    if (delays) {
+      const {rounds,interval}=techniqueTiming(a.skillId,parts[0].part.component)!;
+      return [a.id,Array.from({length:rounds},(_,r)=>delays.map(d=>duration+(r+1)*interval+d)).flat()];
+    }
     const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : contactSchedule(parts,input.data.skills,duration);
     return [a.id,schedule ? [...new Set(schedule.events.map(e=>e.at))] : [duration]];
   }));

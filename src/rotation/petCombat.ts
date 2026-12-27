@@ -13,7 +13,8 @@ import { petCondition } from '../combat/rules/petConditions';
 import { afterHitTraits } from '../combat/formulas/petAfterHit';
 import { petStates } from '../combat/rules/petStates';
 import { directPetExpectation, secondaryParts, type PetPart } from '../combat/rules/petSecondary';
-import type { RotationBuffDef, RotationBuffTrigger, RotationSegment, RotationTriggeredBuff } from './types';
+import type { RotationBuffDef, RotationBuffTrigger, RotationSegment, RotationTiming, RotationTriggeredBuff } from './types';
+import { launchTracks } from '../data/combatRules';
 
 export interface PetCombat {
   skill: string;
@@ -55,17 +56,39 @@ export interface PetCycle {
   interval:number;
   round:number;
   rounds:number;
+  delays?:readonly number[];
+  shot?:number;
   cast:number;
 }
 
-export function timedTechnique(part:RotationSegment, time:number, targets:string[], cast:number):PetCycle|undefined {
+/** 迅狼三枚风刃各持续六轮。保留相对发射时差，首枚按特技结束后半秒首次接触估算。 */
+export function bladeDelays(part:RotationSegment,clock?:RotationTiming) {
+  if (part.skillId!=='50000102'||!clock||part.durationMs!==Math.round(clock.seconds*1000)) return;
+  const track=launchTracks[part.skillId];
+  if (part.component.nativeElementId!==track.element || part.component.hits!==6*track.shots.length) return;
+  return track.shots.map(s=>s.delay);
+}
+
+export function advancePetCycle(cycle:PetCycle) {
+  const delays=cycle.delays;
+  if (!delays) {
+    cycle.next+=cycle.interval;
+    return ++cycle.round===cycle.rounds;
+  }
+  const shot=cycle.shot=((cycle.shot??-1)+1)%delays.length;
+  if (!shot) cycle.round++;
+  cycle.next+=(delays[shot+1]??cycle.interval)-delays[shot];
+  return cycle.round===cycle.rounds && shot===delays.length-1;
+}
+
+export function timedTechnique(part:RotationSegment, time:number, targets:string[], cast:number,clock?:RotationTiming):PetCycle|undefined {
   const timing=techniqueTiming(part.skillId,part.component);
   if (!timing) return;
   const {rounds,interval,offset}=timing;
   const hits=part.component.hits/rounds;
   if (!Number.isInteger(rounds)||rounds<1||!Number.isInteger(hits)||hits<1) throw Error('奇波特技的周期与命中数不符');
   const component={...part.component,hits,petSpend:undefined,petGain:undefined,requiredMarks:undefined};
-  return {kind:'奇波周期',key:Symbol(),targets,cast,interval,rounds,round:0,next:time+offset+interval,
+  return {kind:'奇波周期',key:Symbol(),targets,cast,interval,rounds,round:0,next:time+offset+interval,delays:bladeDelays(part,clock),
     action:{...part,component,parts:undefined,produce:{},consume:{},delayMs:0,durationMs:0,chainMs:0,cooldownMs:0,
       hitCooldownMs:undefined,energyCost:0,heals:false,requirePayment:false}};
 }
