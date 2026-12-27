@@ -1,5 +1,5 @@
 import { computeDamage, damageScalars, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
-import { buffFrames, burnTicks, earthFrame, forest, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
+import { buffFrames, burnTicks, earthFrame, vineElement, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
 import { spawnSeeds } from '../combat/rules/seeds';
 import { finalHit } from '../combat/formulas/segmentGroups';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
@@ -2458,7 +2458,7 @@ export class RotationRunner {
       if(payPet)part={...part,consume:{...part.consume,...petCost},produce:firstInPart?part.produce:{}};
       if(gainSecond)part={...part,produce:{...firstInPart&&part.produce,[splitMark]:1},consume:firstInPart?part.consume:{}};
       const gainEarth=earthHit && earthHit.index===partIndex && earthHit.hit===onlyHit;
-      const grove=schedule?.owner==='50020901' && part.component.nativeElementId===forest.element;
+      const grove=part.component.nativeElementId && part.component.nativeElementId===vineElement(schedule?.owner);
       const gainWood=grove && onlyHit===1 && part.produce.木;
       if (gainEarth) part={...part,consume:{},produce:{地:1}};
       else if (gainWood) part={...part,consume:{},produce:{木:gainWood}};

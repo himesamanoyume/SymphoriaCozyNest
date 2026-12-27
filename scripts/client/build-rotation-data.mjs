@@ -398,6 +398,18 @@ for(const [i,{parts}] of petTechniques[50024901].entries()) {
   parts[2].nativeElementId=ball.el;
 }
 delete precision.petFrames;
+// 炎灼角羊后续三击由弹道资源中的唯一伤害元素结算。出生时点已知，爆炸仍估在动作末。
+for(const [i,{parts}] of petTechniques[50003901].entries()) {
+  const p=parts[0],blast=petRows.get('50003901').find(r=>r.el===500039004);
+  const direct=precision.contacts[50003901][500039003].frames;
+  if(parts.length!==1||p.hits!==5||direct.join()!=='60,65'||blast.ratios[i]!==p.ratio)throw Error('炎灼角羊两段倍率变化');
+  p.nativeHits=Array.from({length:5},(_,j)=>[direct[j]??timings[50003901].frames,j<2?500039003:blast.el,p.ratio]);
+}
+// 砸地、喷射、爆炸有同倍率元素。砸地窗口容量不足，保留正文分组，不把估算补成直接帧。
+for(const [i,{parts}] of petTechniques[50076601].entries()) for(const [index,el] of [[2,500766014],[5,500766024]]) {
+  if(petRows.get('50076601').find(p=>p.el===el).ratios[i]!==parts[index].ratio)throw Error('龙炎降世分段变化');
+  parts[index].nativeElementId=el;
+}
 for(const [id,nodes] of Object.entries(precision.petEvents)) {
   const {execute,hits}=nodes;
   if(!hits)continue;

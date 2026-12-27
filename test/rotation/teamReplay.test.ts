@@ -140,8 +140,8 @@ it('四种单组奇波按发射时差结算，首发与回填一致，火系队�
   }
 });
 
-it('森境束缚直接攻击后才生成静止区域，第二击产木，33帧起八秒攻击增益',()=>{
-  const team=assembleTeam(catalog,[{heroId:'107002',level:100,grade:0,pet:'500209',equipment:[]}]);
+it.each(['500207','500208','500209'])('鹿类特技 %s 直接攻击后才生成区域，第二击产木，33帧起八秒攻击增益',id=>{
+  const team=assembleTeam(catalog,[{heroId:'107002',level:100,grade:0,pet:id,equipment:[]}]);
   const pet=team.actions.find(a=>a.kind==='特技')!;
   const run=(segments:RotationSegment[],maxMs=600000)=>simulateRotation({actors:team.actors,segments,waves:targetWave(),data:catalog.data,effects:[],strict:true,maxMs});
   const result=run([pet]);
@@ -151,7 +151,7 @@ it('森境束缚直接攻击后才生成静止区域，第二击产木，33帧�
   expect(run(team.replay([pet])).totalDamage).toBe(result.totalDamage);
   const idle=(delayMs:number):RotationSegment=>({...pet,source:'idle',actor:-1,delayMs});
   const rows=run([pet,idle(8549-1583),idle(1)]).rows;
-  const remaining=rows.map(r=>r.buffs.find(b=>b.id.includes(':50020901:'))?.remainingMs);
+  const remaining=rows.map(r=>r.buffs.find(b=>b.id.includes(`:${id}01:`))?.remainingMs);
   expect(remaining).toEqual([undefined,undefined,1,undefined]);
 });
 

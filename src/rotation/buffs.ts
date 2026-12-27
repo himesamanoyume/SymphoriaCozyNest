@@ -5,7 +5,7 @@ import { conditionScope } from '../logic/conditions';
 import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
 import { fateTraits, isWindField, windFieldWindows, petDuration, petEffectAt } from '../logic/petEffects';
 import { petContactRules } from '../combat/rules/petHits';
-import { forest, petEventFrames } from '../data/combatRules';
+import { forest, petEventFrames, vineElement } from '../data/combatRules';
 import { petCombatTriggers, petDamageTrigger } from './petCombat';
 import { hasTargetSet, targetSet } from '../combat/rules/equipment';
 import type { HeroData, HeroSkillsMap, LoadoutData } from '../logic/loadout';
@@ -253,7 +253,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
   const push = (suffix: string, scope: RotationBuffDef['scope'], def: Omit<RotationBuffDef, 'id' | 'owner' | 'name' | 'scope'> & { durationMs?: number }) => {
     const id = `pet:${owner}:${buff.id}:${buff.group}:${suffix}`;
     const full: RotationBuffDef = { id, owner, name: baseName, scope, ...def };
-    if (technique && buff.id==='50020901' && full.durationMs) {
+    if (technique && vineElement(buff.id) && full.durationMs) {
       // 静止区域按生成即接触，攻击力提升由随后独立的自身注入启动。
       full.beginsMs=Math.round((forest.buff-forest.spawn)*1000/forest.fps);
       full.durationMs+=full.beginsMs;

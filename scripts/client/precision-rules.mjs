@@ -127,6 +127,19 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   const repeatWindows={},petNodes={},ballShots=[],harvest={},seedShots=[];
   const multiSkills=new Set([50006901,50032001,50046903,50047001,50093301]);
   const multi={},rings=[];
+  // 各段依次列出 [播放器、起始帧、元素尾号、采用次数]。次数受正文和碰撞窗双重约束；
+  // 多框按分摊全中估算。磐甲兽按首次撞击即切入播放器 1，不能再加未切换路径的顶击。
+  const repeated={
+    50007001:[[0,29,1,3],[0,54,1,3],[0,119,2,3],[0,140,2,1],[0,144,3,1]],
+    50007201:[[0,27,2,1],[0,30,2,1],[0,33,2,1],[0,43,2,1],[0,68,1,1],[0,68,1,1],[0,68,1,1]],
+    50009101:[[0,15,5,1],[0,56,5,1],[0,135,5,1]],
+    50013701:[[0,62,1,1],[1,14,5,1],[1,18,5,1],[1,22,5,1],[1,116,9,3],[1,154,10,1],[1,158,13,1],[1,165,13,1],[1,172,13,1]],
+    50023101:[[0,23,1,1],[0,25,1,5]],
+    50031901:[[0,7,3,1],[0,42,1,3],[0,46,1,2],[0,46,1,2]],
+    50076401:[[0,38,10,1],[0,38,14,12],[0,114,16,1],[0,114,22,2]],
+    50076501:[[0,46,57,1],[0,46,59,10],[0,120,66,1],[0,120,68,5],[0,202,60,3],[0,202,60,3]],
+  };
+  const boxes={},bulletLinks={};
   let beamElement;
   const paidPets=new Set([50003801,50003901,50024801,50024901,50051701,50051801,50081501,50081601]);
   const nodeTypes={500025022:'buff',500057005:'buff',500097007:'buff',500179005:'buff',500558019:'buff',
@@ -161,6 +174,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
       if (state !== 'OK') continue;
       if (source==='bullet' && kind==='object') attacks.projectile(id,path,text);
       if (source==='skill') {
+        if (kind==='link' && ['50003901','50020701','50020801','50020901'].includes(id) && path.startsWith('resources.get_skillResourceMaps[0].get_bulletElements[')) (bulletLinks[id]??=[]).push(+text);
         if(id==='50030901' && kind==='link' && path==='resources.get_skillResourceMaps[0].get_bulletElements[0]')beamElement=+text;
         if(id==='50030901' && kind==='object' && type.endsWith('.ConfigRingShootDataConfig') && path.startsWith('player[0].')) {
           const f=fields(text);
@@ -427,12 +441,14 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
         const repeat=active && !valid && repeatSkills.has(+id) && player==='0' && f.get_timelineGroupIndex==='0' && +f.get_interval>0;
         const harvest=active && !valid && (id==='50081501'||id==='50081601') && player==='0' && +f.get_interval===200 ? +f.get_frameCount : undefined;
         const span=active && player==='0' && multiSkills.has(+id) && f.get_timelineGroupIndex==='0' ? [+f.get_frameCount,+f.get_interval] : undefined;
-        behavior={id,path,player,frame,valid,harvest,span,window:repeat?{frame,frames:+f.get_frameCount,interval:+f.get_interval}:undefined};
+        const box=active && repeated[id] && f.get_timelineGroupIndex==='0' ? [+f.get_frameCount,+f.get_interval] : undefined;
+        behavior={id,path,player,frame,valid,harvest,span,box,window:repeat?{frame,frames:+f.get_frameCount,interval:+f.get_interval}:undefined};
       }
     }
   }
-  function append({id,player,frame,valid,window,span},el) {
+  function append({id,player,frame,valid,window,span,box},el) {
     if (!owners.get(id)?.has(el)) return;
+    if (box) (boxes[id]??=[]).push({player:+player,frame,el,box});
     if(span) {
       const [length,interval]=span;
       assert(interval>0 && timings[id].fps===60);
@@ -540,6 +556,22 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     50029501:{mark:22},50055801:{mark:23,buff:23}});
   const attackData=attacks.finish(contacts);
   Object.assign(attackData.petEvents,petNodes);
+  assert.deepEqual(bulletLinks,{50003901:[500039018,500039004],50020701:[500207001],50020801:[500208001,500208003],50020901:[500209002,500209001]});
+  Object.assign(attackData.petEvents,{50007001:{mark:7,buff:7},50007201:{self:24},50009101:{buff:16},50013701:{self:23},
+    50014001:{mark:20,buff:45},50023101:{buff:31},50055701:{mark:20,buff:20}});
+  for(const [id,plan] of Object.entries(repeated)) {
+    const remaining=boxes[id].slice();
+    const hits=plan.flatMap(([player,frame,suffix,count])=>{
+      const el=Math.floor(+id/100)*1000+suffix;
+      const index=remaining.findIndex(b=>b.player===player && b.frame===frame && b.el===el);
+      assert(index>=0,`未找到攻击窗 ${id}/${frame}/${el}`);
+      const [{box:[length,interval]}]=remaining.splice(index,1);
+      assert(timings[id].fps===60 && interval>0 && (count-1)*interval*60<length*1000,`超过窗口 ${id}/${frame}/${el}`);
+      return Array.from({length:count},(_,i)=>[frame+(player?62:0)+i*interval*60/1000,el]);
+    });
+    assert.deepEqual(remaining.map(b=>[b.player,b.frame]),id==='50009101'?[[1,15]]:id==='50013701'?[[0,126],[0,130],[0,134]]:[],id);
+    (attackData.petEvents[id]??={}).hits=hits.sort((a,b)=>a[0]-b[0]);
+  }
   assert.deepEqual(Object.keys(multi).map(Number),[...multiSkills]);
   for(const [id,hits] of Object.entries(multi)) (attackData.petEvents[id]??={}).hits=hits.sort((a,b)=>a[0]-b[0]);
   assert.equal(beamElement,500309000);

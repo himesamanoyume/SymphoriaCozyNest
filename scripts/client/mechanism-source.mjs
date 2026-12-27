@@ -41,12 +41,15 @@ export function collectMechanisms(db) {
     return id.startsWith('48')?'field':'other';
   }
   const nodes=new Map(),refs=new Map(),tracks=[],summons=[],bridges=[],shots=[],bullets=[],diagnostics={};
-  const effects=new Map(),contexts=new Map(),rings=[];
+  const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[];
   let row=0,track,behavior,slotCount=0;
   for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
     row++;
     if(state!=='OK') {diagnostics[state]=(diagnostics[state]??0)+1;continue;}
     if(kind==='track') {slotCount++;track=undefined;behavior=undefined;}
+    if(kind==='link'&&source==='skill'&&path.includes('.get_bulletElements[')&&techniques.has(+id)) {
+      bulletElements.push({skill:+id,player:nums(path)[0],el:+text,row});
+    }
     if(kind==='ref') {
       const el=+text.match(/\/ast_(\d+)\.asset$/)?.[1];
       if (!el) continue;
@@ -74,7 +77,7 @@ export function collectMechanisms(db) {
       if(!el) continue;
       const obj={el,source,id:+id,row,type:type.split('.').at(-1),path,name:f.elementName,attr:+f.attributeID||undefined,
         mode:f.calculateType,time:f.time??f.duration,max:f.combineNumber,skill:f.skillID,index:f.subSkillIndex,
-        floor:f.lockBreakPercent,canBreak:f.canBreak,counter:f.triggerCounter,immediate:f.timeExeFirstFrame,consume:f.consume,minimum:f.consumeLayerNum,maximum:f.consumeLayerMaxNum,
+        floor:f.lockBreakPercent,canBreak:f.canBreak,counter:f.triggerCounter,immediate:f.timeExeFirstFrame,period:f.triggerParam2,consume:f.consume,minimum:f.consumeLayerNum,maximum:f.consumeLayerMaxNum,
         unit:f.summonUnitId,life:f.summonLifeTime,count:f.summonCount,delay:f.summonDelayTime,cap:f.summonTotalMaxCount};
       nodes.set(`${source}:${id}:${path}`,obj);
       const key=`${el}:${f.pointerOffset}:${type}`;
@@ -108,5 +111,5 @@ export function collectMechanisms(db) {
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
   const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
   return {row,slotCount,diagnostics,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
-    tracks,summons,bridges,shots,rings,bullets,inventory};
+    tracks,summons,bridges,shots,rings,bullets,bulletElements,inventory};
 }

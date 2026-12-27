@@ -308,6 +308,12 @@ for(const [id,gates] of [[10800113,[[108001267,'火'],[108001262,'风']]],[10300
 const hitRows=new Map<string,number[]>(),petAudit=[];
 const damageIds=new Set<number>(raw.inventory.filter(e=>e.type==='ConfigTDamageElementParams'&&[2,101].includes(e.formula)).map(e=>e.el));
 const bySkill=group(levels,x=>String(x.skillId));
+// 根据正文上限在同名判定框间等分，余数先给较早的窗口。每一框都另按长度与间隔检查容量。
+const capByElement:Record<number,number>={500070001:6,500070002:4,500070003:1,500072001:3,500091005:3,
+  500137001:1,500137009:3,500319001:7,500764010:1,500764014:12,500764016:1,500764022:2,
+  500765057:1,500765059:10,500765066:1,500765068:5,500765060:6};
+const flightIds=[50013801,50013901,50014001,50051601,50055701,50074801,50075001];
+const mixedIds=[50003801,50003901,50020701,50020801,50020901];
 const rings=raw.rings.filter(s=>raw.techniques.includes(s.skill)&&s.enabled);
 verify(same(rings.map(s=>[s.skill,s.frame,s.bullet,s.interval,s.duration,s.perShot]),[[50030901,84,500309011,250,2500,1],[50030901,84,500309013,400,2500,1]]),'奇波环形发射分母');
 for(const id of raw.techniques) {
@@ -321,9 +327,27 @@ for(const id of raw.techniques) {
   const fullWindow=[50006901,50032001,50046903,50047001,50093301].includes(id);
   const discharge=[50024801,50024901].includes(id);
   const fps=fpsBySkill.get(id)!;
+  const flight=flightIds.includes(id),mixed=mixedIds.includes(id);
+  const shots=raw.shots.filter(t=>t.skill===id&&t.enabled&&!t.group&&!t.player&&t.bullet);
+  const links=raw.bulletElements.filter(t=>t.skill===id&&!t.player&&damageIds.has(t.el)&&references.has(`${id}:${t.el}`));
+  if(flight||mixed)verify(links.length===1&&shots.length>0,`弹道独立来源 ${id}`);
+  if(flight)candidates.set('0',[]);
+  if(id===50013701){
+    const first=candidates.get('0')!.filter(t=>t.el===500137001);
+    verify(first.length===1&&refs(500137002,id,0)[0].frame===59&&+object(500137002).time===1000&&refs(650,id,1)[0].frame===0,'磐甲兽命中授权');
+    candidates.set('0',[...first,...candidates.get('1')!.map(t=>({...t,frame:t.frame+first[0].frame}))]);
+  }
+  const capped=[50007001,50007201,50009101,50013701,50023101,50031901,50076401,50076501].includes(id);
   const branches=[...candidates].map(([player,rows])=>{
     const direct=rows.flatMap(t=>{
       if(discharge && t.interval===8000 && t.frame!==Math.min(...rows.filter(s=>s.interval===8000).map(s=>s.frame)))return [];
+      if(capped&&player==='0') {
+        const boxes=rows.filter(s=>s.el===t.el).sort((a,b)=>a.frame-b.frame);
+        const cap=capByElement[t.el]??boxes.length;
+        const count=id===50023101?(t.frame===23?1:5):id===50007001&&t.el===500070002?(t.frame===140?1:3):Math.floor(cap/boxes.length)+Number(boxes.indexOf(t)<cap%boxes.length);
+        verify((count-1)*t.interval*fps<t.frames*1000,`独立窗口容量 ${id}/${t.row}`);
+        return Array.from({length:count},(_,k)=>({...t,frame:t.frame+k*t.interval*fps/1000}));
+      }
       if(t.frames===1||t.interval>t.frames*1000/fps)return [t];
       if(!t.interval || (!repeat&&!harvest&&!fullWindow))return [];
       const capacity=Math.ceil(t.frames*1000/(fps*t.interval));
@@ -334,6 +358,17 @@ for(const id of raw.techniques) {
     const expected=programs.map((_,i)=>{
       const rate=(el:number)=>values(String(definitions.find(x=>+x.elementId===el&&+x.level===i+1)?.valueParam),'#')[1]/100;
       const hits=direct.map(r=>[r.frame,r.el,rate(r.el)]);
+      if(mixed&&player==='0') {
+        const vine=id>=50020701;
+        const frame=vine?shots[0].frame:data.skills[id].frames;
+        if(vine)verify(refs(550,id,0)[0].frame===frame&&frame===30&&refs(id===50020901?500209010:Math.floor(id/100)*1000+4,id,0)[0].frame===33,`藤蔓产印与增益 ${id}`);
+        for(let k=0;k<(id===50003901?3:1);k++)hits.push([frame,links[0].el,rate(links[0].el)]);
+      }
+      if(flight){
+        const start=shots.map(s=>Math.round(s.frame*1000/fps)+s.delay).sort((a,b)=>a-b);
+        const offset=Math.round(data.skills[id].frames*1000/fps)-start.at(-1)!;
+        for(const ms of start)hits.push([(ms+offset)*fps/1000,links[0].el,rate(links[0].el)]);
+      }
       if(id===50030901) {
         const total=Number(/([\d.]+)%攻击力/.exec(catalog.pets[pet].skills.find(s=>s.id===String(id))!.descriptions[0][i])?.[1]);
         const remaining=(total-hits.reduce((sum,h)=>sum+h[2],0))/rate(500309000);
@@ -348,7 +383,7 @@ for(const id of raw.techniques) {
   });
   const branch=branches.find(b=>b.agrees&&b.player===0);
   const checked=[];
-  if(evidence||repeat||discharge)verify(!!branch,`特技原始五档 ${id}`);
+  if(evidence||repeat||discharge||mixed||flight||capped)verify(!!branch,`特技原始五档 ${id}`);
   for(const [i,lv] of programs.entries()) {
     const expanded=lv.parts.flatMap(p=>p.nativeHits??[]).sort((a,b)=>a[0]-b[0]);
     if(!expanded.length){for(const p of lv.parts)add({...p,nativeSkillId:String(id)});if(!branch)continue;}
@@ -385,7 +420,7 @@ for(const id of raw.techniques) {
   }
   if(harvest)add({nativeSkillId:String(id),nativeElementId:id===50081501?500815001:500816003,hits:1});
   const pending=raw.shots.some(s=>s.skill===id&&s.enabled&&s.bullet)?'有发射，需另核碰撞或混合攻击':!candidates.size?'无同级默认组直接判定':candidates.size>1?'多播放器未唯一对应':'单播放器，需核重复、条件或同倍率拆分';
-  petAudit.push({id,pet,checked,branches,scope:branch?`${repeat||harvest||discharge||fullWindow||id===50030901?'接触估算与原始窗口':'原始判定'}及分享回放${checked.length}档`:programs[0].parts.length?pending:'无轴首直伤'});
+  petAudit.push({id,pet,checked,branches,scope:branch?`${flight||mixed?'弹道时差或混合接触估算':repeat||harvest||discharge||fullWindow||capped||id===50030901?'接触估算与原始窗口':'原始判定'}及分享回放${checked.length}档`:programs[0].parts.length?pending:'无轴首直伤'});
 }
 for(const id of raw.joint)add({nativeSkillId:String(id),nativeElementId:data.joint!.skills[id].elementId,hits:1});
 const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=>{
@@ -575,7 +610,7 @@ const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,rings,resistances,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,
-  unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,validBulletRoots:raw.bullets,
+  unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   statusEffects,switches,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');

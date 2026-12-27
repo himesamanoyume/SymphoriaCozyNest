@@ -10,6 +10,9 @@ export const contactFrames: Readonly<Record<string, Record<number, { player: num
 export const paymentFrames:Readonly<Record<string,number>>=rules.precision.payments;
 export const paidVariants:Readonly<Record<number,number>>=rules.precision.paidVariants;
 export const {earth:earthFrame,balance:balanceTiming,forest,projectileRoots}=rules.precision;
+export function vineElement(skill?:string) {
+  return skill==='50020701'?500207001:skill==='50020801'?500208001:skill==='50020901'?forest.element:undefined;
+}
 export const {coffin:coffinTiming,behavior:summonBehavior}=rules.precision;
 export const petEventFrames:Readonly<Record<string,{
   buff?:number; mark?:number; self?:number; payment?:number; launch?:number; debuff?:number; execute?:number;

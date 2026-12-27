@@ -1,5 +1,5 @@
 import { contactOf } from '../combat/formulas/contacts';
-import { petEventFrames, repeatWindows } from '../data/combatRules';
+import { petEventFrames, repeatWindows, vineElement } from '../data/combatRules';
 import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, misaTiming, paymentFrames, projectileContacts, windTiming, type BridgeWindow } from '../data/combatRules';
 import { techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
@@ -12,6 +12,7 @@ export function playerDuration(timing:RotationTiming,player:number) {
 }
 
 export function componentDuration(d:DamageComponent,timing:RotationTiming) {
+  if (d.nativeSkillId==='50013701' && d.nativeHits && timing.players?.[1]) return Math.round((62+timing.players[1])*1000/timing.fps);
   if (d.nativeSkillId==='10700212' && d.nativeElementId===107002252 && d.hits===launchTracks['10700212'].shots.length*2)
     return playerDuration(timing,0);
   // 佩佩四段各自有独立的直接判定，持印替换沿用同段时钟。
@@ -319,11 +320,12 @@ export function contactSchedule(parts:readonly Part[],
     if (times) return {owner,player:launchTracks[owner].player,charge:0,tail:1,last:0,paidAt:undefined,
       events:times.map((at,hit)=>({index:0,hit,at}))};
   }
-  // 森境鹿的第二击来自静止区域，按目标已在范围内估算。不要把出生帧混入直接攻击表。
-  if (owner==='50020901' && parts.length===1 && parts[0].part.source==='pet' && !parts[0].skipped &&
-      parts[0].part.component.nativeElementId===forest.element && parts[0].part.component.hits===2 &&
+  // 同系列藤蔓均按第30帧出生即接触。仅森境鹿有完整静止区域，松野鹿的控制弹不另计伤。
+  const vine=vineElement(owner);
+  if (vine && parts.length===1 && parts[0].part.source==='pet' && !parts[0].skipped &&
+      parts[0].part.component.nativeElementId===vine && parts[0].part.component.hits===2 &&
       timing.fps===forest.fps && duration===playerDuration(timing,0)) {
-    const frames=[contactFrames[owner][forest.element].frames[0],forest.spawn];
+    const frames=[contactFrames[owner][vine].frames[0],forest.spawn];
     return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,
       events:frames.map((frame,hit)=>({index:0,hit,at:Math.round(frame*1000/timing.fps)}))};
   }
@@ -343,7 +345,8 @@ export function contactSchedule(parts:readonly Part[],
     previous=track.frames[0];
     for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:(d.key==='11200101:4'?0:charge)+Math.round(frame*1000/timing.fps)});
   }
-  if (!events.length || player===undefined || Math.abs(playerDuration(timing,player)+charge-duration)>0.01) return;
+  const length=owner==='50013701'?componentDuration(parts[0].part.component,timing):playerDuration(timing,player??0)+charge;
+  if (!events.length || player===undefined || Math.abs(length-duration)>0.01) return;
   const tail=events[events.length-1].index+1;
   if (parts.slice(tail).some(({part,skipped})=>part.delayMs || part.beforeAction ||
     !skipped && !part.component.mark && !part.component.markParent && !(part.component.secondary && part.source==='pet'))) return;
