@@ -1,4 +1,4 @@
-import { computeDamage, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
+import { computeDamage, damageScalars, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
 import { buffFrames, burnTicks, earthFrame, forest, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
 import { spawnSeeds } from '../combat/rules/seeds';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
@@ -87,6 +87,8 @@ interface ActiveTimedBuff {
 }
 
 interface ActorSnapshot {
+  /** 仅在简算的同一次施放内复用；到独立计时效果的下一个边界失效。 */
+  validUntil:number;
   bonuses:StatBundle[];
   stagger: Record<string,number>;
   panel: Record<string, number>;
@@ -591,7 +593,7 @@ function scaledAttributes(attrs: Record<string, number> | undefined, multiplier:
 
 function evaluateActorSnapshot(
   state: SimState, actors: Map<number, RotationActorBuild>, actorIndex: number, action: RotationSegment,
-  time: number, heroMode: boolean, enemy?: EnemyState, active=actorIndex, harmony?: string,
+  time: number, heroMode: boolean, enemy?: EnemyState, active=actorIndex, harmony?: string, detail=true,
 ): ActorSnapshot {
   const actor = actors.get(actorIndex);
   const kind = actionKindOf(action);
@@ -608,6 +610,7 @@ function evaluateActorSnapshot(
   };
   const modSources: RotationModSource[] = [];
   const hoof=heroMode?undefined:state.pets.get(actorIndex)?.hoof;
+  let validUntil=detail || hoof?.length ? time : Infinity;
   if (hoof?.length) {
     const value=hoofEfficiency(state.pets.get(actorIndex)!,time);
     if (value>0) {
@@ -656,7 +659,7 @@ function evaluateActorSnapshot(
       const status=bonus.recipient==='healed' && owner!==actorIndex ? `${bonus.status}:team` : bonus.status;
       const count = bonus.brokenTarget ? Number(!!enemy?.broken) : battle.stacks(status, instance);
       if (count < (bonus.threshold ?? 1)) continue;
-      const seconds = bonus.brokenTarget && enemy ? (enemy.brokenUntil-time)/1000 : battle.remainingSeconds(status, instance);
+      const seconds = !detail ? null : bonus.brokenTarget && enemy ? (enemy.brokenUntil-time)/1000 : battle.remainingSeconds(status, instance);
       activeBonuses.push({owner,effect:bonus,count,seconds});
     }
   }
@@ -683,6 +686,7 @@ function evaluateActorSnapshot(
     if (bonus.resistanceReduction) effectMods.resistanceReduction=Object.fromEntries(Object.entries(bonus.resistanceReduction).map(([el,v])=>[el,v*multiplier]));
     mods = addEnemyMods(mods, effectMods);
     mods = addPersonalMods(mods, effectMods);
+    if (!detail) continue;
     pushMods(label, effectMods);
     addSnapshot({
       id: `program:${owner}:${bonus.source.id}:${bonus.status}`, name: label,
@@ -697,6 +701,10 @@ function evaluateActorSnapshot(
   const stagger: Record<string,number> = {};
   for (const store of [state.buffs, enemy?.debuffs]) if (store) for (const entry of store.values()) {
     const def = entry.def;
+    if (!detail) {
+      if (entry.beginsAt!==undefined && entry.beginsAt>time) validUntil=Math.min(validUntil,entry.beginsAt);
+      if (entry.expiresAt!==undefined && entry.expiresAt>time) validUntil=Math.min(validUntil,entry.expiresAt);
+    }
     if (!inWindow(entry,time)) continue;
     if (def.recipient !== undefined && (!heroMode || def.recipient !== actorIndex)) continue;
     if (def.scope === 'self' && (!heroMode || def.owner !== actorIndex)) continue;
@@ -739,10 +747,9 @@ function evaluateActorSnapshot(
       if (def.mods.breakNonOverload) scaledMods.breakNonOverload = def.mods.breakNonOverload * multiplier;
       mods = addEnemyMods(mods, scaledMods);
       mods = addPersonalMods(mods, scaledMods);
-      const modLabel = `${def.name}${entry.stacks > 1 ? ` · ${entry.stacks}层` : ''}`;
-      pushMods(modLabel, scaledMods);
+      if (detail) pushMods(`${def.name}${entry.stacks > 1 ? ` · ${entry.stacks}层` : ''}`, scaledMods);
     }
-    addSnapshot({
+    if (detail) addSnapshot({
       id: def.id, name: `${def.name}${entry.stacks > 1 ? ` · ${entry.stacks}层` : ''}`, stacks: entry.stacks,
       remainingMs: entry.expiresAt !== undefined ? Math.max(0, entry.expiresAt - time) : null,
       kind: def.stagger ? 'efficiency' : primaryKindOfMods(def.mods ?? {}, attrs), value: def.stagger?.percent ?? valueOfMods(def.mods ?? {}),
@@ -754,7 +761,7 @@ function evaluateActorSnapshot(
   let explanation: ActorSnapshot['explanation'];
   if (heroMode && actor?.buffs?.stats) {
     panel = applyBonuses(actor.buffs.stats, bundles);
-    explanation = {
+    if (detail) explanation = {
       stats: {
         ...actor.buffs.stats,
         bundles: [...actor.buffs.stats.bundles, ...bundles],
@@ -765,10 +772,9 @@ function evaluateActorSnapshot(
   } else if (!heroMode) {
     panel = { ...basePanel };
     for (const bundle of bundles) addPetAttributes(panel,actor?.petCombat?.base ?? basePanel,bundle.attributes);
-    const synthetic = { raw: basePanel, totals: basePanel } as StatsResult;
-    explanation = {
+    if (detail) explanation = {
       stats: {
-        ...synthetic,
+        ...({ raw: basePanel, totals: basePanel } as StatsResult),
         bundles: [{ name: '奇波面板', attributes: basePanel, white: true }, ...bundles],
         selfMods: {},
       },
@@ -784,7 +790,7 @@ function evaluateActorSnapshot(
       }
     }
   }
-  return { panel, mods, stagger, bonuses:bundles, buffs: snapshots, ...(explanation ? { explanation } : {}) };
+  return { panel, mods, stagger, validUntil, bonuses:bundles, buffs: snapshots, ...(explanation ? { explanation } : {}) };
 }
 
 function energySnapshot(state: SimState): Record<number, RotationEnergySnapshot> {
@@ -2221,10 +2227,11 @@ export class RotationRunner {
     const snapshotCache = new Map<string, ActorSnapshot>();
     const snapshotFor = (kind: string, enemy: EnemyState, segment = action, harmony?:string): ActorSnapshot => {
       const rev = [...state.battles.values()].map(battle => battle.revision).join(',');
-      const key = `${enemy.instance}|${enemy.broken}|${action.actor}|${segment.source}|${kind}|${harmony??''}|${end}|${state.buffRevision}|${rev}`;
+      // 战斗程序在层数改变和到期时递增 revision。展示行还需要精确的剩余时长，仍按每个时点取快照。
+      const key = `${enemy.instance}|${enemy.broken}|${action.actor}|${segment.source}|${kind}|${harmony??''}|${this.collectRows?end:0}|${state.buffRevision}|${rev}`;
       let snapshot = snapshotCache.get(key);
-      if (!snapshot) {
-        snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet', enemy,options.active,harmony);
+      if (!snapshot || !this.collectRows && end>=snapshot.validUntil) {
+        snapshot = evaluateActorSnapshot(state, this.actorMap, action.actor, segment, end, segment.source !== 'pet', enemy,options.active,harmony,this.collectRows);
         snapshotCache.set(key, snapshot);
       }
       return snapshot;
@@ -2497,10 +2504,12 @@ export class RotationRunner {
             if (!index) panel=branchPanel;
             return {probability:branch.probability,labels:extra.map(b=>b.name),result:computeDamage(single,branchPanel,part.heroLevel,target,mods)};
           });
-          const result = outcomes?.[0].result ?? computeDamage(single, panel, part.heroLevel, target, mods);
+          // 搜索只取同一公式的数值，避免每一击都拼接完整的算式。逐击取整、暴击及奇波分支不变。
+          const result = outcomes?.[0].result ?? (this.collectRows ? computeDamage(single,panel,part.heroLevel,target,mods) : undefined);
+          const scalar=result ? undefined : damageScalars(single,panel,part.heroLevel,target,mods);
           if (hoof && part.source==='pet' && !single.secondary && enemy===targets[0])
-            hoofChance=outcomes?.reduce((n,o)=>n+o.probability*o.result.critRate,0)??result.critRate;
-          const expected = strike?.damage ?? (outcomes ? outcomes.reduce((n,o)=>n+o.probability*o.result.expected,0) : result.expected);
+            hoofChance=outcomes?.reduce((n,o)=>n+o.probability*o.result.critRate,0)??result?.critRate??scalar!.critChance;
+          const expected = strike?.damage ?? (outcomes ? outcomes.reduce((n,o)=>n+o.probability*o.result.expected,0) : result?.expected??scalar!.expected);
           const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
           const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
           if (this.collectRows) {
@@ -2517,7 +2526,7 @@ export class RotationRunner {
               explained={...current,explanation:{sources,stats:{...detail.stats,bundles:[...detail.stats.bundles,{name,attributes,white:false}]}}};
             }
             calculations.push(withExplanation({
-              wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel, result,
+              wave: state.waveIndex, enemyName: enemy.name, expected: damage, actual, panel, result:result!,
               ...(targets.length>1 ? {buffs:[...activeBuffs(effects,part.actor,end),...current.buffs]} : {}),
               ...(outcomes && (outcomes.length>1 || branches && outcomes[0].labels.length) ? {outcomes} : {}),
               rageReduction: single.type === 'true' ? undefined : enemy.rageReduction,rageCustom:enemy.rageCustom,

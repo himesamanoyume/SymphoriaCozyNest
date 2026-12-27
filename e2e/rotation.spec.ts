@@ -1067,6 +1067,30 @@ test('米砂旧轴导入保留四段普攻、星鸣逐击和两种拾取，刷�
   expect((await readReplay(page)).rows).toEqual(rows);
 });
 
+test('米砂二弦切换重击播放器，第四击详情展示风木减抗，第二次重击恢复原时钟',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('symphoria.heroGrades.v1',JSON.stringify({'107002':2}));
+    localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(['107002','',''].map(heroId=>({heroId,level:100,grade:2,pet:null,equipment:[]}))));
+  });
+  await page.goto('/rotation');
+  await page.locator('.rotation-enemy-fields input').nth(1).fill('100000000');
+  await page.getByRole('button',{name:'导入输出轴'}).click();
+  const io=page.locator('.io-panel.axis-io');
+  const segments=['13:seg:5','01:seg:5','01:seg:5'].map((key,i)=>({id:`heavy-${i}`,componentKey:`107002${key}`,consume:{},produce:{},hits:1,groupId:null}));
+  await io.locator('textarea').fill(JSON.stringify({version:1,heroId:'107002',groups:[],segments}));
+  await io.getByRole('button',{name:'确认导入'}).click();
+  await expect(page.locator('.rotation-detail-summary')).toContainText('共 19 击');
+  const heavy=page.locator('.rotation-detail-row').filter({hasText:'轻语'});
+  await expect(heavy).toHaveCount(14);
+  await expect(heavy.first().locator('.axis-result-marks')).toContainText('3.60s → 3.88s');
+  await expect(heavy.nth(7).locator('.axis-result-marks')).toContainText('4.68s → 5.48s');
+  const buffs=page.locator('.rotation-row-detail .rotation-buffs-snapshot');
+  await heavy.nth(2).click();
+  await expect(buffs).not.toContainText('风木减抗');
+  await heavy.nth(3).click();
+  await expect(buffs).toContainText('风木减抗');
+});
+
 test('迅狼一次特技分六轮命中，每轮三枚间隔三十毫秒，重载不追加施放',async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
     ['107001','',''].map(heroId=>({heroId,level:100,grade:0,pet:heroId?'500001':null,equipment:[]})))));

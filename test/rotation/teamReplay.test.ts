@@ -294,6 +294,25 @@ it('米砂二弦星决只加速下一次重击，第三击结算后才获得减�
   }
 });
 
+it('米砂简算复用面板时，逐击跨过增益开始、抗性到期和荆棘注入仍与回放一致',()=>{
+  const {actors,actions}=assembleTeam(catalog,[{heroId:'107002',level:100,grade:2,pet:null,equipment:[]}]);
+  const basic=actions.find(a=>a.kind==='普攻')!,heavy=actions.find(a=>a.kind==='重击')!;
+  const setup=actors[0].buffs!;
+  const triggers=[...setup.triggers??[],{trigger:{on:'cast' as const,action:'普攻'},
+    buff:{id:'probe',owner:0,name:'时窗',scope:'self' as const,attributes:{1001:5000},beginsMs:500,durationMs:1000}}];
+  const input={actors:[{...actors[0],buffs:{...setup,triggers}}],waves:targetWave(),data:catalog.data,effects:[],strict:true,
+    segments:[heavy,{...basic,delayMs:19000}]};
+  // 普攻起手在 24.5 秒，重击减抗在 25.05 秒到期；第四段的减抗重新从第六击后起算。
+  const detail=simulateRotation(input),rows=detail.rows.slice(7);
+  expect(rows.flatMap((r,i)=>r.buffs.some(b=>b.kind==='resistanceReduction')?[i]:[])).toEqual([0,1,23,24,25]);
+  expect(rows.flatMap((r,i)=>r.buffs.some(b=>b.id==='probe')?[i]:[])).toEqual([2,3]);
+  for(const maxMs of [24717,25217,25500,25683,29133,29233,33000]) {
+    const full=simulateRotation({...input,maxMs});
+    const fast=simulateRotation({...input,maxMs,collectRows:false});
+    expect(fast).toMatchObject({totalDamage:full.totalDamage,finalEnemies:full.finalEnemies,killTimeMs:full.killTimeMs,completed:full.completed});
+  }
+});
+
 it('米砂多目标只生成一份，普通与额外种子按各自生成帧满十五秒逐颗失效',()=>{
   const {actions,actors,replay}=assembleTeam(catalog,[{heroId:'107002',level:100,grade:6,pet:null,equipment:[]}]);
   const waves=targetWave();
