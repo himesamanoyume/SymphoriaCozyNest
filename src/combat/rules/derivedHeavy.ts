@@ -4,6 +4,48 @@ import type { DamageComponent } from '../../logic/skills';
 import type { SupportAction, SupportStep } from '../optimizer/supportPlan';
 import { paymentClauses } from './marks';
 import { supportChoice } from './paymentWindow';
+import {resolveHeroFormula,type HeroFormulas} from '../formulas/hero';
+
+// v1 的合计行继续保存等待和目标数。实付只替换对应攻击，不能再额外计一次本体。
+export function bindHeavyHits(d:DamageComponent,formulas:HeroFormulas,level:number,grade:number) {
+  const abby=d.castGroup==='10700301:3';
+  if(!abby&&d.key!=='11200101:4')return;
+  const hits:[number,number,number][]=[],recovery:Record<number,[number,number,number]>={};
+  let base=0;
+  function group(skillId:string,elementId:number,frames:number[]) {
+    const row=resolveHeroFormula(formulas,{skillId,elementId,level},grade);
+    if(row?.kind!=='damage'||row.basis!=='ATK')throw Error(`缺少蓄力等级值 ${elementId}/${level}`);
+    base+=row.baseRatio*frames.length;
+    for(const frame of frames)hits.push([frame,elementId,row.ratio]);
+    const sp=formulas.elements[elementId].recovery;
+    if(sp)recovery[elementId]=sp;
+  }
+  if(abby) {
+    // 前两段按正文上限10/6次，从首次接触起按162/205ms重复。第三段的第一击在消费包内。
+    if(d.key.endsWith(':charge:1'))group('10700310',107003042,Array.from({length:10},(_,i)=>26+i*162*0.06));
+    else if(d.key.endsWith(':charge:2'))group('10700310',107003154,Array.from({length:6},(_,i)=>128+i*205*0.06));
+    else group('10700310',107003125,[207,209,211,213]);
+  } else {
+    // 11200110 播放器3/4完全同帧。满蓄桥从67帧开放，按打完第92帧再释放估算。
+    group('11200110',112001180,[17]);
+    group('11200110',112001169,[31,39,48,57,66,75,83,92]);
+    group('11200141',112001190,[92+19]);
+    group('11200141',112001264,[92+32]);
+    group('11200141',112001196,[92+39,92+46]);
+  }
+  if(Math.abs(base-d.ratio)>0.001)throw Error(`蓄力合计变化 ${d.key}/${level} ${base}/${d.ratio}`);
+  d.nativeSkillId=abby?'10700310':'11200141';
+  d.nativeElementId=hits[0][1];
+  d.hitRecovery=recovery;
+  d.nativeHits=hits;
+  d.hitFrames=hits.map(h=>h[0]);
+  d.hitEvidence='ratio';
+  d.hits=hits.length;
+  const total=Number(hits.reduce((n,t)=>n+t[2],0).toFixed(6));
+  d.ratio=total/d.hits;
+  d.label=`${d.name} · 合计${total}%（${d.hits}击）`;
+  d.sourceText+=abby?' · 按持续接触至本段上限估算，末段首击判定付款。':' · 蓄力九击后接释放四击，按第92帧松键估算。';
+}
 
 type Form = 2 | 3;
 type Casts = ReturnType<typeof castSequence>;
@@ -29,7 +71,7 @@ const abby: Chain = {
   payment: () => 3,
   payable: d => d.key === '10700301:3',
 };
-/** 第二型两条互斥的75%轨道只保留一条，第三型缺少完整帧窗，沿用满蓄正文。 */
+/** 第二型两条互斥的75%轨道只保留一条；第三型以原满蓄行的末击判定。 */
 export function jessieFullHit(d: DamageComponent) {
   return d.hits > 0 && (d.nativeElementId === 112001263 || d.key === '11200101:2' || d.key === '11200101:4');
 }

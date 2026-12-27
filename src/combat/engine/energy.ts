@@ -155,14 +155,16 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       ultimate(line, skill, amount);
       if (periodic[skill]?.immediate) recover(line,mainIndex,skill,periodic[skill].energy??0);
     }
-    if (!summon && d.nativeElementId && d.recovery && (d.recovery[0] || d.recovery[1])) {
-      const [base, pet, intervalMs] = d.recovery;
+    const groups=d.hitRecovery && d.nativeHits ? Object.entries(d.hitRecovery).map(([el,recovery])=>({nativeElementId:+el,recovery,
+      hits:d.nativeHits!.filter(h=>h[1]===+el).length})) : [d];
+    for(const part of groups) if (!summon && part.nativeElementId && part.recovery && (part.recovery[0] || part.recovery[1])) {
+      const [base, pet, intervalMs] = part.recovery;
       const role = base * Math.max(0, 1 + (row.snapshot?.panel['105'] ?? 0) / 10000);
-      const key = `${cast}:${d.nativeElementId}`;
+      const key = `${cast}:${part.nativeElementId}`;
       if (!recovered.has(key)) once += role;
       recovered.add(key);
-      every += role * d.hits;
-      entries.push({ row: line, element: d.nativeElementId, hits: d.hits, role: role / 10000, pet: pet / 10000, intervalMs });
+      every += role * part.hits;
+      entries.push({ row: line, element: part.nativeElementId, hits: part.hits, role: role / 10000, pet: pet / 10000, intervalMs });
     }
     if (start && effect === '1901150' && main.soul && healingCast(skill, action, d)) {
       if (ready(effect, 6, row.time, '嘟噜的自我修养 6 秒冷却')) record(line, effect, valuesFor(effect, main.soul.star)[0], '施放含治疗效果的技能');

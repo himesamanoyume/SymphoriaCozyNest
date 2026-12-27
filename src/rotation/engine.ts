@@ -9,7 +9,8 @@ import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt } from '../comb
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
-import { coffinSchedule, contactSchedule, jointSchedule, matchesBridge, recoveryWindows, volleyTimes } from './contacts';
+import { coffinSchedule, contactSchedule, enhancedBoxing, jointSchedule, matchesBridge, playerDuration, recoveryWindows, volleyTimes } from './contacts';
+import {paidVariants} from '../data/combatRules';
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import { criticalBranches, type CriticalState } from '../combat/engine/critical';
 import { criticalRules } from '../combat/rules/gear';
@@ -672,7 +673,7 @@ function evaluateActorSnapshot(
   for (const {owner,effect:bonus,count,seconds} of selected) {
     const multiplier = bonus.threshold ? 1 : count;
     const receives = heroMode && (owner===actorIndex || !!bonus.recipient);
-    const suffix=bonus.resistanceReduction?` · ${Object.keys(bonus.resistanceReduction).sort().join('')}减抗`:bonus.mitigationReduction?' · 通用减免降低':'';
+    const suffix=bonus.resistanceReduction?` · ${[...'无火风地木冰水雷光暗'].filter(el=>bonus.resistanceReduction![el]).join('')}减抗`:bonus.mitigationReduction?' · 通用减免降低':'';
     const label = `${bonus.source.label}${suffix}${count > 1 ? ` · ${count}层` : ''}`;
     const attrs = receives ? scaledAttributes(bonus.attributes, multiplier) : undefined;
     if (attrs) bundles.push({name:label,attributes:attrs,white:false,member:owner,sourceId:bonus.source.id,stacks:count,detail:bonus.source.text});
@@ -1154,6 +1155,8 @@ export class RotationRunner {
   get currentActor() { return this.state.prevActor; }
 
   hasFastHeavy(actor:number) { return !!this.state.follows.get(actor)?.fastHeavy; }
+  hasBoxing(actor:number) { return !!this.state.follows.get(actor)?.enhancedEcho; }
+  waterChargeUntil(actor:number) {return this.state.follows.get(actor)?.waterCharge??0;}
 
   canPickup(action: RotationSegment) {
     const pickup=action.component.pickup;
@@ -1819,8 +1822,12 @@ export class RotationRunner {
     let windHits = priorWind?.wind ? 0 : priorWind?.whispers ?? 0;
     let windAwarded = false;
     let echoAwarded = false;
-    const actionMs = Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
-    const chainMs = joint || action.chainMs === undefined || !Number.isFinite(action.chainMs)
+    const boxing=!tick && action.source==='hero' && actor.heroId==='101007' && actionKind==='星鸣技' && forms.enhancedEcho;
+    const timedBoxing=boxing && firstPart.nativeSkillId==='10100712' && this.input.data.skills['10100712']?.players?.[1];
+    if(timedBoxing)parts=enhancedBoxing(parts);
+    const water=!tick && actor.heroId==='108002' && firstPart.block==='10800201:3' && start<(forms.waterCharge??0) && this.input.data.skills['10800242'];
+    const actionMs = water ? playerDuration(water,0) : timedBoxing ? playerDuration(this.input.data.skills['10100712'],1) : Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
+    const chainMs = joint || water || timedBoxing || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
     let end = start + chainMs;
     const hero=action.source==='hero' && !tick && !joint ? actor.heroId : undefined;
@@ -1831,7 +1838,6 @@ export class RotationRunner {
     const electric=hero==='108003' ? firstPart.discharge : undefined;
     const writtenBall=electric && parts.find(p=>p.component.key===electric.key);
     if (electric) parts=parts.filter(p=>p.component.category!=='闪电球');
-    const boxing=hero==='101007' && actionKind==='星鸣技' && forms.enhancedEcho;
     const fire=hero==='101003' && forms.secondFire && firstPart.nativeElementId===101003105;
     const protectedEcho=hero==='108005' && action.skillId==='10800512' && !!parts.find(p=>p.component.nativeElementId===108005129);
     const activeCombo=hero==='199008' && (forms.combo??0)>end;
@@ -2113,14 +2119,14 @@ export class RotationRunner {
     const timing=this.input.data.skills[native];
     const petFrames=schedule && pet ? petEventFrames[native] : undefined;
     // 旧编辑行仍把可选费用、产印写在首行。只有确实存在对应攻击的轴才按轨道挪动。
-    if (pet && schedule?.paidAt && petExtras.length && ['50006701','50006801'].includes(native)) {
-      const paid=schedule.events.find(e=>e.at===schedule.paidAt && !e.hit);
-      const first=planned[0],dest=paid && planned[paid.index];
-      if(dest && dest!==first && !Object.values(dest.part.consume).some(Boolean)) {
-        dest.part={...dest.part,consume:first.part.consume};
-        first.part={...first.part,consume:{}};
-      }
-    }
+    const petPayment=pet && schedule?.paidAt && petExtras.length && ['50006701','50006801','50024701'].includes(native)
+      ?schedule.events.find(e=>e.at===schedule.paidAt):undefined;
+    const petCost=petPayment && planned[0].part.consume;
+    if(petCost)planned[0].part={...planned[0].part,consume:{}};
+    // 两个独立注入点不预付第二枚；玩家在其他行手填的收支原样保留。
+    const splitMark=timedBoxing && schedule?.player===1 && planned[0].part.produce.地===2 && schedule.events.some(e=>e.at===517) ? '地'
+      : schedule?.owner==='11100112' && planned[0].part.produce.风===2 && schedule.events.some(e=>e.at===1217) ? '风' : undefined;
+    if(splitMark)planned[0].part={...planned[0].part,produce:{...planned[0].part.produce,[splitMark]:1}};
     const receiptFrame=({50012901:33,50013101:28,50059903:114,50060003:126,50060103:15} as Record<string,number>)[native];
     const gain=firstPart.petGain;
     const receipt=pet && schedule && receiptFrame && gain && Object.entries(gain).every(([el,n])=>planned[0].part.produce[el]===n) &&
@@ -2131,7 +2137,7 @@ export class RotationRunner {
       for(const el of Object.keys(receipt)) delete produce[el];
       planned[0].part={...planned[0].part,produce};
     }
-    const earlyMark=coffin?.cast??(petFrames?.mark ? Math.round(petFrames.mark*1000/timing.fps) : undefined);
+    const earlyMark=coffin?.cast??(splitMark==='风' && !Object.values(planned[0].part.consume).some(Boolean) ? 0 : petFrames?.mark ? Math.round(petFrames.mark*1000/timing.fps) : undefined);
     const petBuffAt=petFrames?.buff ? start+Math.round(petFrames.buff*1000/timing.fps) : undefined;
     // 星鸣的地印是独立的自身注入，晚于付款；不写进预检库存，也不重复派发本组首击的手填收支。
     const earthHit=protectedEcho && schedule?.paidAt!==undefined && schedule.events.find(e=>
@@ -2146,6 +2152,7 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(earlyMark??schedule.events[0].at),petBuffAt??Infinity,
+      native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
     if (end > this.maxMs) {
       if (!tick) this.flushAttacks(this.maxMs);
@@ -2220,6 +2227,10 @@ export class RotationRunner {
     advanceBattles(state, end);
     const actCast = options.petCycle?.cast ?? state.actions + 1;
     if (boxing) forms.enhancedEcho=false;
+    if (hero==='101007' && actionKind==='星携技' && native==='10100721') forms.enhancedEcho=true;
+    // 221 帧授权，按起手检查，四秒边界不含终点；弹道接触仍按替换动作末估算。
+    if(hero==='108002' && grade>=4 && native==='10800213' && nativeClock) forms.waterCharge=start+Math.round(221*1000/60)+4000;
+    if(water)forms.waterCharge=undefined;
     if (fire) forms.secondFire=false;
     if (charged) forms.charged=0;
     if (hero==='107002' && grade>=2) {
@@ -2353,6 +2364,8 @@ export class RotationRunner {
       if (action.hitCooldownMs !== undefined && action.hitCooldownMs !== action.cooldownMs) setCooldown(action.hitCooldownMs);
     };
     const recovered = new Map<number, number>();
+    const earthCost=hero==='199003' && action.skillId==='19900313' && schedule?.paidAt!==undefined ?
+      planned.find(p=>!p.skipped && p.part.component.mark)?.part.consume.地??0:0;
     const contact = action.source === 'hero' && actor.heroId && energy ? contactRecovery(actor.heroId, energy) : undefined;
     const uncertain = contact ? new Set<string>() : undefined;
     const petEffects = this.input.effects.filter(effect => effect.scope !== 'actor');
@@ -2415,6 +2428,12 @@ export class RotationRunner {
         sym.wind=false; sym.whispers=0; sym.bloom=0; sym.windEnd=0;
       }
       const firstInPart=!onlyHit;
+      const payPet=petPayment && petPayment.index===partIndex && petPayment.hit===onlyHit;
+      const gainSecond=splitMark && !part.component.mark && end-start===Math.round((splitMark==='地'?31:73)*1000/60);
+      const perMark=(schedule?.owner==='11200113'||schedule?.owner==='11200141'&&schedule.player===3) && part.component.mark && onlyHit!==undefined;
+      if(perMark) part={...part,consume:{[part.component.element]:1}};
+      if(payPet)part={...part,consume:{...part.consume,...petCost},produce:firstInPart?part.produce:{}};
+      if(gainSecond)part={...part,produce:{...firstInPart&&part.produce,[splitMark]:1},consume:firstInPart?part.consume:{}};
       const gainEarth=earthHit && earthHit.index===partIndex && earthHit.hit===onlyHit;
       const grove=schedule?.owner==='50020901' && part.component.nativeElementId===forest.element;
       const gainWood=grove && onlyHit===1 && part.produce.木;
@@ -2432,7 +2451,7 @@ export class RotationRunner {
       }
       item.marksBefore = state.marks;
       const settled=beforeReceipt && item===planned[0];
-      item.marksAfter = settled || item.skipped || (!firstInPart && !gainEarth && !gainWood) ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
+      item.marksAfter = settled || item.skipped || (!firstInPart && !gainEarth && !gainWood && !gainSecond && !perMark && !payPet) ? state.marks : transact(state.marks, part.consume, part.produce, MARK_CAP).after;
       if (item.skipped) {
         this.recordSkipped(part, actor, end, item.skipped, item.marksBefore, carry);
         return;
@@ -2473,11 +2492,20 @@ export class RotationRunner {
       const comboHit:DamageComponent|undefined=combo && (inherited ? {key:'19900801:inherited',name:'枫糖 · 喵喵连击',label:'继承连击',
         type:'true',basis:'ATK',category:'附加伤害',ratio:3,hits:1,element:'无',secondary:true,canCrit:false,sourceText:'按主控本体命中追加真伤估算。'} : part.component.combo?.hit);
       const baseHit = { ...part.component, hits: 1 };
-      const paidVariant=paidElements.size && (baseHit.nativeElementId===107003150 ? 107003424 : baseHit.nativeElementId===111001333 ? 111001334 : undefined);
-      if(paidVariant) baseHit.nativeElementId=paidVariant;
+      if(baseHit.nativeElementId===112001261 || baseHit.nativeElementId===112001265) {
+        const paid=planned.find(p=>!p.skipped&&p.part.component.mark)?.part.component.hits??0;
+        baseHit.nativeElementId=paid>=(baseHit.nativeElementId===112001261?1:2)?112001261:112001265;
+      } else if(paidElements.size && baseHit.nativeElementId && paidVariants[baseHit.nativeElementId]) {
+        baseHit.nativeElementId=paidVariants[baseHit.nativeElementId];
+      }
       for (let hitIndex = onlyHit ?? 0; hitIndex < (onlyHit===undefined ? hitCount : onlyHit+1); hitIndex++) {
         const native=part.component.nativeHits?.[hitIndex];
         const single=native ? {...baseHit,nativeElementId:native[1],ratio:native[2],nativeHits:undefined,hitFrames:[native[0]]} : baseHit;
+        if(native && part.source==='hero') {
+          if(native[1]===112001180||native[1]===112001169)single.nativeSkillId='11200110';
+          if(native[1]===107003125 && !hitIndex && paidElements.size)single.nativeElementId=107003423;
+          if(native[1]===112001196 && hitIndex-11<(planned.find(p=>!p.skipped&&p.part.component.mark)?.part.component.hits??0))single.nativeElementId=112001270;
+        }
         const weak=single.nativeElementId ? this.input.data.weakBreak[single.nativeElementId]??0 : 0;
         const recovery=single.recovery??(single.nativeElementId?this.input.data.recovery?.[single.nativeElementId]:undefined);
         let bloomReady=false;
@@ -2578,7 +2606,9 @@ export class RotationRunner {
               ((current.stagger['*']??0)+(current.stagger[primaryElement(single.element)]??0))/100);
             // 破韧值（230）× 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减。
             // 普通命中仅按来源属性削韧，不按敌人的架势上限扣减。
-            const reduce = weak > 0 && sourceBreak > 0 ? roundHalfToEven(sourceBreak * (weak / 10000) * efficiency * levelPressure(enemy.level - part.heroLevel, true)) : 0;
+            // 199003240→245，公式107202，属性222模式2。按同帧先注入、只覆盖本次星决本体估算。
+            const earthBoost=earthCost && single.type==='normal' && end>=start+schedule!.paidAt! && end<start+schedule!.paidAt!+2000 ? 1+earthCost*0.2 : 1;
+            const reduce = weak > 0 && sourceBreak > 0 ? roundHalfToEven(sourceBreak * (weak / 10000) * efficiency * earthBoost * levelPressure(enemy.level - part.heroLevel, true)) : 0;
             // elementFormula 223：只有合击奇波段另计一次百分比击破，事件绑定为推算。
             let extra = 0;
             if (petStrike && jointPet && enemy.joint && !enemy.rage && hitIndex === 0) {
@@ -2726,7 +2756,7 @@ export class RotationRunner {
             }
           }
         }
-        const gainHit = gainEarth || gainWood ? hitIndex+1 : item.windHit ?? 1;
+        const gainHit = gainEarth || gainWood || gainSecond || perMark || payPet ? hitIndex+1 : item.windHit ?? 1;
         if (stageSignal && stageSignal.afterHit===undefined && hitIndex+1===hitCount) {
           if (stageSignal.kind==='hellfire') {
             for (const target of ['spent','gained'] as const) if (stageSignal[target]) dispatchBattleEvent(state,action.actor,{kind:'hellfire',target,count:stageSignal[target],cast:actCast,skill:partSkillId});
@@ -2740,7 +2770,7 @@ export class RotationRunner {
             derived: petStrike ? '奇波合击' : item.derived,
             element: part.component.element, type: part.component.type, category: part.component.category,
             startMs: blooming ? end : start, endMs: end, timeMs: end,
-            durationMs: blooming ? 0 : joint || schedule ? actionMs : part.durationMs || action.durationMs, chainMs:blooming ? 0 : chainMs,
+            durationMs: blooming ? 0 : joint || schedule || water ? actionMs : part.durationMs || action.durationMs, chainMs:blooming ? 0 : chainMs,
             delayMs: item === planned[0] ? action.delayMs : part.delayMs, targetCount: targets.length, damage: hitDamage,
             ...(options.summonHit && options.summonHit.total>1 ? {hit:options.summonHit.hit,hitTotal:options.summonHit.total}
               : options.petCycle ? {hit:(options.petCycle.round-1)*hitCount+hitIndex+1,hitTotal:options.petCycle.rounds*hitCount}
@@ -2863,6 +2893,7 @@ export class RotationRunner {
       ? new Map(heroParts.slice(1).filter(p=>p.beforeAction).map(p=>[p.id,p.beforeAction!])) : undefined;
     if (schedule) {
       const wave=state.waveIndex;
+      let cutoff=false;
       const advanceContact=(at:number)=>{
         if (at<=end) return true;
         state.time=end;
@@ -2874,6 +2905,8 @@ export class RotationRunner {
         expireEnemies(state,until);
         state.time=end=until;
         if (at>this.maxMs) {
+          // 限时内已命中的前缀仍可回放。截断后不得继续执行尾部付款、附伤或到期后的产印。
+          if(totalDealt>0 && !carry) {cutoff=true;return false;}
           state.valid=false;
           state.invalidReason=timeLimitReason(this.maxMs);
           return false;
@@ -2912,8 +2945,8 @@ export class RotationRunner {
         if (!waveAlive(state,wave).length) break;
       }
       // 击杀停在致命一击；换波空档与后摇重叠，剩余判定不转移到新一波。
-      if (pendingSpawn!==undefined && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingSpawn)) updateCoffin();
-      if (!state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length) {
+      if (!cutoff && pendingSpawn!==undefined && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingSpawn)) updateCoffin();
+      if (!cutoff && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length) {
         const windows=(hero || joint) && schedule.tail===planned.length && carry!=='leave' ? recoveryWindows(schedule,timing.fps) : [];
         const earliest=windows.length ? start+windows[0].start : recoveryEnd;
         if (advanceContact(earliest) && earliest<recoveryEnd) {
@@ -2921,7 +2954,7 @@ export class RotationRunner {
           recoveryEnd=earliest;
         }
       }
-      if (state.killed || !state.valid || state.waveIndex!==wave) {
+      if (cutoff || state.killed || !state.valid || state.waveIndex!==wave) {
         state.totalDamage+=totalDealt;
         state.actions++;
         state.prevActor=action.actor;

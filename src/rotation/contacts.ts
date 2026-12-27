@@ -25,11 +25,44 @@ export function misaBasicDuration(timing:RotationTiming) {
 }
 
 function chargeMs(d:DamageComponent,timing:RotationTiming) {
+  if(d.key==='11200101:4'&&d.nativeHits)return Math.round(92*1000/timing.fps);
+  if(d.nativeSkillId==='11200141'&&d.block==='11200101:2')return Math.round(59*1000/timing.fps);
   return d.nativeSkillId==='10100843' && d.balanceStage ? Math.round(balanceTiming.charge[d.balanceStage-1]*1000/timing.fps) : 0;
 }
 
 interface Contact { at:number; index:number; hit:number }
 type Part={part:RotationSegment; skipped?:string; derived?:string};
+
+// 同一旧行键对应两套等倍率判定。切换时只改本次分支，不写回计划或共享组件。
+const boxingElements:Record<number,number>={101007087:101007220,101007122:101007141,101007086:101007144};
+export function enhancedBoxing(parts:RotationSegment[]) {
+  return parts.map(p=>{
+    const nativeElementId=boxingElements[p.component.nativeElementId!];
+    if(!nativeElementId)return p;
+    const hitFrames=contactFrames['10100712'][nativeElementId].frames;
+    return {...p,component:{...p.component,nativeElementId,hitFrames}};
+  });
+}
+
+/** 两次独立的 245% 攻击框。原生元素表示两种支付结果，旧轴两行按先后绑定两个节点。 */
+function jessieSchedule(parts:readonly Part[],duration:number,timing:RotationTiming) {
+  const owner='11200113',events:Contact[]=[];
+  if(timing.fps!==60||duration!==playerDuration(timing,0)||parts.length<4||parts.length>5)return;
+  const ids=[112001241,112001245,112001261,112001265];
+  for(const [index,{part,derived,skipped}] of parts.entries()) {
+    if(index&&(part.delayMs||part.beforeAction||Object.values(part.produce).some(Boolean)) || derived)return;
+    if(index===4) {
+      if(!part.component.mark)return;
+      if(!skipped)for(let hit=0;hit<part.component.hits;hit++)events.push({index,hit,at:Math.round((234+6*hit)*1000/60)});
+      continue;
+    }
+    if(skipped||part.component.nativeElementId!==ids[index]||part.component.hits!==(index<2?3:1)||index&&Object.values(part.consume).some(Boolean))return;
+    const frames=contactFrames[owner][ids[index]].frames;
+    for(let hit=0;hit<part.component.hits;hit++) events.push({index,hit,at:Math.round(frames[index<2?hit:index-2]*1000/60)});
+  }
+  events.sort((a,b)=>a.at-b.at);
+  return {owner,player:0,events,charge:0,tail:parts[4]?.skipped?4:parts.length,last:1,paidAt:undefined};
+}
 
 /** 合击按双方同时起手估算。各自匹配原生元素与播放器；弹道或条件组不明的一方
  * 只退到自己的动作末尾。同帧先英雄后奇波，未衔接时保留较长一方的动作。 */
@@ -175,6 +208,7 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if (owner==='11200113') return jessieSchedule(parts,duration,timing);
   if (owner==='10700201'||owner==='10700212') return misaSchedule(owner==='10700212',parts,timings,duration);
   if (owner==='10700210' && parts.length===1 && !parts[0].skipped && !parts[0].derived && parts[0].part.source==='hero') {
     const d=parts[0].part.component,player=Number(fastHeavy),frames=misaTiming.heavy[player];
@@ -214,10 +248,10 @@ export function contactSchedule(parts:readonly Part[],
     if (derived || d.nativeSkillId!==owner || isSummonHit(d) || d.discharge || d.coffinCycles
       || d.mapleField || d.bloom || d.secondary || !d.hitFrames || part.source==='pet' && techniqueTiming(part.skillId,d)) return;
     const track=contactOf(d);
-    if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !d.nativeHits && owner!=='11100113') return;
+    if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !d.nativeHits && owner!=='11100113' && owner!=='19900313') return;
     player=track.player;
     previous=track.frames[0];
-    for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:charge+Math.round(frame*1000/timing.fps)});
+    for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:(d.key==='11200101:4'?0:charge)+Math.round(frame*1000/timing.fps)});
   }
   if (!events.length || player===undefined || Math.abs(playerDuration(timing,player)+charge-duration)>0.01) return;
   const tail=events[events.length-1].index+1;
@@ -226,9 +260,18 @@ export function contactSchedule(parts:readonly Part[],
   events.sort((a,b)=>a.at-b.at);
   const last=events[events.length-1];
   if (last.at>Math.round(duration) || events[0].at<=0) return;
-  const payment=paymentFrames[owner]??({50006701:77,50006801:101} as Record<string,number>)[owner], at=Math.round(payment*1000/timing.fps);
+  const payment=paymentFrames[owner]??(owner==='11100105' ? [0,60,25][player] : ({50006701:77,50006801:101,50024701:108,11200141:45,19900313:94,19900343:78,10700310:207} as Record<string,number>)[owner]);
+  const at=(owner==='11200141'?charge:0)+Math.round(payment*1000/timing.fps);
+  if(owner==='11200141' && player===3 && parts[0].part.component.key==='11200101:4') {
+    const mark=parts[tail];
+    if(mark&&!mark.skipped&&mark.part.component.mark) {
+      for(let hit=0;hit<mark.part.component.hits;hit++)events.push({index:tail,hit,at:Math.round((92+39+7*hit)*1000/timing.fps)});
+      events.sort((a,b)=>a.at-b.at);
+      return {events,tail:tail+1,last:0,owner,player,charge,paidAt:undefined};
+    }
+  }
   // 费用跟在对应命中后。若用户给更晚的攻击填了收支，保留录入顺序，不能借用未来库存。
-  const paidAt=payment && player===(owner==='10900149'?1:0) && events.some(e=>e.at===at) && !events.some(e=>{
+  const paidAt=payment && (owner==='11100105'||player===(owner==='10700310'?2:owner==='10900149'||owner==='11200141'?1:0)) && events.some(e=>e.at===at) && !events.some(e=>{
     if (e.at<=at || e.hit) return false;
     const {consume,produce}=parts[e.index].part;
     return Object.values(consume).some(Boolean) || Object.values(produce).some(Boolean);
@@ -254,7 +297,9 @@ export function matchesBridge(w:BridgeWindow,next:RotationSegment) {
   const d=next.parts?.[0]?.component??next.component;
   if (next.source!=='hero' || next.delayMs || next.prerequisiteMissing || d.pickup || d.mark || d.secondary) return false;
   if (w.target==='10100842') return d.nativeSkillId==='10100843' && d.balanceStage===w.index!+1;
+  if (w.target==='19900343' && w.index===1) return d.nativeSkillId==='19900343' && d.nativeElementId===199003148;
   if (w.target) return d.nativeSkillId===w.target && contactOf(d)?.player===w.index;
+  if (w.inputs==='A123' && next.kind==='追击' && d.nativeSkillId==='11100105') return true;
   // 仅开放普攻及三个技能都允许的普通窗口。追击和直接派生普攻第四段只能按指定目标进入。
   return w.inputs==='A123' && d.nativeElementId!==109001021 && ['普攻','重击','星鸣技','星决技'].includes(next.kind??d.category);
 }

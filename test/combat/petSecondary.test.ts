@@ -34,15 +34,16 @@ it('撕裂之爪只抽三击，特技另行赋予的裂伤完整30跳不产生�
 
 it('钢尾按特技实际暴击率取至多三层，燃烧按重复刷新估算，诅咒有完整周期及结束段', () => {
   const monkey = run('500129').parts, crit = monkey[0].outcomes[0].result.critRate;
-  expect(monkey[1].outcomes.map(o => o.result.component.hits)).toEqual([30, 60, 90]);
-  expect(monkey[1].outcomes[2].probability).toBeCloseTo(crit ** 3);
+  expect(monkey.slice(0,3).map(p=>p.component.hits)).toEqual([1,1,1]);
+  expect(monkey[3].outcomes.map(o => o.result.component.hits)).toEqual([30, 60, 90]);
+  expect(monkey[3].outcomes[2].probability).toBeCloseTo(crit ** 3);
   const fire = run('500611').parts.at(-1)!;
   expect(fire.component.hits).toBe(16);
   expect(fire.outcomes[0].probability).toBeCloseTo(1 - 0.9 ** 9);
   const curse = run('500095').parts;
-  expect(curse[0].component.hits).toBe(4);
-  expect(curse.slice(1).map(p => [p.component.ratio,p.component.hits])).toEqual([[4,5],[12,1]]);
-  for (const row of curse.slice(1)) expect(row.outcomes[0].probability).toBeCloseTo(1 - 0.7 ** 4);
+  expect(curse.slice(0,2).map(p=>p.component.hits)).toEqual([1,3]);
+  expect(curse.slice(2).map(p => [p.component.ratio,p.component.hits])).toEqual([[4,5],[12,1]]);
+  for (const row of curse.slice(2)) expect(row.outcomes[0].probability).toBeCloseTo(1 - 0.7 ** 4);
 });
 
 it('中毒按100%穿透，不当作真实伤害；先前命中叠风舞只影响后续段', () => {

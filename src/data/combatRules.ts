@@ -8,6 +8,7 @@ export const propertyProfiles: Readonly<Record<string, {
 }>> = rules.precision.profiles;
 export const contactFrames: Readonly<Record<string, Record<number, { player: number; frames: readonly number[] }>>> = rules.precision.contacts;
 export const paymentFrames:Readonly<Record<string,number>>=rules.precision.payments;
+export const paidVariants:Readonly<Record<number,number>>=rules.precision.paidVariants;
 export const {earth:earthFrame,balance:balanceTiming,forest,projectileRoots}=rules.precision;
 export const {coffin:coffinTiming,behavior:summonBehavior}=rules.precision;
 export const petEventFrames:Readonly<Record<string,{buff?:number;mark?:number;self?:number}>>=rules.precision.petEvents;

@@ -7,6 +7,7 @@ import type { RotationActorBuild, RotationSegment } from './types';
 /** 紧接动作只保留最后一次施放。限时形态单独记录，不受后台队友出手影响。 */
 export interface FollowState extends FormMemory {
   fastHeavy?:boolean;
+  waterCharge?:number;
   previous?: { actor: number; kind: string; skill: string; owner?: string; block: string; element?: number };
   courage?: number;
   skillUntil?: number;

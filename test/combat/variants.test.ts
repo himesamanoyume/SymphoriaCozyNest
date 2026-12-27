@@ -79,7 +79,7 @@ it('法兰塔四段普攻与三次可选追击分开，每次追击只记一次�
     expect(basic.map(d => d.hits)).toEqual([2, 3, 1, 1, 1, 5, 1, 4]);
     expect(axisFacts(basic.map(entry))).toMatchObject({ casts: 4, chase: 0 });
     const chase = damage.filter(d => d.tag === '追击' && !d.reference);
-    expect(chase.map(d => d.hits)).toEqual([1, 4, 6, 1, 4, 1, 3]);
+    expect(chase.map(d => d.hits)).toEqual([1, 4, 3, 1, 7, 1, 3]);
     expect(axisFacts(chase.map(entry))).toMatchObject({ chase: 3, casts: 3, hits: 20 });
   }
 });
@@ -87,9 +87,10 @@ it('法兰塔四段普攻与三次可选追击分开，每次追击只记一次�
 it('阿比第三型保留三段独立倍率与原末段键，不额外计入蓄力轨道', () => {
   const { damage } = compile('10700301');
   const rows = damage.filter(d => d.name.startsWith('重击第三型'));
-  expect(rows.map(d => d.ratio)).toEqual([252, 378, 672]);
+  expect(rows.map(d => d.ratio*d.hits)).toEqual([252, 378, 672]);
+  expect(rows.map(d=>d.hits)).toEqual([10,6,4]);
   expect(rows[2].key).toBe('10700301:3');
-  expect(axisFacts(rows.map(entry))).toMatchObject({ castsByKind: { 重击: 1 }, hits: 3 });
+  expect(axisFacts(rows.map(entry))).toMatchObject({ castsByKind: { 重击: 1 }, hits: 20 });
 });
 
 it('姬瑟贝露第二型固定付一枚，第三型可以逐枚付两枚，换元素后仍保持档位', () => {

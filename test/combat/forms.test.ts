@@ -24,7 +24,7 @@ function setup(id: string, grade = 0) {
 it('阿比重击按相邻普攻段或星鸣入场派生，第二型与第三型费用、回能不互借', () => {
   const { run, row, group } = setup('107003', 4);
   const second = group('01:2'), third = [row('01:charge:1'), row('01:charge:2'), row('01:3')];
-  expect(third.map(r => r.component.ratio)).toEqual([277.2, 415.8, 739.2]);
+  expect(third.map(r => Number((r.component.ratio*r.component.hits).toFixed(1)))).toEqual([277.2, 415.8, 739.2]);
   expect(second.map(r => r.component.ratio)).toEqual([92.4, 92.4]);
   const water = row('01:mark:水');
   const start = { ...row('01:seg:1'), produce: { 水: 4 } };
@@ -71,6 +71,7 @@ it('姬瑟贝露提前释放不准付款，派生首击后叠一次雷伤；同�
   expect(run([echo, ...early, short]).axisResult.paid).toEqual({});
   expect(run([echo, ...second, full]).axisResult.paid).toEqual({});
   const ok = run([echo, ...second, short, echo, third, full]);
+  expect(ok.axisResult.rows[6].parts!.map(p=>p.result.component.ratio)).toEqual([...Array(9).fill(21),84,168,84,84]);
   expect(ok.axisResult.paid).toEqual({ 雷: 3 });
   expect(ok.axisResult.rows[1].parts!.map(p => p.snapshot.panel['58'])).toEqual([900, 1800]);
   expect(ok.axisResult.rows[3].snapshot!.panel['58']).toBe(1800);

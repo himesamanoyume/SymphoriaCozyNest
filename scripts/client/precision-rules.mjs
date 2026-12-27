@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {conditionalHits} from './conditional-hits.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -130,6 +131,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   const projectileRoots={valid:0,invalid:0};
   const attacks=attackTiming(timings,owners);
   const joint=jointTiming(jointIds,owners,timings);
+  const conditional=conditionalHits(timings,elementRows);
   let healingRef;
   const ownPath=(slot)=>`player[0].track[${slot}].resolved.view.get_behaviorlineControl[0].get_behaviorList[0].resolved.view`;
   const pulseRoot=slot=>ownPath(slot)+'.get_elementDataList[0].resolved.view';
@@ -149,6 +151,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
       if (state !== 'OK') continue;
       if (source==='bullet' && kind==='object') attacks.projectile(id,path,text);
       if (source==='skill') {
+        conditional.read(kind,id,path,type,via,text,track,control,index);
         if (attacks.read(kind,id,path,type,text,track,control,index,via)) continue;
         joint.read(index,kind,id,path,type,via,text);
         if (kind==='object') joint.check(id,path,type,text,track,control);
@@ -366,7 +369,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
         const inputs=['Attack','Skill1','Skill2','Skill3'].map((k,i)=>f['get_allow'+k]==='true'?'A123'[i]:'').join('');
         if (id==='10100842' && !group && mode==='400' && target==='10100843' && index===player) charge[player]=start;
         if (id==='10100843' && group===2 && mode==='311' && target==='10100842' && index===player+1 && inputs==='1') steps[player]=[start,end];
-        if (group!==0 || !inputs) continue;
+        if (group!==0 && !(id==='10100712' && player===1 && group===1) || !inputs) continue;
         const direct=['011','301','311'].includes(mode) && timings[target] && target.slice(0,6)===id.slice(0,6);
         if (!direct && !(mode==='300' && target==='0' && inputs==='A123')) continue;
         (bridges[id]??=[]).push({player,start,end:Math.min(end,length),inputs,...(direct && {target,index})});
@@ -401,6 +404,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   }
   assert.deepEqual(storyHits,[[0,40],[1,118]]);
   const jointEvidence=joint.finish(contacts);
+  const paidVariants=conditional.finish(contacts);
   for (const [id,expected] of Object.entries(properties)) {
     const p=profiles[id];
     assert.deepEqual([p.attribute,p.mode,p.formula],expected,id);
@@ -441,6 +445,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     // 一条未解析的整轨引用也可能藏有后续命中。同一播放器必须先完成全部直接攻击。
     const valid=windows.filter(w=>{
       if (id==='10700210') return w.inputs==='A123' && !w.target && w.start===[96,65][w.player];
+      if(id==='10700310'&&w.player===2)return w.inputs==='A123'&&!w.target&&w.start===255;
       const tracks=Object.values(contacts[id]??{}).filter(t=>t.player===w.player);
       // 米砂两组已逐项核对。窗口虽提前开放，末击后仍有效；运行时必须等全部接触结算。
       const overlap=w.player===0 && w.inputs==='A123' && !w.target &&
@@ -460,7 +465,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     area:[0,'true',6000,3000],collision:[12,7,0],inject:[0,0],element:500209001});
   assert.deepEqual(contacts['50020901'][grove.element],{player:0,frames:[28]});
   const forest={element:grove.element,spawn:grove[3],wood:grove[6],buff:grove[8],fps:timings['50020901'].fps};
-  return {digest,profiles,marks,contacts,petFrames,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attacks.finish(contacts),vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  return {digest,profiles,marks,contacts,paidVariants,petFrames,joint:jointEvidence,buffs,bridges,payments,earth,balance:{charge,steps},forest,projectileRoots,...attacks.finish(contacts),vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

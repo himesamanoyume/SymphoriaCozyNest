@@ -365,7 +365,12 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           explain(index, `第${hit}击后由${summon ? '召唤物' : '主控'}破坏架势，后续命中才按已破结算。`);
         }
         const next = current(scopedAction);
-        if (state !== next || hit === component.hits) {
+        if(component.nativeHits) {
+          const [frame,nativeElementId,ratio]=component.nativeHits[hit-1];
+          parts.push({component:{...component,hits:1,ratio,nativeElementId,nativeHits:undefined,hitFrames:[frame],
+            nativeSkillId:[112001180,112001169].includes(nativeElementId)?'11200110':component.nativeSkillId},state});
+          state=next;
+        } else if (state !== next || hit === component.hits) {
           const hits = hit - first + 1;
           parts.push({ component: hits === component.hits ? component : { ...component, hits }, state });
           first = hit + 1;

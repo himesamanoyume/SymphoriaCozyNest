@@ -34,7 +34,7 @@ it('高热替换、已有缘聚、后续撞击、滚动与反击均由明确状�
   expect(parts('500294', { elapsed: 40 }).map(p => p.element)).toEqual(['水', '火']);
   expect(parts('500610', { fateReady: true }).map(p => p.hits)).toEqual([3, 3]);
   expect(parts('500748', { followReady: true }).at(-1)?.ratio).toBe(348.9);
-  expect(parts('500814', { rollingContacts: 3 }).map(p => [p.ratio, p.hits])).toEqual([[549.1, 3], [411.8, 4]]);
+  expect(parts('500814', { rollingContacts: 3 }).map(p => [p.ratio, p.hits])).toEqual([[549.1, 3], ...Array(4).fill([411.8,1])]);
   expect(parts('500211', { shieldContacts: 2 }).map(p => [p.ratio, p.hits])).toEqual([[145.9, 3], [291.8, 2]]);
   expect(run('500211', { shieldContacts: 2 }).total).toBeGreaterThan(run('500211', {}).total);
 });

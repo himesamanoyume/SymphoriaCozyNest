@@ -396,6 +396,7 @@ const boxing: RuleFactory = (grade, casts, entries) => {
           action.note = '第四段后长按，派生重击强化下一次星鸣，全队恢复2点星决蓄能。';
         }
         fourth = d.nativeSkillId === '10100704';
+        if(d.nativeSkillId==='10100721' && actionOf(d)==='星携技') enhanced=true;
         if (actionOf(d) === '星鸣技' && enhanced) {
           enhanced = false;
           action.signal = { kind: 'enhancedEcho', afterHit: 0 };

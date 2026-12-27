@@ -8,6 +8,7 @@ import { compileCoffin } from './rules/coffin';
 import { compileBalance } from './rules/balance';
 import { compileCourage } from './rules/courage';
 import { compileElectric } from './rules/electric';
+import {bindHeavyHits} from './rules/derivedHeavy';
 import { gradedSpecialHeavy } from './rules/marks';
 import { bindDirectCost } from './rules/paymentWindow';
 import { selectedSkillLevel, type HeroSkillData } from '../logic/loadout';
@@ -64,8 +65,9 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       const summons = compileSummons(parsed, undefined, grade, new Map());
       parsed.damage = parsed.damage.flatMap(d => summons.get(d.key) ?? [d]);
     }
-    if (skill.id === '10700301' && grade >= 4) {
-      // 第三型仍以正文三段合计为准。对应客户端各形态参数 S 都是1000，不再放大已修正的原生段。
+    if (bundle?.formulas && (skill.id==='10700301'||skill.id==='11200101')) {
+      for(const d of parsed.damage)bindHeavyHits(d,bundle.formulas,rec.level,grade);
+    } else if (skill.id === '10700301' && grade >= 4) {
       for (const d of parsed.damage) if (!d.native && d.castGroup === '10700301:3') {
         d.ratio = Math.round(d.ratio * 110) / 100;
         d.label = `${d.name} · ${d.ratio}%`;

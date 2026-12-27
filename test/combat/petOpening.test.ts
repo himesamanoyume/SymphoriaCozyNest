@@ -12,8 +12,8 @@ it('逐枚伤害、末发合计、周期跳数和有前置条件的额外火焰�
   const hits = (id: string) => petTechniqueDamage(pets[id]).map(d => d.hits);
   expect(hits('500001')).toEqual([18]);
   expect(hits('500140')).toEqual([12]);
-  expect(hits('500068')).toEqual([8, 4, 1, 3]);
-  expect(petTechniqueDamage(pets['500068']).slice(1).reduce((sum,d) => sum+d.ratio*d.hits,0)).toBeCloseTo(2714.9);
+  expect(hits('500068')).toEqual(Array(16).fill(1));
+  expect(petTechniqueDamage(pets['500068']).filter(p=>p.petStage===1).reduce((sum,d) => sum+d.ratio*d.hits,0)).toBeCloseTo(2714.9);
   expect(hits('500118')).toEqual([6, 1]);
   expect(hits('500611')).toEqual([9]);
 });

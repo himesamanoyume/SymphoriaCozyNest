@@ -11,8 +11,44 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('芃芃派生重击切入第二套九击，分时产地；法兰塔的烙印和风印使用普通星鸣轨道',()=>{
+  for(const heroId of ['101007','111001']) {
+    const {actors,actions,replay}=assembleTeam(catalog,[{heroId,level:100,grade:0,pet:null,equipment:[]}]);
+    const basic=actions.find(a=>a.kind==='普攻')!,echo=actions.find(a=>a.kind==='星鸣技')!;
+    const boxing=heroId==='101007';
+    const segments=boxing?[basic,actions.find(a=>a.component.block==='10100701:2')!,echo,basic]:[echo,actions.find(a=>a.component.block==='11100101:chase:1')!];
+    for(const axis of [segments,replay(segments)]) {
+      const result=simulateRotation({actors,segments:axis,data:catalog.data,waves:targetWave(),effects:[],strict:true});
+      expect(result.completed,result.invalidReason).toBe(true);
+      const rows=result.rows.filter(r=>r.skillId===echo.skillId);
+      expect(rows.map(r=>r.timeMs-r.startMs)).toEqual((boxing?[7,10,14,18,22,27,31,38,58]:[11,29,38,46,69,73]).map(f=>Math.round(f*1000/60)));
+      expect(rows.map(r=>r.marks[boxing?'地':'风'])).toEqual(boxing?[1,1,1,1,1,1,2,2,2]:[1,1,1,1,1,2]);
+      expect(rows[0].chainMs).toBe(boxing?2433:1667);
+    }
+  }
+});
+
+it('璐璐卡四定弦在第221帧起四秒内可直接施放第三段，等待走完整后摇，授权只用一次',()=>{
+  for(const grade of [3,4]) {
+    const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108002',level:100,grade,pet:null,equipment:[]}]);
+    const ult=actions.find(a=>a.kind==='星决技'&&!a.requirePayment)!,heavy=actions.find(a=>a.component.block==='10800201:3')!;
+    for(const delayMs of [0,1182,1183]) {
+      const order=[ult,{...heavy,delayMs,parts:heavy.parts!.map((p,i)=>i?p:{...p,delayMs})},heavy];
+      for(const segments of [order,replay(order)]) {
+        const result=simulateRotation({actors,segments,data:catalog.data,waves:targetWave(),effects:[],strict:true});
+        const hits=result.rows.filter(r=>r.skillId==='10800201');
+        expect(hits).toHaveLength(18);
+        expect(hits[0].timeMs-hits[0].startMs).toBe(grade===4&&delayMs<1183?2517:5667);
+        expect(hits[9].timeMs-hits[9].startMs).toBe(5667);
+        expect(hits[4].marks.水).toBe(1);
+      }
+    }
+  }
+});
+
 it('保留原奇波行键，逐框还原同倍率、交错和同帧攻击，收尾不漏削韧',()=>{
   for(const [id,frames,els] of [
+    ['500026',[56,78,81,84,87,90,130,135,141,148,153,158],[43,42,42,42,42,42,43,43,43,43,43,43]],
     ['500181',[22,34,46,58,70,82,94,121,132,135,138],[1,5,1,5,1,5,1,6,2,2,2]],
     ['500255',[31,34,92,95,98,149,154,159,164,169],[0,0,2,2,2,4,4,4,4,4]],
     ['500639',[24,29,34,105,126,172,183,186,189],[2,2,2,3,3,7,8,8,8]],

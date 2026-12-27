@@ -278,6 +278,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
           return record('配置冲突', `正文 ${d.ratio}% 与原生合计 ${Number(total.toFixed(3))}% 不符，只计所选子段，不补差额`,
             [d.key, ...parts.map(part => `${part.nativeSkillId}:${level}:${part.nativeElementId}`)]);
         }
+        if (id==='11200101'&&rows.some(d=>d.key==='11200101:4')) return record('操作假设','第三型满蓄按蓄力九击后接释放四击，松键估在第92帧，提前释放只取播放器2的三击',[...links,'bindHeavyHits','11200110','11200141']);
+        if (id==='10700301'&&rows.some(d=>d.castGroup==='10700301:3')) return record('操作假设','第三型持续接触按正文上限十击与六击，末段四击，207帧选择引爆分支',[...links,'bindHeavyHits','10700310']);
         if (rows.some(d => d.hitEvidence === 'contacts' || d.hitEvidence === 'ratio' || d.summon)) return record('操作假设', '按全中或召唤继承估算，不是实测', links);
         const fallback = rows.filter(d => !d.reference && !d.native);
         if (fallback.length) {
