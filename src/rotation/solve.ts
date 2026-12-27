@@ -149,7 +149,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         let preview=previews.get(action.actor);
         if (!preview) {
           const runner=item.runner.beforeWait(action);
-          preview={runner,ends:runner.rageEnds()};
+          preview={runner,ends:runner.effectBoundaries()};
           previews.set(action.actor,preview);
         }
         const {runner,ends}=preview;

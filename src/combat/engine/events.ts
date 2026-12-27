@@ -284,6 +284,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
   return {
     advance(time: number) { advance(time); clocked = true; },
     dispatch, stacks, test, uncertain,
+    lastTrigger(id:string) { return limits.get(id)?.last; },
     remainingSeconds(id: string, enemy?: string) {
       const entries = states.get(keyFor(id, enemy));
       if (!entries?.length || lastTime === undefined) return null;

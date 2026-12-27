@@ -69,6 +69,34 @@ describe('排轴模拟', () => {
     const target=enemy('a',1e7,{toughness:100,toughnessMax:100,breakDurationMs:1500});
     const input={actors,data,waves:[{id:'w',name:'一',gapMs:0,enemies:[target,target]}],segments:[]};
     const hit=segment('hit');
+    it('求解主动等待整秒、触发冷却和负面状态到期，回填仍为同一时点',async()=>{
+      const quick={...hit,durationMs:600,cooldownMs:5000};
+      for(const e of [{...base,trigger:{event:'second' as const},value:100,stacks:1},
+        {...base,kind:'attack' as const,value:-90,stacks:1,durationMs:1000}]) {
+        const args={...input,waves:[{...input.waves[0],enemies:[enemy('e',e.value<0?900:1900)]}],maxMs:2000,effects:[e]};
+        const result=await solveRotation({...args,actions:[quick],auto:true});
+        const best=result.solutions[0];
+        expect(best).toMatchObject({killed:true,killTimeMs:1000,order:['wait:400:hit']});
+        expect(simulateRotation({...args,segments:best.segments}).killTimeMs).toBe(1000);
+      }
+      const args={...input,waves:[{...input.waves[0],enemies:[enemy('e',4800)]}],maxMs:1650,
+        effects:[{...base,trigger:{event:'cast' as const,cooldownMs:1000},value:100}]};
+      const best=(await solveRotation({...args,actions:[{...quick,cooldownMs:0}],auto:true})).solutions[0];
+      expect(best).toMatchObject({killed:true,killTimeMs:1600,order:['hit','wait:400:hit']});
+      expect(simulateRotation({...args,segments:best.segments}).rows.map(r=>r.damage)).toEqual([2000,2800]);
+    });
+    it('入场星携只触发一次，当前主控与固定位置分开，目标标记不转移到下一波',()=>{
+      const carry={...hit,actor:1,kind:'星携技',skillId:'carry',cooldownMs:24000,component:component('carry',100,1,{category:'星携技'})};
+      const ally={...actors[0],index:1,carries:[{phase:'enter' as const,segment:carry}]};
+      const effects=[{...base,scope:'leader' as const,trigger:{event:'cast' as const,phase:'enter' as const,action:'星携技',source:'leader' as const}},
+        {...base,id:'点名',kind:'vulnerability' as const,scope:'target' as const,trigger:{event:'hit' as const,source:1}}];
+      const next={...hit,actor:1};
+      const result=simulateRotation({...input,actors:[...actors,ally],effects,segments:[next,hit,next],
+        waves:[{...input.waves[0],enemies:[enemy('重复',2000)]},{...input.waves[0],id:'b',enemies:[enemy('重复',1e7)]}]});
+      expect(result.rows.map(r=>r.damage)).toEqual([1100,900,1100,1100]);
+      expect(result.rows[1].calculations![0].expected).toBe(1210);
+      expect(result.rows[2].buffs.map(b=>b.id)).toEqual(['custom']);
+    });
     it('暴击共用一次抽样，装备与自定义增益同支，影响后续暴击率并可传给队友和奇波',()=>{
       const panel={1:1000,7:5000,8:20000};
       const stats={...statsOf(panel),axisSources:[{id:'1901050',level:5,label:'暴击增伤',text:''}]};

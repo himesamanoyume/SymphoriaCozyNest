@@ -1414,11 +1414,27 @@ export class RotationRunner {
     }
   }
 
-  rageEnds() {
+  /** 候选时点供搜索尝试；能否真正触发仍由逐击执行器判定。 */
+  effectBoundaries() {
     this.ensureStarted();
     const ends=new Set<number>();
+    const custom=this.state.custom;
     for (const enemy of this.state.waves[this.state.waveIndex]??[]) {
       if (enemy.alive && enemy.rageReduction && enemy.rageUntil && enemy.rageUntil>this.timeMs) ends.add(enemy.rageUntil);
+      if (enemy.alive&&enemy.broken&&enemy.brokenUntil>this.timeMs&&custom&&
+        (custom.listens.has('restored')||custom.regular.some(e=>e.condition==='intact')))ends.add(enemy.brokenUntil);
+    }
+    if(custom)for(const e of custom.regular) {
+      const last=custom.battle.lastTrigger(e.id),cooldown=e.trigger?.cooldownMs??0;
+      const ready=last===undefined?0:Math.round(last*1000)+cooldown;
+      if(e.trigger?.event==='second') {
+        if(custom.battle.stacks(e.id)<e.stacks||e.durationMs)ends.add(Math.max(Math.floor(this.timeMs/1000)+1,Math.ceil(ready/1000))*1000);
+      } else if(ready>this.timeMs)ends.add(ready);
+      if(e.value<0&&e.durationMs) {
+        const remaining=custom.battle.remainingSeconds(e.id);
+        const expiry=remaining===null?0:custom.now+Math.round(remaining*1000);
+        if(expiry>this.timeMs)ends.add(expiry);
+      }
     }
     return [...ends];
   }
