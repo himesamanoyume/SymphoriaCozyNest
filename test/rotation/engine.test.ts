@@ -813,6 +813,20 @@ describe('排轴模拟', () => {
     expect(result.solutions.some(s=>s.order.includes('same'))).toBe(false);
   });
 
+  it('第二个目标狂暴时，切人和星携耗时从主动等待中扣除，恰好到期也能击杀',async()=>{
+    const profile={hpBars:[1,1],rageStages:[{id:'bar',trigger:'bar' as const,barIndex:1,name:'转场',description:'',temporaryReduction:true,
+      rage:{skill:'test',durationMs:400,resistance:8000,breakFloor:50,breakRate:2000}}]};
+    const ally={...actors[0],index:1};
+    const carry=segment('leave',{kind:'星携技',skillId:'carry',durationMs:40,component:component('carry',0,0,{castOnly:true})});
+    const waves=[{id:'w',name:'测试',gapMs:0,enemies:[enemy('normal',500),enemy('boss',1000,{maxHp:2000})]}];
+    const input={actors:[{...actors[0],carries:[{phase:'leave' as const,segment:carry}]},ally],data:{...data,enemyPhases:{boss:profile}},effects:[],waves,maxMs:400,strict:true};
+    const action=segment('all',{actor:1,targets:2,durationMs:30,cooldownMs:500});
+    const brute=Array.from({length:111},(_,delayMs)=>simulateRotation({...input,segments:[{...action,delayMs}]})).filter(r=>r.killed);
+    expect(brute.map(r=>r.killTimeMs)).toEqual([400]);
+    const result=await solveRotation({...input,segments:[],auto:true,actions:[action]});
+    expect(result.solutions[0]).toMatchObject({order:['wait:80:all'],killTimeMs:400,killed:true});
+  });
+
   it('星鸣技条件冷却：命中时用覆盖的 18 秒，未命中时用基础 3 秒', () => {
     const hit = simulateRotation({
       segments: [
@@ -1528,7 +1542,7 @@ describe('排轴模拟', () => {
     expect(twin.rows.find(r=>r.timeMs===2000)?.skillStates![0].starCharges).toBe(1);
   });
 
-  it('璐璐卡离场后在队友行前等待和等冷却期间，治疗回能可以支付队友星决',()=>{
+  it('璐璐卡离场后在队友行前等待和等冷却期间，治疗回能可以支付队友星决',async()=>{
     const carry=segment('carry',{kind:'星携技',skillId:'10800222',cooldownMs:24000,component:component('carry',0,0,{castOnly:true})});
     const main:RotationActorBuild={...actors[0],heroId:'108002',grade:4,carries:[{phase:'leave',segment:carry}]};
     const ally={...actors[0],index:1,heroId:'107003',energyInitial:95};
@@ -1538,6 +1552,8 @@ describe('排轴模拟', () => {
     expect(ready.completed).toBe(true);
     expect(ready.rows.map(r=>[r.timeMs,r.energy[0].hero,r.energy[1].hero])).toEqual([[1250,0,95],[4250,1,0]]);
     expect(simulateRotation({...input,segments:[{...ult,delayMs:1999}]}).completed).toBe(false);
+    const solved=await solveRotation({...input,segments:[],auto:true,maxMs:4250,actions:[{...ult,delayMs:0}]});
+    expect(solved.solutions[0]).toMatchObject({order:['wait:2000:ult'],killTimeMs:4250,totalDamage:ready.totalDamage});
     const echo={...starCast('107003',5000),actor:1};
     const waiting=simulateRotation({...input,actors:[main,{...ally,energyInitial:0}],segments:[echo,segment('back'),echo]});
     expect(waiting.rows.at(-1)?.energy[1].hero).toBe(10);

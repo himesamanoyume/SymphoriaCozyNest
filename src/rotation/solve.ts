@@ -75,7 +75,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const duration=pet ? Math.max(a.durationMs,pet.durationMs) : a.chainMs??a.durationMs;
     const parts=(a.parts??[a]).map(part=>({part}));
     const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : contactSchedule(parts,input.data.skills,duration);
-    return [a.id,schedule?.events[0].at??duration];
+    return [a.id,schedule ? [...new Set(schedule.events.map(e=>e.at))] : [duration]];
   }));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));
   const maxResults = Math.max(1, input.maxResults ?? 50);
@@ -108,32 +108,47 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         bestKill = Math.min(bestKill,tail.killTimeMs);
       }
       let extended = false;
-      const limit=Math.min(bestKill,item.runner.maxMs), rageEnd=item.runner.rageEnd();
+      const limit=Math.min(bestKill,item.runner.maxMs);
       const candidates:RotationSegment[]=[];
       const waits=new Map<string,number|undefined>();
+      const previews=new Map<number,{runner:RotationRunner;ends:number[]}>();
       for (const action of actions) {
         if (action.component.pickup && !item.runner.canPickup(action)) continue;
-        if (item.runner.currentActor!==action.actor || action.component.pickup || action.delayMs) {
+        if (action.component.pickup || action.delayMs || action.kind==='星携技' || action.source==='idle') {
           candidates.push(action);
           continue;
         }
-        if (action.kind==='星结合击' && !item.runner.canJointStrike(action.actor)) {
-          const wait=item.runner.jointWait(action.actor,limit);
-          if (wait) candidates.push(delayedCast(action,wait));
+        let preview=previews.get(action.actor);
+        if (!preview) {
+          const runner=item.runner.beforeWait(action);
+          preview={runner,ends:runner.rageEnds()};
+          previews.set(action.actor,preview);
+        }
+        const {runner,ends}=preview;
+        // 不等待的分支仍走原始执行器，保留提前衔接和星携本身击杀的机会。
+        if (runner.done || runner.timeMs>=limit) { candidates.push(action); continue; }
+        if (action.kind==='星结合击' && !runner.canJointStrike(action.actor)) {
+          const wait=runner.jointWait(action.actor,limit);
+          if (wait!==undefined) candidates.push(wait ? delayedCast(action,wait) : action);
           continue;
         }
         candidates.push(action);
-        let wait:number|undefined;
+        const delays=new Set<number>();
+        const ready=runner.nextStart(action);
         if (action.energyCost) {
-          const key=`${action.energyPool??action.source}:${action.energyCost}`;
-          if (!waits.has(key)) waits.set(key,item.runner.energyWait(action,limit));
-          wait=waits.get(key);
-          if (wait && item.runner.timeMs+wait>item.runner.nextStart(action)) candidates.push(delayedCast(action,wait));
+          const key=`${action.actor}:${action.energyPool??action.source}:${action.energyCost}`;
+          if (!waits.has(key)) waits.set(key,runner.energyWait(action,limit));
+          const wait=waits.get(key);
+          if (wait && runner.timeMs+wait>ready) delays.add(wait);
         }
-        if (rageEnd && rageEnd<limit && action.component.type!=='true') {
-          const delay=Math.ceil(rageEnd-item.runner.timeMs-impact.get(action.id)!);
-          if (delay>(wait??0) && item.runner.timeMs+delay>item.runner.nextStart(action)) candidates.push(delayedCast(action,delay));
+        // 后一击也可能恰好越过减伤边界；等到第一击才出狂暴会浪费前面的伤害。
+        for (const end of ends) if (end<=limit) {
+          for (const at of impact.get(action.id)!) {
+            const delay=Math.ceil(end-runner.timeMs-at);
+            if (delay>0 && runner.timeMs+delay>ready) delays.add(delay);
+          }
         }
+        for (const delay of delays) candidates.push(delayedCast(action,delay));
       }
       for (const action of candidates) {
         input.signal?.throwIfAborted();
@@ -191,7 +206,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   // 在短轴前列尝试邻位互换。只接纳完整重放成功的改进，末击之后不写入多余动作。
   const tried=new Set(picked.map(p=>p.order.join('|')));
   for (const seed of picked.slice(0,3)) {
-    if (seed.order.length>24 || seed.order.some(id=>!byId.has(id))) continue;
+    if (seed.order.length>24) continue;
     for (let i=1;i<seed.order.length;i++) {
       input.signal?.throwIfAborted();
       const order=seed.order.slice();
@@ -201,7 +216,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       tried.add(key);
       const runner=createRotationRunner(runnerInput);
       for (const [j,id] of order.entries()) {
-        const outcome=runner.step(byId.get(id)!);
+        const outcome=runner.step(restoreCast(id,byId)!);
         evaluated++;
         if (!outcome.ok) break;
         if (runner.killed) {order.length=j+1;break;}

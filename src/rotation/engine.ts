@@ -1359,7 +1359,8 @@ export class RotationRunner {
   /** 预测同一角色的最早起手，避免显式等待与自动等冷却产生完全相同的分支。 */
   nextStart(action:RotationSegment) {
     const actor=this.actorMap.get(action.actor);
-    if (!actor || action.source!=='hero' || isCounter(actionKindOf(action)) || separateFollow(action.component)) return this.timeMs;
+    if (!actor || isCounter(actionKindOf(action)) || separateFollow(action.component)) return this.timeMs;
+    if (action.source==='pet') return Math.max(this.timeMs,this.state.readyAt.get(`${action.actor}:${action.skillId}`)??0);
     const due=action.skillId===actor.skills?.starSkillId || actionKindOf(action)==='星鸣技'
       ? echoStatus(this.state,actor,action.skillId,this.timeMs).readyAt
       : this.state.readyAt.get(`${action.actor}:${action.skillId}`)??0;
@@ -1412,10 +1413,23 @@ export class RotationRunner {
     }
   }
 
-  rageEnd() {
+  rageEnds() {
     this.ensureStarted();
-    const enemy=this.state.waves[this.state.waveIndex]?.find(e=>e.alive);
-    return enemy?.rageReduction && enemy.rageUntil && enemy.rageUntil>this.timeMs ? enemy.rageUntil : undefined;
+    const ends=new Set<number>();
+    for (const enemy of this.state.waves[this.state.waveIndex]??[]) {
+      if (enemy.alive && enemy.rageReduction && enemy.rageUntil && enemy.rageUntil>this.timeMs) ends.add(enemy.rageUntil);
+    }
+    return [...ends];
+  }
+
+  /** 显式等待从完整后摇及两侧星携结束后起算。仅预演到行前，不启动该行的施放或收支。 */
+  beforeWait(action:RotationSegment) {
+    this.ensureStarted();
+    if (action.actor===this.currentActor && !this.state.recovery) return this;
+    const probe=this.clone();
+    probe.settleRecovery();
+    if (!probe.done && probe.timeMs<probe.maxMs) probe.switchActor(action,true);
+    return probe;
   }
 
   private recordSkipped(
@@ -1508,12 +1522,17 @@ export class RotationRunner {
       this.recordSkipped(action,this.actorMap.get(action.actor),state.time,reason);
       return {ok:false,skipped:reason};
     }
+    return this.switchActor(action,false) ?? this.runStep(action, {});
+  }
+
+  private switchActor(action:RotationSegment,waiting:boolean):RotationStepOutcome|undefined {
+    const state=this.state;
     // 角色切换：离场角色的离场星携先触发，随后入场角色的入场星携触发（已冷却中则跳过）。
     const prev = state.prevActor;
     const incoming = action.actor;
     const switching = action.source !== "idle" && prev !== undefined && prev >= 0 && incoming >= 0
       && prev !== incoming && this.actorMap.has(prev) && this.actorMap.has(incoming);
-    if (!switching) return this.runStep(action, {});
+    if (!switching) return;
 
     const outgoing = this.actorMap.get(prev)!;
     const target = this.actorMap.get(incoming)!;
@@ -1542,12 +1561,11 @@ export class RotationRunner {
       for (const item of (phase==='leave'?outgoing:target).carries ?? []) {
         if (item.phase!==phase || (state.readyAt.get(`${item.segment.actor}:${item.segment.skillId}`)??0)>state.time) continue;
         const outcome=this.runStep(item.segment,{startMs:state.time,lenient:true,carryTrigger:phase,incoming});
-        this.settleRecovery(phase==='enter'?action:undefined);
+        this.settleRecovery(phase==='enter' && !waiting ? action : undefined);
         if (state.killed) return {ok:true};
         if (!state.valid || outcome.stopped) return outcome;
       }
     }
-    return this.runStep(action, {});
   }
 
   private pickup(action: RotationSegment): RotationStepOutcome {

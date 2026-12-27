@@ -52,6 +52,20 @@ it('星临者星鸣按真实奇偶帧交错，致命一击截停，手填、搜�
   expect(gap.rows[2].calculations![0].wave).toBe(1);
 });
 
+it('星鸣第二击对齐狂暴结束比整招推迟更快，搜索与逐毫秒穷举一致',async()=>{
+  const {input,cast}=setup('199001',1);
+  const profile={hpBars:[1,1],rageStages:[{id:'bar',trigger:'bar' as const,barIndex:1,name:'转场',description:'',temporaryReduction:true,
+    rage:{skill:'test',durationMs:400,resistance:8000,breakFloor:50,breakRate:2000}}]};
+  const damage=simulateRotation(input).rows;
+  const hp=Math.round(damage[0].damage*0.2)+damage[1].damage-1;
+  const waves=[{...input.waves[0],enemies:[{...target,enemyId:'boss',hp,maxHp:hp*2}]}];
+  const sample={...input,waves,maxMs:500,data:{...data,enemyPhases:{boss:profile}}};
+  const brute=Array.from({length:134},(_,delayMs)=>simulateRotation({...sample,segments:[{...cast,delayMs}]})).filter(r=>r.killed);
+  expect(Math.min(...brute.map(r=>r.killTimeMs))).toBe(400);
+  const best=(await solveRotation({...sample,auto:true,actions:[cast],segments:[]})).solutions[0];
+  expect(best).toMatchObject({killed:true,killTimeMs:400,order:[`wait:33:${cast.id}`]});
+});
+
 it('阿比第五击后限时增益到期，第九击才回复额外能量，行间手填延迟优先',()=>{
   const {input,cast}=setup('107003');
   const base=simulateRotation(input);
