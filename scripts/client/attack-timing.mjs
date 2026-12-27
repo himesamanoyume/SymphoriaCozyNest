@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 // 只接受同一播放器、独立发射行为、资源元素和技能等级行均能对上的组合。
 // 帧和额外延迟记录发射时刻。目标距离未知，不能写入直接接触表。
 const volleys={
+  10700201:[0,107002137,2],10700202:[0,107002248,4],
   10700115:[0,107001147,3],10700142:[0,107001188,5],10700212:[0,107002252,6],
   50018502:[0,500185003,2],50000102:[0,500001032,3],
   10700215:[0,107002158,3],10800315:[0,108003130,3],11200225:[0,112002086,5],11200249:[1,112002100,4],
@@ -15,10 +16,11 @@ const behaviorPath=/^player\[(\d+)\]\.track\[\d+\]\.resolved\.view\.get_behavior
 export function attackTiming(timings,owners) {
   const launches={}, effects={}, groups=new Map(), coffin={},petEvents={};
   const collision={},seeds=[],wind={},spend={},lumi=[];
+  const basic=[],flowers=[];
   let animation,sharedAnimation=false;
   let behavior;
   function projectile(id,path,text) {
-    if (!['107001151','107001153','107002012','107002013','500185021'].includes(id)) return;
+    if (!['107001151','107001153','107002007','107002008','107002012','107002013','500185021'].includes(id)) return;
     const item=collision[id]??={},f=fields(text);
     const logic='root.get_bulletLogicObjects[1]',action=logic+'.get_actionObjects[0]';
     if (path==='root') {
@@ -53,10 +55,11 @@ export function attackTiming(timings,owners) {
       return true;
     }
     const rule=volleys[id];
-    if (!rule && !['10101412','10101413','50018602','10700113','10700162','10700213','48005603'].includes(id)) return;
+    if (!rule && !['10101412','10101413','50018602','10700113','10700162','10700203','10700213','48005603'].includes(id)) return;
     if (kind==='ref' && path.startsWith('player[0].') && control?.id===id && path.startsWith(control.path+'.get_behaviorList[')) {
       const el=+text.match(/ast_(\d+)\.asset$/)?.[1];
       const frame=+control.get_startFrame;
+      if (id==='10700203' && el===107002220 && path.endsWith('.get_toOwnElementBaseDatas[0]')) flowers.push(frame);
       if (id==='10700212' && /\.get_toOwnElementBaseDatas\[\d+\]$/.test(path)) {
         if (el===107002214) seeds.push(frame);
         if (el===750) wind.misa=frame;
@@ -72,6 +75,14 @@ export function attackTiming(timings,owners) {
       (effects[id]??=[]).push(+text);
     }
     if (kind!=='object' || !path.startsWith(`player[${rule?.[0]??0}].`)) return;
+    if (/^1070020[123]$/.test(id) && type.endsWith('.ConfigEventBridgeBehaviorData') && control.get_trackName==='技能衔接') {
+      const f=fields(text);
+      assert.deepEqual([track.get_mute,track.get_trackGroupIndex,f.get_targetExecutionEnvironment,f.get_timelineGroupIndex,
+        f.get_type,f.get_bridge,f.get_interruptBehavior,f.get_baseOnInput,f.get_skillIndex,+f.get_skillId],
+      ['false','0','3','0','1','0','0','false','0',+id+1]);
+      assert.equal(+control.get_endFrame,+f.get_startFrame + +f.get_frameCount);
+      basic[+id-10700201]=+f.get_startFrame;
+    }
     if (id==='10700142' && type.endsWith('.ConfigBoardCastBehaviorData') && control.get_trackName==='广播-露米响应技能') {
       const f=fields(text);
       assert.deepEqual([track.get_mute,track.get_trackGroupIndex,f.get_boardCastType,f.get_value,f.get_targetExecutionEnvironment],['false','0','0','3','3']);
@@ -89,11 +100,13 @@ export function attackTiming(timings,owners) {
         assert.deepEqual([track.get_mute,track.get_trackGroupIndex,f.get_startFrame,f.get_summonDelayTime,f.get_summonLifeTime,f.get_summonCount],
           ['false','0','135','0','15000','3']);
         (wind.ultSeeds??=[]).push(+f.get_summonUnitId);
+        wind.ultSpawn=+f.get_startFrame;
       }
     }
-    if (id==='10700212' && type.endsWith('.ConfigTSummonElementParams') && path.endsWith('get_toOwnElementBaseDatas[0].resolved.view')) {
+    if ((id==='10700212'||id==='10700203') && type.endsWith('.ConfigTSummonElementParams') && path.endsWith('get_toOwnElementBaseDatas[0].resolved.view')) {
       const f=fields(text);
       if (f.get_elementConfigId==='107002214') wind.seed=[+f.get_summonUnitId,+f.get_summonCount,+f.get_summonTotalMaxCount,+f.get_summonLifeTime,+f.get_summonDelayTime];
+      if (f.get_elementConfigId==='107002220') wind.flower=[+f.get_summonUnitId,+f.get_summonCount,+f.get_summonTotalMaxCount,+f.get_summonLifeTime,+f.get_summonDelayTime];
     }
     if ((id==='10700113'||id==='10700142') && type.endsWith('.ConfigTConsumePackElementParams') && /\.get_toOwnElementBaseDatas\[\d+\]\.resolved\.view$/.test(path)) {
       const f=fields(text);
@@ -187,7 +200,7 @@ export function attackTiming(timings,owners) {
     assert(sharedAnimation);
     assert.deepEqual(contacts['50018602'],{500186001:{player:0,frames:[25,27,30,32,34,36]},500186002:{player:0,frames:[49,53,57]}});
     assert.deepEqual(petEvents,{50013801:{buff:45},50013901:{buff:59,mark:20},50051601:{mark:5},50018502:{buff:68,mark:68},50018602:{self:13}});
-    for (const [bullet,speed,element] of [[107001151,45,107001147],[107001153,40,107001188],[107002012,30,107002252],[107002013,35,107002252],[500185021,20,500185003]]) {
+    for (const [bullet,speed,element] of [[107001151,45,107001147],[107001153,40,107001188],[107002007,25,107002137],[107002008,25,107002248],[107002012,30,107002252],[107002013,35,107002252],[500185021,20,500185003]]) {
       const item=collision[bullet];
       assert.deepEqual([item.speed,item.element,item.condition,item.action],[speed,element,[12,7,0],[0,0,bullet===500185021?-1:1]]);
       if (bullet!==107002013) assert(Object.values(launches).some(t=>t.element===element && t.shots.every(s=>s.bullet===bullet)));
@@ -199,7 +212,12 @@ export function attackTiming(timings,owners) {
     assert.deepEqual(launches['10700212'].shots.map(s=>s.frame),[20,25,29,33,37,42]);
     assert.deepEqual(contacts['10700212'][107002253],{player:0,frames:[74,82,90,99,107,114]});
     assert.deepEqual(seeds.sort((a,b)=>a-b),[74,82,90,99]);
-    assert.deepEqual(wind,{misa:74,seed:[480041,1,6,15000,0],echo:0,response:53,extra:26,ultSeeds:[480042,480041]});
+    assert.deepEqual(wind,{misa:74,seed:[480041,1,6,15000,0],flower:[480042,1,6,15000,0],echo:0,response:53,extra:26,ultSeeds:[480042,480041],ultSpawn:135});
+    assert.deepEqual(basic,[14,93,87]);
+    assert.deepEqual(flowers,[40,46,52,58,64,70]);
+    assert.deepEqual(contacts['10700203'][107002082].frames,[...flowers,76,82,88,94,100]);
+    assert.deepEqual(contacts['10700204'],{107002212:{player:0,frames:[49,56,63,70,77,90,96,102]},107002242:{player:0,frames:[84]}});
+    for (const id of ['10700201','10700202','10700203','10700204','10700212','10700213','10700142','10700113','10700162','48005603']) assert.equal(timings[id].fps,60);
     assert.deepEqual(spend,{107001276:[10,'true',1,1],107001277:[133,'true',1,2],107001287:[133,'false',1,2],107001283:[133,'true',1,2],107001278:[165,'true',1,2]});
     assert.deepEqual(lumi,[[80,107001138],[85,107001158],[90,107001158],[95,107001158],[100,107001158]]);
     assert.deepEqual(coffin,{10101412:5,10101413:252,buff:191,buffMs:24000,cancel:60,end:305});
@@ -210,7 +228,7 @@ export function attackTiming(timings,owners) {
       assert.deepEqual(contacts[id][el],{player:0,frames});
       assert.equal(timings[id].fps,60);
     }
-    return {launches,coffin,petEvents,collision,wind:{...wind,seeds,lumi:lumi.map(([frame])=>frame),
+    return {launches,coffin,petEvents,collision,wind:{...wind,seeds,basic,flowers,lumi:lumi.map(([frame])=>frame),
       echoWood:spend[107001276][0],ultWind:spend[107001277][0],ultWood:spend[107001278][0]}};
   }
   return {read,projectile,finish};
