@@ -1,0 +1,106 @@
+// 独立读取正式导出。此处不引用生成器、技能白名单或页面规则；保留跨页行号和条件分支。
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const fields=cells=>Object.fromEntries(cells.filter(s=>s.includes('=')).map(s=>{
+  const at=s.indexOf('=');return [s.slice(0,at).replace(/^get_/,''),s.slice(at+1)];
+}));
+const nums=s=>(s?.match(/-?\d+/g)??[]).map(Number);
+export function sourceTables(dir) {
+  const manifest=readFileSync(join(dir,'recovery.json'));
+  assert.equal(hash(manifest),'809233eeefff567656786e9e7e2a34808c33aace81262867bb1858b316337de8');
+  const {files}=JSON.parse(manifest),used=new Set();
+  function* rows(name) {
+    const pages=Object.keys(files).filter(f=>f.startsWith(`v4.2.1-${name}-`) && /^\d{4}\.tsv$/.test(f.slice(name.length+8))).sort();
+    assert(pages.length,`无数据页 ${name}`);
+    for(const file of pages) {
+      const buf=readFileSync(join(dir,file));
+      assert.equal(hash(buf),files[file].sha256,file);used.add(file);
+      for(const line of buf.toString().split(/\r?\n/).slice(1)) if(line) yield line.split('\t');
+    }
+  }
+  const table=name=>new Map(Array.from(rows(name),([key,...cells])=>[+key||key,fields(cells)]));
+  return {rows,table,used};
+}
+
+export function collectMechanisms(db) {
+  const heroes=[...db.table('hero').values()].filter(h=>h.isUsable==='1');
+  const pets=[...db.table('pet').values()].filter(p=>p.iconographyshow==='1'&&p.isBattle==='true');
+  const owners=new Set(heroes.map(h=>h.id));
+  const playable=new Set(heroes.flatMap(h=>nums(h.skillSystem)));
+  const techniques=new Set(pets.map(p=>nums(p.signatureSkillList)[1]));
+  const joint=new Set(pets.map(p=>nums(p.breakSkillList)[1]));
+  const skills=db.table('skill');
+  function family(id) {
+    if (techniques.has(+id)) return 'technique';
+    if (joint.has(+id)) return 'joint';
+    if (owners.has(id.slice(0,6)) || owners.has(skills.get(+id)?.parentSkill?.slice(0,6))) return 'hero';
+    return id.startsWith('48')?'field':'other';
+  }
+  const nodes=new Map(),refs=new Map(),tracks=[],summons=[],bridges=[],shots=[],bullets=[],diagnostics={};
+  const effects=new Map(),contexts=new Map();
+  let row=0,track,behavior,slotCount=0;
+  for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
+    row++;
+    if(state!=='OK') {diagnostics[state]=(diagnostics[state]??0)+1;continue;}
+    if(kind==='track') {slotCount++;track=undefined;behavior=undefined;}
+    if(kind==='ref') {
+      const el=+text.match(/\/ast_(\d+)\.asset$/)?.[1];
+      if (!el) continue;
+      const prior=via.startsWith('row:')?refs.get(+via.slice(4)):undefined;
+      if (via.startsWith('row:')) assert.equal(prior,el,`元素引用 ${row}`);
+      refs.set(row,el);
+      if (source==='skill' && behavior?.id===id && path.startsWith(behavior.path+'.')) {
+        const suffix=path.slice(behavior.path.length+1);
+        const record={skill:+id,player:behavior.player,frame:behavior.frame,group:behavior.group,enabled:behavior.enabled,
+          el,row,slot:behavior.slot,via:prior?+via.slice(4):row,route:suffix,frames:behavior.frames,interval:behavior.interval};
+        if (!contexts.has(el)) contexts.set(el,[]);
+        contexts.get(el).push(record);
+        if (/^get_element(Base|Id)Datas\[\d+\]$/.test(suffix) && behavior.target) tracks.push(record);
+      }
+      continue;
+    }
+    if(kind==='values' && path.endsWith('.get_functionParams')) {
+      const node=nodes.get(`${source}:${id}:${path.slice(0,-19)}`);
+      if (node) node.params=Object.values(fields(text.split(';'))).map(Number);
+      continue;
+    }
+    if(kind!=='object') continue;
+    if(type.endsWith('ElementParams') && text.includes('get_elementConfigId=')) {
+      const f=fields(text.split(';')),el=+f.elementConfigId;
+      if(!el) continue;
+      const obj={el,source,id:+id,row,type:type.split('.').at(-1),path,name:f.elementName,attr:+f.attributeID||undefined,
+        mode:f.calculateType,time:f.time??f.duration,max:f.combineNumber,skill:f.skillID,index:f.subSkillIndex,
+        unit:f.summonUnitId,life:f.summonLifeTime,count:f.summonCount,delay:f.summonDelayTime,cap:f.summonTotalMaxCount};
+      nodes.set(`${source}:${id}:${path}`,obj);
+      const key=`${el}:${f.pointerOffset}:${type}`;
+      if (!effects.has(key)) effects.set(key,obj);
+      continue;
+    }
+    if (path.endsWith('.get_formulaParams')) {
+      const node=nodes.get(`${source}:${id}:${path.slice(0,-18)}`);
+      if(node) {const f=fields(text.split(';'));node.condition=+f.function_1;node.formula=+f.function_2;}
+    }
+    if (source==='bullet' && path==='root') bullets.push(+id);
+    if (source!=='skill'||!path.startsWith('player[')) continue;
+    if(type.endsWith('ConfigBehaviorlineTrackControlData')) {track=fields(text.split(';'));continue;}
+    if (/\.get_behaviorList\[\d+\]\.resolved\.view$/.test(path)) {
+      const f=fields(text.split(';')), [player,slot]=nums(path);
+      const info={skill:+id,player,slot,frame:+f.startFrame,group:+f.timelineGroupIndex,enabled:track?.mute==='false' && f.targetExecutionEnvironment==='3' && f.timelineGroupIndex===track.trackGroupIndex,row};
+      behavior={id,path,...info,frames:+f.frameCount,interval:+f.interval,target:/ConfigInjectToTarget(KeyFrame|BehaviorV2)/.test(type)};
+      if(type.endsWith('ConfigEventBridgeBehaviorData')) bridges.push({...info,end:+f.startFrame + +f.frameCount,target:+f.skillId,index:+f.skillIndex,mode:[f.bridge,f.type,f.interruptBehavior].join(''),inputs:['Attack','Skill1','Skill2','Skill3'].map((k,i)=>f['allow'+k]==='true'?'A123'[i]:'').join('')});
+      if(type.endsWith('ConfigSummonBehaviorData')) summons.push({...info,unit:+f.summonUnitId,life:+f.summonLifeTime,count:+f.summonCount,delay:+f.summonDelayTime,cap:+f.summonTotalMaxCount});
+    }
+    if(type.endsWith('ConfigBulletBornConfig') && behavior?.id===id && path.startsWith(behavior.path+'.')) {
+      const f=fields(text.split(';'));
+      shots.push({skill:+id,player:behavior.player,slot:behavior.slot,frame:behavior.frame,enabled:behavior.enabled,group:behavior.group,bullet:+f.bulletId,delay:+f.delayTime,row});
+    }
+  }
+  const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
+  const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
+  return {row,slotCount,diagnostics,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
+    tracks,summons,bridges,shots,bullets,inventory};
+}

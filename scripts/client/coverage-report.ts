@@ -142,7 +142,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
   return {schema:1,batch:manifest.batch,client:manifest.client,cn:manifest.cn,sharedHash,rotationHash,source:c.data.source,
     scope:'五类按页逐句统计。完整项仅限已核实的实现范围；估算项记录采用的模型，不能推断全部交互已逐句触发。未审是缺档或未找到对应路径。',
     counts:{build:count(rows.map(r=>r.build)),axis:count(rows.map(r=>r.axis)),systems:count(systems)},
-    ledger:{baseline:'bd3269b',initial,added:repairs.length-initial+open.size,closed,remaining:repairs.length-closed+open.size,open:[...open],repairs},
+    ledger:{scope:'仅统计 bd3269b 起登记在此清单的修复项。剩余数不包含未检查的机制、配置冲突或尚未验证的运行条件。',baseline:'bd3269b',initial,added:repairs.length-initial+open.size,closed,remaining:repairs.length-closed+open.size,open:[...open],repairs},
     limits:{isolated:manifest.review,missingTemplates,temporary,ambiguous,unreachable:assembly.unreachable,
       assumptions:['匹配窗口尽早衔接、全中与召唤选招','攻方等级防御基准、普通及超限强度换算','破架势节点方向、提示窗口与额外削韧','雾气首击后五秒、风舞逐击叠层、条件概率与奇波随搭档交接']},
     precision,systems,rows,execution,assembly:assembly.samples,abyss:abyss.results,groups:c.data.buffGroups,...rotation,problems};
