@@ -75,7 +75,7 @@ import AxisPanel, { AxisIoPanel } from "../components/AxisPanel";
 import AxisShareSummary from "../components/AxisShareSummary";
 import { parseAxisShare, type AxisGroup, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import { readAxisShare, saveAxisShare } from "../stores/axis";
-import { buildSolveStore } from "../stores/solveResults";
+import { buildSolveStore, segmentRevision } from "../stores/solveResults";
 import { buildTargetStore } from "../stores/targetConfig";
 import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
 import { Panel } from "../ui/Panel";
@@ -421,7 +421,7 @@ export default function Builds() {
     ]);
     return {
       targetKey: nextTargetKey,
-      solveKey: JSON.stringify([3, axisKey, nextTargetKey, skillSelections, mainHeroId, mainGrade]),
+      solveKey: JSON.stringify([3, axisKey, nextTargetKey, skillSelections, mainHeroId, mainGrade, segmentRevision]),
     };
   }
   const { targetKey, solveKey: buildSolveKey } = solveKeysFor(team, lockedTeammates, lockedPets);

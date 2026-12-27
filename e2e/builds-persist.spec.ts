@@ -45,6 +45,23 @@ test('毕业搭配求解结果在刷新和切页后保留，技能段卡可直�
   await expect(page.locator('.solution-card')).toHaveCount(count, { timeout: 20_000 });
   await expect.poll(() => page.locator('.solution-card').first().textContent()).toBe(firstText);
 
+  // 模拟同批静态数据下旧算法的缓存。只淘汰排名，仍保留所有手填行。
+  const current = await page.evaluate(() => {
+    const key = 'symphoria.buildSolve.v1';
+    const raw = localStorage.getItem(key)!;
+    const saved = JSON.parse(raw);
+    const parts = JSON.parse(saved.value.key);
+    if (parts.length !== 7) throw Error('缺少拆段版本');
+    saved.value.key = JSON.stringify(parts.slice(0, -1));
+    localStorage.setItem(key, JSON.stringify(saved));
+    return raw;
+  });
+  await page.reload();
+  await expect(page.locator('.axis-seg')).toHaveCount(before + 1);
+  await expect(cards).toHaveCount(0);
+  await page.evaluate(raw => localStorage.setItem('symphoria.buildSolve.v1', raw), current);
+  await page.reload();
+  await expect(cards).toHaveCount(count);
   await page.locator('.build-toolbar').getByRole('button', { name: '清空配装' }).click();
   await expect(page.locator('.solution-card')).toHaveCount(0);
   await page.reload();

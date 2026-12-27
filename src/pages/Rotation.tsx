@@ -32,7 +32,7 @@ import { NumberField } from "../ui/NumberField";
 import { Panel } from "../ui/Panel";
 import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
 import { readRotationAxisShare, saveRotationAxisShare, rotationSkillStore } from "../stores/rotationAxis";
-import { restoreRotationSolutions, rotationSolveStore, type SavedRotationSolve } from "../stores/solveResults";
+import { restoreRotationSolutions, rotationSolveStore, segmentRevision, type SavedRotationSolve } from "../stores/solveResults";
 import { rotationTargetStore } from "../stores/targetConfig";
 import { parseAxisShare, type AxisGroup, type AxisLedgerRow, type AxisSegmentState, type AxisShare } from "../logic/axis";
 import type { AxisShareEntry } from "../logic/axisShare";
@@ -144,6 +144,7 @@ function rotationSolveKeyFor(
   return JSON.stringify({
     rotationHash,
     engine: 43,
+    segmentRevision,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,
       action.component.type, action.component.element, action.skillId, action.kind, action.source, action.heals,

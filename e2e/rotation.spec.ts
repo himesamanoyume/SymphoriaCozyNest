@@ -762,6 +762,25 @@ test('排轴模拟的求解结果在刷新和切页后保留，清空配装后�
   await expect(page.locator('.rotation-solution-card')).toHaveCount(count);
   await expect.poll(() => page.locator('.rotation-solution-card').first().textContent()).toBe(firstText);
 
+  const lines = await page.locator('.axis-seg').count();
+  const current = await page.evaluate(() => {
+    const key = 'symphoria.rotationSolve.v1';
+    const raw = localStorage.getItem(key)!;
+    const saved = JSON.parse(raw);
+    const input = JSON.parse(saved.value.key);
+    if (!input.segmentRevision) throw Error('缺少拆段版本');
+    delete input.segmentRevision;
+    saved.value.key = JSON.stringify(input);
+    localStorage.setItem(key, JSON.stringify(saved));
+    return raw;
+  });
+  await page.reload();
+  await expect(page.locator('.rotation-skill-panel')).toBeVisible();
+  await expect(page.locator('.axis-seg')).toHaveCount(lines);
+  await expect(cards).toHaveCount(0);
+  await page.evaluate(raw => localStorage.setItem('symphoria.rotationSolve.v1', raw), current);
+  await page.reload();
+  await expect(cards).toHaveCount(count);
   await page.locator('.build-toolbar').getByRole('button', { name: '清空配装' }).click();
   await expect(page.locator('.rotation-solution-card')).toHaveCount(0);
   await page.reload();
