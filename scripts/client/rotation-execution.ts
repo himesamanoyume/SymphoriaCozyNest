@@ -165,7 +165,7 @@ export async function probeRotation(c:Catalog) {
       if(choices.length!==2) problems.push(`${key} 支付候选数 ${choices.length}`);
       for(const choice of choices) {
         const paid=check(`${key} ${choice.id}`,pair,[give,choice]);
-        const frame=({50006701:77,50006801:101} as Record<string,number>)[pet.skillId];
+        const frame=({50006701:77,50006801:101,50024701:108} as Record<string,number>)[pet.skillId];
         const hit=paid.rows.find(row=>row.skillId===pet.skillId && (!frame || row.timeMs-row.startMs===Math.round(frame*1000/60)));
         if(!paid.completed||!hit||(hit.marksBefore?.[element]??0)-(hit.marks[element]??0)!==(choice.requirePayment?count:0)) problems.push(`${key} 实队产印与实付错误 ${choice.id}`);
         payments.push({id,tier:i+1,donor,element,paid:!!choice.requirePayment,before:hit?.marksBefore,after:hit?.marks});

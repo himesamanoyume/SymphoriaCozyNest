@@ -319,7 +319,7 @@ console.log(`证据索引 ${evidence.sourceCount} 档，${evidence.clauses.lengt
 const reportData=coverageReport(catalog,evidence.clauses,execution,rotation,assembly,abyss,problems,hitEvidence);
 problems.push(...reportData.problems.slice(problems.length));
 const {initial,added,closed,remaining}=reportData.ledger;
-console.log(`开发台账：初查 ${initial} 项，新增 ${added} 项，修复 ${closed} 项，剩余 ${remaining} 项；静态取值疑点另列`,reportData.counts);
+console.log(`历史台账（仅限已登记项）：初查 ${initial} 项，新增 ${added} 项，修复 ${closed} 项，剩余 ${remaining} 项；未核机制、静态疑点和独立反查另列`,reportData.counts);
 if (argv.includes('--evidence')) {
   mkdirSync('tmp', { recursive: true });
   const path = `tmp/combat-evidence-${manifest.batch.slice(0, 16)}.json`;

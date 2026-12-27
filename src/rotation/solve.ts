@@ -1,6 +1,6 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
 import { delayedCast, restoreCast } from './replay';
-import { contactSchedule, jointSchedule } from './contacts';
+import { contactSchedule, enhancedBoxing, jointSchedule, playerDuration } from './contacts';
 import { bladeDelays } from './petCombat';
 import { techniqueTiming } from '../combat/rules/petHits';
 import type {
@@ -81,6 +81,11 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const fast=contactSchedule(parts,input.data.skills,duration,true);
       if (fast) fastImpact.set(a.id,fast.events.map(e=>e.at));
     }
+    if(a.component.nativeSkillId==='10100712' && input.data.skills['10100712']?.players?.[1]) {
+      const fast=contactSchedule(enhancedBoxing(a.parts??[a]).map(part=>({part})),input.data.skills,playerDuration(input.data.skills['10100712'],1));
+      if(fast)fastImpact.set(a.id,fast.events.map(e=>e.at));
+    }
+    if(a.component.block==='10800201:3' && input.data.skills['10800242'])fastImpact.set(a.id,[playerDuration(input.data.skills['10800242'],0)]);
     const delays=bladeDelays(parts[0].part,input.data.skills[a.skillId]);
     if (delays) {
       const {rounds,interval}=techniqueTiming(a.skillId,parts[0].part.component)!;
@@ -157,8 +162,9 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         if (income && runner.timeMs+income>ready) delays.add(income);
         // 后一击也可能恰好越过减伤边界；等到第一击才出狂暴会浪费前面的伤害。
         for (const end of ends) if (end<=limit) {
-          const accelerated=fastImpact.has(action.id) && runner.hasFastHeavy(action.actor);
-          for (const at of (accelerated?fastImpact:impact).get(action.id)!) {
+          const accelerated=fastImpact.has(action.id) && (runner.hasFastHeavy(action.actor)||runner.hasBoxing(action.actor)||runner.waterChargeUntil(action.actor)>ready);
+          const times=accelerated ? fastImpact.get(action.id)! : impact.get(action.id)!;
+          for (const at of accelerated && action.component.block==='10800201:3'?[...times,...impact.get(action.id)!]:times) {
             const delay=Math.ceil(end-runner.timeMs-at);
             if (delay>0 && runner.timeMs+delay>ready) delays.add(delay);
           }
@@ -179,6 +185,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
             if (tail?.killed && runner.killTimeMs === tail.killTimeMs && runner.actions === item.runner.actions) continue;
             found.push({ order, killTimeMs: runner.killTimeMs });
             if (runner.killTimeMs < bestKill) bestKill = runner.killTimeMs;
+          } else if (runner.earliestMs>=runner.maxMs && !found.length) {
+            unfinished.push({order,damage:runner.totalDamage,timeMs:runner.maxMs});
           } else if (!runner.done && !seen.has(key)) {
             seen.add(key);
             // 同一施放深度可能差几十秒，按实际耗时（含切换、波次与等冷却）比较有效伤害率。
@@ -270,6 +278,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       if (result.completed && result.killed && result.killTimeMs<bestKill) {
         bestKill=result.killTimeMs;
         found.push({order,killTimeMs:bestKill});
+      } else if(result.completed && !result.killed && !found.length && result.totalDamage>unfinished[0].damage) {
+        unfinished.unshift({order,damage:result.totalDamage,timeMs:result.killTimeMs});
       }
       if (performance.now()-lastYield>=16) {await yieldTick();lastYield=performance.now();}
     }

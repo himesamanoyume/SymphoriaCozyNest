@@ -74,6 +74,7 @@ export function collectMechanisms(db) {
       if(!el) continue;
       const obj={el,source,id:+id,row,type:type.split('.').at(-1),path,name:f.elementName,attr:+f.attributeID||undefined,
         mode:f.calculateType,time:f.time??f.duration,max:f.combineNumber,skill:f.skillID,index:f.subSkillIndex,
+        floor:f.lockBreakPercent,canBreak:f.canBreak,counter:f.triggerCounter,consume:f.consume,minimum:f.consumeLayerNum,maximum:f.consumeLayerMaxNum,
         unit:f.summonUnitId,life:f.summonLifeTime,count:f.summonCount,delay:f.summonDelayTime,cap:f.summonTotalMaxCount};
       nodes.set(`${source}:${id}:${path}`,obj);
       const key=`${el}:${f.pointerOffset}:${type}`;

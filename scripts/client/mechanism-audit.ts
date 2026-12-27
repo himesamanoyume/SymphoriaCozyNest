@@ -11,6 +11,11 @@ import {simulateRotation} from '../../src/rotation/engine';
 import {solveRotation} from '../../src/rotation/solve';
 import {computeDamage,DEFAULT_TARGET} from '../../src/logic/damage';
 import {packPanel} from '../../src/logic/damageBatch';
+import {petEffectAt} from '../../src/logic/petEffects';
+import {resolvedVulnerability} from '../../src/logic/effects';
+import {mainSkillProgram} from '../../src/combat/rules/mainSkills';
+import {willProgram} from '../../src/combat/rules/will';
+import {defaultPetBuild} from '../../src/logic/petBuild';
 import manifest from '../../src/data/combat-manifest.json';
 import rules from '../../src/data/combat-rules.json';
 
@@ -129,10 +134,52 @@ function add(d:Pick<DamageComponent,'nativeSkillId'|'nativeElementId'|'hits'>) {
   const key=`${d.nativeSkillId}:${d.nativeElementId}`;
   if(!compiled.has(key)) compiled.set(key,new Set());compiled.get(key)!.add(d.hits);
 }
-for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) {
-  for(const skill of compileSkills(id,catalog.heroes[id],{},catalog.bundle,grade)) for(const d of skill.damage) if(!d.reference&&!d.inactiveVariant)add(d);
+let heroBuilds=0;
+for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
+  const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
+  for(const skill of compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade)) for(const d of skill.damage) if(!d.reference&&!d.inactiveVariant)add(d);
+  heroBuilds++;
 }
-for(const id of raw.techniques) for(const part of data.petTechniques![id][0].parts)add({...part,nativeSkillId:String(id)});
+const hitRows=new Map<string,number[]>(),petAudit=[];
+const fpsBySkill=new Map(Array.from(db.rows('skill-timing'),r=>[+r[0],+r[6]]));
+const damageIds=new Set<number>(raw.inventory.filter(e=>e.type==='ConfigTDamageElementParams'&&[2,101].includes(e.formula)).map(e=>e.el));
+const bySkill=group(levels,x=>String(x.skillId));
+for(const id of raw.techniques) {
+  const definitions=bySkill.get(String(id))??[];
+  const candidates=group(raw.tracks.filter(t=>t.skill===id&&t.enabled&&!t.group&&damageIds.has(t.el)&&references.has(`${id}:${t.el}`)),t=>String(t.player));
+  const programs=data.petTechniques![id];
+  const evidence=programs[0].parts.some(p=>p.nativeHits);
+  const link=Object.entries(data.joint!.pets).find(([,p])=>p.techniqueId===String(id))!;
+  const [pet,profile]=link;
+  const branches=[...candidates].map(([player,rows])=>{
+    const direct=rows.filter(t=>t.frames===1||t.interval>t.frames*1000/data.skills[id].fps).sort((a,b)=>a.frame-b.frame);
+    const expected=programs.map((lv,i)=>direct.map(r=>[r.frame,r.el,values(String(definitions.find(x=>+x.elementId===r.el&&+x.level===i+1)?.valueParam),'#')[1]/100]));
+    const agrees=expected.every((hits,i)=>hits.length>0&&Math.abs(hits.reduce((n,t)=>n+t[2],0)-programs[i].parts.reduce((n,p)=>n+p.hits*p.ratio,0))<1e-6);
+    return {player:+player,agrees,expected,rows:direct.map(r=>r.row),repeatable:rows.length-direct.length};
+  });
+  const branch=branches.find(b=>b.agrees&&b.player===0);
+  const checked=[];
+  if(evidence)verify(!!branch,`特技原始五档 ${id}`);
+  for(const [i,lv] of programs.entries()) {
+    const expanded=lv.parts.flatMap(p=>p.nativeHits??[]).sort((a,b)=>a[0]-b[0]);
+    if(!expanded.length){for(const p of lv.parts)add({...p,nativeSkillId:String(id)});if(!branch)continue;}
+    for(const [el,list] of group(expanded,h=>String(h[1]))) {
+      add({nativeSkillId:String(id),nativeElementId:+el,hits:list.length});
+      hitRows.set(`${id}:${el}`,list.map(h=>h[0]));
+    }
+    const expected=branch?.expected[i];
+    if(evidence)verify(same(expanded,expected),`逐帧分组 ${id}/${i+1}`);
+    if(!expected||!profile.levels[i])continue;
+    const member={heroId:'107001',level:100,grade:0,pet,equipment:[],petBuild:{...defaultPetBuild(catalog.builds.pets[pet]),level:profile.levels[i]}};
+    const team=assembleTeam(catalog,[member]);
+    const action=team.actions.find(a=>a.source==='pet'&&!a.requirePayment)!;
+    const r=simulateRotation({actors:team.actors,data,waves:targetWave(),effects:[],segments:team.replay([action]),strict:true});
+    const hits=r.rows.filter(row=>!row.derived&&row.type==='normal').map(row=>[row.timeMs,row.calculations?.[0].result.component.nativeElementId,row.calculations?.[0].result.component.ratio]);
+    verify(!!r.completed&&same(hits,expected.map(([f,el,n])=>[Math.round(f*1000/fpsBySkill.get(id)!),el,n])),`实队原始帧 ${id}/${i+1}`);
+    checked.push(hits.length);
+  }
+  petAudit.push({id,pet,checked,branches,scope:branch?`原始判定与分享回放${checked.length}档`:programs[0].parts.length?'需另查分支、周期或弹道':'无轴首直伤'});
+}
 for(const id of raw.joint)add({nativeSkillId:String(id),nativeElementId:data.joint!.skills[id].elementId,hits:1});
 const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=>{
   const [id,el]=key.split(':').map(Number),rows=direct.get(key)??[],fps=data.skills[id]?.fps;
@@ -140,20 +187,72 @@ const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=
   const counts=[...compiled.get(key)??[]];
   const actual=(rules.precision.contacts as Record<number,Record<number,{player:number;frames:number[]}>>)[id]?.[el];
   const simple=rows.every(t=>t.frames===1 || t.interval>t.frames*1000/fps);
-  const status=!counts.length?'轨道未匹配到可选段':!players.length?'无直接框或另有条件':!simple?'可重复接触':
+  const status=hitRows.has(key)&&same(hitRows.get(key),players.find(p=>p.player===0)?.frames)?'五档逐击与分享回放吻合':!counts.length?'轨道未匹配到可选段':!players.length?'无直接框或另有条件':!simple?'可重复接触':
     players.some(p=>!same(p.frames,players[0].frames))?'播放器分歧':!same(counts,[players[0].frames.length])?'分组待查':
       same(actual?.frames,players[0].frames)?'直接帧和次数吻合':'次数吻合，时钟另核';
   return {key,status,counts,players};
 });
 const switches=raw.inventory.filter(e=>e.type==='ConfigTSwitchSkillIndexElementParams');
 const properties=raw.inventory.filter(e=>e.type==='ConfigTChangePropertyElementParams');
-const debuffs=properties.filter(e=>[3,22,61,62,63,64,65,66,67,68,69,70].includes(e.attr)&&e.params?.[0]<0);
-const statusEffects=debuffs.map(({el,id,path,attr,formula,condition,params,max,time,refs,row})=>({el,id,path,attr,formula,condition,max,time,row,
-  defaultA:params[0],levels:levels.filter(v=>+v.elementId===el).map(v=>[v.skillId,v.level,v.valueParam]),
+const debuffs=properties.filter(e=>[3,22,61,62,63,64,65,66,67,68,69,70].includes(e.attr));
+const statusEffects=debuffs.map(({el,id,path,attr,formula,condition,params,max,time,refs,row,mode})=>({el,id,path,attr,formula,condition,max,time,row,mode,
+  defaultA:params?.[0],levels:levels.filter(v=>+v.elementId===el).map(v=>[v.skillId,v.level,v.valueParam]),
   owners:unique(refs.filter((r:{enabled:boolean})=>r.enabled).map((r:{skill:number})=>r.skill)),evidence:refs.some((r:{enabled:boolean})=>r.enabled)?'有轨道引用，须核条件':'仅配置或预载'}));
 const summonObjects=raw.inventory.filter(e=>e.type==='ConfigTSummonElementParams');
 const field=db.table('battlefieldItem');
 const summons=[...raw.summons,...summonObjects].map(t=>({...t,field:field.get(+t.unit)?.skillList}));
+const object=(el:number)=>raw.inventory.find(e=>e.el===el)!;
+const resistances=[];
+for(const e of statusEffects.filter(e=>raw.techniques.includes(e.id)&&[2081,2085].includes(e.formula)&&e.attr>=61&&e.attr<=70&&!object(e.el).name.includes('废弃'))) {
+  const element='无火风地木冰水雷光暗'[e.attr-61];
+  for(let lv=1;lv<=5;lv++) for(const stat of [0,501,100000]) {
+    const row=levels.find(v=>+v.skillId===e.id&&+v.elementId===e.el&&+v.level===lv)!;
+    const p=values(String(row.valueParam),'#');
+    const expected=-Math.max(p[2],stat*p[1]/10000+p[8])/100;
+    const source=petEffectAt(String(e.id),lv)!;
+    const actual=resolvedVulnerability(source,{targetKind:'hero',targetElements:[],sourceBase:{},sourceTotal:{1:e.formula===2085?stat:7,229:e.formula===2081?stat:9}});
+    verify(!actual.all&&!actual.mitigationReduction&&Math.abs((actual.resistanceReduction?.[element]??NaN)-expected)<1e-8&&
+      source.effects.some(x=>x.kind==='resistanceReduction'&&x.element===element&&x.duration===+e.time/1000),`减抗 ${e.id}/${lv}/${stat}`);
+    resistances.push({id:e.id,el:e.el,lv,stat,expected,actual:actual.resistanceReduction?.[element]});
+  }
+}
+verify(resistances.length===150,'减抗缩放分母');
+const grades=[];
+for(const [el,id,min] of [[101003215,101003,1],[101007407,101007,4],[101007408,101007,4],[102001402,102001,1],[107002281,107002,2],
+  [107002280,107002,2],[108003171,108003,2],[108003209,108003,0],[111001569,111001,6],[111001570,111001,6],[112002416,112002,2],[199008407,199008,4],[111001567,111001,4]]) {
+  const effect=object(el),element='无火风地木冰水雷光暗'[effect.attr-61];
+  const hero=catalog.loadout.heroes.find(h=>h.id===String(id))!;
+  for(let grade=0;grade<=6;grade++) {
+    const program=id===102001 ? willProgram({grade}) : mainSkillProgram(hero,100,grade,catalog.heroes[id].skills);
+    const seen=program.bonuses.some(b=>(el!==111001567||b.source.id==='11100113') && (element?b.resistanceReduction?.[element]:b.mitigationReduction)===-effect.params[0]/100);
+    verify(effect.mode==='1' && effect.formula===5 && seen===(grade>=min),`定弦减免 ${el}/${grade}`);
+    grades.push({el,id,grade,seen});
+  }
+}
+const rage=data.enemyPhases!['400065'].rageStages[0].rage!;
+const clock=object(600030).refs.find((r:{skill:number})=>r.skill===40006535);
+verify(clock.enabled && clock.frame===0 && clock.frames*1000/60===rage.durationMs && object(600078).params[0]===rage.resistance &&
+  10000+object(600047).params[0]===rage.breakRate && +object(600079).floor===rage.breakFloor && object(600079).canBreak==='false','灵蝶减伤时限、锁定与下限');
+verify(+object(111001510).counter===1&&+object(111001512).time===15000&&object(111001512).attr===22,'烙印次数与时长');
+const spawns=raw.summons.filter(s=>s.enabled&&['hero','technique'].includes(raw.groups[s.skill]));
+for(const s of spawns) {
+  const p=rules.precision;
+  if(s.unit===310963)verify(s.frame===p.spirit.frame&&s.life===p.spirit.ms&&s.cap===1,'勇气之灵');
+  if(s.unit===480066)verify(s.frame===p.vitality.spawn&&s.life===p.vitality.life&&s.cap===1,'活力之灵');
+  if(s.unit===480141)verify(s.frame===p.coffin[String(s.skill) as '10101412'|'10101413']&&s.cap===1&&s.life===21000&&
+    s.life===7*p.behavior.coffinIntervalMs,'木棺生成；正文18秒，配置21秒');
+  if([480041,480042].includes(s.unit))verify(s.frame===p.wind.ultSpawn&&s.life===15000&&s.cap===6,'星决种子');
+}
+verify(spawns.length===15,'玩家技能直接召唤分母');
+const costs=raw.inventory.filter(e=>e.type==='ConfigTConsumePackElementParams').flatMap(e=>e.refs.filter((r:typeof raw.tracks[number])=>r.enabled&&active(r.skill)&&/^get_toOwnElement(Base)?Datas\[\d+\]$/.test(r.route)).map((r:typeof raw.tracks[number])=>({...r,consume:e.consume,min:e.minimum,max:e.maximum})));
+const changedBranches=Object.entries(rules.precision.paidVariants).map(([base,paid])=>{
+  const source=object(+base),replacement=object(paid);
+  const slots=(obj:typeof source)=>obj.refs.filter((r:typeof raw.tracks[number])=>r.enabled&&active(r.skill)).map((r:typeof raw.tracks[number])=>[r.skill,r.player,r.frame].join(':'));
+  const intersection=unique<string>(slots(source).filter((s:string)=>slots(replacement).includes(s)));
+  verify(intersection.length>0&&data.weakBreak[base]<data.weakBreak[paid],`引爆替换 ${base}/${paid}`);
+  return {base,paid,intersection};
+});
+verify(changedBranches.length===9,'实付替换分母');
 const playerClocks=Array.from(db.rows('skill-timing')).filter(r=>r[1]==='OK' && +r[6]>0 && r[7]).map(r=>{
   const frames=r[7].split('|').map(x=>x.split(':').map(Number)),duration=Math.max(...frames.map(f=>f[3]));
   if(duration>0)verify(data.skills[r[0]]?.frames===duration && data.skills[r[0]]?.fps===+r[6],`播放器时长 ${r[0]}`);
@@ -164,11 +263,12 @@ let interactions=0;
 for(const element of ['风','火']) for(const type of ['normal','true','overload'] as const) for(const resist of [-9900,1200,9500]) {
   const component:DamageComponent={key:'probe',name:'样本',label:'样本',sourceText:'',type,element,ratio:100,hits:1,basis:'ATK',category:'普攻',canCrit:false};
   const panel={1:10000,53:3000,21:2000},target={...DEFAULT_TARGET,defense:0,advantage:0,resistance:1200,elementResistance:resist};
-  const mods={resistanceReduction:{风:15},vulnerability:10};
+  const mods={resistanceReduction:{风:15},mitigationReduction:15,vulnerability:10};
   const offset=-Math.max(-10000,resist-(element==='风'?1500:0))/10000;
-  const expected=type==='true'?10000:Math.round(10000*((element==='风'?1.3:1)+offset)*1.08*1.1);
+  const expected=type==='true'?10000:Math.round(10000*((element==='风'?1.3:1)+offset)*1.23*1.1);
   const damage=computeDamage(component,panel,100,target,mods);
-  verify(damage.normal===expected && packPanel({component,panel,heroLevel:100,target,mods}).elementOffset===offset,`交互 ${element}/${type}/${resist}`);interactions++;
+  const packed=packPanel({component,panel,heroLevel:100,target,mods});
+  verify(damage.normal===expected && packed.elementOffset===offset && packed.genericOffset===0.03,`交互 ${element}/${type}/${resist}`);interactions++;
 }
 // 使用小动作池，独立枚举首发和两次施放，时限使第三次动作无法进入；预期按各前缀实际致命时点比较。
 const team=assembleTeam(catalog,[{heroId:'107002',level:100,grade:2,pet:null,equipment:[]}]);
@@ -186,12 +286,15 @@ for(const hp of [1,1000,3000,4600,7500,1e9]) {
 }
 const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{...levelReport,unresolved:levelReport.unresolved.size},
   groups:distribution(tracks,x=>x.status),timing:playerClocks.length,bridges:raw.bridges.length,shots:raw.shots.length,properties:properties.length,
-  debuffs:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
+  heroBuilds,pet:distribution(petAudit,x=>x.scope),petTiers:petAudit.reduce((n,p)=>n+p.checked.length,0),petHits:petAudit.flatMap(p=>p.checked).reduce((n,v)=>n+v,0),
+  resistanceSamples:resistances.length,gradeSamples:grades.length,paidVariants:changedBranches.length,costRefs:costs.length,spawns:spawns.length,
+  propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   interactions,search:search.length,errors:errors.length};
 const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
-  limitations:['伤害分组按各定弦默认等级编译，条件组、整轨共享与未还原子弹另核','费用只核静态值；不等于逐个事件能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀，不能推出全局最优'],
+  limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
+  petAudit,resistances,grades,costs,changedBranches,spawns,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,validBulletRoots:raw.bullets,
   statusEffects,switches,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});

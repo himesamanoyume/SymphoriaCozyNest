@@ -93,6 +93,54 @@ it('阿比、法兰塔的费用在各自消费包判定后结算，只执行一�
   }
 });
 
+it('姬瑟贝露两次消费按234、240帧分开，未付分支不套用引爆削韧',()=>{
+  const {plans,input,cast}=setup('112001');
+  const choices=paymentVariants(plans.find(p=>p.kind==='星决技')!);
+  for(const n of [0,1,2]) {
+    const give={...cast,parts:cast.parts!.map((p,i)=>i?p:{...p,produce:{雷:2}})};
+    const ult=n?choices.find(v=>v.parts!.some(p=>p.consume.雷===n))!:choices[0];
+    const rows=simulateRotation({...input,segments:[give,ult],strict:true}).rows.filter(r=>r.skillId==='11200113');
+    expect(rows.filter(r=>r.type==='overload').map(r=>[r.timeMs-r.startMs,r.marks.雷])).toEqual([[3900,1],[4000,0]].slice(0,n));
+    const body=rows.filter(r=>r.type==='normal');
+    expect(body.map(r=>r.timeMs-r.startMs)).toEqual([2917,3033,3150,3900,4000,4100,4217,4317]);
+    expect(body.slice(3,5).map(r=>r.calculations![0].result.component.nativeElementId)).toEqual([0,1].map(i=>i<n?112001261:112001265));
+  }
+});
+
+it('行内时限只计已命中的前缀，未击杀也可回填，不能预收第227帧费用',async()=>{
+  const {plans,input,skills,meta}=setup('107003');
+  const ult=paymentVariants(plans.find(p=>p.kind==='星决技')!)[0];
+  const maxMs=3633;
+  const result=await solveRotation({...input,auto:true,actions:[ult],segments:[],maxMs});
+  const best=result.solutions[0];
+  expect(best).toMatchObject({order:[ult.id],killed:false,killTimeMs:maxMs});
+  const {segments}=assembleAxis(solutionToAxis(best,'partial'),skills,meta,indexCastParts(plans));
+  const replay=simulateRotation({...input,segments,maxMs});
+  expect(replay.rows).toHaveLength(11);
+  expect(replay.rows.at(-1)?.timeMs).toBe(3633);
+  expect(replay.totalDamage).toBe(best.totalDamage);
+  expect(replay.totalDamage).toBe(11*replay.rows[0].damage);
+  expect(simulateRotation({...input,segments,maxMs:2516}).completed).toBe(false);
+});
+
+it('第三型满蓄一行可含不同倍率，缴费改对应击削韧，不复制整组',()=>{
+  for(const [id,el,ms,variant] of [['107003','水',3450,107003423],['112001','雷',2183,112001270]] as const){
+    const {plans,input}=setup(id);
+    const basic=paymentVariants(plans.find(p=>p.kind==='普攻')!)[0];
+    const give={...basic,parts:basic.parts!.map((p,i)=>i?p:{...p,produce:{[el]:2}})};
+    const choices=plans.filter(p=>p.kind==='重击').flatMap(paymentVariants);
+    const heavy=choices.find(a=>a.parts!.some(p=>p.consume[el]===2))!;
+    const result=simulateRotation({...input,segments:[give,heavy],strict:true});
+    expect(result.completed,result.invalidReason).toBe(true);
+    const rows=result.rows.filter(r=>r.startMs>0);
+    const normal=rows.filter(r=>r.type==='normal');
+    expect(normal).toHaveLength(id==='107003'?20:13);
+    expect(normal.filter(r=>r.calculations![0].result.component.nativeElementId===variant)).toHaveLength(id==='107003'?1:2);
+    const costs=rows.filter(r=>r.type==='overload');
+    expect(costs.map(r=>[r.timeMs-r.startMs,r.marks[el]])).toEqual(id==='107003'?[[ms,0]]:[[ms,1],[2300,0]]);
+  }
+});
+
 it('火灵仔三道判定采用23、27、31帧，命中数被条件改变后保留估算',()=>{
   const {input,cast}=setup('107003');
   const component={...cast.component,nativeSkillId:'50000502',nativeElementId:500005067,hits:3,category:'奇波特技'};
