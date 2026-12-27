@@ -14,6 +14,8 @@ export const petEventFrames:Readonly<Record<string,{buff?:number;mark?:number}>>
 export const launchTracks:Readonly<Record<string,{player:number;element:number;shots:readonly {frame:number;delay:number;bullet:number}[]}>>=rules.precision.launches;
 export interface BridgeWindow { player:number; start:number; end:number; inputs:string; target?:string; index?:number }
 export const bridgeWindows:Readonly<Record<string,readonly BridgeWindow[]>>=rules.precision.bridges;
+export const jointInputFrames:Readonly<Record<string,number>>=rules.precision.joint.locks;
+export const jointTrackGroups:Readonly<Record<string,number>>=rules.precision.joint.groups;
 export const markEffects = rules.precision.marks;
 export const { healingPulse, mittiPulse, spirit: spiritTiming, vitality } = rules.precision;
 // 战场物图的 Delay 单位没有执行证据。按生成时启动子动作估算，分帧先相加后取整。

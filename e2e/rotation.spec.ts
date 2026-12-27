@@ -454,6 +454,33 @@ test('排轴森彩灵蝶的合击机会可用一次，英雄和迅狼各结算�
   await expect(rows).toHaveCount(4);
 });
 
+test('水岩卫共享碰撞轨道在第40帧命中，寒悠悠第50帧接星鸣并可刷新重放',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('symphoria.rotationTeam.v2',JSON.stringify(
+    ['101003','',''].map((heroId,i)=>({heroId,level:100,grade:0,pet:i?null:'500098',equipment:[null,null,null,null,null]})),
+  )));
+  await page.goto('/rotation');
+  const head=page.locator('.rotation-enemy-head').first();
+  await head.locator('.rotation-enemy-combo .cbx-display').click();
+  await head.locator('.rotation-enemy-combo .cbx-input').fill('森彩灵蝶');
+  await page.locator('.cbx-panel .cbx-option').filter({hasText:'森彩灵蝶'}).last().click();
+  await page.locator('.rotation-enemy-fields input').nth(4).fill('1930');
+  await addSkillRow(page,0,'鸢回影');
+  await addMainSkillRow(page,'花照夜','星结合击');
+  await addSkillRow(page,0,'花照夜');
+  const pet=page.locator('.rotation-detail-row').filter({hasText:'水岩卫 · 星结合击'});
+  const check=async()=>{
+    await expect(pet).toContainText('衔接点');
+    const [start,end]=(await pet.locator('.axis-result-marks > .muted').first().innerText()).split(' → ').map(parseFloat);
+    expect(end-start).toBeCloseTo(40/60,1);
+    const echo=page.locator('.rotation-detail-row').filter({hasText:'花照夜'}).first();
+    const next=parseFloat(await echo.locator('.axis-result-marks > .muted').first().innerText());
+    expect(next-start).toBeCloseTo(50/60,1);
+  };
+  await check();
+  await page.reload();
+  await check();
+});
+
 test('森彩灵蝶第二管血显示狂暴触发，按自定义时长和比例逐击减伤', async ({ page }) => {
   await page.goto('/rotation');
   const head = page.locator('.rotation-enemy-head').first();

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { contactFrames, levelPressure } from '../../src/data/combatRules';
+import { bridgeWindows, contactFrames, jointInputFrames, levelPressure } from '../../src/data/combatRules';
 import { techniqueTiming } from '../../src/combat/rules/petHits';
 import type { HeroSkillSelections, TeamMemberState } from '../../src/combat/contracts';
 import { parseAxisShare } from '../../src/logic/axis';
@@ -59,7 +59,7 @@ export async function probeRotation(c:Catalog) {
   const {data,heroes,builds}=c;
   const problems:string[]=[];
   const waves=targetWave();
-  const heroRuns=[],petRuns=[],search=[],enemies=[],payments=[];
+  const heroRuns=[],petRuns=[],search=[],enemies=[],payments=[],jointHeroes=[];
   function check(key:string, team:ReturnType<typeof assembleTeam>, segments:RotationSegment[], targets=waves,maxMs=600000) {
     const input={actors:team.actors,waves:targets,data,segments,effects:[],maxMs};
     const fast=simulateRotation({...input,collectRows:false,strict:true});
@@ -101,6 +101,28 @@ export async function probeRotation(c:Catalog) {
     }
     if(!available.length) problems.push(`${key} 没有能独立施放的动作`);
     heroRuns.push({id,grade,level,available,conditional});
+  }
+  // 用同一只奇波核验每个可选角色。先执行能独立开窗的普攻，合击后再接无冷却的普攻。
+  for (const id of Object.keys(heroes)) {
+    const team=assembleTeam(c,[member(id,0,'500098')]);
+    const joint=team.actions.find(a=>a.kind==='星结合击')!;
+    const basic=team.actions.find(a=>a.kind==='普攻'&&!a.requirePayment && simulateRotation({actors:team.actors,segments:[a],
+      waves,data,effects:[],strict:true}).rows.some(row=>row.enemies[0]?.jointRemainingMs));
+    if (!basic) { problems.push(`${id} 缺少能开启合击的普攻`);continue; }
+    const sample=check(`${id} 合击衔接`,team,[basic,joint,basic]);
+    const hero=sample.rows.find(row=>row.skillId===joint.skillId);
+    const pet=sample.rows.find(row=>row.derived==='奇波合击');
+    const nextId=`probe-${(basic.parts?.length??1)+(joint.parts?.length??1)}`;
+    const next=sample.rows.find(row=>row.segmentId===nextId && row.skillId===basic.skillId);
+    const track=contactFrames[joint.skillId]?.[joint.component.nativeElementId!];
+    const window=bridgeWindows[joint.skillId]?.find(w=>w.player===track?.player && w.inputs==='A123' && !w.target);
+    const start=window ? Math.round(Math.max(window.start,jointInputFrames['50009804'])*1000/60) : joint.durationMs;
+    if (!sample.completed || !hero || !pet || !next || hero.timeMs-hero.startMs!==(track?667:joint.durationMs) ||
+        pet.timeMs-hero.startMs!==667 || hero.chainMs!==start || pet.chainMs!==start || next.startMs-hero.startMs!==start) {
+      problems.push(`${id} 合击衔接 ${hero?.chainMs}/${start} ${sample.invalidReason}`);
+    }
+    jointHeroes.push({id,skill:joint.skillId,element:joint.component.nativeElementId,frame:track?.frames[0],
+      bridge:window?.start,chainMs:hero?.chainMs,duration:joint.durationMs});
   }
   for(const [id,link] of Object.entries(data.joint!.pets)) for(const [i,level] of link.levels.entries()) {
     const owner=member('107001',0,id);
@@ -199,5 +221,5 @@ export async function probeRotation(c:Catalog) {
     }
     search.push({hp,maxMs,evaluated:result.evaluated,solutions:result.solutions.map(s=>[s.order,s.totalDamage,s.killTimeMs,s.remainingHp])});
   }
-  return {heroRuns,petRuns,payments,enemies,search,problems};
+  return {heroRuns,petRuns,jointHeroes,payments,enemies,search,problems};
 }

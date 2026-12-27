@@ -2,6 +2,7 @@ import {existsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import manifest from '../../src/data/combat-manifest.json';
 import {rotationHash,sharedHash} from '../../src/rotation/version';
+import {jointInputFrames,jointTrackGroups} from '../../src/data/combatRules';
 import {contactFrames,propertyProfiles,healingPulse,mittiPulse,spiritTiming,vitality,bridgeWindows,paymentFrames,earthFrame,balanceTiming,forest,projectileRoots,mastery,launchTracks,coffinTiming,summonBehavior,petEventFrames} from '../../src/data/combatRules';
 import {staticSouls} from '../../src/combat/rules/gear';
 import {repairs,systems} from './coverage-ledger';
@@ -52,6 +53,8 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       elementTracks:Object.values(contactFrames).reduce((n,group)=>n+Object.keys(group).length,0),
       heroComponentsByLevel:hitEvidence,petRunsWithContacts:directPets.length,petSkillsWithContacts:new Set(directPets.map(p=>p.skill)).size,
       jointPetSkillsWithContacts:new Set(jointContacts.map(p=>p.joint)).size,jointPetRunsWithContacts:jointContacts.length,
+      jointHeroSkillsWithContacts:rotation.jointHeroes.filter(h=>h.frame!==undefined).length,
+      jointHeroSkillsWithBridges:rotation.jointHeroes.filter(h=>h.bridge!==undefined).length,jointInputFrames,jointTrackGroups,
       bridgeSkills:Object.keys(bridgeWindows).length,bridgeCandidates:Object.values(bridgeWindows).flat().length,
       globalConstants:{source:'CN 35614636 game；PC 4.2.1 未采这两项',MASTERY_CONSTANT:mastery.overload,MASTERY_CONSTANT_1:mastery.normal},
       launches:{skills:Object.keys(launchTracks).length,shots:Object.values(launchTracks).reduce((n,t)=>n+t.shots.length,0),tracks:launchTracks},
@@ -66,6 +69,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       '双血条灵蝶跨线后立即施放闹脾气；按当前削韧乘区计算，下限向上取整',
       '防御按攻方等级，两项强度常量按属性说明与算例映射至非超限和超限，线性增幅、合击提示与额外削韧仍为推算',
       '合击按双方同时起手、同帧英雄优先估算，无法唯一匹配直接判定的一方按自身动作末命中',
+      '芃芃、姬瑟贝露按合击唯一伤害所在的未屏蔽组一生效估算；双方直接判定结束、奇波解除按键屏蔽且英雄允许全输入时尝试同角色衔接',
       '自动轴比较已评估候选；在后摇与交接后尝试等能量、产印、合击及各目标逐击减伤边界，短轴保留等待尝试邻位交换']},
     D:{meaning:'缺失或冲突，未作为已知参数使用',jointPetSkillsWithoutUniqueContact:jointFallback,items:[...manifest.review,'条件组切换、实际按键与弹道接触、行为树选招及实际受击条件']},
   };

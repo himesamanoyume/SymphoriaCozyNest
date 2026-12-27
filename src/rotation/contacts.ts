@@ -1,5 +1,5 @@
 import { contactOf } from '../combat/formulas/contacts';
-import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, launchTracks, paymentFrames, type BridgeWindow } from '../data/combatRules';
+import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, paymentFrames, type BridgeWindow } from '../data/combatRules';
 import { techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
 import type { RotationData, RotationSegment, RotationTiming } from './types';
@@ -24,7 +24,7 @@ interface Contact { at:number; index:number; hit:number }
 type Part={part:RotationSegment; skipped?:string; derived?:string};
 
 /** 合击按双方同时起手估算。各自匹配原生元素与播放器；弹道或条件组不明的一方
- * 只退到自己的动作末尾。同帧先英雄后奇波，整次施放仍占用较长一方的动作。 */
+ * 只退到自己的动作末尾。同帧先英雄后奇波，未衔接时保留较长一方的动作。 */
 export function jointSchedule(parts:readonly Part[],timings:RotationData['skills'],duration:number) {
   if (parts.length!==2 || parts[0].part.source!=='hero' || parts[1].part.source!=='pet' || parts[1].part.delayMs) return;
   const events:Contact[]=[];
@@ -38,7 +38,13 @@ export function jointSchedule(parts:readonly Part[],timings:RotationData['skills
     events.push({index,hit:0,at});
   }
   events.sort((a,b)=>a.at-b.at);
-  return {events,tail:2,last:events[1].index,owner:parts[0].part.skillId,player:0,charge:0,paidAt:undefined};
+  const hero=parts[0].part,pet=parts[1].part;
+  const player=contactOf(hero.component)?.player;
+  // 已逐条核验的是奇波播放器 0。未知弹道、分支或按键屏蔽时长不开放提前输入。
+  const lock=jointInputFrames[pet.skillId];
+  const inputMs=player!==undefined && contactOf(pet.component)?.player===0 && lock>0
+    ? Math.round(lock*1000/timings[pet.skillId].fps) : Infinity;
+  return {events,tail:2,last:events[1].index,owner:hero.skillId,player:player??0,charge:0,paidAt:undefined,inputMs};
 }
 
 /** 木棺砸地和二定弦冲击从战场物生成时起算，不能与兰香子的第 0 帧对齐。 */
@@ -135,7 +141,7 @@ export function contactSchedule(parts:readonly Part[],
 }
 
 /** 只在已排完实际判定和费用后保留可选窗口。佩佩的组 2 仅对应主动续接下一段蓄力。 */
-export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSchedule>>,fps:number) {
+export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSchedule>> & {inputMs?:number},fps:number) {
   const {owner,player,charge,events}=schedule;
   const step=charge && balanceTiming.steps[player];
   const windows:readonly BridgeWindow[]=owner==='10101412' ? [{player:0,start:coffinTiming.cancel,end:coffinTiming.end,inputs:'A123'}]
@@ -144,7 +150,7 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
   const ms=(frame:number)=>charge+Math.round(frame*1000/fps);
   // 木棺子动作可能越过本体窗口起点。等已排入的最后一击完成，窗口仍开放时才衔接。
   return windows.filter(w=>w.player===player)
-    .map(w=>({...w,start:Math.max(ms(w.start),events[events.length-1].at),end:ms(w.end)}))
+    .map(w=>({...w,start:Math.max(ms(w.start),events[events.length-1].at,schedule.inputMs??0),end:ms(w.end)}))
     .filter(w=>w.start<w.end);
 }
 

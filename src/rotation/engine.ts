@@ -2837,7 +2837,7 @@ export class RotationRunner {
       // 击杀停在致命一击；换波空档与后摇重叠，剩余判定不转移到新一波。
       if (pendingSpawn!==undefined && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingSpawn)) updateCoffin();
       if (!state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length) {
-        const windows=hero && schedule.tail===planned.length && carry!=='leave' ? recoveryWindows(schedule,timing.fps) : [];
+        const windows=(hero || joint) && schedule.tail===planned.length && carry!=='leave' ? recoveryWindows(schedule,timing.fps) : [];
         const earliest=windows.length ? start+windows[0].start : recoveryEnd;
         if (advanceContact(earliest) && earliest<recoveryEnd) {
           state.recovery={start,end:recoveryEnd,actor:action.actor,row:rowStart,windows};
