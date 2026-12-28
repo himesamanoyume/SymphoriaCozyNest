@@ -8,7 +8,7 @@ import { partyTimedIds } from './gear';
 import { transferReactions } from './transferWindows';
 import { preparationClock } from './supportFacts';
 import { supportShield } from './katalu';
-import { darkResidue, residuePayment } from './marks';
+import { darkResidue, residuePayment, waterPayment, waterResonance } from './marks';
 
 // 常规效果的支援资格从条款生成；仅特殊状态机和全队盾单列。
 export const supportGearIds = new Set([...partyTimedIds, '19998209', '19998211', '1900190', '1900780', '1901090']);
@@ -54,6 +54,7 @@ export function withTransfers(gear: PreparedGear | undefined, transfers: readonl
 
 export interface PreparedGear {
   residue?: number;
+  waterStacks?: number;
   key: string;
   /** 准备期授权，等主控实际事件发生才执行。 */
   reactions?: EffectProgram;
@@ -191,15 +192,18 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
   }
   const reactions = plan.steps?.some(step => step.skill === '11200113'||step.skill==='11100112') ? transferReactions(casts) : undefined;
   // 主控奇波的显式请求和 petPaid 是同一笔付款。按交接起计时，不回流到此前的奇波伤害。
-  let residue=0;
-  for(const p of plan.payments) residue+=residuePayment(p.skill,p.element,p.count);
-  for(const p of plan.petRequests??[]) if(!p.main&&p.payment) residue+=residuePayment(p.payment.skill,p.payment.element,p.payment.count);
-  if(plan.petPaid) residue+=residuePayment(plan.petPaid.skill,plan.petPaid.element,plan.petPaid.count);
-  residue=Math.min(residue,darkResidue.max);
+  function stacks(read:typeof residuePayment,max:number) {
+    let count=0;
+    for(const p of plan.payments) count+=read(p.skill,p.element,p.count);
+    for(const p of plan.petRequests??[]) if(!p.main&&p.payment) count+=read(p.payment.skill,p.payment.element,p.payment.count);
+    if(plan.petPaid) count+=read(plan.petPaid.skill,plan.petPaid.element,plan.petPaid.count);
+    return Math.min(count,max);
+  }
+  const residue=stacks(residuePayment,darkResidue.max),waterStacks=stacks(waterPayment,waterResonance.max);
   const key = JSON.stringify([active.map(({ effect, count }) => [effect.status, effect.source.level, effect.source.label, count]),
     shared?.label, [...gained], [...uncertain], shields?.some(s => s.active === 'main') || false,
-    reactions?.bonuses.map(b => [b.status, b.source.level, b.attributes]), breaker,residue]);
-  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields, soulHeals, reactions, breaker,residue };
+    reactions?.bonuses.map(b => [b.status, b.source.level, b.attributes]), breaker,residue,waterStacks]);
+  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields, soulHeals, reactions, breaker,residue,waterStacks };
 }
 
 /** 同一状态跨携带者暂取已触发的最高值，不按队伍顺序抢占，也不把不同条款相加成重复收益。 */

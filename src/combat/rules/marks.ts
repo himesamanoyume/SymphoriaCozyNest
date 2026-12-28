@@ -16,6 +16,13 @@ export const darkResidue = {
 export function residuePayment(skill:string|undefined,element:string,count:number) {
   return element==='暗' && (skill==='11200101'||skill==='11200113'||skill==='50081501'||skill==='50081601') ? count : 0;
 }
+export const waterResonance = {
+  name:'水共鸣', seconds:15, max:5, reduction:0.5,
+  detail:'按实付水印记估算，每枚降低目标 0.5% 防御，最多 5 层，刷新后持续 15 秒。同类减防取最高。',
+};
+export function waterPayment(skill:string|undefined,element:string,count:number) {
+  return element==='水' && (skill==='10700301'||skill==='10700313'||skill==='10800213'||skill==='50006701'||skill==='50006801') ? count : 0;
+}
 export const MARK_ELEMENTS = ['火', '风', '地', '木', '冰', '水', '雷', '光', '暗'] as const;
 
 /** 同一步获得多种印记时，正文列举顺序不一定是到账顺序，不能凭对象键顺序选择。 */

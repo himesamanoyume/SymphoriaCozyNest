@@ -304,7 +304,7 @@ const residueAttrs=[62,67,66,63,65,64,68,69,70,61];
 const refKey=(r:Ref)=>`${r.skill}:${r.player}:${r.frame}`;
 const liveRefs=(el:number)=>(object(el).refs??[]).filter((r:Ref)=>r.enabled);
 const asset499Skills=[11200113,11200141,50081501,50081601];
-verify(same(unique(raw.residueAssets.map(r=>r.skill)).sort(),asset499Skills)&&
+verify(same(unique(raw.residueAssets.filter(r=>r.el===499).map(r=>r.skill)).sort(),asset499Skills)&&
   same(raw.residueAssets.filter(r=>r.skill===50081601).map(r=>r.path),['resources.get_skillResourceMaps[0].get_elements[14]','resources.get_skillResourceMaps[1].get_elements[9]']),'暗属性 overdrive 资源映射 ast_499');
 for(const el of [498,...residueIds]) {
   const copies:{formula?:number;params:number[]}[]=raw.residueParams.get(object(el).identity)??[];
@@ -335,7 +335,18 @@ verify(packRefs(112001260)==='11200113:0:234,11200113:0:240'&&object(112001260).
   packRefs(112001268)==='11200141:3:39,11200141:3:46'&&object(112001268).consume==='true'&&
   packRefs(500815003)==='50081501:0:184,50081601:0:200,50081601:1:204'&&object(500815003).consume==='true',
   '暗印记消费包与定弦6空注入包');
-const residueAudit={overdrive:499,damage:498,residue:residueChecks,packs:[112001260,112001284,112001305,112001268,500815003],
+const waterRefs=liveRefs(899).map(refKey).sort();
+verify(same(waterRefs,['1070030113:0:227','10700310:2:207','10700310:4:105','10700313:0:227','10800213:0:192','50006701:0:77','50006801:0:101']),'水共鸣启用注入帧');
+verify(same(unique(raw.residueAssets.filter(r=>r.el===899).map(r=>r.skill)).sort(),[1070030113,10700310,10700313,10800213,50006701,50006801])&&
+  pcFormula.get(107203)?.functionOutput==='source.CONSUME_PACK_ELEMENT_COUNT [M]*I/10000','水共鸣入口和来源枚数');
+for(const el of [897,898]) {
+  const copies:{formula?:number;params:number[]}[]=raw.residueParams.get(object(el).identity)??[];
+  const complete=copies.filter(c=>c.formula!==undefined);
+  verify(complete.length>0&&complete.every(c=>c.params[12]===850&&(el===897?c.formula===107205&&c.params[0]===4000:c.formula===107203&&c.params[8]===-50))&&
+    liveRefs(el).length>0&&liveRefs(el).every((r:Ref)=>r.route.endsWith(`get_notDelElementDataList[${el-897}]`)),`水共鸣实付比例与顺序 ${el}`);
+}
+verify(object(898).attr===3&&object(898).mode==='2'&&object(898).time==='15000'&&object(898).max==='5','水共鸣防御百分比与层数');
+const residueAudit={waterRefs,overdrive:499,damage:498,residue:residueChecks,packs:[112001260,112001284,112001305,112001268,500815003],
   refs:liveRefs(499).map(refKey).sort()};
 for(const [id,period,bp] of [[520168002,20000,500],[520168004,40000,1000]]){
   verify(+object(id).period===period&&object(id).immediate==='false'&&object(id+1).attr===7&&

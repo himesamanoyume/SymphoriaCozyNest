@@ -56,7 +56,7 @@ export function collectMechanisms(db) {
     if(kind==='ref') {
       const el=+text.match(/\/ast_(\d+)\.asset$/)?.[1];
       if (!el) continue;
-      if(el===499&&source==='skill')residueAssets.push({skill:+id,path});
+      if((el===499||el===899)&&source==='skill')residueAssets.push({el,skill:+id,path});
       const prior=via.startsWith('row:')?refs.get(+via.slice(4)):undefined;
       if (via.startsWith('row:')) assert.equal(prior,el,`元素引用 ${row}`);
       refs.set(row,el);
@@ -86,7 +86,7 @@ export function collectMechanisms(db) {
       if (node) {
         node.params=Object.values(fields(text.split(';'))).map(Number);
         // 首次展开常被深度限制截断，只取同一配置偏移的完整副本。
-        if(node.el===498 || (node.el>=421&&node.el<=430)) {
+        if(node.el===498 || node.el===897 || node.el===898 || (node.el>=421&&node.el<=430)) {
           const copies=residueParams.get(node.identity)??[];
           copies.push(node);residueParams.set(node.identity,copies);
         }

@@ -1027,6 +1027,23 @@ it('候选重复施放时每次生成独立行号，分享后整段回放和简�
   expect(second.rows.map(r=>[r.timeMs,r.damage,r.energy,r.marks,r.skillStates])).toEqual(first.rows.map(r=>[r.timeMs,r.damage,r.energy,r.marks,r.skillStates]));
 });
 
+it('两只水共鸣奇波按实付注入半个百分点减防，保留印记不触发',()=>{
+  for(const id of ['500067','500068']){
+    const team=assembleTeam(catalog,[{heroId:'107001',pet:id,level:100,grade:0,equipment:[]}]);
+    const basic=team.actions.find(a=>a.kind==='普攻')!;
+    const give={...basic,parts:basic.parts!.map((p,i)=>i?p:{...p,produce:{水:1}})};
+    for(const pay of [false,true]){
+      const pet=team.actions.find(a=>a.source==='pet'&&!!a.requirePayment===pay)!;
+      const segments=team.replay([give,pet,basic]);
+      const input={actors:team.actors,segments,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+      const result=simulateRotation(input);
+      expect(result.completed,result.invalidReason).toBe(true);
+      expect(result.rows.at(-1)?.buffs.find(b=>b.id==='waterResonance')?.value??0).toBe(pay?0.5:0);
+      expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
+    }
+  }
+});
+
 it('幽幽稻草人收割实付暗印记后先结算超限与收割，再给敌方叠暗属性残响',()=>{
   for(const id of ['500815','500816'] as const){
     const team=assembleTeam(catalog,[{heroId:'107001',pet:id,level:100,grade:0,equipment:[]}]);

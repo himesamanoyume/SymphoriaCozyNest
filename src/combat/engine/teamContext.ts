@@ -2,6 +2,7 @@ import { PROFESSION_NAMES, type Equipment, type LoadoutData } from '../../logic/
 import { computeStats, type EffectOrigin, type StatBundle, type StatsResult } from '../../logic/stats';
 import { type TeamMods } from '../../logic/damage';
 import { pursuitCredits } from '../rules/pursuit';
+import { darkResidue, residuePayment, waterPayment, waterResonance } from '../rules/marks';
 import { type LayerInput } from '../../logic/layers';
 import { selectedFactors, type PetBuildData } from '../../logic/petBuild';
 import type { SoulessenceData } from '../../logic/soulessence';
@@ -116,6 +117,17 @@ export function collectTeamContext(
 
   const gear: AxisSource[][] = team.map(() => []);
   const support = originalPlan && replaySupport(originalPlan, team);
+  // 队友奇波先手实付可影响主控奇波。角色准备和主控奇波自己的付款都在这之后。
+  for(const request of support?.petRequests??[]) {
+    const p=request.payment;
+    if(request.main||!p)continue;
+    const dark=residuePayment(p.skill,p.element,p.count),water=waterPayment(p.skill,p.element,p.count);
+    if(!dark&&!water)continue;
+    const rule=dark?darkResidue:waterResonance;
+    const id=`resonance:${request.member}`;
+    earlier.set(id,{id,group:id,title:rule.name,source:petMap[team[request.member].pet!]?.name??'奇波',text:rule.detail,attributes:{},
+      ...(dark?{vulnerability:{all:0,elements:{},resistanceReduction:darkResidue.reduction}}:{defenseReduction:water*waterResonance.reduction})});
+  }
   const localPayments = team.map((_, i) => i === mainIndex ? undefined : support?.payments.filter(p => p.member === i && p.count > 0));
   const routes = team.map((member, i) => {
     if (i === mainIndex) return { casts: [], layers: { ...mainLayers, ...battle } };

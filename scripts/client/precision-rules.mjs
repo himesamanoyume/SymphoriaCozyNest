@@ -94,7 +94,8 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   }
   const formulas = new Map(rows('elementFormula').map(([id,...row]) => [id,row.find(s=>s.startsWith('get_functionOutput='))?.slice(19)]));
   for (const [id,expr] of Object.entries({3:'A/10000',5:'A',107214:'IF(source.HERO_GRADE>=L,1,0)',107215:'IF(source.HERO_GRADE<L,1,0)',2061:'F_MIN(B,(source.MASTERY[4]*A)/10000+H)',
-    2063:'F_MIN(B,(source.MAXHP[4]*A)/10000+H)',107205:'source.CONSUME_PACK_ELEMENT_COUNT [M]*source.ATK[0]*A/10000',107207:'source.CONSUME_PACK_ELEMENT_COUNT [M]*I'})) {
+    2063:'F_MIN(B,(source.MAXHP[4]*A)/10000+H)',107203:'source.CONSUME_PACK_ELEMENT_COUNT [M]*I/10000',
+    107205:'source.CONSUME_PACK_ELEMENT_COUNT [M]*source.ATK[0]*A/10000',107207:'source.CONSUME_PACK_ELEMENT_COUNT [M]*I'})) {
     assert.equal(formulas.get(id),expr,`效果公式变化 ${id}`);
   }
   const profiles = {}, marks = {}, contacts = {}, owners = new Map();

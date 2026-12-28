@@ -148,6 +148,19 @@ it('阿比、法兰塔的费用在各自消费包判定后结算，只执行一�
   }
 });
 
+it('阿比一次付两枚、璐璐卡付一枚，水共鸣只从超限后的攻击开始减防',()=>{
+  for(const [id,n] of [['107003',2],['108002',1]] as const){
+    const {plans,input,cast}=setup(id);
+    const give={...cast,parts:cast.parts!.map((p,i)=>({...p,produce:i?{}:{水:n}}))};
+    const ult=paymentVariants(plans.find(p=>p.kind==='星决技')!).find(v=>v.parts!.some(p=>p.consume.水))!;
+    const result=simulateRotation({...input,segments:[give,ult,cast],strict:true});
+    expect(result.completed,result.invalidReason).toBe(true);
+    const paid=result.rows.find(r=>r.type==='overload'&&r.element==='水')!;
+    expect(paid.buffs.some(b=>b.id==='waterResonance')).toBe(false);
+    expect(result.rows.find(r=>r.timeMs>paid.timeMs&&r.skillId===cast.skillId)?.buffs.find(b=>b.id==='waterResonance')).toMatchObject({stacks:n,value:n/2});
+  }
+});
+
 it('姬瑟贝露两次消费按234、240帧分开，未付分支不套用引爆削韧',()=>{
   const {plans,input,cast}=setup('112001');
   const choices=paymentVariants(plans.find(p=>p.kind==='星决技')!);

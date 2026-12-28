@@ -15,6 +15,19 @@ const input = { data, hero, heroSkills: heroes, mainIndex: 0, petMap: pets, petB
   battle: {}, targetFor: () => DEFAULT_TARGET, axis: [row] };
 const replay = teamReplay(input);
 
+it('队友奇波付款仅增益后手，水暗共鸣交接到主控后在十五秒失效',()=>{
+  for(const [give,spend,el] of [['500097','500067','水'],['500179','500815','暗']] as const){
+    const team=[member(hero.id,'500304'),member('102001',give),member('111001',spend)];
+    const run=teamReplay({...input,targetFor:()=>({...DEFAULT_TARGET,defense:1500}),axis:[{...row,delayMs:0},{...row,delayMs:15000}],
+      preparation:{petFacts:{[spend]:{spendMarks:true}}}});
+    const paid=run(team),free=run([team[0],team[2],team[1]]);
+    expect(paid.petReports[2]?.payment?.element).toBe(el);
+    expect(paid.technique.total).toBeGreaterThan(free.technique.total);
+    const reduction=paid.axisResult.rows.map(r=>el==='水'?r.snapshot?.mods.defenseReduction:r.snapshot?.mods.resistanceReduction?.无);
+    expect(reduction).toEqual([el==='水'?0.5:0.4,undefined]);
+  }
+});
+
 it('显式控制支出只使用先手库存，纯控制不产生超限；换位后不向后手借印记', () => {
   const team = [member(hero.id, '500149'), member('102001', '500209'), member('111001', '500148')];
   const manual = teamReplay({ ...input, preparation: { petFacts: { '500149': { spendMarks: true }, '500148': { spendMarks: true } } } });
