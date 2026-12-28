@@ -3,7 +3,8 @@ import { delayedCast, restoreCast } from './replay';
 import { contactSchedule, enhancedBoxing, jointSchedule, petBranchTimes, playerDuration, splitUltimate } from './contacts';
 import { petEventFrames } from '../data/combatRules';
 import { bladeDelays } from './petCombat';
-import { techniqueTiming } from '../combat/rules/petHits';
+import { heatContact, techniqueTiming } from '../combat/rules/petHits';
+import { heatRoutes } from '../combat/rules/petProgram';
 import type {
   RotationSegment, RotationSolution, RotationSolveInput, RotationSolveOutput, RotationSimulation,
 } from './types';
@@ -74,6 +75,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   if (!actions.length) return { solutions: [], evaluated: 0, reason: '当前队伍没有可供搜索的伤害动作。' };
   const byId = new Map(actions.map(action => [action.id, action]));
   const fastImpact=new Map<string,number[]>();
+  const heatWaits=new Map<string,number[]>();
   const impact=new Map(actions.map(a=>{
     const pet=a.kind==='星结合击' ? input.actors.find(actor=>actor.index===a.actor)?.jointPet?.part : undefined;
     const duration=pet ? Math.max(a.durationMs,pet.durationMs) : a.chainMs??a.durationMs;
@@ -102,6 +104,15 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const split=a.kind==='星决技'?splitUltimate(a.skillId,parts,input.data.skills[a.skillId],duration):undefined;
     const body=a.component.mapleField?parts.filter(p=>p.part.component.key!==a.component.mapleField!.key):parts;
     const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : split??contactSchedule(body,input.data.skills,duration);
+    const heat=a.source==='pet'&&heatRoutes[a.skillId];
+    if(heat && input.actors.find(actor=>actor.index===a.actor)?.petCombat?.traits.some(t=>t.id==='520168')) {
+      const check=Math.round(heat.check*1000/60);
+      const times=schedule?.events.map(e=>e.at)??[duration];
+      heatWaits.set(a.id,[40000-check,...times.flatMap(at=>[20000-at,40000-at])]);
+      // 跨越敌方减伤截止时，同一末段还要尝试子动作的命中时点。
+      const hot=schedule?.events.map(e=>heatContact(a.skillId,{...body[e.index].part.component,element:'火'},e.hit)??e.at)??[];
+      return [a.id,[...new Set([...times,...hot])]];
+    }
     if(schedule?.owner==='19900813')return [a.id,[...schedule.events.map(e=>e.at),...Array.from({length:10},(_,i)=>3183+i*1000)]];
     const pulse=a.source==='pet' && techniqueTiming(a.skillId,parts[0].part.component);
     if(pulse && pulse.immediate)return [a.id,Array.from({length:pulse.rounds},(_,i)=>(schedule?.events[0].at??duration)+i*pulse.interval)];
@@ -165,6 +176,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         candidates.push(action);
         const delays=new Set<number>();
         const ready=runner.nextStart(action);
+        for(const at of heatWaits.get(action.id)??[])if(at>ready&&at<limit)delays.add(at-runner.timeMs);
         if(action.source==='pet' && petEventFrames[action.skillId]?.reset) {
           const cleared=Math.floor(runner.starReset(action.actor)/20000);
           for(const at of [(cleared+1)*20000,(cleared+2)*20000])if(at>ready&&at<limit)delays.add(at-runner.timeMs);

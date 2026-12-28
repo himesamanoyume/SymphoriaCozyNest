@@ -482,6 +482,18 @@ it('高热按各自跳转帧判定，跨界后水伤仍可吃到新暴击率，�
   }
 });
 
+it('仅一次特技可用时，求解能等到第一击进入低热，分享轴重放保留临界毫秒',async()=>{
+  const {pet,actors,run,replay}=example('500293');
+  const one={...pet,cooldownMs:60000};
+  const cold=run([one]).totalDamage;
+  const warm=run([delayedCast(one,18633)]).totalDamage;
+  expect(warm).toBeGreaterThan(cold);
+  const input={actors,data:catalog.data,effects:[],waves:targetWave(warm),maxMs:20180};
+  const best=(await solveRotation({...input,segments:[],actions:[one],auto:true})).solutions[0];
+  expect(best.killTimeMs).toBe(20180);
+  expect(simulateRotation({...input,segments:replay(best.segments)}).killTimeMs).toBe(20180);
+});
+
 it('持续攻击按接触间隔和同档上限结算，水印在首次接触以后到账',()=>{
   for(const [id,times] of [['500097',[283,333,383,433]],['500120',[300,450,600,750,900,1050,1200]],
     ['500173',[433,933,1433,1933]],['500295',[1833,1893,2617,2667,2717,2767,2817,2867]]] as const) {
