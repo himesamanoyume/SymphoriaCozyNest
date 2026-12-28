@@ -76,6 +76,21 @@ it('星决额外种子不占六颗容量，蝶生之种按生成时间到期，�
   expect(run([row('01:seg:2'), flower], '10175').axisResult.final!.bonuses.some(b => b.sourceId === '1900140')).toBe(false);
 });
 
+it('活力之灵在生成时替换，旧灵在新召唤起手后仍可治疗到生成前一毫秒',()=>{
+  const {row,run}=setup('108002',4);
+  const cast=row('22:cast',0),hit=(delay:number)=>row('13:0',delay);
+  const state=(ms:number)=>run([cast,hit(ms)]).utility.find(e=>e.source==='10800222')!;
+  expect(state(866)).toMatchObject({begins:0.867,expires:12.367,activeAtEnd:false});
+  expect(state(867).activeAtEnd).toBe(true);
+  expect(state(12367).activeAtEnd).toBe(false);
+  for(const delay of [2083,2084]) {
+    const result=run([cast,hit(100),row('22:cast',delay-100),hit(3000)]);
+    expect(result.utility.find(e=>e.source==='10800222')?.endsAt).toBe((delay+867)/1000);
+    const times=result.healing.filter(h=>h.skill==='10800222').map(h=>h.time);
+    expect(times).toEqual([1.083,...delay===2084?[2.95]:[],(delay+1083)/1000,(delay+2950)/1000]);
+  }
+});
+
 it('勇气之灵只接受真实星决，每次降临一次，后续攻击不得超出四十秒或借降临印记反付', () => {
   const { row, run } = setup('108002', 6);
   const land = { ...row('13:1'), produce: { 冰: 1 } }, cast = row('13:0'), pay = row('13:mark:冰');
@@ -85,6 +100,7 @@ it('勇气之灵只接受真实星决，每次降临一次，后续攻击不得�
   expect(actual.axisResult.gained).toEqual({ 冰: 2 });
   expect(actual.axisResult.paid).toEqual({ 冰: 1 });
   expect(actual.energy.casts).toBe(2);
+  expect(actual.utility.filter(u=>u.source==='iceResonance')).toMatchObject([{line:9,seconds:0.5,expires:40.5}]);
   expect(actual.utility.filter(u => u.effect === '嘲讽')).toMatchObject([
     { line: 2, expires: 40, activeAtEnd: false }, { line: 8, expires: 80, activeAtEnd: true },
   ]);

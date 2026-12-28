@@ -31,7 +31,8 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   const heading = page.getByRole('heading', { name: /^输出轴结算/ });
   await expect(heading).toContainText(best);
   await expect(page.getByText(/米砂星鸣命中后拾取4颗灵木之种/)).toBeVisible();
-  await expect(page.getByText(/消耗 100 点，已知恢复 4 点/)).toBeVisible();
+  // 拾取 4 点，主控实付 5 枚风印记再恢复 1.5 点。
+  await expect(page.getByText(/消耗 100 点，已知恢复 5\.5 点/)).toBeVisible();
   await expect(page.getByText(/莉莉星决按全中取得上限3枚风印记估算/)).toBeVisible();
   await expect(page.getByText(/米砂消耗1枚风印记/)).toBeVisible();
   await page.getByText('星鸣冷却', { exact: true }).click();

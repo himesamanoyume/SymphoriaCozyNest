@@ -3,7 +3,8 @@ import type { AxisLedgerRow } from '../../logic/axis';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { actionOf, castSequence, isChase } from './casts';
 import { jessieFullHit } from '../rules/derivedHeavy';
-import { vitality } from '../../data/combatRules';
+import { vitality, vitalityTimes, vitalitySpawnMs } from '../../data/combatRules';
+import { freezeDurationMs } from '../rules/marks';
 
 export interface UtilityEvent {
   member: number;
@@ -13,12 +14,13 @@ export interface UtilityEvent {
   target: '自身' | '主控' | '敌方' | '召唤物';
   effect: string;
   seconds?: number;
+  begins?: number;
   expires?: number;
   endsAt?: number;
   activeAtEnd?: boolean;
 }
 
-type Row = Pick<AxisLedgerRow, 'component' | 'parent' | 'time' | 'skipped' | 'signal' | 'derived'> & { triggeredWill?: boolean };
+type Row = Pick<AxisLedgerRow, 'component' | 'parent' | 'time' | 'skipped' | 'signal' | 'derived' | 'resources'> & { triggeredWill?: boolean };
 type Grant = (target: UtilityEvent['target'], effect: string, seconds?: number, source?: string) => void;
 type Utility = (grant: Grant, row: Row, grade: number, action: string) => void;
 const heavy: Utility = (grant, _, grade, action) => {
@@ -66,7 +68,7 @@ const rules: Record<string, Utility> = {
   '10800201': (grant, _, __, action) => { if (action === '重击') grant('自身', '蓄力及攻击期间韧性提高1级'); },
   '10800212': (grant, _, grade, action) => { if (action === '星鸣技') grant('召唤物', '智慧之灵', grade >= 1 ? 20 : 10); },
   '10800213': (grant, _, grade) => courageSpirit(grant, grade),
-  '10800222': (grant, _, __, action) => { if (action === '星携技') grant('召唤物', '活力之灵', 12); },
+  '10800222': (grant, _, __, action) => { if (action === '星携技') grant('召唤物', '活力之灵', vitality.life/1000); },
   '10800501': (grant, _, __, action) => {
     if (action === '重击') grant('自身', '防御姿态减伤95%、韧性提高2级，反击时无敌');
   },
@@ -95,14 +97,22 @@ export function utilityReport(team: TeamMemberState[], main: number, plan: Suppo
       events.push(event);
       if (!seconds || !timed) return;
       const key = `${member}:${source}:${target}`;
-      const prior = (active.get(key) ?? []).filter(e => (e.endsAt ?? e.expires!) > now);
-      if (prior.length >= (source === '10800212' ? 2 : 1)) prior.shift()!.endsAt = now;
-      event.expires = now + seconds;
+      const delay=source==='10800222' && (line || plan?.waitForHeal===false)?vitalitySpawnMs:0;
+      const begins=(Math.round(now*1000)+delay)/1000;
+      if(delay)event.begins=begins;
+      const prior = (active.get(key) ?? []).filter(e => (e.endsAt ?? e.expires!) > begins);
+      if (prior.length >= (source === '10800212' ? 2 : 1)) prior.shift()!.endsAt = begins;
+      event.expires = Math.round((begins + seconds)*1000)/1000;
       active.set(key, [...prior, event]);
     };
   }
-  for (const { member, skill, extension, guard } of plan?.steps ?? []) {
+  function freeze(member:number,line:number,skill:string,count:number) {
+    const duration=freezeDurationMs(skill,count);
+    if(duration)grantFor(member,line,'iceResonance')('敌方','冰共鸣 · 冰冻（未计免疫）',duration/1000);
+  }
+  for (const { member, skill, extension, guard, paid } of plan?.steps ?? []) {
     const grant = grantFor(member, 0, skill);
+    for(const p of paid)if(p.element==='冰')freeze(member,0,skill,p.count);
     if (guard) grant('自身', `${guard}格挡本次攻击`, undefined, `${team[member].heroId}22`);
     if (extension === 'guardShield') grant('自身', '精准防御格挡本次攻击');
     if (extension === 'heavyShield') grant('自身', '防御姿态减伤95%、韧性提高2级，反击时无敌');
@@ -110,14 +120,15 @@ export function utilityReport(team: TeamMemberState[], main: number, plan: Suppo
     if (skill === '10101422') grant('敌方', '冰冻', 1);
     if (skill === '10101412') grant('召唤物', plan?.coffin ? `木棺第${plan.coffin.stage}型` : '木棺', 18);
     if (skill === '10800213') courageSpirit(grant, team[member].grade);
-    if (skill === '10800222') grant('召唤物', '活力之灵', plan?.waitForHeal === false ? 12 :
-      (vitality.life-Math.round(vitality.frames[0]*1000/vitality.fps))/1000);
+    if (skill === '10800222') grant('召唤物', '活力之灵',
+      (vitality.life-(plan?.waitForHeal===false?0:vitalityTimes[0]-vitalitySpawnMs))/1000);
     if (skill === '10800212') grant('召唤物', '智慧之灵', team[member].grade >= 1 ? 20 : 10);
   }
   const casts = castSequence(axis.rows.map(r => r.component));
   const grade = team[main].grade;
   for (const [i, row] of axis.rows.entries()) {
     now = row.time ?? 0;
+    if(!row.skipped&&row.component.mark&&row.component.element==='冰')freeze(main,(row.parent??i)+1,row.component.mark.skillId,row.resources?.paid.冰??0);
     if (row.skipped || row.derived || row.component.secondary || row.component.mark || row.component.markParent) continue;
     const d = row.component, id = d.key.split(':')[0];
     const line = (row.parent ?? i) + 1, grant = grantFor(main, line, id);
@@ -139,6 +150,6 @@ export function utilityReport(team: TeamMemberState[], main: number, plan: Suppo
     if (isChase(d) && team[main].heroId === '111001') grant('自身', '追击期间韧性提高');
     rules[id]?.(grant, row, grade, action);
   }
-  for (const event of events) if (event.expires !== undefined) event.activeAtEnd = (event.endsAt ?? event.expires) > now;
+  for (const event of events) if (event.expires !== undefined) event.activeAtEnd = (event.begins??0)<=now && (event.endsAt ?? event.expires) > now;
   return events;
 }

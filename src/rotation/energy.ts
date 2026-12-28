@@ -1,6 +1,7 @@
 import { periodic } from '../combat/engine/clock';
 import { pulseRecovery, travelerRecovery, type RecoveryState } from '../combat/rules/recovery';
 import type { RotationActorBuild } from './types';
+import { vitalitySpawnMs } from '../data/combatRules';
 
 export interface ActorEnergy extends RecoveryState {
   hero: number;
@@ -16,7 +17,14 @@ export function startPulse(pool: ActorEnergy, skill: string, kind: string, time:
   if (skill === '10101013') skill = '10101061';
   if (!periodic[skill] || kind !== (skill === '10800222' ? '星携技' : skill === '10800312' ? '星鸣技' : '星决技')) return;
   // since 为第一个周期边界的前一格。立即触发的首跳由施放事件派发，(from,to] 不会重复计入。
-  pool.pulse = { skill, since: time-(periodic[skill].immediate?periodic[skill].interval*1000:0),offsets:native?periodic[skill].offsets:undefined };
+  let offsets=native?periodic[skill].offsets:undefined;
+  const prior=pool.pulse;
+  if(skill==='10800222' && offsets && prior?.skill===skill && prior.offsets) {
+    // 同一来源只容纳一个活力之灵。重召的起手到生成之间旧灵仍可治疗。
+    const remaining=prior.offsets.map(ms=>prior.since+ms-time).filter(ms=>ms>0&&ms<vitalitySpawnMs);
+    if(remaining.length)offsets=[...remaining,...offsets];
+  }
+  pool.pulse = { skill, since: time-(periodic[skill].immediate?periodic[skill].interval*1000:0),offsets };
 }
 
 export function restore(pool: ActorEnergy, amount: number) {

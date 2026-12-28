@@ -1,7 +1,7 @@
 import type { AxisEntry, AxisLedgerRow } from '../../logic/axis';
 import { actionOf, castSequence } from './casts';
 import type { SupportPlan } from '../optimizer/supportPlan';
-import { healingPulse, mittiPulse, vitalityTimes } from '../../data/combatRules';
+import { healingPulse, mittiPulse, vitalityTimes, vitalitySpawnMs } from '../../data/combatRules';
 
 /** 一条记录只消耗一次延迟，所有跟随派生沿用该行时刻。没有显式时间时保留顺序模型。 */
 export function axisClock(entries: readonly AxisEntry[]) {
@@ -52,7 +52,7 @@ type Row = Pick<AxisLedgerRow, 'time' | 'parent' | 'component' | 'skipped' | 'si
  * 不修改输出轴、不会把周期伤害截断，也不将每秒事件展开为与间隔秒数等长的数组。 */
 export function pulseSchedule(rows: readonly Row[], casts = castSequence(rows.map(r => r.component)), supports: readonly SupportPulse[] = []) {
   const due = new Map<number, Pulse[]>();
-  const pending = new Map<string, { base: Pulse; fired: number }>();
+  const pending = new Map<string, { base: Pulse; fired: number; replacedAt?:number }>();
   for (const { member, skill, action, resolved } of supports) {
     const rule = periodic[skill];
     const elapsed=resolved && rule.offsets ? rule.offsets[resolved-1]/1000 : resolved*rule.interval;
@@ -67,6 +67,7 @@ export function pulseSchedule(rows: readonly Row[], casts = castSequence(rows.ma
       const { ticks, interval, offsets } = periodic[state.base.skill];
       while (state.fired < ticks) {
         const next = offsets ? Math.round(state.base.time*1000+offsets[state.fired])/1000 : state.base.time + (state.fired + 1) * interval;
+        if(state.replacedAt!==undefined && next>=state.replacedAt-1e-9){pending.delete(id);break;}
         if (next > time + 1e-9) break;
         pulses.push({ ...state.base, time: Math.min(time, next) });
         state.fired++;
@@ -81,6 +82,10 @@ export function pulseSchedule(rows: readonly Row[], casts = castSequence(rows.ma
     if (!rule || (skill !== '10101061' && (!start || action !== (skill.endsWith('12') ? '星鸣技' : skill.endsWith('13') ? '星决技' : '星携技')))) continue;
     // 立即触发的首跳已随本行施放结算。复用与交接相同的计数基准，余下九跳在 2 至 18 秒。
     const fired=rule.immediate?1:0;
+    if(skill==='10800222') {
+      const prior=pending.get(skill);
+      if(prior)pending.set(`${skill}:${i}`,{...prior,replacedAt:time+vitalitySpawnMs/1000});
+    }
     pending.set(skill, { fired, base: { skill, action, cast, origin: (row.parent ?? i) + 1, time:time-fired*rule.interval,
       heal: !!rule.heal, energy: rule.energy ?? 0 } });
   }

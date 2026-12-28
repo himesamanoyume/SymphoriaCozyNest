@@ -8,6 +8,8 @@ export function markRatio(element:string) {
 
 export const MARK_CAP = 5;
 export const windRecovery=(count:number)=>count*3000/10000;
+export const earthResonance={name:'地共鸣',percent:0.2,seconds:15,max:5};
+export const freezeDurationMs=(skill:string|undefined,count:number)=>skill==='10800213'?500*count:0;
 /** 499 的第二组注入依次为 498、421～430。107207 读取来源本次的实付数。 */
 export const darkResidue = {
   name:'暗属性残响', seconds:15, max:5,

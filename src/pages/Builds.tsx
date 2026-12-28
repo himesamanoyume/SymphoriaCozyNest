@@ -1322,7 +1322,8 @@ export default function Builds() {
               {evaluation.utility.length > 0 && <p className="muted"><Term tip={evaluation.utility.map(u => {
                 const when = u.line ? `编辑轴第 ${u.line} 行` : '准备期';
                 const duration = u.seconds ? `，持续${u.seconds}秒` : '';
-                const end = u.activeAtEnd === undefined ? '' : u.activeAtEnd ? '，轴末有效' : `，${Number((u.endsAt ?? u.expires!).toFixed(3))}秒结束`;
+                const pending = u.begins !== undefined && u.begins > (axisResult.rows[axisResult.rows.length-1]?.time ?? 0);
+                const end = u.activeAtEnd === undefined ? '' : u.activeAtEnd ? '，轴末有效' : pending ? '，轴末尚未生成' : `，${Number((u.endsAt ?? u.expires!).toFixed(3))}秒结束`;
                 return `${when} · ${heroName(team[u.member].heroId)} → ${u.target}：${u.effect}${duration}${end}。`;
               }).join('\n')}>控制与动作状态</Term>：记录 {evaluation.utility.length} 次，不额外折算伤害。</p>}
               {shields.length > 0 && <p className="muted"><Term tip={shields.map(s => {

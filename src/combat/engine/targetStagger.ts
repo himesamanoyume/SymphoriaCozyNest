@@ -10,6 +10,7 @@ import { actionOf } from './casts';
 import { isSummonHit } from '../formulas/summons';
 import { hasTargetSet, targetSet } from '../rules/equipment';
 import { valuesFor } from '../rules/values';
+import { earthResonance } from '../rules/marks';
 
 export interface TargetStagger {
   member: number;
@@ -58,6 +59,10 @@ export function targetStagger(input: Pick<TeamSolveInput, 'mainIndex' | 'petMap'
   function heavy(member: number, row: number) {
     apply('10700361', '10700361', member, row, '阿比 · 重击命中', 30, 24);
   }
+  function earth(member:number,row:number,count:number) {
+    const {name,percent,seconds,max}=earthResonance;
+    if(count>0)apply('earthResonance','earthResonance',member,row,`${name} · 实付地印记`,percent,seconds,count,max);
+  }
   function overload(member: number, row: number, hits: number) {
     if (team[member].grade < 4 || !hits) return;
     apply('112001:4', '112001:4', member, row, '姬瑟贝露 · 四定弦超限命中', 6, 24, hits, 3);
@@ -67,6 +72,7 @@ export function targetStagger(input: Pick<TeamSolveInput, 'mainIndex' | 'petMap'
     apply(targetSet, targetSet, member, row, `${member === input.mainIndex ? '主控' : `队友${member}`} · 隙间锐影`, valuesFor(targetSet, 4)[0] / 100, 30);
   }
   for (const step of plan?.steps ?? []) {
+    for(const p of step.paid)if(p.element==='地')earth(step.member,0,p.count);
     if (wearers.has(step.member) && !step.chase) {
       // 兰香子和璐璐卡星鸣由召唤物命中；枫糖首段只施放。补弹、普通攻击和追击不能代替重击。
       const echoHit = step.skill.endsWith('12') && !['10101412', '10800212', '19900812'].includes(step.skill);
@@ -79,10 +85,12 @@ export function targetStagger(input: Pick<TeamSolveInput, 'mainIndex' | 'petMap'
     }
   }
   const main = input.mainIndex, hero = team[main].heroId;
-  if (wearers.has(main) || hero === '107003' || hero === '112001') for (const [i, entry] of axis.rows.entries()) {
+  for (const [i, entry] of axis.rows.entries()) {
     time = entry.time ?? 0;
     const d = entry.component, row = (entry.parent ?? i) + 1;
-    if (entry.skipped || !d.hits || d.castOnly || d.secondary || isSummonHit(d)) continue;
+    if (entry.skipped || !d.hits || d.castOnly) continue;
+    if(d.mark&&d.element==='地')earth(main,row,entry.resources?.paid.地??0);
+    if (d.secondary || isSummonHit(d)) continue;
     if (wearers.has(main) && d.type === 'normal' && ['星鸣技', '重击'].includes(actionOf(d))) gear(main, row);
     if (hero === '107003' && d.type === 'normal' && actionOf(d) === '重击') heavy(main, row);
     if (hero === '112001' && d.type === 'overload' && entry.resources?.paid[d.element]) overload(main, row, d.hits);

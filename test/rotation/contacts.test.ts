@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { startPulse, healingPulses, pulseGains, type ActorEnergy } from '../../src/rotation/energy';
 import { compileSkills } from '../../src/combat/axisCompiler';
 import { bindContactFrames } from '../../src/combat/formulas/contacts';
 import { buildCastPlans, paymentVariants } from '../../src/rotation/casts';
@@ -668,6 +669,20 @@ it('仅双血条灵蝶用闹脾气轨道，跨线后一击才减伤、限削韧�
     const manual=simulateRotation({...simulation,waves,effects:[{id:'override',name:'手填',kind:'butterflyReduction',scope:'enemy',durationMs:501,value:75,stacks:1}]});
     expect(manual.rows[1].damage).toBe(250);
     expect(manual.rows[2].damage).toBe(1000);
+  }
+});
+
+it('活力之灵重召时，治疗和能量预览同在第52帧替换，分叉不改原时钟',()=>{
+  const {input}=setup('108002',4);
+  const old:ActorEnergy={hero:0,heroMax:100,pet:0,petMax:0};
+  startPulse(old,'10800222','星携技',0,true);
+  for(const delay of [2083,2084]) {
+    const branch={...old},pools=new Map([[0,branch]]);
+    startPulse(branch,'10800222','星携技',delay,true);
+    const times=healingPulses(pools,delay,delay+3000).map(t=>t.time);
+    expect(times).toEqual([...delay===2084?[2950]:[],delay+1083,delay+2950]);
+    expect(pulseGains(input.actors,pools,0,delay,delay+3000)?.[0]).toBe(times.length*6);
+    expect(old.pulse?.since).toBe(0);
   }
 });
 

@@ -1190,6 +1190,16 @@ const statusEffects=debuffs.map(({el,id,path,attr,formula,condition,params,max,t
   owners:unique(refs.filter((r:Ref)=>r.enabled).map((r:Ref)=>r.skill)),evidence:classifyReference(refs)}));
 const summonObjects=raw.inventory.filter(e=>e.type==='ConfigTSummonElementParams');
 const field=db.table('battlefieldItem');
+const castGraph='Config/Battle/Graph/ast_battle_common_only_cast_skill.asset';
+const castItems=cn('battlefield_item').filter(r=>r.path===castGraph);
+const graphDelay=castItems.map(r=>{
+  const client=field.get(+r.id);
+  const delay=/(?:^|\|)Delay#([\d.]+)/.exec(String(r.param))?.[1];
+  const local=/(?:^|[{,])Delay=([\d.]+)/.exec(client?.param??'')?.[1];
+  verify(client?.path===`[${castGraph}]`&&Number(delay??-1)===Number(local??-1),`战场物共用图及延迟 ${r.id}`);
+  return {id:+r.id,delay:delay===undefined?null:+delay};
+});
+verify(graphDelay.length===96&&graphDelay.find(v=>v.id===480066)?.delay===8,'活力之灵共用行为图');
 const summons=[...raw.summons,...summonObjects].map(t=>({...t,field:field.get(+t.unit)?.skillList}));
 const resistances=[];
 for(const e of statusEffects.filter(e=>raw.techniques.includes(e.id)&&[2081,2085].includes(e.formula)&&e.attr>=61&&e.attr<=70&&!object(e.el).name.includes('废弃'))) {
@@ -1421,7 +1431,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,dynamicToughness,breakFlags,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

@@ -6,7 +6,7 @@ import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats'
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
 import { createBattle, type BattleHandle, type Event } from '../combat/engine/events';
-import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt, darkResidue, residuePayment, waterPayment, waterResonance, personalResonance, windRecovery } from '../combat/rules/marks';
+import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt, darkResidue, residuePayment, waterPayment, waterResonance, personalResonance, windRecovery, earthResonance, freezeDurationMs } from '../combat/rules/marks';
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
@@ -2540,7 +2540,8 @@ export class RotationRunner {
     const resonate=(skill:string|undefined,element:string,amount:number,targets:EnemyState[],fromPet=false)=>{
       if(!amount||!targets.length)return;
       if(element==='风'&&energy)(fromPet?restorePet:restore)(energy,windRecovery(amount));
-      if(element==='冰'&&skill==='10800213')for(const enemy of targets)if(enemy.alive)enemy.freezeUntil=end+500*amount;
+      const freeze=element==='冰'?freezeDurationMs(skill,amount):0;
+      if(freeze)for(const enemy of targets)if(enemy.alive)enemy.freezeUntil=end+freeze;
       const personal=personalResonance(element,amount);
       if(personal) {
         const scope=fromPet?'pet':'self';
@@ -2548,7 +2549,8 @@ export class RotationRunner {
           detail:personal.detail,attributes:{[personal.attr]:personal.bp},attributeKind:personal.kind,durationMs:15000,stackMode:'refresh'},end);
       }
       if(element==='地')for(const enemy of targets)if(enemy.alive)applyTimedBuff(state,{
-        id:'earthResonance',owner:actor.index,name:'地共鸣',scope:'enemy',maxStacks:5,stagger:{percent:0.2},durationMs:15000,
+        id:'earthResonance',owner:actor.index,name:earthResonance.name,scope:'enemy',maxStacks:earthResonance.max,
+        stagger:{percent:earthResonance.percent},durationMs:earthResonance.seconds*1000,
         detail:'按每枚使目标受到的架势伤害提高 0.2% 估算，最多 5 层，持续 15 秒。'},end,enemy.debuffs,amount);
       const count=residuePayment(skill,element,amount)||waterPayment(skill,element,amount);
       if(count>0)for(const enemy of targets)if(enemy.alive)applyTimedBuff(state,resonanceBuff(actor.index,element),end,enemy.debuffs,count);
