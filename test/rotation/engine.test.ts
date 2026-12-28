@@ -502,11 +502,12 @@ describe('排轴模拟', () => {
     const heavy={...hit,kind:'重击',component:{...hit.component,category:'重击'}};
     const echo={...hit,kind:'星鸣技',component:{...hit.component,category:'星鸣技'}};
     const rows=run(5000,true,[{...echo,targets:2},hit]);
-    expect(rows.map(r=>r.damage)).toEqual([3000,1613]);
+    expect(rows.map(r=>r.damage)).toEqual([3000,1575]);
     expect(rows[1].calculations![0].outcomes?.map(x=>[x.probability,x.labels.length])).toEqual([[0.5,0],[0.5,2]]);
     const pet={...hit,source:'pet' as const,panel:{1:1000,7:10000,8:20000}};
-    expect(run(10000,false,[pet,hit,heavy,{...hit,actor:1},echo,hit,hit,hit,hit,{...hit,delayMs:14000}]).map(r=>r.damage))
-      .toEqual([2000,2000,2100,2000,2000,2300,2400,2500,2500,2000]);
+    const stacked=run(10000,false,[pet,hit,heavy,{...hit,actor:1},echo,hit,hit,hit,hit,{...hit,delayMs:14000}]);
+    expect(stacked.map(r=>r.damage)).toEqual([2000,2000,2000,2000,2000,2000,2000,2000,2000,2000]);
+    expect(stacked.map(r=>r.calculations?.[0]?.panel['125']??0)).toEqual([0,0,500,0,1000,1500,2000,2500,2500,0]);
   });
 
   it('谐动按每击前持有的同属性印记增幅风火普攻，耗尽、跨属性和其他技能不生效',()=>{
@@ -517,7 +518,8 @@ describe('排轴模拟', () => {
       waves:[{id:'w',name:'测试',gapMs:0,enemies:[enemy('e',1e7)]}],segments:[
         {...wind,produce:{风:1},component:component('wind',100,2)},fire,echo,{...wind,consume:{风:1},produce:{火:1}},wind,fire,
       ]});
-    expect(result.rows.map(r=>r.damage)).toEqual([1000,1300,1000,1000,1300,1000,1300]);
+    expect(result.rows.map(r=>r.damage)).toEqual([1000,1000,1000,1000,1000,1000,1000]);
+    expect(result.rows.map(r=>r.calculations?.[0]?.panel['125']??0)).toEqual([0,3000,0,0,3000,0,3000]);
   });
 
   it('实付一枚火印记只触发一次超限和六跳灼烧，缺印保留本体，附伤不能独立施放', () => {

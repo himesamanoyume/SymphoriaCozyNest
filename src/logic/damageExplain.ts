@@ -1,4 +1,4 @@
-import { ELEMENT_ATTR, CATEGORY_ATTR, ATTR_IDS } from "./damage";
+import { ELEMENT_ATTR, ATTR_IDS } from "./damage";
 import type { DamageComponent } from "./skills";
 import type { StatsResult } from "./stats";
 import type { LoadoutData } from "./loadout";
@@ -113,7 +113,6 @@ export function explainDamage(
   const basisId = component.basis === "DEF" ? ATTR_IDS.def : component.basis === "MAXHP" ? ATTR_IDS.hp : ATTR_IDS.atk;
   const element = component.element.split("/")[0];
   const elementId = ELEMENT_ATTR[element] ?? ELEMENT_ATTR["无"];
-  const categoryId = CATEGORY_ATTR[component.category];
 
   // 套装/自身的独立乘区没有逐条来源（stats.selfMods 已是汇总值），兜底成一条。
   const selfMods = stats.selfMods ?? {};
@@ -150,7 +149,6 @@ export function explainDamage(
     ]),
     generic: uniqueTop([
       ...contributionsOf(stats, attributes, ATTR_IDS.damageBonus, "pct", " · 伤害增幅"),
-      ...(categoryId ? contributionsOf(stats, attributes, categoryId, "pct", ` · ${component.category}增伤`) : []),
       ...fromMods(allEntries, "damage"),
       ...fromMods(allEntries, 'mitigationReduction').map(c=>({...c,label:`${c.label} · 敌方通用伤害减免降低`})),
       ...(isOverload ? fromMods(allEntries, "overloadDamage") : []),

@@ -27,7 +27,7 @@ export const systems = [
   ['角色派生和奇波技能施放','已估算实现','scripts/client/rotation-execution.ts','全中，同角色按输入与播放器匹配衔接；不给未归属元素补削韧或回能'],
   ['持续伤害、召唤物与多目标','已估算实现','test/rotation/petCombat.test.ts','按快照、覆盖范围及静态间隔估算，不把死亡目标的持续伤害转移'],
   ['架势、合击与狂暴','已估算实现','test/rotation/contacts.test.ts','按剩余架势下穿节点、10秒窗口和公式223估算；双血条灵蝶按换血条时立即触发闹脾气，900帧取自身注入轨道'],
-  ['深渊触发、受益人及到期','已估算实现','scripts/client/abyss-execution.ts','锐进按暴击概率，谐动按命中前同属性持印；援护只验减伤面板'],
+  ['深渊触发、受益人及到期','已估算实现','scripts/client/abyss-execution.ts','锐进按暴击概率、谐动按命中前同属性持印显示类别面板，均不改生命伤害；援护只验减伤面板'],
   ['配装与排轴候选比较','已估算实现','test/combat/candidates.test.ts','只比较已评估的候选；CPU 束搜索不保证全局最优'],
   ['候选保存、重排和逐击回放','已完整实现','test/rotation/teamReplay.test.ts','同一动作序列的简算、JSON恢复、重放及分组核对'],
   ['共用定弦、分开保存队伍和锁定','已完整实现','e2e/locks.spec.ts','独立存储、清空与显式导入'],

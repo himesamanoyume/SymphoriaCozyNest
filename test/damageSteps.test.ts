@@ -41,12 +41,13 @@ describe("伤害计算过程", () => {
       expect(packed[10]).toBeCloseTo(offset);
     }
   });
-  it('计算过程仅为实际参与估计的类别增幅和独立易伤标出假设',()=>{
-    const result=computeDamage(component,{...totals,125:2000},100,DEFAULT_TARGET,{vulnerability:15});
-    expect(result.steps.find(s=>s.label==='通用增伤')?.expr).toContain('普攻增伤（按加算估计）');
-    expect(result.steps.find(s=>s.label==='目标易伤')?.expr).toContain('按独立倍率估计');
-    const plain=computeDamage(component,{...totals,125:0},100,DEFAULT_TARGET);
-    expect(plain.steps.some(s=>s.expr.includes('按加算估计'))).toBe(false);
+  it('类别增伤不进入伤害乘区，计算过程只保留实际读取的通用增伤',()=>{
+    const boosted=computeDamage(component,{...totals,125:2000},100,DEFAULT_TARGET,{vulnerability:15});
+    const plain=computeDamage(component,{...totals,125:0},100,DEFAULT_TARGET,{vulnerability:15});
+    expect(boosted.expected).toBe(plain.expected);
+    expect(boosted.breakdown.generic).toBeCloseTo(plain.breakdown.generic);
+    expect(boosted.steps.find(s=>s.label==='通用增伤')?.expr).not.toContain('普攻增伤');
+    expect(boosted.steps.some(s=>s.expr.includes('按加算估计'))).toBe(false);
   });
   it('风木减抗先降低目标抗性再封顶，与易伤分开，两种批量打包一致',()=>{
     const mods={resistanceReduction:{风:15,木:15},vulnerability:20};

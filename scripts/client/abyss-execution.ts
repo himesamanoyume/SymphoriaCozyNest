@@ -39,7 +39,9 @@ export function probeAbyss(data:RotationData) {
       case '1010005': {
         panel[7]=10000;panel[8]=20000;
         const crit={...basic,component:{...basic.component,canCrit:true}};
-        verify('暴击后叠层、重击、上限、到期和队友',damage(crit,heavy,crit,crit,crit,crit,crit,wait(15,basic),ally),[2000,1050,2100,2200,2300,2400,2500,1000,1000]);break;
+        const steps=[crit,heavy,crit,crit,crit,crit,crit,wait(15,basic),ally];
+        verify('暴击后叠层、面板重击、上限、到期和队友',values(127,...steps),[0,500,500,1000,1500,2000,2500,0,0]);
+        verify('类别面板不改变生命伤害',damage(...steps),[2000,1000,2000,2000,2000,2000,2000,1000,1000]);break;
       }
       case '1010006':verify('得印后全队共享、三层、最后一次后24秒',damage(gain,gain,gain,gain,ally,{...ally,delayMs:21750}),[1000,1080,1160,1240,1240,1000]);break;
       case '1010007':verify('只有奇波施放回全队',energy(echo,pet,basic),[0,5,5]);break;
@@ -65,13 +67,21 @@ export function probeAbyss(data:RotationData) {
         verify('火超限与队友',values(229,overload('火'),basic,ally),[0,n===50?0:n,0]);break;
       }
       case '2030002':verify('光地伤后暴伤、十秒到期',values(8,other,step('普攻','光'),basic,step('普攻','地'),wait(10)),[10000,10000,15000,15000,10000]);break;
-      case '2030003':verify('同属性普攻、消耗、非普攻',damage(gain,fire,echo,{...basic,consume:{风:1}},basic),[1000,1000,1000,1300,1000]);break;
+      case '2030003': {
+        const steps=[gain,fire,echo,{...basic,consume:{风:1}},basic];
+        verify('同属性印记与类别面板',values(125,...steps),[0,0,0,3000,0]);
+        verify('类别面板不改变生命伤害',damage(...steps),[1000,1000,1000,1000,1000]);break;
+      }
       case '2101002':verify('普攻重击叠六层、其他技能不刷新',values(7,echo,basic,heavy,basic,heavy,basic,heavy,basic,wait(12,echo)),[0,200,400,600,800,1000,1200,1200,0]);verify('暴伤',values(8,heavy,ally),[10400,10400]);break;
       case '2101003':case '2101102': {
         const n=id==='2101003'?1120:1300;
         verify('施放后本人24秒、队友不继承',damage(basic,pet,basic,wait(23,basic),pet,ally),[1000,1000,n,1000,1000,1000]);break;
       }
-      case '2101103':verify('星鸣星决后、普攻两层、重击不享受',damage(echo,basic,ult,basic,heavy,echo,basic,wait(29,basic)),[1000,1200,1000,1400,1000,1000,1400,1000]);break;
+      case '2101103': {
+        const steps=[echo,basic,ult,basic,heavy,echo,basic,wait(29,basic)];
+        verify('星鸣星决后叠层面板、重击不叠',values(125,...steps),[2000,2000,4000,4000,4000,4000,4000,0]);
+        verify('类别面板不改变生命伤害',damage(...steps),[1000,1000,1000,1000,1000,1000,1000,1000]);break;
+      }
     }
     if(!checks.length) problems.push(`深渊未审 ${id}`);
     return {id,name,text,checks};

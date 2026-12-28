@@ -220,11 +220,18 @@ def verify_framework(root, methods, tables):
         operation(0x68ca0d5,'subss','xmm15, xmm6')
         operation(0x68ca0da,'subss','xmm0, xmm9')
         operation(0x68ca0e3,'mulss','xmm15, xmm0')
-        # SkillDmgUp return is saved but not read before ChangeHP: the stack slot is overwritten by final damage at 0x68cb37e.
+        # SkillDmgUp returns the category multiplier from attributes 125..134, but both 1.0.0.30
+        # damage exits discard it before reading. The default path overwrites the stack slot with
+        # final damage at 0x68cb37e; the real path's next call at 0x68cdf88 clobbers xmm0.
         operation(0x68c9f3f,'call','0x68d4c50')
         operation(0x68c9f4b,'movss','dword ptr [rsp + 0x7c], xmm0')
         operation(0x68d5868,'movss','dword ptr [r14], xmm0')
+        check(not any('rsp + 0x7c' in i.op_str for i in instructions(0x68c9f51,0x68cb379-0x68c9f51)),
+              'category return read before overwrite')
         operation(0x68cb37e,'movss','dword ptr [rsp + 0x7c], xmm6')
+        operation(0x68cdf6b,'call','0x68d4c50')
+        operation(0x68cdf88,'call','0x3d60')
+        check(not any('xmm0' in i.op_str for i in instructions(0x68cdf70,0x18)),'real category return read')
         operation(0x68cafdc,'call','0xedb0')
         operation(0x68cafec,'mov','dword ptr [rsp + 0x74], eax')
         operation(0x68cb682,'movd','xmm7, dword ptr [rsp + 0x74]')

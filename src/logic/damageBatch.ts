@@ -11,7 +11,6 @@
 import { boundedAttribute, defenseReference, levelPressure, overloadCritical } from '../data/combatRules';
 import {
   ATTR_IDS,
-  CATEGORY_ATTR,
   ELEMENT_ATTR,
   advantageMultiplier,
   basisValue,
@@ -137,15 +136,13 @@ export function packPanel(req: DamageRequest): PackedPanel {
   const base = basisValue(panel, component.basis);
   const elementName = primaryElement(component.element);
   const elemAttrId = ELEMENT_ATTR[elementName] || ELEMENT_ATTR['无'];
-  const catId = CATEGORY_ATTR[component.category];
-  const catAttr = catId ? boundedAttribute(catId,panel[catId] || 0) : 0;
   return {
     base,
     ratio: component.ratio,
     penPct: component.penetrationBp ?? panel[ATTR_IDS.penPct] ?? 0,
     penFlat: panel[ATTR_IDS.penFlat] || 0,
     elemAttr: boundedAttribute(elemAttrId,panel[elemAttrId] || 0),
-    genericAttr: boundedAttribute('21',panel[ATTR_IDS.damageBonus] || 0) + catAttr,
+    genericAttr: boundedAttribute('21',panel[ATTR_IDS.damageBonus] || 0),
     overload: boundedAttribute('229',panel[ATTR_IDS.overload] || 0),
     S: defenseReference(heroLevel),
     targetDefense: reducedDefense(target, mods),
@@ -186,17 +183,13 @@ function writePacked(p: PackedPanel, out: Float32Array, at: number): void {
 
 const ELEMENT_ORDER = ['无', '火', '风', '地', '木', '冰', '水', '雷', '光', '暗'] as const;
 const ELEMENT_IDS = ELEMENT_ORDER.map(name => ELEMENT_ATTR[name]);
-const CATEGORY_ORDER = ['普攻', '重击', '星鸣技', '跃击', '星决技'] as const;
-const CATEGORY_IDS = CATEGORY_ORDER.map(name => CATEGORY_ATTR[name]);
 const ELEMENT_INDEX: Record<string, number> = Object.fromEntries(ELEMENT_ORDER.map((name, i) => [name, i]));
-const CATEGORY_INDEX: Record<string, number> = Object.fromEntries(CATEGORY_ORDER.map((name, i) => [name, i]));
 
 interface PackedComponentInfo {
   basis: number;
   ratio: number;
   element: number;
   elementName: string;
-  category: number;
   mode: number;
   canCrit: boolean;
 }
@@ -204,7 +197,6 @@ interface PackedComponentInfo {
 interface PackedPanelInfo {
   bases: number[];
   elems: number[];
-  cats: number[];
   penPct: number;
   penFlat: number;
   damageBonus: number;
@@ -224,13 +216,11 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
     let ci = components.get(component);
     if (!ci) {
       const elementName = primaryElement(component.element);
-      const category = CATEGORY_INDEX[component.category] ?? -1;
       ci = {
         basis: component.basis === 'DEF' ? 1 : component.basis === 'MAXHP' ? 2 : 0,
         ratio: component.ratio,
         element: ELEMENT_INDEX[elementName] ?? 0,
         elementName,
-        category,
         mode: component.type === 'overload' ? 1 : component.type === 'true' ? 2 : 0,
         canCrit: component.canCrit === true,
       };
@@ -244,10 +234,8 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
       bases[2] = Math.max(0, panel[ATTR_IDS.hp] || 0);
       const elems = new Array<number>(ELEMENT_IDS.length);
       for (let k = 0; k < ELEMENT_IDS.length; k++) elems[k] = boundedAttribute(ELEMENT_IDS[k],panel[ELEMENT_IDS[k]] || 0);
-      const cats = new Array<number>(CATEGORY_IDS.length);
-      for (let k = 0; k < CATEGORY_IDS.length; k++) cats[k] = boundedAttribute(CATEGORY_IDS[k],panel[CATEGORY_IDS[k]] || 0);
       pi = {
-        bases, elems, cats,
+        bases, elems,
         penPct: panel[ATTR_IDS.penPct] || 0,
         penFlat: panel[ATTR_IDS.penFlat] || 0,
         damageBonus: boundedAttribute('21',panel[ATTR_IDS.damageBonus] || 0),
@@ -275,7 +263,7 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
     out[at + 2] = component.penetrationBp ?? pi.penPct;
     out[at + 3] = pi.penFlat;
     out[at + 4] = pi.elems[ci.element];
-    out[at + 5] = pi.damageBonus + (ci.category >= 0 ? pi.cats[ci.category] : 0);
+    out[at + 5] = pi.damageBonus;
     out[at + 6] = pi.overload;
     out[at + 7] = defenseReference(heroLevel);
     out[at + 8] = reducedDefense(target, mods);

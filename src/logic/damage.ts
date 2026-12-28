@@ -22,7 +22,7 @@ export const ELEMENT_ATTR: Record<string, string> = {
   暗: "60",
 };
 
-/** 技能类别 → 对应增伤属性 id */
+/** 技能类别 → 对应增伤属性 id。1.0.0.30 的 SkillDmgUp 会读取这五对属性，但两个伤害出口都丢弃返回值，属性仅保留在面板中，不进入生命伤害乘区。 */
 export const CATEGORY_ATTR: Record<string, string> = {
   普攻: "125",
   重击: "127",
@@ -224,7 +224,6 @@ export interface DamageScalars {
   defenseMul: number;
   elemAttr: number;
   elementMul: number;
-  catAttr: number;
   genericAttr: number;
   genericMul: number;
   overloadValue: number;
@@ -308,12 +307,9 @@ export function damageScalars(
       resistance / 1e4
   );
 
-  // 通用增伤（含类别增伤）
-  const catId = CATEGORY_ATTR[component.category];
-  const catAttr = catId ? boundedAttribute(catId,totals[catId] || 0) : 0;
+  // 通用增伤。SkillDmgUp 的类别倍率返回在常规与真实伤害出口均未读取，不能并入通用乘区。
   const genericAttr =
     boundedAttribute(ATTR_IDS.damageBonus,totals[ATTR_IDS.damageBonus] || 0) +
-    catAttr +
     (mods.damage || 0) * 100 +
     (component.type === "overload" ? (mods.overloadDamage || 0) * 100 : 0) +
     (component.type === "overload" ? (mods.overloadElement?.[element] || 0) * 100 : 0);
@@ -390,7 +386,6 @@ export function damageScalars(
     defenseMul,
     elemAttr,
     elementMul,
-    catAttr,
     genericAttr,
     genericMul,
     overloadValue,
@@ -413,7 +408,7 @@ export function computeDamage(
   const sc = damageScalars(component, totals, heroLevel, target, mods);
   const {
     base, perHitBase, normal, critical, critMultiplier, critChance,
-    strengthMode, S, effectiveDef, defenseMul, elemAttr, elementMul, catAttr,
+    strengthMode, S, effectiveDef, defenseMul, elemAttr, elementMul,
     genericMul, overloadValue, normalStrength, overloadStrength,
     vulnerabilityMul, breakMul, levelSuppression, advantageMul,
   } = sc;
@@ -459,11 +454,10 @@ export function computeDamage(
         + `1 + ${elementName}属性增幅 ${pct(elemAttr / 1e4)} + 全属性伤害 ${pct((mods.allElement || 0) / 100)} − 元素抗性 ${pct(effectiveResistance(target,mods,elementName) / 1e4)}`,
       value: elementMul,
     });
-    const catLabel = component.category ? `${component.category}增伤${catAttr?'（按加算估计）':''} ` : "";
     steps.push({
       label: "通用增伤",
       expr: (mods.mitigationReduction ? `敌方通用伤害减免降低 ${mods.mitigationReduction}%；` : '')
-        + `1 + 伤害增幅 ${pct(boundedAttribute('21',totals[ATTR_IDS.damageBonus] || 0) / 1e4)} + ${catLabel}${pct(catAttr / 1e4)} + 全队增伤 ${pct((mods.damage || 0) / 100)}${component.type === "overload" ? ` + 全队超限 ${pct((mods.overloadDamage || 0) / 100)} + ${elementName}超限 ${pct((mods.overloadElement?.[elementName] || 0) / 100)}` : ""} − 通用减免 ${pct(effectiveMitigation(target,mods) / 1e4)}`,
+        + `1 + 伤害增幅 ${pct(boundedAttribute('21',totals[ATTR_IDS.damageBonus] || 0) / 1e4)} + 全队增伤 ${pct((mods.damage || 0) / 100)}${component.type === "overload" ? ` + 全队超限 ${pct((mods.overloadDamage || 0) / 100)} + ${elementName}超限 ${pct((mods.overloadElement?.[elementName] || 0) / 100)}` : ""} − 通用减免 ${pct(effectiveMitigation(target,mods) / 1e4)}`,
       value: genericMul,
     });
   }
