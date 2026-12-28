@@ -1,4 +1,4 @@
-import { computeDamage, damageScalars, elementAdvantage, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
+import { computeDamage, damageScalars, elementAdvantage, enemyBreakBonus, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
 import { buffFrames, burnTicks, contactFrames, earthFrame, vineElement, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
 import { spawnSeeds } from '../combat/rules/seeds';
 import { finalHit } from '../combat/formulas/segmentGroups';
@@ -67,6 +67,7 @@ function timeLimitReason(maxMs: number): string {
 }
 
 interface EnemyState extends RotationEnemy {
+  baseBreakDamage:number;
   instance: string;
   debuffs: Map<string, ActiveTimedBuff>;
   ailments: Map<string,number>;
@@ -348,6 +349,7 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data'], i
   const state: EnemyState = {
     ...enemy,
     instance, debuffs: new Map(), ailments:new Map(),
+    baseBreakDamage:profile?.breakDurationMs ? enemyBreakBonus : 0,
     breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
     joint: profile?.joint,
     jointUntil: 0,
@@ -1025,7 +1027,7 @@ function damageTarget(enemy:EnemyState, element:string, advantageBonus?:number):
   return { level:enemy.level,defense:enemy.defense,elementResistance:enemy.elementResistance,
     resistance:enemy.rage && !enemy.rageCustom ? enemy.rage.resistance : enemy.resistance+(enemy.rageReduction??0)*100,suppression:true,
     advantage:elementAdvantage(primaryElement(element),enemy.elements),advantageBonus,
-    broken:enemy.broken && enemy.canBreak,canBreak:enemy.canBreak,enemyCategory:enemy.category,enemyElements:enemy.elements };
+    broken:enemy.broken && enemy.canBreak,canBreak:enemy.canBreak,baseBreakDamage:enemy.baseBreakDamage,enemyCategory:enemy.category,enemyElements:enemy.elements };
 }
 
 function advanceWave(state: SimState, waves: RotationWave[], timeMs: number, effects: RotationSimulateInput['effects'], maxMs: number): boolean {

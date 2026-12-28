@@ -12,7 +12,7 @@ import {simulateRotation} from '../../src/rotation/engine';
 import {supportFrames} from '../../src/rotation/contacts';
 import {delayedCast} from '../../src/rotation/replay';
 import {solveRotation} from '../../src/rotation/solve';
-import {computeDamage,DEFAULT_TARGET} from '../../src/logic/damage';
+import {computeDamage,DEFAULT_TARGET,enemyBreakBonus} from '../../src/logic/damage';
 import {executeComponent} from '../../src/logic/petOutput';
 import {heatRoutes,petPrograms} from '../../src/combat/rules/petProgram';
 import {bridgeWindows,contactFrames} from '../../src/data/combatRules';
@@ -110,6 +110,7 @@ const resources=[...raw.playable,...raw.techniques,...raw.joint].map(id=>{
   return {id,cost,cd};
 });
 const template=db.table('template-value'),units=new Map(cn('unit_property').map(x=>[+x.id,+x.baseAttributeId]));
+const cnAttributes=new Map(cn('template_value').map(x=>[+x.id,values(String(x.baseAttribute),'#')]));
 const difficulty=cn('template_difficulty').filter(x=>+x.difficulty===1001&&+x.level<=110);
 const missing:number[]=[],enemies=new Map<number,number[][]>(asset('enemies').map((x:{id:string;levels:number[][]})=>[+x.id,x.levels]));
 let curves=0;
@@ -122,6 +123,8 @@ const enemyRecords=cn('enemy').map(e=>{
   if(!base) missing.push(id);
   else {
     const attrs=values(base.baseAttribute,'#');
+    verify(attrs[221]===5000 && attrs[221]===cnAttributes.get(property)?.[221] && enemyBreakBonus===attrs[221]/100 &&
+      !attrs[234] && !cnAttributes.get(property)?.[234] && !!phase.breakDurationMs,`破架势基础倍率 ${id}/${property}`);
     verify((phase.breakDurationMs??0)===(attrs[219]||0)&&(!points.length||phase.joint?.toughnessRate===attrs[224]),`架势 ${id}`);
     const curve=enemies.get(id);
     for(const row of difficulty.filter(r=>r.type===e.enemyType)) {

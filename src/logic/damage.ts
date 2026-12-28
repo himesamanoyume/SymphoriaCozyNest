@@ -5,6 +5,8 @@ import { boundedAttribute, defenseReference, overloadCritical, restraint, levelP
 
 // 1.0.0.30 原生常规和真实伤害读取 0x174，超限读取 0x170 并保底 1；数值来自国服 game。
 export const strengthEstimate = mastery;
+// 双端387个可用敌人模板均为5000基点，机制审计逐项核对。自定义无模板目标不预置。
+export const enemyBreakBonus = 50;
 
 /** 元素 → 对应「属性伤害增幅」属性 id */
 export const ELEMENT_ATTR: Record<string, string> = {
@@ -75,6 +77,8 @@ export interface TargetProfile {
   /** 架势已被破坏（Break）：吃 Break 增伤 */
   broken?: boolean;
   canBreak?: boolean;
+  /** 目标模板属性221，单位为百分点。 */
+  baseBreakDamage?: number;
   /** 目标本身的类别和属性；不能由本次攻击的克制层数反推。 */
   enemyCategory?: string;
   enemyElements?: readonly string[];
@@ -331,7 +335,7 @@ export function damageScalars(
   const panelBreak = (totals["221"] || 0) / 100;
   const panelBreakNonOverload = (totals["234"] || 0) / 100;
   const breakMul = broken
-    ? Math.max(0, 1 + (panelBreak + (mods.breakDamage || 0)) / 100)
+    ? Math.max(0, 1 + ((target.baseBreakDamage ?? 0) + panelBreak + (mods.breakDamage || 0)) / 100)
       * (component.type === "overload" ? 1 : Math.max(0, 1 + (panelBreakNonOverload + (mods.breakNonOverload || 0)) / 100))
     : 1;
 
@@ -489,7 +493,7 @@ export function computeDamage(
     steps.push({label:'最低伤害',expr:'普通与暴击分别计算，低于 1 按 1 计，再应用破架势增幅',value:1});
   }
   if (breakMul !== 1) {
-    steps.push({label:'架势破坏',expr:`敌方架势已破坏 → ×${Math.round(breakMul * 10000) / 10000}${component.type === 'overload' ? '（仅计全伤害增幅）' : ''}`,value:breakMul});
+    steps.push({label:'架势破坏',expr:`敌方架势已破坏${target.baseBreakDamage?`，目标基础增幅 ${target.baseBreakDamage}%`:''} → ×${Math.round(breakMul * 10000) / 10000}${component.type === 'overload' ? '（仅计全伤害增幅）' : ''}`,value:breakMul});
   }
   return {
     component,

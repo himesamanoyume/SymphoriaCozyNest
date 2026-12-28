@@ -917,7 +917,7 @@ export class DamageBatcher {
     const measured = this.calibrations.get(bucket);
     if (!this.usesGpu || count < this.minGpuPanels || measured?.accepted === false) return this.cpuBatch(requests);
     // Break 增伤没有着色器通道，包含此类请求时仍整批交给 CPU。
-    if (requests.some(r => r.target.broken && (r.mods.breakDamage || r.mods.breakNonOverload || r.panel['221'] || r.panel['234']))) {
+    if (requests.some(r => r.target.broken && (r.target.baseBreakDamage || r.mods.breakDamage || r.mods.breakNonOverload || r.panel['221'] || r.panel['234']))) {
       return this.cpuBatch(requests);
     }
     try {

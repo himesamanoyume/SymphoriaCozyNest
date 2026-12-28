@@ -30,7 +30,7 @@ import { favorabilityOf } from '../combat/rules/favorability';
 import { bondBundle } from '../combat/engine/petBond';
 import { elementTone } from "../logic/richText";
 import { explainDamage } from "../logic/damageExplain";
-import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, strengthEstimate, type TargetProfile } from "../logic/damage";
+import { computeDamage, computeHeal, DEFAULT_TARGET, elementAdvantage, enemyBreakBonus, strengthEstimate, type TargetProfile } from "../logic/damage";
 import {
   elementsFromTags,
   heroDamageElements,
@@ -345,7 +345,7 @@ export default function Builds() {
   const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
   const enemyBreakInfo = enemy ? enemyBreak[enemy.id] : undefined;
   const axisTarget = useMemo(() => (element: string): TargetProfile => enemy ? {
-    ...target, level: enemyLevel, defense: enemyDef, canBreak: enemyBreakInfo?.canBreak,
+    ...target, level: enemyLevel, defense: enemyDef, canBreak: enemyBreakInfo?.canBreak, baseBreakDamage:enemyBreakBonus,
     enemyCategory: enemy.category, enemyElements: enemyElements(enemy),
     advantage: elementAdvantage(element.split('/')[0], enemyElements(enemy)),
   } : { ...target, advantage: 0 }, [enemy, enemyLevel, enemyDef, enemyBreakInfo, target]);
@@ -959,7 +959,7 @@ export default function Builds() {
                     role="note"
                     onClick={(event) => showHint(
                       enemyBreakInfo.canBreak && enemyBreakInfo.break > 0
-                        ? [`架势条 ${enemyBreakInfo.break}。缺少完整逐击削韧依据，不估算破坏时点。`,
+                        ? [`架势条 ${enemyBreakInfo.break}。破坏期间受到的伤害基础提高 ${enemyBreakBonus}%。此页按全程破架势开关计算，不估算破坏时点。`,
                           ...evaluation.stagger.map(s => {
                             if (s.windows) return `${s.label}（${s.element ?? '全部'}）：` + s.windows.map(w =>
                               `${w.row ? `第${w.row}行` : '准备期'} ${w.start}秒起 ${s.percent}% × ${w.stacks}层，刷新至${Number(w.end.toFixed(3))}秒`).join('；');

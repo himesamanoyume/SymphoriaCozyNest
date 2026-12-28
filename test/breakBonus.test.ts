@@ -10,6 +10,15 @@ const overload = { ...normal, key: "o", name: "", label: "", sourceText: "", typ
 const truth = { ...normal, key: "t", name: "", label: "", sourceText: "", type: "true" as const };
 
 describe("Break 增伤", () => {
+  it('目标基础50%与同属性加算，非超限再乘第二项，未破或不可破均不生效',()=>{
+    const enemy={...target,broken:true,baseBreakDamage:50};
+    const mods={breakDamage:20,breakNonOverload:60};
+    expect(computeDamage(normal,totals,60,enemy,mods).normal).toBe(8160);
+    expect(computeDamage(truth,totals,60,enemy,mods).normal).toBe(8160);
+    expect(computeDamage(overload,totals,60,enemy,mods).normal).toBe(5100);
+    expect(computeDamage(normal,totals,60,{...enemy,canBreak:false},mods).normal).toBe(3000);
+    expect(computeDamage(normal,totals,60,{...enemy,broken:false},mods).normal).toBe(3000);
+  });
   it("解析架势破坏期间的增伤（叠层只算第一层）", () => {
     expect(parseBreakBonus("使敌方架势被破坏期间受到的非超限伤害提高10%，至多可叠加6层")).toEqual({ damage: 0, nonOverload: 10 });
     expect(parseBreakBonus("目标架势被破坏期间受到的伤害提高15%")).toEqual({ damage: 15, nonOverload: 0 });

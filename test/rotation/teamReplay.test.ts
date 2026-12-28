@@ -462,6 +462,20 @@ it('多轮光束、种子落地和窗口冲突保留时限内实际前缀',()=>{
   }
 });
 
+it('正式目标击破当击不预付基础增幅，下一击开始享受50%，无模板目标保留手填口径',()=>{
+  const {actors,pet,replay}=example('500295');
+  const run=(id:string,points:number)=>{
+    const waves=targetWave(1e9,id,0);
+    waves[0].enemies[0].toughness=points;
+    return simulateRotation({actors,data:catalog.data,segments:replay([pet]),effects:[],waves}).rows.filter(r=>!r.derived);
+  };
+  const normal=run('300082',1e6),broken=run('300082',1),custom=run('',1);
+  expect(broken[0].damage).toBe(normal[0].damage);
+  expect(broken[0].enemies[0].toughness).toBe(0);
+  expect(broken[1].damage/normal[1].damage).toBeCloseTo(1.5,2);
+  expect(custom[1].damage).toBe(normal[1].damage);
+});
+
 it('高热按各自跳转帧判定，跨界后水伤仍可吃到新暴击率，火伤沿用同档削韧',()=>{
   for(const [id,check,cold,hot,count] of [['500293',1333,1367,1350,3],['500294',3050,3133,3117,3],['500295',2517,2617,2600,6]] as const){
     const {pet,run,replay}=example(id);

@@ -90,7 +90,9 @@ def verify_framework(root, methods, tables):
         mapping={x['name']:slots[start+i] for i,x in enumerate(rows) if x['name'].startswith(('GetOutput','get_'))}
         check(mapping['GetOutputDamage']==0x68c92b0 and mapping['GetOutputRealDamage']==0x68cd9f0,'output position')
         fields={'DamageType_StackOverLimit':0x5c,'DEF':0x68,'PIERCING':0x70,'PERPIERCING':0x78,
-                'SHOOT_DMGUP':0x90,'SUFFER_DMGDOWN':0x94,'MASTERY':0xe4,'MASTERY_CONSTANT':0x170,'MASTERY_CONSTANT_1':0x174}
+                'SHOOT_DMGUP':0x90,'SUFFER_DMGDOWN':0x94,'SHOOT_HEALUP':0x98,'SUFFER_HEALUP':0x9c,
+                'WP_BREAK_DMGUP':0xb8,'WP_BREAK_DIRECT_DMGUP':0xbc,'ETag_System':0x180,
+                'MASTERY':0xe4,'MASTERY_CONSTANT':0x170,'MASTERY_CONSTANT_1':0x174}
         for field, offset in fields.items():
             a=mapping['get_'+field]
             check(a in starts and any(i.mnemonic.startswith('mov') and i.disp==offset for i in instructions(a,125)),field)
@@ -105,6 +107,31 @@ def verify_framework(root, methods, tables):
             check(instructions(address,10)[0].mnemonic==op,'formula instruction')
         check(struct.unpack('<d',pe.get_data(0xd4ebb80,8))[0]==0.5,'round midpoint')
         check(0xedb0 in calls(0x68d040f,14) and 0x17168a0 in calls(0x68d62ef,12),'weakness rounding calls')
+        def operation(address, mnemonic, operands):
+            op=instructions(address,15)[0]
+            check((op.mnemonic,op.op_str)==(mnemonic,operands),hex(address)+' '+mnemonic)
+
+        # Ordinary healing skips these two terms for ETag_System. The talent multiplier is not inferred here.
+        check(mapping['GetOutputHeal']==0x68cc590 and instructions(0x68cc8a2,10)[0].disp==0x180,'system heal tag')
+        operation(0x68cc9fd,'maxss','xmm11, xmm8')
+        operation(0x68ccac1,'jne','0x68ccb36')
+        for address, offset in [(0x68ccad2,0x98),(0x68ccafa,0x9c),(0x68cad95,0xb8),(0x68cae69,0xbc),
+                                (0x68ce20e,0xb8),(0x68ce279,0xbc)]:
+            target,=calls(address,5)
+            check(any(op.disp==offset and op.mnemonic=='mov' for op in instructions(target,125)),hex(address)+' attribute')
+        operation(0x68ccb23,'addss','xmm6, xmm8')
+        operation(0x68ccb2b,'addss','xmm7, xmm6')
+        operation(0x68ccb2f,'mulss','xmm7, xmm11')
+        operation(0x68ccc5d,'call','0xedb0')
+        operation(0x68c9a61,'comiss','xmm10, xmm8')
+        operation(0x68cde6d,'maxss','xmm6, xmm8')
+        operation(0x68ca94b,'mulss','xmm6, xmm10')
+        operation(0x68cacd2,'comiss','xmm9, xmm8')
+        operation(0x68cacd8,'movaps','xmm9, xmm8')
+        operation(0x68cad78,'je','0x68cae94')
+        operation(0x68cae3c,'mulss','xmm6, xmm0')
+        operation(0x68cae50,'je','0x68cae94')
+        operation(0x68cae90,'mulss','xmm6, xmm1')
         for address in [0xedea,0x1716912]:
             op=instructions(address,4)[0]
             check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')

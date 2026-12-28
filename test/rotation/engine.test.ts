@@ -858,7 +858,8 @@ describe('排轴模拟', () => {
       waves: [{ id: 'w', name: '首领', gapMs: 0, enemies: [enemy(id, 10000, { toughness: 1, toughnessMax: 2750, canBreak: true })] }],
     });
     expect(result.rows.map(row => row.enemies[0].brokenRemainingMs)).toEqual([ms, 1, 0]);
-    expect(result.rows.map(row => row.damage)).toEqual([1000, 1500, 1000]);
+    // 敌人模板50%与手填50%加算；到期当击两项同时失效。
+    expect(result.rows.map(row => row.damage)).toEqual([1000, 2000, 1000]);
     expect(result.rows[2].enemies[0].toughness).toBe(2750 - 188);
   });
 
