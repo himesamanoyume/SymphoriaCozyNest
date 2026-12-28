@@ -47,7 +47,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
     });
     const key = team.map((m, i) => {
       const e = effects[i];
-      return `${m.heroId}:${m.grade}:${m.pet}` + (i === might ? ':might' : '') + (e ? `:${+e.basic}:${+e.spend}` : '');
+      return `${m.heroId}:${m.grade}:${m.level}:${m.pet}:${m.petBuild?.level??''}` + (i === might ? ':might' : '') + (e ? `:${+e.basic}:${+e.spend}` : '');
     }).join('|');
     const known = cache.get(key);
     if (known) return known;

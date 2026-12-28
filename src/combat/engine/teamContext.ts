@@ -52,6 +52,8 @@ export function searchContextCache() {
   return {
     compile, refId,
     casts: new WeakMap<SupportPlan, ReturnType<typeof replayCasts>[]>(),
+    byPlan: new WeakMap<SupportPlan, {casts:ReturnType<typeof replayCasts>;layers:LayerInput}[]>(),
+    prepared: new WeakMap<SupportPlan, {key:string;gear:ReturnType<typeof prepareSupportGear>}>(),
     baseCasts: new Map<string, ReturnType<typeof gradedCasts>>(),
     routes: new Map<string, { casts: ReturnType<typeof replayCasts>; layers: LayerInput }>(),
     transfers: new WeakMap<LayerInput, ReturnType<typeof preparedSkills>>(),
@@ -131,7 +133,9 @@ export function collectTeamContext(
       ...(dark?{vulnerability:{all:0,elements:{},resistanceReduction:darkResidue.reduction}}:{defenseReduction:water*waterResonance.reduction})});
   }
   const localPayments = team.map((_, i) => i === mainIndex ? undefined : support?.payments.filter(p => p.member === i && p.count > 0));
-  const routes = team.map((member, i) => {
+  // 求解中的计划已经按站位、角色、等级和实际付款隔离；换装只重放装备事件。
+  const knownRoutes=originalPlan&&cache?.byPlan.get(originalPlan);
+  const routes = knownRoutes ?? team.map((member, i) => {
     if (i === mainIndex) return { casts: [], layers: { ...mainLayers, ...battle } };
     const skills = heroSkills[member.heroId]?.skills ?? [], levels = skillSelections[member.heroId];
     if (!support) {
@@ -163,6 +167,7 @@ export function collectTeamContext(
     return route;
   });
   const plans = routes.map(r => r.casts);
+  if(originalPlan&&!knownRoutes)cache?.byPlan.set(originalPlan,routes);
   const memberLayerInputs = routes.map(r => r.layers);
   if (originalPlan) cache?.casts.set(originalPlan, plans);
 
@@ -403,7 +408,15 @@ export function collectTeamContext(
     if (buff.overloadElement) mergeMods({ overloadElement: buff.overloadElement }, label, buff.text);
     if (!buff.structured) mergeMods(parseTeamMods(buff.text, { ...opts, isPartner: partner }, layers), label, buff.text);
   }
-  const preparedGear = support?.steps ? prepareSupportGear(support, plans, gear, cache?.compile) : undefined;
+  const prepare = (plan:SupportPlan) => {
+    const key=cache && gear.map(group=>group.map(s=>`${s.id}:${s.level}`).join(',')).join('|');
+    const known=cache?.prepared.get(plan);
+    if(known && known.key===key)return known.gear;
+    const result=prepareSupportGear(plan,plans,gear,cache?.compile);
+    if(key)cache?.prepared.set(plan,{key,gear:result});
+    return result;
+  };
+  const preparedGear = support?.steps ? prepare(support) : undefined;
   const context = { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs,
     priorDebuffs: earlier.size ? [...earlier.values()] : undefined };
   if (mainLayers.shieldEvents) {

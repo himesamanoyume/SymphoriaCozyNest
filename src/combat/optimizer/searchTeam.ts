@@ -369,13 +369,18 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
 
   // 一个求解任务内输出轴不变，按开场库存复用消费结果，不为每套装备分配完整账本。
   const resourcePlans = new Map<string, ReturnType<typeof prepareMain>>();
+  const preparedPlans = new WeakMap<SupportPlan, ReturnType<typeof prepareMain>>();
   const mainFor = (entries: AxisEntry[], support: SupportPlan) => {
+    const prepared = preparedPlans.get(support);
+    if (prepared) return prepared;
     const key = ledgerKey(hero.id, support);
-    const known = resourcePlans.get(key);
-    if (known) return known;
-    const result = prepareMain(entries, support);
-    if (resourcePlans.size >= 96) resourcePlans.clear();
-    resourcePlans.set(key, result);
+    let result = resourcePlans.get(key);
+    if (!result) {
+      result = prepareMain(entries, support);
+      if (resourcePlans.size >= 96) resourcePlans.clear();
+      resourcePlans.set(key, result);
+    }
+    preparedPlans.set(support,result);
     return result;
   };
   const programs=new Map<string,{skills:ReturnType<typeof mainSkillProgram>;timeline:ReturnType<typeof timelineCache>}>();
@@ -400,6 +405,9 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   // 轴首读取携带者牵绊、主控灵子、先手效果与特技实付，不读取后续支援动作。
   const openingScores = new Map<string, number>();
   const bondCache = new WeakMap<TeamMemberState, PetBond>();
+  // 逐只奇波复搜会反复构造同一套主控装备。仅在本轮按完整五槽和灵子复用牵绊，
+  // 培养与队友面板不参与角色向奇波的继承。不同牵绊等级仍要单独计算。
+  const outfitBonds = new Map<string, PetBond>();
   // 每个库存分支只保留最近一份基础上下文和试穿结果，生命周期随 planSupports 的整组淘汰。
   // 不按单个分支清空固定大小的表，否则 828 条分支换一件灵子就会从头重读全部技能。
   const contextCache = new WeakMap<SupportPlan, { key: string; gearKey: string; ctx: TeamContext }>();
@@ -436,7 +444,20 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   // 单次试穿的继承值不随准备分支变化。特技始终使用完整三维，团队固定牵绊按档位区分。
   const candidateInputs = (t: TeamMemberState[], full: boolean) => {
     const m = t[mainIndex];
+    const outfit = m.equipment.map(e=>e?`${e.id}:${e.level}:${e.star}:${e.quality}`:'-').join(',');
+    const buildKey = `${m.level}:${m.grade}:${refId(m.soul)}:${outfit}`;
+    const inheritKey = !full && m.pet && input.petBuildData?.pets[m.pet] && petMap[m.pet]
+      ? `${buildKey}:${input.preparation?.petFacts?.[m.pet]?.bondLevel??10}` : undefined;
+    if(inheritKey && !bondCache.has(m)) {
+      const cached=outfitBonds.get(inheritKey);
+      if(cached)bondCache.set(m,cached);
+    }
     const bonds = teamBonds(input, t, full ? undefined : bondCache, damageElements);
+    const bond=bonds[mainIndex];
+    if(inheritKey && bond && !outfitBonds.has(inheritKey)) {
+      if(outfitBonds.size>=4096)outfitBonds.clear();
+      outfitBonds.set(inheritKey,bond);
+    }
     const inherited = bonds.map(b => b ? `${b.level}:${b.pet[1]},${b.pet[3]},${b.pet[5]}` : '-');
     const bondKey = inherited.join('|');
     const setup = t.map(x => x.heroId ? `${x.pet}:${refId(x.petBuild)}` : '-').join('|');
@@ -444,7 +465,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     const left = supportSource(t[slots[0]], slots[0],bonds[slots[0]]), right = supportSource(t[slots[1]], slots[1],bonds[slots[1]]);
     const key = `${refId(m.petBuild)}:${refId(m.soul)}|${left.key}|${right.key}|${contextBonds}`;
     const gearKey = `${left.gearKey}|${right.gearKey}`;
-    return { bonds, bondKey, setup, left, right, key, gearKey };
+    return { bonds, bondKey, setup, left, right, key, gearKey, buildKey };
   };
   const contextFor = (t: TeamMemberState[], inputs: ReturnType<typeof candidateInputs>, support?: SupportPlan, full = false) => {
     const { bonds, bondKey, left, right, key, gearKey } = inputs;
@@ -468,7 +489,26 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   // 资源分支不同不等于常驻面板不同。只在本次求解内共享相同主控配装、行动事实和有序属性包。
   // 装备事件仍按各自准备状态和库存重放，不能用常驻面板代替完整时间线输入。
   const statCache = new Map<string, StatsResult>();
-  const panelKeys = new WeakMap<StatBundle[], string>();
+  const panelKeys = new WeakMap<StatBundle[], number>();
+  // 长字符串只在首次遇到交接状态时比较；编号不重复使用，清表后只会少命中。
+  let nextInput=0;
+  const inputIds=new Map<string,number>();
+  const inputId=(text:string)=>{
+    const known=inputIds.get(text);
+    if(known!==undefined)return known;
+    if(inputIds.size>=8192)inputIds.clear();
+    inputIds.set(text,++nextInput);
+    return nextInput;
+  };
+  const gearIds=new WeakMap<object,number>();
+  function gearId(gear:StatsResult['preparedGear']) {
+    if(!gear)return 0;
+    const known=gearIds.get(gear);
+    if(known!==undefined)return known;
+    const id=inputId(gear.key);
+    gearIds.set(gear,id);
+    return id;
+  }
   // 同一求解内，仅合并已完全相同的主控数值输入。队友支援账、奇波特技和排名仍逐候选保留。
   const heroScores = new Map<string, number>();
   let reused = 0;
@@ -482,6 +522,31 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     return key;
   }
   interface SharedScore { total?: number }
+  // 同一组支援路线反复换主控装备时，预先标出完全同分的分支。只共享数值计算，
+  // 保留第一条的原始付款、回放顺序和评估计数；继承属性、技能时钟或套装变化即重建。
+  const equivalentPlans = new WeakMap<SupportPlan[], { key:string; plans?:SupportPlan[] }>();
+  function distinctPlans(t:TeamMemberState[], inputs:ReturnType<typeof candidateInputs>, plans:SupportPlan[]) {
+    if(plans.length<2)return plans;
+    const key=`${inputs.key}|${inputs.gearKey}`;
+    const known=equivalentPlans.get(plans);
+    if(known?.key!==key) {
+      equivalentPlans.set(plans,{key});
+      return plans;
+    }
+    if(known.plans)return known.plans;
+    const seen=new Set<string>();
+    const distinct=plans.filter(plan=>{
+      const {main,ctx}=contextFor(t,inputs,plan);
+      const gear=ctx.preparedGear;
+      const score=JSON.stringify([refId(main!.axisResult),ctx.bundles.map(b=>[b.attributes,!!b.permanentBond]),ctx.mods,
+        gear?.shared?.id,gear?.shared?.level,gear?.key,plan.petPaid,plan.petPrior,plan.petSupply,ctx.priorDebuffs]);
+      if(seen.has(score))return false;
+      seen.add(score);
+      return true;
+    });
+    equivalentPlans.set(plans,{key,plans:distinct});
+    return distinct;
+  }
   const prepareEval = (t: TeamMemberState[], support?: SupportPlan, full = false, pending?: Map<string, SharedScore>, inputs = candidateInputs(t,full)): EvalPlan => {
     const context = contextFor(t, inputs, support, full);
     const m = t[mainIndex];
@@ -490,11 +555,11 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     if (axis && !full) {
       let panel = panelKeys.get(ctx.bundles);
       if (!panel) {
-        panel = JSON.stringify([facts, ctx.bundles.map(b => b.attributes)]);
+        panel = inputId(JSON.stringify([facts.healthEvents,facts.highHp,ctx.bundles.map(b => [b.attributes,!!b.permanentBond])]));
         panelKeys.set(ctx.bundles, panel);
       }
       const shared = ctx.preparedGear?.shared;
-      key = `${m.level}:${m.grade}:${refId(m.equipment)}:${refId(m.soul)}:${shared?.id}:${shared?.level}:${panel}`;
+      key = `${inputs.buildKey}:${shared?.id}:${shared?.level}:${panel}`;
     }
     let stats = statCache.get(key);
     if (!stats) {
@@ -504,7 +569,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       if (statCache.size >= 256) statCache.clear();
       if (key) statCache.set(key, stats);
     } else if (stats.preparedGear !== ctx.preparedGear) stats = { ...stats, preparedGear: ctx.preparedGear };
-    const mods = mergeTeamMods(ctx.mods, stats.selfMods);
+    const mods = axis && !full && !Object.keys(stats.selfMods).length ? ctx.mods : mergeTeamMods(ctx.mods, stats.selfMods);
     const requests: DamageRequest[] = [];
 
     // 1. 输出轴：每段一次伤害，轴内记账仍在 JS（按批内顺序取回期望伤害）。
@@ -525,7 +590,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
         }
       }
       // totals 唯一标识同一份常驻面板及其装备规则。交接、账本或敌方乘区不同都须重新计算。
-      const scoreKey = full ? undefined : `${refId(stats.totals)}:${refId(axisResult)}:${+!!m.pet}:${m.level}:${modKey(mods)}:${stats.preparedGear?.key ?? ''}`;
+      const scoreKey = full ? undefined : `${refId(stats.totals)}:${refId(axisResult)}:${+!!m.pet}:${m.level}:${modKey(mods)}:${gearId(stats.preparedGear)}`;
       const result = (total: number): EvalResult => ({ stats, mods, marks: ctx.marks, support,
         coverage: axisResult.coverage, missingMarks: axisResult.missing, blockedRows: axisResult.blockedRows,
         heroScore: total, petScore: petDamage, score: total + petDamage });
@@ -601,7 +666,13 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     try {
       for (const [index, trial] of trials.entries()) {
         const inputs = candidateInputs(trial,false);
-        for (const support of axis ? supportFor(trial) : [undefined]) {
+        const plans=axis ? supportFor(trial) : undefined;
+        const selected=plans ? distinctPlans(trial,inputs,plans) : [undefined];
+        if(plans) {
+          reused+=plans.length-selected.length;
+          evaluated+=plans.length-selected.length;
+        }
+        for (const support of selected) {
           if (signal && performance.now() >= deadline) await yieldToBrowser();
           const plan = prepareEval(trial, support, false, pending, inputs);
           batch.plans.push({ index, plan });
