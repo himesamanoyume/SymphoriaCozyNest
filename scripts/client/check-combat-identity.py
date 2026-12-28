@@ -175,6 +175,22 @@ def verify_framework(root, methods, tables):
         operation(0x18ba6ef,'call','0x1fb8200')
         operation(0x18ba72a,'call','0x1fb60f0')
         for site in (0x18b9040,0x18b907b,0x18b90b2,0x18b90e9): operation(site,'call','0x1fb8430')
+        # Trigger condition selectors, not skill player indices. Each reads the trigger context.
+        locate('TriggerElement','CheckCondition',138,0x1951e70)
+        for name,entry,selector in [('CanNormalTrigger',0x1951840,1),('CanZeroTrigger',0x1951e10,2),
+                                    ('CanFinishTrigger',0x19517e0,3)]:
+            locate('TriggerElement',name,138,entry)
+            operation(entry+0x41,'mov','r8, qword ptr [rbx + 0x238]')
+            operation(entry+0x4b,'mov',f'edx, {selector}')
+            operation(entry+0x55,'jmp','0x1951e70')
+        operation(0x1951fc5,'je','0x1952018')
+        operation(0x1951fca,'je','0x1951fe0')
+        # Table lookup uses 1000 + positive target minus attacker level, independently for stagger.
+        operation(0x68ca73e,'sub','ebx, eax')
+        operation(0x68ca76c,'lea','r9d, [rbx + 0x3e8]')
+        operation(0x68d60ec,'lea','r9d, [rbx + 0x3e8]')
+        operation(0x68ca7a4,'add','eax, 0x64')
+        operation(0x68ca7b0,'lea','ecx, [rax + rax*4]')
         for address in [0xedea,0x1716912]:
             op=instructions(address,4)[0]
             check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')
