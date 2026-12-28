@@ -1,5 +1,5 @@
 import rules from '../../data/combat-rules.json';
-import { basisValue, computeHeal } from '../../logic/damage';
+import { basisValue, computeHeal, computeShield } from '../../logic/damage';
 import type { FactorDef } from '../../logic/petBuild';
 import type { DamageBasis } from '../../logic/skills';
 import { petCondition } from '../rules/petConditions';
@@ -79,7 +79,7 @@ export function petRecovery(skill: string, panel: Readonly<Record<string, number
   const totals = { ...panel, '23': bonus, '3': (panel['3'] ?? 0) - ((facts?.elapsed ?? 0) < 15 && factors.some(f => f.id === '531053') ? 45 : 0) };
   return effects.map((effect, index) => {
     const basis = effect.basis as DamageBasis;
-    const unit = effect.kind === 'shield' ? Math.round(basisValue(totals, basis) * effect.ratio / 100)
+    const unit = effect.kind === 'shield' ? computeShield(basisValue(totals, basis) * effect.ratio / 100,totals)
       : computeHeal({ key: `${skill}:${index}`, label: '奇波治疗', sourceText: '', basis, ratio: effect.ratio }, totals);
     return { ...effect, unit, total: unit * effect.ticks };
   });
@@ -120,5 +120,5 @@ export function petRecoveryText(skill: string, panel: Readonly<Record<string, nu
     parts.push(`奇波自疗 ${self.unit}${ticks}`);
   }
   const assumption = factors.some(f => patient[f.id]) ? `，耐心按施放时先叠${patience(facts)}层` : '';
-  return `\n按本奇波常驻面板估算${assumption}：${parts.join('；')}。未计受疗方加成与溢出，不计入输出伤害。`;
+  return `\n按本奇波常驻面板估算${assumption}：${parts.join('；')}。未计受益者的受疗、受盾加成与溢出，不计入输出伤害。`;
 }

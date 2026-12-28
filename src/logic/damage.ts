@@ -509,6 +509,14 @@ export function computeDamage(
   };
 }
 
+/** 新建普通数值盾：目标强效和受盾增幅相加，再乘施盾增幅。已授予的盾移交时不重算。 */
+export function computeShield(raw:number, source:Readonly<Record<string,number>>, target:Readonly<Record<string,number>>={}) {
+  const f=Math.fround;
+  const received=f(f(1+f((target[124]??0)/10000))+f((target[123]??0)/10000));
+  const outgoing=f(1+f((source[122]??0)/10000));
+  return Math.max(1,Math.floor(f(f(f(raw)*received)*outgoing)));
+}
+
 /** 普通治疗：基础值至少为一，来源23与受益者24相加。特殊天赋仍按额外倍率估算。 */
 export function computeHeal(
   component: HealComponent,

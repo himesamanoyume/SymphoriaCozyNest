@@ -3,7 +3,7 @@ import { compileSkills } from '../../src/combat/axisCompiler';
 import { actionOf } from '../../src/combat/engine/casts';
 import { teamReplay } from '../../src/combat/replayTeam';
 import { inheritedShield, shieldAmount } from '../../src/combat/rules/katalu';
-import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { computeShield, DEFAULT_TARGET } from '../../src/logic/damage';
 import { computeStats } from '../../src/logic/stats';
 import { timelineCache } from '../../src/combat/engine/timeline';
 import { mainLedger } from '../../src/combat/engine/axisFacts';
@@ -19,14 +19,21 @@ const actor = (heroId: string, grade: number, soul?: string): TeamMemberState =>
 const base = { data, hero, heroSkills: heroes, mainIndex: 0, petMap: {}, soulData: read('soulessence'), battle: {}, targetFor: () => DEFAULT_TARGET };
 const run = (grade: number, ids: string[], soul?: string) => teamReplay({ ...base, axis: ids.map(body) })([actor(hero.id, grade, soul)]);
 
+it('创建数值盾按受盾与强效相加再乘施盾，先向下取整、最低一点',()=>{
+  expect(computeShield(100.99,{})).toBe(100);
+  expect(computeShield(0.4,{})).toBe(1);
+  expect(computeShield(100,{122:2000,123:9999},{122:9999,123:3000,124:1000})).toBe(168);
+  expect(computeShield(100,{122:2000})).toBe(120);
+});
+
 it('反击盾末组之后才生效，精准防御读基础防御，重击读常驻防御；两类反击刷新，星决共存不翻倍', () => {
   const result = run(4, ['108005102', '108005104', '108005156', '108005157', '108005152', '108005154', '108005158'], '10170');
   const { stats, axisResult: { rows } } = result;
   expect(rows.map(r => r.shield)).toEqual([undefined, 'heavy', undefined, 'guard', 'ultimate', undefined, undefined]);
   expect(rows.map(r => r.snapshot!.panel['21'])).toEqual([0, 0, 1000, 1000, 1000, 1000, 1000]);
-  expect(rows[1].note).toContain(`理论盾量 ${Math.round(stats.totals['3'] * 2)}`);
-  expect(rows[3].note).toContain(`理论盾量 ${Math.round(stats.whiteTotals['3'] * 2)}`);
-  expect(rows[4].note).toContain(`理论盾量 ${Math.round(stats.totals['3'] * 4)}`);
+  expect(rows[1].note).toContain(`理论盾量 ${Math.floor(stats.totals['3'] * 2)}`);
+  expect(rows[3].note).toContain(`理论盾量 ${Math.floor(stats.whiteTotals['3'] * 2)}`);
+  expect(rows[4].note).toContain(`理论盾量 ${Math.floor(stats.totals['3'] * 4)}`);
   expect(rows[4].note).toContain('永久');
   expect(shieldAmount('guard', stats)).toBeLessThan(shieldAmount('heavy', stats));
   expect(rows[2].snapshot!.panel).toMatchObject({ 222: 1000, 22: 2000 });
@@ -42,7 +49,7 @@ it('法兰塔二定弦盾只给追击者，入场与连按共享首次，失败�
   const enter = part('21:seg:0');
   const show = teamReplay({ ...base, hero: wing, axis: [...chase, enter, ...chase, enter] });
   const result = show([actor(wing.id, 2)]);
-  expect(result.shields).toMatchObject([{ kind: '11100132', row: chase.length + 1, targets: [0], amount: Math.round(result.stats.totals['5'] / 10) }]);
+  expect(result.shields).toMatchObject([{ kind: '11100132', row: chase.length + 1, targets: [0], amount: Math.floor(result.stats.totals['5'] / 10) }]);
   expect(show([actor(wing.id, 1)]).shields).toEqual([]);
   const counter = options.filter(d => actionOf(d) === '完美招架' && !d.reference).map(d => part(d.key.slice(6)));
   expect(counter.length).toBeGreaterThan(0);
@@ -66,7 +73,7 @@ it('星携触发的灵子全队盾不能替代卡塔露技能盾，也不能解�
   const mark = components.find(d => d.key === '10800512:mark:地')!;
   const r = teamReplay({ ...base, axis: [{ ...body('108005086'), component: leave, produce: { 地: 1 } },
     body('108005129'), { ...body('108005129'), component: mark }] })([actor(hero.id, 6, '10216')]);
-  expect(r.shields).toMatchObject([{ row: 1, kind: '1900780', targets: [0], amount: Math.round(r.stats.totals['5'] * 0.13) }]);
+  expect(r.shields).toMatchObject([{ row: 1, kind: '1900780', targets: [0], amount: Math.floor(r.stats.totals['5'] * 0.13) }]);
   expect(r.axisResult.rows.at(-1)?.blocked).toContain('需要卡塔露技能护盾');
   expect(r.axisResult.paid).toEqual({});
   expect(r.axisResult.rows.every(x => !x.shield)).toBe(true);
@@ -87,7 +94,7 @@ it('耕种之时按来源生命逐星授予；离场交接先后改变攀高的�
     const hp = computeStats(data, data.heroes.find(h => h.id === source.heroId)!, { ...source, favorability: 1 }, [], base.soulData).totals['5'];
     const replay = (leaveShield: 'before' | 'after') => teamReplay({ ...base, axis, mainIndex: 1, preparation: { leaveShield } })([source, main]);
     const before = replay('before'), after = replay('after');
-    expect(before.shields).toMatchObject([{ row: 0, kind: '1900780', source: 0, active: 0, targets: [0, 1], amount: Math.round(hp * ratio / 10000) }]);
+    expect(before.shields).toMatchObject([{ row: 0, kind: '1900780', source: 0, active: 0, targets: [0, 1], amount: Math.floor(hp * ratio / 10000) }]);
     expect(after.shields[0]).toMatchObject({ source: 0, active: 1, amount: before.shields[0].amount });
     expect(cub(before)).toHaveLength(0);
     expect(cub(after)).toMatchObject([{ attributes: { 1001: 2000 } }]);
@@ -132,7 +139,7 @@ it('生息低生命首次获盾才触发灵子，遇到星决刷新不重复加�
   main.equipment = [null, null, null, equip('1466911'), equip('1467711')];
   const replay = (lowHp: boolean) => teamReplay({ ...base, battle: { lowHp }, axis: [basic, body('108005152')] })([main]);
   const r = replay(true);
-  expect(r.shields).toMatchObject([{ kind: '1005', amount: Math.round(r.stats.totals['5'] * 0.1) }, { kind: 'ultimate' }]);
+  expect(r.shields).toMatchObject([{ kind: '1005', amount: Math.floor(r.stats.totals['5'] * 0.1) }, { kind: 'ultimate' }]);
   expect(r.axisResult.rows[0].snapshot!.panel['21']).toBe(0);
   expect(cub(r)).toMatchObject([{ stacks: 1, attributes: { 1001: 2000 } }]);
   expect(replay(false).shields.map(s => s.kind)).toEqual(['ultimate']);

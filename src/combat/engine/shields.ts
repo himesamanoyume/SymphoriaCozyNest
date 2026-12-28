@@ -3,6 +3,7 @@ import type { PartyPanels } from './partyPanels';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { inheritedShield, shieldAmount, supportShield, type ShieldKind } from '../rules/katalu';
 import { valuesFor } from '../rules/values';
+import { computeShield } from '../../logic/damage';
 
 interface ShieldReceipt {
   /** 0 为准备或轴首，其余为原始编辑轴行号。 */
@@ -22,14 +23,22 @@ export function shieldReport({ panel, party, team, main, stats }: PartyPanels, p
     && !team.some(m => m.heroId === '108005' || (m.heroId === '111001' && m.grade >= 2)))) return receipts;
   function chaseShield(source: number, row: number) {
     const hp = panel(source).totals['5'];
-    receipts.push({ source, row, active: source, targets: [source], kind: '11100132', amount: Math.round(hp * 0.1),
+    const stats=panel(source).totals;
+    receipts.push({ source, row, active: source, targets: [source], kind: '11100132', amount: computeShield(hp * 0.1,stats,stats),
       detail: `二定弦追击命中，按常驻生命上限 ${hp.toFixed(2)} × 10% 估算，当前生命未知。10秒内至多一次，无时间戳只计首次，不移交` });
   }
   function fromHealth(source: number, active: number, row: number, kind: '1900780' | '1005', level: number, detail: string) {
     const ratio = valuesFor(kind, level)[kind === '1005' ? 2 : 0];
     const hp = panel(source).totals['5'];
-    receipts.push({ row, source, active, kind, targets: kind === '1005' ? [source] : party,
-      amount: Math.round(hp * ratio / 10000), detail: `${detail}，按来源生命上限 ${hp.toFixed(2)} × ${ratio / 100}%` });
+    const groups=new Map<number,number[]>();
+    for(const target of kind==='1005'?[source]:party) {
+      const amount=computeShield(hp*ratio/10000,panel(source).totals,panel(target).totals);
+      const targets=groups.get(amount)??[];
+      targets.push(target);
+      groups.set(amount,targets);
+    }
+    for(const [amount,targets] of groups)receipts.push({ row, source, active, kind, targets,
+      amount, detail: `${detail}，按来源生命上限 ${hp.toFixed(2)} × ${ratio / 100}%` });
   }
   function skill(source: number, row: number, kind: ShieldKind, inherited: boolean) {
     const label = kind === 'ultimate' ? '星决独立盾' : kind === 'guard' ? '精准防御（与重击互刷）' : '重击（与精准防御互刷）';

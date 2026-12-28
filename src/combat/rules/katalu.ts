@@ -2,6 +2,7 @@ import type { DamageComponent } from '../../logic/skills';
 import type { StatsResult } from '../../logic/stats';
 import type { SupportAction, SupportPlan, SupportStep } from '../optimizer/supportPlan';
 import { actionOf } from '../engine/casts';
+import { computeShield } from '../../logic/damage';
 
 /** 重击与精准防御只在反击末组命中后获得，星决在施放时获得。其他护盾不能授权星鸣。 */
 export function skillShield(d: DamageComponent, start: boolean) {
@@ -50,5 +51,5 @@ export function shieldBenefits(grade: number) {
 /** 按技能正文计算单次理论盾量。与实际吸收量、盾破时点、独立乘区无关。 */
 export function shieldAmount(kind: ShieldKind, stats: Pick<StatsResult, 'totals' | 'whiteTotals'>) {
   const defense = (kind === 'guard' ? stats.whiteTotals : stats.totals)['3'];
-  return Math.round(defense * (kind === 'ultimate' ? 4 : 2));
+  return computeShield(defense * (kind === 'ultimate' ? 4 : 2),stats.totals,stats.totals);
 }
