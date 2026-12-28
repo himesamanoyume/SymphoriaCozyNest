@@ -132,11 +132,54 @@ def verify_framework(root, methods, tables):
         operation(0x68cae3c,'mulss','xmm6, xmm0')
         operation(0x68cae50,'je','0x68cae94')
         operation(0x68cae90,'mulss','xmm6, xmm1')
+        # Match the three gameplay call sites and their neighbours independently. The offsets
+        # below are local to these groups; even within BaseElement the order changes.
+        main=tables['Assembly-CSharp'][0]
+        gameplay={}
+        def locate(owner, name, delta, address):
+            method,=[x for x in methods if x['owner']==WORLD+owner and x['name']==name]
+            index=int(method['token'],16)-0x06000001-delta
+            check(0<=index<len(main) and main[index]==address and address in starts, owner+'.'+name)
+            gameplay[owner+'.'+name]=hex(address)
+
+        locate('FormulaUtility','Calculate',207,0x2042e00)
+        operation(0x20430eb,'call','0x68c7aa0')
+        for owner, name, entry, site in [('DamageElement','Execute',0x190b800,0x190bb7c),
+                                         ('DotDamageElement','ExecuteDamage',0x1912eb0,0x1913197),
+                                         ('DotDamageElement','ExecuteEndDamage',0x19133d0,0x19136ad)]:
+            locate(owner,name,132,entry)
+            operation(site,'call',hex(mapping['GetOutput']))
+        locate('DamageElementBase','ExecuteKnock',132,0x1908800)
+        locate('DamageElementBase','PlayHitEffect',132,0x19095f0)
+        for direct, periodic, target in [(0x190bfba,0x191334d,0x1908800),(0x190c02f,0x1913357,0x19095f0)]:
+            for site in (direct,periodic): operation(site,'call',hex(target))
+        locate('DotDamageElement','OnUpdate',132,0x1913e70)
+        locate('DotDamageElement','Execute',132,0x19138d0)
+        locate('DamageElementBase','CreateCriticalRandom',132,0x19082d0)
+        locate('DotDamageElement','IsBlockedByImmuneElement',132,0x1913a20)
+        operation(0x191392e,'cmp','byte ptr [rbx + 0x334], 0')
+        operation(0x1913959,'jmp','0x1912eb0')
+        operation(0x1913ff8,'setg','al')
+        operation(0x1914058,'inc','dword ptr [rsi + 0x33c]')
+        for site,target in [(0x1914063,0x19082d0),(0x191406d,0x1913a20),(0x19140a0,0x1912eb0),
+                            (0x19140eb,0x19082d0),(0x19140f5,0x1913a20),(0x1914128,0x19133d0)]:
+            operation(site,'call',hex(target))
+        locate('BaseElement','DoSnapshot',137,0x18b2680)
+        locate('BaseElement','TrySnapshot',137,0x18ba610)
+        locate('BaseElement','RemoveSnapShot',137,0x18b8f70)
+        locate('SnapshotPropertyManager','HasSnapshot',199,0x1fb8200)
+        locate('SnapshotPropertyManager','AddSnapshot',199,0x1fb60f0)
+        locate('SnapshotPropertyManager','RemoveSnapShot',199,0x1fb8430)
+        operation(0x190b914,'call','0x18b2680')
+        for site in (0x18b2784,0x18b27a9,0x18b27ce,0x18b27f3): operation(site,'call','0x18ba610')
+        operation(0x18ba6ef,'call','0x1fb8200')
+        operation(0x18ba72a,'call','0x1fb60f0')
+        for site in (0x18b9040,0x18b907b,0x18b90b2,0x18b90e9): operation(site,'call','0x1fb8430')
         for address in [0xedea,0x1716912]:
             op=instructions(address,4)[0]
             check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')
         return dict(firstSlot=start+1,outputs={k:hex(v) for k,v in mapping.items() if k.startswith('GetOutput')},fields=fields,
-                    scope='Static fallback only; runtime overrides and other classes are not mapped.')
+                    gameplay=gameplay,scope='Static fallback only; only the listed local matches are checked. Runtime overrides are unknown.')
 
 
 def read_export(folder, tables):
