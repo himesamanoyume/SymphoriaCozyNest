@@ -33,6 +33,8 @@ it('逐步单精度保留半点两侧差异，暴击必须在克制之前乘入'
   expect(damageScalars(hit,{1:1000,21:25},100,target).normal).toBe(1003);
   // 103.19999695 × 1.5 × 1.25 = 193.49998474，先克制则得到 193.5。
   expect(damageScalars(hit,{1:100,21:320,7:10000,8:15000},100,{...target,advantage:1}).critical).toBe(193);
+  // 先乘压制会得到 11903.5，实际先暴击得到 11903.4990234375。
+  expect(damageScalars(hit,{1:8010,21:320,7:10000,8:15000},99,{...target,suppression:true}).critical).toBe(11903);
 });
 
 it('普通与超限分用强度和暴击，属性231只改变超限概率，真实伤害不暴击',()=>{

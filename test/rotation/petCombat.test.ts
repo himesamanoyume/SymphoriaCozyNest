@@ -352,6 +352,12 @@ it('特技的架势被破坏效率从下一击起只加给对应属性和命中�
   const result=simulateRotation({...input,waves:[{...input.waves[0],enemies:[enemy,enemy]}],data:{...data,weakBreak:{[id]:10000}},
     segments:[one,two,{...two,component:{...two.component,element:'火'}},{...two,delayMs:16000}]});
   expect(result.rows.map(r=>r.enemies.map(e=>e.toughness))).toEqual([[9900,10000],[9775,9900],[9675,9800],[9575,9700]]);
+  const boosted={...one,panel:{...one.panel,222:2000}};
+  const layered=simulateRotation({...input,waves:[{...input.waves[0],enemies:[enemy,enemy]}],data:{...data,weakBreak:{[id]:10000}},
+    effects:[{id:'both',kind:'efficiency',scope:'enemy',name:'受击',value:10,durationMs:15000,stacks:1}],
+    segments:[boosted,{...boosted,targets:2}]});
+  // 来源 1.2 × 受击 1.1 × 指定元素 1.25，仅第一只受过首击。
+  expect(layered.rows.map(r=>r.enemies.map(e=>e.toughness))).toEqual([[9868,10000],[9703,9868]]);
 });
 
 it('特技后自身状态按各自时限生效，首发不预付，节能模式只认本奇波击败',()=>{
@@ -390,7 +396,8 @@ it('铁蹄按前序暴击概率从下一击提高削韧，同击两个目标共�
   runner.step(hit);runner.step(hit);
   const rows=runner.finish().rows;
   expect(rows.map(r=>r.calculations![0].panel['222']??0)).toEqual([0,1500,2250]);
-  expect(rows.map(r=>r.enemies.map(e=>e.toughness))).toEqual([[999900,999900],[999760,999760],[999612,999612]]);
+  // 铁蹄是来源效率；目标已有 25% 元素受击效率。115 × 1.25 → 144，122.5 × 1.25 → 153。
+  expect(rows.map(r=>r.enemies.map(e=>e.toughness))).toEqual([[999900,999900],[999756,999756],[999603,999603]]);
   fork.step({...hit,delayMs:4000});
   expect(fork.finish().rows[1].calculations![0].panel['222']??0).toBe(0);
 });

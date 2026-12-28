@@ -362,10 +362,10 @@ export function damageScalars(
     const strength = f(1 + f(overloadValue / strengthEstimate[strengthMode]));
     dmg = f(f(dmg * elementFactor) * genericFactor);
     dmg = f(dmg * (overload ? Math.max(1,strength) : strength));
-    dmg = f(f(dmg * f(vulnerabilityMul)) * f(levelSuppression));
-    // 68ca94b / 68caa66：暴击在克制之前。超限为精确的二倍。
-    critDmg = f(f(dmg * f(critMul)) * f(advantageMul));
-    dmg = f(dmg * f(advantageMul));
+    dmg = f(dmg * f(vulnerabilityMul));
+    // 68ca94b / 68caa66：暴击先于等级压制和克制。超限为精确的二倍。
+    critDmg = f(f(f(dmg * f(critMul)) * f(levelSuppression)) * f(advantageMul));
+    dmg = f(f(dmg * f(levelSuppression)) * f(advantageMul));
   }
 
   // 暴击先于克制后的最低伤害，破架势在保底之后。不能从已保底的普通伤害反推暴击。

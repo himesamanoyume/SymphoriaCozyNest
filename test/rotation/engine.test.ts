@@ -652,6 +652,9 @@ describe('排轴模拟', () => {
     expect(tryHit(breakerActor, 1666)).toBe(2750 - 128);
     expect(tryHit(normalActor, 4166)).toBe(2750 - 156);
     expect(tryHit(efficientActor, 1666)).toBe(2750 - 75);
+    // 单精度恰好落在偶数半点上侧和奇数半点下侧。
+    expect(tryHit({...normalActor,panel:{...normalActor.panel,230:750}},1500)).toBe(2750-113);
+    expect(tryHit({...normalActor,panel:{...normalActor.panel,230:500,222:2500}},888)).toBe(2750-55);
   });
 
   it('一次施放按第一击→后续派生顺序结算，冷却与能量只扣一次', () => {

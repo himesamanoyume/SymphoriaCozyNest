@@ -226,6 +226,14 @@ def verify_framework(root, methods, tables):
         operation(0x190bb84,'mov','r15, qword ptr [rax + 8]')
         operation(0x190be42,'mov','dword ptr [rsp + 0x68], r15d')
         operation(0x68cfd0c,'cvttss2si','eax, xmm0')  # hitting a shield, not creating one
+        for addr,offset,attr in [(0x1e05fc6,0xc0,215),(0x1e06038,0xc4,216),(0x1e060aa,0xc8,205),(0x1e0611c,0xcc,202)]:
+            operation(addr,'mov',f'dword ptr [rax + {hex(offset)}], {hex(attr)}')
+        operation(0x68d5e1c,'mov','ebx, dword ptr [rax + 0x110]')
+        operation(0x68d5f5a,'divss','xmm6, dword ptr [rip + 0x6c15fa2]')
+        for addr,rhs in [(0x68d6148,'dword ptr [rcx]'),(0x68d6182,'xmm14'),(0x68d6187,'dword ptr [rcx]'),
+                         (0x68d6193,'dword ptr [rcx]'),(0x68d6197,'dword ptr [rax]')]:
+            operation(addr,'mulss','xmm6, '+rhs)
+        operation(0x68d62f5,'call','0x17168a0')
         # Registration of formula 223 does not establish which targets can be broken in one hit.
         operation(0x17475ba,'mov','dword ptr [rcx + 0xe8], 0xdf')
         operation(0x1e0770a,'mov','ebx, dword ptr [rax + 0xe8]')

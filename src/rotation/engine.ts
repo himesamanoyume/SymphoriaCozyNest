@@ -1,4 +1,4 @@
-import { computeDamage, damageScalars, elementAdvantage, enemyBreakBonus, mergeTeamMods, primaryElement, type TargetProfile, type TeamMods } from '../logic/damage';
+import { computeDamage, damageScalars, elementAdvantage, enemyBreakBonus, mergeTeamMods, primaryElement, roundHalfUp, type TargetProfile, type TeamMods } from '../logic/damage';
 import { buffFrames, burnTicks, contactFrames, earthFrame, vineElement, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
 import { spawnSeeds } from '../combat/rules/seeds';
 import { finalHit } from '../combat/formulas/segmentGroups';
@@ -771,7 +771,10 @@ function evaluateActorSnapshot(
       const {attributes,mods:extra,efficiency}=effectValue(effect,count);
       const label=`自定义效果 · ${effect.name}`;
       if(attributes)bundles.push({name:label,attributes,white:false,stacks:count});
-      if(efficiency)stagger['*']=(stagger['*']??0)+efficiency;
+      if(efficiency) {
+        const key=effect.scope==='enemy'||effect.scope==='target'?'*':'source';
+        stagger[key]=(stagger[key]??0)+efficiency;
+      }
       if(extra)mods=mergeTeamMods(mods,extra);
       if(!detail)continue;
       if(extra)pushMods(label,extra);
@@ -978,17 +981,32 @@ function snapshotAll(state: SimState, timeMs: number): RotationEnemySnapshot[] {
   return state.waves.flatMap((wave, waveIndex) => wave.map(enemy => rotationEnemySnapshot(enemy, waveIndex, waveIndex>state.waveIndex?0:timeMs)));
 }
 
-// kinsAtkPoint 仅在可破架势的目标上配置。导出缺少判断方向与计时器调用点，
-// 暂按剩余架势下穿节点时打开一次机会，已破架势或复原后不沿用旧机会。
+// WeaknessPointChange：同一属性内合并，来源、目标通用、目标元素、等级逐步单精度相乘。
+function hitToughness(weak:number, panel:ActorSnapshot['panel'], stagger:ActorSnapshot['stagger'],
+  element:DamageComponent['element'], enemy:EnemyState, level:number, sourceBoost=1) {
+  const power=panel['230']??0;
+  if (!(weak>0 && power>0)) return 0;
+  const f=Math.fround;
+  const source=Math.max(0,1+(panel['222']??0)/10000+(stagger.source??0)/100);
+  const target=Math.max(0,1+(stagger['*']??0)/100)*(enemy.rage?.breakRate??10000)/10000;
+  const elemental=Math.max(0,1+(stagger[primaryElement(element)]??0)/100);
+  let value=f(f(f(weak)/10000)*f(power));
+  value=f(value*f(f(source)*f(sourceBoost)));
+  value=f(value*f(target));
+  value=f(value*f(elemental));
+  return roundHalfUp(f(value*f(levelPressure(enemy.level-level,true))));
+}
+
+// kinsAtkPoint 暂按剩余架势下穿节点打开一次机会，已破架势或复原后不沿用旧机会。
 function reduceToughness(enemy: EnemyState, amount: number, time: number, timerMs: number): boolean {
   const before = enemy.toughness;
   if (enemy.rage) {
     // 锁定下限只阻止继续扣减，不给已经低于下限的目标回填架势。
     const floor=Math.fround(Math.fround(enemy.rage.breakFloor/10000)*enemy.toughnessMax);
-    enemy.toughness=Math.max(Math.min(before,floor),before-roundHalfToEven(amount*enemy.rage.breakRate/10000));
+    enemy.toughness=Math.max(Math.min(before,floor),Math.fround(before-amount));
     return false;
   }
-  enemy.toughness = Math.max(0, before - amount);
+  enemy.toughness = Math.max(0, Math.fround(before - amount));
   if (enemy.toughness === 0) {
     enemy.jointUntil = 0;
     enemy.broken = true;
@@ -2758,15 +2776,9 @@ export class RotationRunner {
           if (enemy.alive && enemy.canBreak && !enemy.broken && enemy.toughness > 0) {
             // 奇波开场特性和因子在 strike 中加入；资源结算使用含特性的期望面板，不取首个暴击分支。
             const breakPanel=strike?.panel??current.panel;
-            const sourceBreak = Number(breakPanel['230'] ?? 0);
-            // 同组先择强，不同来源与面板效率按百分点加算估计，受击后才影响下一击。
-            const efficiency = Math.max(0,1+(breakPanel['222']??0)/10000+
-              ((current.stagger['*']??0)+(current.stagger[primaryElement(single.element)]??0))/100);
-            // 破韧值（230）× 技能破韧倍率（weakBreak/10000）× 架势破坏效率逐击扣减。
-            // 普通命中仅按来源属性削韧，不按敌人的架势上限扣减。
             // 199003240→245，公式107202，属性222模式2。按同帧先注入、只覆盖本次星决本体估算。
             const earthBoost=earthCost && single.type==='normal' && end>=start+schedule!.paidAt! && end<start+schedule!.paidAt!+2000 ? 1+earthCost*0.2 : 1;
-            const reduce = weak > 0 && sourceBreak > 0 ? roundHalfToEven(sourceBreak * (weak / 10000) * efficiency * earthBoost * levelPressure(enemy.level - part.heroLevel, true)) : 0;
+            const reduce=hitToughness(weak,breakPanel,current.stagger,single.element,enemy,part.heroLevel,earthBoost);
             // elementFormula 223：只有合击奇波段另计一次百分比击破，事件绑定为推算。
             let extra = 0;
             if (petStrike && jointPet && enemy.joint && !enemy.rage && hitIndex === 0) {
@@ -3002,8 +3014,7 @@ export class RotationRunner {
               } else {
                 const weak=single.nativeElementId && this.input.data.weakBreak[single.nativeElementId];
                 if (weak && enemy.canBreak && !enemy.broken) {
-                  const reduction=roundHalfToEven((snap.panel['230']??0)*weak/10000*Math.max(0,1+(snap.panel['222']??0)/10000+
-                    (snap.stagger['*']??0)/100)*levelPressure(enemy.level-owner.level,true));
+                  const reduction=hitToughness(weak,snap.panel,snap.stagger,single.element,enemy,owner.level);
                   if (reduction && reduceToughness(enemy,reduction,end,this.input.data.joint?.timerMs??0)) {
                     dispatchBattleEvent(state,owner.index,{kind:'break',skill:'19900801',cast:actCast,enemies:[enemy.instance]});
                   }
