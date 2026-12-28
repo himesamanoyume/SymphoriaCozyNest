@@ -362,7 +362,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'trait' && id === '5101604') return record('操作假设', '整次特技20%概率，四种异常暂按等权互斥；中毒和裂伤各按5%完整周期估算', ['secondaryParts']);
     if ((kind === 'trait' && id === '5101402' || kind === 'factor' && ['532092', '532093', '532094', '536012'].includes(id))
       && clause.includes('受治疗效果提高')) {
-      return record('操作假设', '按受益者的受疗加成24计入角色与装备治疗，同组取最高，治疗加成23另乘，乘区及取整未实测', ['healingReport', `hero-damage-local:${id}:1`]);
+      return record('操作假设', '按受益者的受疗加成24计入角色与装备治疗，同组取最高，普通治疗与来源加成23相加后按中点取偶，范围与覆盖仍按估算', ['healingReport', `hero-damage-local:${id}:1`]);
     }
     if (kind === 'trait' && id === '5101210') return record('操作假设', '仅按主控奇波已计分特技直伤期望的7%估算自身吸血，不含附伤和超限，非角色治疗', ['petAfterHit', '510121001']);
     if (kind === 'trait' && id === '5101218') return record('操作假设', '毕业搭配按分支逐击估算至少一次暴击概率；排轴按过去5秒的暴击概率估算后续削韧，不折算为伤害或自动破架势', ['petAfterHit','hoofEfficiency','510121802']);

@@ -26,7 +26,17 @@ const withPets = { ...base, petBuildData: builds, petMap: read('pet-skills') };
 const paired = (m: TeamMemberState, pet: string, innate: string | null = null) => ({ ...m, pet,
   petBuild: { ...defaultPetBuild(builds.pets[pet]), innate } });
 
-it('受疗与来源治疗分乘后只取整一次；药草读取各自生命，不能让水属性治疗者给全队复制涟漪', () => {
+it('普通治疗先加算两个来源，再按单精度结果取偶，零面板不产生治疗',()=>{
+  const heal={key:'heal',label:'',sourceText:'',basis:'MAXHP' as const,ratio:100};
+  expect(computeHeal(heal,{5:1000,23:2400,24:9000},{5:1000},400)).toBe(1280);
+  expect(computeHeal(heal,{5:10,23:2500})).toBe(12);
+  expect(computeHeal(heal,{5:10},undefined,3500)).toBe(14);
+  expect(computeHeal({...heal,ratio:1},{5:10})).toBe(1);
+  expect(computeHeal(heal,{})).toBe(0);
+  expect(computeHeal(heal,{5:100,23:-10000},undefined,-10000)).toBe(0);
+});
+
+it('受疗与来源治疗加算；药草读取各自生命，不能让水属性治疗者给全队复制涟漪', () => {
   const heal = { key: 'heal', label: '', sourceText: '', basis: 'MAXHP' as const, ratio: 12 };
   expect(computeHeal(heal, { 5: 900, 23: 2400, 24: 5000 }, { 5: 100, 23: 9999 }, 400)).toBe(15);
   const water = paired(actor('108002', 5, '10107'), '500002');
@@ -37,10 +47,10 @@ it('受疗与来源治疗分乘后只取整一次；药草读取各自生命，�
   expect(herbs).toHaveLength(2);
   for (const h of herbs) {
     expect(h.recipients.map(r => r.receivedBp ?? 0)).toEqual([0, 400, 400]);
-    expect(h.recipients.map(r => r.unit)).toEqual(team.map((m, i) => Math.round((panel(m)['5'] + (m.pet ? 400 : 0)) * 0.12 * 1.24 * (i ? 1.04 : 1))));
+    expect(h.recipients.map(r => r.unit)).toEqual(team.map((m, i) => Math.round((panel(m)['5'] + (m.pet ? 400 : 0)) * 0.12 * (i ? 1.28 : 1.24))));
   }
   const tick = result.healing.find(h => h.skill === '10800222')!;
-  expect(tick.recipients.map(r => r.unit)).toEqual(team.map((_, i) => Math.round((panel(water)['5'] + 400) * 0.03 * 1.24 * (i ? 1.04 : 1))));
+  expect(tick.recipients.map(r => r.unit)).toEqual(team.map((_, i) => Math.round((panel(water)['5'] + 400) * 0.03 * (i ? 1.28 : 1.24))));
 });
 
 it('彩虹之雨和涟漪同名只取一次，领域防御不丢；坚韧取最高档，暖绒绒和丰穗仁心按来源去重', () => {

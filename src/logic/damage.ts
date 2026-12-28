@@ -506,7 +506,7 @@ export function computeDamage(
   };
 }
 
-/** 理论治疗量。23 与 24 暂按独立乘区估算，最后统一取整。没有受益者时只算来源。 */
+/** 普通治疗：基础值至少为一，来源23与受益者24相加。特殊天赋仍按额外倍率估算。 */
 export function computeHeal(
   component: HealComponent,
   totals: Record<string, number>,
@@ -516,6 +516,10 @@ export function computeHeal(
   extraHealingBp = 0,
 ): number {
   const base = basisValue(basisPanel, component.basis);
-  const bonus = 1 + boundedAttribute('23',totals[ATTR_IDS.healBonus] || 0) / 1e4;
-  return Math.round((base * component.ratio * bonus * (1 + boundedAttribute('24',receivedBp) / 1e4) * (1 + extraHealingBp / 1e4)) / 100);
+  if (!base || component.ratio <= 0) return 0;
+  const raw = Math.max(1, Math.fround(base * component.ratio / 100));
+  const outgoing = Math.fround(boundedAttribute('23',totals[ATTR_IDS.healBonus] || 0) / 1e4);
+  const incoming = Math.fround(boundedAttribute('24',receivedBp) / 1e4);
+  const scaled = Math.fround(raw * Math.fround(Math.fround(1 + outgoing) + incoming));
+  return Math.max(0, roundHalfUp(Math.fround(scaled * Math.fround(1 + extraHealingBp / 1e4))));
 }

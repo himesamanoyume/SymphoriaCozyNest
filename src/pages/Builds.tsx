@@ -1315,7 +1315,7 @@ export default function Builds() {
                 const targets = h.recipients.map(r => `${heroName(team[r.member].heroId)} ${r.unit}${r.receivedBp ? `（受疗 +${r.receivedBp / 100}%）` : ''}${r.talentBp ? '（我不会害怕 +30%）' : ''}`).join('、');
                 const period = h.ticks ? `（完整周期 ${h.ticks} 次，${h.row || h.time !== undefined ? '按已到达的治疗时点' : '准备期只按首跳'}）` : '';
                 return `${timing} · ${heroName(team[h.source].heroId)} · ${h.label} Lv${h.level}，${h.basis} × ${h.ratio}%，单次：${targets}，共 ${h.count} 次${period}。`;
-              }).join('\n') + '\n按来源治疗加成与各自受疗加成相乘估算，最后取整。奇波领域按范围内估算，限时增益有时刻时按治疗当时的状态，否则按未过期估算；涟漪和领域的同名受疗增益只取一次。'
+              }).join('\n') + '\n普通治疗将施放者的治疗加成与每位受益者的受疗加成相加，最后取整，恰好半点时取偶数。奇波领域按范围内估算，限时增益有时刻时按治疗当时的状态，否则按未过期估算；涟漪和领域的同名受疗增益只取一次。'
                 + (team.some(m => m.heroId === '112002') ? '\n艾妮丝「我不会害怕」需要受益者当时生命低于50%，按最近一次逐人生命记录独立乘算，未提供时不预付30%。' : '')}>角色与装备治疗</Term>：预计触发 {healing.reduce((n, h) => n + h.count, 0)} 次，按各角色受疗加成估算，不扣除溢出，不计入伤害。</p>}
               {evaluation.utility.length > 0 && <p className="muted"><Term tip={evaluation.utility.map(u => {
                 const when = u.line ? `编辑轴第 ${u.line} 行` : '准备期';
