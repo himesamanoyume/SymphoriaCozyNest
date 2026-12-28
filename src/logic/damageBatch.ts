@@ -87,8 +87,8 @@ export function expectedFromDmg(component: DamageComponent, panel: Record<string
       critMul = Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4);
     }
   }
-  const normal = roundHalfUp(dmg) * hits;
-  const critical = roundHalfUp(dmg * critMul) * hits;
+  const normal = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg)) * hits;
+  const critical = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg * critMul)) * hits;
   return Math.round(normal * (1 - critChance) + critical * critChance);
 }
 
@@ -336,6 +336,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let c = panels[i * 4u + 2u];   // targetDefense, elementOffset, genericOffset, levelSupp
   let d = panels[i * 4u + 3u];   // advMul, mode, critMul
   var v = a.x * a.y / 100.0;
+  if (v > 0.0) { v = max(1.0, v); }
   if (d.y > 1.5) {
     // true 伤害：不吃防御/属性/通用增伤，只吃常规强度
     v = max(0.0, v * (1.0 + b.z / ${strengthEstimate.normal}.0));
@@ -355,7 +356,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     v = v * c.w;
     v = v * d.x;
-    v = max(1.0, v);
   }
   var flag = 0.0;
   if (nearTie(v) || nearTie(v * d.z)) { flag = 1.0; }
@@ -560,6 +560,7 @@ void main() {
   vec4 c = texelFetch(planeC, p, 0);   // targetDefense, elementOffset, genericOffset, levelSupp
   vec4 d = texelFetch(planeD, p, 0);   // advMul, mode, critMul
   float v = a.x * a.y / 100.0;
+  if (v > 0.0) { v = max(1.0, v); }
   if (d.y > 1.5) {
     v = max(0.0, v * (1.0 + b.z / ${strengthEstimate.normal}.0));
   } else {
@@ -578,7 +579,6 @@ void main() {
     }
     v = v * c.w;
     v = v * d.x;
-    v = max(1.0, v);
   }
   float flag = 0.0;
   if (nearTie(v) || nearTie(v * d.z)) { flag = 1.0; }
@@ -955,7 +955,7 @@ export class DamageBatcher {
       const r = requests[i];
       const dmg = raw[i * 2];
       const flag = raw[i * 2 + 1];
-      if (!Number.isFinite(dmg) || dmg < (r.component.type === 'true' ? 0 : 1) || (flag !== 0 && flag !== 1)) {
+      if (!Number.isFinite(dmg) || dmg < 0 || (flag !== 0 && flag !== 1)) {
         throw Error(`伤害读回异常 #${i}`);
       }
       // 双保险：着色器已标记近边界，JS 侧再判一次（阈值不同实现也能兜住）。
@@ -989,8 +989,8 @@ export class DamageBatcher {
         if (ci.mode === 1) { critChance = pi.overloadChance; critMul = overloadCritical; }
         else { critChance = pi.chance; critMul = pi.mul; }
       }
-      const normal = roundHalfUp(dmg) * ci.hits;
-      const critical = roundHalfUp(dmg * critMul) * ci.hits;
+      const normal = roundHalfUp(ci.mode===2?dmg:Math.max(1,dmg)) * ci.hits;
+      const critical = roundHalfUp(ci.mode===2?dmg:Math.max(1,dmg * critMul)) * ci.hits;
       out[i] = Math.round(normal * (1 - critChance) + critical * critChance);
     }
     return out;

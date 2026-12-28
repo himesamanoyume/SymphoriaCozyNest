@@ -279,7 +279,8 @@ export function damageScalars(
   const base = basisValue(totals, component.basis);
   const hits = component.castOnly ? 0 : Math.max(1, component.hits);
   // 单段基础伤害（先乘倍率，不除段数）
-  const perHitBase = (base * component.ratio) / 100;
+  const rawBase = (base * component.ratio) / 100;
+  const perHitBase = rawBase > 0 ? Math.max(1,rawBase) : 0;
 
   const { chance: critChance, mul: critMul } = critInfo(component, totals);
 
@@ -352,8 +353,6 @@ export function damageScalars(
     dmg *= elementMul;
     dmg *= genericMul;
     dmg *= vulnerabilityMul;
-    dmg *= breakMul;
-
     if (component.type === "overload") {
       strengthMode = "overload";
       dmg *= overloadStrength;
@@ -363,11 +362,11 @@ export function damageScalars(
 
     dmg *= levelSuppression;
     dmg *= advantageMul;
-    dmg = Math.max(1, dmg);
   }
 
-  const normal = roundHalfUp(dmg) * hits;
-  const critical = roundHalfUp(dmg * critMul) * hits;
+  // 暴击先于克制后的最低伤害，破架势在保底之后。不能从已保底的普通伤害反推暴击。
+  const normal = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg)*breakMul) * hits;
+  const critical = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg*critMul)*breakMul) * hits;
   const expected = normal * (1 - critChance) + critical * critChance;
 
   return {
@@ -437,7 +436,7 @@ export function computeDamage(
       label: "基础值",
       expr: component.formula?.gradeBonusBp
         ? `${basisLabel} ${Math.round(base)} × ${component.formula.baseRatio}% × (1 + 定弦 ${component.formula.gradeBonusBp / 100}%)`
-        : `${basisLabel} ${Math.round(base)} × ${component.ratio}%`,
+        : `${basisLabel} ${Math.round(base)} × ${component.ratio}%${base*component.ratio>0&&base*component.ratio<100?'（基础值最低 1）':''}`,
       value: perHitBase,
     },
   ];
@@ -468,13 +467,6 @@ export function computeDamage(
     expr: `1 + 超限强度 ${Math.round(overloadValue)} / ${strengthEstimate[strengthMode==='overload'?'overload':'normal']}${strengthMode==='overload'?'（最低 1 倍）':''}`,
     value: strengthMode === "overload" ? overloadStrength : normalStrength,
   });
-  if (breakMul !== 1) {
-    steps.push({
-      label: "架势破坏",
-      expr: `敌方架势已破坏 → ×${Math.round(breakMul * 10000) / 10000}${component.type === "overload" ? "（仅计全伤害增幅）" : ""}`,
-      value: breakMul,
-    });
-  }
   if (component.type !== "true" && vulnerabilityMul !== 1) {
     steps.push({
       label: "目标易伤",
@@ -493,6 +485,12 @@ export function computeDamage(
     });
   }
 
+  if (component.type!=='true' && sc.dmg<1 && !component.castOnly) {
+    steps.push({label:'最低伤害',expr:'普通与暴击分别计算，低于 1 按 1 计，再应用破架势增幅',value:1});
+  }
+  if (breakMul !== 1) {
+    steps.push({label:'架势破坏',expr:`敌方架势已破坏 → ×${Math.round(breakMul * 10000) / 10000}${component.type === 'overload' ? '（仅计全伤害增幅）' : ''}`,value:breakMul});
+  }
   return {
     component,
     normal,

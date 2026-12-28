@@ -1,6 +1,17 @@
 import {expect,it} from 'vitest';
 import {damageScalars,DEFAULT_TARGET} from '../../src/logic/damage';
 import type {DamageComponent} from '../../src/logic/skills';
+import {expectedFromDmg} from '../../src/logic/damageBatch';
+
+it('暴击与普通各自保底，破架势在保底后才增幅，微小真实伤害先保底再乘强度',()=>{
+  const panel={1:1,7:10000,8:20000};
+  const wall={...target,defense:9000};
+  expect(damageScalars(hit,panel,100,wall)).toMatchObject({normal:1,critical:1});
+  expect(expectedFromDmg(hit,panel,0.1)).toBe(1);
+  expect(damageScalars(hit,panel,100,{...wall,broken:true},{breakDamage:100})).toMatchObject({normal:2,critical:2});
+  expect(damageScalars({...hit,type:'true',ratio:10},{1:1,229:4000},100,target).normal).toBe(2);
+  expect(damageScalars({...hit,castOnly:true},panel,100,wall).expected).toBe(0);
+});
 
 // 固定当前估算的可观察结果，不能据此断言客户端采用同一公式。
 const hit:DamageComponent={key:'probe',name:'算例',label:'算例',basis:'ATK',category:'普攻',element:'火',type:'normal',ratio:100,hits:1,canCrit:true,sourceText:''};
