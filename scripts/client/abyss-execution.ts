@@ -44,7 +44,8 @@ export function probeAbyss(data:RotationData) {
       case '1010006':verify('得印后全队共享、三层、最后一次后24秒',damage(gain,gain,gain,gain,ally,{...ally,delayMs:21750}),[1000,1080,1160,1240,1240,1000]);break;
       case '1010007':verify('只有奇波施放回全队',energy(echo,pet,basic),[0,5,5]);break;
       case '1020001':verify('全队风火、水属性对照',damage(ally,fire,other),[1250,1250,1000]);break;
-      case '1020002':verify('未破与已破',[run([basic])[0].damage,run([basic],[],true)[0].damage],[1000,2200]);break;
+      // 目标模板基础50%，溃伤额外120%，同属221。
+      case '1020002':verify('未破与已破',[run([basic])[0].damage,run([basic],[],true)[0].damage],[1000,2700]);break;
       case '1020003':verify('角色、队友与奇波固定超限强度',values(229,basic,ally,pet),[200,200,200]);break;
       case '1020004': {
         const carry=step('星携技');
