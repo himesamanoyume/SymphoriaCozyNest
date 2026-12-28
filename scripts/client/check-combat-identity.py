@@ -104,6 +104,10 @@ def verify_framework(root, methods, tables):
         for address, op in [(0x68ca7cf,'divss'),(0x68ca938,'divss'),(0x68caa4b,'divss'),(0x68ce0e4,'divss'),(0xedea,'test')]:
             check(instructions(address,10)[0].mnemonic==op,'formula instruction')
         check(struct.unpack('<d',pe.get_data(0xd4ebb80,8))[0]==0.5,'round midpoint')
+        check(0xedb0 in calls(0x68d040f,14) and 0x17168a0 in calls(0x68d62ef,12),'weakness rounding calls')
+        for address in [0xedea,0x1716912]:
+            op=instructions(address,4)[0]
+            check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')
         return dict(firstSlot=start+1,outputs={k:hex(v) for k,v in mapping.items() if k.startswith('GetOutput')},fields=fields,
                     scope='Static fallback only; runtime overrides and other classes are not mapped.')
 
