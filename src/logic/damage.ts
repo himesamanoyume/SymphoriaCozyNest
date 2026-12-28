@@ -290,11 +290,8 @@ export function damageScalars(
 
   // 穿透与防御
   const penPct = clamp01((component.penetrationBp ?? totals[ATTR_IDS.penPct] ?? 0) / 1e4);
-  const effectiveDef =
-    Math.max(
-      0,
-      reducedDefense(target, mods) - (totals[ATTR_IDS.penFlat] || 0)
-    ) * (1 - penPct);
+  const targetDef = reducedDefense(target,mods);
+  const effectiveDef = Math.max(0,targetDef - (totals[ATTR_IDS.penFlat] || 0)) * (1 - penPct);
   const S = defenseReference(heroLevel);
   const defenseMul = S / (S + effectiveDef);
 
@@ -302,12 +299,13 @@ export function damageScalars(
   const element = primaryElement(component.element);
   const elemAttrId = ELEMENT_ATTR[element] || ELEMENT_ATTR["无"];
   const elemAttr = boundedAttribute(elemAttrId,totals[elemAttrId] || 0);
+  const resistance = effectiveResistance(target,mods,element);
   const elementMul = Math.max(
     0,
     1 +
       elemAttr / 1e4 +
       (mods.allElement || 0) / 100 -
-      effectiveResistance(target,mods,element) / 1e4
+      resistance / 1e4
   );
 
   // 通用增伤（含类别增伤）
@@ -319,7 +317,8 @@ export function damageScalars(
     (mods.damage || 0) * 100 +
     (component.type === "overload" ? (mods.overloadDamage || 0) * 100 : 0) +
     (component.type === "overload" ? (mods.overloadElement?.[element] || 0) * 100 : 0);
-  const genericMul = Math.max(0, 1 + genericAttr / 1e4 - effectiveMitigation(target,mods) / 1e4);
+  const mitigation = effectiveMitigation(target,mods);
+  const genericMul = Math.max(0, 1 + genericAttr / 1e4 - mitigation / 1e4);
 
   // 超限强度
   // computeStats 已把百分比与固定点数折算进总超限强度。
@@ -334,43 +333,44 @@ export function damageScalars(
   const broken = target.broken === true && target.canBreak !== false;
   const panelBreak = (totals["221"] || 0) / 100;
   const panelBreakNonOverload = (totals["234"] || 0) / 100;
-  const breakMul = broken
-    ? Math.max(0, 1 + ((target.baseBreakDamage ?? 0) + panelBreak + (mods.breakDamage || 0)) / 100)
-      * (component.type === "overload" ? 1 : Math.max(0, 1 + (panelBreakNonOverload + (mods.breakNonOverload || 0)) / 100))
-    : 1;
+  const breakAll = broken ? Math.max(0, 1 + ((target.baseBreakDamage ?? 0) + panelBreak + (mods.breakDamage || 0)) / 100) : 1;
+  const breakDirect = broken && component.type !== 'overload' ? Math.max(0, 1 + (panelBreakNonOverload + (mods.breakNonOverload || 0)) / 100) : 1;
+  const breakMul = breakAll * breakDirect;
 
   // 等级压制：目标等级高于你时才有惩罚（0.96^Δ）
   const levelSuppression = target.suppression ? levelPressure(target.level - heroLevel) : 1;
   const advantageMul = advantageMultiplier(target.advantage, target.advantageBonus);
 
-  let dmg = perHitBase;
+  // 客户端逐条单精度运算，到整数取偶前才扩成双精度。展示的比例仍用原始十进制值。
+  const f = Math.fround;
+  let dmg = f(perHitBase), critDmg: number;
   let strengthMode: "normal" | "overload" | "true" = "normal";
 
   if (component.type === "true") {
     // 真实伤害：不吃防御/属性/通用增伤，但吃常规强度
     strengthMode = "true";
-    dmg *= normalStrength;
-    dmg *= breakMul;
-    dmg = Math.max(0, dmg);
+    dmg = f(dmg * f(1 + f(overloadValue / strengthEstimate.normal)));
+    dmg = Math.max(0, f(f(dmg * f(breakAll)) * f(breakDirect)));
+    critDmg = dmg;
   } else {
-    dmg *= defenseMul;
-    dmg *= elementMul;
-    dmg *= genericMul;
-    dmg *= vulnerabilityMul;
-    if (component.type === "overload") {
-      strengthMode = "overload";
-      dmg *= overloadStrength;
-    } else {
-      dmg *= normalStrength;
-    }
-
-    dmg *= levelSuppression;
-    dmg *= advantageMul;
+    const def = f(f(f(targetDef) - f(totals[ATTR_IDS.penFlat] || 0)) * f(1-f(penPct)));
+    dmg = f(dmg * f(S / f(S + Math.max(0,def))));
+    const elementFactor = Math.max(0,f(f(1 + f((elemAttr + (mods.allElement || 0)*100)/1e4)) - f(resistance/1e4)));
+    const genericFactor = Math.max(0,f(f(1 + f(genericAttr/1e4)) - f(mitigation/1e4)));
+    const overload = component.type==='overload';
+    if (overload) strengthMode='overload';
+    const strength = f(1 + f(overloadValue / strengthEstimate[strengthMode]));
+    dmg = f(f(dmg * elementFactor) * genericFactor);
+    dmg = f(dmg * (overload ? Math.max(1,strength) : strength));
+    dmg = f(f(dmg * f(vulnerabilityMul)) * f(levelSuppression));
+    // 68ca94b / 68caa66：暴击在克制之前。超限为精确的二倍。
+    critDmg = f(f(dmg * f(critMul)) * f(advantageMul));
+    dmg = f(dmg * f(advantageMul));
   }
 
   // 暴击先于克制后的最低伤害，破架势在保底之后。不能从已保底的普通伤害反推暴击。
-  const normal = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg)*breakMul) * hits;
-  const critical = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg*critMul)*breakMul) * hits;
+  const normal = roundHalfUp(component.type==='true'?dmg:f(f(Math.max(1,dmg)*f(breakAll))*f(breakDirect))) * hits;
+  const critical = roundHalfUp(component.type==='true'?critDmg:f(f(Math.max(1,critDmg)*f(breakAll))*f(breakDirect))) * hits;
   const expected = normal * (1 - critChance) + critical * critChance;
 
   return {

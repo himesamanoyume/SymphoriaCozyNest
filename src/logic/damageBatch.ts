@@ -93,8 +93,7 @@ export function expectedFromDmg(component: DamageComponent, panel: Record<string
 }
 
 /**
- * f32 与 f64 在取整边界上会分道扬镳：着色器算出的单段伤害若离 x.5 太近，
- * 就把它标出来、交回 CPU 用 f64 重算，保证取整后的整数与 computeDamage 完全一致。
+ * 着色器会合并部分乘区。单段伤害若离 x.5 太近，交回处理器按客户端顺序逐步取单精度。
  * 余量按相对量取（f32 误差随数值放大），实际被标记的面板占少数。
  */
 function roundingMargin(v: number): number {
@@ -945,7 +944,7 @@ export class DamageBatcher {
     }
   }
 
-  /** [dmg, flag] → 期望伤害；近取整边界的面板用 f64 重算，保证整数一致。 */
+  /** [dmg, flag] → 期望伤害；近取整边界的面板按逐击路径重算。 */
   private assemble(requests: DamageRequest[], raw: Float32Array): number[] {
     if (raw.length !== requests.length * 2) throw Error('伤害读回长度不符');
     const out = new Array<number>(requests.length);

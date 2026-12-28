@@ -27,6 +27,14 @@ it('暴击与普通各自保底，破架势在保底后才增幅，微小真实�
 const hit:DamageComponent={key:'probe',name:'算例',label:'算例',basis:'ATK',category:'普攻',element:'火',type:'normal',ratio:100,hits:1,canCrit:true,sourceText:''};
 const target={...DEFAULT_TARGET,level:100,suppression:false,defense:0};
 
+it('逐步单精度保留半点两侧差异，暴击必须在克制之前乘入',()=>{
+  // 分别落在 105.49999237、1002.50006104；只在最后取单精度会错误地得到 106、1002。
+  expect(damageScalars(hit,{1:100,21:550},100,target).normal).toBe(105);
+  expect(damageScalars(hit,{1:1000,21:25},100,target).normal).toBe(1003);
+  // 103.19999695 × 1.5 × 1.25 = 193.49998474，先克制则得到 193.5。
+  expect(damageScalars(hit,{1:100,21:320,7:10000,8:15000},100,{...target,advantage:1}).critical).toBe(193);
+});
+
 it('普通与超限分用强度和暴击，属性231只改变超限概率，真实伤害不暴击',()=>{
   const panel={1:4000,7:2500,8:15000,229:100,231:7500};
   for(const [type,normal,critical,expected] of [['normal',4100,6150,4612.5],['overload',8000,16000,14000],['true',4100,4100,4100]] as const){

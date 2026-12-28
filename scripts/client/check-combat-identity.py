@@ -126,6 +126,15 @@ def verify_framework(root, methods, tables):
         operation(0x68c9a61,'comiss','xmm10, xmm8')
         operation(0x68cde6d,'maxss','xmm6, xmm8')
         operation(0x68ca94b,'mulss','xmm6, xmm10')
+        # Separate rounding after each single-precision operation, then widen for integer rounding.
+        for addr,op,args in [(0x68ca7d4,'mulss','xmm9, dword ptr [rbp - 0x44]'),
+                             (0x68ca901,'addss','xmm6, xmm8'),(0x68ca906,'subss','xmm6, xmm12'),
+                             (0x68ca918,'addss','xmm0, xmm8'),(0x68ca91d,'subss','xmm0, xmm14'),
+                             (0x68ca92a,'mulss','xmm6, xmm9'),(0x68ca92f,'mulss','xmm6, xmm0'),
+                             (0x68ca942,'mulss','xmm6, xmm0'),(0x68caa66,'mulss','xmm6, xmm9'),
+                             (0x68caa7e,'mulss','xmm6, dword ptr [rbp - 0x80]'),
+                             (0x68caccd,'mulss','xmm9, xmm6'),(0x68cafd8,'cvtss2sd','xmm0, xmm6')]:
+            operation(addr,op,args)
         operation(0x68cacd2,'comiss','xmm9, xmm8')
         operation(0x68cacd8,'movaps','xmm9, xmm8')
         operation(0x68cad78,'je','0x68cae94')
