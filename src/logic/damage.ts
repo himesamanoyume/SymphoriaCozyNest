@@ -3,7 +3,7 @@
 import type { DamageBasis, DamageComponent, HealComponent } from "./skills";
 import { boundedAttribute, defenseReference, overloadCritical, restraint, levelPressure, mastery } from '../data/combatRules';
 
-// 国服 game 两项常量与既有 1000 强度算例一致；常规/超限对应关系和线性公式按说明推定。
+// 1.0.0.30 原生常规和真实伤害读取 0x174，超限读取 0x170 并保底 1；数值来自国服 game。
 export const strengthEstimate = mastery;
 
 /** 元素 → 对应「属性伤害增幅」属性 id */
@@ -320,7 +320,7 @@ export function damageScalars(
   // computeStats 已把百分比与固定点数折算进总超限强度。
   const overloadValue = boundedAttribute(ATTR_IDS.overload,totals[ATTR_IDS.overload] || 0);
   const normalStrength = 1 + overloadValue / strengthEstimate.normal;
-  const overloadStrength = 1 + overloadValue / strengthEstimate.overload;
+  const overloadStrength = Math.max(1, 1 + overloadValue / strengthEstimate.overload);
   // 目标易伤：敌方「受到的伤害提高 X%」，独立乘区（真实伤害不吃，与批量/着色器一致）。
   // 分元素的易伤（「受到的暗属性伤害提高」）只对该元素的段生效，与全属性易伤相加。
   const vulnerabilityBase = (mods.vulnerability || 0) + (mods.vulnerabilityElement?.[element] || 0);
@@ -465,7 +465,7 @@ export function computeDamage(
   }
   steps.push({
     label: "强度",
-    expr: `估算：1 + 超限强度 ${Math.round(overloadValue)} / ${strengthEstimate[strengthMode==='overload'?'overload':'normal']}`,
+    expr: `1 + 超限强度 ${Math.round(overloadValue)} / ${strengthEstimate[strengthMode==='overload'?'overload':'normal']}${strengthMode==='overload'?'（最低 1 倍）':''}`,
     value: strengthMode === "overload" ? overloadStrength : normalStrength,
   });
   if (breakMul !== 1) {

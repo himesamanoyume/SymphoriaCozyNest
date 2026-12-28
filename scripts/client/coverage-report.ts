@@ -87,7 +87,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       '勇气之灵按可用招式轮换，啃咬首击第54帧、冰锥选播放器0。行为树等待、移动和接敌权重不直接折算成固定间隔',
       '木棺与活力之灵按生成即启动；木棺按正文18秒内发出六轮，第三型魂影分裂仍按子动作结束，活力之灵按范围内全员受疗',
       '双血条灵蝶跨线后立即施放闹脾气；按当前削韧乘区计算，下限向上取整',
-      '防御按攻方等级，两项强度常量按属性说明与算例映射至非超限和超限，线性增幅、合击提示与额外削韧仍为推算',
+      '常规与真实伤害读取常规强度除数，超限倍率最低为一；常量由国服配置提供。合击提示、额外削韧和运行时覆盖仍为推算',
       '合击按双方同时起手、同帧英雄优先估算。16种奇波合击按唯一弹道发射时近身接触；夏儿取播放器0第40帧，播放器1第35帧的入口不明',
       '芃芃、姬瑟贝露按合击唯一伤害所在的未屏蔽组一生效估算；双方直接判定结束、奇波解除按键屏蔽且英雄允许全输入时尝试同角色衔接',
       '自动轴比较已评估候选；在后摇与交接后尝试等能量、产印、合击及各目标逐击减伤边界，短轴保留等待尝试邻位交换']},
@@ -179,6 +179,6 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
     counts:{build:count(rows.map(r=>r.build)),axis:count(rows.map(r=>r.axis)),systems:count(systems)},
     ledger:{scope:'仅统计 bd3269b 起登记在此清单的修复项。剩余数不包含未检查的机制、配置冲突或尚未验证的运行条件。',baseline:'bd3269b',initial,added:repairs.length-initial+open.size,closed,remaining:repairs.length-closed+open.size,open:[...open],repairs},
     limits:{isolated:manifest.review,missingTemplates,temporary,ambiguous,unreachable:assembly.unreachable,
-      assumptions:['匹配窗口尽早衔接、全中与召唤选招','攻方等级防御基准、普通及超限强度换算','破架势节点方向、提示窗口与额外削韧','雾气首击后五秒、风舞逐击叠层、条件概率与奇波随搭档交接']},
+      assumptions:['匹配窗口尽早衔接、全中与召唤选招','等级与属性快照的实际来源、运行时覆盖','破架势节点方向、提示窗口与额外削韧','雾气首击后五秒、风舞逐击叠层、条件概率与奇波随搭档交接']},
     precision,systems,rows,execution,assembly:assembly.samples,abyss:abyss.results,groups:c.data.buffGroups,...rotation,problems};
 }

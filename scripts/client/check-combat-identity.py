@@ -59,6 +59,55 @@ def native(root):
     return report, tables
 
 
+def verify_framework(root, methods, tables):
+    """Verify only the local sequence on the pinned build. Other types can move independently."""
+    from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+    from capstone.x86 import X86_OP_IMM
+    cs = Cs(CS_ARCH_X86, CS_MODE_64)
+    cs.detail = True
+    rows = [m for m in methods if m['owner']=='Lens.Framework.Utility.CombatNumericalCalculationUtility']
+    slots, _, starts = tables['AzurFramework']
+    check(len(rows)==217 and all(int(r['token'],16)==0x06000251+i for i,r in enumerate(rows)), 'framework method sequence')
+    check(all(rows[i]['name'].startswith('get_') and rows[i+1]['name']=='set_'+rows[i]['name'][4:] for i in range(0,178,2)), 'accessor sequence')
+    with pefile.PE(str(root/'GameAssembly.dll'), fast_load=True) as pe:
+        def instructions(start, size):
+            return list(cs.disasm(pe.get_data(start,size),start))
+
+        def calls(start, size):
+            return {i.operands[0].imm for i in instructions(start,size) if i.mnemonic=='call' and i.operands[0].type==X86_OP_IMM}
+
+        # Match a dispatcher followed by its five separately called outputs, in declaration order.
+        matches=[]
+        dispatch=next(i for i,x in enumerate(rows) if x['name']=='GetOutput')
+        for pos, address in enumerate(slots):
+            if not address or pos<dispatch or pos+5>=len(slots):
+                continue
+            children=set(slots[pos+1:pos+6])
+            if len(children)==5 and 0 not in children and children<=calls(address,0x600):
+                matches.append(pos-dispatch)
+        check(matches==[755], f'ambiguous dispatcher: {matches}')
+        start=matches[0]
+        mapping={x['name']:slots[start+i] for i,x in enumerate(rows) if x['name'].startswith(('GetOutput','get_'))}
+        check(mapping['GetOutputDamage']==0x68c92b0 and mapping['GetOutputRealDamage']==0x68cd9f0,'output position')
+        fields={'DamageType_StackOverLimit':0x5c,'DEF':0x68,'PIERCING':0x70,'PERPIERCING':0x78,
+                'SHOOT_DMGUP':0x90,'SUFFER_DMGDOWN':0x94,'MASTERY':0xe4,'MASTERY_CONSTANT':0x170,'MASTERY_CONSTANT_1':0x174}
+        for field, offset in fields.items():
+            a=mapping['get_'+field]
+            check(a in starts and any(i.mnemonic.startswith('mov') and i.disp==offset for i in instructions(a,125)),field)
+        # Windows unwind entries split the fallback calculation from the method prologue.
+        check(any(i.mnemonic=='je' and i.operands[0].imm==0x68c947c for i in instructions(0x68c92b0,460)), 'fallback branch')
+        body=calls(0x68c947c,8548)
+        check({0x68c4c80,0x68c4c00,0x189aa00,0xedb0,0x68d58b0}<=body,'damage helpers')
+        check({0x68c4c80,0x68c4c00}<=calls(0x68ce04f,0xc0),'real damage mastery')
+        for address, offset in [(0x68c4cea,0xe4),(0x68c4c6a,0x174),(0x189aa6a,0x5c),(0x68ca8a0,0x170)]:
+            check(instructions(address,10)[0].disp==offset,'inlined property')
+        for address, op in [(0x68ca7cf,'divss'),(0x68ca938,'divss'),(0x68caa4b,'divss'),(0x68ce0e4,'divss'),(0xedea,'test')]:
+            check(instructions(address,10)[0].mnemonic==op,'formula instruction')
+        check(struct.unpack('<d',pe.get_data(0xd4ebb80,8))[0]==0.5,'round midpoint')
+        return dict(firstSlot=start+1,outputs={k:hex(v) for k,v in mapping.items() if k.startswith('GetOutput')},fields=fields,
+                    scope='Static fallback only; runtime overrides and other classes are not mapped.')
+
+
 def read_export(folder, tables):
     manifest = (folder / 'identity.tsv').read_bytes()
     header, *pages = manifest.decode().splitlines()
@@ -98,10 +147,13 @@ def read_export(folder, tables):
             seen.add((image,index))
             address = slots[index]
             reason = 'empty' if not address else 'shared' if distinct[address] > 1 else 'no-boundary' if address not in starts else 'candidate'
+            # Runtime tokens are not original method slots. Retain the rejected direct lookup only as a diagnostic.
             methods.append(dict(image=image, owner=owner, name=name, kind=kind, returns=result, params=params,
-                token=hex(int(token)), versionIndex=MODULES[image][2]+index, rva=hex(address) if address else None, status=reason))
+                token=hex(int(token)), directLookup=dict(versionIndex=MODULES[image][2]+index,
+                rva=hex(address) if address else None, status=reason)))
     check(len(methods) == int(count) and manifest == (folder/'identity.tsv').read_bytes(), 'export changed')
-    return dict(applicationVersion=version, absent=absent, methods=methods, statusCounts=dict(Counter(m['status'] for m in methods)))
+    return dict(applicationVersion=version, absent=absent, methods=methods,
+                directLookupOnly=dict(Counter(m['directLookup']['status'] for m in methods)))
 
 
 if __name__ == '__main__':
@@ -113,6 +165,8 @@ if __name__ == '__main__':
     report, tables = native(args.client)
     if args.export:
         report.update(read_export(args.export, tables))
+        check(report['applicationVersion']==report['version'], 'runtime version mismatch')
+        report['framework']=verify_framework(args.client,report['methods'],tables)
     if args.output:
         with args.output.open('x', encoding='utf-8') as f:
             json.dump(report, f, indent=2, ensure_ascii=False)

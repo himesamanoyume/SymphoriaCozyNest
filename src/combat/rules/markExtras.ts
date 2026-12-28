@@ -35,6 +35,6 @@ export function markExtras(skillId: string, element: string, count: number): Dam
     basis: 'ATK', ratio, hits: fire ? burnTicks : 1, element,
     type: fire ? 'overload' : 'true', category: '印记', canCrit: fire,
     sourceText: fire ? '按实付枚数计算，每枚每秒造成 10% 火超限伤害，首次在第 1 秒触发，共 6 跳。'
-      : '每枚光印记额外造成 30% 攻击力的真实伤害（常规强度修正仍为估算，不参与会心）。',
+      : '每枚光印记额外造成 30% 攻击力的真实伤害（使用常规强度倍率，不参与会心）。',
   }];
 }
