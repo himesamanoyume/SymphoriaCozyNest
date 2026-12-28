@@ -125,6 +125,23 @@ const difficulty=cn('template_difficulty').filter(x=>+x.difficulty===1001&&+x.le
 const missing:number[]=[],enemies=new Map<number,number[][]>(asset('enemies').map((x:{id:string;levels:number[][]})=>[+x.id,x.levels]));
 let curves=0;
 const enemySource=db.table('enemy');
+// 包配置只决定候选曲线。模式 1 还需要当前战斗的运行时开关，不能从敌人名推导。
+const packs=db.table('enemyPack'),packRows=cn('enemy_pack');
+const dynamicSteps=Array.from({length:10},(_,i)=>[i+1,(i+1)*6000]);
+verify(packs.size===packRows.length,'敌人包总数');
+for(const row of packRows) {
+  const pc=packs.get(+row.id),mode=+row.EnableDynamicToughness;
+  const steps=mode===1?dynamicSteps:[];
+  verify(!!pc && +pc.enemyId===+row.enemyId && +pc.enableDynamicToughness===mode && [0,1].includes(mode) &&
+    pc.nmax===`{${steps.map(pair=>pair.join('=')).join(',')}}` && row.Nmax===steps.map(pair=>pair.join('#')).join('|') &&
+    pc.resetPolicy==='[]' && !row.ResetPolicy,`动态架势包 ${row.id}`);
+}
+const packsByEnemy=group(packRows,row=>String(row.enemyId));
+const dynamicTargets=cn('enemy').filter(e=>enemies.has(+e.id)&&enemySource.get(+e.id)?.isCanBreak==='true').map(e=>({
+  id:+e.id,modes:unique((packsByEnemy.get(String(e.id))??[]).map(p=>+p.EnableDynamicToughness)).sort(),
+}));
+const dynamicToughness={steps:dynamicSteps,packages:distribution(packRows,p=>String(p.EnableDynamicToughness)),
+  targets:distribution(dynamicTargets,t=>t.modes.join(',')||'无包'),records:dynamicTargets};
 const enemyRecords=cn('enemy').map(e=>{
   const id=+e.id,phase=data.enemyPhases![id],hp=nums(String(e.hpIndex)),points=nums(String(e.kinsAtkPoint));
   const property=units.get(+e.propertyId)??+e.propertyId,base=template.get(property);
@@ -134,6 +151,11 @@ const enemyRecords=cn('enemy').map(e=>{
   if(!base) missing.push(id);
   else {
     const attrs=values(base.baseAttribute,'#');
+    const breakable=enemySource.get(id)?.isCanBreak==='true';
+    verify(breakable===(+e.hpBarWeakness===1),`架势条开关 ${id}`);
+    if(breakable) for(const k of [202,205,206,207,208,209,210,211,212,213,214,215,216]) {
+      verify(attrs[k]===cnAttributes.get(property)?.[k] && attrs[k]===(k>=215?-1:10000),`削韧倍率和上下限 ${id}/${k}`);
+    }
     verify(attrs[221]===5000 && attrs[221]===cnAttributes.get(property)?.[221] && enemyBreakBonus===attrs[221]/100 &&
       !attrs[234] && !cnAttributes.get(property)?.[234] && !!phase.breakDurationMs,`破架势基础倍率 ${id}/${property}`);
     verify((phase.breakDurationMs??0)===(attrs[219]||0)&&(!points.length||phase.joint?.toughnessRate===attrs[224]),`架势 ${id}`);
@@ -1307,7 +1329,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,dynamicToughness,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

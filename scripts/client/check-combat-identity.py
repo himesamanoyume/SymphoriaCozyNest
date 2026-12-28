@@ -419,6 +419,20 @@ def verify_framework(root, methods, tables):
         operation(0x18043be,'jbe','0x18043cc')
         operation(0x18043c0,'movss','dword ptr [rbx + 0x48], xmm1')
         operation(0x1804470,'mov','byte ptr [rbx + 0x59], 0')
+        # Enemy.hpBarWeakness, enemyPack.enableDynamicToughness / nmax (zero-based columns).
+        for addr,col in [(0x3e4e834,14),(0x40133a4,20),(0x4013b64,21)]:
+            operation(addr,'mov',f'r8d, {hex(col)}')
+        for addr,callee in [(0x1ab7260,0x3e4e9f0),(0x3e4ea33,0x3e4e7a0),(0x1ab72b7,0x1ac0610),
+                            (0x1ac0771,0x4013310),(0x1ac07c0,0x6280f10),(0x1ac07eb,0x4013ab0),
+                            (0x6280fbb,0x6281b70),(0x628101b,0x4159810)]:
+            operation(addr,'call',hex(callee))
+        operation(0x6281c6c,'mov','edx, dword ptr [rbx + 0x18]')
+        operation(0x6281025,'cmp','eax, 1')
+        operation(0x1ac07cd,'je','0x1ac07e4')
+        operation(0x1ac07e1,'xor','bl, 1')
+        operation(0x1ac07dd,'mov','bl, 1')
+        operation(0x17fe5c5,'mov','dword ptr [rsi + 0x68], ebx')
+        operation(0x18035ef,'divss','xmm6, dword ptr [rip + 0xbce890d]')
         operation(0x1800050,'inc','dword ptr [rbx + 0x5c]')
         operation(0x17fcf13,'jg','0x17fceb0')
         operation(0x17fcf18,'jle','0x17fceb0')
