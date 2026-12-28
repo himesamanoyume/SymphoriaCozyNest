@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 import { compileSkills, pinLevelKeys, resolveAxis } from '../../src/combat/axisCompiler';
 import { axisFacts } from '../../src/combat/engine/axisFacts';
 import { prepareAxis } from '../../src/logic/axis';
+import { compileTimeline } from '../../src/combat/engine/timeline';
+import { prepareSupportGear } from '../../src/combat/rules/supportGear';
 import type { DamageComponent } from '../../src/logic/skills';
 import { bundle, heroes } from './fixtures/data';
 
@@ -109,6 +111,20 @@ it('姬瑟贝露第二型固定付一枚，第三型可以逐枚付两枚，换�
   expect(pay(2)[1].component).toMatchObject({ hits: 1, ratio: 40, key: '11200101:cost:2:mark:暗' });
   expect(pay(1)[1].skipped).toBeTruthy();
   expect(compile('10101001').damage.filter(d => d.mark)).toHaveLength(1);
+});
+
+it('毕业搭配按实付逐枚叠残响，交接不重复计入主控奇波，第十五秒到期',()=>{
+  const damage=compile('11200113').damage;
+  const mark=damage.find(d=>d.mark&&d.element==='暗')!;
+  const hit=entry(damage.find(d=>!d.mark&&d.type==='normal'&&!d.reference)!);
+  const payment={skill:'50081601',element:'暗',count:1};
+  const gear=prepareSupportGear({opening:{},steps:[],payments:[{member:1,skill:'11200113',element:'暗',count:2}],
+    petPaid:payment,petRequests:[{member:0,main:true,...payment,payment}]},[],[]);
+  expect(gear.residue).toBe(3);
+  const plan=prepareAxis([hit,{...entry(mark),consume:{暗:2},delayMs:1000},{...hit,delayMs:14999},{...hit,delayMs:1}],{暗:2});
+  const rows=compileTimeline(plan,{bonuses:[],triggers:[]},{},gear).rows;
+  expect(rows.map(group=>group.map(p=>p.state.modifiers.find(m=>m.element==='无')?.stacks??0))).toEqual([[3],[3,4],[5],[0]]);
+  for(const el of '无火风地木冰水雷光暗')expect(rows[2][0].state.modifiers.find(m=>m.element===el)?.value).toBe(2);
 });
 
 it('并列轨道旧键只供定位，不能输出、获得印记或冒充施放；独立兼容动作不受影响', () => {

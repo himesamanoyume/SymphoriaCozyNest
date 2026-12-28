@@ -671,3 +671,77 @@ it('离场星携按第52帧召唤后立即启动估算，治疗六次，转交�
   expect(result.rows.map(r=>r.energy[0].hero)).toEqual([6,6,7,8,9,10,10,11,11]);
   expect(result.rows.map(r=>r.energy[1].hero)).toEqual([0,0,5,10,15,20,20,25,25]);
 });
+
+it('暗印记超限按枚结算后再叠暗属性残响，雷印记和未支付都不触发',()=>{
+  const {plans,input,cast}=setup('112001');
+  const choices=paymentVariants(plans.find(p=>p.kind==='星决技')!);
+  for(const el of ['暗','雷']) for(const n of [0,1,2]){
+    const give={...cast,parts:cast.parts!.map((p,i)=>i?p:{...p,produce:{[el]:2}})};
+    const ult=n?choices.find(v=>v.parts!.some(p=>p.consume[el]===n))!:choices[0];
+    const simulation=simulateRotation({...input,segments:[give,ult],strict:true});
+    expect(simulation.completed,simulation.invalidReason).toBe(true);
+    expect(simulateRotation({...input,segments:[give,ult],strict:true,collectRows:false}).totalDamage).toBe(simulation.totalDamage);
+    const rows=simulation.rows.filter(r=>r.skillId==='11200113');
+    const overload=rows.filter(r=>r.type==='overload');
+    if(el==='雷'||!n){
+      expect(rows.every(r=>r.buffs.every(b=>b.id!=='darkResidue'))).toBe(true);
+      expect(overload.map(r=>r.calculations![0].result.breakdown.element)).toEqual(overload.map(()=>1));
+      continue;
+    }
+    expect(overload.map(r=>r.calculations![0].result.breakdown.element)).toEqual(n===1?[1]:[1,1.004]);
+    expect(overload[0].buffs.some(b=>b.id==='darkResidue')).toBe(false);
+    if(n===2) expect(overload[1].buffs.find(b=>b.id==='darkResidue')?.stacks).toBe(1);
+    const end=overload.at(-1)!.timeMs;
+    const after=rows.filter(r=>r.type==='normal'&&r.timeMs>end);
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every(r=>Math.abs(r.calculations![0].result.breakdown.element-(1+0.004*n))<1e-8)).toBe(true);
+    const buff=after[0].buffs.find(b=>b.id==='darkResidue')!;
+    expect(buff.stacks).toBe(n);
+    expect(buff.value).toBeCloseTo(0.4*n,8);
+    expect(buff.remainingMs).toBeGreaterThan(0);
+    expect(buff.remainingMs).toBeLessThanOrEqual(15000);
+  }
+});
+
+it('姬瑟贝露两套满蓄重击消耗暗印记同样先结算超限再叠残响',()=>{
+  const {plans,input,cast}=setup('112001');
+  const basic=paymentVariants(plans.find(p=>p.kind==='普攻')!)[0];
+  const choices=plans.filter(p=>p.kind==='重击').flatMap(paymentVariants);
+  const give=(source:typeof basic)=>({...source,parts:source.parts!.map((p,i)=>i?p:{...p,produce:{暗:2}})});
+  for(const [n,source] of [[1,cast],[2,basic]] as const){
+    const heavy=choices.find(a=>a.parts!.some(p=>p.consume.暗===n))!;
+    const segments=[give(source),heavy];
+    if(n===2) segments.push({...basic,delayMs:1000});
+    const simulation=simulateRotation({...input,segments,strict:true});
+    expect(simulation.completed,simulation.invalidReason).toBe(true);
+    const overload=simulation.rows.filter(r=>r.type==='overload'&&r.element==='暗');
+    expect(overload.map(r=>r.calculations![0].result.breakdown.element)).toEqual(n===1?[1]:[1,1.004]);
+    expect(overload[0].buffs.some(b=>b.id==='darkResidue')).toBe(false);
+    const tail=simulation.rows.filter(r=>r.timeMs>overload.at(-1)!.timeMs&&r.type==='normal');
+    expect(tail.length).toBeGreaterThan(0);
+    expect(tail.every(r=>Math.abs(r.calculations![0].result.breakdown.element-(1+0.004*n))<1e-8)).toBe(true);
+    expect(tail[0].buffs.find(b=>b.id==='darkResidue')?.stacks).toBe(n);
+  }
+});
+
+it('暗属性残响最多五层并持续十五秒，超限伤害按当前层数结算',()=>{
+  const {plans,input,cast}=setup('112001');
+  const choices=paymentVariants(plans.find(p=>p.kind==='星决技')!);
+  const give={...cast,parts:cast.parts!.map((p,i)=>i?p:{...p,produce:{暗:2}})};
+  const ult=choices.find(v=>v.parts!.some(p=>p.consume.暗===2))!;
+  const simulation=simulateRotation({...input,segments:[give,ult,give,ult,give,ult],strict:true});
+  expect(simulation.completed,simulation.invalidReason).toBe(true);
+  const rows=simulation.rows.filter(r=>r.skillId==='11200113');
+  const overload=rows.filter(r=>r.type==='overload');
+  expect(overload.map(r=>r.calculations![0].result.breakdown.element)).toEqual([1,1.004,1.008,1.012,1.016,1.02]);
+  const last=rows.at(-1)!.buffs.find(b=>b.id==='darkResidue');
+  expect(last?.stacks).toBe(5);
+  expect(last?.value).toBeCloseTo(2,8);
+  const probe={...cast,parts:cast.parts!.map(p=>({...p,produce:{},consume:{}}))};
+  const expiry=simulateRotation({...input,segments:[give,ult,{...probe,delayMs:15000}],strict:true});
+  const ended=expiry.rows.filter(r=>r.type==='overload').at(-1)!.timeMs;
+  const after=expiry.rows.filter(r=>r.skillId===cast.skillId&&r.timeMs>ended);
+  expect(after.length).toBeGreaterThan(0);
+  expect(after.every(r=>r.calculations![0].result.breakdown.element===1)).toBe(true);
+  expect(after.every(r=>r.buffs.every(b=>b.id!=='darkResidue'))).toBe(true);
+});

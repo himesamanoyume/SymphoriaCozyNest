@@ -298,6 +298,45 @@ verify(same(snapshotAudit.damage,sorted([295,18001003,18009045,18009046,18009066
   same(snapshotAudit.change,sorted([421,422,423,424,425,426,427,428,429,430,851,853,199001267,199008405]))&&
   same(snapshotAudit.trigger,[19010403])&&raw.inventory.filter(x=>x.snapshot==='true').length===37,'快照配置分类与数量');
 verify([14001,14002,14003,14004,500602035].every(id=>snapshots.includes(id)),'四类持续伤害和幽幽雾气的快照开关');
+// 暗属性 overdrive 499：消耗暗印记后按 notDelElementDataList 先结算 498 超限直伤，再叠 421～430 全属性残响。
+const residueIds=[421,422,423,424,425,426,427,428,429,430];
+const residueAttrs=[62,67,66,63,65,64,68,69,70,61];
+const refKey=(r:Ref)=>`${r.skill}:${r.player}:${r.frame}`;
+const liveRefs=(el:number)=>(object(el).refs??[]).filter((r:Ref)=>r.enabled);
+const asset499Skills=[11200113,11200141,50081501,50081601];
+verify(same(unique(raw.residueAssets.map(r=>r.skill)).sort(),asset499Skills)&&
+  same(raw.residueAssets.filter(r=>r.skill===50081601).map(r=>r.path),['resources.get_skillResourceMaps[0].get_elements[14]','resources.get_skillResourceMaps[1].get_elements[9]']),'暗属性 overdrive 资源映射 ast_499');
+for(const el of [498,...residueIds]) {
+  const copies:{formula?:number;params:number[]}[]=raw.residueParams.get(object(el).identity)??[];
+  const complete=copies.filter(c=>c.formula!==undefined);
+  verify(complete.length>0&&complete.every(c=>c.params[12]===450&&(el===498?c.formula===107205&&c.params[0]===4000:c.formula===107207&&c.params[8]===-40)),`暗属性同配置公式与参数 ${el}`);
+}
+verify(pcFormula.get(107207)?.functionOutput==='source.CONSUME_PACK_ELEMENT_COUNT [M]*I'&&
+  pcFormula.get(107205)?.functionOutput==='source.CONSUME_PACK_ELEMENT_COUNT [M]*source.ATK[0]*A/10000','暗属性 overdrive 公式 107205/107207');
+verify(object(499).type==='ConfigTBuffElementParams'&&object(499).time==='100'&&object(499).snapshot==='false'&&
+  object(498).type==='ConfigTDamageElementParams'&&object(498).max==='-1'&&object(498).snapshot==='false','暗属性 overdrive 499/498');
+const residueChecks=residueIds.map((el,i)=>{
+  const effect=object(el),live=liveRefs(el);
+  verify(effect.type==='ConfigTChangePropertyElementParams'&&effect.attr===residueAttrs[i]&&effect.mode==='1'&&
+    effect.time==='15000'&&effect.max==='5'&&effect.snapshot==='true',`暗属性残响 ${el}`);
+  verify(same(live.map(refKey).sort(),['11200113:0:234','11200113:0:240','50081501:0:184'])&&
+    live.every((r:Ref)=>r.route.endsWith(`get_notDelElementDataList[${i+1}]`)),`暗属性残响 notDel 顺序 ${el}`);
+  return {el,attr:effect.attr,time:+effect.time,max:+effect.max,snapshot:effect.snapshot,index:i+1};
+});
+verify(same(liveRefs(498).map(refKey).sort(),['11200113:0:234','11200113:0:240','50081501:0:184'])&&
+  liveRefs(498).every((r:Ref)=>r.route.endsWith('get_notDelElementDataList[0]')),'暗共鸣超限 notDel 首项');
+verify(same(liveRefs(499).map(refKey).sort(),['11200113:0:234','11200113:0:240','11200141:1:45','11200141:3:39','11200141:3:46','50081501:0:184']),
+  '暗属性 overdrive 直接注入帧');
+const packRefs=(id:number)=>liveRefs(id).map(refKey).sort().join();
+verify(packRefs(112001260)==='11200113:0:234,11200113:0:240'&&object(112001260).consume==='true'&&
+  packRefs(112001284)==='11200113:0:234,11200113:0:240'&&object(112001284).consume==='false'&&
+  object(112001284).maximum==='2'&&object(112001284).checkTarget==='1'&&object(112001284).judgment==='4'&&
+  packRefs(112001305)==='11200141:1:45'&&object(112001305).consume==='true'&&
+  packRefs(112001268)==='11200141:3:39,11200141:3:46'&&object(112001268).consume==='true'&&
+  packRefs(500815003)==='50081501:0:184,50081601:0:200,50081601:1:204'&&object(500815003).consume==='true',
+  '暗印记消费包与定弦6空注入包');
+const residueAudit={overdrive:499,damage:498,residue:residueChecks,packs:[112001260,112001284,112001305,112001268,500815003],
+  refs:liveRefs(499).map(refKey).sort()};
 for(const [id,period,bp] of [[520168002,20000,500],[520168004,40000,1000]]){
   verify(+object(id).period===period&&object(id).immediate==='false'&&object(id+1).attr===7&&
     levels.some(x=>+x.skillId===520168&&+x.elementId===id+1&&x.valueParam===`1#${bp}|2#0`),`蓄力燃烧 ${id}`);
@@ -1098,7 +1137,7 @@ function classifyReference(refs:Ref[]) {
   const live=refs.filter(r=>r.enabled&&active(r.skill));
   if(live.some(r=>/^get_(?:element(?:Base|Id)Datas|elementDataList|toOwnElement(?:Base)?Datas)\[\d+\]$/.test(r.route)))return '玩家或战场物直接引用，待核条件';
   if(live.some(r=>!r.route.includes('get_notDelElementDataList')))return '嵌套效果，需父级授权';
-  if(live.length)return '仅保留名单，不能视作施加';
+  if(live.length)return '仅见不随父级删除的子列表，需核对父级注入与条件';
   return refs.length?'其他单位或关闭的轨道':'未见轨道引用';
 }
 const statusEffects=debuffs.map(({el,id,path,attr,formula,condition,params,max,time,refs,row,mode})=>({el,id,path,attr,formula,condition,max,time,row,mode,
@@ -1337,7 +1376,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,dynamicToughness,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,dynamicToughness,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

@@ -338,6 +338,18 @@ def verify_framework(root, methods, tables):
                 'GenerateValidatedPoints':0x17c4760,'ValidatePoint':0x17c5f90,'ShotBullet':0x17c57b0}}
         for (owner,delta),members in groups.items():
             for name,entry in members.items(): locate(owner,name,delta,entry)
+        # BuffElement.ExecuteInjectElements walks both UObjectId arrays, including notDelElementData.
+        operation(0x18ed16f,'call','0x18ec2b0')
+        operation(0x18ec3e0,'lea','rcx, [rdi + 0x248]')
+        operation(0x18ec940,'lea','rcx, [rdi + 0x24c]')
+        operation(0x18ec95b,'jge','0x18ec391')
+        operation(0x18ec974,'call','0x7d09610')
+        operation(0x18ecdef,'call','r9')
+        operation(0x18ece2b,'inc','dword ptr [rsp + 0x44]')
+        operation(0x18ece2f,'jmp','0x18ec940')
+        operation(0x17fe892,'call','0x1808870')
+        operation(0x17fe897,'cmp','edi, 5')
+        operation(0x17fe8a0,'cvttss2si','eax, xmm0')
 
         # Do not infer IDs from getter names: the heavy attack tag field actually holds 222.
         for site,offset,value in [(0x1e05a6e,0x90,21),(0x1e05ae0,0x94,22),(0x1e05dfe,0xb0,51),(0x1e05e70,0xb4,61),

@@ -43,6 +43,7 @@ export function collectMechanisms(db) {
     return id.startsWith('48')?'field':'other';
   }
   const nodes=new Map(),refs=new Map(),tracks=[],summons=[],bridges=[],shots=[],bullets=[],diagnostics={};
+  const residueAssets=[],residueParams=new Map();
   const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[],collisions=[],triggerSkills=[],zeroConditions=[];
   let row=0,track,behavior,slotCount=0;
   for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
@@ -55,6 +56,7 @@ export function collectMechanisms(db) {
     if(kind==='ref') {
       const el=+text.match(/\/ast_(\d+)\.asset$/)?.[1];
       if (!el) continue;
+      if(el===499&&source==='skill')residueAssets.push({skill:+id,path});
       const prior=via.startsWith('row:')?refs.get(+via.slice(4)):undefined;
       if (via.startsWith('row:')) assert.equal(prior,el,`元素引用 ${row}`);
       refs.set(row,el);
@@ -81,7 +83,14 @@ export function collectMechanisms(db) {
     }
     if(kind==='values' && path.endsWith('.get_functionParams')) {
       const node=nodes.get(`${source}:${id}:${path.slice(0,-19)}`);
-      if (node) node.params=Object.values(fields(text.split(';'))).map(Number);
+      if (node) {
+        node.params=Object.values(fields(text.split(';'))).map(Number);
+        // 首次展开常被深度限制截断，只取同一配置偏移的完整副本。
+        if(node.el===498 || (node.el>=421&&node.el<=430)) {
+          const copies=residueParams.get(node.identity)??[];
+          copies.push(node);residueParams.set(node.identity,copies);
+        }
+      }
       continue;
     }
     if(kind!=='object') continue;
@@ -150,5 +159,5 @@ export function collectMechanisms(db) {
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
   const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
   return {row,slotCount,diagnostics,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
-    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,inventory,triggerSkills,zeroConditions};
+    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,inventory,triggerSkills,zeroConditions,residueAssets,residueParams};
 }

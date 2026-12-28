@@ -16,6 +16,7 @@ import { healsAfterHit, immediateHeals } from '../formulas/healing';
 import { willProgram } from '../rules/will';
 import { shadowProgram } from '../rules/supportCoffin';
 import { contactEvents } from '../rules/contactEvents';
+import { darkResidue, residuePayment } from '../rules/marks';
 
 export function targetAtHit(target: TargetProfile, state: Pick<Snapshot, 'broken'>) {
   return state.broken === undefined || target.broken === state.broken ? target : { ...target, broken: state.broken };
@@ -71,6 +72,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   const renewed = new Map<ActiveBonus, number>();
   const stackSeconds = program.bonuses.some(effect => effect.source.id === '1901100');
   let elapsed = 0, seconds = 0;
+  let residue=prepared?.residue??0, residueEnd=darkResidue.seconds;
   if (timed) battle.advance(0);
   for (const id of prepared?.uncertain ?? []) battle.uncertain.add(id);
   // 准备阶段的种类只通知全队共用的热火朝天，不能给刚入场的主控补发直觉等个人状态。
@@ -128,6 +130,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     previousAction = action;
     const bonuses: StatBundle[] = [];
     const modifiers: Snapshot['modifiers'] = [];
+    if(residue) for(const [element,value] of Object.entries(darkResidue.reduction)) {
+      modifiers.push({label:darkResidue.name,kind:'resistanceReduction',element,value:value*residue,stacks:residue,detail:darkResidue.detail});
+    }
     let overloadDamage = 0, allElement = 0;
     const active: ActiveBonus[] = [];
     for (const bonus of prepared?.active ?? []) {
@@ -187,6 +192,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (bonus.begins !== undefined && bonus.begins > elapsed && bonus.begins <= time) journal.transfer(bonus, bonus.begins, 0, bonus.count);
     }
     elapsed = time;
+    if(residue&&elapsed>=residueEnd) {residue=0;previous=-1;}
     if (prepared?.active.length) previous = -1;
   }
   const trackHeavy = program.triggers.some(t => t.on.kind === 'heavyContact');
@@ -332,6 +338,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const parts: Part[] = [];
     if (!row.skipped) {
       let state = current(scopedAction), first = 1;
+      const darkPaid=residuePayment(component.mark?.skillId,component.element,resources.paid.暗??0);
       for (let hit = 1; hit <= component.hits; hit++) {
         journal?.hit(hit);
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
@@ -365,6 +372,11 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           battle.dispatch({ kind: 'break', ...contact });
           battle.dispatch({ kind: 'broken', actor });
           explain(index, `第${hit}击后由${summon ? '召唤物' : '主控'}破坏架势，后续命中才按已破结算。`);
+        }
+        if(hit<=darkPaid) {
+          residue=Math.min(darkResidue.max,residue+1);
+          residueEnd=elapsed+darkResidue.seconds;
+          previous=-1;
         }
         const next = current(scopedAction);
         if(component.nativeHits) {

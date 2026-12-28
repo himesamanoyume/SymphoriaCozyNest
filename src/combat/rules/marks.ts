@@ -7,6 +7,15 @@ export function markRatio(element:string) {
 }
 
 export const MARK_CAP = 5;
+/** 499 的第二组注入依次为 498、421～430。107207 读取来源本次的实付数。 */
+export const darkResidue = {
+  name:'暗属性残响', seconds:15, max:5,
+  detail:'按实付暗印记估算，每枚使目标全属性伤害减免降低 0.4 个百分点，最多 5 层，刷新后持续 15 秒。',
+  reduction:Object.fromEntries([...'无火风地木冰水雷光暗'].map(element=>[element,0.4])),
+};
+export function residuePayment(skill:string|undefined,element:string,count:number) {
+  return element==='暗' && (skill==='11200101'||skill==='11200113'||skill==='50081501'||skill==='50081601') ? count : 0;
+}
 export const MARK_ELEMENTS = ['火', '风', '地', '木', '冰', '水', '雷', '光', '暗'] as const;
 
 /** 同一步获得多种印记时，正文列举顺序不一定是到账顺序，不能凭对象键顺序选择。 */

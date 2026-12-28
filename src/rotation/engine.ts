@@ -6,7 +6,7 @@ import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats'
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
 import { createBattle, type BattleHandle, type Event } from '../combat/engine/events';
-import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt } from '../combat/rules/marks';
+import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt, darkResidue, residuePayment } from '../combat/rules/marks';
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
@@ -58,6 +58,13 @@ export const ROTATION_BREAK_MS = 11_000;
 export const ROTATION_TIME_LIMIT_MS = 10 * 60_000;
 /** 角色星决能量默认上限；消耗值来自技能等级 energyCost（星决技为 100）。 */
 export const ROTATION_HERO_ENERGY_MAX = 100;
+
+function darkResidueBuff(owner: number): RotationBuffDef {
+  return {
+    id:'darkResidue', owner, scope:'enemy', name:darkResidue.name, detail:darkResidue.detail,
+    maxStacks:darkResidue.max, stackMode:'add', durationMs:darkResidue.seconds*1000, mods:{resistanceReduction:darkResidue.reduction},
+  };
+}
 
 function timeLimitReason(maxMs: number): string {
   const label = maxMs > 0 && maxMs % 60_000 === 0
@@ -2525,6 +2532,7 @@ export class RotationRunner {
     let petContacts=0;
     let sixth=false;
     let parentTargets:EnemyState[]=[];
+    let pendingDarkResidue:{targets:EnemyState[];amount:number}|undefined;
     const seeds=hero==='107002' ? createFormRule(hero,grade,planned.map(item=>item.part),undefined,forms) : undefined;
     // 星鸣的默认风印由直接攻击框注入，不随较早的母弹到账。手填其他收支仍在原行。
     if (seeds && schedule?.owner==='10700212' && planned[0].part.produce.风===1 &&
@@ -2546,6 +2554,12 @@ export class RotationRunner {
         }
         dispatchBattleEvent(state,action.actor,{kind:'spend',element,count:amount,action:actionKind,skill,cast:actCast,inventory:state.marks,enemies:instances(targets)},part.source==='pet'?'pet':'main');
         runTriggersForActor(state,this.actorMap,action.actor,end,{on:'spend',action:actionKind,skillId:skill,element},targets);
+        // 姬瑟贝露星决与满蓄重击消耗暗印记：超限伤害先结算，499 注入的 421～430 随后才给敌方叠暗属性残响。
+        // 两招的消费包（112001260/112001268）都注入 499；定弦 6 关联的 112001284 自身 consume=false 且注入列表为空。
+        const darkPaid = part.source === 'hero' && actor.heroId === '112001'
+          ? residuePayment(part.component.mark?.skillId,element,Math.min(amount,item.marksBefore?.[element]??0)) : 0;
+        if (darkPaid > 0) for (const enemy of targets) if (enemy.alive)
+          applyTimedBuff(state, darkResidueBuff(actor.index), end, enemy.debuffs, darkPaid);
       }
       for (const [element,amount] of Object.entries(part.produce)) {
         if (amount<=0) continue;
@@ -3056,9 +3070,12 @@ export class RotationRunner {
         // 收割和暗印记由同一终结框注入，不能让先前命中过的其他敌人也承受收割。
         const harvest=petFrames?.execute;
         let paymentBefore:Record<string,number>|undefined;
+        let paidDark = 0;
         if(harvest && petCost && parentTargets.some(e=>e.alive)) {
           const cost={...part,consume:petCost,produce:{}};
           paymentBefore=state.marks;
+          const darkCount = petCost.暗 ?? 0;
+          paidDark = residuePayment(partSkillId,'暗',Math.min(darkCount, paymentBefore.暗 ?? 0));
           settleMarks({part:cost,marksBefore:paymentBefore,marksAfter:transact(paymentBefore,petCost,{},MARK_CAP).after},cost,partKind,parentTargets);
         }
         // 附伤只结算实际命中的目标，不转移给旁边的敌人，也不回流到命中、产印或回能。
@@ -3106,6 +3123,14 @@ export class RotationRunner {
             paymentBefore=undefined;
           }
           if (petAilmentIds.has(partSkillId)) enemy.ailments.set(partSkillId,end+30000);
+        }
+        // 50081501 收割与暗印记超限先算完，再按 499 的 notDelElementDataList 顺序叠暗属性残响。
+        // 排轴里超限附伤在同帧 paidAt 尾部才结算，残响必须再延后到那一批伤害之后；
+        // 否则同一击会提前吃到自己触发的残响。
+        if (paidDark > 0) {
+          if (schedule) pendingDarkResidue={targets:[...parentTargets],amount:paidDark};
+          else for (const enemy of parentTargets) if (enemy.alive)
+            applyTimedBuff(state, darkResidueBuff(actor.index), end, enemy.debuffs, paidDark);
         }
       }
     };
@@ -3229,6 +3254,13 @@ export class RotationRunner {
             resolvePart(planned[index],index);
           }
           if(petPayment===event)runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petPaid',skillId:action.skillId});
+        }
+        if (pendingDarkResidue) {
+          const residue=pendingDarkResidue;
+          pendingDarkResidue=undefined;
+          if (!cutoff && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length)
+            for (const enemy of residue.targets) if (enemy.alive)
+              applyTimedBuff(state, darkResidueBuff(actor.index), end, enemy.debuffs, residue.amount);
         }
         if (!waveAlive(state,wave).length) break;
       }

@@ -1026,3 +1026,31 @@ it('候选重复施放时每次生成独立行号，分享后整段回放和简�
   expect(first.rows.filter(r=>r.derived==='奇波周期')).toHaveLength(18);
   expect(second.rows.map(r=>[r.timeMs,r.damage,r.energy,r.marks,r.skillStates])).toEqual(first.rows.map(r=>[r.timeMs,r.damage,r.energy,r.marks,r.skillStates]));
 });
+
+it('幽幽稻草人收割实付暗印记后先结算超限与收割，再给敌方叠暗属性残响',()=>{
+  for(const id of ['500815','500816'] as const){
+    const team=assembleTeam(catalog,[{heroId:'107001',pet:id,level:100,grade:0,equipment:[]}]);
+    const basic=team.actions.find(a=>a.kind==='普攻')!;
+    const give={...basic,parts:basic.parts!.map((p,i)=>i?p:{...p,produce:{暗:1}})};
+    const pet=team.actions.find(a=>a.source==='pet'&&a.requirePayment)!;
+    const segments=team.replay([give,pet,{...basic,delayMs:1000}]);
+    const input={actors:team.actors,segments,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+    const simulation=simulateRotation(input),rows=simulation.rows.filter(row=>row.skillId===`${id}01`);
+    const overload=rows.filter(row=>row.type==='overload');
+    expect(overload,id).toHaveLength(1);
+    expect(overload[0].calculations![0].result.breakdown.element).toBe(1);
+    expect(overload[0].buffs.some(b=>b.id==='darkResidue')).toBe(false);
+    expect(overload[0].timeMs).toBe(rows.filter(row=>row.derived==='奇波附伤').at(-1)!.timeMs);
+    const after=simulation.rows.filter(row=>row.skillId===basic.skillId&&row.timeMs>overload[0].timeMs);
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every(row=>Math.abs(row.calculations![0].result.breakdown.element-1.004)<1e-8)).toBe(true);
+    const buff=after[0].buffs.find(b=>b.id==='darkResidue')!;
+    expect(buff.stacks).toBe(1);
+    expect(buff.value).toBeCloseTo(0.4,8);
+    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(simulation.totalDamage);
+    const free=team.actions.find(a=>a.source==='pet'&&!a.requirePayment)!;
+    const freeRun=simulateRotation({...input,segments:team.replay([give,free,{...basic,delayMs:1000}])});
+    expect(freeRun.rows.some(row=>row.skillId===`${id}01`&&row.type==='overload')).toBe(false);
+    expect(freeRun.rows.every(row=>row.buffs.every(b=>b.id!=='darkResidue'))).toBe(true);
+  }
+});
