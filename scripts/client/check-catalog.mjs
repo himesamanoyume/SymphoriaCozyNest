@@ -1,6 +1,7 @@
 // node scripts/client/check-catalog.mjs <PC 导出目录> [国服资源目录或其 tables 子目录]
 // 独立校验本次导出与当前产物，拒绝有差异的隔离重建。不会覆盖运行数据。
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -13,6 +14,12 @@ const [pc,folder=process.env.SYMPHORIA_CN_DIR??`tmp/cn-${combatSource.cn}`]=proc
 if (!pc) throw Error('请指定 PC 客户端导出目录');
 const dir=resolve(basename(resolve(folder))==='tables'?dirname(resolve(folder)):folder);
 const current=readBatch();
+const version=readFileSync('src/rotation/version.ts','utf8');
+for(const key of ['rotation','shared']) {
+  const digest=createHash('sha256').update(JSON.stringify(current[key])).digest('hex');
+  if(!version.split(/\r?\n/).includes(`export const ${key}Hash = '${digest}';`))
+    throw Error(`排轴页面校验指纹未同步：${key}，请同步生成 src/rotation/version.ts`);
+}
 const {manifest,errors}=inspectBatch(current);
 if (errors.length) throw Error(errors.join('\n'));
 const cn=cnTables(dir,new Map());

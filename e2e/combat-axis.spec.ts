@@ -47,7 +47,7 @@ test('47 行输出轴：派生绽放不改写存档，Worker 第一名与实际�
   const healing = page.locator('.term-tip:not([hidden])');
   await expect(healing).toContainText(/米砂 · 森之祈愿.*共 5 次/);
   await expect(healing).toContainText(/米砂 · 林隙留影.*共 4 次/);
-  await expect(healing).toContainText('来源治疗加成与各自受疗加成相乘估算');
+  await expect(healing).toContainText('治疗加成与每位受益者的受疗加成相加，最后取整，恰好半点时取偶数');
   await page.getByText('角色与装备治疗', { exact: true }).click();
   const next = page.locator('.solution-card').last();
   const score = await next.locator('b').innerText();
