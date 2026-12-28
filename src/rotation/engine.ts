@@ -2690,7 +2690,7 @@ export class RotationRunner {
           comboTargets?.set(enemy,current);
           const mods = current.mods;
           const petRoll=petStrike?jointRoll:roll;
-          const strike = petRoll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts);
+          const strike = petRoll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts,true,end);
           // 同一击共享暴击概率和装备叠层，但按每个敌人自己的破架势条件重算面板。
           let panel = strike?.panel ?? current.panel;
           let explained = current;
@@ -2703,7 +2703,7 @@ export class RotationRunner {
             });
             for(const {owner,bonus,id} of shared.gear)if(owner===action.actor&&part.source==='hero'&&branch.stacks(id))
               labels.push(`${bonus.source.label} · ${branch.stacks(id)}层`);
-            const rolled=petRoll?.strike(enemy.instance,single,snap.panel,target,snap.mods,part.heroLevel,ailments(enemy),petContacts,false);
+            const rolled=petRoll?.strike(enemy.instance,single,snap.panel,target,snap.mods,part.heroLevel,ailments(enemy),petContacts,false,end);
             if(!index) {panel=rolled?.panel??snap.panel;explained=snap;}
             const values=rolled?.outcomes??[{probability:1,labels:[],result:computeDamage(single,snap.panel,part.heroLevel,target,snap.mods)}];
             if(enemy===targets[0]) {

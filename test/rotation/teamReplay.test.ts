@@ -462,6 +462,26 @@ it('多轮光束、种子落地和窗口冲突保留时限内实际前缀',()=>{
   }
 });
 
+it('高热按各自跳转帧判定，跨界后水伤仍可吃到新暴击率，火伤沿用同档削韧',()=>{
+  for(const [id,check,cold,hot,count] of [['500293',1333,1367,1350,3],['500294',3050,3133,3117,3],['500295',2517,2617,2600,6]] as const){
+    const {pet,run,replay}=example(id);
+    const cast=(delay:number)=>run(replay([delayedCast(pet,delay)])).rows.filter(r=>!r.derived);
+    const before=cast(39999-check),after=cast(40000-check);
+    expect(before.slice(-count).map(r=>r.element)).toEqual(Array(count).fill('水'));
+    expect(after.slice(-count).map(r=>r.element)).toEqual(Array(count).fill('火'));
+    expect(after.slice(0,-count).every(r=>r.element==='水')).toBe(true);
+    expect(before.at(-count)!.timeMs).toBe(39999-check+cold);
+    expect(after.at(-count)!.timeMs).toBe(40000-check+hot);
+    expect(after.at(-1)!.enemies[0].toughness).toBe(before.at(-1)!.enemies[0].toughness);
+    expect(after.at(-1)!.marks).toEqual(before.at(-1)!.marks);
+    const crit=(delay:number)=>cast(delay).slice(-count).map(r=>r.calculations![0].panel[7]);
+    for(const threshold of [20000,40000]){
+      const rates=crit(threshold-cold-1);
+      expect(rates[1]-rates[0]).toBe(500);
+    }
+  }
+});
+
 it('持续攻击按接触间隔和同档上限结算，水印在首次接触以后到账',()=>{
   for(const [id,times] of [['500097',[283,333,383,433]],['500120',[300,450,600,750,900,1050,1200]],
     ['500173',[433,933,1433,1933]],['500295',[1833,1893,2617,2667,2717,2767,2817,2867]]] as const) {

@@ -1,7 +1,8 @@
 import type { DamageComponent } from '../../logic/skills';
 import type { PetSkill } from '../../logic/team';
 import { petSkillText } from '../../logic/petBuild';
-import { petProgram, type PetCastFacts, type PetProgram } from './petProgram';
+import { heatRoutes, hotAtBranch, petProgram, type PetCastFacts, type PetProgram } from './petProgram';
+import { contactFrames, repeatWindows } from '../../data/combatRules';
 import { petCondition } from './petConditions';
 
 const starTrait: Record<string, string> = { '50011701': '520180', '50011801': '520173', '50075301': '520181' };
@@ -49,11 +50,11 @@ export function conditionalParts(skill: string, program: PetProgram, source: Dam
     sourceText: `${parts[0].sourceText} · 星光在施放前增加${shots}枚星光弹，不增加末发。` };
   const extra = (key: string, ratio: number, hits: number, note: string): DamageComponent => ({ key:`${skill}:technique:${key}`,
     name:parts[0]?.name ?? '奇波特技',label:parts[0]?.label ?? '奇波特技',basis:'ATK',element:'火',hits,ratio,type:'normal',category:'奇波特技',canCrit:true,sourceText:note });
-  if (program.hot && (facts.elapsed ?? 0) >= 40 && parts.length) {
+  if (program.hot && hotAtBranch(skill,facts.elapsed) && (!traits || traits.some(t=>t.id==='520168')) && parts.length) {
     const stage = program.parts[program.parts.length-1]?.stage;
     for (const part of parts) if (part.petStage === stage) {
       part.element = '火';
-      part.sourceText = '高热：末段撞击替换为同倍率火伤。';
+      part.sourceText = '高热：末段撞击替换为同倍率火伤，按立即转入后续动作估算。';
     }
   }
   const count = (n?: number) => n && Number.isSafeInteger(n) && n > 0 && n <= 10000 ? n : 0;
@@ -68,6 +69,15 @@ export function conditionalParts(skill: string, program: PetProgram, source: Dam
   }
   if (program.follow && facts.followReady) parts.push(extra('follow', program.follow, 1, '已有糖葫芦，追加一次同伴撞击。'));
   return parts;
+}
+
+// 水火两套攻击的五档倍率、削韧和回能一致，保留母动作资源键，避免旧轴重复结算。
+export function heatContact(skill:string,d:DamageComponent,hit:number) {
+  const route=heatRoutes[skill],el=d.nativeElementId;
+  if(!route||!el)return;
+  const window=repeatWindows[skill]?.[el];
+  const frame=el===route.water&&d.element==='火'?route.check+route.first:window?.frame??contactFrames[skill]?.[el]?.frames[hit];
+  if(frame!==undefined)return Math.round(frame*1000/60)+hit*(window?.interval??0);
 }
 
 /** 风暴正文写明命中后获得；按同级倍率拆出的风暴击数叠层，消散段只受益。 */

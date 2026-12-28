@@ -13,7 +13,7 @@ import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, targetMods, type EffectContext, type EffectSource } from './effects';
 import { petEffectAt, petEffectGroup, petExtraEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
-import { contactLayers, petContactRules, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
+import { contactLayers, heatContact, petContactRules, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
 
 export function petTechniqueDamage(pet: PetSkillData, facts?: PetOpening['facts']): DamageComponent[] {
   return techniqueParts(petTechniques(pet)[0], facts);
@@ -84,6 +84,9 @@ export function evaluatePetTechnique(
   if (factor?.opening) addPetAttributes(panel.totals, panel.base, factor.opening);
   const sources = [...traits, ...panel.factors];
   const labels = new Map(sources.map(s => [s.id, 'title' in s ? s.title : s.name]));
+  const heat=labels.get('520168');
+  const startMs=Math.round((opening.facts?.elapsed??0)*1000);
+  const initialHeat=heat?petCondition('520168',opening.facts)?.attributes?.[7]??0:0;
   const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
   const prank = opening.facts?.randomDebuff && panel.factors.some(f => f.id === '533802')
     ? petCondition('533802', opening.facts)?.debuff : undefined;
@@ -129,10 +132,15 @@ export function evaluatePetTechnique(
       addPetAttributes(branch.panel, panel.base, { 7: 500 });
     }
     for (let left = segment.hits; left > 0;) {
-      const hits = contacts < max ? 1 : left;
+      const offset=heat?heatContact(skill.id,segment,segment.hits-left):undefined;
+      const heatDelta=(ms:number)=>(petCondition('520168',{elapsed:(startMs+ms)/1000})?.attributes?.[7]??0)-initialHeat;
+      const delta=offset===undefined?0:heatDelta(offset);
+      const crosses=offset!==undefined && left>1 && heatDelta(heatContact(skill.id,segment,segment.hits-1)??offset)!==delta;
+      const hits = contacts < max || crosses ? 1 : left;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
       let mods = initial;
       const contactAttributes: Record<string, number>[] = [];
+      if(delta)contactAttributes.push({7:delta});
       const bonus = factor?.attack(contacts);
       if (bonus) contactAttributes.push({ 1001: bonus });
       if (contacts) for (const effect of triggers) {
@@ -146,7 +154,8 @@ export function evaluatePetTechnique(
         const totals = contactAttributes.length ? { ...branch.panel } : branch.panel;
         for (const attrs of contactAttributes) addPetAttributes(totals, panel.base, attrs);
         const result = directPetResult(component, totals, panel.level, target, mods);
-        return { result, labels: factor && bonus ? [...branchLabels[i], `${factor.name} · 攻击力+${bonus / 100}%`] : branchLabels[i], probability: branch.probability };
+        const applied=delta && heat && !initialHeat?[...branchLabels[i],heat]:branchLabels[i];
+        return { result, labels: factor && bonus ? [...applied, `${factor.name} · 攻击力+${bonus / 100}%`] : applied, probability: branch.probability };
       });
       const damage = directPetExpectation(outcomes,hits) * times;
       parts.push({ component, damage, outcomes });

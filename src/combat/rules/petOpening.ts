@@ -136,7 +136,7 @@ export function traitPanel(id: string, elapsed: number, prior: number) {
 }
 
 export function openingBranches(panel: Panel, base: Panel, sources: readonly { id: string }[], opening: PetOpening, target: TargetProfile,
-  chances?: Readonly<Record<string,number>>) {
+  chances?: Readonly<Record<string,number>>,impactMs?:number) {
   const applied: string[] = [];
   let allElement = opening.allElement;
   addPetAttributes(panel, base, opening.attributes);
@@ -146,7 +146,8 @@ export function openingBranches(panel: Panel, base: Panel, sources: readonly { i
     const rule = conditional[id];
     if (id === '531053' && elapsed >= 15) continue;
     const attrs = traitPanel(id, elapsed, prior) ?? ownFactors[id] ?? (rule?.when(target) ? rule.attributes : undefined);
-    const state = opening.facts && petCondition(id, opening.facts, target);
+    const state = id==='520168' && impactMs!==undefined ? petCondition(id,{elapsed:impactMs/1000},target)
+      : opening.facts && petCondition(id, opening.facts, target);
     if (attrs) addPetAttributes(panel, base, attrs);
     if (state?.attributes) addPetAttributes(panel, base, state.attributes);
     if (elements[id]) allElement += elements[id];

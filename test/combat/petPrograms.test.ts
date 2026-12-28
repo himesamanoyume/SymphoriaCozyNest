@@ -30,7 +30,12 @@ it('全部物种使用相同的施放记录，缺少直伤必须有独立增益�
 
 it('高热替换、已有缘聚、后续撞击、滚动与反击均由明确状态授权，不额外产印', () => {
   const parts = (id: string, facts: PetCastFacts) => techniqueParts(skill(id), facts);
-  expect(parts('500294', { elapsed: 39 }).map(p => p.element)).toEqual(['水', '水']);
+  expect(parts('500294', { elapsed: 36.949 }).map(p => p.element)).toEqual(['水', '水']);
+  expect(parts('500294', { elapsed: 36.950 }).map(p => p.element)).toEqual(['水', '火']);
+  expect(techniqueParts(skill('500294'),{elapsed:45},[]).at(-1)?.element).toBe('水');
+  const crossing=run('500293',{elapsed:18.6}).parts;
+  expect(crossing.map(p=>p.component.hits)).toEqual([1,2]);
+  expect(crossing.map(p=>p.outcomes[0].labels.includes('蓄力燃烧'))).toEqual([false,true]);
   expect(parts('500294', { elapsed: 40 }).map(p => p.element)).toEqual(['水', '火']);
   expect(parts('500610', { fateReady: true }).map(p => p.hits)).toEqual([3, 3]);
   expect(parts('500748', { followReady: true }).at(-1)?.ratio).toBe(348.9);

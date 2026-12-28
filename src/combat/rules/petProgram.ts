@@ -54,6 +54,16 @@ export interface PetCastFacts {
   targetLostHp?: number;
 }
 
+// 条件挂在主动作的零时触发列表；按触发后立即进入子动作估算，保留原动作后摇。
+export const heatRoutes:Readonly<Record<string,{check:number;first:number;water:number}>>={
+  50029301:{check:80,first:1,water:500293103},
+  50029401:{check:183,first:4,water:500294102},
+  50029501:{check:151,first:5,water:500295102},
+};
+export function hotAtBranch(skill:string,elapsed=0) {
+  return Math.round(elapsed*1000)+Math.round((heatRoutes[skill]?.check??0)*1000/60)>=40000;
+}
+
 export function conditionalTechniqueText(skill: PetSkill, attack: number, facts?: PetCastFacts) {
   const p = petProgram(skill);
   if (!p) return '\n当前档位没有对应的施放记录。';
@@ -62,7 +72,7 @@ export function conditionalTechniqueText(skill: PetSkill, attack: number, facts?
   if (p.counter) notes.push(`护盾受接触后每次反击基础伤害 ${Math.round(attack * p.counter / 100)}，未发生接触时不计。`);
   if (p.rolling) notes.push(`每次滚动接触基础伤害 ${Math.round(attack * p.rolling.ratio / 100)}，间隔 ${p.rolling.interval} 秒；未指定接触次数时仅计砸地。`);
   if (p.execute) notes.push(`收割按目标已损生命的 ${p.execute.percent}% 估算，额外一击上限 ${Math.round(attack * p.execute.cap / 100)}。${p.execute.combined?'正文写合计上限，按独立伤害公式取值。':''}轴首未知已损生命时不预付额外伤害。`);
-  if (p.hot) notes.push((facts?.elapsed ?? 0) >= 40 ? '高热：最后一段撞击已替换为火伤。' : '轴首尚未高热；高热时只替换最后一段撞击，不叠加水火两份。');
+  if (p.hot) notes.push((hotAtBranch(skill.id,facts?.elapsed) ? '分支判定时已高热，末段撞击替换为火伤。' : '分支判定时尚未高热，末段保留水伤。')+'按判定后立即转入对应动作、命中时读取暴击率估算。');
   if (p.fate) notes.push(facts?.fateReady ? '已有缘聚，计入额外灵狐火焰。' : '轴首未叠满九层缘，不预付缘聚追加攻击。');
   if (p.follow) notes.push(facts?.followReady ? '已有糖葫芦，计入同伴撞击。' : '本次施放后才获得糖葫芦，首次不计后续撞击。');
   if (!facts?.spendMarks && (p.spend?.kind === 'bind' || p.spend?.kind === 'shock')) notes.push('纯控制消费不提高输出，推荐路线保留这枚印记。');

@@ -2,7 +2,7 @@ import { contactOf } from '../combat/formulas/contacts';
 import { basicSchedule } from './basicChain';
 import { petEventFrames, repeatWindows, vineElement } from '../data/combatRules';
 import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, misaTiming, paymentFrames, projectileContacts, windTiming, type BridgeWindow } from '../data/combatRules';
-import { techniqueTiming } from '../combat/rules/petHits';
+import { heatContact, techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
 import type { RotationData, RotationSegment, RotationTiming } from './types';
 import type { DamageComponent } from '../logic/skills';
@@ -189,7 +189,7 @@ function petWindowSchedule(owner:string,parts:readonly Part[],timing:RotationTim
       for(let hit=0;hit<d.hits;hit++)events.push({index,hit,at:frames?.[hit]?ms(frames[hit]):duration});
     } else if(window) {
       if((d.hits-1)*window.interval*timing.fps>=window.frames*1000)return;
-      for(let hit=0;hit<d.hits;hit++)events.push({index,hit,at:ms(window.frame)+hit*window.interval});
+      for(let hit=0;hit<d.hits;hit++)events.push({index,hit,at:heatContact(owner,d,hit)??ms(window.frame)+hit*window.interval});
     } else if(nodes?.launch && techniqueTiming(owner,d)) {
       // 第175帧五枚同时发射，沿用八轮等间隔；周期登记不占用一击，也不提前结算。
       events.push({index,hit:0,at:ms(nodes.launch)});
