@@ -1238,6 +1238,16 @@ const playerClocks=Array.from(db.rows('skill-timing')).filter(r=>r[1]==='OK' && 
   if(duration>0)verify(data.skills[r[0]]?.frames===duration && data.skills[r[0]]?.fps===+r[6],`播放器时长 ${r[0]}`);
   return {id:r[0],fps:+r[6],frames};
 });
+// SwitchSkillIndex 的参数是槽号，GetIndexBySubSkillId 的参数是标识；分别记录，两者不保证相同。
+const clocksBySkill=new Map(playerClocks.map(p=>[p.id,p.frames]));
+const switchInputs=switches.map(({el,skill,index})=>{
+  const frames=clocksBySkill.get(skill)??[],input=Number(index);
+  // 同一个播放器可以有多个条件组，第三列切组不能增加槽位。
+  const players=new Map(frames.map(f=>[f[0],f[1]])),count=players.size;
+  verify(count>0&&Number.isInteger(input)&&frames.every(([slot,id])=>slot>=0&&slot<count&&players.get(slot)===id),`切换播放器列表 ${el}`);
+  return {el,skill,input,count,asIndex:Math.max(0,Math.min(input,count-1)),asId:frames.find(f=>f[1]===input)?.[0]??null};
+});
+verify(switchInputs.filter(x=>x.input!==x.asIndex).length===10&&switchInputs.some(x=>x.skill==='509023'&&x.input===100&&x.asIndex===2&&x.asId===0),'切换序号和标识歧义');
 // 固定防御为零。用手算的元素/通用乘区和真伤旁路检验计算及 GPU 打包，不用页面产生期望值。
 let interactions=0;
 for(const element of ['风','火']) for(const type of ['normal','true','overload'] as const) for(const resist of [-9900,1200,9500]) {
@@ -1298,7 +1308,7 @@ const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,pet
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
-  nestedProperties,prankSelection,statusEffects,switches,summons,resources,enemyRecords,search};
+  nestedProperties,prankSelection,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');
 console.log(counts,errors.slice(0,20));

@@ -202,6 +202,90 @@ def verify_framework(root, methods, tables):
         operation(0x68ca0d5,'subss','xmm15, xmm6')
         operation(0x68ca0da,'subss','xmm0, xmm9')
         operation(0x68ca0e3,'mulss','xmm15, xmm0')
+        # Distinguish the direct HP argument from the extra coefficient returned to gameplay.
+        operation(0x68c9f3f,'call','0x68d4c50')
+        operation(0x68c9f4b,'movss','dword ptr [rsp + 0x7c], xmm0')
+        operation(0x68d5868,'movss','dword ptr [r14], xmm0')
+        operation(0x68cafdc,'call','0xedb0')
+        operation(0x68cafec,'mov','dword ptr [rsp + 0x74], eax')
+        operation(0x68cb682,'movd','xmm7, dword ptr [rsp + 0x74]')
+        operation(0x68cb74d,'movaps','xmm3, xmm7')
+        operation(0x68cb77c,'call','0x68c7d40')
+        operation(0x68cc126,'movss','xmm15, dword ptr [rsp + 0x7c]')
+        operation(0x68cc515,'mulss','xmm10, xmm15')
+        operation(0x68cc520,'movss','dword ptr [r13 + 8], xmm10')
+        operation(0x190bb84,'mov','r15, qword ptr [rax + 8]')
+        operation(0x190be42,'mov','dword ptr [rsp + 0x68], r15d')
+        operation(0x68cfd0c,'cvttss2si','eax, xmm0')  # hitting a shield, not creating one
+        # Registration of formula 223 does not establish which targets can be broken in one hit.
+        operation(0x17475ba,'mov','dword ptr [rcx + 0xe8], 0xdf')
+        operation(0x1e0770a,'mov','ebx, dword ptr [rax + 0xe8]')
+        operation(0x1e0776e,'mov','dword ptr [rax + 0x16c], ebx')
+        for addr,slot in [(0x68d61f8,27),(0x68d621e,2),(0x68d623a,26),(0x68d6258,28),(0x68d6273,25),(0x68d62c2,29)]:
+            operation(addr,'mov',f'ecx, {hex(slot) if slot>9 else slot}')
+        operation(0x68d622d,'je','0x68d62bb')
+        operation(0x68d626a,'jne','0x68d62ab')
+        operation(0x68d6283,'ja','0x68d62ab')
+        operation(0x68d62b6,'xorps','xmm6, xmm6')
+        operation(0x68d62d1,'jne','0x68d630c')
+        operation(0x68d6308,'subss','xmm6, xmm0')
+        # The number of missing slots changes inside SkillPlayer. Use two local runs.
+        for name,entry in [('get_skillIndex',0x1aa3000),('get_subSkillCount',0x1aa3050),
+                           ('get_currentSubSkillIndex',0x1aa2f10),('get_subSkillPlayer',0x1aa30c0),
+                           ('get_interruptReplay',0x1aa2f60),('set_interruptReplay',0x1aa3160),
+                           ('Initialize',0x1aa13e0),('StartFromTrigger',0x1aa2090)]:
+            locate('SkillPlayer',name,160,entry)
+        for name,entry in [('GetIndexBySubSkillId',0x1aa1140),('Stop',0x1aa2630),('Update',0x1aa2d70),
+                           ('Dispatch',0x1aa10b0),('SwitchSkillIndex',0x1aa2cd0),('IsInSkill',0x1aa1840),
+                           ('GetSkillPlayer',0x1aa1350),('get_objIndex',0x1aa2fb0),('get_version',0x1aa3110)]:
+            locate('SkillPlayer',name,164,entry)
+        operation(0x1aa3041,'mov','eax, dword ptr [rbx + 0x24]')
+        operation(0x1aa2f51,'mov','eax, dword ptr [rbx + 0x28]')
+        operation(0x1aa3101,'mov','rax, qword ptr [rbx + 0x30]')
+        operation(0x1aa2fa1,'movzx','eax, byte ptr [rbx + 0x54]')
+        operation(0x1aa31b1,'mov','byte ptr [rdi + 0x54], bl')
+        operation(0x1aa30b2,'jmp','0x7d96590')
+        operation(0x1aa2d3b,'call','0x7d96590')
+        operation(0x1aa2d40,'dec','eax')
+        operation(0x1aa2d44,'js','0x1aa2d58')
+        operation(0x1aa2d48,'jle','0x1aa2d5a')
+        operation(0x1aa2d4a,'mov','dword ptr [rdi + 0x24], eax')
+        operation(0x1aa2d58,'xor','ebx, ebx')
+        operation(0x1aa2d5a,'mov','dword ptr [rdi + 0x24], ebx')
+        operation(0x1aa12e6,'cmp','eax, esi')
+        operation(0x1aa1332,'xor','eax, eax')
+        operation(0x1aa2187,'xor','r13d, r13d')
+        operation(0x1aa223d,'cmp','dword ptr [rbx + 0x24], r13d')
+        operation(0x1aa2241,'je','0x1aa2246')
+        operation(0x1aa2243,'mov','edi, dword ptr [rbx + 0x24]')
+        operation(0x1aa224b,'call','0x1aa3050')
+        operation(0x1aa2291,'mov','qword ptr [rbx + 0x30], rax')
+        operation(0x1aa22a1,'mov','dword ptr [rbx + 0x28], edi')
+        operation(0x1aa2390,'mov','dword ptr [rbx + 0x28], r13d')
+        operation(0x1aa1881,'cmp','qword ptr [rbx + 0x30], 0')
+        operation(0x1aa26b1,'mov','qword ptr [rbx + 0x30], 0')
+        for addr in [0x1aa110f,0x1aa2dc2]: operation(addr,'mov','rcx, qword ptr [rbx + 0x30]')
+        operation(0x1aa2dc9,'je','0x1aa2de1')
+        operation(0x1aa2dce,'movaps','xmm1, xmm6')
+        operation(0x1aa2ddf,'call','rax')
+        # Independent callers stop the active player, update it, or select a future index.
+        for addr,target in [(0x19c9e2b,0x1aa1840),(0x19c9e42,0x1aa2630),(0x19d772b,0x1aa1840),
+                            (0x19d773d,0x1aa2d70),(0x19ccbd6,0x1aa2cd0),(0x19ccc12,0x1aa1b20),
+                            (0x20796b1,0x1aa1140),(0x19cfa76,0x1aa2090)]:
+            operation(addr,'call',hex(target))
+        for name,entry in [('InnerCheck_RectToCircle',0x20257e0),('InnerCheck_CircleToCircle',0x2025680),
+                           ('PointDistanceToRectSquared',0x202a6c0),('InnerCheck_SectorToCircle',0x2025ec0),
+                           ('isInsideSector',0x202b370),('LineSphere',0x202a4d0),('FindNearestPointOnLine',0x2024430)]:
+            locate('CollisionUtility',name,207,entry)
+        for addr,target in [(0x20258bc,0x202a6c0),(0x20258e2,0x181f820),(0x2025730,0x181f330),
+                            (0x202576b,0x6537b20),(0x202577c,0x181f820),(0x6537bc2,0x6537be0),
+                            (0x6537c7d,0x181f8b0),(0x6537c9c,0x181f820),(0x6537cd0,0x181f820),
+                            (0x6537cde,0x181f330),(0x2026078,0x202b370),(0x20260d3,0x202a4d0),(0x202a610,0x2024430)]:
+            operation(addr,'call',hex(target))
+        operation(0x181f386,'add','rbx, rdi')
+        operation(0x181f906,'sub','rbx, rdi')
+        operation(0x181f877,'sar','rbx, 0x10')
+        for addr in (0x20257bf,0x2025925): operation(addr,'setl','al')
         for address in [0xedea,0x1716912]:
             op=instructions(address,4)[0]
             check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')
