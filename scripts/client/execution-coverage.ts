@@ -141,7 +141,7 @@ export function probePets(builds: PetBuildData, pets: PetSkillsMap) {
     if (petTeamBuffs(pets[id], { elements, isPartner: true }, { data: stripped, profile: naked, build }).length) paths.push('交接');
     if (petRecovery(skill.id, panel.totals, []).some(r => r.total > 0) || selfRecovery(skill.id, panel.totals, [])?.total) paths.push('恢复或护盾');
     if (conditionalRecovery(skill.id, panel.totals, []).some(r => r.total > 0)) paths.push('条件恢复');
-    if (report.control?.applied || report.stagger || petAttackDown(skill, panel.base)) paths.push('非计分');
+    if (report.control?.applied || report.stagger || petAttackDown(skill, panel.totals)) paths.push('非计分');
     if (!paths.length) problems.push(`pet:${skill.id} ${id} 移除因子与固有特性后无可执行产物`);
     results.push({ source: `pet:${skill.id}`, owner: id, paths });
   }

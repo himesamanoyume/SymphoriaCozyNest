@@ -22,8 +22,9 @@ export function thornReduction(text: string) {
 
 /** 支援提供的固定加成是否读取来源装备。选装、复搜和上下文缓存都要使用同一条件。 */
 export function sharesPanel(id: string, grade: number) {
-  return (id === '108005' && grade < 6) || (id === '199008' && grade >= 2);
+  return usesFormulaBase(id) || (id === '108005' && grade < 6) || (id === '199008' && grade >= 2);
 }
+export function usesFormulaBase(id:string) {return id==='108002'||id==='107002'||id==='101014';}
 
 interface SupportScale {
   attributes: readonly string[];
@@ -31,7 +32,7 @@ interface SupportScale {
   upgrade?: { grade: number; amount: EffectAmount };
 }
 
-// 按技能正文的「基础生命值上限」使用来源白值，不借主控面板。连续缩放仍待实测取整。
+// 第四槽按来源常驻面板估算；没有配装输入时退回等级与定弦。育树之风仅有正文，保留原口径。
 // 2063：min(B, source.MAXHP[4] × A / 10000 + H)。十二档缩放参数相同。
 function healthScale(element:number):EffectAmount {
   const [gain,cap,base]=propertyProfiles[element].levels[1];
@@ -44,24 +45,24 @@ const scales: Record<string, SupportScale> = {
   '10800261': { attributes: ['8'], amount: healthScale(108002118), upgrade: { grade: 6, amount: healthScale(480066002) } },
 };
 
-export function scaleSupport(skillId: string, hero: HeroData, level: number, grade: number, stacks = 1): Record<string, number> {
+export function scaleSupport(skillId: string, hero: HeroData, level: number, grade: number, stacks = 1, panel?:Record<string,number>): Record<string, number> {
   const rule = scales[skillId];
   const base = hero.base[Math.min(hero.base.length, Math.max(1, level)) - 1]?.['5'];
   if (!rule || base == null) throw Error(`支援技能缺少成长参数 ${skillId} Lv${level}`);
   const hp = hero.grades.reduce((n, g) => n + (g.grade <= grade ? g.attributes['5'] ?? 0 : 0), base);
   const scaled=rule.upgrade && grade>=rule.upgrade.grade ? rule.upgrade.amount : rule.amount;
-  const amount = resolveAmount(scaled, { sourceBase: { '5': hp }, sourceTotal: {} });
+  const amount = resolveAmount(scaled, { sourceBase: { '5': skillId==='10700261'?hp:panel?.[5]??hp }, sourceTotal: {} });
   if (amount === null) throw Error(`支援技能来源数值无效 ${skillId} Lv${level}`);
   // 育树之风先对每层的来源缩放封顶，再乘已拾取层数。
   return Object.fromEntries(rule.attributes.map(id => [id, amount * stacks]));
 }
 
 // 101014153/154 的 A=4167、B=1000/2000、H=500/1500 与正文的 1%/240 和六定弦吻合。
-export function coffinBonus(hero: HeroData, level: number, grade: number) {
+export function coffinBonus(hero: HeroData, level: number, grade: number,panel?:Record<string,number>) {
   const base = hero.base[Math.min(hero.base.length, Math.max(1, level)) - 1]?.['229'] ?? 0;
   const strength = hero.grades.reduce((n, g) => n + (g.grade <= grade ? g.attributes['229'] ?? 0 : 0), base);
   const [a,b,h]=propertyProfiles[grade>=6?101014154:101014153].levels[1];
-  return Math.min(b,strength*a/10000+h)/100;
+  return Math.min(b,(panel?.[229]??strength)*a/10000+h)/100;
 }
 
 // 定弦额外产出必须同时进入准备账本和来源说明。只处理默认动作里确实存在的触发。

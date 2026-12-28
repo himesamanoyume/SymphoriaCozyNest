@@ -26,7 +26,7 @@ export function bondFromRaw(raw: Readonly<Record<string, number>>, level = 10): 
 }
 
 export function bondBundle(bond: PetBond): StatBundle {
-  return { name: `奇波牵绊 · Lv${bond.level}`, attributes: bond.hero, white: false,
+  return { name: `奇波牵绊 · Lv${bond.level}`, attributes: bond.hero, white: false, permanentBond:true,
     detail: '只给携带者增加当前牵绊档的固定属性，不累加之前的档位，也不计入奇波反向继承。' };
 }
 

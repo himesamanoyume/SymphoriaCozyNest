@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { computeStats } from '../../src/logic/stats';
-import { scaleSupport } from '../../src/combat/rules/support';
 import type { HeroSkillsMap, LoadoutData } from '../../src/logic/loadout';
 import type { PetBuildData } from '../../src/logic/petBuild';
 import type { PetSkillsMap } from '../../src/logic/team';
@@ -246,8 +245,10 @@ describe('排轴增益编译', () => {
   it('队友技能增益按施放/命中/消耗事件挂载，且元素易伤不会被重复记为全易伤', () => {
     const misha = actorBuffs(1).buffs;
     const ult = misha.program?.bonuses.find(item => item.source.id === '10700213');
-    const hero = data.heroes.find(h => h.id === '107002')!;
-    expect(ult?.attributes).toEqual(scaleSupport('10700213', hero, 100, 6));
+    expect(ult?.attributes?.[53]).toBeCloseTo(3200+(3975.48+1600+400)/10,3);
+    const equipped=actorBuffs(1,[team[0],{...team[1],equipment:[null,{id:'1020111',level:5,star:0,quality:5}]}]);
+    expect(equipped.buffs.program?.bonuses.find(item=>item.source.id==='10700213')?.attributes?.[55])
+      .toBeCloseTo(3200+(3975.48+1600+400+235*2)/10,3);
     expect(ult?.recipient).toBe('party');
     expect(misha.program?.triggers.filter(t => t.on.kind === 'spend' && t.on.skill === '10700213').map(t => t.on.element)).toEqual(['风', '木']);
     expect(misha.triggers?.some(t => t.buff.name.includes('森之祈愿'))).toBe(false);

@@ -15,7 +15,7 @@ import {targetMods} from '../../logic/effects';
 import { supportLayers } from './supportLayers';
 import { timedTransfers } from './transfers';
 import { applySupportActions } from '../rules/supportActions';
-import { supportGrades, gradedCasts } from '../rules/support';
+import { supportGrades, gradedCasts, usesFormulaBase } from '../rules/support';
 import { preparedSkills } from '../rules/preparedSkills';
 import { type SupportPlan } from '../optimizer/supportPlan';
 import { replayCasts, replaySupport } from '../rules/preparation';
@@ -116,6 +116,7 @@ export function collectTeamContext(
   const opts: BuffParseOptions = { elements: mainElements };
 
   const gear: AxisSource[][] = team.map(() => []);
+  const formulaBases:Record<number,Record<string,number>>={};
   const support = originalPlan && replaySupport(originalPlan, team);
   // 队友奇波先手实付可影响主控奇波。角色准备和主控奇波自己的付款都在这之后。
   for(const request of support?.petRequests??[]) {
@@ -261,16 +262,17 @@ export function collectTeamContext(
         `${tag} · ${hs.name} · 光隙透影`, undefined, { 木: 1 });
     }
     const supportHero = mi !== mainIndex ? data.heroes.find(h => h.id === m.heroId) : undefined;
+    const carrierPanel=()=>{
+      const bond=bonds[mi];
+      const carrier=cache?.carriers.get(m)??computeStats(data,supportHero!,{...m,favorability:favorabilityOf(supportHero!,favorability)},
+        bond?[bondBundle(bond)]:[],soulData,damageElementsOf(m.heroId),{eventAxis:true});
+      cache?.carriers.set(m,carrier);
+      return carrier;
+    };
     if (supportHero && hs && support?.steps) {
       const label = (name: string) => `${tag} · ${hs.name} · ${name}`;
       applySupportActions({ actor: m, member: mi, casts: plans[mi], skills: hs.skills, levels, plan: support,
-        panel() {
-          const bond = bonds[mi];
-          const carrier = cache?.carriers.get(m) ?? computeStats(data, supportHero, { ...m, favorability: favorabilityOf(supportHero, favorability) }, bond ? [bondBundle(bond)] : [], soulData,
-            damageElementsOf(m.heroId), { eventAxis: true });
-          cache?.carriers.set(m, carrier);
-          return carrier;
-        },
+        panel:carrierPanel,
         grant(sourceId, name, attributes, detail, stacks = 1) {
           bundles.push({ name: label(name), sourceId, member: mi, stacks, attributes, white: false, detail });
         },
@@ -290,11 +292,13 @@ export function collectTeamContext(
     }
     if (support && supportHero && hs) {
       // 个人状态（如蓄电）不是被交接的属性。只读取获选分支的技能、付款、拾取与追击。
-      let effects = cache?.transfers.get(memberLayers);
+      const panel=usesFormulaBase(m.heroId)?carrierPanel().formulaBase:undefined;
+      if(panel)formulaBases[mi]=panel;
+      let effects = panel?undefined:cache?.transfers.get(memberLayers);
       if (!effects) {
         effects = preparedSkills(supportHero, hs.skills, levels, m.level, m.grade, plans[mi], memberLayers,
-          localPayments[mi]!, support.waitForHeal);
-        cache?.transfers.set(memberLayers, effects);
+          localPayments[mi]!, support.waitForHeal,panel);
+        if(!panel)cache?.transfers.set(memberLayers, effects);
       }
       for (const { sourceId, title, detail, stacks, attributes, mods } of effects) {
         const name = `${tag} · ${hs.name} · ${title}`;
@@ -406,5 +410,5 @@ export function collectTeamContext(
       context.preparedGear = withTransfers(preparedGear, [{ effect: { source, status: 'inherited:shield', attributes: bundle.attributes }, count: 1 }]);
     }
   }
-  return reductions ? timedTransfers(context, team, reductions, data, gear, petWindows, petFacts) : context;
+  return reductions ? timedTransfers(context, team, reductions, data, gear, petWindows, petFacts,formulaBases) : context;
 }

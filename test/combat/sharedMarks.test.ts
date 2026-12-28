@@ -27,11 +27,11 @@ it('实际推荐三只奇波仅够供应主控时米砂不能白拿增益，缩�
   const spent = shorter.find(p => p.payments.some(payment => payment.member === 1 && payment.element === '木'))!;
   expect(spent.opening).toEqual({ 木: 3, 风: 4 });
   const bonus = get(spent).bundles.find(b => b.name.includes('森之祈愿'))!;
-  expect(bonus.attributes['53']).toBeCloseTo(1600 + 3975.48 / 10, 3);
+  expect(bonus.attributes['53']).toBeCloseTo(1600 + (3975.48+400) / 10, 3);
   expect(bonus.attributes['55']).toBe(bonus.attributes['53']);
   team[1].grade = 4;
   const fourth = get(spent).bundles.find(b => b.name.includes('森之祈愿'))!;
-  expect(fourth.attributes['53']).toBeCloseTo(3200 + (3975.48 + 800) / 10, 3);
+  expect(fourth.attributes['53']).toBeCloseTo(3200 + (3975.48 + 800 + 400) / 10, 3);
 });
 const misa = { gains: { 风: 1, 木: 1 }, choice: { member: 1, skill: '10700213', options: { 风: 1, 木: 1 } } };
 it('至多按现有枚数，分别消耗才可同时选择两种', () => {

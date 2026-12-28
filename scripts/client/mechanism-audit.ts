@@ -1211,7 +1211,7 @@ for(const row of levels) {
     const expected=p[1]<0?-Math.max(value,p[2])/100:Math.min(value,p[2]);
     for(const e of effects) {
       if(!('amount' in e)||typeof e.amount==='number')continue;
-      const actual=resolveAmount(e.amount,{sourceTotal:{[axis]:stat},sourceBase:{[axis]:stat}});
+      const actual=resolveAmount(e.amount,{sourceTotal:{[axis]:stat},sourceBase:{[axis]:stat+137}});
       verify(actual!==null&&Math.abs(actual-expected)<1e-7,`原始公式 ${id}/${el}/${level}/${stat}`);
     }
     return [stat,expected];

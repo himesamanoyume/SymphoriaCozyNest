@@ -318,6 +318,10 @@ def verify_framework(root, methods, tables):
                 'RecoverDynamicToughnessBreakCount':0x1801330,'ApplyDynamicToughnessByBreakCount':0x17fcdb0,
                 'ResetDynamicToughness':0x18026f0,'SetDynamicToughnessRate':0x1803550},
             ('BattlePropertyData',129):{'GetPropertyValue':0x1808870,'RefreshBaseProperty':0x18091c0,
+                'Lens.Framework.Utility.IBattlePropertyData.get_externalBaseProperty':0x1808d80,
+                'Lens.Framework.Utility.IBattlePropertyData.get_externalExtraValue':0x1808e00,
+                'Lens.Framework.Utility.IBattlePropertyData.get_externalPercentValue':0x1808e80,
+                'Lens.Framework.Utility.IBattlePropertyData.get_baseValue':0x1808d00,
                 'SetExternalBaseProperty':0x1809c40,'SetExternalExtraValue':0x1809cf0,'SetExternalPercentValue':0x1809da0,
                 'SetDynamicChangePercent':0x1809a40},
             ('DamageElementBase',132):{'RecoverSP':0x1909c10,'AddToExistElements':0x19075d0},
@@ -350,6 +354,18 @@ def verify_framework(root, methods, tables):
         operation(0x17fe892,'call','0x1808870')
         operation(0x17fe897,'cmp','edi, 5')
         operation(0x17fe8a0,'cvttss2si','eax, xmm0')
+        # Non-negative property operand: live data vs snapshot. Index 4 is not the current-value path.
+        for site,callee in [(0x68c7c08,0x68d1470),(0x68d1daa,0x68c5760),(0x68c595b,0x68c7390),
+                            (0x68c7508,0x6d40),(0x68c7582,0x68c8e60),(0x68c7607,0x2aae0),(0x68c7914,0x56c9a0)]:
+            operation(site,'call',hex(callee))
+        operation(0x68c74d3,'jne','0x68c7655')
+        check(struct.unpack('<7I',pe.get_data(0x68c7a64,28))==(0x68c7543,0x68c758c,0x68c75ab,0x68c75cd,0x68c75ef,0x68c7611,0x68c7633),'live property indices')
+        check(struct.unpack('<I',pe.get_data(0x68c7a80+16,4))[0]==0x68c783f,'snapshot index four')
+        operation(0x68c75ff,'mov','ecx, 3')
+        operation(0x68c787b,'mov','ecx, 4')
+        for i,addr in enumerate((0x1808dea,0x1808e6a,0x1808eea,0x1808d6a)):
+            operation(addr,'movss',f'xmm0, dword ptr [rbx + {hex(0x38+4*i)}]')
+        operation(0x1809312,'movss','dword ptr [rbx + 0x44], xmm6')
 
         # Do not infer IDs from getter names: the heavy attack tag field actually holds 222.
         for site,offset,value in [(0x1e05a6e,0x90,21),(0x1e05ae0,0x94,22),(0x1e05dfe,0xb0,51),(0x1e05e70,0xb4,61),

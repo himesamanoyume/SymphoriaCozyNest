@@ -378,9 +378,19 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     resourcePlans.set(key, result);
     return result;
   };
-  const skills = axis ? mainSkillProgram(hero, level, gradeOf(hero.id), heroSkills[hero.id]?.skills ?? [], input.skillSelections?.[hero.id]) : undefined;
-  const timelineFor = timelineCache({ ...battleState, skills }, true);
-  const timelineWithPet = timelineCache({ ...battleState, skills, petCast: true }, true);
+  const programs=new Map<string,{skills:ReturnType<typeof mainSkillProgram>;timeline:ReturnType<typeof timelineCache>}>();
+  function scoringProgram(stats:StatsResult,petCast:boolean) {
+    const base=stats.formulaBase;
+    const key=`${+petCast}:${base?.[5]}:${base?.[229]}`;
+    let program=programs.get(key);
+    if(!program) {
+      const skills=mainSkillProgram(hero,level,gradeOf(hero.id),heroSkills[hero.id]?.skills??[],input.skillSelections?.[hero.id],base);
+      program={skills,timeline:timelineCache({...battleState,skills,petCast},true)};
+      if(programs.size>=8)programs.delete(programs.keys().next().value!);
+      programs.set(key,program);
+    }
+    return program;
+  }
   /** CPU 侧准备：队伍增益 + 面板 + 本候选需要求值的伤害段（顺序即批内偏移）。 */
   const supportFor = planSupports(axis ?? [], mainIndex, heroSkills, petMap, input.petBuildData, input.skillSelections, input.preparation, input);
   // 主控装备和灵子由每个候选自己的面板及事件程序处理，不再参与支援效果预览。
@@ -517,7 +527,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       }
       const slot: SharedScore = {};
       if (scoreKey) pending?.set(scoreKey, slot);
-      const timeline = (m.pet ? timelineWithPet : timelineFor)(axisResult, stats, mods);
+      const timeline = scoringProgram(stats,!!m.pet).timeline(axisResult, stats, mods);
       for (const group of timeline.rows) for (const { component, snapshot } of group) {
         requests.push({ component, panel: snapshot.panel, heroLevel: m.level,
           target: targetAtHit(targetFor(component.element), snapshot), mods: snapshot.mods });
@@ -999,7 +1009,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   let reports: ReturnType<typeof settlementReports> | undefined;
   if (axis && final.support) {
     const ledger = mainFor(axis, final.support).axisResult;
-    const main = winner[mainIndex], options = { ...battleState, skills, petCast: !!main.pet };
+    const main = winner[mainIndex], options = { ...battleState, skills:scoringProgram(final.stats,!!main.pet).skills, petCast: !!main.pet };
     const actual = evaluateAxis(axis, final.stats.totals, main.level, targetFor, final.mods, final.support.opening, undefined,
       { ...options, stats: final.stats, ledger });
     if (actual.total !== final.heroScore) throw Error(`首名逐击明细不符：${actual.total} / ${final.heroScore}`);

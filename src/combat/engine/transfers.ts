@@ -22,7 +22,7 @@ function lifetime(id: string, grade: number, attribute?: string, stacks?: number
 /** 计时轴才需要将有时限的交接从常驻面板移到逐击快照。
  * 主控与求解共用同一批数据；不同持续时间或施放者不能共用缓存。 */
 export function timedTransfers(ctx: TeamContext, team: TeamMemberState[], reductions: ModEntry[], data: LoadoutData, gear: AxisSource[][],
-  petWindows: { member: number; buff: TeamBuff }[], facts?: PetFacts) {
+  petWindows: { member: number; buff: TeamBuff }[], facts?: PetFacts,formulaBases:Record<number,Record<string,number>>={}) {
   const active: ActiveBonus[] = [], bundles: StatBundle[] = [], modEntries: ModEntry[] = [];
   function transfer(entry: StatBundle | ModEntry, label: string, seconds: number, values: Partial<Bonus>) {
     const source = { id: entry.sourceId!, member: entry.member, label, level: 1, text: entry.detail ?? '' };
@@ -112,7 +112,7 @@ export function timedTransfers(ctx: TeamContext, team: TeamMemberState[], reduct
       const id = water ? '10800261' : 'grade:112002:4';
       const label = `队友${member} · ${hero.name} · ${water ? '萨满的祈愿' : '四定弦'}`;
       const source = { member, id, level: 1, label, text: '治疗时触发，后续治疗刷新24秒。' };
-      const attributes = water ? scaleSupport(id, hero, actor.level, actor.grade) : { 127: 1000 };
+      const attributes = water ? scaleSupport(id, hero, actor.level, actor.grade,1,formulaBases[member]) : { 127: 1000 };
       refresh({ effect: { source, status: `healer:${id}`, attributes }, count: 1, seconds: 24 });
     }
     // 在来源视角试发一次周期治疗，仅提取该动作有权刷新的受疗状态，不执行其他角色的装备。

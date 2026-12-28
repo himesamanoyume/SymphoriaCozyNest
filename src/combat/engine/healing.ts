@@ -94,7 +94,8 @@ export function healingReport(input: HealingInput,
     const totals = source === main && snapshot ? snapshot : panel(source).totals;
     const recipients = (self ? [source] : party).map(member => {
       const receivedBp = received(member, snapshot, time);
-      const basis = each ? (member === main && snapshot ? snapshot : panel(member).totals) : totals;
+      const basis = each ? (member === main && snapshot ? snapshot : panel(member).totals)
+        : skill==='10800222'?panel(source).formulaBase??totals:totals;
       // 使用最后一次逐人生命记录，不从理论治疗量推算满血或低血。
       const talentBp = hasTalent && (hp?.[team[member].heroId] ?? 100) < 50 ? 3000 : 0;
       return { member, unit: computeHeal(heal, totals, basis, receivedBp, talentBp), ...(receivedBp ? { receivedBp } : {}), ...(talentBp ? { talentBp } : {}) };

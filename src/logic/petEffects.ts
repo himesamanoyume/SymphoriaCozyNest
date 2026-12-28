@@ -26,7 +26,7 @@ function group(rows: readonly (readonly [string, string])[], ...effect: Paramete
 function nativeScale(id:string,key:string,level:number,per=100) {
   const entry=petScales[id][key], [a,b,h]=entry.levels[level-1];
   const unit=key==='resistanceReduction'||key==='attackReduction'?100:1;
-  return {base:h/unit,cap:b/unit,scale:{basis:key==='attackReduction'?'sourceBase' as const:'sourceTotal' as const,
+  return {base:h/unit,cap:b/unit,scale:{basis:'sourceTotal' as const,
     attribute:entry.source,per,gain:a*per/(10000*unit)}};
 }
 function scaledResistance(id:string,label:string,element:string,duration=16): EffectSource {

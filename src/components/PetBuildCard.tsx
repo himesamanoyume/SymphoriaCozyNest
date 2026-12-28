@@ -310,7 +310,7 @@ export default function PetBuildCard({ role, petId, pet, options, data, build, t
               key={s.id}
               title={directAxes ? technique?.damage[0]?.name ?? '未匹配特技' : s.title}
               kind="特技"
-              text={(directAxes ? technique?.description ?? '当前缺少可核对的技能归属，未计入排轴。' : (petSkillText(s) + petFactsText(report?.facts) + petStateText(s, battle?.breakable, report?.facts) + attackDownText(s, panel.base) + conditionalTechniqueText(s, panel.total['1'], report?.facts) + petReportText(report)))
+              text={(directAxes ? technique?.description ?? '当前缺少可核对的技能归属，未计入排轴。' : (petSkillText(s) + petFactsText(report?.facts) + petStateText(s, battle?.breakable, report?.facts) + attackDownText(s, panel.total) + conditionalTechniqueText(s, panel.total['1'], report?.facts) + petReportText(report)))
                 + petRecoveryText(s.id, panel.total, selected, report?.facts, s.descriptions[0].length)}
               tags={<>
                 {buffs.some(b => b.id === s.id) && <span className="combat-label ok">对主控生效</span>}

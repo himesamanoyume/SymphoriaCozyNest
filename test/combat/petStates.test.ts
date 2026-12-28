@@ -53,7 +53,7 @@ it('架势增幅仅列作用对象，不能转为敌方易伤或额外触发破�
   expect(petStateText({ ...skill('500319'), descriptions: [[]] })).toContain('未确认命中');
 });
 
-it('蓝结晶只读冰刺命中及来源基础攻击，五次恶灵摄取只降攻一次，均不提供减防或易伤', () => {
+it('蓝结晶只读冰刺命中及来源常驻攻击，五次恶灵摄取只降攻一次，均不提供减防或易伤', () => {
   for (const id of ['500714','500715','500750']) {
     const s = skill(id), source = petSkillEffects.get(s.id)!;
     const fixed = id === '500750';
@@ -63,8 +63,8 @@ it('蓝结晶只读冰刺命中及来源基础攻击，五次恶灵摄取只降�
     expect(resolvedReduction(source, 5)).toBe(0);
     expect(resolvedVulnerability(source, { targetKind: 'hero', targetElements: [], sourceBase: {}, sourceTotal: {} })).toEqual({ all: 0, elements: {} });
     const panel = petOutputPanel(builds, id)!;
-    const expected=fixed?2.5:Number(((150+panel.base[1]*5192/10000)/100).toFixed(2));
-    expect(attackDownText(s, panel.base)).toContain(`降低 ${expected}%`);
+    const expected=fixed?2.5:Number((Math.min(1500,150+panel.totals[1]*5192/10000)/100).toFixed(2));
+    expect(attackDownText(s, panel.totals)).toContain(`降低 ${expected}%`);
     expect(petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id] }).some(b => b.id === s.id)).toBe(false);
     if (!fixed) {
       const miss = { ...s, descriptions: [[]] };

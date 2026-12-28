@@ -35,7 +35,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
   return (members: TeamMemberState[]) => {
     const main = members[mainIndex], bonds = teamBonds(input, members);
     const options = axis.length ? plans(members) : [plans(members)[0]];
-    const skills = mainSkillProgram(hero, main.level, main.grade, heroSkills[main.heroId]?.skills ?? [], skillSelections[main.heroId]);
+    let skills:ReturnType<typeof mainSkillProgram>|undefined;
     const buffs = axis.length && main.pet ? openingBonuses(members, mainIndex, petBuildData, soulData) : undefined;
     const techniques = new Map<string, ReturnType<typeof evaluatePetTechnique>>();
     // 页面仅在本次固定配装内去重。先逐条结清支援实付与装备，再比较主控实际可观察的输入；
@@ -73,6 +73,7 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
       const stats = computeStats(data, hero, { ...main, favorability: favorabilityOf(hero, input.favorability) }, ctx.bundles,
         soulData, elements, { ...battle, ...facts }, ctx.preparedGear);
       const teamMods = mergeTeamMods(ctx.mods, stats.selfMods);
+      skills??=mainSkillProgram(hero,main.level,main.grade,heroSkills[main.heroId]?.skills??[],skillSelections[main.heroId],stats.formulaBase);
       const opening = plan.opening;
       const axisResult = evaluateAxis(axis, stats.totals, main.level, targetFor, teamMods, opening, undefined,
         { stats, ledger, ...initial, skills, journal, petCast: !!main.pet });

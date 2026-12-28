@@ -44,6 +44,7 @@ export interface EffectOrigin {
   stacks?: number;
 }
 export interface StatBundle extends EffectOrigin {
+  permanentBond?: boolean;
   name: string;
   attributes: Record<string, number>;
   white: boolean;
@@ -92,6 +93,8 @@ export interface SetResult {
 }
 
 export interface StatsResult {
+  /** 第四槽估算：自身养成与固定牵绊，排除队友和临时状态。 */
+  formulaBase?: Record<string,number>;
   axisActor?: { heroId: string; grade: number };
   axisSources: AxisSource[];
   preparedGear?: PreparedGear;
@@ -407,6 +410,7 @@ export function computeStats(
     }
   }
 
+  const ownCount=bundles.length;
   // 7. 外部增益（奇波 / 队友 / 临时效果）
   for (const e of extra) {
     if (e.attributes && Object.values(e.attributes).some((v) => v !== 0)) {
@@ -435,7 +439,14 @@ export function computeStats(
     if (own < 0) axisSources.push(preparedGear.shared);
     else if (axisSources[own].level < preparedGear.shared.level) axisSources[own] = preparedGear.shared;
   }
-  return { bundles, totals, raw, axisSources, axisActor: { heroId: hero.id, grade: sel.grade },
+  let formulaBase:Record<string,number>|undefined;
+  if(hero.id==='108002'||hero.id==='107002'||hero.id==='101014') {
+    const own:Record<string,number>={};
+    for(const [i,b] of bundles.entries())if(i<ownCount||b.permanentBond)addInto(own,b.attributes);
+    formulaBase={};
+    for(const id of [5,229])formulaBase[id]=scaledAttribute(own[id]??0,own[1000+id]??0,own[2000+id]??0);
+  }
+  return { bundles, totals, raw, formulaBase, axisSources, axisActor: { heroId: hero.id, grade: sel.grade },
     preparedGear, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };
 }
 

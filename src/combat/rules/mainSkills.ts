@@ -14,6 +14,7 @@ interface Skill {
 }
 
 interface MainRuleInput {
+  panel?:Record<string,number>;
   id: string;
   hero: HeroData;
   level: number;
@@ -95,10 +96,10 @@ const rules: Readonly<Record<string, MainRule>> = {
   '10101413': ({ row, cast, grant }) => {
     grant(cast, { attributes: { 21: propertyBp(101014142,row.level) } }, 24);
   },
-  '10101461': ({ hero, level, grade, grant }) => {
+  '10101461': ({ hero, level, grade, grant,panel }) => {
     // 每次召唤或升级算一次；星决提升两级不是两次独立升级。无时间戳不追加周期事件。
     const summon: Query = { kind: 'coffinSummon' };
-    grant([summon, { kind: 'coffinUpgrade' }], { allElement: coffinBonus(hero, level, grade) }, 24, 3);
+    grant([summon, { kind: 'coffinUpgrade' }], { allElement: coffinBonus(hero, level, grade,panel) }, 24, 3);
     if (grade >= 2) grant(summon, { attributes: { 231: 1500 } }, 24);
     if (grade >= 6) grant({ kind: 'soulShadow', actor: 'summon' }, { defenseReduction: 4 }, 24, 3);
   },
@@ -130,8 +131,8 @@ const rules: Readonly<Record<string, MainRule>> = {
   '10700261': ({ id, hero, level, grade, grant }) => {
     grant({ kind: 'pickup' }, { attributes: scaleSupport(id, hero, level, grade) }, 24, 4);
   },
-  '10700213': ({ id, hero, level, grade, spend, grant }) => {
-    const attributes = scaleSupport(id, hero, level, grade);
+  '10700213': ({ id, hero, level, grade, spend, grant,panel }) => {
+    const attributes = scaleSupport(id, hero, level, grade,1,panel);
     grant(['风', '木'].map(element => ({ ...spend, element })), { attributes }, 24);
     if (grade >= 6) grant([id, '10700222'].map(skill => ({ kind: 'heal', skill })),
       { attributes: { 53: 400, 55: 400 } }, 24, 6);
@@ -196,8 +197,8 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 2) grant({ kind: 'enter' }, { attributes: { 22: 7000 }, only: '重击' });
     grant({ kind: 'waterSpirit' }, { defenseReduction: pct(/降低敌方防御力([\d.]+)%/) }, 24);
   },
-  '10800212': ({ id, hero, level, grade, cast, grant }) => {
-    const attributes = scaleSupport(id, hero, level, grade);
+  '10800212': ({ id, hero, level, grade, cast, grant,panel }) => {
+    const attributes = scaleSupport(id, hero, level, grade,1,panel);
     grant({ ...cast, action: '星鸣技' }, { attributes }, grade >= 1 ? 20 : 10);
     if (grade >= 1) grant({ ...cast, action: '星鸣技' }, { attributes: { 8: 2000 } }, 24);
   },
@@ -205,8 +206,8 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant(['水', '冰'].map(element => ({ ...spend, element })), { attributes: { 7: propertyBp(108002012,row.level) } }, 24);
     if (grade >= 6) grant({ kind: 'hit', actor: 'summon', skill: id, damageType: 'normal' }, { defenseReduction: 20 }, 6);
   },
-  '10800261': ({ id, hero, level, grade, grant }) => {
-    grant({ kind: 'heal', skill: '10800222' }, { attributes: scaleSupport(id, hero, level, grade) }, 24);
+  '10800261': ({ id, hero, level, grade, grant,panel }) => {
+    grant({ kind: 'heal', skill: '10800222' }, { attributes: scaleSupport(id, hero, level, grade,1,panel) }, 24);
   },
   '10800301': ({ id, grade, program, grant }) => {
     const hunt = grant({ kind: 'arrow' }, { resistanceReduction: { 雷: 6 } }, 24, 3);
@@ -357,7 +358,7 @@ export function simpleCastBonus(sentence:string) {
 }
 
 // 同一技能有多条描述时只读与该触发对应的数值。与队友相同，攻击/强度等面板用基点，易伤用百分数。
-export function mainSkillProgram(hero: HeroData, level: number, grade: number, skills: readonly Skill[], selections?: Readonly<Record<string, number>>) {
+export function mainSkillProgram(hero: HeroData, level: number, grade: number, skills: readonly Skill[], selections?: Readonly<Record<string, number>>,panel?:Record<string,number>) {
   const program: EffectProgram = { triggers: [], bonuses: [] };
   const seen = new Set<string>();
   for (const skill of skills) {
@@ -385,7 +386,7 @@ export function mainSkillProgram(hero: HeroData, level: number, grade: number, s
       }
       return status;
     }
-    rules[id]?.({ id, hero, level, grade, row, source, program, pct, cast, hit, spend, grant });
+    rules[id]?.({ id, hero, level, grade, row, source, program, pct, cast, hit, spend, grant,panel });
     if(!mainSkillOwners.has(hero.id)&&hero.id!=='107001'&&hero.id!=='199002'&&
       !/若|仅|持有|条件|概率|触发|叠加|层|期间|召唤|每隔|替换/.test(row.description)) {
       for(const sentence of new Set(row.description.split(/[。；\n]/))) {

@@ -79,7 +79,7 @@ const rules: Record<string, Rule> = {
 
 export const preparedSkillIds = new Set(Object.keys(rules));
 export function preparedSkills(hero: HeroData, skills: readonly SourceSkill[], levels: Readonly<Record<string, number>> | undefined,
-  level: number, grade: number, casts: readonly PlannedCast[], facts: LayerInput, payments: readonly SupportPayment[], waitForHeal = true) {
+  level: number, grade: number, casts: readonly PlannedCast[], facts: LayerInput, payments: readonly SupportPayment[], waitForHeal = true,panel?:Record<string,number>) {
   const out: Transfer[] = [];
   const count = (id: string) => casts.reduce((n, c) => n + (c.id === id ? c.times : 0), 0);
   const seen = new Set<string>();
@@ -94,8 +94,8 @@ export function preparedSkills(hero: HeroData, skills: readonly SourceSkill[], l
     if (!source) continue;
     const detail = casts.find(c => c.id === id)?.text ?? source.description;
     const effect = rule.resolve({ skillLevel: source.level, grade, facts, count, waitForHeal, paid: payments.some(p => p.skill === id && p.count > 0),
-      coffin: () => coffinBonus(hero, level, grade),
-      scaled: (stacks = 1) => scaleSupport(id, hero, level, grade, stacks),
+      coffin: () => coffinBonus(hero, level, grade,panel),
+      scaled: (stacks = 1) => scaleSupport(id, hero, level, grade, stacks,panel),
       percent(pattern) {
         const value = Number(pattern.exec(detail)?.[1]);
         if (!Number.isFinite(value)) throw Error(`队友技能参数缺失 ${id} Lv${source.level}`);

@@ -408,7 +408,7 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
   const dedupStatic = [...new Map(staticBuffs.map(def => [def.id, def])).values()];
   const program = safeProgram(stats);
   if (!legacyText) {
-    const skills = mainSkillProgram(hero, member.level, grade, heroData?.skills ?? [], levels);
+    const skills = mainSkillProgram(hero, member.level, grade, heroData?.skills ?? [], levels,stats.formulaBase);
     if (hero.id==='102001') {
       const will=willProgram({grade});
       skills.triggers.push(...will.triggers);
