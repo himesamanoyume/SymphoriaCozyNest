@@ -417,7 +417,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
           return <div className="rotation-rage-plan" aria-label={`${enemy.name}狂暴阶段`}>
             <span className="battle-states-label">狂暴阶段</span>
             <div className="rotation-rage-lines">
-              {enemy.canBreak && <span>破架势持续 {(phase.breakDurationMs ?? ROTATION_BREAK_MS) / 1000} 秒{!phase.breakDurationMs && "（按常见时长估算）"}，结束后恢复架势。</span>}
+              {enemy.canBreak && <span>破架势持续 {(phase.breakDurationMs ?? ROTATION_BREAK_MS) / 1000} 秒{!phase.breakDurationMs && "（按常见时长估算）"}，结束后恢复架势。默认上限按基础难度和等级估算，不计副本动态变化。</span>}
               {enemy.canBreak && phase.joint && data?.joint && <span>星结合击（推算）：剩余架势降至 {phase.joint.points.map(point => `${point / 100}%`).join("、")} 时提示，{data.joint.timerMs / 1000} 秒内可用一次。双方按同时起手估算，单发弹道按近身命中，夏儿取基础形态。双方命中且奇波解除按键屏蔽后，按英雄的输入窗口衔接下一招。奇波额外削减按架势上限 × {phase.joint.toughnessRate / 100}% × 奇波击破比例估算。</span>}
               {phase.rageStages.length === 0 && <span className="muted">
                 解包配置：{phase.hpBars.length} 条血条（权重 {phase.hpBars.join(" : ")}），无额外狂暴阶段，不自动进入狂暴。

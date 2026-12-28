@@ -459,7 +459,7 @@ export function computeDamage(
         + `1 + ${elementName}属性增幅 ${pct(elemAttr / 1e4)} + 全属性伤害 ${pct((mods.allElement || 0) / 100)} − 元素抗性 ${pct(effectiveResistance(target,mods,elementName) / 1e4)}`,
       value: elementMul,
     });
-    const catLabel = component.category ? `${component.category}增伤 ` : "";
+    const catLabel = component.category ? `${component.category}增伤${catAttr?'（按加算估计）':''} ` : "";
     steps.push({
       label: "通用增伤",
       expr: (mods.mitigationReduction ? `敌方通用伤害减免降低 ${mods.mitigationReduction}%；` : '')
@@ -475,7 +475,7 @@ export function computeDamage(
   if (component.type !== "true" && vulnerabilityMul !== 1) {
     steps.push({
       label: "目标易伤",
-      expr: `敌方受到的伤害 +${Math.round((vulnerabilityMul - 1) * 10000) / 100}%`,
+      expr: `敌方受到的伤害 +${Math.round((vulnerabilityMul - 1) * 10000) / 100}%（按独立倍率估计）`,
       value: vulnerabilityMul,
     });
   }
