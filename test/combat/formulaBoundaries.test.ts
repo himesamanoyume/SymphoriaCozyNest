@@ -1,0 +1,32 @@
+import {expect,it} from 'vitest';
+import {damageScalars,DEFAULT_TARGET} from '../../src/logic/damage';
+import type {DamageComponent} from '../../src/logic/skills';
+
+// 固定当前估算的可观察结果，不能据此断言客户端采用同一公式。
+const hit:DamageComponent={key:'probe',name:'算例',label:'算例',basis:'ATK',category:'普攻',element:'火',type:'normal',ratio:100,hits:1,canCrit:true,sourceText:''};
+const target={...DEFAULT_TARGET,level:100,suppression:false,defense:0};
+
+it('普通与超限分用强度和暴击，属性231只改变超限概率，真实伤害不暴击',()=>{
+  const panel={1:4000,7:2500,8:15000,229:100,231:7500};
+  for(const [type,normal,critical,expected] of [['normal',4100,6150,4612.5],['overload',8000,16000,14000],['true',4100,4100,4100]] as const){
+    expect(damageScalars({...hit,type},panel,100,target)).toMatchObject({normal,critical,expected});
+  }
+  expect(damageScalars(hit,{...panel,7:-1},100,target).expected).toBe(4100);
+  expect(damageScalars({...hit,type:'overload'},{...panel,231:10001},100,target).expected).toBe(16000);
+});
+
+it('隔离攻方等级、减防、穿透和减伤的先后，防御最低归零',()=>{
+  const panel={1:2000,107:200,29:5000,21:2000};
+  const enemy={...target,defense:3100,resistance:1000};
+  const mods={flatDefenseReduction:100,defenseReduction:20,damage:10};
+  // (3100-100)×0.8=2400；(2400-200)×0.5=1100。百级基准1000，一级505。
+  expect(damageScalars(hit,panel,100,enemy,mods)).toMatchObject({effectiveDef:1100,normal:1143});
+  expect(damageScalars(hit,panel,1,enemy,mods)).toMatchObject({S:505,normal:755});
+  expect(damageScalars(hit,{...panel,107:2500},100,enemy,mods)).toMatchObject({effectiveDef:0,normal:2400});
+});
+
+it('每一击独立取偶，暴击从未取整单击计算，最后再乘次数',()=>{
+  for(const [ratio,normal,critical] of [[250,6,15],[350,12,21]]){
+    expect(damageScalars({...hit,hits:3,ratio},{1:1,8:20000},100,target)).toMatchObject({normal,critical});
+  }
+});

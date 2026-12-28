@@ -14,7 +14,7 @@ import {delayedCast} from '../../src/rotation/replay';
 import {solveRotation} from '../../src/rotation/solve';
 import {computeDamage,DEFAULT_TARGET} from '../../src/logic/damage';
 import {executeComponent} from '../../src/logic/petOutput';
-import {petPrograms} from '../../src/combat/rules/petProgram';
+import {heatRoutes,petPrograms} from '../../src/combat/rules/petProgram';
 import {bridgeWindows,contactFrames} from '../../src/data/combatRules';
 import {packPanel} from '../../src/logic/damageBatch';
 import {petEffectAt} from '../../src/logic/petEffects';
@@ -219,6 +219,36 @@ const paths:Record<number,number[]>={101003:[1,2,3,4,5],101007:[1,2,3,4,4.1,4.2,
 const roots=new Map(raw.inventory.map(e=>[e.el,e]));
 const basicDamage=raw.tracks.filter(t=>t.enabled&&roots.get(t.el)?.type==='ConfigTDamageElementParams');
 const ms60=(f:number)=>Math.round(f*1000/60);
+// 同一触发器还会在资源清单中重现。只认实际播放器路径；第二参数为零不足以选择播放器。
+const petCalls=raw.triggerSkills.filter(t=>raw.techniques.includes(t.skill)&&t.path.startsWith('player['));
+const callTuples=(id:number)=>petCalls.filter(t=>t.skill===id).map(t=>[t.target,t.param2,t.param3]).sort((a,b)=>a[2]-b[2]);
+verify(petCalls.length===14&&petCalls.every(t=>t.interrupt==='false'),'特技跳转数量及中断标记');
+for(const id of [50011701,50011801,50075301])verify(same(callTuples(id),[1,2,3].map(i=>[id+2,0,i])),`星光分支 ${id}`);
+verify(same(callTuples(50013501),[[50013501,0,50013502]])&&same(callTuples(50013701),[[50013707,0,50013707]]),'普隆与磐甲兽调用参数');
+const boxes=(id:number,player:number)=>basicDamage.filter(t=>t.skill===id&&t.player===player).map(t=>[t.el,t.frame,t.frames,t.interval]);
+verify(same(boxes(50013701,1),boxes(50013707,0))&&boxes(50013707,0).length===8&&data.skills[50013707].frames===286&&data.skills[50013701].players?.[1]===256,'磐甲兽同框、不同结束帧');
+const snapshots=raw.inventory.filter(x=>['ConfigTDamageElementParams','ConfigTDotDamageElementParams'].includes(x.type)&&x.snapshot==='true').map(x=>x.el);
+verify([14001,14002,14003,14004,500602035].every(id=>snapshots.includes(id)),'四类持续伤害和幽幽雾气的快照开关');
+for(const [id,period,bp] of [[520168002,20000,500],[520168004,40000,1000]]){
+  verify(+object(id).period===period&&object(id).immediate==='false'&&object(id+1).attr===7&&
+    levels.some(x=>+x.skillId===520168&&+x.elementId===id+1&&x.valueParam===`1#${bp}|2#0`),`蓄力燃烧 ${id}`);
+}
+const heatChecks=[];
+for(const [id,trigger] of [[50029301,500293101],[50029401,500294001],[50029501,500295001]]){
+  const parent=object(trigger),route=heatRoutes[id];
+  const condition=raw.zeroConditions.filter(t=>t.skill===id&&t.path.startsWith(parent.path+'.get_zeroTriggerConditionList['));
+  verify(same(condition.map(t=>t.params),[[1,520168005,0,0]])&&same(callTuples(id),[[id+1,0,0]])&&
+    petCalls.some(t=>t.skill===id&&t.path===parent.path+'.get_zeroEffectList[0]')&&same(refs(trigger,id,0).map(t=>t.frame),[route.check]),`高热授权 ${id}`);
+  const [fire]=basicDamage.filter(t=>t.skill===id+1),[water]=refs(route.water,id,0);
+  verify(fire.frame===route.first&&fire.interval===water.interval&&fire.frames===water.frames&&[water,fire].every(t=>object(t.el).snapshot==='false'),`高热窗口 ${id}`);
+  for(let lv=1;lv<=5;lv++){
+    const lookup=(skill:number,el:number)=>levels.find(x=>+x.skillId===skill&&+x.elementId===el&&+x.level===lv)!;
+    const a=lookup(id,water.el),b=lookup(id+1,fire.el),cold=configs.get(+a.id)!,hot=configs.get(+b.id)!;
+    verify(a.valueParam===b.valueParam&&cold.el===water.el&&hot.el===fire.el&&cold.formula===hot.formula&&cold.weak===hot.weak&&
+      cold.weak===data.weakBreak[water.el]&&same(cold.sp,hot.sp)&&same(hot.sp,[0,0,9999]),`高热共用资源 ${id}/${lv}`);
+    heatChecks.push({id,lv,trigger,check:route.check,water:water.el,fire:fire.el,first:fire.frame,interval:fire.interval,weak:hot.weak,sp:hot.sp});
+  }
+}
 const mapleClock={
   body:basicDamage.filter(t=>t.skill===19900813&&!t.player).map(t=>[t.frame,t.el]),
   field:raw.shots.filter(t=>t.skill===19900813&&t.enabled),
@@ -229,7 +259,7 @@ verify(same(mapleClock.body.map(t=>t[0]),[120,123,126,129,132,135,138])&&
   same(mapleClock.field.map(t=>[t.frame,t.delay,t.bullet]),[[131,0,199008015]])&&
   same(raw.bulletElements.filter(r=>r.skill===19900813).map(r=>r.el),[199008038,199008312])&&
   same(refs(550,19900813,0).map(t=>t.frame),[116])&&same(refs(950,19900813,0).map(t=>t.frame),[138,138]),'枫糖星决逐击、法阵发射和产印');
-verify(same(mapleClock.burst.map(t=>[t.target,t.player,t.interrupt]),[[19900842,0,'true']])&&same(mapleClock.blast,[55,58,61,64])&&
+verify(same(mapleClock.burst.map(t=>[t.target,t.param2,t.interrupt]),[[19900842,0,'true']])&&same(mapleClock.blast,[55,58,61,64])&&
   +object(199008414).time===10000&&object(199008413).params[12]===199008414,'枫糖二定弦子技能、冷却和爆炸四击');
 verify([199008300,199008401].every((el,i)=>+object(el).time===[10000,24000][i]&&refs(el,19900813,0)[0].frame===139&&refs(el,19900810,0)[0].frame===41)&&
   [199008314,199008315].every(el=>object(el).condition===107217&&same(object(el).params.slice(12,14),[199008300,199008401])&&refs(el,19900813,0)[0].frame===141)&&
@@ -1228,7 +1258,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
