@@ -81,10 +81,12 @@ def read_export(folder, tables):
             check(not records and n == '0', 'invalid absent type')
             absent.append(owner)
             continue
-        check(status == 'OK' and int(n) > 0 and all(r[0] in ('TYPE','FIELD','METHOD','SIGNATURE') for r in records), 'unresolved type')
+        check(status in ('OK','EMPTY') and (int(n)>0)==(status=='OK') and all(r[0] in ('TYPE','FIELD','METHOD','SIGNATURE') for r in records), 'unresolved type')
         typ, = [r for r in records if r[0] == 'TYPE']
         image = typ[1]
         check(image in tables and typ[2] == owner, 'assembly or declaring type mismatch')
+        if status == 'EMPTY':
+            check(typ[3]=='System.ValueType' or (owner=='Lens.Framework.Utility.IDamageElement' and not typ[3]), 'unexpected empty type')
         signatures = {tuple(r[1:3]) for r in records if r[0] == 'SIGNATURE'}
         rows = [r for r in records if r[0] == 'METHOD']
         check(len(rows) == int(n), 'method count')

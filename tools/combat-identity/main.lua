@@ -44,10 +44,18 @@ local function export(ctx)
   end
   status('RUNNING')
   local classes={}
-  for attempt=1,30 do
-    for i=1,2 do classes[i]=g.find(targets[i][1],targets[i][2]) end
-    if classes[1] and classes[2] then break end
-    for _=1,20 do coroutine.yield() end
+  local waited=0
+  while true do
+    local ready=true
+    for i=1,5 do
+      classes[i]=classes[i] or g.find(targets[i][1],targets[i][2])
+      if not classes[i] then ready=false end
+    end
+    if ready then break end
+    if waited>=180 then error('combat assemblies unavailable after 180 seconds') end
+    ctx.report('running','Waiting for combat assemblies: '..math.floor(waited)..'s')
+    local nextTry=waited+1
+    repeat waited=waited+math.min(coroutine.yield() or 0,1) until waited>=nextTry
   end
   for i,pair in ipairs(targets) do
     local name=pair[1]..'.'..pair[2]
@@ -84,7 +92,12 @@ local function export(ctx)
         if not ok then missing=missing+1;emit('UNRESOLVED',index,err) end
         if index%3==2 then coroutine.yield() end
       end)
-      return missing==0 and methods>0 and 'OK' or 'PARTIAL'
+      if missing>0 then return 'PARTIAL' end
+      if methods==0 then
+        if i>5 and ((base and full(base)=='System.ValueType') or get(t,'IsInterface')) then return 'EMPTY' end
+        return 'PARTIAL'
+      end
+      return 'OK'
     end
     local ok,result=pcall(identity)
     if not ok then emit('ERROR',result);result='PARTIAL' end
@@ -106,11 +119,11 @@ function mod.on_start(ctx)
   worker=coroutine.create(export)
   ctx.report('running','Waiting for combat types')
 end
-function mod.on_tick(ctx)
+function mod.on_tick(ctx,dt)
   if not worker then return end
   ticks=ticks+1
-  if ticks>6000 then worker=nil;error('identity timeout') end
-  local ok,err=coroutine.resume(worker,ctx)
+  if ticks>90000 then worker=nil;error('identity timeout') end
+  local ok,err=coroutine.resume(worker,ticks==1 and ctx or dt)
   if not ok or coroutine.status(worker)=='dead' then worker=nil end
   if not ok then error(err) end
 end
