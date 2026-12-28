@@ -51,13 +51,23 @@ verify(same([...raw.heroes].sort(),Object.keys(catalog.heroes).sort()),'角色�
 verify(same(raw.techniques.map(String).sort(),Object.keys(data.petTechniques!).sort()),'奇波特技名册');
 verify(same(raw.joint.map(String).sort(),Object.keys(data.joint!.skills).sort()),'奇波合击名册');
 const configs=new Map<number,{el:number;params:number[];formula:number;type:number;weak:number;sp:number[]}>();
+const penetrationByElement=new Map<number,number>();
 for(const [row,id,...fields] of db.rows('element-config')) {
   const cell=(name:string)=>fields.find(s=>s.startsWith(`get_${name}=`))?.slice(name.length+5)??'';
   if(cell('isValidConfig')!=='true'||cell('elementConfigId')!==id) continue;
+  if(cell('armerPenetration')!=='') {
+    const bp=+cell('armerPenetration');
+    verify(!penetrationByElement.has(+id)||penetrationByElement.get(+id)===bp,`跨档穿透 ${id}`);
+    penetrationByElement.set(+id,bp);
+  }
   configs.set(+row,{el:+id,params:nums(cell('functionParams')),formula:Number(/get_function_2=(\d+)/.exec(cell('formulaParams'))?.[1]),
     type:+cell('damageType'),weak:+cell('weakBreakDamageRate'),sp:['recoverSP','petRecoverSP','recoverInterval'].map(k=>+cell(k))});
 }
 const pcFormula=db.table('elementFormula');
+for(const [skill,spec] of Object.entries(data.joint!.skills)) {
+  verify(penetrationByElement.get(spec.elementId)===(spec.penetrationBp??-1),`合击穿透 ${skill}`);
+}
+verify(Object.values(data.joint!.skills).filter(s=>s.penetrationBp===0).length===49,'固定零穿透合击');
 for(const row of cn('element_formula')) verify(pcFormula.get(+row.id)?.functionOutput===row.functionOutput,`公式 ${row.id}`);
 const levelReport={raw:0,linked:0,checks:0,unresolved:new Set<number>(),outside:0};
 const levels=cn('skillsub_ele_value'), levelIndex=new Map(levels.map(x=>[+x.id,x]));

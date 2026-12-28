@@ -54,7 +54,7 @@ export interface RotationData {
   }>>;
   joint?: {
     timerMs: number;
-    skills: Record<string, { elementId: number; element: string; ratios: number[]; cooldownMs: number }>;
+    skills: Record<string, { elementId: number; element: string; ratios: number[]; cooldownMs: number; penetrationBp?:number }>;
     pets: Record<string, { skillId: string; techniqueId: string; title: string; techniqueTitle: string; percent: number; levels: number[] }>;
   };
   abyssBuffs: { id: string; name: string; text: string; effect?: RotationPresetEffect }[];

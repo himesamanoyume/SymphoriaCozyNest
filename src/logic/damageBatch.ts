@@ -143,7 +143,7 @@ export function packPanel(req: DamageRequest): PackedPanel {
   return {
     base,
     ratio: component.ratio,
-    penPct: panel[ATTR_IDS.penPct] || 0,
+    penPct: component.penetrationBp ?? panel[ATTR_IDS.penPct] ?? 0,
     penFlat: panel[ATTR_IDS.penFlat] || 0,
     elemAttr: boundedAttribute(elemAttrId,panel[elemAttrId] || 0),
     genericAttr: boundedAttribute('21',panel[ATTR_IDS.damageBonus] || 0) + catAttr,
@@ -273,7 +273,7 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
     const at = i * PANEL_FLOATS;
     out[at] = pi.bases[ci.basis];
     out[at + 1] = ci.ratio;
-    out[at + 2] = pi.penPct;
+    out[at + 2] = component.penetrationBp ?? pi.penPct;
     out[at + 3] = pi.penFlat;
     out[at + 4] = pi.elems[ci.element];
     out[at + 5] = pi.damageBonus + (ci.category >= 0 ? pi.cats[ci.category] : 0);

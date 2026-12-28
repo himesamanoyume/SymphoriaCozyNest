@@ -204,7 +204,12 @@ for (const file of pages('element-config')) {
     const f = fields(line.split('\t'));
     if (f.get_isValidConfig !== 'true' || f.get_elementConfigId !== el || !f.get_elementName || f.get_elementName === '<nil>') continue;
     seenElements.add(el);
-    if (joint) joint.element = '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)];
+    if (joint) {
+      joint.element = '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)];
+      const penetration=Number(f.get_armerPenetration);
+      if (!Number.isInteger(penetration)||penetration < -1||penetration>10000) throw Error(`合击穿透异常 ${el}`);
+      if (penetration>=0) joint.penetrationBp=penetration;
+    }
     const rate = Number(f.get_weakBreakDamageRate);
     if (special && !joint && !heroElements.has(el)) {
       // 布鲁达收尾无 310 标签，三个同播放器攻击框与冲锋六击的五档合计均吻合。

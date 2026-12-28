@@ -76,6 +76,7 @@ function constructPetParsed(
       key, name: linked.title, label: linked.title, category: '星结合击', basis: 'ATK', hits: 1,
       ratio: spec.ratios[tier], element: spec.element, type: 'normal', canCrit: true,
       native: true, nativeSkillId: linked.id, nativeElementId: spec.elementId,
+      penetrationBp:spec.penetrationBp,
       sourceText: `${linked.title} · ${spec.element}属性，按奇波攻击力的 ${spec.ratios[tier]}% 计算。`,
     };
     const timing=rotationData?.skills[linked.id];

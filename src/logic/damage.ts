@@ -289,7 +289,7 @@ export function damageScalars(
   const { chance: critChance, mul: critMul } = critInfo(component, totals);
 
   // 穿透与防御
-  const penPct = clamp01((totals[ATTR_IDS.penPct] || 0) / 1e4);
+  const penPct = clamp01((component.penetrationBp ?? totals[ATTR_IDS.penPct] ?? 0) / 1e4);
   const effectiveDef =
     Math.max(
       0,
@@ -447,7 +447,8 @@ export function computeDamage(
   if (component.type !== "true") {
     steps.push({
       label: "防御",
-      expr: (mods.flatDefenseReduction ? `目标固定减防 ${mods.flatDefenseReduction} 点；` : '')
+      expr: (component.penetrationBp!==undefined?`本击百分比穿透固定为 ${component.penetrationBp/100}%；`:'')
+        + (mods.flatDefenseReduction ? `目标固定减防 ${mods.flatDefenseReduction} 点；` : '')
         + (mods.defenseReduction ? `敌方防御 ${Math.max(0, target.defense - (mods.flatDefenseReduction ?? 0))} 先降低 ${mods.defenseReduction}%（同类取最高）再计算穿透；` : '')
         + `按攻击方 ${heroLevel} 级的防御基准 ${S} 估算；有效防御 ${Math.round(effectiveDef)} → ${S} / (${S} + ${Math.round(effectiveDef)})`,
       value: defenseMul,

@@ -650,6 +650,17 @@ function example(id:string,soul?:string,shiny?:string,innate?:string) {
   return {actors,open,joint,pet,basic,swap,run,strike,replay,base:actors[0].jointPet!.part.panel};
 }
 
+it('奇波合击区分明确零穿透和沿用属性29，普通特技不继承合击覆盖',()=>{
+  for(const [id,bp] of [['500021',0],['500066',undefined]] as const){
+    const {open,joint,pet,strike,actors}=example(id);
+    actors[0].jointPet!.part.panel[29]=5000;
+    const result=strike(open,joint).result;
+    expect(result.component.penetrationBp).toBe(bp);
+    expect(pet.component.penetrationBp).toBeUndefined();
+    expect(result.breakdown.defense).toBeCloseTo(1000/(1000+(bp===0?800:400)));
+  }
+});
+
 it('合击按搭档灵子与龙族血脉计算，龙炎只加特技，燎焰仅在特技后生效',()=>{
   const {open,joint,pet,strike,base,actors,run}=example('500766','10197');
   const before=strike(open,joint),after=strike(pet,open,joint);

@@ -1,7 +1,17 @@
 import {expect,it} from 'vitest';
 import {damageScalars,DEFAULT_TARGET} from '../../src/logic/damage';
 import type {DamageComponent} from '../../src/logic/skills';
-import {expectedFromDmg} from '../../src/logic/damageBatch';
+import {expectedFromDmg,packPanel,packRequestsInto} from '../../src/logic/damageBatch';
+
+it('元素穿透为零时仍保留固定穿透，同面板批量输入不串用百分比',()=>{
+  const panel={1:3000,29:5000,107:200};
+  const requests=[undefined,0,10000].map(penetrationBp=>({component:{...hit,penetrationBp},panel,heroLevel:100,target:{...target,defense:1200},mods:{}}));
+  expect(requests.map(r=>damageScalars(r.component,panel,100,r.target).normal)).toEqual([2000,1500,3000]);
+  expect(requests.map(r=>packPanel(r).penPct)).toEqual([5000,0,10000]);
+  const packed=new Float32Array(48);
+  packRequestsInto(requests,packed);
+  expect([packed[2],packed[18],packed[34]]).toEqual([5000,0,10000]);
+});
 
 it('暴击与普通各自保底，破架势在保底后才增幅，微小真实伤害先保底再乘强度',()=>{
   const panel={1:1,7:10000,8:20000};

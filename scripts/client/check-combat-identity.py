@@ -191,6 +191,17 @@ def verify_framework(root, methods, tables):
         operation(0x68d60ec,'lea','r9d, [rbx + 0x3e8]')
         operation(0x68ca7a4,'add','eax, 0x64')
         operation(0x68ca7b0,'lea','ecx, [rax + rax*4]')
+        accessors=[x['name'] for x in methods if x['owner']=='Lens.Framework.Utility.IDamageElementParams']
+        check(accessors[2]=='get_armerPenetration' and accessors[6:8]==['get_elementCalFactor','get_weakBreakDamageRate'],'element interface')
+        operation(0x68c9590,'mov','ecx, 2')
+        operation(0x68c95be,'divss','xmm9, xmm11')
+        operation(0x68c9657,'comiss','xmm7, xmm9')
+        operation(0x68c965b,'jbe','0x68c96f7')
+        operation(0x68c96d6,'mov','eax, dword ptr [rcx + 0x78]')
+        operation(0x68c96f3,'movaps','xmm9, xmm0')
+        operation(0x68ca0d5,'subss','xmm15, xmm6')
+        operation(0x68ca0da,'subss','xmm0, xmm9')
+        operation(0x68ca0e3,'mulss','xmm15, xmm0')
         for address in [0xedea,0x1716912]:
             op=instructions(address,4)[0]
             check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')

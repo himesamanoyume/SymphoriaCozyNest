@@ -57,6 +57,8 @@ export interface DamageComponent {
   nativeAction?: string;
   nativeSkillId?: string;
   nativeElementId?: number;
+  /** 元素固定百分比穿透，0 也是覆盖值；未指定才读面板29。 */
+  penetrationBp?: number;
   /** 同一子动作内可核对的交错帧，仅用于实际录入完整相邻组时的快照分配。 */
   hitFrames?: readonly number[];
   /** 同一编辑行内的逐击帧、原生元素和倍率。行倍率只用于合计。 */

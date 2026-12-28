@@ -81,15 +81,16 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
   const parts: PetPart[] = [];
   const add = (source: string, attack: Extra, weights: number[][]) => {
     const { name, ratio, hits, element = '无' } = attack;
-    const note = `${attack.crit ? '额外命中按可暴击估算' : '持续伤害按完整跳数、不可暴击估算'}，按特技末面板计算，不再触发附伤。${attack.pierce ? '按100%防御穿透计算。' : ''}`
+    const note = `${attack.crit ? '额外命中按可暴击估算' : '持续伤害按完整跳数、不可暴击估算'}，按特技末面板计算，不再触发附伤。${attack.periodic ? `百分比穿透固定为${attack.pierce?100:0}%。` : ''}`
       + (source === '5101102' ? `奇波受击${incomingHits}次，每次10%概率触发燃烧，重复只刷新。` : '')
       + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '')
       + (source === '5101604' ? '混沌星云每次特技抽一次，20%触发后四选一暂按等概率，冰冻与麻痹不折算伤害。' : '');
     const component: DamageComponent = { key: `${skill}:secondary:${source}:${parts.length}`, name, label: name, ratio, hits,
+      penetrationBp:attack.periodic?(attack.pierce?10000:0):undefined,
       type: 'normal', element, basis: 'ATK', category: '奇波附伤', secondary: true, canCrit: !!attack.crit, sourceText: note };
     const outcomes: PetOutcome[] = [];
     for (const [i, branch] of branches.entries()) {
-      const panel = attack.pierce ? { ...branch.panel, 29: 10000 } : branch.panel;
+      const panel = branch.panel;
       for (const [count, chance] of weights[i].entries()) {
         if (!chance || !count) continue;
         const result = computeDamage({ ...component, hits: hits * count }, panel, level, targetFor(element), mods);
