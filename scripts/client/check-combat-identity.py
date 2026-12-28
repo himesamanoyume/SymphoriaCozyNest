@@ -211,15 +211,17 @@ def verify_framework(root, methods, tables):
         operation(0x68ca0d5,'subss','xmm15, xmm6')
         operation(0x68ca0da,'subss','xmm0, xmm9')
         operation(0x68ca0e3,'mulss','xmm15, xmm0')
-        # Distinguish the direct HP argument from the extra coefficient returned to gameplay.
+        # SkillDmgUp return is saved but not read before ChangeHP: the stack slot is overwritten by final damage at 0x68cb37e.
         operation(0x68c9f3f,'call','0x68d4c50')
         operation(0x68c9f4b,'movss','dword ptr [rsp + 0x7c], xmm0')
         operation(0x68d5868,'movss','dword ptr [r14], xmm0')
+        operation(0x68cb37e,'movss','dword ptr [rsp + 0x7c], xmm6')
         operation(0x68cafdc,'call','0xedb0')
         operation(0x68cafec,'mov','dword ptr [rsp + 0x74], eax')
         operation(0x68cb682,'movd','xmm7, dword ptr [rsp + 0x74]')
         operation(0x68cb74d,'movaps','xmm3, xmm7')
         operation(0x68cb77c,'call','0x68c7d40')
+        operation(0x68cc04d,'mov','dword ptr [rsp + 0x7c], eax')
         operation(0x68cc126,'movss','xmm15, dword ptr [rsp + 0x7c]')
         operation(0x68cc515,'mulss','xmm10, xmm15')
         operation(0x68cc520,'movss','dword ptr [r13 + 8], xmm10')
@@ -356,6 +358,9 @@ def verify_framework(root, methods, tables):
         category_access=[i.address for i in instructions(0x68c9f4b,0x68cafec-0x68c9f4b)
                          if '[rsp + 0x7c]' in i.op_str or '[rbp - 0x84]' in i.op_str]
         check(category_access==[0x68c9f4b],'category result read before HP rounding')
+        category_reads=[i.address for i in instructions(0x68c9f4b,0x68cb37e-0x68c9f4b)
+                        if i.op_str.endswith('dword ptr [rsp + 0x7c]') or '[rbp - 0x84]' in i.op_str]
+        check(not category_reads,'category result unused before overwrite')
 
         for addr,target in [(0x68ca361,0x68d1210),(0x68caf0e,0x68d58b0),(0x68c816b,0x2a9a0),(0x190bf45,0x19075d0),
                 (0x17fe892,0x1808870),

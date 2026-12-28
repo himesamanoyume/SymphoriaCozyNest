@@ -288,7 +288,15 @@ for(const id of [50011701,50011801,50075301])verify(same(callTuples(id),[1,2,3].
 verify(same(callTuples(50013501),[[50013501,0,50013502]])&&same(callTuples(50013701),[[50013707,0,50013707]]),'普隆与磐甲兽调用参数');
 const boxes=(id:number,player:number)=>basicDamage.filter(t=>t.skill===id&&t.player===player).map(t=>[t.el,t.frame,t.frames,t.interval]);
 verify(same(boxes(50013701,1),boxes(50013707,0))&&boxes(50013707,0).length===8&&data.skills[50013707].frames===286&&data.skills[50013701].players?.[1]===256,'磐甲兽同框、不同结束帧');
-const snapshots=raw.inventory.filter(x=>['ConfigTDamageElementParams','ConfigTDotDamageElementParams'].includes(x.type)&&x.snapshot==='true').map(x=>x.el);
+const snapshotByType=(type:string)=>[...new Set(raw.inventory.filter(x=>x.type===type&&x.snapshot==='true').map(x=>x.el))].sort((a,b)=>a-b);
+const snapshotAudit={damage:snapshotByType('ConfigTDamageElementParams'),dot:snapshotByType('ConfigTDotDamageElementParams'),
+  change:snapshotByType('ConfigTChangePropertyElementParams'),trigger:snapshotByType('ConfigTTriggerElementParams')};
+const snapshots=[...snapshotAudit.damage,...snapshotAudit.dot].sort((a,b)=>a-b);
+const sorted=(a:number[])=>[...a].sort((x,y)=>x-y);
+verify(same(snapshotAudit.damage,sorted([295,18001003,18009045,18009046,18009066,18009076,18009077,18011027,18011054,112002099]))&&
+  same(snapshotAudit.dot,sorted([14001,14002,14003,14004,30101604,50901604,500007078,500602035,600002015,600002016,600002017,600002018]))&&
+  same(snapshotAudit.change,sorted([421,422,423,424,425,426,427,428,429,430,851,853,199001267,199008405]))&&
+  same(snapshotAudit.trigger,[19010403])&&raw.inventory.filter(x=>x.snapshot==='true').length===37,'快照配置分类与数量');
 verify([14001,14002,14003,14004,500602035].every(id=>snapshots.includes(id)),'四类持续伤害和幽幽雾气的快照开关');
 for(const [id,period,bp] of [[520168002,20000,500],[520168004,40000,1000]]){
   verify(+object(id).period===period&&object(id).immediate==='false'&&object(id+1).attr===7&&
@@ -1329,7 +1337,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,dynamicToughness,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,dynamicToughness,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
