@@ -360,7 +360,7 @@ test('排轴普通普攻按来源破韧值扣少量架势，不再按目标架�
   await page.locator('.cbx-panel .cbx-option').filter({ hasText: '森彩灵蝶' }).last().click();
   await page.locator('.rotation-skill-card .skill-add-cell button').first().click();
   await expect(page.locator('.rotation-row-detail .rotation-bar-row').filter({ hasText: '架势' }))
-    .toContainText('2,688 / 2,750');
+    .toContainText('12,509 / 12,571');
   await expect(page.locator('.rotation-detail-summary')).toContainText('共 1 击');
   await expect(page.locator('.rotation-rage-plan')).toContainText('破架势持续 11 秒');
   await page.locator('.rotation-enemy-fields input').nth(4).fill('1');

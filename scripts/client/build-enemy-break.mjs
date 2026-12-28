@@ -1,5 +1,5 @@
 // 敌人架势（Break）数据：从本地 TDEnemyTable 导出生成。
-//   enemy-break.json  id → { break: 架势条上限, canBreak: 能否破架势, kins: kinsAtkPoint 原值, property: 抗性表 id }
+//   enemy-break.json 保留原表字段；等级架势上限由 build-enemies.mjs 生成。
 // 只写这一份运行时数据；其余敌人信息（名字/元素/等级血量）仍用 enemies.json。
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -44,7 +44,7 @@ for (const file of files) {
 const payload = {
   schema: 1,
   source: `AzurPromilia ${clientVersion(version)} · TDEnemyTable.get_breakPoint / get_isCanBreak / get_kinsAtkPoint / get_propertyId（本地只读导出 ${version}）`,
-  note: 'enemies[id] = { break: 架势条上限（0 = 不能破）, canBreak: 能否破架势, kins: get_kinsAtkPoint 原值, property: 抗性表 id（对应 enemyPropertyskill） }',
+  note: 'enemies[id] = { break: get_breakPoint 原值（架势上限见 enemies 等级行的属性201）, canBreak: 能否破架势, kins: get_kinsAtkPoint 原值, property: 属性表 id }',
   enemies,
 };
 

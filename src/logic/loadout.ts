@@ -150,7 +150,7 @@ export interface Enemy {
   maxLevel: number;
   critRate: number;
   critDamage: number;
-  /** [等级, 防御, 生命] */
+  /** [等级, 防御, 生命, 初始架势上限] */
   levels: number[][];
   world: { map: string; wl: number; lv: number }[];
 }
@@ -169,12 +169,12 @@ export function loadEnemies(): Promise<Enemy[]> {
   return enemyPromise;
 }
 
-/** 本地 TDEnemyTable 的架势数据：只有条长，没有每段削韧值。 */
+/** 本地 TDEnemyTable 的破架势配置。 */
 export interface EnemyBreak {
-  /** 架势条上限；0 = 不能破架势 */
+  /** 原始 breakPoint；不可当作属性 201。 */
   break: number;
   canBreak: boolean;
-  /** get_kinsAtkPoint 原值（单位未确认，暂不参与计算） */
+  /** get_kinsAtkPoint 原值，按万分比节点估算。 */
   kins: number[];
   /** 抗性表 id（对应 enemyPropertyskill） */
   property: string;
@@ -189,15 +189,17 @@ export function loadEnemyBreak(): Promise<Record<string, EnemyBreak>> {
   return enemyBreakPromise;
 }
 
-/** 取某个等级的防御值 */
-export function enemyDefense(enemy: Enemy, level: number): number {
-  if (!enemy.levels.length) return 0;
+export function enemyAtLevel(enemy: Enemy, level: number) {
   const lv = Math.min(enemy.maxLevel, Math.max(1, Math.round(level)));
-  let row = enemy.levels[0];
+  let row = enemy.levels[0] ?? [lv,0,1,0];
   for (const r of enemy.levels) {
     if (r[0] <= lv) row = r;
   }
-  return row[1];
+  return {level:lv,defense:row[1]??0,hp:Math.max(1,row[2]??1),toughnessMax:row[3]??0};
+}
+
+export function enemyDefense(enemy: Enemy, level: number): number {
+  return enemyAtLevel(enemy,level).defense;
 }
 
 /** 敌人的属性组合（可能双属性） */

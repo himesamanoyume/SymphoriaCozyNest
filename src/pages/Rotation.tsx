@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  loadHeroSkills, selectedSkillLevel, loadLoadout, loadEnemies, loadEnemyBreak, enemyElements,
+  loadHeroSkills, selectedSkillLevel, loadLoadout, loadEnemies, loadEnemyBreak, enemyElements, enemyAtLevel,
   PROFESSION_NAMES, type Enemy, type EnemyBreak, type HeroSkillsMap, type LoadoutData,
 } from "../logic/loadout";
 import { DataVersionError } from "../data/client";
@@ -84,13 +84,6 @@ function newMember(heroId: string): Member {
   return { heroId, level: 100, grade: gradeFor(heroId), pet: null, equipment: [null, null, null, null, null] };
 }
 
-function enemyAtLevel(enemy: Enemy, level: number) {
-  const lv = Math.max(1, Math.min(enemy.maxLevel, Math.round(level)));
-  let row = enemy.levels[0] ?? [lv, 0, 1];
-  for (const item of enemy.levels) if (item[0] <= lv) row = item;
-  return { level: lv, defense: row[1] ?? 0, hp: Math.max(1, row[2] ?? 1) };
-}
-
 function enemyPhaseFor(enemy: RotationEnemy, data: RotationData | null): RotationEnemyPhaseData {
   const profile = enemy.enemyId ? data?.enemyPhases?.[enemy.enemyId] : undefined;
   const bars = (enemy.hpBars ?? profile?.hpBars ?? []).map(Number).filter(value => Number.isFinite(value) && value > 0);
@@ -105,7 +98,7 @@ function enemyPhaseFor(enemy: RotationEnemy, data: RotationData | null): Rotatio
 function makeEnemy(enemy: Enemy, level: number, breaks: Record<string, EnemyBreak>, phases?: Record<string, RotationEnemyPhaseData>): RotationEnemy {
   const stat = enemyAtLevel(enemy, level);
   const breakInfo = breaks[enemy.id];
-  const toughnessMax = breakInfo?.canBreak && breakInfo.break > 0 ? breakInfo.break : 0;
+  const toughnessMax = breakInfo?.canBreak ? stat.toughnessMax : 0;
   const profile = phases?.[enemy.id];
   const hpBars = (profile?.hpBars ?? []).map(Number).filter(value => Number.isFinite(value) && value > 0);
   const rageStages = profile?.rageStages ?? [];
@@ -147,7 +140,7 @@ function rotationSolveKeyFor(
 ): string {
   return JSON.stringify({
     rotationHash,
-    engine: 48,
+    engine: 49,
     segmentRevision,
     actions: actions.map(action => [
       action.id, action.actor, action.componentKey, action.component.ratio, action.component.hits,

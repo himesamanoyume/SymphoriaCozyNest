@@ -642,6 +642,8 @@ it('仅双血条灵蝶用闹脾气轨道，跨线后一击才减伤、限削韧�
     const result=simulateRotation({...simulation,waves});
     expect(result.rows.map(r=>r.damage)).toEqual([1000,200,200,1000]);
     expect(result.rows.map(r=>r.enemies[0].toughness)).toEqual([700,680,5,0]);
+    const fractional=simulateRotation({...simulation,waves:[{...waves[0],enemies:[{...boss,toughnessMax:1040}]}]});
+    expect(fractional.rows[2].enemies[0].toughness).toBe(5); // 5.2，不向上抬到6
     expect(result.rows.map(r=>r.enemies[0].rageRemainingMs)).toEqual([15000,14500,1,undefined]);
     expect(result.rows.every(r=>!r.enemies[0].jointRemainingMs)).toBe(true);
     expect(result.rows[3].enemies[0].brokenRemainingMs).toBe(11000);

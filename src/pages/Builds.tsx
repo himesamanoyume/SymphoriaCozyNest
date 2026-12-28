@@ -5,7 +5,7 @@ import {
   loadLoadout,
   loadEnemies,
   loadEnemyBreak,
-  enemyDefense,
+  enemyAtLevel,
   enemyElements,
   PROFESSION_NAMES,
   type Enemy,
@@ -342,7 +342,9 @@ export default function Builds() {
   const { resolvedAxis, unresolvedAxis, axisEntries } = useMemo(() => resolveAxis(axis, parsed), [axis, parsed]);
 
   const enemy = enemies.find((e) => e.id === enemyId) ?? null;
-  const enemyDef = enemy ? enemyDefense(enemy, enemyLevel) : target.defense;
+  const enemyStats = enemy && enemyAtLevel(enemy,enemyLevel);
+  const enemyDef = enemyStats?.defense ?? target.defense;
+  const enemyBar = enemyStats?.toughnessMax ?? 0;
   const enemyBreakInfo = enemy ? enemyBreak[enemy.id] : undefined;
   const axisTarget = useMemo(() => (element: string): TargetProfile => enemy ? {
     ...target, level: enemyLevel, defense: enemyDef, canBreak: enemyBreakInfo?.canBreak, baseBreakDamage:enemyBreakBonus,
@@ -958,8 +960,8 @@ export default function Builds() {
                   <span
                     role="note"
                     onClick={(event) => showHint(
-                      enemyBreakInfo.canBreak && enemyBreakInfo.break > 0
-                        ? [`架势条 ${enemyBreakInfo.break}。破坏期间受到的伤害基础提高 ${enemyBreakBonus}%。此页按全程破架势开关计算，不估算破坏时点。`,
+                      enemyBreakInfo.canBreak && enemyBar > 0
+                        ? [`初始架势 ${enemyBar}，按基础难度和当前等级估算。破坏期间受到的伤害基础提高 ${enemyBreakBonus}%。此页按全程破架势开关计算，不估算破坏时点。`,
                           ...evaluation.stagger.map(s => {
                             if (s.windows) return `${s.label}（${s.element ?? '全部'}）：` + s.windows.map(w =>
                               `${w.row ? `第${w.row}行` : '准备期'} ${w.start}秒起 ${s.percent}% × ${w.stacks}层，刷新至${Number(w.end.toFixed(3))}秒`).join('；');
@@ -973,7 +975,7 @@ export default function Builds() {
                       event.currentTarget,
                     )}
                   >
-                    架势 {enemyBreakInfo.canBreak && enemyBreakInfo.break > 0 ? enemyBreakInfo.break : "不可破"}
+                    架势 {enemyBreakInfo.canBreak && enemyBar > 0 ? enemyBar : "不可破"}
                   </span>
                 )}
                 <span>克制按输出轴各段的元素分别计算</span>
@@ -1327,7 +1329,7 @@ export default function Builds() {
                 const timing = s.row ? `编辑轴第 ${s.row} 行` : '准备期或轴首';
                 const targets = s.targets.map(i => heroName(team[i].heroId)).join('、');
                 return `${timing} · ${heroName(team[s.source].heroId)}：${s.detail}。${targets}各获得 ${s.amount} 点，按${heroName(team[s.active].heroId)}在场估算。`;
-              }).join('\n')}>角色与装备护盾</Term>：记录 {shields.length} 次授予，按单次理论值展示，不累加为剩余盾量或伤害。</p>}
+              }).join('\n')}>角色与装备护盾</Term>：记录 {shields.length} 组盾量，按单次理论值展示，不累加为剩余盾量或伤害。</p>}
               {(echo.skills.length > 0 || echo.changes.length > 0 || echo.carries.length > 0) && <p className="muted"><Term tip={[
                 ...echo.skills.map(s => {
                   const base = s.base === s.duration ? `基础 ${s.base}` : `基础 ${s.base}，触发后续攻击改为 ${s.duration}`;

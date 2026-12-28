@@ -181,7 +181,7 @@ test('阿比重击只在可破架势目标说明中列出效率，不自动点�
   await expect(stagger).toHaveText('架势 不可破');
   await page.locator('.enemy-combo .cbx-display').click();
   await page.getByRole('option', { name: /霜刃狼/ }).first().click();
-  await expect(stagger).toHaveText('架势 2500');
+  await expect(stagger).toHaveText('架势 8857');
   await stagger.click();
   const tip = page.locator('.term-tip:not([hidden])');
   await expect(tip).toContainText('阿比 · 重击命中（第2行）：敌方架势被破坏效率提高30%');

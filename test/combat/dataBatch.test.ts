@@ -112,7 +112,11 @@ it('敌人按基础难度生成 110 级，复用单位属性的巨刺凶鸟也�
   const next=structuredClone(batch);
   delete next.rotation.enemyPhases['400094'].joint;
   expect(inspectBatch(next).errors.join('\n')).toContain('400094: 合击节点');
-  expect(byId('400121').levels[99]).toEqual([100, 1150, 1318776]);
+  expect(byId('400121').levels[99]).toEqual([100, 1150, 1318776, 20000]);
+  expect(byId('400121').levels[59][3]).toBe(12571);
+  expect(byId('300082').levels[59][3]).toBe(8857);
+  expect(byId('300032').levels[59][3]).toBe(0);
+  expect(batch.enemies.filter((e:{levels:number[][]})=>e.levels[0][3]>0)).toHaveLength(164);
   expect(byId('400121')).toMatchObject({ name: '森彩灵蝶', category: 'Boss', element: '风/光' });
   expect(byId('320001')).toBeUndefined();
   expect(batch.enemies.every((e: {levels:number[][]}) => e.levels.length === 110 && e.levels.every(([lv,def,hp],i) => lv === i+1 && def>=0 && hp>0))).toBe(true);

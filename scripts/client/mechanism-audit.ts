@@ -124,6 +124,7 @@ const cnAttributes=new Map(cn('template_value').map(x=>[+x.id,values(String(x.ba
 const difficulty=cn('template_difficulty').filter(x=>+x.difficulty===1001&&+x.level<=110);
 const missing:number[]=[],enemies=new Map<number,number[][]>(asset('enemies').map((x:{id:string;levels:number[][]})=>[+x.id,x.levels]));
 let curves=0;
+const enemySource=db.table('enemy');
 const enemyRecords=cn('enemy').map(e=>{
   const id=+e.id,phase=data.enemyPhases![id],hp=nums(String(e.hpIndex)),points=nums(String(e.kinsAtkPoint));
   const property=units.get(+e.propertyId)??+e.propertyId,base=template.get(property);
@@ -140,7 +141,10 @@ const enemyRecords=cn('enemy').map(e=>{
     for(const row of difficulty.filter(r=>r.type===e.enemyType)) {
       const grow=values(template.get(+row.baseAttribute)!.baseAttribute,'#');
       const round=(k:number)=>Math.floor((attrs[k]*grow[k]+5000)/10000);
-      verify(same(curve?.[+row.level-1],[+row.level,round(3),round(5)]),`防御生命 ${id}/${row.level}`);curves++;
+      const canBreak=enemySource.get(id)?.isCanBreak==='true';
+      const ceiling=canBreak?round(201):0;
+      verify(attrs[201]===cnAttributes.get(property)?.[201]&&grow[201]===cnAttributes.get(+row.baseAttribute)?.[201]&&
+        (!canBreak||ceiling>0)&&same(curve?.[+row.level-1],[+row.level,round(3),round(5),ceiling]),`防御生命架势 ${id}/${row.level}`);curves++;
     }
   }
   return {id,property,points,thresholds,excluded:!base?'缺属性模板，原始合击节点不可用':undefined};

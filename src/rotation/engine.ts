@@ -984,7 +984,7 @@ function reduceToughness(enemy: EnemyState, amount: number, time: number, timerM
   const before = enemy.toughness;
   if (enemy.rage) {
     // 锁定下限只阻止继续扣减，不给已经低于下限的目标回填架势。
-    const floor=Math.ceil(enemy.toughnessMax*enemy.rage.breakFloor/10000);
+    const floor=Math.fround(Math.fround(enemy.rage.breakFloor/10000)*enemy.toughnessMax);
     enemy.toughness=Math.max(Math.min(before,floor),before-roundHalfToEven(amount*enemy.rage.breakRate/10000));
     return false;
   }

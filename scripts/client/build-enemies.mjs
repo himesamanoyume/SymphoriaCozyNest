@@ -43,7 +43,7 @@ export function buildEnemies(cn, table, templates, phases) {
     if (+base[219] > 0) phases[id].breakDurationMs = +base[219];
     // 节点在敌人表，削韧系数在共用属性模板。巨刺凶鸟 400094 实际引用 400084。
     const points=splitList(source.kinsAtkPoint).map(Number);
-    if (`[${source.kinsAtkPoint}]`!==row.get_kinsAtkPoint || source.breakPoint!==+row.get_breakPoint ||
+    if (`[${source.kinsAtkPoint}]`!==row.get_kinsAtkPoint || source.breakPoint!==+row.get_breakPoint || source.diminishingReturns!==+row.get_diminishingReturns ||
         points.some(n=>!Number.isInteger(n)||n<=0||n>=10000)) throw Error(`敌人架势或合击节点变化 ${id}`);
     if (points.length) {
       if (!(+base[224]>0)) throw Error(`缺少合击削韧系数 ${id}/${property}`);
@@ -51,7 +51,10 @@ export function buildEnemies(cn, table, templates, phases) {
     }
     const levels = curves.filter(r => r.type === source.enemyType).sort((a,b) => a.level-b.level).map(r => {
       const growth = templates.get(String(r.baseAttribute));
-      return [r.level, Math.round(base[3]*growth[3]/10000), Math.round(base[5]*growth[5]/10000)];
+      // SetWeaknessPoint 从属性 201 读上限。breakPoint 为另一项配置，不能代替等级成长。
+      const max=row.get_isCanBreak==='true'?Math.round(base[201]*growth[201]/10000):0;
+      if(row.get_isCanBreak==='true'&&!(max>0))throw Error(`缺少架势成长 ${id}/${r.level}`);
+      return [r.level, Math.round(base[3]*growth[3]/10000), Math.round(base[5]*growth[5]/10000),max];
     });
     if (levels.length !== 110 || levels.some(([lv,def,hp],i) => lv !== i+1 || !(hp>0 && def>=0))) throw Error(`敌人曲线无效 ${id}`);
     const groups = new Set((byEnemy.get(id) ?? []).filter(p => p.levelPolicy === 1).map(p => p.levelParameter));

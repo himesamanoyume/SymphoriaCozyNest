@@ -281,7 +281,7 @@ export function inspectBatch(batch) {
   for (const {id,levels} of batch.enemies) {
     const bar=batch['enemy-break'].enemies[id],phase=rotation.enemyPhases?.[id];
     check(levels.length===110 && levels.every(([lv,def,hp],i)=>lv===i+1 && Number.isFinite(def) && def>=0 && Number.isFinite(hp) && hp>0),`${id}: 敌人等级曲线不完整`);
-    check(bar && bar.canBreak===(bar.break>0) && phase?.breakDurationMs>0,`${id}: 缺少架势记录或时长`);
+    check(bar && levels.every(row=>Number.isInteger(row[3])&&(bar.canBreak?row[3]>0:row[3]===0)) && phase?.breakDurationMs>0,`${id}: 缺少架势记录或时长`);
     check(bar && JSON.stringify(bar.kins)===JSON.stringify(phase?.joint?.points??[]) && (!bar.kins.length||phase.joint.toughnessRate>0),`${id}: 合击节点或削韧系数缺失`);
   }
   const bond = batch.bond;
