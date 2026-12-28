@@ -286,6 +286,132 @@ def verify_framework(root, methods, tables):
         operation(0x181f906,'sub','rbx, rdi')
         operation(0x181f877,'sar','rbx, 0x10')
         for addr in (0x20257bf,0x2025925): operation(addr,'setl','al')
+        # Match the actual tokens, not the ordinal in the exported list (one gap before ConfigureDynamicToughness).
+        groups={
+            ('AliveProperty',129):{
+                'get_skillMinCdPer':0x1806950,'SetSkillMinCdPer':0x1803bd0,'get_weaknessPoint':0x1806ca0,
+                'get_weaknessPointMax':0x1806c40,'get_preBreakThreshold':0x1806650,'get_lockBreakWeakPoint':0x1805a60,
+                'get_forceBreak':0x1805720,'SetForceBreak':0x1803640,'SetLockBreakWeakPoint':0x1803a70,
+                'SetPreBreakThresholdPercent':0x1803b60,'SetWeaknessPoint':0x18042a0,'SetHp':0x18037c0,
+                'SetSp':0x1803c60,'get_maxSp':0x1806590,'GetBattlePropertyCurrentValue':0x17fe7a0,
+                'GetBattlePropertyData':0x17fe8c0,'AddShield':0x17fc200,'UpdateShieldInterruptLevel':0x1804850,
+                'ConfigureDynamicToughness':0x17fe320,'IncreaseDynamicToughness':0x1800000,
+                'RecoverDynamicToughnessBreakCount':0x1801330,'ApplyDynamicToughnessByBreakCount':0x17fcdb0,
+                'ResetDynamicToughness':0x18026f0,'SetDynamicToughnessRate':0x1803550},
+            ('BattlePropertyData',129):{'GetPropertyValue':0x1808870,'RefreshBaseProperty':0x18091c0,
+                'SetExternalBaseProperty':0x1809c40,'SetExternalExtraValue':0x1809cf0,'SetExternalPercentValue':0x1809da0,
+                'SetDynamicChangePercent':0x1809a40},
+            ('DamageElementBase',132):{'RecoverSP':0x1909c10,'AddToExistElements':0x19075d0},
+            ('SnapshotPropertyManager',199):{'GetBattlePropertyCurrentValue':0x1fb6ce0,'GetValue':0x1fb7eb0,
+                'LogSnapshotReadMiss':0x1fb83b0,'GetShieldOutput':0x1fb7980,'GetSp':0x1fb7da0},
+            ('BuffElement',132):{'Execute':0x18eceb0,'Combine':0x18ea3f0,'DecreaseLayer':0x18eb570,
+                'ExcuteBuffEffect':0x18eb740,'ExecuteInjectElements':0x18ec2b0,'ExecuteConditionElement':0x18eb9e0},
+            ('ChangePropertyElement',132):{'Execute':0x18f54b0,'Combine':0x18f4c30,'DecreaseLayer':0x18f51f0,
+                'BuildDefaultConditiuon':0x18f3c40,'BuildConditionArray':0x18f3a80,'AddFullPropertyArrayObjs':0x18f2ea0,
+                'AddBattlePropertyArrayObjs':0x18f2820,'IsRuntimeDataDifferent':0x18f5ba0,
+                'StartCalculateDamage':0x18f9090,'EndCalculateDamage':0x18f53d0},
+            ('ElementMonitorManager',182):{'LateUpdate':0x1ea6090,'DispatchElementEvents':0x1ea4e50,
+                'DispatchStackPointEvents':0x1ea58d0,'DispatchUIEvents':0x1ea5c30,
+                'NotifyStackPointChange':0x1ea62c0,'NotifyStackExecute':0x1ea6130},
+            ('SummonCounterData',132):{'AddSummon':0x18492a0,'GetAndRemoveEarlyEntity':0x1849460},
+            ('BulletShootManager',182):{'Update':0x1dff670,'UpdateBulletShoot':0x1dff3d0,'ExitGame':0x1dfeda0,'Clear':0x1dfe600},
+            ('RingBulletShoot',130):{'OnInit':0x17c52f0,'OnStartShot':0x17c5650,'OnShot':0x17c55a0,
+                'GenerateValidatedPoints':0x17c4760,'ValidatePoint':0x17c5f90,'ShotBullet':0x17c57b0}}
+        for (owner,delta),members in groups.items():
+            for name,entry in members.items(): locate(owner,name,delta,entry)
+
+        # Do not infer IDs from getter names: the heavy attack tag field actually holds 222.
+        for site,offset,value in [(0x1e05a6e,0x90,21),(0x1e05ae0,0x94,22),(0x1e05dfe,0xb0,51),(0x1e05e70,0xb4,61),
+                                  (0x1e06200,0xd4,222),(0x1e068ae,0x110,230),
+                                  *((0x1e0643a+0x72*i,0xe8+4*i,125+i) for i in range(10))]:
+            operation(site,'mov',f'dword ptr [rax + {hex(offset)}], {hex(value)}')
+        operation(0x68d583f,'mov','eax, dword ptr [rcx + 0xd4]')
+        operation(0x68d586d,'movaps','xmm0, xmm7')
+        operation(0x68ca346,'mov','eax, dword ptr [rax + 0x90]')
+        operation(0x68ca36d,'movss','dword ptr [rbp - 0x5c], xmm0')
+        operation(0x68cb15e,'jne','0x68cb5f2')
+        operation(0x68c7d5f,'movaps','xmm6, xmm3')
+        operation(0x68c7dfc,'cvttss2si','eax, xmm6')
+        operation(0x68c815c,'addss','xmm0, xmm6')
+        operation(0x68c8160,'mov','ecx, 0x18')
+        operation(0x18038d6,'movss','dword ptr [rbx + 0x40], xmm6')
+        # RBP is RSP + 0x100 here. Check both spellings up to the integer HP cache.
+        category_access=[i.address for i in instructions(0x68c9f4b,0x68cafec-0x68c9f4b)
+                         if '[rsp + 0x7c]' in i.op_str or '[rbp - 0x84]' in i.op_str]
+        check(category_access==[0x68c9f4b],'category result read before HP rounding')
+
+        for addr,target in [(0x68ca361,0x68d1210),(0x68caf0e,0x68d58b0),(0x68c816b,0x2a9a0),(0x190bf45,0x19075d0),
+                (0x17fe892,0x1808870),
+                (0x192d16b,0x192b1a0),(0x192b364,0x2042e00),(0x192d92d,0x17fc200),(0x192e25d,0x17fc200),
+                (0x192b6b3,0x154d060),(0x192b6d7,0xbdd6550),
+                (0x192b5a2,0x1fb6ce0),(0x192b5f5,0x1fb6ce0),(0x192b649,0x1fb6ce0),
+                (0x1fb6fb2,0x1fb7eb0),(0x1fb7010,0x1fb83b0),(0x1e0e85f,0x1fb7980),
+                (0x68d13e0,0x68d1070),(0x68d134f,0x56ca50),(0x68d1450,0x56cb00),
+                (0x1806c95,0x17fe7a0),(0x1804331,0x17fe7a0),(0x1804462,0x17fe7a0),
+                (0x1b1812f,0x1803b60),(0x1ac0801,0x17fe320),(0x1ac2d43,0x1800000),(0x1abfe73,0x1801330),
+                (0x1ac1ac6,0x18026f0),(0x17fcf74,0x1803550),(0x18035ac,0x17fe8c0),(0x18035fe,0x1809a40),
+                (0x18a5927,0x1909c10),(0x18a64c1,0x1909c10),(0x190a2e4,0x17fe7a0),(0x190a353,0x17fe7a0),
+                (0x190a3e2,0x1fb6ce0),(0x190a42e,0x1fb6ce0),(0x1803de1,0x1806590),(0x19cf193,0x1803c60),
+                (0x18ed0d2,0x18eb740),(0x18ed16f,0x18ec2b0),(0x18ed1f1,0x18eb9e0),(0x18eb71e,0x18eb740),
+                (0x18ea6f7,0x18eb740),(0x18ea701,0x18ec2b0),(0x18ea70b,0x18eb9e0),
+                (0x18f567e,0x18f3c40),(0x18f56a3,0x18f3a80),(0x18f3c06,0x18f2820),(0x18f3c0d,0x18f2ea0),
+                (0x18f4f8f,0x18f5ba0),(0x18f5347,0x18f5ba0),(0x18f915e,0x18fc830),(0x18f5488,0x18fd1e0),
+                (0x1ea60fa,0x1ea4e50),(0x1ea6116,0x1ea58d0),(0x1944ab3,0x1ea6130),(0x1945f68,0x1ea62c0),
+                (0x184a166,0x18492a0),(0x184a1c0,0x18492a0),(0x18495df,0x92b1940),(0x17c54e4,0x17c55a0),
+                (0x17c5618,0x17c4760),(0x17c4caa,0x17c5f90),(0x17c4dc2,0x17c57b0)]:
+            operation(addr,'call',hex(target))
+        for addr,target in [(0x1809cde,0x18091c0),(0x1809d8e,0x18091c0),(0x1809e3e,0x18091c0),
+                            (0x1e0ea26,0x1fb7da0),(0x17dccb7,0x1806650),
+                            (0x17fcd93,0x1804850),(0x1ea6122,0x1ea5c30),(0x180005d,0x17fcdb0),(0x1dff6d3,0x1dff3d0),
+                            (0x1dfee00,0x1dfe600),(0x17c56a6,0x17c55a0)]:operation(addr,'jmp',hex(target))
+        operation(0x18092cb,'mulss','xmm6, xmm7')
+        operation(0x18092d4,'addss','xmm6, xmm0')
+        operation(0x1808a1a,'mulss','xmm8, xmm10')
+        operation(0x1808a1f,'addss','xmm6, xmm8')
+        for addr,attr in [(0x192b489,124),(0x192b4b7,123),(0x192b4e6,122),(0x190a2dc,105),(0x190a34b,228),
+                          (0x1806c90,201),(0x180432c,201),(0x180445d,201),(0x18035a7,201)]:
+            operation(addr,'mov',f'edx, {hex(attr)}')
+        for addr,attr in [(0x192b589,124),(0x192b5dd,123),(0x192b631,122),(0x190a3d3,105),(0x190a41f,228)]:
+            operation(addr,'mov',f'r9d, {hex(attr)}')
+        operation(0x192b411,'jne','0x192b671')
+        operation(0x192b661,'addss','xmm6, xmm8')
+        operation(0x192b666,'mulss','xmm6, xmm7')
+        operation(0x192b66d,'mulss','xmm7, xmm1')
+        operation(0x154d067,'jge','0x1568cc0')
+        operation(0x1568cc0,'roundsd','xmm0, xmm0, 9')
+        operation(0x192b6d0,'mov','edx, 1')
+        operation(0xbdd6552,'cmovge','edx, ecx')
+        operation(0x190a43e,'addss','xmm6, xmm7')
+        operation(0x190a442,'mulss','xmm6, xmm8')
+        operation(0x190a46e,'movss','dword ptr [rax + 0x3c], xmm9')
+        operation(0x1806991,'mov','eax, dword ptr [rbx + 0x78]')
+        operation(0x1803c49,'mov','dword ptr [rdi + 0x78], ebx')
+        operation(0x1803e69,'movss','dword ptr [rdi + 0x44], xmm6')
+        operation(0x1fb7015,'xorps','xmm0, xmm0')
+        operation(0x68d130c,'or','ecx, ebp')
+        operation(0x18ea6ed,'je','0x18ea6fc')
+        operation(0x18f9143,'cmp','dword ptr [rax + 0x34], 2')
+        operation(0x18f547d,'cmp','dword ptr [rcx + 0x34], 2')
+        for addr in [0x1806ce1,0x17dcfed]:operation(addr,'movss','xmm0, dword ptr [rbx + 0x48]')
+        for addr,field in [(0x1805761,89),(0x17dc24d,89),(0x1805aa1,88),(0x17dc70d,88)]:
+            operation(addr,'movzx',f'eax, byte ptr [rbx + {hex(field)}]')
+        operation(0x1803691,'mov','byte ptr [rdi + 0x59], bl')
+        operation(0x1803ac1,'mov','byte ptr [rdi + 0x58], bl')
+        operation(0x18066f5,'mulss','xmm0, xmm6')
+        operation(0x18043ac,'mulss','xmm1, xmm8')
+        operation(0x18043be,'jbe','0x18043cc')
+        operation(0x18043c0,'movss','dword ptr [rbx + 0x48], xmm1')
+        operation(0x1804470,'mov','byte ptr [rbx + 0x59], 0')
+        operation(0x1800050,'inc','dword ptr [rbx + 0x5c]')
+        operation(0x17fcf13,'jg','0x17fceb0')
+        operation(0x17fcf18,'jle','0x17fceb0')
+        operation(0x18035d1,'subss','xmm0, dword ptr [rbx + 0x6c]')
+        operation(0x18035f7,'addss','xmm0, xmm6')
+        operation(0x1aa1116,'je','0x1aa1125')
+        operation(0x1849568,'jae','0x18495bc')
+        operation(0x17c4c35,'cmp','ebx, 0x1e')
+        operation(0x17c4c38,'jge','0x17c4dfa')
+        operation(0x17c4cb3,'je','0x17c4c35')
         for address in [0xedea,0x1716912]:
             op=instructions(address,4)[0]
             check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')
