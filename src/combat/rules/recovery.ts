@@ -3,6 +3,11 @@ import type { SupportStep } from '../optimizer/supportPlan';
 import { igniteThrusts } from '../formulas/healing';
 import { supportHeavyHits } from './preparation';
 
+/** 命中回能：角色通用回复与攻击回复加算。奇波基数另存，不套用这两项。 */
+export function hitRecoveryBp(baseBp:number,panel?:Readonly<Record<string,number>>) {
+  return baseBp*Math.max(0,1+((panel?.[105]??0)+(panel?.[228]??0))/10000);
+}
+
 export type RecoveryRow = Pick<AxisLedgerRow, 'component' | 'parent' | 'skipped' | 'before' | 'resources' | 'signal' | 'time' | 'seed' | 'impacts'>;
 type RecordEnergy = (line: number, skill: string, amount: number, reason: string) => void;
 interface RecoveryContext {

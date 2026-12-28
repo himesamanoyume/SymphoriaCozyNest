@@ -31,7 +31,7 @@ import { pursuitActions } from '../combat/rules/pursuit';
 import type { Bonus } from '../combat/rules/axisEffects';
 import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRule } from '../combat/rules/echo';
 import { skillShield } from '../combat/rules/katalu';
-import { contactRecovery, healingCast } from '../combat/rules/recovery';
+import { contactRecovery, healingCast, hitRecoveryBp } from '../combat/rules/recovery';
 import { applyGains, healingPulses, petPulse, pulseGains, restore, restorePet, restoreSong, startPulse, type ActorEnergy } from './energy';
 import { interruptFollow, missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
 import { extraWood } from '../combat/rules/symphoria';
@@ -2809,7 +2809,7 @@ export class RotationRunner {
             if (el !== undefined && recovery[2] > 0) recovered.set(el, end + recovery[2]);
             if (recovery[0] > 0) {
               const rolePanel = part.source === 'hero' ? snapshot.panel : actor.panel;
-              restore(energy, recovery[0] / 10000 * Math.max(0, 1 + (rolePanel['105'] ?? 0) / 10000));
+              restore(energy, hitRecoveryBp(recovery[0],rolePanel)/10000);
             }
             if (recovery[1] > 0) {
               const speed = (actor.petResources?.speed ?? 0) + ((energy.petBoostUntil ?? 0) > end ? actor.petResources?.afterCast ?? 0 : 0);

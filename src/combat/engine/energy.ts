@@ -3,7 +3,7 @@ import { soulProfessionMatches } from '../../logic/soulessence';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
-import { contactRecovery, healingCast, pulseRecovery, supportRecovery, travelerRecovery, type RecoveryRow } from '../rules/recovery';
+import { contactRecovery, healingCast, hitRecoveryBp, pulseRecovery, supportRecovery, travelerRecovery, type RecoveryRow } from '../rules/recovery';
 import { actionOf, castSequence } from './timeline';
 import { periodic, pulseSchedule, supportPulses } from './clock';
 
@@ -160,7 +160,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       hits:d.nativeHits!.filter(h=>h[1]===+el).length})) : [d];
     for(const part of groups) if (!summon && part.nativeElementId && part.recovery && (part.recovery[0] || part.recovery[1])) {
       const [base, pet, intervalMs] = part.recovery;
-      const role = base * Math.max(0, 1 + (row.snapshot?.panel['105'] ?? 0) / 10000);
+      const role = hitRecoveryBp(base,row.snapshot?.panel);
       const key = `${cast}:${part.nativeElementId}`;
       if (!recovered.has(key)) once += role;
       recovered.add(key);

@@ -821,6 +821,9 @@ describe('排轴模拟', () => {
     const result = simulateRotation({actors:[actor], effects:[],data,segments:[strike,segment('pet',{source:'pet'}),strike,{...strike,delayMs:16000}],
       waves:[{id:'w',name:'回能',gapMs:0,enemies:[enemy('e',1e6)]}]});
     expect(result.rows[0].energy[0]).toMatchObject({hero:11.2,pet:12.8});
+    const boosted=simulateRotation({actors:[actor],effects:[],data,segments:[{...strike,panel:{...strike.panel,228:3000}}],
+      waves:[{id:'w',name:'回能',gapMs:0,enemies:[enemy('e',1e6)]}]});
+    expect(boosted.rows[0].energy[0]).toMatchObject({hero:14.2,pet:12.8});
     expect(result.rows[1].energy[0].pet).toBe(12.8);
     expect(result.rows[3].energy[0].pet).toBe(27.5);
     expect(result.rows[5].marks.风).toBe(5);
