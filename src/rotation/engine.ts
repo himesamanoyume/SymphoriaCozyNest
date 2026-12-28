@@ -726,7 +726,7 @@ function evaluateActorSnapshot(
   for (const {owner,effect:bonus,count,seconds} of selected) {
     const multiplier = bonus.threshold ? 1 : count;
     const receives = heroMode && (owner===actorIndex || !!bonus.recipient);
-    const suffix=bonus.resistanceReduction?` · ${[...'无火风地木冰水雷光暗'].filter(el=>bonus.resistanceReduction![el]).join('')}减抗`:bonus.mitigationReduction?' · 通用减免降低':'';
+    const suffix=bonus.resistanceReduction?` · ${bonus.source.id==='19900161'?'全属性':[...'无火风地木冰水雷光暗'].filter(el=>bonus.resistanceReduction![el]).join('')}减抗`:bonus.mitigationReduction?' · 通用减免降低':'';
     const label = `${bonus.source.label}${suffix}${count > 1 ? ` · ${count}层` : ''}`;
     const attrs = receives ? scaledAttributes(bonus.attributes, multiplier) : undefined;
     if (attrs) bundles.push({name:label,attributes:attrs,white:false,member:owner,sourceId:bonus.source.id,stacks:count,detail:bonus.source.text});

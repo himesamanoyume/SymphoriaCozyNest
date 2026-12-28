@@ -3,7 +3,7 @@ import type { PlannedCast } from '../../logic/team';
 import type { LayerInput } from '../../logic/layers';
 import type { TeamMods } from '../../logic/damage';
 import type { SupportPayment } from '../optimizer/supportPlan';
-import { coffinBonus, scaleSupport } from './support';
+import { coffinBonus, scaleSupport, travelerResistance } from './support';
 import { propertyBp } from '../../data/combatRules';
 
 interface SourceSkill {
@@ -72,7 +72,7 @@ const rules: Record<string, Rule> = {
   '11200222': attributes({ 1001: 800 }),
   '19900112': { resolve: ({ grade }) => ({ attributes: { 29: grade >= 4 ? 1500 : 1000 } }) },
   '19900122': { resolve: ({ skillLevel }) => ({ attributes: { 1001: propertyBp(199001049,skillLevel) } }) },
-  '19900161': { trigger: '19900112', resolve: ({ grade }) => ({ mods: { vulnerability: grade >= 4 ? 20 : 10 } }) },
+  '19900161': { trigger: '19900112', resolve: ({ grade }) => ({ mods: travelerResistance(grade) }) },
   '19900812': attributes({ 1001: 500 }),
   '19900813': attributes({ 1229: 600 }),
 };

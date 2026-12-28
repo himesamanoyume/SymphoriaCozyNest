@@ -141,6 +141,10 @@ describe('排轴增益编译', () => {
       segments:[echo,ally,cast(0,'星决技','19900113'),ally,{...echo,delayMs:20250},ally]}).rows;
     expect(rows[5].timeMs-rows[2].timeMs).toBe(24000);
     expect(rows.map(r=>r.buffs.filter(b=>b.kind==='allElement'&&b.value===15).length)).toEqual([1,0,1,1,1,0]);
+    const expiry=simulateRotation({actors,waves:[{id:'w',name:'一',gapMs:0,enemies:[foe]}],data:read<import('../../src/rotation/types').RotationData>('rotation'),effects:[],
+      segments:[echo,{...ally,delayMs:21750},ally]}).rows; // 切人另占250毫秒
+    expect(expiry[2].timeMs-expiry[0].timeMs).toBe(24000);
+    expect(expiry.map(r=>r.buffs.some(b=>b.kind==='resistanceReduction'))).toEqual([false,true,false]);
   });
   it('璐璐卡离场后每两秒才触发治疗，最后一跳刷新二十四秒；米砂一次离场有四次治疗',()=>{
     const simulate=(heroId:string,grade:number)=>{

@@ -69,12 +69,33 @@ export function collectMechanisms(db) {
       }
       continue;
     }
+    if(kind==='list'&&path.endsWith('.get_changePeopertyConditionArrayDatas')) {
+      const node=nodes.get(`${source}:${id}:${path.slice(0,path.lastIndexOf('.'))}`);
+      if(node)node.changeCount=+text;
+      continue;
+    }
+    if(kind==='values' && path.endsWith('.get_baseIntParams')) {
+      const node=nodes.get(`${source}:${id}:${path.slice(0,path.lastIndexOf('.'))}`);
+      if(node)node.baseInts=Object.values(fields(text.split(';'))).map(Number);
+      continue;
+    }
     if(kind==='values' && path.endsWith('.get_functionParams')) {
       const node=nodes.get(`${source}:${id}:${path.slice(0,-19)}`);
       if (node) node.params=Object.values(fields(text.split(';'))).map(Number);
       continue;
     }
     if(kind!=='object') continue;
+    if(path.endsWith('.get_changeProperty')) {
+      const match=/^(.*)\.get_changePeopertyConditionArrayDatas\[(\d+)\]\.get_changeProperty$/.exec(path);
+      const parent=match&&nodes.get(`${source}:${id}:${match[1]}`);
+      if(parent) {
+        const f=fields(text.split(';'));
+        const child={row,attr:+f.attributeID,formula:+f.functionId};
+        const canonical=effects.get(parent.identity);
+        if(canonical)(canonical.changes??=[])[+match[2]]??=child;
+        nodes.set(`${source}:${id}:${path}`,child);
+      }
+    }
     if(source==='skill'&&type.endsWith('.ConfigTriggerElementEffect')&&text.includes('get_effectType=1;')) {
       const f=fields(text.split(';'));
       if(+f.param1>0)triggerSkills.push({skill:+id,path,row,target:+f.param1,param2:+f.param2,param3:+f.param3,interrupt:f.considerInterrupt});
@@ -93,6 +114,7 @@ export function collectMechanisms(db) {
         unit:f.summonUnitId,life:f.summonLifeTime,count:f.summonCount,delay:f.summonDelayTime,cap:f.summonTotalMaxCount};
       nodes.set(`${source}:${id}:${path}`,obj);
       const key=`${el}:${f.pointerOffset}:${type}`;
+      obj.identity=key;
       if (!effects.has(key)) effects.set(key,obj);
       continue;
     }

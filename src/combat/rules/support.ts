@@ -8,6 +8,11 @@ import { supportHealCount } from '../formulas/healing';
 import { echoCharges } from './echo';
 import { propertyProfiles } from '../../data/combatRules';
 
+// 199001217 / 199001267 的嵌套属性数组逐项修改61至70，含无属性。
+export function travelerResistance(grade:number):TeamMods {
+  return {resistanceReduction:Object.fromEntries([...'无火风地木冰水雷光暗'].map(el=>[el,grade>=4?20:10]))};
+}
+
 /** 两种动作同用普攻等级；负数参数 107002294/297 是减防的旁证，不能当作攻击。 */
 export function thornReduction(text: string) {
   const value = Number(/「荆棘」效果，使敌方防御力降低([\d.]+)%/.exec(text)?.[1]);

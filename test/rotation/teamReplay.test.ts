@@ -639,6 +639,18 @@ it('行前破盾撤销卡塔露星鸣付款，击杀和架势不接受手填覆�
   expect(result.rows.at(-1)!.buffs.some(b=>b.id.includes('108005:protected'))).toBe(false);
   expect(result.killed).toBe(false);
 });
+it('星鸣首击后才降低抗性，后八击刷新且不叠层',()=>{
+  for(const grade of [3,4]) {
+    const {actors,actions}=assembleTeam(catalog,[{heroId:'199001',level:100,grade,pet:null,equipment:[]}]);
+    const echo=actions.find(a=>a.skillId==='19900112'&&a.kind==='星鸣技'&&!a.requirePayment)!;
+    const {rows}=simulateRotation({actors,segments:[echo],waves:targetWave(),data:catalog.data,effects:[],strict:true});
+    const hits=rows.filter(r=>r.calculations?.length);
+    expect(hits).toHaveLength(9);
+    const factors=hits.map(r=>r.calculations![0].result.breakdown.element);
+    for(const factor of factors.slice(1))expect(factor-factors[0]).toBeCloseTo(grade===3?0.1:0.2);
+  }
+});
+
 function example(id:string,soul?:string,shiny?:string,innate?:string) {
   const owner={heroId:'107001',level:100,grade:0,pet:id,equipment:[],soul:soul?{id:soul,level:1,star:1}:null,
     petBuild:{...defaultPetBuild(catalog.builds.pets[id]),innate:innate??null,shiny:!!shiny,shinyFactor:shiny??null}};

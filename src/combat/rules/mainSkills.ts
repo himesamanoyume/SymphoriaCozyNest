@@ -1,7 +1,7 @@
 import { selectedSkillLevel, type HeroData } from '../../logic/loadout';
 import type { EffectProgram, Bonus } from './axisEffects';
 import type { Query, Trigger } from '../engine/events';
-import { coffinBonus, scaleSupport, thornReduction } from './support';
+import { coffinBonus, scaleSupport, thornReduction, travelerResistance } from './support';
 import { shieldBenefits } from './katalu';
 import { pursuitActions } from './pursuit';
 import { addBrand,addBreakReward } from './transferWindows';
@@ -313,7 +313,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant({ ...cast, action: '星携技' }, { attributes: { 1001: propertyBp(199001049,row.level) } }, 24);
   },
   '19900161': ({ grade, grant }) => {
-    grant({ kind: 'hit', skill: '19900112', action: '星鸣技', damageType: 'normal' }, { vulnerability: grade >= 4 ? 20 : 10 }, 24);
+    grant({ kind: 'hit', skill: '19900112', action: '星鸣技', damageType: 'normal' }, travelerResistance(grade), 24);
   },
   '19900301': ({ grade, grant }) => {
     if (grade >= 1) grant({ kind: 'enter' }, { attributes: { 22: 2000 }, only: '重击' });

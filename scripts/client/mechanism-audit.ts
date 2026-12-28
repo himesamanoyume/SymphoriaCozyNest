@@ -154,6 +154,28 @@ const compiled=new Map<string,Set<number>>();
 const object=(el:number)=>raw.inventory.find(e=>e.el===el)!;
 type Ref=typeof raw.tracks[number];
 const refs=(el:number,skill:number,player:number):Ref[]=>object(el).refs.filter((r:Ref)=>r.enabled&&r.skill===skill&&r.player===player);
+type PropertyChange={row:number;attr:number;formula:number;params?:number[]};
+const nestedProperties=raw.inventory.filter(x=>x.changeCount||x.changes?.length).map(({el,row,time,baseInts,params,changes,changeCount})=>
+  ({el,row,time,gate:baseInts?.[0],grade:params?.[11],changeCount,changes:(changes??[]) as PropertyChange[]}));
+for(const [el,first,value,gate,grade] of [[199001217,61,-1000,107215,4],[199001267,61,-2000,107214,4],[199001266,51,1500,107214,2]]) {
+  const effect=nestedProperties.find(x=>x.el===el);
+  verify(!!effect&&+effect.time===24000&&effect.gate===gate&&effect.grade===grade&&effect.changes.length===10&&
+    Array.from(effect.changes).every((c,i)=>c?.attr===first+i&&c.formula===5&&c.params?.[0]===value),`星临者嵌套属性 ${el}`);
+}
+verify(pcFormula.get(5)?.functionOutput==='A'&&pcFormula.get(107215)?.functionOutput==='IF(source.HERO_GRADE<L,1,0)'&&
+  pcFormula.get(107214)?.functionOutput==='IF(source.HERO_GRADE>=L,1,0)','星临者定弦与常数公式');
+for(const skill of [19900112,19900212]) {
+  const hits=raw.tracks.filter(t=>t.enabled&&t.skill===skill&&t.player===0&&t.group===0);
+  const start=refs(199001266,skill,0);
+  verify(start.length===1&&start[0].frame===0&&hits.length===27&&hits.every((t,i)=>t.frame===16+6*Math.floor(i/3)&&
+    (i%3===0?object(t.el).type==='ConfigTDamageElementParams':t.el===(i%3===1?199001217:199001267))),`星鸣伤害与减抗顺序 ${skill}`);
+}
+const prankSelection=[533802003,533802004,533802002].map((el,i)=>{
+  const {path,row,attr,time,params}=object(el);
+  verify(path.includes(`get_triggerDataList[${i}].get_triggerEffectList[0]`)&&+time===10000&&attr===[3,3,62][i]&&params[0]===[-70,-200,-100][i],`捣蛋鬼资源分支 ${el}`);
+  return {el,path,row,attr,time,value:params[0]};
+});
+verify(refs(533802001,533802,0).length===1&&refs(533802005,533802,0).some(r=>r.route.endsWith('get_triggerEffectList[0].get_targetElementUID')),'捣蛋鬼触发选择器');
 const heavyChecks:{id:string;grade:number;lv:number;hits:number}[]=[];
 const release=Math.max(...refs(112001169,11200110,3).map(r=>r.frame));
 verify(release===92 && raw.bridges.some(r=>r.enabled&&r.skill===11200110&&r.player===3&&r.target===11200141&&r.index===3&&r.frame<=release&&release<r.end),'满蓄松键窗口');
@@ -1276,7 +1298,7 @@ const report={batch:manifest.batch,counts,errors,diagnostics:raw.diagnostics,pet
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
-  statusEffects,switches,summons,resources,enemyRecords,search};
+  nestedProperties,prankSelection,statusEffects,switches,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');
 console.log(counts,errors.slice(0,20));

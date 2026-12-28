@@ -86,7 +86,8 @@ it('星临时刻只在六定弦星决后交接，二定弦星鸣个人增幅不�
     const { only } = setups('199001', grade);
     const echo = only('19900112');
     expect(echo.mods.allElement).toBeUndefined();
-    expect(echo.mods.vulnerability).toBe(grade >= 4 ? 20 : 10);
+    expect(echo.mods.vulnerability).toBeUndefined();
+    expect(echo.mods.resistanceReduction).toEqual(Object.fromEntries([...'无火风地木冰水雷光暗'].map(el=>[el,grade>=4?20:10])));
     expect(echo.bundles.map(b => b.attributes)).toEqual([{ 29: grade >= 4 ? 1500 : 1000 }]);
     expect(only('19900113').mods.allElement).toBe(grade >= 6 ? 15 : undefined);
   }
