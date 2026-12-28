@@ -131,7 +131,7 @@ it('同一套配装按准备策略复算，CPU 逐段、奇波、批量求解与
   expect(out.echo).toEqual(first.echo);
   expect(first.echo.skills.map(s => s.member)).toEqual([1, 2]);
   expect(out.energy).toEqual(first.energy);
-  expect(first.energy).toMatchObject({ casts: 1, cost: 100, knownRecovery: 4, uncovered: 96 });
+  expect(first.energy).toMatchObject({ casts: 1, cost: 100, knownRecovery: 5.5, uncovered: 96 });
   expect(first.energy.supports).toHaveLength(2);
   for (const ledger of first.energy.supports) {
     expect(ledger).toMatchObject({ casts: 1, cost: 100, knownRecovery: 4 });

@@ -16,7 +16,7 @@ import { healsAfterHit, immediateHeals } from '../formulas/healing';
 import { willProgram } from '../rules/will';
 import { shadowProgram } from '../rules/supportCoffin';
 import { contactEvents } from '../rules/contactEvents';
-import { darkResidue, residuePayment, waterPayment, waterResonance } from '../rules/marks';
+import { darkResidue, residuePayment, waterPayment, waterResonance,personalResonance } from '../rules/marks';
 
 export function targetAtHit(target: TargetProfile, state: Pick<Snapshot, 'broken'>) {
   return state.broken === undefined || target.broken === state.broken ? target : { ...target, broken: state.broken };
@@ -74,6 +74,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   let elapsed = 0, seconds = 0;
   let residue=prepared?.residue??0, residueEnd=darkResidue.seconds;
   let waterStacks=prepared?.waterStacks??0, waterEnd=waterResonance.seconds;
+  const personal=new Map<string,{end:number;bundle:StatBundle}>();
   if (timed) battle.advance(0);
   for (const id of prepared?.uncertain ?? []) battle.uncertain.add(id);
   // 准备阶段的种类只通知全队共用的热火朝天，不能给刚入场的主控补发直觉等个人状态。
@@ -130,6 +131,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     previous = battle.revision;
     previousAction = action;
     const bonuses: StatBundle[] = [];
+    for(const entry of personal.values())bonuses.push(entry.bundle);
     const modifiers: Snapshot['modifiers'] = [];
     if(residue) for(const [element,value] of Object.entries(darkResidue.reduction)) {
       modifiers.push({label:darkResidue.name,kind:'resistanceReduction',element,value:value*residue,stacks:residue,detail:darkResidue.detail});
@@ -197,6 +199,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     elapsed = time;
     if(residue&&elapsed>=residueEnd) {residue=0;previous=-1;}
     if(waterStacks&&elapsed>=waterEnd) {waterStacks=0;previous=-1;}
+    for(const [el,item] of personal)if(elapsed>=item.end){personal.delete(el);previous=-1;}
     if (prepared?.active.length) previous = -1;
   }
   const trackHeavy = program.triggers.some(t => t.on.kind === 'heavyContact');
@@ -344,6 +347,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       let state = current(scopedAction), first = 1;
       const darkPaid=residuePayment(component.mark?.skillId,component.element,resources.paid.暗??0);
       const waterPaid=waterPayment(component.mark?.skillId,component.element,resources.paid.水??0);
+      const count=component.mark?resources.paid[component.element]??0:0;
+      const resonance=personalResonance(component.element,component.mark?.perMark?Math.min(1,count):count);
       for (let hit = 1; hit <= component.hits; hit++) {
         journal?.hit(hit);
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
@@ -386,6 +391,11 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         if(hit===1&&waterPaid) {
           waterStacks=Math.min(waterResonance.max,waterStacks+waterPaid);
           waterEnd=elapsed+waterResonance.seconds;
+          previous=-1;
+        }
+        if(resonance&&hit===1) {
+          personal.set(component.element,{end:elapsed+15,bundle:{name:resonance.name,detail:resonance.detail,white:false,
+            attributes:{[resonance.attr]:resonance.bp}}});
           previous=-1;
         }
         const next = current(scopedAction);

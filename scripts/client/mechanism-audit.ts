@@ -52,9 +52,15 @@ verify(same(raw.techniques.map(String).sort(),Object.keys(data.petTechniques!).s
 verify(same(raw.joint.map(String).sort(),Object.keys(data.joint!.skills).sort()),'奇波合击名册');
 const configs=new Map<number,{el:number;params:number[];formula:number;type:number;weak:number;sp:number[]}>();
 const penetrationByElement=new Map<number,number>();
+const oneBreak=new Map<number,boolean>();
 for(const [row,id,...fields] of db.rows('element-config')) {
   const cell=(name:string)=>fields.find(s=>s.startsWith(`get_${name}=`))?.slice(name.length+5)??'';
   if(cell('isValidConfig')!=='true'||cell('elementConfigId')!==id) continue;
+  if(cell('useOneBreak')!=='') {
+    const value=cell('useOneBreak')==='true';
+    verify(!oneBreak.has(+id)||oneBreak.get(+id)===value,`跨档单次击破 ${id}`);
+    oneBreak.set(+id,value);
+  }
   if(cell('armerPenetration')!=='') {
     const bp=+cell('armerPenetration');
     verify(!penetrationByElement.has(+id)||penetrationByElement.get(+id)===bp,`跨档穿透 ${id}`);
@@ -66,6 +72,7 @@ for(const [row,id,...fields] of db.rows('element-config')) {
 const pcFormula=db.table('elementFormula');
 for(const [skill,spec] of Object.entries(data.joint!.skills)) {
   verify(penetrationByElement.get(spec.elementId)===(spec.penetrationBp??-1),`合击穿透 ${skill}`);
+  verify(oneBreak.get(spec.elementId)===true,`合击单次击破 ${skill}`);
 }
 verify(Object.values(data.joint!.skills).filter(s=>s.penetrationBp===0).length===49,'固定零穿透合击');
 for(const row of cn('element_formula')) verify(pcFormula.get(+row.id)?.functionOutput===row.functionOutput,`公式 ${row.id}`);
@@ -328,6 +335,17 @@ verify(same(liveRefs(498).map(refKey).sort(),['11200113:0:234','11200113:0:240',
 verify(same(liveRefs(499).map(refKey).sort(),['11200113:0:234','11200113:0:240','11200141:1:45','11200141:3:39','11200141:3:46','50081501:0:184']),
   '暗属性 overdrive 直接注入帧');
 const packRefs=(id:number)=>liveRefs(id).map(refKey).sort().join();
+const heroFlags=raw.heroes.map(id=>{
+  const skill=Number(`${id}26`);
+  const elements=raw.inventory.filter(e=>oneBreak.get(e.el)&&e.refs.some((r:Ref)=>r.skill===skill)).map(e=>e.el);
+  verify(unique(elements).length===1,`英雄合击单次击破 ${id}`);
+  return {skill,element:elements[0]};
+});
+const selected=new Set([...heroFlags.map(v=>v.element),...Object.values(data.joint!.skills).map(v=>v.elementId)]);
+const otherFlags=[...oneBreak].filter(([id,on])=>on&&!selected.has(id)).map(([id])=>id).sort();
+const breakFlags={total:oneBreak.size,enabled:[...oneBreak.values()].filter(Boolean).length,heroFlags,otherFlags,
+  petSkills:raw.joint.length,thresholds:distribution(dynamicTargets,t=>String(enemySource.get(t.id)?.breakPoint))};
+verify(same(otherFlags,[500024111,500039017,500065004,500082006,500264015]),'其他单次击破标记');
 verify(packRefs(112001260)==='11200113:0:234,11200113:0:240'&&object(112001260).consume==='true'&&
   packRefs(112001284)==='11200113:0:234,11200113:0:240'&&object(112001284).consume==='false'&&
   object(112001284).maximum==='2'&&object(112001284).checkTarget==='1'&&object(112001284).judgment==='4'&&
@@ -346,7 +364,23 @@ for(const el of [897,898]) {
     liveRefs(el).length>0&&liveRefs(el).every((r:Ref)=>r.route.endsWith(`get_notDelElementDataList[${el-897}]`)),`水共鸣实付比例与顺序 ${el}`);
 }
 verify(object(898).attr===3&&object(898).mode==='2'&&object(898).time==='15000'&&object(898).max==='5','水共鸣防御百分比与层数');
-const residueAudit={waterRefs,overdrive:499,damage:498,residue:residueChecks,packs:[112001260,112001284,112001305,112001268,500815003],
+const resonanceChecks=[[293,250,107207,30,29],[595,550,107203,60,229],[695,650,107207,20,202],[793,750,107203,3000,0],[394,350,107207,500,0],
+  ...[296,395,596,697,796].map(el=>[el,Math.floor(el/100)*100+50,107205,4000,0])].map(([el,pack,formula,value,attr])=>{
+  const effect=object(el);
+  const copies:{formula?:number;params:number[]}[]=raw.residueParams.get(effect.identity)??[];
+  const complete=copies.filter(c=>c.formula!==undefined);
+  verify(complete.length>0&&complete.every(c=>c.formula===formula&&c.params[12]===pack&&c.params[formula===107205?0:8]===value),`共鸣子效果 ${el}`);
+  if(attr)verify(effect.attr===attr&&effect.time==='15000'&&+effect.max===(el===695?5:1)&&+effect.mode===(el===595?2:1),`共鸣属性 ${el}`);
+  return {el,pack,formula,value,attr,copies:complete.length};
+});
+const secondList=[...raw.secondList].map(([el,refs])=>({el,refs,type:object(el)?.type,name:object(el)?.name,enabled:object(el)?liveRefs(el).length:0}));
+const zeroDispatch=[[294,293],[594,595],[794,793]].map(([el,child])=>{
+  const copies=[...raw.zeroDispatch.values()].filter(x=>x.el===el&&x.child!==undefined);
+  verify(copies.length>0&&copies.every(x=>x.get_zeroTriggerConditionList===0&&x.get_zeroEffectList===1&&x.target===2&&x.type===0&&x.child===child),`共鸣零时目标 ${el}`);
+  return {el,child,copies:copies.length};
+});
+const resonanceFrames=[199,299,399,499,599,699,799,899,999].map(el=>({el,frames:object(el)?liveRefs(el).map(refKey).sort():[]}));
+const residueAudit={secondList,zeroDispatch,resonanceFrames,resonanceChecks,waterRefs,overdrive:499,damage:498,residue:residueChecks,packs:[112001260,112001284,112001305,112001268,500815003],
   refs:liveRefs(499).map(refKey).sort()};
 for(const [id,period,bp] of [[520168002,20000,500],[520168004,40000,1000]]){
   verify(+object(id).period===period&&object(id).immediate==='false'&&object(id+1).attr===7&&
@@ -1387,7 +1421,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,dynamicToughness,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,dynamicToughness,breakFlags,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

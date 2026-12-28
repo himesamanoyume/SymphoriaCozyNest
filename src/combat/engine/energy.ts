@@ -3,6 +3,7 @@ import { soulProfessionMatches } from '../../logic/soulessence';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
+import { windRecovery } from '../rules/marks';
 import { contactRecovery, healingCast, hitRecoveryBp, pulseRecovery, supportRecovery, travelerRecovery, type RecoveryRow } from '../rules/recovery';
 import { actionOf, castSequence } from './timeline';
 import { periodic, pulseSchedule, supportPulses } from './clock';
@@ -82,6 +83,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     if (source?.kind === '星决技') a.ultimate(0, skill, selectedSkillLevel(source, skillSelections?.[actor.heroId])?.energyCost);
     // 先付本次施放费用，再处理本体和可选操作。自己回能不能抵扣其他成员的星决。
     supportRecovery(actor.heroId, { step, skill, grade: actor.grade, timed, party, record: a.record, uncertain: a.uncertain });
+    for(const payment of step.paid)if(payment.element==='风')a.record(0,skill,windRecovery(payment.count),'风共鸣实付回能（估算）');
     const item = actor.soul && soulData?.items[actor.soul.id];
     const carrier = input.data?.heroes.find(h => h.id === actor.heroId);
     if (actor.soul && item?.skill && carrier && soulProfessionMatches(item, PROFESSION_NAMES[carrier.profession])) {
@@ -171,6 +173,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
       if (ready(effect, 6, row.time, '嘟噜的自我修养 6 秒冷却')) record(line, effect, valuesFor(effect, main.soul.star)[0], '施放含治疗效果的技能');
     }
     contact?.({ row, grade: main.grade, skill, line, start, cast, action, summon, timed, record, party, ready, uncertain });
+    if(d.mark&&row.resources?.paid.风)record(line,skill,windRecovery(row.resources.paid.风),'风共鸣实付回能（估算）');
     if (!timed && start && !summon && d.type === 'normal' && ((skill === '10800312' && action === '星鸣技')
       || (skill === '11200213' && action === '星决技'))) uncertain.add('主控周期恢复时点');
     if (effect === '1901020' && main.soul && row.resources) {

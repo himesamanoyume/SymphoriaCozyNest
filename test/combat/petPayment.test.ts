@@ -15,6 +15,16 @@ const input = { data, hero, heroSkills: heroes, mainIndex: 0, petMap: pets, petB
   battle: {}, targetFor: () => DEFAULT_TARGET, axis: [row] };
 const replay = teamReplay(input);
 
+it('冲撞实付风印记仅回奇波自身能量，保留和缺印均不回能',()=>{
+  const team=[member(hero.id,'500120'),member('102001','500185')];
+  const run=(spendMarks:boolean)=>teamReplay({...input,preparation:{petFacts:{500120:{spendMarks}}}});
+  const paid=run(true)(team),free=run(false)(team),missing=run(true)(team.slice(0,1));
+  expect(paid.petReports[0]?.resource.energy).toBe(0.3);
+  expect(free.petReports[0]?.resource.energy).toBe(0);
+  expect(missing.petReports[0]?.resource.energy).toBe(0);
+  expect(paid.energy.knownRecovery).toBe(free.energy.knownRecovery);
+});
+
 it('队友奇波付款仅增益后手，水暗共鸣交接到主控后在十五秒失效',()=>{
   for(const [give,spend,el] of [['500097','500067','水'],['500179','500815','暗']] as const){
     const team=[member(hero.id,'500304'),member('102001',give),member('111001',spend)];

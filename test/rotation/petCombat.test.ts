@@ -9,6 +9,7 @@ import { buildRotationPetBuffs } from '../../src/rotation/buffs';
 import { petCombatTriggers } from '../../src/rotation/petCombat';
 import { createRotationRunner, simulateRotation } from '../../src/rotation/engine';
 import { buildCastPlans, paymentVariants } from '../../src/rotation/casts';
+import { constructPetParsed } from '../../src/rotation/team';
 import { parseAxisShare } from '../../src/logic/axis';
 import { solveRotation } from '../../src/rotation/solve';
 import { periodicStacks, remainingOutcomes, reserveNewStacks } from '../../src/rotation/periodic';
@@ -64,11 +65,11 @@ it('特技可保留印记或实付，逐档核对两页伤害、缺印回退和�
     const skill=petTechniques(pets[id],level)[0];
     const cost=data.petTechniques?.[skill?.id]?.[skill?.descriptions[0].length-1]?.spend;
     if (!cost || !['overload','critical'].includes(cost.kind)) continue;
-    const {input,action,pet,build,panel}=sample(id,level);
-    const damage=action.parts.map(p=>p.component);
-    damage[0]={...damage[0],petSpend:cost};
-    const [plan]=buildCastPlans(0,[{id:skill.id,title:skill.title,kind:'特技',description:'',level:skill.descriptions[0].length,damage,heal:[]}],
-      ()=>({...action,ownerName:pet.name,panel:panel.totals,chainMs:1000,energyCost:0,energyPool:'pet'}),()=>({}));
+    const {input,action,pet,build}=sample(id,level);
+    // 使用排轴实际的原行和播放器，毕业搭配已拆开的逐击行不能反代排轴动作。
+    const {parsed,meta}=constructPetParsed(0,{heroId:'107001',grade:0,level:100,equipment:[],pet:id,petBuild:build},pets,builds,data,{});
+    const damage=parsed[0].damage;
+    const [plan]=buildCastPlans(0,parsed,key=>({...meta.get(key)!,energyCost:0,cooldownMs:0}),()=>({}));
     const [keep,pay]=paymentVariants(plan);
     expect(keep.id).not.toBe(pay.id);
     const give:RotationSegment={...action.parts[0],source:'hero',skillId:'gain',produce:{[cost.element]:1},component:{...damage[0],castOnly:true}};
@@ -86,6 +87,16 @@ it('特技可保留印记或实付，逐档核对两页伤害、缺印回退和�
       const result=simulateRotation({...input,strict:true,segments:[give,segment]});
       expect(result.completed).toBe(true);
       expect(result.rows.at(-1)?.marks[cost.element]??0).toBe(paid?0:1);
+      if(paid&&id==='500120') {
+        const actors=[{...input.actors[0],petEnergyInitial:0,petEnergyMax:100,energyInitial:0,energyMax:100}];
+        const waves=[{...input.waves[0],enemies:[foe,{...foe,id:'second'}]}];
+        const both={...segment,targets:2,parts:segment.parts!.map(p=>({...p,targets:2}))};
+        const multi=simulateRotation({...input,actors,waves,segments:[give,both]});
+        const hit=multi.rows.find(r=>r.type==='overload')!;
+        expect(hit.calculations).toHaveLength(2);
+        expect(hit.energy[0].pet-multi.rows[hit.index-1].energy[0].pet).toBeCloseTo(0.3);
+        expect(hit.energy[0].hero).toBe(multi.rows[hit.index-1].energy[0].hero);
+      }
       if(result.totalDamage!==expected.total) errors.push(`${id}@${level}:${paid}:${result.totalDamage}/${expected.total}`);
     }
     if (cost.kind==='critical') {

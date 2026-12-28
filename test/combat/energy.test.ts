@@ -21,7 +21,9 @@ function setup(id: string, soulId?: string, grade = 0) {
 it('星决按完整施放扣一次，露米、附加印记和四定弦派生不多扣', () => {
   const { run } = setup('107001', undefined, 4);
   const axis = entries(corrected, 4);
-  expect(run(axis, { 风: 4, 木: 4 })).toMatchObject({ cost: 100, casts: 1, events: [{ row: 13, amount: -100 }] });
+  const paid=run(axis,{风:4,木:4});
+  expect(paid).toMatchObject({ cost: 100, casts: 1,knownRecovery:1.5 });
+  expect(paid.events.filter(e=>e.amount<0)).toMatchObject([{ row: 13, amount: -100 }]);
   expect(run([...axis, ...axis])).toMatchObject({ cost: 200, casts: 2 });
   expect(run(axis.slice(15, 17))).toMatchObject({ cost: 0, casts: 0 });
 });
@@ -35,7 +37,7 @@ it('原生角色与奇波SP分列，按两种触发假设展示，不冒充已�
   expect(configured.oncePerElementCast).toBeCloseTo(3.9594 + 18 * 0.6299);
   expect(configured.perHit).toBeCloseTo(7.0388 + 30 * 0.6299);
   expect(run(axis.map(r => ({ ...r, hits: 1 }))).configured).toEqual(configured);
-  expect(knownRecovery).toBe(0);
+  expect(knownRecovery).toBe(1.5); // 五枚风印记，均在星决扣费后。
   expect(uncovered).toBe(100);
   const blocked = setup('108001');
   expect(blocked.run(blocked.rows('01').filter(r => r.component.block === '10800101:2')).configured.entries).toEqual([]);
@@ -57,7 +59,9 @@ it('实际到账才触发星之意志，职业不符或溢出都不恢复；嘟�
   const row = { ...matched.rows('01')[0], produce: { 风: 2 } };
   expect(matched.run([row]).knownRecovery).toBe(3.2);
   expect(matched.run([row], { 风: 5 }).knownRecovery).toBe(0);
-  expect(setup('107001', '10253').run(entries(corrected)).knownRecovery).toBe(0);
+  const mismatch=setup('107001', '10253').run(entries(corrected));
+  expect(mismatch.knownRecovery).toBe(0.3);
+  expect(mismatch.events.every(e=>e.source!=='1901020')).toBe(true);
   const healer = setup('112002', '10223');
   const report = healer.run([...healer.rows('12'), ...healer.rows('13')]);
   expect(report).toMatchObject({ casts: 1, cost: 100, knownRecovery: 4.2, uncovered: 96.8 });

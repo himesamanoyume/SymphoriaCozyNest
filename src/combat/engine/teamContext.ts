@@ -55,6 +55,7 @@ export function searchContextCache() {
     baseCasts: new Map<string, ReturnType<typeof gradedCasts>>(),
     routes: new Map<string, { casts: ReturnType<typeof replayCasts>; layers: LayerInput }>(),
     transfers: new WeakMap<LayerInput, ReturnType<typeof preparedSkills>>(),
+    scaledTransfers:new WeakMap<LayerInput,{value:number;effects:ReturnType<typeof preparedSkills>}>(),
     carriers: new WeakMap<TeamMemberState, StatsResult>(),
     pets: new Map<string, { casts: ReturnType<typeof petTechniqueCasts>; layers: LayerInput; buffs: TeamBuff[] }>(),
   };
@@ -294,11 +295,14 @@ export function collectTeamContext(
       // 个人状态（如蓄电）不是被交接的属性。只读取获选分支的技能、付款、拾取与追击。
       const panel=usesFormulaBase(m.heroId)?carrierPanel().formulaBase:undefined;
       if(panel)formulaBases[mi]=panel;
-      let effects = panel?undefined:cache?.transfers.get(memberLayers);
+      const value=panel?.[m.heroId==='101014'?229:5];
+      const saved=panel&&cache?.scaledTransfers.get(memberLayers);
+      let effects = panel?(saved&&saved.value===value?saved.effects:undefined):cache?.transfers.get(memberLayers);
       if (!effects) {
         effects = preparedSkills(supportHero, hs.skills, levels, m.level, m.grade, plans[mi], memberLayers,
           localPayments[mi]!, support.waitForHeal,panel);
-        if(!panel)cache?.transfers.set(memberLayers, effects);
+        if(value!==undefined)cache?.scaledTransfers.set(memberLayers,{value,effects});
+        else cache?.transfers.set(memberLayers, effects);
       }
       for (const { sourceId, title, detail, stacks, attributes, mods } of effects) {
         const name = `${tag} · ${hs.name} · ${title}`;

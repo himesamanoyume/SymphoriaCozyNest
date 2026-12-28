@@ -6,7 +6,7 @@ import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats'
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
 import { createBattle, type BattleHandle, type Event } from '../combat/engine/events';
-import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt, darkResidue, residuePayment, waterPayment, waterResonance } from '../combat/rules/marks';
+import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt, darkResidue, residuePayment, waterPayment, waterResonance, personalResonance, windRecovery } from '../combat/rules/marks';
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
@@ -83,6 +83,7 @@ interface EnemyState extends RotationEnemy {
   fireworkUntil?: number;
   bindUntil?:number;
   shockUntil?:number;
+  freezeUntil?:number;
   alive: boolean;
   brokenUntil: number;
   hpBars: number[];
@@ -858,7 +859,8 @@ function evaluateActorSnapshot(
     if (detail) addSnapshot({
       id: def.id, name: `${def.name}${entry.stacks > 1 ? ` · ${entry.stacks}层` : ''}`, stacks: entry.stacks,
       remainingMs: entry.expiresAt !== undefined ? Math.max(0, entry.expiresAt - time) : null,
-      kind: def.stagger ? 'efficiency' : primaryKindOfMods(def.mods ?? {}, attrs), value: def.stagger?.percent ?? valueOfMods(def.mods ?? {})*multiplier,
+      kind: def.stagger ? 'efficiency' : def.attributeKind??primaryKindOfMods(def.mods ?? {}, attrs),
+      value: def.attributeKind ? Object.values(attrs!)[0]/100 : (def.stagger?.percent ?? valueOfMods(def.mods ?? {}))*multiplier,
       ...(def.detail ? { description: def.detail } : {}),
     });
   }
@@ -973,6 +975,7 @@ export function rotationEnemySnapshot(enemy: EnemyState, wave: number, timeMs: n
     ...(enemy.alive && enemy.jointUntil > timeMs && !enemy.broken ? { jointRemainingMs: enemy.jointUntil - timeMs } : {}),
     ...(enemy.alive&&enemy.bindUntil&&enemy.bindUntil>timeMs?{bindRemainingMs:enemy.bindUntil-timeMs}:{}),
     ...(enemy.alive&&enemy.shockUntil&&enemy.shockUntil>timeMs?{shockRemainingMs:enemy.shockUntil-timeMs}:{}),
+    ...(enemy.alive&&enemy.freezeUntil&&enemy.freezeUntil>timeMs?{freezeRemainingMs:enemy.freezeUntil-timeMs}:{}),
     enraged: enemy.enraged && (enemy.rageUntil === undefined || enemy.rageUntil > timeMs),
     ...(enemy.rageStart !== undefined && enemy.rageStart === enemy.rageUntil ? { rageTriggered: true } : {}),
     ...(enemy.rageUntil !== undefined && enemy.rageUntil > timeMs
@@ -2534,7 +2537,19 @@ export class RotationRunner {
     let petContacts=0;
     let sixth=false;
     let parentTargets:EnemyState[]=[];
-    const resonate=(skill:string|undefined,element:string,amount:number,targets:EnemyState[])=>{
+    const resonate=(skill:string|undefined,element:string,amount:number,targets:EnemyState[],fromPet=false)=>{
+      if(!amount||!targets.length)return;
+      if(element==='风'&&energy)(fromPet?restorePet:restore)(energy,windRecovery(amount));
+      if(element==='冰'&&skill==='10800213')for(const enemy of targets)if(enemy.alive)enemy.freezeUntil=end+500*amount;
+      const personal=personalResonance(element,amount);
+      if(personal) {
+        const scope=fromPet?'pet':'self';
+        applyTimedBuff(state,{id:`resonance:${scope}:${actor.index}:${element}`,scope,owner:actor.index,name:personal.name,
+          detail:personal.detail,attributes:{[personal.attr]:personal.bp},attributeKind:personal.kind,durationMs:15000,stackMode:'refresh'},end);
+      }
+      if(element==='地')for(const enemy of targets)if(enemy.alive)applyTimedBuff(state,{
+        id:'earthResonance',owner:actor.index,name:'地共鸣',scope:'enemy',maxStacks:5,stagger:{percent:0.2},durationMs:15000,
+        detail:'按每枚使目标受到的架势伤害提高 0.2% 估算，最多 5 层，持续 15 秒。'},end,enemy.debuffs,amount);
       const count=residuePayment(skill,element,amount)||waterPayment(skill,element,amount);
       if(count>0)for(const enemy of targets)if(enemy.alive)applyTimedBuff(state,resonanceBuff(actor.index,element),end,enemy.debuffs,count);
     };
@@ -2971,7 +2986,7 @@ export class RotationRunner {
         if (!blooming && !settled && hitIndex+1===gainHit) settleMarks(item,part,partKind,targets);
         // 只有已授权实付的奇波才有该超限附伤，跟随附伤实际目标，不提前作用于同帧收割。
         if(item.parentOnly&&part.source==='pet'&&part.component.type==='overload'&&petExtras.includes(item.part))
-          resonate(partSkillId,part.component.element,1,targets);
+          resonate(partSkillId,part.component.element,1,targets,true);
         const control=part.component.petSpend;
         if(!hitIndex&&part.source==='pet'&&control&&part.consume[control.element]===control.count){
           if(control.kind==='shock')targets[0].shockUntil=end+9000;

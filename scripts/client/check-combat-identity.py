@@ -194,6 +194,15 @@ def verify_framework(root, methods, tables):
             operation(entry+0x55,'jmp','0x1951e70')
         operation(0x1951fc5,'je','0x1952018')
         operation(0x1951fca,'je','0x1951fe0')
+        # TriggerElement's default event copies the attacker handle into +18. Target selector 2 reads that slot.
+        operation(0x1951300,'mov','rax, qword ptr [rsi + 0x10]')
+        operation(0x1951311,'mov','qword ptr [rbx + 0x18], rax')
+        operation(0x1954ae6,'mov','edx, 2')
+        for site,callee in [(0x1954aeb,0x1951e70),(0x1954b1b,0x1957040),(0x1957494,0x3db1750),
+                            (0x19574f0,0x197acd0),(0x197ae6f,0x197b7a0)]:
+            operation(site,'call',hex(callee))
+        check(struct.unpack('<3I',pe.get_data(0x197bd50,12))==(0x197b850,0x197b8df,0x197b8f5),'trigger target table')
+        operation(0x197b902,'mov','rbx, qword ptr [rbx + 0x18]')
         # Table lookup uses 1000 + positive target minus attacker level, independently for stagger.
         operation(0x68ca73e,'sub','ebx, eax')
         operation(0x68ca76c,'lea','r9d, [rbx + 0x3e8]')
@@ -237,6 +246,38 @@ def verify_framework(root, methods, tables):
             operation(addr,'mulss','xmm6, '+rhs)
         operation(0x68d62f5,'call','0x17168a0')
         # Registration of formula 223 does not establish which targets can be broken in one hit.
+        idx=next(i for i,r in enumerate(rows) if r['name']=='WeaknessPointChange')
+        check(slots[start+idx]==0x68d58b0 and rows[idx]['params'][0]=='Lens.Framework.Utility.IDamageElementBase','weakness damage source')
+        interface=[m['name'] for m in methods if m['owner']=='Lens.Framework.Utility.IDamageElementBase']
+        check(interface==['get_collisionIsValid','get_GetCollisionType','get_useOneBreak','get_interruptionLevel','get_config'],'damage base slots')
+        operation(0x68d58ce,'mov','rsi, rcx')
+        operation(0x68d5b97,'mov','ecx, 4')
+        operation(0x68d5b9c,'mov','r8, rsi')
+        operation(0x68d6223,'mov','r8, rsi')
+        check(0x68d5b97+instructions(0x68d5b90,7)[0].disp==0x68d621e+instructions(0x68d6217,7)[0].disp,'same damage interface')
+        locate('DamageElementBase','get_useOneBreak',132,0x190ad10)
+        locate('DamageElementBase','set_useOneBreak',132,0x190b1a0)
+        locate('DamageElement','Parse',132,0x190c750)
+        locate('DamageElement','OnReset_Internal',132,0x190c310)
+        operation(0x190c997,'call','0x3cbdfe0')
+        operation(0x3cbe052,'mov','edx, 0x123')
+        operation(0x190c9a3,'movzx','ebx, al')
+        for addr in [0x190c9d8,0x190b1f1]:operation(addr,'mov','byte ptr [rdi + 0x31c], bl')
+        operation(0x190ad51,'movzx','eax, byte ptr [rbx + 0x31c]')
+        operation(0x190c3cf,'mov','byte ptr [rbx + 0x31c], 0')
+        operation(0x1b1810c,'call','0x3e4dd10')
+        operation(0x3e4dda4,'mov','r8d, 0xf')
+        operation(0x1a6cbb2,'cmp','dword ptr [rsi + 0xa0], 0x12')
+        operation(0x1a6cbb9,'je','0x1a6d32b')
+        for addr in (0x1a6d350,0x1a6d38e):operation(addr,'call','0x1806650')
+        check(struct.unpack('<f',pe.get_data(0x1a6d35d+instructions(0x1a6d355,8)[0].disp,4))[0]==1,'pre-break margin')
+        operation(0x1a6d393,'subss','xmm0, xmm6')
+        operation(0x1a6d39c,'call','0x1ac3be0')
+        operation(0x1a6d4c1,'call','0x18042a0')
+        operation(0x1a6d546,'mov','byte ptr [rbx + 0x59], 1')
+        operation(0x1803691,'mov','byte ptr [rdi + 0x59], bl')
+        operation(0x180446e,'jbe','0x1804474')
+        operation(0x1804470,'mov','byte ptr [rbx + 0x59], 0')
         operation(0x17475ba,'mov','dword ptr [rcx + 0xe8], 0xdf')
         operation(0x1e0770a,'mov','ebx, dword ptr [rax + 0xe8]')
         operation(0x1e0776e,'mov','dword ptr [rax + 0x16c], ebx')
@@ -326,6 +367,9 @@ def verify_framework(root, methods, tables):
                 'SetDynamicChangePercent':0x1809a40},
             ('DamageElementBase',132):{'RecoverSP':0x1909c10,'AddToExistElements':0x19075d0},
             ('SnapshotPropertyManager',199):{'GetBattlePropertyCurrentValue':0x1fb6ce0,'GetValue':0x1fb7eb0,
+                'GetSnapshot':0x1fb7bf0,'GetBaseValue':0x1fb6b80,'GetSnapshotBaseValue':0x1fb7a80,
+                'GetExternalBaseValue':0x1fb7450,'GetExternalExtraValue':0x1fb75b0,'GetExternalPercentValue':0x1fb7710,
+                'GetConsumeElementPackCount':0x1fb7030,
                 'LogSnapshotReadMiss':0x1fb83b0,'GetShieldOutput':0x1fb7980,'GetSp':0x1fb7da0},
             ('BuffElement',132):{'Execute':0x18eceb0,'Combine':0x18ea3f0,'DecreaseLayer':0x18eb570,
                 'ExcuteBuffEffect':0x18eb740,'ExecuteInjectElements':0x18ec2b0,'ExecuteConditionElement':0x18eb9e0},
@@ -342,6 +386,28 @@ def verify_framework(root, methods, tables):
                 'GenerateValidatedPoints':0x17c4760,'ValidatePoint':0x17c5f90,'ShotBullet':0x17c57b0}}
         for (owner,delta),members in groups.items():
             for name,entry in members.items(): locate(owner,name,delta,entry)
+        clone,=[m for m in methods if m['owner']==WORLD+'AliveProperty' and m['name']=='CloneBattlePropertyTo'
+                and 'SimplePropertyData' in m['params'][0]]
+        entry=main[int(clone['token'],16)-0x06000001-129]
+        check(entry==0x17fda90 and entry in starts,'snapshot dictionary overload')
+        gameplay['AliveProperty.CloneBattlePropertyTo(SimplePropertyData)']=hex(entry)
+        # The dictionary stores the captured +44 at SimplePropertyData +0xc, separate from current value.
+        for site,callee in [(0x1fb6364,0x1fb7bf0),(0x1fb7ce2,0x1fb9100),(0x1fb964b,entry),
+                            (0x1e0e165,0x1fb6b80),(0x1e0e305,0x1fb7030),
+                            (0x1fb7d46,0x1fb9bb0),(0x1fba14d,entry),(0x17fdd3e,0x17f53c0),
+                            (0x17fdf13,0x80eaa80),(0x1fb6cb5,0x80f61b0)]:
+            operation(site,'call',hex(callee))
+        operation(0x17f5401,'movss','xmm0, dword ptr [rbx + 0x44]')
+        operation(0x17fdd43,'movss','dword ptr [rsp + 0x2c], xmm0')
+        operation(0x17fde5e,'movaps','xmm8, xmmword ptr [rsp + 0x20]')
+        operation(0x17fded5,'movaps','xmmword ptr [rsp + 0x100], xmm8')
+        operation(0x17fdf08,'lea','r8, [rsp + 0x100]')
+        operation(0x1fb6cae,'lea','r8, [rsp + 0x40]')
+        operation(0x1fb6c9e,'mov','rcx, qword ptr [rax + 0x18]')
+        for site in [0x1fb9638,0x1fba13a]:operation(site,'lea','rdx, [rsi + 0x18]')
+        for site,offset in [(0x1fb758a,0x40),(0x1fb76ea,0x44),(0x1fb784a,0x48),(0x1fb6cba,0x4c),(0x1fb7b21,0x2c)]:
+            operation(site,'movss',f'xmm0, dword ptr [rsp + {hex(offset)}]')
+        operation(0x1fb6cc5,'xorps','xmm0, xmm0')
         # BuffElement.ExecuteInjectElements walks both UObjectId arrays, including notDelElementData.
         operation(0x18ed16f,'call','0x18ec2b0')
         operation(0x18ec3e0,'lea','rcx, [rdi + 0x248]')

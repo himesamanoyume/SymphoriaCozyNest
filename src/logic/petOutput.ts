@@ -8,6 +8,7 @@ import type { PetProgram } from '../combat/rules/petProgram';
 import { directPetResult, directPetExpectation } from '../combat/rules/petSecondary';
 import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { petMarkDamage } from '../combat/rules/petPayment';
+import { personalResonance, waterResonance } from '../combat/rules/marks';
 import { petStates } from '../combat/rules/petStates';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, targetMods, type EffectContext, type EffectSource } from './effects';
@@ -118,6 +119,8 @@ export function evaluatePetTechnique(
   const max = Math.max(dance,skill.id==='50024901'?7:skill.id==='50082001'?4:0,factor?.limit ?? 0, ...triggers.flatMap(s => s.effects.map(e => e.maxStacks ?? 1)));
   const times = 1; // 轴首仅施放一次；多枚、连段与周期已经在施放记录中展开。
   let contacts = 0;
+  // 三种放电在第二次实际接触时付款；水共鸣在第 101 帧付款，剩三击。
+  const thunder=payment?.element==='雷'?personalResonance('雷',payment.count):undefined;
   for (const [index, segment] of segments.entries()) {
     const target = targetAtCast(segment.element);
     if ((skill.id === '50013001' && index===1 || skill.id==='50013101' && !index)) {
@@ -136,10 +139,14 @@ export function evaluatePetTechnique(
       const heatDelta=(ms:number)=>(petCondition('520168',{elapsed:(startMs+ms)/1000})?.attributes?.[7]??0)-initialHeat;
       const delta=offset===undefined?0:heatDelta(offset);
       const crosses=offset!==undefined && left>1 && heatDelta(heatContact(skill.id,segment,segment.hits-1)??offset)!==delta;
-      const hits = contacts < max || crosses ? 1 : left;
+      const hits = contacts < max || crosses || thunder&&contacts<2 ? 1 : left;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
       let mods = initial;
       const contactAttributes: Record<string, number>[] = [];
+      if(thunder&&contacts>=2)contactAttributes.push({[thunder.attr]:thunder.bp});
+      if(payment&&strength&&timing!=='beforeTechnique'&&contacts>=2)contactAttributes.push({1229:strength});
+      if(payment?.element==='水'&&skill.id==='50006801'&&segment.nativeElementId===500068005)
+        mods=mergeTeamMods(mods,{defenseReduction:waterResonance.reduction});
       if(delta)contactAttributes.push({7:delta});
       const bonus = factor?.attack(contacts);
       if (bonus) contactAttributes.push({ 1001: bonus });
@@ -206,7 +213,9 @@ export function evaluatePetTechnique(
   if (payment) for (const component of petMarkDamage(payment)) {
     const target = targetAtCast(component.element);
     const overloadDamage = component.type === 'overload' && factor?.overload(target);
-    const mods = overloadDamage ? mergeTeamMods(after, { overloadDamage }) : after;
+    // 放电在第二击付款，第七击的减抗不能倒灌进已经结算的超限。
+    const atPayment=skill.id==='50024901'?initial:after;
+    const mods = overloadDamage ? mergeTeamMods(atPayment, { overloadDamage }) : atPayment;
     const outcomes = branches.map((branch, i) => ({ probability: branch.probability,
       labels: overloadDamage && factor ? [...branchLabels[i], factor.name] : branchLabels[i],
         result: directPetResult(component, branch.panel, panel.level, target, mods) }));

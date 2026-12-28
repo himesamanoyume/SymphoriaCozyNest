@@ -44,18 +44,36 @@ export function collectMechanisms(db) {
   }
   const nodes=new Map(),refs=new Map(),tracks=[],summons=[],bridges=[],shots=[],bullets=[],diagnostics={};
   const residueAssets=[],residueParams=new Map();
+  const secondList=new Map(),zeroDispatch=new Map();
   const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[],collisions=[],triggerSkills=[],zeroConditions=[];
   let row=0,track,behavior,slotCount=0;
   for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
     row++;
-    if(state!=='OK') {diagnostics[state]=(diagnostics[state]??0)+1;continue;}
+    if(state!=='OK') {
+      diagnostics[state]=(diagnostics[state]??0)+1;
+      // 真实空表会标 EMPTY；深度截断的 LIMIT 无法证明无条件。
+      if(!(state==='EMPTY'&&kind==='list'&&text==='0'&&path.endsWith('.get_zeroTriggerConditionList')))continue;
+    }
     if(kind==='track') {slotCount++;track=undefined;behavior=undefined;}
+    if(path.includes('.get_zero')&&path.includes('.get_notDelElementDataList[')) {
+      const match=/^(.*\.get_notDelElementDataList\[1\]\.resolved\.view)\.(get_zeroTriggerConditionList|get_zeroEffectList(?:\[0\](?:\.get_targetElementUID)?)?)$/.exec(path);
+      const parent=match&&nodes.get(`${source}:${id}:${match[1]}`);
+      if(parent&&[294,594,794].includes(parent.el)) {
+        const key=`${source}:${id}:${match[1]}`;
+        const dispatch=zeroDispatch.get(key)??{el:parent.el,row:parent.row};
+        if(kind==='list')dispatch[match[2]]=+text;
+        if(kind==='object') {const f=fields(text.split(';'));dispatch.target=+f.targetType;dispatch.type=+f.effectType;}
+        if(kind==='ref')dispatch.child=+text.match(/\/ast_(\d+)\.asset$/)?.[1];
+        zeroDispatch.set(key,dispatch);
+      }
+    }
     if(kind==='link'&&source==='skill'&&path.includes('.get_bulletElements[')&&(techniques.has(+id)||joint.has(+id)||family(id)==='hero'||family(id)==='field')) {
       bulletElements.push({skill:+id,player:nums(path)[0],el:+text,row});
     }
     if(kind==='ref') {
       const el=+text.match(/\/ast_(\d+)\.asset$/)?.[1];
       if (!el) continue;
+      if(/\.get_notDelElementDataList\[\d+\]$/.test(path))secondList.set(el,(secondList.get(el)??0)+1);
       if((el===499||el===899)&&source==='skill')residueAssets.push({el,skill:+id,path});
       const prior=via.startsWith('row:')?refs.get(+via.slice(4)):undefined;
       if (via.startsWith('row:')) assert.equal(prior,el,`元素引用 ${row}`);
@@ -86,7 +104,7 @@ export function collectMechanisms(db) {
       if (node) {
         node.params=Object.values(fields(text.split(';'))).map(Number);
         // 首次展开常被深度限制截断，只取同一配置偏移的完整副本。
-        if(node.el===498 || node.el===897 || node.el===898 || (node.el>=421&&node.el<=430)) {
+        if([293,296,394,395,498,595,596,695,697,793,796,897,898].includes(node.el) || (node.el>=421&&node.el<=430)) {
           const copies=residueParams.get(node.identity)??[];
           copies.push(node);residueParams.set(node.identity,copies);
         }
@@ -158,6 +176,6 @@ export function collectMechanisms(db) {
   }
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
   const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
-  return {row,slotCount,diagnostics,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
+  return {row,slotCount,diagnostics,secondList,zeroDispatch,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
     tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,inventory,triggerSkills,zeroConditions,residueAssets,residueParams};
 }

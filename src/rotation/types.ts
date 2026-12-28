@@ -141,6 +141,7 @@ export interface RotationBuffDef {
   /** self 只作用于来源角色；party 作用于全队；leader 只作用于主控；enemy 作用于敌方修正 */
   scope: 'self' | 'party' | 'leader' | 'enemy' | 'pet';
   stagger?: { percent: number; element?: string };
+  attributeKind?: 'penetration'|'mastery';
   perEvent?: number;
   fullAttributes?: Record<string, number>;
   /** 逐个角色按搭档、元素条件编译的受益槽位，不扩散到其他成员或奇波。 */
@@ -315,6 +316,7 @@ export interface RotationEnemySnapshot {
   jointRemainingMs?: number;
   bindRemainingMs?:number;
   shockRemainingMs?:number;
+  freezeRemainingMs?:number;
   rageRemainingMs?: number;
   rageReduction?: number;
   rageTriggered?: boolean;

@@ -685,6 +685,45 @@ it('离场星携按第52帧召唤后立即启动估算，治疗六次，转交�
   expect(result.rows.map(r=>r.energy[1].hero)).toEqual([0,0,5,10,15,20,20,25,25]);
 });
 
+it('雷木按本次消费包刷新自身，地共鸣作用于目标，冰冻记录估计窗口',()=>{
+  for(const [id,el,n] of [['112001','雷',2],['107003','木',2],['199003','地',3],['108002','冰',1]] as const){
+    const {input,plans,cast}=setup(id);
+    const give={...cast,parts:cast.parts!.map((p,i)=>({...p,produce:i?{}:{[el]:n}}))};
+    const ult=paymentVariants(plans.find(p=>p.kind==='星决技')!).find(v=>v.parts!.some(p=>p.consume[el]===n))!;
+    const run={...input,segments:[give,ult,cast],strict:true};
+    const result=simulateRotation(run);
+    expect(result.completed,id).toBe(true);
+    const paid=result.rows.filter(r=>r.type==='overload'&&r.element===el);
+    expect(paid.length,id).toBe(el==='雷'?2:1);
+    if(el==='冰'){
+      expect(paid[0].enemies[0].freezeRemainingMs).toBe(500);
+      const later=result.rows.find(r=>r.timeMs>=paid[0].timeMs+500);
+      expect(later).toBeDefined();
+      expect(later!.enemies[0].freezeRemainingMs).toBeUndefined();
+      continue;
+    }
+    const buff=(r:typeof paid[number])=>r.buffs.find(b=>b.name.startsWith(el+'共鸣'));
+    expect(buff(paid[0])).toBeUndefined();
+    const next=result.rows.find(r=>r.timeMs>paid.at(-1)!.timeMs&&r.skillId===cast.skillId)!;
+    expect(buff(next)?.value,id).toBeCloseTo(el==='雷'?0.3:el==='木'?1.2:0.6);
+    const late=simulateRotation({...run,segments:[give,ult,{...cast,delayMs:15000}]});
+    expect(late.completed,late.invalidReason).toBe(true);
+    expect(buff(late.rows.at(-1)!)).toBeUndefined();
+    if(el==='地') {
+      const enemy={...target,canBreak:true,toughness:1e7,toughnessMax:1e7};
+      const probe={...cast,panel:{...panel,230:1000},parts:cast.parts!.map(p=>({...p,panel:{...panel,230:1000}}))};
+      const weakBreak={...data.weakBreak};
+      for(const p of probe.parts)if(p.component.nativeElementId)weakBreak[p.component.nativeElementId]=10000;
+      const actors=[{...input.actors[0],panel:{...panel,230:1000}}];
+      const test=simulateRotation({...run,actors,data:{...data,weakBreak},waves:[{...input.waves[0],enemies:[enemy]}],segments:[give,ult,probe]});
+      const i=test.rows.findIndex(r=>r.timeMs>paid.at(-1)!.timeMs&&r.skillId===cast.skillId&&r.type==='normal');
+      expect(i).toBeGreaterThan(0);
+      expect(test.rows[i-1].enemies[0].toughness-test.rows[i].enemies[0].toughness).toBe(1006);
+    }
+    expect(simulateRotation({...run,collectRows:false}).totalDamage).toBe(result.totalDamage);
+  }
+});
+
 it('暗印记超限按枚结算后再叠暗属性残响，雷印记和未支付都不触发',()=>{
   const {plans,input,cast}=setup('112001');
   const choices=paymentVariants(plans.find(p=>p.kind==='星决技')!);

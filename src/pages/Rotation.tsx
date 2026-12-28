@@ -556,6 +556,7 @@ function RowDetail({ row, statusActors }: { row: RotationRow | undefined; status
           {enemy.broken && <span className="combat-label warn">已破韧 · 剩余 {fmtTime(enemy.brokenRemainingMs)}</span>}
           {!!enemy.jointRemainingMs && <span className="combat-label ok">星结合击机会（推算） · 剩余 {fmtTime(enemy.jointRemainingMs)}</span>}
           {!!enemy.bindRemainingMs && <span className="combat-label">束缚 · 剩余 {fmtTime(enemy.bindRemainingMs)}</span>}
+          {!!enemy.freezeRemainingMs && <span className="combat-label">冰冻估算 · 剩余 {fmtTime(enemy.freezeRemainingMs)}</span>}
           {!!enemy.shockRemainingMs && <span className="combat-label">触电 10 层 · 麻痹剩余 {fmtTime(enemy.shockRemainingMs)}</span>}
         </div>
         {enemy.enraged && enemy.enrageDescription && <p className="rotation-enrage-desc muted">{enemy.enrageDescription}</p>}

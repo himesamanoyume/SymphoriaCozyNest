@@ -56,7 +56,8 @@ it('三个炽腾窗口和普五各自实付，整组对拍主控库存、自疗�
     const personal = energyReport({ ...input, hero: data.heroes.find(h => h.id === id)! }, [actor], undefined, ledger);
     expect(support.knownRecovery).toBe(personal.knownRecovery);
     expect(support.uncovered).toBe(personal.uncovered);
-    expect(support.knownRecovery).toBe(9 + 12 * heavy.length + (steps.some(s => s.extension === 'tigerBasics' && s.paid.length) ? 3 : 0));
+    const wind=plan.payments.reduce((sum,p)=>sum+(p.element==='风'?p.count:0),0);
+    expect(support.knownRecovery).toBeCloseTo(9 + 12 * heavy.length + (steps.some(s => s.extension === 'tigerBasics' && s.paid.length) ? 3 : 0)+0.3*wind);
   }
 });
 

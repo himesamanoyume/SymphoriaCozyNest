@@ -9,6 +9,7 @@ import { petResources } from '../rules/petConditions';
 import { petProgram } from '../rules/petProgram';
 import { petStates, staggerStacks } from '../rules/petStates';
 import { techniqueHits } from '../rules/petHits';
+import { windRecovery } from '../rules/marks';
 
 interface Control { name: string; seconds?: number; cost?: string; interval?: number; amount?: number }
 const controls: Record<string, Control> = {
@@ -68,6 +69,7 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
     const freeze = hits >= 5 && profile.traits.some(t => t.id === '5101643');
     const control: Control | undefined = freeze ? { name: '寒冰威压 · 冰冻', seconds: 2 } : controls[skill.id];
     const payment = member === input.mainIndex ? plan?.petPaid : plan?.petRequests?.find(r => r.member === member)?.payment;
+    if(payment?.element==='风' && hits)resource.energy+=windRecovery(payment.count);
     const applied = control && (!control.cost || (payment?.skill === skill.id && payment.element === control.cost));
     const stagger = target.canBreak === false ? 0 : (state?.target === 'self' && state.attribute === 'efficiency'
       && (state.trigger !== 'highHp' || (facts.hpPercent ?? 0) > 80) ? state.percent : 0)
@@ -82,6 +84,7 @@ export function petReportText(report?: PetReport) {
   if (!report) return '';
   const { control, resource, stagger } = report;
   const notes: string[] = [];
+  if(report.payment?.element==='风'&&report.hits)notes.push('风共鸣按实付每枚恢复奇波自身 0.3 点能量估算。');
   if (report.skill === '50012402' || report.skill === '50012502') {
     notes.push('按始终处于风场估算。计时轴从交接后第2秒起每2秒叠一层，至多3层，第8秒刷新至第12秒。无时刻只计一次有效脉冲。');
   }

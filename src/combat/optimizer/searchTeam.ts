@@ -27,14 +27,14 @@ import { axisFacts, ledgerForPlan, ledgerKey, withReceipts } from '../engine/axi
 import { settlementReports } from '../engine/reports';
 import { evaluateAxis } from '../../logic/axis';
 import { mainSkillProgram } from '../rules/mainSkills';
-import { sharesPanel } from '../rules/support';
+import { sharesPanel, usesFormulaBase } from '../rules/support';
 import { type SupportPlan } from './supportPlan';
 import { BACKEND_LABEL, detectComputeBackend, publishComputeBackend, type ComputeBackendStatus } from '../../logic/computeBackend';
 import { elementsFromTags, heroDamageElements } from '../../logic/team';
 import type { TeamMemberState, TeamContext, TeamSolveInput, TeamSolveOutput, TeamSolveComputeReport } from '../contracts';
 import { collectTeamContext, searchContextCache, supportSetSource, supportSoulSource } from '../engine/teamContext';
 import { planSupports } from './planSupports';
-import { teamBonds, type PetBond } from '../engine/petBond';
+import { teamBonds, bondBundle, type PetBond } from '../engine/petBond';
 import { petExtraEffects, petSkillEffects } from '../../logic/petEffects';
 
 // 整队求解：主控装备 + 队友角色/装备 + 全部奇波
@@ -381,7 +381,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const programs=new Map<string,{skills:ReturnType<typeof mainSkillProgram>;timeline:ReturnType<typeof timelineCache>}>();
   function scoringProgram(stats:StatsResult,petCast:boolean) {
     const base=stats.formulaBase;
-    const key=`${+petCast}:${base?.[5]}:${base?.[229]}`;
+    const scale=usesFormulaBase(hero.id)?base?.[hero.id==='101014'?229:5]:undefined;
+    const key=`${+petCast}:${scale}`;
     let program=programs.get(key);
     if(!program) {
       const skills=mainSkillProgram(hero,level,gradeOf(hero.id),heroSkills[hero.id]?.skills??[],input.skillSelections?.[hero.id],base);
@@ -406,7 +407,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const { refId } = cache;
   // 正式轴的团队装备只通过事件影响主控。读取来源面板的交接仍按完整成员隔离。
   const sourceCache = team.map(() => new WeakMap<TeamMemberState, { key: string; gearKey: string; gear: AxisSource[] }>());
-  const supportSource = (m: TeamMemberState, slot: number) => {
+  const supportSource = (m: TeamMemberState, slot: number,bond?:PetBond) => {
     const hit = sourceCache[slot].get(m);
     if (hit) return hit;
     const gear: AxisSource[] = [];
@@ -420,24 +421,38 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       gear.push(supportSoulSource(slot, item, m.soul.star));
     }
     const permanent = item?.skill && m.soul && permanentTeamSoul(item.skill, m.soul.star);
-    const key = separate && !permanent ? `${m.level}:${refId(m.petBuild)}` : `member:${refId(m)}`;
+    let key = separate && !permanent ? `${m.level}:${refId(m.petBuild)}` : `member:${refId(m)}`;
+    if(!permanent&&usesFormulaBase(m.heroId)) {
+      const h=data.heroes.find(h=>h.id===m.heroId)!;
+      const carrier=cache.carriers.get(m)??computeStats(data,h,{...m,favorability:favorabilityOf(h,input.favorability)},
+        bond?[bondBundle(bond)]:[],input.soulData,heroDamageElements(heroSkills[m.heroId]),{eventAxis:true});
+      cache.carriers.set(m,carrier);
+      key=`${m.level}:${refId(m.petBuild)}:base:${carrier.formulaBase![m.heroId==='101014'?229:5]}`;
+    }
     const source = { key, gear, gearKey: gear.map(s => `${s.id}:${s.level}`).join(',') };
     sourceCache[slot].set(m, source);
     return source;
   };
-  const contextFor = (t: TeamMemberState[], support?: SupportPlan, full = false) => {
+  // 单次试穿的继承值不随准备分支变化。特技始终使用完整三维，团队固定牵绊按档位区分。
+  const candidateInputs = (t: TeamMemberState[], full: boolean) => {
     const m = t[mainIndex];
+    const bonds = teamBonds(input, t, full ? undefined : bondCache, damageElements);
+    const inherited = bonds.map(b => b ? `${b.level}:${b.pet[1]},${b.pet[3]},${b.pet[5]}` : '-');
+    const bondKey = inherited.join('|');
+    const setup = t.map(x => x.heroId ? `${x.pet}:${refId(x.petBuild)}` : '-').join('|');
+    const contextBonds = bonds.map((b,i) => b && !scaledPets.has(t[i].pet!) ? `lv${b.level}` : inherited[i]).join('|');
+    const left = supportSource(t[slots[0]], slots[0],bonds[slots[0]]), right = supportSource(t[slots[1]], slots[1],bonds[slots[1]]);
+    const key = `${refId(m.petBuild)}:${refId(m.soul)}|${left.key}|${right.key}|${contextBonds}`;
+    const gearKey = `${left.gearKey}|${right.gearKey}`;
+    return { bonds, bondKey, setup, left, right, key, gearKey };
+  };
+  const contextFor = (t: TeamMemberState[], inputs: ReturnType<typeof candidateInputs>, support?: SupportPlan, full = false) => {
+    const { bonds, bondKey, left, right, key, gearKey } = inputs;
     const main = axis && support ? mainFor(axis, support) : undefined;
     const facts = main?.facts ?? mainLayers;
-    const bonds = teamBonds(input, t, full ? undefined : bondCache, damageElements);
-    // 同一支援路线只在实际继承值相同时复用。切换同种奇波的携带者也要重新核算。
-    const bondKey = bonds.map(b => b ? `${b.pet[1]},${b.pet[3]},${b.pet[5]}` : '-').join('|');
     const collect = () => collectTeamContext(data, t, petMap, heroSkills, mainIndex, input.petBuildData, input.soulData,
       input.skillSelections, facts, battleState, support, damageElements, full ? undefined : cache, input.preparation?.petFacts, input.favorability, bonds);
     if (!support || full) return { main, facts, ctx: collect(), bonds, bondKey };
-    const left = supportSource(t[slots[0]], slots[0]), right = supportSource(t[slots[1]], slots[1]);
-    const key = `${refId(m.petBuild)}:${refId(m.soul)}|${left.key}|${right.key}|${bondKey}`;
-    const gearKey = `${left.gearKey}|${right.gearKey}`;
     const known = contextCache.get(support);
     if (known?.key === key && known.gearKey === gearKey) return { main, facts, ctx: known.ctx, bonds, bondKey };
     let ctx: TeamContext;
@@ -467,8 +482,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     return key;
   }
   interface SharedScore { total?: number }
-  const prepareEval = (t: TeamMemberState[], support?: SupportPlan, full = false, pending?: Map<string, SharedScore>): EvalPlan => {
-    const context = contextFor(t, support, full);
+  const prepareEval = (t: TeamMemberState[], support?: SupportPlan, full = false, pending?: Map<string, SharedScore>, inputs = candidateInputs(t,full)): EvalPlan => {
+    const context = contextFor(t, inputs, support, full);
     const m = t[mainIndex];
     const { main, facts, ctx } = context;
     let key = '';
@@ -497,7 +512,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       const { axisResult } = main;
       let petDamage = 0;
       if (m.pet) {
-        const setup = t.map(x => x.heroId ? `${x.pet}:${refId(x.petBuild)}` : '-').join('|');
+        const { setup } = inputs;
         const openingKey = `${setup}:${refId(m.soul)}:${support?.petPaid?.skill ?? ''}:${context.bondKey}`;
         const known = full ? undefined : openingScores.get(openingKey);
         petDamage = known ?? techniqueScore(m.pet, m.petBuild,
@@ -585,9 +600,10 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
     let flight: Promise<void> | undefined;
     try {
       for (const [index, trial] of trials.entries()) {
+        const inputs = candidateInputs(trial,false);
         for (const support of axis ? supportFor(trial) : [undefined]) {
           if (signal && performance.now() >= deadline) await yieldToBrowser();
-          const plan = prepareEval(trial, support, false, pending);
+          const plan = prepareEval(trial, support, false, pending, inputs);
           batch.plans.push({ index, plan });
           for (const request of plan.requests) batch.requests.push(request);
           if (batch.plans.length < planLimit && batch.requests.length < panelLimit) continue;

@@ -7,6 +7,7 @@ export function markRatio(element:string) {
 }
 
 export const MARK_CAP = 5;
+export const windRecovery=(count:number)=>count*3000/10000;
 /** 499 的第二组注入依次为 498、421～430。107207 读取来源本次的实付数。 */
 export const darkResidue = {
   name:'暗属性残响', seconds:15, max:5,
@@ -22,6 +23,12 @@ export const waterResonance = {
 };
 export function waterPayment(skill:string|undefined,element:string,count:number) {
   return element==='水' && (skill==='10700301'||skill==='10700313'||skill==='10800213'||skill==='50006701'||skill==='50006801') ? count : 0;
+}
+/** 294/594 的零时子效果指向攻击者。最终属性包只保留一份，按本次消费包刷新。 */
+export function personalResonance(element:string,count:number) {
+  if(count<=0)return;
+  if(element==='雷')return {name:'雷共鸣',kind:'penetration' as const,attr:'29',bp:30*count,detail:'按本次实付每枚提高自身防御穿透 0.3 个百分点估算，持续 15 秒。'};
+  if(element==='木')return {name:'木共鸣',kind:'mastery' as const,attr:'1229',bp:60*count,detail:'按本次实付每枚提高自身超限强度 0.6% 估算，持续 15 秒。'};
 }
 export const MARK_ELEMENTS = ['火', '风', '地', '木', '冰', '水', '雷', '光', '暗'] as const;
 

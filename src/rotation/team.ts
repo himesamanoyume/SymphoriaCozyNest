@@ -50,7 +50,7 @@ export type ActionMeta = {
   energyPool: "hero" | "pet";
 };
 
-function constructPetParsed(
+export function constructPetParsed(
   actorIndex: number, member: Member, petMap: PetSkillsMap, petBuildData: PetBuildData | null,
   rotationData: RotationData | null, inherited?: Readonly<Record<string, number>>,
 ): { parsed: ParsedSkill[]; meta: Map<string, ActionMeta>; jointPet?: RotationActorBuild['jointPet']; resources?: RotationActorBuild['petResources']; combat?: Omit<NonNullable<RotationActorBuild['petCombat']>,'opening'> } {

@@ -94,7 +94,10 @@ it('末音二定弦按支付事件回能，追击、普四在前，星决按属�
     && p.payments.length === 4 && p.payments[2].count === 2)!;
   expect(plan.payments.map(p => p.skill)).toEqual(['10900121', '10900101', '10900113', '10900113']);
   const report = energyReport(input, team, plan, { rows: [] });
-  expect(report.supports[0]).toMatchObject({ knownRecovery: 12, uncovered: 94 });
+  expect(report.supports[0]).toMatchObject({ knownRecovery: 12.3, uncovered: 94 });
+  const events=report.supports[0].events;
+  expect(events.filter(e=>e.reason==='二定弦按超限事件恢复').map(e=>e.amount)).toEqual([3,3,6]);
+  expect(events.filter(e=>e.reason.startsWith('风共鸣')).map(e=>e.amount)).toEqual([0.3]);
   expect(report.knownRecovery).toBe(0);
   expect(report.supports[1].knownRecovery).toBe(0);
 });

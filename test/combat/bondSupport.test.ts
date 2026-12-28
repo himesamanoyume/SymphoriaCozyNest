@@ -48,7 +48,7 @@ it('六定弦实付两风后返一风；与主控同动作账本对照，返印�
   expect(context.memberLayerInputs[1]).toMatchObject({ marksSpent: 4, marksGained: 5 });
   expect(context.marks).toEqual({ 风: 5, 光: 1 });
   expect(soulData.items['10253'].profession).toBe('增幅');
-  expect(energyReport(input, team, p, { rows: [] }).supports[0]).toMatchObject({ knownRecovery: 0,
+  expect(energyReport(input, team, p, { rows: [] }).supports[0]).toMatchObject({ knownRecovery: 1.2,
     uncertain: ['与君结缘每秒恢复3点，持续时点未知'] });
   expect(preparationNotes(p).filter(text => text.includes('返还1枚风'))).toHaveLength(2);
   const components = compileSkills(actor.heroId, heroes[actor.heroId], {}, bundle, 6).flatMap(s => s.damage);
