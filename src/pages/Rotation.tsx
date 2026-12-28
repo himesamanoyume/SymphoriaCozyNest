@@ -418,7 +418,7 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
             <span className="battle-states-label">狂暴阶段</span>
             <div className="rotation-rage-lines">
               {enemy.canBreak && <span>破架势持续 {(phase.breakDurationMs ?? ROTATION_BREAK_MS) / 1000} 秒{!phase.breakDurationMs && "（按常见时长估算）"}，结束后恢复架势。默认上限按基础难度和等级估算，不计副本动态变化。</span>}
-              {enemy.canBreak && phase.joint && data?.joint && <span>星结合击（推算）：剩余架势降至 {phase.joint.points.map(point => `${point / 100}%`).join("、")} 时提示，{data.joint.timerMs / 1000} 秒内可用一次。双方按同时起手估算，单发弹道按近身命中，夏儿取基础形态。双方命中且奇波解除按键屏蔽后，按英雄的输入窗口衔接下一招。奇波额外削减按架势上限 × {phase.joint.toughnessRate / 100}% × 奇波击破比例估算。</span>}
+              {enemy.canBreak && phase.joint && data?.joint && <span>星结合击（原生单次击破）：剩余架势降至 {phase.joint.points.map(point => `${point / 100}%`).join("、")} 时提示，{data.joint.timerMs / 1000} 秒内可用一次。双方按同时起手估算，单发弹道按近身命中，夏儿取基础形态。双方命中且奇波解除按键屏蔽后，按英雄的输入窗口衔接下一招。英雄或奇波合击命中已受损架势的目标时，按元素配置 useOneBreak 直接清零剩余架势；动态架势开启或狂暴时回退普通削减。此时奇波额外削减按架势上限 × {phase.joint.toughnessRate / 100}% × 奇波击破比例估算。</span>}
               {phase.rageStages.length === 0 && <span className="muted">
                 解包配置：{phase.hpBars.length} 条血条（权重 {phase.hpBars.join(" : ")}），无额外狂暴阶段，不自动进入狂暴。
               </span>}
@@ -595,7 +595,7 @@ function HitExplanation({row}: {row: RotationRow}) {
         <b className="dmg-steps-note">W{calc.wave + 1} · {calc.enemyName}{calc.actual < calc.expected ? ` · 按剩余生命截断入账 ${fmtNum(calc.actual)}` : ""}</b>
         {calc.snapshotMs!==undefined && <span className="dmg-steps-note">按 {fmtTime(calc.snapshotMs)} 施加时的面板和目标状态估算{row.derived==='火印记灼烧'?'，每枚火印记每秒按 10% 火超限计算，共 6 跳':calc.outcomes?'，每跳按累计期望取整后的差额入账':''}。</span>}
         <span className="muted">{calc.snapshotMs!==undefined?'施加时':'生效'}效果：{(calc.buffs ?? row.buffs).map(buff => buff.name).join('、') || '无自定义 Buff / Debuff'}</span>
-        {calc.jointBreak !== undefined && <span className="dmg-steps-note">奇波合击额外削减架势 {fmtNum(calc.jointBreak)}（推算，按剩余架势封顶）</span>}
+        {calc.jointBreak !== undefined && <span className="dmg-steps-note">星结合击削减架势 {fmtNum(calc.jointBreak)}（单次击破按剩余架势清零；回退时按比例估算）</span>}
         {calc.rageReduction !== undefined && <span className="dmg-steps-note">森彩灵蝶狂暴 · {calc.rageCustom?'自定义减伤':'闹脾气减伤'} {calc.rageReduction}% 已计入通用增伤中的抗性</span>}
         {calc.outcomes ? <>
           <b className="dmg-steps-note">按触发概率加权估算 · 期望 {fmtNum(calc.expected)}</b>

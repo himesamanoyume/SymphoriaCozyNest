@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { bridgeWindows, contactFrames, jointInputFrames, levelPressure, repeatWindows } from '../../src/data/combatRules';
+import { bridgeWindows, contactFrames, jointInputFrames, repeatWindows } from '../../src/data/combatRules';
 import { techniqueTiming } from '../../src/combat/rules/petHits';
 import type { HeroSkillSelections, TeamMemberState } from '../../src/combat/contracts';
 import { parseAxisShare } from '../../src/logic/axis';
@@ -121,6 +121,8 @@ export async function probeRotation(c:Catalog) {
         pet.timeMs-hero.startMs!==667 || hero.chainMs!==start || pet.chainMs!==start || next.startMs-hero.startMs!==start) {
       problems.push(`${id} 合击衔接 ${hero?.chainMs}/${start} ${sample.invalidReason}`);
     }
+    if(!data.oneBreak?.includes(joint.component.nativeElementId!) ||
+       !data.oneBreak?.includes(team.actors[0].jointPet?.part.component.nativeElementId??NaN)) problems.push(`${id} 合击单次击破标志`);
     jointHeroes.push({id,skill:joint.skillId,element:joint.component.nativeElementId,frame:track?.frames[0],
       bridge:window?.start,chainMs:hero?.chainMs,duration:joint.durationMs});
   }
@@ -223,16 +225,20 @@ export async function probeRotation(c:Catalog) {
     if (heroHit?.timeMs!==open.durationMs+667 || jointMs!==offset || team.actors[0].jointPet?.part.durationMs!==duration ||
       j.killTimeMs!==open.durationMs+Math.max(joint.durationMs,duration)) problems.push(`${key} 合击时序错误 ${jointMs}/${offset}，结束 ${j.killTimeMs}`);
     const linked=strikes[0]?.calculations?.[0];
-    const before=j.rows[j.rows.indexOf(strikes[0])-1]?.enemies[0].toughness;
-    const panel=linked?.panel??{};
-    const reduction=(panel['230']??0)*0.1*(1+(panel['222']??0)/10000)*levelPressure(60-level,true);
-    const rounded=reduction%1===0.5?Math.round(reduction/2)*2:Math.round(reduction);
-    const extra=Math.min(Math.round(1e6*0.8*link.percent/10000),Math.max(0,before-rounded));
+    const heroLinked=heroHit?.calculations?.[0];
+    const clearRow=[heroHit,strikes[0]].find(x=>x?.calculations?.[0]?.jointBreak!==undefined);
+    const clearBreak=clearRow?.calculations?.[0]?.jointBreak;
+    const clearBefore=clearRow ? j.rows[j.rows.indexOf(clearRow)-1]?.enemies[0]?.toughness : undefined;
+    const cleared=!!clearRow && (typeof clearBreak==='number' && clearBreak>0 && clearBreak===clearBefore);
     if(!j.completed||strikes.length!==1||strikes[0].skillId!==link.skillId||linked?.result.component.ratio!==data.joint!.skills[link.skillId].ratios[i]
-      || linked.jointBreak!==extra || strikes[0].enemies[0].toughness!==Math.max(0,before-rounded-extra)) problems.push(`${key} 合击 ${linked?.jointBreak}/${extra} ${before}/${reduction}`);
+      || !heroHit || heroHit.enemies[0].toughness!==0 || !heroHit.enemies[0].broken ||
+      strikes[0].enemies[0].toughness!==0 || !strikes[0].enemies[0].broken || !cleared ||
+      ([heroLinked,linked].filter(x=>x?.jointBreak!==undefined).length!==1)) problems.push(`${key} 合击 ${clearBreak}/${clearBefore} ${strikes[0]?.enemies[0]?.toughness}`);
+    if(!data.oneBreak?.includes(data.joint!.skills[link.skillId].elementId) ||
+       !data.oneBreak?.includes(team.actors[0].jointPet?.part.component.nativeElementId??NaN)) problems.push(`${key} 奇波合击单次击破标志`);
     petRuns.push({id,level,tier:i+1,skill:pet.skillId,damage:r.totalDamage,rows:r.rows.length,first:first?.timeMs,duration:pet.durationMs,directMs:expected,mixedMs:mixed,
       energy:first?.energy[0],cooldown:first?.skillStates?.[0].petRemainingMs,marks:r.rows.at(-1)?.marks,
-      joint:link.skillId,jointFrame:frame,launchFrame:flight,jointMs,jointDuration:duration,jointDamage:strikes[0]?.damage,extra:linked?.jointBreak});
+      joint:link.skillId,jointFrame:frame,launchFrame:flight,jointMs,jointDuration:duration,jointDamage:strikes[0]?.damage,extra:clearBreak});
   }
   const real=assembleTeam(c,[member('107001',6,'500001'),member('108002',6,'500602'),member('101014',6,'500249')]);
   const open=real.actions.find(a=>a.actor===0&&a.kind==='星鸣技'&&!a.requirePayment)!;

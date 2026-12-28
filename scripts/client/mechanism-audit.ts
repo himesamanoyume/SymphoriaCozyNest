@@ -70,6 +70,10 @@ for(const [row,id,...fields] of db.rows('element-config')) {
     type:+cell('damageType'),weak:+cell('weakBreakDamageRate'),sp:['recoverSP','petRecoverSP','recoverInterval'].map(k=>+cell(k))});
 }
 const pcFormula=db.table('elementFormula');
+verify([...oneBreak.values()].filter(Boolean).length===243,'单次击破总数');
+verify(data.oneBreak?.length===238 && data.oneBreak.every(el=>oneBreak.get(el)===true) &&
+  Object.values(data.joint!.skills).every(spec=>data.oneBreak!.includes(spec.elementId)) &&
+  data.oneBreak.includes(107001148) && !data.oneBreak.includes(107001244),'排轴单次击破标志');
 for(const [skill,spec] of Object.entries(data.joint!.skills)) {
   verify(penetrationByElement.get(spec.elementId)===(spec.penetrationBp??-1),`合击穿透 ${skill}`);
   verify(oneBreak.get(spec.elementId)===true,`合击单次击破 ${skill}`);

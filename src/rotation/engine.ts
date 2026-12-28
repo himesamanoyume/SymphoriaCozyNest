@@ -1009,27 +1009,49 @@ function hitToughness(weak:number, panel:ActorSnapshot['panel'], stagger:ActorSn
   return roundHalfUp(f(value*f(levelPressure(enemy.level-level,true))));
 }
 
+interface WeaknessChange {
+  broken: boolean;
+  before: number;
+  after: number;
+  instant: boolean;
+  applied: boolean;
+}
+
 // kinsAtkPoint 暂按剩余架势下穿节点打开一次机会，已破架势或复原后不沿用旧机会。
-function reduceToughness(enemy: EnemyState, amount: number, time: number, timerMs: number): boolean {
+// 原生 WeaknessPointChange：元素 useOneBreak 在动态架势关闭时，对已受损架势（或 forceBreak）直接清零；否则按取整值扣减，lockBreakWeakPoint 跳过普通扣减。
+function applyWeaknessChange(enemy: EnemyState, amount: number, time: number, timerMs: number, oneBreak = false): WeaknessChange {
   const before = enemy.toughness;
   if (enemy.rage) {
     // 锁定下限只阻止继续扣减，不给已经低于下限的目标回填架势。
     const floor=Math.fround(Math.fround(enemy.rage.breakFloor/10000)*enemy.toughnessMax);
     enemy.toughness=Math.max(Math.min(before,floor),Math.fround(before-amount));
-    return false;
+    return {broken:false,before,after:enemy.toughness,instant:false,applied:enemy.toughness!==before};
   }
-  enemy.toughness = Math.max(0, Math.fround(before - amount));
-  if (enemy.toughness === 0) {
+  const useOneBreak=oneBreak && !(enemy.dynamicToughnessEnabled??false);
+  let instant=false;
+  if (useOneBreak) {
+    if ((enemy.forceBreak??false) || enemy.toughnessMax > before) {
+      enemy.toughness=0;
+      instant=true;
+      if (enemy.forceBreak) enemy.forceBreak=false;
+    } else {
+      enemy.toughness=Math.max(0,Math.fround(before-amount));
+    }
+  } else if (!(enemy.lockBreakWeakPoint??false)) {
+    enemy.toughness=Math.max(0,Math.fround(before-amount));
+  }
+  const applied=enemy.toughness!==before;
+  if (enemy.toughness === 0 && before > 0) {
     enemy.jointUntil = 0;
     enemy.broken = true;
     enemy.brokenUntil = time + (enemy.breakDurationMs ?? ROTATION_BREAK_MS);
-    return true;
+    return {broken:true,before,after:0,instant,applied};
   }
   if (timerMs > 0 && enemy.joint?.points.some(point => {
     const threshold = enemy.toughnessMax * point / 10000;
     return before > threshold && enemy.toughness <= threshold;
   })) enemy.jointUntil = time + timerMs;
-  return false;
+  return {broken:false,before,after:enemy.toughness,instant,applied};
 }
 
 function expireEnemies(state: SimState, timeMs: number): void {
@@ -1097,6 +1119,7 @@ export class RotationRunner {
   readonly collectRows: boolean;
   readonly strict: boolean;
   readonly actorMap: Map<number, RotationActorBuild>;
+  private readonly oneBreak: Set<number>;
   private readonly state: SimState;
   private started: boolean;
 
@@ -1106,6 +1129,7 @@ export class RotationRunner {
     this.collectRows = input.collectRows ?? true;
     this.strict = input.strict ?? false;
     this.actorMap = new Map(input.actors.map(actor => [actor.index, actor]));
+    this.oneBreak = new Set(input.data.oneBreak ?? []);
     if (state) {
       this.state = state;
       this.started = started;
@@ -2810,13 +2834,20 @@ export class RotationRunner {
             // 199003240→245，公式107202，属性222模式2。按同帧先注入、只覆盖本次星决本体估算。
             const earthBoost=earthCost && single.type==='normal' && end>=start+schedule!.paidAt! && end<start+schedule!.paidAt!+2000 ? 1+earthCost*0.2 : 1;
             const reduce=hitToughness(weak,breakPanel,current.stagger,single.element,enemy,part.heroLevel,earthBoost);
-            // elementFormula 223：只有合击奇波段另计一次百分比击破，事件绑定为推算。
+            const oneBreak=!!single.nativeElementId && this.oneBreak.has(single.nativeElementId);
+            const before=enemy.toughness;
+            // 原生 useOneBreak 分支优先清零已受损架势；动态架势、全满且未强制或狂暴时保留旧比例回退。
+            const instant=oneBreak && !(enemy.dynamicToughnessEnabled??false) &&
+              ((enemy.forceBreak??false)||enemy.toughnessMax>before) && !enemy.rage;
+            // elementFormula 223：奇波合击比例只在单次击破不生效时作为回退估算。
             let extra = 0;
-            if (petStrike && jointPet && enemy.joint && !enemy.rage && hitIndex === 0) {
+            if (petStrike && jointPet && enemy.joint && !enemy.rage && hitIndex === 0 && !instant) {
               extra = roundHalfToEven(enemy.toughnessMax * enemy.joint.toughnessRate / 10000 * jointPet.percent / 10000);
-              if (this.collectRows) calculations[calculations.length - 1].jointBreak = Math.min(extra, Math.max(0, enemy.toughness - reduce));
+              if (this.collectRows && extra>0) calculations[calculations.length - 1].jointBreak = Math.min(extra, Math.max(0, before - reduce));
             }
-            if (reduce + extra > 0 && reduceToughness(enemy, reduce + extra, end, joint ? 0 : this.input.data.joint?.timerMs ?? 0)) brokenTargets.push(enemy.instance);
+            const outcome=applyWeaknessChange(enemy, reduce + extra, end, joint ? 0 : this.input.data.joint?.timerMs ?? 0, oneBreak);
+            if (this.collectRows && outcome.instant) calculations[calculations.length - 1].jointBreak = Math.round(outcome.before - outcome.after);
+            if (outcome.broken) brokenTargets.push(enemy.instance);
           }
           if (enemy.alive) syncEnemyBars(enemy,end,this.input.effects);
         }
@@ -3046,10 +3077,11 @@ export class RotationRunner {
                 enemy.alive=false;
                 dispatchBattleEvent(state,owner.index,{kind:'kill',skill:'19900801',cast:actCast});
               } else {
-                const weak=single.nativeElementId && this.input.data.weakBreak[single.nativeElementId];
-                if (weak && enemy.canBreak && !enemy.broken) {
-                  const reduction=hitToughness(weak,snap.panel,snap.stagger,single.element,enemy,owner.level);
-                  if (reduction && reduceToughness(enemy,reduction,end,this.input.data.joint?.timerMs??0)) {
+                const weak=single.nativeElementId ? this.input.data.weakBreak[single.nativeElementId]??0 : 0;
+                const oneBreak=!!single.nativeElementId && this.oneBreak.has(single.nativeElementId);
+                if (enemy.toughness>0 && (weak>0 || oneBreak) && enemy.canBreak && !enemy.broken) {
+                  const reduction=weak>0?hitToughness(weak,snap.panel,snap.stagger,single.element,enemy,owner.level):0;
+                  if (applyWeaknessChange(enemy,reduction,end,this.input.data.joint?.timerMs??0,oneBreak).broken) {
                     dispatchBattleEvent(state,owner.index,{kind:'break',skill:'19900801',cast:actCast,enemies:[enemy.instance]});
                   }
                 }

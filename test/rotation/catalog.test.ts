@@ -539,6 +539,10 @@ it('按图鉴物种读取特技与合击槽，共用技能保留各自升级表'
     expect(data.petEnergy![pet.techniqueId].max).toBeGreaterThan(0);
   }
   expect(Object.keys(data.joint!.skills)).toHaveLength(214);
+  expect(data.oneBreak).toHaveLength(238);
+  for (const spec of Object.values(data.joint!.skills)) expect(data.oneBreak).toContain(spec.elementId);
+  expect(data.oneBreak).toContain(107001148);
+  expect(data.oneBreak).not.toContain(107001244);
   expect(Object.values(data.petTechniques!).flat()).toHaveLength(1070);
   for (const tiers of Object.values(data.petTechniques!)) for (const { parts } of tiers) for (const p of parts) {
     expect(p.ratio).toBeGreaterThan(0);

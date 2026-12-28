@@ -289,6 +289,8 @@ def verify_framework(root, methods, tables):
         operation(0x68d62b6,'xorps','xmm6, xmm6')
         operation(0x68d62d1,'jne','0x68d630c')
         operation(0x68d6308,'subss','xmm6, xmm0')
+        operation(0x68d6454,'mov','byte ptr [rsp + 0x20], r15b')
+        operation(0x68d645c,'call','0x56c860')
         # The number of missing slots changes inside SkillPlayer. Use two local runs.
         for name,entry in [('get_skillIndex',0x1aa3000),('get_subSkillCount',0x1aa3050),
                            ('get_currentSubSkillIndex',0x1aa2f10),('get_subSkillPlayer',0x1aa30c0),
@@ -351,7 +353,7 @@ def verify_framework(root, methods, tables):
             ('AliveProperty',129):{
                 'get_skillMinCdPer':0x1806950,'SetSkillMinCdPer':0x1803bd0,'get_weaknessPoint':0x1806ca0,
                 'get_weaknessPointMax':0x1806c40,'get_preBreakThreshold':0x1806650,'get_lockBreakWeakPoint':0x1805a60,
-                'get_forceBreak':0x1805720,'SetForceBreak':0x1803640,'SetLockBreakWeakPoint':0x1803a70,
+                'get_forceBreak':0x1805720,'get_dynamicToughnessEnabled':0x1805570,'SetForceBreak':0x1803640,'SetLockBreakWeakPoint':0x1803a70,
                 'SetPreBreakThresholdPercent':0x1803b60,'SetWeaknessPoint':0x18042a0,'SetHp':0x18037c0,
                 'SetSp':0x1803c60,'get_maxSp':0x1806590,'GetBattlePropertyCurrentValue':0x17fe7a0,
                 'GetBattlePropertyData':0x17fe8c0,'AddShield':0x17fc200,'UpdateShieldInterruptLevel':0x1804850,
@@ -509,7 +511,7 @@ def verify_framework(root, methods, tables):
         operation(0x18f9143,'cmp','dword ptr [rax + 0x34], 2')
         operation(0x18f547d,'cmp','dword ptr [rcx + 0x34], 2')
         for addr in [0x1806ce1,0x17dcfed]:operation(addr,'movss','xmm0, dword ptr [rbx + 0x48]')
-        for addr,field in [(0x1805761,89),(0x17dc24d,89),(0x1805aa1,88),(0x17dc70d,88)]:
+        for addr,field in [(0x1805761,89),(0x17dc24d,89),(0x1805aa1,88),(0x17dc70d,88),(0x18055b1,90)]:
             operation(addr,'movzx',f'eax, byte ptr [rbx + {hex(field)}]')
         operation(0x1803691,'mov','byte ptr [rdi + 0x59], bl')
         operation(0x1803ac1,'mov','byte ptr [rdi + 0x58], bl')

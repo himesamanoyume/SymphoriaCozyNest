@@ -88,6 +88,7 @@ for (const [id, state, , , , , fpsText, frameText, , , , limited] of rows('skill
 
 const weakBreak = {};
 const recovery = {};
+const oneBreak = new Set();
 
 // 奇波特技能量：来自 skillsubLogic 的 get_kiBoSpMax / get_kiBoInitialSp / get_spCost。
 // spCost 按上限百分比换算（多数为 100，即充满一次）；回复来自元素配置 get_petRecoverSP。
@@ -204,6 +205,9 @@ for (const file of pages('element-config')) {
     const f = fields(line.split('\t'));
     if (f.get_isValidConfig !== 'true' || f.get_elementConfigId !== el || !f.get_elementName || f.get_elementName === '<nil>') continue;
     seenElements.add(el);
+    const oneBreakFlag=f.get_useOneBreak??'';
+    if(oneBreakFlag!==''&&oneBreakFlag!=='true'&&oneBreakFlag!=='false') throw Error(`invalid useOneBreak ${el}: ${oneBreakFlag}`);
+    if(oneBreakFlag==='true') oneBreak.add(Number(el));
     if (joint) {
       joint.element = '无火风地木冰水雷光暗'[Number(f.get_damageElementalType)];
       const penetration=Number(f.get_armerPenetration);
@@ -493,6 +497,7 @@ const data = {
   },
   skills: timings,
   weakBreak,
+  oneBreak: [...oneBreak].sort((a,b)=>a-b),
   recovery,
   petEnergy,
   petTechniques,
