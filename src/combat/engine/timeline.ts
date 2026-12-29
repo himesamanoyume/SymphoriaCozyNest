@@ -17,6 +17,7 @@ import { healsAfterHit, immediateHeals } from '../formulas/healing';
 import { willProgram } from '../rules/will';
 import { shadowProgram } from '../rules/supportCoffin';
 import { contactEvents } from '../rules/contactEvents';
+import { handOrder } from '../rules/chiyo';
 import { darkResidue, residuePayment, waterPayment, waterResonance,personalResonance } from '../rules/marks';
 
 export function targetAtHit(target: TargetProfile, state: Pick<Snapshot, 'broken'>) {
@@ -210,7 +211,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   let hitId = 0;
   type Part = { component: DamageComponent; state: ReturnType<typeof current> };
   const rows: Part[][] = [];
-  for (const [index, row] of plan.rows.entries()) {
+  const hands=hero==='104001'?handOrder(plan.rows,casts):undefined;
+  for (const index of hands?.order??plan.rows.keys()) {
+    const row=plan.rows[index];
     journal?.row(index);
     const { cast, start, summon } = casts[index];
     const { component, resources } = row;
@@ -299,7 +302,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     // 自身和继承连击均逐击跟随，不再发起施放、命中或触发装备。
     if (index && followsParent(row)) {
-      rows.push(rows[index - 1].map(part => ({ state: part.state, component: { ...component, hits: part.component.hits } })));
+      rows[index]=rows[index - 1].map(part => ({ state: part.state, component: { ...component, hits: part.component.hits } }));
       continue;
     }
     const action = actionOf(component);
@@ -371,7 +374,17 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         battle.dispatch({ kind: 'heal', actor, skill, action, target: actor });
       }
     }
-    if(signal?.kind==='hellfire'){
+    const spending=hands?.spends.get(index);
+    if(spending){
+      for(const origin of spending){
+        journal?.row(origin);
+        const fire=plan.rows[origin].signal!;
+        battle.dispatch({kind:'hellfire',actor,cast,action,skill,target:'spent',count:fire.spent});
+        if(fire.refill)battle.dispatch({kind:'hellfire',actor,cast,action,skill,target:'gained',count:fire.refill});
+      }
+      journal?.row(index);
+    }
+    if(signal?.kind==='hellfire'&&!hands?.moved.has(index)){
       if(signal.spent)battle.dispatch({kind:'hellfire',actor,cast,action,skill,target:'spent',count:signal.spent});
       const count=signal.beforeContact?signal.gained:signal.refill;
       if(count)battle.dispatch({kind:'hellfire',actor,cast,action,skill,target:'gained',count});
@@ -495,9 +508,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if (Object.keys(resources.paid).length || Object.keys(resources.gained).length) {
       battle.dispatch({ kind: 'inventory', actor, cast, inventory: resources.after });
     }
-    rows.push(parts);
+    rows[index]=parts;
   }
-  return { rows, pairs, interleaved, changes: journal?.changes, staggerNotes, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRows, heals };
+  return { rows, hitSequence:hands?.order, pairs, interleaved, changes: journal?.changes, staggerNotes, final: current(), uncertain: [...battle.uncertain], gearShields, chaseShieldRows, heals };
 }
 
 export function timelineCache(options: TimelineOptions = {}, damageOnly = false) {
@@ -555,7 +568,8 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
     const critical = stats.axisSources.filter(s => criticalRules[s.id]);
     const distribution = critical.length ? criticalBranches(stats, critical, damageOnly) : null;
     const rows: HitGroup[][] = [];
-    for (const [i, parts] of timeline.rows.entries()) {
+    for (const i of timeline.hitSequence??timeline.rows.keys()) {
+      const parts=timeline.rows[i];
       if (rows[i]) continue; // 后一组已和前一组按帧一起结算，不再推进一次暴击分支。
       const time = plan.rows[i].time;
       if (time !== undefined) distribution?.advanceTime(time);

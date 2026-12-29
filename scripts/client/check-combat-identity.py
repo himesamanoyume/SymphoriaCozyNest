@@ -275,6 +275,19 @@ def verify_framework(root, methods, tables):
         # Trigger condition selectors, not skill player indices. Each reads the trigger context.
         locate('TriggerElement','CheckCondition',138,0x1951e70)
         locate('TriggerElement','CanTriggerCondition',137,0x19518a0)
+        locate('TriggerElement','TriggerEventElementHandler',137,0x1956f40)
+        locate('BuffElement','OnLayerChange',132,0x18ed570)
+        # The event number is compared before the condition dictionary. The layer notification alone cannot identify event 12.
+        for site,op,args in [
+            (0x1956f91,'mov','rcx, qword ptr [rbx + 0x248]'),(0x1956fad,'jmp','0x193e8a0'),
+            (0x193ea7c,'mov','eax, dword ptr [r14 + 0x38]'),(0x193ea89,'cmp','eax, dword ptr [rdi + 0x10]'),
+            (0x193ea8c,'jne','0x193ea9f'),(0x193ea9d,'jmp','0x193eb16'),(0x193eabe,'jmp','0x193e967'),
+            (0x193eb85,'mov','rcx, qword ptr [rbx + 0x48]'),(0x193eb9d,'call','rax'),(0x193eba1,'je','0x193ebb7'),
+            (0x1951a61,'mov','eax, dword ptr [rbx + 0x38]'),(0x1951a6d,'cmp','eax, dword ptr [rsi + 0x10]'),
+            (0x1951a70,'setne','bl'),(0x1951abc,'jne','0x1951db5'),(0x1951db5,'xor','al, al'),
+            (0x18ef2eb,'mov','dword ptr [rbx + 0xac], edi'),(0x18ef35a,'mov','ecx, 3'),(0x18ef35f,'call','0x45c2540'),
+            (0x18ef439,'cmp','eax, dword ptr [rbx + 0x260]'),(0x18ef46e,'call','0x18eb740'),
+            (0x18ed606,'cmp','eax, dword ptr [rbx + 0x260]'),(0x18ed60c,'je','0x18ed645'),(0x18ed640,'jmp','0x18eb740')]:operation(site,op,args)
         # Event check 0 and normal check 1 use the same list but different handler dictionaries.
         for site,op,args in [
             (0x1951da9,'xor','edx, edx'),(0x1951dae,'call','0x1951e70'),(0x1951e7a,'mov','dword ptr [rsp + 0x10], edx'),

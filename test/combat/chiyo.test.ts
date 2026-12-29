@@ -93,6 +93,20 @@ it('星决首击后加四层，六弦在耗尽时一次回满，鬼手支出先�
   }
 });
 
+it('同一段普攻按实际支出帧增伤，本体和鬼手分回原行，手填等待不提前',()=>{
+  const {all,row,run}=setup(6);
+  const body=(n:number)=>all.filter(d=>d.basicStage===n).map(d=>row(d.key.slice(6)));
+  const ult=row('13:0:hit:95'),third=row('01:hand:third');
+  const rows=run([ult,...body(3),...Array(4).fill(third),...body(4),row('01:hand:fourth'),...body(5),row('01:hand:fifth')]).axisResult.rows;
+  const panel=(id:number,k=60)=>rows.find(r=>r.component.nativeElementId===104001000+id)!.snapshot!.panel[k];
+  expect([106,584,585,98,308,105,319,325,111,290,374].map(el=>panel(el))).toEqual([800,1600,1600,1600,1600,2400,2400,3200,3200,4000,4000]);
+  expect([608,587,588,611].map(el=>panel(el))).toEqual([1600,2400,3200,4000]);
+  expect([111,290].map(el=>panel(el,7))).toEqual([2500,3500]);
+  expect([71,470,123,3].map(el=>panel(el))).toEqual([4800,4800,4800,5600]);
+  const delayed=run([ult,...body(4),{...row('01:hand:fourth'),delayMs:1}]).axisResult.rows;
+  expect(delayed.slice(1).map(r=>r.snapshot!.panel[60])).toEqual([800,1600]);
+});
+
 it('支援提供三暗；斩尽妖影逐类冷却、上限与过期，庭有时雨和不思议集市按施放而非击数叠层', () => {
   const { run, row } = setup(0);
   const echo = row('12:0:hit:168'), basic = row('01:0:hit:101');

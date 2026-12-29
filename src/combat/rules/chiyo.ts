@@ -2,6 +2,9 @@ import type { DamageComponent } from '../../logic/skills';
 import type { AttackPattern } from './segmentPatterns';
 import type { ActionSignal, FormRule } from '../engine/heroActions';
 import { actionOf } from '../engine/casts';
+import { contactOf } from '../formulas/contacts';
+import type { prepareAxis } from '../../logic/axis';
+import { followsParent } from './maple';
 
 // 4.2.1 组零对敌判定，帧号相对各播放器。普三按四次连按，普五、星决按播放器 0。
 // 各段沿用既有编辑键；一段蓄力使用播放器 1，满蓄使用播放器 0，二者不能混计。
@@ -39,6 +42,46 @@ export const handOptions = {
 } as const;
 
 export const handSpendFrame={third:[17,12,10,12],fourth:[7],fifth:[24],jump:[7]} as const;
+export const thirdOffsets=[0,32,60,80] as const;
+
+/** 鬼手编辑行附在整段普攻后。按播放器起点插回实际命中顺序；业火另在第一个不早于扣层帧的命中前结算。 */
+export function handOrder(rows:ReturnType<typeof prepareAxis>['rows'],casts:{cast:number}[]) {
+  const order=rows.map((_,i)=>i),spends=new Map<number,number[]>(),moved=new Set<number>();
+  for(let start=0,end:number;start<rows.length;start=end){
+    end=start+1;
+    while(end<rows.length&&casts[end].cast===casts[start].cast)end++;
+    const group=order.slice(start,end),body=group.filter(i=>!followsParent(rows[i]));
+    if(!body.some(i=>rows[i].component.ghostHand&&rows[i].signal?.spent))continue;
+    const head=rows[start];
+    if(!head.component.basicStage&&head.component.nativeElementId!==104001141)continue;
+    if(body.some(i=>{
+      const r=rows[i];
+      return r.time!==head.time||r.skipped||r.derived||r.component.nativeSkillId!==head.component.nativeSkillId||
+        i!==start&&(r.beforeAction||r.restoreBefore||r.impacts)||Object.keys(r.resources.requested).length||
+        Object.keys(r.resources.gained).length||Object.keys(r.resources.overflow).length;
+    }))continue;
+    const nodes=body.map(i=>{
+      const d=rows[i].component,hand=d.ghostHand,track=hand?d.hitFrames:contactOf(d)?.frames;
+      const player=hand?d.hitPlayer:contactOf(d)?.player;
+      const offset=d.nativeSkillId==='10400103'?thirdOffsets[player??0]:0;
+      return {i,first:offset+(track?.[0]??NaN),last:offset+(track?.[track.length-1]??NaN),
+        spend:hand?offset+handSpendFrame[hand][hand==='third'?player??0:0]:undefined};
+    }).sort((a,b)=>a.first-b.first);
+    // 行内不可再拆的多击不跨越别组或扣层节点。零散旧轴未录入的本体不补击。
+    if(nodes[0].i!==start||nodes.some((n,j)=>!Number.isFinite(n.first)||j&&nodes[j-1].last>=n.first||
+      n.spend!==undefined&&(!Number.isFinite(n.spend)||nodes.some(m=>m.first<n.spend!&&m.last>=n.spend!))))continue;
+    let at=start;
+    for(const node of nodes){
+      order[at++]=node.i;
+      if(node.i+1<end&&followsParent(rows[node.i+1]))order[at++]=node.i+1;
+      if(node.spend===undefined)continue;
+      const before=nodes.find(n=>n.first>=node.spend!)!.i;
+      spends.set(before,[...spends.get(before)??[],node.i]);
+      moved.add(node.i);
+    }
+  }
+  return {order,spends,moved};
+}
 type FireState={fire?:number;fireRefill?:boolean;derivedJump?:boolean};
 
 /** 预检使用私有副本，排轴只在实际到达支出、获得和监听节点时写回。 */
