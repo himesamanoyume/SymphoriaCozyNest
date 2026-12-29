@@ -1010,9 +1010,34 @@ function checkGroupReplay(id:string,lv:number,grade:number,selected:Record<strin
 }
 const byElement=group([...groupedTracks.keys()],key=>{const [skill,,,el]=key.split(':');return `${skill}:${el}`;});
 const lumiChecks=[];
+// 非默认条件组之外，按原始攻击框单独核对编辑顺序与时间先后相反的常规动作。
+const reverseChecks=[[10100825,0,3],[10700325,0,4],[10700349,1,4],[11100149,1,5],[19900110,0,3]].map(([skill,player,hits])=>{
+  const track=basicDamage.filter(t=>t.skill===skill&&t.player===player).sort((a,b)=>a.frame-b.frame);
+  verify(track.length===hits&&track.every(t=>!t.group),`反序动作直接攻击框 ${skill}`);
+  return {skill,player,track:track.map(t=>({frame:t.frame,element:t.el,row:t.row})),samples:0};
+});
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
+  const reverse=reverseChecks.filter(r=>Math.floor(r.skill/100)===+id);
+  if(reverse.length){
+    const team=assembleTeam(catalog,[{heroId:id,level:100,grade,pet:null,equipment:[]}],{[id]:selected});
+    for(const check of reverse){
+      const {skill,player,track}=check;
+      const plan=team.plans.find(p=>Number(p.parts[0].component.nativeSkillId)===skill&&p.parts.some(t=>t.component.nativeElementId===track[0].element))!;
+      const segments=team.replay([plan.segment]);
+      const result=simulateRotation({actors:team.actors,data,waves:targetWave(),effects:[],segments,strict:true});
+      const ok=result.completed&&segments.length===1&&plan.durationMs===ms60(rawLengths.get(skill)!.get(player)!)&&
+        result.rows.length===track.length&&track.every(({frame,element},i)=>{
+          const row=result.rows[i],d=row.calculations?.[0]?.result.component;
+          return row.timeMs-row.startMs===ms60(frame)&&d?.nativeElementId===element&&
+            Math.abs(d.ratio-ratios.get(`${skill}:${lv}:${element}:${grade}`)!)<1e-7&&
+            row.segmentId===segments[0].parts?.find(p=>p.component.nativeElementId===element)?.id;
+        });
+      verify(!!ok,`反序动作逐击与原编辑行 ${skill}/${lv}/${grade}`);
+      if(ok)check.samples++;
+    }
+  }
   if(['101003','101007','104001','108001','111001','112001'].includes(id))checkGroupReplay(id,lv,grade,selected);
   if(id==='107001') {
     const team=assembleTeam(catalog,[{heroId:id,level:100,grade,pet:null,equipment:[]}],{[id]:selected});
@@ -1914,7 +1939,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalListeners,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  healingShots,criticalDefense,lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
+  healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   nestedProperties,prankSelection,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
