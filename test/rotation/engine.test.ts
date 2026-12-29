@@ -694,6 +694,25 @@ describe('排轴模拟', () => {
     expect(unfinished.solutions[0]).toMatchObject({order:['cast'],killed:false,totalDamage:1600,killTimeMs:3000});
   });
 
+  it('火印在动作起手后清波时，没有逐击时钟的旧轴也不把未命中的本体或尾行移至下一波',()=>{
+    const rule={skillId:'test',options:{火:1},choice:true,partial:false,perMark:false};
+    const body=segment('body',{produce:{火:1},component:component('body',100,1,{directCost:rule})});
+    const pay=segment('pay',{consume:{火:1},component:component('test:mark:火',40,1,{type:'overload',element:'火',mark:rule})});
+    const cast=segment('cast',{parts:[body,pay]});
+    for(const gapMs of [0,200,3000])for(const tail of [false,true]){
+      const waves=[{id:'one',name:'一',gapMs,enemies:[enemy('e',1500)]},{id:'two',name:'二',gapMs:0,enemies:[enemy('e',5000)]}];
+      const next=tail?segment('two',{durationMs:300,parts:[segment('prep',{component:component('prep',0,0,{castOnly:true})}),segment('tail',{delayMs:900})]}):segment('long',{durationMs:1200});
+      const input={actors,data,effects:[],waves,strict:true};
+      const r=simulateRotation({...input,segments:[cast,next]});
+      expect(r.totalDamage,`${gapMs}/${tail}`).toBe(1500);
+      expect(r.killTimeMs).toBe(Math.max(2200,2000+gapMs));
+      expect(r.finalEnemies[1].hp).toBe(5000);
+      const wait=simulateRotation({...input,segments:[cast,{...segment('wait'),delayMs:1100}]});
+      expect(wait.totalDamage).toBe(2500);
+      expect(wait.killTimeMs).toBe(Math.max(2100,2000+gapMs)+1000);
+    }
+  });
+
   it('火印跨角色保留施加者和当时的增伤，当前状态不显示过期增益，末跳可正好在时限击杀',()=>{
     const rule={skillId:'test',options:{火:1},choice:true,partial:false,perMark:false};
     const body=segment('body',{produce:{火:1},component:component('body',100,1,{directCost:rule})});

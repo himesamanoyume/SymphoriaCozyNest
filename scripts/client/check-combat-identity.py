@@ -277,6 +277,14 @@ def verify_framework(root, methods, tables):
         locate('TriggerElement','CanTriggerCondition',137,0x19518a0)
         locate('TriggerElement','TriggerEventElementHandler',137,0x1956f40)
         locate('BuffElement','OnLayerChange',132,0x18ed570)
+        # Synchronized count restoration is gated by a presence flag and replaces the count, independently of the weakness value.
+        for site,op,args in [
+            (0x1abfda8,'call','0x1ac3be0'),(0x1abfdaf,'jne','0x1abff95'),(0x1abfdf0,'cmp','rax, qword ptr [rdi + 0x68]'),
+            (0x1abfdf4,'jbe','0x1abff95'),(0x1abfe58,'call','0x6bb1380'),(0x6bb13cd,'movzx','eax, byte ptr [rbx + 0x48]'),
+            (0x1abfe5f,'je','0x1abfe78'),(0x1abfe66,'call','0x6bb1610'),(0x6bb165d,'mov','eax, dword ptr [rbx + 0x4c]'),
+            (0x1abfe6e,'mov','edx, eax'),(0x180137f,'cmp','byte ptr [rbx + 0x5a], 0'),(0x1801383,'je','0x180139c'),
+            (0x1801385,'mov','eax, 0x7fffffff'),(0x180138f,'cmovbe','eax, edi'),(0x1801394,'mov','dword ptr [rbx + 0x5c], eax'),
+            (0x1801397,'call','0x17fcdb0'),(0x1abfea2,'call','0x6bb1320'),(0x1abfec5,'call','0x18042a0')]:operation(site,op,args)
         # The event number is compared before the condition dictionary. The layer notification alone cannot identify event 12.
         for site,op,args in [
             (0x1956f91,'mov','rcx, qword ptr [rbx + 0x248]'),(0x1956fad,'jmp','0x193e8a0'),

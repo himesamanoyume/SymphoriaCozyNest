@@ -2531,11 +2531,12 @@ export class RotationRunner {
       advanceBattles(state,state.time);
       dispatchBattleEvent(state,actor.index,{kind:'radiance',skill:action.skillId,action:actionKind,cast:state.actions+1});
     }
-    if (!tick && this.pendingAttacks) {
+    if (!tick && (this.pendingAttacks||state.waveIndex!==castWave)) {
       state.time = Math.max(state.time,start);
       this.flushAttacks(end,action.actor);
       if (state.killed) return {ok:true};
-      if (schedule && state.waveIndex!==castWave) {
+      // 起手前可以等到下一波；起手后的判定、延迟行和附伤只属于起手波次。
+      if (state.waveIndex!==castWave) {
         const until=Math.min(this.maxMs,Math.max(recoveryEnd,state.time));
         this.recoverUntil(state.time,until,action.actor);
         state.time=until;
@@ -3635,6 +3636,15 @@ export class RotationRunner {
           state.actions++;
           state.prevActor = action.actor;
           return { ok:true };
+        }
+        if(state.waveIndex!==castWave){
+          const until=Math.min(this.maxMs,Math.max(end,state.time));
+          this.recoverUntil(state.time,until,action.actor);
+          state.time=until;
+          state.totalDamage+=totalDealt;
+          state.actions++;
+          state.prevActor=action.actor;
+          return {ok:true};
         }
         end = Math.max(end, state.time);
         if (end > this.maxMs) {
