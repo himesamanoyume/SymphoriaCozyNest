@@ -1113,6 +1113,21 @@ it('丰收领域首检立即治疗，末次距首次7.5秒；木能领域跨动�
   }
 });
 
+it('自动排轴等到木能首跳，动作可以提前起手；回放、克隆与截止共用实际治疗时点',async()=>{
+  const {pet,actors,basic}=example('500046');
+  const quick={...basic,skillId:'quick',component:{...basic.component,hits:1,ratio:100,nativeSkillId:undefined,nativeElementId:undefined},
+    parts:undefined,durationMs:500,chainMs:500,cooldownMs:15000,hitCooldownMs:undefined,energyCost:100,energyPool:'hero' as const};
+  const effects=[{id:'heal',name:'治疗增伤',kind:'damage' as const,scope:'team' as const,value:200,stacks:1,durationMs:500,trigger:{event:'heal' as const,source:'pet' as const}}];
+  const args={actors,data:catalog.data,segments:[],effects,maxMs:2500,waves:targetWave(),strict:true};
+  const before=simulateRotation({...args,segments:[pet,delayedCast(quick,216)]});
+  const after=simulateRotation({...args,segments:[pet,delayedCast(quick,217)]});
+  expect(after.totalDamage).toBeGreaterThan(before.totalDamage);
+  const waves=targetWave(after.totalDamage);
+  const best=(await solveRotation({...args,waves,actions:[quick,pet],auto:true})).solutions[0];
+  expect(best).toMatchObject({order:[pet.id,`wait:217:${quick.id}`],killed:true,killTimeMs:2450});
+  expect(simulateRotation({...args,waves,segments:best.segments}).killTimeMs).toBe(2450);
+});
+
 it('奇波合击区分明确零穿透和沿用属性29，普通特技不继承合击覆盖',()=>{
   for(const [id,bp] of [['500021',0],['500066',undefined]] as const){
     const {open,joint,pet,strike,actors}=example(id);

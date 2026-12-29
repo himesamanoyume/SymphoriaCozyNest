@@ -1623,6 +1623,27 @@ export class RotationRunner {
     this.ensureStarted();
     const ends=new Set<number>();
     const custom=this.state.custom;
+    const leader=this.currentActor;
+    if(leader!==undefined){
+      const battle=this.state.battles.get(leader);
+      for(const trigger of this.actorMap.get(leader)?.buffs?.program?.triggers??[]){
+        if(trigger.on.kind==='second'){
+          // 点滴积累按入战整秒，而非切入或上一次攻击时刻起算。
+          for(let at=(Math.floor(this.timeMs/1000)+1)*1000;at<=Math.min(limit,5000);at+=1000)ends.add(at);
+        }else if(trigger.limit?.cooldown && trigger.on.kind!=='fieldEnter'){
+          const last=battle?.lastTrigger(trigger.id);
+          if(last===undefined)continue;
+          const at=Math.round(endsAt(last,trigger.limit.cooldown)*1000);
+          if(at>this.timeMs&&at<=limit)ends.add(at);
+        }
+      }
+    }
+    // 已在运行的后台治疗可能正好为下一击开启增益。这里只读时钟，不消费触发次数。
+    if(custom?.listens.has('heal')||custom?.listens.has('shield')){
+      for(const tick of healingPulses(this.state.energy,this.timeMs,limit))if(custom.listens.has(tick.shield?'shield':'heal'))ends.add(tick.time);
+    }
+    for(const entry of this.state.buffs.values())if(entry.beginsAt!==undefined&&entry.beginsAt>this.timeMs&&entry.beginsAt<=limit&&
+      (entry.def.recipient===undefined||entry.def.recipient===leader))ends.add(entry.beginsAt);
     const live=waveAlive(this.state,this.state.waveIndex);
     for (const enemy of live) {
       if (enemy.alive && enemy.rageReduction && enemy.rageUntil && enemy.rageUntil>this.timeMs) ends.add(enemy.rageUntil);

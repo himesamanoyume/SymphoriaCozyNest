@@ -1,6 +1,6 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
 import { delayedCast, restoreCast } from './replay';
-import { contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, petBranchTimes, playerDuration, skillClock, splitUltimate, waterSchedule } from './contacts';
+import { contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, petBranchTimes, petHealFrames, petShieldFrames, playerDuration, skillClock, splitUltimate, waterSchedule } from './contacts';
 import { petEventFrames } from '../data/combatRules';
 import { bladeDelays } from './petCombat';
 import { heatContact, techniqueTiming } from '../combat/rules/petHits';
@@ -76,8 +76,10 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   function eventTimes(owner:string,player:number,times:number[],cast?:number,offset=0){
     if(!waitForTrigger)return [...new Set(times)];
     const clock=skillClock(owner,player);
-    const extra=clock?[clock.cast,clock.effect,clock.will,...clock.marks?.slice(1)??[]]
+    const extra=clock?[clock.cast,clock.effect,clock.will,...clock.marks?.slice(1)??[],...clock.heals??[]]
       .filter((frame):frame is number=>typeof frame==='number').map(f=>frameMs(f+offset)):[];
+    if(petHealFrames[owner])extra.push(...petHealFrames[owner].map(frameMs));
+    if(petShieldFrames[owner]!==undefined)extra.push(frameMs(petShieldFrames[owner]));
     if(cast!==undefined)extra.push(cast);
     return [...new Set([...times,...extra])];
   }

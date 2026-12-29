@@ -152,6 +152,18 @@ describe('排轴模拟', () => {
       expect(best).toMatchObject({killed:true,killTimeMs:1600,order:['hit','wait:400:hit']});
       expect(simulateRotation({...args,segments:best.segments}).rows.map(r=>r.damage)).toEqual([2000,2800]);
     });
+    it('只有一次出手机会时，按点滴积累实际层数反算起手，与逐毫秒枚举一致',async()=>{
+      const program=compileAxisEffects([{id:'1901100',level:5,label:'点滴积累',text:''}]);
+      const actor={...actors[0],buffs:buffSetup(actors[0].panel,{program})};
+      const quick={...hit,durationMs:603,cooldownMs:15000};
+      const args={...input,actors:[actor],effects:[],waves:[{...input.waves[0],enemies:[enemy('e',1150)]}],maxMs:3200};
+      const best=(await solveRotation({...args,actions:[quick],auto:true})).solutions[0];
+      // 五级每秒6.4%，两层1128不足，三层1192可击杀。
+      const first=Array.from({length:2600},(_,ms)=>ms).find(delayMs=>1000+64*Math.floor((delayMs+603)/1000)>=1150)!;
+      expect(best).toMatchObject({order:[`wait:${first}:hit`],killed:true,killTimeMs:3000});
+      expect(simulateRotation({...args,segments:[{...quick,delayMs:first-1}]}).totalDamage).toBe(1128);
+      expect(simulateRotation({...args,segments:best.segments}).killTimeMs).toBe(3000);
+    });
     it('整秒触发考虑多轮叠层、每次授予量与冷却，手填等待是最短等待',async()=>{
       const quick={...hit,delayMs:150,durationMs:600,cooldownMs:12000};
       const args={...input,waves:[{...input.waves[0],enemies:[enemy('e',1490)]}],maxMs:5100,
