@@ -204,7 +204,14 @@
 
 ### 5. 集中验收
 
-当前批次 `e2d4818ce0124601`，排轴数据已纳入批次指纹。`test/combat/dataBatch.test.ts` 检查等级行与复用模板，`test/combat/shields.test.ts`、`petRecovery.test.ts` 检查授盾，`test/rotation/contacts.test.ts` 检查狂暴跨线和诺诺，`engine.test.ts` 检查回能、预破、回填和结束阶段，`test/damageSteps.test.ts` 检查类别和易伤标注。`compact.test.ts` 与 `teamReplay.test.ts` 对照养成和战斗分层、完整与精简评分及分享回放。旧轴保留具体手填参数；自动排名随结算版本变更过期。
+1.0.24 收尾批次 `1abb0f082a51419e`，排轴数据已纳入批次指纹。`test/combat/dataBatch.test.ts` 检查等级行与复用模板，`test/combat/shields.test.ts`、`petRecovery.test.ts` 检查授盾，`test/rotation/contacts.test.ts` 检查狂暴跨线和诺诺，`engine.test.ts` 检查回能、预破、回填和结束阶段，`test/damageSteps.test.ts` 检查类别和易伤标注。`compact.test.ts` 与 `teamReplay.test.ts` 对照养成和战斗分层、完整与精简评分及分享回放。旧轴保留具体手填参数；自动排名随结算版本变更过期。
+
+## 1.0.24 校准范围与边界
+
+- 计时：`TriggerElement.OnUpdate` 以严格大于周期边界为准，每次更新最多尝试一次。允许首跳的监听器从首次正时间更新算起。用下一毫秒估计更新时点；`petTimers` 和 `openingTimes` 分别检查监听配置和逐击时钟，接触、补估命中与真实输入帧仍有区别。
+- 触发和支付：事件 5 为起手、6 为停止。按实付时点取属性和目标状态，水、地共鸣按支付包，暗残响按枚保留时限。`targetTags` 核实猎手嗅觉需要 312，宝箱怪雾气仅有 101。混沌星云按 19.99% 等权四选一、成功冷却五秒估算，随机提供者分布与同帧次序尚未完全确认。
+- 治疗和吸血：`LeechHp`（`68d2810`）先读槽 9，负值回读属性 31，零禁用。普通、暴击分支逐击按单精度保底一点并截断。`leechChecks` 检查六种奇波的五档开关。毕业搭配被动治疗按角色和奇波各自槽位估算，未扣溢出。影蝠两处自疗窗仍按正文一次，逐跳低血变化和排轴中的独立被动施治尚未完整模拟。
+- 搜索：同一主控的候选可共享切人预演，保留能提前衔接的入场星携分支。固定轴不同排列不超过 720 时穷举；自动排轴仅比较实际评估的候选。有限样本的对照与内部回放一致性不代表全局最优或实战误差。
 
 `removalListeners` 记录 11 个事件 12 监听，其中 10 个使用条件 13。红宝石、佩佩等移除监听与六弦采用同一条件类型，支持按指定元素移除解读。仍需区分实际注入与删除列表中的引用。`BaseElement.OnLayerDecreased` 在 `18b46cb` 层数为正时跳过归零，非正时归零并在 `18b471c` 置 `free`。`get_free`、`set_free` 与公式接口 `get_free` 在 `18bbb01/18bd601/18b6cba` 同读写 `+110`。`18a0533` 调 `ExecuteElementEvent`，`18b3780` 与增减层共用 `195fc20`，之后另有 `18a05ec/f5` 检查释放标志并跳过后续处理。可以确认耗尽置释放标志，不能从这条通用广播证明事件 12 的发出时点。
 

@@ -152,7 +152,8 @@ export function openingClock(owner:string,segments:readonly DamageComponent[]){
   const timing=petTimings[owner];
   if(!timing)return cycleImpact.bind(null,owner);
   const parts:Part[]=segments.map(component=>({part:{component,skillId:owner,source:'pet',delayMs:0,consume:{},produce:{}}}));
-  const player=petPlayer(owner,parts.map(p=>p.part))??contactFrames[owner]?.[segments[0]?.nativeElementId!]?.player??0;
+  const first=segments[0]?.nativeElementId;
+  const player=petPlayer(owner,parts.map(p=>p.part))??(first===undefined?0:contactFrames[owner]?.[first]?.player??0);
   const duration=playerDuration(timing,player);
   const schedule=petPhases[owner]?phaseSchedule(owner,parts,timing,duration):petWindowSchedule(owner,parts,timing,duration);
   const times=new Map<DamageComponent,number[]>();

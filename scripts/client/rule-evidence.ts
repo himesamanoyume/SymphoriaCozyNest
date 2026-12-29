@@ -345,8 +345,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
         return record('正文回退', '公式104与正文均为30%，按本奇波基础生命取值，排除固定继承及因子；只在明确搭档被击败时列示一次', [...links, 'passiveHeal']);
       }
       if (id === '5101219') return record('操作假设', '仅估算一次特技后自疗，不倒灌后续攻击力增益', links);
-      if (passive.trigger === 'interval' || passive.trigger === 'lowHp') return record('交叉核对', '按受益者各自生命值核对单次倍率，不预付周期或低血事件', links);
-      return record('操作假设', passive.formula === 2 ? '按来源奇波攻击力估算每名角色治疗，不冒充角色施放' : '按受益者各自生命值估算一次独立治疗，不冒充角色施放', links);
+      if (passive.trigger === 'interval') return record('操作假设', '首次正时间更新及之后每8秒检查，按已知时长和双方各自生命估算，不扣溢出', [...links,'passiveHeal','triggerCount']);
+      if (passive.trigger === 'lowHp') return record('交叉核对', '按受益者各自生命值核对单次倍率，不预付低血事件', links);
+      return record('操作假设', passive.formula === 2 ? '特技停止后按来源奇波攻击力分别估算角色和奇波治疗，计常驻受疗' : '特技停止后按受益者各自生命和常驻受疗估算一次独立治疗', [...links,'passiveHeal']);
     }
     if (kind==='trait'&&['5101209','5101615'].includes(id)||kind==='factor'&&id==='536019') {
       return record('操作假设','逐目标判断裂伤或通用标签，概率按同一状态交接。雾气中毒缺通用标签，通用麻痹带该标签；自身裂伤在施加后才影响后续命中',['targetTags','priorTags','openingBranches']);
@@ -370,7 +371,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       && clause.includes('受治疗效果提高')) {
       return record('操作假设', '按受益者的受疗加成24计入角色与装备治疗，同组取最高，普通治疗与来源加成23相加后按中点取偶，范围与覆盖仍按估算', ['healingReport', `hero-damage-local:${id}:1`]);
     }
-    if (kind === 'trait' && id === '5101210') return record('操作假设', '仅按主控奇波已计分特技直伤期望的7%估算自身吸血，不含附伤和超限，非角色治疗', ['petAfterHit', '510121001']);
+    if (kind === 'trait' && id === '5101210') return record('操作假设', '按允许吸血的直击、裂伤和实付风超限逐击结算7%，普通与暴击分别保底截断；影蝠九击禁用，未扣护盾和溢出', ['petAfterHit', '510121001','leechChecks']);
     if (kind === 'trait' && id === '5101218') return record('操作假设', '毕业搭配按分支逐击估算至少一次暴击概率；排轴按过去5秒的暴击概率估算后续削韧，不折算为伤害或自动破架势', ['petAfterHit','hoofEfficiency','510121802']);
     if (kind === 'trait' && petProcIds.has(id)) return record('操作假设', '按特技和排轴奇波本人合击逐击触发，不递归；钢尾取普通暴击率，植物毒素限木伤且成功冷却半秒。合击派发、替换与同帧顺序估算', ['secondaryParts','jointProcs','openingPeriodic']);
     if (kind === 'pet') {
