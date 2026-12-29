@@ -8,6 +8,7 @@ import type { DamageComponent } from '../logic/skills';
 import { createBattle, endsAt, type BattleHandle, type Event } from '../combat/engine/events';
 import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt, darkResidue, residuePayment, waterPayment, waterResonance, personalResonance, windRecovery, earthResonance, freezeDurationMs } from '../combat/rules/marks';
 import { bondPerHit, createFormRule } from '../combat/rules/forms';
+import { handSpendFrame, settleFire } from '../combat/rules/chiyo';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
 import { isChase } from '../combat/engine/casts';
@@ -260,6 +261,7 @@ const directDeposits:Record<string,[string,number,number[],number[]]>={
   '10100313':['火',101003122,[193,207,223],[101003118,101003118,101003122]],
   '10100322':['火',101003071,[57],[101003074]],
   '10700312':['水',107003063,[21,94],[107003063,107003113]],
+  '10400112':['暗',104001117,[20],[104001168]],
   '10400113':['暗',104001095,[100,110],[104001095,104001095]],
   '10100713':['地',101007121,[157,171,240],[101007121,101007127,101007121]],
   '10900213':['光',109002151,[156],[109002151]],
@@ -2125,7 +2127,9 @@ export class RotationRunner {
       }
       return [part];
     });
-    const form=hero && ['101010','103002','104001'].includes(hero) ? createFormRule(hero,grade,sequence,undefined,forms) : undefined;
+    const derivedJump=options.bridge?.target==='10400111'&&firstPart.nativeElementId===104001141;
+    const form=hero && ['101010','103002','104001'].includes(hero) ? createFormRule(hero,grade,sequence,undefined,
+      hero==='104001'?{...forms,derivedJump}:forms) : undefined;
     const contactBond=hero==='101010'&&(firstPart.block==='10101001:2'||actionKind==='极限反击');
     for (const [parent,original] of sequence.entries()) {
       let part = original;
@@ -2364,7 +2368,28 @@ export class RotationRunner {
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
       : waterRoute ? waterSchedule(planned,this.input.data.skills,chainMs,waterBranch)
       : split || coffin || (!tick && !summon && (!electric||arrow||firstPart.nativeSkillId==='10800341') && (!form || form.useContactFrames || actionKind==='普攻'||hero==='101010'&&['10101010','10101012','10101025'].includes(firstPart.nativeSkillId??''))
-      ? contactSchedule(planned,this.input.data.skills,chainMs,right||directEarth||forms.fastHeavy) : undefined);
+      ? contactSchedule(planned,this.input.data.skills,chainMs,firstPart.nativeElementId===104001141?derivedJump:right||directEarth||forms.fastHeavy) : undefined);
+    // 除命中授予外，业火扣除、监听与普五加速都在独立注入帧。只推演实际选中的鬼手。
+    const fireEvents:{at:number;phase:'spend'|'gain'|'arm'|'fast';item:PlannedPart}[]=[];
+    if(hero==='104001'&&schedule){
+      for(const [index,item] of planned.entries()){
+        if(item.skipped)continue;
+        const d=item.part.component,fire=item.signal;
+        if(d.nativeElementId===104001470&&schedule.owner==='10400105')fireEvents.push({at:schedule.charge,phase:'fast',item});
+        if(fire?.kind!=='hellfire')continue;
+        if(fire.armRefill)fireEvents.push({at:frameMs(105),phase:'arm',item});
+        if(fire.beforeContact)fireEvents.push({at:frameMs(3),phase:'gain',item});
+        if(fire.spent&&d.ghostHand){
+          const first=schedule.events.find(e=>e.index===index&&!e.hit);
+          if(first&&d.hitFrames){
+            const offset=Math.round(first.at*.06)-d.hitFrames[0];
+            const frame=handSpendFrame[d.ghostHand][d.ghostHand==='third'?d.hitPlayer??0:0];
+            fireEvents.push({at:frameMs(offset+frame),phase:'spend',item});
+          }
+        }
+      }
+      fireEvents.sort((a,b)=>a.at-b.at);
+    }
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
     const shield=hero==='108005'&&skillShield(firstPart,true);
@@ -2443,6 +2468,7 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
+      fireEvents.length?start+fireEvents[0].at:Infinity,
       clock?start+frameMs(released+clock.cast):Infinity,
       schedule.owner==='19900343'?start+schedule.charge:openingEcho||mapleClock||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
       receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
@@ -2814,6 +2840,13 @@ export class RotationRunner {
       item.marksAfter=transact(beforeReceipt,item.part.consume,item.part.produce,MARK_CAP).after;
       settleMarks(item,item.part,actionKind,castTargets);
     }
+    const applyFire=(item:PlannedPart,phase:'spend'|'gain'|'arm'|'fast')=>{
+      if(phase==='fast'){forms.fastHeavy=true;return;}
+      const fire=item.signal!;
+      const count=settleFire(forms,phase,fire);
+      if(phase==='spend'&&fire.spent)dispatchBattleEvent(state,action.actor,{kind:'hellfire',target:'spent',count:fire.spent,cast:actCast,skill:item.part.skillId});
+      if(count)dispatchBattleEvent(state,action.actor,{kind:'hellfire',target:'gained',count,cast:actCast,skill:item.part.skillId});
+    };
     const resolvePart=(item:PlannedPart,partIndex:number,onlyHit?:number):void=>{
       let part = item.part;
       if (sym?.wind && sym.windEnd<=end) {
@@ -2875,6 +2908,10 @@ export class RotationRunner {
       }
       const contacts = contactEvents(partSkillId, part.component, partKind);
       const stageSignal=item.signal;
+      if(!schedule&&stageSignal?.kind==='hellfire'&&firstInPart){
+        if(stageSignal.spent)applyFire(item,'spend');
+        if(stageSignal.beforeContact)applyFire(item,'gain');
+      }
       if (firstInPart && stageSignal?.afterHit===0 && !bond) signal(stageSignal.kind);
       if (firstInPart && contacts?.enhancedBasic) signal('enhancedBasic');
       if (hero==='109002' && (part.component.basicStage===6||part.component.nativeElementId===109002326) && !sixth && grantFrame===undefined) { courage(false); sixth=true; }
@@ -3228,11 +3265,10 @@ export class RotationRunner {
           }
         }
         const gainHit = deposit || gainEarth || gainWood || gainSecond || perMark || payPet ? hitIndex+1 : item.windHit ?? 1;
-        if (stageSignal && stageSignal.afterHit===undefined && hitIndex+1===hitCount) {
-          if (stageSignal.kind==='hellfire') {
-            for (const target of ['spent','gained'] as const) if (stageSignal[target]) dispatchBattleEvent(state,action.actor,{kind:'hellfire',target,count:stageSignal[target],cast:actCast,skill:partSkillId});
-          } else signal(stageSignal.kind,targets);
-        }
+        if(stageSignal?.kind==='hellfire'){
+          if(!hitIndex&&hitAny&&!stageSignal.beforeContact)applyFire(item,'gain');
+          if(!schedule&&!hitIndex&&stageSignal.armRefill)applyFire(item,'arm');
+        }else if(stageSignal&&stageSignal.afterHit===undefined&&hitIndex+1===hitCount)signal(stageSignal.kind,targets);
         if (!blooming && !settled && hitIndex+1===gainHit) settleMarks(item,part,partKind,targets);
         // 只有已授权实付的奇波才有该超限附伤，跟随附伤实际目标，不提前作用于同帧收割。
         if(item.parentOnly&&part.source==='pet'&&part.component.type==='overload'&&petExtras.includes(item.part))
@@ -3485,6 +3521,12 @@ export class RotationRunner {
         }
       };
       for (const event of schedule.events) {
+        while(fireEvents.length&&fireEvents[0].at<=event.at){
+          const {at,item,phase}=fireEvents.shift()!;
+          if(!advanceContact(start+at))break;
+          applyFire(item,phase);
+        }
+        if(cutoff||state.killed||!state.valid||state.waveIndex!==wave)break;
         if((clock||willAt!==undefined)&&!advanceEffects(start+event.at))break;
         if(mapleClock&&!advanceMaple(Math.round(event.at*.06)-1))break;
         if(balanceAt!==undefined&&balanceAt<=start+event.at){

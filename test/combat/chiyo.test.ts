@@ -72,8 +72,25 @@ it('鬼手按实际业火和行前暗印结算，三段限四次，满蓄只发�
   expect(mainLedger([basic, hand], {}, id, 4).blockedRows).toHaveLength(1);
   const actual = run([...heavy, basic, hand, hand, row('01:4:hit:174', 15000)]).axisResult;
   expect(actual.rows[2].snapshot!.bonuses.find(b => b.sourceId === 'grade:104001:1')?.stacks).toBe(4);
-  expect(actual.rows[4].snapshot!.bonuses.find(b => b.sourceId === 'grade:104001:4')?.stacks).toBe(1);
+  expect(actual.rows[4].snapshot!.bonuses.find(b => b.sourceId === 'grade:104001:4')?.stacks).toBe(2);
   expect(actual.rows[5].snapshot!.bonuses.some(b => b.sourceId?.startsWith('grade:104001'))).toBe(false);
+});
+
+it('星决首击后加四层，六弦在耗尽时一次回满，鬼手支出先于本次协同伤害',()=>{
+  for(const grade of [4,6]){
+    const {row,run}=setup(grade);
+    const hand=row('01:hand:third'),basic=row('01:0:hit:106');
+    const axis=[row('13:0:hit:95'),basic,...Array(4).fill(hand),basic,...Array(4).fill(hand),basic,hand];
+    const r=run(axis).axisResult.rows;
+    expect(r[0].parts?.map(p=>[p.result.component.hits,p.snapshot.panel[7]])).toEqual([[1,500],[3,2500]]);
+    // 三定弦常驻 800，四定弦从第一次消费起另加 800。
+    expect(r.slice(2,6).map(t=>t.snapshot?.panel[60])).toEqual([1600,2400,3200,4000]);
+    expect(r[5].snapshot?.panel[7]).toBe(grade===6?3500:2500);
+    expect(r.filter(t=>t.component.ghostHand&&!t.skipped)).toHaveLength(grade===6?9:4);
+    const prior=run([row('12:0:hit:168'),row('13:0:hit:95'),basic]).axisResult.rows;
+    expect(prior[2].snapshot?.panel[60]).toBe(800);
+    expect(prior[2].snapshot?.panel[7]).toBe(3500);
+  }
 });
 
 it('支援提供三暗；斩尽妖影逐类冷却、上限与过期，庭有时雨和不思议集市按施放而非击数叠层', () => {

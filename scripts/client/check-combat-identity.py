@@ -274,6 +274,20 @@ def verify_framework(root, methods, tables):
         for site in (0x18b9040,0x18b907b,0x18b90b2,0x18b90e9): operation(site,'call','0x1fb8430')
         # Trigger condition selectors, not skill player indices. Each reads the trigger context.
         locate('TriggerElement','CheckCondition',138,0x1951e70)
+        locate('TriggerElement','CanTriggerCondition',137,0x19518a0)
+        # Event check 0 and normal check 1 use the same list but different handler dictionaries.
+        for site,op,args in [
+            (0x1951da9,'xor','edx, edx'),(0x1951dae,'call','0x1951e70'),(0x1951e7a,'mov','dword ptr [rsp + 0x10], edx'),
+            (0x1951fb3,'je','0x1952053'),(0x1951fbc,'je','0x1952053'),(0x1952355,'mov','ecx, dword ptr [rsp + 0x118]'),
+            (0x195235c,'call','0x193a6e0'),(0x193a6ee,'mov','dword ptr [rax + 8], ecx'),
+            (0x193aa2d,'cmp','dword ptr [rsp + 0x120], 0'),(0x193aa35,'jne','0x193aa73'),
+            (0x193aa65,'call','0x193ae60'),(0x193aaaf,'call','0x193ad30'),(0x193adf1,'mov','rcx, qword ptr [rdx]'),
+            (0x193af0e,'call','0x3db0880'),(0x193af21,'mov','rcx, qword ptr [rdx + 8]'),(0x193af38,'call','0x819d230'),
+            (0x193c120,'mov','rdi, qword ptr [rcx + 8]'),(0x193c1b6,'mov','edx, 0xd'),(0x193c1be,'call','0x81a2560'),
+            (0x193791a,'call','0x3d60'),(0x1937928,'call','0x3db08e0'),(0x193792d,'cmp','ebx, eax'),(0x193792f,'sete','al'),
+            (0x3db08c6,'mov','edx, 4'),(0x3db0926,'mov','edx, 8')]:operation(site,op,args)
+        check(tuple(main[48674:48676])==(0x1937880,0x1937960),'event condition 13 pair')
+        check(0x193c143+struct.unpack('<i',pe.get_data(0x193c13f,4))[0]==0x1937979+struct.unpack('<i',pe.get_data(0x1937975,4))[0], 'event condition 13 constructor')
         for name,entry,selector in [('CanNormalTrigger',0x1951840,1),('CanZeroTrigger',0x1951e10,2),
                                     ('CanFinishTrigger',0x19517e0,3)]:
             locate('TriggerElement',name,138,entry)
@@ -531,7 +545,7 @@ def verify_framework(root, methods, tables):
                 'get_endTime':0x18bb800,'get_forever':0x18bba70,'get_combineNumber':0x18bb290,'get_combineType':0x18bb2e0,
                 'CheckIsForever':0x18ae270,'CheckIsForeverFloat':0x18ae190,'RefreshDuration':0x18b8be0,
                 'RefreshTotalTime':0x18b8c70,'Update':0x18ba940,'Combine':0x18af250,'get_isPause':0x18bbd90,'SetPause':0x18b9d80},
-            ('BaseElement',136):{'SetLayer':0x18b9cf0,'HandleSetLayer':0x18b4890},
+            ('BaseElement',136):{'SetLayer':0x18b9cf0,'HandleSetLayer':0x18b4890,'OnLayerDecreased':0x18b4610},
             ('AreaElement',132):{'get_areaParams':0x18e8300,'Parse':0x18e7dd0,'OnInitTotalTime':0x18e7900,
                 'Execute':0x18e70a0,'Check':0x18e4700,'Clear':0x18e6500,'OnUpdate':0x18e7d40,'OnReset_Internal':0x18e7a20},
             ('BuffElement',132):{'Execute':0x18eceb0,'Combine':0x18ea3f0,'DecreaseLayer':0x18eb570,
@@ -640,6 +654,14 @@ def verify_framework(root, methods, tables):
             (0x18f4dcc,'mov','eax, dword ptr [rdi + 0x108]'),(0x18f4dd4,'jge','0x18f4ff7'),(0x18f4dee,'cmp','eax, 4'),
             (0x18f4df1,'jne','0x18f4ff7'),(0x18f4e43,'lea','edx, [rax + rbx]'),(0x18f4e96,'call','0x651b190')]:
             operation(site,op,args)
+        # Shared notification includes the resulting layer count. It is not a depletion-only signal.
+        for site,op,args in [
+            (0x18eb60d,'call','0x18b2610'),(0x18f5285,'call','0x18b2610'),(0x18b25e4,'jmp','0x18b4610'),
+            (0x18b4689,'mov','rax, qword ptr [rdx + 0xac8]'),(0x18b469e,'sub','edx, edi'),
+            (0x18b46a3,'mov','rax, qword ptr [r8 + 0xad8]'),(0x18b46cb,'jg','0x18b4723'),(0x18b46d0,'xor','edx, edx'),
+            (0x18b46e3,'call','rax'),(0x18b4740,'mov','ebp, eax'),(0x18b484e,'mov','dword ptr [rsp + 0x24], ebp'),
+            (0x18b486f,'call','0x195fc20'),(0x18b49d5,'mov','r14d, eax'),(0x18b4ae8,'mov','dword ptr [rsp + 0x24], r14d'),
+            (0x18b4b0a,'call','0x195fc20'),(0x195fca4,'call','0x8cd0ee0')]:operation(site,op,args)
         # BuffElement.ExecuteInjectElements walks both UObjectId arrays, including notDelElementData.
         operation(0x18ed16f,'call','0x18ec2b0')
         operation(0x18ec3e0,'lea','rcx, [rdi + 0x248]')

@@ -103,7 +103,7 @@ it('源千代按命中和指定窗口直达普三，保留手选鬼手和旧轴�
     expect(simulateRotation({...input,segments:third}).completed).toBe(false);
     const auto=own.find(a=>a.component.nativeElementId===104001106);
     expect(!!auto).toBe(grade>0);
-    for(const [prefix,min,at] of [[[guard],0,533],[[echo],1,1417],[[full],2,3583],[[echo,full],2,3967],[[ult],6,4900]] as const){
+    for(const [prefix,min,at] of [[[guard],0,867],[[echo],1,1417],[[full],2,3583],[[echo,full],2,3967],[[ult],6,4900]] as const){
       for(const segments of [replay([...prefix,...third]),...(auto?[[...prefix,auto]]:[])]){
         const r=simulateRotation({...input,segments});
         expect(r.completed,`${grade}/${at} ${r.invalidReason}`).toBe(grade>=min);
@@ -123,6 +123,74 @@ it('源千代按命中和指定窗口直达普三，保留手选鬼手和旧轴�
       const chosen=replay([echo,{...basic,parts:basic.parts!.slice(4)}]);
       expect(simulateRotation({...input,segments:chosen}).rows.filter(r=>r.componentName.includes('鬼手')&&!r.skipped)).toHaveLength(7);
     }
+  }
+});
+
+it('源千代首击得层，按各次鬼手的扣层帧更新本体，耗尽时才触发六弦且不预支普五返还',()=>{
+  for(const grade of [4,6]){
+    const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'104001',level:100,grade,pet:null,equipment:[]}]);
+    const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+    const ult=actions.find(a=>a.kind==='星决技')!,basic=actions.find(a=>a.kind==='普攻')!,echo=actions.find(a=>a.kind==='星鸣技')!;
+    const i=basic.parts!.findIndex(p=>p.component.ghostHand==='third');
+    const all={...basic,parts:[...basic.parts!.slice(0,i),...Array(4).fill(basic.parts![i]),...basic.parts!.slice(i+1)]};
+    const cast=simulateRotation({...input,segments:[ult]});
+    expect(cast.rows.map(t=>t.calculations![0].panel[7])).toEqual([500,...Array(6).fill(2500)]);
+    expect(simulateRotation({...input,segments:[echo]}).rows[0].marks.暗).toBe(1);
+    for(const segments of [[ult,all],replay([ult,all])]){
+      const r=simulateRotation({...input,segments});
+      const rows=r.rows.filter(t=>t.skillId===basic.skillId&&!t.skipped);
+      for(const t of rows){
+        const frame=Math.round((t.timeMs-t.startMs)*.06);
+        const count=[73,100,126,148,...grade===6?[180,246]:[]].filter(f=>f<=frame).length;
+        expect(t.calculations![0].panel[60],`第${frame}帧`).toBe(800+count*800);
+        expect(t.calculations![0].panel[7],`第${frame}帧`).toBe(grade===6&&frame>=148?3500:2500);
+      }
+      expect(rows.filter(t=>t.componentName.includes('鬼手'))).toHaveLength(grade===6?12:6);
+      expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(r.totalDamage);
+    }
+    const fifth={...basic,parts:basic.parts!.filter(p=>!p.component.ghostHand||p.component.ghostHand==='fifth')};
+    const hands=simulateRotation({...input,segments:[echo,fifth]}).rows.filter(t=>t.componentName.includes('鬼手'));
+    expect(hands.map(t=>t.calculations![0].panel[7])).toEqual([2000,3000,3000]);
+  }
+});
+
+it('源千代首击换波不获得105帧的六弦监听，也不提前扣除还没到达的鬼手费用',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'104001',level:100,grade:6,pet:null,equipment:[]}]);
+  const ult=actions.find(a=>a.kind==='星决技')!,basic=actions.find(a=>a.kind==='普攻')!;
+  const i=basic.parts!.findIndex(p=>p.component.ghostHand==='third');
+  const all={...basic,parts:[...basic.parts!.slice(0,i),...Array(4).fill(basic.parts![i]),...basic.parts!.slice(i+1)]};
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  const base=simulateRotation({...input,segments:[ult,all]});
+  for(const [hp,expected] of [[1,6],[base.totalDamage-base.rows.slice(7).reduce((n,t)=>n+t.damage,0)+1,12]]){
+    const waves=[...targetWave(hp),...targetWave()];
+    const runner=createRotationRunner({...input,waves,segments:[]});
+    runner.step(ult);
+    if(hp>1)runner.step(all);
+    for(const fork of [runner.clone(),runner]){
+      fork.step(replay([all])[0]);
+      const rows=fork.finish().rows.filter(r=>r.calculations?.[0].wave===1);
+      expect(rows[0].calculations![0].panel[60]).toBe(800);
+      expect(rows.filter(r=>r.componentName.includes('鬼手'))).toHaveLength(expected);
+    }
+  }
+});
+
+it('源千代普通跃击不带鬼手，极限反击第40帧接跃击后第7帧支出，完美招架先得层再反击',()=>{
+  const {actors,actions,plans,replay}=assembleTeam(catalog,[{heroId:'104001',level:100,grade:4,pet:null,equipment:[]}]);
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  const guard=plans.find(p=>p.kind==='完美招架')!.segment,counter=plans.find(p=>p.kind==='极限反击')!.segment;
+  const jump=actions.find(a=>a.kind==='跃击')!;
+  for(const segments of [[guard,counter,jump],replay([guard,counter,jump])]){
+    const r=simulateRotation({...input,segments});
+    expect(r.rows.slice(0,3).map(t=>[t.timeMs,t.calculations![0].panel[7]])).toEqual([[650,1500],[733,1500],[833,1500]]);
+    const c=r.rows.find(t=>t.category==='极限反击')!,tail=r.rows.slice(-7);
+    expect(tail[0].startMs-c.startMs).toBe(667);
+    expect(tail.map(t=>t.timeMs-t.startMs)).toEqual([550,600,1017,1100,1183,1267,1367]);
+    expect(tail.map(t=>t.calculations![0].panel[60])).toEqual(Array(7).fill(1600));
+  }
+  for(const segments of [[guard,jump],[guard,counter,delayedCast(jump,2000)]]){
+    const rows=simulateRotation({...input,segments}).rows;
+    expect(rows.filter(r=>r.componentName.includes('鬼手')&&!r.skipped)).toHaveLength(0);
   }
 });
 

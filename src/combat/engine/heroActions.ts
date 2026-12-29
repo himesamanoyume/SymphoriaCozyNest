@@ -14,6 +14,10 @@ export interface ActionSignal {
   kind: 'ignite' | 'refill' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'derivedHeavy' | 'enhancedEcho' | 'coffinSummon' | 'coffinUpgrade' | 'hellfire' | 'waterSpirit';
   gained?: number;
   spent?: number;
+  /** 六定弦在星决后等待首次耗尽；回填与普五命中返还分开结算。 */
+  armRefill?: boolean;
+  refill?: number;
+  beforeContact?: boolean;
   /** 0 表示施放时，正数表示本行第几击结算后；未指定表示付费完毕。 */
   afterHit?: number;
 }

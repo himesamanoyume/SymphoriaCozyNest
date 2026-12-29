@@ -175,7 +175,8 @@ export function collectMechanisms(db) {
         skill:f.skillID,index:f.subSkillIndex,whitelist:f.whitelistTrackGroups,
         floor:f.lockBreakPercent,canBreak:f.canBreak,counter:f.triggerCounter,frequency:f.triggerFrequency,immediate:f.timeExeFirstFrame,period:f.triggerParam2,consume:f.consume,minimum:f.consumeLayerNum,maximum:f.consumeLayerMaxNum,
         checkTarget:f.checkTarget,judgment:f.judgmentType,snapshot:f.snapshot,damageSource:f.damageSourceType,damageType:f.damageType,
-        triggerInv:f.triggerInv,teamShield:f.teamShield,recoverType:f.recoverType,inherit:f.inherit,removeOnEnd:f.removeElementOnEnd,
+        triggerInv:f.triggerInv,triggerType:f.triggerType,triggerEvent:f.triggerParam1,immuneLayers:f.immuneLayerType,destroySelf:f.destroySelf,
+        teamShield:f.teamShield,recoverType:f.recoverType,inherit:f.inherit,removeOnEnd:f.removeElementOnEnd,
         unit:f.summonUnitId,life:f.summonLifeTime,count:f.summonCount,delay:f.summonDelayTime,cap:f.summonTotalMaxCount};
       nodes.set(`${source}:${id}:${path}`,obj);
       const key=`${el}:${f.pointerOffset}:${type}`;

@@ -778,7 +778,7 @@ for(const [key,route] of [...Object.entries(paths),['101010',[1.1,4.1,5.1]] as c
   basicChains.push({hero,enhanced,duration,links,expected,sources});
 }
 verify(same(new Set(basicChains.map(c=>String(c.hero))),new Set(raw.heroes)),'全角色基础普攻回放名册');
-const timedReceipts=[[10100313,150,193,207,223],[10100322,150,57],[10400113,450,100,110],[10100713,650,157,171,240],
+const timedReceipts=[[10100313,150,193,207,223],[10100322,150,57],[10400112,450,20],[10400113,450,100,110],[10100713,650,157,171,240],
   [10700312,850,21,94],[10900205,850,26],[10900213,950,156],[10100813,650,208],[10101005,750,31]].map(([skill,el,...frames])=>{
   const direct=refs(el,skill,0).filter(t=>/^get_toOwnElement(Base)?Datas\[\d+\]$/.test(t.route));
   verify(same(direct.map(t=>t.frame),frames)&&direct.every(t=>basicDamage.some(b=>b.skill===skill&&!b.player&&b.slot===t.slot&&b.frame===t.frame)),`同槽产印 ${skill}`);
@@ -849,6 +849,32 @@ const hands=[[10400103,0],[10400103,1],[10400103,2],[10400103,3],[10400104,0],[1
   skill,player,stage:i<4?i:0,window:['third','third','third','third','fourth','fifth','jump'][i],
   events:raw.tracks.filter(t=>t.skill===skill&&t.enabled&&t.player===player&&t.group===1).sort((a,b)=>a.frame-b.frame),
 }));
+const fireCosts=hands.map(({skill,player,events},i)=>{
+  const [marker]=refs(104001631,skill,player),[payment]=refs(104001641,skill,player);
+  verify(marker.frame+1===payment.frame&&payment.frame===[17,12,10,12,7,24,7][i]&&marker.slot===payment.slot&&
+    payment.route==='get_elementDataList[0]'&&events.every(t=>t.frame>payment.frame),`鬼手消费 ${skill}/${player}`);
+  return {skill,player,at:payment.frame,row:payment.row};
+});
+verify([104001631,104001641].every(el=>object(el).condition===102100&&object(el).params[12]===104001132&&object(el).params[19]===1)&&
+  [104001597,104001581].every((el,i)=>refs(el,10400103,0).some(t=>t.frame===17&&t.route.endsWith(`get_notDelElementDataList[${i}]`)))&&
+  object(104001581).destroySelf==='1'&&refs(104001132,10400103,0)[0].route.endsWith('get_notDelElementDataList[1].resolved.view.get_elementDataList[0]')&&
+  object(104001132).max==='6'&&object(104001132).time==='-1'&&[104001597,104001605].every((el,i)=>object(el).time==='15000'&&object(el).max==='6'&&
+    object(el).attr===[60,7][i]&&object(el).params[0]===[800,500][i]&&object(el).params[11]===[4,1][i]),'鬼手扣一层与独立叠层属性');
+for(const [skill,player,frame,el,count] of [[10400105,0,84,104001628,2],[10400112,0,20,104001582,3],[10400113,0,100,104001583,4],
+  [10400121,0,61,104001593,2],[10400121,0,61,104001599,3],[10400110,0,120,104001627,4],[10400110,0,120,104001629,3],
+  [10400110,3,58,104001627,4],[10400110,3,58,104001629,3],[10400149,0,3,104001626,2]]){
+  verify(object(el).params[0]===count&&refs(el,skill,player).some(t=>t.frame===frame&&t.route.startsWith('get_toOwnElementBaseDatas[')),`业火命中 ${el}/${player}`);
+}
+verify(inputLinks(10400149,0,10400149).some(t=>same(t,[20,348,1,0,0,'A','011']))&&rawLengths.get(10400149)?.get(1)===207&&
+  same(inputLinks(10400125,0,10400111),[[40,135,1,0,0,'A','301']])&&!refs(104001641,10400111,0).length&&
+  same(refs(104001626,10400149,0).map(t=>t.group),[1,2,3]),'招架与反击跃击跳转');
+const refill=object(104001601);
+verify(refill.triggerType==='1'&&refill.triggerEvent==='12'&&refill.time==='-1'&&refill.frequency==='1'&&refill.immediate==='false'&&
+  refill.params[11]===6&&refs(104001601,10400113,0).some(t=>t.frame===105&&t.route==='get_elementDataList[0]')&&
+  raw.conditions.some(t=>t.skill===10400113&&t.path.startsWith(refill.path+'.get_triggerConditionList')&&same(t.params,[13,104001132,0,0]))&&
+  refs(104001602,10400113,0).some(t=>t.route.endsWith('get_triggerEffectList[0].get_targetElementUID'))&&object(104001602).params[0]===6&&
+  refs(104001601,10400113,0).some(t=>t.route.endsWith('get_triggerEffectList[1].get_targetElementUID.resolved.view.get_elementDataList[0]'))&&
+  !refs(104001581,10400113,0).length,'六弦挂载一次性监听与自清除，不在星决预扣业火');
 let handHits=0;
 const boundGroups=new Map<string,Set<string>>();
 // 对跨播放器、旧键拆行和实付替换，从原始事件重新拼完整路径，再与实队分享回放逐击对照。
@@ -932,7 +958,7 @@ function checkGroupReplay(id:string,lv:number,grade:number,selected:Record<strin
       const result=simulateRotation({actors:team.actors,data,effects:[],waves:targetWave(),segments,strict:true});
       const rows=result.rows.filter(t=>t.category==='普攻');
       const pre=result.rows.find(t=>t.calculations?.[0]?.result.component.nativeSkillId===String(skill));
-      verify(!!result.completed&&rows.length===27&&!!pre&&rows[0].startMs-pre.startMs===ms60(Math.max(last,start))&&Math.max(last,start)<entry.end,`普三起点 ${skill}/${player}/${grade}/${lv}`);
+      verify(!!result.completed&&rows.length===27&&!!pre&&rows[0].startMs-pre.startMs===ms60(Math.max(last,start)+(skill===10400149?20:0))&&Math.max(last,start)<entry.end,`普三起点 ${skill}/${player}/${grade}/${lv}`);
       compare(rows,chiyoBody,[]);
       entry.checks++;
     }
@@ -1860,7 +1886,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,chiyoEntries,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
+const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

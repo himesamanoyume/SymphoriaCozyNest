@@ -373,6 +373,11 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const pair=pairs?.get(index);
     const thorns=pair && contactEvents(skill,plan.rows[pair.next].component,action)?.thorns===1
       ? pair.slots.findIndex(s=>s.index===pair.next)+1 : interleaved?.has(index) ? undefined : contacts?.thorns;
+    if(signal?.kind==='hellfire'){
+      if(signal.spent)battle.dispatch({kind:'hellfire',actor,cast,action,skill,target:'spent',count:signal.spent});
+      const count=signal.beforeContact?signal.gained:signal.refill;
+      if(count)battle.dispatch({kind:'hellfire',actor,cast,action,skill,target:'gained',count});
+    }
     if (signal?.afterHit === 0) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     if(!row.skipped&&component.key==='19900812:cast') battle.dispatch({kind:'mapleAttack',actor,cast,action,skill});
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
@@ -388,6 +393,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
           damageType: component.type, element: component.element, inventory };
         const events = battle.dispatch({ kind: 'hit', ...contact });
+        if(hit===1&&signal?.kind==='hellfire'&&!signal.beforeContact&&signal.gained)
+          battle.dispatch({kind:'hellfire',actor,cast,action,skill,target:'gained',count:signal.gained});
         if(component.nativeElementId===199003210 || component.nativeElementId===108003133&&hit===1)
           battle.dispatch({kind:'skillEffect',actor,cast,action,skill});
         // 三箭读同一份命中时库存；额外箭只触发直击，不额外生成通用命中。
@@ -479,10 +486,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if(signal?.kind==='comboCast')battle.dispatch({kind:'combo',actor,cast,action,skill});
     }
     for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action, skill });
-    if (signal?.kind === 'hellfire') {
-      if (signal.spent) battle.dispatch({ kind: 'hellfire', actor, cast, action, skill, target: 'spent', count: signal.spent });
-      if (signal.gained) battle.dispatch({ kind: 'hellfire', actor, cast, action, skill, target: 'gained', count: signal.gained });
-    } else if (signal && signal.afterHit === undefined) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
+    if (signal && signal.kind!=='hellfire' && signal.afterHit === undefined) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     if (row.windGained) battle.dispatch({ kind: 'wind', actor, cast });
     for (const [element, count] of Object.entries(resources.gained)) if(element!==early&&!(element==='风'&&signal?.kind==='bond'&&signal.afterHit&&!resources.paid.风))battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
     if (Object.keys(resources.paid).length || Object.keys(resources.gained).length) {

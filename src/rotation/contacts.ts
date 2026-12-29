@@ -14,6 +14,7 @@ export function playerDuration(timing:RotationTiming,player:number) {
 }
 
 export function componentDuration(d:DamageComponent,timing:RotationTiming) {
+  if(d.nativeElementId===104001351&&timing.fps===60&&timing.players?.[1]===207)return frameMs(20+207);
   if(timing.fps===60&&d.nativeSkillId==='19900342')return frameMs(38+timing.frames);
   if(timing.fps===60&&d.nativeSkillId==='19900343')return frameMs(75+timing.frames);
   if(d.nativeSkillId==='10800210')return waterTiming(d,timing)?.duration??playerDuration(timing,0);
@@ -514,6 +515,19 @@ export function contactSchedule(parts:readonly Part[],
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
   if(owner==='10800210')return waterSchedule(parts,timings,duration);
+  if(owner==='10400149'&&timing.fps===60&&first.component.nativeElementId===104001351&&parts.length===1&&
+    first.component.hits===3&&!parts[0].skipped&&duration===frameMs(227)){
+    // 成功招架第3帧得层，第20帧按攻击键，三击和后摇均相对反击播放器。
+    return {owner,player:1,baseFrame:20,charge:frameMs(20),tail:1,last:0,paidAt:undefined,
+      events:[19,24,30].map((f,hit)=>({index:0,hit,at:frameMs(20+f)}))};
+  }
+  if(owner==='10400111'&&timing.fps===60&&first.component.nativeElementId===104001141&&duration===frameMs(271)&&
+    parts.length<=2&&(!parts[1]||parts[1].part.component.ghostHand==='jump'&&!parts[1].part.delayMs&&!parts[1].part.beforeAction)){
+    const events:Contact[]=[{index:0,hit:0,at:frameMs(33)}];
+    const hand=parts[1];
+    if(hand)for(const [hit,f] of (hand.skipped?[36]:hand.part.component.hitFrames??[]).entries())events.push({index:1,hit,at:frameMs(f)});
+    return {owner,player:Number(fastHeavy),charge:0,tail:parts.length,last:0,paidAt:undefined,events};
+  }
   if(owner==='10400110'&&fastHeavy&&first.component.block==='10400101:3'&&timing.fps===60&&duration===frameMs(376)){
     const frames=[[58],[64,70],[118,125,132],[139,146,153]];
     if(parts.length!==4||parts.some(({part,skipped,derived},i)=>skipped||derived||i&&(part.delayMs||part.beforeAction)||
@@ -719,7 +733,9 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
     : owner==='10400110'&&(player===0||player===3)?[player===3?third(126,162):third(186,222),{player,start:player===3?170:223,end:player===3?499:553,inputs:'A123'}]
     : owner==='10400112'&&!player?[third(79,115),{player:0,start:80,end:195,inputs:'A123'}]
     : owner==='10400113'&&!player?[third(294,330),{player:0,start:296,end:437,inputs:'A123'}]
-    : owner==='10400149'&&player===1?[third(32,40),...bridgeWindows[owner]??[]]
+    : owner==='10400149'&&player===1?[third(32,40),{player,start:37,end:366,inputs:'A123'}]
+    : owner==='10400125'&&!player?[{player,start:40,end:135,target:'10400111',index:1,inputs:'A'}]
+    : owner==='10400111'?[{player,start:player?62:60,end:player?267:265,inputs:'A123'}]
     : owner==='10400105'?[{player:0,start:85,end:332,inputs:'A123'}]
     : owner==='10101010'&&player<2?[{player,start:75,end:100,target:owner,index:1-player,inputs:'A1'},{player,start:100,end:player?310:322,inputs:'A123'}]
     : owner==='10101010'?[{player,start:64,end:274,target:'10101001',index:1,inputs:'A'}]
@@ -760,6 +776,7 @@ export function matchesBridge(w:BridgeWindow,next:RotationSegment) {
   const d=next.parts?.[0]?.component??next.component;
   if (next.source!=='hero' || next.delayMs || next.prerequisiteMissing || d.pickup || d.mark || d.secondary) return false;
   if(d.nativeElementId===104001106||w.target==='10400103')return d.nativeElementId===104001106&&w.target==='10400103'&&w.index===0;
+  if(w.target==='10400111')return d.nativeElementId===104001141&&w.index===1;
   if(w.target==='10100705')return d.block==='10100701:2';
   if(w.target==='10101010')return d.nativeElementId===101010004;
   if(w.target==='10101001')return d.nativeElementId===101010124;

@@ -16,6 +16,8 @@ export interface FormMemory {
   ruby?: {charges:number;unlimited:number;supplyAt:number;next:number;chain:boolean;reloadUntil:number;seventhUntil:number;started:boolean;unlimitedEnd:number};
   bond?: {charge:number;bonded:boolean;until:number;canFollow:boolean};
   fire?:number;
+  fireRefill?:boolean;
+  derivedJump?:boolean;
   seeds?:import('./seeds').SeedInventory;
 }
 type RuleFactory = (grade: number, casts: Casts, entries: readonly AxisEntry[], lastMark?: string, memory?:FormMemory) => FormRule;

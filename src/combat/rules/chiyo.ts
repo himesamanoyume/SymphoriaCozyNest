@@ -1,6 +1,6 @@
 import type { DamageComponent } from '../../logic/skills';
 import type { AttackPattern } from './segmentPatterns';
-import type { FormRule } from '../engine/heroActions';
+import type { ActionSignal, FormRule } from '../engine/heroActions';
 import { actionOf } from '../engine/casts';
 
 // 4.2.1 组零对敌判定，帧号相对各播放器。普三按四次连按，普五、星决按播放器 0。
@@ -38,18 +38,37 @@ export const handOptions = {
   jump:   { row: 6, name: '跃击', stages:[[[36,576,624],[61,577,625],[66,577,625],[71,577,625],[76,577,625],[82,577,625]]] },
 } as const;
 
+export const handSpendFrame={third:[17,12,10,12],fourth:[7],fifth:[24],jump:[7]} as const;
+type FireState={fire?:number;fireRefill?:boolean;derivedJump?:boolean};
+
+/** 预检使用私有副本，排轴只在实际到达支出、获得和监听节点时写回。 */
+export function settleFire(state:FireState,phase:'spend'|'gain'|'arm',signal:ActionSignal){
+  const before=state.fire??0;
+  if(phase==='arm'){
+    if(signal.armRefill)state.fireRefill=true;
+  }else if(phase==='spend'&&signal.spent&&before){
+    state.fire=before-1;
+    if(!state.fire&&state.fireRefill){state.fire=6;state.fireRefill=false;return 6;}
+  }else if(phase==='gain'&&signal.gained){
+    state.fire=Math.min(6,before+signal.gained);
+    return state.fire-before;
+  }
+  return 0;
+}
+
 /** 业火是主控个人资源，和全队共享的暗印记分别记账。协同为可选操作，未录入不代按。 */
-export function chiyoForm(grade: number, casts: { start: boolean; cast: number }[],memory?:{fire?:number}): FormRule {
-  let fire = memory?.fire??0, remaining = 0;
+export function chiyoForm(grade: number, casts: { start: boolean; cast: number }[],memory?:FireState): FormRule {
+  const preview:FireState={fire:memory?.fire??0,fireRefill:memory?.fireRefill};
+  let remaining=0, counter=!!memory?.derivedJump;
   let window: DamageComponent['ghostHand'];
   return { useContactFrames: true, before(action, inventory) {
     const d = action.row.component, kind = actionOf(d), hand = d.ghostHand;
     const step = casts[action.parent];
-    const before = fire;
+    const before = preview.fire!;
     let spend = 0, gain = 0;
     if (hand) {
       if (hand !== window || !remaining) { action.blocked = '鬼手需紧接对应普攻或跃击，且不能超过连按次数'; return; }
-      if (!fire) { action.blocked = '业火不足，鬼手未触发'; return; }
+      if (!before) { action.blocked = '业火不足，鬼手未触发'; return; }
       const stage=d.handStages?.[handOptions[hand].stages.length-remaining]??d;
       remaining--;
       spend = 1;
@@ -57,25 +76,24 @@ export function chiyoForm(grade: number, casts: { start: boolean; cast: number }
       if (hand === 'fifth' && grade >= 2) gain = 2;
     } else {
       if (!step.start) return;
-      window = kind === '跃击' ? 'jump' : d.basicStage === 3 ? 'third' : d.basicStage === 4 ? 'fourth' : d.basicStage === 5 ? 'fifth' : undefined;
+      window = kind === '跃击' && counter ? 'jump' : d.basicStage === 3 ? 'third' : d.basicStage === 4 ? 'fourth' : d.basicStage === 5 ? 'fifth' : undefined;
+      counter=kind==='极限反击';
       remaining = window ? handOptions[window].stages.length : 0;
-      if (kind === '星携技') gain = grade >= 1 ? 3 : 2;
-      if (kind === '完美招架') gain = 2;
-      if (kind === '星鸣技') gain = 3;
-      if (kind === '星决技') {
-        // 星决正文只写命中获得 4 层，六定弦另写消耗全部后回满；不为低定弦虚构消费。
-        if (grade >= 6) spend = fire;
-        gain = grade >= 6 ? 6 : 4;
-      }
-      if (d.block === '10400101:3') {
+      if (d.nativeElementId===104001446) gain = grade >= 1 ? 3 : 2;
+      if (d.nativeElementId===104001351) gain = 2;
+      if (d.nativeElementId===104001168) gain = 3;
+      if (d.nativeElementId===104001095) gain = 4;
+      if (d.nativeElementId===104001115) {
         gain = grade >= 2 ? 4 : 3;
         if (grade >= 2 && !action.row.produce.暗) action.row = { ...action.row, produce: { ...action.row.produce, 暗: 1 } };
       }
     }
     if (!spend && !gain) return;
-    fire = Math.min(6, fire - spend + gain);
-    if (memory) memory.fire=fire;
-    action.signal = { kind: 'hellfire', spent: spend, gained: fire - before + spend };
-    action.note = `业火 ${before} → ${fire} 层。${hand && (inventory.暗 ?? 0) >= 2 ? '持有至少两枚暗印记，鬼手伤害提高50%，不消耗暗印记。' : ''}`;
+    const signal:ActionSignal={kind:'hellfire',spent:spend,gained:gain,armRefill:kind==='星决技'&&grade>=6,beforeContact:kind==='完美招架'};
+    signal.refill=settleFire(preview,'spend',signal);
+    signal.gained=settleFire(preview,'gain',signal);
+    settleFire(preview,'arm',signal);
+    action.signal=signal;
+    action.note = `业火 ${before} → ${preview.fire} 层。${signal.refill?'业火耗尽，六定弦回满一次。':''}${hand && (inventory.暗 ?? 0) >= 2 ? '持有至少两枚暗印记，鬼手伤害提高50%，不消耗暗印记。' : ''}`;
   } };
 }
