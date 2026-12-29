@@ -298,6 +298,35 @@ def verify_framework(root, methods, tables):
         locate('TriggerElement','CheckCondition',138,0x1951e70)
         locate('TriggerElement','CanTriggerCondition',137,0x19518a0)
         locate('TriggerElement','TriggerEventElementHandler',137,0x1956f40)
+        locate('TriggerElement','Combine',135,0x1952b60)
+        for method,entry in zip([m for m in methods if m['owner']==WORLD+'TriggerElement' and m['name']=='Trigger'],
+                                [0x1956fc0,0x1957040],strict=True):
+            count=len(method['params'])
+            check(main[int(method['token'],16)-0x06000001-138]==entry and entry in starts and
+                  count==(2 if entry==0x1956fc0 else 3),'Trigger overload')
+            gameplay['TriggerElement.Trigger/'+str(count)]=hex(entry)
+        # The two-argument call counts. Zero and finish explicitly bypass that step.
+        # A positive cap marks the listener free before iterating its effects.
+        for site,op,args in [
+            (0x1952c17,'call','0x18af250'),(0x1952c6d,'xor','edx, edx'),(0x1952c6f,'call','0x18bd5b0'),
+            (0x195655a,'mov','r14, qword ptr [rbx + 0x258]'),(0x19565a0,'mov','ebp, dword ptr [rdi + 0x78]'),
+            (0x19565e9,'mov','esi, dword ptr [rdi + 0x84]'),(0x195662f,'mov','eax, dword ptr [rdi + 0x28]'),
+            (0x1956637,'mov','r9d, eax'),(0x195663f,'mov','r8d, esi'),(0x1956642,'mov','edx, ebp'),(0x1956647,'call','0x196f250'),
+            (0x196f2b0,'mov','dword ptr [rbx + 0x18], ebp'),(0x196f2b3,'mov','dword ptr [rbx + 0x1c], esi'),
+            (0x196f2b6,'mov','dword ptr [rbx + 0x14], edi'),(0x196f2b9,'mov','dword ptr [rbx + 0x10], 0'),
+            (0x196f4f1,'cmp','dword ptr [rbx + 0x14], 0'),(0x196f4f5,'je','0x196f50f'),(0x196f4f7,'cmp','dword ptr [rbx + 0x14], 1'),
+            (0x196f4fb,'mov','eax, dword ptr [rbx + 0x1c]'),(0x196f4fe,'jne','0x196f512'),(0x196f502,'jne','0x196f512'),
+            (0x196f504,'mov','eax, 1'),(0x196f50f,'mov','eax, dword ptr [rbx + 0x18]'),
+            (0x1951981,'mov','rcx, qword ptr [rdi + 0x258]'),(0x1951993,'call','0x196f140'),(0x19519ea,'je','0x1951db5'),
+            (0x196f183,'call','0x196f4b0'),(0x196f188,'cmp','eax, -1'),(0x196f18d,'mov','al, 1'),
+            (0x196f19f,'cmp','eax, dword ptr [rbx + 0x10]'),(0x196f1a2,'setg','al'),
+            (0x1954b0e,'xor','r9d, r9d'),(0x19559ba,'xor','r9d, r9d'),(0x19559c9,'call','0x1957040'),
+            (0x195701f,'mov','r9b, 1'),(0x195702b,'call','0x1957040'),(0x1957062,'movzx','esi, r9b'),
+            (0x19572a6,'test','sil, sil'),(0x19572a9,'je','0x19572eb'),(0x19572bd,'call','0x196f200'),
+            (0x196f241,'inc','dword ptr [rbx + 0x10]'),(0x19572d4,'call','0x196f2e0'),(0x196f323,'call','0x196f4b0'),
+            (0x196f32a,'jle','0x196f34e'),(0x196f333,'mov','ebx, dword ptr [rdi + 0x10]'),(0x196f345,'setge','al'),
+            (0x19572db,'je','0x19572eb'),(0x19572e0,'mov','dl, 1'),(0x19572e5,'call','0x18bd5b0'),
+            (0x18bd601,'mov','byte ptr [rdi + 0x110], bl'),(0x18bbb01,'movzx','eax, byte ptr [rbx + 0x110]')]:operation(site,op,args)
         # With an event timestamp: readiness precedes the condition list. Only a passed check and
         # a completed interval counter write the timestamp; a failed roll returns to the iterator.
         for site,op,args in [
@@ -382,6 +411,28 @@ def verify_framework(root, methods, tables):
         locate('BaseElement','get_isLasting',134,0x18bbcf0)
         locate('BaseElement','get_isRemote',134,0x18bbe50)
         locate('BaseElement','get_p_executor',134,0x18bc3d0)
+        for name,entry in [('get_p_attacker',0x18bc200),('get_p_source',0x18bc550),('get_free',0x18bbac0),('set_free',0x18bd5b0),
+                           ('get_elementConfigId',0x18bb590),('get_elementId',0x18bb5e0),('get_combineNumber',0x18bb290),('get_combineType',0x18bb2e0)]:
+            locate('BaseElement',name,134,entry)
+        # A damage event carries one executor. Selector 1 directly uses it, whereas 19 resolves
+        # another handle from the sender. Do not equate that query with an area of effect.
+        for site,op,args in [
+            (0x18bc241,'mov','rax, qword ptr [rbx + 0x10]'),(0x18bc591,'mov','rax, qword ptr [rbx + 0x28]'),
+            (0x18bb5d1,'mov','eax, dword ptr [rbx + 0xd8]'),(0x18bb621,'mov','eax, dword ptr [rbx + 0x140]'),
+            (0x18bb2d1,'mov','eax, dword ptr [rbx + 0x108]'),(0x18bb321,'mov','eax, dword ptr [rbx + 0xf8]'),
+            (0x18a55bd,'mov','rax, qword ptr [rdx + 0xd38]'),(0x18a55d3,'mov','qword ptr [rsp + 0x48], rax'),
+            (0x18a55db,'mov','r8, qword ptr [rdx + 0xd48]'),(0x18a55f2,'mov','qword ptr [rsp + 0x58], rax'),
+            (0x18a55fa,'mov','r8, qword ptr [rdx + 0xd28]'),(0x18a560e,'mov','qword ptr [rsp + 0x50], rax'),
+            (0x18a6333,'mov','rbx, qword ptr [rsp + 0x58]'),(0x18a6338,'mov','r14, qword ptr [rsp + 0x48]'),
+            (0x18a633d,'mov','r13, qword ptr [rsp + 0x50]'),(0x18a6361,'mov','r9, rbx'),(0x18a6364,'mov','r8, r14'),(0x18a6367,'mov','rdx, r13'),
+            (0x202d946,'mov','r15, r9'),(0x202d949,'mov','r14, r8'),(0x202d94c,'mov','r12, rdx'),
+            (0x202db2f,'mov','r8, r15'),(0x202db37,'mov','rdx, r14'),(0x202db3a,'mov','rcx, r14'),
+            (0x202db92,'mov','r8, r15'),(0x202db9a,'mov','rdx, r12'),(0x202db9d,'mov','rcx, r12'),
+            (0x202dbad,'cmp','byte ptr [rax + 0xc], 0'),(0x202dbd1,'mov','r9d, 0x37'),(0x202dbe5,'call','0x207e1c0'),
+            (0x18a0dc6,'mov','rax, qword ptr [rdx + 0xd38]'),(0x18a0df9,'mov','r8, qword ptr [rdx + 0xd48]'),(0x18a0e2d,'mov','r8, r15'),
+            (0x18a3eff,'mov','rax, qword ptr [r8 + 0xd48]'),(0x18a3f6c,'mov','rax, qword ptr [r8 + 0xd38]'),
+            (0x1c120e4,'mov','ebx, dword ptr [rbx + 0x3d4]'),(0x1c12101,'jmp','0x1cda860'),(0x1cda8f2,'mov','rcx, qword ptr [rcx + 0x80]'),
+            (0x1cda8fb,'call','0x7faa160'),(0x16e6fc1,'mov','rax, qword ptr [rbx + 0x10]'),(0x197bbf6,'jmp','0x197b861')]:operation(site,op,args)
         locate('DamageElementBase','get_iConfig',132,0x190aba0)
         locate('DamageElementBase','Lens.Framework.Utility.IDamageElementBase.get_config',132,0x1909180)
         locate('BaseElement','set_isLasting',134,0x18bd8b0)
@@ -1301,6 +1352,9 @@ def verify_framework(root, methods, tables):
                         sender='0x28',executorFallback='0x20',elementMask=1,remoteSkipsCritical=True,damageConfig='0x320'),
                     dotCombine=dict(lastingOverride=True,configComparison='0x18a3780',replace=3,merge=4,keepExisting=5,removalQueue='0x50'),
                     independentInstances=dict(mode=1,keySlot=62,limitSlot=52,evict='first matching entry',insert='0x189fb90'),
+                    triggerLimit=dict(counter='0x258',unlimited='cap < 0',normal='count < cap',release='count >= positive cap before effects',free='0x110'),
+                    damageDispatch=dict(primary='0xd38',secondary='0xd28 conditional',other='0xd48',additionalEvent=55,
+                        target1='event +20',target3='global +208, id +3d4',target19='sender +10 +18 virtual +1c8, single'),
                     elementEvents=dict(constructor='0x790c920',dispatch='0x207def0',conditionModes=['all','any','none','not all'],
                         skillStart=5,skillStop=6,stopHandler='0x19d5e40',hit=2,critical=25,removal=12,
                         limits='stop path can skip player lookup; hit excludes types 5/11 and config slot 4; removal requires slots 60 and not 68'),

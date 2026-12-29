@@ -86,6 +86,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   const fastImpact=new Map<string,number[]>();
   const heatWaits=new Map<string,number[]>();
   const procTimes=new Map<string,number[]>();
+  const surgeTimes=new Map<string,number[]>();
   type Trigger=Parameters<RotationRunner['triggerBoundary']>[1];
   const triggerTimes=new Map<string,Map<Trigger,number[]>>();
   const maple=input.actors.find(m=>m.heroId==='199008'&&(m.grade??0)>=2);
@@ -153,6 +154,9 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const body=a.component.mapleField?parts.filter(p=>p.part.component.key!==a.component.mapleField!.key):
       a.component.nativeSkillId==='10800342'?parts.filter(p=>p.part.component.category!=='闪电球'):parts;
     const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : split??contactSchedule(body,input.data.skills,duration);
+    if((pet||a.source==='pet')&&input.actors.find(m=>m.index===a.actor)?.petCombat?.factors.some(f=>/^53206[234]$/.test(f.id))){
+      surgeTimes.set(a.id,[...new Set(schedule?schedule.events.filter(e=>!pet||e.index===parts.length).map(e=>e.at):[duration])]);
+    }
     if((pet||a.source==='pet')&&input.actors.find(m=>m.index===a.actor)?.petCombat?.traits.some(t=>t.id==='5101515')){
       procTimes.set(a.id,schedule?schedule.events.filter(e=>!pet||e.index===parts.length).map(e=>e.at):[duration]);
     }
@@ -271,6 +275,11 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
           for(const at of runner.replacementTimes(action,ready,limit))delays.add(Math.ceil(at-runner.timeMs));
         }
         for(const at of heatWaits.get(action.id)??[])if(at>ready&&at<limit)delays.add(at-runner.timeMs);
+        // 稳健每十秒开始一次。下一轮可从任一击准确切入，避免只考虑整招提前或推迟。
+        for(const offset of surgeTimes.get(action.id)??[]){
+          const due=(Math.floor((ready+offset)/10000)+1)*10000;
+          if(due<=limit)delays.add(due-offset-runner.timeMs);
+        }
         if(action.source==='pet'||procTimes.has(action.id))for(const {due} of runner.petCooldowns(action.actor)){
           for(const at of procTimes.get(action.id)??[Math.max(...impact.get(action.id)!)])
             if(due<=limit&&due-at>ready)delays.add(Math.ceil(due-at-runner.timeMs));

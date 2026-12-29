@@ -971,6 +971,10 @@ verify(inputLinks(10400149,0,10400149).some(t=>same(t,[20,348,1,0,0,'A','011']))
   same(inputLinks(10400125,0,10400111),[[40,135,1,0,0,'A','301']])&&!refs(104001641,10400111,0).length&&
   same(refs(104001626,10400149,0).map(t=>t.group),[1,2,3]),'招架与反击跃击跳转');
 const refill=object(104001601);
+const exhausted=object(104001541);
+verify([refill,exhausted].every(t=>t.combine==='3'&&t.counter==='1'&&t.frequency==='1'&&t.triggerTimes==='1'&&t.triggerInv==='0')&&
+  object(104001132).combine==='4'&&object(104001602).combine==='3','业火合层及四弦六弦监听替换、计数和触发间隔');
+verify(same(raw.inventory.filter(t=>t.triggerType==='1'&&t.triggerEvent==='55').map(t=>t.el),[510200701]),'伤害附加事件55仅见独立触发器');
 const removalListeners=raw.inventory.filter(x=>x.triggerType==='1'&&x.triggerEvent==='12').map(x=>({el:x.el,row:x.row,name:x.name,
   conditions:raw.conditions.filter(t=>t.skill===x.id&&t.path.startsWith(x.path+'.get_triggerConditionList')).map(t=>t.params)}));
 verify(removalListeners.length===11&&removalListeners.filter(t=>t.conditions.some(c=>c[0]===13)).length===10&&
@@ -2020,7 +2024,8 @@ const jointProcs=petAudit.flatMap(({pet})=>{
   const direct=basicDamage.find(t=>t.skill===id&&t.el===el&&!t.player&&!t.group);
   const shot=jointShots.find(s=>s.id===id)?.shots[0];
   const at=direct?ms60(direct.frame):ms60(shot!.frame)+shot!.delay;
-  verify(damage?.damageType==='1'&&damage.types?.includes(22)&&fpsBySkill.get(id)===60&&trigger.triggerEvent===(trait.id==='5101206'?'25':'2')&&
+  verify(trigger.counter==='-1'&&trigger.triggerTimes==='1'&&trigger.triggerInv===(trait.id==='5101515'?'500':'0')&&
+    damage?.damageType==='1'&&damage.types?.includes(22)&&fpsBySkill.get(id)===60&&trigger.triggerEvent===(trait.id==='5101206'?'25':'2')&&
     target===(trait.id==='5101226'?1:19)&&conditions.every(c=>c[0]===10000||c[0]===8&&c[1]===34&&damage.types?.includes(34)),`合击本人伤害和触发限制 ${id}`);
   const levels=data.joint!.pets[pet].levels.map(level=>{
     const team=assembleTeam(catalog,[{heroId:'107001',level:100,grade:0,pet,equipment:[],petBuild:{level,innate:null,learned:[],potentials:{},shiny:false,shinyFactor:null}}]);

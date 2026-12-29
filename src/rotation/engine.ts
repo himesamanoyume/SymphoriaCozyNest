@@ -3033,7 +3033,7 @@ export class RotationRunner {
     }
 
     const roll = pet && techniqueRoll(pet,history,start,castMarks,false,end);
-    const onPetHit=pet?.traits.some(t=>t.id==='5101204'||schedule&&contactDots.has(t.id));
+    const onPetHit=pet?.traits.some(t=>t.id==='5101204'||t.id==='5101515'||schedule&&contactDots.has(t.id));
     let stopKey:symbol|undefined;
     const nebula=pet?.traits.some(t=>t.id==='5101604');
     const bleed=roll&&schedule?.player===0&&timing?.fps===60?bleedTiming[schedule.owner]:undefined;
@@ -3713,18 +3713,18 @@ export class RotationRunner {
         }
         const interval=pet?.traits.some(t=>t.id==='5101604')?5000:
           phase==='contact'&&part.component.element==='木'&&actor.petCombat?.traits.some(t=>t.id==='5101515')?500:0;
-        const trial=interval?gateRoll(actor.index,end,interval,interval===5000?nebulaChance:randomAbove(8500),history.procCooldowns):undefined;
-        const applied:string[]=[];
+        const chance=interval===5000?nebulaChance:randomAbove(8500);
         // 附伤只结算实际命中的目标，不转移给旁边的敌人，也不回流到命中、产印或回能。
         for (const enemy of waveAlive(state,state.waveIndex)) {
-          // 目标 19 从发起者取得单个目标。以原命中中首个存活者估算，不对整片敌人重复施加。
-          if(interval===5000&&applied.length)break;
           if (!sourceRoll.direct.has(enemy.instance)||(phase==='application'||phase==='contact')&&!parentTargets.includes(enemy)) continue;
           const snap=snapshotFor(partKind,enemy,part);
           const mods=snap.mods;
           const lost=harvest && !parentTargets.includes(enemy)?0:enemy.maxHp-enemy.hp;
           const extras=sourceRoll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,sourceRoll.usesTags?ailments(enemy):undefined,phase,end);
-          if(trial&&extras.length)applied.push(enemy.instance);
+          if(!extras.length)continue;
+          // 每个伤害事件只有一个受击对象。群攻按受击顺序估算，前一目标成功后，
+          // 同一来源的后续目标只能在尚未进入冷却的分支抽取。技能停止则只派发一次。
+          const trial=interval?gateRoll(actor.index,end,interval,chance,history.procCooldowns):undefined;
           // 五跳和结束段是同一次触发，二者都按本击之前尚未生效的概率建时钟。
           const vacant=1-curseMass(enemy.curses,end);
           for (const {component,damage,outcomes,periodic,layerResults} of extras) {
@@ -3754,9 +3754,8 @@ export class RotationRunner {
             paymentBefore=undefined;
           }
           if ((phase==='all'||phase==='application')&&inflictsBleed(partSkillId))enemy.bleedUntil=end+30000;
-        }
-        if(trial&&applied.length){
-          this.commitTrial(history,trial,applied,end);
+          if(trial)this.commitTrial(history,trial,[enemy.instance],end);
+          if(interval===5000)break;
         }
       }
     };

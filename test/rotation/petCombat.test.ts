@@ -635,6 +635,41 @@ it('星云、确定裂伤、再次星云：首次快照须保留未附伤但已�
   expect(mass(1,1)).toBeCloseTo(1-p-(1-4*p)*p,12);
 });
 
+it('植物毒素同帧三目标共用成功冷却，前面失败才继续抽；引火与撕裂按每次受击计算',()=>{
+  const enemies=['甲','乙','丙'].map(name=>({...foe,id:name,name}));
+  for(const [id,name,p] of [['500896','中毒',.1499],['500214','燃烧',.0999],['500490','撕裂之爪',.1999]] as const){
+    const {input,build}=sample(id);
+    const cast=realCast(id,build)[0];
+    const both={...cast,targets:3,parts:cast.parts!.map(t=>({...t,targets:3}))};
+    const config={...input,segments:[both],waves:[{...input.waves[0],enemies}]};
+    const run=simulateRotation(config);
+    const first=run.rows.filter(r=>r.componentName===name).slice(0,3);
+    expect(first.map(r=>r.calculations![0].enemyName)).toEqual(['甲','乙','丙']);
+    for(const [i,r] of first.entries()){
+      const mass=r.calculations![0].outcomes!.reduce((n,o)=>n+o.probability,0);
+      // 引火六击为第 40、47、52、59、71、88 帧，均早于首跳的第 100 帧。
+      const surviving=id==='500214'?(1-p)**5:1;
+      expect(mass,id).toBeCloseTo(p*(id==='500896'?(1-p)**i:surviving),10);
+    }
+    expect(simulateRotation({...config,collectRows:false}).totalDamage).toBe(run.totalDamage);
+  }
+});
+
+it('植物毒素同毫秒的旧轴逐击重抽成功前的失败分支，不在冷却中追加层数',()=>{
+  const a=sample('500896'),p=.1499;
+  const hit={...a.action.parts[0],component:{...a.action.component,hits:3},targets:2};
+  const enemies=[foe,{...foe,id:'b',name:'乙'}];
+  const input={...a.input,segments:[hit],waves:[{...a.input.waves[0],enemies}]};
+  const r=simulateRotation(input);
+  for(const [i,enemy] of enemies.entries()){
+    const first=r.rows.filter(t=>t.timeMs===2000&&t.componentName==='中毒'&&t.calculations![0].enemyName===enemy.name);
+    const outcomes=first.flatMap(t=>t.calculations![0].outcomes!);
+    expect(outcomes.every(o=>o.layers===1)).toBe(true);
+    expect(outcomes.reduce((n,o)=>n+o.probability,0)).toBeCloseTo(p*((1-p)**i+(1-p)**(2+i)+(1-p)**(4+i)),10);
+  }
+  expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(r.totalDamage);
+});
+
 it('混沌星云多目标直击也只对一个目标抽取，续层与控制冷却共享',()=>{
   const a=sample('500220'),p=1999/40000;
   const both={...a.action,parts:a.action.parts.map(t=>({...t,targets:2}))};
