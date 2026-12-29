@@ -10,6 +10,7 @@ import { createJournal } from './journal';
 import { pulseSchedule } from './clock';
 import { criticalBranches, type HitGroup } from './critical';
 import { assignFrames, interleavedPair } from './interleaved';
+import { followsParent } from '../rules/maple';
 import { criticalRules } from '../rules/gear';
 import { strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/supportGear';
 import { healsAfterHit, immediateHeals } from '../formulas/healing';
@@ -294,8 +295,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         (interleaved ??= new Set()).add(index).add(pair.next);
       }
     }
-    // 继承连击与父击共享快照，不再发起施放、命中或触发装备。
-    if (row.derived === '继承连击') {
+    // 自身和继承连击均逐击跟随，不再发起施放、命中或触发装备。
+    if (index && followsParent(row)) {
       rows.push(rows[index - 1].map(part => ({ state: part.state, component: { ...component, hits: part.component.hits } })));
       continue;
     }
@@ -553,7 +554,7 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
         rows[pair.next] = second;
         continue;
       }
-      if (plan.rows[i].derived === '继承连击') {
+      if (i && followsParent(plan.rows[i])) {
         const combo = plan.rows[i].component;
         rows[i] = rows[i - 1].map(({ component, ...branch }) => ({
           component: component.hits === combo.hits ? combo : { ...combo, hits: component.hits }, ...branch,

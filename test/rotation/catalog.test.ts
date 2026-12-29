@@ -237,6 +237,25 @@ it('枫糖继承连击逐击跟随，固定攻击取枫糖面板，爆炸共用�
   expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
 });
 
+it('枫糖跟随真伤沿用命中前的暴击装备及自定义分支，首击不能预付下一层',()=>{
+  const m=character('199008',1),heavy=m.action('重击'),basic=m.action('普攻');
+  const panel={1:3000,7:5000,8:10000,229:0};
+  const stats={raw:panel,totals:panel,whiteTotals:panel,effects:[],equipment:[],sets:[],affixLevels:{},
+    axisSources:[{id:'1025',level:1,label:'暴击套装',text:''}],bundles:[],selfMods:{}};
+  const actor={...m.input.actors[0],panel,buffs:{stats}};
+  const effect={id:'attack',name:'暴击加攻',kind:'attack' as const,scope:'team' as const,value:20,stacks:3,durationMs:15000,
+    trigger:{event:'critical' as const,action:'普攻' as const}};
+  for(const effects of [[],[effect]]){
+    const input={...m.input,actors:[actor],segments:[heavy,basic],effects};
+    const r=simulateRotation(input);
+    const hits=r.rows.filter(t=>t.segmentId===basic.parts![0].id||t.segmentId===basic.id).filter(t=>t.derived==='喵喵连击');
+    // 真伤为3000×3%=90；一次暴击后3030×3%=90.9，自定义再加600得108.9。
+    expect(hits.slice(0,2).map(h=>h.damage)).toEqual([90,effects.length?100:91]);
+    expect(hits[1].calculations![0].outcomes!.map(o=>[o.probability,o.result.expected])).toEqual([[.5,90],[.5,effects.length?109:91]]);
+    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(r.totalDamage);
+  }
+});
+
 it('卡塔露只有持盾后才能在末击实付，星鸣自身产地不能倒借',()=>{
   const {plans,action,run}=character('108005',0);
   const echo=plans.find(p=>p.kind==='星鸣技')!;

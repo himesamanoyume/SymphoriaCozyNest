@@ -10,6 +10,11 @@ import { resolveHeroFormula, type HeroFormulas } from '../formulas/hero';
 const first = '19900812:cast', explicit = '19900801:2';
 const burstId = 199008412;
 
+/** 旧轴紧邻本体的显式行也按连击处理；孤立的同键行会在预检时被阻止。 */
+export function followsParent(row:{derived?:string;skipped?:string;component:DamageComponent}) {
+  return !row.skipped && (row.derived==='继承连击'||row.derived==='喵喵连击'||row.component.key===explicit&&row.component.secondary);
+}
+
 export interface MapleSource { member: number; grade: number }
 
 /** 199008405 在获得连击时取 source.ATK[4]，增加固定攻击，星鸣只检查持有状态。 */

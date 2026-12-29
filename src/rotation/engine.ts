@@ -2858,7 +2858,9 @@ export class RotationRunner {
         let killedAny = false;
         let hoofChance=0;
         const calculations: NonNullable<RotationRow['calculations']> = [];
-        const comboTargets=comboHit ? new Map<EnemyState,ActorSnapshot>() : undefined;
+        // 在派发本击事件前保存每个目标的分支；稍后结算真伤时仍检查原目标是否存活。
+        type ParentRoll={panel:ActorSnapshot['panel'];mods:TeamMods;probability:number;labels:string[]};
+        const comboTargets=comboHit ? new Map<EnemyState,{parent:ActorSnapshot;rolls?:ParentRoll[]}>() : undefined;
         for (const enemy of targets) {
           if (!enemy.alive) continue;
           if (single.castOnly) continue;
@@ -2867,7 +2869,8 @@ export class RotationRunner {
           const target = damageTarget(enemy,single.element,advantageBonus);
           if (target.broken) alreadyBroken.push(enemy.instance);
           const current = enemy === targets[0] ? snapshot : snapshotFor(scope, enemy, source,harmony);
-          comboTargets?.set(enemy,current);
+          const rolls=comboTargets && (shared||branches) ? [] as ParentRoll[] : undefined;
+          comboTargets?.set(enemy,{parent:current,rolls});
           const mods = current.mods;
           const petRoll=petStrike?jointRoll:roll;
           const strike = petRoll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts,true,end);
@@ -2883,6 +2886,7 @@ export class RotationRunner {
             });
             for(const {owner,bonus,id} of shared.gear)if(owner===action.actor&&part.source==='hero'&&branch.stacks(id))
               labels.push(`${bonus.source.label} · ${branch.stacks(id)}层`);
+            rolls?.push({panel:snap.panel,mods:snap.mods,probability,labels});
             const rolled=petRoll?.strike(enemy.instance,single,snap.panel,target,snap.mods,part.heroLevel,ailments(enemy),petContacts,false,end);
             if(!index) {panel=rolled?.panel??snap.panel;explained=snap;}
             const values=rolled?.outcomes??[{probability:1,labels:[],result:computeDamage(single,snap.panel,part.heroLevel,target,snap.mods)}];
@@ -2895,7 +2899,9 @@ export class RotationRunner {
             const extra=branch.snapshot.bonuses.slice(snapshot.bonuses.length);
             const branchPanel=current===snapshot ? branch.snapshot.panel : extra.length ? applyBonuses(stats!,[...current.bonuses,...extra]) : current.panel;
             if (!index) panel=branchPanel;
-            return {probability:branch.probability,labels:extra.map(b=>b.name),result:computeDamage(single,branchPanel,part.heroLevel,target,mods)};
+            const labels=extra.map(b=>b.name);
+            rolls?.push({panel:branchPanel,mods,probability:branch.probability,labels});
+            return {probability:branch.probability,labels,result:computeDamage(single,branchPanel,part.heroLevel,target,mods)};
           });
           // 搜索只取同一公式的数值，避免每一击都拼接完整的算式。逐击取整、暴击及奇波分支不变。
           const result = outcomes?.[0].result ?? (this.collectRows ? computeDamage(single,panel,part.heroLevel,target,mods) : undefined);
@@ -3162,17 +3168,22 @@ export class RotationRunner {
             const calculations:NonNullable<RotationRow['calculations']>=[];
             let damage=0, count=0;
             let buffs:RotationBuffSnapshot[]=[];
-            for (const [enemy,parent] of comboTargets) {
+            for (const [enemy,{parent,rolls}] of comboTargets) {
               if (!enemy.alive) continue;
               const snap=owner.index===actor.index ? parent : evaluateActorSnapshot(state,this.actorMap,owner.index,
                 {...part,actor:owner.index,panel:owner.panel,selfMods:owner.selfMods,kind:'附加伤害'},end,true,enemy,actor.index);
-              const mods=snap.mods;
-              const result=computeDamage(single,snap.panel,owner.level,damageTarget(enemy,single.element,advantageBonus),mods);
-              const expected=Math.max(0,Math.round(result.expected)),actual=Math.min(expected,enemy.hp);
+              const target=damageTarget(enemy,single.element,advantageBonus);
+              const inheritedRolls=derived!=='连击爆炸'&&rolls?.length ? rolls : undefined;
+              const outcomes=inheritedRolls?.map(({probability,labels,panel,mods})=>({probability,labels,
+                result:computeDamage(single,panel,owner.level,target,mods)}));
+              const panel=inheritedRolls?.[0].panel??snap.panel;
+              const result=outcomes?.[0].result??computeDamage(single,panel,owner.level,target,snap.mods);
+              const expected=Math.max(0,Math.round(outcomes?.reduce((sum,o)=>sum+o.result.expected*o.probability,0)??result.expected));
+              const actual=Math.min(expected,enemy.hp);
               damage+=actual;
               enemy.hp-=actual;
               if (this.collectRows) {
-                calculations.push(withExplanation({wave:state.waveIndex,enemyName:enemy.name,expected,actual,panel:snap.panel,result},
+                calculations.push(withExplanation({wave:state.waveIndex,enemyName:enemy.name,expected,actual,panel,result,outcomes},
                   this.input.attributes,snap.explanation));
                 if (!count) buffs=snap.buffs;
               }

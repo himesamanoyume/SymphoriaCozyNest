@@ -3,6 +3,7 @@ import type { DamageComponent } from '../../logic/skills';
 import type { HitGroup } from './critical';
 import { actionOf, type castSequence } from './casts';
 import { contactOf } from '../formulas/contacts';
+import { followsParent } from '../rules/maple';
 
 type Rows = ReturnType<typeof prepareAxis>['rows'];
 type Casts = ReturnType<typeof castSequence>;
@@ -12,7 +13,7 @@ type Casts = ReturnType<typeof castSequence>;
  * 继承连击只读取父击，既不触发事件也不占用命中帧。 */
 export function interleavedPair(rows: Rows, casts: Casts, index: number) {
   const first = rows[index];
-  const next = index + (rows[index + 1]?.derived === '继承连击' ? 2 : 1);
+  const next = index + (rows[index+1] && followsParent(rows[index+1]) ? 2 : 1);
   const second = rows[next];
   if (!second || first.time !== second.time || casts[index].cast !== casts[next].cast || second.parent !== first.parent + 1) return;
   const a = first.component, b = second.component;

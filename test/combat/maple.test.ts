@@ -4,6 +4,7 @@ import { axisFacts } from '../../src/combat/engine/axisFacts';
 import { teamReplay } from '../../src/combat/replayTeam';
 import { solveTeam } from '../../src/logic/teamSolve';
 import { computeDamage, DEFAULT_TARGET } from '../../src/logic/damage';
+import { evaluateAxis } from '../../src/logic/axis';
 import { bundle, data, heroes } from './fixtures/data';
 import { actionWitnesses } from '../../scripts/client/action-execution';
 
@@ -20,6 +21,21 @@ function setup(grade: number, level = 12) {
   return { get, run, skills };
 }
 const cast = '12:cast', follow = '12:seg:0', heavy = '01:seg:7', ult = '13:seg:1', field = '13:1';
+
+it('枫糖自动与旧轴连击均取对应普攻命中前的攻击层数，不提前获得第二击增益',()=>{
+  const {get,run}=setup(1);
+  const panel={1:3000,7:5000,8:10000};
+  const stats={...run(heavy).stats,axisSources:[{id:'1025',level:1,label:'暴击套装',text:''}],raw:panel,totals:panel,formulaBase:panel,preparedGear:undefined,combatAdjustments:undefined};
+  for(const manual of [false,true]){
+    const entries=[get(heavy),get('01:seg:0'),...(manual?[get('01:2')]:[])].map(row=>({...row,hits:1}));
+    const r=evaluateAxis(entries,panel,100,()=>DEFAULT_TARGET,{},{},undefined,{stats});
+    const combo=r.rows.at(-1)!;
+    // 四击前暴击次数分别服从零到三次二项分布，每层真伤多0.9，前三层取整后分别多1、2、3。
+    expect(combo.damage).toBe(90+91+91+92);
+    expect(combo.parts!.slice(0,3).map(p=>[p.probability,p.snapshot.panel[1]])).toEqual([[1,3000],[.5,3000],[.5,3030]]);
+    expect(combo.parts).toHaveLength(10);
+  }
+});
 
 it('枫糖完整普攻四段，不拼接另一轨道；二定弦不是星携自由伤害', () => {
   for (let lv = 1; lv <= 12; lv++) {
