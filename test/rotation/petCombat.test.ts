@@ -58,14 +58,15 @@ it('两页逐档对照全部直伤奇波的首发期望，排轴另结算命中�
   expect(mismatches).toEqual([]);
 });
 
-it('特技可保留印记或实付，逐档核对两页伤害、缺印回退和分享轴重放',()=>{
+it.each([false,true])('特技可保留印记或实付，逐档核对两页伤害、缺印回退和分享轴重放，心理阴影：%s',shadow=>{
   let checked=0;
   const errors:string[]=[];
   for (const id of Object.keys(builds.pets)) for (const level of [1,21,41,61,81]) {
     const skill=petTechniques(pets[id],level)[0];
     const cost=data.petTechniques?.[skill?.id]?.[skill?.descriptions[0].length-1]?.spend;
     if (!cost || !['overload','critical'].includes(cost.kind)) continue;
-    const {input,action,pet,build}=sample(id,level);
+    const {input,action,pet,build,panel}=sample(id,level,null,null,shadow?['531019']:[]);
+    if(shadow)expect(panel.factors.some(f=>f.id==='531019')).toBe(true);
     // 使用排轴实际的原行和播放器，毕业搭配已拆开的逐击行不能反代排轴动作。
     const {parsed,meta}=constructPetParsed(0,{heroId:'107001',grade:0,level:100,equipment:[],pet:id,petBuild:build},pets,builds,data,{});
     const damage=parsed[0].damage;
@@ -85,6 +86,18 @@ it('特技可保留印记或实付，逐档核对两页伤害、缺印回退和�
       const expected=evaluatePetTechnique(builds,id,pet,build,()=>target,{attributes:{},allElement:0,facts:{elapsed:0,targetLostHp:direct.total},
         payment:paid?{skill:skill.id,...cost}:undefined});
       const result=simulateRotation({...input,strict:true,segments:[give,segment]});
+      if(paid&&cost.kind==='overload'){
+        // 按原始消费框和发射顺序单独计层，末段才扣的招式按全部直击计数。
+        const before=({500037:1,500038:2,500039:2,500058:4,500067:7,500068:13,500117:4,500118:7,
+          500120:1,500247:2,500248:2,500249:2,500815:9,500816:15} as Record<string,number>)[id];
+        const hit=result.rows.find(r=>r.type==='overload')!;
+        expect(result.rows.slice(0,hit.index).filter(r=>r.skillId===skill.id&&r.type==='normal'&&!r.derived),id).toHaveLength(before);
+        if(shadow){
+          const clean=evaluatePetTechnique(builds,id,pet,{...build,learned:[]},()=>target,{attributes:{},allElement:0,payment:{skill:skill.id,...cost}});
+          const multiplier=(out:typeof clean)=>out.parts.find(p=>p.component.type==='overload')!.outcomes[0].result.breakdown.element;
+          expect(multiplier(clean)-multiplier(expected),id).toBeCloseTo(Math.min(5,before)*0.005,8);
+        }
+      }
       expect(result.completed).toBe(true);
       expect(result.rows.at(-1)?.marks[cost.element]??0).toBe(paid?0:1);
       if(paid&&id==='500120') {

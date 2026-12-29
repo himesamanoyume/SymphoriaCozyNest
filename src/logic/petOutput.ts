@@ -14,7 +14,7 @@ import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, targetMods, type EffectContext, type EffectSource } from './effects';
 import { petEffectAt, petEffectGroup, petExtraEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
-import { contactLayers, heatContact, petContactRules, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
+import { contactLayers, heatContact, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
 
 export function petTechniqueDamage(pet: PetSkillData, facts?: PetOpening['facts']): DamageComponent[] {
   return techniqueParts(petTechniques(pet)[0], facts);
@@ -121,6 +121,7 @@ export function evaluatePetTechnique(
   let contacts = 0;
   // 三种放电在第二次实际接触时付款；水共鸣在第 101 帧付款，剩三击。
   const thunder=payment?.element==='雷'?personalResonance('雷',payment.count):undefined;
+  const paidAt=payment ? petPaymentContacts[skill.id] : undefined;
   for (const [index, segment] of segments.entries()) {
     const target = targetAtCast(segment.element);
     if ((skill.id === '50013001' && index===1 || skill.id==='50013101' && !index)) {
@@ -139,13 +140,13 @@ export function evaluatePetTechnique(
       const heatDelta=(ms:number)=>(petCondition('520168',{elapsed:(startMs+ms)/1000})?.attributes?.[7]??0)-initialHeat;
       const delta=offset===undefined?0:heatDelta(offset);
       const crosses=offset!==undefined && left>1 && heatDelta(heatContact(skill.id,segment,segment.hits-1)??offset)!==delta;
-      const hits = contacts < max || crosses || thunder&&contacts<2 ? 1 : left;
+      const hits = contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : left;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
       let mods = initial;
       const contactAttributes: Record<string, number>[] = [];
-      if(thunder&&contacts>=2)contactAttributes.push({[thunder.attr]:thunder.bp});
-      if(payment&&strength&&timing!=='beforeTechnique'&&contacts>=2)contactAttributes.push({1229:strength});
-      if(payment?.element==='水'&&skill.id==='50006801'&&segment.nativeElementId===500068005)
+      if(thunder&&paidAt&&contacts>=paidAt)contactAttributes.push({[thunder.attr]:thunder.bp});
+      if(paidAt&&strength&&timing!=='beforeTechnique'&&contacts>=paidAt)contactAttributes.push({1229:strength});
+      if(payment?.element==='水'&&paidAt&&contacts>=paidAt)
         mods=mergeTeamMods(mods,{defenseReduction:waterResonance.reduction});
       if(delta)contactAttributes.push({7:delta});
       const bonus = factor?.attack(contacts);
@@ -176,48 +177,52 @@ export function evaluatePetTechnique(
       left -= hits;
     }
   }
-  // 附伤读取特技结束时已触发的目标状态，不自己再触发易伤或产生新的概率抽样。
-  let after = initial;
-  for (const effect of triggers) {
-    const layers = contactLayers(effect.id, contacts, segments);
-    after = mergeTeamMods(after, onContact(effect, layers));
-    // 特技结束即移除的绒心光线不传给额外伤害。其余持续状态按末次直伤后快照估算。
-    if (effect.id === '50075503') continue;
-    const attributes = resolvedAttributes(effect, { ...context, layers });
-    if (Object.keys(attributes).length) for (const branch of branches) addPetAttributes(branch.panel, panel.base, attributes);
+  // 同一付款的超限和灼烧读取付款命中刚结束时的层数；收割、其他附伤读取末击后的层数。
+  function afterContacts(count:number) {
+    let mods=initial;
+    const states=branches.map(({panel:basePanel,probability},i)=>({panel:{...basePanel},probability,labels:branchLabels[i]}));
+    for (const effect of triggers) {
+      const layers=contactLayers(effect.id,count,segments);
+      if (!layers) continue;
+      mods=mergeTeamMods(mods,onContact(effect,layers));
+      if (effect.id==='50075503') continue; // 绒心光线在特技结束时移除
+      const attributes=resolvedAttributes(effect,{...context,layers});
+      for(const state of states)addPetAttributes(state.panel,context.sourceBase,attributes);
+    }
+    const attack=factor?.attack(count);
+    if (attack && factor) for(const state of states){
+      addPetAttributes(state.panel,context.sourceBase,{1001:attack});
+      state.labels=[...state.labels,`${factor.name} · 攻击力+${attack / 100}%`];
+    }
+    return {states,mods};
   }
-  const finalAttack = factor?.attack(contacts);
-  if (finalAttack && factor) for (const [i, branch] of branches.entries()) {
-    addPetAttributes(branch.panel, panel.base, { 1001: finalAttack });
-    branchLabels[i] = [...branchLabels[i], `${factor.name} · 攻击力+${finalAttack / 100}%`];
-  }
-  const secondary = secondaryParts(skill.id, traits, parts, branches, panel.level, targetAtCast, after, times, opening.facts?.incomingHits);
+  const {states:final,mods:after}=afterContacts(contacts);
+  const secondary = secondaryParts(skill.id, traits, parts, final, panel.level, targetAtCast, after, times, opening.facts?.incomingHits);
   const execute = petProgram(skill)?.execute, lost = opening.facts?.targetLostHp ?? 0;
   if (execute && Number.isFinite(lost) && lost > 0) {
     // 收割只读取本次命中前已损生命，不把队友总伤、目标数量或事后伤害当成可用生命差。
     const last = segments[segments.length - 1];
-    const outcomes = branches.flatMap((branch, i) => {
+    const outcomes = final.flatMap(branch => {
       const component = executeComponent(skill.id,execute,last,lost,branch.panel['1']);
       if (!component) return [];
-      return [{ probability: branch.probability, labels: branchLabels[i], result: computeDamage(component, branch.panel, panel.level, targetAtCast(last.element), after) }];
+      return [{ probability: branch.probability, labels: branch.labels, result: computeDamage(component, branch.panel, panel.level, targetAtCast(last.element), after) }];
     });
     if (outcomes.length) parts.push({ component: outcomes[0].result.component, outcomes,
       damage: Math.round(outcomes.reduce((n, b) => n + b.result.expected * b.probability, 0)), note: outcomes[0].result.component.sourceText });
   }
   parts.push(...secondary);
+  const paid=paidAt && paidAt<contacts ? afterContacts(paidAt) : {states:final,mods:after};
   // 尾火羊、炎灼角羊正文把增幅列在超限之后。默认不倒灌超限与灼烧；提前生效仅用于对照。
-  if (payment && strength && timing === 'beforePayment') for (const [i, branch] of branches.entries()) {
+  if (payment && strength && timing === 'beforePayment') for (const branch of paid.states) {
     addPetAttributes(branch.panel, panel.base, { 1229: strength });
-    branchLabels[i] = [...branchLabels[i], `${skill.title} · 按超限前获得增幅对照`];
+    branch.labels = [...branch.labels, `${skill.title} · 按超限前获得增幅对照`];
   }
   if (payment) for (const component of petMarkDamage(payment)) {
     const target = targetAtCast(component.element);
     const overloadDamage = component.type === 'overload' && factor?.overload(target);
-    // 放电在第二击付款，第七击的减抗不能倒灌进已经结算的超限。
-    const atPayment=skill.id==='50024901'?initial:after;
-    const mods = overloadDamage ? mergeTeamMods(atPayment, { overloadDamage }) : atPayment;
-    const outcomes = branches.map((branch, i) => ({ probability: branch.probability,
-      labels: overloadDamage && factor ? [...branchLabels[i], factor.name] : branchLabels[i],
+    const mods = overloadDamage ? mergeTeamMods(paid.mods, { overloadDamage }) : paid.mods;
+    const outcomes = paid.states.map(branch => ({ probability: branch.probability,
+      labels: overloadDamage && factor ? [...branch.labels, factor.name] : branch.labels,
         result: directPetResult(component, branch.panel, panel.level, target, mods) }));
     const damage = directPetExpectation(outcomes,component.hits);
     parts.push({ component, outcomes, damage });

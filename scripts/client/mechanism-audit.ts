@@ -16,6 +16,7 @@ import {solveRotation} from '../../src/rotation/solve';
 import {computeDamage,DEFAULT_TARGET,enemyBreakBonus} from '../../src/logic/damage';
 import {executeComponent} from '../../src/logic/petOutput';
 import {heatRoutes,petPrograms} from '../../src/combat/rules/petProgram';
+import {petPaymentContacts} from '../../src/combat/rules/petHits';
 import {bridgeWindows,contactFrames,damageTags} from '../../src/data/combatRules';
 import {packPanel} from '../../src/logic/damageBatch';
 import {petEffectAt} from '../../src/logic/petEffects';
@@ -1238,6 +1239,7 @@ for(const [id,gates] of [[10800113,[[108001267,'火'],[108001262,'风']]],[10300
   }
 }
 const hitRows=new Map<string,number[]>(),petAudit=[];
+const paymentHits=new Map<number,number[][][]>();
 const damageIds=new Set<number>(raw.inventory.filter(e=>e.type==='ConfigTDamageElementParams'&&[2,101].includes(e.formula)).map(e=>e.el));
 const bySkill=group(levels,x=>String(x.skillId));
 const utilityMarks=raw.techniques.filter(id=>!data.petTechniques![id][0].parts.length&&data.petTechniques![id][0].gain).map(id=>{
@@ -1525,6 +1527,7 @@ for(const id of raw.techniques) {
     return {player:+player,agrees,expected,rows:direct.map(r=>r.row),repeatable:rows.filter(t=>t.frames>1&&t.interval<=t.frames*1000/fps).length};
   });
   const branch=branches.find(b=>b.agrees&&b.player===0);
+  if(branch&&programs[0].spend?.kind==='overload')paymentHits.set(id,branch.expected);
   const checked=[];
   if(evidence||repeat||discharge||mixed||flight||capped||seed)verify(!!branch,`特技原始五档 ${id}`);
   for(const [i,lv] of programs.entries()) {
@@ -1863,9 +1866,16 @@ const petPayments=raw.techniques.flatMap(id=>{
   const refs=costs.filter(r=>r.skill===id&&r.consume==='true');
   const scope=['bind','shock'].includes(spend.kind)?'可选控制，首击检查实付':refs.length?'有直接消费包':'弹道碰撞未定位';
   verify(refs.every(r=>+r.min===spend.count&&+r.max===spend.count),`奇波消耗数量 ${id}`);
-  return [{id,spend,scope,refs}];
+  const frame=refs.find(r=>r.player===0)?.frame;
+  const contactCounts=frame!==undefined ? paymentHits.get(id)?.map(hits=>{
+    const before=hits.filter(([t])=>t<=frame).length;
+    verify(before>0 && (petPaymentContacts[id]??hits.length)===before,`超限付款前命中数 ${id}/${frame}`);
+    return before;
+  }):undefined;
+  return [{id,spend,scope,refs,contactCounts}];
 });
 const directCosts=new Set(costs.filter(t=>raw.techniques.includes(t.skill)&&t.consume==='true').map(t=>t.skill));
+verify(petPayments.filter(p=>p.contactCounts).length===11&&petPayments.reduce((n,p)=>n+(p.contactCounts?.length??0),0)===55,'有原始消费框的超限招式及档位');
 verify(same(new Set(petPayments.filter(p=>p.refs.length).map(p=>p.id)),directCosts)&&
   same(petPayments.filter(p=>!p.refs.length).map(p=>p.id).sort(),[50005801,50011701,50011801]),'奇波消费包与弹道例外');
 const playerClocks=Array.from(db.rows('skill-timing')).filter(r=>r[1]==='OK' && +r[6]>0 && r[7]).map(r=>{
