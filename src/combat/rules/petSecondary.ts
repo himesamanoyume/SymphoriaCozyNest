@@ -5,6 +5,7 @@ interface PeriodicExtra {
   intervalMs: number;
   limit: number;
   layerId?: number;
+  keepExisting?:boolean;
 }
 interface Extra {
   periodic?: PeriodicExtra;
@@ -34,8 +35,8 @@ const procs: Record<string, Proc> = {
   '5101604': { chance: nebulaChance/4, oncePerCast: true, attacks: [poison, bleed] },
   '5101204': { chance: randomAbove(8000), attacks: [{ name: '撕裂之爪', ratio: 46, hits: 1 }] },
   '5101206': { chance: 'critical', cap: 3, attacks: [bleed] },
-  '5101319': { chance: randomAbove(7000), cap: 1, attacks: [{ name: '诅咒', ratio: 4, hits: 5, periodic:{intervalMs:2000,limit:1} },
-    { name: '诅咒 · 结束', ratio: 12, hits: 1, periodic:{intervalMs:10000,limit:1} }] },
+  '5101319': { chance: randomAbove(7000), cap: 1, attacks: [{ name: '诅咒', ratio: 4, hits: 5, periodic:{intervalMs:2000,limit:1,keepExisting:true} },
+    { name: '诅咒 · 结束', ratio: 12, hits: 1, periodic:{intervalMs:10000,limit:1,keepExisting:true} }] },
   '5101226': { chance: randomAbove(9000), cap: 1, attacks: [burning] },
   '5101515': { chance: randomAbove(8500), cap: 9, element: '木', attacks: [poison] },
 };
@@ -94,8 +95,8 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
     const snapshot=phase==='contact'?'对应直击后':skill==='50060201'?'首轮雾气命中后':source===skill&&phase==='application'?'裂伤施加时':'特技末';
     const note = `${attack.periodic ? '持续伤害按完整跳数、逐跳普通暴击' : '额外命中按普通暴击'}，按${snapshot}面板计算，不再触发附伤。百分比穿透固定为${attack.pierce?100:0}%。`
       + (source === '5101102' ? `奇波受击${incomingHits}次，每次按9.99%概率触发燃烧，重复只刷新。` : '')
-      + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '')
-      + (source === '5101319' ? '诅咒按新触发替换旧周期及结束段估算。' : '')
+      + (source === '5101226' ? '燃烧再次触发时替换旧快照并重新计时。' : '')
+      + (source === '5101319' ? '诅咒生效期间不刷新，五跳与结束段共用首次成功的快照。' : '')
       + (source === '5101604' ? '混沌星云按特技结束时抽一次，19.99%触发后冷却5秒，四选一按等概率估算，冰冻与麻痹不折算伤害。' : '');
     const component: DamageComponent = { key: `${skill}:secondary:${source}:${parts.length}`, name, label: name, ratio, hits,
       penetrationBp:attack.pierce?10000:0,
@@ -146,7 +147,7 @@ export function openingPeriodic(events:readonly {at:number;part:PetPart}[]):PetP
   let total=0,miss=1;
   const chances=events.map(e=>e.part.outcomes.reduce((n,o)=>n+o.probability,0));
   for(const [i,{at,part}] of events.entries()){
-    const {intervalMs:step,layerId,limit}=part.periodic!;
+    const {intervalMs:step,layerId,limit,keepExisting}=part.periodic!;
     const ticks=part.component.hits;
     // 聚合同层的期望跳数，避免在详情中把多次独立抽样伪装为一次触发概率。
     const counts=Array<number>(limit+1).fill(0);
@@ -175,6 +176,9 @@ export function openingPeriodic(events:readonly {at:number;part:PetPart}[]):PetP
         }
         for(let n=1;n<weights.length;n++)counts[n]+=Math.max(0,weights[n]-(expired?.[n]??0)*unrefreshed);
       }
+    }else if(keepExisting){
+      // 这五招的单次施放最长相隔 2430ms，均短于一次诅咒；不会在本次动作中到期。
+      counts[1]=ticks;
     }else{
       let kept=1,cursor=i+1;
       for(let t=1;t<=ticks;t++){
@@ -185,14 +189,14 @@ export function openingPeriodic(events:readonly {at:number;part:PetPart}[]):PetP
     const outcomes:PetOutcome[]=[];
     for(const o of part.outcomes)for(let n=1;n<=limit;n++)if(counts[n]>0){
       const result=layerId?part.layerResults![o.branch!][n-1]:singleTick(o.result,ticks);
-      const probability=o.probability*(layerId?miss:1);
+      const probability=o.probability*(layerId||keepExisting?miss:1);
       outcomes.push({...o,probability,result,expectedTicks:counts[n],...(layerId?{layers:n,
         labels:[...o.labels.slice(0,-1),`${part.component.name}${n}层`]}:{})});
     }
     const before=roundExpectation(total);
     total+=outcomes.reduce((s,o)=>s+o.probability*o.expectedTicks!*o.result.expected,0);
     if(outcomes.length)parts.push({...part,outcomes,component:{...part.component,key:`${part.component.key}:${i}`},
-      damage:roundExpectation(total)-before,note:`${at} 毫秒${layerId?'首次触发，续层沿用首次快照':'触发，后续成功时替换'}。${part.note}`});
+      damage:roundExpectation(total)-before,note:`${at} 毫秒${layerId?'首次触发，续层沿用首次快照':keepExisting?'首次触发，不续期':'触发，后续成功时替换'}。${part.note}`});
     miss*=1-chances[i];
   }
   return parts;

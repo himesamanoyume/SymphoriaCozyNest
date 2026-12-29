@@ -112,8 +112,8 @@ it('逐击独立枚举首次快照、刷新前跳伤及到期，排轴保留完�
       const success=times.filter((_,i)=>mask&(1<<i));
       const weight=chance**success.length*(1-chance)**(times.length-success.length);
       for(const [i,start] of success.entries()){
-        if(limit>1&&i)break;
-        const end=limit>1?success[success.length-1]+ticks*step:Math.min(start+ticks*step,success[i+1]??Infinity);
+        if((limit>1||id==='500096')&&i)break;
+        const end=limit>1?success[success.length-1]+ticks*step:id==='500096'?start+ticks*step:Math.min(start+ticks*step,success[i+1]??Infinity);
         for(let at=start+step;at<=end;at+=step){
           const layer=Math.min(limit,success.filter(t=>t<at).length);
           const key=`${at}:${start}:${layer}`;
@@ -637,7 +637,27 @@ it('星云长轴跨越多次到期，末跳概率守恒，精简与详细回放�
     .toBe(r.rows.filter(t=>t.timeMs<=maxMs).reduce((s,t)=>s+t.damage,0));
 });
 
-it('同一敌人的裂伤最多三层，独立搜索分支不共享刷新；概率诅咒未触发时保留旧来源',()=>{
+it('诅咒按目标保留首个成功来源，十秒到期后才可重新施加，后手只读取存活分支',()=>{
+  const a=sample('500095'),b=sample('500179'),hunter=sample('500001');
+  const actors=[a.actor,{...b.actor,index:1,buffs:undefined},{...hunter.actor,index:2,buffs:undefined}];
+  const waves=[{...a.input.waves[0],enemies:[foe,{...foe,id:'second'}]}];
+  const hit=(s:typeof a,actor:number,delayMs:number,targets=1)=>({...s.action.parts[0],actor,delayMs,targets,
+    component:{...s.action.component,hits:1}});
+  const p=.2999;
+  for(const age of [9999,10000,10001]){
+    const segments=[hit(a,0,0),hit(b,1,age-1250,2)];
+    const config={...a.input,actors,waves,segments};
+    const result=simulateRotation(config);
+    const ends=result.rows.filter(r=>r.componentName==='诅咒 · 结束');
+    expect(ends.map(r=>r.timeMs)).toEqual([11000,11000+age,11000+age]);
+    expect(ends.map(r=>r.calculations![0].outcomes![0].probability)).toEqual([p,age<10000?p*(1-p):p,p]);
+    expect(simulateRotation({...config,collectRows:false}).totalDamage).toBe(result.totalDamage);
+    const probe=simulateRotation({...config,segments:[...segments,{...hunter.action.parts[0],actor:2,targets:2}]}).rows.find(r=>r.actor===2&&r.derived==='奇波周期')!;
+    expect(probe.calculations!.map(c=>c.outcomes![1].probability)).toEqual([expect.closeTo(age<10000?p*(1-p):p,10),expect.closeTo(p,10)]);
+  }
+});
+
+it('同一敌人的裂伤最多三层，独立搜索分支不共享刷新；概率诅咒只占用空闲分支',()=>{
   const {input,action}=sample('500575');
   const runner=createRotationRunner(input);
   const cast=(id:string)=>({...action,id,parts:action.parts.map((part,i)=>({...part,id:`${id}:${i}`}))});
@@ -655,8 +675,8 @@ it('同一敌人的裂伤最多三层，独立搜索分支不共享刷新；概�
   const ends=result.rows.filter(r=>r.componentName==='诅咒 · 结束');
   const p=1-0.7001**4;
   expect(ends.map(r=>r.timeMs)).toEqual([11000,12000]);
-  expect(ends[0].calculations![0].outcomes![0].probability).toBeCloseTo(p*(1-p));
-  expect(ends[1].calculations![0].outcomes![0].probability).toBeCloseTo(p);
+  expect(ends[0].calculations![0].outcomes![0].probability).toBeCloseTo(p);
+  expect(ends[1].calculations![0].outcomes![0].probability).toBeCloseTo(p*(1-p));
   const hit=ends[1].calculations![0].outcomes![0];
   const old=periodicStacks(3,1,[{...hit,probability:1,result:{...hit.result,component:{...hit.result.component,hits:3}}}]);
   const fresh=periodicStacks(3,1,[{...hit,probability:0.5}]);

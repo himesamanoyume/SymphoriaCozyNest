@@ -45,7 +45,7 @@ import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
 import { bleedTiming, contactDots, inflictsBleed, nebulaChance, petAilmentIds, randomAbove, type ExtraPhase } from '../combat/rules/petSecondary';
 import { advancePetCycle, hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
-import { gateAffects, gateRoll, mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, targetTags, vacantLayers, type PeriodicStacks, type ProcGate } from './periodic';
+import { curseMass, gateAffects, gateRoll, mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, targetTags, vacantLayers, type CurseWindow, type PeriodicStacks, type ProcGate } from './periodic';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
   isSymphoriaWhisperHit, SYMPHORIA_WIND_MS, type SymphoriaState,
@@ -92,6 +92,7 @@ interface EnemyState extends RotationEnemy {
   instance: string;
   debuffs: Map<string, ActiveTimedBuff>;
   bleedUntil?:number;
+  curses?:readonly CurseWindow[];
   periodicAccrued:Map<number|string,number>;
   lingering:readonly TimedDamage[];
   fireworkUntil?: number;
@@ -2975,7 +2976,7 @@ export class RotationRunner {
       // 施放顺序和实际命中顺序可能不同；消费包、额外收割、周期登记不属于直接攻击。
       finalContact=schedule?[...schedule.events].reverse().map(e=>planned[e.index]).find(direct):[...planned].reverse().find(direct);
     }
-    const ailments = (enemy:EnemyState)=>targetTags(state.pets.values(),enemy.instance,end,enemy.bleedUntil,enemy.shockUntil);
+    const ailments = (enemy:EnemyState)=>targetTags(state.pets.values(),enemy.instance,end,enemy.bleedUntil,enemy.shockUntil,curseMass(enemy.curses,end));
     let petContacts=0;
     let sixth=false;
     let parentTargets:EnemyState[]=[];
@@ -3608,11 +3609,18 @@ export class RotationRunner {
           const lost=harvest && !parentTargets.includes(enemy)?0:enemy.maxHp-enemy.hp;
           const extras=sourceRoll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,sourceRoll.usesTags?ailments(enemy):undefined,phase,end);
           if(trial&&extras.length)applied.push(enemy.instance);
+          // 五跳和结束段是同一次触发，二者都按本击之前尚未生效的概率建时钟。
+          const vacant=1-curseMass(enemy.curses,end);
           for (const {component,damage,outcomes,periodic,layerResults} of extras) {
             if (!enemy.alive) break;
             if (periodic) {
               const ticks=component.hits;
-              if(!trial&&periodic.layerId!==500602035&&component.name!=='诅咒 · 结束'&&!inflictsBleed(partSkillId)){
+              if(periodic.keepExisting){
+                if(!vacant)continue;
+                for(const o of outcomes)o.probability*=vacant;
+                if(component.name==='诅咒')enemy.curses=[...enemy.curses?.filter(w=>w.until>end)??[],
+                  {until:end+ticks*periodic.intervalMs,mass:outcomes.reduce((n,o)=>n+o.probability,0)}];
+              }else if(!trial&&periodic.layerId!==500602035&&!inflictsBleed(partSkillId)){
                 const chance=outcomes.reduce((sum,o)=>sum+o.probability,0);
                 history.trials=[...history.trials?.filter(t=>t.at+t.duration>end)??[],
                   {at:end,targets:[enemy.instance],chance,bleed:periodic.layerId===14003,duration:ticks*periodic.intervalMs}];
@@ -3627,7 +3635,11 @@ export class RotationRunner {
                 dot.calculation={wave:state.waveIndex,enemyName:enemy.name,expected:0,actual:0,panel:snap.panel,result:branches[0].result,
                   rageReduction:component.type==='true'?undefined:enemy.rageReduction,rageCustom:enemy.rageCustom,...(branches.length>1||branches[0].probability!==1?{outcomes:branches}:{})};
               }
-              this.queueAilment(dot,stacks,enemy,trial?.gate);
+              if(periodic.keepExisting){
+                if(vacant===1)enemy.periodicAccrued.delete(component.name);
+                dot.stacks=stacks;
+                state.dots.push(dot);
+              }else this.queueAilment(dot,stacks,enemy,trial?.gate);
               continue;
             }
             const actual=Math.min(damage,Math.max(0,Math.round(enemy.hp)));

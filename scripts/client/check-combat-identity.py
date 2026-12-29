@@ -375,6 +375,39 @@ def verify_framework(root, methods, tables):
             (0x18ef2eb,'mov','dword ptr [rbx + 0xac], edi'),(0x18ef35a,'mov','ecx, 3'),(0x18ef35f,'call','0x45c2540'),
             (0x18ef439,'cmp','eax, dword ptr [rbx + 0x260]'),(0x18ef46e,'call','0x18eb740'),
             (0x18ed606,'cmp','eax, dword ptr [rbx + 0x260]'),(0x18ed60c,'je','0x18ed645'),(0x18ed640,'jmp','0x18eb740')]:operation(site,op,args)
+        # DotDamageElement.Parse forcibly sets isLasting, even when the raw flag is false.
+        # The damage list compares ConfigObject keys. Type 3 releases the old object, type 5
+        # releases the incoming one. The general element list has the same two branches.
+        locate('BaseElement','get_config',134,0x18bb330)
+        locate('BaseElement','get_isLasting',134,0x18bbcf0)
+        locate('BaseElement','set_isLasting',134,0x18bd8b0)
+        for site,op,args in [
+            (0x18bb371,'mov','rax, qword ptr [rbx + 0xd0]'),(0x18bbd31,'movzx','eax, byte ptr [rbx + 0x120]'),
+            (0x18bd901,'mov','byte ptr [rdi + 0x120], bl'),(0x1914319,'mov','byte ptr [rbx + 0x120], 1'),
+            (0x18a5d3e,'call','0x1899b70'),(0x1899bb1,'movzx','eax, byte ptr [rbx + 0x120]'),(0x18a5d45,'je','0x18a62e7'),
+            (0x18bb321,'mov','eax, dword ptr [rbx + 0xf8]'),(0x18998f1,'mov','eax, dword ptr [rbx + 0xf8]'),
+            (0x18a5d63,'call','0x18998b0'),(0x18a5d68,'cmp','eax, 3'),(0x18a5d6b,'je','0x18a6073'),
+            (0x18a6109,'mov','rax, qword ptr [rsi + 0xd0]'),(0x18a611c,'call','0x18a3780'),(0x18a6123,'je','0x18a6144'),
+            (0x18a6141,'mov','r12, rax'),(0x18a616c,'mov','rdx, r12'),(0x18a616f,'call','0x958a1c0'),
+            (0x18a6189,'mov','rcx, r12'),(0x18a618c,'jmp','0x18a62d0'),(0x18a62d2,'call','0x67d9c60'),
+            (0x18a62fb,'mov','rdx, rsi'),(0x18a62fe,'call','0x5530'),(0x18a5d7b,'cmp','eax, 4'),(0x18a5d7e,'je','0x18a5e61'),
+            (0x18a5f69,'mov','ecx, 0x5c'),(0x18a5f6e,'mov','r9, rsi'),(0x18a5f71,'mov','r8, rbx'),(0x18a5f7b,'call','0x6dd0'),
+            (0x18a5d89,'call','0x18998b0'),(0x18a5d8e,'cmp','eax, 5'),(0x18a5d91,'jne','0x18a62e7'),
+            (0x18a5dde,'mov','ecx, 0x23'),(0x18a5ded,'call','0x3d60'),(0x18a5e29,'mov','rax, qword ptr [rsi + 0xd0]'),
+            (0x18a5e3c,'call','0x18a3780'),(0x18a37f9,'jmp','0x3d22f30'),(0x3d22f8b,'cmp','edi, ebx'),(0x3d22fb1,'jmp','0x3d24cb0'),
+            (0x3d24d8f,'call','0x65beae0'),(0x65beae0,'cmp','ecx, edx'),(0x65beae2,'sete','al'),
+            (0x18a5e43,'jne','0x18a604f'),(0x18a6066,'mov','rcx, rsi'),(0x18a6069,'call','0x67d9c60'),(0x18a606e,'jmp','0x18a5305'),
+            (0x18a6fdd,'cmp','eax, 3'),(0x18a6fe0,'je','0x18a7452'),(0x18a754f,'cmp','eax, 3'),(0x18a7552,'je','0x18a75b1'),
+            (0x18a75c8,'call','0x958a1c0'),(0x18a75e2,'mov','rcx, r14'),(0x18a75e5,'jmp','0x18a7702'),(0x18a7704,'call','0x67d9c60'),
+            (0x18a6ffa,'cmp','eax, 5'),(0x18a6ffd,'je','0x18a737f'),(0x18a73f5,'call','0x18a3780'),(0x18a73fc,'jne','0x18a7412'),
+            (0x18a7429,'mov','rcx, rsi'),(0x18a742c,'call','0x67d9c60'),
+            # Already free or duration >= totalTime: both enqueue in +50, then event 11 before cleanup/event 12.
+            (0x18a4470,'mov','ecx, 0x40'),(0x18a4486,'jne','0x18a4551'),(0x18a44a8,'mov','ecx, 0x3a'),
+            (0x18a44bf,'mov','ecx, 0x3b'),(0x18a44d3,'comiss','xmm6, xmm0'),(0x18a44d6,'jb','0x18a43d3'),
+            (0x18a44dc,'mov','ecx, 0x41'),(0x18a44e1,'mov','r9b, 1'),(0x18a44f3,'mov','rcx, qword ptr [r13 + 0x50]'),
+            (0x18a450a,'call','0x5530'),(0x18a4526,'call','0x9408a10'),(0x18a4551,'mov','rcx, qword ptr [r13 + 0x50]'),
+            (0x18a4568,'call','0x5530'),(0x18a4584,'call','0x9408a10'),(0x18a464e,'mov','r9d, 0xb'),(0x18a465c,'call','0x207ea70'),
+            (0x18a4043,'call','0x67d9c60'),(0x18a404c,'jns','0x18a3eb0'),(0x18a4062,'mov','dword ptr [rcx + 0x18], ebx')]:operation(site,op,args)
         # Event check 0 and normal check 1 use the same list but different handler dictionaries.
         for site,op,args in [
             (0x1951da9,'xor','edx, edx'),(0x1951dae,'call','0x1951e70'),(0x1951e7a,'mov','dword ptr [rsp + 0x10], edx'),
@@ -1220,6 +1253,7 @@ def verify_framework(root, methods, tables):
                     formulaRandom=dict(unityRange=[0,10000],providerArguments=[0,10000],providerDistribution=None),
                     propertyRandom=dict(range=[0,10000],accept='sample <= formula * 10000',tagCondition=5),
                     targetElementTag=dict(condition=3,field='0x170',test='any live element contains requested tag'),
+                    dotCombine=dict(lastingOverride=True,configComparison='0x18a3780',replace=3,merge=4,keepExisting=5,removalQueue='0x50'),
                     elementEvents=dict(constructor='0x790c920',dispatch='0x207def0',conditionModes=['all','any','none','not all'],
                         skillStart=5,skillStop=6,stopHandler='0x19d5e40',hit=2,critical=25,removal=12,
                         limits='stop path can skip player lookup; hit excludes types 5/11 and config slot 4; removal requires slots 60 and not 68'),

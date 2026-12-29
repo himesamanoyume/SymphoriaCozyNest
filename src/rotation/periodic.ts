@@ -24,9 +24,15 @@ function present(trials:readonly TagTrial[],target:string,time:number,bleed:bool
   return Math.min(1,Math.max(0,1-absent));
 }
 
-export function targetTags(histories:Iterable<{trials?:readonly TagTrial[]}>,target:string,time:number,bleedUntil=0,shockUntil=0):TargetTags|undefined {
+export interface CurseWindow {until:number;mass:number}
+/** 合并类型 5 不替换。各个首次生效时间互斥，同一目标跨来源共享空闲概率。 */
+export function curseMass(windows:readonly CurseWindow[]|undefined,at:number){
+  return Math.min(1,windows?.reduce((n,w)=>w.until>at?n+w.mass:n,0)??0);
+}
+
+export function targetTags(histories:Iterable<{trials?:readonly TagTrial[]}>,target:string,time:number,bleedUntil=0,shockUntil=0,curse=0):TargetTags|undefined {
   if(bleedUntil>time)return {tagged:1,bleed:1};
-  let tags={tagged:shockUntil>time?1:0,bleed:0};
+  let tags={tagged:shockUntil>time?1:curse,bleed:0};
   for(const {trials} of histories)if(trials?.length){
     tags=combineTags(tags,{tagged:present(trials,target,time,false),bleed:present(trials,target,time,true)});
   }

@@ -351,7 +351,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind==='trait'&&['5101209','5101615'].includes(id)||kind==='factor'&&id==='536019') {
       return record('操作假设','逐目标判断裂伤或通用标签，概率按同一状态交接。雾气中毒缺通用标签，通用麻痹带该标签；自身裂伤在施加后才影响后续命中',['targetTags','priorTags','openingBranches']);
     }
-    if (kind==='trait'&&id==='5101642')return record('配置冲突','属性预检按20.01%概率增加基础攻击的20%，只作用于特技；独立零时分支同时赋予自身和搭档光伤、暴伤，起点估算',['insightChecks','openingBranches','techniqueRoll']);
+    if (kind==='trait'&&id==='5101642')return record('配置冲突','起手预检按20.01%概率增加基础攻击的20%，只作用于特技；独立零时分支同时赋予自身和搭档光伤、暴伤',['insightChecks','openingBranches','techniqueRoll']);
+    if(kind==='trait'&&id==='5101319')return record('操作假设','相同配置的诅咒未到期时忽略新触发，首次成功快照保留五跳与结束伤害；同帧先到期再施加',['curseMass','openingPeriodic','dotContacts']);
     if (kind === 'trait' && ['5101616', '5101620', '5101512', '5101639'].includes(id) && /印记/.test(clause)) {
       return record('操作假设', '队友奇波先放，仅使用已到账的印记；电锯螳第七帧自产雷早于首击', ['priorTechnique','evaluatePetTechnique']);
     }

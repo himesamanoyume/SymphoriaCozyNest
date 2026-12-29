@@ -429,6 +429,8 @@ verify(same(snapshotAudit.damage,sorted([295,18001003,18009045,18009046,18009066
   same(snapshotAudit.trigger,[19010403])&&raw.inventory.filter(x=>x.snapshot==='true').length===37,'快照配置分类与数量');
 verify([14001,14002,14003,14004,500602035].every(id=>snapshots.includes(id)),'四类持续伤害和幽幽雾气的快照开关');
 const layerDots=snapshotAudit.dot.map(id=>object(id)).filter(d=>d.formula===116);
+verify(same([14002,14004,600002015,600002018].map(id=>{const e=object(id);return [+e.combine,+e.time,+e.dotInterval,+e.endFormula];}),
+  [[3,16000,1000,0],[5,10000,2000,2],[3,16000,1000,0],[5,10000,2000,2]]),'燃烧替换、诅咒保留及结束伤害配置');
 const tagConditions=raw.propertyChecks.filter(e=>e.condition===3&&[312,100].includes(e.element));
 const targetTags=[14001,14002,14003,14004,14005,500602035,600075].map(id=>{const e=object(id);return [id,e.types,e.time];});
 verify(same(targetTags.map(([,tags])=>[tags.includes(312),tags.includes(100)]),
@@ -1967,6 +1969,8 @@ const dotContacts=petAudit.flatMap(({id,pet})=>{
     return {id,trait:trait.id,player,level:i+1,times};
   }));
 });
+const curseContacts=dotContacts.filter(e=>e.trait==='5101319');
+verify(curseContacts.length===25&&Math.max(...curseContacts.map(e=>e.times[e.times.length-1]-e.times[0]))===2430,'单次特技的全部诅咒判定早于首次到期');
 verify(dotContacts.length===95&&dotContacts.reduce((n,e)=>n+e.times.length,0)===735&&
   same([...contactDots].sort(),['5101206','5101226','5101319','5101515'])&&object(510120601).triggerEvent==='25'&&
   dotContacts.filter(e=>e.trait==='5101515').every(e=>e.times.every((at,i)=>!i||at-e.times[i-1]>=500)),'十八种逐击触发和梦华九尾追加分支、植物毒素间隔');
