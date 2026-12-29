@@ -388,7 +388,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '50012402' || id === '50012502') return record('操作假设', '按交接后持续在场，2、4、6、8秒叠层并刷新4秒，至多3层；无时刻只按一次有效脉冲', ['timedTransfers', 'petTeamBuffs']);
       if (['50071401', '50071501'].includes(id) && clause.startsWith('「蓝结晶」：')) {
         const el = id === '50071401' ? '500714006' : '500715021';
-        return record('操作假设', '仅冰刺命中时按公式2091及同档A、B、H计算降攻，来源取奇波基础攻击估算。不计减防或易伤', ['petAttackDown', `hero-damage-local:${id}:${level}:${el}`]);
+        return record('操作假设', '仅冰刺命中时按公式2091及同档A、B、H计算降攻，来源取奇波常驻攻击估算，含常驻因子与牵绊继承。不计减防或易伤', ['petAttackDown', `hero-damage-local:${id}:${level}:${el}`]);
       }
       if (['50000202', '50000302', '50000404', '50075201'].includes(id) && clause.includes('受治疗效果提高·小')) {
         return record('操作假设', '涟漪限定水属性，彩虹之雨按领域内估算；同名受疗4%只计一次，仅用于后续角色与装备治疗，不倒灌轴首奇波回复', ['petEffectGroup', 'healingReport']);

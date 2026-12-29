@@ -70,16 +70,25 @@ test('影蝠自疗与吸血分开，未录入主控轴不预付吸血，汐灵�
 });
 
 test('蓝晶刺的降攻说明随攻击潜能变化，不标成对主控生效', async ({ page }) => {
+  // 固定好胜·卓越和斗士·卓越，避免把自动推荐的变化误判为降攻公式变化。
+  await page.addInitScript(() => localStorage.setItem('symphoria.buildTeam.v1',JSON.stringify(
+    ['107001','',''].map((heroId,i)=>({heroId,level:100,grade:0,equipment:Array(5).fill(null),pet:i?null:'500715',
+      petBuild:i?undefined:{level:100,potentials:{},innate:null,shiny:false,shinyFactor:null,learned:['533012','533036']}})),
+  )));
   await page.goto('/builds');
   const pet = page.locator('.pet-build-card').first();
-  await pet.locator('.cbx-display').first().click();
-  await page.getByRole('option', { name: /蓝晶刺/ }).click();
   const skill = pet.locator('.combat-item').filter({ hasText: '蓝晶旋转' });
-  await checkEffect(pet, '蓝晶旋转', '敌方攻击力降低 7.73%');
+  const checkSpike=async (potential:number)=>{
+    const attack=(482.515*potential+450)*1.143+300+Math.floor((740.0844+6)*0.18);
+    const reduction=Math.min(1500,150+attack*5192/10000)/100;
+    await expect(pet.locator('.pet-hexagon g').filter({hasText:'攻击'}).locator('text').nth(1)).toHaveText(Math.round(attack).toLocaleString('zh-CN'));
+    await checkEffect(pet,'蓝晶旋转',`常驻攻击力 ${attack.toFixed(2)} 估算：敌方攻击力降低 ${reduction.toFixed(2)}%，持续 16 秒`);
+  };
+  await checkSpike(1.65);
   await pet.getByRole('button', { name: '攻击潜能等级：SSS', exact: true }).click();
   await expect(page.getByRole('option')).toHaveText(['F', 'E', 'D', 'C', 'B', 'A', 'S', 'SS', 'SSS']);
   await page.getByRole('option', { name: 'D', exact: true }).click();
-  await checkEffect(pet, '蓝晶旋转', '敌方攻击力降低 6.16%');
+  await checkSpike(1);
   await expect(skill).not.toContainText('对主控生效');
 });
 
