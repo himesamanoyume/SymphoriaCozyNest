@@ -387,6 +387,47 @@ def verify_framework(root, methods, tables):
             (0x193791a,'call','0x3d60'),(0x1937928,'call','0x3db08e0'),(0x193792d,'cmp','ebx, eax'),(0x193792f,'sete','al'),
             (0x3db08c6,'mov','edx, 4'),(0x3db0926,'mov','edx, 8')]:operation(site,op,args)
         check(tuple(main[48674:48676])==(0x1937880,0x1937960),'event condition 13 pair')
+        # +5c selects the operation over the list. 0 exits false on the first miss;
+        # 1 exits true on the first hit. Exhaustion returns true for 0 and 2.
+        for site,op,args in [
+            (0x19520e2,'mov','eax, dword ptr [rsi + 0x5c]'),(0x19520e5,'mov','dword ptr [rsp + 0x68], eax'),
+            (0x1952351,'mov','edx, dword ptr [rsp + 0x68]'),(0x193a706,'mov','r15d, edx'),
+            (0x193ab32,'je','0x193abe1'),(0x193ab38,'sub','ecx, 1'),(0x193ab3b,'je','0x193abb7'),
+            (0x193abb7,'test','sil, sil'),(0x193abba,'je','0x193abe6'),(0x193abbc,'mov','bl, 1'),
+            (0x193abe1,'test','sil, sil'),(0x193abe4,'je','0x193abeb'),(0x193abeb,'xor','bl, bl'),
+            (0x193ac57,'test','r15d, r15d'),(0x193ac5c,'mov','ebx, 1'),(0x193ac63,'cmp','r15d, 2'),(0x193ac67,'sete','bl'),
+            # Shared element-event constructor; the player track broadcasts use a different channel.
+            (0x790c942,'mov','r14d, r9d'),(0x790c945,'mov','rdi, r8'),(0x790c948,'mov','rsi, rdx'),(0x790c94b,'mov','rbp, rcx'),
+            (0x790c9ea,'mov','qword ptr [rax + 0x18], rbp'),(0x790c9fa,'mov','qword ptr [rbx + 0x28], rsi'),
+            (0x790ca0a,'mov','qword ptr [rbx + 0x20], rdi'),(0x790ca33,'mov','dword ptr [rbx + 0x10], r14d'),
+            (0x193ea89,'cmp','eax, dword ptr [rdi + 0x10]'),(0x207df48,'mov','rcx, qword ptr [rbx + 0x28]'),
+            (0x207df93,'mov','rcx, qword ptr [rax + 0x138]'),(0x207dfaa,'jmp','0x17fa820'),
+            (0x197b8ec,'mov','rbx, qword ptr [rbx + 0x20]'),(0x197bbb6,'mov','rcx, qword ptr [rbx + 0x28]'),
+            (0x197bbc5,'call','0x16e6f80'),(0x197bbe3,'mov','rax, qword ptr [rdx + 0x1c8]'),(0x197bbf1,'call','rax'),
+            (0x207eef5,'mov','ebx, r9d'),(0x207efe5,'mov','r9d, ebx'),(0x207eff1,'call','0x790c920'),
+            (0x207f068,'mov','dword ptr [rbx + 0x60], eax'),(0x207f0bf,'mov','dword ptr [rbx + 0x64], eax'),(0x207f0e4,'call','0x207def0'),
+            (0x19d608e,'mov','r15d, dword ptr [rdi + 0x58]'),(0x19d6092,'mov','r12d, dword ptr [rdi + 0x5c]'),
+            (0x19d60bc,'call','0x19c9b90'),(0x19c9ce4,'call','0x7faa160'),(0x19c9ceb,'je','0x19c9ee0'),
+            (0x19c9e2b,'call','0x1aa1840'),(0x19c9e42,'call','0x1aa2630'),(0x19d635d,'mov','r9d, 6'),(0x19d637b,'call','0x207eee0'),
+            (0x18a3e8c,'mov','r14, qword ptr [rbp + 0x50]'),(0x18a3f97,'mov','ecx, 0x3c'),(0x18a3fa6,'je','0x18a400b'),
+            (0x18a3faf,'mov','ecx, 0x44'),(0x18a3fbe,'jne','0x18a400b'),(0x18a3fc7,'mov','ecx, 0x76'),(0x18a3fcf,'call','0x3d60'),
+            (0x18a3fdb,'mov','edi, eax'),(0x18a3fef,'mov','r9d, 0xc'),(0x18a4000,'mov','dword ptr [rsp + 0x20], edi'),(0x18a4006,'call','0x207ea70'),
+            (0x207ea85,'mov','ebx, r9d'),(0x207eb6a,'mov','r9d, ebx'),(0x207eb76,'call','0x790c920'),
+            (0x207ebed,'mov','dword ptr [rbx + 0x60], eax'),(0x207ec12,'call','0x207def0'),
+            (0x207e1e1,'mov','r14d, r9d'),(0x207e34c,'mov','r9d, r14d'),(0x207e358,'call','0x790c920'),(0x207e6cd,'call','0x207def0'),
+            (0x18a599e,'call','0x202d930'),(0x18a6314,'call','0x18a07a0'),(0x18a636d,'call','0x202d930'),
+            (0x202da47,'mov','rsi, qword ptr [rbp + 0x320]'),(0x202da6b,'cmp','eax, 5'),(0x202da6e,'je','0x202dc91'),
+            (0x202da88,'cmp','eax, 0xb'),(0x202da8b,'je','0x202dc91'),(0x202da98,'mov','ecx, 4'),(0x202daa0,'call','0x3d60'),
+            (0x202daa7,'jne','0x202dc91'),(0x202db29,'mov','r9d, 2'),(0x202db3d,'call','0x207e1c0'),
+            (0x202db8c,'mov','r9d, 2'),(0x202dba0,'call','0x207e1c0'),
+            (0x18a0bb7,'mov','ebx, dword ptr [rcx + 0x80]'),(0x18a0c00,'call','0x68d1210'),(0x18a0c6d,'mov','ebx, dword ptr [rax + 0x88]'),
+            (0x18a0cb9,'call','0x68c8e60'),(0x18a0cf5,'mov','eax, dword ptr [rdi + 0x2d4]'),(0x18a0cfb,'subss','xmm6, xmm7'),
+            (0x18a0d0e,'comiss','xmm6, xmm0'),(0x18a0d11,'jbe','0x18a0e40'),(0x18a0db5,'mov','eax, dword ptr [rcx + 0x5c]'),
+            (0x18a0db8,'cmp','ebx, eax'),(0x18a0dba,'je','0x18a0e40'),(0x18a0e27,'mov','r9d, 0x19'),(0x18a0e3b,'call','0x207e1c0')]:operation(site,op,args)
+        for setup,event,site in [(0x19cf404,0x19cf440,0x19cf44f),(0x19d21d6,0x19d2206,0x19d2223),(0x19d3ff6,0x19d403f,0x19d404e)]:
+            operation(setup,'call','0x19d0900')
+            operation(event,'mov','r9d, 5')
+            operation(site,'call','0x207eee0')
         check(0x193c143+struct.unpack('<i',pe.get_data(0x193c13f,4))[0]==0x1937979+struct.unpack('<i',pe.get_data(0x1937975,4))[0], 'event condition 13 constructor')
         for name,entry,selector in [('CanNormalTrigger',0x1951840,1),('CanZeroTrigger',0x1951e10,2),
                                     ('CanFinishTrigger',0x19517e0,3)]:
@@ -1179,6 +1220,9 @@ def verify_framework(root, methods, tables):
                     formulaRandom=dict(unityRange=[0,10000],providerArguments=[0,10000],providerDistribution=None),
                     propertyRandom=dict(range=[0,10000],accept='sample <= formula * 10000',tagCondition=5),
                     targetElementTag=dict(condition=3,field='0x170',test='any live element contains requested tag'),
+                    elementEvents=dict(constructor='0x790c920',dispatch='0x207def0',conditionModes=['all','any','none','not all'],
+                        skillStart=5,skillStop=6,stopHandler='0x19d5e40',hit=2,critical=25,removal=12,
+                        limits='stop path can skip player lookup; hit excludes types 5/11 and config slot 4; removal requires slots 60 and not 68'),
                     worldMode=dict(provider=hex(mapping['get_WorldModeProvider']),slot=3,state=3,divisor=10000,fallback=1,tableKey=None),
                     gameplay=gameplay,scope='Static fallback only; only the listed local matches are checked. Runtime overrides are unknown.')
 
