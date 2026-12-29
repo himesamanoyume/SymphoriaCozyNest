@@ -2,7 +2,7 @@ import { selectedSkillLevel } from '../../logic/loadout';
 import type { PetBuildData } from '../../logic/petBuild';
 import { priorTechnique } from '../rules/petOpening';
 import { petPhase } from '../engine/petPhase';
-import { petAilmentIds } from '../rules/petSecondary';
+import { inflictsBleed } from '../rules/petSecondary';
 import type { AxisEntry } from '../../logic/axis';
 import { equippedSets } from '../rules/equipment';
 import { bindSupportTiming, mightRoutes } from '../rules/supportFacts';
@@ -111,7 +111,7 @@ export function planSupports(axis: AxisEntry[], mainIndex: number, heroSkills: T
       return coverage.get(id)!;
     });
     const prior = main.pet && priorTechnique(builds?.pets[main.pet]?.traits ?? [], allies, priorSkills);
-    const supply = { mark: Object.values(allies).some(n => n > 0), thunder: allies['雷'] > 0, ailment: priorSkills.some(id => petAilmentIds.has(id)) };
+    const supply = { mark: Object.values(allies).some(n => n > 0), thunder: allies['雷'] > 0, ailment: priorSkills.some(inflictsBleed) };
     for (const plan of plans) {
       if (requests.length) plan.petRequests = requests;
       if (receipts.size) plan.petReceipts = receipts.get(!!plan.petPaid);

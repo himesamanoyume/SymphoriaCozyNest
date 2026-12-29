@@ -43,9 +43,9 @@ import { abyssCritical, abyssSetup } from './abyss';
 import { advanceCritical, compileCustomEffects, criticalPanels, effectValue, receives, triggerCritical } from './customEffects';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
-import { bleedTiming, contactDots, nebulaChance, petAilmentIds, randomAbove, type ExtraPhase } from '../combat/rules/petSecondary';
+import { bleedTiming, contactDots, inflictsBleed, nebulaChance, petAilmentIds, randomAbove, type ExtraPhase } from '../combat/rules/petSecondary';
 import { advancePetCycle, hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
-import { gateRoll, mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks, type ProcGate } from './periodic';
+import { gateRoll, mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, targetTags, type PeriodicStacks, type ProcGate } from './periodic';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
   isSymphoriaWhisperHit, SYMPHORIA_WIND_MS, type SymphoriaState,
@@ -91,7 +91,7 @@ interface EnemyState extends RotationEnemy {
   baseBreakDamage:number;
   instance: string;
   debuffs: Map<string, ActiveTimedBuff>;
-  ailments: Map<string,number>;
+  bleedUntil?:number;
   periodicAccrued:Map<number|string,number>;
   lingering:readonly TimedDamage[];
   fireworkUntil?: number;
@@ -376,7 +376,7 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data'], i
     recovery:profile?.recovery,recoveryAt:0,recoveryFrom:enemy.toughness,
     preBreakBp:profile?.preBreakBp??0, initialMax:enemy.toughnessMax, breakCount:0,
     growthBp:dynamic?data.dynamicToughness?.growthBp:undefined,
-    instance, debuffs: new Map(), ailments:new Map(),periodicAccrued:new Map(),lingering:[],
+    instance, debuffs: new Map(),periodicAccrued:new Map(),lingering:[],
     baseBreakDamage:profile?.breakDurationMs ? enemyBreakBonus : 0,
     breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
     joint: profile?.joint,
@@ -414,7 +414,6 @@ function cloneEnemyState(enemy: EnemyState): EnemyState {
   return {
     ...enemy,
     debuffs: new Map(enemy.debuffs),
-    ailments: new Map(enemy.ailments),
     periodicAccrued:new Map(enemy.periodicAccrued),
     elements: [...enemy.elements],
     hpBars: [...enemy.hpBars],
@@ -2974,7 +2973,7 @@ export class RotationRunner {
       // 施放顺序和实际命中顺序可能不同；消费包、额外收割、周期登记不属于直接攻击。
       finalContact=schedule?[...schedule.events].reverse().map(e=>planned[e.index]).find(direct):[...planned].reverse().find(direct);
     }
-    const ailments = (enemy:EnemyState)=>[...enemy.ailments].filter(([,until])=>until>end).map(([id])=>id);
+    const ailments = (enemy:EnemyState)=>targetTags(state.pets.values(),enemy.instance,end,enemy.bleedUntil,enemy.shockUntil);
     let petContacts=0;
     let sixth=false;
     let parentTargets:EnemyState[]=[];
@@ -3197,7 +3196,8 @@ export class RotationRunner {
           comboTargets?.set(enemy,{parent:current,rolls});
           const mods = current.mods;
           const petRoll=petStrike?jointRoll:roll;
-          const strike = petRoll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,ailments(enemy),petContacts,true,end);
+          const tags=petRoll?.usesTags?ailments(enemy):undefined;
+          const strike = petRoll?.strike(enemy.instance,single,current.panel,target,mods,part.heroLevel,tags,petContacts,true,end);
           // 同一击共享暴击概率和装备叠层，但按每个敌人自己的破架势条件重算面板。
           let panel = strike?.panel ?? current.panel;
           let explained = current;
@@ -3211,7 +3211,7 @@ export class RotationRunner {
             for(const {owner,bonus,id} of shared.gear)if(owner===action.actor&&part.source==='hero'&&branch.stacks(id))
               labels.push(`${bonus.source.label} · ${branch.stacks(id)}层`);
             rolls?.push({panel:snap.panel,mods:snap.mods,probability,labels});
-            const rolled=petRoll?.strike(enemy.instance,single,snap.panel,target,snap.mods,part.heroLevel,ailments(enemy),petContacts,false,end);
+            const rolled=petRoll?.strike(enemy.instance,single,snap.panel,target,snap.mods,part.heroLevel,tags,petContacts,false,end);
             if(!index) {panel=rolled?.panel??snap.panel;explained=snap;}
             const values=rolled?.outcomes??[{probability:1,labels:[],result:computeDamage(single,snap.panel,part.heroLevel,target,snap.mods)}];
             if(enemy===targets[0]) {
@@ -3475,7 +3475,7 @@ export class RotationRunner {
           resonate(partSkillId,part.component.element,1,targets,true);
         const control=part.component.petSpend;
         if(!hitIndex&&part.source==='pet'&&control&&part.consume[control.element]===control.count){
-          if(control.kind==='shock')targets[0].shockUntil=end+9000;
+          if(control.kind==='shock')targets[0].shockUntil=end+9500;
           if(control.kind==='bind')for(const target of targets)target.bindUntil=end+({50014701:1000,50014801:1500,50014901:3000} as Record<string,number>)[partSkillId];
         }
         if (this.collectRows && (hitAny || hitCount === 1)) {
@@ -3590,18 +3590,24 @@ export class RotationRunner {
         const interval=pet?.traits.some(t=>t.id==='5101604')?5000:
           phase==='contact'&&part.component.element==='木'&&pet?.traits.some(t=>t.id==='5101515')?500:0;
         const trial=interval?gateRoll(actor.index,end,interval,interval===5000?nebulaChance:randomAbove(8500),history.procCooldowns):undefined;
-        if(trial&&parentTargets.some(e=>e.alive))history.procCooldowns=trial.pending;
+        const applied:string[]=[];
         // 附伤只结算实际命中的目标，不转移给旁边的敌人，也不回流到命中、产印或回能。
         for (const enemy of waveAlive(state,state.waveIndex)) {
           if (!roll.direct.has(enemy.instance)||(phase==='application'||phase==='contact')&&!parentTargets.includes(enemy)) continue;
           const snap=snapshotFor(partKind,enemy,part);
           const mods=snap.mods;
           const lost=harvest && !parentTargets.includes(enemy)?0:enemy.maxHp-enemy.hp;
-          const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,ailments(enemy),phase,end);
+          const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,roll.usesTags?ailments(enemy):undefined,phase,end);
+          if(trial&&extras.length)applied.push(enemy.instance);
           for (const {component,damage,outcomes,periodic,layerResults} of extras) {
             if (!enemy.alive) break;
             if (periodic) {
               const ticks=component.hits;
+              if(!trial&&periodic.layerId!==500602035&&component.name!=='诅咒 · 结束'&&!inflictsBleed(partSkillId)){
+                const chance=outcomes.reduce((sum,o)=>sum+o.probability,0);
+                history.trials=[...history.trials?.filter(t=>t.at+t.duration>end)??[],
+                  {at:end,targets:[enemy.instance],chance,bleed:periodic.layerId===14003,duration:ticks*periodic.intervalMs}];
+              }
               const stacks=periodicStacks(periodic.limit,ticks,outcomes,periodic.layerId,layerResults,end+ticks*periodic.intervalMs);
               const fullExpected=outcomes.reduce((sum,o)=>sum+o.probability*o.result.expected,0);
               const dot:TimedDamage={instance:enemy.instance,part:{...part,component},next:end+periodic.intervalMs,
@@ -3635,7 +3641,12 @@ export class RotationRunner {
             });
             paymentBefore=undefined;
           }
-          if ((phase==='all'||phase==='application')&&petAilmentIds.has(partSkillId)) enemy.ailments.set(partSkillId,end+30000);
+          if ((phase==='all'||phase==='application')&&inflictsBleed(partSkillId))enemy.bleedUntil=end+30000;
+        }
+        if(trial&&applied.length){
+          history.procCooldowns=trial.pending;
+          history.trials=[...history.trials?.filter(t=>t.at+t.duration+interval>end)??[],
+            {at:end,targets:applied,chance:trial.gate.chance,bleed:false,duration:30000,gate:trial.gate}];
         }
       }
     };

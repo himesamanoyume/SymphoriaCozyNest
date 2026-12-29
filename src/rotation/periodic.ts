@@ -1,4 +1,37 @@
 import {singleTick,type PetOutcome, type PetPart} from '../combat/rules/petSecondary';
+import {combineTags,type TargetTags} from '../combat/rules/petOpening';
+
+export interface TagTrial {
+  at:number; targets:readonly string[]; chance:number; bleed:boolean; duration:number;
+  /** 同一发星云四个结果互斥，麻痹只保留 9500 毫秒。 */
+  gate?:ProcGate;
+}
+
+/** 每个来源独立。只保留截至当前仍未取得指定标签的概率质量；不合标签的成功也会占冷却。 */
+function present(trials:readonly TagTrial[],target:string,time:number,bleed:boolean){
+  let absent=1;
+  const locked:{due:number;mass:number}[]=[];
+  for(const t of trials){
+    const gate=t.gate,nebula=gate&&gate.due-t.at===5000;
+    const p=!t.targets.includes(target)||t.at+t.duration<=time?0:nebula?
+      t.chance*(bleed?1:t.at+9500>time?3:2)/4:bleed&&!t.bleed?0:t.chance;
+    if(!gate){absent*=1-p;continue;}
+    // 窗口左侧多保留一个冷却，首个有效判定以前的占用直接用历史就绪率恢复。
+    const ready=absent===1?gate.ready:Math.max(0,absent-locked.reduce((s,l)=>s+(l.due>t.at?l.mass:0),0));
+    if(gate.chance>p)locked.push({due:gate.due,mass:ready*(gate.chance-p)});
+    absent-=p*ready;
+  }
+  return Math.min(1,Math.max(0,1-absent));
+}
+
+export function targetTags(histories:Iterable<{trials?:readonly TagTrial[]}>,target:string,time:number,bleedUntil=0,shockUntil=0):TargetTags|undefined {
+  if(bleedUntil>time)return {tagged:1,bleed:1};
+  let tags={tagged:shockUntil>time?1:0,bleed:0};
+  for(const {trials} of histories)if(trials?.length){
+    tags=combineTags(tags,{tagged:present(trials,target,time,false),bleed:present(trials,target,time,true)});
+  }
+  return tags.tagged?tags:undefined;
+}
 
 /** 替换型效果按新层替代旧层估算。公式116的合并型效果单独保留起点和原始面板。 */
 export interface PeriodicStacks {

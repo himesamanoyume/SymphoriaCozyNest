@@ -83,7 +83,7 @@ it('按指定特技付款影响主控库存，获得事件不因后续支出丢�
   expect(copy[0].steps?.[0].before.火 ?? 0).toBe(0);
   expect(copy[0].steps?.[0].gained.火).toBe(1);
   const shock = teamReplay({ ...input, preparation: { petFacts: { '500174': { spendMarks: true } } } })([member(hero.id, '500174'), member('102001', '500070')]);
-  expect(shock.petReports[0]?.control).toMatchObject({ name: '麻痹', seconds: 9, interval: 3, applied: true });
+  expect(shock.petReports[0]?.control).toMatchObject({ name: '麻痹', seconds: 9.5, interval: 3, applied: true });
   expect(shock.ctx.support?.petPaid?.control).toBe('shock');
 });
 
@@ -137,11 +137,39 @@ it('先行奇波的目标减益影响首击，同组刷新只取一次；队友�
   expect(star.ctx.mods.defenseReduction).toBe(21);
 });
 
-it('猎手嗅觉认队友已施加的持续伤害，概率触发不能代替保证的中毒或裂伤', () => {
+it('猎手嗅觉要求目标标签，雾气中毒不满足，裂伤和实付麻痹满足', () => {
   const generic = (ally: string | null) => replay([member('107001', '500001'), member('108005', ally)]).technique.parts[0].outcomes[0].result.breakdown.generic;
   expect(generic('500131')).toBe(generic(null));
-  expect(generic('500602') - generic(null)).toBeCloseTo(0.14);
-  expect(generic('500601')).toBe(generic('500602'));
+  expect(generic('500602')).toBe(generic(null));
+  expect(generic('500601')-generic(null)).toBeCloseTo(0.14);
+  const team=[member(hero.id,'500001'),member('102001','500070'),member('108002','500174')];
+  const paid=teamReplay({...input,preparation:{petFacts:{500174:{spendMarks:true}}}})(team);
+  expect(paid.technique.parts[0].outcomes[0].result.breakdown.generic-replay(team).technique.parts[0].outcomes[0].result.breakdown.generic).toBeCloseTo(0.14);
+});
+
+it('队友先手概率按逐击暴击和四选一互斥交接，目标已有裂伤时不叠两次',()=>{
+  const head={...member(hero.id,'500360'),petBuild:{level:100,potentials:{},innate:'536019',shiny:false,shinyFactor:null,learned:[]}};
+  const team=[head,member('107003','500220'),member('108002','500095')];
+  const p=1999/40000,none=(1-3*p)*(1-2999/10000)**4;
+  for(const mode of ['page','reference'] as const){
+    const r=teamReplay(input,mode)(team).technique;
+    const first=r.parts[0],last=r.parts.filter(x=>!x.component.secondary).at(-1)!;
+    expect(first.outcomes.map(o=>o.probability)).toEqual([expect.closeTo(none,10),expect.closeTo(1-p-none,10),expect.closeTo(p,10)]);
+    const base=first.outcomes[0].result.critMultiplier;
+    for(const [i,o] of first.outcomes.entries()){
+      expect(o.result.critMultiplier-base).toBeCloseTo(i===2?0.22:0);
+      expect(o.result.breakdown.generic).toBeCloseTo(i?1.2:1);
+    }
+    for(const o of last.outcomes){expect(o.result.critMultiplier-base).toBeCloseTo(0.22);expect(o.result.breakdown.generic).toBeCloseTo(1.2);}
+    expect(first.damage).toBe(first.component.hits*Math.round(first.outcomes.reduce((s,o,i)=>s+o.result.expected*[none,1-p-none,p][i],0)/first.component.hits));
+  }
+  for(const innate of [null,'532040']){
+    const ally={...member('107003','500129'),petBuild:{...head.petBuild,innate}};
+    const chance=replay([member(hero.id,'500129'),member('107003',null)]).technique.parts[0].outcomes[0].result.critRate+(innate?0.2:0);
+    const hits=replay([head,ally]).technique.parts[0].outcomes;
+    expect(hits[1].probability).toBeCloseTo(1-(1-chance)**3,10);
+    expect(hits).toHaveLength(2);
+  }
 });
 
 it('幽剑只读取队友奇波先产的印记，影舞不能借自身末击或队友概率裂伤', () => {

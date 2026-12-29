@@ -12,7 +12,7 @@ import { buildCastPlans, paymentVariants } from '../../src/rotation/casts';
 import { constructPetParsed } from '../../src/rotation/team';
 import { parseAxisShare } from '../../src/logic/axis';
 import { solveRotation } from '../../src/rotation/solve';
-import { periodicStacks, remainingOutcomes, reserveNewStacks } from '../../src/rotation/periodic';
+import { gateRoll, periodicStacks, remainingOutcomes, reserveNewStacks, targetTags, type TagTrial } from '../../src/rotation/periodic';
 import type { RotationActorBuild, RotationData, RotationSegment } from '../../src/rotation/types';
 import type { ParsedSkill } from '../../src/logic/skills';
 import type { StatsResult } from '../../src/logic/stats';
@@ -548,6 +548,55 @@ it('混沌星云六次连发的层数、来源与冷却符合三路穷举，搜�
   }
   expect([...actual.keys()].sort()).toEqual([...expected.keys()].sort());
   for(const [key,p] of expected)expect(actual.get(key),key).toBeCloseTo(p,12);
+});
+
+it('星云四选一按目标交接麻痹、中毒和裂伤，冷却共用，临界帧对照五路穷举',()=>{
+  const p=1999/40000,trials:TagTrial[]=[];
+  let pending:{due:number;mass:number}[]=[];
+  const casts=[0,1200,5000,5001,8200,13000];
+  for(const [i,at] of casts.entries()){
+    const roll=gateRoll(0,at,5000,4*p,pending);pending=roll.pending;
+    trials.push({at,targets:[i%2?'B':'A'],chance:4*p,bleed:false,duration:30000,gate:roll.gate});
+  }
+  for(const target of ['A','B'])for(const time of [13000,14499,14500,29999,30000,35000,43000]){
+    let tagged=0,bleed=0;
+    function walk(i:number,until:number,a:number,b:number,weight:number){
+      if(i===casts.length){if(a>time)tagged+=weight;if(b>time)bleed+=weight;return;}
+      const at=casts[i];
+      if(until>at)return walk(i+1,until,a,b,weight);
+      walk(i+1,until,a,b,weight*(1-4*p));
+      for(const kind of ['麻痹','裂伤','中毒','冰冻']){
+        const hit=target===(i%2?'B':'A');
+        walk(i+1,at+5000,hit&&kind!=='冰冻'?Math.max(a,at+(kind==='麻痹'?9500:30000)):a,hit&&kind==='裂伤'?at+30000:b,weight*p);
+      }
+    }
+    walk(0,0,0,0,1);
+    const actual=targetTags([{trials}],target,time);
+    expect(actual?.tagged??0).toBeCloseTo(tagged,12);expect(actual?.bleed??0).toBeCloseTo(bleed,12);
+  }
+});
+
+it('先手概率只交接给命中目标；后手两项增益在裂伤分支同时生效，过期均撤销',()=>{
+  const a=sample('500220'),b=sample('500575',100,'536019');
+  const actors=[a.actor,{...b.actor,index:1,buffs:undefined}],p=1999/40000;
+  for(const age of [1250,9499,9500,29999,30000]){
+    const next={...b.action,actor:1,delayMs:age-1250,parts:b.action.parts.map(t=>({...t,actor:1,targets:2}))};
+    const input={...a.input,actors,segments:[a.action,next],waves:[{...a.input.waves[0],enemies:[foe,{...foe,id:'b'}]}]};
+    const r=simulateRotation(input),first=r.rows.find(t=>t.actor===1)!;
+    expect(first.timeMs).toBe(1000+age);
+    const [hit,other]=first.calculations!;
+    expect(other.outcomes).toBeUndefined();
+    if(age===30000)expect(hit.outcomes).toBeUndefined();
+    else {
+      const tagged=(age<9500?3:2)*p;
+      expect(hit.outcomes!.map(t=>t.probability)).toEqual([expect.closeTo(1-tagged,10),expect.closeTo(tagged-p,10),expect.closeTo(p,10)]);
+      for(const [i,t] of hit.outcomes!.entries()){
+        expect(t.result.breakdown.generic).toBeCloseTo(i?1.2:1);
+        expect(t.result.critMultiplier-other.result.critMultiplier).toBeCloseTo(i===2?0.22:0);
+      }
+    }
+    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(r.totalDamage);
+  }
 });
 
 it('同一敌人的裂伤最多三层，独立搜索分支不共享刷新；概率诅咒未触发时保留旧来源',()=>{

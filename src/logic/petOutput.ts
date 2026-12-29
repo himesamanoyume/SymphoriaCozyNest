@@ -166,8 +166,6 @@ export function evaluatePetTechnique(
       let mods = initial;
       const contactAttributes: Record<string, number>[] = [];
       const afterBleed=bleed&&contacts>=bleed.contacts;
-      if(afterBleed&&shadow)contactAttributes.push({8:2200});
-      if(afterBleed&&ambush)contactAttributes.push({21:2000});
       if(thunder&&paidAt&&contacts>=paidAt)contactAttributes.push({[thunder.attr]:thunder.bp});
       if(paidAt&&strength&&timing!=='beforeTechnique'&&contacts>=paidAt)contactAttributes.push({1229:strength});
       if(payment?.element==='水'&&paidAt&&contacts>=paidAt)
@@ -186,10 +184,14 @@ export function evaluatePetTechnique(
       const expired=lucky&&remaining<=0;
       const outcomes = branches.flatMap((branch, i) => {
         if(expired&&branch.applied.includes('533824'))return [];
-        const totals = contactAttributes.length ? { ...branch.panel } : branch.panel;
+        const applyShadow=afterBleed&&shadow&&!branch.applied.includes('5101615');
+        const applyAmbush=afterBleed&&ambush&&!branch.applied.includes('536019');
+        const totals = contactAttributes.length||applyShadow||applyAmbush ? { ...branch.panel } : branch.panel;
+        if(applyShadow)addPetAttributes(totals,panel.base,{8:2200});
+        if(applyAmbush)addPetAttributes(totals,panel.base,{21:2000});
         for (const attrs of contactAttributes) addPetAttributes(totals, panel.base, attrs);
         const result = directPetResult(component, totals, panel.level, target, mods);
-        const applied=afterBleed&&(shadow||ambush)?[...branchLabels[i],...shadow?[shadow.title]:[],...ambush?[ambush.name]:[]]
+        const applied=applyShadow||applyAmbush?[...branchLabels[i],...applyShadow?[shadow.title]:[],...applyAmbush?[ambush.name]:[]]
           :delta && heat && !initialHeat?[...branchLabels[i],heat]:branchLabels[i];
         return [{ result, labels: factor && bonus ? [...applied, `${factor.name} · 攻击力+${bonus / 100}%`] : applied,
           probability: expired ? branch.probability/withoutLucky : branch.probability }];

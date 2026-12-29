@@ -80,7 +80,7 @@ export function directPetExpectation(outcomes:PetOutcome[],hits:number) {
   return hits*roundExpectation(outcomes.reduce((n,o)=>n+o.result.expected/hits*o.probability,0));
 }
 export interface PetPart { component: DamageComponent; damage: number; outcomes: PetOutcome[]; note?: string; periodic?: PeriodicExtra; layerResults?:DamageResult[][] }
-type Branch = { panel: Record<string, number>; probability: number };
+type Branch = { panel: Record<string, number>; probability: number; labels?:string[] };
 
 /** 只从直接攻击派生。周期按完整持续时间结算，不能回流为新的触发源或刷新本次首击面板。 */
 export function secondaryParts(skill: string, traits: readonly { id: string }[], direct: readonly PetPart[], branches: readonly Branch[],
@@ -113,7 +113,7 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
         // 公式116先用目标层数乘倍率，每个间隔只造成一次伤害，保底和取整也只发生一次。
         const scaled=layered?{...component,ratio:ratio*count}:{...component,hits:hits*count};
         const result = computeDamage(scaled, panel, level, targetFor(element), mods);
-        outcomes.push({ probability: chance * branch.probability,labels:[...direct[0].outcomes[i].labels,layered?`${name}${count}层`:`${name}触发${count}次`],
+        outcomes.push({ probability: chance * branch.probability,labels:[...branch.labels??direct[0].outcomes[i].labels,layered?`${name}${count}层`:`${name}触发${count}次`],
           result,...layered?{layers:count,branch:i}:{} });
       }
     }

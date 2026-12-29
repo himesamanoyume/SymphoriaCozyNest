@@ -21,7 +21,8 @@ const controls: Record<string, Control> = {
   '50014701': { name: '束缚', seconds: 1, cost: '木' }, '50014801': { name: '束缚', seconds: 1.5, cost: '木' },
   '50014901': { name: '束缚', seconds: 3, cost: '木' },
 };
-for (const id of ['50017302', '50017402', '50017502']) controls[id] = { name: '麻痹', cost: '雷', seconds: 9, interval: 3 };
+// 正文的第 9 秒为最后一次打断；状态和目标标签按配置保留至 9.5 秒。
+for (const id of ['50017302', '50017402', '50017502']) controls[id] = { name: '麻痹', cost: '雷', seconds: 9.5, interval: 3 };
 for (const id of ['50012602', '50012702', '50012802', '50030401', '50030501', '50030601']) controls[id] = { name: '牵引' };
 
 export type PetReport = NonNullable<ReturnType<typeof petReports>[number]>;

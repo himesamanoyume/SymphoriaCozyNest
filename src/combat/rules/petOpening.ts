@@ -4,7 +4,7 @@ import type { SoulessenceData } from '../../logic/soulessence';
 import { valuesFor } from './values';
 import type { PetPayment } from './petPayment';
 import type { TargetProfile } from '../../logic/damage';
-import { inflictsBleed, petAilmentIds,randomAbove } from './petSecondary';
+import { inflictsBleed,randomAbove } from './petSecondary';
 import type { TeamBuff } from '../../logic/team';
 import { MARK_CAP } from './marks';
 import type { PriorSupply } from './petFactors';
@@ -21,7 +21,7 @@ const priorMarks: Record<string, { element?: string; limit: number; attributes: 
 };
 export function priorTechnique(traits: readonly { id: string; title: string }[], marks: Readonly<Record<string, number>>, skills: readonly string[]): PriorTechnique | undefined {
   for (const { id, title } of traits) {
-    if (id === '5101209' && skills.some(skill => petAilmentIds.has(skill))) return { id, label: `${title}（队友奇波先施加持续伤害）`, attributes: { 21: 1400 } };
+    if (id === '5101209' && skills.some(inflictsBleed)) return { id, label: `${title}（队友奇波先施加裂伤）`, attributes: { 21: 1400 } };
     if (id === '5101615' && skills.some(inflictsBleed)) return { id, label: `${title}（队友奇波先施加裂伤）`, attributes: { 8: 2200 } };
     const rule = priorMarks[id];
     if (!rule) continue;
@@ -41,11 +41,18 @@ export interface PetOpening {
   /** 仅用于火羊状态时点的离线对照。默认按正文顺序，直伤与印记超限后才获得。 */
   strengthTiming?: 'beforeTechnique' | 'beforePayment' | 'afterPayment';
   prior?: PriorTechnique;
+  tags?: TargetTags;
   supply?: PriorSupply;
   debuffs?: Pick<TeamBuff, 'group' | 'title' | 'source' | 'vulnerability' | 'defenseReduction' | 'flatDefenseReduction'>[];
   attributes: Record<string, number>;
   allElement: number;
 }
+/** 目标条件 3 查实际标签。100 裂伤同时带 312；雾气中毒只有 101，通用麻痹有 312。 */
+export interface TargetTags { tagged:number; bleed:number }
+export function combineTags(a:TargetTags,b:TargetTags):TargetTags {
+  return {tagged:a.tagged+(1-a.tagged)*b.tagged,bleed:a.bleed+(1-a.bleed)*b.bleed};
+}
+export const readsTags=(id:string)=>id==='5101209'||id==='5101615'||id==='536019';
 const partyFactors: Record<string, Record<string, number>> = {
   '533805': { '21': 2000 }, '533806': { '7': 800, '8': 2000 },
   '533807': {}, '533808': { '1001': 900, '21': 1250 },
@@ -160,6 +167,21 @@ export function openingBranches(panel: Panel, base: Panel, sources: readonly { i
     if (attrs || elements[id] || state?.attributes || state?.allElement || state?.extraShots) applied.push(id);
   }
   let branches = [{ panel, probability: 1, applied }];
+  if(opening.tags?.tagged){
+    const hunter=sources.some(s=>s.id==='5101209')&&opening.prior?.id!=='5101209';
+    const ambush=sources.some(s=>s.id==='536019')&&!opening.supply?.ailment;
+    const shadow=sources.some(s=>s.id==='5101615')&&opening.prior?.id!=='5101615';
+    // 三个状态互斥。只有一个受益条件时，合并对它等价的状态。
+    const bleed=shadow?opening.tags.bleed:0,tagged=hunter||ambush?opening.tags.tagged:bleed;
+    branches=[1-tagged,tagged-bleed,bleed].flatMap((probability,i)=>{
+      if(probability<=0)return [];
+      const copy={...panel},ids=[...applied];
+      if(i&&hunter){addPetAttributes(copy,base,{21:1400});ids.push('5101209');}
+      if(i&&ambush){addPetAttributes(copy,base,{21:2000});ids.push('536019');}
+      if(i===2){addPetAttributes(copy,base,{8:2200});ids.push('5101615');}
+      return [{panel:copy,probability,applied:ids}];
+    });
+  }
   for (const { id } of sources) {
     const rule = random[id];
     if (!rule) continue;

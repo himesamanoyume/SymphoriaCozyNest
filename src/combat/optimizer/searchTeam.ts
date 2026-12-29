@@ -14,6 +14,7 @@ import { elementAdvantage } from '../../logic/damage';
 import { legacyObjective } from '../legacyObjective';
 import { evaluatePetTechnique, petTechniqueDamage } from '../../logic/petOutput';
 import { openingBonuses, type PetOpening } from '../rules/petOpening';
+import { priorTags } from '../engine/petTags';
 import type { AxisEntry, AxisIssue } from '../../logic/axis';
 import type { SoulChoice } from '../../logic/soulessence';
 import { soulProfessionMatches } from '../../logic/soulessence';
@@ -579,11 +580,11 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
       let petDamage = 0;
       if (m.pet) {
         const { setup } = inputs;
-        const openingKey = `${setup}:${refId(m.soul)}:${support?.petPaid?.skill ?? ''}:${context.bondKey}`;
+        const openingKey = `${setup}:${t.map(x=>refId(x.soul)).join(',')}:${support?.petPaid?.skill ?? ''}:${context.bondKey}`;
         const known = full ? undefined : openingScores.get(openingKey);
         petDamage = known ?? techniqueScore(m.pet, m.petBuild,
           { ...openingBonuses(t, mainIndex, input.petBuildData, input.soulData), inherited: context.bonds[mainIndex]?.pet,
-            facts: input.preparation?.petFacts?.[m.pet],
+            facts: input.preparation?.petFacts?.[m.pet],tags:priorTags(input,t,context.bonds,targetFor,support),
             payment: support?.petPaid, prior: support?.petPrior, supply: support?.petSupply, debuffs: ctx.priorDebuffs });
         if (known === undefined) {
           if (openingScores.size >= 8192) openingScores.clear();

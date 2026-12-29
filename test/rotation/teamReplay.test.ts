@@ -1021,7 +1021,7 @@ it('乐曲分别筛选风角色与风奇波，逐次恢复各自上限，额外�
 });
 
 it('奇波控制只在实付时生效，雷环只给首个命中目标，旧轴空收支仍保留印记',()=>{
-  for(const [id,element,duration] of [['500147','木',1000],['500148','木',1500],['500149','木',3000],['500173','雷',9000],['500174','雷',9000],['500175','雷',9000]] as const){
+  for(const [id,element,duration] of [['500147','木',1000],['500148','木',1500],['500149','木',3000],['500173','雷',9500],['500174','雷',9500],['500175','雷',9500]] as const){
     const team=assembleTeam(catalog,[{heroId:'107001',pet:id,level:100,grade:0,equipment:[]}]);
     const [keep,pay]=team.actions.filter(p=>p.source==='pet');
     const waves=targetWave();waves[0].enemies.push({...waves[0].enemies[0],id:'second'});

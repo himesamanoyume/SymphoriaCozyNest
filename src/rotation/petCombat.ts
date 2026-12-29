@@ -5,7 +5,7 @@ import { computeDamage, mergeTeamMods } from '../logic/damage';
 import { resolvedAttributes } from '../logic/effects';
 import { petEffectAt } from '../logic/petEffects';
 import { executeComponent } from '../logic/petOutput';
-import { addPetAttributes, insightChance, insightLabel, luckyChance, luckyLabel, openingBranches, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
+import { addPetAttributes, insightChance, insightLabel, luckyChance, luckyLabel, openingBranches, priorTechnique, readsTags, type TargetTags, type PetOpening } from '../combat/rules/petOpening';
 import { conditionalParts, petContactRules, techniqueTiming, windDanceCaps } from '../combat/rules/petHits';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { petPrograms } from '../combat/rules/petProgram';
@@ -33,6 +33,7 @@ export interface PetHistory {
   luckyUntil?: readonly number[];
   insightUntil?:readonly number[];
   procCooldowns?: readonly {due:number;mass:number}[];
+  trials?: readonly import('./periodic').TagTrial[];
   hoof?: readonly {until:number;miss:number}[];
 }
 
@@ -201,27 +202,27 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
   if(labels.has('533824'))labels.set('533824',luckyLabel);
   if(labels.has('5101642'))labels.set('5101642',insightLabel);
   const applicable=factors.filter(f=>f.id!=='536005'&&!/^53205[012]$/.test(f.id)&&!(joint&&/^5320(3[89]|40|4[789])$/.test(f.id)));
-  const calculate=(panel:Record<string,number>,target:TargetProfile,mods:TeamMods,ailments:string[],at=impact)=>{
+  const calculate=(panel:Record<string,number>,target:TargetProfile,mods:TeamMods,tags:TargetTags|undefined,at=impact)=>{
     const total={...panel};
-    const factor=techniqueFactor(applicable,{mark:false,thunder:false,ailment:!!ailments.length},facts);
+    const factor=techniqueFactor(applicable,{mark:false,thunder:false,ailment:false},facts);
     if(field?.id==='5101401') addPetAttributes(total,base,petCondition(field.id,{elapsed:fieldSeconds})?.attributes??{});
     if(field?.id==='5101514' && fieldSeconds<16) addPetAttributes(total,base,{1001:1400,222:1400});
     if (factor?.opening) addPetAttributes(total,base,factor.opening);
-    const prior=priorTechnique(traits.filter(t=>['5101616','5101209','5101615'].includes(t.id)),marks,ailments);
+    const prior=priorTechnique(traits.filter(t=>t.id==='5101616'),marks,[]);
     if (prior) addPetAttributes(total,base,prior.attributes);
     if (source && !petContactRules.has(skill)) addPetAttributes(total,base,resolvedAttributes({...source,effects:source.effects.filter(e=>!e.duration)},{
       targetKind:'pet',isSelf:true,targetElements:config.elements,sourceBase:base,sourceTotal:panel,
     }));
     const attempts=history.luckyUntil?.filter(t=>t>at).length??0;
     const insights=history.insightUntil?.filter(t=>t>at).length??0;
-    const {branches,allElement}=openingBranches(total,base,sources,{...opening,facts},target,{
+    const {branches,allElement}=openingBranches(total,base,sources,{...opening,facts,tags},target,{
       '533824':attempts===1?luckyChance:1-(1-luckyChance)**attempts,
       '5101642':insights===1?insightChance:1-(1-insightChance)**insights,
     },at);
     return {branches,mods:mergeTeamMods(mods,{allElement,overloadDamage:factor?.overload(target)})};
   };
-  function strike(key:string,part:DamageComponent,panel:Record<string,number>,target:TargetProfile,mods:TeamMods,heroLevel:number,ailments:string[],contacts:number,record=true,at=impact) {
-    const values=calculate(panel,target,mods,ailments,at);
+  function strike(key:string,part:DamageComponent,panel:Record<string,number>,target:TargetProfile,mods:TeamMods,heroLevel:number,tags:TargetTags|undefined,contacts:number,record=true,at=impact) {
+    const values=calculate(panel,target,mods,tags,at);
     const outcomes=values.branches.map(branch=>{
       if (!part.secondary && skill==='50075503' && source) addPetAttributes(branch.panel,base,resolvedAttributes(source,{
         targetKind:'pet',isSelf:true,targetElements:config.elements,sourceBase:base,sourceTotal:panel,layers:contacts,
@@ -237,21 +238,22 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
     }
     return {damage,outcomes,panel:values.branches[0].panel,mods:values.mods};
   }
-  function extras(key:string,panel:Record<string,number>,targetFor:(element:string)=>TargetProfile,mods:TeamMods,heroLevel:number,lost:number,ailments:string[],phase:ExtraPhase='all',at=impact) {
+  function extras(key:string,panel:Record<string,number>,targetFor:(element:string)=>TargetProfile,mods:TeamMods,heroLevel:number,lost:number,tags:TargetTags|undefined,phase:ExtraPhase='all',at=impact) {
     const hits=direct.get(key);
     if (!hits?.length) return [];
     const last=hits[hits.length-1].component;
-    const values=calculate(panel,targetFor(last.element),mods,ailments,at);
-    const result=secondaryParts(skill,traits,phase==='contact'?hits.slice(-1):hits,values.branches,heroLevel,targetFor,values.mods,1,0,phase,true);
-    const execute=program?.execute;
+    const values=calculate(panel,targetFor(last.element),mods,tags,at);
+    const branches=values.branches.map(b=>({...b,labels:b.applied.map(id=>labels.get(id)??'奇波增益')}));
+    const result=secondaryParts(skill,traits,phase==='contact'?hits.slice(-1):hits,branches,heroLevel,targetFor,values.mods,1,0,phase,true);
+    const execute=!joint&&program?.execute;
     if (execute) {
       const outcomes=values.branches.flatMap((b,i)=>{
         const component=executeComponent(skill,execute,last,lost,b.panel['1']);
-        return component ? [{probability:b.probability,labels:hits[0].outcomes[i].labels,result:computeDamage(component,b.panel,heroLevel,targetFor(component.element),values.mods)}] : [];
+        return component ? [{probability:b.probability,labels:branches[i].labels,result:computeDamage(component,b.panel,heroLevel,targetFor(component.element),values.mods)}] : [];
       });
       if (outcomes.length) result.unshift({component:outcomes[0].result.component,outcomes,damage:directPetExpectation(outcomes,1)});
     }
     return result;
   }
-  return {strike,extras,direct};
+  return {strike,extras,direct,usesTags:sources.some(t=>readsTags(t.id))};
 }

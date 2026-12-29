@@ -429,6 +429,14 @@ verify(same(snapshotAudit.damage,sorted([295,18001003,18009045,18009046,18009066
   same(snapshotAudit.trigger,[19010403])&&raw.inventory.filter(x=>x.snapshot==='true').length===37,'快照配置分类与数量');
 verify([14001,14002,14003,14004,500602035].every(id=>snapshots.includes(id)),'四类持续伤害和幽幽雾气的快照开关');
 const layerDots=snapshotAudit.dot.map(id=>object(id)).filter(d=>d.formula===116);
+const tagConditions=raw.propertyChecks.filter(e=>e.condition===3&&[312,100].includes(e.element));
+const targetTags=[14001,14002,14003,14004,14005,500602035,600075].map(id=>{const e=object(id);return [id,e.types,e.time];});
+verify(same(targetTags.map(([,tags])=>[tags.includes(312),tags.includes(100)]),
+  [[true,false],[true,false],[true,true],[true,false],[false,false],[false,false],[true,false]])&&object(600075).time==='9500', '通用持续伤害、麻痹和雾气的实际标签');
+for(const [id,tag,value] of [[5101209,312,1400],[5101615,100,2200],[536019,312,2000]]){
+  const rows=tagConditions.filter(t=>t.skill===id);
+  verify(rows.length>0&&rows.every(t=>t.target===1&&t.element===tag)&&levels.some(r=>+r.skillId===id&&values(String(r.valueParam),'#')[1]===value),`后手奇波条件和等级覆盖 ${id}`);
+}
 const gatedProperties=raw.inventory.filter(e=>e.type==='ConfigTChangePropertyElementParams'&&e.condition===1);
 const insight=object(510164205),trigger=object(510164201);
 const insightChecks={gates:gatedProperties.length,partial:gatedProperties.filter(e=>e.params?.[6]!==10000).map(e=>[e.el,e.params?.[6]]),
@@ -2034,7 +2042,7 @@ const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalL
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,clawChecks,dotContacts,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
-  nestedProperties,prankSelection,insightChecks,nebula:raw.nebula,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
+  nestedProperties,prankSelection,insightChecks,nebula:raw.nebula,tagConditions,targetTags,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');
 console.log(counts,errors.slice(0,20));

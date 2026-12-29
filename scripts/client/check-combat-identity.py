@@ -323,6 +323,17 @@ def verify_framework(root, methods, tables):
         # A property is rejected only for sample > threshold, unlike critical and formula 200001.
         check(struct.unpack('<f',pe.get_data(0x18f389e+0xbbf8666,4))[0]==10000,'property gate divisor')
         check(struct.unpack('<I',pe.get_data(0x18fdeec+5*4,4))[0]==0x18fdc83,'property skill tag condition')
+        # Condition 3 tests membership in each live element's tags, not its damage class or name.
+        check(struct.unpack('<I',pe.get_data(0x18fdeec+3*4,4))[0]==0x18fda85,'property target element tag condition')
+        for site,op,args in [
+            (0x18fd98d,'call','0x3d1e230'),(0x18fd994,'jne','0x18fd9b1'),(0x3d1e276,'mov','edx, 0x18'),
+            (0x18fdab3,'call','0x3d1dda0'),(0x3d1dde6,'mov','edx, 0xc'),(0x18fdac9,'call','0x1831940'),
+            (0x1831992,'call','0x18309b0'),(0x18309bf,'mov','esi, edx'),(0x1830add,'call','0x8659d50'),
+            (0x1830b2c,'mov','rax, qword ptr [rdi + 0x170]'),(0x1830b3f,'mov','edx, esi'),(0x1830b44,'call','0x95019a0'),
+            (0x1830b4b,'je','0x1830ad1'),(0x1830b5c,'mov','al, 1'),(0x1830b9a,'xor','al, al'),
+            (0x18fdb05,'setg','r14b'),(0x1914260,'call','0x7621760'),(0x7621fbf,'mov','rcx, qword ptr [rdi + 0x170]'),
+            (0x762207f,'call','0x181e980'),(0x7622093,'call','0x3cc2180'),(0x3cc21d4,'mov','edx, 0x48'),
+            (0x76220a8,'call','0x7d0a380'),(0x76220c2,'call','0x54d0')]:operation(site,op,args)
         for site,op,args in [
             (0x18f3754,'call','0x18adf60'),(0x18f3798,'mov','eax, dword ptr [rsi + 0xe8]'),(0x18f37ad,'xor','edx, edx'),
             (0x18f37b6,'call','0x7d0a380'),(0x18f37d6,'call','0x23ad9b0'),(0x18f385c,'call','0x2042e00'),
@@ -1167,6 +1178,7 @@ def verify_framework(root, methods, tables):
                     damageTypes=damage_types,
                     formulaRandom=dict(unityRange=[0,10000],providerArguments=[0,10000],providerDistribution=None),
                     propertyRandom=dict(range=[0,10000],accept='sample <= formula * 10000',tagCondition=5),
+                    targetElementTag=dict(condition=3,field='0x170',test='any live element contains requested tag'),
                     worldMode=dict(provider=hex(mapping['get_WorldModeProvider']),slot=3,state=3,divisor=10000,fallback=1,tableKey=None),
                     gameplay=gameplay,scope='Static fallback only; only the listed local matches are checked. Runtime overrides are unknown.')
 
