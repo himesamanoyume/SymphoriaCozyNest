@@ -8,6 +8,7 @@ import { heatRoutes } from '../combat/rules/petProgram';
 import { healingCast } from '../combat/formulas/healing';
 import { isSummonHit } from '../combat/formulas/summons';
 import { skillShield } from '../combat/rules/katalu';
+import { MARK_CAP } from '../combat/rules/marks';
 import type {
   RotationSegment, RotationSolution, RotationSolveInput, RotationSolveOutput, RotationSimulation,
 } from './types';
@@ -18,12 +19,6 @@ function candidateUsable(result: RotationSimulation): boolean {
   return result.completed === true;
 }
 
-function scoreOf(result: RotationSimulation): number {
-  const remaining = remainingEnemyHp(result.finalEnemies);
-  if (result.killed) return 1e12 - result.killTimeMs;
-  return result.totalDamage - remaining * 0.25 - result.killTimeMs * 0.001;
-}
-
 function sortSolutions(a: RotationSolution, b: RotationSolution): number {
   if (a.killed !== b.killed) return a.killed ? -1 : 1;
   if (a.killed && b.killed) return a.killTimeMs - b.killTimeMs || a.totalDamage - b.totalDamage;
@@ -32,6 +27,22 @@ function sortSolutions(a: RotationSolution, b: RotationSolution): number {
 
 function actionKey(action:RotationSegment) {
   return JSON.stringify({...action,id:undefined,parts:action.parts?.map(p=>({...p,id:undefined}))});
+}
+
+/** 倒推每段先支付再产出的最低起手库存，忽略超出库存上限的手填组合。 */
+function openingMarks(action:RotationSegment) {
+  const marks=new Map<string,number>();
+  const parts=action.parts??[action];
+  for(let i=parts.length-1;i>=0;i--){
+    const {consume,produce}=parts[i];
+    for(const [el,n] of Object.entries(produce))if(marks.has(el))marks.set(el,Math.max(0,marks.get(el)!-n));
+    for(const [el,n] of Object.entries(consume))if(n>0){
+      const need=(marks.get(el)??0)+n;
+      if(need>MARK_CAP)return;
+      marks.set(el,need);
+    }
+  }
+  return [...marks].filter(([,n])=>n>0);
 }
 
 function simulateOrder(input: RotationSolveInput, pool: readonly RotationSegment[], order: string[]): RotationSimulation {
@@ -179,6 +190,13 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   }));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));
   const spenders=actions.filter(a=>a.energyCost||(a.parts??[a]).some(p=>Object.values(p.consume).some(Boolean)));
+  const goals=new Map<string,{action:RotationSegment;marks:[string,number][]}>();
+  for(const action of spenders){
+    const marks=openingMarks(action);
+    if(!marks||(!marks.length&&!action.energyCost))continue;
+    const key=JSON.stringify([action.energyCost&&[action.actor,action.energyPool??action.source,action.energyCost],marks]);
+    if(!goals.has(key))goals.set(key,{action,marks});
+  }
   const maxResults = Math.max(1, input.maxResults ?? 50);
   let evaluated = 0;
   let lastReason = '';
@@ -203,7 +221,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     for (const item of beam) {
       if (bestKill !== Infinity && item.runner.earliestMs >= bestKill) continue;
       // 召唤和持续伤害可自行完成击杀，不能为推进时钟在输出轴尾部凭空添一次施放。
-      const tail = item.tail ?? (item.runner.canFinishWithPendingAttacks() ? item.runner.clone().finish() : undefined);
+      const tail = item.tail ?? (item.runner.canFinishWithPendingAttacks() || !found.length && item.runner.hasStackedDamage ? item.runner.clone().finish() : undefined);
       if (!item.tail && tail?.killed) {
         found.push({order:item.order, killTimeMs:tail.killTimeMs});
         bestKill = Math.min(bestKill,tail.killTimeMs);
@@ -240,6 +258,9 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         } else candidates.push(action);
         // 换波约束作用于起手；不能用命中偏移把起手反算到上一波。
         for(const at of preview.waves)if(at>ready)delays.add(Math.ceil(at-runner.timeMs));
+        if(runner.pendingAttacks && (action.component.spiritMoves||action.component.mapleField||action.component.key==='10800212:0')){
+          for(const at of runner.replacementTimes(action,ready,limit))delays.add(Math.ceil(at-runner.timeMs));
+        }
         for(const at of heatWaits.get(action.id)??[])if(at>ready&&at<limit)delays.add(at-runner.timeMs);
         if(action.source==='pet' && petEventFrames[action.skillId]?.reset) {
           const cleared=Math.floor(runner.starReset(action.actor)/20000);
@@ -302,8 +323,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
           input.signal?.throwIfAborted();
         }
       }
-      if (!extended && item.order.length && !found.length) {
-        // 不再扩展时才需要未击杀轴的完整尾段伤害；此分支不会再参与搜索，可以原地结算。
+      if (item.order.length && !found.length && (!extended || tail?.completed && tail.totalDamage>item.runner.totalDamage)) {
+        // 后继可能重召或替换旧层。即使还能扩展，也保留已经复算过的停手结果。
         const result=tail ?? (item.runner.pendingAttacks || item.runner.timeMs>limit ? item.runner.finish() : undefined);
         unfinished.push({ order: item.order, damage: result?.totalDamage ?? item.runner.totalDamage, timeMs: result?.killTimeMs ?? item.runner.timeMs });
       }
@@ -323,6 +344,20 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       for(const spend of spenders){
         if(beam.some(b=>b.runner.canFund(spend)))continue;
         const prefix=expanded.find(b=>b.runner.earliestMs<bestKill&&b.runner.canFund(spend));
+        if(prefix)beam.push(prefix);
+        if(beam.length>=capacity)break;
+      }
+      // 第一笔收入可能仍不够支付。初期为更接近付款的分支保留余位，不挤掉可直接施放的分支。
+      if(depth<=6&&beam.length<capacity)for(const {action,marks} of goals.values()){
+        let gap=Math.min(...beam.map(b=>b.runner.fundingGap(action,marks)));
+        if(!gap)continue;
+        let prefix:BeamItem|undefined;
+        for(const option of expanded){
+          if(option.runner.earliestMs>=bestKill)continue;
+          const next=option.runner.fundingGap(action,marks);
+          if(next<gap){gap=next;prefix=option;}
+          if(!gap)break;
+        }
         if(prefix)beam.push(prefix);
         if(beam.length>=capacity)break;
       }
@@ -349,7 +384,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       if (result.completed && result.killed) {
         found.push({order:item.order,killTimeMs:result.killTimeMs});
         bestKill=Math.min(bestKill,result.killTimeMs);
-      } else if (result.completed && !found.length && (depth===1 || result.killTimeMs>=item.runner.maxMs)) {
+      } else if (result.completed && !found.length && result.totalDamage>item.runner.totalDamage) {
         unfinished.push({order:item.order,damage:result.totalDamage,timeMs:result.killTimeMs});
       }
       if (performance.now()-lastYield>=16) {await yieldTick();lastYield=performance.now();}
@@ -450,26 +485,39 @@ export async function solveRotation(input: RotationSolveInput): Promise<Rotation
     if(!classes.has(key))classes.set(key,classes.size);
     return [segment.id,classes.get(key)!];
   }));
-  const orderKey=(order:string[])=>order.map(id=>byId.get(id)).join(',');
+  // 相同施放只枚举一次。用多重集合的不同排列数限定穷举规模，六段以内最多 720 种。
+  const counts=new Map<number,number>();
+  let permutations=1;
+  for(const [i,segment] of segments.entries()){
+    const key=byId.get(segment.id)!;
+    const n=(counts.get(key)??0)+1;
+    counts.set(key,n);
+    permutations=Math.round(permutations*(i+1)/n);
+    if(permutations>720)break;
+  }
+  const exhaustive=permutations<=720;
   let evaluated = 0;
-  type BeamItem = { order: string[]; mask: number; score: number; runner:RotationRunner };
-  let beam: BeamItem[] = [{ order: [], mask: 0, score: 0,runner:createRotationRunner({...input,segments:[],strict:true,collectRows:false}) }];
+  type BeamItem = { order: string[]; mask: number; runner:RotationRunner };
+  let beam: BeamItem[] = [{ order: [], mask: 0,runner:createRotationRunner({...input,segments:[],strict:true,collectRows:false}) }];
   let lastReason = '';
   for (let depth = 0; depth < total; depth++) {
     input.signal?.throwIfAborted();
     const expanded: BeamItem[] = [];
     for (const item of beam) {
+      const used=new Set<number>();
       for (let i = 0; i < total; i++) {
         if (item.mask & (1 << i)) continue;
+        const key=byId.get(segments[i].id)!;
+        if(used.has(key))continue;
+        used.add(key);
         const order = [...item.order, segments[i].id];
         // 未排完的前缀保留后继选择；提前 finish 会把后摇与周期结算到末尾再参与排序。
         const runner=item.runner.clone();
         if (!runner.done) runner.step(segments[i]);
         evaluated++;
+        if(depth+1===total)runner.finish();
         if (!runner.valid) { lastReason = runner.invalidReason ?? ''; continue; }
-        const score=depth+1===total ? scoreOf(runner.finish()) : runner.killed ? 1e12-runner.killTimeMs
-          : runner.totalDamage-runner.remainingHp()*0.25-runner.earliestMs*0.001;
-        expanded.push({ order, mask: item.mask | (1 << i), score,runner });
+        expanded.push({ order, mask: item.mask | (1 << i),runner });
         if (evaluated % 24 === 0) {
           input.onProgress?.(`正在搜索排轴候选 · 已评估 ${evaluated.toLocaleString('zh-CN')} 个`);
           await yieldTick();
@@ -480,26 +528,20 @@ export async function solveRotation(input: RotationSolveInput): Promise<Rotation
     if (!expanded.length) {
       return { solutions: [], evaluated, reason: `没有满足印记、能量与时间约束的排轴方案${lastReason ? `：${lastReason}` : ''}` };
     }
-    expanded.sort((a, b) => b.score - a.score || a.order.join(':').localeCompare(b.order.join(':')));
-    const seenKeys = new Set<string>();
-    beam = [];
-    for (const item of expanded) {
-      const key = orderKey(item.order);
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      beam.push(item);
-      if (beam.length >= beamWidth) break;
-    }
+    const final=depth+1===total;
+    if(final||!exhaustive)expanded.sort(({runner:a},{runner:b})=>{
+      if(a.killed!==b.killed)return a.killed?-1:1;
+      if(a.killed)return a.killTimeMs-b.killTimeMs;
+      if(final)return a.remainingHp()-b.remainingHp()||b.totalDamage-a.totalDamage||a.killTimeMs-b.killTimeMs;
+      return b.totalDamage-a.totalDamage||a.earliestMs-b.earliestMs;
+    });
+    beam=final?expanded.slice(0,maxResults):exhaustive?expanded:expanded.slice(0,beamWidth);
     input.onProgress?.(`已排 ${depth + 1}/${total} 段，保留 ${beam.length} 个候选`);
     await yieldTick();
   }
   const solutions: RotationSolution[] = [];
-  const seenOrders = new Set<string>();
   for (const item of beam) {
     if (item.order.length !== total) continue;
-    const key = orderKey(item.order);
-    if (seenOrders.has(key)) continue;
-    seenOrders.add(key);
     const result = simulateOrder(input, segments, item.order);
     evaluated++;
     if (!candidateUsable(result)) { lastReason = result.invalidReason ?? ''; continue; }

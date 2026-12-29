@@ -162,6 +162,23 @@ it('勇气之灵按四招独立计时，降临只产一次冰，换人、重召�
   expect(gap.rows[1].timeMs).toBe(4517);
 });
 
+it('未击杀时仍比较停手等降临与立即重召，允许延后重召保留旧召唤的攻击',async()=>{
+  const m=character('108002'),ult=m.action('星决技');
+  const once=simulateRotation({...m.input,segments:[ult],maxMs:450});
+  const hit=once.rows[0].damage,landing=once.rows[1].damage;
+  expect(landing).toBeGreaterThan(0);
+  for(const maxMs of [450,649,650,651,899,900]){
+    const input={...m.input,maxMs,strict:true};
+    const all=[[ult],[ult,ult],[ult,ult,ult],[ult,{...ult,delayMs:50}],[ult,{...ult,delayMs:50},{...ult,delayMs:50}]].map(segments=>simulateRotation({...input,segments}));
+    expect(all[0].totalDamage).toBe(hit+landing);
+    expect(all[1].totalDamage).toBe(2*hit+Number(maxMs>=650)*landing);
+    const best=(await solveRotation({...input,segments:[],actions:[ult],auto:true,beamWidth:4,maxResults:1})).solutions[0];
+    expect(best.totalDamage,String(maxMs)).toBeGreaterThanOrEqual(Math.max(...all.filter(r=>r.completed).map(r=>r.totalDamage)));
+    if(maxMs===450)expect(best).toMatchObject({order:[ult.id,`wait:50:${ult.id}`],totalDamage:hit*2+landing});
+    expect(simulateRotation({...input,segments:best.segments}).totalDamage).toBe(best.totalDamage);
+  }
+});
+
 it('勇气之灵降临产冰与灵子回能在同一毫秒可付，搜索不借用下一次施放的收入',async()=>{
   const m=character('108002'),ult=m.action('星决技');
   const plan=m.plans.find(p=>p.skillId==='10800213' && p.kind==='星决技')!;

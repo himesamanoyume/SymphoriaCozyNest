@@ -625,6 +625,24 @@ it('勇气之灵降临在本体清波后独立选敌；间隔不因截止时间�
   }
 });
 
+it('重召替换早于本体命中；等到旧灵最后一次攻击已来不及命中时，应保留停手候选',async()=>{
+  const {plans,input}=setup('108002');
+  const first=paymentVariants(plans.find(p=>p.kind==='星决技')!)[0];
+  // 新灵在第180帧替换，本体192帧命中。弱化第二次施放面板，隔离重召损失。
+  const panel={1:1,3:1,5:1};
+  const weak={...first,id:'weak',panel,parts:first.parts!.map(p=>({...p,panel})),consume:{冰:1}};
+  weak.parts[0].consume={冰:1};
+  const only={...first,energyCost:1};
+  const config={...input,actors:[{...input.actors[0],energyInitial:1}],maxMs:10034,strict:true};
+  const wait=simulateRotation({...config,segments:[only]});
+  const replace=simulateRotation({...config,segments:[only,weak]});
+  expect(replace.completed).toBe(true);
+  expect(wait.rows.at(-1)?.timeMs).toBe(10034);
+  expect(wait.totalDamage).toBeGreaterThan(replace.totalDamage);
+  const best=(await solveRotation({...config,segments:[],auto:true,actions:[only,weak],maxResults:1})).solutions[0];
+  expect(best).toMatchObject({order:[only.id],totalDamage:wait.totalDamage});
+});
+
 it('闪击与反击按同一播放器的逐发时差分开，末发锚定动作结束，跨波不转移',()=>{
   for (const [id,kind,times] of [['107002','闪击',[2267,2292,2317]],['108003','闪击',[1917,1942,1967]],
     ['112002','极限反击',[4243,4303,4363,4423,4483]],['112002','精准防御',[4075,4150,4225,4300]]] as const) {

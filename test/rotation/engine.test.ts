@@ -1095,6 +1095,21 @@ describe('排轴模拟', () => {
     }
   });
 
+  it('窄束自动搜索逐步积累两份资源，和三步穷举的唯一击杀一致',async()=>{
+    for(const resource of ['mark','energy','both']){
+      const give=segment('give',{durationMs:50,skillId:'give',produce:resource==='energy'?{}:{冰:1},
+        component:component('give',1,1,{recovery:resource==='mark'?undefined:[500000,0,0]})});
+      const spend=segment('spend',{durationMs:50,skillId:'spend',consume:resource==='energy'?{}:{冰:2},energyCost:resource==='mark'?0:100,component:component('spend',500)});
+      const attacks=Array.from({length:5},(_,i)=>segment(`hit${i}`,{durationMs:50,component:component(`hit${i}`,90+i)}));
+      const actions=[...attacks,give,spend];
+      const input={actors,data,effects:[],waves:[{id:'wave',name:'测试',gapMs:0,enemies:[enemy('e',5000)]}],maxMs:150,strict:true};
+      const all=actions.flatMap(a=>actions.flatMap(b=>actions.map(c=>simulateRotation({...input,segments:[a,b,c]}))));
+      expect(all.filter(r=>r.killed)).toHaveLength(1);
+      const best=await solveRotation({...input,auto:true,segments:[],actions,beamWidth:4,maxResults:1});
+      expect(best.solutions[0],resource).toMatchObject({order:['give','give','spend'],killed:true,killTimeMs:150});
+    }
+  });
+
   it('狂暴即使不改抗性，结束后也可解除条件减伤；求解比较到期和到期前一毫秒',async()=>{
     const profile={hpBars:[1,1],rageStages:[{id:'bar',trigger:'bar' as const,barIndex:1,name:'转场',description:'',temporaryReduction:true,
       rage:{skill:'test',durationMs:120,resistance:0,breakFloor:0,breakRate:10000}}]};
@@ -1444,6 +1459,23 @@ describe('排轴模拟', () => {
     expect(result.rows[5].enemies[0].enraged).toBe(false);
     expect(result.rows[0].buffs).toHaveLength(0);
     expect(simulateRotation({ ...input, effects, collectRows: false }).totalDamage).toBe(result.totalDamage);
+  });
+
+  it('固定六段的两次低伤前置不会被高伤前缀挤掉，与全部720种顺序一致',async()=>{
+    const give=segment('give',{durationMs:50,skillId:'give',produce:{冰:1},component:component('give',1)});
+    const spend=segment('spend',{durationMs:50,skillId:'spend',consume:{冰:2},component:component('spend',500)});
+    const attacks=Array.from({length:3},(_,i)=>segment(`hit${i}`,{durationMs:100,component:component(`hit${i}`,90+i)}));
+    const segments=[...attacks,give,{...give,id:'again'},spend];
+    const input={actors,data,effects:[],waves:[{id:'wave',name:'测试',gapMs:0,enemies:[enemy('e',5000)]}],strict:true};
+    function orders(pool:RotationSegment[]):RotationSegment[][]{
+      return pool.length?pool.flatMap((s,i)=>orders(pool.filter((_,j)=>i!==j)).map(rest=>[s,...rest])):[[]];
+    }
+    const all=orders(segments).map(order=>simulateRotation({...input,segments:order}));
+    expect(all).toHaveLength(720);
+    const best=await solveRotation({...input,segments,beamWidth:8,maxResults:1});
+    expect(best.solutions[0].killTimeMs).toBe(Math.min(...all.filter(t=>t.killed).map(t=>t.killTimeMs)));
+    expect(best.solutions[0].order.slice(0,2).sort()).toEqual(['again','give']);
+    expect(best.solutions[0].order[2]).toBe('spend');
   });
 
   it('排轴搜索按最短击杀时间排序并返回不同排列', async () => {

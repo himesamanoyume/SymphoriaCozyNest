@@ -1364,6 +1364,36 @@ export class RotationRunner {
     return this.state.cycles.size > 0 || this.state.dots.length>0;
   }
 
+  /** 取当前即将被替换的实例。命中与替换同一毫秒时，先结算旧实例。 */
+  replacementTimes(action:RotationSegment,ready:number,limit:number) {
+    const times=new Set<number>();
+    const d=action.parts?.[0]?.component??action.component;
+    const duration=action.chainMs??action.durationMs;
+    const cycle=this.state.cycles.get(action.actor);
+    const timing=this.input.data.skills[action.skillId];
+    const native=timing && Math.abs(timing.seconds*1000-duration)<0.01;
+    const retain=(at:number,offset:number)=>{
+      const start=at-offset;
+      if(start>ready && at<=limit && start<limit)times.add(start);
+    };
+    if(d.spiritMoves&&cycle?.kind==='勇气之灵'){
+      const offset=native?Math.round(spiritTiming.frame*1000/timing.fps):duration;
+      for(let i=cycle.round;i<cycle.attacks.length;i++)retain(cycle.attacks[i].time,offset);
+    }else if(d.mapleField&&cycle?.kind==='法阵周期'){
+      const offset=native?frameMs(131):duration;
+      for(let i=0;i<10-cycle.round;i++)retain(cycle.next+i*1000,offset);
+    }else if(d.key==='10800212:0'&&d.summonCast){
+      const active=[...this.state.cycles.values()].filter(c=>c.kind==='智慧之灵'&&c.action.actor===action.actor);
+      const old=active[0];
+      if(active.length>=2&&old.kind==='智慧之灵')for(let i=old.round;i<old.attacks.length;i++)retain(old.attacks[i].time,500);
+    }
+    return times;
+  }
+
+  get hasStackedDamage() {
+    return this.state.dots.some(d=>d.stacks);
+  }
+
   /** 只剩快照伤害时，先用所有剩余跳数的伤害上界排除无法击杀的分支。召唤物仍须逐击模拟。 */
   canFinishWithPendingAttacks(): boolean {
     const {cycles,dots}=this.state;
@@ -1616,6 +1646,16 @@ export class RotationRunner {
     const energy=this.state.energy.get(action.actor);
     const available=(action.energyPool??action.source)==='pet'?energy?.pet:energy?.hero;
     return (available??0)+1e-9>=(action.energyCost??0) && this.enoughMarks(action,this.state.marks);
+  }
+
+  /** 只比较同一个动作的费用缺口；归一化后一次产印不会被能量的量纲淹没。 */
+  fundingGap(action:RotationSegment,marks:readonly [string,number][]) {
+    const energy=this.state.energy.get(action.actor);
+    const available=(action.energyPool??action.source)==='pet'?energy?.pet:energy?.hero;
+    const cost=action.energyCost??0;
+    let gap=cost?Math.max(0,cost-(available??0)-1e-9)/cost:0;
+    for(const [element,count] of marks)gap+=Math.max(0,count-(this.state.marks[element]??0))/count;
+    return gap;
   }
 
   /** 只预览确定性周期收入。施放时仍逐事件检查资源、换波和前置。 */
