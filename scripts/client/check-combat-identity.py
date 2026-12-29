@@ -504,9 +504,16 @@ def verify_framework(root, methods, tables):
                 'GetExternalBaseValue':0x1fb7450,'GetExternalExtraValue':0x1fb75b0,'GetExternalPercentValue':0x1fb7710,
                 'GetConsumeElementPackCount':0x1fb7030,
                 'LogSnapshotReadMiss':0x1fb83b0,'GetShieldOutput':0x1fb7980,'GetSp':0x1fb7da0},
+            ('BaseElement',134):{'get_totalTime':0x18bc9c0,'get_duration':0x18bb4f0,'get_beginLocalTime':0x18bb150,
+                'get_endTime':0x18bb800,'get_forever':0x18bba70,'get_combineNumber':0x18bb290,'get_combineType':0x18bb2e0,
+                'CheckIsForever':0x18ae270,'CheckIsForeverFloat':0x18ae190,'RefreshDuration':0x18b8be0,
+                'RefreshTotalTime':0x18b8c70,'Update':0x18ba940,'Combine':0x18af250,'get_isPause':0x18bbd90,'SetPause':0x18b9d80},
+            ('BaseElement',136):{'SetLayer':0x18b9cf0,'HandleSetLayer':0x18b4890},
             ('BuffElement',132):{'Execute':0x18eceb0,'Combine':0x18ea3f0,'DecreaseLayer':0x18eb570,
+                'OnInitTotalTime':0x18ed450,'Update':0x18eef80,'RemoveBuffEffect':0x18eeb70,'get_pauseWhenExecutorLeave':0x18ef240,
+                'get_numberLayers':0x18ef1f0,'set_numberLayers':0x18ef290,'SetChildElement':0x18eee60,'OnReset_Internal':0x18ed9f0,
                 'ExcuteBuffEffect':0x18eb740,'ExecuteInjectElements':0x18ec2b0,'ExecuteConditionElement':0x18eb9e0},
-            ('ChangePropertyElement',132):{'Execute':0x18f54b0,'Combine':0x18f4c30,'DecreaseLayer':0x18f51f0,
+            ('ChangePropertyElement',132):{'Execute':0x18f54b0,'Combine':0x18f4c30,'DecreaseLayer':0x18f51f0,'OnInitTotalTime':0x18f6c60,
                 'BuildDefaultConditiuon':0x18f3c40,'BuildConditionArray':0x18f3a80,'AddFullPropertyArrayObjs':0x18f2ea0,
                 'AddBattlePropertyArrayObjs':0x18f2820,'IsRuntimeDataDifferent':0x18f5ba0,
                 'StartCalculateDamage':0x18f9090,'EndCalculateDamage':0x18f53d0},
@@ -541,6 +548,48 @@ def verify_framework(root, methods, tables):
         for site,offset in [(0x1fb758a,0x40),(0x1fb76ea,0x44),(0x1fb784a,0x48),(0x1fb6cba,0x4c),(0x1fb7b21,0x2c)]:
             operation(site,'movss',f'xmm0, dword ptr [rsp + {hex(offset)}]')
         operation(0x1fb6cc5,'xorps','xmm0, xmm0')
+        # Elapsed time, predicted end, and the independently managed visual effect list.
+        for site,offset in [(0x18bca01,0x11c),(0x18bb191,0x124),(0x18bb531,0x130)]:
+            operation(site,'movss',f'xmm0, dword ptr [rbx + {hex(offset)}]')
+        for site,offset in [(0x18b8cec,0x11c),(0x18b8c5c,0x130),(0x18baa21,0x130),(0x189a8b2,0x11c)]:
+            operation(site,'movss',f'dword ptr [rbx + {hex(offset)}], xmm6')
+        for site,value in [(0x18ae1e2,-1),(0x18ae1ed,114514),(0x18bb933,1)]:
+            op=instructions(site,15)[0]
+            check(op.mnemonic==('addss' if value==1 else 'ucomiss') and
+                  struct.unpack('<f',pe.get_data(site+op.size+op.disp,4))[0]==value,'forever constant')
+        for site in [0x18ed4de,0x18f6cee]:operation(site,'call','0x18ae270')
+        for site in [0x18ed4e5,0x18f6cf5]:operation(site,'mov','ecx, 0x3e8')
+        for site in [0x18ed553,0x18f6d63]:operation(site,'movss','dword ptr [rdi + 0x11c], xmm6')
+        for site in [0x18bbab1,0x18bb875]:operation(site,'movzx','eax, byte ptr [rbx + 0x160]')
+        for site,op,args in [
+            (0x18ae2e9,'mov','ecx, 0xffffffff'),(0x18ae33b,'jne','0x18ae37e'),(0x18ae354,'mov','ecx, 0x1bf52'),
+            (0x18ae36e,'jne','0x18ae37e'),(0x18ae3b5,'mov','byte ptr [rsi + 0x160], 1'),(0x18ae248,'mov','byte ptr [rbx + 0x160], 1'),
+            (0x18bb880,'jne','0x18bb92e'),(0x18bb890,'call','0x1fdb390'),(0x18bb92e,'call','0x1fdb390'),
+            (0x18bb8cf,'movss','xmm6, dword ptr [rbx + 0x11c]'),(0x18bb90b,'movss','xmm0, dword ptr [rbx + 0x130]'),
+            (0x18bb913,'subss','xmm6, xmm0'),(0x18bb917,'addss','xmm6, xmm7'),
+            (0x18ba9a9,'mulss','xmm7, xmm6'),(0x18ba9dd,'movss','xmm6, dword ptr [rbx + 0x130]'),(0x18ba9ec,'addss','xmm6, xmm7'),
+            (0x18bbddb,'mov','rcx, qword ptr [rbx + 0x208]'),(0x18b9e2b,'mov','qword ptr [rbx + 0x208], rax'),
+            (0x18ef281,'movzx','eax, byte ptr [rbx + 0x268]'),(0x18eeffd,'call','0x18ba940'),
+            (0x18ef0ae,'comiss','xmm0, xmm6'),(0x18ef0b1,'jb','0x18ef0c0'),(0x18ef0bb,'call','0x18eeb70'),
+            (0x18eef07,'mov','rsi, qword ptr [rdi + 0x250]'),(0x18edc6a,'mov','rdx, qword ptr [rdi + 0x250]'),
+            (0x18edcc9,'mov','r15, qword ptr [rsp + 0x60]'),(0x18eddb9,'mov','rcx, r15'),(0x18eddbc,'call','0x18a1a10')]:
+            operation(site,op,args)
+        # Both Combine implementations compare ends before checking the layer limit.
+        for base,slot,end,compare,skip,elapsed,add,write,reg in [
+                (0x18ea497,0x18ea4f0,0x18ea509,0x18ea50e,0x18ea5ad,0x18ea54e,0x18ea59b,0x18ea5a8,'rbx'),
+                (0x18f4ccf,0x18f4cf1,0x18f4d0b,0x18f4d10,0x18f4d7a,0x18f4d4c,0x18f4d68,0x18f4d75,'rdi')]:
+            operation(base,'call','0x18af250');operation(slot,'mov','ecx, 0x39');operation(end,'call','0x18bb800')
+            operation(compare,'comiss','xmm6, xmm0');operation(compare+3,'jbe',hex(skip))
+            operation(elapsed,'movss',f'xmm6, dword ptr [{reg} + 0x130]')
+            operation(add,'addss','xmm0, xmm6');operation(write,'call','0x189a860')
+        for site,op,args in [(0x18ea593,'movss','xmm0, dword ptr [rsi + 0x11c]'),(0x18f4d5b,'mov','ecx, 0x3b'),
+            (0x18bb2d1,'mov','eax, dword ptr [rbx + 0x108]'),(0x18ef231,'mov','eax, dword ptr [rbx + 0xac]'),
+            (0x18ef2eb,'mov','dword ptr [rbx + 0xac], edi'),(0x18ea603,'lea','edx, [rax + r14]'),(0x18ea607,'call','0x18b4890'),
+            (0x18b9d5c,'jmp','0x18b4890'),(0x18b4937,'mov','ebx, dword ptr [rdi + 0x108]'),(0x18b4955,'mov','edx, 1'),
+            (0x18b495c,'call','0x651b130'),(0x651b17f,'cmovg','ebx, edi'),(0x18b499a,'call','0x651b190'),(0x651b1df,'cmovl','ebx, edi'),
+            (0x18f4dcc,'mov','eax, dword ptr [rdi + 0x108]'),(0x18f4dd4,'jge','0x18f4ff7'),(0x18f4dee,'cmp','eax, 4'),
+            (0x18f4df1,'jne','0x18f4ff7'),(0x18f4e43,'lea','edx, [rax + rbx]'),(0x18f4e96,'call','0x651b190')]:
+            operation(site,op,args)
         # BuffElement.ExecuteInjectElements walks both UObjectId arrays, including notDelElementData.
         operation(0x18ed16f,'call','0x18ec2b0')
         operation(0x18ec3e0,'lea','rcx, [rdi + 0x248]')

@@ -229,6 +229,27 @@ const compiled=new Map<string,Set<number>>();
 const object=(el:number)=>raw.inventory.find(e=>e.el===el)!;
 type Ref=typeof raw.tracks[number];
 const refs=(el:number,skill:number,player:number):Ref[]=>object(el).refs.filter((r:Ref)=>r.enabled&&r.skill===skill&&r.player===player);
+// 先按客户端配置编号核对副本，再统计；时间哨兵先于毫秒换算。子属性仍可被父对象清除。
+const effectClocks=['ConfigTBuffElementParams','ConfigTChangePropertyElementParams'].map(type=>{
+  const byId=group(raw.inventory.filter(t=>t.type===type),t=>String(t.el));
+  const elements=[...byId.values()].map(rows=>{
+    const {el,time,combine,max,pauseOnLeave}=rows[0];
+    verify(rows.every(t=>same([t.time,t.combine,t.max,t.pauseOnLeave],[time,combine,max,pauseOnLeave])),`效果时钟副本 ${el}`);
+    return {el,ms:+time,combine:+combine,max:+max,pauseOnLeave,rows:rows.map(t=>t.row)};
+  });
+  const permanent=elements.filter(t=>t.ms===-1||t.ms===114514);
+  const timed=elements.filter(t=>t.ms>0&&t.ms!==114514);
+  const sentinel=permanent.filter(t=>t.ms===114514);
+  const buff=type==='ConfigTBuffElementParams';
+  verify(elements.length===(buff?736:1982)&&sentinel.length===10&&permanent.length===(buff?219:889)&&
+    elements.every(t=>Number.isFinite(t.ms)&&(!buff||t.pauseOnLeave==='false')),`时钟、永久或离场暂停 ${type}`);
+  return {type,count:elements.length,permanent:permanent.length,sentinel,timed:timed.length,
+    timedModes:distribution(timed,t=>String(t.combine)),pauseOnLeave:buff?elements.filter(t=>t.pauseOnLeave==='true').length:undefined};
+});
+verify(object(107001046).time==='12000'&&object(107001048).time==='114514'&&refs(107001048,48004301,0).some(t=>
+  t.route.endsWith('.get_injectElementDataList[0]'))&&object(109002400).time==='114514'&&
+  object(500098013).time==='114514'&&!object(500098013).refs.some((t:Ref)=>t.enabled&&t.skill===50009801)&&
+  object(500098015).time==='16000'&&refs(500098015,50009801,0).some(t=>t.frame===19),'永久子属性与实际父节点');
 type PropertyChange={row:number;attr:number;formula:number;params?:number[]};
 const nestedProperties=raw.inventory.filter(x=>x.changeCount||x.changes?.length).map(({el,row,time,baseInts,params,changes,changeCount})=>
   ({el,row,time,gate:baseInts?.[0],grade:params?.[11],changeCount,changes:(changes??[]) as PropertyChange[]}));
@@ -1726,7 +1747,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
+const report={batch:manifest.batch,counts,errors,effectClocks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
