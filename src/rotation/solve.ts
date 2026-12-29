@@ -243,7 +243,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const limit=Math.min(bestKill,item.runner.maxMs);
       const candidates:RotationSegment[]=[];
       const waits=new Map<string,number|undefined>();
-      const previews=new Map<number,{runner:RotationRunner;ends:number[];waves:number[];income?:ReturnType<RotationRunner['incomeEvents']>}>();
+      const previews=new Map<number,{runner:RotationRunner;immediate:RotationRunner;ends:number[];waves:number[];income?:ReturnType<RotationRunner['incomeEvents']>}>();
       for (const action of actions) {
         if (action.component.pickup && !item.runner.canPickup(action)) continue;
         if (action.component.pickup || action.kind==='星携技' || action.source==='idle') {
@@ -252,8 +252,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         }
         let preview=previews.get(action.actor);
         if (!preview) {
-          const runner=item.runner.beforeWait(action);
-          preview={runner,ends:runner.effectBoundaries(limit),waves:runner.waveStarts(limit)};
+          const {runner,immediate}=item.runner.previewActor(action);
+          preview={runner,immediate,ends:runner.effectBoundaries(limit),waves:runner.waveStarts(limit)};
           previews.set(action.actor,preview);
         }
         const {runner,ends}=preview;
@@ -316,7 +316,11 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       for (const action of candidates) {
         input.signal?.throwIfAborted();
         const beforeTime = item.runner.earliestMs;
-        const runner = item.runner.clone();
+        // 自动星携和切换本身可能击杀，手动星携、拾取与空闲也有独立规则。只复用完整且可继续的行前状态。
+        const preview=action.component.pickup||action.kind==='星携技'||action.source==='idle'?undefined:previews.get(action.actor);
+        const prepared=preview&&action.delayMs>0&&!preview.runner.done&&preview.runner.timeMs<preview.runner.maxMs
+          ?preview.runner:preview?.immediate;
+        const runner = (prepared??item.runner).clone();
         const outcome = runner.step(action);
         evaluated++;
         if (outcome.ok && (runner.earliestMs > beforeTime || action.component.pickup && runner.timeMs > 0)) {
@@ -458,11 +462,11 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     input.signal?.throwIfAborted();
     const ordered = item.order.map(id => restoreCast(id,byId)).filter((segment): segment is RotationSegment => !!segment);
     if (ordered.length !== item.order.length) continue;
+    const key = item.order.join('|');
+    if (seenSolutions.has(key)) continue;
     const result = simulateOrder(input, actions, item.order);
     evaluated++;
     if (!candidateUsable(result)) { lastReason = result.invalidReason ?? ''; continue; }
-    const key = item.order.join('|');
-    if (seenSolutions.has(key)) continue;
     seenSolutions.add(key);
     solutions.push(makeSolution(item.order, ordered, result));
     if (solutions.length >= maxResults) break;

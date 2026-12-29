@@ -1958,15 +1958,21 @@ export class RotationRunner {
     return [...ends];
   }
 
-  /** 显式等待从完整后摇及两侧星携结束后起算。仅预演到行前，不启动该行的施放或收支。 */
-  beforeWait(action:RotationSegment) {
+  /** 同一主控的候选共享换人、星携与后台攻击。未选定的衔接窗仍由每个后继单独结算。 */
+  previewActor(action:RotationSegment) {
     this.ensureStarted();
-    if (action.actor===this.currentActor && !this.state.recovery) return this;
+    if (action.actor===this.currentActor && !this.state.recovery) return {runner:this,immediate:this};
     const probe=this.clone();
     probe.settleRecovery();
-    if (!probe.done && probe.timeMs<probe.maxMs) probe.switchActor(action,true);
-    return probe;
+    const switching=action.actor!==this.currentActor;
+    const preview={window:false};
+    if (!probe.done && probe.timeMs<probe.maxMs) probe.switchActor(action,preview);
+    // 入场星携可被特定动作提前衔接，直接起手时不能沿用已走完整个后摇的状态。
+    const reusable=switching&&!preview.window&&!probe.done&&probe.currentActor===action.actor&&probe.timeMs<probe.maxMs;
+    return {runner:probe,immediate:reusable?probe:this};
   }
+
+  beforeWait(action:RotationSegment) { return this.previewActor(action).runner; }
 
   /** 同一分支、同一主控只预演一次后台攻击。只记录实际增加的库存与能量，
    * 独立的周期回复仍用 energyWait 求边界，不能把召唤动作开始当作命中。 */
@@ -2121,10 +2127,10 @@ export class RotationRunner {
       this.recordSkipped(action,this.actorMap.get(action.actor),state.time,reason);
       return {ok:false,skipped:reason};
     }
-    return this.switchActor(action,false) ?? this.runStep(action, {bridge});
+    return this.switchActor(action) ?? this.runStep(action, {bridge});
   }
 
-  private switchActor(action:RotationSegment,waiting:boolean):RotationStepOutcome|undefined {
+  private switchActor(action:RotationSegment,preview?:{window:boolean}):RotationStepOutcome|undefined {
     const state=this.state;
     // 角色切换：离场角色的离场星携先触发，随后入场角色的入场星携触发（已冷却中则跳过）。
     const prev = state.prevActor;
@@ -2160,7 +2166,8 @@ export class RotationRunner {
       for (const item of (phase==='leave'?outgoing:target).carries ?? []) {
         if (item.phase!==phase || (state.readyAt.get(`${item.segment.actor}:${item.segment.skillId}`)??0)>state.time) continue;
         const outcome=this.runStep(item.segment,{startMs:state.time,lenient:true,carryTrigger:phase,incoming});
-        this.settleRecovery(phase==='enter' && !waiting ? action : undefined);
+        if(preview&&phase==='enter'&&state.recovery)preview.window=true;
+        this.settleRecovery(phase==='enter' && !preview ? action : undefined);
         if (state.killed) return {ok:true};
         if (!state.valid || outcome.stopped) return outcome;
       }
