@@ -1594,7 +1594,7 @@ export class RotationRunner {
   }
 
   /** 候选时点供搜索尝试；能否真正触发仍由逐击执行器判定。 */
-  effectBoundaries() {
+  effectBoundaries(limit=this.maxMs) {
     this.ensureStarted();
     const ends=new Set<number>();
     const custom=this.state.custom;
@@ -1612,12 +1612,22 @@ export class RotationRunner {
         const last=battle.lastTrigger(e.id,e.trigger?.cooldownPerEnemy?target:undefined),cooldown=e.trigger?.cooldownMs??0;
         const ready=last===undefined?0:Math.round(last*1000)+cooldown;
         if(e.trigger?.event==='second') {
-          if(battle.stacks(e.id)<e.stacks||e.durationMs)ends.add(Math.max(Math.floor(this.timeMs/1000)+1,Math.ceil(ready/1000))*1000);
+          const first=Math.max(Math.floor(this.timeMs/1000)+1,Math.ceil(ready/1000))*1000;
+          const period=Math.max(1,Math.ceil(cooldown/1000))*1000;
+          const gain=Math.max(1,e.trigger.perEvent??1);
+          // 有时限的层数在等待期间可能掉光，按完整重叠次数覆盖重新叠满；短于触发间隔时无法叠加。
+          const missing=e.stacks-(e.durationMs?0:battle.stacks(e.id,target));
+          const count=e.durationMs && e.durationMs<=period?1:Math.ceil(missing/gain);
+          for(let i=0,at=first;i<count&&at<=limit;i++,at+=period) {
+            ends.add(at);
+            if(e.value<0&&e.durationMs&&e.durationMs<period)ends.add(at+e.durationMs);
+          }
         } else if(ready>this.timeMs)ends.add(ready);
         if(e.value<0&&e.durationMs) {
-          const remaining=battle.remainingSeconds(e.id,target);
-          const expiry=remaining===null?0:custom.now+Math.round(remaining*1000);
-          if(expiry>this.timeMs)ends.add(expiry);
+          for(const end of battle.expirations(e.id,target)) {
+            const expiry=Math.round(end*1000);
+            if(expiry>this.timeMs && expiry<=limit)ends.add(expiry);
+          }
         }
       }
     }

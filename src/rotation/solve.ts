@@ -27,13 +27,8 @@ function sortSolutions(a: RotationSolution, b: RotationSolution): number {
   return a.remainingHp - b.remainingHp || b.totalDamage - a.totalDamage || a.killTimeMs - b.killTimeMs;
 }
 
-function orderKey(pool: readonly RotationSegment[], order: string[]): string {
-  const byId = new Map(pool.map(segment => [segment.id, segment]));
-  return order.map(id => {
-    const segment = byId.get(id);
-    const key = (part:RotationSegment) => [part.componentKey,part.targets,part.delayMs,part.consume,part.produce,part.keepPetMarks,part.beforeAction];
-    return segment && JSON.stringify([segment.actor, key(segment), segment.parts?.map(key)]);
-  }).join('|');
+function actionKey(action:RotationSegment) {
+  return JSON.stringify({...action,id:undefined,parts:action.parts?.map(p=>({...p,id:undefined}))});
 }
 
 function simulateOrder(input: RotationSolveInput, pool: readonly RotationSegment[], order: string[]): RotationSimulation {
@@ -67,7 +62,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   const unique=new Set<string>();
   const actions = (input.actions ?? []).filter(action => {
     if (!action.component.pickup && (action.chainMs ?? action.durationMs)<=0 && action.delayMs<=0) return false;
-    const key=JSON.stringify({...action,id:undefined,parts:action.parts?.map(p=>({...p,id:undefined}))});
+    const key=actionKey(action);
     if (unique.has(key)) return false;
     unique.add(key);
     return true;
@@ -155,34 +150,36 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const previews=new Map<number,{runner:RotationRunner;ends:number[];income?:ReturnType<RotationRunner['incomeEvents']>}>();
       for (const action of actions) {
         if (action.component.pickup && !item.runner.canPickup(action)) continue;
-        if (action.component.pickup || action.delayMs || action.kind==='星携技' || action.source==='idle') {
+        if (action.component.pickup || action.kind==='星携技' || action.source==='idle') {
           candidates.push(action);
           continue;
         }
         let preview=previews.get(action.actor);
         if (!preview) {
           const runner=item.runner.beforeWait(action);
-          preview={runner,ends:runner.effectBoundaries()};
+          preview={runner,ends:runner.effectBoundaries(limit)};
           previews.set(action.actor,preview);
         }
         const {runner,ends}=preview;
         // 不等待的分支仍走原始执行器，保留提前衔接和星携本身击杀的机会。
         if (runner.done || runner.timeMs>=limit) { candidates.push(action); continue; }
+        const delays=new Set<number>();
+        let ready=Math.max(runner.nextStart(action),runner.timeMs+action.delayMs);
         if (action.kind==='星结合击' && !runner.canJointStrike(action.actor)) {
           const wait=runner.jointWait(action.actor,limit);
-          if (wait!==undefined) candidates.push(wait ? delayedCast(action,wait) : action);
-          continue;
-        }
-        candidates.push(action);
-        const delays=new Set<number>();
-        const ready=runner.nextStart(action);
+          // 等待预览已结完后摇；原始分支可能在衔接窗内就能合击，或靠切人星携击杀。
+          if(item.runner!==runner || wait!==undefined && wait<=action.delayMs)candidates.push(action);
+          if(wait===undefined)continue;
+          if(wait>action.delayMs)delays.add(wait);
+          ready=Math.max(ready,runner.timeMs+wait);
+        } else candidates.push(action);
         for(const at of heatWaits.get(action.id)??[])if(at>ready&&at<limit)delays.add(at-runner.timeMs);
         if(action.source==='pet' && petEventFrames[action.skillId]?.reset) {
           const cleared=Math.floor(runner.starReset(action.actor)/20000);
           for(const at of [(cleared+1)*20000,(cleared+2)*20000])if(at>ready&&at<limit)delays.add(at-runner.timeMs);
         }
         if (action.energyCost) {
-          const key=`${action.actor}:${action.energyPool??action.source}:${action.energyCost}`;
+          const key=`${action.actor}:${action.energyPool??action.source}:${action.energyCost}:${action.delayMs}`;
           if (!waits.has(key)) waits.set(key,runner.energyWait(action,limit));
           const wait=waits.get(key);
           if (wait && runner.timeMs+wait>ready) delays.add(wait);
@@ -362,6 +359,14 @@ export async function solveRotation(input: RotationSolveInput): Promise<Rotation
   const beamWidth = Math.max(8, Math.min(160, input.beamWidth ?? 64));
   const maxResults = Math.max(1, input.maxResults ?? 50);
   const total = segments.length;
+  // 把完整施放内容预先编为小整数，避免同一动作不同面板、时长或费用相互覆盖。
+  const classes=new Map<string,number>();
+  const byId=new Map(segments.map(segment=>{
+    const key=actionKey(segment);
+    if(!classes.has(key))classes.set(key,classes.size);
+    return [segment.id,classes.get(key)!];
+  }));
+  const orderKey=(order:string[])=>order.map(id=>byId.get(id)).join(',');
   let evaluated = 0;
   type BeamItem = { order: string[]; mask: number; score: number; runner:RotationRunner };
   let beam: BeamItem[] = [{ order: [], mask: 0, score: 0,runner:createRotationRunner({...input,segments:[],strict:true,collectRows:false}) }];
@@ -395,7 +400,7 @@ export async function solveRotation(input: RotationSolveInput): Promise<Rotation
     const seenKeys = new Set<string>();
     beam = [];
     for (const item of expanded) {
-      const key = orderKey(segments, item.order);
+      const key = orderKey(item.order);
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
       beam.push(item);
@@ -408,7 +413,7 @@ export async function solveRotation(input: RotationSolveInput): Promise<Rotation
   const seenOrders = new Set<string>();
   for (const item of beam) {
     if (item.order.length !== total) continue;
-    const key = orderKey(segments, item.order);
+    const key = orderKey(item.order);
     if (seenOrders.has(key)) continue;
     seenOrders.add(key);
     const result = simulateOrder(input, segments, item.order);

@@ -152,6 +152,24 @@ describe('排轴模拟', () => {
       expect(best).toMatchObject({killed:true,killTimeMs:1600,order:['hit','wait:400:hit']});
       expect(simulateRotation({...args,segments:best.segments}).rows.map(r=>r.damage)).toEqual([2000,2800]);
     });
+    it('整秒触发考虑多轮叠层、每次授予量与冷却，手填等待是最短等待',async()=>{
+      const quick={...hit,delayMs:150,durationMs:600,cooldownMs:12000};
+      const args={...input,waves:[{...input.waves[0],enemies:[enemy('e',1490)]}],maxMs:5100,
+        effects:[{...base,stacks:5,trigger:{event:'second' as const,cooldownMs:1500,perEvent:2}}]};
+      expect(createRotationRunner(args).effectBoundaries()).toEqual([1000,3000,5000]);
+      const best=(await solveRotation({...args,auto:true,actions:[quick]})).solutions[0];
+      expect(best).toMatchObject({order:['wait:4400:hit'],killTimeMs:5000,killed:true});
+      expect(simulateRotation({...args,segments:best.segments}).rows[0].calculations![0].expected).toBe(1500);
+    });
+    it('独立计时的负面层数逐批过期，预览与克隆不改变原时钟',()=>{
+      const effects=[{...base,value:-20,durationMs:3500,trigger:{event:'hit' as const,independent:true}}];
+      const runner=createRotationRunner({...input,effects});
+      runner.step(hit);runner.step(hit);runner.step(hit);
+      expect(runner.effectBoundaries()).toEqual([4500,5500,6500]);
+      const branch=runner.clone();branch.step({...hit,durationMs:2500});
+      expect(branch.effectBoundaries()).toEqual([6500,9000]);
+      expect(runner.effectBoundaries(5500)).toEqual([4500,5500]);
+    });
     it('入场星携只触发一次，当前主控与固定位置分开，目标标记不转移到下一波',()=>{
       const carry={...hit,actor:1,kind:'星携技',skillId:'carry',cooldownMs:24000,component:component('carry',100,1,{category:'星携技'})};
       const ally={...actors[0],index:1,carries:[{phase:'enter' as const,segment:carry}]};
@@ -439,6 +457,24 @@ describe('排轴模拟', () => {
     expect(replay.rows.map(row => row.skillId)).toEqual(['star', '10700126', '50000112']);
     expect(replay.killTimeMs).toBe(best.killTimeMs);
     expect(replay.totalDamage).toBe(2000);
+  });
+
+  it('合击尚未开放时也组合预破与增益等待，按双方末击反算起手',async()=>{
+    const target=enemy('400068',1200,{toughnessMax:1000,toughness:1000});
+    const args={...jointInput,segments:[],waves:[{...jointInput.waves[0],enemies:[target]}],maxMs:2100,
+      data:{...jointData,skills:{40001100:{fps:60,frames:6,seconds:0.1}},enemyPhases:{400068:{...jointData.enemyPhases!.boss,joint:undefined}}},
+      effects:[{id:'damage',name:'整秒',kind:'damage' as const,scope:'team' as const,stacks:2,value:10,durationMs:0,trigger:{event:'second' as const}}]};
+    const best=(await solveRotation({...args,actions:[joint],auto:true})).solutions[0];
+    expect(best).toMatchObject({order:['wait:1000:joint'],killed:true,killTimeMs:2000});
+    expect(simulateRotation({...args,segments:best.segments}).rows.map(r=>r.damage)).toEqual([1008,192]);
+  });
+
+  it('同键不同面板和时长保留不同排列；三个动作与独立枚举的六种顺序一致',async()=>{
+    const segments=[segment('same'),segment('same',{id:'b',durationMs:200}),segment('same',{id:'c',panel:{...actors[0].panel,1:2000}})];
+    const input={actors,data,segments,effects:[],waves:[{id:'w',name:'一',gapMs:0,enemies:[enemy('e',1800)]}]};
+    const result=await solveRotation(input);
+    expect(result.solutions.map(s=>s.order.join('/')+':'+s.killTimeMs).sort()).toEqual([
+      'b/c/same:1200','b/same/c:1200','c/b/same:1000','c/same/b:1000','same/b/c:1200','same/c/b:2000']);
   });
 
   it('按动作时长从 t=0 连续执行到击杀，并记录逐段快照', () => {

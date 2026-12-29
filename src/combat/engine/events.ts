@@ -313,6 +313,10 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
         for(const state of limits.values())state.targets?.delete(enemy);
       }
     },
+    /** 独立计时的各批层数可能在不同时刻失效。返回绝对秒数，避免重复加上当前时钟。 */
+    expirations(id:string,enemy?:string) {
+      return (states.get(keyFor(id,enemy))??[]).flatMap(item=>item.end===undefined?[]:[item.end]);
+    },
     remainingSeconds(id: string, enemy?: string) {
       const entries = states.get(keyFor(id, enemy));
       if (!entries?.length || lastTime === undefined) return null;
