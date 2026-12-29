@@ -54,10 +54,11 @@ it('治愈微光取奇波攻击，博爱按各自生命，振奋谷粒只给自�
   expect(passiveHealText(passiveHeal('5101405', pet, [], members))).toContain('本奇波 1500、乙 1800');
 });
 
-it('耐心只按一次施放估算，不按治疗次数叠满；低血、被击败与周期未到不预付', () => {
+it('耐心只认已完成的普通技能，不计特技和治疗次数；低血、被击败与周期未到不预付', () => {
   const factors = [factor('532100')];
-  expect(petRecovery('50039901', panel, factors)[0]).toMatchObject({ unit: 95, ticks: 5, total: 475 });
-  expect(petRecoveryText('50037101', panel, factors)).toContain('先叠1层');
+  expect(petRecovery('50039901', panel, factors,{priorTechniques:3})[0]).toMatchObject({ unit: 90, ticks: 5, total: 450 });
+  expect(petRecovery('50039901', panel, factors,{normalCasts:1})[0]).toMatchObject({ unit: 95, ticks: 5, total: 475 });
+  expect(petRecoveryText('50037101', panel, factors,{normalCasts:7})).toContain('仍有效的5层');
   for (const id of ['532089', '532090', '532091', '520184', '533803']) {
     const result = passiveHeal(id, pet, [], members)!;
     expect(result.opening).toBe(false);

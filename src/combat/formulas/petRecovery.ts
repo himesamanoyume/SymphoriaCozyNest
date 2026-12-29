@@ -18,7 +18,7 @@ interface Conditional { trigger: string; ticks: number; ratio: number; estimate?
 interface SelfHeal { basis: string; ratio: number; ticks: number; interval: number }
 const programs: Readonly<Record<string, { level: number; recovery?: Recovery[]; conditional?: Conditional[]; self?: SelfHeal }[]>> = rules.petTechniques;
 const gentle: Record<string, number> = { '532086': 1000, '532087': 1500, '532088': 2000 };
-// 耐心：无名配置只核对了正文和技能等级表。一次轴首施放暂按先获得一层，再结算特技治疗。
+// 耐心仅在标签 13 的普通技能结束时叠层，特技标签 14 不计。
 const patient: Record<string, number> = { '532098': 260, '532099': 400, '532100': 530 };
 export const recoveryBoostIds = new Set([...Object.keys(gentle), ...Object.keys(patient)]);
 const permanent = (factors: readonly FactorDef[]) => factors.reduce((sum, f) => sum + (f.static ? f.attributes['23'] ?? 0 : 0), 0);
@@ -57,7 +57,7 @@ export function passiveHealText(result: ReturnType<typeof passiveHeal>) {
   return `\n${when}${result.once ? '，每场至多一次' : ''}，理论治疗：${amounts}。未计受疗加成与溢出，不计入伤害。`;
 }
 
-const patience = (facts?: PetCastFacts) => Math.min(5, 1 + (facts?.normalCasts ?? 0) + (facts?.priorTechniques ?? 0));
+const patience = (facts?: PetCastFacts) => Math.min(5, facts?.normalCasts ?? 0);
 const techniqueBonus = (factors: readonly FactorDef[], facts?: PetCastFacts) => factors.reduce((sum, f) =>
   sum + (patient[f.id] ? patient[f.id] * patience(facts) : gentle[f.id] ?? petCondition(f.id, facts)?.attributes?.['23'] ?? 0), permanent(factors));
 
@@ -119,6 +119,6 @@ export function petRecoveryText(skill: string, panel: Readonly<Record<string, nu
     const ticks = self.interval ? `，每${self.interval}秒一次，共${self.ticks}次，合计 ${self.total}` : '';
     parts.push(`奇波自疗 ${self.unit}${ticks}`);
   }
-  const assumption = factors.some(f => patient[f.id]) ? `，耐心按施放时先叠${patience(facts)}层` : '';
+  const assumption = factors.some(f => patient[f.id]) ? `，耐心按此前普通技能结束且仍有效的${patience(facts)}层估算` : '';
   return `\n按本奇波常驻面板估算${assumption}：${parts.join('；')}。未计受益者的受疗、受盾加成与溢出，不计入输出伤害。`;
 }

@@ -1625,7 +1625,7 @@ it('灵狐在各自的注入帧叠层，起手前满层才增加火焰，第一�
     expect(rows.map(t=>t.timeMs-t.startMs),id).toEqual([...Array(4).fill(normal).flat(),...extra]);
     expect(rows.slice(-extra.length).every(t=>t.calculations![0].result.component.nativeElementId===el&&t.durationMs===duration)).toBe(true);
     const hero=run([free,basic]).rows.find(t=>t.skillId===basic.skillId)!;
-    expect(hero.buffs.find(b=>b.name.includes('缘聚'))).toMatchObject({stacks:4,remainingMs:16000+Math.round(frame*1000/60)-hero.timeMs});
+    expect(hero.buffs.find(b=>b.name.includes('缘聚'))).toMatchObject({stacks:3,remainingMs:16000+Math.round(frame*1000/60)-hero.timeMs});
     const wait=16000+Math.round(frame*1000/60)-pet.durationMs;
     for(const gap of [wait-1,wait]) {
       const r=run([free,free,free,delayedCast(free,gap)]);
@@ -1725,6 +1725,15 @@ it('光合叶片按本次在场秒数累积，切回时清空；机灵可爱重�
   const other=example('500079');
   expect(other.strike({...other.basic,delayMs:17000},other.joint).panel[222]??0).toBe(0);
   expect(other.strike({...other.swap,delayMs:17000},other.joint).panel[222]).toBe(1400);
+});
+
+it('灵狐合击起手只得一层缘，蓄能结晶在特技结束后才交给角色',()=>{
+  const fox=example('500609');
+  const rows=fox.run([fox.open,fox.joint,fox.basic]).rows;
+  expect(rows.at(-1)?.buffs.find(b=>b.name.includes('缘聚'))?.stacks).toBe(1);
+  const crystal=example('500140');
+  const after=crystal.run([crystal.pet,crystal.basic]).rows.at(-1)!;
+  expect(after.buffs.find(b=>b.name.includes('蓄能结晶'))).toMatchObject({stacks:1,remainingMs:30000+crystal.pet.durationMs-after.timeMs});
 });
 
 it('概率因子在十秒内延续到合击和周期命中，不复用聪慧眼神的特技专属分支',()=>{

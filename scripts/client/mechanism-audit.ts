@@ -607,6 +607,10 @@ verify(same(castEvents.filter(e=>e.tags.length>1).map(e=>[e.el,e.mode,...e.tags]
   [[520174001,1,13,15],[533820001,0,14,13],[510130401,1,13,14]].sort())&&
   same(castEvents.filter(e=>e.event===6&&!e.tags.length).map(e=>[e.id,e.targets]).sort(),[[533824,[0,0]],[5101604,[19]]].sort()),'双标签条件的与、或以及无标签触发器');
 const hitFlags=raw.inventory.filter(e=>e.ignoreDamageEvent==='true').map(e=>e.el);
+for(const [skill,frame] of [[50060901,40],[50061001,55],[50061101,70]])for(const player of [0,1]){
+  const grants=refs(520174004,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route));
+  verify(grants.length===6&&grants.every(r=>r.frame===frame)&&new Set(grants.map(r=>r.slot)).size===2,`缘聚两个对象各三层 ${skill}/${player}`);
+}
 verify(hitFlags.length===23&&[14001,14002,14003,14004,510120402,500602035].every(el=>object(el).ignoreDamageEvent==='false'),'伤害事件屏蔽标志与附伤来源');
 const tagPools=new Set(tagProfiles.flatMap(p=>[...p.innate,...shinyFactors(catalog.builds,p).map(f=>f.id),...mutableFactors(catalog.builds,p).map(f=>f.id)]));
 const tagArena=new Set(cn('pet').flatMap(p=>nums(`${p.kiboSkillList}|${p.kiboBPropertyskillList}`)));

@@ -417,7 +417,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
           ['petStates', ...(state.elementId ? [`hero-damage-local:${id}:${level}:${state.elementId}`] : [])]);
       }
       if (['50060901', '50061001', '50061101'].includes(id) && /「缘」|「缘聚」/.test(clause)) {
-        return record('操作假设', '每只灵狐施放计1层，按第40、55或70帧直接注入另3层。同组按包含满层加成的火伤增幅取最高。起手前已有9层才追加，梦华九尾母弹按动作末三击估算', ['petTeamBuffs', 'techniqueParts', 'hasFate']);
+        return record('操作假设', '普通技能或合击起手计1层；特技仅按第40、55或70帧直接注入3层。同组按包含满层加成的火伤增幅取最高。起手前已有9层才追加，梦华九尾母弹按动作末三击估算', ['petTeamBuffs', 'techniqueParts', 'hasFate']);
       }
       if (['50081901','50082001'].includes(id) && clause.includes('吸附在敌方')) return record('操作假设','吸附即首跳。雷云种子第30帧挂载，噼啪种子接触估在动作末，减抗从首跳后起算16秒',['techniqueTiming','timedTechnique','contactLayers']);
       if (['50009203','50000102','50008503','50024901','50060201'].includes(id) && /螺旋风刃|风刃每|点燃一片|球形闪电|雾气/.test(clause))
@@ -471,7 +471,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['531067', '531068', '531069'].includes(id)) return record('操作假设', '特技结束后8秒内降低奇波属性，不倒灌已结算的轴首特技', ['petCondition','petCombatTriggers']);
       if (['531035', '532095', '532096', '532097', '536028'].includes(id)) return record('操作假设', '只读奇波自身 hpPercent，缺省不借用主控生命开关', ['petCondition']);
       if (['532062', '532063', '532064', '532077', '532078', '532079', '533802'].includes(id)) return record('操作假设', '按明确经过秒数与指定随机分支计周期性攻击、能量或减益，旧轴不预付', ['petCondition', 'timedTransfers']);
-      if (['532098', '532099', '532100'].includes(id)) return record('操作假设', '等级覆盖与正文吻合，原生配置无名；轴首施放按治疗前获得一层耐心估算，不按跳数叠加', ['petRecovery']);
+      if (['532098', '532099', '532100'].includes(id)) return record('操作假设', '仅标签13的普通技能结束后增加一层耐心，按此前仍有效的施放次数估算，特技与治疗跳数不叠层', ['petRecovery','castEvents']);
       if (id==='533824') return record('配置冲突','简述触发概率30%，触发器按随机整数大于9000估算为9.99%；同级两项增幅均30%，持续十秒',['randomChecks','openingBranches','techniqueRoll']);
       if (id==='533817') return record('交叉核对', '仅效果数值与同级客户端参数一致，不代表触发、持续时间或概率已实测', [`hero-damage-local:${id}:1`]);
       if (['533040', '533041', '533042', '533809', '533823'].includes(id)) return record('操作假设', '冷却与能量效率分别结算，不预付下一次施放', ['petResources']);

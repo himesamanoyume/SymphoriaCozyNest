@@ -31,10 +31,10 @@ it('队友的友方奇波因子可作用于轴首特技，同一不可叠加来�
   const damage = (opening: typeof both) => evaluatePetTechnique(builds, member.pet, pets[member.pet], undefined, () => DEFAULT_TARGET, opening).total;
   expect(damage(both)).toBeGreaterThan(damage(bonus));
 });
-it('纯治疗特技不触发层浪；缘聚按来源强度和实际四层计算', () => {
+it('纯治疗特技不触发层浪；缘聚按来源强度和三次直接注入计算', () => {
   const buffs = (id: string) => petTeamBuffs(pets[id], { elements: ['火','水','光'] }, { data: builds, profile: builds.pets[id] });
   expect(buffs('500364').some(b => b.title.includes('层浪'))).toBe(false);
   const fate = buffs('500611').find(b => b.title.includes('缘聚'))!;
-  expect(fate.attributes['52']).toBeGreaterThan(120);
-  expect(fate.attributes['52']).toBeLessThanOrEqual(1200);
+  expect(fate.attributes['52']).toBeGreaterThan(90);
+  expect(fate.attributes['52']).toBeLessThanOrEqual(900);
 });

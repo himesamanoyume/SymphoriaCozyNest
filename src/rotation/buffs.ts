@@ -246,10 +246,10 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
   const triggers: RotationTriggeredBuff[] = [];
   const baseName = `${petName} · ${buff.title}`;
   const onContact = petContactRules.has(buff.id);
-  const onCast = /施放奇波特技(?:时|后)/.test(buff.text) || buff.id==='533820' || fateTraits.includes(buff.id);
+  const onCast = /施放奇波特技(?:时|后)/.test(buff.text) || buff.id==='5101304' || fateTraits.includes(buff.id);
   const baseTrigger: RotationBuffTrigger | undefined = buff.id === '5101307' ? { on: 'gain', element: '木', partyEvent: true }
     : onContact && petSkillId ? petDamageTrigger(buff.id,petSkillId)
-    : !technique && onCast && petSkillId ? { on:'petCast',skillId:petSkillId }
+    : !technique && onCast && petSkillId ? { on:'petEnd',skillId:petSkillId }
     : technique && petSkillId ? { on: castOnly&&supportBuffFrame[buff.id]?'petEffect':castOnly||['50076601','50093201','50093301'].includes(buff.id) ? 'petCast' : petEventFrames[buff.id]?.buff ? 'petEffect' : 'hit', skillId: petSkillId } : undefined;
   const push = (suffix: string, scope: RotationBuffDef['scope'], def: Omit<RotationBuffDef, 'id' | 'owner' | 'name' | 'scope'> & { durationMs?: number }) => {
     // 同一招的队伍加攻来自自身轨道，目标减抗仍由接触派发。
@@ -275,7 +275,10 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
     }
     if (fateTraits.includes(buff.id)) {
       full.fullAttributes = {52:500};
+      // 事件 5 仅接受普通技能或合击。特技本身在独立注入帧授予三层。
+      triggers.push({trigger:{on:'petJointStart'},buff:full});
       triggers.push({trigger:{on:'petEffect',skillId:petSkillId},buff:{...full,perEvent:3}});
+      return;
     }
     const stage = buff.id === '50075301' || buff.id==='50060201' ? 0 : buff.id === '50022001' && suffix === 'mods' ? 1 : undefined;
     // 同段后续攻击可能只有伤害。放电前冲三个重叠框按一次接触估算，155帧对应第七击。

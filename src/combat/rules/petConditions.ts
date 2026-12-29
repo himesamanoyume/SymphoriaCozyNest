@@ -42,7 +42,7 @@ const spells: Record<string, Condition> = {
   '5101602': fixed({ immune: ['裂伤', '中毒'] }),
   '5101314': f => f.tookDot ? { attributes: { 1001: 1000 } } : undefined,
   '5101213': fixed({ skillDamage: 80 }),
-  '5101304': f => f.normalCasts ? { post: { 1229: Math.min(f.normalCasts, 10) * 130 } } : undefined,
+  '5101304': f => ({ post: { 1229: Math.min(1+(f.normalCasts??0)+(f.priorTechniques??0), 10) * 130 } }),
   '5101111': fixed({ immune: ['控制'] }),
   '5101103': fixed({ reduceTaken: { 全属性: 7 } }),
   '5101219': fixed({ post: { 1001: 2000 }, postSeconds:6 }),

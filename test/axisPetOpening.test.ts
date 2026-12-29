@@ -32,7 +32,7 @@ it('只安排奇波特技；越战越勇计这一发，不计普通技能和合�
     data: builds, profile: { ...profile, shiny: ['533820'] }, // 模拟开放越战越勇，正式物种池没有此档
     build: { level: 100, potentials: {}, innate: null, shiny: true, shinyFactor: '533820', learned: [] },
   });
-  expect(bonuses.find(b => b.title === '因子 · 越战越勇')?.attributes['8']).toBe(1000);
+  expect(bonuses.some(b => b.title === '因子 · 越战越勇')).toBe(false);
 });
 
 it('夜栖鸮语用星决前星鸣技获得的印记，按星级逐层给会心', () => {

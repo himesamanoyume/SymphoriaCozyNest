@@ -76,10 +76,12 @@ it('星光由特性授权，层浪只认近期直接命中；辅助奇波自身�
 it('轴首普技、缘聚和被动恢复各自限层；空条件不会沿用之前的结果', () => {
   const buffs = (id: string, normalCasts: number) => petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id], facts: { normalCasts } });
   expect(buffs('500140', 20).find(b => b.id === '5101304')?.attributes['1229']).toBe(1300);
-  expect(buffs('500140', 0).some(b => b.id === '5101304')).toBe(false);
+  expect(buffs('500140', 0).find(b=>b.id==='5101304')?.attributes['1229']).toBe(130);
+  expect(buffs('500140', 2).find(b=>b.id==='5101304')?.attributes['1229']).toBe(390);
   const fire = (n: number) => buffs('500610', n).find(b => b.id === '520189')!.attributes['52'];
-  expect(fire(5)).toBeCloseTo(fire(0) / 4 * 9 + 500);
-  expect(fire(100)).toBe(fire(5));
+  expect(fire(5)).toBeCloseTo(fire(0) / 3 * 8);
+  expect(fire(6)).toBeCloseTo(fire(0) / 3 * 9 + 500);
+  expect(fire(100)).toBe(fire(6));
   const pair = { base: { 5: 100 }, total: { 5: 110 } };
   expect(passiveHeal('533803', pair, [], [], { elapsed: 7 }, 9)?.count).toBe(2);
   expect(passiveHeal('520184', pair, [], [], { partnerDefeated: true })?.count).toBe(1);

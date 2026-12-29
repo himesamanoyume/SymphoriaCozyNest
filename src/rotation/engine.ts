@@ -2671,6 +2671,7 @@ export class RotationRunner {
       state.readyAt.set(`${action.actor}:${jointPet.part.skillId}`, start + jointPet.part.cooldownMs);
     }
     this.recoverUntil(state.time,start);
+    if(jointPet&&!tick)runTriggersForActor(state,this.actorMap,actor.index,start,{on:'petJointStart',skillId:jointPet.part.skillId});
     if (need > 0 && energy) {
       if (pool === 'pet') energy.pet = Math.max(0, energy.pet - need);
       else energy.hero = Math.max(0, energy.hero - need);
