@@ -3499,7 +3499,14 @@ export class RotationRunner {
             energy: energySnapshot(state), calculations,
           });
         }
-        if(onPetHit&&hitAny&&!single.secondary)resolvePetExtras(part,partKind,'contact');
+        if(hitAny&&!single.secondary){
+          if(onPetHit)resolvePetExtras(part,partKind,'contact');
+          else if(jointRoll&&actor.petCombat?.traits.some(t=>t.id==='5101204'||contactDots.has(t.id))){
+            // 仅奇波本人命中的一击。事件 2/25 没有特技标签条件，按共用伤害事件估算。
+            state.pets.set(actor.index,history);
+            resolvePetExtras(part,partKind,'contact',jointRoll);
+          }
+        }
         if (bloomReady && !blooming && part.component.bloom) {
           // 复用逐击流程，保留同次施放的回能间隔与触发次数，不能重新支付、叠重击或派生连击。
           const bloom=part.component.bloom;
@@ -3576,8 +3583,8 @@ export class RotationRunner {
         else if(!bleed&&petAilmentIds.has(partSkillId))resolvePetExtras(part,partKind,'application');
       }
     };
-    const resolvePetExtras=(part:RotationSegment,partKind:string,phase:ExtraPhase='all')=>{
-      if(roll) {
+    const resolvePetExtras=(part:RotationSegment,partKind:string,phase:ExtraPhase='all',sourceRoll=roll)=>{
+      if(sourceRoll) {
         const partSkillId=part.skillId;
         // 收割和暗印记由同一终结框注入，不能让先前命中过的其他敌人也承受收割。
         const harvest=petFrames?.execute;
@@ -3588,16 +3595,16 @@ export class RotationRunner {
           settleMarks({part:cost,marksBefore:paymentBefore,marksAfter:transact(paymentBefore,petCost,{},MARK_CAP).after},cost,partKind,parentTargets);
         }
         const interval=pet?.traits.some(t=>t.id==='5101604')?5000:
-          phase==='contact'&&part.component.element==='木'&&pet?.traits.some(t=>t.id==='5101515')?500:0;
+          phase==='contact'&&part.component.element==='木'&&actor.petCombat?.traits.some(t=>t.id==='5101515')?500:0;
         const trial=interval?gateRoll(actor.index,end,interval,interval===5000?nebulaChance:randomAbove(8500),history.procCooldowns):undefined;
         const applied:string[]=[];
         // 附伤只结算实际命中的目标，不转移给旁边的敌人，也不回流到命中、产印或回能。
         for (const enemy of waveAlive(state,state.waveIndex)) {
-          if (!roll.direct.has(enemy.instance)||(phase==='application'||phase==='contact')&&!parentTargets.includes(enemy)) continue;
+          if (!sourceRoll.direct.has(enemy.instance)||(phase==='application'||phase==='contact')&&!parentTargets.includes(enemy)) continue;
           const snap=snapshotFor(partKind,enemy,part);
           const mods=snap.mods;
           const lost=harvest && !parentTargets.includes(enemy)?0:enemy.maxHp-enemy.hp;
-          const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,roll.usesTags?ailments(enemy):undefined,phase,end);
+          const extras=sourceRoll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,sourceRoll.usesTags?ailments(enemy):undefined,phase,end);
           if(trial&&extras.length)applied.push(enemy.instance);
           for (const {component,damage,outcomes,periodic,layerResults} of extras) {
             if (!enemy.alive) break;

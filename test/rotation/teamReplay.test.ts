@@ -1245,6 +1245,29 @@ function example(id:string,soul?:string,shiny?:string,innate?:string) {
   return {actors,open,joint,pet,basic,swap,run,strike,replay,base:actors[0].jointPet!.part.panel};
 }
 
+it('五种伤害特性只跟奇波合击本人命中，不借用角色段、特技自带裂伤或施放随机',()=>{
+  for(const [id,name,p,count,interval] of [['500095','诅咒',.2999,5,2000],['500214','燃烧',.0999,16,1000],
+    ['500131','裂伤',-1,30,1000],['500897','中毒',.1499,30,1000],['500601','撕裂之爪',.1999,1,0],['500490','撕裂之爪',.1999,1,0]] as const){
+    const {open,joint,run,replay,actors}=example(id);
+    for(const segments of [[open,joint],replay([open,joint])]){
+      const result=run(segments),hit=result.rows.find(t=>t.derived==='奇波合击')!;
+      const extra=result.rows.filter(t=>t.derived==='奇波附伤'),ticks=extra.filter(t=>t.componentName===name);
+      expect(extra,id).toHaveLength(count+Number(name==='诅咒'));
+      expect(ticks.map(t=>t.timeMs)).toEqual(Array.from({length:count},(_,i)=>hit.timeMs+(i+1)*interval));
+      for(const r of extra){
+        expect(r.skillId).toBe(hit.skillId);
+        expect(r.calculations![0].outcomes![0].probability).toBeCloseTo(p<0?hit.calculations![0].result.critRate:p,12);
+      }
+      expect(simulateRotation({actors,segments,waves:targetWave(),data:catalog.data,effects:[],strict:true,collectRows:false}).totalDamage).toBe(result.totalDamage);
+      if(interval)expect(simulateRotation({actors,segments,waves:targetWave(),data:catalog.data,effects:[],strict:true,maxMs:hit.timeMs+interval-1}).rows.some(t=>t.derived==='奇波附伤')).toBe(false);
+    }
+  }
+  for(const id of ['500220','500575','500602','500815']){
+    const {open,joint,run}=example(id);
+    expect(run([open,joint]).rows.some(t=>t.derived==='奇波附伤'),id).toBe(false);
+  }
+});
+
 it('奇波治疗、获盾按原始事件派发，双路只计一次，施治不记给角色，旧轴不额外触发',()=>{
   const cases:Record<string,number>={500002:1,500003:1,500004:1,500046:5,500047:5,500048:5,500093:5,500357:1,500358:3,
     500364:1,500365:5,500366:5,500367:5,500368:2,500369:7,500370:6,500371:1,500399:5,500537:16,500754:0};

@@ -1938,6 +1938,33 @@ const dotContacts=petAudit.flatMap(({id,pet})=>{
 verify(dotContacts.length===95&&dotContacts.reduce((n,e)=>n+e.times.length,0)===735&&
   same([...contactDots].sort(),['5101206','5101226','5101319','5101515'])&&object(510120601).triggerEvent==='25'&&
   dotContacts.filter(e=>e.trait==='5101515').every(e=>e.times.every((at,i)=>!i||at-e.times[i-1]>=500)),'十八种逐击触发和梦华九尾追加分支、植物毒素间隔');
+const jointProcs=petAudit.flatMap(({pet})=>{
+  const trait=catalog.builds.pets[pet].traits.find(t=>contactDots.has(t.id)||t.id==='5101204');
+  if(!trait)return [];
+  const id=+data.joint!.pets[pet].skillId,el=data.joint!.skills[id].elementId;
+  const trigger=object(+`${trait.id}01`),damage=object(el);
+  const target=raw.triggerEffects.find(t=>t.skill===+trait.id&&t.path===trigger.path+'.get_triggerEffectList[0]')?.target;
+  const conditions=raw.conditions.filter(t=>t.skill===+trait.id&&t.path.startsWith(trigger.path+'.get_triggerConditionList')).map(t=>t.params);
+  const direct=basicDamage.find(t=>t.skill===id&&t.el===el&&!t.player&&!t.group);
+  const shot=jointShots.find(s=>s.id===id)?.shots[0];
+  const at=direct?ms60(direct.frame):ms60(shot!.frame)+shot!.delay;
+  verify(damage?.damageType==='1'&&damage.types?.includes(22)&&fpsBySkill.get(id)===60&&trigger.triggerEvent===(trait.id==='5101206'?'25':'2')&&
+    target===(trait.id==='5101226'?1:19)&&conditions.every(c=>c[0]===10000||c[0]===8&&c[1]===34&&damage.types?.includes(34)),`合击本人伤害和触发限制 ${id}`);
+  const levels=data.joint!.pets[pet].levels.map(level=>{
+    const team=assembleTeam(catalog,[{heroId:'107001',level:100,grade:0,pet,equipment:[],petBuild:{level,innate:null,learned:[],potentials:{},shiny:false,shinyFactor:null}}]);
+    const order=['星鸣技','星结合击'].map(kind=>team.actions.find(a=>a.kind===kind&&!a.requirePayment)!);
+    const r=simulateRotation({actors:team.actors,data,effects:[],waves:targetWave(),segments:team.replay(order),strict:true});
+    const hit=r.rows.find(t=>t.derived==='奇波合击')!,extras=r.rows.filter(t=>t.derived==='奇波附伤');
+    const chance=trait.id==='5101206'?hit.calculations![0].result.critRate:(9999-trigger.params[25])/10000;
+    const interval=trait.id==='5101204'?0:trait.id==='5101319'?2000:1000;
+    const count=trait.id==='5101204'?1:trait.id==='5101319'?6:trait.id==='5101226'?16:30;
+    verify(+hit.skillId===id&&hit.timeMs-hit.startMs===at&&extras.length===(chance?count:0)&&extras.every((e,i)=>+e.skillId===id&&
+      e.timeMs===hit.timeMs+Math.min(i+1,trait.id==='5101319'?5:count)*interval&&Math.abs(e.calculations![0].outcomes![0].probability-chance)<1e-9),`合击附伤逐档 ${pet}/${level}`);
+    return {level,chance,extras:extras.length};
+  });
+  return [{pet,id,el,trait:trait.id,target,conditions,at,shot:!!shot,levels}];
+});
+verify(jointProcs.length===24&&jointProcs.flatMap(j=>j.levels).length===120,'五种附伤特性的合击档数');
 const bleedChecks=raw.tracks.filter(r=>r.enabled&&r.el===14003&&raw.techniques.includes(r.skill)).map(r=>{
   const {skill,player,frame,slot,row,route}=r;
   const fps=fpsBySkill.get(skill)!,ms=Math.round(frame*1000/fps);
@@ -2042,7 +2069,7 @@ const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalL
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,clawChecks,dotContacts,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
-  nestedProperties,prankSelection,insightChecks,nebula:raw.nebula,tagConditions,targetTags,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
+  nestedProperties,prankSelection,insightChecks,nebula:raw.nebula,tagConditions,targetTags,jointProcs,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');
 console.log(counts,errors.slice(0,20));

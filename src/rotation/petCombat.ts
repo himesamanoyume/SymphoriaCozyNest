@@ -244,7 +244,7 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
     const last=hits[hits.length-1].component;
     const values=calculate(panel,targetFor(last.element),mods,tags,at);
     const branches=values.branches.map(b=>({...b,labels:b.applied.map(id=>labels.get(id)??'奇波增益')}));
-    const result=secondaryParts(skill,traits,phase==='contact'?hits.slice(-1):hits,branches,heroLevel,targetFor,values.mods,1,0,phase,true);
+    const result=secondaryParts(joint?last.nativeSkillId??skill:skill,traits,phase==='contact'?hits.slice(-1):hits,branches,heroLevel,targetFor,values.mods,1,0,phase,true);
     const execute=!joint&&program?.execute;
     if (execute) {
       const outcomes=values.branches.flatMap((b,i)=>{

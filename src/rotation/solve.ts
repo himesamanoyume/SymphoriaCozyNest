@@ -85,6 +85,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   const byId = new Map(actions.map(action => [action.id, action]));
   const fastImpact=new Map<string,number[]>();
   const heatWaits=new Map<string,number[]>();
+  const procTimes=new Map<string,number[]>();
   type Trigger=Parameters<RotationRunner['triggerBoundary']>[1];
   const triggerTimes=new Map<string,Map<Trigger,number[]>>();
   const maple=input.actors.find(m=>m.heroId==='199008'&&(m.grade??0)>=2);
@@ -152,6 +153,9 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const body=a.component.mapleField?parts.filter(p=>p.part.component.key!==a.component.mapleField!.key):
       a.component.nativeSkillId==='10800342'?parts.filter(p=>p.part.component.category!=='闪电球'):parts;
     const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : split??contactSchedule(body,input.data.skills,duration);
+    if((pet||a.source==='pet')&&input.actors.find(m=>m.index===a.actor)?.petCombat?.traits.some(t=>t.id==='5101515')){
+      procTimes.set(a.id,schedule?schedule.events.filter(e=>!pet||e.index===parts.length).map(e=>e.at):[duration]);
+    }
     if(a.source==='hero'&&a.kind!=='星结合击'){
       const actor=input.actors.find(m=>m.index===a.actor),hero=actor?.heroId;
       const first=body[0].part.component,kind=a.kind??first.category;
@@ -262,9 +266,9 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
           for(const at of runner.replacementTimes(action,ready,limit))delays.add(Math.ceil(at-runner.timeMs));
         }
         for(const at of heatWaits.get(action.id)??[])if(at>ready&&at<limit)delays.add(at-runner.timeMs);
-        if(action.source==='pet')for(const {due} of runner.petCooldowns(action.actor)){
-          const last=Math.max(...impact.get(action.id)!);
-          if(due<=limit&&due-last>ready)delays.add(Math.ceil(due-last-runner.timeMs));
+        if(action.source==='pet'||procTimes.has(action.id))for(const {due} of runner.petCooldowns(action.actor)){
+          for(const at of procTimes.get(action.id)??[Math.max(...impact.get(action.id)!)])
+            if(due<=limit&&due-at>ready)delays.add(Math.ceil(due-at-runner.timeMs));
         }
         if(action.source==='pet' && petEventFrames[action.skillId]?.reset) {
           const cleared=Math.floor(runner.starReset(action.actor)/20000);
