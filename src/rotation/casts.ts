@@ -121,6 +121,12 @@ export function paymentVariants(plan: RotationCastPlan): RotationSegment[] {
       durationMs:fourth[0].durationMs,chainMs:fourth[0].durationMs,parts:[...fourth,...variants[i]],
     })),...actions.slice(1).map(a=>({...a,id:`${a.id}:full`}))];
   }
+  if(plan.skillId==='10400101'&&plan.kind==='普攻'){
+    const tail=parts.slice(parts.findIndex(p=>p.component.nativeElementId===104001106)).filter(p=>!p.component.ghostHand);
+    const duration=basicClock(tail)?.duration;
+    if(duration)return [...actions,{...actions[0],id:`${plan.id}:third`,component:tail[0].component,componentKey:tail[0].componentKey,
+      durationMs:duration,chainMs:duration,parts:tail}];
+  }
   if(plan.skillId==='10900201'&&plan.kind==='普攻'){
     const tail=parts.filter(p=>(p.component.basicStage??0)>=5);
     const duration=basicClock(tail)?.duration;

@@ -47,6 +47,7 @@ export function prefixFor(id:string,grade:number,a:RotationSegment,actions:Rotat
         for(let n=fromSeven?7:1;n<a.component.rubyStage;n++) previous.push(byId(`01:${n}`));
       }
       break;
+    case '104001': if(a.id.endsWith(':third')) previous.push(grade===6?ult:grade>=2?byId('01:2'):echo); break;
     case '107001': if(key==='01:2') previous.push(basic,basic,byId('01:2')); break;
     case '107002': previous.push(ult); break;
     case '107003':

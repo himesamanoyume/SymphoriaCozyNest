@@ -854,6 +854,19 @@ const boundGroups=new Map<string,Set<string>>();
 // 对跨播放器、旧键拆行和实付替换，从原始事件重新拼完整路径，再与实队分享回放逐击对照。
 // 仅在整条路径通过时登记该档位，时钟相同的其他播放器不随之登记。
 const replayGroups=new Map<string,Set<string>>();
+const chiyoEntries=[[10400149,1,0,0,0,32,40],[10400112,0,104001630,1,20,79,115],
+  [10400110,0,104001140,2,120,186,222],[10400110,3,104001140,2,58,126,162],[10400113,0,104001607,6,280,294,330]]
+  .map(([skill,player,el,rank,frame,start,end])=>{
+    const bridge=raw.bridges.find(t=>t.enabled&&t.skill===skill&&t.player===player&&t.target===10400103&&!t.index&&!t.offset&&t.mode==='001'&&t.inputs==='A');
+    verify(bridge?.frame===start&&bridge.end===end&&bridge.group===(el?4:0),`源千代普三入口 ${skill}/${player}`);
+    if(el)verify(object(el).time==='5000'&&object(el).condition===107214&&object(el).params[11]===rank&&
+      refs(el,skill,player).some(r=>r.frame===frame&&r.route.startsWith('get_toOwnElementBaseDatas['))&&
+      raw.selectors.some(t=>t.enabled&&t.skill===skill&&t.player===player&&t.params[12]===el)&&
+      raw.bridges.some(t=>t.enabled&&t.skill===skill&&t.player===player&&t.group===3&&t.target===10400101&&t.frame===start&&t.end===end),`普三定弦与组选择 ${el}/${player}`);
+    const last=Math.max(...basicDamage.filter(t=>t.skill===skill&&t.player===player&&!t.group).map(t=>t.frame));
+    return {skill,player,rank,frame,el,start,end,last,bridge:bridge?.row,checks:0};
+  });
+const chiyoBody=basicChains.find(c=>c.hero===104001)!.expected.filter(([,s])=>s>=10400103).map(([f,s,e])=>[f-56,s,e]);
 const boxingChain=basicChains.find(c=>c.hero===101007)!.expected.filter(([,s])=>s===10100704);
 const enhancedHits=basicDamage.filter(t=>t.skill===10100712&&t.player===1).map(t=>[t.frame,t.skill,t.el]);
 const guardHits=basicDamage.filter(t=>t.skill===10100749&&t.player===1).map(t=>[t.frame,t.skill,t.el]);
@@ -908,7 +921,22 @@ function checkGroupReplay(id:string,lv:number,grade:number,selected:Record<strin
       replayGroups.get(key)!.add(`${lv}:${grade}`);
     }
   }
-  if(id==='101007'){
+  if(id==='104001'){
+    const third=team.actions.find(a=>a.id.endsWith(':third'))??{...team.actions.find(a=>a.kind==='普攻')!,parts:team.actions.find(a=>a.kind==='普攻')!.parts!.slice(4).filter(p=>!p.component.ghostHand)};
+    for(const entry of chiyoEntries){
+      if(grade<entry.rank)continue;
+      const {skill,player,start,last}=entry;
+      const action=(s:string)=>team.plans.find(p=>p.id===`0:${id}${s}`)!.segment;
+      const lead=action(skill===10400149?'21:2':skill===10400110?'01:2':skill===10400112?'12:0':'13:0');
+      const segments=team.replay([...(player===3?[action('12:0')]:[]),lead,third]);
+      const result=simulateRotation({actors:team.actors,data,effects:[],waves:targetWave(),segments,strict:true});
+      const rows=result.rows.filter(t=>t.category==='普攻');
+      const pre=result.rows.find(t=>t.calculations?.[0]?.result.component.nativeSkillId===String(skill));
+      verify(!!result.completed&&rows.length===27&&!!pre&&rows[0].startMs-pre.startMs===ms60(Math.max(last,start))&&Math.max(last,start)<entry.end,`普三起点 ${skill}/${player}/${grade}/${lv}`);
+      compare(rows,chiyoBody,[]);
+      entry.checks++;
+    }
+  }else if(id==='101007'){
     const rows=run('01:0','01:2','12:0');
     compare(rows,boxingChain,['2:1:101007017','3:1:101007017','4:1:101007116','5:1:101007204','5:1:101007185'].map(k=>`10100704:${k}`));
     compare(rows,enhancedHits,[101007220,101007141,101007144].map(el=>`10100712:1:1:${el}`));
@@ -935,7 +963,7 @@ const lumiChecks=[];
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
-  if(['101003','101007','111001','112001'].includes(id))checkGroupReplay(id,lv,grade,selected);
+  if(['101003','101007','104001','111001','112001'].includes(id))checkGroupReplay(id,lv,grade,selected);
   if(id==='107001') {
     const team=assembleTeam(catalog,[{heroId:id,level:100,grade,pet:null,equipment:[]}],{[id]:selected});
     const basic=team.actions.find(a=>a.kind==='普攻')!;
@@ -1500,6 +1528,7 @@ for(const [key,samples] of replayGroups){
   verify(samples.size===(key.startsWith('11100105:5:')?12:key.startsWith('11200110:4:')?72:84),`条件组实队档位不全 ${key}`);
   boundGroups.set(key,new Set([...(boundGroups.get(key)??[]),...samples]));
 }
+verify(same(chiyoEntries.map(t=>t.checks),[84,72,60,60,12]),'源千代普三实队288档');
 verify(replayGroups.size===18,'条件组实队回放分母');
 // 直接框覆盖和完整施放分开统计。一个同名元素在多播放器或子弹上重复出现不自动判错。
 const conditionalGroups=[...groupedTracks].map(([key,rows])=>{
@@ -1831,7 +1860,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
+const report={batch:manifest.batch,counts,errors,chiyoEntries,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

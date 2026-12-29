@@ -263,7 +263,11 @@ export function selectAutoActions(actorViews: ActorView[], plans: RotationCastPl
       .sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id));
     const petPlans = own.filter(plan => plan.source === 'pet');
     const joint = actor.build.jointPet && plans.find(plan => plan.actor === actor.index && plan.kind === '星结合击');
-    for (const plan of [...heroPlans, ...petPlans]) actions.push(...paymentVariants(plan));
+    for (const plan of [...heroPlans, ...petPlans]) for(const action of paymentVariants(plan)) {
+      // 零定弦只能由手填完美招架进入，求解器不能假定敌方出手。
+      if(action.component.nativeElementId===104001106&&!actor.build.grade)continue;
+      actions.push(action);
+    }
     if (joint) actions.push(joint.segment);
   }
   return actions;

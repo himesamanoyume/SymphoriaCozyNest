@@ -65,21 +65,21 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
       current.parts.push({...plan.parts[1],id:first.id,targets:first.targets});
     }
     const fourth=first.component.nativeElementId===109001021 && plan.skillId==='10900101';
-    const fifth=first.component.nativeElementId===109002021&&basicClock(parts)?.duration;
+    const suffix=(first.component.nativeElementId===109002021||first.component.nativeElementId===104001106)&&basicClock(parts)?.duration;
     // 芃芃精准防御接第三段，省去首发6帧和普二31帧。只识别完整的第三、四段。
     const third=first.component.nativeElementId===101007012&&parts.length===6&&parts[5].component.nativeElementId===101007185;
     const partial=plan.kind==='普攻'&&parts.length<plan.parts.length&&basicClock(plan.parts)&&!basicClock(parts);
-    const duration=third?Math.round((Math.round(plan.durationMs*.06)-37)*1000/60):fifth|| (fourth && current.parts.every(p=>p.component.nativeSkillId==='10900104'||p.component.mark)
+    const duration=third?Math.round((Math.round(plan.durationMs*.06)-37)*1000/60):suffix|| (fourth && current.parts.every(p=>p.component.nativeSkillId==='10900104'||p.component.mark)
       ? first.durationMs : partial?Math.max(...plan.parts.filter(p=>!p.component.mark&&!p.component.markParent).map(p=>p.durationMs)):plan.durationMs);
     out.push({
       id: `cast:${first.id}`, actor: plan.actor, componentKey: first.componentKey, component: first.component,
       skillTitle: plan.skillTitle, kind: plan.kind, panel: first.panel, heroLevel: first.heroLevel,
       consume: {}, produce: {}, delayMs: first.delayMs, targets: first.targets,
-      durationMs: duration, chainMs: third||fourth||partial||fifth?duration:plan.chainMs, cooldownMs: plan.cooldownMs, hitCooldownMs: plan.hitCooldownMs,
+      durationMs: duration, chainMs: third||fourth||partial||suffix?duration:plan.chainMs, cooldownMs: plan.cooldownMs, hitCooldownMs: plan.hitCooldownMs,
       energyCost: plan.energyCost, energyPool: plan.energyPool,
       skillId: plan.skillId, source: plan.source, selfMods: first.selfMods, heals: plan.segment.heals,
       parts: plan.kind === '星结合击' ? current.parts.map(part => ({ ...part, skillId: plan.skillId, skillTitle: plan.skillTitle, consume: {}, produce: {} })) : current.parts,
-      ...(current.startIndex > 0 && !third && !fourth && !fifth && !old ? { prerequisiteMissing: plan.firstPartName } : {}),
+      ...(current.startIndex > 0 && !third && !fourth && !suffix && !old ? { prerequisiteMissing: plan.firstPartName } : {}),
     });
     current = null;
   };
@@ -125,7 +125,8 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
       current.parts[current.parts.length-1]?.component.ghostHand==='third';
     // v1 的整套星决按 95、572、11、14 保存。保留每行的键和手填条件，只按旧顺序识别同一次施放。
     const legacyNext = current?.plan.id === info.plan.id && legacyCastNext(current.parts, found.component.key);
-    if (!current || current.plan.id !== info.plan.id || (!samePayment && !legacyNext && !repeatHand && current.nextIndex !== info.index)) {
+    const omitHand=current&&info.index===current.nextIndex+1&&current.plan.parts[current.nextIndex]?.component.ghostHand;
+    if (!current || current.plan.id !== info.plan.id || (!samePayment && !legacyNext && !repeatHand && !omitHand && current.nextIndex !== info.index)) {
       flush();
       current = { plan: info.plan, startIndex: info.index, nextIndex: info.index, parts: [] };
     }

@@ -39,7 +39,7 @@ export function assembleTeam(c: Catalog, members: TeamMemberState[], levels: Her
     if (result.resolved.unresolvedAxis.length) throw Error(`排轴存在未解析行 ${segments.map(s=>s.id)}`);
     return result.segments;
   }
-  return {actors,actions,replay};
+  return {actors,actions,plans,replay};
 }
 
 const member = (heroId:string,grade=0,pet:string|null=null):TeamMemberState=>({heroId,level:100,grade,pet,equipment:[]});

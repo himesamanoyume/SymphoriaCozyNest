@@ -88,6 +88,44 @@ it('诺诺普通蓄力计前段，星鸣星决直放跳过前段；第二击授�
   }
 });
 
+it('源千代按命中和指定窗口直达普三，保留手选鬼手和旧轴，过窗或缺定弦不能派生',()=>{
+  for(const grade of [0,1,2,5,6]){
+    const {actors,actions,plans,replay}=assembleTeam(catalog,['104001','102001'].map(heroId=>({heroId,level:100,grade,pet:null,equipment:[]})));
+    const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+    const own=actions.filter(a=>!a.actor),basic=own.find(a=>a.kind==='普攻')!,echo=own.find(a=>a.kind==='星鸣技')!;
+    const full=own.find(a=>a.component.block==='10400101:3')!,ult=own.find(a=>a.kind==='星决技')!;
+    const guard=plans.find(p=>!p.actor&&p.kind==='完美招架')!.segment;
+    const tail=basic.parts!.slice(4).filter(p=>!p.component.ghostHand);
+    const third=replay([{...basic,parts:tail}]);
+    expect(third).toHaveLength(1);
+    expect(third[0].durationMs).toBe(8267);
+    expect(third[0].prerequisiteMissing).toBeUndefined();
+    expect(simulateRotation({...input,segments:third}).completed).toBe(false);
+    const auto=own.find(a=>a.component.nativeElementId===104001106);
+    expect(!!auto).toBe(grade>0);
+    for(const [prefix,min,at] of [[[guard],0,533],[[echo],1,1417],[[full],2,3583],[[echo,full],2,3967],[[ult],6,4900]] as const){
+      for(const segments of [replay([...prefix,...third]),...(auto?[[...prefix,auto]]:[])]){
+        const r=simulateRotation({...input,segments});
+        expect(r.completed,`${grade}/${at} ${r.invalidReason}`).toBe(grade>=min);
+        if(grade<min)continue;
+        const rows=r.rows.filter(t=>t.category==='普攻');
+        expect(rows).toHaveLength(27);
+        expect(rows[0].startMs).toBe(at);
+        expect(rows[0].timeMs-at).toBe(117);
+        expect(rows.at(-1)!.timeMs-at).toBe(4000);
+        expect(r.rows.some(t=>t.componentName.includes('鬼手'))).toBe(false);
+        expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(r.totalDamage);
+      }
+    }
+    if(auto){
+      for(const segments of [[echo,delayedCast(auto,1000)],[echo,actions.find(a=>a.actor===1&&a.kind==='普攻')!,auto],[echo,auto,auto]])
+        expect(simulateRotation({...input,segments}).completed).toBe(false);
+      const chosen=replay([echo,{...basic,parts:basic.parts!.slice(4)}]);
+      expect(simulateRotation({...input,segments:chosen}).rows.filter(r=>r.componentName.includes('鬼手')&&!r.skipped)).toHaveLength(7);
+    }
+  }
+});
+
 it('源千代普五、星鸣或星决授予一次加速满蓄，独立分支和回放不串许可',()=>{
   const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'104001',level:100,grade:2,pet:null,equipment:[]}]);
   const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};

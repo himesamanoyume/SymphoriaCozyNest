@@ -560,7 +560,7 @@ export function contactSchedule(parts:readonly Part[],
     const events=supportFrames[owner].map((frame,hit)=>({at:Math.round(frame*1000/60),index:0,hit}));
     if(events[events.length-1].at<=duration)return {owner,events,player:0,charge:0,tail:1,last:0,paidAt:undefined};
   }
-  if((owner.endsWith('01')||owner==='10900204'||owner==='10800203')&&parts[0].part.component.category==='普攻'&&parts.length>1){
+  if((owner.endsWith('01')||owner==='10900204'||owner==='10800203'||owner==='10400103')&&parts[0].part.component.category==='普攻'&&parts.length>1){
     const basic=basicSchedule(parts,duration);
     if(basic&&parts.every(({part:{component:d}})=>d.mark||d.markParent||timings[d.nativeSkillId!]?.fps===60))return basic;
   }
@@ -712,12 +712,14 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
   const {owner,player,charge,events}=schedule;
   const step=owner==='10100843' && charge && balanceTiming.steps[player];
   const ruby='rubyStage' in schedule&&schedule.rubyStage;
+  const third=(start:number,end:number):BridgeWindow=>({player,start,end,target:'10400103',index:0,inputs:'A'});
   // 组一 A 对应已切换的下一段。等本段最后一次判定完成，再允许消耗下一发。
   const windows:readonly BridgeWindow[]=ruby&&ruby<12 ? [{player,start:[24,24,32,24,24,32,18,18,28,18,37][ruby-1],end:[210,224,248,210,234,255,229,228,256,228,249][ruby-1],target:'10300201',index:ruby+1,inputs:'A'}]
     : owner==='19900343'&&player===1?[{player,start:107,end:294,inputs:'A123'}]
-    : owner==='10400110'&&player!==1?[{player,start:player===3?170:223,end:player===3?499:553,inputs:'A123'}]
-    : owner==='10400112'?[{player:0,start:80,end:195,inputs:'A123'}]
-    : owner==='10400113'?[{player:0,start:296,end:437,inputs:'A123'}]
+    : owner==='10400110'&&(player===0||player===3)?[player===3?third(126,162):third(186,222),{player,start:player===3?170:223,end:player===3?499:553,inputs:'A123'}]
+    : owner==='10400112'&&!player?[third(79,115),{player:0,start:80,end:195,inputs:'A123'}]
+    : owner==='10400113'&&!player?[third(294,330),{player:0,start:296,end:437,inputs:'A123'}]
+    : owner==='10400149'&&player===1?[third(32,40),...bridgeWindows[owner]??[]]
     : owner==='10400105'?[{player:0,start:85,end:332,inputs:'A123'}]
     : owner==='10101010'&&player<2?[{player,start:75,end:100,target:owner,index:1-player,inputs:'A1'},{player,start:100,end:player?310:322,inputs:'A123'}]
     : owner==='10101010'?[{player,start:64,end:274,target:'10101001',index:1,inputs:'A'}]
@@ -757,6 +759,7 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
 export function matchesBridge(w:BridgeWindow,next:RotationSegment) {
   const d=next.parts?.[0]?.component??next.component;
   if (next.source!=='hero' || next.delayMs || next.prerequisiteMissing || d.pickup || d.mark || d.secondary) return false;
+  if(d.nativeElementId===104001106||w.target==='10400103')return d.nativeElementId===104001106&&w.target==='10400103'&&w.index===0;
   if(w.target==='10100705')return d.block==='10100701:2';
   if(w.target==='10101010')return d.nativeElementId===101010004;
   if(w.target==='10101001')return d.nativeElementId===101010124;

@@ -53,6 +53,10 @@ const routes:Record<number,{end:number;phases:Phase[]}>= {
   107001001:{end:79+230,phases:[
     [10700101,0,0,{107001001:[12]}],[10700102,4,20,{107001010:[7,17]}],[10700103,4,43+36,{107001009:[31,31,31]}]]},
 };
+// 直接接普三时以该段首个播放器为零点，后续连按、鬼手和普五的后摇不变。
+const chiyo=routes[104001101],thirdStart=chiyo.phases[2][2];
+routes[104001106]={end:chiyo.end-thirdStart,phases:chiyo.phases.slice(2).map(([skill,player,start,groups])=>[skill,player,start-thirdStart,groups])};
+
 function routeClock(parts:readonly RotationSegment[],route:typeof routes[number]) {
   const seen=new Set<number>(),starts:number[]=[],tracks:number[][]=[];
   for(const part of parts){

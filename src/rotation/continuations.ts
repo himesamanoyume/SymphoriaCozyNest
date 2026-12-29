@@ -34,11 +34,14 @@ export function separateFollow(d: DamageComponent) {
   return d.castGroup === '19900812:follow' || d.key === '19900112:1' || d.nativeElementId === 109001302;
 }
 
-export function missingFollow(state: FollowState, actor: RotationActorBuild, d: DamageComponent, time: number) {
+export function missingFollow(state: FollowState, actor: RotationActorBuild, d: DamageComponent, time: number, bridge?:string) {
   const prev = state.previous?.actor === actor.index ? state.previous : undefined;
   const block = d.block ?? d.key;
   const chain = heavyChain(actor.heroId ?? '');
   const stage = chain?.stage(d);
+  if(d.nativeElementId===104001106&&(bridge!=='10400103'||!prev||!(prev.owner==='10400149'||
+    prev.owner==='10400112'&&(actor.grade??0)>=1||prev.block==='10400101:3'&&(actor.grade??0)>=2||prev.owner==='10400113'&&actor.grade===6)))
+    return '直接派生普攻第三段需在完美招架、一定弦星鸣、二定弦满蓄或六定弦星决的衔接窗口内';
   if (d.balanceStage) {
     if (time >= (state.balanceUntil??0)) return '强化重击需要阴阳聚气';
     if (d.balanceStage!==1 && d.balanceStage!==state.balanceNext) return '强化重击需按顺序续接';

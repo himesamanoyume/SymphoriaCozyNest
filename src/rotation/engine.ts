@@ -1788,7 +1788,7 @@ export class RotationRunner {
             if (short) continue;
           } else at=Math.max(at,state.time+wait);
         }
-        if (missingFollow(state.follows.get(actor)??{},owner,next.parts?.[0]?.component??next.component,at)) continue;
+        if (missingFollow(state.follows.get(actor)??{},owner,next.parts?.[0]?.component??next.component,at,w.target)) continue;
         until=at;
         bridge=w;
       }
@@ -2020,7 +2020,7 @@ export class RotationRunner {
       : firstPart.nativeElementId===199008038 || firstPart.key==='19900813:1' ? '法阵由星决自动生成'
       : action.skillId === '10101412' && firstPart.summon && !firstPart.summonCast
       ? '木棺周期由召唤动作自动结算' : action.prerequisiteMissing ? `需先执行前置段：${action.prerequisiteMissing}`
-      : action.source === 'hero' ? missingFollow(forms, actor, firstPart, start) : undefined;
+      : action.source === 'hero' ? missingFollow(forms, actor, firstPart, start,options.bridge?.target) : undefined;
     if (reason) {
       if (strict) {
         state.valid = false;
