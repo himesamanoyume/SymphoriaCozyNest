@@ -411,6 +411,29 @@ def verify_framework(root, methods, tables):
         operation(0x68d6454,'mov','byte ptr [rsp + 0x20], r15b')
         operation(0x68d645c,'call','0x56c860')
         # The number of missing slots changes inside SkillPlayer. Use two local runs.
+        ordinary,=[m for m in methods if m['owner']==WORLD+'SkillPlayer' and m['name']=='Start'
+                and list(m['params'])==['CustomBattleVerifyInfo']]
+        entry=main[int(ordinary['token'],16)-0x06000001-160]
+        check(entry==0x1aa1b20 and entry in starts,'SkillPlayer.Start overload')
+        gameplay['SkillPlayer.Start(CustomBattleVerifyInfo)']=hex(entry)
+        # Initialization, ordinary start, trigger start: the two fallback keys differ.
+        for site,op,args in [
+            (0x1aa176d,'mov','rcx, qword ptr [rsi + 0x38]'),(0x1aa1784,'mov','edx, ebp'),
+            (0x1aa178b,'mov','rbx, qword ptr [rsi + 0x40]'),(0x1aa1796,'call','0x3d63720'),(0x1aa17ae,'mov','edx, eax'),
+            (0x3d62576,'mov','edx, 0xd'),(0x1aa1c28,'jne','0x1aa1c61'),(0x1aa1c3e,'mov','edx, dword ptr [rbx + 0x24]'),
+            (0x1aa1c46,'mov','qword ptr [rbx + 0x30], rax'),(0x1aa1c59,'mov','dword ptr [rbx + 0x28], eax'),
+            (0x1aa1ce9,'mov','eax, dword ptr [rdi + 0xfc]'),(0x1aa2331,'mov','eax, dword ptr [rsi + 0xfc]'),
+            (0x1aa2347,'add','edx, edi'),(0x1aa1d15,'je','0x1aa1d21'),(0x1aa235c,'je','0x1aa2365'),
+            (0x1aa1d35,'xor','edx, edx'),(0x1aa2379,'mov','edx, edi')]: operation(site,op,args)
+        for site in [0x1aa1786,0x1aa17b3]: operation(site,'call','0x7fafc20')
+        for site in [0x1aa1c21,0x1aa226d]: operation(site,'call','0x3d62530')
+        for site in [0x1aa1c2a,0x1aa2276,0x1aa1d21,0x1aa2365]: operation(site,'mov','rcx, qword ptr [rbx + 0x38]')
+        for site in [0x1aa1c41,0x1aa1d37,0x1aa237b]: operation(site,'call','0x7f9dc90')
+        for site in [0x1aa1cef,0x1aa2337]: operation(site,'mov','rcx, qword ptr [rbx + 0x40]')
+        for site in [0x1aa1cfc,0x1aa2344]: operation(site,'imul','edx, eax, 0x64')
+        for site in [0x1aa1d0e,0x1aa2355]: operation(site,'call','0x7faa160')
+        for site in [0x1aa1dc5,0x1aa240c]: operation(site,'mov','rax, qword ptr [r8 + 0x1c8]')
+        for site in [0x1aa1de3,0x1aa242a]: operation(site,'call','rax')
         for name,entry in [('get_skillIndex',0x1aa3000),('get_subSkillCount',0x1aa3050),
                            ('get_currentSubSkillIndex',0x1aa2f10),('get_subSkillPlayer',0x1aa30c0),
                            ('get_interruptReplay',0x1aa2f60),('set_interruptReplay',0x1aa3160),
@@ -509,6 +532,8 @@ def verify_framework(root, methods, tables):
                 'CheckIsForever':0x18ae270,'CheckIsForeverFloat':0x18ae190,'RefreshDuration':0x18b8be0,
                 'RefreshTotalTime':0x18b8c70,'Update':0x18ba940,'Combine':0x18af250,'get_isPause':0x18bbd90,'SetPause':0x18b9d80},
             ('BaseElement',136):{'SetLayer':0x18b9cf0,'HandleSetLayer':0x18b4890},
+            ('AreaElement',132):{'get_areaParams':0x18e8300,'Parse':0x18e7dd0,'OnInitTotalTime':0x18e7900,
+                'Execute':0x18e70a0,'Check':0x18e4700,'Clear':0x18e6500,'OnUpdate':0x18e7d40,'OnReset_Internal':0x18e7a20},
             ('BuffElement',132):{'Execute':0x18eceb0,'Combine':0x18ea3f0,'DecreaseLayer':0x18eb570,
                 'OnInitTotalTime':0x18ed450,'Update':0x18eef80,'RemoveBuffEffect':0x18eeb70,'get_pauseWhenExecutorLeave':0x18ef240,
                 'get_numberLayers':0x18ef1f0,'set_numberLayers':0x18ef290,'SetChildElement':0x18eee60,'OnReset_Internal':0x18ed9f0,
@@ -548,6 +573,31 @@ def verify_framework(root, methods, tables):
         for site,offset in [(0x1fb758a,0x40),(0x1fb76ea,0x44),(0x1fb784a,0x48),(0x1fb6cba,0x4c),(0x1fb7b21,0x2c)]:
             operation(site,'movss',f'xmm0, dword ptr [rsp + {hex(offset)}]')
         operation(0x1fb6cc5,'xorps','xmm0, xmm0')
+        # AreaElement: immediate check, countdown reset (no carried remainder), membership and child lists.
+        for site,callee in [(0x18e7131,0x18b37a0),(0x18e7559,0x18e4700),(0x18e7dbb,0x18e4700),
+                            (0x18e49ca,0x3d72980),(0x18e7960,0x3d729e0),(0x18e798e,0x18ae270),
+                            (0x18e58b4,0x3d72e20),(0x18e58ff,0x3d72cd0),(0x18e5922,0x95857b0),(0x18e5949,0x95857b0),
+                            (0x18e598c,0x3d72a40),(0x18e5fb1,0x3d72ab0),(0x18e57a6,0x18a14c0),(0x18e693d,0x18a14c0)]:
+            operation(site,'call',hex(callee))
+        for site,offset in [(0x3d729c6,0x98),(0x3d72a26,0x9c),(0x3d72e66,0xaa),(0x3d72d16,0xab),(0x3d72a94,0x50),(0x3d72b04,0x4c)]:
+            operation(site,'mov',f'edx, {hex(offset)}')
+        op=instructions(0x18e49d6,15)[0]
+        check(op.mnemonic=='divss' and struct.unpack('<f',pe.get_data(op.address+op.size+op.disp,4))[0]==1000,'area interval unit')
+        operation(0x18e49de,'movss','dword ptr [rsi + 0x2a0], xmm0')
+        operation(0x18e7d9a,'movss','xmm1, dword ptr [rbx + 0x2a0]')
+        operation(0x18e7da5,'subss','xmm1, xmm6')
+        operation(0x18e7da9,'comiss','xmm0, xmm1')
+        operation(0x18e7dac,'movss','dword ptr [rbx + 0x2a0], xmm1')
+        operation(0x18e7db4,'jb','0x18e7dc0')
+        operation(0x18e5906,'je','0x18e592f')
+        operation(0x18e5929,'jne','0x18e5840')
+        operation(0x18e5950,'jne','0x18e5971')
+        for site in [0x18e5908,0x18e592f,0x18e5952]: operation(site,'mov','rcx, qword ptr [rsi + 0x290]')
+        for site in [0x18e5dd2,0x18e63ba]: operation(site,'mov','r9, qword ptr [r8 + 0x408]')
+        for site in [0x18e5de6,0x18e63ce]: operation(site,'call','r9')
+        operation(0x18e5e95,'mov','r14, qword ptr [rsi + 0x298]')
+        operation(0x18e56da,'mov','rax, qword ptr [rsi + 0x298]')
+        operation(0x18e688f,'mov','rax, qword ptr [rbx + 0x298]')
         # Elapsed time, predicted end, and the independently managed visual effect list.
         for site,offset in [(0x18bca01,0x11c),(0x18bb191,0x124),(0x18bb531,0x130)]:
             operation(site,'movss',f'xmm0, dword ptr [rbx + {hex(offset)}]')

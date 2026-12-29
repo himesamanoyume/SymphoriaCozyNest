@@ -229,6 +229,20 @@ const compiled=new Map<string,Set<number>>();
 const object=(el:number)=>raw.inventory.find(e=>e.el===el)!;
 type Ref=typeof raw.tracks[number];
 const refs=(el:number,skill:number,player:number):Ref[]=>object(el).refs.filter((r:Ref)=>r.enabled&&r.skill===skill&&r.player===player);
+const areaClocks=[...group(raw.inventory.filter(t=>t.type==='ConfigTAreaElementParams'),t=>String(t.el)).values()].map(rows=>{
+  const {el,areaMs,checkMs,onEnter,radius,areaTarget}=rows[0];
+  verify(rows.every(t=>same([t.areaMs,t.checkMs,t.onEnter,t.radius,t.areaTarget],[areaMs,checkMs,onEnter,radius,areaTarget]))&&
+    +checkMs>0&&(+areaMs===-1||+areaMs>0)&&['true','false'].includes(onEnter),`范围时钟 ${el}`);
+  return {el,ms:+areaMs,interval:+checkMs,onEnter:onEnter==='true',radius:+radius,target:+areaTarget,rows:rows.map(t=>t.row)};
+});
+verify(areaClocks.length===43&&same(areaClocks.filter(t=>[199008312,500537001].includes(t.el)).sort((a,b)=>a.el-b.el)
+  .map(t=>[t.el,t.ms,t.interval,t.onEnter,t.radius,t.target]),[[199008312,10000,500,false,8.5,2],[500537001,7600,500,false,12,16805130]]),'法阵、丰收领域首检及续检配置');
+const fieldPower=object(199008313);
+verify(fieldPower.path.endsWith('.get_ElementAddListWithoutDelete[0].get_ElementParamsUID.resolved.view')&&
+  same([fieldPower.attr,fieldPower.mode,fieldPower.formula,fieldPower.params[0],fieldPower.time],[229,'2',3,600,'10000']),'法阵独立留存强度');
+verify([500537001,500537005,500537002,500537009,500537004].every((el,i)=>refs(el,50053701,0).some(t=>
+  t.frame===122&&t.slot===5&&t.route==='get_elementDataList[0]'+(i?`.resolved.view.get_ElementAddListWithDelete[${i-1}].get_ElementParamsUID`:'')))&&
+  object(500537002).formula===2053&&[500537009,500537004].every((el,i)=>object(el).formula===2073&&object(el).attr===(i?1:3)&&object(el).time==='-1'),'丰收领域治疗与随领域清除的防御、攻击');
 // 先按客户端配置编号核对副本，再统计；时间哨兵先于毫秒换算。子属性仍可被父对象清除。
 const effectClocks=['ConfigTBuffElementParams','ConfigTChangePropertyElementParams'].map(type=>{
   const byId=group(raw.inventory.filter(t=>t.type===type),t=>String(t.el));
@@ -1781,7 +1795,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,effectClocks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
+const report={batch:manifest.batch,counts,errors,effectClocks,areaClocks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
