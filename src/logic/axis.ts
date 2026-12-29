@@ -1,4 +1,5 @@
 import { computeDamage, type DamageResult, type TeamMods } from './damage';
+import { settleHits } from '../combat/engine/critical';
 import type { DamageComponent } from './skills';
 import { explicitExtras, markExtras } from '../combat/rules/markExtras';
 import type { TargetProfile } from './damage';
@@ -368,7 +369,7 @@ export function evaluateAxis(
     const fallback=(part:DamageComponent)=>damageOf ? damageOf({ ...entries[row.parent], component:part, hits: row.targets }, index)
       : computeDamage(part, totals, level, targetFor(part.element), mods).expected;
     const later=component.heldVariant?lumiHit(component,1,row.before.风??0):component;
-    const perTarget = row.skipped || component.castOnly ? 0 : parts ? Math.round(parts.reduce((sum, part) => sum + part.result.expected * part.probability, 0))
+    const perTarget = row.skipped || component.castOnly ? 0 : parts ? settleHits(timeline!.rows[index],parts.map(part=>part.result.expected))
       : later!==component ? fallback({...component,hits:1})+fallback({...later,hits:component.hits-1}) : fallback(component);
     const damage = perTarget * row.targets;
     total += damage;

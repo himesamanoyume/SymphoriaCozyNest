@@ -555,8 +555,8 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
       }
       if (plan.rows[i].derived === '继承连击') {
         const combo = plan.rows[i].component;
-        rows[i] = rows[i - 1].map(({ component, snapshot, probability }) => ({
-          component: component.hits === combo.hits ? combo : { ...combo, hits: component.hits }, snapshot, probability,
+        rows[i] = rows[i - 1].map(({ component, ...branch }) => ({
+          component: component.hits === combo.hits ? combo : { ...combo, hits: component.hits }, ...branch,
         }));
         continue;
       }

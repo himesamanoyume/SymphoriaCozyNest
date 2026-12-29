@@ -7,7 +7,21 @@ import type { AxisSource } from '../rules/axisEffects';
 import { valuesFor } from '../rules/values';
 import { criticalRules } from '../rules/gear';
 
-export interface HitGroup { component: DamageComponent; snapshot: Snapshot; probability: number }
+export interface HitGroup { component: DamageComponent; snapshot: Snapshot; probability: number; branchCount?:number }
+
+/** 每次分裂有明确的分支数。压缩的连续命中共用一套分布，不靠浮点概率和猜测分界。 */
+export function settleHits(groups:readonly HitGroup[],values:readonly number[],offset=0) {
+  let damage=0;
+  for(let i=0;i<groups.length;){
+    const {branchCount=1,component}=groups[i];
+    if(branchCount===1){damage+=values[offset+i++];continue;}
+    const end=i+branchCount,hits=component.hits;
+    let expected=0;
+    for(;i<end;i++)expected+=values[offset+i]/hits*groups[i].probability;
+    damage+=Math.round(expected)*hits;
+  }
+  return damage;
+}
 
 interface Branch { counts: number[]; probability: number; ends?: number[] }
 export interface CriticalState { branches:Branch[]; now?:number }
@@ -140,7 +154,7 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[], dama
         || (now !== undefined && b.ends?.[j] !== endsAt(now,15)))));
       const hits = changes ? 1 : component.hits - i;
       const part = hits === component.hits ? component : { ...component, hits };
-      for (const branch of branches) result.push({ component: part, probability: branch.probability,
+      for (const branch of branches) result.push({ component: part, probability: branch.probability, branchCount:branches.length,
         snapshot: snapshotFor(snapshot, branch.counts) });
       if (!changes) break;
       advance(chance, active);

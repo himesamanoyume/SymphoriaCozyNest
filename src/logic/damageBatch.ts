@@ -16,6 +16,7 @@ import {
   basisValue,
   critInfo,
   damageScalars,
+  hitExpectation,
   damageAmplification,
   hitMastery,
   strengthEstimate,
@@ -88,9 +89,9 @@ export function expectedFromDmg(component: DamageComponent, panel: Record<string
       critMul = Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4);
     }
   }
-  const normal = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg)) * hits;
-  const critical = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg * critMul)) * hits;
-  return Math.round(normal * (1 - critChance) + critical * critChance);
+  const normal = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg));
+  const critical = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg * critMul));
+  return Math.round(hitExpectation(normal,critical,critChance))*hits;
 }
 
 /**
@@ -284,7 +285,7 @@ export function expectedDamageCpu(requests: DamageRequest[]): number[] {
   const out = new Array<number>(requests.length);
   for (let i = 0; i < requests.length; i++) {
     const r = requests[i];
-    out[i] = Math.round(damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).expected);
+    out[i] = damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).settled;
   }
   return out;
 }
@@ -913,7 +914,7 @@ export class DamageBatcher {
       if (this.verify) {
         for (const i of new Set([0, count >> 1, count - 1, 7919 % count, 15838 % count])) {
           const r = requests[i];
-          if (out[i] !== Math.round(damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).expected)) {
+          if (out[i] !== damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).settled) {
             this.fallback(`${this.backend}.verify`, `抽样 #${i} 与 CPU 不一致`);
             return this.cpuBatch(requests);
           }
@@ -945,7 +946,7 @@ export class DamageBatcher {
       }
       // 双保险：着色器已标记近边界，JS 侧再判一次（阈值不同实现也能兜住）。
       if (flag > 0.5 || nearRoundingBoundary(dmg)) {
-        out[i] = Math.round(damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).expected);
+        out[i] = damageScalars(r.component, r.panel, r.heroLevel, r.target, r.mods).settled;
         continue;
       }
       const { component, panel } = r;
@@ -974,9 +975,9 @@ export class DamageBatcher {
         if (ci.mode === 1) { critChance = pi.overloadChance; critMul = overloadCritical; }
         else { critChance = pi.chance; critMul = pi.mul; }
       }
-      const normal = roundHalfUp(ci.mode===2?dmg:Math.max(1,dmg)) * ci.hits;
-      const critical = roundHalfUp(ci.mode===2?dmg:Math.max(1,dmg * critMul)) * ci.hits;
-      out[i] = Math.round(normal * (1 - critChance) + critical * critChance);
+      const normal = roundHalfUp(ci.mode===2?dmg:Math.max(1,dmg));
+      const critical = roundHalfUp(ci.mode===2?dmg:Math.max(1,dmg * critMul));
+      out[i] = Math.round(hitExpectation(normal,critical,critChance))*ci.hits;
     }
     return out;
   }

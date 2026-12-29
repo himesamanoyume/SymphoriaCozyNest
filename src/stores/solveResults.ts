@@ -8,7 +8,7 @@ import type { RotationCustomEffect, RotationSegment, RotationSolution, RotationW
 import { restoreCast } from '../rotation/replay';
 
 // 静态表相同也可能调整命中或分支。只让旧候选过期，保留手填轴、队伍和目标。
-export const segmentRevision = 23;
+export const segmentRevision = 24;
 
 export interface BuildSolveSummary {
   score: number;

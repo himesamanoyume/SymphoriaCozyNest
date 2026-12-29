@@ -31,7 +31,7 @@ export function interleavedPair(rows: Rows, casts: Casts, index: number) {
   return { next, slots };
 }
 
-/** 先用命中序号推进暴击分支，再按原行汇总。没有状态变化时保持原有合并取整。 */
+/** 先用命中序号推进暴击分支，再按原行汇总。相同快照只合并展示，仍逐击取整。 */
 export function assignFrames<T>(pair: NonNullable<ReturnType<typeof interleavedPair>>, index: number, rows: Rows,
   parts: { component: DamageComponent; state: T }[][], resolve: (state: T) => HitGroup['snapshot'], split?: (hit: HitGroup) => HitGroup[]) {
   const first: HitGroup[] = [], second: HitGroup[] = [];
@@ -44,7 +44,7 @@ export function assignFrames<T>(pair: NonNullable<ReturnType<typeof interleavedP
       const hit = { component: { ...rows[target].component, hits: 1 }, snapshot, probability: 1 };
       const outcomes = split ? split(hit) : [hit];
       const previous = group[group.length - 1];
-      if (outcomes.length === 1 && previous?.probability === 1 && previous.snapshot === outcomes[0].snapshot) {
+      if (outcomes.length === 1 && previous && (previous.branchCount??1)===1 && previous.snapshot === outcomes[0].snapshot) {
         // 此处只修改本次分配创建的副本，不能修改轴组件或缓存里的快照。
         previous.component.hits++;
       } else group.push(...outcomes);

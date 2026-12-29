@@ -60,12 +60,7 @@ export function procDistribution(chances: readonly number[], maximum = chances.l
 
 export interface PetOutcome { probability: number; labels: string[]; result: DamageResult }
 /** 允许展示层合并同面板连击；每击先结算暴击期望和分支期望再累加，与逐击扣血一致。 */
-export function directPetResult(component:DamageComponent,panel:Record<string,number>,level:number,target:TargetProfile,mods:TeamMods) {
-  const result=computeDamage(component,panel,level,target,mods);
-  const n=component.hits;
-  if (n>1) result.expected=n*Math.round(result.normal/n*(1-result.critRate)+result.critical/n*result.critRate);
-  return result;
-}
+export const directPetResult=computeDamage;
 export function directPetExpectation(outcomes:PetOutcome[],hits:number) {
   return hits*Math.round(outcomes.reduce((n,o)=>n+o.result.expected/hits*o.probability,0));
 }

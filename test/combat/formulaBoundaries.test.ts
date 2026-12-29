@@ -1,7 +1,7 @@
 import {expect,it} from 'vitest';
 import {computeDamage,damageScalars,DEFAULT_TARGET,elementAdvantage} from '../../src/logic/damage';
 import type {DamageComponent} from '../../src/logic/skills';
-import {expectedFromDmg,packPanel,packRequestsInto} from '../../src/logic/damageBatch';
+import {expectedDamageCpu,expectedFromDmg,packPanel,packRequestsInto} from '../../src/logic/damageBatch';
 
 it('元素穿透为零时仍保留固定穿透，同面板批量输入不串用百分比',()=>{
   const panel={1:3000,29:5000,107:200};
@@ -26,6 +26,14 @@ it('暴击与普通各自保底，破架势在保底后才增幅，微小真实�
 // 固定当前估算的可观察结果，不能据此断言客户端采用同一公式。
 const hit:DamageComponent={key:'probe',name:'算例',label:'算例',basis:'ATK',category:'普攻',element:'火',type:'normal',ratio:100,hits:1,canCrit:true,sourceText:''};
 const target={...DEFAULT_TARGET,level:100,suppression:false,defense:0};
+
+it.each([[950,700,1,1017],[1125,5640,3,5280],[1001,2500,4,5004],[950,700,2,2034]])('攻击%d，暴击%d基点的%d击按每击整数扣血',(atk,bp,hits,total)=>{
+  const component={...hit,hits},panel={1:atk,7:bp,8:20000};
+  expect(damageScalars(component,panel,100,target).expected).toBe(atk*(10000+bp)*hits/10000);
+  expect(computeDamage(component,panel,100,target).expected).toBe(total);
+  expect(expectedDamageCpu([{component,panel,heroLevel:100,target,mods:{}}])).toEqual([total]);
+  expect(expectedFromDmg(component,panel,atk)).toBe(total);
+});
 
 it('按目标属性位去重，克制抵消后仅净正值加算双方的修正各一次',()=>{
   const panel={1:1000,232:800,233:9000};

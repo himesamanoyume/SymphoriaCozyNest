@@ -2902,7 +2902,7 @@ export class RotationRunner {
           const scalar=result ? undefined : damageScalars(single,panel,part.heroLevel,target,mods);
           if (hoof && part.source==='pet' && !single.secondary && enemy===targets[0])
             hoofChance=outcomes?.reduce((n,o)=>n+o.probability*o.result.critRate,0)??result?.critRate??scalar!.critChance;
-          const expected = outcomes ? outcomes.reduce((n,o)=>n+o.probability*o.result.expected,0) : result?.expected??scalar!.expected;
+          const expected = outcomes ? outcomes.reduce((n,o)=>n+o.probability*o.result.expected,0) : result?.expected??scalar!.settled;
           const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
           const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
           if (this.collectRows) {

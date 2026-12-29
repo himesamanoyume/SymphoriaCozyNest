@@ -36,6 +36,14 @@ it('末击触发的确定暴击增益进入末态，不改变末击本身', () =
   expect(result.final!.panel['21']).toBe(1000);
   expect(run(0, 1).final!.panel['21'] ?? 0).toBe(0);
 });
+it('三击暴击叠层：同击状态先加权，不把两击的余数合并进位',()=>{
+  const stats={...base,axisSources:[source('1901050',5)],totals:{1:908,7:5000,8:20000},raw:{1:908},formulaBase:{1:908}};
+  const single={...basic,component:{...basic.component,ratio:100,hits:1}};
+  const play=(rows:typeof single[])=>evaluateAxis(rows,stats.totals,100,()=>({...DEFAULT_TARGET,defense:0}),{},{},undefined,{stats});
+  // 零、一、二层分别为1362、1499、1635。第二击1:1，第三击1:2:1。
+  expect(play([single,single,single]).rows.map(r=>r.damage)).toEqual([1362,1431,1499]);
+  expect(play([{...single,component:{...single.component,hits:3}}]).total).toBe(4292);
+});
 it('同一普攻暴击同时触发词条和套装，不产生互斥的半套增益', () => {
   const result = run(5000, 2, [source('19998205', 4), source('1025', 1)]);
   const states = result.rows[0].parts!.map(p => [p.probability, p.snapshot.panel['1'], p.snapshot.panel['8']]);

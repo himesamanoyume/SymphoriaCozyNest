@@ -260,6 +260,8 @@ export interface DamageScalars {
   critical: number;
   /** 取整前的期望 */
   expected: number;
+  /** 排轴以单击整数扣血，展示与求解同样逐击取整。 */
+  settled: number;
   strengthMode: "normal" | "overload" | "true";
   /** 以下为公式中间量，用于渲染计算过程与打包 GPU 参数。 */
   S: number;
@@ -281,6 +283,12 @@ export interface DamageScalars {
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+/** 对整数基点先做整数乘法，避免 950 × 7% 的半点因二进制尾差丢失。保留分数基点。 */
+export function hitExpectation(normal:number,critical:number,chance:number) {
+  const bp=chance*10000, integer=Math.round(bp);
+  return normal+(critical-normal)*(Math.abs(bp-integer)<1e-10?integer:bp)/10000;
+}
 
 export function primaryElement(element: string) {
   if (element.length === 1) return element;
@@ -408,9 +416,9 @@ export function damageScalars(
   }
 
   // 暴击先于克制后的最低伤害，破架势在保底之后。不能从已保底的普通伤害反推暴击。
-  const normal = roundHalfUp(component.type==='true'?dmg:f(f(Math.max(1,dmg)*f(breakAll))*f(breakDirect))) * hits;
-  const critical = roundHalfUp(component.type==='true'?critDmg:f(f(Math.max(1,critDmg)*f(breakAll))*f(breakDirect))) * hits;
-  const expected = normal * (1 - critChance) + critical * critChance;
+  const normal = roundHalfUp(component.type==='true'?dmg:f(f(Math.max(1,dmg)*f(breakAll))*f(breakDirect)));
+  const critical = roundHalfUp(component.type==='true'?critDmg:f(f(Math.max(1,critDmg)*f(breakAll))*f(breakDirect)));
+  const expected = hitExpectation(normal,critical,critChance);
 
   return {
     base,
@@ -420,9 +428,10 @@ export function damageScalars(
     dmg,
     critChance,
     critMultiplier: critMul,
-    normal,
-    critical,
-    expected,
+    normal:normal*hits,
+    critical:critical*hits,
+    expected:expected*hits,
+    settled:Math.round(expected)*hits,
     strengthMode,
     S,
     effectiveDef,
@@ -455,7 +464,6 @@ export function computeDamage(
     genericMul, overloadValue, normalStrength, overloadStrength,
     vulnerabilityMul, breakMul, levelSuppression, advantageMul,
   } = sc;
-  const expected = sc.expected;
 
   const breakdown: DamageBreakdown = {
     base: perHitBase,
@@ -539,7 +547,7 @@ export function computeDamage(
     component,
     normal,
     critical,
-    expected: Math.round(expected),
+    expected: sc.settled,
     critRate: critChance,
     critMultiplier,
     breakdown,

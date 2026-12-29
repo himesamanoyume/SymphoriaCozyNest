@@ -18,6 +18,7 @@ import type { AxisEntry, AxisIssue } from '../../logic/axis';
 import type { SoulChoice } from '../../logic/soulessence';
 import { soulProfessionMatches } from '../../logic/soulessence';
 import { DamageBatcher, expectedDamageCpu, type DamageRequest } from '../../logic/damageBatch';
+import { settleHits } from '../engine/critical';
 import { timelineCache, targetAtHit } from '../engine/timeline';
 import { compileAxisEffects, type AxisSource } from '../rules/axisEffects';
 import { permanentTeamSoul } from '../rules/gear';
@@ -617,9 +618,8 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
         finish: (values, offset = 0) => {
           let total = 0, index = offset;
           for (const [i, group] of timeline.rows.entries()) {
-            let expected = 0;
-            for (const part of group) expected += values[index++] * part.probability;
-            total += Math.round(expected) * axisResult.rows[i].targets;
+            total += settleHits(group,values,index) * axisResult.rows[i].targets;
+            index+=group.length;
           }
           if (scoreKey) {
             if (heroScores.size >= 4096) heroScores.clear();
