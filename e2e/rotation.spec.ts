@@ -362,9 +362,31 @@ test('排轴普通普攻按来源破韧值扣少量架势，不再按目标架�
   await expect(page.locator('.rotation-row-detail .rotation-bar-row').filter({ hasText: '架势' }))
     .toContainText('12,509 / 12,571');
   await expect(page.locator('.rotation-detail-summary')).toContainText('共 1 击');
-  await expect(page.locator('.rotation-rage-plan')).toContainText('破架势持续 11 秒');
+  await expect(page.locator('.rotation-rage-plan')).toContainText('破架势持续 12 秒，前 11 秒逐渐回满');
+  await page.locator('.rotation-enemy-fields input').nth(4).fill('1000');
+  await expect(page.locator('.rotation-row-detail')).toContainText('预破 · 可星结合击');
+  await expect(page.locator('.rotation-row-detail')).not.toContainText('星结合击机会（推算） · 剩余');
   await page.locator('.rotation-enemy-fields input').nth(4).fill('1');
-  await expect(page.locator('.rotation-row-detail')).toContainText('已破韧 · 剩余 11.00s');
+  await expect(page.locator('.rotation-row-detail')).toContainText('已破韧 · 剩余 12.00s');
+  // 开场已破架势，首行动作占用 4.5 秒，空闲段在其后开始。
+  await page.locator('.rotation-enemy-fields input').nth(4).fill('0');
+  await page.locator('.axis-dock .axis-add-tab .cbx-display').click();
+  await page.locator('.cbx-panel .cbx-option').filter({hasText:'空闲'}).first().click();
+  const idle=page.locator('.axis-seg').filter({hasText:'空闲时间'}).last().locator('.axis-seg-time input');
+  const row=page.locator('.rotation-detail-row').filter({hasText:'空闲'}).last();
+  await idle.fill('1');
+  await row.click();
+  await expect(page.locator('.rotation-row-detail')).toContainText('时刻 5.50s');
+  await expect(page.locator('.rotation-row-detail')).toContainText('6,286 / 12,571');
+  await idle.fill('6.5');
+  await row.click();
+  await expect(page.locator('.rotation-row-detail')).toContainText('时刻 11.00s');
+  await expect(page.locator('.rotation-row-detail')).toContainText('已破韧（结束阶段）');
+  await expect(page.locator('.rotation-row-detail')).toContainText('12,571 / 12,571');
+  await idle.fill('7.5');
+  await row.click();
+  await expect(page.locator('.rotation-row-detail')).toContainText('时刻 12.00s');
+  await expect(page.locator('.rotation-row-detail')).not.toContainText('已破韧');
 });
 
 test('自定义事件编辑器按命中叠层、支持主控暴击与星携筛选并刷新恢复',async({page})=>{

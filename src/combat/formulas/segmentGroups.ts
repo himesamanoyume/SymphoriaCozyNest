@@ -40,6 +40,12 @@ export function finalHit(d: DamageComponent): DamageComponent {
   return last ? { ...d, hits: 1, finalElement: undefined, nativeElementId: last.id, recovery: last.recovery, formula: last.formula } : d;
 }
 
+/** 露米星鸣的第一击直连基础元素，只有后四击走持有量判断。重击弹道直接引用另一基础元素。 */
+export function lumiHit(d:DamageComponent,index:number,wind:number) {
+  if(index>0 && wind>=3 && d.nativeElementId===107001138 && d.heldVariant?.nativeElementId===107001159)return d.heldVariant;
+  return d;
+}
+
 /** 一次性生成所有参考行。旧动作可能已占用正文键，展示行此时使用独立键。
  * 保留交错连段和可选协同原来的顺序，不依赖相邻位置来计算合计。 */
 export function withReferences(rows: DamageComponent[], groups: Iterable<SegmentGroup>, strict: boolean) {

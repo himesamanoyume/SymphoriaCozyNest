@@ -88,6 +88,19 @@ it('重击与星鸣每次施放仅响应一次，手填优先，孤立或跨招�
   expect(run(0, without).rows).toHaveLength(53);
 });
 
+it('露米星鸣按三枚风印记分支，首击不替换，自动与手填同一响应，重击仍用基础弹道',()=>{
+  const first=component('10700112:seg:0'),lumi=component('10700112:seg:6');
+  for(const wind of [2,3,5]) {
+    const auto=run(0,[first],wind),manual=run(0,[first,lumi],wind);
+    expect(auto.total).toBe(manual.total);
+    const r=auto.rows.at(-1)!;
+    const hits=r.parts!.flatMap(p=>Array(p.result.component.hits).fill(p.result.component.ratio));
+    expect(hits).toEqual([50.4,...Array(4).fill(wind>=3?54.6:50.4)]);
+    expect(r.after.风).toBe(wind);
+  }
+  expect(run(0,[axis[17]],5).rows.at(-1)!.parts![0].result.component.nativeElementId).toBe(107001137);
+});
+
 it('一定弦星鸣按施放归并，夹在中间的超限和露米不重置；连续重新起手仍能再产风', () => {
   const first = component('10700112:seg:0'), second = component('10700112:seg:1');
   const extra = component('10700112:mark:木'), lumi = component('10700112:seg:6');

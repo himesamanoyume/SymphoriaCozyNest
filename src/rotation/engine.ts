@@ -1,7 +1,7 @@
 import { computeDamage, damageScalars, elementAdvantage, enemyBreakBonus, mergeTeamMods, primaryElement, roundHalfUp, type TargetProfile, type TeamMods } from '../logic/damage';
 import { buffFrames, burnTicks, contactFrames, earthFrame, vineElement, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
 import { spawnSeeds } from '../combat/rules/seeds';
-import { finalHit } from '../combat/formulas/segmentGroups';
+import { finalHit, lumiHit } from '../combat/formulas/segmentGroups';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
@@ -2783,7 +2783,7 @@ export class RotationRunner {
       for (let hitIndex = onlyHit ?? 0; hitIndex < (onlyHit===undefined ? hitCount : onlyHit+1); hitIndex++) {
         const native=part.component.nativeHits?.[hitIndex];
         const single=native ? {...baseHit,nativeElementId:native[1],ratio:native[2],nativeHits:undefined,hitFrames:[native[0]]}
-          : baseHit.finalElement && hitIndex+1===hitCount ? finalHit(baseHit) : baseHit;
+          : baseHit.finalElement && hitIndex+1===hitCount ? finalHit(baseHit) : lumiHit(baseHit,hitIndex,state.marks.风??0);
         if(native && part.source==='hero') {
           if(!hitIndex && baseHit.launchHit) {
             single.nativeSkillId=baseHit.launchHit.skill;
@@ -3096,7 +3096,7 @@ export class RotationRunner {
         if (this.collectRows && (hitAny || hitCount === 1)) {
           state.rows.push({
             index: state.rows.length, segmentId: part.id, actor: part.actor, actorName: actor.name,
-            skillId: part.skillId, skillTitle: part.skillTitle, componentName: part.component.name,
+            skillId: part.skillId, skillTitle: part.skillTitle, componentName: single===baseHit.heldVariant?single.name:part.component.name,
             derived: petStrike ? '奇波合击' : item.derived,
             element: part.component.element, type: part.component.type, category: part.component.category,
             startMs: blooming ? end : start, endMs: end, timeMs: end,

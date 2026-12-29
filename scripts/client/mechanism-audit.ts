@@ -659,10 +659,28 @@ function checkGroupReplay(id:string,lv:number,grade:number,selected:Record<strin
   }
 }
 const byElement=group([...groupedTracks.keys()],key=>{const [skill,,,el]=key.split(':');return `${skill}:${el}`;});
+const lumiChecks=[];
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
   if(['101003','101007','111001','112001'].includes(id))checkGroupReplay(id,lv,grade,selected);
+  if(id==='107001') {
+    const team=assembleTeam(catalog,[{heroId:id,level:100,grade,pet:null,equipment:[]}],{[id]:selected});
+    const basic=team.actions.find(a=>a.kind==='普攻')!;
+    const echo=team.actions.find(a=>a.kind==='星鸣技'&&!a.requirePayment)!;
+    for(const wind of [2,3]) {
+      const supply={...basic,parts:basic.parts!.map((p,i)=>i?p:{...p,produce:{风:wind-Number(grade>=1)}})};
+      const result=simulateRotation({actors:team.actors,data,waves:targetWave(),effects:[],segments:team.replay([supply,echo]),strict:true});
+      const rows=result.rows.filter(r=>r.derived==='露米响应');
+      const hits=rows.map(r=>r.calculations![0].result.component);
+      verify(!!result.completed&&hits.length===5 && hits.every((h,i)=>{
+        const el=i===0||wind<3?107001138:107001159;
+        return h.nativeElementId===el && h.ratio===ratios.get(`48005603:${lv}:${el}:${grade}`) && rows[i].marks.风===wind &&
+          rows[i].timeMs-rows[i].startMs===Math.round((53+80+i*5)*1000/60);
+      }),`露米三枚风印分支 ${lv}/${grade}/${wind}`);
+      lumiChecks.push({lv,grade,wind,hits:hits.map(h=>[h.nativeElementId,h.ratio])});
+    }
+  }
   if(id==='103002'){
     const burst=damage.filter(d=>d.rubyStage&&!d.reference);
     verify(burst.length===12&&burst.every((d,i)=>{
@@ -1208,13 +1226,35 @@ const trackGroups=[...group(conditionalGroups,t=>t.key.split(':').slice(0,3).joi
 verify(conditionalGroups.length===195&&trackGroups.length===100,'条件组分母变化');
 const specialGroups:Record<string,string>={
   '10100704:101007017':'播放器1、2、3各五击；连续输入估算', '10800113:108001246':'消费包两分支共用首击，随后七击',
-  '31096301:310963001':'首击加同帧三枚发射，飞行估算','48005603:107001138':'首击加四个风残响判断，基础分支；另一分支的判断语义待核',
+  '31096301:310963001':'首击加同帧三枚发射，飞行估算','48005603:107001138':'首击固定，后四击风共鸣至少三层替换；按队伍共享库存估算',
   '50020701:500207001':'直接攻击加藤蔓，按出生接触','50020801:500208001':'直接攻击加藤蔓，另一个资源用于控制',
   '50020901:500209001':'直接攻击加静止区域，按出生接触','50024801:500248000':'前冲三框按同目标一次', '50024901:500249000':'前冲三框按同目标一次',
 };
 for(const t of tracks)if(t.status==='分组待查')verify(!!specialGroups[t.key],`未解释的分组差异 ${t.key}`);
-verify(same(refs(107001158,48005603,0).map(t=>t.frame),[85,90,95,100])&&object(107001158).consume==='false'&&
-  refs(107001159,48005603,0).some(t=>t.route.endsWith('get_injectElementDataList_2[0]')),'露米不消耗风印的条件分支');
+const lumiGate=object(107001158);
+verify(same(refs(107001158,48005603,0).map(t=>t.frame),[85,90,95,100])&&lumiGate.consume==='false'&&
+  lumiGate.minimum==='3'&&lumiGate.maximum==='0'&&lumiGate.checkTarget==='2'&&lumiGate.judgment==='5'&&same(lumiGate.pack,[750])&&
+  object(750).max==='5'&&object(750).type==='ConfigTStackElementParams'&&[107001138,107001159].every((el,i)=>
+    refs(el,48005603,0).some(t=>t.route.endsWith(`get_injectElementDataList_${i+1}[0]`))&&formulas.elements[el].weakBreak===(i?0:1000)),
+  '露米不消耗风印的条件分支');
+verify(same(raw.bulletActions.filter(t=>[48005601,48005602,48005603].includes(t.bullet)).map(t=>[t.bullet,t.el]).sort(),
+  [[48005601,107001099],[48005602,107001137]]) && raw.bulletElements.some(t=>t.skill===48005602&&t.el===107001156),
+  '露米重击弹道直连基础元素，不按资源列表额外注入变体');
+const storyJoint=[199001282,199002381].map((el,i)=>{
+  const skill=19900126+100*i,change=object(el),owner=40007562;
+  const rows=conditionalGroups.filter(r=>r.key.startsWith(`${skill}:1:2:`));
+  verify(change.name==='剧情用合击' && +change.skill===skill && +change.index===1 && refs(el,owner,0).some(t=>t.frame===0&&t.recipient==='3') &&
+    rows.length===6&&same(rows.flatMap(r=>r.frames).sort((a,b)=>a-b),[103,118,125,130,135,140]) &&
+    same(cn('enemy').filter(r=>nums(String(r.passiveSkillList)).includes(owner)).map(r=>+r.id),[400083])&&
+    nums(enemySource.get(400083)!.passiveSkillList).includes(owner),`剧情合击外部授权 ${skill}`);
+  return {skill,el,owner,enemy:400083,group:2,scope:'剧情控制，无普通轴授权'};
+});
+const wingAlternates=raw.bridges.filter(t=>t.enabled&&t.skill===11100101&&t.target===11100102&&t.index>0);
+verify(same(wingAlternates.map(t=>[t.player,t.index]),[[1,1],[3,2],[4,3],[6,4]])&&wingAlternates.every(t=>[1,2].every(g=>{
+  const el=(t.index===3?111001505:111001222)+(g===2?(t.index===3?1:28):0);
+  return same(conditionalGroups.find(r=>r.key===`11100102:${t.index}:${g}:${el}`)?.frames,[32,39,45]) &&
+    same(unique(levels.filter(r=>+r.elementId===el).map(r=>+r.skillId)),[11100105]);
+})), '法兰塔四组桥接、八组替代轨道只在独立追击有等级行');
 const switches=raw.inventory.filter(e=>e.type==='ConfigTSwitchSkillIndexElementParams');
 const properties=raw.inventory.filter(e=>e.type==='ConfigTChangePropertyElementParams');
 const debuffs=properties.filter(e=>[3,22,61,62,63,64,65,66,67,68,69,70].includes(e.attr));
@@ -1344,7 +1384,14 @@ const spawnEvidence=spawns.map(s=>{
   const keys=nums(field.get(s.unit)?.skillList??'').filter((_,i)=>i%2===1);
   const skillRows=keys.map(skill=>({skill,rows:raw.tracks.filter(t=>t.enabled&&t.skill===skill).map(t=>t.row)}));
   const scope=[310963,480066,480141,480041,480042,480068,480061].includes(s.unit)?'已对照生成帧与寿命':
-    [480155,480156].includes(s.unit)?'护盾反击需外部接触':!keys.length?'战场物未列技能':'已定位子技能，执行条件另核';
+    [480155,480156].includes(s.unit)?'护盾反击需外部接触':!keys.length?'战场物未列技能':
+    s.unit===480122?'守护减伤，无额外攻击':!raw.playable.includes(s.skill)?'未列入可用技能，缺同档独立伤害':'已定位子技能，执行条件另核';
+  if(s.unit===480122)verify(s.skill===10200122 && raw.playable.includes(s.skill)&&same(keys,[48012201,48012202])&&
+    object(480122004).attr===22&&levels.filter(r=>+r.skillId===48012201&&+r.elementId===480122004).length===12&&
+    keys.every(k=>!raw.tracks.some(t=>t.enabled&&t.skill===k&&object(t.el)?.type==='ConfigTDamageElementParams')),'莉莉守护战场物');
+  if(s.unit===480070||s.unit===480107)verify(!raw.playable.includes(s.skill)&&raw.playable.includes(19900321)&&
+    !raw.bridges.some(t=>t.enabled&&t.target===s.skill)&&keys.length===(s.unit===480070?1:3)&&
+    !levels.some(r=>keys.includes(+r.skillId)),'诺诺留场与浮游炮不并进入场星携');
   if(s.unit!==310963)verify(field.has(s.unit)&&s.delay===0&&s.count>0&&s.cap>=s.count,`战场物来源 ${s.skill}/${s.unit}`);
   return {...s,scope,skillRows};
 });
@@ -1474,7 +1521,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
+  lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   nestedProperties,prankSelection,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});

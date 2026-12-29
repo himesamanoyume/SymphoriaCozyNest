@@ -12,6 +12,7 @@ import { validSupportFacts, type SupportFacts } from '../combat/rules/supportFac
 import { validFavorability, type Favorability } from '../combat/rules/favorability';
 import type { StatsResult } from './stats';
 import { extraWood } from '../combat/rules/symphoria';
+import { lumiHit } from '../combat/formulas/segmentGroups';
 import { shieldAmount, type ShieldKind } from '../combat/rules/katalu';
 import { paymentWindow } from '../combat/rules/paymentWindow';
 import { willTriggers, type WillSource } from '../combat/rules/will';
@@ -364,12 +365,15 @@ export function evaluateAxis(
     const parts = timeline?.rows[index].map(({ component: part, snapshot, probability }) => ({
       snapshot, probability, result: computeDamage(part, snapshot.panel, level, targetAtHit(targetFor(part.element), snapshot), snapshot.mods),
     }));
+    const fallback=(part:DamageComponent)=>damageOf ? damageOf({ ...entries[row.parent], component:part, hits: row.targets }, index)
+      : computeDamage(part, totals, level, targetFor(part.element), mods).expected;
+    const later=component.heldVariant?lumiHit(component,1,row.before.风??0):component;
     const perTarget = row.skipped || component.castOnly ? 0 : parts ? Math.round(parts.reduce((sum, part) => sum + part.result.expected * part.probability, 0))
-      : damageOf ? damageOf({ ...entries[row.parent], component, hits: row.targets }, index)
-      : computeDamage(component, totals, level, targetFor(component.element), mods).expected;
+      : later!==component ? fallback({...component,hits:1})+fallback({...later,hits:component.hits-1}) : fallback(component);
     const damage = perTarget * row.targets;
     total += damage;
     let note = row.time === undefined ? row.note : `入场后 ${row.time} 秒。${row.note ?? ''}`;
+    if(!row.skipped && later!==component)note=`${note??''}持有至少3枚风印记，露米首击 ${component.ratio}%，后四击各 ${later.ratio}%（按共享库存估算），不消耗印记。`;
     if (row.impacts) note = [...row.impacts.map(impactText), note].filter(Boolean).join('\n');
     const stagger = timeline?.staggerNotes?.get(index);
     if (stagger) note = (note ?? '') + stagger;

@@ -625,6 +625,26 @@ def verify_framework(root, methods, tables):
         operation(0x4234ab6,'call','0x41598c0')
         operation(0x646b98a,'call','0x4159a20')
         operation(0x1ac2c60,'cmp','ebx, 0x6b')
+        # ConsumePack：结合配置布局、可比较的同类开关和正/负分支注入，不能从资源名猜层数。
+        for addr,op,args in [
+            (0x3d82f36,'mov','edx, 0x88'),(0x19042f9,'call','0x3d82ef0'),(0x19042fe,'mov','dword ptr [r14 + 0x288], eax'),
+            (0x1904314,'mov','dword ptr [r14 + 0x28c], eax'),(0x3d831e4,'mov','edx, 0x44'),
+            (0x1904367,'call','0x3d83190'),(0x190436c,'mov','dword ptr [r14 + 0x298], eax'),
+            (0x1901d32,'jmp','0x1900d40'),(0x1900e98,'mov','dword ptr [rdi + 0x2ec], r15d'),
+            (0x3d82d56,'mov','edx, 0x80'),(0x1904325,'call','0x3d82d10'),(0x190432a,'mov','dword ptr [r14 + 0x29c], eax'),
+            (0x1900f66,'mov','ebx, dword ptr [rbx + 0x12c]'),(0x1900f85,'call','0x1cde700'),(0x1900f8a,'mov','qword ptr [rdi + 0x2d8], rax'),
+            (0x1901056,'jne','0x1901171'),(0x190105c,'mov','rbx, qword ptr [rdx + 0x208]'),(0x19010a3,'mov','rbx, qword ptr [rbx + 0x368]'),
+            (0x1901137,'mov','ebx, dword ptr [rbx + 0x12c]'),(0x1901156,'call','0x1cde700'),(0x190115b,'mov','qword ptr [rdi + 0x2d8], rax'),
+            (0x190119a,'mov','rcx, qword ptr [rdi + 0x2d8]'),(0x19012cb,'movzx','eax, byte ptr [rsi + 0x110]'),(0x19012d4,'jne','0x1901270'),
+            (0x19012e2,'call','0x17c83a0'),(0x19012ff,'call','0x7fafc20'),(0x19014c7,'cmp','eax, dword ptr [rdi + 0x28c]'),(0x19014cd,'jle','0x19014db'),
+            (0x1901344,'lea','rdx, [rdi + 0x298]'),(0x19013d8,'call','0x7faa160'),(0x1901405,'cmp','eax, dword ptr [rdi + 0x288]'),
+            (0x190140b,'jl','0x1901380'),(0x1901492,'cmp','dword ptr [rdi + 0x28c], 0'),(0x190149b,'mov','eax, dword ptr [rdi + 0x288]'),
+            (0x19014d5,'mov','dword ptr [rdi + 0x2ec], eax'),(0x1902d5b,'call','0x1901ea0'),(0x1902d65,'call','0x1902490'),
+            (0x1904356,'mov','byte ptr [r14 + 0x2a4], al'),(0x1901fe3,'cmp','byte ptr [r14 + 0x2a4], r13b'),
+            (0x1901fea,'je','0x1901f6d'),(0x1902560,'mov','eax, dword ptr [rdi + 0x2ec]'),(0x1902577,'jg','0x1902646'),
+            (0x3d839e4,'mov','edx, 0x38'),(0x1904398,'mov','dword ptr [r14 + 0x280], eax'),(0x190257d,'lea','rcx, [rdi + 0x280]'),
+            (0x3d83a54,'mov','edx, 0x4c'),(0x19043c4,'mov','dword ptr [r14 + 0x284], eax'),(0x1902646,'lea','rcx, [rdi + 0x284]'),
+            (0x1902610,'call','0x1902f30'),(0x19026df,'call','0x1902f30')]:operation(addr,op,args)
         operation(0x1ac2c63,'je','0x1ac2d01')
         # 目标的同一布尔槽控制破架势增伤和削韧提前返回。状态写入、读取和目标适配器分开核验。
         for addr,op,args in [

@@ -976,6 +976,10 @@ it('西芙莉雅星鸣首击付木，露米从第53帧广播开始；星决首�
       expect(times).toEqual([167,167,350,650,950,2217,2300,2383,2467,2550,...Array(5).fill(4617)]);
       expect(rows[1]).toMatchObject({type:'overload',marks:{风:3,木:1}});
       expect(rows.filter(x=>x.derived==='露米响应')).toHaveLength(5);
+      const response=rows.filter(x=>x.derived==='露米响应');
+      expect(response.map(r=>r.calculations![0].result.component.nativeElementId)).toEqual([107001138,...Array(4).fill(107001159)]);
+      expect(response.map(r=>r.enemies[0].toughness)).toEqual(Array(5).fill(response[0].enemies[0].toughness));
+      expect(response.every(r=>r.marks.风===3)).toBe(true);
       expect(rows[0].skillStates![0].starRemainingMs).toBe(17833);
     } else {
       expect(times).toEqual([2217,2217,2350,2450,2550,2650,2650,2750,2750]);

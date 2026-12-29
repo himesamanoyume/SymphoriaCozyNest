@@ -1,5 +1,6 @@
 import { buildSegments, mergeSegments, type HeroSegmentBundle } from '../logic/heroSegments';
 import { compileSummons } from './formulas/summons';
+import { nativeAttack } from './formulas/segmentGroups';
 import { compileHealing } from './formulas/healing';
 import { compilePickups } from './rules/seeds';
 import { bindAutomaticActions } from './rules/automatic';
@@ -43,6 +44,14 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
     if (bundle) {
       const segments = buildSegments(heroId, skill.id, rec.level, parsed, bundle, hero.name, grade);
       const damage = mergeSegments(parsed, segments, bundle, grade);
+      if(skill.id==='10700112')for(const d of damage) {
+        if(d.reference || d.nativeElementId!==107001138 || d.nativeSkillId!=='48005603' || d.hits!==5)continue;
+        const variant=nativeAttack(parsed,bundle,grade,d,'48005603',107001159,1,d.key,'露米 · 风共鸣');
+        if(variant) {
+          d.heldVariant={...d,...variant};
+          d.sourceText+=` · 首击按基础倍率，后四击按命中时持有至少3枚风印记时每击 ${variant.ratio}% 估算，不消耗风印记。`;
+        }
+      }
       if (heroId === '101008' && bundle.formulas) compileBalance(parsed, damage);
       if (skill.id === '10900201' && bundle.formulas) compileCourage(parsed, damage, bundle.formulas, grade);
       // 旧版允许直接添加并列的引爆分支、未定档的蓄力散段。保留原键和公式，但不再作为额外攻击推荐。

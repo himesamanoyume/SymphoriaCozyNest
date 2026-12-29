@@ -1,5 +1,5 @@
 import type { prepareAxis } from '../../logic/axis';
-import { finalHit } from '../formulas/segmentGroups';
+import { finalHit, lumiHit } from '../formulas/segmentGroups';
 import type { TargetProfile, TeamMods } from '../../logic/damage';
 import { applyBonuses, scoringPanels, type EffectOrigin, type StatsResult, type StatBundle } from '../../logic/stats';
 import type { DamageComponent } from '../../logic/skills';
@@ -399,7 +399,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           previous=-1;
         }
         const next = current(scopedAction);
-        if(component.nativeHits) {
+        if(component.nativeElementId===107001138 && component.heldVariant && resources.before.风>=3) {
+          parts.push({component:lumiHit({...component,hits:1},hit-1,resources.before.风),state});
+          state=next;
+        } else if(component.nativeHits) {
           const [frame,nativeElementId,ratio]=component.nativeHits[hit-1];
           parts.push({component:{...component,hits:1,ratio,nativeElementId,nativeHits:undefined,hitFrames:[frame],
             nativeSkillId:[112001180,112001169].includes(nativeElementId)?'11200110':component.nativeSkillId,
