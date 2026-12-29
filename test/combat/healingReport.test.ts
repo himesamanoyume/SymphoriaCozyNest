@@ -160,5 +160,7 @@ it('主控离场周期不预付、击杀只自疗，忒拉拉逐击只治疗自�
   const tiger = actor('108001', 2), attacks = rows(tiger, ['12:0', '01:2', '01:2']);
   const r = teamReplay({ ...base, hero: hero(tiger.heroId), axis: attacks })([tiger, main]);
   expect(r.healing.map(h => h.count)).toEqual([6, 6, 3, 1]);
+  const strikes=r.axisResult.heals!.flatMap(h=>Array(h.count).fill(h.element));
+  expect(strikes.map(el=>el-108001000)).toEqual([185,185,187,185,187,185,187,185,187,185,187,187,186,206,206,206]);
   for (const h of r.healing) expect(h.recipients).toEqual([{ member: 0, unit: Math.round(r.axisResult.rows[h.row - 1].snapshot!.panel['1'] * 0.02) }]);
 });

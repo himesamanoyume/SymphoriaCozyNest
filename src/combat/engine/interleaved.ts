@@ -23,6 +23,7 @@ export function interleavedPair(rows: Rows, casts: Casts, index: number) {
       !Object.keys(r.resources.requested).length&&(!Object.keys(r.resources.gained).length||r.signal?.kind==='bond'))&&!second.impacts)
     return {next,slots:[10,21,43,48,53,58,63].map((frame,i)=>({frame,index:i<2?next:index}))};
   if (!a.hitFrames || !b.hitFrames || contactOf(a)?.player!==contactOf(b)?.player || a.hitFrames[a.hitFrames.length - 1] <= b.hitFrames[0]
+    || a.hitFrames[0]>b.hitFrames[0]&&a.earlierContactKey!==b.key || b.earlierContactKey===a.key
     || a.nativeHits || b.nativeHits || a.finalElement || b.finalElement
     || a.block !== b.block || a.nativeSkillId !== b.nativeSkillId || a.nativeElementId === b.nativeElementId
     || a.element !== b.element || a.canCrit !== b.canCrit || actionOf(a) !== actionOf(b)) return;

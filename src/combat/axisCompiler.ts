@@ -155,6 +155,15 @@ export function compileSkills(heroId: string, hero: HeroSkillData | undefined,
       if (d.nativeElementId === 107001000 || d.nativeElementId === 107001081) d.bloom = bloom;
     }
   }
+  for(const skill of compiled){
+    let previous:DamageComponent|undefined;
+    for(const d of skill.damage){
+      if(d.reference)continue;
+      if(previous?.hitFrames&&d.hitFrames&&previous.nativeSkillId===d.nativeSkillId&&previous.block===d.block&&
+        previous.hitFrames[0]>d.hitFrames[0])previous.earlierContactKey=d.key;
+      previous=d;
+    }
+  }
   return compiled;
 }
 

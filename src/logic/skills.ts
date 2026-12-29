@@ -61,6 +61,8 @@ export interface DamageComponent {
   penetrationBp?: number;
   /** 同一子动作内可核对的交错帧，仅用于实际录入完整相邻组时的快照分配。 */
   hitFrames?: readonly number[];
+  /** 默认编辑顺序与首击先后相反时，只有原配对可跨行按帧结算。 */
+  earlierContactKey?:string;
   /** 同一编辑行内的逐击帧、原生元素和倍率。行倍率只用于合计。 */
   nativeHits?: readonly (readonly [number,number,number])[];
   hitRecovery?:Record<number,[number,number,number]>;

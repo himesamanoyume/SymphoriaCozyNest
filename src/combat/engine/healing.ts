@@ -116,7 +116,10 @@ export function healingReport(input: HealingInput,
     add(step.member, step.skill, supportHealCount(step.skill, plan.waitForHeal, step.extension), 0, heavy ? 112002116 : undefined);
     for (const seed of step.seeds ?? []) if (seed.heals) add(step.member, '10700201', seed.heals);
   }
-  for (const e of axis.heals ?? []) {
+  // 逐击快照已固定，展示时仅把同一时刻的交错自疗归回原行。不同面板算出的治疗量仍分开列出。
+  const entries=axis.heals??[];
+  const ordered=team[main].heroId==='108001'?[...entries].sort((a,b)=>(a.time??0)-(b.time??0)||a.row-b.row):entries;
+  for (const e of ordered) {
     const star = e.member === undefined ? stats.axisSources.find(s => s.id === e.skill)?.level : undefined;
     add(e.member ?? main, e.skill, e.count, e.row, e.element, star, e.snapshot?.panel, e.time, e.hp);
   }
