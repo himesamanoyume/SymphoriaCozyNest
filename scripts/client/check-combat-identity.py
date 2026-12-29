@@ -90,7 +90,7 @@ def verify_framework(root, methods, tables):
         mapping={x['name']:slots[start+i] for i,x in enumerate(rows) if x['name'].startswith(('GetOutput','get_'))}
         check(mapping['GetOutputDamage']==0x68c92b0 and mapping['GetOutputRealDamage']==0x68cd9f0,'output position')
         fields={'DamageType_StackOverLimit':0x5c,'DEF':0x68,'PIERCING':0x70,'PERPIERCING':0x78,
-                 'CRI':0x80,'CRI_DMG':0x84,'CRI_DEFENSE':0x88,'CRI_SUFFERDMGDOWN':0x8c,'MASTERY_INC':0x114,
+                 'CRI':0x80,'CRI_DMG':0x84,'CRI_DEFENSE':0x88,'CRI_SUFFERDMGDOWN':0x8c,'MASTERY_INC':0x114,'LEECH':0xe0,
                  'SHOOT_DMGUP':0x90,'SUFFER_DMGDOWN':0x94,'SHOOT_HEALUP':0x98,'SUFFER_HEALUP':0x9c,
                 'WP_BREAK_DMGUP':0xb8,'WP_BREAK_DIRECT_DMGUP':0xbc,'ETag_System':0x180,
                 'RESTRAINT_DAMAGE_RATE':0x11c,'BE_RESTRAINT_DAMAGE_RATE':0x120,
@@ -113,6 +113,23 @@ def verify_framework(root, methods, tables):
             op=instructions(address,15)[0]
             check((op.mnemonic,op.op_str)==(mnemonic,operands),hex(address)+' '+mnemonic)
 
+        # Leech is a separate path. Slot 9 is an explicit ratio or a negative sentinel.
+        check(rows[197]['name']=='LeechHp' and slots[start+197]==0x68d2810 and rows[198]['name']=='Rebound' and
+              slots[start+198]==0x68d4020 and rows[206]['name']=='ChangeHP' and slots[start+206]==0x68c7d40,'leech method group')
+        for addr,op,args in [
+            (0x68cafdc,'call','0xedb0'),(0x68cafec,'mov','dword ptr [rsp + 0x74], eax'),
+            (0x68cb03d,'call','0x68d4920'),(0x68cb0af,'call','0x68d4aa0'),(0x68cc457,'movd','xmm0, dword ptr [rsp + 0x74]'),
+            (0x68cc471,'cvtdq2ps','xmm0, xmm0'),(0x68cc477,'movss','dword ptr [rsp + 0x28], xmm0'),
+            (0x68cc482,'call','0x68d2810'),(0x68cc4b2,'call','0x68d4020'),(0x68cf9be,'call','0x68d2810'),
+            (0x68d2960,'mov','ecx, 9'),(0x68d2968,'call','0x3d60'),(0x68d2987,'comiss','xmm9, xmm8'),
+            (0x68d298b,'jbe','0x68d2a27'),(0x68d2a03,'mov','eax, dword ptr [rcx + 0xe0]'),
+            (0x68d2a1e,'call','0x68d1210'),(0x68d2a27,'ucomiss','xmm8, xmm9'),(0x68d2a2d,'jne','0x68d2a54'),
+            (0x68d2a4f,'jmp','0x68d3108'),(0x68d2a60,'mulss','xmm0, dword ptr [rbp + 0x77]'),(0x68d2a65,'maxss','xmm7, xmm0'),
+            (0x68d2aff,'cvttss2si','edx, xmm7'),(0x68d2b09,'call','0x68c9070'),(0x68d2b61,'cvttss2si','eax, xmm7'),
+            (0x68d2bb1,'call','0x68c7d40'),(0x68c7dfc,'cvttss2si','eax, xmm6')]:operation(addr,op,args)
+        for addr,value in [(0x68d297e,10000),(0x68d2a54,1)]:
+            i=instructions(addr,15)[0]
+            check(struct.unpack('<f',pe.get_data(addr+i.size+i.disp,4))[0]==value,'leech constants')
         # Ordinary healing skips these two terms for ETag_System. The talent multiplier is not inferred here.
         check(mapping['GetOutputHeal']==0x68cc590 and instructions(0x68cc8a2,10)[0].disp==0x180,'system heal tag')
         operation(0x68cc9fd,'maxss','xmm11, xmm8')
@@ -1372,6 +1389,7 @@ def verify_framework(root, methods, tables):
         return dict(firstSlot=start+1,outputs={k:hex(v) for k,v in mapping.items() if k.startswith('GetOutput')},fields=fields,
                     formulaFilter={k:hex(v) for k,v in formula_methods.items()},
                     damageTypes=damage_types,
+                    leech=dict(entry='0x68d2810',configSlot=9,attribute=31,negative='read attribute',zero='off',positive='basis points',perHit='truncate(max(1, damage * rate))'),
                     formulaRandom=dict(unityRange=[0,10000],providerArguments=[0,10000],providerDistribution=None),
                     propertyRandom=dict(range=[0,10000],accept='sample <= formula * 10000',tagCondition=5),
                     targetElementTag=dict(condition=3,field='0x170',test='any live element contains requested tag'),

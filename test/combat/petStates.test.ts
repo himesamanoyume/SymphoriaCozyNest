@@ -75,17 +75,34 @@ it('蓝结晶只读冰刺命中及来源常驻攻击，五次恶灵摄取只降�
   }
 });
 
-it('野性撕咬只读奇波自身轴首直伤，排除裂伤、超限、特技自疗，且不回写伤害分支', () => {
+it('野性撕咬逐击截断，影蝠九击禁用，裂伤及付费风超限读取吸血属性', () => {
   expect(petAfterHit('5101210', [])).toBeUndefined();
   for (const id of ['500120', '500132', '500360', '500573', '500574', '500575']) {
     const payment = petPayment(skill(id), builds.pets[id], { 风: 1 });
     const result = evaluatePetTechnique(builds, id, pets[id], undefined, () => DEFAULT_TARGET, { attributes: {}, allElement: 0, payment });
     const copy = structuredClone(result);
-    const damage = result.parts.filter(p => !p.component.secondary).reduce((s, p) => s + p.damage, 0);
-    expect(petAfterHit('5101210', result.parts)).toMatchObject({ damage, amount: Math.round(damage * 7 / 100) });
-    if (!['500132', '500573'].includes(id)) expect(damage).toBeLessThan(result.total);
+    const allowed=result.parts.filter(p=>p.component.nativeElementId!==500575000);
+    const damage = allowed.reduce((s, p) => s + p.damage, 0);
+    let exact=0;
+    for(const p of allowed)for(const {probability,result:r} of p.outcomes){
+      const n=r.component.hits;
+      const normal=Math.max(1,Math.floor(r.normal*7/(100*n))),critical=Math.max(1,Math.floor(r.critical*7/(100*n)));
+      exact+=n*probability*(normal*(1-r.critRate)+critical*r.critRate);
+    }
+    expect(petAfterHit('5101210', result.parts)).toMatchObject({damage,amount:Math.round(exact)});
+    if(id==='500575')expect(allowed.map(p=>p.component.hits)).toEqual([1,30]);
+    else expect(damage).toBe(result.total);
     expect(result).toEqual(copy);
   }
+});
+
+it('吸血逐击分普通和暴击保底，不对合计乘七个百分点',()=>{
+  const p=run('500132').parts[0],outcome=p.outcomes[0];
+  const take=(normal:number,critical:number,critRate:number)=>petAfterHit('5101210',[{...p,outcomes:[{...outcome,probability:1,
+    result:{...outcome.result,normal:normal*3,critical:critical*3,critRate}}]}])?.amount;
+  expect(take(1,2,.5)).toBe(3);
+  expect(take(28,56,.5)).toBe(6);
+  expect(take(99,198,0)).toBe(18);
 });
 
 it('铁蹄按一次施放共享的分支计算至少一次暴击；不合并地震波的目标易伤，不可破时不估算', () => {

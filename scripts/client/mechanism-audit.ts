@@ -19,6 +19,7 @@ import {heatRoutes,petPrograms} from '../../src/combat/rules/petProgram';
 import {ailmentContacts,cycleFrames,petPaymentContacts,techniqueParts} from '../../src/combat/rules/petHits';
 import {openingClock} from '../../src/combat/rules/petTiming';
 import {triggerCount} from '../../src/combat/rules/petConditions';
+import {leechDisabled} from '../../src/combat/formulas/petAfterHit';
 import {petTimings} from '../../src/data/combatRules';
 import {petTechniques} from '../../src/logic/team';
 import {bleedTiming,contactDots} from '../../src/combat/rules/petSecondary';
@@ -597,6 +598,14 @@ verify(object(104001340).skill==='10400110'&&object(104001340).index==='3'&&obje
 // 取真正引用技能的名册，不能按元素编号的位数判断。来源可选不代表所有条件均能触发。
 const tagProfiles=Object.values(catalog.builds.pets);
 const petSources=new Set([...tagProfiles.flatMap(p=>p.traits.map(t=>+t.id)),...catalog.builds.factors.map(f=>+f.id)]);
+const leechChecks=Object.entries(catalog.builds.pets).filter(([,p])=>p.traits.some(t=>t.id==='5101210')).map(([id])=>{
+  const skill=petTechniques(catalog.pets[id])[0].id;
+  const tiers=petPrograms[skill].map(p=>p.parts.map(part=>[part.nativeElementId,part.hits,object(part.nativeElementId!).leech]));
+  verify(tiers.length===5&&tiers.every(t=>same(t,tiers[0])&&t.every(([el,,flag])=>flag===(el===leechDisabled?'0':'-1'))),`逐击吸血覆盖 ${id}`);
+  return {id,skill,tiers};
+});
+verify(leechChecks.length===6&&leechDisabled===500575000&&object(510121001).attr===31&&object(14003).leech==='-1'&&object(796).leech==='-1'&&
+  same(object(500120011).pack,[750])&&levels.some(r=>+r.elementId===510121001&&values(String(r.valueParam),'#')[1]===700),'吸血属性、风超限及裂伤开关');
 // 通用麻痹在其他技能中已展开，不能用第一次展开的技能号代替实际引用者。
 verify(raw.timerLinks.some(t=>t.path.endsWith('get_triggerDataList[3].get_triggerEffectList[0].get_targetElementUID.resolved.view.get_injectElementDataList[0]')),'星云第四个分支引用通用麻痹监听');
 const petTimers=raw.inventory.filter(e=>e.triggerType==='0'&&e.triggerEvent==='1'&&
@@ -2166,7 +2175,7 @@ const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalL
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,clawChecks,dotContacts,openingTimes,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
-  nestedProperties,prankSelection,insightChecks,petTimers,castEvents,lightningMasks,hitFlags,nebula:raw.nebula,tagConditions,targetTags,jointProcs,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
+  nestedProperties,prankSelection,insightChecks,petTimers,leechChecks,castEvents,lightningMasks,hitFlags,nebula:raw.nebula,tagConditions,targetTags,jointProcs,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');
 console.log(counts,errors.slice(0,20));
