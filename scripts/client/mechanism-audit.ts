@@ -190,6 +190,8 @@ const dynamicToughness={multiplayer,steps:dynamicSteps,packages:distribution(pac
   targets:distribution(dynamicTargets,t=>t.modes.join(',')||'无包'),records:dynamicTargets};
 const enemyRecords=cn('enemy').map(e=>{
   const id=+e.id,phase=data.enemyPhases![id],hp=nums(String(e.hpIndex)),points=nums(String(e.kinsAtkPoint));
+  const pc=enemySource.get(id),collision=+e.collisionType,worldCollision=+e.worldCollisionType;
+  verify(!!pc && +pc.collisionType===collision && +pc.worldCollisionType===worldCollision,`敌人碰撞类型 ${id}`);
   const property=units.get(+e.propertyId)??+e.propertyId,base=template.get(property);
   verify(same(phase.hpBars,hp.length?hp:[1]) && same(phase.joint?.points??[],base?points:[]),`首领节点 ${id}`);
   const thresholds=hp.slice(1).map((_,i)=>Math.round(1e4*hp.slice(i+1).reduce((a,b)=>a+b,0)/hp.reduce((a,b)=>a+b,0))/1e4);
@@ -218,7 +220,7 @@ const enemyRecords=cn('enemy').map(e=>{
         (!canBreak||ceiling>0)&&same(curve?.[+row.level-1],[+row.level,round(3),round(5),ceiling]),`防御生命架势 ${id}/${row.level}`);curves++;
     }
   }
-  return {id,property,points,thresholds,recovery:phase.recovery,excluded:!base?'缺属性模板，原始合击节点不可用':undefined};
+  return {id,property,points,thresholds,collision,worldCollision,recovery:phase.recovery,excluded:!base?'缺属性模板，原始合击节点不可用':undefined};
 });
 const usableEnemies=enemyRecords.filter(r=>!r.excluded).map(r=>r.id);
 verify(same(missing.slice().sort(),[320001,320002,320003]) && curves===usableEnemies.length*110 &&

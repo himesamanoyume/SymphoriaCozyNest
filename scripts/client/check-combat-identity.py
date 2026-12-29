@@ -454,6 +454,37 @@ def verify_framework(root, methods, tables):
             operation(site,'call','0x68c4600')
             operation(site+17,'xor','ecx, ecx')
             operation(site+22,'call','0x2aae0')
+        # WorldModeProvider slot 3 is applied at the base, before defence or collision factors.
+        check(mapping['get_WorldModeProvider']==0x68d95b0 and slots[start+9]==0x68dc330,'world mode accessors')
+        check(list(main[58587:58593])==[0x1e0f710,0x1e0f780,0x1e0f6a0,0x1e0f4a0,0x1e0f830,0x1e0f7f0],'world mode adapter')
+        check(main[52358]==0x1ae4250 and main[52343]==0x1adff90,'mode state reader and writer')
+        for sites in [(0x68d95dc,0x68c52ac),(0x68dc361,0x1dee4b1),(0x1e052f7,0x1e0f855),
+                      (0x68c9a22,0x68cde49),(0x1e0f5a9,0x1ae4275,0x17e7a5c,0x19187a1),
+                      (0x1e0f810,0x1e0f5d0,0x1e0f614,0x1e0f662),(0x3e4e08a,0x3e4e81a,0x3e4dd8a)]:
+            check(len({site+7+instructions(site,7)[0].disp for site in sites})==1,'mode reference '+hex(sites[0]))
+        for site,op,args in [
+            (0x1e0531c,'call','0x1dee480'),(0x1dee4f6,'mov','qword ptr [rax + 0x20], rbx'),
+            (0x68dc3a6,'mov','qword ptr [rax + 0x20], rbx'),(0x68d961a,'mov','rax, qword ptr [rax + 0x20]'),
+            (0x68c52ea,'mov','rax, qword ptr [rax + 0x20]'),(0x68c92d1,'mov','r14, r8'),(0x68cda11,'mov','r12, r8'),
+            (0x68c9a0f,'call','0x68c5280'),(0x68c9a29,'mov','ecx, 3'),(0x68c9a2e,'mov','r9, r14'),(0x68c9a34,'call','0x56c680'),
+            (0x68c9a39,'movaps','xmm6, xmm0'),(0x68c9a72,'mulss','xmm10, xmm6'),(0x68c9a7e,'movss','dword ptr [rbp - 0x44], xmm10'),
+            (0x68cde36,'call','0x68c5280'),(0x68cde50,'mov','ecx, 3'),(0x68cde55,'mov','r9, r12'),(0x68cde5b,'call','0x56c680'),
+            (0x68cde78,'mulss','xmm6, xmm0'),(0x1e0f4b1,'mov','rbx, rdx'),(0x1e0f52b,'je','0x1e0f67f'),
+            (0x1e0f587,'jne','0x1e0f67f'),(0x1e0f5c1,'mov','eax, dword ptr [rbx + 0x228]'),
+            (0x1e0f5c7,'cmp','eax, 3'),(0x1e0f5ca,'jne','0x1e0f67f'),(0x1e0f81e,'mov','dword ptr [rcx], 0xbf800000'),
+            (0x1e0f5f6,'comiss','xmm0, dword ptr [rax]'),(0x1e0f5f9,'jbe','0x1e0f654'),(0x1e0f604,'call','0x3e67f50'),
+            (0x1e0f60d,'call','0x3e676c0'),(0x1e0f649,'movss','dword ptr [rax], xmm0'),(0x1e0f670,'movss','xmm0, dword ptr [rax]'),
+            (0x1ae4291,'mov','eax, dword ptr [rbx + 0x228]'),(0x1adffaa,'mov','edi, edx'),(0x1ae0106,'mov','dword ptr [rbx + 0x228], edi'),
+            (0x1ae1c99,'cmp','dword ptr [rbx + 0x228], 2'),(0x1ae1ca8,'jne','0x1ae2044'),
+            (0x1ae1ce1,'mov','edx, 3'),(0x1ae1ce9,'call','0x1adff90'),(0x1ae1d39,'mov','eax, dword ptr [rdi + 0x4bc]'),
+            (0x1ae1d4a,'call','0x3e4e010'),(0x3e4e0a4,'mov','r8d, 0x19'),(0x3e4e0b4,'jmp','0xa43e690'),
+            (0x1ae005d,'cmp','dword ptr [rbx + 0x228], 3'),(0x1ae0066,'cmp','edi, 1'),(0x1ae0070,'call','0x1ae0fc0'),
+            (0x1ae1029,'cmp','dword ptr [rbx + 0x228], 3'),(0x1ae1038,'jne','0x1ae1373'),
+            (0x1ae1071,'mov','edx, 2'),(0x1ae1079,'call','0x1adff90'),(0x68caa6b,'mulss','xmm6, xmm2'),
+            (0x68caa6f,'mulss','xmm6, xmm1'),(0x68caa73,'mulss','xmm6, xmm0')]:operation(site,op,args)
+        for site,op,value in [(0x1e0f641,'divss',10000),(0x1e0f67f,'movss',1)]:
+            i=instructions(site,8)[0]
+            check(i.mnemonic==op and struct.unpack('<f',pe.get_data(i.address+i.size+i.disp,4))[0]==value,'mode multiplier')
         operation(0x68d58ce,'mov','rsi, rcx')
         operation(0x68d5b97,'mov','ecx, 4')
         operation(0x68d5b9c,'mov','r8, rsi')
@@ -1040,6 +1071,7 @@ def verify_framework(root, methods, tables):
             check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')
         return dict(firstSlot=start+1,outputs={k:hex(v) for k,v in mapping.items() if k.startswith('GetOutput')},fields=fields,
                     formulaFilter={k:hex(v) for k,v in formula_methods.items()},
+                    worldMode=dict(provider=hex(mapping['get_WorldModeProvider']),slot=3,state=3,divisor=10000,fallback=1,tableKey=None),
                     gameplay=gameplay,scope='Static fallback only; only the listed local matches are checked. Runtime overrides are unknown.')
 
 
