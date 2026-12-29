@@ -575,6 +575,15 @@ const castInjections=[
   verify(same(observed,frames),`直接施加帧 ${skill}/${player}/${el}：${observed}`);
   return {skill,player,el,frames:observed,rows:refs(el,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route)).map(r=>r.row)};
 });
+verify(raw.selectors.some(t=>t.enabled&&t.skill===10800210&&t.player===2&&t.group==='4'&&t.params[9]===108002271)&&
+  object(108002271).time==='1200'&&[3,4].every(p=>same(directFrames(108002271,10800210,p),[46]))&&
+  same(directFrames(108002271,10800210,0),[]),'璐璐卡速蓄二段终结许可、普通二段无注入');
+verify(same(raw.bridges.filter(t=>t.enabled&&t.target===10800210&&t.mode==='301'&&[10800203,10800212].includes(t.skill)).map(t=>[t.skill,t.frame,t.end,t.index]),
+  [[10800203,47,221,3],[10800212,52,232,4]])&&same(raw.bridges.filter(t=>t.enabled&&t.skill===10800210&&t.mode==='400').map(t=>[t.player,t.frame,t.end,t.index,t.offset]),
+  [[0,0,95,1,30],[0,94,163,2,10],[3,0,49,1,15],[3,48,100,2,5],[4,0,49,1,15],[4,48,100,2,5]]),'璐璐卡普三星鸣入口与普通速蓄松手窗');
+for(const [skill,player,groupId,frame,delay] of [[10800210,0,1,184,500],[10800210,1,1,10,110],[10800210,2,1,23,110],[10800210,2,2,23,110],
+  [10800210,3,1,116,500],[10800210,4,1,116,500],[10800242,0,1,10,500]])
+  verify(same(raw.shots.filter(t=>t.enabled&&t.skill===skill&&t.player===player&&t.group===groupId).map(t=>[t.frame,t.delay]),[[frame,0],[frame,delay]]),`璐璐卡两次发射 ${skill}/${player}/${groupId}`);
 verify([108002157,108002304].every((el,i)=>object(el).time==='24000'&&object(el).inherit==='true'&&refs(el,10800212,0)[0].group===10+i)&&
   same(refs(108002158,10800212,0).map(t=>t.group),[10,11])&&object(108002158).formula===2063&&object(108002273).time==='24000','智慧之灵两组父增益、属性与召唤分时');
 verify(object(112002094).type==='ConfigTImmuneElementParams'&&object(199001240).type==='ConfigTImmuneElementParams'&&
@@ -1693,7 +1702,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

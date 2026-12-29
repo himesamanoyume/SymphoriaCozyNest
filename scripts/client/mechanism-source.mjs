@@ -46,7 +46,7 @@ export function collectMechanisms(db) {
   const residueAssets=[],residueParams=new Map();
   const secondList=new Map(),zeroDispatch=new Map();
   const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[],collisions=[],triggerSkills=[],zeroConditions=[];
-  const forceBreak=[],bulletActions=[],conditions=[],triggerEffects=[];
+  const forceBreak=[],bulletActions=[],conditions=[],triggerEffects=[],selectors=[];
   let row=0,track,behavior,slotCount=0,specialStates=0;
   for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
     row++;
@@ -115,6 +115,10 @@ export function collectMechanisms(db) {
       const node=nodes.get(`${source}:${id}:${path.slice(0,path.lastIndexOf('.'))}`);
       if(node)node.baseInts=Object.values(fields(text.split(';'))).map(Number);
       continue;
+    }
+    if(kind==='values'&&path.endsWith('.get_functionParam')&&behavior?.selector&&behavior.id===id&&path===`${behavior.path}.get_functionParam`){
+      selectors.push({skill:+id,player:behavior.player,slot:behavior.slot,enabled:behavior.enabled,group:behavior.selector,
+        params:Object.values(fields(text.split(';'))).map(Number),row});
     }
     if(kind==='values' && path.endsWith('.get_functionParams')) {
       const node=nodes.get(`${source}:${id}:${path.slice(0,-19)}`);
@@ -195,7 +199,7 @@ export function collectMechanisms(db) {
     if (/\.get_behaviorList\[\d+\]\.resolved\.view$/.test(path)) {
       const f=fields(text.split(';')), [player,slot]=nums(path);
       const info={skill:+id,player,slot,frame:+f.startFrame,group:+f.timelineGroupIndex,enabled:track?.mute==='false' && f.targetExecutionEnvironment==='3' && f.timelineGroupIndex===track.trackGroupIndex,row};
-      behavior={id,path,...info,frames:+f.frameCount,interval:+f.interval,target:/ConfigInjectToTarget(KeyFrame|BehaviorV2)/.test(type),
+      behavior={id,path,...info,selector:type.endsWith('ConfigTrackGroupSelectBehaviorData')?f.defaultSelectGroup:undefined,frames:+f.frameCount,interval:+f.interval,target:/ConfigInjectToTarget(KeyFrame|BehaviorV2)/.test(type),
         recipient:f.directInjectTargetType,elementMask:f.elementalType,removeOnEnd:f.removeElementOnEnd};
       if(type.endsWith('ConfigEventBridgeBehaviorData')) bridges.push({...info,end:+f.startFrame + +f.frameCount,target:+f.skillId,index:+f.skillIndex,offset:+f.frameIndex,mode:[f.bridge,f.type,f.interruptBehavior].join(''),inputs:['Attack','Skill1','Skill2','Skill3'].map((k,i)=>f['allow'+k]==='true'?'A123'[i]:'').join('')});
       if(type.endsWith('ConfigSummonBehaviorData')) summons.push({...info,unit:+f.summonUnitId,life:+f.summonLifeTime,count:+f.summonCount,delay:+f.summonDelayTime,cap:+f.summonTotalMaxCount});
@@ -213,5 +217,5 @@ export function collectMechanisms(db) {
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
   const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
   return {row,slotCount,diagnostics,secondList,zeroDispatch,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
-    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,bulletActions,inventory,triggerSkills,zeroConditions,conditions,triggerEffects,residueAssets,residueParams,specialStates,forceBreak};
+    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,bulletActions,inventory,triggerSkills,zeroConditions,conditions,triggerEffects,residueAssets,residueParams,specialStates,forceBreak,selectors};
 }

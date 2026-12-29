@@ -14,6 +14,7 @@ export function playerDuration(timing:RotationTiming,player:number) {
 }
 
 export function componentDuration(d:DamageComponent,timing:RotationTiming) {
+  if(d.nativeSkillId==='10800210')return waterTiming(d,timing)?.duration??playerDuration(timing,0);
   const arrow=electricTiming(d,timing);
   if(arrow)return arrow.duration;
   if(d.nativeSkillId && (petEventFrames[d.nativeSkillId]?.bursts?.length??0)>1)return playerDuration(timing,0);
@@ -70,6 +71,33 @@ export function skillClock(owner:string,player:number) {
   if(!player||owner==='10800510'&&player===2||owner==='10800549'&&player===1)return skillClocks[owner];
 }
 export const frameMs=(frame:number)=>Math.round(frame*1000/60);
+// 松手桥的 frameIndex 大于一段首发帧，不能直接跳过目标动作的前 N 帧。
+// 按窗口起点进入释放，近身时把同弹多击并在同批，三段第五击归延迟弹。
+export function waterTiming(d:DamageComponent,timing:RotationTiming,branch=0){
+  if(d.nativeSkillId!=='10800210'||timing.fps!==60)return;
+  const first=d.block==='10800201:1',second=d.block==='10800201:2';
+  if(!first&&!second&&d.block!=='10800201:3')return;
+  const instant=branch===42,fast=branch===3||branch===4;
+  const player=instant?0:first?1:second?2:branch;
+  const baseFrame=second?(fast?48:94):0;
+  const frames=timing.players?.[player]??timing.frames;
+  const at=frameMs(baseFrame+(instant||first?10:second?23:fast?116:184));
+  return {player,baseFrame,duration:frameMs(baseFrame+frames),at,later:at+(first||second?110:500)};
+}
+
+export function waterSchedule(parts:readonly Part[],timings:RotationData['skills'],duration:number,branch=0){
+  const d=parts[0]?.part.component,owner=branch===42?'10800242':'10800210',timing=timings[owner];
+  if(!timing||!d)return;
+  const route=waterTiming(d,timing,branch);
+  if(!route||route.duration!==duration)return;
+  const groups=d.block==='10800201:1'?[[108002131,1],[108002250,2]]:d.block==='10800201:2'?[[108002238,1],[108002251,3]]:
+    [[108002135,4],[108002253,1],[108002249,4]];
+  if(parts.length!==groups.length||parts.some(({part,skipped,derived},i)=>skipped||derived||i&&(part.delayMs||part.beforeAction)||
+    part.component.nativeElementId!==groups[i][0]||part.component.hits!==groups[i][1]))return;
+  const {player,baseFrame,at,later}=route;
+  return {owner,player,baseFrame,charge:frameMs(baseFrame),tail:groups.length,last:groups.length-1,paidAt:undefined,
+    events:groups.flatMap(([,n],index)=>Array.from({length:n},(_,hit)=>({index,hit,at:index?later:at})))};
+}
 // 按松手窗口起点估算，蓄力和释放先合并帧数再换算毫秒。弹道只估近身即中。
 export function electricTiming(d:DamageComponent,timing?:RotationTiming,fast=false) {
   if(timing?.fps!==60)return;
@@ -470,6 +498,7 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if(owner==='10800210')return waterSchedule(parts,timings,duration);
   if(owner==='10800310'||owner==='10800341'||owner==='10800342'){
     const arrow=electricTiming(first.component,timing,fastHeavy);
     if(!arrow||arrow.duration!==duration||parts.length!==1||parts[0].skipped||parts[0].derived||first.component.hits!==1||
@@ -651,6 +680,10 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
   const ruby='rubyStage' in schedule&&schedule.rubyStage;
   // 组一 A 对应已切换的下一段。等本段最后一次判定完成，再允许消耗下一发。
   const windows:readonly BridgeWindow[]=ruby&&ruby<12 ? [{player,start:[24,24,32,24,24,32,18,18,28,18,37][ruby-1],end:[210,224,248,210,234,255,229,228,256,228,249][ruby-1],target:'10300201',index:ruby+1,inputs:'A'}]
+    : owner==='10800203'?[{player,start:47,end:221,target:'10800210',index:3,inputs:'1'}]
+    : owner==='10800212'?[{player,start:52,end:232,target:'10800210',index:4,inputs:'1'}]
+    : owner==='10800242'?[{player,start:40,end:244,inputs:'A123'}]
+    : owner==='10800210'?[{player,start:[205,40,76,140,140][player],end:[409,244,280,344,344][player],inputs:'A123'}]
     : ['10800310','10800341','10800342'].includes(owner)?[{player,start:25,end:owner==='10800342'?75:82,inputs:'A123'}]
     : owner==='11200203'?[{player:0,start:89,end:101,target:'11200210',index:1,inputs:'1'}]
     : owner==='11200210'&&player===1?[{player,start:158,end:322,inputs:'A123'}]
@@ -679,6 +712,7 @@ export function matchesBridge(w:BridgeWindow,next:RotationSegment) {
   const d=next.parts?.[0]?.component??next.component;
   if (next.source!=='hero' || next.delayMs || next.prerequisiteMissing || d.pickup || d.mark || d.secondary) return false;
   if(w.target==='10100705')return d.block==='10100701:2';
+  if(w.target==='10800210')return d.nativeSkillId===w.target;
   if(w.target==='11200210')return d.nativeSkillId===w.target&&volleyOf(d)?.player===w.index;
   if(w.target==='10300201'&&w.index&&w.index>=2)return d.rubyStage===w.index;
   if(w.target==='10100341')return d.launchHit?.skill==='10100341';

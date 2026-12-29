@@ -48,6 +48,19 @@ it('可选跳段由最后的合法动作决定，合击、失败的突刺不会�
   }
 });
 
+it('流水之灵只由紧接普三、星鸣的二段或三段第五击授予，手填印记独立于减防',()=>{
+  const id='108002',{row}=setup(id);
+  const hero=data.heroes.find(h=>h.id===id)!;
+  const axis=[row('01:seg:5'),row('01:seg:7')];
+  for(const before of [undefined,'星鸣技','01:seg:2'])for(const manual of [false,true]){
+    const first=manual?{...axis[0],produce:{水:2}}:axis[0];
+    const result=teamReplay({data,hero,heroSkills:heroes,mainIndex:0,petMap:{},axis:[...before?[row(before)]:[],first,axis[1]],
+      battle:{},targetFor:()=>DEFAULT_TARGET})([{heroId:id,grade:0,level:100,equipment:[],pet:null}]).axisResult;
+    expect(result.production.水??0).toBe(manual?2:before?1:0);
+    expect((result.rows.at(-1)!.snapshot!.mods.defenseReduction??0)>0).toBe(!!before);
+  }
+});
+
 function press(id: string, grade = 0) {
   const { skills } = setup(id, grade);
   const all = skills.flatMap(s => s.damage);

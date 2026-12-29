@@ -176,7 +176,8 @@ export function suggestedProduction(skill: ParsedSkill, component: DamageCompone
   if (skill.id === '10800213') return component.key === '10800213:1' ? { 冰: 1 } : {};
   if (component.summon && !component.summonCast) return {};
   if (skill.kind === '普攻') {
-    if (component.nativeElementId === 108002253 || component.nativeElementId === 108002238) return { 水: 1 };
+    // 二段产印取决于是否接入速蓄，保存时尚未决定前置，执行时再补。
+    if (component.nativeElementId === 108002253) return { 水: 1 };
     return {};
   }
   if (actionOf(component) !== skill.kind || !castSequence([...previous, component])[previous.length].start) return {};

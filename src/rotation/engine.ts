@@ -12,6 +12,8 @@ import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
 import { isChase } from '../combat/engine/casts';
 import { coffinSchedule, contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, skillClock, splitUltimate, supportBuffFrame, supportFrames, volleyTimes } from './contacts';
+import { waterSchedule, waterTiming } from './contacts';
+import { quickWater } from '../combat/rules/spirits';
 import { basicClock } from './basicChain';
 import {paidVariants} from '../data/combatRules';
 import { heavyChain } from '../combat/rules/derivedHeavy';
@@ -284,6 +286,7 @@ function contactDeposits(owner:string,parts:PlannedPart[],events:readonly {index
 }
 
 interface StepOptions {
+  bridge?:{target?:string;index?:number};
   incoming?: number;
   tick?: SummonCycle['kind']|ElectricCycle['kind']|SpiritCycle['kind']|PetCycle['kind']|ComboBurst['kind'];
   burst?:ComboBurst;
@@ -1727,6 +1730,7 @@ export class RotationRunner {
     state.recovery=undefined;
     const {actor,start,end,windows,row}=recovery;
     let until=end;
+    let bridge;
     if (next && actor===next.actor && !next.delayMs) {
       const ready=this.nextStart(next),owner=this.actorMap.get(actor)!;
       for (const w of windows) {
@@ -1745,6 +1749,7 @@ export class RotationRunner {
         }
         if (missingFollow(state.follows.get(actor)??{},owner,next.parts?.[0]?.component??next.component,at)) continue;
         until=at;
+        bridge=w;
       }
     }
     const to=Math.min(until,this.maxMs);
@@ -1764,6 +1769,7 @@ export class RotationRunner {
       state.valid=false;
       state.invalidReason=timeLimitReason(this.maxMs);
     }
+    return bridge;
   }
 
   step(action: RotationSegment): RotationStepOutcome {
@@ -1771,7 +1777,7 @@ export class RotationRunner {
     const state = this.state;
     this.input.signal?.throwIfAborted();
     if (!state.valid || state.killed) return { ok: false, stopped: true };
-    this.settleRecovery(action);
+    const bridge=this.settleRecovery(action);
     if (state.killed) return {ok:true};
     if (!state.valid) return {ok:false,stopped:true};
     if (state.time >= this.maxMs) {
@@ -1792,7 +1798,7 @@ export class RotationRunner {
       this.recordSkipped(action,this.actorMap.get(action.actor),state.time,reason);
       return {ok:false,skipped:reason};
     }
-    return this.switchActor(action,false) ?? this.runStep(action, {});
+    return this.switchActor(action,false) ?? this.runStep(action, {bridge});
   }
 
   private switchActor(action:RotationSegment,waiting:boolean):RotationStepOutcome|undefined {
@@ -2012,13 +2018,17 @@ export class RotationRunner {
     const timedBoxing=boxing && firstPart.nativeSkillId==='10100712' && this.input.data.skills['10100712']?.players?.[1];
     if(timedBoxing)parts=enhancedBoxing(parts);
     const water=!tick && actor.heroId==='108002' && firstPart.block==='10800201:3' && start<(forms.waterCharge??0) && this.input.data.skills['10800242'];
+    const waterBranch=water?42:options.bridge?.target==='10800210'?options.bridge.index??0:0;
+    const waterClock=firstPart.nativeSkillId==='10800210'&&this.input.data.skills['10800210'];
+    const waterRoute=waterClock&&action.durationMs===waterTiming(firstPart,waterClock)?.duration&&(action.chainMs??action.durationMs)===action.durationMs
+      ?waterTiming(firstPart,water||waterClock,waterBranch):undefined;
     const petClock=pet && !tick ? this.input.data.skills[pet.skill] : undefined;
     const player=petClock && action.durationMs===playerDuration(petClock,0) && (action.chainMs??action.durationMs)===action.durationMs
       ? petPlayer(action.skillId,parts) : undefined;
     const fullClock=!tick&&firstPart.nativeElementId===108003126&&firstPart.nativeSkillId==='10800342'&&this.input.data.skills['10800342'];
     const arrow=fullClock&&action.durationMs===electricTiming(firstPart,fullClock)?.duration&&(action.chainMs??action.durationMs)===action.durationMs
       ?electricTiming(firstPart,fullClock,forms.fastHeavy):undefined;
-    const branchMs=player!==undefined && player>=0 ? playerDuration(petClock!,player) : arrow?.duration;
+    const branchMs=player!==undefined && player>=0 ? playerDuration(petClock!,player) : arrow?.duration??waterRoute?.duration;
     const actionMs = water ? playerDuration(water,0) : timedBoxing ? playerDuration(this.input.data.skills['10100712'],1) : branchMs??Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
     const chainMs = joint || water || timedBoxing || branchMs!==undefined || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
@@ -2088,6 +2098,10 @@ export class RotationRunner {
       // 补弹在重击结束时到账；派生、弹药和连段资格在强化普攻起手时检查。
       const burst=hero==='103002' && (d.nativeElementId===103002139 || d.nativeElementId===103002140);
       const row:HeroAction={parent,time:(burst||hero==='101010'&&actionKind==='普攻' ? plannedEnd-chainMs : plannedEnd)/1000,row:part};
+      if(!parent&&waterRoute&&(waterBranch===3||waterBranch===4)){
+        quickWater(row);
+        if(row.row!==part)part={...part,...row.row};
+      }
       if (form) {
         form.before(row,tempMarks);
         if (row.blocked) {
@@ -2302,6 +2316,7 @@ export class RotationRunner {
     const ignite=split?.owner==='10800113';
     const schedule=wisdom ? {owner:action.skillId,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]}
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
+      : waterRoute ? waterSchedule(planned,this.input.data.skills,chainMs,waterBranch)
       : split || coffin || (!tick && !summon && (!electric||arrow||firstPart.nativeSkillId==='10800341') && (!form || form.useContactFrames || actionKind==='普攻')
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
@@ -2468,7 +2483,7 @@ export class RotationRunner {
     };
     if (boxing) forms.enhancedEcho=false;
     if (hero==='101007' && actionKind==='星携技' && native==='10100721') forms.enhancedEcho=true;
-    // 221 帧授权，按起手检查，四秒边界不含终点；弹道接触仍按替换动作末估算。
+    // 221 帧授权，按起手检查，四秒边界不含终点。
     if(hero==='108002' && grade>=4 && native==='10800213' && nativeClock) forms.waterCharge=start+Math.round(221*1000/60)+4000;
     if(water)forms.waterCharge=undefined;
     if (fire) forms.secondFire=false;

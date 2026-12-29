@@ -1,6 +1,6 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
 import { delayedCast, restoreCast } from './replay';
-import { contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, petBranchTimes, playerDuration, skillClock, splitUltimate } from './contacts';
+import { contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, petBranchTimes, playerDuration, skillClock, splitUltimate, waterSchedule } from './contacts';
 import { petEventFrames } from '../data/combatRules';
 import { bladeDelays } from './petCombat';
 import { heatContact, techniqueTiming } from '../combat/rules/petHits';
@@ -107,7 +107,11 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const fast=contactSchedule(enhancedBoxing(a.parts??[a]).map(part=>({part})),input.data.skills,playerDuration(input.data.skills['10100712'],1));
       if(fast)fastImpact.set(a.id,eventTimes(fast.owner,fast.player,fast.events.map(e=>e.at)));
     }
-    if(a.component.block==='10800201:3' && input.data.skills['10800242'])fastImpact.set(a.id,[playerDuration(input.data.skills['10800242'],0)]);
+    if(a.component.block==='10800201:3' && input.data.skills['10800242']){
+      const duration=playerDuration(input.data.skills['10800242'],0);
+      const instant=waterSchedule(parts,input.data.skills,duration,42);
+      fastImpact.set(a.id,instant?[...new Set(instant.events.map(e=>e.at))]:[duration]);
+    }
     const delays=bladeDelays(parts[0].part,input.data.skills[a.skillId]);
     if (delays) {
       const {rounds,interval}=techniqueTiming(a.skillId,parts[0].part.component)!;

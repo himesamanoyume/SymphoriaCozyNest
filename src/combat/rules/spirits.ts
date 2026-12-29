@@ -1,6 +1,14 @@
 import { endsAt } from '../engine/events';
-import type { FormRule } from '../engine/heroActions';
+import type { FormRule, HeroAction } from '../engine/heroActions';
 import { actionOf, type castSequence } from '../engine/casts';
+
+/** 速蓄第46帧注入二段终结许可。旧轴手填产印独立于减防，不能倒推许可。 */
+export function quickWater(action:HeroAction) {
+  const {row}=action;
+  if(row.component.nativeElementId!==108002238)return;
+  if(!row.produce.水)action.row={...row,produce:{...row.produce,水:1}};
+  action.signal={kind:'waterSpirit',afterHit:1};
+}
 
 /** 勇气之灵的入场和后续攻击属于召唤物。星决先付款，降临产冰不能倒借给召唤它的星决。 */
 export function spiritActions(grade: number, casts: ReturnType<typeof castSequence>): FormRule {
@@ -13,7 +21,10 @@ export function spiritActions(grade: number, casts: ReturnType<typeof castSequen
     if (start) {
       const kind = actionOf(d);
       if (kind === '重击') {
-        if (previous === '普攻第三段' || previous === '星鸣技') action.note = `紧接${previous}，按加快蓄力估算；不改写行间时间或增加命中。`;
+        if (!action.row.delayMs && (previous === '普攻第三段' || previous === '星鸣技')) {
+          action.note = `紧接${previous}，按加快蓄力估算；不改写行间时间或增加命中。`;
+          quickWater(action);
+        }
         if (grade >= 4 && now<quickUntil && d.block === '10800201:3') {
           action.note='四定弦按星决交接后四秒内直接接第三段蓄力估算，仅第五击产水，保留手填行间时间。';
           quickUntil=0;

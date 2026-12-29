@@ -27,7 +27,7 @@ const rules: Record<string, (d: DamageComponent, action: string) => Contacts | u
     ? { enhancedBasic: true, finish: 'finishHit' } : undefined,
   '10700201': d => d.nativeElementId===107002242 ? {thorns:1} : d.nativeElementId===107002224 ? {thorns:3} : undefined,
   '10700222': d => d.nativeElementId===107002263 ? {thorns:1} : undefined,
-  '10800201': d => d.nativeElementId === 108002238 || d.nativeElementId === 108002253 ? { finish: 'waterSpirit' } : undefined,
+  '10800201': d => d.nativeElementId === 108002253 ? { finish: 'waterSpirit' } : undefined,
   '10800301': d => isElectricRelease(d) ? { finish: 'chargeRelease' } : undefined,
   '11200101': d => jessieFullHit(d) ? { finish: 'fullCharge' } : undefined,
 };

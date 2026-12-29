@@ -395,6 +395,34 @@ it('枫糖星鸣首段起手后一帧检查连击，第二段末击产光，增�
   for(const wait of [6798,6799])expect(run(heavy,delayedCast(first,wait),second).completed).toBe(wait===6798);
 });
 
+it('璐璐卡普三和星鸣可接速蓄，普通二段不自动产水或减防，三档按两轮发射结算',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108002',level:100,grade:0,pet:null,equipment:[]}]);
+  const [first,second,third]=[1,2,3].map(n=>actions.find(a=>a.component.block===`10800201:${n}`)!);
+  const basic=actions.find(a=>a.kind==='普攻')!,echo=actions.find(a=>a.kind==='星鸣技')!;
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  for(const prev of [undefined,basic,echo])for(const action of [first,second,third]){
+    const order=prev?[prev,action]:[action];
+    for(const segments of [order,replay(order)]){
+      const result=simulateRotation({...input,segments});
+      const hits=result.rows.filter(r=>r.category==='重击');
+      const f=action===first?10:action===second?(prev?71:117):prev?116:184;
+      const at=Math.round(f*1000/60),secondAt=at+(action===third?500:110);
+      const count=action===first?3:action===second?4:9;
+      expect(hits.map(r=>r.timeMs-r.startMs)).toEqual(Array.from({length:count},(_,i)=>i<(count===9?4:1)?at:secondAt));
+      expect(hits[0].durationMs).toBe(action===first?2517:action===second?(prev?3500:4267):prev?4517:5667);
+      expect(hits[0].startMs).toBe(prev===basic?2283:prev===echo?867:0);
+      const trigger=action===third?4:prev&&action===second?0:Infinity;
+      expect(hits.map(r=>r.marks.水??0)).toEqual(hits.map((_,i)=>Number(i>=trigger)));
+      const defense=hits.map(r=>r.calculations![0].result.breakdown.defense);
+      expect(defense.at(-1)!>defense[0]).toBe(Number.isFinite(trigger));
+      expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(result.totalDamage);
+    }
+  }
+  const delayed=simulateRotation({...input,segments:[echo,delayedCast(second,1)]}).rows.filter(r=>r.category==='重击');
+  expect(delayed[0]).toMatchObject({startMs:3868,durationMs:4267});
+  expect(delayed[0].marks.水??0).toBe(0);
+});
+
 it('璐璐卡四定弦在第221帧起四秒内可直接施放第三段，等待走完整后摇，授权只用一次',()=>{
   for(const grade of [3,4]) {
     const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108002',level:100,grade,pet:null,equipment:[]}]);
@@ -405,8 +433,11 @@ it('璐璐卡四定弦在第221帧起四秒内可直接施放第三段，等待�
         const result=simulateRotation({actors,segments,data:catalog.data,waves:targetWave(),effects:[],strict:true});
         const hits=result.rows.filter(r=>r.skillId==='10800201');
         expect(hits).toHaveLength(18);
-        expect(hits[0].timeMs-hits[0].startMs).toBe(grade===4&&delayMs<1183?2517:5667);
-        expect(hits[9].timeMs-hits[9].startMs).toBe(5667);
+        const instant=grade===4&&delayMs<1183;
+        expect(hits[0].timeMs-hits[0].startMs).toBe(instant?167:3067);
+        expect(hits[4].timeMs-hits[0].timeMs).toBe(500);
+        expect(hits[0].durationMs).toBe(instant?2517:5667);
+        expect(hits[9].timeMs-hits[9].startMs).toBe(3067);
         expect(hits[4].marks.水).toBe(1);
       }
     }
