@@ -889,7 +889,7 @@ verify(same(directFrames(108001190,10800110,0),[0])&&tapTrigger.immediate==='tru
 const tapHits=(player:number)=>basicDamage.filter(t=>t.skill===10800110&&t.player===player).map(t=>[t.frame,t.skill,t.el]);
 for(const p of [0,3])verify(rawLengths.get(10800110)?.get(p)===190&&same(tapHits(p),[9,16,23,30,51].map(f=>[f,10800110,f===51?108001024:108001020]))&&
   inputLinks(10800110,p,0).some(t=>same(t,[65,275,0,0,1,'A123','300']))&&[108001192,108001204,108001268].every(el=>!refs(el,10800110,p).length),`普通重击与早松手 ${p}`);
-verify(same(refs(108001268,10800110,2).map(t=>t.frame),[33])&&same(refs(108001192,10800110,2).map(t=>t.frame),[33,39,43,47])&&
+verify(rawLengths.get(10800110)?.get(2)===197&&same(refs(108001268,10800110,2).map(t=>[t.frame,t.route]),[[33,'get_toOwnElementBaseDatas[1]']])&&same(refs(108001192,10800110,2).map(t=>t.frame),[33,39,43,47])&&
   same(refs(108001206,10800110,2).map(t=>t.frame),[39,43,47]),'中途松手独立收尾');
 const chiyoEntries=[[10400149,1,0,0,0,32,40],[10400112,0,104001630,1,20,79,115],
   [10400110,0,104001140,2,120,186,222],[10400110,3,104001140,2,58,126,162],[10400113,0,104001607,6,280,294,330]]
@@ -979,6 +979,9 @@ function checkGroupReplay(id:string,lv:number,grade:number,selected:Record<strin
     verify(taps.every(r=>r.calculations?.[0]?.result.component.hitPlayer===3)&&held.length===16&&held[0].startMs-taps[0].startMs===ms60(65),`炽腾点按再长按 ${lv}/${grade}`);
     compare(taps,tapHits(3),[108001020,108001024].map(el=>`10800110:3:1:${el}`));
     compare(held,heavyThrust.map(t=>[t.frame,t.skill,t.el]),[]);
+    const release=run('12:0','01:2:release').filter(t=>t.category==='重击');
+    verify(release.length===4&&release.every(t=>t.calculations?.[0]?.result.component.hitPlayer===2),`炽腾中途松手 ${lv}/${grade}`);
+    compare(release,refs(108001192,10800110,2).map(t=>[17+t.frame,t.skill,t.frame===33?108001186:108001206]),[]);
   }else if(id==='101007'){
     const rows=run('01:0','01:2','12:0');
     compare(rows,boxingChain,['2:1:101007017','3:1:101007017','4:1:101007116','5:1:101007204','5:1:101007185'].map(k=>`10100704:${k}`));

@@ -87,6 +87,13 @@ export function skillClock(owner:string,player:number) {
   if(!player||owner==='10800510'&&player===2||owner==='10800549'&&player===1)return skillClocks[owner];
 }
 export const frameMs=(frame:number)=>Math.round(frame*1000/60);
+// 只录入三击收尾和终结单击时，按清除许可的第17帧松手进入播放器2。
+// 17～19 帧与点按窗重叠，按已选派生优先估算；不把中途松手附送给不完整的戳刺组。
+export function igniteRelease(parts:readonly RotationSegment[]){
+  if(parts[0]?.component.nativeElementId!==108001206||parts[1]?.component.nativeElementId!==108001186||
+    parts[1].delayMs||parts[1].beforeAction||parts.slice(2).some(p=>!(p.component.mark||p.component.markParent)||p.delayMs||p.beforeAction))return;
+  return frameMs(17+197);
+}
 // 松手桥的 frameIndex 大于一段首发帧，不能直接跳过目标动作的前 N 帧。
 // 按窗口起点进入释放，近身时把同弹多击并在同批，三段第五击归延迟弹。
 export function waterTiming(d:DamageComponent,timing:RotationTiming,branch=0){
@@ -515,6 +522,13 @@ export function contactSchedule(parts:readonly Part[],
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
   if(owner==='10800210')return waterSchedule(parts,timings,duration);
+  if(owner==='10800110'&&first.component.nativeElementId===108001206&&duration===frameMs(214)&&timing.fps===60&&
+    parts[1]?.part.component.nativeElementId===108001186&&!parts[0].skipped&&!parts[1].skipped&&
+    !parts[1].part.delayMs&&!parts[1].part.beforeAction&&parts.slice(2).every(({part})=>!part.delayMs&&!part.beforeAction&&(part.component.mark||part.component.markParent))){
+    const paidAt=Object.values(first.consume).some(Boolean)||Object.values(first.produce).some(Boolean)?undefined:frameMs(17+33);
+    return {owner,player:2,baseFrame:17,charge:frameMs(17),tail:2,last:0,paidAt,
+      events:[{index:1,hit:0,at:frameMs(17+33)},...[39,43,47].map((f,hit)=>({index:0,hit,at:frameMs(17+f)}))]};
+  }
   if(owner==='10400149'&&timing.fps===60&&first.component.nativeElementId===104001351&&parts.length===1&&
     first.component.hits===3&&!parts[0].skipped&&duration===frameMs(227)){
     // 成功招架第3帧得层，第20帧按攻击键，三击和后摇均相对反击播放器。

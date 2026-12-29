@@ -54,6 +54,32 @@ it('忒拉拉炽腾有效时普通重击走提前松手，保留长按许可，�
   }
 });
 
+it('忒拉拉中途松手仅四击，首击按实付触发，未授予炽腾或重复释放均拒绝',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108001',level:100,grade:4,pet:null,equipment:[]}]);
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  const echo=actions.find(a=>a.kind==='星鸣技')!,releases=actions.filter(a=>a.id.endsWith(':release'));
+  expect(releases).toHaveLength(2);
+  const give={...echo,parts:echo.parts!.map((p,i)=>i?p:{...p,produce:{火:1}})};
+  for(const release of releases){
+    expect(simulateRotation({...input,segments:[release]}).completed).toBe(false);
+    for(const segments of [[give,release],replay([give,release])]){
+      expect(segments).toHaveLength(2);
+      const r=simulateRotation({...input,segments});
+      expect(r.completed,r.invalidReason).toBe(true);
+      const body=r.rows.filter(t=>t.category==='重击'&&t.type==='normal');
+      expect(body.map(t=>t.timeMs-t.startMs)).toEqual([833,933,1000,1067]);
+      expect(body.map(t=>t.calculations![0].result.component.hitPlayer)).toEqual([2,2,2,2]);
+      expect(body.map(t=>t.calculations![0].panel[29]??0)).toEqual([0,2000,2000,2000]);
+      expect(body.every(t=>t.chainMs===3567)).toBe(true);
+      // 实付火印会追加六秒灼烧，停手结算不能截在动作末尾。
+      expect(r.killTimeMs-body[0].startMs).toBe(release.requirePayment?6833:3567);
+      expect(r.rows.filter(t=>t.type==='overload'&&!t.derived).map(t=>t.timeMs-t.startMs)).toEqual(release.requirePayment?[833]:[]);
+      expect(r.rows.filter(t=>t.derived==='火印记灼烧').map(t=>t.timeMs-body[0].timeMs)).toEqual(release.requirePayment?[1000,2000,3000,4000,5000,6000]:[]);
+      expect(simulateRotation({...input,segments:[...segments,releases[0]]}).completed).toBe(false);
+    }
+  }
+});
+
 it('姬瑟贝露星鸣第67帧可接对应蓄力；两套释放的减秒、怪力及印记逐击分开',()=>{
   for(const grade of [0,1]){
     const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'112001',level:100,grade,pet:null,equipment:[]}]);
@@ -153,6 +179,14 @@ it('源千代首击得层，按各次鬼手的扣层帧更新本体，耗尽时�
     const ult=actions.find(a=>a.kind==='星决技')!,basic=actions.find(a=>a.kind==='普攻')!,echo=actions.find(a=>a.kind==='星鸣技')!;
     const i=basic.parts!.findIndex(p=>p.component.ghostHand==='third');
     const all={...basic,parts:[...basic.parts!.slice(0,i),...Array(4).fill(basic.parts![i]),...basic.parts!.slice(i+1)]};
+    const handsAction=actions.find(a=>a.id.endsWith(':hands'))!,tail=actions.find(a=>a.id.endsWith(':hands:third'))!;
+    expect(handsAction.parts!.map(t=>t.componentKey)).toEqual(all.parts.map(t=>t.componentKey));
+    const prefix=grade===6?ult:actions.find(a=>a.component.block==='10400101:3')!;
+    for(const segments of [[prefix,tail],replay([prefix,tail])]){
+      const r=simulateRotation({...input,segments});
+      expect(r.completed,r.invalidReason).toBe(true);
+      expect(r.rows.filter(t=>t.componentName.includes('鬼手')&&!t.skipped)).toHaveLength(grade===6?12:6);
+    }
     const cast=simulateRotation({...input,segments:[ult]});
     expect(cast.rows.map(t=>t.calculations![0].panel[7])).toEqual([500,...Array(6).fill(2500)]);
     expect(simulateRotation({...input,segments:[echo]}).rows[0].marks.暗).toBe(1);

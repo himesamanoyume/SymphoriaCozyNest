@@ -7,6 +7,7 @@ import { separateFollow } from './continuations';
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import type { RotationSegment } from './types';
 import { basicClock } from './basicChain';
+import { igniteRelease } from './contacts';
 import { healingCast } from '../combat/formulas/healing';
 
 /** 与页面 ActionMeta 结构对齐的最小字段集；冷却/能量由施放级统一记账。 */
@@ -121,11 +122,22 @@ export function paymentVariants(plan: RotationCastPlan): RotationSegment[] {
       durationMs:fourth[0].durationMs,chainMs:fourth[0].durationMs,parts:[...fourth,...variants[i]],
     })),...actions.slice(1).map(a=>({...a,id:`${a.id}:full`}))];
   }
+  if(first.component.nativeElementId===108001185){
+    const finish=parts.slice(2),duration=igniteRelease(finish);
+    if(duration)return [...actions,...actions.map((a,i)=>({...a,id:`${a.id}:release`,component:finish[0].component,
+      componentKey:finish[0].componentKey,parts:[...finish,...variants[i]],durationMs:duration,chainMs:duration}))];
+  }
   if(plan.skillId==='10400101'&&plan.kind==='普攻'){
     const tail=parts.slice(parts.findIndex(p=>p.component.nativeElementId===104001106)).filter(p=>!p.component.ghostHand);
     const duration=basicClock(tail)?.duration;
-    if(duration)return [...actions,{...actions[0],id:`${plan.id}:third`,component:tail[0].component,componentKey:tail[0].componentKey,
-      durationMs:duration,chainMs:duration,parts:tail}];
+    if(duration){
+      const third={...actions[0],id:`${plan.id}:third`,component:tail[0].component,componentKey:tail[0].componentKey,
+        durationMs:duration,chainMs:duration,parts:tail};
+      // 连按的同一键可重复四次。只提供尝试，实际剩余业火由执行器按各窗口核准。
+      const hands=parts.flatMap(p=>p.component.ghostHand==='third'?Array.from({length:4},(_,i)=>({...p,id:`${p.id}:${i}`})):[p]);
+      return [...actions,third,{...actions[0],id:`${plan.id}:hands`,parts:hands},
+        {...third,id:`${plan.id}:hands:third`,parts:hands.slice(hands.findIndex(p=>p.component.nativeElementId===104001106))}];
+    }
   }
   if(plan.skillId==='10900201'&&plan.kind==='普攻'){
     const tail=parts.filter(p=>(p.component.basicStage??0)>=5);

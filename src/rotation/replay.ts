@@ -5,6 +5,7 @@ import type { RotationCastPlan } from './casts';
 import type { ActionMeta } from './team';
 import type { RotationSegment, RotationSolution } from './types';
 import { basicClock } from './basicChain';
+import { igniteRelease } from './contacts';
 
 /** 自动搜索的等待附在起手行。存档仍只需保存施放编号，旧编号直接按原动作解析。 */
 export function delayedCast(action:RotationSegment,delayMs:number):RotationSegment {
@@ -65,7 +66,7 @@ export function assembleAxis(axis: AxisSegmentState[], rotationParsed: ParsedSki
       current.parts.push({...plan.parts[1],id:first.id,targets:first.targets});
     }
     const fourth=first.component.nativeElementId===109001021 && plan.skillId==='10900101';
-    const suffix=(first.component.nativeElementId===109002021||first.component.nativeElementId===104001106)&&basicClock(parts)?.duration;
+    const suffix=igniteRelease(parts)??((first.component.nativeElementId===109002021||first.component.nativeElementId===104001106)&&basicClock(parts)?.duration);
     // 芃芃精准防御接第三段，省去首发6帧和普二31帧。只识别完整的第三、四段。
     const third=first.component.nativeElementId===101007012&&parts.length===6&&parts[5].component.nativeElementId===101007185;
     const partial=plan.kind==='普攻'&&parts.length<plan.parts.length&&basicClock(plan.parts)&&!basicClock(parts);

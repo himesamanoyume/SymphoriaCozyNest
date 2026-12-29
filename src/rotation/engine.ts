@@ -2136,6 +2136,8 @@ export class RotationRunner {
       // 炽腾下点按按第 0 帧松手估算，早于第 17 帧清除。两套五击同帧，不能改共享动作模板。
       if (part.component.block==='10800101:1' && start<(forms.ignite??0))
         part={...part,component:{...part.component,hitPlayer:3}};
+      if(firstPart.nativeElementId===108001206&&chainMs===frameMs(214)&&parent<2)
+        part={...part,component:{...part.component,hitPlayer:2,hitFrames:parent?[33]:[39,43,47]}};
       if (part.component.reference || part.component.inactiveVariant) {
         planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: '参考行或未生效的形态不参与结算' });
         continue;
