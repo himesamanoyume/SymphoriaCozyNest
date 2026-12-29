@@ -599,6 +599,43 @@ it('先手概率只交接给命中目标；后手两项增益在裂伤分支同�
   }
 });
 
+it('星云、确定裂伤、再次星云：首次快照须保留未附伤但已占用的星云冷却',()=>{
+  const a=sample('500220'),b=sample('500575');
+  const actors=[a.actor,{...b.actor,index:1,buffs:undefined}],p=1999/40000;
+  const next={...b.action,actor:1,parts:b.action.parts.map(t=>({...t,actor:1}))};
+  const r=simulateRotation({...a.input,actors,segments:[a.action,next,a.action]});
+  const ticks=r.rows.filter(t=>t.componentName==='裂伤'&&t.timeMs>3500&&t.timeMs<=4500);
+  const mass=(actor:number,layers:number)=>ticks.filter(t=>t.actor===actor).flatMap(t=>t.calculations![0].outcomes!).filter(o=>o.layers===layers).reduce((s,o)=>s+o.probability,0);
+  expect(mass(0,2)).toBeCloseTo(p,12);
+  expect(mass(1,2)).toBeCloseTo((1-4*p)*p,12);
+  expect(mass(1,1)).toBeCloseTo(1-p-(1-4*p)*p,12);
+});
+
+it('只命中另一目标也占用冷却，旧目标续层按实际成功分支计算',()=>{
+  const a=sample('500220'),p=1999/40000;
+  const both={...a.action,parts:a.action.parts.map(t=>({...t,targets:2}))};
+  const input={...a.input,segments:[both,{...a.action,delayMs:4000},both],waves:[{...a.input.waves[0],enemies:[foe,{...foe,id:'b',name:'次目标'}]}]};
+  const result=simulateRotation(input);
+  const rows=result.rows.filter(t=>t.timeMs===8000&&t.componentName==='裂伤'&&t.calculations![0].enemyName==='次目标');
+  const mass=rows.flatMap(t=>t.calculations![0].outcomes!).filter(o=>o.layers===2).reduce((s,o)=>s+o.probability,0);
+  expect(mass).toBeCloseTo(p*(1-4*p)*p,12);
+  expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
+});
+
+it('星云长轴跨越多次到期，末跳概率守恒，精简与详细回放逐个截止一致',()=>{
+  const {input,action}=sample('500220');
+  const segments=Array.from({length:32},()=>({...action,delayMs:1500}));
+  const r=simulateRotation({...input,segments});
+  expect(r.rows.at(-1)!.timeMs).toBe(110000);
+  const dots=r.rows.filter(t=>t.componentName==='裂伤');
+  for(const at of new Set(dots.map(t=>t.timeMs))){
+    const prob=dots.filter(t=>t.timeMs===at).flatMap(t=>t.calculations![0].outcomes!).reduce((s,o)=>s+o.probability,0);
+    expect(prob).toBeGreaterThan(0);expect(prob).toBeLessThanOrEqual(1+1e-10);
+  }
+  for(const maxMs of [30000,65499,110000])expect(simulateRotation({...input,segments,collectRows:false,maxMs}).totalDamage)
+    .toBe(r.rows.filter(t=>t.timeMs<=maxMs).reduce((s,t)=>s+t.damage,0));
+});
+
 it('同一敌人的裂伤最多三层，独立搜索分支不共享刷新；概率诅咒未触发时保留旧来源',()=>{
   const {input,action}=sample('500575');
   const runner=createRotationRunner(input);

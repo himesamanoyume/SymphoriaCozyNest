@@ -54,6 +54,43 @@ export function gateRoll(actor:number,at:number,interval:number,chance:number,pr
   return {gate:{actor,at,due,ready,chance},pending:[...pending,{due,mass:ready*chance}]};
 }
 
+/** 先按各来源独立冷却展开，再减去已经持有该元素的同一组历史。空层也可能正处于冷却。 */
+export function vacantLayers(at:number,layer:number,gate:ProcGate|undefined,
+  histories:ReadonlyMap<number,{procCooldowns?:readonly {due:number;mass:number}[];trials?:readonly TagTrial[]}>){
+  let states:{probability:number;locks?:Record<number,number>}[]=[{probability:gate?.ready??1}];
+  for(const [actor,h] of histories){
+    if(actor===gate?.actor||!h.procCooldowns?.length)continue;
+    const last=h.trials?.[h.trials.length-1]?.gate;
+    if(!last||!gateAffects(last,layer))continue;
+    const pending=h.procCooldowns.filter(p=>p.due>at);
+    if(!pending.length)continue;
+    const ready=Math.max(0,1-pending.reduce((s,p)=>s+p.mass,0));
+    states=states.flatMap(s=>[{...s,probability:s.probability*ready},...pending.map(p=>({
+      probability:s.probability*p.mass,locks:{...s.locks,[actor]:p.due},
+    }))]);
+  }
+  const vacant=new Map<string,typeof states[number]>();
+  for(const s of states){
+    const key=JSON.stringify(s.locks??{}),old=vacant.get(key);
+    if(old)old.probability+=s.probability;else vacant.set(key,s);
+  }
+  return {
+    occupy(o:PetOutcome){
+      const locks=o.locks&&Object.fromEntries(Object.entries(o.locks).filter(([,due])=>due>at));
+      const s=vacant.get(JSON.stringify(locks??{}));
+      if(s)s.probability-=o.probability;
+    },
+    fresh(outcomes:PetOutcome[]){
+      return [...vacant.values()].flatMap(s=>s.probability<=1e-12?[]:outcomes.map(o=>({...o,
+        locks:gate?{...s.locks,[gate.actor]:gate.due}:s.locks,probability:o.probability*s.probability})));
+    },
+  };
+}
+
+export function gateAffects(gate:ProcGate,layer:number){
+  return layer===14001||layer===14003&&gate.due-gate.at===5000;
+}
+
 export function periodicStacks(limit:number, ticks:number, outcomes:PetOutcome[],layerId?:number,layerResults?:PetPart['layerResults'],until?:number): PeriodicStacks {
   const available=Array<number>(limit+1).fill(0);
   available[limit]=1;
@@ -62,7 +99,7 @@ export function periodicStacks(limit:number, ticks:number, outcomes:PetOutcome[]
 
 /** 旧时钟仍然有效的分支互斥。命中则合层续期，未命中则保留旧到期时刻。
  * 只在原先没有该效果的分支上新建时钟；混沌星云等概率来源不能无条件续期。 */
-export function mergeLayers(prior:PeriodicStacks,incoming:PeriodicStacks,at:number,gate?:ProcGate) {
+export function mergeLayers(prior:PeriodicStacks,incoming:PeriodicStacks,at:number,gate?:ProcGate,occupy?:(o:PetOutcome)=>void) {
   const weights=Array<number>(incoming.limit+1).fill(0);
   for(const o of incoming.outcomes)weights[o.layers!]+=o.probability;
   const success=weights.reduce((a,b)=>a+b,0);
@@ -77,11 +114,10 @@ export function mergeLayers(prior:PeriodicStacks,incoming:PeriodicStacks,at:numb
     if(old)old.probability+=o.probability;
     else residual.set(key,{...o,locks});
   };
-  let occupied=0;
   for(const o of prior.outcomes){
-    if(o.until!<=at)continue;
+    if(o.until!<=at){if(!incoming.outcomes.length)kept.push(o);continue;}
     if(gate&&(o.locks?.[gate.actor]??0)>at){keep(o);continue;}
-    occupied+=o.probability;
+    occupy?.(o);
     const active=o.locks&&Object.fromEntries(Object.entries(o.locks).filter(([,due])=>due>at));
     const locks=gate?{...active,[gate.actor]:gate.due}:active;
     if(miss>0)keep({...o,probability:o.probability*miss});
@@ -97,7 +133,7 @@ export function mergeLayers(prior:PeriodicStacks,incoming:PeriodicStacks,at:numb
         labels:[...o.labels.slice(0,-1),`${o.result.component.name}${layers}层`]});
     }
   }
-  return {occupied,kept:[...kept,...residual.values()],merged:[...merged.values()]};
+  return {kept:[...kept,...residual.values()],merged:[...merged.values()]};
 }
 
 export function reserveNewStacks(prior:PeriodicStacks, newer:PeriodicStacks): PeriodicStacks {

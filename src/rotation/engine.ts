@@ -45,7 +45,7 @@ import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
 import { bleedTiming, contactDots, inflictsBleed, nebulaChance, petAilmentIds, randomAbove, type ExtraPhase } from '../combat/rules/petSecondary';
 import { advancePetCycle, hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
-import { gateRoll, mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, targetTags, type PeriodicStacks, type ProcGate } from './periodic';
+import { gateAffects, gateRoll, mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, targetTags, vacantLayers, type PeriodicStacks, type ProcGate } from './periodic';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
   isSymphoriaWhisperHit, SYMPHORIA_WIND_MS, type SymphoriaState,
@@ -1480,7 +1480,7 @@ export class RotationRunner {
       queue.push(...expired.filter(d=>d.stacks!.layerId===stacks.layerId));
       enemy.lingering=expired.filter(d=>d.stacks!.layerId!==stacks.layerId);
       let active=false;
-      let absent=gate?.ready??1;
+      const vacant=vacantLayers(at,stacks.layerId,gate,this.state.pets);
       const add=(base:TimedDamage,source:PeriodicStacks,outcomes:PeriodicStacks['outcomes'],until:number)=>{
         if(!outcomes.length)return;
         const ticks=base.tick+1+Math.floor((until-base.next)/base.interval);
@@ -1492,8 +1492,7 @@ export class RotationRunner {
       for(let i=queue.length-1;i>=0;i--){
         const prior=queue[i],old=prior.stacks;
         if(!old||old.layerId!==stacks.layerId||prior.instance!==dot.instance||old.until!<=dot.next-dot.interval)continue;
-        const {kept,merged,occupied}=mergeLayers(old,stacks,at,gate);
-        absent-=occupied;
+        const {kept,merged}=mergeLayers(old,stacks,at,gate,vacant.occupy);
         // 每个首次快照只排一个定时器。未续期的历史保留各自到期点，成功的历史按层合并。
         const renewed=add(prior,old,[...kept,...merged],merged.length?stacks.until!:old.until!);
         if(renewed&&renewed.tick>=renewed.ticks){
@@ -1503,10 +1502,8 @@ export class RotationRunner {
         else queue.splice(i,1);
       }
       if(!active)enemy.periodicAccrued.delete(stacks.layerId);
-      if(absent>1e-12){
-        const fresh=add(dot,stacks,stacks.outcomes.map(o=>({...o,locks:gate?{[gate.actor]:gate.due}:undefined,probability:o.probability*Math.min(1,absent)})),stacks.until!);
-        if(fresh)queue.push(fresh);
-      }
+      const fresh=add(dot,stacks,vacant.fresh(stacks.outcomes),stacks.until!);
+      if(fresh)queue.push(fresh);
       return;
     }
     let replacing=false;
@@ -3651,6 +3648,15 @@ export class RotationRunner {
           if ((phase==='all'||phase==='application')&&inflictsBleed(partSkillId))enemy.bleedUntil=end+30000;
         }
         if(trial&&applied.length){
+          // 这次只命中其他目标时，旧目标的层数和到期时间不动，但同来源仍共享成功冷却。
+          const lockOther=(d:TimedDamage)=>{
+            const old=d.stacks;
+            if(!old?.layerId||!gateAffects(trial.gate,old.layerId)||applied.includes(d.instance))return d;
+            const {kept}=mergeLayers(old,{...old,outcomes:[]},end,trial.gate);
+            return {...d,stacks:{...old,outcomes:kept}};
+          };
+          for(let i=0;i<state.dots.length;i++)state.dots[i]=lockOther(state.dots[i]);
+          for(const e of waveAlive(state,state.waveIndex))if(e.lingering.length)e.lingering=e.lingering.map(lockOther);
           history.procCooldowns=trial.pending;
           history.trials=[...history.trials?.filter(t=>t.at+t.duration+interval>end)??[],
             {at:end,targets:applied,chance:trial.gate.chance,bleed:false,duration:30000,gate:trial.gate}];
