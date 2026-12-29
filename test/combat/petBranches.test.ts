@@ -11,13 +11,13 @@ function run(id: string, target: Partial<TargetProfile> = {}, shinyFactor: strin
   return evaluatePetTechnique(builds, id, pets[id], build, () => ({ ...DEFAULT_TARGET, ...target }));
 }
 
-it('潜行系列轴首未高热，水伤和替换火伤不会同时结算；三连跳砸前两次各命中一次', () => {
+it('潜行系列轴首未高热，水伤和替换火伤不会同时结算；蒜鸟按原始三次跳砸顺序结算', () => {
   for (const [id, hits] of [['500293', 1], ['500294', 2], ['500295', 2]] as const) {
     const parts = petTechniqueDamage(pets[id]);
     expect(parts.map(p => p.element)).toEqual(Array(hits).fill('水'));
     expect(run(id).parts).toHaveLength(hits);
   }
-  expect(petTechniqueDamage(pets['500897']).map(p => p.hits)).toEqual([2, 1]);
+  expect(petTechniqueDamage(pets['500897']).map(p => [p.hitFrames?.[0],p.hits,p.ratio])).toEqual([[128,1,166.1],[181,1,221.5],[235,1,166.1]]);
 });
 
 it('同一施放的两段共用聪慧眼神和闪光因子概率分支，不把概率增益当成必定触发', () => {

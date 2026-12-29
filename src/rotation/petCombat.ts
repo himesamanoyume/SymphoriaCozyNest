@@ -241,7 +241,7 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
         const component=executeComponent(skill,execute,last,lost,b.panel['1']);
         return component ? [{probability:b.probability,labels:hits[0].outcomes[i].labels,result:computeDamage(component,b.panel,heroLevel,targetFor(component.element),values.mods)}] : [];
       });
-      if (outcomes.length) result.unshift({component:outcomes[0].result.component,outcomes,damage:Math.round(outcomes.reduce((sum,b)=>sum+b.result.expected*b.probability,0))});
+      if (outcomes.length) result.unshift({component:outcomes[0].result.component,outcomes,damage:directPetExpectation(outcomes,1)});
     }
     return result;
   }

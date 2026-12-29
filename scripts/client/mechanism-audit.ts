@@ -1240,6 +1240,7 @@ for(const [id,gates] of [[10800113,[[108001267,'火'],[108001262,'风']]],[10300
 }
 const hitRows=new Map<string,number[]>(),petAudit=[];
 const paymentHits=new Map<number,number[][][]>();
+verify(same(refs(250,50007001,0).map(t=>t.frame),[7])&&data.petTechniques!['50007001'].every(t=>t.gain?.雷===1&&t.parts[0].nativeHits?.[0][0]===29),'电锯螳首击前产雷');
 const damageIds=new Set<number>(raw.inventory.filter(e=>e.type==='ConfigTDamageElementParams'&&[2,101].includes(e.formula)).map(e=>e.el));
 const bySkill=group(levels,x=>String(x.skillId));
 const utilityMarks=raw.techniques.filter(id=>!data.petTechniques![id][0].parts.length&&data.petTechniques![id][0].gain).map(id=>{

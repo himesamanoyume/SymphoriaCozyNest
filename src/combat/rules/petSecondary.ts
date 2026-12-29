@@ -1,5 +1,5 @@
 import type { DamageComponent } from '../../logic/skills';
-import { computeDamage, type DamageResult, type TargetProfile, type TeamMods } from '../../logic/damage';
+import { computeDamage, roundExpectation, type DamageResult, type TargetProfile, type TeamMods } from '../../logic/damage';
 
 interface PeriodicExtra {
   intervalMs: number;
@@ -62,7 +62,7 @@ export interface PetOutcome { probability: number; labels: string[]; result: Dam
 /** 允许展示层合并同面板连击；每击先结算暴击期望和分支期望再累加，与逐击扣血一致。 */
 export const directPetResult=computeDamage;
 export function directPetExpectation(outcomes:PetOutcome[],hits:number) {
-  return hits*Math.round(outcomes.reduce((n,o)=>n+o.result.expected/hits*o.probability,0));
+  return hits*roundExpectation(outcomes.reduce((n,o)=>n+o.result.expected/hits*o.probability,0));
 }
 export interface PetPart { component: DamageComponent; damage: number; outcomes: PetOutcome[]; note?: string; periodic?: PeriodicExtra }
 type Branch = { panel: Record<string, number>; probability: number };
@@ -76,7 +76,8 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
   const parts: PetPart[] = [];
   const add = (source: string, attack: Extra, weights: number[][]) => {
     const { name, ratio, hits, element = '无' } = attack;
-    const note = `${attack.crit ? '额外命中按可暴击估算' : '持续伤害按完整跳数、不可暴击估算'}，按特技末面板计算，不再触发附伤。${attack.periodic ? `百分比穿透固定为${attack.pierce?100:0}%。` : ''}`
+    const snapshot=skill==='50060201'?'首轮雾气命中后':'特技末';
+    const note = `${attack.crit ? '额外命中按可暴击估算' : '持续伤害按完整跳数、不可暴击估算'}，按${snapshot}面板计算，不再触发附伤。${attack.periodic ? `百分比穿透固定为${attack.pierce?100:0}%。` : ''}`
       + (source === '5101102' ? `奇波受击${incomingHits}次，每次10%概率触发燃烧，重复只刷新。` : '')
       + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '')
       + (source === '5101604' ? '混沌星云每次特技抽一次，20%触发后四选一暂按等概率，冰冻与麻痹不折算伤害。' : '');
@@ -93,7 +94,7 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
       }
     }
     if (!outcomes.length) return;
-    const damage = Math.round(outcomes.reduce((n, o) => n + o.probability * o.result.expected, 0)) * times;
+    const damage = roundExpectation(outcomes.reduce((n, o) => n + o.probability * o.result.expected, 0)) * times;
     parts.push({ component, outcomes, damage, note, ...(attack.periodic ? {periodic:attack.periodic} : {}) });
   };
   if (applied) add(skill, applied, branches.map(() => [0, 1]));

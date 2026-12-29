@@ -157,7 +157,7 @@ it('幽剑只读取队友奇波先产的印记，影舞不能借自身末击或�
   expect(preparationNotes(head('500575', '500601').ctx.support!).join('')).toContain('先施加裂伤');
 });
 
-it('先产出的雷、水、冰分别触发快速充电、驭水天赋和狼神降临，不能使用自己末尾才给的雷', () => {
+it('先产出的雷、水、冰分别触发快速充电、驭水天赋和狼神降临，电锯螳自己的雷独立计层', () => {
   const head = (pet: string, prior: string | null) => replay([member('107001', pet), member('108005', prior)]);
   const start = (pet: string, prior: string | null) => head(pet, prior).technique.parts[0].outcomes[0].result;
   expect(head('500070', null).ctx.support?.petPrior).toBeUndefined();

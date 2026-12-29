@@ -41,6 +41,12 @@ function sample(id:string,level=100,innate:string|null=null,shinyFactor:string|n
   return {input,action,actor,build,pet,skill,panel};
 }
 
+function realCast(id:string,build:ReturnType<typeof sample>['build']){
+  const {parsed,meta}=constructPetParsed(0,{heroId:'107001',grade:0,level:100,equipment:[],pet:id,petBuild:build},pets,builds,data,{});
+  const [plan]=buildCastPlans(0,parsed,key=>({...meta.get(key)!,energyCost:0,cooldownMs:0}),()=>({}));
+  return paymentVariants(plan);
+}
+
 it('两页逐档对照全部直伤奇波的首发期望，排轴另结算命中时已有生命差的收割',()=>{
   const mismatches:string[]=[];
   let count=0;
@@ -49,13 +55,42 @@ it('两页逐档对照全部直伤奇波的首发期望，排轴另结算命中�
     if (!action.parts.length) continue;
     count++;
     const expected=evaluatePetTechnique(builds,id,pet,build,()=>target,{attributes:{},allElement:0,facts:{elapsed:0}});
-    const result=simulateRotation(input);
+    const real={...input,segments:[realCast(id,build)[0]]};
+    const result=simulateRotation(real);
     const actual=result.rows.filter(r=>!r.componentName.startsWith('收割')).reduce((n,r)=>n+r.damage,0);
     if (actual!==expected.total) mismatches.push(`${id}@${level}:${actual}/${expected.total}`);
-    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
+    expect(simulateRotation({...real,collectRows:false}).totalDamage).toBe(result.totalDamage);
   }
   expect(count).toBe(900);
   expect(mismatches).toEqual([]);
+});
+
+it('幸运持续十秒，到期后的种子、燃烧区域与球形闪电回到无增幅分支',()=>{
+  for(const [id,active,total] of [['500819',2,4],['500820',3,5],['500085',9,10],['500249',30,40]] as const){
+    const {input,pet,build}=sample(id,100,null,'533824');
+    const out=evaluatePetTechnique(builds,id,pet,build,()=>target);
+    const ticks=simulateRotation({...input,segments:[realCast(id,build)[0]]}).rows.filter(r=>r.derived==='奇波周期');
+    const groups=out.parts.filter(p=>!p.component.secondary&&p.component.petStage===(id==='500819'||id==='500820'?0:1));
+    const expected=Array.from({length:total},(_,i)=>i<active?2:1);
+    expect(ticks.map(t=>t.calculations![0].outcomes?.length??1),id).toEqual(expected);
+    expect(groups.flatMap(g=>Array(g.component.hits).fill(g.outcomes.length)),id).toEqual(expected);
+    expect(groups.reduce((n,g)=>n+g.damage,0)).toBe(ticks.reduce((n,t)=>n+t.damage,0));
+  }
+});
+
+it('宝箱怪首跳挂毒只带首层心理阴影，蒜绒和蒜鸟烟雾按末击后接触估算',()=>{
+  for(const id of ['500602','500896','500897']){
+    const {input,pet,build}=sample(id,100,null,null,['531019']);
+    const out=evaluatePetTechnique(builds,id,pet,build,()=>target);
+    const poison=out.parts.find(p=>p.component.name==='中毒')!;
+    const smoke=id!=='500602';
+    const entry=poison.outcomes[0].result;
+    expect(entry.breakdown.element).toBeCloseTo(id==='500897'?0.985:0.995);
+    expect(entry.breakdown.generic).toBeCloseTo(smoke?1.02:1);
+    const r=simulateRotation({...input,segments:[realCast(id,build)[0]]});
+    expect(r.rows.filter(t=>t.componentName==='中毒').reduce((n,t)=>n+t.damage,0)).toBe(poison.damage);
+    expect(r.totalDamage).toBe(out.total);
+  }
 });
 
 it.each([false,true])('特技可保留印记或实付，逐档核对两页伤害、缺印回退和分享轴重放，心理阴影：%s',shadow=>{
@@ -68,12 +103,9 @@ it.each([false,true])('特技可保留印记或实付，逐档核对两页伤害
     const {input,action,pet,build,panel}=sample(id,level,null,null,shadow?['531019']:[]);
     if(shadow)expect(panel.factors.some(f=>f.id==='531019')).toBe(true);
     // 使用排轴实际的原行和播放器，毕业搭配已拆开的逐击行不能反代排轴动作。
-    const {parsed,meta}=constructPetParsed(0,{heroId:'107001',grade:0,level:100,equipment:[],pet:id,petBuild:build},pets,builds,data,{});
-    const damage=parsed[0].damage;
-    const [plan]=buildCastPlans(0,parsed,key=>({...meta.get(key)!,energyCost:0,cooldownMs:0}),()=>({}));
-    const [keep,pay]=paymentVariants(plan);
+    const [keep,pay]=realCast(id,build);
     expect(keep.id).not.toBe(pay.id);
-    const give:RotationSegment={...action.parts[0],source:'hero',skillId:'gain',produce:{[cost.element]:1},component:{...damage[0],castOnly:true}};
+    const give:RotationSegment={...action.parts[0],source:'hero',skillId:'gain',produce:{[cost.element]:1},component:{...keep.component,castOnly:true}};
     expect(simulateRotation({...input,strict:true,segments:[pay]}).completed).toBe(false);
     const missed=simulateRotation({...input,segments:[pay]});
     expect(missed.totalDamage).toBe(simulateRotation({...input,segments:[keep]}).totalDamage);

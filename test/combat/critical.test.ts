@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { evaluateAxis } from '../../src/logic/axis';
-import { DEFAULT_TARGET } from '../../src/logic/damage';
+import { DEFAULT_TARGET, roundExpectation } from '../../src/logic/damage';
 import { computeStats } from '../../src/logic/stats';
 import { data, entries } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';
@@ -9,6 +9,13 @@ const hero = data.heroes[0];
 const base = computeStats(data, hero, { level: 100, grade: 0, favorability: 1, equipment: [] });
 const source = (id: string, level: number) => ({ id, level, label: id, text: '' });
 const basic = entries(corrected)[2];
+it('同击整数按三七概率手算，半点附近的真实差额不被抹平',()=>{
+  for(const [a,b] of [[3482,4217],[1766,2121],[1716,2041]]){
+    const exact=Math.floor((a*7+b*3+5)/10);
+    for(const chance of [0.3,1-0.7])expect(roundExpectation((1-chance)*a+chance*b)).toBe(exact);
+    expect(roundExpectation(exact-0.5000001)).toBe(exact-1);
+  }
+});
 function run(crit: number, hits: number, sources = [source('1901050', 5)]) {
   const stats = { ...base, axisSources: sources, totals: { 1: 1000, 7: crit, 8: 20000 }, raw: { 1: 1000 }, formulaBase:{1:1000} };
   return evaluateAxis([{ ...basic, component: { ...basic.component, ratio: 100, hits } }], stats.totals, 100,

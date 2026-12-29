@@ -14,7 +14,7 @@ import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, targetMods, type EffectContext, type EffectSource } from './effects';
 import { petEffectAt, petEffectGroup, petExtraEffects } from './petEffects';
 import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
-import { contactLayers, heatContact, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
+import { contactLayers, heatContact, luckyHits, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
 
 export function petTechniqueDamage(pet: PetSkillData, facts?: PetOpening['facts']): DamageComponent[] {
   return techniqueParts(petTechniques(pet)[0], facts);
@@ -81,14 +81,23 @@ export function evaluatePetTechnique(
   if (payment?.criticalBonus) addPetAttributes(panel.totals, panel.base, { 8: payment.criticalBonus });
   const prior = traits.some(t => t.id === opening.prior?.id) ? opening.prior : undefined;
   if (prior) addPetAttributes(panel.totals, panel.base, prior.attributes);
-  const factor = techniqueFactor(panel.factors, opening.supply, opening.facts);
+  // 电锯螳第7帧自产雷，早于第29帧首击。先手与本次获得合计，快速充电最多三层。
+  const earlyThunder=skill.id==='50007001' && petProgram(skill)?.gain?.雷;
+  if(earlyThunder&&traits.some(t=>t.id==='5101620')){
+    const before=prior?.id==='5101620'?prior.attributes[7]:0;
+    addPetAttributes(panel.totals,panel.base,{7:Math.min(3*240-before,earlyThunder*240)});
+  }
+  const supply=earlyThunder?{mark:true,thunder:true,ailment:!!opening.supply?.ailment}:opening.supply;
+  const factor = techniqueFactor(panel.factors, supply, opening.facts);
   if (factor?.opening) addPetAttributes(panel.totals, panel.base, factor.opening);
   const sources = [...traits, ...panel.factors];
   const labels = new Map(sources.map(s => [s.id, 'title' in s ? s.title : s.name]));
   const heat=labels.get('520168');
   const startMs=Math.round((opening.facts?.elapsed??0)*1000);
   const initialHeat=heat?petCondition('520168',opening.facts)?.attributes?.[7]??0:0;
+  const lucky=panel.factors.some(f=>f.id==='533824');
   const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
+  const withoutLucky=lucky?branches.filter(b=>!b.applied.includes('533824')).reduce((n,b)=>n+b.probability,0):1;
   const prank = opening.facts?.randomDebuff && panel.factors.some(f => f.id === '533802')
     ? petCondition('533802', opening.facts)?.debuff : undefined;
   const targetAtCast = targetFor;
@@ -110,6 +119,7 @@ export function evaluatePetTechnique(
       .map(b => `队友奇波 · ${b.source} · ${b.title}`),
     ...b.applied.map(id => labels.get(id) ?? id), ...(Object.keys(own).length ? [skill.title] : []),
     ...(prior ? [prior.label] : []), ...(factor?.opening ? [factor.name] : []),
+    ...(earlyThunder&&labels.has('5101620')?[`${labels.get('5101620')}（首击前获得雷印记）`]:[]),
     ...(payment?.criticalBonus ? [`消耗木印记，暴击伤害+${payment.criticalBonus / 100}%`] : []),
     ...(prank ? [`捣蛋鬼 · ${prank === 'defense' ? '目标防御降低480' : prank === 'attack' ? '目标攻击降低260' : '全属性易伤10%'}`] : []),
   ]);
@@ -135,12 +145,14 @@ export function evaluatePetTechnique(
     if (skill.id === '50005601' && nextStage) for (const branch of branches) {
       addPetAttributes(branch.panel, panel.base, { 7: 500 });
     }
+    const activeHits=lucky?luckyHits(skill.id,segment):segment.hits;
     for (let left = segment.hits; left > 0;) {
       const offset=heat?heatContact(skill.id,segment,segment.hits-left):undefined;
       const heatDelta=(ms:number)=>(petCondition('520168',{elapsed:(startMs+ms)/1000})?.attributes?.[7]??0)-initialHeat;
       const delta=offset===undefined?0:heatDelta(offset);
       const crosses=offset!==undefined && left>1 && heatDelta(heatContact(skill.id,segment,segment.hits-1)??offset)!==delta;
-      const hits = contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : left;
+      const remaining=activeHits-(segment.hits-left);
+      const hits = contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : remaining>0?Math.min(left,remaining):left;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
       let mods = initial;
       const contactAttributes: Record<string, number>[] = [];
@@ -158,12 +170,16 @@ export function evaluatePetTechnique(
         contactAttributes.push(resolvedAttributes(effect, ctx));
         mods = mergeTeamMods(mods, onContact(effect, layers));
       }
-      const outcomes = branches.map((branch, i) => {
+      // 同一次施放只抽一次。过期后合并回未触发分支，保留其余独立抽样与全部周期命中。
+      const expired=lucky&&remaining<=0;
+      const outcomes = branches.flatMap((branch, i) => {
+        if(expired&&branch.applied.includes('533824'))return [];
         const totals = contactAttributes.length ? { ...branch.panel } : branch.panel;
         for (const attrs of contactAttributes) addPetAttributes(totals, panel.base, attrs);
         const result = directPetResult(component, totals, panel.level, target, mods);
         const applied=delta && heat && !initialHeat?[...branchLabels[i],heat]:branchLabels[i];
-        return { result, labels: factor && bonus ? [...applied, `${factor.name} · 攻击力+${bonus / 100}%`] : applied, probability: branch.probability };
+        return [{ result, labels: factor && bonus ? [...applied, `${factor.name} · 攻击力+${bonus / 100}%`] : applied,
+          probability: expired ? branch.probability/withoutLucky : branch.probability }];
       });
       const damage = directPetExpectation(outcomes,hits) * times;
       parts.push({ component, damage, outcomes });
@@ -196,7 +212,9 @@ export function evaluatePetTechnique(
     }
     return {states,mods};
   }
-  const {states:final,mods:after}=afterContacts(contacts);
+  // 雾气首次命中即挂中毒，后九轮不能改变这份快照。蒜绒、蒜鸟按末击后已接触烟雾估算。
+  const {states:final,mods:finalMods}=afterContacts(skill.id==='50060201'?1:contacts);
+  const after=source && (skill.id==='50089601'||skill.id==='50089701') ? mergeTeamMods(finalMods,onContact(source,1)) : finalMods;
   const secondary = secondaryParts(skill.id, traits, parts, final, panel.level, targetAtCast, after, times, opening.facts?.incomingHits);
   const execute = petProgram(skill)?.execute, lost = opening.facts?.targetLostHp ?? 0;
   if (execute && Number.isFinite(lost) && lost > 0) {
@@ -208,7 +226,7 @@ export function evaluatePetTechnique(
       return [{ probability: branch.probability, labels: branch.labels, result: computeDamage(component, branch.panel, panel.level, targetAtCast(last.element), after) }];
     });
     if (outcomes.length) parts.push({ component: outcomes[0].result.component, outcomes,
-      damage: Math.round(outcomes.reduce((n, b) => n + b.result.expected * b.probability, 0)), note: outcomes[0].result.component.sourceText });
+      damage: directPetExpectation(outcomes,1), note: outcomes[0].result.component.sourceText });
   }
   parts.push(...secondary);
   const paid=paidAt && paidAt<contacts ? afterContacts(paidAt) : {states:final,mods:after};

@@ -1,4 +1,4 @@
-import { computeDamage, damageScalars, elementAdvantage, enemyBreakBonus, hitScope, hitTags, mergeTeamMods, primaryElement, roundHalfUp, type TargetProfile, type TeamMods } from '../logic/damage';
+import { computeDamage, damageScalars, elementAdvantage, enemyBreakBonus, hitScope, hitTags, mergeTeamMods, primaryElement, roundExpectation, roundHalfUp, type TargetProfile, type TeamMods } from '../logic/damage';
 import { buffFrames, burnTicks, contactFrames, earthFrame, vineElement, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
 import { spawnSeeds } from '../combat/rules/seeds';
 import { finalHit, lumiHit } from '../combat/formulas/segmentGroups';
@@ -1407,7 +1407,7 @@ export class RotationRunner {
     let remaining=this.remainingHp();
     for (const dot of dots) {
       const ticks=Math.min(dot.ticks-dot.tick,1+Math.floor((this.maxMs-dot.next)/dot.interval));
-      if (ticks>0) remaining-=Math.round(accruedDamage(dot,dot.tick+ticks))-Math.round(accruedDamage(dot));
+      if (ticks>0) remaining-=roundExpectation(accruedDamage(dot,dot.tick+ticks))-roundExpectation(accruedDamage(dot));
       if (remaining<=0) return true;
     }
     return false;
@@ -1491,9 +1491,9 @@ export class RotationRunner {
     state.time=time;
     dot.next+=dot.interval;
     // 分支期望按累计差取整，不能把每跳不足一点的概率伤害全舍去。
-    const before=Math.round(accruedDamage(dot));
+    const before=roundExpectation(accruedDamage(dot));
     dot.tick++;
-    const expected=Math.round(accruedDamage(dot))-before;
+    const expected=roundExpectation(accruedDamage(dot))-before;
     const damage=Math.min(expected,enemy.hp);
     enemy.hp-=damage;
     state.totalDamage+=damage;
@@ -3165,7 +3165,7 @@ export class RotationRunner {
           if (hoof && part.source==='pet' && !single.secondary && enemy===targets[0])
             hoofChance=outcomes?.reduce((n,o)=>n+o.probability*o.result.critRate,0)??result?.critRate??scalar!.critChance;
           const expected = outcomes ? outcomes.reduce((n,o)=>n+o.probability*o.result.expected,0) : result?.expected??scalar!.settled;
-          const damage = Number.isFinite(expected) ? Math.max(0, Math.round(expected)) : 0;
+          const damage = Number.isFinite(expected) ? Math.max(0, roundExpectation(expected)) : 0;
           const actual = Math.min(damage, Math.max(0, Math.round(enemy.hp)));
           if (this.collectRows) {
             const detail = explained.explanation;
@@ -3453,7 +3453,7 @@ export class RotationRunner {
                 result:computeDamage(single,panel,owner.level,target,mods)}));
               const panel=inheritedRolls?.[0].panel??snap.panel;
               const result=outcomes?.[0].result??computeDamage(single,panel,owner.level,target,snap.mods);
-              const expected=Math.max(0,Math.round(outcomes?.reduce((sum,o)=>sum+o.result.expected*o.probability,0)??result.expected));
+              const expected=Math.max(0,roundExpectation(outcomes?.reduce((sum,o)=>sum+o.result.expected*o.probability,0)??result.expected));
               const actual=Math.min(expected,enemy.hp);
               damage+=actual;
               enemy.hp-=actual;

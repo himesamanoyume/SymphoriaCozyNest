@@ -2,7 +2,7 @@ import type { DamageComponent } from '../../logic/skills';
 import type { PetSkill } from '../../logic/team';
 import { petSkillText } from '../../logic/petBuild';
 import { heatRoutes, hotAtBranch, petProgram, type PetCastFacts, type PetProgram } from './petProgram';
-import { contactFrames, repeatWindows } from '../../data/combatRules';
+import { contactFrames, petEventFrames, repeatWindows } from '../../data/combatRules';
 import { petCondition } from './petConditions';
 
 const starTrait: Record<string, string> = { '50011701': '520180', '50011801': '520173', '50075301': '520181' };
@@ -33,6 +33,15 @@ export function techniqueParts(skill?: PetSkill, facts?: PetCastFacts, traits?: 
     native: !!part.nativeElementId, nativeSkillId: skill.id, petStage: stage, hitEvidence: split ? 'ratio' : 'description',
   }));
   const resolved=facts ? conditionalParts(skill.id,program,parts,facts,traits) : parts;
+  // 蒜鸟的正文按倍率归组，播放器却在两次低倍率之间插入高倍率。只展开完整同轨交错组。
+  if(resolved.length>1&&!resolved.some(p=>p.nativeHits)){
+    const tracks=resolved.map(p=>contactFrames[skill.id]?.[p.nativeElementId!]);
+    if(tracks.every((t,i)=>t&&t.player===tracks[0].player&&t.frames.length===resolved[i].hits)&&
+      tracks.some((t,i)=>i>0&&t.frames[0]<tracks[i-1].frames[tracks[i-1].frames.length-1])){
+      return resolved.flatMap((p,i)=>tracks[i].frames.map((frame,j)=>({...p,key:`${p.key}:${j}`,hits:1,hitFrames:[frame]})))
+        .sort((a,b)=>a.hitFrames[0]-b.hitFrames[0]);
+    }
+  }
   if (!resolved.some(p=>p.nativeHits)) return resolved;
   // 编辑器保留原行，毕业搭配的直接伤害和附伤按实际命中顺序读取。
   return resolved.flatMap(p=>p.nativeHits ? p.nativeHits.map(([frame,nativeElementId,ratio],i)=>({frame,
@@ -106,6 +115,18 @@ export function techniqueTiming(skill:string,part:DamageComponent) {
     case '50060201': return stage===0 ? {rounds:10,interval:500,offset:0} : {rounds:1,interval:3500,offset:0};
     case '50024901': if (stage===1) return {rounds:part.hits/5,interval:1250,offset:part.nativeElementId===500249002?2500:0}; break;
   }
+}
+
+/** 从本次特技首次施放事件到各轮伤害的毫秒差。绒翼鼠先前冲，球形闪电随后发射。 */
+export function luckyHits(skill:string,part:DamageComponent) {
+  const timing=techniqueTiming(skill,part);
+  if(!timing)return part.hits;
+  const {offset,rounds,interval,immediate}=timing;
+  const ms=(frame:number)=>Math.round(frame*1000/60);
+  const launch=skill==='50024901'?ms(petEventFrames[skill].launch!)-ms(contactFrames[skill][500249000].frames[0]):0;
+  const first=launch+offset+(immediate?0:interval);
+  const active=Math.max(0,Math.min(rounds,Math.ceil((10000-first)/interval)));
+  return active*(part.hits/rounds);
 }
 
 /** 用结算本击之前的命中数，不能把不同阶段的投射物都算成同一状态的来源。 */

@@ -69,7 +69,7 @@ it('奋发从第二击起逐击增益，行动派第十击结算后才生效，�
   expect([0, 9, 10, 20].map(rule.attack)).toEqual([0, 0, 1750, 1750]);
 });
 
-it('专注与雷暴使者只吃队友奇波先给的印记，愉快只加破架势后的超限段', () => {
+it('专注读取前置印记，电锯螳首击前已自产雷，愉快只加破架势后的超限段', () => {
   const focus = (pet: string | null) => partner('500120', '532055', pet)[0].outcomes[0].result;
   expect(focus('500313').breakdown.strength).toBeGreaterThan(focus(null).breakdown.strength);
   const thunder = (pet: string | null) => partner('500070', '536016', pet)[0].outcomes[0].result;
@@ -80,8 +80,13 @@ it('专注与雷暴使者只吃队友奇波先给的印记，愉快只加破架�
   const inherited = Math.floor((hero.base[99]['1'] + hero.favorability[0].attributes['2001']) * 18 / 100);
   const own = petOutputPanel(builds, '500070')!.base['1'];
   const attack = (hit: typeof plain) => hit.breakdown.base * 100 / hit.component.ratio;
-  expect(attack(plain)).toBeCloseTo(own + inherited, 6);
+  expect(attack(plain)).toBeCloseTo(own * 1.135 + inherited, 6);
   expect(attack(charged)).toBeCloseTo(own * 1.135 + inherited, 6);
+  expect(charged.critRate-plain.critRate).toBeCloseTo(0.024);
+  const base=petOutputPanel(builds,'500070')!.totals[7];
+  expect(plain.critRate).toBe(Math.ceil(Math.fround(base+240))/10000);
+  const uncharged=(other:string|null)=>partner('500069','536016',other)[0].outcomes[0].result.breakdown.base;
+  expect(uncharged('500168')).toBeGreaterThan(uncharged(null));
   const normal = partner('500120', '532046', '500065'), broken = partner('500120', '532046', '500065', true);
   expect(normal[0].damage).toBe(broken[0].damage);
   expect(broken.at(-1)!.component.type).toBe('overload');

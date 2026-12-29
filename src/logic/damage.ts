@@ -294,6 +294,12 @@ export function hitExpectation(normal:number,critical:number,chance:number) {
   return normal+(critical-normal)*Math.round(chance*10000)/10000;
 }
 
+/** 状态概率相乘再相加时，恰好半点可能差几个浮点尾位。只修正半点附近的舍入误差。 */
+export function roundExpectation(value:number) {
+  const half=Math.floor(value)+0.5;
+  return Math.round(Math.abs(value-half)<=Math.min(1e-7,4*Number.EPSILON*half)?half:value);
+}
+
 export function primaryElement(element: string) {
   if (element.length === 1) return element;
   const split = element.indexOf('/');

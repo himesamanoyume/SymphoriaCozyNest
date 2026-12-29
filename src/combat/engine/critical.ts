@@ -1,5 +1,5 @@
 import { endsAt } from './events';
-import { criticalChance } from '../../logic/damage';
+import { criticalChance, roundExpectation } from '../../logic/damage';
 import type { DamageComponent } from '../../logic/skills';
 import { isSummonHit } from '../formulas/summons';
 import { applyBonuses, type StatBundle, type StatsResult } from '../../logic/stats';
@@ -19,7 +19,7 @@ export function settleHits(groups:readonly HitGroup[],values:readonly number[],o
     const end=i+branchCount,hits=component.hits;
     let expected=0;
     for(;i<end;i++)expected+=values[offset+i]/hits*groups[i].probability;
-    damage+=Math.round(expected)*hits;
+    damage+=roundExpectation(expected)*hits;
   }
   return damage;
 }
