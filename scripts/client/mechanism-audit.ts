@@ -143,9 +143,19 @@ const restraintChecks=cn('element_type').map(r=>{
 });
 verify(restraintChecks.length===10&&elementsPC.size===10,'克制表行数');
 const cnAttributes=new Map(cn('template_value').map(x=>[+x.id,values(String(x.baseAttribute),'#')]));
+const criticalFields=['CRI','CRI_DMG','CRI_SUFFERDMGDOWN','CRI_DEFENSE','MASTERY_INC'];
+const pcCombatFields=[...db.table('battleInfo').values()];
+for(const [i,attrID] of criticalFields.entries()){
+  const id=[7,8,101,102,231][i],ratio=[0,1,1,0,0][i];
+  const matches=(r:Record<string,string|number>)=>r.attrID===attrID&&+r.attrVal===id&&+r.isCalRatio===ratio&&(i<2||+r.attrDefault===0);
+  verify(pcCombatFields.some(matches)&&cn('battle_info').some(matches),`暴击字段单位 ${attrID}`);
+}
+const criticalDefense=raw.inventory.filter(t=>[101,102].includes(t.attr)||t.changes?.some((v:{attr:number})=>[101,102].includes(v.attr)));
+verify(same(criticalDefense.map(t=>t.el).sort((a,b)=>a-b),[5102014,51020058,510131002]),'抗暴变化来源');
 for (const [key,row] of template) {
   const id=Number(key),attrs=cnAttributes.get(id)!,pc=values(row.baseAttribute,'#');
   verify(!pc[232]&&!pc[233]&&!attrs[232]&&!attrs[233],`克制额外初值 ${id}`);
+  verify(!pc[101]&&!pc[102]&&!attrs[101]&&!attrs[102],`抗暴额外初值 ${id}`);
 }
 verify(!raw.inventory.some(t=>[232,233].includes(t.attr)||t.changes?.some((v:{attr:number})=>[232,233].includes(v.attr))),'额外克制属性注入');
 const difficulty=cn('template_difficulty').filter(x=>+x.difficulty===1001&&+x.level<=110);

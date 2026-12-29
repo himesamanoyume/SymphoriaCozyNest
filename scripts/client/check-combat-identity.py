@@ -90,7 +90,8 @@ def verify_framework(root, methods, tables):
         mapping={x['name']:slots[start+i] for i,x in enumerate(rows) if x['name'].startswith(('GetOutput','get_'))}
         check(mapping['GetOutputDamage']==0x68c92b0 and mapping['GetOutputRealDamage']==0x68cd9f0,'output position')
         fields={'DamageType_StackOverLimit':0x5c,'DEF':0x68,'PIERCING':0x70,'PERPIERCING':0x78,
-                'SHOOT_DMGUP':0x90,'SUFFER_DMGDOWN':0x94,'SHOOT_HEALUP':0x98,'SUFFER_HEALUP':0x9c,
+                 'CRI':0x80,'CRI_DMG':0x84,'CRI_DEFENSE':0x88,'CRI_SUFFERDMGDOWN':0x8c,'MASTERY_INC':0x114,
+                 'SHOOT_DMGUP':0x90,'SUFFER_DMGDOWN':0x94,'SHOOT_HEALUP':0x98,'SUFFER_HEALUP':0x9c,
                 'WP_BREAK_DMGUP':0xb8,'WP_BREAK_DIRECT_DMGUP':0xbc,'ETag_System':0x180,
                 'RESTRAINT_DAMAGE_RATE':0x11c,'BE_RESTRAINT_DAMAGE_RATE':0x120,
                 'MASTERY':0xe4,'MASTERY_CONSTANT':0x170,'MASTERY_CONSTANT_1':0x174}
@@ -202,6 +203,39 @@ def verify_framework(root, methods, tables):
         locate('DotDamageElement','OnUpdate',132,0x1913e70)
         locate('DotDamageElement','Execute',132,0x19138d0)
         locate('DamageElementBase','CreateCriticalRandom',132,0x19082d0)
+        # Integer Range(0,10000), stored on the element. GetOutput forwards the sample unchanged.
+        operation(0x190834e,'mov','dword ptr [rbx + 0x2d4], 0')
+        operation(0x19083ba,'mov','ecx, 0x960')
+        operation(0x19083bf,'bt','ecx, eax')
+        operation(0x19083c2,'jb','0x1908311')
+        operation(0x19083cb,'mov','edx, 0x2710')
+        operation(0x19083d0,'xor','ecx, ecx')
+        operation(0x19083d2,'call','0x2076e20')
+        operation(0x2076e7a,'jmp','0xcfecc10')
+        name=instructions(0xcfecc2a,7)[0]
+        check(name.mnemonic=='lea' and pe.get_string_at_rva(0xcfecc31+name.disp)==b'UnityEngine.Random::RandomRangeInt(System.Int32,System.Int32)','integer critical roll')
+        operation(0x19083e4,'jmp','0x18fbff0')
+        operation(0x18fc03f,'mov','dword ptr [rdi + 0x2d4], ebx')
+        for read,write in [(0x190bac7,0x190bb58),(0x1913122,0x1913184)]:
+            operation(read,'mov','esi, dword ptr [rbx + 0x2d4]')
+            operation(write,'mov','dword ptr [rsp + 0x30], esi')
+        operation(0x68d0e07,'mov','eax, dword ptr [rsp + 0xd0]')
+        operation(0x68d0e11,'mov','dword ptr [rsp + 0x30], eax')
+        operation(0x68d0e25,'call','0x68c92b0')
+        operation(0x68c9d16,'mov','eax, dword ptr [rax + 0x80]')
+        operation(0x68c9da3,'mov','ebx, dword ptr [rax + 0x88]')
+        operation(0x68c9e53,'subss','xmm0, xmm2')
+        operation(0x68c9e5a,'jbe','0x68c9f08')
+        operation(0x68c46ea,'mov','eax, dword ptr [rax + 0x84]')
+        operation(0x68c476a,'mov','eax, dword ptr [rax + 0x8c]')
+        operation(0x68c9efd,'subss','xmm10, xmm6')
+        operation(0x68c9f02,'comiss','xmm8, xmm10')
+        operation(0x68ca9d5,'mov','eax, dword ptr [rcx + 0x114]')
+        for load,compare in [(0x68c9e3d,0x68c9e57),(0x68ca9f5,0x68caa05)]:
+            operation(load,'movd','xmm1, dword ptr [rbp + 0x120]')
+            operation(compare,'comiss','xmm0, xmm1')
+        operation(0x68caa08,'jbe','0x68caa1b')
+        operation(0x68caa0a,'mov','ebx, 2')
         locate('DotDamageElement','IsBlockedByImmuneElement',132,0x1913a20)
         operation(0x191392e,'cmp','byte ptr [rbx + 0x334], 0')
         operation(0x1913959,'jmp','0x1912eb0')

@@ -51,11 +51,13 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         [[950,700,1],[1125,5640,3],[1001,2500,4],[950,700,2]].forEach(([atk,bp,hits],i)=>{
           requests[14+i]={...requests[0],component:{...requests[0].component,hits},panel:{1:atk,7:bp,8:20000}};
         });
+        requests[18]={...requests[0],panel:{1:10000,7:2500.25,8:20000}};
+        requests[19]={...requests[0],panel:{1:10000,231:0.01},component:{...requests[0].component,type:'overload'}};
         const values = await batch.evaluate(requests);
         const mismatches = values.flatMap((value, index) => value === cpu(requests[index]) ? [] : [{ index, value, cpu: cpu(requests[index]) }]);
         const broken = requests.slice(0, 4).map(r => ({ ...r, target: { ...r.target, broken: true }, mods: { ...r.mods, breakDamage: 20, breakNonOverload: 40 } }));
         const safe = await batch.evaluate(broken);
-        return { device, report: batch.report(), mismatches: mismatches.slice(0, 5), count: values.length, safe, expected: broken.map(cpu),edges:values.slice(4,18) };
+        return { device, report: batch.report(), mismatches: mismatches.slice(0, 5), count: values.length, safe, expected: broken.map(cpu),edges:values.slice(4,20) };
       } finally { batch.dispose(); }
     }, backend);
     test.skip(!!result.skip, result.skip);
@@ -64,7 +66,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     expect(result.count).toBe(2049);
     expect(result.report?.gpuPanels).toBe(2049);
     expect(result.mismatches).toEqual([]);
-    expect(result.edges).toEqual([105,1003,193,11903,1860,1180,1100,1270,1150,1100,1017,5280,5004,2034]);
+    expect(result.edges).toEqual([105,1003,193,11903,1860,1180,1100,1270,1150,1100,1017,5280,5004,2034,12501,10001]);
     expect(result.report?.cpuPanels).toBe(4);
     expect(result.safe).toEqual(result.expected);
   });

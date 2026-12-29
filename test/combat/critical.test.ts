@@ -29,6 +29,10 @@ it('第274毫秒暴击获得的增伤在第15274毫秒到期，临界命中不�
     expect(r.total).toBe(delayMs<15000?4200:4000);
   }
 });
+it('带小数的暴击率用同一整数抽样概率推进下一击的装备层数',()=>{
+  const parts=run(2500.25,2).rows[0].parts!;
+  expect(parts.map(p=>p.probability)).toEqual([1,1-2501/10000,2501/10000]);
+});
 
 it('末击触发的确定暴击增益进入末态，不改变末击本身', () => {
   const result = run(10000, 1);

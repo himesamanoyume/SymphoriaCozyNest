@@ -27,6 +27,18 @@ it('暴击与普通各自保底，破架势在保底后才增幅，微小真实�
 const hit:DamageComponent={key:'probe',name:'算例',label:'算例',basis:'ATK',category:'普攻',element:'火',type:'normal',ratio:100,hits:1,canCrit:true,sourceText:''};
 const target={...DEFAULT_TARGET,level:100,suppression:false,defense:0};
 
+it('普通暴击与超限会心在整数随机值上作严格比较，先读单精度再数命中区间',()=>{
+  for(const bp of [-1,0,.01,2500,2500.00001,2500.25,9999.5,10001]){
+    const count=Array.from({length:10000},(_,i)=>i).filter(i=>i<Math.fround(bp)).length;
+    for(const type of ['normal','overload'] as const){
+      const panel={1:10000,7:type==='normal'?bp:0,8:20000,231:type==='overload'?bp:0};
+      const component={...hit,type};
+      expect(computeDamage(component,panel,100,target)).toMatchObject({critRate:count/10000,expected:10000+count});
+      expect(expectedFromDmg(component,panel,10000)).toBe(10000+count);
+    }
+  }
+});
+
 it.each([[950,700,1,1017],[1125,5640,3,5280],[1001,2500,4,5004],[950,700,2,2034]])('攻击%d，暴击%d基点的%d击按每击整数扣血',(atk,bp,hits,total)=>{
   const component={...hit,hits},panel={1:atk,7:bp,8:20000};
   expect(damageScalars(component,panel,100,target).expected).toBe(atk*(10000+bp)*hits/10000);

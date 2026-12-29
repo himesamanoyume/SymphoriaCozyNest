@@ -1,4 +1,5 @@
 import { endsAt } from './events';
+import { criticalChance } from '../../logic/damage';
 import type { DamageComponent } from '../../logic/skills';
 import { isSummonHit } from '../formulas/summons';
 import { applyBonuses, type StatBundle, type StatsResult } from '../../logic/stats';
@@ -147,7 +148,7 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[], dama
     const summon = isSummonHit(component);
     const active = rules.map(r => !r.inactive && (!r.action || component.category === r.action));
     const chance = !summon && component.canCrit && component.type === 'normal' && active.some(Boolean)
-      ? Math.max(0, Math.min(1, (snapshot.panel['7'] ?? 0) / 1e4)) : 0;
+      ? criticalChance(snapshot.panel['7'] ?? 0) : 0;
     const result: HitGroup[] = [];
     for (let i = 0; i < component.hits; i++) {
       const changes = chance > 0 && branches.some(b => b.counts.some((n, j) => active[j] && (n < rules[j].maximum

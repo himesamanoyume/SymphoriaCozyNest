@@ -15,6 +15,7 @@ import {
   advantageMultiplier,
   basisValue,
   critInfo,
+  criticalChance,
   damageScalars,
   hitExpectation,
   damageAmplification,
@@ -79,16 +80,7 @@ export { critInfo };
 export function expectedFromDmg(component: DamageComponent, panel: Record<string, number>, dmg: number): number {
   if (component.castOnly) return 0;
   const hits = Math.max(1, component.hits);
-  let critChance = 0, critMul = 1;
-  if (component.type !== 'true' && component.canCrit) {
-    if (component.type === 'overload') {
-      critChance = Math.min(1, Math.max(0, (panel[ATTR_IDS.overloadCritRate] || 0) / 1e4));
-      critMul = overloadCritical;
-    } else {
-      critChance = Math.min(1, Math.max(0, (panel[ATTR_IDS.critRate] || 0) / 1e4));
-      critMul = Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4);
-    }
-  }
+  const {chance:critChance,mul:critMul}=critInfo(component,panel);
   const normal = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg));
   const critical = roundHalfUp(component.type==='true'?dmg:Math.max(1,dmg * critMul));
   return Math.round(hitExpectation(normal,critical,critChance))*hits;
@@ -966,9 +958,9 @@ export class DamageBatcher {
         let pi = crits.get(panel);
         if (!pi) {
           pi = {
-            chance: Math.min(1, Math.max(0, (panel[ATTR_IDS.critRate] || 0) / 1e4)),
+            chance: criticalChance(panel[ATTR_IDS.critRate] || 0),
             mul: Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4),
-            overloadChance: Math.min(1, Math.max(0, (panel[ATTR_IDS.overloadCritRate] || 0) / 1e4)),
+            overloadChance: criticalChance(panel[ATTR_IDS.overloadCritRate] || 0),
           };
           crits.set(panel, pi);
         }

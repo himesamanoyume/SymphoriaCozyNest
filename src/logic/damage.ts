@@ -284,10 +284,14 @@ export interface DamageScalars {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
-/** 对整数基点先做整数乘法，避免 950 × 7% 的半点因二进制尾差丢失。保留分数基点。 */
+/** 抽样取 [0,10000) 的整数，必须严格小于单精度阈值。面板本身仍保留小数。 */
+export function criticalChance(bp:number) {
+  return Math.min(10000,Math.max(0,Math.ceil(Math.fround(bp))))/10000;
+}
+
+/** 先恢复整数命中数，避免 950 × 7% 的半点因二进制尾差丢失。 */
 export function hitExpectation(normal:number,critical:number,chance:number) {
-  const bp=chance*10000, integer=Math.round(bp);
-  return normal+(critical-normal)*(Math.abs(bp-integer)<1e-10?integer:bp)/10000;
+  return normal+(critical-normal)*Math.round(chance*10000)/10000;
 }
 
 export function primaryElement(element: string) {
@@ -301,11 +305,11 @@ export function reducedDefense(target: TargetProfile, mods: TeamMods) {
   return Math.max(0, target.defense - (mods.flatDefenseReduction ?? 0)) * (1 - clamp01((mods.defenseReduction ?? 0) / 100));
 }
 
-/** 暴击率和暴伤都是基点。一次换算避免连续除两次 100 在半整数处造成跨后端分歧。 */
+/** 普通与超限各自读取判定阈值，超限不读取普通暴伤。 */
 export function critInfo(component: DamageComponent, panel: Record<string, number>) {
   if (component.type === 'true' || !component.canCrit) return { chance: 0, mul: 1 };
-  if (component.type === 'overload') return { chance: clamp01((panel[ATTR_IDS.overloadCritRate] || 0) / 1e4), mul: overloadCritical };
-  return { chance: clamp01((panel[ATTR_IDS.critRate] || 0) / 1e4), mul: Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4) };
+  if (component.type === 'overload') return { chance: criticalChance(panel[ATTR_IDS.overloadCritRate] || 0), mul: overloadCritical };
+  return { chance: criticalChance(panel[ATTR_IDS.critRate] || 0), mul: Math.max(1, (panel[ATTR_IDS.critDmg] || 0) / 1e4) };
 }
 /** 单段取整：四舍六入五取偶（与 GPU 的 roundEven 对齐） */
 export const roundHalfUp = (v: number) => {
