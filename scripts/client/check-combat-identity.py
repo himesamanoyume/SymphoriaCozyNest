@@ -387,7 +387,9 @@ def verify_framework(root, methods, tables):
         locate('CollisionInfo','IsValid',182,0x1e54380)
         check(mapping['get_BattleConfigManager']==0x68d6d30 and slots[start+3]==0x68d99b0,'battle config accessors')
         check(list(main[58375:58378])==[0x1e07a60,0x1e07ad0,0x1e07b50],'battle config adapter')
-        for sites in [(0x68c9551,0x68c961f,0x68c9640,0x68d5b90),(0x68ca493,0x68ca589,0x68ca462),
+        for sites in [(0x68c9551,0x68c961f,0x68c9640,0x68d5b90,0x68cdc92,0x68cdcab),(0x68ca493,0x68ca589,0x68ca462,0x68cdf79,0x68ce012),
+                      (0x68ca5a6,0x68ce032,0x68cad31,0x68ccc09,0x68ce1b1),(0x68d6589,0x68ccbd7,0x68ce17e),
+                      (0x1e0507d,0x1e078f3),(0x68d6557,0x68c7b63,0x68cacf1,0x68ccbb9,0x68ce160,0x68c465c),
                       (0x68d6d5c,0x68ca4ec),(0x68d99e1,0x1e051c6),(0x1e0517e,0x1e07b75),
                       (0x68d6d74,0x68ca519,0x1e051de)]:
             check(len({site+7+instructions(site,7)[0].disp for site in sites})==1,'collision interface '+hex(sites[0]))
@@ -413,6 +415,45 @@ def verify_framework(root, methods, tables):
             (0x1ddaa16,'movss','xmm0, dword ptr [rsp + 0x40]')]:operation(site,op,args)
         default=instructions(0x1dda9fe,8)[0]
         check(default.mnemonic=='movss' and struct.unpack('<f',pe.get_data(default.address+default.size+default.disp,4))[0]==1,'collision miss multiplier')
+        # Both damage paths look up the collision pair. All three paths separately test the current formula ID.
+        formula_methods={'AddBlockFormulaId':0x68c5470,'ClearBlockFormulaId':0x68c8220,'_CheckBlockFormulaId':0x68d6500,'Calculate':0x68c7aa0}
+        for name,addr in formula_methods.items():
+            check(slots[start+next(i for i,m in enumerate(rows) if m['name']==name)]==addr,name)
+        check(list(main[58373:58375])==[0x1e04fd0,0x1e07980],'battle config setup and cleanup')
+        # The two manager slots depend on separate loaded objects. No local default for the global float is inferred.
+        check([main[i] for i in (58048,58062,58068,58080,58088)]==[0x1ddcca0,0x1ddad10,0x1dda930,0x1ddb880,0x1ddc790],'config callbacks')
+        for sites in [(0x1dda98e,0x1ddcce4,0x1ddb854),(0x1ddaf61,0x1ddb8cc),(0x1ddb214,0x1ddc7dc)]:
+            check(len({site+7+instructions(site,7)[0].disp for site in sites})==1,'config reference '+hex(sites[0]))
+        for load,write,reset,offset in [(0x1ddaf8a,0x1ddb962,0x1dda394,0x30),(0x1ddb23d,0x1ddc872,0x1dda3e4,0x58)]:
+            operation(load,'call','0x76f6f00')
+            operation(write,'mov',f'qword ptr [rdi + {hex(offset)}], rax')
+            operation(reset,'mov',f'qword ptr [rdi + {hex(offset)}], rsi')
+        operation(0x1dda9b1,'mov','rbx, qword ptr [rbx + 0x58]')
+        for site,op,args in [
+            (0x68cda0e,'mov','rdi, r9'),(0x68cda14,'mov','rsi, rdx'),(0x68cdb96,'xor','r13d, r13d'),
+            (0x68cdc99,'xor','ecx, ecx'),(0x68cdca2,'call','0x3d60'),(0x68cdca9,'je','0x68cdcc7'),
+            (0x68cdcb2,'mov','ecx, 1'),(0x68cdcba,'call','0x3d60'),(0x68cdcbf,'mov','dword ptr [rbp + 0xc0], eax'),
+            (0x68cdcc7,'mov','dword ptr [rbp + 0xc0], r13d'),(0x68cdf80,'mov','ecx, 0xf'),(0x68cdf8f,'jle','0x68ce04b'),
+            (0x68cdfac,'call','0x68c4600'),(0x68ce019,'mov','ecx, 0xf'),(0x68ce026,'mov','r9d, dword ptr [rbp + 0xc0]'),
+            (0x68ce02d,'mov','ecx, 1'),(0x68ce03c,'mov','dword ptr [rsp + 0x20], eax'),(0x68ce040,'call','0x56c720'),
+            (0x68ce045,'movaps','xmm12, xmm0'),(0x68ce04b,'movaps','xmm12, xmm8'),(0x68ce0fb,'mulss','xmm7, xmm12'),(0x68ce100,'mulss','xmm7, xmm1'),
+            (0x68c7ac5,'mov','rbx, rcx'),(0x68c7b54,'xor','ecx, ecx'),(0x68c7b56,'mov','r8, rbx'),(0x68c7b5e,'call','0x3d60'),
+            (0x68c7b6a,'mov','edi, eax'),(0x68c7b88,'mov','dword ptr [rcx + 0x190], edi'),(0x68d688a,'mov','qword ptr [rdx + 0x188], rbx'),
+            (0x1de264a,'jmp','0x1e04fd0'),(0x1e078d1,'mov','edx, 8'),(0x1e078ee,'call','0x10b51b0'),(0x1e07903,'call','0xbc91800'),
+            (0x1e07916,'lea','rdi, [rsi + 0x20]'),(0x1e07920,'cmp','eax, dword ptr [rsi + 0x18]'),(0x1e07931,'mov','ebp, dword ptr [rdi]'),
+            (0x1e07943,'mov','ecx, ebp'),(0x1e07945,'call','0x68c5470'),(0x1e0794c,'add','rdi, 4'),(0x1e07952,'jmp','0x1e07920'),
+            (0x1de1b83,'jmp','0x1e07980'),(0x1e07a49,'jmp','0x68c8220'),(0x68d6597,'jmp','0x8fb1100'),
+            (0x68cad01,'mov','ecx, dword ptr [rcx + 0x190]'),(0x68cad07,'call','0x68d6500'),(0x68cad0e,'jne','0x68cad48'),
+            (0x68ccb5b,'mov','edi, dword ptr [rax + 0x190]'),(0x68ccbde,'mov','edx, edi'),(0x68ccbe0,'call','0x8fb1100'),(0x68ccbe7,'jne','0x68ccc27'),
+            (0x68ce0e8,'mov','ebx, dword ptr [rax + 0x190]'),(0x68ce185,'mov','edx, ebx'),(0x68ce187,'call','0x8fb1100'),(0x68ce18e,'jne','0x68ce1cf'),
+            (0x68c466a,'mov','rax, qword ptr [rax + 8]'),(0x1e07aa3,'call','0x1ddcca0'),(0x1ddccfa,'mov','rax, qword ptr [rax + 0x30]'),
+            (0x1e07aad,'movss','xmm0, dword ptr [rax + 0x6e8]'),(0x68cad5c,'mulss','xmm6, xmm14'),
+            (0x68ccc20,'mulss','xmm0, xmm7'),(0x68ce1cb,'mulss','xmm6, xmm7')]:operation(site,op,args)
+        for site in (0x68c54ed,0x68c8296,0x68d657d,0x68ccbc7,0x68ce16e):operation(site,'mov','rcx, qword ptr [rax + 0x188]')
+        for site in (0x68cad27,0x68ccbff,0x68ce1a7):
+            operation(site,'call','0x68c4600')
+            operation(site+17,'xor','ecx, ecx')
+            operation(site+22,'call','0x2aae0')
         operation(0x68d58ce,'mov','rsi, rcx')
         operation(0x68d5b97,'mov','ecx, 4')
         operation(0x68d5b9c,'mov','r8, rsi')
@@ -998,6 +1039,7 @@ def verify_framework(root, methods, tables):
             op=instructions(address,4)[0]
             check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')
         return dict(firstSlot=start+1,outputs={k:hex(v) for k,v in mapping.items() if k.startswith('GetOutput')},fields=fields,
+                    formulaFilter={k:hex(v) for k,v in formula_methods.items()},
                     gameplay=gameplay,scope='Static fallback only; only the listed local matches are checked. Runtime overrides are unknown.')
 
 
