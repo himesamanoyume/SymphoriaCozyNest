@@ -1,4 +1,4 @@
-import { computeDamage, damageScalars, elementAdvantage, enemyBreakBonus, hitScope, mergeTeamMods, primaryElement, roundHalfUp, type TargetProfile, type TeamMods } from '../logic/damage';
+import { computeDamage, damageScalars, elementAdvantage, enemyBreakBonus, hitScope, hitTags, mergeTeamMods, primaryElement, roundHalfUp, type TargetProfile, type TeamMods } from '../logic/damage';
 import { buffFrames, burnTicks, contactFrames, earthFrame, vineElement, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
 import { spawnSeeds } from '../combat/rules/seeds';
 import { finalHit, lumiHit } from '../combat/formulas/segmentGroups';
@@ -1010,15 +1010,16 @@ function snapshotAll(state: SimState, timeMs: number): RotationEnemySnapshot[] {
 
 // WeaknessPointChange：同一属性内合并，来源、目标通用、目标元素、等级逐步单精度相乘。
 function hitToughness(weak:number, panel:ActorSnapshot['panel'], stagger:ActorSnapshot['stagger'],
-  element:DamageComponent['element'], enemy:EnemyState, level:number, sourceBoost=1) {
+  element:DamageComponent['element'], enemy:EnemyState, level:number, baseBonus=0) {
   const power=panel['230']??0;
   if (!(weak>0 && power>0)) return 0;
   const f=Math.fround;
-  const source=Math.max(0,1+(panel['222']??0)/10000+(stagger.source??0)/100);
+  // 属性 222 默认 10000。模式 2 先乘基础值，模式 1 的固定效率最后加入。
+  const source=Math.max(0,f(1+baseBonus)+f((panel['222']??0)/10000+(stagger.source??0)/100));
   const target=Math.max(0,1+(stagger['*']??0)/100)*(enemy.rage?.breakRate??10000)/10000;
   const elemental=Math.max(0,1+(stagger[primaryElement(element)]??0)/100);
   let value=f(f(f(weak)/10000)*f(power));
-  value=f(value*f(f(source)*f(sourceBoost)));
+  value=f(value*f(source));
   value=f(value*f(target));
   value=f(value*f(elemental));
   return roundHalfUp(f(value*f(levelPressure(enemy.level-level,true))));
@@ -2934,8 +2935,8 @@ export class RotationRunner {
           if (enemy.alive && enemy.canBreak && !enemy.broken && enemy.toughness > 0) {
             // 奇波开场特性和因子在 strike 中加入；资源结算使用含特性的期望面板，不取首个暴击分支。
             const breakPanel=strike?.panel??current.panel;
-            // 199003240→245，公式107202，属性222模式2。按同帧先注入、只覆盖本次星决本体估算。
-            const earthBoost=earthCost && single.type==='normal' && end>=start+schedule!.paidAt! && end<start+schedule!.paidAt!+2000 ? 1+earthCost*0.2 : 1;
+            // 同帧按消费包先检查地印、再替换首击估算。独立附伤不继承星决标签。
+            const earthBoost=earthCost && end>=start+schedule!.paidAt! && end<start+schedule!.paidAt!+2000 && hitTags(single).includes(303) ? earthCost*0.2 : 0;
             const reduce=hitToughness(weak,breakPanel,current.stagger,single.element,enemy,part.heroLevel,earthBoost);
             const oneBreak=!!single.nativeElementId && this.oneBreak.has(single.nativeElementId);
             const outcome=applyWeaknessChange(enemy, reduce, end, joint ? 0 : this.input.data.joint?.timerMs ?? 0, oneBreak);

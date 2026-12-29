@@ -300,7 +300,11 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       continue;
     }
     const action = actionOf(component);
-    const scopedAction = scoped ? hitScope(component,action) : '';
+    const scopeAt = (index:number) => {
+      if(!scoped)return '';
+      const id=component.nativeHits?.[index]?.[1] ?? (index===component.hits-1 ? component.finalElement?.id : undefined);
+      return hitScope(id===undefined?component:{...component,nativeElementId:id},action);
+    };
     const skill = component.mark?.skillId ?? component.key.split(':')[0];
     // 不能直接跳过整行：本体产出可能排在可选消费之后，即使没有付款也要到账。
     const signal = row.skipped ? undefined : row.signal;
@@ -372,7 +376,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     // 保持编辑行稳定。仅在一次多击动作中状态发生变化时拆开伤害请求。
     const parts: Part[] = [];
     if (!row.skipped) {
-      let state = current(scopedAction), first = 1;
+      let state = current(scopeAt(0)), first = 1;
       const darkPaid=residuePayment(component.mark?.skillId,component.element,resources.paid.暗??0);
       const waterPaid=waterPayment(component.mark?.skillId,component.element,resources.paid.水??0);
       const count=component.mark?resources.paid[component.element]??0:0;
@@ -428,7 +432,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
             attributes:{[resonance.attr]:resonance.bp}}});
           previous=-1;
         }
-        const next = current(scopedAction);
+        const next = current(scopeAt(hit));
         if(component.nativeElementId===107001138 && component.heldVariant && resources.before.风>=3) {
           parts.push({component:lumiHit({...component,hits:1},hit-1,resources.before.风),state});
           state=next;

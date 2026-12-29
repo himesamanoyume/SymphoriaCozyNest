@@ -89,6 +89,14 @@ it('库存阈值在消费后撤销；羽夜的暴击只作用于重击', () => {
   expect(values('1900460', [row('普攻', {}, { 雷: 2 }), row('星决技', { 雷: 1 }), echo], '21:303')).toEqual([0, 2700, 0]);
   expect(values('1900650', [normal, heavy, normal], '7', { 光: 2 })).toEqual([0, 2000, 0]);
 });
+it('同一行交替命中与末击替换，限定暴击率只取当击重击标签',()=>{
+  const mixed=row('重击');
+  mixed.component={...mixed.component,nativeElementId:108003126,hits:3,nativeHits:[[0,108003129,10],[1,108003126,20],[2,108003127,30]]};
+  const last=row('重击');
+  last.component={...last.component,nativeElementId:108003126,hits:2,finalElement:{id:108003129,formula:{id:2,rows:[],ratio:10,baseRatio:10,gradeBonusBp:0}}};
+  const result=timeline('1900650',[mixed,last],{光:2});
+  expect(result.rows.map(parts=>parts.map(p=>p.state.bonuses.reduce((n,b)=>n+(b.attributes[7]??0),0)))).toEqual([[0,2000,0],[2000,0]]);
+});
 it('猛攻对决从首次低于三枚才计8秒，持续不足不续期，重新达标取消旧期限', () => {
   const id = '1901070';
   const program = compileAxisEffects([{ id, label: id, level: 5, text: '' }]);

@@ -700,6 +700,37 @@ it('离场星携按第52帧召唤后立即启动估算，治疗六次，转交�
   expect(result.rows.map(r=>r.energy[1].hero)).toEqual([0,0,5,10,15,20,20,25,25]);
 });
 
+it('诺诺星决实付0至3地，首击替换且两秒内只加基础效率，固定效率不随地印放大',()=>{
+  const {input,plans,cast}=setup('199003');
+  const choices=paymentVariants(plans.find(p=>p.kind==='星决技')!);
+  const stats={...panel,222:2500,230:1000};
+  const enemy={...target,canBreak:true,toughness:1e7,toughnessMax:1e7};
+  const give={...cast,parts:cast.parts!.map((p,i)=>i?p:{...p,produce:{地:3}})};
+  for(const n of [0,1,2,3])for(const edge of [false,true]){
+    const ult=n?choices.find(v=>v.parts!.some(p=>p.consume.地===n))!:choices[0];
+    const parts=ult.parts!.map(p=>{
+      const d=p.component;
+      // 变更最后三击做负对照：无标签、到期前一帧、恰好到期。
+      const component=edge&&d.nativeElementId===199003058?{...d,hitPlayer:0,hitFrames:[104,113,143,156,213]}:
+        edge&&d.nativeElementId===199003063?{...d,hitPlayer:0,hitFrames:[214]}:
+        edge&&d.nativeElementId===199003061?{...d,hitPlayer:0,nativeElementId:108003129}:d;
+      return {...p,component,panel:stats};
+    });
+    const result=simulateRotation({...input,actors:[{...input.actors[0],panel:stats}],data:{...data,weakBreak:{...data.weakBreak,108003129:2145}},
+      segments:[give,{...ult,parts,panel:stats}],waves:[{...input.waves[0],enemies:[enemy]}],strict:true});
+    expect(result.completed,result.invalidReason).toBe(true);
+    const rows=result.rows.filter(r=>r.skillId==='19900313'&&r.type==='normal');
+    expect(rows.map(r=>r.timeMs-r.startMs)).toEqual((edge?[94,104,113,127,143,156,213,214]:[94,104,113,127,143,156,162,203]).map(f=>Math.round(f*1000/60)));
+    expect(rows[0].calculations![0].result.component.nativeElementId).toBe(n?199003424:199003423);
+    for(const [i,r] of rows.entries()){
+      const base=i===0&&n?3093.1:214.5;
+      const rate=1.25+(edge&&(i===3||i===7)?0:n*0.2);
+      const targetRate=i?1+n*0.002:1;
+      expect(result.rows[r.index-1].enemies[0].toughness-r.enemies[0].toughness,`${n}/${edge}/${i}`).toBe(Math.round(base*rate*targetRate));
+    }
+  }
+});
+
 it('雷木按本次消费包刷新自身，地共鸣作用于目标，冰冻记录估计窗口',()=>{
   for(const [id,el,n] of [['112001','雷',2],['107003','木',2],['199003','地',3],['108002','冰',1]] as const){
     const {input,plans,cast}=setup(id);

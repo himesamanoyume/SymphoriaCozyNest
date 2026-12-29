@@ -451,7 +451,7 @@ def verify_framework(root, methods, tables):
                 'Lens.Framework.Utility.IBattlePropertyData.get_externalPercentValue':0x1808e80,
                 'Lens.Framework.Utility.IBattlePropertyData.get_baseValue':0x1808d00,
                 'SetExternalBaseProperty':0x1809c40,'SetExternalExtraValue':0x1809cf0,'SetExternalPercentValue':0x1809da0,
-                'SetDynamicChangePercent':0x1809a40},
+                'SetDynamicChangePercent':0x1809a40,'SetDynamicExtraChangeValue':0x1809b40,'SetDynamicBaseChangeValue':0x1809940},
             ('DamageElementBase',132):{'RecoverSP':0x1909c10,'AddToExistElements':0x19075d0},
             ('SnapshotPropertyManager',199):{'GetBattlePropertyCurrentValue':0x1fb6ce0,'GetValue':0x1fb7eb0,
                 'GetSnapshot':0x1fb7bf0,'GetBaseValue':0x1fb6b80,'GetSnapshotBaseValue':0x1fb7a80,
@@ -558,6 +558,19 @@ def verify_framework(root, methods, tables):
         operation(0x68d1343,'mov','qword ptr [rsp + 0x28], rsi')
         operation(0x68d143a,'mov','qword ptr [rsp + 0x38], rsi')
         operation(0x18f3ed7,'call','0x3d7f040')
+        # Mode 1 adds to extra, mode 2 to percent, both with and without a tag list.
+        operation(0x17fd267,'cmp','ebx, 1')
+        operation(0x17fd26a,'jne','0x17fd3bc')
+        operation(0x17fd3bc,'cmp','ebx, 2')
+        for addr in (0x17fd32c,0x17fd3b2): operation(addr,'call','0x1809b40')
+        for addr in (0x17fd47c,0x17fd514): operation(addr,'call','0x1809a40')
+        for write,read,field in [(0x18099e5,0x180897b,0x48),(0x1809ae5,0x18089d5,0x58),(0x1809be5,0x18089ed,0x50)]:
+            for addr in (write,read): operation(addr,'mov',f'rcx, qword ptr [rbx + {hex(field)}]')
+        operation(0x1808a12,'addss','xmm8, xmm11')
+        operation(0x1808a1a,'mulss','xmm8, xmm10')
+        operation(0x1808a1f,'addss','xmm6, xmm8')
+        operation(0x68d584d,'mov','r8, rsi')
+        operation(0x68d585a,'call','0x68d1210')
         for addr in (0x180898e,0x18089e8,0x1808a04): operation(addr,'call','0x181bf50')
         # Start with key zero, then add each matched non-zero key (no early exit).
         operation(0x181c000,'xor','edx, edx')
