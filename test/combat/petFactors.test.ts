@@ -26,14 +26,17 @@ it('负面因子按常驻、进战与命中后分别结算，心理阴影从第�
   const fight = (learned: string[]) => evaluatePetTechnique(builds, pet, pets[pet], { ...build(pet, null), learned }, () => DEFAULT_TARGET);
   const base = fight([]).parts[0].outcomes[0].result;
   const result = fight(['531019', '531123', '531124']);
-  let contacts = 0;
+  let contacts = 0, burns=0;
   for (const part of result.parts) {
     const hit = part.outcomes[0].result;
-    expect(hit.breakdown.element).toBeCloseTo(base.breakdown.element - 0.025 - 0.005 * Math.min(5, contacts));
+    // 第 i 击的燃烧快照已吃到这一次心理阴影，但不能借用第 i+1 击的层数。
+    const layers=part.component.secondary?++burns:contacts;
+    expect(hit.breakdown.element).toBeCloseTo(base.breakdown.element - 0.025 - 0.005 * Math.min(5, layers),8);
     if (!contacts) expect(hit.breakdown.base / base.breakdown.base).toBeCloseTo(0.985);
     if (!part.component.secondary) contacts += part.component.hits;
   }
   expect(contacts).toBe(7);
+  expect(burns).toBe(7);
   expect(result.parts.at(-1)!.component.name).toBe('燃烧');
   expect(fight(['531067', '531068', '531069']).total).toBe(fight([]).total);
   const panel = (learned: string[]) => petOutputPanel(builds, pet, { ...build(pet, null), learned })!;

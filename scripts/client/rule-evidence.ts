@@ -348,8 +348,12 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (passive.trigger === 'interval' || passive.trigger === 'lowHp') return record('交叉核对', '按受益者各自生命值核对单次倍率，不预付周期或低血事件', links);
       return record('操作假设', passive.formula === 2 ? '按来源奇波攻击力估算每名角色治疗，不冒充角色施放' : '按受益者各自生命值估算一次独立治疗，不冒充角色施放', links);
     }
-    if (kind === 'trait' && ['5101209', '5101615', '5101616', '5101620', '5101512', '5101639'].includes(id) && /印记|裂伤|持续伤害/.test(clause)) {
-      return record('操作假设', '队友奇波先放，仅使用先前特技实际提供的印记或确定施加的持续伤害，不从本次攻击倒推', ['priorTechnique']);
+    if (kind==='trait'&&['5101209','5101615'].includes(id)||kind==='factor'&&id==='536019') {
+      return record('操作假设','逐目标判断裂伤或通用标签，概率按同一状态交接。雾气中毒缺通用标签，通用麻痹带该标签；自身裂伤在施加后才影响后续命中',['targetTags','priorTags','openingBranches']);
+    }
+    if (kind==='trait'&&id==='5101642')return record('配置冲突','属性预检按20.01%概率增加基础攻击的20%，只作用于特技；独立零时分支同时赋予自身和搭档光伤、暴伤，起点估算',['insightChecks','openingBranches','techniqueRoll']);
+    if (kind === 'trait' && ['5101616', '5101620', '5101512', '5101639'].includes(id) && /印记/.test(clause)) {
+      return record('操作假设', '队友奇波先放，仅使用已到账的印记；电锯螳第七帧自产雷早于首击', ['priorTechnique','evaluatePetTechnique']);
     }
     if (kind === 'trait' && ['520180', '520173', '520181'].includes(id)) return record('操作假设', '按20秒全局节点增加星光，起手选取对应播放器。排轴按各档清理帧清空，发射时差保留，末发估在动作末', ['petCondition', 'techniqueParts','petBranchTimes']);
     if (kind === 'trait' && ['5101404', '5101401', '520168'].includes(id)) return record('操作假设', '按奇波状态中的已过时间处理清除、属性或形态，不预付未来秒数', ['petCondition']);
@@ -360,14 +364,14 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'trait' && id === '5101311') return record('配置冲突', '正文写光超限增伤，按属性变更给带光标签的角色命中增加常驻强度的22%，不重复计入通用增伤', ['510131101','hitMastery','tagAudit']);
     if (kind === 'trait' && id === '5101102') return record('操作假设', '防御独立提高；每次指定奇波受击按9.99%概率触发燃烧，重复只刷新，完整16跳', ['openingBranches', 'secondaryParts']);
     if (kind === 'trait' && id === '5101643') return record('操作假设', '实算直接命中叠冰易伤，五层后附加一次两秒冰冻，不计入额外输出', ['techniqueHits', 'petReports']);
-    if (kind === 'trait' && id === '5101604') return record('操作假设', '整次特技按19.99%概率，四种异常按等权互斥；中毒和裂伤各按4.9975%完整周期估算', ['secondaryParts']);
+    if (kind === 'trait' && id === '5101604') return record('操作假设', '特技末按19.99%概率，四种异常等权互斥；成功冷却五秒，控制也占冷却；中毒和裂伤各按4.9975%完整周期估算', ['secondaryParts','gateRoll','targetTags']);
     if ((kind === 'trait' && id === '5101402' || kind === 'factor' && ['532092', '532093', '532094', '536012'].includes(id))
       && clause.includes('受治疗效果提高')) {
       return record('操作假设', '按受益者的受疗加成24计入角色与装备治疗，同组取最高，普通治疗与来源加成23相加后按中点取偶，范围与覆盖仍按估算', ['healingReport', `hero-damage-local:${id}:1`]);
     }
     if (kind === 'trait' && id === '5101210') return record('操作假设', '仅按主控奇波已计分特技直伤期望的7%估算自身吸血，不含附伤和超限，非角色治疗', ['petAfterHit', '510121001']);
     if (kind === 'trait' && id === '5101218') return record('操作假设', '毕业搭配按分支逐击估算至少一次暴击概率；排轴按过去5秒的暴击概率估算后续削韧，不折算为伤害或自动破架势', ['petAfterHit','hoofEfficiency','510121802']);
-    if (kind === 'trait' && petProcIds.has(id)) return record('操作假设', '轴首按本体命中或暴击概率分支，不递归触发', [id]);
+    if (kind === 'trait' && petProcIds.has(id)) return record('操作假设', '按特技和排轴奇波本人合击逐击触发，不递归；钢尾取普通暴击率，植物毒素限木伤且成功冷却半秒。合击派发、替换与同帧顺序估算', ['secondaryParts','jointProcs','openingPeriodic']);
     if (kind === 'pet') {
       const source = pets.get(id)!;
       const pet = { ...source, descriptions: [source.descriptions[0].slice(0, Number(level))] };
@@ -419,7 +423,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['50009203','50000102','50008503','50024901','50060201'].includes(id) && /螺旋风刃|风刃每|点燃一片|球形闪电|雾气/.test(clause))
         return record('操作假设','球形闪电从第175帧起按10秒均分八轮，炽火陨星从第55帧生成区域起每秒一跳，其他周期从特技结束起算，雾气超过3秒后按第3.5秒追加；毕业搭配合计全中伤害',['techniqueTiming','timedTechnique','techniqueParts']);
       if (['50014701', '50014801', '50014901', '50017302', '50017402', '50017502'].includes(id) && /^「(?:束缚|麻痹)」/.test(clause)) {
-        return record('操作假设', '指定消费且实际付费时记录控制持续时间、首个目标与打断间隔，不加算输出', ['petPhase', 'petReports']);
+        return record('操作假设', '实付才赋予控制；麻痹只作用于首个命中目标，三秒一次打断，状态与通用标签按配置保留9.5秒，控制本身无伤害', ['petPhase', 'petReports','targetTags']);
       }
       if (id === '50074702' && clause.includes('自身生命值高于80%')) return record('操作假设', '按奇波自身生命高于80%时在本次特技前提高暴击率', ['petCondition', 'evaluatePetTechnique']);
       if (id === '50054401' && clause.includes('移动速度')) return record('明确不适用', '不模拟移动耗时，移动速度不折算为伤害');

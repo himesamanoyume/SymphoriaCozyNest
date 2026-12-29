@@ -223,8 +223,15 @@ export async function probeRotation(c:Catalog) {
       [50000203,50000303,50000417,50002004,50003501,50060605].includes(+link.skillId)?39:[50016703,50049003].includes(+link.skillId)?40:undefined;
     const offset=Math.round(1000*(frame??flight??frames)/jointTiming.fps);
     const jointMs=strikes[0]?.timeMs-open.durationMs;
+    const trait=builds.pets[id].traits.map(t=>t.id);
+    const tail=trait.includes('5101319')?10000:trait.includes('5101226')?16000:trait.includes('5101515')||
+      trait.includes('5101206')&&strikes[0]?.calculations?.[0].result.critRate?30000:0;
+    const extras=j.rows.filter(t=>t.derived==='奇波附伤');
+    const count=tail===10000?6:tail===16000?16:tail===30000?30:trait.includes('5101204')?1:0;
+    if(extras.length!==count||extras.some((e,n)=>e.skillId!==link.skillId||e.timeMs!==open.durationMs+offset+
+      (tail===10000?Math.min(5,n+1)*2000:tail?(n+1)*1000:0)))problems.push(`${key} 合击附伤 ${extras.length}/${count}`);
     if (heroHit?.timeMs!==open.durationMs+667 || jointMs!==offset || team.actors[0].jointPet?.part.durationMs!==duration ||
-      j.killTimeMs!==open.durationMs+Math.max(joint.durationMs,duration)) problems.push(`${key} 合击时序错误 ${jointMs}/${offset}，结束 ${j.killTimeMs}`);
+      j.killTimeMs!==open.durationMs+Math.max(joint.durationMs,duration,offset+tail)) problems.push(`${key} 合击时序错误 ${jointMs}/${offset}，结束 ${j.killTimeMs}`);
     const linked=strikes[0]?.calculations?.[0];
     // 107001 的英雄合击与奇波合击不保证谁先命中。按每击前的架势和来源等级独立反算。
     const reductions=[heroHit,strikes[0]].map((row,n)=>{
@@ -245,7 +252,7 @@ export async function probeRotation(c:Catalog) {
        !data.oneBreak?.includes(team.actors[0].jointPet?.part.component.nativeElementId??NaN)) problems.push(`${key} 奇波合击单次击破标志`);
     petRuns.push({id,level,tier:i+1,skill:pet.skillId,damage:r.totalDamage,rows:r.rows.length,first:first?.timeMs,duration:pet.durationMs,directMs:expected,mixedMs:mixed,
       energy:first?.energy[0],cooldown:first?.skillStates?.[0].petRemainingMs,marks:r.rows.at(-1)?.marks,
-      joint:link.skillId,jointFrame:frame,launchFrame:flight,jointMs,jointDuration:duration,jointDamage:strikes[0]?.damage,reductions});
+      joint:link.skillId,jointFrame:frame,launchFrame:flight,jointMs,jointDuration:duration,jointDamage:strikes[0]?.damage,jointExtras:extras.length,jointTail:tail,reductions});
   }
   const real=assembleTeam(c,[member('107001',6,'500001'),member('108002',6,'500602'),member('101014',6,'500249')]);
   const open=real.actions.find(a=>a.actor===0&&a.kind==='星鸣技'&&!a.requirePayment)!;

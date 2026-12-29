@@ -36,8 +36,14 @@ it('多组元素分别用同级合计核对，普通放电与高压放电使用�
     expect([...counts.values()],id).toEqual(hits);
   }
   expect(petTechniqueDamage(pets['500248']).map(d => [d.hits,d.ratio])).toEqual([[6,380.1],[1,977.3]]);
-  const burn = evaluate('500216').parts.find(p => p.component.name === '燃烧')!;
-  expect(burn.outcomes[0].probability).toBeCloseTo(1 - 0.9001 ** 7,10);
+  const burns = evaluate('500216').parts.filter(p => p.component.name === '燃烧');
+  expect(burns).toHaveLength(7);
+  // 七击在 250 毫秒内完成，先前每份快照都可能在第一跳前被后续成功替换。
+  for(const [i,b] of burns.entries()){
+    expect(b.outcomes[0].probability).toBeCloseTo(.0999,10);
+    expect(b.outcomes[0].expectedTicks).toBeCloseTo(16*.9001**(6-i),10);
+  }
+  expect(burns.reduce((s,b)=>s+b.outcomes[0].probability*b.outcomes[0].expectedTicks!,0)).toBeCloseTo(16*(1-.9001**7),10);
   const parts = evaluate('500755').parts;
   expect(parts).toHaveLength(4);
   const atk = parts.map(p => p.outcomes[0].result.breakdown.base * 100 / p.component.ratio);

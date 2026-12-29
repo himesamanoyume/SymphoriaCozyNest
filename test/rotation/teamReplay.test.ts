@@ -1548,8 +1548,10 @@ it('合击同帧先英雄，异帧按实际次序，单发弹道按近身估算�
     for (const order of [segments,replay(segments)]) {
       const r=run(order);
       const expected=[[undefined,start,start+667],['奇波合击',start,start+ms]];
-      expect(r.rows.slice(-2).map(x=>[x.derived,x.startMs,x.timeMs]),id).toEqual(ms<667?expected.reverse():expected);
-      expect(r.killTimeMs).toBe(start+4333);
+      const direct=r.rows.filter(x=>x.startMs===start&&x.derived!=='奇波附伤');
+      expect(direct.map(x=>[x.derived,x.startMs,x.timeMs]),id).toEqual(ms<667?expected.reverse():expected);
+      expect(r.rows.filter(x=>x.derived==='奇波附伤').map(x=>x.timeMs)).toEqual(id==='500181'?[2,4,6,8,10,10].map(s=>start+ms+s*1000):[]);
+      expect(r.killTimeMs).toBe(start+(id==='500181'?ms+10000:4333));
       expect(r.actions).toBe(2);
     }
   }
@@ -1567,7 +1569,9 @@ it('合击衔接取双方命中、英雄全输入和奇波按键屏蔽的最晚�
     runner.step(basic);
     expect(runner.step(joint).ok,heroId).toBe(true);
     const end=basic.durationMs+Math.max(joint.durationMs,team.actors[0].jointPet!.part.durationMs);
-    expect(runner.clone().finish().killTimeMs).toBe(end);
+    const finished=runner.clone().finish();
+    expect(finished.killTimeMs).toBe(pet==='500814'?basic.durationMs+667+16000:end);
+    expect(finished.rows.filter(t=>t.componentName==='燃烧')).toHaveLength(pet==='500814'?16:0);
     const waited=runner.clone();
     waited.step({...echo,delayMs:1});
     expect(waited.finish().rows.find(r=>r.skillId===echo.skillId)?.startMs).toBe(end+1);
