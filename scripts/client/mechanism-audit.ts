@@ -880,6 +880,17 @@ const boundGroups=new Map<string,Set<string>>();
 // 对跨播放器、旧键拆行和实付替换，从原始事件重新拼完整路径，再与实队分享回放逐击对照。
 // 仅在整条路径通过时登记该档位，时钟相同的其他播放器不随之登记。
 const replayGroups=new Map<string,Set<string>>();
+const tapTrigger=object(108001190);
+verify(same(directFrames(108001190,10800110,0),[0])&&tapTrigger.immediate==='true'&&
+  raw.conditions.some(t=>t.skill===10800110&&t.path.startsWith(tapTrigger.path+'.')&&same(t.params,[1,108001191,0,0]))&&
+  raw.triggerSkills.some(t=>t.skill===10800110&&t.target===10800110&&t.param3===1&&t.path.startsWith(tapTrigger.path+'.'))&&
+  refs(108001191,10800110,1).some(r=>r.frame===17&&r.slot===36&&r.route.endsWith('get_elementDataList[2]'))&&
+  same(inputLinks(10800110,1,10800110).filter(t=>t[6]==='400'),[[0,19,3,0,0,'A123','400'],[17,120,2,0,0,'A123','400']]),'炽腾起手跳转、松手和许可消耗');
+const tapHits=(player:number)=>basicDamage.filter(t=>t.skill===10800110&&t.player===player).map(t=>[t.frame,t.skill,t.el]);
+for(const p of [0,3])verify(rawLengths.get(10800110)?.get(p)===190&&same(tapHits(p),[9,16,23,30,51].map(f=>[f,10800110,f===51?108001024:108001020]))&&
+  inputLinks(10800110,p,0).some(t=>same(t,[65,275,0,0,1,'A123','300']))&&[108001192,108001204,108001268].every(el=>!refs(el,10800110,p).length),`普通重击与早松手 ${p}`);
+verify(same(refs(108001268,10800110,2).map(t=>t.frame),[33])&&same(refs(108001192,10800110,2).map(t=>t.frame),[33,39,43,47])&&
+  same(refs(108001206,10800110,2).map(t=>t.frame),[39,43,47]),'中途松手独立收尾');
 const chiyoEntries=[[10400149,1,0,0,0,32,40],[10400112,0,104001630,1,20,79,115],
   [10400110,0,104001140,2,120,186,222],[10400110,3,104001140,2,58,126,162],[10400113,0,104001607,6,280,294,330]]
   .map(([skill,player,el,rank,frame,start,end])=>{
@@ -962,6 +973,12 @@ function checkGroupReplay(id:string,lv:number,grade:number,selected:Record<strin
       compare(rows,chiyoBody,[]);
       entry.checks++;
     }
+  }else if(id==='108001'){
+    const rows=run('12:0','01:1','01:2').filter(t=>t.category==='重击');
+    const taps=rows.slice(0,5),held=rows.slice(5);
+    verify(taps.every(r=>r.calculations?.[0]?.result.component.hitPlayer===3)&&held.length===16&&held[0].startMs-taps[0].startMs===ms60(65),`炽腾点按再长按 ${lv}/${grade}`);
+    compare(taps,tapHits(3),[108001020,108001024].map(el=>`10800110:3:1:${el}`));
+    compare(held,heavyThrust.map(t=>[t.frame,t.skill,t.el]),[]);
   }else if(id==='101007'){
     const rows=run('01:0','01:2','12:0');
     compare(rows,boxingChain,['2:1:101007017','3:1:101007017','4:1:101007116','5:1:101007204','5:1:101007185'].map(k=>`10100704:${k}`));
@@ -989,7 +1006,7 @@ const lumiChecks=[];
 for(const id of raw.heroes) for(let grade=0;grade<=6;grade++) for(let lv=1;lv<=12;lv++) {
   const selected=Object.fromEntries(catalog.heroes[id].skills.map(s=>[s.id,Math.min(lv,s.levels.length)]));
   const damage=compileSkills(id,catalog.heroes[id],selected,catalog.bundle,grade).flatMap(s=>s.damage);
-  if(['101003','101007','104001','111001','112001'].includes(id))checkGroupReplay(id,lv,grade,selected);
+  if(['101003','101007','104001','108001','111001','112001'].includes(id))checkGroupReplay(id,lv,grade,selected);
   if(id==='107001') {
     const team=assembleTeam(catalog,[{heroId:id,level:100,grade,pet:null,equipment:[]}],{[id]:selected});
     const basic=team.actions.find(a=>a.kind==='普攻')!;
@@ -1555,7 +1572,7 @@ for(const [key,samples] of replayGroups){
   boundGroups.set(key,new Set([...(boundGroups.get(key)??[]),...samples]));
 }
 verify(same(chiyoEntries.map(t=>t.checks),[84,72,60,60,12]),'源千代普三实队288档');
-verify(replayGroups.size===18,'条件组实队回放分母');
+verify(replayGroups.size===20,'条件组实队回放分母');
 // 直接框覆盖和完整施放分开统计。一个同名元素在多播放器或子弹上重复出现不自动判错。
 const conditionalGroups=[...groupedTracks].map(([key,rows])=>{
   const {skill,el,player}=rows[0],counts=[...compiled.get(`${skill}:${el}`)??[]];
@@ -1582,7 +1599,8 @@ function conditionalReason(skill:number,player:number,el:number){
   if(skill===11200110&&player>=3||skill===11200141&&player===3)return '满蓄跨动作，先核第92帧再核释放帧';
   if(skill===48006601)return '离场召唤的六次治疗，面板和启动延迟未确定';
   if(skill===48012501)return el===101003111?'需先赋予焰火，单列引爆':'第二次地爆，出生后起算';
-  if(player&&[10100715,10800104,10800110,10800115,11200121,19900303].includes(skill))return '替代播放器：未证实入口或与选定形态同级分组不同，不并入基础动作';
+  if(skill===10800110&&player===3)return '炽腾有效时按第零帧松手，保留长按许可';
+  if(player&&[10100715,10800104,10800115,11200121,19900303].includes(skill))return '替代播放器：未证实入口或与选定形态同级分组不同，不并入基础动作';
 }
 // 同一元素可拆成多个旧键。整组必须在同一档位同时存在，单个元素的样本量不能代替整组。
 const trackGroups=[...group(conditionalGroups,t=>t.key.split(':').slice(0,3).join(':'))].map(([key,rows])=>{

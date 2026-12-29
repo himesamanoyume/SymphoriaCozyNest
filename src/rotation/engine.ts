@@ -2133,6 +2133,9 @@ export class RotationRunner {
     const contactBond=hero==='101010'&&(firstPart.block==='10101001:2'||actionKind==='极限反击');
     for (const [parent,original] of sequence.entries()) {
       let part = original;
+      // 炽腾下点按按第 0 帧松手估算，早于第 17 帧清除。两套五击同帧，不能改共享动作模板。
+      if (part.component.block==='10800101:1' && start<(forms.ignite??0))
+        part={...part,component:{...part.component,hitPlayer:3}};
       if (part.component.reference || part.component.inactiveVariant) {
         planned.push({ part, marksBefore: tempMarks, marksAfter: tempMarks, skipped: '参考行或未生效的形态不参与结算' });
         continue;

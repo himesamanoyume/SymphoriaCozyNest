@@ -34,6 +34,26 @@ it('忒拉拉星鸣第54帧获得炽腾与三点能量，前五击不吃增攻�
   expect(simulateRotation({...input,segments:[edited]}).rows[0].marks.火).toBe(2);
 });
 
+it('忒拉拉炽腾有效时普通重击走提前松手，保留长按许可，长按第153帧后才获得穿透',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108001',level:100,grade:4,pet:null,equipment:[]}]);
+  const echo=actions.find(a=>a.kind==='星鸣技')!,light=actions.find(a=>a.component.nativeElementId===108001020)!;
+  const heavy=actions.find(a=>a.component.nativeElementId===108001185&&!a.requirePayment)!;
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  for(const segments of [[light,echo,light,heavy,light],replay([light,echo,light,heavy,light])]){
+    const result=simulateRotation({...input,segments});
+    expect(result.completed).toBe(true);
+    const rows=result.rows.filter(t=>t.category==='重击');
+    expect(rows.map(t=>t.calculations![0].result.component.hitPlayer)).toEqual([...Array(5).fill(0),...Array(5).fill(3),...Array(16).fill(1),...Array(5).fill(0)]);
+    expect(rows[10].startMs-rows[5].startMs).toBe(1083);
+    expect(rows.slice(22,26).map(t=>t.calculations![0].panel[29]??0)).toEqual([0,2000,2000,2000]);
+    expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(result.totalDamage);
+  }
+  for(const at of [15899,15900]){
+    const r=simulateRotation({...input,segments:[echo,delayedCast(light,at-echo.durationMs)]});
+    expect(r.rows.at(-1)?.calculations![0].result.component.hitPlayer).toBe(at===15899?3:0);
+  }
+});
+
 it('姬瑟贝露星鸣第67帧可接对应蓄力；两套释放的减秒、怪力及印记逐击分开',()=>{
   for(const grade of [0,1]){
     const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'112001',level:100,grade,pet:null,equipment:[]}]);

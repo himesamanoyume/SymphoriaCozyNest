@@ -22,7 +22,8 @@ export function interleavedPair(rows: Rows, casts: Casts, index: number) {
     [first,second].every(r=>!r.skipped&&!r.derived&&!r.breakAfterHit&&!r.restoreBefore&&!r.beforeAction&&
       !Object.keys(r.resources.requested).length&&(!Object.keys(r.resources.gained).length||r.signal?.kind==='bond'))&&!second.impacts)
     return {next,slots:[10,21,43,48,53,58,63].map((frame,i)=>({frame,index:i<2?next:index}))};
-  if (!a.hitFrames || !b.hitFrames || contactOf(a)?.player!==contactOf(b)?.player || a.hitFrames[0] >= b.hitFrames[0] || a.hitFrames[a.hitFrames.length - 1] <= b.hitFrames[0]
+  if (!a.hitFrames || !b.hitFrames || contactOf(a)?.player!==contactOf(b)?.player || a.hitFrames[a.hitFrames.length - 1] <= b.hitFrames[0]
+    || a.nativeHits || b.nativeHits || a.finalElement || b.finalElement
     || a.block !== b.block || a.nativeSkillId !== b.nativeSkillId || a.nativeElementId === b.nativeElementId
     || a.element !== b.element || a.canCrit !== b.canCrit || actionOf(a) !== actionOf(b)) return;
   for (const i of [index, next]) {
@@ -35,6 +36,13 @@ export function interleavedPair(rows: Rows, casts: Casts, index: number) {
     .sort((x, y) => x.frame - y.frame);
   if (slots.some((slot, i) => i > 0 && slot.frame === slots[i - 1].frame)) return;
   return { next, slots };
+}
+
+/** 把顺序执行的槽位映射回实际命中源。日志、治疗、触发和属性范围共用这一份归属。 */
+export function hitOrder(first:number,second:number,slots:{index:number}[],order=new Map<number,{index:number;hit:number}[]>()) {
+  let a=0,b=0;
+  const assigned=slots.map(({index})=>({index,hit:index===first?++a:++b}));
+  return order.set(first,assigned.slice(0,a)).set(second,assigned.slice(a));
 }
 
 /** 先用命中序号推进暴击分支，再按原行汇总。相同快照只合并展示，仍逐击取整。 */

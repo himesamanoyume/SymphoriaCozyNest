@@ -737,6 +737,7 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
     : owner==='10400125'&&!player?[{player,start:40,end:135,target:'10400111',index:1,inputs:'A'}]
     : owner==='10400111'?[{player,start:player?62:60,end:player?267:265,inputs:'A123'}]
     : owner==='10400105'?[{player:0,start:85,end:332,inputs:'A123'}]
+    : owner==='10800110'&&(player===0||player===3)?[{player,start:65,end:275,inputs:'A123'}]
     : owner==='10101010'&&player<2?[{player,start:75,end:100,target:owner,index:1-player,inputs:'A1'},{player,start:100,end:player?310:322,inputs:'A123'}]
     : owner==='10101010'?[{player,start:64,end:274,target:'10101001',index:1,inputs:'A'}]
     : owner==='10101005'?[{player,start:player?40:37,end:player?72:102,target:'10101042',index:player,inputs:'1'}]

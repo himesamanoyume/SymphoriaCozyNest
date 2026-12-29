@@ -9,7 +9,7 @@ import { createBattle, endsAt, type Trace } from './events';
 import { createJournal } from './journal';
 import { pulseSchedule } from './clock';
 import { criticalBranches, type HitGroup } from './critical';
-import { assignFrames, interleavedPair } from './interleaved';
+import { assignFrames, hitOrder, interleavedPair } from './interleaved';
 import { followsParent } from '../rules/maple';
 import { criticalRules } from '../rules/gear';
 import { strongestBonuses, type ActiveBonus, type PreparedGear } from '../rules/supportGear';
@@ -62,6 +62,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   const casts = castSequence(plan.rows.map(r => r.component));
   let pairs: Map<number, NonNullable<ReturnType<typeof interleavedPair>>> | undefined;
   let interleaved: Set<number> | undefined;
+  let order:ReturnType<typeof hitOrder>|undefined;
   const actor = 'main';
   const hero = plan.heroId;
   let hp: import('./rowFacts').RowFacts['hp'];
@@ -291,7 +292,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if ((component.hitFrames||component.nativeElementId===101010004) && !interleaved?.has(index)) {
       const pair = interleavedPair(plan.rows, casts, index);
       if (pair) {
-        journal?.pair(index, pair.next, pair.slots);
+        order=journal?journal.pair(index,pair.next,pair.slots):hitOrder(index,pair.next,pair.slots,order);
         (pairs ??= new Map()).set(index, pair);
         (interleaved ??= new Set()).add(index).add(pair.next);
       }
@@ -302,8 +303,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       continue;
     }
     const action = actionOf(component);
+    const slots=order?.get(index);
     const scopeAt = (index:number) => {
       if(!scoped)return '';
+      if(slots?.[index])return hitScope(plan.rows[slots[index].index].component,action);
       const id=component.nativeHits?.[index]?.[1] ?? (index===component.hits-1 ? component.finalElement?.id : undefined);
       return hitScope(id===undefined?component:{...component,nativeElementId:id},action);
     };
@@ -368,11 +371,6 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         battle.dispatch({ kind: 'heal', actor, skill, action, target: actor });
       }
     }
-    // 第四段和精准防御的状态包在第二组唯一的一击上。交错重放时按帧序推进，
-    // 再把快照分回原行；手填错开时间或只录入部分行时只认实际录入的状态包。
-    const pair=pairs?.get(index);
-    const thorns=pair && contactEvents(skill,plan.rows[pair.next].component,action)?.thorns===1
-      ? pair.slots.findIndex(s=>s.index===pair.next)+1 : interleaved?.has(index) ? undefined : contacts?.thorns;
     if(signal?.kind==='hellfire'){
       if(signal.spent)battle.dispatch({kind:'hellfire',actor,cast,action,skill,target:'spent',count:signal.spent});
       const count=signal.beforeContact?signal.gained:signal.refill;
@@ -390,12 +388,15 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       const resonance=personalResonance(component.element,component.mark?.perMark?Math.min(1,count):count);
       for (let hit = 1; hit <= component.hits; hit++) {
         journal?.hit(hit);
+        const slot=slots?.[hit-1],source=slot?plan.rows[slot.index]:row,local=slot?.hit??hit;
+        const actual=source.component;
+        const triggers=source===row?contacts:contactEvents(skill,actual,action);
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
           damageType: component.type, element: component.element, inventory };
         const events = battle.dispatch({ kind: 'hit', ...contact });
         if(hit===1&&signal?.kind==='hellfire'&&!signal.beforeContact&&signal.gained)
           battle.dispatch({kind:'hellfire',actor,cast,action,skill,target:'gained',count:signal.gained});
-        if(component.nativeElementId===199003210 || component.nativeElementId===108003133&&hit===1)
+        if(actual.nativeElementId===199003210 || actual.nativeElementId===108003133&&local===1)
           battle.dispatch({kind:'skillEffect',actor,cast,action,skill});
         // 三箭读同一份命中时库存；额外箭只触发直击，不额外生成通用命中。
         if (trackHeavy && !summon && !component.secondary && action === '重击' && component.type === 'normal') {
@@ -405,9 +406,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         if (events.length > 1 && events.some(e => e.kind === 'shield' && e.skill === '11100132')) {
           chaseShieldRows.push(row.parent + 1);
         }
-        if (hit===thorns) battle.dispatch({ kind: 'thorns', ...contact, target: 'hit' });
-        if (contacts?.fourthBasic) battle.dispatch({ kind: 'fourthBasic', ...contact });
-        if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && start && hit === 1)) {
+        if (local===triggers?.thorns) battle.dispatch({ kind: 'thorns', ...contact, target: 'hit' });
+        if (triggers?.fourthBasic) battle.dispatch({ kind: 'fourthBasic', ...contact });
+        if (triggers?.shadow === 'each' || (triggers?.shadow === 'first' && start && hit === 1)) {
           battle.dispatch({ kind: 'soulShadow', ...contact, actor: 'summon' });
         }
         if (signal?.afterHit === hit) {
@@ -418,14 +419,14 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
             battle.dispatch({kind:'inventory',actor,cast,inventory});
           }
         }
-        if (!summon && component.type === 'normal' && healsAfterHit(component, hit)) {
+        if (!summon && actual.type === 'normal' && healsAfterHit(actual, local)) {
           const prior = heals[heals.length - 1];
-          if (prior?.row === row.parent + 1 && prior.skill === skill && prior.element === component.nativeElementId && prior.state === state) prior.count++;
-          else heals.push({ hp, row: row.parent + 1, skill, time: row.time, element: component.nativeElementId, count: 1, state });
+          if (prior?.row === source.parent + 1 && prior.skill === skill && prior.element === actual.nativeElementId && prior.state === state) prior.count++;
+          else heals.push({ hp, row: source.parent + 1, skill, time: source.time, element: actual.nativeElementId, count: 1, state });
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });
         }
-        if (contacts?.enhancedHeavy) battle.dispatch({ kind: 'enhancedHeavy', ...contact });
-        if (contacts?.finish && contacts.finishIndex===hit-1) battle.dispatch({kind:contacts.finish,actor,skill,cast,action});
+        if (triggers?.enhancedHeavy) battle.dispatch({ kind: 'enhancedHeavy', ...contact });
+        if (triggers?.finish && triggers.finishIndex===local-1) battle.dispatch({kind:triggers.finish,actor,skill,cast,action});
         if (broken) battle.dispatch({ kind: 'brokenHit', ...contact });
         else if (row.breakAfterHit === hit && options.breakable !== false) {
           broken = true;
@@ -449,6 +450,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
             attributes:{[resonance.attr]:resonance.bp}}});
           previous=-1;
         }
+        if(slots&&local===actual.hits&&triggers?.finish&&triggers.finishIndex===undefined&&!fullRelease)
+          battle.dispatch({kind:triggers.finish,actor,skill,cast,action:triggers.enhancedBasic?'强化普攻':action});
         const next = current(scopeAt(hit));
         if(component.nativeElementId===107001138 && component.heldVariant && resources.before.风>=3) {
           parts.push({component:lumiHit({...component,hits:1},hit-1,resources.before.风),state});
@@ -472,7 +475,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       }
     }
     // 只认有原生标识的末击。玩家把轴截在中间段，不能据此判定最后一击命中。
-    if (!row.skipped && component.type === 'normal' && !summon) {
+    if (!slots && !row.skipped && component.type === 'normal' && !summon) {
       if (contacts?.finish&&contacts.finishIndex===undefined&&!fullRelease) battle.dispatch({ kind: contacts.finish, actor, skill, cast, action: contacts.enhancedBasic ? '强化普攻' : action });
     }
     journal?.hit();

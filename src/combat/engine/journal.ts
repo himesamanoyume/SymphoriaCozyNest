@@ -2,6 +2,7 @@ import type { AxisSource, EffectProgram } from '../rules/axisEffects';
 import type { ActiveBonus } from '../rules/supportGear';
 import type { StateChange } from './events';
 import { eventNames } from './conditionText';
+import { hitOrder } from './interleaved';
 
 export interface AxisChange extends StateChange {
   source?: AxisSource;
@@ -17,12 +18,6 @@ export function createJournal(program: EffectProgram) {
   let index = -1, localHit: number | undefined;
   // 交错组的事件沿局部帧顺序推进，日志按同一组槽位归回编辑行，不能按原始循环下标标错命中。
   const order = new Map<number, { index: number; hit: number }[]>();
-  function pair(first: number, second: number, slots: { index: number }[]) {
-    let a = 0, b = 0;
-    const assigned = slots.map(slot => ({ index: slot.index, hit: slot.index === first ? ++a : ++b }));
-    order.set(first, assigned.slice(0, a));
-    order.set(second, assigned.slice(a));
-  }
   function push(change: StateChange, source = owners.get(change.status) ?? sources.get(change.status.split(':')[0])) {
     const slot = localHit ? order.get(index)?.[localHit - 1] : undefined;
     const line = slot?.index ?? index;
@@ -35,7 +30,8 @@ export function createJournal(program: EffectProgram) {
     push({ status: effect.status, before, after, time, cause: after ? 'grant' : 'expire',
       event: bonus.refreshOnHeal && after ? 'heal' : undefined }, effect.source);
   }
-  return { changes, push, transfer, pair,
+  return { changes, push, transfer,
+    pair(first:number,second:number,slots:{index:number}[]) { return hitOrder(first,second,slots,order); },
     row(i: number) { index = i; localHit = undefined; },
     hit(hit?: number) { localHit = hit; },
   };

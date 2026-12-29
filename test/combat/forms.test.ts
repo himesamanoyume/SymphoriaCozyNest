@@ -230,6 +230,9 @@ it('炽腾只授权一次派生，只有实际执行的连续戳刺回能，末�
   expect(result.axisResult.rows.filter(r => r.blocked)).toHaveLength(4);
   expect(result.axisResult.rows.filter(r => r.blocked).every(r => r.damage === 0 && !r.parts?.length)).toBe(true);
   expect(result.axisResult.rows[echo.length + 3].snapshot!.panel['29'] ?? 0).toBe(0);
+  expect(result.axisResult.rows[echo.length + 2].snapshot!.panel['29']).toBe(2000);
+  const delayed=run([...echo,...heavy.slice(0,3),{...heavy[3],delayMs:1}]);
+  expect(delayed.axisResult.rows[echo.length+2].snapshot!.panel[29]??0).toBe(0);
   expect(result.axisResult.final!.panel['29']).toBe(2000);
   expect(result.axisResult.final!.panel['1229']).toBe(400);
   expect(result.axisResult.production).toEqual({ 风: 1 });
