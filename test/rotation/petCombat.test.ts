@@ -65,6 +65,29 @@ it('两页逐档对照全部直伤奇波的首发期望，排轴另结算命中�
   expect(mismatches).toEqual([]);
 });
 
+it('先制之牙、机灵可爱、利落与稳健按各击时间跨过入战和入场边界',()=>{
+  for(const [id,innate,start,offsets,label,active] of [
+    ['500020',null,15467,[450,533,617],'先制之牙',[true,false,false]],
+    ['500517',null,14000,[...Array(8).fill(650),2333],'机灵可爱',[...Array(8).fill(true),false]],
+    ['500186','532056',14433,[417,450,500,533,567,600,817,883,950],'利落',[true,true,true,true,false,false,false,false,false]],
+    ['500025','532062',9417,[383,583,783,983,1183,1383],'稳健',[false,true,true,true,true,true]],
+    ['500025','532062',14017,[383,583,783,983,1183,1383],'稳健',[true,true,true,false,false,false]],
+  ] as const){
+    const {input,build,pet,panel}=sample(id,100,innate);
+    const direct=evaluatePetTechnique(builds,id,pet,build,()=>target,{allElement:0,attributes:{},facts:{elapsed:start/1000}});
+    const run=simulateRotation({...input,segments:[{...realCast(id,build)[0],delayMs:start}]});
+    const hits=run.rows.filter(r=>r.type==='normal'&&!r.derived);
+    expect(hits.map(h=>h.timeMs-start),id).toEqual(offsets);
+    expect(direct.parts.flatMap(p=>Array(p.component.hits).fill(p.outcomes[0].labels.some(s=>s.startsWith(label)))),id).toEqual(active);
+    for(const [i,r] of hits.entries()){
+      const value=r.calculations![0].panel;
+      if(id==='500020')expect(value[29]??0).toBe((panel.totals[29]??0)+(active[i]?4000:0));
+      else expect(value[1],id).toBeCloseTo(panel.totals[1]+panel.base[1]*(active[i]?id==='500517'?.14:.05:0),6);
+    }
+    expect(direct.total,id).toBe(run.totalDamage);
+  }
+});
+
 it('幸运持续十秒，到期后的种子、燃烧区域与球形闪电回到无增幅分支',()=>{
   for(const [id,stop,total] of [['500819',1317,4],['500820',2417,5],['500085',2400,10],['500249',5017,40]] as const){
     const {input,pet,build}=sample(id,100,null,'533824');

@@ -3,6 +3,7 @@ import { basisValue, computeHeal, computeShield } from '../../logic/damage';
 import type { FactorDef } from '../../logic/petBuild';
 import type { DamageBasis } from '../../logic/skills';
 import { petCondition } from '../rules/petConditions';
+import { petShieldFrames } from '../rules/petTiming';
 import type { PetCastFacts } from '../rules/petProgram';
 
 interface Recovery {
@@ -75,8 +76,9 @@ export function conditionalRecovery(skill: string, panel: Readonly<Record<string
 export function petRecovery(skill: string, panel: Readonly<Record<string, number>>, factors: readonly FactorDef[], facts?: PetCastFacts, level = 5) {
   const effects = programs[skill]?.[level - 1]?.recovery ?? [];
   const bonus = techniqueBonus(factors, facts);
-  // 进战鲁莽仅作用于轴首防御力，不降低永久面板；常驻鲁莽已在 computePetPanel 计入。
-  const totals = { ...panel, '23': bonus, '3': (panel['3'] ?? 0) - ((facts?.elapsed ?? 0) < 15 && factors.some(f => f.id === '531053') ? 45 : 0) };
+  // 唯一按防御力结算的盾在第20帧注入，进战鲁莽在该时点仍有效才减防。
+  const shieldAt=Math.round((facts?.elapsed??0)*1000)+Math.round((petShieldFrames[skill]??0)*1000/60);
+  const totals = { ...panel, '23': bonus, '3': (panel['3'] ?? 0) - (shieldAt < 15000 && factors.some(f => f.id === '531053') ? 45 : 0) };
   return effects.map((effect, index) => {
     const basis = effect.basis as DamageBasis;
     const unit = effect.kind === 'shield' ? computeShield(basisValue(totals, basis) * effect.ratio / 100,totals)

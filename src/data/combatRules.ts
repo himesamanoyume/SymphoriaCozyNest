@@ -3,6 +3,7 @@ import type { AffixEntry, Equipment, HeroData, MainStat } from '../logic/loadout
 
 // 来自同一批客户端表。两页和求解 Worker 共用，不需为毕业搭配下载整份排轴数据。
 export const combatVersion = rules.version;
+export const petTimings:Readonly<Record<string,import('../rotation/types').RotationTiming>>=rules.petTimings;
 export const damageTags:Readonly<Record<number,readonly number[]>>=rules.precision.damageTags;
 export const petScales:Readonly<Record<string,Record<string,{
   source:string; element:number; formula:number; levels:readonly (readonly number[])[];

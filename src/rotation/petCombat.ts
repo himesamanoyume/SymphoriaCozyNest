@@ -5,7 +5,7 @@ import { computeDamage, mergeTeamMods } from '../logic/damage';
 import { resolvedAttributes } from '../logic/effects';
 import { petEffectAt, petStopEffects } from '../logic/petEffects';
 import { executeComponent } from '../logic/petOutput';
-import { addPetAttributes, insightChance, insightLabel, luckyProbability, luckyLabel, openingBranches, priorTechnique, readsTags, type TargetTags, type PetOpening } from '../combat/rules/petOpening';
+import { addPetAttributes, insightChance, insightLabel, luckyProbability, luckyLabel, openingBranches, petTimedAttributes, priorTechnique, readsTags, type TargetTags, type PetOpening } from '../combat/rules/petOpening';
 import { conditionalParts, petContactRules, techniqueTiming, windDanceCaps } from '../combat/rules/petHits';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { petPrograms } from '../combat/rules/petProgram';
@@ -201,16 +201,14 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
   const direct=new Map<string,PetPart[]>();
   const program=petPrograms[skill]?.[level-1];
   const source=joint ? undefined : petEffectAt(skill,level);
-  const fieldSeconds=Math.max(0,start-(history.entered??0))/1000;
   const field=traits.find(t=>t.id==='5101401'||t.id==='5101514');
   if(labels.has('533824'))labels.set('533824',luckyLabel);
   if(labels.has('5101642'))labels.set('5101642',insightLabel);
   const applicable=factors.filter(f=>f.id!=='536005'&&!/^53205[012]$/.test(f.id)&&!(joint&&/^5320(3[89]|40|4[789])$/.test(f.id)));
   const calculate=(panel:Record<string,number>,target:TargetProfile,mods:TeamMods,tags:TargetTags|undefined,at=impact)=>{
     const total={...panel};
-    const factor=techniqueFactor(applicable,{mark:false,thunder:false,ailment:false},facts);
-    if(field?.id==='5101401') addPetAttributes(total,base,petCondition(field.id,{elapsed:fieldSeconds})?.attributes??{});
-    if(field?.id==='5101514' && fieldSeconds<16) addPetAttributes(total,base,{1001:1400,222:1400});
+    const factor=techniqueFactor(applicable,{mark:false,thunder:false,ailment:false},{elapsed:at/1000});
+    if(field)addPetAttributes(total,base,petTimedAttributes(field.id,at,history.entered)??{});
     if (factor?.opening) addPetAttributes(total,base,factor.opening);
     const prior=priorTechnique(traits.filter(t=>t.id==='5101616'),marks,[]);
     if (prior) addPetAttributes(total,base,prior.attributes);

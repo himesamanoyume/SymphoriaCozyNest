@@ -40,6 +40,7 @@ export function techniqueFactor(factors: readonly FactorDef[], supply?: PriorSup
   if (rule.prior && !supply?.[rule.prior === '雷' ? 'thunder' : rule.prior]) return;
   return {
     name: factor.name,
+    startSeconds: rule.startSeconds,
     opening: rule.opening,
     after: factor.id==='536005'?{seconds:30,limit:5}:/^53205[012]$/.test(factor.id)?{seconds:8,limit:1}:undefined,
     limit: rule.perContact ? 20 : rule.tenth ? 10 : 0,

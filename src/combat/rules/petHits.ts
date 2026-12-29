@@ -2,7 +2,7 @@ import type { DamageComponent } from '../../logic/skills';
 import type { PetSkill } from '../../logic/team';
 import { petSkillText } from '../../logic/petBuild';
 import { heatRoutes, hotAtBranch, petProgram, type PetCastFacts, type PetProgram } from './petProgram';
-import { contactFrames, petEventFrames, repeatWindows } from '../../data/combatRules';
+import { contactFrames, launchTracks, petEventFrames, repeatWindows } from '../../data/combatRules';
 import { petCondition } from './petConditions';
 
 const starTrait: Record<string, string> = { '50011701': '520180', '50011801': '520173', '50075301': '520181' };
@@ -155,7 +155,8 @@ export function cycleImpact(skill:string,part:DamageComponent,hit:number) {
   const ms=(frame:number)=>Math.round(frame*1000/60);
   const [stop,launch]=cycleFrames[skill];
   const round=Math.floor(hit/(part.hits/rounds));
-  const at=ms(launch)+offset+(round+Number(!immediate))*interval;
+  const shots=skill==='50000102'?launchTracks[skill].shots:undefined;
+  const at=ms(launch)+offset+(round+Number(!immediate))*interval+(shots?shots[hit%shots.length].delay:0);
   return {at,after:at-ms(stop)};
 }
 

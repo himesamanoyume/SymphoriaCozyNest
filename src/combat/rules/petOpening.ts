@@ -149,6 +149,14 @@ export function traitPanel(id: string, elapsed: number, prior: number) {
   return ownTraits[id];
 }
 
+// 这些条件随命中时刻改变；星光追加枚数、施放次数等仍在起手判定。
+export const petTimedSources=new Set(['5101306','5101514','5101401','531053','532062','532063','532064','520168']);
+export function petTimedAttributes(id:string,at:number,entered=0){
+  const elapsed=(id==='5101514'||id==='5101401'?Math.max(0,at-entered):at)/1000;
+  if(id==='531053')return at<15000?ownFactors[id]:undefined;
+  return traitPanel(id,elapsed,0)??petCondition(id,{elapsed})?.attributes;
+}
+
 export function openingBranches(panel: Panel, base: Panel, sources: readonly { id: string }[], opening: PetOpening, target: TargetProfile,
   chances?: Readonly<Record<string,number>>,impactMs?:number) {
   const applied: string[] = [];
@@ -158,10 +166,13 @@ export function openingBranches(panel: Panel, base: Panel, sources: readonly { i
   const prior = opening.facts?.priorTechniques ?? 0;
   for (const { id } of sources) {
     const rule = conditional[id];
-    if (id === '531053' && elapsed >= 15) continue;
+    if (petTimedSources.has(id)) {
+      const values=petTimedAttributes(id,impactMs??Math.round(elapsed*1000));
+      if(values){addPetAttributes(panel,base,values);applied.push(id);}
+      continue;
+    }
     const attrs = traitPanel(id, elapsed, prior) ?? ownFactors[id] ?? (rule?.when(target) ? rule.attributes : undefined);
-    const state = id==='520168' && impactMs!==undefined ? petCondition(id,{elapsed:impactMs/1000},target)
-      : opening.facts && petCondition(id, opening.facts, target);
+    const state = opening.facts && petCondition(id, opening.facts, target);
     if (attrs) addPetAttributes(panel, base, attrs);
     if (state?.attributes) addPetAttributes(panel, base, state.attributes);
     if (elements[id]) allElement += elements[id];

@@ -13,8 +13,9 @@ import { petStates } from '../combat/rules/petStates';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, targetMods, type EffectContext, type EffectSource } from './effects';
 import { fateTraits, fateWindow, petEffectAt, petEffectGroup, petExtraEffects, petStopEffects, petStopLayers, type PetWindow } from './petEffects';
-import { addPetAttributes, insightLabel, luckyAttributes, luckyLabel, luckyProbability, openingBranches, type PetOpening } from '../combat/rules/petOpening';
-import { ailmentContacts, contactLayers, cycleImpact, heatContact, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
+import { addPetAttributes, insightLabel, luckyAttributes, luckyLabel, luckyProbability, openingBranches, petTimedAttributes, petTimedSources, type PetOpening } from '../combat/rules/petOpening';
+import { ailmentContacts, contactLayers, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
+import { openingClock } from '../combat/rules/petTiming';
 
 export function petTechniqueDamage(pet: PetSkillData, facts?: PetOpening['facts']): DamageComponent[] {
   return techniqueParts(petTechniques(pet)[0], facts);
@@ -89,7 +90,8 @@ export function evaluatePetTechnique(
   }
   const supply=earlyThunder?{mark:true,thunder:true,ailment:!!opening.supply?.ailment}:opening.supply;
   const factor = techniqueFactor(panel.factors, supply, opening.facts);
-  if (factor?.opening&&!factor.after) addPetAttributes(panel.totals, panel.base, factor.opening);
+  const initialFactor=factor?.opening&&!factor.after&&!factor.startSeconds;
+  if (initialFactor) addPetAttributes(panel.totals, panel.base, factor.opening!);
   const bleed=bleedTiming[skill.id];
   const claw=traits.some(t=>t.id==='5101204');
   const dotTimes=traits.some(t=>contactDots.has(t.id))?ailmentContacts(skill.id,segments):undefined;
@@ -98,9 +100,8 @@ export function evaluatePetTechnique(
   const ambush=bleed&&!supply?.ailment&&panel.factors.find(f=>f.id==='536019');
   const sources = [...traits, ...panel.factors];
   const labels = new Map(sources.map(s => [s.id, 'title' in s ? s.title : s.name]));
-  const heat=labels.get('520168');
+  const dynamic=sources.filter(s=>petTimedSources.has(s.id));
   const startMs=Math.round((opening.facts?.elapsed??0)*1000);
-  const initialHeat=heat?petCondition('520168',opening.facts)?.attributes?.[7]??0:0;
   const lucky=panel.factors.some(f=>f.id==='533824');
   const priorCasts=opening.facts?.priorTechniques??0;
   const priorLuck=priorCasts+(opening.facts?.normalCasts??0);
@@ -115,7 +116,7 @@ export function evaluatePetTechnique(
   }
   const penalties=panel.factors.filter(f=>petStartPenalties[f.id]);
   if(labels.has('5101642'))labels.set('5101642',insightLabel);
-  const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
+  const { allElement, branches } = openingBranches(panel.totals, panel.base, sources.filter(s=>!petTimedSources.has(s.id)), opening, targetFor(segments[0].element));
   const prank = opening.facts?.randomDebuff && panel.factors.some(f => f.id === '533802')
     ? petCondition('533802', opening.facts)?.debuff : undefined;
   const targetAtCast = targetFor;
@@ -136,7 +137,7 @@ export function evaluatePetTechnique(
     ...priorDebuffs.filter(b => b.vulnerability?.all || b.vulnerability?.mitigationReduction || b.defenseReduction || b.flatDefenseReduction || segments.some(s => b.vulnerability?.elements[s.element] || b.vulnerability?.resistanceReduction?.[s.element]))
       .map(b => `队友奇波 · ${b.source} · ${b.title}`),
     ...b.applied.map(id => labels.get(id) ?? id), ...(Object.keys(own).length ? [skill.title] : []),
-    ...(prior ? [prior.label] : []), ...(factor?.opening&&!factor.after ? [factor.name] : []),
+    ...(prior ? [prior.label] : []), ...(initialFactor ? [factor.name] : []),
     ...(earlyThunder&&labels.has('5101620')?[`${labels.get('5101620')}（首击前获得雷印记）`]:[]),
     ...(payment?.criticalBonus ? [`消耗木印记，暴击伤害+${payment.criticalBonus / 100}%`] : []),
     ...(prank ? [`捣蛋鬼 · ${prank === 'defense' ? '目标防御降低480' : prank === 'attack' ? '目标攻击降低260' : '全属性易伤10%'}`] : []),
@@ -151,15 +152,22 @@ export function evaluatePetTechnique(
   const thunder=payment?.element==='雷'?personalResonance('雷',payment.count):undefined;
   const paidAt=payment ? petPaymentContacts[skill.id] : undefined;
   // 事件 5 从起手算八秒；事件 6 只能作用于停止后的命中。未给出前序时刻时按起手仍有效估算。
-  // 直接框都在八秒以内，按同帧先命中再结束；七个离体周期单独使用发射和停止时钟。
+  // 直接框同帧先命中再结束；离体周期单独使用发射和停止时钟。
+  const needsClock=!!(dynamic.length||lucky||factor?.startSeconds||factor?.after||penalties.length||windows.length||stops.length);
+  const clock=needsClock?openingClock(skill.id,segments):undefined;
   const windowAt=(part:DamageComponent,hit:number)=>{
-    const time=cycleImpact(skill!.id,part,hit),at=time?.at??0,after=time?.after??-1;
+    const time=clock?.(part,hit),at=time?.at??0,after=time?.after??-1;
     const attempts=lucky?(at<10000?priorLuck:0)+Number(after>=0&&after<10000):0;
     const count=factor?.after?Math.min(factor.after.limit,(at<factor.after.seconds*1000?priorCasts:0)+Number(after>=0&&after<factor.after.seconds*1000)):0;
     const active=new Map<string,PetWindow>();
     function keep(w:PetWindow){
       if((active.get(w.group)?.amount??-Infinity)<w.amount)active.set(w.group,w);
     }
+    function include(id:string,label:string,values?:Record<string,number>){
+      if(values)for(const [attribute,amount] of Object.entries(values))keep({group:`${id}:${attribute}`,label,attribute,amount});
+    }
+    for(const {id} of dynamic)include(id,labels.get(id)!,petTimedAttributes(id,startMs+at));
+    if(factor?.startSeconds&&startMs+at<factor.startSeconds*1000)include('entry',factor.name,factor.opening);
     for(const w of windows)if(w.until===undefined||at<w.until)keep(w);
     for(const e of stops){
       const duration=e.seconds?e.seconds*1000:Infinity;
@@ -204,13 +212,9 @@ export function evaluatePetTechnique(
       addPetAttributes(branch.panel, panel.base, { 7: 500 });
     }
     for (let left = segment.hits; left > 0;) {
-      const offset=heat?heatContact(skill.id,segment,segment.hits-left):undefined;
-      const heatDelta=(ms:number)=>(petCondition('520168',{elapsed:(startMs+ms)/1000})?.attributes?.[7]??0)-initialHeat;
-      const delta=offset===undefined?0:heatDelta(offset);
-      const crosses=offset!==undefined && left>1 && heatDelta(heatContact(skill.id,segment,segment.hits-1)??offset)!==delta;
       const hit=segment.hits-left;
-      let group = claw || dotTimes || contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : left;
-      if(group>1&&(lucky||factor?.after||penalties.length||windows.length||stops.length)&&cycleImpact(skill.id,segment,hit)){
+      let group = claw || dotTimes || contacts < max || (thunder && paidAt && contacts < paidAt) ? 1 : left;
+      if(group>1&&clock){
         const current=windowAt(segment,hit);
         for(let n=1;n<group;n++){
           const next=windowAt(segment,hit+n);
@@ -227,7 +231,6 @@ export function evaluatePetTechnique(
       if(paidAt&&strength&&timing!=='beforeTechnique'&&contacts>=paidAt)contactAttributes.push({1229:strength});
       if(payment?.element==='水'&&paidAt&&contacts>=paidAt)
         mods=mergeTeamMods(mods,{defenseReduction:waterResonance.reduction});
-      if(delta)contactAttributes.push({7:delta});
       const bonus = factor?.attack(contacts);
       if (bonus) contactAttributes.push({ 1001: bonus });
       if (contacts) for (const effect of triggers) {
@@ -246,7 +249,7 @@ export function evaluatePetTechnique(
         for (const attrs of contactAttributes) addPetAttributes(totals, panel.base, attrs);
         const result = directPetResult(component, totals, panel.level, target, mods);
         const applied=applyShadow||applyAmbush?[...branch.labels,...applyShadow?[shadow.title]:[],...applyAmbush?[ambush.name]:[]]
-          :delta && heat && !initialHeat?[...branch.labels,heat]:branch.labels;
+          :branch.labels;
         return [{ result, labels: factor && bonus ? [...applied, `${factor.name} · 攻击力+${bonus / 100}%`] : applied,
           probability: branch.probability }];
       });

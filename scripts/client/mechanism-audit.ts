@@ -17,6 +17,8 @@ import {computeDamage,DEFAULT_TARGET,enemyBreakBonus} from '../../src/logic/dama
 import {executeComponent} from '../../src/logic/petOutput';
 import {heatRoutes,petPrograms} from '../../src/combat/rules/petProgram';
 import {ailmentContacts,cycleFrames,petPaymentContacts,techniqueParts} from '../../src/combat/rules/petHits';
+import {openingClock} from '../../src/combat/rules/petTiming';
+import {petTimings} from '../../src/data/combatRules';
 import {petTechniques} from '../../src/logic/team';
 import {bleedTiming,contactDots} from '../../src/combat/rules/petSecondary';
 import {insightChance} from '../../src/combat/rules/petOpening';
@@ -1972,6 +1974,24 @@ verify(clawChecks.length===30&&clawChecks.reduce((n,c)=>n+c.times.length,0)===25
   refs(510120402,5101204,0).some(r=>r.route.endsWith('get_triggerEffectList[0].get_targetElementUID')),'六种撕裂之爪触发及逐击分母');
 const auditedContacts=new Map(petAudit.map(p=>[p.id,p.branches]));
 const auditedBursts=new Map(burstAudit.map(p=>[p.id,p.evidence]));
+const openingTimes=petAudit.flatMap(({id,pet})=>{
+  verify(same(petTimings[id],data.skills[id]),`轴首特技播放器 ${id}`);
+  const fps=fpsBySkill.get(id)!;
+  const direct=auditedContacts.get(id)?.find(b=>b.player===0&&b.agrees);
+  const expected=auditedBursts.get(id)?.map(b=>b.expected.map(list=>list.map(([at])=>at)))??
+    (direct?[direct.expected.map(list=>list.map(([f])=>Math.round(f*1000/fps)))]:[]);
+  return expected.flatMap((tiers,player)=>tiers.flatMap((times,i)=>{
+    const level=data.joint!.pets[pet].levels[i];
+    if(!level)return [];
+    const skill=petTechniques(catalog.pets[pet],level)[0];
+    const parts=techniqueParts(skill,{elapsed:player*20,fateReady:!!player});
+    const clock=openingClock(skill.id,parts);
+    const actual=parts.flatMap(p=>Array.from({length:p.hits},(_,j)=>clock(p,j)?.at)).sort((a,b)=>a!-b!);
+    if(id===50024901)times=[...times,...Array.from({length:40},(_,j)=>Math.round(175*1000/fps)+(Math.floor(j/5)+1)*1250)].sort((a,b)=>a-b);
+    verify(same(times,actual),`轴首属性逐击时间 ${id}/${player}/${i+1} ${times.slice(0,4)} / ${actual.slice(0,4)}`);
+    return [{id,player,level,hits:times.length}];
+  }));
+});
 const dotContacts=petAudit.flatMap(({id,pet})=>{
   const trait=catalog.builds.pets[pet].traits.find(t=>contactDots.has(t.id));
   if(!trait)return [];
@@ -2119,7 +2139,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalListeners,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,clawChecks,dotContacts,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
+  healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,clawChecks,dotContacts,openingTimes,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   nestedProperties,prankSelection,insightChecks,castEvents,lightningMasks,hitFlags,nebula:raw.nebula,tagConditions,targetTags,jointProcs,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
