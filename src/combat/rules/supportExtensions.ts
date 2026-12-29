@@ -19,8 +19,8 @@ const heavy = (title: string) => action(title, '重击', title, '派生重击完
 /** 资源账和准备期回放共用扩展动作定义。新增动作必须给出名称、实际施放种类及次数，不能按技能页的主动作兜底。 */
 const rules: Record<Extension, ExtensionRule> = {
   mightBasics: { label: '两段普攻叠威势', resolve: mightCast },
-  guardShield: action('精准防御反击盾', '精准防御', '卡塔露 · 精准防御反击', '反击命中后获得护盾。'),
-  heavyShield: action('重击反击盾', '重击', '卡塔露 · 重击反击', '反击命中后获得护盾。'),
+  guardShield: action('精准防御反击盾', '精准防御', '卡塔露 · 精准防御反击', '反击开始时获得护盾。'),
+  heavyShield: action('重击反击盾', '重击', '卡塔露 · 重击反击', '反击开始时获得护盾。'),
   tigerBasics: action('五段普攻', '普攻', '忒拉拉 · 普攻至第五段', '第五段命中可消耗1枚火印记，造成1次超限伤害并获得炽腾。', 5),
   igniteHeavy: action('炽腾派生', '重击', '忒拉拉 · 炽腾派生重击', '消耗炽腾，持续长按，命中治疗自身，可消耗1枚火印记造成1次超限伤害。'),
   bondBasics: action('普攻至第五段', '普攻', '涂山小玉 · 普攻至第五段', '普通形态第五段命中，获得1枚风印记。', 5, { 风: 1 }),

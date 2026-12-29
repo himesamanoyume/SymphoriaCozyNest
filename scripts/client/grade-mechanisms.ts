@@ -59,7 +59,7 @@ link('108003:1', ['拥有「蓄电」效果时施放蓄力重击第三段，每�
 link('108003:4', ['下次施放蓄力重击后，全队超限强度提高15%，持续24秒'], '星决后首次有效蓄力释放时消耗许可，不按球体放电重复触发', 'contactEvents', 'mainSkillProgram:10800313', 'applySupportActions');
 link('108003:6', ['拥有「蓄电」效果时，自身雷属性伤害提高20%'], '星鸣或星决后取得蓄电，满蓄后移除', 'electricActions', 'mainSkillProgram:10800301');
 link('108005:6', ['星鸣技提供的使敌方所受伤害提高的效果，提升至20%'], '仅持技能盾且末击实付，替换基础10%', 'shield', 'mainSkillProgram:10800512', 'preparedSkills');
-link('108005:6', ['星携技提供的攻击力增幅，提升至卡塔露基础防御力的40%'], '离场持盾，按来源基础防御40%给主控固定攻击', 'inheritedShield', 'applySupportActions');
+link('108005:6', ['星携技提供的攻击力增幅，提升至卡塔露基础防御力的40%'], '离场持盾，公式2052按来源自身常驻防御40%给主控固定攻击', 'inheritedShield', 'applySupportActions');
 link('109001:1', ['末音造成的雷属性伤害提高25%'], '仅本人入场时授予', 'mainSkillProgram:10900161');
 link('109001:2', ['末音造成超限伤害时，自身超限强度提高20%，持续15秒，并恢复3点星决蓄能'], '按实际超限命中刷新个人强度和回能', 'mainSkillProgram:10900161', 'contactRecovery', 'supportRecovery');
 link('109001:4', ['末音消耗风印记或雷印记时，对应的属性伤害增幅提高20%，持续10秒'], '分别读取实际支付的属性，不互相代替', 'mainSkillProgram:10900161');

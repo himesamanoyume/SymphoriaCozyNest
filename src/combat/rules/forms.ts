@@ -243,7 +243,7 @@ const shield: RuleFactory = (grade, casts, entries) => {
         shieldUntil = grade >= 1 ? Infinity : (action.time ?? 0) + 24;
         action.shield = shield;
         action.note = shield === 'ultimate' ? '星决施放时获得独立护盾，可与反击盾并存。'
-          : '反击末组命中后获得护盾，重击与精准防御共用一层，重复获得按刷新估算。';
+          : '反击开始时获得护盾，重击与精准防御共用一层，重复获得按刷新估算。';
       }
     },
   };

@@ -319,7 +319,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       for (let i = 0; i < count; i++) battle.dispatch({ kind: 'heal', actor, skill, cast, action, target: actor });
       // 无时间戳时，艾妮丝只计注入帧的首跳，活力之灵不预付首跳。
       if (!timed && ((skill === '11200213' && action === '星决技') || (skill === '10800222' && action === '星携技'))) battle.uncertain.add(`${skill}:healTime`);
-      if (row.shield === 'ultimate') battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
+      if (row.shield) battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
       if (contacts?.enhancedBasic) {
         battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
@@ -423,9 +423,6 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     // 只认有原生标识的末击。玩家把轴截在中间段，不能据此判定最后一击命中。
     if (!row.skipped && component.type === 'normal' && !summon) {
       if (contacts?.finish) battle.dispatch({ kind: contacts.finish, actor, skill, cast, action: contacts.enhancedBasic ? '强化普攻' : action });
-      if (row.shield === 'heavy' || row.shield === 'guard') {
-        battle.dispatch({ kind: 'shield', actor, skill, cast, action: '卡塔露护盾', target: actor });
-      }
     }
     journal?.hit();
     if(!row.skipped&&component.castGroup==='19900812:follow') battle.dispatch({kind:'mapleDamage',actor,cast,action,skill});

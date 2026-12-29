@@ -331,7 +331,9 @@ const snapshotAudit={damage:snapshotByType('ConfigTDamageElementParams'),dot:sna
 const snapshots=[...snapshotAudit.damage,...snapshotAudit.dot].sort((a,b)=>a-b);
 const snapshotSources=raw.inventory.filter(e=>e.snapshot==='true').map(e=>({el:e.el,source:e.damageSource,row:e.row,
   enabled:unique(e.refs.filter((r:Ref)=>r.enabled&&active(r.skill)).map((r:Ref)=>`${r.skill}:${r.player}:${r.frame}`))}));
-verify(snapshotSources.filter(s=>s.source==='0'&&snapshots.includes(s.el)).length===22,'快照直伤及持续伤害来源类型');
+verify(snapshotSources.filter(s=>s.source==='0'&&snapshots.includes(s.el)).length===22,'快照伤害、治疗及持续伤害来源类型');
+verify(same(snapshotAudit.damage.filter(id=>object(id).damageType==='5'),[112002099])&&object(112002099).formula===104&&object(112002099).params[0]===600&&
+  pcFormula.get(104)?.functionOutput==='(self.MAXHP[0]*A)/10000','艾妮丝全队治疗快照');
 const sorted=(a:number[])=>[...a].sort((x,y)=>x-y);
 verify(same(snapshotAudit.damage,sorted([295,18001003,18009045,18009046,18009066,18009076,18009077,18011027,18011054,112002099]))&&
   same(snapshotAudit.dot,sorted([14001,14002,14003,14004,30101604,50901604,500007078,500602035,600002015,600002016,600002017,600002018]))&&
@@ -342,7 +344,7 @@ verify([14001,14002,14003,14004,500602035].every(id=>snapshots.includes(id)),'�
 const residueIds=[421,422,423,424,425,426,427,428,429,430];
 const residueAttrs=[62,67,66,63,65,64,68,69,70,61];
 const refKey=(r:Ref)=>`${r.skill}:${r.player}:${r.frame}`;
-const liveRefs=(el:number)=>(object(el).refs??[]).filter((r:Ref)=>r.enabled);
+const liveRefs=(el:number):Ref[]=>(object(el).refs??[]).filter((r:Ref)=>r.enabled);
 const asset499Skills=[11200113,11200141,50081501,50081601];
 verify(same(unique(raw.residueAssets.filter(r=>r.el===499).map(r=>r.skill)).sort(),asset499Skills)&&
   same(raw.residueAssets.filter(r=>r.skill===50081601).map(r=>r.path),['resources.get_skillResourceMaps[0].get_elements[14]','resources.get_skillResourceMaps[1].get_elements[9]']),'暗属性 overdrive 资源映射 ast_499');
@@ -441,6 +443,23 @@ for(const [id,trigger] of [[50029301,500293101],[50029401,500294001],[50029501,5
       cold.weak===data.weakBreak[water.el]&&same(cold.sp,hot.sp)&&same(hot.sp,[0,0,9999]),`高热共用资源 ${id}/${lv}`);
     heatChecks.push({id,lv,trigger,check:route.check,water:water.el,fire:fire.el,first:fire.frame,interval:fire.interval,weak:hot.weak,sp:hot.sp});
   }
+}
+const directFrames=(el:number,skill:number,player=0)=>refs(el,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route)).map(r=>r.frame);
+const shieldClock=[[10800510,2,108005424],[10800549,1,108005424],[10800513,0,108005425]].map(([skill,player,el])=>({
+  skill,player,shield:directFrames(el,skill,player),marker:directFrames(108005428,skill,player)}));
+verify(shieldClock.every(t=>same(t.shield,[0])&&same(t.marker,[1]))&&same(directFrames(650,10800513),[230]),'卡塔露实际反击、星决、冷却标记和地印');
+const shieldTrigger=object(108005179),shieldCooldown=object(108005180);
+verify(shieldTrigger.triggerInv==='10000'&&same(raw.conditions.filter(t=>t.skill===10800561&&t.path.startsWith(shieldTrigger.path+'.')).map(t=>t.params),[[7,108005428,0,0]])&&
+  raw.triggerEffects.some(t=>t.skill===10800561&&t.path===shieldTrigger.path+'.get_triggerEffectList[0]'&&t.target===15&&t.type===0)&&
+  shieldCooldown.path.startsWith(shieldTrigger.path+'.get_triggerEffectList[0].get_targetElementUID.')&&shieldCooldown.recoverType==='3'&&shieldCooldown.formula===5&&shieldCooldown.params[0]===-1,'持盾全队减秒、目标及冷却');
+verify(pcFormula.get(24)?.functionOutput==='(source.DEF[4]*A)/10000'&&pcFormula.get(2052)?.functionOutput==='(source.DEF[4]*A)/10000+H'&&
+  [108005401,108005151,108005402,108005160].every((id,i)=>{
+    const e=object(id);return e.condition===24&&e.formula===12&&e.teamShield==='true'&&e.snapshot==='false'&&same(e.params.slice(0,2),[i<2?20000:40000,i%2?24000:-1]);
+  }),'四种团队盾公式、时限与来源');
+for(const [parent,id,amount,group] of [[108005438,108005150,2000,1],[108005439,108005422,4000,2]]){
+  const e=object(id),r=refs(parent,10800522,0)[0];
+  verify(r.frame===0&&r.recipient==='1'&&r.group===group&&object(parent).time==='24000'&&e.path.startsWith(object(parent).path+'.get_injectElementDataList[0].')&&
+    e.attr===1&&e.mode==='1'&&e.formula===2052&&e.params[0]===amount&&e.params[7]===0,`卡塔露离场按来源防御加攻 ${id}`);
 }
 const mapleClock={
   grants:liveRefs(199008401).map(r=>[r.skill,r.player,r.frame]),
@@ -1524,7 +1543,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

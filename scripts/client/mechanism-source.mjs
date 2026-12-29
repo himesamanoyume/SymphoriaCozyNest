@@ -46,7 +46,7 @@ export function collectMechanisms(db) {
   const residueAssets=[],residueParams=new Map();
   const secondList=new Map(),zeroDispatch=new Map();
   const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[],collisions=[],triggerSkills=[],zeroConditions=[];
-  const forceBreak=[],bulletActions=[];
+  const forceBreak=[],bulletActions=[],conditions=[],triggerEffects=[];
   let row=0,track,behavior,slotCount=0,specialStates=0;
   for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
     row++;
@@ -143,13 +143,22 @@ export function collectMechanisms(db) {
       const f=fields(text.split(';'));
       zeroConditions.push({skill:+id,path,row,params:[1,2,3,4].map(i=>+f['conditionParam'+i])});
     }
+    if(source==='skill'&&type.endsWith('.ConfigTriggerElementCondition')&&path.includes('.get_triggerConditionList[')) {
+      const f=fields(text.split(';'));
+      conditions.push({skill:+id,path,row,params:[1,2,3,4].map(i=>+f['conditionParam'+i])});
+    }
+    if(source==='skill'&&type.endsWith('.ConfigTriggerElementEffect')&&path.includes('.get_triggerEffectList[')) {
+      const f=fields(text.split(';'));
+      triggerEffects.push({skill:+id,path,row,target:+f.targetType,type:+f.effectType});
+    }
     if(type.endsWith('ElementParams') && text.includes('get_elementConfigId=')) {
       const f=fields(text.split(';')),el=+f.elementConfigId;
       if(!el) continue;
       const obj={el,source,id:+id,row,type:type.split('.').at(-1),path,name:f.elementName,attr:+f.attributeID||undefined,
         mode:f.calculateType,time:f.time??f.duration,max:f.combineNumber,skill:f.skillID,index:f.subSkillIndex,
         floor:f.lockBreakPercent,canBreak:f.canBreak,counter:f.triggerCounter,frequency:f.triggerFrequency,immediate:f.timeExeFirstFrame,period:f.triggerParam2,consume:f.consume,minimum:f.consumeLayerNum,maximum:f.consumeLayerMaxNum,
-        checkTarget:f.checkTarget,judgment:f.judgmentType,snapshot:f.snapshot,damageSource:f.damageSourceType,
+        checkTarget:f.checkTarget,judgment:f.judgmentType,snapshot:f.snapshot,damageSource:f.damageSourceType,damageType:f.damageType,
+        triggerInv:f.triggerInv,teamShield:f.teamShield,recoverType:f.recoverType,inherit:f.inherit,removeOnEnd:f.removeElementOnEnd,
         unit:f.summonUnitId,life:f.summonLifeTime,count:f.summonCount,delay:f.summonDelayTime,cap:f.summonTotalMaxCount};
       nodes.set(`${source}:${id}:${path}`,obj);
       const key=`${el}:${f.pointerOffset}:${type}`;
@@ -189,5 +198,5 @@ export function collectMechanisms(db) {
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
   const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
   return {row,slotCount,diagnostics,secondList,zeroDispatch,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
-    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,bulletActions,inventory,triggerSkills,zeroConditions,residueAssets,residueParams,specialStates,forceBreak};
+    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,bulletActions,inventory,triggerSkills,zeroConditions,conditions,triggerEffects,residueAssets,residueParams,specialStates,forceBreak};
 }

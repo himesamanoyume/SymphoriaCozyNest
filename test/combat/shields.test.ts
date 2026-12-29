@@ -26,16 +26,18 @@ it('创建数值盾按受盾与强效相加再乘施盾，先向下取整、最�
   expect(computeShield(100,{122:2000})).toBe(120);
 });
 
-it('反击盾末组之后才生效，精准防御读基础防御，重击读常驻防御；两类反击刷新，星决共存不翻倍', () => {
+it('反击起手授盾，精准防御和重击共用来源常驻防御；两类反击刷新，星决共存不翻倍', () => {
   const result = run(4, ['108005102', '108005104', '108005156', '108005157', '108005152', '108005154', '108005158'], '10170');
   const { stats, axisResult: { rows } } = result;
-  expect(rows.map(r => r.shield)).toEqual([undefined, 'heavy', undefined, 'guard', 'ultimate', undefined, undefined]);
-  expect(rows.map(r => r.snapshot!.panel['21'])).toEqual([0, 0, 1000, 1000, 1000, 1000, 1000]);
-  expect(rows[1].note).toContain(`理论盾量 ${Math.floor(stats.totals['3'] * 2)}`);
-  expect(rows[3].note).toContain(`理论盾量 ${Math.floor(stats.whiteTotals['3'] * 2)}`);
+  expect(rows.map(r => r.shield)).toEqual(['heavy', undefined, 'guard', undefined, 'ultimate', undefined, undefined]);
+  expect(rows.map(r => r.snapshot!.panel['21'])).toEqual(Array(7).fill(1000));
+  expect(rows[0].note).toContain(`理论盾量 ${Math.floor(stats.totals['3'] * 2)}`);
+  expect(rows[2].note).toContain(`理论盾量 ${Math.floor(stats.totals['3'] * 2)}`);
   expect(rows[4].note).toContain(`理论盾量 ${Math.floor(stats.totals['3'] * 4)}`);
   expect(rows[4].note).toContain('永久');
-  expect(shieldAmount('guard', stats)).toBeLessThan(shieldAmount('heavy', stats));
+  expect(stats.whiteTotals[3]).toBeLessThan(stats.totals[3]);
+  expect(shieldAmount('guard', stats)).toBe(shieldAmount('heavy', stats));
+  expect(shieldAmount('guard',{...stats,totals:{...stats.totals,3:99999}})).toBe(shieldAmount('heavy',stats));
   expect(rows[2].snapshot!.panel).toMatchObject({ 222: 1000, 22: 2000 });
   expect(rows[2].snapshot!.bonuses.find(b => b.sourceId === '1900740')?.attributes['1001']).toBe(2000);
   expect(run(0, ['108005152']).axisResult.rows[0].note).toContain('24秒');
@@ -58,7 +60,7 @@ it('法兰塔二定弦盾只给追击者，入场与连按共享首次，失败�
   expect(support.shields).toMatchObject([{ source: 1, active: 1, targets: [1], row: 0, kind: '11100132' }, { source: 0, kind: 'ultimate' }]);
 });
 
-it('三类技能盾逐档复核，精准防御的基础防御不与重击混用', () => {
+it('三类技能盾逐档保留原始描述的措辞差异', () => {
   const skills = heroes[hero.id].skills;
   for (const [skill, text] of [['10800501', '防御力200%'], ['10800522', '基础防御力200%'], ['10800513', '防御力400%']]) {
     const levels = skills.find(s => s.id === skill)!.levels;
@@ -87,7 +89,7 @@ const basic = body('108005086');
 
 it('耕种之时按来源生命逐星授予；离场交接先后改变攀高的幼崽，不能复用同库存时间线', () => {
   const main = actor(hero.id, 0, '10170');
-  const axis = [basic, body('108005102')], ledger = mainLedger(axis, {}, main.heroId, 0), cache = timelineCache();
+  const axis = [basic, body('108005000')], ledger = mainLedger(axis, {}, main.heroId, 0), cache = timelineCache();
   expect(axis.map(r => r.component.basis)).toEqual(['DEF', 'ATK']);
   for (const [i, ratio] of [650, 810, 980, 1140, 1300].entries()) {
     const source = { ...leave, soul: { ...leave.soul!, star: i + 1 } };

@@ -4,12 +4,12 @@ import type { SupportAction, SupportPlan, SupportStep } from '../optimizer/suppo
 import { actionOf } from '../engine/casts';
 import { computeShield } from '../../logic/damage';
 
-/** 重击与精准防御只在反击末组命中后获得，星决在施放时获得。其他护盾不能授权星鸣。 */
+/** 三个实际攻击播放器均在第 0 帧授盾；旧轴只录末组时仍以本次首个有效组为起点。 */
 export function skillShield(d: DamageComponent, start: boolean) {
-  if (d.type !== 'normal' || d.secondary || d.castOnly || !d.hits) return;
-  if (start && d.key.startsWith('10800513:') && actionOf(d) === '星决技') return 'ultimate';
-  if (d.nativeElementId === 108005104) return 'heavy';
-  if (d.nativeElementId === 108005157) return 'guard';
+  if (!start || d.type !== 'normal' || d.secondary || d.castOnly || !d.hits) return;
+  if (d.key.startsWith('10800513:') && actionOf(d) === '星决技') return 'ultimate';
+  if (d.nativeElementId === 108005102 || d.nativeElementId === 108005104) return 'heavy';
+  if (d.nativeElementId === 108005156 || d.nativeElementId === 108005157) return 'guard';
 }
 export type ShieldKind = NonNullable<ReturnType<typeof skillShield>>;
 
@@ -48,8 +48,11 @@ export function shieldBenefits(grade: number) {
   return attrs;
 }
 
-/** 按技能正文计算单次理论盾量。与实际吸收量、盾破时点、独立乘区无关。 */
-export function shieldAmount(kind: ShieldKind, stats: Pick<StatsResult, 'totals' | 'whiteTotals'>) {
-  const defense = (kind === 'guard' ? stats.whiteTotals : stats.totals)['3'];
-  return computeShield(defense * (kind === 'ultimate' ? 4 : 2),stats.totals,stats.totals);
+/** 盾量公式 24 和交接公式 2052 都读取 source.DEF[4]，交接两档 H 均为零。 */
+export function defenseAmount(defense:number,bp:number) {
+  return Math.fround(Math.fround(defense*bp)/10000);
+}
+export function shieldAmount(kind: ShieldKind, stats: Pick<StatsResult, 'totals' | 'formulaBase'>) {
+  const defense = stats.formulaBase?.[3]??stats.totals[3];
+  return computeShield(defenseAmount(defense,kind==='ultimate'?40000:20000),stats.totals,stats.totals);
 }

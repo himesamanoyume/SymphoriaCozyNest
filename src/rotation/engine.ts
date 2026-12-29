@@ -31,7 +31,7 @@ import { periodic } from '../combat/engine/clock';
 import { pursuitActions } from '../combat/rules/pursuit';
 import type { Bonus } from '../combat/rules/axisEffects';
 import { echoChanges, echoCharges, echoCooldown, echoTrigger, type EchoChangeRule } from '../combat/rules/echo';
-import { skillShield } from '../combat/rules/katalu';
+import { defenseAmount, skillShield } from '../combat/rules/katalu';
 import { contactRecovery, healingCast, hitRecoveryBp } from '../combat/rules/recovery';
 import { applyGains, healingPulses, petPulse, pulseGains, restore, restorePet, restoreSong, startPulse, type ActorEnergy } from './energy';
 import { interruptFollow, missingFollow, rememberAction, separateFollow, type FollowState } from './continuations';
@@ -262,6 +262,7 @@ const directDeposits:Record<string,[string,number,number[],number[]]>={
   '10900213':['光',109002151,[156],[109002151]],
   '10100813':['地',101008080,[208],[101008081]],
   '19900812':['光',199008030,[53],[199008030]],
+  '10800513':['地',108005152,[230],[108005158]],
 };
 function contactDeposits(owner:string,parts:PlannedPart[],events:readonly {index:number;hit:number;at:number}[]) {
   const rule=directDeposits[owner];
@@ -1255,11 +1256,8 @@ export class RotationRunner {
     if(active===undefined) return;
     if(facts.shieldLost) {
       const lost=new Set([active]);
-      for(const [id,entry] of state.buffs) if(id.startsWith('shield:') && inWindow(entry,time)) {
-        lost.add(entry.def.owner);
-        state.buffs.delete(id);
-        state.buffRevision++;
-      }
+      // 技能盾属于全队；离场时已授予的固定攻击有独立的 24 秒时限。
+      for(const [owner,form] of state.follows) if((form.shield??0)>time) lost.add(owner);
       for(const owner of lost) {
         const form=state.follows.get(owner);
         if(form?.shield) state.follows.set(owner,{...form,shield:0});
@@ -2301,6 +2299,9 @@ export class RotationRunner {
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
+    const shield=hero==='108005'&&skillShield(firstPart,true);
+    const shieldClock=shield&&schedule&&['10800510','10800549','10800513'].includes(schedule.owner);
+    const handover=hero==='108005'&&actionKind==='星携技';
     const mapleUlt=!!field&&schedule?.owner==='19900813';
     const mapleFirst=schedule?.owner==='19900812'&&!schedule.player&&firstPart.key==='19900812:cast';
     const mapleSecond=schedule?.owner==='19900812'&&schedule.player===1&&firstPart.castGroup==='19900812:follow';
@@ -2363,7 +2364,7 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
-      openingEcho||mapleClock||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
+      shieldClock||handover||openingEcho||mapleClock||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
       receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
@@ -2511,15 +2512,15 @@ export class RotationRunner {
       state.will=undefined;
     }
     if (hero==='102001' && ['星鸣技','星决技'].includes(actionKind)) state.will={owner:actor.index,until:grade>=1?Infinity:end+24000};
-    const grantShield=()=>{
+    if (shield) {
       forms.shield=grade>=1?Infinity:end+24000;
       dispatchBattleEvent(state,actor.index,{kind:'shield',action:'卡塔露护盾',skill:action.skillId,cast:actCast,target:'main'});
-    };
-    if (hero==='108005' && skillShield(firstPart,true)==='ultimate') grantShield();
-    if (hero==='108005' && actionKind==='星携技' && (forms.shield??0)>end) {
-      const defense=grade>=6?actor.buffs?.stats.whiteTotals['3']??actor.panel['3']:actor.panel['3'];
+      if(!shieldClock)changeEcho(state,actor,end,'shield');
+    }
+    if (handover && (forms.shield??0)>end) {
+      const defense=actor.buffs?.stats.formulaBase?.[3]??actor.buffs?.stats.totals[3]??actor.panel[3];
       if (defense) applyTimedBuff(state,{id:`shield:${actor.index}`,owner:actor.index,scope:'leader',name:'卡塔露 · 护盾交接',
-        attributes:{2001:defense*(grade>=6?0.4:0.2)},durationMs:24000},end);
+        attributes:{2001:defenseAmount(defense,grade>=6?4000:2000)},durationMs:24000},end);
     }
     if (boxing) signal('enhancedEcho');
     if (hero==='199001' && firstPart.block==='19900101:2' || hero==='199003' && firstPart.block==='19900301:charge:3') signal('fullCharge');
@@ -2941,7 +2942,7 @@ export class RotationRunner {
           if (!hitIndex && part.source === 'hero' && actor.heroId && !isSummonHit(part.component)) {
             const first = hitSeq === 1;
             const trigger = echoTrigger(actor.heroId, actorGrade, part.component, actionKind, first,
-              !!skillShield(part.component, first), !!part.consume[part.component.element]);
+              false, !!part.consume[part.component.element]);
             if (trigger&&trigger!==openingEcho) changeEcho(state, actor, end, trigger);
           }
           totalDealt += hitDamage;
@@ -3010,7 +3011,6 @@ export class RotationRunner {
               signal(stageSignal.kind,targets);
               if (stageSignal.kind==='bond' && energy) startPulse(energy,'10101061','星决技',end);
             }
-            if (hitIndex+1===hitCount && hero==='108005' && ['heavy','guard'].includes(skillShield(part.component,false)??'')) grantShield();
             if (hitIndex+1===hitCount && hero==='108003' && single.nativeElementId===108003126) {
               signal(charged?'chargedArrow':'arrow',targets);
               if (charged && grade>=1 && energy) restore(energy,6);
@@ -3305,7 +3305,13 @@ export class RotationRunner {
         if(pet && petFrames?.bursts)for(const buff of techniqueWindows(actor.index,pet,action.panel,pet.skill==='50005504'))applyTimedBuff(state,buff,end);
         pendingBuff=undefined;
       };
+      let shieldAt=shieldClock?start+Math.round(1000/timing.fps):undefined;
       for (const event of schedule.events) {
+        if(shieldAt!==undefined&&shieldAt<=start+event.at){
+          if(!advanceContact(shieldAt))break;
+          changeEcho(state,actor,end,'shield');
+          shieldAt=undefined;
+        }
         if(mapleClock&&!advanceMaple(Math.round(event.at*.06)-1))break;
         if(balanceAt!==undefined&&balanceAt<=start+event.at){
           if(!advanceContact(balanceAt))break;

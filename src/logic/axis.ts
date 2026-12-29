@@ -381,7 +381,7 @@ export function evaluateAxis(
       note = (note ?? '') + '两组攻击交错命中，每一击按命中时的增益计算。';
     }
     if (row.shield && !row.skipped && options) {
-      const defense = row.shield === 'guard' ? '基础防御力' : '常驻面板防御力';
+      const defense = '自身常驻防御力';
       const duration = (options.stats.axisActor?.grade ?? 0) >= 1 ? '永久' : '24秒';
       note = `${note ?? ''}按${defense}的${row.shield === 'ultimate' ? 400 : 200}%估算，理论盾量 ${shieldAmount(row.shield, options.stats)}，持续${duration}，仅在明确记录破盾时移除。`;
     }

@@ -121,6 +121,26 @@ it('芃芃第四段三组五击按衔接逐轮推进，收尾才转派生重击'
   }
 });
 
+it('卡塔露首击已持盾，星决第230帧产地；交接后破盾保留独立的离场加攻',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,['108005','101007'].map(heroId=>({heroId,level:100,grade:6,pet:null,equipment:[]})));
+  const echo=actions.find(a=>a.actor===0&&a.kind==='星鸣技'&&!a.requirePayment)!;
+  const ult=actions.find(a=>a.actor===0&&a.kind==='星决技')!,heavy=actions.find(a=>a.actor===0&&a.kind==='重击')!;
+  const basic=actions.find(a=>a.actor===1&&a.kind==='普攻')!;
+  for(const attack of [ult,heavy])for(const segments of [[echo,attack],replay([echo,attack])]){
+    const result=simulateRotation({actors,data:catalog.data,segments,effects:[],waves:targetWave(),strict:true});
+    const hits=result.rows.filter(r=>r.skillId===attack.skillId);
+    expect(hits[0].buffs.some(b=>b.id.includes('108005:protected'))).toBe(true);
+    const prior=result.rows[hits[0].index-1];
+    expect(hits[0].skillStates![0].starRemainingMs).toBeCloseTo(prior.skillStates![0].starRemainingMs-(hits[0].timeMs-prior.timeMs)-1000,2);
+    if(attack===ult)expect(hits.map(r=>r.marks.地)).toEqual([1,1,1,2,2,2,2]);
+  }
+  const segments=replay([heavy,{...basic,parts:basic.parts!.map((p,i)=>i?p:{...p,beforeAction:{shieldLost:true}})}]);
+  const result=simulateRotation({actors,data:catalog.data,segments,effects:[],waves:targetWave(),strict:true});
+  const first=result.rows.find(r=>r.actor===1&&r.category==='普攻')!;
+  expect(first.buffs.some(b=>b.id.includes('108005:protected'))).toBe(false);
+  expect(first.buffs.some(b=>b.name.includes('护盾交接'))).toBe(true);
+});
+
 it('卡塔露三段普通攻击逐击分属火九击和地四击，末组有完整后摇',()=>{
   const team=assembleTeam(catalog,[{heroId:'108005',level:100,grade:0,pet:null,equipment:[]}]);
   const basic=team.actions.find(a=>a.kind==='普攻')!;

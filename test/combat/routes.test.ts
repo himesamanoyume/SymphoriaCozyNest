@@ -138,12 +138,13 @@ it('全程已破架势不能证明姬瑟贝露星决之后十二秒内发生了�
   }
 });
 
-it('卡塔露的装备按来源防御重新比较，不用全队固定的偏好代替主控伤害', async () => {
+it.each([0,6])('卡塔露定弦%d按来源防御重新比较所有候选装备', async grade => {
   const limited = { ...data, heroes: data.heroes.filter(h => ['107001', '108005', '111001'].includes(h.id)),
     equipment: data.equipment.filter(e => ['1010211', '1210111', '1372111'].includes(e.id)) };
   const hero = limited.heroes.find(h => h.id === '107001')!;
   const input = { data: limited, hero, heroSkills: heroes, mainIndex: 0, axis: [base], petMap: {}, battle: {}, targetFor: () => DEFAULT_TARGET };
-  const out = await solveTeam({ ...input, level: 100, grade: 0, component: base.component, target: DEFAULT_TARGET, onlyMatched: false, backend: 'cpu', passes: 1 });
+  const out = await solveTeam({ ...input, level: 100, grade: 0, heroGrades:{'108005':grade}, component: base.component, target: DEFAULT_TARGET, onlyMatched: false, backend: 'cpu', passes: 1 });
+  expect(out.team.find(m=>m.heroId==='108005')?.grade).toBe(grade);
   const replay = teamReplay(input);
   const scores = limited.equipment.map(e => replay(out.team.map(m => m.heroId !== '108005' ? m : { ...m,
     equipment: [{ id: e.id, level: e.maxLevel, quality: e.quality.at(-1)?.grade ?? 1, star: e.maxStar }] })).score);
