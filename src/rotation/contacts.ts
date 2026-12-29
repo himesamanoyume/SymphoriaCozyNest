@@ -43,12 +43,24 @@ function chargeMs(d:DamageComponent,timing:RotationTiming) {
 }
 
 interface Contact { at:number; index:number; hit:number; execute?:boolean }
-// 仅登记直接注入；演奏结束的额外治疗不在回能数组中。其余无直伤特技的产印各一次。
+// 无直伤特技的首个支援节点和演奏回能；独立治疗与获盾另计。五个无碰撞根的范围按发射即落地估算。
 export const supportFrames:Readonly<Record<string,readonly number[]>>={
+  50004604:[27],50004705:[22],50004805:[22],50009305:[22],50035701:[39],50035801:[40],
   50000202:[27],50000302:[20],50000404:[22],50013302:[15],50013402:[19],50016402:[20],50016502:[20],50016602:[25],
   50036503:[0],50036603:[0],50036703:[0],50036801:[37,153],50036901:[34,94,154,214,274,334,426],50037001:[14,74,134,194,254],
   50039901:[85],50075101:[30],50075401:[15],50036401:[51],50037101:[74],50053701:[122],
 };
+// 目标 3/4 的同帧双路注入只计一次施治。木能、治疗领域缺碰撞间隔，按正文满两秒首跳。
+const areaHeals=(start:number)=>Array.from({length:5},(_,i)=>start+120*(i+1));
+export const petHealFrames:Readonly<Record<string,readonly number[]>>={
+  50000202:[27],50000302:[24],50000404:[22],50036401:[51],50037101:[74],
+  50004604:areaHeals(27),50004705:areaHeals(22),50004805:areaHeals(22),50039901:areaHeals(85),
+  50009305:[22,82,142,202,262],50035701:[39],50035801:[40,130,220],
+  50036503:[31,91,151,211,272],50036603:[29,89,149,209,265],50036703:[17,77,137,197,266],
+  50036801:supportFrames[50036801],50036901:supportFrames[50036901],50037001:[...supportFrames[50037001],336],
+  50053701:Array.from({length:16},(_,i)=>122+30*i),
+};
+export const petShieldFrames:Readonly<Record<string,number>>={50004805:22,50036503:31,50036603:29,50036703:17,50075401:20};
 export const supportBuffFrame:Readonly<Record<string,number>>={50000202:25,50000404:18,50013302:20,50013402:43,50075101:18};
 type Part={part:RotationSegment; skipped?:string; derived?:string};
 

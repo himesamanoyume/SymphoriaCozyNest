@@ -126,6 +126,7 @@ export function preparationNotes(plan: SupportPlan): string[] {
   if (plan.coffin?.stage === 3) notes.push('兰香子按第三型木棺从交接起每3秒冲击一次估算，至多6轮。只结算主控各行前已发生的产印、回能及减防，不计队友直伤。');
   if (plan.petPrior) notes.push(`队友奇波先放特技，主控奇波再出手，按${plan.petPrior.label}生效估算。`);
   const pet = plan.petPaid;
+  if(plan.petShields?.length)notes.push('奇波特技授盾时按其搭档在场且处于护盾范围内估算；获盾触发从交接时计时，不视为卡塔露专属护盾。');
   for (const request of plan.petRequests ?? []) {
     const { member, skill, element, count, payment, main } = request;
     const owner = main ? '主控奇波' : `队友${member}奇波`;

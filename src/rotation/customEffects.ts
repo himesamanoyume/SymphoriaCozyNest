@@ -38,7 +38,7 @@ export function triggerFields(event?:string) {
   const direct=['hit','critical','brokenHit','break','lastHit'].includes(kind);
   const hit=direct||['heavyContact','finishHit','spearImpact','soulShadow','derivedHeavy'].includes(kind);
   const marks=kind==='gain'||kind==='spend';
-  const pet=direct||['cast','spend','kill'].includes(kind);
+  const pet=direct||['cast','spend','kill','heal'].includes(kind);
   const summon=direct&&kind!=='lastHit'||kind==='kill';
   const secondary=['hit','critical','brokenHit'].includes(kind);
   const target=hit||marks||['cast','petCast','restored','thorns'].includes(kind);

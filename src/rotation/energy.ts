@@ -11,6 +11,7 @@ export interface ActorEnergy extends RecoveryState {
   petBoostUntil?: number;
   // 每名角色目前仅一个周期来源。续期替换整个记录，搜索分支可安全共享旧值。
   pulse?: Readonly<{ skill: string; since: number; offsets?:readonly number[] }>;
+  petPulse?: Readonly<{ skill:string; since:number; cast:number; heals:readonly number[]; shield?:number }>;
 }
 
 export function startPulse(pool: ActorEnergy, skill: string, kind: string, time: number, native=false) {
@@ -50,9 +51,14 @@ export function restoreSong(actors:readonly RotationActorBuild[],pools:Map<numbe
 
 /** 多个治疗源共用时间线。预览能量时不派发，只有实际推进时间才提交事件。 */
 export function healingPulses(pools: Map<number,ActorEnergy>, from:number, to:number) {
-  const due: {time:number; owner:number; skill:string}[]=[];
+  const due: {time:number; owner:number; skill:string; petCast?:number; shield?:boolean}[]=[];
   if (to<=from) return due;
-  for (const [owner,{pulse}] of pools) {
+  for (const [owner,{pulse,petPulse}] of pools) {
+    if(petPulse){
+      const {skill,since,cast,heals,shield}=petPulse;
+      if(shield!==undefined&&since+shield>from&&since+shield<=to)due.push({owner,skill,time:since+shield,petCast:cast,shield:true});
+      for(const offset of heals)if(since+offset>from&&since+offset<=to)due.push({owner,skill,time:since+offset,petCast:cast});
+    }
     if (!pulse) continue;
     const {since,skill}=pulse;
     const rule=periodic[skill];

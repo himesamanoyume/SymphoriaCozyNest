@@ -87,6 +87,21 @@ const leave = actor('102001', 0, '10216'), enter = actor('111001', 0, '10216');
 const carrier = actor('107002', 0, '10170');
 const basic = body('108005086');
 
+it('奇波授盾只触发当时搭档的获盾灵子，交接后20秒到期，不替代卡塔露盾',()=>{
+  const petMap=read('pet-skills'),petBuildData=read('pet-builds');
+  const main=actor(hero.id,0,'10170');
+  const axis=[0,19999,1].map(delayMs=>({...basic,delayMs}));
+  const replay=teamReplay({...base,petMap,petBuildData,axis});
+  for(const pet of ['500365','500366','500367','500754','500048','500537']){
+    const r=replay([{...main,pet}]);
+    expect(r.axisResult.rows.map(t=>t.snapshot!.bonuses.some(b=>b.sourceId==='1900740')),pet).toEqual([pet!=='500537',pet!=='500537',false]);
+    expect(r.axisResult.rows.every(t=>!t.shield)).toBe(true);
+  }
+  const team=teamReplay({...base,petMap,petBuildData,axis:[basic]});
+  expect(cub(team([main,{...actor('107002',0),pet:'500365'}]))).toHaveLength(0);
+  expect(cub(team([actor(hero.id,0),{...carrier,pet:'500365'}]))).toMatchObject([{member:1,attributes:{1001:2000}}]);
+});
+
 it('耕种之时按来源生命逐星授予；离场交接先后改变攀高的幼崽，不能复用同库存时间线', () => {
   const main = actor(hero.id, 0, '10170');
   const axis = [basic, body('108005000')], ledger = mainLedger(axis, {}, main.heroId, 0), cache = timelineCache();

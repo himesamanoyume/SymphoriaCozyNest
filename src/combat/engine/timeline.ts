@@ -91,6 +91,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   }
   battle.dispatch({ kind: 'inventory', actor, inventory: initial });
   if (options.petCast) battle.dispatch({ kind: 'petCast', actor });
+  if(prepared?.petShield)battle.dispatch({kind:'shield',actor,skill:prepared.petShield,action:'奇波特技',target:actor});
   const gearShields: { row: number; skill: string }[] = [];
   const chaseShieldRows: number[] = [];
   if (options.highHp && plan.rows.some(r => r.beforeAction?.hp)) battle.dispatch({ kind: 'highHp', actor });

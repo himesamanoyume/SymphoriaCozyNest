@@ -416,7 +416,7 @@ export function collectTeamContext(
     if(key)cache?.prepared.set(plan,{key,gear:result});
     return result;
   };
-  const preparedGear = support?.steps ? prepare(support) : undefined;
+  const preparedGear = support && (support.steps||support.petShields?.length) ? prepare(support) : undefined;
   const context = { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs,
     priorDebuffs: earlier.size ? [...earlier.values()] : undefined };
   if (mainLayers.shieldEvents) {

@@ -12,7 +12,7 @@ import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
 import { isChase } from '../combat/engine/casts';
 import { coffinSchedule, contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, skillClock, splitUltimate, supportBuffFrame, supportFrames, volleyTimes } from './contacts';
-import { waterSchedule, waterTiming } from './contacts';
+import { petHealFrames, petShieldFrames, waterSchedule, waterTiming } from './contacts';
 import { quickWater } from '../combat/rules/spirits';
 import { basicClock } from './basicChain';
 import {paidVariants} from '../data/combatRules';
@@ -1381,9 +1381,14 @@ export class RotationRunner {
       if(t>from)scanMaple(this.state,cycle.action.actor,active,t);
     }
     const ticks=healingPulses(pools,from,to);
-    for (const {time,owner,skill} of ticks) {
+    for (const {time,owner,skill,petCast,shield} of ticks) {
       advanceBattles(this.state,time);
-      dispatchBattleEvent(this.state,owner,{kind:'heal',skill,action:skill==='10800222'?'星携技':'星决技',target:'main'});
+      if(petCast!==undefined){
+        // 获盾事件归在场受益者；施治归奇波，不能触发搭档的「携带者进行治疗」。
+        if(shield){
+          if(active!==undefined)dispatchBattleEvent(this.state,active,{kind:'shield',skill,action:'奇波特技',cast:petCast,target:'main'});
+        } else customEvent(this.state,owner,{kind:'heal',skill,action:'奇波特技',cast:petCast,target:'main'},'pet');
+      } else dispatchBattleEvent(this.state,owner,{kind:'heal',skill,action:skill==='10800222'?'星携技':'星决技',target:'main'});
     }
     const seconds=Math.min(5,Math.floor(to/1000))-Math.min(5,Math.floor(from/1000));
     if (seconds>0) for (const actor of this.input.actors) {
@@ -2656,7 +2661,7 @@ export class RotationRunner {
       for (const pool of state.energy.values()) restore(pool,periodic[action.skillId].energy??0);
     }
     // 旧轴也可能携带整页的 heals。蝶生之种只由实际拾取派发，不能在普攻或重击时先治疗。
-    const fallbackHeal=action.heals && !periodic[action.skillId]?.heal && !['10700201','10700213','10700222','10800101','11200201','11200212'].includes(action.skillId);
+    const fallbackHeal=action.source==='hero' && action.heals && !periodic[action.skillId]?.heal && !['10700201','10700213','10700222','10800101','11200201','11200212'].includes(action.skillId);
     for (let i=0;i<(immediate || Number(!!fallbackHeal));i++) {
       dispatchBattleEvent(state, action.actor, {
         kind: 'heal', action: actionKind, skill: action.skillId, cast: actCast, target: 'main',
@@ -2672,6 +2677,14 @@ export class RotationRunner {
       }
       dispatchBattleEvent(state, action.actor, { kind: 'petCast', skill: action.skillId, cast: actCast,enemies:instances(castTargets) });
       runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'petCast', action: '奇波特技', skillId: action.skillId }, castTargets);
+      if(support && energy && (petHealFrames[native]||petShieldFrames[native]!==undefined)) {
+        const heals=petHealFrames[native]?.map(frameMs)??[];
+        const shield=petShieldFrames[native]===undefined?undefined:frameMs(petShieldFrames[native]);
+        energy.petPulse={skill:native,since:start,cast:actCast,heals,shield};
+        // recoverUntil 只计开区间之后的节点；同帧首检先于本次支援行的快照。
+        if(heals[0]===end-start)customEvent(state,actor.index,{kind:'heal',skill:native,action:'奇波特技',cast:actCast,target:'main'},'pet');
+        if(shield===end-start)dispatchBattleEvent(state,actor.index,{kind:'shield',skill:native,action:'奇波特技',cast:actCast,target:'main'});
+      }
       if (petBuffAt===undefined && petEventFrames[action.skillId]?.buff && action.skillId!=='50005601')
         runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEffect',skillId:action.skillId},castTargets);
     }

@@ -184,6 +184,7 @@ export async function probeRotation(c:Catalog) {
       [850,1750,1917,2083,2250,2417,2583,2750,2917,...Array.from({length:40},(_,k)=>2917+(1+Math.floor(k/5))*1250)]:undefined;
     const support=({50000202:27,50000302:20,50000404:22,50013302:15,50013402:19,50016402:20,50016502:20,50016602:25,
       50036503:0,50036603:0,50036703:0,50036801:37,50036901:34,50037001:14,50039901:85,50075101:30,50075401:15,
+      50004604:27,50004705:22,50004805:22,50009305:22,50035701:39,50035801:40,
       50036401:51,50037101:74,50053701:122} as Record<string,number>)[pet.skillId];
     const contacts=discharge??repeated??mixed??expected,firstAt=contacts[0]??(support===undefined?pet.durationMs:Math.round(support*1000/60));
     if (contacts.length && !same(contacts,r.rows.filter(row=>!row.derived || row.derived==='奇波周期').map(row=>row.timeMs))) problems.push(`${key} 特技判定帧不符`);

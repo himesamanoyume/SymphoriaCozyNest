@@ -28,6 +28,7 @@ export interface PetRequest {
 export function petPhase(team: readonly TeamMemberState[], mainIndex: number, pets: PetSkillsMap,
   builds: PetBuildData | undefined, policy: PreparationPolicy) {
   const priorSkills: string[] = [], requests: PetRequest[] = [];
+  const shields:{member:number;skill:string;main:boolean}[]=[];
   const gains: Quantities = {};
   const allies: PetReceipt[] = [];
   const receipts = new Map<boolean, PetReceipt[]>();
@@ -42,7 +43,9 @@ export function petPhase(team: readonly TeamMemberState[], mainIndex: number, pe
     if (!skill) continue;
     const profile = builds?.pets[pet];
     const request = policy.petFacts?.[pet]?.spendMarks;
-    const cost = request && petProgram(skill)?.spend;
+    const program=petProgram(skill);
+    if(program?.recovery?.some(r=>r.kind==='shield'))shields.push({member,skill:skill.id,main:member===mainIndex});
+    const cost = request && program?.spend;
     const paid = cost ? petPayment(skill, profile, available, true) : undefined;
     if (cost) requests.push({ member, main: member === mainIndex, skill: skill.id, element: cost.element, count: cost.count, payment: paid });
     if (member === mainIndex) continue;
@@ -73,5 +76,5 @@ export function petPhase(team: readonly TeamMemberState[], mainIndex: number, pe
       receipts.set(!!paid, [...allies, { member: mainIndex, skill: partner.id, receipt }]);
     } else if (allies.length) receipts.set(false, allies);
   }
-  return { plans, priorSkills, gains, requests, receipts };
+  return { plans, priorSkills, gains, requests, receipts, shields };
 }

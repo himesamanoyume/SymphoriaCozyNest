@@ -4,6 +4,7 @@ import rules from '../../data/combat-rules.json';
 
 interface PetStage { line: number; stage: number; basis: DamageBasis; ratio: number; hits: number; element: string; nativeElementId?: number; nativeHits?: import('../../logic/skills').DamageComponent['nativeHits']; split?: boolean }
 export interface PetProgram {
+  recovery?: readonly {kind:string;ticks:number}[];
   level: number;
   parts: readonly PetStage[];
   scales?: { base: number; per: number; gain: number; cap: number }[];

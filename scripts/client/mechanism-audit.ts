@@ -9,7 +9,7 @@ import {compileSkills} from '../../src/combat/axisCompiler';
 import type {DamageComponent} from '../../src/logic/skills';
 import {assembleTeam,targetWave,type Catalog} from './rotation-execution';
 import {simulateRotation} from '../../src/rotation/engine';
-import {supportFrames} from '../../src/rotation/contacts';
+import {petHealFrames,petShieldFrames,supportFrames} from '../../src/rotation/contacts';
 import {misaLeaveHeals} from '../../src/combat/formulas/healing';
 import {delayedCast} from '../../src/rotation/replay';
 import {solveRotation} from '../../src/rotation/solve';
@@ -1141,6 +1141,42 @@ const utilityMarks=raw.techniques.filter(id=>!data.petTechniques![id][0].parts.l
   return {id,rows};
 });
 verify(utilityMarks.length===17,'无直伤特技产印分母');
+const petRecoveryChecks=[];
+const healingSources:Record<number,number[]>={50000202:[500002002],50000302:[500003002],50000404:[500004023],50035701:[500357002],
+  50035801:[500358004],50036401:[500364016],50036503:[500365001,500365002],50036603:[500366001,500366002],50036703:[500367001,500367002],
+  50036801:[500368007],50036901:[500369007],50037001:[500370017,500370018],50037101:[500371015]};
+const shieldSources:Record<number,number>={50036503:500365003,50036603:500366003,50036703:500367006,50004805:500048019,50075401:500754001};
+const areaShots:Record<number,number>={50004604:500046008,50004705:500047006,50004805:500048003,50039901:500399001};
+for(const [id,programs] of Object.entries(petPrograms)){
+  if(!programs[0]?.recovery)continue;
+  const skill=+id,els=healingSources[skill]??[],shield=shieldSources[skill];
+  const entry=(el:number)=>unique(refs(el,skill,0).map(t=>t.frame)).sort((a,b)=>a-b);
+  const shots=raw.shots.filter(t=>t.skill===skill&&t.enabled&&!t.player);
+  const projectile=(el:number)=>shots.length===1&&raw.bulletElements.some(t=>t.skill===skill&&t.el===el&&!t.player);
+  const frames=els.flatMap(entry);
+  verify(els.every(el=>object(el).formula===104&&entry(el).length>0),`特技治疗来源 ${id}`);
+  if(areaShots[skill]){
+    verify(projectile(areaShots[skill]),`范围治疗发射 ${id}`);
+    for(let i=1;i<=5;i++)frames.push(shots[0].frame+120*i);
+  }else if(skill===50009305){
+    const trigger=object(500093012);
+    verify(trigger.immediate==='true'&&trigger.period==='1000'&&trigger.time==='5000'&&trigger.frequency==='5'&&
+      same(entry(500093006),[22])&&object(500093006).formula===101,'攻击治疗触发器');
+    for(let i=0;i<5;i++)frames.push(22+i*60);
+  }else if(skill===50053701){
+    const area=areaClocks.find(a=>a.el===500537001)!;
+    for(let ms=0;ms<area.ms;ms+=area.interval)frames.push(entry(500537001)[0]+ms*60/1000);
+  }
+  const shieldFrame=shield?(entry(shield)[0]??(projectile(shield)?shots[0].frame:undefined)):undefined;
+  verify((!shield||object(shield).formula===12&&shieldFrame!==undefined)&&shieldFrame===petShieldFrames[id]&&same(frames,petHealFrames[id]??[]),`特技治疗与获盾帧 ${id}`);
+  for(const p of programs){
+    const entries=p.recovery??[];
+    verify(entries.filter(r=>r.kind!=='shield').reduce((n,r)=>n+r.ticks,0)===frames.length&&
+      entries.filter(r=>r.kind==='shield').length===Number(!!shield),`特技治疗与护盾次数 ${id}/${p.level}`);
+  }
+  petRecoveryChecks.push({skill,frames,shieldFrame,tiers:programs.length,estimated:!!shots.length||skill===50053701||skill===50009305});
+}
+verify(petRecoveryChecks.length===20&&petRecoveryChecks.filter(t=>t.frames.length).length===19&&petRecoveryChecks.filter(t=>t.shieldFrame!==undefined).length===5,'特技治疗、获盾范围');
 const songChecks=[];
 for(const id of [50036801,50036901,50037001]){
   const el=(id-1)*10,sp=object(el),hits=refs(el,id,0);
@@ -1795,7 +1831,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,effectClocks,areaClocks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
+const report={batch:manifest.batch,counts,errors,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

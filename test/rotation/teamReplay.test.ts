@@ -1069,6 +1069,50 @@ function example(id:string,soul?:string,shiny?:string,innate?:string) {
   return {actors,open,joint,pet,basic,swap,run,strike,replay,base:actors[0].jointPet!.part.panel};
 }
 
+it('奇波治疗、获盾按原始事件派发，双路只计一次，施治不记给角色，旧轴不额外触发',()=>{
+  const cases:Record<string,number>={500002:1,500003:1,500004:1,500046:5,500047:5,500048:5,500093:5,500357:1,500358:3,
+    500364:1,500365:5,500366:5,500367:5,500368:2,500369:7,500370:6,500371:1,500399:5,500537:16,500754:0};
+  const shielded=['500048','500365','500366','500367','500754'];
+  const effects=([['奇波施治','heal','pet'],['角色施治','heal','main'],['在场获盾','shield','main']] as const).map(([name,event,source])=>
+    ({id:name,name,kind:'damage' as const,scope:'team' as const,value:1,stacks:30,durationMs:0,trigger:{event,source}}));
+  for(const [id,n] of Object.entries(cases)){
+    const {pet,actors,replay}=example(id);
+    const idle=(delayMs:number):RotationSegment=>({...pet,source:'idle',actor:-1,delayMs});
+    for(const actions of [[{...pet,heals:true}],replay([pet])]){
+      const r=simulateRotation({actors,segments:[...actions,idle(11000)],effects,waves:targetWave(),data:catalog.data,strict:true});
+      expect(r.completed,id).toBe(true);
+      const counts=r.rows.at(-1)!.buffs;
+      expect(effects.map(e=>counts.find(b=>b.name.includes(e.name))?.stacks??0),id).toEqual([n,0,Number(shielded.includes(id))]);
+      if(id==='500003')expect(r.rows[0].buffs.some(b=>b.name.includes('奇波施治'))).toBe(false);
+      if(id==='500370')expect(r.rows.slice(0,-1).map(t=>t.buffs.find(b=>b.name.includes('奇波施治'))?.stacks)).toEqual([1,2,3,4,5]);
+    }
+  }
+});
+
+it('丰收领域首检立即治疗，末次距首次7.5秒；木能领域跨动作和分叉只派发已到点的治疗',()=>{
+  const effects=[{id:'heal',name:'治疗计数',kind:'attack' as const,scope:'team' as const,value:1,stacks:20,durationMs:0,trigger:{event:'heal' as const}}];
+  for(const [id,first] of [['500537',2033],['500046',2450]] as const){
+    const {actors,pet}=example(id);
+    const runner=createRotationRunner({actors,segments:[],effects,waves:targetWave(),data:catalog.data,strict:true});
+    runner.step(pet);
+    const probe=(at:number)=>{
+      const copy=runner.clone();
+      copy.step({...pet,source:'idle',actor:-1,delayMs:at-copy.timeMs});
+      return copy.finish().rows.at(-1)!.buffs.find(b=>b.name.includes('治疗计数'))?.stacks??0;
+    };
+    if(id==='500046')expect([first-1,first,first+8000,first+1999].map(probe)).toEqual([0,1,5,1]);
+    else {
+      const firstRow=runner.finish().rows[0];
+      expect(firstRow.timeMs).toBe(first);
+      expect(firstRow.buffs.find(b=>b.name.includes('治疗计数'))?.stacks).toBe(1);
+      const grants=actors[0].buffs!.triggers.filter(t=>t.buff.id.includes('50053701')&&t.buff.recipient===0);
+      expect(grants.map(t=>t.buff.durationMs)).toEqual([7600,7600]);
+      const timed=simulateRotation({actors,data:catalog.data,segments:[pet,{...pet,actor:-1,source:'idle',delayMs:0}],effects:effects.map(e=>({...e,durationMs:4301})),waves:targetWave()});
+      expect(timed.rows.at(-1)!.buffs.find(b=>b.name.includes('治疗计数'))?.remainingMs).toBe(1);
+    }
+  }
+});
+
 it('奇波合击区分明确零穿透和沿用属性29，普通特技不继承合击覆盖',()=>{
   for(const [id,bp] of [['500021',0],['500066',undefined]] as const){
     const {open,joint,pet,strike,actors}=example(id);

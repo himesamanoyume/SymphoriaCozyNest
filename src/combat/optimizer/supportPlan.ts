@@ -80,6 +80,8 @@ export interface SupportPlan {
   petPaid?: PetPayment;
   petRequests?: import('../engine/petPhase').PetRequest[];
   petReceipts?: import('../engine/petPhase').PetReceipt[];
+  /** 轴首按施放特技时搭档在场估算。获盾是瞬时事件，不把奇波盾当作角色专属护盾。 */
+  petShields?: {member:number;skill:string;main:boolean}[];
   petPrior?: PriorTechnique;
   petSupply?: PriorSupply;
   payments: SupportPayment[];

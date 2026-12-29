@@ -62,6 +62,7 @@ export interface PreparedGear {
   breaker?: { member: number; skill: string };
   pulses?: import('../engine/clock').SupportPulse[];
   shields?: PartyShield[];
+  petShield?: string;
   soulHeals?: { source: number; skill: string; step: number; level: number }[];
   active: ActiveBonus[];
   shared?: AxisSource;
@@ -104,6 +105,8 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     const times = gear.some(s => s.id === '1900320' || s.id === '1900420') ? preparationClock(steps, member) : undefined;
     // 规则在携带者的局部视角下运行，main 指该携带者；仅导出全队或受治疗者的部分。
     const actor = 'main';
+    for(const shield of plan.petShields??[])if(!shield.main&&shield.member===member)
+      battle.dispatch({kind:'shield',actor,skill:shield.skill,action:'奇波特技',target:actor});
     for (const shield of shields ?? []) if (shield.active === member) {
       battle.dispatch({ kind: 'shield', actor: 'party', skill: '1900780', target: actor });
     }
@@ -200,10 +203,11 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
     return Math.min(count,max);
   }
   const residue=stacks(residuePayment,darkResidue.max),waterStacks=stacks(waterPayment,waterResonance.max);
+  const petShield=plan.petShields?.find(s=>s.main)?.skill;
   const key = JSON.stringify([active.map(({ effect, count }) => [effect.status, effect.source.level, effect.source.label, count]),
     shared?.label, [...gained], [...uncertain], shields?.some(s => s.active === 'main') || false,
-    reactions?.bonuses.map(b => [b.status, b.source.level, b.attributes]), breaker,residue,waterStacks]);
-  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields, soulHeals, reactions, breaker,residue,waterStacks };
+    reactions?.bonuses.map(b => [b.status, b.source.level, b.attributes]), breaker,residue,waterStacks,petShield]);
+  return { key, active, shared, gained: [...gained], uncertain: [...uncertain], shields, petShield, soulHeals, reactions, breaker,residue,waterStacks };
 }
 
 /** 同一状态跨携带者暂取已触发的最高值，不按队伍顺序抢占，也不把不同条款相加成重复收益。 */
