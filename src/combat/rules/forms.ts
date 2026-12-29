@@ -37,10 +37,10 @@ function permission(seconds: number) {
   };
 }
 
-const ignite: RuleFactory = (grade, casts) => {
+const ignite: RuleFactory = (grade, casts, entries) => {
   const license = permission(15);
   let source: 'fifth' | 'heavy' | undefined;
-  let paidCast = -1;
+  let paidCast = -1,grantRow=-1,afterHit=0;
   return {
     before(action) {
       const d = action.row.component, kind = actionOf(d), step = casts[action.parent];
@@ -50,10 +50,23 @@ const ignite: RuleFactory = (grade, casts) => {
       source = d.nativeSkillId === '10800105' ? 'fifth' : undefined;
       if (step.start && ((skill === '10800121' && ['星携技', '精准防御'].includes(kind)) || (skill === '10800112' && kind === '星鸣技')
         || (skill === '10800113' && kind === '星决技'))) {
-        license.gain(action.time);
-        action.signal = { kind: 'ignite', afterHit: 0 };
-        action.note = '获得炽腾，可触发一次派生重击。';
+        // 星鸣第54帧、入场第65帧。缺少后半段的旧轴在最后一组已录命中后授予。
+        grantRow=action.parent;
+        const early=kind==='星鸣技'?[108001062,108001026]:kind==='星携技'?[108001252]:[];
+        afterHit=0;
+        for(let i=action.parent;casts[i]?.cast===step.cast;i++){
+          const part=entries[i].component;
+          if(part.mark||part.markParent||part.secondary||casts[i].summon)continue;
+          if(!early.includes(part.nativeElementId??0))break;
+          grantRow=i;
+          afterHit=part.hits;
+        }
         if (grade >= 2 && kind === '星鸣技') addMark(action, '风', 1);
+      }
+      if(action.parent===grantRow){
+        license.gain(action.time);
+        action.signal={kind:'ignite',afterHit};
+        action.note='获得炽腾，可触发一次派生重击。';
       }
       if ((d.block ?? d.key) === '10800101:2') {
         if (!license.spend(step, action.time)) action.blocked = '未获得炽腾或本次许可已用完';

@@ -55,6 +55,7 @@ type Part={part:RotationSegment; skipped?:string; derived?:string};
 // 仅在匹配完整原生动作时使用；攻击接触和直接注入各自计时。数组按触发顺序排列。
 interface SkillClock {cast:number;effect?:number;will?:number;marks?:[string,...number[]];heals?:readonly number[]}
 const skillClocks:Record<string,SkillClock>={
+  10800112:{cast:19,effect:54},10800121:{cast:25,effect:65},
   10700222:{cast:0,heals:misaLeaveHeals},
   11200212:{cast:0,marks:['光',0]},10800212:{cast:0},
   10800312:{cast:0,marks:['雷',0],effect:80},10800313:{cast:0,effect:114},10800322:{cast:37,marks:['雷',37]},

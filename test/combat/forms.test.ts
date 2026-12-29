@@ -208,6 +208,19 @@ it('法兰塔星决两枚合一击，只叠一层六定弦；一定弦允许星�
   expect(run([row('12:1'), ...first]).blockedRows).toHaveLength(2);
 });
 
+it('炽腾在星鸣第五击后、入场第四击后和星决首击前分别生效，每次只给一份',()=>{
+  const {run,group,row}=setup('108001',2);
+  for(const [block,expected] of [['12:0',[0,0,800]],['21:0',[0,800,800]]] as const){
+    const cast=group(block),r=run(cast);
+    expect(r.axisResult.rows.map(t=>t.snapshot!.panel[1001])).toEqual(expected);
+    expect(r.energy.knownRecovery).toBe(3);
+    expect(run([cast[0]]).axisResult.rows[0].snapshot!.panel[1001]).toBe(0);
+    expect(run([cast[0]]).axisResult.final!.panel[1001]).toBe(800);
+    expect(run([cast.at(-1)!]).axisResult.rows[0].snapshot!.panel[1001]).toBe(800);
+  }
+  expect(run([row('13:0')]).axisResult.rows[0].snapshot!.panel[1001]).toBe(800);
+});
+
 it('炽腾只授权一次派生，只有实际执行的连续戳刺回能，末段后才有穿透', () => {
   const { run, group, row } = setup('108001', 6);
   const heavy = group('01:2'), echo = group('12:0');

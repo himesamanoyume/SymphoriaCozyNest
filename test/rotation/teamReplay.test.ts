@@ -11,6 +11,29 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('忒拉拉星鸣第54帧获得炽腾与三点能量，前五击不吃增攻，超时不预发',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108001',level:100,grade:2,pet:null,equipment:[]}]);
+  const input={actors:[{...actors[0],energyInitial:0}],data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  const echo=actions.find(a=>a.kind==='星鸣技')!,heavy=actions.find(a=>a.component.block==='10800101:2'&&!a.requirePayment)!;
+  for(const segments of [[echo],replay([echo])]){
+    const r=simulateRotation({...input,segments});
+    expect(r.rows.map(t=>t.timeMs)).toEqual([317,383,450,517,867,950,1033,1117,1200]);
+    expect(r.rows.map(t=>t.calculations![0].panel[1001])).toEqual([0,0,0,0,0,800,800,800,800]);
+    expect(r.rows.map(t=>+t.energy[0].hero.toFixed(2))).toEqual([.31,.31,.31,.31,.62,3.93,3.93,3.93,3.93]);
+    expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(r.totalDamage);
+    expect(simulateRotation({...input,segments,maxMs:899}).rows.at(-1)?.energy[0].hero).toBeCloseTo(.62);
+  }
+  for(const at of [15899,15900])expect(simulateRotation({...input,segments:[echo,{...heavy,delayMs:at-echo.durationMs}]}).completed).toBe(at===15899);
+  const carry=actors[0].carries![0].segment;
+  const entry=simulateRotation({...input,segments:[carry]}).rows;
+  expect(entry.map(t=>t.calculations![0].panel[1001])).toEqual([0,0,0,0,800,800,800,800,800]);
+  expect(entry.map(t=>t.marks.火??0)).toEqual([0,0,0,0,0,0,0,0,1]);
+  expect(entry.at(-1)?.marksBefore?.火??0).toBe(0);
+  expect(simulateRotation({...input,segments:[carry],maxMs:1482}).rows.at(-1)?.marks.火??0).toBe(0);
+  const edited={...carry,parts:carry.parts!.map((p,i)=>i?p:{...p,produce:{火:2}})};
+  expect(simulateRotation({...input,segments:[edited]}).rows[0].marks.火).toBe(2);
+});
+
 it('诺诺普通蓄力计前段，星鸣星决直放跳过前段；第二击授攻击，付款和第五击刷新各一次',()=>{
   const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'199003',level:100,grade:6,pet:null,equipment:[]}]);
   const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};

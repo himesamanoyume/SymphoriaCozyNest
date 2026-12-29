@@ -265,6 +265,7 @@ const directDeposits:Record<string,[string,number,number[],number[]]>={
   '10100813':['地',101008080,[208],[101008081]],
   '19900812':['光',199008030,[53],[199008030]],
   '10800513':['地',108005152,[230],[108005158]],
+  '10800121':['火',108001252,[89],[108001255]],
 };
 function contactDeposits(owner:string,parts:PlannedPart[],events:readonly {index:number;hit:number;at:number}[]) {
   const rule=directDeposits[owner];
@@ -2328,6 +2329,7 @@ export class RotationRunner {
     const timing=this.input.data.skills[native];
     const shield=hero==='108005'&&skillShield(firstPart,true);
     const clock=hero&&schedule&&timing?.fps===60?skillClock(schedule.owner,schedule.player):undefined;
+    const timedIgnite=hero==='108001'&&clock?.effect!==undefined;
     const fullRelease=clock&&schedule?.owner==='10800342';
     const timedMarks=fullRelease&&!charged?undefined:clock?.marks;
     const directGain=timedMarks&&planned[0].part.produce[timedMarks[0]]===timedMarks.length-1&&
@@ -2602,7 +2604,13 @@ export class RotationRunner {
       ...(carryTarget ? { target: carryTarget } : {}),
     },action.source==='pet'?'pet':'main',options.incoming);
     if (!tick) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId }, castTargets);
+    const grantIgnite=()=>{
+      forms.ignite=end+15000;
+      signal('ignite');
+      if(energy)restore(energy,3);
+    };
     const applySkillEffect=()=>{
+      if(timedIgnite){grantIgnite();return;}
       if(shield){changeEcho(state,actor,end,'shield');return;}
       if(fullRelease)forms.charged=0;
       if(hero==='108003'&&(isEcho||actionKind==='星决技'))forms.charged=end+24000;
@@ -2615,7 +2623,7 @@ export class RotationRunner {
     if(fullRelease)dispatchBattleEvent(state,actor.index,{kind:'chargeRelease',skill:action.skillId,action:actionKind,cast:actCast,target:'满蓄',enemies:instances(castTargets)});
     if(clock?.effect===undefined&&(boxing||hero==='108003'&&(isEcho||actionKind==='星决技')||hero==='107003'&&actionKind==='星决技'||
       actionKind==='星携技'&&(hero==='102001'||hero==='199003')))applySkillEffect();
-    if (ignite) signal('ignite');
+    if (ignite) grantIgnite();
     if (split?.owner==='10300213' && forms.ruby) {
       const paid=planned.filter(p=>!p.skipped&&p.part.component.mark);
       if(paid.length) {
@@ -2824,8 +2832,8 @@ export class RotationRunner {
       const hits = part.component.castOnly ? 0 : Math.max(1, part.component.hits);
       const wingStart=hero==='111001' && (actionKind==='追击'||grade>=1&&(actionKind==='星鸣技'||actionKind==='星决技'));
       const igniteCast = firstInPart && !blooming && !tick && !mapleUlt && mapleGrant===undefined && part.source === 'hero' && !isSummonHit(part.component)
-        && rememberAction(forms, actor, part, actionKind, mapleFirst?start+17:ignite?start+split.cast:wingStart||schedule?.owner==='10100812'?start:buffAt??end, item === planned[0]);
-      if (igniteCast && !ignite) signal('ignite');
+        && rememberAction(forms, actor, part, actionKind, mapleFirst?start+17:wingStart||schedule?.owner==='10100812'?start:buffAt??end, item === planned[0]&&!timedIgnite&&!ignite);
+      if (igniteCast) signal('ignite');
       const hitCount = item.burn ? 1 : Math.max(1, hits);
       const combo=!blooming && (tick==='法阵周期' || hero && !part.component.secondary) && hits && part.component.type==='normal' && !isSummonHit(part.component)
         ? this.input.actors.find(member=>member.heroId==='199008' && (member.index===actor.index || (member.grade??0)>=1)

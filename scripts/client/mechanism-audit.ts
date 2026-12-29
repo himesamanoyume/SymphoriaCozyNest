@@ -587,6 +587,8 @@ verify([109002400,109002418].every(id=>refs(id,10900210,0).concat(refs(id,109002
   refs(199003413,19900343,0)[0].removeOnEnd==='false'&&object(199003413).time==='15000','夏儿动作结束清除与诺诺持续增益');
 verify(refs(101007220,10100712,1)[0].slot===12&&refs(101007424,10100712,1)[0].slot===13&&refs(650,10100712,1)[0].slot===13,'芃芃第七帧命中槽与直接注入槽');
 const castInjections=[
+  [10800112,0,108001191,54],[10800121,0,108001191,65],[10800149,1,108001191,9],[10800113,0,108001191,95],
+  [10800113,0,108001269,95],[10800121,0,150,89],[10800112,0,750,19],[10800110,1,108001204,17],
   [10700222,0,107002240,...misaLeaveHeals],[10700213,0,107002022,143,155,167,181,193],
   [10700313,0,107003412,227],[10700321,0,107003402,0,75],[19900343,0,199003413,0],[19900343,1,199003413,0],
   ...[0,1,2,4].map(p=>[10700310,p,107003412,0]),
@@ -608,6 +610,12 @@ const castInjections=[
   verify(same(observed,frames),`直接施加帧 ${skill}/${player}/${el}：${observed}`);
   return {skill,player,el,frames:observed,rows:refs(el,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route)).map(r=>r.row)};
 });
+verify(object(108001191).time==='15000'&&object(108001280).time==='15000'&&object(108001280).condition===107214&&
+  object(108001280).params[11]===2&&object(108001280).params[0]===800&&refs(108001280,10800161,0)[0].route.includes('notDelElementDataList')&&
+  object(108001216).params[0]===3&&object(108001216).formula===5&&refs(108001216,10800161,0)[0].route.includes('triggerEffectList')&&
+  refs(150,10800112,0).some(t=>t.frame===19&&t.route==='get_toOwnElementBaseDatas[0]')&&refs(750,10800112,0)[0].group===12&&
+  refs(150,10800121,0)[0].slot===13&&refs(108001255,10800121,0).some(r=>r.frame===89&&r.slot===12)&&
+  !directFrames(108001191,10800110,1).length,'炽腾持续、二弦增攻、回能、入场末击与清除引用');
 for(const p of [0,1]){
   verify([101010189,101010212].every((el,i)=>object(el).params[0]===(i?3:5)&&same(refs(el,10101010,p).map(t=>t.frame),[43,48,53,58,63]))&&
     same(raw.tracks.filter(t=>t.enabled&&t.skill===10101010&&t.player===p&&t.el===101010004).map(t=>t.frame),[43,48,53,58,63])&&
