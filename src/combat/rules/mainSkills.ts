@@ -141,13 +141,13 @@ const rules: Readonly<Record<string, MainRule>> = {
   '10700321': ({ grade, cast, grant }) => {
     if (grade >= 1) {
       grant({ kind: 'enter' }, { attributes: { 222: 2000 } });
-      grant({ ...cast, action: '星携技' }, { attributes: { 22: 8000 } }, 8);
+      grant([{ ...cast, action: '星携技' },{...cast,kind:'skillEffect',action:'星携技'}], { attributes: { 22: 8000 } }, 8);
     }
   },
   '10700313': ({ grade, row, cast, grant }) => {
     if (grade >= 2) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 21: 1200 } }, 10);
     grant({kind:'finishHit',skill:'10700313'}, { mitigationReduction: -propertyBp(107003263,row.level)/100 }, 20);
-    if (grade >= 6) grant([cast, { kind: 'cast', action: '重击' }], { attributes: { '21:301': 1800 } }, 24);
+    if (grade >= 6) grant([{...cast,kind:'skillEffect'}, { kind: 'cast', action: '重击' }], { attributes: { '21:301': 1800 } }, 24);
   },
   '10800101': ({ grade, program, hero }) => {
     if (grade < 1) return;
@@ -217,7 +217,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 6) {
       const charge = grant([{ kind: 'skillEffect', action: '星鸣技', skill: '10800312' }, { kind: 'skillEffect', action: '星决技', skill: '10800313' }],
         { attributes: { 58: 2000 } }, 24);
-      program.triggers.push({ id: `${id}:consume`, on: { actor: 'main', kind: 'chargedArrow' }, actions: [{ remove: charge }] });
+      program.triggers.push({ id: `${id}:consume`, on: { actor: 'main', kind: 'skillEffect',skill:id,action:'重击' }, actions: [{ remove: charge }] });
     }
   },
   '10800313': ({ id, grade, program, cast, grant }) => {
@@ -225,7 +225,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 4) {
       const pending = grant(cast, {});
       grant({ kind: 'chargeRelease' }, { attributes: { 1229: 1500 } }, 24, 1, 1, { status: pending, atLeast: 1 });
-      program.triggers.push({ id: `${id}:consume`, on: { actor: 'main', kind: 'chargeRelease' }, actions: [{ remove: pending }] });
+      program.triggers.push({ id: `${id}:consume`, on: { actor: 'main', kind: 'skillEffect',skill:'10800301',target:'许可' }, actions: [{ remove: pending }] });
     }
   },
   '10800322': ({ grade, hit, grant }) => {

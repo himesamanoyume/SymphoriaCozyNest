@@ -285,7 +285,7 @@ it('米蒂三类闪电球均在两秒内逐次放电，可重叠、跨动作和�
   expect(expiring.rows[6].damage).toBeGreaterThan(expiring.rows[7].damage);
 });
 
-it('米蒂蓄电三箭按产印前的雷库存触发飞行试验，放电不重复叠层',()=>{
+it('米蒂旧手填短轴缺少释放时钟，保留行末产印，放电不重复叠层',()=>{
   const m=character('108003',1), actor=m.input.actors[0];
   const program=compileAxisEffects([{id:'1900400',level:5,label:'飞行试验',text:''}]);
   const stats={raw:actor.panel,totals:actor.panel,whiteTotals:actor.panel,effects:[],equipment:[],sets:[],affixLevels:{},axisSources:[],bundles:[],selfMods:{}};

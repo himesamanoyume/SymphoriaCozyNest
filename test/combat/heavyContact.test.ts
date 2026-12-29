@@ -36,18 +36,18 @@ it('米蒂精准防御只派生一轮本级反击球，普通蓄力、孤立及�
   }
 });
 
-it('米蒂飞行试验只认直击前两雷；同招第三箭后才有三层，放电不借用刚到账的一雷', () => {
+it('米蒂满蓄先产一雷再判飞行试验，三箭后叠满；弱球和放电不能补层', () => {
   const { run, row } = setup();
   for (const [el, stacks] of [[108003125, 1], [108003126, 3]]) for (const 雷 of [1, 2]) {
     const start = { ...row(108003155), produce: { 雷 } };
-    const expected = 雷 >= 2 ? stacks : 0;
+    const expected = 雷 >= 2 || el===108003126 ? stacks : 0;
     const out = run([start, row(el)]);
     expect(out.axisResult.final!.bonuses.find(b => b.sourceId === '1900400')?.stacks ?? 0).toBe(expected);
     expect(out.axisResult.rows[1].snapshot!.panel['58'] ?? 0).toBe(0);
     for (const r of out.axisResult.rows.slice(2)) {
       expect(r.snapshot!.panel['58'] ?? 0).toBe(expected * 560);
       expect(r.parts).toHaveLength(1);
-      const hit = (bonus: number) => computeDamage(r.component, { 1: 1000, 127: bonus }, 100, DEFAULT_TARGET).expected;
+      const hit = (bonus: number) => computeDamage(r.component, { 1: 1000, '21:301': bonus }, 100, DEFAULT_TARGET).expected;
       expect(hit(5000)).toBe(hit(0));
     }
   }

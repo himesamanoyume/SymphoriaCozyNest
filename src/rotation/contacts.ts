@@ -51,6 +51,7 @@ interface SkillClock {cast:number;effect?:number;will?:number;marks?:[string,...
 const skillClocks:Record<string,SkillClock>={
   11200212:{cast:0,marks:['光',0]},10800212:{cast:0},
   10800312:{cast:0,marks:['雷',0],effect:80},10800313:{cast:0,effect:114},10800322:{cast:37,marks:['雷',37]},
+  10800342:{cast:0,marks:['雷',0],effect:4},10700313:{cast:0,effect:227},10700321:{cast:0,effect:75},
   10200112:{cast:0,marks:['风',0],will:1},10200122:{cast:0,effect:51},
   19900321:{cast:0,marks:['地',0,30],effect:87},11200121:{cast:0},
   19900112:{cast:0},19900113:{cast:0},19900212:{cast:0},19900213:{cast:0},
@@ -58,12 +59,15 @@ const skillClocks:Record<string,SkillClock>={
   10800522:{cast:0},10800510:{cast:0,effect:1},10800549:{cast:0,effect:1},10800513:{cast:0,effect:1},
 };
 const enhancedClock:SkillClock={cast:0,effect:7};
+const atStart:SkillClock={cast:0};
 export function skillClock(owner:string,player:number) {
   if(owner==='10100712'&&player===1)return enhancedClock;
+  if(owner==='10700310'&&[0,1,2,4].includes(player)||player===1&&['19900110','19900210','19900149','19900249'].includes(owner))return atStart;
   if(!player||owner==='10800510'&&player===2||owner==='10800549'&&player===1)return skillClocks[owner];
 }
 export const frameMs=(frame:number)=>Math.round(frame*1000/60);
 const delayedContacts:Record<string,number[][]>={
+  10800342:[[108003126,1]],
   11200212:[[112002103,1],[112002075,1],[112002077,3]],10800313:[[108003136,4],[108003137,1]],10800322:[[108003140,11]],
 };
 

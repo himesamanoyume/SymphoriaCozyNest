@@ -162,6 +162,61 @@ it('诺诺两次独立到账，首击没有削韧加成，姬瑟贝露从入场�
   }
 });
 
+it('米蒂满蓄先产雷与授强度，第4帧清蓄电；命中才有追猎，闪电球不继承重击增伤',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108003',level:100,grade:6,pet:null,equipment:[]}]);
+  const ult=actions.find(a=>a.kind==='星决技')!,full=actions.find(a=>a.component.nativeElementId===108003126)!;
+  const effects=[{id:'release',name:'释放记录',kind:'damage' as const,scope:'team' as const,value:1,stacks:2,durationMs:5000,trigger:{event:'chargeRelease' as const}}];
+  for(const segments of [[ult,full],replay([ult,full])]){
+    const input={actors,data:catalog.data,waves:targetWave(),segments,effects,strict:true};
+    const r=simulateRotation(input),shot=r.rows.find(t=>t.category==='重击')!,ball=r.rows.find(t=>t.category==='闪电球')!;
+    expect(shot.timeMs-shot.startMs).toBe(1883);
+    expect(shot.marksBefore?.雷).toBe(4);
+    expect(shot.calculations![0].panel[58]-actors[0].panel[58]).toBe(2000);
+    expect(shot.calculations![0].panel[1229]-actors[0].panel[1229]).toBe(1500);
+    expect(shot.buffs.find(b=>b.name.includes('释放记录'))).toMatchObject({remainingMs:3117,stacks:1});
+    expect(shot.calculations![0].result.breakdown.element).toBeCloseTo(1.2);
+    expect(ball.calculations![0].result.breakdown.element).toBeCloseTo(1.38);
+    expect(r.rows.filter(t=>t.category==='闪电球')).toHaveLength(36);
+    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(r.totalDamage);
+  }
+});
+
+it('阿比入场零帧减伤，第75帧刷新；星决最后一击才开启重击增伤，截断不预付',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'107003',level:100,grade:6,pet:null,equipment:[]}]);
+  const ult=actions.find(a=>a.kind==='星决技'&&!a.requirePayment)!,carry=actors[0].carries![0].segment;
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  const rows=simulateRotation({...input,segments:[carry,ult]}).rows;
+  expect(rows[0].buffs.some(b=>b.remainingMs===7033)).toBe(true);
+  const first=rows.find(r=>r.skillId===ult.skillId)!;
+  expect(first.timeMs).toBe(1450+2517);
+  expect(first.buffs.some(b=>b.remainingMs===8000+1250-first.timeMs)).toBe(true);
+  for(const segments of [[ult],replay([ult])]){
+    const result=simulateRotation({...input,segments});
+    expect(result.rows.map(t=>t.calculations![0].panel['21:301']??0)).toEqual([...Array(11).fill(0),1800]);
+    expect(result.rows.at(-1)!.timeMs).toBe(3783);
+    expect(simulateRotation({...input,segments,maxMs:3782}).rows).toHaveLength(11);
+  }
+});
+
+it('星鸣冷却结束后再等一百毫秒，零帧施放正好叠层；首击才到期的候选少一层',async()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108003',level:100,grade:6,pet:null,equipment:[]}]);
+  const echo=actions.find(a=>a.kind==='星鸣技'&&!a.requirePayment)!;
+  const effects=[{id:'cast',name:'施放记录',kind:'damage' as const,scope:'team' as const,value:100,stacks:2,durationMs:30000,trigger:{event:'cast' as const,cooldownMs:24100}}];
+  const input={actors,data:catalog.data,waves:targetWave(),effects,strict:true,maxMs:26550,segments:[]};
+  const delay=24100-2450;
+  const run=(ms:number)=>simulateRotation({...input,segments:[echo,delayedCast(echo,ms)]});
+  const exact=run(delay);
+  expect(run(delay-1).totalDamage).toBeLessThan(exact.totalDamage);
+  const best=(await solveRotation({...input,auto:true,actions:[echo]})).solutions[0];
+  expect(best.segments.map(a=>a.delayMs)).toEqual([0,delay]);
+  for(const segments of [best.segments,replay(best.segments)]){
+    const r=simulateRotation({...input,segments});
+    expect(r.rows[11].startMs).toBe(24100);
+    expect(r.totalDamage).toBe(exact.totalDamage);
+    expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(best.totalDamage);
+  }
+});
+
 it('米蒂星鸣第80帧、星决第114帧生效，蓄电与主控雷伤分列',()=>{
   const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108003',level:100,grade:6,pet:null,equipment:[]}]);
   for(const a of actions.filter(a=>!a.requirePayment&&['星鸣技','星决技'].includes(a.kind!)))for(const segments of [[a],replay([a])]){

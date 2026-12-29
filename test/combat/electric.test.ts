@@ -36,7 +36,8 @@ it('蓄电只被下一次满蓄力消耗，追猎在命中后生效，不把目�
   expect(shots.map(r => r.component.hits)).toEqual([1, 1]);
   expect(shots[0].snapshot!.mods.resistanceReduction).toBeUndefined();
   expect(shots[1].snapshot!.mods.resistanceReduction).toEqual({ 雷: 18 });
-  expect(shots[0].snapshot!.panel['58'] - shots[1].snapshot!.panel['58']).toBe(2000);
+  expect(result.axisResult.rows[1].snapshot!.panel['58']-shots[0].snapshot!.panel['58']).toBe(2000);
+  expect(shots[0].snapshot!.panel['58']).toBe(shots[1].snapshot!.panel['58']);
   expect(result.axisResult.rows.filter(r => r.component.nativeElementId === ball)).toHaveLength(4);
   expect(run(echo, full, ball, ball, ball).axisResult.total).toBe(run(echo, full).axisResult.total);
   expect(run(echo, full, ball, ball, ball, ball).axisResult.rows.at(-1)?.blocked).toBeTruthy();
@@ -53,10 +54,10 @@ it('四定弦首次一段蓄力也消耗加速并授予增幅，不消耗下一�
   }
 });
 
-it('四定弦在星决后的蓄力伤害结算后增幅，星携二定弦不由格挡或合击触发', () => {
+it('四定弦满蓄起手授予强度，星携二定弦不由格挡或合击触发', () => {
   const { run } = setup(4);
   const result = run(ult, full).axisResult;
-  expect(result.rows[1].snapshot!.panel['1229'] ?? 0).toBe(0);
+  expect(result.rows[1].snapshot!.panel['1229']).toBe(1500);
   expect(result.rows[2].snapshot!.panel['1229']).toBe(1500);
   expect(run(108003024).axisResult.final!.mods.resistanceReduction).toBeUndefined();
   expect(run(108003140).axisResult.final!.mods.resistanceReduction).toEqual({ 雷: 15 });

@@ -1,6 +1,6 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
 import { delayedCast, restoreCast } from './replay';
-import { contactSchedule, enhancedBoxing, jointSchedule, petBranchTimes, playerDuration, splitUltimate } from './contacts';
+import { contactSchedule, enhancedBoxing, frameMs, jointSchedule, petBranchTimes, playerDuration, skillClock, splitUltimate } from './contacts';
 import { petEventFrames } from '../data/combatRules';
 import { bladeDelays } from './petCombat';
 import { heatContact, techniqueTiming } from '../combat/rules/petHits';
@@ -71,6 +71,16 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   const byId = new Map(actions.map(action => [action.id, action]));
   const fastImpact=new Map<string,number[]>();
   const heatWaits=new Map<string,number[]>();
+  // 触发冷却可以在首击之前到期。把所属动作的施放、产印和独立状态帧一并作为候选偏移。
+  const waitForTrigger=input.effects.some(e=>e.trigger?.cooldownMs);
+  function eventTimes(owner:string,player:number,times:number[],cast?:number){
+    if(!waitForTrigger)return [...new Set(times)];
+    const clock=skillClock(owner,player);
+    const extra=clock?[clock.cast,clock.effect,clock.will,...clock.marks?.slice(1)??[]]
+      .filter((frame):frame is number=>typeof frame==='number').map(frameMs):[];
+    if(cast!==undefined)extra.push(cast);
+    return [...new Set([...times,...extra])];
+  }
   const impact=new Map(actions.map(a=>{
     const pet=a.kind==='星结合击' ? input.actors.find(actor=>actor.index===a.actor)?.jointPet?.part : undefined;
     const duration=pet ? Math.max(a.durationMs,pet.durationMs) : a.chainMs??a.durationMs;
@@ -86,7 +96,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     }
     if(a.component.nativeSkillId==='10100712' && input.data.skills['10100712']?.players?.[1]) {
       const fast=contactSchedule(enhancedBoxing(a.parts??[a]).map(part=>({part})),input.data.skills,playerDuration(input.data.skills['10100712'],1));
-      if(fast)fastImpact.set(a.id,fast.events.map(e=>e.at));
+      if(fast)fastImpact.set(a.id,eventTimes(fast.owner,fast.player,fast.events.map(e=>e.at)));
     }
     if(a.component.block==='10800201:3' && input.data.skills['10800242'])fastImpact.set(a.id,[playerDuration(input.data.skills['10800242'],0)]);
     const delays=bladeDelays(parts[0].part,input.data.skills[a.skillId]);
@@ -95,9 +105,10 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       return [a.id,Array.from({length:rounds},(_,r)=>delays.map(d=>duration+(r+1)*interval+d)).flat()];
     }
     if(a.component.key==='10800212:0' && a.component.nativeHits)
-      return [a.id,a.component.nativeHits.map(([f])=>500+Math.round(f*1000/60))];
+      return [a.id,eventTimes(a.skillId,0,a.component.nativeHits.map(([f])=>500+frameMs(f)),500)];
     const split=a.kind==='星决技'?splitUltimate(a.skillId,parts,input.data.skills[a.skillId],duration):undefined;
-    const body=a.component.mapleField?parts.filter(p=>p.part.component.key!==a.component.mapleField!.key):parts;
+    const body=a.component.mapleField?parts.filter(p=>p.part.component.key!==a.component.mapleField!.key):
+      a.component.nativeSkillId==='10800342'?parts.filter(p=>p.part.component.category!=='闪电球'):parts;
     const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : split??contactSchedule(body,input.data.skills,duration);
     const heat=a.source==='pet'&&heatRoutes[a.skillId];
     if(heat && input.actors.find(actor=>actor.index===a.actor)?.petCombat?.traits.some(t=>t.id==='520168')) {
@@ -108,10 +119,12 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const hot=schedule?.events.map(e=>heatContact(a.skillId,{...body[e.index].part.component,element:'火'},e.hit)??e.at)??[];
       return [a.id,[...new Set([...times,...hot])]];
     }
-    if(schedule?.owner==='19900813')return [a.id,[...schedule.events.map(e=>e.at),...Array.from({length:10},(_,i)=>3183+i*1000)]];
+    if(schedule?.owner==='19900813')return [a.id,eventTimes(schedule.owner,schedule.player,[...schedule.events.map(e=>e.at),...Array.from({length:10},(_,i)=>3183+i*1000)],0)];
     const pulse=a.source==='pet' && techniqueTiming(a.skillId,parts[0].part.component);
     if(pulse && pulse.immediate)return [a.id,Array.from({length:pulse.rounds},(_,i)=>(schedule?.events[0].at??duration)+i*pulse.interval)];
-    return [a.id,schedule ? [...new Set(schedule.events.map(e=>e.at))] : [duration]];
+    const opening=schedule&&['10900113','19900343','10900212','10100812','50076601','19900810','19900849','19900812'].includes(schedule.owner);
+    const cast=opening?0:schedule&&'cast' in schedule?Number(schedule.cast):undefined;
+    return [a.id,schedule ? eventTimes(schedule.owner,schedule.player,schedule.events.map(e=>e.at),cast) : [duration]];
   }));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));
   const maxResults = Math.max(1, input.maxResults ?? 50);

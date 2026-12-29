@@ -2297,13 +2297,14 @@ export class RotationRunner {
     const ignite=split?.owner==='10800113';
     const schedule=wisdom ? {owner:action.skillId,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]}
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
-      : split || coffin || (!tick && !summon && !electric && (!form || form.useContactFrames || actionKind==='普攻')
+      : split || coffin || (!tick && !summon && (!electric||firstPart.nativeSkillId==='10800342') && (!form || form.useContactFrames || actionKind==='普攻')
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
     const shield=hero==='108005'&&skillShield(firstPart,true);
     const clock=hero&&schedule&&timing?.fps===60?skillClock(schedule.owner,schedule.player):undefined;
-    const timedMarks=clock?.marks;
+    const fullRelease=clock&&schedule?.owner==='10800342';
+    const timedMarks=fullRelease&&!charged?undefined:clock?.marks;
     const directGain=timedMarks&&planned[0].part.produce[timedMarks[0]]===timedMarks.length-1&&
       !planned.some(p=>p.part.consume[timedMarks[0]])&&(!planned[0].skipped)&&
       (native!=='19900321'||grade>=2)?timedMarks:undefined;
@@ -2466,7 +2467,7 @@ export class RotationRunner {
     if(hero==='108002' && grade>=4 && native==='10800213' && nativeClock) forms.waterCharge=start+Math.round(221*1000/60)+4000;
     if(water)forms.waterCharge=undefined;
     if (fire) forms.secondFire=false;
-    if (charged) forms.charged=0;
+    if (charged&&!fullRelease) forms.charged=0;
     if (hero==='107002' && grade>=2) {
       // 星决第102帧切换到播放器1；两套重击均在第1帧清除该切换。拾取不消耗。
       if (firstPart.nativeSkillId==='10700213') forms.fastHeavy=true;
@@ -2575,10 +2576,13 @@ export class RotationRunner {
     if (!tick) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId }, castTargets);
     const applySkillEffect=()=>{
       if(shield){changeEcho(state,actor,end,'shield');return;}
+      if(fullRelease)forms.charged=0;
       if(hero==='108003'&&(isEcho||actionKind==='星决技'))forms.charged=end+24000;
       signal('skillEffect');
     };
-    if(clock?.effect===undefined&&(boxing||hero==='108003'&&(isEcho||actionKind==='星决技')||
+    const expirePermission=()=>dispatchBattleEvent(state,actor.index,{kind:'skillEffect',skill:'10800301',cast:actCast,target:'许可'});
+    if(fullRelease)signal('chargeRelease');
+    if(clock?.effect===undefined&&(boxing||hero==='108003'&&(isEcho||actionKind==='星决技')||hero==='107003'&&actionKind==='星决技'||
       actionKind==='星携技'&&(hero==='102001'||hero==='199003')))applySkillEffect();
     if (ignite) signal('ignite');
     if (split?.owner==='10300213' && forms.ruby) {
@@ -3023,7 +3027,7 @@ export class RotationRunner {
             dispatchBattleEvent(state, action.actor, hitEvent);
             if (alreadyBroken.length) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'brokenHit',enemies:alreadyBroken});
             if (partKind==='重击' && single.type==='normal' && !single.secondary) {
-              // 蓄电三箭共读产印前的库存，额外箭矢只有直击触发，不自行复制本体伤害。
+              // 蓄电三箭共读命中时的库存，额外箭矢只有直击触发，不自行复制本体伤害。
               const arrows=charged && hitIndex===0 && single.nativeElementId===108003126 ? 3 : 1;
               for(let i=0;i<arrows;i++) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heavyContact',hit:i?hitSeq++:thisHit});
             }
@@ -3040,7 +3044,13 @@ export class RotationRunner {
             }
             if (thisHit===1 && hero==='109001' && grantFrame===undefined && buffAt===undefined && ['追击','极限反击'].includes(actionKind)) {forms.radiance=end+8000;signal('radiance',targets);}
             if (single.type==='normal' && healsAfterHit(part.component,hitIndex+1)) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heal',target:'main'});
-            if (contacts?.finish && hitIndex+1===hitCount) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish,action:contacts.enhancedBasic?'强化普攻':partKind});
+            if (contacts?.finish && hitIndex+1===hitCount&&!fullRelease) {
+              dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish,action:contacts.enhancedBasic?'强化普攻':partKind});
+              if(contacts.finish==='chargeRelease'){
+                expirePermission();
+                if(charged)signal('skillEffect');
+              }
+            }
           }
           if (contacts?.thorns===hitIndex+1) dispatchBattleEvent(state, action.actor, { kind: 'thorns', target: 'hit', skill: partSkillId, cast: actCast, enemies });
           if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && thisHit === 1)) {
@@ -3329,13 +3339,14 @@ export class RotationRunner {
         pendingBuff=undefined;
       };
       let effectAt=clock?.effect===undefined?undefined:start+frameMs(clock.effect);
+      let permissionAt=fullRelease?start+frameMs(1):undefined;
       let willAt=willFrame===undefined?undefined:start+frameMs(willFrame);
       let gainIndex=1;
       // 直接注入独立于命中；每枚产印按当时库存结算。中途换波、死亡或超时不预发后续效果。
       const advanceEffects=(through:number)=>{
         for(;;){
           const gainAt=directGain&&gainIndex<directGain.length?start+frameMs(Number(directGain[gainIndex])):Infinity;
-          const at=Math.min(gainAt,effectAt??Infinity,willAt??Infinity);
+          const at=Math.min(gainAt,effectAt??Infinity,willAt??Infinity,permissionAt??Infinity);
           if(at>through)return true;
           if(!advanceContact(at))return false;
           if(at===gainAt&&directGain){
@@ -3343,6 +3354,7 @@ export class RotationRunner {
             settleMarks({part,marksBefore:state.marks,marksAfter:transact(state.marks,{},part.produce,MARK_CAP).after},part,actionKind,castTargets);
             gainIndex++;
           }
+          if(at===permissionAt){expirePermission();permissionAt=undefined;}
           if(at===effectAt){applySkillEffect();effectAt=undefined;}
           if(at===willAt){grantWill();willAt=undefined;}
         }
@@ -3411,7 +3423,7 @@ export class RotationRunner {
         }
         if (!waveAlive(state,wave).length) break;
       }
-      if(willAt!==undefined&&!cutoff&&!state.killed&&state.valid&&state.waveIndex===wave&&waveAlive(state,wave).length)advanceEffects(recoveryEnd);
+      if((willAt!==undefined||effectAt!==undefined)&&!cutoff&&!state.killed&&state.valid&&state.waveIndex===wave&&waveAlive(state,wave).length)advanceEffects(recoveryEnd);
       if(mapleClock&&!cutoff&&!state.killed&&state.valid&&state.waveIndex===wave&&waveAlive(state,wave).length)advanceMaple(Infinity);
       if(!mapleSecond&&firstPart.castGroup==='19900812:follow'&&!cutoff&&state.waveIndex===wave)signal('mapleDamage');
       if (pendingBond!==undefined && !cutoff && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingBond)) applyBond();

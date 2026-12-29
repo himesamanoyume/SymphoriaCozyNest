@@ -535,6 +535,17 @@ def verify_framework(root, methods, tables):
         locate('BaseElement','get_tags',134,0x18bc970)
         locate('BaseElement','Lens.Framework.Utility.IFormulaElement.get_tags',137,0x18b6d30)
         for addr in (0x18bc9b1,0x18b6d9a): operation(addr,'mov','rax, qword ptr [rbx + 0x170]')
+        # DamageElement.Parse -> generic ParseBase. The same config array initializes types
+        # and supplies each individual key appended to m_tags, independently of the bitset.
+        for addr,target in [(0x190c8e8,0x76200e0),(0x76204de,0x3cbde30),(0x76204eb,0x189a8d0),
+                (0x76209ff,0x181e980),(0x7620a13,0x3cbde30),(0x7620a28,0x7d0a380),(0x7620a42,0x54d0),
+                (0x68ca800,0x68d1210),(0x68ca9f0,0x68d1210)]: operation(addr,'call',hex(target))
+        operation(0x3cbde84,'mov','edx, 0x5c')
+        operation(0x762093f,'mov','rcx, qword ptr [rdi + 0x170]')
+        operation(0x181e9c1,'mov','rax, qword ptr [rbx + 0x170]')
+        operation(0x7620a3d,'mov','edx, eax')
+        operation(0x550f,'mov','dword ptr [r10 + r9*4 + 0x20], edx')
+        operation(0x7620ab4,'jl','0x76209c0')
         for addr in (0x68d131c,0x68d1416): operation(addr,'mov','ecx, 8')
         operation(0x68d1343,'mov','qword ptr [rsp + 0x28], rsi')
         operation(0x68d143a,'mov','qword ptr [rsp + 0x38], rsi')
