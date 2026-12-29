@@ -275,9 +275,9 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
           for(const at of runner.replacementTimes(action,ready,limit))delays.add(Math.ceil(at-runner.timeMs));
         }
         for(const at of heatWaits.get(action.id)??[])if(at>ready&&at<limit)delays.add(at-runner.timeMs);
-        // 稳健每十秒开始一次。下一轮可从任一击准确切入，避免只考虑整招提前或推迟。
+        // 稳健从首次正时间更新起每十秒检查，按下一毫秒估算。
         for(const offset of surgeTimes.get(action.id)??[]){
-          const due=(Math.floor((ready+offset)/10000)+1)*10000;
+          const due=Math.ceil((ready+offset)/10000)*10000+1;
           if(due<=limit)delays.add(due-offset-runner.timeMs);
         }
         if(action.source==='pet'||procTimes.has(action.id))for(const {due} of runner.petCooldowns(action.actor)){

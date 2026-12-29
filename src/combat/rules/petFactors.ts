@@ -14,7 +14,6 @@ interface FactorRule {
 const rules: Record<string, FactorRule> = {
   '536005': { opening: { 7: 380 } },
   '536016': { prior: '雷', opening: { 1001: 1350 } },
-  '536017': { opening: { 53: 2000 } },
   '536019': { prior: 'ailment', opening: { 21: 2000 } },
 };
 for (let i = 0; i < 3; i++) {

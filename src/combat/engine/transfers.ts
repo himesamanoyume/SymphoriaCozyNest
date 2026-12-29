@@ -11,6 +11,7 @@ import type { LoadoutData } from '../../logic/loadout';
 import type { TeamBuff } from '../../logic/team';
 import type { PetFacts } from '../rules/petFacts';
 import { transferWindow } from '../rules/transferWindows';
+import { windFreedomMs } from '../rules/petConditions';
 
 function lifetime(id: string, grade: number, attribute?: string, stacks?: number) {
   if (petSkillEffects.has(id) || petExtraEffects.has(id)) return petDuration(id, attribute);
@@ -73,6 +74,11 @@ export function timedTransfers(ctx: TeamContext, team: TeamMemberState[], reduct
     }
     for (const [attr, amount] of Object.entries(buff.attributes)) {
       const status = `pet:${buff.group}:${attr}`, attributes = { [attr]: amount };
+      if(buff.id==='536017') {
+        // 3秒检查、3.2秒持续，按持续在队估算，首次成功之后连续覆盖。
+        const begins=(windFreedomMs-Math.round((facts?.[team[member].pet!]?.elapsed??0)*1000))/1000;
+        if(begins>0){active.push({effect:{status,source,attributes},count:1,begins});continue;}
+      }
       // 飞绒风场持续 8 秒，每 2 秒发放一层并刷新 4 秒。计时轴以交接为零点，
       // 不由 priorTechniques 预付层数。重叠区间共用状态键，多只同组只取最高档。
       if (isWindField(buff.id) && attr === '53') {

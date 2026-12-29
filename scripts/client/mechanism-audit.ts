@@ -18,6 +18,7 @@ import {executeComponent} from '../../src/logic/petOutput';
 import {heatRoutes,petPrograms} from '../../src/combat/rules/petProgram';
 import {ailmentContacts,cycleFrames,petPaymentContacts,techniqueParts} from '../../src/combat/rules/petHits';
 import {openingClock} from '../../src/combat/rules/petTiming';
+import {triggerCount} from '../../src/combat/rules/petConditions';
 import {petTimings} from '../../src/data/combatRules';
 import {petTechniques} from '../../src/logic/team';
 import {bleedTiming,contactDots} from '../../src/combat/rules/petSecondary';
@@ -596,6 +597,25 @@ verify(object(104001340).skill==='10400110'&&object(104001340).index==='3'&&obje
 // 取真正引用技能的名册，不能按元素编号的位数判断。来源可选不代表所有条件均能触发。
 const tagProfiles=Object.values(catalog.builds.pets);
 const petSources=new Set([...tagProfiles.flatMap(p=>p.traits.map(t=>+t.id)),...catalog.builds.factors.map(f=>+f.id)]);
+// 通用麻痹在其他技能中已展开，不能用第一次展开的技能号代替实际引用者。
+verify(raw.timerLinks.some(t=>t.path.endsWith('get_triggerDataList[3].get_triggerEffectList[0].get_targetElementUID.resolved.view.get_injectElementDataList[0]')),'星云第四个分支引用通用麻痹监听');
+const petTimers=raw.inventory.filter(e=>e.triggerType==='0'&&e.triggerEvent==='1'&&
+  (petSources.has(e.id)||e.refs.some((r:Ref)=>r.enabled&&petSources.has(r.skill))||raw.timerLinks.some(t=>t.el===e.el))).map(e=>({
+  id:e.id,owners:unique([...e.refs.filter((r:Ref)=>r.enabled&&petSources.has(r.skill)).map((r:Ref)=>r.skill),...raw.timerLinks.filter(t=>t.el===e.el).map(t=>t.id)]),
+  el:e.el,row:e.row,first:e.immediate==='true',period:Number(e.period),duration:Number(e.time),frequency:Number(e.frequency),
+}));
+for(const [period,first,...ids] of [[60000,1,53105302,53105402],[10000,1,532062001,532063001,532064001,533802001],
+  [20000,1,532077001,532078001,532079001,510140401],[8000,1,533803001],[1000,1,510140102],
+  [1000,0,532095001,532096001,532097001,536028001],[3000,0,536017003,600070],[2000,1,510161601]]){
+  verify(same(sorted(petTimers.filter(t=>t.period===period&&Number(t.first)===first).map(t=>t.el)),sorted(ids)),`首帧开关与周期 ${period}/${first}`);
+  for(const ms of [0,1,period-1,period,period+1,period*3,period*3+1]){
+    let expected=0;
+    for(let due=first?0:period;due<ms;due+=period)expected++;
+    verify(triggerCount(ms,period,!!first)===expected,`定时检查边界 ${period}/${first}/${ms}`);
+  }
+}
+verify(petTimers.length===19&&petTimers.every(t=>!t.frequency)&&object(536017001).time==='3200'&&object(53105301).time==='15000'&&
+  [532062002,532062003,532063002,532063003,532064002,532064003].every(el=>object(el).time==='5000'),'奇波定时检查与属性持续期');
 const castEvents=raw.inventory.filter(e=>petSources.has(e.id)&&e.triggerType==='1'&&['5','6'].includes(e.triggerEvent)).map(e=>{
   const conditions=raw.conditions.filter(c=>c.skill===e.id&&c.path.startsWith(e.path+'.get_triggerConditionList[')).map(c=>c.params);
   const targets=raw.triggerEffects.filter(c=>c.skill===e.id&&c.path.startsWith(e.path+'.get_triggerEffectList[')&&!c.path.slice(e.path.length+1).includes('.')).map(c=>c.target);
@@ -2146,7 +2166,7 @@ const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalL
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,clawChecks,dotContacts,openingTimes,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
-  nestedProperties,prankSelection,insightChecks,castEvents,lightningMasks,hitFlags,nebula:raw.nebula,tagConditions,targetTags,jointProcs,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
+  nestedProperties,prankSelection,insightChecks,petTimers,castEvents,lightningMasks,hitFlags,nebula:raw.nebula,tagConditions,targetTags,jointProcs,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');
 console.log(counts,errors.slice(0,20));

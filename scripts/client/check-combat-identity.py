@@ -299,6 +299,33 @@ def verify_framework(root, methods, tables):
         locate('TriggerElement','CanTriggerCondition',137,0x19518a0)
         locate('TriggerElement','TriggerEventElementHandler',137,0x1956f40)
         locate('TriggerElement','Combine',135,0x1952b60)
+        locate('TriggerElement','OnUpdate',135,0x1955bc0)
+        locate('TriggerElement','Parse',135,0x19562a0)
+        locate('TriggerElement','InitializeHandlers',137,0x1954b60)
+        # TimeTriggerHandler uses elapsed duration, not delta. The config byte at bodySize-5
+        # only enables an early first test for type 0. Each update tests a single ordinal.
+        for site,op,args in [
+            (0x19564d1,'call','0x3db7790'),(0x3db77d6,'mov','edx, 0xdd'),(0x19564d8,'jne','0x19564df'),
+            (0x19564e9,'call','0x3db7c90'),(0x19564ee,'test','eax, eax'),(0x19564f0,'sete','dil'),
+            (0x1956536,'mov','byte ptr [rsi + 0xa0], dil'),(0x195654e,'call','0x1950310'),
+            (0x195037c,'call','0x3db7c90'),(0x19503c3,'mov','dword ptr [rdi + 0x28], ebx'),
+            (0x19504a4,'call','0x3db7ab0'),(0x19504e3,'mov','dword ptr [rdi + 0x38], ebx'),
+            (0x19504ec,'call','0x3db7b10'),(0x195052b,'mov','dword ptr [rdi + 0x3c], ebx'),
+            (0x1950a9d,'mov','ebx, dword ptr [rdi + 0x3c]'),(0x1950ac0,'mov','ecx, 0x3e8'),
+            (0x1950ad6,'call','0x181f3e0'),(0x1950ae4,'call','0x1936810'),(0x1936861,'mov','qword ptr [rdi + 0x88], rbx'),
+            (0x1956651,'call','0x1954b60'),(0x1954d69,'mov','rcx, qword ptr [rdi + 0x240]'),(0x1954dcf,'call','0x196e6b0'),
+            (0x1955ca8,'mov','eax, dword ptr [rbx + 0x28]'),(0x1955cb2,'jne','0x1955d75'),
+            (0x1955db8,'movss','xmm6, dword ptr [rdi + 0x130]'),(0x1955e28,'mov','qword ptr [rsi + 0x20], rbx'),
+            (0x1955e3e,'call','0x196e910'),(0x196e9ef,'mov','eax, dword ptr [rdi + 0x38]'),
+            (0x196e9f2,'cmp','eax, 1'),(0x196e9f5,'je','0x196ea25'),(0x196ea39,'jmp','0x196eab0'),
+            (0x196eb54,'movzx','eax, byte ptr [rbx + 0xa0]'),(0x196eb61,'je','0x196ebaa'),
+            (0x196eba2,'mov','ebx, dword ptr [rbx + 0x80]'),(0x196ebe7,'mov','eax, dword ptr [rbx + 0x80]'),
+            (0x196ebed,'lea','ebx, [rax + 1]'),(0x196ec52,'mov','rax, qword ptr [rdi + 0x88]'),
+            (0x196ec62,'call','0x181f820'),(0x196ec71,'mov','rdi, qword ptr [rsi + 0x20]'),
+            (0x196eca6,'cmp','rdi, rbx'),(0x196eca9,'setg','al'),(0x196ecae,'je','0x196ee8d'),
+            (0x196ed3e,'cmp','edi, eax'),(0x196ed58,'jg','0x196ee8d'),(0x196eda5,'lea','edx, [rax + 1]'),
+            (0x196edae,'call','0x1936750'),(0x193679f,'mov','dword ptr [rdi + 0x80], ebx'),
+            (0x196ee00,'call','0x19367b0'),(0x196ee56,'call','0x196e630'),(0x196ee8a,'call','r10')]:operation(site,op,args)
         for method,entry in zip([m for m in methods if m['owner']==WORLD+'TriggerElement' and m['name']=='Trigger'],
                                 [0x1956fc0,0x1957040],strict=True):
             count=len(method['params'])
@@ -1353,6 +1380,8 @@ def verify_framework(root, methods, tables):
                     dotCombine=dict(lastingOverride=True,configComparison='0x18a3780',replace=3,merge=4,keepExisting=5,removalQueue='0x50'),
                     independentInstances=dict(mode=1,keySlot=62,limitSlot=52,evict='first matching entry',insert='0x189fb90'),
                     triggerLimit=dict(counter='0x258',unlimited='cap < 0',normal='count < cap',release='count >= positive cap before effects',free='0x110'),
+                    timeTrigger=dict(handler='0x240',mode=0,param1=1,firstFlag='0xdd',period='param2 / 1000',
+                        test='elapsed > (index + (firstFlag ? 0 : 1)) * period',limit='one attempt per update; actual frame unknown'),
                     damageDispatch=dict(primary='0xd38',secondary='0xd28 conditional',other='0xd48',additionalEvent=55,
                         target1='event +20',target3='global +208, id +3d4',target19='sender +10 +18 virtual +1c8, single'),
                     elementEvents=dict(constructor='0x790c920',dispatch='0x207def0',conditionModes=['all','any','none','not all'],

@@ -2,6 +2,7 @@ import { periodic } from '../combat/engine/clock';
 import { pulseRecovery, travelerRecovery, type RecoveryState } from '../combat/rules/recovery';
 import type { RotationActorBuild } from './types';
 import { vitalitySpawnMs } from '../data/combatRules';
+import { triggerCount } from '../combat/rules/petConditions';
 
 export interface ActorEnergy extends RecoveryState {
   hero: number;
@@ -33,7 +34,7 @@ export function restore(pool: ActorEnergy, amount: number) {
 }
 
 export function petPulse(actor: RotationActorBuild, from: number, to: number) {
-  return (actor.petResources?.per20Seconds ?? 0) * Math.max(0, Math.floor(to / 20000) - Math.floor(from / 20000));
+  return (actor.petResources?.per20Seconds ?? 0) * Math.max(0, triggerCount(to,20000) - triggerCount(from,20000));
 }
 
 export function restorePet(pool: ActorEnergy, amount: number) {

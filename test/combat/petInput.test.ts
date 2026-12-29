@@ -35,6 +35,15 @@ it('输出轴条件按奇波物种保留，不接收跨界、隐式转换、无�
   expect(share(undefined)?.petFacts).toBeUndefined();
 });
 
+it('无拘无束在首次三秒检查后移交风伤，同组每次续期不重复加成',()=>{
+  const m=member(corrected.heroId,'500054');
+  const equipped={...m,petBuild:{...m.petBuild,innate:'536017'}};
+  const times=[0,3000,1,3000,200];
+  const play=teamReplay({...base,axis:times.map(delayMs=>({...axis[0],delayMs}))});
+  const plain=play([m]).axisResult.rows;
+  expect(play([equipped]).axisResult.rows.map((r,i)=>(r.snapshot!.panel[53]??0)-(plain[i].snapshot!.panel[53]??0))).toEqual([0,0,2000,2000,2000]);
+});
+
 it('星光命中与捣蛋鬼在主控特技、队友减益和行时钟使用同一前置，选中因子才生效', () => {
   const run = simulatedFactor('533802');
   const team = [member(corrected.heroId, '500209'), member('102001', '500753', '533802')];
@@ -83,7 +92,8 @@ it('轴首普技、缘聚和被动恢复各自限层；空条件不会沿用之�
   expect(fire(6)).toBeCloseTo(fire(0) / 3 * 9 + 500);
   expect(fire(100)).toBe(fire(6));
   const pair = { base: { 5: 100 }, total: { 5: 110 } };
-  expect(passiveHeal('533803', pair, [], [], { elapsed: 7 }, 9)?.count).toBe(2);
+  expect([0,.001,8,8.001,16,16.001].map(s=>passiveHeal('533803',pair,[],[],{},s)?.count)).toEqual([0,1,1,2,2,3]);
+  expect(passiveHeal('533803', pair, [], [], { elapsed: 7 }, 9)?.count).toBe(1);
   expect(passiveHeal('520184', pair, [], [], { partnerDefeated: true })?.count).toBe(1);
   expect(passiveHeal('532091', pair, [], [], { hpPercent: 50 })?.count).toBe(0);
 });

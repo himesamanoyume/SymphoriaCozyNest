@@ -46,7 +46,7 @@ export function collectMechanisms(db) {
   const residueAssets=[],residueParams=new Map();
   const secondList=new Map(),zeroDispatch=new Map();
   const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[],collisions=[],triggerSkills=[],zeroConditions=[];
-  const forceBreak=[],bulletActions=[],conditions=[],triggerEffects=[],selectors=[],propertyChecks=[],nebula=[];
+  const forceBreak=[],bulletActions=[],conditions=[],triggerEffects=[],selectors=[],propertyChecks=[],nebula=[],timerLinks=[];
   let row=0,track,behavior,slotCount=0,specialStates=0;
   for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
     row++;
@@ -78,6 +78,7 @@ export function collectMechanisms(db) {
     }
     if(kind==='ref') {
       const el=+text.match(/\/ast_(\d+)\.asset$/)?.[1];
+      if(source==='skill'&&id==='5101604'&&el===600070)timerLinks.push({id:+id,el,row,path});
       if (!el) continue;
       if(/\.get_notDelElementDataList\[\d+\]$/.test(path))secondList.set(el,(secondList.get(el)??0)+1);
       if((el===499||el===899)&&source==='skill')residueAssets.push({el,skill:+id,path});
@@ -231,5 +232,5 @@ export function collectMechanisms(db) {
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
   const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
   return {row,slotCount,diagnostics,secondList,zeroDispatch,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
-    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,bulletActions,inventory,triggerSkills,zeroConditions,conditions,triggerEffects,residueAssets,residueParams,specialStates,forceBreak,selectors,propertyChecks,nebula};
+    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,bulletActions,inventory,triggerSkills,zeroConditions,conditions,triggerEffects,residueAssets,residueParams,specialStates,forceBreak,selectors,propertyChecks,nebula,timerLinks};
 }

@@ -24,7 +24,7 @@ it('血量条件只读奇波自身，按满血与半血边界区分伤害、治�
   expect(evaluate(50).total).toBe(evaluate().total);
   expect(evaluate(49).total).toBeGreaterThan(evaluate().total);
   expect(evaluate(100).total).toBeGreaterThan(evaluate().total);
-  const heal = (hpPercent: number) => petRecovery('50000202', { 5: 10000 }, [factor('532097')], { hpPercent })[0].unit;
+  const heal = (hpPercent: number) => petRecovery('50000202', { 5: 10000 }, [factor('532097')], { hpPercent, elapsed: 2 })[0].unit;
   expect([heal(49), heal(50)]).toEqual([952, 680]);
   expect(petCondition('531035', { hpPercent: 100 })?.attributes).toEqual({ 7: -170 });
 });
@@ -33,11 +33,11 @@ it('特技前星光和周期因子按指定时刻结算，不向轴首借未来�
   for (const [s, n] of [[0, 6], [20, 12], [40, 18], [100, 18]]) {
     expect(techniqueParts(pet('500753'), { elapsed: s }).map(d => d.hits)).toEqual([n, 1]);
   }
-  expect(petCondition('532062', { elapsed: 9 })).toBeUndefined();
-  expect(petCondition('532062', { elapsed: 10 })?.attributes).toEqual({ 1001: 500, 1003: 500 });
-  expect(petCondition('532062', { elapsed: 15 })).toBeUndefined();
+  expect([0,.001,5,5.001,10,10.001,15,15.001].map(elapsed=>petCondition('532062',{elapsed})?.attributes?.[1001]??0)).toEqual([0,500,500,0,0,500,500,0]);
+  expect([0,.001,1,1.001,39.001,50].map(elapsed=>petCondition('5101401',{elapsed})?.attributes?.[1003]??0)).toEqual([0,60,60,120,2400,2400]);
+  expect([0,.001,20,20.001].map(elapsed=>petCondition('5101404',{elapsed})?.cleanse)).toEqual([0,1,1,2]);
   const r = petResources(pets['500005'], [], [factor('532078'), factor('533809')], { elapsed: 44 }, true);
-  expect(r).toMatchObject({ efficiency: 20, speed: 11, energy: 12 });
+  expect(r).toMatchObject({ efficiency: 20, speed: 11, energy: 18 });
   expect(r.skills[0].seconds).toBeCloseTo(r.skills[0].base / 1.2, 2);
 });
 

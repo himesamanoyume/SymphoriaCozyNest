@@ -166,7 +166,7 @@ export function evaluatePetTechnique(
     function include(id:string,label:string,values?:Record<string,number>){
       if(values)for(const [attribute,amount] of Object.entries(values))keep({group:`${id}:${attribute}`,label,attribute,amount});
     }
-    for(const {id} of dynamic)include(id,labels.get(id)!,petTimedAttributes(id,startMs+at));
+    for(const {id} of dynamic)include(id,labels.get(id)!,petTimedAttributes(id,startMs+at,0,opening.facts?.hpPercent));
     if(factor?.startSeconds&&startMs+at<factor.startSeconds*1000)include('entry',factor.name,factor.opening);
     for(const w of windows)if(w.until===undefined||at<w.until)keep(w);
     for(const e of stops){

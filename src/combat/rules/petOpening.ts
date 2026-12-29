@@ -9,7 +9,7 @@ import type { TeamBuff } from '../../logic/team';
 import { MARK_CAP } from './marks';
 import type { PriorSupply } from './petFactors';
 import type { PetCastFacts } from './petProgram';
-import { petCondition } from './petConditions';
+import { openingDefensePenalty, petCondition, windFreedomMs } from './petConditions';
 
 /** 只从先行动的队友奇波读取。共享印记按实际到账枚数估算；概率钢尾不能保证目标已有裂伤。 */
 export interface PriorTechnique { id: string; label: string; attributes: Record<string, number> }
@@ -150,11 +150,12 @@ export function traitPanel(id: string, elapsed: number, prior: number) {
 }
 
 // 这些条件随命中时刻改变；星光追加枚数、施放次数等仍在起手判定。
-export const petTimedSources=new Set(['5101306','5101514','5101401','531053','532062','532063','532064','520168']);
-export function petTimedAttributes(id:string,at:number,entered=0){
+export const petTimedSources=new Set(['5101306','5101514','5101401','531053','532062','532063','532064','520168','536017','536028']);
+export function petTimedAttributes(id:string,at:number,entered=0,hpPercent?:number){
   const elapsed=(id==='5101514'||id==='5101401'?Math.max(0,at-entered):at)/1000;
-  if(id==='531053')return at<15000?ownFactors[id]:undefined;
-  return traitPanel(id,elapsed,0)??petCondition(id,{elapsed})?.attributes;
+  if(id==='531053')return openingDefensePenalty(at)?ownFactors[id]:undefined;
+  if(id==='536017')return at>=windFreedomMs?{53:2000}:undefined;
+  return traitPanel(id,elapsed,0)??petCondition(id,{elapsed,hpPercent})?.attributes;
 }
 
 export function openingBranches(panel: Panel, base: Panel, sources: readonly { id: string }[], opening: PetOpening, target: TargetProfile,
@@ -167,7 +168,7 @@ export function openingBranches(panel: Panel, base: Panel, sources: readonly { i
   for (const { id } of sources) {
     const rule = conditional[id];
     if (petTimedSources.has(id)) {
-      const values=petTimedAttributes(id,impactMs??Math.round(elapsed*1000));
+      const values=petTimedAttributes(id,impactMs??Math.round(elapsed*1000),0,opening.facts?.hpPercent);
       if(values){addPetAttributes(panel,base,values);applied.push(id);}
       continue;
     }

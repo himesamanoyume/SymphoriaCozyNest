@@ -4,6 +4,7 @@ import { willProgram } from '../combat/rules/will';
 import { conditionScope } from '../logic/conditions';
 import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
 import { fateTraits, isWindField, windFieldWindows, petDuration, petEffectAt, petStopEffects } from '../logic/petEffects';
+import { windFreedomMs } from '../combat/rules/petConditions';
 import {supportBuffFrame} from './contacts';
 import { petContactRules } from '../combat/rules/petHits';
 import { forest, petEventFrames, vineElement } from '../data/combatRules';
@@ -258,6 +259,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
       ? {on:'petEffect',skillId:petSkillId} : baseTrigger;
     const id = `pet:${owner}:${buff.id}:${buff.group}:${suffix}`;
     const full: RotationBuffDef = { id, owner, name: baseName, scope, ...def };
+    if(buff.id==='536017')full.beginsMs=windFreedomMs;
     if (technique && vineElement(buff.id) && full.durationMs) {
       // 静止区域按生成即接触，攻击力提升由随后独立的自身注入启动。
       full.beginsMs=Math.round((forest.buff-forest.spawn)*1000/forest.fps);

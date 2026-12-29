@@ -1091,17 +1091,18 @@ it('仅一次特技可用时，求解能等到第一击进入低热，分享轴�
   expect(simulateRotation({...input,segments:replay(best.segments)}).killTimeMs).toBe(20180);
 });
 
-it('稳健按实际接触反算等待，首击与一万毫秒重合，分享回放不偏移',async()=>{
+it('稳健首帧生效，错过开场后按首击严格越过十秒反算等待，分享回放不偏移',async()=>{
   const {pet,actors,run,replay}=example('500025',undefined,undefined,'532064');
-  const one={...pet,cooldownMs:60000};
-  const hp=run([delayedCast(one,9617)]).totalDamage;
-  expect(hp).toBeGreaterThan(run([delayedCast(one,9616)]).totalDamage);
-  const input={actors,data:catalog.data,effects:[],waves:targetWave(hp),maxMs:11000};
+  const one=delayedCast({...pet,cooldownMs:60000},5001);
+  const hp=run([pet]).totalDamage;
+  expect(run([delayedCast(pet,9618)]).totalDamage).toBe(hp);
+  expect(hp).toBeGreaterThan(run([delayedCast(pet,9617)]).totalDamage);
+  const input={actors,data:catalog.data,effects:[],waves:targetWave(hp),maxMs:11001};
   const best=(await solveRotation({...input,segments:[],actions:[one],auto:true})).solutions[0];
-  expect(best).toMatchObject({killed:true,killTimeMs:11000});
+  expect(best).toMatchObject({killed:true,killTimeMs:11001});
   const back=simulateRotation({...input,segments:replay(best.segments)});
-  expect(back.rows[0].timeMs).toBe(10000);
-  expect(back.killTimeMs).toBe(11000);
+  expect(back.rows[0].timeMs).toBe(10001);
+  expect(back.killTimeMs).toBe(11001);
 });
 
 it('持续攻击按接触间隔和同档上限结算，水印在首次接触以后到账',()=>{

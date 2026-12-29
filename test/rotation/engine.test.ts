@@ -1019,11 +1019,15 @@ describe('排轴模拟', () => {
     const pet = segment('pet',{ source:'pet',energyPool:'pet',energyCost:5,skillId:'petSkill',durationMs:500 });
     const play = (segments: RotationSegment[]) => simulateRotation({ actors:[actor], effects:[],data,segments,
       waves:[{id:'w', name:'回能', gapMs:0,enemies:[enemy('e',1e6)]}] });
-    expect(play([{...pet,delayMs:19999}]).rows[0].skipped).toContain('能量不足');
-    expect(play([{...pet,delayMs:20000}]).rows[0].energy[0].pet).toBe(3);
-    const rows = play([segment('wait',{source:'idle',delayMs:20000}),pet,pet]).rows;
-    expect(rows[1].energy[0].pet).toBe(3);
-    expect(rows[2].skipped).toContain('能量不足');
+    expect(play([pet]).rows[0].skipped).toContain('能量不足');
+    expect(play([{...pet,delayMs:1}]).rows[0].energy[0].pet).toBe(3);
+    // 20000 起手时只能用第一笔，500 毫秒动作中第二笔入账；再晚 1 毫秒则先溢出再扣费。
+    expect(play([{...pet,delayMs:20000}]).rows[0].energy[0].pet).toBe(10);
+    expect(play([{...pet,delayMs:20001}]).rows[0].energy[0].pet).toBe(5);
+    const rows = play([segment('wait',{source:'idle',delayMs:19999}),pet,pet,pet]).rows;
+    expect(rows[1].energy[0].pet).toBe(10);
+    expect(rows[2].energy[0].pet).toBe(5);
+    expect(rows[3].energy[0].pet).toBe(0);
   });
 
   it('能量回复增幅分开作用于角色和奇波，聚能花纹只按实际到账回能', () => {
@@ -1220,7 +1224,7 @@ describe('排轴模拟', () => {
   it('自动等待星临者或奇波逐次回能，缺口不能在上一毫秒支付',async()=>{
     const actor={...actors[0],heroId:'199001',grade:2,petResources:{speed:0,afterCast:0,per20Seconds:4,perMark:0,cooldown:0}};
     const waves=[{id:'w',name:'测试',gapMs:0,enemies:[enemy('e',500)]}];
-    for (const [source,ms] of [['hero',15000],['pet',40000]] as const) {
+    for (const [source,ms] of [['hero',15000],['pet',20001]] as const) {
       const action=segment('pay',{source,energyPool:source,energyCost:5});
       const input={actors:[actor],effects:[],data,waves,strict:true};
       const result=await solveRotation({...input,segments:[],auto:true,actions:[action]});

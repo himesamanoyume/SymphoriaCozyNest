@@ -31,15 +31,24 @@ export const petStartPenalties:Readonly<Record<string,Record<string,number>>>={
 const fixed = (effect: PetCondition): Condition => () => effect;
 const shots = (per: number): Condition => (_, seconds) => ({ extraShots: Math.min(2, Math.floor(seconds / 20)) * per });
 const low = (hp?: number) => hp !== undefined && hp >= 0 && hp < 50;
-const weak = (amount: number): Condition => ({ hpPercent }) => low(hpPercent) ? { attributes: { 23: amount } } : undefined;
-const surge = (amount: number): Condition => (_, s) => s >= 10 && s % 10 < 5 ? { attributes: { 1001: amount, 1003: amount } } : undefined;
-const recharge = (amount: number): Condition => (_, s) => ({ energy: Math.floor(s / 20) * amount });
+// 时间监听每次更新最多尝试一次，严格超过序号 × 周期才检查。以第一个可表示的毫秒估算更新帧。
+export function triggerCount(ms:number,period:number,first=true) {
+  return Math.max(0,Math.ceil(ms/period)-Number(!first));
+}
+export const windFreedomMs=3001;
+export const openingDefensePenalty=(ms:number)=>ms>0&&(ms-1)%60000<15000;
+const weak = (amount: number): Condition => ({ hpPercent },s) => s>1 && low(hpPercent) ? { attributes: { 23: amount } } : undefined;
+const surge = (amount: number): Condition => (_, s) => {
+  const ms=Math.round(s*1000);
+  return ms>0&&(ms-1)%10000<5000 ? { attributes: { 1001: amount, 1003: amount } } : undefined;
+};
+const recharge = (amount: number): Condition => (_, s) => ({ energy: triggerCount(Math.round(s*1000),20000) * amount });
 const spells: Record<string, Condition> = {
   '5101105': fixed({ reduceTaken: { 火: -6, 雷: -6, 其他: 20 } }),
   '5101109': f => (f.hpPercent ?? 0) > 80 ? { reduceTaken: { 全部: 60 } } : undefined,
-  '5101404': (_, s) => ({ cleanse: Math.floor(s / 20) }),
+  '5101404': (_, s) => ({ cleanse: triggerCount(Math.round(s*1000),20000) }),
   '5101401': (_, s) => {
-    const bp = Math.min(40, Math.floor(s)) * 60;
+    const bp = Math.min(40, triggerCount(Math.round(s*1000),1000)) * 60;
     return bp ? { attributes: { 1001: bp, 1003: bp } } : undefined;
   },
   '5101502': f => ({ energy: f.marksGained ?? 0 }),
@@ -71,7 +80,7 @@ const spells: Record<string, Condition> = {
   '533809': fixed({ cooldown: 10, speed: 11 }), '533810': fixed({ refresh: true }),
   '533812': fixed({ healthCost: 4 }), '533814': fixed({ attributes: { 222: 25000 } }),
   '533816': fixed({ cooldown: 10 }), '533823': fixed({ cooldown: 21 }),
-  '536001': fixed({ speed: 19 }), '536015': fixed({ cooldown: 7.5 }), '536028': f => low(f.hpPercent) ? { attributes: { 1001: 2850 } } : undefined,
+  '536001': fixed({ speed: 19 }), '536015': fixed({ cooldown: 7.5 }), '536028': (f,s) => s>1 && low(f.hpPercent) ? { attributes: { 1001: 2850 } } : undefined,
   '50074702': f => (f.hpPercent ?? 0) > 80 ? { attributes: { 7: 250 } } : undefined,
 };
 

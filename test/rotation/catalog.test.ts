@@ -196,15 +196,16 @@ it('勇气之灵降临产冰与灵子回能在同一毫秒可付，搜索不借�
     expect(match).toMatchObject({killTimeMs:650,totalDamage:r.totalDamage});
   }
   const owner={...actor,buffs,petResources:{speed:0,per20Seconds:2,afterCast:0,perMark:3,cooldown:0},petEnergyMax:5,petEnergyInitial:0};
-  const mixed={...input,actors:[owner],maxMs:20200};
+  const mixed={...input,actors:[{...owner,petEnergyMax:7}],maxMs:20201};
   const spend:RotationSegment={...ult.parts![0],id:'pet',source:'pet',skillId:'pet',energyPool:'pet',energyCost:5,
     component:{...ult.component,spiritMoves:undefined},consume:{冰:1}};
   const runner=createRotationRunner(mixed);
   runner.step(ult);
-  const delay=runner.incomeWait(spend,20200,()=>runner.incomeEvents(20200));
-  expect(delay).toBe(19800);
-  expect(runner.clone().step({...spend,delayMs:19799}).ok).toBe(false);
-  expect(runner.step({...spend,delayMs:19800}).ok).toBe(true);
+  const petCost={...spend,energyCost:7};
+  const delay=runner.incomeWait(petCost,20200,()=>runner.incomeEvents(20200));
+  expect(delay).toBe(19801);
+  expect(runner.clone().step({...petCost,delayMs:19800}).ok).toBe(false);
+  expect(runner.step({...petCost,delayMs:19801}).ok).toBe(true);
   // 降临清波的这一击同时给冰和蓄能。下一次付款要等到新波可操作，预演不能消费原分支。
   const hp=m.run(ult)[0].damage+1;
   const wave={...input.waves[0],gapMs:300,enemies:[{...input.waves[0].enemies[0],hp,maxHp:hp}]};

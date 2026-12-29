@@ -14,6 +14,7 @@ import { isCounter, opensDerivedPayment } from './casts';
 import { isChase } from '../combat/engine/casts';
 import { coffinSchedule, contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, skillClock, splitUltimate, supportBuffFrame, supportFrames, volleyTimes } from './contacts';
 import { petHealFrames, petShieldFrames, waterSchedule, waterTiming } from './contacts';
+import { triggerCount } from '../combat/rules/petConditions';
 import { quickWater } from '../combat/rules/spirits';
 import { basicClock } from './basicChain';
 import {paidVariants} from '../data/combatRules';
@@ -1833,7 +1834,7 @@ export class RotationRunner {
     if (pet) {
       const amount=actor.petResources?.per20Seconds;
       if (!amount) return;
-      const delay=(Math.floor(from/20000)+Math.ceil((missing-1e-9)/amount))*20000-now;
+      const delay=(triggerCount(from,20000)+Math.ceil((missing-1e-9)/amount)-1)*20000+1-now;
       return delay>action.delayMs && now+delay<limit ? Math.ceil(delay) : undefined;
     }
     const enough=(delay:number)=>(pulseGains(this.input.actors,pools,action.actor,from,now+delay)?.[action.actor]??0)+1e-9>=missing;
@@ -2056,7 +2057,7 @@ export class RotationRunner {
         let at=Math.max(start+w.start,ready);
         if (at>=start+w.end || at>=until || !matchesBridge(w,next)) continue;
         const limit=Math.min(until,start+w.end);
-        const short=(state.energy.get(actor)?.hero??0)+1e-9<(next.energyCost??0);
+        const short=(state.energy.get(actor)?.[(next.energyPool??next.source)==='pet'?'pet':'hero']??0)+1e-9<(next.energyCost??0);
         const markShort=state.cycles.size && !this.enoughMarks(next,state.marks);
         if (short || markShort) {
           const income=this.incomeWait(next,limit,()=>this.incomeEvents(limit));
@@ -2804,9 +2805,12 @@ export class RotationRunner {
     // 技能停止不要求敌人存活。清波取消后续攻击框，仍按完整时长估算本人和队伍的结束事件。
     // 手填尾行被中断时不再追加其等待；绝不把目标类效果转给下一波。
     const finishTechnique=(at:number)=>{
-      if(!pet||tick||at>this.maxMs||state.killed||!state.valid)return;
-      if(pet.factors.some(f=>f.id==='533824'))history.luckyUntil=[...(history.luckyUntil??[]).filter(t=>t>at),at+10000];
+      if(action.source!=='pet'||tick||at>this.maxMs||state.killed||!state.valid)return;
+      // 旧手填轴可能只有资源规则。保留特技停止回能，不让其他技能冒用已知特技。
+      if(actor.petCombat&&!pet)return;
       if(energy&&actor.petResources?.afterCast)energy.petBoostUntil=at+16000;
+      if(!pet)return;
+      if(pet.factors.some(f=>f.id==='533824'))history.luckyUntil=[...(history.luckyUntil??[]).filter(t=>t>at),at+10000];
       runTriggersForActor(state,this.actorMap,actor.index,at,{on:'petEnd',skillId:pet.skill});
       history.casts++;
       const reset=schedule && petFrames?.reset?.[schedule.player];
@@ -4011,15 +4015,15 @@ export class RotationRunner {
       if (cycle) state.cycles.set(actor.index,cycle);
       else state.cycles.delete(actor.index);
     }
-    const cleared=pet&&!tick&&schedule&&end<recoveryEnd&&!waveAlive(state,castWave).length;
+    const cleared=action.source==='pet'&&!tick&&schedule&&end<recoveryEnd&&!waveAlive(state,castWave).length;
     if (pet && !tick && !cleared) {
       if(!schedule && petExtras.length)runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petPaid',skillId:pet.skill});
       if(!petFrames?.bursts || !petBuffAt)for (const buff of techniqueWindows(actor.index,pet,action.panel,true)) applyTimedBuff(state,buff,end);
       // 元素事件 6：有逐帧轨道时已经推进到完整动作末；手填时尊重末行等待。
       // 同帧按直击、付款、星云快照、后续增益排序。种子在动作末才挂载时，首跳排在增益之后。
       if(nebula&&lastDirect)resolvePetExtras(lastDirect.part,actionKind,'traits');
-      finishTechnique(end);
     }
+    if(!cleared)finishTechnique(end);
     state.time = end;
     if (!tick) state.prevActor = action.actor;
     state.totalDamage += totalDealt;

@@ -70,8 +70,9 @@ it('先制之牙、机灵可爱、利落与稳健按各击时间跨过入战和�
     ['500020',null,15467,[450,533,617],'先制之牙',[true,false,false]],
     ['500517',null,14000,[...Array(8).fill(650),2333],'机灵可爱',[...Array(8).fill(true),false]],
     ['500186','532056',14433,[417,450,500,533,567,600,817,883,950],'利落',[true,true,true,true,false,false,false,false,false]],
-    ['500025','532062',9417,[383,583,783,983,1183,1383],'稳健',[false,true,true,true,true,true]],
-    ['500025','532062',14017,[383,583,783,983,1183,1383],'稳健',[true,true,true,false,false,false]],
+    ['500025','532062',0,[383,583,783,983,1183,1383],'稳健',[true,true,true,true,true,true]],
+    ['500025','532062',9417,[383,583,783,983,1183,1383],'稳健',[false,false,true,true,true,true]],
+    ['500025','532062',14017,[383,583,783,983,1183,1383],'稳健',[true,true,true,true,false,false]],
   ] as const){
     const {input,build,pet,panel}=sample(id,100,innate);
     const direct=evaluatePetTechnique(builds,id,pet,build,()=>target,{allElement:0,attributes:{},facts:{elapsed:start/1000}});
@@ -85,6 +86,22 @@ it('先制之牙、机灵可爱、利落与稳健按各击时间跨过入战和�
       else expect(value[1],id).toBeCloseTo(panel.totals[1]+panel.base[1]*(active[i]?id==='500517'?.14:.05:0),6);
     }
     expect(direct.total,id).toBe(run.totalDamage);
+  }
+});
+
+it('无拘无束在三秒后的首次更新赋予奇波与搭档风伤，后续每三秒续期',()=>{
+  for(const id of ['500054','500055','500056']){
+    const {input,build,pet,panel}=sample(id,100,'536017');
+    const cast=realCast(id,build)[0];
+    for(const delayMs of [0,2100,6000]){
+      const rows=simulateRotation({...input,segments:[{...cast,delayMs}]}).rows.filter(t=>!t.derived&&t.type==='normal');
+      const direct=evaluatePetTechnique(builds,id,pet,build,()=>target,{allElement:0,attributes:{},facts:{elapsed:delayMs/1000}});
+      expect(rows.length).toBeGreaterThan(0);
+      const active=rows.map(t=>t.timeMs>3000);
+      expect(direct.parts.filter(p=>p.component.type==='normal'&&!p.component.secondary).flatMap(p=>Array(p.component.hits).fill(p.outcomes[0].labels.includes('无拘无束')))).toEqual(active);
+      for(const [i,r] of rows.entries())expect(r.calculations![0].panel[53]??0).toBe((panel.totals[53]??0)+(active[i]?2000:0));
+    }
+    expect(input.actors[0].buffs?.static.find(b=>b.name.includes('无拘无束'))?.beginsMs).toBe(3001);
   }
 });
 

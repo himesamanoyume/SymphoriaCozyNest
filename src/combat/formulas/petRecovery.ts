@@ -2,7 +2,7 @@ import rules from '../../data/combat-rules.json';
 import { basisValue, computeHeal, computeShield } from '../../logic/damage';
 import type { FactorDef } from '../../logic/petBuild';
 import type { DamageBasis } from '../../logic/skills';
-import { petCondition } from '../rules/petConditions';
+import { openingDefensePenalty, petCondition, triggerCount } from '../rules/petConditions';
 import { petShieldFrames } from '../rules/petTiming';
 import type { PetCastFacts } from '../rules/petProgram';
 
@@ -45,7 +45,7 @@ export function passiveHeal(id: string, pet: { base: Record<string, number>; tot
   const opening = effect.trigger === 'cast' || effect.trigger === 'after';
   const once = effect.trigger === 'defeated' || effect.trigger === 'lowHp';
   const before = facts?.elapsed ?? 0;
-  const count = opening ? 1 : effect.trigger === 'interval' ? Math.floor((before + elapsed) / 8) - Math.floor(before / 8)
+  const count = opening ? 1 : effect.trigger === 'interval' ? triggerCount(Math.round((before+elapsed)*1000),8000)-triggerCount(Math.round(before*1000),8000)
     : effect.trigger === 'lowHp' ? Number((facts?.hpPercent ?? 100) < 50) : Number(!!facts?.partnerDefeated);
   return { ...effect, opening, once, count, recipients };
 }
@@ -78,7 +78,7 @@ export function petRecovery(skill: string, panel: Readonly<Record<string, number
   const bonus = techniqueBonus(factors, facts);
   // 唯一按防御力结算的盾在第20帧注入，进战鲁莽在该时点仍有效才减防。
   const shieldAt=Math.round((facts?.elapsed??0)*1000)+Math.round((petShieldFrames[skill]??0)*1000/60);
-  const totals = { ...panel, '23': bonus, '3': (panel['3'] ?? 0) - (shieldAt < 15000 && factors.some(f => f.id === '531053') ? 45 : 0) };
+  const totals = { ...panel, '23': bonus, '3': (panel['3'] ?? 0) - (openingDefensePenalty(shieldAt) && factors.some(f => f.id === '531053') ? 45 : 0) };
   return effects.map((effect, index) => {
     const basis = effect.basis as DamageBasis;
     const unit = effect.kind === 'shield' ? computeShield(basisValue(totals, basis) * effect.ratio / 100,totals)
