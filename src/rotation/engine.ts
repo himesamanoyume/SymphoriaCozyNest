@@ -2598,11 +2598,12 @@ export class RotationRunner {
     if (healing && energy && energySoul?.id === '1901150' && triggerReady(state, actor.index, energySoul.id, 6, end)) {
       restore(energy, energySoul.amount);
     }
-    const immediate=immediateHeals(action.skillId,actionKind);
+    const immediate=clock?.heals ? 0 : immediateHeals(action.skillId,actionKind);
     if (!tick && immediate && periodic[action.skillId]?.immediate) {
       for (const pool of state.energy.values()) restore(pool,periodic[action.skillId].energy??0);
     }
-    const fallbackHeal=action.heals && !periodic[action.skillId]?.heal && !['10700213','10700222','10800101','11200201','11200212'].includes(action.skillId);
+    // 旧轴也可能携带整页的 heals。蝶生之种只由实际拾取派发，不能在普攻或重击时先治疗。
+    const fallbackHeal=action.heals && !periodic[action.skillId]?.heal && !['10700201','10700213','10700222','10800101','11200201','11200212'].includes(action.skillId);
     for (let i=0;i<(immediate || Number(!!fallbackHeal));i++) {
       dispatchBattleEvent(state, action.actor, {
         kind: 'heal', action: actionKind, skill: action.skillId, cast: actCast, target: 'main',
@@ -3342,14 +3343,19 @@ export class RotationRunner {
       let effectAt=clock?.effect===undefined?undefined:start+frameMs(clock.effect);
       let permissionAt=fullRelease?start+frameMs(1):undefined;
       let willAt=willFrame===undefined?undefined:start+frameMs(willFrame);
-      let gainIndex=1;
+      let gainIndex=1,healIndex=0;
       // 直接注入独立于命中；每枚产印按当时库存结算。中途换波、死亡或超时不预发后续效果。
       const advanceEffects=(through:number)=>{
         for(;;){
           const gainAt=directGain&&gainIndex<directGain.length?start+frameMs(Number(directGain[gainIndex])):Infinity;
-          const at=Math.min(gainAt,effectAt??Infinity,willAt??Infinity,permissionAt??Infinity);
+          const healAt=clock?.heals && healIndex<clock.heals.length ? start+frameMs(clock.heals[healIndex]) : Infinity;
+          const at=Math.min(gainAt,healAt,effectAt??Infinity,willAt??Infinity,permissionAt??Infinity);
           if(at>through)return true;
           if(!advanceContact(at))return false;
+          if(at===healAt){
+            dispatchBattleEvent(state,action.actor,{kind:'heal',action:actionKind,skill:action.skillId,cast:actCast,target:'main'});
+            healIndex++;
+          }
           if(at===gainAt&&directGain){
             const part={...planned[0].part,consume:{},produce:{[directGain[0]]:1}};
             settleMarks({part,marksBefore:state.marks,marksAfter:transact(state.marks,{},part.produce,MARK_CAP).after},part,actionKind,castTargets);

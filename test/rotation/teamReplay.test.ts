@@ -941,6 +941,48 @@ it('米砂简算复用面板时，逐击跨过增益开始、抗性到期和荆�
   }
 });
 
+it('米砂只有拾取蝶生之种才触发种子治疗，同一技能下的其他动作不能触发暗中观察',()=>{
+  const {actions,actors,replay}=assembleTeam(catalog,[{heroId:'107002',level:100,grade:6,pet:null,equipment:[],soul:{id:'10132',level:100,star:5}}]);
+  const effects=[{id:'heals',name:'治疗计数',kind:'damage' as const,scope:'team' as const,value:1,stacks:10,durationMs:12000,trigger:{event:'heal' as const}}];
+  const actionsOfSkill=actions.filter(a=>a.skillId==='10700201'&&!a.component.pickup);
+  expect(actionsOfSkill.map(a=>a.kind).sort()).toEqual(['普攻','重击','闪击','跃击'].sort());
+  const pickup=actions.find(a=>a.component.pickup?.item==='蝶生之种')!;
+  for(const action of actionsOfSkill){
+    const order=action.kind==='普攻'?[action,pickup]:[action];
+    for(const segments of [order,replay(order)]){
+      const input={actors,data:catalog.data,waves:targetWave(),segments,effects,strict:true};
+      const result=simulateRotation(input);
+      expect(result.rows.length).toBeGreaterThan(0);
+      for(const row of result.rows.filter(r=>r.category!=='拾取'))expect(row.buffs.some(b=>/治疗计数|暗中观察/.test(b.name)),action.kind).toBe(false);
+      if(order.length===2){
+        const last=result.rows.at(-1)!;
+        expect(last.buffs.find(b=>b.name.includes('治疗计数'))?.stacks).toBe(6);
+        expect(last.buffs.find(b=>b.name.includes('暗中观察'))?.remainingMs).toBe(8000);
+      }
+      expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
+    }
+  }
+});
+
+it('米砂离场四次治疗按各自帧刷新，冷却从实际触发计，交接仍等完整动作',()=>{
+  const {actors,actions}=assembleTeam(catalog,['107002','107003'].map((heroId,i)=>({heroId,level:100,grade:6,pet:null,equipment:[],
+    soul:i?null:{id:'10132',level:100,star:5}})));
+  const ally=actions.find(a=>a.actor===1&&a.kind==='普攻')!;
+  const effects=[0,250,251,550,551,867].map(cooldownMs=>({id:`h${cooldownMs}`,name:`治疗${cooldownMs}毫秒`,kind:'damage' as const,
+    scope:'team' as const,value:1,stacks:10,durationMs:5000,trigger:{event:'heal' as const,cooldownMs}}));
+  const input={actors,data:catalog.data,waves:targetWave(),segments:[ally],effects,strict:true};
+  const result=simulateRotation(input),first=result.rows.find(r=>r.actor===1)!;
+  expect(first.startMs).toBe(2750);
+  const times=[46,61,79,98].map(f=>250+Math.round(f*1000/60));
+  for(const effect of effects){
+    const earned:number[]=[];
+    for(const time of times)if(time-(earned.at(-1)??-Infinity)>=effect.trigger.cooldownMs)earned.push(time);
+    expect(first.buffs.find(b=>b.name.includes(effect.name)),effect.name).toMatchObject({stacks:earned.length,remainingMs:earned.at(-1)!+5000-first.timeMs});
+  }
+  expect(first.buffs.find(b=>b.name.includes('暗中观察'))?.remainingMs).toBe(times[3]+8000-first.timeMs);
+  expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
+});
+
 it('米砂多目标只生成一份，普通与额外种子按各自生成帧满十五秒逐颗失效',()=>{
   const {actions,actors,replay}=assembleTeam(catalog,[{heroId:'107002',level:100,grade:6,pet:null,equipment:[]}]);
   const waves=targetWave();

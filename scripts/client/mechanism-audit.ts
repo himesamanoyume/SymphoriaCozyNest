@@ -10,6 +10,7 @@ import type {DamageComponent} from '../../src/logic/skills';
 import {assembleTeam,targetWave,type Catalog} from './rotation-execution';
 import {simulateRotation} from '../../src/rotation/engine';
 import {supportFrames} from '../../src/rotation/contacts';
+import {misaLeaveHeals} from '../../src/combat/formulas/healing';
 import {delayedCast} from '../../src/rotation/replay';
 import {solveRotation} from '../../src/rotation/solve';
 import {computeDamage,DEFAULT_TARGET,enemyBreakBonus} from '../../src/logic/damage';
@@ -525,6 +526,7 @@ verify([109002400,109002418].every(id=>refs(id,10900210,0).concat(refs(id,109002
   refs(199003413,19900343,0)[0].removeOnEnd==='false'&&object(199003413).time==='15000','夏儿动作结束清除与诺诺持续增益');
 verify(refs(101007220,10100712,1)[0].slot===12&&refs(101007424,10100712,1)[0].slot===13&&refs(650,10100712,1)[0].slot===13,'芃芃第七帧命中槽与直接注入槽');
 const castInjections=[
+  [10700222,0,107002240,...misaLeaveHeals],[10700213,0,107002022,143,155,167,181,193],
   [10700313,0,107003412,227],[10700321,0,107003402,0,75],[19900343,0,199003413,0],[19900343,1,199003413,0],
   ...[0,1,2,4].map(p=>[10700310,p,107003412,0]),
   ...[19900110,19900210,19900149,19900249].flatMap(skill=>[[skill,1,199001189,0],[skill,1,199001271,0]]),

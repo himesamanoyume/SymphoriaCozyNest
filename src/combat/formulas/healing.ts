@@ -4,9 +4,16 @@ import { resolveHeroFormula, type HeroFormulas } from './hero';
 import { igniteGroups } from './hits';
 import { healingPulse, vitality } from '../../data/combatRules';
 
+export const misaLeaveHeals = [46, 61, 79, 98] as const;
 const healing: Record<string, { el: number; ticks: number }> = {
-  '10700213': { el: 107002022, ticks: 5 }, '10700222': { el: 107002240, ticks: 4 },
+  '10700213': { el: 107002022, ticks: 5 }, '10700222': { el: 107002240, ticks: misaLeaveHeals.length },
 };
+/** 同一普攻页还可能包含拾取、派生和跃击，不能把正文里的治疗广播给整页。 */
+export function healingCast(skill: string, action: string, d: DamageComponent) {
+  return (action === '星决技' && (skill === '10700213' || skill === '11200213')) || (action === '星鸣技' && skill === '11200212')
+    || (action === '星携技' && (skill === '10700222' || skill === '10800222'))
+    || d.nativeElementId === 112002008 || d.nativeElementId === 112002116 || d.block === '10800101:2';
+}
 /** 忒拉拉的派生重击和屋嘟娃娃只治疗来源本人。 */
 export const selfHealSkills = new Set(['10800101','1900880']);
 const windowsForIgnite = igniteGroups.reduce((sum, [, hits]) => sum + hits, 0);

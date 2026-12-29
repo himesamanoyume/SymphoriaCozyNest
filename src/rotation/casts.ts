@@ -7,6 +7,7 @@ import { separateFollow } from './continuations';
 import { heavyChain } from '../combat/rules/derivedHeavy';
 import type { RotationSegment } from './types';
 import { basicClock } from './basicChain';
+import { healingCast } from '../combat/formulas/healing';
 
 /** 与页面 ActionMeta 结构对齐的最小字段集；冷却/能量由施放级统一记账。 */
 export interface CastActionMeta {
@@ -285,7 +286,7 @@ export function buildCastPlans(
         component: first.component,
         skillTitle,
         kind,
-        ...(options.heals && !joint && !pickup && !counter ? { heals: true } : {}),
+        ...(options.heals && !joint && !pickup && !counter && (isPet || parts.some(p=>healingCast(skillId,kind,p.component))) ? { heals: true } : {}),
         panel: first.panel,
         heroLevel: first.heroLevel,
         consume: {},

@@ -4,6 +4,7 @@ import { petEventFrames, repeatWindows, vineElement } from '../data/combatRules'
 import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, misaTiming, paymentFrames, projectileContacts, windTiming, type BridgeWindow } from '../data/combatRules';
 import { heatContact, techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
+import { misaLeaveHeals } from '../combat/formulas/healing';
 import type { RotationData, RotationSegment, RotationTiming } from './types';
 import type { DamageComponent } from '../logic/skills';
 
@@ -47,8 +48,9 @@ export const supportBuffFrame:Readonly<Record<string,number>>={50000202:25,50000
 type Part={part:RotationSegment; skipped?:string; derived?:string};
 
 // 仅在匹配完整原生动作时使用；攻击接触和直接注入各自计时。数组按触发顺序排列。
-interface SkillClock {cast:number;effect?:number;will?:number;marks?:[string,...number[]]}
+interface SkillClock {cast:number;effect?:number;will?:number;marks?:[string,...number[]];heals?:readonly number[]}
 const skillClocks:Record<string,SkillClock>={
+  10700222:{cast:0,heals:misaLeaveHeals},
   11200212:{cast:0,marks:['光',0]},10800212:{cast:0},
   10800312:{cast:0,marks:['雷',0],effect:80},10800313:{cast:0,effect:114},10800322:{cast:37,marks:['雷',37]},
   10800342:{cast:0,marks:['雷',0],effect:4},10700313:{cast:0,effect:227},10700321:{cast:0,effect:75},
@@ -459,7 +461,7 @@ export function contactSchedule(parts:readonly Part[],
   if(timing.fps===60&&duration===playerDuration(timing,0)&&first.source==='hero'){
     const clock=skillClocks[owner];
     if(carry&&clock&&parts.length===1&&!parts[0].skipped&&!parts[0].derived)
-      return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:frameMs(clock.effect??clock.cast)}]};
+      return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:clock.heals ? duration : frameMs(clock.effect??clock.cast)}]};
     // 发射不代表每个弹体都已接触；没有独立命中窗时仅把施放效果提前，保留原有末帧估算。
     const groups=delayedContacts[owner];
     if(groups&&groups.length===parts.length&&parts.every(({part,skipped,derived},i)=>!skipped&&!derived&&
