@@ -591,6 +591,23 @@ verify(object(104001340).skill==='10400110'&&object(104001340).index==='3'&&obje
     [[58,104001115],[64,104001317],[70,104001317],...[118,125,132,139,146,153].map(f=>[f,104001113])]),'源千代三处授权、加速满蓄九击和零帧清除');
 // 取真正引用技能的名册，不能按元素编号的位数判断。来源可选不代表所有条件均能触发。
 const tagProfiles=Object.values(catalog.builds.pets);
+const petSources=new Set([...tagProfiles.flatMap(p=>p.traits.map(t=>+t.id)),...catalog.builds.factors.map(f=>+f.id)]);
+const castEvents=raw.inventory.filter(e=>petSources.has(e.id)&&e.triggerType==='1'&&['5','6'].includes(e.triggerEvent)).map(e=>{
+  const conditions=raw.conditions.filter(c=>c.skill===e.id&&c.path.startsWith(e.path+'.get_triggerConditionList[')).map(c=>c.params);
+  const targets=raw.triggerEffects.filter(c=>c.skill===e.id&&c.path.startsWith(e.path+'.get_triggerEffectList[')&&!c.path.slice(e.path.length+1).includes('.')).map(c=>c.target);
+  const tags=conditions.filter(c=>c[0]===11).map(c=>c[1]);
+  return {id:e.id,el:e.el,row:e.row,event:+e.triggerEvent,mode:+e.conditionMode,conditions,targets,tags};
+});
+const castGroup=(event:number,tag:number)=>castEvents.filter(e=>e.event===event&&e.tags.length===1&&e.tags[0]===tag).map(e=>e.id).sort((a,b)=>a-b);
+verify(castEvents.length===51&&same(castGroup(5,14),[531067,531068,531069,532086,532087,532088,5101642])&&
+  same(castGroup(6,13),[532068,532069,532070,532098,532099,532100])&&
+  same(castGroup(6,14),[520169,532050,532051,532052,532074,532075,532076,532083,532084,532085,532101,532102,532103,
+    533810,533812,533813,536001,536005,536014,5101111,5101219,5101308,5101312,5101313,5101322,5101403,5101405,5101516,5101601,5101617]),'奇波施放：起手与结束、普技与特技');
+verify(same(castEvents.filter(e=>e.tags.length>1).map(e=>[e.el,e.mode,...e.tags]).sort(),
+  [[520174001,1,13,15],[533820001,0,14,13],[510130401,1,13,14]].sort())&&
+  same(castEvents.filter(e=>e.event===6&&!e.tags.length).map(e=>[e.id,e.targets]).sort(),[[533824,[0,0]],[5101604,[19]]].sort()),'双标签条件的与、或以及无标签触发器');
+const hitFlags=raw.inventory.filter(e=>e.ignoreDamageEvent==='true').map(e=>e.el);
+verify(hitFlags.length===23&&[14001,14002,14003,14004,510120402,500602035].every(el=>object(el).ignoreDamageEvent==='false'),'伤害事件屏蔽标志与附伤来源');
 const tagPools=new Set(tagProfiles.flatMap(p=>[...p.innate,...shinyFactors(catalog.builds,p).map(f=>f.id),...mutableFactors(catalog.builds,p).map(f=>f.id)]));
 const tagArena=new Set(cn('pet').flatMap(p=>nums(`${p.kiboSkillList}|${p.kiboBPropertyskillList}`)));
 const tagSkills=db.table('skill');
@@ -2069,7 +2086,7 @@ const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalL
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,clawChecks,dotContacts,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
-  nestedProperties,prankSelection,insightChecks,nebula:raw.nebula,tagConditions,targetTags,jointProcs,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
+  nestedProperties,prankSelection,insightChecks,castEvents,hitFlags,nebula:raw.nebula,tagConditions,targetTags,jointProcs,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');
 console.log(counts,errors.slice(0,20));
