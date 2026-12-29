@@ -117,6 +117,14 @@ it('枫糖首次星决本体不能提前触发连击，末击后的法阵获得�
   expect(result.final!.panel['55']).toBe(600);
 });
 
+it('计时轴持续在法阵内按第9.5秒末次检查续期，19.5秒整失效，连击仍为十秒',()=>{
+  const {get}=setup(0);
+  const axis=[ult,'13:seg:2','01:seg:0','01:seg:0','01:seg:0'].map((k,i)=>({...get(k),delayMs:[0,0,10000,9499,1][i]}));
+  const r=teamReplay({data,hero,heroSkills:heroes,mainIndex:0,petMap:{},axis,battle:{},targetFor:()=>DEFAULT_TARGET})([{heroId:id,grade:0,level:100,equipment:[],pet:null}]).axisResult;
+  expect(r.rows.filter(t=>t.component.key==='19900801:seg:0').map(t=>t.snapshot?.bonuses.some(b=>b.sourceId==='19900813'))).toEqual([true,true,false]);
+  expect(r.rows.some(t=>t.derived==='喵喵连击')).toBe(false);
+});
+
 it('法阵保留十跳，旧真伤键与自动派生不叠加，不借用后续状态或预付冷却', () => {
   const { run } = setup(2);
   const automatic = run(heavy, ult, '13:seg:2', field).axisResult;

@@ -489,6 +489,28 @@ it('芃芃派生重击切入第二套九击，分时产地；法兰塔的烙印�
   }
 });
 
+it('枫糖法阵每半秒只给当时主控续期，切人不转送旧层，后台保留各自的最后一次',()=>{
+  const {actors,actions}=assembleTeam(catalog,['199008','108001'].map(heroId=>({heroId,level:100,grade:0,pet:null,equipment:[]})));
+  const ult=actions.find(a=>!a.actor&&a.kind==='星决技')!;
+  const idle=(delayMs:number):RotationSegment=>({...ult,actor:-1,source:'idle',delayMs});
+  const effects=[{id:'count',name:'生成计数',kind:'damage' as const,scope:'team' as const,value:1,stacks:30,durationMs:0,trigger:{event:'mapleField' as const}}];
+  const input={actors:actors.map(a=>({...a,carries:[]})),data:catalog.data,waves:targetWave(),strict:true,effects};
+  const remaining=(row:ReturnType<typeof simulateRotation>['rows'][number])=>row.buffs.find(b=>b.id.includes('19900813'))?.remainingMs;
+  const solo=simulateRotation({...input,segments:[ult,idle(21682-ult.durationMs),idle(1)]});
+  expect(solo.rows.filter(r=>!r.derived&&r.actor===0).map(remaining)).toEqual([undefined,undefined,undefined,undefined,9983,9933,9883]);
+  expect(solo.rows.slice(-2).map(remaining)).toEqual([1,undefined]);
+  expect(solo.rows.at(-1)!.buffs.find(b=>b.name.includes('生成计数'))?.stacks).toBe(1);
+  const next=actions.find(a=>a.actor===1&&a.kind==='普攻')!;
+  const probe={...next,parts:undefined,durationMs:1,chainMs:1};
+  const segments=[ult,idle(5350-ult.durationMs),probe,idle(81),idle(1),idle(9999),idle(6000)];
+  const r=simulateRotation({...input,segments});
+  expect(r.completed).toBe(true);
+  expect(r.rows.filter(t=>t.timeMs>=5601&&t.timeMs<=5683).map(t=>[t.timeMs,remaining(t)])).toEqual([[5601,undefined],[5601,undefined],[5682,undefined],[5683,10000]]);
+  expect(r.rows.filter(t=>t.derived==='法阵周期'&&t.timeMs===6183).map(remaining)).toEqual([9000]);
+  expect(r.rows.slice(-2).map(remaining)).toEqual([6001,1]);
+  expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(r.totalDamage);
+});
+
 it('枫糖首次星决先七击，再获得连击和天赋；法阵与二定弦子动作分时，截止和换波不补发',()=>{
   const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'199008',level:100,grade:2,pet:null,equipment:[]}]);
   const ult=actions.find(a=>a.kind==='星决技')!;

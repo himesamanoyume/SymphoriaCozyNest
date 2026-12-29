@@ -3,7 +3,7 @@ import type { EffectProgram, Bonus } from './axisEffects';
 import type { Query, Trigger } from '../engine/events';
 import { coffinBonus, scaleSupport, thornReduction, travelerResistance } from './support';
 import { shieldBenefits } from './katalu';
-import { mapleAttackBonus } from './maple';
+import { mapleArea, mapleAreaSeconds, mapleAttackBonus } from './maple';
 import { pursuitActions } from './pursuit';
 import { addBrand,addBreakReward } from './transferWindows';
 import { misaResistance,propertyBp } from '../../data/combatRules';
@@ -335,7 +335,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 6) grant({ ...cast, action: '星鸣技' }, { attributes: { 1229: 600 } }, 20, 2);
   },
   '19900813': ({ grant }) => {
-    grant({kind:'mapleField'}, { attributes: { 1229: 600 } }, 10);
+    grant({kind:'mapleField'}, { attributes: mapleArea.attributes }, mapleAreaSeconds);
   },
   '19900822': ({ grade, hit, grant }) => {
     if (grade >= 4) grant({ ...hit, action: '星携技' }, { resistanceReduction: { 光: 8 } }, 24);

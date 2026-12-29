@@ -24,6 +24,7 @@ it('交接技能和独立定弦都必须声明时限，新增来源不能按角�
   expect(transferWindow('10100313', 0, 1)).toBe(15);
   expect(transferWindow('10100313', 0, 2)).toBe(24);
   expect(transferWindow('10800513', 1)).toBe('shield');
+  expect(transferWindow('19900813', 0)).toBe(19.5);
   expect(transferWindow('19999913', 6)).toBeUndefined();
   expect(transferReactions([[], []])).toBeUndefined();
 });

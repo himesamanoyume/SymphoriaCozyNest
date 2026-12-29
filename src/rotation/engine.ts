@@ -28,7 +28,7 @@ import { spiritCycle, wisdomCycle, type SpiritCycle, type SpiritAttack } from '.
 import { contactEvents } from '../combat/rules/contactEvents';
 import { healsAfterHit, immediateHeals, selfHealSkills } from '../combat/formulas/healing';
 import { strongestBonuses } from '../combat/rules/supportGear';
-import { mapleAttackBonus } from '../combat/rules/maple';
+import { mapleArea, mapleAttackBonus } from '../combat/rules/maple';
 import { periodic } from '../combat/engine/clock';
 import { pursuitActions } from '../combat/rules/pursuit';
 import type { Bonus } from '../combat/rules/axisEffects';
@@ -176,6 +176,7 @@ function accruedDamage(dot:TimedDamage,tick=dot.tick) {
 
 interface SummonCycle {
   kind:'木棺周期'|'法阵周期';
+  fieldStart?: number;
   action: RotationSegment;
   next: number;
   round: number;
@@ -583,6 +584,12 @@ function applyTimedBuff(state: SimState, def: RotationBuffDef, time: number, sto
     ...(def.durationMs && def.durationMs > 0 ? { expiresAt: time + def.durationMs } : {}),
   });
   state.buffRevision++;
+}
+
+function scanMaple(state:SimState,owner:number,recipient:number,time:number) {
+  applyTimedBuff(state,{id:`19900813:${owner}:${recipient}`,owner,recipient,scope:'party',name:'枫糖 · 法阵',
+    attributes:mapleArea.attributes,durationMs:mapleArea.retainMs,group:'19900813',
+    detail:'按主控在法阵内估算，每半秒检查一次，超限强度提高6%，最后一次生效后保留10秒。'},time);
 }
 
 function runTriggersForActor(state: SimState, actors: Map<number, RotationActorBuild>, actorIndex: number, time: number,
@@ -1367,6 +1374,12 @@ export class RotationRunner {
   private recoverUntil(from: number, to: number, active = this.state.prevActor) {
     const pools = this.state.energy;
     if (to<=from) return;
+    // 一段连续在场期内只有最后一次续期影响下次快照。法阵的伤害跳数、手填等待和生成事件独立。
+    if(active!==undefined && this.state.cycles.size)for(const cycle of this.state.cycles.values()) {
+      if(cycle.kind!=='法阵周期'||cycle.fieldStart===undefined)continue;
+      const t=cycle.fieldStart+Math.min(mapleArea.lastMs,Math.floor((to-cycle.fieldStart)/mapleArea.intervalMs)*mapleArea.intervalMs);
+      if(t>from)scanMaple(this.state,cycle.action.actor,active,t);
+    }
     const ticks=healingPulses(pools,from,to);
     for (const {time,owner,skill} of ticks) {
       advanceBattles(this.state,time);
@@ -1499,6 +1512,7 @@ export class RotationRunner {
       const field=next.kind==='法阵周期';
       next.next += field ? 1000 : summonBehavior.coffinIntervalMs;
       const origin = next.action;
+      if(field && at>=state.time)this.recoverUntil(state.time,at,active);
       if (++next.round === (field ? 10 : 6)) state.cycles.delete(origin.actor);
       // 换波间隔内没有攻击目标，不把错过的攻击顺延给新一波。
       if (at < state.time) continue;
@@ -1524,7 +1538,7 @@ export class RotationRunner {
         state.cycles.set(key,{kind:'木棺追踪',key,next:attacks[0].time,round:0,wave:state.waveIndex,attacks});
         continue;
       }
-      this.recoverUntil(state.time,at,active);
+      if(!field)this.recoverUntil(state.time,at,active);
       state.time = at;
       if (parts.length) this.runStep({ ...parts[0],parts }, { startMs:at,tick:next.kind,active });
     }
@@ -2580,7 +2594,8 @@ export class RotationRunner {
     if(hero==='101008'&&actionKind==='星决技'&&schedule?.owner!=='10100813')forms.balanceUntil=end+15000;
     const mapleField=()=>{
       if(!field)return;
-      state.cycles.set(actor.index,{kind:'法阵周期',action:fieldPart??heroParts[0],groups:[[{...field,hits:1}]],
+      scanMaple(state,actor.index,actor.index,end);
+      state.cycles.set(actor.index,{kind:'法阵周期',fieldStart:end,action:fieldPart??heroParts[0],groups:[[{...field,hits:1}]],
         round:0,next:end+1000+(fieldPart?.delayMs??0),stage:1,shocks:0});
       signal('mapleField');
     };

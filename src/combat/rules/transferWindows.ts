@@ -2,6 +2,7 @@ import type { PlannedCast } from '../../logic/team';
 import type { AxisSource, EffectProgram } from './axisEffects';
 import type { Query } from '../engine/events';
 import { propertyBp } from '../../data/combatRules';
+import { mapleAreaSeconds } from './maple';
 
 /** 只列能跨阶段交接的产物。技能本体、定弦和同技能的不同状态不共用默认时长。 */
 const windows: Record<string, number | 'shield'> = {
@@ -20,7 +21,7 @@ const windows: Record<string, number | 'shield'> = {
   '11200212': 24, '11200213': 24, '11200222': 24, 'grade:112002:2': 24, 'grade:112002:4': 24,
   '19900112': 24, '19900122': 24, '19900161': 24, 'grade:199001:6': 24,
   '19900361': 24, 'grade:199003:6': 24,
-  '19900801': 24, '19900812': 24, '19900813': 10, '19900861': 24, 'grade:199008:4': 24, 'grade:199008:6': 20,
+  '19900801': 24, '19900812': 24, '19900813': mapleAreaSeconds, '19900861': 24, 'grade:199008:4': 24, 'grade:199008:6': 20,
 };
 export function transferWindow(id: string, _grade: number, stacks?: number) {
   if (id === '10100313' && stacks === 2) return 24; // 灼灼与星决本体分列

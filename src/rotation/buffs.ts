@@ -414,10 +414,12 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
       skills.triggers.push(...will.triggers);
       skills.bonuses.push(...will.bonuses);
     }
-    program.triggers.push(...skills.triggers);
+    // 法阵的强度按每次检测的主控保存，不能沿用单人计时轴的整段窗口。
+    program.triggers.push(...skills.triggers.filter(t=>t.on.kind!=='mapleField'));
     for (const bonus of skills.bonuses) {
       if (bonus.breakNonOverload) continue; // 趁胜追击由目标统一累计，不按角色分别加算。
       const key=bonus.source.id, attrs=bonus.attributes;
+      if (key==='19900813' && attrs?.['1229']) continue;
       // 连击的固定攻击由实际持有者和枫糖常驻面板决定，星鸣不续期。
       if (key==='19900861' && attrs?.['2001']) continue;
       if (key==='19900112' && bonus.allElement) {

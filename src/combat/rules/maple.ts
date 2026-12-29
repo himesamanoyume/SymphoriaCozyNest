@@ -10,6 +10,10 @@ import { resolveHeroFormula, type HeroFormulas } from '../formulas/hero';
 const first = '19900812:cast', explicit = '19900801:2';
 const burstId = 199008412;
 
+// 199008312 生成即检查；199008313 不随法阵删除。无位移信息时按主控一直在范围内估算。
+export const mapleArea={intervalMs:500,lastMs:9500,retainMs:10000,attributes:{1229:600}} as const;
+export const mapleAreaSeconds=(mapleArea.lastMs+mapleArea.retainMs)/1000;
+
 /** 旧轴紧邻本体的显式行也按连击处理；孤立的同键行会在预检时被阻止。 */
 export function followsParent(row:{derived?:string;skipped?:string;component:DamageComponent}) {
   return !row.skipped && (row.derived==='继承连击'||row.derived==='喵喵连击'||row.component.key===explicit&&row.component.secondary);
