@@ -10,6 +10,7 @@ import { petProgram } from '../rules/petProgram';
 import { petStates, staggerStacks } from '../rules/petStates';
 import { techniqueHits } from '../rules/petHits';
 import { windRecovery } from '../rules/marks';
+import { petEffectGroup, petExtraEffects } from '../../logic/petEffects';
 
 interface Control { name: string; seconds?: number; cost?: string; interval?: number; amount?: number }
 const controls: Record<string, Control> = {
@@ -41,6 +42,16 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
     return { id: m.pet, pet, skill, profile, build, factors: selectedFactors(data, profile, build) };
   });
   const cooldown = builds.some(b => b?.factors.some(f => f.id === '533805'));
+  // 只交接已装备的常驻受疗。涟漪、彩虹之雨等限时效果不能提前给队伍其他奇波。
+  const reception=new Map<string,number>();
+  for(const b of builds)for(const {id} of b?.factors??[]) {
+    for(const effect of petExtraEffects.get(id)?.effects??[])if(effect.kind==='attribute'&&effect.attribute==='24'&&
+      effect.target.scope==='party'&&!effect.duration&&typeof effect.amount==='number'){
+      const key=petEffectGroup(id);
+      reception.set(key,Math.max(reception.get(key)??0,effect.amount));
+    }
+  }
+  const receivedBp=[...reception.values()].reduce((sum,bp)=>sum+bp,0);
   const sixthSense = builds.some(b => b?.factors.some(f => f.id === '533807'));
   const immunity = builds.some(b => b?.profile.traits.some(t => t.id === '5101602'));
   const sum = (a?: Record<string, number>) => Object.values(a ?? {}).reduce((n, v) => n + v, 0);
@@ -76,7 +87,7 @@ export function petReports(input: Input, team: TeamMemberState[], plan: SupportP
       && (state.trigger !== 'highHp' || (facts.hpPercent ?? 0) > 80) ? state.percent : 0)
       + (personal['222'] ?? 0) / 100
       + (factors.some(f => f.id === '536027') ? staggerStacks(hits).layers * 3 : 0);
-    return { member, skill: skill.id, bond: bonds[member], payment, growth, facts: prior, elapsed, resource, stagger, hits, control: control && { ...control, applied: !!applied },
+    return { member, skill: skill.id, hp:personal[5],receivedBp, bond: bonds[member], payment, growth, facts: prior, elapsed, resource, stagger, hits, control: control && { ...control, applied: !!applied },
       conditional: !!program?.execute || !!program?.rolling || !!program?.counter };
   });
 }

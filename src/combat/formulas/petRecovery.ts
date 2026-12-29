@@ -27,7 +27,7 @@ const permanent = (factors: readonly FactorDef[]) => factors.reduce((sum, f) => 
 interface PassiveHeal { basis: string; ratio: number; target: string; trigger: string }
 const passives: Readonly<Record<string, PassiveHeal>> = rules.passiveRecovery;
 export const passiveHealIds = new Set(Object.keys(passives));
-export interface RecoveryRecipient { name: string; hp: number; partner: boolean }
+export interface RecoveryRecipient { name: string; hp: number; partner: boolean; self?:boolean; receivedBp?:number }
 
 /** 结算一次明确事件的理论量。受击、被击败或经过8秒不由轴首施放推出。 */
 export function passiveHeal(id: string, pet: { base: Record<string, number>; total: Record<string, number> },
@@ -35,14 +35,16 @@ export function passiveHeal(id: string, pet: { base: Record<string, number>; tot
   const effect = passives[id];
   if (!effect) return;
   const targets = effect.target === 'party' ? [...members] : effect.target === 'self' ? [] : members.filter(m => m.partner);
-  if (effect.target === 'self' || effect.target === 'pair') targets.unshift({ name: '本奇波', hp: pet.total['5'], partner: false });
-  const bonus = permanent(factors);
-  const recipients = targets.flatMap(({ name, hp }) => {
-    const value = effect.basis === 'ATK' ? pet.total['1'] : effect.basis === 'baseHP' ? pet.base['5'] : hp;
-    if (!(value > 0)) return [];
-    return [{ name, amount: Math.round(value * effect.ratio / 100 * (1 + bonus / 10000)) }];
-  });
   const opening = effect.trigger === 'cast' || effect.trigger === 'after';
+  if (effect.target === 'self' || effect.target === 'pair') targets.unshift(members.find(m=>m.self)??{ name: '本奇波', hp: pet.total['5'], partner: false });
+  // 温柔在特技起手授予无标签限制的治疗属性，持续16秒；本批六项停止回复均在该窗口内。
+  const source={23:opening?techniqueBonus(factors,facts):permanent(factors)};
+  const component={key:id,label:'奇波被动治疗',sourceText:'',basis:(effect.basis==='ATK'?'ATK':'MAXHP') as DamageBasis,ratio:effect.ratio};
+  const recipients = targets.flatMap(({ name, hp,receivedBp }) => {
+    const basis=effect.basis==='ATK'?pet.total:effect.basis==='baseHP'?pet.base:{5:hp};
+    if (!(basisValue(basis,component.basis)>0)) return [];
+    return [{ name, amount:computeHeal(component,source,basis,receivedBp) }];
+  });
   const once = effect.trigger === 'defeated' || effect.trigger === 'lowHp';
   const before = facts?.elapsed ?? 0;
   const count = opening ? 1 : effect.trigger === 'interval' ? triggerCount(Math.round((before+elapsed)*1000),8000)-triggerCount(Math.round(before*1000),8000)
@@ -52,10 +54,10 @@ export function passiveHeal(id: string, pet: { base: Record<string, number>; tot
 
 export function passiveHealText(result: ReturnType<typeof passiveHeal>) {
   if (!result?.recipients.length) return '';
-  const when = result.opening ? '轴首一次' : result.count ? `按已知条件触发 ${result.count} 次` : result.trigger === 'interval' ? '每8秒一次，未预付跳数'
+  const when = result.opening ? '轴首特技结束一次' : result.count ? `按已知条件触发 ${result.count} 次` : result.trigger === 'interval' ? '首次更新及之后每8秒检查，未预付跳数'
     : result.trigger === 'lowHp' ? '仅奇波低于半血时，未预付' : '仅搭档被击败时，未预付';
   const amounts = result.recipients.map(r => `${r.name} ${r.amount}`).join('、');
-  return `\n${when}${result.once ? '，每场至多一次' : ''}，理论治疗：${amounts}。未计受疗加成与溢出，不计入伤害。`;
+  return `\n${when}${result.once ? '，每场至多一次' : ''}，每次理论治疗：${amounts}。按队伍常驻受疗估算，未计限时受疗和溢出，不计入伤害。`;
 }
 
 const patience = (facts?: PetCastFacts) => Math.min(5, facts?.normalCasts ?? 0);

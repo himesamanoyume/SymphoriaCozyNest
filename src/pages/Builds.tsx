@@ -1105,7 +1105,13 @@ export default function Builds() {
                 petId={member.pet} pet={pet} options={petOptions} data={petBuildData} build={member.petBuild}
                 objective={sampleComponent} target={opts} battle={battle} buffs={buffs} delta={petDamageDeltas[i]}
                 openingParts={i === active ? technique.parts : undefined} report={evaluation.petReports[i]}
-                recipients={memberStats.flatMap((stats, j) => stats ? [{ name: heroName(team[j].heroId), hp: stats.totals['5'], partner: i === j }] : [])}
+                recipients={memberStats.flatMap((stats,j)=>{
+                  if(!stats)return [];
+                  const hero=heroName(team[j].heroId),id=team[j].pet,report=evaluation.petReports[j];
+                  const receivedBp=evaluation.petReports[i]?.receivedBp??0;
+                  return [{name:hero,hp:stats.totals[5],partner:i===j,receivedBp:receivedBp+(stats.totals[24]??0)},
+                    ...id&&report?[{name:`${hero}的${petMap[id]?.name??'奇波'}`,hp:report.hp,partner:false,receivedBp,self:i===j}]:[]];
+                })}
                 onPet={(id) => {
                   const petSkill = id ? petMap[id] : undefined;
                   const profile = id ? petBuildData?.pets[id] : undefined;

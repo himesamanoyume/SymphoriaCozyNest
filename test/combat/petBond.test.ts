@@ -64,9 +64,19 @@ it('继承生命同时提高奇波护盾及治疗，不给同队未携带的角�
   expect(bond.level).toBe(10);
   expect(out.stats.bundles.some(b => b.name.startsWith('奇波牵绊'))).toBe(false);
   const base = computePetPanel(builds, pet, build), adjusted = computePetPanel(builds, pet, build, undefined, bond.pet);
+  expect(out.petReports[1]!.hp).toBe(adjusted.total[5]);
   const [shield, heal] = petRecovery('50036703', adjusted.total, []);
   expect(shield.unit).toBe(Math.round((base.total[5] + bond.pet[5]) * 0.05));
   expect(heal.unit).toBe(Math.round((base.total[5] + bond.pet[5]) * 0.006));
+});
+
+it('两只同名奇波按各自培养面板读取生命，坚韧同组择强，丰穗仁心独立加算',()=>{
+  const equip=(heroId:string,id:string,innate:string,level:number)=>({...actor(heroId,id),petBuild:{...defaultPetBuild(builds.pets[id]),level,innate}});
+  const team=[equip(hero.id,'500002','532092',1),equip('107002','500002','532094',100),equip('102001','500537','536012',100)];
+  const reports=teamReplay(input)(team).petReports;
+  expect(reports.map(r=>r?.receivedBp)).toEqual([2320,2320,2320]);
+  expect(reports[0]!.hp).toBeLessThan(reports[1]!.hp);
+  expect(teamReplay(input)(team.slice(0,1)).petReports[0]?.receivedBp).toBe(160);
 });
 
 it('携带者换装改变继承与特技，混合档位小池的配装榜和队伍榜逐条对拍', async () => {

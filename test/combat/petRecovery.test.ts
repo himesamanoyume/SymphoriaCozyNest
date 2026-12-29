@@ -52,8 +52,20 @@ it('治愈微光取奇波攻击，博爱按各自生命，振奋谷粒只给自�
   for (const [i, id] of ['532101', '532102', '532103'].entries()) {
     expect(heal(id).map(r => r.amount)).toEqual([50 + i * 25, 120 + i * 60]);
   }
-  expect(passiveHeal('5101403', pet, [factor('532088'), factor('533075')], members)?.recipients[0].amount).toBe(648);
+  expect(passiveHeal('5101403', pet, [factor('532088'), factor('533075')], members)?.recipients[0].amount).toBe(756);
   expect(passiveHealText(passiveHeal('5101405', pet, [], members))).toContain('本奇波 1500、乙 1800');
+});
+
+it('被动治疗按队伍槽位逐人取偶、最少一点，施治与受疗加算，配对只取本奇波和自身搭档',()=>{
+  const group=[{name:'同名',hp:250,partner:true},{name:'同名',hp:350,partner:false,self:true},
+    {name:'队友',hp:1,partner:false},{name:'奇波',hp:10000,partner:false,receivedBp:3000}];
+  expect(passiveHeal('532101',pet,[],group)?.recipients.map(r=>r.amount)).toEqual([2,4,1,130]);
+  expect(passiveHeal('532101',pet,[factor('533075')],group)?.recipients.at(-1)?.amount).toBe(150);
+  expect(passiveHeal('5101403',pet,[factor('533075')],group)?.recipients.map(r=>r.amount)).toEqual([648,648,648,810]);
+  expect(passiveHeal('5101405',pet,[],group)?.recipients.map(r=>r.amount)).toEqual([52,38]);
+  expect(passiveHeal('5101219',pet,[],group)?.recipients).toEqual([{name:'同名',amount:49}]);
+  expect(passiveHeal('520184',pet,[],group)?.recipients).toEqual([{name:'同名',amount:2400}]);
+  expect(passiveHeal('532103',pet,[],[{name:'无面板',hp:0,partner:true}])?.recipients).toEqual([]);
 });
 
 it('耐心只认已完成的普通技能，不计特技和治疗次数；低血、被击败与周期未到不预付', () => {
