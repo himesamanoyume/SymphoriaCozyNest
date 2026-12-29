@@ -50,15 +50,15 @@ it('撕裂之爪只抽三击，特技另行赋予的裂伤完整30跳不产生�
 it('钢尾按特技实际暴击率取至多三层，燃烧按重复刷新估算，诅咒有完整周期及结束段', () => {
   const monkey = run('500129').parts, crit = monkey[0].outcomes[0].result.critRate;
   expect(monkey.slice(0,3).map(p=>p.component.hits)).toEqual([1,1,1]);
-  expect(monkey[3].outcomes.map(o => [o.layers,o.result.component.ratio,o.result.component.hits])).toEqual([[1,2,30],[2,4,30],[3,6,30]]);
-  expect(monkey[3].outcomes[2].probability).toBeCloseTo(crit ** 3);
-  const fire = run('500611').parts.at(-1)!;
-  expect(fire.component.hits).toBe(16);
-  expect(fire.outcomes[0].probability).toBeCloseTo(1 - 0.9001 ** 9,10);
-  const curse = run('500095').parts;
-  expect(curse.slice(0,2).map(p=>p.component.hits)).toEqual([1,3]);
-  expect(curse.slice(2).map(p => [p.component.ratio,p.component.hits])).toEqual([[4,5],[12,1]]);
-  for (const row of curse.slice(2)) expect(row.outcomes[0].probability).toBeCloseTo(1 - 0.7001 ** 4,10);
+  expect(monkey[3].outcomes.map(o => [o.layers,o.result.component.ratio,o.result.component.hits])).toEqual([[1,2,1],[2,4,1],[3,6,1]]);
+  const triple=monkey[3].outcomes[2];
+  expect(triple.probability*triple.expectedTicks!).toBeCloseTo(30*crit**3,10);
+  for(const [id,name,hits,ticks,miss] of [['500611','燃烧',9,16,0.9001],['500095','诅咒',4,5,0.7001],['500095','诅咒 · 结束',4,1,0.7001]] as const){
+    const rows=run(id).parts.filter(p=>p.component.name===name);
+    expect(rows).toHaveLength(hits);
+    expect(rows.every(p=>p.component.hits===ticks)).toBe(true);
+    expect(rows.flatMap(p=>p.outcomes).reduce((n,o)=>n+o.probability*o.expectedTicks!,0)).toBeCloseTo(ticks*(1-miss**hits),10);
+  }
 });
 
 it('中毒按100%穿透，不当作真实伤害；先前命中叠风舞只影响后续段', () => {
@@ -66,9 +66,11 @@ it('中毒按100%穿透，不当作真实伤害；先前命中叠风舞只影响
   expect(a.parts[0].damage).toBeGreaterThan(b.parts[0].damage);
   expect(a.parts.at(-1)?.damage).toBe(b.parts.at(-1)?.damage);
   expect(b.parts.at(-1)?.component).toMatchObject({ type: 'normal', element: '无', hits: 30, ratio: 0.4 });
-  const poison = run('500897').parts.at(-1)!;
-  expect(poison.outcomes).toHaveLength(3);
-  expect(poison.outcomes[2].probability).toBeCloseTo(0.1499 ** 3,10);
+  const poison = run('500897').parts.filter(p=>p.component.name==='中毒');
+  expect(poison.map(p=>p.outcomes.length)).toEqual([3,2,1]);
+  const triple=poison[0].outcomes[2];
+  // 第一跳仅有两次机会；三次都成功时末次续期让 31 秒仍有一跳。
+  expect(triple.probability*triple.expectedTicks!).toBeCloseTo(30*0.1499**3,10);
   for(const [id,cap,hits] of [['500305',10,20],['500306',15,28]] as const) {
     const storm=run(id).parts.filter(p=>!p.component.secondary),panel=petOutputPanel(builds,id)!;
     const atk=storm.flatMap(p=>Array<number>(p.component.hits).fill(p.outcomes[0].result.breakdown.base*100/p.component.ratio));

@@ -230,11 +230,11 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
     }
     return {damage,outcomes,panel:values.branches[0].panel,mods:values.mods};
   }
-  function extras(key:string,panel:Record<string,number>,targetFor:(element:string)=>TargetProfile,mods:TeamMods,heroLevel:number,lost:number,ailments:string[],phase:ExtraPhase='all') {
+  function extras(key:string,panel:Record<string,number>,targetFor:(element:string)=>TargetProfile,mods:TeamMods,heroLevel:number,lost:number,ailments:string[],phase:ExtraPhase='all',at=impact) {
     const hits=direct.get(key);
     if (!hits?.length) return [];
     const last=hits[hits.length-1].component;
-    const values=calculate(panel,targetFor(last.element),mods,ailments);
+    const values=calculate(panel,targetFor(last.element),mods,ailments,at);
     const result=secondaryParts(skill,traits,phase==='contact'?hits.slice(-1):hits,values.branches,heroLevel,targetFor,values.mods,1,0,phase,true);
     const execute=program?.execute;
     if (execute) {

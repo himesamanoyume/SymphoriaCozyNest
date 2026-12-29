@@ -92,6 +92,32 @@ export function heatContact(skill:string,d:DamageComponent,hit:number) {
 /** 风暴正文写明命中后获得；按同级倍率拆出的风暴击数叠层，消散段只受益。 */
 export const windDanceCaps:Readonly<Record<string,number>>={'50030501':10,'50030601':15};
 
+export function stormTimes(skill:string,hits:number,shots:readonly number[],fps:number) {
+  const pop=contactFrames[skill][Number(skill.slice(0,6))*1000+3].frames[0];
+  const end=Math.round(pop*1000/fps),count=hits/shots.length;
+  if(!Number.isInteger(count))return;
+  return shots.flatMap((at,i)=>Array.from({length:count},(_,k)=>at+Math.round(((shots[i+1]??end)-at)*k/count)));
+}
+
+/** 仅用于命中触发持续伤害的特技。直接框、重复窗口、分批发射都已由逐档回放核对为 60 帧。 */
+export function ailmentContacts(skill:string,segments:readonly DamageComponent[]) {
+  const ms=(frame:number)=>Math.round(frame*1000/60);
+  const times=segments.flatMap(d=>{
+    const el=d.nativeElementId!;
+    if(d.hitFrames)return d.hitFrames.map(ms);
+    const window=repeatWindows[skill]?.[el];
+    if(window)return Array.from({length:d.hits},(_,i)=>ms(window.frame)+i*window.interval);
+    const frames=contactFrames[skill]?.[el]?.frames;
+    if(frames)return frames.map(ms);
+    if(el===500306001)return stormTimes(skill,d.hits,petEventFrames[skill].bursts![0],60)??[];
+    if(el===500611000)return [...petEventFrames[skill].bursts![0]];
+    if(el===500611002)return Array<number>(d.hits).fill(ms(356));
+    if(el===500896000)return [ms(75)];
+    return [];
+  });
+  if(times.length===segments.reduce((n,d)=>n+d.hits,0)&&times.every((t,i)=>!i||t>=times[i-1]))return times;
+}
+
 /** 只列超限早于最后一击的特技。火翎同帧按正中第四支，其余按消费框所在的直接命中。 */
 export const petPaymentContacts:Readonly<Record<string,number>>={
   50003801:2,50003901:2,50005801:4,50006801:13,50012002:1,50024701:2,50024801:2,50024901:2,

@@ -47,6 +47,7 @@ const inflicted: Record<string, Extra> = Object.fromEntries(Object.keys(bleedTim
 inflicted['50060201']={...poison,periodic:{intervalMs:1000,limit:9,layerId:500602035}};
 export type ExtraPhase='all'|'application'|'traits'|'contact';
 export const petProcIds = new Set(Object.keys(procs));
+export const contactDots = new Set(['5101206','5101515','5101226','5101319']);
 export const petAilmentIds = new Set(Object.keys(inflicted));
 export const inflictsBleed = (skill: string) => inflicted[skill] === bleed;
 
@@ -64,7 +65,12 @@ export function procDistribution(chances: readonly number[], maximum = chances.l
   return state;
 }
 
-export interface PetOutcome { probability: number; labels: string[]; result: DamageResult; layers?:number; branch?:number }
+export interface PetOutcome {
+  probability:number; labels:string[]; result:DamageResult; layers?:number; branch?:number;
+  /** 同一起点中，最后一次成功时间不同的分支会在不同时刻失效。 */
+  until?:number;
+  expectedTicks?:number;
+}
 /** 允许展示层合并同面板连击；每击先结算暴击期望和分支期望再累加，与逐击扣血一致。 */
 export const directPetResult=computeDamage;
 export function directPetExpectation(outcomes:PetOutcome[],hits:number) {
@@ -86,6 +92,7 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
     const note = `${attack.periodic ? '持续伤害按完整跳数、逐跳普通暴击' : '额外命中按普通暴击'}，按${snapshot}面板计算，不再触发附伤。百分比穿透固定为${attack.pierce?100:0}%。`
       + (source === '5101102' ? `奇波受击${incomingHits}次，每次按9.99%概率触发燃烧，重复只刷新。` : '')
       + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '')
+      + (source === '5101319' ? '诅咒按新触发替换旧周期及结束段估算。' : '')
       + (source === '5101604' ? '混沌星云每次特技抽一次，19.99%触发后四选一暂按等概率，冰冻与麻痹不折算伤害。' : '');
     const component: DamageComponent = { key: `${skill}:secondary:${source}:${parts.length}`, name, label: name, ratio, hits,
       penetrationBp:attack.pierce?10000:0,
@@ -127,4 +134,68 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
     for (const attack of rule.attacks) add(id, attack, weights);
   }
   return parts;
+}
+
+/** 轴首一次施放。按首次成功分解公式116，续期只延长原时钟；替换型只保留下一次成功以前的跳伤。
+ * 同一击的幸运只影响面板和暴伤，不影响这些特性的触发概率。每次直击独立抽取。 */
+export function openingPeriodic(events:readonly {at:number;part:PetPart}[]):PetPart[] {
+  const parts:PetPart[]=[];
+  let total=0,miss=1;
+  const chances=events.map(e=>e.part.outcomes.reduce((n,o)=>n+o.probability,0));
+  for(const [i,{at,part}] of events.entries()){
+    const {intervalMs:step,layerId,limit}=part.periodic!;
+    const ticks=part.component.hits;
+    // 聚合同层的期望跳数，避免在详情中把多次独立抽样伪装为一次触发概率。
+    const counts=Array<number>(limit+1).fill(0);
+    const last=events[events.length-1].at;
+    if(layerId){
+      if(!miss)break;
+      let weights=[0,1],cursor=i+1;
+      const history=[weights];
+      for(let t=at+step;t<=last+ticks*step;t+=step){
+        // 同帧先派发已到期的周期，再叠入这次直击。
+        while(cursor<events.length&&events[cursor].at<t){
+          const p=chances[cursor++];
+          const next=Array<number>(limit+1).fill(0);
+          for(let n=1;n<weights.length;n++){
+            next[n]+=weights[n]*(1-p);
+            next[Math.min(limit,n+1)]+=weights[n]*p;
+          }
+          weights=next;history.push(weights);
+        }
+        const cutoff=t-ticks*step;
+        let expired:number[]|undefined,unrefreshed=1;
+        if(cutoff>at){
+          let j=cursor;
+          while(j>i+1&&events[j-1].at>=cutoff)unrefreshed*=1-chances[--j];
+          expired=history[j-i-1];
+        }
+        for(let n=1;n<weights.length;n++)counts[n]+=Math.max(0,weights[n]-(expired?.[n]??0)*unrefreshed);
+      }
+    }else{
+      let kept=1,cursor=i+1;
+      for(let t=1;t<=ticks;t++){
+        while(cursor<events.length&&events[cursor].at<at+t*step)kept*=1-chances[cursor++];
+        counts[1]+=kept;
+      }
+    }
+    const outcomes:PetOutcome[]=[];
+    for(const o of part.outcomes)for(let n=1;n<=limit;n++)if(counts[n]>0){
+      const result=layerId?part.layerResults![o.branch!][n-1]:singleTick(o.result,ticks);
+      const probability=o.probability*(layerId?miss:1);
+      outcomes.push({...o,probability,result,expectedTicks:counts[n],...(layerId?{layers:n,
+        labels:[...o.labels.slice(0,-1),`${part.component.name}${n}层`]}:{})});
+    }
+    const before=roundExpectation(total);
+    total+=outcomes.reduce((s,o)=>s+o.probability*o.expectedTicks!*o.result.expected,0);
+    if(outcomes.length)parts.push({...part,outcomes,component:{...part.component,key:`${part.component.key}:${i}`},
+      damage:roundExpectation(total)-before,note:`${at} 毫秒${layerId?'首次触发，续层沿用首次快照':'触发，后续成功时替换'}。${part.note}`});
+    miss*=1-chances[i];
+  }
+  return parts;
+}
+
+export function singleTick(result:DamageResult,ticks:number):DamageResult {
+  return {...result,component:{...result.component,hits:result.component.hits/ticks},normal:result.normal/ticks,
+    critical:result.critical/ticks,expected:result.expected/ticks};
 }

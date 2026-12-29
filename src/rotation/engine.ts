@@ -43,7 +43,7 @@ import { abyssCritical, abyssSetup } from './abyss';
 import { advanceCritical, compileCustomEffects, criticalPanels, effectValue, receives, triggerCritical } from './customEffects';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
-import { bleedTiming, petAilmentIds, type ExtraPhase } from '../combat/rules/petSecondary';
+import { bleedTiming, contactDots, petAilmentIds, type ExtraPhase } from '../combat/rules/petSecondary';
 import { advancePetCycle, hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
 import { mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
 import {
@@ -92,7 +92,7 @@ interface EnemyState extends RotationEnemy {
   instance: string;
   debuffs: Map<string, ActiveTimedBuff>;
   ailments: Map<string,number>;
-  periodicAccrued:Map<number,number>;
+  periodicAccrued:Map<number|string,number>;
   lingering:readonly TimedDamage[];
   fireworkUntil?: number;
   bindUntil?:number;
@@ -1410,7 +1410,7 @@ export class RotationRunner {
     let remaining=this.remainingHp();
     for (const dot of dots) {
       const ticks=Math.min(dot.ticks-dot.tick,1+Math.floor((this.maxMs-dot.next)/dot.interval));
-      if (ticks>0) remaining-=dot.stacks?.layerId?Math.ceil(dot.fullExpected*ticks/dot.ticks)
+      if (ticks>0) remaining-=dot.stacks?Math.ceil(dot.fullExpected*ticks/dot.ticks)
         :roundExpectation(accruedDamage(dot,dot.tick+ticks))-roundExpectation(accruedDamage(dot));
       if (remaining<=0) return true;
     }
@@ -1479,7 +1479,7 @@ export class RotationRunner {
       const expired=enemy.lingering.filter(d=>d.stacks!.until!>at);
       queue.push(...expired.filter(d=>d.stacks!.layerId===stacks.layerId));
       enemy.lingering=expired.filter(d=>d.stacks!.layerId!==stacks.layerId);
-      const updated=new Map<PeriodicStacks['layerResults'],TimedDamage>();
+      let active=false;
       let absent=1;
       const add=(base:TimedDamage,source:PeriodicStacks,outcomes:PeriodicStacks['outcomes'],until:number)=>{
         if(!outcomes.length)return;
@@ -1492,30 +1492,26 @@ export class RotationRunner {
       for(let i=queue.length-1;i>=0;i--){
         const prior=queue[i],old=prior.stacks;
         if(!old||old.layerId!==stacks.layerId||prior.instance!==dot.instance||old.until!<=dot.next-dot.interval)continue;
-        absent-=old.outcomes.reduce((sum,o)=>sum+o.probability,0);
-        const {kept,merged}=mergeLayers(old,stacks);
-        const previous=updated.get(old.layerResults);
-        const outcomes=previous?[...previous.stacks!.outcomes,...merged]:merged;
-        const renewed=add(prior,old,outcomes,Math.max(old.until!,stacks.until!))!;
-        const left=add(prior,old,kept,old.until!);
-        updated.set(old.layerResults,renewed);
-        if(left&&left.tick<left.ticks)queue[i]=left;
-        else {
-          queue.splice(i,1);
-          if(left)enemy.lingering=[...enemy.lingering,left];
-        }
+        const live=old.outcomes.filter(o=>o.until!>at);
+        absent-=live.reduce((sum,o)=>sum+o.probability,0);
+        const {kept,merged}=mergeLayers({...old,outcomes:live},stacks);
+        // 每个首次快照只排一个定时器。未续期的历史保留各自到期点，成功的历史按层合并。
+        const renewed=add(prior,old,[...kept,...merged],stacks.until!);
+        if(renewed){queue[i]=renewed;active=true;}
+        else queue.splice(i,1);
       }
-      if(!updated.size)enemy.periodicAccrued.delete(stacks.layerId);
-      for(const renewed of updated.values())queue.push(renewed);
+      if(!active)enemy.periodicAccrued.delete(stacks.layerId);
       if(absent>1e-12){
         const fresh=add(dot,stacks,stacks.outcomes.map(o=>({...o,probability:o.probability*Math.min(1,absent)})),stacks.until!);
         if(fresh)queue.push(fresh);
       }
       return;
     }
+    let replacing=false;
     for(let i=queue.length-1;i>=0;i--) {
       const prior=queue[i];
       if (!prior.stacks || prior.instance!==dot.instance || prior.part.component.name!==dot.part.component.name) continue;
+      replacing=true;
       prior.stacks=reserveNewStacks(prior.stacks,stacks);
       const left=remainingOutcomes(prior.stacks);
       if (!left.length) {queue.splice(i,1);continue;}
@@ -1524,6 +1520,7 @@ export class RotationRunner {
       prior.fullExpected=left.reduce((sum,o)=>sum+o.probability*(o.result.expected*prior.ticks),0);
       if (prior.calculation) prior.calculation={...prior.calculation,result:left[0].result,outcomes:left};
     }
+    if(!replacing)enemy.periodicAccrued.delete(dot.part.component.name);
     dot.stacks=stacks;
     queue.push(dot);
   }
@@ -1539,8 +1536,15 @@ export class RotationRunner {
     const before=roundExpectation(accruedDamage(dot));
     dot.tick++;
     let expected=roundExpectation(accruedDamage(dot))-before;
-    const layerId=dot.stacks?.layerId;
+    const layerId=dot.stacks?.layerId??(dot.stacks&&component.name);
     if(layerId){
+      const stacks=dot.stacks!;
+      if(stacks.layerId&&stacks.outcomes.some(o=>o.until!<time)){
+        const live=stacks.outcomes.filter(o=>o.until!>=time);
+        dot.stacks={...stacks,outcomes:live};
+        dot.fullExpected=live.reduce((sum,o)=>sum+o.probability*o.result.expected,0)*dot.ticks;
+        if(dot.calculation)dot.calculation={...dot.calculation,result:live[0].result,outcomes:live};
+      }
       // 同一元素的各个可能起点、到期时间互斥，必须共用累计余数，避免小概率分支逐个舍零。
       const accrued=(enemy.periodicAccrued.get(layerId)??0);
       const next=accrued+dot.fullExpected/dot.ticks;
@@ -2926,7 +2930,7 @@ export class RotationRunner {
     }
 
     const roll = pet && techniqueRoll(pet,history,start,castMarks,false,end);
-    const claw=pet?.traits.some(t=>t.id==='5101204');
+    const onPetHit=pet?.traits.some(t=>t.id==='5101204'||schedule&&contactDots.has(t.id));
     const bleed=roll&&schedule?.player===0&&timing?.fps===60?bleedTiming[schedule.owner]:undefined;
     const bleedAt=bleed?start+frameMs(bleed.frame):undefined;
     let sym: SymphoriaState | undefined;
@@ -3491,7 +3495,7 @@ export class RotationRunner {
             energy: energySnapshot(state), calculations,
           });
         }
-        if(claw&&hitAny&&!single.secondary)resolvePetExtras(part,partKind,'contact');
+        if(onPetHit&&hitAny&&!single.secondary)resolvePetExtras(part,partKind,'contact');
         if (bloomReady && !blooming && part.component.bloom) {
           // 复用逐击流程，保留同次施放的回能间隔与触发次数，不能重新支付、叠重击或派生连击。
           const bloom=part.component.bloom;
@@ -3564,7 +3568,7 @@ export class RotationRunner {
       // 雾气只在第一轮直接命中时施加一次中毒，额外伤害不会重复刷新三十跳。
       const mistStart=options.petCycle?.round===1 && partSkillId==='50060201' && part.component.petStage===0;
       if (roll && !petFrames?.execute && item===lastDirect && (onlyHit===undefined || onlyHit+1===hitCount) && (!options.petCycle || mistStart)) {
-        if(!claw)resolvePetExtras(part,partKind,bleed?'traits':'all');
+        if(!onPetHit)resolvePetExtras(part,partKind,bleed?'traits':'all');
         else if(!bleed&&petAilmentIds.has(partSkillId))resolvePetExtras(part,partKind,'application');
       }
     };
@@ -3585,7 +3589,7 @@ export class RotationRunner {
           const snap=snapshotFor(partKind,enemy,part);
           const mods=snap.mods;
           const lost=harvest && !parentTargets.includes(enemy)?0:enemy.maxHp-enemy.hp;
-          const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,ailments(enemy),phase);
+          const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,ailments(enemy),phase,end);
           for (const {component,damage,outcomes,periodic,layerResults} of extras) {
             if (!enemy.alive) break;
             if (periodic) {

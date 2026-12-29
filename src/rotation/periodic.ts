@@ -1,4 +1,4 @@
-import type { PetOutcome, PetPart } from '../combat/rules/petSecondary';
+import {singleTick,type PetOutcome, type PetPart} from '../combat/rules/petSecondary';
 
 /** 替换型效果按新层替代旧层估算。公式116的合并型效果单独保留起点和原始面板。 */
 export interface PeriodicStacks {
@@ -14,9 +14,7 @@ export interface PeriodicStacks {
 export function periodicStacks(limit:number, ticks:number, outcomes:PetOutcome[],layerId?:number,layerResults?:PetPart['layerResults'],until?:number): PeriodicStacks {
   const available=Array<number>(limit+1).fill(0);
   available[limit]=1;
-  return {limit,available,layerId,layerResults,until,outcomes:outcomes.map(o=>({...o,result:{...o.result,
-    component:{...o.result.component,hits:o.result.component.hits/ticks},normal:o.result.normal/ticks,
-    critical:o.result.critical/ticks,expected:o.result.expected/ticks}}))};
+  return {limit,available,layerId,layerResults,until,outcomes:outcomes.map(o=>({...o,until,result:singleTick(o.result,ticks)}))};
 }
 
 /** 旧时钟仍然有效的分支互斥。命中则合层续期，未命中则保留旧到期时刻。
@@ -32,7 +30,7 @@ export function mergeLayers(prior:PeriodicStacks,incoming:PeriodicStacks) {
     const key=branch*(prior.limit+1)+layers;
     const old=merged.get(key),probability=o.probability*weights[n];
     if(old)old.probability+=probability;
-    else merged.set(key,{branch,layers,probability,result:prior.layerResults![branch][layers-1],
+    else merged.set(key,{branch,layers,probability,until:incoming.until,result:prior.layerResults![branch][layers-1],
       labels:[...o.labels.slice(0,-1),`${o.result.component.name}${layers}层`]});
   }
   const kept=miss>1e-12?prior.outcomes.map(o=>({...o,probability:o.probability*miss})):[];

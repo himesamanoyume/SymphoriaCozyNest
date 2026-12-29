@@ -6,7 +6,7 @@ import { petCondition } from '../combat/rules/petConditions';
 import { computeDamage, mergeTeamMods, type TargetProfile, type TeamMods } from './damage';
 import type { PetProgram } from '../combat/rules/petProgram';
 import { directPetResult, directPetExpectation } from '../combat/rules/petSecondary';
-import { bleedTiming, secondaryParts, type PetPart } from '../combat/rules/petSecondary';
+import { bleedTiming, contactDots, openingPeriodic, secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { personalResonance, waterResonance } from '../combat/rules/marks';
 import { petStates } from '../combat/rules/petStates';
@@ -14,7 +14,7 @@ import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, targetMods, type EffectContext, type EffectSource } from './effects';
 import { petEffectAt, petEffectGroup, petExtraEffects } from './petEffects';
 import { addPetAttributes, luckyLabel, openingBranches, type PetOpening } from '../combat/rules/petOpening';
-import { contactLayers, heatContact, luckyHits, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
+import { ailmentContacts, contactLayers, heatContact, luckyHits, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
 
 export function petTechniqueDamage(pet: PetSkillData, facts?: PetOpening['facts']): DamageComponent[] {
   return techniqueParts(petTechniques(pet)[0], facts);
@@ -92,6 +92,8 @@ export function evaluatePetTechnique(
   if (factor?.opening) addPetAttributes(panel.totals, panel.base, factor.opening);
   const bleed=bleedTiming[skill.id];
   const claw=traits.some(t=>t.id==='5101204');
+  const dotTimes=traits.some(t=>contactDots.has(t.id))?ailmentContacts(skill.id,segments):undefined;
+  const dotEvents=new Map<string,{at:number;part:PetPart}[]>();
   const shadow=bleed&&prior?.id!=='5101615'&&traits.find(t=>t.id==='5101615');
   const ambush=bleed&&!supply?.ailment&&panel.factors.find(f=>f.id==='536019');
   const sources = [...traits, ...panel.factors];
@@ -157,7 +159,7 @@ export function evaluatePetTechnique(
       const delta=offset===undefined?0:heatDelta(offset);
       const crosses=offset!==undefined && left>1 && heatDelta(heatContact(skill.id,segment,segment.hits-1)??offset)!==delta;
       const remaining=activeHits-(segment.hits-left);
-      const group = claw || contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : remaining>0?Math.min(left,remaining):left;
+      const group = claw || dotTimes || contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : remaining>0?Math.min(left,remaining):left;
       const hits=bleed&&contacts<bleed.contacts?Math.min(group,bleed.contacts-contacts):group;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
       let mods = initial;
@@ -200,6 +202,18 @@ export function evaluatePetTechnique(
         }
       }
       contacts += hits;
+      if(dotTimes){
+        // 风舞在本击后生效，环影猴的暴伤同样从首击结束起计。烟雾只在末击后计入。
+        const snap=afterContacts(contacts);
+        if(skill.id==='50013001'&&contacts===1)for(const s of snap.states)addPetAttributes(s.panel,panel.base,{8:450});
+        if(source&&contacts===dotTimes.length&&(skill.id==='50089601'||skill.id==='50089701'))
+          snap.mods=mergeTeamMods(snap.mods,onContact(source,1));
+        for(const extra of secondaryParts(skill.id,traits,[parts[parts.length-1]],snap.states,panel.level,targetAtCast,snap.mods,1,0,'contact',true)){
+          const list=dotEvents.get(extra.component.name)??[];
+          list.push({at:dotTimes[contacts-1],part:extra});
+          dotEvents.set(extra.component.name,list);
+        }
+      }
       left -= hits;
     }
   }
@@ -230,7 +244,9 @@ export function evaluatePetTechnique(
     const snapshot=afterContacts(bleed.contacts);
     secondary.push(...secondaryParts(skill.id,traits,parts,snapshot.states,panel.level,targetAtCast,snapshot.mods,times,0,'application'));
   }
-  if(claw){
+  if(dotTimes){
+    for(const list of dotEvents.values())secondary.push(...openingPeriodic(list));
+  }else if(claw){
     for(const [i,hit] of parts.entries()){
       const snap=afterContacts(i+1);
       const [extra]=secondaryParts(skill.id,traits,[hit],snap.states,panel.level,targetAtCast,snap.mods,times,0,'contact');

@@ -1421,9 +1421,9 @@ export default function Builds() {
                                   {(note || outcomes.length > 1) && ` · 加权期望 ${damage.toLocaleString('zh-CN')}`}
                                 </p>
                                 {note && <p className="muted">{note} 未触发时为0，不单列。</p>}
-                                {outcomes.map(({ result, probability, labels }, i) => (
+                                {outcomes.map(({ result, probability, labels, expectedTicks }, i) => (
                                   <div key={i}>
-                                    {(note || outcomes.length > 1) && <p className="muted">分支概率 {Number((probability * 100).toFixed(2))}%</p>}
+                                    {(note || outcomes.length > 1) && <p className="muted">{expectedTicks===undefined?'分支':'该时点快照'}概率 {Number((probability * 100).toFixed(2))}%{expectedTicks!==undefined&&` · 此快照下该倍率期望 ${Number(expectedTicks.toFixed(4))} 跳，以下为单跳`}</p>}
                                     {!!labels.length && <p className="muted">轴首生效：{labels.join('、')}</p>}
                                     <DamageSteps result={result} />
                                   </div>

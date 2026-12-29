@@ -2,7 +2,7 @@ import { contactOf } from '../combat/formulas/contacts';
 import { basicSchedule } from './basicChain';
 import { petEventFrames, repeatWindows, vineElement } from '../data/combatRules';
 import { balanceTiming, bridgeWindows, coffinTiming, contactFrames, forest, jointInputFrames, launchTracks, misaTiming, paymentFrames, projectileContacts, windTiming, type BridgeWindow } from '../data/combatRules';
-import { heatContact, techniqueTiming } from '../combat/rules/petHits';
+import { heatContact, stormTimes, techniqueTiming } from '../combat/rules/petHits';
 import { isSummonHit } from '../combat/formulas/summons';
 import { misaLeaveHeals } from '../combat/formulas/healing';
 import type { RotationData, RotationSegment, RotationTiming } from './types';
@@ -204,10 +204,7 @@ function petBurstTimes(owner:string,index:number,hits:number,shots:readonly numb
     case '50030401': case '50030501': case '50030601': {
       if(index)return;
       // 风暴各批均分正文次数，首跳按生成即接触，最后一批截止于独立消散框之前。
-      const pop=contactFrames[owner][Number(owner.slice(0,6))*1000+3].frames[0];
-      const end=Math.round(pop*1000/timing.fps),count=hits/shots.length;
-      if(!Number.isInteger(count))return;
-      return shots.flatMap((at,i)=>Array.from({length:count},(_,k)=>at+Math.round(((shots[i+1]??end)-at)*k/count)));
+      return stormTimes(owner,hits,shots,timing.fps);
     }
     default: return together();
   }

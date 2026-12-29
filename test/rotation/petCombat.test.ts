@@ -82,15 +82,81 @@ it('宝箱怪首跳挂毒只带首层心理阴影，蒜绒和蒜鸟烟雾按末�
   for(const id of ['500602','500896','500897']){
     const {input,pet,build}=sample(id,100,null,null,['531019']);
     const out=evaluatePetTechnique(builds,id,pet,build,()=>target);
-    const poison=out.parts.find(p=>p.component.name==='中毒')!;
-    const smoke=id!=='500602';
-    const entry=poison.outcomes[0].result;
-    expect(entry.breakdown.element).toBeCloseTo(id==='500897'?0.985:0.995);
-    expect(entry.breakdown.generic).toBeCloseTo(smoke?1.02:1);
+    const poison=out.parts.filter(p=>p.component.name==='中毒');
+    expect(poison).toHaveLength(id==='500897'?3:1);
+    for(const [i,part] of poison.entries())for(const {result:entry} of part.outcomes){
+      expect(entry.breakdown.element).toBeCloseTo(1-(i+1)*0.005,6);
+      expect(entry.breakdown.generic).toBeCloseTo(id!=='500602'&&i===poison.length-1?1.02:1,6);
+    }
     const r=simulateRotation({...input,segments:[realCast(id,build)[0]]});
-    expect(r.rows.filter(t=>t.componentName==='中毒').reduce((n,t)=>n+t.damage,0)).toBe(poison.damage);
+    expect(r.rows.filter(t=>t.componentName==='中毒').reduce((n,t)=>n+t.damage,0)).toBe(poison.reduce((n,p)=>n+p.damage,0));
     expect(r.totalDamage).toBe(out.total);
   }
+});
+
+it('逐击独立枚举首次快照、刷新前跳伤及到期，排轴保留完整时钟与时限前缀',()=>{
+  for(const [id,name,times,step,ticks,chance,limit] of [
+    ['500897','中毒',[2133,3017,3917],1000,30,1499/10000,9],
+    ['500131','裂伤',[467,533,600,1033,1117,1483,1550,2333,2483,2533,2583],1000,30,0.5,3],
+    ['500813','燃烧',[517,650,783,1000,1150,1300,1883,2000,2050,2100],1000,16,999/10000,1],
+    ['500096','诅咒',Array.from({length:10},(_,i)=>333+270*i),2000,5,2999/10000,1],
+    ['500096','诅咒 · 结束',Array.from({length:10},(_,i)=>333+270*i),10000,1,2999/10000,1],
+  ] as const){
+    const {input,build}=sample(id,100,null,null,['531019']);
+    const action=realCast(id,build)[0];
+    const config={...input,segments:[action]};
+    if(limit===3)for(const p of action.parts??[action])p.panel={...p.panel,7:5000};
+    const expected=new Map<string,number>();
+    for(let mask=1;mask<2**times.length;mask++){
+      const success=times.filter((_,i)=>mask&(1<<i));
+      const weight=chance**success.length*(1-chance)**(times.length-success.length);
+      for(const [i,start] of success.entries()){
+        if(limit>1&&i)break;
+        const end=limit>1?success[success.length-1]+ticks*step:Math.min(start+ticks*step,success[i+1]??Infinity);
+        for(let at=start+step;at<=end;at+=step){
+          const layer=Math.min(limit,success.filter(t=>t<at).length);
+          const key=`${at}:${start}:${layer}`;
+          expected.set(key,(expected.get(key)??0)+weight);
+        }
+      }
+    }
+    const result=simulateRotation(config);
+    const actual=new Map<string,number>();
+    for(const row of result.rows.filter(r=>r.componentName===name)){
+      const calc=row.calculations![0];
+      for(const o of calc.outcomes!){
+        const key=`${row.timeMs}:${calc.snapshotMs}:${o.layers??1}`;
+        actual.set(key,(actual.get(key)??0)+o.probability);
+      }
+    }
+    expect([...actual.keys()].sort(),id).toEqual([...expected.keys()].sort());
+    for(const [key,p] of expected)expect(actual.get(key),`${id}:${key}`).toBeCloseTo(p,10);
+    for(const maxMs of [times[0]+step-1,times[0]+step,times[0]+step*ticks,times[times.length-1]+step*ticks]){
+      const prefix=simulateRotation({...config,maxMs,collectRows:false});
+      expect(prefix.totalDamage,id).toBe(result.rows.filter(r=>r.timeMs<=maxMs).reduce((n,r)=>n+r.damage,0));
+    }
+  }
+});
+
+it('钢尾满暴首跳只读一层风舞，零暴无裂伤，首跳可提前清波且不转移',async()=>{
+  const {input,build,panel}=sample('500306');
+  const action=realCast('500306',build)[0];
+  const parts=action.parts??[action];
+  for(const p of parts)p.panel={...p.panel,7:0};
+  const config={...input,segments:[action]};
+  expect(simulateRotation(config).rows.some(t=>t.componentName==='裂伤')).toBe(false);
+  for(const p of parts)p.panel={...p.panel,7:10000};
+  const result=simulateRotation(config);
+  const dots=result.rows.filter(t=>t.componentName==='裂伤');
+  expect(dots).toHaveLength(36);
+  expect(dots[0].timeMs).toBe(1333);
+  expect(dots.every(t=>t.calculations![0].snapshotMs===333&&t.calculations![0].result.component.ratio===6)).toBe(true);
+  expect(dots[0].calculations![0].result.breakdown.base).toBeCloseTo((panel.totals[1]+panel.base[1]*0.012)*0.06,3);
+  const hp=result.rows.filter(t=>t.timeMs<1333).reduce((n,t)=>n+t.damage,0)+1;
+  const wave={...input.waves[0],enemies:[{...foe,hp,maxHp:hp}]};
+  expect(simulateRotation({...config,waves:[wave,...input.waves]}).totalDamage).toBe(hp);
+  const search=await solveRotation({...config,waves:[wave],maxMs:1333,auto:true,segments:[],actions:[action],maxResults:1});
+  expect(search.solutions[0]).toMatchObject({killed:true,killTimeMs:1333,totalDamage:hp});
 });
 
 it.each([false,true])('特技可保留印记或实付，逐档核对两页伤害、缺印回退和分享轴重放，心理阴影：%s',shadow=>{
