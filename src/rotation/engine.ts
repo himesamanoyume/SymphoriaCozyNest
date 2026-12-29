@@ -2926,6 +2926,7 @@ export class RotationRunner {
     }
 
     const roll = pet && techniqueRoll(pet,history,start,castMarks,false,end);
+    const claw=pet?.traits.some(t=>t.id==='5101204');
     const bleed=roll&&schedule?.player===0&&timing?.fps===60?bleedTiming[schedule.owner]:undefined;
     const bleedAt=bleed?start+frameMs(bleed.frame):undefined;
     let sym: SymphoriaState | undefined;
@@ -3490,6 +3491,7 @@ export class RotationRunner {
             energy: energySnapshot(state), calculations,
           });
         }
+        if(claw&&hitAny&&!single.secondary)resolvePetExtras(part,partKind,'contact');
         if (bloomReady && !blooming && part.component.bloom) {
           // 复用逐击流程，保留同次施放的回能间隔与触发次数，不能重新支付、叠重击或派生连击。
           const bloom=part.component.bloom;
@@ -3562,7 +3564,8 @@ export class RotationRunner {
       // 雾气只在第一轮直接命中时施加一次中毒，额外伤害不会重复刷新三十跳。
       const mistStart=options.petCycle?.round===1 && partSkillId==='50060201' && part.component.petStage===0;
       if (roll && !petFrames?.execute && item===lastDirect && (onlyHit===undefined || onlyHit+1===hitCount) && (!options.petCycle || mistStart)) {
-        resolvePetExtras(part,partKind,bleed?'traits':'all');
+        if(!claw)resolvePetExtras(part,partKind,bleed?'traits':'all');
+        else if(!bleed&&petAilmentIds.has(partSkillId))resolvePetExtras(part,partKind,'application');
       }
     };
     const resolvePetExtras=(part:RotationSegment,partKind:string,phase:ExtraPhase='all')=>{
@@ -3578,7 +3581,7 @@ export class RotationRunner {
         }
         // 附伤只结算实际命中的目标，不转移给旁边的敌人，也不回流到命中、产印或回能。
         for (const enemy of waveAlive(state,state.waveIndex)) {
-          if (!roll.direct.has(enemy.instance)||phase==='application'&&!parentTargets.includes(enemy)) continue;
+          if (!roll.direct.has(enemy.instance)||(phase==='application'||phase==='contact')&&!parentTargets.includes(enemy)) continue;
           const snap=snapshotFor(partKind,enemy,part);
           const mods=snap.mods;
           const lost=harvest && !parentTargets.includes(enemy)?0:enemy.maxHp-enemy.hp;
@@ -3620,7 +3623,7 @@ export class RotationRunner {
             });
             paymentBefore=undefined;
           }
-          if (phase!=='traits'&&petAilmentIds.has(partSkillId)) enemy.ailments.set(partSkillId,end+30000);
+          if ((phase==='all'||phase==='application')&&petAilmentIds.has(partSkillId)) enemy.ailments.set(partSkillId,end+30000);
         }
       }
     };

@@ -373,8 +373,8 @@ it('六招五档按原始攻击槽挂裂伤，后续影舞和伺机而动只读�
       expect(h.critMultiplier-direct[0].critMultiplier).toBeCloseTo(bat&&i>=n?0.22:0);
     }
     const claws=result.rows.filter(t=>t.componentName==='撕裂之爪');
-    expect(claws).toHaveLength(bat?0:1);
-    if(!bat)expect(claws[0].calculations![0].outcomes!.reduce((p,o)=>p+o.probability,0)).toBeCloseTo(1-0.8001**hits,10);
+    expect(claws).toHaveLength(bat?0:hits);
+    if(!bat)expect(claws.map(t=>t.timeMs)).toEqual(result.rows.filter(t=>!t.derived).map(t=>t.timeMs));
     expect(result.totalDamage).toBe(out.total);
     expect(simulateRotation({...real,collectRows:false}).totalDamage).toBe(out.total);
     for(const delta of [-1,0])expect(simulateRotation({...real,maxMs:at+1000+delta}).rows.filter(t=>t.componentName==='裂伤')).toHaveLength(1+delta);

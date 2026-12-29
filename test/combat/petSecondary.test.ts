@@ -38,14 +38,13 @@ it('每击概率按有限层数合并，和独立枚举结果一致，0次也保
 });
 
 it('撕裂之爪只抽三击，特技另行赋予的裂伤完整30跳不产生新的抽取', () => {
-  const claws = run('500354').parts.find(p => p.component.name === '撕裂之爪')!;
-  expect(claws.outcomes.map(o => o.result.component.hits)).toEqual([1, 2, 3]);
-  expect(claws.outcomes.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(1 - 0.8001 ** 3,10);
+  const claws = run('500354').parts.filter(p => p.component.name === '撕裂之爪');
+  expect(claws.map(p=>p.outcomes[0].result.component.hits)).toEqual([1,1,1]);
+  expect(claws.map(p=>p.outcomes[0].probability)).toEqual(Array(3).fill(1999/10000));
   const wolf = run('500600').parts.filter(p => p.component.secondary);
-  expect(wolf.map(p => p.component.name)).toEqual(['裂伤', '撕裂之爪']);
+  expect(wolf.map(p => p.component.name)).toEqual(['裂伤', ...Array(12).fill('撕裂之爪')]);
   expect(wolf[0].component.hits).toBe(30);
-  expect(wolf[1].outcomes).toHaveLength(12);
-  expect(wolf[1].outcomes.reduce((sum, o) => sum + o.probability, 0)).toBeCloseTo(1 - 0.8001 ** 12,10);
+  expect(wolf.slice(1).reduce((miss,p)=>miss*(1-p.outcomes[0].probability),1)).toBeCloseTo(0.8001 ** 12,10);
 });
 
 it('钢尾按特技实际暴击率取至多三层，燃烧按重复刷新估算，诅咒有完整周期及结束段', () => {

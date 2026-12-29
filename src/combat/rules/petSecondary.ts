@@ -45,7 +45,7 @@ export const bleedTiming:Readonly<Record<string,{frame:number;contacts:number}>>
 };
 const inflicted: Record<string, Extra> = Object.fromEntries(Object.keys(bleedTiming).map(id=>[id,bleed]));
 inflicted['50060201']={...poison,periodic:{intervalMs:1000,limit:9,layerId:500602035}};
-export type ExtraPhase='all'|'application'|'traits';
+export type ExtraPhase='all'|'application'|'traits'|'contact';
 export const petProcIds = new Set(Object.keys(procs));
 export const petAilmentIds = new Set(Object.keys(inflicted));
 export const inflictsBleed = (skill: string) => inflicted[skill] === bleed;
@@ -77,12 +77,12 @@ type Branch = { panel: Record<string, number>; probability: number };
 export function secondaryParts(skill: string, traits: readonly { id: string }[], direct: readonly PetPart[], branches: readonly Branch[],
   level: number, targetFor: (element: string) => TargetProfile, mods: TeamMods, times: number, incomingHits = 0,phase:ExtraPhase='all',retainLayers=false): PetPart[] {
   const rules = phase==='application'?[]:traits.map(t => t.id).filter(id => petProcIds.has(id));
-  const applied = phase==='traits'?undefined:inflicted[skill];
+  const applied = phase==='traits'||phase==='contact'?undefined:inflicted[skill];
   if (!direct.length || (!rules.length && !applied)) return [];
   const parts: PetPart[] = [];
   const add = (source: string, attack: Extra, weights: number[][]) => {
     const { name, ratio, hits, element = '无' } = attack;
-    const snapshot=skill==='50060201'?'首轮雾气命中后':source===skill&&phase==='application'?'裂伤施加时':'特技末';
+    const snapshot=phase==='contact'?'对应直击后':skill==='50060201'?'首轮雾气命中后':source===skill&&phase==='application'?'裂伤施加时':'特技末';
     const note = `${attack.periodic ? '持续伤害按完整跳数、逐跳普通暴击' : '额外命中按普通暴击'}，按${snapshot}面板计算，不再触发附伤。百分比穿透固定为${attack.pierce?100:0}%。`
       + (source === '5101102' ? `奇波受击${incomingHits}次，每次按9.99%概率触发燃烧，重复只刷新。` : '')
       + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '')

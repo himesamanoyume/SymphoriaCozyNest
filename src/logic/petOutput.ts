@@ -91,6 +91,7 @@ export function evaluatePetTechnique(
   const factor = techniqueFactor(panel.factors, supply, opening.facts);
   if (factor?.opening) addPetAttributes(panel.totals, panel.base, factor.opening);
   const bleed=bleedTiming[skill.id];
+  const claw=traits.some(t=>t.id==='5101204');
   const shadow=bleed&&prior?.id!=='5101615'&&traits.find(t=>t.id==='5101615');
   const ambush=bleed&&!supply?.ailment&&panel.factors.find(f=>f.id==='536019');
   const sources = [...traits, ...panel.factors];
@@ -156,7 +157,7 @@ export function evaluatePetTechnique(
       const delta=offset===undefined?0:heatDelta(offset);
       const crosses=offset!==undefined && left>1 && heatDelta(heatContact(skill.id,segment,segment.hits-1)??offset)!==delta;
       const remaining=activeHits-(segment.hits-left);
-      const group = contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : remaining>0?Math.min(left,remaining):left;
+      const group = claw || contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : remaining>0?Math.min(left,remaining):left;
       const hits=bleed&&contacts<bleed.contacts?Math.min(group,bleed.contacts-contacts):group;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
       let mods = initial;
@@ -229,7 +230,13 @@ export function evaluatePetTechnique(
     const snapshot=afterContacts(bleed.contacts);
     secondary.push(...secondaryParts(skill.id,traits,parts,snapshot.states,panel.level,targetAtCast,snapshot.mods,times,0,'application'));
   }
-  secondary.push(...secondaryParts(skill.id,traits,parts,final,panel.level,targetAtCast,after,times,opening.facts?.incomingHits,bleed?'traits':'all'));
+  if(claw){
+    for(const [i,hit] of parts.entries()){
+      const snap=afterContacts(i+1);
+      const [extra]=secondaryParts(skill.id,traits,[hit],snap.states,panel.level,targetAtCast,snap.mods,times,0,'contact');
+      if(extra)secondary.push({...extra,component:{...extra.component,key:`${extra.component.key}:${i}`},note:`第${i+1}击 · ${extra.note}`});
+    }
+  }else secondary.push(...secondaryParts(skill.id,traits,parts,final,panel.level,targetAtCast,after,times,opening.facts?.incomingHits,bleed?'traits':'all'));
   const execute = petProgram(skill)?.execute, lost = opening.facts?.targetLostHp ?? 0;
   if (execute && Number.isFinite(lost) && lost > 0) {
     // 收割只读取本次命中前已损生命，不把队友总伤、目标数量或事后伤害当成可用生命差。

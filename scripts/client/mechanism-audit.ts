@@ -1261,6 +1261,7 @@ for(const [id,gates] of [[10800113,[[108001267,'火'],[108001262,'风']]],[10300
 }
 const hitRows=new Map<string,number[]>(),petAudit=[];
 const paymentHits=new Map<number,number[][][]>();
+const clawChecks:{id:number;level:number;times:number[]}[]=[];
 verify(same(refs(250,50007001,0).map(t=>t.frame),[7])&&data.petTechniques!['50007001'].every(t=>t.gain?.雷===1&&t.parts[0].nativeHits?.[0][0]===29),'电锯螳首击前产雷');
 const damageIds=new Set<number>(raw.inventory.filter(e=>e.type==='ConfigTDamageElementParams'&&[2,101].includes(e.formula)).map(e=>e.el));
 const bySkill=group(levels,x=>String(x.skillId));
@@ -1568,6 +1569,15 @@ for(const id of raw.techniques) {
     const r=simulateRotation({actors:team.actors,data,waves:targetWave(),effects:[],segments:team.replay([action]),strict:true});
     const hits=r.rows.filter(row=>seed?row.derived==='奇波周期':!row.derived&&row.type==='normal').map(row=>[row.timeMs,row.calculations?.[0].result.component.nativeElementId,row.calculations?.[0].result.component.ratio]);
     verify(!!r.completed&&same(hits,expected.map(([f,el,n])=>[Math.round(f*1000/fpsBySkill.get(id)!),el,n])),`实队原始帧 ${id}/${i+1}`);
+    if(catalog.builds.pets[pet].traits.some(t=>t.id==='5101204')){
+      const extra=r.rows.filter(t=>t.componentName==='撕裂之爪');
+      const times=extra.map(t=>t.timeMs);
+      verify(same(times,expected.map(([frame])=>Math.round(frame*1000/fps)))&&extra.every(t=>{
+        const c=t.calculations![0];
+        return c.result.component.ratio===46&&c.result.component.penetrationBp===0&&c.outcomes?.length===1&&c.outcomes[0].probability===1999/10000;
+      }),`撕裂之爪原始逐击 ${id}/${i+1}`);
+      clawChecks.push({id,level:i+1,times});
+    }
     if(harvest) {
       const el=id===50081501?500815001:500816003;
       const p=values(String(definitions.find(v=>+v.elementId===el&&+v.level===i+1)!.valueParam),'#');
@@ -1882,6 +1892,8 @@ verify(same(changedBranches.map(v=>`${v.base}:${v.paid}`).sort(),['107003125:107
 for(const [el,skill,player,min,...frames] of [[107003190,10700310,2,2,207],[112001268,11200141,3,1,39,46],[112001260,11200113,0,1,234,240]]) {
   verify(same(costs.filter(r=>r.el===el&&r.player===player&&r.skill===skill&&r.consume==='true'&&+r.min===min&&+r.max===min).map(r=>r.frame),frames),`逐枚实扣 ${el}`);
 }
+verify(clawChecks.length===30&&clawChecks.reduce((n,c)=>n+c.times.length,0)===250&&object(510120401).triggerEvent==='2'&&object(510120401).triggerInv==='0'&&
+  refs(510120402,5101204,0).some(r=>r.route.endsWith('get_triggerEffectList[0].get_targetElementUID')),'六种撕裂之爪触发及逐击分母');
 const auditedContacts=new Map(petAudit.map(p=>[p.id,p.branches]));
 const auditedBursts=new Map(burstAudit.map(p=>[p.id,p.evidence]));
 const bleedChecks=raw.tracks.filter(r=>r.enabled&&r.el===14003&&raw.techniques.includes(r.skill)).map(r=>{
@@ -1986,7 +1998,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalListeners,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
+  healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,clawChecks,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   nestedProperties,prankSelection,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
