@@ -295,9 +295,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if ((component.hitFrames||component.nativeElementId===101010004) && !interleaved?.has(index)) {
       const pair = interleavedPair(plan.rows, casts, index);
       if (pair) {
-        order=journal?journal.pair(index,pair.next,pair.slots):hitOrder(index,pair.next,pair.slots,order);
+        order=journal?journal.pair(pair.indices,pair.slots):hitOrder(pair.indices,pair.slots,order);
         (pairs ??= new Map()).set(index, pair);
-        (interleaved ??= new Set()).add(index).add(pair.next);
+        for(const i of pair.indices)(interleaved ??= new Set()).add(i);
       }
     }
     // 自身和继承连击均逐击跟随，不再发起施放、命中或触发装备。
@@ -357,6 +357,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     const early=receipt&&start&&!row.skipped&&!resources.paid[receipt]&&resources.gained[receipt]&&
       resources.gained[receipt]+(resources.overflow[receipt]??0)===(receipt==='地'?2:1)?receipt:undefined;
     let inventory=resources.before;
+    const earthOnHit=component.nativeElementId===101008027&&resources.gained.地===1&&Object.keys(resources.gained).length===1&&
+      !Object.keys(resources.requested).length&&!Object.keys(resources.overflow).length;
     if(early){
       for(let n=0;n<resources.gained[early];n++){
         inventory={...inventory,[early]:(inventory[early]??0)+1};
@@ -405,8 +407,13 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         const actual=source.component;
         const triggers=source===row?contacts:contactEvents(skill,actual,action);
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
-          damageType: component.type, element: component.element, inventory };
+          damageType: actual.type, element: actual.element, inventory };
         const events = battle.dispatch({ kind: 'hit', ...contact });
+        if(earthOnHit&&hit===1){
+          inventory=resources.after;
+          battle.dispatch({kind:'gain',actor,element:'地',count:1,cast,action,skill,inventory});
+          battle.dispatch({kind:'inventory',actor,cast,inventory});
+        }
         if(hit===1&&signal?.kind==='hellfire'&&!signal.beforeContact&&signal.gained)
           battle.dispatch({kind:'hellfire',actor,cast,action,skill,target:'gained',count:signal.gained});
         if(actual.nativeElementId===199003210 || actual.nativeElementId===108003133&&local===1)
@@ -504,8 +511,8 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action, skill });
     if (signal && signal.kind!=='hellfire' && signal.afterHit === undefined) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     if (row.windGained) battle.dispatch({ kind: 'wind', actor, cast });
-    for (const [element, count] of Object.entries(resources.gained)) if(element!==early&&!(element==='风'&&signal?.kind==='bond'&&signal.afterHit&&!resources.paid.风))battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
-    if (Object.keys(resources.paid).length || Object.keys(resources.gained).length) {
+    for (const [element, count] of Object.entries(resources.gained)) if(!earthOnHit&&element!==early&&!(element==='风'&&signal?.kind==='bond'&&signal.afterHit&&!resources.paid.风))battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
+    if (!earthOnHit&&(Object.keys(resources.paid).length || Object.keys(resources.gained).length)) {
       battle.dispatch({ kind: 'inventory', actor, cast, inventory: resources.after });
     }
     rows[index]=parts;
@@ -575,9 +582,7 @@ export function timelineCache(options: TimelineOptions = {}, damageOnly = false)
       if (time !== undefined) distribution?.advanceTime(time);
       const pair = timeline.pairs?.get(i);
       if (pair) {
-        const { first, second } = assignFrames(pair, i, plan.rows, timeline.rows, resolve, distribution?.split);
-        rows[i] = first;
-        rows[pair.next] = second;
+        assignFrames(pair,plan.rows,timeline.rows,rows,resolve,distribution?.split);
         continue;
       }
       if (i && followsParent(plan.rows[i])) {

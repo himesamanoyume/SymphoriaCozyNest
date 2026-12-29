@@ -9,7 +9,7 @@ import { data, heroes, bundle } from './fixtures/data';
 
 it('交错组按实际帧顺序记录触发，不得把第二组命中标到首组', () => {
   const log = createJournal({ triggers: [], bonuses: [] });
-  log.pair(0, 2, [0, 2, 0, 0, 0].map(index => ({ index })));
+  log.pair([0, 2], [0, 2, 0, 0, 0].map(index => ({ index })));
   for (let i = 0; i < 5; i++) {
     log.row(i === 4 ? 2 : 0);
     log.hit(i % 4 + 1);

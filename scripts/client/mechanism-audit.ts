@@ -779,7 +779,7 @@ for(const [key,route] of [...Object.entries(paths),['101010',[1.1,4.1,5.1]] as c
 }
 verify(same(new Set(basicChains.map(c=>String(c.hero))),new Set(raw.heroes)),'全角色基础普攻回放名册');
 const timedReceipts=[[10100313,150,193,207,223],[10100322,150,57],[10400112,450,20],[10400113,450,100,110],[10100713,650,157,171,240],
-  [10700312,850,21,94],[10900205,850,26],[10900213,950,156],[10100813,650,208],[10101005,750,31]].map(([skill,el,...frames])=>{
+  [10700312,850,21,94],[10900205,850,26],[10900213,950,156],[10100812,650,11],[10100813,650,208],[10101005,750,31]].map(([skill,el,...frames])=>{
   const direct=refs(el,skill,0).filter(t=>/^get_toOwnElement(Base)?Datas\[\d+\]$/.test(t.route));
   verify(same(direct.map(t=>t.frame),frames)&&direct.every(t=>basicDamage.some(b=>b.skill===skill&&!b.player&&b.slot===t.slot&&b.frame===t.frame)),`同槽产印 ${skill}`);
   return {skill,el,frames,rows:direct.map(t=>t.row)};

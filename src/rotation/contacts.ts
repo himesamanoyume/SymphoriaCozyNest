@@ -694,7 +694,11 @@ export function contactSchedule(parts:readonly Part[],
     if (derived || d.nativeSkillId!==owner || isSummonHit(d) || d.discharge || d.coffinCycles
       || d.bloom || d.secondary || !d.hitFrames || part.source==='pet' && techniqueTiming(part.skillId,d)) return;
     const track=contactOf(d);
-    if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !d.nativeHits && d.hitPlayer===undefined && owner!=='11100113' && owner!=='19900313' && owner!=='10900213') return;
+    const predecessor=parts[index-1]?.part.component;
+    // 编译时已确认的默认反序配对可按同一播放器的帧排序；自填收支不可随之倒排。
+    const reversed=predecessor?.earlierContactKey===d.key;
+    if(reversed&&[parts[index-1].part,part].some(p=>Object.values(p.consume).some(Boolean)||Object.values(p.produce).some(Boolean)))return;
+    if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !reversed && !d.nativeHits && d.hitPlayer===undefined && owner!=='11100113' && owner!=='19900313' && owner!=='10900213') return;
     player=track.player;
     previous=track.frames[0];
     for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:hold?frameMs(hold+frame):(d.key==='11200101:4'?0:charge)+Math.round(frame*1000/timing.fps)});

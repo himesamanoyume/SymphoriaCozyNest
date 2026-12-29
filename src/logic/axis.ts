@@ -379,7 +379,7 @@ export function evaluateAxis(
     const stagger = timeline?.staggerNotes?.get(index);
     if (stagger) note = (note ?? '') + stagger;
     if (timeline?.interleaved?.has(index)) {
-      note = (note ?? '') + '两组攻击交错命中，每一击按命中时的增益计算。';
+      note = (note ?? '') + '按攻击判定顺序逐击计算增益，结果归回原行。';
     }
     if (row.shield && !row.skipped && options) {
       const defense = '自身常驻防御力';

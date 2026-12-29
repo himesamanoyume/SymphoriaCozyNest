@@ -150,6 +150,7 @@ const courage: RuleFactory = (_, casts, entries) => {
   // 勇毅允许投枪，但普六单独获得的勇毅不证明刚施放过星鸣或星决。
   let enhanced = false, held = false, skillUntil = -1, next = 1, valid = -1;
   const written = new Set<number>();
+  const timedUltimate=new Set(entries.flatMap((e,i)=>e.component.nativeElementId===109002056&&e.component.hitFrames?.[1]===220?[casts[i].cast]:[]));
   for (const [i, e] of entries.entries()) if (e.component.basicStage === 6 && e.produce.水) written.add(casts[i].cast);
   return {
     before(action, inventory) {
@@ -176,9 +177,11 @@ const courage: RuleFactory = (_, casts, entries) => {
       if (step.start && (kind === '星鸣技' || kind === '星决技')) {
         license.gain(action.time);
         skillUntil = endsAt(action.time ?? 0,8);
-        action.signal = { kind: 'courage', afterHit: 0 };
+        if(!timedUltimate.has(step.cast))action.signal = { kind: 'courage', afterHit: 0 };
         action.note = '获得勇毅；可施放一次重击第二型。';
       }
+      // 末组首击在208帧，第二击在220帧。按第二击前获得勇毅处理。
+      if(d.nativeElementId===109002056&&timedUltimate.has(step.cast))action.signal={kind:'courage',afterHit:1};
       if (d.nativeSkillId === '10900241' && d.nativeElementId !== 109002096 && !d.block) {
         action.blocked = '旧投枪形态不能作为额外一击，按勇毅和定弦自动选择';
         return;

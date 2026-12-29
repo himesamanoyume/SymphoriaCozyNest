@@ -31,7 +31,7 @@ export function createJournal(program: EffectProgram) {
       event: bonus.refreshOnHeal && after ? 'heal' : undefined }, effect.source);
   }
   return { changes, push, transfer,
-    pair(first:number,second:number,slots:{index:number}[]) { return hitOrder(first,second,slots,order); },
+    pair(indices:number[],slots:{index:number}[]) { return hitOrder(indices,slots,order); },
     row(i: number) { index = i; localHit = undefined; },
     hit(hit?: number) { localHit = hit; },
   };

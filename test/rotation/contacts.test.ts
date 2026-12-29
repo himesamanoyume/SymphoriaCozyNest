@@ -29,6 +29,30 @@ function setup(id:string,grade=0) {
   return {input,cast,skills,plans,meta};
 }
 
+it('默认反序的四招反击和星临者三组重击按判定帧结算，旧轴保留各自原行和手填等待',()=>{
+  for(const [hero,owner,frames,indices] of [
+    ['101008','10100825',[10,13,16],[1,1,0]],
+    ['107003','10700325',[22,27,32,37],[1,0,0,0]],
+    ['107003','10700349',[28,33,38,43],[1,0,0,0]],
+    ['111001','11100149',[15,20,25,30,35],[1,0,0,0,0]],
+    ['199001','19900110',[16,33,39],[1,2,0]],
+  ] as const){
+    const {plans,input,meta,skills}=setup(hero);
+    const plan=plans.find(p=>p.parts[0].component.nativeSkillId===owner)!;
+    const axis=solutionToAxis({segments:[plan.segment]},'old');
+    const {segments}=assembleAxis(axis,skills,meta,indexCastParts(plans));
+    expect(segments).toHaveLength(1);
+    const r=simulateRotation({...input,segments});
+    expect(r.rows.map(t=>t.timeMs),owner).toEqual(frames.map(f=>Math.round(f*1000/60)));
+    expect(r.rows.map(t=>t.segmentId)).toEqual(indices.map(i=>axis[i].id));
+    expect(simulateRotation({...input,segments,maxMs:r.rows[0].timeMs}).rows).toHaveLength(1);
+    for(const manual of [{delayMs:1},{produce:{水:1}},{consume:{水:1}}]){
+      const parts=segments[0].parts!.map((p,i)=>({part:i===1?{...p,...manual}:p}));
+      expect(contactSchedule(parts,data.skills,plan.durationMs)).toBeUndefined();
+    }
+  }
+});
+
 it('旧版星携和派生重击行序仍属一次施放，按所选播放器命中并保留旧行号',()=>{
   for(const [id,skill,keys,frames] of [
     ['112001','11200121',[0,1,2,3],[7,15,24,33,42,51,73,86,93,100]],

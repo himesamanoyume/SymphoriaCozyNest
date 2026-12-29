@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { compileSkills, resolveAxis } from '../../src/combat/axisCompiler';
 import { axisFacts, mainLedger } from '../../src/combat/engine/axisFacts';
-import { timelineCache } from '../../src/combat/engine/timeline';
+import { compileTimeline, timelineCache } from '../../src/combat/engine/timeline';
 import { computeStats } from '../../src/logic/stats';
 import { bundle, data, heroes } from './fixtures/data';
 
@@ -23,6 +23,40 @@ it('用本地普攻第五段交错判定验证暴击叠层，连击复用父击�
     expect(run(mainLedger(rows, {}, hero.id, 0), stats, {}).interleaved).toBeUndefined();
   }
   expect(axis.map(e => e.component.hits)).toEqual([4, 1]);
+});
+
+it('四对跨属性攻击按实际元素触发，佩佩首击后获得地印，手填收支仍保留原行',()=>{
+  for(const [id,first,second,expected] of [
+    ['109001',109001280,109001134,'风雷风雷风雷风雷风'],['109001',109001313,109001285,'雷风雷风雷'],
+    ['101008',101008027,101008041,'地光地光地地光'],['101008',101008125,101008117,'光地光地光'],
+  ] as const){
+    const all=compileSkills(id,heroes[id],{},bundle,0).flatMap(s=>s.damage.filter(d=>!d.reference));
+    const prefix=first===101008125?[all.find(d=>d.nativeElementId===101008027)!,...all.filter(d=>d.balanceStage&&d.balanceStage<4)]:[];
+    const entries=[...prefix,...all.filter(d=>d.nativeElementId===first||d.nativeElementId===second)]
+      .map(component=>({component,consume:{},produce:component.nativeElementId===101008027?{地:1}:{}}));
+    const run=(manual:boolean)=>{
+      const seen:string[]=[];
+      const plan=mainLedger(entries.map(e=>manual&&e.component.nativeElementId===second?{...e,produce:{水:1}}:e),{},id,0);
+      const track=compileTimeline(plan,{bonuses:[],triggers:[{id:'each',on:{kind:'hit'},actions:[]},{id:'gain',on:{kind:'gain'},actions:[]}]},
+        {trace:({event})=>seen.push(event.kind==='hit'?event.element!:'+')});
+      return {seen:seen.join(''),track};
+    };
+    const {seen,track}=run(false);
+    expect(seen.endsWith(first===101008027?'地+光地光地地光':expected),`${first}: ${seen}`).toBe(true);
+    expect(track.interleaved?.size).toBe(2);
+    expect(run(true).track.interleaved).toBeUndefined();
+  }
+});
+
+it('星临者普通重击的三组暴击快照按16、33、39帧分回旧行，继承连击不重复推进',()=>{
+  const id='199001',hero=data.heroes.find(h=>h.id===id)!;
+  const axis=compileSkills(id,heroes[id],{},bundle,0).flatMap(s=>s.damage).filter(d=>!d.reference&&d.block==='19900101:1')
+    .map(component=>({component,consume:{},produce:{}}));
+  const stats=computeStats(data,hero,{level:100,grade:0,favorability:1,equipment:[]});
+  stats.totals[7]=10000;
+  stats.axisSources.push({id:'1901050',label:'暴击叠层',level:5,text:''});
+  const r=timelineCache()(mainLedger(axis,{},id,0,undefined,undefined,{member:1,grade:1}),stats,{});
+  expect(r.rows.map(g=>g[0].snapshot.bonuses.find(b=>b.sourceId==='1901050')?.stacks??0)).toEqual([2,2,0,0,1,1]);
 });
 
 it('同级倍率分组保留旧键、原始自定义顺序和单次施放，仅逐击匹配才使用帧窗', () => {

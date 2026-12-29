@@ -488,6 +488,10 @@ it('红宝石星决仅实付后进入无限窗口，一定弦从第七段起算�
 
 it('夏儿星鸣末段后加攻，勇毅消耗一次，不因投枪分组或目标数重复恢复', () => {
   const { run, group, row } = setup('109002', 4);
+  const ult=run(group('13:0')).axisResult.rows;
+  const levels=ult.map(r=>r.parts!.flatMap(p=>Array(p.result.component.hits).fill(p.snapshot.panel[59]??0)));
+  const base=levels[0][0];
+  expect(levels).toEqual([Array(4).fill(base),[base],[base,...Array(5).fill(base+1000)]]);
   const echo = group('12:0'), spear = group('01:3');
   expect(spear.map(r => r.component.nativeElementId)).toEqual([109002136, 109002339, 109002377]);
   expect(run([echo[0]]).axisResult.final!.panel['1001'] ?? 0).toBe(0);
