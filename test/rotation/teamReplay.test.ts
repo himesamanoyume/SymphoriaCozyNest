@@ -71,6 +71,10 @@ it('智慧之灵两次充能独立攻击，换人和勇气之灵不覆盖，限�
     const one=simulateRotation(input);
     expect(one.actions).toBe(1);
     expect(one.rows[0]).toMatchObject({timeMs:500,damage:0});
+    expect(one.rows[0].buffs.filter(b=>b.name.includes('洑流之源')).map(b=>b.remainingMs)).toEqual(Array(grade+1).fill(23500));
+    const idle=(delayMs:number):RotationSegment=>({...echo,actor:-1,source:'idle',delayMs});
+    const last=simulateRotation({...input,segments:[echo,idle(23999-echo.durationMs),idle(1)]}).rows.slice(-2);
+    expect(last.map(r=>r.buffs.find(b=>b.name.includes('洑流之源'))?.remainingMs)).toEqual([1,undefined]);
     expect(one.rows.slice(1,5).map(r=>r.timeMs)).toEqual([1200,1233,1267,1300]);
     expect(one.rows.at(-1)?.timeMs).toBe(grade?19983:9983);
     expect(simulateRotation({...input,maxMs:1199}).totalDamage).toBe(0);
@@ -118,6 +122,74 @@ it('芃芃第四段三组五击按衔接逐轮推进，收尾才转派生重击'
     expect(rows.at(-1)?.timeMs).toBe(4333);
     expect(result.rows[35].startMs).toBe(4333);
     expect(result.rows.slice(35).map(r=>r.timeMs-r.startMs)).toEqual([367,683,750,817,883]);
+  }
+});
+
+it('直接注入与命中分开：艾妮丝首帧治疗产光，莉莉先产风后命中，星临者穿透不等复制',()=>{
+  for(const [heroId,mark,at] of [['112002','光',4900],['102001','风',533],['199001','',267]] as const){
+    const {actors,actions,replay}=assembleTeam(catalog,[{heroId,level:100,grade:2,pet:null,equipment:[]}]);
+    const echo=actions.find(a=>a.kind==='星鸣技'&&!a.requirePayment)!;
+    const effects=(heroId==='112002'?['cast','gain','heal'] as const:mark?['cast','gain'] as const:['cast'] as const).map(event=>({
+      id:event,name:event,kind:'damage' as const,scope:'team' as const,value:1,stacks:2,durationMs:5000,trigger:{event}}));
+    for(const segments of [[echo],replay([echo])]){
+      const input={actors,data:catalog.data,waves:targetWave(),effects,segments,strict:true};
+      const r=simulateRotation(input),first=r.rows[0];
+      expect(first.timeMs).toBe(at);
+      if(mark)expect(first.marksBefore?.[mark]).toBe(1);
+      for(const {id} of effects)expect(first.buffs.find(b=>b.name.endsWith(id)),id).toMatchObject({remainingMs:5000-at,stacks:1});
+      if(heroId==='102001')expect(r.rows.slice(0,2).map(t=>t.calculations![0].panel[53]-(actors[0].panel[53]??0))).toEqual([0,2000]);
+      if(heroId==='199001')expect(first.buffs.find(b=>b.name.includes('明耀之光'))?.remainingMs).toBe(23733);
+      expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(r.totalDamage);
+    }
+  }
+});
+
+it('诺诺两次独立到账，首击没有削韧加成，姬瑟贝露从入场起计时；手填一枚不补第二枚',()=>{
+  for(const heroId of ['199003','112001']){
+    const {actors}=assembleTeam(catalog,[{heroId,level:100,grade:2,pet:null,equipment:[]}]);
+    const carry=actors[0].carries![0].segment;
+    const effects=[{id:'earth',name:'地印记录',kind:'damage' as const,value:1,scope:'team' as const,stacks:2,durationMs:1500,trigger:{event:'gain' as const,element:'地',cooldownMs:500}}];
+    const run=(action:RotationSegment)=>simulateRotation({actors,data:catalog.data,waves:targetWave(),effects,segments:[action],strict:true}).rows;
+    const hits=run(carry);
+    if(heroId==='199003'){
+      expect(hits[0].marksBefore?.地).toBe(2);
+      expect(hits[0].buffs.find(b=>b.name.includes('地印记录'))).toMatchObject({stacks:2,remainingMs:1450});
+      expect(hits.slice(0,2).map(r=>r.calculations![0].panel[222]-actors[0].panel[222])).toEqual([0,2000]);
+      expect(hits[1].buffs.find(b=>b.name.includes('嘭咚锤'))?.remainingMs).toBe(14983);
+      const edited={...carry,parts:carry.parts!.map((p,i)=>i?p:{...p,produce:{地:1}})};
+      expect(run(edited).at(-1)!.marks.地).toBe(1);
+    }else expect(hits[0].buffs.find(b=>b.name.includes('女仆的心得'))?.remainingMs).toBe(14883);
+  }
+});
+
+it('米蒂星鸣第80帧、星决第114帧生效，蓄电与主控雷伤分列',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108003',level:100,grade:6,pet:null,equipment:[]}]);
+  for(const a of actions.filter(a=>!a.requirePayment&&['星鸣技','星决技'].includes(a.kind!)))for(const segments of [[a],replay([a])]){
+    const input={actors,data:catalog.data,waves:targetWave(),effects:[],segments,strict:true};
+    const r=simulateRotation(input),hits=r.rows;
+    if(a.kind==='星鸣技'){
+      expect(hits.slice(0,5).map(h=>h.timeMs)).toEqual([133,350,583,1267,1350]);
+      expect(hits[0].marksBefore?.雷).toBe(1);
+      expect(hits[0].buffs.find(b=>b.name.includes('破穹之翼'))?.remainingMs).toBe(23867);
+    }
+    for(const row of hits)expect(row.calculations![0].panel[58]-actors[0].panel[58]).toBe(a.kind==='星决技'?4000:row.timeMs<1333?0:2000);
+    if(a.kind==='星决技')expect(hits[0].buffs.filter(b=>b.remainingMs===21317)).toHaveLength(2);
+    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(r.totalDamage);
+  }
+});
+
+it('离场免疫只排除施放者，换入者沿用实际授予时刻；莉莉的风伤与守护独立计时',()=>{
+  for(const [heroId,at,name] of [['112002',917,'后勤保障'],['199001',733,'星辉之环'],['102001',850,'骑士加护']] as const){
+    const {actors,actions}=assembleTeam(catalog,[heroId,'101007'].map(id=>({heroId:id,level:100,grade:2,pet:null,equipment:[]})));
+    const segments=[0,1].map(actor=>actions.find(a=>a.actor===actor&&a.kind==='普攻')!);
+    const {rows}=simulateRotation({actors,data:catalog.data,waves:targetWave(),segments,effects:[],strict:true});
+    const row=rows.find(r=>r.actor===0&&r.carry==='leave')!,incoming=rows.find(r=>r.actor===1)!;
+    expect(row.timeMs-row.startMs).toBe(at);
+    if(heroId==='102001')expect(row.buffs.filter(b=>b.name.includes(name)).map(b=>b.remainingMs).sort()).toEqual([14150,6000]);
+    else {
+      expect(row.buffs.some(b=>b.name.includes(name))).toBe(false);
+      expect(incoming.buffs.find(b=>b.name.includes(name))?.remainingMs).toBe(24000+row.timeMs-incoming.timeMs);
+    }
   }
 });
 

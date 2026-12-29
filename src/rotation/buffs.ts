@@ -444,7 +444,7 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
         continue;
       }
       program.bonuses.push({ ...bonus, source,
-        ...(shared ? { recipient: 'party' as const } : {}) });
+        recipient:bonus.recipient??(shared?'party':undefined) });
     }
   }
   const soul = member.soul && input.soulData?.items[member.soul.id];

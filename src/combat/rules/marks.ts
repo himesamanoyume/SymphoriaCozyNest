@@ -7,6 +7,10 @@ export function markRatio(element:string) {
 }
 
 export const MARK_CAP = 5;
+/** 两次独立注入分别判定到账，容量只剩一格时不会产生第二次回能。 */
+export function gainEvents(skill:string,element:string,count:number){
+  return skill==='19900321'&&element==='地'&&count===2?[1,1]:[count];
+}
 export const windRecovery=(count:number)=>count*3000/10000;
 export const earthResonance={name:'地共鸣',percent:0.2,seconds:15,max:5};
 export const freezeDurationMs=(skill:string|undefined,count:number)=>skill==='10800213'?500*count:0;

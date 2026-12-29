@@ -147,6 +147,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (!bonus.effect.only || bonus.effect.only === action) active.push(bonus);
     }
     for (const effect of program.bonuses) {
+      if(effect.recipient==='others')continue;
       if ((effect.only && effect.only !== action) || (effect.blockedBy && battle.stacks(effect.blockedBy))) continue;
       const count = battle.stacks(effect.status);
       if (count >= (effect.threshold ?? 1)) active.push({ effect, count });
@@ -308,6 +309,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       const target = action === '星携技' ? component.carryPhase : undefined;
       if (row.triggeredWill) battle.dispatch({ kind: 'will', actor, cast, action, skill: '10200161' });
       const events = battle.dispatch({ kind: 'cast', actor, cast, action, skill, target, inventory: resources.before });
+      // 手填轴按行间隔推进，保留同次施放内部可确定的先后关系，不能凭空追加动作耗时。
+      if(skill==='10800313'&&action==='星决技'||skill==='10200122'&&action==='星携技'||signal?.kind==='enhancedEcho'
+        ||skill==='19900321'&&action==='星携技'&&component.nativeElementId!==199003210)
+        battle.dispatch({kind:'skillEffect',actor,cast,action,skill});
       if (target && events.some(e => e.kind === 'shield' && e.skill === '1900780')) {
         gearShields.push({ row: row.parent + 1, skill: '1900780' });
       }
@@ -323,6 +328,21 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (isChase(component)) battle.dispatch({ kind: 'chase', actor, skill, cast, action });
       if (contacts?.enhancedBasic) {
         battle.dispatch({ kind: 'enhancedBasic', actor, skill, cast, action });
+      }
+    }
+    if(!row.skipped&&component.nativeElementId===108003134&&(start||plan.rows[index-1].component.nativeElementId!==108003133))
+      battle.dispatch({kind:'skillEffect',actor,cast,action,skill});
+    // 直接产印早于首击。只提前默认数量；玩家在同一行录入的额外收支仍按原顺序处理。
+    const receipt=component.nativeElementId===112002103?'光':component.nativeElementId===108003155||component.nativeElementId===108003140?'雷'
+      :component.nativeElementId===102001043?'风':component.nativeElementId===199003210?'地':undefined;
+    const early=receipt&&start&&!row.skipped&&!resources.paid[receipt]&&resources.gained[receipt]&&
+      resources.gained[receipt]+(resources.overflow[receipt]??0)===(receipt==='地'?2:1)?receipt:undefined;
+    let inventory=resources.before;
+    if(early){
+      for(let n=0;n<resources.gained[early];n++){
+        inventory={...inventory,[early]:(inventory[early]??0)+1};
+        battle.dispatch({kind:'gain',actor,element:early,count:1,cast,action,skill,inventory});
+        battle.dispatch({kind:'inventory',actor,cast,inventory});
       }
     }
     if (!row.skipped && row.seed) {
@@ -352,8 +372,10 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       for (let hit = 1; hit <= component.hits; hit++) {
         journal?.hit(hit);
         const contact = { actor: summon ? 'summon' : actor, cast, hit: ++hitId, action, skill,
-          damageType: component.type, element: component.element, inventory: resources.before };
+          damageType: component.type, element: component.element, inventory };
         const events = battle.dispatch({ kind: 'hit', ...contact });
+        if(component.nativeElementId===199003210 || component.nativeElementId===108003133&&hit===1)
+          battle.dispatch({kind:'skillEffect',actor,cast,action,skill});
         // 额外箭只证明直击触发，不额外生成伤害或通用命中。三箭均读本次到账前的库存。
         if (trackHeavy && !summon && !component.secondary && action === '重击' && component.type === 'normal') {
           const arrows = signal?.kind === 'chargedArrow' && hit === 1 ? 3 : 1;
@@ -425,6 +447,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (contacts?.finish) battle.dispatch({ kind: contacts.finish, actor, skill, cast, action: contacts.enhancedBasic ? '强化普攻' : action });
     }
     journal?.hit();
+    // 仅录星鸣第一组的旧轴仍需为下次蓄力保留蓄电；完整轴在第 76 帧命中之后获得。
+    if(!row.skipped&&component.nativeElementId===108003155&&casts[index+1]?.cast!==cast)
+      battle.dispatch({kind:'skillEffect',actor,cast,action,skill});
     if(!row.skipped&&component.castGroup==='19900812:follow') battle.dispatch({kind:'mapleDamage',actor,cast,action,skill});
     if(!row.skipped&&component.nativeElementId===199008040) {
       battle.dispatch({kind:'mapleField',actor,cast,action,skill});
@@ -437,7 +462,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (signal.gained) battle.dispatch({ kind: 'hellfire', actor, cast, action, skill, target: 'gained', count: signal.gained });
     } else if (signal && signal.afterHit === undefined) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     if (row.windGained) battle.dispatch({ kind: 'wind', actor, cast });
-    for (const [element, count] of Object.entries(resources.gained)) battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
+    for (const [element, count] of Object.entries(resources.gained)) if(element!==early)battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
     if (Object.keys(resources.paid).length || Object.keys(resources.gained).length) {
       battle.dispatch({ kind: 'inventory', actor, cast, inventory: resources.after });
     }

@@ -66,8 +66,8 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 4) grant({ kind: 'fourthBasic' }, { resistanceReduction: { 地: 2, 火: 2 } }, 24, 8);
   },
   '10100712': ({ grade, grant }) => {
-    const bonus = grade >= 2 ? 1800 : 1000;
-    grant({ kind: 'enhancedEcho' }, { attributes: { 52: bonus, 54: bonus } }, 24);
+    if(grade>=2)grant({kind:'enhancedEcho'}, {attributes:{52:800,54:800}},24);
+    grant({kind:'skillEffect',skill:'10100712'}, {attributes:{52:1000,54:1000}},24);
   },
   '10100713': ({ id, grade, hit, grant }) => {
     grant(hit, { attributes: { 52: 2000, 54: 2000 } }, 24);
@@ -109,7 +109,7 @@ const rules: Readonly<Record<string, MainRule>> = {
   },
   '10200122': ({ grade, pct, cast, grant }) => {
     const leave = { ...cast, action: '星携技' };
-    grant(leave, { attributes: { 22: pct(/接下来受到的伤害将降低([\d.]+)%/) * 100 } }, 6);
+    grant({ ...leave,kind:'skillEffect' }, { attributes: { 22: pct(/接下来受到的伤害将降低([\d.]+)%/) * 100 } }, 6);
     if (grade >= 2) grant(leave, { attributes: { 53: 1500 } }, 15);
   },
   '10300261': ({ id, grade, program, grant }) => {
@@ -200,7 +200,7 @@ const rules: Readonly<Record<string, MainRule>> = {
   },
   '10800212': ({ id, hero, level, grade, cast, grant,panel }) => {
     const attributes = scaleSupport(id, hero, level, grade,1,panel);
-    grant({ ...cast, action: '星鸣技' }, { attributes }, grade >= 1 ? 20 : 10);
+    grant({ ...cast, action: '星鸣技' }, { attributes }, 24);
     if (grade >= 1) grant({ ...cast, action: '星鸣技' }, { attributes: { 8: 2000 } }, 24);
   },
   '10800213': ({ id, grade, row, spend, grant }) => {
@@ -215,15 +215,15 @@ const rules: Readonly<Record<string, MainRule>> = {
     program.triggers.push({ id: `${id}:three`, on: { actor: 'main', kind: 'chargedArrow' },
       actions: [{ grant: { id: hunt, max: 3, mode: 'add', seconds: 24 }, amount: 3 }] });
     if (grade >= 6) {
-      const charge = grant([{ kind: 'cast', action: '星鸣技', skill: '10800312' }, { kind: 'cast', action: '星决技', skill: '10800313' }],
+      const charge = grant([{ kind: 'skillEffect', action: '星鸣技', skill: '10800312' }, { kind: 'skillEffect', action: '星决技', skill: '10800313' }],
         { attributes: { 58: 2000 } }, 24);
       program.triggers.push({ id: `${id}:consume`, on: { actor: 'main', kind: 'chargedArrow' }, actions: [{ remove: charge }] });
     }
   },
   '10800313': ({ id, grade, program, cast, grant }) => {
-    grant(cast, { attributes: { 58: 2000 } }, 24);
+    grant({...cast,kind:'skillEffect'}, { attributes: { 58: 2000 },recipient:'leader' }, 24);
     if (grade >= 4) {
-      const pending = grant(cast, {}, 24);
+      const pending = grant(cast, {});
       grant({ kind: 'chargeRelease' }, { attributes: { 1229: 1500 } }, 24, 1, 1, { status: pending, atLeast: 1 });
       program.triggers.push({ id: `${id}:consume`, on: { actor: 'main', kind: 'chargeRelease' }, actions: [{ remove: pending }] });
     }
@@ -232,7 +232,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 2) grant({ ...hit, action: '星携技' }, { resistanceReduction: { 雷: 15 } }, 24);
   },
   '10800361': ({ grant }) => {
-    grant({ kind: 'cast', skill: '10800312', action: '星鸣技' }, { attributes: { 1001: 1000 } }, 24);
+    grant({ kind: 'cast', skill: '10800312', action: '星鸣技' }, { attributes: { 1001: 1000 },recipient:'leader' }, 24);
   },
   '10800512': ({ grade, spend, grant }) => {
     grant(spend, { mitigationReduction: grade >= 6 ? 20 : 10 }, 24, 1, 1, { previous: { kind: 'shield', actor: 'main', action: '卡塔露护盾' } });
@@ -294,7 +294,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 2) grant({ kind: 'derivedHeavy', skill: id }, { resistanceReduction: { 光: 8 } }, 24);
   },
   '11200222': ({ cast, grant }) => {
-    grant({ ...cast, action: '星携技' }, { attributes: { 1001: 800 } }, 24);
+    grant({ ...cast, action: '星携技' }, { attributes: { 1001: 800 },recipient:'others' }, 24);
   },
   '11200212': ({ id, grade, cast, grant }) => {
     grant({ ...cast, action: '星鸣技' }, { attributes: { 1001: grade >= 1 ? 1600 : 800 } }, 24);
@@ -312,7 +312,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 2) grant(triggers, { allElement: 15 }, 24);
   },
   '19900122': ({ row, cast, grant }) => {
-    grant({ ...cast, action: '星携技' }, { attributes: { 1001: propertyBp(199001049,row.level) } }, 24);
+    grant({ ...cast, action: '星携技' }, { attributes: { 1001: propertyBp(199001049,row.level) },recipient:'others' }, 24);
   },
   '19900161': ({ grade, grant }) => {
     grant({ kind: 'hit', skill: '19900112', action: '星鸣技', damageType: 'normal' }, travelerResistance(grade), 24);
@@ -321,7 +321,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 1) grant({ kind: 'enter' }, { attributes: { 22: 2000 }, only: '重击' });
   },
   '19900321': ({ grade, cast, grant }) => {
-    if (grade >= 2) grant({ ...cast, action: '星携技' }, { attributes: { 222: 2000 } }, 15);
+    if (grade >= 2) grant({ ...cast, kind:'skillEffect', action: '星携技' }, { attributes: { 222: 2000 } }, 15);
   },
   '19900361': ({ grade, grant }) => {
     grant({ kind: 'finishHit', skill: '19900301', action: '重击' }, { attributes: { 1001: 1500 } }, 24);

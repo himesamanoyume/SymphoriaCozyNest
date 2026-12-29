@@ -3,7 +3,7 @@ import { soulProfessionMatches } from '../../logic/soulessence';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { valuesFor } from '../rules/values';
-import { windRecovery } from '../rules/marks';
+import { gainEvents, windRecovery } from '../rules/marks';
 import { contactRecovery, healingCast, hitRecoveryBp, pulseRecovery, supportRecovery, travelerRecovery, type RecoveryRow } from '../rules/recovery';
 import { actionOf, castSequence } from './timeline';
 import { periodic, pulseSchedule, supportPulses } from './clock';
@@ -88,8 +88,8 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     const carrier = input.data?.heroes.find(h => h.id === actor.heroId);
     if (actor.soul && item?.skill && carrier && soulProfessionMatches(item, PROFESSION_NAMES[carrier.profession])) {
       const id = item.skill.id;
-      if (id === '1901020') for (const el of [...Object.keys(step.gained), ...Object.keys(step.later), ...Object.keys(step.derived?.gained ?? {})]) {
-        a.record(0, id, valuesFor(id, actor.soul.star)[0], `在场获得${el}印记`);
+      if (id === '1901020') for (const [el,n] of [...Object.entries(step.gained), ...Object.entries(step.later), ...Object.entries(step.derived?.gained ?? {})]) {
+        for(let i=0;i<gainEvents(skill,el,n).length;i++)a.record(0, id, valuesFor(id, actor.soul.star)[0], `在场获得${el}印记`);
       }
       if (id === '1901150' && (step.extension === 'lightHeavy' || ['10700213', '10700222', '10800222', '11200212', '11200213'].includes(skill))) {
         if (healingSouls.has(member)) a.uncertain.add('嘟噜的自我修养6秒冷却');
@@ -177,8 +177,8 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
     if (!timed && start && !summon && d.type === 'normal' && ((skill === '10800312' && action === '星鸣技')
       || (skill === '11200213' && action === '星决技'))) uncertain.add('主控周期恢复时点');
     if (effect === '1901020' && main.soul && row.resources) {
-      // 与时间线的 gain 一致：同次同元素实际到账为一次，不按目标或产出枚数放大。
-      for (const el of Object.keys(row.resources.gained)) record(line, effect, valuesFor(effect, main.soul.star)[0], `在场获得${el}印记`);
+      for (const [el,n] of Object.entries(row.resources.gained)) for(let i=0;i<gainEvents(skill,el,n).length;i++)
+        record(line, effect, valuesFor(effect, main.soul.star)[0], `在场获得${el}印记`);
     }
   }
   const supports = team.flatMap(({ heroId }, member) => !heroId || member === mainIndex || !plan?.steps?.some(s => s.member === member)

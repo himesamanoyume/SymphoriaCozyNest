@@ -12,7 +12,7 @@ const windows: Record<string, number | 'shield'> = {
   '10200112': 24, '10200122': 6, 'grade:102001:2': 15,
   '10700201': 24, '10700213': 24, '10700261': 24, 'grade:107002:6': 24,
   '10700313': 20, 'grade:107003:6': 24,
-  '10800201': 24, '10800213': 24, '10800261': 24, 'grade:108002:1': 24, 'grade:108002:6': 6,
+  '10800201': 24, '10800212': 24, '10800213': 24, '10800261': 24, 'grade:108002:1': 24, 'grade:108002:6': 6,
   '10800301': 24, '10800313': 24, '10800361': 24, 'grade:108003:2': 24,
   '10800512': 24, '10800513': 'shield', '10800522': 24,
   '11100112': 15, '11100161': 24, 'grade:111001:4': 24, 'grade:111001:6': 20,
@@ -22,9 +22,8 @@ const windows: Record<string, number | 'shield'> = {
   '19900361': 24, 'grade:199003:6': 24,
   '19900801': 24, '19900812': 24, '19900813': 10, '19900861': 24, 'grade:199008:4': 24, 'grade:199008:6': 20,
 };
-export function transferWindow(id: string, grade: number, stacks?: number) {
+export function transferWindow(id: string, _grade: number, stacks?: number) {
   if (id === '10100313' && stacks === 2) return 24; // 灼灼与星决本体分列
-  if (id === '10800212') return grade >= 1 ? 20 : 10; // 仅智慧之灵在场时
   return windows[id];
 }
 

@@ -27,7 +27,7 @@ export interface Bonus {
   /** 多目标排轴直接以当前受击者的架势判定；单目标轴沿用破坏和恢复事件。 */
   brokenTarget?: boolean;
   /** 只有明确面向队友的条款才可离场交接。 */
-  recipient?: 'party' | 'healed';
+  recipient?: 'party' | 'healed' | 'others' | 'leader';
   threshold?: number;
   /** 临时失效期间不删除原增益；限制状态到期后自然恢复。 */
   blockedBy?: string;

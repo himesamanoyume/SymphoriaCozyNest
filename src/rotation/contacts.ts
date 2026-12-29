@@ -46,6 +46,27 @@ export const supportFrames:Readonly<Record<string,readonly number[]>>={
 export const supportBuffFrame:Readonly<Record<string,number>>={50000202:25,50000404:18,50013302:20,50013402:43,50075101:18};
 type Part={part:RotationSegment; skipped?:string; derived?:string};
 
+// 仅在匹配完整原生动作时使用；攻击接触和直接注入各自计时。数组按触发顺序排列。
+interface SkillClock {cast:number;effect?:number;will?:number;marks?:[string,...number[]]}
+const skillClocks:Record<string,SkillClock>={
+  11200212:{cast:0,marks:['光',0]},10800212:{cast:0},
+  10800312:{cast:0,marks:['雷',0],effect:80},10800313:{cast:0,effect:114},10800322:{cast:37,marks:['雷',37]},
+  10200112:{cast:0,marks:['风',0],will:1},10200122:{cast:0,effect:51},
+  19900321:{cast:0,marks:['地',0,30],effect:87},11200121:{cast:0},
+  19900112:{cast:0},19900113:{cast:0},19900212:{cast:0},19900213:{cast:0},
+  19900122:{cast:44},19900222:{cast:44},11200222:{cast:55},
+  10800522:{cast:0},10800510:{cast:0,effect:1},10800549:{cast:0,effect:1},10800513:{cast:0,effect:1},
+};
+const enhancedClock:SkillClock={cast:0,effect:7};
+export function skillClock(owner:string,player:number) {
+  if(owner==='10100712'&&player===1)return enhancedClock;
+  if(!player||owner==='10800510'&&player===2||owner==='10800549'&&player===1)return skillClocks[owner];
+}
+export const frameMs=(frame:number)=>Math.round(frame*1000/60);
+const delayedContacts:Record<string,number[][]>={
+  11200212:[[112002103,1],[112002075,1],[112002077,3]],10800313:[[108003136,4],[108003137,1]],10800322:[[108003140,11]],
+};
+
 // 首发按近身命中后立即追击，之后逐次取连续输入窗口起点。第四段横跨六套播放器。
 const boxingOffsets=[6,31,31,13,36,28,28,28].reduce<number[]>((out,n)=>[...out,out[out.length-1]+n],[0]);
 const boxingTail=boxingOffsets[8];
@@ -425,10 +446,23 @@ export function contactSchedule(parts:readonly Part[],
   timings:RotationData['skills'], duration:number,fastHeavy=false) {
   if (parts[0]?.part.component.coffinCycles) return coffinSchedule(parts,timings,duration);
   const mapleFirst=parts[0]?.part.component.key==='19900812:cast';
-  const owner=mapleFirst?'19900812':parts[0]?.part.component.nativeSkillId;
+  const first=parts[0]?.part;
+  const carry=first?.component.castOnly&&first.component.carryPhase==='leave'&&first.component.key===`${first.skillId}:cast`;
+  const owner=mapleFirst?'19900812':carry?first.skillId:first?.component.nativeSkillId;
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if(timing.fps===60&&duration===playerDuration(timing,0)&&first.source==='hero'){
+    const clock=skillClocks[owner];
+    if(carry&&clock&&parts.length===1&&!parts[0].skipped&&!parts[0].derived)
+      return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:frameMs(clock.effect??clock.cast)}]};
+    // 发射不代表每个弹体都已接触；没有独立命中窗时仅把施放效果提前，保留原有末帧估算。
+    const groups=delayedContacts[owner];
+    if(groups&&groups.length===parts.length&&parts.every(({part,skipped,derived},i)=>!skipped&&!derived&&
+      !(i&&(part.delayMs||part.beforeAction))&&part.component.nativeSkillId===owner&&part.component.nativeElementId===groups[i][0]&&part.component.hits===groups[i][1]))
+      return {owner,player:0,charge:0,tail:parts.length,last:parts.length-1,paidAt:undefined,
+        events:groups.flatMap(([,count],index)=>Array.from({length:count},(_,hit)=>({index,hit,at:duration})))};
+  }
   if(mapleFirst&&parts.length===1&&!parts[0].skipped&&timing.fps===60&&duration===playerDuration(timing,0))
     return {owner,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:867}]};
   // 连击标记有独立的施加帧。弹道仅有一次发射，没有五次接触的间隔，伤害保留动作末估算。

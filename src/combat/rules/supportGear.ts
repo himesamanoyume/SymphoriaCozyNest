@@ -8,7 +8,7 @@ import { partyTimedIds } from './gear';
 import { transferReactions } from './transferWindows';
 import { preparationClock } from './supportFacts';
 import { supportShield } from './katalu';
-import { darkResidue, residuePayment, waterPayment, waterResonance } from './marks';
+import { darkResidue, gainEvents, residuePayment, waterPayment, waterResonance } from './marks';
 
 // 常规效果的支援资格从条款生成；仅特殊状态机和全队盾单列。
 export const supportGearIds = new Set([...partyTimedIds, '19998209', '19998211', '1900190', '1900780', '1901090']);
@@ -167,7 +167,7 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
       }
       const event = { actor, cast, skill, action: action.kind, time };
       if (step === confirmed) battle.dispatch({ ...event, kind: 'break' });
-      for (const [element, count] of Object.entries(step.gained)) battle.dispatch({ ...event, kind: 'gain', element, count });
+      for (const [element, total] of Object.entries(step.gained)) for(const count of gainEvents(skill,element,total)) battle.dispatch({ ...event, kind: 'gain', element, count });
       pay(step, event);
       for (const [element, count] of Object.entries(step.later)) battle.dispatch({ ...event, kind: 'gain', element, count });
       if (step.derived) {

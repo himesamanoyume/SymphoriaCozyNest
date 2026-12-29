@@ -28,6 +28,13 @@ it('交接技能和独立定弦都必须声明时限，新增来源不能按角�
   expect(transferReactions([[], []])).toBeUndefined();
 });
 
+it('智慧之灵两档暴击增益均按父效果24秒交接，越过攻击期仍有效，终点失效',()=>{
+  for(const grade of [0,1]){
+    const result=teamReplay({...base,axis:[{...basic,delayMs:23999},{...basic,delayMs:1}] })([main,{...member('108002'),grade}]);
+    expect(result.axisResult.rows.map(r=>r.snapshot!.bonuses.some(b=>b.sourceId==='10800212'))).toEqual([true,false]);
+  }
+});
+
 it('支援星决把授权而非攻击力移交给主控，按施放者选级，入场12秒边界、已破与时刻缺失分开', () => {
   for (const [delay, level, broken, amount] of [[12000, 1, false, 1500], [0, 12, false, 3150], [12001, 12, false, undefined],
     [0, 12, true, undefined], [undefined, 12, false, undefined]] as const) {

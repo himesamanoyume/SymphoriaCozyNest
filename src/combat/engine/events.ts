@@ -3,7 +3,7 @@ import { conditionText } from './conditionText';
 export type Verdict = 'yes' | 'no' | 'unknown';
 export interface Event {
   kind: 'enter' | 'fieldEnter' | 'cast' | 'hit' | 'spend' | 'gain' | 'heal' | 'break' | 'broken' | 'restored' | 'dodge' | 'hurt' | 'hellfire' | 'spearImpact'
-    | 'mapleAttack' | 'mapleDamage' | 'mapleField'
+    | 'mapleAttack' | 'mapleDamage' | 'mapleField' | 'skillEffect'
     | 'shield' | 'shieldLost' | 'pickup' | 'highHp' | 'notHighHp' | 'lowHp' | 'inventory' | 'critical' | 'petCast' | 'brokenHit' | 'wind' | 'kill' | 'second' | 'chase' | 'enhancedBasic' | 'enhancedHeavy' | 'finishHit'
     | 'lastHit' | 'heavyContact' | 'detonate' | 'ignite' | 'refill' | 'bond' | 'courage' | 'radiance' | 'combo' | 'comboCast' | 'comboFollow' | 'fullCharge' | 'chargedArrow' | 'arrow' | 'chargeRelease' | 'waterSpirit' | 'thorns' | 'derivedHeavy' | 'fourthBasic' | 'enhancedEcho' | 'will' | 'coffinSummon' | 'coffinUpgrade' | 'soulShadow';
   inventory?: Readonly<Record<string, number>>;

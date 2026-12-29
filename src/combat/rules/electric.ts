@@ -52,12 +52,12 @@ export function electricActions(entries: AxisEntry[], grade = 0, clock?: readonl
     }
     if (casts[parent].start && (kind === '星鸣技' || kind === '星决技')) {
       expires = now + 24;
-      if (kind === '星决技' && grade >= 4) quickUntil = now + 24;
+      if (kind === '星决技' && grade >= 4) quickUntil = Infinity;
       action.note = '获得蓄电，按24秒内未到期估算，下次满蓄力消耗。';
     }
     if (casts[parent].start && isElectricRelease(d) && now < quickUntil) {
       quickUntil = -1;
-      action.note = '四定弦按星决后24秒内首次蓄力估算，缩短蓄力但不改写间隔；命中后提高全队超限强度。';
+      action.note = '四定弦按星决后首次重击缩短蓄力，不改写手填间隔；全队超限强度提高24秒。';
     }
     const ball = d.discharge;
     if (!ball) continue;

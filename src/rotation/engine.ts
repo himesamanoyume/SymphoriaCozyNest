@@ -11,7 +11,7 @@ import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
 import { isChase } from '../combat/engine/casts';
-import { coffinSchedule, contactSchedule, enhancedBoxing, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, splitUltimate, supportBuffFrame, supportFrames, volleyTimes } from './contacts';
+import { coffinSchedule, contactSchedule, enhancedBoxing, frameMs, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, skillClock, splitUltimate, supportBuffFrame, supportFrames, volleyTimes } from './contacts';
 import { basicClock } from './basicChain';
 import {paidVariants} from '../data/combatRules';
 import { heavyChain } from '../combat/rules/derivedHeavy';
@@ -734,6 +734,8 @@ function evaluateActorSnapshot(
       if (bonus.only && bonus.only !== kind) continue;
       if (bonus.blockedBy && battle.stacks(bonus.blockedBy) > 0) continue;
       const enemyModifier = enemyBonus(bonus);
+      // 离场注入之前本人先免疫同一个包；再次切回也不能补领。米蒂的主控增益随在场者转移。
+      if(bonus.recipient==='others'&&owner===actorIndex||bonus.recipient==='leader'&&active!==actorIndex)continue;
       const instance = enemyModifier ? enemy?.instance : undefined;
       if (enemyModifier && !instance) continue;
       if (!enemyModifier && (!heroMode || owner!==actorIndex && !bonus.recipient)) continue;
@@ -2019,7 +2021,7 @@ export class RotationRunner {
     let end = start + chainMs;
     const hero=action.source==='hero' && !tick && !joint ? actor.heroId : undefined;
     const grade=actor.grade??0;
-    const will=hero && state.will && state.will.until>end && ['精准防御','完美招架'].includes(actionKind) ? state.will : undefined;
+    const will=hero && state.will && state.will.until>start && ['精准防御','完美招架'].includes(actionKind) ? state.will : undefined;
     const charged=hero==='108003' && firstPart.nativeElementId===108003126 && (forms.charged??0)>start;
     // 手填的放电行只提供等待、目标数及伤害组。倍率与跳数一律取对应箭矢的同级配置。
     const electric=hero==='108003' ? firstPart.discharge : undefined;
@@ -2300,7 +2302,16 @@ export class RotationRunner {
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
     const shield=hero==='108005'&&skillShield(firstPart,true);
-    const shieldClock=shield&&schedule&&['10800510','10800549','10800513'].includes(schedule.owner);
+    const clock=hero&&schedule&&timing?.fps===60?skillClock(schedule.owner,schedule.player):undefined;
+    const timedMarks=clock?.marks;
+    const directGain=timedMarks&&planned[0].part.produce[timedMarks[0]]===timedMarks.length-1&&
+      !planned.some(p=>p.part.consume[timedMarks[0]])&&(!planned[0].skipped)&&
+      (native!=='19900321'||grade>=2)?timedMarks:undefined;
+    if(directGain){
+      const produce={...planned[0].part.produce};
+      delete produce[directGain[0]];
+      planned[0].part={...planned[0].part,produce};
+    }
     const handover=hero==='108005'&&actionKind==='星携技';
     const mapleUlt=!!field&&schedule?.owner==='19900813';
     const mapleFirst=schedule?.owner==='19900812'&&!schedule.player&&firstPart.key==='19900812:cast';
@@ -2364,7 +2375,8 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
-      shieldClock||handover||openingEcho||mapleClock||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
+      clock?start+frameMs(clock.cast):Infinity,
+      openingEcho||mapleClock||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
       receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
@@ -2436,17 +2448,18 @@ export class RotationRunner {
     }
     this.recoverUntil(Math.max(start,state.time), end, action.actor);
     if (!tick && energy && action.source === 'pet' && actor.petResources?.afterCast) energy.petBoostUntil = end + 16000;
-    // 米蒂第0帧已启动；艾妮丝与首击同帧注入，首次治疗随施放事件派发。
+    // 米蒂第0帧已启动；艾妮丝首次治疗随实际注入事件派发。
     if (!tick && energy && action.source === 'hero' && !follow && !fromStart && !bond) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
     expireEnemies(state, end);
     const actCast = options.summonHit?.cast ?? options.petCycle?.cast ?? state.actions + 1;
-    if (wisdom) {
+    const summonWisdom=()=>{
+      if(!wisdom)return;
       const prior=[...state.cycles.values()].filter(c=>c.kind==='智慧之灵' && c.action.actor===actor.index);
       if (prior.length>=2 && prior[0].kind==='智慧之灵') state.cycles.delete(prior[0].key);
       const cycle=wisdomCycle(heroParts[0],end,actCast,wisdom);
       if (cycle.kind==='智慧之灵') state.cycles.set(cycle.key,cycle);
-    }
+    };
     if (boxing) forms.enhancedEcho=false;
     if (hero==='101007' && actionKind==='星携技' && native==='10100721') forms.enhancedEcho=true;
     // 221 帧授权，按起手检查，四秒边界不含终点；弹道接触仍按替换动作末估算。
@@ -2511,11 +2524,13 @@ export class RotationRunner {
       dispatchBattleEvent(state,will.owner,{kind:'will',skill:'10200161',cast:actCast,enemies:instances(castTargets)});
       state.will=undefined;
     }
-    if (hero==='102001' && ['星鸣技','星决技'].includes(actionKind)) state.will={owner:actor.index,until:grade>=1?Infinity:end+24000};
+    const grantWill=()=>{state.will={owner:actor.index,until:grade>=1?Infinity:end+24000};};
+    const willFrame=schedule?.owner==='10200113'&&!schedule.player?243:clock?.will;
+    if (hero==='102001' && ['星鸣技','星决技'].includes(actionKind)&&willFrame===undefined)grantWill();
     if (shield) {
       forms.shield=grade>=1?Infinity:end+24000;
       dispatchBattleEvent(state,actor.index,{kind:'shield',action:'卡塔露护盾',skill:action.skillId,cast:actCast,target:'main'});
-      if(!shieldClock)changeEcho(state,actor,end,'shield');
+      if(clock?.effect===undefined)changeEcho(state,actor,end,'shield');
     }
     if (handover && (forms.shield??0)>end) {
       const defense=actor.buffs?.stats.formulaBase?.[3]??actor.buffs?.stats.totals[3]??actor.panel[3];
@@ -2558,6 +2573,13 @@ export class RotationRunner {
       ...(carryTarget ? { target: carryTarget } : {}),
     },action.source==='pet'?'pet':'main',options.incoming);
     if (!tick) runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'cast', action: actionKind, skillId: action.skillId }, castTargets);
+    const applySkillEffect=()=>{
+      if(shield){changeEcho(state,actor,end,'shield');return;}
+      if(hero==='108003'&&(isEcho||actionKind==='星决技'))forms.charged=end+24000;
+      signal('skillEffect');
+    };
+    if(clock?.effect===undefined&&(boxing||hero==='108003'&&(isEcho||actionKind==='星决技')||
+      actionKind==='星携技'&&(hero==='102001'||hero==='199003')))applySkillEffect();
     if (ignite) signal('ignite');
     if (split?.owner==='10300213' && forms.ruby) {
       const paid=planned.filter(p=>!p.skipped&&p.part.component.mark);
@@ -3305,13 +3327,27 @@ export class RotationRunner {
         if(pet && petFrames?.bursts)for(const buff of techniqueWindows(actor.index,pet,action.panel,pet.skill==='50005504'))applyTimedBuff(state,buff,end);
         pendingBuff=undefined;
       };
-      let shieldAt=shieldClock?start+Math.round(1000/timing.fps):undefined;
-      for (const event of schedule.events) {
-        if(shieldAt!==undefined&&shieldAt<=start+event.at){
-          if(!advanceContact(shieldAt))break;
-          changeEcho(state,actor,end,'shield');
-          shieldAt=undefined;
+      let effectAt=clock?.effect===undefined?undefined:start+frameMs(clock.effect);
+      let willAt=willFrame===undefined?undefined:start+frameMs(willFrame);
+      let gainIndex=1;
+      // 直接注入独立于命中；每枚产印按当时库存结算。中途换波、死亡或超时不预发后续效果。
+      const advanceEffects=(through:number)=>{
+        for(;;){
+          const gainAt=directGain&&gainIndex<directGain.length?start+frameMs(Number(directGain[gainIndex])):Infinity;
+          const at=Math.min(gainAt,effectAt??Infinity,willAt??Infinity);
+          if(at>through)return true;
+          if(!advanceContact(at))return false;
+          if(at===gainAt&&directGain){
+            const part={...planned[0].part,consume:{},produce:{[directGain[0]]:1}};
+            settleMarks({part,marksBefore:state.marks,marksAfter:transact(state.marks,{},part.produce,MARK_CAP).after},part,actionKind,castTargets);
+            gainIndex++;
+          }
+          if(at===effectAt){applySkillEffect();effectAt=undefined;}
+          if(at===willAt){grantWill();willAt=undefined;}
         }
+      };
+      for (const event of schedule.events) {
+        if((clock||willAt!==undefined)&&!advanceEffects(start+event.at))break;
         if(mapleClock&&!advanceMaple(Math.round(event.at*.06)-1))break;
         if(balanceAt!==undefined&&balanceAt<=start+event.at){
           if(!advanceContact(balanceAt))break;
@@ -3348,6 +3384,7 @@ export class RotationRunner {
           applyPetEffect();
         }
         if (!advanceContact(start+event.at) || (jointTarget && !jointTarget.alive)) break;
+        if(wisdom)summonWisdom();
         if(support){
           if(song?.energyPercent&&event.hit<song.ticks)restoreSong(this.input.actors,state.energy,song.energyPercent);
           const item=planned[event.index];
@@ -3373,6 +3410,7 @@ export class RotationRunner {
         }
         if (!waveAlive(state,wave).length) break;
       }
+      if(willAt!==undefined&&!cutoff&&!state.killed&&state.valid&&state.waveIndex===wave&&waveAlive(state,wave).length)advanceEffects(recoveryEnd);
       if(mapleClock&&!cutoff&&!state.killed&&state.valid&&state.waveIndex===wave&&waveAlive(state,wave).length)advanceMaple(Infinity);
       if(!mapleSecond&&firstPart.castGroup==='19900812:follow'&&!cutoff&&state.waveIndex===wave)signal('mapleDamage');
       if (pendingBond!==undefined && !cutoff && !state.killed && state.valid && state.waveIndex===wave && waveAlive(state,wave).length && advanceContact(pendingBond)) applyBond();

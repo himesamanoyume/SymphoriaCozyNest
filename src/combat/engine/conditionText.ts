@@ -9,7 +9,7 @@ export const eventNames: Record<Event['kind'], string> = {
   enhancedBasic: '强化普攻', enhancedHeavy: '强化重击', finishHit: '指定终结段命中', lastHit:'施放最后一击', heavyContact: '重击直接命中', detonate: '引爆',
   ignite: '炽腾', refill: '补弹', bond: '与君结缘', courage: '勇毅', radiance: '璀璨', combo: '喵喵连击',
   comboCast: '连击期间施放', comboFollow: '星鸣第二段', fullCharge: '满蓄力', chargedArrow: '蓄电箭矢', arrow: '箭矢命中',
-  mapleAttack:'枫糖星鸣攻击提升', mapleDamage:'枫糖星鸣增伤', mapleField:'枫糖法阵生成',
+  mapleAttack:'枫糖星鸣攻击提升', mapleDamage:'枫糖星鸣增伤', mapleField:'枫糖法阵生成', skillEffect:'技能效果生效',
   chargeRelease: '蓄力释放', waterSpirit: '流水之灵', thorns: '荆棘', derivedHeavy: '派生重击', fourthBasic: '普攻第四段',
   enhancedEcho: '强化星鸣', coffinSummon: '召唤木棺', coffinUpgrade: '升级木棺', soulShadow: '魂影命中',
 };

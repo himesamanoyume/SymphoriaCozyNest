@@ -29,7 +29,7 @@ export type EffectTrigger={
   marks?:string; minimum?:number;
 };
 export const eventOptions = (Object.keys(eventNames) as Event['kind'][])
-  .filter(k=>k!=='enter'&&k!=='inventory'&&k!=='broken')
+  .filter(k=>k!=='enter'&&k!=='inventory'&&k!=='broken'&&k!=='skillEffect')
   .map(value=>({value,label:({cast:'施放技能',petCast:'施放奇波特技',second:'每秒',critical:'暴击',fieldEnter:'初始或切换入场'} as Record<string,string>)[value]??eventNames[value]}));
 
 // 只开放事件载荷实际提供的字段。获得印记看受领者，实付印记看付费动作的来源。

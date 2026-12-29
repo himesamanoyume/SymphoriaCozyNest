@@ -445,6 +445,39 @@ for(const [id,trigger] of [[50029301,500293101],[50029401,500294001],[50029501,5
   }
 }
 const directFrames=(el:number,skill:number,player=0)=>refs(el,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route)).map(r=>r.frame);
+const castInjections=[
+  [11200212,0,112002099,0],[11200212,0,112002419,0],[11200212,0,112002420,0],[11200212,0,950,0],
+  [10800212,0,108002157,0],[10800212,0,108002304,0],[10800212,0,108002273,0],
+  [10800312,0,108003163,0],[10800312,0,108003143,0],[10800312,0,250,0],
+  [10800312,0,108003118,80],[10800312,0,108003170,80],[10800313,0,108003189,0],
+  [10800313,0,108003200,114],[10800313,0,108003118,114],[10800313,0,108003170,114],[10800322,0,250,37],
+  [10800342,0,108003191,0],[10800342,0,108003190,1],[10800342,0,108003210,0],[10800342,0,108003120,4],
+  [10200112,0,750,0],[10200112,0,102001422,1],[10200113,0,102001422,243],[10200122,0,102001405,0],
+  [19900321,0,199003404,0,30],[19900321,0,199003411,87],[11200121,0,112001279,0],
+  [10100712,1,101007405,0],[10100712,1,101007406,0],[10100712,1,101007424,7],[10100712,1,101007425,7],[10100712,1,650,7,31],
+  [11200222,0,112002094,48],[11200222,0,112002091,55],
+  ...[199001,199002].flatMap(h=>[[h*100+12,0,199001189,0],[h*100+12,0,199001271,0],[h*100+12,0,199001266,0],
+    [h*100+13,0,199001272,0],[h*100+22,0,199001260,44]]),
+].map(([skill,player,el,...frames])=>{
+  const observed=directFrames(el,skill,player);
+  verify(same(observed,frames),`直接施加帧 ${skill}/${player}/${el}：${observed}`);
+  return {skill,player,el,frames:observed,rows:refs(el,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route)).map(r=>r.row)};
+});
+verify([108002157,108002304].every((el,i)=>object(el).time==='24000'&&object(el).inherit==='true'&&refs(el,10800212,0)[0].group===10+i)&&
+  same(refs(108002158,10800212,0).map(t=>t.group),[10,11])&&object(108002158).formula===2063&&object(108002273).time==='24000','智慧之灵两组父增益、属性与召唤分时');
+verify(object(112002094).type==='ConfigTImmuneElementParams'&&object(199001240).type==='ConfigTImmuneElementParams'&&
+  [[112002094,112002091,11200222,48,55],[199001240,199001048,19900122,37,44]].every(([id,el,skill,first,second])=>
+    object(id).params[0]===500&&refs(el,skill,0).some(r=>r.frame===first&&r.route.includes('.'))&&refs(el,skill,0).some(r=>r.frame===second&&!r.route.includes('.'))),'艾妮丝和星临者离场本人先免疫再授予');
+verify(object(108003189).time==='-1'&&object(108003191).params[12]===108003189&&object(108003191).attr===229&&object(108003191).mode==='2'&&
+  same(object(108003210).params.slice(12,14),[108003118,108003170])&&[108003118,108003170].every(el=>object(el).time==='24000'&&refs(el,10800342,0)[0].frame===4)&&
+  same(raw.shots.filter(t=>t.enabled&&t.skill===10800342).map(t=>t.frame),[3,3,3,3,3,3]),'米蒂释放、箭矢发射和清除次序');
+verify(object(102001421).time==='24000'&&object(102001424).time==='-1'&&same(refs(102001429,10200112,0).map(t=>t.frame),[32,37,42,48,54])&&
+  raw.summons.some(t=>t.skill===10200122&&t.enabled&&t.frame===51&&t.unit===480122&&!t.delay),'莉莉意志时限、命中风伤与守护生成');
+for(const [el,attr,bp,ms] of [[112002123,1,800,24000],[112002405,1,1600,24000],[108002273,8,2000,24000],[108003199,58,2000,24000],
+  [199003412,222,2000,15000],[112001279,222,2000,15000],[101007405,52,800,24000],[101007406,54,800,24000],[101007424,52,1000,24000],[101007425,54,1000,24000]]){
+  const e=object(el);verify(e.attr===attr&&e.params[0]===bp&&+e.time===ms,`施放属性和持续时间 ${el}`);
+}
+verify(object(199003404).params[12]===199003403&&[199003411,101007405,101007406,112001279].every((el,i)=>object(el).condition===107214&&object(el).params[11]===(i===3?1:2)),'入场及强化分组定弦授权');
 const shieldClock=[[10800510,2,108005424],[10800549,1,108005424],[10800513,0,108005425]].map(([skill,player,el])=>({
   skill,player,shield:directFrames(el,skill,player),marker:directFrames(108005428,skill,player)}));
 verify(shieldClock.every(t=>same(t.shield,[0])&&same(t.marker,[1]))&&same(directFrames(650,10800513),[230]),'卡塔露实际反击、星决、冷却标记和地印');
@@ -1543,7 +1576,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,

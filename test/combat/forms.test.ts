@@ -299,6 +299,7 @@ it('诺诺第三段蓄力命中后消费一次，手填与自动不重扣，天�
   expect(empty.rows.at(-1)?.damage).toBe(0);
   expect(empty.final!.panel['1001']).toBe(1500);
   const result = run([...entry, ...charge]).axisResult;
+  expect(result.rows[1].snapshot!.panel[222]-result.rows[0].snapshot!.panel[222]).toBe(2000);
   expect(result.rows.at(-1)?.derived).toBe('满蓄力超限');
   expect(result.rows.at(-2)?.snapshot!.panel['1001'] ?? 0).toBe(0);
   expect(result.rows.at(-2)?.snapshot!.panel['127']).toBe(1500);

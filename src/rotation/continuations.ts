@@ -91,7 +91,6 @@ export function rememberAction(state: FollowState, actor: RotationActorBuild, pa
   }
   if (actor.heroId==='101007' && block==='10100701:2') state.enhancedEcho=true;
   if (actor.heroId==='101003' && kind==='星鸣技') state.secondFire=true;
-  if (actor.heroId==='108003' && (kind==='星鸣技'||kind==='星决技')) state.charged=time+24000;
   if (actor.heroId==='109001' && kind==='追击' && first) state.radiance=time+8000;
   if (actor.heroId === '108001') {
     if (block === '10800101:2') state.ignite = 0;
