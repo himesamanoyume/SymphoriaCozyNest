@@ -1,3 +1,4 @@
+import { endsAt } from '../engine/events';
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 import type { FormRule } from '../engine/heroActions';
 import { actionOf, type castSequence } from '../engine/casts';
@@ -59,7 +60,7 @@ export function balance(grade: number, casts: ReturnType<typeof castSequence>): 
       if (start) {
         if (!stage) next = 1;
         if (kind === '星鸣技' || kind === '星决技' || (kind === '星携技' && grade >= 2)) {
-          readyUntil = (action.time ?? 0) + 15;
+          readyUntil = endsAt(action.time ?? 0,15);
           action.note = '获得阴阳聚气，按15秒内未过期估算。';
         }
         if ((action.time ?? 0) < readyUntil && stage && (stage === 1 || stage === next)) {

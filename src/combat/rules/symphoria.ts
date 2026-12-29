@@ -1,3 +1,4 @@
+import { endsAt } from '../engine/events';
 import type { AxisEntry } from '../../logic/axis';
 import type { DamageComponent } from '../../logic/skills';
 import { castSequence } from '../engine/timeline';
@@ -63,7 +64,7 @@ export function symphoriaActions(entries: AxisEntry[], grade: number, clock?: re
     const hadWind = wind;
     if (!wind && arrow) {
       whispers += d.hits;
-      if (whispers >= 10) { wind = true; windEnd = now + 15; gain++; }
+      if (whispers >= 10) { wind = true; windEnd = endsAt(now,15); gain++; }
     }
     if (echoHit && grade >= 1 && !markedEchoes.has(casts[parent].cast)) {
       markedEchoes.add(casts[parent].cast);

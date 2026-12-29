@@ -1,3 +1,4 @@
+import { endsAt } from './events';
 import type { DamageComponent } from '../../logic/skills';
 import { isSummonHit } from '../formulas/summons';
 import { applyBonuses, type StatBundle, type StatsResult } from '../../logic/stats';
@@ -124,7 +125,7 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[], dama
     for (const { counts, probability, ends } of branches) {
       accumulate(next, counts, probability * (1 - chance), ends);
       accumulate(next, counts.map((n, i) => Math.min(rules[i].maximum, n + Number(active[i]))), probability * chance,
-        now === undefined ? undefined : rules.map((_, i) => active[i] ? now! + 15 : ends?.[i] ?? 0));
+        now === undefined ? undefined : rules.map((_, i) => active[i] ? endsAt(now!,15) : ends?.[i] ?? 0));
     }
     branches = [...next.values()];
   }
@@ -136,7 +137,7 @@ export function criticalBranches(stats: StatsResult, sources: AxisSource[], dama
     const result: HitGroup[] = [];
     for (let i = 0; i < component.hits; i++) {
       const changes = chance > 0 && branches.some(b => b.counts.some((n, j) => active[j] && (n < rules[j].maximum
-        || (now !== undefined && b.ends?.[j] !== now + 15))));
+        || (now !== undefined && b.ends?.[j] !== endsAt(now,15)))));
       const hits = changes ? 1 : component.hits - i;
       const part = hits === component.hits ? component : { ...component, hits };
       for (const branch of branches) result.push({ component: part, probability: branch.probability,

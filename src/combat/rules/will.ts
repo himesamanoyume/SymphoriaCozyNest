@@ -1,3 +1,4 @@
+import { endsAt } from '../engine/events';
 import type { AxisEntry } from '../../logic/axis';
 import type { SupportPlan } from '../optimizer/supportPlan';
 import { actionOf, castSequence } from '../engine/casts';
@@ -26,7 +27,7 @@ export function willTriggers(entries: readonly AxisEntry[], source: WillSource, 
     const kind = actionOf(d);
     const now = clock?.[i] ?? 0;
     if (source.member === undefined && (kind === '星鸣技' || kind === '星决技')) { ready = true; granted = now; }
-    if (source.grade < 1 && now >= granted + 24) ready = false;
+    if (source.grade < 1 && now >= endsAt(granted,24)) ready = false;
     if (!ready || (kind !== '精准防御' && kind !== '完美招架')) continue;
     triggers.set(i, !written.has(cast));
     ready = false;

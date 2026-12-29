@@ -1,3 +1,4 @@
+import { endsAt } from '../engine/events';
 import type { AxisEntry } from '../../logic/axis';
 import type { FormRule, HeroAction } from '../engine/heroActions';
 import { actionOf, castSequence } from '../engine/timeline';
@@ -28,7 +29,7 @@ function addMark(action: HeroAction, element: string, count: number) {
 function permission(seconds: number) {
   let expires = -1, permitted = -1;
   return {
-    gain(time = 0) { expires = time + seconds; },
+    gain(time = 0) { expires = endsAt(time,seconds); },
     spend({ start, cast }: Casts[number], time = 0) {
       if (start && time < expires) { expires = -1; permitted = cast; }
       return permitted === cast;
@@ -99,7 +100,7 @@ const bond: RuleFactory = (grade, casts,_entries,_last,memory) => {
       if (start && kind === '星携技' && grade >= 2) addMark(action, '风', 1);
       if (start && kind === '星决技') {
         bonded = true;
-        until = (action.time ?? 0) + 10;
+        until = endsAt(action.time ?? 0,10);
         action.signal = { kind: 'bond', afterHit: 0 };
         action.note = '星决施放后获得或刷新与君结缘。';
         if (grade >= 4) addMark(action, '光', 1);
@@ -114,7 +115,7 @@ const bond: RuleFactory = (grade, casts,_entries,_last,memory) => {
       charge = Math.min(100, charge + (full ? 40 : perHit * d.hits));
       if (charge === 100) {
         bonded = true;
-        until = (action.time ?? 0) + 10;
+        until = endsAt(action.time ?? 0,10);
         action.signal = { kind: 'bond', afterHit: full ? d.hits : Math.ceil((100 - before) / perHit) };
         addMark(action, '风', 2);
       }
@@ -157,7 +158,7 @@ const courage: RuleFactory = (_, casts, entries) => {
       }
       if (step.start && (kind === '星鸣技' || kind === '星决技')) {
         license.gain(action.time);
-        skillUntil = (action.time ?? 0) + 8;
+        skillUntil = endsAt(action.time ?? 0,8);
         action.signal = { kind: 'courage', afterHit: 0 };
         action.note = '获得勇毅；可施放一次重击第二型。';
       }
@@ -202,7 +203,7 @@ const radiance: RuleFactory = (_, casts) => {
       }
       follow = kind === '星鸣技' || kind === '星携技' ? skill : '';
       if (kind === '追击' || kind === '极限反击') {
-        activeUntil = (action.time ?? 0) + 8;
+        activeUntil = endsAt(action.time ?? 0,8);
         action.signal = { kind: 'radiance', afterHit: d.nativeSkillId==='10900125'?1:d.nativeSkillId==='10900143'?0:d.hits };
         action.note = '按动作内注入时点获得璀璨，持续8秒。';
       }
@@ -240,7 +241,7 @@ const shield: RuleFactory = (grade, casts, entries) => {
       if (d.nativeElementId === 108005129) lastHit = cast;
       const shield = skillShield(d, casts[action.parent].start);
       if (shield) {
-        shieldUntil = grade >= 1 ? Infinity : (action.time ?? 0) + 24;
+        shieldUntil = grade >= 1 ? Infinity : endsAt(action.time ?? 0,24);
         action.shield = shield;
         action.note = shield === 'ultimate' ? '星决施放时获得独立护盾，可与反击盾并存。'
           : '反击开始时获得护盾，重击与精准防御共用一层，重复获得按刷新估算。';
@@ -303,17 +304,17 @@ const ruby: RuleFactory = (grade, casts,_entries,_last,memory) => {
       if (!step.start || step.summon) return;
       const now = action.time ?? 0;
       if (now >= unlimitedEnd) unlimited = 0;
-      if (grade >= 1 && actionOf(d) === '星携技') seventhUntil = now + 15;
+      if (grade >= 1 && actionOf(d) === '星携技') seventhUntil = endsAt(now,15);
       const fromSeven = now < seventhUntil;
       const kind = actionOf(d);
       if (d.key === '10300201:reload') {
         charges++;
         chain = true;
         started = false;
-        reloadUntil = now + 4;
+        reloadUntil = endsAt(now,4);
         next = fromSeven ? 7 : 1;
         const ready = now >= supplyAt;
-        if (ready) { addMark(action, '火', 1); supplyAt = now + 10; }
+        if (ready) { addMark(action, '火', 1); supplyAt = endsAt(now,10); }
         action.note = `补充1发，现有${charges}发，获得1层红温。${ready ? '获得1枚火印记。' : '未满足10秒冷却，不再自动产火。'}`;
         return;
       }
@@ -360,7 +361,7 @@ const ruby: RuleFactory = (grade, casts,_entries,_last,memory) => {
       action.signal = { kind: 'refill' };
       charges += 12 * paid;
       const fromSeven = grade >= 1;
-      if (fromSeven) seventhUntil = (action.time ?? 0) + 15;
+      if (fromSeven) seventhUntil = endsAt(action.time ?? 0,15);
       const ultimate = skill === '10300213';
       if (ultimate) {
         const cast = casts[action.parent].cast;
@@ -368,7 +369,7 @@ const ruby: RuleFactory = (grade, casts,_entries,_last,memory) => {
         // 双属性同一次星决，二定弦按每枚额外2秒估算，不把上一次星决的时长带入本次。
         ultimatePaid = Math.min(2, ultimatePaid + paid);
         unlimited = ultimatePaid * (grade >= 2 ? 7 : 5);
-        unlimitedEnd = (action.time ?? 0) + unlimited;
+        unlimitedEnd = endsAt(action.time ?? 0,unlimited);
       }
       action.note = (action.note ?? '') + `实际消费印记，补充${12 * paid}发。${fromSeven ? '按一定弦暴伤的15秒窗口估算，期间新连段从第七段起算。' : ''}`
         + (ultimate ? `本次星决累计实付${ultimatePaid}枚，按${unlimited}秒无限弹药估算。` : '');
@@ -439,7 +440,7 @@ const wing: RuleFactory = (grade, casts) => {
           valid = cast;
           remaining--;
           next = remaining ? stage % 3 + 1 : 0;
-          if (echoChain && next) until = ((action.time ?? 0)*1000 + wingFollowEnd(stage))/1000;
+          if (echoChain && next) until = endsAt(action.time ?? 0,wingFollowEnd(stage)/1000);
           if (stage >= 2) payable = cast;
           action.note = `按按键时机正确估算追击第${stage}段，本窗口剩余${remaining}次。`;
         }
@@ -447,11 +448,11 @@ const wing: RuleFactory = (grade, casts) => {
         return;
       }
       // 星鸣每击刷新两秒入口；一定弦的六次保证从施放开始，不随末击延期。
-      if (!grade && kind === '星鸣技') until = (action.time ?? 0) + 2;
+      if (!grade && kind === '星鸣技') until = endsAt(action.time ?? 0,2);
       else if (start) until = Infinity;
       if (!start) return;
       const guaranteed = grade >= 1 && (kind === '星鸣技' || kind === '星决技');
-      if (guaranteed) until = (action.time ?? 0) + 20;
+      if (guaranteed) until = endsAt(action.time ?? 0,20);
       echoChain = !grade && kind === '星鸣技';
       remaining = guaranteed ? 6 : ['普攻', '星鸣技', '星携技', '完美招架'].includes(kind) ? 3 : 0;
       next = remaining ? 1 : 0;

@@ -5,7 +5,7 @@ import { finalHit, lumiHit } from '../combat/formulas/segmentGroups';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
-import { createBattle, type BattleHandle, type Event } from '../combat/engine/events';
+import { createBattle, endsAt, type BattleHandle, type Event } from '../combat/engine/events';
 import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt, darkResidue, residuePayment, waterPayment, waterResonance, personalResonance, windRecovery, earthResonance, freezeDurationMs } from '../combat/rules/marks';
 import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
@@ -2590,8 +2590,8 @@ export class RotationRunner {
       const paid=planned.filter(p=>!p.skipped&&p.part.component.mark);
       if(paid.length) {
         // 303/304 帧检查实付层数；无限弹药起点按检查时刻估算。
-        forms.ruby.unlimitedEnd=(start+Math.round((grade>=2?304:303)*1000/60))/1000+forms.ruby.unlimited;
-        if(grade>=1)forms.ruby.seventhUntil=(start+Math.round((paid.some(p=>p.part.component.element==='火')?300:173)*1000/60))/1000+15;
+        forms.ruby.unlimitedEnd=endsAt((start+Math.round((grade>=2?304:303)*1000/60))/1000,forms.ruby.unlimited);
+        if(grade>=1)forms.ruby.seventhUntil=endsAt((start+Math.round((paid.some(p=>p.part.component.element==='火')?300:173)*1000/60))/1000,15);
       }
     }
     const healing = action.source === 'hero' && planned.some(item => !item.skipped && healingCast(action.skillId, actionKind, item.part.component));
@@ -3311,7 +3311,7 @@ export class RotationRunner {
       const applyBond=()=>{
         signal('bond');
         if (energy) startPulse(energy,'10101061','星决技',end);
-        if (forms.bond) forms.bond.until=end/1000+10;
+        if (forms.bond) forms.bond.until=endsAt(end/1000,10);
         pendingBond=undefined;
       };
       let pendingBuff=petBuffAt;

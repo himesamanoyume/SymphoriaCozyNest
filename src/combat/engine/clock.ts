@@ -1,3 +1,4 @@
+import { endsAt } from './events';
 import type { AxisEntry, AxisLedgerRow } from '../../logic/axis';
 import { actionOf, castSequence } from './casts';
 import type { SupportPlan } from '../optimizer/supportPlan';
@@ -66,7 +67,7 @@ export function pulseSchedule(rows: readonly Row[], casts = castSequence(rows.ma
     for (const [id, state] of pending) {
       const { ticks, interval, offsets } = periodic[state.base.skill];
       while (state.fired < ticks) {
-        const next = offsets ? Math.round(state.base.time*1000+offsets[state.fired])/1000 : state.base.time + (state.fired + 1) * interval;
+        const next = offsets ? Math.round(state.base.time*1000+offsets[state.fired])/1000 : endsAt(state.base.time,(state.fired + 1) * interval);
         if(state.replacedAt!==undefined && next>=state.replacedAt-1e-9){pending.delete(id);break;}
         if (next > time + 1e-9) break;
         pulses.push({ ...state.base, time: Math.min(time, next) });
@@ -84,9 +85,9 @@ export function pulseSchedule(rows: readonly Row[], casts = castSequence(rows.ma
     const fired=rule.immediate?1:0;
     if(skill==='10800222') {
       const prior=pending.get(skill);
-      if(prior)pending.set(`${skill}:${i}`,{...prior,replacedAt:time+vitalitySpawnMs/1000});
+      if(prior)pending.set(`${skill}:${i}`,{...prior,replacedAt:endsAt(time,vitalitySpawnMs/1000)});
     }
-    pending.set(skill, { fired, base: { skill, action, cast, origin: (row.parent ?? i) + 1, time:time-fired*rule.interval,
+    pending.set(skill, { fired, base: { skill, action, cast, origin: (row.parent ?? i) + 1, time:endsAt(time,-fired*rule.interval),
       heal: !!rule.heal, energy: rule.energy ?? 0 } });
   }
   return due;

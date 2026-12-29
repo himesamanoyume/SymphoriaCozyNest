@@ -52,6 +52,16 @@ it('星携按所选正文与实际本体分列，反击、追击、同招多组�
   expect(run([], team).echo.carries).toEqual([]);
 });
 
+it('星鸣冷却从548毫秒开始，18秒整恢复，不产生等待零秒仍不可用的记录',()=>{
+  const {group,run}=setup('107001');
+  const first=group('12:seg:0')[0];
+  for(const delayMs of [17999,18000,18001]){
+    const report=run([{...first,delayMs:548},{...first,delayMs}]).echo.skills[0];
+    expect(report.unproven).toEqual(delayMs<18000?[2]:[]);
+    expect(report.waits??[]).toEqual(delayMs<18000?[{row:2,seconds:.001}]:[]);
+  }
+});
+
 it('双充能只认本体，末音刷新不推断恢复几次，枫糖第二段不是第二份充能', () => {
   for (const [id, grade, charges] of [['101003', 1, 1], ['101003', 2, 2], ['108002', 0, 2], ['109001', 0, 2]] as const) {
     const { group, run } = setup(id, grade);

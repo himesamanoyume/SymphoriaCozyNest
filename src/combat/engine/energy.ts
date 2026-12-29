@@ -1,3 +1,4 @@
+import { endsAt } from './events';
 import { PROFESSION_NAMES, selectedSkillLevel } from '../../logic/loadout';
 import { soulProfessionMatches } from '../../logic/soulessence';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
@@ -125,7 +126,7 @@ export function energyReport(input: EnergyInput, team: TeamMemberState[], plan: 
   function ready(id: string, seconds: number, time: number | undefined, reason: string) {
     const before = last.get(id);
     if (before !== undefined && time === undefined) { uncertain.add(reason); return false; }
-    if (before !== undefined && time !== undefined && time - before < seconds) return false;
+    if (before !== undefined && time !== undefined && time < endsAt(before,seconds)) return false;
     last.set(id, time ?? 0);
     return true;
   }

@@ -1,3 +1,4 @@
+import { endsAt } from '../engine/events';
 import type { AxisEntry } from '../../logic/axis';
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 import { resolveHeroFormula, type HeroFormulas } from '../formulas/hero';
@@ -68,7 +69,7 @@ export function fireworkActions(entries: AxisEntry[], _grade = 0, clock?: readon
     const d = input.component;
     let row = input;
     if (d.nativeSkillId === '10100312' && d.category === '星鸣技' && !d.reference && !d.inactiveVariant) {
-      for (let target = 0; target < Math.min(20, input.hits ?? 1); target++) expires[target] = now + 10;
+      for (let target = 0; target < Math.min(20, input.hits ?? 1); target++) expires[target] = endsAt(now,10);
       nextSecond = true;
     }
     const markedTargets = expires.filter(end => end > now).length;

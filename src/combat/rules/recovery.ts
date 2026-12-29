@@ -1,3 +1,4 @@
+import { endsAt } from '../engine/events';
 import type { AxisLedgerRow } from '../../logic/axis';
 import type { SupportStep } from '../optimizer/supportPlan';
 import { igniteThrusts } from '../formulas/healing';
@@ -64,7 +65,7 @@ const rules: Record<string, Rule> = {
       const { action, start, row, skill, record, line } = ctx;
       const d = row.component, now = row.time ?? 0;
       if ((state.glowUntil ?? -1) > now && (d.nativeSkillId === '48006001' || action === '精准防御')) record(line, skill, 5 * d.hits, '灼灼期间普攻第五段或精准防御命中');
-      if ((start && ['星鸣技', '星决技', '精准防御'].includes(action)) || d.nativeElementId === 101003110 || d.nativeElementId === 101003111) state.glowUntil = now + 24;
+      if ((start && ['星鸣技', '星决技', '精准防御'].includes(action)) || d.nativeElementId === 101003110 || d.nativeElementId === 101003111) state.glowUntil = endsAt(now,24);
     };
   } },
   '101007': {

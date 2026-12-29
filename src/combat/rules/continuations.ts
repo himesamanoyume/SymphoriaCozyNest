@@ -1,3 +1,4 @@
+import { endsAt } from '../engine/events';
 import type { AxisLedgerRow } from '../../logic/axis';
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 import { actionOf, castSequence } from '../engine/casts';
@@ -57,7 +58,7 @@ export function longPresses(skills: readonly ParsedSkill[], rows: readonly Row[]
       if (at >= 0) offer('第四段持续连按至收尾', fourth.slice(at + 1));
     }
     if (basic.id !== '10101001') continue;
-    if (row.signal?.kind === 'bond') bondUntil = now + 10;
+    if (row.signal?.kind === 'bond') bondUntil = endsAt(now,10);
     if (now < bondUntil) {
       const at = bonded.findIndex(c => c.key === d.key);
       offer('结缘长按 · 普攻连段接强化特殊重击', bonded.slice(at === bonded.length - 1 ? 0 : at + 1));
@@ -82,7 +83,7 @@ export function continuations(skills: readonly ParsedSkill[], rows: readonly Row
     const d = row.component, index = row.parent ?? i, now = row.time ?? 0;
     if (row.derived && row.derived !== '普攻自动追击') continue;
     if (row.skipped && !d.mark && !d.markParent) { active = undefined; savedStage = 0; result.delete(index); continue; }
-    if (row.signal?.kind === 'bond') bondUntil = now + 10;
+    if (row.signal?.kind === 'bond') bondUntil = endsAt(now,10);
     if (casts[i].start || (!row.derived && actionOf(d) === '突刺')) active = undefined;
     if (!row.derived && !d.mark && !d.markParent && !d.secondary && (!isSummonHit(d) || (d.summonCast && casts[i].start))) {
       const skill = d.key.split(':')[0], kind = actionOf(d);

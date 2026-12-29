@@ -1,3 +1,4 @@
+import { endsAt } from '../engine/events';
 import type { FormRule } from '../engine/heroActions';
 import { actionOf, type castSequence } from '../engine/casts';
 
@@ -21,8 +22,8 @@ export function spiritActions(grade: number, casts: ReturnType<typeof castSequen
       previous = d.nativeSkillId === '10800203' ? '普攻第三段' : kind;
     }
     if (d.key === '10800213:0' && start && actionOf(d) === '星决技') {
-      quickUntil=now+4;
-      end = now + 40;
+      quickUntil=endsAt(now,4);
+      end = endsAt(now,40);
       owner = cast;
       arrived = false;
       action.note = `召唤勇气之灵，持续40秒并嘲讽敌方，生命上限按璐璐卡的${grade >= 6 ? 400 : 200}%估算。降临与后续攻击按实际录入结算。`;

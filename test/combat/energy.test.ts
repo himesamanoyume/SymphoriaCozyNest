@@ -68,6 +68,15 @@ it('实际到账才触发星之意志，职业不符或溢出都不恢复；嘟�
   expect(report.uncertain).toContain('嘟噜的自我修养 6 秒冷却');
 });
 
+it('嘟噜从非整秒开始计时，六秒整可再次恢复，提前一毫秒仍在冷却',()=>{
+  const {rows,run}=setup('112002','10223');
+  const first=rows('12')[0];
+  for(const delayMs of [5999,6000,6001]){
+    const r=run([{...first,delayMs:2008},{...first,delayMs}]);
+    expect(r.knownRecovery).toBe(delayMs<6000?3.2:6.4);
+  }
+});
+
 it('嘟噜只看实际带治疗的动作，不借离场反击、普通重击或无效派生回能', () => {
   for (const id of ['107002', '108002']) {
     const { rows, run } = setup(id, '10223');

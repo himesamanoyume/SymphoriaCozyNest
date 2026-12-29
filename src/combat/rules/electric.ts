@@ -1,3 +1,4 @@
+import { endsAt } from '../engine/events';
 import type { AxisEntry } from '../../logic/axis';
 import type { ParsedSkill } from '../../logic/skills';
 import type { HeroAction } from '../engine/heroActions';
@@ -51,7 +52,7 @@ export function electricActions(entries: AxisEntry[], grade = 0, clock?: readonl
       continue;
     }
     if (casts[parent].start && (kind === '星鸣技' || kind === '星决技')) {
-      expires = now + 24;
+      expires = endsAt(now,24);
       if (kind === '星决技' && grade >= 4) quickUntil = Infinity;
       action.note = '获得蓄电，按24秒内未到期估算，下次满蓄力消耗。';
     }

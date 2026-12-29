@@ -28,6 +28,15 @@ it('独立到期、共享刷新、冷却边界与最大次数', () => {
   }
 });
 
+it('前序事件窗口包含最后一毫秒，非整秒起点不改变判定',()=>{
+  for(const [start,seconds] of [[3002,5],[2002,6],[4004,12]]){
+    const b=createBattle([]);
+    b.dispatch({...hit,time:start/1000});
+    for(const offset of [-1,0,1])expect(b.test({previous:{kind:'hit'},within:seconds},
+      {...hit,time:(start+seconds*1000+offset)/1000})).toBe(offset>0?'no':'yes');
+  }
+});
+
 it('复合条件不能借未来事件；没有时间信息时窗口判定未知', () => {
   const battle = createBattle([]);
   const condition = { all: [{ previous: { kind: 'hit' as const, actor: 'a' }, within: 12 }, { not: { event: { actor: 'enemy' } } }] };

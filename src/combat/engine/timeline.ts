@@ -419,16 +419,16 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         }
         if(hit<=darkPaid) {
           residue=Math.min(darkResidue.max,residue+1);
-          residueEnd=elapsed+darkResidue.seconds;
+          residueEnd=endsAt(elapsed,darkResidue.seconds);
           previous=-1;
         }
         if(hit===1&&waterPaid) {
           waterStacks=Math.min(waterResonance.max,waterStacks+waterPaid);
-          waterEnd=elapsed+waterResonance.seconds;
+          waterEnd=endsAt(elapsed,waterResonance.seconds);
           previous=-1;
         }
         if(resonance&&hit===1) {
-          personal.set(component.element,{end:elapsed+15,bundle:{name:resonance.name,detail:resonance.detail,white:false,
+          personal.set(component.element,{end:endsAt(elapsed,15),bundle:{name:resonance.name,detail:resonance.detail,white:false,
             attributes:{[resonance.attr]:resonance.bp}}});
           previous=-1;
         }

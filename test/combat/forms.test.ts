@@ -173,6 +173,15 @@ it('法兰塔一定弦星鸣和星决各开二十秒六次保证追击，按三�
   }
 });
 
+it('法兰塔两秒、二十秒追击从非整秒开启，到期当毫秒均不能使用',()=>{
+  for(const [grade,start,window] of [[0,131,2000],[1,548,20000]]){
+    const {run,group,row}=setup('111001',grade);
+    const echo={...row('12:seg:0'),delayMs:start};
+    const first=group('01:chase:1')[0];
+    for(const offset of [-1,0,1])expect(run([echo,{...first,delayMs:window+offset}]).blockedRows.map(r=>r.line)).toEqual(offset<0?[]:[2]);
+  }
+});
+
 it('法兰塔星鸣末击后两秒只检查首次追击；后两段分别遵守连按窗口',()=>{
   const {run,group,row}=setup('111001');
   const one=group('01:chase:1')[0],two=group('01:chase:2')[0],three=group('01:1')[0];

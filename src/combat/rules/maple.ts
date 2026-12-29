@@ -1,3 +1,4 @@
+import { endsAt } from '../engine/events';
 import type { AxisEntry, prepareAxis } from '../../logic/axis';
 import type { DamageComponent, ParsedSkill } from '../../logic/skills';
 import type { HeroAction } from '../engine/heroActions';
@@ -121,7 +122,7 @@ export function mapleActions(entries: AxisEntry[], grade = 0, clock?: readonly n
     }
     if (d.key === first) {
       second = combo;
-      secondEnd = now + 10;
+      secondEnd = endsAt(now,10);
       if (combo) action.signal = { kind: 'comboCast', afterHit: 0 };
       action.note = `全队攻击力提高5%，本段没有伤害。${combo ? '可在10秒内施放第二段。' : '施放时没有喵喵连击，不能派生第二段。'}`;
       continue;
@@ -150,7 +151,7 @@ export function mapleActions(entries: AxisEntry[], grade = 0, clock?: readonly n
     }
     if (action.signal?.kind === 'combo' || body&&d.nativeElementId===199008040) {
       combo=true;
-      comboEnd = now + (grade >= 1 ? 24 : 10);
+      comboEnd = endsAt(now,grade >= 1 ? 24 : 10);
     }
     if (!(body?before:combo) || !d.combo || !d.hits) continue;
     const append = (component: DamageComponent, derived: HeroAction['derived'], manual: boolean) => {
@@ -162,7 +163,7 @@ export function mapleActions(entries: AxisEntry[], grade = 0, clock?: readonly n
     };
     append({ ...d.combo.hit, hits: d.hits }, '喵喵连击', entries[parent + 1]?.component.key === explicit);
     if (now >= nextBurst && d.combo.burst) {
-      nextBurst = now + 10;
+      nextBurst = endsAt(now,10);
       append(d.combo.burst, '连击爆炸', entries[parent + 1]?.component.nativeElementId === burstId);
     }
   }

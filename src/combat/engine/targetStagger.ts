@@ -1,3 +1,4 @@
+import { endsAt } from './events';
 import type { AxisLedgerRow } from '../../logic/axis';
 import type { TeamMemberState, TeamSolveInput } from '../contracts';
 import { petTechniques } from '../../logic/team';
@@ -49,7 +50,7 @@ export function targetStagger(input: Pick<TeamSolveInput, 'mainIndex' | 'petMap'
     if (timed) {
       const windows = effect.windows ??= [], last = windows[windows.length - 1];
       const before = last && last.end > time ? last.stacks : 0;
-      windows.push({ start: time, end: time + seconds, stacks: Math.min(max, before + hits), row, member });
+      windows.push({ start: time, end: endsAt(time,seconds), stacks: Math.min(max, before + hits), row, member });
     }
     effects.set(key, effect);
   }

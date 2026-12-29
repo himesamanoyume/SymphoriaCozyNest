@@ -21,6 +21,15 @@ it('暴击后叠层不提前生效，0%、50%、100% 与手算一致', () => {
   expect(run(5000, 2).total).toBe(1500 + (1500 + 1650) / 2);
   expect(run(10000, 5).total).toBe(2000 + 2200 + 2400 + 2600 + 2600);
 });
+it('第274毫秒暴击获得的增伤在第15274毫秒到期，临界命中不借用旧层数',()=>{
+  const stats={...base,axisSources:[source('1901050',5)],totals:{1:1000,7:10000,8:20000},raw:{1:1000},formulaBase:{1:1000}};
+  const single={...basic,component:{...basic.component,ratio:100,hits:1}};
+  for(const delayMs of [14999,15000,15001]){
+    const r=evaluateAxis([{...single,delayMs:274},{...single,delayMs}],stats.totals,100,()=>({...DEFAULT_TARGET,defense:0}),{},{},undefined,{stats});
+    expect(r.total).toBe(delayMs<15000?4200:4000);
+  }
+});
+
 it('末击触发的确定暴击增益进入末态，不改变末击本身', () => {
   const result = run(10000, 1);
   expect(result.rows[0].snapshot!.panel['21'] ?? 0).toBe(0);

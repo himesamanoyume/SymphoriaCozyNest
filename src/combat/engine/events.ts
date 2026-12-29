@@ -158,7 +158,7 @@ export function createBattle(rules: readonly Trigger[], trace?: (entry: Trace) =
     if (!prior) return 'no';
     if (condition.within === undefined) return 'yes';
     if (event.time === undefined || prior.time === undefined) return 'unknown';
-    return event.time - prior.time <= condition.within ? 'yes' : 'no';
+    return event.time <= endsAt(prior.time,condition.within) ? 'yes' : 'no';
   }
   function grant(def: Stack, amount: number, time?: number) {
     const current = stacks(def.id);

@@ -1,3 +1,4 @@
+import { endsAt } from './events';
 import type { AxisLedgerRow } from '../../logic/axis';
 import { selectedSkillLevel } from '../../logic/loadout';
 import type { TeamSolveInput } from '../contracts';
@@ -93,7 +94,7 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
         timing.unproven.push(row);
         (timing.waits ??= []).push({ row, seconds: Math.round((queue.shift()! - now) * 1000) / 1000 });
       }
-      queue.push(now + timing.seconds);
+      queue.push(endsAt(now,timing.seconds));
       charges.set(member, queue);
     }
     pending.add(member);
@@ -101,14 +102,14 @@ export function echoReport(input: Pick<TeamSolveInput, 'heroSkills' | 'skillSele
   function change(source: number, row: number, { reason, change, lockout, shared }: EchoChangeRule) {
     const before = triggered.get(source);
     const uncertain = !!lockout && before !== undefined && now === undefined;
-    if (lockout && before !== undefined && now !== undefined && now - before < lockout) return;
+    if (lockout && before !== undefined && now !== undefined && now < endsAt(before,lockout)) return;
     if (lockout && !uncertain) triggered.set(source, now ?? 0);
     const targets = uncertain ? [] : (shared ? party : [source]).filter(member => pending.has(member));
     if (now !== undefined) for (const target of targets) {
       const queue = charges.get(target);
       if (!queue) continue;
       if (change === 'refresh') queue.length = 0;
-      else for (let i = 0; i < queue.length; i++) queue[i] -= change;
+      else for (let i = 0; i < queue.length; i++) queue[i] = endsAt(queue[i],-change);
       if (queue.every(t => t <= now!)) pending.delete(target);
     }
     if (change === 'refresh') pending.delete(source);
