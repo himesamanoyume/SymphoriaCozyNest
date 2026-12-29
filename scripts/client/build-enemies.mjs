@@ -45,6 +45,13 @@ export function buildEnemies(cn, table, templates, phases) {
     const points=splitList(source.kinsAtkPoint).map(Number);
     if (`[${source.kinsAtkPoint}]`!==row.get_kinsAtkPoint || source.breakPoint!==+row.get_breakPoint || source.diminishingReturns!==+row.get_diminishingReturns ||
         points.some(n=>!Number.isInteger(n)||n<=0||n>=10000)) throw Error(`敌人架势或合击节点变化 ${id}`);
+    if (row.get_isCanBreak==='true') {
+      if (!(source.breakPoint>0 && source.breakPoint<10000)) throw Error(`预破阈值无效 ${id}`);
+      phases[id].preBreakBp=source.breakPoint;
+      const packages=byEnemy.get(id)??[];
+      const enabled=packages.filter(p=>p.EnableDynamicToughness===1).map(p=>p.id);
+      if(enabled.length) phases[id].dynamicPacks=enabled.length===packages.length?'all':enabled;
+    }
     if (points.length) {
       if (!(+base[224]>0)) throw Error(`缺少合击削韧系数 ${id}/${property}`);
       phases[id].joint={points,toughnessRate:+base[224]};

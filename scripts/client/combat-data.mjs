@@ -291,7 +291,7 @@ export function inspectBatch(batch) {
       && row.hero && Object.keys(row.hero).length === 4 && [2001, 2003, 2005, 2229].every(k => Number.isInteger(row.hero[k]) && row.hero[k] > 0),
     `牵绊 Lv${i + 1}：档位、比例或固定加成字段异常`);
   }
-  const hashes = Object.fromEntries([...files, 'effects', 'bond', 'shared'].map(name => [name, hash(batch[name] ?? null)]));
+  const hashes = Object.fromEntries([...files, 'effects', 'bond', 'shared', 'rotation'].map(name => [name, hash(batch[name] ?? null)]));
   const manifest = { schema: 1, cn: { version: shared.cnVersion, region: 'CN' }, client: source,
     batch: hash(hashes), hashes, review };
   return { manifest, errors };

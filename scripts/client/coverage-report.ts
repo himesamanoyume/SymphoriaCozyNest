@@ -88,7 +88,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       '勇气之灵按可用招式轮换，啃咬首击第54帧、冰锥选播放器0。行为树等待、移动和接敌权重不直接折算成固定间隔',
       '木棺与活力之灵按生成即启动；木棺按正文18秒内发出六轮，第三型魂影分裂仍按子动作结束，活力之灵按范围内全员受疗',
       '双血条灵蝶跨线后立即施放闹脾气；按当前削韧乘区计算，架势下限保留单精度。初始架势按基础难度属性201估算，未叠加特定副本的动态倍率',
-      '常规与真实伤害读取常规强度除数，超限倍率最低为一；常量由国服配置提供。合击首击按原生 useOneBreak 清零，提示触发时点、动态架势运行时开关和回退额外削韧仍为推算',
+      '常规与真实伤害读取常规强度除数，超限倍率最低为一；常量由国服配置提供。合击按双方命中分别削韧，提示时点和特殊状态仍为推算，默认单人架势',
       '合击按双方同时起手、同帧英雄优先估算。16种奇波合击按唯一弹道发射时近身接触；夏儿取播放器0第40帧，播放器1第35帧的入口不明',
       '芃芃、姬瑟贝露按合击唯一伤害所在的未屏蔽组一生效估算；双方直接判定结束、奇波解除按键屏蔽且英雄允许全输入时尝试同角色衔接',
       '自动轴比较已评估候选；在后摇与交接后尝试等能量、产印、合击及各目标逐击减伤边界，短轴保留等待尝试邻位交换']},
@@ -139,7 +139,7 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
         ? result('已完整实现','静态定弦属性；相邻档变化和原始属性表分别校验') : result('未审','缺少相邻定弦对照');
       if(kind==='factor'&&row.reason==='因子静态属性映射'&&witness!==undefined&&execution[witness].paths.includes('panel')&&!/施放|触发|使用|冷却/.test(row.text))
         return result('已完整实现','本句仅常驻面板，已核槽位和移除对照');
-      if(isJoint) return result('已估算实现','合击独立面板及同档倍率已逐档执行，节点与额外削韧按推算');
+      if(isJoint) return result('已估算实现','合击独立面板及同档倍率已逐档执行，按节点提示估算，未叠加额外比例扣减');
       if(kind==='pet') return result('已估算实现',page==='毕业搭配'?'按一次轴首、指定前序和全中口径，治疗控制按条件列示':'按施放与命中时钟，未确定的额外接触或拾取不预付');
       if(hero) return result('已估算实现',page==='毕业搭配'?'主控按录入，支援按准备期；动作样本使用满库存':'角色逐档组装；自动候选有实队样本，反击、受击及外部条件须显式指定');
       return result('已估算实现',page==='毕业搭配'?'按试装或反事实样本核查；触发和受益者见条款依据':'按同档实装和事件规则核查，触发覆盖见单独样本');
@@ -180,6 +180,6 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
     counts:{build:count(rows.map(r=>r.build)),axis:count(rows.map(r=>r.axis)),systems:count(systems)},
     ledger:{scope:'仅统计 bd3269b 起登记在此清单的修复项。剩余数不包含未检查的机制、配置冲突或尚未验证的运行条件。',baseline:'bd3269b',initial,added:repairs.length-initial+open.size,closed,remaining:repairs.length-closed+open.size,open:[...open],repairs},
     limits:{isolated:manifest.review,missingTemplates,temporary,ambiguous,unreachable:assembly.unreachable,
-      assumptions:['匹配窗口尽早衔接、全中与召唤选招','等级与属性快照的实际来源、运行时覆盖','破架势节点方向、提示窗口与额外削韧','雾气首击后五秒、风舞逐击叠层、条件概率与奇波随搭档交接']},
+      assumptions:['匹配窗口尽早衔接、全中与召唤选招','等级与属性快照的实际来源、运行时覆盖','合击节点方向、提示窗口与强制状态入口','雾气首击后五秒、风舞逐击叠层、条件概率与奇波随搭档交接']},
     precision,systems,rows,execution,assembly:assembly.samples,abyss:abyss.results,groups:c.data.buffGroups,...rotation,problems};
 }

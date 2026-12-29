@@ -28,15 +28,14 @@ it('奇波特技与合击削韧保留开场特性，暴击分支不替换结算�
       const efficiency=bonus+(segments.length===1&&pet==='500064'?12.5:0);
       expect(calc.panel['222'],`${pet} ${segments.length}`).toBe((base['222']??0)+efficiency*100);
       const before=result.rows[row.index-1]?.enemies[0].toughness??waves[0].enemies[0].toughness;
-      if(segments.length===1){
-        expect(before-row.enemies[0].toughness).toBe(Math.round(base['230']*rate/10000*(1+(base['222']??0)/10000+efficiency/100)));
-      }else{
-        const hero=result.rows.find(r=>r.calculations?.[0]?.jointBreak!==undefined)!;
-        const prior=result.rows[hero.index-1].enemies[0].toughness;
-        expect(hero.calculations?.[0].jointBreak,`${pet} 单次击破`).toBe(prior);
-        expect(hero.enemies[0]).toMatchObject({toughness:0,broken:true});
-        expect(row.enemies[0]).toMatchObject({toughness:0,broken:true});
-        expect(calc.jointBreak).toBeUndefined();
+      const expected=Math.round(base['230']*rate/10000*(1+(base['222']??0)/10000+efficiency/100));
+      expect(before-row.enemies[0].toughness).toBe(expected);
+      if(segments.length===2){
+        const hero=result.rows.find(r=>r.skillId===joint.skillId)!;
+        expect(hero.enemies[0].broken).toBe(false);
+        expect(row.enemies[0].broken).toBe(false);
+        expect(calc.jointBreak).toBe(expected);
+        expect(calc.forcedBreak).toBeUndefined();
       }
     }
   }
@@ -414,8 +413,12 @@ it('窄束保留迅狼后续分支，首轮风刃接合击比原地等待更快�
     if(hp===25000) {
       const solo=simulateRotation({...config,segments:[wolf]});
       expect(solo.rows.at(-1)).toMatchObject({hit:14,timeMs:3947});
-      expect(best).toMatchObject({killed:true,killTimeMs:2584});
-      expect(replay.rows.at(-1)).toMatchObject({derived:'奇波合击',timeMs:2584});
+      // 6 发风刃后两段合击都未击破；余 3347，下一轮第二发击杀。
+      expect(best).toMatchObject({killed:true,killTimeMs:2947});
+      expect(replay.rows.slice(-4).map(r=>[r.timeMs,r.damage,r.enemies[0].hp,r.enemies[0].broken])).toEqual([
+        [2584,516,13564,false],[2584,10217,3347,false],[2917,1820,1527,false],[2947,1527,0,false],
+      ]);
+      expect(replay.rows.slice(-4,-2).map(r=>r.calculations![0].jointBreak)).toEqual([156,29]);
       expect(best.order[0]).toBe(wolf.id);
       expect(replay.rows.some(row=>row.derived==='奇波合击')).toBe(true);
     } else {

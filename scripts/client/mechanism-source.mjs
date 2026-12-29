@@ -46,7 +46,8 @@ export function collectMechanisms(db) {
   const residueAssets=[],residueParams=new Map();
   const secondList=new Map(),zeroDispatch=new Map();
   const effects=new Map(),contexts=new Map(),rings=[],bulletElements=[],collisions=[],triggerSkills=[],zeroConditions=[];
-  let row=0,track,behavior,slotCount=0;
+  const forceBreak=[];
+  let row=0,track,behavior,slotCount=0,specialStates=0;
   for(const [kind,source,id,path,state,type,via,text] of db.rows('precision-data')) {
     row++;
     if(state!=='OK') {
@@ -112,6 +113,12 @@ export function collectMechanisms(db) {
       continue;
     }
     if(kind!=='object') continue;
+    if(type.endsWith('.ConfigSpecialStateBehaviorData')) {
+      specialStates++;
+      const f=fields(text.split(';'));
+      if(+f.specialStateType===18) forceBreak.push({skill:+id,player:nums(path)[0],slot:nums(path)[1],frame:+f.startFrame,
+        enabled:track?.mute==='false'&&f.timelineGroupIndex===track.trackGroupIndex});
+    }
     if(path.endsWith('.get_changeProperty')) {
       const match=/^(.*)\.get_changePeopertyConditionArrayDatas\[(\d+)\]\.get_changeProperty$/.exec(path);
       const parent=match&&nodes.get(`${source}:${id}:${match[1]}`);
@@ -177,5 +184,5 @@ export function collectMechanisms(db) {
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
   const groups=Object.fromEntries([...new Set([...skills.keys(),...tracks.map(x=>x.skill)])].map(id=>[id,family(String(id))]));
   return {row,slotCount,diagnostics,secondList,zeroDispatch,heroes:heroes.map(h=>h.id),playable:[...playable],techniques:[...techniques],joint:[...joint],groups,
-    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,inventory,triggerSkills,zeroConditions,residueAssets,residueParams};
+    tracks,summons,bridges,shots,rings,bullets,collisions,bulletElements,inventory,triggerSkills,zeroConditions,residueAssets,residueParams,specialStates,forceBreak};
 }

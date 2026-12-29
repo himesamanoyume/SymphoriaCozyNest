@@ -76,6 +76,10 @@ function timeLimitReason(maxMs: number): string {
 }
 
 interface EnemyState extends RotationEnemy {
+  preBreakBp:number;
+  initialMax:number;
+  breakCount:number;
+  growthBp?:readonly number[];
   baseBreakDamage:number;
   instance: string;
   debuffs: Map<string, ActiveTimedBuff>;
@@ -305,14 +309,6 @@ export interface RotationRunnerSummary {
   invalidReason?: string;
 }
 
-/** 取偶五成双：游戏破架势扣槽使用银行家舍入，不平白多扣 1 点。 */
-function roundHalfToEven(value: number): number {
-  const floor = Math.floor(value);
-  const diff = value - floor;
-  if (Math.abs(diff - 0.5) < 1e-9) return floor % 2 === 0 ? floor : floor + 1;
-  return Math.round(value);
-}
-
 function normalizeBars(weights: number[] | undefined): number[] {
   const clean = (weights ?? []).map(Number).filter(value => Number.isFinite(value) && value > 0);
   return clean.length ? clean : [1];
@@ -356,8 +352,13 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data'], i
   const rageStages = profile?.rageStages ?? enemy.rageStages ?? [];
   const startStage = rageStages.find(stage => stage.trigger === 'start');
   const canBreak = enemy.toughnessMax > 0;
+  const packs=profile?.dynamicPacks;
+  const dynamic=enemy.dynamicToughnessEnabled ?? (data.dynamicToughness?.multiplayer.includes(enemy.sceneModeId??1) &&
+    (packs==='all' || (enemy.enemyPackId!==undefined && packs?.includes(enemy.enemyPackId))));
   const state: EnemyState = {
     ...enemy,
+    preBreakBp:profile?.preBreakBp??0, initialMax:enemy.toughnessMax, breakCount:0,
+    growthBp:dynamic?data.dynamicToughness?.growthBp:undefined,
     instance, debuffs: new Map(), ailments:new Map(),
     baseBreakDamage:profile?.breakDurationMs ? enemyBreakBonus : 0,
     breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
@@ -1018,36 +1019,35 @@ interface WeaknessChange {
 }
 
 // kinsAtkPoint 暂按剩余架势下穿节点打开一次机会，已破架势或复原后不沿用旧机会。
-// 原生 WeaknessPointChange：元素 useOneBreak 在动态架势关闭时，对已受损架势（或 forceBreak）直接清零；否则按取整值扣减，lockBreakWeakPoint 跳过普通扣减。
+// WeaknessPointChange 先判断目标强制状态，再判断元素。提示、预破阈值和动态成长互相独立。
+function preBreakThreshold(enemy:EnemyState) {
+  return Math.fround(Math.fround(enemy.preBreakBp/10000)*enemy.toughnessMax);
+}
+
 function applyWeaknessChange(enemy: EnemyState, amount: number, time: number, timerMs: number, oneBreak = false): WeaknessChange {
   const before = enemy.toughness;
-  if (enemy.rage) {
-    // 锁定下限只阻止继续扣减，不给已经低于下限的目标回填架势。
-    const floor=Math.fround(Math.fround(enemy.rage.breakFloor/10000)*enemy.toughnessMax);
+  const forced=oneBreak && !!enemy.forceBreak;
+  const instant=forced && ((!enemy.breakBlocked && !enemy.rage) || before<preBreakThreshold(enemy));
+  if (instant) enemy.toughness=0;
+  else if (forced || !enemy.lockBreakWeakPoint) {
+    // 强制写零绕开下限。普通写入保留小数，也不把已低于下限的架势补回去。
+    const floor=enemy.rage?Math.fround(Math.fround(enemy.rage.breakFloor/10000)*enemy.toughnessMax):0;
     enemy.toughness=Math.max(Math.min(before,floor),Math.fround(before-amount));
-    return {broken:false,before,after:enemy.toughness,instant:false,applied:enemy.toughness!==before};
-  }
-  const useOneBreak=oneBreak && !(enemy.dynamicToughnessEnabled??false);
-  let instant=false;
-  if (useOneBreak) {
-    if ((enemy.forceBreak??false) || enemy.toughnessMax > before) {
-      enemy.toughness=0;
-      instant=true;
-      if (enemy.forceBreak) enemy.forceBreak=false;
-    } else {
-      enemy.toughness=Math.max(0,Math.fround(before-amount));
-    }
-  } else if (!(enemy.lockBreakWeakPoint??false)) {
-    enemy.toughness=Math.max(0,Math.fround(before-amount));
+    if(enemy.forceBreak && enemy.toughness>preBreakThreshold(enemy)) enemy.forceBreak=false;
   }
   const applied=enemy.toughness!==before;
   if (enemy.toughness === 0 && before > 0) {
     enemy.jointUntil = 0;
     enemy.broken = true;
     enemy.brokenUntil = time + (enemy.breakDurationMs ?? ROTATION_BREAK_MS);
+    if(enemy.growthBp?.length) {
+      enemy.breakCount=Math.min(enemy.breakCount+1,enemy.growthBp.length);
+      const rate=Math.fround(enemy.growthBp[enemy.breakCount-1]/10000);
+      enemy.toughnessMax=Math.fround(enemy.initialMax*Math.fround(1+rate));
+    }
     return {broken:true,before,after:0,instant,applied};
   }
-  if (timerMs > 0 && enemy.joint?.points.some(point => {
+  if (timerMs > 0 && !enemy.rage && !enemy.breakBlocked && enemy.joint?.points.some(point => {
     const threshold = enemy.toughnessMax * point / 10000;
     return before > threshold && enemy.toughness <= threshold;
   })) enemy.jointUntil = time + timerMs;
@@ -1067,6 +1067,7 @@ function expireEnemies(state: SimState, timeMs: number): void {
       enemy.broken = false;
       enemy.brokenUntil = 0;
       enemy.toughness = enemy.toughnessMax;
+      if(enemy.toughness>preBreakThreshold(enemy)) enemy.forceBreak=false;
     }
   }
 }
@@ -2835,18 +2836,12 @@ export class RotationRunner {
             const earthBoost=earthCost && single.type==='normal' && end>=start+schedule!.paidAt! && end<start+schedule!.paidAt!+2000 ? 1+earthCost*0.2 : 1;
             const reduce=hitToughness(weak,breakPanel,current.stagger,single.element,enemy,part.heroLevel,earthBoost);
             const oneBreak=!!single.nativeElementId && this.oneBreak.has(single.nativeElementId);
-            const before=enemy.toughness;
-            // 原生 useOneBreak 分支优先清零已受损架势；动态架势、全满且未强制或狂暴时保留旧比例回退。
-            const instant=oneBreak && !(enemy.dynamicToughnessEnabled??false) &&
-              ((enemy.forceBreak??false)||enemy.toughnessMax>before) && !enemy.rage;
-            // elementFormula 223：奇波合击比例只在单次击破不生效时作为回退估算。
-            let extra = 0;
-            if (petStrike && jointPet && enemy.joint && !enemy.rage && hitIndex === 0 && !instant) {
-              extra = roundHalfToEven(enemy.toughnessMax * enemy.joint.toughnessRate / 10000 * jointPet.percent / 10000);
-              if (this.collectRows && extra>0) calculations[calculations.length - 1].jointBreak = Math.min(extra, Math.max(0, before - reduce));
+            const outcome=applyWeaknessChange(enemy, reduce, end, joint ? 0 : this.input.data.joint?.timerMs ?? 0, oneBreak);
+            if (this.collectRows && (joint||outcome.instant)) {
+              const calc=calculations[calculations.length-1];
+              calc.jointBreak=outcome.before-outcome.after;
+              if(outcome.instant) calc.forcedBreak=true;
             }
-            const outcome=applyWeaknessChange(enemy, reduce + extra, end, joint ? 0 : this.input.data.joint?.timerMs ?? 0, oneBreak);
-            if (this.collectRows && outcome.instant) calculations[calculations.length - 1].jointBreak = Math.round(outcome.before - outcome.after);
             if (outcome.broken) brokenTargets.push(enemy.instance);
           }
           if (enemy.alive) syncEnemyBars(enemy,end,this.input.effects);

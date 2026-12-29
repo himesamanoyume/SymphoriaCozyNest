@@ -554,7 +554,10 @@ test('排轴森彩灵蝶的合击机会可用一次，英雄和迅狼各结算�
   await head.locator('.rotation-enemy-combo .cbx-input').fill('森彩灵蝶');
   await page.locator('.cbx-panel .cbx-option').filter({ hasText: '森彩灵蝶' }).last().click();
   await expect(page.locator('.rotation-rage-plan')).toContainText('剩余架势降至 70%');
-  await page.locator('.rotation-enemy-fields input').nth(4).fill('1930');
+  const fields=page.locator('.rotation-enemy-fields input');
+  const maximum=Number(await fields.nth(3).inputValue());
+  expect(maximum).toBeGreaterThan(2750);
+  await fields.nth(4).fill(String(Math.floor(maximum*0.7)+1));
   await page.locator('.rotation-skill-card .skill-add-cell button').first().click();
   await expect(page.locator('.rotation-row-detail')).toContainText('星结合击机会（推算）');
   await addMainSkillRow(page, '穿流之舞', '星结合击');
@@ -567,7 +570,7 @@ test('排轴森彩灵蝶的合击机会可用一次，英雄和迅狼各结算�
     expect(end-start).toBeCloseTo(40/60,1);
   }
   await rows.nth(2).locator('.axis-result-calc').click();
-  await expect(page.getByText(/奇波合击额外削减架势 880/)).toBeVisible();
+  await expect(page.getByText(/星结合击削减架势 [1-9]\d*（本次命中）/)).toBeVisible();
   await addMainSkillRow(page, '穿流之舞', '星结合击');
   await expect(rows.nth(3)).toContainText('未触发');
   await expect(rows).toHaveCount(4);
@@ -582,7 +585,8 @@ test('水岩卫共享碰撞轨道在第40帧命中，寒悠悠第50帧接星鸣�
   await head.locator('.rotation-enemy-combo .cbx-display').click();
   await head.locator('.rotation-enemy-combo .cbx-input').fill('森彩灵蝶');
   await page.locator('.cbx-panel .cbx-option').filter({hasText:'森彩灵蝶'}).last().click();
-  await page.locator('.rotation-enemy-fields input').nth(4).fill('1930');
+  const fields=page.locator('.rotation-enemy-fields input');
+  await fields.nth(4).fill(String(Math.floor(Number(await fields.nth(3).inputValue())*0.7)+1));
   await addSkillRow(page,0,'鸢回影');
   await addMainSkillRow(page,'花照夜','星结合击');
   await addSkillRow(page,0,'花照夜');

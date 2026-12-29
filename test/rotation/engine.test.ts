@@ -299,7 +299,8 @@ describe('排轴模拟', () => {
     ...data, weakBreak: { 99: 10000, 107001148: 4166, 500001017: 1000 },
     oneBreak: [107001148, 500001017], recovery: {},
     joint: { timerMs: 10000, pets: {}, skills: {} },
-    enemyPhases: { boss: { hpBars: [1], rageStages: [], joint: { points: [7000], toughnessRate: 8000 } } },
+    dynamicToughness:{multiplayer:[2],growthBp:Array.from({length:10},(_,i)=>(i+1)*6000)},
+    enemyPhases: { boss: { hpBars: [1], rageStages: [], preBreakBp:2500,dynamicPacks:[11],joint: { points: [7000], toughnessRate: 8000 } } },
   };
   const jointActor: RotationActorBuild = { ...actors[0], skills: { starSkillId: 'star' }, jointPet: {
     percent: 4000, part: segment('pet', { skillId: '50000112', source: 'pet', panel: { '1': 200, '230': 160 },
@@ -311,34 +312,56 @@ describe('排轴模拟', () => {
   const jointInput = { actors: [jointActor], effects: [], data: jointData,
     waves: [{ id: 'w', name: '首领', gapMs: 0, enemies: [enemy('boss', 100000, { toughnessMax: 2750, toughness: 2300, canBreak: true })] }] };
 
-  it('合击节点只开放一次，英雄与奇波用各自面板，单次击破首击清零，星鸣冷却独立', () => {
+  it('合击节点只开放一次，双方按各自面板扣减，星鸣冷却独立', () => {
     const result = simulateRotation({ ...jointInput, segments: [joint, open, joint, joint] });
     expect(result.rows.map(r => r.damage)).toEqual([0, 1000, 840, 200, 0]);
     expect(result.rows[0].skipped).toContain('没有星结合击机会');
     expect(result.rows[1].enemies[0].jointRemainingMs).toBe(10000);
-    expect(result.rows[2].enemies[0].broken).toBe(true);
-    expect(result.rows[2].enemies[0].toughness).toBe(0);
-    expect(result.rows[2].calculations?.[0].jointBreak).toBe(1925);
-    expect(result.rows[3].enemies[0].broken).toBe(true);
-    expect(result.rows[3].enemies[0].toughness).toBe(0);
-    expect(result.rows[3].calculations?.[0].jointBreak).toBeUndefined();
+    expect(result.rows[2].enemies[0]).toMatchObject({broken:false,toughness:1769});
+    expect(result.rows[2].calculations?.[0].jointBreak).toBe(156);
+    expect(result.rows[3].enemies[0]).toMatchObject({broken:false,toughness:1753});
+    expect(result.rows[3].calculations?.[0].jointBreak).toBe(16);
     expect(result.rows[3].skillStates?.[0].starRemainingMs).toBe(16000);
     expect(result.rows[3].energy[0].pet).toBe(0);
     expect(result.rows[4].skipped).toContain('没有星结合击机会');
     expect(result.killTimeMs).toBe(2000);
   });
 
-  it('动态架势开启时合击回退普通削减，锁定普通削韧不改变已受损架势', () => {
+  it('动态架势与强制击破相互独立，锁定普通削韧不改变已受损架势', () => {
     const dynamic = [{ ...jointInput.waves[0], enemies: [{ ...jointInput.waves[0].enemies[0], dynamicToughnessEnabled: true }] }];
     const result = simulateRotation({ ...jointInput, waves: dynamic, segments: [open, joint] });
     expect(result.rows[1].enemies[0]).toMatchObject({ broken: false, toughness: 1925 - 156 });
-    expect(result.rows[1].calculations?.[0].jointBreak).toBeUndefined();
-    expect(result.rows[2].enemies[0]).toMatchObject({ broken: false, toughness: 1925 - 156 - 16 - 880 });
-    expect(result.rows[2].calculations?.[0].jointBreak).toBe(880);
+    expect(result.rows[1].calculations?.[0].jointBreak).toBe(156);
+    expect(result.rows[2].enemies[0]).toMatchObject({ broken: false, toughness: 1753 });
+    expect(result.rows[2].calculations?.[0].jointBreak).toBe(16);
     const locked = [{ ...jointInput.waves[0], enemies: [{ ...jointInput.waves[0].enemies[0], lockBreakWeakPoint: true }] }];
     const lockedResult = simulateRotation({ ...jointInput, waves: locked, segments: [open] });
     expect(lockedResult.rows[0].enemies[0]).toMatchObject({ broken: false, toughness: 2300 });
     expect(lockedResult.rows[0].enemies[0].jointRemainingMs).toBeUndefined();
+  });
+
+  it('强制标志与单次击破必须同时存在，受限时严格低于预破值才强设，恢复清除标志',()=>{
+    const hit={...joint,kind:'普攻',skillId:'test'};
+    for(const [forceBreak,breakBlocked,toughness,expected] of [
+      [false,false,249,93],[true,true,250,94],[true,true,249,0],[true,false,300,0],
+    ] as const){
+      const target=enemy('boss',1e6,{toughness,toughnessMax:1000,canBreak:true,breakBlocked,forceBreak,breakDurationMs:900});
+      const r=simulateRotation({...jointInput,waves:[{...jointInput.waves[0],enemies:[target]}],segments:[hit,hit]});
+      expect(r.rows[0].enemies[0].toughness).toBe(expected);
+      if(!expected) {
+        expect(r.rows[0].calculations![0].forcedBreak).toBe(true);
+        expect(r.rows[1].enemies[0].toughness).toBe(844);
+      }
+    }
+  });
+
+  it('逐目标按多人场景和敌人包选择动态曲线，十次封顶，复原按新上限',()=>{
+    const variants=[{sceneModeId:2,enemyPackId:11},{sceneModeId:1,enemyPackId:11},{sceneModeId:2,enemyPackId:12},{sceneModeId:2},{}];
+    const enemies=variants.map((v,i)=>enemy('boss',1e6,{...v,id:String(i),toughness:100,toughnessMax:100,canBreak:true,breakDurationMs:900}));
+    const smash={...open,cooldownMs:0,targets:5,panel:{...open.panel,'230':1000}};
+    const r=simulateRotation({...jointInput,waves:[{...jointInput.waves[0],enemies}],segments:[...Array(11).fill(smash),segment('after',{targets:5})]});
+    expect(r.rows.map(row=>row.enemies[0].toughnessMax)).toEqual([160,220,280,340,400,460,520,580,640,700,700,700]);
+    expect(r.rows.at(-1)!.enemies.map(e=>e.toughness)).toEqual([700,100,100,100,100]);
   });
 
   it('合击机会到期、无奇波、没有节点或已击破时不能施放；克隆独立消费', () => {

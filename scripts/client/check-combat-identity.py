@@ -290,7 +290,31 @@ def verify_framework(root, methods, tables):
         operation(0x1e0776e,'mov','dword ptr [rax + 0x16c], ebx')
         for addr,slot in [(0x68d61f8,27),(0x68d621e,2),(0x68d623a,26),(0x68d6258,28),(0x68d6273,25),(0x68d62c2,29)]:
             operation(addr,'mov',f'ecx, {hex(slot) if slot>9 else slot}')
+        # The implementation table is not the interface vtable. Match the local group,
+        # its field readers and their method references independently of the setter.
+        check(list(main[45075:45080])==[0x17dcf30,0x17dcc20,0x17dc190,0x17dbbf0,0x17dc650],'weakness adapter group')
+        for ref,sites in [(0x10e98f88,(0x1806cc5,0x17dcfdc)),(0x10e8ab68,(0x1805745,0x17dc23c)),
+                          (0x10e8d908,(0x1805a85,0x17dc6fc)),(0x10e89498,(0x1805595,))]:
+            for site in sites:
+                ins=instructions(site,7)[0]
+                check(ins.mnemonic=='mov' and site+ins.size+ins.disp==ref,'weakness reader '+hex(site))
+        operation(0x17dbc71,'mov','rax, qword ptr [rbx + 0x290]')
+        operation(0x17dbc87,'jmp','0x1828460')
+        operation(0x18284a1,'cmp','dword ptr [rbx + 0x64], 0')
+        operation(0x18284a5,'sete','al')
+        for site in [0x193174e,0x1932196,0x19324d8,0x1934956]: operation(site,'call','0x1826590')
+        operation(0x1932fb1,'call','0x3da31e0')
+        operation(0x1932fc6,'call','0x3da20e0')
+        for site in [0x17f520f,0x180701f]: operation(site,'mov','dword ptr [rdi + 0xd8], ebx')
+        operation(0x1803bbe,'movss','dword ptr [rbx + 0x4c], xmm0')
+        operation(0x1804349,'jne','0x18043c7')
+        operation(0x180446b,'comiss','xmm6, xmm0')
+        operation(0x68d620f,'test','al, al')
+        operation(0x68d6211,'je','0x68d62bb')
         operation(0x68d622d,'je','0x68d62bb')
+        operation(0x68d6260,'movaps','xmm6, xmm0')
+        operation(0x68d6280,'comiss','xmm6, xmm0')
+        operation(0x68d62a4,'call','0x17168a0')
         operation(0x68d626a,'jne','0x68d62ab')
         operation(0x68d6283,'ja','0x68d62ab')
         operation(0x68d62b6,'xorps','xmm6, xmm6')
@@ -514,6 +538,13 @@ def verify_framework(root, methods, tables):
         operation(0x1803e69,'movss','dword ptr [rdi + 0x44], xmm6')
         operation(0x1fb7015,'xorps','xmm0, xmm0')
         operation(0x68d130c,'or','ecx, ebp')
+        for addr,slot in [(0x68d12d7,9),(0x68d12fc,59),(0x68d1334,32),(0x68d137d,4),(0x68d1394,4),(0x68d13b3,10)]:
+            operation(addr,'mov',f'ecx, {hex(slot) if slot>9 else slot}')
+        operation(0x68d130e,'jne','0x68d1372')
+        operation(0x68d1374,'je','0x68d13a3')
+        operation(0x68d13e0,'call','0x68d1070')
+        operation(0x68d13fd,'call','0x68c4e80')
+        operation(0x68d1408,'je','0x68d145a')
         operation(0x18ea6ed,'je','0x18ea6fc')
         operation(0x18f9143,'cmp','dword ptr [rax + 0x34], 2')
         operation(0x18f547d,'cmp','dword ptr [rcx + 0x34], 2')
@@ -535,6 +566,13 @@ def verify_framework(root, methods, tables):
                             (0x6280fbb,0x6281b70),(0x628101b,0x4159810)]:
             operation(addr,'call',hex(callee))
         operation(0x6281c6c,'mov','edx, dword ptr [rbx + 0x18]')
+        operation(0x6281c9e,'mov','eax, 1')
+        for addr,col in [(0x41598a4,3),(0x4159954,4),(0x4159ab4,5)]: operation(addr,'mov',f'r8d, {col}')
+        operation(0x4234ab6,'call','0x41598c0')
+        operation(0x646b98a,'call','0x4159a20')
+        operation(0x1ac2c60,'cmp','ebx, 0x6b')
+        operation(0x1ac2c63,'je','0x1ac2d01')
+        operation(0x1ac1ac6,'call','0x18026f0')
         operation(0x6281025,'cmp','eax, 1')
         operation(0x1ac07cd,'je','0x1ac07e4')
         operation(0x1ac07e1,'xor','bl, 1')

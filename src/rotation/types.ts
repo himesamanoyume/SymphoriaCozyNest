@@ -29,6 +29,9 @@ export interface RotationRageStage {
 }
 
 export interface RotationEnemyPhaseData {
+  preBreakBp?: number;
+  /** 同一敌人的全部包跟随多人开关，或仅列出的包跟随。 */
+  dynamicPacks?: 'all' | number[];
   breakDurationMs?: number;
   /** kinsAtkPoint 和 WP_BREAK_TOUGH，均保留万分比原值。 */
   joint?: { points: number[]; toughnessRate: number };
@@ -43,6 +46,7 @@ export interface RotationData {
   skills: Record<string, RotationTiming>;
   weakBreak: Record<string, number>;
   oneBreak?: number[];
+  dynamicToughness?: {multiplayer:number[];growthBp:number[]};
   /** 元素配置的 SP 回复：[角色 SP/10000, 奇波 SP/10000, 间隔毫秒]。 */
   recovery?: Record<string, [number, number, number]>;
   /** 奇波特技能量：key 为特技 skillId。 */
@@ -112,10 +116,13 @@ export interface RotationEnemy {
   broken: boolean;
   brokenUntil: number;
   breakDurationMs?: number;
-  /** 原生动态架势开关（默认关闭，不暴露页面控件）。 */
+  sceneModeId?: number;
+  enemyPackId?: number;
+  /** 已知运行状态优先。普通存档未指定场景，按缺省单人键处理。 */
   dynamicToughnessEnabled?: boolean;
-  /** 原生 forceBreak 标志：单次击破即使架势未受损也直接清零。 */
+  /** 独立的特殊状态；跨过合击提示节点不会授予此标志。 */
   forceBreak?: boolean;
+  breakBlocked?: boolean;
   /** 原生 lockBreakWeakPoint 标志：普通削韧保持当前架势。 */
   lockBreakWeakPoint?: boolean;
   enraged: boolean;
@@ -359,6 +366,7 @@ export interface RotationRowCalculation {
   expected: number;
   actual: number;
   jointBreak?: number;
+  forcedBreak?: boolean;
   rageReduction?: number;
   rageCustom?: boolean;
   panel: Record<string, number>;

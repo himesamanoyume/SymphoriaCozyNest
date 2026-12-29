@@ -349,6 +349,15 @@ for (const {get_id: id, get_propertyId: property, technique: techniqueId, joint:
   if (jointPets[id] || !techniqueId || !Number.isFinite(percent)) throw Error(`特技或合击归属不完整 ${id}`);
   jointPets[id] = { skillId, techniqueId, title: skillNames.get(skillId), techniqueTitle: skillNames.get(techniqueId), percent, levels: unlocks.get(id) };
 }
+const sceneModes=cn.table('scene_mode');
+if(sceneModes.columns.map(c=>c.name).join()!=='id,dungeonTypeId,sceneTypeId,isMultiPlay,isTimeStop,skipEnterBattleStory' ||
+   sceneModes.rows.find(r=>r.id===1)?.isMultiPlay!==0) throw Error('场景模式列或缺省键变化');
+const multiplayer=sceneModes.rows.filter(r=>r.isMultiPlay===1).map(r=>r.id);
+const growthBp=Array.from({length:10},(_,i)=>(i+1)*6000);
+const expected=growthBp.map((value,i)=>`${i+1}#${value}`).join('|');
+for(const pack of cn.table('enemy_pack').rows) {
+  if(![0,1].includes(pack.EnableDynamicToughness)||pack.Nmax!==(pack.EnableDynamicToughness?expected:'')) throw Error(`动态架势曲线变化 ${pack.id}`);
+}
 const enemyPhases = {};
 for (const row of rows('enemy')) {
   const id = row[0], f = fields(row);
@@ -498,6 +507,7 @@ const data = {
   skills: timings,
   weakBreak,
   oneBreak: [...oneBreak].sort((a,b)=>a-b),
+  dynamicToughness:{multiplayer,growthBp},
   recovery,
   petEnergy,
   petTechniques,
@@ -542,6 +552,7 @@ if (outFile === 'public/data/rotation.json') {
     manifest.hashes[key] = hash(JSON.stringify(payload));
   }
   manifest.hashes.shared = sharedHash;
+  manifest.hashes.rotation = hash(JSON.stringify(data));
   manifest.batch = hash(JSON.stringify(manifest.hashes));
   writeFileSync(path, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
   writeFileSync('src/data/combat-rules.json', JSON.stringify(shared) + '\n', 'utf8');

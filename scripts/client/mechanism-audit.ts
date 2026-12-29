@@ -151,7 +151,16 @@ const packsByEnemy=group(packRows,row=>String(row.enemyId));
 const dynamicTargets=cn('enemy').filter(e=>enemies.has(+e.id)&&enemySource.get(+e.id)?.isCanBreak==='true').map(e=>({
   id:+e.id,modes:unique((packsByEnemy.get(String(e.id))??[]).map(p=>+p.EnableDynamicToughness)).sort(),
 }));
-const dynamicToughness={steps:dynamicSteps,packages:distribution(packRows,p=>String(p.EnableDynamicToughness)),
+const scenes=cn('scene_mode'),multiplayer=scenes.filter(s=>+s.isMultiPlay===1).map(s=>+s.id);
+verify(scenes.length===34&&same(multiplayer,[2,8,11,13,20,21,22,24,25])&&same(data.dynamicToughness?.multiplayer,multiplayer)&&
+  same(data.dynamicToughness?.growthBp,dynamicSteps.map(x=>x[1])),'场景多人标志与动态上限');
+for(const {id,modes} of dynamicTargets) {
+  const phase=data.enemyPhases![id],packs=packsByEnemy.get(String(id))??[];
+  verify(phase.preBreakBp===Number(enemySource.get(id)?.breakPoint)&&[2500,2750].includes(phase.preBreakBp),`预破阈值 ${id}`);
+  verify((phase.dynamicPacks==='all')===(modes.length===1&&modes[0]===1)&&packs.every(p=>
+    (phase.dynamicPacks==='all'||!!phase.dynamicPacks?.includes(+p.id))===(+p.EnableDynamicToughness===1)),`动态架势包归属 ${id}`);
+}
+const dynamicToughness={multiplayer,steps:dynamicSteps,packages:distribution(packRows,p=>String(p.EnableDynamicToughness)),
   targets:distribution(dynamicTargets,t=>t.modes.join(',')||'无包'),records:dynamicTargets};
 const enemyRecords=cn('enemy').map(e=>{
   const id=+e.id,phase=data.enemyPhases![id],hp=nums(String(e.hpIndex)),points=nums(String(e.kinsAtkPoint));
@@ -347,7 +356,10 @@ const heroFlags=raw.heroes.map(id=>{
 });
 const selected=new Set([...heroFlags.map(v=>v.element),...Object.values(data.joint!.skills).map(v=>v.elementId)]);
 const otherFlags=[...oneBreak].filter(([id,on])=>on&&!selected.has(id)).map(([id])=>id).sort();
-const breakFlags={total:oneBreak.size,enabled:[...oneBreak.values()].filter(Boolean).length,heroFlags,otherFlags,
+const owners18=cn('enemy').filter(e=>nums(String(e.passiveSkillList)).includes(40001100)).map(e=>+e.id);
+verify(raw.specialStates===12249&&same(raw.forceBreak,[{skill:40001100,player:0,slot:1,frame:2,enabled:true}])&&
+  same(owners18,[400068])&&!data.enemyPhases![400068].joint,'强制击破独立行为与持有者');
+const breakFlags={specialStates:raw.specialStates,forceBreak:raw.forceBreak,owners18,total:oneBreak.size,enabled:[...oneBreak.values()].filter(Boolean).length,heroFlags,otherFlags,
   petSkills:raw.joint.length,thresholds:distribution(dynamicTargets,t=>String(enemySource.get(t.id)?.breakPoint))};
 verify(same(otherFlags,[500024111,500039017,500065004,500082006,500264015]),'其他单次击破标记');
 verify(packRefs(112001260)==='11200113:0:234,11200113:0:240'&&object(112001260).consume==='true'&&

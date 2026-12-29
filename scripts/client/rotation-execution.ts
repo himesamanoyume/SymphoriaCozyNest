@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { bridgeWindows, contactFrames, jointInputFrames, repeatWindows } from '../../src/data/combatRules';
+import { bridgeWindows, contactFrames, jointInputFrames, levelPressure, repeatWindows } from '../../src/data/combatRules';
 import { techniqueTiming } from '../../src/combat/rules/petHits';
 import type { HeroSkillSelections, TeamMemberState } from '../../src/combat/contracts';
 import { parseAxisShare } from '../../src/logic/axis';
@@ -225,20 +225,26 @@ export async function probeRotation(c:Catalog) {
     if (heroHit?.timeMs!==open.durationMs+667 || jointMs!==offset || team.actors[0].jointPet?.part.durationMs!==duration ||
       j.killTimeMs!==open.durationMs+Math.max(joint.durationMs,duration)) problems.push(`${key} 合击时序错误 ${jointMs}/${offset}，结束 ${j.killTimeMs}`);
     const linked=strikes[0]?.calculations?.[0];
-    const heroLinked=heroHit?.calculations?.[0];
-    const clearRow=[heroHit,strikes[0]].find(x=>x?.calculations?.[0]?.jointBreak!==undefined);
-    const clearBreak=clearRow?.calculations?.[0]?.jointBreak;
-    const clearBefore=clearRow ? j.rows[j.rows.indexOf(clearRow)-1]?.enemies[0]?.toughness : undefined;
-    const cleared=!!clearRow && (typeof clearBreak==='number' && clearBreak>0 && clearBreak===clearBefore);
+    // 107001 的英雄合击与奇波合击不保证谁先命中。按每击前的架势和来源等级独立反算。
+    const reductions=[heroHit,strikes[0]].map((row,n)=>{
+      const calc=row?.calculations?.[0];
+      if(!row||!calc)return null;
+      const before=j.rows[row.index-1].enemies[0].toughness;
+      const bp=n?1000:4166, panel=calc.panel, f=Math.fround;
+      const base=f(f(bp/10000)*f(panel['230']));
+      const exact=f(f(base*f(1+(panel['222']??0)/10000))*f(levelPressure(60-(n?level:100),true)));
+      const whole=Math.floor(exact),expected=exact-whole===0.5?whole+whole%2:Math.round(exact);
+      if(calc.forcedBreak||calc.jointBreak!==expected||row.enemies[0].broken||row.enemies[0].toughness!==before-expected)
+        problems.push(`${key} ${n?'奇波':'英雄'}合击削韧 ${calc.jointBreak}/${expected} ${before}→${row.enemies[0].toughness}`);
+      return expected;
+    });
     if(!j.completed||strikes.length!==1||strikes[0].skillId!==link.skillId||linked?.result.component.ratio!==data.joint!.skills[link.skillId].ratios[i]
-      || !heroHit || heroHit.enemies[0].toughness!==0 || !heroHit.enemies[0].broken ||
-      strikes[0].enemies[0].toughness!==0 || !strikes[0].enemies[0].broken || !cleared ||
-      ([heroLinked,linked].filter(x=>x?.jointBreak!==undefined).length!==1)) problems.push(`${key} 合击 ${clearBreak}/${clearBefore} ${strikes[0]?.enemies[0]?.toughness}`);
+      || reductions.includes(null)) problems.push(`${key} 合击缺少独立命中`);
     if(!data.oneBreak?.includes(data.joint!.skills[link.skillId].elementId) ||
        !data.oneBreak?.includes(team.actors[0].jointPet?.part.component.nativeElementId??NaN)) problems.push(`${key} 奇波合击单次击破标志`);
     petRuns.push({id,level,tier:i+1,skill:pet.skillId,damage:r.totalDamage,rows:r.rows.length,first:first?.timeMs,duration:pet.durationMs,directMs:expected,mixedMs:mixed,
       energy:first?.energy[0],cooldown:first?.skillStates?.[0].petRemainingMs,marks:r.rows.at(-1)?.marks,
-      joint:link.skillId,jointFrame:frame,launchFrame:flight,jointMs,jointDuration:duration,jointDamage:strikes[0]?.damage,extra:clearBreak});
+      joint:link.skillId,jointFrame:frame,launchFrame:flight,jointMs,jointDuration:duration,jointDamage:strikes[0]?.damage,reductions});
   }
   const real=assembleTeam(c,[member('107001',6,'500001'),member('108002',6,'500602'),member('101014',6,'500249')]);
   const open=real.actions.find(a=>a.actor===0&&a.kind==='星鸣技'&&!a.requirePayment)!;
