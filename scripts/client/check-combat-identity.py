@@ -92,6 +92,7 @@ def verify_framework(root, methods, tables):
         fields={'DamageType_StackOverLimit':0x5c,'DEF':0x68,'PIERCING':0x70,'PERPIERCING':0x78,
                 'SHOOT_DMGUP':0x90,'SUFFER_DMGDOWN':0x94,'SHOOT_HEALUP':0x98,'SUFFER_HEALUP':0x9c,
                 'WP_BREAK_DMGUP':0xb8,'WP_BREAK_DIRECT_DMGUP':0xbc,'ETag_System':0x180,
+                'RESTRAINT_DAMAGE_RATE':0x11c,'BE_RESTRAINT_DAMAGE_RATE':0x120,
                 'MASTERY':0xe4,'MASTERY_CONSTANT':0x170,'MASTERY_CONSTANT_1':0x174}
         for field, offset in fields.items():
             a=mapping['get_'+field]
@@ -152,6 +153,42 @@ def verify_framework(root, methods, tables):
             gameplay[owner+'.'+name]=hex(address)
 
         locate('FormulaUtility','Calculate',207,0x2042e00)
+        for method,entry in zip([m for m in methods if m['owner']==WORLD+'FormulaUtility' and m['name']=='Restraint'],
+                                [0x2044830,0x2044aa0],strict=True):
+            check(main[int(method['token'],16)-0x06000001-207]==entry and entry in starts,'Restraint overload')
+            gameplay['FormulaUtility.Restraint('+method['params'][0]+')']=hex(entry)
+        operation(0x68d48f1,'mov','ecx, 8')
+        operation(0x68d4901,'call','0x5419b0')
+        operation(0x68caa9a,'call','0x68d4860')
+        operation(0x1e0f2f0,'call','0x1d9f810')
+        operation(0x1e0f303,'call','0x3e494a0')
+        operation(0x1e0f3ed,'call','0x1830c80')
+        operation(0x1e0f3fd,'divss','xmm0, xmm7')
+        operation(0x1e0f401,'addss','xmm6, xmm0')
+        for site in (0x204499b,0x2044ba7,0x2044be5,0x2044c32):operation(site,'call','0x3e494a0')
+        operation(0x3e49503,'jmp','0x3e4a4b0')
+        operation(0x3e49512,'jmp','0x3e4abe0')
+        operation(0x3e4a564,'mov','r8d, 0xd')
+        operation(0x3e4ac94,'mov','r8d, 0xc')
+        operation(0x1d9f8c1,'xor','al, al')
+        for addr in (0x2044a47,0x2044c99):operation(addr,'call','0x1830c80')
+        operation(0x1830d18,'shl','eax, cl')
+        operation(0x1830d1a,'test','edx, eax')
+        check(struct.unpack('<f',pe.get_data(0x20449b6+instructions(0x20449ae,8)[0].disp,4))[0]==10000,'restraint denominator')
+        for addr in (0x2044a57,0x2044ca9):
+            operation(addr,'divss','xmm0, xmm7')
+            operation(addr+4,'addss','xmm6, xmm0')
+        operation(0x1e06992,'mov','dword ptr [rax + 0x11c], 0xe8')
+        operation(0x1e06a04,'mov','dword ptr [rax + 0x120], 0xe9')
+        operation(0x68cab08,'comiss','xmm9, xmm7')
+        operation(0x68cab1a,'jbe','0x68cacc3')
+        operation(0x68cab95,'mov','eax, dword ptr [rcx + 0x11c]')
+        operation(0x68cabb0,'call','0x68d1210')
+        operation(0x68cac24,'mov','ebx, dword ptr [rax + 0x120]')
+        operation(0x68cacb0,'call','0x56ca50')
+        operation(0x68cacbe,'addss','xmm13, xmm11')
+        operation(0x68cacc3,'addss','xmm9, xmm8')
+        operation(0x68cacc8,'addss','xmm9, xmm13')
         operation(0x20430eb,'call','0x68c7aa0')
         for owner, name, entry, site in [('DamageElement','Execute',0x190b800,0x190bb7c),
                                          ('DotDamageElement','ExecuteDamage',0x1912eb0,0x1913197),
@@ -176,6 +213,23 @@ def verify_framework(root, methods, tables):
         locate('BaseElement','DoSnapshot',137,0x18b2680)
         locate('BaseElement','TrySnapshot',137,0x18ba610)
         locate('BaseElement','RemoveSnapShot',137,0x18b8f70)
+        for name,entry in [('get_p_attackerData',0x18bc0d0),('get_p_executeData',0x18bc2a0),('get_p_sourceData',0x18bc420),
+                           ('get_snapshot',0x18bc760),('get_snapshotKey',0x18bc710),('get_inheritSnapshot',0x18bbc00),
+                           ('ExecuteEffect',0x18b2810),('InitEffect',0x18b5a40),('Execute',0x18b37a0)]:
+            locate('BaseElement',name,134,entry)
+        for i,(name,entry,site,fetch,read) in enumerate([
+            ('Attacker',0x18b69d0,0x18b2765,0x18b276d,0x18bc0d0),('Executor',0x18b6a50,0x18b27ae,0x18b27b6,0x18bc2a0),
+            ('Source',0x18b6ad0,0x18b2789,0x18b2791,0x18bc420),('SourcePlayer',0x18b6b50,0x18b27d3,0x18b27db,0x18bc420)]):
+            locate('BaseElement','Lens.Framework.Utility.IFormulaElement.Get'+name+'EntityID',137,entry)
+            operation(entry+0x6a,'mov',f'eax, dword ptr [rbx + {hex(72+i*4)}]')
+            operation(site,'mov',f'ebx, dword ptr [rdi + {hex(72+i*4)}]')
+            operation(fetch,'call',hex(read))
+        operation(0x18b26f5,'movzx','eax, byte ptr [rdi + 0x188]')
+        operation(0x18b2742,'movzx','eax, byte ptr [rdi + 0x198]')
+        operation(0x18b274b,'jne','0x18b2765')
+        operation(0x18ba6d8,'mov','rax, qword ptr [rdi + 0x190]')
+        operation(0x18b33fc,'call','0x18b2680')
+        operation(0x18b357a,'call','0x18b5a40')
         locate('SnapshotPropertyManager','HasSnapshot',199,0x1fb8200)
         locate('SnapshotPropertyManager','AddSnapshot',199,0x1fb60f0)
         locate('SnapshotPropertyManager','RemoveSnapShot',199,0x1fb8430)

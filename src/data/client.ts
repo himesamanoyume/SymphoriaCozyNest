@@ -45,7 +45,7 @@ export async function fetchJSON<T>(url: string): Promise<T> {
       if (actual !== hashes[name]) throw new DataVersionError(name);
     }
   }
-  // rotation 有单独的数据契约与指纹检查，由其加载器在通过后通知。
+  // rotation 还需核对共享规则与数据契约，由其加载器在通过后通知。
   if (name && name !== 'rotation') combatResourceReady(name);
   return data as T;
 }

@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {damageScalars,DEFAULT_TARGET} from '../../src/logic/damage';
+import {computeDamage,damageScalars,DEFAULT_TARGET,elementAdvantage} from '../../src/logic/damage';
 import type {DamageComponent} from '../../src/logic/skills';
 import {expectedFromDmg,packPanel,packRequestsInto} from '../../src/logic/damageBatch';
 
@@ -26,6 +26,26 @@ it('暴击与普通各自保底，破架势在保底后才增幅，微小真实�
 // 固定当前估算的可观察结果，不能据此断言客户端采用同一公式。
 const hit:DamageComponent={key:'probe',name:'算例',label:'算例',basis:'ATK',category:'普攻',element:'火',type:'normal',ratio:100,hits:1,canCrit:true,sourceText:''};
 const target={...DEFAULT_TARGET,level:100,suppression:false,defense:0};
+
+it('按目标属性位去重，克制抵消后仅净正值加算双方的修正各一次',()=>{
+  const panel={1:1000,232:800,233:9000};
+  const requests=[['木','冰','木'],['冰'],['水','木'],['地','水']].map(elements=>({
+    target:{...target,advantage:elementAdvantage('火',elements),receivedRestraintBp:-300},component:hit,panel,heroLevel:100,mods:{vulnerability:20},
+  }));
+  const packed=new Float32Array(64);
+  packRequestsInto(requests,packed);
+  for(const [i,r] of requests.entries()) {
+    const factor=[1.55,1.30,1,0.5][i];
+    expect(packPanel(r).advMul).toBe(Math.fround(factor));
+    expect(packed[i*16+12]).toBe(Math.fround(factor));
+    expect(packed[i*16+15]).toBe(Math.fround(1.2));
+    for(const type of ['normal','overload','true'] as const) {
+      const d=computeDamage({...hit,type},panel,100,r.target,r.mods);
+      expect(d.normal).toBe(type==='true'?1000:[1860,1560,1200,600][i]);
+      expect(d.steps.some(s=>s.expr.includes('来源 8% + 目标 -3%'))).toBe(i<2&&type!=='true');
+    }
+  }
+});
 
 it('逐步单精度保留半点两侧差异，暴击必须在克制之前乘入',()=>{
   // 分别落在 105.49999237、1002.50006104；只在最后取单精度会错误地得到 106、1002。

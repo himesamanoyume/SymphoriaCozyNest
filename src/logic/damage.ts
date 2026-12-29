@@ -74,6 +74,8 @@ export interface TargetProfile {
   advantage: number;
   /** 深渊晦风只替换正克制加成，不改变被克制的减伤。 */
   advantageBonus?: number;
+  /** 目标属性 233，万分比；只在净克制为正时加入一次。 */
+  receivedRestraintBp?: number;
   /** 架势已被破坏（Break）：吃 Break 增伤 */
   broken?: boolean;
   canBreak?: boolean;
@@ -97,8 +99,11 @@ export const DEFAULT_TARGET: TargetProfile = {
 };
 
 /** 元素克制层数 → 乘区（1 + 0.25 × 层数） */
-export function advantageMultiplier(adv: number, bonus = 0.25): number {
-  return Math.max(0, 1 + (adv > 0 ? bonus : 0.25) * adv);
+export function advantageMultiplier(adv: number, bonus = 0.25, sourceBp=0, targetBp=0): number {
+  const f=Math.fround;
+  const base=f((adv > 0 ? bonus : 0.25) * adv);
+  const extra=base>0 ? f(f(sourceBp/10000)+f(targetBp/10000)) : 0;
+  return Math.max(0,f(f(1+base)+extra));
 }
 
 export interface DamageBreakdown {
@@ -335,7 +340,7 @@ export function damageScalars(
 
   // 等级压制：目标等级高于你时才有惩罚（0.96^Δ）
   const levelSuppression = target.suppression ? levelPressure(target.level - heroLevel) : 1;
-  const advantageMul = advantageMultiplier(target.advantage, target.advantageBonus);
+  const advantageMul = advantageMultiplier(target.advantage, target.advantageBonus, totals['232'],target.receivedRestraintBp);
 
   // 客户端逐条单精度运算，到整数取偶前才扩成双精度。展示的比例仍用原始十进制值。
   const f = Math.fround;
@@ -476,10 +481,12 @@ export function computeDamage(
   if (component.type !== "true" && levelSuppression !== 1) {
     steps.push({ label: "等级压制", expr: `0.96 ^ (${target.level} − ${heroLevel})`, value: levelSuppression });
   }
-  if (component.type !== "true" && advantageMul !== 1) {
+  if (component.type !== "true" && target.advantage !== 0) {
+    const source=totals['232']??0, received=target.receivedRestraintBp??0;
+    const extra=target.advantage>0 && (source||received) ? ` +（来源 ${source/100}% + 目标 ${received/100}%）` : '';
     steps.push({
       label: "属性克制",
-      expr: `${target.advantage > 0 ? "克制" : "被克制"} ${Math.abs(target.advantage)} 层 → 1 + ${target.advantage > 0 ? target.advantageBonus ?? 0.25 : 0.25} × ${target.advantage}`,
+      expr: `${target.advantage > 0 ? "克制" : "被克制"} ${Math.abs(target.advantage)} 层 → 1 + ${target.advantage > 0 ? target.advantageBonus ?? 0.25 : 0.25} × ${target.advantage}${extra}`,
       value: advantageMul,
     });
   }

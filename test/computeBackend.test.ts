@@ -267,7 +267,7 @@ describe("批量伤害与 computeDamage 对拍", () => {
       const expected = packPanel(batch[i]);
       const values = [expected.base, expected.ratio, expected.penPct, expected.penFlat, expected.elemAttr,
         expected.genericAttr, expected.overload, expected.S, expected.targetDefense, expected.elementOffset,
-        expected.genericOffset, expected.levelSupp, expected.advMul, expected.mode, expected.critMul, 0];
+        expected.genericOffset, expected.levelSupp, expected.advMul, expected.mode, expected.critMul, expected.vulnerabilityMul];
       expect([...packed.subarray(i * PANEL_FLOATS, (i + 1) * PANEL_FLOATS)])
         .toEqual([...Float32Array.from(values)]);
     }

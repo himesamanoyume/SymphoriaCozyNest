@@ -118,6 +118,7 @@ export interface RotationEnemy {
   breakDurationMs?: number;
   sceneModeId?: number;
   enemyPackId?: number;
+  receivedRestraintBp?: number;
   /** 已知运行状态优先。普通存档未指定场景，按缺省单人键处理。 */
   dynamicToughnessEnabled?: boolean;
   /** 独立的特殊状态；跨过合击提示节点不会授予此标志。 */

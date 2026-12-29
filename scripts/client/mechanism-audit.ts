@@ -131,7 +131,21 @@ const resources=[...raw.playable,...raw.techniques,...raw.joint].map(id=>{
   return {id,cost,cd};
 });
 const template=db.table('template-value'),units=new Map(cn('unit_property').map(x=>[+x.id,+x.baseAttributeId]));
+const elementsPC=new Map([...db.table('elementType').values()].map(row=>[+row.id,row])),elementNames='无火风地木冰水雷光暗';
+const restraintChecks=cn('element_type').map(r=>{
+  const pc=elementsPC.get(+r.id)!,ordinary=values(String(r.restraint),'#'),special=values(String(r.kiboRestraint),'#');
+  for(const key of ['restraint','kiboRestraint'])verify(pc[key]==='['+String(r[key]).split('|').map(v=>'['+v.replace('#','|')+']').join('|')+']',`双端克制表 ${r.id} ${key}`);
+  const expected=(rules.restraint as Record<string,Record<string,number>>)[elementNames[+r.id]];
+  verify(Object.keys(ordinary).length===10&&Object.entries(ordinary).every(([id,n])=>expected[elementNames[+id]]===n&&special[id]===n/2500*3300),`普通与特殊克制 ${r.id}`);
+  return {id:+r.id,ordinary,special};
+});
+verify(restraintChecks.length===10&&elementsPC.size===10,'克制表行数');
 const cnAttributes=new Map(cn('template_value').map(x=>[+x.id,values(String(x.baseAttribute),'#')]));
+for (const [key,row] of template) {
+  const id=Number(key),attrs=cnAttributes.get(id)!,pc=values(row.baseAttribute,'#');
+  verify(!pc[232]&&!pc[233]&&!attrs[232]&&!attrs[233],`克制额外初值 ${id}`);
+}
+verify(!raw.inventory.some(t=>[232,233].includes(t.attr)||t.changes?.some((v:{attr:number})=>[232,233].includes(v.attr))),'额外克制属性注入');
 const difficulty=cn('template_difficulty').filter(x=>+x.difficulty===1001&&+x.level<=110);
 const missing:number[]=[],enemies=new Map<number,number[][]>(asset('enemies').map((x:{id:string;levels:number[][]})=>[+x.id,x.levels]));
 let curves=0;
@@ -312,6 +326,9 @@ const snapshotByType=(type:string)=>[...new Set(raw.inventory.filter(x=>x.type==
 const snapshotAudit={damage:snapshotByType('ConfigTDamageElementParams'),dot:snapshotByType('ConfigTDotDamageElementParams'),
   change:snapshotByType('ConfigTChangePropertyElementParams'),trigger:snapshotByType('ConfigTTriggerElementParams')};
 const snapshots=[...snapshotAudit.damage,...snapshotAudit.dot].sort((a,b)=>a-b);
+const snapshotSources=raw.inventory.filter(e=>e.snapshot==='true').map(e=>({el:e.el,source:e.damageSource,row:e.row,
+  enabled:unique(e.refs.filter((r:Ref)=>r.enabled&&active(r.skill)).map((r:Ref)=>`${r.skill}:${r.player}:${r.frame}`))}));
+verify(snapshotSources.filter(s=>s.source==='0'&&snapshots.includes(s.el)).length===22,'快照直伤及持续伤害来源类型');
 const sorted=(a:number[])=>[...a].sort((x,y)=>x-y);
 verify(same(snapshotAudit.damage,sorted([295,18001003,18009045,18009046,18009066,18009076,18009077,18011027,18011054,112002099]))&&
   same(snapshotAudit.dot,sorted([14001,14002,14003,14004,30101604,50901604,500007078,500602035,600002015,600002016,600002017,600002018]))&&
@@ -1447,10 +1464,10 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
+const report={batch:manifest.batch,counts,errors,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
+  snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   nestedProperties,prankSelection,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});

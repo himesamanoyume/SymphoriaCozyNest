@@ -122,6 +122,7 @@ export interface PackedPanel {
   genericOffset: number;
   levelSupp: number;
   advMul: number;
+  vulnerabilityMul: number;
   mode: number;
   /** 暴击倍率（着色器用它判断暴击段的取整边界） */
   critMul: number;
@@ -153,10 +154,8 @@ export function packPanel(req: DamageRequest): PackedPanel {
       (component.type === "overload" ? (mods.overloadElement?.[elementName] || 0) / 100 : 0) -
       effectiveMitigation(target,mods) / 1e4,
     levelSupp: target.suppression ? levelPressure(target.level - heroLevel) : 1,
-    // 目标易伤折进 advMul：两者都是「目标侧乘区」，且 true 伤害两条路径都不乘，
-    // 这样 CPU 批量与 GPU 着色器不用改布局就能保持一致。
-    advMul: advantageMultiplier(target.advantage, target.advantageBonus)
-      * Math.max(0, 1 + ((mods.vulnerability || 0) + (mods.vulnerabilityElement?.[elementName] || 0)) / 100),
+    advMul: advantageMultiplier(target.advantage,target.advantageBonus,panel['232'],target.receivedRestraintBp),
+    vulnerabilityMul: Math.max(0, 1 + ((mods.vulnerability || 0) + (mods.vulnerabilityElement?.[elementName] || 0)) / 100),
     mode: component.type === "overload" ? 1 : component.type === "true" ? 2 : 0,
     critMul: critInfo(component, panel).mul,
   };
@@ -178,7 +177,7 @@ function writePacked(p: PackedPanel, out: Float32Array, at: number): void {
   out[at + 12] = p.advMul;
   out[at + 13] = p.mode;
   out[at + 14] = p.critMul;
-  out[at + 15] = 0;
+  out[at + 15] = p.vulnerabilityMul;
 }
 
 const ELEMENT_ORDER = ['无', '火', '风', '地', '木', '冰', '水', '雷', '光', '暗'] as const;
@@ -273,11 +272,10 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
       (mode === 1 ? (mods.overloadDamage || 0) / 100 + overloadElement / 100 : 0) -
       effectiveMitigation(target,mods) / 1e4;
     out[at + 11] = levelSupp;
-    out[at + 12] = advantageMultiplier(target.advantage, target.advantageBonus)
-      * Math.max(0, 1 + ((mods.vulnerability || 0) + vulnElement) / 100);
+    out[at + 12] = advantageMultiplier(target.advantage,target.advantageBonus,panel['232'],target.receivedRestraintBp);
     out[at + 13] = mode;
     out[at + 14] = critMul;
-    out[at + 15] = 0;
+    out[at + 15] = Math.max(0, 1 + ((mods.vulnerability || 0) + vulnElement) / 100);
   }
 }
 
@@ -321,7 +319,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let a = panels[i * 4u + 0u];   // base, ratio, penPct, penFlat
   let b = panels[i * 4u + 1u];   // elemAttr, genericAttr, overload, S
   let c = panels[i * 4u + 2u];   // targetDefense, elementOffset, genericOffset, levelSupp
-  let d = panels[i * 4u + 3u];   // advMul, mode, critMul
+  let d = panels[i * 4u + 3u];   // advMul, mode, critMul, vulnerabilityMul
   var v = a.x * a.y / 100.0;
   if (v > 0.0) { v = max(1.0, v); }
   if (d.y > 1.5) {
@@ -341,6 +339,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
       v = v * (1.0 + b.z / ${strengthEstimate.normal}.0);
     }
+    v = v * d.w;
     v = v * c.w;
     v = v * d.x;
   }
@@ -545,7 +544,7 @@ void main() {
   vec4 a = texelFetch(planeA, p, 0);   // base, ratio, penPct, penFlat
   vec4 b = texelFetch(planeB, p, 0);   // elemAttr, genericAttr, overload, S
   vec4 c = texelFetch(planeC, p, 0);   // targetDefense, elementOffset, genericOffset, levelSupp
-  vec4 d = texelFetch(planeD, p, 0);   // advMul, mode, critMul
+  vec4 d = texelFetch(planeD, p, 0);   // advMul, mode, critMul, vulnerabilityMul
   float v = a.x * a.y / 100.0;
   if (v > 0.0) { v = max(1.0, v); }
   if (d.y > 1.5) {
@@ -564,6 +563,7 @@ void main() {
     } else {
       v = v * (1.0 + b.z / ${strengthEstimate.normal}.0);
     }
+    v = v * d.w;
     v = v * c.w;
     v = v * d.x;
   }

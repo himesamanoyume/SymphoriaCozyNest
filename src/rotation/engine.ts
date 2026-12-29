@@ -1079,7 +1079,7 @@ function waveAlive(state: SimState, index: number): EnemyState[] {
 function damageTarget(enemy:EnemyState, element:string, advantageBonus?:number):TargetProfile {
   return { level:enemy.level,defense:enemy.defense,elementResistance:enemy.elementResistance,
     resistance:enemy.rage && !enemy.rageCustom ? enemy.rage.resistance : enemy.resistance+(enemy.rageReduction??0)*100,suppression:true,
-    advantage:elementAdvantage(primaryElement(element),enemy.elements),advantageBonus,
+    advantage:elementAdvantage(primaryElement(element),enemy.elements),advantageBonus,receivedRestraintBp:enemy.receivedRestraintBp,
     broken:enemy.broken && enemy.canBreak,canBreak:enemy.canBreak,baseBreakDamage:enemy.baseBreakDamage,enemyCategory:enemy.category,enemyElements:enemy.elements };
 }
 
