@@ -14,6 +14,8 @@ export function playerDuration(timing:RotationTiming,player:number) {
 }
 
 export function componentDuration(d:DamageComponent,timing:RotationTiming) {
+  if(timing.fps===60&&d.nativeSkillId==='19900342')return frameMs(38+timing.frames);
+  if(timing.fps===60&&d.nativeSkillId==='19900343')return frameMs(75+timing.frames);
   if(d.nativeSkillId==='10800210')return waterTiming(d,timing)?.duration??playerDuration(timing,0);
   const arrow=electricTiming(d,timing);
   if(arrow)return arrow.duration;
@@ -499,6 +501,13 @@ export function contactSchedule(parts:readonly Part[],
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
   if(owner==='10800210')return waterSchedule(parts,timings,duration);
+  if(owner==='10400110'&&fastHeavy&&first.component.block==='10400101:3'&&timing.fps===60&&duration===frameMs(376)){
+    const frames=[[58],[64,70],[118,125,132],[139,146,153]];
+    if(parts.length!==4||parts.some(({part,skipped,derived},i)=>skipped||derived||i&&(part.delayMs||part.beforeAction)||
+      part.component.nativeElementId!==[104001115,104001317,104001113,104001113][i]||part.component.hits!==frames[i].length))return;
+    return {owner,player:3,charge:0,tail:4,last:3,paidAt:undefined,
+      events:frames.flatMap((fs,index)=>fs.map((f,hit)=>({index,hit,at:frameMs(f)})))};
+  }
   if(owner==='10101010'&&first.component.nativeElementId===101010004&&timing.fps===60&&parts.length===2){
     const player=Number(fastHeavy);
     if(duration!==playerDuration(timing,player)||parts.some(({part,skipped,derived},i)=>skipped||derived||
@@ -631,7 +640,9 @@ export function contactSchedule(parts:readonly Part[],
       events:frames.map((frame,hit)=>({index:0,hit,at:Math.round(frame*1000/timing.fps)}))};
   }
   if (!parts[0].part.component.hitFrames) return;
-  const charge=chargeMs(parts[0].part.component,timing);
+  const direct=owner==='19900343'&&fastHeavy;
+  const hold=timing.fps===60?(owner==='19900342'?38:owner==='19900343'&&!direct?75:0):0;
+  const charge=hold?frameMs(hold):chargeMs(parts[0].part.component,timing);
   const events:Contact[]=[];
   let player:number|undefined, previous=-1;
   for (const [index,{part,skipped,derived}] of parts.entries()) {
@@ -644,7 +655,7 @@ export function contactSchedule(parts:readonly Part[],
     if (!track || player!==undefined && track.player!==player || track.frames[0]<previous && !d.nativeHits && d.hitPlayer===undefined && owner!=='11100113' && owner!=='19900313' && owner!=='10900213') return;
     player=track.player;
     previous=track.frames[0];
-    for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:(d.key==='11200101:4'?0:charge)+Math.round(frame*1000/timing.fps)});
+    for (const [hit,frame] of track.frames.entries()) events.push({index,hit,at:hold?frameMs(hold+frame):(d.key==='11200101:4'?0:charge)+Math.round(frame*1000/timing.fps)});
   }
   const length=owner==='50013701'?componentDuration(parts[0].part.component,timing):playerDuration(timing,player??0)+charge;
   if (!events.length || player===undefined || Math.abs(length-duration)>0.01) return;
@@ -663,7 +674,7 @@ export function contactSchedule(parts:readonly Part[],
     return {events,tail,last:last.index,owner,player,charge,paidAt};
   }
   const payment=paymentFrames[owner]??(owner==='11100105' ? [0,60,25][player] : ({50006701:77,50006801:101,50024701:108,11200141:45,19900313:94,19900343:78,10700310:207,10800110:153} as Record<string,number>)[owner]);
-  const at=(owner==='11200141'?charge:0)+Math.round(payment*1000/timing.fps);
+  const at=hold?frameMs(hold+payment):(owner==='11200141'?charge:0)+Math.round(payment*1000/timing.fps);
   if(owner==='11200141' && player===3 && parts[0].part.component.key==='11200101:4') {
     const mark=parts[tail];
     if(mark&&!mark.skipped&&mark.part.component.mark) {
@@ -678,7 +689,7 @@ export function contactSchedule(parts:readonly Part[],
     const {consume,produce}=parts[e.index].part;
     return Object.values(consume).some(Boolean) || Object.values(produce).some(Boolean);
   }) ? at : undefined;
-  return {events,tail,last:last.index,owner,player,charge,paidAt,rubyStage:parts[0].part.component.rubyStage};
+  return {events,tail,last:last.index,owner,player:direct?1:player,charge,paidAt,rubyStage:parts[0].part.component.rubyStage};
 }
 
 /** 只在已排完实际判定和费用后保留可选窗口。佩佩的组 2 仅对应主动续接下一段蓄力。 */
@@ -688,6 +699,11 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
   const ruby='rubyStage' in schedule&&schedule.rubyStage;
   // 组一 A 对应已切换的下一段。等本段最后一次判定完成，再允许消耗下一发。
   const windows:readonly BridgeWindow[]=ruby&&ruby<12 ? [{player,start:[24,24,32,24,24,32,18,18,28,18,37][ruby-1],end:[210,224,248,210,234,255,229,228,256,228,249][ruby-1],target:'10300201',index:ruby+1,inputs:'A'}]
+    : owner==='19900343'&&player===1?[{player,start:107,end:294,inputs:'A123'}]
+    : owner==='10400110'&&player!==1?[{player,start:player===3?170:223,end:player===3?499:553,inputs:'A123'}]
+    : owner==='10400112'?[{player:0,start:80,end:195,inputs:'A123'}]
+    : owner==='10400113'?[{player:0,start:296,end:437,inputs:'A123'}]
+    : owner==='10400105'?[{player:0,start:85,end:332,inputs:'A123'}]
     : owner==='10101010'&&player<2?[{player,start:75,end:100,target:owner,index:1-player,inputs:'A1'},{player,start:100,end:player?310:322,inputs:'A123'}]
     : owner==='10101010'?[{player,start:64,end:274,target:'10101001',index:1,inputs:'A'}]
     : owner==='10101005'?[{player,start:player?40:37,end:player?72:102,target:'10101042',index:player,inputs:'1'}]

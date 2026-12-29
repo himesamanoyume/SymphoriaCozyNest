@@ -56,7 +56,7 @@ const bySkill: Record<string, Binding[]> = {
   '19900101': [jump], '19900112': [jump], '19900122': [guard],
   '19900301': [posture, bind(/^(?:【重击】对敌方造成地属性伤害|蓄力过程中自身韧性效果提升1级，至多可三段蓄力)$/, '按选择的蓄力段结算，三段终结命中必须支付，蓄力韧性只作记录', 'charged', 'mandatoryCharges', 'utilityReport')],
   '19900312': [motion], '19900313': [motion, bind(/^施放后一段时间内按攻击键，可派生重击第三段蓄力攻击$/, '按立即接满蓄估算，结束命中仍需扣地', 'continuations', 'mandatoryCharges')], '19900321': [posture],
-  '19900361': [bind(/^重击第三段蓄力攻击命中敌方时，全队攻击力提高15%，持续24秒$/, '第三段终结命中后授予24秒攻击，前段不追溯', '199003213', 'contactEvents', 'mainSkillProgram:19900361')],
+  '19900361': [bind(/^重击第三段蓄力攻击命中敌方时，全队攻击力提高15%，持续24秒$/, '满蓄第二击后授予24秒攻击，末击刷新，前段不追溯', '199003213', 'contactEvents', 'mainSkillProgram:19900361')],
   '19900801': [combo], '19900812': [bind(/^获得1枚光印记$/, '第一段与连击授权的第二段各产一光，第二段未执行不产', 'mapleActions', 'suggestedProduction', 'actionRoutes')], '19900813': [combo],
   '19900861': [bind(/^获得「喵喵连击」效果时，施放星鸣技或星决技/, '星决139帧授予连击，141帧检查持有层数；连击期间星鸣两段各一次，最多三层', 'mapleActions', 'mainSkillProgram:19900861', 'mapleEcho')],
 };

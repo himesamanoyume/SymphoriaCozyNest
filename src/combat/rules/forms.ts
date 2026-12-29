@@ -265,7 +265,7 @@ const charged: RuleFactory = (grade, casts) => {
         action.blocked = '需要第三段蓄力重击命中，每次限一次';
       }
       if (step.start && !d.mark && d.block === '19900301:charge:3') action.signal = { kind: 'fullCharge', afterHit: 0 };
-      if (d.nativeElementId === 199003213) last = step.cast;
+      if (d.nativeElementId === 199003151 || d.nativeElementId === 199003213) last = step.cast;
       if (step.start && grade >= 2 && actionOf(d) === '星携技') addMark(action, '地', 2);
     },
     after(action) {

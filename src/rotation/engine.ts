@@ -2030,7 +2030,9 @@ export class RotationRunner {
       ?electricTiming(firstPart,fullClock,forms.fastHeavy):undefined;
     const slide=!tick&&firstPart.nativeElementId===101010004&&this.input.data.skills['10101010'];
     const right=!!slide&&action.durationMs===playerDuration(slide,0)&&options.bridge?.target==='10101010'&&options.bridge.index===1;
-    const branchMs=player!==undefined && player>=0 ? playerDuration(petClock!,player) : right?playerDuration(slide,1):arrow?.duration??waterRoute?.duration;
+    const directEarth=options.bridge?.target==='19900343'&&options.bridge.index===1&&firstPart.nativeElementId===199003148&&
+      action.durationMs===frameMs(306)&&(action.chainMs??action.durationMs)===action.durationMs;
+    const branchMs=player!==undefined && player>=0 ? playerDuration(petClock!,player) : right?playerDuration(slide,1):directEarth?frameMs(231):arrow?.duration??waterRoute?.duration;
     const actionMs = water ? playerDuration(water,0) : timedBoxing ? playerDuration(this.input.data.skills['10100712'],1) : branchMs??Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
     const chainMs = joint || water || timedBoxing || branchMs!==undefined || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
@@ -2321,7 +2323,7 @@ export class RotationRunner {
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
       : waterRoute ? waterSchedule(planned,this.input.data.skills,chainMs,waterBranch)
       : split || coffin || (!tick && !summon && (!electric||arrow||firstPart.nativeSkillId==='10800341') && (!form || form.useContactFrames || actionKind==='普攻'||hero==='101010'&&['10101010','10101012','10101025'].includes(firstPart.nativeSkillId??''))
-      ? contactSchedule(planned,this.input.data.skills,chainMs,right||forms.fastHeavy) : undefined);
+      ? contactSchedule(planned,this.input.data.skills,chainMs,right||directEarth||forms.fastHeavy) : undefined);
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
     const shield=hero==='108005'&&skillShield(firstPart,true);
@@ -2400,7 +2402,7 @@ export class RotationRunner {
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
       clock?start+frameMs(released+clock.cast):Infinity,
-      openingEcho||mapleClock||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
+      schedule.owner==='19900343'?start+schedule.charge:openingEcho||mapleClock||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
       receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
       petFrames?.self ? start+Math.round(petFrames.self*1000/timing.fps) : Infinity);
@@ -2434,7 +2436,7 @@ export class RotationRunner {
       else state.readyAt.delete(key);
     };
     setCooldown(action.cooldownMs);
-    if (openingEcho) changeEcho(state,actor,start,openingEcho);
+    if (openingEcho&&schedule?.owner!=='19900343') changeEcho(state,actor,start,openingEcho);
     const fromStart=nativeClock && ((native==='10800312' && actionKind==='星鸣技') || (native==='10800222' && actionKind==='星携技'));
     if (fromStart && energy) startPulse(energy,action.skillId,actionKind,start,true);
 
@@ -2492,6 +2494,7 @@ export class RotationRunner {
     if (fire) forms.secondFire=false;
     if (charged&&!fullRelease) forms.charged=0;
     if(hero==='108003'&&grade>=4&&actionKind==='星决技')forms.fastHeavy=true;
+    if(hero==='104001'&&firstPart.nativeSkillId==='10400110')forms.fastHeavy=false;
     if (hero==='107002' && grade>=2) {
       // 星决第102帧切换到播放器1；两套重击均在第1帧清除该切换。拾取不消耗。
       if (firstPart.nativeSkillId==='10700213') forms.fastHeavy=true;
@@ -2563,6 +2566,7 @@ export class RotationRunner {
         attributes:{2001:defenseAmount(defense,grade>=6?4000:2000)},durationMs:24000},end);
     }
     if (boxing) signal('enhancedEcho');
+    if(openingEcho&&schedule?.owner==='19900343')changeEcho(state,actor,end,openingEcho);
     if (hero==='199001' && firstPart.block==='19900101:2' || hero==='199003' && firstPart.block==='19900301:charge:3') signal('fullCharge');
     if (hero && (actionKind==='追击'||isChase(firstPart))) signal('chase');
     const courage=(skill:boolean)=>{
@@ -3067,6 +3071,7 @@ export class RotationRunner {
             }
             if ((lightHeavy || heavyChain(hero??'')?.stage(firstPart)) && thisHit===1) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'derivedHeavy'});
             if (contacts?.fourthBasic) signal('fourthBasic',targets);
+            if(hero==='104001'&&(single.basicStage===5||single.nativeElementId===104001168||single.nativeElementId===104001095&&hitIndex<2))forms.fastHeavy=true;
             if (contacts?.enhancedHeavy) signal('enhancedHeavy',targets);
             if (stageSignal?.afterHit===hitIndex+1) {
               signal(stageSignal.kind,targets);

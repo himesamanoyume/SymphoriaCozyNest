@@ -8,7 +8,7 @@ interface Contacts {
   fourthBasic?: boolean;
   shadow?: 'each' | 'first';
   enhancedHeavy?: boolean;
-  finish?: 'fullCharge' | 'waterSpirit' | 'chargeRelease' | 'detonate' | 'finishHit' | 'spearImpact';
+  finish?: 'fullCharge' | 'waterSpirit' | 'chargeRelease' | 'detonate' | 'finishHit' | 'spearImpact' | 'skillEffect';
 }
 export function isElectricRelease(d: DamageComponent) {
   return d.nativeElementId === 108003124 || d.nativeElementId === 108003125 || d.nativeElementId === 108003126;
@@ -29,6 +29,7 @@ const rules: Record<string, (d: DamageComponent, action: string) => Contacts | u
   '10700222': d => d.nativeElementId===107002263 ? {thorns:1} : undefined,
   '10800201': d => d.nativeElementId === 108002253 ? { finish: 'waterSpirit' } : undefined,
   '10800301': d => isElectricRelease(d) ? { finish: 'chargeRelease' } : undefined,
+  '19900301': d => d.nativeElementId===199003151 ? {finish:'skillEffect'} : undefined,
   '11200101': d => jessieFullHit(d) ? { finish: 'fullCharge' } : undefined,
 };
 // 仅这些末组可证明终结击命中，不能按编辑行的相邻关系猜测。

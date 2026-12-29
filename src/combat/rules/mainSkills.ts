@@ -325,7 +325,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     if (grade >= 2) grant({ ...cast, kind:'skillEffect', action: '星携技' }, { attributes: { 222: 2000 } }, 15);
   },
   '19900361': ({ grade, grant }) => {
-    grant({ kind: 'finishHit', skill: '19900301', action: '重击' }, { attributes: { 1001: 1500 } }, 24);
+    grant((['skillEffect','finishHit'] as const).map(kind=>({ kind, skill: '19900301', action: '重击' })), { attributes: { 1001: 1500 } }, 24);
     if (grade >= 4) grant({ kind: 'fullCharge' }, { attributes: { '21:301': 1500 } }, 15);
     if (grade >= 6) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 1001: 500 } }, 24, 3);
   },

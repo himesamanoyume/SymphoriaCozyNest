@@ -99,7 +99,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const times=bursts.flatMap((_,i)=>petBranchTimes(a.skillId,input.data.skills[a.skillId],i)!.flat());
       return [a.id,[...new Set(times)]];
     }
-    if (a.component.nativeSkillId==='10700210') {
+    if (a.component.nativeSkillId==='10700210'||a.component.block==='10400101:3') {
       const fast=contactSchedule(parts,input.data.skills,duration,true);
       if (fast) fastImpact.set(a.id,fast.events.map(e=>e.at));
     }
@@ -136,7 +136,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const pulse=a.source==='pet' && techniqueTiming(a.skillId,parts[0].part.component);
     if(pulse && pulse.immediate)return [a.id,Array.from({length:pulse.rounds},(_,i)=>(schedule?.events[0].at??duration)+i*pulse.interval)];
     const opening=schedule&&['10900113','19900343','10900212','10100812','50076601','19900810','19900849','19900812'].includes(schedule.owner);
-    const cast=opening?0:schedule&&'cast' in schedule?Number(schedule.cast):undefined;
+    const cast=opening?schedule.charge:schedule&&'cast' in schedule?Number(schedule.cast):undefined;
     return [a.id,schedule ? eventTimes(schedule.owner,schedule.player,schedule.events.map(e=>e.at),cast) : [duration]];
   }));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));

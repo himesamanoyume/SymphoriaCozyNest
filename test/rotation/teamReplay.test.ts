@@ -11,6 +11,50 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('诺诺普通蓄力计前段，星鸣星决直放跳过前段；第二击授攻击，付款和第五击刷新各一次',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'199003',level:100,grade:6,pet:null,equipment:[]}]);
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  const [one,two,full]=[1,2,3].map(n=>actions.find(a=>a.component.block===`19900301:charge:${n}`)!);
+  expect([one,two,full].map(a=>a.durationMs)).toEqual([3600,3333,5100]);
+  expect(simulateRotation({...input,segments:[two]}).rows.map(r=>r.timeMs)).toEqual([58,96,101,106,111].map(f=>Math.round(f*1000/60)));
+  for(const before of [undefined,'星鸣技','星决技']){
+    const lead=actions.find(a=>a.kind===before&&!a.requirePayment);
+    const order=before?[lead!,full]:[full];
+    for(const segments of [order,replay(order)]){
+      const r=simulateRotation({...input,segments});
+      const hits=r.rows.filter(t=>t.category==='重击'&&t.type==='normal'&&!t.skipped);
+      expect(hits.map(t=>t.timeMs-t.startMs)).toEqual([28,78,85,90,95].map(f=>Math.round(((before?0:75)+f)*1000/60)));
+      expect(hits[0].startMs).toBe(before==='星鸣技'?2083:before?3433:0);
+      expect(hits[0].durationMs).toBe(before?3850:5100);
+      const paid=r.rows.filter(t=>t.type==='overload'&&!t.skipped);
+      expect(paid).toHaveLength(before==='星鸣技'?1:0);
+      if(paid.length)expect(paid[0].timeMs).toBe(hits[1].timeMs);
+      const increase=hits.map(t=>t.calculations![0].panel[1001]-actors[0].panel[1001]);
+      expect(increase.slice(0,2)).toEqual([0,0]);
+      expect(increase.slice(2)).toEqual(Array(3).fill(paid.length?2000:1500));
+      expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(r.totalDamage);
+    }
+  }
+});
+
+it('源千代普五、星鸣或星决授予一次加速满蓄，独立分支和回放不串许可',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'104001',level:100,grade:2,pet:null,equipment:[]}]);
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  const full=actions.find(a=>a.component.block==='10400101:3')!;
+  for(const [kind,start] of [['普攻',5117],['星鸣技',1417],['星决技',4933]] as const){
+    const lead=actions.find(a=>a.kind===kind&&!a.requirePayment)!;
+    const order=[lead,full,full];
+    for(const segments of [order,replay(order)]){
+      const r=simulateRotation({...input,segments});
+      const hits=r.rows.filter(t=>t.category==='重击');
+      expect(hits.map(t=>t.timeMs-t.startMs)).toEqual([58,64,70,118,125,132,139,146,153,120,126,132,180,187,194,201,208,215].map(f=>Math.round(f*1000/60)));
+      expect(hits[0].startMs).toBe(start);
+      expect(hits[9].startMs).toBe(start+2833);
+      expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(r.totalDamage);
+    }
+  }
+});
+
 it('涂山小玉连按交替左右滑，风弹先到，第十三击后才结缘和产风，十秒按实际阈值计',()=>{
   const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'101010',level:100,grade:4,pet:null,equipment:[]}]);
   const heavy=actions.find(a=>a.component.block==='10101001:2')!,enhanced=actions.find(a=>a.component.block==='10101001:3')!;

@@ -475,6 +475,18 @@ for(const [id,trigger] of [[50029301,500293101],[50029401,500294001],[50029501,5
   }
 }
 const directFrames=(el:number,skill:number,player=0)=>refs(el,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route)).map(r=>r.frame);
+verify(same(directFrames(199003170,19900361),[0])&&object(199003173).params[9]===199003170&&object(199003173).condition===1007&&
+  object(199003173).time==='24000'&&object(199003171).params[0]===1500&&object(199003171).attr===1&&
+  [0,1].every(p=>same(refs(199003173,19900343,p).map(r=>r.frame),[78,95])&&same(refs(199003150,19900343,p).map(r=>r.frame),[78])),
+  '诺诺两种满蓄均于78帧授予全队攻击并检查地印，95帧刷新');
+verify(same(raw.bridges.filter(t=>t.enabled&&t.skill===19900310&&t.mode==='400'&&!t.player).map(t=>[t.frame,t.target,t.index,t.offset]),
+  [[0,19900341,0,0],[38,19900342,0,0],[75,19900343,0,0]])&&same(raw.bridges.filter(t=>t.enabled&&t.target===19900343&&t.index===1).map(t=>[t.skill,t.frame,t.end]),
+  [[19900312,125,244],[19900313,206,318]]),'诺诺普通蓄力与星鸣星决直放');
+verify(object(104001340).skill==='10400110'&&object(104001340).index==='3'&&object(104001340).time==='-1'&&
+  same(directFrames(104001340,10400105),[0])&&same(refs(104001340,10400112,0).map(r=>r.frame),[20])&&same(refs(104001340,10400113,0).map(r=>r.frame),[100,110])&&
+  same(directFrames(104001246,10400110,3),[0])&&refs(104001340,10400110,3)[0].route.includes('.resolved.view.get_elementDataList')&&
+  same(raw.tracks.filter(t=>t.enabled&&t.skill===10400110&&t.player===3&&[104001115,104001317,104001113].includes(t.el)).sort((a,b)=>a.frame-b.frame).map(t=>[t.frame,t.el]),
+    [[58,104001115],[64,104001317],[70,104001317],...[118,125,132,139,146,153].map(f=>[f,104001113])]),'源千代三处授权、加速满蓄九击和零帧清除');
 // 取真正引用技能的名册，不能按元素编号的位数判断。来源可选不代表所有条件均能触发。
 const tagProfiles=Object.values(catalog.builds.pets);
 const tagPools=new Set(tagProfiles.flatMap(p=>[...p.innate,...shinyFactors(catalog.builds,p).map(f=>f.id),...mutableFactors(catalog.builds,p).map(f=>f.id)]));
