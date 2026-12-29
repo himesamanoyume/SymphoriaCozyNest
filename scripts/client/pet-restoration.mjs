@@ -1,5 +1,5 @@
 // 仅从已核对 PC 参数的同级正文编译。没有时间轨道时，不生成帧号和元素编号。
-export function restoration(text) {
+export function restoration(text, skill) {
   const rows = [], conditional = [];
   const add = (ratio, ticks = 1, interval = 0, basis = 'MAXHP', kind = 'estimate', energyPercent) => {
     rows.push({ ratio: Number(ratio), ticks, interval, basis, kind, target: /范围内|周围友方|领域内/.test(text) ? '范围' : '全体',
@@ -31,6 +31,11 @@ export function restoration(text) {
     const energy = /风属性友方恢复([\d.]+)%能量/.exec(text)?.[1];
     add(hp[0], interval ? duration / interval : Number(/演奏(\d+)次/.exec(text)?.[1] ?? 1), interval, 'MAXHP', 'estimate', energy);
     if (hp.length > 1) add(hp[1],1,0,'MAXHP',text.includes('的护盾') ? 'shield' : 'estimate');
+  }
+  // 丰收领域在生成时就检查一次，另有 0.5 至 7.5 秒的十五次。按连续在圈内的理想间隔估算。
+  if (skill==='50053701') {
+    if(rows.length!==1||rows[0].interval!==0.5||rows[0].ticks!==15||rows[0].target!=='范围')throw Error('丰收领域治疗周期变化');
+    rows[0].ticks++;
   }
   if (rows.length) result.recovery = rows;
   if (conditional.length) result.conditional = conditional;

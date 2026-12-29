@@ -158,7 +158,7 @@ export function compilePetPrograms(pets, builds, split) {
     const record = levels.map((text,i) => {
       const level = i + 1, marks = builds.pets[owner].marks.filter(m => m.skillId === id && m.levels.includes(level));
       if (marks.length > 1 || text.includes('印记') !== !!marks.length) throw Error(`特技印记条款变化 ${id}`);
-      return { level, ...stages(id, text), ...cost(marks[0]), ...restoration(text) };
+      return { level, ...stages(id, text), ...cost(marks[0]), ...restoration(text,id) };
     });
     if (record.length !== 5 || record.some(r => r.parts.length !== record[0].parts.length)) throw Error(`奇波档位变化 ${id}`);
     const groups = record[0].parts.map((part,i) => {

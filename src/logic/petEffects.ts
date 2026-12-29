@@ -71,8 +71,9 @@ const starlight: EffectSource = {
   id: '50075301', label: '流光烬灭', text: '', reference: petSource + '500753',
   effects: [{ kind: 'defenseReduction', target: enemy, amount: 1.6, maxStacks: 10, duration: 16 }],
 };
-const mixed = scaling('50053701', '丰收领域', '1001', party, 7.5);
-mixed.effects = [...mixed.effects, ...scaling('50053701', '丰收领域', '1003', party, 7.5).effects];
+// 500537001 的攻防随区域清除；配置寿命 7600 毫秒，正文 7.5 秒对应末次检查。
+const mixed = scaling('50053701', '丰收领域', '1001', party, 7.6);
+mixed.effects = [...mixed.effects, ...scaling('50053701', '丰收领域', '1003', party, 7.6).effects];
 const aqua = scaling('50036401', '辉光甘泉', '57', party, 16);
 aqua.effects = [...aqua.effects, ...scaling('50036401', '辉光甘泉', '59', party, 16).effects];
 

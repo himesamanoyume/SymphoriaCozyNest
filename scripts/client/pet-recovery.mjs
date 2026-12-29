@@ -70,7 +70,7 @@ const plans = {
   50036703: [[500367006, 1, '全队', 0, 'shield'], [500367001, 4, '全队', 1], [500367002]],
   50036801: [[500368007, 2]], 50036901: [[500369007, 7, '全队', 1]],
   50037001: [[500370017, 5, '全队', 1], [500370018]], 50037101: [[500371015]],
-  50039901: [[500399001, 5, '范围', 2]], 50053701: [[500537002, 15, '范围', 0.5, 'estimate']],
+  50039901: [[500399001, 5, '范围', 2]], 50053701: [[500537002, 16, '范围', 0.5, 'estimate']],
   50075401: [[500754001, 1, '范围', 0, 'shield', 'DEF']],
 };
 
@@ -134,7 +134,8 @@ export function compilePetRecovery(source, pets, local) {
         const ratio = local[id]?.[level]?.find(([element]) => element === el)?.[1];
         const amounts = [...text.matchAll(/([\d.]+)%/g)].map(m => Number(m[1]));
         if (!(ratio > 0) || !amounts.includes(ratio) || !text.includes(kind === 'shield' ? '护盾' : '恢复')) throw Error(`奇波恢复正文变化 ${key}`);
-        if (interval && (!text.includes(`${interval * ticks}秒`) || !(text.includes(`每${interval}秒`) || text.includes(`每隔${interval}秒`) || (interval === 1 && text.includes('每秒'))))) {
+        const periods=ticks-Number(el===500537002); // 首检在第零秒
+        if (interval && (!text.includes(`${interval * periods}秒`) || !(text.includes(`每${interval}秒`) || text.includes(`每隔${interval}秒`) || (interval === 1 && text.includes('每秒'))))) {
           throw Error(`奇波恢复周期变化 ${key}`);
         }
         if (kind !== 'heal') return { el, ratio, ticks, target, interval, kind, basis };

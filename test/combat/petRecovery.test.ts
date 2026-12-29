@@ -17,7 +17,8 @@ it('期间治疗和结束额外治疗分别结算，不借护盾的持续时间'
   expect(frog.map(r => [r.ticks, r.total, r.interval])).toEqual([[5, 250, 1], [1, 100, 0]]);
   expect(petRecovery('50036901', panel, [])[0].ticks).toBe(7);
   expect(petRecovery('50009305', panel, [])[0]).toMatchObject({ basis: 'ATK', unit: 652, ticks: 5 });
-  expect(petRecovery('50053701', panel, [])[0]).toMatchObject({ kind: 'estimate', unit: 110, ticks: 15 });
+  expect(petRecovery('50053701', panel, [])[0]).toMatchObject({ kind: 'estimate', unit: 110, ticks: 16, total:1760 });
+  expect(petRecoveryText('50053701',panel,[])).toContain('生成时首检');
 });
 
 it('温柔和治疗加成只作用于治疗，不提高护盾，静态面板只读且不计入特技输出', () => {

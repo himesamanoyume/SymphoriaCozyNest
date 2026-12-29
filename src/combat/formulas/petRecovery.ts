@@ -111,7 +111,7 @@ export function petRecoveryText(skill: string, panel: Readonly<Record<string, nu
   const parts = rows.map(row => {
     const target = row.target === '范围' ? '范围内每人' : '每人';
     if (row.kind === 'shield') return `${target}护盾 ${row.unit}`;
-    const ticks = row.ticks > 1 ? ` × ${row.ticks} 次` : '';
+    const ticks = row.ticks > 1 ? ` × ${row.ticks} 次${skill==='50053701'?'（按生成时首检、持续留在领域内估算）':''}` : '';
     const energy = row.energyPercent ? `，风属性友方每次恢复${row.energyPercent}%能量（风属性角色与奇波各按自身上限估算，毕业搭配只列理论量）` : '';
     return `${target}治疗 ${row.unit}${ticks}${energy}`;
   });
