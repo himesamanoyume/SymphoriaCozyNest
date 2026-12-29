@@ -26,6 +26,7 @@ import { spiritCycle, wisdomCycle, type SpiritCycle, type SpiritAttack } from '.
 import { contactEvents } from '../combat/rules/contactEvents';
 import { healsAfterHit, immediateHeals, selfHealSkills } from '../combat/formulas/healing';
 import { strongestBonuses } from '../combat/rules/supportGear';
+import { mapleAttackBonus } from '../combat/rules/maple';
 import { periodic } from '../combat/engine/clock';
 import { pursuitActions } from '../combat/rules/pursuit';
 import type { Bonus } from '../combat/rules/axisEffects';
@@ -2538,9 +2539,9 @@ export class RotationRunner {
     };
     const mapleAttack=()=>{
       if (grade>=2) {
-        const attack=actor.buffs?.stats.totals['1']??actor.panel['1'];
+        const attack=actor.buffs?.stats.formulaBase?.[1]??actor.buffs?.stats.totals[1]??actor.panel[1];
         if (attack) applyTimedBuff(state,{id:`maple:${actor.index}`,owner:actor.index,scope:'leader',name:'枫糖 · 喵喵连击',
-          attributes:{2001:attack*0.08},durationMs:24000,detail:'按枫糖常驻攻击力的8%提高当前主控攻击力。'},end);
+          attributes:{2001:mapleAttackBonus(attack)},durationMs:24000,detail:'按枫糖常驻攻击力的8%提高当前主控攻击力。'},end);
       }
     };
     if (hero==='199008'&&!mapleUlt&&mapleGrant===undefined) {

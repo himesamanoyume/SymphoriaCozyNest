@@ -443,11 +443,17 @@ for(const [id,trigger] of [[50029301,500293101],[50029401,500294001],[50029501,5
   }
 }
 const mapleClock={
+  grants:liveRefs(199008401).map(r=>[r.skill,r.player,r.frame]),
   body:basicDamage.filter(t=>t.skill===19900813&&!t.player).map(t=>[t.frame,t.el]),
   field:raw.shots.filter(t=>t.skill===19900813&&t.enabled),
   burst:raw.triggerSkills.filter(t=>t.skill===19900810&&t.path.startsWith(object(199008413).path+'.get_triggerEffectList[')),
   blast:refs(199008412,19900842,0).map(t=>t.frame),
 };
+const mapleBonus=object(199008405);
+verify(mapleBonus.snapshot==='true'&&mapleBonus.formula===123&&mapleBonus.params[0]===800&&mapleBonus.attr===1&&mapleBonus.mode==='1'&&
+  mapleBonus.condition===102100&&mapleBonus.params[12]===199008404&&mapleBonus.params[8]===0&&mapleBonus.time==='24000'&&
+  pcFormula.get(123)?.functionOutput==='(source.ATK[4]*A)/10000'&&
+  same(mapleClock.grants.sort(),[[19900810,0,41],[19900813,0,139],[19900825,0,30],[19900849,1,19]].sort()),'枫糖二定弦固定攻击快照和授予入口');
 verify(same(mapleClock.body.map(t=>t[0]),[120,123,126,129,132,135,138])&&
   same(mapleClock.field.map(t=>[t.frame,t.delay,t.bullet]),[[131,0,199008015]])&&
   same(raw.bulletElements.filter(r=>r.skill===19900813).map(r=>r.el),[199008038,199008312])&&

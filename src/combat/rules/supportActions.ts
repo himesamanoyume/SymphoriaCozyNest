@@ -7,6 +7,7 @@ import type { SupportPlan } from '../optimizer/supportPlan';
 import { inheritedShield, shieldAmount, shieldBenefits } from './katalu';
 import { isDerivedHeavy } from './derivedHeavy';
 import { thornReduction } from './support';
+import { mapleAttackBonus } from './maple';
 import { misaResistance } from '../../data/combatRules';
 
 /** 派生交接只读本成员的实际施放和分支。回调延迟读取常驻面板，不在规则中访问候选池。 */
@@ -42,8 +43,8 @@ const shield: Rule = ({ plan, member, actor, panel, grant }) => {
 };
 const combo: Rule = ({ plan, member, panel, grant }) => {
   if (plan.maple?.member !== member || plan.maple.grade < 2) return;
-  const attack = panel().totals['1'];
-  grant('19900801', '喵喵连击 · 二定弦', { 2001: attack * 0.08 },
+  const source=panel(),attack=(source.formulaBase??source.totals)[1];
+  grant('19900801', '喵喵连击 · 二定弦', { 2001: mapleAttackBonus(attack) },
     `继承喵喵连击后，按枫糖常驻攻击力 ${attack.toFixed(2)} × 8% 增加固定攻击力，不借主控面板或重复放大。`);
 };
 const mapleEcho: Rule = ({ casts, grant }) => {

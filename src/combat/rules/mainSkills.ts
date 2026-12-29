@@ -3,6 +3,7 @@ import type { EffectProgram, Bonus } from './axisEffects';
 import type { Query, Trigger } from '../engine/events';
 import { coffinBonus, scaleSupport, thornReduction, travelerResistance } from './support';
 import { shieldBenefits } from './katalu';
+import { mapleAttackBonus } from './maple';
 import { pursuitActions } from './pursuit';
 import { addBrand,addBreakReward } from './transferWindows';
 import { misaResistance,propertyBp } from '../../data/combatRules';
@@ -338,10 +339,12 @@ const rules: Readonly<Record<string, MainRule>> = {
   '19900822': ({ grade, hit, grant }) => {
     if (grade >= 4) grant({ ...hit, action: '星携技' }, { resistanceReduction: { 光: 8 } }, 24);
   },
-  '19900861': ({ grade, grant }) => {
+  '19900861': ({ grade, grant, panel, hero, level }) => {
     grant([{ kind: 'comboCast' }, { kind: 'comboFollow' }], { attributes: { 59: 600, 55: 600 } }, 24, 3);
-    // 二定弦暂按枫糖自身基础攻击的8%估算，不递归放大加成。
-    if (grade >= 2) grant([{ kind: 'combo' }, { kind: 'comboCast' }], { attributes: { 1001: 800 } }, 24);
+    if (grade >= 2) {
+      const attack=panel?.[1]??hero.grades.reduce((n,g)=>n+(g.grade<=grade?g.attributes[1]??0:0),hero.base[level-1]?.[1]??0);
+      grant({kind:'combo'}, {attributes:{2001:mapleAttackBonus(attack)}}, 24);
+    }
   },
 };
 export const mainSkillIds = new Set(Object.keys(rules));

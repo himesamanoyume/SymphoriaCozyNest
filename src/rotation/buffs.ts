@@ -419,7 +419,7 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
       if (bonus.breakNonOverload) continue; // 趁胜追击由目标统一累计，不按角色分别加算。
       const key=bonus.source.id, attrs=bonus.attributes;
       // 连击的固定攻击由实际持有者和枫糖常驻面板决定，星鸣不续期。
-      if (key==='19900861' && attrs?.['1001']) continue;
+      if (key==='19900861' && attrs?.['2001']) continue;
       if (key==='19900112' && bonus.allElement) {
         // 星鸣只给本人；六定弦星决另开队友窗口。本人共用原状态以免重叠时重复加算。
         program.bonuses.push(bonus);

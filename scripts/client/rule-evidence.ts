@@ -98,7 +98,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if (kind === 'grade' && id === '199008' && level === '2' && clause.includes('枫糖自身攻击力')) {
       return record('操作假设', clause.includes('额外受到') ? '准备期按法阵已触发爆炸；主控十秒内限一次，排轴按触发后子动作第55、58、61、64帧各一击'
-        : '支援按枫糖常驻攻击力的8%提供固定攻击，主控枫糖按自身基础攻击估算', ['inheritedCombo', 'mapleActions']);
+        : '主控与支援均在获得连击时按枫糖常驻攻击力的8%提供固定攻击，星鸣不续期', ['inheritedCombo', 'mapleActions','mapleAttackBonus']);
     }
     if (kind === 'grade' && id === '107001' && level === '4' && clause.includes('消耗风印记时')) {
       return record('操作假设', '主控和支援均按星决本体先结清风木，再产木、付木；满仓溢出仍需付款', ['extraWood', 'supportPlans:onSpend']);

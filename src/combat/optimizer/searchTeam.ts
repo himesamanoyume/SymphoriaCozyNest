@@ -386,7 +386,7 @@ async function searchTeam(input: TeamSolveInput, detected: ComputeBackendStatus,
   const programs=new Map<string,{skills:ReturnType<typeof mainSkillProgram>;timeline:ReturnType<typeof timelineCache>}>();
   function scoringProgram(stats:StatsResult,petCast:boolean) {
     const base=stats.formulaBase;
-    const scale=usesFormulaBase(hero.id)?base?.[hero.id==='101014'?229:5]:undefined;
+    const scale=hero.id==='199008'&&gradeOf(hero.id)>=2?base?.[1]:usesFormulaBase(hero.id)?base?.[hero.id==='101014'?229:5]:undefined;
     const key=`${+petCast}:${scale}`;
     let program=programs.get(key);
     if(!program) {

@@ -440,11 +440,11 @@ export function computeStats(
     else if (axisSources[own].level < preparedGear.shared.level) axisSources[own] = preparedGear.shared;
   }
   let formulaBase:Record<string,number>|undefined;
-  if(hero.id==='108002'||hero.id==='107002'||hero.id==='101014') {
+  if(hero.id==='108002'||hero.id==='107002'||hero.id==='101014'||hero.id==='199008') {
     const own:Record<string,number>={};
     for(const [i,b] of bundles.entries())if(i<ownCount||b.permanentBond)addInto(own,b.attributes);
     formulaBase={};
-    for(const id of [5,229])formulaBase[id]=scaledAttribute(own[id]??0,own[1000+id]??0,own[2000+id]??0);
+    for(const id of [1,5,229])formulaBase[id]=scaledAttribute(own[id]??0,own[1000+id]??0,own[2000+id]??0);
   }
   return { bundles, totals, raw, formulaBase, axisSources, axisActor: { heroId: hero.id, grade: sel.grade },
     preparedGear, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };

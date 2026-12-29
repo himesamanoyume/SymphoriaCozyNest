@@ -429,7 +429,11 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     journal?.hit();
     if(!row.skipped&&component.castGroup==='19900812:follow') battle.dispatch({kind:'mapleDamage',actor,cast,action,skill});
-    if(!row.skipped&&component.nativeElementId===199008040)battle.dispatch({kind:'mapleField',actor,cast,action,skill});
+    if(!row.skipped&&component.nativeElementId===199008040) {
+      battle.dispatch({kind:'mapleField',actor,cast,action,skill});
+      // 本体末击后先获连击，再判断喵呜斗志。星鸣检查连击时不重新授予固定攻击。
+      if(signal?.kind==='comboCast')battle.dispatch({kind:'combo',actor,cast,action,skill});
+    }
     for (const [element, count] of Object.entries(resources.paid)) battle.dispatch({ kind: 'spend', actor, element, count, cast, action, skill });
     if (signal?.kind === 'hellfire') {
       if (signal.spent) battle.dispatch({ kind: 'hellfire', actor, cast, action, skill, target: 'spent', count: signal.spent });

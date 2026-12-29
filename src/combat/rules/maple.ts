@@ -11,6 +11,11 @@ const burstId = 199008412;
 
 export interface MapleSource { member: number; grade: number }
 
+/** 199008405 在获得连击时取 source.ATK[4]，增加固定攻击，星鸣只检查持有状态。 */
+export function mapleAttackBonus(attack:number) {
+  return Math.fround(Math.fround(attack*800)/10000);
+}
+
 /** 只有准备期实际施放星决且随后离场，才把连击交给主控。无时间戳暂按24秒内未过期。 */
 export function inheritedCombo(plan: SupportPlan, team: readonly { heroId: string; grade: number }[]): MapleSource | undefined {
   const steps = plan.steps ?? [];
