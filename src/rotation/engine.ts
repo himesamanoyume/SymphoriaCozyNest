@@ -493,8 +493,9 @@ function initialBuffs(actors: RotationActorBuild[]): Map<string, ActiveTimedBuff
     for (const def of actor.buffs?.static ?? []) {
       map.set(def.id, {
         def,
-        stacks: 1,
-        ...(def.durationMs ? { expiresAt: def.durationMs } : {}),
+        stacks: def.windowStacks??1,
+        ...(def.beginsMs ? { beginsAt: def.beginsMs } : {}),
+        ...(def.durationMs && def.durationMs>0 ? { expiresAt: def.durationMs } : {}),
       });
     }
   }
@@ -853,8 +854,12 @@ function evaluateActorSnapshot(
   for (const entry of applicable.values()) {
     const def = entry.def;
     const multiplier = def.stackMode === 'strongest' ? 1 : entry.stacks;
-    const attrs = scaledAttributes(def.attributes, multiplier);
-    if (def.fullAttributes && attrs && multiplier===def.maxStacks) for (const [key,value] of Object.entries(def.fullAttributes)) attrs[key]=(attrs[key]??0)+value;
+    let attrs = scaledAttributes(def.attributes, multiplier);
+    if (def.fullAttributes && entry.stacks===def.maxStacks) {
+      // 单层时 scaledAttributes 复用模板，满层附加值只能写入本次快照。
+      attrs={...attrs};
+      for (const [key,value] of Object.entries(def.fullAttributes)) attrs[key]=(attrs[key]??0)+value;
+    }
     if (def.stagger) {
       const element = def.stagger.element ?? '*';
       stagger[element]=(stagger[element]??0)+def.stagger.percent*multiplier;
@@ -2713,9 +2718,16 @@ export class RotationRunner {
     if (partyEnergy) for (const pool of state.energy.values()) pool.hero = Math.min(pool.heroMax, pool.hero + partyEnergy);
     let hitSeq = options.summonHit?.hit??1;
     const snapshotCache = new Map<string, ActorSnapshot>();
+    let cachedPanel=action.panel,cachedMods=action.selfMods;
     const snapshotFor = (kind: string, enemy: EnemyState, segment = action, harmony?:string): ActorSnapshot => {
       if(state.custom?.branches.length)return evaluateActorSnapshot(state,this.actorMap,action.actor,segment,end,segment.source!=='pet',enemy,
         options.active??state.prevActor,harmony,this.collectRows);
+      // 同一施放可含不同面板或个人加成的段。相同命中标签和时点不足以证明输入相同。
+      if(segment.panel!==cachedPanel||segment.selfMods!==cachedMods){
+        snapshotCache.clear();
+        cachedPanel=segment.panel;
+        cachedMods=segment.selfMods;
+      }
       const rev = [...state.battles.values()].map(battle => battle.revision).join(',');
       // 战斗程序在层数改变和到期时递增 revision。展示行还需要精确的剩余时长，仍按每个时点取快照。
       const key = `${enemy.instance}|${enemy.broken}|${enemy.enraged}|${action.actor}|${segment.source}|${kind}|${harmony??''}|${this.collectRows?end:0}|${state.buffRevision}|${rev}|${state.custom?.battle.revision??0}`;

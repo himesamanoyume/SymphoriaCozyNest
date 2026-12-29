@@ -489,6 +489,34 @@ describe('排轴模拟', () => {
       'b/c/same:1200','b/same/c:1200','c/b/same:1000','c/same/b:1000','same/b/c:1200','same/c/b:2000']);
   });
 
+  it('同一施放的同类段各自取面板与个人增幅，精简、详细和分叉顺序无关',()=>{
+    const base=segment('base'),strong=segment('strong',{panel:{...actors[0].panel,1:2000}});
+    const bonus=segment('bonus',{selfMods:{damage:30}});
+    for(const parts of [[base,strong,bonus],[bonus,strong,base]])for(const collectRows of [true,false]){
+      const cast=segment('combo',{parts});
+      const input={actors,data,effects:[],waves:[{id:'w',name:'一',gapMs:0,enemies:[enemy('e',1e6)]}],segments:[cast],collectRows};
+      const runner=createRotationRunner(input),fork=runner.clone();
+      for(const branch of [runner,fork]){
+        branch.step(cast);
+        const r=branch.finish();
+        expect(r.totalDamage).toBe(4300);
+        if(collectRows)expect(r.rows.map(t=>t.damage)).toEqual(parts.map(p=>p===base?1000:p===strong?2000:1300));
+      }
+    }
+  });
+
+  it('开场延迟生效与满层奖励遵守同一窗口，重复模拟不改写来源属性',()=>{
+    const attrs={21:1000};
+    const actor={...actors[0],buffs:buffSetup(actors[0].panel,{static:[{id:'full',owner:0,name:'测试',scope:'self',
+      attributes:attrs,fullAttributes:{21:500},maxStacks:1,beginsMs:2000,durationMs:4000}]})};
+    const input={actors:[actor],data,effects:[],waves:[{id:'w',name:'一',gapMs:0,enemies:[enemy('e',1e6)]}],segments:Array(4).fill(segment('hit'))};
+    for(let i=0;i<2;i++){
+      expect(simulateRotation(input).rows.map(t=>t.damage)).toEqual([1000,1150,1150,1000]);
+      expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(4300);
+      expect(attrs).toEqual({21:1000});
+    }
+  });
+
   it('按动作时长从 t=0 连续执行到击杀，并记录逐段快照', () => {
     const result = simulateRotation({
       segments: [segment('a'), segment('a'), segment('a')], actors, effects: [], data,
