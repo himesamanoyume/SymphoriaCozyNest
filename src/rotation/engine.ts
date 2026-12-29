@@ -1314,6 +1314,23 @@ export class RotationRunner {
   hasBoxing(actor:number) { return !!this.state.follows.get(actor)?.enhancedEcho; }
   waterChargeUntil(actor:number) {return this.state.follows.get(actor)?.waterCharge??0;}
 
+  /** 独立于技能冷却的触发时钟。继承连击与枫糖本人共用爆炸冷却。 */
+  triggerBoundary(actor:number,name:'abby'|'overload'|'spear'|'shield'|'1901150'|'mapleBurst'|'starGift') {
+    if(name==='starGift'){
+      const {giftReadyAt,carryAt}=this.state;
+      return carryAt!==undefined && giftReadyAt!==undefined && giftReadyAt<=carryAt+3000 ? giftReadyAt : undefined;
+    }
+    if(name==='mapleBurst'){
+      const owner=this.input.actors.find(m=>m.heroId==='199008'&&(m.index===actor||(m.grade??0)>=1));
+      if(!owner)return;
+      actor=owner.index;
+      const due=this.state.triggerDue.get(`${actor}:${name}`);
+      if(due && actor!==this.currentActor && (this.state.follows.get(actor)?.combo??0)<=due)return;
+      return due;
+    }
+    return this.state.triggerDue.get(`${actor}:${name}`);
+  }
+
   canPickup(action: RotationSegment) {
     const pickup=action.component.pickup;
     return !!pickup && !!this.state.follows.get(action.actor)?.seeds?.[pickup.item]

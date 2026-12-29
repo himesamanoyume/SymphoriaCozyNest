@@ -5,6 +5,9 @@ import { petEventFrames } from '../data/combatRules';
 import { bladeDelays } from './petCombat';
 import { heatContact, techniqueTiming } from '../combat/rules/petHits';
 import { heatRoutes } from '../combat/rules/petProgram';
+import { healingCast } from '../combat/formulas/healing';
+import { isSummonHit } from '../combat/formulas/summons';
+import { skillShield } from '../combat/rules/katalu';
 import type {
   RotationSegment, RotationSolution, RotationSolveInput, RotationSolveOutput, RotationSimulation,
 } from './types';
@@ -71,6 +74,10 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   const byId = new Map(actions.map(action => [action.id, action]));
   const fastImpact=new Map<string,number[]>();
   const heatWaits=new Map<string,number[]>();
+  type Trigger=Parameters<RotationRunner['triggerBoundary']>[1];
+  const triggerTimes=new Map<string,Map<Trigger,number[]>>();
+  const maple=input.actors.find(m=>m.heroId==='199008'&&(m.grade??0)>=2);
+  const gift=input.effects.some(e=>e.kind==='abyss'&&e.presetId==='1020004');
   // 触发冷却可以在首击之前到期。把所属动作的施放、产印和独立状态帧一并作为候选偏移。
   const waitForTrigger=input.effects.some(e=>e.trigger?.cooldownMs);
   function eventTimes(owner:string,player:number,times:number[],cast?:number,offset=0){
@@ -92,6 +99,12 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const arrow=electricTiming(a.component,timing);
       if(arrow&&duration===arrow.duration){
         const fast=electricTiming(a.component,timing,true)!;
+        if(maple||gift){
+          const offsets=new Map<Trigger,number[]>();
+          if(maple)offsets.set('mapleBurst',[arrow.impact,fast.impact]);
+          if(gift&&a.kind==='重击')offsets.set('starGift',[0]);
+          triggerTimes.set(a.id,offsets);
+        }
         if(owner==='10800342')fastImpact.set(a.id,eventTimes(owner,0,[fast.impact],undefined,fast.release));
         return [a.id,eventTimes(owner,0,[arrow.impact],undefined,arrow.release)];
       }
@@ -119,12 +132,35 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const {rounds,interval}=techniqueTiming(a.skillId,parts[0].part.component)!;
       return [a.id,Array.from({length:rounds},(_,r)=>delays.map(d=>duration+(r+1)*interval+d)).flat()];
     }
-    if(a.component.key==='10800212:0' && a.component.nativeHits)
-      return [a.id,eventTimes(a.skillId,0,a.component.nativeHits.map(([f])=>500+frameMs(f)),500)];
+    if(a.component.key==='10800212:0' && a.component.nativeHits){
+      const hits=a.component.nativeHits.map(([f])=>500+frameMs(f));
+      if(maple)triggerTimes.set(a.id,new Map([['mapleBurst',hits]]));
+      return [a.id,eventTimes(a.skillId,0,hits,500)];
+    }
     const split=a.kind==='星决技'?splitUltimate(a.skillId,parts,input.data.skills[a.skillId],duration):undefined;
     const body=a.component.mapleField?parts.filter(p=>p.part.component.key!==a.component.mapleField!.key):
       a.component.nativeSkillId==='10800342'?parts.filter(p=>p.part.component.category!=='闪电球'):parts;
     const schedule=pet ? jointSchedule([...parts,{part:pet}],input.data.skills,duration) : split??contactSchedule(body,input.data.skills,duration);
+    if(a.source==='hero'&&a.kind!=='星结合击'){
+      const actor=input.actors.find(m=>m.index===a.actor),hero=actor?.heroId;
+      const first=body[0].part.component,kind=a.kind??first.category;
+      const clock=schedule&&skillClock(schedule.owner,schedule.player);
+      const offsets=new Map<Trigger,number[]>();
+      if(gift&&kind==='重击')offsets.set('starGift',[0]);
+      const direct=({part}:typeof body[number])=>part.component.type==='normal'&&part.component.hits>0&&!part.component.secondary&&!isSummonHit(part.component);
+      const hits=()=>schedule?[...new Set(schedule.events.filter(e=>body[e.index]&&direct(body[e.index])).map(e=>e.at))]:[duration];
+      if(hero==='107003'){
+        if((actor?.grade??0)>=4&&body.some(direct))offsets.set('abby',hits());
+        if((actor?.grade??0)>=2&&body.some(({part:p})=>p.component.type==='overload'&&p.consume[p.component.element]))
+          offsets.set('overload',[schedule?.paidAt??schedule?.events[schedule.events.length-1].at??duration]);
+      }
+      if(hero==='109002'&&first.block==='10900201:3')offsets.set('spear',[schedule?.owner==='10900241'&&schedule.player>0?0:schedule?.events[0].at??duration]);
+      if(hero==='108005'&&skillShield(first,true))offsets.set('shield',[clock?.effect===undefined?schedule?.events[0].at??duration:frameMs(clock.effect)]);
+      if(actor?.buffs?.energySoul?.id==='1901150'&&body.some(({part})=>healingCast(a.skillId,kind,part.component)))
+        offsets.set('1901150',[Math.min(schedule?.events[0].at??duration,clock?frameMs(clock.cast):Infinity,split?.cast??Infinity)]);
+      if(maple&&body.some(direct))offsets.set('mapleBurst',[...hits(),...fastImpact.get(a.id)??[]]);
+      if(offsets.size)triggerTimes.set(a.id,offsets);
+    }
     const heat=a.source==='pet'&&heatRoutes[a.skillId];
     if(heat && input.actors.find(actor=>actor.index===a.actor)?.petCombat?.traits.some(t=>t.id==='520168')) {
       const check=Math.round(heat.check*1000/60);
@@ -215,6 +251,12 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         }
         const income=runner.incomeWait(action,limit,()=>preview.income??=runner.incomeEvents(limit));
         if (income && runner.timeMs+income>ready) delays.add(income);
+        // 仅对能触发该规则的动作反算。授盾、起手回能与逐击回能的检查帧不同。
+        for(const [trigger,offsets] of triggerTimes.get(action.id)??[]){
+          const due=runner.triggerBoundary(action.actor,trigger);
+          if(!due||due<=ready||due>limit)continue;
+          for(const at of offsets)if(due-at>ready)delays.add(Math.ceil(due-at-runner.timeMs));
+        }
         // 后一击也可能恰好越过减伤边界；等到第一击才出狂暴会浪费前面的伤害。
         for (const end of ends) if (end<=limit) {
           const accelerated=fastImpact.has(action.id) && (runner.hasFastHeavy(action.actor)||runner.hasBoxing(action.actor)||runner.waterChargeUntil(action.actor)>ready);

@@ -1744,6 +1744,42 @@ describe('排轴模拟', () => {
     expect(simulateRotation({ ...input, segments: [s] }).rows.at(-1)?.energy[0].hero).toBe(19.5);
   });
 
+  it('阿比四定弦按命中重开：搜索对齐第二次回能，不必再等第三次攻击',async()=>{
+    const input=timed('107003',4);
+    input.actors[0].energyInitial=0;
+    input.waves[0].enemies=[enemy('e',9000)];
+    const hit=segment('hit',{skillId:'10700301',cooldownMs:19000});
+    const ult=segment('ult',{skillId:'10700313',kind:'星决技',energyCost:30,durationMs:100,component:component('ult',900)});
+    const runner=createRotationRunner({...input,segments:[]});
+    runner.step(hit);
+    for(const delayMs of [18999,19000,19001]){
+      const fork=runner.clone();
+      fork.step({...hit,delayMs});
+      expect(fork.step(ult).ok).toBe(delayMs>=19000);
+    }
+    expect(runner.timeMs).toBe(1000);
+    const {solutions}=await solveRotation({...input,segments:[],auto:true,actions:[hit,ult],maxMs:21100});
+    expect(solutions[0]).toMatchObject({killed:true,killTimeMs:21100,order:['hit','wait:19000:hit','ult']});
+    expect(simulateRotation({...input,segments:solutions[0].segments}).rows.map(r=>r.endMs)).toEqual([1000,21000,21100]);
+  });
+
+  it('星馈从重击起手计算三十秒，仅在星携后三秒内保留等待候选',async()=>{
+    const effects=[{id:'gift',name:'星馈',kind:'abyss' as const,presetId:'1020004',scope:'team' as const,value:0,stacks:1,durationMs:0}];
+    const carry=segment('carry',{kind:'星携技',durationMs:200});
+    const heavy=segment('heavy',{kind:'重击',skillId:'heavy',durationMs:300,cooldownMs:29000});
+    const ult=segment('ult',{kind:'星决技',skillId:'ult',energyCost:20,component:component('ult',1500),durationMs:100});
+    const input={actors,effects,data,waves:[{id:'w',name:'一',gapMs:0,enemies:[enemy('e',12000)]}],segments:[],maxMs:30600};
+    const runner=createRotationRunner(input);
+    runner.step(carry);runner.step(heavy);
+    expect(runner.triggerBoundary(0,'starGift')).toBeUndefined();
+    for(const delayMs of [26499,26500]){
+      const fork=runner.clone();fork.step({...carry,delayMs});
+      expect(fork.triggerBoundary(0,'starGift')).toBe(delayMs===26500?30200:undefined);
+    }
+    const best=(await solveRotation({...input,auto:true,actions:[{...carry,cooldownMs:28000},heavy,ult]})).solutions[0];
+    expect(best).toMatchObject({killed:true,killTimeMs:30600,order:['carry','heavy','carry','wait:2000:heavy','ult']});
+  });
+
   it('夏儿重击第二型回能和减秒同步限时，诺诺只在第三段蓄力减秒', () => {
     const input = timed('109002', 4);
     input.actors[0].energyInitial = 0;

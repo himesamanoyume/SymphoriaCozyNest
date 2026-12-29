@@ -227,6 +227,12 @@ it('枫糖继承连击逐击跟随，固定攻击取枫糖面板，爆炸共用�
   const part=character('111001').action('普攻').parts![0];
   const hit={...part,actor:1,panel,component:{...part.component,hits:2}};
   const input={...m.input,actors:[...m.input.actors,ally],segments:[heavy,hit,{...hit,delayMs:9350},{...hit,delayMs:13800}]};
+  const runner=createRotationRunner(input);
+  runner.step(heavy);
+  const inherited=runner.beforeWait(hit);
+  expect(inherited.triggerBoundary(1,'mapleBurst')).toBe(10200);
+  expect(runner.triggerBoundary(0,'mapleBurst')).toBe(10200);
+  expect(inherited.triggerBoundary(1,'abby')).toBeUndefined();
   const result=simulateRotation(input);
   const attacks=result.rows.filter(r=>r.actor===1);
   expect(attacks.map(r=>r.derived)).toEqual([undefined,'继承连击',undefined,'继承连击',undefined,'继承连击',undefined,'继承连击',undefined,undefined]);
