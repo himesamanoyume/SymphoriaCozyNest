@@ -79,9 +79,17 @@ export function prepareSupportGear(plan: SupportPlan, casts: readonly PlannedCas
   const confirmed = steps.find(s => s.ultimateBreak && !s.extension && !s.chase && s.skill.endsWith('13')
     && casts[s.member]?.some(c => c.id === s.skill && c.kind === '星决技' && c.times > 0));
   const breaker = confirmed && { member: confirmed.member, skill: confirmed.skill };
-  const gained = new Set(Object.keys(steps[0]?.before ?? plan.opening).filter(el => (steps[0]?.before ?? plan.opening)[el] > 0));
-  if (plan.petPaid) gained.add(plan.petPaid.element);
-  for (const request of plan.petRequests ?? []) if (request.payment) gained.add(request.element);
+  const gained = new Set<string>();
+  if (plan.petReceipts?.length) {
+    for (const { receipt } of plan.petReceipts) for (const [el, count] of Object.entries(receipt.gained)) {
+      if (count > 0) gained.add(el);
+    }
+  } else {
+    // 旧预览没有逐次收据，只能由余量和实付还原种类。
+    for (const [el, count] of Object.entries(steps[0]?.before ?? plan.opening)) if (count > 0) gained.add(el);
+    if (plan.petPaid) gained.add(plan.petPaid.element);
+    for (const request of plan.petRequests ?? []) if (request.payment) gained.add(request.element);
+  }
   for (const step of steps) {
     for (const el of Object.keys(step.gained)) gained.add(el);
     for (const el of Object.keys(step.later)) gained.add(el);

@@ -424,7 +424,7 @@ export default function Builds() {
     ]);
     return {
       targetKey: nextTargetKey,
-      solveKey: JSON.stringify([3, axisKey, nextTargetKey, skillSelections, mainHeroId, mainGrade, segmentRevision]),
+      solveKey: JSON.stringify([4, axisKey, nextTargetKey, skillSelections, mainHeroId, mainGrade, segmentRevision]),
     };
   }
   const { targetKey, solveKey: buildSolveKey } = solveKeysFor(team, lockedTeammates, lockedPets);

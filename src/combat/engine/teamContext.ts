@@ -416,7 +416,8 @@ export function collectTeamContext(
     if(key)cache?.prepared.set(plan,{key,gear:result});
     return result;
   };
-  const preparedGear = support && (support.steps||support.petShields?.length) ? prepare(support) : undefined;
+  // 单人也有奇波准备阶段。到账事件要交给「热火朝天」，与支援角色是否行动无关。
+  const preparedGear = support && (support.steps || support.petReceipts?.length || support.petShields?.length) ? prepare(support) : undefined;
   const context = { bundles, mods, modEntries, marks, markSources, support, preparedGear, memberLayerInputs, petBuffs,
     priorDebuffs: earlier.size ? [...earlier.values()] : undefined };
   if (mainLayers.shieldEvents) {

@@ -15,6 +15,19 @@ const input = { data, hero, heroSkills: heroes, mainIndex: 0, petMap: pets, petB
   battle: {}, targetFor: () => DEFAULT_TARGET, axis: [row] };
 const replay = teamReplay(input);
 
+it('仅有主控时也交接奇波实际到账的种类，热火朝天在24秒到期',()=>{
+  const soulData=read('soulessence');
+  const main={...member(hero.id,'500140'),soul:{id:'10196',level:100,star:5}};
+  for(const mode of ['page','reference'] as const)for(const team of [[main],[main,member('',null),member('',null)]]){
+    const r=teamReplay({...input,soulData,axis:[0,23999,1].map(delayMs=>({...row,delayMs,produce:{},consume:{}}))},mode)(team);
+    expect(r.resources.gained).toEqual({火:1});
+    expect(r.resources.imbalance).toEqual([]);
+    expect(r.axisResult.rows.map(t=>t.snapshot?.bonuses.filter(b=>b.sourceId==='1900790').map(b=>b.attributes[1001])))
+      .toEqual([[640],[640],[]]);
+    expect(r.axisResult.rows[0].damage).toBeGreaterThan(r.axisResult.rows[2].damage);
+  }
+});
+
 it('冲撞实付风印记仅回奇波自身能量，保留和缺印均不回能',()=>{
   const team=[member(hero.id,'500120'),member('102001','500185')];
   const run=(spendMarks:boolean)=>teamReplay({...input,preparation:{petFacts:{500120:{spendMarks}}}});
