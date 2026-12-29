@@ -92,12 +92,12 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
   const parts: PetPart[] = [];
   const add = (source: string, attack: Extra, weights: number[][]) => {
     const { name, ratio, hits, element = '无' } = attack;
-    const snapshot=phase==='contact'?'对应直击后':skill==='50060201'?'首轮雾气命中后':source===skill&&phase==='application'?'裂伤施加时':'特技末';
+    const snapshot=phase==='contact'?'对应直击后':skill==='50060201'?'首轮雾气命中后':source===skill&&phase==='application'?'裂伤施加时':source==='5101604'?'奇波技能结束时':'特技末';
     const note = `${attack.periodic ? '持续伤害按完整跳数、逐跳普通暴击' : '额外命中按普通暴击'}，按${snapshot}面板计算，不再触发附伤。百分比穿透固定为${attack.pierce?100:0}%。`
       + (source === '5101102' ? `奇波受击${incomingHits}次，每次按9.99%概率触发燃烧，重复只刷新。` : '')
       + (source === '5101226' ? '燃烧再次触发时替换旧快照并重新计时。' : '')
       + (source === '5101319' ? '诅咒生效期间不刷新，五跳与结束段共用首次成功的快照。' : '')
-      + (source === '5101604' ? '混沌星云按特技结束时抽一次，19.99%触发后冷却5秒，四选一按等概率估算，冰冻与麻痹不折算伤害。' : '');
+      + (source === '5101604' ? '混沌星云按奇波技能结束时对单个目标抽一次，19.99%触发后冷却5秒，合击停止与四选一等概率按估算，冰冻与麻痹不折算伤害。' : '');
     const component: DamageComponent = { key: `${skill}:secondary:${source}:${parts.length}`, name, label: name, ratio, hits,
       penetrationBp:attack.pierce?10000:0,
       type: 'normal', element, basis: 'ATK', category: '奇波附伤', secondary: true, canCrit: true, sourceText: note };

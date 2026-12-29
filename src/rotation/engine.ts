@@ -43,7 +43,7 @@ import { abyssCritical, abyssSetup } from './abyss';
 import { advanceCritical, compileCustomEffects, criticalPanels, effectValue, receives, triggerCritical } from './customEffects';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
-import { bleedTiming, contactDots, inflictsBleed, nebulaChance, petAilmentIds, randomAbove, type ExtraPhase } from '../combat/rules/petSecondary';
+import { bleedTiming, contactDots, inflictsBleed, nebulaChance, petAilmentIds, randomAbove, type ExtraPhase, type PetPart } from '../combat/rules/petSecondary';
 import { advancePetCycle, hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
 import { curseMass, gateAffects, gateRoll, mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, targetTags, vacantLayers, type CurseWindow, type PeriodicStacks, type ProcGate } from './periodic';
 import {
@@ -209,10 +209,15 @@ interface ElectricCycle {
   key: symbol;
 }
 
+interface JointStop {
+  kind:'奇波合击结束';key:symbol;next:number;start:number;action:RotationSegment;
+  target:string;marks:Record<string,number>;hits:PetPart[];
+}
+
 interface SimState {
   custom?:ReturnType<typeof compileCustomEffects>;
   time: number;
-  recovery?:{start:number;end:number;actor:number;row:number;windows:ReturnType<typeof recoveryWindows>};
+  recovery?:{start:number;end:number;actor:number;row:number;windows:ReturnType<typeof recoveryWindows>;stop?:symbol};
   waveIndex: number;
   awaitingWave?: boolean;
   waves: EnemyState[][];
@@ -222,7 +227,7 @@ interface SimState {
   echoDue: Map<number, number[]>;
   triggerDue: Map<string, number>;
   follows: Map<number, FollowState>;
-  cycles: Map<number|symbol, SummonCycle|ElectricCycle|SpiritCycle|PetCycle|CoffinHits|ComboBurst>;
+  cycles: Map<number|symbol, SummonCycle|ElectricCycle|SpiritCycle|PetCycle|CoffinHits|ComboBurst|JointStop>;
   dots: TimedDamage[];
   energy: Map<number, ActorEnergy>;
   pets: Map<number,PetHistory>;
@@ -1471,6 +1476,71 @@ export class RotationRunner {
     for (const actor of this.input.actors) if (actor.petResources?.per20Seconds) restorePet(pools.get(actor.index)!, petPulse(actor,from,to));
   }
 
+  private periodicExtra(extra:PetPart,part:RotationSegment,enemy:EnemyState,snap:ActorSnapshot,history:PetHistory,end:number,vacant:number,gate?:ProcGate){
+    const state=this.state,partSkillId=part.skillId,{component,outcomes,periodic,layerResults}=extra;
+    if(!periodic)return;
+    const ticks=component.hits;
+    if(periodic.keepExisting){
+      if(!vacant)return;
+      for(const o of outcomes)o.probability*=vacant;
+      if(component.name==='诅咒')enemy.curses=[...enemy.curses?.filter(w=>w.until>end)??[],
+        {until:end+ticks*periodic.intervalMs,mass:outcomes.reduce((n,o)=>n+o.probability,0)}];
+    }else if(!gate&&periodic.layerId!==500602035&&!inflictsBleed(partSkillId)){
+      const chance=outcomes.reduce((sum,o)=>sum+o.probability,0);
+      history.trials=[...history.trials?.filter(t=>t.at+t.duration>end)??[],
+        {at:end,targets:[enemy.instance],chance,bleed:periodic.layerId===14003,duration:ticks*periodic.intervalMs}];
+    }
+    const stacks=periodicStacks(periodic.limit,ticks,outcomes,periodic.layerId,layerResults,end+ticks*periodic.intervalMs);
+    const fullExpected=outcomes.reduce((sum,o)=>sum+o.probability*o.result.expected,0);
+    const dot:TimedDamage={instance:enemy.instance,part:{...part,component},next:end+periodic.intervalMs,
+      interval:periodic.intervalMs,tick:0,ticks,fullExpected,settled:0,refreshedAt:0};
+    if (this.collectRows) {
+      const branches=stacks.outcomes;
+      dot.buffs=snap.buffs;
+      dot.calculation={wave:state.waveIndex,enemyName:enemy.name,expected:0,actual:0,panel:snap.panel,result:branches[0].result,
+        rageReduction:component.type==='true'?undefined:enemy.rageReduction,rageCustom:enemy.rageCustom,...(branches.length>1||branches[0].probability!==1?{outcomes:branches}:{})};
+    }
+    if(periodic.keepExisting){
+      if(vacant===1)enemy.periodicAccrued.delete(component.name);
+      dot.stacks=stacks;
+      state.dots.push(dot);
+    }else this.queueAilment(dot,stacks,enemy,gate);
+  }
+
+  private commitTrial(history:PetHistory,trial:ReturnType<typeof gateRoll>,applied:string[],end:number){
+    const state=this.state,interval=trial.gate.due-end;
+    // 这次只命中其他目标时，旧目标的层数和到期时间不动，但同来源仍共享成功冷却。
+    const lockOther=(d:TimedDamage)=>{
+      const old=d.stacks;
+      if(!old?.layerId||!gateAffects(trial.gate,old.layerId)||applied.includes(d.instance))return d;
+      const {kept}=mergeLayers(old,{...old,outcomes:[]},end,trial.gate);
+      return {...d,stacks:{...old,outcomes:kept}};
+    };
+    for(let i=0;i<state.dots.length;i++)state.dots[i]=lockOther(state.dots[i]);
+    for(const e of waveAlive(state,state.waveIndex))if(e.lingering.length)e.lingering=e.lingering.map(lockOther);
+    history.procCooldowns=trial.pending;
+    history.trials=[...history.trials?.filter(t=>t.at+t.duration+interval>end)??[],
+      {at:end,targets:applied,chance:trial.gate.chance,bleed:false,duration:30000,gate:trial.gate}];
+  }
+
+  /** 技能事件 6 不检查 14 标签的两项。保留来源与原目标，快照取本分支实际停止时间。 */
+  private jointStop(stop:JointStop,active?:number){
+    const state=this.state,{action:part,next:at,start,target}=stop;
+    const config=this.actorMap.get(part.actor)!.petCombat!,history=state.pets.get(part.actor)!;
+    const enemy=state.waves[state.waveIndex]?.find(e=>e.alive&&e.instance===target);
+    if(enemy&&config.traits.some(t=>t.id==='5101604')){
+      const trial=gateRoll(part.actor,at,5000,nebulaChance,history.procCooldowns);
+      const snap=evaluateActorSnapshot(state,this.actorMap,part.actor,part,at,false,enemy,active,undefined,this.collectRows);
+      const roll=techniqueRoll(config,history,start,stop.marks,true,at);
+      roll.direct.set(target,stop.hits);
+      const bonus=state.abyssIds.has('1101001')||state.abyssIds.has('1101101')?0.15:undefined;
+      const extras=roll.extras(target,snap.panel,el=>damageTarget(enemy,el,bonus),snap.mods,part.heroLevel,0,undefined,'traits',at);
+      for(const extra of extras)this.periodicExtra(extra,part,enemy,snap,history,at,1,trial.gate);
+      if(extras.length)this.commitTrial(history,trial,[target],at);
+    }
+    if(config.factors.some(f=>f.id==='533824'))history.luckyUntil=[...history.luckyUntil?.filter(t=>t>at)??[],at+10000];
+  }
+
   private queueAilment(dot:TimedDamage, stacks:PeriodicStacks,enemy:EnemyState,gate?:ProcGate) {
     const queue=this.state.dots;
     if(stacks.layerId){
@@ -1599,6 +1669,16 @@ export class RotationRunner {
       if (!next) break;
       const at = next.next;
       if (at > Math.min(until,this.maxMs)) break;
+      if(next.kind==='奇波合击结束'){
+        state.cycles.delete(next.key);
+        if(at<state.time)continue;
+        this.recoverUntil(state.time,at,active);
+        advanceBattles(state,at);
+        expireEnemies(state,at);
+        state.time=at;
+        this.jointStop(next,active);
+        continue;
+      }
       if(next.kind==='连击爆炸'){
         const live=waveAlive(state,state.waveIndex).some(e=>next.targets.includes(e.instance));
         if(!live||++next.round===next.frames.length)state.cycles.delete(next.key);
@@ -1975,6 +2055,9 @@ export class RotationRunner {
         bridge=w;
       }
     }
+    // 首个可取消窗口未必被选中。只有真正衔接才把本分支待派发的结束事件提前。
+    const stop=recovery.stop&&state.cycles.get(recovery.stop);
+    if(stop?.kind==='奇波合击结束')stop.next=Math.min(stop.next,until);
     const to=Math.min(until,this.maxMs);
     if (this.pendingAttacks) this.flushAttacks(to,actor);
     if (state.killed || !state.valid) return;
@@ -2936,6 +3019,7 @@ export class RotationRunner {
 
     const roll = pet && techniqueRoll(pet,history,start,castMarks,false,end);
     const onPetHit=pet?.traits.some(t=>t.id==='5101204'||schedule&&contactDots.has(t.id));
+    let stopKey:symbol|undefined;
     const nebula=pet?.traits.some(t=>t.id==='5101604');
     const bleed=roll&&schedule?.player===0&&timing?.fps===60?bleedTiming[schedule.owner]:undefined;
     const bleedAt=bleed?start+frameMs(bleed.frame):undefined;
@@ -3503,6 +3587,14 @@ export class RotationRunner {
           });
         }
         if(hitAny&&!single.secondary){
+          const hits=jointTarget&&jointRoll?.direct.get(jointTarget.instance);
+          if(hits&&jointTarget&&actor.petCombat&&(actor.petCombat.traits.some(t=>t.id==='5101604')||actor.petCombat.factors.some(f=>f.id==='533824'))){
+            state.pets.set(actor.index,history);
+            const stop:JointStop={kind:'奇波合击结束',key:Symbol(),next:schedule?Math.max(end,start+part.durationMs):end,
+              action:part,target:jointTarget.instance,hits,start,marks:castMarks};
+            if(stop.next===end)this.jointStop(stop,actor.index);
+            else state.cycles.set(stopKey=stop.key,stop);
+          }
           if(onPetHit)resolvePetExtras(part,partKind,'contact');
           else if(jointRoll&&actor.petCombat?.traits.some(t=>t.id==='5101204'||contactDots.has(t.id))){
             // 仅奇波本人命中的一击。事件 2/25 没有特技标签条件，按共用伤害事件估算。
@@ -3603,6 +3695,8 @@ export class RotationRunner {
         const applied:string[]=[];
         // 附伤只结算实际命中的目标，不转移给旁边的敌人，也不回流到命中、产印或回能。
         for (const enemy of waveAlive(state,state.waveIndex)) {
+          // 目标 19 从发起者取得单个目标。以原命中中首个存活者估算，不对整片敌人重复施加。
+          if(interval===5000&&applied.length)break;
           if (!sourceRoll.direct.has(enemy.instance)||(phase==='application'||phase==='contact')&&!parentTargets.includes(enemy)) continue;
           const snap=snapshotFor(partKind,enemy,part);
           const mods=snap.mods;
@@ -3614,32 +3708,7 @@ export class RotationRunner {
           for (const {component,damage,outcomes,periodic,layerResults} of extras) {
             if (!enemy.alive) break;
             if (periodic) {
-              const ticks=component.hits;
-              if(periodic.keepExisting){
-                if(!vacant)continue;
-                for(const o of outcomes)o.probability*=vacant;
-                if(component.name==='诅咒')enemy.curses=[...enemy.curses?.filter(w=>w.until>end)??[],
-                  {until:end+ticks*periodic.intervalMs,mass:outcomes.reduce((n,o)=>n+o.probability,0)}];
-              }else if(!trial&&periodic.layerId!==500602035&&!inflictsBleed(partSkillId)){
-                const chance=outcomes.reduce((sum,o)=>sum+o.probability,0);
-                history.trials=[...history.trials?.filter(t=>t.at+t.duration>end)??[],
-                  {at:end,targets:[enemy.instance],chance,bleed:periodic.layerId===14003,duration:ticks*periodic.intervalMs}];
-              }
-              const stacks=periodicStacks(periodic.limit,ticks,outcomes,periodic.layerId,layerResults,end+ticks*periodic.intervalMs);
-              const fullExpected=outcomes.reduce((sum,o)=>sum+o.probability*o.result.expected,0);
-              const dot:TimedDamage={instance:enemy.instance,part:{...part,component},next:end+periodic.intervalMs,
-                interval:periodic.intervalMs,tick:0,ticks,fullExpected,settled:0,refreshedAt:0};
-              if (this.collectRows) {
-                const branches=stacks.outcomes;
-                dot.buffs=snap.buffs;
-                dot.calculation={wave:state.waveIndex,enemyName:enemy.name,expected:0,actual:0,panel:snap.panel,result:branches[0].result,
-                  rageReduction:component.type==='true'?undefined:enemy.rageReduction,rageCustom:enemy.rageCustom,...(branches.length>1||branches[0].probability!==1?{outcomes:branches}:{})};
-              }
-              if(periodic.keepExisting){
-                if(vacant===1)enemy.periodicAccrued.delete(component.name);
-                dot.stacks=stacks;
-                state.dots.push(dot);
-              }else this.queueAilment(dot,stacks,enemy,trial?.gate);
+              this.periodicExtra({component,damage,outcomes,periodic,layerResults},part,enemy,snap,history,end,vacant,trial?.gate);
               continue;
             }
             const actual=Math.min(damage,Math.max(0,Math.round(enemy.hp)));
@@ -3665,18 +3734,7 @@ export class RotationRunner {
           if ((phase==='all'||phase==='application')&&inflictsBleed(partSkillId))enemy.bleedUntil=end+30000;
         }
         if(trial&&applied.length){
-          // 这次只命中其他目标时，旧目标的层数和到期时间不动，但同来源仍共享成功冷却。
-          const lockOther=(d:TimedDamage)=>{
-            const old=d.stacks;
-            if(!old?.layerId||!gateAffects(trial.gate,old.layerId)||applied.includes(d.instance))return d;
-            const {kept}=mergeLayers(old,{...old,outcomes:[]},end,trial.gate);
-            return {...d,stacks:{...old,outcomes:kept}};
-          };
-          for(let i=0;i<state.dots.length;i++)state.dots[i]=lockOther(state.dots[i]);
-          for(const e of waveAlive(state,state.waveIndex))if(e.lingering.length)e.lingering=e.lingering.map(lockOther);
-          history.procCooldowns=trial.pending;
-          history.trials=[...history.trials?.filter(t=>t.at+t.duration+interval>end)??[],
-            {at:end,targets:applied,chance:trial.gate.chance,bleed:false,duration:30000,gate:trial.gate}];
+          this.commitTrial(history,trial,applied,end);
         }
       }
     };
@@ -3853,7 +3911,7 @@ export class RotationRunner {
         const windows=(hero || joint) && schedule.tail===planned.length && carry!=='leave' ? recoveryWindows(schedule,timing.fps) : [];
         const earliest=windows.length ? start+windows[0].start : recoveryEnd;
         if (advanceContact(earliest) && earliest<recoveryEnd) {
-          state.recovery={start,end:recoveryEnd,actor:action.actor,row:rowStart,windows};
+          state.recovery={start,end:recoveryEnd,actor:action.actor,row:rowStart,windows,stop:stopKey};
           recoveryEnd=earliest;
         }
       }

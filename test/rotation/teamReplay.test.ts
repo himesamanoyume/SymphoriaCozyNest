@@ -1262,10 +1262,44 @@ it('五种伤害特性只跟奇波合击本人命中，不借用角色段、特�
       if(interval)expect(simulateRotation({actors,segments,waves:targetWave(),data:catalog.data,effects:[],strict:true,maxMs:hit.timeMs+interval-1}).rows.some(t=>t.derived==='奇波附伤')).toBe(false);
     }
   }
-  for(const id of ['500220','500575','500602','500815']){
+  for(const id of ['500575','500602','500815']){
     const {open,joint,run}=example(id);
     expect(run([open,joint]).rows.some(t=>t.derived==='奇波附伤'),id).toBe(false);
   }
+});
+
+it('星云在合击自然结束或实际衔接时抽一次，保留分叉和时限，后手特技共享冷却',()=>{
+  const team=assembleTeam(catalog,[{heroId:'101003',level:100,grade:0,pet:'500220',equipment:[]}]);
+  const get=(kind:string)=>team.actions.find(a=>a.kind===kind&&!a.requirePayment)!;
+  const basic=get('普攻'),joint=get('星结合击'),echo=get('星鸣技');
+  const input={actors:team.actors,waves:targetWave(),data:catalog.data,effects:[],strict:true,segments:[basic,joint]};
+  const runner=createRotationRunner(input);
+  runner.step(basic);runner.step(joint);
+  const fork=runner.clone();
+  expect(runner.petCooldowns(0)).toEqual([]);
+  expect(fork.step(echo).ok).toBe(true);
+  expect(fork.petCooldowns(0)).toEqual([{due:basic.durationMs+833+5000,mass:.1999}]);
+  for(const [probe,stop,suffix] of [[fork,833,[echo]],[runner,1717,[]]] as const){
+    const r=probe.finish(),first=basic.durationMs+stop+1000;
+    const extras=r.rows.filter(t=>t.derived==='奇波附伤');
+    expect(extras).toHaveLength(60);
+    for(const [i,row] of extras.entries()){
+      expect(row.timeMs).toBe(first+1000*Math.floor(i/2));
+      expect(row.calculations![0].outcomes![0].probability).toBeCloseTo(1999/40000,12);
+    }
+    const segments=team.replay([...input.segments,...suffix]);
+    expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(r.totalDamage);
+    for(const maxMs of [first-1,first])expect(simulateRotation({...input,segments,maxMs}).rows.filter(t=>t.derived==='奇波附伤')).toHaveLength(maxMs===first?2:0);
+  }
+});
+
+it('合击结束才授予幸运，既不提前影响本人合击也不触发特技专用聪慧眼神',()=>{
+  const {open,joint,pet,run}=example('500932',undefined,'533824');
+  const rows=run([open,joint,pet]).rows;
+  expect(rows.find(t=>t.derived==='奇波合击')!.calculations![0].outcomes).toBeUndefined();
+  const outcomes=rows.find(t=>t.skillId===pet.skillId)!.calculations![0].outcomes!;
+  expect(outcomes).toHaveLength(4);
+  expect(outcomes.filter(o=>o.labels.some(l=>l.includes('幸运'))).reduce((n,o)=>n+o.probability,0)).toBeCloseTo(.0999,12);
 });
 
 it('奇波治疗、获盾按原始事件派发，双路只计一次，施治不记给角色，旧轴不额外触发',()=>{

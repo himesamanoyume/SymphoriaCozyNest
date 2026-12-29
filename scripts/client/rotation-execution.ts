@@ -224,14 +224,15 @@ export async function probeRotation(c:Catalog) {
     const offset=Math.round(1000*(frame??flight??frames)/jointTiming.fps);
     const jointMs=strikes[0]?.timeMs-open.durationMs;
     const trait=builds.pets[id].traits.map(t=>t.id);
-    const tail=trait.includes('5101319')?10000:trait.includes('5101226')?16000:trait.includes('5101515')||
+    const nebula=trait.includes('5101604'),origin=nebula?duration:offset;
+    const tail=trait.includes('5101319')?10000:trait.includes('5101226')?16000:nebula||trait.includes('5101515')||
       trait.includes('5101206')&&strikes[0]?.calculations?.[0].result.critRate?30000:0;
     const extras=j.rows.filter(t=>t.derived==='奇波附伤');
-    const count=tail===10000?6:tail===16000?16:tail===30000?30:trait.includes('5101204')?1:0;
-    if(extras.length!==count||extras.some((e,n)=>e.skillId!==link.skillId||e.timeMs!==open.durationMs+offset+
-      (tail===10000?Math.min(5,n+1)*2000:tail?(n+1)*1000:0)))problems.push(`${key} 合击附伤 ${extras.length}/${count}`);
+    const count=nebula?60:tail===10000?6:tail===16000?16:tail===30000?30:trait.includes('5101204')?1:0;
+    if(extras.length!==count||extras.some((e,n)=>e.skillId!==link.skillId||e.timeMs!==open.durationMs+origin+
+      (nebula?(Math.floor(n/2)+1)*1000:tail===10000?Math.min(5,n+1)*2000:tail?(n+1)*1000:0)))problems.push(`${key} 合击附伤 ${extras.length}/${count}`);
     if (heroHit?.timeMs!==open.durationMs+667 || jointMs!==offset || team.actors[0].jointPet?.part.durationMs!==duration ||
-      j.killTimeMs!==open.durationMs+Math.max(joint.durationMs,duration,offset+tail)) problems.push(`${key} 合击时序错误 ${jointMs}/${offset}，结束 ${j.killTimeMs}`);
+      j.killTimeMs!==open.durationMs+Math.max(joint.durationMs,duration,origin+tail)) problems.push(`${key} 合击时序错误 ${jointMs}/${offset}，结束 ${j.killTimeMs}`);
     const linked=strikes[0]?.calculations?.[0];
     // 107001 的英雄合击与奇波合击不保证谁先命中。按每击前的架势和来源等级独立反算。
     const reductions=[heroHit,strikes[0]].map((row,n)=>{

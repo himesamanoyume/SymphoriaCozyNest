@@ -612,14 +612,15 @@ it('星云、确定裂伤、再次星云：首次快照须保留未附伤但已�
   expect(mass(1,1)).toBeCloseTo(1-p-(1-4*p)*p,12);
 });
 
-it('只命中另一目标也占用冷却，旧目标续层按实际成功分支计算',()=>{
+it('混沌星云多目标直击也只对一个目标抽取，续层与控制冷却共享',()=>{
   const a=sample('500220'),p=1999/40000;
   const both={...a.action,parts:a.action.parts.map(t=>({...t,targets:2}))};
   const input={...a.input,segments:[both,{...a.action,delayMs:4000},both],waves:[{...a.input.waves[0],enemies:[foe,{...foe,id:'b',name:'次目标'}]}]};
   const result=simulateRotation(input);
-  const rows=result.rows.filter(t=>t.timeMs===8000&&t.componentName==='裂伤'&&t.calculations![0].enemyName==='次目标');
+  expect(result.rows.some(t=>t.derived==='奇波附伤'&&t.calculations![0].enemyName==='次目标')).toBe(false);
+  const rows=result.rows.filter(t=>t.timeMs===8000&&t.componentName==='裂伤');
   const mass=rows.flatMap(t=>t.calculations![0].outcomes!).filter(o=>o.layers===2).reduce((s,o)=>s+o.probability,0);
-  expect(mass).toBeCloseTo(p*(1-4*p)*p,12);
+  expect(mass).toBeCloseTo(p*p+p*(1-4*p)*p,12);
   expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
 });
 

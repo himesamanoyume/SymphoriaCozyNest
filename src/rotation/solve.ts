@@ -1,6 +1,6 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
 import { delayedCast, restoreCast } from './replay';
-import { contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, petBranchTimes, petHealFrames, petShieldFrames, playerDuration, skillClock, splitUltimate, waterSchedule } from './contacts';
+import { contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, petBranchTimes, petHealFrames, petShieldFrames, playerDuration, recoveryWindows, skillClock, splitUltimate, waterSchedule } from './contacts';
 import { petEventFrames } from '../data/combatRules';
 import { bladeDelays } from './petCombat';
 import { heatContact, techniqueTiming } from '../combat/rules/petHits';
@@ -156,8 +156,10 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     if((pet||a.source==='pet')&&input.actors.find(m=>m.index===a.actor)?.petCombat?.traits.some(t=>t.id==='5101515')){
       procTimes.set(a.id,schedule?schedule.events.filter(e=>!pet||e.index===parts.length).map(e=>e.at):[duration]);
     }
-    if(a.source==='pet'&&input.actors.find(m=>m.index===a.actor)?.petCombat?.traits.some(t=>t.id==='5101604')){
-      procTimes.set(a.id,[duration+parts.slice(1).reduce((n,p)=>n+p.part.delayMs,0)]);
+    if((pet||a.source==='pet')&&input.actors.find(m=>m.index===a.actor)?.petCombat?.traits.some(t=>t.id==='5101604')){
+      const stops=pet&&schedule?[pet.durationMs,...recoveryWindows(schedule,input.data.skills[a.skillId].fps)
+        .map(w=>w.start).filter(t=>t<pet.durationMs)]:[duration+parts.slice(1).reduce((n,p)=>n+p.part.delayMs,0)];
+      procTimes.set(a.id,stops);
     }
     if(a.source==='hero'&&a.kind!=='星结合击'){
       const actor=input.actors.find(m=>m.index===a.actor),hero=actor?.heroId;
