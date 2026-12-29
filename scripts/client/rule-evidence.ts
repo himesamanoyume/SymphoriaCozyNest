@@ -14,6 +14,7 @@ import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS } from '../../src/combat/rules/axis
 import { criticalRules, staticSouls } from '../../src/combat/rules/gear';
 import { petSkillEffects, petExtraEffects } from '../../src/logic/petEffects';
 import { petOpeningIds } from '../../src/combat/rules/petOpening';
+import { petCondition } from '../../src/combat/rules/petConditions';
 import { techniqueFactorIds } from '../../src/combat/rules/petFactors';
 import { petHitNotes, techniqueParts } from '../../src/combat/rules/petHits';
 import { petStates } from '../../src/combat/rules/petStates';
@@ -331,6 +332,13 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       }
       if (['1900770', '1901020', '1901150', '1014', '1015'].includes(id)) return record('推导', '轴首、回能或动作静态专用路径');
       return !fields[1] && Object.keys(fields[2]??{}).length ? record('推导', '静态属性映射') : record('未覆盖', '未关联执行路径');
+    }
+    const stopped = kind === 'trait' ? petCondition(id) : undefined;
+    if (stopped?.post && stopped.postSeconds && clause.includes(`持续${stopped.postSeconds}秒`)) {
+      const healing = batch.shared.passiveRecovery[id];
+      const links = ['castEvents','petCondition','petCombatTriggers','evaluatePetTechnique'];
+      if (healing) links.push('passiveHeal',String(healing.el));
+      return record('操作假设', `特技停止后自身属性生效${stopped.postSeconds}秒，首次施放前不预付${healing?'；独立回复按受益者常驻面板估算':''}`,links);
     }
     const passive = batch.shared.passiveRecovery[id] && { ...batch.shared.passiveRecovery[id], ...batch['hero-formulas'].passiveRecovery[id] };
     if ((kind === 'trait' || kind === 'factor') && passive && ['lowHp', 'defeated'].includes(passive.trigger) && /每场战斗.*触发1次/.test(clause)) {

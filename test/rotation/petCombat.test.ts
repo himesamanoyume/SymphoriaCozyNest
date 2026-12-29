@@ -778,7 +778,7 @@ it('特技的架势被破坏效率从下一击起只加给对应属性和命中�
 });
 
 it('特技后自身状态按各自时限生效，首发不预付，节能模式只认本奇波击败',()=>{
-  for (const [id,attr,amount,ms] of [['500023','1',0.2,6000],['500056','53',900,8000],['500213','60',1400,15000]] as const) {
+  for (const [id,attr,amount,ms] of [['500023','1',0.2,6000],['500056','53',900,8000],['500056','29',1800,16000],['500213','60',1400,15000]] as const) {
     const {input,panel,action}=sample(id);
     const runner=createRotationRunner(input);
     runner.step(action);
