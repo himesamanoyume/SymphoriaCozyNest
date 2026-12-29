@@ -194,4 +194,8 @@
 
 ### 5. 集中验收
 
-当前批次 `e70a06f661ec3b77`，排轴数据已纳入批次指纹。`test/combat/dataBatch.test.ts` 检查等级行与复用模板，`test/combat/shields.test.ts`、`petRecovery.test.ts` 检查授盾，`test/rotation/contacts.test.ts` 检查狂暴跨线和诺诺，`engine.test.ts` 检查回能、预破、回填和结束阶段，`test/damageSteps.test.ts` 检查类别和易伤标注。`compact.test.ts` 与 `teamReplay.test.ts` 对照养成和战斗分层、完整与精简评分及分享回放。旧轴保留具体手填参数；自动排名随结算版本变更过期。
+当前批次 `e2d4818ce0124601`，排轴数据已纳入批次指纹。`test/combat/dataBatch.test.ts` 检查等级行与复用模板，`test/combat/shields.test.ts`、`petRecovery.test.ts` 检查授盾，`test/rotation/contacts.test.ts` 检查狂暴跨线和诺诺，`engine.test.ts` 检查回能、预破、回填和结束阶段，`test/damageSteps.test.ts` 检查类别和易伤标注。`compact.test.ts` 与 `teamReplay.test.ts` 对照养成和战斗分层、完整与精简评分及分享回放。旧轴保留具体手填参数；自动排名随结算版本变更过期。
+
+`removalListeners` 记录 11 个事件 12 监听，其中 10 个使用条件 13。红宝石、佩佩等移除监听与六弦采用同一条件类型，支持按指定元素移除解读。仍需区分实际注入与删除列表中的引用。`BaseElement.OnLayerDecreased` 在 `18b46cb` 层数为正时跳过归零，非正时归零并在 `18b471c` 置 `free`。`get_free`、`set_free` 与公式接口 `get_free` 在 `18bbb01/18bd601/18b6cba` 同读写 `+110`。`18a0533` 调 `ExecuteElementEvent`，`18b3780` 与增减层共用 `195fc20`，之后另有 `18a05ec/f5` 检查释放标志并跳过后续处理。可以确认耗尽置释放标志，不能从这条通用广播证明事件 12 的发出时点。
+
+`engine.test.ts` 对产印、回能及两项同时要求的三种小池分别枚举 64 个两步组合；束宽 4 时可保留原先被即时伤害淘汰的低伤准备动作。搜索只比较已执行候选，不保证长轴全局最优。

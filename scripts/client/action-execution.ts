@@ -32,7 +32,8 @@ function prefixes(id: string, actions: DamageComponent[]) {
     case '101014': add(echo, enter); add(echo, ult); break;
     case '104001':
       for (const stage of [3, 4, 5]) add(echo, actions.find(d => d.basicStage === stage));
-      add(echo, find('跃击')); break;
+      // 星鸣只提供业火。普通跃击不能启动协同，须由极限反击派生。
+      add(echo, find('极限反击'), find('跃击')); break;
     case '103002': {
       const chain = actions.filter(d => d.rubyStage);
       for (let i = 0; i < chain.length; i++) add(...Array(i + 1).fill(key('01:reload')), ...chain.slice(0, i));

@@ -869,6 +869,10 @@ verify(inputLinks(10400149,0,10400149).some(t=>same(t,[20,348,1,0,0,'A','011']))
   same(inputLinks(10400125,0,10400111),[[40,135,1,0,0,'A','301']])&&!refs(104001641,10400111,0).length&&
   same(refs(104001626,10400149,0).map(t=>t.group),[1,2,3]),'招架与反击跃击跳转');
 const refill=object(104001601);
+const removalListeners=raw.inventory.filter(x=>x.triggerType==='1'&&x.triggerEvent==='12').map(x=>({el:x.el,row:x.row,name:x.name,
+  conditions:raw.conditions.filter(t=>t.skill===x.id&&t.path.startsWith(x.path+'.get_triggerConditionList')).map(t=>t.params)}));
+verify(removalListeners.length===11&&removalListeners.filter(t=>t.conditions.some(c=>c[0]===13)).length===10&&
+  removalListeners.filter(t=>t.conditions.some(c=>c[0]===13&&c[1]===104001132)).length===2,'事件12与条件13的同类监听');
 verify(refill.triggerType==='1'&&refill.triggerEvent==='12'&&refill.time==='-1'&&refill.frequency==='1'&&refill.immediate==='false'&&
   refill.params[11]===6&&refs(104001601,10400113,0).some(t=>t.frame===105&&t.route==='get_elementDataList[0]')&&
   raw.conditions.some(t=>t.skill===10400113&&t.path.startsWith(refill.path+'.get_triggerConditionList')&&same(t.params,[13,104001132,0,0]))&&
@@ -1907,7 +1911,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
   propertyScope:statusEffects.length,switches:switches.length,gradeGates:raw.inventory.filter(e=>[107214,107215,107218].includes(e.condition)).length,
   resources:resources.length,resourceElements:resourceElements.size,summons:summons.length,field:field.size,enemies:enemyRecords.length,curves,missing,
   spawnScope:distribution(spawnEvidence,s=>s.scope),interactions,search:search.length,cycleChecks:cycleChecks.length,errors:errors.length};
-const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
+const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalListeners,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
