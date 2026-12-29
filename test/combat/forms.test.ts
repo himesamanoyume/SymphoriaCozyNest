@@ -481,6 +481,13 @@ it('夏儿星鸣末段后加攻，勇毅消耗一次，不因投枪分组或目�
   expect(run([row('12:1'), ...spear]).axisResult.rows[1].skipped).toBeTruthy();
 });
 
+it('涂山小玉完整重击保留编辑行，按第十三击结缘，增益落在最后的直接攻击而非风弹',()=>{
+  const {run,group}=setup('101010',1),heavy=group('01:2');
+  const rows=run([...heavy,...heavy]).axisResult.rows;
+  expect(rows[2].parts?.map(p=>[p.result.component.hits,p.snapshot.panel[1229]??0])).toEqual([[4,0],[1,2500]]);
+  expect(rows[3].snapshot!.panel[1229]??0).toBe(0);
+});
+
 it('涂山小玉极限反击按击累计缘结值，跨越阈值后才强化，不让强化重击自给前置', () => {
   const { run, group } = setup('101010', 1);
   const counter = group('21:1')[0], enhanced = group('01:3');

@@ -575,6 +575,13 @@ const castInjections=[
   verify(same(observed,frames),`直接施加帧 ${skill}/${player}/${el}：${observed}`);
   return {skill,player,el,frames:observed,rows:refs(el,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route)).map(r=>r.row)};
 });
+for(const p of [0,1]){
+  verify([101010189,101010212].every((el,i)=>object(el).params[0]===(i?3:5)&&same(refs(el,10101010,p).map(t=>t.frame),[43,48,53,58,63]))&&
+    same(raw.tracks.filter(t=>t.enabled&&t.skill===10101010&&t.player===p&&t.el===101010004).map(t=>t.frame),[43,48,53,58,63])&&
+    same(raw.shots.filter(t=>t.enabled&&t.skill===10101010&&t.player===p&&t.bullet===101010010).map(t=>t.frame),p?[12,19]:[10,21])&&
+    raw.bridges.some(t=>t.enabled&&t.skill===10101010&&t.player===p&&t.target===10101010&&t.index===1-p&&t.frame===75&&t.end===100&&t.mode==='301'),`涂山小玉左右滑 ${p}`);
+}
+verify(same(directFrames(101010113,10101010),[8])&&same(directFrames(101010114,10101010,1),[7])&&object(101010113).index==='1','涂山小玉切换右滑及清除');
 verify(raw.selectors.some(t=>t.enabled&&t.skill===10800210&&t.player===2&&t.group==='4'&&t.params[9]===108002271)&&
   object(108002271).time==='1200'&&[3,4].every(p=>same(directFrames(108002271,10800210,p),[46]))&&
   same(directFrames(108002271,10800210,0),[]),'璐璐卡速蓄二段终结许可、普通二段无注入');

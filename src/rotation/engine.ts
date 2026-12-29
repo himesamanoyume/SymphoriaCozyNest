@@ -7,7 +7,7 @@ import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
 import { createBattle, endsAt, type BattleHandle, type Event } from '../combat/engine/events';
 import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt, darkResidue, residuePayment, waterPayment, waterResonance, personalResonance, windRecovery, earthResonance, freezeDurationMs } from '../combat/rules/marks';
-import { createFormRule } from '../combat/rules/forms';
+import { bondPerHit, createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
 import { isChase } from '../combat/engine/casts';
@@ -2028,7 +2028,9 @@ export class RotationRunner {
     const fullClock=!tick&&firstPart.nativeElementId===108003126&&firstPart.nativeSkillId==='10800342'&&this.input.data.skills['10800342'];
     const arrow=fullClock&&action.durationMs===electricTiming(firstPart,fullClock)?.duration&&(action.chainMs??action.durationMs)===action.durationMs
       ?electricTiming(firstPart,fullClock,forms.fastHeavy):undefined;
-    const branchMs=player!==undefined && player>=0 ? playerDuration(petClock!,player) : arrow?.duration??waterRoute?.duration;
+    const slide=!tick&&firstPart.nativeElementId===101010004&&this.input.data.skills['10101010'];
+    const right=!!slide&&action.durationMs===playerDuration(slide,0)&&options.bridge?.target==='10101010'&&options.bridge.index===1;
+    const branchMs=player!==undefined && player>=0 ? playerDuration(petClock!,player) : right?playerDuration(slide,1):arrow?.duration??waterRoute?.duration;
     const actionMs = water ? playerDuration(water,0) : timedBoxing ? playerDuration(this.input.data.skills['10100712'],1) : branchMs??Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
     const chainMs = joint || water || timedBoxing || branchMs!==undefined || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
@@ -2081,6 +2083,7 @@ export class RotationRunner {
       return [part];
     });
     const form=hero && ['101010','103002','104001'].includes(hero) ? createFormRule(hero,grade,sequence,undefined,forms) : undefined;
+    const contactBond=hero==='101010'&&(firstPart.block==='10101001:2'||actionKind==='极限反击');
     for (const [parent,original] of sequence.entries()) {
       let part = original;
       if (part.component.reference || part.component.inactiveVariant) {
@@ -2097,7 +2100,7 @@ export class RotationRunner {
       const d=part.component;
       // 补弹在重击结束时到账；派生、弹药和连段资格在强化普攻起手时检查。
       const burst=hero==='103002' && (d.nativeElementId===103002139 || d.nativeElementId===103002140);
-      const row:HeroAction={parent,time:(burst||hero==='101010'&&actionKind==='普攻' ? plannedEnd-chainMs : plannedEnd)/1000,row:part};
+      const row:HeroAction={parent,time:(burst||hero==='101010'&&(actionKind==='普攻'||actionKind==='重击'||contactBond) ? plannedEnd-chainMs : plannedEnd)/1000,row:part,bondOnContact:contactBond};
       if(!parent&&waterRoute&&(waterBranch===3||waterBranch===4)){
         quickWater(row);
         if(row.row!==part)part={...part,...row.row};
@@ -2317,8 +2320,8 @@ export class RotationRunner {
     const schedule=wisdom ? {owner:action.skillId,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]}
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
       : waterRoute ? waterSchedule(planned,this.input.data.skills,chainMs,waterBranch)
-      : split || coffin || (!tick && !summon && (!electric||arrow||firstPart.nativeSkillId==='10800341') && (!form || form.useContactFrames || actionKind==='普攻')
-      ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
+      : split || coffin || (!tick && !summon && (!electric||arrow||firstPart.nativeSkillId==='10800341') && (!form || form.useContactFrames || actionKind==='普攻'||hero==='101010'&&['10101010','10101012','10101025'].includes(firstPart.nativeSkillId??''))
+      ? contactSchedule(planned,this.input.data.skills,chainMs,right||forms.fastHeavy) : undefined);
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
     const shield=hero==='108005'&&skillShield(firstPart,true);
@@ -3067,7 +3070,25 @@ export class RotationRunner {
             if (contacts?.enhancedHeavy) signal('enhancedHeavy',targets);
             if (stageSignal?.afterHit===hitIndex+1) {
               signal(stageSignal.kind,targets);
-              if (stageSignal.kind==='bond' && energy) startPulse(energy,'10101061','星决技',end);
+              if (stageSignal.kind==='bond') {
+                if(energy)startPulse(energy,'10101061','星决技',end);
+                if(forms.bond)forms.bond.until=endsAt(end/1000,10);
+              }
+            }
+            if(contactBond&&forms.bond&&!forms.bond.bonded){
+              const link=forms.bond;
+              link.charge=Math.min(100,link.charge+bondPerHit(grade,actionKind==='重击'));
+              if(link.charge===100){
+                link.bonded=true;link.until=endsAt(end/1000,10);
+                signal('bond',targets);
+                if(energy)startPulse(energy,'10101061','星决技',end);
+                if(!planned.some(p=>p.part.produce.风)){
+                  item.windHit=hitIndex+1;
+                  part={...part,consume:hitIndex?{}:part.consume,produce:{...!hitIndex&&part.produce,风:2}};
+                  item.marksBefore=state.marks;
+                  item.marksAfter=transact(state.marks,part.consume,part.produce,MARK_CAP).after;
+                }
+              }
             }
             if (hitIndex+1===hitCount && hero==='108003' && single.nativeElementId===108003126) {
               signal(charged?'chargedArrow':'arrow',targets);

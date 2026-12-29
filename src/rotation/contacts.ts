@@ -499,6 +499,14 @@ export function contactSchedule(parts:readonly Part[],
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
   if(owner==='10800210')return waterSchedule(parts,timings,duration);
+  if(owner==='10101010'&&first.component.nativeElementId===101010004&&timing.fps===60&&parts.length===2){
+    const player=Number(fastHeavy);
+    if(duration!==playerDuration(timing,player)||parts.some(({part,skipped,derived},i)=>skipped||derived||
+      i&&(part.delayMs||part.beforeAction||part.component.nativeElementId!==101010108)||part.component.hits!==(i?2:5)))return;
+    const frames=player?[12,19]:[10,21];
+    const events=[...frames,43,48,53,58,63].map((f,i)=>({index:i<2?1:0,hit:i<2?i:i-2,at:frameMs(f)}));
+    return {owner,player,charge:0,events,tail:2,last:0,paidAt:undefined};
+  }
   if(owner==='10800310'||owner==='10800341'||owner==='10800342'){
     const arrow=electricTiming(first.component,timing,fastHeavy);
     if(!arrow||arrow.duration!==duration||parts.length!==1||parts[0].skipped||parts[0].derived||first.component.hits!==1||
@@ -680,6 +688,12 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
   const ruby='rubyStage' in schedule&&schedule.rubyStage;
   // 组一 A 对应已切换的下一段。等本段最后一次判定完成，再允许消耗下一发。
   const windows:readonly BridgeWindow[]=ruby&&ruby<12 ? [{player,start:[24,24,32,24,24,32,18,18,28,18,37][ruby-1],end:[210,224,248,210,234,255,229,228,256,228,249][ruby-1],target:'10300201',index:ruby+1,inputs:'A'}]
+    : owner==='10101010'&&player<2?[{player,start:75,end:100,target:owner,index:1-player,inputs:'A1'},{player,start:100,end:player?310:322,inputs:'A123'}]
+    : owner==='10101010'?[{player,start:64,end:274,target:'10101001',index:1,inputs:'A'}]
+    : owner==='10101005'?[{player,start:player?40:37,end:player?72:102,target:'10101042',index:player,inputs:'1'}]
+    : owner==='10101012'?[0,1].map(index=>({player,start:86,end:126,target:'10101042',index,inputs:'1'}))
+    : owner==='10101025'?[{player,start:60,end:96,target:'10101042',index:0,inputs:'1'}]
+    : owner==='10101013'?[{player,start:295,end:329,target:'10101042',index:1,inputs:'A1'},{player,start:329,end:519,inputs:'A123'}]
     : owner==='10800203'?[{player,start:47,end:221,target:'10800210',index:3,inputs:'1'}]
     : owner==='10800212'?[{player,start:52,end:232,target:'10800210',index:4,inputs:'1'}]
     : owner==='10800242'?[{player,start:40,end:244,inputs:'A123'}]
@@ -712,6 +726,9 @@ export function matchesBridge(w:BridgeWindow,next:RotationSegment) {
   const d=next.parts?.[0]?.component??next.component;
   if (next.source!=='hero' || next.delayMs || next.prerequisiteMissing || d.pickup || d.mark || d.secondary) return false;
   if(w.target==='10100705')return d.block==='10100701:2';
+  if(w.target==='10101010')return d.nativeElementId===101010004;
+  if(w.target==='10101001')return d.nativeElementId===101010124;
+  if(w.target==='10101042')return d.nativeSkillId===w.target&&d.hitPlayer===w.index;
   if(w.target==='10800210')return d.nativeSkillId===w.target;
   if(w.target==='11200210')return d.nativeSkillId===w.target&&volleyOf(d)?.player===w.index;
   if(w.target==='10300201'&&w.index&&w.index>=2)return d.rubyStage===w.index;

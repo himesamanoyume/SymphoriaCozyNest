@@ -11,6 +11,42 @@ import {restoreRotationSolutions} from '../../src/stores/solveResults';
 
 const catalog:Catalog={loadout,heroes,bundle,data:read('rotation'),pets:read('pet-skills'),builds:read('pet-builds'),souls:read('soulessence')};
 
+it('涂山小玉连按交替左右滑，风弹先到，第十三击后才结缘和产风，十秒按实际阈值计',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'101010',level:100,grade:4,pet:null,equipment:[]}]);
+  const heavy=actions.find(a=>a.component.block==='10101001:2')!,enhanced=actions.find(a=>a.component.block==='10101001:3')!;
+  const input={actors:actors.map(a=>({...a,energyInitial:0})),data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  for(const segments of [[heavy,heavy],replay([heavy,heavy])]){
+    const result=simulateRotation({...input,segments}),hits=result.rows;
+    expect(hits.map(r=>r.timeMs)).toEqual([10,21,43,48,53,58,63,87,94,118,123,128,133,138].map(f=>Math.round(f*1000/60)));
+    expect(hits.map(r=>r.calculations![0].result.component.nativeElementId)).toEqual([108,108,4,4,4,4,4,108,108,4,4,4,4,4].map(n=>101010000+n));
+    expect(hits[7].durationMs).toBe(3833);
+    expect(hits.map(r=>r.marks.风??0)).toEqual([...Array(12).fill(0),2,2]);
+    expect(hits.map(r=>r.calculations![0].panel[1229]-actors[0].panel[1229])).toEqual([...Array(13).fill(0),2500]);
+    expect(simulateRotation({...input,segments,maxMs:2216}).rows.at(-1)?.marks.风??0).toBe(0);
+    expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(result.totalDamage);
+    for(const diff of [-1,0]){
+      const tail=delayedCast(enhanced,2217+10000-1250-3833+diff);
+      const r=simulateRotation({...input,segments:[...segments,tail]});
+      expect(r.rows.filter(row=>!row.skipped).length).toBe(diff<0?19:14);
+      expect(r.rows[14].skipped??'').toBe(diff<0?'':'未获得与君结缘');
+    }
+  }
+  const r=simulateRotation({...input,segments:[heavy,heavy,enhanced]});
+  expect(r.rows.slice(14).map(t=>t.timeMs-t.startMs)).toEqual([333,517,600,683,767]);
+  const control=simulateRotation({...input,actors:input.actors.map(a=>({...a,grade:3})),segments:[heavy,heavy,enhanced]});
+  expect(r.rows[14].energy[0].hero-control.rows[14].energy[0].hero).toBeCloseTo(3);
+  for(const diff of [-1,0]){
+    const wait={...heavy,actor:-1,source:'idle' as const,delayMs:2217+3000-1250-3833+diff};
+    const rows=simulateRotation({...input,segments:[heavy,heavy,wait]}).rows;
+    expect(rows.at(-1)!.energy[0].hero-rows[13].energy[0].hero).toBeCloseTo(diff<0?6:9);
+  }
+  const base=simulateRotation({...input,segments:[heavy]}).rows;
+  const waves=targetWave(base[0].damage);
+  const swapped=simulateRotation({...input,waves:[...waves,...targetWave()],segments:[heavy,heavy,enhanced]});
+  expect(swapped.rows.filter(row=>row.category==='重击'&&!row.skipped)).toHaveLength(8);
+  expect(swapped.rows.at(-1)?.skipped).toBe('未获得与君结缘');
+});
+
 it('奇波特技与合击削韧保留开场特性，暴击分支不替换结算面板',()=>{
   for(const [pet,bonus] of [['500064',13],['500080',14]] as const) {
     const {actors,actions}=assembleTeam(catalog,[{heroId:'107001',level:100,grade:0,pet,equipment:[]}]);

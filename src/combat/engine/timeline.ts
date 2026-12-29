@@ -287,7 +287,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if (row.breakAfterHit && (row.skipped || component.hits < row.breakAfterHit || options.breakable === false || broken)) {
       explain(index, options.breakable === false ? '目标不可破架势。' : broken ? '目标已破架势，不重复触发破坏。' : '指定破坏击未命中，不触发破坏。');
     }
-    if (component.hitFrames && !interleaved?.has(index)) {
+    if ((component.hitFrames||component.nativeElementId===101010004) && !interleaved?.has(index)) {
       const pair = interleavedPair(plan.rows, casts, index);
       if (pair) {
         journal?.pair(index, pair.next, pair.slots);
@@ -402,7 +402,14 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
         if (contacts?.shadow === 'each' || (contacts?.shadow === 'first' && start && hit === 1)) {
           battle.dispatch({ kind: 'soulShadow', ...contact, actor: 'summon' });
         }
-        if (signal?.afterHit === hit) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
+        if (signal?.afterHit === hit) {
+          battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
+          if(signal.kind==='bond'&&resources.gained.风&&!resources.paid.风){
+            inventory={...inventory,风:resources.after.风};
+            battle.dispatch({kind:'gain',actor,element:'风',count:resources.gained.风,cast,action,skill,inventory});
+            battle.dispatch({kind:'inventory',actor,cast,inventory});
+          }
+        }
         if (!summon && component.type === 'normal' && healsAfterHit(component, hit)) {
           const prior = heals[heals.length - 1];
           if (prior?.row === row.parent + 1 && prior.skill === skill && prior.element === component.nativeElementId && prior.state === state) prior.count++;
@@ -475,7 +482,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (signal.gained) battle.dispatch({ kind: 'hellfire', actor, cast, action, skill, target: 'gained', count: signal.gained });
     } else if (signal && signal.afterHit === undefined) battle.dispatch({ kind: signal.kind, actor, cast, action, skill });
     if (row.windGained) battle.dispatch({ kind: 'wind', actor, cast });
-    for (const [element, count] of Object.entries(resources.gained)) if(element!==early)battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
+    for (const [element, count] of Object.entries(resources.gained)) if(element!==early&&!(element==='风'&&signal?.kind==='bond'&&signal.afterHit&&!resources.paid.风))battle.dispatch({ kind: 'gain', actor, element, count, cast, action });
     if (Object.keys(resources.paid).length || Object.keys(resources.gained).length) {
       battle.dispatch({ kind: 'inventory', actor, cast, inventory: resources.after });
     }

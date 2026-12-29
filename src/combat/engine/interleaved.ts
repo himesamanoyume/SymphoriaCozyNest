@@ -17,6 +17,11 @@ export function interleavedPair(rows: Rows, casts: Casts, index: number) {
   const second = rows[next];
   if (!second || first.time !== second.time || casts[index].cast !== casts[next].cast || second.parent !== first.parent + 1) return;
   const a = first.component, b = second.component;
+  // 普通重击的两枚风弹早于五个直接框。按命中序号累计缘结，快照仍归原编辑行。
+  if(a.nativeElementId===101010004&&b.nativeElementId===101010108&&a.hits===5&&b.hits===2&&
+    [first,second].every(r=>!r.skipped&&!r.derived&&!r.breakAfterHit&&!r.restoreBefore&&!r.beforeAction&&
+      !Object.keys(r.resources.requested).length&&(!Object.keys(r.resources.gained).length||r.signal?.kind==='bond'))&&!second.impacts)
+    return {next,slots:[10,21,43,48,53,58,63].map((frame,i)=>({frame,index:i<2?next:index}))};
   if (!a.hitFrames || !b.hitFrames || contactOf(a)?.player!==contactOf(b)?.player || a.hitFrames[0] >= b.hitFrames[0] || a.hitFrames[a.hitFrames.length - 1] <= b.hitFrames[0]
     || a.block !== b.block || a.nativeSkillId !== b.nativeSkillId || a.nativeElementId === b.nativeElementId
     || a.element !== b.element || a.canCrit !== b.canCrit || actionOf(a) !== actionOf(b)) return;

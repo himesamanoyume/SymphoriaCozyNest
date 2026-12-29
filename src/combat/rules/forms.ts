@@ -74,6 +74,7 @@ const ignite: RuleFactory = (grade, casts) => {
   };
 };
 
+export const bondPerHit=(grade:number,heavy:boolean)=>heavy?(grade>=1?8:5):4;
 const bond: RuleFactory = (grade, casts,_entries,_last,memory) => {
   let {charge,bonded,until,canFollow}=memory?.bond??{charge:0,bonded:false,until:0,canFollow:false};
   let ordinaryCast=-1,special=-1,parry=-1;
@@ -106,7 +107,8 @@ const bond: RuleFactory = (grade, casts,_entries,_last,memory) => {
         if (grade >= 4) addMark(action, '光', 1);
       }
       if (bonded) return;
-      const perHit = key === '10101001:2' ? (grade >= 1 ? 8 : 5) : kind === '极限反击' ? 4 : 0;
+      if(action.bondOnContact)return;
+      const perHit = key === '10101001:2' || kind === '极限反击' ? bondPerHit(grade,key==='10101001:2') : 0;
       // “至多40点”缺少投射物命中与缘结值对应表。仅按完整动作全中估算，完美招架只认末击。
       if (d.nativeElementId === 101010176) parry = cast;
       const full = follow || (d.nativeElementId === 101010175 && parry === cast);

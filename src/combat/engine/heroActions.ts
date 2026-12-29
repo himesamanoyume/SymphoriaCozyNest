@@ -29,6 +29,8 @@ export interface HeroAction {
   /** 1 起算的付款结算行，手填附伤可以与付款相隔多行。 */
   paymentRow?: number;
   windGained?: boolean;
+  /** 有逐击轨道时，缘结值由实际接触推进，预检只判断形态。 */
+  bondOnContact?: boolean;
   shield?: ShieldKind;
   seed?: import('../rules/seeds').SeedReceipt;
   /** 本体完成后的无条件产出，后接可选消费时仍然生效。 */
