@@ -364,6 +364,57 @@ describe('排轴模拟', () => {
     expect(r.rows.at(-1)!.enemies.map(e=>e.toughness)).toEqual([700,100,100,100,100]);
   });
 
+  it('预破包含等号，可替代过期的普通合击；越过两条线只保留预破，未自动获得强制击破',()=>{
+    for(const [toughness,available] of [[625,true],[626,false],[780,true]] as const) {
+      const waves=[{...jointInput.waves[0],enemies:[enemy('boss',1e6,{toughness,toughnessMax:1000})]}];
+      const hits=toughness===780?[open,{...open,cooldownMs:0,skillId:'again',panel:{...open.panel,230:155}}]:[open];
+      const result=simulateRotation({...jointInput,waves,segments:[...hits,{...joint,delayMs:10001}]});
+      const before=result.rows[hits.length-1].enemies[0];
+      expect(!!before.preBreak).toBe(available);
+      expect(before.jointRemainingMs).toBeUndefined();
+      expect(result.rows.at(-1)!.damage>0).toBe(available);
+      if(available)expect(result.rows.at(-1)!.enemies[0].toughness).toBe(250-156-16);
+    }
+  });
+
+  it('回填按动态新上限线性增长，结束阶段仍受增伤且不能削韧，精确到期恢复',()=>{
+    const recovery={delayMs:60000,rateBp:1000,endMs:3100};
+    const profile={...jointData.enemyPhases!.boss,breakDurationMs:11000,recovery};
+    const waves=[{...jointInput.waves[0],enemies:[enemy('boss',1e6,{toughness:100,toughnessMax:1000,dynamicToughnessEnabled:true})]}];
+    const hit=(durationMs:number)=>({...open,skillId:'test',cooldownMs:0,durationMs});
+    const result=simulateRotation({...jointInput,waves,data:{...jointData,enemyPhases:{boss:profile}},segments:[100,5500,5500,3099,1,1000,1000].map(hit)});
+    const states=result.rows.map(r=>r.enemies[0]);
+    expect(states.map(e=>e.toughness)).toEqual([0,800,1600,1600,1225,850,475]);
+    expect(states.map(e=>e.brokenRemainingMs)).toEqual([14100,8600,3100,1,0,0,0]);
+    expect(states.map(e=>!!e.breakEnding)).toEqual([false,false,true,true,false,false,false]);
+    expect(result.rows.map(r=>r.damage)).toEqual([1000,1500,1500,1500,1000,1000,1000]);
+    expect(states.map(e=>e.jointRemainingMs??0)).toEqual([0,0,0,0,0,0,10000]);
+  });
+
+  it('自然回复延迟从实际削韧重算，按目标区分零速率；额外采样不改变积分',()=>{
+    const profile=(rateBp:number)=>({...jointData.enemyPhases!.boss,recovery:{delayMs:60000,rateBp,endMs:1000}});
+    const waves=[{...jointInput.waves[0],enemies:['a','b'].map(id=>enemy(id,1e6,{toughness:600,toughnessMax:1000}))}];
+    const wait=(durationMs:number)=>segment('wait',{durationMs,source:'idle',delayMs:durationMs});
+    const runner=createRotationRunner({...jointInput,waves,segments:[],data:{...jointData,enemyPhases:{a:profile(1000),b:profile(0)}}});
+    runner.step({...open,targets:2});
+    const fork=runner.clone();
+    runner.step(wait(60000));runner.step(wait(250));runner.step(wait(750));fork.step(wait(61000));
+    expect(runner.finish().rows.map(r=>r.enemies.map(e=>e.toughness))).toEqual([[225,225],[225,225],[250,225],[325,225]]);
+    expect(fork.finish().finalEnemies.map(e=>e.toughness)).toEqual([325,225]);
+  });
+
+  it('无普通节点的被动按入场第 2 帧估算，自动合击能等待且不会覆盖手填残余值',async()=>{
+    const profile={hpBars:[1],rageStages:[],preBreakBp:2500,recovery:{delayMs:60000,rateBp:0,endMs:1000}};
+    const d={...jointData,skills:{40001100:{fps:60,frames:6,seconds:0.1}},enemyPhases:{400068:profile}};
+    const setup=(toughness:number)=>({...jointInput,data:d,waves:[{...jointInput.waves[0],enemies:[enemy('400068',1e6,{toughness,toughnessMax:1000})]}]});
+    const args=setup(1000);
+    expect(simulateRotation({...args,segments:[{...joint,delayMs:32}]}).rows[0].skipped).toBeTruthy();
+    const r=simulateRotation({...args,segments:[{...joint,delayMs:33}]});
+    expect(r.rows[0].calculations![0]).toMatchObject({jointBreak:249,forcedBreak:true});
+    expect(simulateRotation({...setup(700),segments:[{...joint,delayMs:33}]}).rows[0].skipped).toBeTruthy();
+    expect((await solveRotation({...args,segments:[],auto:true,actions:[joint],maxMs:1100})).solutions[0].order).toEqual(['wait:33:joint']);
+  });
+
   it('合击机会到期、无奇波、没有节点或已击破时不能施放；克隆独立消费', () => {
     const runner = createRotationRunner({ ...jointInput, segments: [] });
     runner.step(open);

@@ -76,6 +76,10 @@ function timeLimitReason(maxMs: number): string {
 }
 
 interface EnemyState extends RotationEnemy {
+  recovery?: {delayMs:number;rateBp:number;endMs:number};
+  recoveryAt:number;
+  recoveryFrom:number;
+  forceAt?:number;
   preBreakBp:number;
   initialMax:number;
   breakCount:number;
@@ -357,6 +361,7 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data'], i
     (packs==='all' || (enemy.enemyPackId!==undefined && packs?.includes(enemy.enemyPackId))));
   const state: EnemyState = {
     ...enemy,
+    recovery:profile?.recovery,recoveryAt:0,recoveryFrom:enemy.toughness,
     preBreakBp:profile?.preBreakBp??0, initialMax:enemy.toughnessMax, breakCount:0,
     growthBp:dynamic?data.dynamicToughness?.growthBp:undefined,
     instance, debuffs: new Map(), ailments:new Map(),
@@ -381,7 +386,11 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data'], i
     brokenUntil: canBreak && enemy.broken ? enemy.brokenUntil : 0,
     enraged: !!startStage,
   };
-  if (state.broken && state.brokenUntil <= 0) state.brokenUntil = state.breakDurationMs ?? ROTATION_BREAK_MS;
+  state.recoveryFrom=state.toughness;
+  // 唯一的状态 18 被动：按入场起播估算。保留存档指定的残余架势、击破或强制状态。
+  if(enemy.enemyId==='400068' && data.skills['40001100']?.fps===60 && canBreak && !state.broken &&
+    enemy.forceBreak===undefined && enemy.toughness===enemy.toughnessMax)state.forceAt=Math.round(2000/60);
+  if (state.broken && state.brokenUntil <= 0) state.brokenUntil = breakWindow(state);
   return state;
 }
 
@@ -973,7 +982,8 @@ export function rotationEnemySnapshot(enemy: EnemyState, wave: number, timeMs: n
     toughnessMax: enemy.canBreak ? Math.round(enemy.toughnessMax) : 0,
     broken: enemy.broken && enemy.brokenUntil > timeMs,
     brokenRemainingMs,
-    ...(enemy.alive && enemy.jointUntil > timeMs && !enemy.broken ? { jointRemainingMs: enemy.jointUntil - timeMs } : {}),
+    ...(brokenRemainingMs>0 && brokenRemainingMs<=(enemy.recovery?.endMs??0)?{breakEnding:true}:{}),
+    ...(immediateJoint(enemy,timeMs)?{preBreak:true}:enemy.alive && enemy.jointUntil > timeMs && !enemy.broken ? { jointRemainingMs: enemy.jointUntil - timeMs } : {}),
     ...(enemy.alive&&enemy.bindUntil&&enemy.bindUntil>timeMs?{bindRemainingMs:enemy.bindUntil-timeMs}:{}),
     ...(enemy.alive&&enemy.shockUntil&&enemy.shockUntil>timeMs?{shockRemainingMs:enemy.shockUntil-timeMs}:{}),
     ...(enemy.alive&&enemy.freezeUntil&&enemy.freezeUntil>timeMs?{freezeRemainingMs:enemy.freezeUntil-timeMs}:{}),
@@ -1018,7 +1028,31 @@ interface WeaknessChange {
   applied: boolean;
 }
 
-// kinsAtkPoint 暂按剩余架势下穿节点打开一次机会，已破架势或复原后不沿用旧机会。
+function breakWindow(enemy:EnemyState) {
+  return (enemy.breakDurationMs??ROTATION_BREAK_MS)+(enemy.recovery?.endMs??0);
+}
+
+// 从最近一次实际损失的值积分，避免克隆、后台事件和显示采样次数改变结果。
+function recoveredToughness(enemy:EnemyState,at:number) {
+  const r=enemy.recovery;
+  if(!r?.rateBp || r.delayMs<=0 || at<=enemy.recoveryAt+r.delayMs || enemy.recoveryFrom>=enemy.toughnessMax)return enemy.toughness;
+  const seconds=Math.fround((at-enemy.recoveryAt-r.delayMs)/1000);
+  const gain=Math.fround(Math.fround(Math.fround(r.rateBp/10000)*seconds)*enemy.toughnessMax);
+  return Math.min(enemy.toughnessMax,Math.fround(enemy.recoveryFrom+gain));
+}
+
+// 本地节点与预破提示用初始化时缓存的上限；强制击破另查实时阈值。
+function jointThreshold(enemy:EnemyState,bp:number) {
+  return Math.fround(Math.fround(bp/10000)*enemy.initialMax);
+}
+
+function immediateJoint(enemy:EnemyState,at:number) {
+  if(!enemy.alive||!enemy.canBreak||enemy.broken||enemy.breakBlocked||enemy.rage && (enemy.rageUntil??Infinity)>at)return false;
+  if(enemy.forceAt!==undefined && at>=enemy.forceAt)return true;
+  const current=recoveredToughness(enemy,at);
+  return current>0 && (current<=jointThreshold(enemy,enemy.preBreakBp)||!!enemy.forceBreak && current===enemy.toughness);
+}
+
 // WeaknessPointChange 先判断目标强制状态，再判断元素。提示、预破阈值和动态成长互相独立。
 function preBreakThreshold(enemy:EnemyState) {
   return Math.fround(Math.fround(enemy.preBreakBp/10000)*enemy.toughnessMax);
@@ -1036,10 +1070,14 @@ function applyWeaknessChange(enemy: EnemyState, amount: number, time: number, ti
     if(enemy.forceBreak && enemy.toughness>preBreakThreshold(enemy)) enemy.forceBreak=false;
   }
   const applied=enemy.toughness!==before;
+  if(applied) {
+    enemy.recoveryAt=time;
+    enemy.recoveryFrom=enemy.toughness;
+  }
   if (enemy.toughness === 0 && before > 0) {
     enemy.jointUntil = 0;
     enemy.broken = true;
-    enemy.brokenUntil = time + (enemy.breakDurationMs ?? ROTATION_BREAK_MS);
+    enemy.brokenUntil = time + breakWindow(enemy);
     if(enemy.growthBp?.length) {
       enemy.breakCount=Math.min(enemy.breakCount+1,enemy.growthBp.length);
       const rate=Math.fround(enemy.growthBp[enemy.breakCount-1]/10000);
@@ -1047,8 +1085,9 @@ function applyWeaknessChange(enemy: EnemyState, amount: number, time: number, ti
     }
     return {broken:true,before,after:0,instant,applied};
   }
-  if (timerMs > 0 && !enemy.rage && !enemy.breakBlocked && enemy.joint?.points.some(point => {
-    const threshold = enemy.toughnessMax * point / 10000;
+  if(enemy.toughness<=jointThreshold(enemy,enemy.preBreakBp))enemy.jointUntil=0;
+  else if (timerMs > 0 && !enemy.rage && !enemy.breakBlocked && enemy.joint?.points.some(point => {
+    const threshold = jointThreshold(enemy,point);
     return before > threshold && enemy.toughness <= threshold;
   })) enemy.jointUntil = time + timerMs;
   return {broken:false,before,after:enemy.toughness,instant,applied};
@@ -1062,12 +1101,32 @@ function expireEnemies(state: SimState, timeMs: number): void {
       enemy.rage=undefined;
       enemy.rageCustom=undefined;
     }
+    if(!enemy.alive || !enemy.canBreak)continue;
+    if(enemy.forceAt!==undefined && timeMs>=enemy.forceAt) {
+      if(!enemy.broken) {
+        const point=Math.fround(preBreakThreshold(enemy)-1);
+        enemy.toughness=enemy.recoveryFrom=Math.min(enemy.toughnessMax,point>0?point:1);
+        enemy.forceBreak=true;
+        enemy.jointUntil=0;
+        enemy.recoveryAt=enemy.forceAt;
+      }
+      enemy.forceAt=undefined;
+    }
     if (enemy.broken && enemy.brokenUntil <= timeMs) {
       if (enemy.debuffs.delete('pursuit')) state.buffRevision++;
       enemy.broken = false;
       enemy.brokenUntil = 0;
       enemy.toughness = enemy.toughnessMax;
+      enemy.recoveryFrom=enemy.toughness;
       if(enemy.toughness>preBreakThreshold(enemy)) enemy.forceBreak=false;
+    } else if(enemy.broken && enemy.recovery) {
+      const duration=enemy.breakDurationMs??ROTATION_BREAK_MS;
+      const elapsed=timeMs-enemy.brokenUntil+duration+enemy.recovery.endMs;
+      enemy.toughness=Math.fround(enemy.toughnessMax*Math.fround(Math.max(0,Math.min(1,elapsed/duration))));
+    } else if(!enemy.broken && enemy.recovery) {
+      const recovered=recoveredToughness(enemy,timeMs);
+      if(recovered>enemy.toughness && recovered>preBreakThreshold(enemy))enemy.forceBreak=false;
+      enemy.toughness=recovered;
     }
   }
 }
@@ -1100,6 +1159,8 @@ function advanceWave(state: SimState, waves: RotationWave[], timeMs: number, eff
   }
   state.waveIndex = next;
   for (const enemy of state.waves[next]) {
+    enemy.recoveryAt=state.time;
+    if(enemy.forceAt!==undefined)enemy.forceAt+=state.time;
     if (enemy.broken) enemy.brokenUntil+=state.time;
     syncEnemyBars(enemy, state.time, effects);
   }
@@ -1120,17 +1181,17 @@ export class RotationRunner {
   readonly collectRows: boolean;
   readonly strict: boolean;
   readonly actorMap: Map<number, RotationActorBuild>;
-  private readonly oneBreak: Set<number>;
+  private readonly oneBreak: ReadonlySet<number>;
   private readonly state: SimState;
   private started: boolean;
 
-  constructor(input: RotationSimulateInput, state?: SimState, started = false) {
+  constructor(input: RotationSimulateInput, state?: SimState, started = false, oneBreak?:ReadonlySet<number>) {
     this.input = input;
     this.maxMs = input.maxMs ?? ROTATION_TIME_LIMIT_MS;
     this.collectRows = input.collectRows ?? true;
     this.strict = input.strict ?? false;
     this.actorMap = new Map(input.actors.map(actor => [actor.index, actor]));
-    this.oneBreak = new Set(input.data.oneBreak ?? []);
+    this.oneBreak = oneBreak ?? new Set(input.data.oneBreak ?? []);
     if (state) {
       this.state = state;
       this.started = started;
@@ -1151,7 +1212,7 @@ export class RotationRunner {
   }
 
   clone(): RotationRunner {
-    return new RotationRunner(this.input, cloneState(this.state), this.started);
+    return new RotationRunner(this.input, cloneState(this.state), this.started,this.oneBreak);
   }
 
   private ensureStarted(): void {
@@ -1465,7 +1526,7 @@ export class RotationRunner {
 
   private jointTarget(at = this.state.time): EnemyState | undefined {
     return this.state.waves[this.state.waveIndex]?.find(enemy => enemy.alive && enemy.canBreak
-      && !enemy.broken && enemy.jointUntil > at);
+      && !enemy.broken && (enemy.jointUntil > at || immediateJoint(enemy,at)));
   }
 
   canJointStrike(actor: number): boolean {
@@ -1515,16 +1576,18 @@ export class RotationRunner {
   jointWait(actor:number,limit:number) {
     const pet=this.actorMap.get(actor)?.jointPet;
     if (!pet || actor!==this.currentActor || this.canJointStrike(actor)) return;
-    if (!this.state.waves[this.state.waveIndex]?.some(e=>e.alive && e.joint)) return;
+    if (!this.state.waves[this.state.waveIndex]?.some(e=>e.alive && (e.joint||e.preBreakBp||e.forceBreak))) return;
     const ready=this.state.readyAt.get(`${actor}:${pet.part.skillId}`)??0;
-    if (ready>=limit || (!this.state.cycles.size && !this.jointTarget(Math.max(ready,this.timeMs)))) return;
+    if (ready>=limit) return;
+    const openings=this.state.waves[this.state.waveIndex].flatMap(e=>e.alive?[e.forceAt,e.rageUntil].filter((v):v is number=>v!==undefined):[]);
+    if(!this.state.cycles.size && !openings.length && !this.jointTarget(Math.max(ready,this.timeMs)))return;
     const probe=this.clone();
     let at=Math.max(ready,this.timeMs);
     while (at<limit) {
       probe.flushAttacks(at,actor);
       if (probe.done || probe.state.waveIndex!==this.state.waveIndex) return;
       if (probe.jointTarget(at)) return Math.ceil(at-this.timeMs);
-      const next=Math.min(...[...probe.state.cycles.values()].map(c=>c.next));
+      const next=Math.min(...[...probe.state.cycles.values()].map(c=>c.next),...openings.filter(t=>t>at));
       if (!(next>at)) return;
       at=next;
     }

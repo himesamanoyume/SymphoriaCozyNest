@@ -664,7 +664,7 @@ it('仅双血条灵蝶用闹脾气轨道，跨线后一击才减伤、限削韧�
     expect(fractional.rows[2].enemies[0].toughness).toBe(5); // 5.2，不向上抬到6
     expect(result.rows.map(r=>r.enemies[0].rageRemainingMs)).toEqual([15000,14500,1,undefined]);
     expect(result.rows.every(r=>!r.enemies[0].jointRemainingMs)).toBe(true);
-    expect(result.rows[3].enemies[0].brokenRemainingMs).toBe(11000);
+    expect(result.rows[3].enemies[0].brokenRemainingMs).toBe(11000+1000);
     expect(simulateRotation({...simulation,waves,collectRows:false}).totalDamage).toBe(result.totalDamage);
     const manual=simulateRotation({...simulation,waves,effects:[{id:'override',name:'手填',kind:'butterflyReduction',scope:'enemy',durationMs:501,value:75,stacks:1}]});
     expect(manual.rows[1].damage).toBe(250);

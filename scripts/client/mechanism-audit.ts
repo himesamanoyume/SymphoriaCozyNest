@@ -187,6 +187,9 @@ const enemyRecords=cn('enemy').map(e=>{
     const attrs=values(base.baseAttribute,'#');
     const breakable=enemySource.get(id)?.isCanBreak==='true';
     verify(breakable===(+e.hpBarWeakness===1),`架势条开关 ${id}`);
+    if(breakable) verify([217,218,219,220].every(k=>attrs[k]===cnAttributes.get(property)?.[k]) &&
+      same(phase.recovery,{delayMs:attrs[217],rateBp:attrs[218],endMs:attrs[220]}) &&
+      +e.kinsHitTime===1000 && +enemySource.get(id)!.kinsHitTime===1000,`架势延迟、速率、回填、结束和合击受击时间 ${id}`);
     if(breakable) for(const k of [202,205,206,207,208,209,210,211,212,213,214,215,216]) {
       verify(attrs[k]===cnAttributes.get(property)?.[k] && attrs[k]===(k>=215?-1:10000),`削韧倍率和上下限 ${id}/${k}`);
     }
@@ -203,7 +206,7 @@ const enemyRecords=cn('enemy').map(e=>{
         (!canBreak||ceiling>0)&&same(curve?.[+row.level-1],[+row.level,round(3),round(5),ceiling]),`防御生命架势 ${id}/${row.level}`);curves++;
     }
   }
-  return {id,property,points,thresholds,excluded:!base?'缺属性模板，原始合击节点不可用':undefined};
+  return {id,property,points,thresholds,recovery:phase.recovery,excluded:!base?'缺属性模板，原始合击节点不可用':undefined};
 });
 const usableEnemies=enemyRecords.filter(r=>!r.excluded).map(r=>r.id);
 verify(same(missing.slice().sort(),[320001,320002,320003]) && curves===usableEnemies.length*110 &&
@@ -376,6 +379,10 @@ const otherFlags=[...oneBreak].filter(([id,on])=>on&&!selected.has(id)).map(([id
 const owners18=cn('enemy').filter(e=>nums(String(e.passiveSkillList)).includes(40001100)).map(e=>+e.id);
 verify(raw.specialStates===12249&&same(raw.forceBreak,[{skill:40001100,player:0,slot:1,frame:2,enabled:true}])&&
   same(owners18,[400068])&&!data.enemyPhases![400068].joint,'强制击破独立行为与持有者');
+verify(same([...enemySource].filter(([,row])=>nums(row.passiveSkillList).includes(40001100)).map(([id])=>+id),owners18)&&
+  logic.get(40001100)?.skillValidityCondition==='[]'&&cnLogic.get(40001100)?.skillValidityCondition===''&&
+  data.skills[40001100]?.fps===60&&data.skills[40001100]?.frames===6&&data.enemyPhases![400068].recovery?.rateBp===0,
+  '强制被动双端持有者、有效条件和帧率');
 const breakFlags={specialStates:raw.specialStates,forceBreak:raw.forceBreak,owners18,total:oneBreak.size,enabled:[...oneBreak.values()].filter(Boolean).length,heroFlags,otherFlags,
   petSkills:raw.joint.length,thresholds:distribution(dynamicTargets,t=>String(enemySource.get(t.id)?.breakPoint))};
 verify(same(otherFlags,[500024111,500039017,500065004,500082006,500264015]),'其他单次击破标记');

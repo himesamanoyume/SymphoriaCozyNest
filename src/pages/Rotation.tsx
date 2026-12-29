@@ -90,6 +90,7 @@ function enemyPhaseFor(enemy: RotationEnemy, data: RotationData | null): Rotatio
   return {
     hpBars: bars.length ? bars : [1],
     joint: profile?.joint,
+    preBreakBp:profile?.preBreakBp,recovery:profile?.recovery,
     breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
     rageStages: profile?.rageStages ?? enemy.rageStages ?? [],
   };
@@ -417,7 +418,9 @@ function EnemyEditor({ enemies, breaks, waves, onChange, onEdit, data }: {
           return <div className="rotation-rage-plan" aria-label={`${enemy.name}狂暴阶段`}>
             <span className="battle-states-label">狂暴阶段</span>
             <div className="rotation-rage-lines">
-              {enemy.canBreak && <span>破架势持续 {(phase.breakDurationMs ?? ROTATION_BREAK_MS) / 1000} 秒{!phase.breakDurationMs && "（按常见时长估算）"}，结束后恢复架势。默认上限按基础难度和等级估算，不计副本动态变化。</span>}
+              {enemy.canBreak && <span>破架势持续 {((phase.breakDurationMs ?? ROTATION_BREAK_MS)+(phase.recovery?.endMs??0)) / 1000} 秒{phase.recovery?`，前 ${(phase.breakDurationMs??ROTATION_BREAK_MS)/1000} 秒逐渐回满，随后 ${phase.recovery.endMs/1000} 秒仍按破架势计算。`:'（估算），结束后恢复架势。'}默认上限按单人场景的基础难度和等级估算。</span>}
+              {enemy.canBreak && !!phase.recovery?.rateBp && <span>未击破时，按连续 {phase.recovery.delayMs/1000} 秒未损失架势后，每秒恢复上限的 {phase.recovery.rateBp/100}% 估算。</span>}
+              {enemy.canBreak && !!phase.preBreakBp && <span>架势降至初始上限的 {phase.preBreakBp/100}% 或以下时进入预破，可发起合击，不受普通提示倒计时限制。{enemy.enemyId==='400068' && '满架势入场时按被动在第 2 帧进入强制击破状态估算。'}</span>}
               {enemy.canBreak && phase.joint && data?.joint && <span>星结合击（推算）：剩余架势降至 {phase.joint.points.map(point => `${point / 100}%`).join("、")} 时提示，{data.joint.timerMs / 1000} 秒内可用一次。英雄与奇波分别按命中顺序削减架势，出现提示不会自动击破。默认按单人场景计算。双方按同时起手估算，单发弹道按近身命中，夏儿取基础形态。双方命中且奇波解除按键屏蔽后，按英雄的输入窗口衔接下一招。</span>}
               {phase.rageStages.length === 0 && <span className="muted">
                 解包配置：{phase.hpBars.length} 条血条（权重 {phase.hpBars.join(" : ")}），无额外狂暴阶段，不自动进入狂暴。
@@ -553,7 +556,8 @@ function RowDetail({ row, statusActors }: { row: RotationRow | undefined; status
           <span className="muted">{enemy.alive ? "存活" : "已击杀"}</span>
           {enemy.enraged && <span className="combat-label warn">{enemy.enrageName ?? "狂暴"}{enemy.rageRemainingMs !== undefined && ` · ${enemy.rageCustom?'自定义减伤':'闹脾气减伤'} ${enemy.rageReduction}% · 剩余 ${fmtTime(enemy.rageRemainingMs)}`}</span>}
           {enemy.rageTriggered && !enemy.enraged && <span className="combat-label warn">已触发狂暴 · 减伤待确认，未计入</span>}
-          {enemy.broken && <span className="combat-label warn">已破韧 · 剩余 {fmtTime(enemy.brokenRemainingMs)}</span>}
+          {enemy.broken && <span className="combat-label warn">已破韧{enemy.breakEnding?'（结束阶段）':''} · 剩余 {fmtTime(enemy.brokenRemainingMs)}</span>}
+          {enemy.preBreak && <span className="combat-label ok">预破 · 可星结合击（推算）</span>}
           {!!enemy.jointRemainingMs && <span className="combat-label ok">星结合击机会（推算） · 剩余 {fmtTime(enemy.jointRemainingMs)}</span>}
           {!!enemy.bindRemainingMs && <span className="combat-label">束缚 · 剩余 {fmtTime(enemy.bindRemainingMs)}</span>}
           {!!enemy.freezeRemainingMs && <span className="combat-label">冰冻估算 · 剩余 {fmtTime(enemy.freezeRemainingMs)}</span>}

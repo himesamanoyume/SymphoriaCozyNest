@@ -32,6 +32,7 @@ export interface RotationEnemyPhaseData {
   preBreakBp?: number;
   /** 同一敌人的全部包跟随多人开关，或仅列出的包跟随。 */
   dynamicPacks?: 'all' | number[];
+  recovery?: {delayMs:number;rateBp:number;endMs:number};
   breakDurationMs?: number;
   /** kinsAtkPoint 和 WP_BREAK_TOUGH，均保留万分比原值。 */
   joint?: { points: number[]; toughnessRate: number };
@@ -329,6 +330,8 @@ export interface RotationEnemySnapshot {
   broken: boolean;
   brokenRemainingMs: number;
   jointRemainingMs?: number;
+  preBreak?: boolean;
+  breakEnding?: boolean;
   bindRemainingMs?:number;
   shockRemainingMs?:number;
   freezeRemainingMs?:number;

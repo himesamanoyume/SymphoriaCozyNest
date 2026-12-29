@@ -626,6 +626,36 @@ def verify_framework(root, methods, tables):
         operation(0x646b98a,'call','0x4159a20')
         operation(0x1ac2c60,'cmp','ebx, 0x6b')
         operation(0x1ac2c63,'je','0x1ac2d01')
+        # 目标的同一布尔槽控制破架势增伤和削韧提前返回。状态写入、读取和目标适配器分开核验。
+        for addr,op,args in [
+            (0x68cad57,'mov','ecx, 0x35'),(0x68cad64,'call','0x3d60'),(0x68d5ee2,'mov','ecx, 0x35'),
+            (0x68d5eea,'call','0x3d60'),(0x68d5ef8,'jne','0x68d649f'),(0x17dc497,'jmp','0x1828d70'),
+            (0x1828db1,'mov','ecx, dword ptr [rbx + 0x70]'),(0x1828db4,'cmp','ecx, 1'),(0x1828dc1,'cmp','ecx, 2'),
+            (0x1828dc4,'sete','al'),(0x182747e,'mov','dword ptr [rbx + 0x70], edi'),(0x1abdd5f,'call','0x1827410'),
+            (0x1abf97c,'mov','eax, dword ptr [rbx + 0x70]'),(0x1ac2dda,'mov','edx, 1'),(0x1ac2c79,'mov','edx, 3'),
+            (0x1abdc1f,'mov','edx, 0xdb'),(0x1abdb99,'mov','edx, 0xdc'),(0x1abdb57,'call','0x3e4ebf0'),
+            (0x1abf662,'jmp','0x1abe850'),(0x1abeb90,'addss','xmm0, xmm6'),(0x1abec18,'mov','edx, 0xc9'),
+            (0x1abeca8,'divss','xmm8, xmm0'),(0x1abed1a,'mulss','xmm10, xmm8'),(0x1abed28,'call','0x18042a0'),
+            (0x1abed5d,'mov','edx, 2'),(0x1abed62,'mov','eax, 4'),(0x1abed6a,'cmovne','edx, eax'),
+            (0x1abf630,'jb','0x1abf51e'),(0x1abf639,'xor','edx, edx'),(0x1abf648,'jmp','0x1abdc80'),
+            (0x1abf391,'call','0x1ac3be0'),(0x1abf41e,'call','0x6519200'),(0x1abf4af,'mov','qword ptr [rsi + 0x28], rbx'),
+            (0x1ac27d5,'mov','qword ptr [rbx + 0x28], rax'),(0x1ac289e,'mov','qword ptr [rbx + 0x28], rax'),
+            (0x1abf0cf,'mov','edx, 0xd9'),(0x1abf0e5,'jbe','0x1abf309'),(0x1abf111,'call','0x6519200'),
+            (0x1abf154,'setg','al'),(0x1abf1a9,'mov','edx, 0xda'),(0x1abf1fb,'mov','edx, 0xc9'),
+            (0x1abf27f,'mulss','xmm6, xmm9'),(0x1abf28d,'mulss','xmm6, xmm8'),(0x1abf292,'addss','xmm6, xmm0'),
+            (0x1abf299,'call','0x18042a0'),(0x1ac4936,'call','0x1ac3be0'),(0x1ac4942,'je','0x1ac4b95'),
+            (0x1ac4b95,'call','0x1ac4f40'),(0x1ac4baa,'jmp','0x1ac5150'),(0x1ac50d4,'call','0x1828d70'),
+            (0x1ab671c,'movss','dword ptr [rbx + 0x6c], xmm0'),(0x1ac49b9,'mulss','xmm1, dword ptr [rbx + 0x6c]'),
+            (0x1ac49c1,'jae','0x1ac4a65'),(0x1ac4a1c,'mulss','xmm1, dword ptr [rbx + 0x6c]'),
+            (0x1ac4a24,'jbe','0x1ac4a2b'),(0x1ac4a29,'jae','0x1ac4a32'),(0x1ac4a65,'mov','sil, 1'),
+            (0x1ac4a97,'call','0x1ab1770'),(0x1ab17c1,'mov','byte ptr [rdi + 0x4d8], bl'),
+            (0x1ac4b4d,'call','0x1ab18c0'),(0x1ac4b73,'call','0x1ab1850'),(0x17c7f51,'movzx','eax, byte ptr [rbx + 0x59]'),
+            (0x2057de4,'call','0x1828d70'),(0x2057e09,'call','0x17c7f10'),(0x2057e10,'jne','0x2057e24'),
+            (0x2057e17,'call','0x1adbf20'),(0x19ba753,'call','0x1adbf20'),(0x1adbf95,'mov','eax, dword ptr [rbx + 0x4dc]'),
+            (0x1adbfea,'comiss','xmm1, xmm0'),(0x1adc032,'movzx','ecx, byte ptr [rbx + 0x4d8]'),
+            (0x1adc075,'movzx','eax, byte ptr [rbx + 0x4d8]'),(0x19baf0c,'mov','edx, 1'),(0x19baf92,'mov','edx, 2'),
+            (0x2f644bd,'jne','0x2f6476a'),(0x2f6474b,'call','0x546aad0'),(0x2f64821,'call','0x54696c0')]:
+            operation(addr,op,args)
         operation(0x1ac1ac6,'call','0x18026f0')
         operation(0x6281025,'cmp','eax, 1')
         operation(0x1ac07cd,'je','0x1ac07e4')

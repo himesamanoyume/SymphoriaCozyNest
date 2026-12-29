@@ -48,6 +48,8 @@ export function buildEnemies(cn, table, templates, phases) {
     if (row.get_isCanBreak==='true') {
       if (!(source.breakPoint>0 && source.breakPoint<10000)) throw Error(`预破阈值无效 ${id}`);
       phases[id].preBreakBp=source.breakPoint;
+      if (!(+base[217]>=0 && +base[218]>=0 && +base[219]>0 && +base[220]>=0 && source.kinsHitTime===+row.get_kinsHitTime)) throw Error(`架势恢复参数无效 ${id}`);
+      phases[id].recovery={delayMs:+base[217],rateBp:+base[218],endMs:+base[220]};
       const packages=byEnemy.get(id)??[];
       const enabled=packages.filter(p=>p.EnableDynamicToughness===1).map(p=>p.id);
       if(enabled.length) phases[id].dynamicPacks=enabled.length===packages.length?'all':enabled;
