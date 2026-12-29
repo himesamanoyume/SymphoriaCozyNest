@@ -1,5 +1,5 @@
 import type { DamageComponent } from '../../logic/skills';
-import { jessieFullHit } from './derivedHeavy';
+import { jessieFullHit, jessieReleaseIndex } from './derivedHeavy';
 
 /** 在已授权的动作上标记施放、逐击和终结事件。每组只解析一次，命中循环不再识别角色 ID。 */
 interface Contacts {
@@ -8,6 +8,7 @@ interface Contacts {
   fourthBasic?: boolean;
   shadow?: 'each' | 'first';
   enhancedHeavy?: boolean;
+  finishIndex?: number;
   finish?: 'fullCharge' | 'waterSpirit' | 'chargeRelease' | 'detonate' | 'finishHit' | 'spearImpact' | 'skillEffect';
 }
 export function isElectricRelease(d: DamageComponent) {
@@ -30,7 +31,7 @@ const rules: Record<string, (d: DamageComponent, action: string) => Contacts | u
   '10800201': d => d.nativeElementId === 108002253 ? { finish: 'waterSpirit' } : undefined,
   '10800301': d => isElectricRelease(d) ? { finish: 'chargeRelease' } : undefined,
   '19900301': d => d.nativeElementId===199003151 ? {finish:'skillEffect'} : undefined,
-  '11200101': d => jessieFullHit(d) ? { finish: 'fullCharge' } : undefined,
+  '11200101': d => jessieFullHit(d) ? { finish: 'fullCharge',finishIndex:jessieReleaseIndex(d,112001264) } : undefined,
 };
 // 仅这些末组可证明终结击命中，不能按编辑行的相邻关系猜测。
 const finishes: Record<string, number> = {

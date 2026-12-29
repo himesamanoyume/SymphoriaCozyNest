@@ -34,6 +34,34 @@ it('忒拉拉星鸣第54帧获得炽腾与三点能量，前五击不吃增攻�
   expect(simulateRotation({...input,segments:[edited]}).rows[0].marks.火).toBe(2);
 });
 
+it('姬瑟贝露星鸣第67帧可接对应蓄力；两套释放的减秒、怪力及印记逐击分开',()=>{
+  for(const grade of [0,1]){
+    const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'112001',level:100,grade,pet:null,equipment:[]}]);
+    const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+    const echo=actions.find(a=>a.kind==='星鸣技')!;
+    for(const stage of [2,3,4,5]){
+      const heavy=actions.find(a=>a.id===`0:11200101:${stage}`)!;
+      for(const segments of [[echo,heavy],replay([echo,heavy])]){
+        const r=simulateRotation({...input,segments});
+        if(!grade&&stage>=4){expect(r.completed).toBe(false);continue;}
+        expect(r.completed).toBe(true);
+        const hits=r.rows.filter(t=>t.category==='重击');
+        expect(hits.map(t=>t.timeMs+t.skillStates![0].starRemainingMs)).toEqual(hits.map((_,i)=>stage===2||stage===4&&i>=9?13000:16000));
+        expect(hits.map(t=>t.calculations![0].panel[222])).toEqual(hits.map((_,i)=>stage===2&&i>=3||stage===4&&i>=11?3000:0));
+        expect(hits[0].startMs).toBe(1117);
+        if(stage===2)expect(hits.map(t=>t.timeMs-t.startMs)).toEqual([1333,1417,1733,1833,1933]);
+        expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(r.totalDamage);
+      }
+    }
+    const third=actions.find(a=>a.id==='0:11200101:4:paid:雷1')!;
+    if(grade){
+      const rows=simulateRotation({...input,segments:[echo,third]}).rows.filter(t=>t.category==='重击'&&t.type==='normal');
+      expect(rows.slice(-2).map(t=>t.calculations![0].result.component.nativeElementId)).toEqual([112001270,112001196]);
+      expect(rows.slice(-2).map(t=>t.calculations![0].panel[222])).toEqual([3000,3000]);
+    }
+  }
+});
+
 it('诺诺普通蓄力计前段，星鸣星决直放跳过前段；第二击授攻击，付款和第五击刷新各一次',()=>{
   const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'199003',level:100,grade:6,pet:null,equipment:[]}]);
   const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};

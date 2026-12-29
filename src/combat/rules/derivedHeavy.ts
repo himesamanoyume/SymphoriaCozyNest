@@ -73,9 +73,14 @@ const abby: Chain = {
   payment: () => 3,
   payable: d => d.key === '10700301:3',
 };
-/** 第二型两条互斥的75%轨道只保留一条；第三型以原满蓄行的末击判定。 */
+/** 可付款的满蓄行；授予怪力与减秒另按各自的攻击框判定。 */
 export function jessieFullHit(d: DamageComponent) {
   return d.hits > 0 && (d.nativeElementId === 112001263 || d.key === '11200101:2' || d.key === '11200101:4');
+}
+
+/** 第三型合计行内，释放首击减秒，下一击授予怪力，最后两击分别检查印记。 */
+export function jessieReleaseIndex(d:DamageComponent,element:number) {
+  return d.key==='11200101:4'&&d.nativeHits ? d.nativeHits.findIndex(h=>h[1]===element) : undefined;
 }
 const jessie: Chain = {
   hero: '112001',

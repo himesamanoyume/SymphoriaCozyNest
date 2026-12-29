@@ -417,6 +417,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           battle.dispatch({ kind: 'heal', actor, skill, cast, action, hit: hitId, target: actor });
         }
         if (contacts?.enhancedHeavy) battle.dispatch({ kind: 'enhancedHeavy', ...contact });
+        if (contacts?.finish && contacts.finishIndex===hit-1) battle.dispatch({kind:contacts.finish,actor,skill,cast,action});
         if (broken) battle.dispatch({ kind: 'brokenHit', ...contact });
         else if (row.breakAfterHit === hit && options.breakable !== false) {
           broken = true;
@@ -464,7 +465,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     }
     // 只认有原生标识的末击。玩家把轴截在中间段，不能据此判定最后一击命中。
     if (!row.skipped && component.type === 'normal' && !summon) {
-      if (contacts?.finish&&!fullRelease) battle.dispatch({ kind: contacts.finish, actor, skill, cast, action: contacts.enhancedBasic ? '强化普攻' : action });
+      if (contacts?.finish&&contacts.finishIndex===undefined&&!fullRelease) battle.dispatch({ kind: contacts.finish, actor, skill, cast, action: contacts.enhancedBasic ? '强化普攻' : action });
     }
     journal?.hit();
     // 仅录星鸣第一组的旧轴仍需为下次蓄力保留蓄电；完整轴在第 76 帧命中之后获得。

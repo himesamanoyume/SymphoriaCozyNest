@@ -108,7 +108,7 @@ export function matchesSource(id: string, text: DamageComponent, child: DamageCo
   if (id === '11200101' && text.category === '重击') {
     // 普通重击仅使用形态0，不能把形态3和4的并列轨道加到普通重击上。
     if (text.key.endsWith(':1')) return [112001151, 112001262, 112001154].includes(child.nativeElementId!);
-    // 第二型两种终结元素倍率相同，只计一次。第三型欠缺完整的轨道，仍保留正文。
+    // 第二型两种终结元素倍率相同，只计一次。第三型满蓄的蓄力与释放由 bindHeavyHits 跨动作拼接。
     if (text.key.endsWith(':2')) return [112001207, 112001263, 112001161].includes(child.nativeElementId!);
     return text.key.endsWith(':3') ? child.nativeElementId === 112001163
       : text.key.endsWith(':5') && child.nativeElementId === 112001186;

@@ -117,14 +117,22 @@ it('卡塔露护盾只影响已施放对象，不预付未来冷却；不同技�
   }
 });
 
-it('姬瑟贝露满蓄终结命中才触发怪力和减秒，未付款也生效；同一状态不叠加', () => {
+it('姬瑟贝露满蓄释放首击减秒，怪力在后续攻击框授予；未付款也生效，同一状态不叠加', () => {
   const { run, group } = setup('112001', 1);
   const echo = group('12:0'), full = group('01:2'), third = group('01:4');
-  for (const attempt of [full, [...echo, full[0]], [...echo, ...group('01:3')], [...echo, ...group('01:5')]]) {
+  for (const attempt of [full, [...echo, ...group('01:3')], [...echo, ...group('01:5')]]) {
     const r = run(attempt);
     expect(r.echo.changes).toHaveLength(0);
     expect(r.axisResult.final!.panel['222']).toBe(0);
   }
+  const first=run([...echo,full[0]]);
+  expect(first.echo.changes.map(t=>t.change)).toEqual([3]);
+  expect(first.axisResult.final!.panel[222]).toBe(0);
+  const partial=run([...echo,full[1]]);
+  expect(partial.echo.changes).toHaveLength(0);
+  expect(partial.axisResult.final!.panel[222]).toBe(3000);
+  const tail=run([...echo,...third]).axisResult.rows.at(-1)!;
+  expect(tail.parts!.map(t=>t.snapshot.panel[222])).toEqual([...Array(11).fill(0),3000,3000]);
   const r = run([...echo, ...full, ...echo, ...third]);
   expect(r.echo.changes.map(c => c.change)).toEqual([3, 3]);
   expect(r.axisResult.rows[echo.length + 1].snapshot!.panel['222']).toBe(0);

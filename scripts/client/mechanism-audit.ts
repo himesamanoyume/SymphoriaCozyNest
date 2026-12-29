@@ -275,6 +275,23 @@ verify(refs(533802001,533802,0).length===1&&refs(533802005,533802,0).some(r=>r.r
 const heavyChecks:{id:string;grade:number;lv:number;hits:number}[]=[];
 const release=Math.max(...refs(112001169,11200110,3).map(r=>r.frame));
 verify(release===92 && raw.bridges.some(r=>r.enabled&&r.skill===11200110&&r.player===3&&r.target===11200141&&r.index===3&&r.frame<=release&&release<r.end),'满蓄松键窗口');
+const heavyLinks=raw.bridges.filter(t=>t.enabled&&t.skill===11200112&&t.target===11200110);
+verify(same(heavyLinks.map(t=>[t.frame,t.end,t.group,t.index,t.offset]),[[67,298,10,1,0],[67,298,11,4,0]])&&
+  object(112001280).firstSkill==='11200112'&&object(112001280).whitelist==='1025','姬瑟贝露星鸣直连重击与基础白名单');
+verify(pcFormula.get(1007)?.functionOutput==='IF(self.ELEMENT_LAYERS[J]>K,G,0)'&&object(112001267).condition===1007&&
+  object(112001267).params[9]===112001132&&object(112001267).params[0]===-3&&object(112001267).formula===5&&
+  refs(112001132,11200161,0)[0].frame===0&&object(112001132).time==='-1'&&object(112001287).time==='12000'&&
+  object(112001256).attr===222&&object(112001256).params[0]===3000&&refs(112001256,11200141,1)[0].route.includes('get_injectElementDataList'),
+  '满蓄减秒的天赋标记和怪力子属性');
+for(const [player,first,frame,grant,root] of [[1,112001207,21,45,112001305],[3,112001190,19,32,112001264]]) {
+  const own=(el:number,f:number)=>refs(el,11200141,player).filter(t=>t.frame===f&&t.route==='get_toOwnElementBaseDatas[0]');
+  verify(own(112001267,frame).length===1&&own(112001267,frame)[0].slot===refs(first,11200141,player)[0].slot&&
+    own(112001287,grant).length===1&&own(112001287,grant)[0].slot===refs(root,11200141,player)[0].slot,`释放减秒和怪力两次注入 ${player}`);
+  const trigger=player===1?112001166:112001184,at=player===1?99:97;
+  verify([player,player+1].every(p=>refs(trigger,11200110,p)[0].frame===at&&refs(trigger+1,11200110,p)[0].frame===at)&&
+    raw.triggerSkills.some(t=>t.skill===11200110&&t.target===11200141&&t.param3===player&&t.path.startsWith(object(trigger).path+'.'))&&
+    raw.conditions.some(t=>t.skill===11200110&&t.path.startsWith(object(trigger).path+'.')&&same(t.params,[7,trigger+1,0,0])),`持续长按自动跳转 ${player}`);
+}
 verify(raw.bridges.some(r=>r.skill===11200113&&r.target===11200110&&r.offset===8)&&
   !bridgeWindows['11200113']?.some(w=>w.target==='11200110'),'星决重击偏移不可作零帧衔接');
 function checkHeavy(id:string,grade:number,lv:number,damage:DamageComponent[]) {
@@ -882,7 +899,16 @@ function checkGroupReplay(id:string,lv:number,grade:number,selected:Record<strin
     compare(rows,boxingChain,['2:1:101007017','3:1:101007017','4:1:101007116','5:1:101007204','5:1:101007185'].map(k=>`10100704:${k}`));
     compare(rows,enhancedHits,[101007220,101007141,101007144].map(el=>`10100712:1:1:${el}`));
   } else if(id==='101003')compare(run('12:0','01:2'),groundHits,['48012501:0:1:101003105','48012501:0:2:101003111']);
-  else if(id==='112001')compare(run('13:0','01:4'),fullCharge,['11200110:3:1:112001180','11200141:3:1:112001190','11200141:3:1:112001264']);
+  else if(id==='112001'){
+    compare(run('13:0','01:4'),fullCharge,['11200110:3:1:112001180','11200141:3:1:112001190','11200141:3:1:112001264']);
+    if(grade){
+      const fourth=basicDamage.filter(t=>t.player===4&&t.skill===11200110).map(t=>[t.frame,t.skill,t.el]);
+      const expected=[...fourth,...fullCharge.filter(([,s])=>s===11200141)];
+      const rows=run('12:0','01:4').filter(t=>t.category==='重击');
+      verify(fourth.length===9&&rows.every(t=>t.startMs===ms60(heavyLinks[1].frame)),`星鸣接第三型起手 ${lv}/${grade}`);
+      compare(rows,expected,['11200110:4:1:112001180']);
+    }
+  }
   else for(const {player,group,hits} of chaseHits){
     if(player===5&&grade)continue;
     const rows=run('12:0',...(!grade&&player===2?['01:0']:[]),'01:1','01:2',group===2?'01:3:paid:风1':'01:3');
@@ -1421,10 +1447,10 @@ const tracks=[...new Set([...direct.keys(),...compiled.keys()])].sort().map(key=
   return {key,status,counts,players};
 });
 for(const [key,samples] of replayGroups){
-  verify(samples.size===(key.startsWith('11100105:5:')?12:84),`条件组实队档位不全 ${key}`);
+  verify(samples.size===(key.startsWith('11100105:5:')?12:key.startsWith('11200110:4:')?72:84),`条件组实队档位不全 ${key}`);
   boundGroups.set(key,new Set([...(boundGroups.get(key)??[]),...samples]));
 }
-verify(replayGroups.size===17,'条件组实队回放分母');
+verify(replayGroups.size===18,'条件组实队回放分母');
 // 直接框覆盖和完整施放分开统计。一个同名元素在多播放器或子弹上重复出现不自动判错。
 const conditionalGroups=[...groupedTracks].map(([key,rows])=>{
   const {skill,el,player}=rows[0],counts=[...compiled.get(`${skill}:${el}`)??[]];

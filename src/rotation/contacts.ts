@@ -642,7 +642,8 @@ export function contactSchedule(parts:readonly Part[],
   }
   if (!parts[0].part.component.hitFrames) return;
   const direct=owner==='19900343'&&fastHeavy;
-  const hold=timing.fps===60?(owner==='19900342'?38:owner==='19900343'&&!direct?75:0):0;
+  const hold=timing.fps===60?(owner==='19900342'?38:owner==='19900343'&&!direct?75:
+    owner==='11200141'&&parts[0].part.component.block==='11200101:2'?59:0):0;
   const charge=hold?frameMs(hold):chargeMs(parts[0].part.component,timing);
   const events:Contact[]=[];
   let player:number|undefined, previous=-1;
@@ -690,7 +691,8 @@ export function contactSchedule(parts:readonly Part[],
     const {consume,produce}=parts[e.index].part;
     return Object.values(consume).some(Boolean) || Object.values(produce).some(Boolean);
   }) ? at : undefined;
-  return {events,tail,last:last.index,owner,player:direct?1:player,charge,paidAt,rubyStage:parts[0].part.component.rubyStage};
+  return {events,tail,last:last.index,owner,player:direct?1:player,charge,paidAt,rubyStage:parts[0].part.component.rubyStage,
+    ...(owner==='11200141'&&charge?{baseFrame:player===3?92:59}:{})};
 }
 
 /** 只在已排完实际判定和费用后保留可选窗口。佩佩的组 2 仅对应主动续接下一段蓄力。 */
@@ -718,6 +720,7 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
     : ['10800310','10800341','10800342'].includes(owner)?[{player,start:25,end:owner==='10800342'?75:82,inputs:'A123'}]
     : owner==='11200203'?[{player:0,start:89,end:101,target:'11200210',index:1,inputs:'1'}]
     : owner==='11200210'&&player===1?[{player,start:158,end:322,inputs:'A123'}]
+    : owner==='11200112'?[1,4].map(index=>({player:0,start:67,end:298,target:'11200110',index,inputs:'1'}))
     : owner==='10900226'?[{player:0,start:55,end:198,inputs:'A123'}]
     : owner==='10100749'&&player===1?[{player,start:43,end:118,target:'10100703',index:0,inputs:'A123'}]
     : owner==='19900812'&&!player?[{player,start:60,end:245,inputs:'A123'}]
@@ -748,6 +751,8 @@ export function matchesBridge(w:BridgeWindow,next:RotationSegment) {
   if(w.target==='10101042')return d.nativeSkillId===w.target&&d.hitPlayer===w.index;
   if(w.target==='10800210')return d.nativeSkillId===w.target;
   if(w.target==='11200210')return d.nativeSkillId===w.target&&volleyOf(d)?.player===w.index;
+  if(w.target==='11200110')return d.nativeSkillId==='11200141'&&
+    (w.index===1?['11200101:2','11200101:3']:['11200101:4','11200101:5']).includes(d.block??d.key);
   if(w.target==='10300201'&&w.index&&w.index>=2)return d.rubyStage===w.index;
   if(w.target==='10100341')return d.launchHit?.skill==='10100341';
   if (w.target==='10100842') return d.nativeSkillId==='10100843' && d.balanceStage===w.index!+1;

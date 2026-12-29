@@ -1,6 +1,5 @@
 import { heroCosts, minCooldownBp } from '../../data/combatRules';
 import type { DamageComponent } from '../../logic/skills';
-import { jessieFullHit } from './derivedHeavy';
 
 export function echoCharges(skill: string, grade: number) {
   if (skill === '10100312' && grade >= 2) return 2;
@@ -42,5 +41,6 @@ export function echoTrigger(hero: string, grade: number, d: DamageComponent, act
   if (start && hero === '199003' && grade >= 4 && (d.block ?? d.key) === '19900301:charge:3') return 'charged';
   if (d.block === '10100701:2' && d.nativeElementId===101007188 && d.hits) return 'heavy';
   if (start && d.block === '10900201:3' && grade >= 4) return 'spear';
-  if (hero === '112001' && jessieFullHit(d)) return 'fullHit';
+  // 减秒挂在满蓄释放首击，早于怪力与付款。第三型旧合计行也保留一次。
+  if (hero === '112001' && d.hits && (d.nativeElementId===112001207 || d.key==='11200101:2' || d.key==='11200101:4')) return 'fullHit';
 }

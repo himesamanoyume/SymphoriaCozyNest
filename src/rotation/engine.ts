@@ -16,7 +16,7 @@ import { waterSchedule, waterTiming } from './contacts';
 import { quickWater } from '../combat/rules/spirits';
 import { basicClock } from './basicChain';
 import {paidVariants} from '../data/combatRules';
-import { heavyChain } from '../combat/rules/derivedHeavy';
+import { heavyChain, jessieReleaseIndex } from '../combat/rules/derivedHeavy';
 import { criticalBranches, type CriticalState } from '../combat/engine/critical';
 import { criticalRules } from '../combat/rules/gear';
 import { markExtras } from '../combat/rules/markExtras';
@@ -3012,7 +3012,7 @@ export class RotationRunner {
             }
           }
           applyHitCooldown();
-          if (!hitIndex && part.source === 'hero' && actor.heroId && !isSummonHit(part.component)) {
+          if (hitIndex===(jessieReleaseIndex(part.component,112001190)??0) && part.source === 'hero' && actor.heroId && !isSummonHit(part.component)) {
             const first = hitSeq === 1;
             const trigger = echoTrigger(actor.heroId, actorGrade, part.component, actionKind, first,
               false, !!part.consume[part.component.element]);
@@ -3109,7 +3109,7 @@ export class RotationRunner {
             }
             if (thisHit===1 && hero==='109001' && grantFrame===undefined && buffAt===undefined && ['追击','极限反击'].includes(actionKind)) {forms.radiance=end+8000;signal('radiance',targets);}
             if (single.type==='normal' && healsAfterHit(part.component,hitIndex+1)) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heal',target:'main'});
-            if (contacts?.finish && hitIndex+1===hitCount&&!fullRelease) {
+            if (contacts?.finish && hitIndex===(contacts.finishIndex??hitCount-1)&&!fullRelease) {
               const full=contacts.finish==='chargeRelease'&&single.nativeElementId===108003126;
               dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish,action:contacts.enhancedBasic?'强化普攻':partKind,...(full?{target:'满蓄'}:{})});
               if(full){
