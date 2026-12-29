@@ -135,7 +135,7 @@ export function collectMechanisms(db) {
     if(kind!=='object') continue;
     if(source==='skill'&&type.endsWith('.ConfigChangePropertyConditionData')&&path.includes('.get_defaultConditions[')){
       const f=fields(text.split(';')),parent=nodes.get(`${source}:${id}:${path.slice(0,path.lastIndexOf('.'))}`);
-      if(parent&&(+f.skillTag===14||+f.conditionType===3))propertyChecks.push({skill:+id,el:parent.el,row,condition:+f.conditionType,tag:+f.skillTag,element:+f.elementTag,target:+f.targetType});
+      if(parent&&(+f.skillTag===14||+f.conditionType===3||+f.conditionType===1))propertyChecks.push({skill:+id,el:parent.el,row,condition:+f.conditionType,tag:+f.skillTag,element:+f.elementTag,target:+f.targetType,mask:+f.entityElementalType});
     }
     if(id==='5101604'&&type.endsWith('.ConfigConditionalSelectionData')&&path.startsWith('resources.get_skillResourceMaps[0].get_elements[1].resolved.view.get_triggerDataList[')){
       const f=fields(text.split(';'));nebula.push({row,condition:+f.conditionType,weight:+f.selectionParam1});

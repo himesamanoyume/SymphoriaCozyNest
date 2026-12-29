@@ -263,7 +263,7 @@ const effectClocks=['ConfigTBuffElementParams','ConfigTChangePropertyElementPara
   const buff=type==='ConfigTBuffElementParams';
   verify(elements.length===(buff?736:1982)&&sentinel.length===10&&permanent.length===(buff?219:889)&&
     elements.every(t=>Number.isFinite(t.ms)&&(!buff||t.pauseOnLeave==='false')),`时钟、永久或离场暂停 ${type}`);
-  return {type,count:elements.length,permanent:permanent.length,sentinel,timed:timed.length,
+  return {type,count:elements.length,permanent:permanent.length,sentinel,timed:timed.length,independent:elements.filter(e=>e.combine===1&&e.max>1),
     timedModes:distribution(timed,t=>String(t.combine)),pauseOnLeave:buff?elements.filter(t=>t.pauseOnLeave==='true').length:undefined};
 });
 verify(object(107001046).time==='12000'&&object(107001048).time==='114514'&&refs(107001048,48004301,0).some(t=>
@@ -609,6 +609,22 @@ verify(same(castEvents.filter(e=>e.tags.length>1).map(e=>[e.el,e.mode,...e.tags]
   [[520174001,1,13,15],[533820001,0,14,13],[510130401,1,13,14]].sort())&&
   same(castEvents.filter(e=>e.event===6&&!e.tags.length).map(e=>[e.id,e.targets]).sort(),[[533824,[0,0]],[5101604,[19]]].sort()),'双标签条件的与、或以及无标签触发器');
 const hitFlags=raw.inventory.filter(e=>e.ignoreDamageEvent==='true').map(e=>e.el);
+const independent=effectClocks.flatMap(group=>group.independent);
+verify(independent.length===45&&same(sorted(independent.filter(e=>e.ms>=15000).map(e=>e.el)),sorted([...residueIds,695,898,111001569,111001570,510131302])), '独立实例上限、暗水地共鸣、六弦风雷减抗与演奏家');
+const stopTargets=castEvents.filter(e=>e.event===6);
+for(const [ids,targets] of [[[532074,532075,532076],[0,15]],[[532083,532084,532085],[0,0]],[[5101111],[15,15,16,16]],
+  [[5101304,5101308,5101313,5101516],[15,16]],[[5101405],[0,0,3,3]],[[5101312,5101322,5101601],[0,8]]] as const){
+  for(const id of ids)verify(same(stopTargets.find(e=>e.id===id)?.targets,targets),`施放后受益者 ${id}`);
+}
+const lightningMasks=raw.propertyChecks.filter(t=>t.el===510151602);
+verify(lightningMasks.length>0&&lightningMasks.every(t=>t.target===1&&t.condition===1&&t.mask===128),'蓄变电芯读取受益者雷属性掩码');
+for(const [id,bp,duration] of [[510151602,2200,16000],[510111102,650,15000],[510111103,650,15000],[510130402,130,30000],
+  [510130802,290,-1],[510131302,200,24000],[510140502,400,5000],[510131202,1400,15000],[510132202,900,8000],[510160102,170,30000]]){
+  const row=levels.find(r=>+r.elementId===id);
+  verify(!!row&&!+row.overrideDuration&&values(String(row.valueParam),'#')[1]===bp&&+object(id).time===duration,`团队与自身后置属性 ${id}`);
+}
+verify(!Object.values(data.joint!.skills).some(s=>hitFlags.includes(s.elementId))&&
+  !Object.values(petPrograms).some(os=>os.some(o=>o.parts.some(p=>p.nativeElementId&&hitFlags.includes(p.nativeElementId)||p.nativeHits?.some(h=>hitFlags.includes(h[1]))))), '奇波默认直击与合击无事件屏蔽元素');
 for(const [skill,[stop,launch]] of Object.entries(cycleFrames)){
   const clock=data.skills[skill];
   const frame=({50008503:55,50082001:30,50024901:175} as Record<string,number>)[skill]??clock.frames;
@@ -2105,7 +2121,7 @@ const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalL
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,clawChecks,dotContacts,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
-  nestedProperties,prankSelection,insightChecks,castEvents,hitFlags,nebula:raw.nebula,tagConditions,targetTags,jointProcs,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
+  nestedProperties,prankSelection,insightChecks,castEvents,lightningMasks,hitFlags,nebula:raw.nebula,tagConditions,targetTags,jointProcs,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');
 console.log(counts,errors.slice(0,20));

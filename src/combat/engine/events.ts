@@ -86,6 +86,15 @@ interface BattleSaved {
 export type BattleHandle = ReturnType<typeof createBattle>;
 /** 消除小数秒相加在到期边界引入的尾差，保留子毫秒时点。 */
 export const endsAt=(time:number,seconds:number)=>Math.round((time+seconds)*1e9)/1e9;
+
+/** 合并方式 1：一个注入包占一个实例，倍率按包内实付枚数计算。容量满时移除最早的匹配项。 */
+export interface TimedGrant {amount:number;end:number}
+export function appendGrant(prior:readonly TimedGrant[],now:number,end:number,amount:number,limit:number){
+  const list=prior.filter(g=>g.end>now);
+  list.push({amount,end});
+  return list.slice(-limit);
+}
+export const grantTotal=(list:readonly TimedGrant[])=>list.reduce((sum,g)=>sum+g.amount,0);
 export const matches = (event: Event, query: Query) =>
   (query.kind === undefined || event.kind === query.kind) &&
   (query.owner === undefined || event.owner === query.owner) &&

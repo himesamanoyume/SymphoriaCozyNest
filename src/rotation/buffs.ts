@@ -267,7 +267,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
     const rule = rules.find(r => r.target.scope !== 'self' && (suffix === 'mods' ? r.kind !== 'attribute' : r.kind === 'attribute' && r.attribute === suffix));
     if ((onContact || !technique && onCast) && rule?.maxStacks && rule.maxStacks > 1) {
       full.maxStacks = rule.maxStacks;
-      full.stackMode = 'add';
+      full.stackMode = buff.id==='5101313'?'independent':'add';
     }
     if (isWindField(buff.id) && suffix==='53') {
       for (const {begins,seconds,count} of windFieldWindows) triggers.push({trigger:{on:'petCast',skillId:petSkillId},

@@ -1245,6 +1245,31 @@ function example(id:string,soul?:string,shiny?:string,innate?:string) {
   return {actors,open,joint,pet,basic,swap,run,strike,replay,base:actors[0].jointPet!.part.panel};
 }
 
+it('演奏家至多两次，换人后每次仍从各自特技停止计满24秒，第三次只淘汰最早一次',()=>{
+  const {actors,pet,swap}=example('500368');
+  const free={...pet,cooldownMs:0,energyCost:0,hitCooldownMs:undefined};
+  const input={actors,segments:[],waves:targetWave(),data:catalog.data,effects:[],strict:true};
+  const runner=createRotationRunner(input);
+  runner.step(free);runner.step(free);
+  expect(runner.timeMs).toBe(7800);
+  const first=simulateRotation({...input,segments:[swap]}).rows[0].timeMs;
+  for(const n of [2,3]){
+    const base=runner.clone();
+    if(n===3)base.step(free);
+    const start=(n-1)*3900;
+    for(const age of [23999,24000,27899,27900]){
+      const copy=base.clone(),delayMs=start+age-base.timeMs-first;
+      copy.step({...swap,delayMs});
+      const result=copy.finish(),r=result.rows.find(t=>t.actor===1)!;
+      expect(r.timeMs).toBe(start+age);
+      const buff=r.buffs.find(b=>b.name.includes('演奏家'));
+      expect(buff?.stacks??0).toBe(Number(age<24000)+Number(age<27900));
+      if(buff)expect(buff.remainingMs).toBe((age<24000?24000:27900)-age);
+      expect(simulateRotation({...input,segments:[...Array(n).fill(free),{...swap,delayMs}],collectRows:false}).totalDamage).toBe(result.totalDamage);
+    }
+  }
+});
+
 it('五种伤害特性只跟奇波合击本人命中，不借用角色段、特技自带裂伤或施放随机',()=>{
   for(const [id,name,p,count,interval] of [['500095','诅咒',.2999,5,2000],['500214','燃烧',.0999,16,1000],
     ['500131','裂伤',-1,30,1000],['500897','中毒',.1499,30,1000],['500601','撕裂之爪',.1999,1,0],['500490','撕裂之爪',.1999,1,0]] as const){

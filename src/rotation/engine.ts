@@ -5,7 +5,7 @@ import { finalHit, lumiHit } from '../combat/formulas/segmentGroups';
 import { applyBonuses, type StatBundle, type StatsResult } from '../logic/stats';
 import { explainDamage } from '../logic/damageExplain';
 import type { DamageComponent } from '../logic/skills';
-import { createBattle, endsAt, type BattleHandle, type Event } from '../combat/engine/events';
+import { appendGrant, createBattle, endsAt, grantTotal, type BattleHandle, type Event, type TimedGrant } from '../combat/engine/events';
 import { MARK_CAP, markAttack, markCost, copiedMark, lastReceipt, darkResidue, residuePayment, waterPayment, waterResonance, personalResonance, windRecovery, earthResonance, freezeDurationMs } from '../combat/rules/marks';
 import { bondPerHit, createFormRule } from '../combat/rules/forms';
 import { handSpendFrame, settleFire } from '../combat/rules/chiyo';
@@ -65,10 +65,10 @@ export const ROTATION_HERO_ENERGY_MAX = 100;
 
 function resonanceBuff(owner: number,element:string): RotationBuffDef {
   if(element==='水')return {id:'waterResonance',owner,scope:'enemy',name:waterResonance.name,detail:waterResonance.detail,
-    maxStacks:waterResonance.max,stackMode:'add',durationMs:waterResonance.seconds*1000,mods:{defenseReduction:waterResonance.reduction}};
+    maxStacks:waterResonance.max,stackMode:'independent',durationMs:waterResonance.seconds*1000,mods:{defenseReduction:waterResonance.reduction}};
   return {
     id:'darkResidue', owner, scope:'enemy', name:darkResidue.name, detail:darkResidue.detail,
-    maxStacks:darkResidue.max, stackMode:'add', durationMs:darkResidue.seconds*1000, mods:{resistanceReduction:darkResidue.reduction},
+    maxStacks:darkResidue.max, stackMode:'independent', durationMs:darkResidue.seconds*1000, mods:{resistanceReduction:darkResidue.reduction},
   };
 }
 
@@ -114,6 +114,7 @@ interface EnemyState extends RotationEnemy {
 }
 
 interface ActiveTimedBuff {
+  readonly grants?:readonly TimedGrant[];
   readonly def: RotationBuffDef;
   readonly stacks: number;
   readonly beginsAt?: number;
@@ -588,6 +589,12 @@ function applyTimedBuff(state: SimState, def: RotationBuffDef, time: number, sto
   const active = existing && (existing.expiresAt === undefined || existing.expiresAt > time) ? existing : undefined;
   const maxStacks = Math.max(1, def.maxStacks ?? 1);
   const mode = def.stackMode ?? 'add';
+  if(mode==='independent'&&def.durationMs){
+    const grants=appendGrant(active?.grants??[],time,time+def.durationMs,amount,maxStacks);
+    store.set(key,{def,grants,stacks:grantTotal(grants),expiresAt:time+def.durationMs});
+    state.buffRevision++;
+    return;
+  }
   const stacks = mode === 'add' ? Math.min(maxStacks, (active?.stacks ?? 0) + (def.perEvent ?? amount)) : 1;
   store.set(key, {
     def,
@@ -841,13 +848,20 @@ function evaluateActorSnapshot(
         attributes:Object.fromEntries(bonus.attrs.map((attr,i)=>[attr,bonus.values[i]*stacks]))});
     }
   }
-  for (const store of [state.buffs, enemy?.debuffs]) if (store) for (const entry of store.values()) {
+  for (const store of [state.buffs, enemy?.debuffs]) if (store) for (let entry of store.values()) {
     const def = entry.def;
     if (!detail) {
       if (entry.beginsAt!==undefined && entry.beginsAt>time) validUntil=Math.min(validUntil,entry.beginsAt);
       if (entry.expiresAt!==undefined && entry.expiresAt>time) validUntil=Math.min(validUntil,entry.expiresAt);
     }
     if (!inWindow(entry,time)) continue;
+    if(entry.grants){
+      // 队伍和分叉共用不可变记录。快照在最近一个实例过期时失效，不能沿用最后一次的截止时间。
+      const grants=entry.grants.filter(g=>g.end>time);
+      if(!grants.length)continue;
+      validUntil=Math.min(validUntil,grants[0].end);
+      entry={...entry,stacks:grantTotal(grants),expiresAt:grants[0].end};
+    }
     if (def.recipient !== undefined && (!heroMode || def.recipient !== actorIndex)) continue;
     if (def.scope === 'self' && (!heroMode || def.owner !== actorIndex)) continue;
     if (def.scope === 'pet' && (heroMode || def.owner !== actorIndex)) continue;
@@ -3077,9 +3091,9 @@ export class RotationRunner {
           detail:personal.detail,attributes:{[personal.attr]:personal.bp},attributeKind:personal.kind,durationMs:15000,stackMode:'refresh'},end);
       }
       if(element==='地')for(const enemy of targets)if(enemy.alive)applyTimedBuff(state,{
-        id:'earthResonance',owner:actor.index,name:earthResonance.name,scope:'enemy',maxStacks:earthResonance.max,
+        id:'earthResonance',owner:actor.index,name:earthResonance.name,scope:'enemy',maxStacks:earthResonance.max,stackMode:'independent',
         stagger:{percent:earthResonance.percent},durationMs:earthResonance.seconds*1000,
-        detail:'按每枚使目标受到的架势伤害提高 0.2% 估算，最多 5 层，持续 15 秒。'},end,enemy.debuffs,amount);
+        detail:'按每枚使目标受到的架势伤害提高 0.2% 估算，最多保留五次付款，各持续 15 秒。'},end,enemy.debuffs,amount);
       const count=residuePayment(skill,element,amount)||waterPayment(skill,element,amount);
       if(count>0)for(const enemy of targets)if(enemy.alive)applyTimedBuff(state,resonanceBuff(actor.index,element),end,enemy.debuffs,count);
     };
@@ -3136,6 +3150,13 @@ export class RotationRunner {
     };
     const resolvePart=(item:PlannedPart,partIndex:number,onlyHit?:number):void=>{
       let part = item.part;
+      // 手填等待会使逐帧编排回退到整行。逐枚超限仍须在每一击之后扣一枚、挂一份残响。
+      const darkEach=part.component.mark?.perMark&&part.component.element==='暗'&&
+        residuePayment(part.component.mark.skillId,'暗',part.consume.暗)===part.component.hits;
+      if(darkEach&&onlyHit===undefined&&!item.skipped&&part.component.hits>1){
+        for(let i=0;i<part.component.hits&&!state.killed;i++)resolvePart(item,partIndex,i);
+        return;
+      }
       if (sym?.wind && sym.windEnd<=end) {
         sym.wind=false; sym.whispers=0; sym.bloom=0; sym.windEnd=0;
       }
@@ -3149,7 +3170,7 @@ export class RotationRunner {
       if(deposit)part={...part,produce:{...firstInPart&&part.produce,[deposit]:1},consume:firstInPart?part.consume:{}};
       const payPet=petPayment && !petPayment.execute && petPayment.index===partIndex && petPayment.hit===onlyHit;
       const gainSecond=splitMark && !part.component.mark && end-start===Math.round((splitMark==='地'?31:73)*1000/60);
-      const perMark=(bond||schedule?.owner==='11200113'||schedule?.owner==='11200141'&&schedule.player===3) && part.component.mark && onlyHit!==undefined;
+      const perMark=(darkEach||bond||schedule?.owner==='11200113'||schedule?.owner==='11200141'&&schedule.player===3) && part.component.mark && onlyHit!==undefined;
       if(perMark) part={...part,consume:{[part.component.element]:1}};
       if(payPet)part={...part,consume:{...part.consume,...petCost},produce:firstInPart?part.produce:{}};
       if(gainSecond)part={...part,produce:{...firstInPart&&part.produce,[splitMark]:1},consume:firstInPart?part.consume:{}};

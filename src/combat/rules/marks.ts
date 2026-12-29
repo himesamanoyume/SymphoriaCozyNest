@@ -17,7 +17,7 @@ export const freezeDurationMs=(skill:string|undefined,count:number)=>skill==='10
 /** 499 的第二组注入依次为 498、421～430。107207 读取来源本次的实付数。 */
 export const darkResidue = {
   name:'暗属性残响', seconds:15, max:5,
-  detail:'按实付暗印记估算，每枚使目标全属性伤害减免降低 0.4 个百分点，最多 5 层，刷新后持续 15 秒。',
+  detail:'按实付暗印记估算，每枚使目标全属性伤害减免降低 0.4 个百分点，最多保留五次，分别持续 15 秒。',
   reduction:Object.fromEntries([...'无火风地木冰水雷光暗'].map(element=>[element,0.4])),
 };
 export function residuePayment(skill:string|undefined,element:string,count:number) {
@@ -25,7 +25,7 @@ export function residuePayment(skill:string|undefined,element:string,count:numbe
 }
 export const waterResonance = {
   name:'水共鸣', seconds:15, max:5, reduction:0.5,
-  detail:'按实付水印记估算，每枚降低目标 0.5% 防御，最多 5 层，刷新后持续 15 秒。同类减防取最高。',
+  detail:'按实付水印记估算，每枚降低目标 0.5% 防御，最多保留五次付款，各持续 15 秒。同类减防取最高。',
 };
 export function waterPayment(skill:string|undefined,element:string,count:number) {
   return element==='水' && (skill==='10700301'||skill==='10700313'||skill==='10800213'||skill==='50006701'||skill==='50006801') ? count : 0;

@@ -399,6 +399,9 @@ it('艾妮丝光地印记互斥，星决实付后六定弦覆盖至30%，真伤�
   expect(result.stagger.some(s=>s.source==='earthResonance')).toBe(false);
   const paid=run([{...ult[0],delayMs:0,produce:{地:1}},earth]);
   expect(paid.stagger).toMatchObject([{source:'earthResonance',percent:0.2,windows:[{row:2,start:0,end:15,stacks:1}]}]);
+  const repeat=run([0,0,1000,1000,1000,1000].flatMap(delayMs=>[{...ult[0],delayMs,produce:{地:1}},earth]));
+  const windows=repeat.stagger.find(s=>s.source==='earthResonance')!.windows!;
+  expect(windows.map(w=>[w.start,w.end])).toEqual([[0,4],[0,15],[1,16],[2,17],[3,18],[4,19]]);
 });
 
 it('星临者派生重击只接普攻四或五，两种突刺各认自己的前置，不允许反复施放和回能', () => {

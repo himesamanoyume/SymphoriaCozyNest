@@ -507,6 +507,21 @@ def verify_framework(root, methods, tables):
             (0x18bbe91,'movzx','eax, byte ptr [rbx + 0x112]'),(0x18a07b9,'mov','rdi, r8'),(0x18a08e5,'movzx','eax, byte ptr [rdi + 0x112]'),
             (0x18a08f1,'jne','0x18a0ec8'),(0x18a632e,'call','0x17cfe70'),(0x18a6344,'je','0x18a6388')]:operation(site,op,args)
         check(struct.unpack('<I',pe.get_data(0x18fdeec+4,4))[0]==0x18fd9ef,'element mask condition')
+        # Mode 1 counts matching entries, keeping the first index. Remove only that instance at
+        # capacity before normal insertion. In particular it never calls the mode 4 Combine path.
+        for site,op,args in [
+            (0x18a6f73,'mov','ecx, 0x3c'),(0x18a6f89,'je','0x18a7709'),(0x18a6f8f,'mov','ecx, 0x30'),
+            (0x18a6fad,'cmp','eax, 1'),(0x18a6fb0,'je','0x18a75ea'),(0x18a75ea,'mov','ecx, 0x34'),
+            (0x18a75f6,'jle','0x18a7709'),(0x18a75fc,'mov','r12d, 0xffffffff'),(0x18a763f,'mov','ecx, 0x3e'),
+            (0x18a7655,'mov','ecx, 0x3e'),(0x18a7669,'cmp','ebx, eax'),(0x18a766b,'jne','0x18a767d'),
+            (0x18a766d,'inc','r14d'),(0x18a7676,'cmovns','eax, r12d'),(0x18a767a,'mov','r12d, eax'),
+            (0x18a7696,'mov','ecx, 0x34'),(0x18a76aa,'cmp','r14d, eax'),(0x18a76ad,'jl','0x18a7709'),
+            (0x18a76c3,'mov','edx, r12d'),(0x18a76c6,'call','0x92b8d80'),(0x18a76e2,'mov','edx, r12d'),
+            (0x18a76e5,'call','0x9408a10'),(0x18a7704,'call','0x67d9c60'),(0x18a7712,'call','0x189fb90'),
+            (0x18a6985,'mov','ecx, 0x44'),(0x18a699b,'jne','0x18a7746'),(0x18a7763,'call','0x189fb90'),
+            (0x18a7768,'jmp','0x18a6645'),(0x17cfeb1,'cmp','dword ptr [rbx + 0x3a0], 0'),(0x17cfeb8,'sete','al'),
+            (0x1c120e4,'mov','ebx, dword ptr [rbx + 0x3d4]'),(0x1c12101,'jmp','0x1cda860'),
+            (0x1cda8f2,'mov','rcx, qword ptr [rcx + 0x80]'),(0x1cda8fb,'call','0x7faa160')]:operation(site,op,args)
         operation(0x197b902,'mov','rbx, qword ptr [rbx + 0x18]')
         # Table lookup uses 1000 + positive target minus attacker level, independently for stagger.
         operation(0x68ca73e,'sub','ebx, eax')
@@ -1285,6 +1300,7 @@ def verify_framework(root, methods, tables):
                     eventTargets=dict(selectors={str(i):hex(selectors[i]) for i in (0,1,2,3,8,15,16,19)},
                         sender='0x28',executorFallback='0x20',elementMask=1,remoteSkipsCritical=True,damageConfig='0x320'),
                     dotCombine=dict(lastingOverride=True,configComparison='0x18a3780',replace=3,merge=4,keepExisting=5,removalQueue='0x50'),
+                    independentInstances=dict(mode=1,keySlot=62,limitSlot=52,evict='first matching entry',insert='0x189fb90'),
                     elementEvents=dict(constructor='0x790c920',dispatch='0x207def0',conditionModes=['all','any','none','not all'],
                         skillStart=5,skillStop=6,stopHandler='0x19d5e40',hit=2,critical=25,removal=12,
                         limits='stop path can skip player lookup; hit excludes types 5/11 and config slot 4; removal requires slots 60 and not 68'),

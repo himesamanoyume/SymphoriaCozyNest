@@ -121,10 +121,21 @@ it('毕业搭配按实付逐枚叠残响，交接不重复计入主控奇波，�
   const gear=prepareSupportGear({opening:{},steps:[],payments:[{member:1,skill:'11200113',element:'暗',count:2}],
     petPaid:payment,petRequests:[{member:0,main:true,...payment,payment}]},[],[]);
   expect(gear.residue).toBe(3);
-  const plan=prepareAxis([hit,{...entry(mark),consume:{暗:2},delayMs:1000},{...hit,delayMs:14999},{...hit,delayMs:1}],{暗:2});
+  const plan=prepareAxis([hit,{...entry(mark),consume:{暗:2},delayMs:1000},{...hit,delayMs:13999},{...hit,delayMs:1},{...hit,delayMs:999},{...hit,delayMs:1}],{暗:2});
   const rows=compileTimeline(plan,{bonuses:[],triggers:[]},{},gear).rows;
-  expect(rows.map(group=>group.map(p=>p.state.modifiers.find(m=>m.element==='无')?.stacks??0))).toEqual([[3],[3,4],[5],[0]]);
+  expect(rows.map(group=>group.map(p=>p.state.modifiers.find(m=>m.element==='无')?.stacks??0))).toEqual([[3],[3,4],[5],[2],[2],[0]]);
   for(const el of '无火风地木冰水雷光暗')expect(rows[2][0].state.modifiers.find(m=>m.element===el)?.value).toBe(2);
+});
+
+it('水共鸣按付款次数保留最近五份，每份的减防按本次实付枚数独立计算',()=>{
+  const damage=compile('10700313').damage;
+  const hit=entry(damage.find(d=>!d.mark&&d.type==='normal'&&!d.reference)!);
+  const mark=damage.find(d=>d.mark&&d.element==='水')!;
+  const gear=prepareSupportGear({opening:{},payments:[1,2,1,2,1].map(count=>({member:1,skill:'10700313',element:'水',count}))},[],[]);
+  expect(gear.waterStacks).toBe(7);
+  const plan=prepareAxis([hit,{...entry(mark),consume:{水:2},delayMs:1234},{...hit,delayMs:13765},{...hit,delayMs:1},{...hit,delayMs:1234}],{水:2});
+  const rows=compileTimeline(plan,{bonuses:[],triggers:[]},{},gear).rows;
+  expect(rows.map(group=>group[0].state.modifiers.find(m=>m.kind==='defenseReduction')?.value??0)).toEqual([3.5,3.5,4,1,0]);
 });
 
 it('并列轨道旧键只供定位，不能输出、获得印记或冒充施放；独立兼容动作不受影响', () => {

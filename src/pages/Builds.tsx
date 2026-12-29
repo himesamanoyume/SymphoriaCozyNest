@@ -965,7 +965,7 @@ export default function Builds() {
                         ? [`初始架势 ${enemyBar}，按基础难度和当前等级估算。破坏期间受到的伤害基础提高 ${enemyBreakBonus}%。此页按全程破架势开关计算，不估算破坏时点。`,
                           ...evaluation.stagger.map(s => {
                             if (s.windows) return `${s.label}（${s.element ?? '全部'}）：` + s.windows.map(w =>
-                              `${w.row ? `第${w.row}行` : '准备期'} ${w.start}秒起 ${s.percent}% × ${w.stacks}层，刷新至${Number(w.end.toFixed(3))}秒`).join('；');
+                              `${w.row ? `第${w.row}行` : '准备期'} ${w.start}秒起 ${s.percent}% × ${w.stacks}层，${s.source==='earthResonance'?'持续至':'刷新至'}${Number(w.end.toFixed(3))}秒`).join('；');
                             const rows = s.rows.map(row => row ? `第${row}行` : '准备期').join('、');
                             const value = s.rows.length > 1 ? `${s.percent}% × ${s.rows.length}层` : `${s.percent}%`;
                             return `${s.label}（${rows}）：敌方${s.element ? `${s.element}属性` : ''}架势被破坏效率提高${value}，持续${s.seconds}秒。`;

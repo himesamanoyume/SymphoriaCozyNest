@@ -131,7 +131,7 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
     for(const effect of petStopEffects(id))triggers.push({trigger:stop,buff:{
       id:`petStop:${owner}:${id}:${effect.attribute}`,owner,scope:effect.shared?'pets':'pet',name,
       group:effect.group,petElements:effect.elements,attributes:{[effect.attribute]:effect.amount},
-      durationMs:effect.seconds&&effect.seconds*1000,maxStacks:effect.limit,
+      durationMs:effect.seconds&&effect.seconds*1000,maxStacks:effect.limit,stackMode:id==='5101313'?'independent':'add',
       detail:effect.label==='啦啦队'?'简述写友方全体，按两项触发目标均为自身估算。':undefined,
     }});
     const condition=petCondition(id);

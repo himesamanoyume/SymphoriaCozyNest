@@ -172,7 +172,7 @@ export interface RotationBuffDef {
   beginsMs?: number;
   windowStacks?: number;
   maxStacks?: number;
-  stackMode?: 'add' | 'refresh' | 'strongest';
+  stackMode?: 'add' | 'refresh' | 'strongest' | 'independent';
   /** 仅对指定动作类型生效（如 普攻/重击） */
   onlyAction?: string;
   /** 同组增益冲突时保留较强项（例如相同奇波效果组） */

@@ -5,7 +5,7 @@ import { applyBonuses, scoringPanels, type EffectOrigin, type StatsResult, type 
 import type { DamageComponent } from '../../logic/skills';
 import { actionOf, castSequence, isChase } from './casts';
 import { compileAxisEffects, type EffectProgram } from '../rules/axisEffects';
-import { createBattle, endsAt, type Trace } from './events';
+import { appendGrant, createBattle, endsAt, grantTotal, type Trace } from './events';
 import { createJournal } from './journal';
 import { pulseSchedule } from './clock';
 import { criticalBranches, type HitGroup } from './critical';
@@ -75,8 +75,9 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
   const renewed = new Map<ActiveBonus, number>();
   const stackSeconds = program.bonuses.some(effect => effect.source.id === '1901100');
   let elapsed = 0, seconds = 0;
-  let residue=prepared?.residue??0, residueEnd=darkResidue.seconds;
-  let waterStacks=prepared?.waterStacks??0, waterEnd=waterResonance.seconds;
+  let residue=prepared?.residue??0,waterStacks=prepared?.waterStacks??0;
+  let darkGrants=Array.from({length:residue},()=>({amount:1,end:darkResidue.seconds}));
+  let waterGrants=(prepared?.waterPayments??Array<number>(waterStacks).fill(1)).map(amount=>({amount,end:waterResonance.seconds}));
   const personal=new Map<string,{end:number;bundle:StatBundle}>();
   if (timed) battle.advance(0);
   for (const id of prepared?.uncertain ?? []) battle.uncertain.add(id);
@@ -202,8 +203,12 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       if (bonus.begins !== undefined && bonus.begins > elapsed && bonus.begins <= time) journal.transfer(bonus, bonus.begins, 0, bonus.count);
     }
     elapsed = time;
-    if(residue&&elapsed>=residueEnd) {residue=0;previous=-1;}
-    if(waterStacks&&elapsed>=waterEnd) {waterStacks=0;previous=-1;}
+    if(residue&&elapsed>=darkGrants[0].end){
+      darkGrants=darkGrants.filter(g=>g.end>elapsed);residue=grantTotal(darkGrants);previous=-1;
+    }
+    if(waterStacks&&elapsed>=waterGrants[0].end){
+      waterGrants=waterGrants.filter(g=>g.end>elapsed);waterStacks=grantTotal(waterGrants);previous=-1;
+    }
     for(const [el,item] of personal)if(elapsed>=item.end){personal.delete(el);previous=-1;}
     if (prepared?.active.length) previous = -1;
   }
@@ -456,13 +461,13 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
           explain(index, `第${hit}击后由${summon ? '召唤物' : '主控'}破坏架势，后续命中才按已破结算。`);
         }
         if(hit<=darkPaid) {
-          residue=Math.min(darkResidue.max,residue+1);
-          residueEnd=endsAt(elapsed,darkResidue.seconds);
+          darkGrants=appendGrant(darkGrants,elapsed,endsAt(elapsed,darkResidue.seconds),1,darkResidue.max);
+          residue=grantTotal(darkGrants);
           previous=-1;
         }
         if(hit===1&&waterPaid) {
-          waterStacks=Math.min(waterResonance.max,waterStacks+waterPaid);
-          waterEnd=endsAt(elapsed,waterResonance.seconds);
+          waterGrants=appendGrant(waterGrants,elapsed,endsAt(elapsed,waterResonance.seconds),waterPaid,waterResonance.max);
+          waterStacks=grantTotal(waterGrants);
           previous=-1;
         }
         if(resonance&&hit===1) {

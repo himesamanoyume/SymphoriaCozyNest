@@ -22,7 +22,7 @@ export interface TargetStagger {
   percent: number;
   /** 每一层的命中位置；0 表示准备期。多目标不为同一目标重复叠层。 */
   rows: number[];
-  /** 有明确时间时按窗口记录，刷新不增加层数。 */
+  /** 地共鸣按每次付款记录独立区间，其他效果记录刷新后的层数。 */
   windows?: { start: number; end: number; stacks: number; row: number; member: number }[];
 }
 
@@ -60,9 +60,22 @@ export function targetStagger(input: Pick<TeamSolveInput, 'mainIndex' | 'petMap'
   function heavy(member: number, row: number) {
     apply('10700361', '10700361', member, row, '阿比 · 重击命中', 30, 24);
   }
+  const earthPayments:number[][]=[];
   function earth(member:number,row:number,count:number) {
     const {name,percent,seconds,max}=earthResonance;
-    if(count>0)apply('earthResonance','earthResonance',member,row,`${name} · 实付地印记`,percent,seconds,count,max);
+    if(count<=0)return;
+    const key='earthResonance';
+    const effect:TargetStagger=effects.get(key)??{source:key,member,label:`${name} · 实付地印记`,percent,seconds,rows:[]};
+    if(timed){
+      const windows=effect.windows??=[];
+      const oldest=windows[windows.length-max];
+      if(oldest&&oldest.end>time)oldest.end=time;
+      windows.push({start:time,end:endsAt(time,seconds),stacks:count,row,member});
+    }
+    earthPayments.push(Array<number>(count).fill(row));
+    if(earthPayments.length>max)earthPayments.shift();
+    effect.rows=earthPayments.flat();
+    effects.set(key,effect);
   }
   function overload(member: number, row: number, hits: number) {
     if (team[member].grade < 4 || !hits) return;
