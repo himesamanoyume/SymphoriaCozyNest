@@ -298,6 +298,30 @@ def verify_framework(root, methods, tables):
         locate('TriggerElement','CheckCondition',138,0x1951e70)
         locate('TriggerElement','CanTriggerCondition',137,0x19518a0)
         locate('TriggerElement','TriggerEventElementHandler',137,0x1956f40)
+        # With an event timestamp: readiness precedes the condition list. Only a passed check and
+        # a completed interval counter write the timestamp; a failed roll returns to the iterator.
+        for site,op,args in [
+            (0x1951b34,'cmp','qword ptr [rsi + 0x50], 0'),(0x1951b39,'ja','0x1951b95'),
+            (0x1951ba7,'call','0x1936110'),(0x1936151,'mov','rax, qword ptr [rbx + 0x98]'),
+            (0x1951baf,'je','0x1951d69'),(0x1951bbf,'mov','r14, qword ptr [rsi + 0x50]'),
+            (0x1951bc3,'sub','r14, rax'),(0x1951bd8,'call','0x1936390'),(0x19363d1,'mov','rax, qword ptr [rbx + 0x68]'),
+            (0x1951cf7,'cmp','r14, rax'),(0x1951cfa,'setae','al'),(0x1951d56,'jne','0x1951d69'),
+            (0x193a8b7,'xorps','xmm6, xmm6'),(0x193a90c,'cmp','eax, 0x1388'),(0x193a911,'jl','0x193aa04'),
+            (0x193a951,'call','0x3db08e0'),(0x193a9a6,'call','0x2042e00'),(0x193a9ab,'comiss','xmm0, xmm6'),(0x193a9ae,'seta','sil'),
+            (0x193eb9f,'test','al, al'),(0x193ebb2,'jmp','0x193ec60'),(0x193ec08,'jmp','0x193e967'),(0x193ec2c,'jmp','0x193e967'),
+            (0x193ecae,'lea','edx, [rax + 1]'),(0x193ece7,'cmp','r14d, eax'),(0x193ecea,'jl','0x193edd0'),
+            (0x193edb2,'mov','rdx, qword ptr [rdi + 0x50]'),(0x193edb6,'call','0x1936880'),(0x19368d1,'mov','qword ptr [rdi + 0x98], rbx'),
+            (0x193edcb,'jmp','0x193ee9c'),(0x193ee68,'jmp','0x193e967'),(0x193eedc,'call','0x193f570')]:operation(site,op,args)
+        check(struct.unpack('<f',pe.get_data(0x1951c1f+0xbb99fe1,4))[0]==1000,'trigger interval milliseconds')
+        # Event condition 11 uses collection membership; the same key in the normal dictionary has a different handler.
+        check(tuple(main[48658:48660])==(0x1939210,0x19393d0),'event condition 11 pair')
+        check(0x193bbbb+struct.unpack('<i',pe.get_data(0x193bbb7,4))[0]==0x19393e9+struct.unpack('<i',pe.get_data(0x19393e5,4))[0], 'event condition 11 constructor')
+        locate('ChangePropertyElement','Parse',132,0x18f8a10)
+        for site,op,args in [(0x193bb98,'mov','rdi, qword ptr [rcx + 8]'),(0x193bc2e,'mov','edx, 0xb'),(0x193bc36,'call','0x81a2560'),
+            (0x19392ea,'mov','ecx, 2'),(0x19392f2,'call','0x3d60'),(0x1939316,'call','0xa9dee40'),(0x1939352,'call','0x3db08e0'),
+            (0x1939359,'je','0x193939f'),(0x1939382,'call','0x944e4d0'),(0x1939390,'call','0x3db08e0'),(0x1939395,'cmp','edi, eax'),
+            (0x1939397,'je','0x193939f'),(0x193939f,'mov','al, 1'),(0x18f8c2e,'call','0x18f3c40'),(0x18f3dca,'cmp','eax, 2'),
+            (0x18f3dcd,'je','0x18f42d5'),(0x18f431d,'call','0x81932f0'),(0x18f45cb,'call','0x18fd290'),(0x18f45d8,'call','0x3d7efd0')]:operation(site,op,args)
         locate('BuffElement','OnLayerChange',132,0x18ed570)
         # Synchronized count restoration is gated by a presence flag and replaces the count, independently of the weakness value.
         for site,op,args in [

@@ -11,6 +11,16 @@ export interface PeriodicStacks {
   until?:number;
 }
 
+export interface ProcGate {actor:number; at:number; due:number; ready:number; chance:number}
+
+/** 一次成功才进入冷却。四选一的控制分支也占用同一个冷却。 */
+export function gateRoll(actor:number,at:number,interval:number,chance:number,prior:readonly {due:number;mass:number}[]=[]){
+  const pending=prior.filter(e=>e.due>at);
+  const ready=Math.max(0,1-pending.reduce((n,e)=>n+e.mass,0));
+  const due=at+interval;
+  return {gate:{actor,at,due,ready,chance},pending:[...pending,{due,mass:ready*chance}]};
+}
+
 export function periodicStacks(limit:number, ticks:number, outcomes:PetOutcome[],layerId?:number,layerResults?:PetPart['layerResults'],until?:number): PeriodicStacks {
   const available=Array<number>(limit+1).fill(0);
   available[limit]=1;
@@ -19,22 +29,42 @@ export function periodicStacks(limit:number, ticks:number, outcomes:PetOutcome[]
 
 /** 旧时钟仍然有效的分支互斥。命中则合层续期，未命中则保留旧到期时刻。
  * 只在原先没有该效果的分支上新建时钟；混沌星云等概率来源不能无条件续期。 */
-export function mergeLayers(prior:PeriodicStacks,incoming:PeriodicStacks) {
+export function mergeLayers(prior:PeriodicStacks,incoming:PeriodicStacks,at:number,gate?:ProcGate) {
   const weights=Array<number>(incoming.limit+1).fill(0);
   for(const o of incoming.outcomes)weights[o.layers!]+=o.probability;
-  const miss=Math.max(0,1-weights.reduce((a,b)=>a+b,0));
-  const merged=new Map<number,PetOutcome>();
-  for(const o of prior.outcomes)for(let n=1;n<weights.length;n++){
-    if(!weights[n])continue;
-    const branch=o.branch!,layers=Math.min(prior.limit,o.layers!+n);
-    const key=branch*(prior.limit+1)+layers;
-    const old=merged.get(key),probability=o.probability*weights[n];
-    if(old)old.probability+=probability;
-    else merged.set(key,{branch,layers,probability,until:incoming.until,result:prior.layerResults![branch][layers-1],
-      labels:[...o.labels.slice(0,-1),`${o.result.component.name}${layers}层`]});
+  const success=weights.reduce((a,b)=>a+b,0);
+  const miss=Math.max(0,1-(gate?.chance??success));
+  const merged=new Map<number|string,PetOutcome>(),kept:PetOutcome[]=[];
+  const residual=new Map<string,PetOutcome>();
+  const keep=(o:PetOutcome)=>{
+    if(!o.locks){kept.push(o);return;}
+    const locks=Object.fromEntries(Object.entries(o.locks).filter(([,due])=>due>at));
+    const key=`${o.branch}:${o.layers}:${o.until}:${JSON.stringify(locks)}`;
+    const old=residual.get(key);
+    if(old)old.probability+=o.probability;
+    else residual.set(key,{...o,locks});
+  };
+  let occupied=0;
+  for(const o of prior.outcomes){
+    if(o.until!<=at)continue;
+    if(gate&&(o.locks?.[gate.actor]??0)>at){keep(o);continue;}
+    occupied+=o.probability;
+    const active=o.locks&&Object.fromEntries(Object.entries(o.locks).filter(([,due])=>due>at));
+    const locks=gate?{...active,[gate.actor]:gate.due}:active;
+    if(miss>0)keep({...o,probability:o.probability*miss});
+    if(gate&&gate.chance>success)keep({...o,locks,probability:o.probability*(gate.chance-success)});
+    for(let n=1;n<weights.length;n++){
+      if(!weights[n])continue;
+      const branch=o.branch!,layers=Math.min(prior.limit,o.layers!+n);
+      const id=branch*(prior.limit+1)+layers;
+      const key=locks?`${id}:${JSON.stringify(locks)}`:id;
+      const old=merged.get(key),probability=o.probability*weights[n];
+      if(old)old.probability+=probability;
+      else merged.set(key,{branch,layers,probability,locks,until:incoming.until,result:prior.layerResults![branch][layers-1],
+        labels:[...o.labels.slice(0,-1),`${o.result.component.name}${layers}层`]});
+    }
   }
-  const kept=miss>1e-12?prior.outcomes.map(o=>({...o,probability:o.probability*miss})):[];
-  return {kept,merged:[...merged.values()]};
+  return {occupied,kept:[...kept,...residual.values()],merged:[...merged.values()]};
 }
 
 export function reserveNewStacks(prior:PeriodicStacks, newer:PeriodicStacks): PeriodicStacks {

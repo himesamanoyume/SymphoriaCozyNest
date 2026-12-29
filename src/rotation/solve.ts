@@ -262,6 +262,10 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
           for(const at of runner.replacementTimes(action,ready,limit))delays.add(Math.ceil(at-runner.timeMs));
         }
         for(const at of heatWaits.get(action.id)??[])if(at>ready&&at<limit)delays.add(at-runner.timeMs);
+        if(action.source==='pet')for(const {due} of runner.petCooldowns(action.actor)){
+          const last=Math.max(...impact.get(action.id)!);
+          if(due<=limit&&due-last>ready)delays.add(Math.ceil(due-last-runner.timeMs));
+        }
         if(action.source==='pet' && petEventFrames[action.skillId]?.reset) {
           const cleared=Math.floor(runner.starReset(action.actor)/20000);
           for(const at of [(cleared+1)*20000,(cleared+2)*20000])if(at>ready&&at<limit)delays.add(at-runner.timeMs);

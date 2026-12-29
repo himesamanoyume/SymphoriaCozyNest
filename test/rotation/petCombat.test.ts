@@ -499,20 +499,55 @@ it('非整秒的裂伤刷新保留首次时钟，末跳后到期前仍可续层�
   }
 });
 
-it('混沌星云连放时区分首次、未刷新、刷新两层的互斥概率，按原起点到期',()=>{
+it('混沌星云抽到控制也占五秒冷却，落空可重抽，恰好到期才能续层',()=>{
   const {input,action}=sample('500220');
-  const result=simulateRotation({...input,segments:[action,action]});
+  for(const gap of [0,3999,4000]){
+  const result=simulateRotation({...input,segments:[action,{...action,delayMs:gap}]});
   for(const name of ['裂伤','中毒']){
     const rows=result.rows.filter(t=>t.componentName===name);
-    const p=1999/40000,q=p*(1-p);
-    for(const [at,expected] of [[2000,[p]],[3000,[p*p,q,q]],[32000,[p*p,q]]] as const){
-      const all=rows.filter(r=>r.timeMs===at).flatMap(r=>r.calculations![0].outcomes!);
-      expect(all.map(o=>o.probability).sort()).toEqual(expected);
-      if(at>2000)expect(all.find(o=>o.layers===2)!.result.component.ratio).toBe(name==='裂伤'?4:0.8);
-    }
+    const p=1999/40000,second=2000+gap;
+    const mass=(snapshot:number,at:number,layer:number)=>rows.filter(r=>r.timeMs===at&&r.calculations![0].snapshotMs===snapshot)
+      .flatMap(r=>r.calculations![0].outcomes!).filter(o=>o.layers===layer).reduce((s,o)=>s+o.probability,0);
+    expect(mass(1000,2000,1)).toBeCloseTo(p,12);
+    expect(mass(1000,7000,1)).toBeCloseTo(gap<4000?p:p*(1-p),12);
+    expect(mass(1000,7000,2)).toBeCloseTo(gap<4000?0:p*p,12);
+    expect(mass(second,second+1000,1)).toBeCloseTo(gap<4000?p*(1-4*p):p*(1-p),12);
+    expect(mass(1000,32000,2)).toBeCloseTo(gap<4000?0:p*p,12);
     const total=rows.flatMap(r=>r.calculations![0].outcomes!).reduce((s,o)=>s+o.probability*o.result.expected,0);
     expect(rows.reduce((n,r)=>n+r.damage,0)).toBe(Math.round(total+1e-8));
   }
+  }
+});
+
+it('混沌星云六次连发的层数、来源与冷却符合三路穷举，搜索分叉保持独立',()=>{
+  const {input,action}=sample('500220');
+  const p=1999/40000;
+  const starts=[1000,2000,3000,4999,6000,8000];
+  const expected=new Map<string,number>();
+  function visit(i:number,ready:number,since:number,layers:number,weight:number){
+    if(i===starts.length){
+      const key=`${since}:${layers}`;
+      if(layers)expected.set(key,(expected.get(key)??0)+weight);
+      return;
+    }
+    const at=starts[i];
+    if(at<ready)return visit(i+1,ready,since,layers,weight);
+    visit(i+1,ready,since,layers,weight*(1-4*p));
+    visit(i+1,at+5000,since,layers,weight*3*p);
+    visit(i+1,at+5000,since||at,layers+1,weight*p);
+  }
+  visit(0,0,0,0,1);
+  const runner=createRotationRunner(input);
+  for(const [i,at] of starts.entries())runner.step({...action,delayMs:at-(starts[i-1]??0)-1000});
+  const fork=runner.clone();
+  runner.step(action);
+  const actual=new Map<string,number>();
+  for(const row of fork.finish().rows.filter(r=>r.componentName==='裂伤'&&r.timeMs>8000&&r.timeMs<=9000)){
+    const c=row.calculations![0];
+    for(const o of c.outcomes!){const key=`${c.snapshotMs}:${o.layers}`;actual.set(key,(actual.get(key)??0)+o.probability);}
+  }
+  expect([...actual.keys()].sort()).toEqual([...expected.keys()].sort());
+  for(const [key,p] of expected)expect(actual.get(key),key).toBeCloseTo(p,12);
 });
 
 it('同一敌人的裂伤最多三层，独立搜索分支不共享刷新；概率诅咒未触发时保留旧来源',()=>{

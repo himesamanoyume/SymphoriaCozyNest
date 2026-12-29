@@ -27,10 +27,11 @@ const poison: Extra = { name: '中毒', ratio: 0.4, hits: 30, periodic:{interval
 const burning: Extra = { name:'燃烧',ratio:4,hits:16,element:'火',periodic:{intervalMs:1000,limit:1} };
 /** 公式 200001：严格大于 Z，Unity 整数抽样为 0..9999。联机提供者按相同区间估算。 */
 export const randomAbove=(z:number)=>(9999-z)/10000;
+export const nebulaChance=randomAbove(8000);
 const procs: Record<string, Proc> = {
   '5101102': { chance: randomAbove(9000), incoming: true, cap: 1, attacks: [{...burning,name:'燃火外壳 · 燃烧'}] },
   // 随机四选一。按等概率估算，伤害端只计中毒与裂伤的边际期望，不再逐击抽取。
-  '5101604': { chance: randomAbove(8000)/4, oncePerCast: true, attacks: [poison, bleed] },
+  '5101604': { chance: nebulaChance/4, oncePerCast: true, attacks: [poison, bleed] },
   '5101204': { chance: randomAbove(8000), attacks: [{ name: '撕裂之爪', ratio: 46, hits: 1 }] },
   '5101206': { chance: 'critical', cap: 3, attacks: [bleed] },
   '5101319': { chance: randomAbove(7000), cap: 1, attacks: [{ name: '诅咒', ratio: 4, hits: 5, periodic:{intervalMs:2000,limit:1} },
@@ -69,6 +70,8 @@ export interface PetOutcome {
   probability:number; labels:string[]; result:DamageResult; layers?:number; branch?:number;
   /** 同一起点中，最后一次成功时间不同的分支会在不同时刻失效。 */
   until?:number;
+  /** 在该持续伤害分支中，成功触发且尚在冷却的来源。 */
+  locks?:Readonly<Record<number,number>>;
   expectedTicks?:number;
 }
 /** 允许展示层合并同面板连击；每击先结算暴击期望和分支期望再累加，与逐击扣血一致。 */
@@ -93,7 +96,7 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
       + (source === '5101102' ? `奇波受击${incomingHits}次，每次按9.99%概率触发燃烧，重复只刷新。` : '')
       + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '')
       + (source === '5101319' ? '诅咒按新触发替换旧周期及结束段估算。' : '')
-      + (source === '5101604' ? '混沌星云每次特技抽一次，19.99%触发后四选一暂按等概率，冰冻与麻痹不折算伤害。' : '');
+      + (source === '5101604' ? '混沌星云按特技结束时抽一次，19.99%触发后冷却5秒，四选一按等概率估算，冰冻与麻痹不折算伤害。' : '');
     const component: DamageComponent = { key: `${skill}:secondary:${source}:${parts.length}`, name, label: name, ratio, hits,
       penetrationBp:attack.pierce?10000:0,
       type: 'normal', element, basis: 'ATK', category: '奇波附伤', secondary: true, canCrit: true, sourceText: note };

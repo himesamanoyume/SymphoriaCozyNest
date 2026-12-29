@@ -31,6 +31,7 @@ export interface PetHistory {
   casts: number; last: number; contacts: number;
   entered?: number;
   luckyUntil?: readonly number[];
+  procCooldowns?: readonly {due:number;mass:number}[];
   hoof?: readonly {until:number;miss:number}[];
 }
 

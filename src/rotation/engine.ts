@@ -43,9 +43,9 @@ import { abyssCritical, abyssSetup } from './abyss';
 import { advanceCritical, compileCustomEffects, criticalPanels, effectValue, receives, triggerCritical } from './customEffects';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
-import { bleedTiming, contactDots, petAilmentIds, type ExtraPhase } from '../combat/rules/petSecondary';
+import { bleedTiming, contactDots, nebulaChance, petAilmentIds, randomAbove, type ExtraPhase } from '../combat/rules/petSecondary';
 import { advancePetCycle, hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
-import { mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
+import { gateRoll, mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks, type ProcGate } from './periodic';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
   isSymphoriaWhisperHit, SYMPHORIA_WIND_MS, type SymphoriaState,
@@ -1330,6 +1330,7 @@ export class RotationRunner {
 
   hasFastHeavy(actor:number) { return !!this.state.follows.get(actor)?.fastHeavy; }
   starReset(actor:number) { return this.state.pets.get(actor)?.last??0; }
+  petCooldowns(actor:number){return this.state.pets.get(actor)?.procCooldowns??[];}
   hasBoxing(actor:number) { return !!this.state.follows.get(actor)?.enhancedEcho; }
   waterChargeUntil(actor:number) {return this.state.follows.get(actor)?.waterCharge??0;}
 
@@ -1470,7 +1471,7 @@ export class RotationRunner {
     for (const actor of this.input.actors) if (actor.petResources?.per20Seconds) restorePet(pools.get(actor.index)!, petPulse(actor,from,to));
   }
 
-  private queueAilment(dot:TimedDamage, stacks:PeriodicStacks,enemy:EnemyState) {
+  private queueAilment(dot:TimedDamage, stacks:PeriodicStacks,enemy:EnemyState,gate?:ProcGate) {
     const queue=this.state.dots;
     if(stacks.layerId){
       // 同一目标、同一元素按原生 Combine 续期，沿用首次施加的间隔和快照。
@@ -1480,7 +1481,7 @@ export class RotationRunner {
       queue.push(...expired.filter(d=>d.stacks!.layerId===stacks.layerId));
       enemy.lingering=expired.filter(d=>d.stacks!.layerId!==stacks.layerId);
       let active=false;
-      let absent=1;
+      let absent=gate?.ready??1;
       const add=(base:TimedDamage,source:PeriodicStacks,outcomes:PeriodicStacks['outcomes'],until:number)=>{
         if(!outcomes.length)return;
         const ticks=base.tick+1+Math.floor((until-base.next)/base.interval);
@@ -1492,17 +1493,19 @@ export class RotationRunner {
       for(let i=queue.length-1;i>=0;i--){
         const prior=queue[i],old=prior.stacks;
         if(!old||old.layerId!==stacks.layerId||prior.instance!==dot.instance||old.until!<=dot.next-dot.interval)continue;
-        const live=old.outcomes.filter(o=>o.until!>at);
-        absent-=live.reduce((sum,o)=>sum+o.probability,0);
-        const {kept,merged}=mergeLayers({...old,outcomes:live},stacks);
+        const {kept,merged,occupied}=mergeLayers(old,stacks,at,gate);
+        absent-=occupied;
         // 每个首次快照只排一个定时器。未续期的历史保留各自到期点，成功的历史按层合并。
-        const renewed=add(prior,old,[...kept,...merged],stacks.until!);
+        const renewed=add(prior,old,[...kept,...merged],merged.length?stacks.until!:old.until!);
+        if(renewed&&renewed.tick>=renewed.ticks){
+          enemy.lingering=[...enemy.lingering,renewed];queue.splice(i,1);active=true;continue;
+        }
         if(renewed){queue[i]=renewed;active=true;}
         else queue.splice(i,1);
       }
       if(!active)enemy.periodicAccrued.delete(stacks.layerId);
       if(absent>1e-12){
-        const fresh=add(dot,stacks,stacks.outcomes.map(o=>({...o,probability:o.probability*Math.min(1,absent)})),stacks.until!);
+        const fresh=add(dot,stacks,stacks.outcomes.map(o=>({...o,locks:gate?{[gate.actor]:gate.due}:undefined,probability:o.probability*Math.min(1,absent)})),stacks.until!);
         if(fresh)queue.push(fresh);
       }
       return;
@@ -3583,6 +3586,10 @@ export class RotationRunner {
           paymentBefore=state.marks;
           settleMarks({part:cost,marksBefore:paymentBefore,marksAfter:transact(paymentBefore,petCost,{},MARK_CAP).after},cost,partKind,parentTargets);
         }
+        const interval=pet?.traits.some(t=>t.id==='5101604')?5000:
+          phase==='contact'&&part.component.element==='木'&&pet?.traits.some(t=>t.id==='5101515')?500:0;
+        const trial=interval?gateRoll(actor.index,end,interval,interval===5000?nebulaChance:randomAbove(8500),history.procCooldowns):undefined;
+        if(trial&&parentTargets.some(e=>e.alive))history.procCooldowns=trial.pending;
         // 附伤只结算实际命中的目标，不转移给旁边的敌人，也不回流到命中、产印或回能。
         for (const enemy of waveAlive(state,state.waveIndex)) {
           if (!roll.direct.has(enemy.instance)||(phase==='application'||phase==='contact')&&!parentTargets.includes(enemy)) continue;
@@ -3604,7 +3611,7 @@ export class RotationRunner {
                 dot.calculation={wave:state.waveIndex,enemyName:enemy.name,expected:0,actual:0,panel:snap.panel,result:branches[0].result,
                   rageReduction:component.type==='true'?undefined:enemy.rageReduction,rageCustom:enemy.rageCustom,...(branches.length>1||branches[0].probability!==1?{outcomes:branches}:{})};
               }
-              this.queueAilment(dot,stacks,enemy);
+              this.queueAilment(dot,stacks,enemy,trial?.gate);
               continue;
             }
             const actual=Math.min(damage,Math.max(0,Math.round(enemy.hp)));
