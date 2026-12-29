@@ -4,7 +4,7 @@ import {ruleSources} from './rule-sources.mjs';
 import {createHash} from 'node:crypto';
 import manifest from '../../src/data/combat-manifest.json';
 import {rotationHash,sharedHash} from '../../src/rotation/version';
-import {jointInputFrames,jointTrackGroups,projectileContacts,windTiming,misaTiming} from '../../src/data/combatRules';
+import {damageTags,jointInputFrames,jointTrackGroups,projectileContacts,windTiming,misaTiming} from '../../src/data/combatRules';
 import {contactFrames,propertyProfiles,healingPulse,mittiPulse,spiritTiming,vitality,bridgeWindows,paymentFrames,earthFrame,balanceTiming,forest,projectileRoots,mastery,launchTracks,coffinTiming,summonBehavior,petEventFrames} from '../../src/data/combatRules';
 import {staticSouls} from '../../src/combat/rules/gear';
 import {repairs,systems} from './coverage-ledger';
@@ -52,6 +52,8 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
     A:{meaning:'实际执行逻辑及参数均已核实',items:[]},
     B:{meaning:'可由正式客户端静态表、公式或直接注入轨道复核',
       propertyElements:Object.keys(propertyProfiles).length,skillsWithContacts:Object.keys(contactFrames).length,
+      taggedElements:{total:Object.keys(damageTags).length,light:Object.values(damageTags).filter(tags=>tags.includes(38)).length,
+        scope:'伤害元素按命中标签查属性。默认扣血未消费125～134的返回值；已绑定的限定增伤走属性21，不由父动作名称推断。详见同批机制报告tagAudit。'},
       elementTracks:Object.values(contactFrames).reduce((n,group)=>n+Object.keys(group).length,0),
       heroComponentsByLevel:hitEvidence,petRunsWithContacts:directPets.length,petSkillsWithContacts:new Set(directPets.map(p=>p.skill)).size,
       jointPetSkillsWithContacts:new Set(jointContacts.map(p=>p.joint)).size,jointPetRunsWithContacts:jointContacts.length,
@@ -77,7 +79,9 @@ export function coverageReport(c:Catalog,clauses:Clause[],execution:{source:stri
       '枫糖星决本体120至138帧，139帧获连击、141帧触发天赋。法阵按131帧发射后立即落地，一秒后首跳。二定弦爆炸按立即启动子动作并保留原目标，第二段星鸣增伤在53帧末击后生效。实际接触、打断及离开法阵的时机未知',
       '芃芃强化星鸣按播放器1，璐璐卡四定弦从星决第221帧授权四秒，直接三段蓄力按替换动作末命中。姬瑟贝露第三型计蓄力九击后第92帧松键接四击，阿比第三型按持续接触10+6+4',
       '敌方属性22与61至70分别按通用、元素减免计算，手填易伤独立。宝箱怪按首轮注入一次十秒暗减抗，极寒王威按正文上限。部分仅见预载，实际施加条件仍属估算',
-      '技能类别增幅不计入生命伤害：1.0.0.30 的 SkillDmgUp 虽读取 125～134，但常规与真实伤害出口都未读取其返回倍率，面板仍保留属性数值。普通盾量按已知受益者的常驻面板计算，奇波群盾未计受益者加成，均不推断实际吸收',
+      '角色养成和固定牵绊先合成常驻值，战斗百分比乘常驻值后再加战斗固定量。旧正文缺标签时按类别估算。折光表皮按带光标签的角色命中增加22%常驻强度，与正文冲突，暂不推及奇波自身',
+      '枫糖二弦按她的常驻攻击快照增加固定攻击，星鸣不续期。卡塔露离场时查盾，已给的加攻独立计24秒。普通盾量按已知受益者常驻面板计算，奇波群盾未计受益者加成，不推断实际吸收',
+      '米蒂满蓄起手产雷、给强度，1帧清许可，4帧清蓄电，接触和放电另计。芃芃强化星鸣第7帧按先获增益、命中后产地估算。诺诺的星决专属削韧每枚增加20个百分点，固定效率另加',
       '佩佩按蓄力30帧、选择续段时进入组2估算；森境鹿第二击按静止区域生成时目标已在范围内估算',
       '卡塔露正文为最后一击，排轴按第86帧攻击框支付、101帧产地；毕业搭配按录入组序先付后产',
       '完整普攻、单次齐射和蓬尾狐两轮中心束按近身命中估算。部分多轮弹道按等飞行时间倒推，单发多次且无间隔的十招特技保留动作末',

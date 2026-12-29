@@ -47,7 +47,7 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     const [kind, id, level] = key.split(':');
     const { owners, fields } = sources.get(key)!;
     if (kind === 'factor' && fields[4] === 6 && !shiny.has(id)) {
-      const conflict = ['533801', '533814', '533819'].includes(id) ? '，正文与静态值另有冲突' : '';
+      const conflict = ['533801', '533812', '533814', '533819'].includes(id) ? '，正文与静态值另有冲突' : '';
       return record('明确不适用', `当前无物种闪光池可选${conflict}，不计入配装`, ['selectedFactors', 'specialDna']);
     }
     if (!clause) return record('明确不适用', '空白占位');
@@ -356,7 +356,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     if (kind === 'trait' && ['5101105', '5101109', '5101502', '5101602', '5101314'].includes(id)) {
       return record('操作假设', '读取奇波自身条件和全队实际到账，减伤、免疫、能量不折算伤害', ['petCondition', 'petReports']);
     }
-    if (kind === 'trait' && id === '5101213') return record('明确不适用', '奇波技能与奇波特技是两个技能分类；不把普通技能增伤加到轴首特技');
+    if (kind === 'trait' && id === '5101213') return record('明确不适用', '仅限普通奇波技能标签，已绑定特技伤害元素均不含该标签');
+    if (kind === 'trait' && id === '5101311') return record('配置冲突', '正文写光超限增伤，按属性变更给带光标签的角色命中增加常驻强度的22%，不重复计入通用增伤', ['510131101','hitMastery','tagAudit']);
     if (kind === 'trait' && id === '5101102') return record('操作假设', '防御独立提高；每次指定奇波受击按10%概率触发燃烧，重复只刷新，完整16跳', ['openingBranches', 'secondaryParts']);
     if (kind === 'trait' && id === '5101643') return record('操作假设', '实算直接命中叠冰易伤，五层后附加一次两秒冰冻，不计入额外输出', ['techniqueHits', 'petReports']);
     if (kind === 'trait' && id === '5101604') return record('操作假设', '整次特技20%概率，四种异常暂按等权互斥；中毒和裂伤各按5%完整周期估算', ['secondaryParts']);

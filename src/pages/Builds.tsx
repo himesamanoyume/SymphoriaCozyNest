@@ -1126,6 +1126,8 @@ export default function Builds() {
           <Panel className="build-buffs" title={`主控生效增益 · ${shownBundles.length + shownMods.length + selfModCount} 条`}>
             <div className="muted" style={{ marginBottom: 6 }}>
               列出模型计入的增益。奇波只放轴首特技；队友按星携、星鸣和星决准备。推荐的拾取、追击和重击需要手动操作，具体顺序见下方印记面板的计划。悬停来源可看原文。
+              角色先结算养成与固定牵绊，战斗百分比按这个数值计算，再加战斗中的固定值。普攻、重击、星鸣和星决增伤按每一击的标签判断，附伤不自动沿用。
+              {team.some(m=>m.pet==='500206') && ' 折光表皮按带光标签的命中增加常驻超限强度的22%，与技能说明有差异。'}
             </div>
             <div className="buff-list">
               {shownBundles.length === 0 && shownMods.length === 0 && selfModCount === 0 && (
@@ -1369,12 +1371,13 @@ export default function Builds() {
                   ...energy.uncertain.map(note => `待确认：${note}`),
                 ].join('\n')}>主控星决蓄能</Term>：施放 {energy.casts} 次，消耗 {energy.cost} 点，已知恢复 {energy.knownRecovery} 点。印记满足不代表蓄能充足。</p>
               )}
-              {mainHeroId === '108003' && <p className="muted">米蒂弱球按6跳，强球和精准防御反击球按12跳估算。放电单算雷伤，不按重击叠层。蓄电满蓄力按3箭全中生成3个球，额外两箭没有独立倍率，暂不计其直伤。</p>}
+              {mainHeroId === '108003' && <p className="muted">米蒂满蓄释放时先产雷，四定弦的强度提升从释放时计24秒，追猎和闪电球从命中时算。弱球按6跳，强球和反击球按12跳估算。放电不算重击。蓄电满蓄力按3箭全中生成3个球，额外两箭暂不计直伤。</p>}
+              {team.some(m=>m.heroId==='108005') && <p className="muted">卡塔露的护盾和离场加攻取她的常驻防御。离场时持盾才会加攻，之后破盾不会清除已授予的24秒加攻。</p>}
               {mainHeroId === '103002' && <p className="muted">红宝石初始弹药按0估算，非无限弹药期间每段强化普攻扣1发。重击补弹后须在4秒内起手，产火冷却10秒；未提供间隔时只自动产火一次。长按只展开本轮可用段。</p>}
               {mainHeroId === '104001' && <p className="muted">源千代从零层业火开始，鬼手需在对应普攻或跃击后手动添加。普攻第三段可接四次，其余各一次。多段攻击按全中估算；业火增益按实际获得和消耗的层数计算，六定弦星决按消耗后回满估算。</p>}
               {mainHeroId === '109002' && <p className="muted">夏儿投枪需有勇毅。持有至少两枚水印记或两枚光印记时强化，星鸣或星决后8秒内改用更高倍率。一定弦连击随普攻等级成长。</p>}
               {mainHeroId === '101008' && <p className="muted">佩佩按施放时持有的地、光印记判断引爆，替换对应地伤，不重复追加。星决第一段缺少完整次数依据，暂只计一次。</p>}
-              {mainHeroId === '199008' && <p className="muted">喵喵连击持续期间，本体每击追加真伤，法阵保留十跳。二定弦攻击加成按基础攻击的8%估算，爆炸每次按四击、冷却10秒；未提供间隔时只计首次。</p>}
+              {mainHeroId === '199008' && <p className="muted">喵喵连击持续期间，本体每击追加真伤，法阵保留十跳。二定弦按枫糖常驻攻击的8%增加固定攻击力，星鸣不刷新连击。爆炸每次按四击、冷却10秒；未提供间隔时只计首次。</p>}
               {mainHeroId === '109001' && <p className="muted">末音的「最终超限伤害」暂与普通超限增伤相加，是否独立相乘待核。璀璨按8秒估算，六定弦强度在星决施放时清空。</p>}
               {axisResult.rows.some(r => r.derived === '焰火引爆') && <p className="muted">焰火按星鸣命中后逐目标保留10秒估算，两段重击均可引爆。引爆人数按目标重合估算，增益从后续攻击开始生效。</p>}
               <AxisShareSummary

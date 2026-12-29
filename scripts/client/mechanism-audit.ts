@@ -21,7 +21,8 @@ import {petEffectAt} from '../../src/logic/petEffects';
 import {resolveAmount,resolvedVulnerability} from '../../src/logic/effects';
 import {mainSkillProgram} from '../../src/combat/rules/mainSkills';
 import {willProgram} from '../../src/combat/rules/will';
-import {defaultPetBuild} from '../../src/logic/petBuild';
+import {defaultPetBuild,mutableFactors,shinyFactors} from '../../src/logic/petBuild';
+import {valuesFor} from '../../src/combat/rules/values';
 import manifest from '../../src/data/combat-manifest.json';
 import rules from '../../src/data/combat-rules.json';
 
@@ -445,10 +446,60 @@ for(const [id,trigger] of [[50029301,500293101],[50029401,500294001],[50029501,5
   }
 }
 const directFrames=(el:number,skill:number,player=0)=>refs(el,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route)).map(r=>r.frame);
-const tagProperties=raw.inventory.filter(e=>e.propertyTags?.length).map(e=>({el:e.el,row:e.row,attr:e.attr,tags:e.propertyTags,
-  time:e.time,condition:e.condition,refs:e.refs.filter((r:Ref)=>r.enabled).map((r:Ref)=>[r.skill,r.player,r.frame,r.slot,r.removeOnEnd,r.route]),
-  source:e.el<20000000?'灵子':e.el<100000000||e.el>=510000000?'特性或因子':e.el<199999000?'角色':e.el<200000000?'装备':'其他战斗资源'}));
+// 取真正引用技能的名册，不能按元素编号的位数判断。来源可选不代表所有条件均能触发。
+const tagProfiles=Object.values(catalog.builds.pets);
+const tagPools=new Set(tagProfiles.flatMap(p=>[...p.innate,...shinyFactors(catalog.builds,p).map(f=>f.id),...mutableFactors(catalog.builds,p).map(f=>f.id)]));
+const tagArena=new Set(cn('pet').flatMap(p=>nums(`${p.kiboSkillList}|${p.kiboBPropertyskillList}`)));
+const tagSkills=db.table('skill');
+const tagHeroes=new Set(Object.values(catalog.heroes).flatMap(h=>h.skills.map(s=>s.id)));
+function tagOrigin(ids:number[]){
+  if(!ids.length)return '无启用轨道';
+  for(const id of ids){
+    const key=String(id);
+    if(tagHeroes.has(key)||tagHeroes.has(catalog.bundle.tree.skills[key]?.[1]))return '角色';
+    if(Object.values(catalog.souls.items).some(item=>item.skill?.id===key))return '灵子';
+    if(tagProfiles.some(p=>p.traits.some(t=>t.id===key)))return '奇波固有特性';
+    if(catalog.builds.factors.some(f=>f.id===key))return tagPools.has(key)?'可选因子':'无物种池因子';
+    if(catalog.loadout.equipment.some(eq=>eq.set?.effects.some(e=>e.id===key)))return '可选套装';
+    if(catalog.loadout.equipment.some(eq=>eq.entries.some(e=>`1999${e.id}`===key)))return '装备词条';
+    if(tagArena.has(id))return '奇波擂台槽';
+    if(id===19998217)return '未开放套装';
+    if(id===40009208)return '敌方技能';
+    if(+tagSkills.get(id)?.skillModuleTag===4)return '擂台模块未绑定';
+  }
+  return '其他未绑定技能';
+}
+const tagProperties=raw.inventory.filter(e=>e.propertyTags?.length).map(e=>{
+  const enabled:Ref[]=e.refs.filter((r:Ref)=>r.enabled),ids=unique(enabled.map(r=>r.skill));
+  const tiers=levels.filter(r=>+r.elementId===e.el).map(r=>({row:+r.id,skill:+r.skillId,level:+r.level,a:values(String(r.valueParam),'#')[1]}));
+  return {el:e.el,row:e.row,attr:e.attr,tags:e.propertyTags,mode:e.mode,formula:e.formula,tiers,
+    time:e.time,condition:e.condition,refs:enabled.map(r=>[r.skill,r.player,r.frame,r.slot,r.removeOnEnd,r.route]),source:tagOrigin(ids)};
+});
 verify(tagProperties.length===61&&new Set(tagProperties.map(e=>e.el)).size===61,'独立标签属性名册');
+const origins=distribution(tagProperties,t=>t.source);
+verify(origins['角色']===13&&origins['灵子']===13&&origins['奇波固有特性']===2&&origins['装备词条']===2&&origins['可选套装']===2&&
+  origins['无物种池因子']===2&&origins['无启用轨道']===2&&origins['奇波擂台槽']===12&&origins['未开放套装']===1&&
+  origins['敌方技能']===1&&origins['擂台模块未绑定']===1&&origins['其他未绑定技能']===10,`标签来源 ${JSON.stringify(origins)}`);
+const taggedGear=tagProperties.filter(e=>e.source==='灵子'||e.source==='装备词条');
+for(const e of taggedGear){
+  const slot=[19001008,19002402,19006506,19010107].includes(e.el)?1:0;
+  verify(e.tiers.length===(e.source==='灵子'?5:10)&&e.tiers.every(t=>e.refs.some(r=>r[0]===t.skill)&&
+    valuesFor(e.source==='灵子'?String(t.skill):String(t.skill).slice(4),t.level)[slot]===t.a),`逐档限定属性 ${e.el}`);
+}
+const noPool=tagProperties.filter(e=>e.source==='无物种池因子').map(e=>[e.el,e.tiers[0]?.a]);
+verify(same(noPool,[[533812003,1500],[533814001,-500]])&&same(object(510121301).propertyTags,[309])&&
+  tagProperties.find(t=>t.el===510121301)?.tiers[0]?.a===8000,'未开放因子的等级差异及普通技能限定');
+const earth=object(199003245);
+verify(earth.mode==='2'&&earth.attr===222&&same(earth.propertyTags,[303])&&earth.time==='-1'&&object(199003240).time==='2000'&&
+  earth.formula===107202&&earth.params[8]===2000&&earth.params[12]===650&&pcFormula.get(107202)?.functionOutput==='self.CONSUME_PACK_ELEMENT_COUNT [M]*I/10000'&&
+  db.table('battleInfoDefault').get(222)?.attrDefault==='10000'&&cn('battle_info_default').some(r=>+r.id===222&&+r.attrDefault===10000)&&
+  [199003239,199003241].every((id,i)=>{const e=object(id),[r]=refs(id,19900313,0);return same(e.pack,[650])&&e.minimum==='1'&&e.maximum==='3'&&
+    e.consume===String(!!i)&&r.slot===9&&r.frame===94&&r.route===`get_toOwnElementBaseDatas[${i}]`;})&&
+  refs(199003245,19900313,0)[0].route===refs(199003240,19900313,0)[0].route+'.resolved.view.get_injectElementDataList[0]'&&
+  [199003423,199003424,199003058,199003061,199003063].every(id=>damageTags[id].includes(303)),'诺诺地印检查、实付与两秒限定削韧');
+verify(object(19011901).mode==='2'&&object(19011901).attr===229&&same(directFrames(19011901,1901190),[0])&&
+  levels.filter(r=>+r.elementId===19011901).length===5&&levels.filter(r=>+r.elementId===19011901).every(r=>valuesFor('1901190',+r.level)[0]===values(String(r.valueParam),'#')[1])&&
+  [19998200,19998210].every(id=>cn('skillsub_attrup').some(r=>+r.id===id&&r.attributeList==='2229#120')),'苍鹰图腾战斗百分比及两套养成强度');
 for(const [tag,...ids] of [[300,103002292,103002434,19009002],[301,101007404,101007226,107003412,109002400,112002418,112002409,199003413,19001008,19002802,19006506,19006602,19006702,19010107],
   [310,533812003,533814001],[307,101010224,109001316,107001262]])for(const id of ids){
   verify(object(id).attr===21&&same(object(id).propertyTags,[tag]),`单独增伤标签 ${id}`);
@@ -467,7 +518,9 @@ verify(prism.attr===229&&prism.mode==='2'&&prism.formula===3&&prism.condition===
 const petTagIds=unique(Object.values(data.petTechniques??{}).flatMap(levels=>levels.flatMap(l=>l.parts.map(p=>p.nativeElementId!))));
 const untaggedPet=petTagIds.filter(el=>!damageTags[el]?.includes(310)).sort((a,b)=>a-b);
 verify(petTagIds.length===295&&petTagIds.every(el=>damageTags[el])&&same(untaggedPet,[500186002,500220002,500639002,500639007]),'奇波逐击特技标签');
-const tagAudit={tagProperties,damageElements:Object.keys(damageTags).length,petParts:petTagIds.length,untaggedPet};
+verify(petTagIds.every(id=>!object(id).types.includes(309)),'普通技能标签未混入可选奇波特技');
+const tagAudit={tagProperties,origins,gearTiers:taggedGear.flatMap(e=>e.tiers).length,damageElements:Object.keys(damageTags).length,petParts:petTagIds.length,untaggedPet};
+verify(tagAudit.gearTiers===85&&tagProperties.flatMap(e=>e.tiers).length===111&&same(sorted(tagProperties.filter(t=>!t.refs.length).map(t=>t.el)),[53201703,107001262]),'带标签等级行和无启用引用项');
 verify([109002400,109002418].every(id=>refs(id,10900210,0).concat(refs(id,10900241,1),refs(id,10900241,2)).filter(r=>!r.frame&&r.removeOnEnd==='true').length===3)&&
   refs(199003413,19900343,0)[0].removeOnEnd==='false'&&object(199003413).time==='15000','夏儿动作结束清除与诺诺持续增益');
 verify(refs(101007220,10100712,1)[0].slot===12&&refs(101007424,10100712,1)[0].slot===13&&refs(650,10100712,1)[0].slot===13,'芃芃第七帧命中槽与直接注入槽');
