@@ -515,7 +515,7 @@ def verify_framework(root, methods, tables):
                 'NotifyStackPointChange':0x1ea62c0,'NotifyStackExecute':0x1ea6130},
             ('SummonCounterData',132):{'AddSummon':0x18492a0,'GetAndRemoveEarlyEntity':0x1849460},
             ('BulletShootManager',182):{'Update':0x1dff670,'UpdateBulletShoot':0x1dff3d0,'ExitGame':0x1dfeda0,'Clear':0x1dfe600},
-            ('RingBulletShoot',130):{'OnInit':0x17c52f0,'OnStartShot':0x17c5650,'OnShot':0x17c55a0,
+            ('RingBulletShoot',130):{'get_IsEmpty':0x17c63d0,'Shot':0x17c5e00,'OnInit':0x17c52f0,'OnStartShot':0x17c5650,'OnShot':0x17c55a0,
                 'GenerateValidatedPoints':0x17c4760,'ValidatePoint':0x17c5f90,'ShotBullet':0x17c57b0}}
         for (owner,delta),members in groups.items():
             for name,entry in members.items(): locate(owner,name,delta,entry)
@@ -794,6 +794,25 @@ def verify_framework(root, methods, tables):
         operation(0x17c4c35,'cmp','ebx, 0x1e')
         operation(0x17c4c38,'jge','0x17c4dfa')
         operation(0x17c4cb3,'je','0x17c4c35')
+        # ConfigRingShootDataConfig: mode 0 uses integer total time / interval; the first shot counts.
+        for addr,callee in [(0x17c53f0,0x3d5a290),(0x17c5402,0x3d5a410),(0x17c5412,0x3d5a3b0),
+                            (0x17c542e,0x3d5a350),(0x17c55fb,0x3d5a2f0),(0x17c5eeb,0x3d5a180),
+                            (0x17c5f34,0x3d5a3b0),(0x17c5f64,0x17c55a0)]:operation(addr,'call',hex(callee))
+        operation(0x3d5a2d6,'xor','edx, edx')
+        for addr,offset in [(0x3d5a3f6,4),(0x3d5a1c6,8),(0x3d5a336,12),(0x3d5a456,16),(0x3d5a396,20)]:
+            operation(addr,'mov',f'edx, {offset if offset<10 else hex(offset)}')
+        operation(0x17c53f7,'jne','0x17c5420')
+        operation(0x17c541c,'idiv','ecx')
+        operation(0x17c5433,'mov','dword ptr [rdi + 0xc4], eax')
+        operation(0x17c5623,'inc','dword ptr [rbx + 0xc0]')
+        operation(0x17c5efa,'jbe','0x17c5f16')
+        operation(0x17c5f25,'subss','xmm6, dword ptr [rbx + 0xcc]')
+        operation(0x17c5f40,'comiss','xmm6, xmm0')
+        operation(0x17c5f43,'jb','0x17c5f69')
+        operation(0x17c5f4b,'cmp','dword ptr [rbx + 0xc0], eax')
+        operation(0x17c5f51,'jge','0x17c5f69')
+        operation(0x17c5f56,'movss','dword ptr [rbx + 0xcc], xmm7')
+        operation(0x17c641d,'setge','al')
         for address in [0xedea,0x1716912]:
             op=instructions(address,4)[0]
             check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')

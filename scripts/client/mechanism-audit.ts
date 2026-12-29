@@ -1198,7 +1198,12 @@ function projectileEvidence(id:number,pet:string,player=0) {
   });
   return {id,player,duration,launch,windows,collision,expected,resources,conflict};
 }
-const rings=raw.rings.filter(s=>raw.techniques.includes(s.skill)&&s.enabled);
+const rings=raw.rings.filter(s=>raw.techniques.includes(s.skill)&&s.enabled).map(s=>{
+  const cap=s.mode===0?Math.trunc(s.duration/s.interval):s.rounds;
+  return {...s,cap,nominalMs:Array.from({length:cap},(_,i)=>Math.round(s.frame*1000/fpsBySkill.get(s.skill)!)+i*s.interval)};
+});
+verify(same(rings.map(t=>[t.mode,t.pointLife,t.cap,t.nominalMs[0],t.nominalMs.at(-1)]),[[0,650,10,1400,3650],[0,800,6,1400,3400]]),
+  '原生环形模式零按总时长整数除间隔，含首轮；点位寿命不是重复命中间隔');
 verify(same(rings.map(s=>[s.skill,s.frame,s.bullet,s.interval,s.duration,s.perShot]),[[50030901,84,500309011,250,2500,1],[50030901,84,500309013,400,2500,1]]),'奇波环形发射分母');
 for(const id of raw.techniques) {
   const definitions=bySkill.get(String(id))??[];

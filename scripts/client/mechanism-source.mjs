@@ -211,7 +211,8 @@ export function collectMechanisms(db) {
     if(type.endsWith('ConfigRingShootDataConfig') && behavior?.id===id && path.startsWith(behavior.path+'.')) {
       const f=fields(text.split(';'));
       if(+f.bulletId>0)rings.push({skill:+id,player:behavior.player,frame:behavior.frame,enabled:behavior.enabled,group:behavior.group,
-        bullet:+f.bulletId,interval:+f.shotTimeInterval,duration:+f.shotTotalTime,perShot:+f.shotOnceBulletCount,row});
+        bullet:+f.bulletId,interval:+f.shotTimeInterval,duration:+f.shotTotalTime,perShot:+f.shotOnceBulletCount,
+        mode:+f.shotMode,rounds:+f.shotRoundCount,pointLife:+f.pointLifeTime,row});
     }
   }
   const inventory=[...effects.values()].map(e=>({...e,refs:contexts.get(e.el)??[]}));
