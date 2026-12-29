@@ -380,6 +380,39 @@ def verify_framework(root, methods, tables):
         check(slots[start+idx]==0x68d58b0 and rows[idx]['params'][0]=='Lens.Framework.Utility.IDamageElementBase','weakness damage source')
         interface=[m['name'] for m in methods if m['owner']=='Lens.Framework.Utility.IDamageElementBase']
         check(interface==['get_collisionIsValid','get_GetCollisionType','get_useOneBreak','get_interruptionLevel','get_config'],'damage base slots')
+        # GetOutputDamage: the extra normal-hit factor uses the current collision, not skill tags.
+        locate('DamageElementBase','get_collisionIsValid',132,0x190a970)
+        locate('DamageElementBase','get_GetCollisionType',132,0x190a890)
+        locate('DamageElementBase','SetCurrentCollisionInfo',132,0x190a730)
+        locate('CollisionInfo','IsValid',182,0x1e54380)
+        check(mapping['get_BattleConfigManager']==0x68d6d30 and slots[start+3]==0x68d99b0,'battle config accessors')
+        check(list(main[58375:58378])==[0x1e07a60,0x1e07ad0,0x1e07b50],'battle config adapter')
+        for sites in [(0x68c9551,0x68c961f,0x68c9640,0x68d5b90),(0x68ca493,0x68ca589,0x68ca462),
+                      (0x68d6d5c,0x68ca4ec),(0x68d99e1,0x1e051c6),(0x1e0517e,0x1e07b75),
+                      (0x68d6d74,0x68ca519,0x1e051de)]:
+            check(len({site+7+instructions(site,7)[0].disp for site in sites})==1,'collision interface '+hex(sites[0]))
+        for site,op,args in [
+            (0x190a818,'movq','xmm0, qword ptr [rbx + 0x28]'),(0x190a822,'movd','dword ptr [rdi + 0x308], xmm0'),
+            (0x190a8d1,'mov','eax, dword ptr [rbx + 0x308]'),(0x190c457,'mov','dword ptr [rbx + 0x308], 1'),
+            (0x190aa39,'call','0x1e54380'),(0x1e543d1,'je','0x1e54412'),(0x1e543d8,'call','0x1e0ff90'),
+            (0x1e543e8,'mov','rbx, qword ptr [rbx + 0x20]'),(0x1e54402,'call','0xcfe9b30'),(0x1e54409,'sete','al'),
+            (0x68c92d4,'mov','rsi, rdx'),(0x68c9497,'xor','r15d, r15d'),(0x68c9626,'xor','ecx, ecx'),
+            (0x68c962e,'mov','dword ptr [rbp - 0x80], r15d'),(0x68c9637,'call','0x3d60'),(0x68c963e,'je','0x68c9657'),
+            (0x68c9647,'mov','ecx, 1'),(0x68c964f,'call','0x3d60'),(0x68c9654,'mov','dword ptr [rbp - 0x80], eax'),
+            (0x68ca49a,'mov','ecx, 0xf'),(0x68ca4a9,'jle','0x68ca5c6'),(0x68ca590,'mov','ecx, 0xf'),
+            (0x68d6d9a,'mov','rax, qword ptr [rax + 8]'),(0x68d9a26,'mov','qword ptr [rax + 8], rbx'),
+            (0x1e05207,'mov','qword ptr [rax + 8], rbx'),(0x68ca527,'mov','rbx, qword ptr [rcx + 8]'),
+            (0x68ca59d,'mov','r9d, dword ptr [rbp - 0x80]'),(0x68ca5a1,'mov','ecx, 1'),
+            (0x68ca5b0,'mov','dword ptr [rsp + 0x20], eax'),(0x68ca5b4,'call','0x56c720'),
+            (0x68ca5b9,'movss','dword ptr [rbp - 0x74], xmm0'),(0x68ca946,'mulss','xmm6, dword ptr [rbp - 0x74]'),
+            (0x1e07b32,'mov','edx, ebx'),(0x1e07b34,'mov','ecx, edi'),(0x1e07b45,'jmp','0x1dda930'),
+            (0x1dda9c2,'call','0x20f00a0'),(0x1dda9d9,'call','0x20f08e0'),(0x1dda9e0,'jne','0x1ddaa16'),
+            (0x1dda9e2,'mov','rcx, qword ptr [rbx + 0x18]'),(0x1dda9f5,'call','0x20f08e0'),(0x1dda9fc,'jne','0x1ddaa16'),
+            (0x20f013c,'cmp','dword ptr [rax + 0x10], esi'),(0x20f0141,'sub','ebx, 1'),(0x20f0144,'jns','0x20f0120'),
+            (0x20f099c,'cmp','eax, esi'),(0x20f09a4,'inc','ebx'),(0x20f09c6,'movss','dword ptr [r14], xmm0'),
+            (0x1ddaa16,'movss','xmm0, dword ptr [rsp + 0x40]')]:operation(site,op,args)
+        default=instructions(0x1dda9fe,8)[0]
+        check(default.mnemonic=='movss' and struct.unpack('<f',pe.get_data(default.address+default.size+default.disp,4))[0]==1,'collision miss multiplier')
         operation(0x68d58ce,'mov','rsi, rcx')
         operation(0x68d5b97,'mov','ecx, 4')
         operation(0x68d5b9c,'mov','r8, rsi')
