@@ -3,7 +3,7 @@ import type { DamageComponent } from '../logic/skills';
 import type { TargetProfile, TeamMods } from '../logic/damage';
 import { computeDamage, mergeTeamMods } from '../logic/damage';
 import { resolvedAttributes } from '../logic/effects';
-import { petEffectAt } from '../logic/petEffects';
+import { petEffectAt, petStopEffects } from '../logic/petEffects';
 import { executeComponent } from '../logic/petOutput';
 import { addPetAttributes, insightChance, insightLabel, luckyProbability, luckyLabel, openingBranches, priorTechnique, readsTags, type TargetTags, type PetOpening } from '../combat/rules/petOpening';
 import { conditionalParts, petContactRules, techniqueTiming, windDanceCaps } from '../combat/rules/petHits';
@@ -128,6 +128,12 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
   };
   for (const source of [...traits,...factors]) {
     const {id}=source, name='title' in source ? source.title : source.name;
+    for(const effect of petStopEffects(id))triggers.push({trigger:stop,buff:{
+      id:`petStop:${owner}:${id}:${effect.attribute}`,owner,scope:effect.shared?'pets':'pet',name,
+      group:effect.group,petElements:effect.elements,attributes:{[effect.attribute]:effect.amount},
+      durationMs:effect.seconds&&effect.seconds*1000,maxStacks:effect.limit,
+      detail:effect.label==='啦啦队'?'简述写友方全体，按两项触发目标均为自身估算。':undefined,
+    }});
     const condition=petCondition(id);
     if (condition?.post && condition.postSeconds) add(id,name,{on:'petEnd',skillId},condition.post,condition.postSeconds);
     if (id==='531096') triggers.push({trigger:{on:'petKill'},buff:{id:`petSelf:${owner}:${id}`,owner,scope:'pet',name,

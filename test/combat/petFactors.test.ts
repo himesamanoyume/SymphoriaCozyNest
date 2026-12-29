@@ -101,9 +101,20 @@ it('专注读取前置印记，电锯螳首击前已自产雷，愉快只加破�
   expect(broken.at(-1)!.outcomes[0].result.breakdown.generic - normal.at(-1)!.outcomes[0].result.breakdown.generic).toBeCloseTo(1);
 });
 
-it('开朗和啦啦队整组属性保持同一档，友方增益不按特技命中数放大', () => {
+it('开朗和炽阳交接给角色，啦啦队的两个目标均为施放者本人', () => {
   const buff = (id: string, innate: string) => petTeamBuffs(pets[id], {}, { data: builds, profile: builds.pets[id], build: build(id, innate) }).find(b => b.id === innate);
   expect(buff('500260', '532082')?.attributes).toEqual({ 1001: 200, 7: 200, 8: 300 });
-  expect(buff('500751', '532084')?.attributes).toEqual({ 1229: 400, 231: 400 });
+  expect(buff('500751', '532084')).toBeUndefined();
+  for(const id of ['532083','532084','532085'])expect(buff('500085',id)).toBeUndefined();
   expect(buff('500611', '536020')?.attributes).toEqual({ 52: 500, 7: 500, 1001: 500 });
+});
+
+it('先手暴伤只交给雷属性奇波；相同来源刷新，未到期前不叠两份',()=>{
+  const hits=(ally:string|null)=>partner('500820','532081',ally).flatMap(p=>Array(p.component.hits).fill(p.outcomes[0].result.critMultiplier));
+  const base=hits(null),charged=hits('500819');
+  expect(base).toHaveLength(5);
+  for(const [i,value] of charged.entries())expect(value-base[i]).toBeCloseTo(i?0:.22,6);
+  const plain=(ally:string|null)=>partner('500001','532038',ally)[0].outcomes[0].result.critMultiplier;
+  expect(plain('500819')).toBe(plain(null));
+  expect(plain('500751')-plain(null)).toBeCloseTo(.065,6);
 });

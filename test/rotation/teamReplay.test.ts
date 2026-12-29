@@ -1783,14 +1783,19 @@ it('概率因子在十秒内延续到合击和周期命中，不复用聪慧眼�
   expect(ticks.map(r=>r.calculations![0].outcomes?.length??1)).toEqual([2,2,1,1]);
 });
 
-it('雷云种子附着即攻击，减抗仅在首次挂载，十六秒整的第五击已过期',async()=>{
+it('雷云种子第五击减抗已到期，蓄变电芯从结束计十六秒，仍加暴伤',async()=>{
   const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'107001',level:100,grade:0,pet:'500820',equipment:[]}]);
   const pet=actions.find(a=>a.source==='pet')!;
   const input={actors,data:catalog.data,effects:[],waves:targetWave(),segments:replay([pet]),strict:true};
   const ticks=simulateRotation(input).rows.filter(r=>r.derived==='奇波周期');
   expect(ticks.map(t=>t.timeMs)).toEqual([500,4500,8500,12500,16500]);
-  expect(ticks[0].damage).toBe(ticks[4].damage);
-  expect(ticks[1].damage).toBeGreaterThan(ticks[0].damage);
+  const hits=ticks.map(t=>t.calculations![0].result);
+  expect(hits[0].breakdown.element).toBe(hits[4].breakdown.element);
+  expect(hits[1].breakdown.element).toBeGreaterThan(hits[4].breakdown.element);
+  for(const hit of hits.slice(1))expect(hit.critMultiplier-hits[0].critMultiplier).toBeCloseTo(.22,6);
+  expect(ticks[4].buffs.find(b=>b.name.includes('蓄变电芯'))?.remainingMs).toBe(1917);
+  expect(ticks[1].damage).toBeGreaterThan(ticks[4].damage);
+  expect(ticks[4].damage).toBeGreaterThan(ticks[0].damage);
   expect(simulateRotation({...input,maxMs:499}).totalDamage).toBe(0);
   expect(simulateRotation({...input,maxMs:500}).totalDamage).toBe(ticks[0].damage);
   const solution=(await solveRotation({...input,waves:targetWave(1),maxMs:500,auto:true,actions:[pet]})).solutions[0];

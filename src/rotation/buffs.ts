@@ -3,7 +3,7 @@ import { mainSkillProgram } from '../combat/rules/mainSkills';
 import { willProgram } from '../combat/rules/will';
 import { conditionScope } from '../logic/conditions';
 import { parseBreakBonus, parseTeamMods, parseVulnerability } from '../combat/legacyPreview';
-import { fateTraits, isWindField, windFieldWindows, petDuration, petEffectAt } from '../logic/petEffects';
+import { fateTraits, isWindField, windFieldWindows, petDuration, petEffectAt, petStopEffects } from '../logic/petEffects';
 import {supportBuffFrame} from './contacts';
 import { petContactRules } from '../combat/rules/petHits';
 import { forest, petEventFrames, vineElement } from '../data/combatRules';
@@ -16,7 +16,7 @@ import { valuesFor } from '../combat/rules/values';
 import type { StatsResult } from '../logic/stats';
 import type { ParsedSkill } from '../logic/skills';
 import type { TeamMods } from '../logic/damage';
-import { parseBuffText, parseSelfBuffText, petTeamBuffs, type PetSkillsMap, type TeamBuff } from '../logic/team';
+import { elementsFromTags, parseBuffText, parseSelfBuffText, petTeamBuffs, type PetSkillsMap, type TeamBuff } from '../logic/team';
 import type { HeroSkillSelections, TeamMemberState } from '../combat/contracts';
 import { defaultPetBuild, type PetBuild, type PetBuildData } from '../logic/petBuild';
 import { petOutputPanel } from '../logic/petOutput';
@@ -246,7 +246,7 @@ function teamBuffToDefs(owner: number, petName: string, petSkillId: string | und
   const triggers: RotationTriggeredBuff[] = [];
   const baseName = `${petName} · ${buff.title}`;
   const onContact = petContactRules.has(buff.id);
-  const onCast = /施放奇波特技(?:时|后)/.test(buff.text) || buff.id==='5101304' || fateTraits.includes(buff.id);
+  const onCast = petStopEffects(buff.id).length>0 || ['5101312','5101322','5101405','5101601'].includes(buff.id) || fateTraits.includes(buff.id);
   const baseTrigger: RotationBuffTrigger | undefined = buff.id === '5101307' ? { on: 'gain', element: '木', partyEvent: true }
     : technique && ['50093201','50093301'].includes(buff.id) ? {on:'petStart',skillId:petSkillId}
     : onContact && petSkillId ? petDamageTrigger(buff.id,petSkillId)
@@ -335,6 +335,10 @@ export function buildRotationPetBuffs(
   for (const buff of buffs) {
     const isTechnique = !!technique && (buff.id === technique.id || buff.title === technique.title);
     const converted = teamBuffToDefs(owner, pet.name, technique?.id, buff, isTechnique, !!parsed?.damage[0]?.castOnly);
+    // 缘聚的两套独立注入在首击前完成。奇波列表只生成一份，不能按队伍人数重复加层。
+    if(recipient===owner&&fateTraits.includes(buff.id))for(const {trigger,buff:def} of converted.triggers){
+      triggers.push({trigger,buff:{...def,id:`${def.id}:pets`,scope:'pets'}});
+    }
     const restrict = (def: RotationBuffDef) => {
       if (def.scope === 'enemy') return recipient === owner;
       def.recipient = recipient;
@@ -399,7 +403,7 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
         if (technique) triggers.push(...petCombatTriggers(owner,technique.id,profile.traits,petPanel.factors));
         team.forEach((target, recipient) => {
           if (!target.heroId) return;
-          const targetElements = [...heroDamageElements(heroSkills[target.heroId])];
+          const targetElements = elementsFromTags(heroSkills[target.heroId]?.tags);
           const petBuffs = buildRotationPetBuffs(owner, member, petMap, petBuildData, targetElements, petInherited, input.technique, recipient);
           staticBuffs.push(...petBuffs.static);
           triggers.push(...petBuffs.triggers);

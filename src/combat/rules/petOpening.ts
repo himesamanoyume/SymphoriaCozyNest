@@ -42,6 +42,7 @@ export interface PetOpening {
   strengthTiming?: 'beforeTechnique' | 'beforePayment' | 'afterPayment';
   prior?: PriorTechnique;
   tags?: TargetTags;
+  priorWindows?: readonly import('../../logic/petEffects').PetWindow[];
   supply?: PriorSupply;
   debuffs?: Pick<TeamBuff, 'group' | 'title' | 'source' | 'vulnerability' | 'defenseReduction' | 'flatDefenseReduction'>[];
   attributes: Record<string, number>;

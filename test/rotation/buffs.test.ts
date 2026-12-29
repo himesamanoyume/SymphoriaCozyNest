@@ -193,7 +193,9 @@ describe('排轴增益编译', () => {
     const member = {...team[0],equipment:[],pet:'500083',petBuild:{...defaultPetBuild(petBuildData.pets['500083']),innate:'532076'}};
     const setup = actorBuffs(0,[member]).buffs;
     expect(setup.static?.some(d => d.id.includes('532076'))).toBe(false);
-    expect(setup.triggers?.find(t => t.buff.id.includes('532076'))).toMatchObject({trigger:{on:'petCast'},buff:{maxStacks:3,attributes:{1229:400}}});
+    const coordination=setup.triggers!.filter(t => t.buff.id.includes('532076'));
+    expect(coordination.map(t=>t.buff.scope).sort()).toEqual(['party','pet']);
+    for(const t of coordination)expect(t).toMatchObject({trigger:{on:'petEnd'},buff:{maxStacks:3,attributes:{1229:400}}});
     const {buffs} = actorBuffs(0,[{...team[0],equipment:[],pet:'500753'}]);
     const panel = {1:1000,8:10000};
     const part = (stage:number,hits:number):RotationSegment => ({id:`p${stage}`,actor:0,skillId:'50075301',componentKey:`p${stage}`,skillTitle:'流光烬灭',

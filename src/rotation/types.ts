@@ -155,7 +155,9 @@ export interface RotationBuffDef {
   name: string;
   detail?: string;
   /** self 只作用于来源角色；party 作用于全队；leader 只作用于主控；enemy 作用于敌方修正 */
-  scope: 'self' | 'party' | 'leader' | 'enemy' | 'pet';
+  scope: 'self' | 'party' | 'leader' | 'enemy' | 'pet' | 'pets';
+  /** 双路团队增益的奇波列表按受益者本身的属性筛选。 */
+  petElements?: readonly string[];
   stagger?: { percent: number; element?: string };
   attributeKind?: 'penetration'|'mastery';
   perEvent?: number;

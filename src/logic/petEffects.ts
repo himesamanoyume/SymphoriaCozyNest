@@ -1,4 +1,4 @@
-import type { EffectSource, Recipient } from './effects';
+import { resolveAmount, type EffectSource, type Recipient } from './effects';
 import { petStates } from '../combat/rules/petStates';
 import { petPrograms } from '../combat/rules/petProgram';
 import { petScales } from '../data/combatRules';
@@ -284,7 +284,8 @@ for (let i = 0; i < 3; i++) {
     [String(532071 + i), '开心果', party, { 7: [300, 400, 500][i] }, 10],
     [String(532074 + i), '协调', party, { 1229: [200, 300, 400][i] }, 30],
     [String(532080 + i), '开朗', party, { 1001: [100, 200, 200][i], 7: [100, 150, 200][i], 8: [150, 200, 300][i] }],
-    [String(532083 + i), '啦啦队', party, { 1229: [300, 400, 500][i], 231: [200, 400, 600][i] }, 10],
+    // 简述为全队，两个事件目标均为 0，按发起技能的奇波本人处理。
+    [String(532083 + i), '啦啦队', petSelf, { 1229: [300, 400, 500][i], 231: [200, 400, 600][i] }, 10],
     [String(532092 + i), '坚韧', party, { 24: [160, 250, 320][i] }],
   );
 }
@@ -307,6 +308,31 @@ const effectGroups = [
 ];
 const groupById = new Map(effectGroups.flatMap(group => group.map(id => [id, group[0]] as const)));
 export const petEffectGroup = (id: string) => groupById.get(id) ?? id;
+
+// 元素事件 6。0 为本人，15/16 分别按角色和奇波列表估算，目标 8 的搭档由角色路径接收。
+// 只给具有相应目标的来源生成奇波属性；不能把所有角色用的 party 效果复制给奇波。
+const sharedStops=new Set(['5101111','5101304','5101308','5101313','5101516']);
+const personalStops=new Set(['532074','532075','532076','532083','532084','532085']);
+export function petStopEffects(id:string) {
+  const shared=sharedStops.has(id);
+  if(!shared&&!personalStops.has(id))return [];
+  const source=petExtraEffects.get(id)!;
+  return source.effects.flatMap(e=>e.kind==='attribute'&&typeof e.amount==='number'?[{
+    id,shared,group:`${petEffectGroup(id)}:${e.attribute}`,label:source.label,elements:e.target.elements,
+    attribute:e.attribute,amount:e.amount,limit:e.maxStacks??1,seconds:e.duration,
+  }]:[]);
+}
+
+export interface PetWindow {group:string;label:string;attribute:string;amount:number;until?:number}
+export function fateWindow(total:Record<string,number>,facts?:import('../combat/rules/petProgram').PetCastFacts):PetWindow {
+  const layers=facts?.fateReady?9:Math.min(9,3*(1+(facts?.priorTechniques??0))+(facts?.normalCasts??0));
+  const per=resolveAmount(nativeScale('520174','52',1),{sourceBase:total,sourceTotal:total})??0;
+  return {group:fateGroup,label:'缘聚',attribute:'52',amount:per*layers+(layers===9?500:0),until:16000};
+}
+/** 毕业搭配以队友特技已结束为零点。无前序具体时刻时，仅导入仍有效的次数。 */
+export function petStopLayers(id:string,prior=0,normal=0){
+  return prior+(id==='5101304'?normal:0);
+}
 
 /** 从风场生成时起算，单位秒。第 8 秒刷新一次，最后一层在第 12 秒失效。 */
 export const windFieldWindows = [2,4,6,8].map((begins,i)=>({begins,seconds:begins+4,count:Math.min(i+1,3)}));

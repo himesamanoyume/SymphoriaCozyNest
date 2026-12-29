@@ -851,6 +851,7 @@ function evaluateActorSnapshot(
     if (def.recipient !== undefined && (!heroMode || def.recipient !== actorIndex)) continue;
     if (def.scope === 'self' && (!heroMode || def.owner !== actorIndex)) continue;
     if (def.scope === 'pet' && (heroMode || def.owner !== actorIndex)) continue;
+    if (def.scope === 'pets' && (heroMode || def.petElements && !def.petElements.some(e=>actor?.petCombat?.elements.includes(e)))) continue;
     // 当前主控随切换变化；后台角色与奇波不能继承主控限定增益。
     if (def.scope === 'leader' && (!heroMode || active!==actorIndex)) continue;
     if (def.onlyAction && def.onlyAction !== kind) continue;

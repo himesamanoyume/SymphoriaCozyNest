@@ -4,7 +4,7 @@ import { carryPhase } from '../combat/engine/casts';
 export { parseMarks };
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, type EffectContext } from './effects';
 import { estimateLayers, type KitFacts, type LayerInput } from './layers';
-import { fateTraits, isWindField, petEffectAt, petEffectGroup, petSkillEffects } from './petEffects';
+import { fateTraits, isWindField, petEffectAt, petEffectGroup, petSkillEffects, petStopLayers } from './petEffects';
 import { contactLayers, petContactRules, techniqueHits } from '../combat/rules/petHits';
 import { petProgram, type PetCastFacts } from '../combat/rules/petProgram';
 import { petCondition } from '../combat/rules/petConditions';
@@ -559,7 +559,7 @@ export function petTeamBuffs(
     // 既有缘聚才授权本次追加攻击，施放后叠满只给后续主控增益。
     // 飞绒的叠层来自本次领域的周期，不是此前特技施放次数。无时刻时只按一次有效脉冲估算。
     const layers = isWindField(id) || (fate && setup?.eventAxis) ? 1 : contacts ?? (fate ? facts?.fateReady ? 9 : Math.min(9, techniques * 3 + priorCasts)
-      : id === '5101304' ? priorCasts + techniques : setup ? techniques : estimateLayers(text ?? '', petLayers).layers);
+      : setup ? petStopLayers(id,techniques,priorCasts) : estimateLayers(text ?? '', petLayers).layers);
     const context: EffectContext = { ...effectContext, layers };
     const attributes = structured && explicit ? resolvedAttributes(explicit, context)
       : (setup && /本奇波每有/.test(text)) ? {} : parseBuffText(text, opts, petLayers).attributes;

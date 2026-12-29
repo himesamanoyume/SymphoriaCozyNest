@@ -12,7 +12,7 @@ import { personalResonance, waterResonance } from '../combat/rules/marks';
 import { petStates } from '../combat/rules/petStates';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, targetMods, type EffectContext, type EffectSource } from './effects';
-import { petEffectAt, petEffectGroup, petExtraEffects } from './petEffects';
+import { fateTraits, fateWindow, petEffectAt, petEffectGroup, petExtraEffects, petStopEffects, petStopLayers, type PetWindow } from './petEffects';
 import { addPetAttributes, insightLabel, luckyAttributes, luckyLabel, luckyProbability, openingBranches, type PetOpening } from '../combat/rules/petOpening';
 import { ailmentContacts, contactLayers, cycleImpact, heatContact, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
 
@@ -104,6 +104,15 @@ export function evaluatePetTechnique(
   const lucky=panel.factors.some(f=>f.id==='533824');
   const priorCasts=opening.facts?.priorTechniques??0;
   const priorLuck=priorCasts+(opening.facts?.normalCasts??0);
+  const windows=[...opening.priorWindows??[]];
+  // 灵狐在第一击之前即授三层；追加火焰仍只看起手前授权。其他施放效果要等技能停止。
+  if(traits.some(t=>fateTraits.includes(t.id)))windows.push(fateWindow(context.sourceTotal,opening.facts));
+  const stops=sources.flatMap(s=>petStopEffects(s.id)).filter(e=>!e.elements||e.elements.some(el=>context.targetElements.includes(el)));
+  if(priorCasts)for(const trait of traits){
+    const rule=petCondition(trait.id);
+    if(rule?.post&&rule.postSeconds)for(const [attribute,amount] of Object.entries(rule.post))
+      windows.push({group:`${trait.id}:${attribute}`,label:trait.title,attribute,amount,until:rule.postSeconds*1000});
+  }
   const penalties=panel.factors.filter(f=>petStartPenalties[f.id]);
   if(labels.has('5101642'))labels.set('5101642',insightLabel);
   const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
@@ -147,11 +156,26 @@ export function evaluatePetTechnique(
     const time=cycleImpact(skill!.id,part,hit),at=time?.at??0,after=time?.after??-1;
     const attempts=lucky?(at<10000?priorLuck:0)+Number(after>=0&&after<10000):0;
     const count=factor?.after?Math.min(factor.after.limit,(at<factor.after.seconds*1000?priorCasts:0)+Number(after>=0&&after<factor.after.seconds*1000)):0;
-    return {attempts,count,penalty:!!penalties.length&&at<8000};
+    const active=new Map<string,PetWindow>();
+    function keep(w:PetWindow){
+      if((active.get(w.group)?.amount??-Infinity)<w.amount)active.set(w.group,w);
+    }
+    for(const w of windows)if(w.until===undefined||at<w.until)keep(w);
+    for(const e of stops){
+      const duration=e.seconds?e.seconds*1000:Infinity;
+      if((after<0?at:after)>=duration)continue;
+      const layers=Math.min(e.limit,petStopLayers(e.id,priorCasts,opening.facts?.normalCasts)+Number(after>=0));
+      if(layers)keep({group:e.group,attribute:e.attribute,label:e.label,amount:e.amount*layers});
+    }
+    return {attempts,count,penalty:!!penalties.length&&at<8000,active};
   };
   const timed=(part:DamageComponent,hit:number)=>{
-    const {attempts,count,penalty}=windowAt(part,hit);
+    const {attempts,count,penalty,active}=windowAt(part,hit);
     const attributes:Record<string,number>[]=[],names:string[]=[];
+    for(const w of active.values()){
+      attributes.push({[w.attribute]:w.amount});
+      if(!names.includes(w.label))names.push(w.label);
+    }
     if(penalty)for(const f of penalties){attributes.push(petStartPenalties[f.id]);names.push(f.name);}
     if(count&&factor?.opening){for(let i=0;i<count;i++)attributes.push(factor.opening);names.push(factor.name);}
     const chance=luckyProbability(attempts);
@@ -186,11 +210,12 @@ export function evaluatePetTechnique(
       const crosses=offset!==undefined && left>1 && heatDelta(heatContact(skill.id,segment,segment.hits-1)??offset)!==delta;
       const hit=segment.hits-left;
       let group = claw || dotTimes || contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : left;
-      if(group>1&&(lucky||factor?.after||penalties.length)&&cycleImpact(skill.id,segment,hit)){
+      if(group>1&&(lucky||factor?.after||penalties.length||windows.length||stops.length)&&cycleImpact(skill.id,segment,hit)){
         const current=windowAt(segment,hit);
         for(let n=1;n<group;n++){
           const next=windowAt(segment,hit+n);
-          if(next.attempts!==current.attempts||next.penalty!==current.penalty||next.count!==current.count){group=n;break;}
+          if(next.attempts!==current.attempts||next.penalty!==current.penalty||next.count!==current.count||next.active.size!==current.active.size||
+            [...current.active].some(([key,w])=>next.active.get(key)?.amount!==w.amount||next.active.get(key)?.label!==w.label)){group=n;break;}
         }
       }
       const hits=bleed&&contacts<bleed.contacts?Math.min(group,bleed.contacts-contacts):group;

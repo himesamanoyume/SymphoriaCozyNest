@@ -1,7 +1,7 @@
 import { axisFacts, ledgerForPlan, ledgerKey, withReceipts } from './engine/axisFacts';
 import { settlementReports } from './engine/reports';
 import { teamBonds } from './engine/petBond';
-import { priorTags } from './engine/petTags';
+import { priorTags, priorWindows } from './engine/petTags';
 import { favorabilityOf } from './rules/favorability';
 import { mainSkillProgram } from './rules/mainSkills';
 import { openingBonuses } from './rules/petOpening';
@@ -38,7 +38,10 @@ export function teamReplay(input: ReplayInput, mode: 'reference' | 'page' = 'ref
     const options = axis.length ? plans(members) : [plans(members)[0]];
     let skills:ReturnType<typeof mainSkillProgram>|undefined;
     const buffs = axis.length && main.pet ? openingBonuses(members, mainIndex, petBuildData, soulData) : undefined;
-    if(buffs)buffs.tags=priorTags(input,members,bonds,targetFor,options[0]);
+    if(buffs){
+      buffs.tags=priorTags(input,members,bonds,targetFor,options[0]);
+      buffs.priorWindows=priorWindows(input,members,bonds);
+    }
     const techniques = new Map<string, ReturnType<typeof evaluatePetTechnique>>();
     // 页面仅在本次固定配装内去重。先逐条结清支援实付与装备，再比较主控实际可观察的输入；
     // 同分保留第一份完整支援记录。离线参考逐条执行，不共享这里的缓存。

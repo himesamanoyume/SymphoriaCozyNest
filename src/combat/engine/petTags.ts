@@ -5,6 +5,32 @@ import { combineTags, openingBonuses, readsTags, type TargetTags } from '../rule
 import { contactDots, nebulaChance, randomAbove } from '../rules/petSecondary';
 import type { TeamBonds } from './petBond';
 import type { SupportPlan } from '../optimizer/supportPlan';
+import { computePetPanel, defaultPetBuild } from '../../logic/petBuild';
+import { petStopEffects, petStopLayers, type PetWindow, fateTraits, fateWindow } from '../../logic/petEffects';
+
+/** 支援特技已完成，主控奇波尚未起手。按受益奇波的实体属性筛选，来源缩放仍读赋予者。 */
+export function priorWindows(input:Pick<TeamSolveInput,'petMap'|'petBuildData'|'preparation'|'mainIndex'>,team:TeamMemberState[],bonds:TeamBonds){
+  const {mainIndex,petBuildData:data,petMap}=input,main=team[mainIndex].pet;
+  if(!data||!main||!petMap[main])return;
+  const elements=petMap[main].element.split(/[、/]/),windows:PetWindow[]=[];
+  for(const [i,m] of team.entries()){
+    if(i===mainIndex||!m.heroId||!m.pet||!petMap[m.pet])continue;
+    const profile=data.pets[m.pet],facts=input.preparation?.petFacts?.[m.pet];
+    if(!profile)continue;
+    for(const {id} of profile.traits){
+      if(fateTraits.includes(id)){
+        const source=computePetPanel(data,profile,m.petBuild??defaultPetBuild(profile),undefined,bonds[i]?.pet);
+        windows.push({...fateWindow(source.total,facts),label:'队友奇波 · 缘聚'});
+      }
+      for(const e of petStopEffects(id)){
+        if(!e.shared||e.elements&&!e.elements.some(el=>elements.includes(el)))continue;
+        const layers=Math.min(e.limit,1+petStopLayers(id,facts?.priorTechniques,facts?.normalCasts));
+        windows.push({group:e.group,label:`队友奇波 · ${e.label}`,attribute:e.attribute,amount:e.amount*layers,until:e.seconds&&e.seconds*1000});
+      }
+    }
+  }
+  return windows.length?windows:undefined;
+}
 
 /** 轴首先手按同一目标、状态未到期估算。这里只看首次命中概率，不把支援伤害计入主控得分。 */
 export function priorTags(input:Pick<TeamSolveInput,'petMap'|'petBuildData'|'soulData'|'preparation'|'mainIndex'>,
