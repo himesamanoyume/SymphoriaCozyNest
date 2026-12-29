@@ -19,6 +19,7 @@ import {heatRoutes,petPrograms} from '../../src/combat/rules/petProgram';
 import {ailmentContacts,petPaymentContacts,techniqueParts} from '../../src/combat/rules/petHits';
 import {petTechniques} from '../../src/logic/team';
 import {bleedTiming,contactDots} from '../../src/combat/rules/petSecondary';
+import {insightChance} from '../../src/combat/rules/petOpening';
 import {bridgeWindows,contactFrames,damageTags} from '../../src/data/combatRules';
 import {packPanel} from '../../src/logic/damageBatch';
 import {petEffectAt} from '../../src/logic/petEffects';
@@ -428,6 +429,22 @@ verify(same(snapshotAudit.damage,sorted([295,18001003,18009045,18009046,18009066
   same(snapshotAudit.trigger,[19010403])&&raw.inventory.filter(x=>x.snapshot==='true').length===37,'快照配置分类与数量');
 verify([14001,14002,14003,14004,500602035].every(id=>snapshots.includes(id)),'四类持续伤害和幽幽雾气的快照开关');
 const layerDots=snapshotAudit.dot.map(id=>object(id)).filter(d=>d.formula===116);
+const gatedProperties=raw.inventory.filter(e=>e.type==='ConfigTChangePropertyElementParams'&&e.condition===1);
+const insight=object(510164205),trigger=object(510164201);
+const insightChecks={gates:gatedProperties.length,partial:gatedProperties.filter(e=>e.params?.[6]!==10000).map(e=>[e.el,e.params?.[6]]),
+  rolls:Array.from({length:10000},(_,i)=>i).filter(i=>i<=Math.fround(Math.fround(insight.params[6]/10000)*10000)).length,
+  tags:raw.propertyChecks.filter(e=>e.el===insight.el),techniques:raw.techniques.length,joint:raw.joint.length,
+  targets:raw.triggerEffects.filter(e=>e.skill===5101642&&e.path.startsWith(object(510164207).path+'.get_zeroEffectList[')).map(e=>e.target),
+  conditions:raw.conditions.filter(c=>c.skill===5101642&&c.path.startsWith(trigger.path+'.get_triggerConditionList')).map(c=>c.params)};
+verify(insightChecks.gates===1849&&same(insightChecks.partial.sort(),[[400065037,0],[510164205,2000]])&&insightChecks.rolls===2001&&insightChance===insightChecks.rolls/10000&&
+  pcFormula.get(1)?.functionOutput==='G/10000'&&pcFormula.get(3)?.functionOutput==='A/10000'&&insight.attr===1&&insight.mode==='2'&&insight.formula===3&&insight.time==='16000'&&
+  !levels.some(r=>+r.elementId===insight.el&&7 in values(String(r.valueParam),'#'))&&trigger.triggerEvent==='5'&&same(insightChecks.conditions,[[11,14,0,0]])&&
+  insightChecks.tags.length>0&&insightChecks.tags.every(e=>e.condition===5)&&refs(insight.el,5101642,0).some(r=>r.route.endsWith('get_triggerEffectList[1].get_targetElementUID')),'超级智慧：属性随机预检、技能条件与攻击比例');
+verify(same(insightChecks.targets,[0,8])&&object(510164203).time==='16000'&&same([510164204,510164206].map(id=>{const e=object(id);return [e.attr,e.params[0],e.params[6],e.time];}),
+  [[59,1500,10000,'16000'],[8,1500,10000,'16000']])&&same(levels.filter(e=>+e.skillId===5101642).map(e=>[+e.elementId,values(String(e.valueParam),'#')[1]]),
+  [[510164204,1500],[510164205,2000],[510164206,1500]]),'灵光狂闪：独立零时效果与双端等级值');
+for(const [ids,tag] of [[raw.techniques,14],[raw.joint,15]] as const)verify(ids.length===214&&ids.every(id=>same(nums(logic.get(id)!.skillTag),[tag])&&String(cnLogic.get(id)!.skillTag)===String(tag)),`双端奇波技能标签 ${tag}`);
+verify(same(raw.nebula.map(n=>n.weight),[1,1,1,1])&&same([510151501,510160401].map(id=>{const e=object(id);return [+e.triggerTimes,+e.triggerInv,+e.counter];}),[[1,500,-1],[1,5000,-1]]),'两项概率触发间隔与星云选择权重');
 const randomChecks=raw.inventory.filter(x=>x.type==='ConfigTTriggerElementParams'&&[5101102,5101204,5101226,5101319,5101515,5101604,533824].includes(x.id)).map(x=>{
   const conditions=raw.conditions.filter(c=>c.skill===x.id&&c.path.startsWith(x.path+'.get_triggerConditionList')).map(c=>c.params);
   const threshold=x.params[25];
@@ -2017,7 +2034,7 @@ const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalL
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
   healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,clawChecks,dotContacts,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
-  nestedProperties,prankSelection,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
+  nestedProperties,prankSelection,insightChecks,nebula:raw.nebula,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});
 writeFileSync(`tmp/mechanism-audit-${manifest.batch.slice(0,16)}.json`,JSON.stringify(report,null,2)+'\n');
 console.log(counts,errors.slice(0,20));

@@ -317,6 +317,28 @@ def verify_framework(root, methods, tables):
         check(tuple(main[48658:48660])==(0x1939210,0x19393d0),'event condition 11 pair')
         check(0x193bbbb+struct.unpack('<i',pe.get_data(0x193bbb7,4))[0]==0x19393e9+struct.unpack('<i',pe.get_data(0x19393e5,4))[0], 'event condition 11 constructor')
         locate('ChangePropertyElement','Parse',132,0x18f8a10)
+        locate('ChangePropertyElement','BeforeExecute',132,0x18f34d0)
+        locate('ChangePropertyElement','OnExecuteElement',132,0x18f64a0)
+        locate('BaseElement','BeforeExecute',134,0x18adf60)
+        # A property is rejected only for sample > threshold, unlike critical and formula 200001.
+        check(struct.unpack('<f',pe.get_data(0x18f389e+0xbbf8666,4))[0]==10000,'property gate divisor')
+        check(struct.unpack('<I',pe.get_data(0x18fdeec+5*4,4))[0]==0x18fdc83,'property skill tag condition')
+        for site,op,args in [
+            (0x18f3754,'call','0x18adf60'),(0x18f3798,'mov','eax, dword ptr [rsi + 0xe8]'),(0x18f37ad,'xor','edx, edx'),
+            (0x18f37b6,'call','0x7d0a380'),(0x18f37d6,'call','0x23ad9b0'),(0x18f385c,'call','0x2042e00'),
+            (0x18f3868,'movaps','xmm6, xmm0'),(0x18f3886,'xor','edx, edx'),(0x18f3888,'mov','r8d, 0x2710'),
+            (0x18f3891,'call','0x45c6280'),(0x18f3896,'mulss','xmm6, dword ptr [rip + 0xbbf8666]'),
+            (0x18f38a5,'comiss','xmm0, xmm6'),(0x18f38a8,'ja','0x18f3a5d'),(0x18f3a65,'call','0x18bd5b0'),
+            (0x18f3a6a,'jmp','0x18f3a32'),(0x18f3a32,'xor','al, al'),(0x18f3a59,'mov','al, 1'),
+            (0x45c6435,'jmp','0x652f0f0'),(0x45c6441,'call','0x2076e20'),(0x2076e7a,'jmp','0xcfecc10'),
+            (0x652f15e,'sub','ebx, edi'),(0x652f167,'call','0x652f190'),(0x652f210,'shr','eax, 1'),
+            (0x652f16d,'idiv','ebx'),(0x652f16f,'lea','eax, [rdi + rdx]'),(0x18f66e4,'mov','edx, dword ptr [r13 + 0x30]'),
+            (0x18f66f3,'call','0x23ad9b0'),(0x18f673e,'call','0x2042e00'),(0x18f6753,'movss','dword ptr [rax], xmm6'),
+            (0x18fc8ea,'call','0x18fd320'),(0x18fd3d8,'call','0x18fd890'),(0x18fd3df,'je','0x18fd3f0'),
+            (0x18fd9c0,'call','0x3d1dce0'),(0x18fd9d7,'mov','ecx, dword ptr [rdx + rax*4 + 0x18fdeec]'),
+            (0x18fdca8,'call','0x1778290'),(0x18fdcb1,'jle','0x18fdebd'),(0x18fdcdf,'call','0x183cda0'),
+            (0x18fdcf2,'call','0x181feb0'),(0x18fdd02,'call','0x3f2a0d0'),(0x18fdd10,'call','0x3d1e050'),
+            (0x3d1e096,'mov','edx, 0x14'),(0x18fdd2a,'call','0x95019a0')]:operation(site,op,args)
         for site,op,args in [(0x193bb98,'mov','rdi, qword ptr [rcx + 8]'),(0x193bc2e,'mov','edx, 0xb'),(0x193bc36,'call','0x81a2560'),
             (0x19392ea,'mov','ecx, 2'),(0x19392f2,'call','0x3d60'),(0x1939316,'call','0xa9dee40'),(0x1939352,'call','0x3db08e0'),
             (0x1939359,'je','0x193939f'),(0x1939382,'call','0x944e4d0'),(0x1939390,'call','0x3db08e0'),(0x1939395,'cmp','edi, eax'),
@@ -1144,6 +1166,7 @@ def verify_framework(root, methods, tables):
                     formulaFilter={k:hex(v) for k,v in formula_methods.items()},
                     damageTypes=damage_types,
                     formulaRandom=dict(unityRange=[0,10000],providerArguments=[0,10000],providerDistribution=None),
+                    propertyRandom=dict(range=[0,10000],accept='sample <= formula * 10000',tagCondition=5),
                     worldMode=dict(provider=hex(mapping['get_WorldModeProvider']),slot=3,state=3,divisor=10000,fallback=1,tableKey=None),
                     gameplay=gameplay,scope='Static fallback only; only the listed local matches are checked. Runtime overrides are unknown.')
 

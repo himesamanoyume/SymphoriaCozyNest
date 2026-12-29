@@ -129,7 +129,8 @@ export const petSkillEffects = new Map([
   ...group([['50004401', '浮蝶磷粉'], ['50004501', '幻蝶磷粉']], '1229', { ...partner, elements: ['风'] }, 16),
   partnerBonus('50005504', '暴风翎羽', { 7: 250 }), partnerBonus('50005601', '疾风圣羽', { 7: 500 }),
   partnerBonus('50035601', '冰锥风暴', { 56: 450 }, true),
-  partnerBonus('50093201', '耶罗冲刺', { 59: 1500, 8: 1500 }), partnerBonus('50093301', '睿智勾拳', { 59: 1500, 8: 1500 }),
+  // 聪慧眼神的独立零时分支同时给自身和搭档，未经过超级智慧的属性概率检查。
+  partnerBonus('50093201', '耶罗冲刺 · 灵光狂闪', { 59: 1500, 8: 1500 },true), partnerBonus('50093301', '睿智勾拳 · 灵光狂闪', { 59: 1500, 8: 1500 },true),
   fixedVulnerability('50011502', '冰灵寒气', 4.5, '冰'), fixedVulnerability('50011602', '霜灵寒域', 4.5, '冰'),
   fixedVulnerability('50016701', '引雷', 2), fixedVulnerability('50016801', '雷霆闪击', 4),
   fixedVulnerability('50047001', '镰舞风暴', 4.5, '地'), fixedVulnerability('50074801', '呼朋引伴', 4.5, '火'),

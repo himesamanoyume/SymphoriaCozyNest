@@ -5,7 +5,7 @@ import { computeDamage, mergeTeamMods } from '../logic/damage';
 import { resolvedAttributes } from '../logic/effects';
 import { petEffectAt } from '../logic/petEffects';
 import { executeComponent } from '../logic/petOutput';
-import { addPetAttributes, luckyChance, luckyLabel, openingBranches, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
+import { addPetAttributes, insightChance, insightLabel, luckyChance, luckyLabel, openingBranches, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
 import { conditionalParts, petContactRules, techniqueTiming, windDanceCaps } from '../combat/rules/petHits';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { petPrograms } from '../combat/rules/petProgram';
@@ -31,6 +31,7 @@ export interface PetHistory {
   casts: number; last: number; contacts: number;
   entered?: number;
   luckyUntil?: readonly number[];
+  insightUntil?:readonly number[];
   procCooldowns?: readonly {due:number;mass:number}[];
   hoof?: readonly {until:number;miss:number}[];
 }
@@ -168,8 +169,8 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
   return triggers;
 }
 
-// 这六招先攻击，再给自身和搭档同一增益。搭档路径已在命中后派发，奇波只读取同档的数值。
-const afterStrike=new Set(['50005504','50024401','50024501','50024601','50093201','50093301']);
+// 这四招先攻击，再给自身和搭档同一增益。搭档路径已在命中后派发，奇波只读取同档的数值。
+const afterStrike=new Set(['50005504','50024401','50024501','50024601']);
 /** 自身限时属性可以覆盖后续合击，不能每击重新叠一份。 */
 export function techniqueWindows(owner:number,config:PetCombat,panel:Record<string,number>,after=false):RotationBuffDef[] {
   if (afterStrike.has(config.skill)!==after) return [];
@@ -198,6 +199,7 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
   const fieldSeconds=Math.max(0,start-(history.entered??0))/1000;
   const field=traits.find(t=>t.id==='5101401'||t.id==='5101514');
   if(labels.has('533824'))labels.set('533824',luckyLabel);
+  if(labels.has('5101642'))labels.set('5101642',insightLabel);
   const applicable=factors.filter(f=>f.id!=='536005'&&!/^53205[012]$/.test(f.id)&&!(joint&&/^5320(3[89]|40|4[789])$/.test(f.id)));
   const calculate=(panel:Record<string,number>,target:TargetProfile,mods:TeamMods,ailments:string[],at=impact)=>{
     const total={...panel};
@@ -211,7 +213,11 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
       targetKind:'pet',isSelf:true,targetElements:config.elements,sourceBase:base,sourceTotal:panel,
     }));
     const attempts=history.luckyUntil?.filter(t=>t>at).length??0;
-    const {branches,allElement}=openingBranches(total,base,sources,{...opening,facts},target,{'533824':attempts===1?luckyChance:1-(1-luckyChance)**attempts},at);
+    const insights=history.insightUntil?.filter(t=>t>at).length??0;
+    const {branches,allElement}=openingBranches(total,base,sources,{...opening,facts},target,{
+      '533824':attempts===1?luckyChance:1-(1-luckyChance)**attempts,
+      '5101642':insights===1?insightChance:1-(1-insightChance)**insights,
+    },at);
     return {branches,mods:mergeTeamMods(mods,{allElement,overloadDamage:factor?.overload(target)})};
   };
   function strike(key:string,part:DamageComponent,panel:Record<string,number>,target:TargetProfile,mods:TeamMods,heroLevel:number,ailments:string[],contacts:number,record=true,at=impact) {

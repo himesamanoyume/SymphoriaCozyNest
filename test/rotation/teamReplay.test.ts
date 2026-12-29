@@ -905,8 +905,8 @@ it('自身攻击、搭档暴击和区域燃烧按独立注入帧生效，风舞�
   }
 });
 
-it('六招先攻击后获得的搭档增益仅作用于后续合击，五秒雾气与十秒减抗、三十秒中毒分开',()=>{
-  for (const id of ['500055','500244','500245','500246','500932','500933']) {
+it('四招先攻击后获得的搭档增益仅作用于后续合击，五秒雾气与十秒减抗、三十秒中毒分开',()=>{
+  for (const id of ['500055','500244','500245','500246']) {
     const {run,pet,joint,base}=example(id);
     const rows=run([pet,joint]).rows;
     const attr=id==='500055'?7:id.startsWith('5002')?1:8;
@@ -1261,6 +1261,28 @@ it('奇波治疗、获盾按原始事件派发，双路只计一次，施治不�
       expect(effects.map(e=>counts.find(b=>b.name.includes(e.name))?.stacks??0),id).toEqual([n,0,Number(shielded.includes(id))]);
       if(id==='500003')expect(r.rows[0].buffs.some(b=>b.name.includes('奇波施治'))).toBe(false);
       if(id==='500370')expect(r.rows.slice(0,-1).map(t=>t.buffs.find(b=>b.name.includes('奇波施治'))?.stacks)).toEqual([1,2,3,4,5]);
+    }
+  }
+});
+
+it('灵光狂闪由零时效果赋予自身和搭档，超级智慧仅作用于标签十四，重施不重复叠属性',()=>{
+  for(const id of ['500932','500933']){
+    const {run,pet,joint,base,basic}=example(id);
+    const result=run([pet,joint,basic]);
+    const first=result.rows[0],hit=result.rows.find(t=>t.derived==='奇波合击')!;
+    for(const attr of [8,59]){
+      expect(first.calculations![0].panel[attr]).toBe((base[attr]??0)+1500);
+      expect(hit.calculations![0].panel[attr]).toBe((base[attr]??0)+1500);
+    }
+    expect(first.calculations![0].outcomes![1].probability).toBe(0.2001);
+    expect(hit.calculations![0].outcomes).toBeUndefined();
+    expect(hit.buffs.find(b=>b.id.startsWith(`petCast:0:${pet.skillId}:`))?.remainingMs).toBe(16000+first.timeMs-hit.timeMs);
+    expect(result.rows.find(t=>t.skillId===basic.skillId)!.buffs.some(b=>b.id.includes(`:${pet.skillId}:`))).toBe(true);
+    const free={...pet,cooldownMs:0,energyCost:0,hitCooldownMs:undefined};
+    for(const elapsed of [15999,16000]){
+      const next=run([free,{...free,delayMs:elapsed-free.durationMs}]).rows.find(t=>t.startMs>0)!;
+      expect(next.calculations![0].outcomes![1].probability).toBeCloseTo(elapsed===16000?0.2001:1-0.7999**2,12);
+      expect(next.calculations![0].panel[8]).toBe((base[8]??0)+1500);
     }
   }
 });

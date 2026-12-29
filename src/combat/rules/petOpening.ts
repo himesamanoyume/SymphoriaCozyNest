@@ -120,8 +120,11 @@ const ownFactors: Record<string, Panel> = {
 // 同一次施放只抽一次，不能按命中次数重复抽取。独立来源暂按独立概率组合。
 export const luckyChance=randomAbove(9000);
 export const luckyLabel='幸运（简述概率30%，按触发条件估算为9.99%，增幅30%）';
+// ChangePropertyElement.BeforeExecute 仅在抽样值大于 G 时拒绝，包含 2000。
+export const insightChance=2001/10000;
+export const insightLabel='聪慧眼神（简述为特技增伤，按属性配置估算为20.01%概率提高20%攻击力）';
 const random: Record<string, { chance: number; attributes: Panel }> = {
-  '5101642': { chance: 0.2, attributes: { 21: 2000 } },
+  '5101642': { chance: insightChance, attributes: { 1001: 2000 } },
   '533824': { chance:luckyChance, attributes: { 1229: 3000, 8: 3000 } },
 };
 export const petOpeningIds = new Set([ownTraits, ownFactors, partyFactors, elements, conditional, random, priorMarks].flatMap(table => Object.keys(table)));

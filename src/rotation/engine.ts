@@ -2916,6 +2916,7 @@ export class RotationRunner {
       if (pet) {
         if(!petFrames?.bursts || !petBuffAt)for (const buff of techniqueWindows(actor.index,pet,action.panel)) applyTimedBuff(state,buff,end);
         if (pet.factors.some(f=>f.id==='533824')) history.luckyUntil=[...(history.luckyUntil??[]).filter(t=>t>end),end+10000];
+        if (pet.traits.some(t=>t.id==='5101642')) history.insightUntil=[...(history.insightUntil??[]).filter(t=>t>end),end+16000];
         state.pets.set(actor.index,history);
       }
       dispatchBattleEvent(state, action.actor, { kind: 'petCast', skill: action.skillId, cast: actCast,enemies:instances(castTargets) });
