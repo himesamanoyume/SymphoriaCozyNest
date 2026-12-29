@@ -172,6 +172,7 @@ export function collectMechanisms(db) {
       const obj={el,source,id:+id,row,type:type.split('.').at(-1),path,name:f.elementName,attr:+f.attributeID||undefined,
         mode:f.calculateType,time:f.time??f.duration,max:f.combineNumber,combine:f.combineType,pauseOnLeave:f.pauseWhenExecutorLeave,
         dotClock:f.dotTimeType,dotInterval:f.timeInterval,dotCount:f.executeCount,dotImmediate:f.startExecute,
+        armorPenetration:f.armerPenetration,damageElement:f.damageElementalType,endFormula:f.endDamageFunctionId,
         areaMs:f.Duration,checkMs:f.CheckInterval,onEnter:f.InjectOnEnter,radius:f.Radius,areaTarget:f.TargetType,
         skill:f.skillID,index:f.subSkillIndex,whitelist:f.whitelistTrackGroups,
         floor:f.lockBreakPercent,canBreak:f.canBreak,counter:f.triggerCounter,frequency:f.triggerFrequency,immediate:f.timeExeFirstFrame,period:f.triggerParam2,consume:f.consume,minimum:f.consumeLayerNum,maximum:f.consumeLayerMaxNum,

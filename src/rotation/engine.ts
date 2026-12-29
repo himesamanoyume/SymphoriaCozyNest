@@ -45,7 +45,7 @@ import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
 import { bleedTiming, petAilmentIds, type ExtraPhase } from '../combat/rules/petSecondary';
 import { advancePetCycle, hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
-import { periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
+import { mergeLayers, periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
 import {
   createSymphoriaState, isSymphoriaBloomComponent, isSymphoriaHeavyHit, isSymphoriaHero,
   isSymphoriaWhisperHit, SYMPHORIA_WIND_MS, type SymphoriaState,
@@ -92,6 +92,8 @@ interface EnemyState extends RotationEnemy {
   instance: string;
   debuffs: Map<string, ActiveTimedBuff>;
   ailments: Map<string,number>;
+  periodicAccrued:Map<number,number>;
+  lingering:readonly TimedDamage[];
   fireworkUntil?: number;
   bindUntil?:number;
   shockUntil?:number;
@@ -374,7 +376,7 @@ function cloneEnemy(enemy: RotationEnemy, data: RotationSimulateInput['data'], i
     recovery:profile?.recovery,recoveryAt:0,recoveryFrom:enemy.toughness,
     preBreakBp:profile?.preBreakBp??0, initialMax:enemy.toughnessMax, breakCount:0,
     growthBp:dynamic?data.dynamicToughness?.growthBp:undefined,
-    instance, debuffs: new Map(), ailments:new Map(),
+    instance, debuffs: new Map(), ailments:new Map(),periodicAccrued:new Map(),lingering:[],
     baseBreakDamage:profile?.breakDurationMs ? enemyBreakBonus : 0,
     breakDurationMs: profile?.breakDurationMs ?? enemy.breakDurationMs,
     joint: profile?.joint,
@@ -413,6 +415,7 @@ function cloneEnemyState(enemy: EnemyState): EnemyState {
     ...enemy,
     debuffs: new Map(enemy.debuffs),
     ailments: new Map(enemy.ailments),
+    periodicAccrued:new Map(enemy.periodicAccrued),
     elements: [...enemy.elements],
     hpBars: [...enemy.hpBars],
     rageStages: enemy.rageStages.map(stage => ({ ...stage })),
@@ -1407,7 +1410,8 @@ export class RotationRunner {
     let remaining=this.remainingHp();
     for (const dot of dots) {
       const ticks=Math.min(dot.ticks-dot.tick,1+Math.floor((this.maxMs-dot.next)/dot.interval));
-      if (ticks>0) remaining-=roundExpectation(accruedDamage(dot,dot.tick+ticks))-roundExpectation(accruedDamage(dot));
+      if (ticks>0) remaining-=dot.stacks?.layerId?Math.ceil(dot.fullExpected*ticks/dot.ticks)
+        :roundExpectation(accruedDamage(dot,dot.tick+ticks))-roundExpectation(accruedDamage(dot));
       if (remaining<=0) return true;
     }
     return false;
@@ -1466,8 +1470,49 @@ export class RotationRunner {
     for (const actor of this.input.actors) if (actor.petResources?.per20Seconds) restorePet(pools.get(actor.index)!, petPulse(actor,from,to));
   }
 
-  private queueAilment(dot:TimedDamage, stacks:PeriodicStacks) {
+  private queueAilment(dot:TimedDamage, stacks:PeriodicStacks,enemy:EnemyState) {
     const queue=this.state.dots;
+    if(stacks.layerId){
+      // 同一目标、同一元素按原生 Combine 续期，沿用首次施加的间隔和快照。
+      // 各到期时间分开保存；同一时钟的等价分支归并，避免多次施放后指数增长。
+      const at=dot.next-dot.interval;
+      const expired=enemy.lingering.filter(d=>d.stacks!.until!>at);
+      queue.push(...expired.filter(d=>d.stacks!.layerId===stacks.layerId));
+      enemy.lingering=expired.filter(d=>d.stacks!.layerId!==stacks.layerId);
+      const updated=new Map<PeriodicStacks['layerResults'],TimedDamage>();
+      let absent=1;
+      const add=(base:TimedDamage,source:PeriodicStacks,outcomes:PeriodicStacks['outcomes'],until:number)=>{
+        if(!outcomes.length)return;
+        const ticks=base.tick+1+Math.floor((until-base.next)/base.interval);
+        const fullExpected=outcomes.reduce((sum,o)=>sum+o.probability*o.result.expected,0)*ticks;
+        const calculation=base.calculation&&{...base.calculation,result:outcomes[0].result,
+          outcomes:outcomes.length===1&&outcomes[0].probability===1?undefined:outcomes};
+        return {...base,ticks,fullExpected,refreshedAt:base.tick,settled:0,calculation,stacks:{...source,until,outcomes}};
+      };
+      for(let i=queue.length-1;i>=0;i--){
+        const prior=queue[i],old=prior.stacks;
+        if(!old||old.layerId!==stacks.layerId||prior.instance!==dot.instance||old.until!<=dot.next-dot.interval)continue;
+        absent-=old.outcomes.reduce((sum,o)=>sum+o.probability,0);
+        const {kept,merged}=mergeLayers(old,stacks);
+        const previous=updated.get(old.layerResults);
+        const outcomes=previous?[...previous.stacks!.outcomes,...merged]:merged;
+        const renewed=add(prior,old,outcomes,Math.max(old.until!,stacks.until!))!;
+        const left=add(prior,old,kept,old.until!);
+        updated.set(old.layerResults,renewed);
+        if(left&&left.tick<left.ticks)queue[i]=left;
+        else {
+          queue.splice(i,1);
+          if(left)enemy.lingering=[...enemy.lingering,left];
+        }
+      }
+      if(!updated.size)enemy.periodicAccrued.delete(stacks.layerId);
+      for(const renewed of updated.values())queue.push(renewed);
+      if(absent>1e-12){
+        const fresh=add(dot,stacks,stacks.outcomes.map(o=>({...o,probability:o.probability*Math.min(1,absent)})),stacks.until!);
+        if(fresh)queue.push(fresh);
+      }
+      return;
+    }
     for(let i=queue.length-1;i>=0;i--) {
       const prior=queue[i];
       if (!prior.stacks || prior.instance!==dot.instance || prior.part.component.name!==dot.part.component.name) continue;
@@ -1493,7 +1538,15 @@ export class RotationRunner {
     // 分支期望按累计差取整，不能把每跳不足一点的概率伤害全舍去。
     const before=roundExpectation(accruedDamage(dot));
     dot.tick++;
-    const expected=roundExpectation(accruedDamage(dot))-before;
+    let expected=roundExpectation(accruedDamage(dot))-before;
+    const layerId=dot.stacks?.layerId;
+    if(layerId){
+      // 同一元素的各个可能起点、到期时间互斥，必须共用累计余数，避免小概率分支逐个舍零。
+      const accrued=(enemy.periodicAccrued.get(layerId)??0);
+      const next=accrued+dot.fullExpected/dot.ticks;
+      expected=roundExpectation(next)-roundExpectation(accrued);
+      enemy.periodicAccrued.set(layerId,next);
+    }
     const damage=Math.min(expected,enemy.hp);
     enemy.hp-=damage;
     state.totalDamage+=damage;
@@ -1532,6 +1585,10 @@ export class RotationRunner {
         const enemy=state.waves[state.waveIndex]?.find(e=>e.instance===dot.instance && e.alive);
         if (enemy && dot.next>=state.time) this.applyTick(dot,enemy,active);
         if(state.awaitingWave)return;
+        // 非整秒刷新时，末跳和到期之间仍可合层；保留到期前的快照但不再派发一跳。
+        if (enemy?.alive&&dot.tick>=dot.ticks&&dot.stacks?.layerId&&dot.stacks.until!>state.time){
+          enemy.lingering=[...enemy.lingering.filter(d=>d.stacks!.until!>state.time),dot];
+        }
         if (!enemy?.alive || dot.tick>=dot.ticks || dot.next<state.time) state.dots.splice(state.dots.indexOf(dot),1);
         continue;
       }
@@ -3526,11 +3583,11 @@ export class RotationRunner {
           const mods=snap.mods;
           const lost=harvest && !parentTargets.includes(enemy)?0:enemy.maxHp-enemy.hp;
           const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,ailments(enemy),phase);
-          for (const {component,damage,outcomes,periodic} of extras) {
+          for (const {component,damage,outcomes,periodic,layerResults} of extras) {
             if (!enemy.alive) break;
             if (periodic) {
               const ticks=component.hits;
-              const stacks=periodicStacks(periodic.limit,ticks,outcomes);
+              const stacks=periodicStacks(periodic.limit,ticks,outcomes,periodic.layerId,layerResults,end+ticks*periodic.intervalMs);
               const fullExpected=outcomes.reduce((sum,o)=>sum+o.probability*o.result.expected,0);
               const dot:TimedDamage={instance:enemy.instance,part:{...part,component},next:end+periodic.intervalMs,
                 interval:periodic.intervalMs,tick:0,ticks,fullExpected,settled:0,refreshedAt:0};
@@ -3540,7 +3597,7 @@ export class RotationRunner {
                 dot.calculation={wave:state.waveIndex,enemyName:enemy.name,expected:0,actual:0,panel:snap.panel,result:branches[0].result,
                   rageReduction:component.type==='true'?undefined:enemy.rageReduction,rageCustom:enemy.rageCustom,...(branches.length>1||branches[0].probability!==1?{outcomes:branches}:{})};
               }
-              this.queueAilment(dot,stacks);
+              this.queueAilment(dot,stacks,enemy);
               continue;
             }
             const actual=Math.min(damage,Math.max(0,Math.round(enemy.hp)));

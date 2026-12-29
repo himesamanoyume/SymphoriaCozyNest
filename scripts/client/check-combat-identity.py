@@ -220,12 +220,30 @@ def verify_framework(root, methods, tables):
         check(name.mnemonic=='lea' and pe.get_string_at_rva(0xcfecc31+name.disp)==b'UnityEngine.Random::RandomRangeInt(System.Int32,System.Int32)','integer critical roll')
         operation(0x19083e4,'jmp','0x18fbff0')
         operation(0x18fc03f,'mov','dword ptr [rdi + 0x2d4], ebx')
-        for read,write in [(0x190bac7,0x190bb58),(0x1913122,0x1913184)]:
+        for read,write in [(0x190bac7,0x190bb58),(0x1913122,0x1913184),(0x1913657,0x191369a)]:
             operation(read,'mov','esi, dword ptr [rbx + 0x2d4]')
             operation(write,'mov','dword ptr [rsp + 0x30], esi')
         operation(0x68d0e07,'mov','eax, dword ptr [rsp + 0xd0]')
         operation(0x68d0e11,'mov','dword ptr [rsp + 0x30], eax')
         operation(0x68d0e25,'call','0x68c92b0')
+        # DamageType 9 uses the ordinary path, including the roll on each pulse and end damage.
+        damage_types={'Real':6,'Dummy':13,'Heal':5,'Weakness':8,'Shield':11,'StackOverLimit':10,'RangePhysical':2}
+        for index,(label,value) in enumerate(damage_types.items()):
+            offset=0x48+4*index
+            operation(0x1e06ae8+0x6f*index,'mov',f'dword ptr [rax + {hex(offset)}], {hex(value) if value>=10 else value}')
+            check(any(i.mnemonic=='mov' and i.disp==offset for i in instructions(mapping['get_DamageType_'+label],125)),label)
+        for addr,op,args in [(0x19083ab,'mov','ecx, 3'),(0x19083b5,'cmp','eax, 0xb'),(0x191318f,'mov','rdx, rbx'),
+            (0x19136a5,'mov','rdx, rbx'),(0x68d0a77,'mov','r14, rdx'),(0x68d0bd9,'mov','ecx, 4'),(0x68d0bde,'mov','r8, r14'),
+            (0x68d0c25,'call','0x68c4a00'),(0x68c4a6a,'mov','eax, dword ptr [rax + 0x48]'),(0x68d0c2d,'je','0x68d1014'),
+            (0x68d0c5e,'call','0x68c4980'),(0x68c49ea,'mov','eax, dword ptr [rax + 0x4c]'),(0x68d0c66,'je','0x68d1014'),
+            (0x68d0cf5,'mov','eax, dword ptr [rcx + 0x50]'),(0x68d0cfb,'je','0x68d0fcb'),(0x68d0d2c,'call','0x68c4a80'),
+            (0x68c4aea,'mov','eax, dword ptr [rax + 0x54]'),(0x68d0d34,'je','0x68d0e7f'),(0x68d0dd3,'mov','eax, dword ptr [rax + 0x58]'),
+            (0x68d0dd8,'je','0x68d0e32'),(0x68d0e0e,'mov','rdx, r14'),(0x68c92d4,'mov','rsi, rdx'),(0x68c9558,'mov','ecx, 4'),
+            (0x68c955d,'mov','r8, rsi'),(0x68c956a,'mov','r12, rax'),(0x68c9e69,'mov','r8, r12'),(0x68c9e8a,'call','0x189aa00'),
+            (0x68c9e91,'je','0x68c9f08'),(0x68c9e9a,'mov','byte ptr [rbp + 0xf0], 1'),(0x68ca8f4,'call','0x189aa00'),
+            (0x68ca8fb,'je','0x68ca955'),(0x68ca94b,'mulss','xmm6, xmm10')]: operation(addr,op,args)
+        for sites in [(0x68d0bd2,0x68c9551),(0x68d0bf2,0x68d0c33,0x68d0c6c,0x68d0d01,0x68d0d3a,0x68c9e60,0x68ca8ca)]:
+            check(len({a+7+instructions(a,7)[0].disp for a in sites})==1,'shared damage type interface')
         operation(0x68c9d16,'mov','eax, dword ptr [rax + 0x80]')
         operation(0x68c9da3,'mov','ebx, dword ptr [rax + 0x88]')
         operation(0x68c9e53,'subss','xmm0, xmm2')
@@ -1087,6 +1105,7 @@ def verify_framework(root, methods, tables):
             check(op.mnemonic=='test' and op.op_str=='al, 1','round ties to even')
         return dict(firstSlot=start+1,outputs={k:hex(v) for k,v in mapping.items() if k.startswith('GetOutput')},fields=fields,
                     formulaFilter={k:hex(v) for k,v in formula_methods.items()},
+                    damageTypes=damage_types,
                     worldMode=dict(provider=hex(mapping['get_WorldModeProvider']),slot=3,state=3,divisor=10000,fallback=1,tableKey=None),
                     gameplay=gameplay,scope='Static fallback only; only the listed local matches are checked. Runtime overrides are unknown.')
 

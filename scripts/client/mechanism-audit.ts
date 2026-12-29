@@ -427,6 +427,10 @@ verify(same(snapshotAudit.damage,sorted([295,18001003,18009045,18009046,18009066
   same(snapshotAudit.trigger,[19010403])&&raw.inventory.filter(x=>x.snapshot==='true').length===37,'快照配置分类与数量');
 verify([14001,14002,14003,14004,500602035].every(id=>snapshots.includes(id)),'四类持续伤害和幽幽雾气的快照开关');
 const layerDots=snapshotAudit.dot.map(id=>object(id)).filter(d=>d.formula===116);
+verify(snapshotAudit.dot.every(id=>object(id).damageType==='9'&&object(id).dotImmediate==='false')&&
+  same([14001,14002,14003,14004,500602035,510120402].map(id=>[+object(id).armorPenetration,+object(id).damageElement]),[[10000,0],[0,1],[0,0],[0,0],[10000,0],[0,0]])&&
+  object(14004).endFormula==='2'&&object(510120402).damageType==='9'&&object(510120402).snapshot==='false'&&
+  same(levels.filter(x=>+x.elementId===510120402).map(x=>values(String(x.valueParam),'#')[1]),[4600]),'九号伤害普通暴击入口、结束伤害、穿透和撕裂之爪等级覆盖');
 verify(pcFormula.get(116)?.functionOutput==='target.ELEMENT_LAYERS[H]*source.ATK[0]*I/10000'&&
   same(layerDots.map(d=>[d.el,d.params[7],d.params[8],+d.max]),[[14001,14001,40,9],[14003,14003,200,3],[500602035,500602035,40,9],[600002016,600002016,40,9],[600002017,600002017,200,3]])&&
   layerDots.every(d=>d.combine==='4'&&d.time==='30000'&&d.dotImmediate==='false'&&d.dotClock==='2'&&d.dotCount==='0'&&d.dotInterval==='1000'),'公式116读取独立目标元素层数，每秒一跳、三十秒和合并上限');

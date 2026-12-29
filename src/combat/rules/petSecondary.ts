@@ -4,6 +4,7 @@ import { computeDamage, roundExpectation, type DamageResult, type TargetProfile,
 interface PeriodicExtra {
   intervalMs: number;
   limit: number;
+  layerId?: number;
 }
 interface Extra {
   periodic?: PeriodicExtra;
@@ -12,7 +13,6 @@ interface Extra {
   hits: number;
   element?: string;
   pierce?: boolean;
-  crit?: boolean;
 }
 interface Proc {
   chance: number | 'critical';
@@ -22,14 +22,14 @@ interface Proc {
   oncePerCast?: boolean;
   incoming?: boolean;
 }
-const bleed: Extra = { name: '裂伤', ratio: 2, hits: 30, periodic:{intervalMs:1000,limit:3} };
-const poison: Extra = { name: '中毒', ratio: 0.4, hits: 30, periodic:{intervalMs:1000,limit:9}, pierce: true };
+const bleed: Extra = { name: '裂伤', ratio: 2, hits: 30, periodic:{intervalMs:1000,limit:3,layerId:14003} };
+const poison: Extra = { name: '中毒', ratio: 0.4, hits: 30, periodic:{intervalMs:1000,limit:9,layerId:14001}, pierce: true };
 const burning: Extra = { name:'燃烧',ratio:4,hits:16,element:'火',periodic:{intervalMs:1000,limit:1} };
 const procs: Record<string, Proc> = {
   '5101102': { chance: 0.1, incoming: true, cap: 1, attacks: [{...burning,name:'燃火外壳 · 燃烧'}] },
   // 20% 随机四选一。按等概率估算，伤害端只计中毒与裂伤的边际期望，不再逐击抽取。
   '5101604': { chance: 0.05, oncePerCast: true, attacks: [poison, bleed] },
-  '5101204': { chance: 0.2, attacks: [{ name: '撕裂之爪', ratio: 46, hits: 1, crit: true }] },
+  '5101204': { chance: 0.2, attacks: [{ name: '撕裂之爪', ratio: 46, hits: 1 }] },
   '5101206': { chance: 'critical', cap: 3, attacks: [bleed] },
   '5101319': { chance: 0.3, cap: 1, attacks: [{ name: '诅咒', ratio: 4, hits: 5, periodic:{intervalMs:2000,limit:1} },
     { name: '诅咒 · 结束', ratio: 12, hits: 1, periodic:{intervalMs:10000,limit:1} }] },
@@ -42,7 +42,7 @@ export const bleedTiming:Readonly<Record<string,{frame:number;contacts:number}>>
   '50059903':{frame:17,contacts:1},'50060003':{frame:23,contacts:1},'50060103':{frame:28,contacts:3},
 };
 const inflicted: Record<string, Extra> = Object.fromEntries(Object.keys(bleedTiming).map(id=>[id,bleed]));
-inflicted['50060201']=poison;
+inflicted['50060201']={...poison,periodic:{intervalMs:1000,limit:9,layerId:500602035}};
 export type ExtraPhase='all'|'application'|'traits';
 export const petProcIds = new Set(Object.keys(procs));
 export const petAilmentIds = new Set(Object.keys(inflicted));
@@ -62,18 +62,18 @@ export function procDistribution(chances: readonly number[], maximum = chances.l
   return state;
 }
 
-export interface PetOutcome { probability: number; labels: string[]; result: DamageResult }
+export interface PetOutcome { probability: number; labels: string[]; result: DamageResult; layers?:number; branch?:number }
 /** 允许展示层合并同面板连击；每击先结算暴击期望和分支期望再累加，与逐击扣血一致。 */
 export const directPetResult=computeDamage;
 export function directPetExpectation(outcomes:PetOutcome[],hits:number) {
   return hits*roundExpectation(outcomes.reduce((n,o)=>n+o.result.expected/hits*o.probability,0));
 }
-export interface PetPart { component: DamageComponent; damage: number; outcomes: PetOutcome[]; note?: string; periodic?: PeriodicExtra }
+export interface PetPart { component: DamageComponent; damage: number; outcomes: PetOutcome[]; note?: string; periodic?: PeriodicExtra; layerResults?:DamageResult[][] }
 type Branch = { panel: Record<string, number>; probability: number };
 
 /** 只从直接攻击派生。周期按完整持续时间结算，不能回流为新的触发源或刷新本次首击面板。 */
 export function secondaryParts(skill: string, traits: readonly { id: string }[], direct: readonly PetPart[], branches: readonly Branch[],
-  level: number, targetFor: (element: string) => TargetProfile, mods: TeamMods, times: number, incomingHits = 0,phase:ExtraPhase='all'): PetPart[] {
+  level: number, targetFor: (element: string) => TargetProfile, mods: TeamMods, times: number, incomingHits = 0,phase:ExtraPhase='all',retainLayers=false): PetPart[] {
   const rules = phase==='application'?[]:traits.map(t => t.id).filter(id => petProcIds.has(id));
   const applied = phase==='traits'?undefined:inflicted[skill];
   if (!direct.length || (!rules.length && !applied)) return [];
@@ -81,25 +81,33 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
   const add = (source: string, attack: Extra, weights: number[][]) => {
     const { name, ratio, hits, element = '无' } = attack;
     const snapshot=skill==='50060201'?'首轮雾气命中后':source===skill&&phase==='application'?'裂伤施加时':'特技末';
-    const note = `${attack.crit ? '额外命中按可暴击估算' : '持续伤害按完整跳数、不可暴击估算'}，按${snapshot}面板计算，不再触发附伤。${attack.periodic ? `百分比穿透固定为${attack.pierce?100:0}%。` : ''}`
+    const note = `${attack.periodic ? '持续伤害按完整跳数、逐跳普通暴击' : '额外命中按普通暴击'}，按${snapshot}面板计算，不再触发附伤。百分比穿透固定为${attack.pierce?100:0}%。`
       + (source === '5101102' ? `奇波受击${incomingHits}次，每次10%概率触发燃烧，重复只刷新。` : '')
       + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '')
       + (source === '5101604' ? '混沌星云每次特技抽一次，20%触发后四选一暂按等概率，冰冻与麻痹不折算伤害。' : '');
     const component: DamageComponent = { key: `${skill}:secondary:${source}:${parts.length}`, name, label: name, ratio, hits,
-      penetrationBp:attack.periodic?(attack.pierce?10000:0):undefined,
-      type: 'normal', element, basis: 'ATK', category: '奇波附伤', secondary: true, canCrit: !!attack.crit, sourceText: note };
+      penetrationBp:attack.pierce?10000:0,
+      type: 'normal', element, basis: 'ATK', category: '奇波附伤', secondary: true, canCrit: true, sourceText: note };
     const outcomes: PetOutcome[] = [];
+    const layerResults:DamageResult[][]=[];
     for (const [i, branch] of branches.entries()) {
       const panel = branch.panel;
+      const layered=!!attack.periodic?.layerId;
+      // 后续合并仍沿用初次面板，重新按合并后的倍率结算，不把已取整伤害乘层数。
+      if(layered&&retainLayers)layerResults.push(Array.from({length:attack.periodic!.limit},(_,n)=>
+        computeDamage({...component,hits:1,ratio:ratio*(n+1)},panel,level,targetFor(element),mods)));
       for (const [count, chance] of weights[i].entries()) {
         if (!chance || !count) continue;
-        const result = computeDamage({ ...component, hits: hits * count }, panel, level, targetFor(element), mods);
-        outcomes.push({ probability: chance * branch.probability, labels: [...direct[0].outcomes[i].labels, `${name}触发${count}次`], result });
+        // 公式116先用目标层数乘倍率，每个间隔只造成一次伤害，保底和取整也只发生一次。
+        const scaled=layered?{...component,ratio:ratio*count}:{...component,hits:hits*count};
+        const result = computeDamage(scaled, panel, level, targetFor(element), mods);
+        outcomes.push({ probability: chance * branch.probability,labels:[...direct[0].outcomes[i].labels,layered?`${name}${count}层`:`${name}触发${count}次`],
+          result,...layered?{layers:count,branch:i}:{} });
       }
     }
     if (!outcomes.length) return;
     const damage = roundExpectation(outcomes.reduce((n, o) => n + o.probability * o.result.expected, 0)) * times;
-    parts.push({ component, outcomes, damage, note, ...(attack.periodic ? {periodic:attack.periodic} : {}) });
+    parts.push({ component, outcomes, damage, note, ...(attack.periodic ? {periodic:attack.periodic} : {}),...layerResults.length?{layerResults}:{} });
   };
   if (applied) add(skill, applied, branches.map(() => [0, 1]));
   for (const id of rules) {

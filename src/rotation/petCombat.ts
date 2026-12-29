@@ -234,7 +234,7 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
     if (!hits?.length) return [];
     const last=hits[hits.length-1].component;
     const values=calculate(panel,targetFor(last.element),mods,ailments);
-    const result=secondaryParts(skill,traits,hits,values.branches,heroLevel,targetFor,values.mods,1,0,phase);
+    const result=secondaryParts(skill,traits,hits,values.branches,heroLevel,targetFor,values.mods,1,0,phase,true);
     const execute=program?.execute;
     if (execute) {
       const outcomes=values.branches.flatMap((b,i)=>{

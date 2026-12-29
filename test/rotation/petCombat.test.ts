@@ -419,6 +419,35 @@ it('裂伤、中毒、燃烧、诅咒和结束段在各自时刻扣血，持续�
   }
 });
 
+it('非整秒的裂伤刷新保留首次时钟，末跳后到期前仍可续层，到期时重建',()=>{
+  const {input,action}=sample('500575');
+  const second={...action,delayMs:500}; // 2500ms 刷新至 32500ms，末跳为 32000ms
+  for(const gap of [28999,29000]){
+    const config={...input,segments:[action,second,{...action,delayMs:gap}]};
+    const result=simulateRotation(config);
+    const rows=result.rows.filter(t=>t.componentName==='裂伤'&&t.timeMs>32000);
+    expect(rows[0].timeMs).toBe(gap===28999?33000:33500);
+    expect(rows[0].calculations![0].result.component.ratio).toBe(gap===28999?6:2);
+    expect(rows[0].calculations![0].snapshotMs).toBe(gap===28999?1000:32500);
+    expect(simulateRotation({...config,collectRows:false}).totalDamage).toBe(result.totalDamage);
+  }
+});
+
+it('混沌星云连放时区分首次、未刷新、刷新两层的互斥概率，按原起点到期',()=>{
+  const {input,action}=sample('500220');
+  const result=simulateRotation({...input,segments:[action,action]});
+  for(const name of ['裂伤','中毒']){
+    const rows=result.rows.filter(t=>t.componentName===name);
+    for(const [at,expected] of [[2000,[0.05]],[3000,[0.0025,0.0475,0.0475]],[32000,[0.0025,0.0475]]] as const){
+      const all=rows.filter(r=>r.timeMs===at).flatMap(r=>r.calculations![0].outcomes!);
+      expect(all.map(o=>Number(o.probability.toFixed(6))).sort()).toEqual(expected);
+      if(at>2000)expect(all.find(o=>o.layers===2)!.result.component.ratio).toBe(name==='裂伤'?4:0.8);
+    }
+    const total=rows.flatMap(r=>r.calculations![0].outcomes!).reduce((s,o)=>s+o.probability*o.result.expected,0);
+    expect(rows.reduce((n,r)=>n+r.damage,0)).toBe(Math.round(total+1e-8));
+  }
+});
+
 it('同一敌人的裂伤最多三层，独立搜索分支不共享刷新；概率诅咒未触发时保留旧来源',()=>{
   const {input,action}=sample('500575');
   const runner=createRotationRunner(input);
@@ -428,9 +457,10 @@ it('同一敌人的裂伤最多三层，独立搜索分支不共享刷新；概�
   runner.step(cast('bleed3'));
   const ticks=runner.finish().rows.filter(r=>r.componentName==='裂伤');
   const last=action.parts.length-1;
-  expect(ticks.filter(r=>r.timeMs===5000).map(r=>r.segmentId)).toEqual([1,2,3].map(i=>`bleed${i}:${last}`));
-  expect(ticks.filter(r=>r.segmentId===`bleed0:${last}`)).toHaveLength(3);
-  expect(fork.finish().rows.filter(r=>r.componentName==='裂伤')).toHaveLength(90);
+  expect(ticks.map(r=>r.timeMs)).toEqual(Array.from({length:33},(_,i)=>2000+i*1000));
+  expect(ticks.every(r=>r.segmentId===`bleed0:${last}`&&r.calculations![0].snapshotMs===1000)).toBe(true);
+  expect(ticks.map(r=>r.calculations![0].result.component.ratio)).toEqual([2,4,...Array(31).fill(6)]);
+  expect(fork.finish().rows.filter(r=>r.componentName==='裂伤')).toHaveLength(32);
   const curse=sample('500095');
   const result=simulateRotation({...curse.input,segments:[curse.action,{...curse.action,id:'second'}]});
   const ends=result.rows.filter(r=>r.componentName==='诅咒 · 结束');
