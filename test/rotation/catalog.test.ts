@@ -188,6 +188,18 @@ it('勇气之灵降临产冰与灵子回能在同一毫秒可付，搜索不借�
   expect(delay).toBe(19800);
   expect(runner.clone().step({...spend,delayMs:19799}).ok).toBe(false);
   expect(runner.step({...spend,delayMs:19800}).ok).toBe(true);
+  // 降临清波的这一击同时给冰和蓄能。下一次付款要等到新波可操作，预演不能消费原分支。
+  const hp=m.run(ult)[0].damage+1;
+  const wave={...input.waves[0],gapMs:300,enemies:[{...input.waves[0].enemies[0],hp,maxHp:hp}]};
+  const cross=createRotationRunner({...input,waves:[wave,input.waves[0]],maxMs:950});
+  cross.step(ult);
+  const cost={...paid,energyCost:3.2};
+  const waveDelay=cross.incomeWait(cost,950,()=>cross.incomeEvents(950));
+  expect(waveDelay).toBe(550);
+  expect(cross.timeMs).toBe(200);
+  expect(cross.clone().step({...cost,delayMs:249}).ok).toBe(false);
+  expect(cross.step({...cost,delayMs:waveDelay!}).ok).toBe(true);
+  expect(cross.finish().rows.filter(r=>r.startMs===750).at(-1)?.marks.冰).toBe(0);
 });
 
 it('枫糖法阵分十秒结算，和木棺共享时间线；不重复产印、扣费或刷新连击',async()=>{

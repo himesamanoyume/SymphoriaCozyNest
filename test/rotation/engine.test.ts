@@ -713,6 +713,26 @@ describe('排轴模拟', () => {
     }
   });
 
+  it('后台灼烧清波后再起手，保留唯一一次施放和下一波新开的合击',async()=>{
+    const rule={skillId:'burn',options:{火:1},choice:true,partial:false,perMark:false};
+    const body=segment('body',{skillId:'burn',produce:{火:1},component:component('body',100,1,{directCost:rule})});
+    const pay=segment('pay',{skillId:'burn',consume:{火:1},component:component('burn:mark:火',40,1,{type:'overload',element:'火',mark:rule})});
+    const cast=segment('cast',{skillId:'burn',parts:[body,pay],cooldownMs:30000});
+    for(const gapMs of [0,250,2000])for(const useJoint of [false,true]){
+      const waves=[{id:'one',name:'一',gapMs,enemies:[enemy('e',1500)]},
+        {id:'two',name:'二',gapMs:0,enemies:[enemy('boss',1000,{toughnessMax:1000,toughness:200})]}];
+      const next=useJoint?joint:segment('long',{skillId:'long',durationMs:1200,energyCost:1});
+      const maxMs=2000+gapMs+next.durationMs;
+      const input={...jointInput,actors:[{...jointActor,energyInitial:1}],waves,segments:[],maxMs,strict:true};
+      const exact=simulateRotation({...input,segments:[cast,{...next,delayMs:1000}]});
+      expect(exact).toMatchObject({killed:true,killTimeMs:maxMs,actions:2});
+      expect(simulateRotation({...input,segments:[cast,{...next,delayMs:999}]}).killed).toBe(false);
+      const best=(await solveRotation({...input,auto:true,actions:[cast,next]})).solutions[0];
+      expect(best,`${gapMs}/${next.id}`).toMatchObject({killed:true,killTimeMs:maxMs});
+      expect(simulateRotation({...input,segments:best.segments}).rows.at(-1)?.startMs).toBe(2000+gapMs);
+    }
+  });
+
   it('火印跨角色保留施加者和当时的增伤，当前状态不显示过期增益，末跳可正好在时限击杀',()=>{
     const rule={skillId:'test',options:{火:1},choice:true,partial:false,perMark:false};
     const body=segment('body',{produce:{火:1},component:component('body',100,1,{directCost:rule})});

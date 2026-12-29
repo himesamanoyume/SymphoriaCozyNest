@@ -212,7 +212,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
       const limit=Math.min(bestKill,item.runner.maxMs);
       const candidates:RotationSegment[]=[];
       const waits=new Map<string,number|undefined>();
-      const previews=new Map<number,{runner:RotationRunner;ends:number[];income?:ReturnType<RotationRunner['incomeEvents']>}>();
+      const previews=new Map<number,{runner:RotationRunner;ends:number[];waves:number[];income?:ReturnType<RotationRunner['incomeEvents']>}>();
       for (const action of actions) {
         if (action.component.pickup && !item.runner.canPickup(action)) continue;
         if (action.component.pickup || action.kind==='星携技' || action.source==='idle') {
@@ -222,7 +222,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
         let preview=previews.get(action.actor);
         if (!preview) {
           const runner=item.runner.beforeWait(action);
-          preview={runner,ends:runner.effectBoundaries(limit)};
+          preview={runner,ends:runner.effectBoundaries(limit),waves:runner.waveStarts(limit)};
           previews.set(action.actor,preview);
         }
         const {runner,ends}=preview;
@@ -238,6 +238,8 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
           if(wait>action.delayMs)delays.add(wait);
           ready=Math.max(ready,runner.timeMs+wait);
         } else candidates.push(action);
+        // 换波约束作用于起手；不能用命中偏移把起手反算到上一波。
+        for(const at of preview.waves)if(at>ready)delays.add(Math.ceil(at-runner.timeMs));
         for(const at of heatWaits.get(action.id)??[])if(at>ready&&at<limit)delays.add(at-runner.timeMs);
         if(action.source==='pet' && petEventFrames[action.skillId]?.reset) {
           const cleared=Math.floor(runner.starReset(action.actor)/20000);

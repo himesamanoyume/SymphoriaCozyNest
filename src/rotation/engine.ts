@@ -1623,22 +1623,48 @@ export class RotationRunner {
     return high;
   }
 
+  /** 后台清波时正在施放的动作不会转移。记录新波真正可操作的时刻，供同一主控所有候选共用。 */
+  waveStarts(limit:number) {
+    const starts:number[]=[];
+    if(!this.pendingAttacks||this.state.waveIndex+1>=this.state.waves.length)return starts;
+    const probe=this.clone(),state=probe.state;
+    while(probe.pendingAttacks&&!probe.done&&state.waveIndex+1<state.waves.length){
+      const at=probe.nextPendingTime(),wave=state.waveIndex;
+      if(at>=limit||at>this.maxMs)break;
+      probe.flushAttacks(at);
+      if(!probe.done&&wave!==state.waveIndex&&state.time<limit)starts.push(state.time);
+    }
+    return starts;
+  }
+
+  private nextPendingTime(){
+    let at=Infinity;
+    for(const cycle of this.state.cycles.values())at=Math.min(at,cycle.next);
+    for(const dot of this.state.dots)at=Math.min(at,dot.next);
+    return at;
+  }
+
   /** 后台攻击可能在下一次主动施放前打开合击。克隆推进，直到开放、击杀或时限。 */
   jointWait(actor:number,limit:number) {
     const pet=this.actorMap.get(actor)?.jointPet;
     if (!pet || actor!==this.currentActor || this.canJointStrike(actor)) return;
-    if (!this.state.waves[this.state.waveIndex]?.some(e=>e.alive && (e.joint||e.preBreakBp||e.forceBreak))) return;
+    const multi=this.pendingAttacks&&this.state.waveIndex+1<this.state.waves.length;
+    if (!multi&&!this.state.waves[this.state.waveIndex]?.some(e=>e.alive && (e.joint||e.preBreakBp||e.forceBreak||e.forceAt!==undefined))) return;
     const ready=this.state.readyAt.get(`${actor}:${pet.part.skillId}`)??0;
     if (ready>=limit) return;
-    const openings=this.state.waves[this.state.waveIndex].flatMap(e=>e.alive?[e.forceAt,e.rageUntil].filter((v):v is number=>v!==undefined):[]);
-    if(!this.state.cycles.size && !openings.length && !this.jointTarget(Math.max(ready,this.timeMs)))return;
+    if(!multi&&!this.state.cycles.size && !this.state.waves[this.state.waveIndex].some(e=>e.alive&&(e.forceAt!==undefined||e.rageUntil!==undefined)) && !this.jointTarget(Math.max(ready,this.timeMs)))return;
     const probe=this.clone();
     let at=Math.max(ready,this.timeMs);
     while (at<limit) {
       probe.flushAttacks(at,actor);
-      if (probe.done || probe.state.waveIndex!==this.state.waveIndex) return;
+      if (probe.done) return;
+      if(probe.state.time>at){at=probe.state.time;continue;}
       if (probe.jointTarget(at)) return Math.ceil(at-this.timeMs);
-      const next=Math.min(...[...probe.state.cycles.values()].map(c=>c.next),...openings.filter(t=>t>at));
+      let next=probe.nextPendingTime();
+      for(const enemy of probe.state.waves[probe.state.waveIndex])if(enemy.alive){
+        if(enemy.forceAt!==undefined&&enemy.forceAt>at)next=Math.min(next,enemy.forceAt);
+        if(enemy.rageUntil!==undefined&&enemy.rageUntil>at)next=Math.min(next,enemy.rageUntil);
+      }
       if (!(next>at)) return;
       at=next;
     }
@@ -1729,9 +1755,10 @@ export class RotationRunner {
       if (!(at<limit && at<=this.maxMs)) break;
       const {hero,pet}=pool,marks=state.marks;
       probe.flushAttacks(at,actor);
-      if (probe.done || state.waveIndex!==this.state.waveIndex) break;
+      if (probe.done || state.time>=limit) break;
       if (pool.hero>hero || pool.pet>pet || Object.keys(state.marks).some(k=>state.marks[k]>(marks[k]??0))) {
-        events.push({delay:Math.ceil(at-this.timeMs),marks:state.marks,hero:pool.hero,pet:pool.pet});
+        // 清波命中与间隔内的回复已经结算。不能把这笔收入提前到换波前或再算一次周期。
+        events.push({delay:Math.ceil(Math.max(at,state.time)-this.timeMs),marks:state.marks,hero:pool.hero,pet:pool.pet});
       }
     }
     return events;
