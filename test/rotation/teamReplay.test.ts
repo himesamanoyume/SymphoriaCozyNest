@@ -168,7 +168,7 @@ it('折光表皮跨角色给光标签增加强度，重复携带不叠，普通�
     const heavy=actions.find(a=>a.component.nativeElementId===109002040)!;
     for(const segments of [[heavy],replay([heavy])]){
       const calc=simulateRotation({actors,data:catalog.data,waves:targetWave(),segments,effects:[],strict:true}).rows[0].calculations![0];
-      expect(calc.result.breakdown.strength).toBeCloseTo(1+(calc.panel[229]+(copies?actors[0].buffs!.stats.raw[229]*0.22:0))/4000,6);
+      expect(calc.result.breakdown.strength).toBeCloseTo(1+(calc.panel[229]+(copies?(190+(copies===2?50:0))*0.22:0))/4000,6);
       expect(calc.result.breakdown.generic).toBe(1);
     }
   }

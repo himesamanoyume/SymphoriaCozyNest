@@ -10,7 +10,7 @@ const base = computeStats(data, hero, { level: 100, grade: 0, favorability: 1, e
 const source = (id: string, level: number) => ({ id, level, label: id, text: '' });
 const basic = entries(corrected)[2];
 function run(crit: number, hits: number, sources = [source('1901050', 5)]) {
-  const stats = { ...base, axisSources: sources, totals: { 1: 1000, 7: crit, 8: 20000 }, raw: { 1: 1000 } };
+  const stats = { ...base, axisSources: sources, totals: { 1: 1000, 7: crit, 8: 20000 }, raw: { 1: 1000 }, formulaBase:{1:1000} };
   return evaluateAxis([{ ...basic, component: { ...basic.component, ratio: 100, hits } }], stats.totals, 100,
     () => ({ ...DEFAULT_TARGET, defense: 0 }), {}, {}, undefined, { stats });
 }

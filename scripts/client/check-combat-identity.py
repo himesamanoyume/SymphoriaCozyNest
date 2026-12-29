@@ -434,6 +434,18 @@ def verify_framework(root, methods, tables):
         operation(0x181f877,'sar','rbx, 0x10')
         for addr in (0x20257bf,0x2025925): operation(addr,'setl','al')
         # Match the actual tokens, not the ordinal in the exported list (one gap before ConfigureDynamicToughness).
+        locate('AliveProperty','ChangeProperty',129,0x17fd0e0)
+        initial,=[m for m in methods if m['owner']==WORLD+'AliveProperty' and m['name']=='SetBaseAttribute' and 'AttrInfo' in m['params'][0]]
+        check(main[int(initial['token'],16)-0x06000001-129]==0x1802c00 and 0x1802c00 in starts,'SetBaseAttribute AttrInfo')
+        gameplay['AliveProperty.SetBaseAttribute(AttrInfo)']='0x1802c00'
+        for addr,target in [(0x1802f38,0x1809c40),(0x1802f78,0x1809cf0),(0x1802fb6,0x1809da0)]: operation(addr,'call',hex(target))
+        for addr in (0x1809cde,0x1809d8e,0x1809e3e): operation(addr,'jmp','0x18091c0')
+        operation(0x18089cf,'movss','xmm8, dword ptr [rbx + 0x44]')
+        operation(0x1aa1120,'call','0x1a90a70')
+        operation(0x1a90b29,'mov','rcx, qword ptr [rbp + 0x40]')
+        operation(0x1a90bb3,'call','r8')
+        operation(0x1a90c22,'inc','esi')
+        operation(0x1a90c2b,'jmp','0x1a90b20')
         groups={
             ('AliveProperty',129):{
                 'get_skillMinCdPer':0x1806950,'SetSkillMinCdPer':0x1803bd0,'get_weaknessPoint':0x1806ca0,

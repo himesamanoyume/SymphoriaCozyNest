@@ -31,7 +31,7 @@ it('47行轴中星决施放一次、重击12次；露米独立且印记不是施
 it('长空协奏不预支印记消费，花舞可从普攻和星决获得，超限后才有强度', () => {
   const result = run({ 风: 4, 木: 4 });
   const at = (n: number) => result.rows.filter(r => !r.derived)[n - 1].snapshot!;
-  expect(stats.totals['133']).toBe(1300);
+  expect(stats.totals).toMatchObject({'133':0,'21:302':1300,'21:303':1300});
   expect(at(1).panel['231']).toBe(stats.totals['231']);
   expect(at(3).panel['231']).toBe(stats.totals['231'] + 1300);
   expect(at(13).panel['231']).toBe(stats.totals['231'] + 3900);

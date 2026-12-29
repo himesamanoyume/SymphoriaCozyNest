@@ -4,7 +4,7 @@ import { prepareAxis } from '../../src/logic/axis';
 import { applyBonuses, computeStats, scoringPanels } from '../../src/logic/stats';
 import { computeDamage, DEFAULT_TARGET } from '../../src/logic/damage';
 import { packPanel,packRequestsInto } from '../../src/logic/damageBatch';
-import { data, entries } from './fixtures/data';
+import { data, entries, read } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';
 
 it('精简求解快照与完整面板的逐击概率、CPU 取整及 GPU 打包输入完全相同', () => {
@@ -44,7 +44,33 @@ it('编译属性序列保留浮点累加顺序，跨配装不共用基础值或�
   }
 });
 
-it('折光表皮按光标签加基础强度的22%，不放大固定强度；光属性显示不能替代标签',()=>{
+it('两件长空协奏、苍鹰图腾和牵绊先合成养成面板，再加战斗百分比和固定值',()=>{
+  const hero=data.heroes.find(h=>h.id==='109002')!;
+  const equipment=[null,null,null,...['1370311','1370411'].map(id=>({id,level:0,quality:1,star:0}))];
+  const selection={equipment,grade:0,level:100,favorability:0,soul:{id:'10068',level:1,star:1}};
+  const bond={name:'固定牵绊',permanentBond:true,white:false,attributes:{2001:100,2003:20,2005:400,2229:50}};
+  const bonus={name:'临时',white:false,attributes:{1001:3000,2001:75,1003:2000,2003:80,1005:1500,2005:50,1229:1000,2229:100,'1229:38':2200}};
+  const souls=read('soulessence');
+  for(const compact of [false,true]){
+    const make=(items:typeof bond[]|[typeof bond,typeof bonus])=>computeStats(data,hero,selection,items,souls,[],{eventAxis:true},undefined,compact);
+    const base=make([bond]),full=make([bond,bonus]);
+    const atk=(862.7784+45)*1.04+33*1.6*2+100;
+    expect(base.formulaBase![1]).toBeCloseTo(atk,3);
+    // 190 + 戒指40 + 两件套120 + 灵子副属性24 + 牵绊50。技能3%在战斗层。
+    expect(base.formulaBase![229]).toBe(424);
+    expect(base.totals[229]).toBeCloseTo(424*1.03,3);
+    expect(full.formulaBase).toEqual(base.formulaBase);
+    for(const panel of [full.totals,applyBonuses(base,[bonus],compact),scoringPanels()(base,[bonus])]){
+      expect(panel[1]).toBeCloseTo(atk*1.3+75,3);
+      expect(panel[3]).toBeCloseTo((172.656+11+20)*1.2+80,3);
+      expect(panel[5]).toBeCloseTo((3821.76+258+400)*1.15+50,3);
+      expect(panel[229]).toBeCloseTo(424*1.13+100,3);
+      expect(panel['229:38']).toBeCloseTo(424*1.35+100,3);
+    }
+  }
+});
+
+it('折光表皮按光标签加常驻强度的22%，不放大战斗固定强度；光属性显示不能替代标签',()=>{
   const hero=data.heroes.find(h=>h.id==='109002')!;
   const bonus=[{name:'折光表皮',white:false,attributes:{'1229:38':2200,'21:301':600}}];
   const extra=[{name:'基础',white:false,attributes:{1229:1000,2229:100}}];

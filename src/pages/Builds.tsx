@@ -362,7 +362,7 @@ export default function Builds() {
 
   const fmtAttr = (id: string, v: number) => {
     const meta = attrIndex.get(id);
-    const pct = meta ? meta.pct : !id.startsWith("2");
+    const pct = meta ? meta.pct : !!taggedDamageNames[id] || !id.startsWith("2");
     const name = meta?.name ?? taggedDamageNames[id] ?? '其他属性';
     const value = (pct ? v / 100 : v).toLocaleString("zh-CN", { maximumFractionDigits: 2, signDisplay: "exceptZero" });
     return `${name} ${value}${pct ? "%" : " 点"}`;

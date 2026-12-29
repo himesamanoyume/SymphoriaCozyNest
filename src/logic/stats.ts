@@ -95,6 +95,8 @@ export interface SetResult {
 export interface StatsResult {
   /** 第四槽估算：自身养成与固定牵绊，排除队友和临时状态。 */
   formulaBase?: Record<string,number>;
+  /** 入场已有的战斗属性；展示面板仍保留各来源合计。 */
+  combatAdjustments?: Record<string,number>;
   axisActor?: { heroId: string; grade: number };
   axisSources: AxisSource[];
   preparedGear?: PreparedGear;
@@ -190,9 +192,15 @@ function scaledAttribute(base: number, pct: number, fixed: number) {
   return Math.fround(Math.fround(base * Math.fround(1 + pct / 1e4)) + fixed);
 }
 
-// 折光表皮加到百分比项，不能放大固定强度。按命中选择本值，常驻面板保持原值。
-function lightMastery(panel:Record<string,number>,raw:Record<string,number>,pct=panel[1229]??0,fixed=panel[2229]??0){
-  if(panel['1229:38'])panel['229:38']=boundedAttribute('229',scaledAttribute(raw[229]??0,pct+panel['1229:38'],fixed));
+// SetBaseAttribute 先合成养成值，ChangeProperty 再按命中读取战斗百分比和固定值。
+const scaledIds=[1,3,5,229];
+function resolveCombat(panel:Record<string,number>,base:Record<string,number>,id:number,pct:number,fixed:number,extraBase=0){
+  const value=Math.fround((base[id]??0)+extraBase);
+  panel[id]=boundedAttribute(String(id),scaledAttribute(value,pct,fixed));
+  if(id===229){
+    if(panel['1229:38'])panel['229:38']=boundedAttribute('229',scaledAttribute(value,pct+panel['1229:38'],fixed));
+    else if(panel['229:38']!==undefined)delete panel['229:38'];
+  }
 }
 
 function resolveAttr(
@@ -226,6 +234,7 @@ export function computeStats(
 ): StatsResult {
   const level = Math.floor(clamp(sel.level, 1, hero.base.length || 100));
   const bundles: StatBundle[] = [];
+  const combatAdjustments:Record<string,number>={};
   const effects: ActiveEffect[] = [];
   const axisSources: AxisSource[] = [];
   if (layers.eventAxis && hero.id === '107001') {
@@ -261,6 +270,7 @@ export function computeStats(
       ? { attributes: highHealth ? { 1001: 1200 } : {}, mods: {} }
       : parseSelfBuffText(g.description, layers);
     if (Object.keys(fromText.attributes).length) {
+      addInto(combatAdjustments,fromText.attributes);
       pushBundle(`定弦 ${g.grade} · ${g.name} · ${highHealth ? '生命值不低于80%' : '文字'}`, fromText.attributes, false);
     }
     for (const [kind, value] of Object.entries(fromText.mods) as [keyof TeamMods, number][]) {
@@ -334,7 +344,16 @@ export function computeStats(
     if (dynamic && soul.skill) axisSources.push({ id: soul.skill.id, label: `灵子 · ${soul.name}`, level: sel.soul.star, text: skillText });
     // 正式回放只走静态表、事件、奇波或资源账本，不从说明文字猜个人效果。
     const attrs = soulSelfAttributes(soul, sel.soul, matched && !layers.eventAxis && !staticAttr, carrierElements, layers);
-    if (staticAttr && soul.skill) attrs[staticAttr] = (attrs[staticAttr] ?? 0) + valuesFor(soul.skill.id, sel.soul.star)[0];
+    if(matched&&!layers.eventAxis&&!staticAttr&&soul.skill){
+      const permanent=soulSelfAttributes(soul,sel.soul,false);
+      for(const id of Object.keys(attrs))if(attrs[id]!==permanent[id])combatAdjustments[id]=(combatAdjustments[id]??0)+attrs[id]-(permanent[id]??0);
+    }
+    if (staticAttr && soul.skill) {
+      const amount=valuesFor(soul.skill.id,sel.soul.star)[0];
+      attrs[staticAttr]=(attrs[staticAttr]??0)+amount;
+      // 苍鹰图腾是零帧注入的百分比，副属性的固定强度属于养成。
+      combatAdjustments[staticAttr]=(combatAdjustments[staticAttr]??0)+amount;
+    }
     pushBundle(`灵子 · ${soul.name}`, attrs, false);
     const note = matched
       ? triggerable ? "" : "\n无法触发：角色打不出技能要求的属性伤害，特殊效果不生效，只计入基础与副属性。"
@@ -399,6 +418,7 @@ export function computeStats(
       }
       const self = parseSelfBuffText(e.description, layers);
       const attributes = { ...self.attributes, ...e.attributes };
+      for(const id of Object.keys(self.attributes))if(!(id in e.attributes))combatAdjustments[id]=(combatAdjustments[id]??0)+self.attributes[id];
       for (const [kind, value] of Object.entries(self.mods) as [keyof TeamMods, number][]) {
         if (kind === "overloadElement" || kind === "vulnerabilityElement" || kind==='resistanceReduction' || !value) continue;
         selfMods[kind] = (selfMods[kind] || 0) + value;
@@ -415,11 +435,11 @@ export function computeStats(
     }
   }
 
-  const ownCount=bundles.length;
   // 7. 外部增益（奇波 / 队友 / 临时效果）
   for (const e of extra) {
     if (e.attributes && Object.values(e.attributes).some((v) => v !== 0)) {
       bundles.push({ ...e, white: false });
+      if(!e.permanentBond)addInto(combatAdjustments,e.attributes);
     }
   }
 
@@ -440,20 +460,19 @@ export function computeStats(
   }
 
   for(const key of tagFields)if(raw[key])totals[key]=raw[key];
-  lightMastery(totals,raw);
+  const formulaBase:Record<string,number>={};
+  for(const id of scaledIds){
+    const pct=combatAdjustments[1000+id]??0,fixed=combatAdjustments[2000+id]??0;
+    const dynamicBase=combatAdjustments[id]??0;
+    formulaBase[id]=scaledAttribute((raw[id]??0)-dynamicBase,(raw[1000+id]??0)-pct,(raw[2000+id]??0)-fixed);
+    if(pct||fixed||dynamicBase||id===229&&totals['1229:38'])resolveCombat(totals,formulaBase,id,pct,fixed,dynamicBase);
+  }
   if (preparedGear?.shared) {
     const own = axisSources.findIndex(s => s.id === preparedGear.shared!.id);
     if (own < 0) axisSources.push(preparedGear.shared);
     else if (axisSources[own].level < preparedGear.shared.level) axisSources[own] = preparedGear.shared;
   }
-  let formulaBase:Record<string,number>|undefined;
-  if(hero.id==='108002'||hero.id==='107002'||hero.id==='101014'||hero.id==='199008'||hero.id==='108005') {
-    const own:Record<string,number>={};
-    for(const [i,b] of bundles.entries())if(i<ownCount||b.permanentBond)addInto(own,b.attributes);
-    formulaBase={};
-    for(const id of [1,3,5,229])formulaBase[id]=scaledAttribute(own[id]??0,own[1000+id]??0,own[2000+id]??0);
-  }
-  return { bundles, totals, raw, formulaBase, axisSources, axisActor: { heroId: hero.id, grade: sel.grade },
+  return { bundles, totals, raw, formulaBase, combatAdjustments, axisSources, axisActor: { heroId: hero.id, grade: sel.grade },
     preparedGear, whiteTotals, effects, equipment: equipResults, sets, affixLevels, selfMods };
 }
 
@@ -485,11 +504,15 @@ export function scoringPanels() {
       const fields: number[] = [], amounts: number[] = [], scaled: number[] = [];
       const tagged:[string,number][]=[];
       for (const bonus of bonuses) for (const [key, value] of Object.entries(bonus.attributes)) {
-        if(taggedDamageNames[key]){tagged.push([key,value]);continue;}
+        if(taggedDamageNames[key]){
+          tagged.push([key,value]);
+          if(key==='1229:38'&&!scaled.includes(229))scaled.push(229);
+          continue;
+        }
         const field = Number(key);
-        if (field >= 1000) {
+        if (field >= 1000 || scaledIds.includes(field)) {
           const id = field % 1000;
-          if (![1, 3, 5, 229].includes(id) || field >= 3000) continue;
+          if (!scaledIds.includes(id) || field >= 3000) continue;
           if (!scaled.includes(id)) scaled.push(id);
         }
         fields.push(field);
@@ -502,6 +525,7 @@ export function scoringPanels() {
     for (const id of damageFields) panel[id] = base.totals[id] ?? 0;
     const { fields, amounts, scaled } = program;
     for(const key of tagFields)if(base.totals[key])panel[key]=base.totals[key];
+    if(base.totals['229:38']!==undefined)panel['229:38']=base.totals['229:38'];
     for(const [key,value] of program.tagged)panel[key]=(panel[key]??0)+value;
     // 1001/2001 等高位属性不直接写入每个面板，避免稀疏数组膨胀。
     for (let i = 0; i < fields.length; i++) {
@@ -509,17 +533,16 @@ export function scoringPanels() {
       if (field < 1000) panel[field] = (panel[field] ?? 0) + amounts[i];
     }
     for (const id of scaled) {
-      let pct = base.totals[1000 + id] ?? 0, fixed = base.totals[2000 + id] ?? 0;
+      const changes=base.combatAdjustments??base.totals;
+      let pct = changes[1000 + id] ?? 0, fixed = changes[2000 + id] ?? 0, extraBase=base.combatAdjustments?.[id]??0;
       for (let i = 0; i < fields.length; i++) {
         if (fields[i] === 1000 + id) pct += amounts[i];
         if (fields[i] === 2000 + id) fixed += amounts[i];
+        if (fields[i] === id) extraBase += amounts[i];
       }
-      panel[id] = scaledAttribute(base.raw[id] ?? 0, pct, fixed);
-      if(id===229)lightMastery(panel,base.raw,pct,fixed);
+      resolveCombat(panel,base.formulaBase??base.raw,id,pct,fixed,extraBase);
     }
-    if(panel['1229:38']&&panel['229:38']===undefined)lightMastery(panel,base.raw,base.totals[1229],base.totals[2229]);
     for (const field of fields) if (field<1000) panel[field]=boundedAttribute(String(field),panel[field]);
-    for (const id of scaled) panel[id]=boundedAttribute(String(id),panel[id]);
     return panel;
   };
 }
@@ -530,25 +553,24 @@ export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[], 
   const panel: Record<string, number> = damageOnly ? {} : { ...base.totals };
   if (damageOnly) for (const id of damageFields) panel[id] = base.totals[id] ?? 0;
   if (damageOnly) for(const key of tagFields)if(base.totals[key])panel[key]=base.totals[key];
-  const affected = new Set<string>();
-  const adjustments = damageOnly ? new Map<string, number>() : undefined;
+  if(damageOnly&&base.totals['229:38']!==undefined)panel['229:38']=base.totals['229:38'];
+  const affected = new Set<number>();
+  const adjustments = new Map<number,number>();
+  const changes=base.combatAdjustments??base.totals;
   for (const bonus of bonuses) {
     for (const [id, value] of Object.entries(bonus.attributes)) {
-      if (adjustments && Number(id) >= 1000) adjustments.set(id, (adjustments.get(id) ?? base.totals[id] ?? 0) + value);
-      else panel[id] = (panel[id] ?? 0) + value;
-      if (id === '1001' || id === '2001') affected.add('1');
-      if (id === '1003' || id === '2003') affected.add('3');
-      if (id === '1005' || id === '2005') affected.add('5');
-      if (id === '1229' || id === '2229') affected.add('229');
+      const field=Number(id);
+      if (!damageOnly||!(field>=1000))panel[id] = (panel[id] ?? 0) + value;
+      if(id==='1229:38')affected.add(229);
+      if(field<3000&&scaledIds.includes(field%1000)){
+        affected.add(field%1000);
+        adjustments.set(field,(adjustments.get(field)??(field<1000?base.combatAdjustments?.[field]:changes[field])??0)+value);
+      }
     }
   }
-  if(panel['1229:38'])lightMastery(panel,base.raw,adjustments?.get('1229')??panel[1229]??base.totals[1229],
-    adjustments?.get('2229')??panel[2229]??base.totals[2229]);
   for (const id of affected) {
-    const pctId = String(1000 + Number(id)), fixedId = String(2000 + Number(id));
-    const pct = adjustments?.get(pctId) ?? panel[pctId] ?? base.totals[pctId] ?? 0;
-    const fixed = adjustments?.get(fixedId) ?? panel[fixedId] ?? base.totals[fixedId] ?? 0;
-    panel[id] = boundedAttribute(id,scaledAttribute(base.raw[id] ?? 0, pct, fixed));
+    resolveCombat(panel,base.formulaBase??base.raw,id,adjustments.get(1000+id)??changes[1000+id]??0,
+      adjustments.get(2000+id)??changes[2000+id]??0,adjustments.get(id)??base.combatAdjustments?.[id]??0);
   }
   for (const bundle of bonuses) for (const id of Object.keys(bundle.attributes)) if (Number(id)<1000) panel[id]=boundedAttribute(id,panel[id]);
   return panel;
