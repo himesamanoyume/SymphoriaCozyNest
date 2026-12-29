@@ -329,6 +329,24 @@ const paths:Record<number,number[]>={101003:[1,2,3,4,5],101007:[1,2,3,4,4.1,4.2,
 const roots=new Map(raw.inventory.map(e=>[e.el,e]));
 const basicDamage=raw.tracks.filter(t=>t.enabled&&roots.get(t.el)?.type==='ConfigTDamageElementParams');
 const ms60=(f:number)=>Math.round(f*1000/60);
+// 普三和精准防御派生播放器1，二定弦星鸣派生3；3另带光减抗，不能只按同一攻击元素去重。
+const healingShots=[1,3].map(player=>{
+  const shots=raw.shots.filter(t=>t.skill===11200210&&t.enabled&&t.player===player);
+  const elements=raw.bulletElements.filter(t=>t.skill===11200210&&t.player===player).map(t=>t.el);
+  verify(same(elements,[112002116,...player===3?[112002416]:[],112002088,112002117,112002009])&&
+    rawLengths.get(11200210)?.get(player)===242&&same(shots.map(t=>[t.frame,t.delay,t.bullet]),
+      [35,98].flatMap(f=>Array.from({length:7},(_,i)=>[f,i*75,player===1?112002011:112002022]))),`艾妮丝第二型 ${player}`);
+  return {player,elements,shots};
+});
+const inputLinks=(skill:number,player:number,target:number)=>raw.bridges.filter(b=>b.skill===skill&&b.enabled&&b.player===player&&b.target===target)
+  .map(b=>[b.frame,b.end,b.index,b.offset,b.group,b.inputs,b.mode]);
+verify(same(inputLinks(11200203,0,11200210),[[89,101,1,0,0,'1','301']])&&same(inputLinks(11200249,1,11200210),[[55,214,1,0,0,'1','301']])&&
+  same(inputLinks(11200212,0,11200210),[[55,90,3,0,11,'1','311'],[90,294,3,0,11,'1','310']])&&
+  [1,3].every(i=>inputLinks(11200210,i,0).some(b=>same(b,[158,322,0,0,0,'A123','300']))),'艾妮丝重击输入窗口');
+verify(roots.get(112002009)?.damageType==='5'&&roots.get(112002009)?.formula===104&&roots.get(112002009)?.params[0]===30&&
+  roots.get(112002416)?.attr===69&&roots.get(112002416)?.params[0]===-800,'艾妮丝治疗与减抗');
+verify(same(roots.get(108001192)?.refs.filter((t:Ref)=>t.skill===10800110&&t.enabled&&t.player===1).map((t:Ref)=>t.frame),
+  [19,28,37,46,55,64,73,82,91,100,109,118,153,159,163,167]),'忒拉拉每击自疗');
 // 同一触发器还会在资源清单中重现。只认实际播放器路径；第二参数为零不足以选择播放器。
 const petCalls=raw.triggerSkills.filter(t=>raw.techniques.includes(t.skill)&&t.path.startsWith('player['));
 const callTuples=(id:number)=>petCalls.filter(t=>t.skill===id).map(t=>[t.target,t.param2,t.param3]).sort((a,b)=>a[2]-b[2]);
@@ -1673,7 +1691,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
+  healingShots,criticalDefense,lumiChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   nestedProperties,prankSelection,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});

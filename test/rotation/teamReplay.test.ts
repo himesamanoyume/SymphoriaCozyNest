@@ -144,6 +144,32 @@ it('直接注入与命中分开：艾妮丝首帧治疗产光，莉莉先产风�
   }
 });
 
+it('艾妮丝普三衔接第二型，星鸣走独立减抗入口；两轮各七发，旧轴无额外治疗',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'112002',level:100,grade:2,pet:null,equipment:[]}]);
+  const basic=actions.find(a=>a.kind==='普攻')!,echo=actions.find(a=>a.kind==='星鸣技')!;
+  const heavy=actions.find(a=>a.component.nativeElementId===112002116)!;
+  const regular=actions.find(a=>a.component.nativeElementId===112002078)!;
+  const effects=[{id:'heal',name:'治疗计数',kind:'damage' as const,scope:'team' as const,value:1,stacks:20,durationMs:0,trigger:{event:'heal' as const}}];
+  const input={actors,data:catalog.data,waves:targetWave(),effects,strict:true};
+  expect(regular.durationMs).toBe(4833);
+  expect(heavy.durationMs).toBe(4033);
+  const expected=[35,98].flatMap(frame=>Array.from({length:7},(_,i)=>Math.round(frame*1000/60)+75*i));
+  for(const first of [basic,echo])for(const segments of [[first,heavy,regular],replay([first,heavy,regular])]){
+    const r=simulateRotation({...input,segments});
+    expect(r.completed).toBe(true);
+    const hits=r.rows.filter(row=>row.calculations?.[0].result.component.nativeElementId===112002116);
+    const start=first===basic?2083:4900;
+    expect(hits.map(row=>row.timeMs)).toEqual(expected.map(t=>start+t));
+    expect(hits.map(row=>row.buffs.find(b=>b.name.includes('治疗计数'))?.stacks)).toEqual(Array(14).fill(1));
+    expect(r.rows.at(-1)?.buffs.find(b=>b.name.includes('治疗计数'))?.stacks).toBe(2);
+    expect(hits[0].chainMs).toBe(2633);
+    expect(hits[1].calculations![0].result.breakdown.element-hits[0].calculations![0].result.breakdown.element).toBeCloseTo(first===echo?.08:0);
+    expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(r.totalDamage);
+    expect(simulateRotation({...input,segments,maxMs:start+1632}).rows.filter(t=>t.category==='重击')).toHaveLength(7);
+  }
+  expect(simulateRotation({...input,segments:[basic,delayedCast(heavy,1)]}).rows.at(-1)?.startMs).toBe(4834);
+});
+
 it('诺诺两次独立到账，首击没有削韧加成，姬瑟贝露从入场起计时；手填一枚不补第二枚',()=>{
   for(const heroId of ['199003','112001']){
     const {actors}=assembleTeam(catalog,[{heroId,level:100,grade:2,pet:null,equipment:[]}]);

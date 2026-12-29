@@ -336,7 +336,8 @@ export function volleyTimes(d:DamageComponent,timing:RotationTiming,duration:num
   if (!track || !(timing.fps>0) || duration!==playerDuration(timing,track.player)) return;
   const times=track.shots.map(s=>Math.round(s.frame*1000/timing.fps)+s.delay);
   const flight=duration-times[times.length-1];
-  if (flight>0) return times.map(ms=>ms+flight);
+  // 艾妮丝两轮共十四发，与普三采用相同的近身估算。保留实际发射间隔，独立结算后摇。
+  if (flight>0) return track.element===112002116 ? times : times.map(ms=>ms+flight);
 }
 
 /** 西芙莉雅有两次独立付款，不能把全部印记行一起移到第一击。露米按响应广播
@@ -632,6 +633,8 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
   const ruby='rubyStage' in schedule&&schedule.rubyStage;
   // 组一 A 对应已切换的下一段。等本段最后一次判定完成，再允许消耗下一发。
   const windows:readonly BridgeWindow[]=ruby&&ruby<12 ? [{player,start:[24,24,32,24,24,32,18,18,28,18,37][ruby-1],end:[210,224,248,210,234,255,229,228,256,228,249][ruby-1],target:'10300201',index:ruby+1,inputs:'A'}]
+    : owner==='11200203'?[{player:0,start:89,end:101,target:'11200210',index:1,inputs:'1'}]
+    : owner==='11200210'&&player===1?[{player,start:158,end:322,inputs:'A123'}]
     : owner==='10900226'?[{player:0,start:55,end:198,inputs:'A123'}]
     : owner==='10100749'&&player===1?[{player,start:43,end:118,target:'10100703',index:0,inputs:'A123'}]
     : owner==='19900812'&&!player?[{player,start:60,end:245,inputs:'A123'}]
@@ -657,6 +660,7 @@ export function matchesBridge(w:BridgeWindow,next:RotationSegment) {
   const d=next.parts?.[0]?.component??next.component;
   if (next.source!=='hero' || next.delayMs || next.prerequisiteMissing || d.pickup || d.mark || d.secondary) return false;
   if(w.target==='10100705')return d.block==='10100701:2';
+  if(w.target==='11200210')return d.nativeSkillId===w.target&&volleyOf(d)?.player===w.index;
   if(w.target==='10300201'&&w.index&&w.index>=2)return d.rubyStage===w.index;
   if(w.target==='10100341')return d.launchHit?.skill==='10100341';
   if (w.target==='10100842') return d.nativeSkillId==='10100843' && d.balanceStage===w.index!+1;
