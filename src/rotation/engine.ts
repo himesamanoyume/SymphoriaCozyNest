@@ -1572,6 +1572,13 @@ export class RotationRunner {
     return Math.max(this.timeMs,due);
   }
 
+  /** 仅用于筛选值得保留的资源前缀，仍须由 step 验证前置、冷却、切人和实付。 */
+  canFund(action:RotationSegment) {
+    const energy=this.state.energy.get(action.actor);
+    const available=(action.energyPool??action.source)==='pet'?energy?.pet:energy?.hero;
+    return (available??0)+1e-9>=(action.energyCost??0) && this.enoughMarks(action,this.state.marks);
+  }
+
   /** 只预览确定性周期收入。施放时仍逐事件检查资源、换波和前置。 */
   energyWait(action:RotationSegment,limit:number,from=this.state.time,available?:number) {
     const cost=action.energyCost??0;
@@ -1648,7 +1655,8 @@ export class RotationRunner {
       (entry.def.recipient===undefined||entry.def.recipient===leader))ends.add(entry.beginsAt);
     const live=waveAlive(this.state,this.state.waveIndex);
     for (const enemy of live) {
-      if (enemy.alive && enemy.rageReduction && enemy.rageUntil && enemy.rageUntil>this.timeMs) ends.add(enemy.rageUntil);
+      if (enemy.alive && enemy.rageUntil && enemy.rageUntil>this.timeMs) ends.add(enemy.rageUntil);
+      for(const entry of enemy.debuffs.values())if(entry.beginsAt!==undefined&&entry.beginsAt>this.timeMs&&entry.beginsAt<=limit)ends.add(entry.beginsAt);
       if (enemy.alive&&enemy.broken&&enemy.brokenUntil>this.timeMs&&custom&&
         (custom.listens.has('restored')||[...custom.regular,...custom.critical].some(e=>e.condition==='intact'||e.condition==='broken'&&e.value<0)))ends.add(enemy.brokenUntil);
     }

@@ -142,6 +142,7 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     return [a.id,schedule ? eventTimes(schedule.owner,schedule.player,schedule.events.map(e=>e.at),cast) : [duration]];
   }));
   const beamWidth = Math.max(4, Math.min(64, input.beamWidth ?? 24));
+  const spenders=actions.filter(a=>a.energyCost||(a.parts??[a]).some(p=>Object.values(p.consume).some(Boolean)));
   const maxResults = Math.max(1, input.maxResults ?? 50);
   let evaluated = 0;
   let lastReason = '';
@@ -271,6 +272,17 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     // 另留一条本层累计伤害最高的分支，避免只看短时爆发而失去能在时限内完成的长动作。
     const mostDamage = expanded.reduce((a, b) => a.runner.totalDamage >= b.runner.totalDamage ? a : b);
     if (!beam.includes(mostDamage)) beam[beam.length - 1] = mostDamage;
+    // 同层的高伤前缀可能都缺同一笔费用。只为它们无法支付的动作留少量不同前缀，
+    // 先挑速率最高者，避免大量同质产印动作挤掉前面的速攻分支。
+    if(expanded.length>keep&&spenders.length&&depth<=32){
+      const capacity=keep+(depth<=3?3:1);
+      for(const spend of spenders){
+        if(beam.some(b=>b.runner.canFund(spend)))continue;
+        const prefix=expanded.find(b=>b.runner.earliestMs<bestKill&&b.runner.canFund(spend));
+        if(prefix)beam.push(prefix);
+        if(beam.length>=capacity)break;
+      }
+    }
     // 即时伤害为零的风刃、法阵等可能在下一击前就自行击杀。首层逐个检查；
     // 深层同一动作只复算被淘汰分支中评分最高的一条，不给每个前缀重放整段召唤。
     const checked=new Set<string>();

@@ -1061,6 +1061,31 @@ describe('排轴模拟', () => {
     expect(result.solutions[0].killTimeMs).toBe(100);
   });
 
+  it('窄束下保留能实际解锁后续施放的产印、回能和双资源前缀，与两步枚举一致',async()=>{
+    for(const resource of ['mark','energy','both']){
+      const opener=segment('grant',{skillId:'grant',durationMs:101,component:component('grant',1,1,{nativeElementId:resource==='mark'?undefined:99}),produce:resource==='energy'?{}:{火:1}});
+      const finisher=segment('spend',{skillId:'spend',durationMs:100,component:component('spend',600),energyCost:resource==='mark'?0:50,consume:resource==='energy'?{}:{火:1}});
+      const fillers=Array.from({length:6},(_,i)=>segment(`quick${i}`,{skillId:`quick${i}`,durationMs:100,component:component('quick',100+i)}));
+      const actions=[...fillers,opener,finisher];
+      const args={actors,effects:[],data,waves:[{id:'w',name:'测试',gapMs:0,enemies:[enemy('e',5000)]}],maxMs:201,strict:true};
+      const brute=actions.flatMap(a=>actions.map(b=>simulateRotation({...args,segments:[a,b]}))).filter(r=>r.killed);
+      expect(brute).toHaveLength(1);
+      const r=await solveRotation({...args,auto:true,segments:[],actions,beamWidth:4});
+      expect(r.solutions[0],resource).toMatchObject({killed:true,killTimeMs:brute[0].killTimeMs,order:['grant','spend']});
+    }
+  });
+
+  it('狂暴即使不改抗性，结束后也可解除条件减伤；求解比较到期和到期前一毫秒',async()=>{
+    const profile={hpBars:[1,1],rageStages:[{id:'bar',trigger:'bar' as const,barIndex:1,name:'转场',description:'',temporaryReduction:true,
+      rage:{skill:'test',durationMs:120,resistance:0,breakFloor:0,breakRate:10000}}]};
+    const waves=[{id:'w',name:'测试',gapMs:0,enemies:[enemy('boss',900,{maxHp:2000})]}];
+    const input={actors,data:{...data,enemyPhases:{boss:profile}},waves,maxMs:200,strict:true,
+      effects:[{id:'rage',name:'狂暴期间',kind:'damage' as const,scope:'team' as const,condition:'enraged' as const,value:-60,stacks:1,durationMs:0}]};
+    const a=segment('a',{durationMs:30,cooldownMs:300});
+    expect([89,90].map(delayMs=>simulateRotation({...input,segments:[{...a,delayMs}]}).killed)).toEqual([false,true]);
+    expect((await solveRotation({...input,actions:[a],auto:true,segments:[]})).solutions[0]).toMatchObject({killed:true,order:['wait:90:a'],killTimeMs:120});
+  });
+
   it('搜索保留短动作填充冷却，排除零时长、前置缺失和超时动作', async () => {
     const waves = [{ id: 'w', name: '测试', gapMs: 0, enemies: [enemy('e', 3000)] }];
     const bad = segment('bad', { prerequisiteMissing: '第一击' });
