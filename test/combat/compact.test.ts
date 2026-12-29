@@ -3,7 +3,7 @@ import { timelineCache } from '../../src/combat/engine/timeline';
 import { prepareAxis } from '../../src/logic/axis';
 import { applyBonuses, computeStats, scoringPanels } from '../../src/logic/stats';
 import { computeDamage, DEFAULT_TARGET } from '../../src/logic/damage';
-import { packPanel } from '../../src/logic/damageBatch';
+import { packPanel,packRequestsInto } from '../../src/logic/damageBatch';
 import { data, entries } from './fixtures/data';
 import { corrected } from './fixtures/symphoria';
 
@@ -41,6 +41,32 @@ it('编译属性序列保留浮点累加顺序，跨配装不共用基础值或�
     const expected = applyBonuses(base, bonuses, true);
     expect(apply(base, bonuses)).toEqual(expected);
     expect(apply(base, [])).toBe(base.totals);
+  }
+});
+
+it('折光表皮按光标签加基础强度的22%，不放大固定强度；光属性显示不能替代标签',()=>{
+  const hero=data.heroes.find(h=>h.id==='109002')!;
+  const bonus=[{name:'折光表皮',white:false,attributes:{'1229:38':2200,'21:301':600}}];
+  const extra=[{name:'基础',white:false,attributes:{1229:1000,2229:100}}];
+  const selection={level:100,equipment:[],favorability:0,grade:0};
+  const base=computeStats(data,hero,selection,extra);
+  expect(base.raw[229]).toBe(190);
+  const full=computeStats(data,hero,selection,[...extra,...bonus]);
+  const apply=scoringPanels();
+  for(const panel of [full.totals,apply(base,bonus),applyBonuses(base,bonus),applyBonuses(base,bonus,true),apply(full,extra),applyBonuses(full,extra,true)]){
+    const twice=panel[229]>400;
+    const plain=twice?428:309,light=twice?469.8:350.8;
+    const cases=[[109002040,'normal',light],[112002022,'normal',plain],[112002053,'normal',plain],[199008412,'true',light],[undefined,'overload',light],[undefined,'true',plain]] as const;
+    const requests=cases.map(([nativeElementId,type,value])=>{
+      const component={...entries(corrected)[2].component,type,nativeElementId,element:'光',nativeAction:undefined};
+      const req={component,panel,heroLevel:100,mods:{},target:DEFAULT_TARGET};
+      expect(packPanel(req).overload).toBeCloseTo(value,3);
+      expect(computeDamage(component,panel,100).breakdown.strength).toBeCloseTo(1+value/(type==='overload'?100:4000),4);
+      return req;
+    });
+    const out=new Float32Array(16*requests.length);
+    packRequestsInto(requests,out);
+    cases.forEach(([, ,value],i)=>expect(out[i*16+6]).toBeCloseTo(value,3));
   }
 });
 

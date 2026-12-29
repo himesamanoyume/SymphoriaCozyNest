@@ -62,10 +62,11 @@ it('中毒按100%穿透，不当作真实伤害；先前命中叠风舞只影响
   }
 });
 
-it('折光表皮只提高光超限，重复来源与正文不能再加一次', () => {
+it('折光表皮只提供一份带光标签的强度比例，不重复叠加正文增伤', () => {
   const team = ['107001', '107002'].map(heroId => ({ heroId, grade: 0, level: 100, equipment: [], pet: '500206' }));
   const ctx = collectTeamContext(data, team, pets, heroes, 0, builds);
-  expect(ctx.mods.overloadElement).toEqual({ 光: 22 });
+  expect(ctx.mods.overloadElement).toBeUndefined();
+  expect(ctx.bundles.filter(b=>b.attributes['1229:38']).map(b=>b.attributes['1229:38'])).toEqual([2200]);
   expect(ctx.mods.overloadDamage).toBeUndefined();
   expect(ctx.petBuffs.flat().filter(b => b.id === '5101311')).toHaveLength(1);
 });

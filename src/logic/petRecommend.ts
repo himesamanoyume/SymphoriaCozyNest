@@ -1,4 +1,4 @@
-import { ELEMENT_ATTR, hitTags } from './damage';
+import { ELEMENT_ATTR, hitTags, lightTagged } from './damage';
 import { petExtraEffects, petSkillEffects } from './petEffects';
 import { computePetPanel, defaultPetBuild, factorSlotKey, factorIndex, mutableFactors, shinyFactors, type PetBuild, type PetBuildData, type PetProfile } from './petBuild';
 import { petTeamBuffs, type BuffParseOptions, type PetSkillData } from './team';
@@ -14,10 +14,11 @@ export function trainingAxes(pet: PetSkillData, profile: PetProfile): string[] {
 
 function relevance(d: DamageComponent, id: string): number {
   if(id.startsWith('21:'))return Number(hitTags(d).includes(Number(id.slice(3))));
+  if(id==='1229:38'&&!lightTagged(d))return 0;
   const basis = d.basis === 'ATK' ? '1' : d.basis === 'DEF' ? '3' : '5';
   if (id === `100${basis}` || id === '21' || id === '29' || id === ELEMENT_ATTR[d.element]) return d.type === 'true' && id !== `100${basis}` ? 0 : 1;
   if (id === `200${basis}`) return 7;
-  if (id === '1229' || id === '2229') return d.type === 'overload' ? 1 : 0.15;
+  if (id === '1229' || id === '1229:38' || id === '2229') return d.type === 'overload' ? 1 : 0.15;
   if (id === '231') return d.type === 'overload' ? 1 : 0;
   if (id === '7' || id === '8') return d.type === 'normal' && d.canCrit ? 0.5 : 0;
   return 0;

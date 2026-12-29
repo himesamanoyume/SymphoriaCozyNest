@@ -34,6 +34,7 @@ export const CATEGORY_ATTR: Record<string, string> = {
 // 21 的非零字典键与 125～134 分开保管。到具体命中才读取，同一面板可以服务不同动作和附伤。
 export const taggedDamageNames:Readonly<Record<string,string>>={
   '21:300':'普攻增伤','21:301':'重击增伤','21:302':'星鸣技增伤','21:303':'星决技增伤','21:310':'奇波特技增伤',
+  '1229:38':'光标签强度',
 };
 const emptyTags:readonly number[]=[];
 const fallbackTags:Readonly<Record<string,readonly number[]>>={普攻:[300],重击:[301],星鸣技:[302],星决技:[303],奇波特技:[310]};
@@ -46,8 +47,17 @@ export function hitTags(d:DamageComponent):readonly number[]{
 }
 export function damageAmplification(d:DamageComponent,panel:Record<string,number>){
   let value=panel[21]||0;
-  for(const tag of hitTags(d))value+=panel[`21:${tag}`]||0;
+  for(const tag of hitTags(d))if(tag!==38)value+=panel[`21:${tag}`]||0;
   return boundedAttribute('21',value);
+}
+
+export function lightTagged(d:DamageComponent){
+  if(d.mark||d.markParent)return d.type==='overload'&&primaryElement(d.element)==='光';
+  if(d.nativeElementId&&damageTags[d.nativeElementId])return damageTags[d.nativeElementId].includes(38);
+  return primaryElement(d.element)==='光'&&d.type!=='true';
+}
+export function hitMastery(d:DamageComponent,panel:Record<string,number>){
+  return panel['229:38']!==undefined&&lightTagged(d)?panel['229:38']:boundedAttribute('229',panel[229]||0);
 }
 
 /** 当前限定暴击、削韧和防护的条款只分普攻和重击。多标签按命中键判定。 */
@@ -351,7 +361,7 @@ export function damageScalars(
 
   // 超限强度
   // computeStats 已把百分比与固定点数折算进总超限强度。
-  const overloadValue = boundedAttribute(ATTR_IDS.overload,totals[ATTR_IDS.overload] || 0);
+  const overloadValue = hitMastery(component,totals);
   const normalStrength = 1 + overloadValue / strengthEstimate.normal;
   const overloadStrength = Math.max(1, 1 + overloadValue / strengthEstimate.overload);
   // 目标易伤：敌方「受到的伤害提高 X%」，独立乘区（真实伤害不吃，与批量/着色器一致）。

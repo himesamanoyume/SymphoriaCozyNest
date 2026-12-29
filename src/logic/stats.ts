@@ -190,6 +190,11 @@ function scaledAttribute(base: number, pct: number, fixed: number) {
   return Math.fround(Math.fround(base * Math.fround(1 + pct / 1e4)) + fixed);
 }
 
+// 折光表皮加到百分比项，不能放大固定强度。按命中选择本值，常驻面板保持原值。
+function lightMastery(panel:Record<string,number>,raw:Record<string,number>,pct=panel[1229]??0,fixed=panel[2229]??0){
+  if(panel['1229:38'])panel['229:38']=boundedAttribute('229',scaledAttribute(raw[229]??0,pct+panel['1229:38'],fixed));
+}
+
 function resolveAttr(
   raw: Record<string, number>,
   attr: { id: string; groupType: number; baseId: string | null },
@@ -435,6 +440,7 @@ export function computeStats(
   }
 
   for(const key of tagFields)if(raw[key])totals[key]=raw[key];
+  lightMastery(totals,raw);
   if (preparedGear?.shared) {
     const own = axisSources.findIndex(s => s.id === preparedGear.shared!.id);
     if (own < 0) axisSources.push(preparedGear.shared);
@@ -509,7 +515,9 @@ export function scoringPanels() {
         if (fields[i] === 2000 + id) fixed += amounts[i];
       }
       panel[id] = scaledAttribute(base.raw[id] ?? 0, pct, fixed);
+      if(id===229)lightMastery(panel,base.raw,pct,fixed);
     }
+    if(panel['1229:38']&&panel['229:38']===undefined)lightMastery(panel,base.raw,base.totals[1229],base.totals[2229]);
     for (const field of fields) if (field<1000) panel[field]=boundedAttribute(String(field),panel[field]);
     for (const id of scaled) panel[id]=boundedAttribute(String(id),panel[id]);
     return panel;
@@ -534,6 +542,8 @@ export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[], 
       if (id === '1229' || id === '2229') affected.add('229');
     }
   }
+  if(panel['1229:38'])lightMastery(panel,base.raw,adjustments?.get('1229')??panel[1229]??base.totals[1229],
+    adjustments?.get('2229')??panel[2229]??base.totals[2229]);
   for (const id of affected) {
     const pctId = String(1000 + Number(id)), fixedId = String(2000 + Number(id));
     const pct = adjustments?.get(pctId) ?? panel[pctId] ?? base.totals[pctId] ?? 0;

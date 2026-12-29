@@ -182,7 +182,7 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
         const [,source,id,path,state,,,text]=line.split('\t');
         const el=damageNodes.get(`${source}:${id}:${path}`);
         if(el&&state==='OK'){
-          const tags=Object.values(fields(text)).map(Number).filter(n=>n>=300&&n<=303||n===310);
+          const tags=Object.values(fields(text)).map(Number).filter(n=>n===38||n>=300&&n<=303||n===310);
           if(damageTags[el])assert.deepEqual(damageTags[el],tags,`伤害标签冲突 ${el}`);
           damageTags[el]=tags;
         }

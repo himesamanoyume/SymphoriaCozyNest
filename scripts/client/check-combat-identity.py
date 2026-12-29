@@ -541,6 +541,14 @@ def verify_framework(root, methods, tables):
                 (0x76209ff,0x181e980),(0x7620a13,0x3cbde30),(0x7620a28,0x7d0a380),(0x7620a42,0x54d0),
                 (0x68ca800,0x68d1210),(0x68ca9f0,0x68d1210)]: operation(addr,'call',hex(target))
         operation(0x3cbde84,'mov','edx, 0x5c')
+        operation(0x189a91f,'mov','dword ptr [rdi + 0xe4], ebx')
+        operation(0x1e063c8,'mov','dword ptr [rax + 0xe4], 0xe5')
+        operation(0x68ca7e3,'call','0x68c4c80')
+        operation(0x68ca7f6,'mov','rdx, rsi')
+        operation(0x68ce085,'call','0x68c4c80')
+        operation(0x68ce09e,'mov','rdx, rsi')
+        operation(0x68ce0a3,'call','0x68d1210')
+        operation(0x1e06920,'mov','dword ptr [rax + 0x114], 0xe7')  # 231 is overload crit, not mastery
         operation(0x762093f,'mov','rcx, qword ptr [rdi + 0x170]')
         operation(0x181e9c1,'mov','rax, qword ptr [rbx + 0x170]')
         operation(0x7620a3d,'mov','edx, eax')

@@ -447,7 +447,7 @@ for(const [id,trigger] of [[50029301,500293101],[50029401,500294001],[50029501,5
 const directFrames=(el:number,skill:number,player=0)=>refs(el,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route)).map(r=>r.frame);
 const tagProperties=raw.inventory.filter(e=>e.propertyTags?.length).map(e=>({el:e.el,row:e.row,attr:e.attr,tags:e.propertyTags,
   time:e.time,condition:e.condition,refs:e.refs.filter((r:Ref)=>r.enabled).map((r:Ref)=>[r.skill,r.player,r.frame,r.slot,r.removeOnEnd,r.route]),
-  source:e.el<20000000?'灵子':e.el<100000000?'特性或因子':e.el<199999000?'角色':e.el<200000000?'装备':'其他战斗资源'}));
+  source:e.el<20000000?'灵子':e.el<100000000||e.el>=510000000?'特性或因子':e.el<199999000?'角色':e.el<200000000?'装备':'其他战斗资源'}));
 verify(tagProperties.length===61&&new Set(tagProperties.map(e=>e.el)).size===61,'独立标签属性名册');
 for(const [tag,...ids] of [[300,103002292,103002434,19009002],[301,101007404,101007226,107003412,109002400,112002418,112002409,199003413,19001008,19002802,19006506,19006602,19006702,19010107],
   [310,533812003,533814001],[307,101010224,109001316,107001262]])for(const id of ids){
@@ -456,10 +456,14 @@ for(const [tag,...ids] of [[300,103002292,103002434,19009002],[301,101007404,101
 for(const [id,a,b] of [[199999184,300,301],[199999185,302,303],[19004601,302,303],[199999089,307,308],[199999108,307,308]])
   verify(object(id).attr===21&&same(object(id).propertyTags,[a,b]),`多标签增伤 ${id}`);
 const tagNodes=raw.inventory.filter(e=>e.type==='ConfigTDamageElementParams'&&e.types&&damageTags[e.el]);
-for(const e of tagNodes)verify(same(e.types.filter((n:number)=>[300,301,302,303,310].includes(n)),damageTags[e.el]),`逐击标签 ${e.el}`);
+for(const e of tagNodes)verify(same(e.types.filter((n:number)=>[38,300,301,302,303,310].includes(n)),damageTags[e.el]),`逐击标签 ${e.el}`);
 verify(new Set(tagNodes.map(e=>e.el)).size===Object.keys(damageTags).length,'逐击标签去重范围');
 for(const [el,e] of Object.entries(formulas.elements) as [string,{tags?:number[]}][])if(e.tags&&+el>=100000000&&+el<200000000)
-  verify(same(e.tags.filter(n=>[300,301,302,303,310].includes(n)),damageTags[+el]),`独立元素表标签 ${el}`);
+  verify(same(e.tags.filter(n=>[38,300,301,302,303,310].includes(n)),damageTags[+el]),`独立元素表标签 ${el}`);
+const prism=object(510131101);
+verify(prism.attr===229&&prism.mode==='2'&&prism.formula===3&&prism.condition===1&&prism.params[0]===2200&&prism.time==='-1'&&
+  same(prism.propertyTags,[38])&&same(directFrames(510131101,5101311),[0])&&object(997).types.includes(38)&&!object(996).types.includes(38)&&
+  damageTags[109002040].includes(38)&&!damageTags[112002022].includes(38)&&!damageTags[112002053].includes(38),'折光表皮：光标签强度与元素显示差异');
 const petTagIds=unique(Object.values(data.petTechniques??{}).flatMap(levels=>levels.flatMap(l=>l.parts.map(p=>p.nativeElementId!))));
 const untaggedPet=petTagIds.filter(el=>!damageTags[el]?.includes(310)).sort((a,b)=>a-b);
 verify(petTagIds.length===295&&petTagIds.every(el=>damageTags[el])&&same(untaggedPet,[500186002,500220002,500639002,500639007]),'奇波逐击特技标签');

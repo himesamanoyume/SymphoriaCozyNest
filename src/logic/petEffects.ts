@@ -185,7 +185,7 @@ for (const [id,element,amount,duration] of [['50018001','暗',4.5,16],['50018101
 
 const extraEffects: Record<string, EffectSource> = {
   '5101311': { id: '5101311', label: '折光表皮', reference: 'pet-builds:traits:5101311', text: '', effects: [
-    { kind: 'overloadElement', target: party, element: '光', amount: 22 },
+    { kind: 'attribute', target: party, attribute: '1229:38', amount: 2200 },
   ] },
   '531019': { id: '531019', label: '心理阴影', reference: 'pet-builds:factors:531019', text: '', effects:
     Array.from({ length: 10 }, (_, i) => ({ kind: 'attribute', target: petSelf, attribute: String(51 + i), amount: -50, maxStacks: 5, duration: 8 })) },

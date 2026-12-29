@@ -1,4 +1,4 @@
-import { ELEMENT_ATTR, ATTR_IDS, hitTags, taggedDamageNames } from "./damage";
+import { ELEMENT_ATTR, ATTR_IDS, hitTags, lightTagged, taggedDamageNames } from "./damage";
 import type { DamageComponent } from "./skills";
 import type { StatsResult } from "./stats";
 import type { LoadoutData } from "./loadout";
@@ -149,13 +149,14 @@ export function explainDamage(
     ]),
     generic: uniqueTop([
       ...contributionsOf(stats, attributes, ATTR_IDS.damageBonus, "pct", " · 伤害增幅"),
-      ...hitTags(component).flatMap(tag=>contributionsOf(stats,attributes,`21:${tag}`,'pct',` · ${taggedDamageNames[`21:${tag}`]}`)),
+      ...hitTags(component).filter(tag=>tag!==38).flatMap(tag=>contributionsOf(stats,attributes,`21:${tag}`,'pct',` · ${taggedDamageNames[`21:${tag}`]}`)),
       ...fromMods(allEntries, "damage"),
       ...fromMods(allEntries, 'mitigationReduction').map(c=>({...c,label:`${c.label} · 敌方通用伤害减免降低`})),
       ...(isOverload ? fromMods(allEntries, "overloadDamage") : []),
       ...(isOverload ? fromMods(allEntries, "overloadElement", element) : []),
     ]),
-    strength: uniqueTop(contributionsOf(stats, attributes, ATTR_IDS.overload, "flat", "")),
+    strength: uniqueTop([...contributionsOf(stats, attributes, ATTR_IDS.overload, "flat", ""),
+      ...(lightTagged(component)?contributionsOf(stats,attributes,'1229:38','pct',' · 光标签强度'):[])]),
     vulnerability: uniqueTop([
       ...allEntries
         .filter((entry) => entry.kind === "vulnerability" && (!entry.element || entry.element === element))

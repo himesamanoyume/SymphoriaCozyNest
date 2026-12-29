@@ -162,6 +162,18 @@ it('诺诺两次独立到账，首击没有削韧加成，姬瑟贝露从入场�
   }
 });
 
+it('折光表皮跨角色给光标签增加强度，重复携带不叠，普通增伤乘区不变',()=>{
+  for(const copies of [0,1,2]){
+    const {actors,actions,replay}=assembleTeam(catalog,['109002','107001'].map((heroId,i)=>({heroId,level:100,grade:0,pet:i>=2-copies?'500206':null,equipment:[]})));
+    const heavy=actions.find(a=>a.component.nativeElementId===109002040)!;
+    for(const segments of [[heavy],replay([heavy])]){
+      const calc=simulateRotation({actors,data:catalog.data,waves:targetWave(),segments,effects:[],strict:true}).rows[0].calculations![0];
+      expect(calc.result.breakdown.strength).toBeCloseTo(1+(calc.panel[229]+(copies?actors[0].buffs!.stats.raw[229]*0.22:0))/4000,6);
+      expect(calc.result.breakdown.generic).toBe(1);
+    }
+  }
+});
+
 it('米蒂满蓄先产雷与授强度，第4帧清蓄电；命中才有追猎，闪电球不继承重击增伤',()=>{
   const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108003',level:100,grade:6,pet:null,equipment:[]}]);
   const ult=actions.find(a=>a.kind==='星决技')!,full=actions.find(a=>a.component.nativeElementId===108003126)!;
