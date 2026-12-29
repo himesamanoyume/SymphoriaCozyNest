@@ -40,7 +40,8 @@ export function techniqueFactor(factors: readonly FactorDef[], supply?: PriorSup
   if (rule.prior && !supply?.[rule.prior === '雷' ? 'thunder' : rule.prior]) return;
   return {
     name: factor.name,
-    opening: factor.id === '536005' ? { 7: 380 * Math.min(5, 1 + (facts?.priorTechniques ?? 0)) } : rule.opening,
+    opening: rule.opening,
+    after: factor.id==='536005'?{seconds:30,limit:5}:/^53205[012]$/.test(factor.id)?{seconds:8,limit:1}:undefined,
     limit: rule.perContact ? 20 : rule.tenth ? 10 : 0,
     attack(contacts: number) {
       if (rule.perContact) return Math.min(20, contacts) * rule.perContact;

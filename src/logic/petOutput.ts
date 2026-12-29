@@ -2,7 +2,7 @@ import type { DamageComponent } from './skills';
 import { computePetPanel, defaultPetBuild, selectedFactors, type PetBuild, type PetBuildData } from './petBuild';
 import { petTechniques, type PetSkillData } from './team';
 import { petProgram } from '../combat/rules/petProgram';
-import { petCondition } from '../combat/rules/petConditions';
+import { petCondition, petStartPenalties } from '../combat/rules/petConditions';
 import { computeDamage, mergeTeamMods, type TargetProfile, type TeamMods } from './damage';
 import type { PetProgram } from '../combat/rules/petProgram';
 import { directPetResult, directPetExpectation } from '../combat/rules/petSecondary';
@@ -13,8 +13,8 @@ import { petStates } from '../combat/rules/petStates';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, targetMods, type EffectContext, type EffectSource } from './effects';
 import { petEffectAt, petEffectGroup, petExtraEffects } from './petEffects';
-import { addPetAttributes, insightLabel, luckyLabel, openingBranches, type PetOpening } from '../combat/rules/petOpening';
-import { ailmentContacts, contactLayers, heatContact, luckyHits, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
+import { addPetAttributes, insightLabel, luckyAttributes, luckyLabel, luckyProbability, openingBranches, type PetOpening } from '../combat/rules/petOpening';
+import { ailmentContacts, contactLayers, cycleImpact, heatContact, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
 
 export function petTechniqueDamage(pet: PetSkillData, facts?: PetOpening['facts']): DamageComponent[] {
   return techniqueParts(petTechniques(pet)[0], facts);
@@ -89,7 +89,7 @@ export function evaluatePetTechnique(
   }
   const supply=earlyThunder?{mark:true,thunder:true,ailment:!!opening.supply?.ailment}:opening.supply;
   const factor = techniqueFactor(panel.factors, supply, opening.facts);
-  if (factor?.opening) addPetAttributes(panel.totals, panel.base, factor.opening);
+  if (factor?.opening&&!factor.after) addPetAttributes(panel.totals, panel.base, factor.opening);
   const bleed=bleedTiming[skill.id];
   const claw=traits.some(t=>t.id==='5101204');
   const dotTimes=traits.some(t=>contactDots.has(t.id))?ailmentContacts(skill.id,segments):undefined;
@@ -102,10 +102,11 @@ export function evaluatePetTechnique(
   const startMs=Math.round((opening.facts?.elapsed??0)*1000);
   const initialHeat=heat?petCondition('520168',opening.facts)?.attributes?.[7]??0:0;
   const lucky=panel.factors.some(f=>f.id==='533824');
-  if(lucky)labels.set('533824',luckyLabel);
+  const priorCasts=opening.facts?.priorTechniques??0;
+  const priorLuck=priorCasts+(opening.facts?.normalCasts??0);
+  const penalties=panel.factors.filter(f=>petStartPenalties[f.id]);
   if(labels.has('5101642'))labels.set('5101642',insightLabel);
   const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
-  const withoutLucky=lucky?branches.filter(b=>!b.applied.includes('533824')).reduce((n,b)=>n+b.probability,0):1;
   const prank = opening.facts?.randomDebuff && panel.factors.some(f => f.id === '533802')
     ? petCondition('533802', opening.facts)?.debuff : undefined;
   const targetAtCast = targetFor;
@@ -126,7 +127,7 @@ export function evaluatePetTechnique(
     ...priorDebuffs.filter(b => b.vulnerability?.all || b.vulnerability?.mitigationReduction || b.defenseReduction || b.flatDefenseReduction || segments.some(s => b.vulnerability?.elements[s.element] || b.vulnerability?.resistanceReduction?.[s.element]))
       .map(b => `队友奇波 · ${b.source} · ${b.title}`),
     ...b.applied.map(id => labels.get(id) ?? id), ...(Object.keys(own).length ? [skill.title] : []),
-    ...(prior ? [prior.label] : []), ...(factor?.opening ? [factor.name] : []),
+    ...(prior ? [prior.label] : []), ...(factor?.opening&&!factor.after ? [factor.name] : []),
     ...(earlyThunder&&labels.has('5101620')?[`${labels.get('5101620')}（首击前获得雷印记）`]:[]),
     ...(payment?.criticalBonus ? [`消耗木印记，暴击伤害+${payment.criticalBonus / 100}%`] : []),
     ...(prank ? [`捣蛋鬼 · ${prank === 'defense' ? '目标防御降低480' : prank === 'attack' ? '目标攻击降低260' : '全属性易伤10%'}`] : []),
@@ -140,6 +141,31 @@ export function evaluatePetTechnique(
   // 三种放电在第二次实际接触时付款；水共鸣在第 101 帧付款，剩三击。
   const thunder=payment?.element==='雷'?personalResonance('雷',payment.count):undefined;
   const paidAt=payment ? petPaymentContacts[skill.id] : undefined;
+  // 事件 5 从起手算八秒；事件 6 只能作用于停止后的命中。未给出前序时刻时按起手仍有效估算。
+  // 直接框都在八秒以内，按同帧先命中再结束；七个离体周期单独使用发射和停止时钟。
+  const windowAt=(part:DamageComponent,hit:number)=>{
+    const time=cycleImpact(skill!.id,part,hit),at=time?.at??0,after=time?.after??-1;
+    const attempts=lucky?(at<10000?priorLuck:0)+Number(after>=0&&after<10000):0;
+    const count=factor?.after?Math.min(factor.after.limit,(at<factor.after.seconds*1000?priorCasts:0)+Number(after>=0&&after<factor.after.seconds*1000)):0;
+    return {attempts,count,penalty:!!penalties.length&&at<8000};
+  };
+  const timed=(part:DamageComponent,hit:number)=>{
+    const {attempts,count,penalty}=windowAt(part,hit);
+    const attributes:Record<string,number>[]=[],names:string[]=[];
+    if(penalty)for(const f of penalties){attributes.push(petStartPenalties[f.id]);names.push(f.name);}
+    if(count&&factor?.opening){for(let i=0;i<count;i++)attributes.push(factor.opening);names.push(factor.name);}
+    const chance=luckyProbability(attempts);
+    return branches.flatMap((branch,i)=>{
+      const base=attributes.length?{...branch.panel}:branch.panel;
+      for(const a of attributes)addPetAttributes(base,panel!.base,a);
+      const labels=names.length?[...branchLabels[i],...names]:branchLabels[i];
+      const plain={panel:base,labels,applied:branch.applied,probability:branch.probability*(1-chance)};
+      if(!chance)return [plain];
+      const boosted={...base};
+      addPetAttributes(boosted,panel!.base,luckyAttributes);
+      return [plain,{...plain,panel:boosted,labels:[...labels,luckyLabel],probability:branch.probability*chance}];
+    });
+  };
   for (const [index, segment] of segments.entries()) {
     const target = targetAtCast(segment.element);
     if ((skill.id === '50013001' && index===1 || skill.id==='50013101' && !index)) {
@@ -153,14 +179,20 @@ export function evaluatePetTechnique(
     if (skill.id === '50005601' && nextStage) for (const branch of branches) {
       addPetAttributes(branch.panel, panel.base, { 7: 500 });
     }
-    const activeHits=lucky?luckyHits(skill.id,segment):segment.hits;
     for (let left = segment.hits; left > 0;) {
       const offset=heat?heatContact(skill.id,segment,segment.hits-left):undefined;
       const heatDelta=(ms:number)=>(petCondition('520168',{elapsed:(startMs+ms)/1000})?.attributes?.[7]??0)-initialHeat;
       const delta=offset===undefined?0:heatDelta(offset);
       const crosses=offset!==undefined && left>1 && heatDelta(heatContact(skill.id,segment,segment.hits-1)??offset)!==delta;
-      const remaining=activeHits-(segment.hits-left);
-      const group = claw || dotTimes || contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : remaining>0?Math.min(left,remaining):left;
+      const hit=segment.hits-left;
+      let group = claw || dotTimes || contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : left;
+      if(group>1&&(lucky||factor?.after||penalties.length)&&cycleImpact(skill.id,segment,hit)){
+        const current=windowAt(segment,hit);
+        for(let n=1;n<group;n++){
+          const next=windowAt(segment,hit+n);
+          if(next.attempts!==current.attempts||next.penalty!==current.penalty||next.count!==current.count){group=n;break;}
+        }
+      }
       const hits=bleed&&contacts<bleed.contacts?Math.min(group,bleed.contacts-contacts):group;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
       let mods = initial;
@@ -180,10 +212,7 @@ export function evaluatePetTechnique(
         contactAttributes.push(resolvedAttributes(effect, ctx));
         mods = mergeTeamMods(mods, onContact(effect, layers));
       }
-      // 同一次施放只抽一次。过期后合并回未触发分支，保留其余独立抽样与全部周期命中。
-      const expired=lucky&&remaining<=0;
-      const outcomes = branches.flatMap((branch, i) => {
-        if(expired&&branch.applied.includes('533824'))return [];
+      const outcomes = timed(segment,hit).flatMap(branch => {
         const applyShadow=afterBleed&&shadow&&!branch.applied.includes('5101615');
         const applyAmbush=afterBleed&&ambush&&!branch.applied.includes('536019');
         const totals = contactAttributes.length||applyShadow||applyAmbush ? { ...branch.panel } : branch.panel;
@@ -191,10 +220,10 @@ export function evaluatePetTechnique(
         if(applyAmbush)addPetAttributes(totals,panel.base,{21:2000});
         for (const attrs of contactAttributes) addPetAttributes(totals, panel.base, attrs);
         const result = directPetResult(component, totals, panel.level, target, mods);
-        const applied=applyShadow||applyAmbush?[...branchLabels[i],...applyShadow?[shadow.title]:[],...applyAmbush?[ambush.name]:[]]
-          :delta && heat && !initialHeat?[...branchLabels[i],heat]:branchLabels[i];
+        const applied=applyShadow||applyAmbush?[...branch.labels,...applyShadow?[shadow.title]:[],...applyAmbush?[ambush.name]:[]]
+          :delta && heat && !initialHeat?[...branch.labels,heat]:branch.labels;
         return [{ result, labels: factor && bonus ? [...applied, `${factor.name} · 攻击力+${bonus / 100}%`] : applied,
-          probability: expired ? branch.probability/withoutLucky : branch.probability }];
+          probability: branch.probability }];
       });
       const damage = directPetExpectation(outcomes,hits) * times;
       parts.push({ component, damage, outcomes });
@@ -223,7 +252,9 @@ export function evaluatePetTechnique(
   // 同一付款的超限和灼烧读取付款命中刚结束时的层数；收割、其他附伤读取末击后的层数。
   function afterContacts(count:number) {
     let mods=initial;
-    const states=branches.map(({panel:basePanel,probability},i)=>({panel:{...basePanel},probability,labels:branchLabels[i]}));
+    let hit=Math.max(0,count-1);
+    const part=segments.find(s=>{if(hit<s.hits)return true;hit-=s.hits;return false;})??segments[0];
+    const states=timed(part,hit).map(({panel:basePanel,probability,labels})=>({panel:{...basePanel},probability,labels}));
     for (const effect of triggers) {
       const layers=contactLayers(effect.id,count,segments);
       if (!layers) continue;

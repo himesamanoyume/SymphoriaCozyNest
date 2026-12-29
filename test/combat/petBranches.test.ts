@@ -20,25 +20,27 @@ it('潜行系列轴首未高热，水伤和替换火伤不会同时结算；蒜�
   expect(petTechniqueDamage(pets['500897']).map(p => [p.hitFrames?.[0],p.hits,p.ratio])).toEqual([[128,1,166.1],[181,1,221.5],[235,1,166.1]]);
 });
 
-it('同一施放的两段共用聪慧眼神和闪光因子概率分支，不把概率增益当成必定触发', () => {
+it('聪慧眼神在起手预检，幸运在动作停止后才抽取，前序技能可以提供一次幸运', () => {
   const { parts } = run('500933', {}, '533824');
   expect(parts.map(p=>p.component.nativeElementId)).toEqual([500933000,500933000,500933005,500933005,500933006,...Array(4).fill(500933001)]);
   for (const { outcomes, damage } of parts) {
-    const successes=Array.from({length:10000},(_,n)=>n).filter(n=>n>9000).length;
     const pass=Array.from({length:10000},(_,n)=>n).filter(n=>n<=Math.fround(Math.fround(2000/10000)*10000)).length;
-    expect(outcomes.map(o=>Math.round(o.probability*1e8))).toEqual([(10000-pass)*(10000-successes),(10000-pass)*successes,pass*(10000-successes),pass*successes]);
-    expect(outcomes.map(o => o.labels.length)).toEqual([1, 2, 2, 3]);
-    expect(outcomes[2].labels.join('')).toContain('聪慧眼神');
-    expect(outcomes[1].result.critMultiplier - outcomes[0].result.critMultiplier).toBeCloseTo(0.3);
-    expect(outcomes[1].result.breakdown.strength - outcomes[0].result.breakdown.strength)
-      .toBeCloseTo(petOutputPanel(builds, '500933')!.base['229'] * 0.3 / 4000);
-    expect(outcomes[2].result.breakdown.generic).toBe(outcomes[0].result.breakdown.generic);
-    expect(outcomes[2].result.breakdown.base-outcomes[0].result.breakdown.base).toBeCloseTo(petOutputPanel(builds,'500933')!.base[1]*0.2*outcomes[0].result.component.ratio/100,2);
+    expect(outcomes.map(o=>Math.round(o.probability*1e4))).toEqual([10000-pass,pass]);
+    expect(outcomes.map(o => o.labels.length)).toEqual([1, 2]);
+    expect(outcomes[1].labels.join('')).toContain('聪慧眼神');
+    expect(outcomes[1].result.breakdown.generic).toBe(outcomes[0].result.breakdown.generic);
+    expect(outcomes[1].result.breakdown.base-outcomes[0].result.breakdown.base).toBeCloseTo(petOutputPanel(builds,'500933')!.base[1]*0.2*outcomes[0].result.component.ratio/100,2);
     const hits=outcomes[0].result.component.hits;
     expect(damage).toBe(hits*Math.round(outcomes.reduce((n,o)=>n+o.probability*(o.result.expected/hits),0)));
     expect(damage).toBeGreaterThan(outcomes[0].result.expected);
-    expect(damage).toBeLessThan(outcomes[3].result.expected);
+    expect(damage).toBeLessThan(outcomes[1].result.expected);
   }
+  const build={...defaultPetBuild(builds.pets['500933']),shiny:true,shinyFactor:'533824'};
+  const {outcomes}=evaluatePetTechnique(builds,'500933',pets['500933'],build,()=>DEFAULT_TARGET,
+    {attributes:{},allElement:0,facts:{normalCasts:1}}).parts[0];
+  expect(outcomes.map(o=>Math.round(o.probability*1e8))).toEqual([7999*9001,7999*999,2001*9001,2001*999]);
+  expect(outcomes[1].result.critMultiplier-outcomes[0].result.critMultiplier).toBeCloseTo(.3);
+  expect(outcomes[1].result.breakdown.strength-outcomes[0].result.breakdown.strength).toBeCloseTo(petOutputPanel(builds,'500933')!.base[229]*.3/4000);
 });
 
 it('角斗重锤先按永久面板缩放，再加首领与破架势条件，不能把自身增益发给其他元素搭档', () => {

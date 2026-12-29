@@ -1299,11 +1299,12 @@ it('灵光狂闪由零时效果赋予自身和搭档，超级智慧仅作用于�
     }
     expect(first.calculations![0].outcomes![1].probability).toBe(0.2001);
     expect(hit.calculations![0].outcomes).toBeUndefined();
-    expect(hit.buffs.find(b=>b.id.startsWith(`petCast:0:${pet.skillId}:`))?.remainingMs).toBe(16000+first.timeMs-hit.timeMs);
+    expect(hit.buffs.find(b=>b.id.startsWith(`petCast:0:${pet.skillId}:`))?.remainingMs).toBe(16000-hit.timeMs);
     expect(result.rows.find(t=>t.skillId===basic.skillId)!.buffs.some(b=>b.id.includes(`:${pet.skillId}:`))).toBe(true);
     const free={...pet,cooldownMs:0,energyCost:0,hitCooldownMs:undefined};
     for(const elapsed of [15999,16000]){
-      const next=run([free,{...free,delayMs:elapsed-free.durationMs}]).rows.find(t=>t.startMs>0)!;
+      const next=run([free,{...free,delayMs:elapsed-free.durationMs-(id==='500932'?Math.round(55*1000/190):517)}]).rows.find(t=>t.startMs>0)!;
+      expect(next.timeMs).toBe(elapsed);
       expect(next.calculations![0].outcomes![1].probability).toBeCloseTo(elapsed===16000?0.2001:1-0.7999**2,12);
       expect(next.calculations![0].panel[8]).toBe((base[8]??0)+1500);
     }
@@ -1739,7 +1740,7 @@ it('灵狐合击起手只得一层缘，蓄能结晶在特技结束后才交给�
 it('概率因子在十秒内延续到合击和周期命中，不复用聪慧眼神的特技专属分支',()=>{
   const {open,joint,pet,strike,run}=example('500932',undefined,'533824');
   expect(strike(open,joint).outcomes).toBeUndefined();
-  expect(run([pet]).rows[0].calculations![0].outcomes).toHaveLength(4);
+  expect(run([pet]).rows[0].calculations![0].outcomes).toHaveLength(2);
   const branches=strike(pet,joint).outcomes!;
   expect(branches).toHaveLength(2);
   expect(branches[1].probability).toBeCloseTo(999/10000,10);

@@ -16,7 +16,7 @@ import {solveRotation} from '../../src/rotation/solve';
 import {computeDamage,DEFAULT_TARGET,enemyBreakBonus} from '../../src/logic/damage';
 import {executeComponent} from '../../src/logic/petOutput';
 import {heatRoutes,petPrograms} from '../../src/combat/rules/petProgram';
-import {ailmentContacts,petPaymentContacts,techniqueParts} from '../../src/combat/rules/petHits';
+import {ailmentContacts,cycleFrames,petPaymentContacts,techniqueParts} from '../../src/combat/rules/petHits';
 import {petTechniques} from '../../src/logic/team';
 import {bleedTiming,contactDots} from '../../src/combat/rules/petSecondary';
 import {insightChance} from '../../src/combat/rules/petOpening';
@@ -607,6 +607,17 @@ verify(same(castEvents.filter(e=>e.tags.length>1).map(e=>[e.el,e.mode,...e.tags]
   [[520174001,1,13,15],[533820001,0,14,13],[510130401,1,13,14]].sort())&&
   same(castEvents.filter(e=>e.event===6&&!e.tags.length).map(e=>[e.id,e.targets]).sort(),[[533824,[0,0]],[5101604,[19]]].sort()),'双标签条件的与、或以及无标签触发器');
 const hitFlags=raw.inventory.filter(e=>e.ignoreDamageEvent==='true').map(e=>e.el);
+for(const [skill,[stop,launch]] of Object.entries(cycleFrames)){
+  const clock=data.skills[skill];
+  const frame=({50008503:55,50082001:30,50024901:175} as Record<string,number>)[skill]??clock.frames;
+  verify(clock.fps===60&&clock.frames===stop&&launch===frame,`离体周期启动与结束 ${skill}`);
+}
+for(const [skill,count,bp] of [[531067,1,-150],[531068,10,-250],[531069,1,-170],[532050,1,1000],[532051,1,1500],[532052,1,2000],[536005,1,380]]){
+  const overrides=levels.filter(x=>+x.skillId===skill);
+  verify(overrides.length===count&&overrides.every(x=>!+x.overrideDuration&&values(String(x.valueParam),'#')[1]===bp&&
+    +object(+x.elementId).time===(skill===536005?30000:8000)),`起止属性倍率及时限 ${skill}`);
+  if(count===10)verify(same(sorted(overrides.map(x=>object(+x.elementId).attr)),[51,52,53,54,55,56,57,58,59,60]),'后遗症作用于十种属性增伤');
+}
 for(const [skill,frame] of [[50060901,40],[50061001,55],[50061101,70]])for(const player of [0,1]){
   const grants=refs(520174004,skill,player).filter(r=>/^get_elementDataList\[\d+\]$/.test(r.route));
   verify(grants.length===6&&grants.every(r=>r.frame===frame)&&new Set(grants.map(r=>r.slot)).size===2,`缘聚两个对象各三层 ${skill}/${player}`);

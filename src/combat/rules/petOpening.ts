@@ -59,9 +59,8 @@ const partyFactors: Record<string, Record<string, number>> = {
 };
 const ownTraits: Record<string, Record<string, number>> = {
   '5101306': { '29': 4000 }, '5101208': { '29': 1200 }, '5101639': { '29': 500 },
-  '5101405': { '7': 400 },
   '5101316': { '8': 2200 }, '5101201': { '1001': 470, '1003': 470, '1005': 470 },
-  '5101617': { '29': 1800 }, '5101220': { '7': 550, '222': 1300 }, '5101225': { '57': 1400 },
+  '5101220': { '7': 550, '222': 1300 }, '5101225': { '57': 1400 },
   '5101514': { '1001': 1400, '222': 1400 }, '5101102': { '1003': 1800 }, '5101107': { '1003': 2800 },
   '5101318': { '8': -1000, '1229': 1300 }, '5101302': { '105': 1200 },
 };
@@ -120,19 +119,21 @@ const conditional: Record<string, ConditionalBonus> = {
 const elements: Record<string, number> = { '5101221': 14, '5101103': 7, '531124': -2.5 };
 const ownFactors: Record<string, Panel> = {
   '531053': { 3: -45 },
-  '533812': { '21:310': 3750 }, '533814': { '21:310': -750 }, '533813': { 229: 59 },
+  '533812': { '21:310': 3750 }, '533814': { '21:310': -750 },
   ...Object.fromEntries(['532065', '532066', '532067'].map(id => [id, { 7: -200, 231: -200 }])),
 };
 
 // 同一次施放只抽一次，不能按命中次数重复抽取。独立来源暂按独立概率组合。
 export const luckyChance=randomAbove(9000);
-export const luckyLabel='幸运（简述概率30%，按触发条件估算为9.99%，增幅30%）';
+export const luckyLabel='幸运（技能结束时抽取，简述概率30%，按触发条件估算为9.99%，增幅30%）';
+export const luckyProbability=(attempts:number)=>attempts===1?luckyChance:1-(1-luckyChance)**attempts;
+export const luckyAttributes={1229:3000,8:3000};
 // ChangePropertyElement.BeforeExecute 仅在抽样值大于 G 时拒绝，包含 2000。
 export const insightChance=2001/10000;
 export const insightLabel='聪慧眼神（简述为特技增伤，按属性配置估算为20.01%概率提高20%攻击力）';
 const random: Record<string, { chance: number; attributes: Panel }> = {
   '5101642': { chance: insightChance, attributes: { 1001: 2000 } },
-  '533824': { chance:luckyChance, attributes: { 1229: 3000, 8: 3000 } },
+  '533824': { chance:0, attributes:luckyAttributes },
 };
 export const petOpeningIds = new Set([ownTraits, ownFactors, partyFactors, elements, conditional, random, priorMarks].flatMap(table => Object.keys(table)));
 petOpeningIds.add('520169');

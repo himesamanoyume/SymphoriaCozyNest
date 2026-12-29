@@ -156,6 +156,9 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     if((pet||a.source==='pet')&&input.actors.find(m=>m.index===a.actor)?.petCombat?.traits.some(t=>t.id==='5101515')){
       procTimes.set(a.id,schedule?schedule.events.filter(e=>!pet||e.index===parts.length).map(e=>e.at):[duration]);
     }
+    if(a.source==='pet'&&input.actors.find(m=>m.index===a.actor)?.petCombat?.traits.some(t=>t.id==='5101604')){
+      procTimes.set(a.id,[duration+parts.slice(1).reduce((n,p)=>n+p.part.delayMs,0)]);
+    }
     if(a.source==='hero'&&a.kind!=='星结合击'){
       const actor=input.actors.find(m=>m.index===a.actor),hero=actor?.heroId;
       const first=body[0].part.component,kind=a.kind??first.category;

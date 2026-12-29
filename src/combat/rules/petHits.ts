@@ -143,16 +143,20 @@ export function techniqueTiming(skill:string,part:DamageComponent) {
   }
 }
 
-/** 从本次特技首次施放事件到各轮伤害的毫秒差。绒翼鼠先前冲，球形闪电随后发射。 */
-export function luckyHits(skill:string,part:DamageComponent) {
+// 仅七种会跨过特技结束的周期。按完整动作帧数，发射/挂载帧单列；原始帧由机制审计核对。
+export const cycleFrames:Readonly<Record<string,readonly [number,number]>>={
+  50000102:[85,85],50009203:[97,97],50008503:[144,55],50081901:[79,79],
+  50082001:[145,30],50060201:[281,281],50024901:[301,175],
+};
+export function cycleImpact(skill:string,part:DamageComponent,hit:number) {
   const timing=techniqueTiming(skill,part);
-  if(!timing)return part.hits;
+  if(!timing)return;
   const {offset,rounds,interval,immediate}=timing;
   const ms=(frame:number)=>Math.round(frame*1000/60);
-  const launch=skill==='50024901'?ms(petEventFrames[skill].launch!)-ms(contactFrames[skill][500249000].frames[0]):0;
-  const first=launch+offset+(immediate?0:interval);
-  const active=Math.max(0,Math.min(rounds,Math.ceil((10000-first)/interval)));
-  return active*(part.hits/rounds);
+  const [stop,launch]=cycleFrames[skill];
+  const round=Math.floor(hit/(part.hits/rounds));
+  const at=ms(launch)+offset+(round+Number(!immediate))*interval;
+  return {at,after:at-ms(stop)};
 }
 
 /** 用结算本击之前的命中数，不能把不同阶段的投射物都算成同一状态的来源。 */

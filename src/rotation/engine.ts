@@ -2672,6 +2672,13 @@ export class RotationRunner {
     }
     this.recoverUntil(state.time,start);
     if(jointPet&&!tick)runTriggersForActor(state,this.actorMap,actor.index,start,{on:'petJointStart',skillId:jointPet.part.skillId});
+    if(pet&&!tick){
+      // 元素事件 5 发生在起手。旧周期可能在本次第一击前命中，不能等到第一击再登记。
+      state.pets.set(actor.index,history);
+      if(pet.traits.some(t=>t.id==='5101642'))history.insightUntil=[...(history.insightUntil??[]).filter(t=>t>start),start+16000];
+      if(pet.skill==='50093201'||pet.skill==='50093301')for(const buff of techniqueWindows(actor.index,pet,action.panel))applyTimedBuff(state,buff,start);
+      runTriggersForActor(state,this.actorMap,actor.index,start,{on:'petStart',skillId:pet.skill});
+    }
     if (need > 0 && energy) {
       if (pool === 'pet') energy.pet = Math.max(0, energy.pet - need);
       else energy.hero = Math.max(0, energy.hero - need);
@@ -2727,7 +2734,6 @@ export class RotationRunner {
       if (state.time > end) end = state.time;
     }
     this.recoverUntil(Math.max(start,state.time), end, action.actor);
-    if (!tick && energy && action.source === 'pet' && actor.petResources?.afterCast) energy.petBoostUntil = end + 16000;
     // 米蒂第0帧已启动；艾妮丝首次治疗随实际注入事件派发。
     if (!tick && energy && action.source === 'hero' && !follow && !fromStart && !bond) startPulse(energy, action.skillId, actionKind, end);
     advanceBattles(state, end);
@@ -2911,10 +2917,7 @@ export class RotationRunner {
       if (petCrit) applyTimedBuff(state, { id:`petCrit:${actor.index}`, owner:actor.index, scope:'pet',
         name:'木印记 · 暴击伤害提高', attributes:{8:petCrit}, durationMs:16000 }, end);
       if (pet) {
-        if(!petFrames?.bursts || !petBuffAt)for (const buff of techniqueWindows(actor.index,pet,action.panel)) applyTimedBuff(state,buff,end);
-        if (pet.factors.some(f=>f.id==='533824')) history.luckyUntil=[...(history.luckyUntil??[]).filter(t=>t>end),end+10000];
-        if (pet.traits.some(t=>t.id==='5101642')) history.insightUntil=[...(history.insightUntil??[]).filter(t=>t>end),end+16000];
-        state.pets.set(actor.index,history);
+        if(pet.skill!=='50093201'&&pet.skill!=='50093301'&&(!petFrames?.bursts || !petBuffAt))for (const buff of techniqueWindows(actor.index,pet,action.panel)) applyTimedBuff(state,buff,end);
       }
       dispatchBattleEvent(state, action.actor, { kind: 'petCast', skill: action.skillId, cast: actCast,enemies:instances(castTargets) });
       runTriggersForActor(state, this.actorMap, action.actor, end, { on: 'petCast', action: '奇波特技', skillId: action.skillId }, castTargets);
@@ -2932,6 +2935,7 @@ export class RotationRunner {
 
     const roll = pet && techniqueRoll(pet,history,start,castMarks,false,end);
     const onPetHit=pet?.traits.some(t=>t.id==='5101204'||schedule&&contactDots.has(t.id));
+    const nebula=pet?.traits.some(t=>t.id==='5101604');
     const bleed=roll&&schedule?.player===0&&timing?.fps===60?bleedTiming[schedule.owner]:undefined;
     const bleedAt=bleed?start+frameMs(bleed.frame):undefined;
     let sym: SymphoriaState | undefined;
@@ -3577,7 +3581,7 @@ export class RotationRunner {
       // 雾气只在第一轮直接命中时施加一次中毒，额外伤害不会重复刷新三十跳。
       const mistStart=options.petCycle?.round===1 && partSkillId==='50060201' && part.component.petStage===0;
       if (roll && !petFrames?.execute && item===lastDirect && (onlyHit===undefined || onlyHit+1===hitCount) && (!options.petCycle || mistStart)) {
-        if(!onPetHit)resolvePetExtras(part,partKind,bleed?'traits':'all');
+        if(!onPetHit&&!nebula)resolvePetExtras(part,partKind,bleed?'traits':'all');
         else if(!bleed&&petAilmentIds.has(partSkillId))resolvePetExtras(part,partKind,'application');
       }
     };
@@ -3901,6 +3905,11 @@ export class RotationRunner {
     if (pet && !tick) {
       if(!schedule && petExtras.length)runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petPaid',skillId:pet.skill});
       if(!petFrames?.bursts || !petBuffAt)for (const buff of techniqueWindows(actor.index,pet,action.panel,true)) applyTimedBuff(state,buff,end);
+      // 元素事件 6：有逐帧轨道时已经推进到完整动作末；手填时尊重末行等待。
+      // 同帧按直击、付款、星云快照、后续增益排序。种子在动作末才挂载时，首跳排在增益之后。
+      if(nebula&&lastDirect)resolvePetExtras(lastDirect.part,actionKind,'traits');
+      if(pet.factors.some(f=>f.id==='533824'))history.luckyUntil=[...(history.luckyUntil??[]).filter(t=>t>end),end+10000];
+      if(energy&&actor.petResources?.afterCast)energy.petBoostUntil=end+16000;
       runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEnd',skillId:pet.skill});
       history.casts++;
       const reset=schedule && petFrames?.reset?.[schedule.player];

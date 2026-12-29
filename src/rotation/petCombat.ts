@@ -5,11 +5,11 @@ import { computeDamage, mergeTeamMods } from '../logic/damage';
 import { resolvedAttributes } from '../logic/effects';
 import { petEffectAt } from '../logic/petEffects';
 import { executeComponent } from '../logic/petOutput';
-import { addPetAttributes, insightChance, insightLabel, luckyChance, luckyLabel, openingBranches, priorTechnique, readsTags, type TargetTags, type PetOpening } from '../combat/rules/petOpening';
+import { addPetAttributes, insightChance, insightLabel, luckyProbability, luckyLabel, openingBranches, priorTechnique, readsTags, type TargetTags, type PetOpening } from '../combat/rules/petOpening';
 import { conditionalParts, petContactRules, techniqueTiming, windDanceCaps } from '../combat/rules/petHits';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { petPrograms } from '../combat/rules/petProgram';
-import { petCondition } from '../combat/rules/petConditions';
+import { petCondition, petStartPenalties } from '../combat/rules/petConditions';
 import { afterHitTraits } from '../combat/formulas/petAfterHit';
 import { petStates } from '../combat/rules/petStates';
 import { directPetExpectation, secondaryParts, type ExtraPhase, type PetPart } from '../combat/rules/petSecondary';
@@ -121,6 +121,7 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
   const hit:RotationBuffTrigger={on:'hit',skillId,directOnly:true,damageType:'normal'};
   const direct:RotationBuffTrigger={on:'hit',source:'pet',directOnly:true,damageType:'normal'};
   const cast:RotationBuffTrigger={on:'petCast',skillId};
+  const stop:RotationBuffTrigger={on:'petEnd',skillId};
   const gain:RotationBuffTrigger={on:'gain',partyEvent:true};
   const add=(id:string,name:string,trigger:RotationBuffTrigger,attributes:Record<string,number>,seconds:number,maxStacks=1)=>{
     triggers.push({trigger,buff:{id:`petSelf:${owner}:${id}`,owner,scope:'pet',name,attributes,durationMs:seconds*1000,maxStacks}});
@@ -143,16 +144,13 @@ export function petCombatTriggers(owner:number, skillId:string, traits:PetProfil
     if (id==='5101512') add(id,name,{...gain,element:'水'},{1001:100,222:300},16,5);
     if (id==='5101639') add(id,name,{...gain,element:'冰'},{1001:100},40,6);
     if (id==='536027') add(id,name,direct,{222:300},10,5);
-    if (id==='5101617') add(id,name,cast,{29:1800},16);
-    if (id==='5101405') add(id,name,cast,{7:400},5);
-    if (id==='533813') add(id,name,cast,{2229:59},10);
+    if (petStartPenalties[id]) add(id,name,{on:'petStart',skillId},petStartPenalties[id],8);
     if ('title' in source) continue;
     const factor=techniqueFactor([source],{mark:true,thunder:true,ailment:false});
     if (!factor) continue;
     if (factor.limit===20) add(id,name,direct,{1001:factor.attack(1)!},16,20);
     if (factor.limit===10) add(id,name,{...direct,hitsEvery:10},{1001:factor.attack(10)!},8);
-    if (factor.opening && /^53205[012]$/.test(id)) add(id,name,cast,factor.opening,8);
-    if (factor.opening && id==='536005') add(id,name,cast,factor.opening,30,5);
+    if (factor.opening && factor.after) add(id,name,stop,factor.opening,factor.after.seconds,factor.after.limit);
     if (factor.opening && id==='536016') add(id,name,{...gain,element:'雷'},factor.opening,16);
     if (factor.opening && /^53205[345]$/.test(id)) add(id,name,gain,factor.opening,15);
   }
@@ -216,7 +214,7 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
     const attempts=history.luckyUntil?.filter(t=>t>at).length??0;
     const insights=history.insightUntil?.filter(t=>t>at).length??0;
     const {branches,allElement}=openingBranches(total,base,sources,{...opening,facts,tags},target,{
-      '533824':attempts===1?luckyChance:1-(1-luckyChance)**attempts,
+      '533824':luckyProbability(attempts),
       '5101642':insights===1?insightChance:1-(1-insightChance)**insights,
     },at);
     return {branches,mods:mergeTeamMods(mods,{allElement,overloadDamage:factor?.overload(target)})};

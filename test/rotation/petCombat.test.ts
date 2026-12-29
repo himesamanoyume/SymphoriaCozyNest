@@ -66,12 +66,13 @@ it('两页逐档对照全部直伤奇波的首发期望，排轴另结算命中�
 });
 
 it('幸运持续十秒，到期后的种子、燃烧区域与球形闪电回到无增幅分支',()=>{
-  for(const [id,active,total] of [['500819',2,4],['500820',3,5],['500085',9,10],['500249',30,40]] as const){
+  for(const [id,stop,total] of [['500819',1317,4],['500820',2417,5],['500085',2400,10],['500249',5017,40]] as const){
     const {input,pet,build}=sample(id,100,null,'533824');
     const out=evaluatePetTechnique(builds,id,pet,build,()=>target);
     const ticks=simulateRotation({...input,segments:[realCast(id,build)[0]]}).rows.filter(r=>r.derived==='奇波周期');
     const groups=out.parts.filter(p=>!p.component.secondary&&p.component.petStage===(id==='500819'||id==='500820'?0:1));
-    const expected=Array.from({length:total},(_,i)=>i<active?2:1);
+    expect(ticks).toHaveLength(total);
+    const expected=ticks.map(t=>t.timeMs>=stop&&t.timeMs<stop+10000?2:1);
     expect(ticks.map(t=>t.calculations![0].outcomes?.length??1),id).toEqual(expected);
     expect(groups.flatMap(g=>Array(g.component.hits).fill(g.outcomes.length)),id).toEqual(expected);
     expect(groups.reduce((n,g)=>n+g.damage,0)).toBe(ticks.reduce((n,t)=>n+t.damage,0));
@@ -698,12 +699,13 @@ it('特技后自身状态按各自时限生效，首发不预付，节能模式�
   const waves=[{...input.waves[0],enemies:[{...foe,hp:1,maxHp:1}]},input.waves[0]];
   const own=simulateRotation({...input,waves,segments:[action,action]}).rows;
   const hero=simulateRotation({...input,waves,segments:[{...action.parts[0],source:'hero',skillId:'test'},action]}).rows;
-  expect(own[0].calculations![0].panel['1']).toBe(panel.totals['1']);
+  expect(own[0].calculations![0].panel['1']).toBeCloseTo(panel.totals['1']-panel.base['1']*.015);
   expect(own[1].calculations![0].panel['1']).toBeCloseTo(panel.totals['1']+panel.base['1']*0.185);
-  expect(own[1].calculations![0].panel['21']).toBe(-250);
+  expect(own[1].calculations![0].panel['21']??0).toBe(0);
+  for(let attr=51;attr<=60;attr++)expect(own[1].calculations![0].panel[attr]).toBe((panel.totals[attr]??0)-250);
   expect(own[1].calculations![0].panel['7']).toBeCloseTo(panel.totals['7']-170);
-  expect(own[1].calculations![0].result.breakdown.element).toBeCloseTo(0.975);
-  expect(hero[1].calculations![0].result.breakdown.element).toBe(1);
+  expect(own[1].calculations![0].result.breakdown.element).toBeCloseTo(0.95);
+  expect(hero[1].calculations![0].result.breakdown.element).toBeCloseTo(.975);
 });
 
 it('铁蹄按前序暴击概率从下一击提高削韧，同击两个目标共享，五秒到期',()=>{

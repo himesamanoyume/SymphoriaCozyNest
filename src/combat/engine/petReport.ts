@@ -103,7 +103,7 @@ export function petReportText(report?: PetReport) {
   if (resource.movement) notes.push(`本奇波移动速度 ${resource.movement}%。`);
   const reductions = Object.entries(resource.defense);
   if (reductions.length) notes.push(`常驻受伤减免：${reductions.map(([el, amount]) => `${el} ${amount}%`).join('、')}。`);
-  const names: Record<string, string> = { 7: '暴击率', 21: '伤害', 53:'风属性伤害',60:'暗属性伤害',1001: '攻击力', 1229: '超限强度' };
+  const names: Record<string, string> = { 7: '暴击率', 21: '伤害', 29:'防御穿透',53:'风属性伤害',60:'暗属性伤害',1001: '攻击力', 1229: '超限强度' };
   const post = Object.entries(resource.post);
   if (post.length) notes.push(`施放后状态：${post.map(([attr, bp]) => `${names[attr] ?? attr} ${bp / 100}%`).join('、')}，不回填本次直伤。`);
   for (const { id, effect } of resource.effects) {

@@ -38,7 +38,11 @@ it('负面因子按常驻、进战与命中后分别结算，心理阴影从第�
   expect(contacts).toBe(7);
   expect(burns).toBe(7);
   expect(result.parts.at(-1)!.component.name).toBe('燃烧');
-  expect(fight(['531067', '531068', '531069']).total).toBe(fight([]).total);
+  const first=fight(['531067','531068','531069']).parts[0].outcomes[0].result;
+  expect(first.breakdown.base/base.breakdown.base).toBeCloseTo(.985);
+  expect(first.breakdown.element-base.breakdown.element).toBeCloseTo(-.025);
+  expect(first.breakdown.generic).toBe(base.breakdown.generic);
+  expect(first.critRate-base.critRate).toBeCloseTo(-.017);
   const panel = (learned: string[]) => petOutputPanel(builds, pet, { ...build(pet, null), learned })!;
   expect(panel(['531159']).totals['3']).toBe(panel([]).totals['3'] - 45);
   expect(panel(['531053']).totals['3']).toBe(panel([]).totals['3']);
@@ -58,6 +62,7 @@ it('先天勇敢、胆识与凌厉只作用于本物种的特技，不能借用�
   expect(brave.critMultiplier - plain.critMultiplier).toBeCloseTo(0.227);
   expect(first('500321', '532052')).toEqual(plain);
   expect(first('500001', '532052').breakdown.base / first('500001', null).breakdown.base).toBeCloseTo(1.2);
+  expect(first('500216','532052')).toEqual(first('500216',null));
   expect(petOutputPanel(builds, '500001', build('500001', '532052'))!.totals).toEqual(petOutputPanel(builds, '500001')!.totals);
 });
 

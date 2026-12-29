@@ -24,6 +24,10 @@ export interface PetCondition {
 }
 
 type Condition = (state: PetCastFacts, elapsed: number, target?: TargetProfile) => PetCondition | undefined;
+// 事件 5、标签 14。后遗症的十个子属性是 51～60，不能挪到通用增伤 21。
+export const petStartPenalties:Readonly<Record<string,Record<string,number>>>={
+  '531067':{1001:-150},'531068':Object.fromEntries(Array.from({length:10},(_,i)=>[51+i,-250])),'531069':{7:-170},
+};
 const fixed = (effect: PetCondition): Condition => () => effect;
 const shots = (per: number): Condition => (_, seconds) => ({ extraShots: Math.min(2, Math.floor(seconds / 20)) * per });
 const low = (hp?: number) => hp !== undefined && hp >= 0 && hp < 50;
@@ -51,7 +55,7 @@ const spells: Record<string, Condition> = {
   '520168': (_, s) => s >= 20 ? { attributes: { 7: s >= 40 ? 1000 : 500 } } : undefined,
   '520180': shots(3), '520173': shots(6), '520181': shots(6),
   '531035': f => f.hpPercent === 100 ? { attributes: { 7: -170 } } : undefined,
-  '531067': fixed({ post: { 1001: -150 },postSeconds:8 }), '531068': fixed({ post: { 21: -250 },postSeconds:8 }), '531069': fixed({ post: { 7: -170 },postSeconds:8 }),
+  '5101617': fixed({post:{29:1800},postSeconds:16}), '5101405': fixed({post:{7:400},postSeconds:5}),
   '531096': f => f.defeatedEnemy ? { allElement: -2.5 } : undefined,
   '532062': surge(500), '532063': surge(750), '532064': surge(1000),
   '532068': f => ({ energyPercent: (f.normalCasts ?? 0) * 0.6 }),
@@ -71,7 +75,7 @@ const spells: Record<string, Condition> = {
   '50074702': f => (f.hpPercent ?? 0) > 80 ? { attributes: { 7: 250 } } : undefined,
 };
 
-export const petConditionIds = new Set(Object.keys(spells));
+export const petConditionIds = new Set([...Object.keys(spells),...Object.keys(petStartPenalties)]);
 export function petCondition(id: string, state: PetCastFacts = {}, target?: TargetProfile) {
   return spells[id]?.(state, Math.max(0, state.elapsed ?? 0), target);
 }

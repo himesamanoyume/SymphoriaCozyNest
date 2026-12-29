@@ -468,11 +468,13 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (id === '536001') return record('操作假设', '施放后仅改变奇波自身能量恢复速度，不预付下一次特技或角色星决蓄能', ['petResources']);
       if (['531019', '531053', '531123', '531124', '531159'].includes(id)) return record('操作假设',
         '无名元素只用正文与等级参数确定的单位；常驻、进战和伤害后分开估算', [`hero-damage-local:${id}:1`]);
-      if (['531067', '531068', '531069'].includes(id)) return record('操作假设', '特技结束后8秒内降低奇波属性，不倒灌已结算的轴首特技', ['petCondition','petCombatTriggers']);
+      if (['531067', '531068', '531069'].includes(id)) return record('配置冲突', '简述为使用后，触发事件在特技起手，持续8秒；后遗症扣十种属性增伤', ['castEvents','petStartPenalties','petCombatTriggers']);
+      if (['532050','532051','532052','536005'].includes(id)) return record('配置冲突','原生事件在特技结束，先前命中不受益，后续周期按实际窗口取值',['castEvents','techniqueFactor','cycleImpact']);
+      if (['533813','533820'].includes(id)) return record('明确不适用','当前无可用物种闪光池；技能条件和等级覆盖单独核查',['castEvents','selectedFactors']);
       if (['531035', '532095', '532096', '532097', '536028'].includes(id)) return record('操作假设', '只读奇波自身 hpPercent，缺省不借用主控生命开关', ['petCondition']);
       if (['532062', '532063', '532064', '532077', '532078', '532079', '533802'].includes(id)) return record('操作假设', '按明确经过秒数与指定随机分支计周期性攻击、能量或减益，旧轴不预付', ['petCondition', 'timedTransfers']);
       if (['532098', '532099', '532100'].includes(id)) return record('操作假设', '仅标签13的普通技能结束后增加一层耐心，按此前仍有效的施放次数估算，特技与治疗跳数不叠层', ['petRecovery','castEvents']);
-      if (id==='533824') return record('配置冲突','简述触发概率30%，触发器按随机整数大于9000估算为9.99%；同级两项增幅均30%，持续十秒',['randomChecks','openingBranches','techniqueRoll']);
+      if (id==='533824') return record('配置冲突','简述触发概率30%，技能结束时按随机整数大于9000估算为9.99%；同级两项增幅均30%，持续十秒',['randomChecks','castEvents','cycleImpact','techniqueRoll']);
       if (id==='533817') return record('交叉核对', '仅效果数值与同级客户端参数一致，不代表触发、持续时间或概率已实测', [`hero-damage-local:${id}:1`]);
       if (['533040', '533041', '533042', '533809', '533823'].includes(id)) return record('操作假设', '冷却与能量效率分别结算，不预付下一次施放', ['petResources']);
       if (['532086', '532087', '532088'].includes(id)) return record('推导', '只作用于奇波特技的治疗，不提高护盾或主控伤害', ['petRecovery']);
