@@ -132,7 +132,7 @@ it('受击反应按同一次奇波受击独立抽样，满层冰冻、全队免�
   const before = run(undefined)(team), after = run({ '500083': { incomingHits: 2 } })(team);
   const burn = after.technique.parts.find(p => p.component.name === '燃火外壳 · 燃烧')!;
   expect(burn.component.hits).toBe(16);
-  expect(burn.outcomes[0].probability).toBeCloseTo(0.19);
+  expect(burn.outcomes[0].probability).toBeCloseTo(1-0.9001**2,10);
   expect(after.technique.total - before.technique.total).toBe(burn.damage);
   expect(after.petReports[1]?.control).toMatchObject({ name: '寒冰威压 · 冰冻', applied: true, seconds: 2 });
   for (const r of after.petReports) {

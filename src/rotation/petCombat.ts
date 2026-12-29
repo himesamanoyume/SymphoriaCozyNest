@@ -5,7 +5,7 @@ import { computeDamage, mergeTeamMods } from '../logic/damage';
 import { resolvedAttributes } from '../logic/effects';
 import { petEffectAt } from '../logic/petEffects';
 import { executeComponent } from '../logic/petOutput';
-import { addPetAttributes, openingBranches, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
+import { addPetAttributes, luckyChance, luckyLabel, openingBranches, priorTechnique, type PetOpening } from '../combat/rules/petOpening';
 import { conditionalParts, petContactRules, techniqueTiming, windDanceCaps } from '../combat/rules/petHits';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { petPrograms } from '../combat/rules/petProgram';
@@ -196,7 +196,7 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
   const source=joint ? undefined : petEffectAt(skill,level);
   const fieldSeconds=Math.max(0,start-(history.entered??0))/1000;
   const field=traits.find(t=>t.id==='5101401'||t.id==='5101514');
-  const attempts=history.luckyUntil?.filter(t=>t>impact).length??0;
+  if(labels.has('533824'))labels.set('533824',luckyLabel);
   const applicable=factors.filter(f=>f.id!=='536005'&&!/^53205[012]$/.test(f.id)&&!(joint&&/^5320(3[89]|40|4[789])$/.test(f.id)));
   const calculate=(panel:Record<string,number>,target:TargetProfile,mods:TeamMods,ailments:string[],at=impact)=>{
     const total={...panel};
@@ -209,7 +209,8 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
     if (source && !petContactRules.has(skill)) addPetAttributes(total,base,resolvedAttributes({...source,effects:source.effects.filter(e=>!e.duration)},{
       targetKind:'pet',isSelf:true,targetElements:config.elements,sourceBase:base,sourceTotal:panel,
     }));
-    const {branches,allElement}=openingBranches(total,base,sources,{...opening,facts},target,{'533824':1-0.7**attempts},at);
+    const attempts=history.luckyUntil?.filter(t=>t>at).length??0;
+    const {branches,allElement}=openingBranches(total,base,sources,{...opening,facts},target,{'533824':attempts===1?luckyChance:1-(1-luckyChance)**attempts},at);
     return {branches,mods:mergeTeamMods(mods,{allElement,overloadDamage:factor?.overload(target)})};
   };
   function strike(key:string,part:DamageComponent,panel:Record<string,number>,target:TargetProfile,mods:TeamMods,heroLevel:number,ailments:string[],contacts:number,record=true,at=impact) {

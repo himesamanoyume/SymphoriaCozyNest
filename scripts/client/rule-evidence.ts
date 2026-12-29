@@ -358,9 +358,9 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
     }
     if (kind === 'trait' && id === '5101213') return record('明确不适用', '仅限普通奇波技能标签，已绑定特技伤害元素均不含该标签');
     if (kind === 'trait' && id === '5101311') return record('配置冲突', '正文写光超限增伤，按属性变更给带光标签的角色命中增加常驻强度的22%，不重复计入通用增伤', ['510131101','hitMastery','tagAudit']);
-    if (kind === 'trait' && id === '5101102') return record('操作假设', '防御独立提高；每次指定奇波受击按10%概率触发燃烧，重复只刷新，完整16跳', ['openingBranches', 'secondaryParts']);
+    if (kind === 'trait' && id === '5101102') return record('操作假设', '防御独立提高；每次指定奇波受击按9.99%概率触发燃烧，重复只刷新，完整16跳', ['openingBranches', 'secondaryParts']);
     if (kind === 'trait' && id === '5101643') return record('操作假设', '实算直接命中叠冰易伤，五层后附加一次两秒冰冻，不计入额外输出', ['techniqueHits', 'petReports']);
-    if (kind === 'trait' && id === '5101604') return record('操作假设', '整次特技20%概率，四种异常暂按等权互斥；中毒和裂伤各按5%完整周期估算', ['secondaryParts']);
+    if (kind === 'trait' && id === '5101604') return record('操作假设', '整次特技按19.99%概率，四种异常按等权互斥；中毒和裂伤各按4.9975%完整周期估算', ['secondaryParts']);
     if ((kind === 'trait' && id === '5101402' || kind === 'factor' && ['532092', '532093', '532094', '536012'].includes(id))
       && clause.includes('受治疗效果提高')) {
       return record('操作假设', '按受益者的受疗加成24计入角色与装备治疗，同组取最高，普通治疗与来源加成23相加后按中点取偶，范围与覆盖仍按估算', ['healingReport', `hero-damage-local:${id}:1`]);
@@ -468,7 +468,8 @@ export function ruleEvidence(compiled: Map<string, Compiled>, mainSources: Set<s
       if (['531035', '532095', '532096', '532097', '536028'].includes(id)) return record('操作假设', '只读奇波自身 hpPercent，缺省不借用主控生命开关', ['petCondition']);
       if (['532062', '532063', '532064', '532077', '532078', '532079', '533802'].includes(id)) return record('操作假设', '按明确经过秒数与指定随机分支计周期性攻击、能量或减益，旧轴不预付', ['petCondition', 'timedTransfers']);
       if (['532098', '532099', '532100'].includes(id)) return record('操作假设', '等级覆盖与正文吻合，原生配置无名；轴首施放按治疗前获得一层耐心估算，不按跳数叠加', ['petRecovery']);
-      if (['533817', '533824'].includes(id)) return record('交叉核对', '仅效果数值与同级客户端参数一致，不代表触发、持续时间或概率已实测', [`hero-damage-local:${id}:1`]);
+      if (id==='533824') return record('配置冲突','简述触发概率30%，触发器按随机整数大于9000估算为9.99%；同级两项增幅均30%，持续十秒',['randomChecks','openingBranches','techniqueRoll']);
+      if (id==='533817') return record('交叉核对', '仅效果数值与同级客户端参数一致，不代表触发、持续时间或概率已实测', [`hero-damage-local:${id}:1`]);
       if (['533040', '533041', '533042', '533809', '533823'].includes(id)) return record('操作假设', '冷却与能量效率分别结算，不预付下一次施放', ['petResources']);
       if (['532086', '532087', '532088'].includes(id)) return record('推导', '只作用于奇波特技的治疗，不提高护盾或主控伤害', ['petRecovery']);
       if (techniqueFactorIds.has(id)) return record('操作假设', '按轴首特技、此前到账及有效命中数估算，不放大永久六维', ['techniqueFactor']);

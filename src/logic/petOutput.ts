@@ -13,7 +13,7 @@ import { petStates } from '../combat/rules/petStates';
 import { techniqueFactor } from '../combat/rules/petFactors';
 import { resolvedAttributes, resolvedReduction, resolvedVulnerability, targetMods, type EffectContext, type EffectSource } from './effects';
 import { petEffectAt, petEffectGroup, petExtraEffects } from './petEffects';
-import { addPetAttributes, openingBranches, type PetOpening } from '../combat/rules/petOpening';
+import { addPetAttributes, luckyLabel, openingBranches, type PetOpening } from '../combat/rules/petOpening';
 import { contactLayers, heatContact, luckyHits, petContactRules, petPaymentContacts, techniqueParts, windDanceCaps } from '../combat/rules/petHits';
 
 export function petTechniqueDamage(pet: PetSkillData, facts?: PetOpening['facts']): DamageComponent[] {
@@ -99,6 +99,7 @@ export function evaluatePetTechnique(
   const startMs=Math.round((opening.facts?.elapsed??0)*1000);
   const initialHeat=heat?petCondition('520168',opening.facts)?.attributes?.[7]??0:0;
   const lucky=panel.factors.some(f=>f.id==='533824');
+  if(lucky)labels.set('533824',luckyLabel);
   const { allElement, branches } = openingBranches(panel.totals, panel.base, sources, opening, targetFor(segments[0].element));
   const withoutLucky=lucky?branches.filter(b=>!b.applied.includes('533824')).reduce((n,b)=>n+b.probability,0):1;
   const prank = opening.facts?.randomDebuff && panel.factors.some(f => f.id === '533802')

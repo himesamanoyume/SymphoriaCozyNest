@@ -37,7 +37,7 @@ it('多组元素分别用同级合计核对，普通放电与高压放电使用�
   }
   expect(petTechniqueDamage(pets['500248']).map(d => [d.hits,d.ratio])).toEqual([[6,380.1],[1,977.3]]);
   const burn = evaluate('500216').parts.find(p => p.component.name === '燃烧')!;
-  expect(burn.outcomes[0].probability).toBeCloseTo(1 - 0.9 ** 7);
+  expect(burn.outcomes[0].probability).toBeCloseTo(1 - 0.9001 ** 7,10);
   const parts = evaluate('500755').parts;
   expect(parts).toHaveLength(4);
   const atk = parts.map(p => p.outcomes[0].result.breakdown.base * 100 / p.component.ratio);
@@ -101,7 +101,7 @@ it('黑暗星云只有漩涡赋予一层，先前十枚飞弹不能预付，暗�
   const result = evaluate('500220');
   const parts = result.parts.filter(p => !p.component.secondary);
   expect(result.parts.filter(p => p.component.secondary).map(p => [p.component.name, p.outcomes[0].probability, p.component.hits]))
-    .toEqual([['中毒', 0.05, 30], ['裂伤', 0.05, 30]]);
+    .toEqual([['中毒', 1999/40000, 30], ['裂伤', 1999/40000, 30]]);
   expect(parts.reduce((n, p) => n + p.component.hits, 0)).toBe(20);
   expect(parts.slice(0, -1).every(p => p.outcomes[0].result.breakdown.other === 1)).toBe(true);
   expect(parts.at(-1)!.outcomes[0].result.breakdown.element-parts[0].outcomes[0].result.breakdown.element).toBeCloseTo(0.016);

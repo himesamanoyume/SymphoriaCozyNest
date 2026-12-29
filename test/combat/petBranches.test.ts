@@ -24,7 +24,8 @@ it('同一施放的两段共用聪慧眼神和闪光因子概率分支，不把�
   const { parts } = run('500933', {}, '533824');
   expect(parts.map(p=>p.component.nativeElementId)).toEqual([500933000,500933000,500933005,500933005,500933006,...Array(4).fill(500933001)]);
   for (const { outcomes, damage } of parts) {
-    expect(outcomes.map(o => Math.round(o.probability * 100))).toEqual([56, 24, 14, 6]);
+    const successes=Array.from({length:10000},(_,n)=>n).filter(n=>n>9000).length;
+    expect(outcomes.map(o=>Math.round(o.probability*50000))).toEqual([4*(10000-successes),4*successes,10000-successes,successes]);
     expect(outcomes.map(o => o.labels.length)).toEqual([0, 1, 1, 2]);
     expect(outcomes[2].labels).toContain('聪慧眼神');
     expect(outcomes[1].result.critMultiplier - outcomes[0].result.critMultiplier).toBeCloseTo(0.3);

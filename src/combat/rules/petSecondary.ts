@@ -25,16 +25,18 @@ interface Proc {
 const bleed: Extra = { name: '裂伤', ratio: 2, hits: 30, periodic:{intervalMs:1000,limit:3,layerId:14003} };
 const poison: Extra = { name: '中毒', ratio: 0.4, hits: 30, periodic:{intervalMs:1000,limit:9,layerId:14001}, pierce: true };
 const burning: Extra = { name:'燃烧',ratio:4,hits:16,element:'火',periodic:{intervalMs:1000,limit:1} };
+/** 公式 200001：严格大于 Z，Unity 整数抽样为 0..9999。联机提供者按相同区间估算。 */
+export const randomAbove=(z:number)=>(9999-z)/10000;
 const procs: Record<string, Proc> = {
-  '5101102': { chance: 0.1, incoming: true, cap: 1, attacks: [{...burning,name:'燃火外壳 · 燃烧'}] },
-  // 20% 随机四选一。按等概率估算，伤害端只计中毒与裂伤的边际期望，不再逐击抽取。
-  '5101604': { chance: 0.05, oncePerCast: true, attacks: [poison, bleed] },
-  '5101204': { chance: 0.2, attacks: [{ name: '撕裂之爪', ratio: 46, hits: 1 }] },
+  '5101102': { chance: randomAbove(9000), incoming: true, cap: 1, attacks: [{...burning,name:'燃火外壳 · 燃烧'}] },
+  // 随机四选一。按等概率估算，伤害端只计中毒与裂伤的边际期望，不再逐击抽取。
+  '5101604': { chance: randomAbove(8000)/4, oncePerCast: true, attacks: [poison, bleed] },
+  '5101204': { chance: randomAbove(8000), attacks: [{ name: '撕裂之爪', ratio: 46, hits: 1 }] },
   '5101206': { chance: 'critical', cap: 3, attacks: [bleed] },
-  '5101319': { chance: 0.3, cap: 1, attacks: [{ name: '诅咒', ratio: 4, hits: 5, periodic:{intervalMs:2000,limit:1} },
+  '5101319': { chance: randomAbove(7000), cap: 1, attacks: [{ name: '诅咒', ratio: 4, hits: 5, periodic:{intervalMs:2000,limit:1} },
     { name: '诅咒 · 结束', ratio: 12, hits: 1, periodic:{intervalMs:10000,limit:1} }] },
-  '5101226': { chance: 0.1, cap: 1, attacks: [burning] },
-  '5101515': { chance: 0.15, cap: 9, element: '木', attacks: [poison] },
+  '5101226': { chance: randomAbove(9000), cap: 1, attacks: [burning] },
+  '5101515': { chance: randomAbove(8500), cap: 9, element: '木', attacks: [poison] },
 };
 // 播放器 0：同框先结算直击。影蝠另一个同帧槽按槽序估算，夜蝠施加晚于末击。
 export const bleedTiming:Readonly<Record<string,{frame:number;contacts:number}>>={
@@ -82,9 +84,9 @@ export function secondaryParts(skill: string, traits: readonly { id: string }[],
     const { name, ratio, hits, element = '无' } = attack;
     const snapshot=skill==='50060201'?'首轮雾气命中后':source===skill&&phase==='application'?'裂伤施加时':'特技末';
     const note = `${attack.periodic ? '持续伤害按完整跳数、逐跳普通暴击' : '额外命中按普通暴击'}，按${snapshot}面板计算，不再触发附伤。百分比穿透固定为${attack.pierce?100:0}%。`
-      + (source === '5101102' ? `奇波受击${incomingHits}次，每次10%概率触发燃烧，重复只刷新。` : '')
+      + (source === '5101102' ? `奇波受击${incomingHits}次，每次按9.99%概率触发燃烧，重复只刷新。` : '')
       + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '')
-      + (source === '5101604' ? '混沌星云每次特技抽一次，20%触发后四选一暂按等概率，冰冻与麻痹不折算伤害。' : '');
+      + (source === '5101604' ? '混沌星云每次特技抽一次，19.99%触发后四选一暂按等概率，冰冻与麻痹不折算伤害。' : '');
     const component: DamageComponent = { key: `${skill}:secondary:${source}:${parts.length}`, name, label: name, ratio, hits,
       penetrationBp:attack.pierce?10000:0,
       type: 'normal', element, basis: 'ATK', category: '奇波附伤', secondary: true, canCrit: true, sourceText: note };

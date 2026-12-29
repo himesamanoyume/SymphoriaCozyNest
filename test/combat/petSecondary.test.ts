@@ -40,12 +40,12 @@ it('每击概率按有限层数合并，和独立枚举结果一致，0次也保
 it('撕裂之爪只抽三击，特技另行赋予的裂伤完整30跳不产生新的抽取', () => {
   const claws = run('500354').parts.find(p => p.component.name === '撕裂之爪')!;
   expect(claws.outcomes.map(o => o.result.component.hits)).toEqual([1, 2, 3]);
-  expect(claws.outcomes.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(1 - 0.8 ** 3);
+  expect(claws.outcomes.reduce((n, o) => n + o.probability, 0)).toBeCloseTo(1 - 0.8001 ** 3,10);
   const wolf = run('500600').parts.filter(p => p.component.secondary);
   expect(wolf.map(p => p.component.name)).toEqual(['裂伤', '撕裂之爪']);
   expect(wolf[0].component.hits).toBe(30);
   expect(wolf[1].outcomes).toHaveLength(12);
-  expect(wolf[1].outcomes.reduce((sum, o) => sum + o.probability, 0)).toBeCloseTo(1 - 0.8 ** 12);
+  expect(wolf[1].outcomes.reduce((sum, o) => sum + o.probability, 0)).toBeCloseTo(1 - 0.8001 ** 12,10);
 });
 
 it('钢尾按特技实际暴击率取至多三层，燃烧按重复刷新估算，诅咒有完整周期及结束段', () => {
@@ -55,11 +55,11 @@ it('钢尾按特技实际暴击率取至多三层，燃烧按重复刷新估算�
   expect(monkey[3].outcomes[2].probability).toBeCloseTo(crit ** 3);
   const fire = run('500611').parts.at(-1)!;
   expect(fire.component.hits).toBe(16);
-  expect(fire.outcomes[0].probability).toBeCloseTo(1 - 0.9 ** 9);
+  expect(fire.outcomes[0].probability).toBeCloseTo(1 - 0.9001 ** 9,10);
   const curse = run('500095').parts;
   expect(curse.slice(0,2).map(p=>p.component.hits)).toEqual([1,3]);
   expect(curse.slice(2).map(p => [p.component.ratio,p.component.hits])).toEqual([[4,5],[12,1]]);
-  for (const row of curse.slice(2)) expect(row.outcomes[0].probability).toBeCloseTo(1 - 0.7 ** 4);
+  for (const row of curse.slice(2)) expect(row.outcomes[0].probability).toBeCloseTo(1 - 0.7001 ** 4,10);
 });
 
 it('中毒按100%穿透，不当作真实伤害；先前命中叠风舞只影响后续段', () => {
@@ -69,7 +69,7 @@ it('中毒按100%穿透，不当作真实伤害；先前命中叠风舞只影响
   expect(b.parts.at(-1)?.component).toMatchObject({ type: 'normal', element: '无', hits: 30, ratio: 0.4 });
   const poison = run('500897').parts.at(-1)!;
   expect(poison.outcomes).toHaveLength(3);
-  expect(poison.outcomes[2].probability).toBeCloseTo(0.15 ** 3);
+  expect(poison.outcomes[2].probability).toBeCloseTo(0.1499 ** 3,10);
   for(const [id,cap,hits] of [['500305',10,20],['500306',15,28]] as const) {
     const storm=run(id).parts.filter(p=>!p.component.secondary),panel=petOutputPanel(builds,id)!;
     const atk=storm.flatMap(p=>Array<number>(p.component.hits).fill(p.outcomes[0].result.breakdown.base*100/p.component.ratio));

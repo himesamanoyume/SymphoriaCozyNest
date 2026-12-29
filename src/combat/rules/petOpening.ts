@@ -4,7 +4,7 @@ import type { SoulessenceData } from '../../logic/soulessence';
 import { valuesFor } from './values';
 import type { PetPayment } from './petPayment';
 import type { TargetProfile } from '../../logic/damage';
-import { inflictsBleed, petAilmentIds } from './petSecondary';
+import { inflictsBleed, petAilmentIds,randomAbove } from './petSecondary';
 import type { TeamBuff } from '../../logic/team';
 import { MARK_CAP } from './marks';
 import type { PriorSupply } from './petFactors';
@@ -118,9 +118,11 @@ const ownFactors: Record<string, Panel> = {
 };
 
 // 同一次施放只抽一次，不能按命中次数重复抽取。独立来源暂按独立概率组合。
+export const luckyChance=randomAbove(9000);
+export const luckyLabel='幸运（简述概率30%，按触发条件估算为9.99%，增幅30%）';
 const random: Record<string, { chance: number; attributes: Panel }> = {
   '5101642': { chance: 0.2, attributes: { 21: 2000 } },
-  '533824': { chance: 0.3, attributes: { 1229: 3000, 8: 3000 } },
+  '533824': { chance:luckyChance, attributes: { 1229: 3000, 8: 3000 } },
 };
 export const petOpeningIds = new Set([ownTraits, ownFactors, partyFactors, elements, conditional, random, priorMarks].flatMap(table => Object.keys(table)));
 petOpeningIds.add('520169');

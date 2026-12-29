@@ -427,6 +427,18 @@ verify(same(snapshotAudit.damage,sorted([295,18001003,18009045,18009046,18009066
   same(snapshotAudit.trigger,[19010403])&&raw.inventory.filter(x=>x.snapshot==='true').length===37,'快照配置分类与数量');
 verify([14001,14002,14003,14004,500602035].every(id=>snapshots.includes(id)),'四类持续伤害和幽幽雾气的快照开关');
 const layerDots=snapshotAudit.dot.map(id=>object(id)).filter(d=>d.formula===116);
+const randomChecks=raw.inventory.filter(x=>x.type==='ConfigTTriggerElementParams'&&[5101102,5101204,5101226,5101319,5101515,5101604,533824].includes(x.id)).map(x=>{
+  const conditions=raw.conditions.filter(c=>c.skill===x.id&&c.path.startsWith(x.path+'.get_triggerConditionList')).map(c=>c.params);
+  const threshold=x.params[25];
+  const successes=Array.from({length:10000},(_,n)=>n).filter(n=>n>threshold).length;
+  verify(conditions.some(params=>same(params,[10000,200001,0,0]))&&!levels.some(row=>+row.elementId===x.el&&26 in values(String(row.valueParam),'#')),`公式随机阈值及覆盖 ${x.el}`);
+  return {skill:x.id,element:x.el,row:x.row,conditions,threshold,successes,interval:+x.triggerInv,event:+x.triggerEvent};
+}).sort((a,b)=>a.skill-b.skill);
+verify(pcFormula.get(200001)?.functionOutput==='IF(RANDOM>Z,1,0)'&&same(randomChecks.map(r=>[r.skill,r.successes]),
+  [[533824,999],[5101102,999],[5101204,1999],[5101226,999],[5101319,2999],[5101515,1499],[5101604,1999]]),'七条公式随机条件与整数枚举');
+verify(same(levels.filter(x=>+x.skillId===533824).map(x=>[+x.elementId,values(String(x.valueParam),'#')[1]]),[[533824002,3000],[533824003,3000]])&&
+  same([533824002,533824003].map(id=>{const v=object(id);return [v.attr,v.mode,v.formula,v.time];}),[[229,'2',3,'10000'],[8,'1',5,'10000']])&&
+  !Object.values(catalog.builds.pets).some(v=>v.shiny?.includes('533813')),'幸运两个效果覆盖与幸运星无闪光池');
 verify(snapshotAudit.dot.every(id=>object(id).damageType==='9'&&object(id).dotImmediate==='false')&&
   same([14001,14002,14003,14004,500602035,510120402].map(id=>[+object(id).armorPenetration,+object(id).damageElement]),[[10000,0],[0,1],[0,0],[0,0],[10000,0],[0,0]])&&
   object(14004).endFormula==='2'&&object(510120402).damageType==='9'&&object(510120402).snapshot==='false'&&
@@ -1974,7 +1986,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalListeners,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
+  healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,randomChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   nestedProperties,prankSelection,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});

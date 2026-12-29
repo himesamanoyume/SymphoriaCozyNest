@@ -39,7 +39,7 @@ export function buildPets(cn, table, pets, growth, logic, version) {
     const id = r.get_id, ref = dna.get(id), name = r.get_name;
     if (!ref || t('pet_dna').texts['zh-CN'][ref.name] !== name || ref.rarity !== +r.get_rarity || ref.talentDnaType !== +r.get_talentDnaType
       || refAttrs.get(id)?.attributeList !== attrs.get(id)) throw Error(`因子参数不一致 ${id}`);
-    // 533803、533817、533824 详文过时，简述与实际效果元素一致。
+    // 保留简述。533824 两项增幅与等级覆盖一致，但触发概率与独立条件冲突，另见 randomChecks。
     const attributes = attributeList(attrs.get(id));
     return { id, name, description: cn.description(id, 1), rarity: ref.rarity, talentDnaType: ref.talentDnaType,
       type: types.get(String(ref.type)), static: Object.keys(attributes).length > 0, unresolved: false, attributes };

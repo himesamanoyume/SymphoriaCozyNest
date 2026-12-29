@@ -275,7 +275,7 @@ it('逐击增幅、概率附伤及收割遵守受益者、上限与命中条件'
   expect(nebula[18].calculations![0].result.steps.some(s=>s.label==='目标易伤')).toBe(false);
   expect(element(nebula[19])-element(nebula[18])).toBeCloseTo(0.016,8);
   const dots=nebula.filter(r=>r.derived==='奇波附伤');
-  expect(dots.map(r=>r.calculations![0].outcomes![0].probability)).toEqual(Array(60).fill(0.05));
+  expect(dots.map(r=>r.calculations![0].outcomes![0].probability)).toEqual(Array(60).fill(1999/40000));
   expect(dots.map(r=>r.timeMs)).toEqual(Array.from({length:60},(_,i)=>2000+Math.floor(i/2)*1000));
   const execute=simulateRotation(sample('500815').input).rows.at(-1)!;
   expect(execute.componentName).toContain('收割');
@@ -374,7 +374,7 @@ it('六招五档按原始攻击槽挂裂伤，后续影舞和伺机而动只读�
     }
     const claws=result.rows.filter(t=>t.componentName==='撕裂之爪');
     expect(claws).toHaveLength(bat?0:1);
-    if(!bat)expect(claws[0].calculations![0].outcomes!.reduce((p,o)=>p+o.probability,0)).toBeCloseTo(1-0.8**hits);
+    if(!bat)expect(claws[0].calculations![0].outcomes!.reduce((p,o)=>p+o.probability,0)).toBeCloseTo(1-0.8001**hits,10);
     expect(result.totalDamage).toBe(out.total);
     expect(simulateRotation({...real,collectRows:false}).totalDamage).toBe(out.total);
     for(const delta of [-1,0])expect(simulateRotation({...real,maxMs:at+1000+delta}).rows.filter(t=>t.componentName==='裂伤')).toHaveLength(1+delta);
@@ -438,9 +438,10 @@ it('混沌星云连放时区分首次、未刷新、刷新两层的互斥概率�
   const result=simulateRotation({...input,segments:[action,action]});
   for(const name of ['裂伤','中毒']){
     const rows=result.rows.filter(t=>t.componentName===name);
-    for(const [at,expected] of [[2000,[0.05]],[3000,[0.0025,0.0475,0.0475]],[32000,[0.0025,0.0475]]] as const){
+    const p=1999/40000,q=p*(1-p);
+    for(const [at,expected] of [[2000,[p]],[3000,[p*p,q,q]],[32000,[p*p,q]]] as const){
       const all=rows.filter(r=>r.timeMs===at).flatMap(r=>r.calculations![0].outcomes!);
-      expect(all.map(o=>Number(o.probability.toFixed(6))).sort()).toEqual(expected);
+      expect(all.map(o=>o.probability).sort()).toEqual(expected);
       if(at>2000)expect(all.find(o=>o.layers===2)!.result.component.ratio).toBe(name==='裂伤'?4:0.8);
     }
     const total=rows.flatMap(r=>r.calculations![0].outcomes!).reduce((s,o)=>s+o.probability*o.result.expected,0);
@@ -464,7 +465,7 @@ it('同一敌人的裂伤最多三层，独立搜索分支不共享刷新；概�
   const curse=sample('500095');
   const result=simulateRotation({...curse.input,segments:[curse.action,{...curse.action,id:'second'}]});
   const ends=result.rows.filter(r=>r.componentName==='诅咒 · 结束');
-  const p=1-0.7**4;
+  const p=1-0.7001**4;
   expect(ends.map(r=>r.timeMs)).toEqual([11000,12000]);
   expect(ends[0].calculations![0].outcomes![0].probability).toBeCloseTo(p*(1-p));
   expect(ends[1].calculations![0].outcomes![0].probability).toBeCloseTo(p);

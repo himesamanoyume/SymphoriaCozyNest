@@ -441,6 +441,19 @@ def verify_framework(root, methods, tables):
         formula_methods={'AddBlockFormulaId':0x68c5470,'ClearBlockFormulaId':0x68c8220,'_CheckBlockFormulaId':0x68d6500,'Calculate':0x68c7aa0}
         for name,addr in formula_methods.items():
             check(slots[start+next(i for i,m in enumerate(rows) if m['name']==name)]==addr,name)
+        # InnerCalculate pushes the integer result unchanged. The provider also receives 0 and 10000;
+        # its distribution cannot be observed here. The Unity fallback excludes the upper bound.
+        for name,addr in [('InnerCalculate',0x68d1470),('CalcByOperator',0x68c6b80)]:
+            check(slots[start+next(i for i,m in enumerate(rows) if m['name']==name)]==addr,name)
+        check(struct.unpack('<I',pe.get_data(0x68d2794+5*4,4))[0]==0x68d2225,'formula random case')
+        check(struct.unpack('<I',pe.get_data(0x68c6f58,4))[0]==0x68c6c32,'strict greater case')
+        for addr,op,args in [(0x68d1ebc,'mov','ecx, dword ptr [rdi + rax*4 + 0x68d2794]'),(0x68d2228,'je','0x68d22b1'),
+            (0x68d224d,'je','0x68d22b1'),(0x68d2293,'xor','ecx, ecx'),(0x68d2295,'mov','dword ptr [rsp + 0x28], 0x2710'),
+            (0x68d22a3,'mov','dword ptr [rsp + 0x20], ecx'),(0x68d22a7,'call','0x56c900'),(0x68d22ac,'jmp','0x68d251d'),
+            (0x68d22da,'mov','edx, 0x2710'),(0x68d22df,'xor','ecx, ecx'),(0x68d22e8,'call','0xcfecc10'),(0x68d22ed,'jmp','0x68d251d'),
+            (0x68d2526,'movd','xmm1, eax'),(0x68d252d,'cvtdq2ps','xmm1, xmm1'),(0x68d2537,'call','0xa247710'),
+            (0x68d1c7b,'call','0x68c6b80'),(0x68c6b96,'movaps','xmm6, xmm0'),(0x68c6b9e,'movaps','xmm7, xmm1'),
+            (0x68c6c34,'comiss','xmm6, xmm7'),(0x68c6c37,'seta','al')]:operation(addr,op,args)
         check(list(main[58373:58375])==[0x1e04fd0,0x1e07980],'battle config setup and cleanup')
         # The two manager slots depend on separate loaded objects. No local default for the global float is inferred.
         check([main[i] for i in (58048,58062,58068,58080,58088)]==[0x1ddcca0,0x1ddad10,0x1dda930,0x1ddb880,0x1ddc790],'config callbacks')
@@ -1106,6 +1119,7 @@ def verify_framework(root, methods, tables):
         return dict(firstSlot=start+1,outputs={k:hex(v) for k,v in mapping.items() if k.startswith('GetOutput')},fields=fields,
                     formulaFilter={k:hex(v) for k,v in formula_methods.items()},
                     damageTypes=damage_types,
+                    formulaRandom=dict(unityRange=[0,10000],providerArguments=[0,10000],providerDistribution=None),
                     worldMode=dict(provider=hex(mapping['get_WorldModeProvider']),slot=3,state=3,divisor=10000,fallback=1,tableKey=None),
                     gameplay=gameplay,scope='Static fallback only; only the listed local matches are checked. Runtime overrides are unknown.')
 

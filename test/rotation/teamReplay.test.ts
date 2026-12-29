@@ -1684,7 +1684,7 @@ it('概率因子在十秒内延续到合击和周期命中，不复用聪慧眼�
   expect(run([pet]).rows[0].calculations![0].outcomes).toHaveLength(4);
   const branches=strike(pet,joint).outcomes!;
   expect(branches).toHaveLength(2);
-  expect(branches[1].probability).toBeCloseTo(0.3);
+  expect(branches[1].probability).toBeCloseTo(999/10000,10);
   const seeds=example('500819',undefined,'533824');
   const ticks=seeds.run([seeds.pet]).rows.filter(r=>r.derived==='奇波周期');
   expect(ticks.map(r=>r.calculations![0].outcomes?.length??1)).toEqual([2,2,1,1]);
