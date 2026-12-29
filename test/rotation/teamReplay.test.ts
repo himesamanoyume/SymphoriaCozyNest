@@ -1800,6 +1800,23 @@ it('光合叶片按本次在场秒数累积，切回时清空；机灵可爱重�
   expect(other.strike({...other.swap,delayMs:17000},other.joint).panel[222]).toBe(1400);
 });
 
+it('星云首击清波只中断原目标附伤，幽暗氛围和幸运按完整特技末交接',()=>{
+  const {actors,pet,basic}=example('500220',undefined,'533824');
+  const free={...pet,energyCost:0,cooldownMs:0,hitCooldownMs:undefined};
+  for(const gapMs of [0,2950,5000]){
+    const input={actors,data:catalog.data,effects:[],segments:[free,basic,free],strict:true,
+      waves:[{...targetWave(1)[0],gapMs},{...targetWave()[0],id:'next'}]};
+    const result=simulateRotation(input),rows=result.rows;
+    expect(rows[0].timeMs).toBe(833);
+    expect(rows[1].startMs).toBe(Math.max(3783,833+gapMs));
+    expect(rows[1].buffs.find(b=>b.name.includes('幽暗氛围'))?.remainingMs).toBe(3783+15000-rows[1].timeMs);
+    const next=rows.find(t=>t.skillId===pet.skillId&&t.startMs>0&&!t.derived)!;
+    expect(next.calculations![0].outcomes?.[1].probability).toBeCloseTo(.0999,10);
+    expect(rows.filter(t=>t.derived==='奇波附伤').every(t=>t.calculations![0].snapshotMs===next.startMs+3783)).toBe(true);
+    expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(result.totalDamage);
+  }
+});
+
 it('灵狐合击起手只得一层缘，蓄能结晶在特技结束后才交给角色',()=>{
   const fox=example('500609');
   const rows=fox.run([fox.open,fox.joint,fox.basic]).rows;

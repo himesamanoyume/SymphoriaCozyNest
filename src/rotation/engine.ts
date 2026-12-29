@@ -1686,7 +1686,8 @@ export class RotationRunner {
       if (at > Math.min(until,this.maxMs)) break;
       if(next.kind==='奇波合击结束'){
         state.cycles.delete(next.key);
-        if(at<state.time)continue;
+        // 换波空档跳过了原目标，但幸运属于发起者，仍从播放器停止时计时。
+        if(at<state.time){this.jointStop(next,active);continue;}
         this.recoverUntil(state.time,at,active);
         advanceBattles(state,at);
         expireEnemies(state,at);
@@ -2800,6 +2801,21 @@ export class RotationRunner {
     if (fromStart && energy) startPulse(energy,action.skillId,actionKind,start,true);
 
     const castWave=state.waveIndex;
+    // 技能停止不要求敌人存活。清波取消后续攻击框，仍按完整时长估算本人和队伍的结束事件。
+    // 手填尾行被中断时不再追加其等待；绝不把目标类效果转给下一波。
+    const finishTechnique=(at:number)=>{
+      if(!pet||tick||at>this.maxMs||state.killed||!state.valid)return;
+      if(pet.factors.some(f=>f.id==='533824'))history.luckyUntil=[...(history.luckyUntil??[]).filter(t=>t>at),at+10000];
+      if(energy&&actor.petResources?.afterCast)energy.petBoostUntil=at+16000;
+      runTriggersForActor(state,this.actorMap,actor.index,at,{on:'petEnd',skillId:pet.skill});
+      history.casts++;
+      const reset=schedule && petFrames?.reset?.[schedule.player];
+      history.last=reset ? start+Math.round(reset*1000/timing.fps) : start;
+    };
+    const finishAfterWave=()=>{
+      this.finishWaveRecovery(recoveryEnd,action.actor);
+      if(!state.awaitingWave)finishTechnique(recoveryEnd);
+    };
     if (summonAt!==undefined && spirit) {
       // 两个条件分组在同一帧生成同一单位。先推进旧召唤，再替换，星决付款在降临之前。
       state.time=start;
@@ -2827,7 +2843,7 @@ export class RotationRunner {
       if (state.waveIndex!==castWave||state.awaitingWave) {
         state.actions++;
         state.prevActor=action.actor;
-        this.finishWaveRecovery(recoveryEnd,action.actor);
+        finishAfterWave();
         return {ok:true};
       }
       if (state.time > end) end = state.time;
@@ -3940,7 +3956,8 @@ export class RotationRunner {
         state.totalDamage+=totalDealt;
         state.actions++;
         state.prevActor=action.actor;
-        this.finishWaveRecovery(recoveryEnd,action.actor);
+        if(cutoff)this.finishWaveRecovery(recoveryEnd,action.actor);
+        else finishAfterWave();
         return state.valid ? {ok:true} : {ok:false,stopped:true};
       }
     }
@@ -3963,6 +3980,7 @@ export class RotationRunner {
           state.actions++;
           state.prevActor=action.actor;
           this.finishWaveRecovery(end,action.actor);
+          if(!state.awaitingWave)finishTechnique(end);
           return {ok:true};
         }
         end = Math.max(end, state.time);
@@ -3993,18 +4011,14 @@ export class RotationRunner {
       if (cycle) state.cycles.set(actor.index,cycle);
       else state.cycles.delete(actor.index);
     }
-    if (pet && !tick) {
+    const cleared=pet&&!tick&&schedule&&end<recoveryEnd&&!waveAlive(state,castWave).length;
+    if (pet && !tick && !cleared) {
       if(!schedule && petExtras.length)runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petPaid',skillId:pet.skill});
       if(!petFrames?.bursts || !petBuffAt)for (const buff of techniqueWindows(actor.index,pet,action.panel,true)) applyTimedBuff(state,buff,end);
       // 元素事件 6：有逐帧轨道时已经推进到完整动作末；手填时尊重末行等待。
       // 同帧按直击、付款、星云快照、后续增益排序。种子在动作末才挂载时，首跳排在增益之后。
       if(nebula&&lastDirect)resolvePetExtras(lastDirect.part,actionKind,'traits');
-      if(pet.factors.some(f=>f.id==='533824'))history.luckyUntil=[...(history.luckyUntil??[]).filter(t=>t>end),end+10000];
-      if(energy&&actor.petResources?.afterCast)energy.petBoostUntil=end+16000;
-      runTriggersForActor(state,this.actorMap,actor.index,end,{on:'petEnd',skillId:pet.skill});
-      history.casts++;
-      const reset=schedule && petFrames?.reset?.[schedule.player];
-      history.last=reset ? start+Math.round(reset*1000/timing.fps) : start;
+      finishTechnique(end);
     }
     state.time = end;
     if (!tick) state.prevActor = action.actor;
@@ -4012,7 +4026,8 @@ export class RotationRunner {
     if (!tick) state.actions++;
     advanceWave(state, this.input.waves, end, this.input.effects, this.maxMs);
     this.recoverUntil(end, state.time);
-    if (schedule) this.finishWaveRecovery(recoveryEnd,action.actor);
+    if (cleared)finishAfterWave();
+    else if (schedule) this.finishWaveRecovery(recoveryEnd,action.actor);
     return { ok: true };
   }
 
