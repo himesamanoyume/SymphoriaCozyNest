@@ -166,11 +166,27 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
   const pulseRoot=slot=>ownPath(slot)+'.get_elementDataList[0].resolved.view';
   const child='.get_triggerEffectList[0].get_targetElementUID.resolved.view';
   let index=0, ref, track, control, behavior, trigger;
+  const damageNodes=new Map(),damageTags={};
   for (const page of pages('precision-data')) {
     const buffer = readFileSync(join(dir,page));
     assert.equal(sha(buffer),files[page]?.sha256,page);
     for (const line of buffer.toString().trimEnd().split('\n').slice(1)) {
       index++;
+      // 动作名只供展示。伤害元素的类型列表可能同时含两个标签，也可能一个都没有。
+      if(line.startsWith('object\t')&&line.includes('.ConfigTDamageElementParams\t')) {
+        const [,source,id,path,state,,,text]=line.split('\t');
+        const el=state==='OK'&&+fields(text).get_elementConfigId;
+        if(el>=100000000&&el<200000000||el>=480000000&&el<600000000||el>=310963000&&el<310964000)
+          damageNodes.set(`${source}:${id}:${path}.get_types`,el);
+      } else if(line.startsWith('values\t')&&line.includes('.get_types\t')) {
+        const [,source,id,path,state,,,text]=line.split('\t');
+        const el=damageNodes.get(`${source}:${id}:${path}`);
+        if(el&&state==='OK'){
+          const tags=Object.values(fields(text)).map(Number).filter(n=>n>=300&&n<=303||n===310);
+          if(damageTags[el])assert.deepEqual(damageTags[el],tags,`伤害标签冲突 ${el}`);
+          damageTags[el]=tags;
+        }
+      }
       if (!line.startsWith('object\t') && !line.startsWith('ref\t') && !line.startsWith('values\telement\t') && !line.startsWith('values\tskill\t11200213\t') && !line.startsWith('values\tskill\t40001128\t') && !line.startsWith('values\tskill\t107002') && !(line.startsWith('link\tskill\t') && line.includes('.get_bulletElements['))) continue;
       const [kind,source,id,path,state,type,via,text] = line.split('\t');
       if(source==='skill'&&id.startsWith('5')&&path.startsWith('player[')&&
@@ -602,7 +618,9 @@ export function compilePrecision(dir, pages, rows, timings, elementRows, jointId
     attackData.petEvents[id].execute=element;
     attackData.petEvents[id].hits=rows.flatMap(([el,f,length])=>Array.from({length:length?Math.ceil(length/12):1},(_,i)=>[f+i*12,el]));
   }
-  return {digest,profiles,marks,contacts,paidVariants,petFrames,mixedTracks,compilePetScales:scales.finish,repeatWindows,joint:jointEvidence,buffs,bridges,basicLinks,payments,earth,balance:{charge,steps},forest,projectileRoots,...attackData,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
+  assert.deepEqual(damageTags[107002137],[300,302]);
+  assert.deepEqual(damageTags[108003129],[]);
+  return {digest,damageTags,profiles,marks,contacts,paidVariants,petFrames,mixedTracks,compilePetScales:scales.finish,repeatWindows,joint:jointEvidence,buffs,bridges,basicLinks,payments,earth,balance:{charge,steps},forest,projectileRoots,...attackData,vitality,butterfly:butterfly.finish(timings),spirit:{frame:summon[0][1],ms:summon[0][3]},
     mittiPulse:{frame:pulse.mitti[0],interval:pulse.mitti[1],ms:pulse.mitti[2],immediate:pulse.mitti[3]},
     healingPulse:{frame:pulse.frame,interval:pulse[10][1],ms:pulse[10][2],immediate:pulse[10][3],energy:pulse.energy}};
 }

@@ -70,7 +70,7 @@ it('计时轴按完整秒叠层、触发后刷新并在边界移除暴击和受�
 it('艾妮丝按经过的治疗跳数叠加重击、回能；米蒂与星临者共用行前时钟', () => {
   const a = setup('112002', 4);
   const result = a.run([a.entry('13:0'), a.entry('01:0', 1999), a.entry('01:0', 1), a.entry('01:0', 29999), a.entry('01:0', 12001)]);
-  expect(result.axisResult.rows.map(r => r.snapshot!.panel['127'])).toEqual([1000, 1000, 1000, 1000, 0]);
+  expect(result.axisResult.rows.map(r => r.snapshot!.panel['21:301']??0)).toEqual([1000, 1000, 1000, 1000, 0]);
   expect(result.healing.map(h=>h.time)).toEqual(Array.from({length:10},(_,i)=>2*i));
   expect(result.healing.reduce((n, h) => n + h.count, 0)).toBe(10);
   expect(result.energy.knownRecovery).toBe(10);

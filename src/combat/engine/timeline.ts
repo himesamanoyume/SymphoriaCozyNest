@@ -1,6 +1,6 @@
 import type { prepareAxis } from '../../logic/axis';
 import { finalHit, lumiHit } from '../formulas/segmentGroups';
-import type { TargetProfile, TeamMods } from '../../logic/damage';
+import {hitScope, type TargetProfile, type TeamMods } from '../../logic/damage';
 import { applyBonuses, scoringPanels, type EffectOrigin, type StatsResult, type StatBundle } from '../../logic/stats';
 import type { DamageComponent } from '../../logic/skills';
 import { actionOf, castSequence, isChase } from './casts';
@@ -300,7 +300,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
       continue;
     }
     const action = actionOf(component);
-    const scopedAction = component.type === 'normal' && !summon ? action : '';
+    const scopedAction = scoped ? hitScope(component,action) : '';
     const skill = component.mark?.skillId ?? component.key.split(':')[0];
     // 不能直接跳过整行：本体产出可能排在可选消费之后，即使没有付款也要到账。
     const signal = row.skipped ? undefined : row.signal;

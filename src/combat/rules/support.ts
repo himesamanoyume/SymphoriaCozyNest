@@ -114,11 +114,11 @@ export const supportGradeRules: readonly SupportBonus[] = [
   { skill: '19900313', alternate: ['19900301'], grade: 6, needs: 'payment', attributes: { '1001': 500 } },
   { skill: '19900822', grade: 4, mods: { resistanceReduction: { 光: 8 } } },
   { skill: '10800322', grade: 2, mods: { resistanceReduction: { 雷: 15 } } },
-  { skill: '10700313', alternate: ['10700301'], grade: 6, attributes: { '127': 1800 } },
+  { skill: '10700313', alternate: ['10700301'], grade: 6, attributes: { '21:301': 1800 } },
   { skill: '10800212', grade: 1, attributes: { '8': 2000 } },
   { skill: '11100113', grade: 4, mods: { mitigationReduction: 15 } },
   { skill: '11200201', grade: 2, mods: { resistanceReduction: { 光: 8 } } },
-  { skill: '11200212', alternate: ['11200201', '11200213'], grade: 4, needs: 'heal', attributes: { '127': 1000 } },
+  { skill: '11200212', alternate: ['11200201', '11200213'], grade: 4, needs: 'heal', attributes: { '21:301': 1000 } },
   { skill: '19900113', grade: 6, mods: { allElement: 15 } },
   { skill: '19900812', grade: 6, attributes: { '1229': 600 } },
 ];

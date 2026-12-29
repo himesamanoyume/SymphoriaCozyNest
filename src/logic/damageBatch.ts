@@ -16,6 +16,7 @@ import {
   basisValue,
   critInfo,
   damageScalars,
+  damageAmplification,
   strengthEstimate,
   reducedDefense,
   effectiveResistance,
@@ -143,7 +144,7 @@ export function packPanel(req: DamageRequest): PackedPanel {
     penPct: component.penetrationBp ?? panel[ATTR_IDS.penPct] ?? 0,
     penFlat: panel[ATTR_IDS.penFlat] || 0,
     elemAttr: boundedAttribute(elemAttrId,panel[elemAttrId] || 0),
-    genericAttr: boundedAttribute('21',panel[ATTR_IDS.damageBonus] || 0),
+    genericAttr: damageAmplification(component,panel),
     overload: boundedAttribute('229',panel[ATTR_IDS.overload] || 0),
     S: defenseReference(heroLevel),
     targetDefense: reducedDefense(target, mods),
@@ -198,7 +199,6 @@ interface PackedPanelInfo {
   elems: number[];
   penPct: number;
   penFlat: number;
-  damageBonus: number;
   overload: number;
   critDmg: number;
   critRate: number;
@@ -237,7 +237,6 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
         bases, elems,
         penPct: panel[ATTR_IDS.penPct] || 0,
         penFlat: panel[ATTR_IDS.penFlat] || 0,
-        damageBonus: boundedAttribute('21',panel[ATTR_IDS.damageBonus] || 0),
         overload: boundedAttribute('229',panel[ATTR_IDS.overload] || 0),
         critDmg: panel[ATTR_IDS.critDmg] || 0,
         critRate: panel[ATTR_IDS.critRate] || 0,
@@ -262,7 +261,7 @@ export function packRequestsInto(requests: DamageRequest[], out: Float32Array): 
     out[at + 2] = component.penetrationBp ?? pi.penPct;
     out[at + 3] = pi.penFlat;
     out[at + 4] = pi.elems[ci.element];
-    out[at + 5] = pi.damageBonus;
+    out[at + 5] = damageAmplification(component,panel);
     out[at + 6] = pi.overload;
     out[at + 7] = defenseReference(heroLevel);
     out[at + 8] = reducedDefense(target, mods);

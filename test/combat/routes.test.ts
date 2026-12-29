@@ -78,16 +78,16 @@ it('艾妮丝支援只在二定弦星鸣派生路线提供8%光减抗，星决�
   }
 });
 
-it('艾妮丝六定弦选中付款提供重击面板，类别不增减生命伤害并保持队友分账', () => {
+it('艾妮丝六定弦的重击增伤使重击轴选择付款，三人各自收到八点回能', () => {
   const plans = routes('112002', 6);
-  expect(plans.find(c => c.support!.payments.length)!.bundles.find(b => b.sourceId === '11200213')?.attributes['127']).toBe(3000);
+  expect(plans.find(c => c.support!.payments.length)!.bundles.find(b => b.sourceId === '11200213')?.attributes['21:301']).toBe(3000);
   expect(plans.find(c => !c.support!.payments.length)!.bundles.some(b => b.sourceId === '11200213')).toBe(false);
   const members = [member('107001'), member('112002', 6), member('108001')];
   const result = teamReplay({ data, hero: data.heroes.find(h => h.id === '107001')!, mainIndex: 0,
     axis: [entries(corrected)[17]], petMap: {}, heroSkills: heroes, targetFor: () => DEFAULT_TARGET, battle: {} })(members);
-  expect(result.energy.knownRecovery).toBe(1);
-  expect(result.energy.supports[0]).toMatchObject({ cost: 100, knownRecovery: 1, uncovered: 100 });
-  expect(result.energy.supports[1]).toMatchObject({ cost: 100, knownRecovery: 10, uncovered: 93 });
+  expect(result.energy.knownRecovery).toBe(9);
+  expect(result.energy.supports[0]).toMatchObject({ cost: 100, knownRecovery: 9, uncovered: 100 });
+  expect(result.energy.supports[1]).toMatchObject({ cost: 100, knownRecovery: 18, uncovered: 85 });
 });
 
 it('璐璐卡蓄力产水在星决前，降临产冰在星决后，减防只读取普攻等级并按最高值算', () => {
@@ -114,7 +114,7 @@ it('米蒂两个蓄电窗口与芃芃四段派生只计算入选的动作、到�
   const [none, active] = routes('101007', 4);
   expect(none.bundles.some(b => b.sourceId === '10100761')).toBe(false);
   expect(active.memberLayerInputs[1].castsByKind).toMatchObject({ 普攻: 4, 重击: 1, 星鸣技: 1, 星决技: 1 });
-  expect(active.bundles.find(b => b.sourceId === '10100761')?.attributes['127']).toBe(1200);
+  expect(active.bundles.find(b => b.sourceId === '10100761')?.attributes['21:301']).toBe(1200);
   expect(active.mods.resistanceReduction).toEqual({ 地: 2, 火: 2 });
   expect(active.marks['地'] - none.marks['地']).toBe(1);
 });

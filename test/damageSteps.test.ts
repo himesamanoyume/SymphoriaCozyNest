@@ -26,6 +26,22 @@ const totals = {
 };
 
 describe("伤害计算过程", () => {
+  it('同一面板按伤害元素逐键加算，独立附伤、双标签、召唤与无标签特技各读自己的键',()=>{
+    const panel={1:1000,21:1000,125:9000,127:9000,'21:300':500,'21:301':800,'21:302':1200,'21:310':2000};
+    const cases=[[108003126,1800],[108003129,1000],[107002137,2700],[107001159,1000],[480141008,2200],[500186001,3000],[500186002,1000]];
+    const target={...DEFAULT_TARGET,defense:0,resistance:0,elementResistance:0,advantage:0,suppression:false};
+    const requests=cases.map(([nativeElementId,bp])=>{
+      const d={...component,nativeElementId,category:'重击',ratio:100,canCrit:false};
+      const req={component:d,target,heroLevel:100,panel,mods:{}};
+      expect(packPanel(req).genericAttr).toBe(bp);
+      expect(computeDamage(d,panel,100,target).expected).toBe(1000+bp/10);
+      for(const type of ['true','overload'] as const)expect(packPanel({...req,component:{...d,type}}).genericAttr).toBe(1000);
+      return req;
+    });
+    const packed=new Float32Array(16*cases.length);
+    packRequestsInto(requests,packed);
+    expect(cases.map((_,i)=>packed[i*16+5])).toEqual(cases.map(t=>t[1]));
+  });
   it('通用减免与元素抗性、独立易伤各自取值，先扣再封顶，着色器两种入口都保留',()=>{
     for(const [resistance,offset] of [[2000,-0.05],[-9900,1],[10500,-0.9]]) {
       const mods={mitigationReduction:15,resistanceReduction:{风:12},vulnerability:20};

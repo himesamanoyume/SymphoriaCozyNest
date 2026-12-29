@@ -144,7 +144,13 @@ export function soulSelfAttributes(
   if (professionMatched && item.skill) {
     const text = filterTriggerableText(soulSkillText(item, choice.star), carrierElements);
     const { attributes } = parseSelfBuffText(text, layers);
-    for (const [id, value] of Object.entries(attributes)) add(out, id, value);
+    // 仅转换技能句中的增伤，保留基础和副属性中的真实类别字段。
+    for (const [id, value] of Object.entries(attributes)) {
+      if(id==='127'&&['1900280','1900650','1900660','1900670','1901010'].includes(item.skill.id))add(out,'21:301',value);
+      else if(id==='125'&&item.skill.id==='1900900')add(out,'21:300',value);
+      else if(id==='133'&&item.skill.id==='1900460'){add(out,'21:302',value);add(out,'21:303',value);}
+      else add(out,id,value);
+    }
     if (item.skill.id === '1900580') {
       const kinds = ['普攻', '重击', '星鸣技', '星决技'].filter(kind => (layers.castsByKind?.[kind] ?? 0) > 0);
       const value = Math.round(Number(/风属性伤害提高([\d.]+)%/.exec(text)?.[1] ?? 0) * 100);
@@ -194,6 +200,7 @@ export function soulTeamContribution(
   const teamText = text.split(/[。；\n]/).filter((s) => !/奇波搭档|奇波造成/.test(s)).join("。");
   const attributes = { ...parseBuffText(teamText, undefined, layers).attributes };
   const id = item.skill?.id;
+  if(id==='1900110'&&attributes[127]){attributes['21:301']=attributes[127];delete attributes[127];}
   if (id === '1900790') {
     if (Object.values(marks).some(count => count > 0)) attributes['1001'] = attackBp(text);
     else delete attributes['1001'];

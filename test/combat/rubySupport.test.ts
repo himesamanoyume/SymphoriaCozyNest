@@ -27,7 +27,7 @@ it('红宝石摧锋只认实际施放；主控保火时一重一普，付款时�
     expect(result.ctx.support!.payments).toHaveLength(keep ? 0 : 1);
     expect(result.ctx.preparedGear!.active.map(b => [b.effect.source.id, b.count])).toEqual([['19998213', keep ? 2 : 6]]);
     expect(result.ctx.memberLayerInputs[1].castsByKind).toEqual({ 星携技: 1, 星鸣技: 1, 星决技: 1, 重击: 1, 普攻: keep ? 1 : 5 });
-    expect(result.axisResult.rows[0].snapshot!.panel['125'] ?? 0).toBe(0);
+    expect(result.axisResult.rows[0].snapshot!.panel['21:300'] ?? 0).toBe(0);
     expect(preparationNotes(result.ctx.support!).join('')).toContain(keep ? '强化普攻第7段' : '强化普攻第7至11段');
     expect(result.energy.supports[0].casts).toBe(1);
     expect(page([main, { ...actor, equipment: [] }]).ctx.support!.steps!.some(s => s.burst)).toBe(false);

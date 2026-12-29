@@ -88,10 +88,21 @@ export function collectMechanisms(db) {
         const suffix=path.slice(behavior.path.length+1);
         const record={skill:+id,player:behavior.player,frame:behavior.frame,group:behavior.group,enabled:behavior.enabled,
           el,row,slot:behavior.slot,via:prior?+via.slice(4):row,route:suffix,frames:behavior.frames,interval:behavior.interval,
-          recipient:behavior.recipient,elementMask:behavior.elementMask};
+          recipient:behavior.recipient,elementMask:behavior.elementMask,removeOnEnd:behavior.removeOnEnd};
         if (!contexts.has(el)) contexts.set(el,[]);
         contexts.get(el).push(record);
         if (/^get_element(Base|Id)Datas\[\d+\]$/.test(suffix) && behavior.target) tracks.push(record);
+      }
+      continue;
+    }
+    if(kind==='values'&&(path.endsWith('.get_defaultPropertyTags')||path.endsWith('.get_types'))) {
+      const node=nodes.get(`${source}:${id}:${path.slice(0,path.lastIndexOf('.'))}`);
+      const original=node&&effects.get(node.identity);
+      if(original){
+        const key=path.endsWith('.get_types')?'types':'propertyTags';
+        const list=Object.values(fields(text.split(';'))).map(Number);
+        if(original[key])assert.deepEqual(original[key],list,`${node.identity} ${key}`);
+        else original[key]=list;
       }
       continue;
     }
@@ -181,7 +192,7 @@ export function collectMechanisms(db) {
       const f=fields(text.split(';')), [player,slot]=nums(path);
       const info={skill:+id,player,slot,frame:+f.startFrame,group:+f.timelineGroupIndex,enabled:track?.mute==='false' && f.targetExecutionEnvironment==='3' && f.timelineGroupIndex===track.trackGroupIndex,row};
       behavior={id,path,...info,frames:+f.frameCount,interval:+f.interval,target:/ConfigInjectToTarget(KeyFrame|BehaviorV2)/.test(type),
-        recipient:f.directInjectTargetType,elementMask:f.elementalType};
+        recipient:f.directInjectTargetType,elementMask:f.elementalType,removeOnEnd:f.removeElementOnEnd};
       if(type.endsWith('ConfigEventBridgeBehaviorData')) bridges.push({...info,end:+f.startFrame + +f.frameCount,target:+f.skillId,index:+f.skillIndex,offset:+f.frameIndex,mode:[f.bridge,f.type,f.interruptBehavior].join(''),inputs:['Attack','Skill1','Skill2','Skill3'].map((k,i)=>f['allow'+k]==='true'?'A123'[i]:'').join('')});
       if(type.endsWith('ConfigSummonBehaviorData')) summons.push({...info,unit:+f.summonUnitId,life:+f.summonLifeTime,count:+f.summonCount,delay:+f.summonDelayTime,cap:+f.summonTotalMaxCount});
     }

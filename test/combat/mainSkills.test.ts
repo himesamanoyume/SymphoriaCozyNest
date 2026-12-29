@@ -103,7 +103,7 @@ it('红宝石普通攻击不开红温，星决按定弦获得六或九层，不�
     const [first, ult, next] = run([action('01'), action('13'), action('01')]).rows.map(r => r[0].snapshot);
     expect(first.panel['7']).toBe(500);
     expect(ult.panel['7']).toBe(500 + (grade ? 9 : 6) * 400);
-    expect(next.panel['125']).toBe((grade ? 9 : 6) * 400);
+    expect(next.panel['21:300']).toBe((grade ? 9 : 6) * 400);
     expect(first.panel['21'] ?? 0).toBe(0);
     expect(next.panel['21'] ?? 0).toBe(grade ? 1800 : 0);
     expect(next.panel['1001'] ?? 0).toBe(0); // 仅第一段不是星决末击
@@ -149,10 +149,10 @@ it('艾妮丝四定弦由首次治疗触发，星决注入首跳，普通攻击�
   const early = action('01', 'seg:0'), third = action('01', 'seg:2');
   const result = run([action('13'), early, third, early]);
   expect(result.uncertain).toContain('11200213:healTime');
-  expect(result.rows.map(r => r[0].snapshot.panel['127'] ?? 0)).toEqual([1000, 1000, 1000, 1000]);
-  expect(run([early,third,early]).rows.map(r=>r[0].snapshot.panel['127']??0)).toEqual([0,0,1000]);
-  expect(run([action('12'), early]).final.panel['127']).toBe(1000);
-  expect(run([action('12', '1'), early]).final.panel['127'] ?? 0).toBe(0);
+  expect(result.rows.map(r => r[0].snapshot.panel['21:301'] ?? 0)).toEqual([1000, 1000, 1000, 1000]);
+  expect(run([early,third,early]).rows.map(r=>r[0].snapshot.panel['21:301']??0)).toEqual([0,0,1000]);
+  expect(run([action('12'), early]).final.panel['21:301']).toBe(1000);
+  expect(run([action('12', '1'), early]).final.panel['21:301'] ?? 0).toBe(0);
 });
 
 it('离场星携与反击分开，米砂四个治疗窗不伪造敌方命中，活力之灵不预付周期', () => {
@@ -167,7 +167,7 @@ it('离场星携与反击分开，米砂四个治疗窗不伪造敌方命中，�
   expect(water.run([water.action('22', 'cast')]).uncertain).toContain('10800222:healTime');
   const light = setup('112002');
   expect(light.run([light.action('22', 'seg:1')]).final.panel['1001'] ?? 0).toBe(0);
-  expect(light.run([light.action('22', 'cast')]).final.panel['1001']).toBe(800);
+  expect(light.run([light.action('22', 'cast')]).final.panel['1001']).toBe(0); // 离场先免疫本人
 });
 
 it('米砂只在星决付款后给风木增幅，未付与其他招式都不解锁', () => {

@@ -434,7 +434,7 @@ export function buildRotationActorBuffs(input: RotationBuffBuildInput): Rotation
       }
       const shared=misha || coffin || ['108002','112002','199001','102001'].includes(hero.id) && !bonus.only
         || key==='10100313' || key==='10100361' || key==='10100761' || key==='10100712' || key==='10100713' && !attrs?.['1001']
-        || key==='10700313' && attrs?.['127'] || key==='10800361' || key==='10800313'
+        || key==='10700313' && attrs?.['21:301'] || key==='10800361' || key==='10800313'
         || key==='108005:protected' || key==='11100161' && attrs?.['8'] || key==='11200101' || key==='11200113'
         || key==='19900361' && attrs?.['1001'] || hero.id==='199008';
       const source={ ...bonus.source, label: bonus.source.label.replace(/^主控 · /, '') };

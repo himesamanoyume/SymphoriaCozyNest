@@ -107,9 +107,9 @@ it('芃芃第四段持续连按只进入一次，逐击易伤最多八层；派�
   expect(late.axisResult.rows[4].after).toEqual({ 地: 1 });
   expect(out.axisResult.rows[4].parts!.map(p => p.snapshot.mods.resistanceReduction?.火 ?? 0)).toEqual([0, 2]);
   expect(out.axisResult.final!.mods.resistanceReduction).toEqual({ 火: 16, 地: 16 });
-  expect(out.axisResult.final!.panel['127']).toBe(1200);
+  expect(out.axisResult.final!.panel['21:301']).toBe(1200);
   expect(out.axisResult.final!.panel['52']).toBe(1800);
-  expect(run([...full, ...full]).axisResult.final!.panel['127']).toBe(1800);
+  expect(run([...full, ...full]).axisResult.final!.panel['21:301']).toBe(1800);
   expect(run(ult.slice(0, 2)).axisResult.final!.panel['1001'] ?? 0).toBe(0);
   const last = run(ult);
   expect(last.axisResult.final!.panel['1001']).toBe(1500);
@@ -302,7 +302,7 @@ it('诺诺第三段蓄力命中后消费一次，手填与自动不重扣，天�
   expect(result.rows[1].snapshot!.panel[222]-result.rows[0].snapshot!.panel[222]).toBe(2000);
   expect(result.rows.at(-1)?.derived).toBe('满蓄力超限');
   expect(result.rows.at(-2)?.snapshot!.panel['1001'] ?? 0).toBe(0);
-  expect(result.rows.at(-2)?.snapshot!.panel['127']).toBe(1500);
+  expect(result.rows.at(-2)?.snapshot!.panel['21:301']).toBe(1500);
   expect(result.rows.at(-1)?.snapshot!.panel['1001']).toBe(1500);
   expect(result.final!.panel['1001']).toBe(2000);
   expect(result.paid).toEqual({ 地: 1 });
@@ -343,12 +343,12 @@ it('艾妮丝三种合法派生只授权一次，只有二定弦星鸣派生的�
   for (const start of [row('01:seg:0'), row('01:seg:1'), row('12:1'), row('22:seg:0')]) {
     const result = run([start, ...heavy]);
     expect(result.blockedRows).toHaveLength(1);
-    expect(result.axisResult.final!.panel['127'] ?? 0).toBe(0);
+    expect(result.axisResult.final!.panel['21:301'] ?? 0).toBe(0);
   }
   for (const start of [row('01:seg:2'), row('22:seg:1')]) {
     const result = run([start, ...heavy, ...heavy]);
     expect(result.blockedRows.map(b => b.line)).toEqual([3]);
-    expect(result.axisResult.final!.panel['127']).toBe(1000);
+    expect(result.axisResult.final!.panel['21:301']).toBe(1000);
     expect(result.axisResult.final!.mods.resistanceReduction).toBeUndefined();
   }
   expect(setup('112002', 1).run([...echo, ...heavy]).blockedRows).toHaveLength(1);
@@ -363,12 +363,12 @@ it('艾妮丝光地印记互斥，星决实付后六定弦覆盖至30%，真伤�
   const ult = group('13:0'), light = row('13:mark:光'), earth = row('13:mark:地');
   const empty = run([...ult, light]);
   expect(empty.energy.knownRecovery).toBe(1);
-  expect(empty.axisResult.final!.panel['127']).toBe(1000);
+  expect(empty.axisResult.final!.panel['21:301']).toBe(1000);
   const result = run([{ ...ult[0], produce: { 光: 1, 地: 1 } }, light, row('13:mark:光:true'), earth]);
   expect(result.axisResult.paid).toEqual({ 光: 1 });
   expect(result.axisResult.rows[2].component).toMatchObject({ type: 'true', ratio: 30 });
   expect(result.axisResult.rows[3].blocked).toBeTruthy();
-  expect(result.axisResult.final!.panel['127']).toBe(4000);
+  expect(result.axisResult.final!.panel['21:301']).toBe(4000);
   expect(result.energy).toMatchObject({ knownRecovery: 9, uncovered: 100 });
   expect(result.stagger.some(s=>s.source==='earthResonance')).toBe(false);
   const paid=run([{...ult[0],delayMs:0,produce:{地:1}},earth]);
@@ -441,8 +441,8 @@ it('红宝石只有已执行的重击才能补充弹药与红温，耗尽后不�
   expect(result.blockedRows.map(r => r.line)).toEqual([1, 4, 7]);
   expect(result.production).toEqual({ 火: 1 });
   expect(result.rows[1].damage).toBe(0);
-  expect(result.rows[2].snapshot!.panel['125']).toBe(800);
-  expect(result.final!.panel['125']).toBe(1600);
+  expect(result.rows[2].snapshot!.panel['21:300']).toBe(800);
+  expect(result.final!.panel['21:300']).toBe(1600);
   expect(result.final!.panel['29'] - result.rows[2].snapshot!.panel['29']).toBe(120);
   expect(result.rows[2].component.hits).toBe(3);
   expect(result.rows[5].component.hits).toBe(4);

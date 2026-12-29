@@ -1,4 +1,4 @@
-import { computeDamage, damageScalars, elementAdvantage, enemyBreakBonus, mergeTeamMods, primaryElement, roundHalfUp, type TargetProfile, type TeamMods } from '../logic/damage';
+import { computeDamage, damageScalars, elementAdvantage, enemyBreakBonus, hitScope, mergeTeamMods, primaryElement, roundHalfUp, type TargetProfile, type TeamMods } from '../logic/damage';
 import { buffFrames, burnTicks, contactFrames, earthFrame, vineElement, levelPressure, markEffects, paymentFrames, petEventFrames, spiritTiming, summonBehavior, windTiming } from '../data/combatRules';
 import { spawnSeeds } from '../combat/rules/seeds';
 import { finalHit, lumiHit } from '../combat/formulas/segmentGroups';
@@ -676,7 +676,7 @@ function evaluateActorSnapshot(
   time: number, heroMode: boolean, enemy?: EnemyState, active=actorIndex, harmony?: string, detail=true, critical?:BattleHandle,
 ): ActorSnapshot {
   const actor = actors.get(actorIndex);
-  const kind = actionKindOf(action);
+  const kind = hitScope(action.component,actionKindOf(action));
   const basePanel = heroMode && actor?.buffs?.stats ? actor.buffs.stats.totals : action.panel;
   const baseSelf = heroMode ? (action.selfMods ?? actor?.selfMods ?? {}) : {};
   let mods: TeamMods = { ...baseSelf };
@@ -2827,11 +2827,12 @@ export class RotationRunner {
         const targets = item.markedOnly ? selected.filter(e=>(e.fireworkUntil??0)>end) : selected;
         if (!targets.length) break;
         if (!blooming && !part.component.secondary) parentTargets=targets;
-        const source = petStrike || blooming ? part : action;
+        const scope=hitScope(single,partKind);
+        const source = part.component===single&&part.kind===scope?part:{...part,component:single,kind:scope};
         const el=primaryElement(single.element);
         const harmony=state.abyssIds.has('2030003') && part.source==='hero' && partKind==='普攻' && single.category==='普攻' &&
           single.type==='normal' && !single.secondary && !isSummonHit(single) && (el==='风'||el==='火') && state.marks[el]>0 ? el : undefined;
-        const snapshot = snapshotFor(partKind, targets[0], source,harmony);
+        const snapshot = snapshotFor(scope, targets[0], source,harmony);
         // 一个命中事件只抽一次暴击触发，所有受击目标共享结果。每击结束后保存，允许木棺插入和搜索分叉。
         let branches:ReturnType<ReturnType<typeof criticalBranches>['split']>|undefined;
         const shared=state.custom?.branches.length?state.custom:undefined;
@@ -2859,7 +2860,7 @@ export class RotationRunner {
           if (hero==='101003' && actionKind==='星鸣技' && single.nativeSkillId==='10100312') enemy.fireworkUntil=end+10000;
           const target = damageTarget(enemy,single.element,advantageBonus);
           if (target.broken) alreadyBroken.push(enemy.instance);
-          const current = enemy === targets[0] ? snapshot : snapshotFor(partKind, enemy, source,harmony);
+          const current = enemy === targets[0] ? snapshot : snapshotFor(scope, enemy, source,harmony);
           comboTargets?.set(enemy,current);
           const mods = current.mods;
           const petRoll=petStrike?jointRoll:roll;

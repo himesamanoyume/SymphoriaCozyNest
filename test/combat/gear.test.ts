@@ -15,7 +15,7 @@ import type { SoulessenceData } from '../../src/logic/soulessence';
 
 const basic = entries(corrected)[2].component;
 function row(action: string, consume = {}, produce = {}, element = '风'): AxisEntry {
-  return { component: { ...basic, key: `${action}:0`, category: action, element, hits: 1, block: undefined }, consume, produce };
+  return { component: { ...basic, key: `${action}:0`, category: action, nativeAction:undefined, nativeElementId:undefined, element, hits: 1, block: undefined }, consume, produce };
 }
 function timeline(id: string, rows: AxisEntry[], opening = {}, level = 5) {
   const program = compileAxisEffects([{ id, label: id, level, text: '' }]);
@@ -63,8 +63,8 @@ it('充能时间的第一条限定入场星携后的自身重击，第二条限�
   expect(values('1900110', [row('星携技'), heavy], '222')).toEqual([0, 0]);
   expect(values('1900110', [heavy, enter, normal, heavy], '222')).toEqual([0, 0, 0, 3600]);
   expect(values('1900110', [leave, heavy], '222')).toEqual([0, 0]);
-  expect(values('1900110', [row('星决技', { 水: 1 }), heavy], '127', { 水: 1 })).toEqual([0, 2800]);
-  expect(values('1900110', [row('星决技', { 水: 1 }), heavy], '127')).toEqual([0, 0]);
+  expect(values('1900110', [row('星决技', { 水: 1 }), heavy], '21:301', { 水: 1 })).toEqual([0, 2800]);
+  expect(values('1900110', [row('星决技', { 水: 1 }), heavy], '21:301')).toEqual([0, 0]);
 });
 
 it('已破架势只解锁夏儿对已破目标的加成，并不能证明破坏大王的携带者亲自破坏', () => {
@@ -86,7 +86,7 @@ it('已破架势只解锁夏儿对已破目标的加成，并不能证明破坏�
 });
 
 it('库存阈值在消费后撤销；羽夜的暴击只作用于重击', () => {
-  expect(values('1900460', [row('普攻', {}, { 雷: 2 }), row('星决技', { 雷: 1 }), echo], '133')).toEqual([0, 2700, 0]);
+  expect(values('1900460', [row('普攻', {}, { 雷: 2 }), row('星决技', { 雷: 1 }), echo], '21:303')).toEqual([0, 2700, 0]);
   expect(values('1900650', [normal, heavy, normal], '7', { 光: 2 })).toEqual([0, 2000, 0]);
 });
 it('猛攻对决从首次低于三枚才计8秒，持续不足不续期，重新达标取消旧期限', () => {

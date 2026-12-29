@@ -113,7 +113,7 @@ const conditional: Record<string, ConditionalBonus> = {
 const elements: Record<string, number> = { '5101221': 14, '5101103': 7, '531124': -2.5 };
 const ownFactors: Record<string, Panel> = {
   '531053': { 3: -45 },
-  '533812': { 21: 3750 }, '533814': { 21: -750 }, '533813': { 229: 59 },
+  '533812': { '21:310': 3750 }, '533814': { '21:310': -750 }, '533813': { 229: 59 },
   ...Object.fromEntries(['532065', '532066', '532067'].map(id => [id, { 7: -200, 231: -200 }])),
 };
 

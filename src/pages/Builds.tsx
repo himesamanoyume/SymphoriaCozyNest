@@ -80,6 +80,7 @@ import { buildTargetStore } from "../stores/targetConfig";
 import { loadTeamConfig, saveTeamConfig } from "../stores/rotationTeam";
 import { Panel } from "../ui/Panel";
 import { attrIcon, MARK_ICON } from "../logic/icons";
+import { taggedDamageNames } from '../logic/damage';
 import { importTeamToNotes } from "../logic/teamNotes";
 
 const ATTR_ROWS: { id: string; label: string; pct?: boolean; tip?: string }[] = [
@@ -362,7 +363,7 @@ export default function Builds() {
   const fmtAttr = (id: string, v: number) => {
     const meta = attrIndex.get(id);
     const pct = meta ? meta.pct : !id.startsWith("2");
-    const name = meta?.name ?? '其他属性';
+    const name = meta?.name ?? taggedDamageNames[id] ?? '其他属性';
     const value = (pct ? v / 100 : v).toLocaleString("zh-CN", { maximumFractionDigits: 2, signDisplay: "exceptZero" });
     return `${name} ${value}${pct ? "%" : " 点"}`;
   };

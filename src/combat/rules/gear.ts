@@ -8,7 +8,7 @@ import type { SoulSkill } from '../../logic/soulessence';
 // 不允许截取条件句或多效果中的片段来绕过事件规则。按来源对象编译，避免跨数据版本复用。
 const permanentTeam = new WeakMap<SoulSkill, Map<number, Record<string, number>> | null>();
 const teamStats: Record<string, string> = { 攻击力: '1001', 防御力: '1003', 生命值上限: '1005', 暴击率: '7', 暴击伤害: '8',
-  伤害: '21', 防御穿透: '29', 超限强度: '1229', 超限会心率: '231', 普攻伤害: '125', 重击伤害: '127' };
+  伤害: '21', 防御穿透: '29', 超限强度: '1229', 超限会心率: '231', 普攻伤害: '21:300', 重击伤害: '21:301' };
 export function permanentTeamSoul(skill: SoulSkill, star: number) {
   if (!permanentTeam.has(skill)) {
     const rows = new Map<number, Record<string, number>>();
@@ -70,31 +70,31 @@ const timed: Record<string, TimedBonus[]> = {
   '1900120': [{ on: [spend('水', '重击'), spend('木', '重击')], attribute: '222', seconds: 12 }],
   '1900530': [{ ...castBonus('星鸣技', '1001', 12), recipient: 'party', when: held('地') }],
   '1900400': [{ on: { kind: 'heavyContact' }, recipient: 'party', attribute: '58', seconds: 12, max: 5, when: held('雷') }],
-  '1901010': [{ on: elemental('地'), attribute: '59', seconds: 5 }, { on: elemental('光'), slot: 1, attribute: '127', seconds: 5 }],
+  '1901010': [{ on: elemental('地'), attribute: '59', seconds: 5 }, { on: elemental('光'), slot: 1, attribute: '21:301', seconds: 5 }],
   '1900340': [{ on: { kind: 'cast', action: '星携技', target: 'leave' }, recipient: 'party', attribute: '1001', slot: 1, seconds: 24 }],
   '1900450': [castBonus('星鸣技', '1229', 20, 3)],
   '1900550': [{ on: [overload('火'), overload('风')], attribute: '52', seconds: 16 }],
   '1900920': [{ on: { kind: 'fieldEnter' }, attribute: '1001', seconds: 8 }],
   '1900910': [{ on: { kind: 'gain' }, attribute: '23', seconds: 10 }],
   '1900930': [{ ...castBonus('星决技', '1229', 20), recipient: 'party' }],
-  '1900900': [castBonus('星鸣技', '125', 24)],
+  '1900900': [castBonus('星鸣技', '21:300', 24)],
   '1900650': [{ on: { kind: 'inventory' }, when: waterOrLight, attribute: '7', only: '重击' },
-    { on: { kind: 'inventory' }, when: waterOrLight, attribute: '127', slot: 1 }],
-  '1900460': ['129', '133'].map(attribute => ({ on: { kind: 'inventory' }, when: held('雷'), attribute })),
+    { on: { kind: 'inventory' }, when: waterOrLight, attribute: '21:301', slot: 1 }],
+  '1900460': ['21:302', '21:303'].map(attribute => ({ on: { kind: 'inventory' }, when: held('雷'), attribute })),
   '1901000': [{ on: elemental('暗'), recipient: 'party', attribute: '1001', seconds: 20, max: 5, limit: { cooldown: 2.8 } }],
   '1900600': [castBonus('重击', '1229', 6, 4)],
-  '1900660': [castBonus('星鸣技', '127', 15)],
+  '1900660': [castBonus('星鸣技', '21:301', 15)],
   '1900320': [{ on: gain('风'), recipient: 'party', when: { any: [previous(cast('精准防御'), 5), previous(cast('完美招架'), 5)] },
     attribute: '1001', seconds: 16 }],
-  '1900670': [{ on: hit('重击'), attribute: '127', seconds: 4, limit: { oncePer: 'cast' } }],
+  '1900670': [{ on: hit('重击'), attribute: '21:301', seconds: 4, limit: { oncePer: 'cast' } }],
   '1900200': [{ on: hit('普攻'), attribute: '222', only: '普攻', seconds: 4, max: 5 }],
   '1900350': [{ ...castBonus('星鸣技', '8', 15), recipient: 'party', slot: 1 }],
   '1900980': [{ on: elemental('冰'), recipient: 'party', attribute: '1229', seconds: 12 }],
   '1900590': [{ on: overload('风'), attribute: '53', seconds: 12 }],
-  '1900280': [{ on: elemental('雷'), attribute: '127', seconds: 5 }],
+  '1900280': [{ on: elemental('雷'), attribute: '21:301', seconds: 5 }],
   '1900430': [{ on: { kind: 'heal', target: 'main' }, recipient: 'healed', attribute: '1001', seconds: 8 }],
   '1900420': [{ ...castBonus('重击', '1001', 20), recipient: 'party', when: { any: [previous(gain('风'), 6), previous(gain('木'), 6)] } }],
-  '1900110': [{ on: [spend('水'), spend('木')], recipient: 'party', attribute: '127', slot: 1, seconds: 24 },
+  '1900110': [{ on: [spend('水'), spend('木')], recipient: 'party', attribute: '21:301', slot: 1, seconds: 24 },
     { on: { ...cast('星携技'), target: 'enter' }, only: '重击', attribute: '222', seconds: 6 }],
   '1900220': [{ on: gain('火'), recipient: 'party', attribute: '1229', seconds: 24 }],
   '1900240': [{ on: spend('火'), attribute: '7', only: '普攻', seconds: 20 },

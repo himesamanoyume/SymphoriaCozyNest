@@ -112,7 +112,7 @@ export function timedTransfers(ctx: TeamContext, team: TeamMemberState[], reduct
       const id = water ? '10800261' : 'grade:112002:4';
       const label = `队友${member} · ${hero.name} · ${water ? '萨满的祈愿' : '四定弦'}`;
       const source = { member, id, level: 1, label, text: '治疗时触发，后续治疗刷新24秒。' };
-      const attributes = water ? scaleSupport(id, hero, actor.level, actor.grade,1,formulaBases[member]) : { 127: 1000 };
+      const attributes = water ? scaleSupport(id, hero, actor.level, actor.grade,1,formulaBases[member]) : { '21:301': 1000 };
       refresh({ effect: { source, status: `healer:${id}`, attributes }, count: 1, seconds: 24 });
     }
     // 在来源视角试发一次周期治疗，仅提取该动作有权刷新的受疗状态，不执行其他角色的装备。

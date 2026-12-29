@@ -14,7 +14,7 @@ import { soulProfessionMatches, soulSelfAttributes } from "./soulessence";
 import { PROFESSION_NAMES } from "./loadout";
 import { parseSelfBuffText } from "./team";
 import { filterTriggerableText } from "./team";
-import { ATTR_IDS, CATEGORY_ATTR, ELEMENT_ATTR, type TeamMods } from "./damage";
+import { ATTR_IDS, CATEGORY_ATTR, ELEMENT_ATTR, taggedDamageNames, type TeamMods } from "./damage";
 import type { LayerInput } from "./layers";
 import { AXIS_AFFIXES, AXIS_SETS, AXIS_SOULS, type AxisSource } from '../combat/rules/axisEffects';
 import { valuesFor } from '../combat/rules/values';
@@ -362,7 +362,7 @@ export function computeStats(
     pushBundle(label, picked.attributes, false);
     if (picked.id === '1014' || picked.id === '1015') {
       const [bp] = valuesFor(id, picked.level);
-      pushBundle(label, picked.id === '1014' ? { '125': bp, '127': bp } : { '129': bp, '133': bp }, false);
+      pushBundle(label, picked.id === '1014' ? { '21:300': bp, '21:301': bp } : { '21:302': bp, '21:303': bp }, false);
     }
     if (layers.eventAxis && picked.conditional && (AXIS_AFFIXES.has(id) || criticalRules[id])) {
       axisSources.push({ id, level: picked.level, text: picked.description, label });
@@ -434,6 +434,7 @@ export function computeStats(
     if (!damageOnly) whiteTotals[a.id] = boundedAttribute(a.id,resolveAttr(whiteRaw, a, sib));
   }
 
+  for(const key of tagFields)if(raw[key])totals[key]=raw[key];
   if (preparedGear?.shared) {
     const own = axisSources.findIndex(s => s.id === preparedGear.shared!.id);
     if (own < 0) axisSources.push(preparedGear.shared);
@@ -452,6 +453,7 @@ export function computeStats(
 
 // 满面板 193 个属性。批量快照只复制伤害输入，不向每个分支写入 1001~2229 的稀疏索引。
 // 百分比/固定值用单独的局部累加器，完整面板和展示仍用原始属性键。
+const tagFields=Object.keys(taggedDamageNames);
 const damageFields = [...new Set([...Object.values(ATTR_IDS), ...Object.values(ELEMENT_ATTR), ...Object.values(CATEGORY_ATTR),
   '221', '234'])].filter(id => Number(id) < 1000);
 
@@ -469,13 +471,15 @@ function scoringAttributes(attributes: LoadoutData['attributes']) {
 /** 求解用的时间线已冻结，预编译属性索引以免每次试穿都为同一批增益创建 entries、Map 和 Set。
  * 只缓存操作序列，不缓存具体面板；同一属性仍按原顺序逐项相加，不能先求和改变取整。 */
 export function scoringPanels() {
-  const compiled = new WeakMap<readonly StatBundle[], { fields: number[]; amounts: number[]; scaled: number[] }>();
+  const compiled = new WeakMap<readonly StatBundle[], { fields: number[]; amounts: number[]; scaled: number[]; tagged:[string,number][] }>();
   return (base: StatsResult, bonuses: readonly StatBundle[]) => {
     if (!bonuses.length) return base.totals;
     let program = compiled.get(bonuses);
     if (!program) {
       const fields: number[] = [], amounts: number[] = [], scaled: number[] = [];
+      const tagged:[string,number][]=[];
       for (const bonus of bonuses) for (const [key, value] of Object.entries(bonus.attributes)) {
+        if(taggedDamageNames[key]){tagged.push([key,value]);continue;}
         const field = Number(key);
         if (field >= 1000) {
           const id = field % 1000;
@@ -485,12 +489,14 @@ export function scoringPanels() {
         fields.push(field);
         amounts.push(value);
       }
-      program = { fields, amounts, scaled };
+      program = { fields, amounts, scaled, tagged };
       compiled.set(bonuses, program);
     }
     const panel: Record<string, number> = {};
     for (const id of damageFields) panel[id] = base.totals[id] ?? 0;
     const { fields, amounts, scaled } = program;
+    for(const key of tagFields)if(base.totals[key])panel[key]=base.totals[key];
+    for(const [key,value] of program.tagged)panel[key]=(panel[key]??0)+value;
     // 1001/2001 等高位属性不直接写入每个面板，避免稀疏数组膨胀。
     for (let i = 0; i < fields.length; i++) {
       const field = fields[i];
@@ -515,6 +521,7 @@ export function applyBonuses(base: StatsResult, bonuses: readonly StatBundle[], 
   if (!bonuses.length) return base.totals;
   const panel: Record<string, number> = damageOnly ? {} : { ...base.totals };
   if (damageOnly) for (const id of damageFields) panel[id] = base.totals[id] ?? 0;
+  if (damageOnly) for(const key of tagFields)if(base.totals[key])panel[key]=base.totals[key];
   const affected = new Set<string>();
   const adjustments = damageOnly ? new Map<string, number>() : undefined;
   for (const bonus of bonuses) {

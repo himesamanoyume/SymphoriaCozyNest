@@ -88,7 +88,7 @@ const electric: Rule = ({ casts, actor, grant, modify }) => {
 const boxing: Rule = ({ casts, actor, grant, modify }) => {
   const fourth = casts.findIndex(c => c.id === '10100701' && c.kind === '普攻' && c.times >= 4);
   if (fourth < 0) return;
-  grant('10100761', '连珠拳！', { 127: actor.grade >= 1 ? 1200 : 600 }, '普攻第四段进入一次，不重复刷层。', actor.grade >= 1 ? 2 : 1);
+  grant('10100761', '连珠拳！', { '21:301': actor.grade >= 1 ? 1200 : 600 }, '普攻第四段进入一次，不重复刷层。', actor.grade >= 1 ? 2 : 1);
   if (casts[fourth + 1]?.kind === '重击' && casts.slice(fourth + 2).some(c => c.id === '10100712')) {
     const bp = actor.grade >= 2 ? 1800 : 1000;
     grant('10100712', '强化蛟龙戏珠', { 52: bp, 54: bp }, '派生重击后强化星鸣，二定弦额外提高8%。');

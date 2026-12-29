@@ -73,7 +73,7 @@ export function probeAssembly(c:Catalog,witnesses:{source:string;owner:string;pa
     const {stats,observed}=run({...member(),equipment});
     const bound=stats.axisSources.some(s=>s.id===e.id&&s.level===e.level);
     const expected:Record<string,number>={...e.attributes};
-    if(e.id==='1014'||e.id==='1015') for(const attr of e.id==='1014'?['125','127']:['129','133']) expected[attr]=valuesFor(e.id,e.level)[0];
+    if(e.id==='1014'||e.id==='1015') for(const attr of e.id==='1014'?['21:300','21:301']:['21:302','21:303']) expected[attr]=valuesFor(e.id,e.level)[0];
     for(const [attr,value] of Object.entries(expected)) if(!stats.bundles.some(b=>b.name===`装备词条 · ${e.name}`&&b.attributes[attr]===value))
       problems.push(`${key} 静态词条 ${attr} 数值错误`);
     const shown=stats.effects.find(s=>s.source==='装备词条'&&s.name===e.name&&s.combinedLevel===stats.affixLevels[e.id]);

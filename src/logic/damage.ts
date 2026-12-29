@@ -1,7 +1,7 @@
 // 正式表提供属性范围、成长、克制、压制和强度常量；乘区组合仍为估算。
 
 import type { DamageBasis, DamageComponent, HealComponent } from "./skills";
-import { boundedAttribute, defenseReference, overloadCritical, restraint, levelPressure, mastery } from '../data/combatRules';
+import { boundedAttribute, damageTags, defenseReference, overloadCritical, restraint, levelPressure, mastery } from '../data/combatRules';
 
 // 1.0.0.30 原生常规和真实伤害读取 0x174，超限读取 0x170 并保底 1；数值来自国服 game。
 export const strengthEstimate = mastery;
@@ -30,6 +30,34 @@ export const CATEGORY_ATTR: Record<string, string> = {
   跃击: "131",
   星决技: "133",
 };
+
+// 21 的非零字典键与 125～134 分开保管。到具体命中才读取，同一面板可以服务不同动作和附伤。
+export const taggedDamageNames:Readonly<Record<string,string>>={
+  '21:300':'普攻增伤','21:301':'重击增伤','21:302':'星鸣技增伤','21:303':'星决技增伤','21:310':'奇波特技增伤',
+};
+const emptyTags:readonly number[]=[];
+const fallbackTags:Readonly<Record<string,readonly number[]>>={普攻:[300],重击:[301],星鸣技:[302],星决技:[303],奇波特技:[310]};
+export function hitTags(d:DamageComponent):readonly number[]{
+  if(d.type!=='normal'||d.castOnly||d.mark||d.markParent)return emptyTags;
+  const tags=d.nativeElementId&&damageTags[d.nativeElementId];
+  if(tags)return tags; // 包括确实无动作标签的伤害；召唤物和附伤须有自己的标签。
+  if(d.secondary||d.summon)return emptyTags;
+  return fallbackTags[d.nativeAction??'']??fallbackTags[d.category]??emptyTags;
+}
+export function damageAmplification(d:DamageComponent,panel:Record<string,number>){
+  let value=panel[21]||0;
+  for(const tag of hitTags(d))value+=panel[`21:${tag}`]||0;
+  return boundedAttribute('21',value);
+}
+
+/** 当前限定暴击、削韧和防护的条款只分普攻和重击。多标签按命中键判定。 */
+export function hitScope(d:DamageComponent,action:string){
+  if(d.type!=='normal'||d.mark||d.markParent||d.castOnly)return '';
+  const tags=hitTags(d);
+  if(tags.includes(300))return '普攻';
+  if(tags.includes(301))return '重击';
+  return action==='重击'||action==='普攻'||d.summon||d.secondary?'':action;
+}
 
 export const ATTR_IDS = {
   atk: "1",
@@ -314,7 +342,7 @@ export function damageScalars(
 
   // 通用增伤。SkillDmgUp 的类别倍率返回在常规与真实伤害出口均未读取，不能并入通用乘区。
   const genericAttr =
-    boundedAttribute(ATTR_IDS.damageBonus,totals[ATTR_IDS.damageBonus] || 0) +
+    damageAmplification(component,totals) +
     (mods.damage || 0) * 100 +
     (component.type === "overload" ? (mods.overloadDamage || 0) * 100 : 0) +
     (component.type === "overload" ? (mods.overloadElement?.[element] || 0) * 100 : 0);
@@ -462,7 +490,7 @@ export function computeDamage(
     steps.push({
       label: "通用增伤",
       expr: (mods.mitigationReduction ? `敌方通用伤害减免降低 ${mods.mitigationReduction}%；` : '')
-        + `1 + 伤害增幅 ${pct(boundedAttribute('21',totals[ATTR_IDS.damageBonus] || 0) / 1e4)} + 全队增伤 ${pct((mods.damage || 0) / 100)}${component.type === "overload" ? ` + 全队超限 ${pct((mods.overloadDamage || 0) / 100)} + ${elementName}超限 ${pct((mods.overloadElement?.[elementName] || 0) / 100)}` : ""} − 通用减免 ${pct(effectiveMitigation(target,mods) / 1e4)}`,
+        + `1 + 伤害增幅 ${pct(damageAmplification(component,totals) / 1e4)} + 全队增伤 ${pct((mods.damage || 0) / 100)}${component.type === "overload" ? ` + 全队超限 ${pct((mods.overloadDamage || 0) / 100)} + ${elementName}超限 ${pct((mods.overloadElement?.[elementName] || 0) / 100)}` : ""} − 通用减免 ${pct(effectiveMitigation(target,mods) / 1e4)}`,
       value: genericMul,
     });
   }

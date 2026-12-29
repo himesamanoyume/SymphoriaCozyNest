@@ -25,7 +25,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
             type: (['normal', 'overload', 'true', 'normal'] as const)[i % 4], element: i % 2 ? '木' : '风/木',
             category: i % 5 ? '重击' : '星决技', hits: i % 7 + 1, canCrit: i % 11 !== 0, ratio: [31.5, 40, 168, 10.5, 99.99][i % 5] },
           panel: { 1: 1000 + i / 3, 3: 700 + i, 5: 2345.75, 7: 5500 + i, 8: 16500 + i, 21: 1100, 29: 1120, 53: 1250,
-            55: 1080, 107: 90, 127: 1500, 133: 250, 229: 550 + i / 8, 231: 2700 + i,232: 200+i%113 },
+            55: 1080, 107: 90, 127: 1500, 133: 250, '21:301':650, '21:303':1250, 229: 550 + i / 8, 231: 2700 + i,232: 200+i%113 },
           target: { ...DEFAULT_TARGET, level: 95, defense: i % 401, advantage: i % 5 - 2, receivedRestraintBp:-300, resistance: i%7 ? 130 : 12500, elementResistance: i%9 ? 511 : -12500 },
           heroLevel: 70 + i % 31,
           mods: { mitigationReduction:i%5?15:31.5,flatDefenseReduction: i % 5 === 0 ? 180 : 0, defenseReduction: i % 3 === 0 ? 20 : 0, vulnerability: 25, vulnerabilityElement: { 木: 10, 风: 6 }, resistanceReduction:i%3?{木:15,风:15}:undefined, overloadDamage: 18, overloadElement: { 木: 4 }, allElement: 25 },
@@ -40,11 +40,15 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
         requests[6]={...requests[0],panel:{1:100,21:320,7:10000,8:15000},target:{...requests[0].target,advantage:1}};
         requests[7]={...requests[0],panel:{1:8010,21:320,7:10000,8:15000},heroLevel:99,target:{...requests[0].target,level:100}};
         requests[8]={...requests[0],panel:{1:1000,232:800},target:{...requests[0].target,advantage:2,receivedRestraintBp:-300},mods:{vulnerability:20}};
+        const panel={1:1000,21:1000,127:2000,'21:300':500,'21:301':800,'21:302':1200};
+        [108003126,108003129,107002137].forEach((nativeElementId,i)=>{
+          requests[9+i]={...requests[0],panel,component:{...requests[0].component,nativeElementId}};
+        });
         const values = await batch.evaluate(requests);
         const mismatches = values.flatMap((value, index) => value === cpu(requests[index]) ? [] : [{ index, value, cpu: cpu(requests[index]) }]);
         const broken = requests.slice(0, 4).map(r => ({ ...r, target: { ...r.target, broken: true }, mods: { ...r.mods, breakDamage: 20, breakNonOverload: 40 } }));
         const safe = await batch.evaluate(broken);
-        return { device, report: batch.report(), mismatches: mismatches.slice(0, 5), count: values.length, safe, expected: broken.map(cpu),edges:values.slice(4,9) };
+        return { device, report: batch.report(), mismatches: mismatches.slice(0, 5), count: values.length, safe, expected: broken.map(cpu),edges:values.slice(4,12) };
       } finally { batch.dispose(); }
     }, backend);
     test.skip(!!result.skip, result.skip);
@@ -53,7 +57,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     expect(result.count).toBe(2049);
     expect(result.report?.gpuPanels).toBe(2049);
     expect(result.mismatches).toEqual([]);
-    expect(result.edges).toEqual([105,1003,193,11903,1860]);
+    expect(result.edges).toEqual([105,1003,193,11903,1860,1180,1100,1270]);
     expect(result.report?.cpuPanels).toBe(4);
     expect(result.safe).toEqual(result.expected);
   });

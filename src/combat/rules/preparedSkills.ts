@@ -68,7 +68,7 @@ const rules: Record<string, Rule> = {
     return stacks ? { stacks, attributes: { 8: 800 * stacks } } : undefined;
   } },
   '11200212': { resolve: ({ grade }) => ({ attributes: { 1001: grade >= 1 ? 1600 : 800 } }) },
-  '11200213': { resolve: ({ paid, grade }) => paid ? { attributes: { 127: grade >= 6 ? 3000 : 1500 } } : undefined },
+  '11200213': { resolve: ({ paid, grade }) => paid ? { attributes: { '21:301': grade >= 6 ? 3000 : 1500 } } : undefined },
   '11200222': attributes({ 1001: 800 }),
   '19900112': { resolve: ({ grade }) => ({ attributes: { 29: grade >= 4 ? 1500 : 1000 } }) },
   '19900122': { resolve: ({ skillLevel }) => ({ attributes: { 1001: propertyBp(199001049,skillLevel) } }) },

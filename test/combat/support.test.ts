@@ -24,8 +24,8 @@ const withSupport = (id: string, grade: number) => collectTeamContext(data, [mem
 it('队友定弦在达到门槛且安排对应施放后才改变主控收益', () => {
   expect(withSupport('111001', 3).mods.mitigationReduction).toBeUndefined();
   expect(withSupport('111001', 4).mods.mitigationReduction).toBe(15);
-  expect(withSupport('107003', 5).bundles.some(b => b.attributes['127'])).toBe(false);
-  expect(withSupport('107003', 6).bundles.some(b => b.attributes['127'] === 1800)).toBe(true);
+  expect(withSupport('107003', 5).bundles.some(b => b.attributes['21:301'])).toBe(false);
+  expect(withSupport('107003', 6).bundles.some(b => b.attributes['21:301'] === 1800)).toBe(true);
   expect(withSupport('108002', 1).bundles.some(b => b.attributes['8'] === 2000)).toBe(true);
   const echo = withSupport('112002', 1).bundles.find(b => b.name.includes('不许捣乱哦'));
   expect(echo?.attributes['1001']).toBe(1600);
@@ -59,7 +59,7 @@ it('趁胜追击按实付跨队友累计，阿比星决易伤始终只取一次'
 });
 it('未执行的普攻、派生和满蓄力不能为主控增加属性', () => {
   const ctx = prepared('101007', 0, '199003')[0];
-  expect(ctx.bundles.some(b => b.attributes['127'] || b.attributes['1001'])).toBe(false);
+  expect(ctx.bundles.some(b => b.attributes['21:301'] || b.attributes['1001'])).toBe(false);
   expect(ctx.bundles.filter(b => b.attributes['52']).map(b => b.attributes['52'])).toEqual([2000]);
   const misa = prepared('107002', 6)[0];
   // 五个星决治疗窗加四次离场治疗，六层封顶，拾取治疗不额外计入。

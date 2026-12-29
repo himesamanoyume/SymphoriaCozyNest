@@ -62,7 +62,7 @@ const rules: Readonly<Record<string, MainRule>> = {
   },
   '10100761': ({ grade, grant }) => {
     // 连珠拳按进入第四段计算，四定弦地火减抗才是逐击。
-    grant({ kind: 'fourthBasic' }, { attributes: { 127: 600 } }, 24, 3, grade >= 1 ? 2 : 1, undefined, { oncePer: 'cast' });
+    grant({ kind: 'fourthBasic' }, { attributes: { '21:301': 600 } }, 24, 3, grade >= 1 ? 2 : 1, undefined, { oncePer: 'cast' });
     if (grade >= 4) grant({ kind: 'fourthBasic' }, { resistanceReduction: { 地: 2, 火: 2 } }, 24, 8);
   },
   '10100712': ({ grade, grant }) => {
@@ -114,7 +114,7 @@ const rules: Readonly<Record<string, MainRule>> = {
   },
   '10300261': ({ id, grade, program, grant }) => {
     const max = grade >= 4 ? 9 : 6;
-    const bonus = { attributes: { 7: 400, 125: 400, ...(grade >= 4 ? { 21: 200 } : {}) } };
+    const bonus = { attributes: { 7: 400, '21:300': 400, ...(grade >= 4 ? { 21: 200 } : {}) } };
     const status = grant({ kind: 'cast', skill: '10300213' }, bonus, 22, max, max);
     const stacks: Query[] = [{ kind: 'enhancedBasic' }, { kind: 'cast', skill: '10300201', action: '重击' }];
     for (const [i, on] of stacks.entries()) program.triggers.push({ id: `${id}:basic:${i}`, on: { ...on, actor: 'main' },
@@ -147,7 +147,7 @@ const rules: Readonly<Record<string, MainRule>> = {
   '10700313': ({ grade, row, cast, grant }) => {
     if (grade >= 2) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 21: 1200 } }, 10);
     grant({kind:'finishHit',skill:'10700313'}, { mitigationReduction: -propertyBp(107003263,row.level)/100 }, 20);
-    if (grade >= 6) grant([cast, { kind: 'cast', action: '重击' }], { attributes: { 127: 1800 } }, 24);
+    if (grade >= 6) grant([cast, { kind: 'cast', action: '重击' }], { attributes: { '21:301': 1800 } }, 24);
   },
   '10800101': ({ grade, program, hero }) => {
     if (grade < 1) return;
@@ -187,7 +187,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant({ kind: 'spearImpact', skill: '10900212', action: '星鸣技' }, { attributes: { 1001: 2000 } }, 16);
     if (grade >= 1) grant({ kind: 'enter' }, { attributes: { 7: 1000 }, only: '重击' });
     if (grade >= 2) grant({ kind: 'courage' }, { attributes: { 59: 1000 } }, 15);
-    if (grade >= 4) grant({ kind: 'enter' }, { attributes: { 127: 1000 } });
+    if (grade >= 4) grant({ kind: 'enter' }, { attributes: { '21:301': 1000 },only:'重击' });
     if (grade >= 6) {
       grant({ kind: 'enter' }, { attributes: { 21: 2000 } });
       const status = grant({ kind: 'broken' }, { attributes: { 21: 2000 }, brokenTarget:true });
@@ -297,12 +297,13 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant({ ...cast, action: '星携技' }, { attributes: { 1001: 800 },recipient:'others' }, 24);
   },
   '11200212': ({ id, grade, cast, grant }) => {
+    // 四定弦只查到治疗触发的正文；按同角色星决的重击标签估算，单独计时。
     grant({ ...cast, action: '星鸣技' }, { attributes: { 1001: grade >= 1 ? 1600 : 800 } }, 24);
     if (grade >= 4) grant(['11200201', id, '11200213'].map(skill => ({ kind: 'heal', skill })),
-      { attributes: { 127: 1000 } }, 24);
+      { attributes: { '21:301': 1000 } }, 24);
   },
   '11200213': ({ grade, spend, grant }) => {
-    grant(['光', '地'].map(element => ({ ...spend, element })), { attributes: { 127: grade >= 6 ? 3000 : 1500 } }, 24);
+    grant(['光', '地'].map(element => ({ ...spend, element })), { attributes: { '21:301': grade >= 6 ? 3000 : 1500 } }, 24);
   },
   '19900112': ({ grade, cast, grant }) => {
     grant([{ ...cast, action: '星鸣技' }, { kind: 'cast', skill: '19900122', action: '完美招架' }, { kind: 'fullCharge', skill: '19900101' }],
@@ -325,7 +326,7 @@ const rules: Readonly<Record<string, MainRule>> = {
   },
   '19900361': ({ grade, grant }) => {
     grant({ kind: 'finishHit', skill: '19900301', action: '重击' }, { attributes: { 1001: 1500 } }, 24);
-    if (grade >= 4) grant({ kind: 'fullCharge' }, { attributes: { 127: 1500 } }, 15);
+    if (grade >= 4) grant({ kind: 'fullCharge' }, { attributes: { '21:301': 1500 } }, 15);
     if (grade >= 6) grant({ kind: 'hit', damageType: 'overload' }, { attributes: { 1001: 500 } }, 24, 3);
   },
   '19900812': ({ grade, cast, grant }) => {

@@ -55,8 +55,8 @@ it('入场不能预支自己的星鸣；阿比入场用2水、星鸣后再付2�
   expect(paid.opening.水).toBe(0);
   const ctx = context(member('107003', 6, '10147'), paid);
   expect(ctx.mods).toMatchObject({ mitigationReduction: 31.5, breakNonOverload: 40 });
-  expect(ctx.bundles.filter(b => b.attributes['127'] === 1800)).toHaveLength(1);
-  expect(ctx.preparedGear!.active.map(b => b.effect.attributes)).toEqual([{ 127: 2800 }]);
+  expect(ctx.bundles.filter(b => b.attributes['21:301'] === 1800)).toHaveLength(1);
+  expect(ctx.preparedGear!.active.map(b => b.effect.attributes)).toEqual([{ '21:301': 2800 }]);
   expect(preparationNotes(paid).join('')).toContain('阿比入场后长按派生重击第三型');
 });
 
