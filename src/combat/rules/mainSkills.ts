@@ -224,7 +224,7 @@ const rules: Readonly<Record<string, MainRule>> = {
     grant({...cast,kind:'skillEffect'}, { attributes: { 58: 2000 },recipient:'leader' }, 24);
     if (grade >= 4) {
       const pending = grant(cast, {});
-      grant({ kind: 'chargeRelease' }, { attributes: { 1229: 1500 } }, 24, 1, 1, { status: pending, atLeast: 1 });
+      grant({ kind: 'chargeRelease', target:'满蓄' }, { attributes: { 1229: 1500 } }, 24, 1, 1, { status: pending, atLeast: 1 });
       program.triggers.push({ id: `${id}:consume`, on: { actor: 'main', kind: 'skillEffect',skill:'10800301',target:'许可' }, actions: [{ remove: pending }] });
     }
   },

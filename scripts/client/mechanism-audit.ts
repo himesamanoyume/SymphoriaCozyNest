@@ -580,6 +580,11 @@ verify([108002157,108002304].every((el,i)=>object(el).time==='24000'&&object(el)
 verify(object(112002094).type==='ConfigTImmuneElementParams'&&object(199001240).type==='ConfigTImmuneElementParams'&&
   [[112002094,112002091,11200222,48,55],[199001240,199001048,19900122,37,44]].every(([id,el,skill,first,second])=>
     object(id).params[0]===500&&refs(el,skill,0).some(r=>r.frame===first&&r.route.includes('.'))&&refs(el,skill,0).some(r=>r.frame===second&&!r.route.includes('.'))),'艾妮丝和星临者离场本人先免疫再授予');
+verify(object(108003188).whitelist==='65537'&&object(108003188).firstSkill==='10800310'&&refs(108003188,10800313,0).some(t=>t.route.includes('get_injectElementDataList'))&&
+  [108003190,108003191].every(el=>object(el).refs.every((t:Ref)=>!t.enabled||t.skill!==10800310&&t.skill!==10800341))&&
+  same(raw.bridges.filter(t=>t.enabled&&t.skill===10800310&&t.mode==='400').map(t=>[t.group,t.frame,t.end,t.target,t.index,t.offset]),
+    [[0,0,29,10800310,1,0],[10,25,67,10800341,0,0],[10,52,209,10800342,0,0],[16,14,211,10800342,0,0]])&&
+  same(raw.shots.filter(t=>t.enabled&&[10800310,10800341].includes(t.skill)).map(t=>[t.skill,t.player,t.frame]),[[10800310,1,1],[10800341,0,1]]),'米蒂加速只开放组零与十六，满蓄子动作清许可');
 verify(object(108003189).time==='-1'&&object(108003191).params[12]===108003189&&object(108003191).attr===229&&object(108003191).mode==='2'&&
   same(object(108003210).params.slice(12,14),[108003118,108003170])&&[108003118,108003170].every(el=>object(el).time==='24000'&&refs(el,10800342,0)[0].frame===4)&&
   same(raw.shots.filter(t=>t.enabled&&t.skill===10800342).map(t=>t.frame),[3,3,3,3,3,3]),'米蒂释放、箭矢发射和清除次序');

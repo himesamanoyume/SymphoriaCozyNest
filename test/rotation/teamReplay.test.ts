@@ -200,6 +200,32 @@ it('折光表皮跨角色给光标签增加强度，重复携带不叠，普通�
   }
 });
 
+it('米蒂按松手窗口起点接释放动作，普射与小蓄不消耗满蓄许可，蓄电在释放帧检查',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108003',level:100,grade:6,pet:null,equipment:[]}]);
+  const [low,weak,full]=[124,125,126].map(el=>actions.find(a=>a.component.nativeElementId===108003000+el)!);
+  const ult=actions.find(a=>a.kind==='星决技')!,echo=actions.find(a=>a.kind==='星鸣技')!;
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true};
+  expect([low,weak,full].map(a=>a.durationMs)).toEqual([1433,2083,2750]);
+  expect(simulateRotation({...input,segments:[ult,weak]}).invalidReason).toContain('不能接小蓄');
+  const order=[ult,low,full,weak,full];
+  for(const segments of [order,replay(order)]){
+    const result=simulateRotation({...input,segments});
+    const hits=result.rows.filter(r=>r.category==='重击');
+    expect(hits.map(h=>h.timeMs-h.startMs)).toEqual([17,283,433,917]);
+    expect(hits.map(h=>h.durationMs)).toEqual([1433,2117,2083,2750]);
+    expect(hits.map(h=>h.chainMs)).toEqual([417,650,833,2750]);
+    expect(hits.map(h=>h.calculations![0].panel[1229]-actors[0].panel[1229])).toEqual([0,1500,1500,1500]);
+    expect(result.rows.filter(r=>r.category==='闪电球')).toHaveLength(54);
+    expect(simulateRotation({...input,segments,collectRows:false}).totalDamage).toBe(result.totalDamage);
+  }
+  for(const diff of [-1,0]){
+    const segments=[echo,delayedCast(full,1333+24000-echo.durationMs-867+diff)];
+    const rows=simulateRotation({...input,segments}).rows;
+    expect(rows.filter(r=>r.category==='闪电球')).toHaveLength(diff<0?36:12);
+  }
+  for(const maxMs of [916,917])expect(simulateRotation({...input,segments:[full],maxMs}).rows).toHaveLength(maxMs===917?1:0);
+});
+
 it('米蒂满蓄先产雷与授强度，第4帧清蓄电；命中才有追猎，闪电球不继承重击增伤',()=>{
   const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'108003',level:100,grade:6,pet:null,equipment:[]}]);
   const ult=actions.find(a=>a.kind==='星决技')!,full=actions.find(a=>a.component.nativeElementId===108003126)!;
@@ -207,12 +233,12 @@ it('米蒂满蓄先产雷与授强度，第4帧清蓄电；命中才有追猎，
   for(const segments of [[ult,full],replay([ult,full])]){
     const input={actors,data:catalog.data,waves:targetWave(),segments,effects,strict:true};
     const r=simulateRotation(input),shot=r.rows.find(t=>t.category==='重击')!,ball=r.rows.find(t=>t.category==='闪电球')!;
-    expect(shot.timeMs-shot.startMs).toBe(1883);
+    expect(shot.timeMs-shot.startMs).toBe(283);
     expect(shot.marksBefore?.雷).toBe(4);
-    expect(shot.calculations![0].panel[58]-actors[0].panel[58]).toBe(2000);
+    expect(shot.calculations![0].panel[58]-actors[0].panel[58]).toBe(4000);
     expect(shot.calculations![0].panel[1229]-actors[0].panel[1229]).toBe(1500);
-    expect(shot.buffs.find(b=>b.name.includes('释放记录'))).toMatchObject({remainingMs:3117,stacks:1});
-    expect(shot.calculations![0].result.breakdown.element).toBeCloseTo(1.2);
+    expect(shot.buffs.find(b=>b.name.includes('释放记录'))).toMatchObject({remainingMs:4950,stacks:1});
+    expect(shot.calculations![0].result.breakdown.element).toBeCloseTo(1.4);
     expect(ball.calculations![0].result.breakdown.element).toBeCloseTo(1.38);
     expect(r.rows.filter(t=>t.category==='闪电球')).toHaveLength(36);
     expect(simulateRotation({...input,collectRows:false}).totalDamage).toBe(r.totalDamage);

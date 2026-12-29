@@ -82,7 +82,7 @@ const electric: Rule = ({ casts, actor, grant, modify }) => {
   modify('10800301', '追猎', { resistanceReduction: { 雷: 18 } }, '消耗蓄电的满蓄力按三箭全中估算，雷减抗至多3层。', 3);
   const ultimate = casts.findIndex(c => c.id === '10800313');
   if (actor.grade >= 4 && ultimate >= 0 && casts.slice(ultimate + 1).some(c => c.id === '10800301' && c.kind === '重击')) {
-    grant('10800313', '星决后蓄力', { 1229: 1500 }, '四定弦：星决后的下一次蓄力重击已施放。');
+    grant('10800313', '星决后蓄力', { 1229: 1500 }, '四定弦：星决后的下一次满蓄重击已施放。');
   }
 };
 const boxing: Rule = ({ casts, actor, grant, modify }) => {

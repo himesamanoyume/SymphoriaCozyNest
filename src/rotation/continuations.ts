@@ -53,6 +53,7 @@ export function missingFollow(state: FollowState, actor: RotationActorBuild, d: 
   if (block === '10900201:3' && time >= (state.courage ?? 0)) return '重击第二型需要勇毅';
   if(d.nativeElementId===109002021&&prev?.block!=='10900201:3'&&prev?.owner!=='10900221')return '直接派生普攻第五段需紧接投枪或入场星携';
   if (block === '10800101:2' && time >= (state.ignite ?? 0)) return '派生重击需要炽腾';
+  if (d.nativeElementId===108003125 && state.fastHeavy) return '星决加速期间只开放未蓄和满蓄，不能接小蓄';
   if (block === '10100701:2' && prev?.owner !== '10100704') return '派生重击需紧接普攻第四段';
   if(d.nativeElementId===101007012&&prev?.owner!=='10100749')return '直接派生普攻第三段需紧接精准防御';
   if (block === '19900101:2' && prev?.owner !== '19900104' && prev?.owner !== '19900105') return '派生重击需紧接普攻第四或第五段';

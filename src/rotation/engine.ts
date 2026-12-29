@@ -11,7 +11,7 @@ import { createFormRule } from '../combat/rules/forms';
 import type { HeroAction } from '../combat/engine/heroActions';
 import { isCounter, opensDerivedPayment } from './casts';
 import { isChase } from '../combat/engine/casts';
-import { coffinSchedule, contactSchedule, enhancedBoxing, frameMs, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, skillClock, splitUltimate, supportBuffFrame, supportFrames, volleyTimes } from './contacts';
+import { coffinSchedule, contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, matchesBridge, petPlayer, playerDuration, recoveryWindows, skillClock, splitUltimate, supportBuffFrame, supportFrames, volleyTimes } from './contacts';
 import { basicClock } from './basicChain';
 import {paidVariants} from '../data/combatRules';
 import { heavyChain } from '../combat/rules/derivedHeavy';
@@ -2015,7 +2015,10 @@ export class RotationRunner {
     const petClock=pet && !tick ? this.input.data.skills[pet.skill] : undefined;
     const player=petClock && action.durationMs===playerDuration(petClock,0) && (action.chainMs??action.durationMs)===action.durationMs
       ? petPlayer(action.skillId,parts) : undefined;
-    const branchMs=player!==undefined && player>=0 ? playerDuration(petClock!,player) : undefined;
+    const fullClock=!tick&&firstPart.nativeElementId===108003126&&firstPart.nativeSkillId==='10800342'&&this.input.data.skills['10800342'];
+    const arrow=fullClock&&action.durationMs===electricTiming(firstPart,fullClock)?.duration&&(action.chainMs??action.durationMs)===action.durationMs
+      ?electricTiming(firstPart,fullClock,forms.fastHeavy):undefined;
+    const branchMs=player!==undefined && player>=0 ? playerDuration(petClock!,player) : arrow?.duration;
     const actionMs = water ? playerDuration(water,0) : timedBoxing ? playerDuration(this.input.data.skills['10100712'],1) : branchMs??Math.max(0, action.durationMs, jointPet?.part.durationMs ?? 0);
     const chainMs = joint || water || timedBoxing || branchMs!==undefined || action.chainMs === undefined || !Number.isFinite(action.chainMs)
       ? actionMs : Math.max(0, Math.min(actionMs, action.chainMs));
@@ -2023,7 +2026,8 @@ export class RotationRunner {
     const hero=action.source==='hero' && !tick && !joint ? actor.heroId : undefined;
     const grade=actor.grade??0;
     const will=hero && state.will && state.will.until>start && ['精准防御','完美招架'].includes(actionKind) ? state.will : undefined;
-    const charged=hero==='108003' && firstPart.nativeElementId===108003126 && (forms.charged??0)>start;
+    const released=arrow?.release??0;
+    const charged=hero==='108003' && firstPart.nativeElementId===108003126 && (forms.charged??0)>start+frameMs(released);
     // 手填的放电行只提供等待、目标数及伤害组。倍率与跳数一律取对应箭矢的同级配置。
     const electric=hero==='108003' ? firstPart.discharge : undefined;
     const writtenBall=electric && parts.find(p=>p.component.key===electric.key);
@@ -2298,7 +2302,7 @@ export class RotationRunner {
     const ignite=split?.owner==='10800113';
     const schedule=wisdom ? {owner:action.skillId,player:0,charge:0,tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:500}]}
       : joint ? jointSchedule(planned,this.input.data.skills,chainMs)
-      : split || coffin || (!tick && !summon && (!electric||firstPart.nativeSkillId==='10800342') && (!form || form.useContactFrames || actionKind==='普攻')
+      : split || coffin || (!tick && !summon && (!electric||arrow||firstPart.nativeSkillId==='10800341') && (!form || form.useContactFrames || actionKind==='普攻')
       ? contactSchedule(planned,this.input.data.skills,chainMs,forms.fastHeavy) : undefined);
     const native=wisdom ? action.skillId : firstPart.launchHit?.skill??coffin?.owner??firstPart.nativeSkillId??action.skillId;
     const timing=this.input.data.skills[native];
@@ -2377,7 +2381,7 @@ export class RotationRunner {
     const summonAt=spirit && schedule && nativeClock ? start+Math.round(spiritTiming.frame*1000/timing.fps) : undefined;
     // 起手支付与冷却仍在 start；施放触发按首个判定时点估计，后摇单独保留。
     if (schedule) end=Math.min(start+(split?.cast??earlyMark??schedule.events[0].at),petBuffAt??Infinity,
-      clock?start+frameMs(clock.cast):Infinity,
+      clock?start+frameMs(released+clock.cast):Infinity,
       openingEcho||mapleClock||schedule.owner==='10900212'||schedule.owner==='10100812'||schedule.owner==='50076601'?start:Infinity,
       receipt ? start+Math.round(receiptFrame*1000/timing.fps) : Infinity,
       native==='50013101'?start+333:Infinity,native==='50025501'?start+450:Infinity,
@@ -2469,6 +2473,7 @@ export class RotationRunner {
     if(water)forms.waterCharge=undefined;
     if (fire) forms.secondFire=false;
     if (charged&&!fullRelease) forms.charged=0;
+    if(hero==='108003'&&grade>=4&&actionKind==='星决技')forms.fastHeavy=true;
     if (hero==='107002' && grade>=2) {
       // 星决第102帧切换到播放器1；两套重击均在第1帧清除该切换。拾取不消耗。
       if (firstPart.nativeSkillId==='10700213') forms.fastHeavy=true;
@@ -2581,8 +2586,11 @@ export class RotationRunner {
       if(hero==='108003'&&(isEcho||actionKind==='星决技'))forms.charged=end+24000;
       signal('skillEffect');
     };
-    const expirePermission=()=>dispatchBattleEvent(state,actor.index,{kind:'skillEffect',skill:'10800301',cast:actCast,target:'许可'});
-    if(fullRelease)signal('chargeRelease');
+    const expirePermission=()=>{
+      forms.fastHeavy=false;
+      dispatchBattleEvent(state,actor.index,{kind:'skillEffect',skill:'10800301',cast:actCast,target:'许可'});
+    };
+    if(fullRelease)dispatchBattleEvent(state,actor.index,{kind:'chargeRelease',skill:action.skillId,action:actionKind,cast:actCast,target:'满蓄',enemies:instances(castTargets)});
     if(clock?.effect===undefined&&(boxing||hero==='108003'&&(isEcho||actionKind==='星决技')||hero==='107003'&&actionKind==='星决技'||
       actionKind==='星携技'&&(hero==='102001'||hero==='199003')))applySkillEffect();
     if (ignite) signal('ignite');
@@ -3053,8 +3061,9 @@ export class RotationRunner {
             if (thisHit===1 && hero==='109001' && grantFrame===undefined && buffAt===undefined && ['追击','极限反击'].includes(actionKind)) {forms.radiance=end+8000;signal('radiance',targets);}
             if (single.type==='normal' && healsAfterHit(part.component,hitIndex+1)) dispatchBattleEvent(state,action.actor,{...hitEvent,kind:'heal',target:'main'});
             if (contacts?.finish && hitIndex+1===hitCount&&!fullRelease) {
-              dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish,action:contacts.enhancedBasic?'强化普攻':partKind});
-              if(contacts.finish==='chargeRelease'){
+              const full=contacts.finish==='chargeRelease'&&single.nativeElementId===108003126;
+              dispatchBattleEvent(state,action.actor,{...hitEvent,kind:contacts.finish,action:contacts.enhancedBasic?'强化普攻':partKind,...(full?{target:'满蓄'}:{})});
+              if(full){
                 expirePermission();
                 if(charged)signal('skillEffect');
               }
@@ -3351,14 +3360,14 @@ export class RotationRunner {
         if(pet && petFrames?.bursts)for(const buff of techniqueWindows(actor.index,pet,action.panel,pet.skill==='50005504'))applyTimedBuff(state,buff,end);
         pendingBuff=undefined;
       };
-      let effectAt=clock?.effect===undefined?undefined:start+frameMs(clock.effect);
-      let permissionAt=fullRelease?start+frameMs(1):undefined;
+      let effectAt=clock?.effect===undefined?undefined:start+frameMs(released+clock.effect);
+      let permissionAt=fullRelease?start+frameMs(released+1):undefined;
       let willAt=willFrame===undefined?undefined:start+frameMs(willFrame);
       let gainIndex=1,healIndex=0;
       // 直接注入独立于命中；每枚产印按当时库存结算。中途换波、死亡或超时不预发后续效果。
       const advanceEffects=(through:number)=>{
         for(;;){
-          const gainAt=directGain&&gainIndex<directGain.length?start+frameMs(Number(directGain[gainIndex])):Infinity;
+          const gainAt=directGain&&gainIndex<directGain.length?start+frameMs(released+Number(directGain[gainIndex])):Infinity;
           const healAt=clock?.heals && healIndex<clock.heals.length ? start+frameMs(clock.heals[healIndex]) : Infinity;
           const at=Math.min(gainAt,healAt,effectAt??Infinity,willAt??Infinity,permissionAt??Infinity);
           if(at>through)return true;

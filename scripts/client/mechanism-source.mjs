@@ -166,7 +166,7 @@ export function collectMechanisms(db) {
       const f=fields(text.split(';')),el=+f.elementConfigId;
       if(!el) continue;
       const obj={el,source,id:+id,row,type:type.split('.').at(-1),path,name:f.elementName,attr:+f.attributeID||undefined,
-        mode:f.calculateType,time:f.time??f.duration,max:f.combineNumber,skill:f.skillID,index:f.subSkillIndex,
+        mode:f.calculateType,time:f.time??f.duration,max:f.combineNumber,skill:f.skillID,index:f.subSkillIndex,whitelist:f.whitelistTrackGroups,
         floor:f.lockBreakPercent,canBreak:f.canBreak,counter:f.triggerCounter,frequency:f.triggerFrequency,immediate:f.timeExeFirstFrame,period:f.triggerParam2,consume:f.consume,minimum:f.consumeLayerNum,maximum:f.consumeLayerMaxNum,
         checkTarget:f.checkTarget,judgment:f.judgmentType,snapshot:f.snapshot,damageSource:f.damageSourceType,damageType:f.damageType,
         triggerInv:f.triggerInv,teamShield:f.teamShield,recoverType:f.recoverType,inherit:f.inherit,removeOnEnd:f.removeElementOnEnd,
@@ -176,6 +176,10 @@ export function collectMechanisms(db) {
       obj.identity=key;
       if (!effects.has(key)) effects.set(key,obj);
       continue;
+    }
+    if (path.endsWith('.get_skillSubSkillPairs[0]')) {
+      const node=nodes.get(`${source}:${id}:${path.slice(0,path.lastIndexOf('.'))}`);
+      if(node)node.firstSkill=fields(text.split(';')).skillId;
     }
     if (path.endsWith('.get_formulaParams')) {
       const node=nodes.get(`${source}:${id}:${path.slice(0,-18)}`);

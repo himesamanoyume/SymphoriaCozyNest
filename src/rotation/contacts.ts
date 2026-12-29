@@ -14,6 +14,8 @@ export function playerDuration(timing:RotationTiming,player:number) {
 }
 
 export function componentDuration(d:DamageComponent,timing:RotationTiming) {
+  const arrow=electricTiming(d,timing);
+  if(arrow)return arrow.duration;
   if(d.nativeSkillId && (petEventFrames[d.nativeSkillId]?.bursts?.length??0)>1)return playerDuration(timing,0);
   if (d.nativeSkillId==='10100704' && timing.fps===60 && timing.players?.[5]) return Math.round((boxingTail+timing.players[5])*1000/60);
   if (d.nativeSkillId==='10800503' && d.category==='普攻' && timing.fps===60) return Math.round((84+timing.frames)*1000/60);
@@ -68,8 +70,17 @@ export function skillClock(owner:string,player:number) {
   if(!player||owner==='10800510'&&player===2||owner==='10800549'&&player===1)return skillClocks[owner];
 }
 export const frameMs=(frame:number)=>Math.round(frame*1000/60);
+// 按松手窗口起点估算，蓄力和释放先合并帧数再换算毫秒。弹道只估近身即中。
+export function electricTiming(d:DamageComponent,timing?:RotationTiming,fast=false) {
+  if(timing?.fps!==60)return;
+  const owner=d.nativeSkillId;
+  const release=owner==='10800310'&&d.nativeElementId===108003124&&timing.players?.[1]===86?0:
+    owner==='10800341'&&timing.frames===100?25:owner==='10800342'&&timing.frames===113?(fast?14:52):undefined;
+  if(release===undefined)return;
+  const duration=frameMs(release+(release?timing.frames:86));
+  return {duration,release,impact:frameMs(release+(owner==='10800342'?3:1))};
+}
 const delayedContacts:Record<string,number[][]>={
-  10800342:[[108003126,1]],
   11200212:[[112002103,1],[112002075,1],[112002077,3]],10800313:[[108003136,4],[108003137,1]],10800322:[[108003140,11]],
 };
 
@@ -459,6 +470,13 @@ export function contactSchedule(parts:readonly Part[],
   if (!owner) return;
   const timing=timings[owner];
   if (!timing || timing.fps<=0) return;
+  if(owner==='10800310'||owner==='10800341'||owner==='10800342'){
+    const arrow=electricTiming(first.component,timing,fastHeavy);
+    if(!arrow||arrow.duration!==duration||parts.length!==1||parts[0].skipped||parts[0].derived||first.component.hits!==1||
+      first.component.nativeElementId!==(owner==='10800310'?108003124:owner==='10800341'?108003125:108003126))return;
+    return {owner,player:Number(owner==='10800310'),charge:frameMs(arrow.release),baseFrame:arrow.release,
+      tail:1,last:0,paidAt:undefined,events:[{index:0,hit:0,at:arrow.impact}]};
+  }
   if(timing.fps===60&&duration===playerDuration(timing,0)&&first.source==='hero'){
     const clock=skillClocks[owner];
     if(carry&&clock&&parts.length===1&&!parts[0].skipped&&!parts[0].derived)
@@ -633,6 +651,7 @@ export function recoveryWindows(schedule:NonNullable<ReturnType<typeof contactSc
   const ruby='rubyStage' in schedule&&schedule.rubyStage;
   // 组一 A 对应已切换的下一段。等本段最后一次判定完成，再允许消耗下一发。
   const windows:readonly BridgeWindow[]=ruby&&ruby<12 ? [{player,start:[24,24,32,24,24,32,18,18,28,18,37][ruby-1],end:[210,224,248,210,234,255,229,228,256,228,249][ruby-1],target:'10300201',index:ruby+1,inputs:'A'}]
+    : ['10800310','10800341','10800342'].includes(owner)?[{player,start:25,end:owner==='10800342'?75:82,inputs:'A123'}]
     : owner==='11200203'?[{player:0,start:89,end:101,target:'11200210',index:1,inputs:'1'}]
     : owner==='11200210'&&player===1?[{player,start:158,end:322,inputs:'A123'}]
     : owner==='10900226'?[{player:0,start:55,end:198,inputs:'A123'}]

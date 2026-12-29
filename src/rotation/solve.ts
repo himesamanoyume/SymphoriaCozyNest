@@ -1,6 +1,6 @@
 import { ROTATION_TIME_LIMIT_MS, createRotationRunner, remainingEnemyHp, simulateRotation, type RotationRunner } from './engine';
 import { delayedCast, restoreCast } from './replay';
-import { contactSchedule, enhancedBoxing, frameMs, jointSchedule, petBranchTimes, playerDuration, skillClock, splitUltimate } from './contacts';
+import { contactSchedule, electricTiming, enhancedBoxing, frameMs, jointSchedule, petBranchTimes, playerDuration, skillClock, splitUltimate } from './contacts';
 import { petEventFrames } from '../data/combatRules';
 import { bladeDelays } from './petCombat';
 import { heatContact, techniqueTiming } from '../combat/rules/petHits';
@@ -73,11 +73,11 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
   const heatWaits=new Map<string,number[]>();
   // 触发冷却可以在首击之前到期。把所属动作的施放、产印和独立状态帧一并作为候选偏移。
   const waitForTrigger=input.effects.some(e=>e.trigger?.cooldownMs);
-  function eventTimes(owner:string,player:number,times:number[],cast?:number){
+  function eventTimes(owner:string,player:number,times:number[],cast?:number,offset=0){
     if(!waitForTrigger)return [...new Set(times)];
     const clock=skillClock(owner,player);
     const extra=clock?[clock.cast,clock.effect,clock.will,...clock.marks?.slice(1)??[]]
-      .filter((frame):frame is number=>typeof frame==='number').map(frameMs):[];
+      .filter((frame):frame is number=>typeof frame==='number').map(f=>frameMs(f+offset)):[];
     if(cast!==undefined)extra.push(cast);
     return [...new Set([...times,...extra])];
   }
@@ -85,6 +85,15 @@ async function solveAutoRotation(input: RotationSolveInput): Promise<RotationSol
     const pet=a.kind==='星结合击' ? input.actors.find(actor=>actor.index===a.actor)?.jointPet?.part : undefined;
     const duration=pet ? Math.max(a.durationMs,pet.durationMs) : a.chainMs??a.durationMs;
     const parts=(a.parts??[a]).map(part=>({part}));
+    if(a.component.nativeSkillId==='10800342'||a.component.nativeSkillId==='10800341'){
+      const owner=a.component.nativeSkillId,timing=input.data.skills[owner];
+      const arrow=electricTiming(a.component,timing);
+      if(arrow&&duration===arrow.duration){
+        const fast=electricTiming(a.component,timing,true)!;
+        if(owner==='10800342')fastImpact.set(a.id,eventTimes(owner,0,[fast.impact],undefined,fast.release));
+        return [a.id,eventTimes(owner,0,[arrow.impact],undefined,arrow.release)];
+      }
+    }
     const bursts=a.source==='pet' && petEventFrames[a.skillId]?.bursts;
     if(bursts && bursts.length>1 && duration===playerDuration(input.data.skills[a.skillId],0)) {
       const times=bursts.flatMap((_,i)=>petBranchTimes(a.skillId,input.data.skills[a.skillId],i)!.flat());

@@ -341,7 +341,7 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     if(!row.skipped&&component.nativeElementId===107003150&&!start)battle.dispatch({kind:'skillEffect',actor,cast,action,skill});
     const fullRelease=component.nativeElementId===108003126&&component.nativeSkillId==='10800342'&&!row.skipped;
     if(fullRelease){
-      battle.dispatch({kind:'chargeRelease',actor,cast,action,skill});
+      battle.dispatch({kind:'chargeRelease',actor,cast,action,skill,target:'满蓄'});
       battle.dispatch({kind:'skillEffect',actor,cast,skill,target:'许可'});
     }
     // 直接产印早于首击。只提前默认数量；玩家在同一行录入的额外收支仍按原顺序处理。
@@ -458,10 +458,6 @@ export function compileTimeline(plan: ReturnType<typeof prepareAxis>, program: E
     // 只认有原生标识的末击。玩家把轴截在中间段，不能据此判定最后一击命中。
     if (!row.skipped && component.type === 'normal' && !summon) {
       if (contacts?.finish&&!fullRelease) battle.dispatch({ kind: contacts.finish, actor, skill, cast, action: contacts.enhancedBasic ? '强化普攻' : action });
-      if(contacts?.finish==='chargeRelease'&&!fullRelease){
-        battle.dispatch({kind:'skillEffect',actor,cast,skill,target:'许可'});
-        if(signal?.kind==='chargedArrow')battle.dispatch({kind:'skillEffect',actor,cast,action,skill});
-      }
     }
     journal?.hit();
     // 仅录星鸣第一组的旧轴仍需为下次蓄力保留蓄电；完整轴在第 76 帧命中之后获得。

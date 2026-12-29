@@ -3,7 +3,6 @@ import type { AxisEntry } from '../../logic/axis';
 import type { ParsedSkill } from '../../logic/skills';
 import type { HeroAction } from '../engine/heroActions';
 import { actionOf, castSequence } from '../engine/casts';
-import { isElectricRelease } from './contactEvents';
 
 const weak = 108003125, full = 108003126;
 const counter = 108003024;
@@ -56,9 +55,13 @@ export function electricActions(entries: AxisEntry[], grade = 0, clock?: readonl
       if (kind === '星决技' && grade >= 4) quickUntil = Infinity;
       action.note = '获得蓄电，按24秒内未到期估算，下次满蓄力消耗。';
     }
-    if (casts[parent].start && isElectricRelease(d) && now < quickUntil) {
+    if (casts[parent].start && d.nativeElementId===full && now < quickUntil) {
       quickUntil = -1;
-      action.note = '四定弦按星决后首次重击缩短蓄力，不改写手填间隔；全队超限强度提高24秒。';
+      action.note = '四定弦按星决后首次满蓄缩短蓄力，不改写手填间隔；全队超限强度提高24秒。';
+    }
+    if (d.nativeElementId===weak && now<quickUntil) {
+      action.blocked='星决加速期间只开放未蓄和满蓄，不能接小蓄';
+      continue;
     }
     const ball = d.discharge;
     if (!ball) continue;
