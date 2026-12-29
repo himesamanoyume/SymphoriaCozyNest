@@ -43,7 +43,7 @@ import { abyssCritical, abyssSetup } from './abyss';
 import { advanceCritical, compileCustomEffects, criticalPanels, effectValue, receives, triggerCritical } from './customEffects';
 import { addPetAttributes } from '../combat/rules/petOpening';
 import { fateGroup, fateTraits } from '../logic/petEffects';
-import { petAilmentIds } from '../combat/rules/petSecondary';
+import { bleedTiming, petAilmentIds, type ExtraPhase } from '../combat/rules/petSecondary';
 import { advancePetCycle, hoofEfficiency, recordHoof, prepareTechnique, techniqueRoll, techniqueWindows, timedTechnique, type PetCycle, type PetHistory } from './petCombat';
 import { periodicStacks, remainingOutcomes, reserveNewStacks, type PeriodicStacks } from './periodic';
 import {
@@ -2869,6 +2869,8 @@ export class RotationRunner {
     }
 
     const roll = pet && techniqueRoll(pet,history,start,castMarks,false,end);
+    const bleed=roll&&schedule?.player===0&&timing?.fps===60?bleedTiming[schedule.owner]:undefined;
+    const bleedAt=bleed?start+frameMs(bleed.frame):undefined;
     let sym: SymphoriaState | undefined;
     if (isSymphoriaHero(actor.heroId)) {
       sym = state.symphoria.get(action.actor);
@@ -3503,10 +3505,10 @@ export class RotationRunner {
       // 雾气只在第一轮直接命中时施加一次中毒，额外伤害不会重复刷新三十跳。
       const mistStart=options.petCycle?.round===1 && partSkillId==='50060201' && part.component.petStage===0;
       if (roll && !petFrames?.execute && item===lastDirect && (onlyHit===undefined || onlyHit+1===hitCount) && (!options.petCycle || mistStart)) {
-        resolvePetExtras(part,partKind);
+        resolvePetExtras(part,partKind,bleed?'traits':'all');
       }
     };
-    const resolvePetExtras=(part:RotationSegment,partKind:string)=>{
+    const resolvePetExtras=(part:RotationSegment,partKind:string,phase:ExtraPhase='all')=>{
       if(roll) {
         const partSkillId=part.skillId;
         // 收割和暗印记由同一终结框注入，不能让先前命中过的其他敌人也承受收割。
@@ -3519,11 +3521,11 @@ export class RotationRunner {
         }
         // 附伤只结算实际命中的目标，不转移给旁边的敌人，也不回流到命中、产印或回能。
         for (const enemy of waveAlive(state,state.waveIndex)) {
-          if (!roll.direct.has(enemy.instance)) continue;
-          const snap=snapshotFor(partKind,enemy);
+          if (!roll.direct.has(enemy.instance)||phase==='application'&&!parentTargets.includes(enemy)) continue;
+          const snap=snapshotFor(partKind,enemy,part);
           const mods=snap.mods;
           const lost=harvest && !parentTargets.includes(enemy)?0:enemy.maxHp-enemy.hp;
-          const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,ailments(enemy));
+          const extras=roll.extras(enemy.instance,snap.panel,el=>damageTarget(enemy,el,advantageBonus),mods,part.heroLevel,lost,ailments(enemy),phase);
           for (const {component,damage,outcomes,periodic} of extras) {
             if (!enemy.alive) break;
             if (periodic) {
@@ -3561,7 +3563,7 @@ export class RotationRunner {
             });
             paymentBefore=undefined;
           }
-          if (petAilmentIds.has(partSkillId)) enemy.ailments.set(partSkillId,end+30000);
+          if (phase!=='traits'&&petAilmentIds.has(partSkillId)) enemy.ailments.set(partSkillId,end+30000);
         }
       }
     };
@@ -3711,6 +3713,7 @@ export class RotationRunner {
           resolvePart({...item,part:{...item.part,component}},event.index,0);
         } else if('execute' in event && event.execute)resolvePetExtras(planned[event.index].part,actionKind);
         else resolvePart(planned[event.index],event.index,event.hit);
+        if(bleedAt===end)resolvePetExtras(planned[event.index].part,actionKind,'application');
         if(mapleSecond&&waveAlive(state,wave).length&&!advanceMaple(Math.round(event.at*.06)))break;
         // 同一攻击框先命中，再按实付触发超限和附伤。其余直接判定继续沿原播放器推进。
         if (schedule.paidAt===event.at&&(!petPayment||petPayment===event)) {
@@ -3722,6 +3725,9 @@ export class RotationRunner {
         }
         if (!waveAlive(state,wave).length) break;
       }
+      // 夜蝠独立的一帧判定晚于最后一次接触，沿用末击目标；不能跨时限或换波挂上。
+      if(bleedAt!==undefined&&bleedAt>end&&bleedAt<=recoveryEnd&&lastDirect&&!cutoff&&!state.killed&&state.valid&&state.waveIndex===wave&&waveAlive(state,wave).length&&advanceContact(bleedAt))
+        resolvePetExtras(lastDirect.part,actionKind,'application');
       if((willAt!==undefined||effectAt!==undefined)&&!cutoff&&!state.killed&&state.valid&&state.waveIndex===wave&&waveAlive(state,wave).length)advanceEffects(recoveryEnd);
       if(mapleClock&&!cutoff&&!state.killed&&state.valid&&state.waveIndex===wave&&waveAlive(state,wave).length)advanceMaple(Infinity);
       if(!mapleSecond&&firstPart.castGroup==='19900812:follow'&&!cutoff&&state.waveIndex===wave)signal('mapleDamage');

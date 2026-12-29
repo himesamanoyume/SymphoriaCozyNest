@@ -6,7 +6,7 @@ import { petCondition } from '../combat/rules/petConditions';
 import { computeDamage, mergeTeamMods, type TargetProfile, type TeamMods } from './damage';
 import type { PetProgram } from '../combat/rules/petProgram';
 import { directPetResult, directPetExpectation } from '../combat/rules/petSecondary';
-import { secondaryParts, type PetPart } from '../combat/rules/petSecondary';
+import { bleedTiming, secondaryParts, type PetPart } from '../combat/rules/petSecondary';
 import { petMarkDamage } from '../combat/rules/petPayment';
 import { personalResonance, waterResonance } from '../combat/rules/marks';
 import { petStates } from '../combat/rules/petStates';
@@ -90,6 +90,9 @@ export function evaluatePetTechnique(
   const supply=earlyThunder?{mark:true,thunder:true,ailment:!!opening.supply?.ailment}:opening.supply;
   const factor = techniqueFactor(panel.factors, supply, opening.facts);
   if (factor?.opening) addPetAttributes(panel.totals, panel.base, factor.opening);
+  const bleed=bleedTiming[skill.id];
+  const shadow=bleed&&prior?.id!=='5101615'&&traits.find(t=>t.id==='5101615');
+  const ambush=bleed&&!supply?.ailment&&panel.factors.find(f=>f.id==='536019');
   const sources = [...traits, ...panel.factors];
   const labels = new Map(sources.map(s => [s.id, 'title' in s ? s.title : s.name]));
   const heat=labels.get('520168');
@@ -152,10 +155,14 @@ export function evaluatePetTechnique(
       const delta=offset===undefined?0:heatDelta(offset);
       const crosses=offset!==undefined && left>1 && heatDelta(heatContact(skill.id,segment,segment.hits-1)??offset)!==delta;
       const remaining=activeHits-(segment.hits-left);
-      const hits = contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : remaining>0?Math.min(left,remaining):left;
+      const group = contacts < max || crosses || (thunder && paidAt && contacts < paidAt) ? 1 : remaining>0?Math.min(left,remaining):left;
+      const hits=bleed&&contacts<bleed.contacts?Math.min(group,bleed.contacts-contacts):group;
       const component = hits === segment.hits ? segment : { ...segment, key: `${segment.key}:${contacts}`, hits };
       let mods = initial;
       const contactAttributes: Record<string, number>[] = [];
+      const afterBleed=bleed&&contacts>=bleed.contacts;
+      if(afterBleed&&shadow)contactAttributes.push({8:2200});
+      if(afterBleed&&ambush)contactAttributes.push({21:2000});
       if(thunder&&paidAt&&contacts>=paidAt)contactAttributes.push({[thunder.attr]:thunder.bp});
       if(paidAt&&strength&&timing!=='beforeTechnique'&&contacts>=paidAt)contactAttributes.push({1229:strength});
       if(payment?.element==='水'&&paidAt&&contacts>=paidAt)
@@ -177,7 +184,8 @@ export function evaluatePetTechnique(
         const totals = contactAttributes.length ? { ...branch.panel } : branch.panel;
         for (const attrs of contactAttributes) addPetAttributes(totals, panel.base, attrs);
         const result = directPetResult(component, totals, panel.level, target, mods);
-        const applied=delta && heat && !initialHeat?[...branchLabels[i],heat]:branchLabels[i];
+        const applied=afterBleed&&(shadow||ambush)?[...branchLabels[i],...shadow?[shadow.title]:[],...ambush?[ambush.name]:[]]
+          :delta && heat && !initialHeat?[...branchLabels[i],heat]:branchLabels[i];
         return [{ result, labels: factor && bonus ? [...applied, `${factor.name} · 攻击力+${bonus / 100}%`] : applied,
           probability: expired ? branch.probability/withoutLucky : branch.probability }];
       });
@@ -215,7 +223,12 @@ export function evaluatePetTechnique(
   // 雾气首次命中即挂中毒，后九轮不能改变这份快照。蒜绒、蒜鸟按末击后已接触烟雾估算。
   const {states:final,mods:finalMods}=afterContacts(skill.id==='50060201'?1:contacts);
   const after=source && (skill.id==='50089601'||skill.id==='50089701') ? mergeTeamMods(finalMods,onContact(source,1)) : finalMods;
-  const secondary = secondaryParts(skill.id, traits, parts, final, panel.level, targetAtCast, after, times, opening.facts?.incomingHits);
+  const secondary:PetPart[]=[];
+  if(bleed){
+    const snapshot=afterContacts(bleed.contacts);
+    secondary.push(...secondaryParts(skill.id,traits,parts,snapshot.states,panel.level,targetAtCast,snapshot.mods,times,0,'application'));
+  }
+  secondary.push(...secondaryParts(skill.id,traits,parts,final,panel.level,targetAtCast,after,times,opening.facts?.incomingHits,bleed?'traits':'all'));
   const execute = petProgram(skill)?.execute, lost = opening.facts?.targetLostHp ?? 0;
   if (execute && Number.isFinite(lost) && lost > 0) {
     // 收割只读取本次命中前已损生命，不把队友总伤、目标数量或事后伤害当成可用生命差。

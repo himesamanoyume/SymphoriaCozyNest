@@ -202,6 +202,10 @@ def verify_framework(root, methods, tables):
             for site in (direct,periodic): operation(site,'call',hex(target))
         locate('DotDamageElement','OnUpdate',132,0x1913e70)
         locate('DotDamageElement','Execute',132,0x19138d0)
+        locate('DotDamageElement','Combine',132,0x1912bc0)
+        locate('DotDamageElement','Parse',132,0x1914140)
+        locate('DotDamageElement','SetExecuteCount',132,0x1914470)
+        locate('DotDamageElement','OnInitTotalTime',132,0x1913ce0)
         locate('DamageElementBase','CreateCriticalRandom',132,0x19082d0)
         # Integer Range(0,10000), stored on the element. GetOutput forwards the sample unchanged.
         operation(0x190834e,'mov','dword ptr [rbx + 0x2d4], 0')
@@ -765,8 +769,20 @@ def verify_framework(root, methods, tables):
             (0x18eef07,'mov','rsi, qword ptr [rdi + 0x250]'),(0x18edc6a,'mov','rdx, qword ptr [rdi + 0x250]'),
             (0x18edcc9,'mov','r15, qword ptr [rsp + 0x60]'),(0x18eddb9,'mov','rcx, r15'),(0x18eddbc,'call','0x18a1a10')]:
             operation(site,op,args)
-        # Both Combine implementations compare ends before checking the layer limit.
+        # DotDamageElement retains the old pulse counter on the fallback merge path.
+        for site,op,args in [(0x1914348,'mov','dword ptr [rbx + 0x33c], 0'),(0x19144bf,'mov','dword ptr [rdi + 0x33c], ebx'),
+            (0x1913f51,'mov','ebx, dword ptr [rsi + 0x33c]'),(0x1913f63,'mov','edi, dword ptr [rsi + 0x330]'),
+            (0x1913f70,'lea','eax, [rbx + 1]'),(0x1913f76,'imul','eax, edi'),(0x1913f8b,'mov','ecx, 0x3e8'),
+            (0x191400d,'mov','eax, dword ptr [rsi + 0x338]'),(0x1914013,'cmp','dword ptr [rsi + 0x33c], eax'),
+            (0x1914024,'jmp','0x1914058'),(0x1912c39,'call','0x18bd5b0'),(0x1912cbd,'mov','ecx, 0x3b'),
+            (0x1912d2e,'mov','eax, dword ptr [rdi + 0x108]'),(0x1912d36,'jge','0x1912dca'),(0x1912d43,'mov','ecx, 0x30'),
+            (0x1912d50,'cmp','eax, 4'),(0x1912d53,'jne','0x1912dca'),(0x1912d72,'mov','ecx, 0xe'),
+            (0x1912d86,'lea','esi, [rbx + rax]'),(0x1912dac,'call','0x651b190'),(0x1912dc7,'call','r9')]: operation(site,op,args)
+        merge=instructions(0x1912bc0,0x220)
+        check(all(i.disp not in (0x330,0x338,0x33c) for i in merge) and 0x1914470 not in calls(0x1912bc0,0x220),'dot counter reset')
+        # All three Combine implementations compare ends before checking the layer limit.
         for base,slot,end,compare,skip,elapsed,add,write,reg in [
+                (0x1912c2c,0x1912c4e,0x1912c6d,0x1912c72,0x1912cdc,0x1912cae,0x1912cca,0x1912cd7,'rdi'),
                 (0x18ea497,0x18ea4f0,0x18ea509,0x18ea50e,0x18ea5ad,0x18ea54e,0x18ea59b,0x18ea5a8,'rbx'),
                 (0x18f4ccf,0x18f4cf1,0x18f4d0b,0x18f4d10,0x18f4d7a,0x18f4d4c,0x18f4d68,0x18f4d75,'rdi')]:
             operation(base,'call','0x18af250');operation(slot,'mov','ecx, 0x39');operation(end,'call','0x18bb800')

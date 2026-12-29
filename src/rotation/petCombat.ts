@@ -12,7 +12,7 @@ import { petPrograms } from '../combat/rules/petProgram';
 import { petCondition } from '../combat/rules/petConditions';
 import { afterHitTraits } from '../combat/formulas/petAfterHit';
 import { petStates } from '../combat/rules/petStates';
-import { directPetExpectation, secondaryParts, type PetPart } from '../combat/rules/petSecondary';
+import { directPetExpectation, secondaryParts, type ExtraPhase, type PetPart } from '../combat/rules/petSecondary';
 import type { RotationBuffDef, RotationBuffTrigger, RotationSegment, RotationTiming, RotationTriggeredBuff } from './types';
 import { launchTracks } from '../data/combatRules';
 
@@ -229,12 +229,12 @@ export function techniqueRoll(config:PetCombat, history:PetHistory, start:number
     }
     return {damage,outcomes,panel:values.branches[0].panel,mods:values.mods};
   }
-  function extras(key:string,panel:Record<string,number>,targetFor:(element:string)=>TargetProfile,mods:TeamMods,heroLevel:number,lost:number,ailments:string[]) {
+  function extras(key:string,panel:Record<string,number>,targetFor:(element:string)=>TargetProfile,mods:TeamMods,heroLevel:number,lost:number,ailments:string[],phase:ExtraPhase='all') {
     const hits=direct.get(key);
     if (!hits?.length) return [];
     const last=hits[hits.length-1].component;
     const values=calculate(panel,targetFor(last.element),mods,ailments);
-    const result=secondaryParts(skill,traits,hits,values.branches,heroLevel,targetFor,values.mods,1);
+    const result=secondaryParts(skill,traits,hits,values.branches,heroLevel,targetFor,values.mods,1,0,phase);
     const execute=program?.execute;
     if (execute) {
       const outcomes=values.branches.flatMap((b,i)=>{

@@ -17,6 +17,7 @@ import {computeDamage,DEFAULT_TARGET,enemyBreakBonus} from '../../src/logic/dama
 import {executeComponent} from '../../src/logic/petOutput';
 import {heatRoutes,petPrograms} from '../../src/combat/rules/petProgram';
 import {petPaymentContacts} from '../../src/combat/rules/petHits';
+import {bleedTiming} from '../../src/combat/rules/petSecondary';
 import {bridgeWindows,contactFrames,damageTags} from '../../src/data/combatRules';
 import {packPanel} from '../../src/logic/damageBatch';
 import {petEffectAt} from '../../src/logic/petEffects';
@@ -425,6 +426,10 @@ verify(same(snapshotAudit.damage,sorted([295,18001003,18009045,18009046,18009066
   same(snapshotAudit.change,sorted([421,422,423,424,425,426,427,428,429,430,851,853,199001267,199008405]))&&
   same(snapshotAudit.trigger,[19010403])&&raw.inventory.filter(x=>x.snapshot==='true').length===37,'快照配置分类与数量');
 verify([14001,14002,14003,14004,500602035].every(id=>snapshots.includes(id)),'四类持续伤害和幽幽雾气的快照开关');
+const layerDots=snapshotAudit.dot.map(id=>object(id)).filter(d=>d.formula===116);
+verify(pcFormula.get(116)?.functionOutput==='target.ELEMENT_LAYERS[H]*source.ATK[0]*I/10000'&&
+  same(layerDots.map(d=>[d.el,d.params[7],d.params[8],+d.max]),[[14001,14001,40,9],[14003,14003,200,3],[500602035,500602035,40,9],[600002016,600002016,40,9],[600002017,600002017,200,3]])&&
+  layerDots.every(d=>d.combine==='4'&&d.time==='30000'&&d.dotImmediate==='false'&&d.dotClock==='2'&&d.dotCount==='0'&&d.dotInterval==='1000'),'公式116读取独立目标元素层数，每秒一跳、三十秒和合并上限');
 // 暗属性 overdrive 499：消耗暗印记后按 notDelElementDataList 先结算 498 超限直伤，再叠 421～430 全属性残响。
 const residueIds=[421,422,423,424,425,426,427,428,429,430];
 const residueAttrs=[62,67,66,63,65,64,68,69,70,61];
@@ -1861,6 +1866,19 @@ verify(same(changedBranches.map(v=>`${v.base}:${v.paid}`).sort(),['107003125:107
 for(const [el,skill,player,min,...frames] of [[107003190,10700310,2,2,207],[112001268,11200141,3,1,39,46],[112001260,11200113,0,1,234,240]]) {
   verify(same(costs.filter(r=>r.el===el&&r.player===player&&r.skill===skill&&r.consume==='true'&&+r.min===min&&+r.max===min).map(r=>r.frame),frames),`逐枚实扣 ${el}`);
 }
+const auditedContacts=new Map(petAudit.map(p=>[p.id,p.branches]));
+const auditedBursts=new Map(burstAudit.map(p=>[p.id,p.evidence]));
+const bleedChecks=raw.tracks.filter(r=>r.enabled&&r.el===14003&&raw.techniques.includes(r.skill)).map(r=>{
+  const {skill,player,frame,slot,row,route}=r;
+  const fps=fpsBySkill.get(skill)!,ms=Math.round(frame*1000/fps);
+  const sameSlot=raw.tracks.filter(t=>t.enabled&&t.skill===skill&&t.player===player&&t.group===r.group&&t.frame===frame&&t.slot===slot&&t.row<row&&damageIds.has(t.el)).map(t=>t.el);
+  const times=auditedContacts.get(skill)?.find(b=>b.player===player)?.expected.map(list=>list.map(([f])=>Math.round(f*1000/fps)))
+    ??auditedBursts.get(skill)![player].expected.map(list=>list.map(([at])=>at));
+  const counts=times.map(list=>list.filter(t=>t<=ms).length);
+  verify(player===0&&!r.group&&r.frames===1&&fps===60&&frame===bleedTiming[skill]?.frame&&counts.length===5&&counts.every(n=>n===bleedTiming[skill].contacts),`裂伤施加前逐档命中 ${skill}`);
+  return {skill,player,frame,slot,row,route,sameSlot,counts};
+});
+verify(same(bleedChecks.map(r=>[r.skill,r.slot,r.sameSlot]),[[50036001,32,[500360004]],[50057401,12,[]],[50057501,8,[]],[50059903,2,[500599000]],[50060003,13,[500600000]],[50060103,13,[500601005]]])&&bleedChecks.length===Object.keys(bleedTiming).length,'六招确定裂伤的攻击框与独立槽');
 const petPayments=raw.techniques.flatMap(id=>{
   const spend=data.petTechniques![id][0].spend;
   if(!spend)return [];
@@ -1952,7 +1970,7 @@ const counts={raw:raw.row,slots:raw.slotCount,formulas:pcFormula.size,levels:{..
 const report={batch:manifest.batch,counts,errors,chiyoEntries,fireCosts,removalListeners,effectClocks,areaClocks,petRecoveryChecks,tagAudit,restraintChecks,dynamicToughness,breakFlags,graphDelay,diagnostics:raw.diagnostics,petCalls,heatChecks,snapshots,snapshotAudit,residueAudit,sharedHits,basicChains,timedReceipts,abbyEnergy,mapleClock,shieldClock,castInjections,heavyThrust,trackGroups,jointShots,utilityMarks,songChecks,selectors:raw.selectors,
   scope:'按对象和字段反查；效果对象按元素、类型及配置偏移去重。轨道引用含嵌套引用，不能据此断定已触发。等级反算只核倍率和基准，未核执行条件。',
   limitations:['英雄分组按12档7定弦编译后汇总，条件组、整轨共享与未还原子弹另核','费用静态值与引爆候选逐项区分，未逐条实证能量到账','切换与召唤清单含非玩家单位，时长和分支未逐条实证','搜索只核小池击杀与未击杀，不能推出全局最优'],
-  healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
+  healingShots,criticalDefense,lumiChecks,reverseChecks,storyJoint,wingAlternates,bulletActions:raw.bulletActions,snapshotSources,bleedChecks,petAudit,burstAudit,branchChecks,rings,resistances,scaleChecks,unusedFixed,grades,costs,multiPayments,changedBranches,spawns:spawnEvidence,heavyChecks,switchChecks,petPayments,cycleChecks,conditionalGroups,specialGroups,fireSources,boxingBridges,
   unresolved:[...levelReport.unresolved],tracks,playerClocks,bridges:raw.bridges,shots:raw.shots,bulletElements:raw.bulletElements,validBulletRoots:raw.bullets,
   nestedProperties,prankSelection,statusEffects,switches,switchInputs,summons,resources,enemyRecords,search};
 mkdirSync('tmp',{recursive:true});

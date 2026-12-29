@@ -36,10 +36,14 @@ const procs: Record<string, Proc> = {
   '5101226': { chance: 0.1, cap: 1, attacks: [burning] },
   '5101515': { chance: 0.15, cap: 9, element: '木', attacks: [poison] },
 };
-const inflicted: Record<string, Extra> = {
-  '50036001': bleed, '50057401': bleed, '50057501': bleed, '50059903': bleed,
-  '50060003': bleed, '50060103': bleed, '50060201': poison,
+// 播放器 0：同框先结算直击。影蝠另一个同帧槽按槽序估算，夜蝠施加晚于末击。
+export const bleedTiming:Readonly<Record<string,{frame:number;contacts:number}>>={
+  '50036001':{frame:206,contacts:8},'50057401':{frame:136,contacts:5},'50057501':{frame:117,contacts:10},
+  '50059903':{frame:17,contacts:1},'50060003':{frame:23,contacts:1},'50060103':{frame:28,contacts:3},
 };
+const inflicted: Record<string, Extra> = Object.fromEntries(Object.keys(bleedTiming).map(id=>[id,bleed]));
+inflicted['50060201']=poison;
+export type ExtraPhase='all'|'application'|'traits';
 export const petProcIds = new Set(Object.keys(procs));
 export const petAilmentIds = new Set(Object.keys(inflicted));
 export const inflictsBleed = (skill: string) => inflicted[skill] === bleed;
@@ -69,14 +73,14 @@ type Branch = { panel: Record<string, number>; probability: number };
 
 /** 只从直接攻击派生。周期按完整持续时间结算，不能回流为新的触发源或刷新本次首击面板。 */
 export function secondaryParts(skill: string, traits: readonly { id: string }[], direct: readonly PetPart[], branches: readonly Branch[],
-  level: number, targetFor: (element: string) => TargetProfile, mods: TeamMods, times: number, incomingHits = 0): PetPart[] {
-  const rules = traits.map(t => t.id).filter(id => petProcIds.has(id));
-  const applied = inflicted[skill];
+  level: number, targetFor: (element: string) => TargetProfile, mods: TeamMods, times: number, incomingHits = 0,phase:ExtraPhase='all'): PetPart[] {
+  const rules = phase==='application'?[]:traits.map(t => t.id).filter(id => petProcIds.has(id));
+  const applied = phase==='traits'?undefined:inflicted[skill];
   if (!direct.length || (!rules.length && !applied)) return [];
   const parts: PetPart[] = [];
   const add = (source: string, attack: Extra, weights: number[][]) => {
     const { name, ratio, hits, element = '无' } = attack;
-    const snapshot=skill==='50060201'?'首轮雾气命中后':'特技末';
+    const snapshot=skill==='50060201'?'首轮雾气命中后':source===skill&&phase==='application'?'裂伤施加时':'特技末';
     const note = `${attack.crit ? '额外命中按可暴击估算' : '持续伤害按完整跳数、不可暴击估算'}，按${snapshot}面板计算，不再触发附伤。${attack.periodic ? `百分比穿透固定为${attack.pierce?100:0}%。` : ''}`
       + (source === '5101102' ? `奇波受击${incomingHits}次，每次10%概率触发燃烧，重复只刷新。` : '')
       + (source === '5101226' ? '燃烧未写叠层上限，暂按重复触发只刷新。' : '')

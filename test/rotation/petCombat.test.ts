@@ -350,6 +350,52 @@ it('迅狼起手零直伤时，窄束搜索也会核验首轮风刃能否在时�
   }
 });
 
+it('六招五档按原始攻击槽挂裂伤，后续影舞和伺机而动只读取已施加状态，撕裂之爪保留全部直击',()=>{
+  for(const [id,frame,n,hits] of [['500360',206,8,10],['500574',136,5,5],['500575',117,10,10],
+    ['500599',17,1,10],['500600',23,1,12],['500601',28,3,13]] as const)for(const level of [1,21,41,61,81]){
+    const bat=id<'500599',at=Math.round(frame*1000/60);
+    const {input,build,pet}=sample(id,level,bat?'536019':null,null,['531019']);
+    const real={...input,segments:[realCast(id,build)[0]]};
+    const result=simulateRotation(real);
+    const out=evaluatePetTechnique(builds,id,pet,build,()=>target);
+    const rows=result.rows.filter(t=>t.componentName==='裂伤');
+    expect(rows.map(t=>t.timeMs),id).toEqual(Array.from({length:30},(_,i)=>at+1000*(i+1)));
+    expect(rows[0].calculations![0].snapshotMs).toBe(at);
+    const snapshot=out.parts.find(p=>p.component.name==='裂伤')!.outcomes[0].result;
+    for(const s of [snapshot,rows[0].calculations![0].result]){
+      expect(s.breakdown.element,id).toBeCloseTo(1-0.005*Math.min(n,5));
+      expect(s.breakdown.generic).toBe(1);
+    }
+    const direct=result.rows.filter(r=>!r.derived).map(r=>r.calculations![0].result);
+    expect(direct).toHaveLength(hits);
+    for(const [i,h] of direct.entries()){
+      expect(h.breakdown.generic).toBeCloseTo(bat&&i>=n?1.2:1);
+      expect(h.critMultiplier-direct[0].critMultiplier).toBeCloseTo(bat&&i>=n?0.22:0);
+    }
+    const claws=result.rows.filter(t=>t.componentName==='撕裂之爪');
+    expect(claws).toHaveLength(bat?0:1);
+    if(!bat)expect(claws[0].calculations![0].outcomes!.reduce((p,o)=>p+o.probability,0)).toBeCloseTo(1-0.8**hits);
+    expect(result.totalDamage).toBe(out.total);
+    expect(simulateRotation({...real,collectRows:false}).totalDamage).toBe(out.total);
+    for(const delta of [-1,0])expect(simulateRotation({...real,maxMs:at+1000+delta}).rows.filter(t=>t.componentName==='裂伤')).toHaveLength(1+delta);
+  }
+});
+
+it('羊面悍狼首跳能在后续爪击之前击杀，清波不把裂伤与后续直击转给同名目标',async()=>{
+  const {input,build}=sample('500601');
+  const action=realCast('500601',build)[0];
+  const start=simulateRotation({...input,segments:[action],maxMs:1466});
+  const hp=start.totalDamage+1;
+  const wave={...input.waves[0],enemies:[{...foe,hp,maxHp:hp}]};
+  const config={...input,segments:[action],waves:[wave],maxMs:1467};
+  expect(simulateRotation(config)).toMatchObject({killed:true,killTimeMs:1467,totalDamage:hp});
+  const search=await solveRotation({...config,auto:true,segments:[],actions:[action],maxResults:1});
+  expect(search.solutions[0]).toMatchObject({killed:true,killTimeMs:1467,totalDamage:hp});
+  const both=simulateRotation({...input,segments:[action],waves:[wave,...input.waves]});
+  expect(both.totalDamage).toBe(hp);
+  expect(both.finalEnemies[1].hp).toBe(foe.hp);
+});
+
 it('裂伤、中毒、燃烧、诅咒和结束段在各自时刻扣血，持续伤害不转移到下一波',()=>{
   for (const [id,name,interval,ticks] of [['500575','裂伤',1000,30],['500602','中毒',1000,30],['500611','燃烧',1000,16],['500095','诅咒',2000,5]] as const) {
     const {input,action}=sample(id);
