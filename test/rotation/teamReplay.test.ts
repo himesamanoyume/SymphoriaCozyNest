@@ -690,6 +690,22 @@ it('枫糖首次星决先七击，再获得连击和天赋；法阵与二定弦�
   expect(simulateRotation({...input,waves}).rows.filter(t=>t.derived==='连击爆炸').map(t=>t.timeMs)).toEqual([4100]);
 });
 
+it('法阵在本体清波后的后摇仍逐秒选敌，原目标连击爆炸不转移，空档只跳过实际错过的检查',()=>{
+  const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'199008',level:100,grade:2,pet:null,equipment:[]}]);
+  const ult=actions.find(a=>a.kind==='星决技')!;
+  const input={actors,data:catalog.data,waves:targetWave(),effects:[],strict:true,segments:replay([ult])};
+  const hp=simulateRotation(input).rows.filter(t=>!t.derived&&t.timeMs<=2200).reduce((sum,t)=>sum+t.damage,0)+1;
+  for(const gapMs of [0,933,934,1933,1934])for(const maxMs of [3183,4183,6000]){
+    const args={...input,waves:[{...targetWave(hp)[0],gapMs},{...targetWave()[0],id:'next'}],maxMs};
+    const r=simulateRotation(args);
+    expect(r.rows.filter(t=>!t.derived).at(-1)?.timeMs).toBe(2250);
+    const expected=[3183,4183,5183].filter(at=>at>=2250+gapMs&&at<=maxMs);
+    expect(r.rows.filter(t=>t.derived==='法阵周期').map(t=>t.timeMs),`${gapMs}/${maxMs}`).toEqual(expected);
+    expect(r.rows.filter(t=>t.timeMs>2250).every(t=>t.calculations?.[0].wave===1)).toBe(true);
+    expect(simulateRotation({...args,collectRows:false}).totalDamage).toBe(r.totalDamage);
+  }
+});
+
 it('枫糖星鸣首段起手后一帧检查连击，第二段末击产光，增伤不得回溯七击',()=>{
   const {actors,actions,replay}=assembleTeam(catalog,[{heroId:'199008',level:100,grade:0,pet:null,equipment:[]}]);
   const find=(key:string)=>actions.find(a=>a.id===`0:199008${key}`)!;

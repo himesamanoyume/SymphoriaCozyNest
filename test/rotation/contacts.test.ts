@@ -608,6 +608,23 @@ it('勇气之灵第180帧生成，本体192帧付款，降临195帧产冰，搜�
   expect(solve.solutions[0]).toMatchObject({killTimeMs:3250,killed:true,order:[ult.id]});
 });
 
+it('勇气之灵降临在本体清波后独立选敌；间隔不因截止时间缩短，后摇不吞掉有效命中',async()=>{
+  const {plans,input}=setup('108002');
+  const ult=paymentVariants(plans.find(p=>p.kind==='星决技')!)[0];
+  for(const gapMs of [0,49,50,51,2000])for(const maxMs of [3250,3300,7000]){
+    const wave={...input.waves[0],enemies:[{...target,hp:1,maxHp:1}]};
+    const config={...input,waves:[{...wave,gapMs},{...wave,id:'next'}],maxMs,strict:true};
+    const segments=[{...ult,cooldownMs:30000,hitCooldownMs:30000}];
+    const expected=gapMs<=50;
+    const r=simulateRotation({...config,segments});
+    expect(r.rows.map(t=>[t.timeMs,t.calculations?.[0].wave]),`${gapMs}/${maxMs}`).toEqual(expected?[[3200,0],[3250,1]]:[[3200,0]]);
+    expect(r.killed).toBe(expected);
+    if(expected)expect(r.killTimeMs).toBe(3250);
+    const best=(await solveRotation({...config,segments:[],auto:true,actions:segments})).solutions[0];
+    expect(best).toMatchObject({killed:expected,killTimeMs:r.killTimeMs,totalDamage:expected?2:1});
+  }
+});
+
 it('闪击与反击按同一播放器的逐发时差分开，末发锚定动作结束，跨波不转移',()=>{
   for (const [id,kind,times] of [['107002','闪击',[2267,2292,2317]],['108003','闪击',[1917,1942,1967]],
     ['112002','极限反击',[4243,4303,4363,4423,4483]],['112002','精准防御',[4075,4150,4225,4300]]] as const) {

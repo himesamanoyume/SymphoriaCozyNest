@@ -211,6 +211,7 @@ interface SimState {
   time: number;
   recovery?:{start:number;end:number;actor:number;row:number;windows:ReturnType<typeof recoveryWindows>};
   waveIndex: number;
+  awaitingWave?: boolean;
   waves: EnemyState[][];
   prevActor: number | undefined;
   hpFacts?:Readonly<Record<string,number>>;
@@ -1169,7 +1170,17 @@ function advanceWave(state: SimState, waves: RotationWave[], timeMs: number, eff
     state.killTimeMs = timeMs;
     return true;
   }
-  if (timeMs > 0) state.time = Math.min(maxMs, timeMs + Math.max(0, waves[state.waveIndex]?.gapMs ?? 0));
+  if (timeMs > 0) {
+    const arrival=timeMs+Math.max(0,waves[state.waveIndex]?.gapMs??0);
+    state.time=Math.min(maxMs,arrival);
+    // 截止时仍在换波空档：下一波尚未入场，截止毫秒也没有可选目标。
+    if(arrival>maxMs){
+      state.awaitingWave=true;
+      state.cycles.clear();
+      state.dots.length=0;
+      return false;
+    }
+  }
   if(state.custom?.scoped.size) {
     const old=state.waves[state.waveIndex].map(e=>e.instance);
     state.custom.battle.forgetEnemies(old);
@@ -1485,6 +1496,7 @@ export class RotationRunner {
         if (dot.next>Math.min(until,this.maxMs)) break;
         const enemy=state.waves[state.waveIndex]?.find(e=>e.instance===dot.instance && e.alive);
         if (enemy && dot.next>=state.time) this.applyTick(dot,enemy,active);
+        if(state.awaitingWave)return;
         if (!enemy?.alive || dot.tick>=dot.ticks || dot.next<state.time) state.dots.splice(state.dots.indexOf(dot),1);
         continue;
       }
@@ -1566,6 +1578,16 @@ export class RotationRunner {
       state.time = at;
       if (parts.length) this.runStep({ ...parts[0],parts }, { startMs:at,tick:next.kind,active });
     }
+  }
+
+  /** 本体清波后停止出招，后台攻击仍按各自的选敌规则走完剩余后摇。 */
+  private finishWaveRecovery(end:number,actor:number) {
+    const state=this.state,until=Math.min(end,this.maxMs);
+    if(state.killed||!state.valid||state.time>=until)return;
+    this.flushAttacks(until,actor);
+    if(state.killed||!state.valid||state.time>=until)return;
+    this.recoverUntil(state.time,until,actor);
+    state.time=until;
   }
 
   private jointTarget(at = this.state.time): EnemyState | undefined {
@@ -2571,29 +2593,29 @@ export class RotationRunner {
       state.time=start;
       this.flushAttacks(summonAt,action.actor);
       if (state.killed) return {ok:true};
-      const cycle=spiritCycle(heroParts[0],spirit,heroParts,summonAt,this.input.data.skills);
+      const cycle=state.waveIndex===castWave && !state.awaitingWave && spiritCycle(heroParts[0],spirit,heroParts,summonAt,this.input.data.skills);
       if (cycle) state.cycles.set(actor.index,cycle);
     }
     if (buffAt!==undefined && native==='10900143' && buffAt<=end) {
       state.time=Math.max(state.time,start);
       this.flushAttacks(buffAt,action.actor);
       if (state.killed) return {ok:true};
-      this.recoverUntil(state.time,buffAt,action.actor);
-      state.time=Math.max(state.time,buffAt);
-      advanceBattles(state,state.time);
-      dispatchBattleEvent(state,actor.index,{kind:'radiance',skill:action.skillId,action:actionKind,cast:state.actions+1});
+      if(state.waveIndex===castWave && !state.awaitingWave){
+        this.recoverUntil(state.time,buffAt,action.actor);
+        state.time=buffAt;
+        advanceBattles(state,state.time);
+        dispatchBattleEvent(state,actor.index,{kind:'radiance',skill:action.skillId,action:actionKind,cast:state.actions+1});
+      }
     }
-    if (!tick && (this.pendingAttacks||state.waveIndex!==castWave)) {
+    if (!tick && (this.pendingAttacks||state.waveIndex!==castWave||state.awaitingWave)) {
       state.time = Math.max(state.time,start);
       this.flushAttacks(end,action.actor);
       if (state.killed) return {ok:true};
       // 起手前可以等到下一波；起手后的判定、延迟行和附伤只属于起手波次。
-      if (state.waveIndex!==castWave) {
-        const until=Math.min(this.maxMs,Math.max(recoveryEnd,state.time));
-        this.recoverUntil(state.time,until,action.actor);
-        state.time=until;
+      if (state.waveIndex!==castWave||state.awaitingWave) {
         state.actions++;
         state.prevActor=action.actor;
+        this.finishWaveRecovery(recoveryEnd,action.actor);
         return {ok:true};
       }
       if (state.time > end) end = state.time;
@@ -3501,7 +3523,7 @@ export class RotationRunner {
         state.time=end;
         const until=Math.min(at,this.maxMs);
         if (this.pendingAttacks) this.flushAttacks(until,action.actor);
-        if (state.killed || state.waveIndex!==wave || !state.valid) return false;
+        if (state.killed || state.waveIndex!==wave || state.awaitingWave || !state.valid) return false;
         this.recoverUntil(state.time,until,action.actor);
         advanceBattles(state,until);
         expireEnemies(state,until);
@@ -3584,7 +3606,7 @@ export class RotationRunner {
           if(!advanceContact(start+at))break;
           applyFire(item,phase);
         }
-        if(cutoff||state.killed||!state.valid||state.waveIndex!==wave)break;
+        if(cutoff||state.killed||!state.valid||state.waveIndex!==wave||state.awaitingWave)break;
         if((clock||willAt!==undefined)&&!advanceEffects(start+event.at))break;
         if(mapleClock&&!advanceMaple(Math.round(event.at*.06)-1))break;
         if(balanceAt!==undefined&&balanceAt<=start+event.at){
@@ -3664,14 +3686,11 @@ export class RotationRunner {
           recoveryEnd=earliest;
         }
       }
-      if (cutoff || state.killed || !state.valid || state.waveIndex!==wave) {
+      if (cutoff || state.killed || !state.valid || state.waveIndex!==wave || state.awaitingWave) {
         state.totalDamage+=totalDealt;
         state.actions++;
         state.prevActor=action.actor;
-        if (!state.killed && state.valid && state.time<recoveryEnd) {
-          this.recoverUntil(state.time,Math.min(recoveryEnd,this.maxMs),action.actor);
-          state.time=Math.min(recoveryEnd,this.maxMs);
-        }
+        this.finishWaveRecovery(recoveryEnd,action.actor);
         return state.valid ? {ok:true} : {ok:false,stopped:true};
       }
     }
@@ -3689,13 +3708,11 @@ export class RotationRunner {
           state.prevActor = action.actor;
           return { ok:true };
         }
-        if(state.waveIndex!==castWave){
-          const until=Math.min(this.maxMs,Math.max(end,state.time));
-          this.recoverUntil(state.time,until,action.actor);
-          state.time=until;
+        if(state.waveIndex!==castWave||state.awaitingWave){
           state.totalDamage+=totalDealt;
           state.actions++;
           state.prevActor=action.actor;
+          this.finishWaveRecovery(end,action.actor);
           return {ok:true};
         }
         end = Math.max(end, state.time);
@@ -3739,8 +3756,8 @@ export class RotationRunner {
     state.totalDamage += totalDealt;
     if (!tick) state.actions++;
     advanceWave(state, this.input.waves, end, this.input.effects, this.maxMs);
-    if (schedule && !state.killed) state.time=Math.max(state.time,Math.min(recoveryEnd,this.maxMs));
     this.recoverUntil(end, state.time);
+    if (schedule) this.finishWaveRecovery(recoveryEnd,action.actor);
     return { ok: true };
   }
 
