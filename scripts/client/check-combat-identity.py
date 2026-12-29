@@ -380,6 +380,10 @@ def verify_framework(root, methods, tables):
         # releases the incoming one. The general element list has the same two branches.
         locate('BaseElement','get_config',134,0x18bb330)
         locate('BaseElement','get_isLasting',134,0x18bbcf0)
+        locate('BaseElement','get_isRemote',134,0x18bbe50)
+        locate('BaseElement','get_p_executor',134,0x18bc3d0)
+        locate('DamageElementBase','get_iConfig',132,0x190aba0)
+        locate('DamageElementBase','Lens.Framework.Utility.IDamageElementBase.get_config',132,0x1909180)
         locate('BaseElement','set_isLasting',134,0x18bd8b0)
         for site,op,args in [
             (0x18bb371,'mov','rax, qword ptr [rbx + 0xd0]'),(0x18bbd31,'movzx','eax, byte ptr [rbx + 0x120]'),
@@ -477,7 +481,32 @@ def verify_framework(root, methods, tables):
         for site,callee in [(0x1954aeb,0x1951e70),(0x1954b1b,0x1957040),(0x1957494,0x3db1750),
                             (0x19574f0,0x197acd0),(0x197ae6f,0x197b7a0)]:
             operation(site,'call',hex(callee))
-        check(struct.unpack('<3I',pe.get_data(0x197bd50,12))==(0x197b850,0x197b8df,0x197b8f5),'trigger target table')
+        selectors=struct.unpack('<28I',pe.get_data(0x197bd50,112))
+        check([selectors[i] for i in (0,1,2,3,8,15,16,19)]==[0x197b850,0x197b8df,0x197b8f5,0x197b90b,0x197b9cf,0x197bb1f,0x197bb38,0x197bba9],'trigger target table')
+        # A stop has the same initiator and sender and no third entity. Before resolving effects,
+        # the trigger fills a missing third entity with its executor; this matters for selector 8.
+        for site,op,args in [
+            (0x19d6347,'mov','rsi, qword ptr [rdi + 0x70]'),(0x19d6368,'xor','r8d, r8d'),(0x19d6370,'mov','rdx, rsi'),(0x19d6373,'mov','rcx, rsi'),
+            (0x207eef8,'mov','rdi, r8'),(0x207eefb,'mov','rsi, rdx'),(0x207efe8,'mov','r8, rdi'),(0x207efeb,'mov','rdx, rsi'),
+            (0x18bc411,'mov','rax, qword ptr [rbx + 0x18]'),(0x1957334,'cmp','qword ptr [rcx + 0x20], 0'),(0x1957339,'jne','0x195738b'),
+            (0x195736f,'mov','rax, qword ptr [rdi + 0x18]'),(0x195737b,'mov','qword ptr [rcx + 0x20], rax'),
+            (0x19574e5,'mov','rdx, qword ptr [rsp + 0x1c0]'),(0x197acec,'mov','rsi, rdx'),(0x197ae61,'mov','rdx, rsi'),
+            (0x197b7c9,'mov','rbx, rdx'),(0x197b843,'mov','ecx, dword ptr [rdx + r14*4 + 0x197bd50]'),
+            (0x197b85d,'mov','rbx, qword ptr [rbx + 0x28]'),(0x197b8c0,'call','0x5530'),(0x197b926,'call','0x1cf7780'),
+            (0x1cf783a,'mov','rcx, qword ptr [rax + 0x208]'),(0x1cf784c,'jmp','0x1c12090'),
+            (0x197b9dc,'mov','rdx, qword ptr [rbx + 0x20]'),(0x197b9e6,'call','0x197a760'),(0x197a84e,'cmp','eax, 0xb'),
+            (0x197a851,'jne','0x197a8db'),(0x197a8c9,'mov','rax, qword ptr [rdx + 0x448]'),
+            (0x197bb2e,'call','0x19775c0'),(0x19776b2,'call','0x1cd9670'),(0x1cd96ca,'mov','rax, qword ptr [rax + 0x158]'),
+            (0x197775d,'mov','rcx, qword ptr [rdi + 0x208]'),(0x197776b,'call','0x17cfe70'),(0x1977786,'call','0x5530'),
+            (0x197bb47,'call','0x1977800'),(0x19778fe,'call','0x1cd9e50'),(0x1cd9eb6,'mov','rcx, qword ptr [rcx + 0x1d0]'),
+            (0x1cd9eda,'mov','rax, qword ptr [rcx + 0x10]'),(0x19779ad,'mov','rcx, qword ptr [rdi + 0x130]'),
+            (0x19779bf,'call','0x17cfe70'),(0x19779df,'call','0x5530'),(0x197bbd3,'mov','rcx, qword ptr [rax + 0x18]'),
+            (0x18fda1b,'call','0x3d1de00'),(0x3d1de46,'mov','edx, 0x10'),(0x18fda31,'call','0x1830bd0'),
+            (0x1830c61,'mov','eax, dword ptr [rbx + 0x18]'),(0x1830c64,'test','edi, eax'),(0x1830c6b,'seta','al'),
+            (0x190abe1,'mov','rax, qword ptr [rbx + 0x320]'),(0x19091c1,'mov','rax, qword ptr [rbx + 0x320]'),
+            (0x18bbe91,'movzx','eax, byte ptr [rbx + 0x112]'),(0x18a07b9,'mov','rdi, r8'),(0x18a08e5,'movzx','eax, byte ptr [rdi + 0x112]'),
+            (0x18a08f1,'jne','0x18a0ec8'),(0x18a632e,'call','0x17cfe70'),(0x18a6344,'je','0x18a6388')]:operation(site,op,args)
+        check(struct.unpack('<I',pe.get_data(0x18fdeec+4,4))[0]==0x18fd9ef,'element mask condition')
         operation(0x197b902,'mov','rbx, qword ptr [rbx + 0x18]')
         # Table lookup uses 1000 + positive target minus attacker level, independently for stagger.
         operation(0x68ca73e,'sub','ebx, eax')
@@ -1253,6 +1282,8 @@ def verify_framework(root, methods, tables):
                     formulaRandom=dict(unityRange=[0,10000],providerArguments=[0,10000],providerDistribution=None),
                     propertyRandom=dict(range=[0,10000],accept='sample <= formula * 10000',tagCondition=5),
                     targetElementTag=dict(condition=3,field='0x170',test='any live element contains requested tag'),
+                    eventTargets=dict(selectors={str(i):hex(selectors[i]) for i in (0,1,2,3,8,15,16,19)},
+                        sender='0x28',executorFallback='0x20',elementMask=1,remoteSkipsCritical=True,damageConfig='0x320'),
                     dotCombine=dict(lastingOverride=True,configComparison='0x18a3780',replace=3,merge=4,keepExisting=5,removalQueue='0x50'),
                     elementEvents=dict(constructor='0x790c920',dispatch='0x207def0',conditionModes=['all','any','none','not all'],
                         skillStart=5,skillStop=6,stopHandler='0x19d5e40',hit=2,critical=25,removal=12,
